@@ -154,6 +154,30 @@ export interface GateVerdict {
    * cannot delete, G2). Null on failure.
    */
   removed: string[] | null;
+  /**
+   * #884 (D-57-15, #881 review): for each path of `removed`, the commit that
+   * deleted it (`commit`: the history walk with git's default
+   * simplification, so a merged PR's own commit; a deletion made in a merge
+   * itself is that merge) and the commit of the tip's first-parent line that
+   * landed it (`landed`: the merge or the same commit). Null where git finds
+   * none (e.g. the first-parent line does not pass through the base). Lets a
+   * reader check afterwards that only human PRs deleted (the GitHub App's
+   * name is told apart in PR8e). Sorted by path; null on failure.
+   */
+  removed_by: RemovedBy[] | null;
+}
+
+/** #884: who deleted a path of `removed`. */
+export interface RemovedBy {
+  path: string;
+  commit: CommitRef | null;
+  landed: CommitRef | null;
+}
+
+export interface CommitRef {
+  sha: string;
+  author: string;
+  author_email: string;
 }
 
 export interface GateOptions {
@@ -254,8 +278,8 @@ export function auditedChangeFailures(
   return out;
 }
 
-/** Audited theme slugs: the `theme:` collections of `lineage-audit-fixtures-v1.json` in `tree`. */
-export function auditedThemeSlugs(tree: string): string[] {
+/** The `theme:` collection slugs of `lineage-audit-fixtures-v1.json` in `tree`, with repeats. */
+function fixtureThemeIds(tree: string): string[] {
   const path = auditFixtures(layoutFor(tree));
   const doc = JSON.parse(readFileSync(path, "utf-8")) as {
     collections?: Array<{ collection_id?: unknown }>;
@@ -265,7 +289,112 @@ export function auditedThemeSlugs(tree: string): string[] {
     const id = c.collection_id;
     if (typeof id === "string" && id.startsWith("theme:")) slugs.push(id.slice("theme:".length));
   }
-  return slugs.sort();
+  return slugs;
+}
+
+/** Audited theme slugs: the `theme:` collections of `lineage-audit-fixtures-v1.json` in `tree` (sorted, unique). */
+export function auditedThemeSlugs(tree: string): string[] {
+  return [...new Set(fixtureThemeIds(tree))].sort();
+}
+
+/**
+ * #884 (#881 review): a fixture with two `theme:<slug>` entries is refused
+ * (G4, not attributable). Every reader of the fixture keeps one entry per
+ * collection (a Map: the last one wins), so a second entry could bind other
+ * bytes than the one a reviewer reads.
+ */
+export function duplicateFixtureFailures(tree: string): GateFinding[] {
+  const counts = new Map<string, number>();
+  for (const slug of fixtureThemeIds(tree)) counts.set(slug, (counts.get(slug) ?? 0) + 1);
+  return [...counts.entries()]
+    .filter(([, n]) => n > 1)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([slug, n]) => ({
+      slug: null,
+      gate: "G4" as const,
+      detail: `the audit fixture lists theme:${slug} ${n} times (one entry per audited theme)`,
+    }));
+}
+
+/**
+ * #884 (#881 review): G4(b) binds every audited theme of the fixture. One
+ * the tree does not serve is a finding (not attributable): a correct human
+ * deletion of an audited theme also removes its fixture entry (D-57-15),
+ * and otherwise a deletion outside `cursor..T` (G4(a)'s range) would pass
+ * with the fixture still claiming an audited theme.
+ */
+export function unservedAuditedFailures(
+  audited: Iterable<string>,
+  served: (slug: string) => boolean,
+): GateFinding[] {
+  return [...audited]
+    .sort()
+    .filter((slug) => !served(slug))
+    .map((slug) => ({
+      slug: null,
+      gate: "G4" as const,
+      detail: `audited theme ${slug} is bound by the audit fixture but not served (a deletion must also remove its fixture entry)`,
+    }));
+}
+
+const NUL_FIELDS = "%H%x00%an%x00%ae";
+
+function commitRefs(out: string): CommitRef[] {
+  const refs: CommitRef[] = [];
+  for (const line of out.split("\n")) {
+    const [sha, author, email] = line.split("\u0000");
+    if (sha !== undefined && SHA_RE.test(sha) && author !== undefined && email !== undefined) {
+      refs.push({ sha, author, author_email: email });
+    }
+  }
+  return refs;
+}
+
+/**
+ * #884: for each removed path, the newest commit in `base..tip` that deleted
+ * it (see `GateVerdict.removed_by`). `--no-renames`: a rename counts as the
+ * deletion of the old path. A deletion made in a merge commit itself (not
+ * on any parent) is found by diffing merges against their first parent.
+ */
+export function removedByOf(
+  repo: string,
+  base: string,
+  tip: string,
+  removed: readonly string[],
+): RemovedBy[] {
+  const walk = (path: string, firstParent: boolean): CommitRef | null => {
+    const r = git(repo, [
+      "log",
+      ...(firstParent ? ["--first-parent"] : []),
+      "--diff-merges=first-parent",
+      "--no-renames",
+      "--diff-filter=D",
+      `--format=${NUL_FIELDS}`,
+      "--no-patch",
+      `${base}..${tip}`,
+      "--",
+      path,
+    ]);
+    if (r.code !== 0) return null;
+    return commitRefs(r.out)[0] ?? null;
+  };
+  return [...removed].sort().map((path) => {
+    const landed = walk(path, true);
+    // default simplification follows the parent the path disappeared on
+    // (a merged PR's own commit); a deletion made in a merge falls back to it
+    const own = git(repo, [
+      "log",
+      "--no-renames",
+      "--diff-filter=D",
+      `--format=${NUL_FIELDS}`,
+      "--no-patch",
+      `${base}..${tip}`,
+      "--",
+      path,
+    ]);
+    const commit = (own.code === 0 ? commitRefs(own.out)[0] : undefined) ?? landed;
+    return { path, commit, landed };
+  });
 }
 
 /** G1: the candidate's shape (§6 G1, PUB-05/06/07/18). Returns the files (repo-relative). */
@@ -634,6 +763,7 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
     tree: null,
     files: null,
     removed: null,
+    removed_by: null,
   });
   // #880 (§10): in the ingest form an audited theme's failure is not attributable (I6).
   let auditedSet: ReadonlySet<string> = new Set();
@@ -860,15 +990,19 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
             return before.code !== 0 || !before.buf.equals(readFileSync(join(tree, path)));
           },
         });
-    // (b) every fixture-bound audited theme stays audited in the rebuilt table (#881).
-    // Bound = a fixture entry AND a served lineage.json in the tree (a theme a
-    // human PR removed is not served; its deletion is in `removed`, I8).
-    const g4b = auditedTierFailures(
-      readFileSync(join(tree, QUALITY_MANIFEST_PATH), "utf-8"),
-      [...auditedSet].filter((slug) =>
-        existsSync(join(tree, `${THEMES_PREFIX}${slug}/lineage.json`)),
+    // (b) every audited theme of the fixture (#884: all of them, one entry
+    // each) is served and stays audited in the rebuilt table (#881). A theme
+    // a human PR removed must leave the fixture in the same PR (D-57-15).
+    const servedLineage = (slug: string): boolean =>
+      existsSync(join(tree, `${THEMES_PREFIX}${slug}/lineage.json`));
+    const g4b = [
+      ...duplicateFixtureFailures(tree),
+      ...unservedAuditedFailures(auditedSet, servedLineage),
+      ...auditedTierFailures(
+        readFileSync(join(tree, QUALITY_MANIFEST_PATH), "utf-8"),
+        [...auditedSet].filter(servedLineage),
       ),
-    );
+    ];
     if (!runAll("G4", [...g4a, ...g4b])) return verdict();
     if (!runAll("G6")) return verdict();
 
@@ -944,6 +1078,7 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
       tree: treeAfter,
       files,
       removed,
+      removed_by: removedByOf(repo, base, tip, removed),
     };
   } finally {
     rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
