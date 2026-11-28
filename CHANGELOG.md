@@ -10,6 +10,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - 画面幅 640px 以上では、帯を図の枠の先頭にある高さ 0 の sticky な枠（`top-2`）に置く。従来は画面の下端に固定していたため、1280×800 で画面下端にまたがるカードを押すと帯がそのカードを 34px 覆っていた。640px 未満（スマホ）は従来どおり木の下に置く。
 - パーマリンクのスクロールは、ページを開いたときの URL の id だけを対象にする。カードを押して URL に書き戻された `?focus=` で、図の枠が押したカードへ再センタリングされていた（LoRA で 157px）。
+### Changed — OpenAlex に `mailto` を送らない（#558）
+
+- OpenAlex は polite pool を廃止し `mailto` を無視するので、OpenAlex への要求 6 か所（収集の `OpenAlexSource`、会議の家系図、テーマの `openalexFetch`・`mapS2PapersToOpenalex`、評価用の 2 道具）から連絡先メールを外した。取得結果・ディスクのキャッシュのキー（評価用 `apiRelationsCli` は従来の URL でキーを作る）・Crossref など他所へ送る連絡先は変えていない。
+### Changed — identity-aliases の一致テストを O(n) の検査に（#570）
+
+- `packages/core` の agreement テストのうち identity-aliases-v1 の 1 件を、schema から `uniqueItems` だけを外した ajv 検査と、ajv と同じ等しさ（JSON の深い比較、オブジェクトはキー順を問わない）での O(n) の重複検査に替えた（ローカル 17.7 秒 → 0.07 秒）。小さな合成配列で ajv（`uniqueItems` あり）と判定が一致することを新しいテストで固定した。本番の validator・schema・Python の判定記録・公開データは変えていない。
 
 ### Changed — 公開の checkout を全履歴の取得に（#570）
 
@@ -564,6 +570,7 @@ SPECTER2 Embedding (a lighter MiniLM alternative is provided instead).
 - `.github/workflows/publish.yml` — PyPI trusted-publisher on release.
 - `.github/workflows/collect.yml` — daily cron at 22:00 UTC (requires
   PAT with `workflow` scope; tracked in Issue #14).
+  Note: collect.yml was never committed; collection later landed as `collect-weekly.yml` / `collect-daily-watch.yml` (5cae27ce), now dispatch-only (#245).
 
 #### CLI
 - `python -m paperpilot.collector` — main run.
