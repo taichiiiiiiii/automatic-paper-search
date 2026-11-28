@@ -43,12 +43,17 @@ describe("attested release (#570)", () => {
     const step = byName("validate", "Attested tree (trusted promote)");
     expect(step?.id).toBe("attest");
     const run = String(step?.run);
-    expect(run).toContain('"$GITHUB_REPOSITORY/.github/workflows/theme-on-demand.yml@"*');
+    expect(run).toContain(
+      '"$GITHUB_REPOSITORY/.github/workflows/theme-on-demand.yml@refs/heads/develop"',
+    );
     expect(run).toContain("git rev-parse 'HEAD^{tree}'");
     expect(run).toContain('"$actual" == "$ATTESTED_TREE"');
     expect(doc.jobs.validate.outputs.attested).toBe("${{ steps.attest.outputs.attested }}");
     // The attest step runs before the first step it can skip.
     const names = steps("validate").map((s) => s.name);
+    expect(names.indexOf("Verify exact checkout")).toBeLessThan(
+      names.indexOf("Attested tree (trusted promote)"),
+    );
     expect(names.indexOf("Attested tree (trusted promote)")).toBeLessThan(
       names.indexOf("Lint (Biome)"),
     );
@@ -79,6 +84,9 @@ describe("attested release (#570)", () => {
       .map((s) => s.name)
       .filter((n) => SKIPPED.includes(n));
     expect(order).toEqual(SKIPPED);
+    const fvNames = steps("full-validation").map((s) => s.name);
+    expect(fvNames.indexOf("Verify exact checkout")).toBeGreaterThanOrEqual(0);
+    expect(fvNames.indexOf("Verify exact checkout")).toBeLessThan(fvNames.indexOf("Setup pnpm"));
     const checkout = steps("full-validation")[0];
     expect(checkout?.with.ref).toBe("${{ inputs.source_sha }}");
     expect(checkout?.with["persist-credentials"]).toBe(false);
@@ -89,11 +97,9 @@ describe("attested release (#570)", () => {
       expect(needsOf(job), job).not.toContain("full-validation");
     }
     expect(needsOf("record")).toContain("full-validation");
-    const cond = String(doc.jobs.record.if);
-    expect(cond).toContain("!cancelled()");
-    expect(cond).toContain("needs.smoke.result == 'success'");
-    expect(cond).toContain("needs.full-validation.result == 'success'");
-    expect(cond).toContain("needs.full-validation.result == 'skipped'");
+    expect(String(doc.jobs.record.if)).toBe(
+      "${{ !cancelled() && needs.smoke.result == 'success' && (needs.full-validation.result == 'success' || needs.full-validation.result == 'skipped') }}",
+    );
   });
 
   it("only theme-on-demand passes attested_tree", () => {

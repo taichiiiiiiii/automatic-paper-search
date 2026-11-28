@@ -143,10 +143,11 @@ jobs:
           attested=false
           if [[ -n "$ATTESTED_TREE" ]]; then
             # In a called workflow github.workflow_ref names the CALLER.
-            if [[ "$CALLER_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/theme-on-demand.yml@"* ]]; then
+            if [[ "$CALLER_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/theme-on-demand.yml@refs/heads/develop" ]]; then
               actual="$(git rev-parse 'HEAD^{tree}')"
               if [[ "$actual" == "$ATTESTED_TREE" ]]; then
                 attested=true
+                echo "::notice::attested=true (tree $actual): lint/typecheck/web build/tests run in full-validation, in parallel with the deploy"
               else
                 echo "::notice::attested tree $ATTESTED_TREE != checkout tree $actual; running the full validation here"
               fi
