@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — PC で「選択中」の帯を図の枠の上端に置き、カードを押したときの再センタリングを止める（#521）
+
+- 画面幅 640px 以上では、帯を図の枠の先頭にある高さ 0 の sticky な枠（`top-2`）に置く。従来は画面の下端に固定していたため、1280×800 で画面下端にまたがるカードを押すと帯がそのカードを 34px 覆っていた。640px 未満（スマホ）は従来どおり木の下に置く。
+- パーマリンクのスクロールは、ページを開いたときの URL の id だけを対象にする。カードを押して URL に書き戻された `?focus=` で、図の枠が押したカードへ再センタリングされていた（LoRA で 157px）。
 ### Changed — OpenAlex に `mailto` を送らない（#558）
 
 - OpenAlex は polite pool を廃止し `mailto` を無視するので、OpenAlex への要求 6 か所（収集の `OpenAlexSource`、会議の家系図、テーマの `openalexFetch`・`mapS2PapersToOpenalex`、評価用の 2 道具）から連絡先メールを外した。取得結果・ディスクのキャッシュのキー（評価用 `apiRelationsCli` は従来の URL でキーを作る）・Crossref など他所へ送る連絡先は変えていない。
