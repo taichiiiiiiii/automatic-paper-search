@@ -328,7 +328,9 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
         }
       };
       // #570: hash the tree that is about to be validated, validate it, then
-      // stage again and compare. A validate step that rewrote a promoted
+      // stage again and compare (only changes inside the allowlist and shared
+      // paths; tracked changes elsewhere and untracked files are rejected by
+      // the checks below). A validate step that rewrote a promoted
       // file would otherwise be committed although the tests read other bytes.
       stage();
       const treeBeforeValidate = git(adapter, tree, ["write-tree"]);
@@ -359,12 +361,13 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
 
       git(adapter, tree, ["commit", "-m", options.commitMessage]);
       const promotedSha = git(adapter, tree, ["rev-parse", "HEAD"]);
+      // Computed before the push so nothing can throw after develop moved.
+      const validatedTree = git(adapter, tree, ["rev-parse", `${promotedSha}^{tree}`]);
+      if (validatedTree !== treeAfterValidate) {
+        throw new PromotionError("committed tree differs from the validated tree");
+      }
       if (gitOk(adapter, tree, ["push", "origin", "HEAD:develop"])) {
-        return {
-          sourceSha: promotedSha,
-          changed: true,
-          validatedTree: git(adapter, tree, ["rev-parse", `${promotedSha}^{tree}`]),
-        };
+        return { sourceSha: promotedSha, changed: true, validatedTree };
       }
 
       if (attempt < maxAttempts && !options.promoteNoSleep) {
