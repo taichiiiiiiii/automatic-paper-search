@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — promote が release と同じ検査を流し、検証した木の ID を出す（#570 の準備）
+
+- promote の検証表に、release の validate と同じ typecheck・JSON レポータ・no-skip gate を足した（promote は約 13 秒長くなる）。
+- 検証の前に promote 対象を stage して木（`git write-tree`）の ID を取り、検証のあとにもう一度 stage して比べる。検証が promote 対象のファイルを書き換えていたら、push せずに止める。
+- promote が push した commit の木の ID を `validated_tree` として出力する（theme-on-demand の promote job の output にも追加）。まだ誰も使っていない。次の PR で release が自分の checkout の木と比べる。
+
 ### Fixed — PC で「選択中」の帯を図の枠の上端に置き、カードを押したときの再センタリングを止める（#521）
 
 - 画面幅 640px 以上では、帯を図の枠の先頭にある高さ 0 の sticky な枠（`top-2`）に置く。従来は画面の下端に固定していたため、1280×800 で画面下端にまたがるカードを押すと帯がそのカードを 34px 覆っていた。640px 未満（スマホ）は従来どおり木の下に置く。
