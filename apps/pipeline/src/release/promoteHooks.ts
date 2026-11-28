@@ -40,6 +40,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { layoutFor } from "@paperpilot/core/layout";
+import { findTestPackageDirs, VITEST_REPORT_NAME } from "./dataMove/rehearse.js";
 import {
   PromotionError,
   type PromotionKind,
@@ -149,12 +150,29 @@ export function refreshCommandsFor(kind: PromotionKind, tree: string, asOf: stri
  * (`ts-ci.yml`'s replacement, per the same review) instead of the
  * plan's literal text.
  */
-export function validateCommandsFor(kind: PromotionKind, _tree: string): Command[] {
+export function validateCommandsFor(kind: PromotionKind, tree: string): Command[] {
   if (kind === "test-only") return [];
+  // #570: the same checks pages-release's validate job runs (typecheck, the
+  // JSON reporters and the no-skip gate), so that a promoted tree that passed
+  // here has passed what release would run on the identical tree.
+  const reportName = VITEST_REPORT_NAME;
   return [
     ["pnpm", "exec", "biome", "check", "."],
+    ["pnpm", "-r", "--if-present", "typecheck"],
     ["pnpm", "--filter", "@paperpilot/web", "build"],
-    ["pnpm", "-r", "test"],
+    [
+      "pnpm",
+      "-r",
+      "--if-present",
+      "test",
+      "--reporter=default",
+      "--reporter=json",
+      `--outputFile.json=${reportName}`,
+    ],
+    pnpmExecTsx("apps/pipeline/src/release/cli.ts", [
+      "no-skip-gate",
+      ...findTestPackageDirs(tree).map((dir) => `${dir}/${reportName}`),
+    ]),
     pnpmExecTsx("apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts"),
     pnpmExecTsx("apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts"),
     pnpmExecTsx("apps/pipeline/src/release/derived/searchIndexCli.ts", ["--check"]),

@@ -75,8 +75,8 @@ function positiveIntEnv(name: string): number | undefined {
   return Number.parseInt(raw, 10);
 }
 
-function emitPromoteOutputs(sourceSha: string, changed: boolean): void {
-  const text = `source_sha=${sourceSha}\nchanged=${changed}\n`;
+function emitPromoteOutputs(sourceSha: string, changed: boolean, validatedTree = ""): void {
+  const text = `source_sha=${sourceSha}\nchanged=${changed}\nvalidated_tree=${validatedTree}\n`;
   process.stdout.write(text);
   const outputFile = process.env.GITHUB_OUTPUT;
   if (outputFile) {
@@ -118,7 +118,7 @@ async function runPromote(args: string[]): Promise<void> {
     refreshSharedOutputs: createRefreshHook(spawn),
     validatePromotedTree: createValidateHook(spawn),
   });
-  emitPromoteOutputs(result.sourceSha, result.changed);
+  emitPromoteOutputs(result.sourceSha, result.changed, result.validatedTree);
 }
 
 /**

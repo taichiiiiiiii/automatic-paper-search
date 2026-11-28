@@ -172,6 +172,13 @@ export interface PromoteOptions {
 export interface PromoteResult {
   sourceSha: string;
   changed: boolean;
+  /**
+   * #570: the git tree object id of the promoted commit — exactly the tree
+   * `validatePromotedTree` ran on (the staged tree is hashed before and
+   * after validation and must be identical). Set only when a commit was
+   * pushed; release compares it with its own checkout's tree.
+   */
+  validatedTree?: string;
 }
 
 function defaultSleep(ms: number): Promise<void> {
@@ -311,13 +318,27 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
       cpSync(candidateDir, tree, { recursive: true, dereference: false, preserveTimestamps: true });
 
       await refreshSharedOutputs({ tree, kind: options.kind, asOf });
-      await validatePromotedTree({ tree, kind: options.kind });
 
       git(adapter, tree, ["config", "user.email", "actions@users.noreply.github.com"]);
       git(adapter, tree, ["config", "user.name", "github-actions[bot]"]);
-      git(adapter, tree, ["add", "-A", "--", ...options.allowedPaths]);
-      if (sharedPaths.length > 0) {
-        git(adapter, tree, ["add", "-A", "--", ...sharedPaths]);
+      const stage = (): void => {
+        git(adapter, tree, ["add", "-A", "--", ...options.allowedPaths]);
+        if (sharedPaths.length > 0) {
+          git(adapter, tree, ["add", "-A", "--", ...sharedPaths]);
+        }
+      };
+      // #570: hash the tree that is about to be validated, validate it, then
+      // stage again and compare. A validate step that rewrote a promoted
+      // file would otherwise be committed although the tests read other bytes.
+      stage();
+      const treeBeforeValidate = git(adapter, tree, ["write-tree"]);
+      await validatePromotedTree({ tree, kind: options.kind });
+      stage();
+      const treeAfterValidate = git(adapter, tree, ["write-tree"]);
+      if (treeAfterValidate !== treeBeforeValidate) {
+        throw new PromotionError(
+          "validation changed the promoted tree (tree hash before and after differ)",
+        );
       }
       if (!gitOk(adapter, tree, ["diff", "--quiet"])) {
         throw new PromotionError(
@@ -339,7 +360,11 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
       git(adapter, tree, ["commit", "-m", options.commitMessage]);
       const promotedSha = git(adapter, tree, ["rev-parse", "HEAD"]);
       if (gitOk(adapter, tree, ["push", "origin", "HEAD:develop"])) {
-        return { sourceSha: promotedSha, changed: true };
+        return {
+          sourceSha: promotedSha,
+          changed: true,
+          validatedTree: git(adapter, tree, ["rev-parse", `${promotedSha}^{tree}`]),
+        };
       }
 
       if (attempt < maxAttempts && !options.promoteNoSleep) {

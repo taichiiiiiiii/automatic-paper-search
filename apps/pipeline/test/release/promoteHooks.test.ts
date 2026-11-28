@@ -99,11 +99,46 @@ it("test-only refresh/validate tables are empty (zero-spawn no-op)", () => {
 // worktree, which the no-skip-gate-equivalent in `pnpm -r test` would
 // then fail for the wrong reason. See promoteHooks.ts's own doc
 // comment on `validateCommandsFor` for the full rationale.
-it("validate table (same for both kinds) matches §3's ordered list, built BEFORE tested (M5)", () => {
+function treeWithTestPackages(): string {
+  const root = mkdtempSync(join(tmpdir(), "promote-hooks-tree-"));
+  for (const dir of ["apps/api", "apps/web", "packages/core"]) {
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(
+      join(root, dir, "package.json"),
+      JSON.stringify({ scripts: { test: "vitest run" } }),
+    );
+  }
+  mkdirSync(join(root, "apps/no-tests"), { recursive: true });
+  writeFileSync(join(root, "apps/no-tests/package.json"), JSON.stringify({ scripts: {} }));
+  return root;
+}
+
+it("validate table (same for both kinds) is release's validate list, built BEFORE tested (M5, #570)", () => {
+  const tree = treeWithTestPackages();
+  const report = ".vitest-release-report.json";
   const expected: Command[] = [
     ["pnpm", "exec", "biome", "check", "."],
+    ["pnpm", "-r", "--if-present", "typecheck"],
     ["pnpm", "--filter", "@paperpilot/web", "build"],
-    ["pnpm", "-r", "test"],
+    [
+      "pnpm",
+      "-r",
+      "--if-present",
+      "test",
+      "--reporter=default",
+      "--reporter=json",
+      `--outputFile.json=${report}`,
+    ],
+    [
+      "pnpm",
+      "exec",
+      "tsx",
+      "apps/pipeline/src/release/cli.ts",
+      "no-skip-gate",
+      `apps/api/${report}`,
+      `apps/web/${report}`,
+      `packages/core/${report}`,
+    ],
     ["pnpm", "exec", "tsx", "apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts"],
     ["pnpm", "exec", "tsx", "apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts"],
     ["pnpm", "exec", "tsx", "apps/pipeline/src/release/derived/searchIndexCli.ts", "--check"],
@@ -117,21 +152,22 @@ it("validate table (same for both kinds) matches §3's ordered list, built BEFOR
       "apps/web/out",
     ],
   ];
-  expect(validateCommandsFor("themes", TREE)).toEqual(expected);
-  expect(validateCommandsFor("conference", TREE)).toEqual(expected);
+  expect(validateCommandsFor("themes", tree)).toEqual(expected);
+  expect(validateCommandsFor("conference", tree)).toEqual(expected);
 });
 
-it("the web build step precedes `pnpm -r test` in the validate table (M5, explicit index check)", () => {
-  const table = validateCommandsFor("conference", TREE);
-  const buildIndex = table.findIndex(
-    (cmd) => cmd[0] === "pnpm" && cmd[1] === "--filter" && cmd[2] === "@paperpilot/web",
+it("the web build step precedes the tests, and the no-skip gate follows them (M5, #570)", () => {
+  const table = validateCommandsFor("conference", treeWithTestPackages());
+  const at = (pred: (c: Command) => boolean) => table.findIndex(pred);
+  const buildIndex = at(
+    (c) => c[0] === "pnpm" && c[1] === "--filter" && c[2] === "@paperpilot/web",
   );
-  const testIndex = table.findIndex(
-    (cmd) => cmd[0] === "pnpm" && cmd[1] === "-r" && cmd[2] === "test",
-  );
+  const testIndex = at((c) => c[0] === "pnpm" && c[1] === "-r" && c[3] === "test");
+  const gateIndex = at((c) => c.includes("no-skip-gate"));
   expect(buildIndex).toBeGreaterThanOrEqual(0);
   expect(testIndex).toBeGreaterThanOrEqual(0);
   expect(buildIndex).toBeLessThan(testIndex);
+  expect(gateIndex).toBeGreaterThan(testIndex);
 });
 
 // ---- 2. fake spawn: cwd recorded, non-zero exit short-circuits ----
@@ -301,6 +337,11 @@ it("integration: a themes promotion with a stub refresh/validate table that writ
   });
 
   expect(result.changed).toBe(true);
+  // #570: the attested tree is the tree object of the pushed commit.
+  expect(result.validatedTree).toMatch(/^[0-9a-f]{40}$/);
+  expect(gitRun(world.checkout, ["rev-parse", `${result.sourceSha}^{tree}`])).toBe(
+    result.validatedTree,
+  );
   const verify = join(world.base, "verify");
   gitRun(world.base, ["clone", world.remote, verify]);
   expect(
@@ -334,5 +375,34 @@ it("integration: a stub table command exiting non-zero rejects the promotion, pu
     }),
   ).rejects.toThrow(PromotionError);
 
+  expect(gitRun(world.remote, ["rev-parse", "develop"])).toBe(before);
+});
+
+it("integration (#570): a validate step that rewrites a promoted file is rejected, pushing nothing", async () => {
+  const before = gitRun(world.remote, ["rev-parse", "develop"]);
+  const spawn = createRealSpawn();
+  const manifestRel = `${relLayout(LAYOUT_MODE).published}/themes/themes-manifest.json`;
+  const rewriting: Command[] = [
+    [
+      "node",
+      "-e",
+      `require('fs').writeFileSync(${JSON.stringify(manifestRel)}, '{"changed-by-validate":1}')`,
+    ],
+  ];
+  await expect(
+    promote({
+      kind: "themes",
+      candidateDir: world.candidate,
+      commitMessage: "data(test): validate rewrites",
+      allowedPaths: ["docs/themes/new-theme"],
+      git: adapter,
+      cwd: world.checkout,
+      promoteBaseSha: baseSha(),
+      promoteMaxAttempts: 1,
+      promoteNoSleep: true,
+      refreshSharedOutputs: createRefreshHook(spawn, { commandsFor: () => [] }),
+      validatePromotedTree: createValidateHook(spawn, { commandsFor: () => rewriting }),
+    }),
+  ).rejects.toThrow(/validation changed the promoted tree/);
   expect(gitRun(world.remote, ["rev-parse", "develop"])).toBe(before);
 });
