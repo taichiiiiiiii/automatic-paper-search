@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 評価用の候補集めで OpenAlex の concepts を取らない（#558）
+
+- 評価用の道具 `collectRelevanceCandidates.ts` だけの変更。非推奨・凍結の concepts を works の `select` と `/concepts?search=` から外し、出力の候補と `openalex_search` から `concepts` キーごと消した（評価 CLI は #582 でキー無しを「データなし」と数える）。生成経路・公開データ・公開基準・関係判定は変わらない。
+
 ### Changed — 公開の validate は、promote が検証した木と同じなら再検証せず並列に回す（#570）
 
 - theme-on-demand が promote の `validated_tree` を pages-release に渡す。pages-release は、呼び出し元が theme-on-demand で、渡された木が checkout の木と一致するときだけ、validate の lint・typecheck・web build・全テスト・no-skip を飛ばす（監査 3 つは残る）。見込みは公開 1 回あたり約 2.5 分の短縮。
