@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 公開の validate は、promote が検証した木と同じなら再検証せず並列に回す（#570）
+
+- theme-on-demand が promote の `validated_tree` を pages-release に渡す。pages-release は、呼び出し元が theme-on-demand で、渡された木が checkout の木と一致するときだけ、validate の lint・typecheck・web build・全テスト・no-skip を飛ばす（監査 3 つは残る）。見込みは公開 1 回あたり約 2.5 分の短縮。
+- 飛ばした 5 つは、新しい `full-validation` job が同じコマンドで並列に流す。deploy は待たないが、失敗すると run が赤になり、known-good の `record`（rollback の対象）はその成功を待つ。build job（git から独立に web を作って検証）はそのまま。
+- 木が違う・呼び出し元が違う・attested_tree が空のときは、今までどおり validate が全部流す。
+
 ### Changed — promote が release と同じ検査を流し、検証した木の ID を出す（#570 の準備）
 
 - promote の検証表に、release の validate と同じ typecheck・JSON レポータ・no-skip gate を足した（promote は約 13 秒長くなる）。
