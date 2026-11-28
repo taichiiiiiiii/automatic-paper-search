@@ -371,6 +371,7 @@ jobs:
       source_sha: ${{ needs.promote.outputs.source_sha }}
       release_kind: normal
       request_id: ${{ inputs.request_id }}
+      attested_tree: ${{ needs.promote.outputs.validated_tree }}
 
   # R2-49: the visitor gets the quick depth-1 result as soon as it is released
   # (~10 min); a small result (< 30 papers, depth 1) is then rebuilt expanded
