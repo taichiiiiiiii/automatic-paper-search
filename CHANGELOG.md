@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 「Semantic Scholar が影響の大きい方法論の引用と判定」の印が本番に出ていなかった（#590）
+
+- 公開データの読み込み（`parseArtifact`）が辺を固定のキー一覧で作り直していたため、#444 の `s2_signal` を捨てていた（Prompt Tuning は生のファイルに 91 本あるのに、読み込み後は 0 本）。印を持つ辺だけ、値が `influential_methodology` のときに残す。表示の規則（普通の引用の辺だけ・関係ラベルと強い関係の数は変えない）は #444 のまま。
+
 ### Changed — 強い関係の誤りの型 4 つを狭めた（#588）
 
 - 公開中の強い関係 83 本の独立な再読（精度 0.71）から、型 2・3・4・6 を規則で狭めた。
