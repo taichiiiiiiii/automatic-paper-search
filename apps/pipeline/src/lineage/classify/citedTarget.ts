@@ -1092,6 +1092,35 @@ export function namedOnlyInMarkerGroup(sentence: string, id: CitedIdentity): boo
   return carrying > 0;
 }
 
+/**
+ * #586: the cited paper is named only through an author-year group of two or
+ * more works — “(Raffel et al., 2020; Lester et al., 2021)”, “(Zhao et al.,
+ * 2021; Perez et al., 2021; Lu et al., 2021)” — and not in words anywhere else
+ * in the sentence. A cue in such a sentence (“a variant of the T5 model
+ * (Raffel; Lester)”, “unlike direct models … (Zhao; Perez; Lu)”) is about one
+ * of the grouped works or about the group's finding; which one is not
+ * knowable, so it must not become a strong relation of the cited paper.
+ * The author-year twin of {@link namedOnlyInMarkerGroup}.
+ */
+export function namedOnlyInAuthorYearGroup(sentence: string, id: CitedIdentity): boolean {
+  const surname = id.surname;
+  if (!surname) return false;
+  const word = new RegExp(`\\b${surname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+  let inGroup = false;
+  let stripped = sentence;
+  for (const m of sentence.matchAll(/\(([^()]{1,300})\)/g)) {
+    const items = (m[1] ?? "").split(";").filter((it) => /\b(?:19|20)\d{2}[a-z]?\b/.test(it));
+    if (items.length < 2) continue;
+    if (items.some((it) => word.test(it))) {
+      inGroup = true;
+      stripped = stripped.replace(m[0], " ");
+    }
+  }
+  if (!inGroup) return false;
+  if (id.aliases.some((a) => mentions(stripped, a))) return false;
+  return !word.test(stripped);
+}
+
 /** The sentence points at the cited paper unambiguously. */
 export function isStrongTarget(t: SentenceTarget): boolean {
   return t === "named" || t === "single";

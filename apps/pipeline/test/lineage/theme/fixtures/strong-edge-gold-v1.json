@@ -1666,6 +1666,110 @@
    "sentence": "Motivated by the Swin Transformer’s [19] success, we propose Swin-Unet to leverage the power of Transformer for 2D medical image segmentation in this work.",
    "label": "correct",
    "note": ""
+  },
+  {
+   "id": 94,
+   "theme": "prompt-tuning",
+   "published": "contrasts",
+   "cited": {
+    "title": "Calibrate Before Use: Improving Few-Shot Performance of Language Models",
+    "year": 2021,
+    "authors": [
+     "Tony Z. Zhao",
+     "Eric Wallace",
+     "Shi Feng",
+     "Dan Klein",
+     "Sameer Singh"
+    ]
+   },
+   "citing": "Noisy Channel Language Model Prompting for Few-Shot Text Classification",
+   "sentence": "We hypothesize two reasons: (1) Channel models are more stable (i.e., achieve low variance and high worst-case accuracy), unlike direct models that are highly unstable with small k (Zhao et al., 2021; Perez et al., 2021; Lu et al., 2021).",
+   "label": "wrong",
+   "note": "#586: cue about direct models, cited only inside a 3-work author-year group"
+  },
+  {
+   "id": 95,
+   "theme": "prompt-tuning",
+   "published": "extends",
+   "cited": {
+    "title": "The Power of Scale for Parameter-Efficient Prompt Tuning",
+    "year": 2021,
+    "authors": [
+     "Brian Lester",
+     "Rami Al-Rfou",
+     "Noah Constant"
+    ]
+   },
+   "citing": "Multitask Prompted Training Enables Zero-Shot Task Generalization",
+   "sentence": "We then train a variant of the T5 encoder-decoder model (Raffel et al., 2020; Lester et al., 2021) on a subset of the tasks (each with multiple datasets) and then evaluate tasks and prompts that the model was not trained on.",
+   "label": "wrong",
+   "note": "#586: resource (a T5 variant) co-cited with Raffel; not an extension of Lester"
+  },
+  {
+   "id": 96,
+   "theme": "prompt-tuning",
+   "published": "contrasts",
+   "cited": {
+    "title": "Multitask Prompted Training Enables Zero-Shot Task Generalization",
+    "year": 2022,
+    "authors": [
+     "Victor Sanh",
+     "Albert Webson"
+    ]
+   },
+   "citing": "Do Prompt-Based Models Really Understand the Meaning of Their Prompts?",
+   "sentence": "While we conﬁrm Sanh et al. (2021)’s ﬁnding that instruction tuning substantially improves the performance and robustness of prompts, we also ﬁnd that instruction-tuned models can be, in some sense, too robust and less sensitive to the sem…",
+   "label": "wrong",
+   "note": "#586: 'while we confirm' agrees with the cited finding"
+  },
+  {
+   "id": 97,
+   "theme": "prompt-tuning",
+   "published": "contrasts",
+   "cited": {
+    "title": "MaPLe: Multi-modal Prompt Learning",
+    "year": 2023,
+    "authors": [
+     "Muhammad Uzair Khattak"
+    ]
+   },
+   "citing": "Consistency-guided Prompt Learning for Vision-Language Models",
+   "sentence": "While previous works like MaPLe [6] have shown the best results with 9 prompt layers, we observe that adding prompts on all 12 layers of the encoder leads to the best accuracy.",
+   "label": "wrong",
+   "note": "#586: two values of one hyper-parameter (9 vs 12 layers)"
+  },
+  {
+   "id": 98,
+   "theme": "prompt-tuning",
+   "published": "contrasts",
+   "cited": {
+    "title": "Prefix-Tuning: Optimizing Continuous Prompts for Generation",
+    "year": 2021,
+    "authors": [
+     "Xiang Lisa Li",
+     "Percy Liang"
+    ]
+   },
+   "citing": "The Power of Scale for Parameter-Efficient Prompt Tuning",
+   "sentence": "While this is longer than the default 10-token prefix used by Li and Liang (2021), our method still uses fewer task-specific parameters, as we only tune the input layer, as opposed to overwriting activations in all network layers.",
+   "label": "correct",
+   "note": "method difference: input layer only vs all layers"
+  },
+  {
+   "id": 99,
+   "theme": "prompt-tuning",
+   "published": "extends",
+   "cited": {
+    "title": "Learning to Prompt for Vision-Language Models",
+    "year": 2022,
+    "authors": [
+     "Kaiyang Zhou"
+    ]
+   },
+   "citing": "Conditional Prompt Learning for Vision-Language Models",
+   "sentence": "Our research is built on top of CoOp [62], which is the earliest work to bring continuous prompt learning to the vision domain for adaptation of pre-trained visionlanguage models.",
+   "label": "correct",
+   "note": "explicit build-on"
   }
  ]
 }
