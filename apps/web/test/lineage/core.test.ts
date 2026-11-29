@@ -1057,6 +1057,14 @@ describe("parseArtifact and the optional edge citation detail (R2-74, #592)", ()
     );
     return JSON.parse(readFileSync(file, "utf-8"));
   }
+  // The "before" side must look like a file WITHOUT the detail, whether or not
+  // the published file already has it (#596: the next regeneration adds it).
+  function promptTuningWithoutDetail(): any {
+    const raw = promptTuning();
+    delete raw.meta.citation_detail_version;
+    for (const e of raw.edges) delete e.citation;
+    return raw;
+  }
   const FN: Record<string, string> = {
     extends: "builds_on",
     contrasts: "contrasts",
@@ -1064,8 +1072,8 @@ describe("parseArtifact and the optional edge citation detail (R2-74, #592)", ()
   };
 
   it("parses a file whose edges carry citation exactly as before", () => {
-    const plain = promptTuning();
-    const withField = promptTuning();
+    const plain = promptTuningWithoutDetail();
+    const withField = promptTuningWithoutDetail();
     let tagged = 0;
     for (const e of withField.edges) {
       const fn = FN[e.relation];
@@ -1091,8 +1099,12 @@ describe("parseArtifact and the optional edge citation detail (R2-74, #592)", ()
     expect(after?.nodes).toEqual(before?.nodes);
     expect(after?.root).toBe(before?.root);
     expect(after?.edges.some((e) => "citation" in e)).toBe(false);
+    // The published file may already carry the marker (a build that wrote the
+    // detail), so compare the metas with the marker removed from BOTH.
     const { citation_detail_version, ...meta } = (after?.meta ?? {}) as Record<string, unknown>;
+    const { citation_detail_version: _beforeVersion, ...beforeMeta } = (before?.meta ??
+      {}) as Record<string, unknown>;
     expect(citation_detail_version).toBe("citation-function-v1");
-    expect(meta).toEqual(before?.meta);
+    expect(meta).toEqual(beforeMeta);
   });
 });

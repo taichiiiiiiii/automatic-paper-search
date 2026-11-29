@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 公開版に引用の詳細が付くと失敗するテスト（#596）
+
+- `core.test.ts` の R2-74 のテストが、公開版に `citation_detail_version` が無いことを前提にしていたため、作り直した版（項目が付く）で失敗し、promote が止まった。項目があってもなくても通る形にした。
+
 ### Added — 辺に引用の詳細（`citation`）を任意項目で足した（データ側、#592）
 
 - `lineage-artifact-v1` に任意の辺の項目 `citation`（引用の種類 `function`・根拠の種類 `basis`・規則 ID・S2 の引用意図・影響の印・根拠文のハッシュ）と `meta.citation_detail_version` を足した。`builds_on` は `extends` の辺だけ、`contrasts` は `contrasts` の辺だけ、ほかは `baseline_only` の辺だけ、とスキーマで縛る。項目のない既存ファイルはそのまま妥当。
