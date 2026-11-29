@@ -8,3 +8,9 @@ contracts for the TypeScript port: never edit them by hand, and do not
 expect to regenerate them. To read the original generator, use git
 history: `git log --diff-filter=D --oneline -- packages/core/test/schemas/fixtures/generate-python-verdicts.py` and then
 `git show <commit>^:packages/core/test/schemas/fixtures/generate-python-verdicts.py`.
+
+Cases added after the generator was deleted are ajv-only and live in the
+test files themselves, never in `python-verdicts.json`: e.g. the R2-74
+(#592) optional edge `citation` detail (`agreement.test.ts`, "edge citation
+detail"). Python's Draft 2020-12 validator would evaluate the same
+`if`/`then` constraints.
