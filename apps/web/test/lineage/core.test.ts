@@ -1007,10 +1007,25 @@ describe("parseArtifact keeps the S2 influential mark (#444)", () => {
     expect(raw.edges.length).toBeGreaterThan(0);
     raw.edges[0].s2_signal = "influential_methodology";
     if (raw.edges.length > 1) raw.edges[1].s2_signal = "something-else";
+    raw.edges[0].relation = "baseline_only";
+    raw.edges[0].rel = "baseline_only";
     const parsed = parseArtifact(raw, { kind: "conference" });
     expect(parsed).not.toBeNull();
     expect(parsed?.edges[0]?.s2_signal).toBe("influential_methodology");
     if (raw.edges.length > 1) expect(parsed?.edges[1]).not.toHaveProperty("s2_signal");
+  });
+
+  it("a mark on a strong edge is dropped (R2-57: plain citations only)", () => {
+    const raw: any = artifact();
+    const strong = raw.edges.find((e: any) => e.relation !== "baseline_only");
+    if (!strong) return;
+    strong.s2_signal = "influential_methodology";
+    const parsed = parseArtifact(raw, { kind: "conference" });
+    const kept = parsed?.edges.find(
+      (e) => e.src === strong.src && e.dst === strong.dst && e.relation === strong.relation,
+    );
+    expect(kept).toBeDefined();
+    expect(kept).not.toHaveProperty("s2_signal");
   });
 
   it("the published Prompt Tuning lineage keeps every mark it has", () => {

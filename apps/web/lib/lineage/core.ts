@@ -463,7 +463,9 @@ export function parseArtifact(
       rationale: edge.rationale as string,
       // #444 (found in #570's design review): the parser rebuilds each edge from
       // a fixed key list, so this display mark was dropped on every real load.
-      ...(edge.s2_signal === "influential_methodology"
+      // R2-57: the mark belongs to plain citations only; a stray one on a
+      // strong edge must not change how that edge is drawn.
+      ...(edge.s2_signal === "influential_methodology" && relation === "baseline_only"
         ? { s2_signal: "influential_methodology" as const }
         : {}),
       provenance: edge.provenance as Provenance,
