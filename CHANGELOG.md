@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 強い関係の誤りの型 3 つを狭めた（#586）
+
+- 公開中の Prompt Tuning の強い関係 8 本を引用文で読み、誤り 4 本（精度 50%）から 3 つの型を直した。
+  - 「a variant of the T5 … model (Raffel; Lester)」のように、著者・年の群引用で名前が出る別の作品のモデルの変種は、利用であって拡張ではない。
+  - 「While we confirm X's finding …」は同意で、対比ではない。
+  - 同じ設定値（9 層と 12 層など）の比較は、別の手法との対比ではない。
+- 4 つ目（群引用の末尾の根拠を「unlike direct models」の対比に取る型）は、正しい例と同じ形で、規則では分けられない。金データの既知の穴として記録した。
+- 公開済み 14 テーマの強い関係 86 本を新旧の規則で再生すると、変わるのはこの 2 本だけ（どちらも Prompt Tuning の誤り）。金データ（強い関係 99 本）の正しい辺は 1 本も落ちない。
+
 ### Changed — 公開の validate は、promote が検証した木と同じなら再検証せず並列に回す（#570）
 
 - theme-on-demand が promote の `validated_tree` を pages-release に渡す。pages-release は、呼び出し元が theme-on-demand で、渡された木が checkout の木と一致するときだけ、validate の lint・typecheck・web build・全テスト・no-skip を飛ばす（監査 3 つは残る）。見込みは公開 1 回あたり約 2.5 分の短縮。

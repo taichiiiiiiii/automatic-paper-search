@@ -40,6 +40,7 @@ import {
   isStrongTarget,
   isUsableContext,
   mentionsAny,
+  namedOnlyInAuthorYearGroup,
   namedOnlyInMarkerGroup,
   namesCitedPaper,
   ownVariantOf,
@@ -700,6 +701,32 @@ const BASELINE_LIST_CONTRAST =
  * about measured results with a baseline list, not about the method. */
 const RESULT_CONTRAST = /\b(?:while|whereas)\s+(?:the\s+)?base-?lines?\b/i;
 
+/** #586: “a variant of the T5 encoder-decoder model”: a variant of a named model. */
+const VARIANT_OF_NAMED_MODEL =
+  /\b(?:variant|version|adaptation)\s+of\s+(?:the\s+)?[A-Z][\w-]*(?:\s+[\w-]+){0,2}?\s+(?:model|architecture|network)\b/;
+
+/** #586: “While we confirm Sanh et al.'s finding that …, we also find …”: the
+ * citing paper agrees with the cited finding; “while” is not a contrast. */
+const CONFIRM_WHILE =
+  /\b(?:while|whereas|although)\s+we\s+(?:also\s+|can\s+)?(?:confirm|replicate|reproduce|corroborate|verify|agree|echo|support)\b/i;
+
+/** #586: “While previous works like MaPLe have shown the best results with 9
+ * prompt layers, we observe … all 12 layers”: two values of one setting
+ * (layers, tokens, epochs, …) are a hyper-parameter comparison, not a
+ * different method. */
+function comparesSettingValues(sentence: string): boolean {
+  const byUnit = new Map<string, Set<string>>();
+  for (const m of sentence.matchAll(
+    /\b(\d+)\s+(?:[\w-]+\s+){0,2}?(layers?|tokens?|epochs?|steps?|shots?|heads?|blocks?|iterations?)\b/gi,
+  )) {
+    const unit = (m[2] ?? "").toLowerCase().replace(/s$/, "");
+    const set = byUnit.get(unit) ?? new Set<string>();
+    set.add(m[1] ?? "");
+    byUnit.set(unit, set);
+  }
+  return [...byUnit.values()].some((set) => set.size >= 2);
+}
+
 /** #455: “we extended the length of the original CoT annotations”: the thing
  * changed is a quantity of the setup, not the cited method. */
 const QUANTITY_CHANGE =
@@ -963,6 +990,16 @@ function classifySentence(
   if (buildable && QUANTITY_CHANGE.test(sentence)) {
     return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
   }
+  // #586: “a variant of the T5 encoder-decoder model (Raffel et al., 2020;
+  // Lester et al., 2021)”: the variant is of a named model that the group's
+  // other work introduced; the cited paper is only co-cited, so this is usage.
+  if (
+    buildable &&
+    VARIANT_OF_NAMED_MODEL.test(sentence) &&
+    namedOnlyInAuthorYearGroup(sentence, id)
+  ) {
+    return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
+  }
   if (
     buildable &&
     (ownVariantOf(sentence, id) ||
@@ -997,6 +1034,13 @@ function classifySentence(
   // R2-56: a contrast about how a quantity is counted is a comparison.
   if (strong && MEASUREMENT_CONTRAST.test(sentence) && anyMatch(CONTRAST_PATTERNS_V3, sentence)) {
     return mk("compares_with", "phrase_compare", 0.7);
+  }
+  // #586: agreeing with a cited finding, and comparing two values of one
+  // setting, are comparisons, not a different method.
+  if (strong && anyMatch(CONTRAST_PATTERNS_V3, sentence)) {
+    if (CONFIRM_WHILE.test(sentence) || comparesSettingValues(sentence)) {
+      return mk("compares_with", "phrase_compare", 0.7);
+    }
   }
   if (fp && anyMatch(CONTRAST_PATTERNS_V3, sentence)) {
     // R2-23: a targeted contrast also needs the cue to govern the cited

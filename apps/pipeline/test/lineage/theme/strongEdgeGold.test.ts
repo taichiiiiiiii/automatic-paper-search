@@ -39,6 +39,7 @@ const REPLAY_GAPS = new Set<number>([
 /** Wrong edges the rules cannot tell apart yet (documented gaps). */
 const KNOWN_WRONG_GAPS = new Set<number>([
   16, // “an extension of GRPO (Qi et al., 2025)”: needs a name→paper alias table
+  94, // “unlike direct models … (Zhao; Perez; Lu)”: same shape as the correct #23/#43/#49
 ]);
 
 function replay(e: GoldEdge): string {
@@ -63,7 +64,7 @@ const replayed = withSentence.map((e) => ({ e, now: replay(e) }));
 
 describe("strong-edge gold set (#455)", () => {
   it("has the expected shape", () => {
-    expect(GOLD.edges.length).toBe(93);
+    expect(GOLD.edges.length).toBe(99);
     // Without a quoted sentence the edge rests on the foundation-paper rule or an abstract.
     expect(
       GOLD.edges
