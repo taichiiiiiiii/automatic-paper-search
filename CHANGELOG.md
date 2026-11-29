@@ -6,6 +6,16 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 強い関係の誤りの型 4 つを狭めた（#588）
+
+- 公開中の強い関係 83 本の独立な再読（精度 0.71）から、型 2・3・4・6 を規則で狭めた。
+  - 「we also show a … variant of X」「the extended S6 layer used by Mamba」のように、既存の変種を述べるだけの文は拡張ではない。
+  - 設定（「X's tuned setting」）・データ量（「our method requires more training data」）・可視化（「unlike X that visualizes …」）の対比は、手法の対比ではない。
+  - 「In contrast to previous LTI SSMs, our … leverages the mechanism introduced in Mamba」のように、対比の相手が第三者で被引用論文が採用側の文は対比ではない。
+  - 「a generalization of NeRFs and similar methods」のように、被引用論文が括りの一員にすぎない文は拡張ではない。
+- 型 5（Shazeer ← Eigen の While 文）と型 2 のうち監査済み Graph Neural Network の 2 本（DiffPool・VGAE）は、人の監査と既存の決定（R2-21・R2-31）が正しいとしているので変えていない。再監査はユーザー判断。
+- 公開済みの強い関係 135 本を新旧の規則で再生すると、変わるのは誤り（または不明）の 7 本だけ（NeRF 3・Prompt Tuning 1・State Space Models 3）。監査済み 4 テーマは 0 本。金データは 112 本になり、再生の精度は 0.925。
+
 ### Changed — 強い関係の誤りの型 3 つを狭めた（#586）
 
 - 公開中の Prompt Tuning の強い関係 8 本を引用文で読み、誤り 4 本（精度 50%）から 3 つの型を直した。

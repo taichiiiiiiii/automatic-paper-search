@@ -942,3 +942,23 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 どれも「より厳しくなる」方向だけの変更で、公開の基準は変えない。再生: 公開済み 86 本のうち変わるのは Prompt Tuning の誤り 3 本だけ、金データの正しい辺は 1 本も落ちない。
 
 受け入れた再現率の損失（より厳しい方向のみ）: 「Unlike Lester et al. (2021), who tune 100 tokens, we tune only 5 tokens …」のように、同じ単位の数が 2 つ出る本物の手法の対比や、「While we replicate the setup of X, our method instead …」も strong にならない。S2 の文の合字（「ﬁ」）は `foldText` で畳んでから照合する（公開済みの Sanh の文は合字入りで、畳まないと規則が当たらなかった）。
+
+### R2-73（#588）独立な再読で見つかった誤りの型 2・3・4・6 を狭める
+
+公開中の強い関係（引用文つき 83 本）の独立な再読（引用文だけで判定）は精度 0.71 だった。型 1（弱い手がかりの古い生成分）はユーザー判断のため扱わない。型 2〜6 を型ごとに見て、次のように狭めた（`classify/apiRelations.ts::classifySentence`。強い関係を減らす向きだけ、公開の基準は変えない）。
+
+- 型 2（既存の変種を述べる「variant / extended」）: 文の強い手がかりがすべて記述的なときは `uses_resource`（`descriptiveBuildCues`）。(a)「we show / compare / evaluate / consider / report … a/the … variant of X」（直前に modified・adapted・new・our など自分の変更を示す語がない）、(b)「the extended S6 layer used by Mamba」（冠詞＋extended＋名詞＋used/introduced by/in）。
+- 型 3（設定・データ量・可視化の対比）: 対比の手がかりがあっても `compares_with`（対象なし）。「differs from / unlike … X's (tuned) setting」（`SETTING_CONTRAST`）、「our method requires more / additional …」（`DATA_REQUIREMENT`）、「unlike X that visualizes …」（`VISUAL_CONTRAST`）。「et al.」の句点で切れないよう畳んでから照合する。
+- 型 4（対比の相手が第三者の群）: 対比の句（手がかりから最初の読点まで）が被引用論文を指さず、一人称の主節が「leverage / adopt / use … introduced in / proposed by <被引用論文>」なら、対象のある対比にしない（`contrastAimedElsewhere`）。
+- 型 6（「Xs and similar methods の一般化」）: 「a generalization of … and similar / related / other methods」の句を除いても強い手がかりが被引用論文にかからないときは `uses_resource`（`CLASS_GENERALIZATION`）。
+
+直さなかったもの（構文の問題ではなく、人の監査と既存の決定に反するため）:
+
+- 型 5（Shazeer ← Eigen の「While Eigen et al. (2013) uses …, our convolutional application of the MoE …」が extends）: R2-31 がこの組のために入れた規則で、監査済みの Mixture-of-Experts と R2-22/R2-23 の手作業ラベルが extends を正しいとしている（論文本文に「Our work builds on this use of MoEs」）。直すと監査済みのラベルと矛盾するので、再監査するかどうかはユーザー判断。
+- 型 2 のうち監査済み Graph Neural Network の 2 本: DiffPool ← GraphSAGE の「We use the “mean” variant of GRAPHSAGE [16]」は R2-21 が意図して build 手がかりにした文、VGAE ← GCN の「a non-probabilistic variant of the VGAE model」（自分のモデルの変種）は手作業ラベルが正しい。どちらも同じ理由で手を付けない（試しに直すと R2-21・R2-22・R2-23・R2-24・R2-38・R2-40 の監査済みの固定値が崩れた）。
+
+再生: 公開中の全系譜の強い関係 135 本（引用文 125 本＋文なし 10 本）を新旧の規則で 1 文ずつ再生し、変わったのは 7 本だけ（すべて strong → baseline_only）: NeRF の 3 本（4D Facial Avatar・Nerfies・NeuRAD）、Prompt Tuning の P-Tuning v2、State Space Models の 3 本（Illusion of State・VmambaIR・HiPPO）。再読でどれも誤り（NeuRAD は不明）。監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）の変化は 0 本。
+
+金データ（`strong-edge-gold-v1.json`）に 13 本を追加（id 100〜112: 誤り 6・不明 1・壊してはいけない正しい例 6）。現行規則での再生は 62/67 = 0.925（変更前の規則だと 62/74 = 0.838）。新しい既知の穴はない。
+
+受け入れた再現率の損失（より厳しい方向のみ）: 「we compare a … variant of X」のように、比べる対象として出した変種を実際に自分も土台にしている文、「While X works from RGB alone, our method requires additional depth input」のように入力の違いを述べる本物の対比、「In contrast to A, our method adopts the module introduced in X」で X との違いも述べている文は strong にならない。

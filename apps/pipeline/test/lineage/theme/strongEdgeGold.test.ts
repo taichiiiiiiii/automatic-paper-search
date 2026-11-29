@@ -2,7 +2,9 @@
  * #455: gold set of the strong relations (extends / contrasts) published on
  * 2026-11-01, each read by hand against its quoted sentence (93 edges: 72
  * correct, 5 wrong, 7 unclear, 9 from the foundation-paper rule, which has no
- * sentence); #586 added 6 more (ids 94-99: 4 wrong, 2 correct). The sentence is replayed through the *current* rules:
+ * sentence); #586 added 6 more (ids 94-99: 4 wrong, 2 correct); #588 added 13
+ * more (ids 100-112: 6 wrong, 1 unclear, 6 correct “must not break”). The
+ * sentence is replayed through the *current* rules:
  *  - a wrong edge must not replay as a strong relation;
  *  - of the replayed strong relations, at least 90% must be correct (the
  *    unclear ones count against it) — the precision target of the loop;
@@ -64,7 +66,7 @@ const replayed = withSentence.map((e) => ({ e, now: replay(e) }));
 
 describe("strong-edge gold set (#455)", () => {
   it("has the expected shape", () => {
-    expect(GOLD.edges.length).toBe(99);
+    expect(GOLD.edges.length).toBe(112);
     // Without a quoted sentence the edge rests on the foundation-paper rule or an abstract.
     expect(
       GOLD.edges

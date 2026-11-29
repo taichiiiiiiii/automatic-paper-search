@@ -728,6 +728,107 @@ function comparesSettingValues(sentence: string): boolean {
   return [...byUnit.values()].some((set) => set.size >= 2);
 }
 
+/** #588 type 2: “We also show a diagonal variant of S4-LegS called S4D-Inv
+ * introduced in (Gu et al., 2022b) …, but is still worse”: the citing paper
+ * shows / compares / evaluates an EXISTING variant (text right before the
+ * cue) — an experimental baseline. Not “we use / employ the … variant of X”:
+ * R2-21 keeps that a build cue (DiffPool ← GraphSAGE, audited). */
+const USING_EXISTING_VARIANT =
+  /\b(?:we|I)\s+(?:also\s+|then\s+|first\s+|further\s+)?(?:consider|considers|considered|show|shows|showed|evaluate|evaluates|evaluated|test|tests|tested|compare|compares|compared|include|includes|included|report|reports|reported|benchmark|benchmarked)\s+(?:the|a|an|one|two|three|several|both)\s+(?:[^\s,;.]+\s+){0,3}$/i;
+/** #588 type 2: an adjective that makes the variant the citing paper's own change. */
+const OWN_CHANGE_ADJ =
+  /\b(?:modified|customi[sz]ed|adapted|improved|enhanced|extended|refined|new|novel|own|proposed|simplified|generali[sz]ed)\s+(?:[^\s,;.]+\s+){0,2}$/i;
+/** #588 type 2: “the extended S6 layer used by Mamba”: “extended” is an
+ * adjective describing a component of another work (text after the cue). */
+const DESCRIBED_EXTENDED =
+  /^\s+(?:[\w-]+\s+){1,3}(?:used|introduced|proposed|presented|described)\s+(?:by|in)\b/i;
+/** #588 type 6: “a generalization of NeRFs [25] and similar methods [23]”:
+ * the cited paper is one member of a class the citing method generalises. */
+const CLASS_GENERALIZATION =
+  /\bgenerali[sz]ation\s+of\s+[^.;,]{0,60}?\band\s+(?:other\s+)?(?:similar|related|other)\s+(?:methods|works|approaches|models|representations)\b(?:\s*\[[\d,\s–-]+\])?/i;
+/** #588 type 3: the contrast is about an experimental setting (“differs from
+ * Liu et al. (2021)'s tuned setting”), not about the method. */
+const SETTING_CONTRAST =
+  /\b(?:differs?\s+from|different\s+from|unlike|in\s+contrast\s+to|as\s+opposed\s+to)\s+[^.;,]{0,60}?(?:'s|’s)\s+(?:[\w-]+\s+)?(?:settings?|set-?ups?|configurations?|protocols?)\b/i;
+/** #588 type 3: the citing method admits it needs MORE data (“our method
+ * requires more training data”): a data-requirement comparison. */
+const DATA_REQUIREMENT =
+  /\b(?:our\s+(?:[\w-]+\s+)?(?:method|model|approach|framework|system)|we)\s+(?:still\s+|also\s+)?(?:requires?|needs?)\s+(?:much\s+|significantly\s+|considerably\s+)?(?:more|additional)\b/i;
+/** #588 type 3: the contrast is about what is visualised (“Unlike NeRF that
+ * visualizes the expected ray termination distance, we use the median”). */
+const VISUAL_CONTRAST =
+  /\b(?:unlike|in\s+contrast\s+to|as\s+opposed\s+to|different\s+from)\b[^.;]{0,80}?\bvisuali[sz](?:e|es|ed|ing|ations?)\b/i;
+/** #588 type 4: the main clause adopts something the cited paper introduced
+ * (“our Omni Mamba leverages the selection mechanism introduced in Mamba”). */
+const ADOPTED_FROM =
+  /\b(?:leverages?|leveraged|leveraging|adopts?|adopted|adopting|employs?|employed|employing|utili[sz]es?|utili[sz]ed|utili[sz]ing|inherits?|inherited|borrows?|borrowed|uses?|used|using)\b[^.;]{0,80}?\b(?:introduced|proposed|presented|developed)\s+(?:in|by)\b/i;
+const CONTRAST_OPENER =
+  /\b(?:in\s+contrast\s+(?:to|with)|unlike|as\s+opposed\s+to|different\s+from)\b/i;
+
+/** Index of the first comma outside brackets, or -1. */
+function topLevelComma(text: string): number {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "(" || ch === "[") depth += 1;
+    else if ((ch === ")" || ch === "]") && depth > 0) depth -= 1;
+    else if (ch === "," && depth === 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * #588 type 4: “In contrast to previous LTI SSMs, our Omni Mamba leverages
+ * the selection mechanism introduced in Mamba [27]”: the contrast phrase
+ * (cue up to its comma) does not refer to the cited paper, and the
+ * first-person main clause ADOPTS what the cited paper introduced. The
+ * cited paper is on the agreeing side, so this is not a contrast with it.
+ */
+function contrastAimedElsewhere(sentence: string, id: CitedIdentity): boolean {
+  const m = CONTRAST_OPENER.exec(sentence);
+  if (m === null) return false;
+  const rest = sentence.slice(m.index);
+  const comma = topLevelComma(rest);
+  if (comma < 0) return false;
+  if (spanMentionsCited(rest.slice(0, comma), sentence, id)) return false;
+  const main = rest.slice(comma + 1).trim();
+  if (!/^(?:we|our)\b/i.test(main)) return false;
+  const a = ADOPTED_FROM.exec(main);
+  if (a === null) return false;
+  const after = main.slice(a.index + a[0].length, a.index + a[0].length + 60);
+  return spanMentionsCited(after, sentence, id);
+}
+
+/**
+ * #588 type 2: every strong build cue of the sentence is descriptive — an
+ * existing variant the citing paper shows or compares, or “the extended X
+ * layer used by Y”. None of them says the citing paper builds on the cited one.
+ */
+function descriptiveBuildCues(text: string): boolean {
+  let any = false;
+  for (const p of STRONG_BUILD_CUES) {
+    const re = new RegExp(p.source, p.flags.includes("g") ? p.flags : `${p.flags}g`);
+    for (const m of text.matchAll(re)) {
+      any = true;
+      const at = m.index ?? 0;
+      const cue = m[0];
+      const before = text.slice(Math.max(0, at - 80), at);
+      const after = text.slice(at + cue.length, at + cue.length + 80);
+      const variant = /^(?:variant|version)\s+of$/i.test(cue);
+      // “We employ a modified version of GRPO” is the citing paper's own change.
+      if (variant && USING_EXISTING_VARIANT.test(before) && !OWN_CHANGE_ADJ.test(before)) continue;
+      if (
+        /^extended$/i.test(cue) &&
+        /\b(?:the|an?)\s+$/i.test(before) &&
+        DESCRIBED_EXTENDED.test(after)
+      )
+        continue;
+      return false;
+    }
+  }
+  return any;
+}
+
 /** #455: “we extended the length of the original CoT annotations”: the thing
  * changed is a quantity of the setup, not the cited method. */
 const QUANTITY_CHANGE =
@@ -1005,6 +1106,25 @@ function classifySentence(
       (cueTargetsCited(sentence, id, buildCues, [INSTANCE_OF_OURS], scope) &&
         cueTargetsCited(sentence, id, STRONG_BUILD_CUES, [INSTANCE_OF_OURS], scope)))
   ) {
+    // #588 type 2: every strong cue describes an existing variant (“we use
+    // the “mean” variant of X”, “the extended S6 layer used by Mamba”) or a
+    // variant of the citing paper's own model (“a … variant of the VGAE
+    // model”). #588 type 6: “a generalization of NeRFs [25] and similar
+    // methods”: the cited paper is one member of a generalised class, and no
+    // other strong cue governs it.
+    if (
+      descriptiveBuildCues(folded) ||
+      (CLASS_GENERALIZATION.test(folded) &&
+        !cueTargetsCited(
+          folded.replace(CLASS_GENERALIZATION, " "),
+          id,
+          STRONG_BUILD_CUES,
+          [INSTANCE_OF_OURS],
+          scope,
+        ))
+    ) {
+      return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
+    }
     // R2-38: building on a benchmark / tool / protocol / released model is usage.
     if (usageReason(sentence, opts.usage ?? NO_USAGE_FACTS) !== null) {
       return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
@@ -1040,6 +1160,12 @@ function classifySentence(
     if (CONFIRM_WHILE.test(folded) || comparesSettingValues(folded)) {
       return mk("compares_with", "phrase_compare", 0.7);
     }
+    // #588 type 3: a contrast about an experimental setting, a data
+    // requirement or what is visualised is a comparison, not a different method.
+    const flat = folded.replace(/\bet\s+al\./g, "et al");
+    if (SETTING_CONTRAST.test(flat) || DATA_REQUIREMENT.test(flat) || VISUAL_CONTRAST.test(flat)) {
+      return mk("compares_with", "phrase_compare", 0.7);
+    }
   }
   if (fp && anyMatch(CONTRAST_PATTERNS_V3, sentence)) {
     // R2-23: a targeted contrast also needs the cue to govern the cited
@@ -1048,6 +1174,9 @@ function classifySentence(
     const targeted =
       strong &&
       !namedOnlyInMarkerGroup(sentence, id) &&
+      // #588 type 4: the contrast is with a third group; the cited paper is
+      // what the main clause adopts.
+      !contrastAimedElsewhere(sentence, id) &&
       (cueTargetsCited(sentence, id, CONTRAST_PATTERNS, [], scope) ||
         whileClauseCites(sentence, id));
     if (opts.source === "abstract") {
