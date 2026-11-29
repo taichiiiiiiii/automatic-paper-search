@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 辺に引用の詳細（`citation`）を任意項目で足した（データ側、#592）
+
+- `lineage-artifact-v1` に任意の辺の項目 `citation`（引用の種類 `function`・根拠の種類 `basis`・規則 ID・S2 の引用意図・影響の印・根拠文のハッシュ）と `meta.citation_detail_version` を足した。`builds_on` は `extends` の辺だけ、`contrasts` は `contrasts` の辺だけ、ほかは `baseline_only` の辺だけ、とスキーマで縛る。項目のない既存ファイルはそのまま妥当。
+- 生成側は Semantic Scholar 由来の辺（引用文の規則、S2 の参考文献リスト）にだけ出す。最終的な関係が規則自身の判定と違う辺（LLM の答え・格下げ）には出さない。関係・確信度・根拠文・強い関係の数・公開の基準は変えない（公開中の辺 3,612 本の再生で差は 0 本）。`PAPERPILOT_CITATION_DETAIL=off` で止められる。
+- 表示はまだ足していない（言い方はオーナー判断待ち）。公開データは作り直していない。
+
 ### Fixed — 「Semantic Scholar が影響の大きい方法論の引用と判定」の印が本番に出ていなかった（#590）
 
 - 公開データの読み込み（`parseArtifact`）が辺を固定のキー一覧で作り直していたため、#444 の `s2_signal` を捨てていた（Prompt Tuning は生のファイルに 91 本あるのに、読み込み後は 0 本）。印を持つ辺だけ、値が `influential_methodology` のときに残す。表示の規則（普通の引用の辺だけ・関係ラベルと強い関係の数は変えない）は #444 のまま。

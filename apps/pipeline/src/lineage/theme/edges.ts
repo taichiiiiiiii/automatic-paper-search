@@ -10,7 +10,17 @@
  * (`./build.ts`) are unaffected.
  */
 
+import {
+  citationDetailProblem,
+  relationForCitationFunction,
+} from "@paperpilot/core/citation-function";
 import type { LLMProvider } from "../../collect/llm/provider.js";
+import {
+  type CitationDetail,
+  citationDetailEnabled,
+  S2_REFERENCE_LIST_CITATION,
+  sha256Hex,
+} from "../classify/citationFunction.js";
 import type { DerivedEdge } from "../classify/classify.js";
 import { CLASSIFICATION_METHODS, canonicalJsonSha256, makeProvenance } from "../contract/v1.js";
 import { buildClassifyPrompt, providerModelTag } from "../llm/base.js";
@@ -246,6 +256,9 @@ export function apiCitationEdge(
       `「${trimTitle(child)}」(${yearOf(child)}) は「${trimTitle(parent)}」(${yearOf(parent)}) を引用している` +
       `（${CITATION_LIST_LABEL[source]} の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。`,
     provenance: "api_citation",
+    // R2-74 (#592): only Semantic Scholar's own reference list is S2 data;
+    // an OpenAlex / Crossref list says nothing about the citation's kind.
+    ...(source === "semantic_scholar" ? { citation: { ...S2_REFERENCE_LIST_CITATION } } : {}),
     evidence: {
       source,
       kind: "citation-list",
@@ -271,6 +284,63 @@ export interface ThemeEdge {
   rationale: string;
   provenance: Record<string, unknown>;
   [extra: string]: unknown;
+}
+
+// ---- R2-74 (#592): optional citation detail ----
+
+/** How many edges got / lost their citation detail in this process (the
+ * build log prints and resets it: `citation detail: written=… dropped=…`). */
+export const citationDetailStats = { written: 0, dropped: 0 };
+
+export function resetCitationDetailStats(): void {
+  citationDetailStats.written = 0;
+  citationDetailStats.dropped = 0;
+}
+
+/** Whether the quote whose sha256 is `sha` is written in `rationale` as
+ * `引用文: "…"` / `要旨: "…"` (the quoted text may itself contain `"`). */
+function rationaleQuotes(rationale: string, sha: string): boolean {
+  for (const marker of ['引用文: "', '要旨: "']) {
+    let at = rationale.indexOf(marker);
+    while (at !== -1) {
+      const start = at + marker.length;
+      for (
+        let end = rationale.indexOf('"', start);
+        end !== -1;
+        end = rationale.indexOf('"', end + 1)
+      ) {
+        if (sha256Hex(rationale.slice(start, end)) === sha) return true;
+      }
+      at = rationale.indexOf(marker, start);
+    }
+  }
+  return false;
+}
+
+/**
+ * The citation detail `makeEdge` may write for this FINAL classification,
+ * or `null` (fail closed). It must still describe the edge's own rule
+ * result: an S2-derived method (`s2_context_rule`, or `api_citation` from
+ * S2's reference list for `cited_only`), the relation the function maps to
+ * (so an LLM merge or a relation-guard downgrade drops it), a quote hash
+ * that matches the quote in the rationale, and the schema's shape.
+ */
+export function citationToWrite(classification: DerivedEdge): CitationDetail | null {
+  const c = classification.citation;
+  if (c === undefined) return null;
+  const fn = c.function;
+  const methodOk =
+    fn === "cited_only"
+      ? classification.provenance === "api_citation" &&
+        classification.evidence?.source === "semantic_scholar"
+      : classification.provenance === "s2_context_rule";
+  if (!methodOk) return null;
+  if (relationForCitationFunction(fn) !== classification.relation) return null;
+  if (citationDetailProblem(c, classification.relation) !== null) return null;
+  if (c.quote_sha256 !== undefined && !rationaleQuotes(classification.rationale, c.quote_sha256)) {
+    return null;
+  }
+  return c;
 }
 
 /** Build one serialized theme-lineage edge from a classifier result. */
@@ -302,6 +372,20 @@ export function makeEdge(
   // more); display-only, so no count or check reads it.
   if (classification.s2Signal && relation === "baseline_only") {
     edge.s2_signal = classification.s2Signal;
+  }
+  // R2-74 (#592): display/audit only — nothing reads it for the relation,
+  // confidence, strong counts, gates or audits.
+  if (classification.citation !== undefined && citationDetailEnabled()) {
+    const citation = citationToWrite(classification);
+    if (citation === null) {
+      citationDetailStats.dropped += 1;
+    } else {
+      citationDetailStats.written += 1;
+      edge.citation = {
+        ...citation,
+        ...(citation.intents !== undefined ? { intents: [...citation.intents] } : {}),
+      };
+    }
   }
   return edge;
 }

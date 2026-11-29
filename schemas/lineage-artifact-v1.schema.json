@@ -58,8 +58,53 @@
           "conf": {"type": "number", "minimum": 0, "maximum": 1},
           "confidence": {"type": "number", "minimum": 0, "maximum": 1},
           "rationale": {"type": "string", "minLength": 1},
-          "provenance": {"$ref": "#/$defs/provenance"}
-        }
+          "provenance": {"$ref": "#/$defs/provenance"},
+          "citation": {"$ref": "#/$defs/citationDetail"}
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": ["citation"],
+              "properties": {
+                "citation": {"required": ["function"], "properties": {"function": {"const": "builds_on"}}}
+              }
+            },
+            "then": {"properties": {"relation": {"const": "extends"}}}
+          },
+          {
+            "if": {
+              "required": ["citation"],
+              "properties": {
+                "citation": {"required": ["function"], "properties": {"function": {"const": "contrasts"}}}
+              }
+            },
+            "then": {"properties": {"relation": {"const": "contrasts"}}}
+          },
+          {
+            "if": {
+              "required": ["citation"],
+              "properties": {
+                "citation": {
+                  "required": ["function"],
+                  "properties": {
+                    "function": {
+                      "enum": [
+                        "uses_resource",
+                        "follows_setup",
+                        "compares",
+                        "mentions",
+                        "surveyed",
+                        "s2_result",
+                        "cited_only"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "then": {"properties": {"relation": {"const": "baseline_only"}}}
+          }
+        ]
       }
     },
     "clusters": {"type": "array"},
@@ -73,7 +118,8 @@
           "type": "string",
           "format": "date-time",
           "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$"
-        }
+        },
+        "citation_detail_version": {"const": "citation-function-v1"}
       }
     }
   },
@@ -145,6 +191,54 @@
           }
         ]
       }
+    },
+    "citationDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function", "basis", "rule"],
+      "properties": {
+        "function": {
+          "enum": [
+            "builds_on",
+            "contrasts",
+            "uses_resource",
+            "follows_setup",
+            "compares",
+            "mentions",
+            "surveyed",
+            "s2_result",
+            "cited_only"
+          ]
+        },
+        "basis": {
+          "enum": [
+            "sentence",
+            "abstract_sentence",
+            "arxiv_html_sentence",
+            "sentence_unquotable",
+            "s2_intent",
+            "reference_list",
+            "none"
+          ]
+        },
+        "rule": {"type": "string", "pattern": "^[a-z0-9_]{1,64}$"},
+        "intents": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["background", "methodology", "result"]}
+        },
+        "influential": {"type": ["boolean", "null"]},
+        "quote_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["basis"],
+            "properties": {"basis": {"enum": ["sentence", "abstract_sentence", "arxiv_html_sentence"]}}
+          },
+          "then": {"required": ["quote_sha256"]}
+        }
+      ]
     },
     "relation": {
       "enum": ["supersedes", "successor", "extends", "ablation", "baseline_only", "contrasts"]

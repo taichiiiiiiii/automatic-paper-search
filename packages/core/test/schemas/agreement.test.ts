@@ -372,3 +372,110 @@ describe("lineage-artifact-v1 classification methods (design 41 D6)", () => {
     expect(validateArtifact("lineage-artifact-v1", themeArtifact("s2_magic")).ok).toBe(false);
   });
 });
+
+// R2-74 (#592): the optional edge `citation` detail and the
+// `meta.citation_detail_version` marker. ajv-only cases (no frozen Python
+// verdict exists; the frozen theme verdicts above are the audited files,
+// which never carry the field).
+describe("lineage-artifact-v1 edge citation detail (R2-74, #592)", () => {
+  const SHA = "a".repeat(64);
+  function gnn(): {
+    edges: Record<string, unknown>[];
+    meta: Record<string, unknown>;
+  } {
+    return JSON.parse(
+      readFileSync(
+        join(layoutFor(getRepoRoot()).published, "themes", "graph-neural-network", "lineage.json"),
+        "utf-8",
+      ),
+    );
+  }
+  function withCitation(relation: string, citation: unknown) {
+    const doc = gnn();
+    const edge = doc.edges.find((e) => e.relation === relation);
+    if (edge === undefined) throw new Error(`no ${relation} edge in the GNN file`);
+    edge.citation = citation;
+    return doc;
+  }
+  const ok = (doc: unknown) => validateArtifact("lineage-artifact-v1", doc).ok;
+
+  it("still accepts the file without the field (the field is optional)", () => {
+    expect(ok(gnn())).toBe(true);
+  });
+
+  it("accepts a consistent citation on a baseline_only edge, a builds_on on extends, and the meta marker", () => {
+    const doc = withCitation("baseline_only", {
+      function: "uses_resource",
+      basis: "sentence",
+      rule: "phrase_usage",
+      intents: ["methodology"],
+      influential: true,
+      quote_sha256: SHA,
+    });
+    doc.meta.citation_detail_version = "citation-function-v1";
+    expect(ok(doc)).toBe(true);
+    expect(
+      ok(
+        withCitation("extends", {
+          function: "builds_on",
+          basis: "sentence",
+          rule: "phrase_build",
+          quote_sha256: SHA,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      ok(
+        withCitation("baseline_only", {
+          function: "cited_only",
+          basis: "reference_list",
+          rule: "api_citation",
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects a function that contradicts the relation", () => {
+    expect(
+      ok(
+        withCitation("baseline_only", {
+          function: "builds_on",
+          basis: "sentence",
+          rule: "phrase_build",
+          quote_sha256: SHA,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      ok(
+        withCitation("baseline_only", {
+          function: "contrasts",
+          basis: "sentence",
+          rule: "phrase_contrast",
+          quote_sha256: SHA,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      ok(withCitation("extends", { function: "compares", basis: "none", rule: "table_row" })),
+    ).toBe(false);
+  });
+
+  it("rejects an unknown function, basis, intent or extra key, and a sentence basis without its hash", () => {
+    const base = { function: "mentions", basis: "none", rule: "context_no_cue" };
+    expect(ok(withCitation("baseline_only", base))).toBe(true);
+    expect(ok(withCitation("baseline_only", { ...base, function: "background" }))).toBe(false);
+    expect(ok(withCitation("baseline_only", { ...base, basis: "guess" }))).toBe(false);
+    expect(ok(withCitation("baseline_only", { ...base, intents: ["novelty"] }))).toBe(false);
+    expect(ok(withCitation("baseline_only", { ...base, quote: "copied sentence" }))).toBe(false);
+    expect(ok(withCitation("baseline_only", { ...base, rule: "Phrase-Usage" }))).toBe(false);
+    expect(ok(withCitation("baseline_only", { ...base, basis: "sentence" }))).toBe(false);
+    expect(ok(withCitation("baseline_only", { function: "mentions", basis: "none" }))).toBe(false);
+  });
+
+  it("rejects a typo in the meta marker", () => {
+    const doc = gnn();
+    doc.meta.citation_detail_version = "citation-function-v2";
+    expect(ok(doc)).toBe(false);
+  });
+});
