@@ -360,7 +360,9 @@ describe("R2-74: zero strong-edge flips on the published themes (field on vs off
     expect(strongReplayed).toBeGreaterThan(0);
     expect(replayed).toBeGreaterThan(strongReplayed);
     expect(labelled).toBeGreaterThan(0);
-  });
+    // Replays every published theme, so it grows with the data: CI took
+    // 6.4-7.3 s against the default 5 s (#592).
+  }, 60_000);
 });
 
 // ---------------------------------------------------------------------------
