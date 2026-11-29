@@ -753,7 +753,7 @@ const SETTING_CONTRAST =
 /** #588 type 3: the citing method admits it needs MORE data (“our method
  * requires more training data”): a data-requirement comparison. */
 const DATA_REQUIREMENT =
-  /\b(?:our\s+(?:[\w-]+\s+)?(?:method|model|approach|framework|system)|we)\s+(?:still\s+|also\s+)?(?:requires?|needs?)\s+(?:much\s+|significantly\s+|considerably\s+)?(?:more|additional)\b/i;
+  /\b(?:our\s+(?:[\w-]+\s+)?(?:method|model|approach|framework|system)|we)\s+(?:still\s+|also\s+)?(?:requires?|needs?)\s+(?:much\s+|significantly\s+|considerably\s+)?(?:more|additional)\s+(?:[\w-]+\s+){0,2}?(?:data|supervision|annotations?|labels?|views?|images?|samples?|examples?|inputs?)\b/i;
 /** #588 type 3: the contrast is about what is visualised (“Unlike NeRF that
  * visualizes the expected ray termination distance, we use the median”). */
 const VISUAL_CONTRAST =

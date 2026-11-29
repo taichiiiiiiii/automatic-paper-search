@@ -111,6 +111,16 @@ describe("#588 type 3: a contrast about a setting, a data requirement or a visua
     expect(relationOf(PTUNING, "Some Prompt Paper", s)).toBe("contrasts");
   });
 
+  it("‘we need more than one MLP’ (a method difference) is not a data requirement", () => {
+    const nerf = {
+      title: "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis",
+      year: 2020,
+      authors: ["Ben Mildenhall"],
+    };
+    const s = "Unlike NeRF [26], we need more than one MLP and propose a hierarchical design.";
+    expect(relationOf(nerf, "Some Hierarchical NeRF", s)).not.toBe("baseline_only");
+  });
+
   it("‘our method requires more training data’ is a data-requirement comparison", () => {
     const s =
       "While static neural radiance fields can achieve satisfactory quality with as few as 100 posed images [22], our method requires more training data.";

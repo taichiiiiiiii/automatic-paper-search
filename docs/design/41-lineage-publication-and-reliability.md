@@ -962,3 +962,5 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 金データ（`strong-edge-gold-v1.json`）に 13 本を追加（id 100〜112: 誤り 6・不明 1・壊してはいけない正しい例 6）。現行規則での再生は 62/67 = 0.925（変更前の規則だと 62/74 = 0.838）。新しい既知の穴はない。
 
 受け入れた再現率の損失（より厳しい方向のみ）: 「we compare a … variant of X」のように、比べる対象として出した変種を実際に自分も土台にしている文、「While X works from RGB alone, our method requires additional depth input」のように入力の違いを述べる本物の対比、「In contrast to A, our method adopts the module introduced in X」で X との違いも述べている文は strong にならない。
+
+受け入れた再現率の損失（#588 のレビューで追加）: 「visualize」を含む「Unlike X, which visualizes only RGB, our method predicts semantics」のような、可視化の語を含む本物の手法の対比や、「Unlike X's setup, which samples rays uniformly, we propose importance sampling」のような、setup の語を含む対比も strong にならない。データ要件は、data / supervision / annotation / label / view / image / sample / example / input の名詞に限る。
