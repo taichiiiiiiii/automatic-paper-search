@@ -1666,6 +1666,363 @@
    "sentence": "Motivated by the Swin Transformer’s [19] success, we propose Swin-Unet to leverage the power of Transformer for 2D medical image segmentation in this work.",
    "label": "correct",
    "note": ""
+  },
+  {
+   "id": 94,
+   "theme": "prompt-tuning",
+   "published": "contrasts",
+   "cited": {
+    "title": "Calibrate Before Use: Improving Few-Shot Performance of Language Models",
+    "year": 2021,
+    "authors": [
+     "Tony Z. Zhao",
+     "Eric Wallace",
+     "Shi Feng",
+     "Dan Klein",
+     "Sameer Singh"
+    ]
+   },
+   "citing": "Noisy Channel Language Model Prompting for Few-Shot Text Classification",
+   "sentence": "We hypothesize two reasons: (1) Channel models are more stable (i.e., achieve low variance and high worst-case accuracy), unlike direct models that are highly unstable with small k (Zhao et al., 2021; Perez et al., 2021; Lu et al., 2021).",
+   "label": "wrong",
+   "note": "#586: cue about direct models, cited only inside a 3-work author-year group"
+  },
+  {
+   "id": 95,
+   "theme": "prompt-tuning",
+   "published": "extends",
+   "cited": {
+    "title": "The Power of Scale for Parameter-Efficient Prompt Tuning",
+    "year": 2021,
+    "authors": [
+     "Brian Lester",
+     "Rami Al-Rfou",
+     "Noah Constant"
+    ]
+   },
+   "citing": "Multitask Prompted Training Enables Zero-Shot Task Generalization",
+   "sentence": "We then train a variant of the T5 encoder-decoder model (Raffel et al., 2020; Lester et al., 2021) on a subset of the tasks (each with multiple datasets) and then evaluate tasks and prompts that the model was not trained on.",
+   "label": "wrong",
+   "note": "#586: resource (a T5 variant) co-cited with Raffel; not an extension of Lester"
+  },
+  {
+   "id": 96,
+   "theme": "prompt-tuning",
+   "published": "contrasts",
+   "cited": {
+    "title": "Multitask Prompted Training Enables Zero-Shot Task Generalization",
+    "year": 2022,
+    "authors": [
+     "Victor Sanh",
+     "Albert Webson"
+    ]
+   },
+   "citing": "Do Prompt-Based Models Really Understand the Meaning of Their Prompts?",
+   "sentence": "While we conﬁrm Sanh et al. (2021)’s ﬁnding that instruction tuning substantially improves the performance and robustness of prompts, we also ﬁnd that instruction-tuned models can be, in some sense, too robust and less sensitive to the sem…",
+   "label": "wrong",
+   "note": "#586: 'while we confirm' agrees with the cited finding"
+  },
+  {
+   "id": 97,
+   "theme": "prompt-tuning",
+   "published": "contrasts",
+   "cited": {
+    "title": "MaPLe: Multi-modal Prompt Learning",
+    "year": 2023,
+    "authors": [
+     "Muhammad Uzair Khattak"
+    ]
+   },
+   "citing": "Consistency-guided Prompt Learning for Vision-Language Models",
+   "sentence": "While previous works like MaPLe [6] have shown the best results with 9 prompt layers, we observe that adding prompts on all 12 layers of the encoder leads to the best accuracy.",
+   "label": "wrong",
+   "note": "#586: two values of one hyper-parameter (9 vs 12 layers)"
+  },
+  {
+   "id": 98,
+   "theme": "prompt-tuning",
+   "published": "contrasts",
+   "cited": {
+    "title": "Prefix-Tuning: Optimizing Continuous Prompts for Generation",
+    "year": 2021,
+    "authors": [
+     "Xiang Lisa Li",
+     "Percy Liang"
+    ]
+   },
+   "citing": "The Power of Scale for Parameter-Efficient Prompt Tuning",
+   "sentence": "While this is longer than the default 10-token prefix used by Li and Liang (2021), our method still uses fewer task-specific parameters, as we only tune the input layer, as opposed to overwriting activations in all network layers.",
+   "label": "correct",
+   "note": "method difference: input layer only vs all layers"
+  },
+  {
+   "id": 99,
+   "theme": "prompt-tuning",
+   "published": "extends",
+   "cited": {
+    "title": "Learning to Prompt for Vision-Language Models",
+    "year": 2022,
+    "authors": [
+     "Kaiyang Zhou"
+    ]
+   },
+   "citing": "Conditional Prompt Learning for Vision-Language Models",
+   "sentence": "Our research is built on top of CoOp [62], which is the earliest work to bring continuous prompt learning to the vision domain for adaptation of pre-trained visionlanguage models.",
+   "label": "correct",
+   "note": "explicit build-on"
+  },
+  {
+   "id": 100,
+   "theme": "state-space-models",
+   "published": "extends",
+   "cited": {
+    "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces",
+    "year": 2023,
+    "authors": [
+     "Albert Gu",
+     "Tri Dao"
+    ]
+   },
+   "citing": "The Illusion of State in State-Space Models",
+   "sentence": "We consider two variants of the state-space layer: the linear SSM layer (of which S4 is a special case; Gu et al., 2022a) and the extended S6 layer used by Mamba (Gu & Dao, 2023).",
+   "label": "wrong",
+   "note": "#588 type 2: “the extended S6 layer used by Mamba” describes Mamba’s layer; the citing paper analyses it"
+  },
+  {
+   "id": 101,
+   "theme": "state-space-models",
+   "published": "extends",
+   "cited": {
+    "title": "On the Parameterization and Initialization of Diagonal State Space Models",
+    "year": 2022,
+    "authors": [
+     "Albert Gu",
+     "Karan Goel",
+     "Ankit Gupta",
+     "Christopher Ré"
+    ]
+   },
+   "citing": "How to Train Your HiPPO: State Space Models with Generalized Orthogonal Basis Projections",
+   "sentence": "We also show a diagonal variant of S4-LegS called S4D-Inv introduced in (Gu et al., 2022b) which approximates S4-LegS, but is still worse.",
+   "label": "wrong",
+   "note": "#588 type 2: shows an existing variant (S4D-Inv) as a compared baseline"
+  },
+  {
+   "id": 102,
+   "theme": "prompt-tuning",
+   "published": "contrasts",
+   "cited": {
+    "title": "GPT understands, too",
+    "year": 2023,
+    "authors": [
+     "Xiao Liu",
+     "Yanan Zheng",
+     "Zhengxiao Du",
+     "Ming Ding",
+     "Yujie Qian"
+    ]
+   },
+   "citing": "P-Tuning v2: Prompt Tuning Can Be Comparable to Fine-tuning Universally Across Scales and Tasks",
+   "sentence": "In this work, all methods except for fine-tuning are conducted with frozen language model backbones, which accords with Lester et al. (2021)’s setting but differs from Liu et al. (2021)’s tuned setting.",
+   "label": "wrong",
+   "note": "#588 type 3: experimental-setting comparison, not a method contrast"
+  },
+  {
+   "id": 103,
+   "theme": "neural-radiance-fields",
+   "published": "contrasts",
+   "cited": {
+    "title": "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis",
+    "year": 2020,
+    "authors": [
+     "Ben Mildenhall",
+     "Pratul P. Srinivasan",
+     "Matthew Tancik",
+     "Jonathan T. Barron",
+     "Ravi Ramamoorthi"
+    ]
+   },
+   "citing": "Dynamic Neural Radiance Fields for Monocular 4D Facial Avatar Reconstruction",
+   "sentence": "While static neural radiance fields can achieve satisfactory quality with as few as 100 posed images [22], our method requires more training data.",
+   "label": "wrong",
+   "note": "#588 type 3: data-requirement comparison, not a method contrast"
+  },
+  {
+   "id": 104,
+   "theme": "neural-radiance-fields",
+   "published": "contrasts",
+   "cited": {
+    "title": "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis",
+    "year": 2020,
+    "authors": [
+     "Ben Mildenhall",
+     "Pratul P. Srinivasan",
+     "Matthew Tancik",
+     "Jonathan T. Barron",
+     "Ravi Ramamoorthi"
+    ]
+   },
+   "citing": "Nerfies: Deformable Neural Radiance Fields",
+   "sentence": "Unlike NeRF[39] that visualizes the expected ray termination distance, we use the median depth termination distance, which we found to be less biased by residual density in free space (see Fig. 9).",
+   "label": "wrong",
+   "note": "#588 type 3: how depth is visualised, not the method"
+  },
+  {
+   "id": 105,
+   "theme": "state-space-models",
+   "published": "contrasts",
+   "cited": {
+    "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces",
+    "year": 2023,
+    "authors": [
+     "Albert Gu",
+     "Tri Dao"
+    ]
+   },
+   "citing": "VmambaIR: Visual State Space Model for Image Restoration",
+   "sentence": "In contrast to previous linear time-invariant (LTI) SSMs, our proposed Omni Mamba leverages the selection mechanism introduced in Mamba [27].",
+   "label": "wrong",
+   "note": "#588 type 4: contrast is with LTI SSMs; Mamba is what the main clause adopts"
+  },
+  {
+   "id": 106,
+   "theme": "neural-radiance-fields",
+   "published": "extends",
+   "cited": {
+    "title": "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis",
+    "year": 2020,
+    "authors": [
+     "Ben Mildenhall",
+     "Pratul P. Srinivasan",
+     "Matthew Tancik",
+     "Jonathan T. Barron",
+     "Ravi Ramamoorthi"
+    ]
+   },
+   "citing": "NeuRAD: Neural Rendering for Autonomous Driving",
+   "sentence": "Neural scene rendering: Building on the recent advancements in novel view synthesis [47, 4], we model the world with a neural feature field (NFF), a generalization of NeRFs [25] and similar methods [23].",
+   "label": "unclear",
+   "note": "#588 type 6: build cue governs [47, 4]; “a generalization of NeRFs and similar methods” is class-level (re-read: unclear)"
+  },
+  {
+   "id": 107,
+   "theme": "neural-radiance-fields",
+   "published": "extends",
+   "cited": {
+    "title": "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis",
+    "year": 2020,
+    "authors": [
+     "Ben Mildenhall",
+     "Pratul P. Srinivasan",
+     "Matthew Tancik",
+     "Jonathan T. Barron",
+     "Ravi Ramamoorthi"
+    ]
+   },
+   "citing": "StyleNeRF: A Style-based 3D-Aware Generator for High-resolution Image Synthesis",
+   "sentence": "In this work, we propose a generative variant of NeRF (Mildenhall et al., 2020).",
+   "label": "correct",
+   "note": "#588 must-not-break (type 2): “we propose a generative variant of NeRF”"
+  },
+  {
+   "id": 108,
+   "theme": "neural-radiance-fields",
+   "published": "contrasts",
+   "cited": {
+    "title": "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis",
+    "year": 2020,
+    "authors": [
+     "Ben Mildenhall",
+     "Pratul P. Srinivasan",
+     "Matthew Tancik",
+     "Jonathan T. Barron",
+     "Ravi Ramamoorthi"
+    ]
+   },
+   "citing": "Neural Reflectance Fields for Appearance Acquisition",
+   "sentence": "Unlike (Mildenhall et al., 2020), which also use a positional encoding of the viewing direction, we only use the 3D location as input, inferring view- (and light-) independent scene appearance properties.",
+   "label": "correct",
+   "note": "#588 must-not-break (type 3): input design differs"
+  },
+  {
+   "id": 109,
+   "theme": "neural-radiance-fields",
+   "published": "contrasts",
+   "cited": {
+    "title": "NeRF in the Wild: Neural Radiance Fields for Unconstrained Photo Collections",
+    "year": 2021,
+    "authors": [
+     "Ricardo Martin-Brualla",
+     "Noha Radwan",
+     "Mehdi S. M. Sajjadi",
+     "Jonathan T. Barron",
+     "Alexey Dosovitskiy"
+    ]
+   },
+   "citing": "MVSNeRF: Fast Generalizable Radiance Field Reconstruction from Multi-View Stereo",
+   "sentence": "Unlike previous NeRF works [34, 31, 27] that mainly focus on per-scene training, we train our entire network across different scenes on the DTU dataset.",
+   "label": "correct",
+   "note": "#588 must-not-break (type 4): cited is one of the contrasted group"
+  },
+  {
+   "id": 110,
+   "theme": "neural-radiance-fields",
+   "published": "extends",
+   "cited": {
+    "title": "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis",
+    "year": 2020,
+    "authors": [
+     "Ben Mildenhall",
+     "Pratul P. Srinivasan",
+     "Matthew Tancik",
+     "Jonathan T. Barron",
+     "Ravi Ramamoorthi"
+    ]
+   },
+   "citing": "Block-NeRF: Scalable Large Scene Neural View Synthesis",
+   "sentence": "We build upon NeRF [42] and its extension mip-NeRF [3].",
+   "label": "correct",
+   "note": "#588 must-not-break (type 6): build cue governs NeRF directly"
+  },
+  {
+   "id": 111,
+   "theme": "neural-radiance-fields",
+   "published": "extends",
+   "cited": {
+    "title": "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis",
+    "year": 2020,
+    "authors": [
+     "Ben Mildenhall",
+     "Pratul P. Srinivasan",
+     "Matthew Tancik",
+     "Jonathan T. Barron",
+     "Ravi Ramamoorthi"
+    ]
+   },
+   "citing": "D-NeRF: Neural Radiance Fields for Dynamic Scenes",
+   "sentence": "We build on NeRF [26] and generalize it to handle non-rigid scenes.",
+   "label": "correct",
+   "note": "#588 must-not-break (type 6): build on + generalize the cited paper"
+  },
+  {
+   "id": 112,
+   "theme": "neural-radiance-fields",
+   "published": "extends",
+   "cited": {
+    "title": "Mip-NeRF: A Multiscale Representation for Anti-Aliasing Neural Radiance Fields",
+    "year": 2021,
+    "authors": [
+     "Jonathan T. Barron",
+     "Ben Mildenhall",
+     "Matthew Tancik",
+     "Peter Hedman",
+     "Ricardo Martin-Brualla"
+    ]
+   },
+   "citing": "Block-NeRF: Scalable Large Scene Neural View Synthesis",
+   "sentence": "Our model is an extension of the model presented in mip-NeRF [3].",
+   "label": "correct",
+   "note": "#588 must-not-break: explicit extension"
   }
  ]
 }

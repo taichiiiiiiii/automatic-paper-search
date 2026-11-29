@@ -60,6 +60,7 @@ import {
   type S2RuleResult,
   v1RelationFor,
 } from "../classify/apiRelations.js";
+import { citationDetailFor } from "../classify/citationFunction.js";
 import {
   citedIdentity,
   isUsableContext,
@@ -195,13 +196,22 @@ function yearOf(paper: PaperLike): string {
 /** Said instead of a quote when no context sentence identifies the cited paper. */
 export const NO_SPECIFIC_QUOTE = " 被引用論文を特定できる引用文はない。";
 
+/** The text {@link quote} writes between the quotation marks (whitespace
+ * collapsed, truncated to {@link QUOTE_MAX_CHARS}), or `null` for no quote.
+ * R2-74: `citation.quote_sha256` hashes exactly this text. */
+export function quoteText(sentence: string | null): string | null {
+  if (!sentence) return null;
+  const cps = Array.from(sentence.replace(/\s+/g, " ").trim());
+  return cps.length > QUOTE_MAX_CHARS
+    ? `${cps.slice(0, QUOTE_MAX_CHARS - 1).join("")}…`
+    : cps.join("");
+}
+
 /** The quoted evidence sentence, truncated to {@link QUOTE_MAX_CHARS}, or
  * {@link NO_SPECIFIC_QUOTE} when there is none. */
 export function quote(sentence: string | null): string {
-  if (!sentence) return NO_SPECIFIC_QUOTE;
-  const cps = Array.from(sentence.replace(/\s+/g, " ").trim());
-  const text =
-    cps.length > QUOTE_MAX_CHARS ? `${cps.slice(0, QUOTE_MAX_CHARS - 1).join("")}…` : cps.join("");
+  const text = quoteText(sentence);
+  if (text === null) return NO_SPECIFIC_QUOTE;
   return ` 引用文: "${text}"`;
 }
 
@@ -269,11 +279,20 @@ export function ruleEdge(
   const q = r.fromAbstract
     ? abstractQuote(r.evidence)
     : quote(r.quotable ? r.evidence : null).trimStart();
+  // R2-74 (#592): the finer citation function this rule result already
+  // carries; display-only, hashed against the quote written just above.
+  const citation = citationDetailFor(
+    r,
+    mapped,
+    signals,
+    quoteText(r.fromAbstract || r.quotable ? r.evidence : null),
+  );
   return {
     relation: mapped,
     confidence: r.confidence,
     rationale: `${ruleSentence(r.relation, mapped, parent, child)}${how}${q}`,
     provenance: "s2_context_rule",
+    ...(citation !== null ? { citation } : {}),
     evidence: {
       source: "semantic_scholar",
       kind: "citation-context",
@@ -290,10 +309,16 @@ export function ruleEdge(
 
 /** R2-23: the abstract sentence a rule edge rests on, as `要旨: "…"`. */
 export function abstractQuote(sentence: string | null): string {
-  if (!sentence) return NO_SPECIFIC_QUOTE.trimStart();
+  if (quoteText(sentence) === null) return NO_SPECIFIC_QUOTE.trimStart();
   return quote(sentence)
     .trimStart()
     .replace(/^引用文:/, "要旨:");
+}
+
+/** `e` without its R2-74 citation detail. */
+function withoutCitation(e: DerivedEdge): DerivedEdge {
+  const { citation: _dropped, ...rest } = e;
+  return rest;
 }
 
 /** Whether the context LLM is asked about this pair (design 43 §8). */
@@ -611,6 +636,7 @@ async function arxivHtmlStrongEdge(
   html.stats.strongEdges += 1;
   const srcId = typeof parent.paperId === "string" ? parent.paperId : String(parent.id ?? "");
   const dstId = typeof child.paperId === "string" ? child.paperId : String(child.id ?? "");
+  const citation = citationDetailFor(r, mapped, signals, quoteText(r.evidence), "arxiv_html");
   return {
     relation: mapped,
     confidence: r.confidence,
@@ -618,6 +644,7 @@ async function arxivHtmlStrongEdge(
       `${ruleSentence(r.relation, mapped, parent, child)}` +
       `${arxivHtmlSourceNote(res.arxiv, res.version)}${quote(r.evidence).trimStart()}`,
     provenance: "s2_context_rule",
+    ...(citation !== null ? { citation } : {}),
     evidence: {
       source: "arxiv_html",
       kind: "citation-context",
@@ -715,16 +742,21 @@ async function deriveFromS2(
     const decision = mergeContextAnswer(rule.relation, llmMapped, a, r);
     if (decision === "rule") return rule;
     if (decision === "rule_with_hint" || decision === "baseline_with_hint") {
+      // R2-74: `baseline_with_hint` replaces the rule's strong relation, so
+      // the synthetic baseline edge carries no citation detail (the detail
+      // would describe a downgrade, not the rule's own result).
       const base =
         decision === "rule_with_hint"
           ? rule
-          : (ruleEdge(
-              { ...r, relation: "compares_with", contrast: false },
-              signals,
-              { srcId, dstId },
-              parent,
-              child,
-            ) as DerivedEdge);
+          : withoutCitation(
+              ruleEdge(
+                { ...r, relation: "compares_with", contrast: false },
+                signals,
+                { srcId, dstId },
+                parent,
+                child,
+              ) as DerivedEdge,
+            );
       const hint =
         decision === "baseline_with_hint" ? llmHint(llmMapped, rule.relation) : llmHint(llmMapped);
       return { ...base, rationale: `${base.rationale}${hint}` };

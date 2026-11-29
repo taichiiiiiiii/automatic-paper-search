@@ -1000,3 +1000,111 @@ describe("R2-26: a node never shows another paper's abstract", () => {
     expect(withoutForeignAbstract(node)).toBe(node);
   });
 });
+
+describe("parseArtifact keeps the S2 influential mark (#444)", () => {
+  it("an edge carrying s2_signal still carries it after parsing; other values are dropped", () => {
+    const raw: any = artifact();
+    expect(raw.edges.length).toBeGreaterThan(0);
+    raw.edges[0].s2_signal = "influential_methodology";
+    if (raw.edges.length > 1) raw.edges[1].s2_signal = "something-else";
+    raw.edges[0].relation = "baseline_only";
+    raw.edges[0].rel = "baseline_only";
+    const parsed = parseArtifact(raw, { kind: "conference" });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.edges[0]?.s2_signal).toBe("influential_methodology");
+    if (raw.edges.length > 1) expect(parsed?.edges[1]).not.toHaveProperty("s2_signal");
+  });
+
+  it("a mark on a strong edge is dropped (R2-57: plain citations only)", () => {
+    const raw: any = artifact();
+    const strong = raw.edges.find((e: any) => e.relation !== "baseline_only");
+    if (!strong) return;
+    strong.s2_signal = "influential_methodology";
+    const parsed = parseArtifact(raw, { kind: "conference" });
+    const kept = parsed?.edges.find(
+      (e) => e.src === strong.src && e.dst === strong.dst && e.relation === strong.relation,
+    );
+    expect(kept).toBeDefined();
+    expect(kept).not.toHaveProperty("s2_signal");
+  });
+
+  it("the published Prompt Tuning lineage keeps every mark it has", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const file = join(
+      resolve(here, "../../../.."),
+      "data/published/themes/prompt-tuning/lineage.json",
+    );
+    const raw = JSON.parse(readFileSync(file, "utf-8"));
+    const marked = raw.edges.filter((e: any) => e.s2_signal === "influential_methodology").length;
+    const parsed = parseArtifact(raw, { kind: "theme" });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.edges.filter((e) => e.s2_signal === "influential_methodology").length).toBe(
+      marked,
+    );
+  });
+});
+
+describe("parseArtifact and the optional edge citation detail (R2-74, #592)", () => {
+  // Data-only change: the viewer does not read `citation` yet (display is a
+  // later PR pending decision D1). A file WITH the field must parse to the
+  // same edges as the same file without it; the field itself is ignored
+  // (dropped by the edge rebuild), the meta marker passes through `meta`.
+  function promptTuning(): any {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const file = join(
+      resolve(here, "../../../.."),
+      "data/published/themes/prompt-tuning/lineage.json",
+    );
+    return JSON.parse(readFileSync(file, "utf-8"));
+  }
+  // The "before" side must look like a file WITHOUT the detail, whether or not
+  // the published file already has it (#596: the next regeneration adds it).
+  function promptTuningWithoutDetail(): any {
+    const raw = promptTuning();
+    delete raw.meta.citation_detail_version;
+    for (const e of raw.edges) delete e.citation;
+    return raw;
+  }
+  const FN: Record<string, string> = {
+    extends: "builds_on",
+    contrasts: "contrasts",
+    baseline_only: "mentions",
+  };
+
+  it("parses a file whose edges carry citation exactly as before", () => {
+    const plain = promptTuningWithoutDetail();
+    const withField = promptTuningWithoutDetail();
+    let tagged = 0;
+    for (const e of withField.edges) {
+      const fn = FN[e.relation];
+      if (fn === undefined) continue;
+      e.citation = {
+        function: fn,
+        basis: "sentence",
+        rule: "context_no_cue",
+        intents: ["methodology"],
+        influential: true,
+        quote_sha256: "a".repeat(64),
+      };
+      tagged += 1;
+    }
+    withField.meta.citation_detail_version = "citation-function-v1";
+    expect(tagged).toBeGreaterThan(0);
+    const before = parseArtifact(plain, { kind: "theme" });
+    const after = parseArtifact(withField, { kind: "theme" });
+    expect(before).not.toBeNull();
+    expect(after).not.toBeNull();
+    // Existing edge fields (src/dst/relation/confidence/rationale/s2_signal/provenance) unchanged.
+    expect(after?.edges).toEqual(before?.edges);
+    expect(after?.nodes).toEqual(before?.nodes);
+    expect(after?.root).toBe(before?.root);
+    expect(after?.edges.some((e) => "citation" in e)).toBe(false);
+    // The published file may already carry the marker (a build that wrote the
+    // detail), so compare the metas with the marker removed from BOTH.
+    const { citation_detail_version, ...meta } = (after?.meta ?? {}) as Record<string, unknown>;
+    const { citation_detail_version: _beforeVersion, ...beforeMeta } = (before?.meta ??
+      {}) as Record<string, unknown>;
+    expect(citation_detail_version).toBe("citation-function-v1");
+    expect(meta).toEqual(beforeMeta);
+  });
+});

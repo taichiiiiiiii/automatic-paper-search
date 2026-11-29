@@ -16,6 +16,7 @@
 
 import { createHash } from "node:crypto";
 import { codepointCompare, pyJsonDumps } from "@paperpilot/core";
+import { CITATION_DETAIL_VERSION, citationDetailProblem } from "@paperpilot/core/citation-function";
 import { IdentityError, normalizeAlias } from "@paperpilot/core/identity";
 
 export const LINEAGE_ARTIFACT_VERSION = "lineage-artifact-v1";
@@ -481,6 +482,19 @@ export function validateLineageArtifact(
       );
     }
   }
+  if (
+    isMapping(meta) &&
+    "citation_detail_version" in meta &&
+    meta.citation_detail_version !== CITATION_DETAIL_VERSION
+  ) {
+    issues.push(
+      issue(
+        "meta_citation_detail_version",
+        "$.meta.citation_detail_version",
+        `expected ${CITATION_DETAIL_VERSION}`,
+      ),
+    );
+  }
   if (kind === "theme" && Array.isArray(clusters) && clusters.length > 0) {
     issues.push(issue("theme_clusters", "$.clusters", "theme clusters must be empty"));
   }
@@ -674,6 +688,12 @@ export function validateLineageArtifact(
       issues.push(issue("edge_rationale", `${path}.rationale`, "nonempty required"));
     }
     issues.push(...validateProvenance(edge.provenance, `${path}.provenance`));
+    // R2-74 (#592): the optional citation detail must agree with the
+    // relation (schema `$defs.citationDetail` + the edge if/then).
+    if ("citation" in edge) {
+      const problem = citationDetailProblem(edge.citation, relation);
+      if (problem !== null) issues.push(issue("edge_citation", `${path}.citation`, problem));
+    }
     if (nonempty(src) && nonempty(dst) && typeof relation === "string") {
       const key = `${src}\u0000${dst}\u0000${relation}`;
       if (edgeKeys.has(key)) {

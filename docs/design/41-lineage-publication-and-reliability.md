@@ -928,3 +928,54 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 確かめたこと: `relationR242.test.ts` の #505 の 4 件（#514 で `it.fails` にしていたもの）が通常のテストとして通り、MVSNeRF の contrasts を固定するテストと、上の 2 例が強い関係にならないテストを足した。`test/lineage` は 106 ファイル 1,413 件成功（既知の誤り 1 件は従来どおり）。組の防護を外すと失敗するテスト 2 件（要旨の build、scope-build）と、#505 以前の別名の並び順（参照番号の票が同数のとき先に入った番号が勝つため、順番まで旧版と一致させる。独立レビュー 3 回目の指摘）を固定するテストを含む。S2 の組のキャッシュ（引用文・意図・influential をすべて渡す）で、引用元と引用先がともに公開中の学会系譜のノードである 3,601 組を変更前後で分類し、v1 の関係が変わった組は 0 件（内部の規則名が変わった 3 組はすべて baseline_only のまま）。公開中の全系譜の辺のうち引用文か要旨が rationale に残る 4,340 件を変更前後の規則で 1 文ずつ再生し、変わったのは誤りの 4 件だけ（すべて extends → baseline_only、NeRF）。強い関係 126 件でも同じ 4 件。監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）の変化は 0 件。NeRF の作り直しは別の作業（オーナー承認済み、#506 の重複の解消も同時に反映）。
 
 旧い規則（pre-#505）を照合用に並べて残す: 新しい規則の答えが強い関係（extends / contrasts）のときは、旧い規則の答え（関係・規則名・引用文のすべて）を返す。強い関係は増えず、強い関係の根拠の文もこれまでと同じになる（下流の quotable・namedInWords は狭めた名前で判定するので、厳しくなる向きにしか変わらない＝強い関係を外すことはあっても足さない）。`pre505` はモジュール全体の切り替えなので、`classifyV3Rules` が同期処理である間だけ安全。今後規則を狭めるときは、両方のモードでの動きを決める。照合用の旧い規則を外す条件: 公開中の全組を再生して、新しい規則が強い関係を返す組のうち、旧い規則の答えと関係・規則名・引用文のどれかが違う組が 0 件になったとき（それまでは安全装置として残す）。評価専用の RULESETS v1/v2 は狭めた名前を使うので、その評価値は #505 の前と少しずれることがある（本番には影響しない）。
+
+
+### R2-72（#586）強い関係の誤りの型を 3 つ狭める
+
+公開中の Prompt Tuning の強い関係 8 本を引用文で読むと、妥当 4・誤り 4（精度 50%）だった。誤りは次の 4 型で、うち 3 型を規則で狭めた（`classifySentence`）。
+
+1. 「a variant of the T5 … model (Raffel; Lester)」: 著者・年の群引用（2 件以上）にだけ名前が出て、変種の相手が別の名前付きモデルのときは `uses_resource`（`namedOnlyInAuthorYearGroup` と `VARIANT_OF_NAMED_MODEL`）。
+2. 「While we confirm X's finding …」: 同意。`compares_with`（対象なし）にする（`CONFIRM_WHILE`）。
+3. 「9 prompt layers … all 12 layers」: 同じ単位の設定値が 2 つ以上違う数で出る対比は、設定の比較（`comparesSettingValues`）。
+4. 「unlike direct models … (Zhao; Perez; Lu)」: 正しい例（金データ #23・#43・#49）と同じ形で、構文では分けられない。既知の穴（#94）。
+
+どれも「より厳しくなる」方向だけの変更で、公開の基準は変えない。再生: 公開済み 86 本のうち変わるのは Prompt Tuning の誤り 3 本だけ、金データの正しい辺は 1 本も落ちない。
+
+受け入れた再現率の損失（より厳しい方向のみ）: 「Unlike Lester et al. (2021), who tune 100 tokens, we tune only 5 tokens …」のように、同じ単位の数が 2 つ出る本物の手法の対比や、「While we replicate the setup of X, our method instead …」も strong にならない。S2 の文の合字（「ﬁ」）は `foldText` で畳んでから照合する（公開済みの Sanh の文は合字入りで、畳まないと規則が当たらなかった）。
+
+### R2-73（#588）独立な再読で見つかった誤りの型 2・3・4・6 を狭める
+
+公開中の強い関係（引用文つき 83 本）の独立な再読（引用文だけで判定）は精度 0.71 だった。型 1（弱い手がかりの古い生成分）はユーザー判断のため扱わない。型 2〜6 を型ごとに見て、次のように狭めた（`classify/apiRelations.ts::classifySentence`。強い関係を減らす向きだけ、公開の基準は変えない）。
+
+- 型 2（既存の変種を述べる「variant / extended」）: 文の強い手がかりがすべて記述的なときは `uses_resource`（`descriptiveBuildCues`）。(a)「we show / compare / evaluate / consider / report … a/the … variant of X」（直前に modified・adapted・new・our など自分の変更を示す語がない）、(b)「the extended S6 layer used by Mamba」（冠詞＋extended＋名詞＋used/introduced by/in）。
+- 型 3（設定・データ量・可視化の対比）: 対比の手がかりがあっても `compares_with`（対象なし）。「differs from / unlike … X's (tuned) setting」（`SETTING_CONTRAST`）、「our method requires more / additional …」（`DATA_REQUIREMENT`）、「unlike X that visualizes …」（`VISUAL_CONTRAST`）。「et al.」の句点で切れないよう畳んでから照合する。
+- 型 4（対比の相手が第三者の群）: 対比の句（手がかりから最初の読点まで）が被引用論文を指さず、一人称の主節が「leverage / adopt / use … introduced in / proposed by <被引用論文>」なら、対象のある対比にしない（`contrastAimedElsewhere`）。
+- 型 6（「Xs and similar methods の一般化」）: 「a generalization of … and similar / related / other methods」の句を除いても強い手がかりが被引用論文にかからないときは `uses_resource`（`CLASS_GENERALIZATION`）。
+
+直さなかったもの（構文の問題ではなく、人の監査と既存の決定に反するため）:
+
+- 型 5（Shazeer ← Eigen の「While Eigen et al. (2013) uses …, our convolutional application of the MoE …」が extends）: R2-31 がこの組のために入れた規則で、監査済みの Mixture-of-Experts と R2-22/R2-23 の手作業ラベルが extends を正しいとしている（論文本文に「Our work builds on this use of MoEs」）。直すと監査済みのラベルと矛盾するので、再監査するかどうかはユーザー判断。
+- 型 2 のうち監査済み Graph Neural Network の 2 本: DiffPool ← GraphSAGE の「We use the “mean” variant of GRAPHSAGE [16]」は R2-21 が意図して build 手がかりにした文、VGAE ← GCN の「a non-probabilistic variant of the VGAE model」（自分のモデルの変種）は手作業ラベルが正しい。どちらも同じ理由で手を付けない（試しに直すと R2-21・R2-22・R2-23・R2-24・R2-38・R2-40 の監査済みの固定値が崩れた）。
+
+再生: 公開中の全系譜の強い関係 135 本（引用文 125 本＋文なし 10 本）を新旧の規則で 1 文ずつ再生し、変わったのは 7 本だけ（すべて strong → baseline_only）: NeRF の 3 本（4D Facial Avatar・Nerfies・NeuRAD）、Prompt Tuning の P-Tuning v2、State Space Models の 3 本（Illusion of State・VmambaIR・HiPPO）。再読でどれも誤り（NeuRAD は不明）。（公開への反映、2026-11-30 時点: NeRF 3/3 は run 46256719491、Prompt Tuning 1/1 は run 46281321762 で反映済み。State Space Models の 3 本は、作り直すと古典統計の系統が抜けて promote のテストで止まったため未反映（run 46272218565、#588 でユーザー判断待ち）。）監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）の変化は 0 本。
+
+金データ（`strong-edge-gold-v1.json`）に 13 本を追加（id 100〜112: 誤り 6・不明 1・壊してはいけない正しい例 6）。現行規則での再生は 62/67 = 0.925（変更前の規則だと 62/74 = 0.838）。新しい既知の穴はない。
+
+受け入れた再現率の損失（より厳しい方向のみ）: 「we compare a … variant of X」のように、比べる対象として出した変種を実際に自分も土台にしている文、「While X works from RGB alone, our method requires additional depth input」のように入力の違いを述べる本物の対比、「In contrast to A, our method adopts the module introduced in X」で X との違いも述べている文は strong にならない。
+
+受け入れた再現率の損失（#588 のレビューで追加）: 「visualize」を含む「Unlike X, which visualizes only RGB, our method predicts semantics」のような、可視化の語を含む本物の手法の対比や、「Unlike X's setup, which samples rays uniformly, we propose importance sampling」のような、setup の語を含む対比も strong にならない。データ要件は、data / supervision / annotation / label / view / image / sample / example / input の名詞に限る。
+
+### R2-74 citation 詳細（データ）（#592）
+
+辺に任意の `citation` オブジェクトを足した（データ側だけ。表示と日本語の言い方は決定 D1 待ち、正解ラベル集は次の PR）。規則の判定（`classifyS2Pair` の規則 ID）が持っていた細かい種類を、3 つの関係に潰さず残すためのもの。表示・監査用で、関係・確信度・根拠文・provenance・強い関係の数・公開の基準はどれも読まない。
+
+- **スキーマ**（`schemas/lineage-artifact-v1.schema.json`、v1 のまま任意項目）: `function`（`builds_on` / `contrasts` / `uses_resource` / `follows_setup` / `compares` / `mentions` / `surveyed` / `s2_result` / `cited_only`）、`basis`（`sentence` / `abstract_sentence` / `arxiv_html_sentence` / `sentence_unquotable` / `s2_intent` / `reference_list` / `none`）、`rule`、`intents`（S2 の 3 値だけ）、`influential`、`quote_sha256`（文が根拠のときは必須）。`builds_on` は `extends` の辺だけ、`contrasts` は `contrasts` の辺だけ、ほかは `baseline_only` の辺だけ（if/then）。`meta.citation_detail_version` = `citation-function-v1`。値の一覧と検査は `@paperpilot/core/citation-function` に置き、パイプラインの契約検査（`contract/v1.ts`）も項目があるときだけ同じ検査をする。項目のない既存ファイルの判定は変わらない（凍結した Python の判定も不変）。
+- **出す条件**（`classify/citationFunction.ts`、`theme/edges.ts::citationToWrite`）: 方法が `s2_context_rule`（arXiv HTML の強い辺を含む）、または S2 の参考文献リストによる `api_citation`（`cited_only`）のときだけ。OpenAlex / Crossref のリスト、`citation_heuristic`・`title_version`・`foundational_allowlist`・LLM の辺には出さない。最終的な関係が規則自身の対応と違えば落とす（文脈 LLM が答えた辺、`baseline_with_hint`、relation guard の格下げ）。`quote_sha256` は根拠文に書いた引用（240 字で切った後）の sha256 で、根拠文の引用と一致しなければ落とす。落とした数は build ログの `citation detail: written=… dropped=…`。
+- **meta の印**: S2 の関係を使うビルドにだけ付ける（S2 なしの OpenAlex だけのビルド、たとえば Python との一致の固定値はバイト単位で同じまま）。設計案の「全ビルドに付ける」から変えた点。
+- **止め方**: `PAPERPILOT_CITATION_DETAIL=off` で項目も印も出さない。
+- **強い関係が変わらないことの証明**: 公開中の 14 テーマの `s2_context_rule` / `api_citation` の辺 3,612 本（強い関係 55 本を含む）を develop と本変更で再生し、`citation` を除いた辺は 1 本も違わない。`replay_strong_edges` の 135 本も同一。テスト `citationDetailR274.test.ts` が、公開中の強い関係すべてと各テーマ 40 本の普通の引用を項目あり・なしで作り、関係の集合が同じこと、ラベルを入れた公開ファイルの写しがスキーマを通ることを確かめる。`buildThemeLineage` 全体でも、項目と印を除けばあり・なしの出力は同じ。
+- **ライセンス**（51 §3.3）: 新しい第三者の文は入れない。持つのは列挙値・規則 ID・S2 の intents / isInfluential（ODC-BY、表示済み）と、根拠文にすでにある 1 文のハッシュだけ。
+- **公開データ**: 作り直していない。監査済み 4 テーマはバイト単位で同じ。新しいテーマ・作り直したテーマから付く。
+  - 追記（2026-11-30）: Prompt Tuning が 2026-11-29T16:11Z の作り直し（regen-themes run 46281321762、#596 の修正 PR #597 の後）で項目付きになった（476 辺のうち 410 本に `citation`、`meta.citation_detail_version` = `citation-function-v1`）。他の 13 テーマはまだ付いていない。Web の `parseArtifact` は今は `citation` を読まずに捨てる（辺の他の項目は同じ、`meta` の印はそのまま通る）。
+
+R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・関係）から 1 本を選ぶ比較は、`citation` を除いた JSON で行う（`pickEdgeWinner`）。`citation` のキーは `conf` より前に並ぶので、そのままだと印の付いた辺が勝ち、公開される confidence・rationale・provenance が変わってしまう。ファイルの増え方は、Prompt Tuning（69 ノード・479 辺）で生が +101 KB、gzip で +12.5 KB（元は gzip 84 KB、約 +15%）。ほとんどが `quote_sha256` で、圧縮できない。

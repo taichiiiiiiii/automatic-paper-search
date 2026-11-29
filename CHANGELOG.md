@@ -10,6 +10,39 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - 評価用の道具 `collectRelevanceCandidates.ts` だけの変更。非推奨・凍結の concepts を works の `select` と `/concepts?search=` から外し、出力の候補と `openalex_search` から `concepts` キーごと消した（評価 CLI は #582 でキー無しを「データなし」と数える）。生成経路・公開データ・公開基準・関係判定は変わらない。
 
+### Fixed — 公開版に引用の詳細が付くと失敗するテスト（#596）
+
+- `core.test.ts` の R2-74 のテストが、公開版に `citation_detail_version` が無いことを前提にしていたため、作り直した版（項目が付く）で失敗し、promote が止まった。項目があってもなくても通る形にした。
+
+### Added — 辺に引用の詳細（`citation`）を任意項目で足した（データ側、#592）
+
+- `lineage-artifact-v1` に任意の辺の項目 `citation`（引用の種類 `function`・根拠の種類 `basis`・規則 ID・S2 の引用意図・影響の印・根拠文のハッシュ）と `meta.citation_detail_version` を足した。`builds_on` は `extends` の辺だけ、`contrasts` は `contrasts` の辺だけ、ほかは `baseline_only` の辺だけ、とスキーマで縛る。項目のない既存ファイルはそのまま妥当。
+- 生成側は Semantic Scholar 由来の辺（引用文の規則、S2 の参考文献リスト）にだけ出す。最終的な関係が規則自身の判定と違う辺（LLM の答え・格下げ）には出さない。関係・確信度・根拠文・強い関係の数・公開の基準は変えない（公開中の辺 3,612 本の再生で差は 0 本）。`PAPERPILOT_CITATION_DETAIL=off` で止められる。
+- 表示はまだ足していない（言い方はオーナー判断待ち）。公開データは作り直していない。
+
+### Fixed — 「Semantic Scholar が影響の大きい方法論の引用と判定」の印が本番に出ていなかった（#590）
+
+- 公開データの読み込み（`parseArtifact`）が辺を固定のキー一覧で作り直していたため、#444 の `s2_signal` を捨てていた（Prompt Tuning は生のファイルに 91 本あるのに、読み込み後は 0 本）。印を持つ辺だけ、値が `influential_methodology` のときに残す。表示の規則（普通の引用の辺だけ・関係ラベルと強い関係の数は変えない）は #444 のまま。
+
+### Changed — 強い関係の誤りの型 4 つを狭めた（#588）
+
+- 公開中の強い関係 83 本の独立な再読（精度 0.71）から、型 2・3・4・6 を規則で狭めた。
+  - 「we also show a … variant of X」「the extended S6 layer used by Mamba」のように、既存の変種を述べるだけの文は拡張ではない。
+  - 設定（「X's tuned setting」）・データ量（「our method requires more training data」）・可視化（「unlike X that visualizes …」）の対比は、手法の対比ではない。
+  - 「In contrast to previous LTI SSMs, our … leverages the mechanism introduced in Mamba」のように、対比の相手が第三者で被引用論文が採用側の文は対比ではない。
+  - 「a generalization of NeRFs and similar methods」のように、被引用論文が括りの一員にすぎない文は拡張ではない。
+- 型 5（Shazeer ← Eigen の While 文）と型 2 のうち監査済み Graph Neural Network の 2 本（DiffPool・VGAE）は、人の監査と既存の決定（R2-21・R2-31）が正しいとしているので変えていない。再監査はユーザー判断。
+- 公開済みの強い関係 135 本を新旧の規則で再生すると、変わるのは誤り（または不明）の 7 本だけ（NeRF 3・Prompt Tuning 1・State Space Models 3）。監査済み 4 テーマは 0 本。金データは 112 本になり、再生の精度は 0.925。
+
+### Changed — 強い関係の誤りの型 3 つを狭めた（#586）
+
+- 公開中の Prompt Tuning の強い関係 8 本を引用文で読み、誤り 4 本（精度 50%）から 3 つの型を直した。
+  - 「a variant of the T5 … model (Raffel; Lester)」のように、著者・年の群引用で名前が出る別の作品のモデルの変種は、利用であって拡張ではない。
+  - 「While we confirm X's finding …」は同意で、対比ではない。
+  - 同じ設定値（9 層と 12 層など）の比較は、別の手法との対比ではない。
+- 4 つ目（群引用の末尾の根拠を「unlike direct models」の対比に取る型）は、正しい例と同じ形で、規則では分けられない。金データの既知の穴として記録した。
+- 公開済み 14 テーマの強い関係 86 本を新旧の規則で再生すると、変わるのはこの 3 本だけ（どれも Prompt Tuning の誤り）。金データ（強い関係 99 本）の正しい辺は 1 本も落ちない。
+
 ### Changed — 公開の validate は、promote が検証した木と同じなら再検証せず並列に回す（#570）
 
 - theme-on-demand が promote の `validated_tree` を pages-release に渡す。pages-release は、呼び出し元が theme-on-demand で、渡された木が checkout の木と一致するときだけ、validate の lint・typecheck・web build・全テスト・no-skip を飛ばす（監査 3 つは残る）。見込みは公開 1 回あたり約 2.5 分の短縮。

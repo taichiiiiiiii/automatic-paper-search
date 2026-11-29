@@ -86,6 +86,33 @@ describe("validateLineageArtifact", () => {
     expect(withSource(null).map((i) => i.code)).toContain("node_citation_count_source");
   });
 
+  it("checks the optional edge citation detail against the relation (R2-74, #592)", () => {
+    const withCitation = (citation: unknown, meta: unknown = undefined): string[] => {
+      const theme = artifact();
+      (theme.meta as Record<string, unknown>).kind = "theme";
+      if (meta !== undefined)
+        (theme.meta as Record<string, unknown>).citation_detail_version = meta;
+      (theme.edges as Record<string, unknown>[])[0]!.citation = citation;
+      return validateLineageArtifact(theme, { kind: "theme" }).map((i) => i.code);
+    };
+    const build = {
+      function: "builds_on",
+      basis: "sentence",
+      rule: "phrase_build",
+      quote_sha256: SHA256,
+    };
+    expect(withCitation(build)).toEqual([]);
+    expect(withCitation(build, "citation-function-v1")).toEqual([]);
+    expect(withCitation(build, "citation-function-v0")).toEqual(["meta_citation_detail_version"]);
+    // The fixture edge is `extends`: any other function contradicts it.
+    expect(withCitation({ ...build, function: "compares" })).toEqual(["edge_citation"]);
+    expect(withCitation({ ...build, function: "background" })).toEqual(["edge_citation"]);
+    expect(
+      withCitation({ function: "builds_on", basis: "sentence", rule: "phrase_build" }),
+    ).toEqual(["edge_citation"]);
+    expect(withCitation({ ...build, text: "a copied sentence" })).toEqual(["edge_citation"]);
+  });
+
   it("passes a valid theme artifact and an empty theme artifact", () => {
     const theme = artifact();
     (theme.meta as Record<string, unknown>).kind = "theme";
