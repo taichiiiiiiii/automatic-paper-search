@@ -2,7 +2,7 @@
  * #455: gold set of the strong relations (extends / contrasts) published on
  * 2026-11-01, each read by hand against its quoted sentence (93 edges: 72
  * correct, 5 wrong, 7 unclear, 9 from the foundation-paper rule, which has no
- * sentence). The sentence is replayed through the *current* rules:
+ * sentence); #586 added 6 more (ids 94-99: 4 wrong, 2 correct). The sentence is replayed through the *current* rules:
  *  - a wrong edge must not replay as a strong relation;
  *  - of the replayed strong relations, at least 90% must be correct (the
  *    unclear ones count against it) — the precision target of the loop;

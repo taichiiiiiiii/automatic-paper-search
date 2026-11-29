@@ -35,6 +35,7 @@ import {
   citedIdentity,
   citingSelfNames,
   cueTargetsCited,
+  foldText,
   isCueTarget,
   isQuotable,
   isStrongTarget,
@@ -703,7 +704,7 @@ const RESULT_CONTRAST = /\b(?:while|whereas)\s+(?:the\s+)?base-?lines?\b/i;
 
 /** #586: “a variant of the T5 encoder-decoder model”: a variant of a named model. */
 const VARIANT_OF_NAMED_MODEL =
-  /\b(?:variant|version|adaptation)\s+of\s+(?:the\s+)?[A-Z][\w-]*(?:\s+[\w-]+){0,2}?\s+(?:model|architecture|network)\b/;
+  /\b(?:[Vv]ariant|[Vv]ersion|[Aa]daptation)\s+of\s+(?:the\s+)?[A-Z][\w-]*(?:\s+[\w-]+){0,2}?\s+(?:model|architecture|network)\b/;
 
 /** #586: “While we confirm Sanh et al.'s finding that …, we also find …”: the
  * citing paper agrees with the cited finding; “while” is not a contrast. */
@@ -993,11 +994,9 @@ function classifySentence(
   // #586: “a variant of the T5 encoder-decoder model (Raffel et al., 2020;
   // Lester et al., 2021)”: the variant is of a named model that the group's
   // other work introduced; the cited paper is only co-cited, so this is usage.
-  if (
-    buildable &&
-    VARIANT_OF_NAMED_MODEL.test(sentence) &&
-    namedOnlyInAuthorYearGroup(sentence, id)
-  ) {
+  // (Guards read the folded text: S2 contexts carry ligatures, “ﬁnd”, “conﬁrm”.)
+  const folded = foldText(sentence);
+  if (buildable && VARIANT_OF_NAMED_MODEL.test(folded) && namedOnlyInAuthorYearGroup(folded, id)) {
     return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
   }
   if (
@@ -1038,7 +1037,7 @@ function classifySentence(
   // #586: agreeing with a cited finding, and comparing two values of one
   // setting, are comparisons, not a different method.
   if (strong && anyMatch(CONTRAST_PATTERNS_V3, sentence)) {
-    if (CONFIRM_WHILE.test(sentence) || comparesSettingValues(sentence)) {
+    if (CONFIRM_WHILE.test(folded) || comparesSettingValues(folded)) {
       return mk("compares_with", "phrase_compare", 0.7);
     }
   }

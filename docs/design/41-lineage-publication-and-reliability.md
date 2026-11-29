@@ -939,4 +939,6 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 3. 「9 prompt layers … all 12 layers」: 同じ単位の設定値が 2 つ以上違う数で出る対比は、設定の比較（`comparesSettingValues`）。
 4. 「unlike direct models … (Zhao; Perez; Lu)」: 正しい例（金データ #23・#43・#49）と同じ形で、構文では分けられない。既知の穴（#94）。
 
-どれも「より厳しくなる」方向だけの変更で、公開の基準は変えない。再生: 公開済み 86 本のうち変わるのは Prompt Tuning の誤り 2 本だけ、金データの正しい辺は 1 本も落ちない。
+どれも「より厳しくなる」方向だけの変更で、公開の基準は変えない。再生: 公開済み 86 本のうち変わるのは Prompt Tuning の誤り 3 本だけ、金データの正しい辺は 1 本も落ちない。
+
+受け入れた再現率の損失（より厳しい方向のみ）: 「Unlike Lester et al. (2021), who tune 100 tokens, we tune only 5 tokens …」のように、同じ単位の数が 2 つ出る本物の手法の対比や、「While we replicate the setup of X, our method instead …」も strong にならない。S2 の文の合字（「ﬁ」）は `foldText` で畳んでから照合する（公開済みの Sanh の文は合字入りで、畳まないと規則が当たらなかった）。
