@@ -1000,3 +1000,31 @@ describe("R2-26: a node never shows another paper's abstract", () => {
     expect(withoutForeignAbstract(node)).toBe(node);
   });
 });
+
+describe("parseArtifact keeps the S2 influential mark (#444)", () => {
+  it("an edge carrying s2_signal still carries it after parsing; other values are dropped", () => {
+    const raw: any = artifact();
+    expect(raw.edges.length).toBeGreaterThan(0);
+    raw.edges[0].s2_signal = "influential_methodology";
+    if (raw.edges.length > 1) raw.edges[1].s2_signal = "something-else";
+    const parsed = parseArtifact(raw, { kind: "conference" });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.edges[0]?.s2_signal).toBe("influential_methodology");
+    if (raw.edges.length > 1) expect(parsed?.edges[1]).not.toHaveProperty("s2_signal");
+  });
+
+  it("the published Prompt Tuning lineage keeps every mark it has", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const file = join(
+      resolve(here, "../../../.."),
+      "data/published/themes/prompt-tuning/lineage.json",
+    );
+    const raw = JSON.parse(readFileSync(file, "utf-8"));
+    const marked = raw.edges.filter((e: any) => e.s2_signal === "influential_methodology").length;
+    const parsed = parseArtifact(raw, { kind: "theme" });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.edges.filter((e) => e.s2_signal === "influential_methodology").length).toBe(
+      marked,
+    );
+  });
+});

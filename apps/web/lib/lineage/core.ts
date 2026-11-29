@@ -461,6 +461,11 @@ export function parseArtifact(
       relation,
       confidence: edge.confidence,
       rationale: edge.rationale as string,
+      // #444 (found in #570's design review): the parser rebuilds each edge from
+      // a fixed key list, so this display mark was dropped on every real load.
+      ...(edge.s2_signal === "influential_methodology"
+        ? { s2_signal: "influential_methodology" as const }
+        : {}),
       provenance: edge.provenance as Provenance,
     });
   }
