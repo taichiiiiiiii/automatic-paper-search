@@ -22,6 +22,7 @@ import type {
 } from "../../collect/llm/provider.js";
 import { truthy } from "../../collect/pyish.js";
 import { TEMPLATE_RATIONALES } from "../llm/base.js";
+import type { CitationDetail } from "./citationFunction.js";
 import { titleizeRationale } from "./citedTarget.js";
 
 export type LineagePaperLike = ClassifyPaperLike;
@@ -44,6 +45,11 @@ export interface DerivedEdge {
    * citing paper's methodology. Display-only: it never changes the relation,
    * the strong-relation count or any publication check. */
   s2Signal?: "influential_methodology";
+  /** R2-74 (#592): the citation function / basis / rule id this edge's own
+   * rule result says (`./citationFunction.ts`). Display/audit only, like
+   * `s2Signal`: `theme/edges.ts::makeEdge` writes it only while the final
+   * relation is still the rule's own mapping and the method S2-derived. */
+  citation?: CitationDetail;
   /** For `provenance: "llm"` answers to a prompt other than the abstract
    * prompt (e.g. `relation-prompt-v4-context`). */
   promptVersion?: string;

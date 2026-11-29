@@ -1043,3 +1043,56 @@ describe("parseArtifact keeps the S2 influential mark (#444)", () => {
     );
   });
 });
+
+describe("parseArtifact and the optional edge citation detail (R2-74, #592)", () => {
+  // Data-only change: the viewer does not read `citation` yet (display is a
+  // later PR pending decision D1). A file WITH the field must parse to the
+  // same edges as the same file without it; the field itself is ignored
+  // (dropped by the edge rebuild), the meta marker passes through `meta`.
+  function promptTuning(): any {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const file = join(
+      resolve(here, "../../../.."),
+      "data/published/themes/prompt-tuning/lineage.json",
+    );
+    return JSON.parse(readFileSync(file, "utf-8"));
+  }
+  const FN: Record<string, string> = {
+    extends: "builds_on",
+    contrasts: "contrasts",
+    baseline_only: "mentions",
+  };
+
+  it("parses a file whose edges carry citation exactly as before", () => {
+    const plain = promptTuning();
+    const withField = promptTuning();
+    let tagged = 0;
+    for (const e of withField.edges) {
+      const fn = FN[e.relation];
+      if (fn === undefined) continue;
+      e.citation = {
+        function: fn,
+        basis: "sentence",
+        rule: "context_no_cue",
+        intents: ["methodology"],
+        influential: true,
+        quote_sha256: "a".repeat(64),
+      };
+      tagged += 1;
+    }
+    withField.meta.citation_detail_version = "citation-function-v1";
+    expect(tagged).toBeGreaterThan(0);
+    const before = parseArtifact(plain, { kind: "theme" });
+    const after = parseArtifact(withField, { kind: "theme" });
+    expect(before).not.toBeNull();
+    expect(after).not.toBeNull();
+    // Existing edge fields (src/dst/relation/confidence/rationale/s2_signal/provenance) unchanged.
+    expect(after?.edges).toEqual(before?.edges);
+    expect(after?.nodes).toEqual(before?.nodes);
+    expect(after?.root).toBe(before?.root);
+    expect(after?.edges.some((e) => "citation" in e)).toBe(false);
+    const { citation_detail_version, ...meta } = (after?.meta ?? {}) as Record<string, unknown>;
+    expect(citation_detail_version).toBe("citation-function-v1");
+    expect(meta).toEqual(before?.meta);
+  });
+});

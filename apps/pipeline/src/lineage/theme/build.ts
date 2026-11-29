@@ -24,10 +24,12 @@
  */
 
 import { codepointCompare, pyFloat, pyIsoformat, pyJsonDumps } from "@paperpilot/core";
+import { CITATION_DETAIL_VERSION } from "@paperpilot/core/citation-function";
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 import type { LLMProvider } from "../../collect/llm/provider.js";
 import type { GitHubApiDeps } from "../../collect/signals/githubApi.js";
 import { atomicWriteText } from "../../collect/state/atomic.js";
+import { citationDetailEnabled } from "../classify/citationFunction.js";
 import { isPaperId, LINEAGE_ARTIFACT_VERSION, validateLineageArtifact } from "../contract/v1.js";
 import {
   BuildCompleteness,
@@ -76,10 +78,12 @@ import {
 import type { ThemeEdge } from "./edges.js";
 import {
   CLASSIFICATION_SCHEMA_VERSION,
+  citationDetailStats,
   filterEdgesByRationale,
   PRODUCER_NAME,
   PRODUCER_VERSION,
   PROMPT_VERSION,
+  resetCitationDetailStats,
 } from "./edges.js";
 import { enrichGithubStars } from "./github.js";
 import {
@@ -469,6 +473,7 @@ export async function buildThemeLineage(
   const slug = themeSlug(sanitised);
   const wallClockNow = deps.wallClockNow ?? (() => new Date());
   const logger = fullLogger(deps.logger);
+  resetCitationDetailStats();
 
   // The deps shape every network-touching sub-module (discoverSeeds,
   // fetchRelated, the BFS) actually asks for — monotonic `now` for HTTP
@@ -916,6 +921,11 @@ export async function buildThemeLineage(
         `left to the abstract/heuristic path: cites_unspecified=${st.unspecified} no-s2-data=${st.noS2Data}`,
     );
     logger.info?.(contextLlmSummary(st));
+    // R2-74 (#592): edges whose citation detail was dropped because the
+    // final relation/method no longer matched the rule's own result.
+    logger.info?.(
+      `citation detail: written=${citationDetailStats.written}, dropped=${citationDetailStats.dropped}`,
+    );
   }
   if (arxivHtml !== null) {
     arxivHtml.flush();
@@ -1315,6 +1325,13 @@ export async function buildThemeLineage(
       ...(yearCorrections.length > 0 ? { year_corrections: yearCorrections } : {}),
       // R2-24: built without any LLM (API evidence only).
       ...(noLlm ? { lineage_llm: "off" } : {}),
+      // R2-74 (#592): this build could emit the optional edge `citation`
+      // (Semantic Scholar relations on), so an edge without it has no
+      // detail rather than coming from an older builder. Builds without S2
+      // (e.g. the OpenAlex-only Python parity fixture) stay byte-identical.
+      ...(s2Relations !== null && citationDetailEnabled()
+        ? { citation_detail_version: CITATION_DETAIL_VERSION }
+        : {}),
     },
   };
 

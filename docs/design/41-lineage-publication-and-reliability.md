@@ -964,3 +964,15 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 受け入れた再現率の損失（より厳しい方向のみ）: 「we compare a … variant of X」のように、比べる対象として出した変種を実際に自分も土台にしている文、「While X works from RGB alone, our method requires additional depth input」のように入力の違いを述べる本物の対比、「In contrast to A, our method adopts the module introduced in X」で X との違いも述べている文は strong にならない。
 
 受け入れた再現率の損失（#588 のレビューで追加）: 「visualize」を含む「Unlike X, which visualizes only RGB, our method predicts semantics」のような、可視化の語を含む本物の手法の対比や、「Unlike X's setup, which samples rays uniformly, we propose importance sampling」のような、setup の語を含む対比も strong にならない。データ要件は、data / supervision / annotation / label / view / image / sample / example / input の名詞に限る。
+
+### R2-74 citation 詳細（データ）（#592）
+
+辺に任意の `citation` オブジェクトを足した（データ側だけ。表示と日本語の言い方は決定 D1 待ち、正解ラベル集は次の PR）。規則の判定（`classifyS2Pair` の規則 ID）が持っていた細かい種類を、3 つの関係に潰さず残すためのもの。表示・監査用で、関係・確信度・根拠文・provenance・強い関係の数・公開の基準はどれも読まない。
+
+- **スキーマ**（`schemas/lineage-artifact-v1.schema.json`、v1 のまま任意項目）: `function`（`builds_on` / `contrasts` / `uses_resource` / `follows_setup` / `compares` / `mentions` / `surveyed` / `s2_result` / `cited_only`）、`basis`（`sentence` / `abstract_sentence` / `arxiv_html_sentence` / `sentence_unquotable` / `s2_intent` / `reference_list` / `none`）、`rule`、`intents`（S2 の 3 値だけ）、`influential`、`quote_sha256`（文が根拠のときは必須）。`builds_on` は `extends` の辺だけ、`contrasts` は `contrasts` の辺だけ、ほかは `baseline_only` の辺だけ（if/then）。`meta.citation_detail_version` = `citation-function-v1`。値の一覧と検査は `@paperpilot/core/citation-function` に置き、パイプラインの契約検査（`contract/v1.ts`）も項目があるときだけ同じ検査をする。項目のない既存ファイルの判定は変わらない（凍結した Python の判定も不変）。
+- **出す条件**（`classify/citationFunction.ts`、`theme/edges.ts::citationToWrite`）: 方法が `s2_context_rule`（arXiv HTML の強い辺を含む）、または S2 の参考文献リストによる `api_citation`（`cited_only`）のときだけ。OpenAlex / Crossref のリスト、`citation_heuristic`・`title_version`・`foundational_allowlist`・LLM の辺には出さない。最終的な関係が規則自身の対応と違えば落とす（文脈 LLM が答えた辺、`baseline_with_hint`、relation guard の格下げ）。`quote_sha256` は根拠文に書いた引用（240 字で切った後）の sha256 で、根拠文の引用と一致しなければ落とす。落とした数は build ログの `citation detail: written=… dropped=…`。
+- **meta の印**: S2 の関係を使うビルドにだけ付ける（S2 なしの OpenAlex だけのビルド、たとえば Python との一致の固定値はバイト単位で同じまま）。設計案の「全ビルドに付ける」から変えた点。
+- **止め方**: `PAPERPILOT_CITATION_DETAIL=off` で項目も印も出さない。
+- **強い関係が変わらないことの証明**: 公開中の 14 テーマの `s2_context_rule` / `api_citation` の辺 3,612 本（強い関係 55 本を含む）を develop と本変更で再生し、`citation` を除いた辺は 1 本も違わない。`replay_strong_edges` の 135 本も同一。テスト `citationDetailR274.test.ts` が、公開中の強い関係すべてと各テーマ 40 本の普通の引用を項目あり・なしで作り、関係の集合が同じこと、ラベルを入れた公開ファイルの写しがスキーマを通ることを確かめる。`buildThemeLineage` 全体でも、項目と印を除けばあり・なしの出力は同じ。
+- **ライセンス**（51 §3.3）: 新しい第三者の文は入れない。持つのは列挙値・規則 ID・S2 の intents / isInfluential（ODC-BY、表示済み）と、根拠文にすでにある 1 文のハッシュだけ。
+- **公開データ**: 作り直していない。監査済み 4 テーマはバイト単位で同じ。新しいテーマ・作り直したテーマから付く。Web の `parseArtifact` は今は `citation` を読まずに捨てる（辺の他の項目は同じ、`meta` の印はそのまま通る）。
