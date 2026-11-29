@@ -976,3 +976,5 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 - **強い関係が変わらないことの証明**: 公開中の 14 テーマの `s2_context_rule` / `api_citation` の辺 3,612 本（強い関係 55 本を含む）を develop と本変更で再生し、`citation` を除いた辺は 1 本も違わない。`replay_strong_edges` の 135 本も同一。テスト `citationDetailR274.test.ts` が、公開中の強い関係すべてと各テーマ 40 本の普通の引用を項目あり・なしで作り、関係の集合が同じこと、ラベルを入れた公開ファイルの写しがスキーマを通ることを確かめる。`buildThemeLineage` 全体でも、項目と印を除けばあり・なしの出力は同じ。
 - **ライセンス**（51 §3.3）: 新しい第三者の文は入れない。持つのは列挙値・規則 ID・S2 の intents / isInfluential（ODC-BY、表示済み）と、根拠文にすでにある 1 文のハッシュだけ。
 - **公開データ**: 作り直していない。監査済み 4 テーマはバイト単位で同じ。新しいテーマ・作り直したテーマから付く。Web の `parseArtifact` は今は `citation` を読まずに捨てる（辺の他の項目は同じ、`meta` の印はそのまま通る）。
+
+R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・関係）から 1 本を選ぶ比較は、`citation` を除いた JSON で行う（`pickEdgeWinner`）。`citation` のキーは `conf` より前に並ぶので、そのままだと印の付いた辺が勝ち、公開される confidence・rationale・provenance が変わってしまう。ファイルの増え方は、Prompt Tuning（69 ノード・479 辺）で生が +101 KB、gzip で +12.5 KB（元は gzip 84 KB、約 +15%）。ほとんどが `quote_sha256` で、圧縮できない。

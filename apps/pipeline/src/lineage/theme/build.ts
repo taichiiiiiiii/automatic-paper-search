@@ -1184,23 +1184,7 @@ export async function buildThemeLineage(
   );
   const orderedEdges = groupKeys.map(([src, dst, relation]) => {
     const group = edgeGroups.get(`${src}\u0000${dst}\u0000${relation}`)!;
-    let best = group[0]!;
-    let bestJson = pyJsonDumps(edgeForJson(best), {
-      ensureAscii: false,
-      sortKeys: true,
-      separators: [",", ":"],
-    });
-    for (const candidate of group.slice(1)) {
-      const candidateJson = pyJsonDumps(edgeForJson(candidate), {
-        ensureAscii: false,
-        sortKeys: true,
-        separators: [",", ":"],
-      });
-      if (codepointCompare(candidateJson, bestJson) < 0) {
-        best = candidate;
-        bestJson = candidateJson;
-      }
-    }
+    const best = pickEdgeWinner(group);
     return best;
   });
 
@@ -1410,4 +1394,30 @@ export async function buildThemeLineage(
     `wrote ${outPath} (nodes=${orderedNodes.length} edges=${orderedEdges.length} root=${rootId})`,
   );
   return outPath;
+}
+
+/**
+ * Among duplicate edges (same src / dst / relation) the smallest canonical
+ * JSON wins. #592: the comparison ignores the optional `citation` detail
+ * (a `citation` key sorts before `conf`, so it would otherwise make the
+ * labelled duplicate win and change the published confidence / rationale /
+ * provenance); the winner keeps its own detail.
+ */
+export function pickEdgeWinner<T extends Parameters<typeof edgeForJson>[0]>(
+  group: readonly T[],
+): T {
+  const rank = (edge: T): string => {
+    const { citation: _citation, ...rest } = edgeForJson(edge) as Record<string, unknown>;
+    return pyJsonDumps(rest, { ensureAscii: false, sortKeys: true, separators: [",", ":"] });
+  };
+  let best = group[0]!;
+  let bestJson = rank(best);
+  for (const candidate of group.slice(1)) {
+    const candidateJson = rank(candidate);
+    if (codepointCompare(candidateJson, bestJson) < 0) {
+      best = candidate;
+      bestJson = candidateJson;
+    }
+  }
+  return best;
 }

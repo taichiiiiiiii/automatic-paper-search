@@ -11,6 +11,7 @@
  *    sample of plain citations of every published theme, and over a whole
  *    `buildThemeLineage` run.
  */
+
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,7 +27,11 @@ import { CITATION_DETAIL_ENV, sha256Hex } from "../../../src/lineage/classify/ci
 import type { DerivedEdge } from "../../../src/lineage/classify/classify.js";
 import { validateLineageArtifact } from "../../../src/lineage/contract/v1.js";
 import { isSurveyLike } from "../../../src/lineage/shared/surveyLike.js";
-import { type BuildThemeLineageDeps, buildThemeLineage } from "../../../src/lineage/theme/build.js";
+import {
+  type BuildThemeLineageDeps,
+  buildThemeLineage,
+  pickEdgeWinner,
+} from "../../../src/lineage/theme/build.js";
 import {
   apiCitationEdge,
   citationDetailStats,
@@ -473,5 +478,37 @@ describe("R2-74: buildThemeLineage with the citation detail on vs off", () => {
     );
     for (const e of labelled) expect(citationDetailProblem(e.citation, e.relation)).toBeNull();
     expect(validateArtifact("lineage-artifact-v1", on).errors).toBeNull();
+  });
+});
+
+describe("duplicate-edge winner ignores the citation detail (#592 review)", () => {
+  const base = {
+    src: "a",
+    dst: "b",
+    relation: "baseline_only",
+    rel: "baseline_only",
+    rationale: "x",
+    provenance: { classification: { method: "s2_context_rule" } },
+  };
+  const detail = {
+    function: "mentions",
+    basis: "sentence",
+    rule: "context_no_cue",
+    quote_sha256: "0".repeat(64),
+  };
+
+  it("picks the same edge with and without the labels", () => {
+    const plain = { ...base, conf: 0.5, confidence: 0.5 };
+    const labelled = { ...base, conf: 0.8, confidence: 0.8, citation: detail };
+    const withLabels = pickEdgeWinner([labelled, plain] as never);
+    const stripped = pickEdgeWinner([{ ...labelled, citation: undefined }, plain] as never);
+    expect((withLabels as { conf: number }).conf).toBe((stripped as { conf: number }).conf);
+    expect((withLabels as { conf: number }).conf).toBe(0.5);
+  });
+
+  it("the winner keeps its own citation detail", () => {
+    const a = { ...base, conf: 0.5, confidence: 0.5, citation: detail };
+    const b = { ...base, conf: 0.8, confidence: 0.8 };
+    expect((pickEdgeWinner([b, a] as never) as { citation?: unknown }).citation).toEqual(detail);
   });
 });
