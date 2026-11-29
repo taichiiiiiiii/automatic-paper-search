@@ -957,7 +957,7 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 - 型 5（Shazeer ← Eigen の「While Eigen et al. (2013) uses …, our convolutional application of the MoE …」が extends）: R2-31 がこの組のために入れた規則で、監査済みの Mixture-of-Experts と R2-22/R2-23 の手作業ラベルが extends を正しいとしている（論文本文に「Our work builds on this use of MoEs」）。直すと監査済みのラベルと矛盾するので、再監査するかどうかはユーザー判断。
 - 型 2 のうち監査済み Graph Neural Network の 2 本: DiffPool ← GraphSAGE の「We use the “mean” variant of GRAPHSAGE [16]」は R2-21 が意図して build 手がかりにした文、VGAE ← GCN の「a non-probabilistic variant of the VGAE model」（自分のモデルの変種）は手作業ラベルが正しい。どちらも同じ理由で手を付けない（試しに直すと R2-21・R2-22・R2-23・R2-24・R2-38・R2-40 の監査済みの固定値が崩れた）。
 
-再生: 公開中の全系譜の強い関係 135 本（引用文 125 本＋文なし 10 本）を新旧の規則で 1 文ずつ再生し、変わったのは 7 本だけ（すべて strong → baseline_only）: NeRF の 3 本（4D Facial Avatar・Nerfies・NeuRAD）、Prompt Tuning の P-Tuning v2、State Space Models の 3 本（Illusion of State・VmambaIR・HiPPO）。再読でどれも誤り（NeuRAD は不明）。監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）の変化は 0 本。
+再生: 公開中の全系譜の強い関係 135 本（引用文 125 本＋文なし 10 本）を新旧の規則で 1 文ずつ再生し、変わったのは 7 本だけ（すべて strong → baseline_only）: NeRF の 3 本（4D Facial Avatar・Nerfies・NeuRAD）、Prompt Tuning の P-Tuning v2、State Space Models の 3 本（Illusion of State・VmambaIR・HiPPO）。再読でどれも誤り（NeuRAD は不明）。（公開への反映、2026-11-30 時点: NeRF 3/3 は run 46256719491、Prompt Tuning 1/1 は run 46281321762 で反映済み。State Space Models の 3 本は、作り直すと古典統計の系統が抜けて promote のテストで止まったため未反映（run 46272218565、#588 でユーザー判断待ち）。）監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）の変化は 0 本。
 
 金データ（`strong-edge-gold-v1.json`）に 13 本を追加（id 100〜112: 誤り 6・不明 1・壊してはいけない正しい例 6）。現行規則での再生は 62/67 = 0.925（変更前の規則だと 62/74 = 0.838）。新しい既知の穴はない。
 
@@ -975,6 +975,7 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 - **止め方**: `PAPERPILOT_CITATION_DETAIL=off` で項目も印も出さない。
 - **強い関係が変わらないことの証明**: 公開中の 14 テーマの `s2_context_rule` / `api_citation` の辺 3,612 本（強い関係 55 本を含む）を develop と本変更で再生し、`citation` を除いた辺は 1 本も違わない。`replay_strong_edges` の 135 本も同一。テスト `citationDetailR274.test.ts` が、公開中の強い関係すべてと各テーマ 40 本の普通の引用を項目あり・なしで作り、関係の集合が同じこと、ラベルを入れた公開ファイルの写しがスキーマを通ることを確かめる。`buildThemeLineage` 全体でも、項目と印を除けばあり・なしの出力は同じ。
 - **ライセンス**（51 §3.3）: 新しい第三者の文は入れない。持つのは列挙値・規則 ID・S2 の intents / isInfluential（ODC-BY、表示済み）と、根拠文にすでにある 1 文のハッシュだけ。
-- **公開データ**: 作り直していない。監査済み 4 テーマはバイト単位で同じ。新しいテーマ・作り直したテーマから付く。Web の `parseArtifact` は今は `citation` を読まずに捨てる（辺の他の項目は同じ、`meta` の印はそのまま通る）。
+- **公開データ**: 作り直していない。監査済み 4 テーマはバイト単位で同じ。新しいテーマ・作り直したテーマから付く。
+  - 追記（2026-11-30）: Prompt Tuning が 2026-11-29T16:11Z の作り直し（regen-themes run 46281321762、#596 の修正 PR #597 の後）で項目付きになった（476 辺のうち 410 本に `citation`、`meta.citation_detail_version` = `citation-function-v1`）。他の 13 テーマはまだ付いていない。Web の `parseArtifact` は今は `citation` を読まずに捨てる（辺の他の項目は同じ、`meta` の印はそのまま通る）。
 
 R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・関係）から 1 本を選ぶ比較は、`citation` を除いた JSON で行う（`pickEdgeWinner`）。`citation` のキーは `conf` より前に並ぶので、そのままだと印の付いた辺が勝ち、公開される confidence・rationale・provenance が変わってしまう。ファイルの増え方は、Prompt Tuning（69 ノード・479 辺）で生が +101 KB、gzip で +12.5 KB（元は gzip 84 KB、約 +15%）。ほとんどが `quote_sha256` で、圧縮できない。
