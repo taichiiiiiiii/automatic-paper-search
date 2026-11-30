@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Low-Rank Adaptation",
   "slug": "low-rank-adaptation",
-  "generated_at": "2026-11-23T00:31:32Z",
+  "generated_at": "2026-11-30T00:31:23Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-10",
-    "to": "2026-11-23",
+    "from": "2026-10-17",
+    "to": "2026-11-30",
     "days": 45
   },
   "lineage_generated_at": "2026-10-29T04:46:04.241000Z",
@@ -21,91 +21,119 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 1575
+    "pool_size": 2730
   },
   "stats": {
-    "fetched": 1510,
+    "fetched": 2665,
     "in_lineage": 0,
     "excluded_type": 5,
-    "below_min_cites": 1234,
-    "pages": 8,
+    "below_min_cites": 2220,
+    "pages": 14,
     "truncated": false,
-    "off_topic": 217,
-    "kept": 53,
-    "capped": 3
+    "off_topic": 341,
+    "kept": 99,
+    "capped": 49
   },
   "items": [
     {
-      "id": "openalex:W7222314814",
-      "title": "How Many Ranks Does a Token Need? A Noise-Floor Squelch for Rank-One LoRA Experts",
-      "publication_date": "2026-10-13",
+      "id": "openalex:W7238825999",
+      "title": "Mixture of Latent Recursions for Low-Rank Adaptation",
+      "publication_date": "2026-11-20",
       "year": 2026,
       "authors": [
-        "Mei Okonkwo",
-        "Owen Castellanos",
-        "Ingrid Solberg",
-        "Yusuf Demirel"
+        "Weixun Luo",
+        "Ye Mao",
+        "Ranran Huang",
+        "Junpeng Jing",
+        "Krystian Mikolajczyk"
       ],
       "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2610.19033",
-      "arxiv_id": "2610.19033",
-      "url": "https://doi.org/10.48550/arxiv.2610.19033",
+      "doi": "10.48550/arxiv.2611.27823",
+      "arxiv_id": "2611.27823",
+      "url": "https://doi.org/10.48550/arxiv.2611.27823",
       "cites_lineage": [
+        "openalex:W3168867926",
         "openalex:W4330338093",
         "openalex:W4385681736",
-        "openalex:W4386566659",
-        "openalex:W4388514131",
-        "openalex:W4388748451",
+        "openalex:W4387800062",
         "openalex:W4389500716",
         "openalex:W4389524340",
-        "openalex:W4397028161",
-        "openalex:W4399405802",
-        "openalex:W4400525231",
-        "openalex:W4407759136",
+        "openalex:W4391871574",
+        "openalex:W4391988255",
+        "openalex:W4402619439",
         "openalex:W4415797461",
-        "openalex:W4415799070",
-        "openalex:W7133233472"
+        "openalex:W4415799070"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.564
+        "z": 3.439
       }
     },
     {
-      "id": "openalex:W7222199433",
-      "title": "ReGRA: Residual-Gradient Adaptation for Complementary Low-Rank Fine-Tuning",
-      "publication_date": "2026-10-14",
+      "id": "openalex:W7225796978",
+      "title": "RBLA+: Efficient Rank-Specific LoRA Adapter Extraction for Federated Fine-Tuning with Heterogeneous Clients",
+      "publication_date": "2026-11-07",
       "year": 2026,
       "authors": [
-        "Fayue Li",
-        "Yuxi Liu",
-        "Xiaohao Liu",
-        "He Chang",
-        "Zhaoxin Wang"
+        "Shuaijun Chen",
+        "Omid Tavallaie",
+        "Xin Chen",
+        "Wentao Gao",
+        "Nguyen Tran"
       ],
       "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2610.19700",
-      "arxiv_id": "2610.19700",
-      "url": "https://doi.org/10.48550/arxiv.2610.19700",
+      "doi": "10.48550/arxiv.2611.12961",
+      "arxiv_id": "2611.12961",
+      "url": "https://doi.org/10.48550/arxiv.2611.12961",
       "cites_lineage": [
         "openalex:W3168867926",
         "openalex:W4330338093",
         "openalex:W4386566659",
-        "openalex:W4389500716",
-        "openalex:W4389520299",
-        "openalex:W4390783931",
+        "openalex:W4387994502",
         "openalex:W4391871574",
         "openalex:W4391988255",
         "openalex:W4415797461",
-        "openalex:W7133233472"
+        "openalex:W7133233472",
+        "openalex:W7162146639"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.235
+        "z": 2.699
+      }
+    },
+    {
+      "id": "openalex:W7225267269",
+      "title": "SaMA: Morpho Adaptation via Asymmetric Expansion of Kronecker Product",
+      "publication_date": "2026-11-03",
+      "year": 2026,
+      "authors": [
+        "An Nguyen",
+        "Anh Tong"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.04462",
+      "arxiv_id": "2611.04462",
+      "url": "https://doi.org/10.48550/arxiv.2611.04462",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4387800062",
+        "openalex:W4389500716",
+        "openalex:W4391871574",
+        "openalex:W4391988255",
+        "openalex:W4392575839",
+        "openalex:W4397028161",
+        "openalex:W4402619439",
+        "openalex:W4415797461"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 3.128
       }
     },
     {
@@ -116,7 +144,7 @@
       "authors": [
         "Yassine Yazidi",
         "Hamid Garmani",
-        "Mohamed BASLAM"
+        "Mohamed Baslam"
       ],
       "authors_truncated": false,
       "venue": "Results in Engineering",
@@ -137,7 +165,40 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.273
+        "z": 3.931
+      }
+    },
+    {
+      "id": "openalex:W7224111435",
+      "title": "Hierarchical Low-Rank Reparameterization for Parameter-Efficient Fine-Tuning",
+      "publication_date": "2026-10-27",
+      "year": 2026,
+      "authors": [
+        "Rong Huang",
+        "Yi Xiong",
+        "Yuanyuan Cheng",
+        "Xiao-Ming Fu"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.37068",
+      "arxiv_id": "2610.37068",
+      "url": "https://doi.org/10.48550/arxiv.2610.37068",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4385681736",
+        "openalex:W4386566659",
+        "openalex:W4387800062",
+        "openalex:W4389500716",
+        "openalex:W4391871574",
+        "openalex:W4391988255",
+        "openalex:W4401042872",
+        "openalex:W4415797461"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.443
       }
     },
     {
@@ -150,7 +211,7 @@
         "Heejun Lee"
       ],
       "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
       "doi": "10.48550/arxiv.2611.22334",
       "arxiv_id": "2611.22334",
@@ -167,7 +228,254 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.495
+        "z": 3.023
+      }
+    },
+    {
+      "id": "openalex:W7225984649",
+      "title": "Maximizing Capacity Utilization of LoRA Adapters for Mitigating the Learning-Forgetting Trade-off",
+      "publication_date": "2026-11-12",
+      "year": 2026,
+      "authors": [
+        "Tomohiro Sawada",
+        "Kartik Goyal"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.17191",
+      "arxiv_id": "2611.17191",
+      "url": "https://doi.org/10.48550/arxiv.2611.17191",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4330338093",
+        "openalex:W4384263459",
+        "openalex:W4387800062",
+        "openalex:W4389500716",
+        "openalex:W4391871574",
+        "openalex:W4394029298",
+        "openalex:W4397028161"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 3.771
+      }
+    },
+    {
+      "id": "openalex:W7225761880",
+      "title": "PROLA: Principal-Orthogonal Low-rank Adaptation for Predictive Spatiotemporal Weather Downscaling",
+      "publication_date": "2026-11-08",
+      "year": 2026,
+      "authors": [
+        "Minseo Yoon",
+        "Minseong Bae",
+        "Sojin Lee",
+        "Hyunwoo J. Kim"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.11318",
+      "arxiv_id": "2611.11318",
+      "url": "https://doi.org/10.48550/arxiv.2611.11318",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4386566659",
+        "openalex:W4387686975",
+        "openalex:W4387800062",
+        "openalex:W4389520299",
+        "openalex:W4391871574",
+        "openalex:W4391988255",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.703
+      }
+    },
+    {
+      "id": "openalex:W7225226808",
+      "title": "LIRA: A More Interpretable Dynamic Loss-Informed Rank Allocation for Low-Rank Adaptation",
+      "publication_date": "2026-11-03",
+      "year": 2026,
+      "authors": [
+        "Sihao Wang",
+        "Bozheng Li",
+        "Xuemiao Xu",
+        "Haoxin Yang",
+        "Yujie Xu"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.04239",
+      "arxiv_id": "2611.04239",
+      "url": "https://doi.org/10.48550/arxiv.2611.04239",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4330338093",
+        "openalex:W4386566659",
+        "openalex:W4387800062",
+        "openalex:W4389524340",
+        "openalex:W4391871574",
+        "openalex:W4391988255",
+        "openalex:W4407759136"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 3.893
+      }
+    },
+    {
+      "id": "openalex:W7225205445",
+      "title": "LoRAForge: Co-Designing Post-Hoc Compression and Execution for Efficient Multi-LoRA Serving",
+      "publication_date": "2026-10-31",
+      "year": 2026,
+      "authors": [
+        "Shenghui Li",
+        "Thiemo Voigt"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.01256",
+      "arxiv_id": "2611.01256",
+      "url": "https://doi.org/10.48550/arxiv.2611.01256",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4386566659",
+        "openalex:W4387800062",
+        "openalex:W4388514131",
+        "openalex:W4389500716",
+        "openalex:W4389524340",
+        "openalex:W4391871574",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.378
+      }
+    },
+    {
+      "id": "openalex:W7223693382",
+      "title": "Rethinking LoRA Initialization for Robust Asymmetric Learning Rates",
+      "publication_date": "2026-10-23",
+      "year": 2026,
+      "authors": [
+        "Disen Liao",
+        "Yaoliang Yu"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.32142",
+      "arxiv_id": "2610.32142",
+      "url": "https://doi.org/10.48550/arxiv.2610.32142",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4387686975",
+        "openalex:W4387994502",
+        "openalex:W4389500716",
+        "openalex:W4391988255",
+        "openalex:W4397028161",
+        "openalex:W4399405802",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 3.469
+      }
+    },
+    {
+      "id": "openalex:W7238881383",
+      "title": "Exploiting the Potential of Large Language Models in NLP: A Survey of Methods and Applications",
+      "publication_date": "2026-11-22",
+      "year": 2026,
+      "authors": [
+        "P. R. Joe Dhanith",
+        "S. Geetha",
+        "B. Surendiran"
+      ],
+      "authors_truncated": false,
+      "venue": "Wiley Interdisciplinary Reviews Data Mining and Knowledge Discovery",
+      "type": "article",
+      "doi": "10.1002/widm.70143",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1002/widm.70143",
+      "cites_lineage": [
+        "openalex:W3166140588",
+        "openalex:W3168867926",
+        "openalex:W4330338093",
+        "openalex:W4385681736",
+        "openalex:W4391871574",
+        "openalex:W4411990406",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.45
+      }
+    },
+    {
+      "id": "openalex:W7233895767",
+      "title": "Direction or Magnitude? Learning Scalars over Task-Calibrated Directions",
+      "publication_date": "2026-11-13",
+      "year": 2026,
+      "authors": [
+        "Ziqing Wen",
+        "Xiaohui Song",
+        "Jiahuan Wang",
+        "Ping Luo",
+        "Junlin Zeng"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.17784",
+      "arxiv_id": "2611.17784",
+      "url": "https://doi.org/10.48550/arxiv.2611.17784",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4385681736",
+        "openalex:W4387800062",
+        "openalex:W4391871574",
+        "openalex:W4392270483",
+        "openalex:W4415797461",
+        "openalex:W4415799070"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.719
+      }
+    },
+    {
+      "id": "openalex:W7225333430",
+      "title": "The Behavioral Rate of Fine-Tuning: Compression as a Measure of Useful Information",
+      "publication_date": "2026-11-04",
+      "year": 2026,
+      "authors": [
+        "Joey David",
+        "Paul Caillon",
+        "Alexandre Allauzen"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.06598",
+      "arxiv_id": "2611.06598",
+      "url": "https://doi.org/10.48550/arxiv.2611.06598",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4385292177",
+        "openalex:W4387800062",
+        "openalex:W4391871574",
+        "openalex:W4391988255",
+        "openalex:W4392270483",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.951
       }
     },
     {
@@ -198,7 +506,37 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.458
+        "z": 2.98
+      }
+    },
+    {
+      "id": "openalex:W7236397142",
+      "title": "MoE--LoRA Methods for Multilingual Adaptation: A Systematic Empirical Study",
+      "publication_date": "2026-11-17",
+      "year": 2026,
+      "authors": [
+        "Nikit Srivastava",
+        "Joel Dag",
+        "René Speck",
+        "Axel-Cyrille Ngonga Ngomo"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.23158",
+      "arxiv_id": "2611.23158",
+      "url": "https://doi.org/10.48550/arxiv.2611.23158",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4385292177",
+        "openalex:W4397028161",
+        "openalex:W4400525231",
+        "openalex:W4402716390",
+        "openalex:W4415799070"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 3.678
       }
     },
     {
@@ -229,7 +567,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.353
+        "z": 4.122
       }
     },
     {
@@ -260,92 +598,37 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.676
+        "z": 3.234
       }
     },
     {
-      "id": "openalex:W7223693382",
-      "title": "Rethinking LoRA Initialization for Robust Asymmetric Learning Rates",
-      "publication_date": "2026-10-23",
+      "id": "openalex:W7225801274",
+      "title": "Stochastic Projections and Rank-Aware Learning Rates for Federated LoRA",
+      "publication_date": "2026-11-09",
       "year": 2026,
       "authors": [
-        "Disen Liao",
-        "Yaoliang Yu"
+        "Saber Malekmohammadi",
+        "Kevin Kuo",
+        "Virginia Smith",
+        "Golnoosh Farnadi"
       ],
       "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2610.32142",
-      "arxiv_id": "2610.32142",
-      "url": "https://doi.org/10.48550/arxiv.2610.32142",
+      "doi": "10.48550/arxiv.2611.13331",
+      "arxiv_id": "2611.13331",
+      "url": "https://doi.org/10.48550/arxiv.2611.13331",
       "cites_lineage": [
-        "openalex:W4387686975",
+        "openalex:W3168867926",
         "openalex:W4389500716",
+        "openalex:W4391591528",
         "openalex:W4391988255",
-        "openalex:W4397028161",
-        "openalex:W4399405802",
-        "openalex:W7133233472"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.878
-      }
-    },
-    {
-      "id": "openalex:W7225984649",
-      "title": "Maximizing Capacity Utilization of LoRA Adapters for Mitigating the Learning-Forgetting Trade-off",
-      "publication_date": "2026-11-12",
-      "year": 2026,
-      "authors": [
-        "Tomohiro Sawada",
-        "Kartik Goyal"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.17191",
-      "arxiv_id": "2611.17191",
-      "url": "https://doi.org/10.48550/arxiv.2611.17191",
-      "cites_lineage": [
-        "openalex:W4330338093",
-        "openalex:W4384263459",
-        "openalex:W4387800062",
-        "openalex:W4389500716",
-        "openalex:W4394029298"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 3.136
-      }
-    },
-    {
-      "id": "openalex:W7225796978",
-      "title": "RBLA+: Efficient Rank-Specific LoRA Adapter Extraction for Federated Fine-Tuning with Heterogeneous Clients",
-      "publication_date": "2026-11-07",
-      "year": 2026,
-      "authors": [
-        "Shuaijun Chen",
-        "Omid Tavallaie",
-        "Xin Chen",
-        "Wentao Gao",
-        "Nguyen Tran"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.12961",
-      "arxiv_id": "2611.12961",
-      "url": "https://doi.org/10.48550/arxiv.2611.12961",
-      "cites_lineage": [
-        "openalex:W4330338093",
-        "openalex:W4386566659",
-        "openalex:W4415797461",
-        "openalex:W7133233472",
+        "openalex:W4392270483",
         "openalex:W7162146639"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.218
+        "z": 3.202
       }
     },
     {
@@ -360,12 +643,13 @@
         "Xing Chen"
       ],
       "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
       "doi": "10.48550/arxiv.2611.07349",
       "arxiv_id": "2611.07349",
       "url": "https://doi.org/10.48550/arxiv.2611.07349",
       "cites_lineage": [
+        "openalex:W3168867926",
         "openalex:W4330338093",
         "openalex:W4386566659",
         "openalex:W4389524340",
@@ -374,211 +658,152 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.594
+        "z": 3.139
       }
     },
     {
-      "id": "openalex:W7225267269",
-      "title": "SaMA: Morpho Adaptation via Asymmetric Expansion of Kronecker Product",
-      "publication_date": "2026-11-03",
+      "id": "openalex:W7225194198",
+      "title": "ProLand: A New Infeasible Manifold Optimization Method for LoRA Fine-Tuning",
+      "publication_date": "2026-10-30",
       "year": 2026,
       "authors": [
-        "An Nguyen",
-        "Anh Tong"
+        "Chenyu Zhou",
+        "Yuxuan Zeng",
+        "Qi Deng",
+        "Dongdong Ge",
+        "Yinyu Ye"
       ],
       "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.04462",
-      "arxiv_id": "2611.04462",
-      "url": "https://doi.org/10.48550/arxiv.2611.04462",
-      "cites_lineage": [
-        "openalex:W4387800062",
-        "openalex:W4389500716",
-        "openalex:W4391988255",
-        "openalex:W4392575839",
-        "openalex:W4415797461"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.586
-      }
-    },
-    {
-      "id": "openalex:W7224026882",
-      "title": "Mechanistic Insights into LoRA: Layer Sparsity for Adaptive Fine-Tuning via Path Patching",
-      "publication_date": "2026-10-26",
-      "year": 2026,
-      "authors": [
-        "Fei Zuo",
-        "Yizhou Huang",
-        "Kezhi Wang"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.34756",
-      "arxiv_id": "2610.34756",
-      "url": "https://doi.org/10.48550/arxiv.2610.34756",
+      "doi": "10.48550/arxiv.2611.00236",
+      "arxiv_id": "2611.00236",
+      "url": "https://doi.org/10.48550/arxiv.2611.00236",
       "cites_lineage": [
         "openalex:W3168867926",
         "openalex:W4330338093",
+        "openalex:W4391871574",
+        "openalex:W4391988255",
+        "openalex:W4392270483",
+        "openalex:W4402619439"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.485
+      }
+    },
+    {
+      "id": "openalex:W7238830504",
+      "title": "F-AdaLoRA: Adaptive Low-Rank Fine-Tuning Based on Fisher-Information Importance",
+      "publication_date": "2026-11-23",
+      "year": 2026,
+      "authors": [
+        "Kunran Wang",
+        "Tong Tang"
+      ],
+      "authors_truncated": false,
+      "venue": "Entropy",
+      "type": "article",
+      "doi": "10.3390/e28121291",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/e28121291",
+      "cites_lineage": [
+        "openalex:W4330338093",
         "openalex:W4386566659",
+        "openalex:W4389524340",
         "openalex:W4391871574",
         "openalex:W4391988255"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.513
+        "z": 3.462
       }
     },
     {
-      "id": "openalex:W7223981844",
-      "title": "Task Format as a Factor in Adaptation: A Controlled Comparison of LoRA and Full Fine-Tuning for Prompt-Safety Classification",
-      "publication_date": "2026-10-24",
+      "id": "openalex:W7238822965",
+      "title": "Rethinking Full-Weight LoRA with Domain and Task Adapter Scaling for Question Answering over Portuguese Well Drilling Reports",
+      "publication_date": "2026-11-19",
       "year": 2026,
       "authors": [
-        "John D. Alderete",
-        "Srirakshith Betageri",
-        "Jennifer Flynn",
-        "Alex Greenhalgh",
-        "Josh Rubin"
+        "Luan B. Guerra",
+        "Diogo Melo Paes",
+        "Marcelo Nogueira Grimberg",
+        "Arnaldo C. Junior",
+        "Wallace Casaca"
       ],
       "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2610.33813",
-      "arxiv_id": "2610.33813",
-      "url": "https://doi.org/10.48550/arxiv.2610.33813",
+      "doi": "10.48550/arxiv.2611.26833",
+      "arxiv_id": "2611.26833",
+      "url": "https://doi.org/10.48550/arxiv.2611.26833",
       "cites_lineage": [
         "openalex:W3168867926",
-        "openalex:W4389500716",
-        "openalex:W4391988255",
+        "openalex:W4385292177",
+        "openalex:W4386566605",
         "openalex:W4397028161",
         "openalex:W7133233472"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.628
+        "z": 2.431
       }
     },
     {
-      "id": "openalex:W7223249374",
-      "title": "NormTune: Norm-Guided Parameter-Efficient Fine-Tuning for Reasoning-Intensive Tasks",
-      "publication_date": "2026-10-21",
+      "id": "openalex:W7236685942",
+      "title": "When Does Subspace Direction Matter for LoRA? Regime Analysis of the Magnitude Principle in Few-Shot Adaptation",
+      "publication_date": "2026-11-17",
       "year": 2026,
       "authors": [
-        "Zhangming Li",
-        "Qinghao Hu",
-        "Weifan Guan",
-        "Yifan Zhang",
-        "Peisong Wang"
+        "Nischal Subedi",
+        "Cencheng Shen",
+        "Peng Zhao"
       ],
-      "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
+      "authors_truncated": false,
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2610.29134",
-      "arxiv_id": "2610.29134",
-      "url": "https://doi.org/10.48550/arxiv.2610.29134",
+      "doi": "10.48550/arxiv.2611.23428",
+      "arxiv_id": "2611.23428",
+      "url": "https://doi.org/10.48550/arxiv.2611.23428",
       "cites_lineage": [
         "openalex:W3168867926",
-        "openalex:W4330338093",
-        "openalex:W4389500716",
+        "openalex:W4391591528",
         "openalex:W4391871574",
-        "openalex:W4391988255"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.391
-      }
-    },
-    {
-      "id": "openalex:W7222927257",
-      "title": "Ori: Drift-Aware Streaming $k$-PCA for Very Low-Rank LLM Training",
-      "publication_date": "2026-10-16",
-      "year": 2026,
-      "authors": [
-        "Xinyu Luo",
-        "Jincheng Zhou",
-        "Mengbo Wang",
-        "Zilin Shen",
-        "Nadia Lanman"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.22794",
-      "arxiv_id": "2610.22794",
-      "url": "https://doi.org/10.48550/arxiv.2610.22794",
-      "cites_lineage": [
-        "openalex:W4297950310",
-        "openalex:W4330338093",
-        "openalex:W4384263459",
-        "openalex:W4392575839",
-        "openalex:W7133233472"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.495
-      }
-    },
-    {
-      "id": "openalex:W7221760139",
-      "title": "DT-LoRA: Reaching Beyond the Tangent Space of Low-Rank Adaptation",
-      "publication_date": "2026-10-13",
-      "year": 2026,
-      "authors": [
-        "Yangming Zhang",
-        "Ling Yi",
-        "Datong Li",
-        "进良 丁",
-        "Xiaojie Wang"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.17730",
-      "arxiv_id": "2610.17730",
-      "url": "https://doi.org/10.48550/arxiv.2610.17730",
-      "cites_lineage": [
-        "openalex:W4330338093",
-        "openalex:W4386566659",
-        "openalex:W4391871574",
-        "openalex:W4392575839",
+        "openalex:W4391988255",
         "openalex:W4415797461"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.931
+        "z": 2.722
       }
     },
     {
-      "id": "openalex:W7233895767",
-      "title": "Direction or Magnitude? Learning Scalars over Task-Calibrated Directions",
-      "publication_date": "2026-11-13",
+      "id": "openalex:W7225994309",
+      "title": "Parameter-Efficient Conciseness Adaptation: Differentiable Length Control for Concise Clinical Reasoning in Smaller Language Models",
+      "publication_date": "2026-11-12",
       "year": 2026,
       "authors": [
-        "Ziqing Wen",
-        "Xiaohui Song",
-        "Jiahuan Wang",
-        "Ping Luo",
-        "Junlin Zeng"
+        "Tanzeel Abbas",
+        "Ahmad Kamran Malik",
+        "Nafees Qamar",
+        "Sana Liaqat"
       ],
-      "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
+      "authors_truncated": false,
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.17784",
-      "arxiv_id": "2611.17784",
-      "url": "https://doi.org/10.48550/arxiv.2611.17784",
+      "doi": "10.48550/arxiv.2611.17128",
+      "arxiv_id": "2611.17128",
+      "url": "https://doi.org/10.48550/arxiv.2611.17128",
       "cites_lineage": [
-        "openalex:W4385681736",
-        "openalex:W4392270483",
-        "openalex:W4415797461",
-        "openalex:W4415799070"
+        "openalex:W3168867926",
+        "openalex:W4400525231",
+        "openalex:W4408280927",
+        "openalex:W4415799070",
+        "openalex:W7133233472"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.378
+        "z": 1.253
       }
     },
     {
@@ -594,12 +819,13 @@
         "Enrique Mallada"
       ],
       "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
       "doi": "10.48550/arxiv.2611.14397",
       "arxiv_id": "2611.14397",
       "url": "https://doi.org/10.48550/arxiv.2611.14397",
       "cites_lineage": [
+        "openalex:W3168867926",
         "openalex:W4385292177",
         "openalex:W4387994502",
         "openalex:W4397028161",
@@ -607,36 +833,398 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.083
+        "z": 3.709
       }
     },
     {
-      "id": "openalex:W7225226808",
-      "title": "LIRA: A More Interpretable Dynamic Loss-Informed Rank Allocation for Low-Rank Adaptation",
-      "publication_date": "2026-11-03",
+      "id": "openalex:W7224026882",
+      "title": "Mechanistic Insights into LoRA: Layer Sparsity for Adaptive Fine-Tuning via Path Patching",
+      "publication_date": "2026-10-26",
       "year": 2026,
       "authors": [
-        "Sihao Wang",
-        "Bozheng Li",
-        "Xuemiao Xu",
-        "Haoxin Yang",
-        "Yujie Xu"
+        "Fei Zuo",
+        "Yizhou Huang",
+        "Kezhi Wang"
       ],
-      "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
+      "authors_truncated": false,
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.04239",
-      "arxiv_id": "2611.04239",
-      "url": "https://doi.org/10.48550/arxiv.2611.04239",
+      "doi": "10.48550/arxiv.2610.34756",
+      "arxiv_id": "2610.34756",
+      "url": "https://doi.org/10.48550/arxiv.2610.34756",
       "cites_lineage": [
+        "openalex:W3168867926",
         "openalex:W4330338093",
         "openalex:W4386566659",
-        "openalex:W4389524340",
-        "openalex:W4407759136"
+        "openalex:W4391871574",
+        "openalex:W4391988255"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.24
+        "z": 3.044
+      }
+    },
+    {
+      "id": "openalex:W7223981844",
+      "title": "Task Format as a Factor in Adaptation: A Controlled Comparison of LoRA and Full Fine-Tuning for Prompt-Safety Classification",
+      "publication_date": "2026-10-24",
+      "year": 2026,
+      "authors": [
+        "John D. Alderete",
+        "Srirakshith Betageri",
+        "Jennifer Flynn",
+        "Alex Greenhalgh",
+        "Josh Rubin"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.33813",
+      "arxiv_id": "2610.33813",
+      "url": "https://doi.org/10.48550/arxiv.2610.33813",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4389500716",
+        "openalex:W4391988255",
+        "openalex:W4397028161",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.011
+      }
+    },
+    {
+      "id": "openalex:W7223249374",
+      "title": "NormTune: Norm-Guided Parameter-Efficient Fine-Tuning for Reasoning-Intensive Tasks",
+      "publication_date": "2026-10-21",
+      "year": 2026,
+      "authors": [
+        "Zhangming Li",
+        "Qinghao Hu",
+        "Weifan Guan",
+        "Yifan Zhang",
+        "Peisong Wang"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.29134",
+      "arxiv_id": "2610.29134",
+      "url": "https://doi.org/10.48550/arxiv.2610.29134",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4330338093",
+        "openalex:W4389500716",
+        "openalex:W4391871574",
+        "openalex:W4391988255"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.735
+      }
+    },
+    {
+      "id": "openalex:W7223039066",
+      "title": "Residual-Guided Adaptive Tucker Rank Allocation for Parameter-Efficient MCI Conversion Prediction",
+      "publication_date": "2026-10-19",
+      "year": 2026,
+      "authors": [
+        "Guanghua He",
+        "Hancan Zhu",
+        "Gaohang Yu",
+        "An Zhang"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.25873",
+      "arxiv_id": "2610.25873",
+      "url": "https://doi.org/10.48550/arxiv.2610.25873",
+      "cites_lineage": [
+        "openalex:W3166140588",
+        "openalex:W3168867926",
+        "openalex:W4391871574",
+        "openalex:W4407759136",
+        "openalex:W4415797461"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.731
+      }
+    },
+    {
+      "id": "openalex:W7202160028",
+      "title": "LoRA-Perturb: efficient perturbation-based layer importance for differentiated LoRA configuration",
+      "publication_date": "2026-11-27",
+      "year": 2026,
+      "authors": [
+        "金和筠",
+        "Zheng Zhang",
+        "Yuanpu Guo",
+        "Lisheng Tong",
+        "Xiaoliang Liu"
+      ],
+      "authors_truncated": true,
+      "venue": "Scientific Reports",
+      "type": "article",
+      "doi": "10.1038/s41598-026-81651-2",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1038/s41598-026-81651-2",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4330338093",
+        "openalex:W4391871574",
+        "openalex:W4391988255"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 3.229
+      }
+    },
+    {
+      "id": "openalex:W7238746523",
+      "title": "Fine-tuning and custom models",
+      "publication_date": "2026-11-23",
+      "year": 2026,
+      "authors": [
+        "Michael Rustell"
+      ],
+      "authors_truncated": false,
+      "venue": "Emerald Group Publishing Limited eBooks",
+      "type": "book-chapter",
+      "doi": "10.1108/978-1-80791-898-920261013",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1108/978-1-80791-898-920261013",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4391871574",
+        "openalex:W4397028161",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.46
+      }
+    },
+    {
+      "id": "openalex:W7238822546",
+      "title": "Writing Weights or Training Them? Spatial Reasoning through Weight-Space Programming and Low-Rank Adaptation",
+      "publication_date": "2026-11-20",
+      "year": 2026,
+      "authors": [
+        "Yalin Yang",
+        "Xiao Huang",
+        "Yanan Wu",
+        "Hao Yang",
+        "Ryan Zhenqi Zhou"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.27089",
+      "arxiv_id": "2611.27089",
+      "url": "https://doi.org/10.48550/arxiv.2611.27089",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4391871574",
+        "openalex:W4397028161",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.179
+      }
+    },
+    {
+      "id": "openalex:W7225751030",
+      "title": "Zeroth-Order Riemannian Optimization on Fixed-Rank Manifolds for LLM Fine-Tuning",
+      "publication_date": "2026-11-07",
+      "year": 2026,
+      "authors": [
+        "Xinjue Wang",
+        "Xiuheng Wang",
+        "Yejun Zhang",
+        "Sergiy A. Vorobyov",
+        "Esa Ollila"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.10792",
+      "arxiv_id": "2611.10792",
+      "url": "https://doi.org/10.48550/arxiv.2611.10792",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4391871574",
+        "openalex:W4391988255",
+        "openalex:W7133241261"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.959
+      }
+    },
+    {
+      "id": "openalex:W7225655541",
+      "title": "From LoRA to Language: Recovering Skill Documents from Adapters",
+      "publication_date": "2026-11-06",
+      "year": 2026,
+      "authors": [
+        "Saranya Dintakurthy Swadha",
+        "Pavan C Shekar",
+        "Arpit Jain",
+        "Aswanth Krishnan"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.09454",
+      "arxiv_id": "2611.09454",
+      "url": "https://doi.org/10.48550/arxiv.2611.09454",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4385292177",
+        "openalex:W4388514131",
+        "openalex:W4397028161"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.271
+      }
+    },
+    {
+      "id": "openalex:W7225227653",
+      "title": "EpiLoRA: Fusing Many LoRA Adapters into Low-Precision GEMMs for Serving and RL",
+      "publication_date": "2026-11-02",
+      "year": 2026,
+      "authors": [
+        "Hieu Tran",
+        "Hong Yu"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.03899",
+      "arxiv_id": "2611.03899",
+      "url": "https://doi.org/10.48550/arxiv.2611.03899",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4387156572",
+        "openalex:W4389650496",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.236
+      }
+    },
+    {
+      "id": "openalex:W7223069940",
+      "title": "Knowledge Diversion: A Novel Paradigm for Pre-training Decomposable Image Generation Models",
+      "publication_date": "2026-10-17",
+      "year": 2026,
+      "authors": [
+        "Yucheng Xie",
+        "Fu Feng",
+        "Ruixiao Shi",
+        "Jing Wang",
+        "Xin Geng"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.24664",
+      "arxiv_id": "2610.24664",
+      "url": "https://doi.org/10.48550/arxiv.2610.24664",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4386566659",
+        "openalex:W4391871574",
+        "openalex:W4391988255"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.363
+      }
+    },
+    {
+      "id": "openalex:W7223690578",
+      "title": "Joint Multiplicative–Additive Low-Rank Adaptation for Cyberbullying Detection",
+      "publication_date": "2026-11-27",
+      "year": 2026,
+      "authors": [
+        "Aisha Saeid",
+        "Ferrante Neri",
+        "Diptesh Kanojia"
+      ],
+      "authors_truncated": false,
+      "venue": "International Journal of Neural Systems",
+      "type": "article",
+      "doi": "10.1142/s0129065727500377",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1142/s0129065727500377",
+      "cites_lineage": [
+        "openalex:W4380715573",
+        "openalex:W4389500716",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 3.243
+      }
+    },
+    {
+      "id": "openalex:W7240214603",
+      "title": "Grouped Causal Query Adapter for Parameter-Efficient Feature Extraction in Video Captioning",
+      "publication_date": "2026-11-27",
+      "year": 2026,
+      "authors": [
+        "J. R. Chen",
+        "Trung Thành Nguyễn",
+        "Takahiro Komamizu",
+        "Ichiro Ide"
+      ],
+      "authors_truncated": false,
+      "venue": "ACM Transactions on Multimedia Computing Communications and Applications",
+      "type": "article",
+      "doi": "10.1145/3872104",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1145/3872104",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4361229539",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.257
+      }
+    },
+    {
+      "id": "openalex:W7238769080",
+      "title": "Backbone-Specific LoRA Geometry: Orthogonality, Superposition, and Provenance",
+      "publication_date": "2026-11-20",
+      "year": 2026,
+      "authors": [
+        "Kazuhiko Kawamoto",
+        "Keigo Watanabe",
+        "Hiroshi Kera"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.27201",
+      "arxiv_id": "2611.27201",
+      "url": "https://doi.org/10.48550/arxiv.2611.27201",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4385292177",
+        "openalex:W4389520299"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.758
       }
     },
     {
@@ -662,61 +1250,169 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.418
+        "z": 1.766
       }
     },
     {
-      "id": "openalex:W7225801274",
-      "title": "Stochastic Projections and Rank-Aware Learning Rates for Federated LoRA",
+      "id": "openalex:W7226013518",
+      "title": "Reasoning Supervision and Capability Retention in LoRA Domain Adaptation",
+      "publication_date": "2026-11-12",
+      "year": 2026,
+      "authors": [
+        "Saleh Ashkboos",
+        "Dhruv Desai",
+        "Lavinia Ghita"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.17072",
+      "arxiv_id": "2611.17072",
+      "url": "https://doi.org/10.48550/arxiv.2611.17072",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4397028161",
+        "openalex:W7133233472"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.325
+      }
+    },
+    {
+      "id": "openalex:W4406272365",
+      "title": "Continuous Knowledge-Preserving Decomposition with Adaptive Layer Selection for Few-Shot Class-Incremental Learning",
       "publication_date": "2026-11-09",
       "year": 2026,
       "authors": [
-        "Saber Malekmohammadi",
-        "Kevin Kuo",
-        "Virginia Smith",
-        "Golnoosh Farnadi"
+        "Xiaojie Li",
+        "Wei Liu",
+        "Bei Wang",
+        "Jianlong Wu",
+        "Yue Yu"
       ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.13331",
-      "arxiv_id": "2611.13331",
-      "url": "https://doi.org/10.48550/arxiv.2611.13331",
+      "authors_truncated": true,
+      "venue": "ACM International Conference on Multimedia (ACM MM)",
+      "type": "conference-paper",
+      "doi": "10.1145/3767308.3835900",
+      "arxiv_id": "2501.05017",
+      "url": "https://doi.org/10.1145/3767308.3835900",
       "cites_lineage": [
         "openalex:W3168867926",
-        "openalex:W4389500716",
-        "openalex:W7162146639"
+        "openalex:W4391871574",
+        "openalex:W4394029298"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.648
+        "z": 1.688
       }
     },
     {
-      "id": "openalex:W7225761880",
-      "title": "PROLA: Principal-Orthogonal Low-rank Adaptation for Predictive Spatiotemporal Weather Downscaling",
-      "publication_date": "2026-11-08",
+      "id": "openalex:W7204839614",
+      "title": "Token-Budget Distillation: Transferring Full-Token Semantics to Compressed Video Vision-Language Models",
+      "publication_date": "2026-11-09",
       "year": 2026,
       "authors": [
-        "Minseo Yoon",
-        "Minseong Bae",
-        "Sojin Lee",
-        "Hyunwoo J. Kim"
+        "Xiaoyang Guo",
+        "Guoping Luo",
+        "Jusheng Zhang",
+        "Keze Wang",
+        "Wenhao Wang"
       ],
       "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.11318",
-      "arxiv_id": "2611.11318",
-      "url": "https://doi.org/10.48550/arxiv.2611.11318",
+      "venue": "ACM International Conference on Multimedia (ACM MM)",
+      "type": "conference-paper",
+      "doi": "10.1145/3767308.3835088",
+      "arxiv_id": "2608.28138",
+      "url": "https://doi.org/10.1145/3767308.3835088",
       "cites_lineage": [
-        "openalex:W4386566659",
-        "openalex:W4387686975",
-        "openalex:W4387800062"
+        "openalex:W3168867926",
+        "openalex:W4330338093",
+        "openalex:W7133233472"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.365
+        "z": 1.317
+      }
+    },
+    {
+      "id": "openalex:W7225377149",
+      "title": "Mitigating Dimensional Collapse in Parameter-Efficient Multi-Task Learning",
+      "publication_date": "2026-11-09",
+      "year": 2026,
+      "authors": [
+        "Hao Sun",
+        "Xu Zhang",
+        "Ming Lu",
+        "Zhan Ma"
+      ],
+      "authors_truncated": false,
+      "venue": "ACM International Conference on Multimedia (ACM MM)",
+      "type": "conference-paper",
+      "doi": "10.1145/3767308.3835788",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1145/3767308.3835788",
+      "cites_lineage": [
+        "openalex:W4389520299",
+        "openalex:W4391871574",
+        "openalex:W4402716390"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.383
+      }
+    },
+    {
+      "id": "openalex:W7225708698",
+      "title": "3R-Adapter: Retrieval, Rewiring, and Refinement for Efficient Adaptation of 3D Reconstruction Model",
+      "publication_date": "2026-11-09",
+      "year": 2026,
+      "authors": [
+        "Zixiang Ai",
+        "Zhenyu Cui",
+        "Xu Zou",
+        "Jiahuan Zhou"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.11964",
+      "arxiv_id": "2611.11964",
+      "url": "https://doi.org/10.48550/arxiv.2611.11964",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W4391871574",
+        "openalex:W4415799070"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.297
+      }
+    },
+    {
+      "id": "openalex:W7224139160",
+      "title": "Efficient LLM Adaptation with Forward-Only Passes",
+      "publication_date": "2026-11-07",
+      "year": 2026,
+      "authors": [
+        "Baichuan Huang",
+        "Ananth Balashankar",
+        "Amir Aminifar"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.10610",
+      "arxiv_id": "2611.10610",
+      "url": "https://doi.org/10.48550/arxiv.2611.10610",
+      "cites_lineage": [
+        "openalex:W3168867926",
+        "openalex:W7133233472",
+        "openalex:W7133241261"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.185
       }
     },
     {
@@ -743,7 +1439,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.257
+        "z": 1.578
       }
     },
     {
@@ -759,7 +1455,7 @@
         "Wei Luo"
       ],
       "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
       "doi": "10.48550/arxiv.2611.08924",
       "arxiv_id": "2611.08924",
@@ -771,369 +1467,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.365
-      }
-    },
-    {
-      "id": "openalex:W7225194198",
-      "title": "ProLand: A New Infeasible Manifold Optimization Method for LoRA Fine-Tuning",
-      "publication_date": "2026-10-30",
-      "year": 2026,
-      "authors": [
-        "Chenyu Zhou",
-        "Yuxuan Zeng",
-        "Qi Deng",
-        "Dongdong Ge",
-        "Yinyu Ye"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.00236",
-      "arxiv_id": "2611.00236",
-      "url": "https://doi.org/10.48550/arxiv.2611.00236",
-      "cites_lineage": [
-        "openalex:W4330338093",
-        "openalex:W4391871574",
-        "openalex:W4391988255"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.034
-      }
-    },
-    {
-      "id": "openalex:W7223364398",
-      "title": "Parameter-Efficient Adaptation of Large Language Models to a Low-Resource Agglutinative Language: A Corpus, Datasets, and a Reproducible Benchmark for the Bashkir Language",
-      "publication_date": "2026-10-22",
-      "year": 2026,
-      "authors": [
-        "Mullosharaf K. Arabov",
-        "Svetlana Sergeevna Khaybullina"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.31397",
-      "arxiv_id": "2610.31397",
-      "url": "https://doi.org/10.48550/arxiv.2610.31397",
-      "cites_lineage": [
-        "openalex:W3168867926",
-        "openalex:W4391871574",
-        "openalex:W7133233472"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.884
-      }
-    },
-    {
-      "id": "openalex:W7223039066",
-      "title": "Residual-Guided Adaptive Tucker Rank Allocation for Parameter-Efficient MCI Conversion Prediction",
-      "publication_date": "2026-10-19",
-      "year": 2026,
-      "authors": [
-        "Guanghua He",
-        "Hancan Zhu",
-        "Gaohang Yu",
-        "An Zhang"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.25873",
-      "arxiv_id": "2610.25873",
-      "url": "https://doi.org/10.48550/arxiv.2610.25873",
-      "cites_lineage": [
-        "openalex:W4391871574",
-        "openalex:W4407759136",
-        "openalex:W4415797461"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.389
-      }
-    },
-    {
-      "id": "openalex:W7235030150",
-      "title": "GRAFT: Cross-Backbone LoRA Reuse for Continual Language and Multimodal Learning",
-      "publication_date": "2026-10-14",
-      "year": 2026,
-      "authors": [
-        "Ha Pham Thien Dinh",
-        "Ming Liu",
-        "Jiesi Guo",
-        "Matteo Vergani",
-        "Kewen Liao"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.18638",
-      "arxiv_id": "2611.18638",
-      "url": "https://doi.org/10.48550/arxiv.2611.18638",
-      "cites_lineage": [
-        "openalex:W4385681736",
-        "openalex:W4389520299",
-        "openalex:W7133233472"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.285
-      }
-    },
-    {
-      "id": "openalex:W7221769395",
-      "title": "Zeroth-Order Fine-Tuning of LLMs in Learnable Low-Rank Subspaces",
-      "publication_date": "2026-10-10",
-      "year": 2026,
-      "authors": [
-        "Chuang Tong",
-        "Ling Chen"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.15225",
-      "arxiv_id": "2610.15225",
-      "url": "https://doi.org/10.48550/arxiv.2610.15225",
-      "cites_lineage": [
-        "openalex:W4392575839",
-        "openalex:W7133233472",
-        "openalex:W7133241261"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.826
-      }
-    },
-    {
-      "id": "openalex:W7236065353",
-      "title": "AI-generated review detection via small language models using Qwen2.5 and rank-stabilized quantized low-rank adaptation",
-      "publication_date": "2026-11-18",
-      "year": 2026,
-      "authors": [
-        "Zhour Rhrissi",
-        "Sanaa El Fkihi",
-        "Rdouan Faizi"
-      ],
-      "authors_truncated": false,
-      "venue": "Frontiers in Computer Science",
-      "type": "article",
-      "doi": "10.3389/fcomp.2026.1862126",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.3389/fcomp.2026.1862126",
-      "cites_lineage": [
-        "openalex:W4389500716",
-        "openalex:W7133233472"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.129
-      }
-    },
-    {
-      "id": "openalex:W7236397142",
-      "title": "MoE--LoRA Methods for Multilingual Adaptation: A Systematic Empirical Study",
-      "publication_date": "2026-11-17",
-      "year": 2026,
-      "authors": [
-        "Nikit Srivastava",
-        "Joel Dag",
-        "René Speck",
-        "Axel-Cyrille Ngonga Ngomo"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.23158",
-      "arxiv_id": "2611.23158",
-      "url": "https://doi.org/10.48550/arxiv.2611.23158",
-      "cites_lineage": [
-        "openalex:W4400525231",
-        "openalex:W4402716390"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 3.056
-      }
-    },
-    {
-      "id": "openalex:W7236685942",
-      "title": "When Does Subspace Direction Matter for LoRA? Regime Analysis of the Magnitude Principle in Few-Shot Adaptation",
-      "publication_date": "2026-11-17",
-      "year": 2026,
-      "authors": [
-        "Nischal Subedi",
-        "Cencheng Shen",
-        "Peng Zhao"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.23428",
-      "arxiv_id": "2611.23428",
-      "url": "https://doi.org/10.48550/arxiv.2611.23428",
-      "cites_lineage": [
-        "openalex:W4391871574",
-        "openalex:W4415797461"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.237
-      }
-    },
-    {
-      "id": "openalex:W7234798357",
-      "title": "MarineSparkLM-4B: A Lightweight Language Model for Marine and Offshore Engineering Built by Parameter-Efficient Adaptation",
-      "publication_date": "2026-11-14",
-      "year": 2026,
-      "authors": [
-        "Cheng Siong Chin"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.19151",
-      "arxiv_id": "2611.19151",
-      "url": "https://doi.org/10.48550/arxiv.2611.19151",
-      "cites_lineage": [
-        "openalex:W3168867926",
-        "openalex:W4397028161"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.323
-      }
-    },
-    {
-      "id": "openalex:W7226013518",
-      "title": "Reasoning Supervision and Capability Retention in LoRA Domain Adaptation",
-      "publication_date": "2026-11-12",
-      "year": 2026,
-      "authors": [
-        "Saleh Ashkboos",
-        "Dhruv Desai",
-        "Lavinia Ghita"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.17072",
-      "arxiv_id": "2611.17072",
-      "url": "https://doi.org/10.48550/arxiv.2611.17072",
-      "cites_lineage": [
-        "openalex:W4397028161",
-        "openalex:W7133233472"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.898
-      }
-    },
-    {
-      "id": "openalex:W4406272365",
-      "title": "Continuous Knowledge-Preserving Decomposition with Adaptive Layer Selection for Few-Shot Class-Incremental Learning",
-      "publication_date": "2026-11-09",
-      "year": 2026,
-      "authors": [
-        "Xiaojie Li",
-        "Wei Liu",
-        "Bei Wang",
-        "Jianlong Wu",
-        "Yue Yu"
-      ],
-      "authors_truncated": true,
-      "venue": "ACM International Conference on Multimedia (ACM MM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3767308.3835900",
-      "arxiv_id": "2501.05017",
-      "url": "https://doi.org/10.1145/3767308.3835900",
-      "cites_lineage": [
-        "openalex:W4391871574",
-        "openalex:W4394029298"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.352
-      }
-    },
-    {
-      "id": "openalex:W7224139160",
-      "title": "Efficient LLM Adaptation with Forward-Only Passes",
-      "publication_date": "2026-11-07",
-      "year": 2026,
-      "authors": [
-        "Baichuan Huang",
-        "Ananth Balashankar",
-        "Amir Aminifar"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.10610",
-      "arxiv_id": "2611.10610",
-      "url": "https://doi.org/10.48550/arxiv.2611.10610",
-      "cites_lineage": [
-        "openalex:W7133233472",
-        "openalex:W7133241261"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.777
-      }
-    },
-    {
-      "id": "openalex:W7163668588",
-      "title": "RedditPersona: A Modular Framework for Community-Conditioned LLM Adaptation from Reddit",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Amirhossein Ghaffari",
-        "Ali Goodarzi",
-        "Huong Nguyen (43776)",
-        "Simo Johannes Hosio",
-        "Lauri Lovén"
-      ],
-      "authors_truncated": true,
-      "venue": "ACM International Conference on Information and Knowledge Management (CIKM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3799682.3840182",
-      "arxiv_id": "2606.06027",
-      "url": "https://doi.org/10.1145/3799682.3840182",
-      "cites_lineage": [
-        "openalex:W3168867926",
-        "openalex:W7133233472"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.271
-      }
-    },
-    {
-      "id": "openalex:W7203825213",
-      "title": "An artifact audit of budget-dependent LoRA rank comparisons",
-      "publication_date": "2026-11-05",
-      "year": 2026,
-      "authors": [
-        "Haolun Tang",
-        "Jingyi Zhan",
-        "Yan Feng",
-        "Zhipeng Chen"
-      ],
-      "authors_truncated": false,
-      "venue": "Scientific Reports",
-      "type": "article",
-      "doi": "10.1038/s41598-026-78535-w",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1038/s41598-026-78535-w",
-      "cites_lineage": [
-        "openalex:W3168867926",
-        "openalex:W4389500716"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.021
+        "z": 1.704
       }
     },
     {
@@ -1148,272 +1482,19 @@
         "Qi Lei"
       ],
       "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
       "doi": "10.48550/arxiv.2611.08414",
       "arxiv_id": "2611.08414",
       "url": "https://doi.org/10.48550/arxiv.2611.08414",
       "cites_lineage": [
+        "openalex:W3168867926",
         "openalex:W4391988255",
         "openalex:W4397028161"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.807
-      }
-    },
-    {
-      "id": "openalex:W7225306737",
-      "title": "Distinguishing Initial-Condition and Model Error Using Machine-Learning Weather Models",
-      "publication_date": "2026-11-03",
-      "year": 2026,
-      "authors": [
-        "P. Trent Vonich",
-        "Gregory J. Hakim"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.05592",
-      "arxiv_id": "2611.05592",
-      "url": "https://doi.org/10.48550/arxiv.2611.05592",
-      "cites_lineage": [
-        "openalex:W3168867926",
-        "openalex:W4389500716"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.306
-      }
-    },
-    {
-      "id": "openalex:W7171438356",
-      "title": "MoE$^2$-LoRA: When MoE Models Meet MoE-style Low-Rank Adaptation",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Qingyu Yang",
-        "Haonan He",
-        "Minglei Li",
-        "Jingqi Ye",
-        "Tao Chen"
-      ],
-      "authors_truncated": true,
-      "venue": "Transactions on machine learning research",
-      "type": "article",
-      "doi": "10.48550/arxiv.2607.21978",
-      "arxiv_id": "2607.21978",
-      "url": "https://doi.org/10.48550/arxiv.2607.21978",
-      "cites_lineage": [
-        "openalex:W4391988255",
-        "openalex:W4407759136"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.921
-      }
-    },
-    {
-      "id": "openalex:W7225698363",
-      "title": "Low-rank adaptation of a histopathology foundation model for multi-marker immunohistochemistry classification in lymphoma diagnosis",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Manu Goyal",
-        "Liam L. Donnelly",
-        "Jeremiah Xavier Karrs",
-        "Saeed Hassanpour"
-      ],
-      "authors_truncated": false,
-      "venue": "Journal of Pathology Informatics",
-      "type": "article",
-      "doi": "10.1016/j.jpi.2026.100753",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.jpi.2026.100753",
-      "cites_lineage": [
-        "openalex:W3168867926",
-        "openalex:W4330338093"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.599
-      }
-    },
-    {
-      "id": "openalex:W7224901722",
-      "title": "Upcycling Language Models for Multiple Specialized Domains",
-      "publication_date": "2026-10-29",
-      "year": 2026,
-      "authors": [
-        "Mingzi Cao",
-        "Xi Wang",
-        "Νικόλαος Αλέτρας"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.40091",
-      "arxiv_id": "2610.40091",
-      "url": "https://doi.org/10.48550/arxiv.2610.40091",
-      "cites_lineage": [
-        "openalex:W4389520299",
-        "openalex:W4397028161"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.464
-      }
-    },
-    {
-      "id": "openalex:W7223980198",
-      "title": "SRA: Selective Residual Adaptation for LLM Reasoning Enhancement",
-      "publication_date": "2026-10-25",
-      "year": 2026,
-      "authors": [
-        "Z. L. Dou",
-        "Kun He",
-        "Mingyang Yi",
-        "Yong Liu"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.34199",
-      "arxiv_id": "2610.34199",
-      "url": "https://doi.org/10.48550/arxiv.2610.34199",
-      "cites_lineage": [
-        "openalex:W7133196644",
-        "openalex:W7133233472"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.839
-      }
-    },
-    {
-      "id": "openalex:W7223001467",
-      "title": "First-Order LoRA Training with Phone NPUs",
-      "publication_date": "2026-10-17",
-      "year": 2026,
-      "authors": [
-        "Xu Zheng",
-        "Wei Cheng",
-        "Zhuomin Chen",
-        "Dongkuan Xu",
-        "Mo Sha"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.24816",
-      "arxiv_id": "2610.24816",
-      "url": "https://doi.org/10.48550/arxiv.2610.24816",
-      "cites_lineage": [
-        "openalex:W7133233472",
-        "openalex:W7133241261"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.557
-      }
-    },
-    {
-      "id": "openalex:W7222717894",
-      "title": "Sensitivity-aligned Mixed-precision Quantization and Low-rank Adaptation for LLMs",
-      "publication_date": "2026-10-16",
-      "year": 2026,
-      "authors": [
-        "Syed Faizan Hussain Shah",
-        "Gyeongmin Kim"
-      ],
-      "authors_truncated": false,
-      "venue": "Research Square",
-      "type": "preprint",
-      "doi": "10.21203/rs.3.rs-11015135/v1",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.21203/rs.3.rs-11015135/v1",
-      "cites_lineage": [
-        "openalex:W4387686975",
-        "openalex:W7133233472"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.744
-      }
-    },
-    {
-      "id": "openalex:W7222953390",
-      "title": "Rank Measures of Fine-Tuning Updates Need a Noise Baseline",
-      "publication_date": "2026-10-15",
-      "year": 2026,
-      "authors": [
-        "Muhammad Usman Altaf"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.22438",
-      "arxiv_id": "2610.22438",
-      "url": "https://doi.org/10.48550/arxiv.2610.22438",
-      "cites_lineage": [
-        "openalex:W4392575839",
-        "openalex:W4397028161"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.791
-      }
-    },
-    {
-      "id": "openalex:W7221801570",
-      "title": "ZK-AdapterMark: Privacy-Preserving Provenance Evidence for LoRA Adapters",
-      "publication_date": "2026-10-14",
-      "year": 2026,
-      "authors": [
-        "Yicheng Yu",
-        "Wangyu Wu",
-        "Renwen Ma"
-      ],
-      "authors_truncated": false,
-      "venue": "Entropy",
-      "type": "article",
-      "doi": "10.3390/e28101128",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.3390/e28101128",
-      "cites_lineage": [
-        "openalex:W3168867926",
-        "openalex:W7172314753"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.514
-      }
-    },
-    {
-      "id": "openalex:W7221790231",
-      "title": "Stable-Plastic Subspace Construction for Differentially Private Continual LoRA",
-      "publication_date": "2026-10-13",
-      "year": 2026,
-      "authors": [
-        "Jin Liu",
-        "Ning Xi",
-        "Yinbin Miao",
-        "Junkang Liu",
-        "Ke Cheng"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.17904",
-      "arxiv_id": "2610.17904",
-      "url": "https://doi.org/10.48550/arxiv.2610.17904",
-      "cites_lineage": [
-        "openalex:W4392270483",
-        "openalex:W4415799070"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.392
+        "z": 3.387
       }
     }
   ]

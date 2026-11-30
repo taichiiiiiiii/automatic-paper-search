@@ -3,15 +3,15 @@
   "kind": "theme-new-papers",
   "theme": "Neural Radiance Fields",
   "slug": "neural-radiance-fields",
-  "generated_at": "2026-11-23T00:31:32Z",
+  "generated_at": "2026-11-30T00:31:23Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-10",
-    "to": "2026-11-23",
+    "from": "2026-10-17",
+    "to": "2026-11-30",
     "days": 45
   },
-  "lineage_generated_at": "2026-11-15T09:22:51.421000Z",
-  "anchor_count": 71,
+  "lineage_generated_at": "2026-11-29T11:28:05.479000Z",
+  "anchor_count": 67,
   "min_lineage_cites": 2,
   "topic_gate": {
     "method": "embedding+terms",
@@ -21,17 +21,17 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 638
+    "pool_size": 769
   },
   "stats": {
-    "fetched": 567,
+    "fetched": 702,
     "in_lineage": 0,
     "excluded_type": 0,
-    "below_min_cites": 273,
-    "pages": 3,
+    "below_min_cites": 334,
+    "pages": 4,
     "truncated": false,
-    "off_topic": 280,
-    "kept": 14,
+    "off_topic": 349,
+    "kept": 19,
     "capped": 0
   },
   "items": [
@@ -63,12 +63,13 @@
         "openalex:W3176368002",
         "openalex:W4200382072",
         "openalex:W4298187450",
+        "openalex:W4312234520",
         "openalex:W4312708649",
-        "openalex:W4386071610"
+        "openalex:W4312971576"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.459
+        "z": 1.65
       }
     },
     {
@@ -80,7 +81,7 @@
         "Zongji Wang"
       ],
       "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
       "doi": "10.48550/arxiv.2610.27776",
       "arxiv_id": "2610.27776",
@@ -88,6 +89,7 @@
       "cites_lineage": [
         "openalex:W3092948912",
         "openalex:W3136656704",
+        "openalex:W3154129649",
         "openalex:W3156022514",
         "openalex:W3173522942",
         "openalex:W3202753943",
@@ -95,12 +97,11 @@
         "openalex:W3205325185",
         "openalex:W3215769467",
         "openalex:W4312280420",
-        "openalex:W4313031684",
-        "openalex:W4386071610"
+        "openalex:W4313031684"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.043
+        "z": 2.287
       }
     },
     {
@@ -135,7 +136,42 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.205
+        "z": 2.463
+      }
+    },
+    {
+      "id": "openalex:W7223214077",
+      "title": "DriftNeRF: Cross-Ray Density Drifting for Sparse-View Neural Radiance Fields",
+      "publication_date": "2026-10-21",
+      "year": 2026,
+      "authors": [
+        "Juntang Wang",
+        "Yihan Wang",
+        "Sheng'en Li",
+        "Hao Wu",
+        "Dongmian Zou"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.29106",
+      "arxiv_id": "2610.29106",
+      "url": "https://doi.org/10.48550/arxiv.2610.29106",
+      "cites_lineage": [
+        "openalex:W3136327392",
+        "openalex:W3139743318",
+        "openalex:W3176368002",
+        "openalex:W3204859697",
+        "openalex:W3215769467",
+        "openalex:W4312234520",
+        "openalex:W4312325284",
+        "openalex:W4312969460",
+        "openalex:W4386065515",
+        "openalex:W4390872696"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.244
       }
     },
     {
@@ -169,7 +205,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.545
+        "z": 1.744
       }
     },
     {
@@ -202,7 +238,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.683
+        "z": 1.895
       }
     },
     {
@@ -228,6 +264,7 @@
         "openalex:W3139743318",
         "openalex:W3176368002",
         "openalex:W3216476011",
+        "openalex:W4312234520",
         "openalex:W4312969460",
         "openalex:W4313154783",
         "openalex:W4386065515",
@@ -235,40 +272,40 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.561
+        "z": 2.851
       }
     },
     {
-      "id": "openalex:W7223035730",
-      "title": "SpaRV: Sparse Radiance Voxels for Scalable Geometrically Consistent LiDAR-Visual Mapping and Rendering",
-      "publication_date": "2026-10-19",
+      "id": "openalex:W7164051538",
+      "title": "OctaOctree Neural Radiosity for Real-time Glossy Material Rendering in Static Scenes",
+      "publication_date": "2026-11-30",
       "year": 2026,
       "authors": [
-        "Jianheng Liu",
-        "Yunfei Wan",
-        "Fangming Cheng",
-        "Xiangyu Hong",
-        "Zuhao Zou"
+        "Jierui Ren",
+        "Haojie Jin",
+        "Bo Pang",
+        "Meng Gai",
+        "Fei Zhu"
       ],
       "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.25665",
-      "arxiv_id": "2610.25665",
-      "url": "https://doi.org/10.48550/arxiv.2610.25665",
+      "venue": "SIGGRAPH Asia Conference Papers",
+      "type": "conference-paper",
+      "doi": "10.1145/3829340.3842363",
+      "arxiv_id": "2606.08469",
+      "url": "https://doi.org/10.1145/3829340.3842363",
       "cites_lineage": [
-        "openalex:W3092948912",
-        "openalex:W3130983693",
-        "openalex:W3204752575",
+        "openalex:W3136202831",
+        "openalex:W3136327392",
+        "openalex:W3136656704",
         "openalex:W3215589927",
-        "openalex:W3215769467",
-        "openalex:W4312280420",
+        "openalex:W4312234520",
         "openalex:W4312325284",
-        "openalex:W4312969460"
+        "openalex:W4312679369",
+        "openalex:W4390872696"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.261
+        "z": 1.607
       }
     },
     {
@@ -291,45 +328,47 @@
         "openalex:W3176368002",
         "openalex:W3215769467",
         "openalex:W3216476011",
+        "openalex:W4312234520",
         "openalex:W4312969460",
         "openalex:W4390872170",
         "openalex:W4390872696"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.476
+        "z": 1.67
       }
     },
     {
-      "id": "openalex:W7223214077",
-      "title": "DriftNeRF: Cross-Ray Density Drifting for Sparse-View Neural Radiance Fields",
-      "publication_date": "2026-10-21",
+      "id": "openalex:W7223035730",
+      "title": "SpaRV: Sparse Radiance Voxels for Scalable Geometrically Consistent LiDAR-Visual Mapping and Rendering",
+      "publication_date": "2026-10-19",
       "year": 2026,
       "authors": [
-        "Juntang Wang",
-        "Yihan Wang",
-        "Sheng'en Li",
-        "Hao Wu",
-        "Dongmian Zou"
+        "Jianheng Liu",
+        "Yunfei Wan",
+        "Fangming Cheng",
+        "Xiangyu Hong",
+        "Zuhao Zou"
       ],
       "authors_truncated": true,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2610.29106",
-      "arxiv_id": "2610.29106",
-      "url": "https://doi.org/10.48550/arxiv.2610.29106",
+      "doi": "10.48550/arxiv.2610.25665",
+      "arxiv_id": "2610.25665",
+      "url": "https://doi.org/10.48550/arxiv.2610.25665",
       "cites_lineage": [
-        "openalex:W3139743318",
-        "openalex:W3176368002",
-        "openalex:W3204859697",
-        "openalex:W4302011281",
+        "openalex:W3092948912",
+        "openalex:W3204752575",
+        "openalex:W3215589927",
+        "openalex:W3215769467",
+        "openalex:W4312234520",
+        "openalex:W4312280420",
         "openalex:W4312325284",
-        "openalex:W4386065515",
-        "openalex:W4390872696"
+        "openalex:W4312969460"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.003
+        "z": 1.435
       }
     },
     {
@@ -353,12 +392,13 @@
         "openalex:W3204752575",
         "openalex:W3215589927",
         "openalex:W3215769467",
+        "openalex:W4312234520",
         "openalex:W4312280420",
         "openalex:W4313031684"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.861
+        "z": 2.088
       }
     },
     {
@@ -386,7 +426,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.178
+        "z": 2.434
       }
     },
     {
@@ -415,7 +455,34 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.767
+        "z": 1.986
+      }
+    },
+    {
+      "id": "openalex:W7225181796",
+      "title": "3D Gaussian Splatting within Self-Learned Neural View-Dependent Color Fields",
+      "publication_date": "2026-11-02",
+      "year": 2026,
+      "authors": [
+        "Yixiao Yang",
+        "Yu-Shen Liu",
+        "Zhizhong Han"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.03114",
+      "arxiv_id": "2611.03114",
+      "url": "https://doi.org/10.48550/arxiv.2611.03114",
+      "cites_lineage": [
+        "openalex:W3215769467",
+        "openalex:W4312325284",
+        "openalex:W4312706422",
+        "openalex:W4402716032"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.906
       }
     },
     {
@@ -436,39 +503,120 @@
         "openalex:W3109476562",
         "openalex:W3111632845",
         "openalex:W3136327392",
-        "openalex:W4298187450",
-        "openalex:W4302011281"
+        "openalex:W4298187450"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.926
+        "z": 3.249
       }
     },
     {
-      "id": "openalex:W7225181796",
-      "title": "3D Gaussian Splatting within Self-Learned Neural View-Dependent Color Fields",
-      "publication_date": "2026-11-02",
+      "id": "openalex:W7237228392",
+      "title": "Multi-View Relighting with Mergeable Radiance Fields",
+      "publication_date": "2026-11-19",
       "year": 2026,
       "authors": [
-        "Yixiao Yang",
-        "Yu-Shen Liu",
-        "Zhizhong Han"
+        "Yinan Wang",
+        "Rohan Kadkol",
+        "Hyunjin Yoo",
+        "Jean‐François Lalonde",
+        "James J. Clark"
       ],
       "authors_truncated": false,
-      "venue": "arXiv (Cornell University)",
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.03114",
-      "arxiv_id": "2611.03114",
-      "url": "https://doi.org/10.48550/arxiv.2611.03114",
+      "doi": "10.48550/arxiv.2611.25523",
+      "arxiv_id": "2611.25523",
+      "url": "https://doi.org/10.48550/arxiv.2611.25523",
       "cites_lineage": [
-        "openalex:W3215769467",
-        "openalex:W4312325284",
-        "openalex:W4312706422",
-        "openalex:W4402716032"
+        "openalex:W3047146825",
+        "openalex:W3113347918",
+        "openalex:W4200313684"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.694
+        "z": 2.198
+      }
+    },
+    {
+      "id": "openalex:W7223048195",
+      "title": "Directionally Factorized Illumination with Spherical Harmonic Rotation",
+      "publication_date": "2026-10-17",
+      "year": 2026,
+      "authors": [
+        "Yimeng Dou",
+        "Adam M. Saunders",
+        "Andre T. S. Hucke",
+        "Michael E. Kim",
+        "Adam W. Anderson"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.24811",
+      "arxiv_id": "2610.24811",
+      "url": "https://doi.org/10.48550/arxiv.2610.24811",
+      "cites_lineage": [
+        "openalex:W3047146825",
+        "openalex:W3215769467",
+        "openalex:W4312679369"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.365
+      }
+    },
+    {
+      "id": "openalex:W7196968611",
+      "title": "ACA-GS: Adaptive-Capacity Anchored Gaussian Splatting for Compact Dynamic Radiance Fields",
+      "publication_date": "2026-11-09",
+      "year": 2026,
+      "authors": [
+        "Seunghyeon Song",
+        "Joo Chan Lee",
+        "Chanung Park",
+        "Jun Young Jeong",
+        "M. Lee"
+      ],
+      "authors_truncated": true,
+      "venue": "ACM International Conference on Multimedia (ACM MM)",
+      "type": "conference-paper",
+      "doi": "10.1145/3767308.3836536",
+      "arxiv_id": "2608.04581",
+      "url": "https://doi.org/10.1145/3767308.3836536",
+      "cites_lineage": [
+        "openalex:W4313165271",
+        "openalex:W4402716359"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.275
+      }
+    },
+    {
+      "id": "openalex:W7225916578",
+      "title": "DP 2 -NeRF: Dual-Prior Probabilistic Neural Radiance Fields for Event-Guided Motion Deblurring",
+      "publication_date": "2026-11-09",
+      "year": 2026,
+      "authors": [
+        "Jiafeng Huang",
+        "Wenzhen Jia",
+        "Shilong Dong",
+        "Shengjie Zhao"
+      ],
+      "authors_truncated": false,
+      "venue": "ACM International Conference on Multimedia (ACM MM)",
+      "type": "conference-paper",
+      "doi": "10.1145/3767308.3835591",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1145/3767308.3835591",
+      "cites_lineage": [
+        "openalex:W3047146825",
+        "openalex:W4312234520"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.384
       }
     }
   ]
