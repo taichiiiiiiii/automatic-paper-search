@@ -322,6 +322,8 @@ jobs:
       source_sha: ${{ steps.promote.outputs.source_sha }}
       changed: ${{ steps.promote.outputs.changed }}
       validated_tree: ${{ steps.promote.outputs.validated_tree }}
+      # #601: the web build promote validated, reused by the release.
+      web_artifact: ${{ steps.promote.outputs.changed == 'true' && format('promote-web-{0}-{1}', github.run_id, github.run_attempt) || '' }}
     steps:
       - name: Checkout develop
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -346,6 +348,9 @@ jobs:
           THEME_INPUT: ${{ inputs.theme }}
           PRIMARY_PATH: ${{ needs.generate.outputs.primary_path }}
           PRIMARY_PATH_RE: '^data/published/themes/[a-z0-9-]{1,64}$'
+          # #601: export the validated apps/web/out (stamped with the pushed
+          # commit and tree) so the release does not build it again.
+          PAPERPILOT_PROMOTE_WEB_OUT: ${{ runner.temp }}/web-out
         run: |
           set -euo pipefail
           [[ "$PRIMARY_PATH" =~ $PRIMARY_PATH_RE ]] || {
@@ -355,6 +360,15 @@ jobs:
           msg=$(printf 'data(themes): on-demand generation of "%s"' "$THEME_INPUT")
           pnpm exec tsx apps/pipeline/src/release/cli.ts promote themes \
             "$RUNNER_TEMP/candidate" "$msg" "$PRIMARY_PATH"
+
+      - name: Upload the validated web build
+        if: steps.promote.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: promote-web-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web-out
+          if-no-files-found: error
+          retention-days: 1
 
   release:
     needs: promote
@@ -372,6 +386,7 @@ jobs:
       release_kind: normal
       request_id: ${{ inputs.request_id }}
       attested_tree: ${{ needs.promote.outputs.validated_tree }}
+      attested_web_artifact: ${{ needs.promote.outputs.web_artifact }}
 
   # R2-49: the visitor gets the quick depth-1 result as soon as it is released
   # (~10 min); a small result (< 30 papers, depth 1) is then rebuilt expanded

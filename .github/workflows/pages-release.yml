@@ -41,6 +41,16 @@ on:
         required: false
         default: ""
         type: string
+      attested_web_artifact:
+        description: >-
+          Run artifact holding the apps/web/out that the promoter built from
+          the attested tree (#601). Used only when the attestation holds
+          (validate.outputs.attested); the build job then verifies it
+          against the exact-SHA checkout instead of rebuilding, and
+          full-validation compares it with an independent rebuild.
+        required: false
+        default: ""
+        type: string
     outputs:
       source_sha:
         description: Exact commit packaged into the Cloudflare Pages artifact
@@ -270,6 +280,21 @@ jobs:
             apps/web/.vitest-release-report.json \
             packages/core/.vitest-release-report.json
 
+      - name: Download the reused web build
+        # #601: the deploy used the promoter's build; compare it with the
+        # independent rebuild above (same pages and files, same data bytes).
+        if: inputs.attested_web_artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ inputs.attested_web_artifact }}
+          path: ${{ runner.temp }}/reused-web
+
+      - name: Compare the independent rebuild with the reused web build
+        if: inputs.attested_web_artifact != ''
+        env:
+          REUSED: ${{ runner.temp }}/reused-web
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts compare-rebuild "$REUSED" apps/web/out
+
   build:
     needs: validate
     runs-on: ubuntu-latest
@@ -291,7 +316,37 @@ jobs:
       - name: Setup pnpm
         uses: ./.github/actions/setup-pnpm
 
+      - name: Check the reused web build name
+        if: needs.validate.outputs.attested == 'true' && inputs.attested_web_artifact != ''
+        env:
+          WEB_ARTIFACT: ${{ inputs.attested_web_artifact }}
+        run: |
+          set -euo pipefail
+          [[ "$WEB_ARTIFACT" =~ ^promote-web-[0-9]+-[0-9]+$ ]] || {
+            echo "::error::attested_web_artifact has an invalid name"
+            exit 1
+          }
+
+      - name: Download the promoter's web build
+        # #601: promote built apps/web/out from exactly the attested tree.
+        if: needs.validate.outputs.attested == 'true' && inputs.attested_web_artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ inputs.attested_web_artifact }}
+          path: apps/web/out
+
+      - name: Verify the reused web build against this checkout
+        # PUB-40 independence: this job (contents: read, exact-SHA git
+        # checkout) refuses the build unless its stamp names this commit and
+        # tree and every served data file is byte-identical to the checkout.
+        if: needs.validate.outputs.attested == 'true' && inputs.attested_web_artifact != ''
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          ATTESTED_TREE: ${{ inputs.attested_tree }}
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts verify-web-artifact apps/web/out "$SOURCE_SHA" "$ATTESTED_TREE"
+
       - name: Build apps/web
+        if: needs.validate.outputs.attested != 'true' || inputs.attested_web_artifact == ''
         # prebuild copies data/published -> public/; postbuild strips
         # no-JS fallbacks, hashes CSP, writes redirects + sitemap.
         run: pnpm --filter @paperpilot/web build
