@@ -11,8 +11,8 @@
  *    parents pass reads up to 200) and the top `--cites` works citing the
  *    seed by `cited_by_count` (the descendants pass reads
  *    `max(width/2,4)*4 = 16` at the CI width of 8),
- * then fetches OpenAlex metadata (abstract, topics, concepts, keywords)
- * for all of them, plus OpenAlex topic/concept/keyword search hits for
+ * then fetches OpenAlex metadata (abstract, topics, keywords) for all of
+ * them, plus OpenAlex topic/keyword search hits for
  * each theme name, and every candidate's in-pool references
  * (`cites_in_pool`, for offline co-citation support). Responses are cached under `--cache-dir` (never in
  * the repo). Output: one pool JSON (`--out`), from which
@@ -53,7 +53,6 @@ const WORK_SELECT = [
   "abstract_inverted_index",
   "primary_topic",
   "topics",
-  "concepts",
   "keywords",
 ].join(",");
 
@@ -174,7 +173,7 @@ function gitHistory(slug: string): { seeds: Set<string>; nodes: Map<string, Hist
   return { seeds, nodes };
 }
 
-async function fetchWorks(
+export async function fetchWorks(
   ids: string[],
   args: Args,
 ): Promise<Map<string, Record<string, unknown>>> {
@@ -206,9 +205,8 @@ async function fetchReferencedWorks(ids: string[], args: Args): Promise<Map<stri
   return out;
 }
 
-function slimWork(w: Record<string, unknown>) {
+export function slimWork(w: Record<string, unknown>) {
   const topics = (w.topics as Record<string, unknown>[] | undefined) ?? [];
-  const concepts = (w.concepts as Record<string, unknown>[] | undefined) ?? [];
   const keywords = (w.keywords as Record<string, unknown>[] | undefined) ?? [];
   const name = (x: unknown) => (x as { display_name?: string } | undefined)?.display_name ?? null;
   return {
@@ -227,13 +225,26 @@ function slimWork(w: Record<string, unknown>) {
       subfield: name(t.subfield),
       field: name(t.field),
     })),
-    concepts: concepts.map((c) => ({
-      id: shortId(String(c.id)),
-      name: name(c),
-      level: c.level as number,
-      score: c.score as number,
-    })),
     keywords: keywords.map((k) => ({ name: name(k), score: k.score as number })),
+  };
+}
+
+/** OpenAlex vocabulary search hits for a theme name (`openalex_search` in the pool). */
+export async function searchThemeVocabulary(theme: string, args: Args) {
+  const q = encodeURIComponent(theme);
+  const topicHits = await cachedGet(`${API}/topics?search=${q}&per-page=10`, args);
+  const keywordHits = await cachedGet(`${API}/keywords?search=${q}&per-page=10`, args);
+  const pick = (b: unknown) =>
+    ((b as { results?: Record<string, unknown>[] } | null)?.results ?? []).map((r) => ({
+      id: shortId(String(r.id)),
+      name: r.display_name,
+      works_count: r.works_count,
+      subfield: (r.subfield as { display_name?: string } | undefined)?.display_name,
+      level: r.level,
+    }));
+  return {
+    topics: pick(topicHits),
+    keywords: pick(keywordHits),
   };
 }
 
@@ -268,26 +279,10 @@ async function main(): Promise<void> {
     // support (`TopicScope.admits(paper, support)`) offline.
     const refsOf = await fetchReferencedWorks([...works.keys()], args);
     const inPool = new Set(works.keys());
-    const q = encodeURIComponent(theme);
-    const topicHits = await cachedGet(`${API}/topics?search=${q}&per-page=10`, args);
-    const conceptHits = await cachedGet(`${API}/concepts?search=${q}&per-page=10`, args);
-    const keywordHits = await cachedGet(`${API}/keywords?search=${q}&per-page=10`, args);
-    const pick = (b: unknown) =>
-      ((b as { results?: Record<string, unknown>[] } | null)?.results ?? []).map((r) => ({
-        id: shortId(String(r.id)),
-        name: r.display_name,
-        works_count: r.works_count,
-        subfield: (r.subfield as { display_name?: string } | undefined)?.display_name,
-        level: r.level,
-      }));
     pool[slug] = {
       theme,
       seeds: [...seeds].sort().map(shortId),
-      openalex_search: {
-        topics: pick(topicHits),
-        concepts: pick(conceptHits),
-        keywords: pick(keywordHits),
-      },
+      openalex_search: await searchThemeVocabulary(theme, args),
       candidates: [...sources.entries()]
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(([id, src]) => {

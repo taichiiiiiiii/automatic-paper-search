@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 評価用の候補集めで OpenAlex の concepts を取らない（#558）
+
+- 評価用の道具 `collectRelevanceCandidates.ts` だけの変更。非推奨・凍結の concepts を works の `select` と `/concepts?search=` から外し、出力の候補と `openalex_search` から `concepts` キーごと消した（評価 CLI は #582 でキー無しを「データなし」と数える）。生成経路・公開データ・公開基準・関係判定は変わらない。
+
 ### Fixed — 公開版に引用の詳細が付くと失敗するテスト（#596）
 
 - `core.test.ts` の R2-74 のテストが、公開版に `citation_detail_version` が無いことを前提にしていたため、作り直した版（項目が付く）で失敗し、promote が止まった。項目があってもなくても通る形にした。
