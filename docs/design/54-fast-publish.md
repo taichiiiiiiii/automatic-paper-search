@@ -89,10 +89,10 @@ G1＋D3 を採れば cold の見積もりは約 300〜330 s。5 分（300 s）�
 
 ### 4.1 PR-A: web build を 1 回だけ（#601）
 
-- promote（`promote.ts`）は検証後・push の前に、検証した worktree の `apps/web/out` を `PAPERPILOT_PROMOTE_WEB_OUT` に写し、`_paperpilot-build.json`（`source_sha` = promote の commit、`tree` = `validated_tree`）を書く。out が無ければ push せずに失敗。theme-on-demand は `promote-web-<run_id>-<attempt>` として上げ（保持 1 日）、`attested_web_artifact` で release に渡す。
-- release/build（contents: read、exact SHA の git checkout）は attested のときだけ取り込み、`verify-web-artifact` で (1) stamp の commit・木が checkout の HEAD・`HEAD^{tree}`・`attested_tree` と一致、(2) 配信するデータ（`data/published` の `*.json`・`themes/<slug>/feed.xml`・head assets）が checkout とバイト一致（欠け・追加・改変なし）を確かめてから stamp を消し、marker と `validate local` を通す。attested でなければ従来どおり git から build する。
-- full-validation は独立に web を作り直し（従来どおり）、`compare-rebuild` で配備物とページ・ファイルの一覧とデータのバイトを比べる。違えば run が赤、record されない。
-- PUB-40 の独立性: データは公開前に別ジョブで git と照合、HTML/JS は公開後の独立ビルドと照合（§5）。
+- promote（`promote.ts`）は検証後・push の前に、検証した worktree の `apps/web/out` を `PAPERPILOT_PROMOTE_WEB_OUT` に写し、`_paperpilot-build.json`（`source_sha` = promote の commit、`tree` = `validated_tree`）を書く。out が無ければ push せずに失敗。theme-on-demand は `promote-web-<run_id>-<attempt>` として上げ（保持 3 日）、`attested_web_artifact` で release に渡す。upload は push の後なので `continue-on-error`: 失敗しても release は止めず、`web_artifact` を空にするだけ（release は従来どおり git から build。develop に未公開の commit を残さない）。
+- release/build（contents: read、exact SHA の git checkout）は attested のときだけ取り込み、`verify-web-artifact` で (1) stamp の commit・木が checkout の HEAD・`HEAD^{tree}`・`attested_tree` と一致、(2) 配信するデータ（`data/published` の `*.json`・`themes/<slug>/feed.xml`・head assets）が checkout とバイト一致（欠け・追加・改変なし）を確かめてから stamp を消し、marker と `validate local` を通す。attested でないとき、または artifact を取れないとき（保持期限後の re-run など）は従来どおり git から build する。照合の失敗は許さない（赤）。
+- full-validation は独立に web を作り直し（従来どおり）、`compare-rebuild` で実際に配備した bundle（`cf-pages-<sha>`、build ジョブの upload）と比べる。比べるのは**ページとファイルの一覧と、データファイル（`*.json`・`feed.xml`）のバイトだけ**。HTML/JS のバイトは比べない（`_next/` はビルドごとに build id が変わるので丸ごと除外）。違えば run が赤、record されない。
+- PUB-40 の独立性: データは公開前に別ジョブで git とバイト照合する。HTML/JS は独立には照合しない。同じ run の promote が attested の木（前後の木の一致を確かめた tree）から作ったものなので信頼する、という扱い（§5）。公開後の `compare-rebuild` が見るのはページ・ファイルの欠けや増えとデータのバイトまで。
 
 ### 4.2 PR-B: publish ジョブ（#602）
 
