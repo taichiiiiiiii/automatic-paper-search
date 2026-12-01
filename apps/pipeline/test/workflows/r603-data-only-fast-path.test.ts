@@ -114,7 +114,7 @@ describe("full path, post-publish validation and record (#603)", () => {
   });
 
   it("full-validation follows a fast publish and record waits for it", () => {
-    expect(release.jobs["full-validation"].needs).toEqual(["validate", "fast-publish"]);
+    expect(release.jobs["full-validation"].needs).toEqual(["validate", "build", "fast-publish"]);
     expect(String(release.jobs.record.if)).toContain(
       "(needs.fast-publish.result == 'success' && needs.fast-publish.outputs.deployed == 'true')",
     );

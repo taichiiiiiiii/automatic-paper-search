@@ -70,11 +70,11 @@ describe("attested release (#570)", () => {
 
   it("full-validation runs the same five steps, unconditionally, on the exact SHA", () => {
     const fv = doc.jobs["full-validation"];
-    // #603: also after a data-only fast publish.
+    // #603: also after a data-only fast publish; #601: build for the deployed bundle's name.
     expect(fv.if).toBe(
-      "${{ !cancelled() && (needs.validate.outputs.attested == 'true' || needs.fast-publish.outputs.deployed == 'true') }}",
+      "${{ !cancelled() && ((needs.validate.outputs.attested == 'true' && needs.build.result == 'success') || needs.fast-publish.outputs.deployed == 'true') }}",
     );
-    expect(needsOf("full-validation")).toEqual(["validate", "fast-publish"]);
+    expect(needsOf("full-validation")).toEqual(["validate", "build", "fast-publish"]);
     expect(fv.permissions).toEqual({ contents: "read" });
     for (const name of SKIPPED) {
       const a = byName("validate", name);

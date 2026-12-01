@@ -46,6 +46,31 @@ describe("stageFromJobs (#457)", () => {
     ).toBe("publish");
   });
 
+  it("maps the #602 publish job, and still the old admit/deploy/smoke names", () => {
+    const done = (n: string) => job(n, "completed", "success");
+    const upto = ["generate", "promote", "release / validate", "release / build"].map(done);
+    expect(stageFromJobs([...upto, job("release / publish", "in_progress")])).toBe("publish");
+    expect(stageFromJobs([...upto, done("release / publish"), done("release / record")])).toBe(
+      "publish",
+    );
+    // An older run (before #602) with the three separate jobs.
+    expect(
+      stageFromJobs([
+        ...upto,
+        done("release / admit"),
+        job("release / deploy", "in_progress"),
+        job("release / smoke", "queued"),
+      ]),
+    ).toBe("publish");
+    // record is still waited for after the publish job.
+    const recordPending = stageFromJobs([...upto, done("release / publish")]);
+    expect(recordPending).toBe("publish");
+    // Validate still running is "check" even when publish-era names are absent.
+    expect(
+      stageFromJobs([done("generate"), done("promote"), job("release / validate", "in_progress")]),
+    ).toBe("check");
+  });
+
   it("ignores the upgrade job and unknown shapes", () => {
     expect(stageFromJobs([job("generate", "in_progress"), job("upgrade", "queued")])).toBe(
       "generate",

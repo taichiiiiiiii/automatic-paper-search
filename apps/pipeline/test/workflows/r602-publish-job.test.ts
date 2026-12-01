@@ -24,6 +24,8 @@ describe("publish job (#602)", () => {
     expect(job.if).toBe("github.ref == 'refs/heads/develop'");
     expect(job.environment).toEqual({ name: "cloudflare-pages-deploy" });
     expect(job.permissions).toEqual({ contents: "read" });
+    // admit + deploy + smoke share one budget; the alias smoke can wait minutes.
+    expect(job["timeout-minutes"]).toBe(20);
   });
 
   it("runs the stages in the old order", () => {
