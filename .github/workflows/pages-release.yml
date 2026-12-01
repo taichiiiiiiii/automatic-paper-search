@@ -51,19 +51,29 @@ on:
         required: false
         default: ""
         type: string
+      data_only_base:
+        description: >-
+          #603: the last known-good release SHA when the promoter validated a
+          data-only change against it (data-only table). Honoured only for
+          the allow-listed caller with an attested tree and web build; the
+          fast-publish job re-checks everything and falls back to the full
+          path when the base or the tree does not match.
+        required: false
+        default: ""
+        type: string
     outputs:
       source_sha:
         description: Exact commit packaged into the Cloudflare Pages artifact
-        value: ${{ jobs.build.outputs.source_sha }}
+        value: ${{ jobs.build.outputs.source_sha || jobs.fast-publish.outputs.source_sha }}
       artifact_name:
         description: Uploaded build artifact name
-        value: ${{ jobs.build.outputs.artifact_name }}
+        value: ${{ jobs.build.outputs.artifact_name || jobs.fast-publish.outputs.artifact_name }}
       cf_deployment_id:
         description: Cloudflare Pages deployment id, filtered on commit_hash
-        value: ${{ jobs.publish.outputs.cf_deployment_id }}
+        value: ${{ jobs.publish.outputs.cf_deployment_id || jobs.fast-publish.outputs.cf_deployment_id }}
       deployment_url:
         description: Per-deployment Cloudflare URL (not the alias), for a pre-alias smoke
-        value: ${{ jobs.publish.outputs.deployment_url }}
+        value: ${{ jobs.publish.outputs.deployment_url || jobs.fast-publish.outputs.deployment_url }}
 
 permissions: {}
 
@@ -86,7 +96,256 @@ env:
   PUBLIC_ORIGIN: "https://paperpilot.pages.dev"
 
 jobs:
+  # #603 (#570 PR-C, user decision D1 2026-12-02): the data-only fast path.
+  # When the promoter validated a data-only change (only theme data differs
+  # from the last known-good release, see apps/pipeline/src/release/
+  # dataOnly.ts) with the data-only table, this one job re-checks that
+  # independently (contents: read, exact-SHA git checkout), runs the
+  # reader-protecting checks again, verifies the promoter's web build, and
+  # deploys + smokes it. Lint, typecheck, the full suites and an independent
+  # rebuild run AFTER the deploy in full-validation (D2: alert only, no
+  # automatic rollback; record waits for it). A tree or base mismatch makes
+  # `eligible=false` and the full path below runs instead.
+  fast-publish:
+    if: >-
+      inputs.data_only_base != '' && inputs.attested_tree != '' &&
+      inputs.attested_web_artifact != '' && github.ref == 'refs/heads/develop' &&
+      github.workflow_ref == format('{0}/.github/workflows/theme-on-demand.yml@refs/heads/develop', github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      deployments: read
+    environment:
+      name: cloudflare-pages-deploy
+    outputs:
+      eligible: ${{ steps.eligible.outputs.eligible }}
+      deployable: ${{ steps.freshness.outputs.deployable }}
+      source_sha: ${{ steps.done.outputs.source_sha }}
+      artifact_name: ${{ steps.done.outputs.artifact_name }}
+      cf_deployment_id: ${{ steps.cf.outputs.cf_deployment_id }}
+      deployment_url: ${{ steps.cf.outputs.deployment_url }}
+      deployed: ${{ steps.done.outputs.deployed }}
+    steps:
+      - name: Validate release inputs
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          RELEASE_KIND: ${{ inputs.release_kind }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          DATA_ONLY_BASE: ${{ inputs.data_only_base }}
+          ATTESTED_TREE: ${{ inputs.attested_tree }}
+          WEB_ARTIFACT: ${{ inputs.attested_web_artifact }}
+        run: |
+          set -euo pipefail
+          for v in "$SOURCE_SHA" "$DATA_ONLY_BASE" "$ATTESTED_TREE"; do
+            [[ "$v" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha/tree inputs must be 40 lowercase hex"; exit 1; }
+          done
+          [[ "$RELEASE_KIND" == "normal" ]] || { echo "::error::release_kind must be normal"; exit 1; }
+          [[ -z "$REQUEST_ID" || "$REQUEST_ID" =~ ^[A-Za-z0-9._:-]{1,128}$ ]] || {
+            echo "::error::request_id has an invalid format"
+            exit 1
+          }
+          [[ "$WEB_ARTIFACT" =~ ^promote-web-[0-9]+-[0-9]+$ ]] || {
+            echo "::error::attested_web_artifact has an invalid name"
+            exit 1
+          }
+          if [[ "$CF_PAGES_PROJECT" == *TODO* || -z "$CF_PAGES_PROJECT" ]]; then
+            echo "::error::CF_PAGES_PROJECT is still a placeholder ($CF_PAGES_PROJECT)"
+            exit 1
+          fi
+
+      - name: Checkout exact source SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify exact checkout
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Find the last known-good release
+        id: known_good
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts known-good
+
+      - name: Decide whether the data-only path applies
+        id: eligible
+        env:
+          ATTESTED_TREE: ${{ inputs.attested_tree }}
+          DATA_ONLY_BASE: ${{ inputs.data_only_base }}
+          KNOWN_GOOD: ${{ steps.known_good.outputs.sha }}
+        run: |
+          set -euo pipefail
+          eligible=true
+          actual="$(git rev-parse 'HEAD^{tree}')"
+          if [[ "$actual" != "$ATTESTED_TREE" ]]; then
+            echo "::notice::attested tree $ATTESTED_TREE != checkout tree $actual; full path"
+            eligible=false
+          fi
+          if [[ "$KNOWN_GOOD" != "$DATA_ONLY_BASE" ]]; then
+            echo "::notice::last known-good ${KNOWN_GOOD:-none} != data-only base $DATA_ONLY_BASE; full path"
+            eligible=false
+          fi
+          echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
+
+      - name: Data-only check (contract, publish guard, data-only diff)
+        if: steps.eligible.outputs.eligible == 'true'
+        env:
+          DATA_ONLY_BASE: ${{ inputs.data_only_base }}
+        run: pnpm exec tsx apps/pipeline/src/release/dataOnlyCheckCli.ts --base "$DATA_ONLY_BASE"
+
+      - name: Theme seed audit
+        if: steps.eligible.outputs.eligible == 'true'
+        run: pnpm exec tsx apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts
+
+      - name: Lineage quality audit
+        if: steps.eligible.outputs.eligible == 'true'
+        run: pnpm exec tsx apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts
+
+      - name: Search index check
+        if: steps.eligible.outputs.eligible == 'true'
+        run: pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts --check
+
+      - name: Download the promoter's web build
+        if: steps.eligible.outputs.eligible == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ inputs.attested_web_artifact }}
+          path: apps/web/out
+
+      - name: Verify the reused web build against this checkout
+        if: steps.eligible.outputs.eligible == 'true'
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          ATTESTED_TREE: ${{ inputs.attested_tree }}
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts verify-web-artifact apps/web/out "$SOURCE_SHA" "$ATTESTED_TREE"
+
+      - name: Write deterministic deployment marker
+        if: steps.eligible.outputs.eligible == 'true'
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          RELEASE_KIND: ${{ inputs.release_kind }}
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts marker apps/web/out
+
+      - name: Assert the marker matches before validating the bundle
+        if: steps.eligible.outputs.eligible == 'true'
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          marker_sha="$(jq -r '.source_sha' apps/web/out/_paperpilot-deployment.json)"
+          test "$marker_sha" = "$SOURCE_SHA"
+
+      - name: Validate local Pages bundle
+        if: steps.eligible.outputs.eligible == 'true'
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts validate local "$SOURCE_SHA" apps/web/out
+
+      - name: Reject stale release before deployment
+        id: freshness
+        if: steps.eligible.outputs.eligible == 'true'
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          # Same set as the publish job's (pinned equal by a contract test).
+          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin develop
+          tip="$(git rev-parse refs/remotes/origin/develop)"
+          git merge-base --is-ancestor "$SOURCE_SHA" "$tip" || {
+            echo "::error::release source is not an ancestor of develop"
+            exit 1
+          }
+          read -r -a admit_paths <<< "$ADMIT_PATHS"
+          if git diff --quiet "$SOURCE_SHA" "$tip" -- "${admit_paths[@]}"; then
+            echo "deployable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deployable=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::skipping stale Pages artifact; newer admit-set content exists at $tip"
+          fi
+
+      - name: Deploy to Cloudflare Pages
+        if: steps.freshness.outputs.deployable == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          pnpm --filter @paperpilot/api exec wrangler pages deploy "$GITHUB_WORKSPACE/apps/web/out" \
+            --project-name="$CF_PAGES_PROJECT" \
+            --branch="$CF_PAGES_PRODUCTION_BRANCH" \
+            --commit-hash="$SOURCE_SHA" \
+            --commit-dirty=false
+
+      - name: Resolve the Cloudflare deployment id
+        id: cf
+        if: steps.freshness.outputs.deployable == 'true'
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PROJECT: ${{ env.CF_PAGES_PROJECT }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts cf-deployment-id
+
+      - name: Smoke the per-deployment URL first
+        if: steps.freshness.outputs.deployable == 'true'
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          DEPLOYMENT_URL: ${{ steps.cf.outputs.deployment_url }}
+        run: |
+          set -euo pipefail
+          [[ -z "$DEPLOYMENT_URL" ]] || pnpm exec tsx apps/pipeline/src/release/cli.ts validate smoke "$DEPLOYMENT_URL" "$SOURCE_SHA"
+
+      - name: Smoke exact deployed SHA on the production alias
+        if: steps.freshness.outputs.deployable == 'true'
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          pnpm exec tsx apps/pipeline/src/release/cli.ts validate smoke "$PUBLIC_ORIGIN" "$SOURCE_SHA" \
+            --wait-marker 300 \
+            --expect-bytes apps/web/out \
+            --expect-404 /__pp_smoke_missing__/ \
+            --expect-redirect /iclr-2026/lineage.html=/iclr-2026/lineage/
+
+      - name: Upload the exact deployed bundle
+        # The rollback ledger (record) names this artifact, as on the full path.
+        if: steps.freshness.outputs.deployable == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cf-pages-${{ inputs.source_sha }}
+          path: apps/web/out
+          retention-days: 14
+
+      - name: Mark deployed and smoked
+        id: done
+        if: steps.freshness.outputs.deployable == 'true'
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          {
+            echo "deployed=true"
+            echo "source_sha=$SOURCE_SHA"
+            echo "artifact_name=cf-pages-$SOURCE_SHA"
+          } >> "$GITHUB_OUTPUT"
+
   validate:
+    # #603: skipped when the fast path took the release (eligible), runs
+    # when fast-publish was skipped (every other caller) or fell back.
+    needs: fast-publish
+    if: ${{ !cancelled() && needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -233,8 +492,9 @@ jobs:
   # deploy, but it fails the run when anything is red, and `record` (the
   # known-good rollback target) waits for it.
   full-validation:
-    needs: validate
-    if: needs.validate.outputs.attested == 'true'
+    needs: [validate, fast-publish]
+    # #603: also after a data-only fast publish (D2: post-publish, alert only).
+    if: ${{ !cancelled() && (needs.validate.outputs.attested == 'true' || needs.fast-publish.outputs.deployed == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -543,12 +803,12 @@ jobs:
         run: echo "deployed=true" >> "$GITHUB_OUTPUT"
 
   record:
-    needs: [build, publish, full-validation]
+    needs: [build, publish, fast-publish, full-validation]
     # !cancelled() so a skipped full-validation (not attested) does not skip
-    # record; publish must have deployed AND smoked (deployed == 'true') and
-    # full-validation must be green or skipped. A red full-validation leaves
-    # the release unrecorded.
-    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.deployed == 'true' && (needs.full-validation.result == 'success' || needs.full-validation.result == 'skipped') }}
+    # record; publish or fast-publish must have deployed AND smoked
+    # (deployed == 'true') and full-validation must be green or skipped. A
+    # red full-validation leaves the release unrecorded.
+    if: ${{ !cancelled() && ((needs.publish.result == 'success' && needs.publish.outputs.deployed == 'true') || (needs.fast-publish.result == 'success' && needs.fast-publish.outputs.deployed == 'true')) && (needs.full-validation.result == 'success' || needs.full-validation.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -574,6 +834,6 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
           RELEASE_KIND: ${{ inputs.release_kind }}
           REQUEST_ID: ${{ inputs.request_id }}
-          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
-          CF_DEPLOYMENT_ID: ${{ needs.publish.outputs.cf_deployment_id }}
+          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name || needs.fast-publish.outputs.artifact_name }}
+          CF_DEPLOYMENT_ID: ${{ needs.publish.outputs.cf_deployment_id || needs.fast-publish.outputs.cf_deployment_id }}
         run: pnpm exec tsx apps/pipeline/src/release/cli.ts gh-record

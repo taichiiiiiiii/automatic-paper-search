@@ -42,7 +42,7 @@ describe("alert.yml (R1-6)", () => {
     // The Worker sends only status+summary: channel must default to watchdog.
     expect(inputs.channel.required).toBe(false);
     expect(inputs.channel.default).toBe("watchdog");
-    expect(inputs.channel.options).toEqual(["watchdog", "prod-e2e"]);
+    expect(inputs.channel.options).toEqual(["watchdog", "prod-e2e", "post-publish"]);
     expect(inputs.status.type).toBe("choice");
     expect(inputs.status.options).toEqual(["problem", "resolved"]);
     expect(inputs.summary.required).toBe(true);

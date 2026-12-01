@@ -56,12 +56,12 @@ describe("publish job (#602)", () => {
   });
 
   it("record keys on a real deploy, and build refuses non-develop refs first", () => {
-    expect(doc.jobs.record.needs).toEqual(["build", "publish", "full-validation"]);
+    expect(doc.jobs.record.needs).toEqual(["build", "publish", "fast-publish", "full-validation"]);
     expect(String(doc.jobs.record.if)).toContain("needs.publish.outputs.deployed == 'true'");
     expect(job.outputs.deployed).toBe("${{ steps.done.outputs.deployed }}");
     expect(doc.jobs.build.steps[0].name).toBe("Refuse non-develop refs");
     expect(doc.on.workflow_call.outputs.cf_deployment_id.value).toBe(
-      "${{ jobs.publish.outputs.cf_deployment_id }}",
+      "${{ jobs.publish.outputs.cf_deployment_id || jobs.fast-publish.outputs.cf_deployment_id }}",
     );
   });
 

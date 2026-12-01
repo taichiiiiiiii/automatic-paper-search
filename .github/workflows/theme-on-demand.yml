@@ -318,12 +318,16 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      # #603: read the last known-good release (data-only base).
+      deployments: read
     outputs:
       source_sha: ${{ steps.promote.outputs.source_sha }}
       changed: ${{ steps.promote.outputs.changed }}
       validated_tree: ${{ steps.promote.outputs.validated_tree }}
       # #601: the web build promote validated, reused by the release.
       web_artifact: ${{ steps.promote.outputs.changed == 'true' && format('promote-web-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      # #603: set only when promote validated a data-only change (data-only table).
+      data_only_base: ${{ steps.promote.outputs.data_only == 'true' && steps.promote.outputs.data_only_base || '' }}
     steps:
       - name: Checkout develop
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -340,6 +344,13 @@ jobs:
           name: ${{ needs.generate.outputs.candidate_name }}
           path: ${{ runner.temp }}/candidate
 
+      - name: Find the last known-good release
+        # #603: never fails; an empty sha means the full validation.
+        id: known_good
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts known-good
+
       - name: Validate and promote from the latest develop tip
         id: promote
         env:
@@ -351,6 +362,10 @@ jobs:
           # #601: export the validated apps/web/out (stamped with the pushed
           # commit and tree) so the release does not build it again.
           PAPERPILOT_PROMOTE_WEB_OUT: ${{ runner.temp }}/web-out
+          # #603: a change that is only theme data against this release is
+          # validated with the data-only table; the full suite runs after
+          # the deploy (pages-release full-validation).
+          PAPERPILOT_PROMOTE_DATA_ONLY_BASE: ${{ steps.known_good.outputs.sha }}
         run: |
           set -euo pipefail
           [[ "$PRIMARY_PATH" =~ $PRIMARY_PATH_RE ]] || {
@@ -387,6 +402,47 @@ jobs:
       request_id: ${{ inputs.request_id }}
       attested_tree: ${{ needs.promote.outputs.validated_tree }}
       attested_web_artifact: ${{ needs.promote.outputs.web_artifact }}
+      data_only_base: ${{ needs.promote.outputs.data_only_base }}
+
+  # #603 (D2, user decision 2026-12-02): after a fast (data-only) publish the
+  # full validation runs in parallel with nothing waiting for it. When it
+  # fails, the page is already live: no automatic rollback, but a loud alert
+  # -- an error annotation on this run and an issue via alert.yml (channel
+  # post-publish). A later green full validation resolves that issue.
+  post-publish-alert:
+    needs: release
+    if: always() && (needs.release.result == 'failure' || needs.release.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      issues: read
+    steps:
+      - name: Alert when the full validation failed after the publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          THEME_INPUT: ${{ inputs.theme }}
+        run: |
+          set -euo pipefail
+          jobs="$(gh run view "$RUN_ID" --json jobs --jq '.jobs[] | [.name, (.conclusion // "")] | @tsv')"
+          fv="$(awk -F'\t' '$1=="release / full-validation"{print $2}' <<< "$jobs")"
+          published="$(awk -F'\t' '($1=="release / fast-publish" || $1=="release / publish") && $2=="success"{print "yes"}' <<< "$jobs" | head -n 1)"
+          if [ "$fv" = failure ] && [ "$published" = yes ]; then
+            echo "::error title=公開後の全検査が失敗::テーマ「${THEME_INPUT:0:80}」は公開済みです。全検査（lint・typecheck・全テスト・独立ビルドの比較）が失敗しました。自動のロールバックはしません。$RUN_URL"
+            summary="$(printf 'テーマ「%s」の公開後の全検査（full-validation）が失敗しました。ページは公開されたままです（自動のロールバックはしません）。\n\n- 実行: %s\n\n失敗した job のログを見て、直すか、必要なら pages-rollback.yml で最後に記録された SHA に戻してください。' "${THEME_INPUT:0:80}" "$RUN_URL")"
+            gh workflow run alert.yml --ref develop -f status=problem -f channel=post-publish -f summary="$summary"
+            exit 1
+          fi
+          if [ "$fv" = success ]; then
+            open="$(gh issue list --label post-publish --state open --limit 1 --json number --jq '.[0].number // empty')"
+            if [ -n "$open" ]; then
+              resolved="$(printf '公開後の全検査が再び通りました: %s' "$RUN_URL")"
+              gh workflow run alert.yml --ref develop -f status=resolved -f channel=post-publish -f summary="$resolved"
+            fi
+          fi
 
   # R2-49: the visitor gets the quick depth-1 result as soon as it is released
   # (~10 min); a small result (< 30 papers, depth 1) is then rebuilt expanded
