@@ -406,3 +406,62 @@ it("integration (#570): a validate step that rewrites a promoted file is rejecte
   ).rejects.toThrow(/validation changed the promoted tree/);
   expect(gitRun(world.remote, ["rev-parse", "develop"])).toBe(before);
 });
+
+it("integration (#601): exportWebOutDir copies the validated web build and stamps it with the pushed commit and tree", async () => {
+  // apps/web/out is git-ignored in the real repo; ignore it here too.
+  writeFileSync(join(world.checkout, ".git", "info", "exclude"), "apps/web/out/\n");
+  const spawn = createRealSpawn();
+  const building: Command[] = [
+    [
+      "node",
+      "-e",
+      "const fs=require('fs');fs.mkdirSync('apps/web/out',{recursive:true});fs.writeFileSync('apps/web/out/index.html','<html></html>')",
+    ],
+  ];
+  const dest = join(world.base, "web-out");
+  const result = await promote({
+    kind: "themes",
+    candidateDir: world.candidate,
+    commitMessage: "data(test): export web out",
+    allowedPaths: ["docs/themes/new-theme"],
+    git: adapter,
+    cwd: world.checkout,
+    promoteBaseSha: baseSha(),
+    promoteMaxAttempts: 1,
+    promoteNoSleep: true,
+    refreshSharedOutputs: createRefreshHook(spawn, { commandsFor: () => [] }),
+    validatePromotedTree: createValidateHook(spawn, { commandsFor: () => building }),
+    exportWebOutDir: dest,
+  });
+  expect(result.changed).toBe(true);
+  expect(readFileSync(join(dest, "index.html"), "utf-8")).toBe("<html></html>");
+  const stamp = JSON.parse(readFileSync(join(dest, "_paperpilot-build.json"), "utf-8"));
+  expect(stamp).toEqual({
+    schema: "paperpilot-web-build-v1",
+    source_sha: result.sourceSha,
+    tree: result.validatedTree,
+  });
+  expect(gitRun(world.remote, ["rev-parse", "develop"])).toBe(result.sourceSha);
+});
+
+it("integration (#601): exportWebOutDir without a built apps/web/out rejects before the push", async () => {
+  const before = gitRun(world.remote, ["rev-parse", "develop"]);
+  const spawn = createRealSpawn();
+  await expect(
+    promote({
+      kind: "themes",
+      candidateDir: world.candidate,
+      commitMessage: "data(test): export without build",
+      allowedPaths: ["docs/themes/new-theme"],
+      git: adapter,
+      cwd: world.checkout,
+      promoteBaseSha: baseSha(),
+      promoteMaxAttempts: 1,
+      promoteNoSleep: true,
+      refreshSharedOutputs: createRefreshHook(spawn, { commandsFor: () => [] }),
+      validatePromotedTree: createValidateHook(spawn, { commandsFor: () => [] }),
+      exportWebOutDir: join(world.base, "web-out"),
+    }),
+  ).rejects.toThrow(/no apps\/web\/out to export/);
+  expect(gitRun(world.remote, ["rev-parse", "develop"])).toBe(before);
+});

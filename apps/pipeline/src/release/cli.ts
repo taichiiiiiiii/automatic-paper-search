@@ -48,6 +48,7 @@ import { packageCandidate } from "./packageCandidate.js";
 import { type PromotionKind, promote } from "./promote.js";
 import { createRealSpawn, createRefreshHook, createValidateHook } from "./promoteHooks.js";
 import { smokeRemote, validateBundle, validateLocal } from "./validateRelease.js";
+import { compareRebuild, dropBuildManifest, verifyWebArtifact } from "./webArtifact.js";
 
 function die(message: string): never {
   console.error(`::error::${message}`);
@@ -117,6 +118,8 @@ async function runPromote(args: string[]): Promise<void> {
     promotionTestMode: process.env.PAPERPILOT_PROMOTION_TEST_MODE === "1",
     refreshSharedOutputs: createRefreshHook(spawn),
     validatePromotedTree: createValidateHook(spawn),
+    // #601: optional; theme-on-demand sets it to reuse the validated web build.
+    exportWebOutDir: process.env.PAPERPILOT_PROMOTE_WEB_OUT || undefined,
   });
   emitPromoteOutputs(result.sourceSha, result.changed, result.validatedTree);
 }
@@ -334,6 +337,8 @@ const COMMIT_PUSH_ENV = envSpec("commit-push", []);
 const VALIDATE_ENV = envSpec("validate", []);
 const MARKER_ENV = envSpec("marker", []);
 const NO_SKIP_GATE_ENV = envSpec("no-skip-gate", []);
+const VERIFY_WEB_ARTIFACT_ENV = envSpec("verify-web-artifact", []);
+const COMPARE_REBUILD_ENV = envSpec("compare-rebuild", []);
 const CF_DEPLOYMENT_ID_ENV = envSpec("cf-deployment-id", [
   "CF_ACCOUNT_ID",
   "CF_PROJECT",
@@ -366,6 +371,8 @@ export const ENV_SPECS: Readonly<Record<string, EnvSpec<string, string>>> = Obje
     CF_ROLLBACK_ENV,
     CF_VERIFY_DEPLOYMENT_ENV,
     GH_RECORD_ENV,
+    VERIFY_WEB_ARTIFACT_ENV,
+    COMPARE_REBUILD_ENV,
   ].map((spec) => [spec.subcommand, spec as EnvSpec<string, string>]),
 );
 
@@ -531,6 +538,46 @@ async function runNoSkipGateCommand(args: string[]): Promise<void> {
   console.log(`no-skip-gate: ${args.length} report(s) clean (no skip/todo/pending)`);
 }
 
+/**
+ * #601: refuse a reused web build unless it was built from this checkout's
+ * commit and tree and serves exactly its published data; then drop the
+ * promoter's stamp so the bundle has the usual shape.
+ */
+function runVerifyWebArtifact(args: string[]): void {
+  if (args.length !== 3) die("usage: verify-web-artifact <out-dir> <source-sha> <tree>");
+  const [outDir, sha, tree] = args as [string, string, string];
+  const git = createGitAdapter();
+  const headTree = git.run(process.cwd(), ["rev-parse", "HEAD^{tree}"]).stdout.trim();
+  const headSha = git.run(process.cwd(), ["rev-parse", "HEAD"]).stdout.trim();
+  if (headSha !== sha || headTree !== tree) {
+    die(`checkout is ${headSha} (tree ${headTree}), expected ${sha} (tree ${tree})`);
+  }
+  const result = verifyWebArtifact({
+    outDir,
+    repoRoot: process.cwd(),
+    expectedSha: sha,
+    expectedTree: tree,
+  });
+  dropBuildManifest(outDir);
+  console.log(
+    `web artifact verified against ${sha} (tree ${tree}): ${result.dataFiles} data file(s) identical`,
+  );
+}
+
+/** #601: after the deploy, an independent rebuild must match the deployed artifact. */
+function runCompareRebuild(args: string[]): void {
+  if (args.length !== 2) die("usage: compare-rebuild <deployed-out-dir> <rebuilt-out-dir>");
+  const [deployed, rebuilt] = args as [string, string];
+  const problems = compareRebuild(deployed, rebuilt);
+  if (problems.length > 0) {
+    die(
+      `independent rebuild differs from the deployed artifact (${problems.length}): ` +
+        problems.slice(0, 20).join("; "),
+    );
+  }
+  console.log("independent rebuild matches the deployed artifact (pages, files, data bytes)");
+}
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   try {
@@ -565,9 +612,15 @@ async function main(): Promise<void> {
       case "no-skip-gate":
         await runNoSkipGateCommand(rest);
         break;
+      case "verify-web-artifact":
+        runVerifyWebArtifact(rest);
+        break;
+      case "compare-rebuild":
+        runCompareRebuild(rest);
+        break;
       default:
         die(
-          "usage: cli.ts {promote|package|commit-push|validate|marker|cf-deployment-id|cf-rollback|cf-verify-deployment|gh-record|no-skip-gate} ...\n" +
+          "usage: cli.ts {promote|package|commit-push|validate|marker|cf-deployment-id|cf-rollback|cf-verify-deployment|gh-record|no-skip-gate|verify-web-artifact|compare-rebuild} ...\n" +
             "  promote <themes|conference|test-only> <candidate-dir> <commit-message> <allowed-path>...\n" +
             "  package <candidate-dir> <included-path>...\n" +
             '  commit-push "<message>" <stage-path>...\n' +
@@ -579,7 +632,9 @@ async function main(): Promise<void> {
             "  cf-rollback <deployment-id>\n" +
             "  cf-verify-deployment <deployment-id> <expected-sha>\n" +
             "  gh-record\n" +
-            "  no-skip-gate <vitest-json-report>...",
+            "  no-skip-gate <vitest-json-report>...\n" +
+            "  verify-web-artifact <out-dir> <source-sha> <tree>\n" +
+            "  compare-rebuild <deployed-out-dir> <rebuilt-out-dir>",
         );
     }
   } catch (error) {

@@ -30,13 +30,14 @@
  * wired (tracked in docs/migration/p4-followups.md #3).
  */
 
-import { cpSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { LAYOUT_MODE, type LayoutMode, relLayout } from "@paperpilot/core/layout";
 import { isDirPermitted, isFilePermitted, validateAllowlistEntry } from "@paperpilot/core/paths";
 import { walkCandidateFiles } from "./candidateWalk.js";
 import { type GitAdapter, git, gitOk } from "./git/gitAdapter.js";
+import { writeBuildManifest } from "./webArtifact.js";
 
 export type PromotionKind = "themes" | "conference" | "test-only";
 
@@ -167,6 +168,14 @@ export interface PromoteOptions {
   validatePromotedTree?: ValidatePromotedTreeFn;
   sleep?: (ms: number) => Promise<void>;
   tmpDir?: string;
+  /**
+   * #601 (#570 PR-A): absolute directory outside the repository. When set
+   * and a commit is pushed, the validated tree's `apps/web/out` (built by
+   * the validate hook from exactly the validated tree) is copied there and
+   * stamped with the promoted commit and tree id, BEFORE the push, so the
+   * release can reuse it instead of rebuilding (it re-verifies it).
+   */
+  exportWebOutDir?: string;
 }
 
 export interface PromoteResult {
@@ -233,6 +242,20 @@ function assertCandidateAllowlisted(candidateDir: string, allowedParts: string[]
   if (!foundFile) {
     throw new PromotionError("candidate contains no files");
   }
+}
+
+/** #601: copy the validated web build out of the attempt worktree (before the push). */
+function exportWebOut(tree: string, dest: string, sourceSha: string, validatedTree: string): void {
+  if (!isAbsolute(dest)) {
+    throw new PromotionError("exportWebOutDir must be an absolute path");
+  }
+  const built = join(tree, "apps", "web", "out");
+  if (!existsSync(built)) {
+    throw new PromotionError("validated tree has no apps/web/out to export");
+  }
+  rmSync(dest, { recursive: true, force: true });
+  cpSync(built, dest, { recursive: true, dereference: false, preserveTimestamps: true });
+  writeBuildManifest(dest, sourceSha, validatedTree);
 }
 
 /** Promote `options.candidateDir` into `origin/develop` with a bounded CAS retry loop. */
@@ -365,6 +388,9 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
       const validatedTree = git(adapter, tree, ["rev-parse", `${promotedSha}^{tree}`]);
       if (validatedTree !== treeAfterValidate) {
         throw new PromotionError("committed tree differs from the validated tree");
+      }
+      if (options.exportWebOutDir) {
+        exportWebOut(tree, options.exportWebOutDir, promotedSha, validatedTree);
       }
       if (gitOk(adapter, tree, ["push", "origin", "HEAD:develop"])) {
         return { sourceSha: promotedSha, changed: true, validatedTree };
