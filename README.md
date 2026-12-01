@@ -161,7 +161,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 
 ## 公開と API
 
-- **サイト:** `apps/web`（Next.js の静的書き出し）を Cloudflare Pages に出します。`pages.yml` → `pages-release.yml` が validate → build → admit → deploy → smoke → record の順に進め、検証した exact SHA だけを公開します。戻すときは `pages-rollback.yml`（作り直さず、記録済みのデプロイに戻す）。
+- **サイト:** `apps/web`（Next.js の静的書き出し）を Cloudflare Pages に出します。`pages.yml` → `pages-release.yml` が validate → build → publish（鮮度確認・deploy・smoke を 1 ジョブで）→ record の順に進め、検証した exact SHA だけを公開します。戻すときは `pages-rollback.yml`（作り直さず、記録済みのデプロイに戻す）。
 - **API:** `apps/api`（Hono on Cloudflare Workers）。`POST /api/themes`（テーマ依頼）、`GET /api/health`（受付状態の確認）。KV の `accepting` で受付を止められ、`origin_allowlist` で呼び出し元を絞ります。回数制限は Durable Object で数えます。
 - **旧 URL:** GitHub Pages には転送ページ（`legacy/redirect/`、`legacy-redirects.yml`）を置き、クエリと `#` を保って新しい URL に送ります。
 - Cloudflare Pages のプロジェクト名と公開 origin はまだ仮の値です（ユーザーがプロジェクトを作ってから決める）。

@@ -70,9 +70,11 @@ describe("attested release (#570)", () => {
 
   it("full-validation runs the same five steps, unconditionally, on the exact SHA", () => {
     const fv = doc.jobs["full-validation"];
-    expect(fv.if).toBe("needs.validate.outputs.attested == 'true'");
-    // #601: build too, only for the name of the deployed bundle it compares with.
-    expect(needsOf("full-validation")).toEqual(["validate", "build"]);
+    // #603: also after a data-only fast publish; #601: build for the deployed bundle's name.
+    expect(fv.if).toBe(
+      "${{ !cancelled() && ((needs.validate.outputs.attested == 'true' && needs.build.result == 'success') || needs.fast-publish.outputs.deployed == 'true') }}",
+    );
+    expect(needsOf("full-validation")).toEqual(["validate", "build", "fast-publish"]);
     expect(fv.permissions).toEqual({ contents: "read" });
     for (const name of SKIPPED) {
       const a = byName("validate", name);
@@ -94,12 +96,12 @@ describe("attested release (#570)", () => {
   });
 
   it("nothing on the deploy path waits for full-validation, but record does", () => {
-    for (const job of ["build", "admit", "deploy", "smoke"]) {
+    for (const job of ["build", "publish", "fast-publish"]) {
       expect(needsOf(job), job).not.toContain("full-validation");
     }
     expect(needsOf("record")).toContain("full-validation");
     expect(String(doc.jobs.record.if)).toBe(
-      "${{ !cancelled() && needs.smoke.result == 'success' && (needs.full-validation.result == 'success' || needs.full-validation.result == 'skipped') }}",
+      "${{ !cancelled() && ((needs.publish.result == 'success' && needs.publish.outputs.deployed == 'true') || (needs.fast-publish.result == 'success' && needs.fast-publish.outputs.deployed == 'true')) && (needs.full-validation.result == 'success' || needs.full-validation.result == 'skipped') }}",
     );
   });
 

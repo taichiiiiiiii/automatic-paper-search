@@ -36,6 +36,7 @@ import { isAbsolute, join } from "node:path";
 import { LAYOUT_MODE, type LayoutMode, relLayout } from "@paperpilot/core/layout";
 import { isDirPermitted, isFilePermitted, validateAllowlistEntry } from "@paperpilot/core/paths";
 import { walkCandidateFiles } from "./candidateWalk.js";
+import { gitDataOnlyVerdict } from "./dataOnly.js";
 import { type GitAdapter, git, gitOk } from "./git/gitAdapter.js";
 import { writeBuildManifest } from "./webArtifact.js";
 
@@ -176,6 +177,15 @@ export interface PromoteOptions {
    * release can reuse it instead of rebuilding (it re-verifies it).
    */
   exportWebOutDir?: string;
+  /**
+   * #603 (#570 PR-C): the last known-good release SHA. When set and the
+   * staged tree differs from it only in data-only paths (`dataOnly.ts`)
+   * and it is an ancestor of the develop tip, `validateDataOnly` runs
+   * instead of `validatePromotedTree` and the result says `dataOnly`.
+   * Anything else (unset, not an ancestor, a code path) = the full table.
+   */
+  dataOnlyBase?: string;
+  validateDataOnly?: ValidatePromotedTreeFn;
 }
 
 export interface PromoteResult {
@@ -188,6 +198,8 @@ export interface PromoteResult {
    * pushed; release compares it with its own checkout's tree.
    */
   validatedTree?: string;
+  /** #603: the pushed tree was validated with the data-only table against this base. */
+  dataOnlyBase?: string;
 }
 
 function defaultSleep(ms: number): Promise<void> {
@@ -242,6 +254,31 @@ function assertCandidateAllowlisted(candidateDir: string, allowedParts: string[]
   if (!foundFile) {
     throw new PromotionError("candidate contains no files");
   }
+}
+
+/**
+ * #603: data-only when the base is a 40-hex ancestor of the develop tip and
+ * every path the staged tree changes relative to it is a data-only path
+ * (a regular 100644 file within the size cap).
+ */
+function isDataOnlyAgainst(
+  adapter: GitAdapter,
+  tree: string,
+  remoteSha: string,
+  options: PromoteOptions,
+): boolean {
+  const base = options.dataOnlyBase;
+  if (!base || !BASE_SHA_RE.test(base) || !options.validateDataOnly) return false;
+  if (!gitOk(adapter, tree, ["cat-file", "-e", `${base}^{commit}`])) return false;
+  if (!gitOk(adapter, tree, ["merge-base", "--is-ancestor", base, remoteSha])) return false;
+  // Modes (100644 only) and blob sizes are checked too (`gitDataOnlyVerdict`).
+  return gitDataOnlyVerdict(
+    (args) => {
+      const r = adapter.run(tree, args);
+      return r.exitCode === 0 ? r.stdout : null;
+    },
+    ["--cached", base],
+  ).dataOnly;
 }
 
 /** #601: copy the validated web build out of the attempt worktree (before the push). */
@@ -357,7 +394,12 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
       // file would otherwise be committed although the tests read other bytes.
       stage();
       const treeBeforeValidate = git(adapter, tree, ["write-tree"]);
-      await validatePromotedTree({ tree, kind: options.kind });
+      const dataOnly = isDataOnlyAgainst(adapter, tree, remoteSha, options);
+      if (dataOnly && options.validateDataOnly) {
+        await options.validateDataOnly({ tree, kind: options.kind });
+      } else {
+        await validatePromotedTree({ tree, kind: options.kind });
+      }
       stage();
       const treeAfterValidate = git(adapter, tree, ["write-tree"]);
       if (treeAfterValidate !== treeBeforeValidate) {
@@ -393,7 +435,12 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
         exportWebOut(tree, options.exportWebOutDir, promotedSha, validatedTree);
       }
       if (gitOk(adapter, tree, ["push", "origin", "HEAD:develop"])) {
-        return { sourceSha: promotedSha, changed: true, validatedTree };
+        return {
+          sourceSha: promotedSha,
+          changed: true,
+          validatedTree,
+          ...(dataOnly && options.validateDataOnly ? { dataOnlyBase: options.dataOnlyBase } : {}),
+        };
       }
 
       if (attempt < maxAttempts && !options.promoteNoSleep) {

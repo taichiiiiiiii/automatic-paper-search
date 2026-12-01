@@ -47,7 +47,7 @@ describe("reused web build (#601)", () => {
     expect(String(byName(release, "build", check)?.run)).toContain("^promote-web-[0-9]+-[0-9]+$");
     // checkout -> name check -> download -> verify -> marker -> validate local
     const i = (n: string) => order.indexOf(n);
-    expect(i("Checkout validated exact source SHA")).toBe(0);
+    expect(i("Checkout validated exact source SHA")).toBeLessThan(i(check));
     expect(i(check)).toBeLessThan(i(download));
     expect(i(download)).toBeLessThan(i(verify));
     expect(i(verify)).toBeLessThan(i("Build apps/web"));
@@ -88,12 +88,12 @@ describe("reused web build (#601)", () => {
     expect(gate).toContain("^cf-pages-[0-9a-f]{40}$");
     expect(gate).toContain('"cf-pages-$SOURCE_SHA"');
     expect(byName(release, "full-validation", download)?.with.name).toBe(
-      "${{ needs.build.outputs.artifact_name }}",
+      "${{ needs.build.outputs.artifact_name || needs.fast-publish.outputs.artifact_name }}",
     );
     expect(String(byName(release, "full-validation", cmp)?.run)).toContain(
       'compare-rebuild "$DEPLOYED" apps/web/out',
     );
-    expect(release.jobs["full-validation"].needs).toEqual(["validate", "build"]);
+    expect(release.jobs["full-validation"].needs).toEqual(["validate", "build", "fast-publish"]);
     expect(order.indexOf("Build web")).toBeLessThan(order.indexOf(cmp));
     expect(order.indexOf(check)).toBeLessThan(order.indexOf(download));
     expect(order.indexOf(download)).toBeLessThan(order.indexOf(cmp));

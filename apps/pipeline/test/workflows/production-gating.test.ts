@@ -50,7 +50,9 @@ describe("assertion 5: no job sets environment: cloudflare-pages-production", ()
   }
 });
 
-describe("assertion 6: every record job needs smoke", () => {
+// #602: smoke runs inside pages-release's `publish` job (after the deploy);
+// other workflows keep a separate `smoke` job.
+describe("assertion 6: every record job needs the job that smokes", () => {
   const filesWithRecord = EXPECTED_WORKFLOW_FILES.filter((f) =>
     jobsOf(docs.get(f)).some(([id]) => id === "record"),
   );
@@ -64,7 +66,15 @@ describe("assertion 6: every record job needs smoke", () => {
       const doc = docs.get(file);
       const [, recordJob] = jobsOf(doc).find(([id]) => id === "record") as [string, YamlDoc];
       const needs: string[] = Array.isArray(recordJob.needs) ? recordJob.needs : [recordJob.needs];
-      expect(needs).toContain("smoke");
+      const smokers = jobsOf(doc)
+        .filter(([, job]) =>
+          ((job.steps ?? []) as YamlDoc[]).some(
+            (s) => typeof s.run === "string" && s.run.includes("validate smoke"),
+          ),
+        )
+        .map(([id]) => id);
+      expect(smokers.length).toBeGreaterThan(0);
+      for (const id of smokers) expect(needs).toContain(id);
     });
   }
 });
@@ -76,7 +86,7 @@ describe("assertion 8: pages.yml paths is a superset of pages-release.yml's admi
 
     const pagesPaths: string[] = pagesDoc.on.push.paths;
 
-    const [, admitJob] = jobsOf(releaseDoc).find(([id]) => id === "admit") as [string, YamlDoc];
+    const [, admitJob] = jobsOf(releaseDoc).find(([id]) => id === "publish") as [string, YamlDoc];
     const freshnessStep = admitJob.steps.find(
       (s: YamlDoc) => typeof s.run === "string" && typeof s.env?.ADMIT_PATHS === "string",
     );

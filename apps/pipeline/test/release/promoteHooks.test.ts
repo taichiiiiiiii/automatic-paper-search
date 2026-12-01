@@ -13,8 +13,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getRepoRoot } from "@paperpilot/core";
 import { LAYOUT_MODE, layoutFor, relLayout } from "@paperpilot/core/layout";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGitAdapter, git } from "../../src/release/git/gitAdapter.js";
 import { PromotionError, promote } from "../../src/release/promote.js";
 import {
@@ -25,6 +26,7 @@ import {
   refreshCommandsFor,
   type SpawnFn,
   validateCommandsFor,
+  validateDataOnlyCommandsFor,
 } from "../../src/release/promoteHooks.js";
 
 // This file runs real subprocesses (tsx/node/git). Each spawn is
@@ -464,4 +466,100 @@ it("integration (#601): exportWebOutDir without a built apps/web/out rejects bef
     }),
   ).rejects.toThrow(/no apps\/web\/out to export/);
   expect(gitRun(world.remote, ["rev-parse", "develop"])).toBe(before);
+});
+
+it("data-only validate table (#603): build, data-only check, data tests, their no-skip gate, audits, bundle", () => {
+  const base = "a".repeat(40);
+  const table = validateDataOnlyCommandsFor(getRepoRoot(), base);
+  expect(table[0]).toEqual(["pnpm", "--filter", "@paperpilot/web", "build"]);
+  expect(table[1]).toEqual([
+    "pnpm",
+    "exec",
+    "tsx",
+    "apps/pipeline/src/release/dataOnlyCheckCli.ts",
+    "--base",
+    base,
+    "--staged",
+  ]);
+  const vitest = table.filter((c) => c.includes("vitest"));
+  expect(vitest.map((c) => c[2])).toEqual([
+    "packages/core",
+    "apps/api",
+    "apps/web",
+    "apps/pipeline",
+  ]);
+  for (const c of vitest) {
+    expect(c.slice(-3)).toEqual([
+      "--reporter=default",
+      "--reporter=json",
+      "--outputFile.json=.vitest-release-report.json",
+    ]);
+  }
+  const gate = table.find((c) => c.includes("no-skip-gate"));
+  expect(gate?.slice(-4)).toEqual(vitest.map((c) => `${c[2]}/.vitest-release-report.json`));
+  const lastCmds = table.slice(-4).map((c) => c[3]);
+  expect(lastCmds).toEqual([
+    "apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts",
+    "apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts",
+    "apps/pipeline/src/release/derived/searchIndexCli.ts",
+    "apps/pipeline/src/release/cli.ts",
+  ]);
+  expect(table.at(-1)?.slice(-3)).toEqual(["validate", "bundle", "apps/web/out"]);
+  // No lint / typecheck / full suite before the publish (they run after it).
+  expect(table.some((c) => c.includes("biome") || c.includes("typecheck"))).toBe(false);
+  expect(table.some((c) => c[1] === "-r")).toBe(false);
+});
+
+describe("integration (#603): promote picks the data-only table only for a data-only change", () => {
+  const themeRel = `${relLayout(LAYOUT_MODE).published}/themes/new-theme`;
+  function candidateWith(rel: string): string {
+    const dir = join(world.base, `cand-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(join(dir, rel), { recursive: true });
+    writeFileSync(join(dir, rel, "lineage.json"), '{"nodes":[],"edges":[]}\n');
+    return dir;
+  }
+  async function run(candidate: string, allowed: string, dataOnlyBase: string) {
+    const calls: string[] = [];
+    const spawn = createRealSpawn();
+    const result = await promote({
+      kind: "themes",
+      candidateDir: candidate,
+      commitMessage: "data(test): data-only",
+      allowedPaths: [allowed],
+      git: adapter,
+      cwd: world.checkout,
+      promoteBaseSha: baseSha(),
+      promoteMaxAttempts: 1,
+      promoteNoSleep: true,
+      refreshSharedOutputs: createRefreshHook(spawn, { commandsFor: () => [] }),
+      validatePromotedTree: async () => {
+        calls.push("full");
+      },
+      dataOnlyBase,
+      validateDataOnly: async () => {
+        calls.push("data-only");
+      },
+    });
+    return { result, calls };
+  }
+
+  it("theme data only against an ancestor base -> data-only table, dataOnlyBase reported", async () => {
+    const b = baseSha();
+    const { result, calls } = await run(candidateWith(themeRel), themeRel, b);
+    expect(calls).toEqual(["data-only"]);
+    expect(result.changed).toBe(true);
+    expect(result.dataOnlyBase).toBe(b);
+  });
+
+  it("a path outside the data-only set -> full table", async () => {
+    const { result, calls } = await run(candidateWith("apps/web/x"), "apps/web/x", baseSha());
+    expect(calls).toEqual(["full"]);
+    expect(result.dataOnlyBase).toBeUndefined();
+  });
+
+  it("a base that is not a commit here -> full table (fail-closed)", async () => {
+    const { result, calls } = await run(candidateWith(themeRel), themeRel, "f".repeat(40));
+    expect(calls).toEqual(["full"]);
+    expect(result.dataOnlyBase).toBeUndefined();
+  });
 });

@@ -2,7 +2,8 @@ name: pages
 
 # Publishes the latest develop tip through the exact-SHA reusable release
 # (docs/migration/p5-plan.md §4.1). `paths:` here must stay a superset of
-# pages-release.yml's `admit` job's diff path set (p5-plan.md §2 A7
+# the diff path set of pages-release.yml's freshness check (the `publish`
+# job's "Reject stale release" step, the `admit` job before #602; p5-plan.md §2 A7
 # assertion 8), or a stale-skip is never superseded — apps/pipeline/test/workflows
 # pins that inequality.
 
@@ -21,8 +22,9 @@ on:
       - ".github/workflows/pages*.yml"
       - ".github/actions/**"
   # Manual re-release of the develop tip (e.g. after a bot push made with
-  # GITHUB_TOKEN, which never triggers this workflow). pages-release's admit
-  # job still refuses any ref other than develop.
+  # GITHUB_TOKEN, which never triggers this workflow). pages-release still
+  # refuses any ref other than develop (build's first step; publish only runs
+  # on develop).
   workflow_dispatch:
 
 permissions: {}

@@ -114,7 +114,7 @@ describe("prod-e2e.yml notification", () => {
   it("alert.yml accepts the prod-e2e channel with its own label", () => {
     const alert = readWorkflow("alert.yml");
     const channel = alert.on.workflow_dispatch.inputs.channel;
-    expect(channel.options).toEqual(["watchdog", "prod-e2e"]);
+    expect(channel.options).toEqual(["watchdog", "prod-e2e", "post-publish"]);
     const run = jobsOf(alert)[0]![1].steps[0].run as string;
     expect(run).toContain("label=prod-e2e");
   });

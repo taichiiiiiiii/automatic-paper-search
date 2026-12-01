@@ -52,7 +52,8 @@ describe.each(CALLERS)("%s dispatches prod-e2e after a bot-started release", (fi
       .filter(([, j]) => j.permissions?.actions === "write")
       .map(([id]) => id)
       .sort();
-    const before = file === "theme-on-demand.yml" ? ["upgrade"] : [];
+    // #603: theme-on-demand's post-publish-alert dispatches alert.yml.
+    const before = file === "theme-on-demand.yml" ? ["post-publish-alert", "upgrade"] : [];
     expect(writers).toEqual([...before, JOB].sort());
     expect(readWorkflowRawText(file).match(/actions: write/g)).toHaveLength(before.length + 1);
   });

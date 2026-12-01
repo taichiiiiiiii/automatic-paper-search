@@ -32,13 +32,14 @@ on:
         required: true
         type: string
       channel:
-        description: "watchdog = Worker cron (default); prod-e2e = post-release browser smoke"
+        description: "watchdog = Worker cron (default); prod-e2e = post-release browser smoke; post-publish = full validation failed after a data-only publish (#603)"
         required: false
         default: watchdog
         type: choice
         options:
           - watchdog
           - prod-e2e
+          - post-publish
 
 permissions: {}
 
@@ -81,6 +82,12 @@ jobs:
               title="PaperPilot 本番のブラウザ検査: 失敗"
               source="リリース後のブラウザ検査（prod-e2e.yml、Playwright @prod）からの通知"
               description="PaperPilot post-release browser smoke (prod-e2e.yml)"
+              ;;
+            post-publish)
+              label=post-publish
+              title="PaperPilot 公開後の全検査: 失敗"
+              source="データだけの高速公開（#603）のあとに走る全検査（pages-release.yml full-validation）からの通知"
+              description="PaperPilot full validation after a data-only publish (pages-release.yml)"
               ;;
             *) echo "::error::unknown channel"; exit 1 ;;
           esac

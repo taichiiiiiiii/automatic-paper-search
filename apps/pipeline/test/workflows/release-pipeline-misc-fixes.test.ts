@@ -11,7 +11,7 @@ describe("L3: pages-release.yml deploys with the workspace's own pinned wrangler
   const doc = readWorkflow("pages-release.yml");
 
   it("the deploy step invokes `pnpm --filter @paperpilot/api exec wrangler`", () => {
-    const [, deployJob] = jobsOf(doc).find(([id]) => id === "deploy") as [string, YamlDoc];
+    const [, deployJob] = jobsOf(doc).find(([id]) => id === "publish") as [string, YamlDoc];
     const deployStep = (deployJob.steps as YamlDoc[]).find(
       (s) => s.name === "Deploy to Cloudflare Pages",
     );
@@ -54,7 +54,7 @@ describe("L4: pages-release.yml's build job asserts the marker and checks HEAD==
     );
     expect(buildAssertStep?.run).toContain('test "$marker_sha" = "$SOURCE_SHA"');
 
-    const [, deployJob] = jobsOf(doc).find(([id]) => id === "deploy") as [string, YamlDoc];
+    const [, deployJob] = jobsOf(doc).find(([id]) => id === "publish") as [string, YamlDoc];
     const deployAssertStep = (deployJob.steps as YamlDoc[]).find(
       (s) => s.name === "Assert marker matches the requested SHA",
     );
