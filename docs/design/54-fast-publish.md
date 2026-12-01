@@ -1,6 +1,6 @@
 # 54. テーマの依頼から公開まで 5 分（#570）— 実測と高速公開の設計
 
-状態: PR-A（#601、PR #607）・PR-B（#602）・PR-C（#603）を実装中（未マージ）。生成段の短縮は #604・#605・#606 に分けた。
+状態: PR-A（#601、PR #607）・PR-B（#602、PR #608）・PR-C（#603）を実装済み・未マージ（積み重ねの PR）。生成段の短縮は #604・#605・#606 に分けた。
 目標（ユーザー、2026-12-02「5分にして欲しい」）: **サイトで新しい分野を入力してから、その分野のページが見えるまで 5 分以内**。品質（公開基準・関係の判定）は同じ。
 
 ## 1. 決定（2026-12-02、ユーザー）
@@ -100,6 +100,7 @@ G1＋D3 を採れば cold の見積もりは約 300〜330 s。5 分（300 s）�
 - Cloudflare の秘密は deploy と id 解決の step の env にだけ置く。`record` は `needs.publish.outputs.deployed == 'true'` のときだけ。
 - concurrency: ジョブ単位の `concurrency: {queue: max}` は scratch ブランチの push run（46677698644）で受け付けられた。ただし release の group は `pages-rollback.yml` と共有で、1 件の依頼の速さは変わらないので、workflow 単位のまま（PUB-45 不変）。
 - Worker の進み具合（`apps/api/src/lib/run-stage.ts`）は無いジョブ名を「その段の途中」と読むので、admit/deploy/smoke が消えても `publish` 段のまま。Worker は変えない（変えると本番 deploy になる）。
+- 残る表示のずれ（PR-C）: 高速経路では `release / validate` が `fast-publish` の終わりまで「待ち」なので、画面は公開中も「🧪 自動検査」と出る。`release / fast-publish` を ORDER に足すのは Worker の変更（本番 deploy）なので別に扱う。
 
 ### 4.3 PR-C: data-only 高速経路（#603）
 
@@ -111,6 +112,8 @@ G1＋D3 を採れば cold の見積もりは約 300〜330 s。5 分（300 s）�
 テーマは検索索引（`search-index-v2.json`）に入らないので、索引の差分は data-only に含めない（入っていれば旧経路）。`apps/`・`packages/`・`.github/`・`schemas/`・`data/config/`・`pnpm-lock.yaml`・`package.json` ほか 1 つでも当てはまらなければ旧経路。known-good が無い・祖先でない・API が読めないときも旧経路（fail-closed）。
 
 **公開前に必ず流す（読者を守る検査）**: 変更されたテーマのファイルのスキーマ検証、publish guard の再確認（ノード数・監査済みテーマ）、テーマ seed 監査・家系図品質監査・検索索引の検査、web build と `validate bundle`、走らせたテストの no-skip、同一木の attestation（promote の前後の木の一致、release 側の `HEAD^{tree}` 一致と §4.1 の照合）。
+
+手元の Mac での実測: data-only 表は web build 10.8 s・データのテスト 4 パッケージ 9.3 s・no-skip と監査と bundle 2.5 s、合計約 23 s（runner ではおよそ 2 倍）。公開済みの on-demand の commit（Prompt Tuning、8c3cf2ae）は data-only と判定され、`data/state/` を含む regen の commit（7718aea6）と theme-feeds の commit（9fa6d4d2）は data-only でないと判定された。
 
 **公開後に並列で流す（D2）**: Biome・typecheck・全テスト・no-skip・独立ビルドの比較。落ちたら run が赤、record されず、theme-on-demand の `post-publish-alert` が annotation と `alert.yml`（channel `post-publish`）の issue で知らせる。自動ロールバックはしない（運用者が `pages-rollback.yml`）。
 
