@@ -63,8 +63,8 @@ describe("theme-feeds.yml (R4-3)", () => {
     expect(flag("max-pages")).toBe(20);
   });
 
-  it("gives the whole run 120 pages (#535)", () => {
-    expect(flag("max-credits")).toBe(120);
+  it("gives the whole run 200 pages (#599)", () => {
+    expect(flag("max-credits")).toBe(200);
   });
 
   it("keeps the run cap far below the keyed OpenAlex budget (#535)", () => {
