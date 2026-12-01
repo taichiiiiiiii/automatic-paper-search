@@ -7,16 +7,19 @@
 export type RunStage = "queued" | "generate" | "check" | "publish";
 
 // Job order of theme-on-demand.yml (the `upgrade` job after publication is
-// not part of the wait).
-const ORDER: ReadonlyArray<{ name: string; stage: RunStage }> = [
-  { name: "generate", stage: "generate" },
-  { name: "promote", stage: "check" },
-  { name: "release / validate", stage: "check" },
-  { name: "release / build", stage: "publish" },
-  { name: "release / admit", stage: "publish" },
-  { name: "release / deploy", stage: "publish" },
-  { name: "release / smoke", stage: "publish" },
-  { name: "release / record", stage: "publish" },
+// not part of the wait). An entry lists every name its job has had: #602
+// folded `release / admit`, `release / deploy` and `release / smoke` into
+// `release / publish`; the old names still map so older runs keep a stage.
+const ORDER: ReadonlyArray<{ names: readonly string[]; stage: RunStage }> = [
+  { names: ["generate"], stage: "generate" },
+  { names: ["promote"], stage: "check" },
+  { names: ["release / validate"], stage: "check" },
+  { names: ["release / build"], stage: "publish" },
+  {
+    names: ["release / publish", "release / admit", "release / deploy", "release / smoke"],
+    stage: "publish",
+  },
+  { names: ["release / record"], stage: "publish" },
 ];
 
 interface JobLike {
@@ -37,10 +40,10 @@ export function stageFromJobs(jobs: unknown): RunStage | null {
   if (byName.size === 0) return "queued";
   const generate = byName.get("generate");
   if (generate && generate.status === "queued") return "queued";
-  for (const { name, stage } of ORDER) {
-    const j = byName.get(name);
-    if (!j) return stage; // not created yet: the previous job just finished
-    if (j.status !== "completed") return stage;
+  for (const { names, stage } of ORDER) {
+    const present = names.map((n) => byName.get(n)).filter((j) => j !== undefined);
+    if (present.length === 0) return stage; // not created yet: the previous job just finished
+    if (present.some((j) => j.status !== "completed")) return stage;
   }
   return "publish";
 }

@@ -448,7 +448,9 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # admit + deploy + smoke in one job (each had its own budget before #602;
+    # the production smoke alone may wait several minutes for the alias).
+    timeout-minutes: 20
     permissions:
       contents: read
     environment:

@@ -306,7 +306,7 @@ git cherry-pick 83a7551..origin/p5/consolidate
 4. ☐ KV `origin_allowlist` に `https://paperpilot.pages.dev` を足す。
 5. ☐ PR を develop に **merge commit** で取り込む（以下 `<mergeB>`）。squash や rebase は使わない。R-B は `<mergeB>^1` を B の前の tree として使います。
    ✔ 確認:
-   - Node 版 `pages.yml` が validate → build → admit → deploy → smoke → record まですべて緑。
+   - Node 版 `pages.yml` が validate → build → publish（鮮度確認・deploy・smoke の step。#602 より前は admit → deploy → smoke の 3 ジョブ）→ record まですべて緑。
    - `cloudflare-pages-production` に `cf_deployment_id` 付きの GitHub Deployment がある。
    - Node 版 `tests.yml` と `data-audit.yml` が緑。
    - Workers Builds が `<mergeB>` で `apps/api` を出し直し、成功している。ルートの `wrangler.jsonc` が消えても影響がない。
