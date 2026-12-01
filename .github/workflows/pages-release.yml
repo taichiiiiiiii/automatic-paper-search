@@ -41,6 +41,16 @@ on:
         required: false
         default: ""
         type: string
+      attested_web_artifact:
+        description: >-
+          Run artifact holding the apps/web/out that the promoter built from
+          the attested tree (#601). Used only when the attestation holds
+          (validate.outputs.attested); the build job then verifies it
+          against the exact-SHA checkout instead of rebuilding, and
+          full-validation compares it with an independent rebuild.
+        required: false
+        default: ""
+        type: string
     outputs:
       source_sha:
         description: Exact commit packaged into the Cloudflare Pages artifact
@@ -223,7 +233,9 @@ jobs:
   # deploy, but it fails the run when anything is red, and `record` (the
   # known-good rollback target) waits for it.
   full-validation:
-    needs: validate
+    # needs build only for the name of the deployed bundle it compares with
+    # (build is short when it reuses the promoter's web build).
+    needs: [validate, build]
     if: needs.validate.outputs.attested == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -270,6 +282,43 @@ jobs:
             apps/web/.vitest-release-report.json \
             packages/core/.vitest-release-report.json
 
+      - name: Check the deployed bundle name
+        # #601: compare with the bundle that was actually deployed
+        # (cf-pages-<sha>, the build job's upload: the promoter's build when
+        # it was reused, a git build when the build job fell back).
+        if: inputs.attested_web_artifact != ''
+        env:
+          WEB_ARTIFACT: ${{ inputs.attested_web_artifact }}
+          DEPLOYED_ARTIFACT: ${{ needs.build.outputs.artifact_name }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$WEB_ARTIFACT" =~ ^promote-web-[0-9]+-[0-9]+$ ]] || {
+            echo "::error::attested_web_artifact has an invalid name"
+            exit 1
+          }
+          [[ "$DEPLOYED_ARTIFACT" =~ ^cf-pages-[0-9a-f]{40}$ && "$DEPLOYED_ARTIFACT" == "cf-pages-$SOURCE_SHA" ]] || {
+            echo "::error::deployed artifact name is not cf-pages-<source_sha>"
+            exit 1
+          }
+
+      - name: Download the deployed bundle
+        if: inputs.attested_web_artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: ${{ runner.temp }}/deployed-web
+
+      - name: Compare the independent rebuild with the deployed bundle
+        # Same pages and file list, byte-identical data files. HTML/JS bytes
+        # are not compared (_next/ build ids differ per build): they are
+        # trusted because promote built them in the same run from the
+        # attested tree (PUB-40).
+        if: inputs.attested_web_artifact != ''
+        env:
+          DEPLOYED: ${{ runner.temp }}/deployed-web
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts compare-rebuild "$DEPLOYED" apps/web/out
+
   build:
     needs: validate
     runs-on: ubuntu-latest
@@ -291,10 +340,48 @@ jobs:
       - name: Setup pnpm
         uses: ./.github/actions/setup-pnpm
 
+      - name: Check the reused web build name
+        if: needs.validate.outputs.attested == 'true' && inputs.attested_web_artifact != ''
+        env:
+          WEB_ARTIFACT: ${{ inputs.attested_web_artifact }}
+        run: |
+          set -euo pipefail
+          [[ "$WEB_ARTIFACT" =~ ^promote-web-[0-9]+-[0-9]+$ ]] || {
+            echo "::error::attested_web_artifact has an invalid name"
+            exit 1
+          }
+
+      - name: Download the promoter's web build
+        # #601: promote built apps/web/out from exactly the attested tree.
+        # A missing artifact (upload failed, or a re-run after its retention)
+        # is not an error: the build falls back to building from git below.
+        id: reuse_download
+        if: needs.validate.outputs.attested == 'true' && inputs.attested_web_artifact != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ inputs.attested_web_artifact }}
+          path: apps/web/out
+
+      - name: Verify the reused web build against this checkout
+        # PUB-40 independence: this job (contents: read, exact-SHA git
+        # checkout) refuses the build unless its stamp names this commit and
+        # tree and every served data file is byte-identical to the checkout.
+        if: steps.reuse_download.outcome == 'success'
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          ATTESTED_TREE: ${{ inputs.attested_tree }}
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts verify-web-artifact apps/web/out "$SOURCE_SHA" "$ATTESTED_TREE"
+
       - name: Build apps/web
+        if: steps.reuse_download.outcome != 'success'
         # prebuild copies data/published -> public/; postbuild strips
         # no-JS fallbacks, hashes CSP, writes redirects + sitemap.
-        run: pnpm --filter @paperpilot/web build
+        # The rm drops whatever a failed download may have left behind.
+        run: |
+          set -euo pipefail
+          rm -rf apps/web/out
+          pnpm --filter @paperpilot/web build
 
       - name: Write deterministic deployment marker
         env:

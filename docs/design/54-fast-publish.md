@@ -1,0 +1,127 @@
+# 54. テーマの依頼から公開まで 5 分（#570）— 実測と高速公開の設計
+
+状態: PR-A（#601）・PR-B（#602）・PR-C（#603）を実装中（未マージ）。生成段の短縮は #604・#605・#606 に分けた。
+目標（ユーザー、2026-12-02「5分にして欲しい」）: **サイトで新しい分野を入力してから、その分野のページが見えるまで 5 分以内**。品質（公開基準・関係の判定）は同じ。
+
+## 1. 決定（2026-12-02、ユーザー）
+
+| ID | 決定 | 内容 |
+|---|---|---|
+| D1 | 採用 | data-only の変更は、読者を守る検査だけを公開前に流して公開し、lint・typecheck・全テスト・独立ビルドの比較は公開後に並列で流す（PUB-11/39 の緩和、PUB-70〜72） |
+| D2 | 採用 | 公開後の全検査が落ちても自動ロールバックしない。run を赤にし、annotation と issue（`alert.yml` の channel `post-publish`）で大きく知らせる。known-good は記録しない |
+| D3 | 採らない（必要になるまで） | テーマの付属ファイル（新着・コード）を後から別に公開する案 |
+
+## 2. 実測（GitHub Actions の job / step の開始・終了時刻）
+
+### 2.1 依頼の経路（サイト → 生成開始）
+
+| 区間 | 実測・根拠 |
+|---|---|
+| フォーム送信 → Worker が受付（重複確認・枠・dispatch） | Worker 内で GitHub の dispatch API を 1 回呼ぶ（`apps/api/src/routes/themes.ts`）。run の作成時刻と依頼時刻を両方残すログは無いので数秒と見積もる |
+| run 作成 → generate 開始 | 3〜6 s（下の全 run） |
+| 公開 → 画面が気づく | 画面は 5 s ごとに manifest を見る（`POLL_INTERVAL_MS`）。平均 +2.5 s |
+
+### 2.2 新しい分野の初回（cold cache）
+
+| run | 分野・日付 | S2 | generate job | うち生成 step | 付属ファイル | promote | 公開（smoke 終了）まで |
+|---|---|---|---|---|---|---|---|
+| 42951764398 | Neural Radiance Fields 11-11 | 鍵あり、429=0 | 344 s（checkout 25） | 271 s | 21 s | 399 s | 1,108 s |
+| 45131346314 | Prompt Tuning 11-23 | 鍵あり、429=38（#570 の短い待ちの前） | 491 s（checkout 21） | 420 s | 28 s | 163 s | 1,065 s |
+| 41326367305 | State Space Models 11-01（サイトから） | 鍵なし | 444 s（checkout 21） | 373 s | 19 s | 203 s | 1,058 s |
+
+NeRF の生成 271 s の内訳（ログの時刻）: seed 検索 18 s、BFS と話題判定 122 s、引用の取得と cross-node 121 s、仕上げ 10 s。arXiv HTML の取得が 17 件あり、robots.txt の Crawl-delay（15 s 間隔、`ARXIV_CRAWL_DELAY_MS`）だけで 17 × 15 ≈ 255 s。**初回の生成は arXiv HTML の間隔がほぼ下限を決めている**（#605）。SSM は鍵なしの S2 で 429 に 5 分かかった（いまは鍵あり）。
+
+### 2.3 公開済みテーマの再依頼（warm、#583/#584 の後）
+
+| 段（job） | 46237172207 Prompt Tuning | 46164193453 Prompt Tuning | 46281321762 regen（参考、attested でない） |
+|---|---|---|---|
+| generate | +4〜+328（324 s: checkout 8・setup 8・生成 260・付属 31） | +4〜+313（309 s: 生成 248・付属 34） | +4〜+811（807 s、depth 2 を最初から） |
+| promote | +331〜+516（185 s: checkout 6・setup 9・検証と push 167） | +316〜+523（207 s） | +814〜+1056（242 s） |
+| release / validate | +518〜+543（25 s、attested） | +526〜+556（30 s） | +1060〜+1264（204 s、全検査） |
+| release / build | +545〜+606（61 s: web build 35） | +558〜+620（62 s） | +1267〜+1327（60 s） |
+| release / admit | +608〜+618（10 s） | +623〜+633 | +1330〜+1347 |
+| release / deploy | +622〜+653（31 s: deploy 9） | +638〜+675（37 s） | +1351〜+1394（43 s） |
+| release / smoke | +656〜+682（26 s: smoke 4） | +678〜+700（22 s） | +1396〜+1430（34 s） |
+| release / full-validation | +545〜+738（193 s、並列） | +558〜+701 | — |
+| release / record | +741〜+766 | +703〜+722 | +1432〜+1454 |
+| **公開（smoke 終了）** | **+682 s（11.4 分）** | **+700 s** | +1430 s |
+
+promote の 167 s の内訳（46237172207）: install 3・共有出力の作り直し 3・biome 2・typecheck 12・web build 27・全テスト 107（apps/pipeline が 104 s で律速）・監査と索引と bundle 6・commit/push 2。
+
+warm の生成 260 s の内訳: depth-1 の前段 73 s（公開済みが depth 2 なので捨てられる、#606）、depth 2 の BFS 96 s・話題判定 35 s・cross-node 49 s。S2 abstract fallback（話題判定専用）の 429 待ちが合計 132 s（#604）。
+
+### 2.4 ジョブごとの固定費
+
+1 ジョブ = 起動 2〜5 s + checkout 5〜9 s（`fetch-depth: 0`。11 月前半までの depth 1 は 21〜36 s）+ setup-pnpm 7〜15 s ≈ **20〜30 s**。公開までの経路に 7 ジョブ（generate・promote・validate・build・admit・deploy・smoke）が直列で並び、固定費だけで約 3 分。
+
+### 2.5 クリティカルパス（46237172207）
+
+generate 324 → promote 185 → validate 25 → build 61 → admit 10 → deploy 31 → smoke 26（＋ジョブ間 2〜5 s ずつ）= 682 s。full-validation と record は公開の後ろ。
+
+## 3. 計画（PR ごとの変更と見積もり）
+
+| PR | 変更 | 公開までの短縮（見積もり） | 公開まで（再依頼 warm） |
+|---|---|---|---|
+| 今 | — | — | 682 s |
+| PR-A #601 | promote が検証した木で作った `apps/web/out` を artifact にし、release/build は作り直さず検証だけ（§4.1） | build 61 → 約 30 s、promote +5 s（upload）: −25 s | 約 655 s |
+| PR-B #602 | admit・deploy・smoke を `publish` 1 ジョブに（§4.2） | 3 ジョブ 76 s → 約 40 s: −35 s | 約 620 s |
+| PR-C #603 | data-only の高速経路（§4.3）: promote は公開前の安全検査だけ、release は validate＋build＋publish を `fast-publish` 1 ジョブに | promote 185 → 約 80 s、release 約 165 → 約 50 s: −220 s | 約 400 s（6.7 分） |
+
+promote＋公開の目標 1.5 分に対し、PR-C 後の見積もりは約 2.2 分（promote ジョブ 80 s＋fast-publish 50 s＋待ち）。ジョブ 2 つの固定費（約 50 s）は権限分離（promote は contents: write、配備は Cloudflare の秘密）を保つ限り残る。
+
+### 3.1 新しい分野（cold）の見積もり
+
+PR-C 後: 依頼と起動 約 8 s ＋ generate ジョブ（NeRF 型で 生成 271 + 付属 21 + checkout/setup 約 20）約 315 s ＋ promote＋公開 約 135 s ＋ 画面の検知 約 3 s ≈ **約 460 s（7.7 分）**。**5 分には生成段をさらに約 160 s 縮める必要があり、公開側の変更だけでは届かない**。
+
+### 3.2 生成段の短縮案（公開基準は下げない）
+
+| # | 案 | 効果（実測から） | 安全性 | 扱い |
+|---|---|---|---|---|
+| G1 | 初回（quick）の arXiv HTML 取得枠を小さくし、残りは upgrade run で取る | 17 件 → 8 件で約 −135 s | 間隔（15 s）は守る。quick 版の強い関係が減りうる（公開基準は同じ） | #605（要判断） |
+| G1' | arXiv HTML の取得を S2/OpenAlex の取得と並行させる（判定順は変えず先読み） | 合計が max(arXiv 列, 他) になる。NeRF で −30〜60 s | 同一の結果を差分テストで示す必要 | #605 |
+| G2 | 公開済み depth 2 のテーマの再依頼は depth-1 の前段を省く | 再依頼で −73 s（新しい分野には効かない） | regen の `--match-published` と同じ | #606 |
+| G3 | S2 abstract fallback（話題判定専用）の答えを run をまたいで保持 | warm で約 −130 s | ライセンス上キャッシュに書かない設計（#560）。判断が要る | #604（要判断） |
+| D3 | 付属ファイル（新着・コード）を公開の後に回す | −20〜30 s | ユーザー決定で採らない（必要になるまで） | — |
+
+G1＋D3 を採れば cold の見積もりは約 300〜330 s。5 分（300 s）を確実に下回るには G1 と G1' の両方が要る。
+
+## 4. 設計
+
+### 4.1 PR-A: web build を 1 回だけ（#601）
+
+- promote（`promote.ts`）は検証後・push の前に、検証した worktree の `apps/web/out` を `PAPERPILOT_PROMOTE_WEB_OUT` に写し、`_paperpilot-build.json`（`source_sha` = promote の commit、`tree` = `validated_tree`）を書く。out が無ければ push せずに失敗。theme-on-demand は `promote-web-<run_id>-<attempt>` として上げ（保持 3 日）、`attested_web_artifact` で release に渡す。upload は push の後なので `continue-on-error`: 失敗しても release は止めず、`web_artifact` を空にするだけ（release は従来どおり git から build。develop に未公開の commit を残さない）。
+- release/build（contents: read、exact SHA の git checkout）は attested のときだけ取り込み、`verify-web-artifact` で (1) stamp の commit・木が checkout の HEAD・`HEAD^{tree}`・`attested_tree` と一致、(2) 配信するデータ（`data/published` の `*.json`・`themes/<slug>/feed.xml`・head assets）が checkout とバイト一致（欠け・追加・改変なし）を確かめてから stamp を消し、marker と `validate local` を通す。attested でないとき、または artifact を取れないとき（保持期限後の re-run など）は従来どおり git から build する。照合の失敗は許さない（赤）。
+- full-validation は独立に web を作り直し（従来どおり）、`compare-rebuild` で実際に配備した bundle（`cf-pages-<sha>`、build ジョブの upload）と比べる。比べるのは**ページとファイルの一覧と、データファイル（`*.json`・`feed.xml`）のバイトだけ**。HTML/JS のバイトは比べない（`_next/` はビルドごとに build id が変わるので丸ごと除外）。違えば run が赤、record されない。
+- PUB-40 の独立性: データは公開前に別ジョブで git とバイト照合する。HTML/JS は独立には照合しない。同じ run の promote が attested の木（前後の木の一致を確かめた tree）から作ったものなので信頼する、という扱い（§5）。公開後の `compare-rebuild` が見るのはページ・ファイルの欠けや増えとデータのバイトまで。
+
+### 4.2 PR-B: publish ジョブ（#602）
+
+- `publish` = develop 以外を拒否 → exact SHA を checkout → 鮮度確認（旧 admit、`deployable`）→ artifact 取得 → marker 確認 → deploy → deployment id → smoke（per-deployment URL、alias）→ `deployed=true`。
+- Cloudflare の秘密は deploy と id 解決の step の env にだけ置く。`record` は `needs.publish.outputs.deployed == 'true'` のときだけ。
+- concurrency: ジョブ単位の `concurrency: {queue: max}` は scratch ブランチの push run（46677698644）で受け付けられた。ただし release の group は `pages-rollback.yml` と共有で、1 件の依頼の速さは変わらないので、workflow 単位のまま（PUB-45 不変）。
+- Worker の進み具合（`apps/api/src/lib/run-stage.ts`）は無いジョブ名を「その段の途中」と読むので、admit/deploy/smoke が消えても `publish` 段のまま。Worker は変えない（変えると本番 deploy になる）。
+
+### 4.3 PR-C: data-only 高速経路（#603）
+
+**data-only の定義（機械的）**: 最後の known-good 配備（`cloudflare-pages-production` 環境の success の GitHub Deployment の `payload.source_sha`）から promote の commit までの `git diff --name-only` が、すべて次に入ること。新しいテーマの追加（ディレクトリごと新規）も含む。
+
+- `data/published/themes/<slug>/`（`lineage.json`・`new-papers.json`・`feed.xml`・`code-links.json`）
+- `data/published/themes/themes-manifest.json`・`data/published/themes/_quality.json`・`data/published/lineage-quality-v1.json`
+
+テーマは検索索引（`search-index-v2.json`）に入らないので、索引の差分は data-only に含めない（入っていれば旧経路）。`apps/`・`packages/`・`.github/`・`schemas/`・`data/config/`・`pnpm-lock.yaml`・`package.json` ほか 1 つでも当てはまらなければ旧経路。known-good が無い・祖先でない・API が読めないときも旧経路（fail-closed）。
+
+**公開前に必ず流す（読者を守る検査）**: 変更されたテーマのファイルのスキーマ検証、publish guard の再確認（ノード数・監査済みテーマ）、テーマ seed 監査・家系図品質監査・検索索引の検査、web build と `validate bundle`、走らせたテストの no-skip、同一木の attestation（promote の前後の木の一致、release 側の `HEAD^{tree}` 一致と §4.1 の照合）。
+
+**公開後に並列で流す（D2）**: Biome・typecheck・全テスト・no-skip・独立ビルドの比較。落ちたら run が赤、record されず、theme-on-demand の `post-publish-alert` が annotation と `alert.yml`（channel `post-publish`）の issue で知らせる。自動ロールバックはしない（運用者が `pages-rollback.yml`）。
+
+**安全である理由**: コードは develop の CI（tests.yml）と直前の known-good 公開の全検査を通っており、data-only の差分ではコードもスキーマも依存も変わらない。変わるデータは公開前に、スキーマ・publish guard・監査・bundle 検証・git とのバイト照合を受ける。
+
+## 5. 証明の範囲
+
+| PR | 契約テスト・単体テストで示せること | 本番の初回 run でしか示せないこと |
+|---|---|---|
+| A | promote が stamp 付きで書き出す・out が無ければ push しない、verify が木・commit・データの不一致を拒む、ワークフローの形（条件・順序・名前の検査） | artifact の受け渡し（同じ run の reusable workflow 間）、upload/download の時間、`compare-rebuild` が本物の 2 つのビルドで一致すること（手元の 2 回のビルドで一致は確認） |
+| B | ジョブの形、record の条件、秘密が deploy の step だけ | environment の秘密と鮮度確認を同じジョブで回すこと、時間 |
+| C | data-only の判定（パス集合）、経路の分岐、fail-closed | known-good の取得、fast-publish の時間、post-publish の警告 |
+
+安全な確かめ方: 既存の小さなテーマを theme-on-demand で再依頼する（公開済みデータが作り直されるだけ。新しい分野を出さない）。最初の 1 回は run を見張り、`release / build` の `verify-web-artifact` の行、`full-validation` の `compare-rebuild` の行、公開の時刻を §2.3 の表と比べる。
