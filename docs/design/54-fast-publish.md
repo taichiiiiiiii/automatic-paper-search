@@ -109,13 +109,18 @@ G1＋D3 を採れば cold の見積もりは約 300〜330 s。5 分（300 s）�
 - `data/published/themes/<slug>/`（`lineage.json`・`new-papers.json`・`feed.xml`・`code-links.json`）
 - `data/published/themes/themes-manifest.json`・`data/published/themes/_quality.json`・`data/published/lineage-quality-v1.json`
 
-テーマは検索索引（`search-index-v2.json`）に入らないので、索引の差分は data-only に含めない（入っていれば旧経路）。`apps/`・`packages/`・`.github/`・`schemas/`・`data/config/`・`pnpm-lock.yaml`・`package.json` ほか 1 つでも当てはまらなければ旧経路。known-good が無い・祖先でない・API が読めないときも旧経路（fail-closed）。
+テーマは検索索引（`search-index-v2.json`）に入らないので、索引の差分は data-only に含めない（入っていれば旧経路）。`apps/`・`packages/`・`.github/`・`schemas/`・`data/config/`・`pnpm-lock.yaml`・`package.json` ほか 1 つでも当てはまらなければ旧経路。known-good が無い・祖先でない・API が読めないときも旧経路（fail-closed）。さらに、各ファイルは git mode 100644 の通常ファイル（symlink・gitlink・実行可能は不可、`git diff --raw` で判定）で 20 MiB 以下、テーマのディレクトリで認めるのは `*.json` と `feed.xml` だけ。known-good は Actions bot（`github-actions[bot]`）が production environment に `gh-record` の形（`source_sha` = ref、`cf_deployment_id`、`release_kind`、`artifact_name`）で書いた記録だけを数え、それ以外の Deployment は無視する（偽の記録で基点を動かせない）。
+
+**公開前のテストの選び方**: data-only 表は、公開データか build 出力を読むテストを機械的に選ぶ（`layoutFor(`・`data/published`・`OUT_DIR`/`PUBLIC_DIR`・`join(…, "out")` などの `out/`・`public/` の指定・`apps/web/out`、または先頭の `// @reads-built-site`）。`dataOnly.test.ts` は apps/web の全テストを広めの規則で走査し、build 出力を読むのに選ばれないファイルがあれば落ちる。
+
+**fast path と全経路**: release の `fast-publish` が eligible（木・known-good が一致し、promote の web build を取り込めた）なら設計どおり validate・build・publish を飛ばして公開し、全検査は公開後。eligible でない・fast-publish が飛ばされた、のどれでも、release は通常の attested でない release と同じになる: validate は `data_only_base` を見て attested を認めず（promote は data-only 表しか流していない）、lint・typecheck・web build・全テスト・no-skip を公開前に流し、build は git から作り、`full-validation` は流れない。fast-publish が失敗（data-only 検査や照合が赤）したら全経路にも進まず run が赤。
+
 
 **公開前に必ず流す（読者を守る検査）**: 変更されたテーマのファイルのスキーマ検証、publish guard の再確認（ノード数・監査済みテーマ）、テーマ seed 監査・家系図品質監査・検索索引の検査、web build と `validate bundle`、走らせたテストの no-skip、同一木の attestation（promote の前後の木の一致、release 側の `HEAD^{tree}` 一致と §4.1 の照合）。
 
 手元の Mac での実測: data-only 表は web build 10.8 s・データのテスト 4 パッケージ 9.3 s・no-skip と監査と bundle 2.5 s、合計約 23 s（runner ではおよそ 2 倍）。公開済みの on-demand の commit（Prompt Tuning、8c3cf2ae）は data-only と判定され、`data/state/` を含む regen の commit（7718aea6）と theme-feeds の commit（9fa6d4d2）は data-only でないと判定された。
 
-**公開後に並列で流す（D2）**: Biome・typecheck・全テスト・no-skip・独立ビルドの比較。落ちたら run が赤、record されず、theme-on-demand の `post-publish-alert` が annotation と `alert.yml`（channel `post-publish`）の issue で知らせる。自動ロールバックはしない（運用者が `pages-rollback.yml`）。
+**公開後に並列で流す（D2）**: Biome・typecheck・全テスト・no-skip・独立ビルドの比較。落ちたら run が赤、record されず、theme-on-demand の `post-publish-alert` が annotation と `alert.yml`（channel `post-publish`）の issue で知らせる。この警告は #570 の attested 公開（`release / publish` が成功した run）のあとで `full-validation` が落ちたときにも出る。自動ロールバックはしない（運用者が `pages-rollback.yml`）。
 
 **安全である理由**: コードは develop の CI（tests.yml）と直前の known-good 公開の全検査を通っており、data-only の差分ではコードもスキーマも依存も変わらない。変わるデータは公開前に、スキーマ・publish guard・監査・bundle 検証・git とのバイト照合を受ける。
 

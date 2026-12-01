@@ -10,7 +10,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - ユーザー決定（2026-12-02）: D1 = data-only 高速公開を採用、D2 = 公開後の全検査が落ちたら警告のみ、D3（付属ファイルを後で公開）は採らない。
 - 最後に記録された正常な公開から、テーマのデータ（`data/published/themes/<slug>/`・manifest・品質表）しか変わっていないとき（新しいテーマも含む）、promote は公開前の安全検査だけ（テーマの契約・publish guard・監査・データを読むテスト・skip なし・bundle 検証）を流し、release は `fast-publish` 1 ジョブで照合・公開・smoke する。lint・typecheck・全テスト・独立ビルドの比較は公開後に並列で流し、落ちたら run を赤にして issue（ラベル `post-publish`）を開く。自動ロールバックはしない。
-- コードや設定、ワークフローが 1 つでも変わっていれば従来どおり全検査の後に公開する。見積もりは promote＋公開で約 5.8 分 → 約 2.2 分（`docs/design/54-fast-publish.md`）。
+- コードや設定、ワークフローが 1 つでも変わっていれば従来どおり全検査の後に公開する。release 側で高速経路が使えない（正常な公開の記録が変わった・照合できない）ときも、promote の data-only の検査を流用せず、通常どおり全検査の後に公開する。symlink などの通常でないファイルや 20 MiB を超えるファイル、Actions 以外が作った公開記録は data-only と認めない。見積もりは promote＋公開で約 5.8 分 → 約 2.2 分（`docs/design/54-fast-publish.md`）。
 
 ### Changed — 公開の admit・deploy・smoke を 1 つのジョブに（#602、#570 PR-B）
 
