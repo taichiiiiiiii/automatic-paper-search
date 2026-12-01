@@ -51,13 +51,25 @@ describe("fast-publish job (#603)", () => {
     );
   });
 
+  it("a missing promoter web build makes the release take the full path, not fail", () => {
+    const dl = steps.find((s) => s.id === "fast_download");
+    expect(dl?.name).toBe("Download the promoter's web build");
+    expect(dl?.["continue-on-error"]).toBe(true);
+    expect(dl?.if).toBeUndefined();
+    expect(names.indexOf("Download the promoter's web build")).toBeLessThan(
+      names.indexOf("Decide whether the data-only path applies"),
+    );
+    const decide = steps.find((s) => s.id === "eligible");
+    expect(decide?.env.DOWNLOAD).toBe("${{ steps.fast_download.outcome }}");
+    expect(String(decide?.run)).toContain('"$DOWNLOAD" != "success"');
+  });
+
   it("runs the reader checks before the deploy, all gated on eligibility", () => {
     const before = [
       "Data-only check (contract, publish guard, data-only diff)",
       "Theme seed audit",
       "Lineage quality audit",
       "Search index check",
-      "Download the promoter's web build",
       "Verify the reused web build against this checkout",
       "Write deterministic deployment marker",
       "Assert the marker matches before validating the bundle",
@@ -113,8 +125,57 @@ describe("full path, post-publish validation and record (#603)", () => {
     );
   });
 
+  it("any fallback is a normal NON-attested release: full validate, build from git", () => {
+    // validate runs only when fast-publish did not take the release. If a
+    // data_only_base was passed, promote ran only the data-only table, so the
+    // attestation must not let validate skip lint/typecheck/web build/tests.
+    const attest = (release.jobs.validate.steps as YamlDoc[]).find((s) => s.id === "attest");
+    expect(attest.env.DATA_ONLY_BASE).toBe("${{ inputs.data_only_base }}");
+    const run = String(attest.run);
+    const dataOnlyBranch = run.indexOf('if [[ -n "$DATA_ONLY_BASE" ]]; then');
+    const attestedBranch = run.indexOf('elif [[ -n "$ATTESTED_TREE" ]]; then');
+    expect(dataOnlyBranch).toBeGreaterThan(0);
+    expect(attestedBranch).toBeGreaterThan(dataOnlyBranch);
+    // attested=true is only ever set in the attested_tree branch.
+    expect(run.slice(dataOnlyBranch, attestedBranch)).not.toContain("attested=true");
+    expect(run.indexOf("attested=true")).toBeGreaterThan(attestedBranch);
+    // Not attested -> the five heavy steps run in validate, build builds from git.
+    for (const n of [
+      "Lint (Biome)",
+      "Typecheck",
+      "Build web",
+      "Full test suite with no skips",
+      "No skipped tests",
+    ]) {
+      const step = (release.jobs.validate.steps as YamlDoc[]).find((s) => s.name === n);
+      expect(step?.if, n).toBe("steps.attest.outputs.attested != 'true'");
+    }
+    const build = (release.jobs.build.steps as YamlDoc[]).find((s) => s.name === "Build apps/web");
+    expect(build?.if).toBe("steps.reuse_download.outcome != 'success'");
+    const reuse = (release.jobs.build.steps as YamlDoc[]).find((s) => s.id === "reuse_download");
+    expect(String(reuse?.if)).toContain("needs.validate.outputs.attested == 'true'");
+    // full-validation (the post-publish copy) does not run for a fallback.
+    expect(String(release.jobs["full-validation"].if)).toContain(
+      "needs.validate.outputs.attested == 'true'",
+    );
+  });
+
+  it("build and publish still run when fast-publish was skipped (transitive skip)", () => {
+    // A skipped ancestor makes the implicit success() false; both jobs must
+    // test their direct dependency explicitly.
+    expect(release.jobs.build.if).toBe("${{ !cancelled() && needs.validate.result == 'success' }}");
+    expect(release.jobs.publish.if).toBe(
+      "${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/develop' }}",
+    );
+  });
+
   it("full-validation follows a fast publish and record waits for it", () => {
     expect(release.jobs["full-validation"].needs).toEqual(["validate", "build", "fast-publish"]);
+    const fv = release.jobs["full-validation"].steps as YamlDoc[];
+    const dl = fv.find((s) => s.name === "Download the deployed bundle");
+    expect(dl?.with.name).toBe(
+      "${{ needs.build.outputs.artifact_name || needs.fast-publish.outputs.artifact_name }}",
+    );
     expect(String(release.jobs.record.if)).toContain(
       "(needs.fast-publish.result == 'success' && needs.fast-publish.outputs.deployed == 'true')",
     );

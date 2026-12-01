@@ -21,7 +21,7 @@ describe("publish job (#602)", () => {
   it("replaces admit, deploy and smoke", () => {
     for (const gone of ["admit", "deploy", "smoke"]) expect(doc.jobs[gone], gone).toBeUndefined();
     expect(job.needs).toBe("build");
-    expect(job.if).toBe("github.ref == 'refs/heads/develop'");
+    expect(job.if).toContain("github.ref == 'refs/heads/develop'");
     expect(job.environment).toEqual({ name: "cloudflare-pages-deploy" });
     expect(job.permissions).toEqual({ contents: "read" });
     // admit + deploy + smoke share one budget; the alias smoke can wait minutes.

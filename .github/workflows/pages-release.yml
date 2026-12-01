@@ -177,15 +177,34 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: pnpm exec tsx apps/pipeline/src/release/cli.ts known-good
 
+      - name: Download the promoter's web build
+        # Before the decision: a missing artifact (failed upload, a re-run
+        # after its retention) makes the release take the full path instead
+        # of failing it.
+        id: fast_download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ inputs.attested_web_artifact }}
+          path: apps/web/out
+
       - name: Decide whether the data-only path applies
+        # eligible=false hands the release to validate -> build -> publish as
+        # a normal, NON-attested release (validate sees data_only_base and
+        # runs the full validation; build builds from git).
         id: eligible
         env:
           ATTESTED_TREE: ${{ inputs.attested_tree }}
           DATA_ONLY_BASE: ${{ inputs.data_only_base }}
           KNOWN_GOOD: ${{ steps.known_good.outputs.sha }}
+          DOWNLOAD: ${{ steps.fast_download.outcome }}
         run: |
           set -euo pipefail
           eligible=true
+          if [[ "$DOWNLOAD" != "success" ]]; then
+            echo "::notice::promoter's web build could not be downloaded; full path"
+            eligible=false
+          fi
           actual="$(git rev-parse 'HEAD^{tree}')"
           if [[ "$actual" != "$ATTESTED_TREE" ]]; then
             echo "::notice::attested tree $ATTESTED_TREE != checkout tree $actual; full path"
@@ -214,13 +233,6 @@ jobs:
       - name: Search index check
         if: steps.eligible.outputs.eligible == 'true'
         run: pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts --check
-
-      - name: Download the promoter's web build
-        if: steps.eligible.outputs.eligible == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: ${{ inputs.attested_web_artifact }}
-          path: apps/web/out
 
       - name: Verify the reused web build against this checkout
         if: steps.eligible.outputs.eligible == 'true'
@@ -407,10 +419,18 @@ jobs:
         env:
           ATTESTED_TREE: ${{ inputs.attested_tree }}
           CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+          DATA_ONLY_BASE: ${{ inputs.data_only_base }}
         run: |
           set -euo pipefail
           attested=false
-          if [[ -n "$ATTESTED_TREE" ]]; then
+          if [[ -n "$DATA_ONLY_BASE" ]]; then
+            # #603: promote ran only the data-only table on this tree. This
+            # job runs only when the fast path did not take the release
+            # (not eligible, or fast-publish skipped), so the release is a
+            # normal non-attested one: everything runs here and build
+            # builds from git.
+            echo "::notice::data-only release fell back to the full path: not attested, running the full validation here"
+          elif [[ -n "$ATTESTED_TREE" ]]; then
             # In a called workflow github.workflow_ref names the CALLER.
             if [[ "$CALLER_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/theme-on-demand.yml@refs/heads/develop" ]]; then
               actual="$(git rev-parse 'HEAD^{tree}')"
@@ -545,8 +565,9 @@ jobs:
 
       - name: Check the deployed bundle name
         # #601: compare with the bundle that was actually deployed
-        # (cf-pages-<sha>, the build job's upload: the promoter's build when
-        # it was reused, a git build when the build job fell back).
+        # (cf-pages-<sha>: the build job's upload -- the promoter's build when
+        # it was reused, a git build when the build job fell back -- or, on
+        # the data-only fast path, fast-publish's upload).
         if: inputs.attested_web_artifact != ''
         env:
           WEB_ARTIFACT: ${{ inputs.attested_web_artifact }}
@@ -582,6 +603,10 @@ jobs:
 
   build:
     needs: validate
+    # Explicit: fast-publish (an ancestor through validate) is skipped on
+    # every release but the data-only one, and a skipped ancestor makes the
+    # implicit success() false even when validate ran green.
+    if: ${{ !cancelled() && needs.validate.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -707,7 +732,8 @@ jobs:
   # deployment-id steps (step env), never the freshness check or the smoke.
   publish:
     needs: build
-    if: github.ref == 'refs/heads/develop'
+    # !cancelled() + build success: see build (skipped fast-publish ancestor).
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/develop' }}
     runs-on: ubuntu-latest
     # admit + deploy + smoke in one job (each had its own budget before #602;
     # the production smoke alone may wait several minutes for the alias).

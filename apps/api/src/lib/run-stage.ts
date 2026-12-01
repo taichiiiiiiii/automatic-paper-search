@@ -10,9 +10,12 @@ export type RunStage = "queued" | "generate" | "check" | "publish";
 // not part of the wait). An entry lists every name its job has had: #602
 // folded `release / admit`, `release / deploy` and `release / smoke` into
 // `release / publish`; the old names still map so older runs keep a stage.
-const ORDER: ReadonlyArray<{ names: readonly string[]; stage: RunStage }> = [
+// `optional` entries may be absent (older runs): then they are passed over.
+const ORDER: ReadonlyArray<{ names: readonly string[]; stage: RunStage; optional?: true }> = [
   { names: ["generate"], stage: "generate" },
   { names: ["promote"], stage: "check" },
+  // #603: the data-only fast path (skipped on every other release).
+  { names: ["release / fast-publish"], stage: "publish", optional: true },
   { names: ["release / validate"], stage: "check" },
   { names: ["release / build"], stage: "publish" },
   {
@@ -40,9 +43,12 @@ export function stageFromJobs(jobs: unknown): RunStage | null {
   if (byName.size === 0) return "queued";
   const generate = byName.get("generate");
   if (generate && generate.status === "queued") return "queued";
-  for (const { names, stage } of ORDER) {
+  for (const { names, stage, optional } of ORDER) {
     const present = names.map((n) => byName.get(n)).filter((j) => j !== undefined);
-    if (present.length === 0) return stage; // not created yet: the previous job just finished
+    if (present.length === 0) {
+      if (optional) continue;
+      return stage; // not created yet: the previous job just finished
+    }
     if (present.some((j) => j.status !== "completed")) return stage;
   }
   return "publish";

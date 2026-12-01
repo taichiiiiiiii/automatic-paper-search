@@ -71,6 +71,32 @@ describe("stageFromJobs (#457)", () => {
     ).toBe("check");
   });
 
+  it("maps the #603 fast-publish job, and passes over it when skipped or absent", () => {
+    const done = (n: string) => job(n, "completed", "success");
+    const skipped = (n: string) => job(n, "completed", "skipped");
+    const upto = ["generate", "promote"].map(done);
+    expect(stageFromJobs([...upto, job("release / fast-publish", "in_progress")])).toBe("publish");
+    // fast path: validate/build/publish skipped, record running
+    expect(
+      stageFromJobs([
+        ...upto,
+        done("release / fast-publish"),
+        skipped("release / validate"),
+        skipped("release / build"),
+        skipped("release / publish"),
+        job("release / record", "in_progress"),
+      ]),
+    ).toBe("publish");
+    // full path: fast-publish skipped, validate running
+    expect(
+      stageFromJobs([
+        ...upto,
+        skipped("release / fast-publish"),
+        job("release / validate", "in_progress"),
+      ]),
+    ).toBe("check");
+  });
+
   it("ignores the upgrade job and unknown shapes", () => {
     expect(stageFromJobs([job("generate", "in_progress"), job("upgrade", "queued")])).toBe(
       "generate",
