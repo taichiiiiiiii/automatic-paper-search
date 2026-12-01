@@ -26,7 +26,7 @@ const BUILD_TIME_READ_DIRS: readonly string[] = [rel.published, `${rel.config}/c
 
 function admitPaths(): string[] {
   const doc = readWorkflow("pages-release.yml");
-  const [, admitJob] = jobsOf(doc).find(([id]) => id === "admit") as [string, YamlDoc];
+  const [, admitJob] = jobsOf(doc).find(([id]) => id === "publish") as [string, YamlDoc];
   const steps: YamlDoc[] = admitJob.steps;
   const freshnessStep = steps.find(
     (s) => typeof s.run === "string" && typeof s.env?.ADMIT_PATHS === "string",

@@ -1,8 +1,8 @@
 name: pages-release
 
 # Reusable exact-SHA Cloudflare Pages release (docs/migration/p5-plan.md
-# §4.3). Six stages plus record: validate -> build -> admit -> deploy ->
-# smoke -> record. Unlike the pre-P5 GitHub Pages version, this workflow
+# §4.3). Stages plus record: validate -> build -> publish (admit, deploy,
+# smoke in one job since #602) -> record. Unlike the pre-P5 GitHub Pages version, this workflow
 # is normal-release only now — pages-rollback.yml (§4.4) no longer calls
 # it; rollback never rebuilds, it only re-points Cloudflare at an
 # already-deployed artifact, so there is nothing left here for it to
@@ -60,10 +60,10 @@ on:
         value: ${{ jobs.build.outputs.artifact_name }}
       cf_deployment_id:
         description: Cloudflare Pages deployment id, filtered on commit_hash
-        value: ${{ jobs.deploy.outputs.cf_deployment_id }}
+        value: ${{ jobs.publish.outputs.cf_deployment_id }}
       deployment_url:
         description: Per-deployment Cloudflare URL (not the alias), for a pre-alias smoke
-        value: ${{ jobs.deploy.outputs.deployment_url }}
+        value: ${{ jobs.publish.outputs.deployment_url }}
 
 permissions: {}
 
@@ -305,6 +305,18 @@ jobs:
       source_sha: ${{ steps.metadata.outputs.source_sha }}
       artifact_name: ${{ steps.metadata.outputs.artifact_name }}
     steps:
+      # #602: publish (below) is gated on develop and would otherwise just
+      # skip green after callers already promoted data to develop. Fail
+      # loudly here, in a job that holds no Cloudflare secrets (was admit's).
+      - name: Refuse non-develop refs
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/develop" ]; then
+            echo "::error::pages-release deploys only from develop (got $REF); data may already be on develop, re-run from develop"
+            exit 1
+          fi
+
       - name: Checkout validated exact source SHA
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -396,26 +408,25 @@ jobs:
           path: apps/web/out
           retention-days: 14
 
-  admit:
+  # #602 (#570 PR-B): admit, deploy and smoke were three jobs, each paying a
+  # runner start, a checkout and setup-pnpm (~20-30 s each). They are one
+  # job now. The Cloudflare credentials still reach only the deploy and
+  # deployment-id steps (step env), never the freshness check or the smoke.
+  publish:
     needs: build
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
+    environment:
+      name: cloudflare-pages-deploy
     outputs:
       deployable: ${{ steps.freshness.outputs.deployable }}
+      cf_deployment_id: ${{ steps.cf.outputs.cf_deployment_id }}
+      deployment_url: ${{ steps.cf.outputs.deployment_url }}
+      deployed: ${{ steps.done.outputs.deployed }}
     steps:
-      # deploy below is gated on develop and would otherwise just skip green,
-      # after callers already promoted data to develop. Fail loudly here,
-      # in a job that holds no Cloudflare secrets.
-      - name: Refuse non-develop refs
-        env:
-          REF: ${{ github.ref }}
-        run: |
-          if [ "$REF" != "refs/heads/develop" ]; then
-            echo "::error::pages-release deploys only from develop (got $REF); data may already be on develop, re-run from develop"
-            exit 1
-          fi
       - name: Checkout exact release source with branch history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -447,36 +458,19 @@ jobs:
             echo "::notice::skipping stale Pages artifact; newer admit-set content exists at $tip"
           fi
 
-  deploy:
-    needs: [build, admit]
-    if: needs.admit.outputs.deployable == 'true' && github.ref == 'refs/heads/develop'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    environment:
-      name: cloudflare-pages-deploy
-    outputs:
-      cf_deployment_id: ${{ steps.cf.outputs.cf_deployment_id }}
-      deployment_url: ${{ steps.cf.outputs.deployment_url }}
-    steps:
-      - name: Checkout release scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          # #570: a depth-1 fetch took 21-30 s on the runner, a full one 5-6 s (probe).
-          fetch-depth: 0
-
       - name: Setup pnpm
+        if: steps.freshness.outputs.deployable == 'true'
         uses: ./.github/actions/setup-pnpm
 
       - name: Download the validated artifact
+        if: steps.freshness.outputs.deployable == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ${{ needs.build.outputs.artifact_name }}
           path: ${{ runner.temp }}/cf-pages
 
       - name: Assert marker matches the requested SHA
+        if: steps.freshness.outputs.deployable == 'true'
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           ARTIFACT_DIR: ${{ runner.temp }}/cf-pages
@@ -486,17 +480,17 @@ jobs:
           test "$marker_sha" = "$SOURCE_SHA"
 
       - name: Deploy to Cloudflare Pages
+        if: steps.freshness.outputs.deployable == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           ARTIFACT_DIR: ${{ runner.temp }}/cf-pages
         # L3 of the P5 tier-A review: the workspace's own lockfile-pinned
-        # wrangler (apps/api/package.json: "wrangler": "^4.147.0",
-        # installed by Setup pnpm above), not `npx --yes wrangler@...`,
-        # whose transitive dependencies would otherwise resolve outside
-        # the lockfile at deploy time with the account-wide Cloudflare
-        # token already in env.
+        # wrangler (apps/api/package.json, installed by Setup pnpm above),
+        # not `npx --yes wrangler@...`, whose transitive dependencies would
+        # otherwise resolve outside the lockfile at deploy time with the
+        # account-wide Cloudflare token already in env.
         run: |
           set -euo pipefail
           pnpm --filter @paperpilot/api exec wrangler pages deploy "$ARTIFACT_DIR" \
@@ -507,52 +501,29 @@ jobs:
 
       - name: Resolve the Cloudflare deployment id
         id: cf
+        if: steps.freshness.outputs.deployable == 'true'
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_PROJECT: ${{ env.CF_PAGES_PROJECT }}
           SOURCE_SHA: ${{ inputs.source_sha }}
         # (verify) GET /accounts/{id}/pages/projects/{project}/deployments?env=production
-        # response shape, per p5-plan.md §2 A4. No shell redirect to
-        # $GITHUB_OUTPUT: cli.ts's cf-deployment-id subcommand already
-        # appends `cf_deployment_id=...` / `deployment_url=...` to
-        # $GITHUB_OUTPUT itself (it is a normal env var the runner sets
-        # for every step).
+        # response shape, per p5-plan.md §2 A4. cli.ts's cf-deployment-id
+        # subcommand appends `cf_deployment_id=...` / `deployment_url=...`
+        # to $GITHUB_OUTPUT itself.
         run: pnpm exec tsx apps/pipeline/src/release/cli.ts cf-deployment-id
 
-  smoke:
-    needs: [build, admit, deploy]
-    if: needs.admit.outputs.deployable == 'true' && needs.deploy.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout release scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          # #570: a depth-1 fetch took 21-30 s on the runner, a full one 5-6 s (probe).
-          fetch-depth: 0
-
-      - name: Setup pnpm
-        uses: ./.github/actions/setup-pnpm
-
-      - name: Download the validated artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: ${{ needs.build.outputs.artifact_name }}
-          path: ${{ runner.temp }}/cf-pages
-
       - name: Smoke the per-deployment URL first
+        if: steps.freshness.outputs.deployable == 'true'
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
-          DEPLOYMENT_URL: ${{ needs.deploy.outputs.deployment_url }}
+          DEPLOYMENT_URL: ${{ steps.cf.outputs.deployment_url }}
         run: |
           set -euo pipefail
           [[ -z "$DEPLOYMENT_URL" ]] || pnpm exec tsx apps/pipeline/src/release/cli.ts validate smoke "$DEPLOYMENT_URL" "$SOURCE_SHA"
 
       - name: Smoke exact deployed SHA on the production alias
+        if: steps.freshness.outputs.deployable == 'true'
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           ARTIFACT_DIR: ${{ runner.temp }}/cf-pages
@@ -564,12 +535,20 @@ jobs:
             --expect-404 /__pp_smoke_missing__/ \
             --expect-redirect /iclr-2026/lineage.html=/iclr-2026/lineage/
 
+      - name: Mark deployed and smoked
+        # Reached only when every step above succeeded; `record` keys on it,
+        # so a green publish that skipped the deploy (stale) is never recorded.
+        id: done
+        if: steps.freshness.outputs.deployable == 'true'
+        run: echo "deployed=true" >> "$GITHUB_OUTPUT"
+
   record:
-    needs: [build, deploy, smoke, full-validation]
+    needs: [build, publish, full-validation]
     # !cancelled() so a skipped full-validation (not attested) does not skip
-    # record; smoke must have succeeded and full-validation must be green or
-    # skipped. A red full-validation leaves the release unrecorded.
-    if: ${{ !cancelled() && needs.smoke.result == 'success' && (needs.full-validation.result == 'success' || needs.full-validation.result == 'skipped') }}
+    # record; publish must have deployed AND smoked (deployed == 'true') and
+    # full-validation must be green or skipped. A red full-validation leaves
+    # the release unrecorded.
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.deployed == 'true' && (needs.full-validation.result == 'success' || needs.full-validation.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -596,5 +575,5 @@ jobs:
           RELEASE_KIND: ${{ inputs.release_kind }}
           REQUEST_ID: ${{ inputs.request_id }}
           ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
-          CF_DEPLOYMENT_ID: ${{ needs.deploy.outputs.cf_deployment_id }}
+          CF_DEPLOYMENT_ID: ${{ needs.publish.outputs.cf_deployment_id }}
         run: pnpm exec tsx apps/pipeline/src/release/cli.ts gh-record

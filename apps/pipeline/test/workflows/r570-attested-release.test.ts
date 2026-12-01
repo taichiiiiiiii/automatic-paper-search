@@ -93,12 +93,12 @@ describe("attested release (#570)", () => {
   });
 
   it("nothing on the deploy path waits for full-validation, but record does", () => {
-    for (const job of ["build", "admit", "deploy", "smoke"]) {
+    for (const job of ["build", "publish"]) {
       expect(needsOf(job), job).not.toContain("full-validation");
     }
     expect(needsOf("record")).toContain("full-validation");
     expect(String(doc.jobs.record.if)).toBe(
-      "${{ !cancelled() && needs.smoke.result == 'success' && (needs.full-validation.result == 'success' || needs.full-validation.result == 'skipped') }}",
+      "${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.deployed == 'true' && (needs.full-validation.result == 'success' || needs.full-validation.result == 'skipped') }}",
     );
   });
 

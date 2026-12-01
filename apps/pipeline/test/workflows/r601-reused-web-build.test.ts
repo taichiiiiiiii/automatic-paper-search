@@ -48,7 +48,7 @@ describe("reused web build (#601)", () => {
     );
     // checkout -> name check -> download -> verify -> marker -> validate local
     const i = (n: string) => order.indexOf(n);
-    expect(i("Checkout validated exact source SHA")).toBe(0);
+    expect(i("Checkout validated exact source SHA")).toBeLessThan(i(reuseSteps[0] as string));
     expect(i(reuseSteps[0] as string)).toBeLessThan(i(reuseSteps[1] as string));
     expect(i(reuseSteps[1] as string)).toBeLessThan(i(reuseSteps[2] as string));
     expect(i(reuseSteps[2] as string)).toBeLessThan(i("Write deterministic deployment marker"));
