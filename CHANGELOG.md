@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 深さ 2 で公開済みのテーマの再依頼で depth-1 の前段を省く（#606）
+
+- `theme-on-demand.yml` の quick step に `--match-published` を足した。公開済みの `meta.depth` が 2 以上なら最初から depth 2（10 seeds・width 12）で作り、捨てられていた depth-1 の前段（run 46696570974 で 63 秒、46237172207 で 73 秒）を省く。新しい分野と depth 1 で公開済みのテーマは今までどおり depth-1 を quick 公開して upgrade する。公開ガード・公開基準は変えていない。前段の depth-1 が公開ガードを通る稀な場合も、公開済みが depth 2 なら depth 2 で作る（regen の R2-37 と同じ扱い）。
+
 ### Changed — データだけの変更は公開前の安全検査だけで公開し、全検査は公開後に（#603、#570 PR-C）
 
 - ユーザー決定（2026-12-02）: D1 = data-only 高速公開を採用、D2 = 公開後の全検査が落ちたら警告のみ、D3（付属ファイルを後で公開）は採らない。
