@@ -4,7 +4,16 @@
  * audit fixtures (copied, never the live files).
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { getRepoRoot } from "@paperpilot/core";
@@ -136,5 +145,51 @@ describe("checkDataOnlyRelease", () => {
     reformat(theme(UNAUDITED));
     g("add", "-A");
     expect(checkDataOnlyRelease({ repoRoot: repo, base, staged: true })).toEqual([]);
+  });
+});
+
+describe("checkDataOnlyRelease: git modes, file types and sizes (#603 review)", () => {
+  const dir = (slug: string) => join(repo, "data/published/themes", slug);
+  const expectRefused = (needle: string) => {
+    const problems = check();
+    expect(problems.length).toBe(1);
+    expect(problems[0]).toContain("not data-only");
+    expect(problems[0]).toContain(needle);
+  };
+
+  it("refuses a symlink in a theme directory (mode 120000)", () => {
+    symlinkSync("../../../../apps/x.ts", join(dir(UNAUDITED), "new-papers.json"));
+    commit();
+    expectRefused("120000");
+  });
+
+  it("refuses an executable file (mode 100755)", () => {
+    writeFileSync(join(dir(UNAUDITED), "code-links.json"), "{}\n");
+    chmodSync(join(dir(UNAUDITED), "code-links.json"), 0o755);
+    commit();
+    expectRefused("100755");
+  });
+
+  it("refuses a gitlink (mode 160000)", () => {
+    g(
+      "update-index",
+      "--add",
+      "--cacheinfo",
+      `160000,${base},data/published/themes/${UNAUDITED}/sub.json`,
+    );
+    g("commit", "-qm", "gitlink");
+    expectRefused("160000");
+  });
+
+  it("refuses a theme file above 20 MiB", () => {
+    writeFileSync(join(dir(UNAUDITED), "new-papers.json"), `"${"x".repeat(20 * 1024 * 1024)}"\n`);
+    commit();
+    expectRefused("bytes >");
+  });
+
+  it("refuses files a theme directory does not serve (not *.json / feed.xml)", () => {
+    writeFileSync(join(dir(UNAUDITED), "index.html"), "<script>alert(1)</script>\n");
+    commit();
+    expectRefused(`data/published/themes/${UNAUDITED}/index.html`);
   });
 });

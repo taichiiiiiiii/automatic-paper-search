@@ -18,6 +18,11 @@
  * only the data has to be checked before it is published; the full suite
  * runs after the deploy (PUB-70..72 in docs/migration/safety-contracts.md).
  *
+ * Every changed path must also be a regular non-executable file (git mode
+ * 100644: no symlink 120000, gitlink 160000 or executable 100755) of at most
+ * {@link DATA_ONLY_MAX_FILE_BYTES}, and a theme directory may only hold
+ * `*.json` files and `feed.xml`.
+ *
  * Every failure to establish the base (no record, API error, not an
  * ancestor) is "not data-only" (fail-closed).
  */
@@ -26,7 +31,15 @@ import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 const SLUG = "[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?";
-const THEME_DIR_FILE_RE = new RegExp(`^data/published/themes/${SLUG}/[A-Za-z0-9._-]+$`);
+// Only the files the site serves from a theme directory (copy-data.ts):
+// JSON side files and the feed. Anything else is not data-only.
+const THEME_DIR_FILE_RE = new RegExp(
+  `^data/published/themes/${SLUG}/(?:[A-Za-z0-9][A-Za-z0-9._-]*\\.json|feed\\.xml)$`,
+);
+/** Per-file size cap of a data-only change (the largest theme file is far below). */
+export const DATA_ONLY_MAX_FILE_BYTES = 20 * 1024 * 1024;
+const REGULAR_FILE_MODE = "100644";
+const ABSENT_MODE = "000000";
 export const DATA_ONLY_EXACT_PATHS: readonly string[] = [
   "data/published/themes/themes-manifest.json",
   "data/published/themes/_quality.json",
@@ -57,6 +70,91 @@ export function classifyDataOnly(paths: readonly string[]): DataOnlyVerdict {
   };
 }
 
+/** One line of `git diff --raw --no-abbrev --no-renames`. */
+export interface RawDiffEntry {
+  srcMode: string;
+  dstMode: string;
+  dstBlob: string;
+  status: string;
+  path: string;
+}
+
+const RAW_LINE_RE = /^:([0-7]{6}) ([0-7]{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([A-Z])[0-9]*\t(.+)$/;
+
+/** Parse `git diff --raw --no-abbrev --no-renames` output; null when any line does not parse. */
+export function parseRawDiff(text: string): RawDiffEntry[] | null {
+  const out: RawDiffEntry[] = [];
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    const m = RAW_LINE_RE.exec(line);
+    if (!m) return null;
+    out.push({
+      srcMode: m[1] as string,
+      dstMode: m[2] as string,
+      dstBlob: m[4] as string,
+      status: m[5] as string,
+      path: m[6] as string,
+    });
+  }
+  return out;
+}
+
+/**
+ * Classify a raw diff: the path rule of {@link classifyDataOnly}, plus every
+ * side of every change must be a regular 100644 file (a deletion has mode
+ * 000000 on the new side) and every new blob at most
+ * {@link DATA_ONLY_MAX_FILE_BYTES}. `sizeOf` returns the blob size or null
+ * when it cannot be read (= not data-only).
+ */
+export function classifyDataOnlyRaw(
+  entries: readonly RawDiffEntry[],
+  sizeOf: (blob: string) => number | null,
+): DataOnlyVerdict {
+  const base = classifyDataOnly(entries.map((e) => e.path));
+  const offending = [...base.offending];
+  for (const e of entries) {
+    const deleted = e.status === "D";
+    const srcOk =
+      e.srcMode === REGULAR_FILE_MODE || (e.status === "A" && e.srcMode === ABSENT_MODE);
+    const dstOk = e.dstMode === REGULAR_FILE_MODE || (deleted && e.dstMode === ABSENT_MODE);
+    if (!srcOk || !dstOk) {
+      offending.push(`${e.path} (mode ${e.srcMode} -> ${e.dstMode}; only 100644 files)`);
+      continue;
+    }
+    if (!deleted) {
+      const size = sizeOf(e.dstBlob);
+      if (size === null) offending.push(`${e.path} (size unknown)`);
+      else if (size > DATA_ONLY_MAX_FILE_BYTES) {
+        offending.push(`${e.path} (${size} bytes > ${DATA_ONLY_MAX_FILE_BYTES})`);
+      }
+    }
+  }
+  return {
+    dataOnly: base.changed.length > 0 && offending.length === 0,
+    offending: offending.slice(0, 20),
+    changed: base.changed,
+  };
+}
+
+/**
+ * Run the raw diff with `runGit` (args -> stdout, or null on a non-zero
+ * exit) and classify it. `diffArgs` are the revision arguments, e.g.
+ * `["--cached", base]` or `[base, "HEAD"]`. Any git failure is not data-only.
+ */
+export function gitDataOnlyVerdict(
+  runGit: (args: string[]) => string | null,
+  diffArgs: readonly string[],
+): DataOnlyVerdict {
+  const raw = runGit(["diff", "--raw", "--no-abbrev", "--no-renames", ...diffArgs]);
+  const entries = raw === null ? null : parseRawDiff(raw);
+  if (entries === null) return { dataOnly: false, offending: ["(git diff failed)"], changed: [] };
+  return classifyDataOnlyRaw(entries, (blob) => {
+    const out = runGit(["cat-file", "-s", blob]);
+    const n = out === null ? Number.NaN : Number(out.trim());
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  });
+}
+
 /** Theme slugs whose directory the change touches. */
 export function changedThemeSlugs(paths: readonly string[]): string[] {
   const slugs = new Set<string>();
@@ -75,7 +173,23 @@ export const DATA_ONLY_TEST_PACKAGES: readonly string[] = [
   "apps/web",
   "apps/pipeline",
 ];
-const DATA_TEST_RE = /layoutFor\(|data\/published|OUT_DIR|PUBLIC_DIR/;
+/** Header tag for a test that reads the built site in a way the patterns below miss. */
+export const READS_BUILT_SITE_TAG = "@reads-built-site";
+// A test is a data test when it reads the published layout, or the built
+// site: apps/web/out or apps/web/public, however the path is spelled
+// (`OUT_DIR`, `join(TEST_DIR, "..", "..", "out")`, `resolve(WEB, 'public')`,
+// "apps/web/out/...", or the explicit header tag).
+const DATA_TEST_RE = new RegExp(
+  [
+    "layoutFor\\(",
+    "data/published",
+    "OUT_DIR",
+    "PUBLIC_DIR",
+    "apps/web/(?:out|public)\\b",
+    "\\b(?:join|resolve)\\([^)]*[\"'`](?:out|public)[\"'`]",
+    READS_BUILT_SITE_TAG,
+  ].join("|"),
+);
 const SKIP_DIRS = new Set(["system", "workflows", "dataMove", "fixtures", "node_modules"]);
 
 function walkTests(dir: string, base: string, out: string[]): void {
@@ -98,7 +212,8 @@ function walkTests(dir: string, base: string, out: string[]): void {
 /**
  * The tests that read the published data or the built site: every test
  * file under `<package>/test` (not system/workflow/data-move tests) whose
- * source mentions the published layout or the build output. Selected
+ * source mentions the published layout or the build output (`out/`,
+ * `public/`, or the `@reads-built-site` header tag). Selected
  * mechanically on the promoted tree, so a new data test is picked up
  * without editing a list.
  */
@@ -125,9 +240,50 @@ export interface KnownGoodDeps {
   ) => Promise<{ status: number; json(): Promise<unknown> }>;
 }
 
+/** The only actor that writes release records (`gh-record` with the workflow's GITHUB_TOKEN). */
+export const KNOWN_GOOD_CREATOR = "github-actions[bot]";
+const KNOWN_GOOD_ENVIRONMENT = "cloudflare-pages-production";
+const CF_DEPLOYMENT_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+
+/**
+ * True when a listed deployment has exactly the shape `gh-record`
+ * (`github/deploymentRecord.ts`) writes: created by the Actions bot, in the
+ * production environment, `ref`/`sha` = `payload.source_sha`, a Cloudflare
+ * deployment id, `release_kind` normal (artifact `cf-pages-<sha>`) or
+ * rollback (no artifact, or that same name). Anything else -- a deployment made by a person,
+ * another app or token, another environment, a missing field -- is ignored,
+ * so a forged record cannot become the data-only base.
+ */
+export function isRecordedRelease(d: Record<string, unknown>): string | null {
+  const creator = d.creator as { login?: unknown } | null | undefined;
+  if (creator?.login !== KNOWN_GOOD_CREATOR) return null;
+  if (d.environment !== KNOWN_GOOD_ENVIRONMENT) return null;
+  if (d.production_environment !== true) return null;
+  const payload = d.payload as Record<string, unknown> | null | undefined;
+  if (!payload || typeof payload !== "object") return null;
+  const sha = payload.source_sha;
+  if (typeof sha !== "string" || !SHA_RE.test(sha)) return null;
+  if (d.sha !== sha) return null;
+  if (typeof payload.cf_deployment_id !== "string") return null;
+  if (!CF_DEPLOYMENT_ID_RE.test(payload.cf_deployment_id)) return null;
+  const rid = payload.request_id;
+  if (rid !== null && (typeof rid !== "string" || !REQUEST_ID_RE.test(rid))) return null;
+  if (payload.release_kind === "normal") {
+    if (payload.artifact_name !== `cf-pages-${sha}`) return null;
+  } else if (payload.release_kind === "rollback") {
+    // pages-rollback.yml passes no ARTIFACT_NAME (null); allow the same name if one is set.
+    if (payload.artifact_name !== null && payload.artifact_name !== `cf-pages-${sha}`) return null;
+  } else {
+    return null;
+  }
+  return sha;
+}
+
 /**
  * The source SHA of the newest success deployment in
- * `cloudflare-pages-production` (what `gh-record` writes), or null.
+ * `cloudflare-pages-production` recorded by `gh-record` (see
+ * {@link isRecordedRelease}), or null.
  */
 export async function latestKnownGoodSha(deps: KnownGoodDeps): Promise<string | null> {
   const headers = {
@@ -137,23 +293,26 @@ export async function latestKnownGoodSha(deps: KnownGoodDeps): Promise<string | 
   };
   const api = `https://api.github.com/repos/${deps.repository}`;
   const listed = await deps.fetchImpl(
-    `${api}/deployments?environment=cloudflare-pages-production&per_page=10`,
+    `${api}/deployments?environment=${KNOWN_GOOD_ENVIRONMENT}&per_page=30`,
     { headers },
   );
   if (listed.status !== 200) return null;
   const deployments = await listed.json();
   if (!Array.isArray(deployments)) return null;
   for (const d of deployments as Array<Record<string, unknown>>) {
+    if (!d || typeof d !== "object") continue;
     const id = d.id;
     if (typeof id !== "number") continue;
+    const sha = isRecordedRelease(d);
+    if (sha === null) continue; // not a release record (forged or foreign)
     const st = await deps.fetchImpl(`${api}/deployments/${id}/statuses?per_page=1`, { headers });
     if (st.status !== 200) return null;
     const statuses = await st.json();
-    const state = Array.isArray(statuses) ? (statuses[0] as { state?: unknown })?.state : null;
-    if (state !== "success") continue;
-    const payload = d.payload as { source_sha?: unknown } | undefined;
-    const sha = typeof payload?.source_sha === "string" ? payload.source_sha : d.sha;
-    return typeof sha === "string" && SHA_RE.test(sha) ? sha : null;
+    const latest = Array.isArray(statuses) ? (statuses[0] as Record<string, unknown>) : null;
+    if (latest?.state !== "success") continue;
+    const by = latest.creator as { login?: unknown } | null | undefined;
+    if (by?.login !== KNOWN_GOOD_CREATOR) continue;
+    return sha;
   }
   return null;
 }

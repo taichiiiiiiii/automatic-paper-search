@@ -6,7 +6,8 @@
  *   tsx apps/pipeline/src/release/dataOnlyCheckCli.ts --base <known-good-sha> [--staged]
  *
  * Fails (exit 1, `::error::`) unless:
- *  - the diff from the base is data-only (`dataOnly.ts`) and the base is an
+ *  - the diff from the base is data-only (`dataOnly.ts`: theme paths only,
+ *    regular 100644 files, each at most 20 MiB) and the base is an
  *    ancestor of HEAD;
  *  - every changed theme `lineage.json` passes the public lineage contract
  *    (`validateLineageArtifact`, kind theme) and the publish guard against
@@ -33,7 +34,7 @@ import {
   regressionRefusal,
 } from "../lineage/theme/publishGuard.js";
 import { isMain } from "../shared/cli/isMain.js";
-import { changedThemeSlugs, classifyDataOnly } from "./dataOnly.js";
+import { changedThemeSlugs, gitDataOnlyVerdict } from "./dataOnly.js";
 
 const SHA_RE = /^[0-9a-f]{40}$/;
 
@@ -57,14 +58,16 @@ export function checkDataOnlyRelease(opts: DataOnlyCheckOptions): string[] {
   if (git(repoRoot, ["merge-base", "--is-ancestor", base, "HEAD"]).code !== 0) {
     return [`base ${base} is not an ancestor of HEAD`];
   }
-  const diffArgs = staged
-    ? ["diff", "--cached", "--name-only", "--no-renames", base]
-    : ["diff", "--name-only", "--no-renames", base, "HEAD"];
-  const diff = git(repoRoot, diffArgs);
-  if (diff.code !== 0) return [`git ${diffArgs.join(" ")} failed`];
-  const verdict = classifyDataOnly(diff.out.toString("utf-8").split("\n"));
+  // Paths, git modes (regular 100644 files only) and blob sizes.
+  const verdict = gitDataOnlyVerdict(
+    (args) => {
+      const r = git(repoRoot, args);
+      return r.code === 0 ? r.out.toString("utf-8") : null;
+    },
+    staged ? ["--cached", base] : [base, "HEAD"],
+  );
   if (!verdict.dataOnly) {
-    return verdict.changed.length === 0
+    return verdict.changed.length === 0 && verdict.offending.length === 0
       ? ["nothing changed since the base"]
       : [`not data-only; outside the data-only set: ${verdict.offending.join(", ")}`];
   }
