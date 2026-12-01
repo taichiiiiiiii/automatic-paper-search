@@ -186,6 +186,33 @@ export interface S2CitationStats {
   forbidden: number;
 }
 
+/** #612: what each 429 looked like, to tell "S2 sheds load" from "our
+ * real spacing is tighter than the pacer interval". Only numbers: never a
+ * header value, URL or key. */
+export interface S2RateLimitTelemetry {
+  /** 429 answers seen by {@link S2CitationSource} (same as `rateLimited`). */
+  count: number;
+  /** 429 answers that carried a `Retry-After` header (parseable or not). */
+  retryAfterPresent: number;
+  /** Largest parseable `Retry-After`, seconds; `null` when none parsed. */
+  retryAfterMaxS: number | null;
+  /** Real ms between the previous S2 send on the shared pacer and the send
+   * that got a 429 (none for a 429 on the run's first send). */
+  gapsBefore429Ms: number[];
+}
+
+/** `Retry-After` as seconds: delta-seconds or an HTTP date (relative to
+ * `nowMs`). `null` when unparseable. */
+function retryAfterSeconds(raw: string, nowMs: number): number | null {
+  const t = raw.trim();
+  if (/^\d+(\.\d+)?$/.test(t)) return Number(t);
+  // Only the RFC 9110 IMF-fixdate form: `Date.parse` alone accepts loose
+  // strings such as "-1" or "120 seconds" as unrelated dates.
+  if (!/^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(t)) return null;
+  const at = Date.parse(t);
+  return Number.isNaN(at) ? null : Math.max(0, (at - nowMs) / 1000);
+}
+
 type PaperLike = Record<string, unknown>;
 
 /** The paper inside one `/references` (`citedPaper`) or `/citations`
@@ -384,6 +411,13 @@ export class S2CitationSource {
   private readonly memo = new Map<string, RawRef[] | null>();
   private readonly interval: number;
   private lastRequestAt: number | null = null;
+  /** #612: 429 telemetry (see {@link S2RateLimitTelemetry}). */
+  readonly rateLimitTelemetry: S2RateLimitTelemetry = {
+    count: 0,
+    retryAfterPresent: 0,
+    retryAfterMaxS: null,
+    gapsBefore429Ms: [],
+  };
   /** R2-69 circuit breaker state. */
   private consecutiveGiveUps = 0;
   private breakerOpenUntil: number | null = null;
@@ -789,12 +823,58 @@ export class S2CitationSource {
    * `interval`). Public so other S2 callers (#560 abstract fallback) share
    * this one pacer instead of racing it. */
   async pace(): Promise<void> {
+    await this.paceGap();
+  }
+
+  /** {@link pace}, resolving to the real ms since the previous send on this
+   * pacer, read after the wait (`null` for the first send), so concurrent
+   * callers that slipped through show a short gap (#612 telemetry). */
+  private async paceGap(): Promise<number | null> {
     const clock = this.deps.monotonicNow ?? Date.now;
     if (this.lastRequestAt !== null) {
       const wait = this.lastRequestAt + this.interval - clock();
       if (wait > 0) await this.deps.sleep(wait);
     }
-    this.lastRequestAt = clock();
+    const at = clock();
+    const gap = this.lastRequestAt === null ? null : at - this.lastRequestAt;
+    this.lastRequestAt = at;
+    return gap;
+  }
+
+  /** #612: record one 429 (header presence/seconds and the gap before it). */
+  private note429(resp: HttpResponseLike, gapMs: number | null): void {
+    const t = this.rateLimitTelemetry;
+    t.count += 1;
+    if (gapMs !== null) t.gapsBefore429Ms.push(gapMs);
+    const raw = resp.headers?.get("retry-after") ?? null;
+    if (raw === null) return;
+    t.retryAfterPresent += 1;
+    const secs = retryAfterSeconds(raw, this.now().getTime());
+    if (secs !== null && (t.retryAfterMaxS === null || secs > t.retryAfterMaxS)) {
+      t.retryAfterMaxS = secs;
+    }
+  }
+
+  /** #612: one summary line, e.g. `s2 429 telemetry: count=34
+   * retry_after_present=0 retry_after_max_s=- gap_before_429_ms_min/median=1250/1251`.
+   * Numbers only (no header value, URL or key). */
+  rateLimitTelemetryLine(): string {
+    const t = this.rateLimitTelemetry;
+    const gaps = [...t.gapsBefore429Ms].sort((a, b) => a - b);
+    let gapTxt = "-/-";
+    if (gaps.length > 0) {
+      const mid = Math.floor(gaps.length / 2);
+      const median =
+        gaps.length % 2 === 1
+          ? (gaps[mid] as number)
+          : ((gaps[mid - 1] as number) + (gaps[mid] as number)) / 2;
+      gapTxt = `${Math.round(gaps[0] as number)}/${Math.round(median)}`;
+    }
+    const maxS = t.retryAfterMaxS === null ? "-" : String(Math.round(t.retryAfterMaxS * 100) / 100);
+    return (
+      `s2 429 telemetry: count=${t.count} retry_after_present=${t.retryAfterPresent} ` +
+      `retry_after_max_s=${maxS} gap_before_429_ms_min/median=${gapTxt}`
+    );
   }
 
   /** GET with pacing and 429/5xx backoff. `null` = 404/400 (no such
@@ -821,7 +901,7 @@ export class S2CitationSource {
     while (n429 < max429 && nOther < MAX_ATTEMPTS && (keyed || n429 + nOther < MAX_ATTEMPTS)) {
       if (made > 0) this.stats.retries += 1;
       made += 1;
-      await this.pace();
+      const gapMs = await this.paceGap();
       this.stats.requests += 1;
       let resp: HttpResponseLike;
       try {
@@ -853,7 +933,10 @@ export class S2CitationSource {
         return null;
       }
       if (resp.status === 429 || resp.status >= 500) {
-        if (resp.status === 429) this.stats.rateLimited += 1;
+        if (resp.status === 429) {
+          this.stats.rateLimited += 1;
+          this.note429(resp, gapMs);
+        }
         lastStatus = String(resp.status);
         const hint = resp.status === 429 ? rateLimitHintMs(resp.headers) : null;
         let backoff: number;

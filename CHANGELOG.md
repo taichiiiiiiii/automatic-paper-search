@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — S2 の 429 の様子を run の summary に 1 行で出す（#612、#570 調査）
+
+- 鍵ありでも S2 への要求の約半分が 429（34/61、91/169、7/14）なので、原因（S2 側の負荷か、実際の送信間隔が 1.25 秒より詰まっているか）を確かめるため、`s2 citations summary` の直後に `s2 429 telemetry: count=… retry_after_present=… retry_after_max_s=… gap_before_429_ms_min/median=…` を出す（theme の build と会議の edition lineage）。間隔は共有 pacer の前回送信からの実測。
+- 待機時間・再試行回数・送信間隔は変えない。出すのは数値だけで、鍵・ヘッダの値・URL は出さない。`/paper/batch`（引用数・要旨の補完）の 429 は数に入らない（`requestWithRetry` 経由のため。間隔の計測には含まれる）。
+
 ### Changed — データだけの変更は公開前の安全検査だけで公開し、全検査は公開後に（#603、#570 PR-C）
 
 - ユーザー決定（2026-12-02）: D1 = data-only 高速公開を採用、D2 = 公開後の全検査が落ちたら警告のみ、D3（付属ファイルを後で公開）は採らない。

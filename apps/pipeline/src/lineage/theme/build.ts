@@ -914,6 +914,7 @@ export async function buildThemeLineage(
     s2Source.flush();
     const st = s2Relations.stats;
     logger.info?.(s2Source.summary());
+    logger.info?.(s2Source.rateLimitTelemetryLine());
     const forbidden = s2Source.forbiddenWarning();
     if (forbidden !== null) logger.warn(forbidden);
     logger.info?.(
