@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 公開の admit・deploy・smoke を 1 つのジョブに（#602、#570 PR-B）
+
+- `pages-release.yml` の 3 ジョブを `publish` 1 つにまとめ、ジョブの起動・checkout・setup の重複（約 35 秒）を減らした。検査の順序と中身は同じ（鮮度確認 → marker → deploy → deployment id → smoke 2 つ）。Cloudflare の秘密は deploy と id の step だけ。`record` は deploy と smoke まで通ったときだけ。develop 以外の ref は build の最初で失敗させる。
+- ジョブ単位の `concurrency`（`queue: max`）は受け付けられることを試したが、本番の group は rollback と共有なので workflow 単位のまま。
+
 ### Changed — 公開で web を 1 回だけ作る（#601、#570 PR-A）
 
 - theme-on-demand の promote が検証した木で作った `apps/web/out` を artifact にし、release の build ジョブは作り直さずに使う。使う前に、別ジョブ（読み取り権限だけ、exact SHA の checkout）で commit・木の一致と、配信するデータが git とバイト一致することを確かめる（`verify-web-artifact`）。公開後の `full-validation` は独立に作り直したビルドと比べる（`compare-rebuild`）。

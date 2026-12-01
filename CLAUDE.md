@@ -426,16 +426,17 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 ## 公開（Cloudflare Pages）とロールバック
 
-`pages-release.yml`（group `paperpilot-pages-production`、`cancel-in-progress: false`）は 6 段 + 記録。
+`pages-release.yml`（group `paperpilot-pages-production`、`cancel-in-progress: false`）は 3 段 + 記録（#602 で 6 段から）。
 
 1. **validate** — SHA・`release_kind`（`normal` のみ）・request_id を検査 → exact SHA を checkout → Biome・typecheck・web build・全テスト → `release/cli.ts no-skip-gate`（skip が 1 件でもあれば失敗）→ `auditThemeSeedsCli`・`auditLineageQualityCli`・`searchIndexCli --check`。
    - **attested（#570）**: theme-on-demand が promote の `validated_tree`（promote が検証した commit の木の ID）を `attested_tree` で渡し、呼び出し元が theme-on-demand で、かつ exact SHA の checkout の木と一致するときだけ、Biome・typecheck・web build・全テスト・no-skip を飛ばす（監査 3 つは流す）。飛ばした 5 つは `full-validation` ジョブが同じコマンドで deploy と並列に流す（deploy は待たない）。木が違う・呼び出し元が違うときは全部 validate で流す。
 2. **build** — `pnpm --filter @paperpilot/web build` → `release/cli.ts marker apps/web/out` → `validate local $SHA apps/web/out` → artifact `cf-pages-$SHA`
    - **web build の使い回し（#601）**: attested のときは build せず、promote が検証した木で作った `apps/web/out`（artifact `promote-web-<run>-<attempt>`、`attested_web_artifact`）を取り込み、`release/cli.ts verify-web-artifact` で stamp の commit・木と、配信するデータのバイトが exact SHA の checkout と同じことを確かめる。`full-validation` は独立に作り直したビルドと `compare-rebuild` で比べる。
-3. **admit** — SHA が `origin/develop` の祖先で、公開対象のパスが tip と同じときだけ `deployable=true`（古いリリースを出さない）。このパス集合は `pages.yml` の paths に含まれていること（契約テスト）
-4. **deploy** — environment `cloudflare-pages-deploy`、develop のみ。marker を確かめ、`wrangler pages deploy … --commit-hash=$SHA` → `release/cli.ts cf-deployment-id`（commit_hash で絞る。wrangler の出力を読まない）
-5. **smoke** — secret なし。`release/cli.ts validate smoke "$PUBLIC_ORIGIN" "$SHA" --wait-marker … --expect-bytes …`（デプロイ固有 URL も先に smoke できる）
-6. **record** — smoke と（attested のとき）`full-validation` が成功したときだけ。`release/cli.ts gh-record` が `cloudflare-pages-production` に GitHub Deployment と success status を書く（payload に `source_sha`・`cf_deployment_id` など）
+3. **publish**（#602 で admit・deploy・smoke を 1 ジョブに）— environment `cloudflare-pages-deploy`、develop のみ（develop 以外の ref は build の最初の step で失敗させる）。
+   - 鮮度確認（旧 admit）: SHA が `origin/develop` の祖先で、公開対象のパスが tip と同じときだけ `deployable=true`（古いリリースを出さない）。このパス集合は `pages.yml` の paths に含まれていること（契約テスト）。以降の step はすべて `deployable` のときだけ。
+   - deploy: marker を確かめ、`wrangler pages deploy … --commit-hash=$SHA` → `release/cli.ts cf-deployment-id`（commit_hash で絞る。wrangler の出力を読まない）。Cloudflare の秘密はこの 2 step の env だけ。
+   - smoke: `release/cli.ts validate smoke` をデプロイ固有 URL、続けて `"$PUBLIC_ORIGIN"`（`--wait-marker … --expect-bytes …`）。最後に `deployed=true` を出す。
+4. **record** — publish が `deployed=true`（deploy と smoke まで通った）で、（attested のとき）`full-validation` が成功したときだけ。`release/cli.ts gh-record` が `cloudflare-pages-production` に GitHub Deployment と success status を書く（payload に `source_sha`・`cf_deployment_id` など）
 
 smoke が失敗すると、壊れたデプロイが記録なしで残る。attested の `full-validation` が deploy のあとに赤になったときも同じで、サイトは出たまま run が赤になり、`upgrade`・`prod-e2e` は走らない（運用者は原因を見て、直すか、失敗した job の再実行か `pages-rollback.yml`）。運用者はすぐ `pages-rollback.yml` で最後に記録された SHA に戻す（自動ロールバックはしない）。
 
