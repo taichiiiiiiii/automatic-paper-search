@@ -8,7 +8,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ### Changed — 公開で web を 1 回だけ作る（#601、#570 PR-A）
 
-- theme-on-demand の promote が検証した木で作った `apps/web/out` を artifact にし、release の build ジョブは作り直さずに使う。使う前に、別ジョブ（読み取り権限だけ、exact SHA の checkout）で commit・木の一致と、配信するデータが git とバイト一致することを確かめる（`verify-web-artifact`）。公開後の `full-validation` は独立に作り直したビルドと比べる（`compare-rebuild`）。
+- theme-on-demand の promote が検証した木で作った `apps/web/out` を artifact にし、release の build ジョブは作り直さずに使う。使う前に、別ジョブ（読み取り権限だけ、exact SHA の checkout）で commit・木の一致と、配信するデータが git とバイト一致することを確かめる（`verify-web-artifact`）。artifact を取れないとき（upload 失敗、保持 3 日を過ぎた re-run）は git から build する。公開後の `full-validation` は独立に作り直したビルドと実際に配備した `cf-pages-<sha>` を比べる（`compare-rebuild`: ページとファイルの一覧とデータのバイト。HTML/JS のバイトは比べない）。
 - 見積もり: 公開までが約 25 秒短くなる。実測と 5 分目標の計画は `docs/design/54-fast-publish.md`。regen など他の呼び出し元は従来どおり。
 
 ### Changed — theme-feeds の OpenAlex 取得枠を run 全体 120 → 200 ページに（#599）
