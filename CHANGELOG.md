@@ -9,6 +9,9 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Changed — theme-feeds の OpenAlex 取得枠を run 全体 120 → 200 ページに（#599）
 
 - run 46329334287 で取得が上限 120 ちょうどで止まり、最後の vision-transformer が `pages=14 (truncated)` だった（#535 の再発）。1 テーマの上限 `--max-pages 20` は変えない。費用は 1 回最大 $0.02（鍵の日枠 $1 の 2%）。
+### Changed — 評価用の候補集めで OpenAlex の concepts を取らない（#558）
+
+- 評価用の道具 `collectRelevanceCandidates.ts` だけの変更。非推奨・凍結の concepts を works の `select` と `/concepts?search=` から外し、出力の候補と `openalex_search` から `concepts` キーごと消した（評価 CLI は #582 でキー無しを「データなし」と数える）。生成経路・公開データ・公開基準・関係判定は変わらない。
 
 ### Fixed — 公開版に引用の詳細が付くと失敗するテスト（#596）
 

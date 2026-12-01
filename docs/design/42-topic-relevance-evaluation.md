@@ -53,6 +53,8 @@
 | c 埋め込み | MiniLM-L6-v2 / bge-small-en-v1.5（q8, transformers.js） | 候補の題名+要旨と、次の各ベクトルとの cos 類似度: テーマ名、テーマ名+別名・topic 語（terms）、seed 重心、主題 seed 重心（subject）、subject+terms。閾値は 2 通り: 生の cos、テーマ内の z 値（プール内で平均を引き標準偏差で割る）。閾値は leave-one-theme-out で決めた（他の 3 テーマで最適な値を残り 1 テーマに当てる） |
 | e 組み合わせ | 規則と埋め込みの OR / AND、OpenAlex との AND など | 下の表のとおり |
 
+注（2026-11、#558）: OpenAlex の concepts は非推奨・凍結のため、2026-11 に集める側（`collectRelevanceCandidates.ts`）から外した。今の fixture の concept 行は外す前に集めた値。
+
 ## 結果（主要な行。全行は `evalRelevanceCli.ts` の出力）
 
 P/R/F1 は 4 テーマ合算（micro）の「テーマ内」に対する値。「公開済み 残る on/off」は、過去に公開されたノードのうち採用されるテーマ内の数とテーマ外の数。
