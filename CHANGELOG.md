@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — 高速公開（#570）マージ後の実測を design 54 に記録
+
+- PR-A（#607）・PR-C（#609）マージ後の再依頼 run 46696570974 で、依頼から公開まで 604 秒（generate 444・promote 87・fast-publish 60 秒）。design 54 の状態行と §3.3 を更新した。
+
 ### Changed — データだけの変更は公開前の安全検査だけで公開し、全検査は公開後に（#603、#570 PR-C）
 
 - ユーザー決定（2026-12-02）: D1 = data-only 高速公開を採用、D2 = 公開後の全検査が落ちたら警告のみ、D3（付属ファイルを後で公開）は採らない。
