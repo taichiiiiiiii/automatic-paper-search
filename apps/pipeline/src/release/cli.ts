@@ -40,13 +40,19 @@ import {
   rollbackDeployment,
 } from "./cloudflare/pagesApi.js";
 import { commitAndPush } from "./commitAndPush.js";
+import { latestKnownGoodSha } from "./dataOnly.js";
 import { createGitAdapter } from "./git/gitAdapter.js";
 import { type GhFetchFn, recordDeployment } from "./github/deploymentRecord.js";
 import { writeMarker } from "./marker.js";
 import { runNoSkipGate } from "./noSkipGate.js";
 import { packageCandidate } from "./packageCandidate.js";
 import { type PromotionKind, promote } from "./promote.js";
-import { createRealSpawn, createRefreshHook, createValidateHook } from "./promoteHooks.js";
+import {
+  createDataOnlyValidateHook,
+  createRealSpawn,
+  createRefreshHook,
+  createValidateHook,
+} from "./promoteHooks.js";
 import { smokeRemote, validateBundle, validateLocal } from "./validateRelease.js";
 import { compareRebuild, dropBuildManifest, verifyWebArtifact } from "./webArtifact.js";
 
@@ -76,8 +82,15 @@ function positiveIntEnv(name: string): number | undefined {
   return Number.parseInt(raw, 10);
 }
 
-function emitPromoteOutputs(sourceSha: string, changed: boolean, validatedTree = ""): void {
-  const text = `source_sha=${sourceSha}\nchanged=${changed}\nvalidated_tree=${validatedTree}\n`;
+function emitPromoteOutputs(
+  sourceSha: string,
+  changed: boolean,
+  validatedTree = "",
+  dataOnlyBase = "",
+): void {
+  const text =
+    `source_sha=${sourceSha}\nchanged=${changed}\nvalidated_tree=${validatedTree}\n` +
+    `data_only=${dataOnlyBase !== ""}\ndata_only_base=${dataOnlyBase}\n`;
   process.stdout.write(text);
   const outputFile = process.env.GITHUB_OUTPUT;
   if (outputFile) {
@@ -104,6 +117,10 @@ async function runPromote(args: string[]): Promise<void> {
   // itself keeps its throwing defaults for library callers that don't
   // pass hooks (docs/migration/p4-followups.md #3).
   const spawn = createRealSpawn();
+  const dataOnlyBase = process.env.PAPERPILOT_PROMOTE_DATA_ONLY_BASE ?? "";
+  if (dataOnlyBase !== "" && !SOURCE_SHA_RE.test(dataOnlyBase)) {
+    die("PAPERPILOT_PROMOTE_DATA_ONLY_BASE must be 40 lowercase hex");
+  }
   const result = await promote({
     kind: kind as PromotionKind,
     candidateDir,
@@ -120,8 +137,17 @@ async function runPromote(args: string[]): Promise<void> {
     validatePromotedTree: createValidateHook(spawn),
     // #601: optional; theme-on-demand sets it to reuse the validated web build.
     exportWebOutDir: process.env.PAPERPILOT_PROMOTE_WEB_OUT || undefined,
+    // #603: the last known-good release; data-only changes against it run
+    // the data-only table (the full suite runs after the deploy).
+    dataOnlyBase: dataOnlyBase || undefined,
+    validateDataOnly: dataOnlyBase ? createDataOnlyValidateHook(spawn, dataOnlyBase) : undefined,
   });
-  emitPromoteOutputs(result.sourceSha, result.changed, result.validatedTree);
+  emitPromoteOutputs(
+    result.sourceSha,
+    result.changed,
+    result.validatedTree,
+    result.dataOnlyBase ?? "",
+  );
 }
 
 /**
@@ -339,6 +365,7 @@ const MARKER_ENV = envSpec("marker", []);
 const NO_SKIP_GATE_ENV = envSpec("no-skip-gate", []);
 const VERIFY_WEB_ARTIFACT_ENV = envSpec("verify-web-artifact", []);
 const COMPARE_REBUILD_ENV = envSpec("compare-rebuild", []);
+const KNOWN_GOOD_ENV = envSpec("known-good", ["GITHUB_TOKEN", "GITHUB_REPOSITORY"]);
 const CF_DEPLOYMENT_ID_ENV = envSpec("cf-deployment-id", [
   "CF_ACCOUNT_ID",
   "CF_PROJECT",
@@ -373,6 +400,7 @@ export const ENV_SPECS: Readonly<Record<string, EnvSpec<string, string>>> = Obje
     GH_RECORD_ENV,
     VERIFY_WEB_ARTIFACT_ENV,
     COMPARE_REBUILD_ENV,
+    KNOWN_GOOD_ENV,
   ].map((spec) => [spec.subcommand, spec as EnvSpec<string, string>]),
 );
 
@@ -564,6 +592,31 @@ function runVerifyWebArtifact(args: string[]): void {
   );
 }
 
+/**
+ * #603: print (and append to $GITHUB_OUTPUT) `sha=<the newest known-good
+ * release>`. Never fails the step: any API problem prints a warning and an
+ * empty sha, which means "not data-only" (the full path).
+ */
+async function runKnownGood(): Promise<void> {
+  const token = KNOWN_GOOD_ENV.require("GITHUB_TOKEN");
+  const repository = KNOWN_GOOD_ENV.require("GITHUB_REPOSITORY");
+  let sha: string | null = null;
+  try {
+    sha = await latestKnownGoodSha({
+      token,
+      repository,
+      fetchImpl: async (url, init) => {
+        const r = await fetch(url, init);
+        return { status: r.status, json: () => r.json() };
+      },
+    });
+  } catch (e) {
+    console.log(`::warning::known-good lookup failed (${String(e)}); using the full validation`);
+  }
+  if (sha === null) console.log("::notice::no known-good release found; using the full validation");
+  emitKeyValueOutputs({ sha: sha ?? "" });
+}
+
 /** #601: after the deploy, an independent rebuild must match the deployed artifact. */
 function runCompareRebuild(args: string[]): void {
   if (args.length !== 2) die("usage: compare-rebuild <deployed-out-dir> <rebuilt-out-dir>");
@@ -618,9 +671,12 @@ async function main(): Promise<void> {
       case "compare-rebuild":
         runCompareRebuild(rest);
         break;
+      case "known-good":
+        await runKnownGood();
+        break;
       default:
         die(
-          "usage: cli.ts {promote|package|commit-push|validate|marker|cf-deployment-id|cf-rollback|cf-verify-deployment|gh-record|no-skip-gate|verify-web-artifact|compare-rebuild} ...\n" +
+          "usage: cli.ts {promote|package|commit-push|validate|marker|cf-deployment-id|cf-rollback|cf-verify-deployment|gh-record|no-skip-gate|verify-web-artifact|compare-rebuild|known-good} ...\n" +
             "  promote <themes|conference|test-only> <candidate-dir> <commit-message> <allowed-path>...\n" +
             "  package <candidate-dir> <included-path>...\n" +
             '  commit-push "<message>" <stage-path>...\n' +
@@ -634,7 +690,8 @@ async function main(): Promise<void> {
             "  gh-record\n" +
             "  no-skip-gate <vitest-json-report>...\n" +
             "  verify-web-artifact <out-dir> <source-sha> <tree>\n" +
-            "  compare-rebuild <deployed-out-dir> <rebuilt-out-dir>",
+            "  compare-rebuild <deployed-out-dir> <rebuilt-out-dir>\n" +
+            "  known-good",
         );
     }
   } catch (error) {

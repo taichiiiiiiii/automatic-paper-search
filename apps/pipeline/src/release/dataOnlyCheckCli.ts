@@ -1,0 +1,158 @@
+/**
+ * #603 (#570 PR-C): the reader-protecting checks of a data-only release,
+ * run on the tree that is about to be published (promote: the staged tree,
+ * `--staged`; release: the exact-SHA checkout).
+ *
+ *   tsx apps/pipeline/src/release/dataOnlyCheckCli.ts --base <known-good-sha> [--staged]
+ *
+ * Fails (exit 1, `::error::`) unless:
+ *  - the diff from the base is data-only (`dataOnly.ts`) and the base is an
+ *    ancestor of HEAD;
+ *  - every changed theme `lineage.json` passes the public lineage contract
+ *    (`validateLineageArtifact`, kind theme) and the publish guard against
+ *    the base's file (`publishGuard.ts`: never replace a published theme
+ *    with one the gate would block or with under half its nodes, never
+ *    invalidate an audit) -- the same checks the generator ran before it
+ *    wrote, repeated on the bytes that will be served;
+ *  - no theme is deleted, every changed JSON parses, `lineage-quality-v1.json`
+ *    passes its contract, and a changed `feed.xml` is non-empty.
+ * The schema agreement tests, audits, search-index check, web build and
+ * bundle validation run next to this in the data-only validate table.
+ */
+
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { auditFixtures, layoutFor, qualityPolicy } from "@paperpilot/core/layout";
+import { validateLineageArtifact, validateLineageQualityManifest } from "../lineage/contract/v1.js";
+import { resolveMinClassifiedRate } from "../lineage/theme/cli.js";
+import {
+  evaluateTheme,
+  loadGuardContext,
+  publishedTheme,
+  regressionRefusal,
+} from "../lineage/theme/publishGuard.js";
+import { isMain } from "../shared/cli/isMain.js";
+import { changedThemeSlugs, classifyDataOnly } from "./dataOnly.js";
+
+const SHA_RE = /^[0-9a-f]{40}$/;
+
+function git(cwd: string, args: string[]): { code: number; out: Buffer } {
+  const r = spawnSync("git", args, { cwd, maxBuffer: 256 * 1024 * 1024 });
+  return { code: r.status ?? 1, out: r.stdout ?? Buffer.alloc(0) };
+}
+
+export interface DataOnlyCheckOptions {
+  repoRoot: string;
+  base: string;
+  /** Compare the index (promote, before the commit) instead of HEAD. */
+  staged: boolean;
+  now?: () => Date;
+}
+
+/** Problems found (empty = the data-only release may be published). */
+export function checkDataOnlyRelease(opts: DataOnlyCheckOptions): string[] {
+  const { repoRoot, base, staged } = opts;
+  if (!SHA_RE.test(base)) return [`base must be a 40-hex sha, got ${JSON.stringify(base)}`];
+  if (git(repoRoot, ["merge-base", "--is-ancestor", base, "HEAD"]).code !== 0) {
+    return [`base ${base} is not an ancestor of HEAD`];
+  }
+  const diffArgs = staged
+    ? ["diff", "--cached", "--name-only", "--no-renames", base]
+    : ["diff", "--name-only", "--no-renames", base, "HEAD"];
+  const diff = git(repoRoot, diffArgs);
+  if (diff.code !== 0) return [`git ${diffArgs.join(" ")} failed`];
+  const verdict = classifyDataOnly(diff.out.toString("utf-8").split("\n"));
+  if (!verdict.dataOnly) {
+    return verdict.changed.length === 0
+      ? ["nothing changed since the base"]
+      : [`not data-only; outside the data-only set: ${verdict.offending.join(", ")}`];
+  }
+
+  const problems: string[] = [];
+  const layout = layoutFor(repoRoot);
+  const policyPath = qualityPolicy(layout);
+  const guardCtx = loadGuardContext({
+    policyPath,
+    fixturesPath: auditFixtures(layout),
+    minClassifiedRate: resolveMinClassifiedRate(null, policyPath),
+    now: opts.now,
+  });
+
+  for (const slug of changedThemeSlugs(verdict.changed)) {
+    const rel = `data/published/themes/${slug}/lineage.json`;
+    const path = join(repoRoot, rel);
+    if (!existsSync(path)) {
+      problems.push(`${rel}: a data-only release must not delete a theme`);
+      continue;
+    }
+    const bytes = readFileSync(path);
+    let data: unknown;
+    try {
+      data = JSON.parse(bytes.toString("utf-8"));
+    } catch (e) {
+      problems.push(`${rel}: not JSON (${String(e)})`);
+      continue;
+    }
+    for (const i of validateLineageArtifact(data, { kind: "theme" })) {
+      problems.push(`${rel}: ${i.code} at ${i.path}: ${i.detail}`);
+    }
+    const old = git(repoRoot, ["show", `${base}:${rel}`]);
+    const published = publishedTheme(old.code === 0 ? old.out : null, slug, guardCtx);
+    const refusal = regressionRefusal(
+      published,
+      evaluateTheme(bytes, slug, guardCtx, { withAudit: true }),
+      { allowShrink: false, allowReaudit: false },
+    );
+    if (refusal !== null) problems.push(`${rel}: publish guard: ${refusal}`);
+  }
+
+  for (const rel of verdict.changed) {
+    const path = join(repoRoot, rel);
+    if (!existsSync(path)) {
+      if (!rel.endsWith("/lineage.json")) problems.push(`${rel}: deleted`);
+      continue;
+    }
+    if (rel.endsWith(".json")) {
+      let data: unknown;
+      try {
+        data = JSON.parse(readFileSync(path, "utf-8"));
+      } catch (e) {
+        problems.push(`${rel}: not JSON (${String(e)})`);
+        continue;
+      }
+      if (rel === "data/published/lineage-quality-v1.json") {
+        for (const i of validateLineageQualityManifest(data)) {
+          problems.push(`${rel}: ${i.code} at ${i.path}: ${i.detail}`);
+        }
+      }
+    } else if (rel.endsWith("/feed.xml")) {
+      if (readFileSync(path, "utf-8").trim() === "") problems.push(`${rel}: empty feed`);
+    }
+  }
+  return problems;
+}
+
+function main(argv: string[]): number {
+  let base = "";
+  let staged = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--base") base = argv[++i] ?? "";
+    else if (argv[i] === "--staged") staged = true;
+    else {
+      process.stderr.write(`usage: dataOnlyCheckCli.ts --base <sha> [--staged]\n`);
+      return 2;
+    }
+  }
+  const problems = checkDataOnlyRelease({ repoRoot: process.cwd(), base, staged });
+  if (problems.length > 0) {
+    for (const p of problems.slice(0, 30)) process.stdout.write(`::error::data-only check: ${p}\n`);
+    return 1;
+  }
+  process.stdout.write(`data-only check: passed against base ${base}\n`);
+  return 0;
+}
+
+if (isMain(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}

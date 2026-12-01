@@ -41,6 +41,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { layoutFor } from "@paperpilot/core/layout";
 import { findTestPackageDirs, VITEST_REPORT_NAME } from "./dataMove/rehearse.js";
+import { selectDataOnlyTests } from "./dataOnly.js";
 import {
   PromotionError,
   type PromotionKind,
@@ -178,6 +179,65 @@ export function validateCommandsFor(kind: PromotionKind, tree: string): Command[
     pnpmExecTsx("apps/pipeline/src/release/derived/searchIndexCli.ts", ["--check"]),
     pnpmExecTsx("apps/pipeline/src/release/cli.ts", ["validate", "bundle", "apps/web/out"]),
   ];
+}
+
+/**
+ * #603 (#570 PR-C): the data-only validate table -- what must hold BEFORE a
+ * data-only release is published (PUB-70). Lint, typecheck and the full
+ * suites are not here: the code is byte-identical to the last known-good
+ * release, and they run after the deploy (pages-release `full-validation`).
+ *
+ *  1. the web build (the artifact that will be deployed; its tests below
+ *     read it);
+ *  2. the data-only check on the staged tree (data-only diff from `base`,
+ *     theme contract, publish guard, quality manifest contract);
+ *  3. every test that reads the published data or the built site
+ *     (`selectDataOnlyTests`), per package, with JSON reports;
+ *  4. the no-skip gate on exactly those reports;
+ *  5. the same audits, search-index check and bundle validation as the
+ *     full table.
+ */
+export function validateDataOnlyCommandsFor(tree: string, base: string): Command[] {
+  const reportName = VITEST_REPORT_NAME;
+  const selected = selectDataOnlyTests(tree);
+  return [
+    ["pnpm", "--filter", "@paperpilot/web", "build"],
+    pnpmExecTsx("apps/pipeline/src/release/dataOnlyCheckCli.ts", ["--base", base, "--staged"]),
+    ...selected.map(
+      ({ pkg, files }): Command => [
+        "pnpm",
+        "--dir",
+        pkg,
+        "exec",
+        "vitest",
+        "run",
+        ...files,
+        "--reporter=default",
+        "--reporter=json",
+        `--outputFile.json=${reportName}`,
+      ],
+    ),
+    pnpmExecTsx("apps/pipeline/src/release/cli.ts", [
+      "no-skip-gate",
+      ...selected.map(({ pkg }) => `${pkg}/${reportName}`),
+    ]),
+    pnpmExecTsx("apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts"),
+    pnpmExecTsx("apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts"),
+    pnpmExecTsx("apps/pipeline/src/release/derived/searchIndexCli.ts", ["--check"]),
+    pnpmExecTsx("apps/pipeline/src/release/cli.ts", ["validate", "bundle", "apps/web/out"]),
+  ];
+}
+
+/** #603: the data-only validate hook (same runner as the full one). */
+export function createDataOnlyValidateHook(
+  spawn: SpawnFn,
+  base: string,
+  options: { commandsFor?: (tree: string, base: string) => Command[] } = {},
+): ValidatePromotedTreeFn {
+  const commandsFor = options.commandsFor ?? validateDataOnlyCommandsFor;
+  return async (ctx: ValidateContext): Promise<void> => {
+    await runTable(spawn, ctx.tree, commandsFor(ctx.tree, base));
+  };
 }
 
 export type RefreshCommandsFor = typeof refreshCommandsFor;
