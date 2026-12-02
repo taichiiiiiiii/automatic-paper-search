@@ -25,7 +25,7 @@
 
 | 項目 | 値 |
 |---|---|
-| 学会カタログ | 10 学会、約 28,300 本。データの日付は **2026-06-28** |
+| 学会カタログ | 13 学会、40,851 本。データの日付は 2026-06-28〜2026-10-11（`conferences.json`、2026-12-02 確認） |
 | テーマ | 10、合計 444 論文（公開 manifest。Low-Rank Adaptation を 2026-10-29 04:46 UTC、Chain-of-Thought Prompting を同日 06:07 UTC に再生成） |
 | 系譜の品質状態（`lineage-quality-v1.json`） | 会議 13（`ready` 10・`unavailable` 3）、テーマ 10（すべて `ready`、監査済み 4・未監査 6）。未監査も「未監査（自動生成）」と明示して表示する D1 の混合方針 |
 | 定期実行 | 無し。`collect-weekly`・`collect-daily-watch` の cron は 2026-06-04 に意図的に止めた（#245）。今の定期実行は `lighthouse`（週 1）だけ |

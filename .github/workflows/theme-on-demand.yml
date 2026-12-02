@@ -197,12 +197,15 @@ jobs:
           # fail the publication gate (lineage-quality-policy-v1.json via
           # the release's own checks). Exit 6 = the publish guard refused to
           # replace an already published theme; nothing is promoted.
+          # #606: --match-published builds a theme already published at
+          # depth 2 at depth 2 directly (no throw-away depth-1 pass); a new
+          # field or a depth-1 theme keeps the quick depth-1 build.
           pnpm exec tsx apps/pipeline/src/lineage/theme/cli.ts \
             --theme "$THEME_INPUT" \
             --depth 1 --seeds 5 --width 8 --since-year 2018 \
             --llm-strict ambiguous \
             --primary-source openalex \
-            --auto-expand --defer-sparse-expansion
+            --auto-expand --defer-sparse-expansion --match-published
 
       - name: Generate expanded theme lineage (upgrade run)
         # R2-49: the quick depth-1 result is already published; build the

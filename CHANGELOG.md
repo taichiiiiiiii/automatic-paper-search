@@ -10,6 +10,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - 鍵ありでも S2 への要求の約半分が 429（34/61、91/169、7/14）なので、原因（S2 側の負荷か、実際の送信間隔が 1.25 秒より詰まっているか）を確かめるため、`s2 citations summary` の直後に `s2 429 telemetry: count=… retry_after_present=… retry_after_max_s=… gap_before_429_ms_min/median=…` を出す（theme の build と会議の edition lineage）。間隔は共有 pacer の前回送信からの実測。
 - 待機時間・再試行回数・送信間隔は変えない。出すのは数値だけで、鍵・ヘッダの値・URL は出さない。`/paper/batch`（引用数・要旨の補完）の 429 は数に入らない（`requestWithRetry` 経由のため。間隔の計測には含まれる）。
+### Changed — 深さ 2 で公開済みのテーマの再依頼で depth-1 の前段を省く（#606）
+
+- `theme-on-demand.yml` の quick step に `--match-published` を足した。公開済みの `meta.depth` が 2 以上なら最初から depth 2（10 seeds・width 12）で作り、捨てられていた depth-1 の前段（run 46696570974 で 63 秒、46237172207 で 73 秒）を省く。新しい分野と depth 1 で公開済みのテーマは今までどおり depth-1 を quick 公開して upgrade する。公開ガード・公開基準は変えていない。前段の depth-1 が公開ガードを通る稀な場合も、公開済みが depth 2 なら depth 2 で作る（regen の R2-37 と同じ扱い）。
+### Docs — 高速公開（#570）マージ後の実測を design 54 に記録
+
+- PR-A（#607）・PR-C（#609）マージ後の再依頼 run 46696570974 で、依頼から公開まで 604 秒（generate 444・promote 87・fast-publish 60 秒）。design 54 の状態行と §3.3 を更新した。
 
 ### Changed — データだけの変更は公開前の安全検査だけで公開し、全検査は公開後に（#603、#570 PR-C）
 

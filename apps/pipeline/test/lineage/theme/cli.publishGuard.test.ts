@@ -17,6 +17,7 @@ import {
   EXIT_REGRESSION_REFUSED,
   RegressionRefusedError,
 } from "../../../src/lineage/theme/publishGuard.js";
+import { jobsOf, readWorkflow, type YamlDoc } from "../../workflows/helpers.js";
 import {
   FA_THEME,
   faText,
@@ -221,5 +222,94 @@ describe("--auto-expand trigger (theme-on-demand.yml)", () => {
     expect(calls).toHaveLength(2);
     expect(stderr).toMatch(/auto-expand retry would be blocked .*keeping the initial lineage/);
     expect(readFileSync(out, "utf-8")).toBe(faText());
+  });
+});
+
+/**
+ * #606: the quick step of theme-on-demand.yml, run with its exact flags.
+ * A theme already published from a depth-2 build is rebuilt at depth 2
+ * directly (no throw-away depth-1 pass: 63 s / 73 s in runs 46696570974 /
+ * 46237172207); a new field and a depth-1 theme keep the quick depth-1
+ * build (published first, upgraded by the `expand=true` run).
+ */
+describe("theme-on-demand.yml quick step (#606: skip the depth-1 pass for a published depth-2 theme)", () => {
+  const quickFlags = (): string[] => {
+    const generate = Object.fromEntries(jobsOf(readWorkflow("theme-on-demand.yml")))
+      .generate as YamlDoc;
+    const quick = (generate.steps as YamlDoc[]).find((s) => s.name === "Generate theme lineage");
+    const joined = String(quick?.run ?? "").replace(/\\\n\s*/g, " ");
+    const line = joined
+      .split("\n")
+      .find((l) => l.includes("apps/pipeline/src/lineage/theme/cli.ts"));
+    if (!line) throw new Error("theme CLI call not found in the quick step");
+    const flags = line
+      .slice(line.indexOf("cli.ts") + "cli.ts".length)
+      .trim()
+      .split(/\s+/);
+    const t = flags.indexOf("--theme");
+    expect(flags[t + 1]).toBe('"$THEME_INPUT"');
+    flags.splice(t, 2);
+    return flags;
+  };
+  const runQuick = (buildFn: (o: BuildThemeLineageOptions) => Promise<string>) =>
+    runThemeCli(
+      ["--theme", FA_THEME, ...quickFlags(), "--output", out, "--result-json", resultPath],
+      {
+        deps: deps(),
+        buildFn,
+        policyPath: GUARD_POLICY,
+        fixturesPath: null,
+      },
+    );
+  const depthOf = () => JSON.parse(readFileSync(out, "utf-8")).meta.depth;
+
+  it("published depth 2: builds depth 2 / 10 seeds / width 12 directly, no depth-1 pass", async () => {
+    writeFileSync(out, serialize(withDepth(2, grown(3))));
+    const rebuilt = serialize(withDepth(2, grown(4)));
+    const { calls, buildFn } = fakeBuild([rebuilt]);
+    expect(await runQuick(buildFn)).toBe(0);
+    expect(calls).toEqual([{ depth: 2, seedsCount: 10, width: 12 }]);
+    expect(stderr).toMatch(/match-published: published build has depth 2/);
+    expect(readFileSync(out, "utf-8")).toBe(rebuilt);
+  });
+
+  it("published depth 2: a depth-1 pass that would pass the guard is no longer built or published (stays depth 2)", async () => {
+    // Before #606 the depth-1 pass (same size, publishable) was written as
+    // is and the theme dropped to depth 1 until the upgrade run.
+    writeFileSync(out, serialize(withDepth(2, grown(3))));
+    const { calls, buildFn } = fakeBuild([serialize(withDepth(2, grown(3)))]);
+    expect(await runQuick(buildFn)).toBe(0);
+    expect(calls.map((c) => c.depth)).toEqual([2]);
+    expect(depthOf()).toBe(2);
+  });
+
+  it("published depth 2: a refused depth-2 rebuild exits 6 with the published file intact (no depth-1 fallback)", async () => {
+    const published = serialize(withDepth(2, grown(3)));
+    writeFileSync(out, published);
+    const { calls, buildFn } = fakeBuild([weak(withDepth(2, grown(3)))]);
+    expect(await runQuick(buildFn)).toBe(EXIT_REGRESSION_REFUSED);
+    expect(calls).toEqual([{ depth: 2, seedsCount: 10, width: 12 }]);
+    expect(readFileSync(out, "utf-8")).toBe(published);
+  });
+
+  it("a new field (nothing published) keeps the quick depth-1 build", async () => {
+    const { calls, buildFn } = fakeBuild([serialize(grown(1))]); // sparse but publishable
+    expect(await runQuick(buildFn)).toBe(0);
+    expect(calls).toEqual([{ depth: 1, seedsCount: 5, width: 8 }]);
+    expect(stderr).not.toMatch(/match-published/);
+  });
+
+  it("a new field whose depth-1 pass would be blocked still expands in-run", async () => {
+    const { calls, buildFn } = fakeBuild([weak(grown(7)), serialize(grown(7))]);
+    expect(await runQuick(buildFn)).toBe(0);
+    expect(calls.map((c) => c.depth)).toEqual([1, 2]);
+  });
+
+  it("published depth 1: keeps the quick depth-1 build (the upgrade run deepens it)", async () => {
+    writeFileSync(out, faText()); // meta.depth 1
+    const { calls, buildFn } = fakeBuild([faText()]);
+    expect(await runQuick(buildFn)).toBe(0);
+    expect(calls).toEqual([{ depth: 1, seedsCount: 5, width: 8 }]);
+    expect(stderr).not.toMatch(/match-published/);
   });
 });
