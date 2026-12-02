@@ -29,6 +29,8 @@ describe("theme-on-demand.yml quick-then-upgrade (R2-49)", () => {
     expect(quick.if).toBe("inputs.expand != true");
     expect(expanded.if).toBe("inputs.expand == true");
     expect(quick.run).toContain("--auto-expand --defer-sparse-expansion");
+    // #606: a theme published at depth 2 is rebuilt at depth 2 directly.
+    expect(quick.run).toContain("--match-published");
     expect(expanded.run).toContain("--depth 2 --seeds 10 --width 12");
     expect(expanded.run).not.toContain("--auto-expand");
     for (const f of ["--allow-shrink", "--allow-reaudit", "--allow-incomplete"]) {

@@ -27,7 +27,9 @@
  * `--auto-expand` (on-demand) rebuilds larger when the first pass is sparse
  * OR would not pass the publication gate; `--match-published` (regen)
  * rebuilds at the published build's parameters and expands only on a gate
- * failure.
+ * failure. The on-demand quick step passes both (#606): a theme already
+ * published at depth 2 is rebuilt at depth 2 directly instead of building
+ * a depth-1 pass first.
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
