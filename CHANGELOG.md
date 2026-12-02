@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — promote の準備を generate と重ねる案を測って評価した（#627、#570）
+
+- 実測（run 46932667500・46920731609）: promote の 112〜118 s のうち候補が来る前にできるのは runner の割り当て・checkout・setup-pnpm（pnpm store のキャッシュ復元 7.4 s を含む）で約 21 s。検証の表と web build はデータに依存する（copy-data がデータを配備物に入れる）。
+- 別ジョブの prewarm は短縮約 0 s（store のキャッシュはすでに命中で、復元は各 runner が払う）、web build を先に作ってキャッシュに入れる案は配備物にキャッシュが入るので採らない。promote を generate と同時に起動する案は約 −16〜−19 s だが、受け渡し・権限・re-run の扱いが変わり本番でしか確かめられないので、判断（D4）を `docs/design/54-fast-publish.md` §3.7 に残した。ワークフローは変えていない。
+
 ### Docs — design 54 にステップ別の実測と残りの削れる所（#628、#570）
 
 - run 46920731609（data-only 高速経路の再依頼）で、読者に見えるのは Cloudflare の配備完了の時点で依頼から 388 秒（fast-publish の終わりは 404 秒。差は配備後の deployment id・smoke・upload）。固定費（ジョブの待ち・起動・checkout・setup-pnpm）は約 89 秒、生成 step 147 秒のうち S2 abstract fallback の 429 待ち 40 秒と cross-node の OpenAlex 待ち 53 秒が大きい。

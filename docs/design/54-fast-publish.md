@@ -1,6 +1,6 @@
 # 54. テーマの依頼から公開まで 5 分（#570）— 実測と高速公開の設計
 
-状態: PR-A（#601、PR #607）・PR-C（#603、PR #609。#602 の publish ジョブ化を含む）をマージ済み（2026-12-01 UTC）。PR-B（#608）は #609 に統合して未マージで閉じた。マージ後の実測は §3.3。生成段の短縮は #604・#605・#606 に分けた。#605 の G1'（seed のページの先読みと共有 pacer）の実測と実装は §3.4。ステップ別の実測（依頼から読者に見えるまで 388 s）と残りの短縮案の順位は §3.5（#628）。
+状態: PR-A（#601、PR #607）・PR-C（#603、PR #609。#602 の publish ジョブ化を含む）をマージ済み（2026-12-01 UTC）。PR-B（#608）は #609 に統合して未マージで閉じた。マージ後の実測は §3.3。生成段の短縮は #604・#605・#606 に分けた。#605 の G1'（seed のページの先読みと共有 pacer）の実測と実装は §3.4。ステップ別の実測（依頼から読者に見えるまで 388 s）と残りの短縮案の順位は §3.5（#628）。promote の準備を generate と重ねる案（#627）の評価は §3.7（実装しない、D4）。
 目標（ユーザー、2026-12-02「5分にして欲しい」）: **サイトで新しい分野を入力してから、その分野のページが見えるまで 5 分以内**。品質（公開基準・関係の判定）は同じ。
 
 ## 1. 決定（2026-12-02、ユーザー）
@@ -10,6 +10,7 @@
 | D1 | 採用 | data-only の変更は、読者を守る検査だけを公開前に流して公開し、lint・typecheck・全テスト・独立ビルドの比較は公開後に並列で流す（PUB-11/39 の緩和、PUB-70〜72） |
 | D2 | 採用 | 公開後の全検査が落ちても自動ロールバックしない。run を赤にし、annotation と issue（`alert.yml` の channel `post-publish`）で大きく知らせる。known-good は記録しない |
 | D3 | 採らない（必要になるまで） | テーマの付属ファイル（新着・コード）を後から別に公開する案 |
+| D4 | 未決（ユーザー） | promote を generate と同時に起動して checkout・setup を重ねる（#627、約 −16〜−19 s）。受け渡しを artifact に、`actions: read` で generate を待ち、contents: write の runner が generate の間ずっと待つ。別ジョブの prewarm（約 0 s）と web build のキャッシュ（配備物にキャッシュが入る）は採らない（§3.7） |
 
 ## 2. 実測（GitHub Actions の job / step の開始・終了時刻）
 
@@ -254,6 +255,48 @@ PR-A・PR-C マージ後の最初の再依頼（公開済み depth 2 のテー�
 | 合計 | — | **約 −35〜−50 s** | 依頼→公開 約 388 s → 約 340〜350 s |
 
 新しい分野（cold）は arXiv HTML の 15 s 間隔が律速（§3.4）なので、cross-node の OpenAlex が速くなっても終わりはほとんど早まらない。BFS の段は次に読むリストが前のリストの結果で決まるので先読みしない。次の再依頼で `openalex prefetch [...]` 行と cross-node の時間（見積もり 52 s → 約 15 s）を確かめる。
+
+### 3.7 promote の準備を generate と重ねる案（#627）— 実装しない
+
+**結論**: 別ジョブで準備する案（prewarm）は短縮が約 0 s、web build を先に作ってキャッシュに入れる案は「キャッシュが配備物に入らない」規則に反する。promote を generate と同時に起動する案（#627 の本文）は約 −16〜−19 s 縮むが、受け渡しの経路・権限・re-run の扱いが変わり、本番の run でしか確かめられないので、ここでは実装せず判断を D4 に残す。
+
+**実測**（run 46932667500、Prompt Tuning の再依頼、data-only、promote 112 s。46920731609 もほぼ同じ形で 118 s）:
+
+| 区間 | 時間 | データに依存するか |
+|---|---|---|
+| generate の終わり → promote の開始 | 3 s | — |
+| Set up job（runner の割り当て） | 約 2 s | しない |
+| checkout（`fetch-depth: 0`、fetch 5.2 s） | 7.8 s | しない |
+| setup-pnpm: setup-node 0.6・corepack 0.2・**pnpm store のキャッシュ復元 7.4 s**（キャッシュは命中。288 MB の取得 3.3 s＋展開 2.1 s＋検索）・`pnpm install` 1.5 s | 9.8 s | しない |
+| 候補の download | 1.3 s | する（generate の成果物） |
+| known-good の検索 | 1.5 s | しない（Deployments だけ）。ただし公開の基点なので、なるべく遅く読む方がよい |
+| 検証と push: worktree＋`install --offline`＋共有出力の作り直し 7 s、web build 33 s（copy-data 0.4・compile 9.6・Next の lint と型検査 8.6・page data 1.9・静的ページ 50 枚 6.0・finalize/traces 4.8・export 0.3）、データのテスト・no-skip・監査・bundle 検証・commit/push 約 39 s | 79 s | する（候補を入れた木で動く） |
+| web build の upload | 5.7 s | する |
+
+候補が来る前にできる仕事は、runner の割り当て・checkout・setup-pnpm・known-good の検索で合計約 21 s（＋ジョブ間 3 s）。検証の表（data-only 表）にはデータに依存しない段がもう無い（lint・typecheck は #603 で公開後に移った）。web build はデータに依存する: `prebuild` の copy-data が `data/published` を `public/` に写して配備物に入り、`app/page.tsx`・`app/[conf]/…`・`lib/data.ts` などが build 時にデータを読む。
+
+**案ごとの評価**:
+
+| 案 | 短縮（クリティカルパス） | 判定 |
+|---|---|---|
+| A. prewarm ジョブ（generate と並列に checkout＋setup-pnpm＋install して pnpm store のキャッシュを温める） | **約 0 s** | 採らない。store のキャッシュ（`node-cache-Linux-x64-pnpm-<lockfile の hash>`）は今でも命中しており、7.4 s は promote の runner 自身がキャッシュを取得・展開する時間。別の runner はディスクを渡せず、同じ key がすでにあるので prewarm はキャッシュを書くことすらできない。checkout も runner ごとに要る |
+| B. prewarm が同じ base commit で web を build し、`.next/cache` をキャッシュに入れて promote の build を速くする | 最大約 −18 s（compile 9.6＋lint/型 8.6） | 採らない。actions/cache が配備物（promote の `apps/web/out` は fast-publish がそのまま配備する）を作る入力になる。PUB-40 は HTML/JS を「attested の木から作った」として照合しないので、別の木から作ったキャッシュが混ざると「配備物＝検証した木」が崩れる。公開後の `compare-rebuild` も `_next/` は比べない |
+| C. data-only 表のうちデータに依存しない段を先に流す | 0 s | 該当する段が無い（上の表） |
+| D. promote を generate と同時に起動し、checkout と setup-pnpm を済ませてから generate の成功を待つ（#627 の本文） | **約 −16〜−19 s**（消える: ジョブ間 3＋割り当て 2＋checkout 8＋setup 10 ≈ 23 s。増える: 状態の polling の待ち 平均約 2.5 s（5 s 間隔）、jobs API の反映の遅れ 1〜3 s、メタデータの artifact の取得 約 1 s） | **実装しない（D4）**。下の変更とリスクがあり、「明らかに安全」と言えない |
+
+**D の実装に要る変更とリスク**（採るときの設計メモ）:
+
+1. 受け渡しの経路: `needs.generate.outputs`（`as_of`・`base_sha`・`primary_path`・`candidate_name`）は `needs` でしか渡せない。generate が小さな artifact（`theme-candidate-meta-<run_id>-<attempt>`）に書き、promote が今と同じ正規表現で検査する。書き手は同じ generate（contents: read）だが、経路が変わる。
+2. 待ち方: promote に `actions: read` を足し、`/actions/runs/{run_id}/attempts/{attempt}/jobs` で generate の `conclusion` を polling する。success 以外なら promote は**失敗**で終わる必要がある（success で終わると「失敗したジョブの再実行」で promote が再実行されず、作り直した候補が公開されない）。今の「skipped」が「failure」に変わるので、run の見え方と `post-publish-alert` の条件を見直す（Worker の `run-stage.ts` は ORDER の順に読むので generate が終わるまでは今と同じ「generate」）。
+3. re-run の最難所: promote だけが落ちて「失敗したジョブの再実行」をしたとき、今は `needs` が前の attempt の generate の outputs を引き継ぐ。D では attempt N の promote が前の attempt の generate とその meta artifact を探す必要があり、どの attempt の候補を取るかを fail-closed に決める規則と試験が要る。
+4. 権限の時間: contents: write の token を持つ runner が、generate の上限（quick 40 分・expand 60 分）の間ずっと待つ（今は約 2 分）。待つ間に動くのは checkout と frozen-lockfile の install だけだが、露出する時間は長くなる。promote の timeout も generate の上限＋20 分にする。
+5. 枠: 依頼 1 件で runner を 2 つ持つ（public repo なので分数は無料、同時 20 ジョブの枠は使う。Worker は同時の依頼を受け付ける）。
+6. 確かめ方: dispatch は本番公開になる（promote は `HEAD:develop` に push する）ので、scratch ブランチでは本物の経路を流せない。最初の本番 run を見張るしかない。
+
+**計測中に見つけた、重ねるのではない短縮の候補**（別 issue にする。どれも約 10 s 未満）:
+
+- data-only 表の web build の中の Next の lint と型検査（8.6 s）: data-only ではコードが known-good とバイト一致なので重複。ただし配備物を作る build の設定を変えることになるので要レビュー。
+- pnpm store のキャッシュ 288 MB の復元（7.4 s）は promote・fast-publish・full-validation・record の各ジョブで払っている。クリティカルパス上は promote と fast-publish の 2 回。
 
 ## 4. 設計
 
