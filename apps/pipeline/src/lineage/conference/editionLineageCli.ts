@@ -236,6 +236,7 @@ export async function runEditionCli(
   s2.flush();
   arxivHtml?.flush();
   warn(s2.summary());
+  warn(s2.rateLimitTelemetryLine());
   const forbidden = s2.forbiddenWarning();
   if (forbidden !== null) warn(forbidden);
   if (arxivHtml !== null) warn(arxivHtml.summary());

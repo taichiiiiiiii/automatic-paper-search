@@ -100,6 +100,35 @@ describe("failure injection: theme lineage build", () => {
     }
   }
 
+  it("api.semanticscholar.org 429: the run reports its 429 telemetry line (#612)", async () => {
+    const sb429 = createSandbox({ copyData: [THEME_DIR] });
+    try {
+      const run = await runCli(sb429, "lineage/theme/cli.ts", THEME_ARGS, {
+        fixtures: ["theme-s2-counts", "theme-http"],
+        faults: [
+          {
+            match: "api.semanticscholar.org",
+            kind: "status",
+            status: 429,
+            headers: { "retry-after": "1" },
+          },
+        ],
+      });
+      const out = `${run.stdout}\n${run.stderr}`;
+      const m = out.match(
+        /s2 429 telemetry: count=(\d+) retry_after_present=(\d+) retry_after_max_s=(\S+) gap_before_429_ms_min\/median=(\S+)/,
+      );
+      expect(m, describeRun(run)).not.toBeNull();
+      const [, count, present, maxS] = m as RegExpMatchArray;
+      expect(Number(count)).toBeGreaterThan(0);
+      // Every injected 429 carries `retry-after: 1`.
+      expect(Number(present)).toBe(Number(count));
+      expect(maxS).toBe("1");
+    } finally {
+      sb429.cleanup();
+    }
+  });
+
   it("api.github.com 503 (optional stars): same graph, stars degrade, exit 0", async () => {
     const ok = createSandbox({ copyData: [THEME_DIR] });
     const bad = createSandbox({ copyData: [THEME_DIR] });
