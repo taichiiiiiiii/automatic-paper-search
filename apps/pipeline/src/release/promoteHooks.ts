@@ -62,6 +62,40 @@ export interface SpawnResult {
 export type SpawnFn = (argv: Command, options: { cwd: string }) => SpawnResult;
 
 /**
+ * #621: env names that steer THIS promote run (or write this job's step
+ * outputs). They must not reach the refresh/validate commands: the validate
+ * table runs `pnpm -r test`, whose release tests spawn their own
+ * `cli.ts promote` against fixture repos. With `PAPERPILOT_PROMOTE_WEB_OUT`
+ * inherited, such a fixture promote tried to export a web build it never
+ * had (`validated tree has no apps/web/out to export`, run 46911144839);
+ * `GITHUB_OUTPUT` would let a test append to the real job's outputs.
+ */
+export const PROMOTE_CONTROL_ENV_NAMES: readonly string[] = [
+  "GITHUB_OUTPUT",
+  "GITHUB_ENV",
+  "GITHUB_PATH",
+  "PAPERPILOT_PROMOTION_TEST_MODE",
+];
+const PROMOTE_CONTROL_ENV_PREFIXES: readonly string[] = ["PAPERPILOT_PROMOTE_", "PROMOTE_"];
+
+/** True for an env name that only this promote run may see (see {@link PROMOTE_CONTROL_ENV_NAMES}). */
+export function isPromoteControlEnv(name: string): boolean {
+  return (
+    PROMOTE_CONTROL_ENV_NAMES.includes(name) ||
+    PROMOTE_CONTROL_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))
+  );
+}
+
+/** The env the refresh/validate commands get: `env` minus promote's own control variables. */
+export function promoteChildEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (!isPromoteControlEnv(name)) out[name] = value;
+  }
+  return out;
+}
+
+/**
  * Real spawner: shells out with `stdio: "inherit"` (these commands —
  * install, build, test, lint, the pipeline CLIs — are never handed a
  * secret, unlike A4's network commands, so their output can stream
@@ -82,7 +116,7 @@ export function createRealSpawn(): SpawnFn {
     const proc = spawnSync(command, args, {
       cwd: options.cwd,
       stdio: "inherit",
-      env: process.env,
+      env: promoteChildEnv(process.env),
     });
     if (proc.error) {
       throw proc.error;

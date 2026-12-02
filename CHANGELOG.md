@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — promote の検証中のテストに promote 自身の env が漏れ、theme-on-demand の公開が落ちていた（#621）
+
+- #607（#601）で promote step に `PAPERPILOT_PROMOTE_WEB_OUT` を足したあと、promote が全検査を流すとき（最後の正常な公開からコードや docs が変わっていて data-only にならないとき）に、検証の `pnpm -r test` の中の `release/cli.test.ts` が fixture の promote で web build を書き出そうとして `validated tree has no apps/web/out to export` で失敗し、公開が止まっていた（run 46911144839）。
+- promote の refresh・検証の子プロセスには、promote 自身を動かす変数（`PAPERPILOT_PROMOTE_*`・`PROMOTE_*`・`PAPERPILOT_PROMOTION_TEST_MODE`）と GitHub の step ファイル（`GITHUB_OUTPUT`・`GITHUB_ENV`・`GITHUB_PATH`）を渡さない。検証中のテストが本番 job の出力ファイルに書き込むこともなくなる。`release/cli.test.ts` の子プロセスの env も同じく外す。
+- promote 本体の書き出し（検証した tree の `apps/web/out` に build manifest を付けて渡す）は変えない。`apps/web/out` がない tree では今までどおり失敗する（テストを追加）。
+
 ### Added — S2 の 429 の様子を run の summary に 1 行で出す（#612、#570 調査）
 
 - 鍵ありでも S2 への要求の約半分が 429（34/61、91/169、7/14）なので、原因（S2 側の負荷か、実際の送信間隔が 1.25 秒より詰まっているか）を確かめるため、`s2 citations summary` の直後に `s2 429 telemetry: count=… retry_after_present=… retry_after_max_s=… gap_before_429_ms_min/median=…` を出す（theme の build と会議の edition lineage）。間隔は共有 pacer の前回送信からの実測。
