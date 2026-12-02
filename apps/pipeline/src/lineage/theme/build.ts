@@ -105,7 +105,12 @@ import {
   type DblpYearEntry,
   mergeSuspects,
 } from "./recordChronology.js";
-import { type S2AbstractStats, supplementAbstracts } from "./s2AbstractFallback.js";
+import {
+  fallbackRateLimitTelemetryLine,
+  newFallbackRateLimitTelemetry,
+  type S2AbstractStats,
+  supplementAbstracts,
+} from "./s2AbstractFallback.js";
 import { applyS2CitationCounts, type S2CountRetryOptions } from "./s2CitationCounts.js";
 import { identifiersOf, S2CitationSource } from "./s2Citations.js";
 import { S2Expansion, type S2ExpansionOptions } from "./s2Expansion.js";
@@ -841,6 +846,8 @@ export async function buildThemeLineage(
     failedChunks: 0,
   };
   const abstractTried = new Set<string>();
+  // #612: the fallback's own 429s (the citation source's line cannot see them).
+  const abstractTelemetry = newFallbackRateLimitTelemetry();
   const abstractFallback =
     s2Source !== null && s2AbstractKey
       ? async (papers: ThemePaper[]): Promise<void> => {
@@ -849,9 +856,10 @@ export async function buildThemeLineage(
             {
               fetchImpl: deps.s2Citations?.fetchImpl ?? deps.fetchImpl,
               sleep: deps.sleep,
-              pace: () => s2Source.pace(),
+              pace: () => s2Source.paceWithGap(),
               apiKey: s2AbstractKey,
               logger,
+              telemetry: abstractTelemetry,
             },
             abstractTried,
             abstractStats,
@@ -904,6 +912,7 @@ export async function buildThemeLineage(
       `s2 abstract fallback (gate only): asked=${abstractStats.asked} filled=${abstractStats.filled} ` +
         `title-mismatch=${abstractStats.titleMismatch} not-found=${abstractStats.notFound} failed-chunks=${abstractStats.failedChunks}`,
     );
+    logger.info?.(fallbackRateLimitTelemetryLine(abstractTelemetry));
   }
   let nodes = bfsResult.nodes;
   let edges: ThemeEdge[] = bfsResult.edges;
