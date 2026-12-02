@@ -23,7 +23,47 @@ inputs:
 runs:
   using: composite
   steps:
+    # #624 (#570): the hosted runner already has Node 22 in its toolcache,
+    # and the first setup-node call only found it there and put it on PATH
+    # (3-5 s per job, mostly its "Environment details" print). Put the
+    # newest complete 22.x of the toolcache on PATH directly -- the same
+    # choice as setup-node's tc.find('node', '22') -- and call setup-node
+    # only when there is none. The "Cache pnpm store" setup-node call below
+    # still runs with node-version 22 and resolves the same toolcache
+    # directory, so the Node that runs everything is unchanged.
+    - name: Use the toolcache Node 22
+      id: toolcache-node
+      shell: bash
+      run: |
+        set -euo pipefail
+        case "${RUNNER_ARCH:-}" in
+          X64) arch=x64 ;;
+          ARM64) arch=arm64 ;;
+          *) arch="" ;;
+        esac
+        root="${RUNNER_TOOL_CACHE:-}/node"
+        bin=""
+        if [[ -n "$arch" && -n "${RUNNER_TOOL_CACHE:-}" && -d "$root" ]]; then
+          versions="$(find "$root" -mindepth 1 -maxdepth 1 -type d -name '22.*' -exec basename {} \; \
+            | grep -E '^22\.[0-9]+\.[0-9]+$' | sort -t . -k 2,2nr -k 3,3nr || true)"
+          for v in $versions; do
+            if [[ -f "$root/$v/$arch.complete" && -x "$root/$v/$arch/bin/node" ]]; then
+              bin="$root/$v/$arch/bin"
+              break
+            fi
+          done
+        fi
+        if [[ -n "$bin" ]]; then
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "Node from the toolcache: $bin"
+        else
+          echo "found=false" >> "$GITHUB_OUTPUT"
+          echo "No complete Node 22 in the toolcache; falling back to actions/setup-node"
+        fi
+
     - name: Setup Node 22
+      if: steps.toolcache-node.outputs.found != 'true'
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
       with:
         node-version: "22"

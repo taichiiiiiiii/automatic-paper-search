@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — setup-pnpm は runner の toolcache の Node 22 を直接使い、1 回目の setup-node を省く（#624、#570）
+
+- 実測（run 46920731609）: 依頼→公開の経路に並ぶ generate・promote・fast-publish の `Setup pnpm` のうち、1 回目の `actions/setup-node` は toolcache の Node 22 を見つけて PATH に足すだけで 3〜5 秒かかっていた（大半は版の表示）。
+- toolcache に完成済み（`<arch>.complete` あり）の 22.x があれば、最も新しいものの `bin` を `$GITHUB_PATH` に足すだけにした（setup-node の `tc.find('node', '22')` と同じ選び方）。無いときだけ今までどおり setup-node を呼ぶ。corepack・`cache: pnpm` 付きの setup-node（Node 22）・`pnpm install --frozen-lockfile` は変えないので、使う Node と依存は同じ。検査・権限・秘密は変えない。
+- 見積もり: 1 ジョブ約 −3〜5 秒、依頼→公開の経路で約 −10〜13 秒。setup-pnpm を使う全 workflow で効く。選び方は偽の toolcache でシェルを実際に動かす契約テスト（`r624-setup-node-toolcache.test.ts`）で固定した。
+
 ### Changed — arXiv HTML の取得を seed の分だけ先に始め、全 arXiv 要求を 1 つの 15 秒 pacer に通す（#605、#570 G1'）
 
 - 実測: 新しい分野の初回（NeRF、run 42951764398）は arXiv HTML 17 件の 15 秒間隔（16 × 15 = 240 秒）が BFS＋cross-node の 243 秒をほぼ埋めており、S2/OpenAlex の処理はすでに間隔の待ちに重なっていた。重ねられる空きは topic gate の準備中（16 秒）だけ。depth 2 の cold（regen 46281321762）では最初の 10 件がちょうど 10 個の seed のページで、その前の topic gate の準備 77 秒は arXiv が空いていた。
