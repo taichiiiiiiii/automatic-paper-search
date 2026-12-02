@@ -18,3 +18,15 @@
 - `sharp >=0.35.5` (alerts #3, #9, #13) — previously 0.34.5 via `@huggingface/transformers`.
 - `postcss >=8.5.23` (alerts #2, #4, #5, #6) — previously 8.4.31 nested in `next`.
   Remove the overrides once next / transformers ship patched ranges.
+- `tar@>=7.0.0 <8.0.0 -> >=8.0.2 <9` (alert #53, GHSA-25mm-r35j-6hgm, issue #614) — previously
+  `tar@7.5.22` via `@huggingface/transformers` -> `onnxruntime-node@1.21.0` (declares `tar ^7.0.1`).
+  The 2026-12-02 advisories cover every 7.x (`< 8.0.0`), and GHSA-7c32-79xj-j3jp needs `>= 8.0.2`,
+  so there is no safe 7.x pin.
+  - Only consumer: `onnxruntime-node/script/install.js` (its `postinstall`). It requires `tar` at the
+    top level and calls `tar.t()` only to download CUDA binaries (Linux x64, CUDA DLL missing).
+  - tar 8 changed `tar.t()` from a stream to a Promise, so that CUDA download branch would throw
+    under tar 8. It is unreachable here: pnpm 10 does not run the postinstall, and root
+    `pnpm.ignoredBuiltDependencies` lists `onnxruntime-node` to make that explicit. The CPU
+    binaries ship inside the package, and `require('onnxruntime-node')` works with tar 8.
+  - Do not add `onnxruntime-node` to `onlyBuiltDependencies` while this override is in place.
+    Remove the override once `onnxruntime-node` depends on tar 8.
