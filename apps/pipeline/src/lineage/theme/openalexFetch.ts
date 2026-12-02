@@ -268,6 +268,43 @@ export function openalexOutcome(resp: HttpResponseLike | null): "ok" | "absent" 
   return "uncacheable";
 }
 
+type Params = Record<string, string | number | boolean | undefined>;
+
+/** #626: one GET this module sends, as data (`url` + `params` are what
+ * `requestWithRetry` turns into the final URL). The prefetcher
+ * (`openalexPrefetch.ts`) derives its URLs from these same builders, so it
+ * can only ever ask for what the sequential code would ask for. */
+export interface OpenAlexGet {
+  url: string;
+  params: Params;
+}
+
+function cleanShortIds(shortIds: readonly string[]): string[] {
+  return shortIds.map((sid) => openalexShortId(sid)).filter((s): s is string => Boolean(s));
+}
+
+/** The chunk requests {@link fetchOpenAlexWorksByIds} sends, in order. */
+export function worksByIdsGets(shortIds: readonly string[]): (OpenAlexGet & { ids: string[] })[] {
+  const cleaned = cleanShortIds(shortIds);
+  const out: (OpenAlexGet & { ids: string[] })[] = [];
+  for (let i = 0; i < cleaned.length; i += OPENALEX_IDS_PER_BATCH) {
+    const chunk = cleaned.slice(i, i + OPENALEX_IDS_PER_BATCH);
+    out.push({
+      url: OPENALEX_WORKS_URL,
+      params: withEmail(
+        {
+          filter: `openalex:${chunk.join("|")}`,
+          "per-page": chunk.length,
+          select: OPENALEX_WORK_SELECT,
+        },
+        {} as OpenAlexDeps,
+      ),
+      ids: chunk,
+    });
+  }
+  return out;
+}
+
 /** Batch-fetch OpenAlex Works by short ID via `filter=openalex:W1|W2`.
  * Returns S2-shape paper dicts. Failed pages are dropped (graceful
  * degrade) unless ANY chunk fails, in which case this throws
@@ -277,26 +314,14 @@ export async function fetchOpenAlexWorksByIds(
   shortIds: readonly string[],
   deps: OpenAlexDeps,
 ): Promise<ThemePaper[]> {
-  const cleaned = shortIds
-    .map((sid) => openalexShortId(sid))
-    .filter((s): s is string => Boolean(s));
+  const cleaned = cleanShortIds(shortIds);
   if (cleaned.length === 0) return [];
   const results: ThemePaper[] = [];
-  const chunkSize = OPENALEX_IDS_PER_BATCH;
   let chunks = 0;
   let failedChunks = 0;
-  for (let i = 0; i < cleaned.length; i += chunkSize) {
+  for (const { url, params, ids: chunk } of worksByIdsGets(cleaned)) {
     chunks += 1;
-    const chunk = cleaned.slice(i, i + chunkSize);
-    const params = withEmail(
-      {
-        filter: `openalex:${chunk.join("|")}`,
-        "per-page": chunk.length,
-        select: OPENALEX_WORK_SELECT,
-      },
-      deps,
-    );
-    const resp = (await get(OPENALEX_WORKS_URL, params, deps)) as HttpResponseLike | null;
+    const resp = (await get(url, params, deps)) as HttpResponseLike | null;
     const outcome = openalexOutcome(resp);
     if (outcome !== "ok") {
       deps.logger?.warn(
@@ -438,6 +463,80 @@ export async function fetchSubfieldsByIds(
   return out;
 }
 
+/** #626: the first GET {@link fetchRelatedViaOpenalex} sends for
+ * (`normalized`, `kind`, `limit`), or `null` when it sends none. */
+export function relatedFirstGet(
+  normalized: string,
+  kind: string,
+  limit: number,
+): OpenAlexGet | null {
+  if (kind === "references") {
+    return {
+      url: `${OPENALEX_WORKS_URL}/${normalized}`,
+      params: withEmail(
+        { select: "id,referenced_works,ids,primary_location,locations,doi" },
+        {} as OpenAlexDeps,
+      ),
+    };
+  }
+  if (kind !== "citations") return null;
+  const pageSize = Math.min(Math.max(1, limit), OPENALEX_PER_PAGE_MAX);
+  return {
+    url: OPENALEX_WORKS_URL,
+    params: withEmail(
+      {
+        filter: `cites:${normalized}`,
+        "per-page": pageSize,
+        sort: "cited_by_count:desc",
+        select: OPENALEX_WORK_SELECT,
+      },
+      {} as OpenAlexDeps,
+    ),
+  };
+}
+
+/** The referenced-work ids of a `references` work body, validated.
+ * @throws {OpenAlexTransientError} exactly when
+ * {@link fetchRelatedViaOpenalex} gives up before the batch fetch. */
+export function parseReferencedWorks(
+  payload: unknown,
+  normalized: string,
+): { refIds: string[]; payloadObj: Record<string, unknown> } {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new OpenAlexTransientError(
+      `openalex work fetch returned a non-object body (id=${normalized})`,
+    );
+  }
+  const payloadObj = payload as Record<string, unknown>;
+  if (!("referenced_works" in payloadObj)) {
+    throw new OpenAlexTransientError(
+      `openalex work response omitted referenced_works (id=${normalized}, keys=${Object.keys(payloadObj).sort().slice(0, 5)})`,
+    );
+  }
+  let refUrls = payloadObj.referenced_works;
+  if (refUrls === null || refUrls === undefined) {
+    refUrls = [];
+  } else if (!Array.isArray(refUrls)) {
+    throw new OpenAlexTransientError(`openalex referenced_works is not a list (id=${normalized})`);
+  }
+  const badRef = firstUnusable(refUrls as unknown[], (u) => Boolean(openalexShortId(u)));
+  if (badRef !== null) {
+    const [index, item] = badRef;
+    throw new OpenAlexTransientError(
+      `openalex referenced_works has a malformed entry at index ${index} (id=${normalized}, type=${typeOf(item)})`,
+    );
+  }
+  const refIds = (refUrls as unknown[])
+    .map((u) => openalexShortId(u))
+    .filter((s): s is string => Boolean(s));
+  return { refIds, payloadObj };
+}
+
+/** The reference ids whose Works are batch-fetched (the first 200). */
+export function wideReferenceIds(refIds: readonly string[]): string[] {
+  return refIds.slice(0, Math.min(refIds.length, OPENALEX_PER_PAGE_MAX));
+}
+
 /** OpenAlex BFS — return parent/child papers for a given Work. Mirrors
  * the contract of `build_lineage.fetch_related` so callers can dispatch
  * by paperId prefix. `kind` is `"references"` (parents) or `"citations"`
@@ -453,15 +552,8 @@ export async function fetchRelatedViaOpenalex(
   const pageSize = Math.min(Math.max(1, limit), OPENALEX_PER_PAGE_MAX);
 
   if (kind === "references") {
-    const params = withEmail(
-      { select: "id,referenced_works,ids,primary_location,locations,doi" },
-      deps,
-    );
-    const resp = (await get(
-      `${OPENALEX_WORKS_URL}/${normalized}`,
-      params,
-      deps,
-    )) as HttpResponseLike | null;
+    const first = relatedFirstGet(normalized, kind, limit) as OpenAlexGet;
+    const resp = (await get(first.url, first.params, deps)) as HttpResponseLike | null;
     const outcome = openalexOutcome(resp);
     if (outcome === "uncacheable") {
       throw new OpenAlexTransientError(
@@ -482,41 +574,12 @@ export async function fetchRelatedViaOpenalex(
         `openalex work fetch returned a malformed body (id=${normalized})`,
       );
     }
-    if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
-      throw new OpenAlexTransientError(
-        `openalex work fetch returned a non-object body (id=${normalized})`,
-      );
-    }
-    const payloadObj = payload as Record<string, unknown>;
-    if (!("referenced_works" in payloadObj)) {
-      throw new OpenAlexTransientError(
-        `openalex work response omitted referenced_works (id=${normalized}, keys=${Object.keys(payloadObj).sort().slice(0, 5)})`,
-      );
-    }
-    let refUrls = payloadObj.referenced_works;
-    if (refUrls === null || refUrls === undefined) {
-      refUrls = [];
-    } else if (!Array.isArray(refUrls)) {
-      throw new OpenAlexTransientError(
-        `openalex referenced_works is not a list (id=${normalized})`,
-      );
-    }
-    const badRef = firstUnusable(refUrls as unknown[], (u) => Boolean(openalexShortId(u)));
-    if (badRef !== null) {
-      const [index, item] = badRef;
-      throw new OpenAlexTransientError(
-        `openalex referenced_works has a malformed entry at index ${index} (id=${normalized}, type=${typeOf(item)})`,
-      );
-    }
-    const refIds = (refUrls as unknown[])
-      .map((u) => openalexShortId(u))
-      .filter((s): s is string => Boolean(s));
+    const { refIds, payloadObj } = parseReferencedWorks(payload, normalized);
     const focalArxiv = arxivIdFromWork(payloadObj);
-    const wideCap = Math.min(refIds.length, OPENALEX_PER_PAGE_MAX);
     let incomplete: OpenAlexTransientError | null = null;
     let wideParents: ThemePaper[];
     try {
-      wideParents = await fetchOpenAlexWorksByIds(refIds.slice(0, wideCap), deps);
+      wideParents = await fetchOpenAlexWorksByIds(wideReferenceIds(refIds), deps);
     } catch (exc) {
       if (exc instanceof OpenAlexTransientError) {
         incomplete = exc;
@@ -542,16 +605,8 @@ export async function fetchRelatedViaOpenalex(
     // un-narrowed caller) despite the TS literal-union type.
     return [];
   }
-  const params = withEmail(
-    {
-      filter: `cites:${normalized}`,
-      "per-page": pageSize,
-      sort: "cited_by_count:desc",
-      select: OPENALEX_WORK_SELECT,
-    },
-    deps,
-  );
-  const resp = (await get(OPENALEX_WORKS_URL, params, deps)) as HttpResponseLike | null;
+  const first = relatedFirstGet(normalized, kind, limit) as OpenAlexGet;
+  const resp = (await get(first.url, first.params, deps)) as HttpResponseLike | null;
   const outcome = openalexOutcome(resp);
   if (outcome === "uncacheable") {
     throw new OpenAlexTransientError(

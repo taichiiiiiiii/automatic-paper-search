@@ -259,6 +259,26 @@ export class OpenAlexGate {
     );
   }
 
+  /** #626: true when a GET of `url` would be answered from the run memo
+   * (so a prefetch of it would never be read). */
+  isMemoized(url: string): boolean {
+    return this.memoEnabled && this.memo.has(url);
+  }
+
+  /** `headers` plus the key (unless the caller set its own), exactly as
+   * {@link wrap} sends them. #626: the prefetcher sends through this so
+   * its requests spend the same keyed budget. */
+  authorize(base: Record<string, string> | undefined): Record<string, string> {
+    const headers: Record<string, string> = { ...(base ?? {}) };
+    if (
+      this.apiKey !== null &&
+      !Object.keys(headers).some((h) => h.toLowerCase() === "authorization")
+    ) {
+      headers.Authorization = `Bearer ${this.apiKey}`;
+    }
+    return headers;
+  }
+
   /** Feed one response's headers into the breaker. */
   observe(headers: HeadersLike | null | undefined): void {
     const snap = parseOpenAlexBudgetHeaders(headers);
@@ -293,13 +313,7 @@ export class OpenAlexGate {
           return { status: 200, headers: hit.headers, json: async () => structuredClone(hit.body) };
         }
       }
-      const headers: Record<string, string> = { ...(init.headers ?? {}) };
-      if (
-        this.apiKey !== null &&
-        !Object.keys(headers).some((h) => h.toLowerCase() === "authorization")
-      ) {
-        headers.Authorization = `Bearer ${this.apiKey}`;
-      }
+      const headers = this.authorize(init.headers);
       this.stats.calls += 1;
       if (kind === "search") this.stats.searches += 1;
       else if (kind === "list") this.stats.lists += 1;
