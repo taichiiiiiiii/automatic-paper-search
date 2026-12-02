@@ -5,11 +5,20 @@
  * own test file).
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { promoteChildEnv } from "../../src/release/promoteHooks.js";
 
 // This file runs real subprocesses (tsx/node/git). Each spawn is
 // sub-second alone but can take seconds under `pnpm -r test`'s parallel
@@ -32,11 +41,18 @@ const GIT_ENV = {
   GIT_CONFIG_SYSTEM: "/dev/null",
 };
 
+// #621: this file also runs INSIDE a real promote (its validate table runs
+// `pnpm -r test`). The parent promote's own env (PAPERPILOT_PROMOTE_WEB_OUT,
+// PROMOTE_*, GITHUB_OUTPUT, ...) must never steer the fixture CLIs below, so
+// every child starts from the inherited env minus those names; a test that
+// wants one passes it explicitly.
+const BASE_ENV = promoteChildEnv(process.env);
+
 function runCli(cwd: string, args: string[], env: Record<string, string> = {}): string {
   return execFileSync(TSX, [CLI, ...args], {
     cwd,
     encoding: "utf-8",
-    env: { ...process.env, ...GIT_ENV, ...env },
+    env: { ...BASE_ENV, ...GIT_ENV, ...env },
     timeout: 30_000,
   });
 }
@@ -45,7 +61,7 @@ function runGit(cwd: string, args: string[]): string {
   return execFileSync("git", args, {
     cwd,
     encoding: "utf-8",
-    env: { ...process.env, ...GIT_ENV },
+    env: { ...BASE_ENV, ...GIT_ENV },
   }).trim();
 }
 
@@ -156,6 +172,107 @@ it("promote subcommand prints source_sha and changed, and appends to GITHUB_OUTP
   expect(output).toContain("changed=true");
   expect(readFileSync(githubOutput, "utf-8")).toContain("changed=true");
 }, 30_000); // real tsx subprocess + a worktree-based promotion; the 5s default can flake under load
+
+// #621: promote's export of the validated web build (#601/PUB-40) still runs
+// when the caller asks for it, and still refuses a tree without apps/web/out.
+describe("promote subcommand with PAPERPILOT_PROMOTE_WEB_OUT (#601, #621)", () => {
+  function seedWorld(withWebOut: boolean): {
+    checkout: string;
+    candidate: string;
+    baseSha: string;
+  } {
+    const remote = join(base, "remote.git");
+    mkdirSync(remote);
+    runGit(remote, ["init", "--bare", "--initial-branch=develop"]);
+    const checkout = join(base, "checkout");
+    mkdirSync(checkout);
+    runGit(checkout, ["init", "--initial-branch=develop"]);
+    runGit(checkout, ["remote", "add", "origin", remote]);
+    mkdirSync(join(checkout, "docs", "themes"), { recursive: true });
+    writeFileSync(join(checkout, "docs", "themes", "manifest.json"), "{}\n");
+    if (withWebOut) {
+      mkdirSync(join(checkout, "apps", "web", "out"), { recursive: true });
+      writeFileSync(join(checkout, "apps", "web", "out", "index.html"), "<p>built</p>\n");
+    }
+    runGit(checkout, ["add", "."]);
+    runGit(checkout, ["commit", "-m", "seed"]);
+    runGit(checkout, ["push", "-u", "origin", "develop"]);
+    const candidate = join(base, "candidate");
+    mkdirSync(join(candidate, "docs", "themes", "new-theme"), { recursive: true });
+    writeFileSync(join(candidate, "docs", "themes", "new-theme", "lineage.json"), "{}\n");
+    return { checkout, candidate, baseSha: runGit(checkout, ["rev-parse", "HEAD"]) };
+  }
+
+  function promoteEnv(baseSha: string, webOut: string): Record<string, string> {
+    return {
+      PAPERPILOT_PROMOTION_TEST_MODE: "1",
+      PROMOTE_NO_SLEEP: "1",
+      PROMOTE_MAX_ATTEMPTS: "2",
+      PROMOTE_BASE_SHA: baseSha,
+      PAPERPILOT_PROMOTE_WEB_OUT: webOut,
+    };
+  }
+
+  it("exports the validated tree's apps/web/out with a build manifest of the pushed commit", () => {
+    const { checkout, candidate, baseSha } = seedWorld(true);
+    const webOut = join(base, "web-out");
+    const output = runCli(
+      checkout,
+      ["promote", "test-only", candidate, "data(test): export", "docs/themes"],
+      promoteEnv(baseSha, webOut),
+    );
+    const sourceSha = /source_sha=([0-9a-f]{40})/.exec(output)?.[1];
+    expect(sourceSha).toBeDefined();
+    expect(readFileSync(join(webOut, "index.html"), "utf-8")).toContain("built");
+    const manifest = readdirSync(webOut).find((name) => name.endsWith(".json"));
+    expect(manifest).toBeDefined();
+    expect(readFileSync(join(webOut, manifest as string), "utf-8")).toContain(sourceSha as string);
+  });
+
+  it("still refuses to export when the validated tree has no apps/web/out", () => {
+    const { checkout, candidate, baseSha } = seedWorld(false);
+    let stderr = "";
+    try {
+      runCli(
+        checkout,
+        ["promote", "test-only", candidate, "data(test): no out", "docs/themes"],
+        promoteEnv(baseSha, join(base, "web-out")),
+      );
+      throw new Error("expected the CLI to exit non-zero, but it succeeded");
+    } catch (e) {
+      stderr = String((e as { stderr?: string }).stderr ?? "");
+    }
+    expect(stderr).toContain("validated tree has no apps/web/out to export");
+  });
+
+  it("the fixture CLIs ignore a PAPERPILOT_PROMOTE_WEB_OUT inherited from an enclosing promote", () => {
+    // Reproduces run 46911144839: the enclosing promote job sets these, and
+    // this file runs inside its validate table.
+    vi.stubEnv("PAPERPILOT_PROMOTE_WEB_OUT", join(base, "enclosing-web-out"));
+    vi.stubEnv("GITHUB_OUTPUT", join(base, "enclosing-github-output.txt"));
+    try {
+      expect(promoteChildEnv(process.env).PAPERPILOT_PROMOTE_WEB_OUT).toBeUndefined();
+      const { checkout, candidate, baseSha } = seedWorld(false);
+      const env = { ...promoteEnv(baseSha, ""), GITHUB_OUTPUT: join(base, "own-output.txt") };
+      writeFileSync(env.GITHUB_OUTPUT, "");
+      const output = execFileSync(
+        TSX,
+        [CLI, "promote", "test-only", candidate, "data(test): enclosing env", "docs/themes"],
+        {
+          cwd: checkout,
+          encoding: "utf-8",
+          env: { ...promoteChildEnv(process.env), ...GIT_ENV, ...env },
+          timeout: 30_000,
+        },
+      );
+      expect(output).toContain("changed=true");
+      expect(existsSync(join(base, "enclosing-web-out"))).toBe(false);
+      expect(existsSync(join(base, "enclosing-github-output.txt"))).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
 
 // M3 of the P4 review: release/cli.ts used to pass every attempt-count env
 // var straight through `Number.parseInt(..., 10)` with no validation at

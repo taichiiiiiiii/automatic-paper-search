@@ -23,6 +23,8 @@ import {
   createRealSpawn,
   createRefreshHook,
   createValidateHook,
+  isPromoteControlEnv,
+  promoteChildEnv,
   refreshCommandsFor,
   type SpawnFn,
   validateCommandsFor,
@@ -561,5 +563,59 @@ describe("integration (#603): promote picks the data-only table only for a data-
     const { result, calls } = await run(candidateWith(themeRel), themeRel, "f".repeat(40));
     expect(calls).toEqual(["full"]);
     expect(result.dataOnlyBase).toBeUndefined();
+  });
+});
+
+// #621 (run 46911144839): the validate table's `pnpm -r test` inherited the
+// promote step's PAPERPILOT_PROMOTE_WEB_OUT, so release/cli.test.ts's fixture
+// promote tried to export a web build and failed the real promote.
+describe("#621: refresh/validate commands never see promote's own control env", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("the real spawner drops PAPERPILOT_PROMOTE_*, PROMOTE_*, test mode and GitHub step files", () => {
+    const leaked = [
+      "PAPERPILOT_PROMOTE_WEB_OUT",
+      "PAPERPILOT_PROMOTE_DATA_ONLY_BASE",
+      "PROMOTE_AS_OF",
+      "PROMOTE_BASE_SHA",
+      "PROMOTE_MAX_ATTEMPTS",
+      "PROMOTE_NO_SLEEP",
+      "PAPERPILOT_PROMOTION_TEST_MODE",
+      "GITHUB_OUTPUT",
+      "GITHUB_ENV",
+      "GITHUB_PATH",
+    ];
+    for (const name of leaked) vi.stubEnv(name, "/from/the/enclosing/promote");
+    vi.stubEnv("PAPERPILOT_KEEP_ME", "kept");
+    const script =
+      `const leaked = ${JSON.stringify(leaked)}.filter((n) => n in process.env);` +
+      `if (leaked.length) { console.error("leaked: " + leaked.join(",")); process.exit(3); }` +
+      `process.exit(process.env.PAPERPILOT_KEEP_ME === "kept" && process.env.PATH ? 0 : 4);`;
+    const result = createRealSpawn()([process.execPath, "-e", script], { cwd: process.cwd() });
+    expect(result.exitCode).toBe(0);
+  });
+
+  it("promoteChildEnv keeps everything else (PATH, secrets the CLIs read, other PAPERPILOT_*)", () => {
+    const env = promoteChildEnv({
+      PATH: "/bin",
+      HOME: "/home/x",
+      PAPERPILOT_S2_API_KEY: "k",
+      PAPERPILOT_PROMOTE_WEB_OUT: "/tmp/web-out",
+      PROMOTE_AS_OF: "2026-08-30T00:00:00Z",
+      GITHUB_OUTPUT: "/tmp/out",
+      GITHUB_STEP_SUMMARY: "/tmp/summary",
+      CI: "true",
+    });
+    expect(env).toEqual({
+      PATH: "/bin",
+      HOME: "/home/x",
+      PAPERPILOT_S2_API_KEY: "k",
+      GITHUB_STEP_SUMMARY: "/tmp/summary",
+      CI: "true",
+    });
+    expect(isPromoteControlEnv("PAPERPILOT_PROMOTION_TEST_MODE")).toBe(true);
+    expect(isPromoteControlEnv("PAPERPILOT_DISPATCH_MODE")).toBe(false);
   });
 });
