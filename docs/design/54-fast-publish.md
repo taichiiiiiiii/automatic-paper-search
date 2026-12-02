@@ -81,6 +81,7 @@ PR-C 後: 依頼と起動 約 8 s ＋ generate ジョブ（NeRF 型で 生成 27
 | G1' | arXiv HTML の取得を S2/OpenAlex の取得と並行させる（判定順は変えず先読み） | 実測で見直し（§3.4）: seed のページの先読みで NeRF 型 depth 1 は約 −15 s、depth 2 の cold は最大約 −75 s | 同一の結果をバイト一致テストで確認（§3.4） | #605（実装） |
 | G2 | 公開済み depth 2 のテーマの再依頼は depth-1 の前段を省く | 再依頼で −73 s（新しい分野には効かない） | regen の `--match-published` と同じ | #606 |
 | G3 | S2 abstract fallback（話題判定専用）の答えを run をまたいで保持 | warm で約 −130 s | ライセンス上キャッシュに書かない設計（#560）。判断が要る | #604（要判断） |
+| G4 | OpenAlex のリスト（参照・被引用）を、使う順は変えずに同時 4 本で先読み（topic gate の pool と cross-node） | 再依頼（warm）で約 −35〜−50 s（§3.5） | gate より下の HTTP 層で答えを預かるだけ。予算・memo・数え方は今と同じ順。バイト一致テスト（§3.5） | #626（実装） |
 | D3 | 付属ファイル（新着・コード）を公開の後に回す | −20〜30 s | ユーザー決定で採らない（必要になるまで） | — |
 
 G1＋D3 を採れば cold の見積もりは約 300〜330 s。5 分（300 s）を確実に下回るには G1 と G1' の両方が要る。
@@ -147,6 +148,47 @@ PR-A・PR-C マージ後の最初の再依頼（公開済み depth 2 のテー�
 | 公開済みテーマの再依頼（warm） | seed のページはキャッシュ済みで先読みしない | ほぼ 0 |
 
 §3.1 の cold の見積もり（約 460 s）は約 445 s になる。5 分（300 s）には足りない。残る手は G1（初回の arXiv 取得枠を小さくする。初回の強い関係が減りうるので要判断）と、arXiv 以外の段（topic gate の準備の S2 429 待ち、#604）。初回の run で `arxiv html: GET <id> (demand|prefetch)` の時刻と summary の `prefetched=N (used M)` を見て、この見積もりを確かめる。
+
+### 3.5 OpenAlex のリストの先読み（#626）
+
+**実測**（generate step のログ。OpenAlex の要求ごとの時刻はログに無いので、段の境目の行と終わりの `openalex budget:` 行から読んだ）:
+
+| run（Prompt Tuning、再依頼 warm、鍵あり） | topic gate の準備 | BFS＋子孫 | cross-node | OpenAlex（run 全体） |
+|---|---|---|---|---|
+| 46916834597 | 75 s（S2 abstract fallback の 429 待ち 49 s を含む） | 8 s | **52 s**（S2 要求 0・arXiv 0、S2 引用 548 件すべてキャッシュ命中） | calls=160（search 1・list 88・singleton 71）、429=0 |
+| 46920731609 | 58 s（同 40 s） | 34 s | **53 s**（S2 要求 12・arXiv 0） | calls=160（同じ内訳）、429=0 |
+
+- 関係のキャッシュ（`references_*.json`・`citations_*.json`）は Actions で復元されないので、再依頼でも参照リストは毎回取り直す。singleton 71 件は「参照リストを取ったノード」の数（ノード 69＋低被引用で落ちた 2）と一致し、各ノードで 1 回ずつ（pool の seed 10 件、BFS、cross-node のどこかで）取っている。
+- 46916834597 の cross-node は S2・arXiv の要求が 0 なので、52 s はほぼ OpenAlex の順番待ち。1 ノード = work 1 件（singleton、無料）＋参照先の一括取得（100 件ごとに list 1 件）。手元からの計測では singleton 約 0.23 s、25 件の一括取得 約 0.9 s（246 KB）で、同時 4 本でも 1 件あたりの時間は変わらなかった（singleton 8 件: 順に 2.31 s、同時 4 本で 0.58 s）。cross-node はおよそ 55〜60 ノード × 2 要求 ≈ 110〜120 要求、1 要求あたり約 0.45 s と読める。
+- topic gate の準備のうち OpenAlex は seed 10 件 ×（参照 1〜3 要求＋被引用 1 要求）≈ 30 要求（推定 10〜20 s）。残りは S2 abstract fallback の 429 待ち（#604）。
+
+**実装**（`openalexPrefetch.ts`、`bfs.ts`、`cli.ts`）:
+
+- 先読みは OpenAlex gate（`openalexGate.ts`）の**下**の HTTP 層に置く: `fetchRelated → requestWithRetry → gate.wrap → prefetcher.fetchImpl → ネットワーク`。歩く側（cross-node のループ、pool のループ）は今までどおり 1 件ずつ順に `fetchRelated` を呼び、gate（予算の breaker、run の memo、calls/lists などの数、`X-RateLimit-*` の読み取り）も今までと同じ順で同じ答えを見る。変わるのは最後の 1 段だけで、先に取ってある答えがあればそれを返し、無ければ今までどおり送る。
+- 先読みする URL は `fetchRelatedViaOpenalex` と同じ組み立て関数（`relatedFirstGet`・`parseReferencedWorks`・`worksByIdsGets`・`buildRequestUrl`）から作り、ヘッダーも gate の `authorize`（鍵付き）で同じ。参照の一括取得は、work の答えを歩く側に渡す**前**に、その本文から歩く側と同じ検査で URL を決めて登録する。
+- 先読みしないもの: 関係のキャッシュで答えが出るリスト、gate の memo で答えが出る URL、すでに予約・取得済みの URL（双子の版で同じ一括取得になる場合）、breaker が止めている種類の要求。歩く側がまだ始まっていない予約に追いついたら、その要求は歩く側が自分で送る（`preempted`）。
+- 答えは 1 回だけ渡して忘れる。5xx・429・壊れた本文・例外もそのまま 1 回目の試行として渡し、再試行はネットワークへ行く。だから同じ URL への試行の回数と順は今と同じ。
+- 同時 4 本（OpenAlex の上限は 100 req/s。約 0.35 s/要求なら約 11 req/s）、歩く位置から 8 ジョブ先まで。段の終わり（例外でも）に閉じ、読まれなかった答えは捨てる。1 段ごとに `openalex prefetch [cross-node]: jobs=… requests=… used=… wasted=… preempted=… skipped=…` を 1 行出す。
+- 予算: 先読みの要求も同じ鍵で同じ日次予算から払う（gate の `calls` は歩く側の要求を数えるので今と同じ値。実際のネットワーク要求はそれに `wasted` を足した数）。今と比べて要求が増えるのは、段の途中で breaker が開いた（日次予算切れ）か段が例外で止まったときに読まれなかった分だけで、`wasted` に出る。上限は同時 4 本＋8 ジョブ分（1 ジョブ最大 3 要求）。breaker が開いた後は新しい先読みを送らない。生成ジョブには run あたりの OpenAlex 呼び出し上限は無く（theme-feeds の 200 件の上限は別ジョブ）、予算は gate の breaker が守る。
+- `PAPERPILOT_OPENALEX_PREFETCH=off` で止められる（すべての要求を使う時点で送る、今までの動き）。
+
+**証明（`test/lineage/theme/openalexPrefetch626.test.ts`、vitest の偽の時計）**:
+
+- 合成の OpenAlex（work 260 件、参照 0〜149 件で一括取得 2 回のリストを含む、同じ参照リストを持つ双子、存在しない参照先）に対し、cross-node と同じ形の `fetchRelated` の歩き（参照 48 ジョブ＋被引用 12 ジョブ。S2 id 1 件、同じノードの重複 1 件、関係キャッシュ命中 2 件を含む）を先読みあり・なしで回し、6 通りの失敗の型（無し／一時的: 503・429 Retry-After・タイムアウト／失敗: 毎回 500 で部分的な答え・壊れた JSON・配列の本文・410・ネットワーク例外・`referenced_works` 欠落／singleton の 404／日次予算の 429 で breaker が開く／`x-ratelimit-remaining: 0` で breaker が開く）× 3 通りの遅延で比べた。返るリストまたは例外、関係キャッシュの全ファイルのバイト、完全性台帳（attempted/failed）、gate の summary（calls・lists・singletons・429・blocked・cache_hits・breaker）、ログの全行がすべて一致。
+- 要求の同一性: breaker が開かない型では、ネットワークが受けた要求の多重集合と URL ごとの試行回数が一致し、`wasted=0`。breaker が開く 2 型では、先読み無しの要求はすべて含まれ、増えた分はちょうど `wasted`（この fixture では 4）で上限以内。読まれない先読みを 1 件足すと要求の比較が落ちることも確かめた（負の対照）。歩きが途中で例外を投げても、先読みは上限以内で止まる。
+- 先読みが答えを 2 回渡すように壊すと、このファイルの 8 テストが落ちることを確かめた。
+- build 全体: 同じ合成の世界で `buildThemeLineage`（OpenAlex 主、seed 4、width 8、埋め込みの topic gate あり）を先読みあり・なしで回し、`lineage.json`（32 ノード・415 エッジ）とキャッシュ・ディレクトリの全ファイルがバイト一致、gate の summary とログ（一時ディレクトリの名前を除く）が一致、要求の多重集合が一致。偽の時計で、障害無しは 61.6 s → 17.3 s、一時的な障害ありは 144 s → 95 s。pool と cross-node の 2 段とも先読みが働き（pool 14 要求、cross-node 69 要求）、`wasted=0`。
+- 実データでの再生は未実施（OpenAlex の応答はリポジトリに無い。§3.4 と同じ）。system test（`themeLineage`・`failureInjection`・`themeDescendantSearch`・`regenGuard`）は先読みが既定で有効な CLI でそのまま通る。
+
+**見積もり**（再依頼 warm、Prompt Tuning 型）:
+
+| 段 | 今 | 先読み後 | 根拠 |
+|---|---|---|---|
+| cross-node | 52〜53 s | 約 15〜18 s | 約 115 要求 × 0.45 s ÷ 4 本 ≈ 13 s ＋ 歩く側の処理（S2 引用はキャッシュ命中） |
+| topic gate の準備 | 58〜75 s | 約 −10〜−15 s | OpenAlex の約 30 要求が S2 abstract fallback の 429 待ちの間に取れる。429 待ち自体（40〜49 s）は残る（#604） |
+| 合計 | — | **約 −35〜−50 s** | 依頼→公開 約 388 s → 約 340〜350 s |
+
+新しい分野（cold）は arXiv HTML の 15 s 間隔が律速（§3.4）なので、cross-node の OpenAlex が速くなっても終わりはほとんど早まらない。BFS の段は次に読むリストが前のリストの結果で決まるので先読みしない。次の再依頼で `openalex prefetch [...]` 行と cross-node の時間（見積もり 52 s → 約 15 s）を確かめる。
 
 ## 4. 設計
 

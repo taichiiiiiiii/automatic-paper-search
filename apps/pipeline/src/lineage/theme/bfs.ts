@@ -455,11 +455,24 @@ export async function runBfsAndDescendants(
     const embedder = options.topicEmbedder ?? null;
     const pool: Paper[] = [];
     if (embedder !== null) {
-      for (const seed of seeds) {
-        for (const [kind, limit] of [
-          ["references", width * 4],
-          ["citations", descWidth * 4],
-        ] as const) {
+      const poolLists = seeds.flatMap((seed) =>
+        (
+          [
+            ["references", width * 4],
+            ["citations", descWidth * 4],
+          ] as const
+        ).map(([kind, limit]) => ({ seed, kind, limit })),
+      );
+      // #626: the pool's OpenAlex lists are known now; read them ahead
+      // while the S2 abstract fallback below waits out its 429s.
+      const prefetch =
+        deps.openalexPrefetch?.start(
+          "topic-gate pool",
+          poolLists.map(({ seed, kind, limit }) => ({ paperId: seed.paperId, kind, limit })),
+          deps,
+        ) ?? null;
+      try {
+        for (const { seed, kind, limit } of poolLists) {
           try {
             // No completeness ledger here: the BFS call below records it.
             const got = await related(seed, kind, limit, null);
@@ -468,6 +481,8 @@ export async function runBfsAndDescendants(
             // The BFS fetch below retries and records the failure.
           }
         }
+      } finally {
+        prefetch?.close();
       }
     }
     ({ relevance, meta: topicGate } = await prepareTopicGate({
@@ -1146,13 +1161,12 @@ async function crossNodePass(
   deps: FetchRelatedDeps,
   completeness?: BuildCompletenessForExpansion | null,
 ): Promise<number> {
-  const { provider, strictMode, cohortMinYear = null } = options;
+  const { cohortMinYear = null } = options;
   const seedIds = options.seedIds ?? new Set<string>();
   const existing = new Set(edges.map((e) => `${e.src}\u0000${e.dst}`));
   const nodeIds = new Set(nodes.keys());
   const titles = new TitleIdentity();
   for (const [id, node] of nodes) titles.register(id, node as unknown as Record<string, unknown>);
-  let added = 0;
 
   const isAnchor = (nid: string): boolean => {
     if (seedIds.has(nid)) return true;
@@ -1161,7 +1175,67 @@ async function crossNodePass(
     return typeof year === "number" && Number.isInteger(year) && year >= cohortMinYear;
   };
 
-  for (const citingId of [...nodeIds]) {
+  const citingIds = [...nodeIds];
+  // #626: every list this pass reads is known now; read them ahead (same
+  // requests, same order of consumption, see openalexPrefetch.ts).
+  const prefetch =
+    deps.openalexPrefetch?.start(
+      "cross-node",
+      citingIds.map((id) => ({
+        paperId: id,
+        kind: "references" as const,
+        limit: CROSS_NODE_LIMIT,
+      })),
+      deps,
+    ) ?? null;
+  try {
+    return await crossNodeWalk(citingIds, {
+      nodes,
+      edges,
+      options,
+      counter,
+      deps,
+      completeness,
+      existing,
+      nodeIds,
+      titles,
+      isAnchor,
+    });
+  } finally {
+    prefetch?.close();
+  }
+}
+
+async function crossNodeWalk(
+  citingIds: readonly string[],
+  ctx: {
+    nodes: ReadonlyMap<string, ThemeGraphNode>;
+    edges: ThemeEdge[];
+    options: AddCrossNodeEdgesOptions;
+    counter: LlmCounter;
+    deps: FetchRelatedDeps;
+    completeness?: BuildCompletenessForExpansion | null;
+    existing: Set<string>;
+    nodeIds: ReadonlySet<string>;
+    titles: TitleIdentity;
+    isAnchor: (nid: string) => boolean;
+  },
+): Promise<number> {
+  const {
+    nodes,
+    edges,
+    options,
+    counter,
+    deps,
+    completeness,
+    existing,
+    nodeIds,
+    titles,
+    isAnchor,
+  } = ctx;
+  const { provider, strictMode } = options;
+  let added = 0;
+  for (const citingId of citingIds) {
     // R2-14: a node kept under its S2 id (S2 expansion fallback) is
     // checked against its S2 reference list, like an OpenAlex node with
     // no references — never through `fetchRelated`'s slow S2 path.

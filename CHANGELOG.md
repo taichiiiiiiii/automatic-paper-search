@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — OpenAlex のリストを使う順のまま同時 4 本で先読みし、生成の cross-node と topic gate の準備を短くする（#626、#570 G4）
+
+- 実測: Prompt Tuning の再依頼（run 46916834597・46920731609）で cross-node が 52〜53 秒。S2・arXiv の要求がほぼ 0 で、OpenAlex の参照リスト（work 1 件＋参照先の一括取得）を 1 件ずつ待っていた（run 全体で calls=160、list 88・singleton 71）。
+- cross-node のノードと topic gate の pool の seed は段の始めにわかるので、その OpenAlex のリストを同時 4 本・8 ジョブ先までで先に取り、歩く側は今までどおり順に読む。先読みは OpenAlex gate の下の HTTP 層で答えを預かるだけなので、予算の breaker・run の memo・gate の数・キャッシュの書き込み・完全性台帳は今と同じ順・同じ条件で働く（同じ答えなら `lineage.json` とキャッシュがバイト一致、要求の集合も一致することをテストで確認）。読まれなかった先読み（段の途中で日次予算が尽きたときだけ）は `openalex prefetch [...]` 行の `wasted` に出る。
+- `PAPERPILOT_OPENALEX_PREFETCH=off` で止められる。見積もり: 再依頼（warm）で約 −35〜−50 秒。新しい分野（cold）は arXiv HTML の間隔が律速なので効果は小さい（`docs/design/54-fast-publish.md` §3.5）。
+
 ### Changed — arXiv HTML の取得を seed の分だけ先に始め、全 arXiv 要求を 1 つの 15 秒 pacer に通す（#605、#570 G1'）
 
 - 実測: 新しい分野の初回（NeRF、run 42951764398）は arXiv HTML 17 件の 15 秒間隔（16 × 15 = 240 秒）が BFS＋cross-node の 243 秒をほぼ埋めており、S2/OpenAlex の処理はすでに間隔の待ちに重なっていた。重ねられる空きは topic gate の準備中（16 秒）だけ。depth 2 の cold（regen 46281321762）では最初の 10 件がちょうど 10 個の seed のページで、その前の topic gate の準備 77 秒は arXiv が空いていた。
