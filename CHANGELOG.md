@@ -9,7 +9,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Docs — design 54 にステップ別の実測と残りの削れる所（#628、#570）
 
 - run 46920731609（data-only 高速経路の再依頼）で、読者に見えるのは Cloudflare の配備完了の時点で依頼から 388 秒（fast-publish の終わりは 404 秒。差は配備後の deployment id・smoke・upload）。固定費（ジョブの待ち・起動・checkout・setup-pnpm）は約 89 秒、生成 step 147 秒のうち S2 abstract fallback の 429 待ち 40 秒と cross-node の OpenAlex 待ち 53 秒が大きい。
-- 各 step を「削れる・重ねられる・残す・要判断」に分け、短縮案を秒・リスク・要判断で順位づけした（§3.5）。判断の要らない案をすべて入れて再依頼で約 300 秒、新しい分野は arXiv の 15 秒間隔が律速で G1（要判断）なしでは 5 分に届かない。
+- 各 step を「削れる・重ねられる・残す・要判断」に分け、短縮案を秒・リスク・要判断で順位づけした（§3.5）。setup-pnpm の 1 回目の setup-node を省く案（#624、PR #625）は実測で約 1 秒しか縮まなかった（数秒の大半は最初の node の起動で、次の step に移るだけ）。判断の要らない案をすべて入れて再依頼で約 305 秒、新しい分野は arXiv の 15 秒間隔が律速で G1（要判断）なしでは 5 分に届かない。
 
 ### Changed — arXiv HTML の取得を seed の分だけ先に始め、全 arXiv 要求を 1 つの 15 秒 pacer に通す（#605、#570 G1'）
 
