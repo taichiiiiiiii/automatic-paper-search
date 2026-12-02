@@ -32,6 +32,7 @@ import {
   type OpenAlexDeps,
   OpenAlexTransientError,
 } from "../theme/openalexFetch.js";
+import type { OpenAlexPrefetcher } from "../theme/openalexPrefetch.js";
 import type { ThemePaper } from "../theme/openalexWork.js";
 import { s2CachedNeighbourOk, s2RelationEntryOk } from "../theme/payloadShape.js";
 import { readVersionedCache, writeVersionedCache } from "../theme/versionedCache.js";
@@ -54,6 +55,21 @@ export interface FetchRelatedDeps extends OpenAlexDeps {
   fetchImpl: FetchLike;
   cacheDir: string;
   sleep: (ms: number) => Promise<void>;
+  /** #626: read-ahead of the OpenAlex lists a phase is about to consume
+   * (`null`/absent = every request is sent when it is consumed). */
+  openalexPrefetch?: OpenAlexPrefetcher | null;
+}
+
+/** The never-expiring relation cache path of (`id`, `kind`). */
+export function relationCachePath(cacheDir: string, id: string, kind: string): string {
+  return `${cacheDir}/${kind}_${id}.json`;
+}
+
+/** True when {@link fetchRelated} would answer (`id`, `kind`) from the
+ * relation cache without any request (#626: such lists are not prefetched). */
+export function relationCacheHit(cacheDir: string, id: string, kind: string): boolean {
+  const cached = readVersionedCache(relationCachePath(cacheDir, id, kind), RELATION_CACHE_VERSION);
+  return Array.isArray(cached) && firstUnusable(cached, (p) => s2CachedNeighbourOk(p)) === null;
 }
 
 interface HttpResponseLike {
@@ -117,7 +133,7 @@ export async function fetchRelated(
   deps: FetchRelatedDeps,
   completeness?: BuildCompletenessForExpansion | null,
 ): Promise<ThemePaper[]> {
-  const cachePath = `${deps.cacheDir}/${kind}_${s2Id}.json`;
+  const cachePath = relationCachePath(deps.cacheDir, s2Id, kind);
   const cached = readVersionedCache(cachePath, RELATION_CACHE_VERSION);
   if (Array.isArray(cached) && firstUnusable(cached, (p) => s2CachedNeighbourOk(p)) === null) {
     return cached as ThemePaper[];

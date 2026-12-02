@@ -63,6 +63,7 @@ import {
 } from "./classificationGate.js";
 import { CROSSREF_DEFAULT_MAX_REQUESTS, CROSSREF_FILENAME } from "./crossrefReferences.js";
 import { DBLP_DEFAULT_MAX_QUERIES, DBLP_FILENAME } from "./dblpVenues.js";
+import { openalexPrefetchFromEnv } from "./openalexPrefetch.js";
 import {
   EXIT_REGRESSION_REFUSED,
   evaluateTheme,
@@ -506,9 +507,17 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
     };
   };
   // R2-19: OpenAlex key + daily-budget breaker; one summary line on exit.
-  const { fetchImpl } = installOpenAlexGate(rawFetchImpl, { apiKey: env.openalexApiKey });
+  // #626: OpenAlex read-ahead UNDER the gate (budget, memo and counters
+  // still see every request in walk order). PAPERPILOT_OPENALEX_PREFETCH=off
+  // sends each request when it is consumed, as before.
+  const prefetch = openalexPrefetchFromEnv(process.env, rawFetchImpl);
+  const { fetchImpl, gate } = installOpenAlexGate(prefetch?.fetchImpl ?? rawFetchImpl, {
+    apiKey: env.openalexApiKey,
+  });
+  prefetch?.attachGate(gate);
   return {
     fetchImpl,
+    openalexPrefetch: prefetch,
     cacheDir: lineageCacheDir(layout),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     email: env.openalexEmail,

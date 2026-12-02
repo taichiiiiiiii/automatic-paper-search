@@ -96,6 +96,7 @@ import {
 import { pruneLowImpactLeaves } from "./lowImpact.js";
 import { suspectMergedRecords } from "./nodeIdentityGuard.js";
 import { fetchSubfieldsByIds } from "./openalexFetch.js";
+import type { OpenAlexPrefetcher } from "./openalexPrefetch.js";
 import type { ThemePaper } from "./openalexWork.js";
 import { RegressionRefusedError } from "./publishGuard.js";
 import {
@@ -356,6 +357,10 @@ export interface BuildThemeLineageDeps {
   };
   /** OpenAlex polite-pool email. */
   email?: string | null;
+  /** #626: OpenAlex read-ahead for the topic-gate pool and the cross-node
+   * pass; it must sit under the gate that wraps `fetchImpl`
+   * (`openalexPrefetch.ts`). `null`/absent = no read-ahead. */
+  openalexPrefetch?: OpenAlexPrefetcher | null;
   docsRoot: string;
   identityAliasesPath: string;
   /** Only required when `llmStrict !== "off"`. */
@@ -497,6 +502,7 @@ export async function buildThemeLineage(
     email: deps.email,
     // R2-14: the S2 seed-search fallback uses the S2 key when there is one.
     s2ApiKey: deps.s2Citations?.apiKey ?? null,
+    openalexPrefetch: deps.openalexPrefetch ?? null,
   };
 
   let provider: LLMProvider | null = null;

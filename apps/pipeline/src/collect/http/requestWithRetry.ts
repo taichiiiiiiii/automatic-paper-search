@@ -212,7 +212,10 @@ export function safeUrlForLog(url: string): string {
   }
 }
 
-function buildUrl(
+/** The exact URL {@link requestWithRetry} sends for `url` + `params`
+ * (exported for #626: the OpenAlex prefetcher must ask for byte-identical
+ * URLs, because the run memo and the prefetch store are keyed by them). */
+export function buildRequestUrl(
   url: string,
   params?: Record<string, string | number | boolean | undefined>,
 ): string {
@@ -244,7 +247,7 @@ export async function requestWithRetry(
   const now = deps.now ?? (() => performance.now());
   const logger = deps.logger ?? { warn: () => {} };
 
-  const fullUrl = buildUrl(opts.url, opts.params);
+  const fullUrl = buildRequestUrl(opts.url, opts.params);
   const safeUrl = safeUrlForLog(opts.url);
   const tag = opts.label ? `[${opts.label.replace(/[^\w.:-]/g, "_")}] ` : "";
   const start = now();

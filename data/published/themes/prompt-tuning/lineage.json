@@ -45,7 +45,7 @@
         "Kyle McDonell"
       ],
       "kinds": [],
-      "citation_count": 1922,
+      "citation_count": 1924,
       "github_stars": 0,
       "tldr": "Prevailing methods for mapping large generative language models to supervised tasks may fail to sufficiently probe models’ novel…",
       "short_abstract": "Prevailing methods for mapping large generative language models to supervised tasks may fail to sufficiently probe models’ novel capabilities. Using GPT-3 as a case study, we show that 0-shot prompts can significantly outperform few-shot prompts. We suggest that the function of few-shot examples in these cases is better described as locating an already learned task rather than meta-learning. This analysis motivates rethinking the role of prompts in controlling and evaluating powerful language models. We discuss methods of prompt programming, emphasizing the usefulness of considering prompts through the lens of natural language. We explore techniques for exploiting the capacity of narratives and cultural anchors to encode nuanced intentions and techniques for encouraging deconstruction of a problem into components before producing a verdict. Informed by this more encompassing theory of prompt programming, we also introduce the idea of a metaprompt that seeds the model to generate its…",
@@ -59,38 +59,6 @@
         [
           "doi",
           "10.1145/3411763.3451760"
-        ]
-      ],
-      "is_focus": false
-    },
-    {
-      "id": "openalex:W3132736064",
-      "title": "Calibrate Before Use: Improving Few-Shot Performance of Language Models",
-      "year": 2021,
-      "venue": "arXiv",
-      "venue_tier": "preprint",
-      "authors": [
-        "Tony Z. Zhao",
-        "Eric Wallace",
-        "Shi Feng",
-        "Dan Klein",
-        "Sameer Singh"
-      ],
-      "kinds": [],
-      "citation_count": 2385,
-      "github_stars": 0,
-      "tldr": "GPT-3 can perform numerous tasks when provided a natural language prompt that contains a few training examples. We show that this type of…",
-      "short_abstract": "GPT-3 can perform numerous tasks when provided a natural language prompt that contains a few training examples. We show that this type of few-shot learning can be unstable: the choice of prompt format, training examples, and even the order of the training examples can cause accuracy to vary from near chance to near state-of-the-art. We demonstrate that this instability arises from the bias of language models towards predicting certain answers, e.g., those that are placed near the end of the prompt or are common in the pre-training data. To mitigate this, we first estimate the model's bias towards each answer by asking for its prediction when given the training prompt and a content-free test input such as \"N/A\". We then fit calibration parameters that cause the prediction for this input to be uniform across answers. On a diverse set of tasks, this contextual calibration procedure substantially improves GPT-3 and GPT-2's average accuracy (up to 30.0% absolute) and reduces variance…",
-      "arxiv_id": "2102.09690",
-      "doi": "10.48550/arxiv.2102.09690",
-      "aliases": [
-        [
-          "arxiv",
-          "2102.09690"
-        ],
-        [
-          "doi",
-          "10.48550/arxiv.2102.09690"
         ]
       ],
       "is_focus": false
@@ -139,7 +107,7 @@
         "Yujie Qian"
       ],
       "kinds": [],
-      "citation_count": 1787,
+      "citation_count": 1788,
       "github_stars": 940,
       "tldr": "Prompting a pretrained language model with natural language patterns has been proved effective for natural language understanding (NLU).…",
       "short_abstract": "Prompting a pretrained language model with natural language patterns has been proved effective for natural language understanding (NLU). However, our preliminary study reveals that manual discrete prompts often lead to unstable performance—e.g., changing a single word in the prompt might result in substantial performance drop. We propose a novel method P-Tuning that employs trainable continuous prompt embeddings in concatenation with discrete prompts. Empirically, P-Tuning not only stabilizes training by minimizing the gap between various discrete prompts, but also improves performance by a sizeable margin on a wide range of NLU tasks including LAMA and SuperGLUE. P-Tuning is generally effective for both frozen and tuned language models, under both the fully-supervised and few-shot settings.",
@@ -171,7 +139,7 @@
         "Noah Constant"
       ],
       "kinds": [],
-      "citation_count": 7296,
+      "citation_count": 7311,
       "github_stars": 169,
       "tldr": "In this work, we explore “prompt tuning,” a simple yet effective mechanism for learning “soft prompts” to condition frozen language models…",
       "short_abstract": "In this work, we explore “prompt tuning,” a simple yet effective mechanism for learning “soft prompts” to condition frozen language models to perform specific downstream tasks. Unlike the discrete text prompts used by GPT-3, soft prompts are learned through backpropagation and can be tuned to incorporate signals from any number of labeled examples. Our end-to-end learned approach outperforms GPT-3’s few-shot learning by a large margin. More remarkably, through ablations on model size using T5, we show that prompt tuning becomes more competitive with scale: as models exceed billions of parameters, our method “closes the gap” and matches the strong performance of model tuning (where all model weights are tuned). This finding is especially relevant because large models are costly to share and serve and the ability to reuse one frozen model for multiple downstream tasks can ease this burden. Our method can be seen as a simplification of the recently proposed “prefix tuning” of Li and…",
@@ -205,7 +173,7 @@
         "Pontus Stenetorp"
       ],
       "kinds": [],
-      "citation_count": 2017,
+      "citation_count": 2022,
       "github_stars": 0,
       "tldr": "When primed with only a handful of training samples, very large, pretrained language models such as GPT-3 have shown competitive results…",
       "short_abstract": "When primed with only a handful of training samples, very large, pretrained language models such as GPT-3 have shown competitive results when compared to fully-supervised, fine-tuned, large, pretrained language models. We demonstrate that the order in which the samples are provided can make the difference between near state-of-the-art and random guess performance: essentially some permutations are “fantastic” and some not. We analyse this phenomenon in detail, establishing that: it is present across model sizes (even for the largest current models), it is not related to a specific subset of samples, and that a given good permutation for one model is not transferable to another. While one could use a development set to determine which permutations are performant, this would deviate from the true few-shot setting as it requires additional annotated data. Instead, we use the generative nature of language models to construct an artificial development set and based on entropy statistics…",
@@ -296,7 +264,7 @@
         "Danqi Chen"
       ],
       "kinds": [],
-      "citation_count": 2667,
+      "citation_count": 2670,
       "github_stars": 0,
       "tldr": "The recent GPT-3 model (Brown et al., 2020) achieves remarkable few-shot performance solely by leveraging a natural-language prompt and a…",
       "short_abstract": "The recent GPT-3 model (Brown et al., 2020) achieves remarkable few-shot performance solely by leveraging a natural-language prompt and a few task demonstrations as input context. Inspired by their findings, we study few-shot learning in a more practical scenario, where we use smaller language models for which fine-tuning is computationally efficient. We present LM-BFF—better few-shot fine-tuning of language models—a suite of simple and complementary techniques for fine-tuning language models on a small number of annotated examples. Our approach includes (1) prompt-based fine-tuning together with a novel pipeline for automating prompt generation; and (2) a refined strategy for dynamically and selectively incorporating demonstrations into each context. Finally, we present a systematic evaluation for analyzing few-shot performance on a range of NLP tasks, including classification and regression. Our experiments demonstrate that our methods combine to dramatically outperform standard…",
@@ -325,7 +293,7 @@
         "Percy Liang"
       ],
       "kinds": [],
-      "citation_count": 7087,
+      "citation_count": 7102,
       "github_stars": 960,
       "tldr": "Fine-tuning is the de facto way of leveraging large pretrained language models for downstream tasks. However, fine-tuning modifies all the…",
       "short_abstract": "Fine-tuning is the de facto way of leveraging large pretrained language models for downstream tasks. However, fine-tuning modifies all the language model parameters and therefore necessitates storing a full copy for each task. In this paper, we propose prefix-tuning, a lightweight alternative to fine-tuning for natural language generation tasks, which keeps language model parameters frozen and instead optimizes a sequence of continuous task-specific vectors, which we call the prefix. Prefix-tuning draws inspiration from prompting for language models, allowing subsequent tokens to attend to this prefix as if it were “virtual tokens”. We apply prefix-tuning to GPT-2 for table-to-text generation and to BART for summarization. We show that by learning only 0.1% of the parameters, prefix-tuning obtains comparable performance in the full data setting, outperforms fine-tuning in low-data settings, and extrapolates better to examples with topics that are unseen during training.",
@@ -390,7 +358,7 @@
         "Hiroaki Hayashi"
       ],
       "kinds": [],
-      "citation_count": 8510,
+      "citation_count": 8523,
       "github_stars": 0,
       "tldr": "This article surveys and organizes research works in a new paradigm in natural language processing, which we dub “prompt-based learning.”…",
       "short_abstract": "This article surveys and organizes research works in a new paradigm in natural language processing, which we dub “prompt-based learning.” Unlike traditional supervised learning, which trains a model to take in an input x and predict an output y as P (y|x), prompt-based learning is based on language models that model the probability of text directly. To use these models to perform prediction tasks, the original input x is modified using a template into a textual string prompt x′ that has some unfilled slots, and then the language model is used to probabilistically fill the unfilled information to obtain a final string x̂, from which the final output y can be derived. This framework is powerful and attractive for a number of reasons: It allows the language model to be pre-trained on massive amounts of raw text, and by defining a new prompting function the model is able to perform few-shot or even zero-shot learning, adapting to new scenarios with few or no labeled data. In this…",
@@ -455,7 +423,7 @@
         "Yunzhi Yao"
       ],
       "kinds": [],
-      "citation_count": 628,
+      "citation_count": 629,
       "github_stars": 0,
       "tldr": "Recently, prompt-tuning has achieved promising results for specific few-shot classification tasks. The core idea of prompt-tuning is to…",
       "short_abstract": "Recently, prompt-tuning has achieved promising results for specific few-shot classification tasks. The core idea of prompt-tuning is to insert text pieces (i.e., templates) into the input and transform a classification task into a masked language modeling problem. However, for relation extraction, determining an appropriate prompt template requires domain expertise, and it is cumbersome and time-consuming to obtain a suitable label word. Furthermore, there exists abundant semantic and prior knowledge among the relation labels that cannot be ignored. To this end, we focus on incorporating knowledge among relation labels into prompt-tuning for relation extraction and propose a Knowledge-aware Prompt-tuning approach with synergistic optimization (KnowPrompt). Specifically, we inject latent knowledge contained in relation labels into prompt construction with learnable virtual type words and answer words. Then, we synergistically optimize their representation with structured constraints.…",
@@ -488,7 +456,7 @@
         "Zhen Bi"
       ],
       "kinds": [],
-      "citation_count": 230,
+      "citation_count": 231,
       "github_stars": 131,
       "tldr": "Large-scale pre-trained language models have contributed significantly to natural language processing by demonstrating remarkable…",
       "short_abstract": "Large-scale pre-trained language models have contributed significantly to natural language processing by demonstrating remarkable abilities as few-shot learners. However, their effectiveness depends mainly on scaling the model parameters and prompt design, hindering their implementation in most real-world applications. This study proposes a novel pluggable, extensible, and efficient approach named DifferentiAble pRompT (DART), which can convert small language models into better few-shot learners without any prompt engineering. The main principle behind this approach involves reformulating potential natural language processing tasks into the task of a pre-trained language model and differentially optimizing the prompt template as well as the target label with backpropagation. Furthermore, the proposed approach can be: (i) Plugged to any pre-trained language models; (ii) Extended to widespread classification tasks. A comprehensive evaluation of standard NLP tasks demonstrates that the…",
@@ -521,7 +489,7 @@
         "Adams Wei Yu"
       ],
       "kinds": [],
-      "citation_count": 6165,
+      "citation_count": 6176,
       "github_stars": 0,
       "tldr": "This paper explores a simple method for improving the zero-shot learning abilities of language models. We show that instruction tuning --…",
       "short_abstract": "This paper explores a simple method for improving the zero-shot learning abilities of language models. We show that instruction tuning -- finetuning language models on a collection of tasks described via instructions -- substantially improves zero-shot performance on unseen tasks. We take a 137B parameter pretrained language model and instruction-tune it on over 60 NLP tasks verbalized via natural language instruction templates. We evaluate this instruction-tuned model, which we call FLAN, on unseen task types. FLAN substantially improves the performance of its unmodified counterpart and surpasses zero-shot 175B GPT-3 on 20 of 25 tasks that we evaluate. FLAN even outperforms few-shot GPT-3 by a large margin on ANLI, RTE, BoolQ, AI2-ARC, OpenbookQA, and StoryCloze. Ablation studies reveal that number of finetuning datasets, model scale, and natural language instructions are key to the success of instruction tuning.",
@@ -552,7 +520,7 @@
         "Ziwei Liu"
       ],
       "kinds": [],
-      "citation_count": 5639,
+      "citation_count": 5686,
       "github_stars": 0,
       "tldr": "",
       "arxiv_id": "2109.01134",
@@ -612,7 +580,7 @@
         "Ellie Pavlick"
       ],
       "kinds": [],
-      "citation_count": 617,
+      "citation_count": 618,
       "github_stars": 85,
       "tldr": "Recently, a boom of papers has shown extraordinary progress in zero-shot and few-shot learning with various prompt-based models. It is…",
       "short_abstract": "Recently, a boom of papers has shown extraordinary progress in zero-shot and few-shot learning with various prompt-based models. It is commonly argued that prompts help models to learn faster in the same way that humans learn faster when provided with task instructions expressed in natural language. In this study, we experiment with over 30 prompts manually written for natural language inference (NLI). We find that models can learn just as fast with many prompts that are intentionally irrelevant or even pathologically misleading as they do with instructively “good” prompts. Further, such patterns hold even for models as large as 175 billion parameters (Brown et al., 2020) as well as the recently proposed instruction-tuned models which are trained on hundreds of prompts (Sanh et al., 2021). That is, instruction-tuned models often produce good predictions with irrelevant and misleading prompts even at zero shots. In sum, notwithstanding prompt-based models’ impressive improvement, we…",
@@ -672,7 +640,7 @@
         "Lintang Sutawika"
       ],
       "kinds": [],
-      "citation_count": 2614,
+      "citation_count": 2616,
       "github_stars": 464,
       "tldr": "Large language models have recently been shown to attain reasonable zero-shot generalization on a diverse set of tasks (Brown et al.,…",
       "short_abstract": "Large language models have recently been shown to attain reasonable zero-shot generalization on a diverse set of tasks (Brown et al., 2020). It has been hypothesized that this is a consequence of implicit multitask learning in language models' pretraining (Radford et al., 2019). Can zero-shot generalization instead be directly induced by explicit multitask learning? To test this question at scale, we develop a system for easily mapping any natural language tasks into a human-readable prompted form. We convert a large set of supervised datasets, each with multiple prompts with diverse wording. These prompted datasets allow for benchmarking the ability of a model to perform completely held-out tasks. We fine-tune a pretrained encoder-decoder model (Raffel et al., 2020; Lester et al., 2021) on this multitask mixture covering a wide variety of tasks. The model attains strong zero-shot performance on several standard datasets, often outperforming models up to 16x its size. Further, our…",
@@ -739,7 +707,7 @@
         "Daniel M. Cer"
       ],
       "kinds": [],
-      "citation_count": 413,
+      "citation_count": 414,
       "github_stars": 0,
       "tldr": "There has been growing interest in parameter-efficient methods to apply pre-trained language models to downstream tasks. Building on the…",
       "short_abstract": "There has been growing interest in parameter-efficient methods to apply pre-trained language models to downstream tasks. Building on the Prompt Tuning approach of Lester et al. (2021), which learns task-specific soft prompts to condition a frozen pre-trained model to perform different tasks, we propose a novel prompt-based transfer learning approach called SPoT: Soft Prompt Transfer. SPoT first learns a prompt on one or more source tasks and then uses it to initialize the prompt for a target task. We show that SPoT significantly boosts the performance of Prompt Tuning across many tasks. More remarkably, across all model sizes, SPoT matches or outperforms standard Model Tuning (which fine-tunes all model parameters) on the SuperGLUE benchmark, while using up to 27,000× fewer task-specific parameters. To understand where SPoT is most effective, we conduct a large-scale study on task transferability with 26 NLP tasks in 160 combinations, and demonstrate that many tasks can benefit each…",
@@ -802,7 +770,7 @@
         "Serge Belongie"
       ],
       "kinds": [],
-      "citation_count": 3771,
+      "citation_count": 3795,
       "github_stars": 1246,
       "tldr": "",
       "arxiv_id": "2203.12119",
@@ -835,7 +803,7 @@
         "Xinmei Tian"
       ],
       "kinds": [],
-      "citation_count": 491,
+      "citation_count": 493,
       "github_stars": 0,
       "tldr": "We present prompt distribution learning for effectively adapting a pre-trained vision-language model to address downstream recognition…",
       "short_abstract": "We present prompt distribution learning for effectively adapting a pre-trained vision-language model to address downstream recognition tasks. Our method not only learns low-bias prompts from a few samples but also captures the distribution of diverse prompts to handle the varying visual representations. In this way, we provide high-quality task-related content for facilitating recognition. This prompt distribution learning is realized by an efficient approach that learns the output embeddings of prompts instead of the input embeddings. Thus, we can employ a Gaussian distribution to model them effectively and derive a surrogate loss for efficient training. Extensive experiments on 12 datasets demonstrate that our method consistently and significantly outperforms existing methods. For example, with 1 sample per category, it relatively improves the average result by 9.1% compared to human-crafted prompts.",
@@ -867,7 +835,7 @@
         "Nathan Scales"
       ],
       "kinds": [],
-      "citation_count": 2941,
+      "citation_count": 2945,
       "github_stars": 0,
       "tldr": "Chain-of-thought prompting has demonstrated remarkable performance on various natural language reasoning tasks. However, it tends to…",
       "short_abstract": "Chain-of-thought prompting has demonstrated remarkable performance on various natural language reasoning tasks. However, it tends to perform poorly on tasks which requires solving problems harder than the exemplars shown in the prompts. To overcome this challenge of easy-to-hard generalization, we propose a novel prompting strategy, least-to-most prompting. The key idea in this strategy is to break down a complex problem into a series of simpler subproblems and then solve them in sequence. Solving each subproblem is facilitated by the answers to previously solved subproblems. Our experimental results on tasks related to symbolic manipulation, compositional generalization, and math reasoning reveal that least-to-most prompting is capable of generalizing to more difficult problems than those seen in the prompts. A notable finding is that when the GPT-3 code-davinci-002 model is used with least-to-most prompting, it can solve the compositional generalization benchmark SCAN in any split…",
@@ -898,7 +866,7 @@
         "Ziwei Liu"
       ],
       "kinds": [],
-      "citation_count": 210,
+      "citation_count": 211,
       "github_stars": 0,
       "tldr": "The size of vision models has grown exponentially over the last few years, especially after the emergence of Vision Transformer. This has…",
       "short_abstract": "The size of vision models has grown exponentially over the last few years, especially after the emergence of Vision Transformer. This has motivated the development of parameter-efficient tuning methods, such as learning adapter layers or visual prompt tokens, which allow a tiny portion of model parameters to be trained whereas the vast majority obtained from pre-training are frozen. However, designing a proper tuning method is non-trivial: one might need to try out a lengthy list of design choices, not to mention that each downstream dataset often requires custom designs. In this paper, we view the existing parameter-efficient tuning methods as \"prompt modules\" and propose Neural prOmpt seArcH (NOAH), a novel approach that learns, for large vision models, the optimal design of prompt modules through a neural architecture search algorithm, specifically for each downstream dataset. By conducting extensive experiments on over 20 vision datasets, we demonstrate that NOAH (i) is superior…",
@@ -929,7 +897,7 @@
         "Phillip Isola"
       ],
       "kinds": [],
-      "citation_count": 653,
+      "citation_count": 659,
       "github_stars": 292,
       "tldr": "We investigate the efficacy of visual prompting to adapt large-scale models in vision. Following the recent approach from prompt tuning…",
       "short_abstract": "We investigate the efficacy of visual prompting to adapt large-scale models in vision. Following the recent approach from prompt tuning and adversarial reprogramming, we learn a single image perturbation such that a frozen model prompted with this perturbation performs a new task. Through comprehensive experiments, we demonstrate that visual prompting is particularly effective for CLIP and robust to distribution shift, achieving performance competitive with standard linear probes. We further analyze properties of the downstream dataset, prompt design, and output transformation in regard to adaptation performance. The surprising effectiveness of visual prompting provides a new perspective on adapting pre-trained models in vision. Code is available at http://hjbahng.github.io/visual_prompting .",
@@ -946,6 +914,32 @@
         ]
       ],
       "github_url": "https://github.com/hjbahng/visual_prompting",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W4285247752",
+      "title": "P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Across Scales and Tasks",
+      "year": 2022,
+      "venue": "Proceedings of the conference - Association for Computational Linguistics. Meeting",
+      "venue_tier": "preprint",
+      "authors": [
+        "Xiao Liu",
+        "Kaixuan Ji",
+        "Yicheng Fu",
+        "Weng Tam",
+        "Zhengxiao Du"
+      ],
+      "kinds": [],
+      "citation_count": 1509,
+      "github_stars": 0,
+      "tldr": "",
+      "doi": "10.18653/v1/2022.acl-short.8",
+      "aliases": [
+        [
+          "doi",
+          "10.18653/v1/2022.acl-short.8"
+        ]
+      ],
       "is_focus": false
     },
     {
@@ -995,7 +989,7 @@
         "Yongming Rao"
       ],
       "kinds": [],
-      "citation_count": 331,
+      "citation_count": 334,
       "github_stars": 179,
       "tldr": "With the increasing attention to large vision-language models such as CLIP, there has been a significant amount of effort dedicated to…",
       "short_abstract": "With the increasing attention to large vision-language models such as CLIP, there has been a significant amount of effort dedicated to building efficient prompts. Unlike conventional methods of only learning one single prompt, we propose to learn multiple comprehensive prompts to describe diverse characteristics of categories such as intrinsic attributes or extrinsic contexts. However, directly matching each prompt to the same visual feature is problematic, as it pushes the prompts to converge to one point. To solve this problem, we propose to apply optimal transport to match the vision and text modalities. Specifically, we first model images and the categories with visual and textual feature sets. Then, we apply a two-stage optimization strategy to learn the prompts. In the inner loop, we optimize the optimal transport distance to align visual features and prompts by the Sinkhorn algorithm, while in the outer loop, we learn the prompts by this distance from the supervised data.…",
@@ -1126,7 +1120,7 @@
         "Ruoxi Sun"
       ],
       "kinds": [],
-      "citation_count": 1883,
+      "citation_count": 1899,
       "github_stars": 0,
       "tldr": "The mainstream paradigm behind continual learning has been to adapt the model parameters to non-stationary data distributions, where…",
       "short_abstract": "The mainstream paradigm behind continual learning has been to adapt the model parameters to non-stationary data distributions, where catastrophic forgetting is the central challenge. Typical methods rely on a rehearsal buffer or known task identity at test time to retrieve learned knowl-edge and address forgetting, while this work presents a new paradigm for continual learning that aims to train a more succinct memory system without accessing task identity at test time. Our method learns to dynamically prompt (L2P) a pre-trained model to learn tasks sequen-tially under different task transitions. In our proposed framework, prompts are small learnable parameters, which are maintained in a memory space. The objective is to optimize prompts to instruct the model prediction and ex-plicitly manage task-invariant and task-specific knowledge while maintaining model plasticity. We conduct comprehen-sive experiments under popular image classification bench-marks with different challenging…",
@@ -1157,7 +1151,7 @@
         "Ziwei Liu"
       ],
       "kinds": [],
-      "citation_count": 3584,
+      "citation_count": 3608,
       "github_stars": 0,
       "tldr": "With the rise of powerful pre-trained vision-language models like CLIP, it becomes essential to investigate ways to adapt these models to…",
       "short_abstract": "With the rise of powerful pre-trained vision-language models like CLIP, it becomes essential to investigate ways to adapt these models to downstream datasets. A recently proposed method named Context Optimization (CoOp) introduces the concept of prompt learning—a recent trend in NLP—to the vision domain for adapting pre-trained vision-language models. Specifically, CoOp turns context words in a prompt into a set of learnable vectors and, with only a few labeled images for learning, can achieve huge improvements over intensively-tuned manual prompts. In our study we identify a critical problem of CoOp: the learned context is not generalizable to wider unseen classes within the same dataset, suggesting that CoOp overfits base classes observed during training. To address the problem, we propose Conditional Context Optimization (CoCoOp), which extends CoOp by further learning a lightweight neural network to generate for each image an input-conditional token (vector). Compared to CoOp's…",
@@ -1189,7 +1183,7 @@
         "Zonghan Yang"
       ],
       "kinds": [],
-      "citation_count": 2055,
+      "citation_count": 2059,
       "github_stars": 0,
       "tldr": "With the prevalence of pre-trained language models (PLMs) and the pre-training–fine-tuning paradigm, it has been continuously shown that…",
       "short_abstract": "With the prevalence of pre-trained language models (PLMs) and the pre-training–fine-tuning paradigm, it has been continuously shown that larger models tend to yield better performance. However, as PLMs scale up, fine-tuning and storing all the parameters is prohibitively costly and eventually becomes practically infeasible. This necessitates a new branch of research focusing on the parameter-efficient adaptation of PLMs, which optimizes a small portion of the model parameters while keeping the rest fixed, drastically cutting down computation and storage costs. In general, it demonstrates that large-scale models could be effectively stimulated by the optimization of a few parameters. Despite the various designs, here we discuss and analyse the approaches under a more consistent and accessible term ‘delta-tuning’, where ‘delta’ a mathematical notation often used to denote changes, is borrowed to refer to the portion of parameters that are ‘changed’ during training. We formally describe…",
@@ -1247,7 +1241,7 @@
         "Ali Etemad"
       ],
       "kinds": [],
-      "citation_count": 155,
+      "citation_count": 157,
       "github_stars": 86,
       "tldr": "We propose Consistency-guided Prompt learning (CoPrompt), a new fine-tuning method for vision-language models. Our approach improves the…",
       "short_abstract": "We propose Consistency-guided Prompt learning (CoPrompt), a new fine-tuning method for vision-language models. Our approach improves the generalization of large foundation models when fine-tuned on downstream tasks in a few-shot setting. The basic idea of CoPrompt is to enforce a consistency constraint in the prediction of the trainable and pre-trained models to prevent overfitting on the downstream task. Additionally, we introduce the following two components into our consistency constraint to further boost the performance: enforcing consistency on two perturbed inputs and combining two dominant paradigms of tuning, prompting and adapter. Enforcing consistency on perturbed input serves to further regularize the consistency constraint, thereby improving generalization. Moreover, the integration of adapters and prompts not only enhances performance on downstream tasks but also offers increased tuning flexibility in both input and output spaces. This facilitates more effective…",
@@ -1345,7 +1339,7 @@
         "Han Wen Guo"
       ],
       "kinds": [],
-      "citation_count": 694,
+      "citation_count": 696,
       "github_stars": 0,
       "tldr": "Prompting has shown impressive success in enabling large pre-trained language models (LMs) to perform diverse NLP tasks, especially with…",
       "short_abstract": "Prompting has shown impressive success in enabling large pre-trained language models (LMs) to perform diverse NLP tasks, especially with only few downstream data. Automatically finding the optimal prompt for each task, however, is challenging. Most existing work resorts to tuning *soft* prompts (e.g., embeddings) which fall short of interpretability, reusability across LMs, and applicability when gradients are not accessible. *Discrete* prompts, on the other hand, are difficult to optimize, and are often created by “enumeration (e.g., paraphrasing)-then-selection” heuristics that do not explore the prompt space systematically. This paper proposes RLPrompt, an efficient discrete prompt optimization approach with reinforcement learning (RL). RLPrompt formulates a parameter-efficient policy network that generates the optimized discrete prompt after training with reward. To harness the complex and stochastic reward signals from the large LM environment, we incorporate effective reward…",
@@ -1402,7 +1396,7 @@
         "Changsheng Xu"
       ],
       "kinds": [],
-      "citation_count": 617,
+      "citation_count": 626,
       "github_stars": 0,
       "tldr": "Prompt tuning is an effective way to adapt the pretrained visual-language model (VLM) to the downstream task using task-related textual…",
       "short_abstract": "Prompt tuning is an effective way to adapt the pretrained visual-language model (VLM) to the downstream task using task-related textual tokens. Representative CoOp-based work combines the learnable textual tokens with the class tokens to obtain specific textual knowledge. However, the specific textual knowledge is worse generalization to the unseen classes because it forgets the essential general textual knowledge having a strong generalization ability. To tackle this issue, we introduce a novel Knowledge-guided Context Optimization (KgCoOp) to enhance the generalization ability of the learnable prompt for unseen classes. The key insight of KgCoOp is that the forgetting about essential knowledge can be alleviated by reducing the discrepancy between the learnable prompt and the hand-crafted prompt. Especially, KgCoOp minimizes the discrepancy between the textual embeddings generated by learned prompts and the hand-crafted prompts. Finally, adding the KgCoOp upon the contrastive loss…",
@@ -1436,7 +1430,7 @@
         "Fahad Shahbaz Khan"
       ],
       "kinds": [],
-      "citation_count": 1986,
+      "citation_count": 2007,
       "github_stars": 828,
       "tldr": "Pre-trained vision-language (V-L) models such as CLIP have shown excellent generalization ability to downstream tasks. However, they are…",
       "short_abstract": "Pre-trained vision-language (V-L) models such as CLIP have shown excellent generalization ability to downstream tasks. However, they are sensitive to the choice of input text prompts and require careful selection of prompt templates to perform well. Inspired by the Natural Language Processing (NLP) literature, recent CLIP adaptation approaches learn prompts as the textual inputs to fine-tune CLIP for downstream tasks. We note that using prompting to adapt representations in a single branch of CLIP (language or vision) is sub-optimal since it does not allow the flexibility to dynamically adjust both representation spaces on a downstream task. In this work, we propose Multi-modal Prompt Learning (MaPLe) for both vision and language branches to improve alignment between the vision and language representations. Our design promotes strong coupling between the vision-language prompts to ensure mutual synergy and discourages learning independent uni-modal solutions. Further, we learn…",
@@ -1470,7 +1464,7 @@
         "Feifei Wang"
       ],
       "kinds": [],
-      "citation_count": 134,
+      "citation_count": 135,
       "github_stars": 0,
       "tldr": "We present Diversity-Aware Meta Visual Prompting (DAM-VP), an efficient and effective prompting method for transferring pre-trained models…",
       "short_abstract": "We present Diversity-Aware Meta Visual Prompting (DAM-VP), an efficient and effective prompting method for transferring pre-trained models to downstream tasks with frozen backbone. A challenging issue in visual prompting is that image datasets sometimes have a large data diversity whereas a per-dataset generic prompt can hardly handle the complex distribution shift toward the original pretraining data distribution properly. To address this issue, we propose a dataset Diversity-Aware prompting strategy whose initialization is realized by a Meta-prompt. Specifically, we cluster the downstream dataset into small homogeneity subsets in a diversity-adaptive way, with each subset has its own prompt optimized separately. Such a divide-and-conquer design reduces the optimization difficulty greatly and significantly boosts the prompting performance. Furthermore, all the prompts are initialized with a meta-prompt, which is learned across several datasets. It is a bootstrapped paradigm, with…",
@@ -1532,7 +1526,7 @@
         "Rongyao Fang"
       ],
       "kinds": [],
-      "citation_count": 2185,
+      "citation_count": 2207,
       "github_stars": 0,
       "tldr": "",
       "arxiv_id": "2110.04544",
@@ -1564,7 +1558,7 @@
         "Haotian Luo"
       ],
       "kinds": [],
-      "citation_count": 327,
+      "citation_count": 329,
       "github_stars": 362,
       "tldr": "Highly effective, task-specific prompts are often heavily engineered by experts to integrate detailed instructions and domain insights…",
       "short_abstract": "Highly effective, task-specific prompts are often heavily engineered by experts to integrate detailed instructions and domain insights based on a deep understanding of both instincts of large language models (LLMs) and the intricacies of the target task. However, automating the generation of such expert-level prompts remains elusive. Existing prompt optimization methods tend to overlook the depth of domain knowledge and struggle to efficiently explore the vast space of expert-level prompts. Addressing this, we present PromptAgent, an optimization method that autonomously crafts prompts equivalent in quality to those handcrafted by experts. At its core, PromptAgent views prompt optimization as a strategic planning problem and employs a principled planning algorithm, rooted in Monte Carlo tree search, to strategically navigate the expert-level prompt space. Inspired by human-like trial-and-error exploration, PromptAgent induces precise expert-level insights and in-depth instructions by…",
@@ -1627,7 +1621,7 @@
         "Ming–Hsuan Yang"
       ],
       "kinds": [],
-      "citation_count": 611,
+      "citation_count": 619,
       "github_stars": 292,
       "tldr": "Prompt learning has emerged as an efficient alternative for fine-tuning foundational models, such as CLIP, for various downstream tasks.…",
       "short_abstract": "Prompt learning has emerged as an efficient alternative for fine-tuning foundational models, such as CLIP, for various downstream tasks. Conventionally trained using the task-specific objective, i.e., cross-entropy loss, prompts tend to overfit downstream data distributions and find it challenging to capture task-agnostic general features from the frozen CLIP. This leads to the loss of the model’s original generalization capability. To address this issue, our work introduces a self-regularization framework for prompting called PromptSRC (Prompting with Self-regulating Constraints). PromptSRC guides the prompts to optimize for both task-specific and task-agnostic general representations using a three-pronged approach by: (a) regulating prompted representations via mutual agreement maximization with the frozen model, (b) regulating with self-ensemble of prompts over the training trajectory to encode their complementary strengths, and (c) regulating with textual diversity to mitigate…",
@@ -1693,7 +1687,7 @@
         "Hanwang Zhang"
       ],
       "kinds": [],
-      "citation_count": 658,
+      "citation_count": 662,
       "github_stars": 173,
       "tldr": "Thanks to the large pre-trained vision-language models (VLMs) like CLIP [37], we can craft a zero-shot classifier by discrete prompt…",
       "short_abstract": "Thanks to the large pre-trained vision-language models (VLMs) like CLIP [37], we can craft a zero-shot classifier by discrete prompt design, e.g., the confidence score of an image being \"[CLASS]\" can be obtained by using the VLM provided similarity between the image and the prompt sentence \"a photo of a [CLASS]\". Furthermore, prompting shows great potential for fast adaptation of VLMs to downstream tasks if we fine-tune the soft prompts with few samples. However, we find a common failure that improper fine-tuning or learning with extremely few-shot samples may even under-perform the zero-shot prediction. Existing methods still address this problem by using traditional anti-overfitting techniques such as early stopping and data augmentation, which lack a principled solution specific to prompting. In this paper, we present Prompt-aligned Gradient, dubbed ProGrad to prevent prompt tuning from forgetting the general knowledge learned from VLMs. In particular, ProGrad only updates the…",
@@ -1758,7 +1752,7 @@
         "Tat‐Seng Chua"
       ],
       "kinds": [],
-      "citation_count": 331,
+      "citation_count": 332,
       "github_stars": 0,
       "tldr": "Vision-Language Pre-training (VLP) models have shown promising capabilities in grounding natural language in image data, facilitating a…",
       "short_abstract": "Vision-Language Pre-training (VLP) models have shown promising capabilities in grounding natural language in image data, facilitating a broad range of cross-modal tasks. However, we note that there exists a significant gap between the objective forms of model pre-training and fine-tuning, resulting in a need for large amounts of labeled data to stimulate the visual grounding capability of VLP models for downstream tasks. To address the challenge, we present Color-based Prompt Tuning (CPT), a novel paradigm for tuning VLP models, which reformulates visual grounding into a fill-in-the-blank problem with color-based co-referential markers in image and text, maximally mitigating the gap. In this way, CPT enables strong few-shot and even zero-shot visual grounding capabilities of VLP models. Comprehensive experimental results show that CPT achieves state-of-the-art performance on zero/few-shot visual grounding (e.g., 75.1 zero-shot accuracy in RefCOCO evaluation), outperforming fine-tuned…",
@@ -1790,7 +1784,7 @@
         "Yingzhen Li"
       ],
       "kinds": [],
-      "citation_count": 136,
+      "citation_count": 140,
       "github_stars": 0,
       "tldr": "In deep learning, test-time adaptation has gained attention as a method for model fine-tuning without the need for labeled data. A prime…",
       "short_abstract": "In deep learning, test-time adaptation has gained attention as a method for model fine-tuning without the need for labeled data. A prime exemplification is the recently proposed test-time prompt tuning for large-scale vision-language models such as CLIP. Unfortunately, these prompts have been mainly developed to improve accuracy, overlooking the importance of calibration, which is a crucial aspect for quantifying prediction uncertainty. However, traditional calibration methods rely on substantial amounts of labeled data, making them impractical for test-time scenarios. To this end, this paper explores calibration during test-time prompt tuning by leveraging the inherent properties of CLIP. Through a series of observations, we find that the prompt choice significantly affects the calibration in CLIP, where the prompts leading to higher text feature dispersion result in better-calibrated predictions. Introducing the Average Text Feature Dispersion (ATFD), we establish its relationship…",
@@ -1855,7 +1849,7 @@
         "Dongsheng Li"
       ],
       "kinds": [],
-      "citation_count": 89,
+      "citation_count": 91,
       "github_stars": 0,
       "tldr": "Domain Generalization (DG) aims to develop a versatile model capable of performing well on unseen target domains. Recent advancements in…",
       "short_abstract": "Domain Generalization (DG) aims to develop a versatile model capable of performing well on unseen target domains. Recent advancements in pre-trained Visual Foundation Models (VFMs), such as CLIP, show significant potential in enhancing the generalization abilities of deep models. Although there is a growing focus on VFM-based domain prompt tuning for DG, effectively learning prompts that disentangle invariant features across all domains remains a major challenge. In this paper, we propose addressing this challenge by leveraging the controllable and flexible language prompt of the VFM. Observing that the text modality of VFMs is inherently easier to disentangle, we introduce a novel text feature guided visual prompt tuning framework. This framework first automatically disentangles the text prompt using a large language model (LLM) and then learns domain-invariant visual representation guided by the disentangled text feature. Moreover, we also devise domain-specific prototype learning…",
@@ -1882,7 +1876,7 @@
         "Jingkuan Song"
       ],
       "kinds": [],
-      "citation_count": 147,
+      "citation_count": 149,
       "github_stars": 106,
       "tldr": "This work breaks through the Base-New Tradeoff (BNT) dilemma in prompt tuning, i.e., the better the tuned model generalizes to the base…",
       "short_abstract": "This work breaks through the Base-New Tradeoff (BNT) dilemma in prompt tuning, i.e., the better the tuned model generalizes to the base (or target) task, the worse it generalizes to new tasks, and vice versa. Specifically, through an in-depth analysis of the learned features of the base and new tasks, we observe that the BNT stems from a channel bias issue - the vast majority of feature channels are occupied by base-specific knowledge, leading to the collapse of task-shared knowledge important to new tasks. To address this, we propose the Decoupled Prompt Tuning (DePT) framework, which decouples base-specific knowledge from feature channels into an isolated feature space during prompt tuning, so as to maximally preserve task-shared knowl-edge in the original feature space for achieving better zero-shot generalization on new tasks. Importantly, our DePT is orthogonal to existing prompt tuning approaches, and can enhance them with negligible additional computational cost. Extensive…",
@@ -1914,7 +1908,7 @@
         "Changsheng Xu"
       ],
       "kinds": [],
-      "citation_count": 196,
+      "citation_count": 201,
       "github_stars": 0,
       "tldr": "Prompt tuning represents a valuable technique for adapting pre-trained visual-language models (VLM) to various downstream tasks. Recent…",
       "short_abstract": "Prompt tuning represents a valuable technique for adapting pre-trained visual-language models (VLM) to various downstream tasks. Recent advancements in CoOp-based methods propose a set of learnable domain-shared or image-conditional textual tokens to facilitate the generation of task-specific textual classifiers. However, those textual tokens have a limited generalization ability regarding unseen domains, as they cannot dynamically adjust to the distribution of testing classes. To tackle this issue, we present a novel Textual-based Class-aware Prompt tuning(TCP) that explicitly incorporates prior knowledge about classes to en-hance their discriminability, The critical concept of TCP in-volves leveraging Textual Knowledge Embedding (TKE) to map the high generalizability of class-level textual knowledge into class-aware textual tokens. By seamlessly inte-grating these class-aware prompts into the Text Encoder, a dynamic class-aware classifier is generated to enhance dis-criminability…",
@@ -1965,6 +1959,68 @@
       "is_focus": false
     },
     {
+      "id": "openalex:W4403866653",
+      "title": "Attention Prompting on Image for Large Vision-Language Models",
+      "year": 2024,
+      "venue": "Lecture notes in computer science",
+      "venue_tier": "preprint",
+      "authors": [
+        "Runpeng Yu",
+        "Weihao Yu",
+        "Xinchao Wang"
+      ],
+      "kinds": [],
+      "citation_count": 86,
+      "github_stars": 113,
+      "tldr": "",
+      "arxiv_id": "2409.17143",
+      "doi": "10.1007/978-3-031-73404-5_15",
+      "aliases": [
+        [
+          "arxiv",
+          "2409.17143"
+        ],
+        [
+          "doi",
+          "10.1007/978-3-031-73404-5_15"
+        ]
+      ],
+      "github_url": "https://github.com/yu-rp/apiprompting",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W4413144647",
+      "title": "Skip Tuning: Pre-trained Vision-Language Models are Effective and Efficient Adapters Themselves",
+      "year": 2025,
+      "venue": "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings",
+      "venue_tier": "A+",
+      "authors": [
+        "Shihan Wu",
+        "Ji Zhang",
+        "Pengpeng Zeng",
+        "Lianli Gao",
+        "Jingkuan Song"
+      ],
+      "kinds": [],
+      "citation_count": 29,
+      "github_stars": 0,
+      "tldr": "Prompt tuning (PT) has long been recognized as an effective and efficient paradigm for transferring large pre-trained vision-language…",
+      "short_abstract": "Prompt tuning (PT) has long been recognized as an effective and efficient paradigm for transferring large pre-trained vision-language models (VLMs) to downstream tasks by learning a tiny set of context vectors. Nevertheless, in this work, we reveal that freezing the parameters of VLMs during learning the context vectors neither facilitates the transferability of pre-trained knowledge nor improves the memory and time efficiency significantly. Upon further investigation, we find that reducing both the length and width of the feature-gradient propagation flows of the full fine-tuning (FT) baseline is key to achieving effective and efficient knowledge transfer. Motivated by this, we propose Skip Tuning, a novel paradigm for adapting VLMs to downstream tasks. Unlike existing PT or adapter-based methods, Skip Tuning applies Layer-wise Skipping (LSkip) and Classwise Skipping (CSkip) upon the FT baseline without introducing extra context vectors or adapter modules. Extensive experiments…",
+      "arxiv_id": "2412.11509",
+      "doi": "10.1109/cvpr52734.2025.01372",
+      "aliases": [
+        [
+          "arxiv",
+          "2412.11509"
+        ],
+        [
+          "doi",
+          "10.1109/cvpr52734.2025.01372"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
       "id": "openalex:W4415798626",
       "title": "Visual Fourier Prompt Tuning",
       "year": 2024,
@@ -1978,7 +2034,7 @@
         "Tong Geng"
       ],
       "kinds": [],
-      "citation_count": 87,
+      "citation_count": 89,
       "github_stars": 0,
       "tldr": "With the scale of vision Transformer-based models continuing to grow, finetuning these large-scale pretrained models for new tasks has…",
       "short_abstract": "With the scale of vision Transformer-based models continuing to grow, finetuning these large-scale pretrained models for new tasks has become increasingly parameter-intensive. Visual prompt tuning is introduced as a parameter-efficient finetuning (PEFT) method to this trend. Despite its successes, a notable research challenge persists within almost all PEFT approaches: significant performance degradation is observed when there is a substantial disparity between the datasets applied in pretraining and finetuning phases. To address this challenge, we draw inspiration from human visual cognition, and propose the Visual Fourier Prompt Tuning (VFPT) method as a general and effective solution for adapting large-scale transformer-based models. Our approach innovatively incorporates the Fast Fourier Transform into prompt embeddings and harmoniously considers both spatial and frequency domain information. Apart from its inherent simplicity and intuitiveness, VFPT exhibits superior performance…",
@@ -2029,6 +2085,38 @@
       "is_focus": false
     },
     {
+      "id": "openalex:W4416522845",
+      "title": "A Closer Look at Conditional Prompt Tuning for Vision-Language Models",
+      "year": 2026,
+      "venue": "International Journal of Computer Vision",
+      "venue_tier": "preprint",
+      "authors": [
+        "Ji Zhang",
+        "Shihan Wu",
+        "Lianli Gao",
+        "Jingkuan Song",
+        "Nicu Sebe"
+      ],
+      "kinds": [],
+      "citation_count": 28,
+      "github_stars": 0,
+      "tldr": "",
+      "arxiv_id": "2506.23856",
+      "doi": "10.1007/s11263-026-02759-6",
+      "aliases": [
+        [
+          "arxiv",
+          "2506.23856"
+        ],
+        [
+          "doi",
+          "10.1007/s11263-026-02759-6"
+        ]
+      ],
+      "citation_count_source": "semantic_scholar",
+      "is_focus": false
+    },
+    {
       "id": "openalex:W7133183334",
       "title": "Few-Shot Parameter-Efficient Fine-Tuning is Better and Cheaper than In-Context Learning",
       "year": 2022,
@@ -2042,7 +2130,7 @@
         "Tenghao Huang"
       ],
       "kinds": [],
-      "citation_count": 1774,
+      "citation_count": 1778,
       "github_stars": 0,
       "tldr": "Few-shot in-context learning (ICL) enables pre-trained language models to perform a previously-unseen task without any gradient-based…",
       "short_abstract": "Few-shot in-context learning (ICL) enables pre-trained language models to perform a previously-unseen task without any gradient-based training by feeding a small number of training examples as part of the input. ICL incurs substantial computational, memory, and storage costs because it involves processing all of the training examples every time a prediction is made. Parameter-efficient fine-tuning (PEFT) (e.g. adapter modules, prompt tuning, sparse update methods, etc.) offers an alternative paradigm where a small set of parameters are trained to enable a model to perform the new task. In this paper, we rigorously compare few-shot ICL and PEFT and demonstrate that the latter offers better accuracy as well as dramatically lower computational costs. Along the way, we introduce a new PEFT method called (IA)$^3$ that scales activations by learned vectors, attaining stronger performance while only introducing a relatively tiny amount of new parameters. We also propose a simple recipe…",
@@ -2061,37 +2149,6 @@
       "is_focus": false
     },
     {
-      "id": "openalex:W7133228659",
-      "title": "Enhancing CLIP with CLIP: Exploring Pseudolabeling for Limited-Label Prompt Tuning",
-      "year": 2023,
-      "venue": "neural information processing systems",
-      "venue_tier": "A+",
-      "authors": [
-        "Cristina Menghini",
-        "Andrew T. Delworth",
-        "Stephen H. Bach"
-      ],
-      "kinds": [],
-      "citation_count": 47,
-      "github_stars": 0,
-      "tldr": "Fine-tuning vision-language models (VLMs) like CLIP to downstream tasks is often necessary to optimize their performance. However, a major…",
-      "short_abstract": "Fine-tuning vision-language models (VLMs) like CLIP to downstream tasks is often necessary to optimize their performance. However, a major obstacle is the limited availability of labeled data. We study the use of pseudolabels, i.e., heuristic labels for unlabeled data, to enhance CLIP via prompt tuning. Conventional pseudolabeling trains a model on labeled data and then generates labels for unlabeled data. VLMs' zero-shot capabilities enable a \"second generation\" of pseudolabeling approaches that do not require task-specific training on labeled data. By using zero-shot pseudolabels as a source of supervision, we observe that learning paradigms such as semi-supervised, transductive zero-shot, and unsupervised learning can all be seen as optimizing the same loss function. This unified view enables the development of versatile training strategies that are applicable across learning paradigms. We investigate them on image classification tasks where CLIP exhibits limitations, by varying…",
-      "arxiv_id": "2306.01669",
-      "doi": "10.52202/075280-2665",
-      "aliases": [
-        [
-          "arxiv",
-          "2306.01669"
-        ],
-        [
-          "doi",
-          "10.52202/075280-2665"
-        ]
-      ],
-      "citation_count_source": "semantic_scholar",
-      "is_focus": false
-    },
-    {
       "id": "openalex:W7155906632",
       "title": "A Prompt Pattern Catalog to Enhance Prompt Engineering with ChatGPT",
       "year": 2024,
@@ -2105,7 +2162,7 @@
         "Carlos Olea"
       ],
       "kinds": [],
-      "citation_count": 3492,
+      "citation_count": 3497,
       "github_stars": 0,
       "tldr": "Prompt engineering is an increasingly important skill set needed to converse effectively with large language models (LLMs), such as…",
       "short_abstract": "Prompt engineering is an increasingly important skill set needed to converse effectively with large language models (LLMs), such as ChatGPT. Prompts are instructions given to an LLM to enforce rules, automate processes, and ensure specific qualities (and quantities) of generated output. Prompts are also a form of programming that can customize the outputs and interactions with an LLM. This paper describes a catalog of prompt engineering techniques presented in pattern form that have been applied to solve common problems when conversing with LLMs. Prompt patterns are a knowledge transfer method analogous to software patterns since they provide reusable solutions to common problems faced in a particular context, i.e., output generation and interaction when working with LLMs. This paper provides the following contributions to research on prompt engineering that apply LLMs to automate software development tasks. First, it provides a framework for documenting patterns for structuring…",
@@ -2251,7 +2308,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "1544338181b693b2b23e3b6afa9fec1d1f9bf490c3c1ea021a88be0aa1fe07a2"
+          "sha256": "a540c2cbbc65c3a9c0d99b8106e61d36e3b1c9d4cded0573c26b5589891f74df"
         },
         "classification": {
           "method": "api_citation",
@@ -2391,7 +2448,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "f85ea1aaa1d4b993c9de4481f2fa148266383f53078c6449329026f20175ae13"
+          "sha256": "720eaa01e8d155a09abce51136fc0f6fd72fa26909f097c9a6c424ff791ea86a"
         },
         "classification": {
           "method": "api_citation",
@@ -2418,7 +2475,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "a0684a64714a70c3632c23374215339fcbe5b7072692e2af10ce0d769ba5f46a"
+          "sha256": "703070bf33914e64867aa64da2852b58208b035090d559aa532650e53cd8a7c2"
         },
         "classification": {
           "method": "api_citation",
@@ -2469,455 +2526,6 @@
         ],
         "influential": false,
         "quote_sha256": "857bf511390f8b99328fcfbc6b4ac2f497f3493a9dc9ae5c31b95a93738f7851"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W3139080614",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「GPT understands, too」(2023) は 「Calibrate Before Use」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "679a234cb3191db73154a465c8e3e4863c0fa2dee108b0cf45384b8f4e3b30a6"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "none",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": false
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W3156470785",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.7,
-      "confidence": 0.7,
-      "rationale": "「Fantastically Ordered Prompts a…」(2022) は 「Calibrate Before Use」(2021) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Similar to previous work (Gao et al., 2020; Zhao et al., 2021), we use eleven text classiﬁcation datasets ranging from sentiment classiﬁcation to textual entailment.\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "c75f53d0237ba989d155ae41de79bdc9bd00d0571168acba7eb134e38cba3698"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "uses_resource",
-        "basis": "sentence",
-        "rule": "phrase_resource",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": false,
-        "quote_sha256": "8874015e2c34d3f7cc47daca06f25f9e1d6873d2373322af89a7ba45f9b58bfe"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W3173617765",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.75,
-      "confidence": 0.75,
-      "rationale": "「Cutting Down on Prompts and Par…」(2022) は 「Calibrate Before Use」(2021) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"The prompt is important: different prompts can cause accuracy to vary from near chance to near state-of-the-art [21].\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "4e7cfb3992b0f7664d3f6b88f1ca68d975a67f9ca9d8b9e03cadab06a9305ba6"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "background",
-          "methodology",
-          "result"
-        ],
-        "influential": true,
-        "quote_sha256": "f76f49fd4a44a424ee2e7664329ae30f85c20e4e5b25f5d9adbaf1a5bd7e93fe"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W3192405822",
-      "rel": "contrasts",
-      "relation": "contrasts",
-      "conf": 0.7,
-      "confidence": 0.7,
-      "rationale": "「Noisy Channel Language Model Pr…」(2022) は 「Calibrate Before Use」(2021) と異なる手法を取ると述べている（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We hypothesize two reasons: (1) Channel models are more stable (i.e., achieve low variance and high worst-case accuracy), unlike direct models that are highly unstable with small k (Zhao et al., 2021; Perez et al., 2021; Lu et al., 2021).\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "fcf9649e0b8d790d3cfcc5215ac106a4cee36f005c4bbc9ab82775c1dd27fc27"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "contrasts",
-        "basis": "sentence",
-        "rule": "phrase_contrast",
-        "intents": [
-          "methodology",
-          "background",
-          "result"
-        ],
-        "influential": true,
-        "quote_sha256": "1149144006a848d2e3b3a59b4d8f5fe8509686441221c90ff54c302fa0040ba9"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W3196642073",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.75,
-      "confidence": 0.75,
-      "rationale": "「Differentiable Prompt Makes Pre…」(2022) は 「Calibrate Before Use」(2021) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Recent studies [28, 51] have reported that the manual prompt format can be sub-optimal, which would result in the accuracy varying from random guess performance to near the state-of-the-art.\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "aeb92439eb2f4526475302765f1f34ca8097bc92d92d12642fb9e234c78d7dc9"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "background"
-        ],
-        "influential": true,
-        "quote_sha256": "cb02f82b384d6a1ebe0bbdfc23a3c6a953b05a9add0aba1b2bf72746d8cf5194"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W3205717164",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.75,
-      "confidence": 0.75,
-      "rationale": "「SPoT」(2022) は 「Calibrate Before Use」(2021) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"They demonstrate impressive few-shot performance with a single frozen GPT-3 model, although its performance depends highly on the choice of the prompt (Zhao et al., 2021) and still lags far behind state-of-the-art fine-tuning results.\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "a637dddafd89baf7b4a9cc51431a86eece1be248297b7137a7be1fbf95867087"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "background"
-        ],
-        "influential": false,
-        "quote_sha256": "2c01dc5602e7a9f2270de9b2ad10e7e89f353a0a877b308d58e79e64f038e730"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W4287028759",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.75,
-      "confidence": 0.75,
-      "rationale": "「Knowledgeable Prompt-tuning」(2021) は 「Calibrate Before Use」(2021) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Compared to the contextual calibration (Zhao et al., 2021) and PMIDC (Holtzman et al.\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "c1611ef97ab37dabdb519f8ae30f91c6f193f4480cda4ac9aa2e3605e560c36f"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "background"
-        ],
-        "influential": true,
-        "quote_sha256": "96562b9570c0842a268a99e3bc82f34be7d874f616aafcb062ceb3a825ea0629"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W4309444617",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「OpenPrompt」(2021) は 「Calibrate Before Use」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Moreover, the performance of a prompt-learning pipeline varies greatly with the choice of templates and verbalizers (Zhao et al., 2021), creating more barriers for implementations.\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "6e24c8a147f027e2b11c4aed365547f47e13742a8363e3a46fcd6521fb6c8fc3"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": false,
-        "quote_sha256": "683f02c8590fcf4ebfd3b2739dd5b8766dcc730ddb09085601a0b43aa423c473"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W4385573003",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「RLPrompt」(2022) は 「Calibrate Before Use」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In-Context Discrete Prompt Enumeration Because discrete prompts are difficult to optimize and susceptible to small design variations (Zhao et al., 2021; Webson and Pavlick, 2021; Lu et al., 2021), a number of existing works seek to locate …\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "4a7b7441344fbc57863d1cf46ccd279fda0e05f1aa0208eacb4cb8f4c97dbbef"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": false,
-        "quote_sha256": "d3bae09a02b38a6499aaf204656d16aa954e0b82a89c5e497a1c2cb80991688c"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W4391451889",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「CPT」(2024) は 「Calibrate Before Use」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"There are increasing efforts to address the problem in the community (Ross et al., 2021; Zhao et al., 2021).\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "6d277924f6df91e6af9dfea838bd317ee598e39358ef28c4374043c4c22ebe77"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": false,
-        "quote_sha256": "626594adfb92fb10282475bae352c0b29376cb4ac7793bf14407c43f51b15be2"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W7133183334",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「Few-Shot Parameter-Efficient Fi…」(2022) は 「Calibrate Before Use」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"[12] showed that the ordering of examples in the context heavily influences the model’s predictions.\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "415bd597496c3acd098d7c7aa6485718af37d4a9253c8d3c1914633d7b60cbc3"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": false,
-        "quote_sha256": "d243f9c78259a7b1d8ad7fceb239515de8e669358738ca42b0e75911cac163ca"
-      }
-    },
-    {
-      "src": "openalex:W3132736064",
-      "dst": "openalex:W7133228659",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「Enhancing CLIP with CLIP」(2023) は 「Calibrate Before Use」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"While discrete prompts are manually crafted natural language descriptions of classes that guide the model, they may not yield optimal results [47].\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "7fa5a7e326d9bd6ce8a909ce056c82d0929e56c65872164178a674bf80ff480a"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": false,
-        "quote_sha256": "a44f29934860d5aeb9cfbd582ad0ff7bc1b7e997d3060cae2dfb3378c0427c1a"
       }
     },
     {
@@ -2974,7 +2582,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "dc78bbb479b87c7f1f2e9553251e51defc2e0b9813086b9da84aaaddfe709a09"
+          "sha256": "e39647465e3cac56053420db189d0b2720d8d79a18e002f5b5c00dc29abd4172"
         },
         "classification": {
           "method": "api_citation",
@@ -3006,7 +2614,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "08e6bf37f9faf5354ca12024f455ad461bbdc9f0d8a6f8b9fd3578d218889ac3"
+          "sha256": "62142f8abdf679ae4db0bdceb18b6cd45d4917bf0784c542ea20b5560184f777"
         },
         "classification": {
           "method": "api_citation",
@@ -3038,7 +2646,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "0c6ef4f44db5e28b6ee4e589476b1d8ceaa4bf2af8dec1cb6d5c99097f5277c1"
+          "sha256": "400aa4a79fc6eb82afc4c7c6432028e8cf8d085e574ec25c68acb85f240bb651"
         },
         "classification": {
           "method": "api_citation",
@@ -3070,7 +2678,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "fd5c17642cd5bb5e72fb4774c3b8564ec1716904791d9449a1371f3717571182"
+          "sha256": "bf018baf2bf89c5a4618e383e127b186f76e5c8348e7540be3e9730b27c3cacb"
         },
         "classification": {
           "method": "api_citation",
@@ -3176,7 +2784,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "adf77a2bb127a83f5cb4f56dc765f768e68ee3c73f85b0e5b3c63f05766f9ed0"
+          "sha256": "f1e3960610e7fd596be3c1acb77a17fa4b4c9aca072e5ad2cb23aa376a80d0c1"
         },
         "classification": {
           "method": "api_citation",
@@ -3241,7 +2849,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "4e62dd9c92b95e1f3292c296eada0eca8c10ff9d9a6a6486da463263f556131b"
+          "sha256": "fcefdef05460b8602463c15bb68541f1a95a229933768186e551acea108b7149"
         },
         "classification": {
           "method": "api_citation",
@@ -3421,7 +3029,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "2aa179c7ad71d79127d42f3fb52decb33f35f5661d96c53b8401dcb84b8723ef"
+          "sha256": "03bea5b1ca9763ac84639ca47b6ddcd860cae633ceed744379a1886a2a933b1a"
         },
         "classification": {
           "method": "api_citation",
@@ -3668,7 +3276,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "5ad77584112b1a2b7e9a11d0d58d1aa7392b03e617d8826f3cf9d780c4f70306"
+          "sha256": "055691a98353c9f4a221321d3e294ca29e728d99d7a741c85dd17348a1b2667b"
         },
         "classification": {
           "method": "api_citation",
@@ -3734,7 +3342,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "bd17f01d0e00e02fdce72bed80bdb234691c5d15a33508ff7eafc68f5460178f"
+          "sha256": "e2fcd7b73228f9a55eb6fef8a0475d9d710ed213de6bc464607d12a284bd5c83"
         },
         "classification": {
           "method": "api_citation",
@@ -4019,7 +3627,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "f5e8a77399cb2d0a61ad32faeec9a9218c25e0161d66eca877940a28d9f57623"
+          "sha256": "8f515e5e24456f4a7c20bd06602f3b6b11f0d9697f0dc32ac417f19b3444eec8"
         },
         "classification": {
           "method": "api_citation",
@@ -4239,7 +3847,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "b7f1c227c5086b11a33e69251b7009646587edaed530fc6b8cde8a3e0df86b96"
+          "sha256": "2a5febbffd2a2ec4a564c6580b397bc202c4fbef2dc96f9e661b9e85f759e59a"
         },
         "classification": {
           "method": "api_citation",
@@ -4516,6 +4124,45 @@
           "methodology"
         ],
         "influential": true
+      }
+    },
+    {
+      "src": "openalex:W3152956381",
+      "dst": "openalex:W4285247752",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「P-Tuning」(2022) は 「The Power of Scale for Paramete…」(2021) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In our experiments (Cf. Section 4.2 and Table 3), we show that Lester et al. (2021); Liu et al. (2021) perform poorly on typical sequence tagging tasks compared to fine-tuning.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "7d10e5054d693bfeaa4debfaa41b7d5208eaf7470dc1abe346168088217cd473"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "f47cf15047f0b61210264b18857bc0525118c203ce32a1477916db6f9aca157e"
       }
     },
     {
@@ -4836,7 +4483,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "bcc2a75d8e569b3d2bb58d2c0519263db0722461369a63267215cb4e4dc81983"
+          "sha256": "32518f4e601499d2434b82564d722c9cb4c2a47c47ea527cf9c80bceab3421ab"
         },
         "classification": {
           "method": "api_citation",
@@ -4902,7 +4549,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "8539254e95f0a04ad6181b45b9301a9965ad62ef2e6d831ad35b4a7f4d157262"
+          "sha256": "f223bea0aef5eaf31294d096722a1ffa271992d18b06ab913d1c63dfbda45322"
         },
         "classification": {
           "method": "api_citation",
@@ -4967,7 +4614,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "5696238b6e41ad85e661efc11bfb61ab20e41f96a2daf6f7eee7b1a6fdbfac5a"
+          "sha256": "d3110ed3eca5039ac2f9a3f1e2540ffbd77c27b0f106ee08627dc1b97979d058"
         },
         "classification": {
           "method": "api_citation",
@@ -5038,7 +4685,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "26d23185de0c9e79a9589370eb0a77e5d61a8ecc345d540cf5a545d8f706d402"
+          "sha256": "775903ad870e6fa0c4655940b6ddafad32f517f3f35ffbf08d7835cca90fffdc"
         },
         "classification": {
           "method": "api_citation",
@@ -5142,7 +4789,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "f19fdf63b4d17136e638d9af876b09acea2bdcc6ed049266b29ad799dc2c15a6"
+          "sha256": "9efdbfc89ba8983e2c58990a990440f80012471f98a81acb7552438b55eabfde"
         },
         "classification": {
           "method": "api_citation",
@@ -5174,7 +4821,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "2302baecfa16d096e8ddfcbc74101125c26a6d8c905919d297bfc42ec685a6b9"
+          "sha256": "1f8607e32f679673c9678212100142900b8b65fba419818cb8042ca33b8db9ee"
         },
         "classification": {
           "method": "api_citation",
@@ -5242,7 +4889,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "026dd1239355f9552735280b1d6ffa13c0212edd9f839fb3799dae9655cec616"
+          "sha256": "0d5c396deb9b72cebd4d928ecafa08e691681e841d03044c475c39a0f1b7a4bd"
         },
         "classification": {
           "method": "api_citation",
@@ -5438,40 +5085,6 @@
       }
     },
     {
-      "src": "openalex:W3152956381",
-      "dst": "openalex:W7133228659",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「Enhancing CLIP with CLIP」(2023) は 「The Power of Scale for Paramete…」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "7cf0397054625c61d91234d509ce5395f1be50992fb8373b919d1cc618213042"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "none",
-        "rule": "context_no_cue",
-        "intents": [],
-        "influential": false
-      }
-    },
-    {
       "src": "openalex:W3156470785",
       "dst": "openalex:W3139080614",
       "rel": "baseline_only",
@@ -5599,7 +5212,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "6cd8ff94732b14bc6b3c317c679ff015ffab817f995773f8c7d95718332d3adf"
+          "sha256": "cf812a8fc190f2278d538f570db34dc47221b739cf99529ef8cf735391207f65"
         },
         "classification": {
           "method": "api_citation",
@@ -5631,7 +5244,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "c5172cf1c9aa8dd011cac98d6c5ac1ddce8ad92d71c67c9fc48d85fc2e69ec15"
+          "sha256": "ef9a2b8e84ac836e42990153dd58c12c1119af322576b24c70706a5332e7b102"
         },
         "classification": {
           "method": "api_citation",
@@ -5736,7 +5349,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "75fd70a5a3965c712be29865e65409f552d7dacfa8aecd84e00d7a4af3a476e4"
+          "sha256": "a4429dceb34b4689c79ebcda4d44be19d02a0bf13ba38d04264e5c186c0a75dd"
         },
         "classification": {
           "method": "api_citation",
@@ -5805,7 +5418,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "31d8a76acc9d60a2dcc60a57e75b3390170deb567509594b28b86c3fb841b87a"
+          "sha256": "4a42fd5b5affb90530848c88719bbf524dde50689442fafb12871f1c26e02a44"
         },
         "classification": {
           "method": "api_citation",
@@ -5906,7 +5519,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "44317460224d31f91483aff5f6169b7a9dc3cc1c7d2580532c2c18e26df6497b"
+          "sha256": "b01177ac41132d3730835149470c8aa9cc14783d1436ece6ce6d2ae2ba28c8db"
         },
         "classification": {
           "method": "api_citation",
@@ -6099,6 +5712,45 @@
           "methodology"
         ],
         "influential": false
+      }
+    },
+    {
+      "src": "openalex:W3166846774",
+      "dst": "openalex:W4285247752",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「P-Tuning」(2022) は 「Learning How to Ask」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"To address these challenges, P-tuning v2 employs the idea of deep prompt tuning (Li and Liang, 2021; Qin and Eisner, 2021).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "a1b6db89d0b124e915080f7aed77994b04b66525f9b70260f9a76d06a45fe500"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "607d9f78d4ebf4742406ab3511d66849617053d38e534716f5e9d77977548c1f"
       }
     },
     {
@@ -6357,7 +6009,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "6e30f5c3dbb87b4c6b54868476cd7f16e11d4c69fa9199a889618a1dcc903b98"
+          "sha256": "6127797c58bdc834ce8747711107b11d39bb3523a2339992ac9397f669ac0442"
         },
         "classification": {
           "method": "api_citation",
@@ -6389,7 +6041,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "f8df468f1316e3e60dd623b9e0add4cd67684a258bed33038012d2d6bea57433"
+          "sha256": "aca1cc6fad0c6665e93a004ab546f43b41f25ed13ad2726387cd76b79dcb433c"
         },
         "classification": {
           "method": "api_citation",
@@ -6470,43 +6122,6 @@
           "background"
         ],
         "influential": false
-      }
-    },
-    {
-      "src": "openalex:W3173777717",
-      "dst": "openalex:W3132736064",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.75,
-      "confidence": 0.75,
-      "rationale": "「Calibrate Before Use」(2021) は 「Making Pre-trained Language Mod…」(2021) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Nevertheless, if these disadvantages are acceptable or avoidable, finetuning can improve accuracy over in-context learning in some cases (Schick & Schütze, 2021b; Gao et al., 2021).\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "3966a0460b4c15a246b06ad254b1ee6da4b3274f99e38b129510c4acc7ac951d"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "background"
-        ],
-        "influential": true,
-        "quote_sha256": "3220e3a11403d1c1b1fce7d839484c2fed1e9cd88295098601abebfccc2ff82c"
       }
     },
     {
@@ -6722,7 +6337,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "37c54405edaa3eca3e91677be0d683b67e4fcdee88b14dc5fab21ffb361626ec"
+          "sha256": "6c2eda88b45b06715568fef738b068c5a147797d989de7fc8c3fb6fadf39c71b"
         },
         "classification": {
           "method": "api_citation",
@@ -6978,7 +6593,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "2b39071ac73af9f8797caf1d008496ff01ca6119ee6f83b17651ed16a5ad9906"
+          "sha256": "aa4ce39d530804e77d91f8549c3b44d0c764202a6511b8afce2ba46860890fb2"
         },
         "classification": {
           "method": "api_citation",
@@ -7030,6 +6645,43 @@
         ],
         "influential": false,
         "quote_sha256": "e93da6b73b7159b0c0f38ce840af91654b6fa9976c424b8a0d5d633c77472c8b"
+      }
+    },
+    {
+      "src": "openalex:W3173777717",
+      "dst": "openalex:W4285247752",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「P-Tuning」(2022) は 「Making Pre-trained Language Mod…」(2021) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"However, discrete prompting (Shin et al., 2020; Gao et al., 2020) can lead to suboptimal performance in many cases compared to fine-tuning.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "182af443d3fa851d484481191558a12f117627fe9ff1255e556d370e5fe67113"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "81ba1c696eba28dbdd1d9b2038effa772404aa802a0315c631cac9b8948e4b3a"
       }
     },
     {
@@ -7273,7 +6925,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "fd7d2156d4b94b67b72f3072a7090704807b8b004612f996e0f2136840402efd"
+          "sha256": "3956e798c25a3342bb033d40517a7ddfb48e8b11c0da4b5d1b593459de18f101"
         },
         "classification": {
           "method": "api_citation",
@@ -7339,7 +6991,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "a1e22bfbafb28ce41e9e0ed31d510b01313dea0fe70d8b792d6bda40ae9366a2"
+          "sha256": "1794687a4a4670bb8b08ec81e746736ab68e66d810ee90a787dce6bad32d0c0f"
         },
         "classification": {
           "method": "api_citation",
@@ -7371,7 +7023,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "ece77c7e6557d08e3ca27f4ad8bd246a5b9634edf4af38c2d6265d9922d79aa5"
+          "sha256": "6aa7b96272ae4d16047a21a06966290874d501b3f1e5722a221c6787ae3a9ec2"
         },
         "classification": {
           "method": "api_citation",
@@ -7456,6 +7108,42 @@
         "intents": [],
         "influential": true,
         "quote_sha256": "7a0d3ce547c0f1e9ba957ec325bc69db6821aa27e8bb89b7c203999caee7275c"
+      }
+    },
+    {
+      "src": "openalex:W3173777717",
+      "dst": "openalex:W4403866653",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Attention Prompting on Image fo…」(2024) は 「Making Pre-trained Language Mod…」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "b70861deca4ff1c2b1b78f1e13b75e2ec41767ff05daf8c171339c794cf7ed35"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
       }
     },
     {
@@ -7546,7 +7234,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "d6c3102ab8b22d3b6f82eb045aa8d889d3bb51e2eaa4052ef7baf5a38f45db35"
+          "sha256": "3bc10685ff194579f6591a700f77d8d1db662cc9217d073f02cddbff4dc8713a"
         },
         "classification": {
           "method": "api_citation",
@@ -7977,7 +7665,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "82012761dc9be040bbe30c97e41328e0cfbf56bc67b1abc190691444f69ed9d1"
+          "sha256": "dbaa7133d2303ac36b7f13b224812f63f167ad0403d638deb97c85e787d1ba34"
         },
         "classification": {
           "method": "api_citation",
@@ -8141,6 +7829,45 @@
         ],
         "influential": true,
         "quote_sha256": "ff24eee890fcdd18517ea7ee6ab1de5c1fea25cf109b0d053875ca7328380434"
+      }
+    },
+    {
+      "src": "openalex:W3174770825",
+      "dst": "openalex:W4285247752",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「P-Tuning」(2022) は 「Prefix-Tuning」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In both prefix-tuning (Li and Liang, 2021) and P-tuning (Liu et al., 2021), authors discover the repa-rameterization to be useful in improving training speed, robustness and performance.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "c0b6b0904e04e137e98a5ece7ed43c8465a6610a5caae763cd5c5aacd68799ec"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "afa10bef60862c802feaaa5c10410864f6371c5d457fb1df4ad9c1e34eed1e63"
       }
     },
     {
@@ -8454,7 +8181,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "9d64448ff632c4ea143f4ca9b1221d7936a6ba653b8e04691348a42d457e6eb6"
+          "sha256": "5b67dcd9558feae801c4f32dbc429f1a9703ac0cd8bcccfb9bbd4bfd55f1b597"
         },
         "classification": {
           "method": "api_citation",
@@ -8519,7 +8246,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "3705915d492e1cc5687e961c719edd2d9dfbe240e61c1fafe27bb061b28faee4"
+          "sha256": "fed9161425f0ce8fd1de0773ffce7d459da4e07bd6e8fe8c123785320da1ac25"
         },
         "classification": {
           "method": "api_citation",
@@ -8584,7 +8311,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "3b82498c862fce4cfd370ca05939f87208ba1361d352b677ed866a5454b59138"
+          "sha256": "696482fe4349a39c042388f839995b5ca9d462f9884548b104d4d22f675925fe"
         },
         "classification": {
           "method": "api_citation",
@@ -8759,7 +8486,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "a627786e1e5de2dd165c90d08b7ae0266d630b780b9a892568afa7bf0c7331c8"
+          "sha256": "4d807a027c2ad877951417177c19860c06ae012efbccc8bf962fc8d8c97c3f31"
         },
         "classification": {
           "method": "api_citation",
@@ -8847,6 +8574,41 @@
     },
     {
       "src": "openalex:W3174770825",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「Prefix-Tuning」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"…our main contributions of this work are threefold: • For the first time, we reveal that the key to mitigating the Base-New Tradeoff (BNT) problem in conditional prompt tuning lies in learning dynamic prompts conditioned on textual class i…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "fe59fed69760f273b6b3500d80f35539846dfbe7160da007e1273bf770b92593"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "6696a51026cd70fba5d362dff30bf9094953caf1d175a633b387e8c612dbf3d6"
+      }
+    },
+    {
+      "src": "openalex:W3174770825",
       "dst": "openalex:W7133183334",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -8881,42 +8643,6 @@
         ],
         "influential": true,
         "quote_sha256": "c24ed1e33d7a89218a036a8369b9dd9505a9ded62f8a1ef7ac4399b4c766d2e3"
-      }
-    },
-    {
-      "src": "openalex:W3174770825",
-      "dst": "openalex:W7133228659",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「Enhancing CLIP with CLIP」(2023) は 「Prefix-Tuning」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "8d2e454429a44de26d2038851f05dec4a4fc9cbfe1bbad5e92b05b44176aa8eb"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "none",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": false
       }
     },
     {
@@ -8973,7 +8699,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "2a1f42165500f099c4ff62158c1711812350e66099acc34119c49a6728ef0bb3"
+          "sha256": "947b347a8b43b98bb100cb80df4059f1b92c2b87342315fa6fdb934612fbdd08"
         },
         "classification": {
           "method": "api_citation",
@@ -9042,7 +8768,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "869ae826e02a231cc570f9cc4b95129c9d2f1eb13f00c2f9f2d2bbdc4246d85e"
+          "sha256": "d2fcc845eed1882def54ced3d4ab069833ab24b2eb4d87e75dceda07dcb47d3a"
         },
         "classification": {
           "method": "api_citation",
@@ -9074,7 +8800,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "8d824264fde0f6129f72f1a84cfcbefc43e87899555b7a924cc28fd5c025539a"
+          "sha256": "d6ae0ae3789bcd809c5a958d311cc16cabf096d77b0abd21e843450795f15559"
         },
         "classification": {
           "method": "api_citation",
@@ -9363,7 +9089,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "cd6e557d4d28f45178b3d9364090793c3fc41097dfaa6a6d6cb6af8a1251c55a"
+          "sha256": "293f7a1c87f1eda757970277a2af94c2da6b56c2761f90cb45233e047aa9170b"
         },
         "classification": {
           "method": "api_citation",
@@ -9395,7 +9121,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "908720c0a94b3db19b0c9ed23ba69cbe8658b7610a7baa241f5b5c2090f14727"
+          "sha256": "0b574393405e7fe6db953bbb1d7fa5603090083785972c9df83c3ed0aa9607b5"
         },
         "classification": {
           "method": "api_citation",
@@ -9422,7 +9148,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "f1657624a1e56b38b9ef40be30f75bbca899b13c5fc1c5c276e3a48fbf420853"
+          "sha256": "702f7d980171b0def5ad9e7a7bc9826676610a205b8cccd2e537244a323478fe"
         },
         "classification": {
           "method": "api_citation",
@@ -9449,7 +9175,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "cdf80881eb79d7bcb3a513a5818f99dd207e3648d7585a85749b75517893c62f"
+          "sha256": "28a8f872b347dc05dda5fac21f959f527cb0149dfeca471951e6dd6803d88f5e"
         },
         "classification": {
           "method": "api_citation",
@@ -9481,7 +9207,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "a7fd216bd3587530451c484fd900ff600888c49acf31fc1a0548beec83363e67"
+          "sha256": "ec89b91a44682b0f6b557ba537d70ae136842992087824ebd947556417671be2"
         },
         "classification": {
           "method": "api_citation",
@@ -9548,7 +9274,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "c9001d16961e4a0aef20d917d18cabc3d595f1d9e9499d0727349f81416d1eb9"
+          "sha256": "54df173ccfe0adb9f8a693e36703cf58fd71361087cf60daa5a8901260cc2e3a"
         },
         "classification": {
           "method": "api_citation",
@@ -9704,6 +9430,42 @@
     },
     {
       "src": "openalex:W3185341429",
+      "dst": "openalex:W4403866653",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Attention Prompting on Image fo…」(2024) は 「Pre-train, Prompt, and Predict」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e278b18755f652ae8bf887f266bba6e21c00dbae81976790ad2d6ea3ef12b4be"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W3185341429",
       "dst": "openalex:W4415798626",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -9822,7 +9584,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "071bb74d19232a61d3eedb6cb74fe85156199e5f2678c54a48ba78fdfaedab76"
+          "sha256": "c1be8b94b0737f59b0574f712e399672571a2256d531bb47a441630bf9e74ecd"
         },
         "classification": {
           "method": "api_citation",
@@ -9873,6 +9635,43 @@
         ],
         "influential": false,
         "quote_sha256": "bfee2d339310832de92d27a6a130c29dd3e3c62a7bddd74e05c4b7a486fb85d9"
+      }
+    },
+    {
+      "src": "openalex:W3192405822",
+      "dst": "openalex:W4285247752",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「P-Tuning」(2022) は 「Noisy Channel Language Model Pr…」(2022) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"3.1 Lack of Universality Lester et al. (2021); Liu et al. (2021) have been proved quite effective in many NLP applications (Wang et al., 2021a,b; Chen et al., 2021; Zheng et al., 2021; Min et al., 2021), but still fall short at replacing f…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d2e32eb8d06f640841befc40a8497b7ea3252e74e704a558bed5e541ec7a28b4"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": true,
+        "quote_sha256": "aa0b31931c8c2060a59294348b6313602f277f454aaac97abb81de6e4f05ddc9"
       }
     },
     {
@@ -9928,7 +9727,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "6f6082b55d93ea15c77ced078120a8991e65b111e3ec244cc94ba149c8887ad1"
+          "sha256": "6ebb89f351122ff4307142a6c716f8035e484fc156b3c2441cd7d667ec96e3c8"
         },
         "classification": {
           "method": "api_citation",
@@ -10030,7 +9829,34 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "85d3a810b400618187f844dacc2fb25b3bcda884d4d96e3de2c0946647e31c05"
+          "sha256": "8861912a70f48bfdcb9c11567aae7b1745afe1d0f08a09993476261f014708e6"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W3194836374",
+      "dst": "openalex:W4285247752",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Ac…」(2022) は「KnowPrompt: Knowledge-aware Prompt-tuning with Synergistic …」(2022) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "2150d3ebc7a389d44bea488c3afac29d5aab0170542ab9d3b2e64bc40e6d0f5f"
         },
         "classification": {
           "method": "api_citation",
@@ -10057,7 +9883,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "b7759a3b1756a8a982a97b75a3757b1ce6eb1b337b3c4b3b7aada9ed56a644eb"
+          "sha256": "b7e76b2f1199d56f514ae302166d71c2fe6dfa14b58f0a88c44db1efd9630394"
         },
         "classification": {
           "method": "api_citation",
@@ -10084,7 +9910,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "0c02680e2eaff904dd8e2ed024cfe9f13acb14456595c0ffe9756f055cf8658d"
+          "sha256": "2ccc5bdabf3e0a2dcee4410fffdf033a0aff17d91d10940f229fc23b54088b53"
         },
         "classification": {
           "method": "api_citation",
@@ -10150,7 +9976,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "36e8fb8c856c9fa7bdf71d3adc13f5f3f6f3a7d0fd1615afa9a052f5d8d3bb92"
+          "sha256": "a8de4930827afd0c5e5d7d6fdf6b893d378a98ddb940e446dafd2467fc2c59ef"
         },
         "classification": {
           "method": "api_citation",
@@ -10177,7 +10003,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "cc36611dff064e15cbf7d208ef6085c80c1c7f058826da1ee57d829a71264e23"
+          "sha256": "c366c69d2c33b62c1426b99933b91df6e33fbe4f8f9bdaa17906af83d14ff778"
         },
         "classification": {
           "method": "api_citation",
@@ -10314,7 +10140,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "a0b0a9387527f23ba181f06a7b464f388db8eda4711425d76c105f79ce53b4a0"
+          "sha256": "dc7a6b051da9fb894bb56b804c210c4241620793a24377f0bfbaf9624a50388a"
         },
         "classification": {
           "method": "api_citation",
@@ -10383,7 +10209,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "844331ce7ce64e4bc12bc95b16fd4388d05c5c1845523ea319899b23cabe0096"
+          "sha256": "b7e4e84ca5632c448fc5e17dd03656e84eb4e9a7bb788076ca519ef7eb1afae6"
         },
         "classification": {
           "method": "api_citation",
@@ -10410,7 +10236,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "0eea1d18d7bffd42b7443f544bf92a991df94eab289f76b3d1180ad43b009d54"
+          "sha256": "3bd2e8023d1eb881de3ee47e2ef8caa95f5234091a19846b4c550ffefe85750e"
         },
         "classification": {
           "method": "api_citation",
@@ -10482,7 +10308,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "80841f521d300302627bac5b998d6c25e7c82651d97fc17c65d21b6b0a416b23"
+          "sha256": "abf25f9ec103af4d082311c3fece7861a89f21d003e89a2429a6ee909b2d075c"
         },
         "classification": {
           "method": "api_citation",
@@ -10745,7 +10571,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "751492133654dc9ec9f7b3a9355400aa4700295cfd017df11189ce2d05ec3e36"
+          "sha256": "734ecfd80e6c889b72a0822aa55a57395489319d21684fb498ebee8d3bbc2b2b"
         },
         "classification": {
           "method": "api_citation",
@@ -10772,7 +10598,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "169ba9e1f415085c56d8d1fd8cb1daf75baa9a8dcd31f76664b00cf274b95627"
+          "sha256": "a4e4a8f326b6d5463d9b6e87c9ec1a9d62d2f7e79dc52368e8b39e5435abb8c1"
         },
         "classification": {
           "method": "api_citation",
@@ -10799,7 +10625,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "aa91df77bda0d1d2a573fb2f499329042fe0a4b52534de48d2243497f8e0b65d"
+          "sha256": "99c59172c74a30ac8db6063b5a97f2fc76c7fe88d2107cb5e174aa934982a80c"
         },
         "classification": {
           "method": "api_citation",
@@ -11211,7 +11037,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "be7f76344ba63230fc05d962cc2710fa0e1c5dacc7282edeb42e18128ca1fac6"
+          "sha256": "c5786bebcdf97fad3f0048ea6c1dcdf62a77ae905ede318017cce8e56e88741f"
         },
         "classification": {
           "method": "api_citation",
@@ -11277,7 +11103,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "5a04ba378efb41de917246cf3cbe637161378c1aba7a941404440da1cd7b8a75"
+          "sha256": "b4a1ea2fef8a3f9734663d4c8edb12e26364f04cbcb75be3c21d8120f8be82c2"
         },
         "classification": {
           "method": "api_citation",
@@ -11329,6 +11155,77 @@
     },
     {
       "src": "openalex:W3198377975",
+      "dst": "openalex:W4403866653",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Attention Prompting on Image fo…」(2024) は 「Learning to Prompt for Vision-L…」(2022) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "09c19ac353b430026a414b771f48118a2adf3de3213c6da5cf7d91ed582e34f6"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W3198377975",
+      "dst": "openalex:W4413144647",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Skip Tuning」(2025) は 「Learning to Prompt for Vision-L…」(2022) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"To comprehensively evaluate the progress established by PT, we perform a comparison between the representative PT method CoOp [42] with the full FT baseline in terms of i) the number of learnable parameters, ii) memory usage, iii) time cos…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "7bca330ac9ca62cfdcc255b73c37eec871fde27530ba032cc87f38634d38e4a1"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [],
+        "influential": true,
+        "quote_sha256": "52ac07b879699936c11e986ccd03236a5131c3532884bb6820ad48f5cfa9144b"
+      }
+    },
+    {
+      "src": "openalex:W3198377975",
       "dst": "openalex:W4415798681",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -11364,12 +11261,12 @@
     },
     {
       "src": "openalex:W3198377975",
-      "dst": "openalex:W7133228659",
+      "dst": "openalex:W4416522845",
       "rel": "baseline_only",
       "relation": "baseline_only",
-      "conf": 0.75,
-      "confidence": 0.75,
-      "rationale": "「Enhancing CLIP with CLIP」(2023) は 「Learning to Prompt for Vision-L…」(2022) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"By tuning textual prompts, the average improvement over CLIP is 20.8 points in SSL, 14.9 in UL, and 32.4 in TRZSL, while the improvement on CoOp is 9.8 points in SSL, and 26.6 in TRZSL.\"",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「A Closer Look at Conditional Prompt Tuning for Vision-Langu…」(2026) は「Learning to Prompt for Vision-Language Models」(2022) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -11377,28 +11274,21 @@
         },
         "evidence": {
           "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "8fe61c9fa4583f066d8fec28736e28a419d672cea2c701cca9bcfe9acbb1157d"
+          "kind": "citation-list",
+          "sha256": "1828d72b746ab67a1982d538f1fde060117adb6e75c646c0c61f02cbc600091f"
         },
         "classification": {
-          "method": "s2_context_rule",
+          "method": "api_citation",
           "provider": null,
           "model": null,
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
       "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "methodology",
-          "background"
-        ],
-        "influential": true,
-        "quote_sha256": "2d35adeb2d88178493a2e6eb1007127e6e6baa4d3e5fad0f642b89096cbb4dd2"
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
       }
     },
     {
@@ -11417,7 +11307,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "0b1cbde15befc145367dd1648c524fa97ec7f9c8104aca3eac8742b18cd7b2fe"
+          "sha256": "c174b0471f9765d7c159af62cfa24e847a0bbb76dbd14726e95fd11bee414cb8"
         },
         "classification": {
           "method": "api_citation",
@@ -11505,6 +11395,44 @@
         ],
         "influential": false,
         "quote_sha256": "aaf2b57f6c854ad08cc8fdd18142363d0c9898a1b02bb4229eda573a843a4a4a"
+      }
+    },
+    {
+      "src": "openalex:W3198571508",
+      "dst": "openalex:W4285247752",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「P-Tuning」(2022) は 「PPT」(2022) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"used for further boost performance by providing a better initialization (Gu et al., 2021).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "69487bee42243fc9a712796844202d4bff771183db2b141ff838a22043ca9dac"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "uses_resource",
+        "basis": "sentence",
+        "rule": "phrase_resource",
+        "intents": [
+          "methodology",
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "991477a3b55bbff33920ce03e44edd53a2a1a52bc860226074cc9e96c87f02c7"
       }
     },
     {
@@ -11784,7 +11712,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "568c37f550e1037912151831db57613c89ba5d9d69c58288a618b9a1da794fa7"
+          "sha256": "b7ede3138ff46a196627f03ba9672efe93bc4b629a7952aa62b6c434450346c6"
         },
         "classification": {
           "method": "api_citation",
@@ -11909,13 +11837,13 @@
       }
     },
     {
-      "src": "openalex:W3205068155",
-      "dst": "openalex:W7133228659",
+      "src": "openalex:W3205270560",
+      "dst": "openalex:W4225747866",
       "rel": "baseline_only",
       "relation": "baseline_only",
       "conf": 0.6,
       "confidence": 0.6,
-      "rationale": "「Enhancing CLIP with CLIP」(2023) は 「Multitask Prompted Training Ena…」(2022) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "rationale": "「Visual Prompt Tuning」(2022) は 「P-Tuning v2」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"This result demonstrates the distinctive strength of visual prompting: whereas in NLP, prompt tuning is only able to match full fine-tuning performance under certain circumstances [45].\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -11924,7 +11852,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-context",
-          "sha256": "7fd9d4dab773cd298cf52a13d89ee43abd6323d350682ce940852423f2203963"
+          "sha256": "c8748bb680a86e3886c875c9929982f8a1bf31db9f1000400f468378b4b72620"
         },
         "classification": {
           "method": "s2_context_rule",
@@ -11934,12 +11862,17 @@
           "schema_version": "relation-classification-v1"
         }
       },
+      "s2_signal": "influential_methodology",
       "citation": {
         "function": "mentions",
-        "basis": "none",
-        "rule": "context_no_cue",
-        "intents": [],
-        "influential": false
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "f8df05350208de63cf4d09f08d2532dedd8cf4b30d10951807c6ea5c1193af4a"
       }
     },
     {
@@ -11992,7 +11925,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "9c13bfa8ff94cc885da818417a2b26ce18bb566468ff0a1e5842867cfcb0fc37"
+          "sha256": "4937d3d1d9885d0f7e844e54d73208bc3f1389e02588d1ddab691f37c89b12e5"
         },
         "classification": {
           "method": "api_citation",
@@ -12024,7 +11957,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "cef93131aff13d3c7f594db4f79234804f09cb2bc4ea4d0652e7abe82bf8fc18"
+          "sha256": "21fb74dd4ded66adb5d9fa8b62739cee6e2d77911ee9f5fea25533c7cce0e3da"
         },
         "classification": {
           "method": "api_citation",
@@ -12428,7 +12361,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "e10503ab1fd2c16aa957d964924bc04d9b073200ba5f9b8f239809ea67992faa"
+          "sha256": "410cf470cc06ab9717a331325c4dcea2bc35060063a4a38931cd923e32d44a9e"
         },
         "classification": {
           "method": "api_citation",
@@ -12608,7 +12541,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "3052b9d7215e822789e260927de229c8d0a396efb5584d68ebe64b1688cdd3e7"
+          "sha256": "95476d3c7c47a15de4b9d24bd271da77c116470f46fb4b68df410a0a4139c969"
         },
         "classification": {
           "method": "api_citation",
@@ -12635,7 +12568,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "90f1dee599b3ad10a2e50448a082976da335b327348052018a8d72a1f395a2a1"
+          "sha256": "77f8770adcb7534f16c05a4a683a9725c1161b0e5e0953e02e897c8343725597"
         },
         "classification": {
           "method": "api_citation",
@@ -12662,7 +12595,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "fc2b58cb75e1c2e20fea03272685d78e53183601592e5ba889a6e9caf4d2d3cd"
+          "sha256": "f3f1381b0c49a100c15191faa56289cf5c92444bb4aa16e04633c2b223ac73fc"
         },
         "classification": {
           "method": "api_citation",
@@ -12918,7 +12851,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "d27c277dc3b92fa5065a2ae6bbc3396005c6aa1677bbf01edadd8cee0fa63157"
+          "sha256": "97bfda90b271a71dbd86cd9fff42e99f51724d6a4de871cb0f66730204ec5a7c"
         },
         "classification": {
           "method": "api_citation",
@@ -13021,7 +12954,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "b0302c9cfca2b281d578199f348a4ca44793e6e4553e64917605a1ee223d0d6b"
+          "sha256": "e96bc8e77567e1fc26d1ddd1d1870d6fbc2009a10486ed3aff8396d607be856b"
         },
         "classification": {
           "method": "api_citation",
@@ -13109,6 +13042,42 @@
     },
     {
       "src": "openalex:W4225747866",
+      "dst": "openalex:W4403866653",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Attention Prompting on Image fo…」(2024) は 「Visual Prompt Tuning」(2022) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "ff60e97106240fd2ff4fe1c27e7be59d44b3507c63a9c61c8247502f1442941d"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4225747866",
       "dst": "openalex:W4415798626",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -13140,6 +13109,41 @@
         "intents": [],
         "influential": true,
         "quote_sha256": "3b76dfa49b87c9d49231c8f51ca471ea4edef8b8a0e5f89673e774a1c519ddf7"
+      }
+    },
+    {
+      "src": "openalex:W4225747866",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「Visual Prompt Tuning」(2022) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"…our main contributions of this work are threefold: • For the first time, we reveal that the key to mitigating the Base-New Tradeoff (BNT) problem in conditional prompt tuning lies in learning dynamic prompts conditioned on textual class i…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d518f6fa79ccf84209a73f35a9207ec06735702f3b92df1f63fc781abac79ebf"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "6696a51026cd70fba5d362dff30bf9094953caf1d175a633b387e8c612dbf3d6"
       }
     },
     {
@@ -13341,7 +13345,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "037365b3c8f10b085b33e17c73b54161ef037ff3acc99d19d1498170543e066b"
+          "sha256": "c27c13cace1fcbf64e727d2d427fd0d6ea013730b56e9f82f1a01d5d53352681"
         },
         "classification": {
           "method": "api_citation",
@@ -13597,7 +13601,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "ff0eda2b8958952467dd8af936667c85f85c48303a56b417609ca3124ee177b0"
+          "sha256": "2a0ea469ca4894acd04a16b9de2a2ff1a88ddae6b53c229ea208cf3ac50f1446"
         },
         "classification": {
           "method": "api_citation",
@@ -13640,6 +13644,38 @@
         "rule": "context_no_cue",
         "intents": [],
         "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4229453513",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「A Closer Look at Conditional Prompt Tuning for Vision-Langu…」(2026) は「Prompt Distribution Learning」(2022) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "5db92e3aca1766f69d97de02d74c153f38ff10e9301f683eb517b4c40fc4cbbb"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
       }
     },
     {
@@ -13731,7 +13767,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "5129755ac5a289d40d355b07c626cfe14430ef3986fe604dc5a4501e9f2b112c"
+          "sha256": "67c676df69492e9399155d2ecbf64de6077cc75f7fbbec77d3a44d61c3d7d685"
         },
         "classification": {
           "method": "api_citation",
@@ -13795,7 +13831,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "4d4bd7995136a7160cae5e4a99517677f1e90ddacd8c4b0bc689e71096f4716a"
+          "sha256": "e364c66486febe249c6ad43671f4349811f60f9f2f697ca6b0b12290c50d2992"
         },
         "classification": {
           "method": "api_citation",
@@ -13976,7 +14012,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "2173162f202b928ebd45dc1effbfe63cbe5c24ab4f82abd728e26472c9bdf9ca"
+          "sha256": "5072ec0fba23b6cde1912db61173d29aad1a26775ec71a97c7579964935407f3"
         },
         "classification": {
           "method": "api_citation",
@@ -14003,7 +14039,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "1be2d46aad06f6e194feb29a3bca61df836695ade9d4c85eafd78245178777dc"
+          "sha256": "47e885653050df5902e458f0d7b718eb848aef0ec51d6a11b3182542e0384151"
         },
         "classification": {
           "method": "api_citation",
@@ -14168,13 +14204,40 @@
       }
     },
     {
-      "src": "openalex:W4281838252",
-      "dst": "openalex:W7133228659",
+      "src": "openalex:W4285247752",
+      "dst": "openalex:W3139080614",
       "rel": "baseline_only",
       "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「Enhancing CLIP with CLIP」(2023) は 「Exploring Visual Prompts for Ad…」(2022) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「GPT understands, too」(2023) は「P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Ac…」(2022) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "c5c1be68f7aad946408442de180388bc6889c986a1e7964ca635e91e5ef04fae"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W4285247752",
+      "dst": "openalex:W4323568442",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Multitask Prompt Tuning Enables Parameter-Efficient Transfe…」(2023) は「P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Ac…」(2022) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -14182,11 +14245,11 @@
         },
         "evidence": {
           "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "61acbaaaaffdf0d83561e8e710d7e9fed134aee9a567392b9a6120530eb2dccb"
+          "kind": "citation-list",
+          "sha256": "e5aa0f7eca71f6bc6b727702aeef36a161bdcfcd23e33dcd9479073016916b24"
         },
         "classification": {
-          "method": "s2_context_rule",
+          "method": "api_citation",
           "provider": null,
           "model": null,
           "prompt_version": null,
@@ -14194,13 +14257,36 @@
         }
       },
       "citation": {
-        "function": "mentions",
-        "basis": "none",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": false
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W4285247752",
+      "dst": "openalex:W4388109999",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「When Do Prompting and Prefix-Tuning Work? A Theory of Capab…」(2024) は「P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Ac…」(2022) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "867e90055201b9984f6d11fd678dc9734dce6c55618f4e3789d853d78b7c6526"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
       }
     },
     {
@@ -14256,7 +14342,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "7bd97d1b6941b447835ca1e97354d3b69ee8268d7a87914cb6b41fb174fc5fec"
+          "sha256": "c70bc0676bd14c7ceba56c658c71c58380ad1cf8a82789deb27fb514455ed138"
         },
         "classification": {
           "method": "api_citation",
@@ -14396,7 +14482,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "77e891933e311b7f8991a6cf0540a53a9e59d2136ecf07961c062239e482473e"
+          "sha256": "d082ea68e54b3d5e5178419e8f13a7638985f085d38a7a4865d19df33f76281c"
         },
         "classification": {
           "method": "api_citation",
@@ -14459,7 +14545,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "5715de7c87727486cc7fb91d75bd4b9baf3637019b05a0503d435d03c5fd1bc1"
+          "sha256": "da81b151c596ff17e8f06508086f53769b6654aea1636b79771706e8058e699c"
         },
         "classification": {
           "method": "api_citation",
@@ -14502,6 +14588,38 @@
         "rule": "context_no_cue",
         "intents": [],
         "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4302305810",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「A Closer Look at Conditional Prompt Tuning for Vision-Langu…」(2026) は「PLOT: Prompt Learning with Optimal Transport for Vision-Lan…」(2023) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "9ffafb00bf238ff1c3fa7599a7bf43e2efa90275b643bbb6feecffad338344f2"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
       }
     },
     {
@@ -14574,7 +14692,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "6836147073a90156306ea8455ae6503dc882748a8eb1ceb0f860264fd877fe69"
+          "sha256": "a659f9fafdf9dcda14ee9c3a78ea3cdeb64eddb612c0d54ce345417279151bc6"
         },
         "classification": {
           "method": "api_citation",
@@ -14643,7 +14761,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "b9c79ba308bc5423ca028b05b61e74657ed42a6316f20334591c4d79c62a253a"
+          "sha256": "319f65a401dd560a2973092531294190fc3a846ceab61b2c9633679f91290b93"
         },
         "classification": {
           "method": "api_citation",
@@ -14686,41 +14804,6 @@
         "rule": "context_no_cue",
         "intents": [],
         "influential": false
-      }
-    },
-    {
-      "src": "openalex:W4306313147",
-      "dst": "openalex:W7133228659",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.75,
-      "confidence": 0.75,
-      "rationale": "「Enhancing CLIP with CLIP」(2023) は 「Unified Vision and Language Pro…」(2022) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In addition, we compare with default supervised prompt-tuning baselines, for which we only use the available labeled data: CoOp [48] for textual prompts, VPT [18] for visual prompts, and UPT [44] for multimodal prompts.\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "4c29b827534e26d6072de8968f320de2563d471bf4dfda66ba57858879e1ae5f"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [],
-        "influential": true,
-        "quote_sha256": "2ce41f3b0ea48b9ea691af4b76eef926e411d11c4e39cf4f591528b0d8f6ed07"
       }
     },
     {
@@ -15278,7 +15361,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "de3f91775bf2ffee222715ec0579cc2bc0619ea7f30912ac480585a4f8db5145"
+          "sha256": "53ec383bf9488370a6b02d9fa992fe86c6ef9b1ffa6a69306855e8f6567c371f"
         },
         "classification": {
           "method": "api_citation",
@@ -15342,6 +15425,42 @@
           "source": "semantic_scholar",
           "kind": "citation-context",
           "sha256": "36fe5ef99efc840a7ef72040e1dd2a8179c0f4f8ab1a41afde6ebb9b0afbd81e"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4312238419",
+      "dst": "openalex:W4403866653",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Attention Prompting on Image fo…」(2024) は 「Learning to Prompt for Continua…」(2022) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "c5824eab5c7b772b923c3c39b0c006263ca006436522b7d1d984305e90125fda"
         },
         "classification": {
           "method": "s2_context_rule",
@@ -15489,7 +15608,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "77fbe5e733099724c8071d450e9ef8a7818cfd1390a1cb8dd104ef53e44b23ed"
+          "sha256": "9f1d183e625254fed994c8a30ba7b33c7e293a2734c344721c1c25059b8da1f9"
         },
         "classification": {
           "method": "api_citation",
@@ -15597,7 +15716,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "7387edd957c18b559b599c2c141ff74b7098d3b89eaad17374cb72c2e2054fe3"
+          "sha256": "c94b81cd4ed493c39d0092331bf09fd1240dcbf2eb451ea02f0abaea128b9da9"
         },
         "classification": {
           "method": "api_citation",
@@ -15661,7 +15780,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "348088a5101c6df63173095d7e3a0c06183a1f98ac3280885145946a3d5d950c"
+          "sha256": "42fe97a85794aa4ed3dad7ba686924fa645aaf14ab2b9a2f7269e225d7648637"
         },
         "classification": {
           "method": "api_citation",
@@ -15688,7 +15807,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "eec1a405be063f35130ac5d83dda19973595314a139413933f179990ddb05562"
+          "sha256": "13f578bb25e31717ffe7895f5d30d6d9df7e9e3828b7d889413c7b698fae3289"
         },
         "classification": {
           "method": "api_citation",
@@ -15720,7 +15839,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "5f43764549c4b9ca29afcf3cff3a39f69e58e249f20713c1196280b5da23f70f"
+          "sha256": "6d4313d8a37175719f86fd069b8b9460356a15f9feb36bc7c006a086149b4822"
         },
         "classification": {
           "method": "api_citation",
@@ -15941,7 +16060,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "750f6c6c2256ae628403f739a51af8f54a2d84e7bc178386d5825f65740699ea"
+          "sha256": "31574956a87929c6bcb5605f2a9057e328b351d5186ee49345b19bd698d83059"
         },
         "classification": {
           "method": "api_citation",
@@ -16082,7 +16201,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "b91c6b0522c3eb1dfd0d9ca4414c4b21ede17effe0b13a0b2a9b45c700778a86"
+          "sha256": "9d7ba8099ff1c3e6579702e30f352a6cd1a47adea5289f4ba7f7829dbee0d592"
         },
         "classification": {
           "method": "api_citation",
@@ -16131,6 +16250,76 @@
     },
     {
       "src": "openalex:W4312310776",
+      "dst": "openalex:W4403866653",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Attention Prompting on Image fo…」(2024) は 「Conditional Prompt Learning for…」(2022) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "76941787466d867754de014b08dbb368c8ce064458dc25bd1f5612af510f6ce3"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4312310776",
+      "dst": "openalex:W4413144647",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Skip Tuning」(2025) は 「Conditional Prompt Learning for…」(2022) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "afdc16e2bcde78fc3866e4b8f29fd17cbe32911a4689f2e7a690c9c4d78fe833"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4312310776",
       "dst": "openalex:W4415798681",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -16165,6 +16354,41 @@
       }
     },
     {
+      "src": "openalex:W4312310776",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「Conditional Prompt Learning for…」(2022) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We apply our CaPT to a broad spectrum of baseline approaches, including CoOp [7], CoCoOp [6], KgCoOp [8], ProGrad [9], DAPT [10] and DePT [1].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "50fc288405b75b2cd1d216fbf127cd5ea6a61c78694aa35aef64ff3a8ae6f432"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [],
+        "influential": true,
+        "quote_sha256": "05ae755f8e339fcda62db3600795cbd483db710412015bc9d296515b89d1d775"
+      }
+    },
+    {
       "src": "openalex:W4322766882",
       "dst": "openalex:W4281833441",
       "rel": "baseline_only",
@@ -16180,7 +16404,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "496904556b79af9fbaf4bc1f77195b37bd6293ce741092bdf0db5b1329e9f09d"
+          "sha256": "828f501ff02f857a859500141cd189c7b08bdb8543b2b5903010e07883a1cce3"
         },
         "classification": {
           "method": "api_citation",
@@ -16239,7 +16463,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "98fb1a5ce9da867634d170f970653c720b52acc58201d795ca31ec5b8daaa74a"
+          "sha256": "4d7665671e40e8c46e9bf31c726bab3f23fd9c20dc6eb3e1db47985ffe323bfb"
         },
         "classification": {
           "method": "api_citation",
@@ -16288,6 +16512,40 @@
         "intents": [
           "background"
         ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4379470115",
+      "dst": "openalex:W4413144647",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Skip Tuning」(2025) は 「Consistency-guided Prompt Learn…」(2024) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "5cb8c9732b967e6a52ce80d4ddfbe003490a846dfec6afffa25d5352f8d2d35b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [],
         "influential": false
       }
     },
@@ -16504,7 +16762,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "524d50a4090cf6cd4e84d1e167a448c818e31fb8549d73c06e8af2cbe463d8c5"
+          "sha256": "51b8dc0dbf256f137cf3928218d7876a5f9fd3115d79dd40b52af7156283fee0"
         },
         "classification": {
           "method": "api_citation",
@@ -16531,7 +16789,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "42762d766456852364c2ea415acbc157904d694ffd1c724b673ca1579a0f5e76"
+          "sha256": "d844aa60d506bdc459757f06f9d9ce72f2619b60d728cf72a8519423f47737b5"
         },
         "classification": {
           "method": "api_citation",
@@ -16563,7 +16821,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "73e7b36bdbdf6b4337d71d1407cc7dd64c4afee552cdcaae95a2456e9f3eaba7"
+          "sha256": "8b55fc4464fafc048d4d9163c2e50d9534456a17bd39e73fdb45ed649457bfaa"
         },
         "classification": {
           "method": "api_citation",
@@ -16572,6 +16830,40 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
+      }
+    },
+    {
+      "src": "openalex:W4386065763",
+      "dst": "openalex:W4413144647",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Skip Tuning」(2025) は 「Visual-Language Prompt Tuning w…」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "2711cf92b4dcbbde66d8fbd81c59396b8d247932d115cd6facdd325b8d136f7f"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false
       }
     },
     {
@@ -16640,6 +16932,38 @@
         "rule": "context_no_cue",
         "intents": [],
         "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4386065763",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「A Closer Look at Conditional Prompt Tuning for Vision-Langu…」(2026) は「Visual-Language Prompt Tuning with Knowledge-Guided Context…」(2023) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "a866623b8ddee414b5cede0f99aada2ae1609b7ba1cafe3cea5269bae8735527"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
       }
     },
     {
@@ -16849,7 +17173,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "6de45fa6fcd5bc89b7198a785c99ba37575bf2d1e83ab7b721b508be9a7759b4"
+          "sha256": "4afba441a88d720ac9b7202bc1ec1badb3da83f8bcb0f37a41e9dbb08d78338d"
         },
         "classification": {
           "method": "api_citation",
@@ -16858,6 +17182,41 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
+      }
+    },
+    {
+      "src": "openalex:W4386071547",
+      "dst": "openalex:W4413144647",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Skip Tuning」(2025) は 「MaPLe」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"By adding train-able prompts into both the image and text branches of CLIP, MaPLe[17], PromptSRC[18], and CoPrompt[27] demonstrate remarkable performance on both base and new tasks.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "40895108193c36987074998ae161cad99a84dc33e12ef8f9f6530cad22c04a0a"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "9f1757e104a25c110e903e2041c2804922eb9692c656cd95037c22f9a74ecffa"
       }
     },
     {
@@ -16896,12 +17255,12 @@
     },
     {
       "src": "openalex:W4386071547",
-      "dst": "openalex:W7133228659",
+      "dst": "openalex:W4416522845",
       "rel": "baseline_only",
       "relation": "baseline_only",
       "conf": 0.6,
       "confidence": 0.6,
-      "rationale": "「Enhancing CLIP with CLIP」(2023) は 「MaPLe」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「MaPLe」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"By incorporating trainable prompts into both the language and text branches of CLIP, multi-model PT approaches like MaPLe[5] and PromptSRC[44] demonstrate remarkable performance not only on base tasks but also on new tasks.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -16910,7 +17269,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-context",
-          "sha256": "b04c901df659eb2233f58e7e873956bb34be0608b3aa1286a41db3409ac9f716"
+          "sha256": "a4d4ce85f081de687955205177f413fb298f957dffd750c2f134ddc5b4e84ed0"
         },
         "classification": {
           "method": "s2_context_rule",
@@ -16922,10 +17281,11 @@
       },
       "citation": {
         "function": "mentions",
-        "basis": "none",
+        "basis": "sentence",
         "rule": "context_no_cue",
         "intents": [],
-        "influential": false
+        "influential": false,
+        "quote_sha256": "b767ba7184a0a733816988ae2bc187028d3758bd3b458c5e64cc8e0fedaca3f3"
       }
     },
     {
@@ -16962,6 +17322,41 @@
           "background"
         ],
         "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4386075814",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「Diversity-Aware Meta Visual Pro…」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"…our main contributions of this work are threefold: • For the first time, we reveal that the key to mitigating the Base-New Tradeoff (BNT) problem in conditional prompt tuning lies in learning dynamic prompts conditioned on textual class i…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "76e0b3cc480228d18c14fa32655b54fd2c934752f54d287f6d6d0f40dfd43101"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "6696a51026cd70fba5d362dff30bf9094953caf1d175a633b387e8c612dbf3d6"
       }
     },
     {
@@ -17167,7 +17562,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "3f190f52cc6e0d9af3cdbce494aeb891cf7af76220966e1e06191a9473a429d6"
+          "sha256": "e30a34aa1689289cf80b5ce8b15a1a41579a55a33e18ad814f827b944f85213b"
         },
         "classification": {
           "method": "api_citation",
@@ -17346,7 +17741,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "f7fb93bc707c1c3776e2c3cf7359e1d00c68479ee7b85d51f566158aa93f9a27"
+          "sha256": "ddadff12ea326b4353aac9c9b08fb12f70eee0640b0ce8536065e9bddb65dbee"
         },
         "classification": {
           "method": "api_citation",
@@ -17355,6 +17750,75 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
+      }
+    },
+    {
+      "src": "openalex:W4386790226",
+      "dst": "openalex:W4413144647",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Skip Tuning」(2025) は 「CLIP-Adapter」(2023) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"To further demonstrate the advantages of Skip Tuning, we also compare it with the representative adapter-based methods LoRA [15] and CLIP-adapter [10].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "6bc2d5240284ba0ad7aef519394425004c47b8a7d0f1d1a19a209c002da1f987"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "66a023d4030fd044fcc7618619637389edc254f357099186ebaf8f65f6bcec0c"
+      }
+    },
+    {
+      "src": "openalex:W4386790226",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「CLIP-Adapter」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "c4175c6306001675e240bf9d3630af67656cc1a4936627cbf40cb52f36495888"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false
       }
     },
     {
@@ -17410,7 +17874,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "1d046181fbfceca5459a65868a383200eb117be77df9010d2578a3ef0d6c9610"
+          "sha256": "8d6e9c4fcfc868ae51c2978f5d93a68b76b46fb24f0b3835bffa4049ff0999f7"
         },
         "classification": {
           "method": "api_citation",
@@ -17442,7 +17906,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "d256701ea3327773bdf0b6955824cbed766ba0f170f7b9899bbabdf97f5d2708"
+          "sha256": "499c054264838808ba148f611008dcc56b790b4f91a2ac5676e5a2792c59ffad"
         },
         "classification": {
           "method": "api_citation",
@@ -17451,6 +17915,74 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
+      }
+    },
+    {
+      "src": "openalex:W4390872773",
+      "dst": "openalex:W4413144647",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Skip Tuning」(2025) は 「Self-regulating Prompts」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "eedd74aacdc90f372c01226e22ce6f492d5f72777baf8d051fbc269d8345cb79"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4390872773",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「Self-regulating Prompts」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "84d80f2b69286d2c69953ccc6315bd910defd25a7c77a40e76f3dfd0d9738664"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false
       }
     },
     {
@@ -17507,7 +18039,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "725cdaf32a8c81f47c34a0316628c1444973b9ba439e2cf87508310c7c247d7f"
+          "sha256": "bdfa863a8ecbfc78a7ad66007a0dd55f111bb4e61e82254e77e2fef219263270"
         },
         "classification": {
           "method": "api_citation",
@@ -17534,7 +18066,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "22a856be2264bde3fb0eabc45c87617d0f2a30adda22c241ccea7451b55c7b21"
+          "sha256": "00321a08332d4ff65e09025178beced478cd11ec86f57ba62ad49be11afc4150"
         },
         "classification": {
           "method": "api_citation",
@@ -17570,6 +18102,41 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
+      }
+    },
+    {
+      "src": "openalex:W4390873161",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「Bayesian Prompt Learning for Im…」(2023) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In particular, from the average H ACC over 11 datasets, DeCaPT outperforms the state-of-the-art conditional approach Bayes [4] by 3.49% Furthermore, we observe that previous conditional PT methods do not demonstrate superiority over uncond…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "ce8ffa17c82c27ebc63c55a8fc12bc9f68bf3f380b6a317fd07f791f65b7fc5c"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [],
+        "influential": true,
+        "quote_sha256": "1474e83166c3db3f3c726e578fcebb9c41db3bd6fc5e38f4a91cbd9d1cfca55a"
       }
     },
     {
@@ -17665,7 +18232,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "9a84eb7ad303656cb7b7d10cee88e35d3067adefd00fed5553f655d1c2882607"
+          "sha256": "185259969edf68236bd4f09fe35ed82b2105fb16f00a2cddb82ce061d8f31e65"
         },
         "classification": {
           "method": "api_citation",
@@ -17697,7 +18264,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "b4827eeab7422a845bb1b3c05de8faed9e62b52f440ab123185a255f708a53a9"
+          "sha256": "51cba619ef12971ac2767cfbdb15644f4c4c8efbc8e13cd69721a2e38dc0d26d"
         },
         "classification": {
           "method": "api_citation",
@@ -17766,7 +18333,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "907c1883b332ef95df327850bf9ec7b6c015c829b3d59b19df35592a2d383655"
+          "sha256": "bf579220eb4d6216b01f460d7a19f519596628f02fb60392c2d51fce1115905c"
         },
         "classification": {
           "method": "api_citation",
@@ -17832,7 +18399,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "ddcaadec90cd68ca29cb43f8c9c901c756dfe484d6c0dd71aff7c5f9287c0e95"
+          "sha256": "22622fdcd719e1121e71a6916023d35c47c2db3f6d535716df9d0b309fd0e8be"
         },
         "classification": {
           "method": "api_citation",
@@ -17841,6 +18408,40 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
+      }
+    },
+    {
+      "src": "openalex:W4390873714",
+      "dst": "openalex:W4413144647",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Skip Tuning」(2025) は 「Prompt-aligned Gradient for Pro…」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "4122bb05734f6ad4491823dea326ab6fd7096ec34f3eca0ce1f6af57d526a29c"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false
       }
     },
     {
@@ -17878,6 +18479,41 @@
       }
     },
     {
+      "src": "openalex:W4390873714",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「Prompt-aligned Gradient for Pro…」(2023) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"…our main contributions of this work are threefold: • For the first time, we reveal that the key to mitigating the Base-New Tradeoff (BNT) problem in conditional prompt tuning lies in learning dynamic prompts conditioned on textual class i…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "bfbc3d0d8e1a9290ef25826091b79405d0a926af57578eb51324375fc352143b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": true,
+        "quote_sha256": "6696a51026cd70fba5d362dff30bf9094953caf1d175a633b387e8c612dbf3d6"
+      }
+    },
+    {
       "src": "openalex:W4390874497",
       "dst": "openalex:W4402753597",
       "rel": "baseline_only",
@@ -17893,7 +18529,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "ee250bb77ffb3506559836060956c7b7434d536de1c7fc87950c6f4f3d5042fa"
+          "sha256": "9ae2964587821a84ce89da8d6fe3a16387fe8bb0b7d9e685f30366e2eb81b532"
         },
         "classification": {
           "method": "api_citation",
@@ -17902,6 +18538,41 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
+      }
+    },
+    {
+      "src": "openalex:W4390874497",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「Distribution-Aware Prompt Tunin…」(2023) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"For a fair comparison, the results of the competitors are sourced from their respective published papers, except for the results of DAPT [10] and Bayes [4], which are reproduced by us.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "6b54f62f9ccbdc095e449e741376a90567d702103b7ed860b6f21d3210c1ac8c"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "126d49fb6f5abba91916eeb581f132b2f47cea7fa3fd5dfbe7fdea9dd4ca4357"
       }
     },
     {
@@ -18102,7 +18773,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "61a8287d44b6face8286cafaf9b1ae7662d8cd58a733b26aa35478d66f9f6d98"
+          "sha256": "5525945620638960f979644ea01b81a805aca08e17fd2836b90c272614861bcc"
         },
         "classification": {
           "method": "api_citation",
@@ -18291,7 +18962,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "d2f2a6f3810fe2db4eea1c20bb37f7fce9a2a3a6aad97d476f7e9c5e533b0c3c"
+          "sha256": "737159f37d33880bb0f5a2ac1580e370dd8b440bf65e6ec2f3b4d1241fb5fd6d"
         },
         "classification": {
           "method": "api_citation",
@@ -18300,6 +18971,42 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
+      }
+    },
+    {
+      "src": "openalex:W4394593151",
+      "dst": "openalex:W4403866653",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Attention Prompting on Image fo…」(2024) は 「Multitask Vision-Language Promp…」(2024) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "0c4ee65cc48ed59c12403ea7e56467846dea2ed47e086df7459ab9c88fc9512f"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
       }
     },
     {
@@ -18337,41 +19044,6 @@
       }
     },
     {
-      "src": "openalex:W4394593151",
-      "dst": "openalex:W7133228659",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.7,
-      "confidence": 0.7,
-      "rationale": "「Enhancing CLIP with CLIP」(2023) は 「Multitask Vision-Language Promp…」(2024) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"…Optimization (CoOp) [48] was the first work to explore continuous prompts for VLMs. Follow-up works have experimented with different training strategies to enhance the generalizability of the learned prompts while preserving the core conc…\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "91d56eef6104e9a651ee9442860ebf40eca034ca1c42bafdad0adbcb05e40be2"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "follows_setup",
-        "basis": "sentence",
-        "rule": "phrase_protocol",
-        "intents": [],
-        "influential": true,
-        "quote_sha256": "f9d438fce7e83fa25d73602b953aee516b464f6329901c9f712ddd69da77d3e1"
-      }
-    },
-    {
       "src": "openalex:W4402727025",
       "dst": "openalex:W4402753597",
       "rel": "baseline_only",
@@ -18387,7 +19059,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "4727cf179e462ba971f01a85cecc1c96e66885a29e759b8d2e28ef21202f521d"
+          "sha256": "365c0a4289c8c3cc61eaf9dd3bbad9c5833baf57a0c34615823243476513b1ac"
         },
         "classification": {
           "method": "api_citation",
@@ -18431,6 +19103,145 @@
         "intents": [
           "background"
         ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W4402727025",
+      "dst": "openalex:W4413144647",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Skip Tuning」(2025) は 「DePT」(2024) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Our implementation of Skip Tuning is based on the open-source Github repository of DePT [39] 2 .\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "b67cf15dd293b03dd09ada273b00a353ecc6f9a377b9a26333026adb2ade4633"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "uses_resource",
+        "basis": "sentence",
+        "rule": "phrase_usage",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "35ad74c9ac8bb42187c4520a84b553ddcd60a21a7beb549f1dba69c9fe26b17b"
+      }
+    },
+    {
+      "src": "openalex:W4402727025",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「DePT」(2024) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We evaluate the flexibility and effectiveness of CaPT using a broad spectrum of baselines, including CoOp [7], KgCoOp [8], ProGrad [9], DaPT [10] and DePT [1]—our recently proposed state-of-the-art unconditional PT approach.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "8b4d19f94772c87d867345c5bc39b281e81a762fe78dba40fadcd82476b95435"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [],
+        "influential": true,
+        "quote_sha256": "68582abb343ec47b2cf480a08b4abc0ce0622026c8aefc755bfaa2dcbd62e344"
+      }
+    },
+    {
+      "src": "openalex:W4402753597",
+      "dst": "openalex:W4413144647",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Skip Tuning」(2025) は 「TCP」(2024) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"A series of schemes are devised to tackle this problem, e.g. CoCoOp[41], KgCoOp[32], ProGrad[44], TCP [33], and DePT[39].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "bf83710a450b2148d3309c93cd12133b98e0563a1da5acc23ac6a31e65c1e473"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "aac88cea3f824c193608210bf3d8340fa383d2f02760534634dcf2ee7cc1d326"
+      }
+    },
+    {
+      "src": "openalex:W4413144647",
+      "dst": "openalex:W4416522845",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Closer Look at Conditional Pr…」(2026) は 「Skip Tuning」(2025) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "da8d093b577fb8e35181ed0024607a3a8c897f4c6983076b526a9c2847c50965"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [],
         "influential": false
       }
     },
@@ -18486,7 +19297,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "cf14b2dc386465a20f1c6c533fdd2e460b43489476f4a218e5ef7b20b5dc6fb9"
+          "sha256": "34f2bc4398c7ed8f543ff9778860060f084aa4e842cf61b456cd23dbab1aae42"
         },
         "classification": {
           "method": "api_citation",
@@ -18527,10 +19338,10 @@
     ],
     "depth": 2,
     "since_year": 2018,
-    "generated_at": "2026-12-02T15:59:43.895000Z",
+    "generated_at": "2026-12-02T17:18:59.284000Z",
     "provenance_breakdown": {
-      "s2_context_rule": 341,
-      "api_citation": 128
+      "s2_context_rule": 356,
+      "api_citation": 136
     },
     "completeness": {
       "complete": true,
@@ -18546,7 +19357,7 @@
         "z_lo": 0,
         "z_hi": 1
       },
-      "pool_size": 420
+      "pool_size": 436
     },
     "seed_scope": {
       "subfield": "Artificial Intelligence",
