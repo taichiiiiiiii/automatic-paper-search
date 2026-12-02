@@ -34,6 +34,7 @@ import {
   ArxivHtmlContextSource,
   DEFAULT_MAX_FETCHES,
 } from "../theme/arxivHtmlSource.js";
+import { processArxivPacer } from "../theme/arxivPacer.js";
 import {
   DEFAULT_MIN_CLASSIFIED_RATE,
   EXIT_DEGRADED_CLASSIFICATION,
@@ -192,6 +193,8 @@ export async function runEditionCli(
         sleep,
         now,
         contact: env.openalexEmail,
+        // #605: the process-wide arxiv.org pacer (15 s across all callers).
+        pacer: processArxivPacer(),
         maxFetches: positiveInt(
           process.env,
           "PAPERPILOT_ARXIV_HTML_MAX_FETCHES",

@@ -9,11 +9,22 @@
  * Politeness (arXiv robots.txt: `Allow: /html`, `Crawl-delay: 15`;
  * `/e-print` and `/src` are disallowed and never requested):
  *  - one request at a time, >= {@link ARXIV_CRAWL_DELAY_MS} between the
- *    starts of two requests;
+ *    starts of two requests — across every source in the process when
+ *    they share an {@link ArxivPacer} (#605; the CLIs pass
+ *    `processArxivPacer()`);
  *  - at most `maxFetches` pages per run (default
  *    {@link DEFAULT_MAX_FETCHES}: 40 x 15 s = 10 min of a 120-min theme job);
  *  - a 429 / 403 / 5xx stops fetching for the rest of the run (nothing is
  *    retried in a loop); the pair falls back to its S2-only result.
+ *
+ * #605 seed prefetch ({@link ArxivHtmlContextSource.prefetch}): pages the
+ * BFS is about to ask for can be requested early, in otherwise idle pacer
+ * slots (demand requests always go first). A prefetched response is only
+ * a buffered HTTP answer: the budget, the #527 reservation, the run's
+ * memo / cache entries and the 429 stop are applied when the demand path
+ * asks for the page, exactly as if it had requested it then. So the
+ * classification sees the same page in the same state and the lineage is
+ * unchanged; an unused prefetch costs one paced request and nothing else.
  *
  * Cache `data/state/lineage-cache/arxiv_html_contexts.json` (one line per
  * citing paper; only the pairs that were asked are stored, never the HTML):
@@ -37,11 +48,18 @@ import { dirname } from "node:path";
 import type { HeadersLike } from "../../collect/http/requestWithRetry.js";
 import { atomicWriteText } from "../../collect/state/atomic.js";
 import { type CitedRef, matchBibEntry, type ParsedArxivHtml, parseArxivHtml } from "./arxivHtml.js";
+import {
+  ARXIV_CRAWL_DELAY_MS,
+  ArxivPacer,
+  type ArxivTicket,
+  PRIORITY_DEMAND,
+  PRIORITY_PREFETCH,
+} from "./arxivPacer.js";
 import { graphIdOf, identifiersOf } from "./s2Citations.js";
 
 export const ARXIV_HTML_SCHEMA = "arxiv-html-contexts-v1";
 export const ARXIV_HTML_FILENAME = "arxiv_html_contexts.json";
-export const ARXIV_CRAWL_DELAY_MS = 15_000;
+export { ARXIV_CRAWL_DELAY_MS };
 export const DEFAULT_MAX_FETCHES = 40;
 export const HTML_TTL_DAYS = 180;
 export const NO_HTML_TTL_DAYS = 30;
@@ -75,8 +93,21 @@ export interface ArxivHtmlDeps {
    * still unfetched (`n` is capped at half the budget), so a rebuild cannot lose them to first-come ordering.
    */
   priorityIds?: ReadonlySet<string>;
-  logger?: { warn: (msg: string) => void };
+  /**
+   * #605: the pacer shared by every arxiv.org caller of the process
+   * (`processArxivPacer()`). Omitted = a private pacer built from
+   * `sleep` / `monotonicNow` / `crawlDelayMs` (library callers, tests).
+   */
+  pacer?: ArxivPacer | null;
+  /** `info` (optional) gets one line per arxiv.org request (#605: the
+   * Actions log timestamps give the per-request timeline). */
+  logger?: { warn: (msg: string) => void; info?: (msg: string) => void };
 }
+
+/** One arxiv.org answer as the demand path consumes it. */
+type RawFetch =
+  | { kind: "response"; status: number; html: string }
+  | { kind: "error"; error: unknown };
 
 export interface StoredHtmlPair {
   b: string | null;
@@ -109,6 +140,9 @@ export interface ArxivHtmlStats {
   withContexts: number;
   /** Pairs whose HTML contexts produced a strong claim used on the edge. */
   strongEdges: number;
+  /** #605: pages requested ahead of demand, and how many the run used. */
+  prefetched: number;
+  prefetchUsed: number;
 }
 
 const ARXIV_NEW = /^\d{4}\.\d{4,5}$/;
@@ -138,6 +172,11 @@ export function priorityArxivIdsFromLineage(path: string | null): Set<string> {
     return out;
   }
   return out;
+}
+
+/** An answer that stops arXiv requests for the rest of the run. */
+function refuses(status: number): boolean {
+  return status === 429 || status === 403 || status >= 500;
 }
 
 export function isArxivId(id: string | null | undefined): id is string {
@@ -214,7 +253,12 @@ export class ArxivHtmlContextSource {
   private readonly dirty = new Set<string>();
   /** Pages parsed this run (null = fetch failed / no HTML this run). */
   private readonly memo = new Map<string, ParsedArxivHtml | null>();
-  private lastRequestAt: number | null = null;
+  private readonly pacer: ArxivPacer;
+  /** #605: buffered answers of prefetched pages, consumed by `page()`. */
+  private readonly prefetchedPages = new Map<string, ArxivTicket<RawFetch>>();
+  /** #605: a prefetch was refused (429 / 403 / 5xx): no more requests. */
+  private prefetchRefused = false;
+  private prefetchStopped = false;
   readonly stats: ArxivHtmlStats = {
     lookups: 0,
     cacheHits: 0,
@@ -226,12 +270,97 @@ export class ArxivHtmlContextSource {
     matched: 0,
     withContexts: 0,
     strongEdges: 0,
+    prefetched: 0,
+    prefetchUsed: 0,
   };
 
   constructor(cachePath: string | null, deps: ArxivHtmlDeps) {
     this.cachePath = cachePath;
     this.deps = deps;
     this.entries = readArxivHtmlCache(cachePath);
+    this.pacer =
+      deps.pacer ??
+      new ArxivPacer({
+        sleep: deps.sleep,
+        clock: deps.monotonicNow ?? Date.now,
+        delayMs: deps.crawlDelayMs ?? ARXIV_CRAWL_DELAY_MS,
+      });
+  }
+
+  /**
+   * #605: queue the pages of `arxivIds` (citing papers the BFS will read
+   * first — the seeds) as low-priority requests. Skips ids that are not
+   * arXiv ids, already parsed or queued this run, or have a fresh cache
+   * entry (the demand path may not need the network for them). At most
+   * `maxFetches` pages are queued. Returns how many were queued.
+   */
+  prefetch(arxivIds: readonly string[]): number {
+    const max = this.deps.maxFetches ?? DEFAULT_MAX_FETCHES;
+    let queued = 0;
+    for (const raw of arxivIds) {
+      if (this.prefetchStopped || this.stats.prefetched >= max) break;
+      const id = raw.replace(/^arxiv:/i, "").replace(/v\d+$/, "");
+      if (!isArxivId(id) || this.memo.has(id) || this.prefetchedPages.has(id)) continue;
+      const entry = this.entries[id];
+      if (entry && this.fresh(entry)) continue;
+      const ticket = this.pacer.schedule<RawFetch>(async () => {
+        if (this.prefetchStopped || this.prefetchRefused || this.stats.blocked) return null;
+        const got = await this.request(id, "prefetch");
+        if (got.kind === "response" && refuses(got.status)) {
+          this.prefetchRefused = true;
+          this.deps.logger?.warn(
+            `arxiv html: prefetch of ${id} answered ${got.status}; no more arXiv requests this run`,
+          );
+        }
+        return got;
+      }, PRIORITY_PREFETCH);
+      this.prefetchedPages.set(id, ticket);
+      this.stats.prefetched += 1;
+      queued += 1;
+    }
+    return queued;
+  }
+
+  /** #605: drop the prefetches that have not started (answers already
+   * buffered stay usable). */
+  stopPrefetch(): void {
+    this.prefetchStopped = true;
+    for (const [id, t] of this.prefetchedPages) {
+      if (t.state() === "queued" || t.state() === "cancelled") {
+        t.cancel();
+        this.prefetchedPages.delete(id);
+      }
+    }
+  }
+
+  /** One GET of the page (no pacing here: callers hold the pacer). */
+  private async request(id: string, why: "demand" | "prefetch"): Promise<RawFetch> {
+    this.deps.logger?.info?.(`arxiv html: GET ${id} (${why})`);
+    const ua = `PaperPilot/0.1 (theme lineage citation contexts${
+      this.deps.contact ? `; mailto:${this.deps.contact}` : ""
+    })`;
+    try {
+      const resp = await this.deps.fetchText(`${ARXIV_HTML_BASE}${id}`, {
+        method: "GET",
+        headers: { "User-Agent": ua, Accept: "text/html" },
+        timeoutMs: 60_000,
+      });
+      const html = resp.status === 200 ? await resp.text() : "";
+      return { kind: "response", status: resp.status, html };
+    } catch (exc) {
+      return { kind: "error", error: exc };
+    }
+  }
+
+  /** The buffered prefetch answer for `id`, or `null` (none / dropped). */
+  private async takePrefetched(id: string): Promise<RawFetch | null> {
+    const t = this.prefetchedPages.get(id);
+    if (!t) return null;
+    this.prefetchedPages.delete(id);
+    t.promote();
+    const got = await t.promise;
+    if (got !== null) this.stats.prefetchUsed += 1;
+    return got;
   }
 
   private now(): Date {
@@ -317,27 +446,35 @@ export class ArxivHtmlContextSource {
       this.stats.budgetSkips += 1;
       return "budget";
     }
-    await this.pace();
+    // #605: a buffered prefetch answer stands in for the request this
+    // demand would make now; everything below treats it the same way.
+    let got = await this.takePrefetched(id);
+    if (got === null) {
+      if (this.prefetchRefused) {
+        // arXiv refused a prefetch: honour the stop for the whole run.
+        this.stats.blocked = true;
+        return "blocked";
+      }
+      // Re-checked when the request is due: a prefetch may be refused while
+      // this demand waits for the pacer.
+      got = await this.pacer.run(
+        async () => (this.prefetchRefused ? null : this.request(id, "demand")),
+        PRIORITY_DEMAND,
+      );
+      if (got === null) {
+        this.stats.blocked = true;
+        return "blocked";
+      }
+    }
     this.stats.fetches += 1;
-    const ua = `PaperPilot/0.1 (theme lineage citation contexts${
-      this.deps.contact ? `; mailto:${this.deps.contact}` : ""
-    })`;
-    let status: number;
-    let html = "";
-    try {
-      const resp = await this.deps.fetchText(`${ARXIV_HTML_BASE}${id}`, {
-        method: "GET",
-        headers: { "User-Agent": ua, Accept: "text/html" },
-        timeoutMs: 60_000,
-      });
-      status = resp.status;
-      if (status === 200) html = await resp.text();
-    } catch (exc) {
+    if (got.kind === "error") {
       this.stats.failed += 1;
-      this.deps.logger?.warn(`arxiv html: ${id} failed: ${String(exc)}`);
+      this.deps.logger?.warn(`arxiv html: ${id} failed: ${String(got.error)}`);
       this.memo.set(id, null);
       return "fetch-failed";
     }
+    const status = got.status;
+    const html = got.html;
     if (status === 404 || status === 410) {
       this.stats.noHtml += 1;
       this.entries[id] = { v: null, fetched_at: isoZ(this.now()), ok: false, pairs: {} };
@@ -347,7 +484,7 @@ export class ArxivHtmlContextSource {
     }
     if (status !== 200) {
       this.stats.failed += 1;
-      if (status === 429 || status === 403 || status >= 500) {
+      if (refuses(status)) {
         // Be polite: stop for the rest of the run, never hammer.
         this.stats.blocked = true;
         this.deps.logger?.warn(
@@ -380,16 +517,6 @@ export class ArxivHtmlContextSource {
     return parsed;
   }
 
-  private async pace(): Promise<void> {
-    const clock = this.deps.monotonicNow ?? Date.now;
-    const delay = this.deps.crawlDelayMs ?? ARXIV_CRAWL_DELAY_MS;
-    if (this.lastRequestAt !== null) {
-      const wait = this.lastRequestAt + delay - clock();
-      if (wait > 0) await this.deps.sleep(wait);
-    }
-    this.lastRequestAt = clock();
-  }
-
   /** Merge this run's entries into the file on disk, drop expired ones,
    * write atomically. No-op without a cache path / directory. */
   flush(): number {
@@ -417,7 +544,8 @@ export class ArxivHtmlContextSource {
       `arxiv html summary: lookups=${s.lookups} (cache hits ${s.cacheHits}), fetches=${s.fetches}/` +
       `${this.deps.maxFetches ?? DEFAULT_MAX_FETCHES} (no-html ${s.noHtml}, failed ${s.failed}, ` +
       `budget skips ${s.budgetSkips}${s.blocked ? ", BLOCKED" : ""}), bib matched=${s.matched}, ` +
-      `with contexts=${s.withContexts}, strong edges from html=${s.strongEdges}`
+      `with contexts=${s.withContexts}, strong edges from html=${s.strongEdges}` +
+      (s.prefetched > 0 ? `, prefetched=${s.prefetched} (used ${s.prefetchUsed})` : "")
     );
   }
 }

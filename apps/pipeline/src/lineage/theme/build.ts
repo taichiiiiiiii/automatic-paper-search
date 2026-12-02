@@ -44,6 +44,7 @@ import {
   type FetchTextLike,
   priorityArxivIdsFromLineage,
 } from "./arxivHtmlSource.js";
+import type { ArxivPacer } from "./arxivPacer.js";
 import {
   addCrossNodeEdges,
   addVersionFamilyEdges,
@@ -105,7 +106,7 @@ import {
 } from "./recordChronology.js";
 import { type S2AbstractStats, supplementAbstracts } from "./s2AbstractFallback.js";
 import { applyS2CitationCounts, type S2CountRetryOptions } from "./s2CitationCounts.js";
-import { S2CitationSource } from "./s2Citations.js";
+import { identifiersOf, S2CitationSource } from "./s2Citations.js";
 import { S2Expansion, type S2ExpansionOptions } from "./s2Expansion.js";
 import { contextLlmSummary, newS2RelationStats, type S2RelationContext } from "./s2Relations.js";
 import { aliasesFor } from "./seedFilters.js";
@@ -397,6 +398,14 @@ export interface BuildThemeLineageDeps {
     maxFetches?: number;
     crawlDelayMs?: number;
     contact?: string | null;
+    /** #605: the process-wide arxiv.org pacer (`processArxivPacer()`);
+     * omitted = a private one from `sleep` / `monotonicNow`. */
+    pacer?: ArxivPacer | null;
+    /** #605: request the seeds' pages in idle pacer slots while the
+     * topic gate and the first BFS level run (the lineage is unchanged,
+     * see `ArxivHtmlContextSource.prefetch`). Default off (the CLI turns
+     * it on; `PAPERPILOT_ARXIV_HTML_PREFETCH=off` disables it). */
+    prefetchSeeds?: boolean;
   } | null;
   /** R2-28: Crossref reference lists for publisher-withheld S2 lists
    * (`crossrefReferences.ts`; needs `s2Citations`). Null/omitted = off. */
@@ -627,6 +636,7 @@ export async function buildThemeLineage(
           contact: deps.arxivHtml.contact ?? null,
           maxFetches: deps.arxivHtml.maxFetches,
           crawlDelayMs: deps.arxivHtml.crawlDelayMs,
+          pacer: deps.arxivHtml.pacer ?? null,
           // #527: keep the budget for pages that backed a strong edge last time.
           priorityIds: priorityArxivIdsFromLineage(
             output !== null ? output : themeLineagePath(deps.docsRoot, slug),
@@ -843,29 +853,45 @@ export async function buildThemeLineage(
         }
       : null;
 
-  const bfsResult = await runBfsAndDescendants(
-    seeds,
-    // Python's `_run_bfs_and_descendants` stamps `datetime.now(timezone.utc).year`
-    // directly (a DIFFERENT clock read from `_rank_and_truncate`'s local
-    // `datetime.now().year` inside seed discovery/ranking, which is not
-    // plumbed here — see that function's own doc comment).
-    {
-      depth,
-      width,
-      maxSeedCite,
-      provider,
-      llmStrict,
-      currentYear: wallClockNow().getUTCFullYear(),
-      topicScope,
-      s2Relations,
-      topicEmbedder: topicEmbedding ? (deps.topicEmbedder ?? null) : null,
-      s2Expansion,
-      apiCitations: noLlm,
-      abstractFallback,
-    },
-    netDeps,
-    completeness,
-  );
+  // #605: the seeds' own pages are the first ones the BFS asks for (each
+  // seed is the citing paper of its references); request them in the
+  // arXiv slots the topic gate and the S2 lookups would leave idle. Only
+  // ids already on the seed records: no extra S2 request is made for it.
+  if (arxivHtml !== null && deps.arxivHtml?.prefetchSeeds === true) {
+    const queued = arxivHtml.prefetch(
+      seeds.map((p) => identifiersOf(p).arxiv).filter((a): a is string => a !== null),
+    );
+    if (queued > 0) logger.info?.(`arxiv html: prefetching ${queued} seed page(s)`);
+  }
+  let bfsResult: Awaited<ReturnType<typeof runBfsAndDescendants>>;
+  try {
+    bfsResult = await runBfsAndDescendants(
+      seeds,
+      // Python's `_run_bfs_and_descendants` stamps `datetime.now(timezone.utc).year`
+      // directly (a DIFFERENT clock read from `_rank_and_truncate`'s local
+      // `datetime.now().year` inside seed discovery/ranking, which is not
+      // plumbed here — see that function's own doc comment).
+      {
+        depth,
+        width,
+        maxSeedCite,
+        provider,
+        llmStrict,
+        currentYear: wallClockNow().getUTCFullYear(),
+        topicScope,
+        s2Relations,
+        topicEmbedder: topicEmbedding ? (deps.topicEmbedder ?? null) : null,
+        s2Expansion,
+        apiCitations: noLlm,
+        abstractFallback,
+      },
+      netDeps,
+      completeness,
+    );
+  } finally {
+    // Later pages are requested on demand only; buffered answers stay.
+    arxivHtml?.stopPrefetch();
+  }
   if (s2Expansion !== null) logger.info?.(s2Expansion.summary());
   if (abstractFallback !== null) {
     logger.info?.(
