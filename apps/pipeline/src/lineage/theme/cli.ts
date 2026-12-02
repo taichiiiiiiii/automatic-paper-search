@@ -54,6 +54,7 @@ import { IncompleteBuildError } from "../fetch-state/completeness.js";
 import { LINEAGE_LLM_ENV, type LineageLlmMode, resolveLineageLlm } from "../shared/lineageLlm.js";
 import { buildProvider } from "../shared/providerFactory.js";
 import { ARXIV_HTML_FILENAME, DEFAULT_MAX_FETCHES, type FetchTextLike } from "./arxivHtmlSource.js";
+import { processArxivPacer } from "./arxivPacer.js";
 import { type BuildThemeLineageDeps, buildThemeLineage, ZeroEdgeBuildError } from "./build.js";
 import {
   DEFAULT_MIN_CLASSIFIED_RATE,
@@ -322,6 +323,8 @@ export function envFilePath(repoRoot: string, mode: LayoutMode = LAYOUT_MODE): s
  * else disables with a warning (these sources only ADD evidence). */
 export const ARXIV_HTML_ENV = "PAPERPILOT_ARXIV_HTML";
 export const ARXIV_HTML_MAX_ENV = "PAPERPILOT_ARXIV_HTML_MAX_FETCHES";
+/** #605: `off` turns the seed-page prefetch off (default on). */
+export const ARXIV_HTML_PREFETCH_ENV = "PAPERPILOT_ARXIV_HTML_PREFETCH";
 export const CROSSREF_ENV = "PAPERPILOT_CROSSREF_REFERENCES";
 export const CROSSREF_MAX_ENV = "PAPERPILOT_CROSSREF_MAX_REQUESTS";
 export const DBLP_ENV = "PAPERPILOT_DBLP_VENUES";
@@ -428,6 +431,11 @@ export function optInEvidenceDeps(
           fetchText: fetchTextImpl,
           maxFetches: positiveInt(env, ARXIV_HTML_MAX_ENV, DEFAULT_MAX_FETCHES),
           contact,
+          // #605: one 15 s pacer for every arxiv.org request of the process
+          // (the auto-expand retry builds a second source), and the seeds'
+          // pages requested in idle slots (`=off` disables the prefetch).
+          pacer: processArxivPacer(),
+          prefetchSeeds: env[ARXIV_HTML_PREFETCH_ENV]?.trim().toLowerCase() !== "off",
         }
       : null,
     crossref: switchOn(env, CROSSREF_ENV, warn)

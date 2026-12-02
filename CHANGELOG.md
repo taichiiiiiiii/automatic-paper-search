@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — arXiv HTML の取得を seed の分だけ先に始め、全 arXiv 要求を 1 つの 15 秒 pacer に通す（#605、#570 G1'）
+
+- 実測: 新しい分野の初回（NeRF、run 42951764398）は arXiv HTML 17 件の 15 秒間隔（16 × 15 = 240 秒）が BFS＋cross-node の 243 秒をほぼ埋めており、S2/OpenAlex の処理はすでに間隔の待ちに重なっていた。重ねられる空きは topic gate の準備中（16 秒）だけ。depth 2 の cold（regen 46281321762）では最初の 10 件がちょうど 10 個の seed のページで、その前の topic gate の準備 77 秒は arXiv が空いていた。
+- BFS が最初に読む seed 自身の arXiv ページを、seed が決まった時点から空いている枠で取得する（`ArxivHtmlContextSource.prefetch`）。先に取った応答は需要側が読むまで使わず、予算・#527 の予約・メモ・キャッシュ・429 での停止は需要側で読む時点に今までどおり適用するので、ノード・エッジ・根拠・出典は同じ（同じ入力でバイト一致をテストで確認）。需要側の要求が先読みより常に先。`PAPERPILOT_ARXIV_HTML_PREFETCH=off` で止められる。
+- arxiv.org への要求はすべてプロセスで 1 つの pacer（`processArxivPacer()`）を通る。1 度に 1 件、要求の開始の間は必ず 15 秒以上。auto-expand の 2 回目の build や会議の edition lineage でも共有し、`RUNNER_TEMP` の stamp で続けて動くプロセスの間でも 15 秒を守る。要求ごとに `arxiv html: GET <id> (demand|prefetch)` を 1 行出す（次の実測用）。
+- 見積もり: 新しい分野の depth 1 で約 −15 秒、depth 2 の cold で最大約 −75 秒、再依頼（seed のページがキャッシュ済み）はほぼ 0。5 分の目標には arXiv 取得枠の縮小（G1、要判断）が別に要る（`docs/design/54-fast-publish.md` §3.4）。
 ### Fixed — promote の検証中のテストに promote 自身の env が漏れ、theme-on-demand の公開が落ちていた（#621）
 
 - #607（#601）で promote step に `PAPERPILOT_PROMOTE_WEB_OUT` を足したあと、promote が全検査を流すとき（最後の正常な公開からコードや docs が変わっていて data-only にならないとき）に、検証の `pnpm -r test` の中の `release/cli.test.ts` が fixture の promote で web build を書き出そうとして `validated tree has no apps/web/out to export` で失敗し、公開が止まっていた（run 46911144839）。
