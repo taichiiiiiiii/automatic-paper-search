@@ -3,15 +3,15 @@
   "kind": "theme-new-papers",
   "theme": "Prompt Tuning",
   "slug": "prompt-tuning",
-  "generated_at": "2026-12-01T17:00:13Z",
+  "generated_at": "2026-12-02T15:40:33Z",
   "source": "openalex",
   "window": {
-    "from": "2026-11-02",
-    "to": "2026-12-01",
+    "from": "2026-11-03",
+    "to": "2026-12-02",
     "days": 30
   },
-  "lineage_generated_at": "2026-12-01T17:00:12.207000Z",
-  "anchor_count": 68,
+  "lineage_generated_at": "2026-12-02T15:40:32.306000Z",
+  "anchor_count": 69,
   "min_lineage_cites": 2,
   "topic_gate": {
     "method": "embedding+terms",
@@ -21,20 +21,55 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 905
+    "pool_size": 828
   },
   "stats": {
-    "fetched": 837,
+    "fetched": 759,
     "in_lineage": 0,
     "excluded_type": 4,
-    "below_min_cites": 529,
-    "pages": 5,
+    "below_min_cites": 481,
+    "pages": 4,
     "truncated": false,
-    "off_topic": 277,
-    "kept": 27,
+    "off_topic": 249,
+    "kept": 25,
     "capped": 0
   },
   "items": [
+    {
+      "id": "openalex:W7239437041",
+      "title": "Probe Before You Learn: Allocating Prompts from Initial Gradients under Label Noise",
+      "publication_date": "2026-11-22",
+      "year": 2026,
+      "authors": [
+        "Jiazhe Zhang",
+        "Zibin Geng",
+        "Qiang Ma",
+        "Xuefeng Jiang",
+        "Yijun Lin"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.29336",
+      "arxiv_id": "2611.29336",
+      "url": "https://doi.org/10.48550/arxiv.2611.29336",
+      "cites_lineage": [
+        "openalex:W3198377975",
+        "openalex:W4225747866",
+        "openalex:W4229453513",
+        "openalex:W4312310776",
+        "openalex:W4382999123",
+        "openalex:W4386065763",
+        "openalex:W4386071547",
+        "openalex:W4386790226",
+        "openalex:W4390872773",
+        "openalex:W4390873714"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.225
+      }
+    },
     {
       "id": "openalex:W7225398121",
       "title": "Decoupled Low-Rank Prompt Subspace Learning for VLMs Adaptation in Biomedical Domain",
@@ -67,41 +102,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.841
-      }
-    },
-    {
-      "id": "openalex:W7239437041",
-      "title": "Probe Before You Learn: Allocating Prompts from Initial Gradients under Label Noise",
-      "publication_date": "2026-11-22",
-      "year": 2026,
-      "authors": [
-        "Jiazhe Zhang",
-        "Zibin Geng",
-        "Qiang Ma",
-        "Xuefeng Jiang",
-        "Yijun Lin"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.29336",
-      "arxiv_id": "2611.29336",
-      "url": "https://doi.org/10.48550/arxiv.2611.29336",
-      "cites_lineage": [
-        "openalex:W3198377975",
-        "openalex:W4225747866",
-        "openalex:W4312310776",
-        "openalex:W4382999123",
-        "openalex:W4386065763",
-        "openalex:W4386071547",
-        "openalex:W4386790226",
-        "openalex:W4390872773",
-        "openalex:W4390873714"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.332
+        "z": 1.749
       }
     },
     {
@@ -131,7 +132,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.751
+        "z": 1.662
       }
     },
     {
@@ -162,7 +163,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.894
+        "z": 1.801
       }
     },
     {
@@ -193,7 +194,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.815
+        "z": 1.725
       }
     },
     {
@@ -222,7 +223,36 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.524
+        "z": 1.442
+      }
+    },
+    {
+      "id": "openalex:W7240058047",
+      "title": "APT: Alternating Prompt-LayerNorm Tuning for Parameter-Efficient Multi-source Domain Generalization",
+      "publication_date": "2026-11-27",
+      "year": 2026,
+      "authors": [
+        "Xi Yang",
+        "Jiajia Ming",
+        "Yuyao Yan",
+        "Guanyu Yang",
+        "Kaizhu Huang"
+      ],
+      "authors_truncated": false,
+      "venue": "Lecture notes in computer science",
+      "type": "conference-paper",
+      "doi": "10.1007/978-981-92-8128-2_8",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/978-981-92-8128-2_8",
+      "cites_lineage": [
+        "openalex:W3198377975",
+        "openalex:W4312310776",
+        "openalex:W4386790226",
+        "openalex:W4402702977"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.739
       }
     },
     {
@@ -248,7 +278,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.38
+        "z": 1.303
       }
     },
     {
@@ -277,92 +307,34 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.848
+        "z": 1.757
       }
     },
     {
-      "id": "openalex:W7225430024",
-      "title": "Reliable Pseudo-Labeling via Pairwise Discriminative Comparison for Unsupervised Prompt Tuning",
-      "publication_date": "2026-11-09",
-      "year": 2026,
-      "authors": [
-        "Renjie Li",
-        "Mao Ye",
-        "Lihua Zhou",
-        "Xu-Qian Fan",
-        "Song Yuan Tang"
-      ],
-      "authors_truncated": true,
-      "venue": "ACM International Conference on Multimedia (ACM MM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3767308.3835297",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1145/3767308.3835297",
-      "cites_lineage": [
-        "openalex:W3198377975",
-        "openalex:W4312310776",
-        "openalex:W4386065763",
-        "openalex:W4403944028"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.387
-      }
-    },
-    {
-      "id": "openalex:W7225318618",
-      "title": "SK-Prompt: Syntax-Guided Hybrid Prompt Learning for Aspect Sentiment Classification",
+      "id": "openalex:W7225122063",
+      "title": "When Representation Drift Does Not Reflect Functional Contribution: A Regime Analysis of Prompt Tuning",
       "publication_date": "2026-11-06",
       "year": 2026,
       "authors": [
-        "Zixi Ouyang",
-        "Yuezhong Wu",
-        "Lingjiao Chen",
-        "Mei Han"
+        "Asma Ben Ali",
+        "Sujay Uday Rittikar",
+        "Sheela Ramanna"
       ],
       "authors_truncated": false,
-      "venue": "Lecture notes in computer science",
+      "venue": "ACM International Conference on Information and Knowledge Management (CIKM)",
       "type": "conference-paper",
-      "doi": "10.1007/978-981-92-7735-3_31",
+      "doi": "10.1145/3799682.3840022",
       "arxiv_id": null,
-      "url": "https://doi.org/10.1007/978-981-92-7735-3_31",
+      "url": "https://doi.org/10.1145/3799682.3840022",
       "cites_lineage": [
-        "openalex:W3139080614",
         "openalex:W3152956381",
-        "openalex:W3173777717",
-        "openalex:W3174770825"
+        "openalex:W3174770825",
+        "openalex:W3205717164",
+        "openalex:W7133183334"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.264
-      }
-    },
-    {
-      "id": "openalex:W7240058047",
-      "title": "APT: Alternating Prompt-LayerNorm Tuning for Parameter-Efficient Multi-source Domain Generalization",
-      "publication_date": "2026-11-27",
-      "year": 2026,
-      "authors": [
-        "Xi Yang",
-        "Jiajia Ming",
-        "Yuyao Yan",
-        "Guanyu Yang",
-        "Kaizhu Huang"
-      ],
-      "authors_truncated": false,
-      "venue": "Lecture notes in computer science",
-      "type": "conference-paper",
-      "doi": "10.1007/978-981-92-8128-2_8",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/978-981-92-8128-2_8",
-      "cites_lineage": [
-        "openalex:W3198377975",
-        "openalex:W4312310776",
-        "openalex:W4386790226"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.83
+        "z": 2.39
       }
     },
     {
@@ -388,7 +360,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.73
+        "z": 1.642
       }
     },
     {
@@ -412,7 +384,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.614
+        "z": 1.529
       }
     },
     {
@@ -440,7 +412,63 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.163
+        "z": 1.093
+      }
+    },
+    {
+      "id": "openalex:W7171360697",
+      "title": "Rethinking Layer-Wise Information Allocation for Vision Foundation Model Adaptation",
+      "publication_date": "2026-11-09",
+      "year": 2026,
+      "authors": [
+        "Yuqi Li",
+        "Xi Xiao",
+        "Yunbei Zhang",
+        "Lin Zhao",
+        "Yu Li"
+      ],
+      "authors_truncated": true,
+      "venue": "ACM International Conference on Multimedia (ACM MM)",
+      "type": "conference-paper",
+      "doi": "10.1145/3767308.3835185",
+      "arxiv_id": "2607.21973",
+      "url": "https://doi.org/10.1145/3767308.3835185",
+      "cites_lineage": [
+        "openalex:W4225747866",
+        "openalex:W4386075814",
+        "openalex:W4415798626"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.356
+      }
+    },
+    {
+      "id": "openalex:W7225430024",
+      "title": "Reliable Pseudo-Labeling via Pairwise Discriminative Comparison for Unsupervised Prompt Tuning",
+      "publication_date": "2026-11-09",
+      "year": 2026,
+      "authors": [
+        "Renjie Li",
+        "Mao Ye",
+        "Lihua Zhou",
+        "Xu-Qian Fan",
+        "Song Yuan Tang"
+      ],
+      "authors_truncated": true,
+      "venue": "ACM International Conference on Multimedia (ACM MM)",
+      "type": "conference-paper",
+      "doi": "10.1145/3767308.3835297",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1145/3767308.3835297",
+      "cites_lineage": [
+        "openalex:W3198377975",
+        "openalex:W4312310776",
+        "openalex:W4386065763"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.309
       }
     },
     {
@@ -468,7 +496,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.097
+        "z": 1.997
       }
     },
     {
@@ -496,33 +524,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.534
-      }
-    },
-    {
-      "id": "openalex:W7225122063",
-      "title": "When Representation Drift Does Not Reflect Functional Contribution: A Regime Analysis of Prompt Tuning",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Asma Ben Ali",
-        "Sujay Uday Rittikar",
-        "Sheela Ramanna"
-      ],
-      "authors_truncated": false,
-      "venue": "ACM International Conference on Information and Knowledge Management (CIKM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3799682.3840022",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1145/3799682.3840022",
-      "cites_lineage": [
-        "openalex:W3152956381",
-        "openalex:W3174770825",
-        "openalex:W7133183334"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.502
+        "z": 1.452
       }
     },
     {
@@ -549,31 +551,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.949
-      }
-    },
-    {
-      "id": "openalex:W7238830504",
-      "title": "F-AdaLoRA: Adaptive Low-Rank Fine-Tuning Based on Fisher-Information Importance",
-      "publication_date": "2026-11-23",
-      "year": 2026,
-      "authors": [
-        "Kunran Wang",
-        "Tong Tang"
-      ],
-      "authors_truncated": false,
-      "venue": "Entropy",
-      "type": "article",
-      "doi": "10.3390/e28121291",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.3390/e28121291",
-      "cites_lineage": [
-        "openalex:W3152956381",
-        "openalex:W3174770825"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.307
+        "z": 1.854
       }
     },
     {
@@ -596,7 +574,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.672
+        "z": 1.585
       }
     },
     {
@@ -623,7 +601,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.37
+        "z": 1.293
       }
     },
     {
@@ -650,7 +628,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.698
+        "z": 1.611
       }
     },
     {
@@ -674,7 +652,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.415
+        "z": 1.337
       }
     },
     {
@@ -701,34 +679,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.395
-      }
-    },
-    {
-      "id": "openalex:W7171360697",
-      "title": "Rethinking Layer-Wise Information Allocation for Vision Foundation Model Adaptation",
-      "publication_date": "2026-11-09",
-      "year": 2026,
-      "authors": [
-        "Yuqi Li",
-        "Xi Xiao",
-        "Yunbei Zhang",
-        "Lin Zhao",
-        "Yu Li"
-      ],
-      "authors_truncated": true,
-      "venue": "ACM International Conference on Multimedia (ACM MM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3767308.3835185",
-      "arxiv_id": "2607.21973",
-      "url": "https://doi.org/10.1145/3767308.3835185",
-      "cites_lineage": [
-        "openalex:W4225747866",
-        "openalex:W4386075814"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.435
+        "z": 1.317
       }
     },
     {
@@ -755,7 +706,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.379
+        "z": 1.302
       }
     },
     {
@@ -782,7 +733,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.768
+        "z": 1.679
       }
     }
   ]
