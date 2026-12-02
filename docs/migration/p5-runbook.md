@@ -648,7 +648,7 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 | `CLOUDFLARE_ACCOUNT_ID` | 同上 | なし | 変わらない |
 | `PAPERPILOT_GROQ_API_KEY` | リポジトリの secret | 提供元の設定による。系譜は 2026-10-11 から LLM なしが既定（R2-24）なので、学会・深掘りの系譜でだけ使う | `gh secret set` |
 | `PAPERPILOT_OPENALEX_API_KEY`（無料キー、1 日 $1 分＝キーなしの 10 倍、00:00 UTC にリセット） | リポジトリの secret（2026-10-11 登録） | 期限なし（openalex.org の Settings → API key。「Rotate」で作り直すと旧キーは無効） | openalex.org で Copy → `pbpaste` で受けて `printf %s "$T" \| gh secret set PAPERPILOT_OPENALEX_API_KEY`。応答ヘッダの `x-ratelimit-limit-usd: 1` で効いていることを確かめる |
-| `PAPERPILOT_S2_API_KEY` | 未登録 | ― | 申請フォームが無料メール（gmail.com・icloud.com・outlook.jp）を受け付けないため保留。キーなしの共有枠で動く |
+| `PAPERPILOT_S2_API_KEY`（Semantic Scholar） | リポジトリの secret（2026-11-23 登録） | 期限の明示なし。約 60 日使われないと提供元が自動で削除する（[s2-folks の API_RELEASE_NOTES.md](https://github.com/allenai/s2-folks/blob/main/API_RELEASE_NOTES.md)、2024 年 10・11 月の Breaking change）。使う workflow（`collect-weekly`・`conference-lineage-regen`・`regen-themes`・`theme-on-demand`）がすべて 60 日止まると失効し得る | 再申請 → `gh secret set PAPERPILOT_S2_API_KEY`。次の run の系譜を作る step（`theme-on-demand`・`regen-themes`・`conference-lineage-regen`、`collect-weekly` の「Regenerate eligible conference lineages」）の `s2 citations summary: … key=yes` ログで効いていることを確かめる |
 
 - 失効すると: PAT はテーマ依頼の受付が `401`（Worker は 502 を返す）。Cloudflare のトークンは `pages` の deploy が失敗する（公開中のサイトはそのまま）。
 - 見張り: Hermes の cron「PaperPilot 本番の見張り」（`~/.hermes/scripts/paperpilot_watchdog.sh`）が観察期間中は毎朝、`/api/health`・主要ページ・旧サイトの転送・`pages`/`tests`/`data-audit`/`theme-on-demand` の最新の結果を確かめ、問題があるときだけ知らせる。
