@@ -255,6 +255,21 @@ PR-A・PR-C マージ後の最初の再依頼（公開済み depth 2 のテー�
 
 新しい分野（cold）は arXiv HTML の 15 s 間隔が律速（§3.4）なので、cross-node の OpenAlex が速くなっても終わりはほとんど早まらない。BFS の段は次に読むリストが前のリストの結果で決まるので先読みしない。次の再依頼で `openalex prefetch [...]` 行と cross-node の時間（見積もり 52 s → 約 15 s）を確かめる。
 
+**マージ後の実測**（run 46932667500、Prompt Tuning の再依頼、warm、data-only の高速経路、n=1。#626 は PR #630、#605 の G1' は PR #622 でマージ済み。比較は §3.5 の run 46920731609）:
+
+| 区間 | 46920731609 | 46932667500 | 差 |
+|---|---|---|---|
+| 依頼 → Cloudflare の配備完了 | 388 s | **308 s**（17:16:52Z → 17:22:00Z） | −80 s |
+| generate ジョブ | 208 s | 140 s | −68 s |
+| うち生成 step | 147 s | 102 s | −45 s |
+| うち cross-node | 53 s | 約 7 s | −46 s |
+| promote ジョブ | 118 s | 112 s | −6 s |
+| release / fast-publish ジョブ | 62 s | 62 s | 0 s |
+
+- cross-node の先読みは `openalex prefetch [cross-node]: jobs=54 requests=112 used=112 wasted=0`（読まれなかった先読みなし）。見積もり（約 15〜18 s）より短い約 7 s だった。
+- 生成 step には S2 abstract fallback の 429 が 30 回残っている（再試行 29 回、1 チャンクは再試行の後も失敗、`failed-chunks=1`。#604）。今回の run の S2 引用は全件キャッシュ命中（`requests=0 429=0`）。
+- 5 分（300 s）まであと約 8 s。n=1 で、S2 の混み具合で生成 step は前後する（#604・#612）ので、判断には次の再依頼の実測も合わせる。
+
 ## 4. 設計
 
 ### 4.1 PR-A: web build を 1 回だけ（#601）
