@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — OpenAlex の一括取得で抜けた ID をログに出す（ログのみ、#618）
+
+- `fetchOpenAlexWorksByIds` が、200 で読めたページについて要求した ID と返った ID を突き合わせ、差があれば `openalex by-ids missing: requested= returned= missing= unrequested= ids= unrequested_ids=` を 1 行 warn する（ID は各 20 件まで。例外を投げる経路では throw の前）。戻り値・例外・失敗 chunk の数え方・キャッシュは変えない。`missing` には OpenAlex で統合された work（別 ID で返る）も入るので、`unrequested` と並べて読む。
+
 ### Docs — design 54 にステップ別の実測と残りの削れる所（#628、#570）
 
 - run 46920731609（data-only 高速経路の再依頼）で、読者に見えるのは Cloudflare の配備完了の時点で依頼から 388 秒（fast-publish の終わりは 404 秒。差は配備後の deployment id・smoke・upload）。固定費（ジョブの待ち・起動・checkout・setup-pnpm）は約 89 秒、生成 step 147 秒のうち S2 abstract fallback の 429 待ち 40 秒と cross-node の OpenAlex 待ち 53 秒が大きい。
