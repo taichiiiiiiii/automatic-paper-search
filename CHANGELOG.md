@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Security — ws を overrides で 8.23.0 に（Dependabot #54、GHSA-37g9-w4hg-h9qr、#634）
+
+- wrangler → miniflare 経由の `ws@8.21.0`（自動 pong の上限なしによるメモリ枯渇 DoS）を root の `pnpm.overrides` で `8.23.0` に上げた。ws はローカル実行環境だけで使われ、本番 Worker のバンドルには入らない。
+
 ### Docs — design 54 にステップ別の実測と残りの削れる所（#628、#570）
 
 - run 46920731609（data-only 高速経路の再依頼）で、読者に見えるのは Cloudflare の配備完了の時点で依頼から 388 秒（fast-publish の終わりは 404 秒。差は配備後の deployment id・smoke・upload）。固定費（ジョブの待ち・起動・checkout・setup-pnpm）は約 89 秒、生成 step 147 秒のうち S2 abstract fallback の 429 待ち 40 秒と cross-node の OpenAlex 待ち 53 秒が大きい。
