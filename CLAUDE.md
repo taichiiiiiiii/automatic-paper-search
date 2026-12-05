@@ -21,7 +21,7 @@
 ## プロジェクト概要
 
 - **目的:** AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグナルで絞り込み、**系譜（家系図）として見せる**。
-- **主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。系譜は品質 manifest で fail closed し、表示対象はテーマ 14 件（audited 4・unaudited 10）と学会 6 件（`lineage-quality-v1.json`、as_of 2026-12-01）。サイトのフォームからテーマを投稿できる（`apps/api` → `theme-on-demand.yml` → 候補を作る → 最新 `develop` へ CAS で promote → その exact SHA を公開）。補助出力として CSV / JSON / Slack も残す。
+- **主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。系譜は品質 manifest で fail closed し、表示対象はテーマ 14 件（audited 4・unaudited 10）と学会 6 件（`lineage-quality-v1.json`、as_of 2026-12-05）。サイトのフォームからテーマを投稿できる（`apps/api` → `theme-on-demand.yml` → 候補を作る → 最新 `develop` へ CAS で promote → その exact SHA を公開）。補助出力として CSV / JSON / Slack も残す。
 - **公開先:** 移行後は Cloudflare Pages（静的書き出し）と Cloudflare Workers（API）。旧 GitHub Pages は転送ページ（`legacy/redirect/`）になる。
 - **対象ユーザー:** AI/ML 研究者、R&D エンジニア、独立リサーチャー。
 - **運用コスト目標:** ¥0 が基本（LLM の有料枠と独自ドメインだけが任意の費用）。
@@ -556,7 +556,7 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 現在の状況は設計書 [`40-post-cutover-roadmap.md`](docs/design/40-post-cutover-roadmap.md)（計画）と [`41-lineage-publication-and-reliability.md`](docs/design/41-lineage-publication-and-reliability.md)（系譜の公開方針と実装メモ）、運用は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md) を正とする。移行の設計（39）・計画（p5-plan）・残作業表（p4-followups）などは 2026-10-10 に削除した（git の履歴に残っている）。
 
 - カタログは 13 学会 / 40,851 本（`data/published/conferences.json`、2026-12-02 確認）。
-- 系譜は品質 manifest で fail closed。表示対象はテーマ 14 件・学会 6 件、学会 7 件は blocked（`lineage-quality-v1.json`、as_of 2026-12-01）。
+- 系譜は品質 manifest で fail closed。表示対象はテーマ 14 件・学会 6 件、学会 7 件は blocked（`lineage-quality-v1.json`、as_of 2026-12-05）。
 
 ---
 
