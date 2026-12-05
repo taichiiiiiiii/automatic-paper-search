@@ -216,30 +216,37 @@ jobs:
           fi
           echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
 
-      - name: Data-only check (contract, publish guard, data-only diff)
+      # #643: the five read-only reader checks (each 0.9-2 s, mostly tsx
+      # start-up) run side by side; each one's output is printed whole, and
+      # the step fails -- nothing is deployed -- when any of them fails.
+      # None writes what another reads (verify-web-artifact only removes its
+      # own stamp from apps/web/out; the others read data/published and git).
+      - name: Reader checks in parallel (data-only, seed audit, quality audit, search index, web build)
         if: steps.eligible.outputs.eligible == 'true'
         env:
           DATA_ONLY_BASE: ${{ inputs.data_only_base }}
-        run: pnpm exec tsx apps/pipeline/src/release/dataOnlyCheckCli.ts --base "$DATA_ONLY_BASE"
-
-      - name: Theme seed audit
-        if: steps.eligible.outputs.eligible == 'true'
-        run: pnpm exec tsx apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts
-
-      - name: Lineage quality audit
-        if: steps.eligible.outputs.eligible == 'true'
-        run: pnpm exec tsx apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts
-
-      - name: Search index check
-        if: steps.eligible.outputs.eligible == 'true'
-        run: pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts --check
-
-      - name: Verify the reused web build against this checkout
-        if: steps.eligible.outputs.eligible == 'true'
-        env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           ATTESTED_TREE: ${{ inputs.attested_tree }}
-        run: pnpm exec tsx apps/pipeline/src/release/cli.ts verify-web-artifact apps/web/out "$SOURCE_SHA" "$ATTESTED_TREE"
+        run: |
+          set -euo pipefail
+          logs="$RUNNER_TEMP/reader-checks"
+          mkdir -p "$logs"
+          names=(data-only seed-audit quality-audit search-index verify-web-artifact)
+          pids=()
+          pnpm exec tsx apps/pipeline/src/release/dataOnlyCheckCli.ts --base "$DATA_ONLY_BASE" > "$logs/data-only.log" 2>&1 & pids+=($!)
+          pnpm exec tsx apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts > "$logs/seed-audit.log" 2>&1 & pids+=($!)
+          pnpm exec tsx apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts > "$logs/quality-audit.log" 2>&1 & pids+=($!)
+          pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts --check > "$logs/search-index.log" 2>&1 & pids+=($!)
+          pnpm exec tsx apps/pipeline/src/release/cli.ts verify-web-artifact apps/web/out "$SOURCE_SHA" "$ATTESTED_TREE" > "$logs/verify-web-artifact.log" 2>&1 & pids+=($!)
+          failed=0
+          for i in "${!names[@]}"; do
+            if wait "${pids[$i]}"; then status=ok; else status="FAILED (exit $?)"; failed=1; fi
+            echo "::group::${names[$i]}: $status"
+            cat "$logs/${names[$i]}.log"
+            echo "::endgroup::"
+            if [ "$status" != ok ]; then echo "::error::reader check ${names[$i]} failed"; fi
+          done
+          exit "$failed"
 
       - name: Write deterministic deployment marker
         if: steps.eligible.outputs.eligible == 'true'
