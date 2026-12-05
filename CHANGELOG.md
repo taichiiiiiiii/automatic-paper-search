@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — speculative-decoding の EAGLE と SpecInfer を引用数の上限の免除に足す（#557 D1:A）
+
+- 11/28 の棚卸しで、免除に当たらないのに今の OpenAlex 値で上限（seed 最大 426 × 2 = 852）を越えていた 2 件（EAGLE 859、SpecInfer 872）を `data/config/lineage_ceiling_exempt.json` に足した（#559 と同じやり方。免除するのは上限だけで、denylist・話題の判定・ほかの絞り込みは今まで通り、辺も強制しない）。EAGLE は `supersedes` の端点なので、作り直しで強い関係 1 本が黙って減るのを防ぐ。
+- 題名のパターンは EAGLE-2・EAGLE-3 や似た題名には当たらない（合成ケースのテストで確認）。公開ファイルはこのマージでは変わらず、speculative-decoding を作り直したときに 2 件が落ちなくなる方向だけに効く。
+
 ### Fixed — キャッシュの指紋の失敗で generate が落ちない・保存を飛ばさない（#654、#652）
 
 - 指紋は保存を省くための最適化にすぎないので、両方の指紋ステップを `continue-on-error: true` にした。保存の条件は、保存直前の指紋が空（失敗・スキップ）なら必ず保存する。これまでは両方の指紋が空だと「等しい」と判定され、保存を飛ばす穴があった。
