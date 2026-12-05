@@ -108,6 +108,7 @@ import {
 import {
   fallbackRateLimitTelemetryLine,
   newFallbackRateLimitTelemetry,
+  S2AbstractPrefetch,
   type S2AbstractStats,
   supplementAbstracts,
 } from "./s2AbstractFallback.js";
@@ -366,6 +367,11 @@ export interface BuildThemeLineageDeps {
    * pass; it must sit under the gate that wraps `fetchImpl`
    * (`openalexPrefetch.ts`). `null`/absent = no read-ahead. */
   openalexPrefetch?: OpenAlexPrefetcher | null;
+  /** #644: read the topic-gate pool's missing S2 abstracts ahead in one
+   * batch (`S2AbstractPrefetch`). Only used when the #560 fallback runs
+   * (S2 citations with a key). `true` = on; absent/false = off (library
+   * callers); the CLI turns it on unless PAPERPILOT_S2_ABSTRACT_PREFETCH=off. */
+  s2AbstractPrefetch?: boolean;
   docsRoot: string;
   identityAliasesPath: string;
   /** Only required when `llmStrict !== "off"`. */
@@ -848,6 +854,7 @@ export async function buildThemeLineage(
   const abstractTried = new Set<string>();
   // #612: the fallback's own 429s (the citation source's line cannot see them).
   const abstractTelemetry = newFallbackRateLimitTelemetry();
+  const abstractPrefetchStore = deps.s2AbstractPrefetch === true ? new S2AbstractPrefetch() : null;
   const abstractFallback =
     s2Source !== null && s2AbstractKey
       ? async (papers: ThemePaper[]): Promise<void> => {
@@ -860,9 +867,30 @@ export async function buildThemeLineage(
               apiKey: s2AbstractKey,
               logger,
               telemetry: abstractTelemetry,
+              prefetched: abstractPrefetchStore,
             },
             abstractTried,
             abstractStats,
+          );
+        }
+      : null;
+  // #644: the topic-gate pool's missing abstracts in one batch ahead of
+  // the per-list fallback (same pacer, key and telemetry; see
+  // S2AbstractPrefetch for why the fallback sees the same answers).
+  const abstractPrefetch =
+    abstractFallback !== null && abstractPrefetchStore !== null && s2Source !== null
+      ? async (papers: ThemePaper[]): Promise<void> => {
+          await abstractPrefetchStore.prefetch(
+            papers,
+            {
+              fetchImpl: deps.s2Citations?.fetchImpl ?? deps.fetchImpl,
+              sleep: deps.sleep,
+              pace: () => s2Source.paceWithGap(),
+              apiKey: s2AbstractKey,
+              logger,
+              telemetry: abstractTelemetry,
+            },
+            abstractTried,
           );
         }
       : null;
@@ -898,6 +926,7 @@ export async function buildThemeLineage(
         s2Expansion,
         apiCitations: noLlm,
         abstractFallback,
+        abstractPrefetch,
       },
       netDeps,
       completeness,
@@ -913,6 +942,7 @@ export async function buildThemeLineage(
         `title-mismatch=${abstractStats.titleMismatch} not-found=${abstractStats.notFound} failed-chunks=${abstractStats.failedChunks}`,
     );
     logger.info?.(fallbackRateLimitTelemetryLine(abstractTelemetry));
+    if (abstractPrefetchStore !== null) logger.info?.(abstractPrefetchStore.summaryLine());
   }
   let nodes = bfsResult.nodes;
   let edges: ThemeEdge[] = bfsResult.edges;
