@@ -30,6 +30,11 @@ describe("licensing", () => {
   it("formats an author credit", () => {
     expect(authorCredit(["Iz Beltagy", "Matthew E. Peters", "Arman Cohan"])).toBe("Beltagy et al.");
     expect(authorCredit(["A B", "C D"])).toBe("B & D");
+    // #638: "Family, Given" names credit the family name.
+    expect(authorCredit(["Wei, Jason", "Wang, Xuezhi", "Dale Schuurmans"])).toBe("Wei et al.");
+    expect(authorCredit(["Ganesh Bikshandi", "Shah, Jay"])).toBe("Bikshandi & Shah");
+    expect(authorCredit(["Hamilton, William L."])).toBe("Hamilton");
+    expect(authorCredit(["Aäron van den Oord", "Yazhe Li"])).toBe("van den Oord & Li");
     expect(authorCredit(["Solo"])).toBe("Solo");
     expect(authorCredit([])).toBe("");
     expect(authorCredit(undefined)).toBe("");

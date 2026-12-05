@@ -6,6 +6,7 @@
  */
 
 import { codepointCompare, PY_WORD_CLASS_SOURCE } from "@paperpilot/core";
+import { authorSurnameKey } from "@paperpilot/core/author-name";
 import { makePaperId } from "@paperpilot/core/identity";
 import {
   type AliasablePaper,
@@ -426,8 +427,9 @@ export function subtitleTokens(title: unknown): Set<string> {
  * venue DOI, so they never count as a conflict. */
 const ARXIV_DOI_PREFIX = "10.48550/";
 
-/** Lowercased, accent-stripped last token of each author name. Accepts
- * the S2-shape `{name}` objects and plain strings. */
+/** Surname keys of the authors (shared reader, #638: "Fu, Yicheng" and
+ * "Yicheng Fu" both give "fu"). Accepts the S2-shape `{name}` objects and
+ * plain strings. */
 export function authorSurnames(authors: unknown): Set<string> {
   return new Set(authorSurnameList(authors));
 }
@@ -437,21 +439,8 @@ function authorSurnameList(authors: unknown): string[] {
   const out: string[] = [];
   if (!Array.isArray(authors)) return out;
   for (const a of authors) {
-    const name =
-      typeof a === "string"
-        ? a
-        : a && typeof a === "object" && typeof (a as { name?: unknown }).name === "string"
-          ? (a as { name: string }).name
-          : "";
-    const tokens = name
-      .normalize("NFKD")
-      .replace(/\p{M}/gu, "")
-      .toLowerCase()
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
-    const last = tokens[tokens.length - 1];
-    if (last) out.push(last);
+    const key = authorSurnameKey(a);
+    if (key) out.push(key);
   }
   return out;
 }

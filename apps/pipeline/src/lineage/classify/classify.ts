@@ -14,6 +14,7 @@
 
 import { readFileSync } from "node:fs";
 import { getRepoRoot } from "@paperpilot/core";
+import { authorGivenInitial, authorSurnameKey } from "@paperpilot/core/author-name";
 import { foundationalAllowlist, layoutFor } from "@paperpilot/core/layout";
 import type {
   ClassifyPaperLike,
@@ -410,20 +411,9 @@ function authorKeys(paper: LineagePaperLike | null | undefined): Set<string> {
     paper && typeof paper === "object" ? (paper as Record<string, unknown>).authors : null;
   if (!Array.isArray(list)) return out;
   for (const a of list) {
-    const name =
-      typeof a === "string"
-        ? a
-        : a && typeof a === "object" && typeof (a as Record<string, unknown>).name === "string"
-          ? ((a as Record<string, unknown>).name as string)
-          : "";
-    const parts = name
-      .normalize("NFKC")
-      .toLowerCase()
-      .replace(/[^\p{L}\s-]/gu, " ")
-      .trim()
-      .split(/\s+/);
-    const last = parts[parts.length - 1];
-    if (last && last.length >= 2) out.add(`${parts[0]![0] ?? ""}.${last}`);
+    // Shared reader (#638): "Dao, Tri" and "Tri Dao" both give "t.dao".
+    const last = authorSurnameKey(a);
+    if (last.length >= 2) out.add(`${authorGivenInitial(a) || last[0]}.${last}`);
   }
   return out;
 }

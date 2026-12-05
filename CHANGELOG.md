@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 「姓, 名」形式の著者名の姓を全箇所で同じ規則で読む（#638）
+
+- 著者名から姓を取り出す 9 関数（10 箇所）が「空白で分けた最後の語」を姓にしていたため、OpenAlex 由来の `Dao, Tri`・`Hamilton, William L.` から `tri`・`L.` を取っていた。`@paperpilot/core/author-name` に共通の読み取り（カンマがあればその前が姓、`Jr.`/`III` の接尾辞を除く、`van der`・`de` などの小文字の前置詞は姓に含める）を置き、版違いの統合・arXiv HTML の参考文献照合・DBLP の venue 補正・S2 による著者の置き換え判定・略称の版判定・GitHub の owner 判定・カタログの要旨差し替えの著者一致・帰属表記・BibTeX キーのすべてで使う。
+- 公開データ（`lineage.json` など）は変わらない。デプロイで変わる表示は 28 ノードの帰属表記（例 `Jason et al.` → `Wei et al.`、`L. et al.` → `Hamilton et al.`）と 26 ノードの BibTeX キー（例 `jason2022chainofthought` → `wei2022chainofthought`）。公開 14 テーマを旧・新のコードで再生し、版違いの統合・版の辺・S2 の著者置き換え・GitHub の owner 判定の結果が全テーマで同一であることを確認した（監査済み 4 テーマを含む）。
+
 ### Security — ws を overrides で 8.23.0 に（Dependabot #54、GHSA-37g9-w4hg-h9qr、#634）
 
 - wrangler → miniflare 経由の `ws@8.21.0`（自動 pong の上限なしによるメモリ枯渇 DoS）を root の `pnpm.overrides` で `8.23.0` に上げた。ws はローカル実行環境だけで使われ、本番 Worker のバンドルには入らない。
