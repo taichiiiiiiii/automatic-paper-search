@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — キャッシュの指紋が引数列の上限で generate を落とす（#652）
+
+- #647 の指紋で、ファイルの一覧を `sha256sum` の引数に直接渡していたため、`Argument list too long` で generate が落ちた。`xargs -0` 経由に直した。指紋の判定は変えない。
+
 ### Changed — topic gate の pool の S2 abstract fallback を 1 回の一括要求に先読みする（#644、#570・#604）
 
 - 実測: Prompt Tuning の再依頼（run 47544092117・46932667500）で topic gate の準備が 58〜80 秒。OpenAlex の pool のリストは #626 で先読み済み（`requests=31 used=31`）で、残りは pool の 20 本のリストごとに 1 回ずつ送る S2 `/paper/batch`（abstract fallback、ゲート専用）の列だった（pacer 1.25 秒間隔 × 約 20 要求、429 の sleep 31〜39 秒）。

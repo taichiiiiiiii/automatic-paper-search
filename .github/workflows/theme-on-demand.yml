@@ -163,6 +163,9 @@ jobs:
           else
             hash256() { shasum -a 256 "$@"; }
           fi
+          # The file lists can hold thousands of paths (s2expand_*, embeddings):
+          # hand them over through xargs, never as one argument list (#652).
+          hashfiles() { printf '%s\0' "$@" | xargs -0 sha256sum 2>/dev/null || printf '%s\0' "$@" | xargs -0 shasum -a 256; }
           files=()
           for f in s2_references.json s2_citation_counts.json s2seedrefs_*.json s2expand_*.json \
             arxiv_html_contexts.json crossref_references.json dblp_venues.json github_stars.json; do
@@ -172,8 +175,8 @@ jobs:
           if [ -d embeddings ]; then
             while IFS= read -r -d '' f; do vec+=("$f"); done < <(find embeddings -type f -print0)
           fi
-          fetch="$( { if [ "${#files[@]}" -gt 0 ]; then hash256 "${files[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
-          vectors="$( { if [ "${#vec[@]}" -gt 0 ]; then hash256 "${vec[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
+          fetch="$( { if [ "${#files[@]}" -gt 0 ]; then hashfiles "${files[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
+          vectors="$( { if [ "${#vec[@]}" -gt 0 ]; then hashfiles "${vec[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
           echo "fetch=$fetch" >> "$GITHUB_OUTPUT"
           echo "vectors=$vectors" >> "$GITHUB_OUTPUT"
 
@@ -345,6 +348,9 @@ jobs:
           else
             hash256() { shasum -a 256 "$@"; }
           fi
+          # The file lists can hold thousands of paths (s2expand_*, embeddings):
+          # hand them over through xargs, never as one argument list (#652).
+          hashfiles() { printf '%s\0' "$@" | xargs -0 sha256sum 2>/dev/null || printf '%s\0' "$@" | xargs -0 shasum -a 256; }
           files=()
           for f in s2_references.json s2_citation_counts.json s2seedrefs_*.json s2expand_*.json \
             arxiv_html_contexts.json crossref_references.json dblp_venues.json github_stars.json; do
@@ -354,8 +360,8 @@ jobs:
           if [ -d embeddings ]; then
             while IFS= read -r -d '' f; do vec+=("$f"); done < <(find embeddings -type f -print0)
           fi
-          fetch="$( { if [ "${#files[@]}" -gt 0 ]; then hash256 "${files[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
-          vectors="$( { if [ "${#vec[@]}" -gt 0 ]; then hash256 "${vec[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
+          fetch="$( { if [ "${#files[@]}" -gt 0 ]; then hashfiles "${files[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
+          vectors="$( { if [ "${#vec[@]}" -gt 0 ]; then hashfiles "${vec[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
           echo "fetch=$fetch" >> "$GITHUB_OUTPUT"
           echo "vectors=$vectors" >> "$GITHUB_OUTPUT"
           [ "$fetch" = "${BEFORE_FETCH:-}" ] && echo "upstream fetch cache unchanged: not saved"
