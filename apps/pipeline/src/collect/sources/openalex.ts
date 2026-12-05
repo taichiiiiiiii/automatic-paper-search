@@ -144,6 +144,14 @@ export class OpenAlexSource implements Source {
         `openalex search for '${keyword}' has no 'results' list (got ${pyTypeName(results)})`,
       );
     }
+    // #618 / #558 D6: a search cut at OpenAlex's 5 s limit answers 200
+    // with partial results and `meta.timed_out: true`. Logging only.
+    const meta = (data as Record<string, unknown>).meta;
+    if (meta && typeof meta === "object" && (meta as Record<string, unknown>).timed_out === true) {
+      this.httpDeps.logger?.warn(
+        `openalex search timed out: keyword=${JSON.stringify(keyword)} returned=${results.length} (meta.timed_out; partial results used as-is)`,
+      );
+    }
 
     const papers: Paper[] = [];
     let dropped = 0;

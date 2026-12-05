@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — OpenAlex の検索が 5 秒で打ち切られたときにログに出す（ログのみ、#618）
+
+- OpenAlex は検索を 5 秒で打ち切り、`meta.timed_out: true` 付きの 200 で途中までの結果を返す（#558 の調査 D6）。テーマの seed 検索（`discoverSeedsViaOpenalex`）と collect の検索で、このとき `openalex search timed out: query=… returned=N` を 1 行 warn する。結果はこれまでどおりそのまま使い、完全性・公開の判定・戻り値は変えない（打ち切りの頻度を測ってから扱いを決める）。
+
 ### Docs — promote の準備を generate と重ねる案を測って評価した（#627、#570）
 
 - 実測（run 46932667500・46920731609）: promote の 112〜118 s のうち候補が来る前にできるのは runner の割り当て・checkout・setup-pnpm（pnpm store のキャッシュ復元 7.4 s を含む）で約 21 s。検証の表と web build はデータに依存する（copy-data がデータを配備物に入れる）。

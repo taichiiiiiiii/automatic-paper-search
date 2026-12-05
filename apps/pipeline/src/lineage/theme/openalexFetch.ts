@@ -214,8 +214,26 @@ export async function discoverSeedsViaOpenalex(
     );
     return [];
   }
+  if (openalexSearchTimedOut(payload)) {
+    deps.logger?.warn(
+      `openalex search timed out: query=${JSON.stringify(query)} returned=${results.length} (meta.timed_out; partial results used as-is)`,
+    );
+  }
   logSeedSearch(query, pageSize, results as Record<string, unknown>[], deps);
   return results as Record<string, unknown>[];
+}
+
+/** #618 / #558 D6: OpenAlex stops a search after 5 s and answers 200 with
+ * the works found so far and `meta.timed_out: true`. Logging only: the
+ * partial page is still used as before. */
+export function openalexSearchTimedOut(payload: unknown): boolean {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return false;
+  const meta = (payload as Record<string, unknown>).meta;
+  return (
+    meta !== null &&
+    typeof meta === "object" &&
+    (meta as Record<string, unknown>).timed_out === true
+  );
 }
 
 /** Cut a title for a log line (#573). */
