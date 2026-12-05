@@ -106,6 +106,49 @@ describe("author-name (#638)", () => {
     expect(authorGivenInitial("Dao, Tri")).toBe("t");
   });
 
+  it("joins hyphen, dash and apostrophe parts in the surname key", () => {
+    // Joining (not splitting) keeps punctuation variants of one name on
+    // one key: "Cohen-Or" vs "CohenOr", "O’Donoghue" vs "O'Donoghue".
+    for (const [name, key] of [
+      ["Daniel Cohen-Or", "cohenor"],
+      ["Daniel CohenOr", "cohenor"],
+      ["Cohen-Or, Daniel", "cohenor"],
+      ["Daniel Cohen\u2010Or", "cohenor"],
+      ["Daniel Cohen\u2011Or", "cohenor"],
+      ["Daniel Cohen\u2012Or", "cohenor"],
+      ["Daniel Cohen\u2013Or", "cohenor"],
+      ["Brendan O\u2019Donoghue", "odonoghue"],
+      ["Brendan O'Donoghue", "odonoghue"],
+      ["O\u2019Donoghue, Brendan", "odonoghue"],
+      ["Roderick Murray\u2010Smith", "murraysmith"],
+      ["Roderick Murray-Smith", "murraysmith"],
+      ["Jean-Baptiste Alayrac", "alayrac"],
+      ["Aäron van den Oord", "oord"],
+    ] as const) {
+      expect(authorSurnameKey(name), name).toBe(key);
+    }
+    // Display keeps the punctuation.
+    expect(authorFamilyName("Daniel Cohen-Or")).toBe("Cohen-Or");
+  });
+
+  it("drops a generational suffix from the family segment of the comma form", () => {
+    expect(parseAuthorName("Daumé III, Hal")).toEqual({
+      given: "Hal",
+      family: "Daumé",
+      suffix: "III",
+    });
+    expect(authorSurnameKey("Daumé III, Hal")).toBe("daume");
+    expect(authorSurnameKey("Hal Daumé III")).toBe("daume");
+    expect(authorSurnameKey("Smith Jr., John")).toBe("smith");
+    expect(authorSurnameKey("King Sr, Martin")).toBe("king");
+    expect(authorSurnameKey("Ford IV, Henry")).toBe("ford");
+    expect(authorSurnameKey("Gates II, Bill")).toBe("gates");
+    // A lone suffix-looking family segment stays the family name.
+    expect(authorFamilyName("III, Hal")).toBe("III");
+    // "Ii" is a surname, not the numeral, in the comma form too.
+    expect(authorSurnameKey("Ii, Naoki")).toBe("ii");
+  });
+
   it("treats a leading comma or empty family as natural order", () => {
     expect(authorFamilyName(", Tri")).toBe("Tri");
     expect(authorFamilyName("Tri Dao,")).toBe("Dao");

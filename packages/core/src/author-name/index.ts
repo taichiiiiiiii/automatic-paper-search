@@ -12,7 +12,9 @@
  * - "Family, Given" (one comma) and "Family, Suffix, Given" (two commas):
  *   the part before the first comma is the family name. When the part
  *   after a single comma is only a generational suffix ("John Smith,
- *   Jr."), the name is "Given Family" with a suffix instead.
+ *   Jr."), the name is "Given Family" with a suffix instead. A suffix at
+ *   the end of the family segment ("Daumé III, Hal") is not part of the
+ *   family name.
  * - "Given Family": the last word is the family name; trailing suffixes
  *   ("Jr.", "III") are skipped, and lowercase nobiliary particles right
  *   before it ("van der", "de", "von") belong to the family name.
@@ -85,9 +87,15 @@ export function parseAuthorName(entry: unknown): AuthorNameParts | null {
       return inner ? { ...inner, suffix: rest[0] as string } : null;
     }
     // "Smith, Jr., John" or "Dao, Tri".
-    const suffix = rest.length >= 2 && isSuffix(rest[0] as string) ? (rest[0] as string) : "";
+    let suffix = rest.length >= 2 && isSuffix(rest[0] as string) ? (rest[0] as string) : "";
     const given = (suffix ? rest.slice(1) : rest).join(" ");
-    return { given, family: segments[0] as string, suffix };
+    // "Daumé III, Hal": a suffix written inside the family segment.
+    const familyWords = (segments[0] as string).split(" ");
+    while (familyWords.length > 1 && isSuffix(familyWords[familyWords.length - 1] as string)) {
+      const word = familyWords.pop() as string;
+      if (!suffix) suffix = word;
+    }
+    return { given, family: familyWords.join(" "), suffix };
   }
   return parseNatural(name.replace(/,/g, " ").trim());
 }
@@ -125,13 +133,21 @@ export function foldNameWords(text: string): string[] {
     .filter(Boolean);
 }
 
-/** Comparison key of the surname: the last word of the family name,
- * accent-folded and lowercased ("Dao, Tri" and "Tri Dao" -> "dao";
+/** Hyphens, dashes and apostrophes inside one surname word ("Cohen-Or",
+ * "Murray‐Smith" with U+2010, "O’Donoghue" with U+2019). */
+const JOINER_RE = /[-\u2010-\u2013'\u2019\u02bc]/g;
+
+/** Comparison key of the surname: the last whitespace-separated word of
+ * the family name, accent-folded and lowercased, with its hyphen/dash/
+ * apostrophe parts joined ("Dao, Tri" and "Tri Dao" -> "dao";
  * "Laurens van der Maaten" and "van der Maaten, L." -> "maaten";
- * "Petar Veličković" -> "velickovic"). "" when there is none. */
+ * "Petar Veličković" -> "velickovic"; "Cohen-Or" and "CohenOr" ->
+ * "cohenor"; "O’Donoghue" -> "odonoghue"). Joining (not splitting) keeps
+ * punctuation variants of one name on one key. "" when there is none. */
 export function authorSurnameKey(entry: unknown): string {
-  const words = foldNameWords(authorFamilyName(entry));
-  return words[words.length - 1] ?? "";
+  const words = authorFamilyName(entry).split(" ").filter(Boolean);
+  const last = (words[words.length - 1] ?? "").replace(JOINER_RE, "");
+  return foldNameWords(last).join("");
 }
 
 /** Accent-folded, lowercased first letter of the given name ("Dao, Tri"
