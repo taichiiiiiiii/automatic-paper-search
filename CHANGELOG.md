@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 版番号付きの名前（P-Tuning v2）の学会版を preprint にまとめる（#637）
+
+- 版違いの統合規則（R2-70、`versioned-title-v1`）がコロン前の名前をそのまま比べていたため、arXiv の「P-Tuning v2: …」（2021）と ACL の「P-Tuning: …」（2022）が別ノードになっていた。名前の末尾の `v<数字>` を外して比べる（数字だけの語は外さない）。版番号は落とすことだけを認め、違う版番号同士（v2 と v3）や、版番号付きの側が後の年の組（続編）はまとめない。著者の「姓, 名」は #638 の共通関数で読む。
+- 公開 14 テーマの再生でまとまるのは GNN-RAG と P-Tuning v2 の 2 組だけ（監査済み 4 テーマは 0 組）。公開ファイルはこの変更では変わらず、作り直したテーマでだけ反映される。
+
 ### Fixed — 「姓, 名」形式の著者名の姓を全箇所で同じ規則で読む（#638）
 
 - 著者名から姓を取り出す 9 関数（10 箇所）が「空白で分けた最後の語」を姓にしていたため、OpenAlex 由来の `Dao, Tri`・`Hamilton, William L.` から `tri`・`L.` を取っていた。`@paperpilot/core/author-name` に共通の読み取り（カンマがあればその前が姓、`Jr.`/`III` の接尾辞を除く（`Daumé III, Hal` の姓の側の接尾辞も）、`van der`・`de` などの小文字の前置詞は姓に含める）を置き、版違いの統合・arXiv HTML の参考文献照合・DBLP の venue 補正・S2 による著者の置き換え判定・略称の版判定・GitHub の owner 判定・カタログの要旨差し替えの著者一致・帰属表記・BibTeX キーのすべてで使う。

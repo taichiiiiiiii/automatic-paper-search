@@ -399,16 +399,35 @@ const GENERIC_PREFIXES: ReadonlySet<string> = new Set([
 /** One shared surname is a coincidence, not the same team. */
 const VERSIONED_MIN_AUTHORS = 2;
 
-/** Normalised name before the first colon ("GNN-RAG: Graph …" ->
- * "gnn rag"), or `null` when the title has no colon or the name is too
- * short. */
-export function versionedTitlePrefix(title: unknown): string | null {
+/** A trailing version token of the name before the colon ("P-Tuning
+ * v2", "PVT V2"), after normalisation. Only `v<digits>`: bare numbers
+ * ("Mip-NeRF 360", "YOLO 9000") name different works. */
+const VERSION_TOKEN_RE = / v(\d{1,2})$/;
+
+/** Normalised name before the first colon with a trailing version token
+ * split off ("P-Tuning v2: …" -> `{prefix: "p tuning", version: 2}`;
+ * "GNN-RAG: …" -> `{prefix: "gnn rag", version: null}`), or `null` when
+ * the title has no colon or the name is too short or generic. #637: the
+ * venue version of "P-Tuning v2" dropped the "v2", so the version token
+ * must not keep the pair out of one prefix group. */
+export function versionedTitleName(
+  title: unknown,
+): { prefix: string; version: number | null } | null {
   if (typeof title !== "string") return null;
   const idx = title.indexOf(":");
   if (idx <= 0) return null;
-  const prefix = normalizeDedupTitle(title.slice(0, idx));
+  const name = normalizeDedupTitle(title.slice(0, idx));
+  const m = VERSION_TOKEN_RE.exec(name);
+  const prefix = m ? name.slice(0, m.index) : name;
   if (prefix.length < VERSIONED_PREFIX_MIN_CHARS || GENERIC_PREFIXES.has(prefix)) return null;
-  return prefix;
+  return { prefix, version: m ? Number(m[1]) : null };
+}
+
+/** Normalised name before the first colon, version token removed
+ * ("GNN-RAG: Graph …" -> "gnn rag", "P-Tuning v2: …" -> "p tuning"), or
+ * `null` when the title has no colon or the name is too short. */
+export function versionedTitlePrefix(title: unknown): string | null {
+  return versionedTitleName(title)?.prefix ?? null;
 }
 
 /** Normalised word set of the title after the first colon. */
@@ -459,6 +478,9 @@ function arxivIdOf(paper: { externalIds?: unknown; arxiv_id?: unknown }): string
 interface VersionedEntry {
   id: string;
   year: unknown;
+  /** Version token of the name before the colon (`2` for "P-Tuning
+   * v2"), or `null`. */
+  version: number | null;
   surnames: Set<string>;
   firstAuthor: string | null;
   subtitle: Set<string>;
@@ -480,6 +502,7 @@ function versionedEntry(id: string, paper: VersionedTitlePaper): VersionedEntry 
   return {
     id,
     year: paper.year,
+    version: versionedTitleName(paper.title)?.version ?? null,
     surnames: new Set(surnames),
     firstAuthor: surnames[0] ?? null,
     subtitle: subtitleTokens(paper.title),
@@ -495,10 +518,24 @@ function versionedEntry(id: string, paper: VersionedTitlePaper): VersionedEntry 
  * changes them); the same first author and the smaller author-surname set
  * (>= 2) contained in the larger; both years known and at most one
  * apart; exactly one record carrying an arXiv id; and not two different
- * non-arXiv DOIs (a journal extension has its own publisher DOI). */
+ * non-arXiv DOIs (a journal extension has its own publisher DOI).
+ *
+ * #637: the name is compared without a trailing `v<n>` token ("P-Tuning
+ * v2" arXiv vs "P-Tuning" ACL). A version token may only be dropped, never
+ * changed: two different tokens ("X v2" vs "X v3") are different works,
+ * and the record carrying `v<n>` (n >= 2) must not be later than the one
+ * without it (a sequel "X v2" always follows "X"; a venue version that
+ * drops the token follows its preprint). */
 export function isVersionedPair(a: VersionedEntry, b: VersionedEntry): boolean {
   if (typeof a.year !== "number" || typeof b.year !== "number") return false;
   if (Math.abs(a.year - b.year) > VERSIONED_YEAR_WINDOW) return false;
+  if (a.version !== b.version) {
+    if (a.version !== null && b.version !== null) return false;
+    const [tagged, plain] = a.version !== null ? [a, b] : [b, a];
+    if ((tagged.version as number) >= 2 && (tagged.year as number) > (plain.year as number)) {
+      return false;
+    }
+  }
   const [shortSub, longSub] = a.subtitle.size <= b.subtitle.size ? [a, b] : [b, a];
   if (shortSub.subtitle.size === 0) return false;
   for (const t of shortSub.subtitle) if (!longSub.subtitle.has(t)) return false;
@@ -559,7 +596,9 @@ export class TitleIdentity {
   /** {@link resolve}, plus which rule matched: `"title"` (same
    * normalised title) or {@link VERSIONED_TITLE_RULE} (R2-70). The
    * versioned rule only answers when exactly one registered node
-   * qualifies (an ambiguous match merges nothing). */
+   * qualifies (an ambiguous match merges nothing: with both a bare "X: …"
+   * and an "X v2: …" preprint registered, a venue "X: …" hits both and
+   * stays its own node, #637). */
   resolveWithRule(
     paper: { paperId?: unknown } & VersionedTitlePaper,
   ): { id: string; rule: "title" | typeof VERSIONED_TITLE_RULE } | null {
