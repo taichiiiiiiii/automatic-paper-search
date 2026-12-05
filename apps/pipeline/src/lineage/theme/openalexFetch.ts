@@ -305,6 +305,49 @@ export function worksByIdsGets(shortIds: readonly string[]): (OpenAlexGet & { id
   return out;
 }
 
+/** #618: how many ids a list in the by-ids log line shows. */
+const BY_IDS_LOG_MAX_IDS = 20;
+
+function idList(ids: readonly string[]): string {
+  if (ids.length === 0) return "-";
+  const shown = ids.slice(0, BY_IDS_LOG_MAX_IDS).join(",");
+  const rest = ids.length - BY_IDS_LOG_MAX_IDS;
+  return rest > 0 ? `${shown},(+${rest} more)` : shown;
+}
+
+/** #618 (logging only): compares the ids each readable 200 page was asked
+ * for with the ids it returned, so a work OpenAlex silently left out (or
+ * answered with a merged work under another id) shows up in the log.
+ * Only chunks whose `results` were read are counted; failed/absent chunks
+ * are already logged by their own line. `requested=` counts distinct ids,
+ * `returned=` counts result rows as OpenAlex sent them. Nothing here changes what
+ * {@link fetchOpenAlexWorksByIds} returns, throws or what callers cache. */
+class ByIdsTally {
+  private readonly requested = new Set<string>();
+  private readonly returned = new Set<string>();
+  private returnedCount = 0;
+
+  add(chunk: readonly string[], works: readonly Record<string, unknown>[]): void {
+    for (const id of chunk) this.requested.add(id);
+    for (const work of works) {
+      this.returnedCount += 1;
+      const sid = openalexShortId(work.id);
+      if (sid) this.returned.add(sid);
+    }
+  }
+
+  log(deps: OpenAlexDeps): void {
+    const missing = [...this.requested].filter((id) => !this.returned.has(id));
+    const unrequested = [...this.returned].filter((id) => !this.requested.has(id));
+    if (missing.length === 0 && unrequested.length === 0) return;
+    deps.logger?.warn(
+      `openalex by-ids missing: requested=${this.requested.size} returned=${this.returnedCount} ` +
+        `missing=${missing.length} unrequested=${unrequested.length} ` +
+        `ids=${idList(missing)} unrequested_ids=${idList(unrequested)}`,
+    );
+  }
+}
+
 /** Batch-fetch OpenAlex Works by short ID via `filter=openalex:W1|W2`.
  * Returns S2-shape paper dicts. Failed pages are dropped (graceful
  * degrade) unless ANY chunk fails, in which case this throws
@@ -319,6 +362,7 @@ export async function fetchOpenAlexWorksByIds(
   const results: ThemePaper[] = [];
   let chunks = 0;
   let failedChunks = 0;
+  const tally = new ByIdsTally();
   for (const { url, params, ids: chunk } of worksByIdsGets(cleaned)) {
     chunks += 1;
     const resp = (await get(url, params, deps)) as HttpResponseLike | null;
@@ -353,7 +397,9 @@ export async function fetchOpenAlexWorksByIds(
       const paper = workToPaperDict(work as Record<string, unknown>);
       if (paper !== null) results.push(paper);
     }
+    tally.add(chunk, works as Record<string, unknown>[]);
   }
+  tally.log(deps);
   if (failedChunks > 0) {
     throw new OpenAlexTransientError(
       `openalex batch fetch lost ${failedChunks}/${chunks} chunk(s) (${cleaned.length} id(s) requested, ${results.length} resolved)`,
