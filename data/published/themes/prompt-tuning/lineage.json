@@ -16,7 +16,7 @@
         "Hannaneh Hajishirzi"
       ],
       "kinds": [],
-      "citation_count": 1035,
+      "citation_count": 1041,
       "github_stars": 0,
       "tldr": "Fine-tuning pretrained contextual word embedding models to supervised downstream tasks has become commonplace in natural language…",
       "short_abstract": "Fine-tuning pretrained contextual word embedding models to supervised downstream tasks has become commonplace in natural language processing. This process, however, is often brittle: even with the same hyperparameter values, distinct random seeds can lead to substantially different results. To better understand this phenomenon, we experiment with four datasets from the GLUE benchmark, fine-tuning BERT hundreds of times on each while varying only the random seeds. We find substantial performance increases compared to previously reported results, and we quantify how the performance of the best-found model varies as a function of the number of fine-tuning trials. Further, we examine two factors influenced by the choice of random seed: weight initialization and training data order. We find that both contribute comparably to the variance of out-of-sample performance, and that some weight initializations perform well across all tasks explored. On small datasets, we observe that many…",
@@ -45,7 +45,7 @@
         "Kyle McDonell"
       ],
       "kinds": [],
-      "citation_count": 1924,
+      "citation_count": 1937,
       "github_stars": 0,
       "tldr": "Prevailing methods for mapping large generative language models to supervised tasks may fail to sufficiently probe models’ novel…",
       "short_abstract": "Prevailing methods for mapping large generative language models to supervised tasks may fail to sufficiently probe models’ novel capabilities. Using GPT-3 as a case study, we show that 0-shot prompts can significantly outperform few-shot prompts. We suggest that the function of few-shot examples in these cases is better described as locating an already learned task rather than meta-learning. This analysis motivates rethinking the role of prompts in controlling and evaluating powerful language models. We discuss methods of prompt programming, emphasizing the usefulness of considering prompts through the lens of natural language. We explore techniques for exploiting the capacity of narratives and cultural anchors to encode nuanced intentions and techniques for encouraging deconstruction of a problem into components before producing a verdict. Informed by this more encompassing theory of prompt programming, we also introduce the idea of a metaprompt that seeds the model to generate its…",
@@ -107,7 +107,7 @@
         "Yujie Qian"
       ],
       "kinds": [],
-      "citation_count": 1788,
+      "citation_count": 1789,
       "github_stars": 940,
       "tldr": "Prompting a pretrained language model with natural language patterns has been proved effective for natural language understanding (NLU).…",
       "short_abstract": "Prompting a pretrained language model with natural language patterns has been proved effective for natural language understanding (NLU). However, our preliminary study reveals that manual discrete prompts often lead to unstable performance—e.g., changing a single word in the prompt might result in substantial performance drop. We propose a novel method P-Tuning that employs trainable continuous prompt embeddings in concatenation with discrete prompts. Empirically, P-Tuning not only stabilizes training by minimizing the gap between various discrete prompts, but also improves performance by a sizeable margin on a wide range of NLU tasks including LAMA and SuperGLUE. P-Tuning is generally effective for both frozen and tuned language models, under both the fully-supervised and few-shot settings.",
@@ -139,7 +139,7 @@
         "Noah Constant"
       ],
       "kinds": [],
-      "citation_count": 7311,
+      "citation_count": 7340,
       "github_stars": 169,
       "tldr": "In this work, we explore “prompt tuning,” a simple yet effective mechanism for learning “soft prompts” to condition frozen language models…",
       "short_abstract": "In this work, we explore “prompt tuning,” a simple yet effective mechanism for learning “soft prompts” to condition frozen language models to perform specific downstream tasks. Unlike the discrete text prompts used by GPT-3, soft prompts are learned through backpropagation and can be tuned to incorporate signals from any number of labeled examples. Our end-to-end learned approach outperforms GPT-3’s few-shot learning by a large margin. More remarkably, through ablations on model size using T5, we show that prompt tuning becomes more competitive with scale: as models exceed billions of parameters, our method “closes the gap” and matches the strong performance of model tuning (where all model weights are tuned). This finding is especially relevant because large models are costly to share and serve and the ability to reuse one frozen model for multiple downstream tasks can ease this burden. Our method can be seen as a simplification of the recently proposed “prefix tuning” of Li and…",
@@ -173,7 +173,7 @@
         "Pontus Stenetorp"
       ],
       "kinds": [],
-      "citation_count": 2022,
+      "citation_count": 2036,
       "github_stars": 0,
       "tldr": "When primed with only a handful of training samples, very large, pretrained language models such as GPT-3 have shown competitive results…",
       "short_abstract": "When primed with only a handful of training samples, very large, pretrained language models such as GPT-3 have shown competitive results when compared to fully-supervised, fine-tuned, large, pretrained language models. We demonstrate that the order in which the samples are provided can make the difference between near state-of-the-art and random guess performance: essentially some permutations are “fantastic” and some not. We analyse this phenomenon in detail, establishing that: it is present across model sizes (even for the largest current models), it is not related to a specific subset of samples, and that a given good permutation for one model is not transferable to another. While one could use a development set to determine which permutations are performant, this would deviate from the true few-shot setting as it requires additional annotated data. Instead, we use the generative nature of language models to construct an artificial development set and based on entropy statistics…",
@@ -234,7 +234,7 @@
         "Sameer Singh"
       ],
       "kinds": [],
-      "citation_count": 275,
+      "citation_count": 277,
       "github_stars": 0,
       "tldr": "Prompting language models (LMs) with training examples and task descriptions has been seen as critical to recent successes in few-shot…",
       "short_abstract": "Prompting language models (LMs) with training examples and task descriptions has been seen as critical to recent successes in few-shot learning. In this work, we show that finetuning LMs in the few-shot setting can considerably reduce the need for prompt engineering. In fact, one can use null prompts, prompts that contain neither task-specific templates nor training examples, and achieve competitive accuracy to manually-tuned prompts across a wide range of tasks. While finetuning LMs does introduce new parameters for each downstream task, we show that this memory overhead can be substantially reduced: finetuning only the bias terms can achieve comparable or better accuracy than standard finetuning while only updating 0.1% of the parameters. All in all, we recommend finetuning LMs for few-shot learning as it is more accurate, robust to different prompts, and can be made nearly as efficient as using frozen LMs.",
@@ -264,7 +264,7 @@
         "Danqi Chen"
       ],
       "kinds": [],
-      "citation_count": 2670,
+      "citation_count": 2674,
       "github_stars": 0,
       "tldr": "The recent GPT-3 model (Brown et al., 2020) achieves remarkable few-shot performance solely by leveraging a natural-language prompt and a…",
       "short_abstract": "The recent GPT-3 model (Brown et al., 2020) achieves remarkable few-shot performance solely by leveraging a natural-language prompt and a few task demonstrations as input context. Inspired by their findings, we study few-shot learning in a more practical scenario, where we use smaller language models for which fine-tuning is computationally efficient. We present LM-BFF—better few-shot fine-tuning of language models—a suite of simple and complementary techniques for fine-tuning language models on a small number of annotated examples. Our approach includes (1) prompt-based fine-tuning together with a novel pipeline for automating prompt generation; and (2) a refined strategy for dynamically and selectively incorporating demonstrations into each context. Finally, we present a systematic evaluation for analyzing few-shot performance on a range of NLP tasks, including classification and regression. Our experiments demonstrate that our methods combine to dramatically outperform standard…",
@@ -293,7 +293,7 @@
         "Percy Liang"
       ],
       "kinds": [],
-      "citation_count": 7102,
+      "citation_count": 7135,
       "github_stars": 960,
       "tldr": "Fine-tuning is the de facto way of leveraging large pretrained language models for downstream tasks. However, fine-tuning modifies all the…",
       "short_abstract": "Fine-tuning is the de facto way of leveraging large pretrained language models for downstream tasks. However, fine-tuning modifies all the language model parameters and therefore necessitates storing a full copy for each task. In this paper, we propose prefix-tuning, a lightweight alternative to fine-tuning for natural language generation tasks, which keeps language model parameters frozen and instead optimizes a sequence of continuous task-specific vectors, which we call the prefix. Prefix-tuning draws inspiration from prompting for language models, allowing subsequent tokens to attend to this prefix as if it were “virtual tokens”. We apply prefix-tuning to GPT-2 for table-to-text generation and to BART for summarization. We show that by learning only 0.1% of the parameters, prefix-tuning obtains comparable performance in the full data setting, outperforms fine-tuning in low-data settings, and extrapolates better to examples with topics that are unseen during training.",
@@ -358,7 +358,7 @@
         "Hiroaki Hayashi"
       ],
       "kinds": [],
-      "citation_count": 8523,
+      "citation_count": 8558,
       "github_stars": 0,
       "tldr": "This article surveys and organizes research works in a new paradigm in natural language processing, which we dub “prompt-based learning.”…",
       "short_abstract": "This article surveys and organizes research works in a new paradigm in natural language processing, which we dub “prompt-based learning.” Unlike traditional supervised learning, which trains a model to take in an input x and predict an output y as P (y|x), prompt-based learning is based on language models that model the probability of text directly. To use these models to perform prediction tasks, the original input x is modified using a template into a textual string prompt x′ that has some unfilled slots, and then the language model is used to probabilistically fill the unfilled information to obtain a final string x̂, from which the final output y can be derived. This framework is powerful and attractive for a number of reasons: It allows the language model to be pre-trained on massive amounts of raw text, and by defining a new prompting function the model is able to perform few-shot or even zero-shot learning, adapting to new scenarios with few or no labeled data. In this…",
@@ -390,7 +390,7 @@
         "Luke Zettlemoyer"
       ],
       "kinds": [],
-      "citation_count": 280,
+      "citation_count": 281,
       "github_stars": 130,
       "tldr": "We introduce a noisy channel approach for language model prompting in few-shot text classification. Instead of computing the likelihood of…",
       "short_abstract": "We introduce a noisy channel approach for language model prompting in few-shot text classification. Instead of computing the likelihood of the label given the input (referred as direct models), channel models compute the conditional probability of the input given the label, and are thereby required to explain every word in the input. We use channel models for recently proposed few-shot learning methods with no or very limited updates to the language model parameters, via either in-context demonstration or prompt tuning. Our experiments show that, for both methods, channel models significantly outperform their direct counterparts, which we attribute to their stability, i.e., lower variance and higher worst-case accuracy. We also present extensive ablations that provide recommendations for when to use channel prompt tuning instead of other competitive models (e.g., direct head tuning): channel prompt tuning is preferred when the number of training examples is small, labels in the…",
@@ -423,7 +423,7 @@
         "Yunzhi Yao"
       ],
       "kinds": [],
-      "citation_count": 629,
+      "citation_count": 631,
       "github_stars": 0,
       "tldr": "Recently, prompt-tuning has achieved promising results for specific few-shot classification tasks. The core idea of prompt-tuning is to…",
       "short_abstract": "Recently, prompt-tuning has achieved promising results for specific few-shot classification tasks. The core idea of prompt-tuning is to insert text pieces (i.e., templates) into the input and transform a classification task into a masked language modeling problem. However, for relation extraction, determining an appropriate prompt template requires domain expertise, and it is cumbersome and time-consuming to obtain a suitable label word. Furthermore, there exists abundant semantic and prior knowledge among the relation labels that cannot be ignored. To this end, we focus on incorporating knowledge among relation labels into prompt-tuning for relation extraction and propose a Knowledge-aware Prompt-tuning approach with synergistic optimization (KnowPrompt). Specifically, we inject latent knowledge contained in relation labels into prompt construction with learnable virtual type words and answer words. Then, we synergistically optimize their representation with structured constraints.…",
@@ -456,7 +456,7 @@
         "Zhen Bi"
       ],
       "kinds": [],
-      "citation_count": 231,
+      "citation_count": 232,
       "github_stars": 131,
       "tldr": "Large-scale pre-trained language models have contributed significantly to natural language processing by demonstrating remarkable…",
       "short_abstract": "Large-scale pre-trained language models have contributed significantly to natural language processing by demonstrating remarkable abilities as few-shot learners. However, their effectiveness depends mainly on scaling the model parameters and prompt design, hindering their implementation in most real-world applications. This study proposes a novel pluggable, extensible, and efficient approach named DifferentiAble pRompT (DART), which can convert small language models into better few-shot learners without any prompt engineering. The main principle behind this approach involves reformulating potential natural language processing tasks into the task of a pre-trained language model and differentially optimizing the prompt template as well as the target label with backpropagation. Furthermore, the proposed approach can be: (i) Plugged to any pre-trained language models; (ii) Extended to widespread classification tasks. A comprehensive evaluation of standard NLP tasks demonstrates that the…",
@@ -489,7 +489,7 @@
         "Adams Wei Yu"
       ],
       "kinds": [],
-      "citation_count": 6176,
+      "citation_count": 6207,
       "github_stars": 0,
       "tldr": "This paper explores a simple method for improving the zero-shot learning abilities of language models. We show that instruction tuning --…",
       "short_abstract": "This paper explores a simple method for improving the zero-shot learning abilities of language models. We show that instruction tuning -- finetuning language models on a collection of tasks described via instructions -- substantially improves zero-shot performance on unseen tasks. We take a 137B parameter pretrained language model and instruction-tune it on over 60 NLP tasks verbalized via natural language instruction templates. We evaluate this instruction-tuned model, which we call FLAN, on unseen task types. FLAN substantially improves the performance of its unmodified counterpart and surpasses zero-shot 175B GPT-3 on 20 of 25 tasks that we evaluate. FLAN even outperforms few-shot GPT-3 by a large margin on ANLI, RTE, BoolQ, AI2-ARC, OpenbookQA, and StoryCloze. Ablation studies reveal that number of finetuning datasets, model scale, and natural language instructions are key to the success of instruction tuning.",
@@ -520,7 +520,7 @@
         "Ziwei Liu"
       ],
       "kinds": [],
-      "citation_count": 5686,
+      "citation_count": 5750,
       "github_stars": 0,
       "tldr": "",
       "arxiv_id": "2109.01134",
@@ -580,7 +580,7 @@
         "Ellie Pavlick"
       ],
       "kinds": [],
-      "citation_count": 618,
+      "citation_count": 620,
       "github_stars": 85,
       "tldr": "Recently, a boom of papers has shown extraordinary progress in zero-shot and few-shot learning with various prompt-based models. It is…",
       "short_abstract": "Recently, a boom of papers has shown extraordinary progress in zero-shot and few-shot learning with various prompt-based models. It is commonly argued that prompts help models to learn faster in the same way that humans learn faster when provided with task instructions expressed in natural language. In this study, we experiment with over 30 prompts manually written for natural language inference (NLI). We find that models can learn just as fast with many prompts that are intentionally irrelevant or even pathologically misleading as they do with instructively “good” prompts. Further, such patterns hold even for models as large as 175 billion parameters (Brown et al., 2020) as well as the recently proposed instruction-tuned models which are trained on hundreds of prompts (Sanh et al., 2021). That is, instruction-tuned models often produce good predictions with irrelevant and misleading prompts even at zero shots. In sum, notwithstanding prompt-based models’ impressive improvement, we…",
@@ -640,7 +640,7 @@
         "Lintang Sutawika"
       ],
       "kinds": [],
-      "citation_count": 2616,
+      "citation_count": 2620,
       "github_stars": 464,
       "tldr": "Large language models have recently been shown to attain reasonable zero-shot generalization on a diverse set of tasks (Brown et al.,…",
       "short_abstract": "Large language models have recently been shown to attain reasonable zero-shot generalization on a diverse set of tasks (Brown et al., 2020). It has been hypothesized that this is a consequence of implicit multitask learning in language models' pretraining (Radford et al., 2019). Can zero-shot generalization instead be directly induced by explicit multitask learning? To test this question at scale, we develop a system for easily mapping any natural language tasks into a human-readable prompted form. We convert a large set of supervised datasets, each with multiple prompts with diverse wording. These prompted datasets allow for benchmarking the ability of a model to perform completely held-out tasks. We fine-tune a pretrained encoder-decoder model (Raffel et al., 2020; Lester et al., 2021) on this multitask mixture covering a wide variety of tasks. The model attains strong zero-shot performance on several standard datasets, often outperforming models up to 16x its size. Further, our…",
@@ -668,7 +668,7 @@
       "authors": [
         "Xiao Liu",
         "Kaixuan Ji",
-        "Fu, Yicheng",
+        "Yicheng Fu",
         "Weng Lam Tam",
         "Zhengxiao Du"
       ],
@@ -707,7 +707,7 @@
         "Daniel M. Cer"
       ],
       "kinds": [],
-      "citation_count": 414,
+      "citation_count": 415,
       "github_stars": 0,
       "tldr": "There has been growing interest in parameter-efficient methods to apply pre-trained language models to downstream tasks. Building on the…",
       "short_abstract": "There has been growing interest in parameter-efficient methods to apply pre-trained language models to downstream tasks. Building on the Prompt Tuning approach of Lester et al. (2021), which learns task-specific soft prompts to condition a frozen pre-trained model to perform different tasks, we propose a novel prompt-based transfer learning approach called SPoT: Soft Prompt Transfer. SPoT first learns a prompt on one or more source tasks and then uses it to initialize the prompt for a target task. We show that SPoT significantly boosts the performance of Prompt Tuning across many tasks. More remarkably, across all model sizes, SPoT matches or outperforms standard Model Tuning (which fine-tunes all model parameters) on the SuperGLUE benchmark, while using up to 27,000× fewer task-specific parameters. To understand where SPoT is most effective, we conduct a large-scale study on task transferability with 26 NLP tasks in 160 combinations, and demonstrate that many tasks can benefit each…",
@@ -770,7 +770,7 @@
         "Serge Belongie"
       ],
       "kinds": [],
-      "citation_count": 3795,
+      "citation_count": 3823,
       "github_stars": 1246,
       "tldr": "",
       "arxiv_id": "2203.12119",
@@ -835,7 +835,7 @@
         "Nathan Scales"
       ],
       "kinds": [],
-      "citation_count": 2945,
+      "citation_count": 2957,
       "github_stars": 0,
       "tldr": "Chain-of-thought prompting has demonstrated remarkable performance on various natural language reasoning tasks. However, it tends to…",
       "short_abstract": "Chain-of-thought prompting has demonstrated remarkable performance on various natural language reasoning tasks. However, it tends to perform poorly on tasks which requires solving problems harder than the exemplars shown in the prompts. To overcome this challenge of easy-to-hard generalization, we propose a novel prompting strategy, least-to-most prompting. The key idea in this strategy is to break down a complex problem into a series of simpler subproblems and then solve them in sequence. Solving each subproblem is facilitated by the answers to previously solved subproblems. Our experimental results on tasks related to symbolic manipulation, compositional generalization, and math reasoning reveal that least-to-most prompting is capable of generalizing to more difficult problems than those seen in the prompts. A notable finding is that when the GPT-3 code-davinci-002 model is used with least-to-most prompting, it can solve the compositional generalization benchmark SCAN in any split…",
@@ -866,7 +866,7 @@
         "Ziwei Liu"
       ],
       "kinds": [],
-      "citation_count": 211,
+      "citation_count": 213,
       "github_stars": 0,
       "tldr": "The size of vision models has grown exponentially over the last few years, especially after the emergence of Vision Transformer. This has…",
       "short_abstract": "The size of vision models has grown exponentially over the last few years, especially after the emergence of Vision Transformer. This has motivated the development of parameter-efficient tuning methods, such as learning adapter layers or visual prompt tokens, which allow a tiny portion of model parameters to be trained whereas the vast majority obtained from pre-training are frozen. However, designing a proper tuning method is non-trivial: one might need to try out a lengthy list of design choices, not to mention that each downstream dataset often requires custom designs. In this paper, we view the existing parameter-efficient tuning methods as \"prompt modules\" and propose Neural prOmpt seArcH (NOAH), a novel approach that learns, for large vision models, the optimal design of prompt modules through a neural architecture search algorithm, specifically for each downstream dataset. By conducting extensive experiments on over 20 vision datasets, we demonstrate that NOAH (i) is superior…",
@@ -897,7 +897,7 @@
         "Phillip Isola"
       ],
       "kinds": [],
-      "citation_count": 659,
+      "citation_count": 662,
       "github_stars": 292,
       "tldr": "We investigate the efficacy of visual prompting to adapt large-scale models in vision. Following the recent approach from prompt tuning…",
       "short_abstract": "We investigate the efficacy of visual prompting to adapt large-scale models in vision. Following the recent approach from prompt tuning and adversarial reprogramming, we learn a single image perturbation such that a frozen model prompted with this perturbation performs a new task. Through comprehensive experiments, we demonstrate that visual prompting is particularly effective for CLIP and robust to distribution shift, achieving performance competitive with standard linear probes. We further analyze properties of the downstream dataset, prompt design, and output transformation in regard to adaptation performance. The surprising effectiveness of visual prompting provides a new perspective on adapting pre-trained models in vision. Code is available at http://hjbahng.github.io/visual_prompting .",
@@ -930,7 +930,7 @@
         "Zhengxiao Du"
       ],
       "kinds": [],
-      "citation_count": 1509,
+      "citation_count": 1517,
       "github_stars": 0,
       "tldr": "",
       "doi": "10.18653/v1/2022.acl-short.8",
@@ -989,7 +989,7 @@
         "Yongming Rao"
       ],
       "kinds": [],
-      "citation_count": 334,
+      "citation_count": 335,
       "github_stars": 179,
       "tldr": "With the increasing attention to large vision-language models such as CLIP, there has been a significant amount of effort dedicated to…",
       "short_abstract": "With the increasing attention to large vision-language models such as CLIP, there has been a significant amount of effort dedicated to building efficient prompts. Unlike conventional methods of only learning one single prompt, we propose to learn multiple comprehensive prompts to describe diverse characteristics of categories such as intrinsic attributes or extrinsic contexts. However, directly matching each prompt to the same visual feature is problematic, as it pushes the prompts to converge to one point. To solve this problem, we propose to apply optimal transport to match the vision and text modalities. Specifically, we first model images and the categories with visual and textual feature sets. Then, we apply a two-stage optimization strategy to learn the prompts. In the inner loop, we optimize the optimal transport distance to align visual features and prompts by the Sinkhorn algorithm, while in the outer loop, we learn the prompts by this distance from the supervised data.…",
@@ -1087,7 +1087,7 @@
         "Maosong Sun"
       ],
       "kinds": [],
-      "citation_count": 677,
+      "citation_count": 678,
       "github_stars": 0,
       "tldr": "Recently, prompt tuning has been widely applied to stimulate the rich knowledge in pre-trained language models (PLMs) to serve NLP tasks.…",
       "short_abstract": "Recently, prompt tuning has been widely applied to stimulate the rich knowledge in pre-trained language models (PLMs) to serve NLP tasks. Although prompt tuning has achieved promising results on some few-class classification tasks, such as sentiment classification and natural language inference, manually designing prompts is cumbersome. Meanwhile, generating prompts automatically is also difficult and time-consuming. Therefore, obtaining effective prompts for complex many-class classification tasks still remains a challenge. In this paper, we propose to encode the prior knowledge of a classification task into rules, then design sub-prompts according to the rules, and finally combine the sub-prompts to handle the task. We name this Prompt Tuning method with Rules “PTR”. Compared with existing prompt-based methods, PTR achieves a good trade-off between effectiveness and efficiency in building prompts. We conduct experiments on three many-class classification tasks, including relation…",
@@ -1120,7 +1120,7 @@
         "Ruoxi Sun"
       ],
       "kinds": [],
-      "citation_count": 1899,
+      "citation_count": 1924,
       "github_stars": 0,
       "tldr": "The mainstream paradigm behind continual learning has been to adapt the model parameters to non-stationary data distributions, where…",
       "short_abstract": "The mainstream paradigm behind continual learning has been to adapt the model parameters to non-stationary data distributions, where catastrophic forgetting is the central challenge. Typical methods rely on a rehearsal buffer or known task identity at test time to retrieve learned knowl-edge and address forgetting, while this work presents a new paradigm for continual learning that aims to train a more succinct memory system without accessing task identity at test time. Our method learns to dynamically prompt (L2P) a pre-trained model to learn tasks sequen-tially under different task transitions. In our proposed framework, prompts are small learnable parameters, which are maintained in a memory space. The objective is to optimize prompts to instruct the model prediction and ex-plicitly manage task-invariant and task-specific knowledge while maintaining model plasticity. We conduct comprehen-sive experiments under popular image classification bench-marks with different challenging…",
@@ -1151,7 +1151,7 @@
         "Ziwei Liu"
       ],
       "kinds": [],
-      "citation_count": 3608,
+      "citation_count": 3641,
       "github_stars": 0,
       "tldr": "With the rise of powerful pre-trained vision-language models like CLIP, it becomes essential to investigate ways to adapt these models to…",
       "short_abstract": "With the rise of powerful pre-trained vision-language models like CLIP, it becomes essential to investigate ways to adapt these models to downstream datasets. A recently proposed method named Context Optimization (CoOp) introduces the concept of prompt learning—a recent trend in NLP—to the vision domain for adapting pre-trained vision-language models. Specifically, CoOp turns context words in a prompt into a set of learnable vectors and, with only a few labeled images for learning, can achieve huge improvements over intensively-tuned manual prompts. In our study we identify a critical problem of CoOp: the learned context is not generalizable to wider unseen classes within the same dataset, suggesting that CoOp overfits base classes observed during training. To address the problem, we propose Conditional Context Optimization (CoCoOp), which extends CoOp by further learning a lightweight neural network to generate for each image an input-conditional token (vector). Compared to CoOp's…",
@@ -1183,7 +1183,7 @@
         "Zonghan Yang"
       ],
       "kinds": [],
-      "citation_count": 2059,
+      "citation_count": 2070,
       "github_stars": 0,
       "tldr": "With the prevalence of pre-trained language models (PLMs) and the pre-training–fine-tuning paradigm, it has been continuously shown that…",
       "short_abstract": "With the prevalence of pre-trained language models (PLMs) and the pre-training–fine-tuning paradigm, it has been continuously shown that larger models tend to yield better performance. However, as PLMs scale up, fine-tuning and storing all the parameters is prohibitively costly and eventually becomes practically infeasible. This necessitates a new branch of research focusing on the parameter-efficient adaptation of PLMs, which optimizes a small portion of the model parameters while keeping the rest fixed, drastically cutting down computation and storage costs. In general, it demonstrates that large-scale models could be effectively stimulated by the optimization of a few parameters. Despite the various designs, here we discuss and analyse the approaches under a more consistent and accessible term ‘delta-tuning’, where ‘delta’ a mathematical notation often used to denote changes, is borrowed to refer to the portion of parameters that are ‘changed’ during training. We formally describe…",
@@ -1241,7 +1241,7 @@
         "Ali Etemad"
       ],
       "kinds": [],
-      "citation_count": 157,
+      "citation_count": 159,
       "github_stars": 86,
       "tldr": "We propose Consistency-guided Prompt learning (CoPrompt), a new fine-tuning method for vision-language models. Our approach improves the…",
       "short_abstract": "We propose Consistency-guided Prompt learning (CoPrompt), a new fine-tuning method for vision-language models. Our approach improves the generalization of large foundation models when fine-tuned on downstream tasks in a few-shot setting. The basic idea of CoPrompt is to enforce a consistency constraint in the prediction of the trainable and pre-trained models to prevent overfitting on the downstream task. Additionally, we introduce the following two components into our consistency constraint to further boost the performance: enforcing consistency on two perturbed inputs and combining two dominant paradigms of tuning, prompting and adapter. Enforcing consistency on perturbed input serves to further regularize the consistency constraint, thereby improving generalization. Moreover, the integration of adapters and prompts not only enhances performance on downstream tasks but also offers increased tuning flexibility in both input and output spaces. This facilitates more effective…",
@@ -1306,7 +1306,7 @@
         "Bailan He"
       ],
       "kinds": [],
-      "citation_count": 358,
+      "citation_count": 361,
       "github_stars": 512,
       "tldr": "Prompt engineering is a technique that involves augmenting a large pre-trained model with task-specific hints, known as prompts, to adapt…",
       "short_abstract": "Prompt engineering is a technique that involves augmenting a large pre-trained model with task-specific hints, known as prompts, to adapt the model to new tasks. Prompts can be created manually as natural language instructions or generated automatically as either natural language instructions or vector representations. Prompt engineering enables the ability to perform predictions based solely on prompts without updating model parameters, and the easier application of large pre-trained models in real-world tasks. In past years, Prompt engineering has been well-studied in natural language processing. Recently, it has also been intensively studied in vision-language modeling. However, there is currently a lack of a systematic overview of prompt engineering on pre-trained vision-language models. This paper aims to provide a comprehensive survey of cutting-edge research in prompt engineering on three types of vision-language models: multimodal-to-text generation models (e.g. Flamingo),…",
@@ -1339,7 +1339,7 @@
         "Han Wen Guo"
       ],
       "kinds": [],
-      "citation_count": 696,
+      "citation_count": 701,
       "github_stars": 0,
       "tldr": "Prompting has shown impressive success in enabling large pre-trained language models (LMs) to perform diverse NLP tasks, especially with…",
       "short_abstract": "Prompting has shown impressive success in enabling large pre-trained language models (LMs) to perform diverse NLP tasks, especially with only few downstream data. Automatically finding the optimal prompt for each task, however, is challenging. Most existing work resorts to tuning *soft* prompts (e.g., embeddings) which fall short of interpretability, reusability across LMs, and applicability when gradients are not accessible. *Discrete* prompts, on the other hand, are difficult to optimize, and are often created by “enumeration (e.g., paraphrasing)-then-selection” heuristics that do not explore the prompt space systematically. This paper proposes RLPrompt, an efficient discrete prompt optimization approach with reinforcement learning (RL). RLPrompt formulates a parameter-efficient policy network that generates the optimized discrete prompt after training with reward. To harness the complex and stochastic reward signals from the large LM environment, we incorporate effective reward…",
@@ -1396,7 +1396,7 @@
         "Changsheng Xu"
       ],
       "kinds": [],
-      "citation_count": 626,
+      "citation_count": 631,
       "github_stars": 0,
       "tldr": "Prompt tuning is an effective way to adapt the pretrained visual-language model (VLM) to the downstream task using task-related textual…",
       "short_abstract": "Prompt tuning is an effective way to adapt the pretrained visual-language model (VLM) to the downstream task using task-related textual tokens. Representative CoOp-based work combines the learnable textual tokens with the class tokens to obtain specific textual knowledge. However, the specific textual knowledge is worse generalization to the unseen classes because it forgets the essential general textual knowledge having a strong generalization ability. To tackle this issue, we introduce a novel Knowledge-guided Context Optimization (KgCoOp) to enhance the generalization ability of the learnable prompt for unseen classes. The key insight of KgCoOp is that the forgetting about essential knowledge can be alleviated by reducing the discrepancy between the learnable prompt and the hand-crafted prompt. Especially, KgCoOp minimizes the discrepancy between the textual embeddings generated by learned prompts and the hand-crafted prompts. Finally, adding the KgCoOp upon the contrastive loss…",
@@ -1430,7 +1430,7 @@
         "Fahad Shahbaz Khan"
       ],
       "kinds": [],
-      "citation_count": 2007,
+      "citation_count": 2026,
       "github_stars": 828,
       "tldr": "Pre-trained vision-language (V-L) models such as CLIP have shown excellent generalization ability to downstream tasks. However, they are…",
       "short_abstract": "Pre-trained vision-language (V-L) models such as CLIP have shown excellent generalization ability to downstream tasks. However, they are sensitive to the choice of input text prompts and require careful selection of prompt templates to perform well. Inspired by the Natural Language Processing (NLP) literature, recent CLIP adaptation approaches learn prompts as the textual inputs to fine-tune CLIP for downstream tasks. We note that using prompting to adapt representations in a single branch of CLIP (language or vision) is sub-optimal since it does not allow the flexibility to dynamically adjust both representation spaces on a downstream task. In this work, we propose Multi-modal Prompt Learning (MaPLe) for both vision and language branches to improve alignment between the vision and language representations. Our design promotes strong coupling between the vision-language prompts to ensure mutual synergy and discourages learning independent uni-modal solutions. Further, we learn…",
@@ -1526,7 +1526,7 @@
         "Rongyao Fang"
       ],
       "kinds": [],
-      "citation_count": 2207,
+      "citation_count": 2232,
       "github_stars": 0,
       "tldr": "",
       "arxiv_id": "2110.04544",
@@ -1558,7 +1558,7 @@
         "Haotian Luo"
       ],
       "kinds": [],
-      "citation_count": 329,
+      "citation_count": 331,
       "github_stars": 362,
       "tldr": "Highly effective, task-specific prompts are often heavily engineered by experts to integrate detailed instructions and domain insights…",
       "short_abstract": "Highly effective, task-specific prompts are often heavily engineered by experts to integrate detailed instructions and domain insights based on a deep understanding of both instincts of large language models (LLMs) and the intricacies of the target task. However, automating the generation of such expert-level prompts remains elusive. Existing prompt optimization methods tend to overlook the depth of domain knowledge and struggle to efficiently explore the vast space of expert-level prompts. Addressing this, we present PromptAgent, an optimization method that autonomously crafts prompts equivalent in quality to those handcrafted by experts. At its core, PromptAgent views prompt optimization as a strategic planning problem and employs a principled planning algorithm, rooted in Monte Carlo tree search, to strategically navigate the expert-level prompt space. Inspired by human-like trial-and-error exploration, PromptAgent induces precise expert-level insights and in-depth instructions by…",
@@ -1621,7 +1621,7 @@
         "Ming–Hsuan Yang"
       ],
       "kinds": [],
-      "citation_count": 619,
+      "citation_count": 624,
       "github_stars": 292,
       "tldr": "Prompt learning has emerged as an efficient alternative for fine-tuning foundational models, such as CLIP, for various downstream tasks.…",
       "short_abstract": "Prompt learning has emerged as an efficient alternative for fine-tuning foundational models, such as CLIP, for various downstream tasks. Conventionally trained using the task-specific objective, i.e., cross-entropy loss, prompts tend to overfit downstream data distributions and find it challenging to capture task-agnostic general features from the frozen CLIP. This leads to the loss of the model’s original generalization capability. To address this issue, our work introduces a self-regularization framework for prompting called PromptSRC (Prompting with Self-regulating Constraints). PromptSRC guides the prompts to optimize for both task-specific and task-agnostic general representations using a three-pronged approach by: (a) regulating prompted representations via mutual agreement maximization with the frozen model, (b) regulating with self-ensemble of prompts over the training trajectory to encode their complementary strengths, and (c) regulating with textual diversity to mitigate…",
@@ -1687,7 +1687,7 @@
         "Hanwang Zhang"
       ],
       "kinds": [],
-      "citation_count": 662,
+      "citation_count": 664,
       "github_stars": 173,
       "tldr": "Thanks to the large pre-trained vision-language models (VLMs) like CLIP [37], we can craft a zero-shot classifier by discrete prompt…",
       "short_abstract": "Thanks to the large pre-trained vision-language models (VLMs) like CLIP [37], we can craft a zero-shot classifier by discrete prompt design, e.g., the confidence score of an image being \"[CLASS]\" can be obtained by using the VLM provided similarity between the image and the prompt sentence \"a photo of a [CLASS]\". Furthermore, prompting shows great potential for fast adaptation of VLMs to downstream tasks if we fine-tune the soft prompts with few samples. However, we find a common failure that improper fine-tuning or learning with extremely few-shot samples may even under-perform the zero-shot prediction. Existing methods still address this problem by using traditional anti-overfitting techniques such as early stopping and data augmentation, which lack a principled solution specific to prompting. In this paper, we present Prompt-aligned Gradient, dubbed ProGrad to prevent prompt tuning from forgetting the general knowledge learned from VLMs. In particular, ProGrad only updates the…",
@@ -1752,7 +1752,7 @@
         "Tat‐Seng Chua"
       ],
       "kinds": [],
-      "citation_count": 332,
+      "citation_count": 333,
       "github_stars": 0,
       "tldr": "Vision-Language Pre-training (VLP) models have shown promising capabilities in grounding natural language in image data, facilitating a…",
       "short_abstract": "Vision-Language Pre-training (VLP) models have shown promising capabilities in grounding natural language in image data, facilitating a broad range of cross-modal tasks. However, we note that there exists a significant gap between the objective forms of model pre-training and fine-tuning, resulting in a need for large amounts of labeled data to stimulate the visual grounding capability of VLP models for downstream tasks. To address the challenge, we present Color-based Prompt Tuning (CPT), a novel paradigm for tuning VLP models, which reformulates visual grounding into a fill-in-the-blank problem with color-based co-referential markers in image and text, maximally mitigating the gap. In this way, CPT enables strong few-shot and even zero-shot visual grounding capabilities of VLP models. Comprehensive experimental results show that CPT achieves state-of-the-art performance on zero/few-shot visual grounding (e.g., 75.1 zero-shot accuracy in RefCOCO evaluation), outperforming fine-tuned…",
@@ -1784,7 +1784,7 @@
         "Yingzhen Li"
       ],
       "kinds": [],
-      "citation_count": 140,
+      "citation_count": 141,
       "github_stars": 0,
       "tldr": "In deep learning, test-time adaptation has gained attention as a method for model fine-tuning without the need for labeled data. A prime…",
       "short_abstract": "In deep learning, test-time adaptation has gained attention as a method for model fine-tuning without the need for labeled data. A prime exemplification is the recently proposed test-time prompt tuning for large-scale vision-language models such as CLIP. Unfortunately, these prompts have been mainly developed to improve accuracy, overlooking the importance of calibration, which is a crucial aspect for quantifying prediction uncertainty. However, traditional calibration methods rely on substantial amounts of labeled data, making them impractical for test-time scenarios. To this end, this paper explores calibration during test-time prompt tuning by leveraging the inherent properties of CLIP. Through a series of observations, we find that the prompt choice significantly affects the calibration in CLIP, where the prompts leading to higher text feature dispersion result in better-calibrated predictions. Introducing the Average Text Feature Dispersion (ATFD), we establish its relationship…",
@@ -1849,7 +1849,7 @@
         "Dongsheng Li"
       ],
       "kinds": [],
-      "citation_count": 91,
+      "citation_count": 92,
       "github_stars": 0,
       "tldr": "Domain Generalization (DG) aims to develop a versatile model capable of performing well on unseen target domains. Recent advancements in…",
       "short_abstract": "Domain Generalization (DG) aims to develop a versatile model capable of performing well on unseen target domains. Recent advancements in pre-trained Visual Foundation Models (VFMs), such as CLIP, show significant potential in enhancing the generalization abilities of deep models. Although there is a growing focus on VFM-based domain prompt tuning for DG, effectively learning prompts that disentangle invariant features across all domains remains a major challenge. In this paper, we propose addressing this challenge by leveraging the controllable and flexible language prompt of the VFM. Observing that the text modality of VFMs is inherently easier to disentangle, we introduce a novel text feature guided visual prompt tuning framework. This framework first automatically disentangles the text prompt using a large language model (LLM) and then learns domain-invariant visual representation guided by the disentangled text feature. Moreover, we also devise domain-specific prototype learning…",
@@ -1876,7 +1876,7 @@
         "Jingkuan Song"
       ],
       "kinds": [],
-      "citation_count": 149,
+      "citation_count": 152,
       "github_stars": 106,
       "tldr": "This work breaks through the Base-New Tradeoff (BNT) dilemma in prompt tuning, i.e., the better the tuned model generalizes to the base…",
       "short_abstract": "This work breaks through the Base-New Tradeoff (BNT) dilemma in prompt tuning, i.e., the better the tuned model generalizes to the base (or target) task, the worse it generalizes to new tasks, and vice versa. Specifically, through an in-depth analysis of the learned features of the base and new tasks, we observe that the BNT stems from a channel bias issue - the vast majority of feature channels are occupied by base-specific knowledge, leading to the collapse of task-shared knowledge important to new tasks. To address this, we propose the Decoupled Prompt Tuning (DePT) framework, which decouples base-specific knowledge from feature channels into an isolated feature space during prompt tuning, so as to maximally preserve task-shared knowl-edge in the original feature space for achieving better zero-shot generalization on new tasks. Importantly, our DePT is orthogonal to existing prompt tuning approaches, and can enhance them with negligible additional computational cost. Extensive…",
@@ -1908,7 +1908,7 @@
         "Changsheng Xu"
       ],
       "kinds": [],
-      "citation_count": 201,
+      "citation_count": 203,
       "github_stars": 0,
       "tldr": "Prompt tuning represents a valuable technique for adapting pre-trained visual-language models (VLM) to various downstream tasks. Recent…",
       "short_abstract": "Prompt tuning represents a valuable technique for adapting pre-trained visual-language models (VLM) to various downstream tasks. Recent advancements in CoOp-based methods propose a set of learnable domain-shared or image-conditional textual tokens to facilitate the generation of task-specific textual classifiers. However, those textual tokens have a limited generalization ability regarding unseen domains, as they cannot dynamically adjust to the distribution of testing classes. To tackle this issue, we present a novel Textual-based Class-aware Prompt tuning(TCP) that explicitly incorporates prior knowledge about classes to en-hance their discriminability, The critical concept of TCP in-volves leveraging Textual Knowledge Embedding (TKE) to map the high generalizability of class-level textual knowledge into class-aware textual tokens. By seamlessly inte-grating these class-aware prompts into the Text Encoder, a dynamic class-aware classifier is generated to enhance dis-criminability…",
@@ -1970,7 +1970,7 @@
         "Xinchao Wang"
       ],
       "kinds": [],
-      "citation_count": 86,
+      "citation_count": 87,
       "github_stars": 113,
       "tldr": "",
       "arxiv_id": "2409.17143",
@@ -2066,7 +2066,7 @@
         "Shijian Lu"
       ],
       "kinds": [],
-      "citation_count": 44,
+      "citation_count": 45,
       "github_stars": 0,
       "tldr": "Test-time prompt tuning, which learns prompts online with unlabelled test samples during the inference stage, has demonstrated great…",
       "short_abstract": "Test-time prompt tuning, which learns prompts online with unlabelled test samples during the inference stage, has demonstrated great potential by learning effective prompts on-the-fly without requiring any task-specific annotations. However, its performance often degrades clearly along the tuning process when the prompts are continuously updated with the test data flow, and the degradation becomes more severe when the domain of test samples changes continuously. We propose HisTPT, a Historical Test-time Prompt Tuning technique that memorizes the useful knowledge of the learnt test samples and enables robust test-time prompt tuning with the memorized knowledge. HisTPT introduces three types of knowledge banks, namely, local knowledge bank, hard-sample knowledge bank, and global knowledge bank, each of which works with different mechanisms for effective knowledge memorization and test-time prompt optimization. In addition, HisTPT features an adaptive knowledge retrieval mechanism that…",
@@ -2130,7 +2130,7 @@
         "Tenghao Huang"
       ],
       "kinds": [],
-      "citation_count": 1778,
+      "citation_count": 1789,
       "github_stars": 0,
       "tldr": "Few-shot in-context learning (ICL) enables pre-trained language models to perform a previously-unseen task without any gradient-based…",
       "short_abstract": "Few-shot in-context learning (ICL) enables pre-trained language models to perform a previously-unseen task without any gradient-based training by feeding a small number of training examples as part of the input. ICL incurs substantial computational, memory, and storage costs because it involves processing all of the training examples every time a prediction is made. Parameter-efficient fine-tuning (PEFT) (e.g. adapter modules, prompt tuning, sparse update methods, etc.) offers an alternative paradigm where a small set of parameters are trained to enable a model to perform the new task. In this paper, we rigorously compare few-shot ICL and PEFT and demonstrate that the latter offers better accuracy as well as dramatically lower computational costs. Along the way, we introduce a new PEFT method called (IA)$^3$ that scales activations by learned vectors, attaining stronger performance while only introducing a relatively tiny amount of new parameters. We also propose a simple recipe…",
@@ -2162,7 +2162,7 @@
         "Carlos Olea"
       ],
       "kinds": [],
-      "citation_count": 3497,
+      "citation_count": 3515,
       "github_stars": 0,
       "tldr": "Prompt engineering is an increasingly important skill set needed to converse effectively with large language models (LLMs), such as…",
       "short_abstract": "Prompt engineering is an increasingly important skill set needed to converse effectively with large language models (LLMs), such as ChatGPT. Prompts are instructions given to an LLM to enforce rules, automate processes, and ensure specific qualities (and quantities) of generated output. Prompts are also a form of programming that can customize the outputs and interactions with an LLM. This paper describes a catalog of prompt engineering techniques presented in pattern form that have been applied to solve common problems when conversing with LLMs. Prompt patterns are a knowledge transfer method analogous to software patterns since they provide reusable solutions to common problems faced in a particular context, i.e., output generation and interaction when working with LLMs. This paper provides the following contributions to research on prompt engineering that apply LLMs to automate software development tasks. First, it provides a framework for documenting patterns for structuring…",
@@ -2308,7 +2308,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "a540c2cbbc65c3a9c0d99b8106e61d36e3b1c9d4cded0573c26b5589891f74df"
+          "sha256": "8f1234d3f476d77cff95268915e83b7583c9ccabf1c3557eb3b56cd7502ce885"
         },
         "classification": {
           "method": "api_citation",
@@ -2448,7 +2448,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "720eaa01e8d155a09abce51136fc0f6fd72fa26909f097c9a6c424ff791ea86a"
+          "sha256": "51ba2b61a797cc93f6818bd19fdd56867b797241eda04df7c24da6d3aeab4e8c"
         },
         "classification": {
           "method": "api_citation",
@@ -2475,7 +2475,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "703070bf33914e64867aa64da2852b58208b035090d559aa532650e53cd8a7c2"
+          "sha256": "0dba5290cf21e72c0ab576721d5a69b42c53ed3ff2a68273f9d6fd046ffec852"
         },
         "classification": {
           "method": "api_citation",
@@ -2582,7 +2582,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "e39647465e3cac56053420db189d0b2720d8d79a18e002f5b5c00dc29abd4172"
+          "sha256": "19ccd2e2cbe12a0e379324c256f8cc87811ca30a2d755c2eac568702e8836ff9"
         },
         "classification": {
           "method": "api_citation",
@@ -2614,7 +2614,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "62142f8abdf679ae4db0bdceb18b6cd45d4917bf0784c542ea20b5560184f777"
+          "sha256": "dd4d4b6c7c07db9aa71e59bc7ab826f0268af517707a38258d9eac4f7623fe45"
         },
         "classification": {
           "method": "api_citation",
@@ -2646,7 +2646,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "400aa4a79fc6eb82afc4c7c6432028e8cf8d085e574ec25c68acb85f240bb651"
+          "sha256": "e67a02a5462939f3685225ac773ad6c2603824816725fc4d3c011e780ff080d0"
         },
         "classification": {
           "method": "api_citation",
@@ -2678,7 +2678,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "bf018baf2bf89c5a4618e383e127b186f76e5c8348e7540be3e9730b27c3cacb"
+          "sha256": "3ad0c12e16a241ecd481900d8203dbd0f11258bd67314bec6bcf65bda15d834d"
         },
         "classification": {
           "method": "api_citation",
@@ -2784,7 +2784,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "f1e3960610e7fd596be3c1acb77a17fa4b4c9aca072e5ad2cb23aa376a80d0c1"
+          "sha256": "01419c1e7936a459389bcb9c5c6550b8535d27bddf70add01d97b5c7ed9da44f"
         },
         "classification": {
           "method": "api_citation",
@@ -2849,7 +2849,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "fcefdef05460b8602463c15bb68541f1a95a229933768186e551acea108b7149"
+          "sha256": "ce5e302b1fe35bc24bab0c74d8a27e27da17b21e3fab3b02efc0e6a56fd3ad3a"
         },
         "classification": {
           "method": "api_citation",
@@ -3029,7 +3029,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "03bea5b1ca9763ac84639ca47b6ddcd860cae633ceed744379a1886a2a933b1a"
+          "sha256": "c7098fc1ce3afb58eda7c5b8e0647c068798f7756d067601501546f4147e62d3"
         },
         "classification": {
           "method": "api_citation",
@@ -3276,7 +3276,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "055691a98353c9f4a221321d3e294ca29e728d99d7a741c85dd17348a1b2667b"
+          "sha256": "9a137ff7f597a6bc0f4df4c47866f7cd7675c6b5a5ed9d3d0d3a8e1daba1ed0b"
         },
         "classification": {
           "method": "api_citation",
@@ -3342,7 +3342,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "e2fcd7b73228f9a55eb6fef8a0475d9d710ed213de6bc464607d12a284bd5c83"
+          "sha256": "cdb598968c1a315c9e3d22b1b00cc2db142a611a8530855217bb73109dd272b2"
         },
         "classification": {
           "method": "api_citation",
@@ -3627,7 +3627,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "8f515e5e24456f4a7c20bd06602f3b6b11f0d9697f0dc32ac417f19b3444eec8"
+          "sha256": "71d97297e88558f8e2ee2956f1db74cc4ffeacc1ffc203d8aeb17702cddf3f8d"
         },
         "classification": {
           "method": "api_citation",
@@ -3847,7 +3847,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "2a5febbffd2a2ec4a564c6580b397bc202c4fbef2dc96f9e661b9e85f759e59a"
+          "sha256": "04e3ceebde17c071cdea571a8e5c0147ec4cab790947b1109dec278157db46e3"
         },
         "classification": {
           "method": "api_citation",
@@ -4483,7 +4483,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "32518f4e601499d2434b82564d722c9cb4c2a47c47ea527cf9c80bceab3421ab"
+          "sha256": "6f1da173b2c5fd787c892b1ae74db00c0d4c410cb2ee55750ab90e04e83c85ba"
         },
         "classification": {
           "method": "api_citation",
@@ -4549,7 +4549,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "f223bea0aef5eaf31294d096722a1ffa271992d18b06ab913d1c63dfbda45322"
+          "sha256": "85d41c4ac000d17f71761f46ab95e234afa3517944f643163b4253c23328fe70"
         },
         "classification": {
           "method": "api_citation",
@@ -4614,7 +4614,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "d3110ed3eca5039ac2f9a3f1e2540ffbd77c27b0f106ee08627dc1b97979d058"
+          "sha256": "01abaebc74d707f88f81628fe9f8a66b7cad2cf4e712d1c29c2def2e926ab415"
         },
         "classification": {
           "method": "api_citation",
@@ -4685,7 +4685,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "775903ad870e6fa0c4655940b6ddafad32f517f3f35ffbf08d7835cca90fffdc"
+          "sha256": "55940ca8d903cbd07ef406b767660791d3599a6891c54b66601083bc49bb8e1c"
         },
         "classification": {
           "method": "api_citation",
@@ -4789,7 +4789,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "9efdbfc89ba8983e2c58990a990440f80012471f98a81acb7552438b55eabfde"
+          "sha256": "8ad98084fef9dfd5675ddfaa467225897dacadab3e5754e797dec7b2a2519bc5"
         },
         "classification": {
           "method": "api_citation",
@@ -4821,7 +4821,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "1f8607e32f679673c9678212100142900b8b65fba419818cb8042ca33b8db9ee"
+          "sha256": "90d3813da7f45c1d78c388cb13c0d6afe6e968c14eaff2d532ec90493d213df5"
         },
         "classification": {
           "method": "api_citation",
@@ -4889,7 +4889,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "0d5c396deb9b72cebd4d928ecafa08e691681e841d03044c475c39a0f1b7a4bd"
+          "sha256": "750870845db9d7f7ed67fc7f632693059087dc3f9cd719b5b5e6fa109cd0d8bb"
         },
         "classification": {
           "method": "api_citation",
@@ -5212,7 +5212,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "cf812a8fc190f2278d538f570db34dc47221b739cf99529ef8cf735391207f65"
+          "sha256": "e6be56b43edd665e7759b94871500094ef8961d2fa0c552059ee88051f927217"
         },
         "classification": {
           "method": "api_citation",
@@ -5244,7 +5244,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "ef9a2b8e84ac836e42990153dd58c12c1119af322576b24c70706a5332e7b102"
+          "sha256": "8a16c8a7b8d348b9fb5d74e66763abbb56c1d1fae3b413503ad544e41f9a8535"
         },
         "classification": {
           "method": "api_citation",
@@ -5349,7 +5349,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "a4429dceb34b4689c79ebcda4d44be19d02a0bf13ba38d04264e5c186c0a75dd"
+          "sha256": "56c704b40db04d33bafd45309969acadf3b199fd3f1cc62de830c8cabb072c45"
         },
         "classification": {
           "method": "api_citation",
@@ -5418,7 +5418,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "4a42fd5b5affb90530848c88719bbf524dde50689442fafb12871f1c26e02a44"
+          "sha256": "49d7ddeb25c4eb2f4b4b50ee1363e04c6f275f4c78460f0504078e65cfccc88a"
         },
         "classification": {
           "method": "api_citation",
@@ -5487,7 +5487,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "29b336dd522199539cbc59764e4a5facac0e7fec17e90ff0f1691ed600848ede"
+          "sha256": "31ea4af6e45fc5386c307a08952dc6880c72ca67c700c6955a4e6484a2a04a25"
         },
         "classification": {
           "method": "api_citation",
@@ -5519,7 +5519,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "b01177ac41132d3730835149470c8aa9cc14783d1436ece6ce6d2ae2ba28c8db"
+          "sha256": "0964274cf11c00d703aa12ef57701c576c1df6160911888b6d8f1f2317c590b8"
         },
         "classification": {
           "method": "api_citation",
@@ -5769,7 +5769,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "d45da951b44ce479b4ae87e1b6f6cc57d523253946178484e2b5583533b8a0d7"
+          "sha256": "ecf5a60b35cb14ce387cff096eaf3d3256e2ffec1fab40bca8ed3fb761e2dee6"
         },
         "classification": {
           "method": "api_citation",
@@ -5977,7 +5977,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "03467aee14e86047a71927d51287e6bd5b520d185d5229d303afac151b968b84"
+          "sha256": "17c5e36f8a86c3cd064653fc1d3b278144229d6e671ad2af31b51e0c952124d0"
         },
         "classification": {
           "method": "api_citation",
@@ -6009,7 +6009,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "6127797c58bdc834ce8747711107b11d39bb3523a2339992ac9397f669ac0442"
+          "sha256": "0cb38f82f7da30714dfe7ef3765df5744bbdf2f37493b6e5f0088ea7456c5e7d"
         },
         "classification": {
           "method": "api_citation",
@@ -6041,7 +6041,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "aca1cc6fad0c6665e93a004ab546f43b41f25ed13ad2726387cd76b79dcb433c"
+          "sha256": "e1cbdf09dcd3c7cedc90a45be3c3f7ed517a95d3c0986d325495061ddfbc0cd3"
         },
         "classification": {
           "method": "api_citation",
@@ -6337,7 +6337,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "6c2eda88b45b06715568fef738b068c5a147797d989de7fc8c3fb6fadf39c71b"
+          "sha256": "80803a8f3dab673c6121038aa6e1c5465d51df2147410e49841367e23a2cb442"
         },
         "classification": {
           "method": "api_citation",
@@ -6593,7 +6593,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "aa4ce39d530804e77d91f8549c3b44d0c764202a6511b8afce2ba46860890fb2"
+          "sha256": "3ecd645de9e06bef52da80cf908eed6806b65b7cec03b96357d954dc1d6696b9"
         },
         "classification": {
           "method": "api_citation",
@@ -6925,7 +6925,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "3956e798c25a3342bb033d40517a7ddfb48e8b11c0da4b5d1b593459de18f101"
+          "sha256": "6f1dfbb41df19a1bb5d7c6df032bc7e4f75d171aae021ea963e4c60d29f8cb52"
         },
         "classification": {
           "method": "api_citation",
@@ -6991,7 +6991,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "1794687a4a4670bb8b08ec81e746736ab68e66d810ee90a787dce6bad32d0c0f"
+          "sha256": "5c625af2549d5b12ee9fd3ef6544ccfc218c57190ef5e565490ec6355d64dedc"
         },
         "classification": {
           "method": "api_citation",
@@ -7023,7 +7023,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "6aa7b96272ae4d16047a21a06966290874d501b3f1e5722a221c6787ae3a9ec2"
+          "sha256": "c2e901e7ee98ebcfd3150a965da50b5a0bfd9c3aaef3515dbf23602fb550167d"
         },
         "classification": {
           "method": "api_citation",
@@ -7234,7 +7234,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "3bc10685ff194579f6591a700f77d8d1db662cc9217d073f02cddbff4dc8713a"
+          "sha256": "32c69e9efc4bb0f641bfd02243c0964c00e33b57c8d4d634b67d05928b87b011"
         },
         "classification": {
           "method": "api_citation",
@@ -7665,7 +7665,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "dbaa7133d2303ac36b7f13b224812f63f167ad0403d638deb97c85e787d1ba34"
+          "sha256": "56a37a9f661ba51ea5af5bddce5e2969bde990d947e324b6aa94c0ad080839db"
         },
         "classification": {
           "method": "api_citation",
@@ -8181,7 +8181,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "5b67dcd9558feae801c4f32dbc429f1a9703ac0cd8bcccfb9bbd4bfd55f1b597"
+          "sha256": "b7a1f7ea3f50ecbb3922f0ed9338873ab707a1ff06cb661b715d2b530c5b8e19"
         },
         "classification": {
           "method": "api_citation",
@@ -8246,7 +8246,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "fed9161425f0ce8fd1de0773ffce7d459da4e07bd6e8fe8c123785320da1ac25"
+          "sha256": "6a82b6b6c43f1c16f752f24d80e5f5eecdd242c5751b4c846cee16444adc63fc"
         },
         "classification": {
           "method": "api_citation",
@@ -8311,7 +8311,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "696482fe4349a39c042388f839995b5ca9d462f9884548b104d4d22f675925fe"
+          "sha256": "292409c52e96fe00056977a94205f166584fbbff9b17005193acfb338860944c"
         },
         "classification": {
           "method": "api_citation",
@@ -8486,7 +8486,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "4d807a027c2ad877951417177c19860c06ae012efbccc8bf962fc8d8c97c3f31"
+          "sha256": "bd8ac4578ad66c652b22f7105eca38eca54304a974c0e4682aab2f0ae2310df9"
         },
         "classification": {
           "method": "api_citation",
@@ -8699,7 +8699,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "947b347a8b43b98bb100cb80df4059f1b92c2b87342315fa6fdb934612fbdd08"
+          "sha256": "b938972d36e60b9489f3b9acfad019a68b41b3a79e380d5d2e30f9755c9d11a0"
         },
         "classification": {
           "method": "api_citation",
@@ -8768,7 +8768,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "d2fcc845eed1882def54ced3d4ab069833ab24b2eb4d87e75dceda07dcb47d3a"
+          "sha256": "07fb0a3155b48ae93039e0f9270ad2046fb2e21ff97de513ddcf2eca098e8479"
         },
         "classification": {
           "method": "api_citation",
@@ -8800,7 +8800,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "d6ae0ae3789bcd809c5a958d311cc16cabf096d77b0abd21e843450795f15559"
+          "sha256": "ed988889bd6ebb58ed9f63179bb3a60893b25b3e17dc5df215572a978c1f52f2"
         },
         "classification": {
           "method": "api_citation",
@@ -9089,7 +9089,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "293f7a1c87f1eda757970277a2af94c2da6b56c2761f90cb45233e047aa9170b"
+          "sha256": "ad24f26eaaf0a472c742680b05b6072448dd825087ea17b5ef595a7e6a9e5ed4"
         },
         "classification": {
           "method": "api_citation",
@@ -9121,7 +9121,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "0b574393405e7fe6db953bbb1d7fa5603090083785972c9df83c3ed0aa9607b5"
+          "sha256": "67a2117161c9a1292565580b8c3ccd288b53bd3469eee0d5ee36bf0d4340c126"
         },
         "classification": {
           "method": "api_citation",
@@ -9148,7 +9148,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "702f7d980171b0def5ad9e7a7bc9826676610a205b8cccd2e537244a323478fe"
+          "sha256": "3c9eb7730c94da85141e03fb95ce3319a072dc19dce8d983a1609d451bf7d76f"
         },
         "classification": {
           "method": "api_citation",
@@ -9175,7 +9175,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "28a8f872b347dc05dda5fac21f959f527cb0149dfeca471951e6dd6803d88f5e"
+          "sha256": "da1aac6642ac1ba1b43b7a6b3fca95395192a27d832c08d1724e41f4f07c575b"
         },
         "classification": {
           "method": "api_citation",
@@ -9207,7 +9207,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "ec89b91a44682b0f6b557ba537d70ae136842992087824ebd947556417671be2"
+          "sha256": "1d53afef301d482d547cead751ac849e1422cf6e0e4f5a4203ac8206d39e4a67"
         },
         "classification": {
           "method": "api_citation",
@@ -9274,7 +9274,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "54df173ccfe0adb9f8a693e36703cf58fd71361087cf60daa5a8901260cc2e3a"
+          "sha256": "2b8c743ec700548cb33760efce1d49bdbace1027e6729351f302a1986529d261"
         },
         "classification": {
           "method": "api_citation",
@@ -9584,7 +9584,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "c1be8b94b0737f59b0574f712e399672571a2256d531bb47a441630bf9e74ecd"
+          "sha256": "363c1a01c3122a86e740223cd8a03178f6b5997fb9e7de1f79d76b6074d261d1"
         },
         "classification": {
           "method": "api_citation",
@@ -9727,7 +9727,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "6ebb89f351122ff4307142a6c716f8035e484fc156b3c2441cd7d667ec96e3c8"
+          "sha256": "9a45a836496faa244a6eded66329a23a8f0a4f360e20f0168be1cdf8017b9ec2"
         },
         "classification": {
           "method": "api_citation",
@@ -9829,7 +9829,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "8861912a70f48bfdcb9c11567aae7b1745afe1d0f08a09993476261f014708e6"
+          "sha256": "bf2a2aa776552252377f99d568fca214c1ebffb5c2a618da8d735399ae937d4d"
         },
         "classification": {
           "method": "api_citation",
@@ -9856,7 +9856,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "2150d3ebc7a389d44bea488c3afac29d5aab0170542ab9d3b2e64bc40e6d0f5f"
+          "sha256": "2aeaa0603f38a1dcecd591f8f5b8227fc0bd00865cc673fcb220d689ef54a95e"
         },
         "classification": {
           "method": "api_citation",
@@ -9883,7 +9883,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "b7e76b2f1199d56f514ae302166d71c2fe6dfa14b58f0a88c44db1efd9630394"
+          "sha256": "52a237667e33e4cb4dbd2f1dabccef4268f7f37808dcf995a170697ef44ab605"
         },
         "classification": {
           "method": "api_citation",
@@ -9910,7 +9910,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "2ccc5bdabf3e0a2dcee4410fffdf033a0aff17d91d10940f229fc23b54088b53"
+          "sha256": "856e305dc80efae145023baeab8cb9ed84768b29b3b921732f159abc79b5c771"
         },
         "classification": {
           "method": "api_citation",
@@ -9976,7 +9976,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "a8de4930827afd0c5e5d7d6fdf6b893d378a98ddb940e446dafd2467fc2c59ef"
+          "sha256": "573cc05f050e42b871a102b1656c8d9353d2a1387af0c04aad965a10241c1eeb"
         },
         "classification": {
           "method": "api_citation",
@@ -10003,7 +10003,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "c366c69d2c33b62c1426b99933b91df6e33fbe4f8f9bdaa17906af83d14ff778"
+          "sha256": "6ab836bb159b48ae56fc92ed49451eb8fb03b33bba915c6dacc0e1768600a721"
         },
         "classification": {
           "method": "api_citation",
@@ -10140,7 +10140,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "dc7a6b051da9fb894bb56b804c210c4241620793a24377f0bfbaf9624a50388a"
+          "sha256": "e7ec5dbf0463a92769ca8eda1ba435913a9841ead30c3f59f0ae152aebad8ece"
         },
         "classification": {
           "method": "api_citation",
@@ -10209,7 +10209,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "b7e4e84ca5632c448fc5e17dd03656e84eb4e9a7bb788076ca519ef7eb1afae6"
+          "sha256": "cb396951f7b971200d297310eb73a704994b31f8163535289a06cf898485545b"
         },
         "classification": {
           "method": "api_citation",
@@ -10236,7 +10236,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "3bd2e8023d1eb881de3ee47e2ef8caa95f5234091a19846b4c550ffefe85750e"
+          "sha256": "7c003367af186addab9fc4d98f4e4f92b2682b2ae7a5d5fa3d574ad862a8a510"
         },
         "classification": {
           "method": "api_citation",
@@ -10308,7 +10308,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "abf25f9ec103af4d082311c3fece7861a89f21d003e89a2429a6ee909b2d075c"
+          "sha256": "b18be95ab7c8b1f960e4adb1a905cacd7e967994551d9ea8e0dcf909e86da329"
         },
         "classification": {
           "method": "api_citation",
@@ -10571,7 +10571,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "734ecfd80e6c889b72a0822aa55a57395489319d21684fb498ebee8d3bbc2b2b"
+          "sha256": "20570c4ec08ac0c0df55083e7a3da175d261968c19021a8155a551b4435b7287"
         },
         "classification": {
           "method": "api_citation",
@@ -10598,7 +10598,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "a4e4a8f326b6d5463d9b6e87c9ec1a9d62d2f7e79dc52368e8b39e5435abb8c1"
+          "sha256": "69fc7871ea378aa4b28f8e791f789de938c73a522a3ce095b0924503fed2d0b1"
         },
         "classification": {
           "method": "api_citation",
@@ -10625,7 +10625,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "99c59172c74a30ac8db6063b5a97f2fc76c7fe88d2107cb5e174aa934982a80c"
+          "sha256": "61724e83a69c244b2eb63b677f7c5416f969c420ac3b52d5eaba45e6f03bf712"
         },
         "classification": {
           "method": "api_citation",
@@ -11037,7 +11037,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "c5786bebcdf97fad3f0048ea6c1dcdf62a77ae905ede318017cce8e56e88741f"
+          "sha256": "800bcdb08b126318925b42fe62c9c77a503fa1b90db8e08a1ca1e499b687ec60"
         },
         "classification": {
           "method": "api_citation",
@@ -11103,7 +11103,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "b4a1ea2fef8a3f9734663d4c8edb12e26364f04cbcb75be3c21d8120f8be82c2"
+          "sha256": "311eb237b6ba8de196ba10a65e8222e34cf6e54f77b4e87b9294cbaaf5f3a9c5"
         },
         "classification": {
           "method": "api_citation",
@@ -11275,7 +11275,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "1828d72b746ab67a1982d538f1fde060117adb6e75c646c0c61f02cbc600091f"
+          "sha256": "90067f4d4efd872a14762a37422f1c8c41a626e2cbfa9046b8aecbf6c1e6351f"
         },
         "classification": {
           "method": "api_citation",
@@ -11307,7 +11307,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "c174b0471f9765d7c159af62cfa24e847a0bbb76dbd14726e95fd11bee414cb8"
+          "sha256": "29f0000110f41b67c93ea605333f6c4aa59ed5841dbd74f3e78f86db8b7ab0c9"
         },
         "classification": {
           "method": "api_citation",
@@ -11712,7 +11712,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "b7ede3138ff46a196627f03ba9672efe93bc4b629a7952aa62b6c434450346c6"
+          "sha256": "bdb348bc251ca7edac170c2488f1ab608741848d3b0be00331bba98429ad4955"
         },
         "classification": {
           "method": "api_citation",
@@ -11925,7 +11925,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "4937d3d1d9885d0f7e844e54d73208bc3f1389e02588d1ddab691f37c89b12e5"
+          "sha256": "598d1339c56667259e159ee0cbf6966323d0f9bd19d4eb7a1cb21c82dae2e573"
         },
         "classification": {
           "method": "api_citation",
@@ -11957,7 +11957,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "21fb74dd4ded66adb5d9fa8b62739cee6e2d77911ee9f5fea25533c7cce0e3da"
+          "sha256": "be76db9a6f9e36aaab2b02435876a8b5b17202f0c507181c4e7f8e72b87419a8"
         },
         "classification": {
           "method": "api_citation",
@@ -12361,7 +12361,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "410cf470cc06ab9717a331325c4dcea2bc35060063a4a38931cd923e32d44a9e"
+          "sha256": "d55ac1889919e7b8cd5db343255e870439633bae93d00a7f371155ace41bf47c"
         },
         "classification": {
           "method": "api_citation",
@@ -12541,7 +12541,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "95476d3c7c47a15de4b9d24bd271da77c116470f46fb4b68df410a0a4139c969"
+          "sha256": "52a24f2822602cf8ea4595e4fdd86f26215e9cd51d7017e778754cc048f52d0b"
         },
         "classification": {
           "method": "api_citation",
@@ -12568,7 +12568,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "77f8770adcb7534f16c05a4a683a9725c1161b0e5e0953e02e897c8343725597"
+          "sha256": "9988775098c96e08dcd07be209d3546ce68b47a90084f477f67f97d69a8eedbe"
         },
         "classification": {
           "method": "api_citation",
@@ -12595,7 +12595,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "f3f1381b0c49a100c15191faa56289cf5c92444bb4aa16e04633c2b223ac73fc"
+          "sha256": "ad75e2d1ce54a8fd2606faf37185797c94659b5f2b4b25505861881905480ab9"
         },
         "classification": {
           "method": "api_citation",
@@ -12851,7 +12851,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "97bfda90b271a71dbd86cd9fff42e99f51724d6a4de871cb0f66730204ec5a7c"
+          "sha256": "1e17a0f7582315206cd8bdda1ebd1c886fb8faf7f0ac4b0561818a0615376789"
         },
         "classification": {
           "method": "api_citation",
@@ -12954,7 +12954,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "e96bc8e77567e1fc26d1ddd1d1870d6fbc2009a10486ed3aff8396d607be856b"
+          "sha256": "e8836f673b64cd9bfdaa77be78669fe9c86a332737d45d8cc906a30ed8e33921"
         },
         "classification": {
           "method": "api_citation",
@@ -13345,7 +13345,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "c27c13cace1fcbf64e727d2d427fd0d6ea013730b56e9f82f1a01d5d53352681"
+          "sha256": "ac24778317f94f2bb3c3ec13baf0fc20300753e02413a193dd758d57b7a2feab"
         },
         "classification": {
           "method": "api_citation",
@@ -13601,7 +13601,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "2a0ea469ca4894acd04a16b9de2a2ff1a88ddae6b53c229ea208cf3ac50f1446"
+          "sha256": "2530743d1d1c78ada60e6a548bcc3a25530a5051b5e3ba47db2a66532ea39c30"
         },
         "classification": {
           "method": "api_citation",
@@ -13662,7 +13662,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "5db92e3aca1766f69d97de02d74c153f38ff10e9301f683eb517b4c40fc4cbbb"
+          "sha256": "75f332fc839cd84abc3ddea5e7c230caaaef3289c361103d182df22b4707c9c7"
         },
         "classification": {
           "method": "api_citation",
@@ -13767,7 +13767,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "67c676df69492e9399155d2ecbf64de6077cc75f7fbbec77d3a44d61c3d7d685"
+          "sha256": "deb2b94b9b34c7542593043f6b29eff9fb83f83350f86e81068b70e445926c3b"
         },
         "classification": {
           "method": "api_citation",
@@ -13831,7 +13831,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "e364c66486febe249c6ad43671f4349811f60f9f2f697ca6b0b12290c50d2992"
+          "sha256": "d29a63a93e9707b4a97572cc8315d29660fabcc4e875ef0a96f2ac3c0541e0ea"
         },
         "classification": {
           "method": "api_citation",
@@ -14012,7 +14012,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "5072ec0fba23b6cde1912db61173d29aad1a26775ec71a97c7579964935407f3"
+          "sha256": "7f66ab5375f8b5c61d27e8e95daa8c2a69fd57ad374184f3c4887277f5b9d6f5"
         },
         "classification": {
           "method": "api_citation",
@@ -14039,7 +14039,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "47e885653050df5902e458f0d7b718eb848aef0ec51d6a11b3182542e0384151"
+          "sha256": "36741a6f97f92bd77e69217f9f330af75b819495354714ee8274ff97b7e5723c"
         },
         "classification": {
           "method": "api_citation",
@@ -14219,7 +14219,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "c5c1be68f7aad946408442de180388bc6889c986a1e7964ca635e91e5ef04fae"
+          "sha256": "ee19b6de3a08fe0939d63542546af393188d27149f398d29844771e4205f0ae6"
         },
         "classification": {
           "method": "api_citation",
@@ -14246,7 +14246,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "e5aa0f7eca71f6bc6b727702aeef36a161bdcfcd23e33dcd9479073016916b24"
+          "sha256": "e4c36258784620619cdaecddc641a6b2a65d0a2dafeea6553acd0486507464e1"
         },
         "classification": {
           "method": "api_citation",
@@ -14278,7 +14278,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "867e90055201b9984f6d11fd678dc9734dce6c55618f4e3789d853d78b7c6526"
+          "sha256": "80afb2237845a0e1ac9d98f4e19f9c74a5ceb6d82772982fcfce295c8544d366"
         },
         "classification": {
           "method": "api_citation",
@@ -14342,7 +14342,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "c70bc0676bd14c7ceba56c658c71c58380ad1cf8a82789deb27fb514455ed138"
+          "sha256": "839f1449789ca48e11ef4d2b820754f14deb999b7a89c45e7fb5f523f6717fbe"
         },
         "classification": {
           "method": "api_citation",
@@ -14482,7 +14482,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "d082ea68e54b3d5e5178419e8f13a7638985f085d38a7a4865d19df33f76281c"
+          "sha256": "b28fb1fa7a6bd248bd486e7fe9b4bc849127c3450e1bc87f7192567dbc601c9b"
         },
         "classification": {
           "method": "api_citation",
@@ -14545,7 +14545,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "da81b151c596ff17e8f06508086f53769b6654aea1636b79771706e8058e699c"
+          "sha256": "0d27a281a3ec1d0c804d4da92cb57d9418b199e487387a6085f1c88505d7e88d"
         },
         "classification": {
           "method": "api_citation",
@@ -14606,7 +14606,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "9ffafb00bf238ff1c3fa7599a7bf43e2efa90275b643bbb6feecffad338344f2"
+          "sha256": "307173e294efcd068e7c7471c5ccdae3a2a121cded6d0f93fe913d32f56db7fc"
         },
         "classification": {
           "method": "api_citation",
@@ -14638,7 +14638,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "6cf4081d5e5df02510c8eee534684951972acb1b85fed151fcd4c2fae77d6524"
+          "sha256": "7375e0f12003acc349f60b2e232b3038fb2354d313aa97a3e3c8b447061ebfa4"
         },
         "classification": {
           "method": "api_citation",
@@ -14692,7 +14692,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "a659f9fafdf9dcda14ee9c3a78ea3cdeb64eddb612c0d54ce345417279151bc6"
+          "sha256": "a5963a8fd18d40431284096e64aa505f3f0b332e0364c7a98bc06938951fd785"
         },
         "classification": {
           "method": "api_citation",
@@ -14761,7 +14761,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "319f65a401dd560a2973092531294190fc3a846ceab61b2c9633679f91290b93"
+          "sha256": "45c218caef7ad44df508801d7c2793d56cbf932a521473bb3d7cc06c318545b2"
         },
         "classification": {
           "method": "api_citation",
@@ -14859,7 +14859,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "1af0b98673052d8f4abac8e0dd36f49a4c036297749f82e0ab93252c865624ad"
+          "sha256": "a178bdfc63ffb01dca957339cfe3ce0a6407cc64eb3a5cf57eed98011c813955"
         },
         "classification": {
           "method": "api_citation",
@@ -15071,7 +15071,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "af2b4b99e3fe0977138035e746e62a6e90ae55d03fd07fb933a6661d8b9ba9b4"
+          "sha256": "8d23daa816c8a5fff4338d8b8185cec2ef3b15a1fb0e255a5e514dfa41ebfd8c"
         },
         "classification": {
           "method": "api_citation",
@@ -15361,7 +15361,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "53ec383bf9488370a6b02d9fa992fe86c6ef9b1ffa6a69306855e8f6567c371f"
+          "sha256": "f623d30581330e02df5c8ac0f9f02374ba57cd5cfe27448c18d95d95ad9ef4f4"
         },
         "classification": {
           "method": "api_citation",
@@ -15608,7 +15608,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "9f1d183e625254fed994c8a30ba7b33c7e293a2734c344721c1c25059b8da1f9"
+          "sha256": "19263d36c0ee517ad4daa8307bbff1ee4acbf826943cd35d22d1a5e9d33da2f1"
         },
         "classification": {
           "method": "api_citation",
@@ -15716,7 +15716,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "c94b81cd4ed493c39d0092331bf09fd1240dcbf2eb451ea02f0abaea128b9da9"
+          "sha256": "d1578386c32174a74f91906f0f9c97c4200755f2bd5d36e556277e48cae4d3f0"
         },
         "classification": {
           "method": "api_citation",
@@ -15780,7 +15780,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "42fe97a85794aa4ed3dad7ba686924fa645aaf14ab2b9a2f7269e225d7648637"
+          "sha256": "1979fd463f7e48aa89c98c5a823cf25d5e6eaa3edf54e481e5686f74b4998ba6"
         },
         "classification": {
           "method": "api_citation",
@@ -15807,7 +15807,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "13f578bb25e31717ffe7895f5d30d6d9df7e9e3828b7d889413c7b698fae3289"
+          "sha256": "c8670ab3c92b7564b95dbf936e485f402e81eea2af1d4f15c962e7a05e423c94"
         },
         "classification": {
           "method": "api_citation",
@@ -15839,7 +15839,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "6d4313d8a37175719f86fd069b8b9460356a15f9feb36bc7c006a086149b4822"
+          "sha256": "35484fd0b3e105c3d8a0543545159eb54dc65d4468b91d350a9bda4ac90cfcf9"
         },
         "classification": {
           "method": "api_citation",
@@ -16060,7 +16060,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "31574956a87929c6bcb5605f2a9057e328b351d5186ee49345b19bd698d83059"
+          "sha256": "e735ba544063ea076618b8184e711b0a9b1b57b28f32017514771f342f55d166"
         },
         "classification": {
           "method": "api_citation",
@@ -16201,7 +16201,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "9d7ba8099ff1c3e6579702e30f352a6cd1a47adea5289f4ba7f7829dbee0d592"
+          "sha256": "27732fe08898468371dfbf4c7815a19bc36bf672a43225f027cb305f8827734c"
         },
         "classification": {
           "method": "api_citation",
@@ -16404,7 +16404,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "828f501ff02f857a859500141cd189c7b08bdb8543b2b5903010e07883a1cce3"
+          "sha256": "baef5cea92cd25501b8c51de3c11a32b38b0017a0403d68e0f86326d6dc8f024"
         },
         "classification": {
           "method": "api_citation",
@@ -16463,7 +16463,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "4d7665671e40e8c46e9bf31c726bab3f23fd9c20dc6eb3e1db47985ffe323bfb"
+          "sha256": "b136d0b58208b633e0617308eb80a6817b7f0cc9c32b97bc56c807dd6fc0ebf5"
         },
         "classification": {
           "method": "api_citation",
@@ -16592,7 +16592,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "cdec3bca95434ef1288f3acd87854f4575360c2705d0f8d03f5405652802a292"
+          "sha256": "27e450727cc94ff6bfca898550736e774eec2aaebedd8678142ba38484d7fa25"
         },
         "classification": {
           "method": "api_citation",
@@ -16762,7 +16762,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "51b8dc0dbf256f137cf3928218d7876a5f9fd3115d79dd40b52af7156283fee0"
+          "sha256": "1e397d709e26ebc4e83d024d07da5109f6afd33af8b0f76959d01f262e138241"
         },
         "classification": {
           "method": "api_citation",
@@ -16789,7 +16789,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "d844aa60d506bdc459757f06f9d9ce72f2619b60d728cf72a8519423f47737b5"
+          "sha256": "4c67b48e5ea927fead9a0191fcdeb1e47ca0cb3795c88a001de477cf7907ea38"
         },
         "classification": {
           "method": "api_citation",
@@ -16821,7 +16821,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "8b55fc4464fafc048d4d9163c2e50d9534456a17bd39e73fdb45ed649457bfaa"
+          "sha256": "99788e3c31acce73caf5e5214a57763dd9305eaa586b2d00e89fc7def9d9656e"
         },
         "classification": {
           "method": "api_citation",
@@ -16950,7 +16950,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "a866623b8ddee414b5cede0f99aada2ae1609b7ba1cafe3cea5269bae8735527"
+          "sha256": "a67ce5ad12bdfb8ee695b28edb960b0a0949bfbf4dc0e7940bc4f89b135f318f"
         },
         "classification": {
           "method": "api_citation",
@@ -17173,7 +17173,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "4afba441a88d720ac9b7202bc1ec1badb3da83f8bcb0f37a41e9dbb08d78338d"
+          "sha256": "85229efe0fae8962bfff7612f6c3899346b9e4ad0677a93a40eb8fb3368c66d5"
         },
         "classification": {
           "method": "api_citation",
@@ -17562,7 +17562,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "e30a34aa1689289cf80b5ce8b15a1a41579a55a33e18ad814f827b944f85213b"
+          "sha256": "88d3a102858c1b0ef889790726be4e7f81f4fd5c2558a246bceb2f3216dc850f"
         },
         "classification": {
           "method": "api_citation",
@@ -17741,7 +17741,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "ddadff12ea326b4353aac9c9b08fb12f70eee0640b0ce8536065e9bddb65dbee"
+          "sha256": "74c86b113124e38bb6f73c6a47f19747e7ec7630bd7898f63669aa62240e2040"
         },
         "classification": {
           "method": "api_citation",
@@ -17874,7 +17874,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "8d6e9c4fcfc868ae51c2978f5d93a68b76b46fb24f0b3835bffa4049ff0999f7"
+          "sha256": "ce43b974c1ad917d946a8acbe3ad8201a71c47e967bb81a1f5086a77673e7736"
         },
         "classification": {
           "method": "api_citation",
@@ -17906,7 +17906,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "499c054264838808ba148f611008dcc56b790b4f91a2ac5676e5a2792c59ffad"
+          "sha256": "02743780c19d177adcf3b7f28eb9e75e632920bd439d35784287c4f542901559"
         },
         "classification": {
           "method": "api_citation",
@@ -18039,7 +18039,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "bdfa863a8ecbfc78a7ad66007a0dd55f111bb4e61e82254e77e2fef219263270"
+          "sha256": "aac861ef0900af1f2e78ee72cce20e0cd582c7a1f74cef57f1acdf1194a25575"
         },
         "classification": {
           "method": "api_citation",
@@ -18066,7 +18066,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "00321a08332d4ff65e09025178beced478cd11ec86f57ba62ad49be11afc4150"
+          "sha256": "c3a06d0027e2e4ae264cf6baeec42583c51c99c75a1bdb2ad2044c1f59ee62d5"
         },
         "classification": {
           "method": "api_citation",
@@ -18093,7 +18093,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "f69f3f090040881fbbed69affdef95a7cd060aaecf057c2ee75d0784472074b3"
+          "sha256": "1f898f8e93c2e650f2af21c261a229583d79000d79430c3ad87dc5949cffdfab"
         },
         "classification": {
           "method": "api_citation",
@@ -18232,7 +18232,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "185259969edf68236bd4f09fe35ed82b2105fb16f00a2cddb82ce061d8f31e65"
+          "sha256": "07d403bc3b9a1078d84724224dc8f1f75bd5c5326fb80aca4f7070faeaf66b2e"
         },
         "classification": {
           "method": "api_citation",
@@ -18264,7 +18264,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "51cba619ef12971ac2767cfbdb15644f4c4c8efbc8e13cd69721a2e38dc0d26d"
+          "sha256": "12fdb15e44fd626236b30ab8a63b19e85a8a9d1d28dd73832de7a45a9cdf6df2"
         },
         "classification": {
           "method": "api_citation",
@@ -18333,7 +18333,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "bf579220eb4d6216b01f460d7a19f519596628f02fb60392c2d51fce1115905c"
+          "sha256": "e0de0451cb21add056b3ab7dd796f7c488d6ec4489f58c22e707a359eefc40f1"
         },
         "classification": {
           "method": "api_citation",
@@ -18399,7 +18399,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "22622fdcd719e1121e71a6916023d35c47c2db3f6d535716df9d0b309fd0e8be"
+          "sha256": "0f31ae40938174282dea6bd2dffb317e46c489a4a75e9a005c20c991b4abd13a"
         },
         "classification": {
           "method": "api_citation",
@@ -18529,7 +18529,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "9ae2964587821a84ce89da8d6fe3a16387fe8bb0b7d9e685f30366e2eb81b532"
+          "sha256": "5abc984cc5366ae44bce43387a5a67b684ca6caee5e6eba2a91fa4da260a4a6c"
         },
         "classification": {
           "method": "api_citation",
@@ -18773,7 +18773,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "5525945620638960f979644ea01b81a805aca08e17fd2836b90c272614861bcc"
+          "sha256": "5faf5027afb2be39b4e55a9f9647c75552afd774f87db8228a27875bb4609394"
         },
         "classification": {
           "method": "api_citation",
@@ -18873,7 +18873,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "120bf765720a997455ea80d770ed3c416646507a75406e664d36c107b6abc177"
+          "sha256": "38dbf8c8bc6c23bac187f3ea8e02502d285edcc8ffd8e32926ca4b4f9c79e373"
         },
         "classification": {
           "method": "api_citation",
@@ -18962,7 +18962,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "737159f37d33880bb0f5a2ac1580e370dd8b440bf65e6ec2f3b4d1241fb5fd6d"
+          "sha256": "4c4618908a77be0ac3352352119d76f3eb873a406c77867dfd120b30824bcc68"
         },
         "classification": {
           "method": "api_citation",
@@ -19059,7 +19059,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "365c0a4289c8c3cc61eaf9dd3bbad9c5833baf57a0c34615823243476513b1ac"
+          "sha256": "c78c8ab33af305341c9f0a69381eb766cd15fc2a61366a304d41beeb5180807b"
         },
         "classification": {
           "method": "api_citation",
@@ -19297,7 +19297,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "34f2bc4398c7ed8f543ff9778860060f084aa4e842cf61b456cd23dbab1aae42"
+          "sha256": "b657f8b5de2671b4cf25ffd7833cc67821a8e24abd28d98c319dfb14d9e25b2a"
         },
         "classification": {
           "method": "api_citation",
@@ -19338,7 +19338,7 @@
     ],
     "depth": 2,
     "since_year": 2018,
-    "generated_at": "2026-12-02T17:18:59.284000Z",
+    "generated_at": "2026-12-05T16:49:58.340000Z",
     "provenance_breakdown": {
       "s2_context_rule": 356,
       "api_citation": 136
