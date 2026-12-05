@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — OpenAlex の検索が 5 秒で打ち切られたときにログに出す（ログのみ、#618）
+
+- OpenAlex は検索を 5 秒で打ち切り、`meta.timed_out: true` 付きの 200 で途中までの結果を返す（#558 の調査 D6）。テーマの seed 検索（`discoverSeedsViaOpenalex`）と collect の検索で、このとき `openalex search timed out: query=… returned=N` を 1 行 warn する（両方とも同じ `query=` キー、クエリは 120 文字で切る）。結果はこれまでどおりそのまま使い、完全性・公開の判定・戻り値は変えない（打ち切りの頻度を測ってから扱いを決める）。
+
 ### Fixed — 版番号付きの名前（P-Tuning v2）の学会版を preprint にまとめる（#637）
 
 - 版違いの統合規則（R2-70、`versioned-title-v1`）がコロン前の名前をそのまま比べていたため、arXiv の「P-Tuning v2: …」（2021）と ACL の「P-Tuning: …」（2022）が別ノードになっていた。名前の末尾の `v<数字>` を外して比べる（数字だけの語は外さない）。版番号は落とすことだけを認め、違う版番号同士（v2 と v3）や、版番号付きの側が後の年の組（続編）はまとめない。著者の「姓, 名」は #638 の共通関数で読む。
