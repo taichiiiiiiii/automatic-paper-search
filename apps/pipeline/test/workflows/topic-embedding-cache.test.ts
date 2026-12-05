@@ -29,7 +29,15 @@ for (const file of ["regen-themes.yml", "theme-on-demand.yml"]) {
     });
 
     it("rolls the vector cache forward per run, scoped to the revision", () => {
-      expect(vectors.uses).toBe(model.uses);
+      // #643: theme-on-demand restores here and saves only new vectors at
+      // the end of the job (r643-skip-unchanged-cache-saves.test.ts).
+      if (file === "theme-on-demand.yml") {
+        expect(vectors.uses).toBe(
+          String(model.uses).replace(/^actions\/cache@/, "actions/cache/restore@"),
+        );
+      } else {
+        expect(vectors.uses).toBe(model.uses);
+      }
       expect(vectors.with.path).toBe(VECTOR_DIR);
       const prefix = `topic-embedding-vectors-${TOPIC_EMBEDDING_MODEL.revision.slice(0, 12)}-`;
       expect(vectors.with.key.startsWith(prefix)).toBe(true);

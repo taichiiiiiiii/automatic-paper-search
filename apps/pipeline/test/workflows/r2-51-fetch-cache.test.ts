@@ -21,7 +21,8 @@ describe("theme-on-demand.yml upstream fetch cache (R2-51)", () => {
     expect(idx("Restore upstream fetch cache")).toBeGreaterThan(-1);
     expect(idx("Restore upstream fetch cache")).toBeLessThan(idx("Generate theme lineage"));
     expect(idx("Save upstream fetch cache")).toBeGreaterThan(idx("Generate expanded theme"));
-    expect(save.if).toBe("always()");
+    // #643: still after a failure; skipped only when the cache is unchanged.
+    expect(String(save.if).startsWith("always() && ")).toBe(true);
     expect(String(restore.uses)).toMatch(/^actions\/cache\/restore@[0-9a-f]{40}/);
     expect(String(save.uses)).toMatch(/^actions\/cache\/save@[0-9a-f]{40}/);
   });

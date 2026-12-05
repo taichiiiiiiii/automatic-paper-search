@@ -17,6 +17,22 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 公開データ（`lineage.json` など）は変わらない。デプロイで変わる表示は 28 ノードの帰属表記（例 `Jason et al.` → `Wei et al.`、`L. et al.` → `Hamilton et al.`）と 26 ノードの BibTeX キー（例 `jason2022chainofthought` → `wei2022chainofthought`）。公開 14 テーマを旧・新のコードで再生し、版違いの統合・版の辺・S2 の著者置き換え・GitHub の owner 判定の結果が全テーマで同一であることを確認した（監査済み 4 テーマを含む）。
 - 比較キーは姓の最後の語のハイフン・ダッシュ（U+2010〜U+2013）・アポストロフィ（U+2019）を外してつなげる（`Cohen-Or`・`CohenOr` → `cohenor`、`O’Donoghue` → `odonoghue`）。分けて最後の部分だけを取ると、S2 の著者置き換え判定と要旨差し替えの著者一致で `Cohen-Or` と `CohenOr` が一致しなくなるため。比較キーはアクセントも除く（略称の版判定・S2 の著者置き換え判定では新しい挙動）。BibTeX キーは前置詞を含む（`Aäron van den Oord` → `vandenoord…`、公開 14 テーマの第 1 著者には該当なし）。
 
+### Docs — design 54 に 5 分を切るための残りの短縮と、実装しない固定費の実測（#645、#570）
+
+- 基準の run 47544092117（再依頼）で依頼→配備完了 300 秒。topic gate の準備 58〜80 秒の律速は OpenAlex ではなく S2 abstract fallback の要求の列（#626 の先読みで OpenAlex は待ちの間に取れている）と分かった。実装した 4 つ（#644 S2 abstract の一括先読み、#642 付属ファイルを公開の後に（D3 採用）、#643 保存の省略・検査の並行）の見積もりの根拠と本番で見ることを §3.8 にまとめた（合計で約 210〜245 秒の見込み）。
+- 実装しないもの: promote と fast-publish の install の共有（別 runner。役割ごとの小さい store でも 1 ジョブ約 2〜3 秒）、generate の `--filter` install（store の復元は変わらず、install は 1.4〜3.6 秒）、BFS の段の OpenAlex の先読み（次のリストが前の判定で決まる）。
+
+### Changed — 変わらないキャッシュの保存を省き、fast-publish の読むだけの検査を並行にする（#643、#570）
+
+- generate ジョブの終わりの fetch cache の保存（約 2 秒）と topic-embedding vectors の保存（post、約 4 秒・36 MB）は、warm の再依頼で中身が変わらなくても毎回走り、promote の開始を遅らせていた（run 47544092117: 16:50:23→16:50:29）。復元の直後と保存の直前に、各キャッシュのファイル名と中身の sha256 をとり、同じなら保存しない。fetch cache は今までどおり失敗した run でも保存し（`always()`）、vectors は今までどおり成功のときだけ保存する（vectors は `actions/cache` から restore＋save に分けた）。指紋がどちらか欠けたら保存する側に倒れる。
+- fast-publish の公開前の読むだけの検査 5 つ（data-only 検査・seed 監査・品質監査・索引検査・web build の照合、各 0.9〜2 秒）を 1 つの step で並行に流す。各ログはまとめて出し、1 つでも落ちれば step が落ちて配備しない（PUB-44 の順の記述を更新）。
+- 見積もり: warm の再依頼で約 −5 秒（保存）と約 −4 秒（検査）。新しい分野ではキャッシュが変わるので保存は今どおり。
+
+### Docs — promote の準備を generate と重ねる案を測って評価した（#627、#570）
+
+- 実測（run 46932667500・46920731609）: promote の 112〜118 s のうち候補が来る前にできるのは runner の割り当て・checkout・setup-pnpm（pnpm store のキャッシュ復元 7.4 s を含む）で約 21 s。検証の表と web build はデータに依存する（copy-data がデータを配備物に入れる）。
+- 別ジョブの prewarm は短縮約 0 s（store のキャッシュはすでに命中で、復元は各 runner が払う）、web build を先に作ってキャッシュに入れる案は配備物にキャッシュが入るので採らない。promote を generate と同時に起動する案は約 −16〜−19 s だが、受け渡し・権限・re-run の扱いが変わり本番でしか確かめられないので、判断（D4）を `docs/design/54-fast-publish.md` §3.7 に残した。ワークフローは変えていない。
+
 ### Fixed — OpenAlex の一括取得で抜けた ID をログに出す（ログのみ、#618）
 
 - `fetchOpenAlexWorksByIds` が、200 で読めたページについて要求した ID と返った ID を突き合わせ、差があれば `openalex by-ids missing: requested= returned= missing= unrequested= ids= unrequested_ids=` を 1 行 warn する（ID は各 20 件まで。例外を投げる経路では throw の前）。戻り値・例外・失敗 chunk の数え方・キャッシュは変えない。`missing` には OpenAlex で統合された work（別 ID で返る）も入るので、`unrequested` と並べて読む。

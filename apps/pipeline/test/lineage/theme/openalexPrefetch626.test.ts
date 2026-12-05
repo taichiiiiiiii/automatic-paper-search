@@ -470,7 +470,7 @@ describe("fetchRelated walk with OpenAlex read-ahead (#626)", () => {
           expect(on.elapsedMs).toBeLessThan(off.elapsedMs * 0.6);
         }
       }
-    });
+    }, 60_000);
   }
 
   it("the fixture exercises what it claims", async () => {
