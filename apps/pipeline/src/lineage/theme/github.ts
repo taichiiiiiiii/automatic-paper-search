@@ -12,6 +12,7 @@
  * per-node resolution loop is local to this module.
  */
 
+import { authorGivenInitial, authorSurnameKey } from "@paperpilot/core/author-name";
 import {
   fetchRepoStars,
   type GitHubApiDeps,
@@ -49,8 +50,10 @@ export function ownerMatchesAuthors(repoFull: string, authors: readonly unknown[
       .split(/[^a-z]+/)
       .filter(Boolean);
     if (tokens.length === 0) continue;
-    const first = tokens[0]!;
-    const last = tokens[tokens.length - 1]!;
+    // Given/family from the shared reader (#638): "Dao, Tri" is first "t",
+    // last "dao", like "Tri Dao".
+    const first = authorGivenInitial(name) || tokens[0]!;
+    const last = authorSurnameKey(name) || tokens[tokens.length - 1]!;
     if (tokens.some((t) => t.length >= 4 && owner.includes(t))) return true;
     // Short surnames ("Dao" -> "Dao-AILab") only at either end of the handle.
     if (last.length >= 3 && (owner.startsWith(last) || owner.endsWith(last))) return true;

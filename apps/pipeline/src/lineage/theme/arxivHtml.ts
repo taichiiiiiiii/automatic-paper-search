@@ -21,6 +21,7 @@
  * sentences are quoted (design 44 §5 / 47 §2.1 citation rules).
  */
 
+import { authorFamilyName } from "@paperpilot/core/author-name";
 import { normTitle } from "./s2Citations.js";
 
 /** One bibliography entry. */
@@ -319,17 +320,11 @@ export interface CitedRef {
 
 export type BibMatch = { key: string; how: "arxiv" | "doi" | "title" | "title_fuzzy" };
 
+/** Normalised surname of one author ("Dao, Tri" -> "dao", #638). */
 function surnameOf(author: unknown): string | null {
-  const name =
-    typeof author === "string"
-      ? author
-      : author &&
-          typeof author === "object" &&
-          typeof (author as { name?: unknown }).name === "string"
-        ? (author as { name: string }).name
-        : null;
-  if (!name) return null;
-  const parts = normTitle(name).split(" ").filter(Boolean);
+  const family = authorFamilyName(author);
+  if (!family) return null;
+  const parts = normTitle(family).split(" ").filter(Boolean);
   const last = parts[parts.length - 1];
   return last && last.length >= 2 ? last : null;
 }

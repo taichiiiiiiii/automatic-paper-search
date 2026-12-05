@@ -9,6 +9,8 @@
  * terms its abstract is shown.
  */
 
+import { authorFamilyName } from "../author-name/index.js";
+
 /** Native source of a catalog row (`identityFromUrl(...).source`). */
 export type CatalogSource = "arxiv" | "openreview" | "acl_anthology" | "cvf" | "conference_site";
 
@@ -147,14 +149,12 @@ export function pmlrVolumeFromUrl(url: string | null | undefined): string | null
 
 /**
  * Short author credit: "Beltagy", "Beltagy & Peters", "Beltagy et al.".
- * Uses the last whitespace-separated token of each name as the surname.
+ * The surname comes from the shared author-name reader, so "Wei, Jason"
+ * credits "Wei" (#638), and particles stay ("van den Oord").
  */
 export function authorCredit(authors: readonly string[] | null | undefined): string {
   const names = (authors ?? []).map((a) => (typeof a === "string" ? a.trim() : "")).filter(Boolean);
-  const surname = (name: string) => {
-    const parts = name.split(/\s+/);
-    return parts[parts.length - 1] ?? name;
-  };
+  const surname = (name: string) => authorFamilyName(name) || name;
   if (names.length === 0) return "";
   if (names.length === 1) return surname(names[0] as string);
   if (names.length === 2) return `${surname(names[0] as string)} & ${surname(names[1] as string)}`;

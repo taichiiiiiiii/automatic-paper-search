@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 「姓, 名」形式の著者名の姓を全箇所で同じ規則で読む（#638）
+
+- 著者名から姓を取り出す 9 関数（10 箇所）が「空白で分けた最後の語」を姓にしていたため、OpenAlex 由来の `Dao, Tri`・`Hamilton, William L.` から `tri`・`L.` を取っていた。`@paperpilot/core/author-name` に共通の読み取り（カンマがあればその前が姓、`Jr.`/`III` の接尾辞を除く（`Daumé III, Hal` の姓の側の接尾辞も）、`van der`・`de` などの小文字の前置詞は姓に含める）を置き、版違いの統合・arXiv HTML の参考文献照合・DBLP の venue 補正・S2 による著者の置き換え判定・略称の版判定・GitHub の owner 判定・カタログの要旨差し替えの著者一致・帰属表記・BibTeX キーのすべてで使う。
+- 公開データ（`lineage.json` など）は変わらない。デプロイで変わる表示は 28 ノードの帰属表記（例 `Jason et al.` → `Wei et al.`、`L. et al.` → `Hamilton et al.`）と 26 ノードの BibTeX キー（例 `jason2022chainofthought` → `wei2022chainofthought`）。公開 14 テーマを旧・新のコードで再生し、版違いの統合・版の辺・S2 の著者置き換え・GitHub の owner 判定の結果が全テーマで同一であることを確認した（監査済み 4 テーマを含む）。
+- 比較キーは姓の最後の語のハイフン・ダッシュ（U+2010〜U+2013）・アポストロフィ（U+2019）を外してつなげる（`Cohen-Or`・`CohenOr` → `cohenor`、`O’Donoghue` → `odonoghue`）。分けて最後の部分だけを取ると、S2 の著者置き換え判定と要旨差し替えの著者一致で `Cohen-Or` と `CohenOr` が一致しなくなるため。比較キーはアクセントも除く（略称の版判定・S2 の著者置き換え判定では新しい挙動）。BibTeX キーは前置詞を含む（`Aäron van den Oord` → `vandenoord…`、公開 14 テーマの第 1 著者には該当なし）。
+
 ### Docs — design 54 に 5 分を切るための残りの短縮と、実装しない固定費の実測（#645、#570）
 
 - 基準の run 47544092117（再依頼）で依頼→配備完了 300 秒。topic gate の準備 58〜80 秒の律速は OpenAlex ではなく S2 abstract fallback の要求の列（#626 の先読みで OpenAlex は待ちの間に取れている）と分かった。実装した 4 つ（#644 S2 abstract の一括先読み、#642 付属ファイルを公開の後に（D3 採用）、#643 保存の省略・検査の並行）の見積もりの根拠と本番で見ることを §3.8 にまとめた（合計で約 210〜245 秒の見込み）。
