@@ -39,6 +39,7 @@ import { abstractExcerptSourceLabel, tidyExcerpt } from "../../lib/lineage/evide
 import { computeMainPath } from "../../lib/lineage/main-path";
 import { priorDerivative, shortestLineagePath } from "../../lib/lineage/paper-neighbors";
 import { isS2Influential, S2_INFLUENTIAL_LABEL_JA } from "../../lib/lineage/s2-signal";
+import { ADJACENT_KIND_JA, adjacentKindOf } from "../../lib/themes-adjacent";
 import {
   cardDirectionForKey,
   matchesInReadingOrder,
@@ -1873,6 +1874,8 @@ export function LineageTree({
                 const isHub = hubSet.has(p.id);
                 const isOrphan = orphanSet.has(p.id);
                 const isTrending = p.is_trending === true;
+                // #594: hand-curated adjacent-field mark (lib/themes-adjacent.ts).
+                const adjacentKind = adjacentKindOf(p, slug ?? "");
                 const shadowClass = isHub
                   ? styles.hubCard
                   : styles[`heat${heatBucket(p.citation_count)}`];
@@ -1931,7 +1934,7 @@ export function LineageTree({
                         onKeyDown={(ev) => onCardKeyDown(ev, p.id)}
                         onClick={() => selectPaper(p.id === selectedPaperId ? null : p.id)}
                         title="選ぶと、この論文の土台と発展を下に表示"
-                        aria-label={`${p.title ?? p.id}（${typeof p.year === "number" ? p.year : "年不明"}）: 選ぶと土台と発展を表示`}
+                        aria-label={`${p.title ?? p.id}（${typeof p.year === "number" ? p.year : "年不明"}）${adjacentKind ? "・隣接分野の論文" : ""}: 選ぶと土台と発展を表示`}
                         className={`flex h-full w-full flex-col justify-start overflow-hidden rounded-md border px-3 py-2 text-left text-xs ${
                           p.is_focus
                             ? `border-accent bg-surface-elevated ${styles.focusCard}`
@@ -1971,6 +1974,17 @@ export function LineageTree({
                               className={`${styles.badge} ${styles.badgeTrend}`}
                             >
                               TREND
+                            </span>
+                          )}
+                          {adjacentKind && (
+                            <span
+                              role="img"
+                              aria-label={`隣接分野（${ADJACENT_KIND_JA[adjacentKind]}）: 人が読んで、このテーマの手法そのものではなく隣の分野の論文と判定`}
+                              title={`隣接分野（${ADJACENT_KIND_JA[adjacentKind]}）: 人が読んで、このテーマの手法そのものではなく隣の分野の論文と判定しました`}
+                              data-badge="adjacent"
+                              className={`${styles.badge} ${styles.badgeAdjacent}`}
+                            >
+                              隣接
                             </span>
                           )}
                           {isOrphan && (
@@ -2152,6 +2166,7 @@ export function LineageTree({
         onToggle={onGuideToggle}
         mainPathCount={mainPathKeys.size}
         hasCodeLinks={Boolean(codeLinks && Object.keys(codeLinks).length > 0)}
+        hasAdjacent={artifact.nodes.some((n) => n.field_note === "adjacent")}
       />
 
       {selectedEdge && (
