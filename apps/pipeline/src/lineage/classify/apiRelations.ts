@@ -481,6 +481,9 @@ interface SentenceCandidate {
   /** R2-31: a targeted scope contrast that reads as a build-on
    * ({@link isScopeBuild}); resolved per pair. */
   scopeBuild?: boolean;
+  /** #588 type 5: the scope sentence's object is what the while-clause
+   * names ({@link scopeSharesObject}); without it the pair is not a build-on. */
+  scopeShared?: boolean;
 }
 
 const anyMatch = (patterns: readonly RegExp[], s: string) => patterns.some((p) => p.test(s));
@@ -528,6 +531,82 @@ function isScopeBuild(sentence: string): boolean {
   if (anyMatch(CONTRAST_PATTERNS, sentence) || REPLACE_CUE.test(sentence)) return false;
   const m = WHILE_OUR.exec(sentence);
   return m !== null && OWN_APPLICATION.test(m[1] ?? "");
+}
+
+/** #588 type 5: function words ignored when comparing the object of “our
+ * <application> of …” with the while-clause. */
+const SCOPE_STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "this",
+  "that",
+  "these",
+  "those",
+  "its",
+  "their",
+  "his",
+  "her",
+  "our",
+  "we",
+  "it",
+  "of",
+  "and",
+  "or",
+  "to",
+  "in",
+  "on",
+  "for",
+  "with",
+  "at",
+  "by",
+  "from",
+  "as",
+  "is",
+  "are",
+  "was",
+  "were",
+  "be",
+  "et",
+  "al",
+  "while",
+  "whereas",
+]);
+
+/** Lower-case word stems (plural “s” / “es” dropped; hyphenated words stay whole). */
+function scopeStems(text: string): string[] {
+  return (
+    foldText(text)
+      .toLowerCase()
+      .match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) ?? []
+  )
+    .filter((w) => !SCOPE_STOPWORDS.has(w))
+    .map((w) =>
+      /(?:ss|x|ch|sh)es$/.test(w)
+        ? w.slice(0, -2)
+        : w.length > 3 && w.endsWith("s") && !w.endsWith("ss")
+          ? w.slice(0, -1)
+          : w,
+    );
+}
+
+/** #588 type 5 (design 41 R2-31 narrowed): the scope build-on reads only
+ * when “our <application> of <object>” applies the SAME thing the
+ * while-clause says the cited work uses — one of the first three content
+ * words of the object shares a stem with the while-clause (Shazeer et al. <-
+ * Eigen et al.: “uses two stacked MoEs … our convolutional application of
+ * the MoE”). “While X uses sinusoidal encodings, our use of rotary
+ * embeddings …” contrasts two different things and is not a build-on. */
+function scopeSharesObject(sentence: string): boolean {
+  const m = WHILE_OUR.exec(sentence);
+  if (m === null) return false;
+  const main = m[1] ?? "";
+  const clause = sentence.slice(0, sentence.length - main.length);
+  const own = OWN_APPLICATION.exec(main);
+  if (own === null) return false;
+  const object = scopeStems(main.slice(own[0].length)).slice(0, 3);
+  const inClause = new Set(scopeStems(clause));
+  return object.some((w) => inClause.has(w));
 }
 
 /** R2-23: v3's first-person test; not inside a hyphenated word ("us-ing"). */
@@ -1183,7 +1262,9 @@ function classifySentence(
       return targeted ? mk("compares_with", "abstract_contrast", 0.7, true) : null;
     }
     const cand = mk("compares_with", "phrase_contrast", 0.7, targeted);
-    return targeted && isScopeBuild(sentence) ? { ...cand, scopeBuild: true } : cand;
+    return targeted && isScopeBuild(sentence)
+      ? { ...cand, scopeBuild: true, scopeShared: scopeSharesObject(sentence) }
+      : cand;
   }
   if (compare) return mk("compares_with", "phrase_compare", 0.75);
   if (weakUsage) return mk("uses_resource", "phrase_usage", 0.7);
@@ -1289,6 +1370,12 @@ function classifyV3Rules(s: PairSignals): ApiClassification {
   // on the cited work — unless another sentence about it contrasts
   // explicitly (unlike / in contrast / differ from) or makes a comparison
   // the claim (outperform / compared with / fair comparison).
+  // #588 type 5: the promotion needs the scope sentence to apply the same
+  // thing the while-clause names; otherwise (“While X uses A, our use of B
+  // …”) the pair is neither a build-on nor — to keep the change strict
+  // (a strong answer may only become non-strong) — a targeted contrast: it
+  // becomes an untargeted comparison, and the abstract is not consulted.
+  let scopeDemoted = false;
   if (
     best?.scopeBuild === true &&
     !cands.some(
@@ -1297,14 +1384,19 @@ function classifyV3Rules(s: PairSignals): ApiClassification {
         ((c.relation === "compares_with" && c.contrast) || c.rule === "phrase_compare"),
     )
   ) {
-    best = { ...best, relation: "builds_on", rule: "phrase_build", contrast: false };
+    if (best.scopeShared === true) {
+      best = { ...best, relation: "builds_on", rule: "phrase_build", contrast: false };
+    } else {
+      best = { ...best, relation: "compares_with", rule: "phrase_compare", contrast: false };
+      scopeDemoted = true;
+    }
   }
   // R2-23: no strong cue in the citation contexts — the citing paper's own
   // abstract may state it ("we propose … SwinIR … based on the Swin
   // Transformer", "We build on the recent Vision Transformer (ViT)"). Only
   // a build or a targeted contrast cue on a sentence that names the cited
   // paper in words counts (the abstract has no citation markers).
-  if (best === null || candidateRank(best) < 3) {
+  if (!scopeDemoted && (best === null || candidateRank(best) < 3)) {
     const abs: SentenceOpts = { ...sentenceOpts, source: "abstract" };
     for (const sent of abstractSentences(s.citingAbstract)) {
       const cand = classifySentence(sent, id, abs);
