@@ -917,32 +917,6 @@
       "is_focus": false
     },
     {
-      "id": "openalex:W4285247752",
-      "title": "P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Across Scales and Tasks",
-      "year": 2022,
-      "venue": "Proceedings of the conference - Association for Computational Linguistics. Meeting",
-      "venue_tier": "preprint",
-      "authors": [
-        "Xiao Liu",
-        "Kaixuan Ji",
-        "Yicheng Fu",
-        "Weng Tam",
-        "Zhengxiao Du"
-      ],
-      "kinds": [],
-      "citation_count": 1517,
-      "github_stars": 0,
-      "tldr": "",
-      "doi": "10.18653/v1/2022.acl-short.8",
-      "aliases": [
-        [
-          "doi",
-          "10.18653/v1/2022.acl-short.8"
-        ]
-      ],
-      "is_focus": false
-    },
-    {
       "id": "openalex:W4287028759",
       "title": "Knowledgeable Prompt-tuning: Incorporating Knowledge into Prompt Verbalizer for Text Classification",
       "year": 2021,
@@ -4128,45 +4102,6 @@
     },
     {
       "src": "openalex:W3152956381",
-      "dst": "openalex:W4285247752",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.75,
-      "confidence": 0.75,
-      "rationale": "「P-Tuning」(2022) は 「The Power of Scale for Paramete…」(2021) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In our experiments (Cf. Section 4.2 and Table 3), we show that Lester et al. (2021); Liu et al. (2021) perform poorly on typical sequence tagging tasks compared to fine-tuning.\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "7d10e5054d693bfeaa4debfaa41b7d5208eaf7470dc1abe346168088217cd473"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "f47cf15047f0b61210264b18857bc0525118c203ce32a1477916db6f9aca157e"
-      }
-    },
-    {
-      "src": "openalex:W3152956381",
       "dst": "openalex:W4306313147",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -5716,45 +5651,6 @@
     },
     {
       "src": "openalex:W3166846774",
-      "dst": "openalex:W4285247752",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「P-Tuning」(2022) は 「Learning How to Ask」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"To address these challenges, P-tuning v2 employs the idea of deep prompt tuning (Li and Liang, 2021; Qin and Eisner, 2021).\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "a1b6db89d0b124e915080f7aed77994b04b66525f9b70260f9a76d06a45fe500"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "intent_methodology_influential",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "607d9f78d4ebf4742406ab3511d66849617053d38e534716f5e9d77977548c1f"
-      }
-    },
-    {
-      "src": "openalex:W3166846774",
       "dst": "openalex:W4385262478",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -6645,43 +6541,6 @@
         ],
         "influential": false,
         "quote_sha256": "e93da6b73b7159b0c0f38ce840af91654b6fa9976c424b8a0d5d633c77472c8b"
-      }
-    },
-    {
-      "src": "openalex:W3173777717",
-      "dst": "openalex:W4285247752",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.75,
-      "confidence": 0.75,
-      "rationale": "「P-Tuning」(2022) は 「Making Pre-trained Language Mod…」(2021) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"However, discrete prompting (Shin et al., 2020; Gao et al., 2020) can lead to suboptimal performance in many cases compared to fine-tuning.\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "182af443d3fa851d484481191558a12f117627fe9ff1255e556d370e5fe67113"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "background"
-        ],
-        "influential": false,
-        "quote_sha256": "81ba1c696eba28dbdd1d9b2038effa772404aa802a0315c631cac9b8948e4b3a"
       }
     },
     {
@@ -7829,45 +7688,6 @@
         ],
         "influential": true,
         "quote_sha256": "ff24eee890fcdd18517ea7ee6ab1de5c1fea25cf109b0d053875ca7328380434"
-      }
-    },
-    {
-      "src": "openalex:W3174770825",
-      "dst": "openalex:W4285247752",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「P-Tuning」(2022) は 「Prefix-Tuning」(2021) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In both prefix-tuning (Li and Liang, 2021) and P-tuning (Liu et al., 2021), authors discover the repa-rameterization to be useful in improving training speed, robustness and performance.\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "c0b6b0904e04e137e98a5ece7ed43c8465a6610a5caae763cd5c5aacd68799ec"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "intent_methodology_influential",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "afa10bef60862c802feaaa5c10410864f6371c5d457fb1df4ad9c1e34eed1e63"
       }
     },
     {
@@ -9639,43 +9459,6 @@
     },
     {
       "src": "openalex:W3192405822",
-      "dst": "openalex:W4285247752",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.6,
-      "confidence": 0.6,
-      "rationale": "「P-Tuning」(2022) は 「Noisy Channel Language Model Pr…」(2022) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"3.1 Lack of Universality Lester et al. (2021); Liu et al. (2021) have been proved quite effective in many NLP applications (Wang et al., 2021a,b; Chen et al., 2021; Zheng et al., 2021; Min et al., 2021), but still fall short at replacing f…\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "d2e32eb8d06f640841befc40a8497b7ea3252e74e704a558bed5e541ec7a28b4"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": true,
-        "quote_sha256": "aa0b31931c8c2060a59294348b6313602f277f454aaac97abb81de6e4f05ddc9"
-      }
-    },
-    {
-      "src": "openalex:W3192405822",
       "dst": "openalex:W7133183334",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -9830,33 +9613,6 @@
           "source": "openalex",
           "kind": "citation-list",
           "sha256": "bf2a2aa776552252377f99d568fca214c1ebffb5c2a618da8d735399ae937d4d"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
-      "src": "openalex:W3194836374",
-      "dst": "openalex:W4285247752",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Ac…」(2022) は「KnowPrompt: Knowledge-aware Prompt-tuning with Synergistic …」(2022) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "2aeaa0603f38a1dcecd591f8f5b8227fc0bd00865cc673fcb220d689ef54a95e"
         },
         "classification": {
           "method": "api_citation",
@@ -11399,44 +11155,6 @@
     },
     {
       "src": "openalex:W3198571508",
-      "dst": "openalex:W4285247752",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.7,
-      "confidence": 0.7,
-      "rationale": "「P-Tuning」(2022) は 「PPT」(2022) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"used for further boost performance by providing a better initialization (Gu et al., 2021).\"",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "69487bee42243fc9a712796844202d4bff771183db2b141ff838a22043ca9dac"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "uses_resource",
-        "basis": "sentence",
-        "rule": "phrase_resource",
-        "intents": [
-          "methodology",
-          "background"
-        ],
-        "influential": false,
-        "quote_sha256": "991477a3b55bbff33920ce03e44edd53a2a1a52bc860226074cc9e96c87f02c7"
-      }
-    },
-    {
-      "src": "openalex:W3198571508",
       "dst": "openalex:W4309444617",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -11948,7 +11666,7 @@
       "relation": "baseline_only",
       "conf": 0.5,
       "confidence": 0.5,
-      "rationale": "「Multitask Prompt Tuning Enables Parameter-Efficient Transfe…」(2023) は「P-Tuning v2: Prompt Tuning Can Be Comparable to Fine-tuning…」(2021) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "rationale": "「Multitask Prompt Tuning Enables Parameter-Efficient Transfe…」(2023) は「P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Ac…」(2022) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -11957,7 +11675,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "be76db9a6f9e36aaab2b02435876a8b5b17202f0c507181c4e7f8e72b87419a8"
+          "sha256": "e9b6e1fa2ad910706bfb89e73a24996a98cb5d699ceacbac76efb7dff40fda2d"
         },
         "classification": {
           "method": "api_citation",
@@ -14201,92 +13919,6 @@
           "methodology"
         ],
         "influential": false
-      }
-    },
-    {
-      "src": "openalex:W4285247752",
-      "dst": "openalex:W3139080614",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「GPT understands, too」(2023) は「P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Ac…」(2022) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "ee19b6de3a08fe0939d63542546af393188d27149f398d29844771e4205f0ae6"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
-      "src": "openalex:W4285247752",
-      "dst": "openalex:W4323568442",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Multitask Prompt Tuning Enables Parameter-Efficient Transfe…」(2023) は「P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Ac…」(2022) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-list",
-          "sha256": "e4c36258784620619cdaecddc641a6b2a65d0a2dafeea6553acd0486507464e1"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "cited_only",
-        "basis": "reference_list",
-        "rule": "api_citation"
-      }
-    },
-    {
-      "src": "openalex:W4285247752",
-      "dst": "openalex:W4388109999",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「When Do Prompting and Prefix-Tuning Work? A Theory of Capab…」(2024) は「P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Ac…」(2022) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "80afb2237845a0e1ac9d98f4e19f9c74a5ceb6d82772982fcfce295c8544d366"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
       }
     },
     {
@@ -19338,14 +18970,14 @@
     ],
     "depth": 2,
     "since_year": 2018,
-    "generated_at": "2026-12-05T16:49:58.340000Z",
+    "generated_at": "2026-12-05T18:51:13.541000Z",
     "provenance_breakdown": {
-      "s2_context_rule": 356,
-      "api_citation": 136
+      "s2_context_rule": 350,
+      "api_citation": 132
     },
     "completeness": {
       "complete": true,
-      "expansions_attempted": 61,
+      "expansions_attempted": 60,
       "expansions_failed": 0,
       "supplement_failures": []
     },
@@ -19357,13 +18989,22 @@
         "z_lo": 0,
         "z_hi": 1
       },
-      "pool_size": 436
+      "pool_size": 437
     },
     "seed_scope": {
       "subfield": "Artificial Intelligence",
       "excluded_surveys": [],
       "excluded_canonical": 0
     },
+    "version_merges": [
+      {
+        "rule": "versioned-title-v1",
+        "survivor": "openalex:W3205270560",
+        "merged": "openalex:W4285247752",
+        "survivor_title": "P-Tuning v2: Prompt Tuning Can Be Comparable to Fine-tuning Universally Across Scales and Tasks",
+        "merged_title": "P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Across Scales and Tasks"
+      }
+    ],
     "lineage_llm": "off",
     "citation_detail_version": "citation-function-v1"
   }

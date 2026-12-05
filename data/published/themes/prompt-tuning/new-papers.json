@@ -3,15 +3,15 @@
   "kind": "theme-new-papers",
   "theme": "Prompt Tuning",
   "slug": "prompt-tuning",
-  "generated_at": "2026-12-05T16:49:59Z",
+  "generated_at": "2026-12-05T18:51:15Z",
   "source": "openalex",
   "window": {
     "from": "2026-11-06",
     "to": "2026-12-05",
     "days": 30
   },
-  "lineage_generated_at": "2026-12-05T16:49:58.340000Z",
-  "anchor_count": 69,
+  "lineage_generated_at": "2026-12-05T18:51:13.541000Z",
+  "anchor_count": 68,
   "min_lineage_cites": 2,
   "topic_gate": {
     "method": "embedding+terms",
@@ -21,16 +21,16 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 916
+    "pool_size": 911
   },
   "stats": {
-    "fetched": 847,
+    "fetched": 843,
     "in_lineage": 0,
     "excluded_type": 3,
     "below_min_cites": 545,
     "pages": 5,
     "truncated": false,
-    "off_topic": 269,
+    "off_topic": 265,
     "kept": 30,
     "capped": 0
   },
@@ -67,7 +67,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.268
+        "z": 2.281
       }
     },
     {
@@ -102,7 +102,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.783
+        "z": 1.794
       }
     },
     {
@@ -132,7 +132,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.694
+        "z": 1.705
       }
     },
     {
@@ -163,7 +163,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.836
+        "z": 1.847
       }
     },
     {
@@ -194,7 +194,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.758
+        "z": 1.769
       }
     },
     {
@@ -223,7 +223,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.47
+        "z": 1.48
       }
     },
     {
@@ -249,7 +249,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.622
+        "z": 1.632
       }
     },
     {
@@ -278,62 +278,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.772
-      }
-    },
-    {
-      "id": "openalex:W7240268494",
-      "title": "Beyond soft prompts: domain-specific layers as parametric implicit prompts for cross-domain few-shot learning",
-      "publication_date": "2026-11-27",
-      "year": 2026,
-      "authors": [
-        "Leilei Ding",
-        "Shuliang Zhao"
-      ],
-      "authors_truncated": false,
-      "venue": "Computing",
-      "type": "article",
-      "doi": "10.1007/s00607-026-01776-0",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/s00607-026-01776-0",
-      "cites_lineage": [
-        "openalex:W3152956381",
-        "openalex:W3174770825",
-        "openalex:W3198571508",
-        "openalex:W4285247752"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.328
-      }
-    },
-    {
-      "id": "openalex:W7203757946",
-      "title": "Learning What Not to Learn: Adversarial Disentangled Prompt Tuning for Robust Vision-Language Models",
-      "publication_date": "2026-11-09",
-      "year": 2026,
-      "authors": [
-        "Yang Chen",
-        "Zhan Zhuang",
-        "Yanbin Wei",
-        "Zebin Chen",
-        "Hua Liu"
-      ],
-      "authors_truncated": true,
-      "venue": "ACM International Conference on Multimedia (ACM MM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3767308.3836532",
-      "arxiv_id": "2608.17306",
-      "url": "https://doi.org/10.1145/3767308.3836532",
-      "cites_lineage": [
-        "openalex:W3198377975",
-        "openalex:W4285247752",
-        "openalex:W4322766882",
-        "openalex:W4386071547"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.791
+        "z": 1.783
       }
     },
     {
@@ -360,7 +305,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.436
+        "z": 2.45
       }
     },
     {
@@ -388,7 +333,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.83
+        "z": 1.841
       }
     },
     {
@@ -416,7 +361,32 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.872
+        "z": 1.884
+      }
+    },
+    {
+      "id": "openalex:W7240268494",
+      "title": "Beyond soft prompts: domain-specific layers as parametric implicit prompts for cross-domain few-shot learning",
+      "publication_date": "2026-11-27",
+      "year": 2026,
+      "authors": [
+        "Leilei Ding",
+        "Shuliang Zhao"
+      ],
+      "authors_truncated": false,
+      "venue": "Computing",
+      "type": "article",
+      "doi": "10.1007/s00607-026-01776-0",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s00607-026-01776-0",
+      "cites_lineage": [
+        "openalex:W3152956381",
+        "openalex:W3174770825",
+        "openalex:W3198571508"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.337
       }
     },
     {
@@ -442,7 +412,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.674
+        "z": 1.685
       }
     },
     {
@@ -466,7 +436,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.559
+        "z": 1.569
       }
     },
     {
@@ -494,7 +464,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.114
+        "z": 1.122
       }
     },
     {
@@ -522,7 +492,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.382
+        "z": 1.391
+      }
+    },
+    {
+      "id": "openalex:W7203757946",
+      "title": "Learning What Not to Learn: Adversarial Disentangled Prompt Tuning for Robust Vision-Language Models",
+      "publication_date": "2026-11-09",
+      "year": 2026,
+      "authors": [
+        "Yang Chen",
+        "Zhan Zhuang",
+        "Yanbin Wei",
+        "Zebin Chen",
+        "Hua Liu"
+      ],
+      "authors_truncated": true,
+      "venue": "ACM International Conference on Multimedia (ACM MM)",
+      "type": "conference-paper",
+      "doi": "10.1145/3767308.3836532",
+      "arxiv_id": "2608.17306",
+      "url": "https://doi.org/10.1145/3767308.3836532",
+      "cites_lineage": [
+        "openalex:W3198377975",
+        "openalex:W4322766882",
+        "openalex:W4386071547"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.802
       }
     },
     {
@@ -550,7 +548,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.334
+        "z": 1.344
       }
     },
     {
@@ -578,7 +576,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.036
+        "z": 2.048
       }
     },
     {
@@ -606,7 +604,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.48
+        "z": 1.49
       }
     },
     {
@@ -633,7 +631,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.89
+        "z": 1.901
       }
     },
     {
@@ -660,7 +658,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.437
+        "z": 1.446
       }
     },
     {
@@ -684,7 +682,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.256
+        "z": 1.265
       }
     },
     {
@@ -707,7 +705,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.616
+        "z": 1.626
       }
     },
     {
@@ -734,7 +732,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.318
+        "z": 1.327
       }
     },
     {
@@ -761,7 +759,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.642
+        "z": 1.652
       }
     },
     {
@@ -785,7 +783,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.363
+        "z": 1.372
       }
     },
     {
@@ -812,7 +810,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.343
+        "z": 1.352
       }
     },
     {
@@ -839,7 +837,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.327
+        "z": 1.336
       }
     },
     {
@@ -866,7 +864,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.711
+        "z": 1.722
       }
     }
   ]
