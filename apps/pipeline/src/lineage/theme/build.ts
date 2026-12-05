@@ -891,6 +891,7 @@ export async function buildThemeLineage(
               telemetry: abstractTelemetry,
             },
             abstractTried,
+            abstractStats,
           );
         }
       : null;

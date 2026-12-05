@@ -12,11 +12,17 @@
  *     failure models (a poisoned id that fails every request containing
  *     it, a permanent 429, a body-length mismatch above a size, transient
  *     503s, MAX_FAILED_CHUNKS reached). Every request, the read-ahead's
- *     included, goes through the shared pacer.
+ *     included, goes through the shared pacer. With > 250 ids (two
+ *     read-ahead chunks, the 2nd refused) a list spanning both chunks
+ *     goes to the network as a whole, as without read-ahead (a `take`
+ *     that answered its unheld ids with null fails this). The read-ahead
+ *     stops at its first failed chunk and sends nothing once the
+ *     fallback reached MAX_FAILED_CHUNKS.
  *  2. The BFS with the topic gate (`runBfsAndDescendants`, pool + depth 2)
  *     returns the same nodes, edges, admissions and gate meta with and
  *     without read-ahead, and the read-ahead turns the pool's per-list
- *     requests into one.
+ *     requests into one. The pool the embedder sees equals the pool built
+ *     the pre-#644 way (origin/develop: `related()` list by list).
  *
  * No network: S2 and the list source are injected.
  */
@@ -36,7 +42,10 @@ import {
   s2AbstractPrefetchEnabled,
   supplementAbstracts,
 } from "../../../src/lineage/theme/s2AbstractFallback.js";
-import type { TopicEmbedder } from "../../../src/lineage/theme/topicEmbedding.js";
+import {
+  paperEmbeddingText,
+  type TopicEmbedder,
+} from "../../../src/lineage/theme/topicEmbedding.js";
 import { TopicScope } from "../../../src/lineage/theme/topicScope.js";
 
 const dirs: string[] = [];
@@ -82,7 +91,7 @@ function s2Record(n: number): { title: string; abstract: string | null } | null 
   }
 }
 const byLookup = new Map<string, number>();
-for (let n = 0; n < 400; n++) byLookup.set(lookupOf(n), n);
+for (let n = 0; n < 800; n++) byLookup.set(lookupOf(n), n);
 
 type Model = "none" | "poison" | "always-429" | "big-body-malformed" | "transient" | "max-failed";
 const POISON = lookupOf(31);
@@ -202,6 +211,7 @@ async function runPool(model: Model, withPrefetch: boolean): Promise<FallbackRun
       lists.flatMap((l) => l.filter((p) => !hasGateText(p))),
       deps,
       tried,
+      stats,
     );
   }
   for (const list of lists) {
@@ -308,6 +318,158 @@ describe("supplementAbstracts with the S2 abstract read-ahead (#644)", () => {
     expect(stats).not.toEqual(off.stats);
   });
 
+  // -------------------------------------------------------------------------
+  // More than one read-ahead chunk (> 250 ids)
+  // -------------------------------------------------------------------------
+
+  /** 25 lists of 12 papers over 300 distinct ids, laid out in the
+   * read-ahead's (sorted) id order, so lists 0..19 sit in read-ahead chunk
+   * 1 (ids 0..249), list 20 spans chunks 1 and 2 (ids 240..251) and
+   * lists 21..24 sit in chunk 2. No paper has an abstract. */
+  const BIG_IDS = Array.from({ length: 300 }, (_, k) => k + 100)
+    .map((n) => ({ n, id: lookupOf(n) }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const SECOND_CHUNK = new Set(BIG_IDS.slice(250).map((x) => x.id));
+  function bigLists(): AbstractFallbackPaper[][] {
+    const lists: AbstractFallbackPaper[][] = [];
+    for (let i = 0; i < BIG_IDS.length; i += 12) {
+      lists.push(
+        BIG_IDS.slice(i, i + 12).map(({ n }) => ({
+          paperId: `openalex:W${n}`,
+          title: titleOf(n),
+          externalIds: { ArXiv: arxivOf(n) },
+        })),
+      );
+    }
+    return lists;
+  }
+
+  /** S2 refuses (500) a request carrying more than 20 ids of the second
+   * read-ahead chunk: only that read-ahead chunk itself; every per-list
+   * request (<= 12 ids) is answered. Same rule with and without
+   * read-ahead (it depends on the request content only). */
+  function bigNet() {
+    const base = s2Net("none");
+    const fetchImpl = async (url: string, init?: FetchInit): Promise<HttpResponseLike> => {
+      const ids = (JSON.parse(String(init?.body ?? "{}")) as { ids: string[] }).ids;
+      if (ids.filter((id) => SECOND_CHUNK.has(id)).length > 20) {
+        base.net.bodies.push(ids);
+        return {
+          status: 500,
+          headers: new Headers(),
+          json: async () => ({ error: "down" }),
+          text: async () => "",
+        } as unknown as HttpResponseLike;
+      }
+      return (base.fetchImpl as unknown as typeof fetchImpl)(url, init);
+    };
+    return { fetchImpl: fetchImpl as never, net: base.net };
+  }
+
+  async function runBig(withPrefetch: boolean) {
+    const { fetchImpl, net } = bigNet();
+    const lists = bigLists();
+    const stats = freshStats();
+    const tried = new Set<string>();
+    const prefetch = withPrefetch ? new S2AbstractPrefetch() : null;
+    const deps = { fetchImpl, apiKey: "k", sleep: async () => {}, prefetched: prefetch };
+    if (prefetch !== null) {
+      await prefetch.prefetch(
+        lists.flatMap((l) => l.filter((p) => !hasGateText(p))),
+        deps,
+        tried,
+        stats,
+      );
+    }
+    for (const list of lists) {
+      await supplementAbstracts(
+        list.filter((p) => !hasGateText(p)),
+        deps,
+        tried,
+        stats,
+      );
+    }
+    return {
+      gate: lists.map((l) => l.map((p) => p._gate_abstract ?? null)),
+      stats,
+      tried: [...tried].sort(),
+      bodies: net.bodies,
+      prefetch,
+    };
+  }
+
+  it("> 250 ids: 2nd read-ahead chunk fails, the spanning list falls back per list", async () => {
+    const lists = bigLists();
+    // The fixture is what it claims: list 20 spans both read-ahead chunks.
+    expect(lists).toHaveLength(25);
+    expect(
+      lists[20]!.some((p) => SECOND_CHUNK.has(lookupOf(Number(String(p.paperId).slice(10))))),
+    ).toBe(true);
+    expect(
+      lists[20]!.some((p) => !SECOND_CHUNK.has(lookupOf(Number(String(p.paperId).slice(10))))),
+    ).toBe(true);
+    const off = await runBig(false);
+    const on = await runBig(true);
+    // Identical to the per-list path for every paper, stat and tried id.
+    expect(on.gate).toEqual(off.gate);
+    expect(on.stats).toEqual(off.stats);
+    expect(on.tried).toEqual(off.tried);
+    expect(off.stats.failedChunks).toBe(0);
+    expect(off.stats.filled).toBeGreaterThan(50);
+    // The ids of list 20 that were held (chunk 1) got text too.
+    expect(on.gate[20]!.filter((g) => g !== null).length).toBeGreaterThan(0);
+    // Read-ahead: chunk 1 (250 ids) answered, chunk 2 (50 ids) refused.
+    expect(on.prefetch?.stats).toMatchObject({ ids: 300, chunks: 2, failedChunks: 1 });
+    // (the refused chunk is retried inside requestWithRetry, as any 5xx)
+    expect(on.bodies[0]).toHaveLength(250);
+    const aheadBodies = on.bodies.filter((b) => b.length > 12);
+    expect(aheadBodies.slice(1).every((b) => b.length === 50)).toBe(true);
+    expect(on.bodies.slice(0, aheadBodies.length)).toEqual(aheadBodies);
+    // Lists 0..19 served from chunk 1; list 20 was partly held and went to
+    // the network as a whole (the same 12 ids as without read-ahead);
+    // lists 21..24 went to the network as before.
+    expect(on.prefetch?.stats.served).toBe(20);
+    expect(on.prefetch?.stats.partial).toBe(1);
+    const perList = on.bodies.slice(aheadBodies.length);
+    expect(perList).toEqual(off.bodies.slice(20));
+    expect(perList[0]!).toEqual(off.bodies[20]);
+    expect(on.prefetch?.summaryLine()).toMatch(/ unused=0$/);
+  });
+
+  it("the read-ahead stops after its first failed chunk", async () => {
+    const { fetchImpl, net } = s2Net("always-429");
+    const papers = Array.from({ length: 600 }, (_, n) => ({
+      paperId: `openalex:W${n}`,
+      title: titleOf(n),
+      externalIds: { ArXiv: arxivOf(n) },
+    }));
+    const prefetch = new S2AbstractPrefetch();
+    const deps = { fetchImpl, apiKey: "k", sleep: async () => {}, prefetched: prefetch };
+    await prefetch.prefetch(papers, deps, new Set(), freshStats());
+    // 600 ids = 3 chunks; the first failed (after its own 429 retries), so
+    // the 2nd and 3rd were never sent.
+    expect(prefetch.stats).toMatchObject({ ids: 600, chunks: 1, failedChunks: 1 });
+    expect(new Set(net.bodies.map((b) => b.join(","))).size).toBe(1);
+    // A later call in the same run sends nothing either.
+    await prefetch.prefetch(papers.slice(0, 10), deps, new Set(), freshStats());
+    expect(prefetch.stats.chunks).toBe(1);
+  });
+
+  it("the read-ahead sends nothing once the fallback hit MAX_FAILED_CHUNKS", async () => {
+    const { fetchImpl, net } = s2Net("none");
+    const prefetch = new S2AbstractPrefetch();
+    const deps = { fetchImpl, apiKey: "k", sleep: async () => {}, prefetched: prefetch };
+    const stats = { ...freshStats(), failedChunks: MAX_FAILED_CHUNKS };
+    await prefetch.prefetch(
+      [{ paperId: "openalex:W5", title: titleOf(5), externalIds: { ArXiv: arxivOf(5) } }],
+      deps,
+      new Set(),
+      stats,
+    );
+    expect(net.bodies).toHaveLength(0);
+    expect(prefetch.stats.chunks).toBe(0);
+  });
+
   it("PAPERPILOT_S2_ABSTRACT_PREFETCH=off disables it", () => {
     expect(s2AbstractPrefetchEnabled({})).toBe(true);
     for (const v of ["off", "0", "false", "no", " OFF "]) {
@@ -358,19 +520,61 @@ const embedder: TopicEmbedder = {
     texts.map((t) => (/prompt/i.test(t) ? [1, 0.1] : [0.1, 1])),
 };
 
-async function runBfs(model: Model, withPrefetch: boolean) {
-  const cacheDir = mkdtempSync(join(tmpdir(), "s2abs-644-"));
-  dirs.push(cacheDir);
-  const { fetchImpl, net } = s2Net(model);
-  const stats = freshStats();
-  const tried = new Set<string>();
-  const prefetch = withPrefetch ? new S2AbstractPrefetch() : null;
-  const s2deps = { fetchImpl, apiKey: "k", sleep: async () => {}, prefetched: prefetch };
-  const seeds = [0, 1, 2, 3].map((n) => ({
+const SEEDS = (): ThemePaper[] =>
+  [0, 1, 2, 3].map((n) => ({
     ...bfsPaper(n),
     title: `Prompt Tuning seed ${n}`,
     abstract: ON_TOPIC,
   })) as ThemePaper[];
+const BFS_WIDTH = 8;
+
+/** The topic-gate pool as `runBfsAndDescendants` built it BEFORE #644
+ * (origin/develop `bfs.ts`): per pool list, `related()` = read the list,
+ * run the fallback on it, then push its papers with gate text -- one list
+ * after another, interleaved. Returned as the texts the embedder sees
+ * (seeds first, deduplicated by id, as `buildTopicRelevance` does). */
+async function prePrPoolTexts(model: Model): Promise<string[]> {
+  const { fetchImpl } = s2Net(model);
+  const stats = freshStats();
+  const tried = new Set<string>();
+  const s2deps = { fetchImpl, apiKey: "k", sleep: async () => {} };
+  const seeds = SEEDS();
+  const descWidth = Math.max(Math.floor(BFS_WIDTH / 2), 4);
+  const pool: ThemePaper[] = [];
+  for (const seed of seeds) {
+    for (const [kind, limit] of [
+      ["references", BFS_WIDTH * 4],
+      ["citations", descWidth * 4],
+    ] as const) {
+      void limit;
+      const got = relatedOf(seed.paperId, kind);
+      await supplementAbstracts(got.filter((p) => !hasGateText(p)) as never, s2deps, tried, stats);
+      pool.push(...got.filter((p) => hasGateText(p)));
+    }
+  }
+  const byId = new Map<string, ThemePaper>();
+  for (const p of [...seeds, ...pool]) if (!byId.has(p.paperId)) byId.set(p.paperId, p);
+  return [...byId.values()].map(paperEmbeddingText);
+}
+
+async function runBfs(model: Model, withPrefetch: boolean) {
+  const cacheDir = mkdtempSync(join(tmpdir(), "s2abs-644-"));
+  dirs.push(cacheDir);
+  const { fetchImpl, net } = s2Net(model);
+  /** The first embed call = the pool (theme query text first). */
+  const embedCalls: string[][] = [];
+  const recordingEmbedder: TopicEmbedder = {
+    ...embedder,
+    embed: async (texts: readonly string[]) => {
+      embedCalls.push([...texts]);
+      return embedder.embed(texts);
+    },
+  };
+  const stats = freshStats();
+  const tried = new Set<string>();
+  const prefetch = withPrefetch ? new S2AbstractPrefetch() : null;
+  const s2deps = { fetchImpl, apiKey: "k", sleep: async () => {}, prefetched: prefetch };
+  const seeds = SEEDS();
   const expansion = {
     expand: async (p: ThemePaper, kind: "references" | "citations") => relatedOf(p.paperId, kind),
     summary: () => "",
@@ -379,17 +583,17 @@ async function runBfs(model: Model, withPrefetch: boolean) {
     seeds,
     {
       depth: 2,
-      width: 8,
+      width: BFS_WIDTH,
       maxSeedCite: 10 ** 9,
       provider: null,
       llmStrict: "off",
       currentYear: 2026,
       topicScope: new TopicScope("Prompt Tuning", []),
-      topicEmbedder: embedder,
+      topicEmbedder: recordingEmbedder,
       s2Expansion: expansion as never,
       abstractFallback: (papers) => supplementAbstracts(papers, s2deps, tried, stats),
       abstractPrefetch:
-        prefetch === null ? null : (papers) => prefetch.prefetch(papers, s2deps, tried),
+        prefetch === null ? null : (papers) => prefetch.prefetch(papers, s2deps, tried, stats),
     },
     {
       cacheDir,
@@ -413,6 +617,7 @@ async function runBfs(model: Model, withPrefetch: boolean) {
     requests: net.bodies.length,
     prefetch,
     nodes: r.nodes.size,
+    poolTexts: (embedCalls[0] ?? []).slice(1),
   };
 }
 
@@ -425,6 +630,21 @@ describe("runBfsAndDescendants with the S2 abstract read-ahead (#644)", () => {
       expect(on.out).toBe(off.out);
       expect(on.stats).toEqual(off.stats);
       expect(on.tried).toEqual(off.tried);
+    });
+  }
+
+  for (const model of ["none", "poison", "transient"] as const) {
+    it(`regression: the pool equals the pre-#644 interleaved related() pool (${model})`, async () => {
+      const expected = await prePrPoolTexts(model);
+      const on = await runBfs(model, true);
+      const off = await runBfs(model, false);
+      // Same papers, same order, same gate text (S2 fallback included).
+      expect(on.poolTexts).toEqual(expected);
+      expect(off.poolTexts).toEqual(expected);
+      // The fixture is what it claims: seeds + candidates, some of them
+      // admitted only through the S2 fallback text.
+      expect(expected.length).toBeGreaterThan(30);
+      expect(expected.some((t) => t.endsWith("Images and labels."))).toBe(true);
     });
   }
 

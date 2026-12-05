@@ -9,8 +9,8 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Changed — topic gate の pool の S2 abstract fallback を 1 回の一括要求に先読みする（#644、#570・#604）
 
 - 実測: Prompt Tuning の再依頼（run 47544092117・46932667500）で topic gate の準備が 58〜80 秒。OpenAlex の pool のリストは #626 で先読み済み（`requests=31 used=31`）で、残りは pool の 20 本のリストごとに 1 回ずつ送る S2 `/paper/batch`（abstract fallback、ゲート専用）の列だった（pacer 1.25 秒間隔 × 約 20 要求、429 の sleep 31〜39 秒）。
-- pool のリストを先に全部読み、abstract の無い候補の id をまとめて 1 回（250 件ごと）の `/paper/batch` で先に取る（`S2AbstractPrefetch`）。各リストの fallback は今までどおりの順・同じ条件で走り、預かった答えをネットワークの代わりに受け取るだけなので、判定・memo・統計（asked/filled/title-mismatch/not-found/failed-chunks）・`MAX_FAILED_CHUNKS` は同じ。先読みも同じ pacer（鍵ありで 1 秒 1 要求）・鍵・再試行・429 の計測を通る。先読みが失敗したら何も預けず、各リストは今までどおりネットワークへ行く（fallback の failed-chunks には数えない）。
-- 証明（`s2AbstractPrefetch644.test.ts`）: 6 通りの失敗の型で、紙の `_gate_abstract`・統計・`tried`・S2 に尋ねた id がそろい、topic gate つきの BFS（depth 2）がノード・エッジ・admission・gate meta まで一致。先読みの答えが違えば検出する負の対照つき。
+- pool のリストを先に全部読み、abstract の無い候補の id をまとめて 1 回（250 件ごと）の `/paper/batch` で先に取る（`S2AbstractPrefetch`）。各リストの fallback は今までどおりの順・同じ条件で走り、預かった答えをネットワークの代わりに受け取るだけなので、判定・memo・統計（asked/filled/title-mismatch/not-found/failed-chunks）・`MAX_FAILED_CHUNKS` は同じ。先読みも同じ pacer（鍵ありで 1 秒 1 要求）・鍵・再試行・429 の計測を通る。先読みが失敗したら何も預けず、各リストは今までどおりネットワークへ行く（fallback の failed-chunks には数えない）。先読みは最初に失敗したチャンクで止まり（その後の先読みチャンクは送らない）、fallback の failed-chunks が `MAX_FAILED_CHUNKS` に達していれば送らない。S2 が劣化しているときに増える要求は、失敗した先読みチャンク 1 つまで。一部だけ預かっているリストのチャンク（成功した先読みチャンクと失敗したチャンクにまたがる）は、今までどおり全体をネットワークに尋ねる。
+- 証明（`s2AbstractPrefetch644.test.ts`）: 6 通りの失敗の型と、250 件を超えて先読みが 2 チャンクになり 2 つ目だけ失敗する場合（両方にまたがるリストはリストごとの経路に戻る）で、紙の `_gate_abstract`・統計・`tried`・S2 に尋ねた id がそろい、topic gate つきの BFS（depth 2）がノード・エッジ・admission・gate meta まで一致。先読みの答えが違えば検出する負の対照つき。pool の中身は #644 前の交互の順（`related()` を 1 リストずつ）で作った pool と一致する。
 - 見積もり: topic gate の準備 58〜80 秒 → 約 10〜20 秒（依頼→公開で約 −40 秒）。ログに `s2 abstract prefetch: ids= chunks= failed= served= partial= unused=` を 1 行出す。`PAPERPILOT_S2_ABSTRACT_PREFETCH=off` で今までの動き。
 
 ### Docs — promote の準備を generate と重ねる案を測って評価した（#627、#570）
