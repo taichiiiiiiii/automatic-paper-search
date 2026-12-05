@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — design 54 に 5 分を切るための残りの短縮と、実装しない固定費の実測（#645、#570）
+
+- 基準の run 47544092117（再依頼）で依頼→配備完了 300 秒。topic gate の準備 58〜80 秒の律速は OpenAlex ではなく S2 abstract fallback の要求の列（#626 の先読みで OpenAlex は待ちの間に取れている）と分かった。実装した 4 つ（#644 S2 abstract の一括先読み、#642 付属ファイルを公開の後に（D3 採用）、#643 保存の省略・検査の並行）の見積もりの根拠と本番で見ることを §3.8 にまとめた（合計で約 210〜245 秒の見込み）。
+- 実装しないもの: promote と fast-publish の install の共有（別 runner。役割ごとの小さい store でも 1 ジョブ約 2〜3 秒）、generate の `--filter` install（store の復元は変わらず、install は 1.4〜3.6 秒）、BFS の段の OpenAlex の先読み（次のリストが前の判定で決まる）。
+
 ### Docs — promote の準備を generate と重ねる案を測って評価した（#627、#570）
 
 - 実測（run 46932667500・46920731609）: promote の 112〜118 s のうち候補が来る前にできるのは runner の割り当て・checkout・setup-pnpm（pnpm store のキャッシュ復元 7.4 s を含む）で約 21 s。検証の表と web build はデータに依存する（copy-data がデータを配備物に入れる）。
