@@ -345,6 +345,101 @@ describe("fetchOpenAlexWorksByIds", () => {
   });
 });
 
+describe("fetchOpenAlexWorksByIds — #618 missing / unrequested id log (logging only)", () => {
+  function capture(fetchImpl: (url: string, init: FetchInit) => Promise<HttpResponseLike>) {
+    const warns: string[] = [];
+    const deps: OpenAlexDeps = {
+      fetchImpl,
+      sleep: async () => {},
+      logger: { warn: (m) => warns.push(m) },
+    };
+    const missingLines = () => warns.filter((w) => w.startsWith("openalex by-ids missing:"));
+    return { deps, warns, missingLines };
+  }
+
+  it("logs one line with counts and ids when a 200 page omits a requested id; result unchanged", async () => {
+    const { deps, missingLines } = capture(async () =>
+      jsonResp(200, { results: [mkOaWork("W1"), mkOaWork("W2")] }),
+    );
+    const out = await fetchOpenAlexWorksByIds(["W1", "W2", "W3"], deps);
+    expect(out.map((p) => p.paperId)).toEqual(["openalex:W1", "openalex:W2"]);
+    expect(missingLines()).toEqual([
+      "openalex by-ids missing: requested=3 returned=2 missing=1 unrequested=0 ids=W3 unrequested_ids=-",
+    ]);
+  });
+
+  it("logs nothing when every requested id comes back", async () => {
+    const { deps, warns } = capture(async () =>
+      jsonResp(200, { results: [mkOaWork("W1"), mkOaWork("W2")] }),
+    );
+    expect(await fetchOpenAlexWorksByIds(["W1", "W2"], deps)).toHaveLength(2);
+    expect(warns).toEqual([]);
+  });
+
+  it("reports a merged work (asked W1, got W2) as missing AND unrequested", async () => {
+    const { deps, missingLines } = capture(async () =>
+      jsonResp(200, { results: [mkOaWork("W2")] }),
+    );
+    const out = await fetchOpenAlexWorksByIds(["W1"], deps);
+    expect(out.map((p) => p.paperId)).toEqual(["openalex:W2"]);
+    expect(missingLines()).toEqual([
+      "openalex by-ids missing: requested=1 returned=1 missing=1 unrequested=1 ids=W1 unrequested_ids=W2",
+    ]);
+  });
+
+  it("logs the total before throwing when another chunk failed; failed chunk ids are not counted", async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `W${i + 1}`); // chunks: W1..W100, W101..W150
+    const { deps, missingLines } = capture(async (url) => {
+      // first chunk (W1..W100) is down on every retry
+      if ((new URL(url).searchParams.get("filter") ?? "").startsWith("openalex:W1|")) {
+        return jsonResp(503, {});
+      }
+      // second chunk: everything except W150
+      return jsonResp(200, {
+        results: Array.from({ length: 49 }, (_, i) => mkOaWork(`W${i + 101}`)),
+      });
+    });
+    let caught: unknown;
+    try {
+      await fetchOpenAlexWorksByIds(ids, deps);
+    } catch (exc) {
+      caught = exc;
+    }
+    expect(caught).toBeInstanceOf(OpenAlexTransientError);
+    expect((caught as OpenAlexTransientError).partial).toHaveLength(49);
+    expect((caught as OpenAlexTransientError).message).toBe(
+      "openalex batch fetch lost 1/2 chunk(s) (150 id(s) requested, 49 resolved)",
+    );
+    expect(missingLines()).toEqual([
+      "openalex by-ids missing: requested=50 returned=49 missing=1 unrequested=0 ids=W150 unrequested_ids=-",
+    ]);
+  });
+
+  it("does not count a malformed 200 chunk (it is a lost chunk, logged elsewhere)", async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => `W${i + 1}`); // chunks: W1..W100, W101
+    const { deps, missingLines } = capture(async (url) => {
+      if ((new URL(url).searchParams.get("filter") ?? "").startsWith("openalex:W1|")) {
+        return jsonResp(200, { results: [{ bogus: true }] });
+      }
+      return jsonResp(200, { results: [mkOaWork("W101")] });
+    });
+    await expect(fetchOpenAlexWorksByIds(ids, deps)).rejects.toBeInstanceOf(OpenAlexTransientError);
+    expect(missingLines()).toEqual([]);
+  });
+
+  it("caps each id list at 20 and says how many were left out", async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `W${i + 1}`);
+    const { deps, missingLines } = capture(async () => jsonResp(200, { results: [] }));
+    expect(await fetchOpenAlexWorksByIds(ids, deps)).toEqual([]);
+    const lines = missingLines();
+    expect(lines).toHaveLength(1);
+    const first20 = ids.slice(0, 20).join(",");
+    expect(lines[0]).toBe(
+      `openalex by-ids missing: requested=30 returned=0 missing=30 unrequested=0 ids=${first20},(+10 more) unrequested_ids=-`,
+    );
+  });
+});
+
 describe("attachEmptyIntentFields — defaults must be JSON-serializable `null`, not bare `undefined`", () => {
   it("sets an unset _is_influential to null (mirrors Python's None), not undefined", () => {
     const paper = { paperId: "openalex:W1" } as unknown as ThemePaper;

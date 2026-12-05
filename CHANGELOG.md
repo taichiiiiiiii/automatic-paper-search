@@ -11,6 +11,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 実測（run 46932667500・46920731609）: promote の 112〜118 s のうち候補が来る前にできるのは runner の割り当て・checkout・setup-pnpm（pnpm store のキャッシュ復元 7.4 s を含む）で約 21 s。検証の表と web build はデータに依存する（copy-data がデータを配備物に入れる）。
 - 別ジョブの prewarm は短縮約 0 s（store のキャッシュはすでに命中で、復元は各 runner が払う）、web build を先に作ってキャッシュに入れる案は配備物にキャッシュが入るので採らない。promote を generate と同時に起動する案は約 −16〜−19 s だが、受け渡し・権限・re-run の扱いが変わり本番でしか確かめられないので、判断（D4）を `docs/design/54-fast-publish.md` §3.7 に残した。ワークフローは変えていない。
 
+### Fixed — OpenAlex の一括取得で抜けた ID をログに出す（ログのみ、#618）
+
+- `fetchOpenAlexWorksByIds` が、200 で読めたページについて要求した ID と返った ID を突き合わせ、差があれば `openalex by-ids missing: requested= returned= missing= unrequested= ids= unrequested_ids=` を 1 行 warn する（ID は各 20 件まで。例外を投げる経路では throw の前）。戻り値・例外・失敗 chunk の数え方・キャッシュは変えない。`missing` には OpenAlex で統合された work（別 ID で返る）も入るので、`unrequested` と並べて読む。
+
+### Security — ws を overrides で 8.23.0 に（Dependabot #54、GHSA-37g9-w4hg-h9qr、#634）
+
+- wrangler → miniflare 経由の `ws@8.21.0`（自動 pong の上限なしによるメモリ枯渇 DoS）を root の `pnpm.overrides` で `8.23.0` に上げた。ws はローカル実行環境だけで使われ、本番 Worker のバンドルには入らない。
+
 ### Docs — design 54 にステップ別の実測と残りの削れる所（#628、#570）
 
 - run 46920731609（data-only 高速経路の再依頼）で、読者に見えるのは Cloudflare の配備完了の時点で依頼から 388 秒（fast-publish の終わりは 404 秒。差は配備後の deployment id・smoke・upload）。固定費（ジョブの待ち・起動・checkout・setup-pnpm）は約 89 秒、生成 step 147 秒のうち S2 abstract fallback の 429 待ち 40 秒と cross-node の OpenAlex 待ち 53 秒が大きい。
