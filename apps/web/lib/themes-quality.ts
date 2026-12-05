@@ -75,6 +75,8 @@ export interface LineageNode {
   arxiv_id?: string;
   doi?: string;
   is_trending?: boolean;
+  /** #594: hand-curated adjacent-field mark (`lib/themes-adjacent.ts`). */
+  field_note?: "adjacent";
   [key: string]: unknown;
 }
 

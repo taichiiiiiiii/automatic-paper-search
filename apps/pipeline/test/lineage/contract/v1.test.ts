@@ -540,3 +540,23 @@ describe("validateLineageQualityManifest", () => {
     expect(codes(validateLineageQualityManifest(manifest([deepRow])))).toContain("quality_kind");
   });
 });
+
+describe("#594 node field_note (adjacent-field mark)", () => {
+  const codes = (doc: Record<string, unknown>) =>
+    validateLineageArtifact(doc, { kind: "conference", catalogIds: new Set([PAPER_ID]) }).map(
+      (i: ContractIssue) => i.code,
+    );
+  it("accepts a node marked adjacent, and a file without the field", () => {
+    const doc = artifact();
+    expect(codes(doc)).toEqual([]);
+    (doc.nodes as Record<string, unknown>[])[1]!.field_note = "adjacent";
+    expect(codes(doc)).toEqual([]);
+  });
+  it("rejects any other value", () => {
+    for (const bad of ["Adjacent", "off_topic", true, null]) {
+      const doc = artifact();
+      (doc.nodes as Record<string, unknown>[])[1]!.field_note = bad;
+      expect(codes(doc)).toContain("node_field_note");
+    }
+  });
+});
