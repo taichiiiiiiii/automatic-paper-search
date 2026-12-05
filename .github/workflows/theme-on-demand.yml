@@ -149,8 +149,12 @@ jobs:
 
       # #643: what the restores brought, to skip saving caches this run did
       # not change (each save costs 2-4 s before promote can start).
+      # #652: the fingerprints only decide whether a save can be skipped. A
+      # hashing error must never fail generate: the failed step leaves its
+      # outputs empty, which the save conditions below treat as "changed".
       - name: Fingerprint the restored caches
         id: cache_before
+        continue-on-error: true
         run: |
           set -euo pipefail
           mkdir -p data/state/lineage-cache
@@ -336,6 +340,7 @@ jobs:
       - name: Fingerprint the caches to save
         id: cache_after
         if: always()
+        continue-on-error: true
         run: |
           set -euo pipefail
           mkdir -p data/state/lineage-cache
@@ -374,9 +379,11 @@ jobs:
       # R2-51: save what this run fetched even when the build failed (an
       # incomplete build still spent its 429 back-off getting these).
       # #643: ...unless it holds exactly what was restored (a missing
-      # fingerprint on either side compares unequal, so it saves).
+      # fingerprint on either side compares unequal, so it saves; #652: an
+      # empty one after the build saves too, so both fingerprints failing
+      # can never compare equal and skip the save).
       - name: Save upstream fetch cache
-        if: always() && steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch
+        if: always() && (steps.cache_after.outputs.fetch == '' || steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -393,7 +400,7 @@ jobs:
       # Was the post step of a combined actions/cache (saved on success
       # only, every run); #643 saves only new vectors, still on success only.
       - name: Save topic-embedding vectors
-        if: success() && steps.cache_after.outputs.vectors != steps.cache_before.outputs.vectors
+        if: success() && (steps.cache_after.outputs.vectors == '' || steps.cache_after.outputs.vectors != steps.cache_before.outputs.vectors)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/state/lineage-cache/embeddings
