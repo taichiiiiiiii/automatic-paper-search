@@ -50,9 +50,12 @@ describe("theme-feeds.yml (R4-3)", () => {
 
   // #535: vision-transformer (processed last) hit the 12-page cap two weeks
   // running (2,286 of 2,400 rows) with only 25 of 80 run pages left for it.
-  const cliRun = () =>
-    steps[find((s) => typeof s.run === "string" && s.run.includes("themeFeedsCli.ts"))]!
+  // #642: the all-themes branch (after the one-theme branch of the step).
+  const cliRun = () => {
+    const run = steps[find((s) => typeof s.run === "string" && s.run.includes("themeFeedsCli.ts"))]!
       .run as string;
+    return run.slice(run.indexOf('if ! [[ "${DAYS:-30}"'));
+  };
   const flag = (name: string) => {
     const m = cliRun().match(new RegExp(`--${name} (\\d+)`));
     expect(m, `--${name} missing`).not.toBeNull();
@@ -91,6 +94,8 @@ describe("side files for newly created themes (R4-4)", () => {
   const gen = (jobsOf(onDemand).find(([id]) => id === "generate")![1] as YamlDoc)
     .steps as YamlDoc[];
 
+  // #642: only for a quick result the `upgrade` job rebuilds; otherwise
+  // after the publish via theme-feeds (r642-side-files-after-publish.test.ts).
   it("theme-on-demand builds the new slug's side files after the lineage, before packaging, best effort", () => {
     const lineage = gen.findIndex((s) => s.name === "Generate theme lineage");
     const feeds = gen.findIndex(

@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — テーマの付属ファイル（新着・コード）をページの公開の後に作る（#642、設計 54 D3、#570）
+
+- theme-on-demand の generate ジョブは、`lineage.json` のあとで付属ファイル（`new-papers.json`・`feed.xml`・`code-links.json`）を作ってから候補を渡していた（warm 8 秒・cold 20〜22 秒、run 47544092117 は 22 秒）。公開のあとで新しい `side-files` ジョブが `theme-feeds.yml` を `theme=<slug>` で dispatch し、theme-feeds の 1 テーマの形（同じ CLI・同じ `--max-credits 10`、失敗しても書けた分を出す best effort）が付属ファイルと manifest だけを commit し、自前の release（全検査の経路）で公開する。`side-files` は `continue-on-error` で、on-demand の run の結論（Worker と watchdog が読む）に影響しない。
+- 例外: `upgrade`（depth 2 の作り直し）が続く小さな quick の結果だけは、今までどおり generate の中で作る。別 run の commit がテーマのディレクトリを変えると、upgrade の promote が「candidate paths changed on develop after generation」で止まるため。
+- 読者が失うもの: 新しい分野では、付属ファイルの run の公開まで（実測の theme-feeds の release は約 7 分）新着・コードの欄が出ない（manifest の `has_new_papers`/`has_code_links` が false なので取得もせず 404 も出ない）。再依頼では前回の付属ファイルがそのまま公開に残る。theme-feeds の concurrency はテーマごとの group に分けた（1 つの group は保留の run を 1 つしか持てないため）。
+- 見積もり: 再依頼（warm）で約 −8 秒、upgrade の続かない新しい分野で約 −20 秒。
+
 ### Docs — promote の準備を generate と重ねる案を測って評価した（#627、#570）
 
 - 実測（run 46932667500・46920731609）: promote の 112〜118 s のうち候補が来る前にできるのは runner の割り当て・checkout・setup-pnpm（pnpm store のキャッシュ復元 7.4 s を含む）で約 21 s。検証の表と web build はデータに依存する（copy-data がデータを配備物に入れる）。
