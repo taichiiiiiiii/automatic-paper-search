@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — promote の準備を generate と重ねる案を測って評価した（#627、#570）
+
+- 実測（run 46932667500・46920731609）: promote の 112〜118 s のうち候補が来る前にできるのは runner の割り当て・checkout・setup-pnpm（pnpm store のキャッシュ復元 7.4 s を含む）で約 21 s。検証の表と web build はデータに依存する（copy-data がデータを配備物に入れる）。
+- 別ジョブの prewarm は短縮約 0 s（store のキャッシュはすでに命中で、復元は各 runner が払う）、web build を先に作ってキャッシュに入れる案は配備物にキャッシュが入るので採らない。promote を generate と同時に起動する案は約 −16〜−19 s だが、受け渡し・権限・re-run の扱いが変わり本番でしか確かめられないので、判断（D4）を `docs/design/54-fast-publish.md` §3.7 に残した。ワークフローは変えていない。
+
 ### Fixed — OpenAlex の一括取得で抜けた ID をログに出す（ログのみ、#618）
 
 - `fetchOpenAlexWorksByIds` が、200 で読めたページについて要求した ID と返った ID を突き合わせ、差があれば `openalex by-ids missing: requested= returned= missing= unrequested= ids= unrequested_ids=` を 1 行 warn する（ID は各 20 件まで。例外を投げる経路では throw の前）。戻り値・例外・失敗 chunk の数え方・キャッシュは変えない。`missing` には OpenAlex で統合された work（別 ID で返る）も入るので、`unrequested` と並べて読む。
