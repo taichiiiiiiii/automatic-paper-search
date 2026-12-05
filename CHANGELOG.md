@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — design 54 に 5 分を切るための残りの短縮と、実装しない固定費の実測（#645、#570）
+
+- 基準の run 47544092117（再依頼）で依頼→配備完了 300 秒。topic gate の準備 58〜80 秒の律速は OpenAlex ではなく S2 abstract fallback の要求の列（#626 の先読みで OpenAlex は待ちの間に取れている）と分かった。実装した 4 つ（#644 S2 abstract の一括先読み、#642 付属ファイルを公開の後に（D3 採用）、#643 保存の省略・検査の並行）の見積もりの根拠と本番で見ることを §3.8 にまとめた（合計で約 210〜245 秒の見込み）。
+- 実装しないもの: promote と fast-publish の install の共有（別 runner。役割ごとの小さい store でも 1 ジョブ約 2〜3 秒）、generate の `--filter` install（store の復元は変わらず、install は 1.4〜3.6 秒）、BFS の段の OpenAlex の先読み（次のリストが前の判定で決まる）。
+
 ### Changed — 変わらないキャッシュの保存を省き、fast-publish の読むだけの検査を並行にする（#643、#570）
 
 - generate ジョブの終わりの fetch cache の保存（約 2 秒）と topic-embedding vectors の保存（post、約 4 秒・36 MB）は、warm の再依頼で中身が変わらなくても毎回走り、promote の開始を遅らせていた（run 47544092117: 16:50:23→16:50:29）。復元の直後と保存の直前に、各キャッシュのファイル名と中身の sha256 をとり、同じなら保存しない。fetch cache は今までどおり失敗した run でも保存し（`always()`）、vectors は今までどおり成功のときだけ保存する（vectors は `actions/cache` から restore＋save に分けた）。指紋がどちらか欠けたら保存する側に倒れる。
