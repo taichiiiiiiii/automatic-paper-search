@@ -65,6 +65,40 @@ describe("comma-form author names (#638)", () => {
     expect(node.doi).toBe("10.1109/tnnls.2020.2978386");
   });
 
+  it("s2CitationCounts: punctuation variants of a surname still match", () => {
+    // Keys join hyphen/apostrophe parts, so "Cohen-Or" (or U+2010
+    // "Murray‐Smith", U+2019 "O’Donoghue") matches S2's "CohenOr" /
+    // "Murray-Smith" / "O'Donoghue" and the authors are not replaced.
+    for (const [mine, theirs] of [
+      ["Daniel Cohen-Or", "Daniel CohenOr"],
+      ["Cohen-Or, Daniel", "Daniel Cohen\u2013Or"],
+      ["Roderick Murray\u2010Smith", "Roderick Murray-Smith"],
+      ["Brendan O\u2019Donoghue", "Brendan O'Donoghue"],
+      ["Daumé III, Hal", "Hal Daumé"],
+    ] as const) {
+      const node = {
+        id: "openalex:W2",
+        title: "A Paper Title About Shapes",
+        authors: [mine],
+        doi: "10.1/x",
+      } as unknown as ThemeGraphNode;
+      expect(
+        correctNodeIdentity(node, { t: "A Paper Title About Shapes", a: [theirs] }),
+        mine,
+      ).toEqual([]);
+      expect(node.authors).toEqual([mine]);
+    }
+    // A genuinely different author list is still replaced.
+    const other = {
+      id: "openalex:W3",
+      title: "A Paper Title About Shapes",
+      authors: ["Daniel Cohen-Or"],
+    } as unknown as ThemeGraphNode;
+    expect(
+      correctNodeIdentity(other, { t: "A Paper Title About Shapes", a: ["Ada Lovelace"] }),
+    ).toEqual(["authors"]);
+  });
+
   it("classify: shared authors of an acronym version count across name orders", () => {
     const parent = {
       title: "PVT: Pyramid Vision Transformer",
@@ -89,5 +123,9 @@ describe("comma-form author names (#638)", () => {
     expect(surnameKey("Dao, Tri")).toBe("dao");
     expect(surnameKey("Tri Dao")).toBe("dao");
     expect(authorOverlap(["Dao, Tri", "Fu, Daniel Y."], ["Tri Dao", "Daniel Y. Fu"])).toBe(1);
+    // Hyphen/apostrophe parts are joined, as before #638.
+    expect(surnameKey("Daniel Cohen-Or")).toBe("cohenor");
+    expect(surnameKey("O’Donoghue, Brendan")).toBe("odonoghue");
+    expect(authorOverlap(["Daniel Cohen-Or"], ["Daniel CohenOr"])).toBe(1);
   });
 });
