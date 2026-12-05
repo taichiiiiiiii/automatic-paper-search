@@ -8,8 +8,6 @@
 // switcher already says). A chosen family now shows the seed-scope note
 // only when it holds the majority of the seeds, and no wide-span note;
 // "すべて" and themes without families are unchanged.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LineageFamilies } from "../../components/themes/LineageFamilies";
@@ -17,14 +15,15 @@ import { LineageTree } from "../../components/themes/LineageTree";
 import { detectFamilies, familyNotices } from "../../lib/themes-families";
 import type { LineageArtifact } from "../../lib/themes-quality";
 import { seedScopeNotice, wideSpanNotice } from "../../lib/themes-tree";
+import { ssmLikeTwoFamilies } from "./fixtures/ssmTwoFamilies";
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
-const SSM = join(__dirname, "../../../../data/published/themes/state-space-models/lineage.json");
-const hasSsm = existsSync(SSM);
-const load = (): LineageArtifact => JSON.parse(readFileSync(SSM, "utf8"));
+// #588 D8:A: a synthetic SSM-like two-sense artifact, not the published
+// state-space-models file (a rebuild may drop its statistical family).
+const load = (): LineageArtifact => ssmLikeTwoFamilies();
 
 function renderPage(artifact: LineageArtifact) {
   return render(
@@ -62,7 +61,14 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe.runIf(hasSsm)("State Space Models family notices (#521 U8)", () => {
+describe("State Space Models family notices (#521 U8, synthetic fixture)", () => {
+  it("the fixture has two families and all three notes apply", () => {
+    const a = load();
+    expect(detectFamilies(a.nodes, a.edges, a.meta.seeds as string[])?.length).toBe(2);
+    expect(seedScopeNotice(a.meta)).toContain("Artificial Intelligence");
+    expect(wideSpanNotice(a.nodes)).not.toBeNull();
+  });
+
   it("family 2 shows at most one ambiguity note and no seed-scope note", () => {
     window.history.replaceState(null, "", "/themes/?theme=state-space-models&fam=2");
     renderPage(load());

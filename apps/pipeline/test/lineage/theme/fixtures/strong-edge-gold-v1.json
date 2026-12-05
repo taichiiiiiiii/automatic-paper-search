@@ -2023,6 +2023,60 @@
    "sentence": "Our model is an extension of the model presented in mip-NeRF [3].",
    "label": "correct",
    "note": "#588 must-not-break: explicit extension"
+  },
+  {
+   "id": 113,
+   "theme": "synthetic-588",
+   "published": "extends",
+   "cited": {
+    "title": "Attention Is All You Need",
+    "year": 2017,
+    "authors": [
+     "Ashish Vaswani",
+     "Noam Shazeer",
+     "Niki Parmar"
+    ]
+   },
+   "citing": "Rotary Position Embeddings for Long-Context Transformers",
+   "sentence": "While Vaswani et al. (2017) use sinusoidal position encodings, our use of rotary embeddings allows the model to extrapolate to longer sequences.",
+   "label": "wrong",
+   "note": "#588 type 5 (synthetic hard case, not published): the while-clause and 'our use of …' name different things; the R2-31 scope rule read it as extends"
+  },
+  {
+   "id": 114,
+   "theme": "synthetic-588",
+   "published": "extends",
+   "cited": {
+    "title": "Denoising Diffusion Probabilistic Models",
+    "year": 2020,
+    "authors": [
+     "Jonathan Ho",
+     "Ajay Jain",
+     "Pieter Abbeel"
+    ]
+   },
+   "citing": "Learned Variances for Diffusion Models",
+   "sentence": "Whereas Ho et al. (2020) fix the reverse-process variances, our adaptation of a hybrid objective improves log-likelihood.",
+   "label": "wrong",
+   "note": "#588 type 5 (synthetic hard case, not published): different object, not a build-on"
+  },
+  {
+   "id": 115,
+   "theme": "synthetic-588",
+   "published": "extends",
+   "cited": {
+    "title": "Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer",
+    "year": 2020,
+    "authors": [
+     "Colin Raffel",
+     "Noam Shazeer",
+     "Adam Roberts"
+    ]
+   },
+   "citing": "mT5: A Massively Multilingual Pre-trained Text-to-Text Transformer",
+   "sentence": "Whereas Raffel et al. (2020) apply the text-to-text framework to English tasks only, our multilingual application of the text-to-text framework covers 101 languages.",
+   "label": "correct",
+   "note": "#588 type 5 must-not-break (synthetic, not published): same object as the while-clause, like Shazeer <- Eigen (id 68)"
   }
  ]
 }

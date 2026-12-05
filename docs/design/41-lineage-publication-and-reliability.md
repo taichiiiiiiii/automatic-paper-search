@@ -983,6 +983,22 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
   - スキーマ `lineage-artifact-v1` のノードに任意の `field_note`（`enum: ["adjacent"]`）を足し、契約の検査（`contract/v1.ts` の `node_field_note`）と web の厳密な解析を同じにした。公開ファイルは今この項目を持たない
 - (a)（baseline_only だけの境界ノードの剪定）・(b)（分野ごとの否定語）は、今回の 69 本の判定を評価セットにして精度 0.9 以上が出るまで入れない
 
+### R2-73b（#588、D8:A）型 5 を規則で狭める・SSM の 2 系統テストを合成データにする
+
+オーナー判断 D8:A（2026-12-04、#443 の判断表）に基づく。型 1（古い MoE・ViT の 8 本）は今回も扱わない。
+
+- **型 5（「While X …, our <application> of …」→ extends、R2-31）を狭めた**（`classify/apiRelations.ts::scopeSharesObject`）
+  - 規則: R2-31 の昇格（範囲の対比を継承に読み替える）は、「our ＋ application / use / … of ＋目的語」の目的語の最初の 3 つの内容語のどれかが、while の節の語と同じ語幹（複数形の s/es を除く）のときだけにする。Shazeer ← Eigen（「uses two stacked MoEs … our convolutional application of the MoE」）は同じものを自分の形で使う文なので extends のまま。「While X uses sinusoidal position encodings, our use of rotary embeddings …」のように別のものを述べる文は継承ではない
+  - 厳しくする向きだけ: 目的語が共有されないときは、対比（contrasts）にも戻さず、対象のない比較（`compares_with`・`phrase_compare`、強い関係でない）にする。要旨からの読み直しもしない（旧規則で昇格していた組は要旨を見ていなかったので同じ）。強い関係は「強くない」へ変わるだけで、新しく強くなる組はない
+  - 型 5 として再読で挙がった公開中の 1 本は、監査済み Mixture-of-Experts の Shazeer ← Eigen そのものだった。金データ（id 68）・R2-22/R2-23 の手作業ラベル・監査は extends を正しいとしており、オーナー判断で監査済み 4 テーマは動かさないので、この 1 本は変えない形に狭めた。今回の規則は同じ形の誤りが今後のテーマで出ることを防ぐもの
+  - 再生（`replay_strong_edges`、公開中の全系譜の強い関係 129 本を新旧の規則で 1 文ずつ）: 変わったのは **0 本**。出力 JSON は新旧でバイト一致（監査済み 4 テーマを含む）。`data/state/lineage-cache` の全引用文（474 ファイル）でこの形（While/Whereas ＋ our <application> of）に当たる文は Shazeer ← Eigen の 1 文だけだった
+  - 金データに合成の難しい例を 3 本追加（id 113〜115、theme `synthetic-588`、公開データではない）: 誤り 2（別の目的語）、壊してはいけない正しい例 1（同じ目的語の mT5 ← T5 型）。現行規則での再生は 63/68 = 0.926（旧規則では誤り 2 本が強い関係に戻り、テストが落ちる）
+  - テスト: `scopeObjectR588.test.ts`（新規）、`scopeContrastR231.test.ts`（変更なし、全件通過）
+- **SSM の 2 系統テストを合成データにした**（#483・#521 U8）
+  - `apps/web/test/themes/lineage-families.test.ts` の「State Space Models を 2 系統に分ける」と `family-notices.test.tsx` の 4 件は、公開中の `state-space-models/lineage.json` を読まず、合成の 2 系統の系譜（`test/themes/fixtures/ssmTwoFamilies.ts`: 深層学習の 31 本と古典統計の 15 本が 1 本の seed だけでつながる。seed_scope の注記・広い年の幅の注記つき）で同じことを確かめる。作り直しで古典統計の系統が抜けても promote の `pnpm -r test` は止まらない
+  - 単一の意味のテーマで 2 系統が出ないことの確認は、公開データの全テーマで続ける（SSM は除外のまま）
+- **公開内容**: このマージでは変わらない。SSM の作り直しは別に行う（#588）
+
 ### R2-74 citation 詳細（データ）（#592）
 
 辺に任意の `citation` オブジェクトを足した（データ側だけ。表示と日本語の言い方は決定 D1 待ち、正解ラベル集は次の PR）。規則の判定（`classifyS2Pair` の規則 ID）が持っていた細かい種類を、3 つの関係に潰さず残すためのもの。表示・監査用で、関係・確信度・根拠文・provenance・強い関係の数・公開の基準はどれも読まない。
