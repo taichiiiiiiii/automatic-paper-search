@@ -111,8 +111,10 @@ jobs:
           path: data/state/lineage-cache/models
           key: topic-embedding-model-Xenova-bge-small-en-v1.5-ea104dacec62c0de699686887e3f920caeb4f3e3
 
+      # #643: restore only; the save at the end of the job is skipped when
+      # the run added no vector (a warm re-request), see the fingerprints.
       - name: Restore topic-embedding vectors
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/state/lineage-cache/embeddings
           key: topic-embedding-vectors-ea104dacec62-${{ github.run_id }}-${{ github.run_attempt }}
@@ -144,6 +146,36 @@ jobs:
           key: upstream-fetch-cache-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             upstream-fetch-cache-v1-
+
+      # #643: what the restores brought, to skip saving caches this run did
+      # not change (each save costs 2-4 s before promote can start).
+      - name: Fingerprint the restored caches
+        id: cache_before
+        run: |
+          set -euo pipefail
+          mkdir -p data/state/lineage-cache
+          cd data/state/lineage-cache
+          # One sha256 over the names and bytes of each cache's files (an
+          # absent file or directory hashes as nothing). Content only: a
+          # file rewritten with the same bytes counts as unchanged.
+          if command -v sha256sum >/dev/null; then
+            hash256() { sha256sum "$@"; }
+          else
+            hash256() { shasum -a 256 "$@"; }
+          fi
+          files=()
+          for f in s2_references.json s2_citation_counts.json s2seedrefs_*.json s2expand_*.json \
+            arxiv_html_contexts.json crossref_references.json dblp_venues.json github_stars.json; do
+            if [ -f "$f" ]; then files+=("$f"); fi
+          done
+          vec=()
+          if [ -d embeddings ]; then
+            while IFS= read -r -d '' f; do vec+=("$f"); done < <(find embeddings -type f -print0)
+          fi
+          fetch="$( { if [ "${#files[@]}" -gt 0 ]; then hash256 "${files[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
+          vectors="$( { if [ "${#vec[@]}" -gt 0 ]; then hash256 "${vec[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
+          echo "fetch=$fetch" >> "$GITHUB_OUTPUT"
+          echo "vectors=$vectors" >> "$GITHUB_OUTPUT"
 
       - name: Generate theme lineage
         if: inputs.expand != true
@@ -298,10 +330,47 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Fingerprint the caches to save
+        id: cache_after
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p data/state/lineage-cache
+          cd data/state/lineage-cache
+          # One sha256 over the names and bytes of each cache's files (an
+          # absent file or directory hashes as nothing). Content only: a
+          # file rewritten with the same bytes counts as unchanged.
+          if command -v sha256sum >/dev/null; then
+            hash256() { sha256sum "$@"; }
+          else
+            hash256() { shasum -a 256 "$@"; }
+          fi
+          files=()
+          for f in s2_references.json s2_citation_counts.json s2seedrefs_*.json s2expand_*.json \
+            arxiv_html_contexts.json crossref_references.json dblp_venues.json github_stars.json; do
+            if [ -f "$f" ]; then files+=("$f"); fi
+          done
+          vec=()
+          if [ -d embeddings ]; then
+            while IFS= read -r -d '' f; do vec+=("$f"); done < <(find embeddings -type f -print0)
+          fi
+          fetch="$( { if [ "${#files[@]}" -gt 0 ]; then hash256 "${files[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
+          vectors="$( { if [ "${#vec[@]}" -gt 0 ]; then hash256 "${vec[@]}"; fi; } | LC_ALL=C sort -k2 | hash256 | cut -c1-64)"
+          echo "fetch=$fetch" >> "$GITHUB_OUTPUT"
+          echo "vectors=$vectors" >> "$GITHUB_OUTPUT"
+          [ "$fetch" = "${BEFORE_FETCH:-}" ] && echo "upstream fetch cache unchanged: not saved"
+          [ "$vectors" = "${BEFORE_VECTORS:-}" ] && echo "topic-embedding vectors unchanged: not saved"
+          exit 0
+        env:
+          BEFORE_FETCH: ${{ steps.cache_before.outputs.fetch }}
+          BEFORE_VECTORS: ${{ steps.cache_before.outputs.vectors }}
+
       # R2-51: save what this run fetched even when the build failed (an
       # incomplete build still spent its 429 back-off getting these).
+      # #643: ...unless it holds exactly what was restored (a missing
+      # fingerprint on either side compares unequal, so it saves).
       - name: Save upstream fetch cache
-        if: always()
+        if: always() && steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -314,6 +383,15 @@ jobs:
             data/state/lineage-cache/dblp_venues.json
             data/state/lineage-cache/github_stars.json
           key: upstream-fetch-cache-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Was the post step of a combined actions/cache (saved on success
+      # only, every run); #643 saves only new vectors, still on success only.
+      - name: Save topic-embedding vectors
+        if: success() && steps.cache_after.outputs.vectors != steps.cache_before.outputs.vectors
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/state/lineage-cache/embeddings
+          key: topic-embedding-vectors-ea104dacec62-${{ github.run_id }}-${{ github.run_attempt }}
 
   promote:
     needs: generate

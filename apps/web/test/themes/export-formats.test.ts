@@ -48,6 +48,13 @@ describe("BibTeX", () => {
       "vaswani2017attention",
     );
     expect(bibtexKeyBase([], null, "The Graph Neural Network Model")).toBe("anongraph");
+    // #638: "Family, Given" names key on the family name.
+    expect(bibtexKeyBase(["Wei, Jason"], 2022, "Chain-of-Thought Prompting")).toBe(
+      "wei2022chainofthought",
+    );
+    expect(bibtexKeyBase(["Hamilton, William L."], 2017, "Inductive Representation")).toBe(
+      "hamilton2017inductive",
+    );
     expect(bibtexKeyBase(["Jürgen Schmidhuber"], 1997, "Long short-term memory")).toBe(
       "schmidhuber1997long",
     );

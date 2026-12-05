@@ -31,6 +31,7 @@
  */
 
 import { titlesDisagreeStrongly } from "@paperpilot/core/abstract-sanity";
+import { authorSurnameKey } from "@paperpilot/core/author-name";
 import {
   type FetchLike,
   type RequestWithRetryOptions,
@@ -144,8 +145,8 @@ export function mergeCitationCounts(
   return { count: oa, source: "openalex" };
 }
 
-const surname = (name: string): string =>
-  (name.trim().toLowerCase().split(/\s+/).pop() ?? "").replace(/[^\p{L}\p{N}]/gu, "");
+/** Surname key ("Dao, Tri" and "Tri Dao" -> "dao", #638). */
+const surname = (name: string): string => authorSurnameKey(name);
 
 const TITLE_STOP = new Set([
   "a",

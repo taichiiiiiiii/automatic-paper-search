@@ -19,6 +19,7 @@
  * the matching rules are unit-tested in test/catalog/abstractReplacements.test.ts.
  */
 
+import { authorSurnameKey } from "@paperpilot/core/author-name";
 import {
   ABSTRACT_LICENSE,
   type AbstractSource,
@@ -154,16 +155,10 @@ export function titleScore(a: string, b: string): number {
   return union === 0 ? 0 : inter / union;
 }
 
-/** Surname key: last name token, diacritics folded, letters only. */
+/** Surname key: the shared reader's key ("Dao, Tri" -> "dao", #638),
+ * diacritics folded, letters only. */
 export function surnameKey(name: string): string {
-  const parts = name
-    .normalize("NFKD")
-    .replace(/\p{M}+/gu, "")
-    .toLowerCase()
-    .split(/[\s,]+/u)
-    .map((p) => p.replace(/[^\p{L}]+/gu, ""))
-    .filter(Boolean);
-  return parts[parts.length - 1] ?? "";
+  return authorSurnameKey(name).replace(/[^\p{L}]+/gu, "");
 }
 
 /**

@@ -7,6 +7,7 @@
  * lookup service. CSV cells that a spreadsheet would read as a formula are
  * prefixed with `'` (CSV injection guard).
  */
+import { authorFamilyName } from "@paperpilot/core/author-name";
 import { edgeMethodLabelJa, paperLink } from "./lineage/evidence";
 import { relationLabelFor } from "./lineage/relations";
 
@@ -66,8 +67,9 @@ export function bibtexKeyBase(
   title: string | null | undefined,
 ): string {
   const first = (authors ?? []).find((a) => typeof a === "string" && a.trim()) ?? "";
-  const parts = first.trim().split(/\s+/);
-  const last = asciiWord(parts[parts.length - 1] ?? "") || "anon";
+  // Shared reader (#638): "Wei, Jason" -> "wei", "Aäron van den Oord" ->
+  // "vandenoord".
+  const last = asciiWord(authorFamilyName(first)) || "anon";
   const word =
     (title ?? "")
       .split(/\s+/)
