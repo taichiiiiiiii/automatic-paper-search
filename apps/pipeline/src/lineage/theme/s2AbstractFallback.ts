@@ -53,6 +53,10 @@ export interface S2AbstractDeps {
   telemetry?: S2FallbackRateLimitTelemetry;
   /** Monotonic ms clock for the send-gap without a shared pacer. */
   monotonicNow?: () => number;
+  /** #644: answers read ahead in one batch ({@link S2AbstractPrefetch}).
+   * A chunk whose every id is held there is answered from it instead of
+   * the network; nothing else in {@link supplementAbstracts} changes. */
+  prefetched?: S2AbstractPrefetch | null;
 }
 
 /**
@@ -276,7 +280,7 @@ export async function supplementAbstracts(
     const chunk = ids.slice(i, i + CHUNK);
     for (const id of chunk) tried.add(id);
     stats.asked += chunk.length;
-    const answers = await fetchChunk(chunk, deps);
+    const answers = deps.prefetched?.take(chunk) ?? (await fetchChunk(chunk, deps));
     if (answers === null) {
       stats.failedChunks += 1;
       // A failed chunk is retried by a later call (not marked as tried).
@@ -305,4 +309,135 @@ export async function supplementAbstracts(
       }
     });
   }
+}
+
+/** #644: what {@link S2AbstractPrefetch} did in one run (log line only). */
+export interface S2AbstractPrefetchStats {
+  /** Distinct lookup ids sent ahead. */
+  ids: number;
+  /** `/paper/batch` chunks sent ahead (each may retry inside requestWithRetry). */
+  chunks: number;
+  /** Chunks sent ahead that failed (nothing held for their ids). At most 1:
+   * the read-ahead stops at its first failed chunk. */
+  failedChunks: number;
+  /** Fallback chunks answered from the held answers (no request). */
+  served: number;
+  /** Fallback chunks that went to the network although some of their ids
+   * were held (those held answers are dropped, never served later). */
+  partial: number;
+}
+
+/**
+ * #644: the topic-gate pool reads 20 lists (seed x references/citations),
+ * and the fallback asked S2 once per list: ~20 paced `/paper/batch`
+ * requests, each with a ~50% keyed 429 chance (#612), 58-80 s of the build.
+ * The pool's lists are all known (and read ahead by #626) before any of
+ * them is gated, so this sends their missing-abstract ids AHEAD in as few
+ * chunks as possible and holds the answers. {@link supplementAbstracts}
+ * then runs exactly as before -- same calls, same order, same `tried` /
+ * memo / stats / `MAX_FAILED_CHUNKS` -- except that a chunk whose every id
+ * is held is answered from here instead of the network (each held answer
+ * at most once). S2's batch answer for an id does not depend on the other
+ * ids in the request, so the fallback sees the same answers.
+ *
+ * - The read-ahead goes through the same pacer, key, retry budget and 429
+ *   telemetry as the fallback's own requests (1 request per pacer interval
+ *   on the keyed account).
+ * - A failed read-ahead chunk holds nothing: those ids are asked by the
+ *   fallback itself, as without read-ahead. It is NOT counted in the
+ *   fallback's `failedChunks` (that count gates `MAX_FAILED_CHUNKS`).
+ * - The read-ahead stops at its FIRST failed chunk (no further read-ahead
+ *   chunk is sent), and sends nothing once the fallback's own
+ *   `failedChunks` has reached `MAX_FAILED_CHUNKS`. So on a degraded S2
+ *   the extra requests it adds are limited to one failed read-ahead chunk
+ *   (each such chunk can wait up to the same ~90 s budget as a fallback
+ *   chunk); everything after that is the fallback's own requests, as
+ *   without read-ahead.
+ * - A fallback chunk that is only partly held (it spans a held chunk and
+ *   one that failed or was never sent) goes to the network as a whole,
+ *   exactly as without read-ahead; its held answers are dropped.
+ * - Only ids the fallback would ask now are sent: papers without gate
+ *   text, with an S2 lookup id, not yet tried in this run.
+ * - `PAPERPILOT_S2_ABSTRACT_PREFETCH=off` turns it off.
+ * - The only outcome that can differ is a throttled run: when a fallback
+ *   chunk would have failed on a 429/5xx but the read-ahead got through,
+ *   the paper gets its text (as in a run without that throttling). When
+ *   S2 refuses is not reproducible anyway (same caveat as #605).
+ */
+export class S2AbstractPrefetch {
+  private readonly held = new Map<string, { title?: unknown; abstract?: unknown } | null>();
+  /** Set by the first failed read-ahead chunk: no read-ahead after it. */
+  private stopped = false;
+  readonly stats: S2AbstractPrefetchStats = {
+    ids: 0,
+    chunks: 0,
+    failedChunks: 0,
+    served: 0,
+    partial: 0,
+  };
+
+  /** Ask S2 ahead for the ids the fallback would ask for `papers` now.
+   * `fallbackStats` = the fallback's own stats of this run: nothing is sent
+   * once its `failedChunks` reached {@link MAX_FAILED_CHUNKS} (the fallback
+   * would not ask either). Stops at the first failed read-ahead chunk. */
+  async prefetch(
+    papers: readonly AbstractFallbackPaper[],
+    deps: S2AbstractDeps,
+    tried: ReadonlySet<string>,
+    fallbackStats?: Readonly<Pick<S2AbstractStats, "failedChunks">> | null,
+  ): Promise<void> {
+    const want = new Set<string>();
+    for (const p of papers) {
+      if (hasGateText(p)) continue;
+      const id = lookupIdOf(p);
+      if (id === null || tried.has(id) || this.held.has(id)) continue;
+      want.add(id);
+    }
+    const ids = [...want].sort();
+    this.stats.ids += ids.length;
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      // Checked before every send: a degraded S2 must not stall the BFS.
+      if (this.stopped) return;
+      if ((fallbackStats?.failedChunks ?? 0) >= MAX_FAILED_CHUNKS) return;
+      const chunk = ids.slice(i, i + CHUNK);
+      this.stats.chunks += 1;
+      const answers = await fetchChunk(chunk, { ...deps, prefetched: null });
+      if (answers === null) {
+        // At most ONE failed read-ahead chunk per run: the rest is left to
+        // the fallback's own per-list requests (as without read-ahead).
+        this.stats.failedChunks += 1;
+        this.stopped = true;
+        return;
+      }
+      chunk.forEach((id, k) => {
+        this.held.set(id, answers[k] ?? null);
+      });
+    }
+  }
+
+  /** The held answers for `chunk` (in order) when every id is held, else
+   * null. Either way the held answers of these ids are dropped. */
+  take(chunk: readonly string[]): Array<{ title?: unknown; abstract?: unknown } | null> | null {
+    const all = chunk.every((id) => this.held.has(id));
+    const out = all ? chunk.map((id) => this.held.get(id) ?? null) : null;
+    if (!all && chunk.some((id) => this.held.has(id))) this.stats.partial += 1;
+    for (const id of chunk) this.held.delete(id);
+    if (out !== null) this.stats.served += 1;
+    return out;
+  }
+
+  /** `s2 abstract prefetch: ids=… chunks=… failed=… served=… partial=… unused=…`. */
+  summaryLine(): string {
+    const s = this.stats;
+    return (
+      `s2 abstract prefetch: ids=${s.ids} chunks=${s.chunks} failed=${s.failedChunks} ` +
+      `served=${s.served} partial=${s.partial} unused=${this.held.size}`
+    );
+  }
+}
+
+/** `false` when `PAPERPILOT_S2_ABSTRACT_PREFETCH` is `off`/`0`/`false`/`no`. */
+export function s2AbstractPrefetchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const v = (env.PAPERPILOT_S2_ABSTRACT_PREFETCH ?? "").trim().toLowerCase();
+  return !(v === "off" || v === "0" || v === "false" || v === "no");
 }

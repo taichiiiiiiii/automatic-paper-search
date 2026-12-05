@@ -72,6 +72,7 @@ import {
   RegressionRefusedError,
   regressionRefusal,
 } from "./publishGuard.js";
+import { s2AbstractPrefetchEnabled } from "./s2AbstractFallback.js";
 import { S2_COUNT_FILENAME, S2_COUNT_RETRY, type S2CountRetryOptions } from "./s2CitationCounts.js";
 import { S2_REFERENCES_FILENAME } from "./s2Citations.js";
 import { DEFAULT_DESCENDANT_CANDIDATES } from "./s2Expansion.js";
@@ -518,6 +519,9 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
   return {
     fetchImpl,
     openalexPrefetch: prefetch,
+    // #644: the topic-gate pool's S2 abstract fallback in one batch ahead.
+    // PAPERPILOT_S2_ABSTRACT_PREFETCH=off asks per list, as before.
+    s2AbstractPrefetch: s2AbstractPrefetchEnabled(process.env),
     cacheDir: lineageCacheDir(layout),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     email: env.openalexEmail,

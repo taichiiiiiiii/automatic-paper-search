@@ -190,6 +190,12 @@ export interface RunBfsOptions {
    * have no abstract; used only by the admission filters / topic gate.
    * `null`/omitted = such candidates are dropped as before. */
   abstractFallback?: ((papers: Paper[]) => Promise<void>) | null;
+  /** #644: called once with every topic-gate pool candidate that has no
+   * gate text, after all pool lists are read and before the first
+   * `abstractFallback` call, so the fallback's S2 answers can be read
+   * ahead in one batch (`S2AbstractPrefetch`). Must not change any paper.
+   * `null`/omitted = no read-ahead (the fallback asks per list). */
+  abstractPrefetch?: ((papers: Paper[]) => Promise<void>) | null;
 }
 
 /** Counts LLM calls / unusable answers around a provider. */
@@ -471,18 +477,38 @@ export async function runBfsAndDescendants(
           poolLists.map(({ seed, kind, limit }) => ({ paperId: seed.paperId, kind, limit })),
           deps,
         ) ?? null;
+      // #644: read every pool list first (OpenAlex order unchanged), then
+      // let the S2 abstract read-ahead ask for all their missing abstracts
+      // at once, then run the per-list fallback and fill the pool in the
+      // original order. The fallback never touches OpenAlex, and each
+      // list's fallback still runs after the previous list's, so every
+      // paper is in the same state when it is filtered.
+      const lists: (Paper[] | null)[] = [];
       try {
         for (const { seed, kind, limit } of poolLists) {
           try {
             // No completeness ledger here: the BFS call below records it.
-            const got = await related(seed, kind, limit, null);
-            pool.push(...got.filter((p) => hasGateText(p)));
+            lists.push(await relatedRaw(seed, kind, limit, null));
           } catch {
             // The BFS fetch below retries and records the failure.
+            lists.push(null);
           }
         }
       } finally {
         prefetch?.close();
+      }
+      const abstractPrefetch = options.abstractPrefetch ?? null;
+      if (abstractFallback !== null && abstractPrefetch !== null) {
+        await abstractPrefetch(lists.flatMap((got) => (got ?? []).filter((p) => !hasGateText(p))));
+      }
+      for (const got of lists) {
+        if (got === null) continue;
+        try {
+          if (abstractFallback !== null) await abstractFallback(got.filter((p) => !hasGateText(p)));
+          pool.push(...got.filter((p) => hasGateText(p)));
+        } catch {
+          // As before #644 (the fallback never throws; kept for parity).
+        }
       }
     }
     ({ relevance, meta: topicGate } = await prepareTopicGate({
