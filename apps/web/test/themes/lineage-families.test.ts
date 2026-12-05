@@ -7,6 +7,7 @@ import {
   initialFamily,
   readFamilyParam,
 } from "../../lib/themes-families";
+import { AI_SIZE, STAT_SIZE, ssmLikeTwoFamilies } from "./fixtures/ssmTwoFamilies";
 
 const THEMES = join(__dirname, "../../../../data/published/themes");
 type A = {
@@ -32,18 +33,22 @@ describe("detectFamilies on the published themes (#483)", () => {
       expect(detectFamilies(a.nodes, a.edges, a.meta.seeds ?? []), slug).toBeNull();
     }
   });
-  it.runIf(slugs.includes("state-space-models"))(
-    "splits State Space Models into two families and keeps every paper",
-    () => {
-      const a = load("state-space-models");
-      const fams = detectFamilies(a.nodes, a.edges, a.meta.seeds ?? []);
-      expect(fams).not.toBeNull();
-      expect(fams?.length).toBe(2);
-      const total = (fams ?? []).reduce((n, f) => n + f.size, 0);
-      expect(total).toBe(a.nodes.length);
-      expect((fams?.[1]?.yearMin ?? 9999) < (fams?.[0]?.yearMin ?? 0)).toBe(true); // the older sense is the smaller family
-    },
-  );
+  // #588 D8:A: the two-family split itself is pinned on a synthetic fixture
+  // (below), not on the published State Space Models file, which a rebuild
+  // may change. SSM stays out of the single-sense sweep until it is rebuilt.
+});
+
+describe("detectFamilies on a synthetic two-sense theme (#483, #588)", () => {
+  it("splits it into two families and keeps every paper", () => {
+    const a = ssmLikeTwoFamilies();
+    const fams = detectFamilies(a.nodes, a.edges, (a.meta.seeds as string[]) ?? []);
+    expect(fams).not.toBeNull();
+    expect(fams?.length).toBe(2);
+    const total = (fams ?? []).reduce((n, f) => n + f.size, 0);
+    expect(total).toBe(a.nodes.length);
+    expect(fams?.map((f) => f.size)).toEqual([AI_SIZE + 1, STAT_SIZE]);
+    expect((fams?.[1]?.yearMin ?? 9999) < (fams?.[0]?.yearMin ?? 0)).toBe(true); // the older sense is the smaller family
+  });
 });
 
 describe("detectFamilies (synthetic)", () => {
