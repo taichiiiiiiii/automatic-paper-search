@@ -10,6 +10,8 @@ import { OpenAlexSource } from "../../src/collect/sources/openalex.js";
 import {
   discoverSeedsViaOpenalex,
   openalexSearchTimedOut,
+  openalexSearchTimedOutMessage,
+  TIMED_OUT_QUERY_MAX,
 } from "../../src/lineage/theme/openalexFetch.js";
 
 function jsonResp(body: unknown): HttpResponseLike {
@@ -44,6 +46,20 @@ describe("openalexSearchTimedOut", () => {
     expect(openalexSearchTimedOut({ meta: "timed_out" })).toBe(false);
     expect(openalexSearchTimedOut([])).toBe(false);
     expect(openalexSearchTimedOut(null)).toBe(false);
+  });
+});
+
+describe("openalexSearchTimedOutMessage", () => {
+  it("uses the query= key and caps a long query like logTitle", () => {
+    expect(openalexSearchTimedOutMessage("Prompt Tuning", 3)).toBe(
+      'openalex search timed out: query="Prompt Tuning" returned=3 (meta.timed_out; partial results used as-is)',
+    );
+    const long = "x".repeat(500);
+    const line = openalexSearchTimedOutMessage(long, 0);
+    const quoted = JSON.parse(/query=("(?:[^"\\]|\\.)*")/.exec(line)?.[1] ?? '""') as string;
+    expect(quoted).toHaveLength(TIMED_OUT_QUERY_MAX);
+    expect(quoted.endsWith("…")).toBe(true);
+    expect(line.length).toBeLessThan(220);
   });
 });
 
@@ -92,8 +108,24 @@ describe("collect search (#618)", () => {
     const full = await run({});
     expect(cut.out).toEqual(full.out);
     expect(cut.warn).toEqual([
-      'openalex search timed out: keyword="kw" returned=1 (meta.timed_out; partial results used as-is)',
+      'openalex search timed out: query="kw" returned=1 (meta.timed_out; partial results used as-is)',
     ]);
     expect(full.warn).toEqual([]);
+  });
+
+  it("logs a long keyword cut to the same length as the seed search", async () => {
+    const warn: string[] = [];
+    const long = `kw ${"y".repeat(300)}`;
+    const src = new OpenAlexSource(
+      { delaySeconds: 0 },
+      {
+        fetchImpl: async () => jsonResp({ meta: { timed_out: true }, results: [collectWork] }),
+        sleep: async () => {},
+        logger: { warn: (m: string) => warn.push(m) },
+      },
+    );
+    await src.search(long, "2026-01-01", 10);
+    expect(warn).toEqual([openalexSearchTimedOutMessage(long, 1)]);
+    expect(warn[0]).not.toContain("y".repeat(200));
   });
 });

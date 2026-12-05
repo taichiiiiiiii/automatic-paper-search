@@ -215,9 +215,7 @@ export async function discoverSeedsViaOpenalex(
     return [];
   }
   if (openalexSearchTimedOut(payload)) {
-    deps.logger?.warn(
-      `openalex search timed out: query=${JSON.stringify(query)} returned=${results.length} (meta.timed_out; partial results used as-is)`,
-    );
+    deps.logger?.warn(openalexSearchTimedOutMessage(query, results.length));
   }
   logSeedSearch(query, pageSize, results as Record<string, unknown>[], deps);
   return results as Record<string, unknown>[];
@@ -234,6 +232,16 @@ export function openalexSearchTimedOut(payload: unknown): boolean {
     typeof meta === "object" &&
     (meta as Record<string, unknown>).timed_out === true
   );
+}
+
+/** Longest query quoted in the timed-out warning (#618). */
+export const TIMED_OUT_QUERY_MAX = 120;
+
+/** The one WARN line for a timed-out search, shared by the theme seed
+ * search and the collect search so both log the same `query=` key; the
+ * query is cut like {@link logTitle}. */
+export function openalexSearchTimedOutMessage(query: string, returned: number): string {
+  return `openalex search timed out: query=${JSON.stringify(logTitle(query, TIMED_OUT_QUERY_MAX))} returned=${returned} (meta.timed_out; partial results used as-is)`;
 }
 
 /** Cut a title for a log line (#573). */

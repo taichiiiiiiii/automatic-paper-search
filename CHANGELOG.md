@@ -8,7 +8,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ### Fixed — OpenAlex の検索が 5 秒で打ち切られたときにログに出す（ログのみ、#618）
 
-- OpenAlex は検索を 5 秒で打ち切り、`meta.timed_out: true` 付きの 200 で途中までの結果を返す（#558 の調査 D6）。テーマの seed 検索（`discoverSeedsViaOpenalex`）と collect の検索で、このとき `openalex search timed out: query=… returned=N` を 1 行 warn する。結果はこれまでどおりそのまま使い、完全性・公開の判定・戻り値は変えない（打ち切りの頻度を測ってから扱いを決める）。
+- OpenAlex は検索を 5 秒で打ち切り、`meta.timed_out: true` 付きの 200 で途中までの結果を返す（#558 の調査 D6）。テーマの seed 検索（`discoverSeedsViaOpenalex`）と collect の検索で、このとき `openalex search timed out: query=… returned=N` を 1 行 warn する（両方とも同じ `query=` キー、クエリは 120 文字で切る）。結果はこれまでどおりそのまま使い、完全性・公開の判定・戻り値は変えない（打ち切りの頻度を測ってから扱いを決める）。
 
 ### Docs — promote の準備を generate と重ねる案を測って評価した（#627、#570）
 

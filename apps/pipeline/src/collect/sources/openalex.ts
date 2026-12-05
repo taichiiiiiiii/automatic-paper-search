@@ -3,6 +3,10 @@
  * Covers COL-10..14 (docs/migration/safety-contracts.md).
  */
 
+import {
+  openalexSearchTimedOut,
+  openalexSearchTimedOutMessage,
+} from "../../lineage/theme/openalexFetch.js";
 import type { OpenAlexGate } from "../http/openalexGate.js";
 import { RateLimiter } from "../http/rateLimiter.js";
 import { type FetchLike, requestWithRetry } from "../http/requestWithRetry.js";
@@ -146,11 +150,8 @@ export class OpenAlexSource implements Source {
     }
     // #618 / #558 D6: a search cut at OpenAlex's 5 s limit answers 200
     // with partial results and `meta.timed_out: true`. Logging only.
-    const meta = (data as Record<string, unknown>).meta;
-    if (meta && typeof meta === "object" && (meta as Record<string, unknown>).timed_out === true) {
-      this.httpDeps.logger?.warn(
-        `openalex search timed out: keyword=${JSON.stringify(keyword)} returned=${results.length} (meta.timed_out; partial results used as-is)`,
-      );
+    if (openalexSearchTimedOut(data)) {
+      this.httpDeps.logger?.warn(openalexSearchTimedOutMessage(keyword, results.length));
     }
 
     const papers: Paper[] = [];
