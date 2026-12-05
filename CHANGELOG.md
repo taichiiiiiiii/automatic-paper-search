@@ -11,6 +11,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 - R2-31 の規則（範囲の対比を extends に読み替える）は、「our … application / use … of」の目的語が while の節と同じ語のときだけ効くようにした。別のものを述べる文は対比にも戻さず、強い関係でない比較にする（強い関係を減らす向きだけ）。監査済み MoE の Shazeer ← Eigen は extends のまま。公開中の強い関係 129 本の再生で変わるのは 0 本（監査済み 4 テーマを含めバイト一致）。金データに合成の難しい例 3 本（id 113〜115）を追加し、再生の精度は 63/68 = 0.926。
 - `apps/web` の State Space Models の 2 系統テスト（#483・#521 U8）は公開中の `lineage.json` を読まず、合成の 2 系統の系譜で確かめる。SSM を作り直して古典統計の系統が抜けても promote のテストは止まらない。公開データはこの変更では変わらない。
 
+### Fixed — speculative-decoding の EAGLE と SpecInfer を引用数の上限の免除に足す（#557 D1:A）
+
+- 11/28 の棚卸しで、免除に当たらないのに今の OpenAlex 値で上限（seed 最大 426 × 2 = 852）を越えていた 2 件（EAGLE 859、SpecInfer 872）を `data/config/lineage_ceiling_exempt.json` に足した（#559 と同じやり方。免除するのは上限だけで、denylist・話題の判定・ほかの絞り込みは今まで通り、辺も強制しない）。EAGLE は `supersedes` の端点なので、作り直しで強い関係 1 本が黙って減るのを防ぐ。
+- 題名のパターンは EAGLE-2・EAGLE-3 や似た題名には当たらない（合成ケースのテストで確認）。公開ファイルはこのマージでは変わらず、speculative-decoding を作り直したときに 2 件が落ちなくなる方向だけに効く。
+
 ### Fixed — キャッシュの指紋の失敗で generate が落ちない・保存を飛ばさない（#654、#652）
 
 - 指紋は保存を省くための最適化にすぎないので、両方の指紋ステップを `continue-on-error: true` にした。保存の条件は、保存直前の指紋が空（失敗・スキップ）なら必ず保存する。これまでは両方の指紋が空だと「等しい」と判定され、保存を飛ばす穴があった。

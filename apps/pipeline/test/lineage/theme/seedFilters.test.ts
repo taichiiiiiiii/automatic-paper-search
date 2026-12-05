@@ -195,6 +195,39 @@ describe("filterOffTopicRefs (LIN-32)", () => {
     expect(kept).toEqual(core.map((_, i) => `core${i}`));
   });
 
+  it("#557 D1:A: EAGLE and SpecInfer (speculative-decoding, over the 852 ceiling) are exempt; EAGLE-2/-3 and look-alikes are not", () => {
+    // 2026-11-28 inventory: EAGLE 859 and SpecInfer 872 > ceiling 852 (seed max 426 x 2).
+    const exempt = [
+      "EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty",
+      "SpecInfer: Accelerating Large Language Model Serving with Tree-based Speculative Inference and Verification",
+      "SpecInfer: Accelerating LLM Serving with Tree\u2010based Speculative Inference and Verification",
+    ];
+    const refs = [
+      ...exempt.map((title, i) => ({ paperId: `ex${i}`, citationCount: 872, title })),
+      {
+        paperId: "eagle2",
+        citationCount: 872,
+        title: "EAGLE-2: Faster Inference of Language Models with Dynamic Draft Trees",
+      },
+      {
+        paperId: "eagle3",
+        citationCount: 872,
+        title:
+          "EAGLE-3: Scaling up Inference Acceleration of Large Language Models via Training-Time Test",
+      },
+      {
+        paperId: "other",
+        citationCount: 872,
+        title: "Speculative Sampling Requires Rethinking Nothing",
+      },
+    ];
+    expect(filterOffTopicRefs(refs, { maxSeedCite: 426 }).map((r) => r.paperId)).toEqual([
+      "ex0",
+      "ex1",
+      "ex2",
+    ]);
+  });
+
   it("#557: Unicode hyphen variants of the exempt titles still match", () => {
     const refs = [
       {
