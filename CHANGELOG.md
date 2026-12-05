@@ -13,6 +13,32 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 証明（`s2AbstractPrefetch644.test.ts`）: 6 通りの失敗の型と、250 件を超えて先読みが 2 チャンクになり 2 つ目だけ失敗する場合（両方にまたがるリストはリストごとの経路に戻る）で、紙の `_gate_abstract`・統計・`tried`・S2 に尋ねた id がそろい、topic gate つきの BFS（depth 2）がノード・エッジ・admission・gate meta まで一致。先読みの答えが違えば検出する負の対照つき。pool の中身は #644 前の交互の順（`related()` を 1 リストずつ）で作った pool と一致する。
 - 見積もり: topic gate の準備 58〜80 秒 → 約 10〜20 秒（依頼→公開で約 −40 秒）。ログに `s2 abstract prefetch: ids= chunks= failed= served= partial= unused=` を 1 行出す。`PAPERPILOT_S2_ABSTRACT_PREFETCH=off` で今までの動き。
 
+### Fixed — OpenAlex の検索が 5 秒で打ち切られたときにログに出す（ログのみ、#618）
+
+- OpenAlex は検索を 5 秒で打ち切り、`meta.timed_out: true` 付きの 200 で途中までの結果を返す（#558 の調査 D6）。テーマの seed 検索（`discoverSeedsViaOpenalex`）と collect の検索で、このとき `openalex search timed out: query=… returned=N` を 1 行 warn する（両方とも同じ `query=` キー、クエリは 120 文字で切る）。結果はこれまでどおりそのまま使い、完全性・公開の判定・戻り値は変えない（打ち切りの頻度を測ってから扱いを決める）。
+
+### Fixed — 版番号付きの名前（P-Tuning v2）の学会版を preprint にまとめる（#637）
+
+- 版違いの統合規則（R2-70、`versioned-title-v1`）がコロン前の名前をそのまま比べていたため、arXiv の「P-Tuning v2: …」（2021）と ACL の「P-Tuning: …」（2022）が別ノードになっていた。名前の末尾の `v<数字>` を外して比べる（数字だけの語は外さない）。版番号は落とすことだけを認め、違う版番号同士（v2 と v3）や、版番号付きの側が後の年の組（続編）はまとめない。著者の「姓, 名」は #638 の共通関数で読む。
+- 公開 14 テーマの再生でまとまるのは GNN-RAG と P-Tuning v2 の 2 組だけ（監査済み 4 テーマは 0 組）。公開ファイルはこの変更では変わらず、作り直したテーマでだけ反映される。
+
+### Fixed — 「姓, 名」形式の著者名の姓を全箇所で同じ規則で読む（#638）
+
+- 著者名から姓を取り出す 9 関数（10 箇所）が「空白で分けた最後の語」を姓にしていたため、OpenAlex 由来の `Dao, Tri`・`Hamilton, William L.` から `tri`・`L.` を取っていた。`@paperpilot/core/author-name` に共通の読み取り（カンマがあればその前が姓、`Jr.`/`III` の接尾辞を除く（`Daumé III, Hal` の姓の側の接尾辞も）、`van der`・`de` などの小文字の前置詞は姓に含める）を置き、版違いの統合・arXiv HTML の参考文献照合・DBLP の venue 補正・S2 による著者の置き換え判定・略称の版判定・GitHub の owner 判定・カタログの要旨差し替えの著者一致・帰属表記・BibTeX キーのすべてで使う。
+- 公開データ（`lineage.json` など）は変わらない。デプロイで変わる表示は 28 ノードの帰属表記（例 `Jason et al.` → `Wei et al.`、`L. et al.` → `Hamilton et al.`）と 26 ノードの BibTeX キー（例 `jason2022chainofthought` → `wei2022chainofthought`）。公開 14 テーマを旧・新のコードで再生し、版違いの統合・版の辺・S2 の著者置き換え・GitHub の owner 判定の結果が全テーマで同一であることを確認した（監査済み 4 テーマを含む）。
+- 比較キーは姓の最後の語のハイフン・ダッシュ（U+2010〜U+2013）・アポストロフィ（U+2019）を外してつなげる（`Cohen-Or`・`CohenOr` → `cohenor`、`O’Donoghue` → `odonoghue`）。分けて最後の部分だけを取ると、S2 の著者置き換え判定と要旨差し替えの著者一致で `Cohen-Or` と `CohenOr` が一致しなくなるため。比較キーはアクセントも除く（略称の版判定・S2 の著者置き換え判定では新しい挙動）。BibTeX キーは前置詞を含む（`Aäron van den Oord` → `vandenoord…`、公開 14 テーマの第 1 著者には該当なし）。
+
+### Docs — design 54 に 5 分を切るための残りの短縮と、実装しない固定費の実測（#645、#570）
+
+- 基準の run 47544092117（再依頼）で依頼→配備完了 300 秒。topic gate の準備 58〜80 秒の律速は OpenAlex ではなく S2 abstract fallback の要求の列（#626 の先読みで OpenAlex は待ちの間に取れている）と分かった。実装した 4 つ（#644 S2 abstract の一括先読み、#642 付属ファイルを公開の後に（D3 採用）、#643 保存の省略・検査の並行）の見積もりの根拠と本番で見ることを §3.8 にまとめた（合計で約 210〜245 秒の見込み）。
+- 実装しないもの: promote と fast-publish の install の共有（別 runner。役割ごとの小さい store でも 1 ジョブ約 2〜3 秒）、generate の `--filter` install（store の復元は変わらず、install は 1.4〜3.6 秒）、BFS の段の OpenAlex の先読み（次のリストが前の判定で決まる）。
+
+### Changed — 変わらないキャッシュの保存を省き、fast-publish の読むだけの検査を並行にする（#643、#570）
+
+- generate ジョブの終わりの fetch cache の保存（約 2 秒）と topic-embedding vectors の保存（post、約 4 秒・36 MB）は、warm の再依頼で中身が変わらなくても毎回走り、promote の開始を遅らせていた（run 47544092117: 16:50:23→16:50:29）。復元の直後と保存の直前に、各キャッシュのファイル名と中身の sha256 をとり、同じなら保存しない。fetch cache は今までどおり失敗した run でも保存し（`always()`）、vectors は今までどおり成功のときだけ保存する（vectors は `actions/cache` から restore＋save に分けた）。指紋がどちらか欠けたら保存する側に倒れる。
+- fast-publish の公開前の読むだけの検査 5 つ（data-only 検査・seed 監査・品質監査・索引検査・web build の照合、各 0.9〜2 秒）を 1 つの step で並行に流す。各ログはまとめて出し、1 つでも落ちれば step が落ちて配備しない（PUB-44 の順の記述を更新）。
+- 見積もり: warm の再依頼で約 −5 秒（保存）と約 −4 秒（検査）。新しい分野ではキャッシュが変わるので保存は今どおり。
+
 ### Docs — promote の準備を generate と重ねる案を測って評価した（#627、#570）
 
 - 実測（run 46932667500・46920731609）: promote の 112〜118 s のうち候補が来る前にできるのは runner の割り当て・checkout・setup-pnpm（pnpm store のキャッシュ復元 7.4 s を含む）で約 21 s。検証の表と web build はデータに依存する（copy-data がデータを配備物に入れる）。

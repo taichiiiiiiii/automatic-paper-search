@@ -3,6 +3,10 @@
  * Covers COL-10..14 (docs/migration/safety-contracts.md).
  */
 
+import {
+  openalexSearchTimedOut,
+  openalexSearchTimedOutMessage,
+} from "../../lineage/theme/openalexFetch.js";
 import type { OpenAlexGate } from "../http/openalexGate.js";
 import { RateLimiter } from "../http/rateLimiter.js";
 import { type FetchLike, requestWithRetry } from "../http/requestWithRetry.js";
@@ -143,6 +147,11 @@ export class OpenAlexSource implements Source {
       throw new PyRuntimeError(
         `openalex search for '${keyword}' has no 'results' list (got ${pyTypeName(results)})`,
       );
+    }
+    // #618 / #558 D6: a search cut at OpenAlex's 5 s limit answers 200
+    // with partial results and `meta.timed_out: true`. Logging only.
+    if (openalexSearchTimedOut(data)) {
+      this.httpDeps.logger?.warn(openalexSearchTimedOutMessage(keyword, results.length));
     }
 
     const papers: Paper[] = [];

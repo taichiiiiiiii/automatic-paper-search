@@ -66,11 +66,8 @@ describe("fast-publish job (#603)", () => {
 
   it("runs the reader checks before the deploy, all gated on eligibility", () => {
     const before = [
-      "Data-only check (contract, publish guard, data-only diff)",
-      "Theme seed audit",
-      "Lineage quality audit",
-      "Search index check",
-      "Verify the reused web build against this checkout",
+      // #643: the five read-only checks run side by side in one step.
+      "Reader checks in parallel (data-only, seed audit, quality audit, search index, web build)",
       "Write deterministic deployment marker",
       "Assert the marker matches before validating the bundle",
       "Validate local Pages bundle",
@@ -85,9 +82,16 @@ describe("fast-publish job (#603)", () => {
       expect(steps[i].if, n).toBe(ELIGIBLE);
       last = i;
     }
-    expect(String(steps[names.indexOf(before[0] as string)].run)).toContain(
+    const readers = String(steps[names.indexOf(before[0] as string)].run);
+    for (const cmd of [
       'dataOnlyCheckCli.ts --base "$DATA_ONLY_BASE"',
-    );
+      "auditThemeSeedsCli.ts",
+      "auditLineageQualityCli.ts",
+      "searchIndexCli.ts --check",
+      'cli.ts verify-web-artifact apps/web/out "$SOURCE_SHA" "$ATTESTED_TREE"',
+    ]) {
+      expect(readers, cmd).toContain(cmd);
+    }
     for (const n of [
       "Deploy to Cloudflare Pages",
       "Resolve the Cloudflare deployment id",

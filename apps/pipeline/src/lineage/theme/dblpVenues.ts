@@ -27,6 +27,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { authorFamilyName, authorNameText } from "@paperpilot/core/author-name";
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 import { atomicWriteText } from "../../collect/state/atomic.js";
 import { type ThemeGraphNode, venueTierFor } from "../shared/node.js";
@@ -126,10 +127,12 @@ export function parseTitleRecords(body: unknown): DblpRecord[] {
   });
 }
 
+/** Normalised surname ("Dao, Tri" -> "dao", #638); DBLP's homonym
+ * number ("Wei Wang 0001") is dropped first. */
 function surname(name: unknown): string | null {
-  const s = typeof name === "string" ? name : (name as { name?: unknown } | null)?.name;
-  if (typeof s !== "string") return null;
-  const parts = normTitle(s.replace(/\s+\d{4}$/, ""))
+  const s = authorNameText(name);
+  if (!s) return null;
+  const parts = normTitle(authorFamilyName(s.replace(/\s+\d{4}$/, "")))
     .split(" ")
     .filter(Boolean);
   return parts[parts.length - 1] ?? null;
