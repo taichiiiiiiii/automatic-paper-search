@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — OpenAlex の一括取得で抜けた ID をログに出す（ログのみ、#618）
+
+- `fetchOpenAlexWorksByIds` が、200 で読めたページについて要求した ID と返った ID を突き合わせ、差があれば `openalex by-ids missing: requested= returned= missing= unrequested= ids= unrequested_ids=` を 1 行 warn する（ID は各 20 件まで。例外を投げる経路では throw の前）。戻り値・例外・失敗 chunk の数え方・キャッシュは変えない。`missing` には OpenAlex で統合された work（別 ID で返る）も入るので、`unrequested` と並べて読む。
+
 ### Security — ws を overrides で 8.23.0 に（Dependabot #54、GHSA-37g9-w4hg-h9qr、#634）
 
 - wrangler → miniflare 経由の `ws@8.21.0`（自動 pong の上限なしによるメモリ枯渇 DoS）を root の `pnpm.overrides` で `8.23.0` に上げた。ws はローカル実行環境だけで使われ、本番 Worker のバンドルには入らない。
