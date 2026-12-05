@@ -169,7 +169,12 @@ describe("versioned-title rule with version tokens (#637)", () => {
   it.each(["flash-attention", "graph-neural-network", "mixture-of-experts", "vision-transformer"])(
     "merges nothing in the audited theme %s",
     (slug) => {
-      const path = join(import.meta.dirname, "../../../../../data/published/themes", slug, "lineage.json");
+      const path = join(
+        import.meta.dirname,
+        "../../../../../data/published/themes",
+        slug,
+        "lineage.json",
+      );
       const nodes = JSON.parse(readFileSync(path, "utf8")).nodes as ({
         id: string;
       } & VersionedTitlePaper)[];
