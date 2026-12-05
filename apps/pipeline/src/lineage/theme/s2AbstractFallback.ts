@@ -22,9 +22,15 @@
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 import {
   type RequestWithRetryOptions,
+  type RetryEvent,
   requestWithRetry,
 } from "../../collect/http/requestWithRetry.js";
 import { s2BatchRetry429, s2LookupId } from "./s2CitationCounts.js";
+import {
+  rateLimitTelemetryFields,
+  recordRateLimited,
+  type S2RateLimitTelemetry,
+} from "./s2Citations.js";
 
 const S2_BATCH_URL = "https://api.semanticscholar.org/graph/v1/paper/batch";
 const CHUNK = 250;
@@ -36,11 +42,60 @@ export const MAX_FAILED_CHUNKS = 2;
 export interface S2AbstractDeps {
   fetchImpl: FetchLike;
   sleep?: (ms: number) => Promise<void>;
-  /** The shared S2 pacer (one request per interval across ALL S2 calls). */
-  pace?: () => Promise<void>;
+  /** The shared S2 pacer (one request per interval across ALL S2 calls).
+   * When it resolves to a number, that is the real ms since the previous
+   * send on the shared pacer (#612 telemetry). Without a pacer the gap
+   * comes from the fallback's own send clock. */
+  pace?: () => Promise<number | null | undefined | void>;
   apiKey?: string | null;
   logger?: { warn?: (msg: string) => void; info?: (msg: string) => void };
+  /** #612: where to count this fallback's 429 answers (in memory only). */
+  telemetry?: S2FallbackRateLimitTelemetry;
+  /** Monotonic ms clock for the send-gap without a shared pacer. */
+  monotonicNow?: () => number;
 }
+
+/**
+ * #612: the fallback's 429s in the {@link S2RateLimitTelemetry} shape, plus
+ * how often requestWithRetry retried a 429 (`retried`, from `onRetry`), how
+ * long those retries waited, and how many requests ended on a 429 it gave up
+ * on (`gaveUp`: `onRetry` never sees that last answer; a request cut by
+ * the overall deadline after a retried 429 returns `null` and adds to
+ * `retried` only). `count` = `retried` + `gaveUp`. Counting only: the
+ * waits, retry counts, pacing and give-up rules are unchanged.
+ */
+export interface S2FallbackRateLimitTelemetry extends S2RateLimitTelemetry {
+  retried: number;
+  waitedMs: number;
+  gaveUp: number;
+}
+
+export function newFallbackRateLimitTelemetry(): S2FallbackRateLimitTelemetry {
+  return {
+    count: 0,
+    retryAfterPresent: 0,
+    retryAfterMaxS: null,
+    gapsBefore429Ms: [],
+    retried: 0,
+    waitedMs: 0,
+    gaveUp: 0,
+  };
+}
+
+/** #612: `s2 fallback 429 telemetry: count=… retry_after_present=…
+ * retry_after_max_s=… gap_before_429_ms_min/median=… retried=… waited_s=…
+ * gave_up=…`. Numbers only (no header value, URL or key). */
+export function fallbackRateLimitTelemetryLine(t: S2FallbackRateLimitTelemetry): string {
+  const waitedS = Math.round(t.waitedMs / 100) / 10;
+  return (
+    `s2 fallback 429 telemetry: ${rateLimitTelemetryFields(t)} ` +
+    `retried=${t.retried} waited_s=${waitedS} gave_up=${t.gaveUp}`
+  );
+}
+
+/** Send clock of the fallback alone, per telemetry object (used only when
+ * no shared pacer reports the gap). */
+const lastSendByTelemetry = new WeakMap<S2FallbackRateLimitTelemetry, number>();
 
 export interface S2AbstractStats {
   asked: number;
@@ -95,12 +150,30 @@ async function fetchChunk(
   // #570: every attempt (requestWithRetry's retries included) waits for the
   // shared S2 pacer, so a short keyed backoff cannot break the key's 1 RPS.
   const pace = deps.pace;
-  const fetchImpl: FetchLike = pace
-    ? async (url, init) => {
-        await pace();
-        return deps.fetchImpl(url, init);
-      }
-    : deps.fetchImpl;
+  const telemetry = deps.telemetry;
+  const fetchImpl: FetchLike =
+    pace || telemetry
+      ? async (url, init) => {
+          const paced = pace ? await pace() : undefined;
+          let gapMs: number | null = null;
+          if (telemetry) {
+            if (typeof paced === "number") {
+              gapMs = paced;
+            } else if (!pace) {
+              // No shared pacer: the gap since this fallback's own last send.
+              const at = (deps.monotonicNow ?? Date.now)();
+              const prev = lastSendByTelemetry.get(telemetry);
+              gapMs = prev === undefined ? null : at - prev;
+              lastSendByTelemetry.set(telemetry, at);
+            }
+          }
+          const resp = await deps.fetchImpl(url, init);
+          if (telemetry && resp.status === 429) {
+            recordRateLimited(telemetry, resp, gapMs, Date.now());
+          }
+          return resp;
+        }
+      : deps.fetchImpl;
   try {
     const resp = await requestWithRetry(
       {
@@ -117,8 +190,19 @@ async function fetchChunk(
         fetchImpl,
         sleep: deps.sleep,
         logger: { warn: (m: string) => deps.logger?.warn?.(m) } as never,
+        ...(telemetry
+          ? {
+              onRetry: (ev: RetryEvent) => {
+                if (ev.status !== 429) return;
+                telemetry.retried += 1;
+                telemetry.waitedMs += ev.waitMs;
+              },
+            }
+          : {}),
       },
     );
+    // The last 429 requestWithRetry gave up on is returned, not retried.
+    if (telemetry && resp !== null && resp.status === 429) telemetry.gaveUp += 1;
     if (resp === null || resp.status !== 200) return null;
     const body: unknown = await resp.json();
     if (!Array.isArray(body) || body.length !== ids.length) return null;

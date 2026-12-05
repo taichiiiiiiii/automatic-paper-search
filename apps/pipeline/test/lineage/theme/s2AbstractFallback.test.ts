@@ -14,8 +14,10 @@ import { toThemeNode } from "../../../src/lineage/theme/node.js";
 import type { ThemePaper } from "../../../src/lineage/theme/openalexWork.js";
 import {
   type AbstractFallbackPaper,
+  fallbackRateLimitTelemetryLine,
   hasGateText,
   MAX_FAILED_CHUNKS,
+  newFallbackRateLimitTelemetry,
   type S2AbstractStats,
   supplementAbstracts,
 } from "../../../src/lineage/theme/s2AbstractFallback.js";
@@ -277,6 +279,159 @@ describe("BFS uses the fallback for the abstract filter (#560)", () => {
     // ...and no file the BFS wrote (fetch caches) holds the S2 text either.
     for (const f of readdirSync(cacheDirOf)) {
       expect(readFileSync(join(cacheDirOf, f), "utf-8")).not.toContain("S2 ONLY TEXT");
+    }
+  });
+});
+
+describe("#612: 429 telemetry of the abstract fallback", () => {
+  /** Answers the queued statuses in order (then 200); 429s may carry a
+   * `Retry-After`. Records nothing about the request but its order. */
+  function sequence(statuses: Array<{ status: number; retryAfter?: string }>) {
+    let n = 0;
+    const fetchImpl = async (_url: string, init?: FetchInit): Promise<HttpResponseLike> => {
+      const step = statuses[n] ?? { status: 200 };
+      n += 1;
+      const body = JSON.parse(String(init?.body ?? "{}")) as { ids: string[] };
+      const headers = new Headers();
+      if (step.retryAfter !== undefined) headers.set("retry-after", step.retryAfter);
+      return {
+        status: step.status,
+        headers,
+        json: async () =>
+          step.status === 200 ? body.ids.map(() => ({ title: "T", abstract: "a" })) : {},
+        text: async () => "",
+      } as unknown as HttpResponseLike;
+    };
+    return { fetchImpl: fetchImpl as never, sends: () => n };
+  }
+
+  /** A pacer that reports the given real gaps, one per send. */
+  function pacer(gaps: Array<number | null>) {
+    let i = 0;
+    return async (): Promise<number | null> => gaps[i++] ?? null;
+  }
+
+  it("counts two 429s before a 200 in the S2RateLimitTelemetry shape (gave_up=0)", async () => {
+    const telemetry = newFallbackRateLimitTelemetry();
+    const { fetchImpl, sends } = sequence([
+      { status: 429, retryAfter: "3" },
+      { status: 429 },
+      { status: 200 },
+    ]);
+    const p = paper("T", { ArXiv: "6.1" });
+    const stats = fresh();
+    await supplementAbstracts(
+      [p],
+      { fetchImpl, apiKey: "k", sleep: async () => {}, pace: pacer([900, 1000, 1100]), telemetry },
+      new Set(),
+      stats,
+    );
+    expect(sends()).toBe(3);
+    expect(p._gate_abstract).toBe("a");
+    expect(stats).toMatchObject({ filled: 1, failedChunks: 0 });
+    expect(telemetry).toMatchObject({
+      count: 2,
+      retryAfterPresent: 1,
+      retryAfterMaxS: 3,
+      gapsBefore429Ms: [900, 1000],
+      retried: 2,
+      gaveUp: 0,
+    });
+    expect(telemetry.waitedMs).toBeGreaterThan(0);
+    expect(fallbackRateLimitTelemetryLine(telemetry)).toMatch(
+      /^s2 fallback 429 telemetry: count=2 retry_after_present=1 retry_after_max_s=3 gap_before_429_ms_min\/median=900\/950 retried=2 waited_s=\d+(\.\d+)? gave_up=0$/,
+    );
+  });
+
+  it("counts the 429 it gave up on separately (gave_up=1); retries are unchanged", async () => {
+    const telemetry = newFallbackRateLimitTelemetry();
+    const { fetchImpl, sends } = sequence(Array.from({ length: 10 }, () => ({ status: 429 })));
+    const stats = fresh();
+    await supplementAbstracts(
+      [paper("T", { ArXiv: "6.2" })],
+      { fetchImpl, apiKey: "k", sleep: async () => {}, telemetry },
+      new Set(),
+      stats,
+    );
+    // maxRetries 4 (unchanged): 1 send + 4 retries, then the 429 is returned.
+    expect(sends()).toBe(5);
+    expect(stats.failedChunks).toBe(1);
+    expect(telemetry).toMatchObject({ count: 5, retried: 4, gaveUp: 1, retryAfterPresent: 0 });
+    expect(fallbackRateLimitTelemetryLine(telemetry)).toContain("retry_after_max_s=- ");
+    expect(fallbackRateLimitTelemetryLine(telemetry)).toMatch(/ gave_up=1$/);
+  });
+
+  it("a 429 whose Retry-After is above the give-up hint counts as gave_up, not retried", async () => {
+    const telemetry = newFallbackRateLimitTelemetry();
+    const { fetchImpl, sends } = sequence([{ status: 429, retryAfter: "120" }]);
+    await supplementAbstracts(
+      [paper("T", { ArXiv: "6.5" })],
+      { fetchImpl, apiKey: "k", sleep: async () => {}, telemetry },
+      new Set(),
+      fresh(),
+    );
+    expect(sends()).toBe(1);
+    expect(telemetry).toMatchObject({
+      count: 1,
+      retried: 0,
+      gaveUp: 1,
+      retryAfterPresent: 1,
+      retryAfterMaxS: 120,
+    });
+  });
+
+  it("without a shared pacer the gap comes from the fallback's own send clock", async () => {
+    const telemetry = newFallbackRateLimitTelemetry();
+    const { fetchImpl } = sequence([{ status: 429 }, { status: 429 }, { status: 200 }]);
+    const clock = [10_000, 12_000, 15_500];
+    let c = 0;
+    await supplementAbstracts(
+      [paper("T", { ArXiv: "6.3" })],
+      {
+        fetchImpl,
+        apiKey: "k",
+        sleep: async () => {},
+        monotonicNow: () => clock[Math.min(c++, clock.length - 1)] as number,
+        telemetry,
+      },
+      new Set(),
+      fresh(),
+    );
+    // First send: no previous send, so no gap; second send: 2000 ms later.
+    expect(telemetry.gapsBefore429Ms).toEqual([2000]);
+    expect(telemetry.count).toBe(2);
+  });
+
+  it("an empty run prints dashes, and no line or warning ever carries the key", async () => {
+    expect(fallbackRateLimitTelemetryLine(newFallbackRateLimitTelemetry())).toBe(
+      "s2 fallback 429 telemetry: count=0 retry_after_present=0 retry_after_max_s=- " +
+        "gap_before_429_ms_min/median=-/- retried=0 waited_s=0 gave_up=0",
+    );
+    const secret = "sk-PAPERPILOT-SECRET-0123456789";
+    const warnings: string[] = [];
+    const telemetry = newFallbackRateLimitTelemetry();
+    const { fetchImpl } = sequence(
+      Array.from({ length: 10 }, () => ({ status: 429, retryAfter: "1" })),
+    );
+    await supplementAbstracts(
+      [paper("T", { ArXiv: "6.4" })],
+      {
+        fetchImpl,
+        apiKey: secret,
+        sleep: async () => {},
+        pace: pacer([1000, 1000, 1000, 1000, 1000]),
+        telemetry,
+        logger: { warn: (m) => warnings.push(m), info: (m) => warnings.push(m) },
+      },
+      new Set(),
+      fresh(),
+    );
+    const line = fallbackRateLimitTelemetryLine(telemetry);
+    expect(telemetry.count).toBe(5);
+    expect(warnings.length).toBeGreaterThan(0);
+    for (const text of [line, ...warnings, JSON.stringify(telemetry)]) {
+      expect(text).not.toContain(secret);
+      expect(text.toLowerCase()).not.toContain("x-api-key");
     }
   });
 });
