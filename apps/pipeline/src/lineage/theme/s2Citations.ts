@@ -213,6 +213,47 @@ function retryAfterSeconds(raw: string, nowMs: number): number | null {
   return Number.isNaN(at) ? null : Math.max(0, (at - nowMs) / 1000);
 }
 
+/** #612: record one 429 answer in `t` (count, `Retry-After` presence and
+ * seconds, the real gap since the previous send). Shared by
+ * {@link S2CitationSource} and the #560 abstract fallback so both lines mean
+ * the same thing. Reads only the header's presence and its parsed number. */
+export function recordRateLimited(
+  t: S2RateLimitTelemetry,
+  resp: Pick<HttpResponseLike, "headers">,
+  gapMs: number | null,
+  nowMs: number,
+): void {
+  t.count += 1;
+  if (gapMs !== null) t.gapsBefore429Ms.push(gapMs);
+  const raw = resp.headers?.get("retry-after") ?? null;
+  if (raw === null) return;
+  t.retryAfterPresent += 1;
+  const secs = retryAfterSeconds(raw, nowMs);
+  if (secs !== null && (t.retryAfterMaxS === null || secs > t.retryAfterMaxS)) {
+    t.retryAfterMaxS = secs;
+  }
+}
+
+/** #612: `count=… retry_after_present=… retry_after_max_s=…
+ * gap_before_429_ms_min/median=…` for `t` (numbers only). */
+export function rateLimitTelemetryFields(t: S2RateLimitTelemetry): string {
+  const gaps = [...t.gapsBefore429Ms].sort((a, b) => a - b);
+  let gapTxt = "-/-";
+  if (gaps.length > 0) {
+    const mid = Math.floor(gaps.length / 2);
+    const median =
+      gaps.length % 2 === 1
+        ? (gaps[mid] as number)
+        : ((gaps[mid - 1] as number) + (gaps[mid] as number)) / 2;
+    gapTxt = `${Math.round(gaps[0] as number)}/${Math.round(median)}`;
+  }
+  const maxS = t.retryAfterMaxS === null ? "-" : String(Math.round(t.retryAfterMaxS * 100) / 100);
+  return (
+    `count=${t.count} retry_after_present=${t.retryAfterPresent} ` +
+    `retry_after_max_s=${maxS} gap_before_429_ms_min/median=${gapTxt}`
+  );
+}
+
 type PaperLike = Record<string, unknown>;
 
 /** The paper inside one `/references` (`citedPaper`) or `/citations`
@@ -827,6 +868,13 @@ export class S2CitationSource {
   }
 
   /** {@link pace}, resolving to the real ms since the previous send on this
+   * pacer (`null` for the first). For the #560 abstract fallback's own #612
+   * 429 telemetry; the wait is exactly that of {@link pace}. */
+  async paceWithGap(): Promise<number | null> {
+    return this.paceGap();
+  }
+
+  /** {@link pace}, resolving to the real ms since the previous send on this
    * pacer, read after the wait (`null` for the first send), so concurrent
    * callers that slipped through show a short gap (#612 telemetry). */
   private async paceGap(): Promise<number | null> {
@@ -843,38 +891,14 @@ export class S2CitationSource {
 
   /** #612: record one 429 (header presence/seconds and the gap before it). */
   private note429(resp: HttpResponseLike, gapMs: number | null): void {
-    const t = this.rateLimitTelemetry;
-    t.count += 1;
-    if (gapMs !== null) t.gapsBefore429Ms.push(gapMs);
-    const raw = resp.headers?.get("retry-after") ?? null;
-    if (raw === null) return;
-    t.retryAfterPresent += 1;
-    const secs = retryAfterSeconds(raw, this.now().getTime());
-    if (secs !== null && (t.retryAfterMaxS === null || secs > t.retryAfterMaxS)) {
-      t.retryAfterMaxS = secs;
-    }
+    recordRateLimited(this.rateLimitTelemetry, resp, gapMs, this.now().getTime());
   }
 
   /** #612: one summary line, e.g. `s2 429 telemetry: count=34
    * retry_after_present=0 retry_after_max_s=- gap_before_429_ms_min/median=1250/1251`.
    * Numbers only (no header value, URL or key). */
   rateLimitTelemetryLine(): string {
-    const t = this.rateLimitTelemetry;
-    const gaps = [...t.gapsBefore429Ms].sort((a, b) => a - b);
-    let gapTxt = "-/-";
-    if (gaps.length > 0) {
-      const mid = Math.floor(gaps.length / 2);
-      const median =
-        gaps.length % 2 === 1
-          ? (gaps[mid] as number)
-          : ((gaps[mid - 1] as number) + (gaps[mid] as number)) / 2;
-      gapTxt = `${Math.round(gaps[0] as number)}/${Math.round(median)}`;
-    }
-    const maxS = t.retryAfterMaxS === null ? "-" : String(Math.round(t.retryAfterMaxS * 100) / 100);
-    return (
-      `s2 429 telemetry: count=${t.count} retry_after_present=${t.retryAfterPresent} ` +
-      `retry_after_max_s=${maxS} gap_before_429_ms_min/median=${gapTxt}`
-    );
+    return `s2 429 telemetry: ${rateLimitTelemetryFields(this.rateLimitTelemetry)}`;
   }
 
   /** GET with pacing and 429/5xx backoff. `null` = 404/400 (no such
