@@ -23,7 +23,11 @@
           "citation_count_source": {"enum": ["openalex", "semantic_scholar"]},
           "github_stars": {"type": ["integer", "null"], "minimum": 0},
           "seed_paper_id": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-          "aliases": {"$ref": "#/$defs/nodeAliases"}
+          "aliases": {"$ref": "#/$defs/nodeAliases"},
+          "field_note": {
+            "description": "#594: hand-curated mark that the paper belongs to an adjacent field (data/config/theme_adjacent_nodes.json, merged by the site at load time; published files do not carry it).",
+            "enum": ["adjacent"]
+          }
         },
         "allOf": [
           {

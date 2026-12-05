@@ -31,11 +31,14 @@ export function ReadingGuide({
   onToggle,
   mainPathCount,
   hasCodeLinks,
+  hasAdjacent = false,
 }: {
   open: boolean;
   onToggle: (open: boolean) => void;
   mainPathCount: number;
   hasCodeLinks: boolean;
+  /** #594: the theme has hand-curated adjacent-field marks. */
+  hasAdjacent?: boolean;
 }) {
   const audited = useRelationAudited();
   return (
@@ -132,6 +135,12 @@ export function ReadingGuide({
               <span className={`${styles.badge} ${styles.badgeOrphan}`}>孤立</span> 関係の線が 1
               本もない論文（初期状態では非表示）
             </li>
+            {hasAdjacent && (
+              <li data-adjacent-legend>
+                <span className={`${styles.badge} ${styles.badgeAdjacent}`}>隣接</span>{" "}
+                人が読んで、このテーマの手法そのものではなく隣の分野（指示チューニング・文脈内学習など）と判定した論文。家系図からは外していません
+              </li>
+            )}
             {hasCodeLinks && (
               <li>
                 <span className="rounded bg-surface-2 px-1 text-[0.6rem] font-semibold">

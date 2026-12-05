@@ -479,3 +479,27 @@ describe("lineage-artifact-v1 edge citation detail (R2-74, #592)", () => {
     expect(ok(doc)).toBe(false);
   });
 });
+
+// #594: the optional node `field_note` (hand-curated adjacent-field mark).
+describe("lineage-artifact-v1 node field_note (#594)", () => {
+  function gnn(): { nodes: Record<string, unknown>[] } {
+    return JSON.parse(
+      readFileSync(
+        join(layoutFor(getRepoRoot()).published, "themes", "graph-neural-network", "lineage.json"),
+        "utf-8",
+      ),
+    );
+  }
+  const ok = (doc: unknown) => validateArtifact("lineage-artifact-v1", doc).ok;
+  it("accepts adjacent and the file without the field; rejects other values", () => {
+    expect(ok(gnn())).toBe(true);
+    const doc = gnn();
+    (doc.nodes[1] as Record<string, unknown>).field_note = "adjacent";
+    expect(ok(doc)).toBe(true);
+    for (const bad of ["off_topic", "Adjacent", true, null]) {
+      const d = gnn();
+      (d.nodes[1] as Record<string, unknown>).field_note = bad;
+      expect(ok(d)).toBe(false);
+    }
+  });
+});

@@ -95,6 +95,9 @@ export interface LineageNode {
   github_stars?: number | null;
   seed_paper_id?: string;
   aliases?: [string, string][];
+  /** #594: a hand-curated mark that the paper belongs to an adjacent field
+   * (merged at load time from `data/config/theme_adjacent_nodes.json`). */
+  field_note?: "adjacent";
   [key: string]: unknown;
 }
 
@@ -397,6 +400,8 @@ export function parseArtifact(
       return null;
     if (Object.hasOwn(rawNode, "seed_paper_id") && !PAPER_ID_RE.test(String(rawNode.seed_paper_id)))
       return null;
+    // #594: the optional adjacent-field mark (schema enum).
+    if (Object.hasOwn(rawNode, "field_note") && rawNode.field_note !== "adjacent") return null;
     ids.add(rawNode.id);
     if (rawNode.is_focus) {
       const seedPaperId = rawNode.seed_paper_id;

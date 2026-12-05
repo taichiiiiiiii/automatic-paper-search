@@ -27,6 +27,7 @@ import {
   type PositionTheme,
   type ThemePositionIndex,
 } from "./lineage/theme-position";
+import { applyAdjacentMarks } from "./themes-adjacent";
 import type { ThemeManifestEntry, ThemeQualityRollup } from "./themes-gallery";
 import { eligibleThemeManifest } from "./themes-gallery";
 import type { LineageArtifact, QualityManifest, QualityRow } from "./themes-quality";
@@ -164,7 +165,10 @@ export async function fetchThemeArtifact(
     { expectedSha256: row.input_sha256 },
   );
   if (!loaded || !qualityRowIsPublishable(row, { artifactSha256: loaded.sha256 })) return null;
-  return parseArtifact(loaded.data, { kind: "theme" });
+  const artifact = parseArtifact(loaded.data, { kind: "theme" });
+  // #594: the hand-curated 隣接分野 mark, merged after the byte hash check
+  // (the published bytes are never touched).
+  return artifact === null ? null : applyAdjacentMarks(slug, artifact);
 }
 
 /**

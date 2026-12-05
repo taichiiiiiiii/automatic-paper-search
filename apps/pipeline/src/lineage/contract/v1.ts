@@ -535,6 +535,10 @@ export function validateLineageArtifact(
       issues.push(issue("focus_flag", `$.nodes[${index}].is_focus`, "boolean required"));
     }
     issues.push(...nodeDisplayIssues(node, `$.nodes[${index}]`));
+    // #594: optional hand-curated adjacent-field mark (schema enum).
+    if ("field_note" in node && node.field_note !== "adjacent") {
+      issues.push(issue("node_field_note", `$.nodes[${index}].field_note`, 'expected "adjacent"'));
+    }
     if (node.is_focus === true) {
       const seed = node.seed_paper_id;
       if (!isPaperId(seed)) {

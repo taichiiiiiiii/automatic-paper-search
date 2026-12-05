@@ -1,0 +1,61 @@
+{
+  "_doc": "#594 (owner decision D9:A, option (c)): hand-curated per-theme list of published nodes that a person read and judged to belong to an ADJACENT field (not the theme's own methods). The web merges it at load time as the node field `field_note: \"adjacent\"` and shows an 隣接分野 badge; it never adds or removes nodes, never changes lineage.json bytes, the audit hashes or any publication check. An entry applies only when both the id and the title match the published node (a rebuild that changes the node drops the mark until this file is updated). kind: instruction_tuning / icl_prompt_design / other.",
+  "version": 1,
+  "themes": {
+    "prompt-tuning": {
+      "judged_on": "2026-12-03",
+      "issue": 594,
+      "baseline": {
+        "off_topic": 9,
+        "nodes": 69
+      },
+      "nodes": [
+        {
+          "id": "openalex:W3198002980",
+          "title": "Finetuned Language Models Are Zero-Shot Learners",
+          "kind": "instruction_tuning"
+        },
+        {
+          "id": "openalex:W3205068155",
+          "title": "Multitask Prompted Training Enables Zero-Shot Task Generalization",
+          "kind": "instruction_tuning"
+        },
+        {
+          "id": "openalex:W3130319171",
+          "title": "Prompt Programming for Large Language Models: Beyond the Few-Shot Paradigm",
+          "kind": "icl_prompt_design"
+        },
+        {
+          "id": "openalex:W3156470785",
+          "title": "Fantastically Ordered Prompts and Where to Find Them: Overcoming Few-Shot Prompt Order Sensitivity",
+          "kind": "icl_prompt_design"
+        },
+        {
+          "id": "openalex:W4281483047",
+          "title": "Least-to-Most Prompting Enables Complex Reasoning in Large Language Models",
+          "kind": "icl_prompt_design"
+        },
+        {
+          "id": "openalex:W4387963849",
+          "title": "PromptAgent: Strategic Planning with Language Models Enables Expert-level Prompt Optimization",
+          "kind": "icl_prompt_design"
+        },
+        {
+          "id": "openalex:W4403866653",
+          "title": "Attention Prompting on Image for Large Vision-Language Models",
+          "kind": "icl_prompt_design"
+        },
+        {
+          "id": "openalex:W7155906632",
+          "title": "A Prompt Pattern Catalog to Enhance Prompt Engineering with ChatGPT",
+          "kind": "icl_prompt_design"
+        },
+        {
+          "id": "openalex:W3005700362",
+          "title": "Fine-Tuning Pretrained Language Models: Weight Initializations, Data Orders, and Early Stopping",
+          "kind": "other"
+        }
+      ]
+    }
+  }
+}

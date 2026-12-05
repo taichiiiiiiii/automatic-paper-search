@@ -969,6 +969,20 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 
 受け入れた再現率の損失（#588 のレビューで追加）: 「visualize」を含む「Unlike X, which visualizes only RGB, our method predicts semantics」のような、可視化の語を含む本物の手法の対比や、「Unlike X's setup, which samples rays uniformly, we propose importance sampling」のような、setup の語を含む対比も strong にならない。データ要件は、data / supervision / annotation / label / view / image / sample / example / input の名詞に限る。
 
+### R2-75（#594、D9:A）話題外の指標の置き換えと、手で付ける「隣接分野」の印
+
+オーナー判断 D9:A（2026-12-04、#443 の判断表）に基づく。公開されるノード・辺・公開の基準は変えない。
+
+- **指標の置き換え**: #560 の合格線の項目 9「題名に prompt を含まないノードの数 ≤ 10」は、**「読んで判定した話題外の本数（型別）」** に置き換えた。題名の語では話題外を測れない（12/03 の読み直しでは、話題外 9 本のうち 7 本が題名に prompt を含んでいた）
+  - **基準値（Prompt Tuning、2026-12-03、69 ノードの版 = run 46932667500）: 話題外 9/69**。型別: A 指示チューニング 2（FLAN、T0）、B 文脈内学習・プロンプト設計・較正 6（Prompt Programming、Fantastically Ordered Prompts、Least-to-Most、PromptAgent、Attention Prompting on Image、A Prompt Pattern Catalog）、その他 1（Fine-Tuning Pretrained LMs: Weight Initializations…）。不明 1（CPM-2）。合格線は「前回の基準値より増えない（型別）」
+- **(c) 手で付ける「隣接分野」の印**（`data/config/theme_adjacent_nodes.json`）
+  - テーマごとに、人が読んで隣接分野と判定したノードを id・題名・型（`instruction_tuning` / `icl_prompt_design` / `other`）で並べる。最初の中身は上の 9 本（#640 の重複統合後の 68 ノードの版でも 9 本とも同じ id・題名で残っていることを確かめた）
+  - サイトが読み込み時に、バイトの sha256 を確かめて厳密に解析した後で、ノードに `field_note: "adjacent"` を足す（`apps/web/lib/themes-adjacent.ts`、`fetchThemeArtifact`）。**公開の `lineage.json` のバイト・監査の sha256・品質表は変わらない**。生成・promote・publish は何も読まない
+  - id と題名の両方が一致したときだけ印を付ける（知らない id、作り直しで題名が変わったノードには付かない）。監査済み 4 テーマには付けない
+  - 表示: カードに「隣接」の印（`role="img"`、名前「隣接分野（指示チューニング）: 人が読んで、このテーマの手法そのものではなく隣の分野の論文と判定」）、カードのボタンの名前にも「・隣接分野の論文」を足す。「この図の読み方」の「カードの印」に説明を 1 行（印のあるテーマだけ）。サイトに英語版は無いので日本語だけ
+  - スキーマ `lineage-artifact-v1` のノードに任意の `field_note`（`enum: ["adjacent"]`）を足し、契約の検査（`contract/v1.ts` の `node_field_note`）と web の厳密な解析を同じにした。公開ファイルは今この項目を持たない
+- (a)（baseline_only だけの境界ノードの剪定）・(b)（分野ごとの否定語）は、今回の 69 本の判定を評価セットにして精度 0.9 以上が出るまで入れない
+
 ### R2-73b（#588、D8:A）型 5 を規則で狭める・SSM の 2 系統テストを合成データにする
 
 オーナー判断 D8:A（2026-12-04、#443 の判断表）に基づく。型 1（古い MoE・ViT の 8 本）は今回も扱わない。
