@@ -596,7 +596,9 @@ export class TitleIdentity {
   /** {@link resolve}, plus which rule matched: `"title"` (same
    * normalised title) or {@link VERSIONED_TITLE_RULE} (R2-70). The
    * versioned rule only answers when exactly one registered node
-   * qualifies (an ambiguous match merges nothing). */
+   * qualifies (an ambiguous match merges nothing: with both a bare "X: …"
+   * and an "X v2: …" preprint registered, a venue "X: …" hits both and
+   * stays its own node, #637). */
   resolveWithRule(
     paper: { paperId?: unknown } & VersionedTitlePaper,
   ): { id: string; rule: "title" | typeof VERSIONED_TITLE_RULE } | null {

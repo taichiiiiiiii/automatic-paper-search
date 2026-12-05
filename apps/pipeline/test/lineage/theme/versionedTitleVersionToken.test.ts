@@ -104,13 +104,47 @@ describe("versioned-title rule with version tokens (#637)", () => {
   });
 
   it("keeps two different version tokens apart", () => {
-    const v2 = { ...pTuningV2 };
+    // Same year on both sides, so the "tagged side is later" year guard
+    // cannot be what rejects: only the different-token guard does (the
+    // test fails with that guard removed).
+    const v2 = { ...pTuningV2, year: 2021 };
     const v3 = {
       ...pTuningAcl,
+      year: 2021,
       title: "P-Tuning v3: Prompt Tuning Can Be Comparable to Fine-tuning Across Scales and Tasks",
       authors: pTuningV2.authors,
     };
     expect(identityWith(v2).resolveWithRule(v3)).toBeNull();
+    expect(identityWith(v3).resolveWithRule(v2)).toBeNull();
+    // Control: the same pair without the v3 token merges, so every other
+    // condition of the rule holds.
+    const plain = { ...v3, title: pTuningAcl.title };
+    expect(identityWith(v2).resolveWithRule(plain)).toEqual({
+      id: pTuningV2.paperId,
+      rule: VERSIONED_TITLE_RULE,
+    });
+  });
+
+  it("merges nothing when both a bare 'X' and an 'X v2' preprint qualify", () => {
+    // The venue "P-Tuning: …" could be the venue version of either the
+    // bare "P-Tuning: …" preprint or "P-Tuning v2: …": two hits are
+    // ambiguous, and resolveWithRule only answers for exactly one hit.
+    const barePreprint: P = {
+      ...pTuningV2,
+      paperId: "openalex:W-bare-preprint",
+      title:
+        "P-Tuning: Prompt Tuning Can Be Comparable to Fine-tuning Universally Across Scales and Tasks",
+    };
+    expect(identityWith(barePreprint).resolveWithRule(pTuningAcl)).toEqual({
+      id: barePreprint.paperId,
+      rule: VERSIONED_TITLE_RULE,
+    });
+    expect(identityWith(pTuningV2).resolveWithRule(pTuningAcl)).toEqual({
+      id: pTuningV2.paperId,
+      rule: VERSIONED_TITLE_RULE,
+    });
+    expect(identityWith(barePreprint, pTuningV2).resolveWithRule(pTuningAcl)).toBeNull();
+    expect(identityWith(pTuningV2, barePreprint).resolveWithRule(pTuningAcl)).toBeNull();
   });
 
   it("keeps Mip-NeRF 360, DefMamba/VMamba and Palette/Imagen apart", () => {
