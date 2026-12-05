@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 変わらないキャッシュの保存を省き、fast-publish の読むだけの検査を並行にする（#643、#570）
+
+- generate ジョブの終わりの fetch cache の保存（約 2 秒）と topic-embedding vectors の保存（post、約 4 秒・36 MB）は、warm の再依頼で中身が変わらなくても毎回走り、promote の開始を遅らせていた（run 47544092117: 16:50:23→16:50:29）。復元の直後と保存の直前に、各キャッシュのファイル名と中身の sha256 をとり、同じなら保存しない。fetch cache は今までどおり失敗した run でも保存し（`always()`）、vectors は今までどおり成功のときだけ保存する（vectors は `actions/cache` から restore＋save に分けた）。指紋がどちらか欠けたら保存する側に倒れる。
+- fast-publish の公開前の読むだけの検査 5 つ（data-only 検査・seed 監査・品質監査・索引検査・web build の照合、各 0.9〜2 秒）を 1 つの step で並行に流す。各ログはまとめて出し、1 つでも落ちれば step が落ちて配備しない（PUB-44 の順の記述を更新）。
+- 見積もり: warm の再依頼で約 −5 秒（保存）と約 −4 秒（検査）。新しい分野ではキャッシュが変わるので保存は今どおり。
+
 ### Docs — promote の準備を generate と重ねる案を測って評価した（#627、#570）
 
 - 実測（run 46932667500・46920731609）: promote の 112〜118 s のうち候補が来る前にできるのは runner の割り当て・checkout・setup-pnpm（pnpm store のキャッシュ復元 7.4 s を含む）で約 21 s。検証の表と web build はデータに依存する（copy-data がデータを配備物に入れる）。
