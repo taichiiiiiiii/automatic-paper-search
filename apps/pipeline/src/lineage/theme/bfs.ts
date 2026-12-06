@@ -455,6 +455,13 @@ export async function runBfsAndDescendants(
     if (scope === null || scope.isOnTopic(seed)) onTopic.add(sid);
   }
 
+  // #669: the seeds are the first citing papers whose S2 reference lists
+  // the walk reads (ancestor pass); fetch them in the S2 lane's idle time.
+  const readAhead = (papers: readonly Record<string, unknown>[], priority: number): void => {
+    s2?.source.readAhead?.(papers, priority);
+  };
+  if (depth > 0) readAhead(seeds as unknown as Record<string, unknown>[], 0);
+
   // R2-11: embedding z-scores over the depth-1 pool (all seeds, their
   // references and citing papers), computed once before any admission.
   const descWidth = Math.max(Math.floor(width / 2), 4);
@@ -709,6 +716,9 @@ export async function runBfsAndDescendants(
         const embeddingOnly = admissions.get(pid)?.why === "embedding";
         if (scope === null || scope.options.expandEmbeddingOnly || !embeddingOnly) {
           frontier.push([parent, currentDepth + 1]);
+          // #669: it will be the citing paper of its own references.
+          if (currentDepth + 1 < depth)
+            readAhead([parent as unknown as Record<string, unknown>], 0);
         }
       }
     }
@@ -717,6 +727,9 @@ export async function runBfsAndDescendants(
   options.onPhase?.("ancestors", nodes.size, edges.length);
 
   // #55: descendants direction.
+  // #669: the nodes so far are the cross-node pass's first citing papers
+  // (same records, same order); read them ahead when the lane is idle.
+  readAhead(crossNodeCitingRecords(nodes), 1);
   let descAdded = 0;
   for (const seed of seeds) {
     const sid = seed.paperId;
@@ -735,6 +748,14 @@ export async function runBfsAndDescendants(
       ...sortByCitationDesc(influential, bestCitationCount),
       ...sortByCitationDesc(nonInfluential, bestCitationCount),
     ].slice(0, descWidth);
+    // #669: each child is the citing paper of its pair with the seed.
+    readAhead(
+      children.filter((c) => c.paperId && c.paperId !== sid) as unknown as Record<
+        string,
+        unknown
+      >[],
+      0,
+    );
 
     for (const child of children) {
       const cid = child.paperId;
@@ -1152,6 +1173,18 @@ function nodeAsPaper(id: string, node: ThemeGraphNode | undefined): Paper {
   return { ...(node as unknown as Record<string, unknown>), paperId: id } as unknown as Paper;
 }
 
+/** #669: the records the cross-node pass looks each node up with, in its
+ * order (an OpenAlex node as stored; an S2-id node as `nodeAsPaper`). */
+function crossNodeCitingRecords(
+  nodes: ReadonlyMap<string, ThemeGraphNode>,
+): Record<string, unknown>[] {
+  return [...nodes].map(([id, node]) =>
+    id.startsWith("openalex:")
+      ? (node as unknown as Record<string, unknown>)
+      : (nodeAsPaper(id, node) as unknown as Record<string, unknown>),
+  );
+}
+
 function yearOf(node: ThemeGraphNode | undefined): number | null {
   const y = node?.year;
   return typeof y === "number" && Number.isInteger(y) ? y : null;
@@ -1208,6 +1241,8 @@ async function crossNodePass(
   };
 
   const citingIds = [...nodeIds];
+  // #669: and their S2 reference lists, in the same order.
+  options.s2Relations?.source.readAhead?.(crossNodeCitingRecords(nodes), 0);
   // #626: every list this pass reads is known now; read them ahead (same
   // requests, same order of consumption, see openalexPrefetch.ts).
   const prefetch =
