@@ -279,7 +279,7 @@ describe("influential classics in buildThemeLineage (R2-77)", () => {
     const ids = artifact.nodes.map((n) => n.id).sort();
     expect(ids).toEqual([SEED, ...PARENTS, FCN, DEEPLAB].map(id).sort());
     expect(logs.warn).toContain(
-      'topic gate: admitted influential classic openalex:W103 (refs from lineage=6) "Conditional Random Fields for Pixel Labelling"',
+      'topic gate: admitted influential classic openalex:W103 (refs from lineage=6, z=1.46, embedding) "Conditional Random Fields for Pixel Labelling"',
     );
     expect(logs.warn.filter((m) => m.startsWith("topic gate: dropped"))).toEqual([
       "topic gate: dropped pre-seed embedding-only node openalex:W103 (2009, z=1.46; no quoted lineage cue)",

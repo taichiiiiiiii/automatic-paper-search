@@ -138,7 +138,7 @@ function s2Answer(url: string, attempt: number): HttpResponseLike {
 
 type Mode = "off" | "on" | "closed";
 
-async function run(mode: Mode, seed: number) {
+async function run(mode: Mode, seed: number, arxivMaxFetches = Number.POSITIVE_INFINITY) {
   const cacheDir = mkdtempSync(join(tmpdir(), "classics-ra-"));
   dirs.push(cacheDir);
   const cachePath = join(cacheDir, "s2_references.json");
@@ -160,6 +160,7 @@ async function run(mode: Mode, seed: number) {
       apiKey: "k",
       logger: { warn: (m) => warns.push(m) },
     });
+    const t0 = Date.now();
     if (mode !== "off") src.startReadAhead();
     if (mode === "closed") src.closeReadAhead();
     // arXiv HTML behind its 15 s pacer, announced to S2 like the build's
@@ -198,6 +199,7 @@ async function run(mode: Mode, seed: number) {
       strictMode: "off",
       s2Relations: s2,
       apiCitations: true,
+      arxivMaxFetches,
       crossNode: {
         deps: {
           fetchImpl: async () => {
@@ -207,6 +209,7 @@ async function run(mode: Mode, seed: number) {
         } as never,
       },
     });
+    const elapsedMs = Date.now() - t0;
     // What the build does after both passes.
     src.closeReadAhead();
     src.flush();
@@ -221,6 +224,7 @@ async function run(mode: Mode, seed: number) {
       asked,
       sends,
       ra: { ...src.readAheadStats },
+      elapsedMs,
     };
   });
 }
@@ -259,6 +263,21 @@ describe("influential classics x S2 read-ahead (#677 x #676)", () => {
       expect(closed.ra.queued).toBe(0);
       expect(closed.ra.requests).toBe(0);
       expect(closed.sends).toBe(off.sends);
+    }
+  });
+
+  it("#689: by default the citing-node pairs skip arXiv HTML: same S2-only edges, minutes shorter", async () => {
+    for (const seed of [1, 2]) {
+      const html = await run("on", seed);
+      const fast = await run("on", seed, 0);
+      expect(fast.admitted).toEqual(html.admitted);
+      expect(fast.asked).toEqual([]);
+      // The fixture's HTML finds nothing, so the edges are the same.
+      expect(fast.edges).toBe(html.edges);
+      expect(html.asked).toHaveLength(19);
+      // 19 pages behind the 15 s pacer (>= 285 s) vs the S2 lists alone.
+      expect(html.elapsedMs).toBeGreaterThanOrEqual(19 * 15_000);
+      expect(fast.elapsedMs).toBeLessThan(60_000);
     }
   });
 });

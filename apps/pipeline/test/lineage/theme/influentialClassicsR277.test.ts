@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FetchInit, HttpResponseLike } from "../../../src/collect/http/requestWithRetry.js";
 import type { ThemeGraphNode } from "../../../src/lineage/shared/node.js";
+import { ArxivHtmlContextSource } from "../../../src/lineage/theme/arxivHtmlSource.js";
 import {
   addCrossNodeEdges,
   addInfluentialClassics,
@@ -21,6 +22,8 @@ import {
 import type { ThemeEdge } from "../../../src/lineage/theme/edges.js";
 import type { ClassicCandidate } from "../../../src/lineage/theme/influentialClassics.js";
 import {
+  CLASSICS_ARXIV_MAX_FETCHES_ENV,
+  classicsArxivMaxFetches,
   droppedByCeilingOnly,
   INFLUENTIAL_CLASSICS_ENV,
   influentialClassicsEnabled,
@@ -146,6 +149,23 @@ function opts(
     ...extra,
   };
 }
+
+describe("#689: PAPERPILOT_CLASSICS_ARXIV_MAX_FETCHES", () => {
+  it("defaults to 0, reads an integer, lifts with all/inf, ignores junk", () => {
+    expect(classicsArxivMaxFetches({})).toBe(0);
+    expect(classicsArxivMaxFetches({ [CLASSICS_ARXIV_MAX_FETCHES_ENV]: "" })).toBe(0);
+    expect(classicsArxivMaxFetches({ [CLASSICS_ARXIV_MAX_FETCHES_ENV]: "5" })).toBe(5);
+    expect(classicsArxivMaxFetches({ [CLASSICS_ARXIV_MAX_FETCHES_ENV]: " ALL " })).toBe(
+      Number.POSITIVE_INFINITY,
+    );
+    expect(classicsArxivMaxFetches({ [CLASSICS_ARXIV_MAX_FETCHES_ENV]: "inf" })).toBe(
+      Number.POSITIVE_INFINITY,
+    );
+    for (const v of ["-1", "x", "1.5"]) {
+      expect(classicsArxivMaxFetches({ [CLASSICS_ARXIV_MAX_FETCHES_ENV]: v })).toBe(0);
+    }
+  });
+});
 
 describe("influential classics: criterion (R2-77)", () => {
   it("is on unless PAPERPILOT_INFLUENTIAL_CLASSICS says off", () => {
@@ -289,7 +309,7 @@ describe("addInfluentialClassics (R2-77)", () => {
       [...Array(9).keys()].map((i) => `n0${i}`),
     );
     expect(warn).toEqual([
-      'topic gate: admitted influential classic fcn (refs from lineage=9) "Fully Convolutional Networks for Semantic Segmentation"',
+      'topic gate: admitted influential classic fcn (refs from lineage=9, z=-, topic) "Fully Convolutional Networks for Semantic Segmentation"',
     ]);
   });
 
@@ -306,6 +326,7 @@ describe("addInfluentialClassics (R2-77)", () => {
       walkEdges: 0,
       walk: null,
       arxivFetches: 0,
+      arxivCapSkips: 0,
     });
     expect(nodes.size).toBe(34);
     expect(edges).toEqual([]);
@@ -489,11 +510,15 @@ describe("#677 review: R2-76 dataset rule, arXiv HTML in the classics' walk, tal
     }
   });
 
-  it("asks arXiv HTML for the citing-node pairs but not for pairs a classic cites", async () => {
+  /** The #677-review fixture: two classics (FCN cited by 9, DeepLab by 10
+   * lineage nodes) and an arXiv HTML source that records every page asked
+   * for; `arxivMaxFetches` as given (absent = the default). */
+  async function withHtml(arxivMaxFetches?: number) {
     const asked: string[] = [];
     const stats = { fetches: 0 } as { fetches: number };
     const html = {
       stats,
+      needsFetch: () => true,
       contexts: async (arxiv: string) => {
         asked.push(arxiv);
         stats.fetches += 1;
@@ -530,6 +555,7 @@ describe("#677 review: R2-76 dataset rule, arXiv HTML in the classics' walk, tal
       opts({
         tally,
         s2Relations: s2,
+        ...(arxivMaxFetches === undefined ? {} : { arxivMaxFetches }),
         crossNode: {
           deps: {
             fetchImpl: async () => {
@@ -540,6 +566,11 @@ describe("#677 review: R2-76 dataset rule, arXiv HTML in the classics' walk, tal
         },
       }),
     );
+    return { asked, res, edges, s2, html };
+  }
+
+  it("with the cap lifted, asks arXiv HTML for the citing-node pairs but not for pairs a classic cites", async () => {
+    const { asked, res, edges, s2, html } = await withHtml(Number.POSITIVE_INFINITY);
     expect(res.admitted.map((a) => a.id)).toEqual(["deeplab", "fcn"]);
     // The walk ran and classified the classic -> classic pair...
     expect(edges.some((e) => e.src === "fcn" && e.dst === "deeplab")).toBe(true);
@@ -547,8 +578,58 @@ describe("#677 review: R2-76 dataset rule, arXiv HTML in the classics' walk, tal
     expect(asked).toHaveLength(19);
     expect(asked.filter((a) => !/^arxiv-n\d\d$/.test(a))).toEqual([]);
     expect(res.arxivFetches).toBe(19);
+    expect(res.arxivCapSkips).toBe(0);
     // The build's context keeps its source.
     expect(s2.arxivHtml).toBe(html);
+  });
+
+  it("#689: by default asks arXiv HTML for no classic pair; same admissions, edges and relations as with HTML that finds nothing", async () => {
+    const lifted = await withHtml(Number.POSITIVE_INFINITY);
+    const def = await withHtml();
+    expect(def.asked).toEqual([]);
+    expect(def.res.arxivFetches).toBe(0);
+    expect(def.res.arxivCapSkips).toBe(0);
+    expect(def.res.admitted).toEqual(lifted.res.admitted);
+    expect(def.res.edgesAdded).toBe(19);
+    expect(def.res.walkEdges).toBe(lifted.res.walkEdges);
+    // HTML that has nothing (`no-html`) changes no edge: the S2-only path
+    // gives byte-identical edges.
+    expect(JSON.stringify(def.edges)).toBe(JSON.stringify(lifted.edges));
+    expect(def.s2.arxivHtml).toBe(def.html);
+    // 0 = the same as the default.
+    const zero = await withHtml(0);
+    expect(zero.asked).toEqual([]);
+    expect(JSON.stringify(zero.edges)).toBe(JSON.stringify(def.edges));
+  });
+
+  it("#689: ArxivHtmlContextSource.needsFetch is true only for a page neither parsed this run nor cached", async () => {
+    let gets = 0;
+    const src = new ArxivHtmlContextSource(null, {
+      fetchText: async () => {
+        gets += 1;
+        return { status: 404, text: async () => "" };
+      },
+      sleep: async () => {},
+    });
+    const fcn = { paperId: "openalex:W1", title: "Fully Convolutional Networks" };
+    expect(src.needsFetch("not-an-arxiv-id", fcn)).toBe(false);
+    expect(src.needsFetch("2301.00001", fcn)).toBe(true);
+    expect(gets).toBe(0);
+    await src.contexts("2301.00001", fcn);
+    expect(gets).toBe(1);
+    expect(src.needsFetch("2301.00001", fcn)).toBe(false);
+    expect(src.needsFetch("2301.00001v2", { paperId: "openalex:W2", title: "DeepLab" })).toBe(
+      false,
+    );
+  });
+
+  it("#689: a finite cap fetches at most that many pages; the rest answer `budget`", async () => {
+    const { asked, res, edges } = await withHtml(5);
+    expect(asked).toHaveLength(5);
+    expect(res.arxivFetches).toBe(5);
+    expect(res.arxivCapSkips).toBe(14);
+    expect(res.edgesAdded).toBe(19);
+    expect(edges.some((e) => e.src === "fcn" && e.dst === "deeplab")).toBe(true);
   });
 
   it("applies the bar to the graph without the dataset papers the build removes", async () => {
