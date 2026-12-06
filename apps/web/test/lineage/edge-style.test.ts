@@ -1,8 +1,14 @@
+import { CITATION_FUNCTIONS, citationFunctionTier } from "@paperpilot/core/citation-function";
 import { describe, expect, it } from "vitest";
 import {
+  citationFunctionDisplay,
+  citationReliabilityJa,
+  roughFraction,
+} from "../../lib/lineage/citation-function";
+import {
+  CITATION_LEGEND_ORDER,
   citationLegendKinds,
   citationLook,
-  citationPrecisionText,
   edgeDash,
   edgeLayer,
   edgeStyle,
@@ -169,8 +175,10 @@ describe("citation function tiers in the edge style (R2-79)", () => {
   });
 
   it("gives only surveyed and compares a look of their own, each with a pattern", () => {
-    const surveyed = citationLook("baseline_only", "surveyed");
-    const compares = citationLook("baseline_only", "compares");
+    const look = (relation: string, fn: unknown) =>
+      citationLook(relation, citationFunctionDisplay({ function: fn }));
+    const surveyed = look("baseline_only", "surveyed");
+    const compares = look("baseline_only", "compares");
     expect(surveyed?.strokeClass).toBe("stroke-[var(--rel-surveyed)]");
     expect(compares?.strokeClass).toBe("stroke-[var(--rel-compares)]");
     expect(surveyed?.dash).toBeTruthy();
@@ -187,35 +195,64 @@ describe("citation function tiers in the edge style (R2-79)", () => {
       "bogus",
       undefined,
     ]) {
-      expect(citationLook("baseline_only", fn), String(fn)).toBeNull();
+      expect(look("baseline_only", fn), String(fn)).toBeNull();
     }
-    expect(citationLook("extends", "surveyed")).toBeNull();
+    expect(look("extends", "surveyed")).toBeNull();
+    expect(citationLook("baseline_only", null)).toBeNull();
   });
 
-  it("lets the look's pattern win over the not-downward dashes", () => {
-    const look = citationLook("baseline_only", "surveyed");
-    expect(edgeDash(look, true)).toBe(look?.dash);
+  it("keeps both cues on a not-downward edge with a look: the patterns alternate", () => {
+    const surveyed = citationLook(
+      "baseline_only",
+      citationFunctionDisplay({ function: "surveyed" }),
+    );
+    const compares = citationLook(
+      "baseline_only",
+      citationFunctionDisplay({ function: "compares" }),
+    );
+    expect(edgeDash(surveyed, false)).toBe("0.1 4");
+    expect(edgeDash(surveyed, true)).toBe(`0.1 4 ${NOT_DOWNWARD_DASH}`);
+    expect(edgeDash(compares, false)).toBe("9 5");
+    expect(edgeDash(compares, true)).toBe(`9 5 ${NOT_DOWNWARD_DASH}`);
     expect(edgeDash(null, true)).toBe(NOT_DOWNWARD_DASH);
     expect(edgeDash(null, false)).toBeUndefined();
+    // every combination is a distinct pattern
+    const all = [surveyed, compares, null].flatMap((l) => [edgeDash(l, true), edgeDash(l, false)]);
+    expect(new Set(all).size).toBe(6);
   });
 
-  it("lists the named kinds present in a theme, in legend order", () => {
+  it("lists the named kinds present in a theme, in legend order, only on a consistent relation", () => {
     expect(citationLegendKinds([])).toEqual([]);
     expect(
       citationLegendKinds([
         { relation: "baseline_only", citation: { function: "compares" } },
         { relation: "baseline_only", citation: { function: "mentions" } },
+        { relation: "baseline_only", citation: { function: "follows_setup" } },
         { relation: "baseline_only" },
         { relation: "baseline_only", citation: { function: "surveyed" } },
         { relation: "baseline_only", citation: { function: "surveyed" } },
+        // builds_on can only sit on extends (the parser's rule): not counted here
+        { relation: "baseline_only", citation: { function: "builds_on" } },
+        { relation: "contrasts", citation: { function: "contrasts" } },
       ]),
-    ).toEqual(["surveyed", "compares"]);
+    ).toEqual(["surveyed", "contrasts", "compares"]);
   });
 
-  it("formats the measured precision", () => {
-    expect(citationPrecisionText("surveyed")).toBe("1.00");
-    expect(citationPrecisionText("compares")).toBe("0.67");
-    expect(citationPrecisionText("cited_only")).toBeNull();
-    expect(citationPrecisionText("bogus")).toBeNull();
+  it("the legend order covers every function the display table does not hide", () => {
+    const visible = CITATION_FUNCTIONS.filter((f) => citationFunctionTier(f) !== "hide");
+    expect([...visible].sort()).toEqual([...CITATION_LEGEND_ORDER].sort());
+  });
+
+  it("words the reliability of a hedged function, no number for a shown one", () => {
+    expect(citationReliabilityJa(citationFunctionDisplay({ function: "compares" }))).toBe(
+      "おおむね 4 本に 3 本が正しい",
+    );
+    for (const fn of ["surveyed", "builds_on", "contrasts", "mentions", "cited_only", "bogus"]) {
+      expect(citationReliabilityJa(citationFunctionDisplay({ function: fn })), fn).toBeNull();
+    }
+    expect(roughFraction(0.762)).toEqual({ right: 3, of: 4 });
+    expect(roughFraction(0.667)).toEqual({ right: 2, of: 3 });
+    expect(roughFraction(0.5)).toEqual({ right: 1, of: 2 });
+    expect(roughFraction(1)).toBeNull();
   });
 });

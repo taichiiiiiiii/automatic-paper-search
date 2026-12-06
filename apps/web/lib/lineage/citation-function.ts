@@ -15,9 +15,11 @@
  * written to the data but drawn as the plain 「引用」.
  */
 import {
+  CITATION_FUNCTION_TIERS,
   CITATION_FUNCTIONS,
   type CitationFunction,
   citationFunctionTier,
+  estimatedPrecision,
 } from "@paperpilot/core/citation-function";
 
 export interface CitationFunctionDisplay {
@@ -60,4 +62,28 @@ export function citationFunctionDisplay(citation: unknown): CitationFunctionDisp
     label: hedged ? `${LABELS[f]}（推定）` : LABELS[f],
     dashed: hedged,
   };
+}
+
+/**
+ * R2-79: a reader-facing word for how often a HEDGED function is right, e.g.
+ * 「おおむね 4 本に 3 本が正しい」, from the table's conservative estimate
+ * (`estimatedPrecision`: correct / judged). A shown function gets no number
+ * (printing 「1.00」 would claim more than a 30-edge sample can), and neither
+ * does a hidden one: `null`.
+ */
+export function citationReliabilityJa(display: CitationFunctionDisplay | null): string | null {
+  if (display === null || display.tier !== "hedged") return null;
+  const p = estimatedPrecision(CITATION_FUNCTION_TIERS[display.function]);
+  if (p === null) return null;
+  const f = roughFraction(p);
+  return f === null ? null : `おおむね ${f.of} 本に ${f.right} 本が正しい`;
+}
+
+/** The simplest `right / of` (of = 2..10) within 0.04 of `p`, or `null`. */
+export function roughFraction(p: number): { right: number; of: number } | null {
+  for (let of = 2; of <= 10; of++) {
+    const right = Math.round(p * of);
+    if (right > 0 && right < of && Math.abs(right / of - p) <= 0.04) return { right, of };
+  }
+  return null;
 }

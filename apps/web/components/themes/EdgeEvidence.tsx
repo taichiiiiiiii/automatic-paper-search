@@ -13,10 +13,12 @@
  * screen (the old hover tooltip was a fixed 260x110 box inside the SVG).
  * All text goes through React's escaping; no inline styles (CSP).
  */
-import { citationLabelJaOf, citationTierOf } from "@paperpilot/core/citation-function/tiers";
 import { forwardRef, useState } from "react";
 import { BASE_PATH } from "../../lib/config";
-import { citationPrecisionText } from "../../lib/lineage/edge-style";
+import {
+  citationFunctionDisplay,
+  citationReliabilityJa,
+} from "../../lib/lineage/citation-function";
 import {
   ABSTRACT_SOURCE_LABEL,
   ARXIV_HTML_SOURCE_LABEL,
@@ -145,11 +147,11 @@ function EvidenceBody({
   // R2-26: the quoted sentence is the citing (newer) paper's text; name its
   // authors next to its title (Japanese copyright act art. 48(2)).
   const credit = quoteAuthorCredit(dst);
-  // R2-79: name the citation function only when its tier allows it.
-  const citationLabel = citationLabelJaOf(edge.citation?.function);
-  const citationPrecision = citationLabel
-    ? citationPrecisionText(edge.citation?.function ?? "")
-    : null;
+  // R2-79: name the citation function only when its display tier allows it
+  // (`citationFunctionDisplay` is the single gate); a hedged one says how
+  // often it is right in words, a shown one carries no number.
+  const citationShown = citationFunctionDisplay(edge.citation);
+  const citationReliability = citationReliabilityJa(citationShown);
   const creditPrefix = credit ? `${credit}「` : "「";
   return (
     <>
@@ -226,18 +228,18 @@ function EvidenceBody({
         </dd>
         <dt className="text-ink-subtle">確信度</dt>
         <dd className="font-mono text-ink-muted">{edge.confidence.toFixed(2)}</dd>
-        {citationLabel && (
+        {citationShown && (
           <>
             <dt className="text-ink-subtle">引用の働き</dt>
             <dd
               className="text-ink-muted"
-              data-evidence-citation-function={edge.citation?.function}
-              data-citation-tier={citationTierOf(edge.citation?.function)}
+              data-evidence-citation-function={citationShown.function}
+              data-citation-tier={citationShown.tier}
             >
-              {citationLabel}
-              {citationPrecision
-                ? `（引用文からの自動推定。手で確かめた精度 ${citationPrecision}）`
-                : ""}
+              {citationShown.label}
+              {citationReliability
+                ? `（引用文からの自動推定。手で確かめると${citationReliability}）`
+                : "（引用文からの自動推定）"}
             </dd>
           </>
         )}

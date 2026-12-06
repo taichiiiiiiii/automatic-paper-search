@@ -8,15 +8,14 @@
  * forward and fades the rest.
  */
 
-import {
-  CITATION_FUNCTION_TIERS,
-  type CitationTier,
-  citationTierOf,
-} from "@paperpilot/core/citation-function/tiers";
+import { relationForCitationFunction } from "@paperpilot/core/citation-function";
+import type { CitationTier } from "@paperpilot/core/citation-function/tiers";
+import { type CitationFunctionDisplay, citationFunctionDisplay } from "./citation-function";
 
 export interface EdgeStyleInput {
   relation: string;
-  /** R2-79: display tier of the edge's `citation.function` (absent = `hide`). */
+  /** R2-79: the tier of `citationFunctionDisplay(edge.citation)` (the single
+   * gate; `null` display = `hide`), never the raw tier of the function. */
   citationTier?: CitationTier;
   confidence: number;
   influential: boolean;
@@ -109,10 +108,12 @@ export function edgeAnchors(src: Box, dst: Box, w: number, h: number): EdgeAncho
 
 /**
  * R2-79 (#592): how a plain citation whose citation FUNCTION is shown is
- * drawn. Colour is never the only cue: each look also has its own line
- * pattern. `builds_on` / `contrasts` sit on `extends` / `contrasts` edges and
- * keep that relation's colour, so they need no look of their own; every
- * `hide`-tier function stays the plain grey citation.
+ * drawn. Every input is the DISPLAY returned by `citationFunctionDisplay`
+ * (`./citation-function`, the one gate reading core's display tiers), never
+ * a raw function. Colour is never the only cue: each look also has its own
+ * line pattern. `builds_on` / `contrasts` sit on `extends` / `contrasts`
+ * edges and keep that relation's colour, so they need no look of their own;
+ * a hidden function (display `null`) stays the plain grey citation.
  *
  * Tailwind only ships class names it sees written out in full, so the
  * stroke classes are literal strings.
@@ -134,43 +135,48 @@ export const CITATION_LOOKS: Readonly<Record<CitationLookKind, CitationLook>> = 
 /** The dashed pattern of a citation that runs up or sideways (#461). */
 export const NOT_DOWNWARD_DASH = "5 4";
 
-export function citationLook(relation: string, fn: string | undefined | null): CitationLook | null {
-  if (relation !== "baseline_only") return null;
+export function citationLook(
+  relation: string,
+  display: CitationFunctionDisplay | null,
+): CitationLook | null {
+  if (relation !== "baseline_only" || display === null) return null;
+  const fn = display.function;
   if (fn !== "surveyed" && fn !== "compares") return null;
-  if (citationTierOf(fn) === "hide") return null;
   return CITATION_LOOKS[fn];
 }
 
-/** The edge's dash pattern: a citation look's pattern wins over the
- * not-downward dashes (the look is what the legend names). */
+/**
+ * The edge's dash pattern. Both cues survive when both apply (decision,
+ * design 41 R2-79): a citation look on a not-downward edge ALTERNATES the
+ * look's segment with the not-downward dash (surveyed 「0.1 4 5 4」 = dot,
+ * dash; compares 「9 5 5 4」 = long dash, short dash), so neither the
+ * function's pattern nor the #461 not-downward cue is silently replaced and
+ * colour is never the only cue. The reading guide says so.
+ */
 export function edgeDash(look: CitationLook | null, notDownward: boolean): string | undefined {
-  if (look) return look.dash;
+  if (look) return notDownward ? `${look.dash} ${NOT_DOWNWARD_DASH}` : look.dash;
   return notDownward ? NOT_DOWNWARD_DASH : undefined;
 }
 
-/** Legend order of the functions the viewer names. */
+/** Legend order of the functions the viewer names. Every function core's
+ * display table does not hide must be here (a test checks it), so a function
+ * moved to `show`/`hedged` cannot go missing from the legend. */
 export const CITATION_LEGEND_ORDER = ["surveyed", "builds_on", "contrasts", "compares"] as const;
 export type CitationLegendKind = (typeof CITATION_LEGEND_ORDER)[number];
 
 /**
  * The named functions present in a theme (one pass over its edges), in
- * legend order. Only functions whose tier is not `hide` and that sit on a
- * relation they may sit on are counted.
+ * legend order: every function whose display is not hidden and that sits on
+ * the relation the parser allows for it (`relationForCitationFunction`; the
+ * same check `citationDetailProblem` applies when the file is read).
  */
 export function citationLegendKinds(
-  edges: readonly { relation: string; citation?: { function: string } }[],
+  edges: readonly { relation: string; citation?: unknown }[],
 ): CitationLegendKind[] {
   const seen = new Set<string>();
   for (const e of edges) {
-    const fn = e.citation?.function;
-    if (fn !== undefined && citationTierOf(fn) !== "hide") seen.add(fn);
+    const d = citationFunctionDisplay(e.citation);
+    if (d !== null && relationForCitationFunction(d.function) === e.relation) seen.add(d.function);
   }
   return CITATION_LEGEND_ORDER.filter((fn) => seen.has(fn));
-}
-
-/** Measured precision of `fn` for display (e.g. "0.67"), or null. */
-export function citationPrecisionText(fn: string): string | null {
-  if (!Object.hasOwn(CITATION_FUNCTION_TIERS, fn)) return null;
-  const p = CITATION_FUNCTION_TIERS[fn as keyof typeof CITATION_FUNCTION_TIERS].precision;
-  return p === null ? null : p.toFixed(2);
 }

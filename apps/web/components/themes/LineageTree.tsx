@@ -1,6 +1,5 @@
 "use client";
 
-import { citationLabelJaOf, citationTierOf } from "@paperpilot/core/citation-function/tiers";
 /**
  * Chronological family-tree SVG renderer + interactive chrome. Port of
  * docs/assets/theme.js's render()/drawSvg() plus the surrounding
@@ -35,6 +34,10 @@ import {
   themeNodesToBibtex,
   themeNodesToCsv,
 } from "../../lib/export-formats";
+import {
+  citationFunctionDisplay,
+  citationReliabilityJa,
+} from "../../lib/lineage/citation-function";
 import {
   citationLegendKinds,
   citationLook,
@@ -1781,9 +1784,10 @@ export function LineageTree({
                   const { x1, y1, x2, y2, notDownward } = edgeAnchors(src, dst, NODE_W, nodeH);
                   const key = edgeKey(e);
                   // R2-79: a shown citation function gets its own colour + pattern.
-                  const citationFn = e.citation?.function;
-                  const look = citationLook(e.relation, citationFn);
-                  const citationLabel = citationLabelJaOf(citationFn);
+                  // `citationFunctionDisplay` is the single gate (core's display tiers).
+                  const citationShown = citationFunctionDisplay(e.citation);
+                  const look = citationLook(e.relation, citationShown);
+                  const citationLabel = citationShown?.label ?? null;
                   const strokeClass =
                     look?.strokeClass ?? RELATION_STROKE_CLASS[e.relation] ?? DEFAULT_STROKE_CLASS;
                   const onMain = showMainPath && mainPathKeys.has(key);
@@ -1793,7 +1797,7 @@ export function LineageTree({
                   // pointer (or selected) brings its own edges forward.
                   const { width: strokeWidth, opacity: strokeOpacity } = edgeStyle({
                     relation: e.relation,
-                    citationTier: citationTierOf(citationFn),
+                    citationTier: citationShown?.tier ?? "hide",
                     confidence: e.confidence,
                     influential,
                     selected: selectedEdgeKey === key,
@@ -2133,11 +2137,17 @@ export function LineageTree({
                         {isS2Influential(e) && (
                           <div className="mt-1 text-ink-subtle">{S2_INFLUENTIAL_LABEL_JA}</div>
                         )}
-                        {citationLabelJaOf(e.citation?.function) && (
-                          <div className="mt-1 text-ink-subtle" data-tooltip-citation>
-                            引用の働き: {citationLabelJaOf(e.citation?.function)}
-                          </div>
-                        )}
+                        {(() => {
+                          const shown = citationFunctionDisplay(e.citation);
+                          if (shown === null) return null;
+                          const reliability = citationReliabilityJa(shown);
+                          return (
+                            <div className="mt-1 text-ink-subtle" data-tooltip-citation>
+                              引用の働き: {shown.label}
+                              {reliability ? `（${reliability}）` : ""}
+                            </div>
+                          );
+                        })()}
                         <div className="mt-1 text-ink-subtle">
                           確信度 {e.confidence.toFixed(2)} ・ クリックで根拠を表示
                         </div>

@@ -219,6 +219,42 @@ describe("shown functions on the tree (R2-79)", () => {
     fireEvent.pointerEnter(group("c", "d"), { pointerType: "mouse" });
     expect(screen.getByRole("tooltip")).toBeTruthy();
     expect(document.querySelector("[data-tooltip-citation]")).toBeNull();
+    fireEvent.pointerLeave(group("c", "d"), { pointerType: "mouse" });
+    fireEvent.pointerEnter(group("a", "d"), { pointerType: "mouse" });
+    expect(document.querySelector("[data-tooltip-citation]")?.textContent).toBe(
+      "引用の働き: 比較の対象（推定）（おおむね 4 本に 3 本が正しい）",
+    );
+  });
+
+  it("keeps the not-downward cue on a styled edge (patterns alternate)", () => {
+    // d and c are both 2018: c -> d runs sideways (not downward).
+    render(<LineageTree artifact={artifact({ cd: "surveyed" })} slug="t" themeName="T" />);
+    const g = group("c", "d");
+    expect(g.getAttribute("data-not-downward")).toBe("1");
+    expect(g.getAttribute("data-citation-look")).toBe("surveyed");
+    const line = g.querySelector(":scope > line") as SVGLineElement;
+    expect(line.getAttribute("stroke-dasharray")).toBe("0.1 4 5 4");
+  });
+
+  it("does not style a function the display table hides even with a raw tier (mentions, follows_setup)", () => {
+    render(
+      <LineageTree
+        artifact={artifact({ ac: "mentions", cd: "follows_setup" })}
+        slug="t"
+        themeName="T"
+      />,
+    );
+    for (const [s, d] of [
+      ["a", "c"],
+      ["c", "d"],
+    ] as const) {
+      const g = group(s, d);
+      expect(g.getAttribute("data-citation-look")).toBeNull();
+      expect(g.querySelector(":scope > line")?.getAttribute("class")).toContain("--rel-baseline");
+      expect(
+        g.querySelector(":scope > line[role=button]")?.getAttribute("aria-label"),
+      ).not.toContain("引用の働き");
+    }
   });
 
   it("lists only the kinds present in the theme in the reading guide", () => {
@@ -247,11 +283,13 @@ describe("citation legend (ReadingGuide, R2-79)", () => {
       />,
     );
     expect(screen.getByRole("img", { name: "青緑の点々の線: 概説で紹介" })).toBeTruthy();
-    expect(screen.getByRole("img", { name: "薄い紫の長い破線: 比較の対象（推定）" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "紫の長い破線: 比較の対象（推定）" })).toBeTruthy();
     expect(screen.queryByRole("img", { name: /手法を発展/ })).toBeNull();
     const legend = document.querySelector("[data-citation-legend]");
-    expect(legend?.textContent).toContain("精度 1.00");
-    expect(legend?.textContent).toContain("精度 0.67");
+    // Words, not decimals: only the hedged kind says how often it is right.
+    expect(legend?.textContent).toContain("比較の対象（推定）");
+    expect(legend?.textContent).toContain("おおむね 4 本に 3 本が正しい");
+    expect(legend?.textContent).not.toMatch(/\d\.\d/);
     expect(legend?.textContent).toContain("2026-12-06");
     expect(legend?.textContent).toContain("強い関係の数は変わりません");
     // the relation legend is unchanged
@@ -279,7 +317,8 @@ describe("evidence panel (R2-79)", () => {
     expect(dd?.getAttribute("data-evidence-citation-function")).toBe("surveyed");
     expect(dd?.getAttribute("data-citation-tier")).toBe("show");
     expect(dd?.textContent).toContain("概説で紹介");
-    expect(dd?.textContent).toContain("1.00");
+    // a shown function carries no number (no 「1.00」)
+    expect(dd?.textContent).not.toMatch(/\d/);
   });
 
   it("hedges compares", () => {
@@ -293,7 +332,8 @@ describe("evidence panel (R2-79)", () => {
     const dd = document.querySelector("[data-evidence-citation-function]");
     expect(dd?.getAttribute("data-citation-tier")).toBe("hedged");
     expect(dd?.textContent).toContain("比較の対象（推定）");
-    expect(dd?.textContent).toContain("0.67");
+    expect(dd?.textContent).toContain("おおむね 4 本に 3 本が正しい");
+    expect(dd?.textContent).not.toMatch(/\d\.\d/);
   });
 
   it("does not name a hidden function", () => {
