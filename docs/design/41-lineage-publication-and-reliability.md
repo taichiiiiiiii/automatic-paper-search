@@ -1027,3 +1027,68 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
   - 追記（2026-11-30）: Prompt Tuning が 2026-11-29T16:11Z の作り直し（regen-themes run 46281321762、#596 の修正 PR #597 の後）で項目付きになった（476 辺のうち 410 本に `citation`、`meta.citation_detail_version` = `citation-function-v1`）。他の 13 テーマはまだ付いていない。Web の `parseArtifact` は今は `citation` を読まずに捨てる（辺の他の項目は同じ、`meta` の印はそのまま通る）。
 
 R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・関係）から 1 本を選ぶ比較は、`citation` を除いた JSON で行う（`pickEdgeWinner`）。`citation` のキーは `conf` より前に並ぶので、そのままだと印の付いた辺が勝ち、公開される confidence・rationale・provenance が変わってしまう。ファイルの増え方は、Prompt Tuning（69 ノード・479 辺）で生が +101 KB、gzip で +12.5 KB（元は gzip 84 KB、約 +15%）。ほとんどが `quote_sha256` で、圧縮できない。
+
+
+### R2-77（#674）分野に影響の大きい論文の取りこぼしを防ぐ
+
+**きっかけ**（オーナー依頼 2026-12-06、品質）: 依頼生成の Semantic Segmentation（run 47628731415、34 本・138 辺、2014〜2023 年）に、FCN・DeepLab 系・PSPNet・SegNet・U-Net が無い。
+
+**調べ方**: 公開中の 34 本の OpenAlex `referenced_works` を数え、系譜外の論文を「系譜の何本から参照されているか」で並べた。種 5 本の参照リスト（本番と同じ `fetchRelatedViaOpenalex`、参照は上位 32 本）と引用リスト（上位 16 本）からトピックゲートの母集団を作り直し（156 本。本番は S2 の要旨補完込みで 176 本）、本番の埋め込み（bge-small）で z を出した。生成ログ（`seeds: final`、`topic gate: … dropped …`、`kept 99 off-topic candidate(s) out`、`support admission off`）と突き合わせた。
+
+**原因の表**（引用数は 2026-12-06 の OpenAlex、参照数は公開中の 34 本のうち何本が参照しているか）
+
+| 論文 | 引用数 | 年 | 系譜に | 参照数 | 理由 |
+|---|---:|---:|:-:|---:|---|
+| FCN（Fully Convolutional Networks for Semantic Segmentation） | 45,265 | 2015 | 無 | 28 | 引用数の上限（種の最大 3,797 × 2 = 7,594）で落ちた。CCNet・Segmenter・Understanding Conv・FDA の参照上位にある。ゲートは通る（題名一致、z 1.57） |
+| DeepLab v2（DeepLab: … Atrous Convolution, and Fully Connected CRFs） | 25,569 | 2017 | 無 | 24 | 上限。ゲートは通る（埋め込み、z 1.63） |
+| Dilated Convolutions（Multi-Scale Context Aggregation…） | 10,891 | 2015 | 無 | 17 | 上限。ゲートは通る（要旨一致） |
+| DeepLab v1（Semantic Image Segmentation with Deep Convolutional Nets and Fully Connected CRFs） | 5,450 | 2014 | 無 | 16 | 一度入ったが R2-35 の「種より古い埋め込みだけの論文」で落ちた（z 1.73、引用文の手がかりなし） |
+| SegNet | 21,974 | 2017 | 無 | 12 | 上限。ゲートは通る（埋め込み、z 1.26） |
+| DeepLab v3+（Encoder-Decoder with Atrous Separable Convolution…） | 24,787 | 2018 | 無 | 12 | 上限。ゲートは通る（埋め込み、z 1.28） |
+| DeepLab v3（Rethinking Atrous Convolution…） | 13,507 | 2017 | 無 | 11 | 上限（LSeg・CCNet の参照）。ゲートは通る（埋め込み、z 1.24） |
+| DPN（Semantic Image Segmentation via Deep Parsing Network） | 729 | 2015 | 無 | 12 | R2-35 の「種より古い埋め込みだけ」で落ちた（z 1.55） |
+| PSPNet（Pyramid Scene Parsing Network） | 18,380 | 2017 | 無 | 20 | 上限。上限がなくてもゲートで落ちる（「scene parsing」と書き「semantic segmentation」の語が無い、z 0.03） |
+| U-Net | 118,871 | 2015 | 無 | 13 | 上限。上限がなくてもゲートで落ちる（OpenAlex に要旨なし、題名は biomedical image segmentation、z 0.67〜0.79） |
+| DANet（Dual Attention Network for Scene Segmentation） | 8,253 | 2019 | 無 | 10 | 上限。ゲートでも落ちる（z 0.63） |
+| OCRNet（Object-Contextual Representations…） | 1,622 | 2020 | 無 | 10 | 種の候補（速度順 5 位）だが種に選ばれず、LSeg の参照（上限より下）では親 8 本の幅に入らなかったと推定（幅の切り捨てはログに出ない） |
+| SegFormer | 12,291 | 2021 | 無 | 4 | 子孫の側（CCNet を引用）で上限に当たった。系譜からの参照は 4 本だけ |
+| Mask2Former | 6,331 | 2022 | 無 | 0 | 子孫の側のゲート（題名が「universal image segmentation」で主題でない、z 0.69） |
+| HRNet（Deep High-Resolution Representation Learning for Visual Recognition） | 6,177 | 2020 | 無 | 5 | 子孫の側のゲート（z 0.03） |
+| MaskFormer、SETR、RefineNet、CRF-as-RNN、DeconvNet | — | — | 有 | — | — |
+| Cityscapes | 15,785 | 2016 | 無 | 21 | データセット論文（別の PR で除外する方針、ここでは触らない） |
+| ResNet / VGG / MS COCO / ImageNet | 6〜29 万 | — | 無 | 19〜20 | 上限で落ち、上限がなくてもゲートで落ちる（z −1.6〜0.25）。上限が止めたい汎用の論文 |
+
+`--since-year 2018`（クイック生成）は種の検索にだけ効く。古典は種の候補には出ない（検索の 25 件はすべて 2018 年以降）が、種の参照として BFS は見つけている。取りこぼしの主因は **引用数の上限**（#209、`seedFilters.ts::filterOffTopicRefs`）で、#557 と同じ型（種より引用の多い中心の論文が落ちる）。上限で落ちたことはログに出ないので、ログだけでは見えなかった。
+
+**直し方（実装）**: 上限で落ちた論文のうち、系譜そのものが「この分野の古典」と示しているものだけを戻す。交差パス（各ノードの参照リストを読む既存の処理）で系譜外の参照を数え（観測だけで、辺は今まで通り）、その後で次をすべて満たす論文を足す（`theme/influentialClassics.ts`、`bfs.ts::addInfluentialClassics`）。
+
+- 上限が落とした論文である（引用数 > 種の最大 × 2、#557 の免除に当たらない、実装基盤の除外リストに無い）
+- 系譜の 5 本以上が参照し、それが系譜の 25% 以上
+- データセット・ベンチマークの論文でない（`looksLikeDataset`）
+- 系譜のノードの別レコードでない（同じ題名は 1 本にまとめる）
+- 今のトピックゲートが、ほかの候補と同じ規則で通す（`TopicScope.admits(p, 0, z)`、z は BFS と同じ母集団の平均・分散）
+
+足した論文には、参照している系譜の各ノードから辺を張る（関係はほかの組と同じ判定）。その後の弱い入口・種より古い埋め込みだけ・影響の小さい葉の検査と公開の判定は、ほかのノードと同じにかかる。ログは `topic gate: admitted influential classic <id> (refs from lineage=N)`、ゲートで落ちた候補は `… kept out by the gate …`。`PAPERPILOT_INFLUENTIAL_CLASSICS=off` で止まる。CLI は既定で有効、ライブラリから呼ぶときは既定で無効。
+
+**再生（公開中の 15 テーマ、オフライン）**: 公開中のノードの参照リストと作り直した母集団で、本番の `addInfluentialClassics` を動かした。
+
+| テーマ | ノード | 上限 | 足される論文 |
+|---|---:|---:|---|
+| semantic-segmentation | 34 | 7,594 | 6 本: FCN（参照 28）、DeepLab v2（24）、Dilated Convolutions（17）、SegNet（12）、DeepLab v3+（12）、DeepLab v3（11） |
+| 監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer） | 14〜34 | 1.3 万〜14.6 万 | 0 本 |
+| ほかの 10 テーマ | 41〜83 | 868〜8.2 万 | 0 本 |
+
+監査済み 4 テーマで上限を越える参照は、ResNet・Adam・GPT-3・BERT・LSTM・Attention Is All You Need など（参照 4〜15 本）で、すべてゲートで落ちる（MoE の「Distilling the Knowledge in a Neural Network」は参照 4 本・19% で基準の手前、余裕は 2 本）。足される 6 本はすべて意味分割の中心の手法で、話題外は 0（6/6）。ゲートのしきい値・規則は変えていないので、設計 42 の判定の精度（金データの数字）は変わらない。
+
+**選ばなかった案**:
+
+| 案 | 再生の結果 | 選ばなかった理由 |
+|---|---|---|
+| (a) 上限に関係なく、系譜からの参照が多くゲートを通る論文を足す（5 本以上・25% 以上） | SS 11 本（OCRNet・OCNet・BoxSup、R2-35 で落ちる DeepLab v1・DPN を含む）、ほかに contrastive 2・diffusion 1・RLHF 1・RAG 2、**監査済み** GNN 4・MoE 1・ViT 3 | 監査済みテーマが変わる（再監査が要る）。中身は良い（CPC、Spectral Networks、Adaptive Mixtures of Local Experts、REPLUG など）ので、再監査とあわせてオーナーの判断に回す |
+| (b) の割合の下限を 0.20 にする | SS 7 本（R-CNN が加わる） | R-CNN は物体検出が主題 |
+| (b) の割合の下限なし（5 本以上だけ） | SS 9 本（R-CNN・Swin・FCN の雑誌版）、RLHF に DQN（65 本中 6 本） | 汎用・別分野の論文が入る |
+| (c) 分野内で最も引用の多い論文を種に入れる | — | 種が変わるとすべてのテーマの BFS が変わる。古典は今の種からすでに見つかっていて、落としているのは上限なので、上限の側で直すほうが範囲が狭い |
+
+**残る取りこぼし**（この変更では直らない。直すならそれぞれ別の判断）: PSPNet・DANet（「scene parsing / scene segmentation」と書く。テーマの別名に足せば通るが、種の検索と埋め込みの問い合わせ文が変わる）、U-Net（OpenAlex に要旨が無く医用画像の題名）、DeepLab v1・DPN（R2-35 の「種より古い埋め込みだけ」。R2-35 は LoRA で別分野の古典を止めるために入れた規則なので緩めていない）、OCRNet（幅の切り捨て、案 (a) で入る）、SegFormer（子孫の側の上限、系譜からの参照 4 本）、Mask2Former・HRNet（子孫の側のゲート）。
+
+**公開データ**: 作り直していない。Semantic Segmentation は次の作り直しから 6 本が入る（監査済みではないので公開の止め方は変わらない）。監査済み 4 テーマは再生で追加 0 本。作り直しで万一足されても、監査の入力が変わるので publish guard が置き換えを拒む。

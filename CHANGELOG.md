@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 分野に影響の大きい論文を引用数の上限で取りこぼさない（#674、R2-77）
+
+- 依頼生成の Semantic Segmentation に FCN・DeepLab 系・SegNet が無かった原因は、BFS の引用数の上限（種の最大引用数 × 2）だった。種が 2018 年以降で最大 3,797 引用のため上限は 7,594 で、系譜 34 本のうち 11〜28 本が参照する古典がすべて落ちていた（ログには出ない）。
+- 上限で落ちた論文のうち、系譜の 5 本以上（かつ 25% 以上）が参照し、データセット論文でなく、今のトピックゲートを同じ規則で通るものだけを「分野の古典」として足し、参照している各ノードから辺を張る。ゲートの規則・しきい値は変えない。ログは `topic gate: admitted influential classic <id> (refs from lineage=N)`、`PAPERPILOT_INFLUENTIAL_CLASSICS=off` で止まる。
+- 公開中 15 テーマのオフライン再生: Semantic Segmentation に 6 本（FCN、DeepLab v2・v3・v3+、SegNet、Dilated Convolutions）、ほかの 14 テーマ（監査済み 4 テーマを含む）は 0 本。公開データはこの変更では作り直していない。PSPNet・U-Net・DANet はゲートで、DeepLab v1 は R2-35 の規則で落ちるため、この変更では入らない（設計 41 R2-77 に原因の表）。
+
 ### Fixed — 評価結果の報告の仕方の違い（「evaluation results … differ from those in [9]」）を対比の強い関係にしない（#663、#588 D8:A）
 
 - 「評価結果の数値（results / numbers / accuracy）が引用先で報告されたもの（those reported in / those in [n]）と違う」「結果が報告・評価・測定される仕方が違う」「評価・報告の手順のせいで違う」と述べる文は、手がかり（differ from など）があっても強い関係（contrasts）にせず、対象のない比較にする（強い関係を減らす向きだけ）。State Space Models の BlackMamba ← Mamba の誤りの型。scores / metrics の違い、計算の仕方（computed）の違い、「評価の設定が違う」だけの文は手法の対比として強い関係のまま（7 文をテストで固定）。
