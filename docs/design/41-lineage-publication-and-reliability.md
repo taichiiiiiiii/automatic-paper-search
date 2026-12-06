@@ -1027,3 +1027,40 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
   - 追記（2026-11-30）: Prompt Tuning が 2026-11-29T16:11Z の作り直し（regen-themes run 46281321762、#596 の修正 PR #597 の後）で項目付きになった（476 辺のうち 410 本に `citation`、`meta.citation_detail_version` = `citation-function-v1`）。他の 13 テーマはまだ付いていない。Web の `parseArtifact` は今は `citation` を読まずに捨てる（辺の他の項目は同じ、`meta` の印はそのまま通る）。
 
 R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・関係）から 1 本を選ぶ比較は、`citation` を除いた JSON で行う（`pickEdgeWinner`）。`citation` のキーは `conf` より前に並ぶので、そのままだと印の付いた辺が勝ち、公開される confidence・rationale・provenance が変わってしまう。ファイルの増え方は、Prompt Tuning（69 ノード・479 辺）で生が +101 KB、gzip で +12.5 KB（元は gzip 84 KB、約 +15%）。ほとんどが `quote_sha256` で、圧縮できない。
+
+### R2-76（#671）dataset/benchmark 論文を家系図から外す
+
+オーナー依頼（2026-12-06）: Semantic Segmentation の家系図（34 ノード、run 47628731415）に ADE20K・SYNTHIA・COCO-Stuff・Playing for Data（GTA5）・PASCAL-Context のデータセット論文が入っていた。分野の論文はみなこれらで評価するので、参考文献として入ってくる。手法の家系図（アイデアの系譜）には入れない。家系図が厳しくなる向きだけで、公開の基準・since-year の方針は変えない。
+
+- **規則**（`theme/datasetPapers.ts::datasetPaperReason`、精度優先）: そのノード自身の記録が「データセット・ベンチマークの論文」と言い、手法の論文とは言っていないものだけを外す。
+  1. OpenAlex の Work `type` が `dataset`（`toThemeNode` が公開ファイルの外に持つ。公開のバイトは変わらない）
+  2. 題名に dataset の語を持たない定番のデータセット論文の一覧（題名の完全一致）: Microsoft COCO、COCO-Stuff、Playing for Data（GTA5）、PASCAL-Context（オーナー指定。論文は DPM の改良も出しているが、分野では PASCAL-Context のデータセット論文として引かれる）、ImageNet（2009）、PASCAL VOC、KITTI、CIFAR、SQuAD
+  3. 題名の節（コロンの前、またはコロンの後）の主要部が dataset / data set / benchmark / corpus（節の最後の語に限り challenge）の名詞句: 「The SYNTHIA Dataset: …」「… Through the ADE20K Dataset」「Cityscapes Dataset for …」「MatrixCity: A Large-scale City Dataset for …」「GLUE: A Multi-Task Benchmark and …」「ImageNet Large Scale Visual Recognition Challenge」、それと「<名前>: Benchmarking …」。名詞の前の修飾語に手法の語（model / network / learning / training / distillation …）や前置詞・機能語があれば当てない（「Dataset Distillation」「Improving Neural Networks on the CIFAR-10 Benchmark」「Benchmarks, Baselines, and Building Blocks …」「The Challenge of Realistic Music Generation」は残る）
+  4. 要旨（公開ノードの `short_abstract`/`tldr`）が名前のついたデータセット・ベンチマークを論文の貢献として出している（「we introduce B-Pref: a benchmark …」「we propose GraphRAG-Bench, a comprehensive benchmark …」）、かつ自分のモデル・手法・枠組みを出していない。「We present Imagen, a … diffusion model … we introduce DrawBench, a … benchmark」・「we also introduce LitQA」・名前のない「we collect a dataset of …」（InstructGPT）は残る
+  - keep リスト（ImageNet Classification with Deep CNNs、Unsupervised Domain Adaptation by Backpropagation）はすべてに優先する
+- **適用の場所**（`build.ts`）: 記録の取り違えの除去（R2-22）の直後、辺の整列・孤立ノードの剪定・root の選択・公開の検査より前。外したノードの辺も消え、辺のなくなった非 seed ノードは既存の剪定で落ちる。seed（focus）は外さない（seed の集合が変わるため。当たればログに `kept dataset/benchmark-like seed` と出す。公開中の 15 テーマでは 0 本）。ログは 1 本ずつ `topic gate: excluded dataset/benchmark paper <id> (<理由>)`、meta に `excluded_dataset_papers: [{id, reason}]`（外したものがあるときだけ。無いビルドはバイト単位で同じ）
+- **守りとの関係**
+  - 不完全ビルドの守り（exit 4、`expansionGateBlocks`）: 公開中のノードのうち規則に当たるもの・その辺・それにしかつながっていなかった非 seed ノードは「失われた」と数えない（`intentionalLosses`。判定は公開中のノード自身で行うので、今回のビルドが取れたかどうかに左右されない）。ほかに失われたものがあれば今まで通り拒否し、理由に「not counted: N dataset/benchmark paper(s) excluded on purpose, M node(s) linked only to them」と書く（#568 の merged-id の内訳と同じ書き方）
+  - publish guard（exit 6）: 数での比較（50% 未満で拒否）なので、数本を外しても止まらない。下の再生ではどのテーマも公開の段（unaudited / audited）は変わらない
+  - `--match-published`: 公開中の `meta.depth` を読むだけで id は見ないので、外した id で再公開が止まることはない
+- **再生**（公開中の 15 テーマ・741 ノード、2026-12-06 の develop）。外れるのは 4 テーマ 12 本。**監査済み 4 テーマは 0 本**:
+
+| テーマ | 外れるノード | 理由 |
+|---|---|---|
+| semantic-segmentation（34 → 29 ノード、138 → 94 辺、強い関係 1 → 1） | W2507296351 Semantic Understanding of Scenes Through the ADE20K Dataset / W2431874326 The SYNTHIA Dataset / W2561196672 COCO-Stuff / W2487365028 Playing for Data / W2125215748 The Role of Context …（PASCAL-Context） | 題名 2・一覧 3 |
+| retrieval-augmented-generation（83 → 76、269 → 243、強い関係 2 → 2） | W4391376072 MultiHop-RAG: Benchmarking … / W4403560390 CRUD-RAG: A Comprehensive Chinese Benchmark … / W4403753183 RAGBench: Explainable Benchmark … / W4417097190 When to use Graphs in RAG（要旨: GraphRAG-Bench） | 題名 3・要旨 1。辺がなくなる 3 本（Gen-IR@SIGIR 2023、Citation-Enhanced Generation、Lift Yourself Up）も剪定で落ちる |
+| reinforcement-learning-from-human-feedback（65 → 63、349 → 333、強い関係 5 → 5） | W3189373776 B-Pref: Benchmarking … / W4366341216 OpenAssistant Conversations（要旨: 「we release OpenAssistant Conversations, a … corpus」） | 題名 1・要旨 1 |
+| neural-radiance-fields（67 → 66、600 → 583、強い関係 23 → 23） | W4390871896 MatrixCity: A Large-scale City Dataset … | 題名。root は辺の数で選び直され W3215589927 → W3163847416 になる |
+
+  - 強い関係の数はどのテーマも変わらない（外れるノードはすべて baseline_only の辺だけ）
+- **取りこぼし（受け入れる）**: 名前のないデータセットを出す論文（「we present a new synthetic question-answering dataset called PrOntoQA」の Language Models Are Greedy Reasoners、「we release our dataset」の Red Teaming）、「Benchmarking Graph Neural Networks」のように名前のない「Benchmarking …」、題名に何も出ない新しいデータセット論文。拾うには「要旨の最初の 2 文で名前のないデータセットを出し、手法を出さない」などの規則と評価セットが要る
+- **止め方**: `PAPERPILOT_EXCLUDE_DATASET_PAPERS=off`（`buildThemeLineage` の `excludeDatasetPapers: false`）
+- **テスト**: `datasetPapersR276.test.ts`（公開 15 テーマ 741 ノードの題名と関係する要旨の固定値で、テーマごとの除外の集合を完全一致で固定。監査済み 4 テーマは公開ファイルそのもので 0 本。正例・反例 35 件、要旨・OpenAlex type・keep リスト・seed・環境変数、exit 4 の数え方）、`datasetPapersBuildR276.test.ts`（偽の取得で `buildThemeLineage` を回し、除外・ログ・meta・切ったときに残ること、データセット論文が無いビルドは on/off でバイト一致）
+- **公開データ**: このマージでは変わらない。各テーマを作り直したときに効く（監査済み 4 テーマは作り直しても変わらない）
+
+#### Semantic Segmentation に定番の手法論文（FCN・U-Net・DeepLab・PSPNet・SegFormer・Mask2Former）が無い理由（調査のみ、方針は変えない）
+
+- **引用数の上限が主因**: 参考文献・引用する論文は「seed の最大引用数 × 2」を超えると落ちる（`seedFilters.ts::filterOffTopicRefs`、R2-37 以前からの off-topic 対策）。seed の最大は CCNet の 3,797 なので上限は約 7,594。OpenAlex の値は FCN 45,265、U-Net 118,871、DeepLab 25,569、PSPNet 18,380、DeepLabv3+ 24,787、SegFormer 12,291 で、すべて上限の上。S2 の `methodology` intent があれば残るが、このビルドは OpenAlex が主の取得（s2 expansion 0）なので intent が付かない。`lineage_ceiling_exempt.json` にも分野の項目が無い
+- **since-year 2018 は seed の検索だけ**に効く（参考文献には効かない。2014〜2017 年の参考文献 11 本が入っている）。ただし 2015〜2017 年の FCN・U-Net・DeepLab・PSPNet は seed になれない。survey の参考文献から定番の論文を seed にする仕組み（R2-17）は、検索結果の survey 2 本が上位 20 の外（#22・#24）だったので 0 本だった
+- **Mask2Former**（6,331）は上限の下だが、深さ 1 では seed を引用する論文を seed ごとに 4 本しか取らず、題名が「Universal Image Segmentation」でテーマの語を含まないので、後の論文として入る条件（題名がテーマについて）も満たしにくい。前身の MaskFormer（Per-Pixel Classification is Not All You Need …）は入っている
+- 直すなら（オーナー判断が要る）: 分野の定番を `lineage_ceiling_exempt.json` に足す（#557 と同じやり方）、または深さ 2 の作り直し。どちらもこの変更には含めない
