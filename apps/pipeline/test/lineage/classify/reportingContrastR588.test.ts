@@ -5,7 +5,9 @@
  * from those in [9]”) compares how results are reported, not the method. It
  * must not be a strong `contrasts` (BlackMamba ← Mamba). The five published
  * method contrasts that also say “differ(s) / different from” stay strong
- * (design 41 R2-73c).
+ * (design 41 R2-73c). The rule is kept narrow (Opus review of #664): method
+ * contrasts about scores, metrics, how something is computed, or a bare
+ * “evaluation setup” are pinned below as must-stay-strong.
  */
 import { describe, expect, it } from "vitest";
 import { classifyS2Pair, v1RelationFor } from "../../../src/lineage/classify/apiRelations.js";
@@ -36,6 +38,11 @@ const SIMCSE: Paper = {
   title: "SimCSE: Simple Contrastive Learning of Sentence Embeddings",
   year: 2021,
   authors: ["Tianyu Gao", "Xingcheng Yao", "Danqi Chen"],
+};
+const FLASH: Paper = {
+  title: "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+  year: 2022,
+  authors: ["Tri Dao", "Daniel Y. Fu", "Stefano Ermon"],
 };
 const PCL: Paper = {
   title: "Prototypical Contrastive Learning of Unsupervised Representations",
@@ -158,5 +165,20 @@ describe("#588: published method contrasts with “differ(s) / different from”
         ],
       ),
     ).toBe("baseline_only");
+  });
+});
+
+describe("#588: method contrasts the old, broader reporting rule over-captured stay strong", () => {
+  const SYNTHETIC = "Some Efficient Attention Paper";
+  it.each([
+    "Our method differs from FlashAttention [9] in how the scores are computed: we use sparse attention scores.",
+    "Our model differs from [9] in how scores are computed and normalized.",
+    "Our approach differs from [9] in how the results are computed: we recompute the softmax in the backward pass.",
+    "Our attention scores differ from those in [9] in that we normalize them per block.",
+    "Our learned metric differs from those in [9] because it is trained end to end.",
+    "Our ranking scores differ from the ones in [9] since we learn them from user feedback.",
+    "Our method differs from [9] in the evaluation setup, using a novel IO-aware algorithm.",
+  ])("%s", (sentence) => {
+    expect(relationOf(FLASH, SYNTHETIC, [sentence])).toBe("contrasts");
   });
 });

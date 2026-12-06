@@ -8,7 +8,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ### Fixed — 評価結果の報告の仕方の違い（「evaluation results … differ from those in [9]」）を対比の強い関係にしない（#663、#588 D8:A）
 
-- 「評価結果の数値が引用先の報告と違う」「結果の報告の仕方・評価の手順が違う」と述べる文は、手がかり（differ from など）があっても強い関係（contrasts）にせず、対象のない比較にする（強い関係を減らす向きだけ）。State Space Models の BlackMamba ← Mamba の誤りの型。
+- 「評価結果の数値（results / numbers / accuracy）が引用先で報告されたもの（those reported in / those in [n]）と違う」「結果が報告・評価・測定される仕方が違う」「評価・報告の手順のせいで違う」と述べる文は、手がかり（differ from など）があっても強い関係（contrasts）にせず、対象のない比較にする（強い関係を減らす向きだけ）。State Space Models の BlackMamba ← Mamba の誤りの型。scores / metrics の違い、計算の仕方（computed）の違い、「評価の設定が違う」だけの文は手法の対比として強い関係のまま（7 文をテストで固定）。
 - 公開中の強い関係 132 本の再生で変わるのは BlackMamba ← Mamba の 1 本だけ（contrasts → baseline_only）。監査済み 4 テーマは同一、「differ(s) / different from」を含む手法の対比 5 本も変わらない。金データに 3 本（誤り 1・正しい例 2）を追加し、精度は 65/70 = 0.929。公開データはこの変更では変わらない。
 
 ### Added — 人が読んで判定した「隣接分野」の印をカードに出す・話題外の指標を置き換える（#594 D9:A）

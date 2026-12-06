@@ -839,13 +839,18 @@ const VISUAL_CONTRAST =
   /\b(?:unlike|in\s+contrast\s+to|as\s+opposed\s+to|different\s+from)\b[^.;]{0,80}?\bvisuali[sz](?:e|es|ed|ing|ations?)\b/i;
 /** #588 (D8:A, R2-73c): the difference is in how evaluation results are
  * REPORTED (“We use the non-normalized HellaSwag evaluation results …, which
- * differs from those in [9]”; “differ from X in how results are reported /
- * in the evaluation protocol”): a comparison of setups, not of the method.
- * (a) results / scores / numbers … differ from those / the ones (reported) in;
- * (b) differ from X in how results … are reported / computed, or in the
- * evaluation / reporting protocol. */
+ * differs from those in [9]”): a comparison of reported numbers, not of the
+ * method. Kept narrow so method contrasts about scores, metrics or how
+ * something is computed stay strong (Opus review of #664):
+ * (a) a RESULT / NUMBER noun (results, numbers, accuracy, values — never bare
+ *     scores or metrics) … differ(s) / different from those / the ones / the
+ *     results (numbers, values) REPORTED in|by, or in [n];
+ * (b) differ(s) / different from X in how (the) results / numbers are
+ *     reported / evaluated / measured (not computed / calculated), or
+ *     because of / due to the evaluation / reporting protocol / convention
+ *     (not a bare “in the evaluation setup”). */
 const REPORTING_CONTRAST =
-  /\b(?:results?|scores?|numbers?|accurac(?:y|ies)|metrics?|evaluations?)\b[^.;]{0,60}?\b(?:differs?|different)\s+from\s+(?:those|the\s+ones|the\s+(?:results?|scores?|numbers?|values?))\s+(?:reported\s+)?in\b|\b(?:differs?|different)\s+from\b[^.;]{0,80}?\b(?:in\s+how\s+(?:the\s+)?(?:results?|scores?|numbers?|metrics?)\s+(?:are|were|is|was)\s+(?:reported|computed|calculated|measured|evaluated)|(?:because\s+of|due\s+to|in)\s+(?:the|its|their|our)\s+(?:evaluation|reporting)\s+(?:protocols?|set-?ups?|conventions?))\b/i;
+  /\b(?:results?|numbers?|accurac(?:y|ies)|values?)\b[^.;]{0,60}?\b(?:differs?|different)\s+from\s+(?:those|the\s+ones|the\s+(?:results?|numbers?|values?))\s+(?:reported\s+(?:in|by)\b|in\s*\[\d)|\b(?:differs?|different)\s+from\b[^.;]{0,80}?\b(?:in\s+how\s+(?:the\s+)?(?:results?|numbers?)\s+(?:are|were|is|was)\s+(?:reported|measured|evaluated)\b|(?:because\s+of|due\s+to)\s+(?:the|its|their|our)\s+(?:evaluation|reporting)\s+(?:protocols?|conventions?)\b)/i;
 /** #588 type 4: the main clause adopts something the cited paper introduced
  * (“our Omni Mamba leverages the selection mechanism introduced in Mamba”). */
 const ADOPTED_FROM =
