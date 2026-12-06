@@ -459,6 +459,45 @@ export interface ExpansionGateInput {
   publishedPath: string;
   newNodes?: readonly unknown[] | null;
   newEdges?: readonly unknown[] | null;
+  /** R2-76: a published node the build removes ON PURPOSE (a dataset /
+   * benchmark paper, `theme/datasetPapers.ts`) — judged on the published
+   * node itself, so the answer does not depend on what this (incomplete)
+   * build fetched. Such nodes, their edges, and non-focus nodes whose
+   * every published edge touches one are not counted as lost. */
+  isIntentionalExclusion?: ((publishedNode: unknown) => boolean) | null;
+}
+
+/** R2-76: published ids / edge keys a build drops on purpose (see
+ * {@link ExpansionGateInput.isIntentionalExclusion}). */
+export function intentionalLosses(
+  publishedNodes: readonly unknown[],
+  publishedEdges: readonly unknown[],
+  isIntentionalExclusion: (publishedNode: unknown) => boolean,
+): { nodes: Set<string>; orphaned: Set<string>; edges: Set<string> } {
+  const excluded = new Set<string>();
+  for (const n of publishedNodes) {
+    const id = nodeId(n);
+    if (id !== null && !focusIds([n]).has(id) && isIntentionalExclusion(n)) excluded.add(id);
+  }
+  const edges = new Set<string>();
+  const survivingDegree = new Map<string, number>();
+  for (const key of edgeKeys(publishedEdges)) {
+    const [src, dst] = key.split("\u0000") as [string, string];
+    if (excluded.has(src) || excluded.has(dst)) {
+      edges.add(key);
+      continue;
+    }
+    survivingDegree.set(src, (survivingDegree.get(src) ?? 0) + 1);
+    survivingDegree.set(dst, (survivingDegree.get(dst) ?? 0) + 1);
+  }
+  const orphaned = new Set<string>();
+  if (excluded.size > 0) {
+    const focus = focusIds(publishedNodes);
+    for (const id of nodeIds(publishedNodes)) {
+      if (!excluded.has(id) && !focus.has(id) && !survivingDegree.has(id)) orphaned.add(id);
+    }
+  }
+  return { nodes: excluded, orphaned, edges };
 }
 
 /** Return a reason to refuse publication, or `null` to allow it.
@@ -470,7 +509,14 @@ export interface ExpansionGateInput {
  */
 export function expansionGateBlocks(
   completeness: BuildCompleteness,
-  { newNodeCount, newEdgeCount, publishedPath, newNodes, newEdges }: ExpansionGateInput,
+  {
+    newNodeCount,
+    newEdgeCount,
+    publishedPath,
+    newNodes,
+    newEdges,
+    isIntentionalExclusion,
+  }: ExpansionGateInput,
 ): string | null {
   if (completeness.complete) {
     return null;
@@ -495,7 +541,20 @@ export function expansionGateBlocks(
     // first build is better than none.
     return null;
   }
-  const [prevNodes, prevEdges] = [graph[0].length, graph[1].length];
+  // R2-76: what the build removes on purpose is not an upstream loss.
+  const intended = isIntentionalExclusion
+    ? intentionalLosses(graph[0], graph[1], isIntentionalExclusion)
+    : null;
+  const intendedNodes = new Set([...(intended?.nodes ?? []), ...(intended?.orphaned ?? [])]);
+  const intendedNote =
+    intendedNodes.size > 0
+      ? ` (not counted: ${intended!.nodes.size} dataset/benchmark paper(s) excluded on purpose, ` +
+        `${intended!.orphaned.size} node(s) linked only to them)`
+      : "";
+  const [prevNodes, prevEdges] = [
+    graph[0].length - intendedNodes.size,
+    graph[1].length - (intended?.edges.size ?? 0),
+  ];
   if (newNodes != null && newEdges != null) {
     // Totals alone let a known-incomplete build trade content for
     // content: one surviving seed can expand into as many nodes as five
@@ -504,8 +563,17 @@ export function expansionGateBlocks(
     // Everything already published must survive.
     const checks: [string, Set<string>][] = [
       ["focus paper(s)", setDifference(focusIds(graph[0]), focusIds(newNodes))],
-      ["node(s)", setDifference(nodeIds(graph[0]), nodeIds(newNodes))],
-      ["edge(s)", setDifference(edgeKeys(graph[1]), edgeKeys(newEdges))],
+      [
+        "node(s)",
+        setDifference(setDifference(nodeIds(graph[0]), intendedNodes), nodeIds(newNodes)),
+      ],
+      [
+        "edge(s)",
+        setDifference(
+          setDifference(edgeKeys(graph[1]), intended?.edges ?? new Set()),
+          edgeKeys(newEdges),
+        ),
+      ],
     ];
     for (const [kind, missing] of checks) {
       if (missing.size > 0) {
@@ -516,7 +584,7 @@ export function expansionGateBlocks(
             ? ""
             : mergedIdBreakdown(graph[0], graph[1], newNodes, newEdges, missing);
         return (
-          `${lost} and ${dropped(kind, missing)}${merged}. Refusing to replace ` +
+          `${lost} and ${dropped(kind, missing)}${merged}${intendedNote}. Refusing to replace ` +
           "published content on a known-incomplete fetch; re-run when the " +
           "upstream recovers, or pass --allow-incomplete."
         );
@@ -526,7 +594,7 @@ export function expansionGateBlocks(
   if (newNodeCount < prevNodes || newEdgeCount < prevEdges) {
     return (
       `${lost} and the result has ${newNodeCount} node(s)/${newEdgeCount} ` +
-      `edge(s) against the published ${prevNodes}/${prevEdges}. Refusing ` +
+      `edge(s) against the published ${prevNodes}/${prevEdges}${intendedNote}. Refusing ` +
       "to replace a larger artifact with a smaller one produced by a " +
       "known-incomplete fetch; re-run when the upstream recovers, or pass " +
       "--allow-incomplete."
