@@ -1126,6 +1126,15 @@ R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・
 
 gzip の見積もりは型の辺の引用文をそのまま写しているので、実物より少し小さめに出る。生で 453 KB は公開中の最大（Neural Radiance Fields 911 KB）の半分で、大きさの検査は無い。
 
+**#677 の 2 回目のレビュー（Opus、PASSED）を受けた追補**:
+
+1. **データセット論文の判定を R2-76 にそろえた**（#683）: `isDatasetCandidate` = `looksLikeDataset(p)` または `datasetPaperReason({title, short_abstract: abstract, publicationType})` が理由を返す。R2-77 の局所の一覧（9 題名）と挑戦の題名の正規表現は消した。9 題名すべて（COCO、COCO-Stuff、PASCAL VOC Challenge と Retrospective、ILSVRC、ImageNet database、Playing for Data、PASCAL-Context、CIFAR）が R2-76 の規則で外れること、FCN・DeepLab v3・AlexNet（R2-76 の残す一覧）が外れないことをテストで固定した。`looksLikeDataset` は残す: 「Scene Parsing through ADE20K Dataset」は R2-76 では題名だけでは外れず（要旨があれば要旨で外れる）、要旨の無い記録でも古典としては入れないため。
+2. **古典の交差パスでは arXiv HTML を読まない**: 冷えた初回の生成を短く保つため（オーナーの目標）、足した古典を引用側とする 2 回目の交差パスでは、S2 の文脈を渡すときに arXiv HTML の出所を外す（`S2RelationContext.arxivHtml = null` の写し。R2-20 の後回しの組は元の文脈に戻す）。SS ではこの 43 組は S2 の文脈で判定されるか、文脈が無ければ「参照だけ」（baseline_only）・引用のみのままになる。**このため古典自身の参照の辺は、ほかの辺より「引用のみ」（cited_only）になりやすい**。系譜のノード → 古典の組（SS 103 組）は今までどおり arXiv HTML を読む。追加の通信のログに arXiv HTML の取得数を足した: `… (extra requests: ~U reference list(s) of L not cached, F failed, P pair(s) classified, H arXiv HTML page(s) fetched; none for pairs a classic cites)`。U は近似（同じ実行の先読み・先のパスで読んだリストも数える）なので `~` を付けた。古典が入らないときは何も変わらない（成果物と通信のバイト一致のテストはそのまま）。
+3. **しきい値は公開される系譜で数える**: R2-76 は古典を足した後でデータセット論文のノードを外す。外されるノード（種は除く、`datasetExclusions` と同じ判定）は、古典を引用するノードとしても、25% の分母としても数えない（`AddInfluentialClassicsOptions.datasetNodeIds`、`bfs.ts::tallyWithoutCiters`）。データセット論文のノードが無い系譜では何も変わらない。
+4. **#676（S2 の先読み）とのマージ**: `build.ts` の交差パスと古典のパスは続けて並んでいるので、#676 の `closeReadAhead` の try/finally は `addCrossNodeEdges` と `addInfluentialClassics` の 2 つを包むように広げればよい（古典の交差パスも S2 の照会をする）。
+
+**再生（上と同じ、上限 100、本番の `addInfluentialClassics`）**: 足される論文は同じ（SS 6 本、監査済み 4 テーマを含む他 14 テーマ 0 本）。SS では公開中の系譜の 5 ノード（ADE20K・SYNTHIA・COCO-Stuff・Playing for Data・PASCAL-Context）が数から外れ、分母 34 → 29（必要 9 → 8）、参照数は FCN 28 → 24、DeepLab v2 24 → 23、Dilated Conv 17 → 16（他は同じ）、系譜 → 古典の辺は 79 → 72（減った 7 本はどのみち R2-76 で消える辺）。しきい値の 1 本手前に AlexNet（7/8）が出る（R2-76 では残す手法の論文。これまでの再生ではゲートで落ちていた）。外す数を数えない再生（`DS=off`）は前回と同じ数。
+
 ### R2-78 引用の働き（`citation.function`）の精度を手で測る（#673、#592 の続き）
 
 R2-74 で辺に付いた引用の働きを Web の線の描き分けに使う前に、働きごとの精度を測った。方針（承認済み）: 測った精度が 0.85 以上の働きはそのまま出す、0.65〜0.85 は控えめに出す（弱い言い方・破線）、0.65 未満は出さない（今の灰色の「引用」のまま）。この項目は測定だけで、表示は変えない。
