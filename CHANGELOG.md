@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 引用の働き（citation.function）の正解ラベル集と働きごとの精度（#673、#592）
+
+- 公開中の 4 テーマ（citation 付き）から、引用文のある辺を働きごとに最大 30 本（少ない働きは全部）、計 201 本を決まった順で選び、引用文と題名を読んで正しい・誤り・不明を付けた（`apps/pipeline/test/lineage/theme/fixtures/citation-function-gold-v1.json`）。判定基準は設計 41 R2-78。
+- 精度（不明は正しくない側）: 概説で紹介（surveyed）30/30 = 1.00、手法を発展（builds_on）19/20 = 0.95、違いを指摘（contrasts）14/15 = 0.93、比較（compares）20/30 = 0.67、設定にならう（follows_setup）18/30 = 0.60、言及（mentions）17/30 = 0.57、利用（uses_resource）16/30 = 0.53、S2 の result 4/16 = 0.25。推奨: 0.85 以上の 3 つは出す、compares は控えめ（破線・「推定」）、他は出さない（今の「引用」のまま）。
+- テスト `citationFunctionGold.test.ts` が、この件数と、引用文を build と同じ規則の道で再生したときの働きと精度を固定する。規則を変えて判定済みの辺の働きが動くと失敗する。表示・公開データ・関係・強い関係の数は変わらない。
+
 ### Fixed — 評価結果の報告の仕方の違い（「evaluation results … differ from those in [9]」）を対比の強い関係にしない（#663、#588 D8:A）
 
 - 「評価結果の数値（results / numbers / accuracy）が引用先で報告されたもの（those reported in / those in [n]）と違う」「結果が報告・評価・測定される仕方が違う」「評価・報告の手順のせいで違う」と述べる文は、手がかり（differ from など）があっても強い関係（contrasts）にせず、対象のない比較にする（強い関係を減らす向きだけ）。State Space Models の BlackMamba ← Mamba の誤りの型。scores / metrics の違い、計算の仕方（computed）の違い、「評価の設定が違う」だけの文は手法の対比として強い関係のまま（7 文をテストで固定）。
