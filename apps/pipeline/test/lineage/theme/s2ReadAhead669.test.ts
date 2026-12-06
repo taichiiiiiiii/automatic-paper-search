@@ -13,8 +13,12 @@
  *     never looked up, a record whose ids differ at lookup time, and a
  *     small buffer. The only extra network requests are the counted
  *     `wasted_requests`.
- *  3. The build: `buildThemeLineage` writes a byte-identical lineage and
- *     caches and finishes earlier on a fake clock.
+ *  3. The build: `buildThemeLineage` writes a byte-identical lineage,
+ *     caches and warnings and finishes earlier on a fake clock.
+ *  Also (PR #676 review): requests / 429s of unused read-ahead answers are
+ *  counted (`wasted_requests`, `read_ahead_429`) even when a job stops
+ *  mid-retry, close ends a read-ahead backoff sleep (unref'd timer), the
+ *  two start guards hold, and `onDemandWait` skips a started prefetch.
  *
  * No network: every fetch is injected; time is vitest's fake clock.
  */
@@ -23,6 +27,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HttpResponseLike } from "../../../src/collect/http/requestWithRetry.js";
+import { ArxivHtmlContextSource } from "../../../src/lineage/theme/arxivHtmlSource.js";
+import { ArxivPacer } from "../../../src/lineage/theme/arxivPacer.js";
 import { type BuildThemeLineageDeps, buildThemeLineage } from "../../../src/lineage/theme/build.js";
 import {
   type PairLookup,
@@ -349,6 +355,11 @@ interface SourceRun {
   urls: string[];
   readAhead: string | null;
   wastedRequests: number;
+  /** 429 answers to read-ahead requests never used (`read_ahead_429`). */
+  wasted429: number;
+  /** 429 answers the fake S2 sent in all. */
+  sent429: number;
+  t429Line: string;
   elapsedMs: number;
 }
 
@@ -366,19 +377,27 @@ async function runSource(opts: {
 }): Promise<SourceRun> {
   const w = world(opts.variant);
   const answer = fakeS2(w);
+  // The walk's own waits come from this stream; S2 latencies depend on
+  // (URL, attempt) only, so extra read-ahead requests shift neither.
   const rnd = lcg(opts.seed);
+  const tries = new Map<string, number>();
   const log = sendLog();
   const urls: string[] = [];
   const warns: string[] = [];
+  let sent429 = 0;
   const cachePath = join(tmp("s2ra-"), "s2_references.json");
   const { value, elapsedMs } = await onFakeClock(async () => {
     const src = new S2CitationSource(cachePath, {
       fetchImpl: async (url) => {
         urls.push(url);
+        const k = (tries.get(url) ?? 0) + 1;
+        tries.set(url, k);
         log.begin();
-        await fakeSleep(200 + Math.floor(rnd() * (opts.slow ? 4_800 : 1_800)));
+        await fakeSleep(200 + (hash(`${opts.seed}|${url}|${k}`) % (opts.slow ? 4_800 : 1_800)));
         log.end();
-        return answer(url);
+        const resp = answer(url);
+        if (resp.status === 429) sent429 += 1;
+        return resp;
       },
       sleep: fakeSleep,
       now: () => new Date("2026-12-01T00:00:00Z"),
@@ -438,6 +457,8 @@ async function runSource(opts: {
       },
       readAhead: src.readAheadSummary(),
       wastedRequests: src.readAheadStats.wastedRequests,
+      wasted429: src.readAheadStats.wasted429,
+      t429Line: src.rateLimitTelemetryLine(),
     };
   });
   log.assertPolite();
@@ -446,6 +467,7 @@ async function runSource(opts: {
     cache: existsSync(cachePath) ? readFileSync(cachePath, "utf8") : "",
     warns,
     urls,
+    sent429,
     elapsedMs,
   };
 }
@@ -500,9 +522,16 @@ describe("S2CitationSource read-ahead (#669): same answers, cache, counters", ()
         expect(on.stats).toEqual(off.stats);
         expect(on.warns).toEqual(off.warns);
         expectSameRequestsPlusWasted(on, off);
+        // Every 429 S2 sent is either the walk's (`429=`, as in the serial
+        // run) or an unused read-ahead request's (`read_ahead_429`).
+        expect(off.sent429).toBe(off.stats.rateLimited);
+        expect(on.sent429).toBe((on.stats.rateLimited as number) + on.wasted429);
+        expect(on.t429Line).toMatch(new RegExp(` read_ahead_429=${on.wasted429}$`));
+        expect(off.t429Line).not.toMatch(/read_ahead_429/);
         expect(on.readAhead).toMatch(/^s2 read-ahead: queued=\d+ used=[1-9]/);
         if (c.variant === "base" && c.plan === "all") {
           expect(on.wastedRequests).toBe(0);
+          expect(on.wasted429).toBe(0);
           expect(on.elapsedMs).toBeLessThan(off.elapsedMs);
         }
         if (c.plan === "extra-and-mismatch" || c.variant === "breaker-early") {
@@ -523,6 +552,186 @@ describe("S2CitationSource read-ahead (#669): same answers, cache, counters", ()
     expect(s2ReadAheadEnabled({})).toBe(true);
     expect(s2ReadAheadEnabled({ PAPERPILOT_S2_READAHEAD: "off" })).toBe(false);
     expect(s2ReadAheadEnabled({ PAPERPILOT_S2_READAHEAD: "0" })).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2b. review of PR #676: guards, aborted jobs, the abortable backoff sleep
+// ---------------------------------------------------------------------------
+
+/** Settle pending promise callbacks (no timers). */
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+}
+
+describe("S2CitationSource read-ahead guards and aborts (#669, PR #676 review)", () => {
+  /** S2 that answers 429 forever for the ids in `throttled`, else one
+   * reference list. Records every URL. */
+  function source(throttled: Set<string>, urls: string[]) {
+    return new S2CitationSource(null, {
+      fetchImpl: async (url) => {
+        urls.push(url);
+        const id = /\/paper\/ARXIV:([\d.]+)\//.exec(url)?.[1] ?? "";
+        return throttled.has(id)
+          ? jsonResp(429, {})
+          : jsonResp(200, { data: [ref(X1, ["We build on gate networks [1]."])] });
+      },
+      sleep: fakeSleep,
+      now: () => new Date("2026-12-01T00:00:00Z"),
+      monotonicNow: () => Date.now(),
+      apiKey: "k",
+    });
+  }
+  const sentFor = (urls: string[], id: string) => urls.filter((u) => u.includes(id)).length;
+
+  it("an aborted job's sends count as wasted_requests and its 429s as read_ahead_429", async () => {
+    const urls: string[] = [];
+    let timersAfterClose = -1;
+    const { value: src } = await onFakeClock(async () => {
+      const src = source(new Set(["2101.00001"]), urls);
+      src.startReadAhead();
+      src.readAhead([citing(1, { arxiv_id: "2101.00001" })]);
+      src.noteWalkIdle(600_000);
+      // Keyed 429 backoff 1, 2, 4, 8 s: the 5th send is at ~15 s, then an
+      // 8 s backoff sleep.
+      while (urls.length < 5) await fakeSleep(100);
+      await fakeSleep(1_000);
+      expect(urls).toHaveLength(5);
+      src.closeReadAhead(); // mid-retry, while the job sleeps out its backoff
+      await flushMicrotasks();
+      timersAfterClose = vi.getTimerCount();
+      await fakeSleep(60_000);
+      return src;
+    });
+    // Close ended the backoff sleep at once: no timer left behind.
+    expect(timersAfterClose).toBe(0);
+    expect(urls).toHaveLength(5);
+    expect(src.readAheadStats).toMatchObject({
+      aborted: 1,
+      requests: 5,
+      wastedRequests: 5,
+      wasted429: 5,
+      used: 0,
+    });
+    // The walk's counters (and so the serial run's) saw none of it.
+    expect(src.stats.requests).toBe(0);
+    expect(src.stats.rateLimited).toBe(0);
+    expect(src.readAheadSummary()).toMatch(/ requests=5 wasted_requests=5 read_ahead_429=5$/);
+    expect(src.rateLimitTelemetryLine()).toMatch(/^s2 429 telemetry: count=0 .* read_ahead_429=5$/);
+    expect(src.timeLine()).toMatch(
+      /^s2 time: requests=0 pace_wait_s=0\.0 backoff_429_s=0\.0 .* read_ahead_s=\d+\.\d$/,
+    );
+  });
+
+  it("a read-ahead backoff sleep is unref'd and cleared by close (never keeps the process alive)", async () => {
+    // Real timers: a Retry-After of 100 s puts the job into a 100 s sleep.
+    const setSpy = vi.spyOn(globalThis, "setTimeout");
+    const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+    try {
+      const urls: string[] = [];
+      const src = new S2CitationSource(null, {
+        fetchImpl: async (url) => {
+          urls.push(url);
+          return jsonResp(429, {}, { "retry-after": "100" });
+        },
+        sleep: async () => {},
+        apiKey: "k",
+      });
+      src.startReadAhead();
+      src.readAhead([citing(1, { arxiv_id: "2101.00001" })]);
+      src.noteWalkIdle(600_000);
+      for (let i = 0; i < 50 && urls.length === 0; i++) await new Promise((r) => setImmediate(r));
+      await flushMicrotasks();
+      expect(urls).toHaveLength(1);
+      const idx = setSpy.mock.calls.findIndex((c) => c[1] === 100_000);
+      expect(idx).toBeGreaterThanOrEqual(0);
+      const timer = setSpy.mock.results[idx]?.value as NodeJS.Timeout;
+      expect(timer.hasRef()).toBe(false);
+      src.closeReadAhead();
+      await flushMicrotasks();
+      expect(clearSpy).toHaveBeenCalledWith(timer);
+      expect(src.readAheadStats).toMatchObject({ aborted: 1, requests: 1, wastedRequests: 1 });
+      expect(urls).toHaveLength(1);
+    } finally {
+      setSpy.mockRestore();
+      clearSpy.mockRestore();
+    }
+  });
+
+  it("starts no job while the walk's last request gave up (consecutive give-ups > 0)", async () => {
+    const urls: string[] = [];
+    await onFakeClock(async () => {
+      const src = source(new Set(["2101.00001"]), urls);
+      src.startReadAhead();
+      // The walk gives up on c1 (12 x 429): one consecutive give-up.
+      const r = await src.lookup(citing(1, { arxiv_id: "2101.00001" }), X1);
+      expect(r).toEqual({ kind: "no_s2_data", reason: "fetch-failed" });
+      src.readAhead([citing(2, { arxiv_id: "2101.00002" })]);
+      src.noteWalkIdle(60_000);
+      await fakeSleep(30_000);
+      expect(sentFor(urls, "2101.00002")).toBe(0); // S2 is failing: wait
+      // A walk answer resets the count; the read-ahead may go again.
+      await src.lookup(citing(3, { arxiv_id: "2101.00003" }), X1);
+      src.noteWalkIdle(60_000);
+      await fakeSleep(30_000);
+      expect(sentFor(urls, "2101.00002")).toBe(1);
+      src.closeReadAhead();
+    });
+  });
+
+  it("starts no job while its own give-up waits to be taken by the walk", async () => {
+    const urls: string[] = [];
+    await onFakeClock(async () => {
+      const src = source(new Set(["2101.00001"]), urls);
+      src.startReadAhead();
+      src.readAhead([citing(1, { arxiv_id: "2101.00001" }), citing(2, { arxiv_id: "2101.00002" })]);
+      src.noteWalkIdle(600_000);
+      await fakeSleep(300_000); // the c1 job gives up after 12 sends (~80 s)
+      expect(sentFor(urls, "2101.00001")).toBe(12);
+      expect(src.readAheadStats.requests).toBe(12);
+      // Its give-up is only recorded (the walk's count is still 0), yet
+      // the read-ahead must not go on to c2.
+      expect(sentFor(urls, "2101.00002")).toBe(0);
+      // The walk takes the give-up: same answer, no new request.
+      const r = await src.lookup(citing(1, { arxiv_id: "2101.00001" }), X1);
+      expect(r).toEqual({ kind: "no_s2_data", reason: "fetch-failed" });
+      expect(sentFor(urls, "2101.00001")).toBe(12);
+      expect(src.stats.citingFailed).toBe(1);
+      src.closeReadAhead();
+    });
+  });
+});
+
+describe("ArxivHtmlContextSource onDemandWait (#669, PR #676 review)", () => {
+  it("announces the pacer wait only when the page's seed prefetch has not started", async () => {
+    const waits: Array<[string, number]> = [];
+    await onFakeClock(async () => {
+      const pacer = new ArxivPacer({ sleep: fakeSleep, clock: () => Date.now(), delayMs: 15_000 });
+      let current = "";
+      const src = new ArxivHtmlContextSource(null, {
+        fetchText: async () => {
+          await fakeSleep(5_000);
+          return { status: 404, text: async () => "" };
+        },
+        sleep: fakeSleep,
+        pacer,
+        onDemandWait: (ms) => waits.push([current, ms]),
+      });
+      src.prefetch(["2101.00001", "2101.00002"]);
+      await fakeSleep(1_000);
+      // 00001's prefetch is in flight: the walk waits for that response
+      // (4 s), not for the pacer's next slot (14 s) — no window announced.
+      current = "2101.00001";
+      await src.contexts("2101.00001", { paperId: "x:1", title: "One" });
+      // 00002's prefetch is still queued behind the pacer: announced.
+      current = "2101.00002";
+      await src.contexts("2101.00002", { paperId: "x:1", title: "One" });
+      // No ticket at all: announced.
+      current = "2101.00003";
+      await src.contexts("2101.00003", { paperId: "x:1", title: "One" });
+    });
+    expect(waits.map(([id]) => id)).toEqual(["2101.00002", "2101.00003"]);
+    for (const [, ms] of waits) expect(ms).toBeGreaterThan(0);
   });
 });
 
@@ -581,6 +790,10 @@ interface BuildRun {
   s2Summary: string;
   t429: string;
   readAhead: string | undefined;
+  warnings: string[];
+  /** Sends / 429 answers the citation source's URLs got from the fake S2. */
+  sends: number;
+  sent429: number;
   elapsedMs: number;
 }
 
@@ -590,13 +803,18 @@ async function runBuild(readAhead: boolean, latencySeed: number): Promise<BuildR
   const infos: string[] = [];
   const attempts = new Map<string, number>();
   const log = sendLog();
+  let sends = 0;
+  let sent429 = 0;
   const { value, elapsedMs } = await onFakeClock(async () => {
     const deps: BuildThemeLineageDeps = {
       fetchImpl: async (url) => {
         const citationSource = url.includes("fields=contexts");
         const k = (attempts.get(url) ?? 0) + 1;
         attempts.set(url, k);
-        if (citationSource) log.begin();
+        if (citationSource) {
+          sends += 1;
+          log.begin();
+        }
         // Latency by (URL, attempt), not by call order: both runs see the
         // same latency for the same request.
         await fakeSleep(300 + (hash(`${latencySeed}|${url}|${k}`) % 1_500));
@@ -607,6 +825,7 @@ async function runBuild(readAhead: boolean, latencySeed: number): Promise<BuildR
           // The citation source's list: a deterministic 429 streak per URL
           // (0-4 answers: up to 1+2+4+8 s of keyed backoff).
           if (citationSource && k <= Number.parseInt(p.paperId.at(-1) as string, 16) % 5) {
+            sent429 += 1;
             return jsonResp(429, {});
           }
           return jsonResp(200, { data: referencesOf(p) });
@@ -662,8 +881,15 @@ async function runBuild(readAhead: boolean, latencySeed: number): Promise<BuildR
     s2Cache: readFileSync(join(cacheDir, "s2_references.json"), "utf8"),
     arxivCache: readFileSync(join(cacheDir, "arxiv_html_contexts.json"), "utf8"),
     s2Summary: infos.find((m) => m.startsWith("s2 citations summary")) ?? "",
-    t429: (infos.find((m) => m.startsWith("s2 429 telemetry")) ?? "").replace(/ gap_before.*/, ""),
+    // The walk's 429 fields (the gaps depend on the timing; the unused
+    // read-ahead 429s are a field of their own).
+    t429: (infos.find((m) => m.startsWith("s2 429 telemetry")) ?? "")
+      .replace(/ gap_before_429_ms_min\/median=\S+/, "")
+      .replace(/ read_ahead_429=\d+$/, ""),
     readAhead: infos.find((m) => m.startsWith("s2 read-ahead:")),
+    warnings: infos.filter((m) => m.startsWith("W ")).map((m) => m.replaceAll(docsRoot, "<docs>")),
+    sends,
+    sent429,
     elapsedMs,
   };
 }
@@ -684,6 +910,17 @@ describe("buildThemeLineage with the S2 read-ahead (#669)", () => {
       expect(on.arxivCache).toBe(off.arxivCache);
       expect(on.s2Summary).toBe(off.s2Summary);
       expect(on.t429).toBe(off.t429);
+      expect(on.warnings).toEqual(off.warnings);
+      expect(off.warnings.length).toBeGreaterThan(0);
+      // What S2 saw = the serial run's requests / 429s + the counted waste.
+      const field = (line: string | undefined, k: string) =>
+        Number(new RegExp(`${k}=(\\d+)`).exec(line ?? "")?.[1] ?? Number.NaN);
+      expect(off.sends).toBe(field(off.s2Summary, "requests"));
+      expect(off.sent429).toBe(field(off.s2Summary, "429"));
+      expect(on.sends).toBe(
+        field(on.s2Summary, "requests") + field(on.readAhead, "wasted_requests"),
+      );
+      expect(on.sent429).toBe(field(on.s2Summary, "429") + field(on.readAhead, "read_ahead_429"));
       if (process.env.RA_DEBUG) console.log(latencySeed, off.elapsedMs, on.elapsedMs, on.readAhead);
       expect(on.elapsedMs).toBeLessThan(off.elapsedMs);
     }

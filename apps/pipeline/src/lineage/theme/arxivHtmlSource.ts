@@ -472,8 +472,12 @@ export class ArxivHtmlContextSource {
       this.stats.budgetSkips += 1;
       return "budget";
     }
-    // #669: the walk now waits for arXiv (unless the page is already here).
-    if (this.deps.onDemandWait && this.prefetchedPages.get(id)?.state() !== "done") {
+    // #669: the walk now waits for the arXiv pacer's next slot — unless the
+    // seed prefetch of this page has already started (the walk then waits
+    // only for that response, so the pacer's slot would overstate the idle
+    // time and let the S2 read-ahead send while the walk is busy) or is done.
+    const ticket = this.prefetchedPages.get(id)?.state();
+    if (this.deps.onDemandWait && ticket !== "started" && ticket !== "done") {
       const idle = this.pacer.nextSlotInMs();
       if (idle > 0) this.deps.onDemandWait(idle);
     }

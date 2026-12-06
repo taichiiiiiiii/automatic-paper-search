@@ -478,6 +478,8 @@ interface S2Mode {
   readAhead: boolean;
   job?: ReadAheadJob;
   requests?: number;
+  /** 429 answers this read-ahead sequence got (for `read_ahead_429`). */
+  rateLimited?: number;
   gaveUp?: boolean;
 }
 const LIVE: S2Mode = { effect: (fx) => fx(), readAhead: false };
@@ -521,9 +523,14 @@ export interface S2ReadAheadStats {
   aborted: number;
   /** Queued, never started, dropped at close. */
   dropped: number;
-  /** Requests the read-ahead sent; `wastedRequests` of them were not used. */
+  /** Requests the read-ahead sent; `wastedRequests` of them were not used
+   * (never taken, dropped by the walk, or aborted mid-retry), so the
+   * network sees the serial run's requests plus exactly `wastedRequests`. */
   requests: number;
   wastedRequests: number;
+  /** 429 answers to those unused requests (`read_ahead_429`): S2's 429s =
+   * `stats.rateLimited` + this. */
+  wasted429: number;
 }
 
 /** #669: what `fetchCiting` reads from a citing paper. Two records with the
@@ -540,8 +547,11 @@ export function s2ReadAheadEnabled(env: Record<string, string | undefined> = pro
 
 /** #669: a read-ahead send must leave at least this much of a known idle
  * window of the walk (an arXiv pacer wait, a walk backoff sleep), so it is
- * answered before the walk's next S2 request and never pushes that
- * request's pacer slot back (the gap is 1.25 s). */
+ * usually answered before the walk's next S2 request and leaves that
+ * request's pacer slot (the gap is 1.25 s) where it was. Not a guarantee:
+ * when S2 answers the read-ahead more slowly than the margin, or the walk
+ * comes back before the announced window ends, the walk's next send waits
+ * for that one read-ahead request (one in flight at a time, then the gap). */
 export const S2_READ_AHEAD_MARGIN_MS = 2_000;
 
 /** Read-ahead results kept at most (bounds the requests a run can waste). */
@@ -563,13 +573,6 @@ export class S2CitationSource {
     retryAfterMaxS: null,
     gapsBefore429Ms: [],
   };
-  /** #668: time spent pacing, backing off and waiting for S2 (log only). */
-  readonly time: S2TimeTelemetry = {
-    paceWaitMs: 0,
-    backoff429Ms: 0,
-    backoffOtherMs: 0,
-    httpMs: 0,
-  };
   /** #669: every S2 send of this source holds this lane. */
   private readonly lane = new S2Lane();
   /** #669: the reference-list read-ahead (off until {@link startReadAhead}). */
@@ -582,6 +585,8 @@ export class S2CitationSource {
     giveUpPending: boolean;
     wake: (() => void) | null;
     maxBuffered: number;
+    /** Backoff sleeps of running jobs; close (or the breaker) ends them. */
+    sleepers: Set<() => void>;
   } | null = null;
   readonly readAheadStats: S2ReadAheadStats = {
     queued: 0,
@@ -592,10 +597,21 @@ export class S2CitationSource {
     dropped: 0,
     requests: 0,
     wastedRequests: 0,
+    wasted429: 0,
   };
   /** #669: the walk is known not to send to S2 before this (monotonic ms). */
   private walkIdleUntil = Number.NEGATIVE_INFINITY;
   private idleWaiters: Array<() => void> = [];
+  /** #668: time spent pacing, backing off and waiting for S2 (log only). */
+  readonly time: S2TimeTelemetry = {
+    paceWaitMs: 0,
+    backoff429Ms: 0,
+    backoffOtherMs: 0,
+    httpMs: 0,
+  };
+  /** #669: pacer waits, HTTP and backoff sleeps of the S2 read-ahead (ms),
+   * which runs beside the walk; kept out of {@link time} (`read_ahead_s`). */
+  readAheadTimeMs = 0;
   /** R2-69 circuit breaker state. */
   private consecutiveGiveUps = 0;
   private breakerOpenUntil: number | null = null;
@@ -932,8 +948,9 @@ export class S2CitationSource {
   /**
    * #669: the walk will not send an S2 request for the next `ms` (it waits
    * for an arXiv page behind the 15 s pacer, or sleeps out a backoff). The
-   * read-ahead sends only inside such windows, so it does not delay the
-   * walk.
+   * read-ahead sends only inside such windows (see
+   * {@link S2_READ_AHEAD_MARGIN_MS} for when it can still delay a walk
+   * request by one send).
    */
   noteWalkIdle(ms: number): void {
     if (this.ra === null || !(ms > 0)) return;
@@ -982,6 +999,7 @@ export class S2CitationSource {
       giveUpPending: false,
       wake: null,
       maxBuffered: opts.maxBuffered ?? S2_READ_AHEAD_MAX_BUFFERED,
+      sleepers: new Set(),
     };
   }
 
@@ -1033,13 +1051,49 @@ export class S2CitationSource {
         this.readAheadStats.dropped += 1;
       } else if (job.state === "done" && job.value) {
         this.readAheadStats.wasted += 1;
-        this.readAheadStats.wastedRequests += job.value.mode.requests ?? 0;
+        this.wasteReadAhead(job.value.mode);
       }
       // A running job stops before its next send and counts itself.
     }
     ra.jobs.clear();
     this.wakeIdleWaiters();
+    this.wakeReadAheadSleepers();
     this.kickReadAhead();
+  }
+
+  /** #669: requests / 429s of a read-ahead answer that will never be used. */
+  private wasteReadAhead(mode: S2Mode): void {
+    this.readAheadStats.wastedRequests += mode.requests ?? 0;
+    this.readAheadStats.wasted429 += mode.rateLimited ?? 0;
+  }
+
+  /** #669: end every read-ahead backoff sleep now (close, breaker open). */
+  private wakeReadAheadSleepers(): void {
+    const ra = this.ra;
+    if (ra === null) return;
+    for (const done of [...ra.sleepers]) done();
+  }
+
+  /**
+   * #669: a read-ahead backoff sleep that {@link closeReadAhead} (or the
+   * breaker opening) ends at once. Its own timer, cleared on wake-up and
+   * `unref`ed, so a job sleeping after close never keeps the process
+   * alive; the injected `sleep` (which cannot be cancelled) stays the
+   * walk's.
+   */
+  private readAheadSleep(ms: number): Promise<void> {
+    const ra = this.ra;
+    if (ra === null || this.readAheadMustAbort()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        ra.sleepers.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      (timer as { unref?: () => void }).unref?.();
+      ra.sleepers.add(done);
+    });
   }
 
   /** #669: one log line, `null` when the read-ahead never ran. */
@@ -1048,7 +1102,8 @@ export class S2CitationSource {
     const s = this.readAheadStats;
     return (
       `s2 read-ahead: queued=${s.queued} used=${s.used} wasted=${s.wasted} preempted=${s.preempted} ` +
-      `aborted=${s.aborted} dropped=${s.dropped} requests=${s.requests} wasted_requests=${s.wastedRequests}`
+      `aborted=${s.aborted} dropped=${s.dropped} requests=${s.requests} ` +
+      `wasted_requests=${s.wastedRequests} read_ahead_429=${s.wasted429}`
     );
   }
 
@@ -1130,11 +1185,13 @@ export class S2CitationSource {
         job.state = "done";
         job.value = value;
         if (value === null) {
+          // Stopped mid-retry (breaker, close): what it sent is wasted.
           this.readAheadStats.aborted += 1;
+          this.wasteReadAhead(mode);
         } else if (ra.closed && ra.jobs.get(job.ck) !== job) {
           // Closed while running: never taken.
           this.readAheadStats.wasted += 1;
-          this.readAheadStats.wastedRequests += mode.requests ?? 0;
+          this.wasteReadAhead(mode);
         } else {
           ra.buffered += 1;
           if (mode.gaveUp) ra.giveUpPending = true;
@@ -1165,6 +1222,9 @@ export class S2CitationSource {
           // The walk would send its own requests when the paper differs
           // (other ids or title) or when the breaker has a say (open or
           // due for its probe): then it must, and this answer is dropped.
+          // A give-up answer is used like any other (its give-up step is
+          // applied now): dropping it and letting the walk retry the list
+          // was measured slower than the serial run (#676 review).
           if (job.signature === citingSignature(citing) && this.breakerOpenUntil === null) {
             for (const fx of done.effects) fx();
             this.readAheadStats.used += 1;
@@ -1172,7 +1232,7 @@ export class S2CitationSource {
             return done.got;
           }
           this.readAheadStats.wasted += 1;
-          this.readAheadStats.wastedRequests += done.mode.requests ?? 0;
+          this.wasteReadAhead(done.mode);
         }
       }
       this.kickReadAhead();
@@ -1292,13 +1352,18 @@ export class S2CitationSource {
   /** {@link pace}, resolving to the real ms since the previous send on this
    * pacer, read after the wait (`null` for the first send), so concurrent
    * callers that slipped through show a short gap (#612 telemetry). */
-  private async paceGap(): Promise<number | null> {
+  private async paceGap(mode: S2Mode = LIVE): Promise<number | null> {
     const clock = this.deps.monotonicNow ?? Date.now;
     if (this.lastRequestAt !== null) {
       const wait = this.lastRequestAt + this.interval - clock();
       if (wait > 0) {
-        this.time.paceWaitMs += wait;
+        // #669: the read-ahead's waits are shown apart (`read_ahead_s`).
+        if (mode.readAhead) this.readAheadTimeMs += wait;
+        else this.time.paceWaitMs += wait;
         await this.deps.sleep(wait);
+        // Closed (or the breaker opened) during the wait: no send, and the
+        // pacer slot stays the walk's.
+        if (mode.readAhead && this.readAheadMustAbort()) throw new ReadAheadAbort();
       }
     }
     const at = clock();
@@ -1316,7 +1381,11 @@ export class S2CitationSource {
    * retry_after_present=0 retry_after_max_s=- gap_before_429_ms_min/median=1250/1251`.
    * Numbers only (no header value, URL or key). */
   rateLimitTelemetryLine(): string {
-    return `s2 429 telemetry: ${rateLimitTelemetryFields(this.rateLimitTelemetry)}`;
+    const line = `s2 429 telemetry: ${rateLimitTelemetryFields(this.rateLimitTelemetry)}`;
+    // #669: 429s to read-ahead requests whose answers were never used (the
+    // fields above are the walk's, as in a serial run).
+    if (this.ra === null) return line;
+    return `${line} read_ahead_429=${this.readAheadStats.wasted429}`;
   }
 
   /** GET with pacing and 429/5xx backoff. `null` = 404/400 (no such
@@ -1369,9 +1438,7 @@ export class S2CitationSource {
       if (got.kind === "network") {
         lastStatus = `network error ${String(got.error)}`;
         const wait = Math.min(BACKOFF_BASE_MS * 2 ** (keyed ? nOther : made - 1), BACKOFF_MAX_MS);
-        if (!mode.readAhead) this.noteWalkIdle(wait);
-        this.time.backoffOtherMs += wait;
-        await this.deps.sleep(wait);
+        await this.backoff(wait, mode, false);
         nOther += 1;
         continue;
       }
@@ -1396,6 +1463,7 @@ export class S2CitationSource {
       if (resp.status === 429 || resp.status >= 500) {
         if (resp.status === 429) {
           const gapMs = got.gapMs;
+          if (mode.readAhead) mode.rateLimited = (mode.rateLimited ?? 0) + 1;
           mode.effect(() => {
             this.stats.rateLimited += 1;
             this.note429(resp, gapMs);
@@ -1413,10 +1481,7 @@ export class S2CitationSource {
           else nOther += 1;
         }
         const wait = Math.min(Math.max(hint ?? 0, backoff), BACKOFF_MAX_MS * 2);
-        if (!mode.readAhead) this.noteWalkIdle(wait);
-        if (resp.status === 429) this.time.backoff429Ms += wait;
-        else this.time.backoffOtherMs += wait;
-        await this.deps.sleep(wait);
+        await this.backoff(wait, mode, resp.status === 429);
         continue;
       }
       if (resp.status === 403) {
@@ -1432,6 +1497,10 @@ export class S2CitationSource {
       if (this.consecutiveGiveUps >= S2_BREAKER_GIVE_UPS) {
         this.breakerOpenUntil = clock() + S2_BREAKER_COOLDOWN_MS;
         this.breaker.trips += 1;
+        // #669: a read-ahead job in backoff or waiting for a window stops
+        // now (it may not send while the breaker is open).
+        this.wakeReadAheadSleepers();
+        this.wakeIdleWaiters();
         this.deps.logger?.warn?.(
           `s2 citations: breaker opened after ${this.consecutiveGiveUps} consecutive give-ups; ` +
             `S2 requests fail fast for ${S2_BREAKER_COOLDOWN_MS / 60000} min`,
@@ -1439,6 +1508,24 @@ export class S2CitationSource {
       }
     });
     throw new TransientS2Error(`S2 gave up after ${made} attempts (${lastStatus}): ${url}`);
+  }
+
+  /** A backoff sleep after a 429 / 5xx / network error (outside the lane).
+   * The walk tells the read-ahead it is idle and sleeps with the injected
+   * `sleep` (#668 counts it); a read-ahead job sleeps on its own abortable
+   * timer and counts the time as `read_ahead_s` (#669). */
+  private async backoff(wait: number, mode: S2Mode, is429: boolean): Promise<void> {
+    if (mode.readAhead) {
+      const clock = this.deps.monotonicNow ?? Date.now;
+      const start = clock();
+      await this.readAheadSleep(wait);
+      this.readAheadTimeMs += clock() - start;
+      return;
+    }
+    this.noteWalkIdle(wait);
+    if (is429) this.time.backoff429Ms += wait;
+    else this.time.backoffOtherMs += wait;
+    await this.deps.sleep(wait);
   }
 
   /** #669: one send on the lane — pacer gap, request, body — then the lane
@@ -1457,21 +1544,26 @@ export class S2CitationSource {
     }
     try {
       if (mode.readAhead && this.readAheadMustAbort()) throw new ReadAheadAbort();
-      const gapMs = await this.paceGap();
+      const gapMs = await this.paceGap(mode);
       mode.effect(() => {
         this.stats.requests += 1;
       });
       if (mode.readAhead) mode.requests = (mode.requests ?? 0) + 1;
-      let resp: HttpResponseLike;
       const clock = this.deps.monotonicNow ?? Date.now;
       const sentAt = clock();
+      // #668: send to response headers; the read-ahead's apart (#669).
+      const httpDone = (): void => {
+        if (mode.readAhead) this.readAheadTimeMs += clock() - sentAt;
+        else this.time.httpMs += clock() - sentAt;
+      };
+      let resp: HttpResponseLike;
       try {
         resp = await this.deps.fetchImpl(url, { method: "GET", headers, timeoutMs: 30_000 });
       } catch (exc) {
-        this.time.httpMs += clock() - sentAt;
+        httpDone();
         return { kind: "network", error: exc };
       }
-      this.time.httpMs += clock() - sentAt;
+      httpDone();
       if (resp.status === 200) {
         try {
           const body = await resp.json();
@@ -1536,7 +1628,11 @@ export class S2CitationSource {
   /** #668: one log line, e.g. `s2 time: requests=101 pace_wait_s=40.2
    * backoff_429_s=160.0 backoff_other_s=0.0 http_s=45.1`. */
   timeLine(): string {
-    return `s2 time: requests=${this.stats.requests} ${s2TimeFields(this.time)}`;
+    const line = `s2 time: requests=${this.stats.requests} ${s2TimeFields(this.time)}`;
+    // #669: the read-ahead's own time (beside the walk, not in the fields
+    // above); `requests` stays the walk's count, as in a serial run.
+    if (this.ra === null) return line;
+    return `${line} read_ahead_s=${(Math.round(this.readAheadTimeMs / 100) / 10).toFixed(1)}`;
   }
 
   /** #564: one GitHub `::warning::` line when S2 answered 403 at least
