@@ -46,6 +46,10 @@ import {
   POLL_INTERVAL_MS,
   POLL_TIMEOUT_FAILURE,
   POLL_TIMEOUT_MS,
+  PROGRESS_CHECK_NOTE,
+  PROGRESS_ETA_TEXT,
+  PROGRESS_SLOW_AFTER_MS,
+  PROGRESS_SLOW_TEXT,
   PROGRESS_STEP_LABELS,
   PROGRESS_STEPS,
   type ProgressStep,
@@ -417,10 +421,11 @@ export function ThemeRequestForm({
     const seconds = Math.floor((elapsedMs % 60_000) / 1_000);
     const safeUrl = safeRunUrl(progress.failure?.runUrl);
     return (
-      <div
-        className="theme-progress mt-4 rounded-md border border-rule bg-surface p-4"
-        aria-live="polite"
-      >
+      // a11y (#665): the container is not a live region, so the 1-second
+      // elapsed timer is never read out; only the title/step status below
+      // and the one-time "slower than usual" note are announced (politely),
+      // and a failure uses role="alert".
+      <div className="theme-progress mt-4 rounded-md border border-rule bg-surface p-4">
         <div className="flex items-center gap-2">
           <strong className="text-sm text-ink">
             {progress.failure
@@ -429,7 +434,10 @@ export function ThemeRequestForm({
           </strong>
           {!progress.failure && (
             <span className="text-xs text-ink-subtle">
-              経過 {minutes}:{String(seconds).padStart(2, "0")}・目安 15〜25 分
+              <span aria-hidden="true" data-testid="progress-elapsed">
+                経過 {minutes}:{String(seconds).padStart(2, "0")}・
+              </span>
+              {PROGRESS_ETA_TEXT}
             </span>
           )}
         </div>
@@ -441,6 +449,14 @@ export function ThemeRequestForm({
               max={100}
               aria-label="生成の進捗"
             />
+            <p role="status" className="sr-only" data-testid="progress-step-status">
+              {`現在の工程: ${PROGRESS_STEP_LABELS[progress.step]}${progress.networkWarning ? "（状況の確認を再試行中）" : ""}`}
+            </p>
+            {elapsedMs >= PROGRESS_SLOW_AFTER_MS && (
+              <p role="status" className="mt-2 text-xs text-ink-muted" data-testid="progress-slow">
+                {PROGRESS_SLOW_TEXT}
+              </p>
+            )}
             <ul className="mt-3 flex flex-col gap-1 text-sm">
               {PROGRESS_STEPS.map((step) => {
                 const idx = PROGRESS_STEPS.indexOf(step);
@@ -462,6 +478,7 @@ export function ThemeRequestForm({
                 );
               })}
             </ul>
+            <p className="mt-2 text-xs text-ink-subtle">{PROGRESS_CHECK_NOTE}</p>
             <button
               type="button"
               onClick={cancelProgress}
