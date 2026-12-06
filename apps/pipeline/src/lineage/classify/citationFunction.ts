@@ -25,6 +25,7 @@ import {
   type CitationFunction,
   type CitationIntent,
   relationForCitationFunction,
+  writeCitationFunction,
 } from "@paperpilot/core/citation-function";
 import type { ApiRelation, PairSignals, V1MappedRelation } from "./apiRelations.js";
 
@@ -55,14 +56,157 @@ export interface CitationRuleInput {
   rule: string;
   cue: boolean;
   fromAbstract: boolean;
+  /** The sentence the rule result rests on (`classifyS2Pair`'s `evidence`).
+   * `undefined` = not given (no R2-78b sentence check); `null` = no sentence. */
+  evidence?: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// R2-78b (#673 follow-up): sentence checks on the weak functions.
+//
+// The gold set (design 41 R2-78) found error TYPES that the one sentence the
+// label rests on already shows. Each check below only ever REMOVES a label
+// (the edge keeps its relation, confidence, rationale and provenance; it just
+// carries no `citation`): when the sentence contradicts the function, no
+// label is better than a wrong one. Never applied to `builds_on`,
+// `contrasts`, `surveyed` (shown; measured ≥ 0.93) or `cited_only`.
+// ---------------------------------------------------------------------------
+
+/** The citing paper as the actor ("we", "our", "this paper"). */
+const ACTOR = /(?<![\w-])(we|our|ours|us|this\s+(paper|work|study))(?![\w-])/i;
+
+/** A use stated as NOT happening ("we are unable to use", "have not used"). */
+const NEGATED_USE =
+  /\b(unable\s+to|could\s+not|couldn't|cannot|can\s+not|can't|did\s+not|didn't|do\s+not|don't|does\s+not|doesn't|have\s+not|haven't|has\s+not|hasn't|without)\s+(?:(?:yet|been|directly|also|being)\s+)?(use|uses|used|using|adopt|adopted|adopting|apply|applied|applying|employ|employed|employing|utili[sz]e|utili[sz]ed|utili[sz]ing|follow|followed|following)\b/i;
+
+const NEGATED_FOLLOW =
+  /\b(unable\s+to|could\s+not|couldn't|cannot|can\s+not|can't|did\s+not|didn't|do\s+not|don't|does\s+not|doesn't|have\s+not|haven't|has\s+not|hasn't|without)\s+(?:(?:yet|been|directly|also|being|strictly)\s+)?(follow|followed|following)\b/i;
+
+/** A similarity remark whose usage verb belongs to the cited work ("similar
+ * to NeRF-W, which also uses a latent code"; "inspired by KiloNeRF, which
+ * uses similar insights"). */
+const SIMILAR_WHICH_USES =
+  /\b(similar(?:ly)?\s+to|similar\s+in\s+spirit\s+to|(?:closely\s+)?inspired\s+by|akin\s+to|reminiscent\s+of|in\s+the\s+spirit\s+of)\b[^.;]*\b(which|that|who)\s+(?:also\s+)?(uses?|used|employs?|adopts?|utili[sz]es?|leverages?)\b/i;
+
+/** "We compare … to S4D": the sentence is a comparison, not a use. */
+const WE_COMPARE = /\bwe\s+(?:\w+ly\s+)?compare\b/i;
+
+/** An agentless use ("experiments are conducted on X", "X is used"): the
+ * citing paper may be the unnamed actor, so the label stays. */
+const PASSIVE_USE =
+  /\b(is|are|was|were|been)\s+(?:\w+ly\s+)?(used|adopted|employed|utili[sz]ed|based|built|trained|evaluated|conducted|implemented)\b/i;
+
+/** What an experimental SETUP is made of. A follows-setup sentence without
+ * one of these follows a method or a component, not a setup. */
+const SETUP_NOUN =
+  /\b(settings?|setups?|protocols?|splits?|evaluat\w*|benchmarks?|datasets?|data\s*loaders?|hyper-?parameters?|learning\s+rates?|schedul\w*|epochs?|batch(?:es)?|optimi[sz]ers?|train\w*|resolution|shots?|seeds?|metrics?|pre-?process\w*|procedures?|pipelines?|configurations?|defaults?|resiz\w*|crop\w*|sampl\w*|render\w*|experiments?|tests?|test\s+set|validation|warm-?up|weight\s+decay|dropout|iterations?|steps?|augment\w*|measur\w*|latency|hardware|devices?|runs?|codebase|code)\b/i;
+
+/** An agentless setup statement ("Following X, …", "hyperparameters taken
+ * from X", "the dataloaders are borrowed from X"). */
+const AGENTLESS_SETUP =
+  /\b(following|borrowed\s+from|taken\s+from|adopted\s+from|as\s+(?:is\s+)?(?:done|used)\s+in|same\s+as|identical\s+to|follows?\s+(?:the\s+)?(?:setup|setting|protocol|procedure)s?)\b/i;
+
+/** "Instead of the plateau scheduler used in [9], we use …": the citing
+ * paper departs from the cited setup. */
+const INSTEAD_OF = /\binstead\s+of\b/i;
+
+/** A "state of the art" claim. On its own it names a benchmark (often the
+ * cited paper's dataset), not a compared method. */
+const SOTA = /\bstate[\s-]of[\s-]the[\s-]art\b/i;
+/** An explicit comparison verb that keeps a SOTA sentence a comparison. */
+const EXPLICIT_COMPARISON =
+  /\b(outperform\w*|surpass\w*|superior\s+to|inferior\s+to|\w+er\s+than|worse\s+than|compar(?:e|ed|es|ing|ison|able)\b|competitive\s+with|on\s+par\s+with|baselines?|exceed\w*|beat\w*|versus|vs\.?|improv\w*\s+(?:\w+\s+){0,2}over)\b/i;
+
+/** A comparison reported by somebody else ("Mip-NeRF 360 showed that …"). */
+const REPORTED_FINDING =
+  /\b(showed|shows|demonstrated|demonstrates|reported|reports|found|observed)\s+that\b/i;
+/** …but the citing paper's own table or figure "shows that" is its own result. */
+const OWN_EXHIBIT =
+  /\b(table|tab\.|figure|fig\.|experiments?|results?|evaluations?|ablations?)\s*[\dIVX]*[a-z]?\s*(?:\(\w\))?\s+(shows?|showed|demonstrates?|demonstrated|reports?|reported)\s+that\b/i;
+
+/** Signs that a "mentions" sentence states a stronger relation the rule
+ * could not tie to the cited paper: the citing paper acts on something, or
+ * the sentence contrasts or compares. */
+const MENTION_ACTS =
+  /\bwe\s+(?:\w+ly\s+)?(apply|applied|use|used|adopt|adopted|employ|employed|utili[sz]e|utili[sz]ed|leverage|leveraged|train|trained|resize|resized|follow|followed|draw|drew|build|built|extend|extended|compare|compared|evaluate|evaluated|borrow|borrowed|inherit|inherited|combine|combined|modify|modified)\b/i;
+const MENTION_CONTRASTS =
+  /\b(unlike|instead\s+of|in\s+contrast\s+(?:to|with)|as\s+opposed\s+to|differ(?:s|ent)?\s+from)\b/i;
+const MENTION_COMPARES =
+  /\b(outperform\w*|surpass\w*|better\s+than|worse\s+than|improve\w*\b[^.;]{0,40}\b(?:upon|over)|performance\s+gains?)\b/i;
+const MENTION_INSPIRED = /\b(draw|drew|draws|take|took|takes)\s+inspiration\b/i;
+
+/** S2's `result` intent is kept only when the sentence speaks of results. */
+const RESULT_WORD = /\bresults?\b/i;
+
+/**
+ * Why the sentence `evidence` rules out the function `fn` (a stable reason
+ * id, used by the tests and design 41 R2-78b), or `null` when it does not.
+ * Only the weak functions are checked; a missing sentence (`null`) only
+ * matters for `s2_result`, whose label otherwise rests on S2's intent alone.
+ */
+export function citationFunctionVeto(
+  fn: CitationFunction,
+  evidence: string | null,
+  rule: string,
+): string | null {
+  if (fn === "s2_result") {
+    if (evidence === null || !RESULT_WORD.test(evidence)) return "s2_result_without_results";
+    return null;
+  }
+  if (evidence === null) return null;
+  // NFKC folds the ligatures S2 contexts carry ("speciﬁcally" → "specifically").
+  const s = evidence.normalize("NFKC").replace(/\bet\s+al\./g, "et al");
+  switch (fn) {
+    case "uses_resource":
+      if (NEGATED_USE.test(s)) return "negated_use";
+      if (SIMILAR_WHICH_USES.test(s)) return "similarity_remark";
+      if (WE_COMPARE.test(s)) return "states_comparison";
+      if (!ACTOR.test(s) && !PASSIVE_USE.test(s)) return "no_actor";
+      return null;
+    case "follows_setup":
+      // Only a negated FOLLOW: "did not use dropout" is a stated deviation
+      // inside a followed setup (judged correct), not a negation of it.
+      if (NEGATED_FOLLOW.test(s)) return "negated_use";
+      if (INSTEAD_OF.test(s)) return "departs_from_setup";
+      if (!SETUP_NOUN.test(s)) return "method_not_setup";
+      if (!ACTOR.test(s) && !AGENTLESS_SETUP.test(s)) return "no_actor";
+      return null;
+    case "compares":
+      if (rule === "table_row") return null;
+      if (SOTA.test(s) && !EXPLICIT_COMPARISON.test(s)) return "sota_claim_only";
+      if (!ACTOR.test(s) && REPORTED_FINDING.test(s) && !OWN_EXHIBIT.test(s)) {
+        return "reported_finding";
+      }
+      return null;
+    case "mentions":
+      if (MENTION_ACTS.test(s)) return "mention_states_use";
+      if (MENTION_CONTRASTS.test(s)) return "mention_states_contrast";
+      if (MENTION_COMPARES.test(s)) return "mention_states_comparison";
+      if (MENTION_INSPIRED.test(s)) return "mention_states_inspiration";
+      return null;
+    default:
+      return null;
+  }
 }
 
 /**
  * The citation function of a rule result whose v1 mapping is `mapped`, or
  * `null` when the combination is not one the table (design §1.1) names —
  * then no detail is emitted (an unexpected combination never gets a label).
+ * When the result's sentence is given (`evidence` not `undefined`), the
+ * R2-78b sentence checks may remove a weak label (`citationFunctionVeto`).
  */
 export function citationFunctionFor(
+  r: Pick<CitationRuleInput, "relation" | "rule" | "evidence">,
+  mapped: V1MappedRelation,
+): CitationFunction | null {
+  const fn = tableFunctionFor(r, mapped);
+  if (fn === null || r.evidence === undefined) return fn;
+  return citationFunctionVeto(fn, r.evidence, r.rule) === null ? fn : null;
+}
+
+/** The design §1.1 table alone (rule id × relation × v1 mapping). */
+export function tableFunctionFor(
   r: Pick<CitationRuleInput, "relation" | "rule">,
   mapped: V1MappedRelation,
 ): CitationFunction | null {
@@ -155,6 +299,9 @@ export function citationDetailFor(
 ): CitationDetail | null {
   const fn = citationFunctionFor(r, mapped);
   if (fn === null || relationForCitationFunction(fn) !== mapped) return null;
+  // R2-78b: a function measured below the hedge threshold is not written into
+  // the public data at all (core `CITATION_FUNCTION_TIERS`, `write: false`).
+  if (!writeCitationFunction(fn)) return null;
   const basis = citationBasisFor(r, quoted, source);
   const detail: CitationDetail = {
     function: fn,
