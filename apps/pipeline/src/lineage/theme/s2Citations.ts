@@ -504,6 +504,10 @@ interface ReadAheadJob {
   state: "queued" | "running" | "done";
   /** The walk is waiting for this job: it no longer needs an idle window. */
   urgent?: boolean;
+  /** The timer of the backoff sleep this job is in (if any). Unref'd while
+   * nobody waits for the job; ref'd once the walk does, or Node would
+   * drain the event loop and exit 0 mid-build (run 47642802294). */
+  sleepTimer?: { ref?: () => unknown; unref?: () => unknown } | null;
   /** `null` = aborted (nothing recorded; the walk fetches it itself). */
   result?: Promise<ReadAheadValue>;
   /** The settled `result` (set before `result` resolves). */
@@ -1081,17 +1085,22 @@ export class S2CitationSource {
    * alive; the injected `sleep` (which cannot be cancelled) stays the
    * walk's.
    */
-  private readAheadSleep(ms: number): Promise<void> {
+  private readAheadSleep(ms: number, job: ReadAheadJob | null = null): Promise<void> {
     const ra = this.ra;
     if (ra === null || this.readAheadMustAbort()) return Promise.resolve();
     return new Promise((resolve) => {
       const done = (): void => {
         clearTimeout(timer);
         ra.sleepers.delete(done);
+        if (job !== null && job.sleepTimer === handle) job.sleepTimer = null;
         resolve();
       };
       const timer = setTimeout(done, ms);
-      (timer as { unref?: () => void }).unref?.();
+      const handle = timer as { ref?: () => unknown; unref?: () => unknown };
+      // Unref'd only while no walk waits for this job: an urgent job's
+      // sleep is the walk's wait and must keep the process alive.
+      if (job?.urgent !== true) handle.unref?.();
+      if (job !== null) job.sleepTimer = handle;
       ra.sleepers.add(done);
     });
   }
@@ -1213,6 +1222,9 @@ export class S2CitationSource {
         this.readAheadStats.preempted += 1;
       } else {
         job.urgent = true;
+        // The walk now waits for this job: a backoff sleep it is in must
+        // hold the event loop open (it was unref'd while nobody waited).
+        job.sleepTimer?.ref?.();
         this.wakeIdleWaiters();
         const done = (await job.result) ?? null;
         ra.jobs.delete(ck);
@@ -1518,7 +1530,7 @@ export class S2CitationSource {
     if (mode.readAhead) {
       const clock = this.deps.monotonicNow ?? Date.now;
       const start = clock();
-      await this.readAheadSleep(wait);
+      await this.readAheadSleep(wait, mode.job ?? null);
       this.readAheadTimeMs += clock() - start;
       return;
     }

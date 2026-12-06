@@ -910,8 +910,40 @@ export async function runThemeCli(
   return result(0, "ok", `wrote ${outPath}`);
 }
 
-if (isMain(import.meta.url)) {
-  runThemeCli(process.argv.slice(2)).then((code) => {
-    process.exitCode = code;
+/**
+ * Run 47642802294: an awaited promise that can never settle (nothing left
+ * on the event loop) made Node exit 0 mid-build, before the write, and the
+ * workflow published the OLD lineage as a success. Node fires `beforeExit`
+ * only when the loop is empty, so an unsettled run there is such a hang:
+ * fail it loudly instead (exit 2, nothing written).
+ */
+export function guardDrainedEventLoop(
+  run: Promise<number>,
+  proc: Pick<NodeJS.Process, "once" | "exitCode"> & {
+    stdout: { write: (s: string) => unknown };
+  } = process,
+): void {
+  let settled = false;
+  run.then(
+    (code) => {
+      settled = true;
+      proc.exitCode = code;
+    },
+    (exc) => {
+      settled = true;
+      proc.stdout.write(`::error::theme lineage CLI failed: ${String(exc)}\n`);
+      proc.exitCode = 2;
+    },
+  );
+  proc.once("beforeExit", () => {
+    if (settled) return;
+    proc.stdout.write(
+      "::error::theme lineage build stopped mid-run: the event loop drained with the build unfinished (a promise never settled); nothing was written\n",
+    );
+    proc.exitCode = 2;
   });
+}
+
+if (isMain(import.meta.url)) {
+  guardDrainedEventLoop(runThemeCli(process.argv.slice(2)));
 }
