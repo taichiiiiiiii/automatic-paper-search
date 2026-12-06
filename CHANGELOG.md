@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — 新しい分野の初回の生成 508 s の時間割と、結果を変えない短縮案（#667、#570）
+
+- 設計 54 に §3.9 を足した。サイトから依頼した「Semantic Segmentation」（run 47628731415、依頼から公開まで約 657 s）の generate 508 s を段ごとに分け（seed 1 s・topic gate の準備 6 s・祖先の段 約 53 s・子孫の段 約 152 s・cross-node 231 s・仕上げ 7 s・付属ファイル 27 s）、arXiv の 15 s 間隔（必要な 17 ページで 240 s）・S2 の 429 の sleep（give-up 1 件の 79 s を含め約 140〜170 s）・OpenAlex・計算に分けた。
+- S2 の参考文献リストと arXiv HTML はペアごとに直列に待つこと（08:37:48 → 08:40:04 の 136 s は子孫の段の S2 の 12 回の 429 の give-up などで arXiv の列が空いていた）、S2 の呼び出し元は 1 本の pacer にそろっていて 429 は S2 側の負荷制限であることをコードとログで確かめた。
+- 短縮案を順位づけた: S2 参考文献リストの先読み（#669、PR #676、約 −40〜−60 s、結果は同じ）、先読みしたリストから要る arXiv ページを先に取る（約 −60〜−100 s、次の段）、429 の再試行の上限（D5）と初回の arXiv 枠（D6）は品質に触れるので判断待ち。
+
 ### Fixed — 評価結果の報告の仕方の違い（「evaluation results … differ from those in [9]」）を対比の強い関係にしない（#663、#588 D8:A）
 
 - 「評価結果の数値（results / numbers / accuracy）が引用先で報告されたもの（those reported in / those in [n]）と違う」「結果が報告・評価・測定される仕方が違う」「評価・報告の手順のせいで違う」と述べる文は、手がかり（differ from など）があっても強い関係（contrasts）にせず、対象のない比較にする（強い関係を減らす向きだけ）。State Space Models の BlackMamba ← Mamba の誤りの型。scores / metrics の違い、計算の仕方（computed）の違い、「評価の設定が違う」だけの文は手法の対比として強い関係のまま（7 文をテストで固定）。
