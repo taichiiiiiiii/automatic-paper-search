@@ -11,6 +11,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 - generate のログに、S2 の待ちの内訳（`s2 time: requests=… pace_wait_s=… backoff_429_s=… backoff_other_s=… http_s=…`）、arXiv HTML の需要側の待ち（`arxiv html time: requests=… demand_blocked_s=… demand_pacer_wait_s=… http_s=…`）、BFS の祖先の段・子孫の段・cross-node の終わりの区切り（`phase: <段> done (nodes=… edges=…); s2 requests=… 429=…; arxiv fetches=…`）を 1 行ずつ出す。新しい分野の初回（run 47628731415）では S2 の 429 の sleep と arXiv の 15 s 待ちの分け方がログから読めず、時間割が推定になっていた。
 - ログだけの変更で、`lineage.json`・キャッシュ・判定に使う数は変わらない（時間は `stats` の外に置き、#605 の先読みの同一性の比較にも入らない）。仮想の時計で各合計と行の形を確かめるテストを足した。
 
+### Added — 引用の働き（citation.function）の正解ラベル集と働きごとの精度（#673、#592）
+
+- 公開中の 4 テーマ（citation 付き）から、引用文のある辺を働きごとに最大 30 本（少ない働きは全部）、計 201 本を決まった順で選び、引用文と題名を読んで正しい・誤り・不明を付けた（`apps/pipeline/test/lineage/theme/fixtures/citation-function-gold-v1.json`）。判定基準は設計 41 R2-78。
+- 精度（不明は正しくない側）: 概説で紹介（surveyed）30/30 = 1.00、手法を発展（builds_on）19/20 = 0.95、違いを指摘（contrasts）14/15 = 0.93、比較（compares）20/30 = 0.67、設定にならう（follows_setup）18/30 = 0.60、言及（mentions）17/30 = 0.57、利用（uses_resource）16/30 = 0.53、S2 の result 4/16 = 0.25。推奨: 0.85 以上の 3 つは出す、compares は控えめ（破線・「推定」）、他は出さない（今の「引用」のまま）。
+- テスト `citationFunctionGold.test.ts` が、この件数と、引用文を build と同じ規則の道で再生したときの働きと精度を固定する。規則を変えて判定済みの辺の働きが動くと失敗する。表示・公開データ・関係・強い関係の数は変わらない。
+
 ### Changed — dataset/benchmark 論文を家系図から外す（#671、R2-76）
 
 - 生成の中で、公開の前に、題名・要旨がデータセット・ベンチマークの論文だと言っていて手法の論文ではないノード（OpenAlex の type=dataset、定番のデータセット論文の一覧、「The X Dataset」「Name: A … Benchmark for …」「Name: Benchmarking …」の形の題名、名前のついたデータセットだけを出す要旨）を辺ごと外す。ログは `topic gate: excluded dataset/benchmark paper <id> (<理由>)`、meta に `excluded_dataset_papers`。seed は外さない。`PAPERPILOT_EXCLUDE_DATASET_PAPERS=off` で止める。
