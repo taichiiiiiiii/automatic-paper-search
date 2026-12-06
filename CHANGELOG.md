@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 版番号の正規表現を、題名の最初の語が要旨に無いときは作らない（#521）
+
+- `abstractContradictsTitle` は題名ごとに Unicode 正規表現を作っており、テーマのページの読み込みで目立っていた。ASCII の最初の語が小文字化した要旨に含まれなければ正規表現は一致し得ないので作らない（非 ASCII の語は従来どおり正規表現）。判定は変わらない: 公開中の系譜 26 本の 2,801 組と、題名に版番号を付けた合成 3,705 組（真 1,102 件）で旧実装と一致。11/21 のローカル測定（NeRF 412px、CPU 4 倍、10 回ずつ）で読み込みの長いタスクの合計の中央値 245.5→222.5 ms。
+
 ### Added — 家系図の線に「引用の働き」を精度の段階つきで描き分ける（#679、#592、R2-79）
 
 - 辺の `citation.function` を、R2-78b の層の表（`packages/core/src/citation-function/tiers.ts`、画面の層）で描き分ける。どの面も Web の `citationFunctionDisplay(edge.citation)` ひとつを通す。「概説で紹介」は青緑の点々の線、「比較の対象（推定）」は紫の長い破線で描き、「手法を発展」・「違いを指摘」は今の拡張・対比の線のまま名前を出す。言及・設定の踏襲（書くが描かない）、利用・S2 の result（書かない）、引用文のないものは、今の灰色の「引用」のまま。
