@@ -16,6 +16,15 @@ import { type AliasablePaper, declaredAliasValues } from "./identity.js";
 import type { ThemePaper } from "./openalexWork.js";
 import { applyS2Count } from "./s2CitationCounts.js";
 
+/** R2-76: OpenAlex Work `type` of each serialized node, kept OUTSIDE the
+ * node so the published bytes do not change (`datasetPapers.ts` reads it). */
+const PUBLICATION_TYPE = new WeakMap<object, string>();
+
+/** OpenAlex Work `type` of a node made by {@link toThemeNode}, if known. */
+export function publicationTypeOf(node: object): string | null {
+  return PUBLICATION_TYPE.get(node) ?? null;
+}
+
 /** `_to_theme_node`: serialize a graph node while preserving its
  * normalized strong aliases. */
 export function toThemeNode(
@@ -29,6 +38,9 @@ export function toThemeNode(
   const aliases = declaredAliasValues(paper);
   if (aliases.length > 0) {
     node.aliases = aliases.map(([ns, id]) => [ns, id]);
+  }
+  if (typeof paper.publicationType === "string" && paper.publicationType) {
+    PUBLICATION_TYPE.set(node, paper.publicationType);
   }
   return node;
 }

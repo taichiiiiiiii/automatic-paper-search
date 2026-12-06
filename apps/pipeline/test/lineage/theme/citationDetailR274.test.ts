@@ -448,6 +448,9 @@ const OPTS = {
   width: 4,
   sinceYear: null,
   lineageLlm: "off" as const,
+  // R2-76: the usage reference is a dataset paper ("Gate Theme Benchmark
+  // Dataset"); keep it so the `uses_resource` label is still exercised.
+  excludeDatasetPapers: false,
 };
 
 type Payload = { edges: ThemeEdge[]; meta: Record<string, unknown> };
