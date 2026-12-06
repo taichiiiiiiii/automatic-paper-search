@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 評価結果の報告の仕方の違い（「evaluation results … differ from those in [9]」）を対比の強い関係にしない（#663、#588 D8:A）
+
+- 「評価結果の数値が引用先の報告と違う」「結果の報告の仕方・評価の手順が違う」と述べる文は、手がかり（differ from など）があっても強い関係（contrasts）にせず、対象のない比較にする（強い関係を減らす向きだけ）。State Space Models の BlackMamba ← Mamba の誤りの型。
+- 公開中の強い関係 132 本の再生で変わるのは BlackMamba ← Mamba の 1 本だけ（contrasts → baseline_only）。監査済み 4 テーマは同一、「differ(s) / different from」を含む手法の対比 5 本も変わらない。金データに 3 本（誤り 1・正しい例 2）を追加し、精度は 65/70 = 0.929。公開データはこの変更では変わらない。
+
 ### Added — 人が読んで判定した「隣接分野」の印をカードに出す・話題外の指標を置き換える（#594 D9:A）
 
 - `data/config/theme_adjacent_nodes.json` に、テーマごとに人が読んで隣接分野と判定したノード（id・題名・型）を置き、サイトが読み込み時（sha256 の確認と厳密な解析の後）にノードへ `field_note: "adjacent"` を足して、カードに「隣接」の印（読み上げの名前つき）と「この図の読み方」の説明を出す。最初は Prompt Tuning の 9 本（12/03 の読み直しで話題外とした FLAN・T0・Least-to-Most など）。id と題名が両方一致したときだけ付き、知らない id は無視する。

@@ -837,6 +837,15 @@ const DATA_REQUIREMENT =
  * visualizes the expected ray termination distance, we use the median”). */
 const VISUAL_CONTRAST =
   /\b(?:unlike|in\s+contrast\s+to|as\s+opposed\s+to|different\s+from)\b[^.;]{0,80}?\bvisuali[sz](?:e|es|ed|ing|ations?)\b/i;
+/** #588 (D8:A, R2-73c): the difference is in how evaluation results are
+ * REPORTED (“We use the non-normalized HellaSwag evaluation results …, which
+ * differs from those in [9]”; “differ from X in how results are reported /
+ * in the evaluation protocol”): a comparison of setups, not of the method.
+ * (a) results / scores / numbers … differ from those / the ones (reported) in;
+ * (b) differ from X in how results … are reported / computed, or in the
+ * evaluation / reporting protocol. */
+const REPORTING_CONTRAST =
+  /\b(?:results?|scores?|numbers?|accurac(?:y|ies)|metrics?|evaluations?)\b[^.;]{0,60}?\b(?:differs?|different)\s+from\s+(?:those|the\s+ones|the\s+(?:results?|scores?|numbers?|values?))\s+(?:reported\s+)?in\b|\b(?:differs?|different)\s+from\b[^.;]{0,80}?\b(?:in\s+how\s+(?:the\s+)?(?:results?|scores?|numbers?|metrics?)\s+(?:are|were|is|was)\s+(?:reported|computed|calculated|measured|evaluated)|(?:because\s+of|due\s+to|in)\s+(?:the|its|their|our)\s+(?:evaluation|reporting)\s+(?:protocols?|set-?ups?|conventions?))\b/i;
 /** #588 type 4: the main clause adopts something the cited paper introduced
  * (“our Omni Mamba leverages the selection mechanism introduced in Mamba”). */
 const ADOPTED_FROM =
@@ -1245,6 +1254,8 @@ function classifySentence(
     if (SETTING_CONTRAST.test(flat) || DATA_REQUIREMENT.test(flat) || VISUAL_CONTRAST.test(flat)) {
       return mk("compares_with", "phrase_compare", 0.7);
     }
+    // #588 (D8:A): a difference in how evaluation results are reported.
+    if (REPORTING_CONTRAST.test(flat)) return mk("compares_with", "phrase_compare", 0.7);
   }
   if (fp && anyMatch(CONTRAST_PATTERNS_V3, sentence)) {
     // R2-23: a targeted contrast also needs the cue to govern the cited
