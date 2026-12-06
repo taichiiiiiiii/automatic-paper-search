@@ -1,0 +1,27 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a theme without citation renders exactly as before (R2-79) > also with the main path off (the default plain-citation styling) 1`] = `
+[
+  " | class=stroke-[var(--rel-baseline)] | w=1 | o=0.28 | dash=null | hit=_edgeHit_3fdec0 | label=参照（背景）: c cites a（Enter で根拠を表示）",
+  "data-s2-influential=1 | class=stroke-[var(--rel-baseline)] | w=3 | o=0.55 | dash=null | hit=_edgeHit_3fdec0 | label=参照（背景）: d cites a（Semantic Scholar が影響の大きい方法論の引用と判定）（Enter で根拠を表示）",
+  "data-not-downward=1 | class=stroke-[var(--rel-baseline)] | w=1 | o=0.28 | dash=5 4 | hit=_edgeHit_3fdec0 | label=参照（背景）: d cites c（Enter で根拠を表示）",
+  " | class=stroke-[var(--rel-baseline)] | w=1 | o=0.28 | dash=null | hit=_edgeHit_3fdec0 | label=参照（背景）: e cites c（Enter で根拠を表示）",
+  " | class=stroke-[var(--rel-baseline)] | w=1 | o=0.28 | dash=null | hit=_edgeHit_3fdec0 | label=参照（背景）: f cites d（Enter で根拠を表示）",
+  " | class=stroke-[var(--rel-baseline)] | w=1 | o=0.28 | dash=null | hit=_edgeHit_3fdec0 | label=参照（背景）: f cites e（Enter で根拠を表示）",
+  " | class=stroke-[var(--rel-extends)] | w=1.4 | o=0.9 | dash=null | hit=_edgeHit_3fdec0 | label=拡張（候補）: b cites a（Enter で根拠を表示）",
+  " | class=stroke-[var(--rel-contrasts)] | w=1.4 | o=0.9 | dash=null | hit=_edgeHit_3fdec0 | label=対立（候補）: e cites b（Enter で根拠を表示）",
+]
+`;
+
+exports[`a theme without citation renders exactly as before (R2-79) > draws every edge with the same classes, widths, opacities, dashes and names 1`] = `
+[
+  " | class=stroke-[var(--rel-baseline)] | w=1 | o=0.18 | dash=null | hit=_edgeHit_3fdec0 | label=参照（背景）: c cites a（Enter で根拠を表示）",
+  "data-s2-influential=1 | class=stroke-[var(--rel-baseline)] | w=3 | o=0.18 | dash=null | hit=_edgeHit_3fdec0 | label=参照（背景）: d cites a（Semantic Scholar が影響の大きい方法論の引用と判定）（Enter で根拠を表示）",
+  "data-not-downward=1 | class=stroke-[var(--rel-baseline)] | w=1 | o=0.18 | dash=5 4 | hit=_edgeHit_3fdec0 | label=参照（背景）: d cites c（Enter で根拠を表示）",
+  " | class=stroke-[var(--rel-baseline)] | w=1 | o=0.18 | dash=null | hit=_edgeHit_3fdec0 | label=参照（背景）: e cites c（Enter で根拠を表示）",
+  " | class=stroke-[var(--rel-baseline)] | w=1 | o=0.18 | dash=null | hit=_edgeHit_3fdec0 | label=参照（背景）: f cites d（Enter で根拠を表示）",
+  "data-main-path=1 | class=stroke-[var(--rel-extends)] | w=5 | o=1 | dash=null | hit=_edgeHit_3fdec0 | label=本流・拡張（候補）: b cites a（Enter で根拠を表示）",
+  "data-main-path=1 | class=stroke-[var(--rel-contrasts)] | w=5 | o=1 | dash=null | hit=_edgeHit_3fdec0 | label=本流・対立（候補）: e cites b（Enter で根拠を表示）",
+  "data-main-path=1 | class=stroke-[var(--rel-baseline)] | w=5 | o=1 | dash=null | hit=_edgeHit_3fdec0 | label=本流・参照（背景）: f cites e（Enter で根拠を表示）",
+]
+`;

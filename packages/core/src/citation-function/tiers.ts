@@ -234,3 +234,21 @@ export function citationFunctionTier(fn: string): CitationFunctionTier {
 export function writeCitationFunction(fn: CitationFunction): boolean {
   return CITATION_FUNCTION_TIERS[fn].write;
 }
+
+/*
+ * Viewer helpers (design 41 R2-79, #679). The web viewer's single gate is
+ * `citationFunctionDisplay` (apps/web/lib/lineage/citation-function.ts),
+ * which reads the DISPLAY tier above; these names only keep the viewer's
+ * vocabulary and accept an absent function.
+ */
+
+/** Display tier as the viewer names it (same values as `CitationFunctionTier`). */
+export type CitationTier = CitationFunctionTier;
+
+/** When the numbers of the table were measured (shown in the legend). */
+export const CITATION_TIER_MEASURED_AT = CITATION_FUNCTION_TIERS_AS_OF;
+
+/** Display tier of `fn`; an absent, unknown or non-string value is `hide`. */
+export function citationTierOf(fn: string | null | undefined): CitationTier {
+  return typeof fn === "string" ? citationFunctionTier(fn) : "hide";
+}

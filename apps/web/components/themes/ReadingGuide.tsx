@@ -10,6 +10,12 @@
  * A native <details>: keyboard and screen-reader support come for free,
  * and it renders no inline style (CSP).
  */
+import { CITATION_TIER_MEASURED_AT } from "@paperpilot/core/citation-function/tiers";
+import {
+  citationFunctionDisplay,
+  citationReliabilityJa,
+} from "../../lib/lineage/citation-function";
+import { CITATION_LOOKS, type CitationLegendKind } from "../../lib/lineage/edge-style";
 import { ALL_RELATIONS } from "../../lib/themes-tree";
 import { RELATION_DOT_CLASS } from "../lineage/graph/relation-colors";
 import { useRelationAudited } from "../lineage/relation-audit";
@@ -26,12 +32,90 @@ export const RELATION_MEANING_JA: Record<(typeof ALL_RELATIONS)[number], string>
   contrasts: "古い論文と異なる立場・設計をとる",
 };
 
+/** R2-79: what each named citation function means and how its line looks
+ * (the swatch's accessible name says colour AND pattern). */
+export const CITATION_MEANING_JA: Record<CitationLegendKind, string> = {
+  surveyed: "新しい論文（サーベイ・概説）が古い論文を取り上げて紹介している",
+  builds_on: "新しい論文が古い論文の手法を発展させた（「拡張」の線と同じ）",
+  contrasts: "新しい論文が古い論文との違い・限界を指摘している（「対比」の線と同じ）",
+  compares:
+    "新しい論文が古い論文と結果や手法を比べているらしい。精度が中くらいなので推定として描きます",
+};
+
+export const CITATION_SWATCH_JA: Record<CitationLegendKind, string> = {
+  surveyed: "青緑の点々の線",
+  builds_on: "緑の実線",
+  contrasts: "赤の実線",
+  compares: "紫の長い破線",
+};
+
+const CITATION_SWATCH_CLASS: Record<CitationLegendKind, string> = {
+  surveyed: "stroke-[var(--rel-surveyed)]",
+  builds_on: "stroke-[var(--rel-extends)]",
+  contrasts: "stroke-[var(--rel-contrasts)]",
+  compares: "stroke-[var(--rel-compares)]",
+};
+
+function CitationLegend({ kinds }: { kinds: readonly CitationLegendKind[] }) {
+  return (
+    <div className="mt-2" data-citation-legend>
+      <p className="font-semibold text-ink">引用の働き</p>
+      <p className="mt-1">
+        引用文から自動で推定した、新しい論文が古い論文をどう使っているかです。手で確かめて（
+        {CITATION_TIER_MEASURED_AT}{" "}
+        測定）よく当たっていたものだけを描き分け、当たり方が中くらいのものは「推定」と書いて破線にします。
+      </p>
+      <ul className="mt-1 space-y-1">
+        {kinds.map((fn) => {
+          // The same gate as the tree: a kind the display table hides is not listed.
+          const shown = citationFunctionDisplay({ function: fn });
+          if (shown === null) return null;
+          const label = shown.label;
+          const dash = fn === "surveyed" || fn === "compares" ? CITATION_LOOKS[fn].dash : undefined;
+          const reliability = citationReliabilityJa(shown);
+          return (
+            <li key={fn} className="flex items-baseline gap-2" data-citation-kind={fn}>
+              <svg
+                role="img"
+                aria-label={`${CITATION_SWATCH_JA[fn]}: ${label}`}
+                width={24}
+                height={8}
+                viewBox="0 0 24 8"
+                className="shrink-0 translate-y-[-1px]"
+              >
+                <line
+                  x1={2}
+                  y1={4}
+                  x2={22}
+                  y2={4}
+                  className={CITATION_SWATCH_CLASS[fn]}
+                  strokeWidth={2.5}
+                  strokeLinecap="round"
+                  strokeDasharray={dash}
+                />
+              </svg>
+              <span>
+                <span className="font-semibold text-ink">{label}</span>：{CITATION_MEANING_JA[fn]}
+                {reliability ? `（手で確かめると${reliability}）` : ""}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-1">
+        ほかの働き（背景として言及・データや手法の利用・設定の踏襲など）は、手で確かめると当たり方が低いか、まだ確かめた数が少ないため描き分けず、灰色の「引用」の線のままです。関係の種類や強い関係の数は変わりません。上向き・横向きの線では、働きの模様と点線の短い線が交互になります。
+      </p>
+    </div>
+  );
+}
+
 export function ReadingGuide({
   open,
   onToggle,
   mainPathCount,
   hasCodeLinks,
   hasAdjacent = false,
+  citationKinds = [],
 }: {
   open: boolean;
   onToggle: (open: boolean) => void;
@@ -39,6 +123,8 @@ export function ReadingGuide({
   hasCodeLinks: boolean;
   /** #594: the theme has hand-curated adjacent-field marks. */
   hasAdjacent?: boolean;
+  /** R2-79: the named citation functions present in the theme (legend rows). */
+  citationKinds?: readonly CitationLegendKind[];
 }) {
   const audited = useRelationAudited();
   return (
@@ -114,6 +200,7 @@ export function ReadingGuide({
             「引用」の線でも、Semantic Scholar
             が影響の大きい方法論の引用と判定したものは、やや太く濃く描きます（関係の種類や強い関係の数は変わりません）。
           </p>
+          {citationKinds.length > 0 && <CitationLegend kinds={citationKinds} />}
         </section>
         <section aria-labelledby="guide-badges">
           <h3 id="guide-badges" className="font-semibold text-ink">

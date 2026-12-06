@@ -4,8 +4,10 @@ import {
   CITATION_FUNCTION_TIERS,
   CITATION_FUNCTION_TIERS_AS_OF,
   CITATION_FUNCTIONS,
+  CITATION_TIER_MEASURED_AT,
   type CitationFunctionMeasure,
   citationFunctionTier,
+  citationTierOf,
   estimatedPrecision,
   HEDGE_AT,
   measuredCitationFunctionTier,
@@ -115,5 +117,13 @@ describe("citation-function tier table (design 41 R2-78b)", () => {
     });
     expect(citationFunctionTier("brand_new")).toBe("hide");
     expect(citationFunctionTier("constructor")).toBe("hide");
+  });
+
+  it("viewer helpers (R2-79): citationTierOf is the display tier and accepts an absent function", () => {
+    for (const fn of CITATION_FUNCTIONS) expect(citationTierOf(fn)).toBe(citationFunctionTier(fn));
+    expect(citationTierOf(undefined)).toBe("hide");
+    expect(citationTierOf(null)).toBe("hide");
+    expect(citationTierOf("toString")).toBe("hide");
+    expect(CITATION_TIER_MEASURED_AT).toBe(CITATION_FUNCTION_TIERS_AS_OF);
   });
 });

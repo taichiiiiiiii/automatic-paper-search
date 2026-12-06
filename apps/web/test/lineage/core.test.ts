@@ -1045,10 +1045,9 @@ describe("parseArtifact keeps the S2 influential mark (#444)", () => {
 });
 
 describe("parseArtifact and the optional edge citation detail (R2-74, #592)", () => {
-  // Data-only change: the viewer does not read `citation` yet (display is a
-  // later PR pending decision D1). A file WITH the field must parse to the
-  // same edges as the same file without it; the field itself is ignored
-  // (dropped by the edge rebuild), the meta marker passes through `meta`.
+  // R2-79: the viewer keeps a VALID `citation` as a typed passthrough field
+  // (display only). Every other edge field, node and the root must parse
+  // exactly as the same file without it; the meta marker passes through.
   function promptTuning(): any {
     const here = dirname(fileURLToPath(import.meta.url));
     const file = join(
@@ -1095,10 +1094,12 @@ describe("parseArtifact and the optional edge citation detail (R2-74, #592)", ()
     expect(before).not.toBeNull();
     expect(after).not.toBeNull();
     // Existing edge fields (src/dst/relation/confidence/rationale/s2_signal/provenance) unchanged.
-    expect(after?.edges).toEqual(before?.edges);
+    const withoutCitation = (after?.edges ?? []).map(({ citation: _c, ...rest }) => rest);
+    expect(withoutCitation).toEqual(before?.edges);
     expect(after?.nodes).toEqual(before?.nodes);
     expect(after?.root).toBe(before?.root);
-    expect(after?.edges.some((e) => "citation" in e)).toBe(false);
+    expect(after?.edges.filter((e) => "citation" in e).length).toBe(tagged);
+    expect(before?.edges.some((e) => "citation" in e)).toBe(false);
     // The published file may already carry the marker (a build that wrote the
     // detail), so compare the metas with the marker removed from BOTH.
     const { citation_detail_version, ...meta } = (after?.meta ?? {}) as Record<string, unknown>;
@@ -1106,5 +1107,27 @@ describe("parseArtifact and the optional edge citation detail (R2-74, #592)", ()
       {}) as Record<string, unknown>;
     expect(citation_detail_version).toBe("citation-function-v1");
     expect(meta).toEqual(beforeMeta);
+  });
+
+  it("keeps a valid citation typed and drops an invalid one without rejecting the file", () => {
+    const raw = promptTuningWithoutDetail();
+    const plainIdx = raw.edges.findIndex((e: any) => e.relation === "baseline_only");
+    const strongIdx = raw.edges.findIndex((e: any) => e.relation === "extends");
+    expect(plainIdx).toBeGreaterThanOrEqual(0);
+    const good = { function: "surveyed", basis: "s2_intent", rule: "survey_paper" };
+    raw.edges[plainIdx].citation = good;
+    if (strongIdx >= 0) {
+      // builds_on may only sit on extends; surveyed on extends is invalid
+      raw.edges[strongIdx].citation = { function: "surveyed", basis: "none", rule: "x" };
+    }
+    const unknownIdx = raw.edges.findIndex(
+      (e: any, i: number) => i !== plainIdx && e.relation === "baseline_only",
+    );
+    raw.edges[unknownIdx].citation = { function: "praises", basis: "none", rule: "x" };
+    const parsed = parseArtifact(raw, { kind: "theme" });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.edges[plainIdx]?.citation).toEqual(good);
+    if (strongIdx >= 0) expect(parsed?.edges[strongIdx]).not.toHaveProperty("citation");
+    expect(parsed?.edges[unknownIdx]).not.toHaveProperty("citation");
   });
 });

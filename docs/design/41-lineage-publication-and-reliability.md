@@ -1261,6 +1261,34 @@ R2-78 で見つけた誤りの型のうち、ラベルが拠る引用文 1 文�
 
 残り: 新しい標本を各 30 本まで増やし、二人目の判定を付けて測り直す。`mentions` の引用文のない 433 本は、文がないので働きを主張できない（画面は「引用」のまま）。`uses_resource` の rationale 文と basis `none` のラベルの件は別 Issue。
 
+### R2-79 引用の働きを線の描き分けに使う（#679、#592 の続き、表示だけ）
+
+R2-78（#673、PR #675）で測り、R2-78b（#681、PR #682）で表にした働きごとの層を、テーマの家系図で使う。**層の表は R2-78b の `packages/core/src/citation-function/tiers.ts`（`CITATION_FUNCTION_TIERS`）ひとつだけ**で、この PR は表を持たない。表のファイルの末尾に閲覧側の名前（`CitationTier` = `CitationFunctionTier`、`CITATION_TIER_MEASURED_AT` = 表の測定日、`citationTierOf(fn)` = 表示の層、無い・未知は hide）だけを足した（`@paperpilot/core/citation-function/tiers`）。日本語名と破線の判断は Web の `citationFunctionDisplay`（`apps/web/lib/lineage/citation-function.ts`）が持つ。
+
+**ひとつの門**: 線の色・模様（`citationLook`）、`edgeStyle` に渡す層、線の読み上げ名、ツールチップ、根拠パネル、凡例は、どれも `citationFunctionDisplay(edge.citation)` の結果だけを見る。生の働きや測った層からは描かない。`null`（hide・未知・不正）は今の灰色の「引用」のまま。
+
+| 働き | 画面の層（R2-78b） | 線 | 日本語名 | 数の言い方 |
+| --- | --- | --- | --- | --- |
+| `surveyed` | show | 青緑（`--rel-surveyed`）の点々の線、少し太く濃く | 概説で紹介 | 出さない |
+| `builds_on` | show | 今の「拡張」の線のまま（`extends` の辺にしか付かない） | 手法を発展 | 出さない |
+| `contrasts` | show | 今の「対比」の赤のまま | 違いを指摘 | 出さない |
+| `compares` | hedged | 紫（`--rel-compares`）の長い破線（9 5）、不透明度は控えめ | 比較の対象（推定） | 「おおむね 4 本に 3 本が正しい」 |
+| `mentions`・`follows_setup` | hide（書くが描かない。R2-78b の `displayOverride`） | 今の灰色の「引用」のまま | 出さない | — |
+| `uses_resource`・`s2_result` | hide（書かない） | 今の灰色の「引用」のまま | 出さない | — |
+| `cited_only` | hide | 今の灰色のまま | 出さない | — |
+
+- **読み込み**: Web の `parseArtifact` は `citation` を型付きでそのまま通す。`@paperpilot/core/citation-function` の `citationDetailProblem`（閉じた enum・関係との組み合わせ）で検証し、不正なものはその辺から捨てる（ファイル全体は拒否しない。表示だけの項目なので `s2_signal` と同じ扱い）。
+- **描き方**（`apps/web/lib/lineage/edge-style.ts`）: `citationLook(relation, display)` が `baseline_only` の辺の `surveyed` / `compares` にだけ色と模様を返す。色だけで区別しない（点々・長い破線）。`edgeStyle` の `citationTier` は表示の層（`display?.tier ?? "hide"`）で、出す段階の引用の線を幅 2・不透明度 0.7、控えめを 1.5・0.5 にする（強い関係の 0.9 より下、引用の層のまま）。選択・経路・本流・ポインタを当てた論文のフェード・S2 の影響の印（幅 3）が今まで通り勝つ。`citation` のない辺・hide の辺は、幅・不透明度・クラス・模様・読み上げ名がすべて今と同じ。
+- **「上向き・横向き」の破線との重なり（決定）**: 働きの模様が #461 の破線（5 4）を黙って置き換えないよう、両方が当たる辺では**模様を交互にする**（`edgeDash`: 概説で紹介は「0.1 4 5 4」= 点と短い線、比較は「9 5 5 4」= 長い線と短い線）。6 通りの組み合わせはすべて別の模様で、色だけの手がかりにならない。`data-not-downward` 属性も残る。凡例の文で「上向き・横向きの線では、働きの模様と点線の短い線が交互になる」と言う。代わりの案（破線は残して働きは色だけ、矢印の印を足す）は、色だけの区別になる・SVG の marker を増やす、ので採らなかった。
+- **数の言い方**: 読者向けに小数（「精度 0.67」「1.00」）は出さない。控えめの働きだけ、表の控えめな見積もり（`estimatedPrecision` = 正しい/判定）を簡単な分数に丸めて「おおむね 4 本に 3 本が正しい」と言う（`citationReliabilityJa`、分母 2〜10 で差 0.04 以内）。出す段階は 30 本程度の標本で「1.00」と書くと言い過ぎなので数を出さない。凡例にも小数はない。
+- **名前**: 線の読み上げ名に「（引用の働き: 概説で紹介）」、ツールチップに「引用の働き: 比較の対象（推定）（おおむね 4 本に 3 本が正しい）」、根拠パネルに「引用の働き」の行（「引用文からの自動推定」と、控えめなら数の言い方）。hide の働きはどこにも名前を出さない。
+- **凡例**: 「この図の読み方」の線の節に、そのテーマの辺にある hide でない働きをすべて並べる（`citationLegendKinds`: 辺を 1 回なめ、表示が `null` でなく、関係が `relationForCitationFunction` と一致する＝パーサと同じ規則のものだけ）。並び順 `CITATION_LEGEND_ORDER` は表の hide でない働きを全部含む（テストで固定。表で働きが show / hedged に上がったら凡例の文も足さないと失敗する）。見本は `role="img"` の小さな SVG で、読み上げ名は「青緑の点々の線: 概説で紹介」のように色・模様・名前。
+- **コントラスト**（WCAG 1.4.11、図形 3:1）: `--rel-compares` を oklch(68% 0.1 310)（背景 `--color-bg` に 2.9:1）から oklch(60% 0.12 310)（4.0:1）に上げた。控えめな見た目は長い破線・低い不透明度・「（推定）」で出す。`--rel-surveyed` は 4.3:1。なお、引用の線は不透明度を下げて描く（灰色の引用 0.28、控えめ 0.5）ので、描かれた線の実効コントラストは今の灰色の線と同じく 3:1 を下回る。ポインタを当てる・選ぶと不透明度 1 になる。
+- **変えないもの**: `relation`、強い関係の数、関係ごとの数、配置、並び順、検索、CSV/BibTeX の書き出し、本流の計算。時系列ビュー（`ThemeTimeline`）と会議の系譜は描き分けない（今回の範囲外）。
+- **公開中のテーマ**（今の公開ファイル。R2-78b の作り直し前でも、表示の門が hide の働きを描かない）: `citation` があるのは 4 テーマ。Semantic Segmentation（138 辺）は、概説で紹介 7 本（青緑の点々）・比較の対象（推定）28 本（紫の長い破線）の引用の線 35 本が描き分けられ、違いを指摘 1 本は今の「対比」の赤のまま名前が付く（名前の付く辺 36 本）。mentions 66・cited_only 19・uses_resource 7・follows_setup 3 は灰色のまま。Prompt Tuning（482 辺）は比較 58・概説 3（描き分け 61）、Neural Radiance Fields（600 辺）は比較 51、State Space Models（444 辺）は比較 51・概説 45。E2E の視覚・a11y の対象（名前順で最初の chain-of-thought-prompting）には `citation` がないので描画は変わらない。
+- **テスト**: core `citation-function-tiers.test.ts`（R2-78b の表の明示テストと、閲覧側の名前）。web `test/lineage/edge-style.test.ts`（段階ごとの幅・不透明度、選択などが勝つこと、模様の交互、凡例の種類と関係の一致、凡例の順が表の hide でない働きを網羅、数の言い方）、`test/lineage/core.test.ts`（`citation` の通過と不正の破棄）、`test/lineage/citation-function-display.test.ts`（門）、`test/themes/citation-function-view.test.tsx`（`citation` のないテーマの線を origin/develop のコードで記録したスナップショットと一致させる、hide の働き（mentions・follows_setup を含む）を付けても描画が同じ、線の色・模様・読み上げ名・ツールチップ・凡例・根拠パネル、上向きの辺で模様が交互になること、小数を出さないこと）。
+- **残り**: 精度は 1 人の判定・小さな標本（R2-78b の Wilson 下限は 0.5 台）。測り直しで層が変わったら `tiers.ts` の表だけ直す（画面はその表から決まる）。
+
 ### R2-76（#671）dataset/benchmark 論文を家系図から外す
 
 オーナー依頼（2026-12-06）: Semantic Segmentation の家系図（34 ノード、run 47628731415）に ADE20K・SYNTHIA・COCO-Stuff・Playing for Data（GTA5）・PASCAL-Context のデータセット論文が入っていた。分野の論文はみなこれらで評価するので、参考文献として入ってくる。手法の家系図（アイデアの系譜）には入れない。家系図が厳しくなる向きだけで、公開の基準・since-year の方針は変えない。
