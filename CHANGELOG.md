@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — S2 の参考文献リストを先読みし、arXiv の 15 s 待ちの間に S2 の要求を進める（#669、#570）
+
+- 新しい分野の初回生成（run 47628731415、generate 508 s）では、BFS と cross-node がペアごとに S2 の参考文献リスト（429 で 1→8 s の backoff）と arXiv HTML（15 s 間隔）を直列に待ち、arXiv の列が 172 s 空いていた（設計 54 §3.9）。これから引く引用元（seed、各 seed の子、cross-node のノード）のリストを、歩く側が arXiv の pacer を待つ間と自分の backoff の sleep の間だけ、同じ 1 本の S2 の列で先に取って預かる（`S2CitationSource.startReadAhead`・`readAhead`、`s2Lane.ts`）。
+- 結果は同じ: 預かった答えの統計・429 の記録・breaker・警告・memo・キャッシュの書き込みは、歩く側がそのリストを引く時点で今と同じ順に適用する。ids か題名が違う記録や breaker が開いている時は捨てて歩く側が自分で送る。使われなかった先読みはキャッシュに書かず `s2 read-ahead: … wasted_requests=…` に数える。S2 の送信は 1 本の lane で、間隔 1.25 s 以上・同時 1 本のまま。
+- `PAPERPILOT_S2_READAHEAD=off` で止められる。偽の時計の証明（`s2ReadAhead669.test.ts`）: 13 種の応答と breaker が開く 2 通りの世界 × 8 通りの先読みで結果・キャッシュのバイト・全統計・警告が一致、build 全体で `lineage.json` とキャッシュがバイト一致して 6〜9 % 早く終わる。見積もりは新しい分野の初回で約 −40〜−60 s。
+
 ### Fixed — 評価結果の報告の仕方の違い（「evaluation results … differ from those in [9]」）を対比の強い関係にしない（#663、#588 D8:A）
 
 - 「評価結果の数値（results / numbers / accuracy）が引用先で報告されたもの（those reported in / those in [n]）と違う」「結果が報告・評価・測定される仕方が違う」「評価・報告の手順のせいで違う」と述べる文は、手がかり（differ from など）があっても強い関係（contrasts）にせず、対象のない比較にする（強い関係を減らす向きだけ）。State Space Models の BlackMamba ← Mamba の誤りの型。scores / metrics の違い、計算の仕方（computed）の違い、「評価の設定が違う」だけの文は手法の対比として強い関係のまま（7 文をテストで固定）。

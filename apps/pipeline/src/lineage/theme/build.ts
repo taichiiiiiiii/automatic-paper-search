@@ -397,6 +397,11 @@ export interface BuildThemeLineageDeps {
     cachePath: string | null;
     apiKey?: string | null;
     minIntervalMs?: number | null;
+    /** #669: read the BFS / cross-node citing papers' S2 reference lists
+     * ahead in the walk's idle time (same answers to the walk). Keyed runs
+     * only. The CLI enables it (`PAPERPILOT_S2_READAHEAD=off` disables);
+     * omitted = off. */
+    readAhead?: boolean;
     /** Defaults to `fetchImpl` / `sleep` above. */
     fetchImpl?: FetchLike;
   } | null;
@@ -641,6 +646,11 @@ export async function buildThemeLineage(
           minIntervalMs: deps.s2Citations.minIntervalMs ?? null,
           logger,
         });
+  // #669: keyed runs only (keyless S2 sheds most requests; reading ahead
+  // there would mostly add 429s and long backoffs).
+  if (s2Source !== null && deps.s2Citations?.readAhead === true && deps.s2Citations.apiKey) {
+    s2Source.startReadAhead();
+  }
   // R2-28: arXiv HTML contexts where S2 has none (opt-in).
   const arxivHtml =
     s2Source === null || deps.arxivHtml == null
@@ -654,6 +664,8 @@ export async function buildThemeLineage(
           maxFetches: deps.arxivHtml.maxFetches,
           crawlDelayMs: deps.arxivHtml.crawlDelayMs,
           pacer: deps.arxivHtml.pacer ?? null,
+          // #669: the S2 read-ahead sends while the walk waits for arXiv.
+          onDemandWait: (ms) => s2Source.noteWalkIdle(ms),
           // #527: keep the budget for pages that backed a strong edge last time.
           priorityIds: priorityArxivIdsFromLineage(
             output !== null ? output : themeLineagePath(deps.docsRoot, slug),
@@ -907,6 +919,7 @@ export async function buildThemeLineage(
     if (queued > 0) logger.info?.(`arxiv html: prefetching ${queued} seed page(s)`);
   }
   let bfsResult: Awaited<ReturnType<typeof runBfsAndDescendants>>;
+  let bfsDone = false;
   try {
     bfsResult = await runBfsAndDescendants(
       seeds,
@@ -932,9 +945,12 @@ export async function buildThemeLineage(
       netDeps,
       completeness,
     );
+    bfsDone = true;
   } finally {
     // Later pages are requested on demand only; buffered answers stay.
     arxivHtml?.stopPrefetch();
+    // #669: the read-ahead lives until the cross-node pass ends.
+    if (!bfsDone) s2Source?.closeReadAhead();
   }
   if (s2Expansion !== null) logger.info?.(s2Expansion.summary());
   if (abstractFallback !== null) {
@@ -958,13 +974,20 @@ export async function buildThemeLineage(
   }
 
   const apiStats = { apiCitations: bfsResult.apiCitations, s2Unreachable: bfsResult.s2Unreachable };
-  const crossAdded = await addCrossNodeEdges(
-    nodes,
-    edges,
-    { provider, strictMode: llmStrict, s2Relations, apiCitations: noLlm, apiStats, crossref },
-    netDeps,
-    completeness,
-  );
+  let crossAdded: number;
+  try {
+    crossAdded = await addCrossNodeEdges(
+      nodes,
+      edges,
+      { provider, strictMode: llmStrict, s2Relations, apiCitations: noLlm, apiStats, crossref },
+      netDeps,
+      completeness,
+    );
+  } finally {
+    s2Source?.closeReadAhead();
+  }
+  const readAheadLine = s2Source?.readAheadSummary() ?? null;
+  if (readAheadLine !== null) logger.info?.(readAheadLine);
   if (crossAdded > 0) {
     logger.warn(`cross-node pass added ${crossAdded} edges (in-graph citations not seen by BFS)`);
   }
