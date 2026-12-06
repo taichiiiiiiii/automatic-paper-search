@@ -19,13 +19,31 @@
  *     any judged edge to another function fails here: re-judge the moved edges
  *     (the judgement only holds for the function it was made for), then update
  *     the numbers and design 41 R2-78.
+ *  3. R2-78b: the sentence checks (`citationFunctionVeto`) that REMOVE a weak
+ *     label. Removing needs no re-judgement (no new claim is made); the ids
+ *     and reasons are pinned, and the precision after the checks is pinned
+ *     twice: on the replayable edges (the one-sentence replay reproduces the
+ *     published function) and on every judged edge (the check run on the
+ *     published quote). Both numbers must equal core's tier table
+ *     (`CITATION_FUNCTION_TIERS`), whose tiers follow from them.
+ *     The checks were written while reading this sample, so these numbers are
+ *     in-sample (optimistic); the tier rule keeps a margin for that.
  */
 
 import { readFileSync } from "node:fs";
-import type { CitationFunction } from "@paperpilot/core/citation-function";
+import {
+  CITATION_FUNCTION_TIERS,
+  CITATION_FUNCTIONS,
+  type CitationFunction,
+  tierForPrecision,
+} from "@paperpilot/core/citation-function";
 import { describe, expect, it } from "vitest";
 import { classifyS2Pair, v1RelationFor } from "../../../src/lineage/classify/apiRelations.js";
-import { citationFunctionFor } from "../../../src/lineage/classify/citationFunction.js";
+import {
+  citationFunctionFor,
+  citationFunctionVeto,
+  tableFunctionFor,
+} from "../../../src/lineage/classify/citationFunction.js";
 import { isSurveyLike } from "../../../src/lineage/shared/surveyLike.js";
 
 interface GoldEdge {
@@ -105,7 +123,9 @@ const REPLAYED: Record<string, Counts> = {
   builds_on: { n: 19, correct: 18, wrong: 0, unclear: 1 },
 };
 
-function replay(e: GoldEdge): CitationFunction | null {
+/** The edge replayed through the build's path: `base` = the design §1.1
+ * table alone (before R2-78b), `now` = with the R2-78b sentence checks. */
+function replay(e: GoldEdge): { base: CitationFunction | null; now: CitationFunction | null } {
   const abs = e.quote_kind === "abstract";
   const r = classifyS2Pair({
     found: true,
@@ -120,8 +140,76 @@ function replay(e: GoldEdge): CitationFunction | null {
   const mapped =
     v1RelationFor(r.relation, { contrast: r.contrast, targetsCited: r.singleTarget }) ??
     "baseline_only";
-  return citationFunctionFor(r, mapped);
+  return { base: tableFunctionFor(r, mapped), now: citationFunctionFor(r, mapped) };
 }
+
+/** R2-78b: ids whose replayed label the sentence checks remove (id → reason).
+ * All are judged wrong or unclear except #162 (s2_result, correct: “the
+ * combination that defines DSS” names no result) and #175 (published
+ * `contrasts`, correct; its cut quote replays as `mentions`, which the check
+ * removes — the build sees the whole sentence and keeps `contrasts`, which
+ * no check touches). */
+const R2_78B_DROPPED: Record<number, string> = {
+  1: "mention_states_use",
+  4: "mention_states_comparison",
+  5: "mention_states_contrast",
+  11: "mention_states_use",
+  15: "mention_states_use",
+  16: "mention_states_contrast",
+  29: "mention_states_use",
+  46: "sota_claim_only",
+  51: "reported_finding",
+  69: "similarity_remark",
+  77: "negated_use",
+  79: "negated_use",
+  86: "states_comparison",
+  87: "similarity_remark",
+  91: "method_not_setup",
+  95: "method_not_setup",
+  102: "departs_from_setup",
+  105: "method_not_setup",
+  114: "method_not_setup",
+  120: "method_not_setup",
+  151: "s2_result_without_results",
+  152: "s2_result_without_results",
+  153: "s2_result_without_results",
+  154: "s2_result_without_results",
+  155: "s2_result_without_results",
+  156: "s2_result_without_results",
+  158: "s2_result_without_results",
+  159: "s2_result_without_results",
+  160: "s2_result_without_results",
+  161: "s2_result_without_results",
+  162: "s2_result_without_results",
+  165: "s2_result_without_results",
+  175: "mention_states_contrast",
+};
+
+/** Precision after R2-78b on the replayable edges (replay base = published). */
+const REPLAYED_AFTER: Record<string, Counts> = {
+  mentions: { n: 23, correct: 17, wrong: 3, unclear: 3 },
+  compares: { n: 21, correct: 16, wrong: 4, unclear: 1 },
+  uses_resource: { n: 22, correct: 15, wrong: 4, unclear: 3 },
+  follows_setup: { n: 17, correct: 13, wrong: 2, unclear: 2 },
+  surveyed: { n: 30, correct: 30, wrong: 0, unclear: 0 },
+  s2_result: { n: 4, correct: 3, wrong: 0, unclear: 1 },
+  contrasts: { n: 13, correct: 13, wrong: 0, unclear: 0 },
+  builds_on: { n: 19, correct: 18, wrong: 0, unclear: 1 },
+};
+
+/** Precision after R2-78b on every judged edge: the check run on the
+ * published quote with the published function (covers the 20 edges the
+ * one-sentence replay cannot rebuild). */
+const FULL_AFTER: Record<string, Counts> = {
+  mentions: { n: 21, correct: 17, wrong: 1, unclear: 3 },
+  compares: { n: 25, correct: 20, wrong: 4, unclear: 1 },
+  uses_resource: { n: 24, correct: 16, wrong: 5, unclear: 3 },
+  follows_setup: { n: 22, correct: 18, wrong: 2, unclear: 2 },
+  surveyed: { n: 30, correct: 30, wrong: 0, unclear: 0 },
+  s2_result: { n: 4, correct: 3, wrong: 0, unclear: 1 },
+  contrasts: { n: 15, correct: 14, wrong: 1, unclear: 0 },
+  builds_on: { n: 20, correct: 19, wrong: 0, unclear: 1 },
+};
 
 function count(edges: GoldEdge[]): Record<string, Counts> {
   const out: Record<string, Counts> = {};
@@ -143,7 +231,7 @@ function wilsonLower(k: number, n: number, z = 1.96): number {
   return (c - r) / d;
 }
 
-const replayed = GOLD.edges.map((e) => ({ e, now: replay(e) }));
+const replayed = GOLD.edges.map((e) => ({ e, ...replay(e) }));
 
 describe("citation-function gold set (R2-78)", () => {
   it("has the expected shape", () => {
@@ -174,20 +262,85 @@ describe("citation-function gold set (R2-78)", () => {
   });
 
   it("replays through the build's classifier path; moved edges are listed", () => {
+    // Table alone (before the R2-78b checks): the 20 one-sentence differences.
     const differs: Record<number, CitationFunction | null> = {};
-    for (const { e, now } of replayed) if (now !== e.function) differs[e.id] = now;
+    for (const { e, base } of replayed) if (base !== e.function) differs[e.id] = base;
     expect(differs).toEqual(REPLAY_DIFFERS);
   });
 
   it("pins the precision of the replayed labels", () => {
-    const kept = replayed.filter(({ e, now }) => now === e.function).map(({ e }) => e);
+    const kept = replayed.filter(({ e, base }) => base === e.function).map(({ e }) => e);
     expect(count(kept)).toEqual(REPLAYED);
+  });
+
+  it("R2-78b: the sentence checks only remove labels, and only the listed ones", () => {
+    const dropped: Record<number, string> = {};
+    for (const { e, base, now } of replayed) {
+      if (now === base) continue;
+      // A check never relabels: it removes.
+      expect(now).toBeNull();
+      dropped[e.id] =
+        citationFunctionVeto(base as CitationFunction, replayEvidence(e), e.rule) ?? "";
+    }
+    expect(dropped).toEqual(R2_78B_DROPPED);
+  });
+
+  it("R2-78b: pins the precision after the checks (replayable and full set)", () => {
+    const kept = replayed
+      .filter(({ e, base, now }) => base === e.function && now === e.function)
+      .map(({ e }) => e);
+    expect(count(kept)).toEqual(REPLAYED_AFTER);
+    const full = GOLD.edges.filter(
+      (e) => citationFunctionVeto(e.function, e.quote, e.rule) === null,
+    );
+    expect(count(full)).toEqual(FULL_AFTER);
+  });
+
+  it("R2-78b: core's tier table carries these numbers and its tiers follow from them", () => {
+    for (const fn of CITATION_FUNCTIONS) {
+      const t = CITATION_FUNCTION_TIERS[fn];
+      if (fn === "cited_only") {
+        // No sentence, not in the gold set: hidden, but written (a fact of the
+        // reference list, not a reading of a sentence).
+        expect([t.published.n, t.replayed, t.full, t.tier, t.write]).toEqual([
+          0,
+          null,
+          null,
+          "hide",
+          true,
+        ]);
+        continue;
+      }
+      const pick = (c: Counts | undefined) => ({ correct: c?.correct, n: c?.n });
+      expect(t.published).toEqual(pick(PUBLISHED[fn]));
+      expect(t.replayed).toEqual(pick(REPLAYED_AFTER[fn]));
+      expect(t.full).toEqual(pick(FULL_AFTER[fn]));
+      expect(t.tier).toBe(tierForPrecision(t));
+      expect(t.write).toBe(t.tier !== "hide");
+    }
+    const tiers = Object.fromEntries(
+      CITATION_FUNCTIONS.map((f) => [f, CITATION_FUNCTION_TIERS[f].tier]),
+    );
+    expect(tiers).toEqual({
+      builds_on: "show",
+      contrasts: "show",
+      surveyed: "show",
+      compares: "hedged",
+      follows_setup: "hedged",
+      mentions: "hedged",
+      uses_resource: "hide",
+      s2_result: "hide",
+      cited_only: "hide",
+    });
   });
 
   it("no judged-wrong edge moved INTO a shown function by the replay", () => {
     // A wrong edge may leave its function (that is a fix); it must not land on
     // a function the display shows unhedged without being re-judged.
-    const shown = new Set<CitationFunction>(["surveyed", "builds_on", "contrasts"]);
+    const shown = new Set<CitationFunction>(
+      CITATION_FUNCTIONS.filter((f) => CITATION_FUNCTION_TIERS[f].tier === "show"),
+    );
+    expect([...shown].sort()).toEqual(["builds_on", "contrasts", "surveyed"]);
     const landed = replayed.filter(
       ({ e, now }) =>
         now !== null && now !== e.function && shown.has(now) && e.judgement !== "correct",
@@ -195,3 +348,19 @@ describe("citation-function gold set (R2-78)", () => {
     expect(landed.map(({ e }) => e.id)).toEqual([]);
   });
 });
+
+/** The evidence the replay's classifier rests on (the quote, or the abstract
+ * sentence); used to name the reason a check removed a label. */
+function replayEvidence(e: GoldEdge): string | null {
+  const abs = e.quote_kind === "abstract";
+  return classifyS2Pair({
+    found: true,
+    intents: e.intents,
+    contexts: abs ? [] : [e.quote],
+    isInfluential: e.influential,
+    citingTitle: e.citing,
+    citingSurvey: isSurveyLike({ title: e.citing }),
+    cited: { title: e.cited.title, year: e.cited.year, authors: e.cited.authors } as never,
+    citingAbstract: abs ? e.quote : null,
+  }).evidence;
+}

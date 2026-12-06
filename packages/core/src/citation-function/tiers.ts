@@ -1,0 +1,174 @@
+/**
+ * Display tiers of the citation functions (design 41 R2-78 / R2-78b, #673).
+ *
+ * One table, read by BOTH sides:
+ *  - the pipeline (`citationDetailFor`) does not WRITE a function whose
+ *    measured precision is too low (`writeCitationFunction` = false): the
+ *    lineage files are public data, read by the CSV export and by others,
+ *    and a label there reads as a claim whether or not our UI draws it;
+ *  - the web UI shows a written function only as its tier says
+ *    (`show` = plain, `hedged` = dashed + 「推定」, `hide` = the plain
+ *    「引用」 it shows today).
+ *
+ * The numbers come from the hand-judged gold set
+ * (`apps/pipeline/test/lineage/theme/fixtures/citation-function-gold-v1.json`,
+ * 201 edges; `citationFunctionGold.test.ts` pins them). Change a tier by
+ * re-measuring and editing the numbers, never by hand-picking the tier: the
+ * test recomputes every tier from its numbers with `tierForPrecision`.
+ */
+
+import type { CitationFunction } from "./index.js";
+
+export type CitationFunctionTier = "show" | "hedged" | "hide";
+
+/** Precision at or above which a function is shown plainly. */
+export const SHOW_AT = 0.85;
+/** Precision at or above which a function is shown hedged; below it the
+ * function is hidden AND not written (`write: false`). */
+export const HEDGE_AT = 0.65;
+/** Rules tuned on the same sample read optimistic: an estimate within this
+ * margin above a threshold takes the lower tier until a fresh sample is judged. */
+export const IN_SAMPLE_MARGIN = 0.05;
+/** Fewer judged edges than this cannot carry a label. */
+export const MIN_JUDGED = 10;
+
+export interface CitationFunctionMeasure {
+  /** Correct / judged on the published labels (R2-78, before R2-78b). */
+  published: { correct: number; n: number };
+  /** Correct / kept after the R2-78b sentence checks, on the edges whose
+   * one-sentence replay reproduces the published function; `null` = not measured. */
+  replayed: { correct: number; n: number } | null;
+  /** Correct / kept after the R2-78b checks on every judged edge (the check
+   * run on the published quote; covers the edges the replay cannot rebuild). */
+  full: { correct: number; n: number } | null;
+  /** The rules of this function were changed while looking at this sample. */
+  tunedInSample: boolean;
+}
+
+export interface CitationFunctionTierEntry extends CitationFunctionMeasure {
+  tier: CitationFunctionTier;
+  /** Whether the pipeline writes the function into the public data. */
+  write: boolean;
+  note: string;
+}
+
+/** Date of the measurement the table rests on. */
+export const CITATION_FUNCTION_TIERS_AS_OF = "2026-12-06";
+
+/** The tier a measurement earns (the decision rule of design 41 R2-78b). */
+export function tierForPrecision(m: CitationFunctionMeasure): CitationFunctionTier {
+  const est = estimatedPrecision(m);
+  if (est === null) return "hide";
+  const margin = m.tunedInSample ? IN_SAMPLE_MARGIN : 0;
+  if (est >= SHOW_AT + margin) return "show";
+  if (est >= HEDGE_AT + margin) return "hedged";
+  return "hide";
+}
+
+/** The conservative estimate: the lower of the replayed and full-set
+ * precision after the checks (the published one when neither exists);
+ * `null` when fewer than `MIN_JUDGED` edges carry the label. */
+export function estimatedPrecision(m: CitationFunctionMeasure): number | null {
+  const parts = [m.replayed, m.full].filter((p): p is { correct: number; n: number } => !!p);
+  const use = parts.length > 0 ? parts : [m.published];
+  if (use.some((p) => p.n < MIN_JUDGED)) return null;
+  return Math.min(...use.map((p) => p.correct / p.n));
+}
+
+export const CITATION_FUNCTION_TIERS: Readonly<
+  Record<CitationFunction, CitationFunctionTierEntry>
+> = Object.freeze({
+  surveyed: {
+    published: { correct: 30, n: 30 },
+    replayed: { correct: 30, n: 30 },
+    full: { correct: 30, n: 30 },
+    tunedInSample: false,
+    tier: "show",
+    write: true,
+    note: "概説で紹介",
+  },
+  builds_on: {
+    published: { correct: 19, n: 20 },
+    replayed: { correct: 18, n: 19 },
+    full: { correct: 19, n: 20 },
+    tunedInSample: false,
+    tier: "show",
+    write: true,
+    note: "手法を発展（強い関係 extends と同じ辺）",
+  },
+  contrasts: {
+    published: { correct: 14, n: 15 },
+    replayed: { correct: 13, n: 13 },
+    full: { correct: 14, n: 15 },
+    tunedInSample: false,
+    tier: "show",
+    write: true,
+    note: "違いを指摘（強い関係 contrasts と同じ辺）",
+  },
+  compares: {
+    published: { correct: 20, n: 30 },
+    replayed: { correct: 16, n: 21 },
+    full: { correct: 20, n: 25 },
+    tunedInSample: true,
+    tier: "hedged",
+    write: true,
+    note: "比較の対象（推定）。「最高性能」だけの文と他者の報告を外した",
+  },
+  follows_setup: {
+    published: { correct: 18, n: 30 },
+    replayed: { correct: 13, n: 17 },
+    full: { correct: 18, n: 22 },
+    tunedInSample: true,
+    tier: "hedged",
+    write: true,
+    note: "設定にならう（推定）。設定の語がない「手法の採用」を外した",
+  },
+  mentions: {
+    published: { correct: 17, n: 30 },
+    replayed: { correct: 17, n: 23 },
+    full: { correct: 17, n: 21 },
+    tunedInSample: true,
+    tier: "hedged",
+    write: true,
+    note: "引用（今の灰色のまま）。利用・違い・比較を述べる文を外した",
+  },
+  uses_resource: {
+    published: { correct: 16, n: 30 },
+    replayed: { correct: 15, n: 22 },
+    full: { correct: 16, n: 24 },
+    tunedInSample: true,
+    tier: "hide",
+    write: false,
+    note: "0.667 は 0.65 に近く、同じ標本で直した数字なので書かない",
+  },
+  s2_result: {
+    published: { correct: 4, n: 16 },
+    replayed: { correct: 3, n: 4 },
+    full: { correct: 3, n: 4 },
+    tunedInSample: true,
+    tier: "hide",
+    write: false,
+    note: "結果の語がない文を外すと 4 本しか残らず、精度を言えない",
+  },
+  cited_only: {
+    published: { correct: 0, n: 0 },
+    replayed: null,
+    full: null,
+    tunedInSample: false,
+    tier: "hide",
+    write: true,
+    note: "参考文献リストにある事実（文の読み取りではない）。表示は「引用」のまま",
+  },
+});
+
+/** The display tier of `fn` (`hide` for an unknown value). */
+export function citationFunctionTier(fn: string): CitationFunctionTier {
+  return Object.hasOwn(CITATION_FUNCTION_TIERS, fn)
+    ? CITATION_FUNCTION_TIERS[fn as CitationFunction].tier
+    : "hide";
+}
+
+/** Whether the pipeline writes `fn` into a lineage file. */
+export function writeCitationFunction(fn: CitationFunction): boolean {
+  return CITATION_FUNCTION_TIERS[fn].write;
+}
