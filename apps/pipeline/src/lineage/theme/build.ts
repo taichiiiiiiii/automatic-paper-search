@@ -64,10 +64,9 @@ import {
 import { DegradedClassificationError, evidenceClassifiedRate } from "./classificationGate.js";
 import { CrossrefReferenceSource } from "./crossrefReferences.js";
 import {
-  type DatasetPaperLike,
   datasetExclusionEnabled,
   datasetExclusions,
-  datasetPaperReason,
+  intentionalDatasetExclusion,
 } from "./datasetPapers.js";
 import { DblpVenueSource } from "./dblpVenues.js";
 import { dedupNodesByStrongAlias, dropEdgesOfMergedNodes } from "./dedup.js";
@@ -1235,6 +1234,7 @@ export async function buildThemeLineage(
     for (const id of gone) nodes.delete(id);
     edges = edges.filter((e) => !gone.has(e.src) && !gone.has(e.dst));
   }
+  const excludedDatasetIds = new Set(datasetExcluded.excluded.map((x) => x.id));
   for (const x of datasetExcluded.excluded) {
     logger.warn(`topic gate: excluded dataset/benchmark paper ${x.id} (${x.reason})`);
   }
@@ -1472,13 +1472,14 @@ export async function buildThemeLineage(
       publishedPath: outPath,
       newNodes: orderedNodes,
       newEdges: orderedEdges,
-      // R2-76: published dataset/benchmark papers are gone on purpose.
+      // R2-76: published dataset/benchmark papers are gone on purpose:
+      // those the rule flags on the published node itself, and those this
+      // build excluded (meta.excluded_dataset_papers) — the OpenAlex
+      // type=dataset signal is not in the published node, so without the
+      // second test such a node would be counted as lost (exit 4).
       ...(excludeDatasetPapers
         ? {
-            isIntentionalExclusion: (n: unknown) =>
-              n !== null &&
-              typeof n === "object" &&
-              datasetPaperReason(n as DatasetPaperLike) !== null,
+            isIntentionalExclusion: intentionalDatasetExclusion(excludedDatasetIds),
           }
         : {}),
     });

@@ -26,6 +26,21 @@
  *     a model / method / framework ("We present Imagen, a text-to-image
  *     diffusion model … we introduce DrawBench, a … benchmark" stays);
  *     "we also introduce X, a benchmark" is a side contribution and stays.
+ *     Only complete sentences count: published abstracts are cut (themes
+ *     ~1,000 characters, catalogs ~300, ending in "…"), so the cut last
+ *     fragment is never read as the intro;
+ *
+ * Rules 3 and 4 never fire when the paper ALSO says it is a method paper
+ * (review of #672): the title names a method next to the dataset ("A
+ * Dataset and Method", "A Benchmark and Multi-Agent Framework", "Foundation
+ * Dataset and Model", "Benchmark with … Algorithm", "<Name>: Benchmarking
+ * and Improving …"), a clause-opening gerund makes the dataset an object
+ * ("Augmenting … Datasets", "Vectorizing Datasets to …", "Aligning Datasets
+ * and Models"), or the abstract says "we propose / present / introduce a …
+ * model / framework / method". Trade-off: a pure benchmark paper whose
+ * "and" continues to a non-method noun ("A Dataset and Benchmark", "A
+ * Benchmark and Metric") still counts, and "Benchmarking and Evaluating /
+ * Analyzing …" stays a benchmark. Rules 1 and 2 are not vetoed.
  *
  * A keep list overrides all of it for papers known to be method papers.
  *
@@ -114,10 +129,99 @@ const NOUN = "(?:data ?sets?|benchmarks?|corpus|corpora)";
  * dataset name: method nouns, verbs-as-connectors and function words
  * ("Adapting … to the X Dataset" is not a dataset noun phrase). */
 const METHOD_WORD =
-  /^(?:to|the|a|an|of|for|in|at|and|or|as|into|we|our|is|are|be|do|does|can|how|what|why|when|only|not|models?|methods?|networks?|nets?|approach(?:es)?|frameworks?|baselines?|algorithms?|architectures?|learning|training|distillation|condensation|pruning|augmentation|selection|search|attacks?|defen[cs]es?|via|using|with|without|towards?|beyond|improv(?:e|es|ing)|is|are|on|from|by)$/i;
+  /^(?:to|the|a|an|of|for|in|at|and|or|as|into|we|our|is|are|be|do|does|can|how|what|why|when|only|not|models?|methods?|networks?|nets?|approach(?:es)?|frameworks?|baselines?|algorithms?|architectures?|learning|training|distillation|condensation|pruning|augmentation|selection|search|attacks?|defen[cs]es?|via|using|with|without|towards?|beyond|improv(?:e|es|ing)|is|are|on|from|by|over|across|under|between|among|within|through|against|about)$/i;
 
 /** Words allowed right after the head noun of a dataset clause. */
-const FOLLOWER = /^(?:for|of|and|with|on|in|to|towards?)$/i;
+const FOLLOWER = /^(?:for|of|and|&|with|on|in|to|towards?)$/i;
+
+/** A method the title names next to the dataset ("A Dataset and Method",
+ * "A Benchmark and Multi-Agent Framework", "Foundation Dataset and Model"):
+ * such a paper contributes a method and stays in a method lineage. */
+const METHOD_NOUN =
+  /^(?:methods?|models?|frameworks?|approach(?:es)?|algorithms?|agents?|systems?|architectures?|networks?|pipelines?|baselines?|solutions?)$/i;
+/** Ends the conjunct after "and" ("A Dataset and Model for …"). */
+const CONJUNCT_END =
+  /^(?:for|of|with|on|in|to|towards?|via|using|across|beyond|under|over|from|at|by|through)$/i;
+
+function bare(word: string): string {
+  return word.replace(/[^\p{L}\p{N}-]/gu, "");
+}
+
+/** After "with" only a method of the paper's own counts: "Benchmark with
+ * Motion-Centric Adaptive Algorithm" adds one, "Benchmark with Multimodal
+ * Large Language Models" names what is evaluated. */
+const WITH_METHOD_NOUN =
+  /^(?:methods?|frameworks?|approach(?:es)?|algorithms?|baselines?|pipelines?|architectures?|solutions?)$/i;
+
+/** `toks[k]` is "and"/"&" (or "with") and the conjunct after it names a
+ * method noun (the last part of a hyphenated word counts: "Multi-Agent"). */
+function andLeadsToMethod(toks: readonly string[], k: number): boolean {
+  const conj = toks[k] ?? "";
+  const nounRe = /^with$/i.test(conj) ? WITH_METHOD_NOUN : METHOD_NOUN;
+  if (!/^(?:and|&|with)$/i.test(conj)) return false;
+  for (let m = k + 1; m < toks.length; m++) {
+    const word = bare(toks[m]!);
+    if (CONJUNCT_END.test(word)) return false;
+    const last = word.split("-").pop() ?? word;
+    if (nounRe.test(word) || nounRe.test(last)) return true;
+    if (/[,;]$/.test(toks[m]!)) return false;
+  }
+  return false;
+}
+
+/** A gerund that opens a clause (optionally after an -ly adverb) is a
+ * VERB taking the dataset as its object: "Augmenting Small-Scale Audio
+ * Classification Datasets", "Vectorizing Datasets to …", "Aligning
+ * Datasets and Models", "Automatically Building … Datasets". Task names
+ * that are nouns ("Reasoning Benchmark", "Grounding Benchmark") and
+ * hyphenated compounds ("OCR-Reasoning Benchmark") are modifiers. */
+const NOMINAL_GERUND =
+  /^(?:reasoning|understanding|answering|driving|grounding|planning|tracking|captioning|editing|counting|embedding|reading|parsing|rendering|imaging|monitoring|following|programming|forecasting|coding|writing|speaking|listening|retrieving|clustering|matching|labeling|labelling)$/i;
+function opensWithVerbGerund(modifiers: readonly string[]): boolean {
+  let i = 0;
+  if (modifiers.length > 1 && /^[a-z]+ly$/i.test(bare(modifiers[0]!))) i = 1;
+  const word = bare(modifiers[i] ?? "");
+  return /^[a-z]{3,}ing$/i.test(word) && !NOMINAL_GERUND.test(word);
+}
+
+/** Evaluation verbs: "<Name>: Benchmarking and Analyzing …" is still a
+ * benchmark paper; any other continuation ("Benchmarking and Improving /
+ * Enhancing / Optimizing …", "Benchmarking and New Recipe") adds a method. */
+const EVALUATION_VERB =
+  /^(?:evaluating|analy[sz]ing|understanding|investigating|dissecting|assessing|measuring|diagnosing|probing|auditing|characteri[sz]ing|exploring|quantifying|examining|comparing)$/i;
+
+/** The title names a method next to its dataset/benchmark (see
+ * {@link andLeadsToMethod}, {@link EVALUATION_VERB}): never a dataset paper
+ * by its title, and it vetoes the abstract rule too. */
+function titleNamesMethod(title: string): boolean {
+  const toks = tokens(title);
+  const nounRe = new RegExp(`^${NOUN}$`, "i");
+  for (let j = 0; j < toks.length; j++) {
+    const word = bare(toks[j]!).toLowerCase();
+    if (word === "benchmarking") {
+      if (
+        /^(?:and|&)$/i.test(toks[j + 1] ?? "") &&
+        !EVALUATION_VERB.test(bare(toks[j + 2] ?? ""))
+      ) {
+        return true;
+      }
+      continue;
+    }
+    const isDataSet = word === "data" && /^sets?$/i.test(bare(toks[j + 1] ?? ""));
+    if (!nounRe.test(word) && !isDataSet && !/-?bench$/i.test(word)) continue;
+    let k = isDataSet ? j + 2 : j + 1;
+    while (k < toks.length && nounRe.test(bare(toks[k]!))) k++;
+    if (andLeadsToMethod(toks, k)) return true;
+  }
+  return false;
+}
+
+/** Finite verbs make a clause a sentence ("… Should Be …", "… Is …"). */
+const FINITE_VERB =
+  /^(?:should|must|is|are|was|were|can|cannot|could|will|would|may|might|do|does|did|need|needs)$/i;
+
+/** "Position: Benchmarks for … Should Be …" argues; it releases nothing. */
+const POSITION_PAPER = /^position ?:/i;
 
 /** "The SYNTHIA Dataset", "… Through the ADE20K Dataset". */
 const THE_NAMED = new RegExp(
@@ -141,6 +245,8 @@ function tokens(text: string): string[] {
 function clauseIsDatasetPhrase(clause: string): boolean {
   const toks = tokens(clause.replace(/[,;]+$/, ""));
   if (toks.length === 0) return false;
+  // "Benchmarks for … Should Be Reliability-Aware": a sentence, not a name.
+  if (toks.some((w) => FINITE_VERB.test(bare(w)))) return false;
   let i = 0;
   if (/^(?:a|an|the)$/i.test(toks[0]!)) i = 1;
   const nounRe = new RegExp(`^${NOUN}$`, "i");
@@ -152,10 +258,14 @@ function clauseIsDatasetPhrase(clause: string): boolean {
     if (nounRe.test(word) || isChallenge || isDataSet) {
       if (toks[j]!.endsWith(",")) return false; // "Benchmarks, Baselines, and …"
       const modifiers = toks.slice(i, j);
-      if (modifiers.some((m) => METHOD_WORD.test(m.replace(/[^\p{L}\p{N}-]/gu, "")))) return false;
+      if (modifiers.some((m) => METHOD_WORD.test(bare(m)))) return false;
+      // "Augmenting … Datasets", "Vectorizing Datasets": a verb, not a name.
+      if (i === 0 && opensWithVerbGerund(modifiers)) return false;
       let k = isDataSet ? j + 2 : j + 1;
       // "Benchmark Datasets for …": a second dataset noun continues the head.
       while (k < toks.length && nounRe.test(toks[k]!)) k++;
+      // "A Dataset and Method for …": the paper also contributes a method.
+      if (andLeadsToMethod(toks, k)) return false;
       const next = toks[k];
       return next === undefined || FOLLOWER.test(next);
     }
@@ -165,6 +275,7 @@ function clauseIsDatasetPhrase(clause: string): boolean {
 
 function titleReason(title: string): string | null {
   const t = clean(title);
+  if (POSITION_PAPER.test(t)) return null;
   const named = THE_NAMED.exec(t);
   if (named) {
     const words = tokens(named[1]!.trim());
@@ -196,13 +307,37 @@ const NAMED_DATASET_INTRO = new RegExp(
 const METHOD_INTRO =
   /\b(?:we|this (?:paper|work|article))\s+(?:first\s+|then\s+|further\s+)?(?:propose|present|introduce|develop|design)s?\s+(?:[^\s,:;.]+\s*[,:]\s*)?(?:a|an|the|our)?\s*(?:(?!(?:to|for|of|that|which|designed|benchmarks?|data ?sets?|corpus|corpora)\b)[^\s.;]+\s+){0,6}?(?:models?|methods?|approach|framework|network|architecture|algorithm|agent|library|system|technique|module|mechanism|loss|strategy|paradigm|pipeline|layer|transformer|scheme)\b/i;
 
+/** The abstract / TLDR text a node publishes. */
+function abstractTexts(paper: DatasetPaperLike): string[] {
+  return [str(paper.short_abstract), str(paper.tldr)].map(clean).filter(Boolean);
+}
+
+/** The paper says it introduces a model / method of its own somewhere in
+ * the visible abstract or TLDR. */
+function abstractIntroducesMethod(paper: DatasetPaperLike): boolean {
+  return abstractTexts(paper).some((text) => METHOD_INTRO.test(text));
+}
+
+/** Published abstracts are cut (themes at ~1,000 characters, catalogs at
+ * ~300) and end with an ellipsis. */
+const TRUNCATED = /(?:\u2026|\.\.\.)\s*$/;
+
+/**
+ * The abstract introduces a named dataset/benchmark as THE contribution.
+ * Only complete sentences count: on a cut abstract the last fragment is
+ * dropped, so the intro sentence is never one whose continuation ("…, a
+ * benchmark and a model") was cut away. A method intro anywhere in the
+ * visible text, or a method named in the title, vetoes it.
+ */
 function abstractReason(paper: DatasetPaperLike): string | null {
-  const body = clean(`${str(paper.short_abstract)} ${str(paper.tldr)}`);
-  if (!body) return null;
-  if (METHOD_INTRO.test(body)) return null;
-  for (const sentence of body.split(SENTENCE_SPLIT)) {
-    const m = NAMED_DATASET_INTRO.exec(sentence);
-    if (m) return `abstract introduces a named dataset/benchmark ("${m[0].slice(0, 80)}")`;
+  if (abstractIntroducesMethod(paper)) return null;
+  for (const text of abstractTexts(paper)) {
+    const sentences = text.split(SENTENCE_SPLIT);
+    if (TRUNCATED.test(text)) sentences.pop();
+    for (const sentence of sentences) {
+      const m = NAMED_DATASET_INTRO.exec(sentence);
+      if (m) return `abstract introduces a named dataset/benchmark ("${m[0].slice(0, 80)}")`;
+    }
   }
   return null;
 }
@@ -222,7 +357,13 @@ export function datasetPaperReason(paper: DatasetPaperLike): string | null {
   }
   const known = KNOWN_DATASET_TITLES.get(key);
   if (known !== undefined) return `known dataset paper (${known})`;
-  return titleReason(title) ?? abstractReason(paper);
+  // Title/abstract rules: nothing in the paper may say it is also a method
+  // paper — a method in the title, or "we propose/present a … model /
+  // framework / method" in the abstract, keeps it.
+  if (titleNamesMethod(clean(title))) return null;
+  const byTitle = titleReason(title);
+  if (byTitle !== null) return abstractIntroducesMethod(paper) ? null : byTitle;
+  return abstractReason(paper);
 }
 
 export interface DatasetExclusion {
@@ -259,4 +400,22 @@ export function datasetExclusions<
   const byId = (a: DatasetExclusion, b: DatasetExclusion): number =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   return { excluded: excluded.sort(byId), keptFocus: keptFocus.sort(byId) };
+}
+
+/**
+ * The exit-4 accounting predicate (`completeness.ts`
+ * `isIntentionalExclusion`): a published node is gone on purpose when the
+ * rule flags the published node itself, or when this build excluded its id
+ * (`meta.excluded_dataset_papers`). The second test covers OpenAlex
+ * `type=dataset`, which a published node does not carry.
+ */
+export function intentionalDatasetExclusion(
+  excludedIds: ReadonlySet<string>,
+): (publishedNode: unknown) => boolean {
+  return (n) => {
+    if (n === null || typeof n !== "object") return false;
+    const id = (n as { id?: unknown }).id;
+    if (typeof id === "string" && excludedIds.has(id)) return true;
+    return datasetPaperReason(n as DatasetPaperLike) !== null;
+  };
 }

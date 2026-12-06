@@ -1053,10 +1053,21 @@ R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・
 | neural-radiance-fields（67 → 66、600 → 583、強い関係 23 → 23） | W4390871896 MatrixCity: A Large-scale City Dataset … | 題名。root は辺の数で選び直され W3215589927 → W3163847416 になる |
 
   - 強い関係の数はどのテーマも変わらない（外れるノードはすべて baseline_only の辺だけ）
+  - 作り直しの後、外れた 12 本の id への直リンク（`?paper=<id>`）は「見つからない」になる
 - **取りこぼし（受け入れる）**: 名前のないデータセットを出す論文（「we present a new synthetic question-answering dataset called PrOntoQA」の Language Models Are Greedy Reasoners、「we release our dataset」の Red Teaming）、「Benchmarking Graph Neural Networks」のように名前のない「Benchmarking …」、題名に何も出ない新しいデータセット論文。拾うには「要旨の最初の 2 文で名前のないデータセットを出し、手法を出さない」などの規則と評価セットが要る
 - **止め方**: `PAPERPILOT_EXCLUDE_DATASET_PAPERS=off`（`buildThemeLineage` の `excludeDatasetPapers: false`）
 - **テスト**: `datasetPapersR276.test.ts`（公開 15 テーマ 741 ノードの題名と関係する要旨の固定値で、テーマごとの除外の集合を完全一致で固定。監査済み 4 テーマは公開ファイルそのもので 0 本。正例・反例 35 件、要旨・OpenAlex type・keep リスト・seed・環境変数、exit 4 の数え方）、`datasetPapersBuildR276.test.ts`（偽の取得で `buildThemeLineage` を回し、除外・ログ・meta・切ったときに残ること、データセット論文が無いビルドは on/off でバイト一致）
 - **公開データ**: このマージでは変わらない。各テーマを作り直したときに効く（監査済み 4 テーマは作り直しても変わらない）
+
+- **レビュー（#672、Opus）で足したこと**: 題名の規則が手法の論文を外していた（会議カタログで規則に当たった 1,355 本の題名の中に約 110 本）。直したのは次の 4 点で、公開 15 テーマの再生の結果（上の 12 本）は変わらない
+  1. 節の頭の動名詞は動詞として読む（「Synthio: Augmenting Small-Scale Audio Classification Datasets …」「Domain2Vec: Vectorizing Datasets to …」「WeightCLIP: Aligning Datasets and Models …」「Distilling Long-tailed Datasets」は残る）。冠詞の後の「A Challenging Benchmark」や、課題名の名詞（Reasoning / Grounding / Question Answering … Benchmark）、ハイフンの複合語（OCR-Reasoning Benchmark）は修飾語のまま
+  2. 題名がデータセットの隣に手法を出していれば残す: dataset / benchmark の後の and（&）の並びに method / model / framework / approach / algorithm / agent / system / architecture / network / pipeline / baseline / solution が来るもの（「LiSu: A Dataset and Method …」「Mosaic3D: Foundation Dataset and Model …」「A Benchmark and Multi-Agent Framework」、カタログで 75 本）、with の後に自分の手法（algorithm / framework / method …、models は評価対象なので数えない）が来るもの、「<名前>: Benchmarking and Improving / Enhancing / Optimizing …」（評価の動詞 Evaluating / Analyzing / Understanding / Investigating / Dissecting … のときだけベンチマークのまま、カタログで 34 本が残る側）。この題名の印は要旨の規則も止める。前置詞（over / across / through …）の後の dataset 語（「UniversalRAG: … over Corpora of …」）、定形動詞を含む節・「Position:」の論文も当てない。トレードオフ: and の後が手法でない名詞（「A Dataset and Benchmark」「A Benchmark and Metric」「A Benchmark and Empirical Study」）の純粋なベンチマーク論文は今まで通り外す
+  3. 題名の規則に当たっても、要旨（または tldr）が「we propose / present / introduce … model / framework / method …」（`METHOD_INTRO`）と言っていれば残す。定番の一覧と OpenAlex type=dataset には効かせない。公開 15 テーマで当たって残るものは 0 本（MatrixCity の「we developed a pipeline」は過去形なので当たらない）
+  4. 要旨だけの規則は、完全な文の中の紹介だけを数える。公開の要旨は切られている（テーマは約 1,000 字、741 本中 578 本が「…」で終わる。カタログは約 300 字）ので、切れた最後の断片（「we introduce X: a benchmark and a…」の続きが手法かもしれない）は読まない。公開中で要旨だけで外れる 2 本（OpenAssistant Conversations、GraphRAG-Bench の論文）は紹介の文が切れ目より前で完結しているので残して外す。B-Pref は題名（「B-Pref: Benchmarking …」）で外れる
+  - exit 4 の数え方: 公開中のノードには OpenAlex の type が無いので、type=dataset だけで外したノードは公開中のノードを見ても判定できず、失われたと数えられていた。今回のビルドの `meta.excluded_dataset_papers` の id（理由「OpenAlex type dataset」を含む）も意図した除外として数える（`intentionalDatasetExclusion`）。スキーマは変えない
+  - PASCAL-Context（W2125215748）は混在の論文（データセットと DPM の改良）で、オーナー指定により一覧で外す（題名・要旨の規則の拒否は効かない）
+  - 精度の確認（会議カタログ）: 規則に当たる論文は 1,355 → 1,158 本（題名 1,292 → 1,148、要旨 63 → 10。新たに当たる本は 0）。残りから無作為に 40 本を 3 回読んだ: 1 回目 39/40（Position: の論文 → 直した）、2 回目 38/40（UniversalRAG、「… Dataset with an Evidence Curation Based Solution」→ 直した）、直した後の新しい 40 本（前の標本を除く）で 40/40
+  - テスト: `datasetPapersReviewR276.test.ts`（上の誤りの題名 13 本、and の後が手法の 75 本・Benchmarking and の 34 本を残す、評価の動詞の 8 本・純粋なベンチマークの形は外す、要旨の手法の紹介による拒否、切れた要旨、exit 4 の type=dataset）。固定値 `fixtures/dataset-papers-review-r276.json`
 
 #### Semantic Segmentation に定番の手法論文（FCN・U-Net・DeepLab・PSPNet・SegFormer・Mask2Former）が無い理由（調査のみ、方針は変えない）
 
