@@ -393,6 +393,9 @@ export interface BuildThemeLineageDeps {
    * `true` = on; absent/false = off (library callers); the CLI turns it on
    * unless PAPERPILOT_INFLUENTIAL_CLASSICS=off. */
   influentialClassics?: boolean;
+  /** #689: arXiv HTML pages the classics' citing-node pairs may fetch
+   * (default 0; see `bfs.ts::addInfluentialClassics`). */
+  influentialClassicsArxivMaxFetches?: number;
   docsRoot: string;
   identityAliasesPath: string;
   /** Only required when `llmStrict !== "off"`. */
@@ -1065,6 +1068,7 @@ export async function buildThemeLineage(
         logger,
         tallyFailures: crossStats?.failed ?? 0,
         datasetNodeIds,
+        arxivMaxFetches: deps.influentialClassicsArxivMaxFetches ?? 0,
         crossNode: { deps: netDeps, completeness, crossref },
       });
       if (classics.admitted.length > 0) {
@@ -1076,7 +1080,11 @@ export async function buildThemeLineage(
             // first pass in this run still counts as a request here.
             `(extra requests: ~${w?.uncached ?? 0} reference list(s) of ${w?.lists ?? 0} not cached, ` +
             `${w?.failed ?? 0} failed, ${w?.pairs ?? 0} pair(s) classified, ` +
-            `${classics.arxivFetches} arXiv HTML page(s) fetched; none for pairs a classic cites)`,
+            `${classics.arxivFetches} arXiv HTML page(s) fetched` +
+            (classics.arxivCapSkips > 0
+              ? `, ${classics.arxivCapSkips} over the classics' cap`
+              : "") +
+            "; none for pairs a classic cites)",
         );
         // #668: its own time mark, only when it did work (no classic = the
         // same log as without the pass).

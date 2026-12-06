@@ -1271,6 +1271,12 @@ export interface AddInfluentialClassicsOptions {
    * citers nor toward the node count of the admission bar, i.e. the bar
    * is applied to the graph as it is published. Omitted = none. */
   datasetNodeIds?: ReadonlySet<string> | null;
+  /** #689: arXiv HTML pages the citing-node -> classic pairs may FETCH
+   * (pages already parsed this run or cached pairs stay free). Default 0:
+   * those pairs keep their S2 contexts (or stay plain citations) and never
+   * wait for the 15 s arXiv pacer; `Infinity` = the build's source as is.
+   * The CLI reads `PAPERPILOT_CLASSICS_ARXIV_MAX_FETCHES`. */
+  arxivMaxFetches?: number;
   /** What the classics' own cross-node walk needs (the build's network
    * deps). Absent/null = no walk: only the edges from the citing nodes. */
   crossNode?: {
@@ -1292,6 +1298,10 @@ export interface InfluentialClassicsResult {
   /** arXiv HTML pages fetched during the whole pass (network requests;
    * only the citing-node -> classic pairs can ask, the walk skips it). */
   arxivFetches: number;
+  /** #689: citing-node -> classic pairs whose arXiv page was not fetched
+   * because of {@link AddInfluentialClassicsOptions.arxivMaxFetches}
+   * (with a finite cap > 0; with 0 HTML is not asked at all). */
+  arxivCapSkips: number;
 }
 
 /** R2-77: the tally and node count as the published graph will see them:
@@ -1308,6 +1318,29 @@ export function tallyWithoutCiters(
     if (kept.size > 0) out.set(id, { paper, citers: kept });
   }
   return out;
+}
+
+/** #689: a view of the build's arXiv HTML source that fetches at most
+ * `cap` new pages (pages parsed this run and cached pairs stay free; a
+ * refused pair answers `budget`, like the source's own run budget). */
+function cappedArxivHtml(
+  html: NonNullable<S2RelationContext["arxivHtml"]>,
+  cap: number,
+  onSkip: () => void,
+): NonNullable<S2RelationContext["arxivHtml"]> {
+  let fetched = 0;
+  const view = Object.create(html) as NonNullable<S2RelationContext["arxivHtml"]>;
+  view.contexts = async (arxivId, cited) => {
+    if (html.needsFetch(arxivId, cited)) {
+      if (fetched >= cap) {
+        onSkip();
+        return { kind: "none", reason: "budget" };
+      }
+      fetched += 1;
+    }
+    return html.contexts(arxivId, cited);
+  };
+  return view;
 }
 
 /**
@@ -1333,6 +1366,7 @@ export async function addInfluentialClassics(
     walkEdges: 0,
     walk: null,
     arxivFetches: 0,
+    arxivCapSkips: 0,
   };
   const admitted = result.admitted;
   if (!scope.options.gate) return result;
@@ -1371,6 +1405,20 @@ export async function addInfluentialClassics(
   const s2 = options.s2Relations ?? null;
   const html = s2?.arxivHtml ?? null;
   const fetchesBefore = html?.stats.fetches ?? 0;
+  // #689: the citing-node -> classic pairs read arXiv HTML only up to
+  // `arxivMaxFetches` new pages (default none): run 47642802294 spent
+  // ~5 min of its classics step behind the 15 s arXiv pacer for them.
+  const cap = Math.max(0, options.arxivMaxFetches ?? 0);
+  const capped =
+    html === null || cap === Number.POSITIVE_INFINITY
+      ? html
+      : cap === 0
+        ? null
+        : cappedArxivHtml(html, cap, () => {
+            result.arxivCapSkips += 1;
+          });
+  const pairS2: S2RelationContext | null =
+    s2 !== null && capped !== html ? { ...s2, arxivHtml: capped } : s2;
   try {
     const titles = new TitleIdentity();
     for (const [id, node] of nodes) titles.register(id, node as unknown as Record<string, unknown>);
@@ -1411,7 +1459,7 @@ export async function addInfluentialClassics(
       });
       admitted.push({ id, refs });
       options.logger?.warn(
-        `topic gate: admitted influential classic ${id} (refs from lineage=${refs}) ${JSON.stringify(String(paper.title ?? "").slice(0, 80))}`,
+        `topic gate: admitted influential classic ${id} (refs from lineage=${refs}, z=${z === null ? "-" : z.toFixed(2)}, ${why}) ${JSON.stringify(String(paper.title ?? "").slice(0, 80))}`,
       );
       for (const citingId of citers) {
         const citingNode = nodes.get(citingId);
@@ -1424,7 +1472,7 @@ export async function addInfluentialClassics(
           citingNode as unknown as Record<string, unknown>,
           counter,
           strictMode,
-          s2,
+          pairS2,
         );
         if (cls === null) continue;
         edges.push(
@@ -1454,7 +1502,9 @@ export async function addInfluentialClassics(
       // cold run short; such a pair keeps its S2 contexts or stays a plain
       // citation). Same context otherwise, deferred pairs included.
       const walkS2: S2RelationContext | null =
-        s2 !== null && html !== null ? { ...s2, arxivHtml: null } : s2;
+        pairS2 !== null && pairS2.arxivHtml !== null && pairS2.arxivHtml !== undefined
+          ? { ...pairS2, arxivHtml: null }
+          : pairS2;
       // #676: the classics' S2 reference lists, now the current pass (queued
       // at admission; see above).
       s2?.source.readAhead?.(
@@ -1498,6 +1548,10 @@ export async function addInfluentialClassics(
       result.walk = walk;
     }
   } finally {
+    // The same for the citing-node pairs' copy (when the walk did not run).
+    if (s2 !== null && pairS2 !== null && pairS2 !== s2 && pairS2.pending !== undefined) {
+      s2.pending ??= pairS2.pending;
+    }
     result.edgesAdded = edgesAdded;
     result.arxivFetches = (html?.stats.fetches ?? 0) - fetchesBefore;
     if (options.apiStats) {

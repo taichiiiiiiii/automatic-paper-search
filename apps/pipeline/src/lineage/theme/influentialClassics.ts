@@ -92,6 +92,22 @@ export function influentialClassicsEnabled(
   return !(v === "off" || v === "0" || v === "false" || v === "no");
 }
 
+export const CLASSICS_ARXIV_MAX_FETCHES_ENV = "PAPERPILOT_CLASSICS_ARXIV_MAX_FETCHES";
+
+/** #689: arXiv HTML pages the citing-node -> classic pairs may fetch
+ * (`bfs.ts::addInfluentialClassics` `arxivMaxFetches`). Default 0 (S2
+ * contexts only); a non-negative integer sets the cap, `all`/`inf` lifts
+ * it (the build's own arXiv budget still applies); anything else = 0. */
+export function classicsArxivMaxFetches(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const v = (env[CLASSICS_ARXIV_MAX_FETCHES_ENV] ?? "").trim().toLowerCase();
+  if (v === "") return 0;
+  if (v === "all" || v === "inf" || v === "infinity") return Number.POSITIVE_INFINITY;
+  // Anything else (a typo) keeps the default: the fast, S2-only path.
+  return /^\d+$/.test(v) ? Number.parseInt(v, 10) : 0;
+}
+
 /** Out-of-graph references seen by the cross-node pass: paper id ->
  * the work as fetched and the distinct graph nodes citing it. */
 export type OutsideReferenceTally = Map<string, { paper: ThemePaper; citers: Set<string> }>;
