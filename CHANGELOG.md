@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — 新しい分野の初回の生成 508 s の時間割と、結果を変えない短縮案（#667、#570）
+
+- 設計 54 に §3.9 を足した。サイトから依頼した「Semantic Segmentation」（run 47628731415、依頼から公開まで約 657 s）の generate 508 s を段ごとに分け（seed 1 s・topic gate の準備 6 s・祖先の段 約 53 s・子孫の段 約 152 s・cross-node 231 s・仕上げ 7 s・付属ファイル 27 s）、arXiv の 15 s 間隔（必要な 17 ページで 240 s）・S2 の 429 の sleep（give-up 1 件の 79 s を含め約 140〜170 s）・OpenAlex・計算に分けた。
+- S2 の参考文献リストと arXiv HTML はペアごとに直列に待つこと（08:37:48 → 08:40:04 の 136 s は子孫の段の S2 の 12 回の 429 の give-up などで arXiv の列が空いていた）、S2 の呼び出し元は 1 本の pacer にそろっていて 429 は S2 側の負荷制限であることをコードとログで確かめた。
+- cross-node の arXiv の需要はログの `(demand)` の行で 12 件（08:40:19〜08:43:55、15 s 間隔なら 180 s、超えた隙間 3 か所で計 51 s）。初版の「13 件」は誤り（08:40:04 の 2105.00097 は子孫の段の需要）。
+- 短縮案を順位づけた: S2 参考文献リストの先読み（#669、PR #676、約 −40〜−60 s、結果は同じ）、先読みしたリストから要る arXiv ページを先に取る（約 −60〜−100 s、次の段）、429 の再試行の上限（D5）と初回の arXiv 枠（D6）は品質に触れるので判断待ち。#676 のレビューの修正（使われなかった先読みの `wasted_requests`・`read_ahead_429`、窓の見積もりの限界、中断、give-up の答えを捨てる案を採らなかった測定）を §3.9.5 に書いた。
+
 ### Changed — S2 の参考文献リストを先読みし、arXiv の 15 s 待ちの間に S2 の要求を進める（#669、#570）
 
 - 新しい分野の初回生成（run 47628731415、generate 508 s）では、BFS と cross-node がペアごとに S2 の参考文献リスト（429 で 1→8 s の backoff）と arXiv HTML（15 s 間隔）を直列に待ち、arXiv の列が 172 s 空いていた（設計 54 §3.9）。これから引く引用元（seed、各 seed の子、cross-node のノード）のリストを、歩く側が arXiv の pacer を待つ間と自分の backoff の sleep の間だけ、同じ 1 本の S2 の列で先に取って預かる（`S2CitationSource.startReadAhead`・`readAhead`、`s2Lane.ts`）。
