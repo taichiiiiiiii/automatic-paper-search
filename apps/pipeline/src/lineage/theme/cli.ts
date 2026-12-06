@@ -75,7 +75,7 @@ import {
 } from "./publishGuard.js";
 import { s2AbstractPrefetchEnabled } from "./s2AbstractFallback.js";
 import { S2_COUNT_FILENAME, S2_COUNT_RETRY, type S2CountRetryOptions } from "./s2CitationCounts.js";
-import { S2_REFERENCES_FILENAME } from "./s2Citations.js";
+import { S2_REFERENCES_FILENAME, s2ReadAheadEnabled } from "./s2Citations.js";
 import { DEFAULT_DESCENDANT_CANDIDATES } from "./s2Expansion.js";
 import { sanitizeTheme, themeLineagePath, themeSlug } from "./slug.js";
 import { CachedTopicEmbedder, createTransformersEmbedder } from "./topicEmbedding.js";
@@ -553,6 +553,8 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
         ? null
         : {
             cachePath: join(lineageCacheDir(layout), S2_REFERENCES_FILENAME),
+            // #669: PAPERPILOT_S2_READAHEAD=off sends each list when the walk asks.
+            readAhead: s2ReadAheadEnabled(process.env),
             apiKey: env.s2ApiKey,
           },
     // R2-28: arXiv HTML contexts / Crossref lists / DBLP venues (opt-in).

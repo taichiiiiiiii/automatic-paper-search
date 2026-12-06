@@ -418,6 +418,11 @@ export interface BuildThemeLineageDeps {
     cachePath: string | null;
     apiKey?: string | null;
     minIntervalMs?: number | null;
+    /** #669: read the BFS / cross-node citing papers' S2 reference lists
+     * ahead in the walk's idle time (same answers to the walk). Keyed runs
+     * only. The CLI enables it (`PAPERPILOT_S2_READAHEAD=off` disables);
+     * omitted = off. */
+    readAhead?: boolean;
     /** Defaults to `fetchImpl` / `sleep` above. */
     fetchImpl?: FetchLike;
   } | null;
@@ -663,6 +668,11 @@ export async function buildThemeLineage(
           minIntervalMs: deps.s2Citations.minIntervalMs ?? null,
           logger,
         });
+  // #669: keyed runs only (keyless S2 sheds most requests; reading ahead
+  // there would mostly add 429s and long backoffs).
+  if (s2Source !== null && deps.s2Citations?.readAhead === true && deps.s2Citations.apiKey) {
+    s2Source.startReadAhead();
+  }
   // R2-28: arXiv HTML contexts where S2 has none (opt-in).
   const arxivHtml =
     s2Source === null || deps.arxivHtml == null
@@ -676,6 +686,8 @@ export async function buildThemeLineage(
           maxFetches: deps.arxivHtml.maxFetches,
           crawlDelayMs: deps.arxivHtml.crawlDelayMs,
           pacer: deps.arxivHtml.pacer ?? null,
+          // #669: the S2 read-ahead sends while the walk waits for arXiv.
+          onDemandWait: (ms) => s2Source.noteWalkIdle(ms),
           // #527: keep the budget for pages that backed a strong edge last time.
           priorityIds: priorityArxivIdsFromLineage(
             output !== null ? output : themeLineagePath(deps.docsRoot, slug),
@@ -941,6 +953,7 @@ export async function buildThemeLineage(
     logger.info?.(parts.join("; "));
   };
   let bfsResult: Awaited<ReturnType<typeof runBfsAndDescendants>>;
+  let bfsDone = false;
   try {
     bfsResult = await runBfsAndDescendants(
       seeds,
@@ -967,9 +980,12 @@ export async function buildThemeLineage(
       netDeps,
       completeness,
     );
+    bfsDone = true;
   } finally {
     // Later pages are requested on demand only; buffered answers stay.
     arxivHtml?.stopPrefetch();
+    // #669: the read-ahead lives until the cross-node pass ends.
+    if (!bfsDone) s2Source?.closeReadAhead();
   }
   if (s2Expansion !== null) logger.info?.(s2Expansion.summary());
   if (abstractFallback !== null) {
@@ -998,70 +1014,80 @@ export async function buildThemeLineage(
   const classicsOn = deps.influentialClassics === true && topicScope.options.gate;
   const outsideReferences: OutsideReferenceTally | null = classicsOn ? new Map() : null;
   const crossStats: CrossNodeStats | null = classicsOn ? emptyCrossNodeStats() : null;
-  const crossAdded = await addCrossNodeEdges(
-    nodes,
-    edges,
-    {
-      provider,
-      strictMode: llmStrict,
-      s2Relations,
-      apiCitations: noLlm,
-      apiStats,
-      crossref,
-      outsideReferences,
-      stats: crossStats,
-    },
-    netDeps,
-    completeness,
-  );
-  if (crossAdded > 0) {
-    logger.warn(`cross-node pass added ${crossAdded} edges (in-graph citations not seen by BFS)`);
-  }
-  phaseMark("cross-node", nodes.size, edges.length);
-  if (outsideReferences !== null) {
-    // R2-77 (#677 review): the admission bar counts the graph as it is
-    // published, i.e. without the dataset papers R2-76 removes below.
-    const datasetNodeIds = excludeDatasetPapers
-      ? new Set(
-          datasetExclusions(nodes.values(), {
-            focusIds: new Set(seedIds),
-            publicationTypeOf: (n) => publicationTypeOf(n),
-          }).excluded.map((x) => x.id),
-        )
-      : null;
-    const classics = await addInfluentialClassics(nodes, edges, {
-      tally: outsideReferences,
-      scope: topicScope,
-      relevance: bfsResult.relevance ?? null,
-      maxSeedCite,
-      admissions: bfsResult.admissions,
-      currentYear: wallClockNow().getUTCFullYear(),
-      provider,
-      strictMode: llmStrict,
-      s2Relations,
-      apiCitations: noLlm,
-      apiStats,
-      logger,
-      tallyFailures: crossStats?.failed ?? 0,
-      datasetNodeIds,
-      crossNode: { deps: netDeps, completeness, crossref },
-    });
-    if (classics.admitted.length > 0) {
-      const w = classics.walk;
-      logger.warn(
-        `influential classics: admitted ${classics.admitted.length} paper(s) the citation ceiling kept out, ` +
-          `${classics.edgesAdded} edge(s) from citing nodes + ${classics.walkEdges} from the classics' own references ` +
-          // `uncached` is approximate: a list read ahead or cached by the
-          // first pass in this run still counts as a request here.
-          `(extra requests: ~${w?.uncached ?? 0} reference list(s) of ${w?.lists ?? 0} not cached, ` +
-          `${w?.failed ?? 0} failed, ${w?.pairs ?? 0} pair(s) classified, ` +
-          `${classics.arxivFetches} arXiv HTML page(s) fetched; none for pairs a classic cites)`,
-      );
-      // #668: its own time mark, only when it did work (no classic = the
-      // same log as without the pass).
-      phaseMark("influential-classics", nodes.size, edges.length);
+  try {
+    const crossAdded = await addCrossNodeEdges(
+      nodes,
+      edges,
+      {
+        provider,
+        strictMode: llmStrict,
+        s2Relations,
+        apiCitations: noLlm,
+        apiStats,
+        crossref,
+        outsideReferences,
+        stats: crossStats,
+      },
+      netDeps,
+      completeness,
+    );
+    if (crossAdded > 0) {
+      logger.warn(`cross-node pass added ${crossAdded} edges (in-graph citations not seen by BFS)`);
     }
+    phaseMark("cross-node", nodes.size, edges.length);
+    // #676 x R2-77: the classics pass is the second cross-node pass (the
+    // classics' own reference lists), so it runs while the S2 read-ahead is
+    // still open and queues those lists like the first pass does; the
+    // read-ahead closes only after both passes, even when one throws.
+    if (outsideReferences !== null) {
+      // R2-77 (#677 review): the admission bar counts the graph as it is
+      // published, i.e. without the dataset papers R2-76 removes below.
+      const datasetNodeIds = excludeDatasetPapers
+        ? new Set(
+            datasetExclusions(nodes.values(), {
+              focusIds: new Set(seedIds),
+              publicationTypeOf: (n) => publicationTypeOf(n),
+            }).excluded.map((x) => x.id),
+          )
+        : null;
+      const classics = await addInfluentialClassics(nodes, edges, {
+        tally: outsideReferences,
+        scope: topicScope,
+        relevance: bfsResult.relevance ?? null,
+        maxSeedCite,
+        admissions: bfsResult.admissions,
+        currentYear: wallClockNow().getUTCFullYear(),
+        provider,
+        strictMode: llmStrict,
+        s2Relations,
+        apiCitations: noLlm,
+        apiStats,
+        logger,
+        tallyFailures: crossStats?.failed ?? 0,
+        datasetNodeIds,
+        crossNode: { deps: netDeps, completeness, crossref },
+      });
+      if (classics.admitted.length > 0) {
+        const w = classics.walk;
+        logger.warn(
+          `influential classics: admitted ${classics.admitted.length} paper(s) the citation ceiling kept out, ` +
+            `${classics.edgesAdded} edge(s) from citing nodes + ${classics.walkEdges} from the classics' own references ` +
+            // `uncached` is approximate: a list read ahead or cached by the
+            // first pass in this run still counts as a request here.
+            `(extra requests: ~${w?.uncached ?? 0} reference list(s) of ${w?.lists ?? 0} not cached, ` +
+            `${w?.failed ?? 0} failed, ${w?.pairs ?? 0} pair(s) classified, ` +
+            `${classics.arxivFetches} arXiv HTML page(s) fetched; none for pairs a classic cites)`,
+        );
+        // #668: its own time mark, only when it did work (no classic = the
+        // same log as without the pass).
+        phaseMark("influential-classics", nodes.size, edges.length);
+      }
+    }
+  } finally {
+    s2Source?.closeReadAhead();
   }
+  const readAheadLine = s2Source?.readAheadSummary() ?? null;
+  if (readAheadLine !== null) logger.info?.(readAheadLine);
   // R2-20: batched context-LLM answers for the pairs deferred above.
   const deferredChanged = await applyDeferredS2Relations(edges, s2Relations, provider);
   if (deferredChanged > 0) {
