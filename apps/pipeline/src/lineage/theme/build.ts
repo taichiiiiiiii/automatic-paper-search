@@ -47,12 +47,15 @@ import {
 import type { ArxivPacer } from "./arxivPacer.js";
 import {
   addCrossNodeEdges,
+  addInfluentialClassics,
   addVersionFamilyEdges,
   applyDeferredS2Relations,
+  type CrossNodeStats,
   confirmPreSeedEmbeddingAdmissions,
   confirmSupportAdmissions,
   confirmWeakAdmissions,
   dropReversedEdges,
+  emptyCrossNodeStats,
   runBfsAndDescendants,
 } from "./bfs.js";
 import {
@@ -98,6 +101,7 @@ import {
   resolveAndDedupSeeds,
   resolveSeedPaperId,
 } from "./identity.js";
+import type { OutsideReferenceTally } from "./influentialClassics.js";
 import { pruneLowImpactLeaves } from "./lowImpact.js";
 import { publicationTypeOf } from "./node.js";
 import { suspectMergedRecords } from "./nodeIdentityGuard.js";
@@ -384,6 +388,11 @@ export interface BuildThemeLineageDeps {
    * (S2 citations with a key). `true` = on; absent/false = off (library
    * callers); the CLI turns it on unless PAPERPILOT_S2_ABSTRACT_PREFETCH=off. */
   s2AbstractPrefetch?: boolean;
+  /** R2-77 (#674): admit influential classics the citation ceiling kept
+   * out (`influentialClassics.ts`, `bfs.ts::addInfluentialClassics`).
+   * `true` = on; absent/false = off (library callers); the CLI turns it on
+   * unless PAPERPILOT_INFLUENTIAL_CLASSICS=off. */
+  influentialClassics?: boolean;
   docsRoot: string;
   identityAliasesPath: string;
   /** Only required when `llmStrict !== "off"`. */
@@ -1000,24 +1009,85 @@ export async function buildThemeLineage(
   }
 
   const apiStats = { apiCitations: bfsResult.apiCitations, s2Unreachable: bfsResult.s2Unreachable };
-  let crossAdded: number;
+  // R2-77: the cross-node pass reads every node's reference list; with the
+  // influential-classics pass on it also tallies the out-of-graph ones.
+  const classicsOn = deps.influentialClassics === true && topicScope.options.gate;
+  const outsideReferences: OutsideReferenceTally | null = classicsOn ? new Map() : null;
+  const crossStats: CrossNodeStats | null = classicsOn ? emptyCrossNodeStats() : null;
   try {
-    crossAdded = await addCrossNodeEdges(
+    const crossAdded = await addCrossNodeEdges(
       nodes,
       edges,
-      { provider, strictMode: llmStrict, s2Relations, apiCitations: noLlm, apiStats, crossref },
+      {
+        provider,
+        strictMode: llmStrict,
+        s2Relations,
+        apiCitations: noLlm,
+        apiStats,
+        crossref,
+        outsideReferences,
+        stats: crossStats,
+      },
       netDeps,
       completeness,
     );
+    if (crossAdded > 0) {
+      logger.warn(`cross-node pass added ${crossAdded} edges (in-graph citations not seen by BFS)`);
+    }
+    phaseMark("cross-node", nodes.size, edges.length);
+    // #676 x R2-77: the classics pass is the second cross-node pass (the
+    // classics' own reference lists), so it runs while the S2 read-ahead is
+    // still open and queues those lists like the first pass does; the
+    // read-ahead closes only after both passes, even when one throws.
+    if (outsideReferences !== null) {
+      // R2-77 (#677 review): the admission bar counts the graph as it is
+      // published, i.e. without the dataset papers R2-76 removes below.
+      const datasetNodeIds = excludeDatasetPapers
+        ? new Set(
+            datasetExclusions(nodes.values(), {
+              focusIds: new Set(seedIds),
+              publicationTypeOf: (n) => publicationTypeOf(n),
+            }).excluded.map((x) => x.id),
+          )
+        : null;
+      const classics = await addInfluentialClassics(nodes, edges, {
+        tally: outsideReferences,
+        scope: topicScope,
+        relevance: bfsResult.relevance ?? null,
+        maxSeedCite,
+        admissions: bfsResult.admissions,
+        currentYear: wallClockNow().getUTCFullYear(),
+        provider,
+        strictMode: llmStrict,
+        s2Relations,
+        apiCitations: noLlm,
+        apiStats,
+        logger,
+        tallyFailures: crossStats?.failed ?? 0,
+        datasetNodeIds,
+        crossNode: { deps: netDeps, completeness, crossref },
+      });
+      if (classics.admitted.length > 0) {
+        const w = classics.walk;
+        logger.warn(
+          `influential classics: admitted ${classics.admitted.length} paper(s) the citation ceiling kept out, ` +
+            `${classics.edgesAdded} edge(s) from citing nodes + ${classics.walkEdges} from the classics' own references ` +
+            // `uncached` is approximate: a list read ahead or cached by the
+            // first pass in this run still counts as a request here.
+            `(extra requests: ~${w?.uncached ?? 0} reference list(s) of ${w?.lists ?? 0} not cached, ` +
+            `${w?.failed ?? 0} failed, ${w?.pairs ?? 0} pair(s) classified, ` +
+            `${classics.arxivFetches} arXiv HTML page(s) fetched; none for pairs a classic cites)`,
+        );
+        // #668: its own time mark, only when it did work (no classic = the
+        // same log as without the pass).
+        phaseMark("influential-classics", nodes.size, edges.length);
+      }
+    }
   } finally {
     s2Source?.closeReadAhead();
   }
   const readAheadLine = s2Source?.readAheadSummary() ?? null;
   if (readAheadLine !== null) logger.info?.(readAheadLine);
-  if (crossAdded > 0) {
-    logger.warn(`cross-node pass added ${crossAdded} edges (in-graph citations not seen by BFS)`);
-  }
-  phaseMark("cross-node", nodes.size, edges.length);
   // R2-20: batched context-LLM answers for the pairs deferred above.
   const deferredChanged = await applyDeferredS2Relations(edges, s2Relations, provider);
   if (deferredChanged > 0) {
