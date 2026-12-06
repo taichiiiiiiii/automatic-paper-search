@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 家系図のカードと線を、枠の幅と最初の拡大率が決まってから 1 回だけ描く（#521）
+
+- これまでは窓の幅から推した仮の幅で全カードを並べ、測った枠の幅で同じ長いタスクの中に並べ直していた。枠（svg の大きさ・年の帯）は最初の commit で描き、カードと線は幅と拡大率が決まってから `startTransition` で描く（`LineageTree.tsx`）。枠が測れないときは仮の幅で描く。`?q=` と `?node=` のスクロールはカードが出てからで、`?node=` が最後になる順は変えない。
+- 11/19 のローカル測定（CPU 4 倍）: NeRF 1280px 読み込みの最大の長いタスク 264→138 ms、NeRF 412px の合計 325→226 ms。`r521-perf-initial-mount.test.tsx`（カードの挿入は各 1 回・挿入後の移動 0、スクロールの順、幅 0 のとき）は修正前の LineageTree で失敗する。
+
 ### Added — 家系図の線に「引用の働き」を精度の段階つきで描き分ける（#679、#592、R2-79）
 
 - 辺の `citation.function` を、R2-78b の層の表（`packages/core/src/citation-function/tiers.ts`、画面の層）で描き分ける。どの面も Web の `citationFunctionDisplay(edge.citation)` ひとつを通す。「概説で紹介」は青緑の点々の線、「比較の対象（推定）」は紫の長い破線で描き、「手法を発展」・「違いを指摘」は今の拡張・対比の線のまま名前を出す。言及・設定の踏襲（書くが描かない）、利用・S2 の result（書かない）、引用文のないものは、今の灰色の「引用」のまま。
