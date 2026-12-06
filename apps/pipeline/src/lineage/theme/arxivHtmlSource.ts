@@ -99,6 +99,9 @@ export interface ArxivHtmlDeps {
    * `sleep` / `monotonicNow` / `crawlDelayMs` (library callers, tests).
    */
   pacer?: ArxivPacer | null;
+  /** #669: told how long the demand path is about to wait for the pacer
+   * (the S2 read-ahead uses that time). Must not change anything. */
+  onDemandWait?: ((ms: number) => void) | null;
   /** `info` (optional) gets one line per arxiv.org request (#605: the
    * Actions log timestamps give the per-request timeline). */
   logger?: { warn: (msg: string) => void; info?: (msg: string) => void };
@@ -274,6 +277,18 @@ export class ArxivHtmlContextSource {
     prefetchUsed: 0,
   };
 
+  /** #668: where the demand path's time went (ms). Log only, kept out of
+   * `stats` so the prefetch's same-decision checks need not exclude it. */
+  readonly time = {
+    /** The demand path waiting for a page (pacer, prefetched answer, HTTP). */
+    demandBlockedMs: 0,
+    /** Of that, waiting for the pacer before its own request started. */
+    demandPacerWaitMs: 0,
+    /** arxiv.org requests (demand and prefetch), send to body read. */
+    httpMs: 0,
+    requests: 0,
+  };
+
   constructor(cachePath: string | null, deps: ArxivHtmlDeps) {
     this.cachePath = cachePath;
     this.deps = deps;
@@ -336,6 +351,17 @@ export class ArxivHtmlContextSource {
   /** One GET of the page (no pacing here: callers hold the pacer). */
   private async request(id: string, why: "demand" | "prefetch"): Promise<RawFetch> {
     this.deps.logger?.info?.(`arxiv html: GET ${id} (${why})`);
+    const clock = this.deps.monotonicNow ?? Date.now;
+    const sentAt = clock();
+    this.time.requests += 1;
+    try {
+      return await this.send(id);
+    } finally {
+      this.time.httpMs += clock() - sentAt;
+    }
+  }
+
+  private async send(id: string): Promise<RawFetch> {
     const ua = `PaperPilot/0.1 (theme lineage citation contexts${
       this.deps.contact ? `; mailto:${this.deps.contact}` : ""
     })`;
@@ -446,8 +472,19 @@ export class ArxivHtmlContextSource {
       this.stats.budgetSkips += 1;
       return "budget";
     }
+    // #669: the walk now waits for the arXiv pacer's next slot — unless the
+    // seed prefetch of this page has already started (the walk then waits
+    // only for that response, so the pacer's slot would overstate the idle
+    // time and let the S2 read-ahead send while the walk is busy) or is done.
+    const ticket = this.prefetchedPages.get(id)?.state();
+    if (this.deps.onDemandWait && ticket !== "started" && ticket !== "done") {
+      const idle = this.pacer.nextSlotInMs();
+      if (idle > 0) this.deps.onDemandWait(idle);
+    }
     // #605: a buffered prefetch answer stands in for the request this
     // demand would make now; everything below treats it the same way.
+    const clock = this.deps.monotonicNow ?? Date.now;
+    const askedAt = clock();
     let got = await this.takePrefetched(id);
     if (got === null) {
       if (this.prefetchRefused) {
@@ -457,14 +494,18 @@ export class ArxivHtmlContextSource {
       }
       // Re-checked when the request is due: a prefetch may be refused while
       // this demand waits for the pacer.
-      got = await this.pacer.run(
-        async () => (this.prefetchRefused ? null : this.request(id, "demand")),
-        PRIORITY_DEMAND,
-      );
+      const queuedAt = clock();
+      got = await this.pacer.run(async () => {
+        this.time.demandPacerWaitMs += clock() - queuedAt;
+        return this.prefetchRefused ? null : this.request(id, "demand");
+      }, PRIORITY_DEMAND);
+      this.time.demandBlockedMs += clock() - askedAt;
       if (got === null) {
         this.stats.blocked = true;
         return "blocked";
       }
+    } else {
+      this.time.demandBlockedMs += clock() - askedAt;
     }
     this.stats.fetches += 1;
     if (got.kind === "error") {
@@ -536,6 +577,17 @@ export class ArxivHtmlContextSource {
     const n = this.dirty.size;
     this.dirty.clear();
     return n;
+  }
+
+  /** #668: one log line, e.g. `arxiv html time: requests=19
+   * demand_blocked_s=170.3 demand_pacer_wait_s=160.1 http_s=12.4`. */
+  timeLine(): string {
+    const s = (ms: number) => (Math.round(ms / 100) / 10).toFixed(1);
+    const t = this.time;
+    return (
+      `arxiv html time: requests=${t.requests} demand_blocked_s=${s(t.demandBlockedMs)} ` +
+      `demand_pacer_wait_s=${s(t.demandPacerWaitMs)} http_s=${s(t.httpMs)}`
+    );
   }
 
   summary(): string {

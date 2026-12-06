@@ -21,6 +21,25 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 書くこと（`write`、測った層に従う）と画面の層（`tier`）を分けた。新しい標本（規則を見ていない辺、判定者 1 人）で compares 10/12 = 0.83、mentions 7/12 = 0.58、follows_setup 4/4（少なすぎる）。mentions と follows_setup は書き続けるが、画面では今の「引用」のまま（`displayOverride`、理由付き）。画面で働きを描くのは surveyed・builds_on・contrasts（そのまま）と compares（破線・「推定」）だけ。
 - 関係・confidence・根拠文・provenance・強い関係は変わらない（公開中 16 テーマの規則の辺 2,082 本を再生し、`citation` 以外が一致）。公開データはこの変更では書き換えない。
 
+### Docs — 新しい分野の初回の生成 508 s の時間割と、結果を変えない短縮案（#667、#570）
+
+- 設計 54 に §3.9 を足した。サイトから依頼した「Semantic Segmentation」（run 47628731415、依頼から公開まで約 657 s）の generate 508 s を段ごとに分け（seed 1 s・topic gate の準備 6 s・祖先の段 約 53 s・子孫の段 約 152 s・cross-node 231 s・仕上げ 7 s・付属ファイル 27 s）、arXiv の 15 s 間隔（必要な 17 ページで 240 s）・S2 の 429 の sleep（give-up 1 件の 79 s を含め約 140〜170 s）・OpenAlex・計算に分けた。
+- S2 の参考文献リストと arXiv HTML はペアごとに直列に待つこと（08:37:48 → 08:40:04 の 136 s は子孫の段の S2 の 12 回の 429 の give-up などで arXiv の列が空いていた）、S2 の呼び出し元は 1 本の pacer にそろっていて 429 は S2 側の負荷制限であることをコードとログで確かめた。
+- cross-node の arXiv の需要はログの `(demand)` の行で 12 件（08:40:19〜08:43:55、15 s 間隔なら 180 s、超えた隙間 3 か所で計 51 s）。初版の「13 件」は誤り（08:40:04 の 2105.00097 は子孫の段の需要）。
+- 短縮案を順位づけた: S2 参考文献リストの先読み（#669、PR #676、約 −40〜−60 s、結果は同じ）、先読みしたリストから要る arXiv ページを先に取る（約 −60〜−100 s、次の段）、429 の再試行の上限（D5）と初回の arXiv 枠（D6）は品質に触れるので判断待ち。#676 のレビューの修正（使われなかった先読みの `wasted_requests`・`read_ahead_429`、窓の見積もりの限界、中断、give-up の答えを捨てる案を採らなかった測定）を §3.9.5 に書いた。
+
+### Changed — S2 の参考文献リストを先読みし、arXiv の 15 s 待ちの間に S2 の要求を進める（#669、#570）
+
+- 新しい分野の初回生成（run 47628731415、generate 508 s）では、BFS と cross-node がペアごとに S2 の参考文献リスト（429 で 1→8 s の backoff）と arXiv HTML（15 s 間隔）を直列に待ち、arXiv の列が 172 s 空いていた（設計 54 §3.9）。これから引く引用元（seed、各 seed の子、cross-node のノード）のリストを、歩く側が arXiv の pacer を待つ間と自分の backoff の sleep の間だけ、同じ 1 本の S2 の列で先に取って預かる（`S2CitationSource.startReadAhead`・`readAhead`、`s2Lane.ts`）。
+- 窓は見積もり: 先読みは窓の終わりの 2 s 前までに送れる時だけ送るが、S2 の応答がそれより遅い時や歩く側が窓より早く戻った時は、歩く側の次の要求が先読みの 1 送信分（応答と 1.25 s の間隔）待つことがある。arXiv の窓は、そのページの seed の先読みがまだ始まっていない時だけ知らせる（始まっていれば歩く側は pacer ではなくその応答を待つので、窓を大きく見積もりすぎる）。
+- 結果は同じ: 預かった答えの統計・429 の記録・breaker・警告・memo・キャッシュの書き込みは、歩く側がそのリストを引く時点で今と同じ順に適用する。ids か題名が違う記録や breaker が開いている時は捨てて歩く側が自分で送る。使われなかった先読み（捨てた・閉じた時に未使用・breaker や close で再試行の途中で止めた）は、キャッシュに書かず送った要求を `wasted_requests` に、その 429 を `read_ahead_429` に数える（`s2 read-ahead:` 行と `s2 429 telemetry:` 行の末尾）ので、ネットワークの要求は先読み無しの分＋`wasted_requests`、S2 の 429 は `429`＋`read_ahead_429` ちょうど。先読みの時間は `s2 time:` の他の欄に入れず `read_ahead_s` に出す。close の後に backoff の sleep 中の先読みはその場で止まる（自前の unref したタイマーを消す）。S2 の送信は 1 本の lane で、間隔 1.25 s 以上・同時 1 本のまま。
+- `PAPERPILOT_S2_READAHEAD=off` で止められる。偽の時計の証明（`s2ReadAhead669.test.ts`）: 13 種の応答と breaker が開く 2 通りの世界 × 8 通りの先読みで結果・キャッシュのバイト・全統計・警告が一致、build 全体で `lineage.json`・キャッシュ・警告がバイト一致して早く終わる。再試行の途中で止めた先読み（5 送信 → `wasted_requests=5`・`read_ahead_429=5`）、連続 give-up 中と自分の give-up が未消費の間は始めない 2 つの守り、close で backoff のタイマーが消えることもテストした。見積もりは新しい分野の初回で約 −40〜−60 s。
+
+### Changed — 生成ステップの時間の内訳をログに出す（#668、#570）
+
+- generate のログに、S2 の待ちの内訳（`s2 time: requests=… pace_wait_s=… backoff_429_s=… backoff_other_s=… http_s=…`）、arXiv HTML の需要側の待ち（`arxiv html time: requests=… demand_blocked_s=… demand_pacer_wait_s=… http_s=…`）、BFS の祖先の段・子孫の段・cross-node の終わりの区切り（`phase: <段> done (nodes=… edges=…); s2 requests=… 429=…; arxiv fetches=…`）を 1 行ずつ出す。新しい分野の初回（run 47628731415）では S2 の 429 の sleep と arXiv の 15 s 待ちの分け方がログから読めず、時間割が推定になっていた。
+- ログだけの変更で、`lineage.json`・キャッシュ・判定に使う数は変わらない（時間は `stats` の外に置き、#605 の先読みの同一性の比較にも入らない）。仮想の時計で各合計と行の形を確かめるテストを足した。
+
 ### Added — 引用の働き（citation.function）の正解ラベル集と働きごとの精度（#673、#592）
 
 - 公開中の 4 テーマ（citation 付き）から、引用文のある辺を働きごとに最大 30 本（少ない働きは全部）、計 201 本を決まった順で選び、引用文と題名を読んで正しい・誤り・不明を付けた（`apps/pipeline/test/lineage/theme/fixtures/citation-function-gold-v1.json`）。判定基準は設計 41 R2-78。

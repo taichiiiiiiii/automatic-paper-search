@@ -142,6 +142,11 @@ export class ArxivPacer {
     };
   }
 
+  /** #669: ms until the spacing allows the next request (0 = now). */
+  nextSlotInMs(): number {
+    return Math.max(0, this.waitMs());
+  }
+
   private waitMs(): number {
     const last = this.lastStartMs();
     if (last === null) return 0;
