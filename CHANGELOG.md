@@ -13,6 +13,20 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 上向き・横向きの線（#461 の破線）に働きの模様が重なるときは、模様を交互にして両方の手がかりを残す。`--rel-compares` を背景に 4.0:1 に濃くした（以前は 2.9:1）。
 - 表示だけの変更: 関係・強い関係の数・配置・並び順・検索・CSV/BibTeX の書き出しは変わらない。`citation` のないテーマは今とまったく同じに描く（変更前のコードで記録したスナップショットで確認）。Web の `parseArtifact` は `citation` を閉じた enum で検証して通し、不正なものは捨てる。Semantic Segmentation では引用の線 35 本（概説 7・比較 28）が描き分けられる。
 
+### Changed — 引用の働き（citation.function）の精度を上げる：誤りの型ごとにラベルを外し、精度の低い働きは書かない（#681、#673、#592）
+
+- 引用文 1 文から見える誤りの型ごとに、弱い働きのラベルを**外す**規則を足した（別の働きへの付け替えはしない）。比較（compares）: 「state of the art」だけの文、他者が示した比較の紹介。設定にならう（follows_setup）: 設定の語がない「手法の採用」、instead of、他者のやり方の紹介。利用（uses_resource）: 「使えなかった」などの否定、「X に似ている（X も使う）」、we compare。言及（mentions）: 利用・違い・比較を述べる文。S2 の result: 結果の語がない文。
+- 正解ラベル集（201 本）での精度（再生できる辺／全体の見積もり）: compares 0.696 → 0.762／0.800、follows_setup 0.565 → 0.765／0.818、mentions 0.567 → 0.739／0.810、uses_resource 0.556 → 0.682／0.667、s2_result 0.25 → 3/4。規則は同じ標本を見て書いたので甘めの数字（設計 41 R2-78b）。
+- 働きごとの表示の層（show / hedged / hide、数字と日付付き）を `packages/core/src/citation-function/tiers.ts` に置いた。パイプラインは hide の働き（uses_resource・s2_result）を公開データに書かない（`cited_only` は事実なので書く）。Web の `citationFunctionDisplay` も同じ表を読む（今は画面は変わらない）。
+- 書くこと（`write`、測った層に従う）と画面の層（`tier`）を分けた。新しい標本（規則を見ていない辺、判定者 1 人）で compares 10/12 = 0.83、mentions 7/12 = 0.58、follows_setup 4/4（少なすぎる）。mentions と follows_setup は書き続けるが、画面では今の「引用」のまま（`displayOverride`、理由付き）。画面で働きを描くのは surveyed・builds_on・contrasts（そのまま）と compares（破線・「推定」）だけ。
+- 関係・confidence・根拠文・provenance・強い関係は変わらない（公開中 16 テーマの規則の辺 2,082 本を再生し、`citation` 以外が一致）。公開データはこの変更では書き換えない。
+
+### Added — 引用の働き（citation.function）の正解ラベル集と働きごとの精度（#673、#592）
+
+- 公開中の 4 テーマ（citation 付き）から、引用文のある辺を働きごとに最大 30 本（少ない働きは全部）、計 201 本を決まった順で選び、引用文と題名を読んで正しい・誤り・不明を付けた（`apps/pipeline/test/lineage/theme/fixtures/citation-function-gold-v1.json`）。判定基準は設計 41 R2-78。
+- 精度（不明は正しくない側）: 概説で紹介（surveyed）30/30 = 1.00、手法を発展（builds_on）19/20 = 0.95、違いを指摘（contrasts）14/15 = 0.93、比較（compares）20/30 = 0.67、設定にならう（follows_setup）18/30 = 0.60、言及（mentions）17/30 = 0.57、利用（uses_resource）16/30 = 0.53、S2 の result 4/16 = 0.25。推奨: 0.85 以上の 3 つは出す、compares は控えめ（破線・「推定」）、他は出さない（今の「引用」のまま）。
+- テスト `citationFunctionGold.test.ts` が、この件数と、引用文を build と同じ規則の道で再生したときの働きと精度を固定する。規則を変えて判定済みの辺の働きが動くと失敗する。表示・公開データ・関係・強い関係の数は変わらない。
+
 ### Changed — dataset/benchmark 論文を家系図から外す（#671、R2-76）
 
 - 生成の中で、公開の前に、題名・要旨がデータセット・ベンチマークの論文だと言っていて手法の論文ではないノード（OpenAlex の type=dataset、定番のデータセット論文の一覧、「The X Dataset」「Name: A … Benchmark for …」「Name: Benchmarking …」の形の題名、名前のついたデータセットだけを出す要旨）を辺ごと外す。ログは `topic gate: excluded dataset/benchmark paper <id> (<理由>)`、meta に `excluded_dataset_papers`。seed は外さない。`PAPERPILOT_EXCLUDE_DATASET_PAPERS=off` で止める。
@@ -27,20 +41,6 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 目安「通常 15〜25 分」「目安 15〜25 分」を「目安: 多くの場合 8〜12 分（初めての分野の場合）」にし、入力欄の説明と受付メッセージも「多くの場合 8〜12 分」にした（取得先が混み合うと最大 40 分ほど）。経過 13 分を過ぎたら一度だけ「通常より時間がかかっています（混み合っている場合は最大 40 分ほど）。」と出す。
 - 読み上げ: 1 秒ごとに変わる経過時間を読み上げの対象から外し（枠全体の aria-live をやめ、経過時間は aria-hidden）、工程の変化と 13 分の注意だけを丁寧に知らせる。
 - 「自動検査」の工程が何をしているか（公開前の機械的な検査: 形式・識別子・関係の根拠・公開の関門。データだけの更新では型検査・全テストは公開後に続く）を進み具合の下に書いた。設計 41 の R2-59 に再測定の値を記録した。web だけの変更。
-
-### Changed — 引用の働き（citation.function）の精度を上げる：誤りの型ごとにラベルを外し、精度の低い働きは書かない（#681、#673、#592）
-
-- 引用文 1 文から見える誤りの型ごとに、弱い働きのラベルを**外す**規則を足した（別の働きへの付け替えはしない）。比較（compares）: 「state of the art」だけの文、他者が示した比較の紹介。設定にならう（follows_setup）: 設定の語がない「手法の採用」、instead of、他者のやり方の紹介。利用（uses_resource）: 「使えなかった」などの否定、「X に似ている（X も使う）」、we compare。言及（mentions）: 利用・違い・比較を述べる文。S2 の result: 結果の語がない文。
-- 正解ラベル集（201 本）での精度（再生できる辺／全体の見積もり）: compares 0.696 → 0.762／0.800、follows_setup 0.565 → 0.765／0.818、mentions 0.567 → 0.739／0.810、uses_resource 0.556 → 0.682／0.667、s2_result 0.25 → 3/4。規則は同じ標本を見て書いたので甘めの数字（設計 41 R2-78b）。
-- 働きごとの表示の層（show / hedged / hide、数字と日付付き）を `packages/core/src/citation-function/tiers.ts` に置いた。パイプラインは hide の働き（uses_resource・s2_result）を公開データに書かない（`cited_only` は事実なので書く）。Web の `citationFunctionDisplay` も同じ表を読む（今は画面は変わらない）。
-- 書くこと（`write`、測った層に従う）と画面の層（`tier`）を分けた。新しい標本（規則を見ていない辺、判定者 1 人）で compares 10/12 = 0.83、mentions 7/12 = 0.58、follows_setup 4/4（少なすぎる）。mentions と follows_setup は書き続けるが、画面では今の「引用」のまま（`displayOverride`、理由付き）。画面で働きを描くのは surveyed・builds_on・contrasts（そのまま）と compares（破線・「推定」）だけ。
-- 関係・confidence・根拠文・provenance・強い関係は変わらない（公開中 16 テーマの規則の辺 2,082 本を再生し、`citation` 以外が一致）。公開データはこの変更では書き換えない。
-
-### Added — 引用の働き（citation.function）の正解ラベル集と働きごとの精度（#673、#592）
-
-- 公開中の 4 テーマ（citation 付き）から、引用文のある辺を働きごとに最大 30 本（少ない働きは全部）、計 201 本を決まった順で選び、引用文と題名を読んで正しい・誤り・不明を付けた（`apps/pipeline/test/lineage/theme/fixtures/citation-function-gold-v1.json`）。判定基準は設計 41 R2-78。
-- 精度（不明は正しくない側）: 概説で紹介（surveyed）30/30 = 1.00、手法を発展（builds_on）19/20 = 0.95、違いを指摘（contrasts）14/15 = 0.93、比較（compares）20/30 = 0.67、設定にならう（follows_setup）18/30 = 0.60、言及（mentions）17/30 = 0.57、利用（uses_resource）16/30 = 0.53、S2 の result 4/16 = 0.25。推奨: 0.85 以上の 3 つは出す、compares は控えめ（破線・「推定」）、他は出さない（今の「引用」のまま）。
-- テスト `citationFunctionGold.test.ts` が、この件数と、引用文を build と同じ規則の道で再生したときの働きと精度を固定する。規則を変えて判定済みの辺の働きが動くと失敗する。表示・公開データ・関係・強い関係の数は変わらない。
 
 ### Fixed — 評価結果の報告の仕方の違い（「evaluation results … differ from those in [9]」）を対比の強い関係にしない（#663、#588 D8:A）
 
