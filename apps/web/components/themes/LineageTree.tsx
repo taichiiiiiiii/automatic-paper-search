@@ -1755,6 +1755,9 @@ export function LineageTree({
               viewBox={`0 0 ${svgW} ${svgH}`}
               data-zoom={zoom}
               data-per-line={perLine}
+              // #521: the frame is drawn before the cards (see cardsReady);
+              // say it is still loading until they are there.
+              aria-busy={!cardsReady}
             >
               {/* Year bands: every other year is shaded, and a wrapped year
                   gets a bracket + paper count under its label, so its lines

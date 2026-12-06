@@ -198,5 +198,32 @@ describe("#521 perf: the cards are drawn once, at the measured width", () => {
     render(<LineageTree artifact={artifact()} slug="t" themeName="Test" />);
     const svg = screen.getByRole("group", { name: /時系列家系図/ });
     expect(svg.querySelectorAll("g[data-node-id]")).toHaveLength(N + 1);
+    expect(svg.getAttribute("aria-busy")).toBe("false");
+  });
+
+  // The frame (svg, year bands) is visible before the cards exist, so
+  // "the tree is visible" no longer means "the cards are there" (a firefox
+  // E2E read the card layout in between and got no cards). The tree says
+  // it is still loading with aria-busy until the cards are drawn.
+  it("the tree is aria-busy while its cards are not drawn yet, and not after", () => {
+    const busy: Array<string | null> = [];
+    const mo = new MutationObserver(() => {});
+    mo.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-busy"],
+      attributeOldValue: true,
+    });
+    render(<LineageTree artifact={artifact()} slug="t" themeName="Test" />);
+    for (const r of mo.takeRecords()) {
+      if ((r.target as Element).getAttribute("role") === "group") busy.push(r.oldValue);
+    }
+    mo.disconnect();
+    const svg = screen.getByRole("group", { name: /時系列家系図/ });
+    // It was busy at first (the frame was drawn without cards) ...
+    expect(busy).toContain("true");
+    // ... and once the cards are drawn it is not.
+    expect(svg.querySelectorAll("g[data-node-id]")).toHaveLength(N + 1);
+    expect(svg.getAttribute("aria-busy")).toBe("false");
   });
 });
