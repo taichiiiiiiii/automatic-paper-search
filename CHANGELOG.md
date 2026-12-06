@@ -11,6 +11,8 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 依頼生成の Semantic Segmentation に FCN・DeepLab 系・SegNet が無かった原因は、BFS の引用数の上限（種の最大引用数 × 2）だった。種が 2018 年以降で最大 3,797 引用のため上限は 7,594 で、系譜 34 本のうち 11〜28 本が参照する古典がすべて落ちていた（ログには出ない）。
 - 上限で落ちた論文のうち、系譜の 5 本以上（かつ 25% 以上）が参照し、データセット論文でなく、今のトピックゲートを同じ規則で通るものだけを「分野の古典」として足し、参照している各ノードから辺を張る。ゲートの規則・しきい値は変えない。ログは `topic gate: admitted influential classic <id> (refs from lineage=N)`、`PAPERPILOT_INFLUENTIAL_CLASSICS=off` で止まる。
 - 公開中 15 テーマのオフライン再生: Semantic Segmentation に 6 本（FCN、DeepLab v2・v3・v3+、SegNet、Dilated Convolutions）、ほかの 14 テーマ（監査済み 4 テーマを含む）は 0 本。公開データはこの変更では作り直していない。PSPNet・U-Net・DANet はゲートで、DeepLab v1 は R2-35 の規則で落ちるため、この変更では入らない（設計 41 R2-77 に原因の表）。
+- 足した古典を引用側として交差パスをもう一度回し、古典どうし（FCN → DeepLab v3・v3+ など）と古典 → 古い系譜ノードの辺も張る。古典が入らないときは成果物も通信も変わらない。COCO・PASCAL VOC・ILSVRC などの題名にデータセットの語が無いデータセット論文も外す。しきい値の 1 本手前の候補と、参照リストが読めず数が不完全なときをログに出す。
+- 参照の上限 100 を掛けた再生でも結果は同じ（SS 6 本、他 0 本）。SS の新しい辺は 146 件（系譜 → 古典 103、古典の参照 43、うち古典どうし 14）、lineage.json は生 246 → 453 KB、gzip 36 → 59 KB の見積もり（設計 41 R2-77 追補）。
 
 ### Fixed — 評価結果の報告の仕方の違い（「evaluation results … differ from those in [9]」）を対比の強い関係にしない（#663、#588 D8:A）
 

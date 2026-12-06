@@ -1092,3 +1092,35 @@ R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・
 **残る取りこぼし**（この変更では直らない。直すならそれぞれ別の判断）: PSPNet・DANet（「scene parsing / scene segmentation」と書く。テーマの別名に足せば通るが、種の検索と埋め込みの問い合わせ文が変わる）、U-Net（OpenAlex に要旨が無く医用画像の題名）、DeepLab v1・DPN（R2-35 の「種より古い埋め込みだけ」。R2-35 は LoRA で別分野の古典を止めるために入れた規則なので緩めていない）、OCRNet（幅の切り捨て、案 (a) で入る）、SegFormer（子孫の側の上限、系譜からの参照 4 本）、Mask2Former・HRNet（子孫の側のゲート）。
 
 **公開データ**: 作り直していない。Semantic Segmentation は次の作り直しから 6 本が入る（監査済みではないので公開の止め方は変わらない）。監査済み 4 テーマは再生で追加 0 本。作り直しで万一足されても、監査の入力が変わるので publish guard が置き換えを拒む。
+
+**#677 のレビューを受けた追補**（Opus レビュー PASSED、指摘 6 点）:
+
+1. **古典どうしの辺**: 最初の実装は「系譜のノード → 古典」の辺だけを張り、古典どうし（FCN → DeepLab v3・v3+、v3 → v3+）と、古典が引用する古い系譜ノード（DeconvNet → SegNet など）への辺が無かった。家系図の中心のつながりなので、古典を足した後に、足した古典を引用側として交差パスをもう一度だけ回す（`bfs.ts::addInfluentialClassics` の `crossNode`、既存の `crossNodeWalk` をそのまま使う。順は足した順で決定的）。古典が 1 本も入らないときは何もしない（成果物はパスを切ったときとバイト単位で同じ、`influentialClassicsBuildR277.test.ts` で固定）。追加の通信はログ `influential classics: admitted N paper(s) …, A edge(s) from citing nodes + B from the classics' own references (extra requests: U reference list(s) of L not cached, F failed, P pair(s) classified)` に出る。Semantic Segmentation では参照リスト 6 本（OpenAlex 6〜12 リクエスト）と、組 43 件の判定（S2 が有効なら S2 の照会）。
+2. **データセット論文**: 題名にデータセットの語が無い定番のデータセット論文（Microsoft COCO、PASCAL VOC Challenge、ImageNet Large Scale Visual Recognition Challenge、ImageNet database、COCO-Stuff、Playing for Data、PASCAL-Context、CIFAR）と OpenAlex の `type = dataset` を、`influentialClassics.ts::isDatasetCandidate` で `looksLikeDataset` に加えて外す。R2-76（#672、`datasetPapers.ts::datasetPaperReason`）が develop に入ったら、この関数はそれを呼ぶように替える（別 Issue）。今回の再生ではこの追加で結果は変わらない（COCO・ImageNet はゲートでも落ちる）。
+3. **大きさ**: 下の表。辺は「参照だけ」（baseline_only）がほとんどになるが、削らない。理由: 公開中の Semantic Segmentation はもともと 138 辺のうち 137 辺が baseline_only で、古典の辺だけ削る根拠がない。古典を残しているのはこの辺そのもの（弱い入口の検査の裏付け、影響の小さい葉の検査の「系譜から引用されている」）なので、「古典 1 本あたり N 本を超えたら baseline だけの辺を落とす」とすると、古典が辺なしになって刈られる。成果物の検査（スキーマ・ガード）も辺の完全さを前提にしている。ここでは費用を書くだけにする。
+4. **ログ**: しきい値の 1 本手前の候補（上限で落ち、データセットでなく、系譜からの参照がちょうど 1 本足りない）を `influential classics: near-threshold candidate <id> (refs from lineage=N, need M of K)` で出す。交差パスで参照リストが読めなかった（例外、または OpenAlex の部分応答）ノードがあると、数が下限でしかないので `influential classics: reference counts incomplete: N graph node(s) …` を WARN で出す（足す判定は変えない）。S2 の ID のノード（OpenAlex に参照リストが無く S2 で辺を張るノード）はもともと数えない。
+5. **テスト**: `buildThemeLineage` を通すテスト（偽の OpenAlex）で、(a) 足した古典が弱い入口・種より古い埋め込みだけ・影響の小さい葉の検査と公開の判定を通って残ること、データセット論文は同じ参照数でも入らないこと、(b) 埋め込みだけで入った 2009 年の古典は R2-35 の検査で落ちること（ほかのノードと同じ検査がかかる証拠）、(c) 古典どうし（FCN → DeepLab）と古い系譜ノード → 古典の辺ができること、(d) 古典が入らないときは成果物と通信がパスを切ったときと同じこと、を固定した。
+6. **明記しておくこと**:
+   - 古典の候補の判定には、深さ 1 の母集団が使う S2 の要旨補完（#644）を使わない（保守的）。OpenAlex に要旨の無い古典は題名だけで判定される（U-Net が入らない理由の一つ）。
+   - 足した古典は `path: "classic"` と判定理由つきで記録されるので、`confirmWeakAdmissions` では z ≥ zHi なら強い貸し手（つながる弱い入口を裏付ける）になり、z < zHi なら自分が弱い入口として、系譜からの 5 本以上のつながりで裏付けられる。
+   - **再生の忠実さ**: 最初の再生（上の表）は OpenAlex の `referenced_works` 全体を数えていて、交差パスの参照の上限（`CROSS_NODE_LIMIT` = 100、`fetchRelatedViaOpenalex` が先頭 200 件から基礎論文を優先して 100 件に切る）を掛けていなかった。今回、参照が 100 件を超えるノード（15 テーマで 65 本、SS では 3 本）だけ本番の `fetchRelatedViaOpenalex` で読み直して上限を掛けた。結果: 足される論文は同じ（SS 6 本、他 14 テーマ 0 本、監査済み 4 テーマも 0 本）。参照数は DeepLab v3+ だけ 12 → 11 に減った（ほかは同じ）。
+
+**再生（上限 100 を掛けた、本番の `addInfluentialClassics` と古典の交差パス）**:
+
+| テーマ | 足される論文 | 新しい辺 |
+|---|---|---|
+| semantic-segmentation | 6 本（FCN 28、DeepLab v2 24、Dilated Conv 17、SegNet 12、DeepLab v3 11、DeepLab v3+ 11） | 系譜 → 古典の組 103 件 + 古典の参照の組 43 件（うち古典どうし 14 件、DeconvNet → SegNet などの古い系譜ノード → 古典 28 件、別レコードの COCO-Stuff 1 件）= 146 件 |
+| 監査済み 4 テーマ | 0 本 | 0 |
+| ほか 10 テーマ | 0 本 | 0 |
+
+辺の数は「組の数」。本番（LLM なし、S2 あり）は組ごとに S2 の照会が読めれば辺を張る（`classifyWithoutLlm`）ので、ほぼ組の数になる。S2 なしの再生（OpenAlex の年・引用数の推定だけ）では 79 + 35 = 114 辺。しきい値の 1 本手前のログに出た候補: SS の Non-local Neural Networks・VGG（8/9）、Prompt Tuning の Attention Is All You Need（16/17）、Speculative Decoding の OPT（10/11）、SSM の Kalman filter（18/19）、FlashAttention の BERT（4/5）。いずれも汎用の論文か別分野で、1 本足りても多くはゲートで落ちる。
+
+**大きさ**（Semantic Segmentation の lineage.json、公開中の 34 ノード・138 辺に 6 ノードと上の辺を足した見積もり。辺は公開中の辺を型に題名と ID を差し替え、ノードは OpenAlex の書誌から作った。整形は公開ファイルと同じでバイト一致を確認済み）:
+
+| | 生 | gzip |
+|---|---:|---:|
+| 今 | 245,602 B | 35,971 B |
+| 系譜 → 古典の辺だけ（最初の実装、+103 辺） | 395,774 B（+150 KB、+61%） | 53,412 B（+17 KB、+48%） |
+| 古典の交差パス込み（この変更、+146 辺） | 452,673 B（+207 KB、+84%） | 58,989 B（+23 KB、+64%） |
+
+gzip の見積もりは型の辺の引用文をそのまま写しているので、実物より少し小さめに出る。生で 453 KB は公開中の最大（Neural Radiance Fields 911 KB）の半分で、大きさの検査は無い。
