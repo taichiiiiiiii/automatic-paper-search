@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 家系図のカードと線を、枠の幅と最初の拡大率が決まってから 1 回だけ描く（#521）
+
+- これまでは窓の幅から推した仮の幅で全カードを並べ、測った枠の幅で同じ長いタスクの中に並べ直していた。枠（svg の大きさ・年の帯）は最初の commit で描き、カードと線は幅と拡大率が決まってから `startTransition` で描く（`LineageTree.tsx`）。枠が測れないときは仮の幅で描く。`?q=` と `?node=` のスクロールはカードが出てからで、`?node=` が最後になる順は変えない。
+- 11/19 のローカル測定（CPU 4 倍）: NeRF 1280px 読み込みの最大の長いタスク 264→138 ms、NeRF 412px の合計 325→226 ms。`r521-perf-initial-mount.test.tsx`（カードの挿入は各 1 回・挿入後の移動 0、スクロールの順、幅 0 のとき）は修正前の LineageTree で失敗する。
+
 ### Changed — S2 の参考文献リストを先読みし、arXiv の 15 s 待ちの間に S2 の要求を進める（#669、#570）
 
 - 新しい分野の初回生成（run 47628731415、generate 508 s）では、BFS と cross-node がペアごとに S2 の参考文献リスト（429 で 1→8 s の backoff）と arXiv HTML（15 s 間隔）を直列に待ち、arXiv の列が 172 s 空いていた（設計 54 §3.9）。これから引く引用元（seed、各 seed の子、cross-node のノード）のリストを、歩く側が arXiv の pacer を待つ間と自分の backoff の sleep の間だけ、同じ 1 本の S2 の列で先に取って預かる（`S2CitationSource.startReadAhead`・`readAhead`、`s2Lane.ts`）。
