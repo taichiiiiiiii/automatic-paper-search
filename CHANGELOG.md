@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 生成ステップの時間の内訳をログに出す（#668、#570）
+
+- generate のログに、S2 の待ちの内訳（`s2 time: requests=… pace_wait_s=… backoff_429_s=… backoff_other_s=… http_s=…`）、arXiv HTML の需要側の待ち（`arxiv html time: requests=… demand_blocked_s=… demand_pacer_wait_s=… http_s=…`）、BFS の祖先の段・子孫の段・cross-node の終わりの区切り（`phase: <段> done (nodes=… edges=…); s2 requests=… 429=…; arxiv fetches=…`）を 1 行ずつ出す。新しい分野の初回（run 47628731415）では S2 の 429 の sleep と arXiv の 15 s 待ちの分け方がログから読めず、時間割が推定になっていた。
+- ログだけの変更で、`lineage.json`・キャッシュ・判定に使う数は変わらない（時間は `stats` の外に置き、#605 の先読みの同一性の比較にも入らない）。仮想の時計で各合計と行の形を確かめるテストを足した。
+
 ### Added — 引用の働き（citation.function）の正解ラベル集と働きごとの精度（#673、#592）
 
 - 公開中の 4 テーマ（citation 付き）から、引用文のある辺を働きごとに最大 30 本（少ない働きは全部）、計 201 本を決まった順で選び、引用文と題名を読んで正しい・誤り・不明を付けた（`apps/pipeline/test/lineage/theme/fixtures/citation-function-gold-v1.json`）。判定基準は設計 41 R2-78。
