@@ -1028,3 +1028,120 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
   - 追記（2026-11-30）: Prompt Tuning が 2026-11-29T16:11Z の作り直し（regen-themes run 46281321762、#596 の修正 PR #597 の後）で項目付きになった（476 辺のうち 410 本に `citation`、`meta.citation_detail_version` = `citation-function-v1`）。他の 13 テーマはまだ付いていない。Web の `parseArtifact` は今は `citation` を読まずに捨てる（辺の他の項目は同じ、`meta` の印はそのまま通る）。
 
 R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・関係）から 1 本を選ぶ比較は、`citation` を除いた JSON で行う（`pickEdgeWinner`）。`citation` のキーは `conf` より前に並ぶので、そのままだと印の付いた辺が勝ち、公開される confidence・rationale・provenance が変わってしまう。ファイルの増え方は、Prompt Tuning（69 ノード・479 辺）で生が +101 KB、gzip で +12.5 KB（元は gzip 84 KB、約 +15%）。ほとんどが `quote_sha256` で、圧縮できない。
+
+### R2-78 引用の働き（`citation.function`）の精度を手で測る（#673、#592 の続き）
+
+R2-74 で辺に付いた引用の働きを Web の線の描き分けに使う前に、働きごとの精度を測った。方針（承認済み）: 測った精度が 0.85 以上の働きはそのまま出す、0.65〜0.85 は控えめに出す（弱い言い方・破線）、0.65 未満は出さない（今の灰色の「引用」のまま）。この項目は測定だけで、表示は変えない。
+
+**判定基準（ルーブリック）**。引用文 1 文と 2 本の題名だけを読み、規則とは独立に判定する。正しい = その働きが文から読める。誤り = 文が別の働きをはっきり述べている（または働きを否定している）。不明 = 文が引用先について述べているか分からない（番号の参照が別の論文かもしれない、文が途中で切れている、引用先を指していない）か、2 つの働きの境目。
+
+| 働き | 正しいと判定する条件 |
+| --- | --- |
+| `mentions` | 背景・関連研究として触れるだけで、引用元の研究との関係（利用・踏襲・比較・違い・発展）を述べていない |
+| `cited_only` | 参考文献リストにあるだけで、引用文がない（文がないので今回は測っていない） |
+| `compares` | 引用元が自分の結果・手法を引用先と比べる（比較の基準線、表の行、上回る・劣る） |
+| `contrasts` | 引用先との違い・引用先の限界を述べる（unlike / in contrast / differs from） |
+| `builds_on` | 引用先を拡張・改良・一般化する、土台にする |
+| `uses_resource` | 引用先のデータセット・コード・モデル・重み、または手法の部品をそのまま使う |
+| `follows_setup` | 引用先の実験設定・評価の手順・データの分け方・学習の設定（ハイパーパラメータ・スケジュール）にならう |
+| `surveyed` | 引用元がサーベイ・概説で、引用先をその中で扱う |
+| `s2_result` | Semantic Scholar の intent `result`。引用元が自分の結果を引用先の結果と比べる |
+
+**標本**。`citation` が付いているのは 4 テーマだけ（semantic-segmentation・prompt-tuning・neural-radiance-fields・state-space-models。chain-of-thought-prompting・speculative-decoding・retrieval-augmented-generation はまだ付いていない）。そのうち根拠文に引用文（`引用文: "…"` / `要旨: "…"`）がある 776 本（すべて `quote_sha256` が引用と一致）から、働きごとに最大 30 本（少ない働きは全部）を、テーマを順に回して、`sha256("citation-function-gold-v1|テーマ|src|dst")` の順に選んだ。計 201 本。判定者は 1 人（Opus による精読）。
+
+**結果**（不明は正しくない側に数える。下限は Wilson 95%）:
+
+| 働き | 母数 | n | 正しい | 誤り | 不明 | 精度 | 下限 | 不明を除く精度 | 推奨 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `surveyed` | 43 | 30 | 30 | 0 | 0 | 1.000 | 0.886 | 1.000 | 出す |
+| `builds_on` | 20 | 20 | 19 | 0 | 1 | 0.950 | 0.764 | 1.000 | 出す |
+| `contrasts` | 15 | 15 | 14 | 1 | 0 | 0.933 | 0.702 | 0.933 | 出す |
+| `compares` | 184 | 30 | 20 | 9 | 1 | 0.667 | 0.488 | 0.690 | 控えめに出す（境目） |
+| `follows_setup` | 34 | 30 | 18 | 8 | 4 | 0.600 | 0.423 | 0.692 | 出さない |
+| `mentions` | 421 | 30 | 17 | 9 | 4 | 0.567 | 0.392 | 0.654 | 出さない（「引用」のまま） |
+| `uses_resource` | 43 | 30 | 16 | 10 | 4 | 0.533 | 0.361 | 0.615 | 出さない |
+| `s2_result` | 16 | 16 | 4 | 10 | 2 | 0.250 | 0.102 | 0.286 | 出さない |
+| `cited_only` | — | 0 | — | — | — | — | — | — | 測っていない（文がない） |
+
+**誤りの型**（直すときは型ごとに）:
+
+- `mentions`: 誤りはすべて「もっと強い関係を見落とした」側（手法・データを使う 4、設定にならう 1、違い・限界を述べる 3、結果の比較 1）。不明 4 本のうち 3 本は引用文が引用先を指していない。「背景として言及」と書くと、使っている論文を「触れただけ」と言ってしまう。
+- `compares`: 引用先のデータセット・モデルを使っただけ（4 本。PASCAL-5i・Pascal Context で評価、COCO-Stuff からデータを集める、S4 を使う）、引用先や第三者の比較の結果を紹介しただけ（2 本）、背景（2 本）、評価の仕方にならう（1 本）。
+- `uses_resource`: 設定にならう（2）、比較（1）、「似ている」「着想を得た」（2）、「使えなかった」の否定（1）、背景（4）。
+- `follows_setup`: 手法・部品の採用を設定と読む（3）、引用先のコードを基準線に使う（1）、「〜の代わりに」で設定から外れる（1）、他の研究のやり方の紹介（2）、文の中で踏襲したのは別の論文（1）。
+- `s2_result`: S2 の intent `result` は、違いの指摘・手法の紹介・似ている点の文にも付いている（16 本中 10 本が誤り）。
+- `contrasts`: 誤り 1 本は BlackMamba ← Mamba の評価結果の報告の違いで、#664（R2-73c）で既に直っている（今の規則で再生すると `compares`）。
+- `builds_on`: 不明 1 本は「Ref-NeRF の向きの損失を改変して使う」という部品の改変で、論文全体の「発展」と言うと言い過ぎ。
+
+**表示の推奨と日本語の言い方**（短く平易に。言い過ぎの印を付けたものはその言い方を使わない）:
+
+| 働き | 段階 | 推奨の言い方 | 注意 |
+| --- | --- | --- | --- |
+| `surveyed` | 出す | 概説で紹介 | — |
+| `builds_on` | 出す（今も extends として出している） | 手法を発展 | 部品だけ改変する例があるので「〜の後継」とは言わない |
+| `contrasts` | 出す（今も contrasts として出している） | 違いを指摘 | 「批判」「否定」は言い過ぎ |
+| `compares` | 控えめ（破線） | 比較の対象（推定） | 「結果を比較」は言い過ぎ（誤りの多くはデータセットを使っただけ） |
+| `follows_setup` | 出さない | （出すなら）設定にならう | 手法の採用まで「設定」と言ってしまう |
+| `uses_resource` | 出さない | （出すなら）手法・データを利用 | 「資源を利用」は否定・似ているだけの文にも付く |
+| `mentions` | 出さない | 引用（今の灰色のまま） | 「背景として言及」は言い過ぎ（強い関係の見落としが 3 割） |
+| `s2_result` | 出さない | — | 「結果を比較」は明らかに言い過ぎ（0.25） |
+| `cited_only` | 出さない | （出すなら）引用文なし | 「参考文献のみ」は言い過ぎ（S2 が文を返さなかっただけで、本文で論じている場合がある） |
+
+段階は点推定で決めた。標本が小さいので、Wilson 下限まで 0.85 を超えるのは `surveyed` だけ。`builds_on`・`contrasts` は強い関係の金データ（#455、65/70 = 0.929）でも別に測っているので、合わせて「出す」でよい。`compares` は 0.667 で境目（下限 0.49）。控えめに出すなら、本数を増やして測り直すまでは破線と「（推定）」を付ける。
+
+**テスト**（`apps/pipeline/test/lineage/theme/citationFunctionGold.test.ts`、ラベル集 `fixtures/citation-function-gold-v1.json`）:
+
+- 公開ラベルの判定の件数（上の表）と、精度・Wilson 下限の数字を固定する。
+- 各引用文を build と同じ道（`classifyS2Pair` → `v1RelationFor` → `citationFunctionFor`、辺の S2 intents / isInfluential を渡す）で再生する。再生で働きが変わる 20 本（`REPLAY_DIFFERS`）は列挙して固定する。ほとんどは再生が 1 文しか見ないため（根拠文の引用は 240 字で切れて手がかりが落ちる、「[32, 33, 46, 60]」のような番号を引用先に結び付けるには同じ組の他の文脈が要る）で、`mentions` になる。1 本（#173）は #664 の修正で `contrasts` から `compares` に変わった。
+- 再生で働きが変わらない辺について、働きごとの精度を固定する（`compares` 16/23、`uses_resource` 15/27、`follows_setup` 13/23、`contrasts` 13/13、`builds_on` 18/19、他は公開と同じ）。
+- 規則を変えて判定済みの辺が別の働きに動くと失敗する。動いた辺を読み直して判定を付け直し（判定はその働きに対してだけ成り立つ）、数字とこの節を更新する。誤り・不明の辺が「出す」働き（`surveyed`・`builds_on`・`contrasts`）に入ったら必ず失敗する。
+
+**注意**: 判定者が 1 人で、2 人目の読みはまだない。標本は 4 テーマだけで、`builds_on` は 17/20 が NeRF、`surveyed` は 24/30 が SSM に偏っている（その働きの母集団の偏りそのまま）。`mentions` の 421 本、`compares` の 184 本に対して n = 30 なので、精度の幅は ±0.17 程度ある。
+
+### R2-76（#671）dataset/benchmark 論文を家系図から外す
+
+オーナー依頼（2026-12-06）: Semantic Segmentation の家系図（34 ノード、run 47628731415）に ADE20K・SYNTHIA・COCO-Stuff・Playing for Data（GTA5）・PASCAL-Context のデータセット論文が入っていた。分野の論文はみなこれらで評価するので、参考文献として入ってくる。手法の家系図（アイデアの系譜）には入れない。家系図が厳しくなる向きだけで、公開の基準・since-year の方針は変えない。
+
+- **規則**（`theme/datasetPapers.ts::datasetPaperReason`、精度優先）: そのノード自身の記録が「データセット・ベンチマークの論文」と言い、手法の論文とは言っていないものだけを外す。
+  1. OpenAlex の Work `type` が `dataset`（`toThemeNode` が公開ファイルの外に持つ。公開のバイトは変わらない）
+  2. 題名に dataset の語を持たない定番のデータセット論文の一覧（題名の完全一致）: Microsoft COCO、COCO-Stuff、Playing for Data（GTA5）、PASCAL-Context（オーナー指定。論文は DPM の改良も出しているが、分野では PASCAL-Context のデータセット論文として引かれる）、ImageNet（2009）、PASCAL VOC、KITTI、CIFAR、SQuAD
+  3. 題名の節（コロンの前、またはコロンの後）の主要部が dataset / data set / benchmark / corpus（節の最後の語に限り challenge）の名詞句: 「The SYNTHIA Dataset: …」「… Through the ADE20K Dataset」「Cityscapes Dataset for …」「MatrixCity: A Large-scale City Dataset for …」「GLUE: A Multi-Task Benchmark and …」「ImageNet Large Scale Visual Recognition Challenge」、それと「<名前>: Benchmarking …」。名詞の前の修飾語に手法の語（model / network / learning / training / distillation …）や前置詞・機能語があれば当てない（「Dataset Distillation」「Improving Neural Networks on the CIFAR-10 Benchmark」「Benchmarks, Baselines, and Building Blocks …」「The Challenge of Realistic Music Generation」は残る）
+  4. 要旨（公開ノードの `short_abstract`/`tldr`）が名前のついたデータセット・ベンチマークを論文の貢献として出している（「we introduce B-Pref: a benchmark …」「we propose GraphRAG-Bench, a comprehensive benchmark …」）、かつ自分のモデル・手法・枠組みを出していない。「We present Imagen, a … diffusion model … we introduce DrawBench, a … benchmark」・「we also introduce LitQA」・名前のない「we collect a dataset of …」（InstructGPT）は残る
+  - keep リスト（ImageNet Classification with Deep CNNs、Unsupervised Domain Adaptation by Backpropagation）はすべてに優先する
+- **適用の場所**（`build.ts`）: 記録の取り違えの除去（R2-22）の直後、辺の整列・孤立ノードの剪定・root の選択・公開の検査より前。外したノードの辺も消え、辺のなくなった非 seed ノードは既存の剪定で落ちる。seed（focus）は外さない（seed の集合が変わるため。当たればログに `kept dataset/benchmark-like seed` と出す。公開中の 15 テーマでは 0 本）。ログは 1 本ずつ `topic gate: excluded dataset/benchmark paper <id> (<理由>)`、meta に `excluded_dataset_papers: [{id, reason}]`（外したものがあるときだけ。無いビルドはバイト単位で同じ）
+- **守りとの関係**
+  - 不完全ビルドの守り（exit 4、`expansionGateBlocks`）: 公開中のノードのうち規則に当たるもの・その辺・それにしかつながっていなかった非 seed ノードは「失われた」と数えない（`intentionalLosses`。判定は公開中のノード自身で行うので、今回のビルドが取れたかどうかに左右されない）。ほかに失われたものがあれば今まで通り拒否し、理由に「not counted: N dataset/benchmark paper(s) excluded on purpose, M node(s) linked only to them」と書く（#568 の merged-id の内訳と同じ書き方）
+  - publish guard（exit 6）: 数での比較（50% 未満で拒否）なので、数本を外しても止まらない。下の再生ではどのテーマも公開の段（unaudited / audited）は変わらない
+  - `--match-published`: 公開中の `meta.depth` を読むだけで id は見ないので、外した id で再公開が止まることはない
+- **再生**（公開中の 15 テーマ・741 ノード、2026-12-06 の develop）。外れるのは 4 テーマ 12 本。**監査済み 4 テーマは 0 本**:
+
+| テーマ | 外れるノード | 理由 |
+|---|---|---|
+| semantic-segmentation（34 → 29 ノード、138 → 94 辺、強い関係 1 → 1） | W2507296351 Semantic Understanding of Scenes Through the ADE20K Dataset / W2431874326 The SYNTHIA Dataset / W2561196672 COCO-Stuff / W2487365028 Playing for Data / W2125215748 The Role of Context …（PASCAL-Context） | 題名 2・一覧 3 |
+| retrieval-augmented-generation（83 → 76、269 → 243、強い関係 2 → 2） | W4391376072 MultiHop-RAG: Benchmarking … / W4403560390 CRUD-RAG: A Comprehensive Chinese Benchmark … / W4403753183 RAGBench: Explainable Benchmark … / W4417097190 When to use Graphs in RAG（要旨: GraphRAG-Bench） | 題名 3・要旨 1。辺がなくなる 3 本（Gen-IR@SIGIR 2023、Citation-Enhanced Generation、Lift Yourself Up）も剪定で落ちる |
+| reinforcement-learning-from-human-feedback（65 → 63、349 → 333、強い関係 5 → 5） | W3189373776 B-Pref: Benchmarking … / W4366341216 OpenAssistant Conversations（要旨: 「we release OpenAssistant Conversations, a … corpus」） | 題名 1・要旨 1 |
+| neural-radiance-fields（67 → 66、600 → 583、強い関係 23 → 23） | W4390871896 MatrixCity: A Large-scale City Dataset … | 題名。root は辺の数で選び直され W3215589927 → W3163847416 になる |
+
+  - 強い関係の数はどのテーマも変わらない（外れるノードはすべて baseline_only の辺だけ）
+  - 作り直しの後、外れた 12 本の id への直リンク（`?paper=<id>`）は「見つからない」になる
+- **取りこぼし（受け入れる）**: 名前のないデータセットを出す論文（「we present a new synthetic question-answering dataset called PrOntoQA」の Language Models Are Greedy Reasoners、「we release our dataset」の Red Teaming）、「Benchmarking Graph Neural Networks」のように名前のない「Benchmarking …」、題名に何も出ない新しいデータセット論文。拾うには「要旨の最初の 2 文で名前のないデータセットを出し、手法を出さない」などの規則と評価セットが要る
+- **止め方**: `PAPERPILOT_EXCLUDE_DATASET_PAPERS=off`（`buildThemeLineage` の `excludeDatasetPapers: false`）
+- **テスト**: `datasetPapersR276.test.ts`（公開 15 テーマ 741 ノードの題名と関係する要旨の固定値で、テーマごとの除外の集合を完全一致で固定。監査済み 4 テーマは公開ファイルそのもので 0 本。正例・反例 35 件、要旨・OpenAlex type・keep リスト・seed・環境変数、exit 4 の数え方）、`datasetPapersBuildR276.test.ts`（偽の取得で `buildThemeLineage` を回し、除外・ログ・meta・切ったときに残ること、データセット論文が無いビルドは on/off でバイト一致）
+- **公開データ**: このマージでは変わらない。各テーマを作り直したときに効く（監査済み 4 テーマは作り直しても変わらない）
+
+- **レビュー（#672、Opus）で足したこと**: 題名の規則が手法の論文を外していた（会議カタログで規則に当たった 1,355 本の題名の中に約 110 本）。直したのは次の 4 点で、公開 15 テーマの再生の結果（上の 12 本）は変わらない
+  1. 節の頭の動名詞は動詞として読む（「Synthio: Augmenting Small-Scale Audio Classification Datasets …」「Domain2Vec: Vectorizing Datasets to …」「WeightCLIP: Aligning Datasets and Models …」「Distilling Long-tailed Datasets」は残る）。冠詞の後の「A Challenging Benchmark」や、課題名の名詞（Reasoning / Grounding / Question Answering … Benchmark）、ハイフンの複合語（OCR-Reasoning Benchmark）は修飾語のまま
+  2. 題名がデータセットの隣に手法を出していれば残す: dataset / benchmark の後の and（&）の並びに method / model / framework / approach / algorithm / agent / system / architecture / network / pipeline / baseline / solution が来るもの（「LiSu: A Dataset and Method …」「Mosaic3D: Foundation Dataset and Model …」「A Benchmark and Multi-Agent Framework」、カタログで 75 本）、with の後に自分の手法（algorithm / framework / method …、models は評価対象なので数えない）が来るもの、「<名前>: Benchmarking and Improving / Enhancing / Optimizing …」（評価の動詞 Evaluating / Analyzing / Understanding / Investigating / Dissecting … のときだけベンチマークのまま、カタログで 34 本が残る側）。この題名の印は要旨の規則も止める。前置詞（over / across / through …）の後の dataset 語（「UniversalRAG: … over Corpora of …」）、定形動詞を含む節・「Position:」の論文も当てない。トレードオフ: and の後が手法でない名詞（「A Dataset and Benchmark」「A Benchmark and Metric」「A Benchmark and Empirical Study」）の純粋なベンチマーク論文は今まで通り外す
+  3. 題名の規則に当たっても、要旨（または tldr）が「we propose / present / introduce … model / framework / method …」（`METHOD_INTRO`）と言っていれば残す。定番の一覧と OpenAlex type=dataset には効かせない。公開 15 テーマで当たって残るものは 0 本（MatrixCity の「we developed a pipeline」は過去形なので当たらない）
+  4. 要旨だけの規則は、完全な文の中の紹介だけを数える。公開の要旨は切られている（テーマは約 1,000 字、741 本中 578 本が「…」で終わる。カタログは約 300 字）ので、切れた最後の断片（「we introduce X: a benchmark and a…」の続きが手法かもしれない）は読まない。公開中で要旨だけで外れる 2 本（OpenAssistant Conversations、GraphRAG-Bench の論文）は紹介の文が切れ目より前で完結しているので残して外す。B-Pref は題名（「B-Pref: Benchmarking …」）で外れる
+  - exit 4 の数え方: 公開中のノードには OpenAlex の type が無いので、type=dataset だけで外したノードは公開中のノードを見ても判定できず、失われたと数えられていた。今回のビルドの `meta.excluded_dataset_papers` の id（理由「OpenAlex type dataset」を含む）も意図した除外として数える（`intentionalDatasetExclusion`）。スキーマは変えない
+  - PASCAL-Context（W2125215748）は混在の論文（データセットと DPM の改良）で、オーナー指定により一覧で外す（題名・要旨の規則の拒否は効かない）
+  - 精度の確認（会議カタログ）: 規則に当たる論文は 1,355 → 1,158 本（題名 1,292 → 1,148、要旨 63 → 10。新たに当たる本は 0）。残りから無作為に 40 本を 3 回読んだ: 1 回目 39/40（Position: の論文 → 直した）、2 回目 38/40（UniversalRAG、「… Dataset with an Evidence Curation Based Solution」→ 直した）、直した後の新しい 40 本（前の標本を除く）で 40/40
+  - テスト: `datasetPapersReviewR276.test.ts`（上の誤りの題名 13 本、and の後が手法の 75 本・Benchmarking and の 34 本を残す、評価の動詞の 8 本・純粋なベンチマークの形は外す、要旨の手法の紹介による拒否、切れた要旨、exit 4 の type=dataset）。固定値 `fixtures/dataset-papers-review-r276.json`
+
+#### Semantic Segmentation に定番の手法論文（FCN・U-Net・DeepLab・PSPNet・SegFormer・Mask2Former）が無い理由（調査のみ、方針は変えない）
+
+- **引用数の上限が主因**: 参考文献・引用する論文は「seed の最大引用数 × 2」を超えると落ちる（`seedFilters.ts::filterOffTopicRefs`、R2-37 以前からの off-topic 対策）。seed の最大は CCNet の 3,797 なので上限は約 7,594。OpenAlex の値は FCN 45,265、U-Net 118,871、DeepLab 25,569、PSPNet 18,380、DeepLabv3+ 24,787、SegFormer 12,291 で、すべて上限の上。S2 の `methodology` intent があれば残るが、このビルドは OpenAlex が主の取得（s2 expansion 0）なので intent が付かない。`lineage_ceiling_exempt.json` にも分野の項目が無い
+- **since-year 2018 は seed の検索だけ**に効く（参考文献には効かない。2014〜2017 年の参考文献 11 本が入っている）。ただし 2015〜2017 年の FCN・U-Net・DeepLab・PSPNet は seed になれない。survey の参考文献から定番の論文を seed にする仕組み（R2-17）は、検索結果の survey 2 本が上位 20 の外（#22・#24）だったので 0 本だった
+- **Mask2Former**（6,331）は上限の下だが、深さ 1 では seed を引用する論文を seed ごとに 4 本しか取らず、題名が「Universal Image Segmentation」でテーマの語を含まないので、後の論文として入る条件（題名がテーマについて）も満たしにくい。前身の MaskFormer（Per-Pixel Classification is Not All You Need …）は入っている
+- 直すなら（オーナー判断が要る）: 分野の定番を `lineage_ceiling_exempt.json` に足す（#557 と同じやり方）、または深さ 2 の作り直し。どちらもこの変更には含めない

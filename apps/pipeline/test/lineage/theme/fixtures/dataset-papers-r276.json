@@ -1,0 +1,3248 @@
+{
+ "_comment": "R2-76: node titles of every published theme on 2026-12-06 (develop 3987b668). short_abstract only where a dataset-introduction verb precedes a dataset noun (the abstract rule cannot fire otherwise; tldr is a prefix of it).",
+ "themes": {
+  "chain-of-thought-prompting": [
+   {
+    "id": "openalex:W3203321135",
+    "title": "AI Chains: Transparent and Controllable Human-AI Interaction by Chaining Large Language Model Prompts"
+   },
+   {
+    "id": "openalex:W3207553988",
+    "title": "Generated Knowledge Prompting for Commonsense Reasoning"
+   },
+   {
+    "id": "openalex:W4221143046",
+    "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4221161695",
+    "title": "Self-Consistency Improves Chain of Thought Reasoning in Language Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4281483047",
+    "title": "Least-to-Most Prompting Enables Complex Reasoning in Large Language Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4283828387",
+    "title": "Rationale-Augmented Ensembles in Language Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4296415404",
+    "title": "Text and Patterns: For Effective Chain of Thought, It Takes Two to Tango"
+   },
+   {
+    "id": "openalex:W4302305823",
+    "title": "Language Models Are Greedy Reasoners: A Systematic Formal Analysis of Chain-of-Thought",
+    "short_abstract": "Large language models (LLMs) have shown remarkable reasoning capabilities given chain-of-thought prompts (examples with intermediate reasoning steps). Existing benchmarks measure reasoning ability indirectly, by evaluating accuracy on downstream tasks such as mathematical reasoning. However, it is unclear how these models obtain the answers and whether they rely on simple heuristics rather than the generated chain-of-thought. To enable systematic exploration of the reasoning ability of LLMs, we present a new synthetic question-answering dataset called PrOntoQA, where each example is generated from a synthetic world model represented in first-order logic. This allows us to parse the generated chain-of-thought into symbolic proofs for formal analysis. Our analysis on InstructGPT and GPT-3 shows that LLMs are quite capable of making correct individual deduction steps, and so are generally capable of reasoning, even in fictional contexts. However, they have difficulty with proof…",
+    "tldr": "Large language models (LLMs) have shown remarkable reasoning capabilities given chain-of-thought prompts (examples with intermediate…"
+   },
+   {
+    "id": "openalex:W4304194220",
+    "title": "Automatic Chain of Thought Prompting in Large Language Models"
+   },
+   {
+    "id": "openalex:W4304195432",
+    "title": "ReAct: Synergizing Reasoning and Acting in Language Models"
+   },
+   {
+    "id": "openalex:W4306808908",
+    "title": "Challenging BIG-Bench Tasks and Whether Chain-of-Thought Can Solve Them"
+   },
+   {
+    "id": "openalex:W4309953112",
+    "title": "Program of Thoughts Prompting: Disentangling Computation from Reasoning for Numerical Reasoning Tasks"
+   },
+   {
+    "id": "openalex:W4310629099",
+    "title": "Distilling Reasoning Capabilities into Smaller Language Models"
+   },
+   {
+    "id": "openalex:W4312045629",
+    "title": "Teaching Small Language Models to Reason",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4312090934",
+    "title": "Towards Understanding Chain-of-Thought Prompting: An Empirical Study of What Matters",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4362656036",
+    "title": "REFINER: Reasoning Feedback on Intermediate Representations"
+   },
+   {
+    "id": "openalex:W4366565380",
+    "title": "Progressive-Hint Prompting Improves Reasoning in Large Language Models"
+   },
+   {
+    "id": "openalex:W4385327568",
+    "title": "Measuring Faithfulness in Chain-of-Thought Reasoning"
+   },
+   {
+    "id": "openalex:W4385569771",
+    "title": "Reasoning with Language Model Prompting: A Survey"
+   },
+   {
+    "id": "openalex:W4385571219",
+    "title": "Large Language Models Are Reasoning Teachers"
+   },
+   {
+    "id": "openalex:W4385571271",
+    "title": "Interleaving Retrieval with Chain-of-Thought Reasoning for Knowledge-Intensive Multi-Step Questions"
+   },
+   {
+    "id": "openalex:W4385571830",
+    "title": "On Second Thought, Let’s Not Think Step by Step! Bias and Toxicity in Zero-Shot Reasoning"
+   },
+   {
+    "id": "openalex:W4385572290",
+    "title": "Chain of Thought Prompting Elicits Knowledge Augmentation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4385572867",
+    "title": "Iteratively Prompt Pre-trained Language Models for Chain of Thought",
+    "short_abstract": "While Pre-trained Language Models (PLMs) internalize a great amount of world knowledge, they have been shown incapable of recalling these knowledge to solve tasks requiring complex & multi-step reasoning.Similar to how humans develop a \"chain of thought\" for these tasks, how can we equip PLMs with such abilities?In this work, we explore an iterative prompting framework, a new prompting paradigm which progressively elicits relevant knowledge from PLMs for multi-step inference.We identify key limitations of existing prompting methods, namely they are either restricted to queries with a single identifiable relation/predicate, or being agnostic to input contexts, which makes it difficult to capture variabilities across different inference steps.We propose an iterative context-aware prompter, which addresses these limitations by learning to dynamically synthesize prompts conditioned on the current step's contexts.Experiments on three datasets involving multi-step reasoning show the…",
+    "tldr": "While Pre-trained Language Models (PLMs) internalize a great amount of world knowledge, they have been shown incapable of recalling these…"
+   },
+   {
+    "id": "openalex:W4385572965",
+    "title": "Maieutic Prompting: Logically Consistent Reasoning with Recursive Explanations"
+   },
+   {
+    "id": "openalex:W4387560733",
+    "title": "Take a Step Back: Evoking Reasoning via Abstraction in Large Language Models"
+   },
+   {
+    "id": "openalex:W4388787359",
+    "title": "Contrastive Chain-of-Thought Prompting",
+    "is_focus": true,
+    "short_abstract": "Despite the success of chain of thought in enhancing language model reasoning, the underlying process remains less well understood. Although logically sound reasoning appears inherently crucial for chain of thought, prior studies surprisingly reveal minimal impact when using invalid demonstrations instead. Furthermore, the conventional chain of thought does not inform language models on what mistakes to avoid, which potentially leads to more errors. Hence, inspired by how humans can learn from both positive and negative examples, we propose contrastive chain of thought to enhance language model reasoning. Compared to the conventional chain of thought, our approach provides both valid and invalid reasoning demonstrations, to guide the model to reason step-by-step while reducing reasoning mistakes. To improve generalization, we introduce an automatic method to construct contrastive demonstrations. Our experiments on reasoning benchmarks demonstrate that contrastive chain of thought can…",
+    "tldr": "Despite the success of chain of thought in enhancing language model reasoning, the underlying process remains less well understood.…"
+   },
+   {
+    "id": "openalex:W4389518664",
+    "title": "Automatic Prompt Augmentation and Selection with Chain-of-Thought from Labeled Data",
+    "short_abstract": "Chain-of-thought (CoT) advances the reasoning abilities of large language models (LLMs) and achieves superior performance in complex reasoning tasks.However, most CoT studies rely on carefully designed human-annotated rational chains to prompt LLMs, posing challenges for real-world applications where labeled data is available without rational chains.This paper proposes a new strategy, Automate-CoT (Automatic Prompt Augmentation and Selection with Chain-of-Thought), that can bypass human engineering of CoT by automatically augmenting rational chains from a small labeled dataset, and then pruning low-quality chains to construct a candidate pool of machinegenerated rationale chains based on the labels.Finally, it selects the optimal combination of several rationale chains from the pool for CoT prompting by employing a variance-reduced policy gradient strategy to estimate the significance of each example.Automate-CoT enables a quick adaptation of the CoT technique to different…",
+    "tldr": "Chain-of-thought (CoT) advances the reasoning abilities of large language models (LLMs) and achieves superior performance in complex…"
+   },
+   {
+    "id": "openalex:W4389519345",
+    "title": "Explanation Selection Using Unlabeled Data for Chain-of-Thought Prompting"
+   },
+   {
+    "id": "openalex:W4389520103",
+    "title": "Measuring and Narrowing the Compositionality Gap in Language Models"
+   },
+   {
+    "id": "openalex:W4393160302",
+    "title": "Graph of Thoughts: Solving Elaborate Problems with Large Language Models"
+   },
+   {
+    "id": "openalex:W4402671875",
+    "title": "Navigate through Enigmatic Labyrinth A Survey of Chain of Thought Reasoning: Advances, Frontiers and Future"
+   },
+   {
+    "id": "openalex:W4402671980",
+    "title": "Active Prompting with Chain-of-Thought for Large Language Models"
+   },
+   {
+    "id": "openalex:W4407922851",
+    "title": "Igniting Language Intelligence: The Hitchhiker’s Guide from Chain-of-Thought Reasoning to Language Agents"
+   },
+   {
+    "id": "openalex:W4415795303",
+    "title": "SELF-DISCOVER: Large Language Models Self-Compose Reasoning Structures"
+   },
+   {
+    "id": "openalex:W4415795314",
+    "title": "Instance-adaptive Zero-shot Chain-of-Thought Prompting",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W7125271932",
+    "title": "Multi-Dimensional Evaluation of Auto-Generated Chain-of-Thought Traces in Reasoning Models"
+   },
+   {
+    "id": "openalex:W7133198832",
+    "title": "Towards Revealing the Mystery behind Chain of Thought: A Theoretical Perspective"
+   },
+   {
+    "id": "openalex:W7133228402",
+    "title": "Language Models Don't Always Say What They Think: Unfaithful Explanations in Chain-of-Thought Prompting",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W7133230326",
+    "title": "Deductive Verification of Chain-of-Thought Reasoning"
+   },
+   {
+    "id": "openalex:W7133231369",
+    "title": "Large Language Models Are Zero-Shot Reasoners"
+   },
+   {
+    "id": "openalex:W7133237838",
+    "title": "SatLM: Satisfiability-Aided Language Models Using Declarative Prompting"
+   },
+   {
+    "id": "openalex:W7214052412",
+    "title": "Evaluating Prompt Engineering Techniques for LLaMA-3: A Study of Zero-Shot, Few-Shot, and Chain-of-Thought Prompts Across Reasoning and Classification Tasks"
+   }
+  ],
+  "contrastive-learning": [
+   {
+    "id": "openalex:W2917551568",
+    "title": "A Theoretical Analysis of Contrastive Unsupervised Representation Learning"
+   },
+   {
+    "id": "openalex:W2944828972",
+    "title": "Data-Efficient Image Recognition with Contrastive Predictive Coding"
+   },
+   {
+    "id": "openalex:W2971155163",
+    "title": "Learning Representations by Maximizing Mutual Information Across Views"
+   },
+   {
+    "id": "openalex:W3005680577",
+    "title": "A Simple Framework for Contrastive Learning of Visual Representations",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3009561768",
+    "title": "Improved Baselines with Momentum Contrastive Learning"
+   },
+   {
+    "id": "openalex:W3018378048",
+    "title": "Supervised Contrastive Learning",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3022061250",
+    "title": "Prototypical Contrastive Learning of Unsupervised Representations",
+    "short_abstract": "This paper presents Prototypical Contrastive Learning (PCL), an unsupervised representation learning method that addresses the fundamental limitations of instance-wise contrastive learning. PCL not only learns low-level features for the task of instance discrimination, but more importantly, it implicitly encodes semantic structures of the data into the learned embedding space. Specifically, we introduce prototypes as latent variables to help find the maximum-likelihood estimation of the network parameters in an Expectation-Maximization framework. We iteratively perform E-step as finding the distribution of prototypes via clustering and M-step as optimizing the network via contrastive learning. We propose ProtoNCE loss, a generalized version of the InfoNCE loss for contrastive learning, which encourages representations to be closer to their assigned prototypes. PCL outperforms state-of-the-art instance-wise contrastive learning methods on multiple benchmarks with substantial…",
+    "tldr": "This paper presents Prototypical Contrastive Learning (PCL), an unsupervised representation learning method that addresses the fundamental…"
+   },
+   {
+    "id": "openalex:W3027758526",
+    "title": "Understanding Contrastive Representation Learning through Alignment and Uniformity on the Hypersphere",
+    "short_abstract": "Contrastive representation learning has been outstandingly successful in practice. In this work, we identify two key properties related to the contrastive loss: (1) alignment (closeness) of features from positive pairs, and (2) uniformity of the induced distribution of the (normalized) features on the hypersphere. We prove that, asymptotically, the contrastive loss optimizes these properties, and analyze their positive effects on downstream tasks. Empirically, we introduce an optimizable metric to quantify each property. Extensive experiments on standard vision and language datasets confirm the strong agreement between both metrics and downstream task performance. Remarkably, directly optimizing for these two metrics leads to representations with comparable or better performance at downstream tasks than contrastive learning. Project Page: https://tongzhouwang.info/hypersphere Code: https://github.com/SsnL/align_uniform , https://github.com/SsnL/moco_align_uniform",
+    "tldr": "Contrastive representation learning has been outstandingly successful in practice. In this work, we identify two key properties related to…"
+   },
+   {
+    "id": "openalex:W3034693603",
+    "title": "Contrastive Multi-View Representation Learning on Graphs"
+   },
+   {
+    "id": "openalex:W3035524453",
+    "title": "Momentum Contrast for Unsupervised Visual Representation Learning",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3035725276",
+    "title": "Self-supervised Learning: Generative or Contrastive"
+   },
+   {
+    "id": "openalex:W3036224891",
+    "title": "Unsupervised Learning of Visual Features by Contrasting Cluster Assignments"
+   },
+   {
+    "id": "openalex:W3036446966",
+    "title": "GCC",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3039465721",
+    "title": "Debiased Contrastive Learning"
+   },
+   {
+    "id": "openalex:W3086452730",
+    "title": "Contrastive Self-supervised Learning for Graph Classification"
+   },
+   {
+    "id": "openalex:W3090114880",
+    "title": "Hard Negative Mixing for Contrastive Learning"
+   },
+   {
+    "id": "openalex:W3091546937",
+    "title": "Contrastive Learning of Medical Visual Representations from Paired Images and Text"
+   },
+   {
+    "id": "openalex:W3095602948",
+    "title": "Graph Contrastive Learning with Augmentations",
+    "is_focus": true,
+    "short_abstract": "Generalizable, transferrable, and robust representation learning on graph-structured data remains a challenge for current graph neural networks (GNNs). Unlike what has been developed for convolutional neural networks (CNNs) for image data, self-supervised learning and pre-training are less explored for GNNs. In this paper, we propose a graph contrastive learning (GraphCL) framework for learning unsupervised representations of graph data. We first design four types of graph augmentations to incorporate various priors. We then systematically study the impact of various combinations of graph augmentations on multiple datasets, in four different settings: semi-supervised, unsupervised, and transfer learning as well as adversarial attacks. The results show that, even without tuning augmentation extents nor using sophisticated GNN architectures, our GraphCL framework can produce graph representations of similar or better generalizability, transferrability, and robustness compared to…",
+    "tldr": "Generalizable, transferrable, and robust representation learning on graph-structured data remains a challenge for current graph neural…"
+   },
+   {
+    "id": "openalex:W3095746859",
+    "title": "Graph Contrastive Learning with Adaptive Augmentation",
+    "is_focus": true,
+    "short_abstract": "Recently, contrastive learning (CL) has emerged as a successful method for unsupervised graph representation learning. Most graph CL methods first perform stochastic augmentation on the input graph to obtain two graph views and maximize the agreement of representations in the two views. Despite the prosperous development of graph CL methods, the design of graph augmentation schemes—a crucial component in CL—remains rarely explored. We argue that the data augmentation schemes should preserve intrinsic structures and attributes of graphs, which will force the model to learn representations that are insensitive to perturbation on unimportant nodes and edges. However, most existing methods adopt uniform data augmentation schemes, like uniformly dropping edges and uniformly shuffling features, leading to suboptimal performance. In this paper, we propose a novel graph contrastive representation learning method with adaptive augmentation that incorporates various priors for topological and…",
+    "tldr": "Recently, contrastive learning (CL) has emerged as a successful method for unsupervised graph representation learning. Most graph CL…"
+   },
+   {
+    "id": "openalex:W3096655658",
+    "title": "Contrastive Representation Learning: A Framework and Review"
+   },
+   {
+    "id": "openalex:W3106743555",
+    "title": "Boosting Contrastive Self-Supervised Learning with False Negative Cancellation"
+   },
+   {
+    "id": "openalex:W3109620645",
+    "title": "CoMatch: Semi-supervised Learning with Contrastive Graph Regularization"
+   },
+   {
+    "id": "openalex:W3122412340",
+    "title": "Exploring Cross-Image Pixel Contrast for Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W3122838366",
+    "title": "Semantic Re-tuning with Contrastive Tension"
+   },
+   {
+    "id": "openalex:W3133518153",
+    "title": "Anomaly Detection on Attributed Networks via Contrastive Self-Supervised Learning"
+   },
+   {
+    "id": "openalex:W3156636935",
+    "title": "SimCSE: Simple Contrastive Learning of Sentence Embeddings",
+    "is_focus": true,
+    "short_abstract": "This paper presents SimCSE, a simple contrastive learning framework that greatly advances the state-of-the-art sentence embeddings.We first describe an unsupervised approach, which takes an input sentence and predicts itself in a contrastive objective, with only standard dropout used as noise.This simple method works surprisingly well, performing on par with previous supervised counterparts.We find that dropout acts as minimal data augmentation and removing it leads to a representation collapse.Then, we propose a supervised approach, which incorporates annotated pairs from natural language inference datasets into our contrastive learning framework, by using \"entailment\" pairs as positives and \"contradiction\" pairs as hard negatives.We evaluate SimCSE on standard semantic textual similarity (STS) tasks, and our unsupervised and supervised models using BERT base achieve an average of 76.3% and 81.6% Spearman's correlation respectively, a 4.2% and 2.2% improvement compared to previous…",
+    "tldr": "This paper presents SimCSE, a simple contrastive learning framework that greatly advances the state-of-the-art sentence embeddings.We…"
+   },
+   {
+    "id": "openalex:W3158714121",
+    "title": "With a Little Help from My Friends: Nearest-Neighbor Contrastive Learning of Visual Representations",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3162410350",
+    "title": "Semi-Supervised Contrastive Learning With Similarity Co-Calibration"
+   },
+   {
+    "id": "openalex:W3168406300",
+    "title": "Adversarial Graph Augmentation to Improve Graph Contrastive Learning"
+   },
+   {
+    "id": "openalex:W3175613352",
+    "title": "Contrastive Learning based Hybrid Networks for Long-Tailed Image Classification"
+   },
+   {
+    "id": "openalex:W3185459701",
+    "title": "ReSSL: Relational Self-Supervised Learning with Weak Augmentation"
+   },
+   {
+    "id": "openalex:W3204265989",
+    "title": "Weakly Supervised Contrastive Learning"
+   },
+   {
+    "id": "openalex:W3206127589",
+    "title": "Contrastive Learning for Representation Degeneration Problem in Sequential Recommendation"
+   },
+   {
+    "id": "openalex:W3207750165",
+    "title": "Supervision Exists Everywhere: A Data Efficient Contrastive Language-Image Pre-training Paradigm"
+   },
+   {
+    "id": "openalex:W4200634815",
+    "title": "Contrastive Learning from Extremely Augmented Skeleton Sequences for Self-Supervised Action Recognition"
+   },
+   {
+    "id": "openalex:W4212931205",
+    "title": "Contrastive Meta Learning with Behavior Multiplicity for Recommendation"
+   },
+   {
+    "id": "openalex:W4220909642",
+    "title": "Improving Graph Collaborative Filtering with Neighborhood-enriched Contrastive Learning"
+   },
+   {
+    "id": "openalex:W4221023051",
+    "title": "SimGRACE: A Simple Framework for Graph Contrastive Learning without Data Augmentation"
+   },
+   {
+    "id": "openalex:W4224914537",
+    "title": "Multi-level Cross-view Contrastive Learning for Knowledge-aware Recommender System"
+   },
+   {
+    "id": "openalex:W4226142803",
+    "title": "SimKGC: Simple Contrastive Knowledge Graph Completion with Pre-trained Language Models"
+   },
+   {
+    "id": "openalex:W4229042118",
+    "title": "CoCa: Contrastive Captioners are Image-Text Foundation Models"
+   },
+   {
+    "id": "openalex:W4290876361",
+    "title": "GraphMAE: Self-Supervised Masked Graph Autoencoders",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4312877428",
+    "title": "Vision-Language Pre-Training with Triple Contrastive Learning"
+   },
+   {
+    "id": "openalex:W4312904550",
+    "title": "HCSC: Hierarchical Contrastive Selective Coding"
+   },
+   {
+    "id": "openalex:W4313056800",
+    "title": "Crafting Better Contrastive Views for Siamese Representation Learning"
+   },
+   {
+    "id": "openalex:W4321479942",
+    "title": "Heterogeneous Graph Contrastive Learning for Recommendation",
+    "short_abstract": "Graph Neural Networks (GNNs) have become powerful tools in modeling graph-structured data in recommender systems. However, real-life recommendation scenarios usually involve heterogeneous relationships (e.g., social-aware user influence, knowledge-aware item dependency) which contains fruitful information to enhance the user preference learning. In this paper, we study the problem of heterogeneous graph-enhanced relational learning for recommendation. Recently, contrastive self-supervised learning has become successful in recommendation. In light of this, we propose a Heterogeneous Graph Contrastive Learning (HGCL), which is able to incorporate heterogeneous relational semantics into the user-item interaction modeling with contrastive learning-enhanced knowledge transfer across different views. However, the influence of heterogeneous side information on interactions may vary by users and items. To move this idea forward, we enhance our heterogeneous graph contrastive learning with…",
+    "tldr": "Graph Neural Networks (GNNs) have become powerful tools in modeling graph-structured data in recommender systems. However, real-life…"
+   },
+   {
+    "id": "openalex:W4376122444",
+    "title": "Graph Masked Autoencoder for Sequential Recommendation"
+   },
+   {
+    "id": "openalex:W4381786098",
+    "title": "XSimGCL: Towards Extremely Simple Graph Contrastive Learning for Recommendation"
+   },
+   {
+    "id": "openalex:W4382203265",
+    "title": "Simple Contrastive Graph Clustering"
+   },
+   {
+    "id": "openalex:W4385573131",
+    "title": "MedCLIP: Contrastive Learning from Unpaired Medical Images and Text",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4386066684",
+    "title": "PromptCAL: Contrastive Affinity Learning via Auxiliary Prompts for Generalized Novel Category Discovery"
+   },
+   {
+    "id": "openalex:W4389665180",
+    "title": "PiCO+: Contrastive Label Disambiguation for Robust Partial Label Learning"
+   },
+   {
+    "id": "openalex:W4402509827",
+    "title": "Mine yOur owN Anatomy: Revisiting Medical Image Segmentation With Extremely Limited Labels"
+   }
+  ],
+  "diffusion-models": [
+   {
+    "id": "openalex:W2945959973",
+    "title": "Neural Stochastic Differential Equations: Deep Latent Gaussian Models in the Diffusion Limit"
+   },
+   {
+    "id": "openalex:W3036167779",
+    "title": "Denoising Diffusion Probabilistic Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3092442149",
+    "title": "Denoising Diffusion Implicit Models"
+   },
+   {
+    "id": "openalex:W3112951692",
+    "title": "Learning Energy-Based Models by Diffusion Recovery Likelihood",
+    "short_abstract": "While energy-based models (EBMs) exhibit a number of desirable properties, training and sampling on high-dimensional datasets remains challenging. Inspired by recent progress on diffusion probabilistic models, we present a diffusion recovery likelihood method to tractably learn and sample from a sequence of EBMs trained on increasingly noisy versions of a dataset. Each EBM is trained with recovery likelihood, which maximizes the conditional probability of the data at a certain noise level given their noisy versions at a higher noise level. Optimizing recovery likelihood is more tractable than marginal likelihood, as sampling from the conditional distributions is much easier than sampling from the marginal distributions. After training, synthesized images can be generated by the sampling process that initializes from Gaussian white noise distribution and progressively samples the conditional distributions at decreasingly lower noise levels. Our method generates high fidelity samples…",
+    "tldr": "While energy-based models (EBMs) exhibit a number of desirable properties, training and sampling on high-dimensional datasets remains…"
+   },
+   {
+    "id": "openalex:W3122887982",
+    "title": "Improved Denoising Diffusion Probabilistic Models"
+   },
+   {
+    "id": "openalex:W3140633421",
+    "title": "Noise Estimation for Generative Diffusion Models"
+   },
+   {
+    "id": "openalex:W3162926177",
+    "title": "Diffusion Models Beat GANs on Image Synthesis",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3165905282",
+    "title": "On Fast Sampling of Diffusion Probabilistic Models"
+   },
+   {
+    "id": "openalex:W3167749434",
+    "title": "Maximum Likelihood Training of Score-Based Diffusion Models"
+   },
+   {
+    "id": "openalex:W3169386841",
+    "title": "A Variational Perspective on Diffusion-Based Generative Models and Score Matching"
+   },
+   {
+    "id": "openalex:W3169403647",
+    "title": "Argmax Flows and Multinomial Diffusion: Learning Categorical Distributions"
+   },
+   {
+    "id": "openalex:W3175528029",
+    "title": "Cascaded Diffusion Models for High Fidelity Image Generation"
+   },
+   {
+    "id": "openalex:W3177150392",
+    "title": "Variational Diffusion Models",
+    "short_abstract": "Diffusion-based generative models have demonstrated a capacity for perceptually impressive synthesis, but can they also be great likelihood-based models? We answer this in the affirmative, and introduce a family of diffusion-based generative models that obtain state-of-the-art likelihoods on standard image density estimation benchmarks. Unlike other diffusion-based models, our method allows for efficient optimization of the noise schedule jointly with the rest of the model. We show that the variational lower bound (VLB) simplifies to a remarkably short expression in terms of the signal-to-noise ratio of the diffused data, thereby improving our theoretical understanding of this model class. Using this insight, we prove an equivalence between several models proposed in the literature. In addition, we show that the continuous-time VLB is invariant to the noise schedule, except for the signal-to-noise ratio at its endpoints. This enables us to learn a noise schedule that minimizes the…",
+    "tldr": "Diffusion-based generative models have demonstrated a capacity for perceptually impressive synthesis, but can they also be great…"
+   },
+   {
+    "id": "openalex:W3181640983",
+    "title": "Structured Denoising Diffusion Models in Discrete State-Spaces",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3212516020",
+    "title": "Palette: Image-to-Image Diffusion Models"
+   },
+   {
+    "id": "openalex:W3213151762",
+    "title": "ImageBART: Bidirectional Context with Multinomial Diffusion for Autoregressive Image Synthesis"
+   },
+   {
+    "id": "openalex:W3216352822",
+    "title": "Blended Diffusion for Text-driven Editing of Natural Images"
+   },
+   {
+    "id": "openalex:W3217026151",
+    "title": "SegDiff: Image Segmentation with Diffusion Probabilistic Models"
+   },
+   {
+    "id": "openalex:W3217030260",
+    "title": "Diffusion Autoencoders: Toward a Meaningful and Decodable Representation"
+   },
+   {
+    "id": "openalex:W4224035735",
+    "title": "Hierarchical Text-Conditional Image Generation with CLIP Latents",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4226057201",
+    "title": "Video Diffusion Models",
+    "is_focus": true,
+    "short_abstract": "Generating temporally coherent high fidelity video is an important milestone in generative modeling research. We make progress towards this milestone by proposing a diffusion model for video generation that shows very promising initial results. Our model is a natural extension of the standard image diffusion architecture, and it enables jointly training from image and video data, which we find to reduce the variance of minibatch gradients and speed up optimization. To generate long and higher resolution videos we introduce a new conditional sampling technique for spatial and temporal video extension that performs better than previously proposed methods. We present the first results on a large text-conditioned video generation task, as well as state-of-the-art results on established benchmarks for video prediction and unconditional video generation. Supplementary material is available at https://video-diffusion.github.io/",
+    "tldr": "Generating temporally coherent high fidelity video is an important milestone in generative modeling research. We make progress towards…"
+   },
+   {
+    "id": "openalex:W4226125322",
+    "title": "GLIDE: Towards Photorealistic Image Generation and Editing with Text-Guided Diffusion Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4281485151",
+    "title": "Photorealistic Text-to-Image Diffusion Models with Deep Language Understanding",
+    "is_focus": true,
+    "short_abstract": "We present Imagen, a text-to-image diffusion model with an unprecedented degree of photorealism and a deep level of language understanding. Imagen builds on the power of large transformer language models in understanding text and hinges on the strength of diffusion models in high-fidelity image generation. Our key discovery is that generic large language models (e.g. T5), pretrained on text-only corpora, are surprisingly effective at encoding text for image synthesis: increasing the size of the language model in Imagen boosts both sample fidelity and image-text alignment much more than increasing the size of the image diffusion model. Imagen achieves a new state-of-the-art FID score of 7.27 on the COCO dataset, without ever training on COCO, and human raters find Imagen samples to be on par with the COCO data itself in image-text alignment. To assess text-to-image models in greater depth, we introduce DrawBench, a comprehensive and challenging benchmark for text-to-image models. With…",
+    "tldr": "We present Imagen, a text-to-image diffusion model with an unprecedented degree of photorealism and a deep level of language…"
+   },
+   {
+    "id": "openalex:W4288099666",
+    "title": "Classifier-Free Diffusion Guidance",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4308163867",
+    "title": "eDiff-I: Text-to-Image Diffusion Models with an Ensemble of Expert Denoisers"
+   },
+   {
+    "id": "openalex:W4312388283",
+    "title": "Vector Quantized Diffusion Model for Text-to-Image Synthesis"
+   },
+   {
+    "id": "openalex:W4312497550",
+    "title": "RePaint: Inpainting using Denoising Diffusion Probabilistic Models"
+   },
+   {
+    "id": "openalex:W4312933868",
+    "title": "High-Resolution Image Synthesis with Latent Diffusion Models"
+   },
+   {
+    "id": "openalex:W4320342250",
+    "title": "Glaze: Protecting Artists from Style Mimicry by Text-to-Image Models"
+   },
+   {
+    "id": "openalex:W4320855002",
+    "title": "Raising the Cost of Malicious AI-Powered Image Editing"
+   },
+   {
+    "id": "openalex:W4360884927",
+    "title": "Diffusion Models in Vision: A Survey"
+   },
+   {
+    "id": "openalex:W4385800876",
+    "title": "Refusion: Enabling Large-Size Realistic Image Restoration with Latent-Space Diffusion Models"
+   },
+   {
+    "id": "openalex:W4385815563",
+    "title": "Intriguing properties of synthetic images: from generative adversarial networks to diffusion models"
+   },
+   {
+    "id": "openalex:W4386047807",
+    "title": "All are Worth Words: A ViT Backbone for Diffusion Models"
+   },
+   {
+    "id": "openalex:W4386057725",
+    "title": "Imagic: Text-Based Real Image Editing with Diffusion Models"
+   },
+   {
+    "id": "openalex:W4386066536",
+    "title": "Safe Latent Diffusion: Mitigating Inappropriate Degeneration in Diffusion Models"
+   },
+   {
+    "id": "openalex:W4386071831",
+    "title": "On Distillation of Guided Diffusion Models"
+   },
+   {
+    "id": "openalex:W4386071957",
+    "title": "Align Your Latents: High-Resolution Video Synthesis with Latent Diffusion Models"
+   },
+   {
+    "id": "openalex:W4386076098",
+    "title": "Diffusion Art or Digital Forgery? Investigating Data Replication in Diffusion Models"
+   },
+   {
+    "id": "openalex:W4386076425",
+    "title": "Multi-Concept Customization of Text-to-Image Diffusion"
+   },
+   {
+    "id": "openalex:W4386076532",
+    "title": "Null-text Inversion for Editing Real Images using Guided Diffusion Models"
+   },
+   {
+    "id": "openalex:W4387195417",
+    "title": "Diffusion Models: A Comprehensive Survey of Methods and Applications"
+   },
+   {
+    "id": "openalex:W4390871724",
+    "title": "Erasing Concepts from Diffusion Models",
+    "is_focus": true,
+    "short_abstract": "Motivated by concerns that large-scale diffusion models can produce undesirable output such as sexually explicit content or copyrighted artistic styles, we study erasure of specific concepts from diffusion model weights. We propose a fine-tuning method that can erase a visual concept from a pre-trained diffusion model, given only the name of the style and using negative guidance as a teacher. We benchmark our method against previous approaches that remove sexually explicit content and demonstrate its effectiveness, performing on par with Safe Latent Diffusion and censored training. To evaluate artistic style removal, we conduct experiments erasing five modern artists from the network and conduct a user study to assess the human perception of the removed styles. Unlike previous methods, our approach can remove concepts from a diffusion model permanently rather than modifying the output at the inference time, so it cannot be circumvented even if a user has access to model weights. Our…",
+    "tldr": "Motivated by concerns that large-scale diffusion models can produce undesirable output such as sexually explicit content or copyrighted…"
+   },
+   {
+    "id": "openalex:W4390872297",
+    "title": "Scalable Diffusion Models with Transformers",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4390872341",
+    "title": "SVDiff: Compact Parameter Space for Diffusion Fine-Tuning"
+   },
+   {
+    "id": "openalex:W4390872669",
+    "title": "Your Diffusion Model is Secretly a Zero-Shot Classifier"
+   },
+   {
+    "id": "openalex:W4390872921",
+    "title": "The Stable Signature: Rooting Watermarks in Latent Diffusion Models"
+   },
+   {
+    "id": "openalex:W4390873054",
+    "title": "Adding Conditional Control to Text-to-Image Diffusion Models"
+   },
+   {
+    "id": "openalex:W4390874074",
+    "title": "Q-Diffusion: Quantizing Diffusion Models"
+   },
+   {
+    "id": "openalex:W4390874260",
+    "title": "Ablating Concepts in Text-to-Image Diffusion Models"
+   },
+   {
+    "id": "openalex:W4391468387",
+    "title": "A Survey on Generative Diffusion Models"
+   },
+   {
+    "id": "openalex:W4393148714",
+    "title": "T2I-Adapter: Learning Adapters to Dig Out More Controllable Ability for Text-to-Image Diffusion Models"
+   },
+   {
+    "id": "openalex:W4394593019",
+    "title": "Unified Concept Editing in Diffusion Models"
+   },
+   {
+    "id": "openalex:W4396817538",
+    "title": "Enhancing Deep Reinforcement Learning: A Tutorial on Generative Diffusion Models in Network Optimization"
+   },
+   {
+    "id": "openalex:W4402713133",
+    "title": "MMA-Diffusion: MultiModal Attack on Diffusion Models"
+   },
+   {
+    "id": "openalex:W4402715906",
+    "title": "MACE: Mass Concept Erasure in Diffusion Models"
+   },
+   {
+    "id": "openalex:W4402916987",
+    "title": "Forget-Me-Not: Learning to Forget in Text-to-Image Diffusion Models"
+   },
+   {
+    "id": "openalex:W4406938298",
+    "title": "Advances in diffusion models for image data augmentation: a review of methods, models, evaluation metrics and future research directions"
+   },
+   {
+    "id": "openalex:W7133225282",
+    "title": "Hard Prompts Made Easy: Gradient-Based Discrete Optimization for Prompt Tuning and Discovery"
+   },
+   {
+    "id": "openalex:W7133244780",
+    "title": "Elucidating the Design Space of Diffusion-Based Generative Models"
+   }
+  ],
+  "flash-attention": [
+   {
+    "id": "openalex:W2940744433",
+    "title": "Generating Long Sequences with Sparse Transformers"
+   },
+   {
+    "id": "openalex:W2997517014",
+    "title": "Efficient Content-Based Sparse Attention with Routing Transformers"
+   },
+   {
+    "id": "openalex:W3091156754",
+    "title": "Rethinking Attention with Performers"
+   },
+   {
+    "id": "openalex:W3092852584",
+    "title": "SMYRF: Efficient Attention using Asymmetric Clustering"
+   },
+   {
+    "id": "openalex:W4226001818",
+    "title": "Self-attention Does Not Need $O(n^2)$ Memory"
+   },
+   {
+    "id": "openalex:W4281758439",
+    "title": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4384648639",
+    "title": "FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4388327470",
+    "title": "FlashDecoding++: Faster Large Language Model Inference on GPUs"
+   },
+   {
+    "id": "openalex:W4390042124",
+    "title": "A Case Study in CUDA Kernel Fusion: Implementing FlashAttention-2 on NVIDIA Hopper Architecture using the CUTLASS Library"
+   },
+   {
+    "id": "openalex:W4400611982",
+    "title": "FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4405090274",
+    "title": "FlashAttention on a Napkin: A Diagrammatic Approach to Deep Learning IO-Awareness",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4417447635",
+    "title": "BLASST: Dynamic BLocked Attention Sparsity via Softmax Thresholding"
+   },
+   {
+    "id": "openalex:W7154502343",
+    "title": "VFA: Relieving Vector Operations in Flash Attention with Global Maximum Pre-computation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W7220440728",
+    "title": "Efficient FlashAttention on Blackwell via Fixed-Shift Softmax and Persistent Scheduling"
+   }
+  ],
+  "graph-neural-network": [
+   {
+    "id": "openalex:W1501856433",
+    "title": "A new model for learning in graph domains"
+   },
+   {
+    "id": "openalex:W2116341502",
+    "title": "The Graph Neural Network Model"
+   },
+   {
+    "id": "openalex:W2393319904",
+    "title": "Structural Deep Network Embedding"
+   },
+   {
+    "id": "openalex:W2406128552",
+    "title": "Learning Convolutional Neural Networks for Graphs",
+    "short_abstract": "Numerous important problems can be framed as learning from graph data. We propose a framework for learning convolutional neural networks for arbitrary graphs. These graphs may be undirected, directed, and with both discrete and continuous node and edge attributes. Analogous to image-based convolutional networks that operate on locally connected regions of the input, we present a general approach to extracting locally connected regions from graphs. Using established benchmark data sets, we demonstrate that the learned feature representations are competitive with state of the art graph kernels and that their computation is highly efficient.",
+    "tldr": "Numerous important problems can be framed as learning from graph data. We propose a framework for learning convolutional neural networks…"
+   },
+   {
+    "id": "openalex:W2519887557",
+    "title": "Semi-Supervised Classification with Graph Convolutional Networks",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W2521050763",
+    "title": "Autoregressive Moving Average Graph Filtering"
+   },
+   {
+    "id": "openalex:W2554952599",
+    "title": "Variational Graph Auto-Encoders"
+   },
+   {
+    "id": "openalex:W2558460151",
+    "title": "Geometric Deep Learning on Graphs and Manifolds Using Mixture Model CNNs"
+   },
+   {
+    "id": "openalex:W2604314403",
+    "title": "Modeling Relational Data with Graph Convolutional Networks"
+   },
+   {
+    "id": "openalex:W2604942799",
+    "title": "Community Preserving Network Embedding",
+    "short_abstract": "Network embedding, aiming to learn the low-dimensional representations of nodes in networks, is of paramount importance in many real applications. One basic requirement of network embedding is to preserve the structure and inherent properties of the networks. While previous network embedding methods primarily preserve the microscopic structure, such as the first- and second-order proximities of nodes, the mesoscopic community structure, which is one of the most prominent feature of networks, is largely ignored. In this paper, we propose a novel Modularized Nonnegative Matrix Factorization (M-NMF) model to incorporate the community structure into network embedding. We exploit the consensus relationship between the representations of nodes and community structure, and then jointly optimize NMF based representation learning model and modularity based community detection model in a unified framework, which enables the learned representations of nodes to preserve both of the microscopic…",
+    "tldr": "Network embedding, aiming to learn the low-dimensional representations of nodes in networks, is of paramount importance in many real…"
+   },
+   {
+    "id": "openalex:W2618170429",
+    "title": "CayleyNets: Graph Convolutional Neural Networks With Complex Rational Spectral Filters"
+   },
+   {
+    "id": "openalex:W2624431344",
+    "title": "Inductive Representation Learning on Large Graphs",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W2728059831",
+    "title": "Convolutional 2D Knowledge Graph Embeddings",
+    "short_abstract": "Link prediction for knowledge graphs is the task of predicting missing relationships between entities. Previous work on link prediction has focused on shallow, fast models which can scale to large knowledge graphs. However, these models learn less expressive features than deep, multi-layer models — which potentially limits performance. In this work we introduce ConvE, a multi-layer convolutional network model for link prediction, and report state-of-the-art results for several established datasets. We also show that the model is highly parameter efficient, yielding the same performance as DistMult and R-GCN with 8x and 17x fewer parameters. Analysis of our model suggests that it is particularly effective at modelling nodes with high indegree — which are common in highly-connected, complex knowledge graphs such as Freebase and YAGO3. In addition, it has been noted that the WN18 and FB15k datasets suffer from test set leakage, due to inverse relations from the training set being…",
+    "tldr": "Link prediction for knowledge graphs is the task of predicting missing relationships between entities. Previous work on link prediction…"
+   },
+   {
+    "id": "openalex:W2766453196",
+    "title": "Graph Attention Networks",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W2788919350",
+    "title": "An End-to-End Deep Learning Architecture for Graph Classification",
+    "short_abstract": "Neural networks are typically designed to deal with data in tensor forms. In this paper, we propose a novel neural network architecture accepting graphs of arbitrary structure. Given a dataset containing graphs in the form of (G,y) where G is a graph and y is its class, we aim to develop neural networks that read the graphs directly and learn a classification function. There are two main challenges: 1) how to extract useful features characterizing the rich information encoded in a graph for classification purpose, and 2) how to sequentially read a graph in a meaningful and consistent order. To address the first challenge, we design a localized graph convolution model and show its connection with two graph kernels. To address the second challenge, we design a novel SortPooling layer which sorts graph vertices in a consistent order so that traditional neural networks can be trained on the graphs. Experiments on benchmark graph classification datasets demonstrate that the proposed…",
+    "tldr": "Neural networks are typically designed to deal with data in tensor forms. In this paper, we propose a novel neural network architecture…"
+   },
+   {
+    "id": "openalex:W2790814121",
+    "title": "Stochastic Training of Graph Convolutional Networks with Variance Reduction"
+   },
+   {
+    "id": "openalex:W2811124557",
+    "title": "Hierarchical graph representation learning with differentiable pooling"
+   },
+   {
+    "id": "openalex:W2911286998",
+    "title": "Heterogeneous Graph Attention Network"
+   },
+   {
+    "id": "openalex:W2912636151",
+    "title": "Graph Neural Networks with Convolutional ARMA Filters",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W2918342466",
+    "title": "Fast Graph Representation Learning with PyTorch Geometric"
+   },
+   {
+    "id": "openalex:W2962946486",
+    "title": "Graph Convolutional Networks for Text Classification",
+    "short_abstract": "Text classification is an important and classical problem in natural language processing. There have been a number of studies that applied convolutional neural networks (convolution on regular grid, e.g., sequence) to classification. However, only a limited number of studies have explored the more flexible graph convolutional neural networks (convolution on non-grid, e.g., arbitrary graph) for the task. In this work, we propose to use graph convolutional networks for text classification. We build a single text graph for a corpus based on word co-occurrence and document word relations, then learn a Text Graph Convolutional Network (Text GCN) for the corpus. Our Text GCN is initialized with one-hot representation for word and document, it then jointly learns the embeddings for both words and documents, as supervised by the known class labels for documents. Our experimental results on multiple benchmark datasets demonstrate that a vanilla Text GCN without any external word embeddings or…",
+    "tldr": "Text classification is an important and classical problem in natural language processing. There have been a number of studies that applied…"
+   },
+   {
+    "id": "openalex:W2963984147",
+    "title": "Diffusion-Convolutional Neural Networks"
+   },
+   {
+    "id": "openalex:W2964051675",
+    "title": "Deeper Insights Into Graph Convolutional Networks for Semi-Supervised Learning"
+   },
+   {
+    "id": "openalex:W2972317931",
+    "title": "GNNExplainer: Generating Explanations for Graph Neural Networks",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W2985331920",
+    "title": "Graph convolutional networks: a comprehensive review"
+   },
+   {
+    "id": "openalex:W2996847713",
+    "title": "Spatial-Temporal Synchronous Graph Convolutional Networks: A New Framework for Spatial-Temporal Network Data Forecasting"
+   },
+   {
+    "id": "openalex:W2998496395",
+    "title": "Measuring and Relieving the Over-Smoothing Problem for Graph Neural Networks from the Topological View"
+   },
+   {
+    "id": "openalex:W3000120900",
+    "title": "GraphLIME: Local Interpretable Model Explanations for Graph Neural Networks"
+   },
+   {
+    "id": "openalex:W3019011053",
+    "title": "SIGN: Scalable Inception Graph Neural Networks"
+   },
+   {
+    "id": "openalex:W3090369187",
+    "title": "Computing Graph Neural Networks: A Survey from Algorithms to Accelerators"
+   },
+   {
+    "id": "openalex:W3116637551",
+    "title": "Explainability in Graph Neural Networks: A Taxonomic Survey"
+   },
+   {
+    "id": "openalex:W3152893301",
+    "title": "Graph neural networks: A review of methods and applications"
+   },
+   {
+    "id": "openalex:W3169752883",
+    "title": "Graph Neural Networks in Network Neuroscience"
+   },
+   {
+    "id": "openalex:W4210257598",
+    "title": "A Comprehensive Survey on Graph Neural Networks"
+   }
+  ],
+  "low-rank-adaptation": [
+   {
+    "id": "openalex:W3166140588",
+    "title": "Compacter: Efficient Low-Rank Hypercomplex Adapter Layers"
+   },
+   {
+    "id": "openalex:W3168867926",
+    "title": "LoRA: Low-Rank Adaptation of Large Language Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4297950310",
+    "title": "Exploring Low Rank Training of Deep Neural Networks"
+   },
+   {
+    "id": "openalex:W4307934937",
+    "title": "AdaMix: Mixture-of-Adaptations for Parameter-efficient Model Tuning"
+   },
+   {
+    "id": "openalex:W4330338093",
+    "title": "AdaLoRA: Adaptive Budget Allocation for Parameter-Efficient Fine-Tuning"
+   },
+   {
+    "id": "openalex:W4361229539",
+    "title": "LLaMA-Adapter: Efficient Fine-tuning of Language Models with Zero-init Attention"
+   },
+   {
+    "id": "openalex:W4372272844",
+    "title": "Cuttlefish: Low-Rank Model Training without All the Tuning"
+   },
+   {
+    "id": "openalex:W4380715573",
+    "title": "One-for-All: Generalized LoRA for Parameter-Efficient Fine-tuning",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4382334310",
+    "title": "Composing Parameter-Efficient Modules with Arithmetic Operations"
+   },
+   {
+    "id": "openalex:W4384263459",
+    "title": "ReLoRA: High-Rank Training Through Low-Rank Updates"
+   },
+   {
+    "id": "openalex:W4385292177",
+    "title": "LoraHub: Efficient Cross-Task Generalization via Dynamic LoRA Composition",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4385681736",
+    "title": "LoRA-FA: Efficient and Effective Low Rank Representation Fine-tuning"
+   },
+   {
+    "id": "openalex:W4385849424",
+    "title": "Platypus: Quick, Cheap, and Powerful Refinement of LLMs",
+    "short_abstract": "We present $\\textbf{Platypus}$, a family of fine-tuned and merged Large Language Models (LLMs) that achieves the strongest performance and currently stands at first place in HuggingFace's Open LLM Leaderboard as of the release date of this work. In this work we describe (1) our curated dataset $\\textbf{Open-Platypus}$, that is a subset of other open datasets and which $\\textit{we release to the public}$ (2) our process of fine-tuning and merging LoRA modules in order to conserve the strong prior of pretrained LLMs, while bringing specific domain knowledge to the surface (3) our efforts in checking for test data leaks and contamination in the training data, which can inform future research. Specifically, the Platypus family achieves strong performance in quantitative LLM metrics across model sizes, topping the global Open LLM leaderboard while using just a fraction of the fine-tuning data and overall compute that are required for other state-of-the-art fine-tuned LLMs. In particular,…",
+    "tldr": "We present $\\textbf{Platypus}$, a family of fine-tuned and merged Large Language Models (LLMs) that achieves the strongest performance and…"
+   },
+   {
+    "id": "openalex:W4386566605",
+    "title": "AdapterSoup: Weight Averaging to Improve Generalization of Pretrained Language Models"
+   },
+   {
+    "id": "openalex:W4386566659",
+    "title": "DyLoRA: Parameter-Efficient Tuning of Pre-trained Models using Dynamic Search-Free Low-Rank Adaptation"
+   },
+   {
+    "id": "openalex:W4386699353",
+    "title": "Low-Rank Gradient Descent"
+   },
+   {
+    "id": "openalex:W4386875266",
+    "title": "Exploring the impact of low-rank adaptation on the performance, efficiency, and regularization of RLHF"
+   },
+   {
+    "id": "openalex:W4387156572",
+    "title": "QA-LoRA: Quantization-Aware Low-Rank Adaptation of Large Language Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4387686975",
+    "title": "LoftQ: LoRA-Fine-Tuning-Aware Quantization for Large Language Models"
+   },
+   {
+    "id": "openalex:W4387800062",
+    "title": "VeRA: Vector-based Random Matrix Adaptation"
+   },
+   {
+    "id": "openalex:W4387994502",
+    "title": "The Expressive Power of Low-Rank Adaptation"
+   },
+   {
+    "id": "openalex:W4388482541",
+    "title": "Octavius: Mitigating Task Interference in MLLMs via LoRA-MoE"
+   },
+   {
+    "id": "openalex:W4388514131",
+    "title": "S-LoRA: Serving Thousands of Concurrent LoRA Adapters"
+   },
+   {
+    "id": "openalex:W4388748451",
+    "title": "SiRA: Sparse Mixture of Low Rank Adaptation"
+   },
+   {
+    "id": "openalex:W4388890574",
+    "title": "Camels in a Changing Climate: Enhancing LM Adaptation with Tulu 2",
+    "short_abstract": "Since the release of TÜLU [Wang et al., 2023b], open resources for instruction tuning have developed quickly, from better base models to new finetuning techniques. We test and incorporate a number of these advances into TÜLU, resulting in TÜLU 2, a suite of improved TÜLU models for advancing the understanding and best practices of adapting pretrained language models to downstream tasks and user preferences. Concretely, we release: (1) TÜLU-V2-mix, an improved collection of high-quality instruction datasets; (2) TÜLU 2, LLAMA-2 models finetuned on the V2 mixture; (3) TÜLU 2+DPO, TÜLU 2 models trained with direct preference optimization (DPO), including the largest DPO-trained model to date (TÜLU 2+DPO 70B); (4) CODE TÜLU 2, CODE LLAMA models finetuned on our V2 mix that outperform CODE LLAMA and its instruction-tuned variant, CODE LLAMA-Instruct. Our evaluation from multiple perspectives shows that the TÜLU 2 suite achieves state-of-the-art performance among open models and matches or…",
+    "tldr": "Since the release of TÜLU [Wang et al., 2023b], open resources for instruction tuning have developed quickly, from better base models to…"
+   },
+   {
+    "id": "openalex:W4388926458",
+    "title": "MultiLoRA: Democratizing LoRA for Better Multi-Task Learning"
+   },
+   {
+    "id": "openalex:W4389500716",
+    "title": "A Rank Stabilization Scaling Factor for Fine-Tuning with LoRA"
+   },
+   {
+    "id": "openalex:W4389520299",
+    "title": "Orthogonal Subspace Learning for Language Model Continual Learning"
+   },
+   {
+    "id": "openalex:W4389524340",
+    "title": "Sparse Low-rank Adaptation of Pre-trained Language Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4389650496",
+    "title": "Batched Low-Rank Adaptation of Foundation Models"
+   },
+   {
+    "id": "openalex:W4389922656",
+    "title": "LoRAMoE: Alleviate World Knowledge Forgetting in Large Language Models via MoE-Style Plugin"
+   },
+   {
+    "id": "openalex:W4390529411",
+    "title": "Astraios: Parameter-Efficient Instruction Tuning Code Large Language Models",
+    "short_abstract": "The high cost of full-parameter fine-tuning (FFT) of Large Language Models (LLMs) has led to a series of parameter-efficient fine-tuning (PEFT) methods. However, it remains unclear which methods provide the best cost-performance trade-off at different model scales. We introduce Astraios, a suite of 28 instruction-tuned OctoCoder models using 7 tuning methods and 4 model sizes up to 16 billion parameters. Through investigations across 5 tasks and 8 different datasets encompassing both code comprehension and code generation tasks, we find that FFT generally leads to the best downstream performance across all scales, and PEFT methods differ significantly in their efficacy based on the model scale. LoRA usually offers the most favorable trade-off between cost and performance. Further investigation into the effects of these methods on both model robustness and code security reveals that larger models tend to demonstrate reduced robustness and less security. At last, we explore the…",
+    "tldr": "The high cost of full-parameter fine-tuning (FFT) of Large Language Models (LLMs) has led to a series of parameter-efficient fine-tuning…"
+   },
+   {
+    "id": "openalex:W4390783931",
+    "title": "Chain of LoRA: Efficient Fine-tuning of Language Models via Residual Learning"
+   },
+   {
+    "id": "openalex:W4390874728",
+    "title": "Sensitivity-Aware Visual Parameter-Efficient Fine-Tuning"
+   },
+   {
+    "id": "openalex:W4391021820",
+    "title": "Low-Rank Adaptation of Large Language Model Rescoring for Parameter-Efficient Speech Recognition"
+   },
+   {
+    "id": "openalex:W4391591528",
+    "title": "Flora: Low-Rank Adapters Are Secretly Gradient Compressors"
+   },
+   {
+    "id": "openalex:W4391871574",
+    "title": "DoRA: Weight-Decomposed Low-Rank Adaptation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4391988255",
+    "title": "LoRA+: Efficient Low Rank Adaptation of Large Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4392270483",
+    "title": "Asymmetry in Low-Rank Adapters of Foundation Models"
+   },
+   {
+    "id": "openalex:W4392575839",
+    "title": "GaLore: Memory-Efficient LLM Training by Gradient Low-Rank Projection"
+   },
+   {
+    "id": "openalex:W4393248290",
+    "title": "LISA: Layerwise Importance Sampling for Memory-Efficient Large Language Model Fine-Tuning"
+   },
+   {
+    "id": "openalex:W4394029298",
+    "title": "PiSSA: Principal Singular Values and Singular Vectors Adaptation of Large Language Models"
+   },
+   {
+    "id": "openalex:W4397028161",
+    "title": "LoRA Learns Less and Forgets Less"
+   },
+   {
+    "id": "openalex:W4399405802",
+    "title": "OLoRA: Orthonormal Low-Rank Adaptation of Large Language Models"
+   },
+   {
+    "id": "openalex:W4400525231",
+    "title": "When MOE Meets LLMs: Parameter Efficient Fine-tuning for Multi-task Medical Applications",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4401042872",
+    "title": "Tied-LoRA: Enhancing parameter efficiency of LoRA with Weight Tying"
+   },
+   {
+    "id": "openalex:W4401608269",
+    "title": "Multi-LoRA Fine-Tuned Segment Anything Model for Urban Man-Made Object Extraction"
+   },
+   {
+    "id": "openalex:W4402619439",
+    "title": "LoRA-Pro: Are Low-Rank Adapters Properly Optimized?"
+   },
+   {
+    "id": "openalex:W4402684002",
+    "title": "LoraRetriever: Input-Aware LoRA Retrieval and Composition for Mixed Tasks in the Wild",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4402684331",
+    "title": "AdaLomo: Low-memory Optimization with Adaptive Learning Rate"
+   },
+   {
+    "id": "openalex:W4402716390",
+    "title": "MTLoRA: A Low-Rank Adaptation Approach for Efficient Multi-Task Learning"
+   },
+   {
+    "id": "openalex:W4403753254",
+    "title": "A survey on LoRA of large language models"
+   },
+   {
+    "id": "openalex:W4407759136",
+    "title": "GoRA: Gradient-driven Adaptive Low Rank Adaptation"
+   },
+   {
+    "id": "openalex:W4408280927",
+    "title": "Toward Low-Resource Languages Machine Translation: A Language-Specific Fine-Tuning With LoRA for Specialized Large Language Models"
+   },
+   {
+    "id": "openalex:W4411990406",
+    "title": "KronA: Parameter-Efficient Tuning with Kronecker Adapter",
+    "short_abstract": "Fine-tuning a Pre-trained Language Model (PLM) on a specific downstream task has been a well-known paradigm in Natural Language Processing. However, with the ever-growing size of PLMs, training the entire model on several downstream tasks becomes very expensive and resource-hungry. Recently, different Parameter Efficient Tuning (PET) techniques are proposed to improve the efficiency of fine-tuning PLMs. One popular category of PET methods is the low-rank adaptation methods which insert learnable truncated SVD modules into the original model either sequentially or in parallel. However, low-rank decomposition suffers from limited representation power. In this work, we address this problem using the Kronecker product instead of the low-rank representation. We introduce KronA, a Kronecker product-based adapter module for efficient fine-tuning of Transformer-based PLMs. We apply the proposed methods for fine-tuning T5 on the GLUE benchmark to show that incorporating the Kronecker-based…",
+    "tldr": "Fine-tuning a Pre-trained Language Model (PLM) on a specific downstream task has been a well-known paradigm in Natural Language…"
+   },
+   {
+    "id": "openalex:W4415797461",
+    "title": "LoRA-GA: Low-Rank Adaptation with Gradient Approximation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4415799070",
+    "title": "HydraLoRA: An Asymmetric LoRA Architecture for Efficient Fine-Tuning"
+   },
+   {
+    "id": "openalex:W7133196644",
+    "title": "LST: Ladder Side-Tuning for Parameter and Memory Efficient Transfer Learning"
+   },
+   {
+    "id": "openalex:W7133233472",
+    "title": "QLoRA: Efficient Finetuning of Quantized LLMs"
+   },
+   {
+    "id": "openalex:W7133241261",
+    "title": "Fine-Tuning Language Models with Just Forward Passes"
+   },
+   {
+    "id": "openalex:W7133241318",
+    "title": "Memory-Efficient Fine-Tuning of Compressed Large Language Models via sub-4-bit Integer Quantization"
+   },
+   {
+    "id": "openalex:W7150881103",
+    "title": "Fine-tuning Large Language Models with Limited Data: A Survey and Practical Guide"
+   },
+   {
+    "id": "openalex:W7162146639",
+    "title": "FLASC: Federated LoRA with Sparse Communication"
+   },
+   {
+    "id": "openalex:W7167249032",
+    "title": "PEFT unlocked: methodologies, formulas, and applications in efficient LLM adaptation with a specific focus on LoRA"
+   },
+   {
+    "id": "openalex:W7172314753",
+    "title": "GME-Init: Gamma-Moment Equalization for LoRA Initialization in Parameter-Efficient Fine-Tuning"
+   }
+  ],
+  "mixture-of-experts": [
+   {
+    "id": "openalex:W1593114658",
+    "title": "Learning Factored Representations in a Deep Mixture of Experts"
+   },
+   {
+    "id": "openalex:W2179423374",
+    "title": "Conditional Computation in Neural Networks for faster models"
+   },
+   {
+    "id": "openalex:W2242818861",
+    "title": "Estimating or Propagating Gradients Through Stochastic Neurons for Conditional Computation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W2554616628",
+    "title": "Expert Gate: Lifelong Learning with a Network of Experts"
+   },
+   {
+    "id": "openalex:W2581624817",
+    "title": "Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W2809290718",
+    "title": "Modeling Task Relationships in Multi-task Learning with Multi-gate Mixture-of-Experts"
+   },
+   {
+    "id": "openalex:W2963254338",
+    "title": "Hard Mixtures of Experts for Large Scale Weakly Supervised Vision"
+   },
+   {
+    "id": "openalex:W2966327190",
+    "title": "Deep Mixture of Experts via Shallow Embedding",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3119866685",
+    "title": "Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3122317902",
+    "title": "GShard: Scaling Giant Models with Conditional Computation and Automatic Sharding"
+   },
+   {
+    "id": "openalex:W3147874613",
+    "title": "BASE Layers: Simplifying Training of Large, Sparse Models"
+   },
+   {
+    "id": "openalex:W3170943566",
+    "title": "Scaling Vision with Sparse Mixture of Experts"
+   },
+   {
+    "id": "openalex:W3212449162",
+    "title": "Hash Layers For Large Sparse Models"
+   },
+   {
+    "id": "openalex:W3215427016",
+    "title": "Speechmoe2: Mixture-of-Experts Model with Improved Routing"
+   },
+   {
+    "id": "openalex:W4200634402",
+    "title": "GLaM: Efficient Scaling of Language Models with Mixture-of-Experts"
+   },
+   {
+    "id": "openalex:W4226079124",
+    "title": "Mixture-of-Experts with Expert Choice Routing",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4386260498",
+    "title": "PipeMoE: Accelerating Mixture-of-Experts through Adaptive Pipelining"
+   },
+   {
+    "id": "openalex:W4390873360",
+    "title": "AdaMV-MoE: Adaptive Multi-Task Vision Mixture-of-Experts"
+   },
+   {
+    "id": "openalex:W4390874353",
+    "title": "Robust Mixture-of-Expert Training for Convolutional Neural Networks"
+   },
+   {
+    "id": "openalex:W4393160139",
+    "title": "Efficient Deweahter Mixture-of-Experts with Uncertainty-Aware Feature-Wise Linear Modulation"
+   },
+   {
+    "id": "openalex:W4394923534",
+    "title": "ScheMoE: An Extensible Mixture-of-Experts Distributed Training System with Tasks Scheduling"
+   }
+  ],
+  "neural-radiance-fields": [
+   {
+    "id": "openalex:W3011537551",
+    "title": "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis"
+   },
+   {
+    "id": "openalex:W3044538714",
+    "title": "Neural Sparse Voxel Fields"
+   },
+   {
+    "id": "openalex:W3047146825",
+    "title": "NeRF in the Wild: Neural Radiance Fields for Unconstrained Photo Collections"
+   },
+   {
+    "id": "openalex:W3085249258",
+    "title": "X-Fields: implicit neural view-, light- and time-image interpolation"
+   },
+   {
+    "id": "openalex:W3092948912",
+    "title": "NeRF++: Analyzing and Improving Neural Radiance Fields"
+   },
+   {
+    "id": "openalex:W3097960318",
+    "title": "Neural Unsigned Distance Fields for Implicit Function Learning"
+   },
+   {
+    "id": "openalex:W3101267796",
+    "title": "GRAF: Generative Radiance Fields for 3D-Aware Image Synthesis"
+   },
+   {
+    "id": "openalex:W3107529234",
+    "title": "DeRF: Decomposed Radiance Fields"
+   },
+   {
+    "id": "openalex:W3109476562",
+    "title": "D-NeRF: Neural Radiance Fields for Dynamic Scenes"
+   },
+   {
+    "id": "openalex:W3111632845",
+    "title": "Dynamic Neural Radiance Fields for Monocular 4D Facial Avatar Reconstruction"
+   },
+   {
+    "id": "openalex:W3112108866",
+    "title": "iNeRF: Inverting Neural Radiance Fields for Pose Estimation"
+   },
+   {
+    "id": "openalex:W3113005628",
+    "title": "NeRV: Neural Reflectance and Visibility Fields for Relighting and View Synthesis"
+   },
+   {
+    "id": "openalex:W3113347918",
+    "title": "NeRD: Neural Reflectance Decomposition from Image Collections"
+   },
+   {
+    "id": "openalex:W3114462840",
+    "title": "Non-Rigid Neural Radiance Fields: Reconstruction and Novel View Synthesis of a Dynamic Scene From Monocular Video"
+   },
+   {
+    "id": "openalex:W3129710562",
+    "title": "ShaRF: Shape-conditioned Radiance Fields from a Single View"
+   },
+   {
+    "id": "openalex:W3134621679",
+    "title": "DONeRF: Towards Real‐Time Rendering of Compact Neural Radiance Fields using Depth Oracle Networks"
+   },
+   {
+    "id": "openalex:W3136202831",
+    "title": "KiloNeRF: Speeding up Neural Radiance Fields with Thousands of Tiny MLPs"
+   },
+   {
+    "id": "openalex:W3136327392",
+    "title": "Mip-NeRF: A Multiscale Representation for Anti-Aliasing Neural Radiance Fields",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3136656704",
+    "title": "PlenOctrees for Real-time Rendering of Neural Radiance Fields"
+   },
+   {
+    "id": "openalex:W3137071915",
+    "title": "FastNeRF: High-Fidelity Neural Rendering at 200FPS"
+   },
+   {
+    "id": "openalex:W3139743318",
+    "title": "Putting NeRF on a Diet: Semantically Consistent Few-Shot View Synthesis"
+   },
+   {
+    "id": "openalex:W3148589687",
+    "title": "GNeRF: GAN-based Neural Radiance Field without Posed Camera"
+   },
+   {
+    "id": "openalex:W3149192734",
+    "title": "CAMPARI: Camera-Aware Decomposed Generative Neural Radiance Fields"
+   },
+   {
+    "id": "openalex:W3152482637",
+    "title": "Unconstrained Scene Generation with Locally Conditioned Radiance Fields"
+   },
+   {
+    "id": "openalex:W3153167526",
+    "title": "Stereo Radiance Fields (SRF): Learning View Synthesis for Sparse Views of Novel Scenes"
+   },
+   {
+    "id": "openalex:W3154129649",
+    "title": "Neural RGB-D Surface Reconstruction",
+    "short_abstract": "Obtaining high-quality 3D reconstructions of room-scale scenes is of paramount importance for upcoming applications in AR or VR. These range from mixed reality applications for teleconferencing, virtual measuring, virtual room planing, to robotic applications. While current volume-based view synthesis methods that use neural radiance fields (NeRFs) show promising results in reproducing the appearance of an object or scene, they do not reconstruct an actual surface. The volumetric representation of the surface based on densities leads to artifacts when a surface is extracted using Marching Cubes, since during optimization, densities are accumulated along the ray and are not used at a single sample point in isolation. Instead of this volumetric representation of the surface, we propose to represent the surface using an implicit function (truncated signed distance function). We show how to incorporate this representation in the NeRF framework, and extend it to use depth measurements…",
+    "tldr": "Obtaining high-quality 3D reconstructions of room-scale scenes is of paramount importance for upcoming applications in AR or VR. These…"
+   },
+   {
+    "id": "openalex:W3156022514",
+    "title": "UNISURF: Unifying Neural Implicit Surfaces and Radiance Fields for Multi-View Reconstruction"
+   },
+   {
+    "id": "openalex:W3163847416",
+    "title": "Nerfies: Deformable Neural Radiance Fields",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3173522942",
+    "title": "NeuS: Learning Neural Implicit Surfaces by Volume Rendering for Multi-view Reconstruction"
+   },
+   {
+    "id": "openalex:W3176368002",
+    "title": "pixelNeRF: Neural Radiance Fields from One or Few Images",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3180589757",
+    "title": "Mixture of volumetric primitives for efficient neural rendering"
+   },
+   {
+    "id": "openalex:W3184952021",
+    "title": "Space-time Neural Irradiance Fields for Free-Viewpoint Video"
+   },
+   {
+    "id": "openalex:W3202753943",
+    "title": "Baking Neural Radiance Fields for Real-Time View Synthesis"
+   },
+   {
+    "id": "openalex:W3203610921",
+    "title": "Neural Radiance Flow for 4D View Synthesis and Video Processing"
+   },
+   {
+    "id": "openalex:W3204752575",
+    "title": "BARF: Bundle-Adjusting Neural Radiance Fields"
+   },
+   {
+    "id": "openalex:W3204859697",
+    "title": "MVSNeRF: Fast Generalizable Radiance Field Reconstruction from Multi-View Stereo"
+   },
+   {
+    "id": "openalex:W3205325185",
+    "title": "StyleNeRF: A Style-based 3D-Aware Generator for High-resolution Image Synthesis"
+   },
+   {
+    "id": "openalex:W3215589927",
+    "title": "Direct Voxel Grid Optimization: Super-fast Convergence for Radiance Fields Reconstruction",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3215769467",
+    "title": "Mip-NeRF 360: Unbounded Anti-Aliased Neural Radiance Fields",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3216476011",
+    "title": "RegNeRF: Regularizing Neural Radiance Fields for View Synthesis from Sparse Inputs"
+   },
+   {
+    "id": "openalex:W4200313684",
+    "title": "NeRFactor: neural factorization of shape and reflectance under an unknown illumination"
+   },
+   {
+    "id": "openalex:W4200382072",
+    "title": "HyperNeRF: a higher-dimensional representation for topologically varying neural radiance fields"
+   },
+   {
+    "id": "openalex:W4214628039",
+    "title": "GRF: Learning a General Radiance Field for 3D Representation and Rendering"
+   },
+   {
+    "id": "openalex:W4297846303",
+    "title": "Neural Fields in Visual Computing and Beyond"
+   },
+   {
+    "id": "openalex:W4298187450",
+    "title": "DreamFusion: Text-to-3D using 2D Diffusion"
+   },
+   {
+    "id": "openalex:W4312234520",
+    "title": "TensoRF: Tensorial Radiance Fields"
+   },
+   {
+    "id": "openalex:W4312280420",
+    "title": "Block-NeRF: Scalable Large Scene Neural View Synthesis",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4312325284",
+    "title": "Plenoxels: Radiance Fields without Neural Networks",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4312679369",
+    "title": "Ref-NeRF: Structured View-Dependent Appearance for Neural Radiance Fields"
+   },
+   {
+    "id": "openalex:W4312706422",
+    "title": "Point-NeRF: Point-based Neural Radiance Fields"
+   },
+   {
+    "id": "openalex:W4312708649",
+    "title": "Zero-Shot Text-Guided Object Generation with Dream Fields"
+   },
+   {
+    "id": "openalex:W4312969460",
+    "title": "Depth-supervised NeRF: Fewer Views and Faster Training for Free",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4312971576",
+    "title": "CLIP-NeRF: Text-and-Image Driven Manipulation of Neural Radiance Fields"
+   },
+   {
+    "id": "openalex:W4313031684",
+    "title": "Mega-NeRF: Scalable Construction of Large-Scale NeRFs for Virtual Fly- Throughs"
+   },
+   {
+    "id": "openalex:W4313154783",
+    "title": "Dense Depth Priors for Neural Radiance Fields from Sparse Input Views"
+   },
+   {
+    "id": "openalex:W4313165271",
+    "title": "Neural 3D Video Synthesis from Multi-view Video"
+   },
+   {
+    "id": "openalex:W4378450585",
+    "title": "Nerfstudio: A Modular Framework for Neural Radiance Field Development",
+    "is_focus": true,
+    "short_abstract": "Neural Radiance Fields (NeRF) are a rapidly growing area of research with wide-ranging applications in computer vision, graphics, robotics, and more. In order to streamline the development and deployment of NeRF research, we propose a modular PyTorch framework, Nerfstudio. Our framework includes plug-and-play components for implementing NeRF-based methods, which make it easy for researchers and practitioners to incorporate NeRF into their projects. Additionally, the modular design enables support for extensive real-time visualization tools, streamlined pipelines for importing captured in-the-wild data, and tools for exporting to video, point cloud and mesh representations. The modularity of Nerfstudio enables the development of Nerfacto, our method that combines components from recent papers to achieve a balance between speed and quality, while also remaining flexible to future modifications. To promote community-driven development, all associated code and data are made publicly…",
+    "tldr": "Neural Radiance Fields (NeRF) are a rapidly growing area of research with wide-ranging applications in computer vision, graphics,…"
+   },
+   {
+    "id": "openalex:W4386065515",
+    "title": "FreeNeRF: Improving Few-Shot Neural Rendering with Free Frequency Regularization"
+   },
+   {
+    "id": "openalex:W4386065887",
+    "title": "Magic3D: High-Resolution Text-to-3D Content Creation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4386075959",
+    "title": "F2-NeRF: Fast Neural Radiance Field Training with Free Camera Trajectories"
+   },
+   {
+    "id": "openalex:W4386076168",
+    "title": "SUDS: Scalable Urban Dynamic Scenes"
+   },
+   {
+    "id": "openalex:W4390871896",
+    "title": "MatrixCity: A Large-scale City Dataset for City-scale Neural Rendering and Beyond"
+   },
+   {
+    "id": "openalex:W4390872170",
+    "title": "SparseNeRF: Distilling Depth Ranking for Few-shot Novel View Synthesis"
+   },
+   {
+    "id": "openalex:W4390872696",
+    "title": "Zip-NeRF: Anti-Aliased Grid-Based Neural Radiance Fields"
+   },
+   {
+    "id": "openalex:W4402716032",
+    "title": "Feature 3DGS: Supercharging 3D Gaussian Splatting to Enable Distilled Feature Fields"
+   },
+   {
+    "id": "openalex:W4402716359",
+    "title": "Compact 3D Gaussian Representation for Radiance Field"
+   },
+   {
+    "id": "openalex:W4402727641",
+    "title": "NeuRAD: Neural Rendering for Autonomous Driving"
+   }
+  ],
+  "prompt-tuning": [
+   {
+    "id": "openalex:W3005700362",
+    "title": "Fine-Tuning Pretrained Language Models: Weight Initializations, Data Orders, and Early Stopping"
+   },
+   {
+    "id": "openalex:W3130319171",
+    "title": "Prompt Programming for Large Language Models: Beyond the Few-Shot Paradigm"
+   },
+   {
+    "id": "openalex:W3135934234",
+    "title": "How many data points is a prompt worth?"
+   },
+   {
+    "id": "openalex:W3139080614",
+    "title": "GPT understands, too"
+   },
+   {
+    "id": "openalex:W3152956381",
+    "title": "The Power of Scale for Parameter-Efficient Prompt Tuning",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3156470785",
+    "title": "Fantastically Ordered Prompts and Where to Find Them: Overcoming Few-Shot Prompt Order Sensitivity"
+   },
+   {
+    "id": "openalex:W3166846774",
+    "title": "Learning How to Ask: Querying LMs with Mixtures of Soft Prompts"
+   },
+   {
+    "id": "openalex:W3173617765",
+    "title": "Cutting Down on Prompts and Parameters: Simple Few-Shot Learning with Language Models"
+   },
+   {
+    "id": "openalex:W3173777717",
+    "title": "Making Pre-trained Language Models Better Few-shot Learners"
+   },
+   {
+    "id": "openalex:W3174770825",
+    "title": "Prefix-Tuning: Optimizing Continuous Prompts for Generation"
+   },
+   {
+    "id": "openalex:W3176617251",
+    "title": "CPM-2: Large-scale cost-effective pre-trained language models"
+   },
+   {
+    "id": "openalex:W3185341429",
+    "title": "Pre-train, Prompt, and Predict: A Systematic Survey of Prompting Methods in Natural Language Processing"
+   },
+   {
+    "id": "openalex:W3192405822",
+    "title": "Noisy Channel Language Model Prompting for Few-Shot Text Classification"
+   },
+   {
+    "id": "openalex:W3194836374",
+    "title": "KnowPrompt: Knowledge-aware Prompt-tuning with Synergistic Optimization for Relation Extraction",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3196642073",
+    "title": "Differentiable Prompt Makes Pre-trained Language Models Better Few-shot Learners"
+   },
+   {
+    "id": "openalex:W3198002980",
+    "title": "Finetuned Language Models Are Zero-Shot Learners"
+   },
+   {
+    "id": "openalex:W3198377975",
+    "title": "Learning to Prompt for Vision-Language Models"
+   },
+   {
+    "id": "openalex:W3198571508",
+    "title": "PPT: Pre-trained Prompt Tuning for Few-shot Learning"
+   },
+   {
+    "id": "openalex:W3198599617",
+    "title": "Do Prompt-Based Models Really Understand the Meaning of Their Prompts?"
+   },
+   {
+    "id": "openalex:W3201983976",
+    "title": "Template-free Prompt Tuning for Few-shot NER"
+   },
+   {
+    "id": "openalex:W3205068155",
+    "title": "Multitask Prompted Training Enables Zero-Shot Task Generalization"
+   },
+   {
+    "id": "openalex:W3205270560",
+    "title": "P-Tuning v2: Prompt Tuning Can Be Comparable to Fine-tuning Universally Across Scales and Tasks",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3205717164",
+    "title": "SPoT: Better Frozen Model Adaptation through Soft Prompt Transfer"
+   },
+   {
+    "id": "openalex:W4225590069",
+    "title": "PADA: Example-based Prompt Learning for on-the-fly Adaptation to Unseen Domains"
+   },
+   {
+    "id": "openalex:W4225747866",
+    "title": "Visual Prompt Tuning",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4229453513",
+    "title": "Prompt Distribution Learning"
+   },
+   {
+    "id": "openalex:W4281483047",
+    "title": "Least-to-Most Prompting Enables Complex Reasoning in Large Language Models"
+   },
+   {
+    "id": "openalex:W4281833441",
+    "title": "Neural Prompt Search",
+    "short_abstract": "The size of vision models has grown exponentially over the last few years, especially after the emergence of Vision Transformer. This has motivated the development of parameter-efficient tuning methods, such as learning adapter layers or visual prompt tokens, which allow a tiny portion of model parameters to be trained whereas the vast majority obtained from pre-training are frozen. However, designing a proper tuning method is non-trivial: one might need to try out a lengthy list of design choices, not to mention that each downstream dataset often requires custom designs. In this paper, we view the existing parameter-efficient tuning methods as \"prompt modules\" and propose Neural prOmpt seArcH (NOAH), a novel approach that learns, for large vision models, the optimal design of prompt modules through a neural architecture search algorithm, specifically for each downstream dataset. By conducting extensive experiments on over 20 vision datasets, we demonstrate that NOAH (i) is superior…",
+    "tldr": "The size of vision models has grown exponentially over the last few years, especially after the emergence of Vision Transformer. This has…"
+   },
+   {
+    "id": "openalex:W4281838252",
+    "title": "Exploring Visual Prompts for Adapting Large-Scale Models"
+   },
+   {
+    "id": "openalex:W4287028759",
+    "title": "Knowledgeable Prompt-tuning: Incorporating Knowledge into Prompt Verbalizer for Text Classification"
+   },
+   {
+    "id": "openalex:W4302305810",
+    "title": "PLOT: Prompt Learning with Optimal Transport for Vision-Language Models"
+   },
+   {
+    "id": "openalex:W4306313147",
+    "title": "Unified Vision and Language Prompt Learning",
+    "short_abstract": "Prompt tuning, a parameter- and data-efficient transfer learning paradigm that tunes only a small number of parameters in a model's input space, has become a trend in the vision community since the emergence of large vision-language models like CLIP. We present a systematic study on two representative prompt tuning methods, namely text prompt tuning and visual prompt tuning. A major finding is that none of the unimodal prompt tuning methods performs consistently well: text prompt tuning fails on data with high intra-class visual variances while visual prompt tuning cannot handle low inter-class variances. To combine the best from both worlds, we propose a simple approach called Unified Prompt Tuning (UPT), which essentially learns a tiny neural network to jointly optimize prompts across different modalities. Extensive experiments on over 11 vision datasets show that UPT achieves a better trade-off than the unimodal counterparts on few-shot learning benchmarks, as well as on domain…",
+    "tldr": "Prompt tuning, a parameter- and data-efficient transfer learning paradigm that tunes only a small number of parameters in a model's input…"
+   },
+   {
+    "id": "openalex:W4309444617",
+    "title": "OpenPrompt: An Open-source Framework for Prompt-learning"
+   },
+   {
+    "id": "openalex:W4309811444",
+    "title": "PTR: Prompt Tuning with Rules for Text Classification",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4312238419",
+    "title": "Learning to Prompt for Continual Learning"
+   },
+   {
+    "id": "openalex:W4312310776",
+    "title": "Conditional Prompt Learning for Vision-Language Models"
+   },
+   {
+    "id": "openalex:W4322766882",
+    "title": "Parameter-efficient fine-tuning of large-scale pre-trained language models"
+   },
+   {
+    "id": "openalex:W4323568442",
+    "title": "Multitask Prompt Tuning Enables Parameter-Efficient Transfer Learning",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4379470115",
+    "title": "Consistency-guided Prompt Learning for Vision-Language Models"
+   },
+   {
+    "id": "openalex:W4382999123",
+    "title": "Dual Modality Prompt Tuning for Vision-Language Pre-Trained Model"
+   },
+   {
+    "id": "openalex:W4385262478",
+    "title": "A Systematic Survey of Prompt Engineering on Vision-Language Foundation Models"
+   },
+   {
+    "id": "openalex:W4385573003",
+    "title": "RLPrompt: Optimizing Discrete Text Prompts with Reinforcement Learning"
+   },
+   {
+    "id": "openalex:W4385768107",
+    "title": "Prompt Learns Prompt: Exploring Knowledge-Aware Generative Prompt Collaboration For Video Captioning"
+   },
+   {
+    "id": "openalex:W4386065763",
+    "title": "Visual-Language Prompt Tuning with Knowledge-Guided Context Optimization",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4386071547",
+    "title": "MaPLe: Multi-modal Prompt Learning"
+   },
+   {
+    "id": "openalex:W4386075814",
+    "title": "Diversity-Aware Meta Visual Prompting",
+    "short_abstract": "We present Diversity-Aware Meta Visual Prompting (DAM-VP), an efficient and effective prompting method for transferring pre-trained models to downstream tasks with frozen backbone. A challenging issue in visual prompting is that image datasets sometimes have a large data diversity whereas a per-dataset generic prompt can hardly handle the complex distribution shift toward the original pretraining data distribution properly. To address this issue, we propose a dataset Diversity-Aware prompting strategy whose initialization is realized by a Meta-prompt. Specifically, we cluster the downstream dataset into small homogeneity subsets in a diversity-adaptive way, with each subset has its own prompt optimized separately. Such a divide-and-conquer design reduces the optimization difficulty greatly and significantly boosts the prompting performance. Furthermore, all the prompts are initialized with a meta-prompt, which is learned across several datasets. It is a bootstrapped paradigm, with…",
+    "tldr": "We present Diversity-Aware Meta Visual Prompting (DAM-VP), an efficient and effective prompting method for transferring pre-trained models…"
+   },
+   {
+    "id": "openalex:W4386651314",
+    "title": "DePT: Decomposed Prompt Tuning for Parameter-Efficient Fine-tuning"
+   },
+   {
+    "id": "openalex:W4386790226",
+    "title": "CLIP-Adapter: Better Vision-Language Models with Feature Adapters"
+   },
+   {
+    "id": "openalex:W4387963849",
+    "title": "PromptAgent: Strategic Planning with Language Models Enables Expert-level Prompt Optimization"
+   },
+   {
+    "id": "openalex:W4388109999",
+    "title": "When Do Prompting and Prefix-Tuning Work? A Theory of Capabilities and Limitations"
+   },
+   {
+    "id": "openalex:W4390872773",
+    "title": "Self-regulating Prompts: Foundational Model Adaptation without Forgetting"
+   },
+   {
+    "id": "openalex:W4390873161",
+    "title": "Bayesian Prompt Learning for Image-Language Model Generalization"
+   },
+   {
+    "id": "openalex:W4390873714",
+    "title": "Prompt-aligned Gradient for Prompt Tuning",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4390874497",
+    "title": "Distribution-Aware Prompt Tuning for Vision-Language Models"
+   },
+   {
+    "id": "openalex:W4391451889",
+    "title": "CPT: Colorful Prompt Tuning for pre-trained vision-language models"
+   },
+   {
+    "id": "openalex:W4393118303",
+    "title": "C-TPT: Calibrated Test-Time Prompt Tuning for Vision-Language Models via Text Feature Dispersion"
+   },
+   {
+    "id": "openalex:W4394593151",
+    "title": "Multitask Vision-Language Prompt Tuning",
+    "is_focus": true,
+    "short_abstract": "Prompt Tuning, conditioning on task-specific learned prompt vectors, has emerged as a data-efficient and parameter-efficient method for adapting large pretrained vision-language models to multiple downstream tasks. However, existing approaches usually consider learning prompt vectors for each task independently from scratch, thereby failing to exploit the rich shareable knowledge across different vision-language tasks. In this paper, we propose multitask vision-language prompt tuning (MVLPT), which incorporates cross-task knowledge into prompt tuning for vision-language models. Specifically, (i) we demonstrate the effectiveness of learning a single transferable prompt from multiple source tasks to initialize the prompt for each target task; (ii) we show many target tasks can benefit each other from sharing prompt vectors and thus can be jointly learned via multitask prompt tuning. We benchmark the proposed MVLPT using three representative prompt tuning methods, namely text prompt…",
+    "tldr": "Prompt Tuning, conditioning on task-specific learned prompt vectors, has emerged as a data-efficient and parameter-efficient method for…"
+   },
+   {
+    "id": "openalex:W4402702977",
+    "title": "Disentangled Prompt Representation for Domain Generalization"
+   },
+   {
+    "id": "openalex:W4402727025",
+    "title": "DePT: Decoupled Prompt Tuning",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4402753597",
+    "title": "TCP: Textual-Based Class-Aware Prompt Tuning for Visual-Language Model",
+    "short_abstract": "Prompt tuning represents a valuable technique for adapting pre-trained visual-language models (VLM) to various downstream tasks. Recent advancements in CoOp-based methods propose a set of learnable domain-shared or image-conditional textual tokens to facilitate the generation of task-specific textual classifiers. However, those textual tokens have a limited generalization ability regarding unseen domains, as they cannot dynamically adjust to the distribution of testing classes. To tackle this issue, we present a novel Textual-based Class-aware Prompt tuning(TCP) that explicitly incorporates prior knowledge about classes to en-hance their discriminability, The critical concept of TCP in-volves leveraging Textual Knowledge Embedding (TKE) to map the high generalizability of class-level textual knowledge into class-aware textual tokens. By seamlessly inte-grating these class-aware prompts into the Text Encoder, a dynamic class-aware classifier is generated to enhance dis-criminability…",
+    "tldr": "Prompt tuning represents a valuable technique for adapting pre-trained visual-language models (VLM) to various downstream tasks. Recent…"
+   },
+   {
+    "id": "openalex:W4402754025",
+    "title": "ProS: Prompting-to-Simulate Generalized Knowledge for Universal Cross-Domain Retrieval"
+   },
+   {
+    "id": "openalex:W4403866653",
+    "title": "Attention Prompting on Image for Large Vision-Language Models"
+   },
+   {
+    "id": "openalex:W4413144647",
+    "title": "Skip Tuning: Pre-trained Vision-Language Models are Effective and Efficient Adapters Themselves"
+   },
+   {
+    "id": "openalex:W4415798626",
+    "title": "Visual Fourier Prompt Tuning",
+    "short_abstract": "With the scale of vision Transformer-based models continuing to grow, finetuning these large-scale pretrained models for new tasks has become increasingly parameter-intensive. Visual prompt tuning is introduced as a parameter-efficient finetuning (PEFT) method to this trend. Despite its successes, a notable research challenge persists within almost all PEFT approaches: significant performance degradation is observed when there is a substantial disparity between the datasets applied in pretraining and finetuning phases. To address this challenge, we draw inspiration from human visual cognition, and propose the Visual Fourier Prompt Tuning (VFPT) method as a general and effective solution for adapting large-scale transformer-based models. Our approach innovatively incorporates the Fast Fourier Transform into prompt embeddings and harmoniously considers both spatial and frequency domain information. Apart from its inherent simplicity and intuitiveness, VFPT exhibits superior performance…",
+    "tldr": "With the scale of vision Transformer-based models continuing to grow, finetuning these large-scale pretrained models for new tasks has…"
+   },
+   {
+    "id": "openalex:W4415798681",
+    "title": "Historical Test-time Prompt Tuning for Vision Foundation Models"
+   },
+   {
+    "id": "openalex:W4416522845",
+    "title": "A Closer Look at Conditional Prompt Tuning for Vision-Language Models"
+   },
+   {
+    "id": "openalex:W7133183334",
+    "title": "Few-Shot Parameter-Efficient Fine-Tuning is Better and Cheaper than In-Context Learning"
+   },
+   {
+    "id": "openalex:W7155906632",
+    "title": "A Prompt Pattern Catalog to Enhance Prompt Engineering with ChatGPT"
+   }
+  ],
+  "reinforcement-learning-from-human-feedback": [
+   {
+    "id": "openalex:W2626804490",
+    "title": "Deep reinforcement learning from human preferences"
+   },
+   {
+    "id": "openalex:W2737114849",
+    "title": "Reinforcement Learning for Bandit Neural Machine Translation with Simulated Human Feedback"
+   },
+   {
+    "id": "openalex:W3037533353",
+    "title": "Learning reward functions from diverse sources of human feedback: Optimally integrating demonstrations and preferences"
+   },
+   {
+    "id": "openalex:W3123348991",
+    "title": "Reinforcement Learning based Recommender Systems: A Survey"
+   },
+   {
+    "id": "openalex:W3167658443",
+    "title": "PEBBLE: Feedback-Efficient Interactive Reinforcement Learning via Relabeling Experience and Unsupervised Pre-training"
+   },
+   {
+    "id": "openalex:W3189373776",
+    "title": "B-Pref: Benchmarking Preference-Based Reinforcement Learning",
+    "short_abstract": "Reinforcement learning (RL) requires access to a reward function that incentivizes the right behavior, but these are notoriously hard to specify for complex tasks. Preference-based RL provides an alternative: learning policies using a teacher's preferences without pre-defined rewards, thus overcoming concerns associated with reward engineering. However, it is difficult to quantify the progress in preference-based RL due to the lack of a commonly adopted benchmark. In this paper, we introduce B-Pref: a benchmark specially designed for preference-based RL. A key challenge with such a benchmark is providing the ability to evaluate candidate algorithms quickly, which makes relying on real human input for evaluation prohibitive. At the same time, simulating human input as giving perfect preferences for the ground truth reward function is unrealistic. B-Pref alleviates this by simulating teachers with a wide array of irrationalities, and proposes metrics not solely for performance but also…",
+    "tldr": "Reinforcement learning (RL) requires access to a reward function that incentivizes the right behavior, but these are notoriously hard to…"
+   },
+   {
+    "id": "openalex:W3213126186",
+    "title": "Dueling RL: Reinforcement Learning with Trajectory Preferences"
+   },
+   {
+    "id": "openalex:W4223908421",
+    "title": "Training a Helpful and Harmless Assistant with Reinforcement Learning from Human Feedback"
+   },
+   {
+    "id": "openalex:W4224912663",
+    "title": "The Boltzmann Policy Distribution: Accounting for Systematic Suboptimality in Human Models"
+   },
+   {
+    "id": "openalex:W4281963856",
+    "title": "Models of human preference for learning reward functions"
+   },
+   {
+    "id": "openalex:W4296413526",
+    "title": "Red Teaming Language Models to Reduce Harms: Methods, Scaling Behaviors, and Lessons Learned",
+    "short_abstract": "We describe our early efforts to red team language models in order to simultaneously discover, measure, and attempt to reduce their potentially harmful outputs. We make three main contributions. First, we investigate scaling behaviors for red teaming across 3 model sizes (2.7B, 13B, and 52B parameters) and 4 model types: a plain language model (LM); an LM prompted to be helpful, honest, and harmless; an LM with rejection sampling; and a model trained to be helpful and harmless using reinforcement learning from human feedback (RLHF). We find that the RLHF models are increasingly difficult to red team as they scale, and we find a flat trend with scale for the other model types. Second, we release our dataset of 38,961 red team attacks for others to analyze and learn from. We provide our own analysis of the data and find a variety of harmful outputs, which range from offensive language to more subtly harmful non-violent unethical outputs. Third, we exhaustively describe our…",
+    "tldr": "We describe our early efforts to red team language models in order to simultaneously discover, measure, and attempt to reduce their…"
+   },
+   {
+    "id": "openalex:W4298181573",
+    "title": "Improving alignment of dialogue agents via targeted human judgements"
+   },
+   {
+    "id": "openalex:W4300230145",
+    "title": "Learning New Skills after Deployment: Improving open-domain internet-driven dialogue with human feedback"
+   },
+   {
+    "id": "openalex:W4302305863",
+    "title": "Is Reinforcement Learning (Not) for Natural Language Processing: Benchmarks, Baselines, and Building Blocks for Natural Language Policy Optimization"
+   },
+   {
+    "id": "openalex:W4307001524",
+    "title": "Scaling Laws for Reward Model Overoptimization",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4318350868",
+    "title": "Principled Reinforcement Learning with Human Feedback from Pairwise or $K$-wise Comparisons"
+   },
+   {
+    "id": "openalex:W4320559944",
+    "title": "The Wisdom of Hindsight Makes Language Models Better Instruction Followers"
+   },
+   {
+    "id": "openalex:W4321162379",
+    "title": "The Capacity for Moral Self-Correction in Large Language Models"
+   },
+   {
+    "id": "openalex:W4321348716",
+    "title": "Aligning Language Models with Preferences through f-divergence Minimization"
+   },
+   {
+    "id": "openalex:W4321392329",
+    "title": "Pretraining Language Models with Human Preferences"
+   },
+   {
+    "id": "openalex:W4322825501",
+    "title": "Reward Design with Language Models"
+   },
+   {
+    "id": "openalex:W4361807044",
+    "title": "Training Language Models with Language Feedback at Scale"
+   },
+   {
+    "id": "openalex:W4365211596",
+    "title": "RRHF: Rank Responses to Align Language Models with Human Feedback without tears"
+   },
+   {
+    "id": "openalex:W4365211632",
+    "title": "Emergent autonomous scientific research capabilities of large language models"
+   },
+   {
+    "id": "openalex:W4366196653",
+    "title": "RAFT: Reward rAnked FineTuning for Generative Foundation Model Alignment",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4366341216",
+    "title": "OpenAssistant Conversations -- Democratizing Large Language Model Alignment",
+    "short_abstract": "Aligning large language models (LLMs) with human preferences has proven to drastically improve usability and has driven rapid adoption as demonstrated by ChatGPT. Alignment techniques such as supervised fine-tuning (SFT) and reinforcement learning from human feedback (RLHF) greatly reduce the required skill and domain knowledge to effectively harness the capabilities of LLMs, increasing their accessibility and utility across various domains. However, state-of-the-art alignment techniques like RLHF rely on high-quality human feedback data, which is expensive to create and often remains proprietary. In an effort to democratize research on large-scale alignment, we release OpenAssistant Conversations, a human-generated, human-annotated assistant-style conversation corpus consisting of 161,443 messages in 35 different languages, annotated with 461,292 quality ratings, resulting in over 10,000 complete and fully annotated conversation trees. The corpus is a product of a worldwide…",
+    "tldr": "Aligning large language models (LLMs) with human preferences has proven to drastically improve usability and has driven rapid adoption as…"
+   },
+   {
+    "id": "openalex:W4366850566",
+    "title": "Fundamental Limitations of Alignment in Large Language Models"
+   },
+   {
+    "id": "openalex:W4377121527",
+    "title": "SLiC-HF: Sequence Likelihood Calibration with Human Feedback"
+   },
+   {
+    "id": "openalex:W4378770449",
+    "title": "Chain-of-Thought Hub: A Continuous Effort to Measure Large Language Models' Reasoning Performance"
+   },
+   {
+    "id": "openalex:W4379474731",
+    "title": "Fine-Grained Human Feedback Gives Better Rewards for Language Model Training",
+    "short_abstract": "Language models (LMs) often exhibit undesirable text generation behaviors, including generating false, toxic, or irrelevant outputs. Reinforcement learning from human feedback (RLHF) - where human preference judgments on LM outputs are transformed into a learning signal - has recently shown promise in addressing these issues. However, such holistic feedback conveys limited information on long text outputs; it does not indicate which aspects of the outputs influenced user preference; e.g., which parts contain what type(s) of errors. In this paper, we use fine-grained human feedback (e.g., which sentence is false, which sub-sentence is irrelevant) as an explicit training signal. We introduce Fine-Grained RLHF, a framework that enables training and learning from reward functions that are fine-grained in two respects: (1) density, providing a reward after every segment (e.g., a sentence) is generated; and (2) incorporating multiple reward models associated with different feedback types…",
+    "tldr": "Language models (LMs) often exhibit undesirable text generation behaviors, including generating false, toxic, or irrelevant outputs.…"
+   },
+   {
+    "id": "openalex:W4384111857",
+    "title": "Secrets of RLHF in Large Language Models Part I: PPO"
+   },
+   {
+    "id": "openalex:W4385436553",
+    "title": "Open Problems and Fundamental Limitations of Reinforcement Learning from Human Feedback",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4385573519",
+    "title": "RL with KL penalties is better viewed as Bayesian inference"
+   },
+   {
+    "id": "openalex:W4386348147",
+    "title": "Peering Through Preferences: Unraveling Feedback Acquisition for Aligning Large Language Models"
+   },
+   {
+    "id": "openalex:W4386437475",
+    "title": "RLAIF vs. RLHF: Scaling Reinforcement Learning from Human Feedback with AI Feedback",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4387215929",
+    "title": "Beyond Reverse KL: Generalizing Direct Preference Optimization with Diverse Divergence Constraints",
+    "short_abstract": "The increasing capabilities of large language models (LLMs) raise opportunities for artificial general intelligence but concurrently amplify safety concerns, such as potential misuse of AI systems, necessitating effective AI alignment. Reinforcement Learning from Human Feedback (RLHF) has emerged as a promising pathway towards AI alignment but brings forth challenges due to its complexity and dependence on a separate reward model. Direct Preference Optimization (DPO) has been proposed as an alternative, and it remains equivalent to RLHF under the reverse KL regularization constraint. This paper presents $f$-DPO, a generalized approach to DPO by incorporating diverse divergence constraints. We show that under certain $f$-divergences, including Jensen-Shannon divergence, forward KL divergences and $α$-divergences, the complex relationship between the reward and optimal policy can also be simplified by addressing the Karush-Kuhn-Tucker conditions. This eliminates the need for estimating…",
+    "tldr": "The increasing capabilities of large language models (LLMs) raise opportunities for artificial general intelligence but concurrently…"
+   },
+   {
+    "id": "openalex:W4387322976",
+    "title": "UltraFeedback: Boosting Language Models with Scaled AI Feedback"
+   },
+   {
+    "id": "openalex:W4387561082",
+    "title": "Understanding the Effects of RLHF on LLM Generalisation and Diversity"
+   },
+   {
+    "id": "openalex:W4387801352",
+    "title": "A General Theoretical Paradigm to Understand Learning from Human Preferences"
+   },
+   {
+    "id": "openalex:W4387838992",
+    "title": "Safe RLHF: Safe Reinforcement Learning from Human Feedback",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4388739079",
+    "title": "AI Alignment and Social Choice: Fundamental Limitations and Policy Implications"
+   },
+   {
+    "id": "openalex:W4389072749",
+    "title": "A density estimation perspective on learning from pairwise human preferences"
+   },
+   {
+    "id": "openalex:W4389520260",
+    "title": "SteerLM: Attribute Conditioned SFT as an (User-Steerable) Alternative to RLHF"
+   },
+   {
+    "id": "openalex:W4389761023",
+    "title": "Distributional Preference Learning: Understanding and Accounting for Hidden Context in RLHF"
+   },
+   {
+    "id": "openalex:W4390380480",
+    "title": "Aligning Large Language Models with Human Preferences through Representation Engineering"
+   },
+   {
+    "id": "openalex:W4390723302",
+    "title": "A Minimaximalist Approach to Reinforcement Learning from Human Feedback"
+   },
+   {
+    "id": "openalex:W4391506264",
+    "title": "Dense Reward for Free in Reinforcement Learning from Human Feedback"
+   },
+   {
+    "id": "openalex:W4391609325",
+    "title": "Reinforcement Learning for Generative AI: State of the Art, Opportunities and Open Research Challenges"
+   },
+   {
+    "id": "openalex:W4392908117",
+    "title": "The Inadequacy of Reinforcement Learning From Human Feedback—Radicalizing Large Language Models via Semantic Vulnerabilities"
+   },
+   {
+    "id": "openalex:W4393160410",
+    "title": "Preference Ranking Optimization for Human Alignment"
+   },
+   {
+    "id": "openalex:W4393763811",
+    "title": "Survey on Large Language Model-Enhanced Reinforcement Learning: Concept, Taxonomy, and Methods"
+   },
+   {
+    "id": "openalex:W4398859186",
+    "title": "SimPO: Simple Preference Optimization with a Reference-Free Reward",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4402753770",
+    "title": "Using Human Feedback to Fine-tune Diffusion Models without Any Reward Model"
+   },
+   {
+    "id": "openalex:W4408592281",
+    "title": "Reinforcement Learning from Human Feedback in LLMs: Whose Culture, Whose Values, Whose Perspectives?"
+   },
+   {
+    "id": "openalex:W4412944811",
+    "title": "Curiosity-Driven Reinforcement Learning from Human Feedback",
+    "is_focus": true,
+    "short_abstract": "Reinforcement learning from human feedback (RLHF) has proven effective in aligning large language models (LLMs) with human preferences, but often at the cost of reduced output diversity. This trade-off between diversity and alignment quality remains a significant challenge. Drawing inspiration from curiosity-driven exploration in reinforcement learning, we introduce curiosity-driven RLHF (CD-RLHF), a framework that incorporates intrinsic rewards for novel states, alongside traditional sparse extrinsic rewards, to optimize both output diversity and alignment quality. We demonstrate the effectiveness of CD-RLHF through extensive experiments on a range of tasks, including text summarization and instruction following. Our approach achieves significant gains in diversity on multiple diversity-oriented metrics while maintaining alignment with human preferences comparable to standard RLHF. We make our code publicly available at https://github.com/ernie-research/CD-RLHF.",
+    "tldr": "Reinforcement learning from human feedback (RLHF) has proven effective in aligning large language models (LLMs) with human preferences,…"
+   },
+   {
+    "id": "openalex:W4415797665",
+    "title": "Personalizing Reinforcement Learning from Human Feedback with Variational Preference Learning",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4417090724",
+    "title": "Reinforcement Learning from Human Feedback",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4417126424",
+    "title": "BP-LLM : Belief Propagation for Binary Feedback in Large Language Model Alignment"
+   },
+   {
+    "id": "openalex:W7133189643",
+    "title": "LIMA: Less Is More for Alignment"
+   },
+   {
+    "id": "openalex:W7133208539",
+    "title": "Direct Preference Optimization: Your Language Model is Secretly a Reward Model",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W7133211372",
+    "title": "Training Language Models to Follow Instructions with Human Feedback"
+   },
+   {
+    "id": "openalex:W7133218729",
+    "title": "Principle-Driven Self-Alignment of Language Models from Scratch with Minimal Human Supervision"
+   },
+   {
+    "id": "openalex:W7133220558",
+    "title": "AlpacaFarm: A Simulation Framework for Methods that Learn from Human Feedback"
+   },
+   {
+    "id": "openalex:W7160236302",
+    "title": "Optimizing Reinforcement Learning with Human-in-the-Loop Feedback for Real-Time Decision Systems : A Review"
+   },
+   {
+    "id": "openalex:W7207585665",
+    "title": "Data-Efficient Online Training for Direct Alignment in LLMs"
+   }
+  ],
+  "retrieval-augmented-generation": [
+   {
+    "id": "openalex:W3027879771",
+    "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"
+   },
+   {
+    "id": "openalex:W3039017601",
+    "title": "Leveraging Passage Retrieval with Generative Models for Open Domain Question Answering"
+   },
+   {
+    "id": "openalex:W4206890427",
+    "title": "RetGen: A Joint Framework for Retrieval and Grounded Text Generation Modeling"
+   },
+   {
+    "id": "openalex:W4226069413",
+    "title": "A Survey on Retrieval-Augmented Text Generation"
+   },
+   {
+    "id": "openalex:W4297162632",
+    "title": "Promptagator: Few-shot Dense Retrieval From 8 Examples"
+   },
+   {
+    "id": "openalex:W4317898419",
+    "title": "Improving the Domain Adaptation of Retrieval Augmented Generation (RAG) Models for Open Domain Question Answering"
+   },
+   {
+    "id": "openalex:W4378945185",
+    "title": "Knowledge Graph-Augmented Language Models for Knowledge-Grounded Dialogue Generation"
+   },
+   {
+    "id": "openalex:W4384636838",
+    "title": "Gen-IR@SIGIR 2023: The First Workshop on Generative Information Retrieval"
+   },
+   {
+    "id": "openalex:W4387156782",
+    "title": "Ragas: Automated Evaluation of Retrieval Augmented Generation"
+   },
+   {
+    "id": "openalex:W4387355694",
+    "title": "Making Retrieval-Augmented Language Models Robust to Irrelevant Context",
+    "short_abstract": "Retrieval-augmented language models (RALMs) hold promise to produce language understanding systems that are are factual, efficient, and up-to-date. An important desideratum of RALMs, is that retrieved information helps model performance when it is relevant, and does not harm performance when it is not. This is particularly important in multi-hop reasoning scenarios, where misuse of irrelevant evidence can lead to cascading errors. However, recent work has shown that retrieval augmentation can sometimes have a negative effect on performance. In this work, we present a thorough analysis on five open-domain question answering benchmarks, characterizing cases when retrieval reduces accuracy. We then propose two methods to mitigate this issue. First, a simple baseline that filters out retrieved passages that do not entail question-answer pairs according to a natural language inference (NLI) model. This is effective in preventing performance reduction, but at a cost of also discarding…",
+    "tldr": "Retrieval-augmented language models (RALMs) hold promise to produce language understanding systems that are are factual, efficient, and…"
+   },
+   {
+    "id": "openalex:W4387800173",
+    "title": "Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection"
+   },
+   {
+    "id": "openalex:W4388717437",
+    "title": "Learning to Filter Context for Retrieval-Augmented Generation"
+   },
+   {
+    "id": "openalex:W4388778348",
+    "title": "In-Context Retrieval-Augmented Language Models"
+   },
+   {
+    "id": "openalex:W4389518671",
+    "title": "Query Rewriting in Retrieval-Augmented Large Language Models"
+   },
+   {
+    "id": "openalex:W4389519118",
+    "title": "Active Retrieval Augmented Generation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4389520468",
+    "title": "Enhancing Retrieval-Augmented Large Language Models with Iterative Retrieval-Generation Synergy",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4389761608",
+    "title": "PaperQA: Retrieval-Augmented Generative Agent for Scientific Research",
+    "short_abstract": "Large Language Models (LLMs) generalize well across language tasks, but suffer from hallucinations and uninterpretability, making it difficult to assess their accuracy without ground-truth. Retrieval-Augmented Generation (RAG) models have been proposed to reduce hallucinations and provide provenance for how an answer was generated. Applying such models to the scientific literature may enable large-scale, systematic processing of scientific knowledge. We present PaperQA, a RAG agent for answering questions over the scientific literature. PaperQA is an agent that performs information retrieval across full-text scientific articles, assesses the relevance of sources and passages, and uses RAG to provide answers. Viewing this agent as a question answering model, we find it exceeds performance of existing LLMs and LLM agents on current science QA benchmarks. To push the field closer to how humans perform research on scientific literature, we also introduce LitQA, a more complex benchmark…",
+    "tldr": "Large Language Models (LLMs) generalize well across language tasks, but suffer from hallucinations and uninterpretability, making it…"
+   },
+   {
+    "id": "openalex:W4391376033",
+    "title": "The Power of Noise: Redefining Retrieval for RAG Systems",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4391376072",
+    "title": "MultiHop-RAG: Benchmarking Retrieval-Augmented Generation for Multi-Hop Queries"
+   },
+   {
+    "id": "openalex:W4391900009",
+    "title": "Generative Representational Instruction Tuning"
+   },
+   {
+    "id": "openalex:W4392487838",
+    "title": "Fine Tuning vs. Retrieval Augmented Generation for Less Popular Knowledge"
+   },
+   {
+    "id": "openalex:W4392538944",
+    "title": "Reliable, Adaptable, and Attributable Language Models with Retrieval"
+   },
+   {
+    "id": "openalex:W4392678293",
+    "title": "RAT: Retrieval Augmented Thoughts Elicit Context-Aware Reasoning in Long-Horizon Generation"
+   },
+   {
+    "id": "openalex:W4392930030",
+    "title": "RAFT: Adapting Language Model to Domain Specific RAG"
+   },
+   {
+    "id": "openalex:W4393147025",
+    "title": "Graph Neural Prompting with Large Language Models"
+   },
+   {
+    "id": "openalex:W4393147129",
+    "title": "Benchmarking Large Language Models in Retrieval-Augmented Generation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4393152682",
+    "title": "Knowledge Graph Prompting for Multi-Document Question Answering"
+   },
+   {
+    "id": "openalex:W4393621491",
+    "title": "Retrieval-Augmented Generation Approach: Document Question Answering using Large Language Model"
+   },
+   {
+    "id": "openalex:W4393905017",
+    "title": "RQ-RAG: Learning to Refine Queries for Retrieval Augmented Generation"
+   },
+   {
+    "id": "openalex:W4394947112",
+    "title": "A Survey on Retrieval-Augmented Text Generation for Large Language Models"
+   },
+   {
+    "id": "openalex:W4396722682",
+    "title": "Search-in-the-Chain: Interactively Enhancing Large Language Models with Search for Knowledge-intensive Tasks"
+   },
+   {
+    "id": "openalex:W4399062487",
+    "title": "Certifiably Robust RAG against Retrieval Corruption"
+   },
+   {
+    "id": "openalex:W4399253046",
+    "title": "GNN-RAG: Graph Neural Retrieval for Large Language Model Reasoning"
+   },
+   {
+    "id": "openalex:W4399530612",
+    "title": "Seven Failure Points When Engineering a Retrieval Augmented Generation System"
+   },
+   {
+    "id": "openalex:W4399597317",
+    "title": "Graph Neural Network Enhanced Retrieval for Question Answering of LLMs"
+   },
+   {
+    "id": "openalex:W4400526126",
+    "title": "Evaluating Retrieval Quality in Retrieval-Augmented Generation"
+   },
+   {
+    "id": "openalex:W4401042808",
+    "title": "ARES: An Automated Evaluation Framework for Retrieval-Augmented Generation Systems",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4401591033",
+    "title": "Scholarly Question Answering Using Large Language Models in the NFDI4DataScience Gateway"
+   },
+   {
+    "id": "openalex:W4401857375",
+    "title": "A Survey on RAG Meeting LLMs: Towards Retrieval-Augmented Large Language Models"
+   },
+   {
+    "id": "openalex:W4402670290",
+    "title": "Benchmarking Retrieval-Augmented Generation for Medicine",
+    "short_abstract": "While large language models (LLMs) have achieved state-of-the-art performance on a wide range of medical question answering (QA) tasks, they still face challenges with hallucinations and outdated knowledge.Retrievalaugmented generation (RAG) is a promising solution and has been widely adopted.However, a RAG system can involve multiple flexible components, and there is a lack of best practices regarding the optimal RAG setting for various medical purposes.To systematically evaluate such systems, we propose the Medical Information Retrieval-Augmented Generation Evaluation (MIRAGE), a first-of-its-kind benchmark including 7,663 questions from five medical QA datasets.Using MIRAGE, we conducted large-scale experiments with over 1.8 trillion prompt tokens on 41 combinations of different corpora, retrievers, and backbone LLMs through the MEDRAG toolkit introduced in this work.Overall, MEDRAG improves the accuracy of six different LLMs by up to 18% over chain-of-thought prompting, elevating…",
+    "tldr": "While large language models (LLMs) have achieved state-of-the-art performance on a wide range of medical question answering (QA) tasks,…"
+   },
+   {
+    "id": "openalex:W4402670862",
+    "title": "RA-ISF: Learning to Answer and Understand from Retrieval Augmentation via Iterative Self-Feedback",
+    "short_abstract": "Large language models (LLMs) demonstrate exceptional performance in numerous tasks but still heavily rely on knowledge stored in their parameters.Moreover, updating this knowledge incurs high training costs.Retrievalaugmented generation (RAG) methods address this issue by integrating external knowledge.The model can answer questions it couldn't previously by retrieving knowledge relevant to the query.This approach improves performance in certain scenarios for specific tasks.However, if irrelevant texts are retrieved, it may impair model performance.In this paper, we propose Retrieval Augmented Iterative Self-Feedback (RA-ISF), a framework that iteratively decomposes tasks and processes them in three submodules to enhance the model's problemsolving capabilities.Experiments show that our method outperforms existing benchmarks, performing well on models like GPT3.5, Llama2, significantly enhancing factual reasoning capabilities and reducing hallucinations. 1",
+    "tldr": "Large language models (LLMs) demonstrate exceptional performance in numerous tasks but still heavily rely on knowledge stored in their…"
+   },
+   {
+    "id": "openalex:W4402671663",
+    "title": "Bridging the Preference Gap between Retrievers and LLMs"
+   },
+   {
+    "id": "openalex:W4402671914",
+    "title": "Citation-Enhanced Generation for LLM-based Chatbots",
+    "short_abstract": "Large language models (LLMs) exhibit powerful general intelligence across diverse scenarios, including their integration into chatbots.However, a vital challenge of LLMbased chatbots is that they may produce hallucinated content in responses, which significantly limits their applicability.Various efforts have been made to alleviate hallucination, such as retrieval augmented generation and reinforcement learning with human feedback, but most of them require additional training and data annotation.In this paper, we propose a novel post-hoc Citation-Enhanced Generation (CEG) approach combined with retrieval argumentation.Unlike previous studies that focus on preventing hallucinations during generation, our method addresses this issue in a post-hoc way.It incorporates a retrieval module to search for supporting documents relevant to the generated content, and employs a natural language inference-based citation generation module.Once the statements in the generated content lack of…",
+    "tldr": "Large language models (LLMs) exhibit powerful general intelligence across diverse scenarios, including their integration into…"
+   },
+   {
+    "id": "openalex:W4402672112",
+    "title": "Grounding Language Model with Chunking-Free In-Context Retrieval"
+   },
+   {
+    "id": "openalex:W4403443396",
+    "title": "Medical Graph RAG: Towards Safe Medical Large Language Model via Graph Retrieval-Augmented Generation"
+   },
+   {
+    "id": "openalex:W4403560390",
+    "title": "CRUD-RAG: A Comprehensive Chinese Benchmark for Retrieval-Augmented Generation of Large Language Models"
+   },
+   {
+    "id": "openalex:W4403571069",
+    "title": "VisRAG: Vision-based Retrieval-augmented Generation on Multi-modality Documents"
+   },
+   {
+    "id": "openalex:W4403702563",
+    "title": "Trustworthiness in Retrieval-Augmented Generation Systems: A Survey",
+    "short_abstract": "Retrieval-Augmented Generation (RAG) has quickly grown into a pivotal paradigm in the development of Large Language Models (LLMs). Although existing research mainly emphasizes accuracy and efficiency, the trustworthiness of RAG systems remains insufficiently explored. RAG can improve LLM reliability by grounding responses in external and up-to-date knowledge, reducing hallucinations. However, unreliable retrieval or improper knowledge utilization may still lead to undesirable outputs. To address these concerns, we propose a unified framework, Trust-RAG Compass, that assesses the trustworthiness of RAG systems across six key dimensions: factuality, robustness, fairness, transparency, accountability, and privacy. Within this framework, we provide a thorough review of the existing literature along each dimension. Furthermore, we introduce an evaluation benchmark, TRC Bench (\\underline{T}rust-\\underline{R}AG \\underline{C}ompass \\underline{Bench}mark), regarding the six dimensions and…",
+    "tldr": "Retrieval-Augmented Generation (RAG) has quickly grown into a pivotal paradigm in the development of Large Language Models (LLMs).…"
+   },
+   {
+    "id": "openalex:W4403753183",
+    "title": "RAGBench: Explainable Benchmark for Retrieval-Augmented Generation Systems",
+    "short_abstract": "Retrieval-Augmented Generation (RAG) has become a standard architectural pattern for incorporating domain-specific knowledge into user-facing chat applications powered by Large Language Models (LLMs). RAG systems are characterized by (1) a document retriever that queries a domain-specific corpus for context information relevant to an input query, and (2) an LLM that generates a response based on the provided query and context. However, comprehensive evaluation of RAG systems remains a challenge due to the lack of unified evaluation criteria and annotated datasets. In response, we introduce RAGBench: the first comprehensive, large-scale RAG benchmark dataset of 100k examples. It covers five unique industry-specific domains and various RAG task types. RAGBench examples are sourced from industry corpora such as user manuals, making it particularly relevant for industry applications. Further, we formalize the TRACe evaluation framework: a set of explainable and actionable RAG evaluation…",
+    "tldr": "Retrieval-Augmented Generation (RAG) has become a standard architectural pattern for incorporating domain-specific knowledge into…"
+   },
+   {
+    "id": "openalex:W4403795280",
+    "title": "KAG: Boosting LLMs in Professional Domains via Knowledge Augmented Generation"
+   },
+   {
+    "id": "openalex:W4403796472",
+    "title": "Retrieval Augmented Generation (RAG) and Beyond: A Comprehensive Survey on How to Make your LLMs use External Data More Wisely"
+   },
+   {
+    "id": "openalex:W4404399468",
+    "title": "Simple Is Effective: The Roles of Graphs and Large Language Models in Knowledge-Graph-Based Retrieval-Augmented Generation"
+   },
+   {
+    "id": "openalex:W4404783788",
+    "title": "Retrieval Augmented Generation or Long-Context LLMs? A Comprehensive Study and Hybrid Approach"
+   },
+   {
+    "id": "openalex:W4404784426",
+    "title": "REAR: A Relevance-Aware Retrieval-Augmented Framework for Open-Domain Question Answering"
+   },
+   {
+    "id": "openalex:W4404835216",
+    "title": "A Survey on RAG with LLMs"
+   },
+   {
+    "id": "openalex:W4406031095",
+    "title": "Retrieval-Augmented Generation with Graphs (GraphRAG)"
+   },
+   {
+    "id": "openalex:W4406301819",
+    "title": "BioRAG: A RAG-LLM Framework for Biological Question Reasoning"
+   },
+   {
+    "id": "openalex:W4406840433",
+    "title": "A Survey of Graph Retrieval-Augmented Generation for Customized Large Language Models"
+   },
+   {
+    "id": "openalex:W4407423003",
+    "title": "Towards Trustworthy Retrieval Augmented Generation for Large Language Models: A Survey"
+   },
+   {
+    "id": "openalex:W4407831980",
+    "title": "From RAG to Memory: Non-Parametric Continual Learning for Large Language Models"
+   },
+   {
+    "id": "openalex:W4408326921",
+    "title": "From Matching to Generation: A Survey on Generative Information Retrieval"
+   },
+   {
+    "id": "openalex:W4409348640",
+    "title": "Retrieval-Augmented Generation (RAG) Chatbots for Education: A Survey of Applications"
+   },
+   {
+    "id": "openalex:W4409657176",
+    "title": "MedRAG: Enhancing Retrieval-augmented Generation with Knowledge Graph-Elicited Reasoning for Healthcare Copilot"
+   },
+   {
+    "id": "openalex:W4410089611",
+    "title": "MemoRAG: Boosting Long Context Processing with Global Memory-Enhanced Retrieval Augmentation"
+   },
+   {
+    "id": "openalex:W4410705984",
+    "title": "Corrective Retrieval Augmented Generation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4410761148",
+    "title": "MKRAG: Medical Knowledge Retrieval Augmented Generation for Medical Question Answering"
+   },
+   {
+    "id": "openalex:W4411120544",
+    "title": "GRAG: Graph Retrieval-Augmented Generation",
+    "is_focus": true,
+    "short_abstract": "Naive Retrieval-Augmented Generation (RAG) focuses on individual documents during retrieval and, as a result, falls short in handling networked documents which are very popular in many applications such as citation graphs, social media, and knowledge graphs.To overcome this limitation, we introduce Graph Retrieval-Augmented Generation (GRAG), which tackles the fundamental challenges in retrieving textual subgraphs and integrating the joint textual and topological information into Large Language Models (LLMs) to enhance its generation.To enable efficient textual subgraph retrieval, we propose a novel divide-and-conquer strategy that retrieves the optimal subgraph structure in linear time.To achieve graph context-aware generation, incorporate textual graphs into LLMs through two complementary views-the text view and the graph view-enabling LLMs to more effectively comprehend and utilize the graph context.Extensive experiments on graph reasoning benchmarks demonstrate that in scenarios…",
+    "tldr": "Naive Retrieval-Augmented Generation (RAG) focuses on individual documents during retrieval and, as a result, falls short in handling…"
+   },
+   {
+    "id": "openalex:W4411203672",
+    "title": "Retrieval augmented generation for large language models in healthcare: A systematic review"
+   },
+   {
+    "id": "openalex:W4412396168",
+    "title": "CG-RAG: Research Question Answering by Citation Graph Retrieval-Augmented LLMs"
+   },
+   {
+    "id": "openalex:W4412888160",
+    "title": "GNN-RAG: Graph Neural Retrieval for Efficient Large Language Model Reasoning on Knowledge Graphs"
+   },
+   {
+    "id": "openalex:W4414371540",
+    "title": "RAGCache: Efficient Knowledge Caching for Retrieval-Augmented Generation",
+    "short_abstract": "Retrieval-Augmented Generation (RAG) has demonstrated substantial advancements in various natural language processing tasks by integrating the strengths of large language models (LLMs) and external knowledge databases. However, the retrieval step introduces long sequence generation and extra data dependency, resulting in long end-to-end latency. Our analysis benchmarks current RAG systems and reveals that, while the retrieval step poses performance challenges, it also offers optimization opportunities through its retrieval pattern and streaming search behavior. We propose RAGCache, a latency-optimized serving system tailored for RAG. RAGCache leverages the retrieval pattern to organize and cache the intermediate states of retrieved knowledge in a knowledge tree across the GPU and host memory hierarchy, reducing LLM generation time. RAGCache employs dynamic speculative pipelining to exploit the streaming search behavior, overlapping retrieval with LLM generation to minimize end-to-end…",
+    "tldr": "Retrieval-Augmented Generation (RAG) has demonstrated substantial advancements in various natural language processing tasks by integrating…"
+   },
+   {
+    "id": "openalex:W4414588074",
+    "title": "MA-RAG: Multi-Agent Retrieval-Augmented Generation via Collaborative Chain-of-Thought Reasoning"
+   },
+   {
+    "id": "openalex:W4414888095",
+    "title": "Retrieval-Augmented Generation: A Comprehensive Survey of Architectures, Enhancements, and Robustness Frontiers"
+   },
+   {
+    "id": "openalex:W4415795407",
+    "title": "RankRAG: Unifying Context Ranking with Retrieval-Augmented Generation in LLMs"
+   },
+   {
+    "id": "openalex:W4415797504",
+    "title": "HippoRAG: Neurobiologically Inspired Long-Term Memory for Large Language Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4415798682",
+    "title": "ChatQA: Surpassing GPT-4 on Conversational QA and RAG",
+    "short_abstract": "In this work, we introduce ChatQA, a suite of models that outperform GPT-4 on retrieval-augmented generation (RAG) and conversational question answering (QA). To enhance generation, we propose a two-stage instruction tuning method that significantly boosts the performance of RAG. For effective retrieval, we introduce a dense retriever optimized for conversational QA, which yields results comparable to the alternative state-of-the-art query rewriting models, while substantially reducing deployment costs. We also present the ChatRAG Bench, which encompasses ten datasets covering comprehensive evaluations on RAG, table-related QA, arithmetic calculations, and scenarios involving unanswerable questions. Our ChatQA-1.0-70B (score: 54.14), built on Llama2, a weaker foundation model than GPT-4, can slightly outperform GPT-4-0613 (score: 53.90) and GPT-4-Turbo-2024-04-09 (score: 54.03) on the ChatRAG Bench, without relying on any synthetic data from OpenAI GPT models. Notably, the…",
+    "tldr": "In this work, we introduce ChatQA, a suite of models that outperform GPT-4 on retrieval-augmented generation (RAG) and conversational…"
+   },
+   {
+    "id": "openalex:W4415800738",
+    "title": "G-Retriever: Retrieval-Augmented Generation for Textual Graph Understanding and Question Answering",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4416034797",
+    "title": "LightRAG: Simple and Fast Retrieval-Augmented Generation",
+    "is_focus": true,
+    "short_abstract": "Retrieval-Augmented Generation (RAG) systems enhance large language models (LLMs) by integrating external knowledge sources, enabling more accurate and contextually relevant responses tailored to user needs.However, existing RAG systems have significant limitations, including reliance on flat data representations and inadequate contextual awareness, which can lead to fragmented answers that fail to capture complex interdependencies.To address these challenges, we propose Ligh-tRAG, a novel framework that incorporates graph structures into text indexing and retrieval processes.This innovative approach employs a dual-level retrieval system that enhances comprehensive information retrieval from both lowand high-level knowledge discovery.Additionally, the integration of graph structures with vector representations facilitates efficient retrieval of related entities and their relationships, significantly improving response times while maintaining contextual relevance.This capability is…",
+    "tldr": "Retrieval-Augmented Generation (RAG) systems enhance large language models (LLMs) by integrating external knowledge sources, enabling more…"
+   },
+   {
+    "id": "openalex:W4416379250",
+    "title": "Graph Retrieval-Augmented Generation: A Survey"
+   },
+   {
+    "id": "openalex:W4417097190",
+    "title": "When to use Graphs in RAG: A Comprehensive Analysis for Graph Retrieval-Augmented Generation",
+    "short_abstract": "Graph retrieval-augmented generation (GraphRAG) has emerged as a powerful paradigm for enhancing large language models (LLMs) with external knowledge. It leverages graphs to model the hierarchical structure between specific concepts, enabling more coherent and effective knowledge retrieval for accurate reasoning.Despite its conceptual promise, recent studies report that GraphRAG frequently underperforms vanilla RAG on many real-world tasks. This raises a critical question: Is GraphRAG really effective, and in which scenarios do graph structures provide measurable benefits for RAG systems? To address this, we propose GraphRAG-Bench, a comprehensive benchmark designed to evaluate GraphRAG models onboth hierarchical knowledge retrieval and deep contextual reasoning. GraphRAG-Bench features a comprehensive dataset with tasks of increasing difficulty, coveringfact retrieval, complex reasoning, contextual summarization, and creative generation, and a systematic evaluation across the entire…",
+    "tldr": "Graph retrieval-augmented generation (GraphRAG) has emerged as a powerful paradigm for enhancing large language models (LLMs) with…"
+   },
+   {
+    "id": "openalex:W7114889968",
+    "title": "A Systematic Literature Review of Retrieval-Augmented Generation: Techniques, Metrics, and Challenges"
+   },
+   {
+    "id": "openalex:W7118085507",
+    "title": "Retrieval-Augmented Generation for AI-Generated Content: A Survey"
+   },
+   {
+    "id": "openalex:W7133199876",
+    "title": "Lift Yourself Up: Retrieval-augmented Text Generation with Self-Memory"
+   }
+  ],
+  "semantic-segmentation": [
+   {
+    "id": "openalex:W1745334888",
+    "title": "Learning Deconvolution Network for Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W2124592697",
+    "title": "Conditional Random Fields as Recurrent Neural Networks"
+   },
+   {
+    "id": "openalex:W2125215748",
+    "title": "The Role of Context for Object Detection and Semantic Segmentation in the Wild"
+   },
+   {
+    "id": "openalex:W2286725469",
+    "title": "Pushing the Boundaries of Boundary Detection using Deep Learning"
+   },
+   {
+    "id": "openalex:W2333621733",
+    "title": "Fast, Exact and Multi-scale Inference for Semantic Image Segmentation with Deep Gaussian CRFs"
+   },
+   {
+    "id": "openalex:W2346810359",
+    "title": "Higher Order Conditional Random Fields in Deep Neural Networks"
+   },
+   {
+    "id": "openalex:W2431874326",
+    "title": "The SYNTHIA Dataset: A Large Collection of Synthetic Images for Semantic Segmentation of Urban Scenes"
+   },
+   {
+    "id": "openalex:W2487365028",
+    "title": "Playing for Data: Ground Truth from Computer Games"
+   },
+   {
+    "id": "openalex:W2507296351",
+    "title": "Semantic Understanding of Scenes Through the ADE20K Dataset"
+   },
+   {
+    "id": "openalex:W2561196672",
+    "title": "COCO-Stuff: Thing and Stuff Classes in Context",
+    "short_abstract": "Semantic classes can be either things (objects with a well-defined shape, e.g. car, person) or stuff (amorphous background regions, e.g. grass, sky). While lots of classification and detection works focus on thing classes, less attention has been given to stuff classes. Nonetheless, stuff classes are important as they allow to explain important aspects of an image, including (1) scene type; (2) which thing classes are likely to be present and their location (through contextual reasoning); (3) physical attributes, material types and geometric properties of the scene. To understand stuff and things in context we introduce COCO-Stuff1, which augments all 164K images of the COCO 2017 dataset with pixel-wise annotations for 91 stuff classes. We introduce an efficient stuff annotation protocol based on superpixels, which leverages the original thing annotations. We quantify the speed versus quality trade-off of our protocol and explore the relation between annotation time and boundary…",
+    "tldr": "Semantic classes can be either things (objects with a well-defined shape, e.g. car, person) or stuff (amorphous background regions, e.g.…"
+   },
+   {
+    "id": "openalex:W2563705555",
+    "title": "RefineNet: Multi-path Refinement Networks for High-Resolution Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W2592939477",
+    "title": "Understanding Convolution for Semantic Segmentation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W2754560798",
+    "title": "One-Shot Learning for Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W2788306606",
+    "title": "Learning to Adapt Structured Output Space for Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W2902727564",
+    "title": "ADVENT: Adversarial Entropy Minimization for Domain Adaptation in Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W2963563573",
+    "title": "Efficient Piecewise Training of Deep Structured Models for Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W2964217532",
+    "title": "ICNet for Real-Time Semantic Segmentation on High-Resolution Images"
+   },
+   {
+    "id": "openalex:W2981689412",
+    "title": "CCNet: Criss-Cross Attention for Semantic Segmentation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W2990230185",
+    "title": "PANet: Few-Shot Image Semantic Segmentation With Prototype Alignment"
+   },
+   {
+    "id": "openalex:W2999607073",
+    "title": "Image Segmentation Using Deep Learning: A Survey"
+   },
+   {
+    "id": "openalex:W3035294798",
+    "title": "FDA: Fourier Domain Adaptation for Semantic Segmentation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3047258141",
+    "title": "Prior Guided Feature Enrichment Network for Few-Shot Segmentation"
+   },
+   {
+    "id": "openalex:W3136635488",
+    "title": "Vision Transformers for Dense Prediction"
+   },
+   {
+    "id": "openalex:W3157124592",
+    "title": "Self-supervised Augmentation Consistency for Adapting Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W3161838454",
+    "title": "Segmenter: Transformer for Semantic Segmentation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3170841864",
+    "title": "Rethinking Semantic Segmentation from a Sequence-to-Sequence Perspective with Transformers"
+   },
+   {
+    "id": "openalex:W3180659539",
+    "title": "Per-Pixel Classification is Not All You Need for Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W3196904463",
+    "title": "BiSeNet V2: Bilateral Network with Guided Aggregation for Real-Time Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W3217147624",
+    "title": "DAFormer: Improving Network Architectures and Training Strategies for Domain-Adaptive Semantic Segmentation",
+    "short_abstract": "As acquiring pixel-wise annotations of real-world images for semantic segmentation is a costly process, a model can instead be trained with more accessible synthetic data and adapted to real images without requiring their annotations. This process is studied in unsupervised domain adaptation (UDA). Even though a large number of methods propose new adaptation strategies, they are mostly based on outdated network architectures. As the influence of recent network architectures has not been systematically studied, we first benchmark different network architectures for UDA and newly reveal the potential of Transformers for UDA semantic segmentation. Based on the findings, we propose a novel UDA method, DAFormer. The network architecture of DAFormer consists of a Transformer encoder and a multi-level context-aware feature fusion decoder. It is enabled by three simple but crucial training strategies to stabilize the training and to avoid overfitting to the source domain: While (1) Rare…",
+    "tldr": "As acquiring pixel-wise annotations of real-world images for semantic segmentation is a costly process, a model can instead be trained…"
+   },
+   {
+    "id": "openalex:W4226452378",
+    "title": "Language-driven Semantic Segmentation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4283450732",
+    "title": "UNetFormer: A UNet-like transformer for efficient semantic segmentation of remote sensing urban scene imagery"
+   },
+   {
+    "id": "openalex:W4312768455",
+    "title": "HRDA: Context-Aware High-Resolution Domain-Adaptive Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W4386075561",
+    "title": "Open-Vocabulary Semantic Segmentation with Mask-adapted CLIP",
+    "short_abstract": "Open-vocabulary semantic segmentation aims to segment an image into semantic regions according to text descriptions, which may not have been seen during training. Recent two-stage methods first generate class-agnostic mask proposals and then leverage pre-trained vision-language models, e.g., CLIP, to classify masked regions. We identify the performance bottleneck of this paradigm to be the pre-trained CLIP model, since it does not perform well on masked images. To address this, we propose to finetune CLIP on a collection of masked image regions and their corresponding text descriptions. We collect training data by mining an existing image-caption dataset (e.g., COCO Captions), using CLIP to match masked image regions to nouns in the image captions. Compared with the more precise and manually annotated segmentation labels with fixed classes (e.g., COCO-Stuff), we find our noisy but diverse dataset can better retain CLIP's generalization ability. Along with finetuning the entire model,…",
+    "tldr": "Open-vocabulary semantic segmentation aims to segment an image into semantic regions according to text descriptions, which may not have…"
+   },
+   {
+    "id": "openalex:W7133196671",
+    "title": "SegNeXt: Rethinking Convolutional Attention Design for Semantic Segmentation"
+   }
+  ],
+  "speculative-decoding": [
+   {
+    "id": "openalex:W4310561894",
+    "title": "Fast Inference from Transformers via Speculative Decoding"
+   },
+   {
+    "id": "openalex:W4319166707",
+    "title": "Accelerating Large Language Model Decoding with Speculative Sampling"
+   },
+   {
+    "id": "openalex:W4384264648",
+    "title": "Predictive Pipelined Decoding: A Compute-Latency Trade-off for Exact LLM Decoding"
+   },
+   {
+    "id": "openalex:W4385749968",
+    "title": "Accelerating LLM Inference with Staged Speculative Decoding"
+   },
+   {
+    "id": "openalex:W4387596095",
+    "title": "Online Speculative Decoding",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4387635845",
+    "title": "DistillSpec: Improving Speculative Decoding via Knowledge Distillation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4388717510",
+    "title": "REST: Retrieval-Based Speculative Decoding",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4388963896",
+    "title": "PaSS: Parallel Speculative Sampling"
+   },
+   {
+    "id": "openalex:W4389519819",
+    "title": "Speculative Decoding: Exploiting Speculative Execution for Accelerating Seq2seq Generation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4391124766",
+    "title": "Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads"
+   },
+   {
+    "id": "openalex:W4391335474",
+    "title": "EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty",
+    "short_abstract": "Autoregressive decoding makes the inference of Large Language Models (LLMs) time-consuming. In this paper, we reconsider speculative sampling and derive two key observations. Firstly, autoregression at the feature (second-to-top-layer) level is more straightforward than at the token level. Secondly, the inherent uncertainty in feature (second-to-top-layer) level autoregression constrains its performance. Based on these insights, we introduce EAGLE (Extrapolation Algorithm for Greater Language-model Efficiency), a simple yet highly efficient speculative sampling framework. By incorporating a token sequence advanced by one time step, EAGLE effectively resolves the uncertainty, enabling precise second-to-top-layer feature prediction with minimal overhead. We conducted comprehensive evaluations of EAGLE, including all models from the Vicuna and LLaMA2-Chat series, the MoE model Mixtral 8x7B Instruct, and tasks in dialogue, code generation, mathematical reasoning, and instruction…",
+    "tldr": "Autoregressive decoding makes the inference of Large Language Models (LLMs) time-consuming. In this paper, we reconsider speculative…"
+   },
+   {
+    "id": "openalex:W4391590701",
+    "title": "Break the Sequential Dependency of LLM Inference Using Lookahead Decoding",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4391590734",
+    "title": "GliDe with a CaPE: A Low-Hassle Method to Accelerate Speculative Decoding"
+   },
+   {
+    "id": "openalex:W4391988257",
+    "title": "Sequoia: Scalable, Robust, and Hardware-aware Speculative Decoding"
+   },
+   {
+    "id": "openalex:W4392011687",
+    "title": "Speculative Streaming: Fast LLM Inference without Auxiliary Models"
+   },
+   {
+    "id": "openalex:W4392223815",
+    "title": "Chimera: A Lossless Decoding Method for Accelerating Large Language Models Inference by Fusing all Tokens"
+   },
+   {
+    "id": "openalex:W4394973219",
+    "title": "TriForce: Lossless Acceleration of Long Sequence Generation with Hierarchical Speculative Decoding",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4395112660",
+    "title": "SpecInfer: Accelerating Large Language Model Serving with Tree-based Speculative Inference and Verification"
+   },
+   {
+    "id": "openalex:W4396601223",
+    "title": "Clover: Regressive Lightweight Speculative Decoding with Sequential Knowledge"
+   },
+   {
+    "id": "openalex:W4402670288",
+    "title": "Generation Meets Verification: Accelerating Large Language Model Inference with Smart Parallel Auto-Correct Decoding"
+   },
+   {
+    "id": "openalex:W4402671524",
+    "title": "Speculative Contrastive Decoding"
+   },
+   {
+    "id": "openalex:W4402671987",
+    "title": "LayerSkip: Enabling Early Exit Inference and Self-Speculative Decoding"
+   },
+   {
+    "id": "openalex:W4402672007",
+    "title": "Draft& Verify: Lossless Large Language Model Acceleration via Self-Speculative Decoding"
+   },
+   {
+    "id": "openalex:W4402683901",
+    "title": "Unlocking Efficiency in Large Language Model Inference: A Comprehensive Survey of Speculative Decoding"
+   },
+   {
+    "id": "openalex:W4404782770",
+    "title": "EAGLE-2: Faster Inference of Language Models with Dynamic Draft Trees"
+   },
+   {
+    "id": "openalex:W4409347998",
+    "title": "Falcon: Faster and Parallel Inference of Large Language Models Through Enhanced Semi-Autoregressive Drafting and Custom-Designed Decoding Tree",
+    "short_abstract": "Striking an optimal balance between minimal drafting latency and high speculation accuracy to enhance the inference speed of Large Language Models remains a significant challenge in speculative decoding. In this paper, we introduce Falcon, an innovative semi-autoregressive speculative decoding framework fashioned to augment both the drafter's parallelism and output quality. Falcon incorporates the Coupled Sequential Glancing Distillation technique, which fortifies inter-token dependencies within the same block, leading to increased speculation accuracy. We offer a comprehensive theoretical analysis to illuminate the underlying mechanisms. Additionally, we introduce a Custom-Designed Decoding Tree, which permits the drafter to generate multiple tokens in a single forward pass and accommodates multiple forward passes as needed, thereby boosting the number of drafted tokens and significantly improving the overall acceptance rate. Comprehensive evaluations on benchmark datasets such as…",
+    "tldr": "Striking an optimal balance between minimal drafting latency and high speculation accuracy to enhance the inference speed of Large…"
+   },
+   {
+    "id": "openalex:W4412042427",
+    "title": "SPEED: Speculative Pipelined Execution for Efficient Decoding"
+   },
+   {
+    "id": "openalex:W4412888552",
+    "title": "RASD: Retrieval-Augmented Speculative Decoding",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4415796693",
+    "title": "Cascade Speculative Drafting for Even Faster LLM Inference",
+    "short_abstract": "Introduced to enhance the efficiency of large language model (LLM) inference, speculative decoding operates by having a smaller model generate a draft. A larger target model then reviews this draft to align with its output, and any acceptance by the target model results in a reduction of the number of the target model runs, ultimately improving efficiency. However, the drafting process in speculative decoding includes slow autoregressive generation and allocates equal time to generating tokens, irrespective of their importance. These inefficiencies collectively contribute to the suboptimal performance of speculative decoding. To further improve LLM inference, we introduce Cascade Speculative Drafting (CS Drafting), a speculative execution algorithm that incorporates two types of cascades. The Vertical Cascade eliminates autoregressive generation from neural models, while the Horizontal Cascade optimizes time allocation in drafting for improved efficiency. Combining both cascades, CS…",
+    "tldr": "Introduced to enhance the efficiency of large language model (LLM) inference, speculative decoding operates by having a smaller model…"
+   },
+   {
+    "id": "openalex:W4415798602",
+    "title": "SpecExec: Massively Parallel Speculative Decoding For Interactive LLM Inference on Consumer Devices"
+   },
+   {
+    "id": "openalex:W7106308538",
+    "title": "Multi-candidate Speculative Decoding",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W7133208942",
+    "title": "SpecTr: Fast Speculative Decoding via Optimal Transport",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W7133236027",
+    "title": "Speculative Decoding with Big Little Decoder",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W7152101543",
+    "title": "Distributed Adaptive Speculative Decoding: Accelerating Large Language Model Inference With Context-Aware Draft Selection"
+   },
+   {
+    "id": "openalex:W7155097906",
+    "title": "Acceptance-Guided Adaptive Speculative Decoding for Efficient Large Language Model Inference"
+   },
+   {
+    "id": "openalex:W7155607794",
+    "title": "Optimizing speculative decoding via dynamic multi-path and dual-stream networks"
+   },
+   {
+    "id": "openalex:W7163558890",
+    "title": "SJD++: Improved Speculative Jacobi Decoding for Training-Free Acceleration of Discrete Auto-Regressive Text-to-Image Generation"
+   },
+   {
+    "id": "openalex:W7169768656",
+    "title": "Uncertainty-Aware Speculative Decoding for Diffusion Language Models in Long Document Generation"
+   },
+   {
+    "id": "openalex:W7214173641",
+    "title": "Hybrid Speculative Decoding in RAG: When Do the Pros Outweigh the Cons?"
+   },
+   {
+    "id": "openalex:W7221039349",
+    "title": "It Takes Two to Tango: Accelerating Code Generation via Cache-Inspired Hierarchical Speculative Decoding"
+   },
+   {
+    "id": "openalex:W7223227107",
+    "title": "Throughput-Oriented Speculative Decoding via Intra-Device Parallelism"
+   }
+  ],
+  "state-space-models": [
+   {
+    "id": "openalex:W1481215529",
+    "title": "Gaussian processes for state space models and change point detection"
+   },
+   {
+    "id": "openalex:W1508886855",
+    "title": "State-Space Inference and Learning with Gaussian Processes"
+   },
+   {
+    "id": "openalex:W1534417711",
+    "title": "Two problems with variational expectation maximisation for time series models"
+   },
+   {
+    "id": "openalex:W2098091224",
+    "title": "On Particle Methods for Parameter Estimation in State-Space Models"
+   },
+   {
+    "id": "openalex:W2103582908",
+    "title": "On the use of backward simulation in the particle Gibbs sampler"
+   },
+   {
+    "id": "openalex:W2125862452",
+    "title": "Ancestor Sampling for Particle Gibbs"
+   },
+   {
+    "id": "openalex:W2126964567",
+    "title": "An Unsupervised Ensemble Learning Method for Nonlinear Dynamic State-Space Models"
+   },
+   {
+    "id": "openalex:W2136981284",
+    "title": "Unsupervised Variational Bayesian Learning of Nonlinear Models"
+   },
+   {
+    "id": "openalex:W2143880780",
+    "title": "Bayesian Inference and Learning in Gaussian Process State-Space Models with Particle MCMC"
+   },
+   {
+    "id": "openalex:W2154575165",
+    "title": "Variational Gaussian Process State-Space Models"
+   },
+   {
+    "id": "openalex:W2211503184",
+    "title": "Computationally Efficient Bayesian Learning of Gaussian Process State Space Models"
+   },
+   {
+    "id": "openalex:W2298951388",
+    "title": "A flexible state–space model for learning nonlinear dynamical systems"
+   },
+   {
+    "id": "openalex:W2618699925",
+    "title": "Identification of Gaussian Process State Space Models"
+   },
+   {
+    "id": "openalex:W2785485239",
+    "title": "Probabilistic Recurrent State-Space Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W2963429663",
+    "title": "Sigma-Point Filtering and Smoothing Based Parameter Estimation in Nonlinear Dynamic Systems"
+   },
+   {
+    "id": "openalex:W2999417551",
+    "title": "SPACE: Unsupervised Object-Oriented Scene Representation via Spatial Attention and Decomposition"
+   },
+   {
+    "id": "openalex:W3035805403",
+    "title": "Bayesian Time Series Learning with Gaussian Processes"
+   },
+   {
+    "id": "openalex:W3208827570",
+    "title": "Combining Recurrent, Convolutional, and Continuous-time Models with Linear State-Space Layers"
+   },
+   {
+    "id": "openalex:W3209374680",
+    "title": "Efficiently Modeling Long Sequences with Structured State Spaces"
+   },
+   {
+    "id": "openalex:W4283658602",
+    "title": "How to Train Your HiPPO: State Space Models with Generalized Orthogonal Basis Projections"
+   },
+   {
+    "id": "openalex:W4283734749",
+    "title": "Long Range Language Modeling via Gated State Spaces"
+   },
+   {
+    "id": "openalex:W4289257129",
+    "title": "Sequential Monte Carlo Methods for System Identification"
+   },
+   {
+    "id": "openalex:W4290802752",
+    "title": "Simplified State Space Layers for Sequence Modeling"
+   },
+   {
+    "id": "openalex:W4296932804",
+    "title": "Mega: Moving Average Equipped Gated Attention",
+    "short_abstract": "The design choices in the Transformer attention mechanism, including weak inductive bias and quadratic computational complexity, have limited its application for modeling long sequences. In this paper, we introduce Mega, a simple, theoretically grounded, single-head gated attention mechanism equipped with (exponential) moving average to incorporate inductive bias of position-aware local dependencies into the position-agnostic attention mechanism. We further propose a variant of Mega that offers linear time and space complexity yet yields only minimal quality loss, by efficiently splitting the whole sequence into multiple chunks with fixed length. Extensive experiments on a wide range of sequence modeling benchmarks, including the Long Range Arena, neural machine translation, auto-regressive language modeling, and image and speech classification, show that Mega achieves significant improvements over other sequence models, including variants of Transformers and recent state space models.",
+    "tldr": "The design choices in the Transformer attention mechanism, including weak inductive bias and quadratic computational complexity, have…"
+   },
+   {
+    "id": "openalex:W4297941019",
+    "title": "Liquid Structural State-Space Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4313442864",
+    "title": "Hungry Hungry Hippos: Towards Language Modeling with State Space Models"
+   },
+   {
+    "id": "openalex:W4320737106",
+    "title": "What Makes Convolutional Models Great on Long Sequence Modeling?"
+   },
+   {
+    "id": "openalex:W4324312887",
+    "title": "Resurrecting Recurrent Neural Networks for Long Sequences"
+   },
+   {
+    "id": "openalex:W4386075572",
+    "title": "Selective Structured State-Spaces for Long-Form Video Understanding"
+   },
+   {
+    "id": "openalex:W4389326242",
+    "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces"
+   },
+   {
+    "id": "openalex:W4390723179",
+    "title": "MoE-Mamba: Efficient Selective State Space Models with Mixture of Experts"
+   },
+   {
+    "id": "openalex:W4390784781",
+    "title": "U-Mamba: Enhancing Long-range Dependency for Biomedical Image Segmentation"
+   },
+   {
+    "id": "openalex:W4391013663",
+    "title": "Vision Mamba: Efficient Visual Representation Learning with Bidirectional State Space Model"
+   },
+   {
+    "id": "openalex:W4391591680",
+    "title": "BlackMamba: Mixture of Experts for State-Space Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4393247913",
+    "title": "PlainMamba: Improving Non-Hierarchical Mamba in Visual Recognition"
+   },
+   {
+    "id": "openalex:W4394866661",
+    "title": "State space model for new generation network alternative to transformers: a survey"
+   },
+   {
+    "id": "openalex:W4394867439",
+    "title": "The Illusion of State in State-Space Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4396821255",
+    "title": "Visual Mamba: A Survey and New Outlooks"
+   },
+   {
+    "id": "openalex:W4398249074",
+    "title": "RSCaMa: Remote Sensing Image Change Captioning With State Space Model"
+   },
+   {
+    "id": "openalex:W4399115929",
+    "title": "Zamba: A Compact 7B SSM Hybrid Model",
+    "short_abstract": "In this technical report, we present Zamba, a novel 7B SSM-transformer hybrid model which achieves competitive performance against leading open-weight models at a comparable scale. Zamba is trained on 1T tokens from openly available datasets and is the best non-transformer model at this scale. Zamba pioneers a unique architecture combining a Mamba backbone with a single shared attention module, thus obtaining the benefits of attention at minimal parameter cost. Due to its architecture, Zamba is significantly faster at inference than comparable transformer models and requires substantially less memory for generation of long sequences. Zamba is pretrained in two phases: the first phase is based on existing web datasets, while the second one consists of annealing the model over high-quality instruct and synthetic datasets, and is characterized by a rapid learning rate decay. We open-source the weights and all checkpoints for Zamba, through both phase 1 and annealing phases.",
+    "tldr": "In this technical report, we present Zamba, a novel 7B SSM-transformer hybrid model which achieves competitive performance against leading…"
+   },
+   {
+    "id": "openalex:W4399154429",
+    "title": "RSMamba: Remote Sensing Image Classification With State Space Model",
+    "short_abstract": "Remote sensing image classification forms the foundation of various understanding tasks, serving a crucial function in remote sensing image interpretation. The recent advancements of Convolutional Neural Networks (CNNs) and Transformers have markedly enhanced classification accuracy. Nonetheless, remote sensing scene classification remains a significant challenge, especially given the complexity and diversity of remote sensing scenarios and the variability of spatiotemporal resolutions. The capacity for whole-image understanding can provide more precise semantic cues for scene discrimination. In this paper, we introduce RSMamba, a novel architecture for remote sensing image classification. RSMamba is based on the State Space Model (SSM) and incorporates an efficient, hardware-aware design known as the Mamba. It integrates the advantages of both a global receptive field and linear modeling complexity. To overcome the limitation of the vanilla Mamba, which can only model causal…",
+    "tldr": "Remote sensing image classification forms the foundation of various understanding tasks, serving a crucial function in remote sensing…"
+   },
+   {
+    "id": "openalex:W4399317989",
+    "title": "Transformers are SSMs: Generalized Models and Efficient Algorithms Through Structured State Space Duality"
+   },
+   {
+    "id": "openalex:W4399655853",
+    "title": "Samba: Simple Hybrid State Space Models for Efficient Unlimited Context Language Modeling"
+   },
+   {
+    "id": "openalex:W4400238700",
+    "title": "A Survey on Visual Mamba"
+   },
+   {
+    "id": "openalex:W4403152483",
+    "title": "SegMamba: Long-Range Sequential Modeling Mamba for 3D Medical Image Segmentation"
+   },
+   {
+    "id": "openalex:W4403842425",
+    "title": "VideoMamba: State Space Model for Efficient Video Understanding"
+   },
+   {
+    "id": "openalex:W4403929263",
+    "title": "Oscillatory State-Space Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4409367296",
+    "title": "EfficientVMamba: Atrous Selective Scan for Light Weight Visual Mamba"
+   },
+   {
+    "id": "openalex:W4409683197",
+    "title": "Vivim: A Video Vision Mamba for Ultrasound Video Segmentation"
+   },
+   {
+    "id": "openalex:W4410915127",
+    "title": "LocalMamba: Visual State Space Model with Windowed Selective Scan",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4412886802",
+    "title": "The Hidden Attention of Mamba Models"
+   },
+   {
+    "id": "openalex:W4413144971",
+    "title": "DefMamba: Deformable Visual State Space Model",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4413147627",
+    "title": "GroupMamba: Efficient Group-Based Visual State Space Model"
+   },
+   {
+    "id": "openalex:W4414243662",
+    "title": "VM-UNet: Vision Mamba UNet for Medical Image Segmentation"
+   },
+   {
+    "id": "openalex:W4414404693",
+    "title": "Vision Mamba: A Comprehensive Survey and Taxonomy"
+   },
+   {
+    "id": "openalex:W4414938085",
+    "title": "Block-Biased Mamba for Long-Range Sequence Processing"
+   },
+   {
+    "id": "openalex:W4415795263",
+    "title": "Theoretical Foundations of Deep Selective State-Space Models"
+   },
+   {
+    "id": "openalex:W4415795591",
+    "title": "QuadMamba: Learning Quadtree-based Selective Scan for Visual State Space Model"
+   },
+   {
+    "id": "openalex:W4415796023",
+    "title": "VMamba: Visual State Space Model",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4415798456",
+    "title": "Multi-Scale VMamba: Hierarchy in Hierarchy Visual State Space Model"
+   },
+   {
+    "id": "openalex:W4415798860",
+    "title": "Slot State Space Models",
+    "is_focus": true,
+    "short_abstract": "Recent State Space Models (SSMs) such as S4, S5, and Mamba have shown remarkable computational benefits in long-range temporal dependency modeling. However, in many sequence modeling problems, the underlying process is inherently modular and it is of interest to have inductive biases that mimic this modular structure. In this paper, we introduce SlotSSMs, a novel framework for incorporating independent mechanisms into SSMs to preserve or encourage separation of information. Unlike conventional SSMs that maintain a monolithic state vector, SlotSSMs maintains the state as a collection of multiple vectors called slots. Crucially, the state transitions are performed independently per slot with sparse interactions across slots implemented via the bottleneck of self-attention. In experiments, we evaluate our model in object-centric learning, 3D visual reasoning, and long-context video understanding tasks, which involve modeling multiple objects and their long-range temporal dependencies.…",
+    "tldr": "Recent State Space Models (SSMs) such as S4, S5, and Mamba have shown remarkable computational benefits in long-range temporal dependency…"
+   },
+   {
+    "id": "openalex:W4415800513",
+    "title": "Recurrent neural networks: vanishing and exploding gradients are not the end of the story"
+   },
+   {
+    "id": "openalex:W4415971855",
+    "title": "Bridging Expressivity and Scalability with Adaptive Unitary SSMs"
+   },
+   {
+    "id": "openalex:W4415981675",
+    "title": "The Curious Case of In-Training Compression of State Space Models"
+   },
+   {
+    "id": "openalex:W4417507001",
+    "title": "State-space models are accurate and efficient neural operators for dynamical systems"
+   },
+   {
+    "id": "openalex:W7128065900",
+    "title": "Partial Ring Scan: Revisiting Scan Order in Vision State Space Models"
+   },
+   {
+    "id": "openalex:W7133192266",
+    "title": "On the Parameterization and Initialization of Diagonal State Space Models",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W7133231983",
+    "title": "Diagonal State Spaces Are as Effective as Structured State Spaces"
+   },
+   {
+    "id": "openalex:W7138304954",
+    "title": "Mamba-3: Improved Sequence Modeling using State Space Principles"
+   },
+   {
+    "id": "openalex:W7147297612",
+    "title": "HCLSM: Hierarchical Causal Latent State Machines for Object-Centric World Modeling",
+    "short_abstract": "World models that predict future states from video remain limited by flat latent representations that entangle objects, ignore causal structure, and collapse temporal dynamics into a single scale. We present HCLSM, a world model architecture that operates on three interconnected principles: object-centric decomposition via slot attention with spatial broadcast decoding, hierarchical temporal dynamics through a three-level engine combining selective state space models for continuous physics, sparse transformers for discrete events, and compressed transformers for abstract goals, and causal structure learning through graph neural network interaction patterns. HCLSM introduces a two-stage training protocol where spatial reconstruction forces slot specialization before dynamics prediction begins. We train a 68M-parameter model on the PushT robotic manipulation benchmark from the Open X-Embodiment dataset, achieving 0.008 MSE next-state prediction loss with emerging spatial decomposition…",
+    "tldr": "World models that predict future states from video remain limited by flat latent representations that entangle objects, ignore causal…"
+   },
+   {
+    "id": "openalex:W7161983740",
+    "title": "Deformba: Vision State Space Model with Adaptive State Fusion"
+   },
+   {
+    "id": "openalex:W7163889411",
+    "title": "HRVMamba: Efficient High-Resolution Visual Representation Learning With State Space Model for Human Pose Estimation"
+   },
+   {
+    "id": "openalex:W7164514462",
+    "title": "A Survey of Mamba"
+   }
+  ],
+  "vision-transformer": [
+   {
+    "id": "openalex:W3094502228",
+    "title": "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W3119997354",
+    "title": "Transformers in Vision: A Survey"
+   },
+   {
+    "id": "openalex:W3127751679",
+    "title": "TransUNet: Transformers Make Strong Encoders for Medical Image Segmentation"
+   },
+   {
+    "id": "openalex:W3131500599",
+    "title": "Pyramid Vision Transformer: A Versatile Backbone for Dense Prediction without Convolutions"
+   },
+   {
+    "id": "openalex:W3138516171",
+    "title": "Swin Transformer: Hierarchical Vision Transformer using Shifted Windows"
+   },
+   {
+    "id": "openalex:W3145450063",
+    "title": "An Empirical Study of Training Self-Supervised Vision Transformers"
+   },
+   {
+    "id": "openalex:W3146097248",
+    "title": "Going deeper with Image Transformers"
+   },
+   {
+    "id": "openalex:W3147387781",
+    "title": "ViViT: A Video Vision Transformer",
+    "is_focus": true,
+    "short_abstract": "We present pure-transformer based models for video classification, drawing upon the recent success of such models in image classification. Our model extracts spatiotemporal tokens from the input video, which are then encoded by a series of transformer layers. In order to handle the long sequences of tokens encountered in video, we propose several, efficient variants of our model which factorise the spatial- and temporal-dimensions of the input. Although transformer-based models are known to only be effective when large training datasets are available, we show how we can effectively regularise the model during training and leverage pretrained image models to be able to train on comparatively small datasets. We conduct thorough ablation studies, and achieve state-of-the-art results on multiple video classification benchmarks including Kinetics 400 and 600, Epic Kitchens, Something-Something v2 and Moments in Time, outperforming prior methods based on deep 3D convolutional networks.",
+    "tldr": "We present pure-transformer based models for video classification, drawing upon the recent success of such models in image classification.…"
+   },
+   {
+    "id": "openalex:W3159481202",
+    "title": "Emerging Properties in Self-Supervised Vision Transformers"
+   },
+   {
+    "id": "openalex:W3161838454",
+    "title": "Segmenter: Transformer for Semantic Segmentation"
+   },
+   {
+    "id": "openalex:W3207918547",
+    "title": "SwinIR: Image Restoration Using Swin Transformer"
+   },
+   {
+    "id": "openalex:W4226002507",
+    "title": "Masked Autoencoders Are Scalable Vision Learners",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4226028923",
+    "title": "When Shift Operation Meets Vision Transformer: An Extremely Simple Alternative to Attention Mechanism"
+   },
+   {
+    "id": "openalex:W4312349930",
+    "title": "Swin Transformer V2: Scaling Up Capacity and Resolution"
+   },
+   {
+    "id": "openalex:W4312443924",
+    "title": "A ConvNet for the 2020s"
+   },
+   {
+    "id": "openalex:W4312560592",
+    "title": "Video Swin Transformer"
+   },
+   {
+    "id": "openalex:W4312777001",
+    "title": "Reversible Vision Transformers"
+   },
+   {
+    "id": "openalex:W4321232185",
+    "title": "Swin-Unet: Unet-Like Pure Transformer for Medical Image Segmentation",
+    "is_focus": true
+   },
+   {
+    "id": "openalex:W4385187240",
+    "title": "ViTA: A Vision Transformer Inference Accelerator for Edge Applications"
+   },
+   {
+    "id": "openalex:W4394668313",
+    "title": "Training data-efficient image transformers & distillation through attention",
+    "is_focus": true
+   }
+  ]
+ }
+}

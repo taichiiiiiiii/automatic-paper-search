@@ -11,6 +11,26 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 設計 54 に §3.9 を足した。サイトから依頼した「Semantic Segmentation」（run 47628731415、依頼から公開まで約 657 s）の generate 508 s を段ごとに分け（seed 1 s・topic gate の準備 6 s・祖先の段 約 53 s・子孫の段 約 152 s・cross-node 231 s・仕上げ 7 s・付属ファイル 27 s）、arXiv の 15 s 間隔（必要な 17 ページで 240 s）・S2 の 429 の sleep（give-up 1 件の 79 s を含め約 140〜170 s）・OpenAlex・計算に分けた。
 - S2 の参考文献リストと arXiv HTML はペアごとに直列に待つこと（08:37:48 → 08:40:04 の 136 s は子孫の段の S2 の 12 回の 429 の give-up などで arXiv の列が空いていた）、S2 の呼び出し元は 1 本の pacer にそろっていて 429 は S2 側の負荷制限であることをコードとログで確かめた。
 - 短縮案を順位づけた: S2 参考文献リストの先読み（#669、PR #676、約 −40〜−60 s、結果は同じ）、先読みしたリストから要る arXiv ページを先に取る（約 −60〜−100 s、次の段）、429 の再試行の上限（D5）と初回の arXiv 枠（D6）は品質に触れるので判断待ち。
+
+### Changed — 生成ステップの時間の内訳をログに出す（#668、#570）
+
+- generate のログに、S2 の待ちの内訳（`s2 time: requests=… pace_wait_s=… backoff_429_s=… backoff_other_s=… http_s=…`）、arXiv HTML の需要側の待ち（`arxiv html time: requests=… demand_blocked_s=… demand_pacer_wait_s=… http_s=…`）、BFS の祖先の段・子孫の段・cross-node の終わりの区切り（`phase: <段> done (nodes=… edges=…); s2 requests=… 429=…; arxiv fetches=…`）を 1 行ずつ出す。新しい分野の初回（run 47628731415）では S2 の 429 の sleep と arXiv の 15 s 待ちの分け方がログから読めず、時間割が推定になっていた。
+- ログだけの変更で、`lineage.json`・キャッシュ・判定に使う数は変わらない（時間は `stats` の外に置き、#605 の先読みの同一性の比較にも入らない）。仮想の時計で各合計と行の形を確かめるテストを足した。
+
+### Added — 引用の働き（citation.function）の正解ラベル集と働きごとの精度（#673、#592）
+
+- 公開中の 4 テーマ（citation 付き）から、引用文のある辺を働きごとに最大 30 本（少ない働きは全部）、計 201 本を決まった順で選び、引用文と題名を読んで正しい・誤り・不明を付けた（`apps/pipeline/test/lineage/theme/fixtures/citation-function-gold-v1.json`）。判定基準は設計 41 R2-78。
+- 精度（不明は正しくない側）: 概説で紹介（surveyed）30/30 = 1.00、手法を発展（builds_on）19/20 = 0.95、違いを指摘（contrasts）14/15 = 0.93、比較（compares）20/30 = 0.67、設定にならう（follows_setup）18/30 = 0.60、言及（mentions）17/30 = 0.57、利用（uses_resource）16/30 = 0.53、S2 の result 4/16 = 0.25。推奨: 0.85 以上の 3 つは出す、compares は控えめ（破線・「推定」）、他は出さない（今の「引用」のまま）。
+- テスト `citationFunctionGold.test.ts` が、この件数と、引用文を build と同じ規則の道で再生したときの働きと精度を固定する。規則を変えて判定済みの辺の働きが動くと失敗する。表示・公開データ・関係・強い関係の数は変わらない。
+
+### Changed — dataset/benchmark 論文を家系図から外す（#671、R2-76）
+
+- 生成の中で、公開の前に、題名・要旨がデータセット・ベンチマークの論文だと言っていて手法の論文ではないノード（OpenAlex の type=dataset、定番のデータセット論文の一覧、「The X Dataset」「Name: A … Benchmark for …」「Name: Benchmarking …」の形の題名、名前のついたデータセットだけを出す要旨）を辺ごと外す。ログは `topic gate: excluded dataset/benchmark paper <id> (<理由>)`、meta に `excluded_dataset_papers`。seed は外さない。`PAPERPILOT_EXCLUDE_DATASET_PAPERS=off` で止める。
+- 公開中の 15 テーマ・741 ノードの再生で外れるのは 4 テーマ 12 本（Semantic Segmentation 5: ADE20K・SYNTHIA・COCO-Stuff・Playing for Data・PASCAL-Context、RAG 4、RLHF 2、NeRF 1）。監査済み 4 テーマは 0 本。強い関係の数・公開の段はどのテーマも変わらない。
+- 不完全ビルドの守り（exit 4）は、意図して外したノード・その辺・それにしかつながっていなかったノードを「失われた」と数えず、理由に内訳を書く（#568 と同じ扱い）。データセット論文の無いビルドの出力はバイト単位で同じ。公開データはこのマージでは変わらない。
+- 手法の論文は外さない（#672 のレビュー）: 題名がデータセットの隣に手法を出すもの（「A Dataset and Method」「A Benchmark and Framework」「Foundation Dataset and Model」「Benchmarking and Improving …」）、節の頭の動名詞がデータセットを目的語にとるもの（「Augmenting … Datasets」「Vectorizing Datasets to …」）、要旨が自分のモデル・枠組み・手法を出すものは残す。要旨だけの判定は切れていない完全な文だけを読む。type=dataset だけで外したノードも exit 4 で失われたと数えない。会議カタログで規則に当たる題名は 1,355 → 1,158 本、無作為 40 本の読みで 40/40 がデータセット・ベンチマークの論文。公開 15 テーマで外れる 12 本は変わらない。
+- 作り直しの後、外れた 12 本のノード id への直リンク（`?paper=<id>` の permalink）は「見つからない」になる（Semantic Segmentation の W2507296351・W2431874326・W2561196672・W2487365028・W2125215748、RAG の W4391376072・W4403560390・W4403753183・W4417097190、RLHF の W3189373776・W4366341216、NeRF の W4390871896）。
+
 ### Fixed — テーマ依頼の進み具合バーと所要時間の目安を実測に合わせる（#665）
 
 - 依頼フォームは公開済みの分野を生成しない（「既に生成済です」と案内する）ので、実際に走る生成はいつも初めての分野。その実測（Semantic Segmentation: 依頼から公開まで約 11 分、論文収集 508 秒・自動検査 92 秒・公開 47 秒）に合わせ、バーの工程ごとの目安を古い値（生成 8 分・自動検査 6 分・公開 4 分）から 生成 6 分・自動検査 1.5 分・公開 1 分・受付と順番待ち 5 秒にした。百分率の範囲と、工程の中では時間で進むが次の工程の先頭には届かず、実際の工程が変わるまで待ち、戻らない作りは同じ。
