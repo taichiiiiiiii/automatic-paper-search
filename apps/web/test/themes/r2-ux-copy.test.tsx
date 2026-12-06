@@ -15,6 +15,8 @@ import {
   interpretThemesPostResponse,
   POLL_TIMEOUT_FAILURE,
   POLL_TIMEOUT_MS,
+  PROGRESS_CHECK_NOTE,
+  PROGRESS_ETA_TEXT,
   PROGRESS_STEP_LABELS,
   QUALITY_FAILED_FAILURE,
   THEME_INPUT_JAPANESE_MESSAGE,
@@ -114,6 +116,8 @@ describe("theme request copy (R2 UX P2-10)", () => {
       QUALITY_FAILED_FAILURE.message,
       THEME_QUEUED_MESSAGE,
       THEME_REQUEST_HINT,
+      PROGRESS_ETA_TEXT,
+      PROGRESS_CHECK_NOTE,
     ];
     for (const conclusion of ["failure", "cancelled", "timed_out"]) {
       const f = failureFromRun({ status: "completed", conclusion, html_url: "" });
@@ -131,6 +135,15 @@ describe("theme request copy (R2 UX P2-10)", () => {
     expect(THEME_REQUEST_HINT).toContain("_");
     expect(THEME_REQUEST_HINT).toContain("英語");
     expect(THEME_REQUEST_HINT).toContain("40 分");
+    // #665: measured typical total, worded without over-promising
+    expect(THEME_REQUEST_HINT).toContain("多くの場合 3〜6 分");
+    expect(THEME_QUEUED_MESSAGE).toContain("多くの場合 3〜6 分");
+    expect(PROGRESS_ETA_TEXT).toContain("3〜6 分");
+    for (const t of [THEME_REQUEST_HINT, THEME_QUEUED_MESSAGE, PROGRESS_ETA_TEXT]) {
+      expect(t).not.toContain("15〜25");
+    }
+    expect(PROGRESS_CHECK_NOTE).toContain("形式・識別子・関係の根拠・公開の関門");
+    expect(PROGRESS_CHECK_NOTE).toContain("公開後");
     expect(POLL_TIMEOUT_MS).toBe(50 * 60 * 1000);
     expect(POLL_TIMEOUT_FAILURE.title).toContain("50 分");
     expect(THEME_QUEUED_MESSAGE).toContain("未監査");

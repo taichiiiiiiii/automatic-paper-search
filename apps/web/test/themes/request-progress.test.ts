@@ -193,4 +193,50 @@ describe("real progress (#457)", () => {
     expect(progressPercentAt("ready", 0)).toBe(100);
     expect(progressPercentAt("unknown", 5)).toBe(0);
   });
+
+  it("uses the re-measured typical durations (#665)", async () => {
+    const { typicalStepMs } = await import("../../lib/themes-request");
+    expect(typicalStepMs("dispatch")).toBe(5_000);
+    expect(typicalStepMs("queue")).toBe(5_000);
+    expect(typicalStepMs("generate")).toBe(3 * 60_000);
+    expect(typicalStepMs("commit")).toBe(2 * 60_000);
+    expect(typicalStepMs("publish")).toBe(90_000);
+    expect(typicalStepMs("zzz")).toBeNull();
+  });
+
+  it("is monotone in time and across steps, and never goes backwards (#665)", async () => {
+    const { progressPercentAt, PROGRESS_STEPS } = await import("../../lib/themes-request");
+    const times = [0, 1_000, 5_000, 30_000, 70_000, 110_000, 150_000, 6 * 60_000, 3_600_000];
+    let prevMax = -1;
+    for (const s of PROGRESS_STEPS) {
+      const vals = times.map((t) => progressPercentAt(s, t));
+      vals.forEach((v, i) => {
+        if (i > 0) expect(v).toBeGreaterThanOrEqual(vals[i - 1] ?? 0);
+      });
+      // entering a step never shows less than the longest wait in the previous one
+      expect(progressPercentAt(s, 0)).toBeGreaterThan(prevMax);
+      prevMax = progressPercentAt(s, 3_600_000);
+    }
+    expect(progressPercentAt("generate", -5_000)).toBe(progressPercentAt("generate", 0));
+  });
+
+  it("moves visibly within the measured times instead of stalling or jumping (#665)", async () => {
+    const { progressPercentAt } = await import("../../lib/themes-request");
+    // generate (8-60 %): a warm 70-150 s run covers a real share of the step
+    // but has not reached the end; a cold new field (5-6 min) is near the end.
+    const g70 = progressPercentAt("generate", 70_000);
+    const g150 = progressPercentAt("generate", 150_000);
+    expect(g70).toBeGreaterThan(20);
+    expect(g150).toBeLessThan(59.5);
+    expect(g150 - g70).toBeGreaterThan(10);
+    expect(progressPercentAt("generate", 6 * 60_000)).toBeGreaterThan(50);
+    // automatic checks (60-82 %): 75-110 s
+    expect(progressPercentAt("commit", 75_000)).toBeGreaterThan(68);
+    expect(progressPercentAt("commit", 110_000)).toBeLessThan(81.5);
+    // publish (82-98 %): 50-65 s
+    expect(progressPercentAt("publish", 50_000)).toBeGreaterThan(87);
+    expect(progressPercentAt("publish", 65_000)).toBeLessThan(97.5);
+    // queue/dispatch take ~5 s: done well before the next step starts
+    expect(progressPercentAt("queue", 5_000)).toBeGreaterThan(6);
+  });
 });

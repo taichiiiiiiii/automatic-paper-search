@@ -46,6 +46,8 @@ import {
   POLL_INTERVAL_MS,
   POLL_TIMEOUT_FAILURE,
   POLL_TIMEOUT_MS,
+  PROGRESS_CHECK_NOTE,
+  PROGRESS_ETA_TEXT,
   PROGRESS_STEP_LABELS,
   PROGRESS_STEPS,
   type ProgressStep,
@@ -429,7 +431,7 @@ export function ThemeRequestForm({
           </strong>
           {!progress.failure && (
             <span className="text-xs text-ink-subtle">
-              経過 {minutes}:{String(seconds).padStart(2, "0")}・目安 15〜25 分
+              経過 {minutes}:{String(seconds).padStart(2, "0")}・{PROGRESS_ETA_TEXT}
             </span>
           )}
         </div>
@@ -462,6 +464,7 @@ export function ThemeRequestForm({
                 );
               })}
             </ul>
+            <p className="mt-2 text-xs text-ink-subtle">{PROGRESS_CHECK_NOTE}</p>
             <button
               type="button"
               onClick={cancelProgress}

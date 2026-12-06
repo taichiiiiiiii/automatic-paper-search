@@ -63,7 +63,7 @@ export const POLL_TIMEOUT_MS = POLL_TIMEOUT_MINUTES * 60 * 1_000;
 
 /** Copy shared by the request form (hint, success, timeout). */
 export const THEME_REQUEST_HINT =
-  "英語で 2〜80 文字（英数字・スペース・ハイフン「-」・アンダースコア「_」）。手法名・モデル名など具体的な語が向いています（例: Mamba）。広い語（例: State Space Models）は別分野の論文が混ざることがあります。完了まで通常 15〜25 分（初めての分野は最大 40 分）かかります。";
+  "英語で 2〜80 文字（英数字・スペース・ハイフン「-」・アンダースコア「_」）。手法名・モデル名など具体的な語が向いています（例: Mamba）。広い語（例: State Space Models）は別分野の論文が混ざることがあります。完了までは多くの場合 3〜6 分です（初めての分野は 10 分ほど、取得先が混み合うと最大 40 分ほどかかることがあります）。";
 /** Shown next to the request form (R2-27, design 51 D2): the theme text is
  * passed to the generation job of a public repository and the result is
  * committed there, so anyone can read it. */
@@ -74,7 +74,13 @@ export const THEME_INPUT_INVALID_MESSAGE =
 export const THEME_INPUT_JAPANESE_MESSAGE =
   "テーマ名は英語で入力してください（例: 「視覚トランスフォーマー」ではなく Vision Transformer）。";
 export const THEME_QUEUED_MESSAGE =
-  "🚀 受け付けました。通常 15〜25 分で「未監査（自動生成）」として公開され、進み具合をこの画面に表示します。論文が少ない分野は、公開後に拡張版へ自動で入れ替わります。";
+  "🚀 受け付けました。多くの場合 3〜6 分で「未監査（自動生成）」として公開され、進み具合をこの画面に表示します。論文が少ない分野は、公開後に拡張版へ自動で入れ替わります。";
+/** Elapsed-time hint next to the progress bar (measured, #665). */
+export const PROGRESS_ETA_TEXT = "目安: 多くの場合 3〜6 分";
+/** What the 「自動検査」 step really is (#665): the mechanical pre-publication
+ * checks; for data-only updates the slower checks run after publication. */
+export const PROGRESS_CHECK_NOTE =
+  "「自動検査」は公開前の機械的な検査（形式・識別子・関係の根拠・公開の関門）です。データだけの更新では、残りの詳しい検査（型検査・全テスト）は公開後に続けて行います。";
 export const POLL_TIMEOUT_FAILURE = {
   title: `生成がタイムアウトしました（${POLL_TIMEOUT_MINUTES} 分経過）`,
   message:
@@ -83,7 +89,7 @@ export const POLL_TIMEOUT_FAILURE = {
 export const QUALITY_FAILED_FAILURE = {
   title: "生成されましたが自動検査に合格しませんでした",
   message:
-    "系譜は作成されましたが、自動検査（形式・識別子・関係の根拠）に合格しなかったため公開していません。別のテーマ名で試すか、しばらく時間をおいて再度お試しください。",
+    "系譜は作成されましたが、公開前の自動検査（形式・識別子・関係の根拠・公開の関門）に合格しなかったため公開していません。別のテーマ名で試すか、しばらく時間をおいて再度お試しください。",
 } as const;
 
 /** Validation message for a raw theme input, or null when valid. */
@@ -125,18 +131,27 @@ export function stepForStage(stage: unknown): ProgressStep | null {
   }
 }
 
-// Measured durations (design 41, scorecard): the percent range of each step
-// and how long the step usually takes. Inside a step the bar moves with the
-// time spent in it but never reaches the next step's start (it waits for the
-// real stage change instead of pretending).
+// Measured durations (design 41 R2-59, re-measured in #665 on the data-only
+// path): queue/dispatch ~5 s, generate 70-150 s warm (a cold new field ~5-6
+// min: arXiv 15 s spacing), automatic checks (promote) 75-110 s, publish
+// ~50-65 s. Each value is the step's typical time; inside a step the bar moves
+// with the time spent in it but never reaches the next step's start (it waits
+// for the real stage change instead of pretending), so a slower run (cold
+// field, full-check path after code changes ~8-10 min) just waits at the step
+// end. The percent ranges are unchanged.
 const STEP_SPAN: Record<ProgressStep, { from: number; to: number; typicalMs: number }> = {
-  dispatch: { from: 0, to: 3, typicalMs: 10_000 },
-  queue: { from: 3, to: 8, typicalMs: 60_000 },
-  generate: { from: 8, to: 60, typicalMs: 8 * 60_000 },
-  commit: { from: 60, to: 82, typicalMs: 6 * 60_000 },
-  publish: { from: 82, to: 98, typicalMs: 4 * 60_000 },
+  dispatch: { from: 0, to: 3, typicalMs: 5_000 },
+  queue: { from: 3, to: 8, typicalMs: 5_000 },
+  generate: { from: 8, to: 60, typicalMs: 3 * 60_000 },
+  commit: { from: 60, to: 82, typicalMs: 2 * 60_000 },
+  publish: { from: 82, to: 98, typicalMs: 90_000 },
   ready: { from: 100, to: 100, typicalMs: 1 },
 };
+
+/** Typical duration of a step in ms (exported for tests). */
+export function typicalStepMs(step: string): number | null {
+  return STEP_SPAN[step as ProgressStep]?.typicalMs ?? null;
+}
 
 /** Percent of the bar for a step entered `msInStep` ago (monotone, < the next step's start). */
 export function progressPercentAt(step: string, msInStep: number): number {
