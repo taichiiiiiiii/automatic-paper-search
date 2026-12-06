@@ -1031,25 +1031,31 @@ R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・
 
 ### R2-79 引用の働きを線の描き分けに使う（#679、#592 の続き、表示だけ）
 
-R2-78（#673、PR #675）で測った働きごとの精度を段階表にし（`packages/core/src/citation-function/tiers.ts`、測定日 2026-12-06、閾値は出す ≥ 0.85・控えめ ≥ 0.65）、テーマの家系図で使う。表は `index.ts` とは別のファイルに置き、働きの enum を触らずに測り直しの数字だけ更新できるようにした（`@paperpilot/core/citation-function/tiers`）。
+R2-78（#673、PR #675）で測り、R2-78b（#681、PR #682）で表にした働きごとの層を、テーマの家系図で使う。**層の表は R2-78b の `packages/core/src/citation-function/tiers.ts`（`CITATION_FUNCTION_TIERS`）ひとつだけ**で、この PR は表を持たない。表のファイルの末尾に閲覧側の名前（`CitationTier` = `CitationFunctionTier`、`CITATION_TIER_MEASURED_AT` = 表の測定日、`citationTierOf(fn)` = 表示の層、無い・未知は hide）だけを足した（`@paperpilot/core/citation-function/tiers`）。日本語名と破線の判断は Web の `citationFunctionDisplay`（`apps/web/lib/lineage/citation-function.ts`）が持つ。
 
-| 働き | 精度（正しい/判定） | 段階 | 線 | 日本語名 |
+**ひとつの門**: 線の色・模様（`citationLook`）、`edgeStyle` に渡す層、線の読み上げ名、ツールチップ、根拠パネル、凡例は、どれも `citationFunctionDisplay(edge.citation)` の結果だけを見る。生の働きや測った層からは描かない。`null`（hide・未知・不正）は今の灰色の「引用」のまま。
+
+| 働き | 画面の層（R2-78b） | 線 | 日本語名 | 数の言い方 |
 | --- | --- | --- | --- | --- |
-| `surveyed` | 1.00（30/30） | 出す | 青緑（`--rel-surveyed`）の点々の線、少し太く濃く | 概説で紹介 |
-| `builds_on` | 0.95（19/20） | 出す | 今の「拡張」の線のまま（`extends` の辺にしか付かない） | 手法を発展 |
-| `contrasts` | 0.933（14/15） | 出す | 今の「対比」の赤のまま | 違いを指摘 |
-| `compares` | 0.667（20/30） | 控えめ | 薄い紫（`--rel-compares`）の長い破線（9 5） | 比較の対象（推定） |
-| `follows_setup`・`mentions`・`uses_resource`・`s2_result` | 0.60〜0.25 | 出さない | 今の灰色の「引用」のまま | 出さない |
-| `cited_only` | 文がなく測っていない | 出さない | 今の灰色のまま | 出さない |
+| `surveyed` | show | 青緑（`--rel-surveyed`）の点々の線、少し太く濃く | 概説で紹介 | 出さない |
+| `builds_on` | show | 今の「拡張」の線のまま（`extends` の辺にしか付かない） | 手法を発展 | 出さない |
+| `contrasts` | show | 今の「対比」の赤のまま | 違いを指摘 | 出さない |
+| `compares` | hedged | 紫（`--rel-compares`）の長い破線（9 5）、不透明度は控えめ | 比較の対象（推定） | 「おおむね 4 本に 3 本が正しい」 |
+| `mentions`・`follows_setup` | hide（書くが描かない。R2-78b の `displayOverride`） | 今の灰色の「引用」のまま | 出さない | — |
+| `uses_resource`・`s2_result` | hide（書かない） | 今の灰色の「引用」のまま | 出さない | — |
+| `cited_only` | hide | 今の灰色のまま | 出さない | — |
 
 - **読み込み**: Web の `parseArtifact` は `citation` を型付きでそのまま通す。`@paperpilot/core/citation-function` の `citationDetailProblem`（閉じた enum・関係との組み合わせ）で検証し、不正なものはその辺から捨てる（ファイル全体は拒否しない。表示だけの項目なので `s2_signal` と同じ扱い）。
-- **描き方**（`apps/web/lib/lineage/edge-style.ts`）: `citationLook` が `baseline_only` の辺の `surveyed` / `compares` にだけ色と模様を返す。色だけで区別しない（点々・長い破線）。模様は「同じ段か上の段への線」の破線（5 4）より優先する（その辺の `data-not-downward` 属性は残る）。`edgeStyle` は任意の `citationTier` を受け、出す段階の引用の線を幅 2・不透明度 0.7、控えめを 1.5・0.5 にする（強い関係の 0.9 より下、引用の層のまま）。選択・経路・本流・ポインタを当てた論文のフェード・S2 の影響の印（幅 3）が今まで通り勝つ。`citation` のない辺・出さない段階の辺は、幅・不透明度・クラス・模様・読み上げ名がすべて今と同じ。
-- **名前**: 線の読み上げ名に「（引用の働き: 概説で紹介）」、ホバーのツールチップに「引用の働き: …」、根拠パネルに「引用の働き」の行（精度つき）。出さない段階の働きはどこにも名前を出さない。
-- **凡例**: 「この図の読み方」の線の節に、そのテーマの辺にある出す・控えめの働きだけを並べる（辺を 1 回なめるだけ）。見本は `role="img"` の小さな SVG で、読み上げ名は「青緑の点々の線: 概説で紹介」のように色・模様・名前。ほかの働きは灰色の「引用」のままである旨と、関係の種類・強い関係の数は変わらない旨を添える。
+- **描き方**（`apps/web/lib/lineage/edge-style.ts`）: `citationLook(relation, display)` が `baseline_only` の辺の `surveyed` / `compares` にだけ色と模様を返す。色だけで区別しない（点々・長い破線）。`edgeStyle` の `citationTier` は表示の層（`display?.tier ?? "hide"`）で、出す段階の引用の線を幅 2・不透明度 0.7、控えめを 1.5・0.5 にする（強い関係の 0.9 より下、引用の層のまま）。選択・経路・本流・ポインタを当てた論文のフェード・S2 の影響の印（幅 3）が今まで通り勝つ。`citation` のない辺・hide の辺は、幅・不透明度・クラス・模様・読み上げ名がすべて今と同じ。
+- **「上向き・横向き」の破線との重なり（決定）**: 働きの模様が #461 の破線（5 4）を黙って置き換えないよう、両方が当たる辺では**模様を交互にする**（`edgeDash`: 概説で紹介は「0.1 4 5 4」= 点と短い線、比較は「9 5 5 4」= 長い線と短い線）。6 通りの組み合わせはすべて別の模様で、色だけの手がかりにならない。`data-not-downward` 属性も残る。凡例の文で「上向き・横向きの線では、働きの模様と点線の短い線が交互になる」と言う。代わりの案（破線は残して働きは色だけ、矢印の印を足す）は、色だけの区別になる・SVG の marker を増やす、ので採らなかった。
+- **数の言い方**: 読者向けに小数（「精度 0.67」「1.00」）は出さない。控えめの働きだけ、表の控えめな見積もり（`estimatedPrecision` = 正しい/判定）を簡単な分数に丸めて「おおむね 4 本に 3 本が正しい」と言う（`citationReliabilityJa`、分母 2〜10 で差 0.04 以内）。出す段階は 30 本程度の標本で「1.00」と書くと言い過ぎなので数を出さない。凡例にも小数はない。
+- **名前**: 線の読み上げ名に「（引用の働き: 概説で紹介）」、ツールチップに「引用の働き: 比較の対象（推定）（おおむね 4 本に 3 本が正しい）」、根拠パネルに「引用の働き」の行（「引用文からの自動推定」と、控えめなら数の言い方）。hide の働きはどこにも名前を出さない。
+- **凡例**: 「この図の読み方」の線の節に、そのテーマの辺にある hide でない働きをすべて並べる（`citationLegendKinds`: 辺を 1 回なめ、表示が `null` でなく、関係が `relationForCitationFunction` と一致する＝パーサと同じ規則のものだけ）。並び順 `CITATION_LEGEND_ORDER` は表の hide でない働きを全部含む（テストで固定。表で働きが show / hedged に上がったら凡例の文も足さないと失敗する）。見本は `role="img"` の小さな SVG で、読み上げ名は「青緑の点々の線: 概説で紹介」のように色・模様・名前。
+- **コントラスト**（WCAG 1.4.11、図形 3:1）: `--rel-compares` を oklch(68% 0.1 310)（背景 `--color-bg` に 2.9:1）から oklch(60% 0.12 310)（4.0:1）に上げた。控えめな見た目は長い破線・低い不透明度・「（推定）」で出す。`--rel-surveyed` は 4.3:1。なお、引用の線は不透明度を下げて描く（灰色の引用 0.28、控えめ 0.5）ので、描かれた線の実効コントラストは今の灰色の線と同じく 3:1 を下回る。ポインタを当てる・選ぶと不透明度 1 になる。
 - **変えないもの**: `relation`、強い関係の数、関係ごとの数、配置、並び順、検索、CSV/BibTeX の書き出し、本流の計算。時系列ビュー（`ThemeTimeline`）と会議の系譜は描き分けない（今回の範囲外）。
-- **公開中のテーマ**: `citation` があるのは semantic-segmentation・prompt-tuning・neural-radiance-fields・state-space-models の 4 テーマ。Semantic Segmentation（138 辺）は 137 本が灰色だったのが、概説で紹介 7 本・比較の対象（推定）28 本が描き分けられる。E2E の視覚・a11y の対象（名前順で最初の chain-of-thought-prompting）には `citation` がないので描画は変わらない。
-- **テスト**: core `citation-function-tiers.test.ts`（enum の網羅、精度から段階が閾値どおり出ること、R2-78 の数字、日本語名）。web `test/lineage/edge-style.test.ts`（段階ごとの幅・不透明度、選択などが勝つこと、模様の優先、凡例の種類）、`test/lineage/core.test.ts`（`citation` の通過と不正の破棄）、`test/themes/citation-function-view.test.tsx`（`citation` のないテーマの線を origin/develop のコードで記録したスナップショットと一致させる、出さない働きを付けても描画が同じ、線の色・模様・読み上げ名・ツールチップ・凡例・根拠パネル）。
-- **残り**: 精度は 1 人の判定・n ≤ 30（`compares` の下限 0.49）。2 人目の読みや標本の追加で段階が変わったら `tiers.ts` の表だけ直す（テストが閾値と段階の一致を確かめる）。
+- **公開中のテーマ**（今の公開ファイル。R2-78b の作り直し前でも、表示の門が hide の働きを描かない）: `citation` があるのは 4 テーマ。Semantic Segmentation（138 辺）は、概説で紹介 7 本（青緑の点々）・比較の対象（推定）28 本（紫の長い破線）の引用の線 35 本が描き分けられ、違いを指摘 1 本は今の「対比」の赤のまま名前が付く（名前の付く辺 36 本）。mentions 66・cited_only 19・uses_resource 7・follows_setup 3 は灰色のまま。Prompt Tuning（482 辺）は比較 58・概説 3（描き分け 61）、Neural Radiance Fields（600 辺）は比較 51、State Space Models（444 辺）は比較 51・概説 45。E2E の視覚・a11y の対象（名前順で最初の chain-of-thought-prompting）には `citation` がないので描画は変わらない。
+- **テスト**: core `citation-function-tiers.test.ts`（R2-78b の表の明示テストと、閲覧側の名前）。web `test/lineage/edge-style.test.ts`（段階ごとの幅・不透明度、選択などが勝つこと、模様の交互、凡例の種類と関係の一致、凡例の順が表の hide でない働きを網羅、数の言い方）、`test/lineage/core.test.ts`（`citation` の通過と不正の破棄）、`test/lineage/citation-function-display.test.ts`（門）、`test/themes/citation-function-view.test.tsx`（`citation` のないテーマの線を origin/develop のコードで記録したスナップショットと一致させる、hide の働き（mentions・follows_setup を含む）を付けても描画が同じ、線の色・模様・読み上げ名・ツールチップ・凡例・根拠パネル、上向きの辺で模様が交互になること、小数を出さないこと）。
+- **残り**: 精度は 1 人の判定・小さな標本（R2-78b の Wilson 下限は 0.5 台）。測り直しで層が変わったら `tiers.ts` の表だけ直す（画面はその表から決まる）。
 
 ### R2-76（#671）dataset/benchmark 論文を家系図から外す
 
@@ -1098,3 +1104,129 @@ R2-78（#673、PR #675）で測った働きごとの精度を段階表にし（`
 - **since-year 2018 は seed の検索だけ**に効く（参考文献には効かない。2014〜2017 年の参考文献 11 本が入っている）。ただし 2015〜2017 年の FCN・U-Net・DeepLab・PSPNet は seed になれない。survey の参考文献から定番の論文を seed にする仕組み（R2-17）は、検索結果の survey 2 本が上位 20 の外（#22・#24）だったので 0 本だった
 - **Mask2Former**（6,331）は上限の下だが、深さ 1 では seed を引用する論文を seed ごとに 4 本しか取らず、題名が「Universal Image Segmentation」でテーマの語を含まないので、後の論文として入る条件（題名がテーマについて）も満たしにくい。前身の MaskFormer（Per-Pixel Classification is Not All You Need …）は入っている
 - 直すなら（オーナー判断が要る）: 分野の定番を `lineage_ceiling_exempt.json` に足す（#557 と同じやり方）、または深さ 2 の作り直し。どちらもこの変更には含めない
+
+### R2-78 引用の働き（`citation.function`）の精度を手で測る（#673、#592 の続き）
+
+R2-74 で辺に付いた引用の働きを Web の線の描き分けに使う前に、働きごとの精度を測った。方針（承認済み）: 測った精度が 0.85 以上の働きはそのまま出す、0.65〜0.85 は控えめに出す（弱い言い方・破線）、0.65 未満は出さない（今の灰色の「引用」のまま）。この項目は測定だけで、表示は変えない。
+
+**判定基準（ルーブリック）**。引用文 1 文と 2 本の題名だけを読み、規則とは独立に判定する。正しい = その働きが文から読める。誤り = 文が別の働きをはっきり述べている（または働きを否定している）。不明 = 文が引用先について述べているか分からない（番号の参照が別の論文かもしれない、文が途中で切れている、引用先を指していない）か、2 つの働きの境目。
+
+| 働き | 正しいと判定する条件 |
+| --- | --- |
+| `mentions` | 背景・関連研究として触れるだけで、引用元の研究との関係（利用・踏襲・比較・違い・発展）を述べていない |
+| `cited_only` | 参考文献リストにあるだけで、引用文がない（文がないので今回は測っていない） |
+| `compares` | 引用元が自分の結果・手法を引用先と比べる（比較の基準線、表の行、上回る・劣る） |
+| `contrasts` | 引用先との違い・引用先の限界を述べる（unlike / in contrast / differs from） |
+| `builds_on` | 引用先を拡張・改良・一般化する、土台にする |
+| `uses_resource` | 引用先のデータセット・コード・モデル・重み、または手法の部品をそのまま使う |
+| `follows_setup` | 引用先の実験設定・評価の手順・データの分け方・学習の設定（ハイパーパラメータ・スケジュール）にならう |
+| `surveyed` | 引用元がサーベイ・概説で、引用先をその中で扱う |
+| `s2_result` | Semantic Scholar の intent `result`。引用元が自分の結果を引用先の結果と比べる |
+
+**標本**。`citation` が付いているのは 4 テーマだけ（semantic-segmentation・prompt-tuning・neural-radiance-fields・state-space-models。chain-of-thought-prompting・speculative-decoding・retrieval-augmented-generation はまだ付いていない）。そのうち根拠文に引用文（`引用文: "…"` / `要旨: "…"`）がある 776 本（すべて `quote_sha256` が引用と一致）から、働きごとに最大 30 本（少ない働きは全部）を、テーマを順に回して、`sha256("citation-function-gold-v1|テーマ|src|dst")` の順に選んだ。計 201 本。判定者は 1 人（Opus による精読）。
+
+**結果**（不明は正しくない側に数える。下限は Wilson 95%）:
+
+| 働き | 母数 | n | 正しい | 誤り | 不明 | 精度 | 下限 | 不明を除く精度 | 推奨 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `surveyed` | 43 | 30 | 30 | 0 | 0 | 1.000 | 0.886 | 1.000 | 出す |
+| `builds_on` | 20 | 20 | 19 | 0 | 1 | 0.950 | 0.764 | 1.000 | 出す |
+| `contrasts` | 15 | 15 | 14 | 1 | 0 | 0.933 | 0.702 | 0.933 | 出す |
+| `compares` | 184 | 30 | 20 | 9 | 1 | 0.667 | 0.488 | 0.690 | 控えめに出す（境目） |
+| `follows_setup` | 34 | 30 | 18 | 8 | 4 | 0.600 | 0.423 | 0.692 | 出さない |
+| `mentions` | 421 | 30 | 17 | 9 | 4 | 0.567 | 0.392 | 0.654 | 出さない（「引用」のまま） |
+| `uses_resource` | 43 | 30 | 16 | 10 | 4 | 0.533 | 0.361 | 0.615 | 出さない |
+| `s2_result` | 16 | 16 | 4 | 10 | 2 | 0.250 | 0.102 | 0.286 | 出さない |
+| `cited_only` | — | 0 | — | — | — | — | — | — | 測っていない（文がない） |
+
+**誤りの型**（直すときは型ごとに）:
+
+- `mentions`: 誤りはすべて「もっと強い関係を見落とした」側（手法・データを使う 4、設定にならう 1、違い・限界を述べる 3、結果の比較 1）。不明 4 本のうち 3 本は引用文が引用先を指していない。「背景として言及」と書くと、使っている論文を「触れただけ」と言ってしまう。
+- `compares`: 引用先のデータセット・モデルを使っただけ（4 本。PASCAL-5i・Pascal Context で評価、COCO-Stuff からデータを集める、S4 を使う）、引用先や第三者の比較の結果を紹介しただけ（2 本）、背景（2 本）、評価の仕方にならう（1 本）。
+- `uses_resource`: 設定にならう（2）、比較（1）、「似ている」「着想を得た」（2）、「使えなかった」の否定（1）、背景（4）。
+- `follows_setup`: 手法・部品の採用を設定と読む（3）、引用先のコードを基準線に使う（1）、「〜の代わりに」で設定から外れる（1）、他の研究のやり方の紹介（2）、文の中で踏襲したのは別の論文（1）。
+- `s2_result`: S2 の intent `result` は、違いの指摘・手法の紹介・似ている点の文にも付いている（16 本中 10 本が誤り）。
+- `contrasts`: 誤り 1 本は BlackMamba ← Mamba の評価結果の報告の違いで、#664（R2-73c）で既に直っている（今の規則で再生すると `compares`）。
+- `builds_on`: 不明 1 本は「Ref-NeRF の向きの損失を改変して使う」という部品の改変で、論文全体の「発展」と言うと言い過ぎ。
+
+**表示の推奨と日本語の言い方**（短く平易に。言い過ぎの印を付けたものはその言い方を使わない）:
+
+| 働き | 段階 | 推奨の言い方 | 注意 |
+| --- | --- | --- | --- |
+| `surveyed` | 出す | 概説で紹介 | — |
+| `builds_on` | 出す（今も extends として出している） | 手法を発展 | 部品だけ改変する例があるので「〜の後継」とは言わない |
+| `contrasts` | 出す（今も contrasts として出している） | 違いを指摘 | 「批判」「否定」は言い過ぎ |
+| `compares` | 控えめ（破線） | 比較の対象（推定） | 「結果を比較」は言い過ぎ（誤りの多くはデータセットを使っただけ） |
+| `follows_setup` | 出さない | （出すなら）設定にならう | 手法の採用まで「設定」と言ってしまう |
+| `uses_resource` | 出さない | （出すなら）手法・データを利用 | 「資源を利用」は否定・似ているだけの文にも付く |
+| `mentions` | 出さない | 引用（今の灰色のまま） | 「背景として言及」は言い過ぎ（強い関係の見落としが 3 割） |
+| `s2_result` | 出さない | — | 「結果を比較」は明らかに言い過ぎ（0.25） |
+| `cited_only` | 出さない | （出すなら）引用文なし | 「参考文献のみ」は言い過ぎ（S2 が文を返さなかっただけで、本文で論じている場合がある） |
+
+段階は点推定で決めた。標本が小さいので、Wilson 下限まで 0.85 を超えるのは `surveyed` だけ。`builds_on`・`contrasts` は強い関係の金データ（#455、65/70 = 0.929）でも別に測っているので、合わせて「出す」でよい。`compares` は 0.667 で境目（下限 0.49）。控えめに出すなら、本数を増やして測り直すまでは破線と「（推定）」を付ける。
+
+**テスト**（`apps/pipeline/test/lineage/theme/citationFunctionGold.test.ts`、ラベル集 `fixtures/citation-function-gold-v1.json`）:
+
+- 公開ラベルの判定の件数（上の表）と、精度・Wilson 下限の数字を固定する。
+- 各引用文を build と同じ道（`classifyS2Pair` → `v1RelationFor` → `citationFunctionFor`、辺の S2 intents / isInfluential を渡す）で再生する。再生で働きが変わる 20 本（`REPLAY_DIFFERS`）は列挙して固定する。ほとんどは再生が 1 文しか見ないため（根拠文の引用は 240 字で切れて手がかりが落ちる、「[32, 33, 46, 60]」のような番号を引用先に結び付けるには同じ組の他の文脈が要る）で、`mentions` になる。1 本（#173）は #664 の修正で `contrasts` から `compares` に変わった。
+- 再生で働きが変わらない辺について、働きごとの精度を固定する（`compares` 16/23、`uses_resource` 15/27、`follows_setup` 13/23、`contrasts` 13/13、`builds_on` 18/19、他は公開と同じ）。
+- 規則を変えて判定済みの辺が別の働きに動くと失敗する。動いた辺を読み直して判定を付け直し（判定はその働きに対してだけ成り立つ）、数字とこの節を更新する。誤り・不明の辺が「出す」働き（`surveyed`・`builds_on`・`contrasts`）に入ったら必ず失敗する。
+
+**注意**: 判定者が 1 人で、2 人目の読みはまだない。標本は 4 テーマだけで、`builds_on` は 17/20 が NeRF、`surveyed` は 24/30 が SSM に偏っている（その働きの母集団の偏りそのまま）。`mentions` の 421 本、`compares` の 184 本に対して n = 30 なので、精度の幅は ±0.17 程度ある。
+
+### R2-78b 引用の働きの精度を上げる：誤りの型ごとにラベルを外す規則と、表示層の表（#681、#673・#592 の続き）
+
+R2-78 で見つけた誤りの型のうち、ラベルが拠る引用文 1 文から見えるものだけを直した。**変えるのは任意項目 `citation` だけ**で、規則は働きを別の働きに付け替えず、**ラベルを外す**（`citation` を付けない）だけにした（迷うなら外す）。`relation`・confidence・rationale・provenance・強い関係の判定は変わらない。公開中の 16 テーマの S2 規則の辺 2,082 本（強い関係 58 本）を引用文から再生し、`citation` を除いた辺の JSON の sha256 が変更前と一致することを確かめた。公開データはこの変更では書き換えない（次の作り直しから効く）。
+
+**規則**（`apps/pipeline/src/lineage/classify/citationFunction.ts` の `citationFunctionVeto`。`builds_on`・`contrasts`・`surveyed`・`cited_only` には掛けない）:
+
+| 働き | 外す条件（理由 id） | 型 |
+| --- | --- | --- |
+| `compares` | 「state of the art」だけで比べる語（outperform・compared・〜er than・baselines・comparable・on par with など）がない（`sota_claim_only`） | データセット・ベンチマークで最高性能と言うだけ。引用先がそのデータセットのことが多い |
+| `compares` | 引用元の主語（we / our / this paper）がなく「X showed / found that …」（表・図・実験の「shows that」は除く）（`reported_finding`） | 他者の比較の紹介 |
+| `follows_setup` | 設定の語（setting・protocol・split・hyperparameter・learning rate・epoch・training・augmentation・code など）がない（`method_not_setup`） | 手法・部品の採用を設定と読む |
+| `follows_setup` | 「instead of」（`departs_from_setup`）、「did not follow」などの否定（`negated_use`） | 設定から外れる |
+| `follows_setup` | 引用元の主語も「Following X」「taken from」などの主語なしの形もない（`no_actor`） | 他者のやり方の紹介 |
+| `uses_resource` | 「unable to use」「have not used」などの否定（`negated_use`） | 否定 |
+| `uses_resource` | 「similar to / inspired by X, which (also) uses …」（`similarity_remark`） | 似ているだけ（使っているのは引用先） |
+| `uses_resource` | 「we compare」（`states_comparison`）、引用元の主語も受け身（is used など）もない（`no_actor`） | 比較・背景 |
+| `mentions` | 「we apply / use / train / follow / evaluate …」（`mention_states_use`）、unlike・instead of・in contrast（`mention_states_contrast`）、outperform・better than・improvement over（`mention_states_comparison`）、「draw inspiration」 | もっと強い関係を見落とした（どれかは 1 文では決められないので外す） |
+| `s2_result` | 文に「result(s)」がない、または文がない（`s2_result_without_results`） | S2 の intent `result` が違い・紹介・似ている点の文にも付く |
+
+直さなかったもの（1 文では見えない）: 番号の参照が別の論文を指す（「[23]」が引用先か分からない）、240 字で切れた引用、文の中で踏襲したのが別の論文（「following LM-BFF」で引用先は P-tuning）、「Some of them [20, 1] are evaluated on」のような受け身の第三者の利用、「inspired by Gao et al., we use a few-shot validation set」のような利用と設定の境目。
+
+**精度**（不明は正しくない側。「再生」= 1 文の再生で公開時の働きが再現する辺、「全体」= 判定した全辺で公開時の引用文に規則を掛けたもの。規則はこの標本を読みながら書いたので、どちらも標本内の数字で甘めに出る）:
+
+| 働き | 公開時 | 再生・前 | 再生・後 | 全体・後 | 新しい標本 | 層（測った層 → 画面） |
+| --- | --- | --- | --- | --- | --- | --- |
+| `surveyed` | 30/30 = 1.000 | 30/30 | 30/30 = 1.000 | 30/30 = 1.000 | — | show |
+| `builds_on` | 19/20 = 0.950 | 18/19 | 18/19 = 0.947 | 19/20 = 0.950 | — | show |
+| `contrasts` | 14/15 = 0.933 | 13/13 | 13/13 = 1.000 | 14/15 = 0.933 | — | show |
+| `compares` | 20/30 = 0.667 | 16/23 = 0.696 | 16/21 = 0.762 | 20/25 = 0.800 | 10/12 = 0.83 | hedged |
+| `follows_setup` | 18/30 = 0.600 | 13/23 = 0.565 | 13/17 = 0.765 | 18/22 = 0.818 | 4/4（少なすぎる） | hedged → **hide**（書く） |
+| `mentions` | 17/30 = 0.567 | 17/30 = 0.567 | 17/23 = 0.739 | 17/21 = 0.810 | 7/12 = 0.58 | hedged → **hide**（書く） |
+| `uses_resource` | 16/30 = 0.533 | 15/27 = 0.556 | 15/22 = 0.682 | 16/24 = 0.667 | — | hide（書かない） |
+| `s2_result` | 4/16 = 0.250 | 4/16 = 0.250 | 3/4 | 3/4 | — | hide（書かない） |
+| `cited_only` | — | — | — | — | — | hide（書く。参考文献リストの事実） |
+
+外れた判定済みの辺は 33 本（再生）。正しいものを外したのは #162（s2_result、「DSS を定める組み合わせ」で結果の語がない）だけで、#175 は切れた引用が再生で `mentions` になったもの（build は全文を見て `contrasts` のまま。`contrasts` には規則を掛けない）。公開中 16 テーマ（2,082 本）では、`mentions` 1,323 → 1,271、`compares` 311 → 275、`follows_setup` 74 → 52、`uses_resource` 120 → 0、`s2_result` 24 → 0（書かない）。外れた文を読むと、ほとんどが第三者の紹介・ベンチマークでの最高性能・引用元の利用や違いの文だった。
+
+**正直な見積もり**: 規則は同じ 201 本を見て書いたので、新しい標本では数字が下がると見るべき。外れた辺は再判定しなくてよい（新しい主張をしない）が、残った辺の精度は標本内の値。`compares`・`follows_setup`・`mentions` は 0.74〜0.82 の範囲で、下がっても 0.65 は保つと見込むが、Wilson 下限は 0.5 台（n = 17〜25）。新しい標本（各 30 本、今回の規則の後の公開データから）で測り直すまでは hedged のまま。
+
+**層の表**（`packages/core/src/citation-function/tiers.ts`、`CITATION_FUNCTION_TIERS`、2026-12-06）: 働きごとに公開時・再生後・全体後の件数を持ち、層は数字から決まる（`tierForPrecision`）。見積もり = 再生後と全体後の低い方。show ≥ 0.85、hedged ≥ 0.65、それ未満は hide。規則をこの標本で直した働きは、しきい値に 0.05 の余裕を足す（標本内の甘さの分）。判定が 10 本未満なら hide。`uses_resource` は 0.667 で 0.65 は越えるが余裕の内なので hide、`s2_result` は 4 本しか残らないので hide。テスト（`citationFunctionGold.test.ts`）が表の数字と正解ラベル集から数えた数字の一致、層が数字から決まることを確かめる。
+
+**書くか、UI で隠すか**: hide の働き（測って信頼できないもの）は**パイプラインが書かない**（`citationDetailFor` が `write: false` の働きを捨てる）ことにした。理由: 系譜ファイルは公開データで、CSV の書き出しや外部の利用者は UI の層の表を読まない。ファイルに残ったラベルは UI が隠しても主張として読まれる。測り直しは正解ラベル集の再生（ファイルではなく分類器の道を通す）でできるので、ファイルにラベルが無くても困らない。例外は `cited_only`: 文を読んだラベルではなく「S2 の参考文献リストにある」という事実なので書き続け、UI だけが隠す。Web は `apps/web/lib/lineage/citation-function.ts` の `citationFunctionDisplay` が同じ表（画面の層 `tier`）を読み、hide・未知の働きは今の「引用」のまま、hedged は破線と「（推定）」。今は `parseArtifact` がまだ `citation` を捨てるので、画面は変わらない（働きを描く PR がこの関数を通す）。
+
+**新しい標本での測り直しと、書くことと画面の層を分けたこと**（Opus レビュー、2026-12-06）: 規則を書いた後の公開データから、規則を見ていない辺を新しく選んで判定した（判定者は 1 人。二人目の判定はない）。
+
+| 働き | 新しい標本 | 標本内（再生後）と合わせた値 | 標本内・再生後の Wilson 下限（95%） | 新しい標本の Wilson 下限 |
+| --- | --- | --- | --- | --- |
+| `compares` | 10/12 = 0.83 | 26/33 = 0.79 | 16/21 → 0.55 | 0.55 |
+| `follows_setup` | 4/4（少なすぎて精度を言えない） | 17/21 = 0.81 | 13/17 → 0.53 | 0.51 |
+| `mentions` | 7/12 = 0.58 | 24/35 = 0.69 | 17/23 → 0.54 | 0.32 |
+
+読み方: 標本内の数字（0.74〜0.82）は規則を同じ 201 本で書いたので甘い。新しい標本は小さく、Wilson 下限はどれも 0.5 台かそれ以下で、0.65 を保つとはまだ言えない。`compares` は新しい標本でも 0.83 で、hedged（破線・「推定」）のまま。`mentions` は新しい標本で 0.58 と 0.65 を下回り、しかも公開中の `mentions` 855 本のうち 433 本は引用文がなく、そもそも測っていない。`follows_setup` は新しい標本が 4 本しかない。
+
+決定: **書くこと（`write`）と画面の層（`tier`）を分けた**。`write` は測った層（`tierForPrecision`）に従う（hide と測ったものだけ書かない）。画面の層は、測った層を `displayOverride`（理由の文付き、下げる向きだけ）で下げられる。`mentions` と `follows_setup` は測った層は hedged のまま `write: true`（`mentions` は `cited_only` と同じく主張のない「引用」で、データに残しても強い主張にならない。測り直しにも使う）だが、画面では hide（今の灰色の「引用」）。`uses_resource`・`s2_result` は hide で書かない、`compares` は hedged、`surveyed`・`builds_on`・`contrasts` は show のまま。テスト（`packages/core/test/citation-function-tiers.test.ts`）は「`write` = 測った層 ≠ hide（測るものがなければ書く）」「画面の層 = 上書き ?? 測った層」「上書きは下げる向きだけで理由がある」と、働きごとの表（画面・測った・書く・上書き）を明示的に固定する。
+
+残り: 新しい標本を各 30 本まで増やし、二人目の判定を付けて測り直す。`mentions` の引用文のない 433 本は、文がないので働きを主張できない（画面は「引用」のまま）。`uses_resource` の rationale 文と basis `none` のラベルの件は別 Issue。
