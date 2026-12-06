@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { edgeLayer, edgeStyle } from "../../lib/lineage/edge-style";
+import {
+  citationLegendKinds,
+  citationLook,
+  citationPrecisionText,
+  edgeDash,
+  edgeLayer,
+  edgeStyle,
+  NOT_DOWNWARD_DASH,
+} from "../../lib/lineage/edge-style";
 
 const base = {
   confidence: 0.5,
@@ -94,5 +102,120 @@ describe("edgeAnchors (#461)", () => {
       y2: 20,
       notDownward: true,
     });
+  });
+});
+
+describe("citation function tiers in the edge style (R2-79)", () => {
+  const states = [
+    {},
+    { showMainPath: true },
+    { focusId: "a" },
+    { focusId: "z" },
+    { selected: true },
+    { onMain: true },
+    { onPath: true },
+    { influential: true },
+  ];
+
+  it("a hidden tier (or none) is drawn exactly like before", () => {
+    for (const st of states) {
+      for (const relation of ["baseline_only", "extends", "contrasts"]) {
+        const before = edgeStyle({ ...base, ...st, relation });
+        expect(edgeStyle({ ...base, ...st, relation, citationTier: "hide" })).toEqual(before);
+      }
+    }
+  });
+
+  it("a shown plain citation is wider and darker than a plain one, still under a strong relation", () => {
+    const plain = edgeStyle({ ...base, relation: "baseline_only" });
+    const shown = edgeStyle({ ...base, relation: "baseline_only", citationTier: "show" });
+    const hedged = edgeStyle({ ...base, relation: "baseline_only", citationTier: "hedged" });
+    const strong = edgeStyle({ ...base, relation: "extends", confidence: 0.8 });
+    expect(shown).toEqual({ width: 2, opacity: 0.7 });
+    expect(hedged).toEqual({ width: 1.5, opacity: 0.5 });
+    expect(hedged.opacity).toBeGreaterThan(plain.opacity);
+    expect(shown.opacity).toBeLessThan(strong.opacity);
+    expect(edgeLayer("baseline_only", false)).toBe(0);
+  });
+
+  it("selection, path, main path and focus fading still win", () => {
+    for (const st of [{ selected: true }, { onPath: true }, { onMain: true }]) {
+      const tiered = edgeStyle({ ...base, ...st, relation: "baseline_only", citationTier: "show" });
+      expect(tiered).toEqual(edgeStyle({ ...base, ...st, relation: "baseline_only" }));
+    }
+    const faded = edgeStyle({
+      ...base,
+      relation: "baseline_only",
+      citationTier: "show",
+      focusId: "z",
+    });
+    expect(faded.opacity).toBe(0.05);
+  });
+
+  it("keeps the S2 influential mark (thicker line)", () => {
+    const marked = edgeStyle({
+      ...base,
+      relation: "baseline_only",
+      influential: true,
+      citationTier: "hedged",
+    });
+    expect(marked.width).toBe(3);
+    expect(marked.opacity).toBe(0.55);
+  });
+
+  it("ignores a tier on a strong relation (builds_on / contrasts keep the relation look)", () => {
+    const strong = edgeStyle({ ...base, relation: "extends" });
+    expect(edgeStyle({ ...base, relation: "extends", citationTier: "show" })).toEqual(strong);
+  });
+
+  it("gives only surveyed and compares a look of their own, each with a pattern", () => {
+    const surveyed = citationLook("baseline_only", "surveyed");
+    const compares = citationLook("baseline_only", "compares");
+    expect(surveyed?.strokeClass).toBe("stroke-[var(--rel-surveyed)]");
+    expect(compares?.strokeClass).toBe("stroke-[var(--rel-compares)]");
+    expect(surveyed?.dash).toBeTruthy();
+    expect(compares?.dash).toBeTruthy();
+    expect(new Set([surveyed?.dash, compares?.dash, NOT_DOWNWARD_DASH]).size).toBe(3);
+    for (const fn of [
+      "builds_on",
+      "contrasts",
+      "mentions",
+      "uses_resource",
+      "follows_setup",
+      "s2_result",
+      "cited_only",
+      "bogus",
+      undefined,
+    ]) {
+      expect(citationLook("baseline_only", fn), String(fn)).toBeNull();
+    }
+    expect(citationLook("extends", "surveyed")).toBeNull();
+  });
+
+  it("lets the look's pattern win over the not-downward dashes", () => {
+    const look = citationLook("baseline_only", "surveyed");
+    expect(edgeDash(look, true)).toBe(look?.dash);
+    expect(edgeDash(null, true)).toBe(NOT_DOWNWARD_DASH);
+    expect(edgeDash(null, false)).toBeUndefined();
+  });
+
+  it("lists the named kinds present in a theme, in legend order", () => {
+    expect(citationLegendKinds([])).toEqual([]);
+    expect(
+      citationLegendKinds([
+        { relation: "baseline_only", citation: { function: "compares" } },
+        { relation: "baseline_only", citation: { function: "mentions" } },
+        { relation: "baseline_only" },
+        { relation: "baseline_only", citation: { function: "surveyed" } },
+        { relation: "baseline_only", citation: { function: "surveyed" } },
+      ]),
+    ).toEqual(["surveyed", "compares"]);
+  });
+
+  it("formats the measured precision", () => {
+    expect(citationPrecisionText("surveyed")).toBe("1.00");
+    expect(citationPrecisionText("compares")).toBe("0.67");
+    expect(citationPrecisionText("cited_only")).toBeNull();
+    expect(citationPrecisionText("bogus")).toBeNull();
   });
 });

@@ -1027,3 +1027,25 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
   - 追記（2026-11-30）: Prompt Tuning が 2026-11-29T16:11Z の作り直し（regen-themes run 46281321762、#596 の修正 PR #597 の後）で項目付きになった（476 辺のうち 410 本に `citation`、`meta.citation_detail_version` = `citation-function-v1`）。他の 13 テーマはまだ付いていない。Web の `parseArtifact` は今は `citation` を読まずに捨てる（辺の他の項目は同じ、`meta` の印はそのまま通る）。
 
 R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・関係）から 1 本を選ぶ比較は、`citation` を除いた JSON で行う（`pickEdgeWinner`）。`citation` のキーは `conf` より前に並ぶので、そのままだと印の付いた辺が勝ち、公開される confidence・rationale・provenance が変わってしまう。ファイルの増え方は、Prompt Tuning（69 ノード・479 辺）で生が +101 KB、gzip で +12.5 KB（元は gzip 84 KB、約 +15%）。ほとんどが `quote_sha256` で、圧縮できない。
+
+### R2-79 引用の働きを線の描き分けに使う（#679、#592 の続き、表示だけ）
+
+R2-78（#673、PR #675）で測った働きごとの精度を段階表にし（`packages/core/src/citation-function/tiers.ts`、測定日 2026-12-06、閾値は出す ≥ 0.85・控えめ ≥ 0.65）、テーマの家系図で使う。表は `index.ts` とは別のファイルに置き、働きの enum を触らずに測り直しの数字だけ更新できるようにした（`@paperpilot/core/citation-function/tiers`）。
+
+| 働き | 精度（正しい/判定） | 段階 | 線 | 日本語名 |
+| --- | --- | --- | --- | --- |
+| `surveyed` | 1.00（30/30） | 出す | 青緑（`--rel-surveyed`）の点々の線、少し太く濃く | 概説で紹介 |
+| `builds_on` | 0.95（19/20） | 出す | 今の「拡張」の線のまま（`extends` の辺にしか付かない） | 手法を発展 |
+| `contrasts` | 0.933（14/15） | 出す | 今の「対比」の赤のまま | 違いを指摘 |
+| `compares` | 0.667（20/30） | 控えめ | 薄い紫（`--rel-compares`）の長い破線（9 5） | 比較の対象（推定） |
+| `follows_setup`・`mentions`・`uses_resource`・`s2_result` | 0.60〜0.25 | 出さない | 今の灰色の「引用」のまま | 出さない |
+| `cited_only` | 文がなく測っていない | 出さない | 今の灰色のまま | 出さない |
+
+- **読み込み**: Web の `parseArtifact` は `citation` を型付きでそのまま通す。`@paperpilot/core/citation-function` の `citationDetailProblem`（閉じた enum・関係との組み合わせ）で検証し、不正なものはその辺から捨てる（ファイル全体は拒否しない。表示だけの項目なので `s2_signal` と同じ扱い）。
+- **描き方**（`apps/web/lib/lineage/edge-style.ts`）: `citationLook` が `baseline_only` の辺の `surveyed` / `compares` にだけ色と模様を返す。色だけで区別しない（点々・長い破線）。模様は「同じ段か上の段への線」の破線（5 4）より優先する（その辺の `data-not-downward` 属性は残る）。`edgeStyle` は任意の `citationTier` を受け、出す段階の引用の線を幅 2・不透明度 0.7、控えめを 1.5・0.5 にする（強い関係の 0.9 より下、引用の層のまま）。選択・経路・本流・ポインタを当てた論文のフェード・S2 の影響の印（幅 3）が今まで通り勝つ。`citation` のない辺・出さない段階の辺は、幅・不透明度・クラス・模様・読み上げ名がすべて今と同じ。
+- **名前**: 線の読み上げ名に「（引用の働き: 概説で紹介）」、ホバーのツールチップに「引用の働き: …」、根拠パネルに「引用の働き」の行（精度つき）。出さない段階の働きはどこにも名前を出さない。
+- **凡例**: 「この図の読み方」の線の節に、そのテーマの辺にある出す・控えめの働きだけを並べる（辺を 1 回なめるだけ）。見本は `role="img"` の小さな SVG で、読み上げ名は「青緑の点々の線: 概説で紹介」のように色・模様・名前。ほかの働きは灰色の「引用」のままである旨と、関係の種類・強い関係の数は変わらない旨を添える。
+- **変えないもの**: `relation`、強い関係の数、関係ごとの数、配置、並び順、検索、CSV/BibTeX の書き出し、本流の計算。時系列ビュー（`ThemeTimeline`）と会議の系譜は描き分けない（今回の範囲外）。
+- **公開中のテーマ**: `citation` があるのは semantic-segmentation・prompt-tuning・neural-radiance-fields・state-space-models の 4 テーマ。Semantic Segmentation（138 辺）は 137 本が灰色だったのが、概説で紹介 7 本・比較の対象（推定）28 本が描き分けられる。E2E の視覚・a11y の対象（名前順で最初の chain-of-thought-prompting）には `citation` がないので描画は変わらない。
+- **テスト**: core `citation-function-tiers.test.ts`（enum の網羅、精度から段階が閾値どおり出ること、R2-78 の数字、日本語名）。web `test/lineage/edge-style.test.ts`（段階ごとの幅・不透明度、選択などが勝つこと、模様の優先、凡例の種類）、`test/lineage/core.test.ts`（`citation` の通過と不正の破棄）、`test/themes/citation-function-view.test.tsx`（`citation` のないテーマの線を origin/develop のコードで記録したスナップショットと一致させる、出さない働きを付けても描画が同じ、線の色・模様・読み上げ名・ツールチップ・凡例・根拠パネル）。
+- **残り**: 精度は 1 人の判定・n ≤ 30（`compares` の下限 0.49）。2 人目の読みや標本の追加で段階が変わったら `tiers.ts` の表だけ直す（テストが閾値と段階の一致を確かめる）。

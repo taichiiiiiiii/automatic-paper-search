@@ -57,6 +57,10 @@
   --rel-ablation: oklch(60% 0.13 240);
   --rel-baseline: oklch(60% 0.02 270);
   --rel-contrasts: oklch(58% 0.2 25);
+  /* R2-79: citation functions drawn on plain citations (always with their
+     own line pattern too, never colour alone). */
+  --rel-surveyed: oklch(55% 0.12 205);
+  --rel-compares: oklch(68% 0.1 310);
 
   /* Fonts: the Latin stacks resolve to next/font/local-loaded
      variable-font CSS variables (set on <html> by app/fonts.ts), falling

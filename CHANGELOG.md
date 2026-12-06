@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 家系図の線に「引用の働き」を精度の段階つきで描き分ける（#679、#592、R2-79）
+
+- 辺の `citation.function` を、手で測った精度（R2-78、2026-12-06）の段階表（`packages/core/src/citation-function/tiers.ts`）で描き分ける。精度の高い「概説で紹介」（1.00）は青緑の点々の線、「比較の対象（推定）」（0.67）は薄い紫の長い破線で描き、「手法を発展」（0.95）・「違いを指摘」（0.93）は今の拡張・対比の線のまま名前を出す。精度の低い働き（言及・利用・設定の踏襲・S2 の result）と引用文のないものは、今の灰色の「引用」のまま。
+- 線のツールチップ・根拠パネル・線の読み上げ名に働きの名前を出し、「この図の読み方」にはそのテーマにある働きだけの凡例（色と模様を言う読み上げ名つきの見本）を足した。色だけでなく線の模様でも区別する。
+- 表示だけの変更: 関係・強い関係の数・配置・並び順・検索・CSV/BibTeX の書き出しは変わらない。`citation` のないテーマは今とまったく同じに描く（変更前のコードで記録したスナップショットで確認）。Web の `parseArtifact` は `citation` を閉じた enum で検証して通し、不正なものは捨てる。
+
 ### Fixed — 評価結果の報告の仕方の違い（「evaluation results … differ from those in [9]」）を対比の強い関係にしない（#663、#588 D8:A）
 
 - 「評価結果の数値（results / numbers / accuracy）が引用先で報告されたもの（those reported in / those in [n]）と違う」「結果が報告・評価・測定される仕方が違う」「評価・報告の手順のせいで違う」と述べる文は、手がかり（differ from など）があっても強い関係（contrasts）にせず、対象のない比較にする（強い関係を減らす向きだけ）。State Space Models の BlackMamba ← Mamba の誤りの型。scores / metrics の違い、計算の仕方（computed）の違い、「評価の設定が違う」だけの文は手法の対比として強い関係のまま（7 文をテストで固定）。

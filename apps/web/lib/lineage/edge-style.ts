@@ -8,8 +8,16 @@
  * forward and fades the rest.
  */
 
+import {
+  CITATION_FUNCTION_TIERS,
+  type CitationTier,
+  citationTierOf,
+} from "@paperpilot/core/citation-function/tiers";
+
 export interface EdgeStyleInput {
   relation: string;
+  /** R2-79: display tier of the edge's `citation.function` (absent = `hide`). */
+  citationTier?: CitationTier;
   confidence: number;
   influential: boolean;
   selected: boolean;
@@ -36,7 +44,11 @@ export function edgeLayer(relation: string, onMain: boolean): 0 | 1 | 2 {
 export function edgeStyle(i: EdgeStyleInput): EdgeStyle {
   const plain = i.relation === "baseline_only";
   const base = i.influential ? 3 : Math.max(1, i.confidence * 2);
-  const baseWidth = plain && !i.influential ? 1 : base;
+  // R2-79: a plain citation whose function is shown gets a line wide enough
+  // for its dot/dash pattern to read; it stays on the plain-citation layer.
+  const tier = plain ? (i.citationTier ?? "hide") : "hide";
+  const plainWidth = tier === "show" ? 2 : tier === "hedged" ? 1.5 : 1;
+  const baseWidth = plain && !i.influential ? plainWidth : base;
   if (i.selected) return { width: i.onMain || i.onPath ? 7 : 4, opacity: 1 };
   if (i.onPath) return { width: 6, opacity: 1 };
   if (i.onMain) return { width: 5, opacity: 1 };
@@ -45,8 +57,13 @@ export function edgeStyle(i: EdgeStyleInput): EdgeStyle {
     if (touches) return { width: Math.max(2, baseWidth + 1), opacity: 1 };
     return { width: baseWidth, opacity: plain ? 0.05 : 0.2 };
   }
-  if (i.showMainPath) return { width: baseWidth, opacity: plain ? 0.18 : 0.45 };
-  if (plain) return { width: baseWidth, opacity: i.influential ? 0.55 : 0.28 };
+  if (i.showMainPath) {
+    return { width: baseWidth, opacity: plain ? (tier === "hide" ? 0.18 : 0.3) : 0.45 };
+  }
+  if (plain) {
+    const tierOpacity = tier === "show" ? 0.7 : tier === "hedged" ? 0.5 : 0.28;
+    return { width: baseWidth, opacity: i.influential ? Math.max(0.55, tierOpacity) : tierOpacity };
+  }
   return { width: baseWidth, opacity: 0.9 };
 }
 
@@ -88,4 +105,72 @@ export function edgeAnchors(src: Box, dst: Box, w: number, h: number): EdgeAncho
     y2: dst.y + h / 2,
     notDownward: true,
   };
+}
+
+/**
+ * R2-79 (#592): how a plain citation whose citation FUNCTION is shown is
+ * drawn. Colour is never the only cue: each look also has its own line
+ * pattern. `builds_on` / `contrasts` sit on `extends` / `contrasts` edges and
+ * keep that relation's colour, so they need no look of their own; every
+ * `hide`-tier function stays the plain grey citation.
+ *
+ * Tailwind only ships class names it sees written out in full, so the
+ * stroke classes are literal strings.
+ */
+export type CitationLookKind = "surveyed" | "compares";
+
+export interface CitationLook {
+  kind: CitationLookKind;
+  strokeClass: string;
+  /** SVG `stroke-dasharray` (round caps turn the 0.1 dashes into dots). */
+  dash: string;
+}
+
+export const CITATION_LOOKS: Readonly<Record<CitationLookKind, CitationLook>> = {
+  surveyed: { kind: "surveyed", strokeClass: "stroke-[var(--rel-surveyed)]", dash: "0.1 4" },
+  compares: { kind: "compares", strokeClass: "stroke-[var(--rel-compares)]", dash: "9 5" },
+};
+
+/** The dashed pattern of a citation that runs up or sideways (#461). */
+export const NOT_DOWNWARD_DASH = "5 4";
+
+export function citationLook(relation: string, fn: string | undefined | null): CitationLook | null {
+  if (relation !== "baseline_only") return null;
+  if (fn !== "surveyed" && fn !== "compares") return null;
+  if (citationTierOf(fn) === "hide") return null;
+  return CITATION_LOOKS[fn];
+}
+
+/** The edge's dash pattern: a citation look's pattern wins over the
+ * not-downward dashes (the look is what the legend names). */
+export function edgeDash(look: CitationLook | null, notDownward: boolean): string | undefined {
+  if (look) return look.dash;
+  return notDownward ? NOT_DOWNWARD_DASH : undefined;
+}
+
+/** Legend order of the functions the viewer names. */
+export const CITATION_LEGEND_ORDER = ["surveyed", "builds_on", "contrasts", "compares"] as const;
+export type CitationLegendKind = (typeof CITATION_LEGEND_ORDER)[number];
+
+/**
+ * The named functions present in a theme (one pass over its edges), in
+ * legend order. Only functions whose tier is not `hide` and that sit on a
+ * relation they may sit on are counted.
+ */
+export function citationLegendKinds(
+  edges: readonly { relation: string; citation?: { function: string } }[],
+): CitationLegendKind[] {
+  const seen = new Set<string>();
+  for (const e of edges) {
+    const fn = e.citation?.function;
+    if (fn !== undefined && citationTierOf(fn) !== "hide") seen.add(fn);
+  }
+  return CITATION_LEGEND_ORDER.filter((fn) => seen.has(fn));
+}
+
+/** Measured precision of `fn` for display (e.g. "0.67"), or null. */
+export function citationPrecisionText(fn: string): string | null {
+  if (!Object.hasOwn(CITATION_FUNCTION_TIERS, fn)) return null;
+  const p = CITATION_FUNCTION_TIERS[fn as keyof typeof CITATION_FUNCTION_TIERS].precision;
+  return p === null ? null : p.toFixed(2);
 }
