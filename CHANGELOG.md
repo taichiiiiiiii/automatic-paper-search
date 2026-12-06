@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — Cloudflare だけの構成に移るかの調査（#691、design 55）
+
+- オーナーの図（Astro・Hono・Queues・D1・Vectorize・Workers AI・R2）を、5 分公開・品質・費用・保守・S2 の 429 の観点で 3 案（今のまま＋調整 / 生成だけ Cloudflare Containers のハイブリッド / 全面移行）に分けて比べた。新しい分野の律速は arXiv HTML の 15 s 間隔と S2 の 429（run 47628731415 で生成 450 s のうち大半）で、実行場所を移しても変わらない。Cloudflare で減らせるのは Actions の固定費のうち約 110〜150 s。全面移行は勧めず、まず G1・S2 の相談と、S2 の 429 が送信元で変わるかの小さな実験（手順のみ）を勧める。R2 の PDF 保存と Workers AI の LLM は今の規則とぶつかる。本番・公開データはこの変更では変わらない。
+
 ### Added — 家系図の線に「引用の働き」を精度の段階つきで描き分ける（#679、#592、R2-79）
 
 - 辺の `citation.function` を、R2-78b の層の表（`packages/core/src/citation-function/tiers.ts`、画面の層）で描き分ける。どの面も Web の `citationFunctionDisplay(edge.citation)` ひとつを通す。「概説で紹介」は青緑の点々の線、「比較の対象（推定）」は紫の長い破線で描き、「手法を発展」・「違いを指摘」は今の拡張・対比の線のまま名前を出す。言及・設定の踏襲（書くが描かない）、利用・S2 の result（書かない）、引用文のないものは、今の灰色の「引用」のまま。
