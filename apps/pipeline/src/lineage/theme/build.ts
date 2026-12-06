@@ -66,6 +66,11 @@ import {
 } from "./cachedClassifyProvider.js";
 import { DegradedClassificationError, evidenceClassifiedRate } from "./classificationGate.js";
 import { CrossrefReferenceSource } from "./crossrefReferences.js";
+import {
+  datasetExclusionEnabled,
+  datasetExclusions,
+  intentionalDatasetExclusion,
+} from "./datasetPapers.js";
 import { DblpVenueSource } from "./dblpVenues.js";
 import { dedupNodesByStrongAlias, dropEdgesOfMergedNodes } from "./dedup.js";
 import {
@@ -98,6 +103,7 @@ import {
 } from "./identity.js";
 import type { OutsideReferenceTally } from "./influentialClassics.js";
 import { pruneLowImpactLeaves } from "./lowImpact.js";
+import { publicationTypeOf } from "./node.js";
 import { suspectMergedRecords } from "./nodeIdentityGuard.js";
 import { fetchSubfieldsByIds } from "./openalexFetch.js";
 import type { OpenAlexPrefetcher } from "./openalexPrefetch.js";
@@ -339,6 +345,12 @@ export interface BuildThemeLineageOptions {
    * (`publishGuard.ts`). Omitted = no check (library callers).
    */
   publishGuard?: ((text: string, outPath: string) => string | null) | null;
+  /**
+   * R2-76 (design 41): drop non-focus dataset / benchmark papers
+   * (`datasetPapers.ts`) and their edges before publication. Omitted =
+   * on unless `PAPERPILOT_EXCLUDE_DATASET_PAPERS=off`.
+   */
+  excludeDatasetPapers?: boolean;
 }
 
 /** R2-20: default pairs per citation-context request. */
@@ -494,6 +506,7 @@ export async function buildThemeLineage(
     primarySource = "s2",
     allowIncomplete = false,
     allowEdgeless = true,
+    excludeDatasetPapers = datasetExclusionEnabled(),
     topicScope: topicScopeOptions = {},
     topicEmbedding = true,
     minClassifiedRate = null,
@@ -1257,6 +1270,30 @@ export async function buildThemeLineage(
     );
   }
 
+  // R2-76 (design 41): a method lineage holds no dataset / benchmark
+  // papers (ADE20K, SYNTHIA, COCO-Stuff in Semantic Segmentation). They
+  // take their edges with them; nodes left without edges are pruned below.
+  const datasetExcluded = excludeDatasetPapers
+    ? datasetExclusions(nodes.values(), {
+        focusIds: new Set(seedIds),
+        publicationTypeOf: (n) => publicationTypeOf(n),
+      })
+    : { excluded: [], keptFocus: [] };
+  if (datasetExcluded.excluded.length > 0) {
+    const gone = new Set(datasetExcluded.excluded.map((x) => x.id));
+    for (const id of gone) nodes.delete(id);
+    edges = edges.filter((e) => !gone.has(e.src) && !gone.has(e.dst));
+  }
+  const excludedDatasetIds = new Set(datasetExcluded.excluded.map((x) => x.id));
+  for (const x of datasetExcluded.excluded) {
+    logger.warn(`topic gate: excluded dataset/benchmark paper ${x.id} (${x.reason})`);
+  }
+  for (const x of datasetExcluded.keptFocus) {
+    logger.warn(
+      `topic gate: kept dataset/benchmark-like seed ${x.id} (${x.reason}; seeds are never removed)`,
+    );
+  }
+
   const cleanedEdges = filterEdgesByRationale(edges);
 
   logClassifySummary(
@@ -1428,6 +1465,15 @@ export async function buildThemeLineage(
       ...(versionMerges.length > 0 ? { version_merges: versionMerges } : {}),
       // R2-22: records the identity guard dropped or flagged.
       ...(suspects.length > 0 ? { suspect_records: suspects } : {}),
+      // R2-76: dataset / benchmark papers excluded from the lineage.
+      ...(datasetExcluded.excluded.length > 0
+        ? {
+            excluded_dataset_papers: datasetExcluded.excluded.map((x) => ({
+              id: x.id,
+              reason: x.reason,
+            })),
+          }
+        : {}),
       // R2-31: one-year proceedings dating slips corrected from DBLP / the DOI.
       ...(yearCorrections.length > 0 ? { year_corrections: yearCorrections } : {}),
       // R2-24: built without any LLM (API evidence only).
@@ -1476,6 +1522,16 @@ export async function buildThemeLineage(
       publishedPath: outPath,
       newNodes: orderedNodes,
       newEdges: orderedEdges,
+      // R2-76: published dataset/benchmark papers are gone on purpose:
+      // those the rule flags on the published node itself, and those this
+      // build excluded (meta.excluded_dataset_papers) — the OpenAlex
+      // type=dataset signal is not in the published node, so without the
+      // second test such a node would be counted as lost (exit 4).
+      ...(excludeDatasetPapers
+        ? {
+            isIntentionalExclusion: intentionalDatasetExclusion(excludedDatasetIds),
+          }
+        : {}),
     });
     if (blocked) throw new IncompleteBuildError(blocked);
   }
