@@ -240,6 +240,14 @@ const id = (w: W) => `openalex:W${w.id}`;
 describe("influential classics in buildThemeLineage (R2-77)", () => {
   it("admits FCN and DeepLab, keeps them through the later checks, and links them to each other", async () => {
     const { artifact, logs } = await build(5, true);
+    expect(
+      logs.info.filter((m) => m.startsWith("phase: ")).map((m) => m.replace(/ done.*/, "")),
+    ).toEqual([
+      "phase: ancestors",
+      "phase: descendants",
+      "phase: cross-node",
+      "phase: influential-classics",
+    ]);
     const ids = artifact.nodes.map((n) => n.id).sort();
     // Both classics survive the weak-entry, pre-seed and low-impact checks
     // and the publication gates; the dataset paper with the same support
@@ -305,5 +313,9 @@ describe("influential classics in buildThemeLineage (R2-77)", () => {
     expect(on.raw).toBe(off.raw);
     // ...and makes no extra request.
     expect(on.logs.urls).toEqual(off.logs.urls);
+    // ...and logs no extra time mark (#668).
+    expect(on.logs.info.filter((m) => m.startsWith("phase: "))).toEqual(
+      off.logs.info.filter((m) => m.startsWith("phase: ")),
+    );
   });
 });
