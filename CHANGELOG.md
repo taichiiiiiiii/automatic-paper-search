@@ -12,6 +12,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 線のツールチップ・根拠パネル・線の読み上げ名に働きの名前を出し、「この図の読み方」にはそのテーマにある働きだけの凡例（色と模様を言う読み上げ名つきの見本）を足した。色だけでなく線の模様でも区別する。
 - 表示だけの変更: 関係・強い関係の数・配置・並び順・検索・CSV/BibTeX の書き出しは変わらない。`citation` のないテーマは今とまったく同じに描く（変更前のコードで記録したスナップショットで確認）。Web の `parseArtifact` は `citation` を閉じた enum で検証して通し、不正なものは捨てる。
 
+### Changed — dataset/benchmark 論文を家系図から外す（#671、R2-76）
+
+- 生成の中で、公開の前に、題名・要旨がデータセット・ベンチマークの論文だと言っていて手法の論文ではないノード（OpenAlex の type=dataset、定番のデータセット論文の一覧、「The X Dataset」「Name: A … Benchmark for …」「Name: Benchmarking …」の形の題名、名前のついたデータセットだけを出す要旨）を辺ごと外す。ログは `topic gate: excluded dataset/benchmark paper <id> (<理由>)`、meta に `excluded_dataset_papers`。seed は外さない。`PAPERPILOT_EXCLUDE_DATASET_PAPERS=off` で止める。
+- 公開中の 15 テーマ・741 ノードの再生で外れるのは 4 テーマ 12 本（Semantic Segmentation 5: ADE20K・SYNTHIA・COCO-Stuff・Playing for Data・PASCAL-Context、RAG 4、RLHF 2、NeRF 1）。監査済み 4 テーマは 0 本。強い関係の数・公開の段はどのテーマも変わらない。
+- 不完全ビルドの守り（exit 4）は、意図して外したノード・その辺・それにしかつながっていなかったノードを「失われた」と数えず、理由に内訳を書く（#568 と同じ扱い）。データセット論文の無いビルドの出力はバイト単位で同じ。公開データはこのマージでは変わらない。
+- 手法の論文は外さない（#672 のレビュー）: 題名がデータセットの隣に手法を出すもの（「A Dataset and Method」「A Benchmark and Framework」「Foundation Dataset and Model」「Benchmarking and Improving …」）、節の頭の動名詞がデータセットを目的語にとるもの（「Augmenting … Datasets」「Vectorizing Datasets to …」）、要旨が自分のモデル・枠組み・手法を出すものは残す。要旨だけの判定は切れていない完全な文だけを読む。type=dataset だけで外したノードも exit 4 で失われたと数えない。会議カタログで規則に当たる題名は 1,355 → 1,158 本、無作為 40 本の読みで 40/40 がデータセット・ベンチマークの論文。公開 15 テーマで外れる 12 本は変わらない。
+- 作り直しの後、外れた 12 本のノード id への直リンク（`?paper=<id>` の permalink）は「見つからない」になる（Semantic Segmentation の W2507296351・W2431874326・W2561196672・W2487365028・W2125215748、RAG の W4391376072・W4403560390・W4403753183・W4417097190、RLHF の W3189373776・W4366341216、NeRF の W4390871896）。
+
 ### Fixed — テーマ依頼の進み具合バーと所要時間の目安を実測に合わせる（#665）
 
 - 依頼フォームは公開済みの分野を生成しない（「既に生成済です」と案内する）ので、実際に走る生成はいつも初めての分野。その実測（Semantic Segmentation: 依頼から公開まで約 11 分、論文収集 508 秒・自動検査 92 秒・公開 47 秒）に合わせ、バーの工程ごとの目安を古い値（生成 8 分・自動検査 6 分・公開 4 分）から 生成 6 分・自動検査 1.5 分・公開 1 分・受付と順番待ち 5 秒にした。百分率の範囲と、工程の中では時間で進むが次の工程の先頭には届かず、実際の工程が変わるまで待ち、戻らない作りは同じ。
