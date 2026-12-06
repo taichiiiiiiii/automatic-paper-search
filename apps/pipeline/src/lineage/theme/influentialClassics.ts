@@ -37,6 +37,10 @@
  * classics (FCN -> DeepLab v3 -> v3+) and from a classic to older graph
  * nodes (DeconvNet -> SegNet) exist too. Without an admitted classic none
  * of this runs and the build is byte-identical to one without the pass.
+ * The walk never reads arXiv HTML (#677 review: a short cold run), so a
+ * pair a classic cites keeps its S2 contexts or stays a plain citation.
+ * The bar counts the graph as published: dataset nodes R2-76 removes
+ * later are neither citers nor part of the node count.
  *
  * Conservative by design: candidates are judged on the text OpenAlex
  * returned for the reference (title + abstract). The S2 abstract fallback
@@ -47,54 +51,27 @@
  */
 
 import { codepointCompare } from "@paperpilot/core";
+import { datasetPaperReason } from "./datasetPapers.js";
 import type { ThemePaper } from "./openalexWork.js";
 import { filterOffTopicRefs, isImplementationFoundation } from "./seedFilters.js";
 import { looksLikeDataset } from "./topicScope.js";
 
-/**
- * Canonical dataset papers whose titles carry no dataset word (exact
- * normalized titles), plus title shapes of benchmark challenges. A local
- * stop-gap: R2-76 (#672, `datasetPapers.ts::datasetPaperReason`) has the
- * full rule; once it is on develop {@link isDatasetCandidate} should call
- * it instead of this list (follow-up issue).
- */
-const KNOWN_DATASET_TITLES: ReadonlySet<string> = new Set(
-  [
-    "Microsoft COCO: Common Objects in Context",
-    "COCO-Stuff: Thing and Stuff Classes in Context",
-    "The Pascal Visual Object Classes (VOC) Challenge",
-    "The Pascal Visual Object Classes Challenge: A Retrospective",
-    "ImageNet Large Scale Visual Recognition Challenge",
-    "ImageNet: A large-scale hierarchical image database",
-    "Playing for Data: Ground Truth from Computer Games",
-    "The Role of Context for Object Detection and Semantic Segmentation in the Wild",
-    "Learning Multiple Layers of Features from Tiny Images",
-  ].map(datasetTitleKey),
-);
-
-/** "<…> Visual Recognition Challenge", "The <X> Visual Object Classes … Challenge". */
-const CHALLENGE_TITLE_RE =
-  /\b(?:visual recognition challenge|visual object classes\b.*\bchallenge)\b/i;
-
-function datasetTitleKey(title: string): string {
-  return title
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
-
 /** R2-77: a dataset / benchmark paper never re-enters as a classic:
  * `looksLikeDataset` (dataset words in the title, "we introduce a
- * dataset" in the abstract), an OpenAlex `dataset` record, or a known
- * dataset paper / benchmark challenge title (COCO, PASCAL VOC, ILSVRC). */
+ * dataset" in the abstract; it also catches "Scene Parsing through ADE20K
+ * Dataset", which R2-76 keeps) or R2-76's `datasetPaperReason` (#672:
+ * OpenAlex `dataset` records, known dataset papers whose titles carry no
+ * dataset word such as COCO, PASCAL VOC, ILSVRC, and the dataset title /
+ * abstract shapes). */
 export function isDatasetCandidate(paper: ThemePaper): boolean {
   if (looksLikeDataset(paper)) return true;
-  const type = paper.publicationType ?? (paper as { type?: unknown }).type;
-  if (typeof type === "string" && type.toLowerCase() === "dataset") return true;
-  const title = typeof paper.title === "string" ? paper.title : "";
-  if (title === "") return false;
-  return KNOWN_DATASET_TITLES.has(datasetTitleKey(title)) || CHALLENGE_TITLE_RE.test(title);
+  return (
+    datasetPaperReason({
+      title: paper.title,
+      short_abstract: paper.abstract,
+      publicationType: paper.publicationType ?? (paper as { type?: unknown }).type,
+    }) !== null
+  );
 }
 
 /** Distinct lineage nodes that must cite a classic. */

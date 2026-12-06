@@ -1005,6 +1005,16 @@ export async function buildThemeLineage(
     logger.warn(`cross-node pass added ${crossAdded} edges (in-graph citations not seen by BFS)`);
   }
   if (outsideReferences !== null) {
+    // R2-77 (#677 review): the admission bar counts the graph as it is
+    // published, i.e. without the dataset papers R2-76 removes below.
+    const datasetNodeIds = excludeDatasetPapers
+      ? new Set(
+          datasetExclusions(nodes.values(), {
+            focusIds: new Set(seedIds),
+            publicationTypeOf: (n) => publicationTypeOf(n),
+          }).excluded.map((x) => x.id),
+        )
+      : null;
     const classics = await addInfluentialClassics(nodes, edges, {
       tally: outsideReferences,
       scope: topicScope,
@@ -1019,6 +1029,7 @@ export async function buildThemeLineage(
       apiStats,
       logger,
       tallyFailures: crossStats?.failed ?? 0,
+      datasetNodeIds,
       crossNode: { deps: netDeps, completeness, crossref },
     });
     if (classics.admitted.length > 0) {
@@ -1026,8 +1037,11 @@ export async function buildThemeLineage(
       logger.warn(
         `influential classics: admitted ${classics.admitted.length} paper(s) the citation ceiling kept out, ` +
           `${classics.edgesAdded} edge(s) from citing nodes + ${classics.walkEdges} from the classics' own references ` +
-          `(extra requests: ${w?.uncached ?? 0} reference list(s) of ${w?.lists ?? 0} not cached, ` +
-          `${w?.failed ?? 0} failed, ${w?.pairs ?? 0} pair(s) classified)`,
+          // `uncached` is approximate: a list read ahead or cached by the
+          // first pass in this run still counts as a request here.
+          `(extra requests: ~${w?.uncached ?? 0} reference list(s) of ${w?.lists ?? 0} not cached, ` +
+          `${w?.failed ?? 0} failed, ${w?.pairs ?? 0} pair(s) classified, ` +
+          `${classics.arxivFetches} arXiv HTML page(s) fetched; none for pairs a classic cites)`,
       );
     }
   }

@@ -257,7 +257,7 @@ describe("influential classics in buildThemeLineage (R2-77)", () => {
     expect(has(FCN, DEEPLAB)).toBe(true);
     expect(has(PARENTS[5] as W, DEEPLAB)).toBe(true);
     expect(logs.warn).toContain(
-      "influential classics: admitted 2 paper(s) the citation ceiling kept out, 12 edge(s) from citing nodes + 2 from the classics' own references (extra requests: 2 reference list(s) of 2 not cached, 0 failed, 2 pair(s) classified)",
+      "influential classics: admitted 2 paper(s) the citation ceiling kept out, 12 edge(s) from citing nodes + 2 from the classics' own references (extra requests: ~2 reference list(s) of 2 not cached, 0 failed, 2 pair(s) classified, 0 arXiv HTML page(s) fetched; none for pairs a classic cites)",
     );
   });
 

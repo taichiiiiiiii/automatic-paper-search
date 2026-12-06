@@ -1220,6 +1220,11 @@ export interface AddInfluentialClassicsOptions {
    * not read (`CrossNodeStats.failed`): the counts are then a lower bound
    * and a WARN says so. Admission is unchanged. */
   tallyFailures?: number;
+  /** R2-76 (#672): graph nodes the build's dataset exclusion will remove
+   * (`datasetExclusions`, seeds never included). They count neither as
+   * citers nor toward the node count of the admission bar, i.e. the bar
+   * is applied to the graph as it is published. Omitted = none. */
+  datasetNodeIds?: ReadonlySet<string> | null;
   /** What the classics' own cross-node walk needs (the build's network
    * deps). Absent/null = no walk: only the edges from the citing nodes. */
   crossNode?: {
@@ -1238,6 +1243,25 @@ export interface InfluentialClassicsResult {
   walkEdges: number;
   /** What that walk read; `null` when it did not run. */
   walk: CrossNodeStats | null;
+  /** arXiv HTML pages fetched during the whole pass (network requests;
+   * only the citing-node -> classic pairs can ask, the walk skips it). */
+  arxivFetches: number;
+}
+
+/** R2-77: the tally and node count as the published graph will see them:
+ * citers the dataset exclusion removes are dropped (entries left with no
+ * citer too). The same map when nothing is excluded. */
+export function tallyWithoutCiters(
+  tally: OutsideReferenceTally,
+  drop: ReadonlySet<string> | null | undefined,
+): OutsideReferenceTally {
+  if (drop === null || drop === undefined || drop.size === 0) return tally;
+  const out: OutsideReferenceTally = new Map();
+  for (const [id, { paper, citers }] of tally) {
+    const kept = new Set([...citers].filter((c) => !drop.has(c)));
+    if (kept.size > 0) out.set(id, { paper, citers: kept });
+  }
+  return out;
 }
 
 /**
@@ -1262,6 +1286,7 @@ export async function addInfluentialClassics(
     edgesAdded: 0,
     walkEdges: 0,
     walk: null,
+    arxivFetches: 0,
   };
   const admitted = result.admitted;
   if (!scope.options.gate) return result;
@@ -1270,9 +1295,15 @@ export async function addInfluentialClassics(
       `influential classics: reference counts incomplete: ${options.tallyFailures} graph node(s) whose reference list failed in the cross-node pass are not counted (admission unchanged)`,
     );
   }
+  // R2-77 (#677 review): count on the graph as published, without the
+  // dataset papers the build removes afterwards.
+  const dropped = options.datasetNodeIds ?? null;
+  let nodeCount = nodes.size;
+  if (dropped !== null) for (const id of dropped) if (nodes.has(id)) nodeCount -= 1;
+  const tally = tallyWithoutCiters(options.tally, dropped);
   const nearMiss: ClassicCandidate[] = [];
-  const candidates = selectClassicCandidates(options.tally, {
-    nodeCount: nodes.size,
+  const candidates = selectClassicCandidates(tally, {
+    nodeCount,
     maxSeedCite: options.maxSeedCite,
     minRefs: options.minRefs,
     minShare: options.minShare,
@@ -1281,16 +1312,19 @@ export async function addInfluentialClassics(
     nearMiss,
   });
   if (nearMiss.length > 0) {
-    const need = requiredLineageRefs(nodes.size, options.minRefs, options.minShare);
+    const need = requiredLineageRefs(nodeCount, options.minRefs, options.minShare);
     for (const { paper, citers } of nearMiss) {
       options.logger?.info?.(
-        `influential classics: near-threshold candidate ${paper.paperId} (refs from lineage=${citers.length}, need ${need} of ${nodes.size}) ${JSON.stringify(String(paper.title ?? "").slice(0, 80))}`,
+        `influential classics: near-threshold candidate ${paper.paperId} (refs from lineage=${citers.length}, need ${need} of ${nodeCount}) ${JSON.stringify(String(paper.title ?? "").slice(0, 80))}`,
       );
     }
   }
   if (candidates.length === 0) return result;
   let edgesAdded = 0;
   const counter = llmCounter(provider, options.apiCitations ?? false);
+  const s2 = options.s2Relations ?? null;
+  const html = s2?.arxivHtml ?? null;
+  const fetchesBefore = html?.stats.fetches ?? 0;
   try {
     const titles = new TitleIdentity();
     for (const [id, node] of nodes) titles.register(id, node as unknown as Record<string, unknown>);
@@ -1339,7 +1373,7 @@ export async function addInfluentialClassics(
           citingNode as unknown as Record<string, unknown>,
           counter,
           strictMode,
-          options.s2Relations ?? null,
+          s2,
         );
         if (cls === null) continue;
         edges.push(
@@ -1365,33 +1399,47 @@ export async function addInfluentialClassics(
       const nodeIds = new Set(nodes.keys());
       const walkTitles = new TitleIdentity();
       for (const [id, n] of nodes) walkTitles.register(id, n as unknown as Record<string, unknown>);
-      result.walkEdges = await crossNodeWalk(
-        admitted.map((a) => a.id),
-        {
-          nodes,
-          edges,
-          options: {
-            provider,
-            strictMode,
-            s2Relations: options.s2Relations ?? null,
-            crossref: options.crossNode.crossref ?? null,
-            stats: walk,
+      // #677 review: no arXiv HTML for pairs a classic cites (keeps the
+      // cold run short; such a pair keeps its S2 contexts or stays a plain
+      // citation). Same context otherwise, deferred pairs included.
+      const walkS2: S2RelationContext | null =
+        s2 !== null && html !== null ? { ...s2, arxivHtml: null } : s2;
+      try {
+        result.walkEdges = await crossNodeWalk(
+          admitted.map((a) => a.id),
+          {
+            nodes,
+            edges,
+            options: {
+              provider,
+              strictMode,
+              s2Relations: walkS2,
+              crossref: options.crossNode.crossref ?? null,
+              stats: walk,
+            },
+            counter,
+            deps: options.crossNode.deps,
+            completeness: options.crossNode.completeness ?? null,
+            existing,
+            nodeIds,
+            titles: walkTitles,
+            // The build's cross-node pass anchors every node (no seed /
+            // cohort restriction); the same here.
+            isAnchor: () => true,
           },
-          counter,
-          deps: options.crossNode.deps,
-          completeness: options.crossNode.completeness ?? null,
-          existing,
-          nodeIds,
-          titles: walkTitles,
-          // The build's cross-node pass anchors every node (no seed /
-          // cohort restriction); the same here.
-          isAnchor: () => true,
-        },
-      );
+        );
+      } finally {
+        // `pending` is created lazily on the context: hand a list the copy
+        // created back to the build's context (R2-20 batching).
+        if (s2 !== null && walkS2 !== null && walkS2 !== s2 && walkS2.pending !== s2.pending) {
+          s2.pending = walkS2.pending;
+        }
+      }
       result.walk = walk;
     }
   } finally {
     result.edgesAdded = edgesAdded;
+    result.arxivFetches = (html?.stats.fetches ?? 0) - fetchesBefore;
     if (options.apiStats) {
       options.apiStats.apiCitations += counter.apiCitationEdges;
       options.apiStats.s2Unreachable += counter.s2Unreachable;

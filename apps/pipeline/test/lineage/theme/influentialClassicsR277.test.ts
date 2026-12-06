@@ -16,6 +16,7 @@ import {
   addInfluentialClassics,
   emptyCrossNodeStats,
   type NodeAdmission,
+  tallyWithoutCiters,
 } from "../../../src/lineage/theme/bfs.js";
 import type { ThemeEdge } from "../../../src/lineage/theme/edges.js";
 import type { ClassicCandidate } from "../../../src/lineage/theme/influentialClassics.js";
@@ -32,6 +33,10 @@ import {
   selectClassicCandidates,
 } from "../../../src/lineage/theme/influentialClassics.js";
 import type { ThemePaper } from "../../../src/lineage/theme/openalexWork.js";
+import {
+  newS2RelationStats,
+  type S2RelationContext,
+} from "../../../src/lineage/theme/s2Relations.js";
 import { type TopicEmbedder, TopicRelevance } from "../../../src/lineage/theme/topicEmbedding.js";
 import { TopicScope } from "../../../src/lineage/theme/topicScope.js";
 
@@ -295,7 +300,13 @@ describe("addInfluentialClassics (R2-77)", () => {
     cite(tally, RESNET, 1);
     cite(tally, DATASET, 20);
     const res = await addInfluentialClassics(nodes, edges, opts({ tally }));
-    expect(res).toEqual({ admitted: [], edgesAdded: 0, walkEdges: 0, walk: null });
+    expect(res).toEqual({
+      admitted: [],
+      edgesAdded: 0,
+      walkEdges: 0,
+      walk: null,
+      arxivFetches: 0,
+    });
     expect(nodes.size).toBe(34);
     expect(edges).toEqual([]);
   });
@@ -449,5 +460,121 @@ describe("addCrossNodeEdges outside-reference tally (R2-77)", () => {
     const plain: ThemeEdge[] = [];
     await addCrossNodeEdges(nodes, plain, { provider: null, strictMode: "off" }, deps);
     expect(plain).toEqual(withStats);
+  });
+});
+
+describe("#677 review: R2-76 dataset rule, arXiv HTML in the classics' walk, tally after exclusion", () => {
+  it("isDatasetCandidate covers every title of the former local list through datasetPaperReason", () => {
+    for (const title of [
+      "Microsoft COCO: Common Objects in Context",
+      "COCO-Stuff: Thing and Stuff Classes in Context",
+      "The Pascal Visual Object Classes (VOC) Challenge",
+      "The Pascal Visual Object Classes Challenge: A Retrospective",
+      "ImageNet Large Scale Visual Recognition Challenge",
+      "ImageNet: A large-scale hierarchical image database",
+      "Playing for Data: Ground Truth from Computer Games",
+      "The Role of Context for Object Detection and Semantic Segmentation in the Wild",
+      "Learning Multiple Layers of Features from Tiny Images",
+      // Caught by looksLikeDataset only (R2-76 keeps it): why both are asked.
+      "Scene Parsing through ADE20K Dataset",
+    ]) {
+      expect(isDatasetCandidate(paper("d", title, 50_000, 2014, "")), title).toBe(true);
+    }
+    for (const title of [
+      "Fully Convolutional Networks for Semantic Segmentation",
+      "Rethinking Atrous Convolution for Semantic Image Segmentation",
+      "ImageNet Classification with Deep Convolutional Neural Networks",
+    ]) {
+      expect(isDatasetCandidate(paper("m", title, 50_000, 2015)), title).toBe(false);
+    }
+  });
+
+  it("asks arXiv HTML for the citing-node pairs but not for pairs a classic cites", async () => {
+    const asked: string[] = [];
+    const stats = { fetches: 0 } as { fetches: number };
+    const html = {
+      stats,
+      contexts: async (arxiv: string) => {
+        asked.push(arxiv);
+        stats.fetches += 1;
+        return { kind: "none", reason: "no-html" } as const;
+      },
+    };
+    const s2 = {
+      source: {
+        lookup: async () => ({
+          kind: "pair",
+          signals: { found: true, intents: [], contexts: [], isInfluential: false },
+        }),
+        arxivIdOf: async (p: { paperId?: unknown; id?: unknown }) =>
+          `arxiv-${String(p.paperId ?? p.id)}`,
+      },
+      provider: null,
+      stats: newS2RelationStats(),
+      arxivHtml: html,
+    } as unknown as S2RelationContext;
+    const nodes = lineage();
+    const edges: ThemeEdge[] = [];
+    const tally: OutsideReferenceTally = new Map();
+    const deeplab = paper(
+      "deeplab",
+      "DeepLab: Semantic Segmentation with Atrous Convolution",
+      25_000,
+      2017,
+    );
+    cite(tally, FCN, 9);
+    cite(tally, deeplab, 10);
+    const res = await addInfluentialClassics(
+      nodes,
+      edges,
+      opts({
+        tally,
+        s2Relations: s2,
+        crossNode: {
+          deps: {
+            fetchImpl: async () => {
+              throw new Error("no OpenAlex request expected");
+            },
+            sleep: async () => {},
+          } as never,
+        },
+      }),
+    );
+    expect(res.admitted.map((a) => a.id)).toEqual(["deeplab", "fcn"]);
+    // The walk ran and classified the classic -> classic pair...
+    expect(edges.some((e) => e.src === "fcn" && e.dst === "deeplab")).toBe(true);
+    // ...without arXiv HTML: only the 19 citing-node -> classic pairs asked.
+    expect(asked).toHaveLength(19);
+    expect(asked.filter((a) => !/^arxiv-n\d\d$/.test(a))).toEqual([]);
+    expect(res.arxivFetches).toBe(19);
+    // The build's context keeps its source.
+    expect(s2.arxivHtml).toBe(html);
+  });
+
+  it("applies the bar to the graph without the dataset papers the build removes", async () => {
+    const tally: OutsideReferenceTally = new Map();
+    cite(tally, FCN, 9); // 9 of 34 passes
+    const on = await addInfluentialClassics(lineage(), [], opts({ tally }));
+    expect(on.admitted.map((a) => a.id)).toEqual(["fcn"]);
+    // n00 is a dataset paper: 8 citers of 33 nodes (0.24) no longer pass.
+    const info: string[] = [];
+    const nodes = lineage();
+    const off = await addInfluentialClassics(
+      nodes,
+      [],
+      opts({
+        tally,
+        datasetNodeIds: new Set(["n00"]),
+        logger: { warn: () => {}, info: (m) => info.push(m) },
+      }),
+    );
+    expect(off.admitted).toEqual([]);
+    expect(info).toEqual([
+      'influential classics: near-threshold candidate fcn (refs from lineage=8, need 9 of 33) "Fully Convolutional Networks for Semantic Segmentation"',
+    ]);
+    // The tally itself is untouched; an empty exclusion is the same map.
+    expect(tally.get("fcn")?.citers.size).toBe(9);
+    expect(tallyWithoutCiters(tally, new Set())).toBe(tally);
+    expect(tallyWithoutCiters(tally, null)).toBe(tally);
   });
 });
