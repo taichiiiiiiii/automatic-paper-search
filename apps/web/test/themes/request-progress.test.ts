@@ -194,13 +194,13 @@ describe("real progress (#457)", () => {
     expect(progressPercentAt("unknown", 5)).toBe(0);
   });
 
-  it("uses the re-measured typical durations (#665)", async () => {
+  it("uses the re-measured typical durations of a new field (#665)", async () => {
     const { typicalStepMs } = await import("../../lib/themes-request");
     expect(typicalStepMs("dispatch")).toBe(5_000);
     expect(typicalStepMs("queue")).toBe(5_000);
-    expect(typicalStepMs("generate")).toBe(3 * 60_000);
-    expect(typicalStepMs("commit")).toBe(2 * 60_000);
-    expect(typicalStepMs("publish")).toBe(90_000);
+    expect(typicalStepMs("generate")).toBe(6 * 60_000);
+    expect(typicalStepMs("commit")).toBe(90_000);
+    expect(typicalStepMs("publish")).toBe(60_000);
     expect(typicalStepMs("zzz")).toBeNull();
   });
 
@@ -220,22 +220,26 @@ describe("real progress (#457)", () => {
     expect(progressPercentAt("generate", -5_000)).toBe(progressPercentAt("generate", 0));
   });
 
-  it("moves visibly within the measured times instead of stalling or jumping (#665)", async () => {
+  it("moves visibly through a measured new-field run instead of stalling or jumping (#665)", async () => {
     const { progressPercentAt } = await import("../../lib/themes-request");
-    // generate (8-60 %): a warm 70-150 s run covers a real share of the step
-    // but has not reached the end; a cold new field (5-6 min) is near the end.
-    const g70 = progressPercentAt("generate", 70_000);
-    const g150 = progressPercentAt("generate", 150_000);
-    expect(g70).toBeGreaterThan(20);
-    expect(g150).toBeLessThan(59.5);
-    expect(g150 - g70).toBeGreaterThan(10);
-    expect(progressPercentAt("generate", 6 * 60_000)).toBeGreaterThan(50);
-    // automatic checks (60-82 %): 75-110 s
-    expect(progressPercentAt("commit", 75_000)).toBeGreaterThan(68);
-    expect(progressPercentAt("commit", 110_000)).toBeLessThan(81.5);
-    // publish (82-98 %): 50-65 s
-    expect(progressPercentAt("publish", 50_000)).toBeGreaterThan(87);
-    expect(progressPercentAt("publish", 65_000)).toBeLessThan(97.5);
+    // Semantic Segmentation (run 47628731415): generate 508 s, checks 92 s,
+    // publish 47 s. generate (8-60 %) keeps moving for minutes and is near,
+    // but not at, the step end when the real stage changes.
+    const g60 = progressPercentAt("generate", 60_000);
+    const g240 = progressPercentAt("generate", 240_000);
+    const g508 = progressPercentAt("generate", 508_000);
+    expect(g60).toBeGreaterThan(12);
+    expect(g240 - g60).toBeGreaterThan(10);
+    expect(g508).toBeGreaterThan(40);
+    expect(g508).toBeLessThan(59.5);
+    // a warm re-run (generate ~70-150 s) still shows real movement
+    expect(progressPercentAt("generate", 150_000)).toBeGreaterThan(20);
+    // automatic checks (60-82 %): 92 s
+    expect(progressPercentAt("commit", 92_000)).toBeGreaterThan(70);
+    expect(progressPercentAt("commit", 92_000)).toBeLessThan(81.5);
+    // publish (82-98 %): 47 s
+    expect(progressPercentAt("publish", 47_000)).toBeGreaterThan(88);
+    expect(progressPercentAt("publish", 47_000)).toBeLessThan(97.5);
     // queue/dispatch take ~5 s: done well before the next step starts
     expect(progressPercentAt("queue", 5_000)).toBeGreaterThan(6);
   });

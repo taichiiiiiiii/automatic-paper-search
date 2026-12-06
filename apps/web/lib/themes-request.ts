@@ -50,7 +50,7 @@ export const PROGRESS_STEP_LABELS: Record<ProgressStep, string> = {
 /** Words that must never appear in user-facing progress/failure copy
  * (internal stack names; the Python pipeline no longer exists). */
 export const INTERNAL_TERMS_RE =
-  /develop|commit|Groq|GitHub Actions|Actions|build_theme_lineage|\.py\b|workflow|ワークフロー/i;
+  /develop|commit|promote|\bPUB\b|Groq|GitHub Actions|Actions|build_theme_lineage|\.py\b|workflow|ワークフロー/i;
 
 // 5 s feels responsive while staying well under the GH API rate limit
 // even with several concurrent users.
@@ -63,7 +63,7 @@ export const POLL_TIMEOUT_MS = POLL_TIMEOUT_MINUTES * 60 * 1_000;
 
 /** Copy shared by the request form (hint, success, timeout). */
 export const THEME_REQUEST_HINT =
-  "英語で 2〜80 文字（英数字・スペース・ハイフン「-」・アンダースコア「_」）。手法名・モデル名など具体的な語が向いています（例: Mamba）。広い語（例: State Space Models）は別分野の論文が混ざることがあります。完了までは多くの場合 3〜6 分です（初めての分野は 10 分ほど、取得先が混み合うと最大 40 分ほどかかることがあります）。";
+  "英語で 2〜80 文字（英数字・スペース・ハイフン「-」・アンダースコア「_」）。手法名・モデル名など具体的な語が向いています（例: Mamba）。広い語（例: State Space Models）は別分野の論文が混ざることがあります。完了までは多くの場合 8〜12 分です（公開済みの分野はすぐ表示し、ここで生成するのはまだ公開されていない分野だけです。取得先が混み合うと最大 40 分ほどかかることがあります）。";
 /** Shown next to the request form (R2-27, design 51 D2): the theme text is
  * passed to the generation job of a public repository and the result is
  * committed there, so anyone can read it. */
@@ -74,9 +74,17 @@ export const THEME_INPUT_INVALID_MESSAGE =
 export const THEME_INPUT_JAPANESE_MESSAGE =
   "テーマ名は英語で入力してください（例: 「視覚トランスフォーマー」ではなく Vision Transformer）。";
 export const THEME_QUEUED_MESSAGE =
-  "🚀 受け付けました。多くの場合 3〜6 分で「未監査（自動生成）」として公開され、進み具合をこの画面に表示します。論文が少ない分野は、公開後に拡張版へ自動で入れ替わります。";
-/** Elapsed-time hint next to the progress bar (measured, #665). */
-export const PROGRESS_ETA_TEXT = "目安: 多くの場合 3〜6 分";
+  "🚀 受け付けました。多くの場合 8〜12 分で「未監査（自動生成）」として公開され、進み具合をこの画面に表示します。論文が少ない分野は、公開後に拡張版へ自動で入れ替わります。";
+/** Elapsed-time hint next to the progress bar (measured, #665). The Worker
+ * answers "exists" for an already-published slug, so every generation the
+ * form starts is a field that is not public yet: a cold run (arXiv 15 s
+ * spacing), measured at 11 min for Semantic Segmentation. */
+export const PROGRESS_ETA_TEXT = "目安: 多くの場合 8〜12 分（初めての分野の場合）";
+/** After this much elapsed time the panel says, once, that the run is slower
+ * than usual (#665: a new field measured 11 min end to end). */
+export const PROGRESS_SLOW_AFTER_MS = 13 * 60_000;
+export const PROGRESS_SLOW_TEXT =
+  "通常より時間がかかっています（混み合っている場合は最大 40 分ほど）。";
 /** What the 「自動検査」 step really is (#665): the mechanical pre-publication
  * checks; for data-only updates the slower checks run after publication. */
 export const PROGRESS_CHECK_NOTE =
@@ -131,20 +139,22 @@ export function stepForStage(stage: unknown): ProgressStep | null {
   }
 }
 
-// Measured durations (design 41 R2-59, re-measured in #665 on the data-only
-// path): queue/dispatch ~5 s, generate 70-150 s warm (a cold new field ~5-6
-// min: arXiv 15 s spacing), automatic checks (promote) 75-110 s, publish
-// ~50-65 s. Each value is the step's typical time; inside a step the bar moves
-// with the time spent in it but never reaches the next step's start (it waits
-// for the real stage change instead of pretending), so a slower run (cold
-// field, full-check path after code changes ~8-10 min) just waits at the step
-// end. The percent ranges are unchanged.
+// Measured durations (design 41 R2-59, re-measured in #665). The form only
+// starts generations for fields that are not published yet (the Worker
+// answers "exists" otherwise), so the typical values follow a brand-new
+// field: Semantic Segmentation took 657 s from request to live (generate
+// 508 s, dominated by the arXiv 15 s spacing; automatic checks 92 s; publish
+// 47 s; dispatch/queue ~5 s). Re-runs with warm caches take 3.4-4.2 min and
+// simply move faster. Each value is the step's typical time; inside a step
+// the bar moves with the time spent in it but never reaches the next step's
+// start (it waits for the real stage change instead of pretending), so a
+// slower run just waits at the step end. The percent ranges are unchanged.
 const STEP_SPAN: Record<ProgressStep, { from: number; to: number; typicalMs: number }> = {
   dispatch: { from: 0, to: 3, typicalMs: 5_000 },
   queue: { from: 3, to: 8, typicalMs: 5_000 },
-  generate: { from: 8, to: 60, typicalMs: 3 * 60_000 },
-  commit: { from: 60, to: 82, typicalMs: 2 * 60_000 },
-  publish: { from: 82, to: 98, typicalMs: 90_000 },
+  generate: { from: 8, to: 60, typicalMs: 6 * 60_000 },
+  commit: { from: 60, to: 82, typicalMs: 90_000 },
+  publish: { from: 82, to: 98, typicalMs: 60_000 },
   ready: { from: 100, to: 100, typicalMs: 1 },
 };
 

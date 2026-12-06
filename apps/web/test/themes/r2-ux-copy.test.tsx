@@ -17,6 +17,8 @@ import {
   POLL_TIMEOUT_MS,
   PROGRESS_CHECK_NOTE,
   PROGRESS_ETA_TEXT,
+  PROGRESS_SLOW_AFTER_MS,
+  PROGRESS_SLOW_TEXT,
   PROGRESS_STEP_LABELS,
   QUALITY_FAILED_FAILURE,
   THEME_INPUT_JAPANESE_MESSAGE,
@@ -118,12 +120,16 @@ describe("theme request copy (R2 UX P2-10)", () => {
       THEME_REQUEST_HINT,
       PROGRESS_ETA_TEXT,
       PROGRESS_CHECK_NOTE,
+      PROGRESS_SLOW_TEXT,
     ];
     for (const conclusion of ["failure", "cancelled", "timed_out"]) {
       const f = failureFromRun({ status: "completed", conclusion, html_url: "" });
       texts.push(f?.title ?? "", f?.message ?? "");
     }
     for (const t of texts) expect(t, t).not.toMatch(INTERNAL_TERMS_RE);
+    // #665: the pipeline's own step names are internal too
+    expect("promote").toMatch(INTERNAL_TERMS_RE);
+    expect("PUB").toMatch(INTERNAL_TERMS_RE);
     expect(QUALITY_FAILED_FAILURE.title).toContain("自動検査");
     expect(QUALITY_FAILED_FAILURE.title).not.toContain("品質監査");
   });
@@ -135,13 +141,19 @@ describe("theme request copy (R2 UX P2-10)", () => {
     expect(THEME_REQUEST_HINT).toContain("_");
     expect(THEME_REQUEST_HINT).toContain("英語");
     expect(THEME_REQUEST_HINT).toContain("40 分");
-    // #665: measured typical total, worded without over-promising
-    expect(THEME_REQUEST_HINT).toContain("多くの場合 3〜6 分");
-    expect(THEME_QUEUED_MESSAGE).toContain("多くの場合 3〜6 分");
-    expect(PROGRESS_ETA_TEXT).toContain("3〜6 分");
+    // #665: the form only generates fields that are not published yet (the
+    // Worker answers "exists" otherwise), so the estimate is the measured
+    // brand-new-field time (11 min), not the warm re-run time.
+    expect(PROGRESS_ETA_TEXT).toBe("目安: 多くの場合 8〜12 分（初めての分野の場合）");
+    expect(THEME_REQUEST_HINT).toContain("多くの場合 8〜12 分");
+    expect(THEME_QUEUED_MESSAGE).toContain("多くの場合 8〜12 分");
     for (const t of [THEME_REQUEST_HINT, THEME_QUEUED_MESSAGE, PROGRESS_ETA_TEXT]) {
       expect(t).not.toContain("15〜25");
+      expect(t).not.toContain("3〜6");
     }
+    expect(PROGRESS_SLOW_AFTER_MS).toBe(13 * 60_000);
+    expect(PROGRESS_SLOW_TEXT).toContain("通常より時間がかかっています");
+    expect(PROGRESS_SLOW_TEXT).toContain("最大 40 分");
     expect(PROGRESS_CHECK_NOTE).toContain("形式・識別子・関係の根拠・公開の関門");
     expect(PROGRESS_CHECK_NOTE).toContain("公開後");
     expect(POLL_TIMEOUT_MS).toBe(50 * 60 * 1000);
