@@ -25,6 +25,7 @@
  */
 
 import { abstractContradictsTitle } from "@paperpilot/core/abstract-sanity";
+import { type CitationDetail, citationDetailProblem } from "@paperpilot/core/citation-function";
 
 export const ARTIFACT_VERSION = "lineage-artifact-v1" as const;
 export const QUALITY_VERSION = "lineage-quality-v1" as const;
@@ -110,6 +111,10 @@ export interface LineageEdge {
   /** #444: Semantic Scholar judged this plain citation influential and about
    * the citing paper's methodology (display only). */
   s2_signal?: "influential_methodology";
+  /** R2-74/R2-79 (#592): what the citing paper does with the cited one
+   * (display only; validated against the closed enum in
+   * `@paperpilot/core/citation-function`, an invalid object is dropped). */
+  citation?: CitationDetail;
   provenance: Provenance;
 }
 
@@ -472,6 +477,12 @@ export function parseArtifact(
       // strong edge must not change how that edge is drawn.
       ...(edge.s2_signal === "influential_methodology" && relation === "baseline_only"
         ? { s2_signal: "influential_methodology" as const }
+        : {}),
+      // R2-79: the optional citation detail passes through when it is valid
+      // for this edge's relation (schema `citationDetail`); a malformed one is
+      // dropped rather than rejecting the file, since it is display only.
+      ...(edge.citation !== undefined && citationDetailProblem(edge.citation, relation) === null
+        ? { citation: edge.citation as CitationDetail }
         : {}),
       provenance: edge.provenance as Provenance,
     });

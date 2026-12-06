@@ -1029,6 +1029,112 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 
 R2-74 の補足（#593 のレビュー）: 重複した辺（同じ src・dst・関係）から 1 本を選ぶ比較は、`citation` を除いた JSON で行う（`pickEdgeWinner`）。`citation` のキーは `conf` より前に並ぶので、そのままだと印の付いた辺が勝ち、公開される confidence・rationale・provenance が変わってしまう。ファイルの増え方は、Prompt Tuning（69 ノード・479 辺）で生が +101 KB、gzip で +12.5 KB（元は gzip 84 KB、約 +15%）。ほとんどが `quote_sha256` で、圧縮できない。
 
+
+### R2-77（#674）分野に影響の大きい論文の取りこぼしを防ぐ
+
+**きっかけ**（オーナー依頼 2026-12-06、品質）: 依頼生成の Semantic Segmentation（run 47628731415、34 本・138 辺、2014〜2023 年）に、FCN・DeepLab 系・PSPNet・SegNet・U-Net が無い。
+
+**調べ方**: 公開中の 34 本の OpenAlex `referenced_works` を数え、系譜外の論文を「系譜の何本から参照されているか」で並べた。種 5 本の参照リスト（本番と同じ `fetchRelatedViaOpenalex`、参照は上位 32 本）と引用リスト（上位 16 本）からトピックゲートの母集団を作り直し（156 本。本番は S2 の要旨補完込みで 176 本）、本番の埋め込み（bge-small）で z を出した。生成ログ（`seeds: final`、`topic gate: … dropped …`、`kept 99 off-topic candidate(s) out`、`support admission off`）と突き合わせた。
+
+**原因の表**（引用数は 2026-12-06 の OpenAlex、参照数は公開中の 34 本のうち何本が参照しているか）
+
+| 論文 | 引用数 | 年 | 系譜に | 参照数 | 理由 |
+|---|---:|---:|:-:|---:|---|
+| FCN（Fully Convolutional Networks for Semantic Segmentation） | 45,265 | 2015 | 無 | 28 | 引用数の上限（種の最大 3,797 × 2 = 7,594）で落ちた。CCNet・Segmenter・Understanding Conv・FDA の参照上位にある。ゲートは通る（題名一致、z 1.57） |
+| DeepLab v2（DeepLab: … Atrous Convolution, and Fully Connected CRFs） | 25,569 | 2017 | 無 | 24 | 上限。ゲートは通る（埋め込み、z 1.63） |
+| Dilated Convolutions（Multi-Scale Context Aggregation…） | 10,891 | 2015 | 無 | 17 | 上限。ゲートは通る（要旨一致） |
+| DeepLab v1（Semantic Image Segmentation with Deep Convolutional Nets and Fully Connected CRFs） | 5,450 | 2014 | 無 | 16 | 一度入ったが R2-35 の「種より古い埋め込みだけの論文」で落ちた（z 1.73、引用文の手がかりなし） |
+| SegNet | 21,974 | 2017 | 無 | 12 | 上限。ゲートは通る（埋め込み、z 1.26） |
+| DeepLab v3+（Encoder-Decoder with Atrous Separable Convolution…） | 24,787 | 2018 | 無 | 12 | 上限。ゲートは通る（埋め込み、z 1.28） |
+| DeepLab v3（Rethinking Atrous Convolution…） | 13,507 | 2017 | 無 | 11 | 上限（LSeg・CCNet の参照）。ゲートは通る（埋め込み、z 1.24） |
+| DPN（Semantic Image Segmentation via Deep Parsing Network） | 729 | 2015 | 無 | 12 | R2-35 の「種より古い埋め込みだけ」で落ちた（z 1.55） |
+| PSPNet（Pyramid Scene Parsing Network） | 18,380 | 2017 | 無 | 20 | 上限。上限がなくてもゲートで落ちる（「scene parsing」と書き「semantic segmentation」の語が無い、z 0.03） |
+| U-Net | 118,871 | 2015 | 無 | 13 | 上限。上限がなくてもゲートで落ちる（OpenAlex に要旨なし、題名は biomedical image segmentation、z 0.67〜0.79） |
+| DANet（Dual Attention Network for Scene Segmentation） | 8,253 | 2019 | 無 | 10 | 上限。ゲートでも落ちる（z 0.63） |
+| OCRNet（Object-Contextual Representations…） | 1,622 | 2020 | 無 | 10 | 種の候補（速度順 5 位）だが種に選ばれず、LSeg の参照（上限より下）では親 8 本の幅に入らなかったと推定（幅の切り捨てはログに出ない） |
+| SegFormer | 12,291 | 2021 | 無 | 4 | 子孫の側（CCNet を引用）で上限に当たった。系譜からの参照は 4 本だけ |
+| Mask2Former | 6,331 | 2022 | 無 | 0 | 子孫の側のゲート（題名が「universal image segmentation」で主題でない、z 0.69） |
+| HRNet（Deep High-Resolution Representation Learning for Visual Recognition） | 6,177 | 2020 | 無 | 5 | 子孫の側のゲート（z 0.03） |
+| MaskFormer、SETR、RefineNet、CRF-as-RNN、DeconvNet | — | — | 有 | — | — |
+| Cityscapes | 15,785 | 2016 | 無 | 21 | データセット論文（別の PR で除外する方針、ここでは触らない） |
+| ResNet / VGG / MS COCO / ImageNet | 6〜29 万 | — | 無 | 19〜20 | 上限で落ち、上限がなくてもゲートで落ちる（z −1.6〜0.25）。上限が止めたい汎用の論文 |
+
+`--since-year 2018`（クイック生成）は種の検索にだけ効く。古典は種の候補には出ない（検索の 25 件はすべて 2018 年以降）が、種の参照として BFS は見つけている。取りこぼしの主因は **引用数の上限**（#209、`seedFilters.ts::filterOffTopicRefs`）で、#557 と同じ型（種より引用の多い中心の論文が落ちる）。上限で落ちたことはログに出ないので、ログだけでは見えなかった。
+
+**直し方（実装）**: 上限で落ちた論文のうち、系譜そのものが「この分野の古典」と示しているものだけを戻す。交差パス（各ノードの参照リストを読む既存の処理）で系譜外の参照を数え（観測だけで、辺は今まで通り）、その後で次をすべて満たす論文を足す（`theme/influentialClassics.ts`、`bfs.ts::addInfluentialClassics`）。
+
+- 上限が落とした論文である（引用数 > 種の最大 × 2、#557 の免除に当たらない、実装基盤の除外リストに無い）
+- 系譜の 5 本以上が参照し、それが系譜の 25% 以上
+- データセット・ベンチマークの論文でない（`looksLikeDataset`）
+- 系譜のノードの別レコードでない（同じ題名は 1 本にまとめる）
+- 今のトピックゲートが、ほかの候補と同じ規則で通す（`TopicScope.admits(p, 0, z)`、z は BFS と同じ母集団の平均・分散）
+
+足した論文には、参照している系譜の各ノードから辺を張る（関係はほかの組と同じ判定）。その後の弱い入口・種より古い埋め込みだけ・影響の小さい葉の検査と公開の判定は、ほかのノードと同じにかかる。ログは `topic gate: admitted influential classic <id> (refs from lineage=N)`、ゲートで落ちた候補は `… kept out by the gate …`。`PAPERPILOT_INFLUENTIAL_CLASSICS=off` で止まる。CLI は既定で有効、ライブラリから呼ぶときは既定で無効。
+
+**再生（公開中の 15 テーマ、オフライン）**: 公開中のノードの参照リストと作り直した母集団で、本番の `addInfluentialClassics` を動かした。
+
+| テーマ | ノード | 上限 | 足される論文 |
+|---|---:|---:|---|
+| semantic-segmentation | 34 | 7,594 | 6 本: FCN（参照 28）、DeepLab v2（24）、Dilated Convolutions（17）、SegNet（12）、DeepLab v3+（12）、DeepLab v3（11） |
+| 監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer） | 14〜34 | 1.3 万〜14.6 万 | 0 本 |
+| ほかの 10 テーマ | 41〜83 | 868〜8.2 万 | 0 本 |
+
+監査済み 4 テーマで上限を越える参照は、ResNet・Adam・GPT-3・BERT・LSTM・Attention Is All You Need など（参照 4〜15 本）で、すべてゲートで落ちる（MoE の「Distilling the Knowledge in a Neural Network」は参照 4 本・19% で基準の手前、余裕は 2 本）。足される 6 本はすべて意味分割の中心の手法で、話題外は 0（6/6）。ゲートのしきい値・規則は変えていないので、設計 42 の判定の精度（金データの数字）は変わらない。
+
+**選ばなかった案**:
+
+| 案 | 再生の結果 | 選ばなかった理由 |
+|---|---|---|
+| (a) 上限に関係なく、系譜からの参照が多くゲートを通る論文を足す（5 本以上・25% 以上） | SS 11 本（OCRNet・OCNet・BoxSup、R2-35 で落ちる DeepLab v1・DPN を含む）、ほかに contrastive 2・diffusion 1・RLHF 1・RAG 2、**監査済み** GNN 4・MoE 1・ViT 3 | 監査済みテーマが変わる（再監査が要る）。中身は良い（CPC、Spectral Networks、Adaptive Mixtures of Local Experts、REPLUG など）ので、再監査とあわせてオーナーの判断に回す |
+| (b) の割合の下限を 0.20 にする | SS 7 本（R-CNN が加わる） | R-CNN は物体検出が主題 |
+| (b) の割合の下限なし（5 本以上だけ） | SS 9 本（R-CNN・Swin・FCN の雑誌版）、RLHF に DQN（65 本中 6 本） | 汎用・別分野の論文が入る |
+| (c) 分野内で最も引用の多い論文を種に入れる | — | 種が変わるとすべてのテーマの BFS が変わる。古典は今の種からすでに見つかっていて、落としているのは上限なので、上限の側で直すほうが範囲が狭い |
+
+**残る取りこぼし**（この変更では直らない。直すならそれぞれ別の判断）: PSPNet・DANet（「scene parsing / scene segmentation」と書く。テーマの別名に足せば通るが、種の検索と埋め込みの問い合わせ文が変わる）、U-Net（OpenAlex に要旨が無く医用画像の題名）、DeepLab v1・DPN（R2-35 の「種より古い埋め込みだけ」。R2-35 は LoRA で別分野の古典を止めるために入れた規則なので緩めていない）、OCRNet（幅の切り捨て、案 (a) で入る）、SegFormer（子孫の側の上限、系譜からの参照 4 本）、Mask2Former・HRNet（子孫の側のゲート）。
+
+**公開データ**: 作り直していない。Semantic Segmentation は次の作り直しから 6 本が入る（監査済みではないので公開の止め方は変わらない）。監査済み 4 テーマは再生で追加 0 本。作り直しで万一足されても、監査の入力が変わるので publish guard が置き換えを拒む。
+
+**#677 のレビューを受けた追補**（Opus レビュー PASSED、指摘 6 点）:
+
+1. **古典どうしの辺**: 最初の実装は「系譜のノード → 古典」の辺だけを張り、古典どうし（FCN → DeepLab v3・v3+、v3 → v3+）と、古典が引用する古い系譜ノード（DeconvNet → SegNet など）への辺が無かった。家系図の中心のつながりなので、古典を足した後に、足した古典を引用側として交差パスをもう一度だけ回す（`bfs.ts::addInfluentialClassics` の `crossNode`、既存の `crossNodeWalk` をそのまま使う。順は足した順で決定的）。古典が 1 本も入らないときは何もしない（成果物はパスを切ったときとバイト単位で同じ、`influentialClassicsBuildR277.test.ts` で固定）。追加の通信はログ `influential classics: admitted N paper(s) …, A edge(s) from citing nodes + B from the classics' own references (extra requests: U reference list(s) of L not cached, F failed, P pair(s) classified)` に出る。Semantic Segmentation では参照リスト 6 本（OpenAlex 6〜12 リクエスト）と、組 43 件の判定（S2 が有効なら S2 の照会）。
+2. **データセット論文**: 題名にデータセットの語が無い定番のデータセット論文（Microsoft COCO、PASCAL VOC Challenge、ImageNet Large Scale Visual Recognition Challenge、ImageNet database、COCO-Stuff、Playing for Data、PASCAL-Context、CIFAR）と OpenAlex の `type = dataset` を、`influentialClassics.ts::isDatasetCandidate` で `looksLikeDataset` に加えて外す。R2-76（#672、`datasetPapers.ts::datasetPaperReason`）が develop に入ったら、この関数はそれを呼ぶように替える（別 Issue）。今回の再生ではこの追加で結果は変わらない（COCO・ImageNet はゲートでも落ちる）。
+3. **大きさ**: 下の表。辺は「参照だけ」（baseline_only）がほとんどになるが、削らない。理由: 公開中の Semantic Segmentation はもともと 138 辺のうち 137 辺が baseline_only で、古典の辺だけ削る根拠がない。古典を残しているのはこの辺そのもの（弱い入口の検査の裏付け、影響の小さい葉の検査の「系譜から引用されている」）なので、「古典 1 本あたり N 本を超えたら baseline だけの辺を落とす」とすると、古典が辺なしになって刈られる。成果物の検査（スキーマ・ガード）も辺の完全さを前提にしている。ここでは費用を書くだけにする。
+4. **ログ**: しきい値の 1 本手前の候補（上限で落ち、データセットでなく、系譜からの参照がちょうど 1 本足りない）を `influential classics: near-threshold candidate <id> (refs from lineage=N, need M of K)` で出す。交差パスで参照リストが読めなかった（例外、または OpenAlex の部分応答）ノードがあると、数が下限でしかないので `influential classics: reference counts incomplete: N graph node(s) …` を WARN で出す（足す判定は変えない）。S2 の ID のノード（OpenAlex に参照リストが無く S2 で辺を張るノード）はもともと数えない。
+5. **テスト**: `buildThemeLineage` を通すテスト（偽の OpenAlex）で、(a) 足した古典が弱い入口・種より古い埋め込みだけ・影響の小さい葉の検査と公開の判定を通って残ること、データセット論文は同じ参照数でも入らないこと、(b) 埋め込みだけで入った 2009 年の古典は R2-35 の検査で落ちること（ほかのノードと同じ検査がかかる証拠）、(c) 古典どうし（FCN → DeepLab）と古い系譜ノード → 古典の辺ができること、(d) 古典が入らないときは成果物と通信がパスを切ったときと同じこと、を固定した。
+6. **明記しておくこと**:
+   - 古典の候補の判定には、深さ 1 の母集団が使う S2 の要旨補完（#644）を使わない（保守的）。OpenAlex に要旨の無い古典は題名だけで判定される（U-Net が入らない理由の一つ）。
+   - 足した古典は `path: "classic"` と判定理由つきで記録されるので、`confirmWeakAdmissions` では z ≥ zHi なら強い貸し手（つながる弱い入口を裏付ける）になり、z < zHi なら自分が弱い入口として、系譜からの 5 本以上のつながりで裏付けられる。
+   - **再生の忠実さ**: 最初の再生（上の表）は OpenAlex の `referenced_works` 全体を数えていて、交差パスの参照の上限（`CROSS_NODE_LIMIT` = 100、`fetchRelatedViaOpenalex` が先頭 200 件から基礎論文を優先して 100 件に切る）を掛けていなかった。今回、参照が 100 件を超えるノード（15 テーマで 65 本、SS では 3 本）だけ本番の `fetchRelatedViaOpenalex` で読み直して上限を掛けた。結果: 足される論文は同じ（SS 6 本、他 14 テーマ 0 本、監査済み 4 テーマも 0 本）。参照数は DeepLab v3+ だけ 12 → 11 に減った（ほかは同じ）。
+
+**再生（上限 100 を掛けた、本番の `addInfluentialClassics` と古典の交差パス）**:
+
+| テーマ | 足される論文 | 新しい辺 |
+|---|---|---|
+| semantic-segmentation | 6 本（FCN 28、DeepLab v2 24、Dilated Conv 17、SegNet 12、DeepLab v3 11、DeepLab v3+ 11） | 系譜 → 古典の組 103 件 + 古典の参照の組 43 件（うち古典どうし 14 件、DeconvNet → SegNet などの古い系譜ノード → 古典 28 件、別レコードの COCO-Stuff 1 件）= 146 件 |
+| 監査済み 4 テーマ | 0 本 | 0 |
+| ほか 10 テーマ | 0 本 | 0 |
+
+辺の数は「組の数」。本番（LLM なし、S2 あり）は組ごとに S2 の照会が読めれば辺を張る（`classifyWithoutLlm`）ので、ほぼ組の数になる。S2 なしの再生（OpenAlex の年・引用数の推定だけ）では 79 + 35 = 114 辺。しきい値の 1 本手前のログに出た候補: SS の Non-local Neural Networks・VGG（8/9）、Prompt Tuning の Attention Is All You Need（16/17）、Speculative Decoding の OPT（10/11）、SSM の Kalman filter（18/19）、FlashAttention の BERT（4/5）。いずれも汎用の論文か別分野で、1 本足りても多くはゲートで落ちる。
+
+**大きさ**（Semantic Segmentation の lineage.json、公開中の 34 ノード・138 辺に 6 ノードと上の辺を足した見積もり。辺は公開中の辺を型に題名と ID を差し替え、ノードは OpenAlex の書誌から作った。整形は公開ファイルと同じでバイト一致を確認済み）:
+
+| | 生 | gzip |
+|---|---:|---:|
+| 今 | 245,602 B | 35,971 B |
+| 系譜 → 古典の辺だけ（最初の実装、+103 辺） | 395,774 B（+150 KB、+61%） | 53,412 B（+17 KB、+48%） |
+| 古典の交差パス込み（この変更、+146 辺） | 452,673 B（+207 KB、+84%） | 58,989 B（+23 KB、+64%） |
+
+gzip の見積もりは型の辺の引用文をそのまま写しているので、実物より少し小さめに出る。生で 453 KB は公開中の最大（Neural Radiance Fields 911 KB）の半分で、大きさの検査は無い。
+
+**#677 の 2 回目のレビュー（Opus、PASSED）を受けた追補**:
+
+1. **データセット論文の判定を R2-76 にそろえた**（#683）: `isDatasetCandidate` = `looksLikeDataset(p)` または `datasetPaperReason({title, short_abstract: abstract, publicationType})` が理由を返す。R2-77 の局所の一覧（9 題名）と挑戦の題名の正規表現は消した。9 題名すべて（COCO、COCO-Stuff、PASCAL VOC Challenge と Retrospective、ILSVRC、ImageNet database、Playing for Data、PASCAL-Context、CIFAR）が R2-76 の規則で外れること、FCN・DeepLab v3・AlexNet（R2-76 の残す一覧）が外れないことをテストで固定した。`looksLikeDataset` は残す: 「Scene Parsing through ADE20K Dataset」は R2-76 では題名だけでは外れず（要旨があれば要旨で外れる）、要旨の無い記録でも古典としては入れないため。
+2. **古典の交差パスでは arXiv HTML を読まない**: 冷えた初回の生成を短く保つため（オーナーの目標）、足した古典を引用側とする 2 回目の交差パスでは、S2 の文脈を渡すときに arXiv HTML の出所を外す（`S2RelationContext.arxivHtml = null` の写し。R2-20 の後回しの組は元の文脈に戻す）。SS ではこの 43 組は S2 の文脈で判定されるか、文脈が無ければ「参照だけ」（baseline_only）・引用のみのままになる。**このため古典自身の参照の辺は、ほかの辺より「引用のみ」（cited_only）になりやすい**。系譜のノード → 古典の組（SS 103 組）は今までどおり arXiv HTML を読む。追加の通信のログに arXiv HTML の取得数を足した: `… (extra requests: ~U reference list(s) of L not cached, F failed, P pair(s) classified, H arXiv HTML page(s) fetched; none for pairs a classic cites)`。U は近似（同じ実行の先読み・先のパスで読んだリストも数える）なので `~` を付けた。古典が入ったときだけ #668 の時間の区切り `phase: influential-classics done (…)` も出す。古典が入らないときは何も変わらない（成果物・通信・区切りのログが同じことをテストで固定）。
+3. **しきい値は公開される系譜で数える**: R2-76 は古典を足した後でデータセット論文のノードを外す。外されるノード（種は除く、`datasetExclusions` と同じ判定）は、古典を引用するノードとしても、25% の分母としても数えない（`AddInfluentialClassicsOptions.datasetNodeIds`、`bfs.ts::tallyWithoutCiters`）。データセット論文のノードが無い系譜では何も変わらない。
+4. **#676（S2 の先読み）とのマージ**: `build.ts` の交差パスと古典のパスは続けて並んでいるので、#676 の `closeReadAhead` の try/finally は `addCrossNodeEdges` と `addInfluentialClassics` の 2 つを包むように広げればよい（古典の交差パスも S2 の照会をする）。
+
+**再生（上と同じ、上限 100、本番の `addInfluentialClassics`）**: 足される論文は同じ（SS 6 本、監査済み 4 テーマを含む他 14 テーマ 0 本）。SS では公開中の系譜の 5 ノード（ADE20K・SYNTHIA・COCO-Stuff・Playing for Data・PASCAL-Context）が数から外れ、分母 34 → 29（必要 9 → 8）、参照数は FCN 28 → 24、DeepLab v2 24 → 23、Dilated Conv 17 → 16（他は同じ）、系譜 → 古典の辺は 79 → 72（減った 7 本はどのみち R2-76 で消える辺）。しきい値の 1 本手前に AlexNet（7/8）が出る（R2-76 では残す手法の論文。これまでの再生ではゲートで落ちていた）。外す数を数えない再生（`DS=off`）は前回と同じ数。
+
 ### R2-78 引用の働き（`citation.function`）の精度を手で測る（#673、#592 の続き）
 
 R2-74 で辺に付いた引用の働きを Web の線の描き分けに使う前に、働きごとの精度を測った。方針（承認済み）: 測った精度が 0.85 以上の働きはそのまま出す、0.65〜0.85 は控えめに出す（弱い言い方・破線）、0.65 未満は出さない（今の灰色の「引用」のまま）。この項目は測定だけで、表示は変えない。
@@ -1097,6 +1203,91 @@ R2-74 で辺に付いた引用の働きを Web の線の描き分けに使う前
 - 規則を変えて判定済みの辺が別の働きに動くと失敗する。動いた辺を読み直して判定を付け直し（判定はその働きに対してだけ成り立つ）、数字とこの節を更新する。誤り・不明の辺が「出す」働き（`surveyed`・`builds_on`・`contrasts`）に入ったら必ず失敗する。
 
 **注意**: 判定者が 1 人で、2 人目の読みはまだない。標本は 4 テーマだけで、`builds_on` は 17/20 が NeRF、`surveyed` は 24/30 が SSM に偏っている（その働きの母集団の偏りそのまま）。`mentions` の 421 本、`compares` の 184 本に対して n = 30 なので、精度の幅は ±0.17 程度ある。
+
+### R2-78b 引用の働きの精度を上げる：誤りの型ごとにラベルを外す規則と、表示層の表（#681、#673・#592 の続き）
+
+R2-78 で見つけた誤りの型のうち、ラベルが拠る引用文 1 文から見えるものだけを直した。**変えるのは任意項目 `citation` だけ**で、規則は働きを別の働きに付け替えず、**ラベルを外す**（`citation` を付けない）だけにした（迷うなら外す）。`relation`・confidence・rationale・provenance・強い関係の判定は変わらない。公開中の 16 テーマの S2 規則の辺 2,082 本（強い関係 58 本）を引用文から再生し、`citation` を除いた辺の JSON の sha256 が変更前と一致することを確かめた。公開データはこの変更では書き換えない（次の作り直しから効く）。
+
+**規則**（`apps/pipeline/src/lineage/classify/citationFunction.ts` の `citationFunctionVeto`。`builds_on`・`contrasts`・`surveyed`・`cited_only` には掛けない）:
+
+| 働き | 外す条件（理由 id） | 型 |
+| --- | --- | --- |
+| `compares` | 「state of the art」だけで比べる語（outperform・compared・〜er than・baselines・comparable・on par with など）がない（`sota_claim_only`） | データセット・ベンチマークで最高性能と言うだけ。引用先がそのデータセットのことが多い |
+| `compares` | 引用元の主語（we / our / this paper）がなく「X showed / found that …」（表・図・実験の「shows that」は除く）（`reported_finding`） | 他者の比較の紹介 |
+| `follows_setup` | 設定の語（setting・protocol・split・hyperparameter・learning rate・epoch・training・augmentation・code など）がない（`method_not_setup`） | 手法・部品の採用を設定と読む |
+| `follows_setup` | 「instead of」（`departs_from_setup`）、「did not follow」などの否定（`negated_use`） | 設定から外れる |
+| `follows_setup` | 引用元の主語も「Following X」「taken from」などの主語なしの形もない（`no_actor`） | 他者のやり方の紹介 |
+| `uses_resource` | 「unable to use」「have not used」などの否定（`negated_use`） | 否定 |
+| `uses_resource` | 「similar to / inspired by X, which (also) uses …」（`similarity_remark`） | 似ているだけ（使っているのは引用先） |
+| `uses_resource` | 「we compare」（`states_comparison`）、引用元の主語も受け身（is used など）もない（`no_actor`） | 比較・背景 |
+| `mentions` | 「we apply / use / train / follow / evaluate …」（`mention_states_use`）、unlike・instead of・in contrast（`mention_states_contrast`）、outperform・better than・improvement over（`mention_states_comparison`）、「draw inspiration」 | もっと強い関係を見落とした（どれかは 1 文では決められないので外す） |
+| `s2_result` | 文に「result(s)」がない、または文がない（`s2_result_without_results`） | S2 の intent `result` が違い・紹介・似ている点の文にも付く |
+
+直さなかったもの（1 文では見えない）: 番号の参照が別の論文を指す（「[23]」が引用先か分からない）、240 字で切れた引用、文の中で踏襲したのが別の論文（「following LM-BFF」で引用先は P-tuning）、「Some of them [20, 1] are evaluated on」のような受け身の第三者の利用、「inspired by Gao et al., we use a few-shot validation set」のような利用と設定の境目。
+
+**精度**（不明は正しくない側。「再生」= 1 文の再生で公開時の働きが再現する辺、「全体」= 判定した全辺で公開時の引用文に規則を掛けたもの。規則はこの標本を読みながら書いたので、どちらも標本内の数字で甘めに出る）:
+
+| 働き | 公開時 | 再生・前 | 再生・後 | 全体・後 | 新しい標本 | 層（測った層 → 画面） |
+| --- | --- | --- | --- | --- | --- | --- |
+| `surveyed` | 30/30 = 1.000 | 30/30 | 30/30 = 1.000 | 30/30 = 1.000 | — | show |
+| `builds_on` | 19/20 = 0.950 | 18/19 | 18/19 = 0.947 | 19/20 = 0.950 | — | show |
+| `contrasts` | 14/15 = 0.933 | 13/13 | 13/13 = 1.000 | 14/15 = 0.933 | — | show |
+| `compares` | 20/30 = 0.667 | 16/23 = 0.696 | 16/21 = 0.762 | 20/25 = 0.800 | 10/12 = 0.83 | hedged |
+| `follows_setup` | 18/30 = 0.600 | 13/23 = 0.565 | 13/17 = 0.765 | 18/22 = 0.818 | 4/4（少なすぎる） | hedged → **hide**（書く） |
+| `mentions` | 17/30 = 0.567 | 17/30 = 0.567 | 17/23 = 0.739 | 17/21 = 0.810 | 7/12 = 0.58 | hedged → **hide**（書く） |
+| `uses_resource` | 16/30 = 0.533 | 15/27 = 0.556 | 15/22 = 0.682 | 16/24 = 0.667 | — | hide（書かない） |
+| `s2_result` | 4/16 = 0.250 | 4/16 = 0.250 | 3/4 | 3/4 | — | hide（書かない） |
+| `cited_only` | — | — | — | — | — | hide（書く。参考文献リストの事実） |
+
+外れた判定済みの辺は 33 本（再生）。正しいものを外したのは #162（s2_result、「DSS を定める組み合わせ」で結果の語がない）だけで、#175 は切れた引用が再生で `mentions` になったもの（build は全文を見て `contrasts` のまま。`contrasts` には規則を掛けない）。公開中 16 テーマ（2,082 本）では、`mentions` 1,323 → 1,271、`compares` 311 → 275、`follows_setup` 74 → 52、`uses_resource` 120 → 0、`s2_result` 24 → 0（書かない）。外れた文を読むと、ほとんどが第三者の紹介・ベンチマークでの最高性能・引用元の利用や違いの文だった。
+
+**正直な見積もり**: 規則は同じ 201 本を見て書いたので、新しい標本では数字が下がると見るべき。外れた辺は再判定しなくてよい（新しい主張をしない）が、残った辺の精度は標本内の値。`compares`・`follows_setup`・`mentions` は 0.74〜0.82 の範囲で、下がっても 0.65 は保つと見込むが、Wilson 下限は 0.5 台（n = 17〜25）。新しい標本（各 30 本、今回の規則の後の公開データから）で測り直すまでは hedged のまま。
+
+**層の表**（`packages/core/src/citation-function/tiers.ts`、`CITATION_FUNCTION_TIERS`、2026-12-06）: 働きごとに公開時・再生後・全体後の件数を持ち、層は数字から決まる（`tierForPrecision`）。見積もり = 再生後と全体後の低い方。show ≥ 0.85、hedged ≥ 0.65、それ未満は hide。規則をこの標本で直した働きは、しきい値に 0.05 の余裕を足す（標本内の甘さの分）。判定が 10 本未満なら hide。`uses_resource` は 0.667 で 0.65 は越えるが余裕の内なので hide、`s2_result` は 4 本しか残らないので hide。テスト（`citationFunctionGold.test.ts`）が表の数字と正解ラベル集から数えた数字の一致、層が数字から決まることを確かめる。
+
+**書くか、UI で隠すか**: hide の働き（測って信頼できないもの）は**パイプラインが書かない**（`citationDetailFor` が `write: false` の働きを捨てる）ことにした。理由: 系譜ファイルは公開データで、CSV の書き出しや外部の利用者は UI の層の表を読まない。ファイルに残ったラベルは UI が隠しても主張として読まれる。測り直しは正解ラベル集の再生（ファイルではなく分類器の道を通す）でできるので、ファイルにラベルが無くても困らない。例外は `cited_only`: 文を読んだラベルではなく「S2 の参考文献リストにある」という事実なので書き続け、UI だけが隠す。Web は `apps/web/lib/lineage/citation-function.ts` の `citationFunctionDisplay` が同じ表（画面の層 `tier`）を読み、hide・未知の働きは今の「引用」のまま、hedged は破線と「（推定）」。今は `parseArtifact` がまだ `citation` を捨てるので、画面は変わらない（働きを描く PR がこの関数を通す）。
+
+**新しい標本での測り直しと、書くことと画面の層を分けたこと**（Opus レビュー、2026-12-06）: 規則を書いた後の公開データから、規則を見ていない辺を新しく選んで判定した（判定者は 1 人。二人目の判定はない）。
+
+| 働き | 新しい標本 | 標本内（再生後）と合わせた値 | 標本内・再生後の Wilson 下限（95%） | 新しい標本の Wilson 下限 |
+| --- | --- | --- | --- | --- |
+| `compares` | 10/12 = 0.83 | 26/33 = 0.79 | 16/21 → 0.55 | 0.55 |
+| `follows_setup` | 4/4（少なすぎて精度を言えない） | 17/21 = 0.81 | 13/17 → 0.53 | 0.51 |
+| `mentions` | 7/12 = 0.58 | 24/35 = 0.69 | 17/23 → 0.54 | 0.32 |
+
+読み方: 標本内の数字（0.74〜0.82）は規則を同じ 201 本で書いたので甘い。新しい標本は小さく、Wilson 下限はどれも 0.5 台かそれ以下で、0.65 を保つとはまだ言えない。`compares` は新しい標本でも 0.83 で、hedged（破線・「推定」）のまま。`mentions` は新しい標本で 0.58 と 0.65 を下回り、しかも公開中の `mentions` 855 本のうち 433 本は引用文がなく、そもそも測っていない。`follows_setup` は新しい標本が 4 本しかない。
+
+決定: **書くこと（`write`）と画面の層（`tier`）を分けた**。`write` は測った層（`tierForPrecision`）に従う（hide と測ったものだけ書かない）。画面の層は、測った層を `displayOverride`（理由の文付き、下げる向きだけ）で下げられる。`mentions` と `follows_setup` は測った層は hedged のまま `write: true`（`mentions` は `cited_only` と同じく主張のない「引用」で、データに残しても強い主張にならない。測り直しにも使う）だが、画面では hide（今の灰色の「引用」）。`uses_resource`・`s2_result` は hide で書かない、`compares` は hedged、`surveyed`・`builds_on`・`contrasts` は show のまま。テスト（`packages/core/test/citation-function-tiers.test.ts`）は「`write` = 測った層 ≠ hide（測るものがなければ書く）」「画面の層 = 上書き ?? 測った層」「上書きは下げる向きだけで理由がある」と、働きごとの表（画面・測った・書く・上書き）を明示的に固定する。
+
+残り: 新しい標本を各 30 本まで増やし、二人目の判定を付けて測り直す。`mentions` の引用文のない 433 本は、文がないので働きを主張できない（画面は「引用」のまま）。`uses_resource` の rationale 文と basis `none` のラベルの件は別 Issue。
+
+### R2-79 引用の働きを線の描き分けに使う（#679、#592 の続き、表示だけ）
+
+R2-78（#673、PR #675）で測り、R2-78b（#681、PR #682）で表にした働きごとの層を、テーマの家系図で使う。**層の表は R2-78b の `packages/core/src/citation-function/tiers.ts`（`CITATION_FUNCTION_TIERS`）ひとつだけ**で、この PR は表を持たない。表のファイルの末尾に閲覧側の名前（`CitationTier` = `CitationFunctionTier`、`CITATION_TIER_MEASURED_AT` = 表の測定日、`citationTierOf(fn)` = 表示の層、無い・未知は hide）だけを足した（`@paperpilot/core/citation-function/tiers`）。日本語名と破線の判断は Web の `citationFunctionDisplay`（`apps/web/lib/lineage/citation-function.ts`）が持つ。
+
+**ひとつの門**: 線の色・模様（`citationLook`）、`edgeStyle` に渡す層、線の読み上げ名、ツールチップ、根拠パネル、凡例は、どれも `citationFunctionDisplay(edge.citation)` の結果だけを見る。生の働きや測った層からは描かない。`null`（hide・未知・不正）は今の灰色の「引用」のまま。
+
+| 働き | 画面の層（R2-78b） | 線 | 日本語名 | 数の言い方 |
+| --- | --- | --- | --- | --- |
+| `surveyed` | show | 青緑（`--rel-surveyed`）の点々の線、少し太く濃く | 概説で紹介 | 出さない |
+| `builds_on` | show | 今の「拡張」の線のまま（`extends` の辺にしか付かない） | 手法を発展 | 出さない |
+| `contrasts` | show | 今の「対比」の赤のまま | 違いを指摘 | 出さない |
+| `compares` | hedged | 紫（`--rel-compares`）の長い破線（9 5）、不透明度は控えめ | 比較の対象（推定） | 「おおむね 4 本に 3 本が正しい」 |
+| `mentions`・`follows_setup` | hide（書くが描かない。R2-78b の `displayOverride`） | 今の灰色の「引用」のまま | 出さない | — |
+| `uses_resource`・`s2_result` | hide（書かない） | 今の灰色の「引用」のまま | 出さない | — |
+| `cited_only` | hide | 今の灰色のまま | 出さない | — |
+
+- **読み込み**: Web の `parseArtifact` は `citation` を型付きでそのまま通す。`@paperpilot/core/citation-function` の `citationDetailProblem`（閉じた enum・関係との組み合わせ）で検証し、不正なものはその辺から捨てる（ファイル全体は拒否しない。表示だけの項目なので `s2_signal` と同じ扱い）。
+- **描き方**（`apps/web/lib/lineage/edge-style.ts`）: `citationLook(relation, display)` が `baseline_only` の辺の `surveyed` / `compares` にだけ色と模様を返す。色だけで区別しない（点々・長い破線）。`edgeStyle` の `citationTier` は表示の層（`display?.tier ?? "hide"`）で、出す段階の引用の線を幅 2・不透明度 0.7、控えめを 1.5・0.5 にする（強い関係の 0.9 より下、引用の層のまま）。選択・経路・本流・ポインタを当てた論文のフェード・S2 の影響の印（幅 3）が今まで通り勝つ。`citation` のない辺・hide の辺は、幅・不透明度・クラス・模様・読み上げ名がすべて今と同じ。
+- **「上向き・横向き」の破線との重なり（決定）**: 働きの模様が #461 の破線（5 4）を黙って置き換えないよう、両方が当たる辺では**模様を交互にする**（`edgeDash`: 概説で紹介は「0.1 4 5 4」= 点と短い線、比較は「9 5 5 4」= 長い線と短い線）。6 通りの組み合わせはすべて別の模様で、色だけの手がかりにならない。`data-not-downward` 属性も残る。凡例の文で「上向き・横向きの線では、働きの模様と点線の短い線が交互になる」と言う。代わりの案（破線は残して働きは色だけ、矢印の印を足す）は、色だけの区別になる・SVG の marker を増やす、ので採らなかった。
+- **数の言い方**: 読者向けに小数（「精度 0.67」「1.00」）は出さない。控えめの働きだけ、表の控えめな見積もり（`estimatedPrecision` = 正しい/判定）を簡単な分数に丸めて「おおむね 4 本に 3 本が正しい」と言う（`citationReliabilityJa`、分母 2〜10 で差 0.04 以内）。出す段階は 30 本程度の標本で「1.00」と書くと言い過ぎなので数を出さない。凡例にも小数はない。
+- **名前**: 線の読み上げ名に「（引用の働き: 概説で紹介）」、ツールチップに「引用の働き: 比較の対象（推定）（おおむね 4 本に 3 本が正しい）」、根拠パネルに「引用の働き」の行（「引用文からの自動推定」と、控えめなら数の言い方）。hide の働きはどこにも名前を出さない。
+- **凡例**: 「この図の読み方」の線の節に、そのテーマの辺にある hide でない働きをすべて並べる（`citationLegendKinds`: 辺を 1 回なめ、表示が `null` でなく、関係が `relationForCitationFunction` と一致する＝パーサと同じ規則のものだけ）。並び順 `CITATION_LEGEND_ORDER` は表の hide でない働きを全部含む（テストで固定。表で働きが show / hedged に上がったら凡例の文も足さないと失敗する）。見本は `role="img"` の小さな SVG で、読み上げ名は「青緑の点々の線: 概説で紹介」のように色・模様・名前。
+- **コントラスト**（WCAG 1.4.11、図形 3:1）: `--rel-compares` を oklch(68% 0.1 310)（背景 `--color-bg` に 2.9:1）から oklch(60% 0.12 310)（4.0:1）に上げた。控えめな見た目は長い破線・低い不透明度・「（推定）」で出す。`--rel-surveyed` は 4.3:1。なお、引用の線は不透明度を下げて描く（灰色の引用 0.28、控えめ 0.5）ので、描かれた線の実効コントラストは今の灰色の線と同じく 3:1 を下回る。ポインタを当てる・選ぶと不透明度 1 になる。
+- **変えないもの**: `relation`、強い関係の数、関係ごとの数、配置、並び順、検索、CSV/BibTeX の書き出し、本流の計算。時系列ビュー（`ThemeTimeline`）と会議の系譜は描き分けない（今回の範囲外）。
+- **公開中のテーマ**（今の公開ファイル。R2-78b の作り直し前でも、表示の門が hide の働きを描かない）: `citation` があるのは 4 テーマ。Semantic Segmentation（138 辺）は、概説で紹介 7 本（青緑の点々）・比較の対象（推定）28 本（紫の長い破線）の引用の線 35 本が描き分けられ、違いを指摘 1 本は今の「対比」の赤のまま名前が付く（名前の付く辺 36 本）。mentions 66・cited_only 19・uses_resource 7・follows_setup 3 は灰色のまま。Prompt Tuning（482 辺）は比較 58・概説 3（描き分け 61）、Neural Radiance Fields（600 辺）は比較 51、State Space Models（444 辺）は比較 51・概説 45。E2E の視覚・a11y の対象（名前順で最初の chain-of-thought-prompting）には `citation` がないので描画は変わらない。
+- **テスト**: core `citation-function-tiers.test.ts`（R2-78b の表の明示テストと、閲覧側の名前）。web `test/lineage/edge-style.test.ts`（段階ごとの幅・不透明度、選択などが勝つこと、模様の交互、凡例の種類と関係の一致、凡例の順が表の hide でない働きを網羅、数の言い方）、`test/lineage/core.test.ts`（`citation` の通過と不正の破棄）、`test/lineage/citation-function-display.test.ts`（門）、`test/themes/citation-function-view.test.tsx`（`citation` のないテーマの線を origin/develop のコードで記録したスナップショットと一致させる、hide の働き（mentions・follows_setup を含む）を付けても描画が同じ、線の色・模様・読み上げ名・ツールチップ・凡例・根拠パネル、上向きの辺で模様が交互になること、小数を出さないこと）。
+- **残り**: 精度は 1 人の判定・小さな標本（R2-78b の Wilson 下限は 0.5 台）。測り直しで層が変わったら `tiers.ts` の表だけ直す（画面はその表から決まる）。
 
 ### R2-76（#671）dataset/benchmark 論文を家系図から外す
 

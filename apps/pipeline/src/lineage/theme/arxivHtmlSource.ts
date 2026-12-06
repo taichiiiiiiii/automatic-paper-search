@@ -399,6 +399,20 @@ export class ArxivHtmlContextSource {
     return this.now().getTime() - at < (e.ok ? HTML_TTL_DAYS : NO_HTML_TTL_DAYS) * DAY_MS;
   }
 
+  /** #689: whether {@link contexts} for this pair would need a page that is
+   * neither parsed this run nor answered by a fresh cache entry (i.e. a
+   * network fetch, budget permitting). No side effects, no counters. */
+  needsFetch(arxivId: string, cited: Record<string, unknown>): boolean {
+    const id = arxivId.replace(/^arxiv:/i, "").replace(/v\d+$/, "");
+    const citedKey = graphIdOf(cited);
+    if (!isArxivId(id) || citedKey === null) return false;
+    const entry = this.entries[id];
+    if (entry && this.fresh(entry) && (!entry.ok || Object.hasOwn(entry.pairs, citedKey))) {
+      return false;
+    }
+    return !this.memo.has(id);
+  }
+
   /**
    * Contexts in which the arXiv paper `arxivId` (the citing paper) cites
    * `cited` (its graph id keys the stored pair).
