@@ -931,6 +931,18 @@ export async function buildThemeLineage(
     );
     if (queued > 0) logger.info?.(`arxiv html: prefetching ${queued} seed page(s)`);
   }
+  // #668: one mark per pass, with the S2 / arXiv counters so far (the
+  // Actions timestamps give the times; `s2 time` / `arxiv html time` at
+  // the end give the waits). Log only.
+  const phaseMark = (phase: string, nodeCount: number, edgeCount: number): void => {
+    const parts = [`phase: ${phase} done (nodes=${nodeCount} edges=${edgeCount})`];
+    if (s2Source !== null) {
+      const st = s2Source.stats;
+      parts.push(`s2 requests=${st.requests} 429=${st.rateLimited}`);
+    }
+    if (arxivHtml !== null) parts.push(`arxiv fetches=${arxivHtml.stats.fetches}`);
+    logger.info?.(parts.join("; "));
+  };
   let bfsResult: Awaited<ReturnType<typeof runBfsAndDescendants>>;
   let bfsDone = false;
   try {
@@ -954,6 +966,7 @@ export async function buildThemeLineage(
         apiCitations: noLlm,
         abstractFallback,
         abstractPrefetch,
+        onPhase: phaseMark,
       },
       netDeps,
       completeness,
@@ -1004,6 +1017,7 @@ export async function buildThemeLineage(
   if (crossAdded > 0) {
     logger.warn(`cross-node pass added ${crossAdded} edges (in-graph citations not seen by BFS)`);
   }
+  phaseMark("cross-node", nodes.size, edges.length);
   // R2-20: batched context-LLM answers for the pairs deferred above.
   const deferredChanged = await applyDeferredS2Relations(edges, s2Relations, provider);
   if (deferredChanged > 0) {
@@ -1023,6 +1037,7 @@ export async function buildThemeLineage(
     const st = s2Relations.stats;
     logger.info?.(s2Source.summary());
     logger.info?.(s2Source.rateLimitTelemetryLine());
+    logger.info?.(s2Source.timeLine());
     const forbidden = s2Source.forbiddenWarning();
     if (forbidden !== null) logger.warn(forbidden);
     logger.info?.(
@@ -1039,6 +1054,7 @@ export async function buildThemeLineage(
   if (arxivHtml !== null) {
     arxivHtml.flush();
     logger.info?.(arxivHtml.summary());
+    logger.info?.(arxivHtml.timeLine());
   }
   if (crossref !== null) {
     crossref.flush();

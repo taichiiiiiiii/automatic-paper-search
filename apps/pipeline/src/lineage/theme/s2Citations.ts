@@ -202,6 +202,28 @@ export interface S2RateLimitTelemetry {
   gapsBefore429Ms: number[];
 }
 
+/** #668: where the time of {@link S2CitationSource}'s requests went (ms).
+ * Log only: no decision reads it. `paceWaitMs` includes the waits of the
+ * other S2 callers that share the pacer (`pace()`). */
+export interface S2TimeTelemetry {
+  /** Waits for the shared pacer's gap before a send. */
+  paceWaitMs: number;
+  /** Backoff sleeps after a 429 (`backoff429Ms`) or a 5xx / network error. */
+  backoff429Ms: number;
+  backoffOtherMs: number;
+  /** From send to response headers (`fetchImpl` resolving or throwing). */
+  httpMs: number;
+}
+
+/** #668: `pace_wait_s=… backoff_429_s=… backoff_other_s=… http_s=…`. */
+export function s2TimeFields(t: S2TimeTelemetry): string {
+  const s = (ms: number) => (Math.round(ms / 100) / 10).toFixed(1);
+  return (
+    `pace_wait_s=${s(t.paceWaitMs)} backoff_429_s=${s(t.backoff429Ms)} ` +
+    `backoff_other_s=${s(t.backoffOtherMs)} http_s=${s(t.httpMs)}`
+  );
+}
+
 /** `Retry-After` as seconds: delta-seconds or an HTTP date (relative to
  * `nowMs`). `null` when unparseable. */
 function retryAfterSeconds(raw: string, nowMs: number): number | null {
@@ -540,6 +562,13 @@ export class S2CitationSource {
     retryAfterPresent: 0,
     retryAfterMaxS: null,
     gapsBefore429Ms: [],
+  };
+  /** #668: time spent pacing, backing off and waiting for S2 (log only). */
+  readonly time: S2TimeTelemetry = {
+    paceWaitMs: 0,
+    backoff429Ms: 0,
+    backoffOtherMs: 0,
+    httpMs: 0,
   };
   /** #669: every S2 send of this source holds this lane. */
   private readonly lane = new S2Lane();
@@ -1267,7 +1296,10 @@ export class S2CitationSource {
     const clock = this.deps.monotonicNow ?? Date.now;
     if (this.lastRequestAt !== null) {
       const wait = this.lastRequestAt + this.interval - clock();
-      if (wait > 0) await this.deps.sleep(wait);
+      if (wait > 0) {
+        this.time.paceWaitMs += wait;
+        await this.deps.sleep(wait);
+      }
     }
     const at = clock();
     const gap = this.lastRequestAt === null ? null : at - this.lastRequestAt;
@@ -1338,6 +1370,7 @@ export class S2CitationSource {
         lastStatus = `network error ${String(got.error)}`;
         const wait = Math.min(BACKOFF_BASE_MS * 2 ** (keyed ? nOther : made - 1), BACKOFF_MAX_MS);
         if (!mode.readAhead) this.noteWalkIdle(wait);
+        this.time.backoffOtherMs += wait;
         await this.deps.sleep(wait);
         nOther += 1;
         continue;
@@ -1381,6 +1414,8 @@ export class S2CitationSource {
         }
         const wait = Math.min(Math.max(hint ?? 0, backoff), BACKOFF_MAX_MS * 2);
         if (!mode.readAhead) this.noteWalkIdle(wait);
+        if (resp.status === 429) this.time.backoff429Ms += wait;
+        else this.time.backoffOtherMs += wait;
         await this.deps.sleep(wait);
         continue;
       }
@@ -1428,11 +1463,15 @@ export class S2CitationSource {
       });
       if (mode.readAhead) mode.requests = (mode.requests ?? 0) + 1;
       let resp: HttpResponseLike;
+      const clock = this.deps.monotonicNow ?? Date.now;
+      const sentAt = clock();
       try {
         resp = await this.deps.fetchImpl(url, { method: "GET", headers, timeoutMs: 30_000 });
       } catch (exc) {
+        this.time.httpMs += clock() - sentAt;
         return { kind: "network", error: exc };
       }
+      this.time.httpMs += clock() - sentAt;
       if (resp.status === 200) {
         try {
           const body = await resp.json();
@@ -1492,6 +1531,12 @@ export class S2CitationSource {
       `429=${s.rateLimited} forbidden=${s.forbidden} retries=${s.retries}, breaker trips=${this.breaker.trips} refused=${this.breaker.refused}, ` +
       `key=${this.deps.apiKey ? "yes" : "no"}`
     );
+  }
+
+  /** #668: one log line, e.g. `s2 time: requests=101 pace_wait_s=40.2
+   * backoff_429_s=160.0 backoff_other_s=0.0 http_s=45.1`. */
+  timeLine(): string {
+    return `s2 time: requests=${this.stats.requests} ${s2TimeFields(this.time)}`;
   }
 
   /** #564: one GitHub `::warning::` line when S2 answered 403 at least

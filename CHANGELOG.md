@@ -12,6 +12,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 結果は同じ: 預かった答えの統計・429 の記録・breaker・警告・memo・キャッシュの書き込みは、歩く側がそのリストを引く時点で今と同じ順に適用する。ids か題名が違う記録や breaker が開いている時は捨てて歩く側が自分で送る。使われなかった先読みはキャッシュに書かず `s2 read-ahead: … wasted_requests=…` に数える。S2 の送信は 1 本の lane で、間隔 1.25 s 以上・同時 1 本のまま。
 - `PAPERPILOT_S2_READAHEAD=off` で止められる。偽の時計の証明（`s2ReadAhead669.test.ts`）: 13 種の応答と breaker が開く 2 通りの世界 × 8 通りの先読みで結果・キャッシュのバイト・全統計・警告が一致、build 全体で `lineage.json` とキャッシュがバイト一致して 6〜9 % 早く終わる。見積もりは新しい分野の初回で約 −40〜−60 s。
 
+### Changed — 生成ステップの時間の内訳をログに出す（#668、#570）
+
+- generate のログに、S2 の待ちの内訳（`s2 time: requests=… pace_wait_s=… backoff_429_s=… backoff_other_s=… http_s=…`）、arXiv HTML の需要側の待ち（`arxiv html time: requests=… demand_blocked_s=… demand_pacer_wait_s=… http_s=…`）、BFS の祖先の段・子孫の段・cross-node の終わりの区切り（`phase: <段> done (nodes=… edges=…); s2 requests=… 429=…; arxiv fetches=…`）を 1 行ずつ出す。新しい分野の初回（run 47628731415）では S2 の 429 の sleep と arXiv の 15 s 待ちの分け方がログから読めず、時間割が推定になっていた。
+- ログだけの変更で、`lineage.json`・キャッシュ・判定に使う数は変わらない（時間は `stats` の外に置き、#605 の先読みの同一性の比較にも入らない）。仮想の時計で各合計と行の形を確かめるテストを足した。
+
 ### Changed — dataset/benchmark 論文を家系図から外す（#671、R2-76）
 
 - 生成の中で、公開の前に、題名・要旨がデータセット・ベンチマークの論文だと言っていて手法の論文ではないノード（OpenAlex の type=dataset、定番のデータセット論文の一覧、「The X Dataset」「Name: A … Benchmark for …」「Name: Benchmarking …」の形の題名、名前のついたデータセットだけを出す要旨）を辺ごと外す。ログは `topic gate: excluded dataset/benchmark paper <id> (<理由>)`、meta に `excluded_dataset_papers`。seed は外さない。`PAPERPILOT_EXCLUDE_DATASET_PAPERS=off` で止める。

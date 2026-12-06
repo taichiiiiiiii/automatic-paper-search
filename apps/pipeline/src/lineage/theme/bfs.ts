@@ -196,6 +196,9 @@ export interface RunBfsOptions {
    * ahead in one batch (`S2AbstractPrefetch`). Must not change any paper.
    * `null`/omitted = no read-ahead (the fallback asks per list). */
   abstractPrefetch?: ((papers: Paper[]) => Promise<void>) | null;
+  /** #668: told when a pass ends (log marks for the run's time table).
+   * Must not change anything. `null`/omitted = no marks. */
+  onPhase?: ((phase: "ancestors" | "descendants", nodes: number, edges: number) => void) | null;
 }
 
 /** Counts LLM calls / unusable answers around a provider. */
@@ -721,6 +724,8 @@ export async function runBfsAndDescendants(
     }
   }
 
+  options.onPhase?.("ancestors", nodes.size, edges.length);
+
   // #55: descendants direction.
   // #669: the nodes so far are the cross-node pass's first citing papers
   // (same records, same order); read them ahead when the lane is idle.
@@ -778,6 +783,7 @@ export async function runBfsAndDescendants(
   if (descAdded > 0) {
     deps.logger?.warn(`descendants pass added ${descAdded} edges (seed -> newer citing papers)`);
   }
+  options.onPhase?.("descendants", nodes.size, edges.length);
 
   // R2-2b deferred pass: candidates without a theme match that enough
   // on-topic nodes link to. Iterated in first-seen order (deterministic).
