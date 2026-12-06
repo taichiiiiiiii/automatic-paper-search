@@ -31,7 +31,12 @@ import { ThemesClient } from "../../components/themes/ThemesClient";
 import { BASE_PATH } from "../../lib/config";
 import * as dataThemes from "../../lib/data-themes";
 import { ARTIFACT_VERSION, QUALITY_VERSION, type QualityRow } from "../../lib/lineage/core";
-import { POLL_INTERVAL_MS, type QualityPollOutcome } from "../../lib/themes-request";
+import {
+  POLL_INTERVAL_MS,
+  PROGRESS_SLOW_AFTER_MS,
+  PROGRESS_SLOW_TEXT,
+  type QualityPollOutcome,
+} from "../../lib/themes-request";
 
 // API_BASE must be truthy for the component to take the POST path
 // instead of the degraded (GitHub Issue) one -- lib/config.ts re-
@@ -404,6 +409,62 @@ const EMPTY_ARTIFACT = {
   clusters: [],
   meta: {},
 };
+
+describe("ThemeRequestForm: progress announcements (#665)", () => {
+  it("keeps the 1-second timer out of live regions, announces the step, and says once when it is slow", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(queuedResponse("theme-a", REQUEST_ID_A))),
+    );
+    vi.spyOn(dataThemes, "fetchThemesManifest").mockResolvedValue({ status: "ok", data: [] });
+    vi.spyOn(dataThemes, "fetchThemeRunStatus").mockResolvedValue({
+      status: "in_progress",
+      stage: "generate",
+    });
+
+    render(<ThemeRequestForm onReady={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/テーマを自分で生成/), { target: { value: "Theme A" } });
+    fireEvent.click(screen.getByRole("button", { name: "生成する" }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2 + 50);
+    });
+
+    const panel = document.querySelector(".theme-progress");
+    expect(panel).not.toBeNull();
+    // the panel itself is not a live region; the timer is hidden from AT
+    expect(panel?.getAttribute("aria-live")).toBeNull();
+    const timer = screen.getByTestId("progress-elapsed");
+    expect(timer.textContent).toMatch(/経過 \d+:\d\d/);
+    expect(timer.closest("[aria-hidden='true']")).not.toBeNull();
+    const live = Array.from(
+      document.querySelectorAll("[aria-live], [role='status'], [role='alert']"),
+    );
+    for (const region of live) expect(region.contains(timer)).toBe(false);
+    // the step change is announced politely
+    expect(screen.getByTestId("progress-step-status").textContent).toContain("論文収集");
+    expect(screen.queryByText(PROGRESS_SLOW_TEXT)).toBeNull();
+
+    // after ~13 min the slower-than-usual note appears once, in a status region
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PROGRESS_SLOW_AFTER_MS);
+    });
+    const slow = screen.getAllByText(PROGRESS_SLOW_TEXT);
+    expect(slow).toHaveLength(1);
+    expect(slow[0]?.getAttribute("role")).toBe("status");
+    const before = slow[0]?.textContent;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    // the timer keeps ticking but the note's text does not change (no re-announcement)
+    expect(screen.getAllByText(PROGRESS_SLOW_TEXT)).toHaveLength(1);
+    expect(screen.getByText(PROGRESS_SLOW_TEXT).textContent).toBe(before);
+  });
+});
 
 describe("ThemesClient: onReady redirect target (M4 review2 MEDIUM-1: relative ?theme= redirect)", () => {
   it("redirects to the absolute /themes/?theme=<slug> path, never a bare relative one", async () => {
