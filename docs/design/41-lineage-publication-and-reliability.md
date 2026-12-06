@@ -835,6 +835,7 @@ Chain-of-Thought Prompting は主要な論文がそろっているのに、強�
 - **画面**: 工程の表示は 6 段（受付・順番待ち・論文収集・自動検査・公開の準備・公開）。状況の確認は約 10 秒ごと。バーは、各工程の中で滞在時間に応じて進むが、次の工程の先頭には届かない（実際の工程が変わるまで待つ）。工程は戻らない。経過時間と「目安 15〜25 分」を表示する。
 - **文言**: 「最大 50 分」を「通常 15〜25 分（初めての分野は最大 40 分）」にした。論文が少ない分野は、公開後に拡張版へ自動で入れ替わる旨も書いた。
 - **変えないもの**: 公開の基準、失敗時の表示（R2-47）、dispatch の仕組み。
+- **再測定（2026-12、Issue #665）**: 上の 13〜26 分は古い実測。依頼フォームは公開済みの名前には Worker が「exists」を返して生成しない（`apps/api/src/routes/themes.ts` の manifest 確認、フォームは「既に生成済です」と表示）ので、フォームから実際に走る生成はいつも「まだ公開されていない分野」になる。その実測: Semantic Segmentation（run 47628731415）は依頼から公開まで 657 秒（約 11 分。論文収集と関係の判定 508 秒〔arXiv の 15 秒間隔が大半〕・自動検査〔promote〕92 秒・公開の準備 47 秒・受付と順番待ち 約 5 秒）。キャッシュが温まった再実行は 3.4〜4.2 分。バーの各工程の目安（`STEP_SPAN.typicalMs`）を 生成 6 分・自動検査 1.5 分・公開 1 分・受付と順番待ち 5 秒にした（百分率の範囲と「次の工程の先頭には届かない・戻らない」は同じ。11 分の実行で 生成の終わりに約 47%、自動検査の終わりに約 74%、公開の終わりに約 91%）。文言は「目安: 多くの場合 8〜12 分（初めての分野の場合）」、入力欄の説明と受付メッセージも「多くの場合 8〜12 分」（取得先が混み合うと最大 40 分ほど）。経過 13 分を過ぎたら一度だけ「通常より時間がかかっています（混み合っている場合は最大 40 分ほど）。」を出す。読み上げ: 進み具合の枠全体の aria-live をやめ、1 秒ごとの経過時間は aria-hidden にし、工程の変化（`role="status"` の視覚的に隠した一文）と 13 分の注意（`role="status"`、文言は変わらないので一度だけ読まれる）だけを丁寧に知らせ、失敗は従来どおり `role="alert"`。「自動検査」の工程は、公開前の機械的な検査（形式・識別子・関係の根拠・公開の関門）であり、データだけの更新では残りの詳しい検査（型検査・全テスト）が公開後に続くことを、進み具合の下に書いた。利用者向けの文言に内部の名前が出ないことの確認に `promote`・`PUB` を加えた。
 
 ### R2-60 家系図の線の重なりを減らす（Issue #459）
 
@@ -998,6 +999,20 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
   - `apps/web/test/themes/lineage-families.test.ts` の「State Space Models を 2 系統に分ける」と `family-notices.test.tsx` の 4 件は、公開中の `state-space-models/lineage.json` を読まず、合成の 2 系統の系譜（`test/themes/fixtures/ssmTwoFamilies.ts`: 深層学習の 31 本と古典統計の 15 本が 1 本の seed だけでつながる。seed_scope の注記・広い年の幅の注記つき）で同じことを確かめる。作り直しで古典統計の系統が抜けても promote の `pnpm -r test` は止まらない
   - 単一の意味のテーマで 2 系統が出ないことの確認は、公開データの全テーマで続ける（SSM は除外のまま）
 - **公開内容**: このマージでは変わらない。SSM の作り直しは別に行う（#588）
+
+### R2-73c（#663・#588、D8:A）評価結果の報告の仕方の違いを対比として読まない
+
+オーナー判断 D8:A（#588）に基づく。強い関係を「強くない」へ変えるだけで、新しく強くなる組はない。公開の基準は変えない。
+
+- **誤り**: State Space Models の BlackMamba ← Mamba が contrasts（強い関係）になっていた。引用文は「* We use the non-normalized HellaSwag evaluation results in this paper, which differs from those in [9]」で、違うのは評価結果の数値の報告の仕方（正規化しない HellaSwag の値を使う）であり、Mamba の手法との対比ではない。
+- **規則**（`classify/apiRelations.ts::REPORTING_CONTRAST`、型 3 の `SETTING_CONTRAST` などと同じ場所）: 対比の手がかりがあっても、次のどちらかに当たる文は `compares_with`（`phrase_compare`、対象なし、強い関係でない）にする。手法の対比を巻き込まないよう狭く取る（#664 の Opus レビュー）。
+  - (a) 結果・数値の名詞（results / numbers / accuracy / values。scores・metrics 単独は対象外）… differ(s) / different from those / the ones / the results（numbers / values）に続けて「reported in / by」か「in [n]」
+  - (b)「differ(s) / different from X in how (the) results / numbers are reported / evaluated / measured」（computed / calculated は対象外）、または「… because of / due to the evaluation / reporting protocol / convention」（「in the evaluation setup」だけでは当てない）
+  - 当てない（強い関係のまま。`reportingContrastR588.test.ts` で固定）: 「Our method differs from FlashAttention [9] in how the scores are computed」「Our model differs from [9] in how scores are computed and normalized」「Our approach differs from [9] in how the results are computed: we recompute the softmax …」「Our attention scores differ from those in [9] in that …」「Our learned metric differs from those in [9] …」「Our ranking scores differ from the ones in [9] since we learn them …」「Our method differs from [9] in the evaluation setup, using a novel IO-aware algorithm」。最初の版（広い規則）はこの 7 文をすべて強くない関係にしていた。
+- **再生**（`replay_strong_edges`、公開中の全系譜の強い関係 132 本を新旧の規則で 1 文ずつ）: 変わったのは **BlackMamba ← Mamba の 1 本だけ**（contrasts → baseline_only）。監査済み 4 テーマ（24 本）は新旧で同一。公開中の引用文で「differ(s) / different from」を含む強い関係 6 本のうち、手法の対比 5 本（FastNeRF ← NeRF、REAR ← The Power of Noise、SoRA ← AdaLoRA、TCL ← SimCSE、NCL ← PCL）は変わらない（NCL ← PCL は新旧とも再生では baseline_only）。BlackMamba ← Mamba は S2 の引用文 10 本をすべて渡した判定でも baseline_only になる。
+- **再現率の損失**: `data/state/lineage-cache` の全文字列 91,568 本（狭めた後に数え直した重複なしの全文字列値 203,565 本でも同じ）のうちこの規則に当たるのは BlackMamba の 1 文だけ。狭めた規則でも再生の結果は広い規則と同一（変わるのは BlackMamba の 1 本だけ）。受け入れた損失（より厳しい方向のみ）: 「Our results differ from those reported in X because our method …」のように、報告された数値の違いを手法の違いで説明する本物の対比は strong にならない。逆に、scores / metrics や「計算の仕方（computed）」の違いを述べるだけで実は報告の違いである文（「our scores differ from those in [9] because we report …」など）は対比のまま残る（取りこぼしを受け入れる）。
+- 金データ（`strong-edge-gold-v1.json`）に 3 本を追加（id 116〜118: 誤り 1 = BlackMamba、壊してはいけない正しい例 2 = FastNeRF・REAR）。現行規則での再生は 65/70 = 0.929（旧規則では 65/71 = 0.915、誤りの 1 本が強い関係に残りテストが落ちる）。テスト: `reportingContrastR588.test.ts`（新規、15 件: 報告の違い 3・公開中の手法の対比 5・広い規則が巻き込んでいた手法の対比 7）。
+- **公開内容**: このマージでは変わらない。State Space Models の作り直しは別に行う（#588）。
 
 ### R2-74 citation 詳細（データ）（#592）
 
