@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — S2 の参考文献リストを先読みし、arXiv の 15 s 待ちの間に S2 の要求を進める（#669、#570）
+
+- 新しい分野の初回生成（run 47628731415、generate 508 s）では、BFS と cross-node がペアごとに S2 の参考文献リスト（429 で 1→8 s の backoff）と arXiv HTML（15 s 間隔）を直列に待ち、arXiv の列が 172 s 空いていた（設計 54 §3.9）。これから引く引用元（seed、各 seed の子、cross-node のノード）のリストを、歩く側が arXiv の pacer を待つ間と自分の backoff の sleep の間だけ、同じ 1 本の S2 の列で先に取って預かる（`S2CitationSource.startReadAhead`・`readAhead`、`s2Lane.ts`）。
+- 窓は見積もり: 先読みは窓の終わりの 2 s 前までに送れる時だけ送るが、S2 の応答がそれより遅い時や歩く側が窓より早く戻った時は、歩く側の次の要求が先読みの 1 送信分（応答と 1.25 s の間隔）待つことがある。arXiv の窓は、そのページの seed の先読みがまだ始まっていない時だけ知らせる（始まっていれば歩く側は pacer ではなくその応答を待つので、窓を大きく見積もりすぎる）。
+- 結果は同じ: 預かった答えの統計・429 の記録・breaker・警告・memo・キャッシュの書き込みは、歩く側がそのリストを引く時点で今と同じ順に適用する。ids か題名が違う記録や breaker が開いている時は捨てて歩く側が自分で送る。使われなかった先読み（捨てた・閉じた時に未使用・breaker や close で再試行の途中で止めた）は、キャッシュに書かず送った要求を `wasted_requests` に、その 429 を `read_ahead_429` に数える（`s2 read-ahead:` 行と `s2 429 telemetry:` 行の末尾）ので、ネットワークの要求は先読み無しの分＋`wasted_requests`、S2 の 429 は `429`＋`read_ahead_429` ちょうど。先読みの時間は `s2 time:` の他の欄に入れず `read_ahead_s` に出す。close の後に backoff の sleep 中の先読みはその場で止まる（自前の unref したタイマーを消す）。S2 の送信は 1 本の lane で、間隔 1.25 s 以上・同時 1 本のまま。
+- `PAPERPILOT_S2_READAHEAD=off` で止められる。偽の時計の証明（`s2ReadAhead669.test.ts`）: 13 種の応答と breaker が開く 2 通りの世界 × 8 通りの先読みで結果・キャッシュのバイト・全統計・警告が一致、build 全体で `lineage.json`・キャッシュ・警告がバイト一致して早く終わる。再試行の途中で止めた先読み（5 送信 → `wasted_requests=5`・`read_ahead_429=5`）、連続 give-up 中と自分の give-up が未消費の間は始めない 2 つの守り、close で backoff のタイマーが消えることもテストした。見積もりは新しい分野の初回で約 −40〜−60 s。
+
 ### Changed — 生成ステップの時間の内訳をログに出す（#668、#570）
 
 - generate のログに、S2 の待ちの内訳（`s2 time: requests=… pace_wait_s=… backoff_429_s=… backoff_other_s=… http_s=…`）、arXiv HTML の需要側の待ち（`arxiv html time: requests=… demand_blocked_s=… demand_pacer_wait_s=… http_s=…`）、BFS の祖先の段・子孫の段・cross-node の終わりの区切り（`phase: <段> done (nodes=… edges=…); s2 requests=… 429=…; arxiv fetches=…`）を 1 行ずつ出す。新しい分野の初回（run 47628731415）では S2 の 429 の sleep と arXiv の 15 s 待ちの分け方がログから読めず、時間割が推定になっていた。
