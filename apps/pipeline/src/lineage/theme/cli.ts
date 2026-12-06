@@ -63,6 +63,7 @@ import {
 } from "./classificationGate.js";
 import { CROSSREF_DEFAULT_MAX_REQUESTS, CROSSREF_FILENAME } from "./crossrefReferences.js";
 import { DBLP_DEFAULT_MAX_QUERIES, DBLP_FILENAME } from "./dblpVenues.js";
+import { influentialClassicsEnabled } from "./influentialClassics.js";
 import { openalexPrefetchFromEnv } from "./openalexPrefetch.js";
 import {
   EXIT_REGRESSION_REFUSED,
@@ -522,6 +523,9 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
     // #644: the topic-gate pool's S2 abstract fallback in one batch ahead.
     // PAPERPILOT_S2_ABSTRACT_PREFETCH=off asks per list, as before.
     s2AbstractPrefetch: s2AbstractPrefetchEnabled(process.env),
+    // R2-77 (#674): influential classics the citation ceiling kept out.
+    // PAPERPILOT_INFLUENTIAL_CLASSICS=off disables the pass.
+    influentialClassics: influentialClassicsEnabled(process.env),
     cacheDir: lineageCacheDir(layout),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     email: env.openalexEmail,

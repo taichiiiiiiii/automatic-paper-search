@@ -31,6 +31,11 @@ import {
   makeEdge,
   type ThemeEdge,
 } from "./edges.js";
+import {
+  type OutsideReferenceTally,
+  recordOutsideReference,
+  selectClassicCandidates,
+} from "./influentialClassics.js";
 import { toThemeNode } from "./node.js";
 import { classifyWithoutLlm } from "./noLlmRelation.js";
 import type { ThemePaper } from "./openalexWork.js";
@@ -44,7 +49,12 @@ import {
   type S2RelationContext,
 } from "./s2Relations.js";
 import { filterOffTopicRefs } from "./seedFilters.js";
-import { prepareTopicGate, type TopicEmbedder, type TopicGateMeta } from "./topicEmbedding.js";
+import {
+  prepareTopicGate,
+  type TopicEmbedder,
+  type TopicGateMeta,
+  type TopicRelevance,
+} from "./topicEmbedding.js";
 import type { TopicScope } from "./topicScope.js";
 
 type Paper = ThemePaper;
@@ -129,14 +139,19 @@ export interface BFSResult {
    * embedding z, anchor seed). Empty when no `topicScope` is given. Used
    * by the post-cross-node weak-entry check and the admission log. */
   admissions: Map<string, NodeAdmission>;
+  /** R2-11 embedding scores of the depth-1 pool (`null` under the
+   * term-only rule / without a gate). R2-77: the influential-classics
+   * pass scores its candidates with the same pool statistics. */
+  relevance?: TopicRelevance | null;
 }
 
 /** R2-30: how one node got past the topic gate. */
 export interface NodeAdmission {
   /** `reference` = a reference of an expanded node (ancestor step),
    * `citing` = a paper citing a seed (descendants pass), `support` =
-   * the deferred co-citation pass. */
-  path: "reference" | "citing" | "support";
+   * the deferred co-citation pass, `classic` = R2-77 influential classic
+   * ({@link addInfluentialClassics}). */
+  path: "reference" | "citing" | "support" | "classic";
   /** The gate's verdict (`TopicScope.admits` / `admitsDescendant`). */
   why: string;
   /** Embedding z-score, `null` under the term-only rule. */
@@ -834,6 +849,7 @@ export async function runBfsAndDescendants(
     versionMerges,
     topicGate,
     admissions,
+    relevance,
   };
 }
 
@@ -1139,6 +1155,11 @@ export interface AddCrossNodeEdgesOptions {
   /** R2-28: Crossref reference lists for citing nodes that neither
    * OpenAlex nor S2 has a list for (`null`/omitted = off). */
   crossref?: CrossrefReferenceSource | null;
+  /** R2-77: when given, every OpenAlex reference of a graph node that is
+   * NOT in the graph is tallied here (with the citing node), for
+   * {@link addInfluentialClassics}. Observation only: the pass adds the
+   * same edges either way. */
+  outsideReferences?: OutsideReferenceTally | null;
 }
 
 /** A graph node as the paper dict the classifiers take (`paperId` = id). */
@@ -1149,6 +1170,130 @@ function nodeAsPaper(id: string, node: ThemeGraphNode | undefined): Paper {
 function yearOf(node: ThemeGraphNode | undefined): number | null {
   const y = node?.year;
   return typeof y === "number" && Number.isInteger(y) ? y : null;
+}
+
+export interface AddInfluentialClassicsOptions {
+  /** Filled by {@link addCrossNodeEdges} (`outsideReferences`). */
+  tally: OutsideReferenceTally;
+  scope: TopicScope;
+  /** The BFS pool's embedding scores (`BFSResult.relevance`). */
+  relevance: TopicRelevance | null;
+  maxSeedCite: number;
+  /** `BFSResult.admissions`; a classic is recorded with `path: "classic"`. */
+  admissions: Map<string, NodeAdmission>;
+  currentYear: number;
+  provider: LLMProvider | null;
+  strictMode: string;
+  s2Relations?: S2RelationContext | null;
+  apiCitations?: boolean;
+  apiStats?: { apiCitations: number; s2Unreachable: number };
+  minRefs?: number;
+  minShare?: number;
+  denylistPath?: string;
+  ceilingExemptPath?: string;
+  logger?: { warn: (msg: string) => void; info?: (msg: string) => void };
+}
+
+/**
+ * R2-77 (#674): admit the field's influential classics that the #209
+ * citation ceiling kept out (see `influentialClassics.ts` for the
+ * criterion). Run right after the cross-node pass. Each admitted paper
+ * gets an edge from every graph node that cites it, classified like any
+ * other pair. Mutates `nodes`, `edges` and `admissions`; adds nothing
+ * (and makes no request) when no candidate qualifies. Without an active
+ * topic gate nothing is admitted.
+ */
+export async function addInfluentialClassics(
+  nodes: Map<string, ThemeGraphNode>,
+  edges: ThemeEdge[],
+  options: AddInfluentialClassicsOptions,
+): Promise<{ admitted: { id: string; refs: number }[]; edgesAdded: number }> {
+  const { scope, relevance, admissions, provider, strictMode } = options;
+  const admitted: { id: string; refs: number }[] = [];
+  let edgesAdded = 0;
+  if (!scope.options.gate) return { admitted, edgesAdded };
+  const candidates = selectClassicCandidates(options.tally, {
+    nodeCount: nodes.size,
+    maxSeedCite: options.maxSeedCite,
+    minRefs: options.minRefs,
+    minShare: options.minShare,
+    denylistPath: options.denylistPath,
+    ceilingExemptPath: options.ceilingExemptPath,
+  });
+  if (candidates.length === 0) return { admitted, edgesAdded };
+  const counter = llmCounter(provider, options.apiCitations ?? false);
+  try {
+    const titles = new TitleIdentity();
+    for (const [id, node] of nodes) titles.register(id, node as unknown as Record<string, unknown>);
+    if (relevance !== null) await relevance.ensure(candidates.map((c) => c.paper));
+    const existing = new Set(edges.map((e) => `${e.src}\u0000${e.dst}`));
+    for (const { paper, citers } of candidates) {
+      const id = paper.paperId;
+      if (nodes.has(id)) continue;
+      const refs = citers.length;
+      const twin = titles.resolve(paper);
+      if (twin !== null) {
+        options.logger?.info?.(
+          `topic gate: influential classic candidate ${id} is another record of ${twin} (refs from lineage=${refs})`,
+        );
+        continue;
+      }
+      const z = relevance?.z(id) ?? null;
+      const why = scope.admits(paper, 0, z);
+      if (why === null) {
+        options.logger?.info?.(
+          `topic gate: influential classic candidate ${id} kept out by the gate (refs from lineage=${refs}, z=${z === null ? "-" : z.toFixed(2)})`,
+        );
+        continue;
+      }
+      nodes.set(id, toThemeNode(paper, { trending: isTrending(paper, options.currentYear) }));
+      titles.register(id, paper);
+      admissions.set(id, {
+        path: "classic",
+        why,
+        z,
+        anchor: citers[0] ?? "",
+        aboutTheme: aboutTheme(scope, paper),
+      });
+      admitted.push({ id, refs });
+      options.logger?.warn(
+        `topic gate: admitted influential classic ${id} (refs from lineage=${refs}) ${JSON.stringify(String(paper.title ?? "").slice(0, 80))}`,
+      );
+      for (const citingId of citers) {
+        const citingNode = nodes.get(citingId);
+        if (citingNode === undefined) continue;
+        const edgeKey = `${id}\u0000${citingId}`;
+        if (existing.has(edgeKey)) continue;
+        const cls = await classifyPair(
+          paper,
+          paper,
+          citingNode as unknown as Record<string, unknown>,
+          counter,
+          strictMode,
+          options.s2Relations ?? null,
+        );
+        if (cls === null) continue;
+        edges.push(
+          makeEdge(cls, {
+            srcId: id,
+            dstId: citingId,
+            parent: paper,
+            child: citingNode as unknown as Record<string, unknown>,
+            intentRecord: paper,
+            provider,
+          }),
+        );
+        existing.add(edgeKey);
+        edgesAdded += 1;
+      }
+    }
+  } finally {
+    if (options.apiStats) {
+      options.apiStats.apiCitations += counter.apiCitationEdges;
+      options.apiStats.s2Unreachable += counter.s2Unreachable;
+    }
+  }
+  return { admitted, edgesAdded };
 }
 
 /** Find citation links between nodes already in the graph (#54/#55).
@@ -1305,7 +1450,11 @@ async function crossNodeWalk(
       const alias = nodeIds.has(rawRef.paperId) ? null : titles.resolve(rawRef);
       const ref = alias === null ? rawRef : { ...rawRef, paperId: alias };
       const refId = ref.paperId;
-      if (!nodeIds.has(refId)) continue;
+      if (!nodeIds.has(refId)) {
+        if (options.outsideReferences)
+          recordOutsideReference(options.outsideReferences, ref, citingId);
+        continue;
+      }
       if (refId === citingId) continue; // S2 self-loop anomaly
       if (!(isAnchor(citingId) || isAnchor(refId))) continue;
       const edgeKey = `${refId}\u0000${citingId}`;
