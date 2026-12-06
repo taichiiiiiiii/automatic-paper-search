@@ -315,8 +315,10 @@ describe("citation-function gold set (R2-78)", () => {
       expect(t.published).toEqual(pick(PUBLISHED[fn]));
       expect(t.replayed).toEqual(pick(REPLAYED_AFTER[fn]));
       expect(t.full).toEqual(pick(FULL_AFTER[fn]));
-      expect(t.tier).toBe(tierForPrecision(t));
-      expect(t.write).toBe(t.tier !== "hide");
+      // Write follows the measured tier; the display tier may only be lowered
+      // by a documented override (core's tier test pins the table).
+      expect(t.write).toBe(tierForPrecision(t) !== "hide");
+      expect(t.tier).toBe(t.displayOverride?.tier ?? tierForPrecision(t));
     }
     const tiers = Object.fromEntries(
       CITATION_FUNCTIONS.map((f) => [f, CITATION_FUNCTION_TIERS[f].tier]),
@@ -326,8 +328,8 @@ describe("citation-function gold set (R2-78)", () => {
       contrasts: "show",
       surveyed: "show",
       compares: "hedged",
-      follows_setup: "hedged",
-      mentions: "hedged",
+      follows_setup: "hide",
+      mentions: "hide",
       uses_resource: "hide",
       s2_result: "hide",
       cited_only: "hide",

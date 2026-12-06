@@ -14,7 +14,17 @@
  * (`apps/pipeline/test/lineage/theme/fixtures/citation-function-gold-v1.json`,
  * 201 edges; `citationFunctionGold.test.ts` pins them). Change a tier by
  * re-measuring and editing the numbers, never by hand-picking the tier: the
- * test recomputes every tier from its numbers with `tierForPrecision`.
+ * test recomputes every measured tier from its numbers with `tierForPrecision`.
+ *
+ * `write` and the display `tier` are separate decisions:
+ *  - `write` follows the MEASURED tier (`tierForPrecision`): a function
+ *    measured unreliable is not written; everything else is.
+ *  - `tier` is what the UI draws. It equals the measured tier unless
+ *    `displayOverride` lowers it, with the reason written next to it (e.g. a
+ *    fresh, unseen sample came in lower than the in-sample estimate). An
+ *    override may only LOWER the tier (show > hedged > hide), never raise it,
+ *    and it never changes `write`: a non-claim like `mentions` stays in the
+ *    data, the UI simply keeps drawing the plain 「引用」.
  */
 
 import type { CitationFunction } from "./index.js";
@@ -45,12 +55,33 @@ export interface CitationFunctionMeasure {
   tunedInSample: boolean;
 }
 
-export interface CitationFunctionTierEntry extends CitationFunctionMeasure {
+/** Why the UI draws a function lower than its measured tier. */
+export interface CitationFunctionDisplayOverride {
   tier: CitationFunctionTier;
-  /** Whether the pipeline writes the function into the public data. */
+  reason: string;
+}
+
+export interface CitationFunctionTierEntry extends CitationFunctionMeasure {
+  /** Correct / judged on a FRESH sample the rules were not tuned on (one
+   * judge, R2-78b follow-up); `null` = not judged yet. Recorded, not fed into
+   * `tierForPrecision` (the samples are small); it is what an override cites. */
+  fresh: { correct: number; n: number } | null;
+  /** The tier the UI draws: `displayOverride?.tier ?? tierForPrecision(this)`. */
+  tier: CitationFunctionTier;
+  /** A documented lowering of the display tier; `null` = the measured tier. */
+  displayOverride: CitationFunctionDisplayOverride | null;
+  /** Whether the pipeline writes the function into the public data
+   * (`tierForPrecision(this) !== "hide"`, or nothing to measure). */
   write: boolean;
   note: string;
 }
+
+/** Display order of the tiers, strongest first (an override may only move right). */
+export const CITATION_FUNCTION_TIER_ORDER: readonly CitationFunctionTier[] = [
+  "show",
+  "hedged",
+  "hide",
+];
 
 /** Date of the measurement the table rests on. */
 export const CITATION_FUNCTION_TIERS_AS_OF = "2026-12-06";
@@ -82,8 +113,10 @@ export const CITATION_FUNCTION_TIERS: Readonly<
     published: { correct: 30, n: 30 },
     replayed: { correct: 30, n: 30 },
     full: { correct: 30, n: 30 },
+    fresh: null,
     tunedInSample: false,
     tier: "show",
+    displayOverride: null,
     write: true,
     note: "概説で紹介",
   },
@@ -91,8 +124,10 @@ export const CITATION_FUNCTION_TIERS: Readonly<
     published: { correct: 19, n: 20 },
     replayed: { correct: 18, n: 19 },
     full: { correct: 19, n: 20 },
+    fresh: null,
     tunedInSample: false,
     tier: "show",
+    displayOverride: null,
     write: true,
     note: "手法を発展（強い関係 extends と同じ辺）",
   },
@@ -100,8 +135,10 @@ export const CITATION_FUNCTION_TIERS: Readonly<
     published: { correct: 14, n: 15 },
     replayed: { correct: 13, n: 13 },
     full: { correct: 14, n: 15 },
+    fresh: null,
     tunedInSample: false,
     tier: "show",
+    displayOverride: null,
     write: true,
     note: "違いを指摘（強い関係 contrasts と同じ辺）",
   },
@@ -109,35 +146,51 @@ export const CITATION_FUNCTION_TIERS: Readonly<
     published: { correct: 20, n: 30 },
     replayed: { correct: 16, n: 21 },
     full: { correct: 20, n: 25 },
+    fresh: { correct: 10, n: 12 },
     tunedInSample: true,
     tier: "hedged",
+    displayOverride: null,
     write: true,
-    note: "比較の対象（推定）。「最高性能」だけの文と他者の報告を外した",
+    note: "比較の対象（推定）。「最高性能」だけの文と他者の報告を外した。新しい標本 10/12",
   },
   follows_setup: {
     published: { correct: 18, n: 30 },
     replayed: { correct: 13, n: 17 },
     full: { correct: 18, n: 22 },
+    fresh: { correct: 4, n: 4 },
     tunedInSample: true,
-    tier: "hedged",
+    tier: "hide",
+    displayOverride: {
+      tier: "hide",
+      reason:
+        "新しい標本では 4 本しか判定できず（4/4、Wilson 下限 0.51）、標本内の再生後 13/17 の Wilson 下限も 0.53。0.65 を保つと言えるまで画面は「引用」のまま（書くのは続ける）",
+    },
     write: true,
-    note: "設定にならう（推定）。設定の語がない「手法の採用」を外した",
+    note: "設定にならう。設定の語がない「手法の採用」を外した。画面は「引用」のまま（displayOverride）",
   },
   mentions: {
     published: { correct: 17, n: 30 },
     replayed: { correct: 17, n: 23 },
     full: { correct: 17, n: 21 },
+    fresh: { correct: 7, n: 12 },
     tunedInSample: true,
-    tier: "hedged",
+    tier: "hide",
+    displayOverride: {
+      tier: "hide",
+      reason:
+        "新しい標本で 7/12 = 0.58 と 0.65 を下回り、標本内の再生後 17/23 の Wilson 下限も 0.54。公開中の mentions 855 本のうち 433 本は引用文がなく測っていない。主張のない「引用」なので書くのは続ける",
+    },
     write: true,
-    note: "引用（今の灰色のまま）。利用・違い・比較を述べる文を外した",
+    note: "引用（今の灰色のまま）。利用・違い・比較を述べる文を外した。画面は「引用」のまま（displayOverride）",
   },
   uses_resource: {
     published: { correct: 16, n: 30 },
     replayed: { correct: 15, n: 22 },
     full: { correct: 16, n: 24 },
+    fresh: null,
     tunedInSample: true,
     tier: "hide",
+    displayOverride: null,
     write: false,
     note: "0.667 は 0.65 に近く、同じ標本で直した数字なので書かない",
   },
@@ -145,8 +198,10 @@ export const CITATION_FUNCTION_TIERS: Readonly<
     published: { correct: 4, n: 16 },
     replayed: { correct: 3, n: 4 },
     full: { correct: 3, n: 4 },
+    fresh: null,
     tunedInSample: true,
     tier: "hide",
+    displayOverride: null,
     write: false,
     note: "結果の語がない文を外すと 4 本しか残らず、精度を言えない",
   },
@@ -154,12 +209,19 @@ export const CITATION_FUNCTION_TIERS: Readonly<
     published: { correct: 0, n: 0 },
     replayed: null,
     full: null,
+    fresh: null,
     tunedInSample: false,
     tier: "hide",
+    displayOverride: null,
     write: true,
     note: "参考文献リストにある事実（文の読み取りではない）。表示は「引用」のまま",
   },
 });
+
+/** The tier the measurement alone earns (before any display override). */
+export function measuredCitationFunctionTier(fn: CitationFunction): CitationFunctionTier {
+  return tierForPrecision(CITATION_FUNCTION_TIERS[fn]);
+}
 
 /** The display tier of `fn` (`hide` for an unknown value). */
 export function citationFunctionTier(fn: string): CitationFunctionTier {

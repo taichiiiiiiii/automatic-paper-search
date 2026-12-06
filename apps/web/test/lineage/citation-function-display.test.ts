@@ -21,19 +21,14 @@ describe("R2-78b: citation function display reads core's tier table", () => {
       label: "比較の対象（推定）",
       dashed: true,
     });
-    expect(citationFunctionDisplay({ function: "follows_setup" })?.label).toBe(
-      "設定にならう（推定）",
-    );
-    // mentions reads as the plain 「引用」 of today.
-    expect(citationFunctionDisplay({ function: "mentions" })).toMatchObject({
-      label: "引用",
-      dashed: false,
-    });
   });
 
   it("never shows a hidden, unknown or malformed function", () => {
     for (const v of [
       { function: "uses_resource" },
+      // Written to the data, but drawn as the plain 「引用」 (displayOverride).
+      { function: "mentions" },
+      { function: "follows_setup" },
       { function: "s2_result" },
       { function: "cited_only" },
       { function: "brand_new" },

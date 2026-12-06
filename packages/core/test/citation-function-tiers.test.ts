@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CITATION_FUNCTION_TIER_ORDER,
   CITATION_FUNCTION_TIERS,
   CITATION_FUNCTION_TIERS_AS_OF,
   CITATION_FUNCTIONS,
@@ -7,6 +8,7 @@ import {
   citationFunctionTier,
   estimatedPrecision,
   HEDGE_AT,
+  measuredCitationFunctionTier,
   SHOW_AT,
   tierForPrecision,
   writeCitationFunction,
@@ -30,15 +32,59 @@ describe("citation-function tier table (design 41 R2-78b)", () => {
     expect(CITATION_FUNCTION_TIERS_AS_OF).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it("derives each tier from its numbers; writes everything that is not hidden by measurement", () => {
+  it("write follows the measured tier; the display tier is the measured one unless a documented override lowers it", () => {
+    const rank = (t: string) => CITATION_FUNCTION_TIER_ORDER.indexOf(t as never);
     for (const fn of CITATION_FUNCTIONS) {
       const t = CITATION_FUNCTION_TIERS[fn];
-      expect(t.tier).toBe(tierForPrecision(t));
+      const measured = tierForPrecision(t);
+      expect(measuredCitationFunctionTier(fn)).toBe(measured);
       // Hidden by measurement => not written. cited_only is not a sentence
-      // reading (nothing to measure) and is the only hidden-but-written one.
-      expect(t.write).toBe(t.tier !== "hide" || t.published.n === 0);
+      // reading (nothing to measure) and is the only measured-hidden-but-written one.
+      expect(t.write).toBe(measured !== "hide" || t.published.n === 0);
       expect(writeCitationFunction(fn)).toBe(t.write);
+      expect(t.tier).toBe(t.displayOverride?.tier ?? measured);
+      if (t.displayOverride !== null) {
+        // An override only lowers the tier, and always says why.
+        expect(rank(t.displayOverride.tier)).toBeGreaterThan(rank(measured));
+        expect(t.displayOverride.reason.length).toBeGreaterThan(20);
+      }
     }
+  });
+
+  it("the table: display tier, measured tier, write, override (design 41 R2-78b)", () => {
+    const table = Object.fromEntries(
+      CITATION_FUNCTIONS.map((f) => {
+        const t = CITATION_FUNCTION_TIERS[f];
+        return [f, [t.tier, measuredCitationFunctionTier(f), t.write, t.displayOverride !== null]];
+      }),
+    );
+    expect(table).toEqual({
+      surveyed: ["show", "show", true, false],
+      builds_on: ["show", "show", true, false],
+      contrasts: ["show", "show", true, false],
+      compares: ["hedged", "hedged", true, false],
+      // Fresh sample 4/4 (too few) / 7/12 = 0.58: drawn as the plain 「引用」,
+      // still written (a non-claim, like cited_only).
+      follows_setup: ["hide", "hedged", true, true],
+      mentions: ["hide", "hedged", true, true],
+      uses_resource: ["hide", "hide", false, false],
+      s2_result: ["hide", "hide", false, false],
+      cited_only: ["hide", "hide", true, false],
+    });
+  });
+
+  it("records the fresh (unseen, single-judge) sample", () => {
+    const fresh = Object.fromEntries(
+      CITATION_FUNCTIONS.filter((f) => CITATION_FUNCTION_TIERS[f].fresh !== null).map((f) => [
+        f,
+        CITATION_FUNCTION_TIERS[f].fresh,
+      ]),
+    );
+    expect(fresh).toEqual({
+      compares: { correct: 10, n: 12 },
+      follows_setup: { correct: 4, n: 4 },
+      mentions: { correct: 7, n: 12 },
+    });
   });
 
   it("decision rule: thresholds, in-sample margin, minimum sample, conservative estimate", () => {
@@ -61,8 +107,8 @@ describe("citation-function tier table (design 41 R2-78b)", () => {
       contrasts: "show",
       surveyed: "show",
       compares: "hedged",
-      follows_setup: "hedged",
-      mentions: "hedged",
+      follows_setup: "hide",
+      mentions: "hide",
       uses_resource: "hide",
       s2_result: "hide",
       cited_only: "hide",

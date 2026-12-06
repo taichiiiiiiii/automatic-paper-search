@@ -10,7 +10,9 @@
  * the table hides can never be shown by accident.
  *
  * Wording: design 41 R2-78 「表示の推奨と日本語の言い方」. A hedged function
- * says 「（推定）」 and is drawn dashed.
+ * says 「（推定）」 and is drawn dashed. The tier read here is the DISPLAY
+ * tier (`displayOverride` included): `mentions` and `follows_setup` are
+ * written to the data but drawn as the plain 「引用」.
  */
 import {
   CITATION_FUNCTIONS,
@@ -51,8 +53,7 @@ export function citationFunctionDisplay(citation: unknown): CitationFunctionDisp
   const tier = citationFunctionTier(fn);
   if (tier === "hide") return null;
   const f = fn as CitationFunction;
-  // `mentions` is hedged but its wording is the plain 「引用」: nothing to hedge.
-  const hedged = tier === "hedged" && f !== "mentions";
+  const hedged = tier === "hedged";
   return {
     function: f,
     tier,

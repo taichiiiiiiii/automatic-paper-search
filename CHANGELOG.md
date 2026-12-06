@@ -11,6 +11,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 引用文 1 文から見える誤りの型ごとに、弱い働きのラベルを**外す**規則を足した（別の働きへの付け替えはしない）。比較（compares）: 「state of the art」だけの文、他者が示した比較の紹介。設定にならう（follows_setup）: 設定の語がない「手法の採用」、instead of、他者のやり方の紹介。利用（uses_resource）: 「使えなかった」などの否定、「X に似ている（X も使う）」、we compare。言及（mentions）: 利用・違い・比較を述べる文。S2 の result: 結果の語がない文。
 - 正解ラベル集（201 本）での精度（再生できる辺／全体の見積もり）: compares 0.696 → 0.762／0.800、follows_setup 0.565 → 0.765／0.818、mentions 0.567 → 0.739／0.810、uses_resource 0.556 → 0.682／0.667、s2_result 0.25 → 3/4。規則は同じ標本を見て書いたので甘めの数字（設計 41 R2-78b）。
 - 働きごとの表示の層（show / hedged / hide、数字と日付付き）を `packages/core/src/citation-function/tiers.ts` に置いた。パイプラインは hide の働き（uses_resource・s2_result）を公開データに書かない（`cited_only` は事実なので書く）。Web の `citationFunctionDisplay` も同じ表を読む（今は画面は変わらない）。
+- 書くこと（`write`、測った層に従う）と画面の層（`tier`）を分けた。新しい標本（規則を見ていない辺、判定者 1 人）で compares 10/12 = 0.83、mentions 7/12 = 0.58、follows_setup 4/4（少なすぎる）。mentions と follows_setup は書き続けるが、画面では今の「引用」のまま（`displayOverride`、理由付き）。画面で働きを描くのは surveyed・builds_on・contrasts（そのまま）と compares（破線・「推定」）だけ。
 - 関係・confidence・根拠文・provenance・強い関係は変わらない（公開中 16 テーマの規則の辺 2,082 本を再生し、`citation` 以外が一致）。公開データはこの変更では書き換えない。
 
 ### Added — 引用の働き（citation.function）の正解ラベル集と働きごとの精度（#673、#592）
