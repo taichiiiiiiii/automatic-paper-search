@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 版番号の正規表現を、題名の最初の語が要旨に無いときは作らない（#521）
+
+- `abstractContradictsTitle` は題名ごとに Unicode 正規表現を作っており、テーマのページの読み込みで目立っていた。ASCII の最初の語が小文字化した要旨に含まれなければ正規表現は一致し得ないので作らない（非 ASCII の語は従来どおり正規表現）。判定は変わらない: 公開中の系譜 26 本の 2,801 組と、題名に版番号を付けた合成 3,705 組（真 1,102 件）で旧実装と一致。11/21 のローカル測定（NeRF 412px、CPU 4 倍、10 回ずつ）で読み込みの長いタスクの合計の中央値 245.5→222.5 ms。
+
 ### Changed — S2 の参考文献リストを先読みし、arXiv の 15 s 待ちの間に S2 の要求を進める（#669、#570）
 
 - 新しい分野の初回生成（run 47628731415、generate 508 s）では、BFS と cross-node がペアごとに S2 の参考文献リスト（429 で 1→8 s の backoff）と arXiv HTML（15 s 間隔）を直列に待ち、arXiv の列が 172 s 空いていた（設計 54 §3.9）。これから引く引用元（seed、各 seed の子、cross-node のノード）のリストを、歩く側が arXiv の pacer を待つ間と自分の backoff の sleep の間だけ、同じ 1 本の S2 の列で先に取って預かる（`S2CitationSource.startReadAhead`・`readAhead`、`s2Lane.ts`）。
