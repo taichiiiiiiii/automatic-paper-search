@@ -837,6 +837,20 @@ const DATA_REQUIREMENT =
  * visualizes the expected ray termination distance, we use the median”). */
 const VISUAL_CONTRAST =
   /\b(?:unlike|in\s+contrast\s+to|as\s+opposed\s+to|different\s+from)\b[^.;]{0,80}?\bvisuali[sz](?:e|es|ed|ing|ations?)\b/i;
+/** #588 (D8:A, R2-73c): the difference is in how evaluation results are
+ * REPORTED (“We use the non-normalized HellaSwag evaluation results …, which
+ * differs from those in [9]”): a comparison of reported numbers, not of the
+ * method. Kept narrow so method contrasts about scores, metrics or how
+ * something is computed stay strong (Opus review of #664):
+ * (a) a RESULT / NUMBER noun (results, numbers, accuracy, values — never bare
+ *     scores or metrics) … differ(s) / different from those / the ones / the
+ *     results (numbers, values) REPORTED in|by, or in [n];
+ * (b) differ(s) / different from X in how (the) results / numbers are
+ *     reported / evaluated / measured (not computed / calculated), or
+ *     because of / due to the evaluation / reporting protocol / convention
+ *     (not a bare “in the evaluation setup”). */
+const REPORTING_CONTRAST =
+  /\b(?:results?|numbers?|accurac(?:y|ies)|values?)\b[^.;]{0,60}?\b(?:differs?|different)\s+from\s+(?:those|the\s+ones|the\s+(?:results?|numbers?|values?))\s+(?:reported\s+(?:in|by)\b|in\s*\[\d)|\b(?:differs?|different)\s+from\b[^.;]{0,80}?\b(?:in\s+how\s+(?:the\s+)?(?:results?|numbers?)\s+(?:are|were|is|was)\s+(?:reported|measured|evaluated)\b|(?:because\s+of|due\s+to)\s+(?:the|its|their|our)\s+(?:evaluation|reporting)\s+(?:protocols?|conventions?)\b)/i;
 /** #588 type 4: the main clause adopts something the cited paper introduced
  * (“our Omni Mamba leverages the selection mechanism introduced in Mamba”). */
 const ADOPTED_FROM =
@@ -1245,6 +1259,8 @@ function classifySentence(
     if (SETTING_CONTRAST.test(flat) || DATA_REQUIREMENT.test(flat) || VISUAL_CONTRAST.test(flat)) {
       return mk("compares_with", "phrase_compare", 0.7);
     }
+    // #588 (D8:A): a difference in how evaluation results are reported.
+    if (REPORTING_CONTRAST.test(flat)) return mk("compares_with", "phrase_compare", 0.7);
   }
   if (fp && anyMatch(CONTRAST_PATTERNS_V3, sentence)) {
     // R2-23: a targeted contrast also needs the cue to govern the cited

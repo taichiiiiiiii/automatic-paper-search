@@ -1000,6 +1000,20 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
   - 単一の意味のテーマで 2 系統が出ないことの確認は、公開データの全テーマで続ける（SSM は除外のまま）
 - **公開内容**: このマージでは変わらない。SSM の作り直しは別に行う（#588）
 
+### R2-73c（#663・#588、D8:A）評価結果の報告の仕方の違いを対比として読まない
+
+オーナー判断 D8:A（#588）に基づく。強い関係を「強くない」へ変えるだけで、新しく強くなる組はない。公開の基準は変えない。
+
+- **誤り**: State Space Models の BlackMamba ← Mamba が contrasts（強い関係）になっていた。引用文は「* We use the non-normalized HellaSwag evaluation results in this paper, which differs from those in [9]」で、違うのは評価結果の数値の報告の仕方（正規化しない HellaSwag の値を使う）であり、Mamba の手法との対比ではない。
+- **規則**（`classify/apiRelations.ts::REPORTING_CONTRAST`、型 3 の `SETTING_CONTRAST` などと同じ場所）: 対比の手がかりがあっても、次のどちらかに当たる文は `compares_with`（`phrase_compare`、対象なし、強い関係でない）にする。手法の対比を巻き込まないよう狭く取る（#664 の Opus レビュー）。
+  - (a) 結果・数値の名詞（results / numbers / accuracy / values。scores・metrics 単独は対象外）… differ(s) / different from those / the ones / the results（numbers / values）に続けて「reported in / by」か「in [n]」
+  - (b)「differ(s) / different from X in how (the) results / numbers are reported / evaluated / measured」（computed / calculated は対象外）、または「… because of / due to the evaluation / reporting protocol / convention」（「in the evaluation setup」だけでは当てない）
+  - 当てない（強い関係のまま。`reportingContrastR588.test.ts` で固定）: 「Our method differs from FlashAttention [9] in how the scores are computed」「Our model differs from [9] in how scores are computed and normalized」「Our approach differs from [9] in how the results are computed: we recompute the softmax …」「Our attention scores differ from those in [9] in that …」「Our learned metric differs from those in [9] …」「Our ranking scores differ from the ones in [9] since we learn them …」「Our method differs from [9] in the evaluation setup, using a novel IO-aware algorithm」。最初の版（広い規則）はこの 7 文をすべて強くない関係にしていた。
+- **再生**（`replay_strong_edges`、公開中の全系譜の強い関係 132 本を新旧の規則で 1 文ずつ）: 変わったのは **BlackMamba ← Mamba の 1 本だけ**（contrasts → baseline_only）。監査済み 4 テーマ（24 本）は新旧で同一。公開中の引用文で「differ(s) / different from」を含む強い関係 6 本のうち、手法の対比 5 本（FastNeRF ← NeRF、REAR ← The Power of Noise、SoRA ← AdaLoRA、TCL ← SimCSE、NCL ← PCL）は変わらない（NCL ← PCL は新旧とも再生では baseline_only）。BlackMamba ← Mamba は S2 の引用文 10 本をすべて渡した判定でも baseline_only になる。
+- **再現率の損失**: `data/state/lineage-cache` の全文字列 91,568 本（狭めた後に数え直した重複なしの全文字列値 203,565 本でも同じ）のうちこの規則に当たるのは BlackMamba の 1 文だけ。狭めた規則でも再生の結果は広い規則と同一（変わるのは BlackMamba の 1 本だけ）。受け入れた損失（より厳しい方向のみ）: 「Our results differ from those reported in X because our method …」のように、報告された数値の違いを手法の違いで説明する本物の対比は strong にならない。逆に、scores / metrics や「計算の仕方（computed）」の違いを述べるだけで実は報告の違いである文（「our scores differ from those in [9] because we report …」など）は対比のまま残る（取りこぼしを受け入れる）。
+- 金データ（`strong-edge-gold-v1.json`）に 3 本を追加（id 116〜118: 誤り 1 = BlackMamba、壊してはいけない正しい例 2 = FastNeRF・REAR）。現行規則での再生は 65/70 = 0.929（旧規則では 65/71 = 0.915、誤りの 1 本が強い関係に残りテストが落ちる）。テスト: `reportingContrastR588.test.ts`（新規、15 件: 報告の違い 3・公開中の手法の対比 5・広い規則が巻き込んでいた手法の対比 7）。
+- **公開内容**: このマージでは変わらない。State Space Models の作り直しは別に行う（#588）。
+
 ### R2-74 citation 詳細（データ）（#592）
 
 辺に任意の `citation` オブジェクトを足した（データ側だけ。表示と日本語の言い方は決定 D1 待ち、正解ラベル集は次の PR）。規則の判定（`classifyS2Pair` の規則 ID）が持っていた細かい種類を、3 つの関係に潰さず残すためのもの。表示・監査用で、関係・確信度・根拠文・provenance・強い関係の数・公開の基準はどれも読まない。

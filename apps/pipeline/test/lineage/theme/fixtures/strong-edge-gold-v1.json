@@ -2077,6 +2077,63 @@
    "sentence": "Whereas Raffel et al. (2020) apply the text-to-text framework to English tasks only, our multilingual application of the text-to-text framework covers 101 languages.",
    "label": "correct",
    "note": "#588 type 5 must-not-break (synthetic, not published): same object as the while-clause, like Shazeer <- Eigen (id 68)"
+  },
+  {
+   "id": 116,
+   "theme": "state-space-models",
+   "published": "contrasts",
+   "cited": {
+    "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces",
+    "year": 2023,
+    "authors": [
+     "Albert Gu",
+     "Tri Dao"
+    ]
+   },
+   "citing": "BlackMamba: Mixture of Experts for State-Space Models",
+   "sentence": "* We use the non-normalized HellaSwag evaluation results in this paper, which differs from those in [9] Forward",
+   "label": "wrong",
+   "note": "#588 (D8:A): the evaluation numbers differ from those reported by Mamba (how results are reported), not a method contrast"
+  },
+  {
+   "id": 117,
+   "theme": "neural-radiance-fields",
+   "published": "contrasts",
+   "cited": {
+    "title": "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis",
+    "year": 2020,
+    "authors": [
+     "Ben Mildenhall",
+     "Pratul P. Srinivasan",
+     "Matthew Tancik",
+     "Jonathan T. Barron",
+     "Ravi Ramamoorthi"
+    ]
+   },
+   "citing": "FastNeRF: High-Fidelity Neural Rendering at 200FPS",
+   "sentence": "Our method differs from [27] in the structure of the implicit model, changing it in such a way that positional and directional components can be discretized and stored in sparse 3D grids.",
+   "label": "correct",
+   "note": "#588 (D8:A) must-not-break: 'differs from' about the method (structure of the implicit model)"
+  },
+  {
+   "id": 118,
+   "theme": "retrieval-augmented-generation",
+   "published": "contrasts",
+   "cited": {
+    "title": "The Power of Noise: Redefining Retrieval for RAG Systems",
+    "year": 2024,
+    "authors": [
+     "Florin Cuconasu",
+     "Giovanni Trappolini",
+     "Federico Siciliano",
+     "Simone Filice",
+     "Cesare Campagnano"
+    ]
+   },
+   "citing": "REAR: A Relevance-Aware Retrieval-Augmented Framework for Open-Domain Question Answering",
+   "sentence": "Different from previous works that ignore the relevance of document Cuconasu et al. (2024), we aim to integrate the relevance score of each document into LLMs to assess document reliabilities and subsequently guide the generation process.",
+   "label": "correct",
+   "note": "#588 (D8:A) must-not-break: 'different from' about the method (ignoring document relevance)"
   }
  ]
 }
