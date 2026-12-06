@@ -10,10 +10,11 @@
  * (`schemas/lineage-artifact-v1.schema.json`, `$defs.citationDetail`) pins
  * the same enums.
  *
- * Japanese display labels and display tiers are NOT defined here yet: the
- * wording is owner decision D1 and the tiers come from the labelled
- * accuracy set (PR 3).
+ * The display tiers (and which functions the pipeline writes at all) are
+ * the measured table in `./tiers.ts` (design 41 R2-78b), re-exported here.
  */
+
+export * from "./tiers.js";
 
 /** Value of `meta.citation_detail_version` on a file whose builder can emit `citation`. */
 export const CITATION_DETAIL_VERSION = "citation-function-v1";

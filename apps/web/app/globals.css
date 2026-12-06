@@ -57,6 +57,13 @@
   --rel-ablation: oklch(60% 0.13 240);
   --rel-baseline: oklch(60% 0.02 270);
   --rel-contrasts: oklch(58% 0.2 25);
+  /* R2-79: citation functions drawn on plain citations (always with their
+     own line pattern too, never colour alone). Solid contrast on --color-bg
+     (WCAG 1.4.11 non-text, >= 3:1): surveyed 4.3:1, compares 4.0:1 (was
+     68% L = 2.9:1). The hedged look of compares comes from its long dashes,
+     lower stroke opacity and 「（推定）」, not from a washed-out colour. */
+  --rel-surveyed: oklch(55% 0.12 205);
+  --rel-compares: oklch(60% 0.12 310);
 
   /* Fonts: the Latin stacks resolve to next/font/local-loaded
      variable-font CSS variables (set on <html> by app/fonts.ts), falling
