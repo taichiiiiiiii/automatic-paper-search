@@ -50,10 +50,12 @@ import {
   addInfluentialClassics,
   addVersionFamilyEdges,
   applyDeferredS2Relations,
+  type CrossNodeStats,
   confirmPreSeedEmbeddingAdmissions,
   confirmSupportAdmissions,
   confirmWeakAdmissions,
   dropReversedEdges,
+  emptyCrossNodeStats,
   runBfsAndDescendants,
 } from "./bfs.js";
 import {
@@ -969,6 +971,7 @@ export async function buildThemeLineage(
   // influential-classics pass on it also tallies the out-of-graph ones.
   const classicsOn = deps.influentialClassics === true && topicScope.options.gate;
   const outsideReferences: OutsideReferenceTally | null = classicsOn ? new Map() : null;
+  const crossStats: CrossNodeStats | null = classicsOn ? emptyCrossNodeStats() : null;
   const crossAdded = await addCrossNodeEdges(
     nodes,
     edges,
@@ -980,6 +983,7 @@ export async function buildThemeLineage(
       apiStats,
       crossref,
       outsideReferences,
+      stats: crossStats,
     },
     netDeps,
     completeness,
@@ -1001,10 +1005,16 @@ export async function buildThemeLineage(
       apiCitations: noLlm,
       apiStats,
       logger,
+      tallyFailures: crossStats?.failed ?? 0,
+      crossNode: { deps: netDeps, completeness, crossref },
     });
     if (classics.admitted.length > 0) {
+      const w = classics.walk;
       logger.warn(
-        `influential classics: admitted ${classics.admitted.length} paper(s) the citation ceiling kept out, ${classics.edgesAdded} edge(s)`,
+        `influential classics: admitted ${classics.admitted.length} paper(s) the citation ceiling kept out, ` +
+          `${classics.edgesAdded} edge(s) from citing nodes + ${classics.walkEdges} from the classics' own references ` +
+          `(extra requests: ${w?.uncached ?? 0} reference list(s) of ${w?.lists ?? 0} not cached, ` +
+          `${w?.failed ?? 0} failed, ${w?.pairs ?? 0} pair(s) classified)`,
       );
     }
   }

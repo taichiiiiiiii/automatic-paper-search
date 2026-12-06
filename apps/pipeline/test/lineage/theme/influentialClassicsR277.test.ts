@@ -14,17 +14,21 @@ import type { ThemeGraphNode } from "../../../src/lineage/shared/node.js";
 import {
   addCrossNodeEdges,
   addInfluentialClassics,
+  emptyCrossNodeStats,
   type NodeAdmission,
 } from "../../../src/lineage/theme/bfs.js";
 import type { ThemeEdge } from "../../../src/lineage/theme/edges.js";
+import type { ClassicCandidate } from "../../../src/lineage/theme/influentialClassics.js";
 import {
   droppedByCeilingOnly,
   INFLUENTIAL_CLASSICS_ENV,
   influentialClassicsEnabled,
+  isDatasetCandidate,
   MIN_LINEAGE_REFS,
   MIN_LINEAGE_SHARE,
   type OutsideReferenceTally,
   recordOutsideReference,
+  requiredLineageRefs,
   selectClassicCandidates,
 } from "../../../src/lineage/theme/influentialClassics.js";
 import type { ThemePaper } from "../../../src/lineage/theme/openalexWork.js";
@@ -181,6 +185,88 @@ describe("influential classics: criterion (R2-77)", () => {
   });
 });
 
+describe("influential classics: dataset papers and the bar (R2-77 review)", () => {
+  it("treats the canonical dataset papers without a dataset word as datasets", () => {
+    for (const title of [
+      "Microsoft COCO: Common Objects in Context",
+      "The Pascal Visual Object Classes (VOC) Challenge",
+      "The PASCAL Visual Object Classes Challenge: A Retrospective",
+      "ImageNet Large Scale Visual Recognition Challenge",
+      "ImageNet: A Large-Scale Hierarchical Image Database",
+    ]) {
+      expect(isDatasetCandidate(paper("d", title, 50_000, 2014, "")), title).toBe(true);
+    }
+    expect(isDatasetCandidate(DATASET)).toBe(true); // looksLikeDataset
+    expect(isDatasetCandidate({ ...FCN, publicationType: "dataset" })).toBe(true);
+    for (const p of [
+      FCN,
+      DEEPLAB,
+      paper(
+        "alexnet",
+        "ImageNet Classification with Deep Convolutional Neural Networks",
+        9e4,
+        2012,
+      ),
+    ]) {
+      expect(isDatasetCandidate(p), String(p.title)).toBe(false);
+    }
+  });
+
+  it("keeps COCO out even when the lineage cites it as often as FCN", () => {
+    const coco = paper("coco", "Microsoft COCO: Common Objects in Context", 40_000, 2014, "");
+    const tally: OutsideReferenceTally = new Map();
+    cite(tally, FCN, 20);
+    cite(tally, coco, 20);
+    const got = selectClassicCandidates(tally, { nodeCount: 34, maxSeedCite: MAX_SEED_CITE });
+    expect(got.map((c) => c.paper.paperId)).toEqual(["fcn"]);
+  });
+
+  it("computes the bar as max(5, 25% of the lineage) and reports papers one short", () => {
+    expect(requiredLineageRefs(34)).toBe(9);
+    expect(requiredLineageRefs(36)).toBe(9); // 9/36 = 0.25 exactly
+    expect(requiredLineageRefs(7)).toBe(5);
+    expect(requiredLineageRefs(83)).toBe(21);
+    const tally: OutsideReferenceTally = new Map();
+    cite(tally, FCN, 9);
+    cite(tally, DEEPLAB, 8); // one short of 9
+    cite(tally, WIDTH_CUT, 8); // one short, but below the ceiling: not a candidate at all
+    cite(tally, DATASET, 8); // one short, but a dataset
+    const nearMiss: ClassicCandidate[] = [];
+    const got = selectClassicCandidates(tally, {
+      nodeCount: 34,
+      maxSeedCite: MAX_SEED_CITE,
+      nearMiss,
+    });
+    expect(got.map((c) => c.paper.paperId)).toEqual(["fcn"]);
+    expect(nearMiss.map((c) => [c.paper.paperId, c.citers.length])).toEqual([["deeplab", 8]]);
+  });
+
+  it("logs near-threshold candidates and an incomplete count, without changing admission", async () => {
+    const tally: OutsideReferenceTally = new Map();
+    cite(tally, DEEPLAB, 8);
+    const info: string[] = [];
+    const warn: string[] = [];
+    const nodes = lineage();
+    const res = await addInfluentialClassics(
+      nodes,
+      [],
+      opts({
+        tally,
+        tallyFailures: 3,
+        logger: { warn: (m) => warn.push(m), info: (m) => info.push(m) },
+      }),
+    );
+    expect(res.admitted).toEqual([]);
+    expect(nodes.size).toBe(34);
+    expect(info).toEqual([
+      'influential classics: near-threshold candidate deeplab (refs from lineage=8, need 9 of 34) "DeepLab: Atrous Convolution and Fully Connected CRFs"',
+    ]);
+    expect(warn).toEqual([
+      "influential classics: reference counts incomplete: 3 graph node(s) whose reference list failed in the cross-node pass are not counted (admission unchanged)",
+    ]);
+  });
+});
+
 describe("addInfluentialClassics (R2-77)", () => {
   it("admits a 12k-citation classic cited by 9 lineage nodes, with an edge from each", async () => {
     const nodes = lineage();
@@ -209,7 +295,7 @@ describe("addInfluentialClassics (R2-77)", () => {
     cite(tally, RESNET, 1);
     cite(tally, DATASET, 20);
     const res = await addInfluentialClassics(nodes, edges, opts({ tally }));
-    expect(res).toEqual({ admitted: [], edgesAdded: 0 });
+    expect(res).toEqual({ admitted: [], edgesAdded: 0, walkEdges: 0, walk: null });
     expect(nodes.size).toBe(34);
     expect(edges).toEqual([]);
   });
@@ -333,5 +419,35 @@ describe("addCrossNodeEdges outside-reference tally (R2-77)", () => {
     expect(tallied).toEqual(plainEdges);
     expect([...tally.keys()]).toEqual(["fcn"]);
     expect([...tally.get("fcn")!.citers].sort()).toEqual(["b", "c"]);
+  });
+
+  it("counts lists, requests, failures and pairs without changing the edges", async () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), "classics-"));
+    dirs.push(cacheDir);
+    const nodes = new Map([
+      ["a", node("a", 2018)],
+      ["b", node("b", 2020)],
+      ["c", node("c", 2021)],
+    ]);
+    const fetchImpl = async (url: string, _init: FetchInit) => {
+      if (url.includes("/b/references")) {
+        return jsonResp(200, {
+          data: [
+            ref("a", "Lineage paper a for semantic segmentation", 900),
+            ref("fcn", FCN.title as string, 45_000),
+          ],
+        });
+      }
+      if (url.includes("/c/references")) throw new Error("socket hang up");
+      return jsonResp(200, { data: [] });
+    };
+    const deps = { fetchImpl, cacheDir, sleep: async () => {}, logger: { warn: () => {} } };
+    const stats = emptyCrossNodeStats();
+    const withStats: ThemeEdge[] = [];
+    await addCrossNodeEdges(nodes, withStats, { provider: null, strictMode: "off", stats }, deps);
+    expect(stats).toEqual({ lists: 3, uncached: 3, failed: 1, pairs: 1 });
+    const plain: ThemeEdge[] = [];
+    await addCrossNodeEdges(nodes, plain, { provider: null, strictMode: "off" }, deps);
+    expect(plain).toEqual(withStats);
   });
 });
