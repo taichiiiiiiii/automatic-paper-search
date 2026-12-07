@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 「利用」の規則（`uses_resource`）の辺の説明文から利用の断定を外す（#684）
+
+- 精度が低い（R2-78b、0.67〜0.68）`uses_resource` の辺の説明文を「「B」は「A」のデータ・コード等を利用している」から「「B」(年) は 「A」(年) を引用している（利用かは未確認）」に変えた。関係・confidence・強い関係の判定は変わらない。公開データは作り直さず、次にテーマ・学会の家系図を作る・作り直すときから新しい文になる。
+
 ### Added — 家系図の線に「引用の働き」を精度の段階つきで描き分ける（#679、#592、R2-79）
 
 - 辺の `citation.function` を、R2-78b の層の表（`packages/core/src/citation-function/tiers.ts`、画面の層）で描き分ける。どの面も Web の `citationFunctionDisplay(edge.citation)` ひとつを通す。「概説で紹介」は青緑の点々の線、「比較の対象（推定）」は紫の長い破線で描き、「手法を発展」・「違いを指摘」は今の拡張・対比の線のまま名前を出す。言及・設定の踏襲（書くが描かない）、利用・S2 の result（書かない）、引用文のないものは、今の灰色の「引用」のまま。
