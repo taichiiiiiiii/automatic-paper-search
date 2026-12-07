@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Contrastive Learning",
   "slug": "contrastive-learning",
-  "generated_at": "2026-11-30T00:31:23Z",
+  "generated_at": "2026-12-07T00:31:22Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-17",
-    "to": "2026-11-30",
+    "from": "2026-10-24",
+    "to": "2026-12-07",
     "days": 45
   },
   "lineage_generated_at": "2026-10-26T15:57:56.615000Z",
@@ -21,18 +21,18 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 1187
+    "pool_size": 1251
   },
   "stats": {
-    "fetched": 1135,
+    "fetched": 1198,
     "in_lineage": 0,
-    "excluded_type": 5,
-    "below_min_cites": 864,
+    "excluded_type": 2,
+    "below_min_cites": 912,
     "pages": 6,
     "truncated": false,
-    "off_topic": 215,
-    "kept": 51,
-    "capped": 1
+    "off_topic": 232,
+    "kept": 52,
+    "capped": 2
   },
   "items": [
     {
@@ -63,7 +63,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.273
+        "z": 1.314
       }
     },
     {
@@ -93,7 +93,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.377
+        "z": 2.434
       }
     },
     {
@@ -121,67 +121,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.438
+        "z": 1.481
       }
     },
     {
-      "id": "openalex:W7223177545",
-      "title": "Learning global and local representations for generalized category discovery in neurodegenerative diseases",
-      "publication_date": "2026-10-22",
+      "id": "openalex:W7242346191",
+      "title": "Where Do Scarce Labels Belong? Evaluating Contrastive Pretraining under Equal Compute and Realistic Label Budgets",
+      "publication_date": "2026-12-02",
       "year": 2026,
       "authors": [
-        "Yu Shen",
-        "Xiangli Yang",
-        "Yixiang Hu",
-        "Kai Qiao",
-        "Jinjin Hai"
+        "Mahmoud Alyosify",
+        "Mirna Imbabi",
+        "Natalie Nashed",
+        "Hazem M. Abbas"
       ],
-      "authors_truncated": true,
-      "venue": "Medical Physics",
-      "type": "article",
-      "doi": "10.1002/mp.70686",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1002/mp.70686",
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.02929",
+      "arxiv_id": "2612.02929",
+      "url": "https://doi.org/10.48550/arxiv.2612.02929",
       "cites_lineage": [
-        "openalex:W3018378048",
-        "openalex:W3035524453",
-        "openalex:W3036224891",
-        "openalex:W3158714121",
-        "openalex:W3204265989"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.359
-      }
-    },
-    {
-      "id": "openalex:W7222897972",
-      "title": "Learning long-tailed representations via diversity-enhanced contrastive learning",
-      "publication_date": "2026-10-18",
-      "year": 2026,
-      "authors": [
-        "Yibo Xu",
-        "Wenyi Zhao",
-        "Bin Zheng",
-        "Ziyang He",
-        "Weidong Zhang"
-      ],
-      "authors_truncated": true,
-      "venue": "Neural Networks",
-      "type": "article",
-      "doi": "10.1016/j.neunet.2026.109790",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.neunet.2026.109790",
-      "cites_lineage": [
-        "openalex:W3005680577",
         "openalex:W3009561768",
-        "openalex:W3018378048",
         "openalex:W3035524453",
-        "openalex:W3036224891"
+        "openalex:W3109620645",
+        "openalex:W3162410350"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.13
+        "z": 2.519
       }
     },
     {
@@ -209,92 +177,62 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.199
+        "z": 2.252
       }
     },
     {
-      "id": "openalex:W7223657344",
-      "title": "Internal Discrepancy for Contrastive Learning: Generalization Bounds and Downstream Behaviors",
-      "publication_date": "2026-10-23",
+      "id": "openalex:W4396913400",
+      "title": "No Fear of Representation Bias: Graph Contrastive Learning with Calibration and Fusion",
+      "publication_date": "2026-12-04",
       "year": 2026,
       "authors": [
-        "Jialiang Wang",
-        "Qing Ma",
-        "Xiong Zhou",
-        "Guiyang Hu",
-        "Haoliang Li"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.32729",
-      "arxiv_id": "2610.32729",
-      "url": "https://doi.org/10.48550/arxiv.2610.32729",
-      "cites_lineage": [
-        "openalex:W2917551568",
-        "openalex:W3027758526",
-        "openalex:W3035524453",
-        "openalex:W4229042118"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.754
-      }
-    },
-    {
-      "id": "openalex:W7223672040",
-      "title": "Rethinking Representation Geometry in Supervised Contrastive Learning under Long-Tailed Data",
-      "publication_date": "2026-10-23",
-      "year": 2026,
-      "authors": [
-        "Joonhyeok Jeong",
-        "Jy-yong Sohn",
-        "Kibok Lee"
+        "Jindong Li",
+        "Yuyuan Liu",
+        "Qianli Xing",
+        "Qi Wang"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.32039",
-      "arxiv_id": "2610.32039",
-      "url": "https://doi.org/10.48550/arxiv.2610.32039",
+      "venue": "Transactions on Graph Intelligence and Network Applications",
+      "type": "article",
+      "doi": "10.53941/tgina.2026.100010",
+      "arxiv_id": "2405.07155",
+      "url": "https://doi.org/10.53941/tgina.2026.100010",
       "cites_lineage": [
-        "openalex:W3005680577",
-        "openalex:W3027758526",
-        "openalex:W3035524453",
-        "openalex:W3175613352"
+        "openalex:W3034693603",
+        "openalex:W3095746859",
+        "openalex:W3168406300"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.47
+        "z": 2.387
       }
     },
     {
-      "id": "openalex:W7201868424",
-      "title": "Prompt-Guided Graph Contrastive Learning with Controllable Augmentation and Fine-Grained Preference Modeling for Recommendation",
-      "publication_date": "2026-10-21",
+      "id": "openalex:W7242238641",
+      "title": "AC-BACL: Adaptive Boundary-Aware Contrastive Learning for Pixel-Level Imbalanced Medical Image Segmentation",
+      "publication_date": "2026-12-02",
       "year": 2026,
       "authors": [
-        "Shoujia Zhang",
-        "Enhao Cheng",
-        "Han Liu",
-        "Jianhua Yin",
-        "Tian Gan"
+        "Tran Cao Minh",
+        "Kien Cao-Van",
+        "Le Gia Minh",
+        "Tuan Anh Huynh",
+        "Nguyen Hoai Minh"
       ],
-      "authors_truncated": true,
-      "venue": "ACM Transactions on Information Systems",
-      "type": "article",
-      "doi": "10.1145/3831685",
+      "authors_truncated": false,
+      "venue": "Research Square",
+      "type": "preprint",
+      "doi": "10.21203/rs.3.rs-10735366/v1",
       "arxiv_id": null,
-      "url": "https://doi.org/10.1145/3831685",
+      "url": "https://doi.org/10.21203/rs.3.rs-10735366/v1",
       "cites_lineage": [
-        "openalex:W3206127589",
-        "openalex:W4220909642",
-        "openalex:W4224914537",
-        "openalex:W4381786098"
+        "openalex:W3018378048",
+        "openalex:W3035524453",
+        "openalex:W3122412340"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.808
+        "z": 1.421
       }
     },
     {
@@ -322,7 +260,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.331
+        "z": 1.373
+      }
+    },
+    {
+      "id": "openalex:W7240098802",
+      "title": "CLEAR: A Contrastive-Masked Foundation Model for BESIII Event Understanding",
+      "publication_date": "2026-11-24",
+      "year": 2026,
+      "authors": [
+        "Jingde Chen",
+        "Zijie Shang",
+        "Tong Liu",
+        "Yao Zhang",
+        "Beijiang Liu"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.33223",
+      "arxiv_id": "2611.33223",
+      "url": "https://doi.org/10.48550/arxiv.2611.33223",
+      "cites_lineage": [
+        "openalex:W3005680577",
+        "openalex:W3018378048",
+        "openalex:W3027758526"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.257
       }
     },
     {
@@ -350,7 +316,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.035
+        "z": 2.087
       }
     },
     {
@@ -378,7 +344,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.464
+        "z": 1.508
       }
     },
     {
@@ -394,8 +360,8 @@
         "Chao Sun"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
+      "venue": "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings",
+      "type": "conference-paper",
       "doi": "10.48550/arxiv.2611.09191",
       "arxiv_id": "2611.09191",
       "url": "https://doi.org/10.48550/arxiv.2611.09191",
@@ -406,7 +372,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.442
+        "z": 1.485
       }
     },
     {
@@ -434,7 +400,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.705
+        "z": 1.752
       }
     },
     {
@@ -462,7 +428,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.681
+        "z": 0.714
       }
     },
     {
@@ -489,7 +455,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.238
+        "z": 1.279
+      }
+    },
+    {
+      "id": "openalex:W7241594549",
+      "title": "Towards the BI-Imbalance: A Pruning-Based Contrastive Domain Adaptation Framework for Industrial Fault Diagnosis",
+      "publication_date": "2026-11-01",
+      "year": 2026,
+      "authors": [
+        "Gecheng Chen",
+        "Zeyu Yang",
+        "Jianqiang Li",
+        "Xinkai Chen",
+        "Chengwen Luo"
+      ],
+      "authors_truncated": false,
+      "venue": "IEEE/CAA Journal of Automatica Sinica",
+      "type": "article",
+      "doi": "10.1109/jas.2026.126002",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1109/jas.2026.126002",
+      "cites_lineage": [
+        "openalex:W2971155163",
+        "openalex:W3005680577",
+        "openalex:W3018378048"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.324
       }
     },
     {
@@ -515,7 +509,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.011
+        "z": 0.034
       }
     },
     {
@@ -543,57 +537,112 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.112
+        "z": 2.165
       }
     },
     {
-      "id": "openalex:W7223223623",
-      "title": "Mask-Guided Foreground–Background Contrastive Learning for Text-Guided COVID-19 Segmentation in Chest X-Ray and CT Images",
-      "publication_date": "2026-10-22",
+      "id": "openalex:W7242647156",
+      "title": "A neuro-symbolic alignment framework for legal judgment prediction via heterogeneous graph contrastive learning",
+      "publication_date": "2026-12-04",
       "year": 2026,
       "authors": [
-        "Baoyang Han",
-        "Jia Wei"
+        "Ailin Li",
+        "Wendi Zhu",
+        "Zhuang Chen",
+        "Haogang Zhang"
       ],
       "authors_truncated": false,
-      "venue": "Information",
+      "venue": "International Journal of Machine Learning and Cybernetics",
       "type": "article",
-      "doi": "10.3390/info17111058",
+      "doi": "10.1007/s13042-026-03409-6",
       "arxiv_id": null,
-      "url": "https://doi.org/10.3390/info17111058",
+      "url": "https://doi.org/10.1007/s13042-026-03409-6",
       "cites_lineage": [
-        "openalex:W3005680577",
-        "openalex:W3009561768",
-        "openalex:W3035524453"
+        "openalex:W3095746859",
+        "openalex:W3156636935"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.267
+        "z": 1.143
       }
     },
     {
-      "id": "openalex:W7222981453",
-      "title": "CM-EEGNet: Multiscale Contrastive Learning with Prototype-Based Channel Contribution Analysis for Dementia Diagnosis",
-      "publication_date": "2026-10-17",
+      "id": "openalex:W4415182168",
+      "title": "Detection of Breast Cancer Lumpectomy Margin with SAM-incorporated Forward-Forward Contrastive Learning",
+      "publication_date": "2026-12-03",
       "year": 2026,
       "authors": [
-        "Si-Yeon Park",
-        "Keun-Chang Kwak"
+        "Tyler B. Ward",
+        "Xiaoqin Wang",
+        "Braxton J. McFarland",
+        "Md Atik Ahamed",
+        "Sahar Nozad"
       ],
-      "authors_truncated": false,
-      "venue": "Applied Sciences",
+      "authors_truncated": true,
+      "venue": "ACM Transactions on Computing for Healthcare",
       "type": "article",
-      "doi": "10.3390/app162010307",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.3390/app162010307",
+      "doi": "10.1145/3872026",
+      "arxiv_id": "2506.21006",
+      "url": "https://doi.org/10.1145/3872026",
       "cites_lineage": [
-        "openalex:W3005680577",
         "openalex:W3035524453",
         "openalex:W3096655658"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.441
+        "z": 0.557
+      }
+    },
+    {
+      "id": "openalex:W7241987636",
+      "title": "Cost-sensitive supervised contrastive learning for ordinal regression in predictive maintenance",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Minjae Sung",
+        "Jonghun Park",
+        "Jonghyuk Park"
+      ],
+      "authors_truncated": false,
+      "venue": "Reliability Engineering & System Safety",
+      "type": "article",
+      "doi": "10.1016/j.ress.2026.113946",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.ress.2026.113946",
+      "cites_lineage": [
+        "openalex:W3005680577",
+        "openalex:W3018378048"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.6
+      }
+    },
+    {
+      "id": "openalex:W7243184965",
+      "title": "Synergistic multiview contrastive learning network with graph regularization for fault diagnosis under missing views",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Yan Zhang",
+        "Kuan Li",
+        "Qingqing Huang",
+        "Yan Han",
+        "Shaojiang Dong"
+      ],
+      "authors_truncated": false,
+      "venue": "Applied Soft Computing",
+      "type": "article",
+      "doi": "10.1016/j.asoc.2026.117020",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.asoc.2026.117020",
+      "cites_lineage": [
+        "openalex:W3027758526",
+        "openalex:W3035524453"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.818
       }
     },
     {
@@ -620,7 +669,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.875
+        "z": 1.924
       }
     },
     {
@@ -647,7 +696,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.97
+        "z": 2.021
       }
     },
     {
@@ -674,7 +723,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.641
+        "z": 1.687
       }
     },
     {
@@ -698,7 +747,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.924
+        "z": 1.973
       }
     },
     {
@@ -723,7 +772,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.576
+        "z": 1.621
       }
     },
     {
@@ -750,7 +799,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.537
+        "z": 0.568
       }
     },
     {
@@ -777,7 +826,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.164
+        "z": 2.217
       }
     },
     {
@@ -802,7 +851,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.762
+        "z": 0.796
       }
     },
     {
@@ -826,7 +875,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.007
+        "z": 1.044
       }
     },
     {
@@ -853,7 +902,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.829
+        "z": 2.891
       }
     },
     {
@@ -880,7 +929,34 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.129
+        "z": 1.167
+      }
+    },
+    {
+      "id": "openalex:W7234523315",
+      "title": "Images Assist You More: Cross-Modal Self-Supervised Learning for Autonomous Driving LiDAR Point Clouds",
+      "publication_date": "2026-11-16",
+      "year": 2026,
+      "authors": [
+        "Yao Wu",
+        "Jianxiang Xie",
+        "Zhengyu Li",
+        "Yachao Zhang",
+        "Yanyun Qu"
+      ],
+      "authors_truncated": false,
+      "venue": "IEEE Transactions on Intelligent Transportation Systems",
+      "type": "article",
+      "doi": "10.1109/tits.2026.3728479",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1109/tits.2026.3728479",
+      "cites_lineage": [
+        "openalex:W3035524453",
+        "openalex:W3036224891"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.009
       }
     },
     {
@@ -903,7 +979,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.002
+        "z": 2.053
       }
     },
     {
@@ -928,7 +1004,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.271
+        "z": 2.325
       }
     },
     {
@@ -953,7 +1029,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.941
+        "z": 1.991
       }
     },
     {
@@ -980,7 +1056,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.443
+        "z": 1.486
       }
     },
     {
@@ -1007,7 +1083,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.903
+        "z": 1.953
       }
     },
     {
@@ -1034,7 +1110,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.883
+        "z": 1.932
       }
     },
     {
@@ -1059,7 +1135,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.281
+        "z": 1.322
       }
     },
     {
@@ -1084,7 +1160,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.806
+        "z": 0.84
       }
     },
     {
@@ -1111,7 +1187,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.914
+        "z": 1.963
       }
     },
     {
@@ -1138,7 +1214,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.859
+        "z": 1.908
       }
     },
     {
@@ -1164,7 +1240,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.525
+        "z": 1.569
       }
     },
     {
@@ -1189,7 +1265,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.919
+        "z": 1.969
       }
     },
     {
@@ -1216,7 +1292,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.896
+        "z": 0.931
       }
     },
     {
@@ -1243,7 +1319,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.033
+        "z": 1.07
       }
     },
     {
@@ -1270,7 +1346,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.232
+        "z": 2.286
       }
     },
     {
@@ -1295,84 +1371,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.653
-      }
-    },
-    {
-      "id": "openalex:W7223864382",
-      "title": "Fine‐Grained Dynamic Partitioning and hard sample contrastive learning in semi-supervised image classification",
-      "publication_date": "2026-10-27",
-      "year": 2026,
-      "authors": [
-        "Razieh Mohammadi",
-        "Jafar Tanha",
-        "Mohammad Ali Balafar",
-        "Mahdi Dolati"
-      ],
-      "authors_truncated": false,
-      "venue": "Neurocomputing",
-      "type": "article",
-      "doi": "10.1016/j.neucom.2026.135506",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.neucom.2026.135506",
-      "cites_lineage": [
-        "openalex:W3035524453",
-        "openalex:W3162410350"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.581
-      }
-    },
-    {
-      "id": "openalex:W7224744815",
-      "title": "SAC-GCL: Structure-Aware Compression for Graph Contrastive Learning",
-      "publication_date": "2026-10-27",
-      "year": 2026,
-      "authors": [
-        "Muhammad Ifte Khairul Islam",
-        "Tanvir Hossain",
-        "Esra Akbaş"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.37898",
-      "arxiv_id": "2610.37898",
-      "url": "https://doi.org/10.48550/arxiv.2610.37898",
-      "cites_lineage": [
-        "openalex:W3034693603",
-        "openalex:W3086452730"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.744
-      }
-    },
-    {
-      "id": "openalex:W7223349786",
-      "title": "A Contrastive Learning Framework for Label-Efficient Gastric Cancer Detection and Intra-Tumour Progression Analysis",
-      "publication_date": "2026-10-21",
-      "year": 2026,
-      "authors": [
-        "Aleakhya Pandeti",
-        "Pranav Mothabhau Pawar",
-        "Mithun Mukherjee",
-        "Raja Muthalagu"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.30316",
-      "arxiv_id": "2610.30316",
-      "url": "https://doi.org/10.48550/arxiv.2610.30316",
-      "cites_lineage": [
-        "openalex:W3005680577",
-        "openalex:W3018378048"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.714
+        "z": 1.699
       }
     }
   ]
