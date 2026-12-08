@@ -910,20 +910,55 @@ export async function runThemeCli(
   return result(0, "ok", `wrote ${outPath}`);
 }
 
+/** What the drained-run guard needs to record a `status=error` result JSON
+ * when the build never settles (#697, follow-up to run 47642802294): the
+ * `--result-json` path and theme the CLI was invoked with, so the regen
+ * workflow's `regenPendingCli` still sees the failed theme instead of a
+ * missing file. */
+export interface DrainedRunFallback {
+  resultJson: string | null;
+  theme: string;
+  lineageLlm: "on" | "off";
+}
+
 /**
  * Run 47642802294: an awaited promise that can never settle (nothing left
  * on the event loop) made Node exit 0 mid-build, before the write, and the
  * workflow published the OLD lineage as a success. Node fires `beforeExit`
  * only when the loop is empty, so an unsettled run there is such a hang:
  * fail it loudly instead (exit 2, nothing written).
+ *
+ * #697: a drained (or rejected) run also writes a `status=error` result JSON
+ * when `fallback` carries the `--result-json` path, so `regenPendingCli`
+ * records the theme rather than seeing no file at all; the rejection path
+ * prints the stack to stderr. A settled run keeps its own result (written by
+ * `runThemeCli`) — the fallback never overwrites it.
  */
 export function guardDrainedEventLoop(
   run: Promise<number>,
   proc: Pick<NodeJS.Process, "once" | "exitCode"> & {
     stdout: { write: (s: string) => unknown };
+    stderr: { write: (s: string) => unknown };
   } = process,
+  fallback: DrainedRunFallback | null = null,
 ): void {
   let settled = false;
+  const writeFallback = (message: string): void => {
+    if (fallback === null || fallback.resultJson === null) return;
+    writeResult(fallback.resultJson, {
+      schema_version: "theme-run-result-v1",
+      theme: fallback.theme,
+      exit_code: 2,
+      status: "error",
+      daily_limit_hit: false,
+      lineage_llm: fallback.lineageLlm,
+      classified_rate: null,
+      classified_edges: null,
+      total_edges: null,
+      threshold: null,
+      message: message.slice(0, 500),
+    });
+  };
   run.then(
     (code) => {
       settled = true;
@@ -932,6 +967,8 @@ export function guardDrainedEventLoop(
     (exc) => {
       settled = true;
       proc.stdout.write(`::error::theme lineage CLI failed: ${String(exc)}\n`);
+      proc.stderr.write(`${(exc as Error | null)?.stack ?? String(exc)}\n`);
+      writeFallback(`theme lineage CLI rejected: ${String(exc)}`);
       proc.exitCode = 2;
     },
   );
@@ -940,10 +977,30 @@ export function guardDrainedEventLoop(
     proc.stdout.write(
       "::error::theme lineage build stopped mid-run: the event loop drained with the build unfinished (a promise never settled); nothing was written\n",
     );
+    writeFallback(
+      "the event loop drained with the build unfinished (a promise never settled); nothing was written",
+    );
     proc.exitCode = 2;
   });
 }
 
 if (isMain(import.meta.url)) {
-  guardDrainedEventLoop(runThemeCli(process.argv.slice(2)));
+  const argv = process.argv.slice(2);
+  // #697: give the guard the --result-json path/theme so a drained run still
+  // records a status=error result. An arg error settles runThemeCli with 2
+  // (the fallback never fires), so a failed parse just leaves it null.
+  let fallback: DrainedRunFallback | null = null;
+  try {
+    const a = parseArgs(argv);
+    let lineageLlm: "on" | "off" = "off";
+    try {
+      lineageLlm = resolveLineageLlm(a.lineageLlm, process.env, THEME_LINEAGE_LLM_DEFAULT);
+    } catch {
+      // keep "off"; an error status never triggers the quota-retry path
+    }
+    fallback = { resultJson: a.resultJson, theme: a.theme, lineageLlm };
+  } catch {
+    // CliArgError: runThemeCli reports it and settles; nothing to fall back on
+  }
+  guardDrainedEventLoop(runThemeCli(argv), process, fallback);
 }
