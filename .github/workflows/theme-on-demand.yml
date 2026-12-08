@@ -185,6 +185,7 @@ jobs:
           echo "vectors=$vectors" >> "$GITHUB_OUTPUT"
 
       - name: Generate theme lineage
+        id: generate_quick
         if: inputs.expand != true
         # User input goes through env var only (never spliced into the
         # shell command line), so command-substitution-style attacks are
@@ -231,6 +232,10 @@ jobs:
           THEME_INPUT: ${{ inputs.theme }}
         run: |
           set -euo pipefail
+          # #697: stamp the step start so "Freeze candidate metadata" can
+          # require meta.generated_at to be newer than this (a drained CLI
+          # that left the OLD file behind must not pass as a fresh build).
+          echo "started_at=$(date -u +%s%3N)" >> "$GITHUB_OUTPUT"
           # R2-37: --auto-expand rebuilds at depth 2 / 10 seeds / width 12
           # when the depth-1 pass is sparse (< 15 nodes / 5 edges) OR would
           # fail the publication gate (lineage-quality-policy-v1.json via
@@ -244,9 +249,11 @@ jobs:
             --depth 1 --seeds 5 --width 8 --since-year 2018 \
             --llm-strict ambiguous \
             --primary-source openalex \
-            --auto-expand --defer-sparse-expansion --match-published
+            --auto-expand --defer-sparse-expansion --match-published \
+            --result-json "$RUNNER_TEMP/theme-result.json"
 
       - name: Generate expanded theme lineage (upgrade run)
+        id: generate_expanded
         # R2-49: the quick depth-1 result is already published; build the
         # expanded lineage directly. The publish guard (build.ts) still
         # refuses anything worse than what is published.
@@ -264,11 +271,14 @@ jobs:
           THEME_INPUT: ${{ inputs.theme }}
         run: |
           set -euo pipefail
+          # #697: stamp the step start for the freeze step's generated_at check.
+          echo "started_at=$(date -u +%s%3N)" >> "$GITHUB_OUTPUT"
           pnpm exec tsx apps/pipeline/src/lineage/theme/cli.ts \
             --theme "$THEME_INPUT" \
             --depth 2 --seeds 10 --width 12 --since-year 2018 \
             --llm-strict ambiguous \
-            --primary-source openalex
+            --primary-source openalex \
+            --result-json "$RUNNER_TEMP/theme-result.json"
 
       - name: Freeze candidate metadata
         id: candidate
@@ -276,6 +286,9 @@ jobs:
           THEME_INPUT: ${{ inputs.theme }}
           EXPAND: ${{ inputs.expand }}
           PRIMARY_PATH_RE: '^data/published/themes/[a-z0-9-]{1,64}$'
+          # #697: whichever generate step ran (quick or expanded) stamped its
+          # start; the skipped one's output is empty, so `||` picks the real one.
+          GEN_STARTED_AT_MS: ${{ steps.generate_quick.outputs.started_at || steps.generate_expanded.outputs.started_at }}
         run: |
           set -euo pipefail
           slug="$(pnpm exec tsx apps/pipeline/src/lineage/theme/slugCli.ts)"
@@ -285,6 +298,34 @@ jobs:
             exit 1
           }
           test -f "$primary_path/lineage.json"
+          # #697: the CLI must have actually written a NEW lineage. A drained
+          # run (47642802294) left the OLD published file behind and still
+          # exited 0; `test -f` alone passed and the old file was packaged
+          # (PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED=1). Require the run's result
+          # JSON to say ok AND meta.generated_at to be newer than the generate
+          # step start. A legitimate re-request whose graph is unchanged still
+          # stamps a fresh generated_at, so it passes (no byte comparison).
+          result_json="$RUNNER_TEMP/theme-result.json"
+          test -f "$result_json" || {
+            echo "::error::theme CLI wrote no --result-json; refusing to package a possibly stale lineage"
+            exit 1
+          }
+          node -e '
+            const fs = require("fs");
+            const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const lin = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+            const gen = Date.parse((lin.meta || {}).generated_at);
+            const start = Number(process.argv[3]);
+            // process.exitCode (not process.exit) so the ::error:: line flushes
+            // to the piped Actions log before the process ends.
+            if (r.status !== "ok" || r.exit_code !== 0) {
+              process.stdout.write(`::error::theme CLI did not succeed (status=${r.status}, exit_code=${r.exit_code}); refusing to package the old lineage\n`);
+              process.exitCode = 1;
+            } else if (!Number.isFinite(gen) || !Number.isFinite(start) || gen <= start) {
+              process.stdout.write(`::error::lineage.json generated_at (${(lin.meta || {}).generated_at}) is not newer than the generate step start; the CLI did not write a new lineage\n`);
+              process.exitCode = 1;
+            }
+          ' "$result_json" "$primary_path/lineage.json" "$GEN_STARTED_AT_MS"
           # R2-49: a quick depth-1 result with fewer than 30 papers is
           # published first and then upgraded by a second, expanded run.
           upgrade=false
