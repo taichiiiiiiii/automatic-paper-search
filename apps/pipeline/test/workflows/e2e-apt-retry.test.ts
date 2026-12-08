@@ -158,8 +158,9 @@ const STARTUP_SLACK = 4;
 
 describe("playwright-install-retry.ts (#700)", () => {
   it("recovers: waits for the leftover apt-get past the old fixed wait, then retries once and succeeds", async () => {
-    // The leftover holds the lock 3.5 s after attempt 1 is cut at 1 s: far longer
-    // than one attempt + backoff (the old fixed wait would have retried into the lock).
+    // The leftover holds the lock for 3.5 s from the start of attempt 1, i.e.
+    // ~2.5 s past the 1 s cut: longer than one attempt + backoff, so a retry
+    // started after a fixed short wait (the #548 shape) would hit the lock.
     const r = await run("leftover", 3500);
     expect(r.code, r.output).toBe(0);
     expect(attempts(r.dir)).toEqual([

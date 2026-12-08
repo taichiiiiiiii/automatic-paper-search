@@ -157,8 +157,12 @@ describe("e2e.yml (cross-browser)", () => {
   });
 
   it("the retry script waits for leftover apt-get/dpkg and never kills them (#548/#700)", () => {
-    expect(retryScript).toMatch(/\["apt-get", "dpkg"\]/);
-    expect(retryScript).toMatch(/spawnSync\("pgrep", \["-x", name\]/);
+    expect(retryScript).toMatch(/\["apt-get", "dpkg"\]\.map\(\(name\) => \["-x", name\]\)/);
+    // Also the playwright `sh -c "apt-get update && apt-get install"` between its two runs.
+    expect(retryScript).toMatch(/\["-f", "apt-get \(update\|install\)"\]/);
+    expect(retryScript).toMatch(/spawnSync\("pgrep", args/);
+    // PW_RETRY_* (test-only) may only shorten the durations.
+    expect(retryScript).toMatch(/Math\.min\(seconds\(env, name, fallback\), fallback\)/);
     // Killing dpkg mid-configure breaks the package state: no pkill/killall,
     // no sudo, and the only signals go to the attempt's own process group.
     expect(retryScript).not.toMatch(/\b(?:pkill|killall)\b|sudo\s+kill/);

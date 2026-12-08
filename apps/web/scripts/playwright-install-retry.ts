@@ -67,24 +67,33 @@ function seconds(env: NodeJS.ProcessEnv, name: string, fallback: number): number
   return value;
 }
 
+/** Overrides may only shorten a duration, so the 28 min bound always holds. */
 function settingsFrom(env: NodeJS.ProcessEnv): Settings {
+  const capped = (name: string, fallback: number) =>
+    Math.min(seconds(env, name, fallback), fallback);
   return {
-    budget: seconds(env, "BUDGET", BUDGET_SECONDS),
-    attempt: seconds(env, "ATTEMPT", ATTEMPT_SECONDS),
-    killAfter: seconds(env, "KILL_AFTER", KILL_AFTER_SECONDS),
-    minAttempt: seconds(env, "MIN_ATTEMPT", MIN_ATTEMPT_SECONDS),
-    poll: seconds(env, "POLL", POLL_SECONDS),
-    backoff: seconds(env, "BACKOFF", BACKOFF_SECONDS),
+    budget: capped("BUDGET", BUDGET_SECONDS),
+    attempt: capped("ATTEMPT", ATTEMPT_SECONDS),
+    killAfter: capped("KILL_AFTER", KILL_AFTER_SECONDS),
+    minAttempt: capped("MIN_ATTEMPT", MIN_ATTEMPT_SECONDS),
+    poll: capped("POLL", POLL_SECONDS),
+    backoff: capped("BACKOFF", BACKOFF_SECONDS),
   };
 }
 
 const sleep = (s: number) => new Promise<void>((done) => setTimeout(done, Math.max(0, s) * 1000));
 
-/** True while an apt-get or dpkg process exists (whoever owns it). */
+/**
+ * True while an apt-get or dpkg process exists (whoever owns it), or the
+ * `sudo -- sh -c "apt-get update && apt-get install ..."` playwright starts is
+ * between its two apt-get runs (no apt-get for a moment, but more to come).
+ */
 function aptBusy(): boolean {
-  return ["apt-get", "dpkg"].some(
-    (name) => spawnSync("pgrep", ["-x", name], { stdio: "ignore" }).status === 0,
-  );
+  const probes = [
+    ...["apt-get", "dpkg"].map((name) => ["-x", name]),
+    ["-f", "apt-get (update|install)"],
+  ];
+  return probes.some((args) => spawnSync("pgrep", args, { stdio: "ignore" }).status === 0);
 }
 
 /** Signals a whole process group; members we may not signal (root) are skipped by the kernel. */
@@ -101,7 +110,12 @@ interface AttemptResult {
   timedOut: boolean;
 }
 
-/** Like GNU `timeout --kill-after`: own process group, TERM at the bound, KILL after the grace. */
+/**
+ * Like GNU `timeout --kill-after`: own process group, TERM at the bound, KILL
+ * after the grace. On the GitHub runner this script runs as a normal user, so
+ * these signals never reach the root apt-get/dpkg (sudo) -- the "never kill
+ * apt" policy above relies on that; do not run it as root.
+ */
 function runAttempt(
   command: string,
   args: string[],
@@ -112,6 +126,13 @@ function runAttempt(
     let timedOut = false;
     let killTimer: NodeJS.Timeout | undefined;
     const child = spawn(command, args, { stdio: "inherit", detached: true });
+    // The child has its own group, so a cancelled step's TERM/INT is passed on.
+    const forward = (signal: NodeJS.Signals) => {
+      if (child.pid !== undefined) signalGroup(child.pid, signal);
+      process.exit(128 + (signal === "SIGINT" ? 2 : 15));
+    };
+    process.once("SIGTERM", forward);
+    process.once("SIGINT", forward);
     const termTimer = setTimeout(() => {
       timedOut = true;
       if (child.pid === undefined) return;
@@ -120,6 +141,8 @@ function runAttempt(
       killTimer = setTimeout(() => signalGroup(pid, "SIGKILL"), killAfter * 1000);
     }, limit * 1000);
     const finish = (code: number) => {
+      process.removeListener("SIGTERM", forward);
+      process.removeListener("SIGINT", forward);
       clearTimeout(termTimer);
       if (killTimer !== undefined) clearTimeout(killTimer);
       // A timed-out attempt may leave user-level children behind; root ones survive this.
