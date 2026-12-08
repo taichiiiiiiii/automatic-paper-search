@@ -1261,6 +1261,13 @@ R2-78 で見つけた誤りの型のうち、ラベルが拠る引用文 1 文�
 
 残り: 新しい標本を各 30 本まで増やし、二人目の判定を付けて測り直す。`mentions` の引用文のない 433 本は、文がないので働きを主張できない（画面は「引用」のまま）。`uses_resource` の rationale 文と basis `none` のラベルの件は別 Issue。
 
+### R2-78b の続き: `uses_resource` の rationale 文から利用の断定を外す（#684 タスク 1）
+
+R2-78b で `uses_resource` は精度が低い（0.67〜0.68）として `citation.function` に書かなくしたが、辺の rationale 文は `s2Relations.ts` の `ruleSentence` で今も「「B」は「A」のデータ・コード等を利用している」と断定していた（#684 の実測: 公開中の 15 テーマで 227 本、すべて `baseline_only`、強い関係 0 本）。文を「「B」(年) は 「A」(年) を引用している（利用かは未確認）」に変えた。後ろの判定方法の注記と引用文はそのまま。
+
+- 変わるのは rationale の文だけ。関係の種別・confidence・強い関係の判定・`builds_on`／`compares_with`／その他の文は変えていない。辺の evidence の sha（`s2EvidenceSha`）と `citation.quote_sha256` は rationale 文を含まないので変わらない。LLM 経路が規則の文だけを残す置換（`/（Semantic Scholar[^）]*）。.*$/`）も効く（テスト `test/lineage/theme/usesResourceRationaleR684.test.ts`）。
+- データは作り直していない。テーマ・学会の lineage（例: `data/published/aaai-2026/lineage.json`）は、次に作られた・作り直されたときから新しい文になる。監査の `input_sha256` はファイル全体の sha なので、監査済みテーマはこの変更のためだけに作り直さない。
+
 ### R2-79 引用の働きを線の描き分けに使う（#679、#592 の続き、表示だけ）
 
 R2-78（#673、PR #675）で測り、R2-78b（#681、PR #682）で表にした働きごとの層を、テーマの家系図で使う。**層の表は R2-78b の `packages/core/src/citation-function/tiers.ts`（`CITATION_FUNCTION_TIERS`）ひとつだけ**で、この PR は表を持たない。表のファイルの末尾に閲覧側の名前（`CitationTier` = `CitationFunctionTier`、`CITATION_TIER_MEASURED_AT` = 表の測定日、`citationTierOf(fn)` = 表示の層、無い・未知は hide）だけを足した（`@paperpilot/core/citation-function/tiers`）。日本語名と破線の判断は Web の `citationFunctionDisplay`（`apps/web/lib/lineage/citation-function.ts`）が持つ。

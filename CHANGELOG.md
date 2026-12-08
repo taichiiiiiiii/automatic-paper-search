@@ -13,6 +13,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 - `regen-themes.yml` は exit 0 のテーマでも結果 JSON が `ok` のときだけ「regenerated」と数える（結果が無い・ok でなければ失敗扱い）。CLI の `guardDrainedEventLoop` がループ枯渇・rejection 時に `status=error` の結果 JSON を書くようになり、`regenPendingCli` が drained run を記録できる（従来はファイルが無く記録されなかった）。rejection パスは `exc.stack` を stderr に出す。
 - S2 先読みの sleep ref に 2x429 プローブテストを追加（#688 の「常に unref」ミュータントを殺す）。歩く側がすでに待っている（urgent）ジョブが 2 回目の 429 バックオフに入るとき、その sleep は unref されてはならない（後から `.ref()` で救済されない）。契約テストは `apps/pipeline/test/workflows/r697-generate-result-check.test.ts`。
 
+### Fixed — 「利用」の規則（`uses_resource`）の辺の説明文から利用の断定を外す（#684）
+
+- 精度が低い（R2-78b、0.67〜0.68）`uses_resource` の辺の説明文を「「B」は「A」のデータ・コード等を利用している」から「「B」(年) は 「A」(年) を引用している（利用かは未確認）」に変えた。関係・confidence・強い関係の判定は変わらない。公開データは作り直さず、次にテーマ・学会の家系図を作る・作り直すときから新しい文になる。
+
 ### Changed — theme-feeds の 1 テーマの取得上限を 20 → 30 ページに（#694）
 
 - 12/7 の実行で vision-transformer が `pages=20 (truncated)`（4,000 件）となり、新着を取りこぼした（他の 14 テーマは切れていない）。run 全体は calls=145 / 200 で余裕があるため、`--max-pages 30` に上げ、run 全体の上限 `--max-credits 200` は据え置く。見込みは約 155 calls、増える費用は 1 回あたり約 $0.001。効果は次の週次実行で確かめる。
