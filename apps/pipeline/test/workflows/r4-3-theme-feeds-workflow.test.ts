@@ -59,8 +59,8 @@ describe("theme-feeds.yml (R4-3)", () => {
     return Number(m![1]);
   };
 
-  it("gives each theme up to 20 pages (#535)", () => {
-    expect(flag("max-pages")).toBe(20);
+  it("gives each theme up to 30 pages (#535, #694)", () => {
+    expect(flag("max-pages")).toBe(30);
   });
 
   it("gives the whole run 200 pages (#599)", () => {
