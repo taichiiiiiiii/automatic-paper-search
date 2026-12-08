@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Flash Attention",
   "slug": "flash-attention",
-  "generated_at": "2026-11-30T00:31:23Z",
+  "generated_at": "2026-12-07T00:31:22Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-17",
-    "to": "2026-11-30",
+    "from": "2026-10-24",
+    "to": "2026-12-07",
     "days": 45
   },
   "lineage_generated_at": "2026-10-11T10:25:19.004000Z",
@@ -21,20 +21,72 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 570
+    "pool_size": 650
   },
   "stats": {
-    "fetched": 556,
+    "fetched": 636,
     "in_lineage": 0,
     "excluded_type": 1,
-    "below_min_cites": 508,
-    "pages": 3,
+    "below_min_cites": 584,
+    "pages": 4,
     "truncated": false,
-    "off_topic": 26,
-    "kept": 21,
+    "off_topic": 28,
+    "kept": 23,
     "capped": 0
   },
   "items": [
+    {
+      "id": "openalex:W7242130291",
+      "title": "AttnEx: Sparse-Attention Indexing with Per-Layer Head Allocation and Streaming Top-k",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Dongfang Zhao"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.01233",
+      "arxiv_id": "2612.01233",
+      "url": "https://doi.org/10.48550/arxiv.2612.01233",
+      "cites_lineage": [
+        "openalex:W2940744433",
+        "openalex:W2997517014",
+        "openalex:W4384648639"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.606
+      }
+    },
+    {
+      "id": "openalex:W7242216894",
+      "title": "Dual-Band Attention: Efficient LLM Inference With Lightweight Block Sparsity Estimation",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Zheng Liu",
+        "Kaixin Huang",
+        "Jiaxi Li",
+        "Meng Hao",
+        "Weizhe Zhang"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.01823",
+      "arxiv_id": "2612.01823",
+      "url": "https://doi.org/10.48550/arxiv.2612.01823",
+      "cites_lineage": [
+        "openalex:W2940744433",
+        "openalex:W2997517014",
+        "openalex:W4384648639"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.379
+      }
+    },
     {
       "id": "openalex:W7237130867",
       "title": "Accelerating Mixture of Block Attention via Dynamic Routing, KV-Centric Execution and Runtime Pipelining",
@@ -60,7 +112,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.521
+        "z": 1.547
       }
     },
     {
@@ -86,7 +138,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.489
+        "z": 1.516
       }
     },
     {
@@ -113,7 +165,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.93
+        "z": 1.958
       }
     },
     {
@@ -141,7 +193,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.171
+        "z": 1.196
       }
     },
     {
@@ -169,7 +221,60 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.348
+        "z": 1.374
+      }
+    },
+    {
+      "id": "openalex:W7242617274",
+      "title": "MosaicAttention: Dual-Pooled Sparse Attention for Accelerating Multi-View 3D Geometry Transformers",
+      "publication_date": "2026-12-03",
+      "year": 2026,
+      "authors": [
+        "Zhizhen Pan",
+        "Yufa Zhou",
+        "Rui Ding",
+        "Xiaoling Zhou",
+        "Weize Ma"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.05940",
+      "arxiv_id": "2612.05940",
+      "url": "https://doi.org/10.48550/arxiv.2612.05940",
+      "cites_lineage": [
+        "openalex:W2940744433",
+        "openalex:W4384648639"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.489
+      }
+    },
+    {
+      "id": "openalex:W7242028516",
+      "title": "LoSpAttn: Fast Training-Free Hybrid Attention for Vision and Diffusion Transformers",
+      "publication_date": "2026-11-29",
+      "year": 2026,
+      "authors": [
+        "J Karthik Palaniappann",
+        "Akshay Kiran Jose",
+        "Anvitha Vinod",
+        "Pravin Nair"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.39521",
+      "arxiv_id": "2611.39521",
+      "url": "https://doi.org/10.48550/arxiv.2611.39521",
+      "cites_lineage": [
+        "openalex:W3091156754",
+        "openalex:W4384648639"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.659
       }
     },
     {
@@ -196,7 +301,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.331
+        "z": 1.356
       }
     },
     {
@@ -223,7 +328,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.511
+        "z": 1.538
       }
     },
     {
@@ -250,7 +355,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.933
+        "z": 1.961
       }
     },
     {
@@ -277,7 +382,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.447
+        "z": 1.473
       }
     },
     {
@@ -302,7 +407,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.011
+        "z": 2.04
       }
     },
     {
@@ -327,7 +432,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.379
+        "z": 1.404
       }
     },
     {
@@ -352,7 +457,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.507
+        "z": 1.533
       }
     },
     {
@@ -377,7 +482,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.369
+        "z": 2.399
       }
     },
     {
@@ -403,7 +508,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.876
+        "z": 0.9
       }
     },
     {
@@ -428,7 +533,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.325
+        "z": 2.355
       }
     },
     {
@@ -455,7 +560,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.703
+        "z": 1.73
       }
     },
     {
@@ -479,7 +584,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.257
+        "z": 1.282
       }
     },
     {
@@ -506,7 +611,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.256
+        "z": 1.281
       }
     },
     {
@@ -532,59 +637,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.044
-      }
-    },
-    {
-      "id": "openalex:W7223686393",
-      "title": "LazyFlash: Forward-Dense, Backward-Sparse Attention for Accelerated Long-Context Fine-Tuning",
-      "publication_date": "2026-10-22",
-      "year": 2026,
-      "authors": [
-        "Keqi Deng",
-        "Ruchao Fan",
-        "Jinyu Li"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.31911",
-      "arxiv_id": "2610.31911",
-      "url": "https://doi.org/10.48550/arxiv.2610.31911",
-      "cites_lineage": [
-        "openalex:W4384648639",
-        "openalex:W4417447635"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.013
-      }
-    },
-    {
-      "id": "openalex:W7223086750",
-      "title": "KPage: Cross-Block Page Compaction for Hardware-Efficient Sparse Attention",
-      "publication_date": "2026-10-20",
-      "year": 2026,
-      "authors": [
-        "Junwei Feng",
-        "Qiaorui Chen",
-        "Chenyu Liang",
-        "Zhen Guo",
-        "Jingyi Yang"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.28096",
-      "arxiv_id": "2610.28096",
-      "url": "https://doi.org/10.48550/arxiv.2610.28096",
-      "cites_lineage": [
-        "openalex:W2940744433",
-        "openalex:W4384648639"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.616
+        "z": 2.073
       }
     }
   ]
