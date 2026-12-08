@@ -15,6 +15,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 - **★ 推奨: 取得枠 10 ページ（`PAPERPILOT_ARXIV_HTML_MAX_FETCHES=10`）は、その slug の公開 lineage が無い（本当に新しい分野の）初回だけ。公開済みテーマの再依頼（quick ステップの `--match-published`）・regen・監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）は 40 のまま。** 監査は `input_sha256` に縛られ、強い辺が変わるとバイトが変わり publish guard が拒否するため。8 ページ（§3.2 の当初案 17→8）でも典型分野の損失は同じ 4 本で、NeRF が 1 本多く落ち 30 s/run 多く縮む。
 - 落ちた辺は自動では戻らない: upgrade run が出るのは quick の結果が depth 1 かつ（ノード < 30 または 辺 < 5）のときだけ（公開中 15 テーマ中 12 テーマはノード 30 以上）、`regen-themes.yml` に定期実行は無く、#527 の予約は前回の強い辺を支えたページしか守らない。多くの新しい分野では手動の regen まで残る。受け入れるか、quick の arXiv 取得が枠で打ち切られたときだけ裏で枠 40 の upgrade / regen を出すかを D6a としてオーナー判断に残した。
 
+### Fixed — 「利用」の規則（`uses_resource`）の辺の説明文から利用の断定を外す（#684）
+
+- 精度が低い（R2-78b、0.67〜0.68）`uses_resource` の辺の説明文を「「B」は「A」のデータ・コード等を利用している」から「「B」(年) は 「A」(年) を引用している（利用かは未確認）」に変えた。関係・confidence・強い関係の判定は変わらない。公開データは作り直さず、次にテーマ・学会の家系図を作る・作り直すときから新しい文になる。
+
 ### Changed — theme-feeds の 1 テーマの取得上限を 20 → 30 ページに（#694）
 
 - 12/7 の実行で vision-transformer が `pages=20 (truncated)`（4,000 件）となり、新着を取りこぼした（他の 14 テーマは切れていない）。run 全体は calls=145 / 200 で余裕があるため、`--max-pages 30` に上げ、run 全体の上限 `--max-credits 200` は据え置く。見込みは約 155 calls、増える費用は 1 回あたり約 $0.001。効果は次の週次実行で確かめる。
