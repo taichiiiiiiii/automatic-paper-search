@@ -9,10 +9,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Docs — G1（初回の arXiv HTML 取得枠）の質をオフラインで測定（#605、#570、D6）
 
 - 設計 54 に §3.10 を足した。ネットワークを使わず、キャッシュ（`arxiv_html_contexts.json`・`s2_references.json`）と公開中 15 テーマの `lineage.json`・強い辺の正解集（118 本）だけで、初回 quick の arXiv HTML 取得枠を 0/5/8/10/17/40 ページに振った時の質の損失を測った。コードの挙動は変えない（実装は D6 の判断後、別 PR）。
-- arXiv HTML に依存する公開強い辺は 15 テーマで 25 本（extends 16・contrasts 9、うち 17 本が `citation.function`つき）。NeRF が 15 本を占め、他の 14 テーマは合計 10 本。冷えた初回の需要（S2 に使える引用文が無いペアの引用元ページ）を BFS 順で再生し、枠ぶんの先頭だけ取得して残りを S2 のみの結果に落とした。
-- 枠 10 で失う強い辺は 25 本中 16 本（残る 9）。ただし 6 本は需要 64 ページの NeRF（枠 40 の冷えた初回でも 6 本失う）で、**典型分野（非 NeRF 14 テーマ）の追加損失は 4 本だけ**（CoT・LoRA・RAG・SSM の contrasts 各 1 本）。落ちた辺は baseline_only / citation_heuristic に下がるだけでノードは消えず、影響ノード 21・失う `citation.function` 13（すべて NeRF）。arXiv lane は ≤ 150 s（2.5 分）で 5 分目標の半分、40 比で 1 run 最大 450 s 短縮。
-- 強い辺の正解集 118 本中 112 本が公開辺と一致し、一致した正解 81 本のうち 12 本（14.8%）が arXiv HTML 由来（残り 69 本は S2）。arXiv HTML は検証済み正しい強い辺の約 15% を支える minority source。
-- **★ 推奨: 初回 quick の取得枠は 10 ページ（`PAPERPILOT_ARXIV_HTML_MAX_FETCHES=10`、quick 経路のみ）。監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）は対象外で regen は 40 のまま。** 監査は `input_sha256` に縛られ、regen で強い辺が変わるとバイトが変わり publish guard が拒否するため。枠 10 なら 4 テーマとも冷えた初回・#527 予約ありの再生のどちらでも HTML 強い辺の損失は 0。8 ページ（§3.2 の当初案 17→8）でも典型分野の損失は同じ 4 本で、NeRF が 1 本多く落ち 30 s/run 多く縮む。初回の強い辺は取得順で遅れがち（#527 の予約は初回には効かない）で、残りは upgrade run（温かく枠 40）が回復する。
+- arXiv HTML に依存する公開強い辺は 15 テーマで 25 本（extends 16・contrasts 9）。うち 17 本が `citation.function` つき（NeRF 15・prompt-tuning 1・state-space-models 1）。NeRF が 15 本を占め、他の 14 テーマは合計 10 本。冷えた初回の需要（S2 に使える引用文が無いペアの引用元ページ）を BFS 順で再生し、枠ぶんの先頭だけ取得して残りを S2 のみの結果に落とした。
+- 枠 10 で失う強い辺は 25 本中 16 本（残る 9）。内訳は NeRF 12 本（6 本は枠 40 の冷えた初回でも失い、6 本が枠 10 で増える）＋他の 4 テーマ（CoT・LoRA・RAG・SSM の contrasts 各 1 本）。**典型分野（非 NeRF 14 テーマ）の損失は 4 本だけ**。落ちた辺は baseline_only / citation_heuristic に下がるだけでノードは消えず、影響ノード 21・失う `citation.function` 13（NeRF 12・SSM 1）。arXiv lane は ≤ 150 s（2.5 分）で 5 分目標の半分、40 比で 1 run 最大 450 s 短縮。
+- 強い辺の正解集 118 本中 112 本が公開辺と一致し、そのラベルは correct 81・wrong 14・rule_based 9・unclear 8。正解 81 本のうち 12 本（14.8%）が arXiv HTML 由来（残り 69 本は S2。HTML 由来 12 本には会議 lineage の neurips-2025 の 1 本を含む）。G1 に効くテーマだけでは正解 47 本中 11 本（23.4%）。arXiv HTML は検証済み正しい強い辺の少数の根拠源。
+- **★ 推奨: 取得枠 10 ページ（`PAPERPILOT_ARXIV_HTML_MAX_FETCHES=10`）は、その slug の公開 lineage が無い（本当に新しい分野の）初回だけ。公開済みテーマの再依頼（quick ステップの `--match-published`）・regen・監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）は 40 のまま。** 監査は `input_sha256` に縛られ、強い辺が変わるとバイトが変わり publish guard が拒否するため。8 ページ（§3.2 の当初案 17→8）でも典型分野の損失は同じ 4 本で、NeRF が 1 本多く落ち 30 s/run 多く縮む。
+- 落ちた辺は自動では戻らない: upgrade run が出るのは quick の結果が depth 1 かつ（ノード < 30 または 辺 < 5）のときだけ（公開中 15 テーマ中 12 テーマはノード 30 以上）、`regen-themes.yml` に定期実行は無く、#527 の予約は前回の強い辺を支えたページしか守らない。多くの新しい分野では手動の regen まで残る。受け入れるか、quick の arXiv 取得が枠で打ち切られたときだけ裏で枠 40 の upgrade / regen を出すかを D6a としてオーナー判断に残した。
 
 ### Changed — theme-feeds の 1 テーマの取得上限を 20 → 30 ページに（#694）
 
