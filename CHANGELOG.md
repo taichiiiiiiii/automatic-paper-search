@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 版番号の正規表現を、題名の最初の語が要旨に無いときは作らない（#521）
+
+- `abstractContradictsTitle` は題名ごとに Unicode 正規表現を作っており、テーマのページの読み込みで目立っていた。ASCII の最初の語が小文字化した要旨に含まれなければ正規表現は一致し得ないので作らない（非 ASCII の語は従来どおり正規表現）。判定は変わらない: 公開中の系譜 26 本の 2,801 組と、題名に版番号を付けた合成 3,705 組（真 1,102 件）で旧実装と一致。11/21 のローカル測定（NeRF 412px、CPU 4 倍、10 回ずつ）で読み込みの長いタスクの合計の中央値 245.5→222.5 ms。
+
 ### Fixed — 依頼生成: CLI が新しい lineage.json を書いていなくても緑になる問題を、結果 JSON と generated_at の検証で防ぐ（#697、#687/#688 の follow-up）
 
 - run 47642802294（Semantic Segmentation）は `generate` が緑なのに `lineage.json` が書かれず、古い公開ファイルが候補として打包・公開された。#688 で CLI がイベントループ枯渇時に exit 2 で失敗するガードを入れたが、ワークフローの「Freeze candidate metadata」は `test -f lineage.json` しか見ておらず、`PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED=1` が unchanged な古いファイルも打包するため、なお「CLI が本当に新しいファイルを書いたか」の確認が要った。
