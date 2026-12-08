@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Neural Radiance Fields",
   "slug": "neural-radiance-fields",
-  "generated_at": "2026-11-30T00:31:23Z",
+  "generated_at": "2026-12-07T00:31:22Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-17",
-    "to": "2026-11-30",
+    "from": "2026-10-24",
+    "to": "2026-12-07",
     "days": 45
   },
   "lineage_generated_at": "2026-11-29T11:28:05.479000Z",
@@ -21,20 +21,58 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 769
+    "pool_size": 908
   },
   "stats": {
-    "fetched": 702,
+    "fetched": 841,
     "in_lineage": 0,
     "excluded_type": 0,
-    "below_min_cites": 334,
-    "pages": 4,
+    "below_min_cites": 409,
+    "pages": 5,
     "truncated": false,
-    "off_topic": 349,
-    "kept": 19,
+    "off_topic": 414,
+    "kept": 18,
     "capped": 0
   },
   "items": [
+    {
+      "id": "openalex:W7242600908",
+      "title": "Learning Generalizable Dynamic Radiance Fields from Monocular Videos",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Yueqi Duan",
+        "Haixu Song",
+        "Fengrui Tian",
+        "Shaoyi Du",
+        "Jiwen Lu"
+      ],
+      "authors_truncated": true,
+      "venue": "International Journal of Computer Vision",
+      "type": "article",
+      "doi": "10.1007/s11263-026-03130-5",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s11263-026-03130-5",
+      "cites_lineage": [
+        "openalex:W3044538714",
+        "openalex:W3047146825",
+        "openalex:W3101267796",
+        "openalex:W3111632845",
+        "openalex:W3114462840",
+        "openalex:W3173522942",
+        "openalex:W3176368002",
+        "openalex:W3184952021",
+        "openalex:W3203610921",
+        "openalex:W3204859697",
+        "openalex:W4200382072",
+        "openalex:W4312706422",
+        "openalex:W4313165271"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.294
+      }
+    },
     {
       "id": "openalex:W4389364538",
       "title": "Mesh-guided neural implicit field editing",
@@ -69,39 +107,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.65
-      }
-    },
-    {
-      "id": "openalex:W7223117863",
-      "title": "Geometry Regularization for Vanilla NeRF via Self-Supervised Cross-Ray Consistency",
-      "publication_date": "2026-10-20",
-      "year": 2026,
-      "authors": [
-        "Zongji Wang"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.27776",
-      "arxiv_id": "2610.27776",
-      "url": "https://doi.org/10.48550/arxiv.2610.27776",
-      "cites_lineage": [
-        "openalex:W3092948912",
-        "openalex:W3136656704",
-        "openalex:W3154129649",
-        "openalex:W3156022514",
-        "openalex:W3173522942",
-        "openalex:W3202753943",
-        "openalex:W3204859697",
-        "openalex:W3205325185",
-        "openalex:W3215769467",
-        "openalex:W4312280420",
-        "openalex:W4313031684"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.287
+        "z": 1.823
       }
     },
     {
@@ -136,42 +142,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.463
-      }
-    },
-    {
-      "id": "openalex:W7223214077",
-      "title": "DriftNeRF: Cross-Ray Density Drifting for Sparse-View Neural Radiance Fields",
-      "publication_date": "2026-10-21",
-      "year": 2026,
-      "authors": [
-        "Juntang Wang",
-        "Yihan Wang",
-        "Sheng'en Li",
-        "Hao Wu",
-        "Dongmian Zou"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.29106",
-      "arxiv_id": "2610.29106",
-      "url": "https://doi.org/10.48550/arxiv.2610.29106",
-      "cites_lineage": [
-        "openalex:W3136327392",
-        "openalex:W3139743318",
-        "openalex:W3176368002",
-        "openalex:W3204859697",
-        "openalex:W3215769467",
-        "openalex:W4312234520",
-        "openalex:W4312325284",
-        "openalex:W4312969460",
-        "openalex:W4386065515",
-        "openalex:W4390872696"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.244
+        "z": 2.692
       }
     },
     {
@@ -205,7 +176,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.744
+        "z": 1.924
       }
     },
     {
@@ -238,7 +209,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.895
+        "z": 2.084
       }
     },
     {
@@ -272,7 +243,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.851
+        "z": 3.107
       }
     },
     {
@@ -305,70 +276,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.607
-      }
-    },
-    {
-      "id": "openalex:W7223173692",
-      "title": "HeriNeRF‐JP: Occlusion‐Aware Prior‐Guided Neural Radiance Fields for Sparse‐View Reconstruction of Japanese Cultural Heritage",
-      "publication_date": "2026-10-21",
-      "year": 2026,
-      "authors": [
-        "Qiuyu Chen",
-        "Haoran Wang"
-      ],
-      "authors_truncated": false,
-      "venue": "Archaeometry",
-      "type": "article",
-      "doi": "10.1111/arcm.70244",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1111/arcm.70244",
-      "cites_lineage": [
-        "openalex:W3047146825",
-        "openalex:W3176368002",
-        "openalex:W3215769467",
-        "openalex:W3216476011",
-        "openalex:W4312234520",
-        "openalex:W4312969460",
-        "openalex:W4390872170",
-        "openalex:W4390872696"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.67
-      }
-    },
-    {
-      "id": "openalex:W7223035730",
-      "title": "SpaRV: Sparse Radiance Voxels for Scalable Geometrically Consistent LiDAR-Visual Mapping and Rendering",
-      "publication_date": "2026-10-19",
-      "year": 2026,
-      "authors": [
-        "Jianheng Liu",
-        "Yunfei Wan",
-        "Fangming Cheng",
-        "Xiangyu Hong",
-        "Zuhao Zou"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.25665",
-      "arxiv_id": "2610.25665",
-      "url": "https://doi.org/10.48550/arxiv.2610.25665",
-      "cites_lineage": [
-        "openalex:W3092948912",
-        "openalex:W3204752575",
-        "openalex:W3215589927",
-        "openalex:W3215769467",
-        "openalex:W4312234520",
-        "openalex:W4312280420",
-        "openalex:W4312325284",
-        "openalex:W4312969460"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.435
+        "z": 1.776
       }
     },
     {
@@ -398,7 +306,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.088
+        "z": 2.291
       }
     },
     {
@@ -426,7 +334,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.434
+        "z": 2.66
+      }
+    },
+    {
+      "id": "openalex:W7167573201",
+      "title": "Neural LiDAR Bundle Adjustment",
+      "publication_date": "2026-11-18",
+      "year": 2026,
+      "authors": [
+        "Chin Yung Anson Hon",
+        "K Zhang",
+        "Sen Wang"
+      ],
+      "authors_truncated": false,
+      "venue": "IEEE Robotics and Automation Letters",
+      "type": "article",
+      "doi": "10.1109/lra.2026.3754300",
+      "arxiv_id": "2607.04169",
+      "url": "https://doi.org/10.1109/lra.2026.3754300",
+      "cites_lineage": [
+        "openalex:W3047146825",
+        "openalex:W3136327392",
+        "openalex:W3204752575",
+        "openalex:W4312969460",
+        "openalex:W4390872696"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.022
       }
     },
     {
@@ -455,7 +391,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.986
+        "z": 2.182
       }
     },
     {
@@ -482,32 +418,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.906
+        "z": 2.097
       }
     },
     {
-      "id": "openalex:W7223037850",
-      "title": "Research on Neural Radiance Field Technology: Principles, Implementation, and Evolution from NeRF to NeRF²",
-      "publication_date": "2026-10-20",
+      "id": "openalex:W7239413250",
+      "title": "NNS-GS: Non-Local Neural Scattering for Relightable Gaussian Splatting",
+      "publication_date": "2026-11-23",
       "year": 2026,
       "authors": [
-        "Yanpu Cai"
+        "Shiyu Liang",
+        "Yang Gao",
+        "Lili Wang",
+        "Hao Aimin",
+        "Beibei Wang"
       ],
       "authors_truncated": false,
-      "venue": "Applied and Computational Engineering",
-      "type": "article",
-      "doi": "10.54254/2755-2721/2026.37870",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.54254/2755-2721/2026.37870",
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.30351",
+      "arxiv_id": "2611.30351",
+      "url": "https://doi.org/10.48550/arxiv.2611.30351",
       "cites_lineage": [
-        "openalex:W3109476562",
-        "openalex:W3111632845",
-        "openalex:W3136327392",
-        "openalex:W4298187450"
+        "openalex:W3113005628",
+        "openalex:W3113347918",
+        "openalex:W4200313684"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.249
+        "z": 1.355
       }
     },
     {
@@ -535,35 +474,59 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.198
+        "z": 2.408
       }
     },
     {
-      "id": "openalex:W7223048195",
-      "title": "Directionally Factorized Illumination with Spherical Harmonic Rotation",
-      "publication_date": "2026-10-17",
+      "id": "openalex:W7224925270",
+      "title": "Neural Explicit Shape Representation",
+      "publication_date": "2026-10-28",
       "year": 2026,
       "authors": [
-        "Yimeng Dou",
-        "Adam M. Saunders",
-        "Andre T. S. Hucke",
-        "Michael E. Kim",
-        "Adam W. Anderson"
+        "Junhao Wang",
+        "Changan Lu",
+        "Baoquan Chen",
+        "Peng-Shuai Wang"
       ],
-      "authors_truncated": true,
+      "authors_truncated": false,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2610.24811",
-      "arxiv_id": "2610.24811",
-      "url": "https://doi.org/10.48550/arxiv.2610.24811",
+      "doi": "10.48550/arxiv.2610.38441",
+      "arxiv_id": "2610.38441",
+      "url": "https://doi.org/10.48550/arxiv.2610.38441",
       "cites_lineage": [
-        "openalex:W3047146825",
-        "openalex:W3215769467",
-        "openalex:W4312679369"
+        "openalex:W3136656704",
+        "openalex:W3173522942",
+        "openalex:W4312325284"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.365
+        "z": 1.386
+      }
+    },
+    {
+      "id": "openalex:W7237120479",
+      "title": "Froxels for Production: Ray-Level Inspection and Consensus-Guided Light-Field Rendering",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Chuanbeibei Shi",
+        "Robin Kremer",
+        "Thorsten Herfet"
+      ],
+      "authors_truncated": false,
+      "venue": "Conference on Visual Media Production",
+      "type": "conference-paper",
+      "doi": "10.1145/3828644.3856995",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1145/3828644.3856995",
+      "cites_lineage": [
+        "openalex:W3215769467",
+        "openalex:W4378450585"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.355
       }
     },
     {
@@ -590,7 +553,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.275
+        "z": 1.422
       }
     },
     {
@@ -616,7 +579,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.384
+        "z": 1.539
       }
     }
   ]

@@ -3,12 +3,12 @@
   "kind": "theme-new-papers",
   "theme": "Prompt Tuning",
   "slug": "prompt-tuning",
-  "generated_at": "2026-12-05T23:26:20Z",
+  "generated_at": "2026-12-07T00:31:22Z",
   "source": "openalex",
   "window": {
-    "from": "2026-11-06",
-    "to": "2026-12-05",
-    "days": 30
+    "from": "2026-10-24",
+    "to": "2026-12-07",
+    "days": 45
   },
   "lineage_generated_at": "2026-12-05T23:26:19.382000Z",
   "anchor_count": 68,
@@ -21,20 +21,58 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 911
+    "pool_size": 1304
   },
   "stats": {
-    "fetched": 843,
+    "fetched": 1236,
     "in_lineage": 0,
-    "excluded_type": 3,
-    "below_min_cites": 545,
-    "pages": 5,
+    "excluded_type": 7,
+    "below_min_cites": 829,
+    "pages": 7,
     "truncated": false,
-    "off_topic": 265,
-    "kept": 30,
+    "off_topic": 355,
+    "kept": 45,
     "capped": 0
   },
   "items": [
+    {
+      "id": "openalex:W7225823363",
+      "title": "ShapVRP: Shapley-guided valuable region selection for prompt learning",
+      "publication_date": "2026-11-01",
+      "year": 2026,
+      "authors": [
+        "Miao Yu",
+        "Jing Jin",
+        "Yuqi Jiao",
+        "Xinyu Liu",
+        "Lili Liang"
+      ],
+      "authors_truncated": true,
+      "venue": "Computer Vision and Image Understanding",
+      "type": "article",
+      "doi": "10.1016/j.cviu.2026.105009",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.cviu.2026.105009",
+      "cites_lineage": [
+        "openalex:W3152956381",
+        "openalex:W3185341429",
+        "openalex:W3198377975",
+        "openalex:W4225747866",
+        "openalex:W4229453513",
+        "openalex:W4312310776",
+        "openalex:W4379470115",
+        "openalex:W4386065763",
+        "openalex:W4386071547",
+        "openalex:W4386075814",
+        "openalex:W4390872773",
+        "openalex:W4390873161",
+        "openalex:W4402753597"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.721
+      }
+    },
     {
       "id": "openalex:W7239437041",
       "title": "Probe Before You Learn: Allocating Prompts from Initial Gradients under Label Noise",
@@ -67,7 +105,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.281
+        "z": 2.445
       }
     },
     {
@@ -102,7 +140,41 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.794
+        "z": 1.942
+      }
+    },
+    {
+      "id": "openalex:W7224818711",
+      "title": "M-PFT: Angular Margin for Calibrated Prompt-Tuning of Fine-Tuned Vision-Language Models",
+      "publication_date": "2026-10-29",
+      "year": 2026,
+      "authors": [
+        "Shihab Aaqil Ahamed",
+        "Mohamed Ansaff",
+        "Nang Khin Myat Lay Phyu",
+        "Udaya S. K. P. Miriya Thanthrige",
+        "Chamira U. S. Edussooriya"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.39861",
+      "arxiv_id": "2610.39861",
+      "url": "https://doi.org/10.48550/arxiv.2610.39861",
+      "cites_lineage": [
+        "openalex:W3185341429",
+        "openalex:W3198377975",
+        "openalex:W4229453513",
+        "openalex:W4312310776",
+        "openalex:W4386065763",
+        "openalex:W4386071547",
+        "openalex:W4390872773",
+        "openalex:W4390873714",
+        "openalex:W4393118303"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.287
       }
     },
     {
@@ -132,7 +204,39 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.705
+        "z": 1.85
+      }
+    },
+    {
+      "id": "openalex:W7224831958",
+      "title": "KAMP-Net: Knowledge-aligned Multi-modal Prompt-tuning Network for Prostate Cancer Diagnosis from bpMRI",
+      "publication_date": "2026-10-31",
+      "year": 2026,
+      "authors": [
+        "Yuchen Yuan",
+        "Jie Bao",
+        "Xiuqi Ge",
+        "Libiao Ji",
+        "Cheng Chen"
+      ],
+      "authors_truncated": true,
+      "venue": "Medical Image Analysis",
+      "type": "article",
+      "doi": "10.1016/j.media.2026.104363",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.media.2026.104363",
+      "cites_lineage": [
+        "openalex:W3152956381",
+        "openalex:W3174770825",
+        "openalex:W3198377975",
+        "openalex:W4312310776",
+        "openalex:W4386071547",
+        "openalex:W4386790226",
+        "openalex:W4390872773"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.806
       }
     },
     {
@@ -163,7 +267,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.847
+        "z": 1.997
       }
     },
     {
@@ -194,7 +298,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.769
+        "z": 1.916
       }
     },
     {
@@ -223,7 +327,96 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.48
+        "z": 1.618
+      }
+    },
+    {
+      "id": "openalex:W4417080564",
+      "title": "Crosspt: exploring cross-task transferability through multi-task prompt tuning",
+      "publication_date": "2026-11-01",
+      "year": 2026,
+      "authors": [
+        "Ahmad Pouramini",
+        "Hesham Faili"
+      ],
+      "authors_truncated": false,
+      "venue": "Neural Computing and Applications",
+      "type": "article",
+      "doi": "10.1007/s00521-026-12598-8",
+      "arxiv_id": "2509.14253",
+      "url": "https://doi.org/10.1007/s00521-026-12598-8",
+      "cites_lineage": [
+        "openalex:W3139080614",
+        "openalex:W3152956381",
+        "openalex:W3174770825",
+        "openalex:W4225747866",
+        "openalex:W4322766882",
+        "openalex:W4394593151"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.488
+      }
+    },
+    {
+      "id": "openalex:W7223938333",
+      "title": "Test-Time Prompt-Agnostic Decomposition",
+      "publication_date": "2026-10-26",
+      "year": 2026,
+      "authors": [
+        "Junze Wang",
+        "Lei Fan",
+        "Dezheng Zhang",
+        "Donglin Di",
+        "Yang Song"
+      ],
+      "authors_truncated": true,
+      "venue": "Macquarie University",
+      "type": "conference-paper",
+      "doi": "10.48550/arxiv.2610.35090",
+      "arxiv_id": "2610.35090",
+      "url": "https://doi.org/10.48550/arxiv.2610.35090",
+      "cites_lineage": [
+        "openalex:W3198377975",
+        "openalex:W4225747866",
+        "openalex:W4393118303",
+        "openalex:W4402753597",
+        "openalex:W4415798626",
+        "openalex:W4415798681"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.895
+      }
+    },
+    {
+      "id": "openalex:W7206187452",
+      "title": "Task-specific prompt with global context for multi-task graph pre-training",
+      "publication_date": "2026-10-30",
+      "year": 2026,
+      "authors": [
+        "Zhiyang Qiu",
+        "Yangtao Wang",
+        "Xiaocui Li",
+        "Yanzhao Xie",
+        "Siyuan Chen"
+      ],
+      "authors_truncated": true,
+      "venue": "Information Sciences",
+      "type": "article",
+      "doi": "10.1016/j.ins.2026.124364",
+      "arxiv_id": "2609.00047",
+      "url": "https://doi.org/10.1016/j.ins.2026.124364",
+      "cites_lineage": [
+        "openalex:W3152956381",
+        "openalex:W3198377975",
+        "openalex:W4312310776",
+        "openalex:W4386071547",
+        "openalex:W4394593151"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.359
       }
     },
     {
@@ -249,7 +442,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.632
+        "z": 1.775
       }
     },
     {
@@ -278,7 +471,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.783
+        "z": 1.931
       }
     },
     {
@@ -305,7 +498,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.45
+        "z": 2.619
+      }
+    },
+    {
+      "id": "openalex:W7225318618",
+      "title": "SK-Prompt: Syntax-Guided Hybrid Prompt Learning for Aspect Sentiment Classification",
+      "publication_date": "2026-11-06",
+      "year": 2026,
+      "authors": [
+        "Zixi Ouyang",
+        "Yuezhong Wu",
+        "Lingjiao Chen",
+        "Mei Han"
+      ],
+      "authors_truncated": false,
+      "venue": "Lecture notes in computer science",
+      "type": "conference-paper",
+      "doi": "10.1007/978-981-92-7735-3_31",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/978-981-92-7735-3_31",
+      "cites_lineage": [
+        "openalex:W3139080614",
+        "openalex:W3152956381",
+        "openalex:W3173777717",
+        "openalex:W3174770825"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.351
       }
     },
     {
@@ -333,7 +554,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.841
+        "z": 1.99
       }
     },
     {
@@ -361,7 +582,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.884
+        "z": 2.034
+      }
+    },
+    {
+      "id": "openalex:W7240033442",
+      "title": "SEEP: Spatially Enhanced Evolutionary Prompting for Class-Incremental Learning",
+      "publication_date": "2026-11-27",
+      "year": 2026,
+      "authors": [
+        "Nguyen Trung Kien",
+        "Thanh Phu Phan",
+        "Xuan-Hung Ho",
+        "Quynh-Trang Pham Thi",
+        "Thanh-Hung Dang"
+      ],
+      "authors_truncated": false,
+      "venue": "Lecture notes in computer science",
+      "type": "conference-paper",
+      "doi": "10.1007/978-981-92-8110-7_28",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/978-981-92-8110-7_28",
+      "cites_lineage": [
+        "openalex:W4281838252",
+        "openalex:W4312238419",
+        "openalex:W4390872773"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.319
       }
     },
     {
@@ -386,7 +635,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.337
+        "z": 1.47
+      }
+    },
+    {
+      "id": "openalex:W7240037912",
+      "title": "Fine-Tuning Without Gradients? Closed-Form, LLM-Written Classifiers on a Frozen Encoder",
+      "publication_date": "2026-11-25",
+      "year": 2026,
+      "authors": [
+        "Md Nasir Uddin",
+        "Musa Tur Farazi",
+        "Soumik Bhattacharjee",
+        "Tishna Sabrina",
+        "Chowdhury Mohammad Rakin Haider"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.33972",
+      "arxiv_id": "2611.33972",
+      "url": "https://doi.org/10.48550/arxiv.2611.33972",
+      "cites_lineage": [
+        "openalex:W3005700362",
+        "openalex:W3152956381",
+        "openalex:W3173777717"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.583
       }
     },
     {
@@ -412,7 +689,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.685
+        "z": 1.829
       }
     },
     {
@@ -436,7 +713,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.569
+        "z": 1.71
       }
     },
     {
@@ -464,7 +741,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.122
+        "z": 1.249
       }
     },
     {
@@ -492,7 +769,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.391
+        "z": 1.526
       }
     },
     {
@@ -520,7 +797,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.802
+        "z": 1.95
       }
     },
     {
@@ -548,7 +825,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.344
+        "z": 1.477
       }
     },
     {
@@ -576,7 +853,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.048
+        "z": 2.204
       }
     },
     {
@@ -604,7 +881,86 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.49
+        "z": 1.628
+      }
+    },
+    {
+      "id": "openalex:W7225073264",
+      "title": "KV-Cache Patching: Tracing How and Where Fine-Tuned Behaviors Arise",
+      "publication_date": "2026-10-30",
+      "year": 2026,
+      "authors": [
+        "Jonas Loos",
+        "Oliver Eberle"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.41480",
+      "arxiv_id": "2610.41480",
+      "url": "https://doi.org/10.48550/arxiv.2610.41480",
+      "cites_lineage": [
+        "openalex:W3152956381",
+        "openalex:W3174770825",
+        "openalex:W4388109999"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.316
+      }
+    },
+    {
+      "id": "openalex:W7224089732",
+      "title": "Dataset and Backbone Effects on Accuracy–Efficiency Asymmetry in Hybrid Prefix–Prompt Tuning for Sentiment Analysis",
+      "publication_date": "2026-10-28",
+      "year": 2026,
+      "authors": [
+        "Yahya Al-Dhahli",
+        "Magda Mohamed Madbouly",
+        "Shawkat Kamal Guirguis"
+      ],
+      "authors_truncated": false,
+      "venue": "Symmetry",
+      "type": "article",
+      "doi": "10.3390/sym18111799",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/sym18111799",
+      "cites_lineage": [
+        "openalex:W3152956381",
+        "openalex:W3174770825",
+        "openalex:W7133183334"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.839
+      }
+    },
+    {
+      "id": "openalex:W7223981844",
+      "title": "Task Format as a Factor in Adaptation: A Controlled Comparison of LoRA and Full Fine-Tuning for Prompt-Safety Classification",
+      "publication_date": "2026-10-24",
+      "year": 2026,
+      "authors": [
+        "John D. Alderete",
+        "Srirakshith Betageri",
+        "Jennifer Flynn",
+        "Alex Greenhalgh",
+        "Josh Rubin"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.33813",
+      "arxiv_id": "2610.33813",
+      "url": "https://doi.org/10.48550/arxiv.2610.33813",
+      "cites_lineage": [
+        "openalex:W3005700362",
+        "openalex:W3152956381",
+        "openalex:W4322766882"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.081
       }
     },
     {
@@ -631,34 +987,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.901
-      }
-    },
-    {
-      "id": "openalex:W7240037912",
-      "title": "Fine-Tuning Without Gradients? Closed-Form, LLM-Written Classifiers on a Frozen Encoder",
-      "publication_date": "2026-11-25",
-      "year": 2026,
-      "authors": [
-        "Md Nasir Uddin",
-        "Musa Tur Farazi",
-        "Soumik Bhattacharjee",
-        "Tishna Sabrina",
-        "Chowdhury Mohammad Rakin Haider"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.33972",
-      "arxiv_id": "2611.33972",
-      "url": "https://doi.org/10.48550/arxiv.2611.33972",
-      "cites_lineage": [
-        "openalex:W3005700362",
-        "openalex:W3152956381"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.446
+        "z": 2.052
       }
     },
     {
@@ -682,7 +1011,34 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.265
+        "z": 1.396
+      }
+    },
+    {
+      "id": "openalex:W7238754729",
+      "title": "Composable Soft-Prompt Distillation of RL Experts: Toward Continual Post-Training",
+      "publication_date": "2026-11-20",
+      "year": 2026,
+      "authors": [
+        "Zhen Zhang",
+        "Changyi Yang",
+        "Xuehai He",
+        "Chengzhi Liu",
+        "Yutong Yin"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.27376",
+      "arxiv_id": "2611.27376",
+      "url": "https://doi.org/10.48550/arxiv.2611.27376",
+      "cites_lineage": [
+        "openalex:W3152956381",
+        "openalex:W3174770825"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.335
       }
     },
     {
@@ -705,7 +1061,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.626
+        "z": 1.769
       }
     },
     {
@@ -732,7 +1088,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.327
+        "z": 1.46
       }
     },
     {
@@ -759,7 +1115,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.652
+        "z": 1.796
       }
     },
     {
@@ -783,7 +1139,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.372
+        "z": 1.507
       }
     },
     {
@@ -810,7 +1166,32 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.352
+        "z": 1.486
+      }
+    },
+    {
+      "id": "openalex:W7225728549",
+      "title": "Virtual Task Prompting for Multi-Task Scene Understanding",
+      "publication_date": "2026-11-08",
+      "year": 2026,
+      "authors": [
+        "Zedong Wang",
+        "Yucheng Wang",
+        "Dan Xu"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.11041",
+      "arxiv_id": "2611.11041",
+      "url": "https://doi.org/10.48550/arxiv.2611.11041",
+      "cites_lineage": [
+        "openalex:W4225747866",
+        "openalex:W4394593151"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.319
       }
     },
     {
@@ -837,7 +1218,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.336
+        "z": 1.47
       }
     },
     {
@@ -864,7 +1245,56 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.722
+        "z": 1.868
+      }
+    },
+    {
+      "id": "openalex:W7240553255",
+      "title": "Clarifying Prompt Engineering for Direct User Interactions with Generative AI: An Integrative Review of Prompting Logics and the GRIP Framework",
+      "publication_date": "2026-11-01",
+      "year": 2026,
+      "authors": [
+        "Muhammad Ali",
+        "Mian Muneeb",
+        "Gary K. W. Wong"
+      ],
+      "authors_truncated": false,
+      "venue": "Computers and Education Artificial Intelligence",
+      "type": "article",
+      "doi": "10.1016/j.caeai.2026.100699",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.caeai.2026.100699",
+      "cites_lineage": [
+        "openalex:W3130319171",
+        "openalex:W3185341429"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.641
+      }
+    },
+    {
+      "id": "openalex:W7224129667",
+      "title": "A note on data-efficient finetuning of vision foundation models",
+      "publication_date": "2026-10-27",
+      "year": 2026,
+      "authors": [
+        "Niclas Hergenröther",
+        "Antonio Orvieto"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2610.37510",
+      "arxiv_id": "2610.37510",
+      "url": "https://doi.org/10.48550/arxiv.2610.37510",
+      "cites_lineage": [
+        "openalex:W3152956381",
+        "openalex:W4281838252"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.076
       }
     }
   ]
