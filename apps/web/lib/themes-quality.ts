@@ -26,6 +26,7 @@
  * Every wrapper below delegates to core.ts for the actual validation;
  * none of them re-implement any parsing/hashing/gating rule.
  */
+import type { CitationDetail } from "@paperpilot/core/citation-function";
 import type {
   ArtifactKind,
   FetchedJson as CoreFetchedJson,
@@ -89,6 +90,8 @@ export interface LineageEdge {
   /** #444: Semantic Scholar judged this plain citation influential and about
    * the citing paper's methodology (display only). */
   s2_signal?: "influential_methodology";
+  /** R2-79 (#592): validated citation detail (display only; see core.ts). */
+  citation?: CitationDetail;
   provenance: LineageProvenance;
 }
 

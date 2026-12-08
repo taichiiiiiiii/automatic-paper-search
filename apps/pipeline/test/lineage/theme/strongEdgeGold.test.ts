@@ -5,7 +5,10 @@
  * sentence); #586 added 6 more (ids 94-99: 4 wrong, 2 correct); #588 added 13
  * more (ids 100-112: 6 wrong, 1 unclear, 6 correct “must not break”); #588
  * type 5 added 3 synthetic hard cases (ids 113-115, theme `synthetic-588`, not
- * published: 2 wrong, 1 correct “must not break”). The
+ * published: 2 wrong, 1 correct “must not break”); #588 (D8:A) added 3 more
+ * (ids 116-118: the BlackMamba “evaluation results … differ from those in
+ * [9]” reporting difference, wrong; 2 published “differ(s) / different from”
+ * method contrasts, correct “must not break”). The
  * sentence is replayed through the *current* rules:
  *  - a wrong edge must not replay as a strong relation;
  *  - of the replayed strong relations, at least 90% must be correct (the
@@ -68,7 +71,7 @@ const replayed = withSentence.map((e) => ({ e, now: replay(e) }));
 
 describe("strong-edge gold set (#455)", () => {
   it("has the expected shape", () => {
-    expect(GOLD.edges.length).toBe(115);
+    expect(GOLD.edges.length).toBe(118);
     // Without a quoted sentence the edge rests on the foundation-paper rule or an abstract.
     expect(
       GOLD.edges

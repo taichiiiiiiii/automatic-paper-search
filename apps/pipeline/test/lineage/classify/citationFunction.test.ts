@@ -2,8 +2,10 @@
  * R2-74 (#592): the citation-function table (design §1.1) and its helpers.
  */
 import {
+  CITATION_FUNCTION_TIERS,
   CITATION_FUNCTIONS,
   relationForCitationFunction,
+  writeCitationFunction,
 } from "@paperpilot/core/citation-function";
 import { describe, expect, it } from "vitest";
 import {
@@ -122,32 +124,54 @@ describe("citation basis, intents, detail", () => {
 
   it("hashes exactly the quoted text, and only for a sentence basis", () => {
     const d = citationDetailFor(
-      { relation: "uses_resource", rule: "phrase_usage", cue: true, fromAbstract: false },
+      { relation: "uses_resource", rule: "phrase_protocol", cue: true, fromAbstract: false },
       "baseline_only",
       { intents: ["methodology", "x"], isInfluential: null },
-      "We use the X benchmark [3].",
+      "We follow the X benchmark protocol [3].",
     );
     expect(d).toEqual({
-      function: "uses_resource",
+      function: "follows_setup",
       basis: "sentence",
-      rule: "phrase_usage",
+      rule: "phrase_protocol",
       intents: ["methodology"],
       influential: null,
-      quote_sha256: sha256Hex("We use the X benchmark [3]."),
+      quote_sha256: sha256Hex("We follow the X benchmark protocol [3]."),
     });
+    // S2's own intent decides an `intent_result` label: no quote hash.
+    expect(
+      citationBasisFor(
+        { rule: "intent_result", cue: false, fromAbstract: false },
+        "Some [3].",
+        "semantic_scholar",
+      ),
+    ).toBe("s2_intent");
+  });
+
+  it("R2-78b: never writes a function the tier table marks write: false", () => {
+    const usage = citationDetailFor(
+      { relation: "uses_resource", rule: "phrase_usage", cue: true, fromAbstract: false },
+      "baseline_only",
+      { intents: [], isInfluential: null },
+      "We use the X benchmark [3].",
+    );
+    expect(usage).toBeNull();
     const s2 = citationDetailFor(
-      { relation: "compares_with", rule: "intent_result", cue: false, fromAbstract: false },
+      {
+        relation: "compares_with",
+        rule: "intent_result",
+        cue: false,
+        fromAbstract: false,
+        evidence: "Our results are better than those of [3].",
+      },
       "baseline_only",
       { intents: ["result"], isInfluential: false },
-      "Some sentence [3].",
+      "Our results are better than those of [3].",
     );
-    expect(s2).toEqual({
-      function: "s2_result",
-      basis: "s2_intent",
-      rule: "intent_result",
-      intents: ["result"],
-      influential: false,
-    });
+    expect(s2).toBeNull();
+    for (const fn of CITATION_FUNCTIONS) {
+      if (writeCitationFunction(fn)) continue;
+      expect(CITATION_FUNCTION_TIERS[fn].tier).toBe("hide");
+    }
   });
 
   it("is on by default and off only for PAPERPILOT_CITATION_DETAIL=off", () => {

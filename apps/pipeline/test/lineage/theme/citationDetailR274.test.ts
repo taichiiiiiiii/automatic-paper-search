@@ -135,6 +135,7 @@ function omitCitation(edge: ThemeEdge): ThemeEdge {
 
 const BUILD = "We build on the graph convolution of [3] for our attention layer.";
 const USAGE = "We use the dataset released by [3] for all experiments.";
+const PROTOCOL = "We follow the training setting of [3] for all experiments.";
 const CONTRAST = "Unlike [3], our model attends over neighbours instead of averaging them.";
 const BACKGROUND = "Graph networks have become popular for relational data [3].";
 
@@ -143,22 +144,36 @@ describe("R2-74 citation detail on S2 rule edges", () => {
     const e = await deriveS2Relation(
       A,
       B,
-      ctx([ref([USAGE], { intents: ["methodology", "novelty"], influential: true })]),
+      ctx([ref([PROTOCOL], { intents: ["methodology", "novelty"], influential: true })]),
     );
     const edge = serialize(e as DerivedEdge);
     expect(edge.relation).toBe("baseline_only");
     expect(edge.citation).toEqual({
-      function: "uses_resource",
+      function: "follows_setup",
       basis: "sentence",
-      rule: "phrase_resource",
+      rule: "phrase_protocol",
       intents: ["methodology"],
       influential: true,
-      quote_sha256: sha256Hex(quoteText(USAGE) as string),
+      quote_sha256: sha256Hex(quoteText(PROTOCOL) as string),
     });
-    expect(edge.rationale).toContain(`引用文: "${quoteText(USAGE)}"`);
+    expect(edge.rationale).toContain(`引用文: "${quoteText(PROTOCOL)}"`);
     expect(citationDetailProblem(edge.citation, edge.relation)).toBeNull();
     // #444's mark still rides along unchanged.
     expect(edge.s2_signal).toBe("influential_methodology");
+  });
+
+  it("R2-78b: does not write a function the tier table does not write (uses_resource)", async () => {
+    const e = await deriveS2Relation(
+      A,
+      B,
+      ctx([ref([USAGE], { intents: ["methodology"], influential: true })]),
+    );
+    const edge = serialize(e as DerivedEdge);
+    // The edge itself is what it was: only the optional label is gone.
+    expect(edge.relation).toBe("baseline_only");
+    expect(edge.rationale).toContain(`引用文: "${quoteText(USAGE)}"`);
+    expect(edge.s2_signal).toBe("influential_methodology");
+    expect(edge.citation).toBeUndefined();
   });
 
   it("labels a rule-only strong edge with its own function", async () => {
@@ -213,9 +228,10 @@ describe("R2-74 citation detail on S2 rule edges", () => {
   });
 
   it("drops it when the quote in the rationale is not the hashed one, or the method is not S2-derived", async () => {
-    const e = (await deriveS2Relation(A, B, ctx([ref([USAGE])]))) as DerivedEdge;
+    const e = (await deriveS2Relation(A, B, ctx([ref([PROTOCOL])]))) as DerivedEdge;
+    expect(serialize(e).citation).toBeDefined();
     expect(
-      serialize({ ...e, rationale: e.rationale.replace("dataset", "corpus") }).citation,
+      serialize({ ...e, rationale: e.rationale.replace("setting", "settings") }).citation,
     ).toBeUndefined();
     expect(serialize({ ...e, provenance: "citation_heuristic" }).citation).toBeUndefined();
     expect(serialize({ ...e, provenance: "intent_map" }).citation).toBeUndefined();
@@ -232,7 +248,7 @@ describe("R2-74 citation detail on S2 rule edges", () => {
   });
 
   it("is not written with PAPERPILOT_CITATION_DETAIL=off, and nothing else differs", async () => {
-    for (const contexts of [[BUILD], [USAGE], [CONTRAST], [BACKGROUND]]) {
+    for (const contexts of [[BUILD], [PROTOCOL], [CONTRAST], [BACKGROUND]]) {
       const e = (await deriveS2Relation(
         A,
         B,
@@ -448,6 +464,9 @@ const OPTS = {
   width: 4,
   sinceYear: null,
   lineageLlm: "off" as const,
+  // R2-76: the usage reference is a dataset paper ("Gate Theme Benchmark
+  // Dataset"); keep it so the `uses_resource` label is still exercised.
+  excludeDatasetPapers: false,
 };
 
 type Payload = { edges: ThemeEdge[]; meta: Record<string, unknown> };
@@ -468,7 +487,8 @@ describe("R2-74: buildThemeLineage with the citation detail on vs off", () => {
     expect(off.edges.some((e) => "citation" in e)).toBe(false);
     const labelled = on.edges.filter((e) => e.citation !== undefined);
     const fns = new Set(labelled.map((e) => (e.citation as { function: string }).function));
-    expect([...fns].sort()).toEqual(["builds_on", "mentions", "uses_resource"]);
+    // R2-78b: uses_resource is no longer written (core CITATION_FUNCTION_TIERS).
+    expect([...fns].sort()).toEqual(["builds_on", "mentions"]);
     const strong = (p: Payload) => p.edges.filter((e) => STRONG.has(e.relation)).length;
     expect(strong(on)).toBeGreaterThan(0);
     expect(strong(on)).toBe(strong(off));

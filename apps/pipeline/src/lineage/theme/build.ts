@@ -47,12 +47,15 @@ import {
 import type { ArxivPacer } from "./arxivPacer.js";
 import {
   addCrossNodeEdges,
+  addInfluentialClassics,
   addVersionFamilyEdges,
   applyDeferredS2Relations,
+  type CrossNodeStats,
   confirmPreSeedEmbeddingAdmissions,
   confirmSupportAdmissions,
   confirmWeakAdmissions,
   dropReversedEdges,
+  emptyCrossNodeStats,
   runBfsAndDescendants,
 } from "./bfs.js";
 import {
@@ -63,6 +66,11 @@ import {
 } from "./cachedClassifyProvider.js";
 import { DegradedClassificationError, evidenceClassifiedRate } from "./classificationGate.js";
 import { CrossrefReferenceSource } from "./crossrefReferences.js";
+import {
+  datasetExclusionEnabled,
+  datasetExclusions,
+  intentionalDatasetExclusion,
+} from "./datasetPapers.js";
 import { DblpVenueSource } from "./dblpVenues.js";
 import { dedupNodesByStrongAlias, dropEdgesOfMergedNodes } from "./dedup.js";
 import {
@@ -93,7 +101,9 @@ import {
   resolveAndDedupSeeds,
   resolveSeedPaperId,
 } from "./identity.js";
+import type { OutsideReferenceTally } from "./influentialClassics.js";
 import { pruneLowImpactLeaves } from "./lowImpact.js";
+import { publicationTypeOf } from "./node.js";
 import { suspectMergedRecords } from "./nodeIdentityGuard.js";
 import { fetchSubfieldsByIds } from "./openalexFetch.js";
 import type { OpenAlexPrefetcher } from "./openalexPrefetch.js";
@@ -335,6 +345,12 @@ export interface BuildThemeLineageOptions {
    * (`publishGuard.ts`). Omitted = no check (library callers).
    */
   publishGuard?: ((text: string, outPath: string) => string | null) | null;
+  /**
+   * R2-76 (design 41): drop non-focus dataset / benchmark papers
+   * (`datasetPapers.ts`) and their edges before publication. Omitted =
+   * on unless `PAPERPILOT_EXCLUDE_DATASET_PAPERS=off`.
+   */
+  excludeDatasetPapers?: boolean;
 }
 
 /** R2-20: default pairs per citation-context request. */
@@ -372,6 +388,14 @@ export interface BuildThemeLineageDeps {
    * (S2 citations with a key). `true` = on; absent/false = off (library
    * callers); the CLI turns it on unless PAPERPILOT_S2_ABSTRACT_PREFETCH=off. */
   s2AbstractPrefetch?: boolean;
+  /** R2-77 (#674): admit influential classics the citation ceiling kept
+   * out (`influentialClassics.ts`, `bfs.ts::addInfluentialClassics`).
+   * `true` = on; absent/false = off (library callers); the CLI turns it on
+   * unless PAPERPILOT_INFLUENTIAL_CLASSICS=off. */
+  influentialClassics?: boolean;
+  /** #689: arXiv HTML pages the classics' citing-node pairs may fetch
+   * (default 0; see `bfs.ts::addInfluentialClassics`). */
+  influentialClassicsArxivMaxFetches?: number;
   docsRoot: string;
   identityAliasesPath: string;
   /** Only required when `llmStrict !== "off"`. */
@@ -397,6 +421,11 @@ export interface BuildThemeLineageDeps {
     cachePath: string | null;
     apiKey?: string | null;
     minIntervalMs?: number | null;
+    /** #669: read the BFS / cross-node citing papers' S2 reference lists
+     * ahead in the walk's idle time (same answers to the walk). Keyed runs
+     * only. The CLI enables it (`PAPERPILOT_S2_READAHEAD=off` disables);
+     * omitted = off. */
+    readAhead?: boolean;
     /** Defaults to `fetchImpl` / `sleep` above. */
     fetchImpl?: FetchLike;
   } | null;
@@ -485,6 +514,7 @@ export async function buildThemeLineage(
     primarySource = "s2",
     allowIncomplete = false,
     allowEdgeless = true,
+    excludeDatasetPapers = datasetExclusionEnabled(),
     topicScope: topicScopeOptions = {},
     topicEmbedding = true,
     minClassifiedRate = null,
@@ -641,6 +671,11 @@ export async function buildThemeLineage(
           minIntervalMs: deps.s2Citations.minIntervalMs ?? null,
           logger,
         });
+  // #669: keyed runs only (keyless S2 sheds most requests; reading ahead
+  // there would mostly add 429s and long backoffs).
+  if (s2Source !== null && deps.s2Citations?.readAhead === true && deps.s2Citations.apiKey) {
+    s2Source.startReadAhead();
+  }
   // R2-28: arXiv HTML contexts where S2 has none (opt-in).
   const arxivHtml =
     s2Source === null || deps.arxivHtml == null
@@ -654,6 +689,8 @@ export async function buildThemeLineage(
           maxFetches: deps.arxivHtml.maxFetches,
           crawlDelayMs: deps.arxivHtml.crawlDelayMs,
           pacer: deps.arxivHtml.pacer ?? null,
+          // #669: the S2 read-ahead sends while the walk waits for arXiv.
+          onDemandWait: (ms) => s2Source.noteWalkIdle(ms),
           // #527: keep the budget for pages that backed a strong edge last time.
           priorityIds: priorityArxivIdsFromLineage(
             output !== null ? output : themeLineagePath(deps.docsRoot, slug),
@@ -906,7 +943,20 @@ export async function buildThemeLineage(
     );
     if (queued > 0) logger.info?.(`arxiv html: prefetching ${queued} seed page(s)`);
   }
+  // #668: one mark per pass, with the S2 / arXiv counters so far (the
+  // Actions timestamps give the times; `s2 time` / `arxiv html time` at
+  // the end give the waits). Log only.
+  const phaseMark = (phase: string, nodeCount: number, edgeCount: number): void => {
+    const parts = [`phase: ${phase} done (nodes=${nodeCount} edges=${edgeCount})`];
+    if (s2Source !== null) {
+      const st = s2Source.stats;
+      parts.push(`s2 requests=${st.requests} 429=${st.rateLimited}`);
+    }
+    if (arxivHtml !== null) parts.push(`arxiv fetches=${arxivHtml.stats.fetches}`);
+    logger.info?.(parts.join("; "));
+  };
   let bfsResult: Awaited<ReturnType<typeof runBfsAndDescendants>>;
+  let bfsDone = false;
   try {
     bfsResult = await runBfsAndDescendants(
       seeds,
@@ -928,13 +978,17 @@ export async function buildThemeLineage(
         apiCitations: noLlm,
         abstractFallback,
         abstractPrefetch,
+        onPhase: phaseMark,
       },
       netDeps,
       completeness,
     );
+    bfsDone = true;
   } finally {
     // Later pages are requested on demand only; buffered answers stay.
     arxivHtml?.stopPrefetch();
+    // #669: the read-ahead lives until the cross-node pass ends.
+    if (!bfsDone) s2Source?.closeReadAhead();
   }
   if (s2Expansion !== null) logger.info?.(s2Expansion.summary());
   if (abstractFallback !== null) {
@@ -958,16 +1012,90 @@ export async function buildThemeLineage(
   }
 
   const apiStats = { apiCitations: bfsResult.apiCitations, s2Unreachable: bfsResult.s2Unreachable };
-  const crossAdded = await addCrossNodeEdges(
-    nodes,
-    edges,
-    { provider, strictMode: llmStrict, s2Relations, apiCitations: noLlm, apiStats, crossref },
-    netDeps,
-    completeness,
-  );
-  if (crossAdded > 0) {
-    logger.warn(`cross-node pass added ${crossAdded} edges (in-graph citations not seen by BFS)`);
+  // R2-77: the cross-node pass reads every node's reference list; with the
+  // influential-classics pass on it also tallies the out-of-graph ones.
+  const classicsOn = deps.influentialClassics === true && topicScope.options.gate;
+  const outsideReferences: OutsideReferenceTally | null = classicsOn ? new Map() : null;
+  const crossStats: CrossNodeStats | null = classicsOn ? emptyCrossNodeStats() : null;
+  try {
+    const crossAdded = await addCrossNodeEdges(
+      nodes,
+      edges,
+      {
+        provider,
+        strictMode: llmStrict,
+        s2Relations,
+        apiCitations: noLlm,
+        apiStats,
+        crossref,
+        outsideReferences,
+        stats: crossStats,
+      },
+      netDeps,
+      completeness,
+    );
+    if (crossAdded > 0) {
+      logger.warn(`cross-node pass added ${crossAdded} edges (in-graph citations not seen by BFS)`);
+    }
+    phaseMark("cross-node", nodes.size, edges.length);
+    // #676 x R2-77: the classics pass is the second cross-node pass (the
+    // classics' own reference lists), so it runs while the S2 read-ahead is
+    // still open and queues those lists like the first pass does; the
+    // read-ahead closes only after both passes, even when one throws.
+    if (outsideReferences !== null) {
+      // R2-77 (#677 review): the admission bar counts the graph as it is
+      // published, i.e. without the dataset papers R2-76 removes below.
+      const datasetNodeIds = excludeDatasetPapers
+        ? new Set(
+            datasetExclusions(nodes.values(), {
+              focusIds: new Set(seedIds),
+              publicationTypeOf: (n) => publicationTypeOf(n),
+            }).excluded.map((x) => x.id),
+          )
+        : null;
+      const classics = await addInfluentialClassics(nodes, edges, {
+        tally: outsideReferences,
+        scope: topicScope,
+        relevance: bfsResult.relevance ?? null,
+        maxSeedCite,
+        admissions: bfsResult.admissions,
+        currentYear: wallClockNow().getUTCFullYear(),
+        provider,
+        strictMode: llmStrict,
+        s2Relations,
+        apiCitations: noLlm,
+        apiStats,
+        logger,
+        tallyFailures: crossStats?.failed ?? 0,
+        datasetNodeIds,
+        arxivMaxFetches: deps.influentialClassicsArxivMaxFetches ?? 0,
+        crossNode: { deps: netDeps, completeness, crossref },
+      });
+      if (classics.admitted.length > 0) {
+        const w = classics.walk;
+        logger.warn(
+          `influential classics: admitted ${classics.admitted.length} paper(s) the citation ceiling kept out, ` +
+            `${classics.edgesAdded} edge(s) from citing nodes + ${classics.walkEdges} from the classics' own references ` +
+            // `uncached` is approximate: a list read ahead or cached by the
+            // first pass in this run still counts as a request here.
+            `(extra requests: ~${w?.uncached ?? 0} reference list(s) of ${w?.lists ?? 0} not cached, ` +
+            `${w?.failed ?? 0} failed, ${w?.pairs ?? 0} pair(s) classified, ` +
+            `${classics.arxivFetches} arXiv HTML page(s) fetched` +
+            (classics.arxivCapSkips > 0
+              ? `, ${classics.arxivCapSkips} over the classics' cap`
+              : "") +
+            "; none for pairs a classic cites)",
+        );
+        // #668: its own time mark, only when it did work (no classic = the
+        // same log as without the pass).
+        phaseMark("influential-classics", nodes.size, edges.length);
+      }
+    }
+  } finally {
+    s2Source?.closeReadAhead();
   }
+  const readAheadLine = s2Source?.readAheadSummary() ?? null;
+  if (readAheadLine !== null) logger.info?.(readAheadLine);
   // R2-20: batched context-LLM answers for the pairs deferred above.
   const deferredChanged = await applyDeferredS2Relations(edges, s2Relations, provider);
   if (deferredChanged > 0) {
@@ -987,6 +1115,7 @@ export async function buildThemeLineage(
     const st = s2Relations.stats;
     logger.info?.(s2Source.summary());
     logger.info?.(s2Source.rateLimitTelemetryLine());
+    logger.info?.(s2Source.timeLine());
     const forbidden = s2Source.forbiddenWarning();
     if (forbidden !== null) logger.warn(forbidden);
     logger.info?.(
@@ -1003,6 +1132,7 @@ export async function buildThemeLineage(
   if (arxivHtml !== null) {
     arxivHtml.flush();
     logger.info?.(arxivHtml.summary());
+    logger.info?.(arxivHtml.timeLine());
   }
   if (crossref !== null) {
     crossref.flush();
@@ -1207,6 +1337,30 @@ export async function buildThemeLineage(
     );
   }
 
+  // R2-76 (design 41): a method lineage holds no dataset / benchmark
+  // papers (ADE20K, SYNTHIA, COCO-Stuff in Semantic Segmentation). They
+  // take their edges with them; nodes left without edges are pruned below.
+  const datasetExcluded = excludeDatasetPapers
+    ? datasetExclusions(nodes.values(), {
+        focusIds: new Set(seedIds),
+        publicationTypeOf: (n) => publicationTypeOf(n),
+      })
+    : { excluded: [], keptFocus: [] };
+  if (datasetExcluded.excluded.length > 0) {
+    const gone = new Set(datasetExcluded.excluded.map((x) => x.id));
+    for (const id of gone) nodes.delete(id);
+    edges = edges.filter((e) => !gone.has(e.src) && !gone.has(e.dst));
+  }
+  const excludedDatasetIds = new Set(datasetExcluded.excluded.map((x) => x.id));
+  for (const x of datasetExcluded.excluded) {
+    logger.warn(`topic gate: excluded dataset/benchmark paper ${x.id} (${x.reason})`);
+  }
+  for (const x of datasetExcluded.keptFocus) {
+    logger.warn(
+      `topic gate: kept dataset/benchmark-like seed ${x.id} (${x.reason}; seeds are never removed)`,
+    );
+  }
+
   const cleanedEdges = filterEdgesByRationale(edges);
 
   logClassifySummary(
@@ -1378,6 +1532,15 @@ export async function buildThemeLineage(
       ...(versionMerges.length > 0 ? { version_merges: versionMerges } : {}),
       // R2-22: records the identity guard dropped or flagged.
       ...(suspects.length > 0 ? { suspect_records: suspects } : {}),
+      // R2-76: dataset / benchmark papers excluded from the lineage.
+      ...(datasetExcluded.excluded.length > 0
+        ? {
+            excluded_dataset_papers: datasetExcluded.excluded.map((x) => ({
+              id: x.id,
+              reason: x.reason,
+            })),
+          }
+        : {}),
       // R2-31: one-year proceedings dating slips corrected from DBLP / the DOI.
       ...(yearCorrections.length > 0 ? { year_corrections: yearCorrections } : {}),
       // R2-24: built without any LLM (API evidence only).
@@ -1426,6 +1589,16 @@ export async function buildThemeLineage(
       publishedPath: outPath,
       newNodes: orderedNodes,
       newEdges: orderedEdges,
+      // R2-76: published dataset/benchmark papers are gone on purpose:
+      // those the rule flags on the published node itself, and those this
+      // build excluded (meta.excluded_dataset_papers) — the OpenAlex
+      // type=dataset signal is not in the published node, so without the
+      // second test such a node would be counted as lost (exit 4).
+      ...(excludeDatasetPapers
+        ? {
+            isIntentionalExclusion: intentionalDatasetExclusion(excludedDatasetIds),
+          }
+        : {}),
     });
     if (blocked) throw new IncompleteBuildError(blocked);
   }

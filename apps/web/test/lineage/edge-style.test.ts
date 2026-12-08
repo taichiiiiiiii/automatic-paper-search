@@ -1,5 +1,19 @@
+import { CITATION_FUNCTIONS, citationFunctionTier } from "@paperpilot/core/citation-function";
 import { describe, expect, it } from "vitest";
-import { edgeLayer, edgeStyle } from "../../lib/lineage/edge-style";
+import {
+  citationFunctionDisplay,
+  citationReliabilityJa,
+  roughFraction,
+} from "../../lib/lineage/citation-function";
+import {
+  CITATION_LEGEND_ORDER,
+  citationLegendKinds,
+  citationLook,
+  edgeDash,
+  edgeLayer,
+  edgeStyle,
+  NOT_DOWNWARD_DASH,
+} from "../../lib/lineage/edge-style";
 
 const base = {
   confidence: 0.5,
@@ -94,5 +108,151 @@ describe("edgeAnchors (#461)", () => {
       y2: 20,
       notDownward: true,
     });
+  });
+});
+
+describe("citation function tiers in the edge style (R2-79)", () => {
+  const states = [
+    {},
+    { showMainPath: true },
+    { focusId: "a" },
+    { focusId: "z" },
+    { selected: true },
+    { onMain: true },
+    { onPath: true },
+    { influential: true },
+  ];
+
+  it("a hidden tier (or none) is drawn exactly like before", () => {
+    for (const st of states) {
+      for (const relation of ["baseline_only", "extends", "contrasts"]) {
+        const before = edgeStyle({ ...base, ...st, relation });
+        expect(edgeStyle({ ...base, ...st, relation, citationTier: "hide" })).toEqual(before);
+      }
+    }
+  });
+
+  it("a shown plain citation is wider and darker than a plain one, still under a strong relation", () => {
+    const plain = edgeStyle({ ...base, relation: "baseline_only" });
+    const shown = edgeStyle({ ...base, relation: "baseline_only", citationTier: "show" });
+    const hedged = edgeStyle({ ...base, relation: "baseline_only", citationTier: "hedged" });
+    const strong = edgeStyle({ ...base, relation: "extends", confidence: 0.8 });
+    expect(shown).toEqual({ width: 2, opacity: 0.7 });
+    expect(hedged).toEqual({ width: 1.5, opacity: 0.5 });
+    expect(hedged.opacity).toBeGreaterThan(plain.opacity);
+    expect(shown.opacity).toBeLessThan(strong.opacity);
+    expect(edgeLayer("baseline_only", false)).toBe(0);
+  });
+
+  it("selection, path, main path and focus fading still win", () => {
+    for (const st of [{ selected: true }, { onPath: true }, { onMain: true }]) {
+      const tiered = edgeStyle({ ...base, ...st, relation: "baseline_only", citationTier: "show" });
+      expect(tiered).toEqual(edgeStyle({ ...base, ...st, relation: "baseline_only" }));
+    }
+    const faded = edgeStyle({
+      ...base,
+      relation: "baseline_only",
+      citationTier: "show",
+      focusId: "z",
+    });
+    expect(faded.opacity).toBe(0.05);
+  });
+
+  it("keeps the S2 influential mark (thicker line)", () => {
+    const marked = edgeStyle({
+      ...base,
+      relation: "baseline_only",
+      influential: true,
+      citationTier: "hedged",
+    });
+    expect(marked.width).toBe(3);
+    expect(marked.opacity).toBe(0.55);
+  });
+
+  it("ignores a tier on a strong relation (builds_on / contrasts keep the relation look)", () => {
+    const strong = edgeStyle({ ...base, relation: "extends" });
+    expect(edgeStyle({ ...base, relation: "extends", citationTier: "show" })).toEqual(strong);
+  });
+
+  it("gives only surveyed and compares a look of their own, each with a pattern", () => {
+    const look = (relation: string, fn: unknown) =>
+      citationLook(relation, citationFunctionDisplay({ function: fn }));
+    const surveyed = look("baseline_only", "surveyed");
+    const compares = look("baseline_only", "compares");
+    expect(surveyed?.strokeClass).toBe("stroke-[var(--rel-surveyed)]");
+    expect(compares?.strokeClass).toBe("stroke-[var(--rel-compares)]");
+    expect(surveyed?.dash).toBeTruthy();
+    expect(compares?.dash).toBeTruthy();
+    expect(new Set([surveyed?.dash, compares?.dash, NOT_DOWNWARD_DASH]).size).toBe(3);
+    for (const fn of [
+      "builds_on",
+      "contrasts",
+      "mentions",
+      "uses_resource",
+      "follows_setup",
+      "s2_result",
+      "cited_only",
+      "bogus",
+      undefined,
+    ]) {
+      expect(look("baseline_only", fn), String(fn)).toBeNull();
+    }
+    expect(look("extends", "surveyed")).toBeNull();
+    expect(citationLook("baseline_only", null)).toBeNull();
+  });
+
+  it("keeps both cues on a not-downward edge with a look: the patterns alternate", () => {
+    const surveyed = citationLook(
+      "baseline_only",
+      citationFunctionDisplay({ function: "surveyed" }),
+    );
+    const compares = citationLook(
+      "baseline_only",
+      citationFunctionDisplay({ function: "compares" }),
+    );
+    expect(edgeDash(surveyed, false)).toBe("0.1 4");
+    expect(edgeDash(surveyed, true)).toBe(`0.1 4 ${NOT_DOWNWARD_DASH}`);
+    expect(edgeDash(compares, false)).toBe("9 5");
+    expect(edgeDash(compares, true)).toBe(`9 5 ${NOT_DOWNWARD_DASH}`);
+    expect(edgeDash(null, true)).toBe(NOT_DOWNWARD_DASH);
+    expect(edgeDash(null, false)).toBeUndefined();
+    // every combination is a distinct pattern
+    const all = [surveyed, compares, null].flatMap((l) => [edgeDash(l, true), edgeDash(l, false)]);
+    expect(new Set(all).size).toBe(6);
+  });
+
+  it("lists the named kinds present in a theme, in legend order, only on a consistent relation", () => {
+    expect(citationLegendKinds([])).toEqual([]);
+    expect(
+      citationLegendKinds([
+        { relation: "baseline_only", citation: { function: "compares" } },
+        { relation: "baseline_only", citation: { function: "mentions" } },
+        { relation: "baseline_only", citation: { function: "follows_setup" } },
+        { relation: "baseline_only" },
+        { relation: "baseline_only", citation: { function: "surveyed" } },
+        { relation: "baseline_only", citation: { function: "surveyed" } },
+        // builds_on can only sit on extends (the parser's rule): not counted here
+        { relation: "baseline_only", citation: { function: "builds_on" } },
+        { relation: "contrasts", citation: { function: "contrasts" } },
+      ]),
+    ).toEqual(["surveyed", "contrasts", "compares"]);
+  });
+
+  it("the legend order covers every function the display table does not hide", () => {
+    const visible = CITATION_FUNCTIONS.filter((f) => citationFunctionTier(f) !== "hide");
+    expect([...visible].sort()).toEqual([...CITATION_LEGEND_ORDER].sort());
+  });
+
+  it("words the reliability of a hedged function, no number for a shown one", () => {
+    expect(citationReliabilityJa(citationFunctionDisplay({ function: "compares" }))).toBe(
+      "おおむね 4 本に 3 本が正しい",
+    );
+    for (const fn of ["surveyed", "builds_on", "contrasts", "mentions", "cited_only", "bogus"]) {
+      expect(citationReliabilityJa(citationFunctionDisplay({ function: fn })), fn).toBeNull();
+    }
+    expect(roughFraction(0.762)).toEqual({ right: 3, of: 4 });
+    expect(roughFraction(0.667)).toEqual({ right: 2, of: 3 });
+    expect(roughFraction(0.5)).toEqual({ right: 1, of: 2 });
+    expect(roughFraction(1)).toBeNull();
   });
 });

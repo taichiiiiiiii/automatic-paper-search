@@ -63,6 +63,7 @@ import {
 } from "./classificationGate.js";
 import { CROSSREF_DEFAULT_MAX_REQUESTS, CROSSREF_FILENAME } from "./crossrefReferences.js";
 import { DBLP_DEFAULT_MAX_QUERIES, DBLP_FILENAME } from "./dblpVenues.js";
+import { classicsArxivMaxFetches, influentialClassicsEnabled } from "./influentialClassics.js";
 import { openalexPrefetchFromEnv } from "./openalexPrefetch.js";
 import {
   EXIT_REGRESSION_REFUSED,
@@ -74,7 +75,7 @@ import {
 } from "./publishGuard.js";
 import { s2AbstractPrefetchEnabled } from "./s2AbstractFallback.js";
 import { S2_COUNT_FILENAME, S2_COUNT_RETRY, type S2CountRetryOptions } from "./s2CitationCounts.js";
-import { S2_REFERENCES_FILENAME } from "./s2Citations.js";
+import { S2_REFERENCES_FILENAME, s2ReadAheadEnabled } from "./s2Citations.js";
 import { DEFAULT_DESCENDANT_CANDIDATES } from "./s2Expansion.js";
 import { sanitizeTheme, themeLineagePath, themeSlug } from "./slug.js";
 import { CachedTopicEmbedder, createTransformersEmbedder } from "./topicEmbedding.js";
@@ -522,6 +523,11 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
     // #644: the topic-gate pool's S2 abstract fallback in one batch ahead.
     // PAPERPILOT_S2_ABSTRACT_PREFETCH=off asks per list, as before.
     s2AbstractPrefetch: s2AbstractPrefetchEnabled(process.env),
+    // R2-77 (#674): influential classics the citation ceiling kept out.
+    // PAPERPILOT_INFLUENTIAL_CLASSICS=off disables the pass.
+    influentialClassics: influentialClassicsEnabled(process.env),
+    // #689: no arXiv HTML for the classics' citing-node pairs by default.
+    influentialClassicsArxivMaxFetches: classicsArxivMaxFetches(process.env),
     cacheDir: lineageCacheDir(layout),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     email: env.openalexEmail,
@@ -549,6 +555,8 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
         ? null
         : {
             cachePath: join(lineageCacheDir(layout), S2_REFERENCES_FILENAME),
+            // #669: PAPERPILOT_S2_READAHEAD=off sends each list when the walk asks.
+            readAhead: s2ReadAheadEnabled(process.env),
             apiKey: env.s2ApiKey,
           },
     // R2-28: arXiv HTML contexts / Crossref lists / DBLP venues (opt-in).
@@ -902,8 +910,40 @@ export async function runThemeCli(
   return result(0, "ok", `wrote ${outPath}`);
 }
 
-if (isMain(import.meta.url)) {
-  runThemeCli(process.argv.slice(2)).then((code) => {
-    process.exitCode = code;
+/**
+ * Run 47642802294: an awaited promise that can never settle (nothing left
+ * on the event loop) made Node exit 0 mid-build, before the write, and the
+ * workflow published the OLD lineage as a success. Node fires `beforeExit`
+ * only when the loop is empty, so an unsettled run there is such a hang:
+ * fail it loudly instead (exit 2, nothing written).
+ */
+export function guardDrainedEventLoop(
+  run: Promise<number>,
+  proc: Pick<NodeJS.Process, "once" | "exitCode"> & {
+    stdout: { write: (s: string) => unknown };
+  } = process,
+): void {
+  let settled = false;
+  run.then(
+    (code) => {
+      settled = true;
+      proc.exitCode = code;
+    },
+    (exc) => {
+      settled = true;
+      proc.stdout.write(`::error::theme lineage CLI failed: ${String(exc)}\n`);
+      proc.exitCode = 2;
+    },
+  );
+  proc.once("beforeExit", () => {
+    if (settled) return;
+    proc.stdout.write(
+      "::error::theme lineage build stopped mid-run: the event loop drained with the build unfinished (a promise never settled); nothing was written\n",
+    );
+    proc.exitCode = 2;
   });
+}
+
+if (isMain(import.meta.url)) {
+  guardDrainedEventLoop(runThemeCli(process.argv.slice(2)));
 }
