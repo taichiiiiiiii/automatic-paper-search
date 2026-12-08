@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 依頼生成: CLI が新しい lineage.json を書いていなくても緑になる問題を、結果 JSON と generated_at の検証で防ぐ（#697、#687/#688 の follow-up）
+
+- run 47642802294（Semantic Segmentation）は `generate` が緑なのに `lineage.json` が書かれず、古い公開ファイルが候補として打包・公開された。#688 で CLI がイベントループ枯渇時に exit 2 で失敗するガードを入れたが、ワークフローの「Freeze candidate metadata」は `test -f lineage.json` しか見ておらず、`PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED=1` が unchanged な古いファイルも打包するため、なお「CLI が本当に新しいファイルを書いたか」の確認が要った。
+- `theme-on-demand.yml` の quick / expanded 両 generate ステップに `--result-json` を渡し、各ステップの開始時刻（epoch ms）を記録。凍結前に結果 JSON が `status=ok`（`exit_code=0`）かつ `meta.generated_at` が generate 開始より新しいことを要求し、満たねば `::error::` で失敗して古い lineage を打包しない。グラフ内容が公開ファイルと同一の正当な再依頼でも `generated_at` は新しく刻まれるため成功する（バイト比較はしない）。data-only ファストパス（#603）はそのまま。
+- `regen-themes.yml` は exit 0 のテーマでも結果 JSON が `ok` のときだけ「regenerated」と数える（結果が無い・ok でなければ失敗扱い）。CLI の `guardDrainedEventLoop` がループ枯渇・rejection 時に `status=error` の結果 JSON を書くようになり、`regenPendingCli` が drained run を記録できる（従来はファイルが無く記録されなかった）。rejection パスは `exc.stack` を stderr に出す。
+- S2 先読みの sleep ref に 2x429 プローブテストを追加（#688 の「常に unref」ミュータントを殺す）。歩く側がすでに待っている（urgent）ジョブが 2 回目の 429 バックオフに入るとき、その sleep は unref されてはならない（後から `.ref()` で救済されない）。契約テストは `apps/pipeline/test/workflows/r697-generate-result-check.test.ts`。
+
 ### Changed — theme-feeds の 1 テーマの取得上限を 20 → 30 ページに（#694）
 
 - 12/7 の実行で vision-transformer が `pages=20 (truncated)`（4,000 件）となり、新着を取りこぼした（他の 14 テーマは切れていない）。run 全体は calls=145 / 200 で余裕があるため、`--max-pages 30` に上げ、run 全体の上限 `--max-credits 200` は据え置く。見込みは約 155 calls、増える費用は 1 回あたり約 $0.001。効果は次の週次実行で確かめる。
