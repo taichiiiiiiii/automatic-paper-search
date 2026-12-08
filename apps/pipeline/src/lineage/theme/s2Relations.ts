@@ -231,7 +231,9 @@ function ruleSentence(
         ? `${b} は ${a} と異なる手法を取ると述べている`
         : `${b} は ${a} と比較している`;
     case "uses_resource":
-      return `${b} は ${a} のデータ・コード等を利用している`;
+      // #684 (R2-78b follow-up): this rule's precision is too low (0.67–0.68)
+      // to assert use of data/code, so the sentence states the citation only.
+      return `${b} は ${a} を引用している（利用かは未確認）`;
     default:
       return `${b} は ${a} を背景・関連研究として引用している`;
   }

@@ -80,8 +80,18 @@ export function abstractContradictsTitle(title: string, abstract: string): boole
   const vm = /^(.*?)(?:[\s-]*v?(\d{1,2}))?$/i.exec(short);
   const base = (vm?.[1] ?? short).trim();
   const own = vm?.[2] !== undefined ? Number(vm[2]) : 1;
-  if (base.length >= 4 && base.split(/\s+/).length <= 4) {
-    const body = base.split(/\s+/).map(escapeRe).join("[\\s-]+");
+  const lower = text.toLowerCase();
+  const baseWords = base.split(/\s+/);
+  // #521: compiling this Unicode regex per title dominated the theme page's
+  // load. A match needs the first word verbatim up to case; for an ASCII
+  // word nothing in the NFKC text other than ASCII letters case-folds to it
+  // (U+017F / U+212A are already folded by NFKC), so a miss of `includes`
+  // on the lowercased text proves the regex cannot match. Non-ASCII first
+  // words (Greek, etc.) always take the regex path.
+  const first = baseWords[0] ?? "";
+  const mayMatch = !/^[\x21-\x7e]+$/.test(first) || lower.includes(first.toLowerCase());
+  if (mayMatch && base.length >= 4 && baseWords.length <= 4) {
+    const body = baseWords.map(escapeRe).join("[\\s-]+");
     const re = new RegExp(
       `(?<![\\p{L}\\p{N}])${body}(?:[\\s-]?v?|[\\s-])(\\d{1,2})(?![\\p{L}\\p{N}.])`,
       "giu",
@@ -102,7 +112,6 @@ export function abstractContradictsTitle(title: string, abstract: string): boole
   ];
   if (introducesForeignName(title, text)) return true;
   if (words.length < 5 || text.length < 200) return false;
-  const lower = text.toLowerCase();
   return !words.some((w) => lower.includes(w.slice(0, 5)));
 }
 
