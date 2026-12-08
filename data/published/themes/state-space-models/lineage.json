@@ -82,7 +82,7 @@
         "Nicolas Chopin"
       ],
       "kinds": [],
-      "citation_count": 612,
+      "citation_count": 616,
       "github_stars": 0,
       "tldr": "Nonlinear non-Gaussian state-space models are ubiquitous in statistics, econometrics, information engineering and signal processing.…",
       "short_abstract": "Nonlinear non-Gaussian state-space models are ubiquitous in statistics, econometrics, information engineering and signal processing. Particle methods, also known as Sequential Monte Carlo (SMC) methods, provide reliable numerical approximations to the associated state inference problems. However, in most applications, the state-space model of interest also depends on unknown static parameters that need to be estimated from the data. In this context, standard particle methods fail and it is necessary to rely on more sophisticated algorithms. The aim of this paper is to present a comprehensive review of particle methods that have been proposed to perform static parameter estimation in state-space models. We discuss the advantages and limitations of these methods and illustrate their performance on simple models.",
@@ -241,7 +241,7 @@
         "Carl Edward Rasmussen"
       ],
       "kinds": [],
-      "citation_count": 226,
+      "citation_count": 225,
       "github_stars": 25,
       "tldr": "State-space models have been successfully used for more than fifty years in different areas of science and engineering. We present a…",
       "short_abstract": "State-space models have been successfully used for more than fifty years in different areas of science and engineering. We present a procedure for efficient variational Bayesian learning of nonlinear state-space models based on sparse Gaussian processes. The result of learning is a tractable posterior over nonlinear dynamical systems. In comparison to conventional parametric models, we offer the possibility to straightforwardly trade off model capacity and computational cost whilst avoiding overfitting. Our main algorithm uses a hybrid inference approach combining variational Bayes and sequential Monte Carlo. We also present stochastic variational inference and online learning approaches for fast learning with long time series.",
@@ -395,7 +395,7 @@
         "Simo Särkkä"
       ],
       "kinds": [],
-      "citation_count": 69,
+      "citation_count": 67,
       "github_stars": 0,
       "tldr": "We consider approximate maximum likelihood parameter estimation in nonlinear state-space models. We discuss both direct optimization of…",
       "short_abstract": "We consider approximate maximum likelihood parameter estimation in nonlinear state-space models. We discuss both direct optimization of the likelihood and expectation--maximization (EM). For EM, we also give closed-form expressions for the maximization step in a class of models that are linear in parameters and have additive noise. To obtain approximations to the filtering and smoothing distributions needed in the likelihood-maximization methods, we focus on using Gaussian filtering and smoothing algorithms that employ sigma-points to approximate the required integrals. We discuss different sigma-point schemes based on the third, fifth, seventh, and ninth order unscented transforms and the Gauss--Hermite quadrature rule. We compare the performance of the methods in two simulated experiments: a univariate nonlinear growth model as well as tracking of a maneuvering target. In the experiments, we also compare against approximate likelihood estimates obtained by particle filtering and…",
@@ -456,7 +456,7 @@
         "Roger Frigola"
       ],
       "kinds": [],
-      "citation_count": 150,
+      "citation_count": 151,
       "github_stars": 0,
       "tldr": "The analysis of time series data is important in fields as disparate as the social sciences, biology, engineering or econometrics. In this…",
       "short_abstract": "The analysis of time series data is important in fields as disparate as the social sciences, biology, engineering or econometrics. In this dissertation, we present a number of algorithms designed to learn Bayesian nonparametric models of time series. The goal of these kinds of models is twofold. First, they aim at making predictions which quantify the uncertainty due to limitations in the quantity and the quality of the data. Second, they are flexible enough to model highly complex data whilst preventing overfitting when the data does not warrant complex models. We begin with a unifying literature review on time series models based on Gaussian processes. Then, we centre our attention on the Gaussian Process State-Space Model (GP-SSM): a Bayesian nonparametric generalisation of discrete-time nonlinear state-space models. We present a novel formulation of the GP-SSM that offers new insights into its properties. We then proceed to exploit those insights by developing new learning…",
@@ -514,7 +514,7 @@
         "Christopher Ré"
       ],
       "kinds": [],
-      "citation_count": 5284,
+      "citation_count": 5309,
       "github_stars": 0,
       "tldr": "A central goal of sequence modeling is designing a single principled model that can address sequence data across a range of modalities and…",
       "short_abstract": "A central goal of sequence modeling is designing a single principled model that can address sequence data across a range of modalities and tasks, particularly on long-range dependencies. Although conventional models including RNNs, CNNs, and Transformers have specialized variants for capturing long dependencies, they still struggle to scale to very long sequences of $10000$ or more steps. A promising recent approach proposed modeling sequences by simulating the fundamental state space model (SSM) \\( x'(t) = Ax(t) + Bu(t), y(t) = Cx(t) + Du(t) \\), and showed that for appropriate choices of the state matrix \\( A \\), this system could handle long-range dependencies mathematically and empirically. However, this method has prohibitive computation and memory requirements, rendering it infeasible as a general sequence modeling solution. We propose the Structured State Space sequence model (S4) based on a new parameterization for the SSM, and show that it can be computed much more…",
@@ -639,7 +639,7 @@
         "Scott W. Linderman"
       ],
       "kinds": [],
-      "citation_count": 1403,
+      "citation_count": 1412,
       "github_stars": 0,
       "tldr": "Models using structured state space sequence (S4) layers have achieved state-of-the-art performance on long-range sequence modeling tasks.…",
       "short_abstract": "Models using structured state space sequence (S4) layers have achieved state-of-the-art performance on long-range sequence modeling tasks. An S4 layer combines linear state space models (SSMs), the HiPPO framework, and deep learning to achieve high performance. We build on the design of the S4 layer and introduce a new state space layer, the S5 layer. Whereas an S4 layer uses many independent single-input, single-output SSMs, the S5 layer uses one multi-input, multi-output SSM. We establish a connection between S5 and S4, and use this to develop the initialization and parameterization used by the S5 model. The result is a state space layer that can leverage efficient and widely implemented parallel scans, allowing S5 to match the computational efficiency of S4, while also achieving state-of-the-art performance on several long-range sequence modeling tasks. S5 averages 87.4% on the long range arena benchmark, and 98.5% on the most difficult Path-X task.",
@@ -704,7 +704,7 @@
         "Alexander Amini"
       ],
       "kinds": [],
-      "citation_count": 238,
+      "citation_count": 239,
       "github_stars": 398,
       "tldr": "A proper parametrization of state transition matrices of linear state-space models (SSMs) followed by standard nonlinearities enables them…",
       "short_abstract": "A proper parametrization of state transition matrices of linear state-space models (SSMs) followed by standard nonlinearities enables them to efficiently learn representations from sequential data, establishing the state-of-the-art on a large series of long-range sequence modeling benchmarks. In this paper, we show that we can improve further when the structural SSM such as S4 is given by a linear liquid time-constant (LTC) state-space model. LTC neural networks are causal continuous-time neural networks with an input-dependent state transition module, which makes them learn to adapt to incoming inputs at inference. We show that by using a diagonal plus low-rank decomposition of the state transition matrix introduced in S4, and a few simplifications, the LTC-based structural state-space model, dubbed Liquid-S4, achieves the new state-of-the-art generalization across sequence modeling tasks with long-term dependencies such as image, text, audio, and medical time-series, with an…",
@@ -738,7 +738,7 @@
         "Atri Rudra"
       ],
       "kinds": [],
-      "citation_count": 945,
+      "citation_count": 947,
       "github_stars": 0,
       "tldr": "State space models (SSMs) have demonstrated state-of-the-art sequence modeling performance in some modalities, but underperform attention…",
       "short_abstract": "State space models (SSMs) have demonstrated state-of-the-art sequence modeling performance in some modalities, but underperform attention in language modeling. Moreover, despite scaling nearly linearly in sequence length instead of quadratically, SSMs are still slower than Transformers due to poor hardware utilization. In this paper, we make progress on understanding the expressivity gap between SSMs and attention in language modeling, and on reducing the hardware barrier between SSMs and attention. First, we use synthetic language modeling tasks to understand the gap between SSMs and attention. We find that existing SSMs struggle with two capabilities: recalling earlier tokens in the sequence and comparing tokens across the sequence. To understand the impact on language modeling, we propose a new SSM layer, H3, that is explicitly designed for these abilities. H3 matches attention on the synthetic languages and comes within 0.4 PPL of Transformers on OpenWebText. Furthermore, a…",
@@ -803,7 +803,7 @@
         "Çağlar Gülçehre"
       ],
       "kinds": [],
-      "citation_count": 637,
+      "citation_count": 640,
       "github_stars": 0,
       "tldr": "Recurrent Neural Networks (RNNs) offer fast inference on long sequences but are hard to optimize and slow to train. Deep state-space…",
       "short_abstract": "Recurrent Neural Networks (RNNs) offer fast inference on long sequences but are hard to optimize and slow to train. Deep state-space models (SSMs) have recently been shown to perform remarkably well on long sequence modeling tasks, and have the added benefits of fast parallelizable training and RNN-like fast inference. However, while SSMs are superficially similar to RNNs, there are important differences that make it unclear where their performance boost over RNNs comes from. In this paper, we show that careful design of deep RNNs using standard signal propagation arguments can recover the impressive performance of deep SSMs on long-range reasoning tasks, while also matching their training speed. To achieve this, we analyze and ablate a series of changes to standard RNNs including linearizing and diagonalizing the recurrence, using better parameterizations and initializations, and ensuring proper normalization of the forward pass. Our results provide new insights on the origins of…",
@@ -865,7 +865,7 @@
         "Tri Dao"
       ],
       "kinds": [],
-      "citation_count": 13989,
+      "citation_count": 14073,
       "github_stars": 189,
       "tldr": "Foundation models, now powering most of the exciting applications in deep learning, are almost universally based on the Transformer…",
       "short_abstract": "Foundation models, now powering most of the exciting applications in deep learning, are almost universally based on the Transformer architecture and its core attention module. Many subquadratic-time architectures such as linear attention, gated convolution and recurrent models, and structured state space models (SSMs) have been developed to address Transformers' computational inefficiency on long sequences, but they have not performed as well as attention on important modalities such as language. We identify that a key weakness of such models is their inability to perform content-based reasoning, and make several improvements. First, simply letting the SSM parameters be functions of the input addresses their weakness with discrete modalities, allowing the model to selectively propagate or forget information along the sequence length dimension depending on the current token. Second, even though this change prevents the use of efficient convolutions, we design a hardware-aware parallel…",
@@ -929,7 +929,7 @@
         "Bo Wang"
       ],
       "kinds": [],
-      "citation_count": 2034,
+      "citation_count": 2043,
       "github_stars": 1037,
       "tldr": "Convolutional Neural Networks (CNNs) and Transformers have been the most popular architectures for biomedical image segmentation, but both…",
       "short_abstract": "Convolutional Neural Networks (CNNs) and Transformers have been the most popular architectures for biomedical image segmentation, but both of them have limited ability to handle long-range dependencies because of inherent locality or computational complexity. To address this challenge, we introduce U-Mamba, a general-purpose network for biomedical image segmentation. Inspired by the State Space Sequence Models (SSMs), a new family of deep sequence models known for their strong capability in handling long sequences, we design a hybrid CNN-SSM block that integrates the local feature extraction power of convolutional layers with the abilities of SSMs for capturing the long-range dependency. Moreover, U-Mamba enjoys a self-configuring mechanism, allowing it to automatically adapt to various datasets without manual intervention. We conduct extensive experiments on four diverse tasks, including the 3D abdominal organ segmentation in CT and MR images, instrument segmentation in endoscopy…",
@@ -963,7 +963,7 @@
         "Wenyu Liu"
       ],
       "kinds": [],
-      "citation_count": 4604,
+      "citation_count": 4635,
       "github_stars": 3911,
       "tldr": "Recently the state space models (SSMs) with efficient hardware-aware designs, i.e., the Mamba deep learning model, have shown great…",
       "short_abstract": "Recently the state space models (SSMs) with efficient hardware-aware designs, i.e., the Mamba deep learning model, have shown great potential for long sequence modeling. Meanwhile building efficient and generic vision backbones purely upon SSMs is an appealing direction. However, representing visual data is challenging for SSMs due to the position-sensitivity of visual data and the requirement of global context for visual understanding. In this paper, we show that the reliance on self-attention for visual representation learning is not necessary and propose a new generic vision backbone with bidirectional Mamba blocks (Vim), which marks the image sequences with position embeddings and compresses the visual representation with bidirectional state space models. On ImageNet classification, COCO object detection, and ADE20k semantic segmentation tasks, Vim achieves higher performance compared to well-established vision transformers like DeiT, while also demonstrating significantly…",
@@ -1029,7 +1029,7 @@
         "Zhenyu Wang"
       ],
       "kinds": [],
-      "citation_count": 333,
+      "citation_count": 335,
       "github_stars": 0,
       "tldr": "We present PlainMamba: a simple non-hierarchical state space model (SSM) designed for general visual recognition. The recent Mamba model…",
       "short_abstract": "We present PlainMamba: a simple non-hierarchical state space model (SSM) designed for general visual recognition. The recent Mamba model has shown how SSMs can be highly competitive with other architectures on sequential data and initial attempts have been made to apply it to images. In this paper, we further adapt the selective scanning process of Mamba to the visual domain, enhancing its ability to learn features from two-dimensional images by (i) a continuous 2D scanning process that improves spatial continuity by ensuring adjacency of tokens in the scanning sequence, and (ii) direction-aware updating which enables the model to discern the spatial relations of tokens by encoding directional information. Our architecture is designed to be easy to use and easy to scale, formed by stacking identical PlainMamba blocks, resulting in a model with constant width throughout all layers. The architecture is further simplified by removing the need for special tokens. We evaluate PlainMamba…",
@@ -1093,7 +1093,7 @@
         "Ashish Sabharwal"
       ],
       "kinds": [],
-      "citation_count": 281,
+      "citation_count": 282,
       "github_stars": 0,
       "tldr": "State-space models (SSMs) have emerged as a potential alternative architecture for building large language models (LLMs) compared to the…",
       "short_abstract": "State-space models (SSMs) have emerged as a potential alternative architecture for building large language models (LLMs) compared to the previously ubiquitous transformer architecture. One theoretical weakness of transformers is that they cannot express certain kinds of sequential computation and state tracking (Merrill & Sabharwal, 2023), which SSMs are explicitly designed to address via their close architectural similarity to recurrent neural networks (RNNs). But do SSMs truly have an advantage (over transformers) in expressive power for state tracking? Surprisingly, the answer is no. Our analysis reveals that the expressive power of SSMs is limited very similarly to transformers: SSMs cannot express computation outside the complexity class $\\mathsf{TC}^0$. In particular, this means they cannot solve simple state-tracking problems like permutation composition. It follows that SSMs are provably unable to accurately track chess moves with certain notation, evaluate code, or track…",
@@ -1126,7 +1126,7 @@
         "Bo Du"
       ],
       "kinds": [],
-      "citation_count": 215,
+      "citation_count": 216,
       "github_stars": 0,
       "tldr": "Mamba, a recent selective structured state space model, excels in long sequence modeling, which is vital in the large model era. Long…",
       "short_abstract": "Mamba, a recent selective structured state space model, excels in long sequence modeling, which is vital in the large model era. Long sequence modeling poses significant challenges, including capturing long-range dependencies within the data and handling the computational demands caused by their extensive length. Mamba addresses these challenges by overcoming the local perception limitations of convolutional neural networks and the quadratic computational complexity of Transformers. Given its advantages over these mainstream foundation architectures, Mamba exhibits great potential to be a visual foundation architecture. Since January 2024, Mamba has been actively applied to diverse computer vision tasks, yielding numerous contributions. To help keep pace with the rapid advancements, this paper reviews visual Mamba approaches, analyzing over 200 papers. This paper begins by delineating the formulation of the original Mamba model. Subsequently, it delves into representative backbone…",
@@ -1158,7 +1158,7 @@
         "Zhengxia Zou"
       ],
       "kinds": [],
-      "citation_count": 175,
+      "citation_count": 176,
       "github_stars": 0,
       "tldr": "Remote Sensing Image Change Captioning (RSICC) aims to describe surface changes between multi-temporal remote sensing images in language,…",
       "short_abstract": "Remote Sensing Image Change Captioning (RSICC) aims to describe surface changes between multi-temporal remote sensing images in language, including the changed object categories, locations, and dynamics of changing objects (e.g., added or disappeared). This poses challenges to spatial and temporal modeling of bi-temporal features. Despite previous methods progressing in the spatial change perception, there are still weaknesses in joint spatial-temporal modeling. To address this, in this paper, we propose a novel RSCaMa model, which achieves efficient joint spatial-temporal modeling through multiple CaMa layers, enabling iterative refinement of bi-temporal features. To achieve efficient spatial modeling, we introduce the recently popular Mamba (a state space model) with a global receptive field and linear complexity into the RSICC task and propose the Spatial Difference-aware SSM (SD-SSM), overcoming limitations of previous CNN- and Transformer-based methods in the receptive field and…",
@@ -1222,7 +1222,7 @@
         "Zhengxia Zou"
       ],
       "kinds": [],
-      "citation_count": 619,
+      "citation_count": 622,
       "github_stars": 307,
       "tldr": "Remote sensing image classification forms the foundation of various understanding tasks, serving a crucial function in remote sensing…",
       "short_abstract": "Remote sensing image classification forms the foundation of various understanding tasks, serving a crucial function in remote sensing image interpretation. The recent advancements of Convolutional Neural Networks (CNNs) and Transformers have markedly enhanced classification accuracy. Nonetheless, remote sensing scene classification remains a significant challenge, especially given the complexity and diversity of remote sensing scenarios and the variability of spatiotemporal resolutions. The capacity for whole-image understanding can provide more precise semantic cues for scene discrimination. In this paper, we introduce RSMamba, a novel architecture for remote sensing image classification. RSMamba is based on the State Space Model (SSM) and incorporates an efficient, hardware-aware design known as the Mamba. It integrates the advantages of both a global receptive field and linear modeling complexity. To overcome the limitation of the vanilla Mamba, which can only model causal…",
@@ -1253,7 +1253,7 @@
         "Albert Gu"
       ],
       "kinds": [],
-      "citation_count": 2505,
+      "citation_count": 2526,
       "github_stars": 0,
       "tldr": "While Transformers have been the main architecture behind deep learning's success in language modeling, state-space models (SSMs) such as…",
       "short_abstract": "While Transformers have been the main architecture behind deep learning's success in language modeling, state-space models (SSMs) such as Mamba have recently been shown to match or outperform Transformers at small to medium scale. We show that these families of models are actually quite closely related, and develop a rich framework of theoretical connections between SSMs and variants of attention, connected through various decompositions of a well-studied class of structured semiseparable matrices. Our state space duality (SSD) framework allows us to design a new architecture (Mamba-2) whose core layer is an a refinement of Mamba's selective SSM that is 2-8X faster, while continuing to be competitive with Transformers on language modeling.",
@@ -1286,7 +1286,7 @@
         "Liang Chen"
       ],
       "kinds": [],
-      "citation_count": 244,
+      "citation_count": 245,
       "github_stars": 0,
       "tldr": "Efficiently modeling sequences with infinite context length has long been a challenging problem. Previous approaches have either suffered…",
       "short_abstract": "Efficiently modeling sequences with infinite context length has long been a challenging problem. Previous approaches have either suffered from quadratic computational complexity or limited extrapolation ability in length generalization. In this work, we present Samba, a simple hybrid architecture that layer-wise combines Mamba, a selective State Space Model (SSM), with Sliding Window Attention (SWA). Samba selectively compresses a given sequence into recurrent hidden states while still maintaining the ability to precisely recall recent memories with the attention mechanism. We scale Samba up to 3.8B parameters with 3.2T training tokens and demonstrate that it significantly outperforms state-of-the-art models across a variety of benchmarks. Pretrained on sequences of 4K length, Samba shows improved perplexity in context lengths of up to 1M in zero-shot. When finetuned on 4K-length sequences, Samba efficiently extrapolates to a 256K context length with perfect memory recall on the…",
@@ -1319,7 +1319,7 @@
         "Tianxiang Chen"
       ],
       "kinds": [],
-      "citation_count": 309,
+      "citation_count": 314,
       "github_stars": 0,
       "tldr": "State space models (SSM) with selection mechanisms and hardware-aware architectures, namely Mamba, have recently shown significant…",
       "short_abstract": "State space models (SSM) with selection mechanisms and hardware-aware architectures, namely Mamba, have recently shown significant potential in long-sequence modeling. Since the complexity of transformers’ self-attention mechanism is quadratic with image size, as well as increasing computational demands, researchers are currently exploring how to adapt Mamba for computer vision tasks. This paper is the first comprehensive survey that aims to provide an in-depth analysis of Mamba models within the domain of computer vision. It begins by exploring the foundational concepts contributing to Mamba’s success, including the SSM framework, selection mechanisms, and hardware-aware design. Then, we review these vision Mamba models by categorizing them into foundational models and those enhanced with techniques including convolution, recurrence, and attention to improve their sophistication. Furthermore, we investigate the widespread applications of Mamba in vision tasks, which include their…",
@@ -1351,7 +1351,7 @@
         "Lei Zhu"
       ],
       "kinds": [],
-      "citation_count": 1158,
+      "citation_count": 1159,
       "github_stars": 584,
       "tldr": "",
       "arxiv_id": "2401.13560",
@@ -1384,7 +1384,7 @@
         "Yali Wang"
       ],
       "kinds": [],
-      "citation_count": 850,
+      "citation_count": 856,
       "github_stars": 0,
       "tldr": "",
       "arxiv_id": "2403.06977",
@@ -1445,7 +1445,7 @@
         "Chang Xu"
       ],
       "kinds": [],
-      "citation_count": 445,
+      "citation_count": 449,
       "github_stars": 0,
       "tldr": "Prior efforts in light-weight model development mainly centered on CNN and Transformer-based designs yet faced persistent challenges. CNNs…",
       "short_abstract": "Prior efforts in light-weight model development mainly centered on CNN and Transformer-based designs yet faced persistent challenges. CNNs adept at local feature extraction compromise resolution while Transformers offer global reach but escalate computational demands O(N^2). This ongoing trade-off between accuracy and efficiency remains a significant hurdle. Recently, state space models (SSMs), such as Mamba, have shown outstanding performance and competitiveness in various tasks such as language modeling and computer vision, while reducing the time complexity of global information extraction to O(N). Inspired by this, this work proposes to explore the potential of visual state space models in light-weight model design and introduce a novel efficient model variant dubbed EfficientVMamba. Concretely, our EfficientVMamba integrates a atrous-based selective scan approach by efficient skip sampling, constituting building blocks designed to harness both global and local representational…",
@@ -1478,7 +1478,7 @@
         "Chunwang Huang"
       ],
       "kinds": [],
-      "citation_count": 262,
+      "citation_count": 264,
       "github_stars": 0,
       "tldr": "Ultrasound video segmentation gains increasing attention in clinical practice due to the redundant dynamic references in video frames.…",
       "short_abstract": "Ultrasound video segmentation gains increasing attention in clinical practice due to the redundant dynamic references in video frames. However, traditional convolutional neural networks have a limited receptive field and transformer-based networks are unsatisfactory in constructing long-term dependency from the perspective of computational complexity. This bottleneck poses a significant challenge when processing longer sequences in medical video analysis tasks using available devices with limited memory. Recently, state space models (SSMs), famous by Mamba, have exhibited linear complexity and impressive achievements in efficient long sequence modeling, which have developed deep neural networks by expanding the receptive field on many vision tasks significantly. Unfortunately, vanilla SSMs failed to simultaneously capture causal temporal cues and preserve non-casual spatial information. To this end, this paper presents a Video Vision Mamba-based framework, dubbed as Vivim, for…",
@@ -1511,7 +1511,7 @@
         "Chen Qian"
       ],
       "kinds": [],
-      "citation_count": 759,
+      "citation_count": 763,
       "github_stars": 286,
       "tldr": "",
       "arxiv_id": "2403.09338",
@@ -1543,7 +1543,7 @@
         "Lior Wolf"
       ],
       "kinds": [],
-      "citation_count": 140,
+      "citation_count": 141,
       "github_stars": 0,
       "tldr": "The Mamba layer offers an efficient selective state-space model (SSM) that is highly effective in modeling multiple domains, includingNLP,…",
       "short_abstract": "The Mamba layer offers an efficient selective state-space model (SSM) that is highly effective in modeling multiple domains, includingNLP, long-range sequence processing, and computer vision. Selective SSMs are viewed as dual models, in which one trains in parallel on the entire sequence via an IO-aware parallel scan, and deploys in an autoregressive manner. We add a third view and show that such models can be viewed as attention-driven models. This new perspective enables us to empirically and theoretically compare the underlying mechanisms to that of the attention in transformers and allows us to peer inside the inner workings of the Mamba model with explainability methods. Our code is publicly available.",
@@ -1575,7 +1575,7 @@
         "Wei Ji"
       ],
       "kinds": [],
-      "citation_count": 91,
+      "citation_count": 92,
       "github_stars": 0,
       "tldr": "Recently, state space models (SSM), particularly Mamba, have attracted significant attention from scholars due to their ability to…",
       "short_abstract": "Recently, state space models (SSM), particularly Mamba, have attracted significant attention from scholars due to their ability to effectively balance computational efficiency and performance. However, most existing visual Mamba methods flatten images into 1D sequences using predefined scan orders, which results the model being less capable of utilizing the spatial structural information of the image during the feature extraction process. To address this issue, we proposed a novel visual foundation model called Def-Mamba. This model includes a multi-scale backbone structure and deformable mamba (DM) blocks, which dynamically adjust the scanning path to prioritize important information, thus enhancing the capture and processing of relevant input features. By combining a deformable scanning (DS) strategy, this model significantly improves its ability to learn image structures and detects changes in object details. Numerous experiments have shown that Def-Mamba achieves state-of-the-art…",
@@ -1638,7 +1638,7 @@
         "Suncheng Xiang"
       ],
       "kinds": [],
-      "citation_count": 1457,
+      "citation_count": 1463,
       "github_stars": 0,
       "tldr": "In the realm of medical image segmentation, both CNN-based and Transformer-based models have been extensively explored. However, CNNs…",
       "short_abstract": "In the realm of medical image segmentation, both CNN-based and Transformer-based models have been extensively explored. However, CNNs exhibit limitations in long-range modeling capabilities, whereas Transformers are hampered by their quadratic computational complexity. Recently, State Space Models (SSMs), exemplified by Mamba, have emerged as a promising approach. They not only excel in modeling long-range interactions but also maintain a linear computational complexity. In this paper, leveraging state space models, we propose a U-shape architecture model for medical image segmentation, named Vision Mamba UNet (VM-UNet). Specifically, the Visual State Space (VSS) block is introduced as the foundation block to capture extensive contextual information, and an asymmetrical encoder-decoder structure is constructed with fewer convolution layers to save calculation cost. We conduct comprehensive experiments on the ISIC17, ISIC18, and Synapse datasets, and the results indicate that VM-UNet…",
@@ -1671,7 +1671,7 @@
         "Guoyin Wang"
       ],
       "kinds": [],
-      "citation_count": 286,
+      "citation_count": 289,
       "github_stars": 0,
       "tldr": "State space model (SSM) is a mathematical model used to describe and analyze the behavior of dynamic systems. This model has witnessed…",
       "short_abstract": "State space model (SSM) is a mathematical model used to describe and analyze the behavior of dynamic systems. This model has witnessed numerous applications in several fields, including control theory, signal processing, economics, and machine learning. In the field of deep learning, SSMs are used to process sequence data, such as time series analysis, natural language processing (NLP), and video understanding. By mapping sequence data to state space, long-term dependencies in the data can be better captured. In particular, modern SSMs have shown strong representational capabilities in NLP, especially in long sequence modeling, while maintaining linear time complexity. In particular, based on the latest SSMs, Mamba merges time-varying parameters into SSMs toward efficient training and inference. Given its impressive efficiency and strong long-range dependency modeling capability, Mamba is expected to become a new AI architecture that may be capable of surpassing Transformer.…",
@@ -1733,7 +1733,7 @@
         "Terry Lyons"
       ],
       "kinds": [],
-      "citation_count": 144,
+      "citation_count": 145,
       "github_stars": 0,
       "tldr": "Structured state-space models (SSMs) such as S4, stemming from the seminal work of Gu et al., are gaining popularity as effective…",
       "short_abstract": "Structured state-space models (SSMs) such as S4, stemming from the seminal work of Gu et al., are gaining popularity as effective approaches for modeling sequential data. Deep SSMs demonstrate outstanding performance across a diverse set of domains, at a reduced training and inference cost compared to attention-based transformers. Recent developments show that if the linear recurrence powering SSMs allows for multiplicative interactions between inputs and hidden states (e.g. GateLoop, Mamba, GLA), then the resulting architecture can surpass in both in accuracy and efficiency attention-powered foundation models trained on text, at scales of billion parameters. In this paper, we give theoretical grounding to this recent finding using tools from Rough Path Theory: we show that when random linear recurrences are equipped with simple input-controlled transitions (selectivity mechanism), then the hidden state is provably a low-dimensional projection of a powerful mathematical object called…",
@@ -1796,7 +1796,7 @@
         "Lingxi Xie"
       ],
       "kinds": [],
-      "citation_count": 4991,
+      "citation_count": 5024,
       "github_stars": 3246,
       "tldr": "Designing computationally efficient network architectures remains an ongoing necessity in computer vision. In this paper, we adapt Mamba,…",
       "short_abstract": "Designing computationally efficient network architectures remains an ongoing necessity in computer vision. In this paper, we adapt Mamba, a state-space language model, into VMamba, a vision backbone with linear time complexity. At the core of VMamba is a stack of Visual State-Space (VSS) blocks with the 2D Selective Scan (SS2D) module. By traversing along four scanning routes, SS2D bridges the gap between the ordered nature of 1D selective scan and the non-sequential structure of 2D vision data, which facilitates the collection of contextual information from various sources and perspectives. Based on the VSS blocks, we develop a family of VMamba architectures and accelerate them through a succession of architectural and implementation enhancements. Extensive experiments demonstrate VMamba's promising performance across diverse visual perception tasks, highlighting its superior input scaling efficiency compared to existing benchmark models. Source code is available at…",
@@ -1829,7 +1829,7 @@
         "Chang Xu"
       ],
       "kinds": [],
-      "citation_count": 208,
+      "citation_count": 209,
       "github_stars": 0,
       "tldr": "Despite the significant achievements of Vision Transformers (ViTs) in various vision tasks, they are constrained by the quadratic…",
       "short_abstract": "Despite the significant achievements of Vision Transformers (ViTs) in various vision tasks, they are constrained by the quadratic complexity. Recently, State Space Models (SSMs) have garnered widespread attention due to their global receptive field and linear complexity with respect to the input length, demonstrating substantial potential across fields including natural language processing and computer vision. To improve the performance of SSMs in vision tasks, a multi-scan strategy is widely adopted, which leads to significant redundancy of SSMs. For a better trade-off between efficiency and performance, we analyze the underlying reasons behind the success of the multi-scan strategy, where long-range dependency plays an important role. Based on the analysis, we introduce Multi-Scale Vision Mamba (MSVMamba) to preserve the superiority of SSMs in vision tasks with limited parameters. It employs a multi-scale 2D scanning technique on both original and downsampled feature maps, which…",
@@ -1861,7 +1861,7 @@
         "Sungjin Ahn"
       ],
       "kinds": [],
-      "citation_count": 22,
+      "citation_count": 23,
       "github_stars": 0,
       "tldr": "Recent State Space Models (SSMs) such as S4, S5, and Mamba have shown remarkable computational benefits in long-range temporal dependency…",
       "short_abstract": "Recent State Space Models (SSMs) such as S4, S5, and Mamba have shown remarkable computational benefits in long-range temporal dependency modeling. However, in many sequence modeling problems, the underlying process is inherently modular and it is of interest to have inductive biases that mimic this modular structure. In this paper, we introduce SlotSSMs, a novel framework for incorporating independent mechanisms into SSMs to preserve or encourage separation of information. Unlike conventional SSMs that maintain a monolithic state vector, SlotSSMs maintains the state as a collection of multiple vectors called slots. Crucially, the state transitions are performed independently per slot with sparse interactions across slots implemented via the bottleneck of self-attention. In experiments, we evaluate our model in object-centric learning, 3D visual reasoning, and long-context video understanding tasks, which involve modeling multiple objects and their long-range temporal dependencies.…",
@@ -1891,7 +1891,7 @@
         "Antonio Orvieto"
       ],
       "kinds": [],
-      "citation_count": 122,
+      "citation_count": 125,
       "github_stars": 0,
       "tldr": "Recurrent neural networks (RNNs) notoriously struggle to learn long-term memories, primarily due to vanishing and exploding gradients. The…",
       "short_abstract": "Recurrent neural networks (RNNs) notoriously struggle to learn long-term memories, primarily due to vanishing and exploding gradients. The recent success of state-space models (SSMs), a subclass of RNNs, to overcome such difficulties challenges our theoretical understanding. In this paper, we delve into the optimization challenges of RNNs and discover that, as the memory of a network increases, changes in its parameters result in increasingly large output variations, making gradient-based learning highly sensitive, even without exploding gradients. Our analysis further reveals the importance of the element-wise recurrence design pattern combined with careful parametrizations in mitigating this effect. This feature is present in SSMs, as well as in other architectures, such as LSTMs. Overall, our insights provide a new explanation for some of the difficulties in gradient-based learning of RNNs and why some architectures perform better than others.",
@@ -1923,7 +1923,7 @@
         "Terrence J. Sejnowski A B"
       ],
       "kinds": [],
-      "citation_count": 14,
+      "citation_count": 15,
       "github_stars": 0,
       "tldr": "Recent work has revealed that state space models (SSMs), while efficient for long-sequence processing, are fundamentally limited in their…",
       "short_abstract": "Recent work has revealed that state space models (SSMs), while efficient for long-sequence processing, are fundamentally limited in their ability to represent formal languages-particularly due to time-invariant and real-valued recurrence structures. In this work, we draw inspiration from adaptive and structured dynamics observed in biological neural systems and introduce the Adaptive Unitary State Space Model (AUSSM): a novel class of SSMs that leverages skew-symmetric, input-dependent recurrence to achieve unitary evolution and high expressive power. Using algebraic automata theory, we prove that AUSSM can perform modulo counting and simulate solvable group automata at precision logarithmically bounded in the input length, enabling SSMs to model a broad class of regular languages out of reach for other SSM architectures. To overcome the practical inefficiencies of adaptive recurrence, we develop a separable convolution formulation and a CUDA implementation that enables scalable…",
@@ -2048,7 +2048,7 @@
         "Christopher Ré"
       ],
       "kinds": [],
-      "citation_count": 907,
+      "citation_count": 911,
       "github_stars": 0,
       "tldr": "State space models (SSM) have recently been shown to be very effective as a deep learning layer as a promising alternative to sequence…",
       "short_abstract": "State space models (SSM) have recently been shown to be very effective as a deep learning layer as a promising alternative to sequence models such as RNNs, CNNs, or Transformers. The first version to show this potential was the S4 model, which is particularly effective on tasks involving long-range dependencies by using a prescribed state matrix called the HiPPO matrix. While this has an interpretable mathematical mechanism for modeling long dependencies, it introduces a custom representation and algorithm that can be difficult to implement. On the other hand, a recent variant of S4 called DSS showed that restricting the state matrix to be fully diagonal can still preserve the performance of the original model when using a specific initialization based on approximating S4's matrix. This work seeks to systematically understand how to parameterize and initialize such diagonal state space models. While it follows from classical results that almost all SSMs have an equivalent diagonal…",
@@ -2079,7 +2079,7 @@
         "Jonathan Berant"
       ],
       "kinds": [],
-      "citation_count": 649,
+      "citation_count": 652,
       "github_stars": 0,
       "tldr": "Modeling long range dependencies in sequential data is a fundamental step towards attaining human-level performance in many modalities…",
       "short_abstract": "Modeling long range dependencies in sequential data is a fundamental step towards attaining human-level performance in many modalities such as text, vision, audio and video. While attention-based models are a popular and effective choice in modeling short-range interactions, their performance on tasks requiring long range reasoning has been largely inadequate. In an exciting result, Gu et al. (ICLR 2022) proposed the $\\textit{Structured State Space}$ (S4) architecture delivering large gains over state-of-the-art models on several long-range tasks across various modalities. The core proposition of S4 is the parameterization of state matrices via a diagonal plus low rank structure, allowing efficient computation. In this work, we show that one can match the performance of S4 even without the low rank correction and thus assuming the state matrices to be diagonal. Our $\\textit{Diagonal State Space}$ (DSS) model matches the performance of S4 on Long Range Arena tasks, speech…",
@@ -2111,7 +2111,7 @@
         "Aviv Bick"
       ],
       "kinds": [],
-      "citation_count": 185,
+      "citation_count": 187,
       "github_stars": 0,
       "tldr": "Scaling inference-time compute has emerged as an important driver of LLM performance, making inference efficiency a central focus of model…",
       "short_abstract": "Scaling inference-time compute has emerged as an important driver of LLM performance, making inference efficiency a central focus of model design alongside model quality. While the current Transformer-based models deliver strong model quality, their quadratic compute and linear memory make inference expensive. This has spurred the development of sub-quadratic models with reduced linear compute and constant memory requirements. However, many recent linear models trade off model quality and capability for algorithmic efficiency, failing on tasks such as state tracking. Moreover, their theoretically linear inference remains hardware-inefficient in practice. Guided by an inference-first perspective, we introduce three core methodological improvements inspired by the state space model (SSM) viewpoint of linear models. We combine: (1) a more expressive recurrence derived from SSM discretization, (2) a complex-valued state update rule that enables richer state tracking, and (3) a…",
@@ -2237,7 +2237,7 @@
         "Tyler Derr"
       ],
       "kinds": [],
-      "citation_count": 135,
+      "citation_count": 136,
       "github_stars": 0,
       "tldr": "Deep learning (DL), as a vital technique, has sparked a notable revolution in AI, resulting in a great change in human lifestyles. As one…",
       "short_abstract": "Deep learning (DL), as a vital technique, has sparked a notable revolution in AI, resulting in a great change in human lifestyles. As one of the most representative DL techniques, the Transformer architecture has empowered numerous advanced models, especially the large language models (LLMs) that comprise billions of parameters, becoming a cornerstone in deep learning. Despite the impressive achievements, Transformers still face inherent limitations, particularly the time-consuming inference resulting from the quadratic computation complexity of attention calculation. Recently, a novel architecture named Mamba, drawing inspiration from classical state space models (SSMs), has emerged as a promising alternative for building foundation models, delivering comparable modeling abilities to Transformers while preserving near-linear scalability concerning sequence length. This has sparked an increasing number of studies actively exploring Mamba’s potential to achieve impressive performance…",
@@ -2265,7 +2265,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Identification of Gaussian Proc…」(2017) は 「Gaussian processes for state sp…」(2012) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"An alternative to learning a state-space model is to follow an autoregressive strategy [as in MurraySmith and Girard, 2001, Likar and Kocijan, 2007, Turner, 2011, Roberts et al., 2013, Kocijan, 2016], to directly model the mapping from pre…\"",
+      "rationale": "「Identification of Gaussian Proc…」(2017) は 「Gaussian processes for state sp…」(2012) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"An alternative to learning a state-space model is to follow an autoregressive strategy [as in MurraySmith and Girard, 2001, Likar and Kocijan, 2007, Turner, 2011, Roberts et al., 2013, Kocijan, 2016], to directly model the mapping from pre…\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -2283,14 +2283,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "follows_setup",
-        "basis": "sentence",
-        "rule": "phrase_protocol",
-        "intents": [],
-        "influential": false,
-        "quote_sha256": "7d6477fb6679d8b2f7f254c4bab655be1c318b14e70197182fbeebfecdc8db41"
       }
     },
     {
@@ -2416,18 +2408,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "methodology",
-          "background"
-        ],
-        "influential": true,
-        "quote_sha256": "09af43623e8c2b441122549f7f723917b34b1cfb6dff67df12f2781d25a626e4"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W1508886855",
@@ -2515,7 +2496,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "04610225388552610f1db54e175f87c0e3984b507ae63e4cbe275e12ca57beae"
+          "sha256": "7f505afb3f4f20765b3971430c96c3a9f1a221c8c5121ec1bb94e816b8fccfd4"
         },
         "classification": {
           "method": "api_citation",
@@ -2542,7 +2523,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "ee8b827e3f4fca08127c95ca6d3fd769a74dc05733b1af9a5b9f399d21cf0fc9"
+          "sha256": "7265e7b88f30d476abc6df2e0d123a52961f6c0420a3703211097eb7f708688c"
         },
         "classification": {
           "method": "api_citation",
@@ -2574,7 +2555,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "c809eb477ac204af8de621c38071a3af7590f8b97d8097bc1d18993fbca8291e"
+          "sha256": "2b2f5b1e3df04bcac7088b38ad19a34cef760652140b5a4e9ee2d8d843586a33"
         },
         "classification": {
           "method": "api_citation",
@@ -3011,7 +2992,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "d9d123414ea3180552afaa5905253970fb6783c26f0ce8ab799e39f9257fc74c"
+          "sha256": "66feaa1e7307dbb8531309363e5590ff2afe543a92ab3986427fc92f694c4e1c"
         },
         "classification": {
           "method": "api_citation",
@@ -3078,7 +3059,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "113f49020615a354075494d9af9fac56fa78b8cf79829a727cad625967f7a0a4"
+          "sha256": "cd1c8c52e2bef7850ce34e59712fa4753015575e0d174200cf375114dcab63b5"
         },
         "classification": {
           "method": "api_citation",
@@ -3155,18 +3136,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "s2_result",
-        "basis": "s2_intent",
-        "rule": "intent_result",
-        "intents": [
-          "background",
-          "methodology",
-          "result"
-        ],
-        "influential": true
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W2154575165",
@@ -3184,7 +3154,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "0f16a54f0915926b22294c001d4da4946785b0a06b38d55b24855c2581253506"
+          "sha256": "ae8abec995797f4a58122e98343d54cf16854bc57426d013f093d3f787a64f1b"
         },
         "classification": {
           "method": "api_citation",
@@ -3292,18 +3262,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "s2_result",
-        "basis": "s2_intent",
-        "rule": "intent_result",
-        "intents": [
-          "background",
-          "methodology",
-          "result"
-        ],
-        "influential": true
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W2963429663",
@@ -3321,7 +3280,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "0d4550467bee35de95ff173d24a4ae79ea7c4ce2045b6f9ceff9dfcc625091fb"
+          "sha256": "997ad898bf8902fd26f5a1df097c81b46825006fc1906f4fb2e6739c48409c05"
         },
         "classification": {
           "method": "api_citation",
@@ -3500,7 +3459,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "c60f6d9346ab09d2e5b6229ef6d88a42b47fdbd989bda437826c004131ca6ec4"
+          "sha256": "adb79be5ddcecc4a8cc95b6642e04efe78682f58e0dab448b8ab90f0510c7753"
         },
         "classification": {
           "method": "api_citation",
@@ -3654,17 +3613,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "s2_result",
-        "basis": "s2_intent",
-        "rule": "intent_result",
-        "intents": [
-          "methodology",
-          "result"
-        ],
-        "influential": true
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W3208827570",
@@ -3755,7 +3704,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "8846dae07c72c9832f077414050e86e05e139dda63773ff8b7d2c8284ca4c2b5"
+          "sha256": "69a831a24ba43eb94e240cfa21cb4dc504ff5274499c59109f3c05e03b818789"
         },
         "classification": {
           "method": "api_citation",
@@ -3896,13 +3845,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence_unquotable",
-        "rule": "phrase_contrast",
-        "intents": [],
-        "influential": true
       }
     },
     {
@@ -3995,7 +3937,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "75bb6fb6e864f51fc93c84ccd22cd44cd0d15b8d63a7018133bbb0fb2be12fbb"
+          "sha256": "765981a895e32985277eb0a79180c1ffdadfd7daa9ee1714dacedb598b2a264f"
         },
         "classification": {
           "method": "api_citation",
@@ -4453,7 +4395,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "aa7b6374951fce5e4a4e982bcc73672242936e351113c4143970f444c7cb6deb"
+          "sha256": "3abca99549b6b0595ac2549f2383e9aaeb6f189bc5bafce77664a0ba600044bc"
         },
         "classification": {
           "method": "api_citation",
@@ -4583,7 +4525,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Long Range Language Modeling vi…」(2023) は 「Efficiently Modeling Long Seque…」(2022) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Note that similar to [Gu et al., 2022a, Gupta et al., 2022], we used a constant learning rate of 1e-3 and set weight decay rate to 0.0 for state space parameters part of GSS Layer .\"",
+      "rationale": "「Long Range Language Modeling vi…」(2023) は 「Efficiently Modeling Long Seque…」(2022) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Note that similar to [Gu et al., 2022a, Gupta et al., 2022], we used a constant learning rate of 1e-3 and set weight decay rate to 0.0 for state space parameters part of GSS Layer .\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -4720,18 +4662,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "methodology",
-          "background"
-        ],
-        "influential": true,
-        "quote_sha256": "45a1faeaf1f441c63a4581e9fad4c45f5cdf3dc3d4c735510b3850cdbe471751"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W3209374680",
@@ -4759,18 +4690,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "0de8558e820e0c51aa4606adc2fdb208c1ccc88fd2952fe552ff219b1ee22fb0"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W3209374680",
@@ -4818,7 +4738,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Resurrecting Recurrent Neural N…」(2023) は 「Efficiently Modeling Long Seque…」(2022) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "rationale": "「Resurrecting Recurrent Neural N…」(2023) は 「Efficiently Modeling Long Seque…」(2022) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -4865,7 +4785,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "d973da129c51b946c26be16ab209262eb659388f50de361be3f9f75cbde8144c"
+          "sha256": "9f77d81d018723841c8c9569d435bcf785ae6028a5219e71a002ee082ef3b749"
         },
         "classification": {
           "method": "api_citation",
@@ -4897,7 +4817,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "57336874fef9f915e623abb9804ff4c21e40d555a10952b067cb22c9132de3f3"
+          "sha256": "83c0fe6209e60743a97c03cba5dedbf38622f3efbc927828ee9eb72dc9d7ea26"
         },
         "classification": {
           "method": "api_citation",
@@ -4924,7 +4844,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "7234433deefddd0508ed8d819b5e2c5d905a234203a734c8fe1de7a7854451c3"
+          "sha256": "54e40d7de628b37b3490c1ecd416cdd53a7acd041d9d0a384c73c7b8f752026b"
         },
         "classification": {
           "method": "api_citation",
@@ -5318,7 +5238,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "cc3e63e65ec873c13f66343c19b30066320826cff891413ef266519ec9793955"
+          "sha256": "1e9e019d761e8e8ea5043043636ed8d68d58c9c663dc6e15ec8036aa450182e2"
         },
         "classification": {
           "method": "api_citation",
@@ -6086,7 +6006,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「On the Parameterization and Ini…」(2022) は 「Efficiently Modeling Long Seque…」(2022) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Cosine scheduler Instead of the plateau scheduler used in [9], we use a cosine annealing learning rate scheduler for all tasks.\"",
+      "rationale": "「On the Parameterization and Ini…」(2022) は 「Efficiently Modeling Long Seque…」(2022) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Cosine scheduler Instead of the plateau scheduler used in [9], we use a cosine annealing learning rate scheduler for all tasks.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -6105,18 +6025,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "follows_setup",
-        "basis": "sentence",
-        "rule": "phrase_protocol",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "da988a99fc1b663db573fcbd451760bfc258cbfb775d933d26b73da59930124c"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W3209374680",
@@ -6433,16 +6342,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": false,
-        "quote_sha256": "1c2fdd2364af7251562143144d0a59ceed457e3b37da1306558a0d3c62c64779"
       }
     },
     {
@@ -6530,7 +6429,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "98136bbe3d2da56b146ecba12b6206d5b35003866f620e89264be5a416c085a0"
+          "sha256": "46502a4d9139e458aacb007d78ada4b8c91c07efd52ad1aad9ea8f7861f40e64"
         },
         "classification": {
           "method": "api_citation",
@@ -6949,7 +6848,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "0bce54585f9ba18db58f648ea7ce9ccfbd001d8e880163be79696a1a38b929f2"
+          "sha256": "09d478bea52f1da11ff27d4dbbdb3b9f096f9e126b7788dc9a5bed95f4378da1"
         },
         "classification": {
           "method": "api_citation",
@@ -6976,7 +6875,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "9ba5f5cf798a33e6c2bf4d37c5e6d92c8701ea1c45bd63767438ee0f8090d417"
+          "sha256": "55a9088ddcb980b76bfafb54ddc89edb4da2641362d521bec0dc865fe3eb5fe6"
         },
         "classification": {
           "method": "api_citation",
@@ -7107,7 +7006,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "8c20573e7c89b19b788b18a13b834109452aeeaf89b21923b44ff685b37a4c50"
+          "sha256": "65302b52a19d923b77ab1898787d91c6c5455700f77beb68b940d36b64bdd1c6"
         },
         "classification": {
           "method": "api_citation",
@@ -7168,7 +7067,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "fea9f5e16e60b10e2d64c5fd05f85ecf912a8fa25195143420428c926e3d49c7"
+          "sha256": "2efdb4c48d4810b4e0931ad4489256a841b138e43bb1c8505bca2a205bf41140"
         },
         "classification": {
           "method": "api_citation",
@@ -7200,7 +7099,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "25fd4681be44970ce35f79928f70d9e62bfc40bc1662e33f86741838864a69c5"
+          "sha256": "b6de11851b06bfbadf66bbeef51c7c4a1e9316a05b8898d08d17fb149b277701"
         },
         "classification": {
           "method": "api_citation",
@@ -7338,7 +7237,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "0b5ae220291a8cf43a74df05242f2935082ad1b78bd55cec158e83ad42e216e3"
+          "sha256": "b44d6a4e82171ec3ee72f67410be08ee7556d6c13ea763be75e451ca96f6d3d2"
         },
         "classification": {
           "method": "api_citation",
@@ -7499,7 +7398,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「The Curious Case of In-Training…」(2026) は 「Simplified State Space Layers f…」(2023) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"The LRA dataloaders are borrowed from Smith et al. (2022), the hyperparameters largely taken from (Orvieto et al., 2023, Table 10).\"",
+      "rationale": "「The Curious Case of In-Training…」(2026) は 「Simplified State Space Layers f…」(2023) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"The LRA dataloaders are borrowed from Smith et al. (2022), the hyperparameters largely taken from (Orvieto et al., 2023, Table 10).\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -7790,7 +7689,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "25fc4b29fa74bb3e67e61775b8005d2ddb4e639f0edeb9fee3874d932287bc4e"
+          "sha256": "be5c0d47f5c37317b7e06087b11de7d1306c5ebc72245cef3a88df6bb376e925"
         },
         "classification": {
           "method": "api_citation",
@@ -7861,15 +7760,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "s2_result",
-        "basis": "s2_intent",
-        "rule": "intent_result",
-        "intents": [
-          "result"
-        ],
-        "influential": false
       }
     },
     {
@@ -8000,7 +7890,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "a483aa3b876a0deda47acca650c221fde0056a40be60404b0fe33580e6f54146"
+          "sha256": "04aef2a53a9790d8b9ef6c7b91c6c00ce032698d557a13553840968b569d6c07"
         },
         "classification": {
           "method": "api_citation",
@@ -8066,7 +7956,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "c930c42c67f124ff5184d41f4a306a713ee8a5a79573a039569f5e01a8860026"
+          "sha256": "3f19472c72a902617e61c5eb9b6714a9ccf52e61567e63eed7bc8a07cc4cfc2b"
         },
         "classification": {
           "method": "api_citation",
@@ -8268,7 +8158,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "a275de52898e300d6b9c105f9ae8fc5914aa7b6c092f2545b349cb044de37b1a"
+          "sha256": "c7c2633bbdc0e891a06ead2b90411cf912cf70a936508f41dcb21b9a0f8db539"
         },
         "classification": {
           "method": "api_citation",
@@ -8300,7 +8190,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "567a09f20796f85ebd20e38d80da7925d4c418092a95d8aea743b3cbc3bea411"
+          "sha256": "b6e2592ddc7a367e54eb094fae3ecd4082d7b6879eeea185ca83db7f346e314a"
         },
         "classification": {
           "method": "api_citation",
@@ -8371,14 +8261,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "context_no_cue",
-        "intents": [],
-        "influential": false,
-        "quote_sha256": "4ec7f20de1e4d486c99a1e27fd641916b479097230076a16566970b7b094ed60"
       }
     },
     {
@@ -8397,7 +8279,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "46dcffd9cd0ce5dae78285152fb40ca5e5ce167343f46c156cdabae5bdf81b31"
+          "sha256": "302346f75724f8d1a963248f0996c5254840425e771b0c619149c371a41020ad"
         },
         "classification": {
           "method": "api_citation",
@@ -8531,7 +8413,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "8f18a5df9e34e3b5c48720daf7e176855de300e8e654bebd887e954f8c0cf762"
+          "sha256": "3f7f44c1f3e987e75a9db4143e8067e2a77fc58667d47b7c1ff2991f28986885"
         },
         "classification": {
           "method": "api_citation",
@@ -8558,7 +8440,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "0b971ddab0230f57b442b83bd83ba2a6de23e5cc112ba4c6fc82fbc6bf88ec57"
+          "sha256": "19ed0d041686acf090337e8ee7960412241649a7ea791de3ddbe32fde07de448"
         },
         "classification": {
           "method": "api_citation",
@@ -8791,7 +8673,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "26ce829f32a849cba425d6bf327515887b9c5dfdfb90f78824979b9ee917d463"
+          "sha256": "66557ccd2e61e14be8ae87f9046da45bc300e6351c026cbf63b9c128850ad9e0"
         },
         "classification": {
           "method": "api_citation",
@@ -8894,7 +8776,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "f7213e50e540f713eecc0b31a1c2de31b5358fdd11b06cd43399580da5dc7bbf"
+          "sha256": "675a7098854790fb55abc8468bc5c58f7bce56eab24325af41769d2b741e38ca"
         },
         "classification": {
           "method": "api_citation",
@@ -9099,7 +8981,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "1e27a715d692aa223a0c0eae70cf6fad83ea870249e3ebf64baebbe3863b68b0"
+          "sha256": "89bee7da1f3905885289a7b6bd5f3f1997cfc690576ccdeee86e34dd703ffe4b"
         },
         "classification": {
           "method": "api_citation",
@@ -9360,7 +9242,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Recurrent neural networks」(2024) は 「Resurrecting Recurrent Neural N…」(2023) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"√ Here, we use γ ( λ ) = 1 − λ 2 , decouple it from λ when differentiating, and take λ = exp( − exp( ν )) , as in [20].\"",
+      "rationale": "「Recurrent neural networks」(2024) は 「Resurrecting Recurrent Neural N…」(2023) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"√ Here, we use γ ( λ ) = 1 − λ 2 , decouple it from λ when differentiating, and take λ = exp( − exp( ν )) , as in [20].\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -9379,19 +9261,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "uses_resource",
-        "basis": "sentence",
-        "rule": "phrase_usage",
-        "intents": [
-          "methodology",
-          "background",
-          "result"
-        ],
-        "influential": true,
-        "quote_sha256": "9588b7047612572a3029cbfa34b968a448174ed13132f53702ca35fb81ea374f"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W4324312887",
@@ -9400,7 +9270,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Bridging Expressivity and Scala…」(2025) は 「Resurrecting Recurrent Neural N…」(2023) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Mix 2 also usually contains a convolution of the input before the SSM recurrence, which we ignore in expressivity analyses following [11, Remark 18]. t is some embedding of the input of the full SSM computed by some injective embedding fun…\"",
+      "rationale": "「Bridging Expressivity and Scala…」(2025) は 「Resurrecting Recurrent Neural N…」(2023) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Mix 2 also usually contains a convolution of the input before the SSM recurrence, which we ignore in expressivity analyses following [11, Remark 18]. t is some embedding of the input of the full SSM computed by some injective embedding fun…\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -9418,14 +9288,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "follows_setup",
-        "basis": "sentence",
-        "rule": "phrase_protocol",
-        "intents": [],
-        "influential": true,
-        "quote_sha256": "97b92d212d7080783348f649ff92921417bf3209960b83df677c5cf706cdf3fd"
       }
     },
     {
@@ -9479,7 +9341,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "4a70821a2213b34abbaedbf0c72e33e4081e179d55d69e62156d3469536122a9"
+          "sha256": "a508995989e53cfa6b2c6041f8f752bc2235fe1db29a227cf4b10bc49d8eb31c"
         },
         "classification": {
           "method": "api_citation",
@@ -9681,11 +9543,11 @@
     {
       "src": "openalex:W4389326242",
       "dst": "openalex:W4391591680",
-      "rel": "contrasts",
-      "relation": "contrasts",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「BlackMamba」(2024) は 「Mamba」(2023) と異なる手法を取ると述べている（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"* We use the non-normalized HellaSwag evaluation results in this paper, which differs from those in [9] Forward\"",
+      "rationale": "「BlackMamba」(2024) は 「Mamba」(2023) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"* We use the non-normalized HellaSwag evaluation results in this paper, which differs from those in [9] Forward\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -9704,10 +9566,11 @@
           "schema_version": "relation-classification-v1"
         }
       },
+      "s2_signal": "influential_methodology",
       "citation": {
-        "function": "contrasts",
+        "function": "compares",
         "basis": "sentence",
-        "rule": "phrase_contrast",
+        "rule": "phrase_compare",
         "intents": [
           "methodology",
           "result",
@@ -9794,7 +9657,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「The Illusion of State in State-…」(2024) は 「Mamba」(2023) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We consider two variants of the state-space layer: the linear SSM layer (of which S4 is a special case; Gu et al., 2022a) and the extended S6 layer used by Mamba (Gu & Dao, 2023).\"",
+      "rationale": "「The Illusion of State in State-…」(2024) は 「Mamba」(2023) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We consider two variants of the state-space layer: the linear SSM layer (of which S4 is a special case; Gu et al., 2022a) and the extended S6 layer used by Mamba (Gu & Dao, 2023).\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -9812,14 +9675,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "uses_resource",
-        "basis": "sentence",
-        "rule": "phrase_usage",
-        "intents": [],
-        "influential": true,
-        "quote_sha256": "0a0c59b686ecd64568670428f7d67731a98067f0b8db75382e543b03aafa8fc7"
       }
     },
     {
@@ -9915,7 +9770,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-metadata",
-          "sha256": "fce8ebe8a1f141349949101598c2b0257c12be211151ebbee24bd2716c41381e"
+          "sha256": "dcfeef54355db775b6868d3597bcbd4ab3ef96f1b9f9ff66e22b2edadf113377"
         },
         "classification": {
           "method": "foundational_allowlist",
@@ -9981,7 +9836,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-metadata",
-          "sha256": "3819cf89b64e010ab6534e037f120fe0d452087deaf85c46cca1ed074c816aa6"
+          "sha256": "8c286cc447416214e8c77e830f080c7587de2578218b5289a0183155d188b939"
         },
         "classification": {
           "method": "foundational_allowlist",
@@ -10108,7 +9963,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「VideoMamba」(2024) は 「Mamba」(2023) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"For SSM in the B-Mamba layer, we adopt the default hyperparameters as in Mamba [25]. setting the state dimension and expansion ratio to 16 and 2, respectively.\"",
+      "rationale": "「VideoMamba」(2024) は 「Mamba」(2023) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"For SSM in the B-Mamba layer, we adopt the default hyperparameters as in Mamba [25]. setting the state dimension and expansion ratio to 16 and 2, respectively.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -10653,7 +10508,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Slot State Space Models」(2024) は 「Mamba」(2023) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"For the implementation of the SSM models, we leverage recent advances in linear state space models and design our SSM block in SlotSSM based on the Mamba architecture [14].\"",
+      "rationale": "「Slot State Space Models」(2024) は 「Mamba」(2023) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"For the implementation of the SSM models, we leverage recent advances in linear state space models and design our SSM block in SlotSSM based on the Mamba architecture [14].\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -10671,14 +10526,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "uses_resource",
-        "basis": "sentence",
-        "rule": "phrase_usage",
-        "intents": [],
-        "influential": true,
-        "quote_sha256": "e444990e58879570567c41f5b97b8d93c47c1be8dec3e34524ad557f49496ab3"
       }
     },
     {
@@ -10726,7 +10573,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Bridging Expressivity and Scala…」(2025) は 「Mamba」(2023) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We discretize the ODE following the procedure used in Mamba [10] with a step size ∆ t ∈ R to obtain a discrete dynamical system (See Appendix C for details), Note here that A t changes with time from adaptivity, and it is a skew-symmetric …\"",
+      "rationale": "「Bridging Expressivity and Scala…」(2025) は 「Mamba」(2023) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We discretize the ODE following the procedure used in Mamba [10] with a step size ∆ t ∈ R to obtain a discrete dynamical system (See Appendix C for details), Note here that A t changes with time from adaptivity, and it is a skew-symmetric …\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -10744,14 +10591,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "uses_resource",
-        "basis": "sentence",
-        "rule": "phrase_usage",
-        "intents": [],
-        "influential": true,
-        "quote_sha256": "e739c0898dc641e7ee53e85d4f76aa0a94ce1732b6ded4930745c95c8bc6ae7d"
       }
     },
     {
@@ -10770,7 +10609,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-metadata",
-          "sha256": "062c19d1dca5b418262858c75a72e515119989883d465942e9fb25e027de91f1"
+          "sha256": "b9f9366ad5a7a343085f2a329aad3a1e2dd92e76a95ec04d489dc77b41241042"
         },
         "classification": {
           "method": "foundational_allowlist",
@@ -10866,7 +10705,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-metadata",
-          "sha256": "617d49d6682e0146b26940cf0efbc8fa033486ddbb59433cd3af9dbf59971cb9"
+          "sha256": "7ddb9a8ce9df94aa16f60b6dd7394190d9300439555c869478c89645f45932db"
         },
         "classification": {
           "method": "title_version",
@@ -11143,7 +10982,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "2a65f2fc69c83dc0a2fe0614b9501d01abcd0736871783ec157489859e2b4e9d"
+          "sha256": "8c13857c576db21ab7dcff2715ea19bf101de7c4abe689e5b542919c61c594b3"
         },
         "classification": {
           "method": "api_citation",
@@ -11205,7 +11044,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "6d2048599939f94ad4d563f761f73e662dc445709c80569abc12799aa1cb26a7"
+          "sha256": "169af530ba401942faadd5a4df94747ec57d2cbcd48178471ccfe2990dff6c80"
         },
         "classification": {
           "method": "api_citation",
@@ -11624,7 +11463,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "6061026c6b9e953d583224fd5bd3185923ca043f628a3f92a42db35961101b75"
+          "sha256": "e066ba170943ea1f0de0ff32748cda7a665ed9f6a57191f2d3173d247e7e8dc3"
         },
         "classification": {
           "method": "api_citation",
@@ -11686,7 +11525,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "db243b8a9ed5b1af67ec5d24c2a279e720ed9ba03af2cc616211450af5db731f"
+          "sha256": "29d7e2d83c6ad11fb8dfad907fcdfb7b90bb14e38438de8cc6bbe6423c1c5edf"
         },
         "classification": {
           "method": "api_citation",
@@ -11704,7 +11543,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「RSCaMa」(2024) は 「Vision Mamba」(2024) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Inspired by [20], we perform Forward-SSM and Backward-SSM scans on flattened visual tokens to achieve bidirectional modeling, enhancing understanding of visual features.\"",
+      "rationale": "「RSCaMa」(2024) は 「Vision Mamba」(2024) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Inspired by [20], we perform Forward-SSM and Backward-SSM scans on flattened visual tokens to achieve bidirectional modeling, enhancing understanding of visual features.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -11722,16 +11561,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "uses_resource",
-        "basis": "sentence",
-        "rule": "phrase_usage",
-        "intents": [
-          "methodology"
-        ],
-        "influential": false,
-        "quote_sha256": "f32a54f522ad374da94a7abc9ca73628758ec0c8bc0def7a23935b2a27d933b4"
       }
     },
     {
@@ -11889,7 +11718,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「EfficientVMamba」(2025) は 「Vision Mamba」(2024) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Following previous works [24, 25, 43, 61], we train our models for 300 epochs with a base batch size of 1024 and an AdamW optimizer, a cosine annealing learning rate schedule is adopted with initial value 10 − 3 and 20-epoch warmup.\"",
+      "rationale": "「EfficientVMamba」(2025) は 「Vision Mamba」(2024) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Following previous works [24, 25, 43, 61], we train our models for 300 epochs with a base batch size of 1024 and an AdamW optimizer, a cosine annealing learning rate schedule is adopted with initial value 10 − 3 and 20-epoch warmup.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -11981,14 +11810,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "phrase_contrast",
-        "intents": [],
-        "influential": true,
-        "quote_sha256": "fa8b16ff74e6c02eef78b67d83f11d468037aa6e309e009622accdd43b820b6d"
       }
     },
     {
@@ -12433,7 +12254,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "854ec574b51c6667cd03e9b37ac0925aefd097927c90de9320470b248caa6433"
+          "sha256": "aca2482389d2091fdf5372440169b9ba554bc661dea26c5796907b27e2616fd7"
         },
         "classification": {
           "method": "api_citation",
@@ -12460,7 +12281,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "e71623508f3facd56ff4a5b7983c5fbe6ee2f57c1470eaebf7255edfeea03222"
+          "sha256": "1c5a714aa41f72413d849c9b0b592f715d089e2d42455bdaca4a42a85afdc59a"
         },
         "classification": {
           "method": "api_citation",
@@ -12496,16 +12317,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "context_no_cue",
-        "intents": [
-          "background"
-        ],
-        "influential": true,
-        "quote_sha256": "52bf5946557bedba320835054a174dec52104a61e190a3eeae14e9ac7e3ae764"
       }
     },
     {
@@ -13025,7 +12836,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "fbbf17a7d32d24f1205d429ccb4dae10ab90ce33633217693c8be5b5653e8c20"
+          "sha256": "560c489f1101074e844d6aa8109ec366a2d5096ce41dce694d5a29bad8109677"
         },
         "classification": {
           "method": "api_citation",
@@ -13193,7 +13004,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "e202bf307f2cf90a75793d676ad941111303f13def926e3f7dab83430d506ad2"
+          "sha256": "71f1d1670bceb799e4fe38217752b19fe410ab84dd5b3b44b2fe44022a0251c9"
         },
         "classification": {
           "method": "api_citation",
@@ -13296,7 +13107,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "f7fc51894f719364fc5f3fc736cf37040ded5d19fcff0fd25eef29e0f754796c"
+          "sha256": "30b8a06dd121378e37634c16a4271fb6ed874533028b9f8630d396acafe45972"
         },
         "classification": {
           "method": "api_citation",
@@ -13397,7 +13208,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "a55c017317404be4948c691e704924cf115c886238bdac915c02c1a8084cf49d"
+          "sha256": "3ccd74f0e2e3c957d82ea389066c07af919b95f2dd370e2c99c8921b7a37ef7e"
         },
         "classification": {
           "method": "api_citation",
@@ -13424,7 +13235,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "c539d0878547f659f6ed00ccf515dd8fb14eabb9b39e63d2116a5a8c677bd5a4"
+          "sha256": "8ce6b0470adeab1ad5f29fdbc4b9f3d142013511307c58b4363ffa0136ec5593"
         },
         "classification": {
           "method": "api_citation",
@@ -14180,7 +13991,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「The Curious Case of In-Training…」(2026) は 「Oscillatory State-Space Models」(2025) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We use the same training pipeline as Rusch & Rus (2025); Walker et al. (2025), accounting for additional quirks of LRU training like a learning rate factor for the sequence mixing layer.\"",
+      "rationale": "「The Curious Case of In-Training…」(2026) は 「Oscillatory State-Space Models」(2025) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We use the same training pipeline as Rusch & Rus (2025); Walker et al. (2025), accounting for additional quirks of LRU training like a learning rate factor for the sequence mixing layer.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -14198,14 +14009,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "uses_resource",
-        "basis": "sentence",
-        "rule": "phrase_usage",
-        "intents": [],
-        "influential": false,
-        "quote_sha256": "dfcd82d86ebd022af9852592d778e4ea115a9235efec9162db66b1bbce66af78"
       }
     },
     {
@@ -14250,7 +14053,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Multi-Scale VMamba」(2024) は 「EfficientVMamba」(2025) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Building upon the MS2D foundation, we introduce an SE block following EfficientVMamba [38], which further enhanced accuracy by 0.5 % with minimal additional computational cost.\"",
+      "rationale": "「Multi-Scale VMamba」(2024) は 「EfficientVMamba」(2025) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Building upon the MS2D foundation, we introduce an SE block following EfficientVMamba [38], which further enhanced accuracy by 0.5 % with minimal additional computational cost.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -14269,18 +14072,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "follows_setup",
-        "basis": "sentence",
-        "rule": "phrase_protocol",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "dc6183d395930a6ace578a91c81417c2e0a8fa20a34295f408e8e10bd7d7b253"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W4409367296",
@@ -14333,7 +14125,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "7cbb6f250b7377e4890784d9c51e56a2b4fb24f5716348e567d74bd22d9d8dd0"
+          "sha256": "bbd080be9d714da1b8743671d629df4af4a870da9c0caa9aec00604e3202ae74"
         },
         "classification": {
           "method": "api_citation",
@@ -14396,7 +14188,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "5f87c8a270b7798283380b9cc86e4ad4212d524c0131595958ecc513c01efec3"
+          "sha256": "75b1e7d8abcddcc0223d1b8d5972d3681bf9ff75d267a1d4e90aef8b843a3021"
         },
         "classification": {
           "method": "api_citation",
@@ -14428,7 +14220,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "b8600f0857a1ac91e3a18f2ee6e4e598b530bcf1da4c3dbe9d6c7f36b4a81234"
+          "sha256": "6cebbfada917c4535b95172387a20bc5b3ed25621feaa96cc24702e88908d878"
         },
         "classification": {
           "method": "api_citation",
@@ -14745,7 +14537,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "0fce04c017a85a582f78e76ad577161a05c27e9492efc27c32b14ab2de8d759c"
+          "sha256": "790bd76e88388a46404490fb85c442fd617664c3b6ffd786382096067f0084a7"
         },
         "classification": {
           "method": "api_citation",
@@ -14807,7 +14599,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "d9851712734410192bb32f3037077144f86ee52af4d2db83d98e9bd497135601"
+          "sha256": "7bf42e2abd0ad00d18a8361508b6260ee33a4bd38fcb68272986c30d0922d371"
         },
         "classification": {
           "method": "api_citation",
@@ -14939,7 +14731,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "e0ee3a18c39914b969e29681868825833f6d6ed089386d605c80dd7593a01ce4"
+          "sha256": "3c44a5d44fb2f624029ea3b9af6f5c5e62264cbdaae813792c9426f1c81f5a46"
         },
         "classification": {
           "method": "api_citation",
@@ -15503,16 +15295,6 @@
           "prompt_version": null,
           "schema_version": "relation-classification-v1"
         }
-      },
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "phrase_contrast",
-        "intents": [
-          "methodology"
-        ],
-        "influential": false,
-        "quote_sha256": "48512b07242d584eb8b6a8545ee4b07a8b461b6c6a426707b1730c25c830fb03"
       }
     },
     {
@@ -15667,7 +15449,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「EfficientVMamba」(2025) は 「VMamba」(2024) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Following previous works [24, 25, 43, 61], we train our models for 300 epochs with a base batch size of 1024 and an AdamW optimizer, a cosine annealing learning rate schedule is adopted with initial value 10 − 3 and 20-epoch warmup.\"",
+      "rationale": "「EfficientVMamba」(2025) は 「VMamba」(2024) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Following previous works [24, 25, 43, 61], we train our models for 300 epochs with a base batch size of 1024 and an AdamW optimizer, a cosine annealing learning rate schedule is adopted with initial value 10 − 3 and 20-epoch warmup.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -15742,7 +15524,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「LocalMamba」(2025) は 「VMamba」(2024) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Following previous works [32,33,46,60], we train our models for 300 epochs with a base batch size of 1024 and an AdamW optimizer, a cosine annealing learning rate schedule is adopted with initial value 10 − 3 and 20-epoch warmup.\"",
+      "rationale": "「LocalMamba」(2025) は 「VMamba」(2024) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Following previous works [32,33,46,60], we train our models for 300 epochs with a base batch size of 1024 and an AdamW optimizer, a cosine annealing learning rate schedule is adopted with initial value 10 − 3 and 20-epoch warmup.\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -15827,7 +15609,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "59590ffd1530e85e47b6ac882bd000553b961959e66e144d94a5ba9002fd8177"
+          "sha256": "37fe529ac6f6beb887203918d3240a2ad3fe90225b99fccd981e55e98c9e5503"
         },
         "classification": {
           "method": "api_citation",
@@ -16138,7 +15920,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "916717126c7deb223ff6dfa3b1f493f85f2b5d8b722078871d803e38570c522a"
+          "sha256": "8caaf6bbc140426474c29d68439fd506bf5743ba332a15127cfbc7b8dd3c5051"
         },
         "classification": {
           "method": "api_citation",
@@ -16333,7 +16115,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「How to Train Your HiPPO」(2023) は 「On the Parameterization and Ini…」(2022) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We compare several S4 variants based on the TOSSMs introduced in this work, as well as to simpler diagonal SSMs called S4D that are not orthogonal SSMs (Gu et al., 2022b).\"",
+      "rationale": "「How to Train Your HiPPO」(2023) は 「On the Parameterization and Ini…」(2022) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We compare several S4 variants based on the TOSSMs introduced in this work, as well as to simpler diagonal SSMs called S4D that are not orthogonal SSMs (Gu et al., 2022b).\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -16352,18 +16134,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "uses_resource",
-        "basis": "sentence",
-        "rule": "phrase_usage",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "65187537eda83dcf8ba7aa5fbce83eca5afe527f1ffb72730bc39db14c45043a"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W7133192266",
@@ -16428,18 +16199,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "s2_result",
-        "basis": "s2_intent",
-        "rule": "intent_result",
-        "intents": [
-          "background",
-          "result",
-          "methodology"
-        ],
-        "influential": true
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W7133192266",
@@ -16467,18 +16227,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "mentions",
-        "basis": "sentence",
-        "rule": "phrase_contrast",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "626644bd802520f8d5d13cd43010fece564f1f4aae7b7223b5d31a86684687b0"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W7133192266",
@@ -16506,18 +16255,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "compares",
-        "basis": "sentence",
-        "rule": "phrase_compare",
-        "intents": [
-          "methodology",
-          "background"
-        ],
-        "influential": true,
-        "quote_sha256": "45a1faeaf1f441c63a4581e9fad4c45f5cdf3dc3d4c735510b3850cdbe471751"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W7133192266",
@@ -16650,7 +16388,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "070f5e5cc3f0be28ea125af5646bf9ebf1b5fe6d0026b4cfb125c712a7c10666"
+          "sha256": "21a11096448f1f783a79cf04c1562a0b11751c9a26f0dd3ac6ccc5df9ba222a8"
         },
         "classification": {
           "method": "api_citation",
@@ -16677,7 +16415,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "8550a709cd027748c307012b9d73524cd5e827edaf60e4d44764060aebf7bd3e"
+          "sha256": "4e640247f98649acdee99ba90cc29cd52b31c587064372909d799c609f6e457f"
         },
         "classification": {
           "method": "api_citation",
@@ -16743,7 +16481,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "dc3172bc748b7b2e55b929dc6cff51e5e61ae6a5839b7ecbd7f6757ff2c183d4"
+          "sha256": "bbc317148ea669305bb32952484293531ef829c34d33c9af34ec080bd917c3b0"
         },
         "classification": {
           "method": "api_citation",
@@ -16839,7 +16577,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "f376c88602b45fb189ffd907e856165b6ea01228b56ab4d681a23259eff710c0"
+          "sha256": "25197c8374b1e8e94e9c1298f7e5eb5d4ea83570510dfe54f01ddfc85c42e813"
         },
         "classification": {
           "method": "api_citation",
@@ -16871,7 +16609,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "19908c6613f6b324c9378889e2fb4af33c080a2b412c53838b19389a0ce0ce4a"
+          "sha256": "99db6f90cc3a9d621cb5791920bc5c12ada1e1500103400e61ca3f1ccf9a51f2"
         },
         "classification": {
           "method": "api_citation",
@@ -16938,7 +16676,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "0cf230feed853867c277268ef30e2131aedeb439bb9db83501ea3c79a435c5d2"
+          "sha256": "6ec26cd6203a114054db6f686c533341d2e9cf02c4a39ade6ad12ae6bc56f8ee"
         },
         "classification": {
           "method": "api_citation",
@@ -17074,7 +16812,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "33338d55b34fa8f91577f18eb652051329a5491f8062cf082cf004e87f46f388"
+          "sha256": "af685c419eb8b9fe5d353ef8a4167a5fe8c202e6ebed98e921a0dc2cfecf1c9d"
         },
         "classification": {
           "method": "api_citation",
@@ -17134,7 +16872,7 @@
       "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Long Range Language Modeling vi…」(2023) は 「Diagonal State Spaces Are as Ef…」(2022) のデータ・コード等を利用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Note that similar to [Gu et al., 2022a, Gupta et al., 2022], we used a constant learning rate of 1e-3 and set weight decay rate to 0.0 for state space parameters part of GSS Layer .\"",
+      "rationale": "「Long Range Language Modeling vi…」(2023) は 「Diagonal State Spaces Are as Ef…」(2022) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Note that similar to [Gu et al., 2022a, Gupta et al., 2022], we used a constant learning rate of 1e-3 and set weight decay rate to 0.0 for state space parameters part of GSS Layer .\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -17296,7 +17034,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "4074f14988751cc9937cd0a9a866014e7be28b31db54e98107dbe6f2309e4b29"
+          "sha256": "f3786941791f244dc1f6f97d834b7edffcb613cae0bc3206487d0ad9b3c02e63"
         },
         "classification": {
           "method": "api_citation",
@@ -17364,7 +17102,7 @@
         "evidence": {
           "source": "openalex",
           "kind": "citation-list",
-          "sha256": "d56869945f0771f98f9601afa8f4d014d5bcbc2f052f70b6d1307550c4e56d57"
+          "sha256": "9b42536517577e7679fe10833fa7f68830de4ab99e3689670f1e627f1e39990d"
         },
         "classification": {
           "method": "api_citation",
@@ -17391,7 +17129,7 @@
         "evidence": {
           "source": "semantic_scholar",
           "kind": "citation-list",
-          "sha256": "71e5c2cda917735ca7a6b6dc7f72e298f376b0ec18a83495e35cd87a2ff7bbb7"
+          "sha256": "9278086e57c8ebbd05e02d805944ea0e398581e1541ed4d943c2f205e55ad4e9"
         },
         "classification": {
           "method": "api_citation",
@@ -17644,18 +17382,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "s2_signal": "influential_methodology",
-      "citation": {
-        "function": "s2_result",
-        "basis": "s2_intent",
-        "rule": "intent_result",
-        "intents": [
-          "result",
-          "background",
-          "methodology"
-        ],
-        "influential": true
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W7133231983",
@@ -17716,7 +17443,7 @@
     ],
     "depth": 2,
     "since_year": 2018,
-    "generated_at": "2026-12-06T03:57:23.780000Z",
+    "generated_at": "2026-12-08T17:19:22.390000Z",
     "provenance_breakdown": {
       "s2_context_rule": 367,
       "api_citation": 73,
@@ -17737,7 +17464,7 @@
         "z_lo": 0,
         "z_hi": 1
       },
-      "pool_size": 459
+      "pool_size": 461
     },
     "seed_scope": {
       "subfield": "Computer Vision and Pattern Recognition",
@@ -17758,7 +17485,7 @@
         "id": "openalex:W4414243662",
         "title": "VM-UNet: Vision Mamba UNet for Medical Image Segmentation",
         "reasons": [
-          "young_high_citations:1457@2025"
+          "young_high_citations:1463@2025"
         ],
         "action": "flagged"
       }
