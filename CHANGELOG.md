@@ -15,13 +15,6 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - `abstractContradictsTitle` は題名ごとに Unicode 正規表現を作っており、テーマのページの読み込みで目立っていた。ASCII の最初の語が小文字化した要旨に含まれなければ正規表現は一致し得ないので作らない（非 ASCII の語は従来どおり正規表現）。判定は変わらない: 公開中の系譜 26 本の 2,801 組と、題名に版番号を付けた合成 3,705 組（真 1,102 件）で旧実装と一致。11/21 のローカル測定（NeRF 412px、CPU 4 倍、10 回ずつ）で読み込みの長いタスクの合計の中央値 245.5→222.5 ms。
 
-### Fixed — 依頼生成: CLI が新しい lineage.json を書いていなくても緑になる問題を、結果 JSON と generated_at の検証で防ぐ（#697、#687/#688 の follow-up）
-
-- run 47642802294（Semantic Segmentation）は `generate` が緑なのに `lineage.json` が書かれず、古い公開ファイルが候補として打包・公開された。#688 で CLI がイベントループ枯渇時に exit 2 で失敗するガードを入れたが、ワークフローの「Freeze candidate metadata」は `test -f lineage.json` しか見ておらず、`PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED=1` が unchanged な古いファイルも打包するため、なお「CLI が本当に新しいファイルを書いたか」の確認が要った。
-- `theme-on-demand.yml` の quick / expanded 両 generate ステップに `--result-json` を渡し、各ステップの開始時刻（epoch ms）を記録。凍結前に結果 JSON が `status=ok`（`exit_code=0`）かつ `meta.generated_at` が generate 開始より新しいことを要求し、満たねば `::error::` で失敗して古い lineage を打包しない。グラフ内容が公開ファイルと同一の正当な再依頼でも `generated_at` は新しく刻まれるため成功する（バイト比較はしない）。data-only ファストパス（#603）はそのまま。
-- `regen-themes.yml` は exit 0 のテーマでも結果 JSON が `ok` のときだけ「regenerated」と数える（結果が無い・ok でなければ失敗扱い）。CLI の `guardDrainedEventLoop` がループ枯渇・rejection 時に `status=error` の結果 JSON を書くようになり、`regenPendingCli` が drained run を記録できる（従来はファイルが無く記録されなかった）。rejection パスは `exc.stack` を stderr に出す。
-- S2 先読みの sleep ref に 2x429 プローブテストを追加（#688 の「常に unref」ミュータントを殺す）。歩く側がすでに待っている（urgent）ジョブが 2 回目の 429 バックオフに入るとき、その sleep は unref されてはならない（後から `.ref()` で救済されない）。契約テストは `apps/pipeline/test/workflows/r697-generate-result-check.test.ts`。
-
 ### Docs — G1（初回の arXiv HTML 取得枠）の質をオフラインで測定（#605、#570、D6）
 
 - 設計 54 に §3.10 を足した。ネットワークを使わず、キャッシュ（`arxiv_html_contexts.json`・`s2_references.json`）と公開中 15 テーマの `lineage.json`・強い辺の正解集（118 本）だけで、初回 quick の arXiv HTML 取得枠を 0/5/8/10/17/40 ページに振った時の質の損失を測った。コードの挙動は変えない（実装は D6 の判断後、別 PR）。
@@ -37,6 +30,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 - D6a=(b): その capped run の arXiv 需要が枠で打ち切られた（`budgetSkips > 0`）ことを、CLI が `--result-json` に `arxiv_html_truncated`（+ `arxiv_html_fetches` / `arxiv_html_budget_skips`）として出す。シグナルは runner-temp の結果 JSON にだけ置き、公開 `lineage.json` には一切足さない（監査バイト不変）。freeze ステップが capped かつ quick のときだけシグナルを読んで `arxiv_rebuild` 出力を出し、公開（release）成功後に既存の R2-49 upgrade 経路で `expand=true`（枠 40）の裏 rebuild を 1 回 dispatch する。2 回目は温かく（quick で取れたページはキャッシュヒット）、publish guard / full validation / #699 の freeze 検査（status ok + fresh generated_at）はそのまま両 run に効く。
 - **ループしない**: dispatch された run は `expand=true` なので budget ステップは skip、`upgrade` も `arxiv_rebuild` も false（再 dispatch しない）。GITHUB_TOKEN dispatch の制約・concurrency・daily request cap の扱いは R2-49 upgrade 経路を継承（theme-on-demand に concurrency group は無く、promoter の CAS が並行を捌く。Worker の daily cap は訪問者依頼に係るもので、裏 rebuild は R2-49 と同じ内部 dispatch）。
 - テスト: 契約 `apps/pipeline/test/workflows/r702-g1-new-field-arxiv-budget.test.ts`（budget 解決・quick/expand/regen の枠・arxiv_rebuild・upgrade の OR 条件・ループ無し・#699 凍結検査の維持、実 bash/node スクリプトの挙動）と単体 `apps/pipeline/test/lineage/theme/arxivTruncation702.test.ts`（result JSON のシグナル: off / 非打ち切り / 打ち切り / auto-expand 試行間の集約、実 build の `onStats` 配線と枠 1 で `budgetSkips > 0`）。`r2-49-quick-then-upgrade.test.ts` の upgrade 条件を OR に更新。
+
+### Fixed — 依頼生成: CLI が新しい lineage.json を書いていなくても緑になる問題を、結果 JSON と generated_at の検証で防ぐ（#697、#687/#688 の follow-up）
+
+- run 47642802294（Semantic Segmentation）は `generate` が緑なのに `lineage.json` が書かれず、古い公開ファイルが候補として打包・公開された。#688 で CLI がイベントループ枯渇時に exit 2 で失敗するガードを入れたが、ワークフローの「Freeze candidate metadata」は `test -f lineage.json` しか見ておらず、`PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED=1` が unchanged な古いファイルも打包するため、なお「CLI が本当に新しいファイルを書いたか」の確認が要った。
+- `theme-on-demand.yml` の quick / expanded 両 generate ステップに `--result-json` を渡し、各ステップの開始時刻（epoch ms）を記録。凍結前に結果 JSON が `status=ok`（`exit_code=0`）かつ `meta.generated_at` が generate 開始より新しいことを要求し、満たねば `::error::` で失敗して古い lineage を打包しない。グラフ内容が公開ファイルと同一の正当な再依頼でも `generated_at` は新しく刻まれるため成功する（バイト比較はしない）。data-only ファストパス（#603）はそのまま。
+- `regen-themes.yml` は exit 0 のテーマでも結果 JSON が `ok` のときだけ「regenerated」と数える（結果が無い・ok でなければ失敗扱い）。CLI の `guardDrainedEventLoop` がループ枯渇・rejection 時に `status=error` の結果 JSON を書くようになり、`regenPendingCli` が drained run を記録できる（従来はファイルが無く記録されなかった）。rejection パスは `exc.stack` を stderr に出す。
+- S2 先読みの sleep ref に 2x429 プローブテストを追加（#688 の「常に unref」ミュータントを殺す）。歩く側がすでに待っている（urgent）ジョブが 2 回目の 429 バックオフに入るとき、その sleep は unref されてはならない（後から `.ref()` で救済されない）。契約テストは `apps/pipeline/test/workflows/r697-generate-result-check.test.ts`。
 
 ### Fixed — 「利用」の規則（`uses_resource`）の辺の説明文から利用の断定を外す（#684）
 
