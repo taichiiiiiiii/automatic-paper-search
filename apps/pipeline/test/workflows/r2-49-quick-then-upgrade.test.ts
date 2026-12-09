@@ -50,8 +50,10 @@ describe("theme-on-demand.yml quick-then-upgrade (R2-49)", () => {
   it("the upgrade job runs after a successful release and only dispatches expand=true", () => {
     const upgrade = jobs.upgrade;
     expect(upgrade.needs).toEqual(["generate", "release"]);
+    // #702 (D6a): the same dispatch also fires for a truncated new-field run
+    // (arxiv_rebuild); pinned in r702-g1-new-field-arxiv-budget.test.ts.
     expect(upgrade.if).toBe(
-      "needs.release.result == 'success' && needs.generate.outputs.upgrade == 'true'",
+      "needs.release.result == 'success' && (needs.generate.outputs.upgrade == 'true' || needs.generate.outputs.arxiv_rebuild == 'true')",
     );
     expect(upgrade.permissions).toEqual({ actions: "write" });
     const run = (upgrade.steps as YamlDoc[]).map((s) => s.run ?? "").join("\n");
