@@ -44,13 +44,17 @@ const REPO_ROOT = join(__dirname, "..", "..", "..", "..", "..");
 const TSX = join(REPO_ROOT, "node_modules", ".bin", "tsx");
 const FIX = join(__dirname, "fixtures", "r47642802294");
 
-function spawnTsx(args: string[]): { status: number; stdout: string } {
+function spawnTsx(args: string[]): { status: number; stdout: string; stderr: string } {
   try {
     const stdout = execFileSync(TSX, args, { cwd: REPO_ROOT, encoding: "utf-8", timeout: 30_000 });
-    return { status: 0, stdout };
+    return { status: 0, stdout, stderr: "" };
   } catch (e) {
-    const err = e as { status?: number; stdout?: string };
-    return { status: err.status ?? -1, stdout: String(err.stdout ?? "") };
+    const err = e as { status?: number; stdout?: string; stderr?: string };
+    return {
+      status: err.status ?? -1,
+      stdout: String(err.stdout ?? ""),
+      stderr: String(err.stderr ?? ""),
+    };
   }
 }
 
@@ -73,6 +77,56 @@ describe("run 47642802294: the build must not die silently mid-run", () => {
     const r = spawnTsx([join(FIX, "drainedEventLoop.probe.ts"), "settle"]);
     expect(r.status).toBe(0);
     expect(r.stdout).not.toMatch(/::error::/);
+  });
+
+  // #697: the "always unref" mutant survived the single-429 probe above
+  // because the walk's `.ref()` rescues the FIRST backoff (created before the
+  // walk waits). A SECOND 429 backoff is created while the job is already
+  // urgent, so it must not be unref'd — there is no second `.ref()` to rescue
+  // it. This probe kills that mutant.
+  it("a walk already waiting through a SECOND 429 backoff still gets its answer (2x429)", () => {
+    const r = spawnTsx([join(FIX, "readAheadTwo429Exit.probe.ts")]);
+    expect(r.status).toBe(0);
+    // "always unref": Node drains during the second backoff and exits 0 with
+    // empty stdout (no `done`), exactly the run 47642802294 failure mode.
+    expect(r.stdout).toMatch(/^done sends=3 refs=0$/m);
+  });
+
+  it("a drained run writes a status=error result JSON so regenPendingCli records it (#697)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "r697-drained-"));
+    const resultPath = join(dir, "result.json");
+    const r = spawnTsx([
+      join(FIX, "drainedEventLoop.probe.ts"),
+      "drain",
+      resultPath,
+      "Semantic Segmentation",
+    ]);
+    expect(r.status).toBe(2);
+    expect(r.stdout).toMatch(/::error::theme lineage build stopped mid-run/);
+    const result = JSON.parse(readFileSync(resultPath, "utf-8")) as Record<string, unknown>;
+    expect(result).toMatchObject({
+      schema_version: "theme-run-result-v1",
+      theme: "Semantic Segmentation",
+      status: "error",
+      exit_code: 2,
+    });
+  });
+
+  it("a rejected run prints the stack to stderr and writes a status=error result (#697)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "r697-reject-"));
+    const resultPath = join(dir, "result.json");
+    const r = spawnTsx([
+      join(FIX, "drainedEventLoop.probe.ts"),
+      "reject",
+      resultPath,
+      "Semantic Segmentation",
+    ]);
+    expect(r.status).toBe(2);
+    expect(r.stdout).toMatch(/::error::theme lineage CLI failed/);
+    expect(r.stderr).toMatch(/Error: probe rejection/);
+    expect(r.stderr).toMatch(/at\s/); // a stack frame, not just the message
+    const result = JSON.parse(readFileSync(resultPath, "utf-8")) as Record<string, unknown>;
+    expect(result).toMatchObject({ status: "error", exit_code: 2 });
   });
 });
 
