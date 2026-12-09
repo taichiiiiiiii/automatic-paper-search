@@ -47,16 +47,24 @@ describe("theme-on-demand.yml quick-then-upgrade (R2-49)", () => {
     expect(freeze.run).toContain('echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT"');
   });
 
-  it("the upgrade job runs after a successful release and only dispatches expand=true", () => {
+  it("the upgrade job runs after a successful release; the R2-49 arm dispatches expand=true", () => {
     const upgrade = jobs.upgrade;
     expect(upgrade.needs).toEqual(["generate", "release"]);
+    // #702 (D6a): the same job also fires for a truncated new-field run
+    // (arxiv_rebuild); its SAME-SCOPE expand=false arm is pinned in
+    // r702-g1-new-field-arxiv-budget.test.ts.
     expect(upgrade.if).toBe(
-      "needs.release.result == 'success' && needs.generate.outputs.upgrade == 'true'",
+      "needs.release.result == 'success' && (needs.generate.outputs.upgrade == 'true' || needs.generate.outputs.arxiv_rebuild == 'true')",
     );
     expect(upgrade.permissions).toEqual({ actions: "write" });
-    const run = (upgrade.steps as YamlDoc[]).map((s) => s.run ?? "").join("\n");
-    expect(run).toContain("gh workflow run theme-on-demand.yml");
-    expect(run).toContain("-f expand=true");
-    expect(run).toContain('-f theme="$THEME_INPUT"');
+    const steps = upgrade.steps as YamlDoc[];
+    const arm = steps.find((s) =>
+      String(s.name).startsWith("Dispatch the expanded rebuild"),
+    ) as YamlDoc;
+    expect(arm.if).toBe("needs.generate.outputs.upgrade == 'true'");
+    expect(arm.run).toContain("gh workflow run theme-on-demand.yml");
+    expect(arm.run).toContain("-f expand=true");
+    expect(arm.run).toContain('-f theme="$THEME_INPUT"');
+    expect(arm.run).not.toContain("expand=false");
   });
 });

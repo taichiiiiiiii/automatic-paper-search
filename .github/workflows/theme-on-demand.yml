@@ -51,6 +51,8 @@ jobs:
       candidate_name: ${{ steps.candidate.outputs.candidate_name }}
       primary_path: ${{ steps.candidate.outputs.primary_path }}
       upgrade: ${{ steps.candidate.outputs.upgrade }}
+      # D6a (#702): a capped new-field run whose arXiv demand was truncated.
+      arxiv_rebuild: ${{ steps.candidate.outputs.arxiv_rebuild }}
     steps:
       - name: Validate input early
         # Same shape as apps/api's THEME_INPUT_PATTERN
@@ -184,6 +186,40 @@ jobs:
           echo "fetch=$fetch" >> "$GITHUB_OUTPUT"
           echo "vectors=$vectors" >> "$GITHUB_OUTPUT"
 
+      # D6 (#605, design 54 §3.10, #702): a GENUINELY NEW field (no published
+      # lineage for this slug) gets a min(10, repo-variable) arXiv HTML budget
+      # on its first generate (arXiv lane <= 150 s); a re-request of a published
+      # theme (incl. the 4 audited ones) keeps the repo-variable budget
+      # (default 40). Resolved BEFORE generate: afterwards the published file
+      # exists either way, so the freeze step could no longer tell a capped
+      # new-field run from a published re-request. The expanded (upgrade) run
+      # skips this step and keeps 40 (its own env below).
+      - name: Resolve arXiv HTML fetch budget
+        id: arxiv_budget
+        if: inputs.expand != true
+        env:
+          THEME_INPUT: ${{ inputs.theme }}
+          VAR_MAX_FETCHES: ${{ vars.PAPERPILOT_ARXIV_HTML_MAX_FETCHES }}
+        run: |
+          set -euo pipefail
+          slug="$(pnpm exec tsx apps/pipeline/src/lineage/theme/slugCli.ts)"
+          if [ -f "data/published/themes/$slug/lineage.json" ]; then
+            echo "capped=false" >> "$GITHUB_OUTPUT"
+            echo "max=${VAR_MAX_FETCHES:-40}" >> "$GITHUB_OUTPUT"
+          else
+            echo "capped=true" >> "$GITHUB_OUTPUT"
+            # #702 review: min(10, variable) — an operator lowering the repo
+            # variable below 10 also lowers the new-field budget. A
+            # non-numeric variable falls back to the default 40.
+            var="${VAR_MAX_FETCHES:-40}"
+            [[ "$var" =~ ^[0-9]+$ ]] || var=40
+            if [ "$var" -lt 10 ]; then
+              echo "max=$var" >> "$GITHUB_OUTPUT"
+            else
+              echo "max=10" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
       - name: Generate theme lineage
         id: generate_quick
         if: inputs.expand != true
@@ -221,7 +257,9 @@ jobs:
           # theme, default 40 = 10 min), Crossref reference lists (polite
           # pool via the contact mail, <= 3 in flight), DBLP SPARQL venues.
           PAPERPILOT_ARXIV_HTML: ${{ vars.PAPERPILOT_ARXIV_HTML || 'off' }}
-          PAPERPILOT_ARXIV_HTML_MAX_FETCHES: ${{ vars.PAPERPILOT_ARXIV_HTML_MAX_FETCHES || '40' }}
+          # D6 (#702): min(10, variable) for a genuinely new field, else the
+          # repo variable (default 40) — resolved by the arxiv_budget step above.
+          PAPERPILOT_ARXIV_HTML_MAX_FETCHES: ${{ steps.arxiv_budget.outputs.max }}
           PAPERPILOT_CROSSREF_REFERENCES: ${{ vars.PAPERPILOT_CROSSREF_REFERENCES || 'off' }}
           PAPERPILOT_DBLP_VENUES: ${{ vars.PAPERPILOT_DBLP_VENUES || 'off' }}
           # R2-35: ranked descendant search (one S2 bulk search per theme +
@@ -289,6 +327,8 @@ jobs:
           # #697: whichever generate step ran (quick or expanded) stamped its
           # start; the skipped one's output is empty, so `||` picks the real one.
           GEN_STARTED_AT_MS: ${{ steps.generate_quick.outputs.started_at || steps.generate_expanded.outputs.started_at }}
+          # D6a (#702): whether the quick run used the new-field 10-page cap.
+          ARXIV_CAPPED: ${{ steps.arxiv_budget.outputs.capped }}
         run: |
           set -euo pipefail
           slug="$(pnpm exec tsx apps/pipeline/src/lineage/theme/slugCli.ts)"
@@ -333,6 +373,19 @@ jobs:
             upgrade="$(node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const depth=(d.meta||{}).depth;process.stdout.write(depth===1&&(d.nodes.length<30||d.edges.length<5)?"true":"false")' "$primary_path/lineage.json")"
           fi
           echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT"
+          # D6a (#605, #702): a capped new-field run whose arXiv demand was
+          # truncated by the new-field budget gets ONE background same-scope
+          # budget-40 re-run after the publish (the upgrade job dispatches
+          # expand=false with the request_id marker arxiv-rebuild-<run id>;
+          # the just-published lineage.json makes that run uncapped → budget
+          # 40, --match-published keeps the scope). Never on the upgrade run
+          # itself (EXPAND true) nor on a published re-request (capped false):
+          # no loop, and the audited themes' bytes are untouched.
+          arxiv_rebuild=false
+          if [ "$EXPAND" != "true" ] && [ "${ARXIV_CAPPED:-false}" = "true" ]; then
+            arxiv_rebuild="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(r.arxiv_html_truncated===true?"true":"false")' "$result_json")"
+          fi
+          echo "arxiv_rebuild=$arxiv_rebuild" >> "$GITHUB_OUTPUT"
           echo "as_of=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "candidate_name=theme-candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
@@ -594,15 +647,32 @@ jobs:
   # when it passes the publish guard. A dispatch made with GITHUB_TOKEN does
   # start a workflow_dispatch run; the upgrade run itself never chains again
   # (`expand` is true there, so `upgrade` is false).
+  # D6a (#605, #702): when a capped new-field quick run's arXiv demand was
+  # truncated (`arxiv_rebuild`) and no R2-49 upgrade is due, dispatch ONE
+  # SAME-SCOPE re-run instead (expand=false, request_id marker
+  # arxiv-rebuild-<run id>): the just-published lineage.json makes the budget
+  # step resolve capped=false → budget 40, and --match-published keeps the
+  # published scope, so the dropped HTML-backed edges are filled without a
+  # depth-2 expand. It cannot loop (the published file exists → capped=false
+  # → arxiv_rebuild false; the freeze EXPAND gate still holds) and passes the
+  # same publish guard / full validation / #699 freeze check. Both arms
+  # inherit R2-49's GITHUB_TOKEN-dispatch / concurrency handling; neither
+  # passes the Worker's request route, so neither consumes the visitor
+  # daily/hourly request cap. The marker lets the Worker watchdog
+  # (apps/api/src/watchdog/checks.ts) skip follow-up runs when picking the
+  # latest visitor run, so a follow-up failure (exit 4/6, timeout) is not
+  # misread as a broken visitor flow.
   upgrade:
     needs: [generate, release]
-    if: needs.release.result == 'success' && needs.generate.outputs.upgrade == 'true'
+    if: needs.release.result == 'success' && (needs.generate.outputs.upgrade == 'true' || needs.generate.outputs.arxiv_rebuild == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write
     steps:
+      # R2-49 arm (unchanged): a sparse quick result is rebuilt expanded.
       - name: Dispatch the expanded rebuild
+        if: needs.generate.outputs.upgrade == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           THEME_INPUT: ${{ inputs.theme }}
@@ -610,6 +680,20 @@ jobs:
         run: |
           set -euo pipefail
           gh workflow run theme-on-demand.yml -R "$GH_REPO_FULL" --ref develop -f theme="$THEME_INPUT" -f expand=true
+      # D6a arm (#702 review): re-run the SAME scope at budget 40. The
+      # request_id marker rides the run name (theme-on-demand: <theme> /
+      # arxiv-rebuild-<run id>) and matches REQUEST_ID_RE here and in
+      # pages-release.yml; the Worker's request-id pattern (theme-<uuid>)
+      # never collides with it, so run-status matching is unaffected.
+      - name: Dispatch the same-scope budget-40 rebuild
+        if: needs.generate.outputs.upgrade != 'true' && needs.generate.outputs.arxiv_rebuild == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          THEME_INPUT: ${{ inputs.theme }}
+          GH_REPO_FULL: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run theme-on-demand.yml -R "$GH_REPO_FULL" --ref develop -f theme="$THEME_INPUT" -f expand=false -f request_id="arxiv-rebuild-${GITHUB_RUN_ID}"
 
   # #508: a run started with GITHUB_TOKEN (the `upgrade` job above
   # dispatches the expanded rebuild with it) fires no `workflow_run` when

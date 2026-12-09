@@ -86,7 +86,12 @@ interface Call {
 interface Scenario {
   pageStatus?: Record<string, number>;
   themes?: number;
-  runs?: Record<string, { status: string; conclusion: string | null; id: number } | 404>;
+  runs?: Record<
+    string,
+    | { status: string; conclusion: string | null; id: number; display_title?: string }
+    | Array<{ status: string; conclusion: string | null; id: number; display_title?: string }>
+    | 404
+  >;
   ghStatus?: number;
   expiration?: string | null;
   pending?: unknown;
@@ -114,15 +119,16 @@ function mockFetch(s: Scenario = {}) {
       const wf = url.match(/workflows\/([^/]+)\/runs/)?.[1] ?? "";
       const run = s.runs?.[wf];
       if (run === 404) return new Response("{}", { status: 404, headers });
-      const runs = run
-        ? [
-            {
-              ...run,
-              html_url: `https://github.com/o/r/actions/runs/${run.id}`,
-              created_at: "2026-10-11T00:00:00Z",
-            },
-          ]
-        : [{ id: 1, status: "completed", conclusion: "success" }];
+      const list = Array.isArray(run)
+        ? run
+        : run
+          ? [run]
+          : [{ id: 1, status: "completed", conclusion: "success" }];
+      const runs = list.map((r) => ({
+        ...r,
+        html_url: `https://github.com/o/r/actions/runs/${r.id}`,
+        created_at: "2026-10-11T00:00:00Z",
+      }));
       return new Response(JSON.stringify({ workflow_runs: runs }), { status: 200, headers });
     }
     if (url.startsWith("https://raw.githubusercontent.com/")) {
@@ -244,6 +250,87 @@ describe("checkWorkflows", () => {
     const { fn } = mockFetch({ ghStatus: 401 });
     const r = await checkWorkflows(fn, env, ["a.yml", "b.yml"]);
     expect(r.problems.map((p) => p.key)).toEqual(["github:auth:401"]);
+  });
+
+  // #702 (D6a): the truncated-capped-run follow-up is dispatched with
+  // request_id `arxiv-rebuild-<run id>` (run name `… / arxiv-rebuild-<id>`).
+  // Its failure is a background-rebuild problem, not a broken visitor flow,
+  // so the watchdog looks past marked runs for the latest visitor run.
+  it("#702: skips a marked arxiv-rebuild follow-up when picking the latest theme-on-demand run", async () => {
+    const { fn, calls } = mockFetch({
+      runs: {
+        "theme-on-demand.yml": [
+          {
+            id: 900,
+            status: "completed",
+            conclusion: "failure",
+            display_title: "theme-on-demand: Some Field / arxiv-rebuild-800",
+          },
+          {
+            id: 800,
+            status: "completed",
+            conclusion: "success",
+            display_title:
+              "theme-on-demand: Some Field / theme-00000000-0000-4000-8000-000000000000",
+          },
+        ],
+      },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"]);
+    expect(r.problems).toEqual([]);
+    // A window wider than 1 is needed to look past the marked follow-up.
+    expect(calls[0]!.url).toContain("per_page=10");
+  });
+
+  it("#702: a failed visitor run behind a marked follow-up still alerts (on the visitor run)", async () => {
+    const { fn } = mockFetch({
+      runs: {
+        "theme-on-demand.yml": [
+          {
+            id: 900,
+            status: "completed",
+            conclusion: "failure",
+            display_title: "theme-on-demand: Some Field / arxiv-rebuild-800",
+          },
+          {
+            id: 800,
+            status: "completed",
+            conclusion: "failure",
+            display_title:
+              "theme-on-demand: Some Field / theme-00000000-0000-4000-8000-000000000000",
+          },
+        ],
+      },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"]);
+    expect(r.problems.map((p) => p.key)).toEqual(["workflow:theme-on-demand.yml:800"]);
+  });
+
+  it("#702: an unmarked failed latest run still alerts; other workflows keep per_page=1", async () => {
+    const { fn, calls } = mockFetch({
+      runs: {
+        "theme-on-demand.yml": {
+          id: 77,
+          status: "completed",
+          conclusion: "failure",
+          display_title: "theme-on-demand: Some Field / theme-00000000-0000-4000-8000-000000000000",
+        },
+        "tests.yml": { id: 1, status: "completed", conclusion: "success" },
+      },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml", "tests.yml"]);
+    expect(r.problems.map((p) => p.key)).toEqual(["workflow:theme-on-demand.yml:77"]);
+    expect(calls[1]!.url).toContain("per_page=1&");
+  });
+
+  it("#702: a run without display_title is never treated as a marked follow-up", async () => {
+    const { fn } = mockFetch({
+      runs: {
+        "theme-on-demand.yml": { id: 5, status: "completed", conclusion: "failure" },
+      },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"]);
+    expect(r.problems.map((p) => p.key)).toEqual(["workflow:theme-on-demand.yml:5"]);
   });
 });
 

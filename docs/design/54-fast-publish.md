@@ -1,6 +1,6 @@
 # 54. テーマの依頼から公開まで 5 分（#570）— 実測と高速公開の設計
 
-状態: PR-A（#601、PR #607）・PR-C（#603、PR #609。#602 の publish ジョブ化を含む）をマージ済み（2026-12-01 UTC）。PR-B（#608）は #609 に統合して未マージで閉じた。マージ後の実測は §3.3。生成段の短縮は #604・#605・#606 に分けた。#605 の G1'（seed のページの先読みと共有 pacer）の実測と実装は §3.4。ステップ別の実測（依頼から読者に見えるまで 388 s）と残りの短縮案の順位は §3.5（#628）。promote の準備を generate と重ねる案（#627）の評価は §3.7（実装しない、D4）。残りの短縮（D3・キャッシュ保存の省略・検査の並行・S2 abstract の先読み）と、実装しない固定費の実測は §3.8（#642〜#645）。新しい分野の初回の生成 508 s（Semantic Segmentation、run 47628731415）の時間割、S2 と arXiv の待ちが直列であること、結果を変えない短縮案（S2 参考文献リストの先読み #669・PR #676、時間の内訳のログ #668・PR #670、2026-12-06 にマージ済み）と判断が要る案（D5・D6）は §3.9（#667）。#676 は Opus のレビューの修正（使われなかった先読みの数え方・窓の見積もり・中断・守りのテスト、§3.9.5）を入れて未マージ。G1（初回の arXiv 取得枠、D6）の質のオフライン測定と推奨（★ 新しい分野の初回は 10 ページ、公開済み・監査済みは対象外、落ちた辺の扱いは D6a）は §3.10（#605、2026-12-09）。
+状態: PR-A（#601、PR #607）・PR-C（#603、PR #609。#602 の publish ジョブ化を含む）をマージ済み（2026-12-01 UTC）。PR-B（#608）は #609 に統合して未マージで閉じた。マージ後の実測は §3.3。生成段の短縮は #604・#605・#606 に分けた。#605 の G1'（seed のページの先読みと共有 pacer）の実測と実装は §3.4。ステップ別の実測（依頼から読者に見えるまで 388 s）と残りの短縮案の順位は §3.5（#628）。promote の準備を generate と重ねる案（#627）の評価は §3.7（実装しない、D4）。残りの短縮（D3・キャッシュ保存の省略・検査の並行・S2 abstract の先読み）と、実装しない固定費の実測は §3.8（#642〜#645）。新しい分野の初回の生成 508 s（Semantic Segmentation、run 47628731415）の時間割、S2 と arXiv の待ちが直列であること、結果を変えない短縮案（S2 参考文献リストの先読み #669・PR #676、時間の内訳のログ #668・PR #670、2026-12-06 にマージ済み）と判断が要る案（D5・D6）は §3.9（#667）。#676 は Opus のレビューの修正（使われなかった先読みの数え方・窓の見積もり・中断・守りのテスト、§3.9.5）を入れて未マージ。G1（初回の arXiv 取得枠、D6）の質のオフライン測定と推奨（★ 新しい分野の初回は 10 ページ、公開済み・監査済みは対象外、落ちた辺の扱いは D6a）は §3.10（#605、2026-12-09）。D6=★・D6a=b はオーナー承認（2026-12-09）を受けて #702 で実装済み（§3.10.7）。
 目標（ユーザー、2026-12-02「5分にして欲しい」）: **サイトで新しい分野を入力してから、その分野のページが見えるまで 5 分以内**。品質（公開基準・関係の判定）は同じ。
 
 ## 1. 決定（2026-12-02、ユーザー）
@@ -432,11 +432,11 @@ arXiv HTML の要求は 19 件（需要 15・先読み 4、うち使われた先
 | ID | 内容 | 推奨 |
 |---|---|---|
 | D5 | keyed の 429 の再試行に時間の上限を置くか（案 4）。置くと 1 件の give-up で約 50 s 縮むが、7〜12 回目で通るリストは失敗扱いになり、そのペアの判定が S2 の引用文から落ちる | 1・3 の実測の後に、`s2 time:` の `backoff_429_s` と give-up の件数を 3〜5 run 見てから決める |
-| D6 | 初回の arXiv 取得枠（G1、§3.2）を小さくするか | §3.10 でオフライン実測済み。★ 公開 lineage が無い slug（新しい分野）の初回だけ 10 ページ（arXiv lane ≤ 150 s）。公開済み・監査済みは対象外（40 のまま）。8 ページ（§3.2 の当初案）でも典型分野の損失は同じ。落ちた辺を裏の枠 40 の run で埋めるかは D6a（§3.10.6） |
+| D6 | 初回の arXiv 取得枠（G1、§3.2）を小さくするか | **オーナー承認 2026-12-09 = ★、実装済み #702（§3.10.7）。** §3.10 でオフライン実測済み。★ 公開 lineage が無い slug（新しい分野）の初回だけ 10 ページ（arXiv lane ≤ 150 s）。公開済み・監査済みは対象外（40 のまま）。8 ページ（§3.2 の当初案）でも典型分野の損失は同じ。落ちた辺は D6a=(b)（承認・実装済み #702）で公開後に枠 40 の裏 rebuild が埋める（§3.10.6・§3.10.7） |
 
 ### 3.10 G1 の質の測定（#605、D6、2026-12-09）
 
-ネットワークを使わず、キャッシュ（`data/state/lineage-cache/arxiv_html_contexts.json`・`s2_references.json`）と公開中 15 テーマの `lineage.json`・強い辺の正解集（`strong-edge-gold-v1.json`）だけで、初回 quick の arXiv HTML 取得枠（G1）を小さくした時の質の損失を測った。**この PR は測定と文書だけで、コードの挙動は変えない**（実装は D6 の判断後）。
+ネットワークを使わず、キャッシュ（`data/state/lineage-cache/arxiv_html_contexts.json`・`s2_references.json`）と公開中 15 テーマの `lineage.json`・強い辺の正解集（`strong-edge-gold-v1.json`）だけで、初回 quick の arXiv HTML 取得枠（G1）を小さくした時の質の損失を測った。**この節（PR #698）は測定と文書だけで、コードの挙動は変えない**。実装は D6・D6a のオーナー承認（2026-12-09、D6=★・D6a=b）を受けて #702 で入れた（§3.10.7）。
 
 #### 3.10.1 どの辺が arXiv HTML に依存するか
 
@@ -503,18 +503,28 @@ arXiv HTML は「S2 が使える引用文を持たないペア」にだけ強い
 - **質**: 冷えた初回の強い辺は 25 本中 9 本残る（16 本失う）。16 本 = NeRF 12 本（需要 64 の外れ値。うち 6 本は 40 でも失い、6 本が枠 10 で増える）＋他 4 本。**典型分野（非 NeRF 14 テーマ）の損失は 4 本だけ**（CoT・LoRA・RAG・SSM の contrasts 各 1 本、0.29 本/テーマ）。落ちた辺は baseline_only / citation_heuristic に下がるだけでノードは消えず、影響ノード 21・失う citation.function 13（NeRF 12・SSM 1）。
 - **初回の強い辺は取得順で遅れがち**: 単一 HTML 辺の 7 テーマ中、ページが需要順 10 位以内なのは prompt（0）・MoE（1）・RLHF（5）の 3 つで、LoRA（13）・CoT（19）・SSM（25）・RAG（29）は枠 10 で落ちる。これは #527 の予約が初回（前回 lineage 無し）には効かないため（予約が守るのは前回の強い辺を支えたページだけ）。**G1 は「初回の強い辺の完全性」と「速度」のトレードオフで、落ちた辺は多くの新しい分野で手動の regen まで戻らない**。upgrade run は自動では回復しない: `theme-on-demand.yml` が upgrade を出すのは quick の結果が depth 1 かつ（ノード < 30 または 辺 < 5）のときだけで、公開中 15 テーマのうち 12 テーマはノード 30 以上（この条件に当たらない）。`regen-themes.yml` は `workflow_dispatch` だけで定期実行は無い。
 - **8 ページ（§3.2 の当初案 17→8）でも典型分野の損失は同じ 4 本**で、NeRF が 1 本多く落ち、30 s/run 多く縮む。オーナーが §3.2 に合わせるなら 8 でもよい。10 と 8 の質の差は実質 NeRF の 1 本だけ。
-- **公開基準は下げない**: 強い辺が減っても分野は未監査で公開され（0 強い関係の on-page 注記はオーナー判断 2026-10-23）、D3 の S2 障害ゲート・topic gate・confidence は不変。落ちた辺は上のとおり自動では戻らない。
+- **公開基準は下げない**: 強い辺が減っても分野は未監査で公開され（0 強い関係の on-page 注記はオーナー判断 2026-10-23）、D3 の S2 障害ゲート・topic gate・confidence は不変。落ちた辺は、D6a=(b)（オーナー承認 2026-12-09・実装済み #702）で公開後の枠 40 の裏 rebuild が埋める（§3.10.7）。裏 rebuild が無い場合（打ち切られていない・expand run）は手動の regen まで baseline_only / citation_heuristic のまま。
 
-判断（D6）: 1＋3（#669・#668、マージ済み）でも cold が 5 分に届かないことを §3.9 で確かめた後、この測定を持って G1 を採る（枠 10、公開済み・監査済みは対象外）。実装は「その slug の公開 lineage が無い」ときだけ `maxFetches` を 10 にし、公開済みテーマの再依頼（`--match-published`）・regen・監査済みは 40 を保つ（コード変更は別 PR、この PR は文書のみ）。
+判断（D6）: **オーナー承認 2026-12-09 = ★（実装済み #702）。** 1＋3（#669・#668、マージ済み）でも cold が 5 分に届かないことを §3.9 で確かめた後、この測定を持って G1 を採る（枠 10、公開済み・監査済みは対象外）。実装は「その slug の公開 lineage が無い」ときだけ `maxFetches` を min(10, 変数) にし（#702 レビュー: 変数を 10 未満に下げると新規の枠も下がる）、公開済みテーマの再依頼（`--match-published`）・regen・監査済みは 40 を保つ（§3.10.7）。
 
-判断（D6a、オーナー）: 枠 10 で落ちた強い辺をどう扱うか。
+判断（D6a、オーナー）: **オーナー承認 2026-12-09 = (b) 裏で埋める（実装済み #702）。** 枠 10 で落ちた強い辺をどう扱うか。
 
 | 案 | 内容 | 費用 |
 |---|---|---|
 | (a) 受け入れる | 落ちた辺は手動の regen（`regen-themes.yml`）まで baseline_only / citation_heuristic のまま。典型分野で 1 テーマ 0〜1 本 | 追加なし |
 | (b) 裏で埋める | quick の arXiv 取得が枠で打ち切られた（需要 > 10）ときだけ、公開後に枠 40 の upgrade / regen を裏で dispatch する（現行の upgrade 条件とは別に）。2 回目は温かく、quick で取れたページはキャッシュに当たる | 打ち切られた新しい分野ごとに 1 run（arXiv lane 最大 600 s＋生成）。publish guard は不変 |
 
-推奨は決めない（オーナー判断）。(b) を採るなら G1 の実装 PR で同時に入れる。
+推奨は決めない（オーナー判断）。(b) を採るなら G1 の実装 PR で同時に入れる。→ **オーナーは (b) を承認（2026-12-09）。G1 の実装 PR #702 で同時に入れた（§3.10.7）。**
+
+#### 3.10.7 実装（#702、D6★・D6a=b、2026-12-09）
+
+測定（§3.10.1〜§3.10.6）は PR #698 の文書。コード実装は #702（ブランチ `feat/702-g1-new-field-arxiv-budget`）。
+
+- **D6（枠 min(10, 変数)）**: `theme-on-demand.yml` の quick generate の前に「Resolve arXiv HTML fetch budget」ステップ（`id: arxiv_budget`、`if: inputs.expand != true`）を置く。`slugCli.ts` で slug を出し、`data/published/themes/<slug>/lineage.json` が**無ければ** `capped=true`・`max=min(10, 変数)`（変数は `vars.PAPERPILOT_ARXIV_HTML_MAX_FETCHES`、既定 40、非数値は 40 にフォールバック。**オーナーが変数を 10 未満に下げると新規の枠も下がる**、#702 レビュー）、**有れば** `capped=false`・`max=${VAR_MAX_FETCHES:-40}`。quick ステップの `PAPERPILOT_ARXIV_HTML_MAX_FETCHES` はこの `max` を読む。generate の**前**に解決するのは、generate 後は公開ファイルがどちらでも存在し、freeze 段で「新規の capped run」と「公開済みの再依頼」を区別できなくなるため。expand（upgrade）run はこのステップを skip し、自身の env で `vars || 40` のまま。`regen-themes.yml` も `vars || 40` のまま（`--match-published`）。監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）の再ビルドは枠 40 で、成果物のバイトは変わらない。
+- **D6a=(b)（打ち切りシグナルと同一スコープの裏再実行）**: `buildThemeLineage` は build 末尾で `deps.arxivHtml.onStats(stats)` を呼び、CLI（`runThemeCli`）は各試行の stats を集めて `--result-json` に `arxiv_html_truncated`（いずれかの試行で `budgetSkips > 0`）・`arxiv_html_fetches`・`arxiv_html_budget_skips`（試行間の合計、arXiv off なら null）を書く。**シグナルは runner-temp の結果 JSON にだけ置き、公開 `lineage.json` の meta には足さない**（監査は `input_sha256` に縛られるので、meta を足すと監査済み再生のバイトが変わり BLOCKED になるため）。freeze ステップは `EXPAND != true` かつ `ARXIV_CAPPED = true` のときだけ結果 JSON の `arxiv_html_truncated` を読んで `arxiv_rebuild` 出力を出す。`upgrade` job の条件は `needs.release.result == 'success' && (upgrade == 'true' || arxiv_rebuild == 'true')` で、dispatch は 2 つのアームに分かれる（#702 レビュー）: **R2-49 の upgrade 条件（`upgrade == 'true'`）が真のときだけ従来の `expand=true`（depth 2 / 10 seeds / width 12）**、**`arxiv_rebuild == 'true'` かつ `upgrade != 'true'` のときは `expand=false` の同一スコープ再実行**（`gh workflow run theme-on-demand.yml --ref develop -f theme=… -f expand=false -f request_id="arxiv-rebuild-<run id>"`、`GH_TOKEN=${{ github.token }}`、`permissions: actions: write`）。再実行は quick generate（`--match-published`）を通り、**公開直後の `lineage.json` が存在するので budget ステップは `capped=false` → 枠 40** を解決し、公開と同じ深さ・スコープで rebuild する（depth-2 expand ではない）。落ちた HTML 由来の辺は温かいキャッシュの上で枠 40 が埋める。**マーカー**: `request_id=arxiv-rebuild-<元 run id>` は run 名（`theme-on-demand: <theme> / arxiv-rebuild-<id>`）に出て裏再実行を識別できる。既存の `REQUEST_ID_RE`（`^[A-Za-z0-9._:-]{1,128}$`、pages-release 側も同じ）に適合し、Worker の訪問者 request id（`theme-<uuid>`）とは衝突しないので run-status の照合（`pickMatchingRun`）に影響しない。
+- **ループしない・ガード不変・daily cap・watchdog**: 裏再実行は `expand=false` でも、公開ファイルが存在する限り `capped=false` → `arxiv_rebuild=false` で再 dispatch しない（freeze の `EXPAND != true` ゲートもそのまま残る）。再実行側で R2-49 の upgrade 条件（depth 1 かつノード < 30 または辺 < 5）が立てば従来どおり `expand=true` が出る（既存動作）。裏再実行は quick と同じ generate→promote→release を通り、publish guard（`build.ts`）・full validation・#699 の freeze 検査（`status=ok` + `meta.generated_at` が generate 開始より新しい）がそのまま効く。2 回目は温かく（quick で取れたページは `arxiv_html_contexts.json` のキャッシュヒット）、需要 > 40 で打ち切られても `capped=false` なので再 dispatch しない。GITHUB_TOKEN dispatch は workflow_dispatch run を起動する（R2-49 で実証済み。`workflow_run` は発火しないので prod-e2e は `prod-e2e` job が dispatch する）。theme-on-demand に concurrency group は無く（promoter の CAS が並行を捌く）、**両アームとも Worker の依頼ルート（`quota.consume`）を通らない内部 dispatch なので、訪問者の daily/hourly request cap は消費しない**。**watchdog（#702 レビュー）**: Worker watchdog（`apps/api/src/watchdog/checks.ts`）は theme-on-demand.yml だけ `per_page=10` で読み、`display_title` にマーカー（`/ arxiv-rebuild-`）を**含まない**最新 run を「最新の実行」として選ぶ。裏再実行の失敗（exit 4/6・timeout）は訪問者フローの破損として誤検知されない（訪問者 run が失敗していればその run id で従来どおり alert）。他の workflow は `per_page=1` のまま。
+- **テスト**: 契約 `apps/pipeline/test/workflows/r702-g1-new-field-arxiv-budget.test.ts`（budget 解決の構造と実 bash 挙動: 新規 10・公開済み 40・変数尊重・**変数 < 10 は min で追従・非数値はフォールバック**、quick/expand/regen の env、`arxiv_rebuild` と upgrade の OR 条件、**2 アームの dispatch 条件と `expand=false` + request_id マーカー**、ループ無し（公開済みなら capped=false の挙動含む）、#699 凍結検査の維持、**freeze ステップ全体の実 bash 挙動を EXPAND×CAPPED×truncated の 8 組み合わせ + stale generated_at / non-ok 結果の拒否 + upgrade 出力不変で実行**、実 node スクリプトのシグナル挙動）と単体 `apps/pipeline/test/lineage/theme/arxivTruncation702.test.ts`（result JSON のシグナル: off / 非打ち切り / 打ち切り / auto-expand 試行間の集約、実 build の `onStats` 配線と枠 1・2 で `budgetSkips > 0`、枠 40 で 0）。`r2-49-quick-then-upgrade.test.ts` は R2-49 アーム（`upgrade == 'true'` のときだけ `expand=true`）を固定。Worker watchdog は `apps/api/test/watchdog/scheduled.test.ts` がマーカー skip を固定（裏再実行失敗 + 訪問者成功 → 無通知、訪問者失敗 → 訪問者 run id で alert、未マーク失敗 → alert、display_title 無し → skip しない、他 workflow は per_page=1）。ゲート: root biome・`vitest run test/lineage test/workflows test/release`（225 files / 3012 passed + 1 expected fail）・test:system・`pnpm -r typecheck`・apps/api テスト（23 files / 298 passed）緑。
+- **本番で見ること**: 次の新しい分野の quick run の `arxiv html summary: … fetches=N/10 … budget skips M`（M>0 なら打ち切り）と結果 JSON の `arxiv_html_truncated`、公開後の `upgrade` job の**同一スコープ dispatch**（`expand=false`、run 名 `… / arxiv-rebuild-<id>`）、その裏再実行の `fetches=N/40` と強い辺の回復（`strong edges from html`）。公開済み再依頼・regen は `fetches=N/40` のまま。裏再実行が失敗しても watchdog はマーカー skip で鳴らないので、run 名のマーカーで裏再実行を見つけ、その run のログ（exit 4/6・timeout）を直接読む。
 
 ## 4. 設計
 

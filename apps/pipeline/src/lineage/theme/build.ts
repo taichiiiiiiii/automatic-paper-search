@@ -41,6 +41,7 @@ import { FallbackProvider, type LabelledUsage, usageOf } from "../llm/fallback.j
 import { fetchRelated } from "../shared/fetchRelated.js";
 import {
   ArxivHtmlContextSource,
+  type ArxivHtmlStats,
   type FetchTextLike,
   priorityArxivIdsFromLineage,
 } from "./arxivHtmlSource.js";
@@ -451,6 +452,11 @@ export interface BuildThemeLineageDeps {
      * see `ArxivHtmlContextSource.prefetch`). Default off (the CLI turns
      * it on; `PAPERPILOT_ARXIV_HTML_PREFETCH=off` disables it). */
     prefetchSeeds?: boolean;
+    /** #702 (#605 D6a): called once at the end of the build with a snapshot
+     * of the run's arXiv HTML stats. The CLI records `budgetSkips > 0` as
+     * `arxiv_html_truncated` in `--result-json` so theme-on-demand.yml can
+     * dispatch one background budget-40 rebuild. Never touches the lineage. */
+    onStats?: (stats: ArxivHtmlStats) => void;
   } | null;
   /** R2-28: Crossref reference lists for publisher-withheld S2 lists
    * (`crossrefReferences.ts`; needs `s2Citations`). Null/omitted = off. */
@@ -1133,6 +1139,8 @@ export async function buildThemeLineage(
     arxivHtml.flush();
     logger.info?.(arxivHtml.summary());
     logger.info?.(arxivHtml.timeLine());
+    // #702 (#605 D6a): hand the run's counters to the CLI's result JSON.
+    deps.arxivHtml?.onStats?.({ ...arxivHtml.stats });
   }
   if (crossref !== null) {
     crossref.flush();

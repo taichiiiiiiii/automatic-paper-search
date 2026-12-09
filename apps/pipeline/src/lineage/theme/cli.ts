@@ -53,7 +53,12 @@ import { isMain } from "../../shared/cli/isMain.js";
 import { IncompleteBuildError } from "../fetch-state/completeness.js";
 import { LINEAGE_LLM_ENV, type LineageLlmMode, resolveLineageLlm } from "../shared/lineageLlm.js";
 import { buildProvider } from "../shared/providerFactory.js";
-import { ARXIV_HTML_FILENAME, DEFAULT_MAX_FETCHES, type FetchTextLike } from "./arxivHtmlSource.js";
+import {
+  ARXIV_HTML_FILENAME,
+  type ArxivHtmlStats,
+  DEFAULT_MAX_FETCHES,
+  type FetchTextLike,
+} from "./arxivHtmlSource.js";
 import { processArxivPacer } from "./arxivPacer.js";
 import { type BuildThemeLineageDeps, buildThemeLineage, ZeroEdgeBuildError } from "./build.js";
 import {
@@ -267,6 +272,16 @@ export interface ThemeRunResult {
   classified_edges: number | null;
   total_edges: number | null;
   threshold: number | null;
+  /** #702 (#605 D6a): the run's arXiv HTML demand was truncated by the fetch
+   * budget (`budgetSkips > 0` in any build attempt). theme-on-demand.yml
+   * dispatches one background budget-40 rebuild when a capped new-field run
+   * sets this. Lives only here (runner-temp), never in the published lineage,
+   * so audited bytes are untouched. */
+  arxiv_html_truncated: boolean;
+  /** Pages fetched across build attempts (null when arXiv HTML was off). */
+  arxiv_html_fetches: number | null;
+  /** Pair lookups skipped to the budget across attempts (null when off). */
+  arxiv_html_budget_skips: number | null;
   message: string;
 }
 
@@ -679,12 +694,17 @@ export async function runThemeCli(
     return 2;
   }
 
+  // #702 (#605 D6a): each build attempt's arXiv HTML stats (the auto-expand
+  // retry builds a second source). Truncated when ANY attempt's demand was
+  // cut by the budget; the counters are summed for observability.
+  const arxivAttempts: ArxivHtmlStats[] = [];
   const result = (
     exitCode: number,
     status: ThemeRunResult["status"],
     message: string,
     degraded?: DegradedClassificationError,
   ): number => {
+    const arxivOff = arxivAttempts.length === 0;
     writeResult(args.resultJson, {
       schema_version: "theme-run-result-v1",
       theme: args.theme,
@@ -696,6 +716,11 @@ export async function runThemeCli(
       classified_edges: degraded?.rate.classified ?? null,
       total_edges: degraded?.rate.total ?? null,
       threshold: degraded ? degraded.threshold : null,
+      arxiv_html_truncated: arxivAttempts.some((s) => s.budgetSkips > 0),
+      arxiv_html_fetches: arxivOff ? null : arxivAttempts.reduce((a, s) => a + s.fetches, 0),
+      arxiv_html_budget_skips: arxivOff
+        ? null
+        : arxivAttempts.reduce((a, s) => a + s.budgetSkips, 0),
       message: message.slice(0, 500),
     });
     return exitCode;
@@ -707,7 +732,22 @@ export async function runThemeCli(
     return result(EXIT_DEGRADED_CLASSIFICATION, "degraded_classification", exc.message, exc);
   };
 
-  const deps = options.deps ?? defaultDeps();
+  const baseDeps = options.deps ?? defaultDeps();
+  // #702 (#605 D6a): collect each attempt's arXiv stats without mutating the
+  // caller's deps; preserve any onStats the caller already set.
+  const deps: BuildThemeLineageDeps =
+    baseDeps.arxivHtml == null
+      ? baseDeps
+      : {
+          ...baseDeps,
+          arxivHtml: {
+            ...baseDeps.arxivHtml,
+            onStats: (s) => {
+              arxivAttempts.push({ ...s });
+              baseDeps.arxivHtml?.onStats?.(s);
+            },
+          },
+        };
   const build = options.buildFn ?? buildThemeLineage;
 
   // R2-37: what is published for this theme now, and the guard that keeps
@@ -956,6 +996,9 @@ export function guardDrainedEventLoop(
       classified_edges: null,
       total_edges: null,
       threshold: null,
+      arxiv_html_truncated: false,
+      arxiv_html_fetches: null,
+      arxiv_html_budget_skips: null,
       message: message.slice(0, 500),
     });
   };
