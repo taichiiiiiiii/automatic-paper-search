@@ -17,6 +17,22 @@ follows [Semantic Versioning](https://semver.org/) and the
 - `regen-themes.yml` は exit 0 のテーマでも結果 JSON が `ok` のときだけ「regenerated」と数える（結果が無い・ok でなければ失敗扱い）。CLI の `guardDrainedEventLoop` がループ枯渇・rejection 時に `status=error` の結果 JSON を書くようになり、`regenPendingCli` が drained run を記録できる（従来はファイルが無く記録されなかった）。rejection パスは `exc.stack` を stderr に出す。
 - S2 先読みの sleep ref に 2x429 プローブテストを追加（#688 の「常に unref」ミュータントを殺す）。歩く側がすでに待っている（urgent）ジョブが 2 回目の 429 バックオフに入るとき、その sleep は unref されてはならない（後から `.ref()` で救済されない）。契約テストは `apps/pipeline/test/workflows/r697-generate-result-check.test.ts`。
 
+### Docs — G1（初回の arXiv HTML 取得枠）の質をオフラインで測定（#605、#570、D6）
+
+- 設計 54 に §3.10 を足した。ネットワークを使わず、キャッシュ（`arxiv_html_contexts.json`・`s2_references.json`）と公開中 15 テーマの `lineage.json`・強い辺の正解集（118 本）だけで、初回 quick の arXiv HTML 取得枠を 0/5/8/10/17/40 ページに振った時の質の損失を測った。コードの挙動は変えない（実装は D6 の判断後、別 PR）。
+- arXiv HTML に依存する公開強い辺は 15 テーマで 25 本（extends 16・contrasts 9）。うち 17 本が `citation.function` つき（NeRF 15・prompt-tuning 1・state-space-models 1）。NeRF が 15 本を占め、他の 14 テーマは合計 10 本。冷えた初回の需要（S2 に使える引用文が無いペアの引用元ページ）を BFS 順で再生し、枠ぶんの先頭だけ取得して残りを S2 のみの結果に落とした。
+- 枠 10 で失う強い辺は 25 本中 16 本（残る 9）。内訳は NeRF 12 本（6 本は枠 40 の冷えた初回でも失い、6 本が枠 10 で増える）＋他の 4 テーマ（CoT・LoRA・RAG・SSM の contrasts 各 1 本）。**典型分野（非 NeRF 14 テーマ）の損失は 4 本だけ**。落ちた辺は baseline_only / citation_heuristic に下がるだけでノードは消えず、影響ノード 21・失う `citation.function` 13（NeRF 12・SSM 1）。arXiv lane は ≤ 150 s（2.5 分）で 5 分目標の半分、40 比で 1 run 最大 450 s 短縮。
+- 強い辺の正解集 118 本中 112 本が公開辺と一致し、そのラベルは correct 81・wrong 14・rule_based 9・unclear 8。正解 81 本のうち 12 本（14.8%）が arXiv HTML 由来（残り 69 本は S2。HTML 由来 12 本には会議 lineage の neurips-2025 の 1 本を含む）。G1 に効くテーマだけでは正解 47 本中 11 本（23.4%）。arXiv HTML は検証済み正しい強い辺の少数の根拠源。
+- **★ 推奨: 取得枠 10 ページ（`PAPERPILOT_ARXIV_HTML_MAX_FETCHES=10`）は、その slug の公開 lineage が無い（本当に新しい分野の）初回だけ。公開済みテーマの再依頼（quick ステップの `--match-published`）・regen・監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）は 40 のまま。** 監査は `input_sha256` に縛られ、強い辺が変わるとバイトが変わり publish guard が拒否するため。8 ページ（§3.2 の当初案 17→8）でも典型分野の損失は同じ 4 本で、NeRF が 1 本多く落ち 30 s/run 多く縮む。
+- 落ちた辺は自動では戻らない: upgrade run が出るのは quick の結果が depth 1 かつ（ノード < 30 または 辺 < 5）のときだけ（公開中 15 テーマ中 12 テーマはノード 30 以上）、`regen-themes.yml` に定期実行は無く、#527 の予約は前回の強い辺を支えたページしか守らない。多くの新しい分野では手動の regen まで残る。受け入れるか、quick の arXiv 取得が枠で打ち切られたときだけ裏で枠 40 の upgrade / regen を出すかを D6a としてオーナー判断に残した。
+
+### Changed — 新しい分野の初回生成は arXiv HTML 取得枠 10、打ち切られたら公開後に枠 40 の裏 rebuild（#702、#605 D6★・D6a=b、オーナー承認 2026-12-09）
+
+- §3.10 のオフライン実測を持って D6（★）と D6a（b）を実装した。**本当に新しい分野（その slug の公開 lineage `data/published/themes/<slug>/lineage.json` が無い）の初回 quick generate だけ** arXiv HTML 取得枠を 10 ページにする（arXiv lane ≤ 150 s）。`theme-on-demand.yml` の quick generate の前に「Resolve arXiv HTML fetch budget」ステップを置き、slugCli で slug を出して公開 lineage の有無で `PAPERPILOT_ARXIV_HTML_MAX_FETCHES` を 10（新規）か `vars || 40`（公開済み）かに決める。公開済みテーマの再依頼（`--match-published`、監査済み 4 テーマ flash-attention / graph-neural-network / mixture-of-experts / vision-transformer を含む）・expand（upgrade）run・`regen-themes.yml` は **40 のまま**。監査済み成果物のバイトは変えない。
+- D6a=(b): その capped run の arXiv 需要が枠で打ち切られた（`budgetSkips > 0`）ことを、CLI が `--result-json` に `arxiv_html_truncated`（+ `arxiv_html_fetches` / `arxiv_html_budget_skips`）として出す。シグナルは runner-temp の結果 JSON にだけ置き、公開 `lineage.json` には一切足さない（監査バイト不変）。freeze ステップが capped かつ quick のときだけシグナルを読んで `arxiv_rebuild` 出力を出し、公開（release）成功後に既存の R2-49 upgrade 経路で `expand=true`（枠 40）の裏 rebuild を 1 回 dispatch する。2 回目は温かく（quick で取れたページはキャッシュヒット）、publish guard / full validation / #699 の freeze 検査（status ok + fresh generated_at）はそのまま両 run に効く。
+- **ループしない**: dispatch された run は `expand=true` なので budget ステップは skip、`upgrade` も `arxiv_rebuild` も false（再 dispatch しない）。GITHUB_TOKEN dispatch の制約・concurrency・daily request cap の扱いは R2-49 upgrade 経路を継承（theme-on-demand に concurrency group は無く、promoter の CAS が並行を捌く。Worker の daily cap は訪問者依頼に係るもので、裏 rebuild は R2-49 と同じ内部 dispatch）。
+- テスト: 契約 `apps/pipeline/test/workflows/r702-g1-new-field-arxiv-budget.test.ts`（budget 解決・quick/expand/regen の枠・arxiv_rebuild・upgrade の OR 条件・ループ無し・#699 凍結検査の維持、実 bash/node スクリプトの挙動）と単体 `apps/pipeline/test/lineage/theme/arxivTruncation702.test.ts`（result JSON のシグナル: off / 非打ち切り / 打ち切り / auto-expand 試行間の集約、実 build の `onStats` 配線と枠 1 で `budgetSkips > 0`）。`r2-49-quick-then-upgrade.test.ts` の upgrade 条件を OR に更新。
+
 ### Fixed — 「利用」の規則（`uses_resource`）の辺の説明文から利用の断定を外す（#684）
 
 - 精度が低い（R2-78b、0.67〜0.68）`uses_resource` の辺の説明文を「「B」は「A」のデータ・コード等を利用している」から「「B」(年) は 「A」(年) を引用している（利用かは未確認）」に変えた。関係・confidence・強い関係の判定は変わらない。公開データは作り直さず、次にテーマ・学会の家系図を作る・作り直すときから新しい文になる。
