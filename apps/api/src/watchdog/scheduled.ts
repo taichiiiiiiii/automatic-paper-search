@@ -31,6 +31,7 @@ import {
   githubHeaders,
   type Problem,
   patExpiryProblems,
+  WATCHDOG_WORKFLOWS,
 } from "./checks.js";
 
 export const ALERT_WORKFLOW_FILE = "alert.yml";
@@ -195,7 +196,9 @@ export async function runScheduled(
     checkHealth(env),
     checkQuotaDurableObject(env),
     checkPublishedThemes(deps.fetch, site, state.published_themes),
-    checkWorkflows(deps.fetch, env),
+    // #704: the follow-up failure window (last 24 h) is measured against
+    // the same clock as the rest of the scheduled run.
+    checkWorkflows(deps.fetch, env, WATCHDOG_WORKFLOWS, now),
     checkRegenPending(deps.fetch, env),
   ]);
   const problems: Problem[] = [

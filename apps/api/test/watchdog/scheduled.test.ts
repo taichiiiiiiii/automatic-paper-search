@@ -88,10 +88,31 @@ interface Scenario {
   themes?: number;
   runs?: Record<
     string,
-    | { status: string; conclusion: string | null; id: number; display_title?: string }
-    | Array<{ status: string; conclusion: string | null; id: number; display_title?: string }>
+    | {
+        status: string;
+        conclusion: string | null;
+        id: number;
+        display_title?: string;
+        updated_at?: string;
+        run_started_at?: string;
+      }
+    | Array<{
+        status: string;
+        conclusion: string | null;
+        id: number;
+        display_title?: string;
+        updated_at?: string;
+        run_started_at?: string;
+      }>
     | 404
   >;
+  /** #704: run id → jobs of that run (or an HTTP status to force a failure). */
+  jobs?: Record<
+    string,
+    Array<{ name: string; conclusion: string | null; check_run_url?: string }> | number
+  >;
+  /** #704: check-run id → annotations (or an HTTP status to force a failure). */
+  annotations?: Record<string, Array<{ message: string }> | number>;
   ghStatus?: number;
   expiration?: string | null;
   pending?: unknown;
@@ -116,6 +137,20 @@ function mockFetch(s: Scenario = {}) {
       const exp = s.expiration === undefined ? "2027-01-07 00:00:00 UTC" : s.expiration;
       if (exp) headers["github-authentication-token-expiration"] = exp;
       if (s.ghStatus) return new Response("{}", { status: s.ghStatus, headers });
+      // #704: the follow-up failure report reads a failed marked run's jobs
+      // and their check-run annotations (the exit-6 refusal signature).
+      const jobsM = url.match(/\/actions\/runs\/(\d+)\/jobs/);
+      if (jobsM) {
+        const j = s.jobs?.[jobsM[1]!];
+        if (typeof j === "number") return new Response("{}", { status: j, headers });
+        return new Response(JSON.stringify({ jobs: j ?? [] }), { status: 200, headers });
+      }
+      const annM = url.match(/\/check-runs\/(\d+)\/annotations/);
+      if (annM) {
+        const a = s.annotations?.[annM[1]!];
+        if (typeof a === "number") return new Response("{}", { status: a, headers });
+        return new Response(JSON.stringify(a ?? []), { status: 200, headers });
+      }
       const wf = url.match(/workflows\/([^/]+)\/runs/)?.[1] ?? "";
       const run = s.runs?.[wf];
       if (run === 404) return new Response("{}", { status: 404, headers });
@@ -334,6 +369,210 @@ describe("checkWorkflows", () => {
   });
 });
 
+// #704: follow-up runs (arxiv-rebuild / expand) are skipped in the
+// latest-visitor-run selection, and a marked run that FAILED in the last
+// 24 h for a cause other than the expected publish-guard refusal (exit 6)
+// is reported as a separate low-priority, non-paging problem. The exit
+// code is not in the runs API: the refusal is detected through the
+// generate job's check-run annotations (the CLI's `::error::` line).
+describe("#704: follow-up selection and separate failure report", () => {
+  const env = makeEnv();
+  const NOW = new Date(TUESDAY);
+  const RECENT = "2026-10-12T23:00:00Z"; // 1.5 h before NOW
+  const OLD = "2026-10-11T00:00:00Z"; // > 24 h before NOW
+  const visitorOk = {
+    id: 800,
+    status: "completed",
+    conclusion: "success",
+    display_title: "theme-on-demand: Some Field / theme-00000000-0000-4000-8000-000000000000",
+  };
+  const marked = (id: number, marker: string, conclusion: string, updatedAt: string) => ({
+    id,
+    status: "completed",
+    conclusion,
+    display_title: `theme-on-demand: Some Field / ${marker}-${id - 100}`,
+    updated_at: updatedAt,
+  });
+  const generateJob = (conclusion: string, checkRunId = 555) => ({
+    name: "generate",
+    conclusion,
+    check_run_url: `https://api.github.com/repos/o/r/check-runs/${checkRunId}`,
+  });
+  const REFUSAL =
+    'theme "Some Field": refusing to replace the published unaudited theme with a build the publication gate would block (theme_min_lineage_edges)';
+  const EXIT4 = [{ message: "Process completed with exit code 4." }];
+
+  it("skips a marked expand follow-up when picking the latest theme-on-demand run", async () => {
+    const { fn, calls } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "expand", "failure", OLD), visitorOk] },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems).toEqual([]);
+    expect(calls[0]!.url).toContain("per_page=10");
+  });
+
+  it("reports an arxiv-rebuild follow-up failed in the last 24h as a separate low-priority problem", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "arxiv-rebuild", "failure", RECENT), visitorOk] },
+      jobs: { "900": [generateJob("failure")] },
+      annotations: { "555": EXIT4 },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    const msg = r.problems[0]!.message;
+    expect(msg).toContain("低優先");
+    expect(msg).toContain("追従");
+    expect(msg).toContain("https://github.com/o/r/actions/runs/900");
+    expect(msg).toContain("failure");
+    expect(msg).toContain("generate");
+    // Not the visitor-flow alert wording.
+    expect(msg).not.toContain("最新の実行");
+  });
+
+  it("reports an expand-marked follow-up failure the same way", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "expand", "failure", RECENT), visitorOk] },
+      jobs: { "900": [generateJob("failure")] },
+      annotations: { "555": EXIT4 },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    expect(r.problems[0]!.message).toContain("低優先");
+  });
+
+  it("does not report the expected publish-guard refusal (exit 6), but still reports other failures in the window", async () => {
+    const { fn } = mockFetch({
+      runs: {
+        "theme-on-demand.yml": [
+          marked(901, "arxiv-rebuild", "failure", RECENT),
+          marked(900, "expand", "failure", RECENT),
+          visitorOk,
+        ],
+      },
+      jobs: { "901": [generateJob("failure", 556)], "900": [generateJob("failure", 555)] },
+      annotations: { "556": [{ message: REFUSAL }], "555": EXIT4 },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+  });
+
+  it("does not report a follow-up failure older than 24h (and reads no jobs for it)", async () => {
+    const { fn, calls } = mockFetch({
+      runs: {
+        "theme-on-demand.yml": [
+          marked(901, "arxiv-rebuild", "failure", OLD),
+          marked(900, "arxiv-rebuild", "failure", RECENT),
+          visitorOk,
+        ],
+      },
+      jobs: { "900": [generateJob("failure")] },
+      annotations: { "555": EXIT4 },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    expect(calls.some((c) => c.url.includes("/runs/901/jobs"))).toBe(false);
+  });
+
+  it("reports the failure with an unknown cause when the jobs cannot be read", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "arxiv-rebuild", "failure", RECENT), visitorOk] },
+      jobs: { "900": 500 },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    expect(r.problems[0]!.message).toContain("原因未確認");
+  });
+
+  it("reports the failure with an unknown cause when the annotations cannot be read", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "arxiv-rebuild", "failure", RECENT), visitorOk] },
+      jobs: { "900": [generateJob("failure")] },
+      annotations: { "555": 500 },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    expect(r.problems[0]!.message).toContain("原因未確認");
+  });
+
+  it("reports a failed non-generate job (post-publish full validation) — not an exit-6 refusal", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "arxiv-rebuild", "failure", RECENT), visitorOk] },
+      jobs: {
+        "900": [
+          { name: "generate", conclusion: "success" },
+          {
+            name: "post-publish-alert",
+            conclusion: "failure",
+            check_run_url: "https://api.github.com/repos/o/r/check-runs/557",
+          },
+        ],
+      },
+      annotations: { "557": [{ message: "公開後の全検査が失敗" }] },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    expect(r.problems[0]!.message).toContain("post-publish-alert");
+  });
+
+  it("reports when an expected refusal is accompanied by another failed job", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "arxiv-rebuild", "failure", RECENT), visitorOk] },
+      jobs: {
+        "900": [
+          generateJob("failure", 555),
+          {
+            name: "promote",
+            conclusion: "failure",
+            check_run_url: "https://api.github.com/repos/o/r/check-runs/558",
+          },
+        ],
+      },
+      annotations: {
+        "555": [{ message: REFUSAL }],
+        "558": [{ message: "Process completed with exit code 1." }],
+      },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+  });
+
+  it("a cancelled/timed-out follow-up is reported (not an exit-6 refusal)", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "expand", "cancelled", RECENT), visitorOk] },
+      jobs: { "900": [generateJob("cancelled")] },
+      annotations: { "555": [] },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    expect(r.problems[0]!.message).toContain("cancelled");
+  });
+
+  it("all 10 listed runs marked: no visitor-run alert; a recent failure is still reported separately", async () => {
+    const runs = Array.from({ length: 10 }, (_, i) =>
+      marked(910 - i, i % 2 ? "expand" : "arxiv-rebuild", i === 0 ? "failure" : "success", RECENT),
+    );
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": runs },
+      jobs: { "910": [generateJob("failure", 560)] },
+      annotations: { "560": EXIT4 },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    // The window cannot see past 10 marked runs: the visitor flow stays
+    // silent (pinned), but the failed follow-up is reported separately.
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:910"]);
+    expect(r.problems.some((p) => p.key.startsWith("workflow:"))).toBe(false);
+  });
+
+  it("all 10 listed runs marked and successful: fully silent", async () => {
+    const runs = Array.from({ length: 10 }, (_, i) =>
+      marked(910 - i, i % 2 ? "expand" : "arxiv-rebuild", "success", RECENT),
+    );
+    const { fn } = mockFetch({ runs: { "theme-on-demand.yml": runs } });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems).toEqual([]);
+  });
+});
+
 describe("decideAlert", () => {
   const p = [{ key: "a", message: "A" }];
   const now = new Date(TUESDAY);
@@ -500,5 +739,106 @@ describe("runScheduled", () => {
     });
     expect(result.problems.length).toBeGreaterThan(0);
     expect(result.alertDispatched).toBe(false);
+  });
+
+  // #704: a failed follow-up run is a low-priority problem in the same
+  // alert machinery (dedupe + 7-day reminder + resolved), limited to the
+  // 24 h window: once the failure ages out, the problem set heals.
+  it("#704: a follow-up failure alerts once (low priority), stays silent while unchanged, and resolves when it ages out", async () => {
+    const kv = memKv();
+    const s: Scenario = {
+      runs: {
+        "theme-on-demand.yml": [
+          {
+            id: 900,
+            status: "completed",
+            conclusion: "failure",
+            display_title: "theme-on-demand: Some Field / arxiv-rebuild-800",
+            updated_at: "2026-10-12T23:00:00Z",
+          },
+          {
+            id: 800,
+            status: "completed",
+            conclusion: "success",
+            display_title:
+              "theme-on-demand: Some Field / theme-00000000-0000-4000-8000-000000000000",
+          },
+        ],
+      },
+      jobs: {
+        "900": [
+          {
+            name: "generate",
+            conclusion: "failure",
+            check_run_url: "https://api.github.com/repos/o/r/check-runs/555",
+          },
+        ],
+      },
+      annotations: { "555": [{ message: "Process completed with exit code 4." }] },
+    };
+    const first = await run(s, { kv });
+    expect(first.result.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    const d = dispatches(first.calls);
+    expect(d).toHaveLength(1);
+    expect(d[0]!.workflow).toBe(ALERT_WORKFLOW_FILE);
+    expect(d[0]!.body.inputs.status).toBe("problem");
+    expect(d[0]!.body.inputs.summary).toContain("低優先");
+
+    // 20 h later: still within the 24 h window, same problem set → silent.
+    const second = await run(s, { kv, at: TUESDAY + 20 * 3_600_000 });
+    expect(dispatches(second.calls)).toEqual([]);
+
+    // 26 h later: aged out of the window → the problem set heals.
+    const third = await run(s, { kv, at: TUESDAY + 26 * 3_600_000 });
+    const r = dispatches(third.calls);
+    expect(r).toHaveLength(1);
+    expect(r[0]!.body.inputs.status).toBe("resolved");
+  });
+
+  it("#704: a persisting follow-up problem re-notifies after 7 days like any other problem", async () => {
+    const kv = memKv();
+    const mk = (updatedAt: string): Scenario => ({
+      runs: {
+        "theme-on-demand.yml": [
+          {
+            id: 900,
+            status: "completed",
+            conclusion: "failure",
+            display_title: "theme-on-demand: Some Field / expand-800",
+            updated_at: updatedAt,
+          },
+          {
+            id: 800,
+            status: "completed",
+            conclusion: "success",
+            display_title:
+              "theme-on-demand: Some Field / theme-00000000-0000-4000-8000-000000000000",
+          },
+        ],
+      },
+      jobs: {
+        "900": [
+          {
+            name: "generate",
+            conclusion: "failure",
+            check_run_url: "https://api.github.com/repos/o/r/check-runs/555",
+          },
+        ],
+      },
+      annotations: { "555": [{ message: "Process completed with exit code 4." }] },
+    });
+    const first = await run(mk("2026-10-12T23:00:00Z"), { kv });
+    expect(dispatches(first.calls)).toHaveLength(1);
+    expect(dispatches(first.calls)[0]!.body.inputs.summary).toContain("低優先");
+    // A week later the same problem key is still open (the scenario keeps
+    // the failure inside the window): the shared reminder logic re-notifies.
+    const weekLater = TUESDAY + REMINDER_INTERVAL_MS;
+    const second = await run(mk(new Date(weekLater - 3_600_000).toISOString()), {
+      kv,
+      at: weekLater,
+    });
+    const d = dispatches(second.calls);
+    expect(d).toHaveLength(1);
+    expect(d[0]!.body.inputs.summary).toContain("7 日ごとの再通知");
   });
 });
