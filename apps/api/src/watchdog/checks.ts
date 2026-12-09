@@ -29,6 +29,8 @@ export const LEGACY_SITE_URL = "https://taichiiiiiiii.github.io/automatic-paper-
 /**
  * Workflows whose latest develop run must not have failed. `alert.yml` is
  * deliberately absent (a failing alert run must not trigger another alert).
+ * For theme-on-demand.yml, marked arxiv-rebuild follow-up runs (#702) are
+ * skipped in the latest-run selection (see isArxivRebuildFollowUp below).
  */
 export const WATCHDOG_WORKFLOWS: readonly string[] = [
   "pages.yml",
@@ -252,6 +254,21 @@ interface WorkflowRun {
   conclusion?: string | null;
   html_url?: string;
   created_at?: string;
+  display_title?: string;
+}
+
+/**
+ * #702 (D6a): theme-on-demand's truncated-capped-run follow-up is dispatched
+ * with request_id `arxiv-rebuild-<run id>`, which the run name carries as
+ * `theme-on-demand: <theme> / arxiv-rebuild-<run id>`. Such a run is an
+ * internal background rebuild, not a visitor request: its failure (exit 4/6,
+ * timeout) must not be read as the visitor flow being broken. The Worker's
+ * visitor request ids are `theme-<uuid>`, so the marker never collides.
+ */
+export const ARXIV_REBUILD_MARKER = "/ arxiv-rebuild-";
+
+export function isArxivRebuildFollowUp(run: { display_title?: string }): boolean {
+  return typeof run.display_title === "string" && run.display_title.includes(ARXIV_REBUILD_MARKER);
 }
 
 export interface GithubCheck {
@@ -269,9 +286,13 @@ export async function checkWorkflows(
   let patExpiresAt: Date | null = null;
   let authProblem = false;
   for (const wf of workflows) {
+    // #702: theme-on-demand needs a window wider than 1 so the latest-run
+    // selection can look past marked arxiv-rebuild follow-up runs; every
+    // other workflow keeps reading only the latest run.
+    const perPage = wf === "theme-on-demand.yml" ? 10 : 1;
     const url =
       `https://api.github.com/repos/${env.GH_OWNER}/${env.GH_REPO}/actions/workflows/${wf}/runs` +
-      `?branch=${encodeURIComponent(env.GH_REF)}&per_page=1&exclude_pull_requests=true`;
+      `?branch=${encodeURIComponent(env.GH_REF)}&per_page=${perPage}&exclude_pull_requests=true`;
     let resp: Response;
     try {
       resp = await fetchImpl(url, {
@@ -313,7 +334,9 @@ export async function checkWorkflows(
     let run: WorkflowRun | undefined;
     try {
       const body = (await resp.json()) as { workflow_runs?: WorkflowRun[] };
-      run = body.workflow_runs?.[0];
+      // #702: skip marked arxiv-rebuild follow-up runs — the "latest run"
+      // whose health reflects the visitor flow is the latest UNMARKED one.
+      run = body.workflow_runs?.find((r) => !isArxivRebuildFollowUp(r));
     } catch (error) {
       problems.push({
         key: `github:${wf}:parse`,
