@@ -281,6 +281,30 @@ describe("regen-pending state", () => {
     expect(retryThemes(s)).toEqual([]);
   });
 
+  it("#697: a drained run's status=error result is recorded, not a missing file", () => {
+    // The CLI guard writes status=error when the event loop drains mid-build;
+    // before #697 it wrote nothing, so regenPendingCli never saw the theme at
+    // all. Now the result is folded into the pending state (reason updated).
+    let s = recordResults(
+      emptyPending(),
+      [{ theme: "GNN", status: "degraded_classification", daily_limit_hit: true }],
+      AT1,
+    );
+    s = recordResults(
+      s,
+      [
+        {
+          theme: "GNN",
+          status: "error",
+          message: "the event loop drained with the build unfinished",
+        },
+      ],
+      AT2,
+    );
+    expect(s.themes[0]).toMatchObject({ theme: "GNN", reason: "error", last_attempt_at: AT2 });
+    expect(s.themes[0]?.message).toContain("event loop drained");
+  });
+
   it("serialization is deterministic and a foreign file reads as empty", () => {
     const dir = tmp();
     const file = join(dir, "p.json");

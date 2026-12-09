@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 家系図のカードと線を、枠の幅と最初の拡大率が決まってから 1 回だけ描く（#521）
+
+- これまでは窓の幅から推した仮の幅で全カードを並べ、測った枠の幅で同じ長いタスクの中に並べ直していた。枠（svg の大きさ・年の帯）は最初の commit で描き、カードと線は幅と拡大率が決まってから `startTransition` で描く（`LineageTree.tsx`）。枠が測れないときは仮の幅で描く。`?q=` と `?node=` のスクロールはカードが出てからで、`?node=` が最後になる順は変えない。
+- 11/19 のローカル測定（CPU 4 倍）: NeRF 1280px 読み込みの最大の長いタスク 264→138 ms、NeRF 412px の合計 325→226 ms。`r521-perf-initial-mount.test.tsx`（カードの挿入は各 1 回・挿入後の移動 0、スクロールの順、幅 0 のとき）は修正前の LineageTree で失敗する。
+
 ### Changed — 版番号の正規表現を、題名の最初の語が要旨に無いときは作らない（#521）
 
 - `abstractContradictsTitle` は題名ごとに Unicode 正規表現を作っており、テーマのページの読み込みで目立っていた。ASCII の最初の語が小文字化した要旨に含まれなければ正規表現は一致し得ないので作らない（非 ASCII の語は従来どおり正規表現）。判定は変わらない: 公開中の系譜 26 本の 2,801 組と、題名に版番号を付けた合成 3,705 組（真 1,102 件）で旧実装と一致。11/21 のローカル測定（NeRF 412px、CPU 4 倍、10 回ずつ）で読み込みの長いタスクの合計の中央値 245.5→222.5 ms。
@@ -18,6 +23,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 強い辺の正解集 118 本中 112 本が公開辺と一致し、そのラベルは correct 81・wrong 14・rule_based 9・unclear 8。正解 81 本のうち 12 本（14.8%）が arXiv HTML 由来（残り 69 本は S2。HTML 由来 12 本には会議 lineage の neurips-2025 の 1 本を含む）。G1 に効くテーマだけでは正解 47 本中 11 本（23.4%）。arXiv HTML は検証済み正しい強い辺の少数の根拠源。
 - **★ 推奨: 取得枠 10 ページ（`PAPERPILOT_ARXIV_HTML_MAX_FETCHES=10`）は、その slug の公開 lineage が無い（本当に新しい分野の）初回だけ。公開済みテーマの再依頼（quick ステップの `--match-published`）・regen・監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）は 40 のまま。** 監査は `input_sha256` に縛られ、強い辺が変わるとバイトが変わり publish guard が拒否するため。8 ページ（§3.2 の当初案 17→8）でも典型分野の損失は同じ 4 本で、NeRF が 1 本多く落ち 30 s/run 多く縮む。
 - 落ちた辺は自動では戻らない: upgrade run が出るのは quick の結果が depth 1 かつ（ノード < 30 または 辺 < 5）のときだけ（公開中 15 テーマ中 12 テーマはノード 30 以上）、`regen-themes.yml` に定期実行は無く、#527 の予約は前回の強い辺を支えたページしか守らない。多くの新しい分野では手動の regen まで残る。受け入れるか、quick の arXiv 取得が枠で打ち切られたときだけ裏で枠 40 の upgrade / regen を出すかを D6a としてオーナー判断に残した。
+
+### Fixed — 依頼生成: CLI が新しい lineage.json を書いていなくても緑になる問題を、結果 JSON と generated_at の検証で防ぐ（#697、#687/#688 の follow-up）
+
+- run 47642802294（Semantic Segmentation）は `generate` が緑なのに `lineage.json` が書かれず、古い公開ファイルが候補として打包・公開された。#688 で CLI がイベントループ枯渇時に exit 2 で失敗するガードを入れたが、ワークフローの「Freeze candidate metadata」は `test -f lineage.json` しか見ておらず、`PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED=1` が unchanged な古いファイルも打包するため、なお「CLI が本当に新しいファイルを書いたか」の確認が要った。
+- `theme-on-demand.yml` の quick / expanded 両 generate ステップに `--result-json` を渡し、各ステップの開始時刻（epoch ms）を記録。凍結前に結果 JSON が `status=ok`（`exit_code=0`）かつ `meta.generated_at` が generate 開始より新しいことを要求し、満たねば `::error::` で失敗して古い lineage を打包しない。グラフ内容が公開ファイルと同一の正当な再依頼でも `generated_at` は新しく刻まれるため成功する（バイト比較はしない）。data-only ファストパス（#603）はそのまま。
+- `regen-themes.yml` は exit 0 のテーマでも結果 JSON が `ok` のときだけ「regenerated」と数える（結果が無い・ok でなければ失敗扱い）。CLI の `guardDrainedEventLoop` がループ枯渇・rejection 時に `status=error` の結果 JSON を書くようになり、`regenPendingCli` が drained run を記録できる（従来はファイルが無く記録されなかった）。rejection パスは `exc.stack` を stderr に出す。
+- S2 先読みの sleep ref に 2x429 プローブテストを追加（#688 の「常に unref」ミュータントを殺す）。歩く側がすでに待っている（urgent）ジョブが 2 回目の 429 バックオフに入るとき、その sleep は unref されてはならない（後から `.ref()` で救済されない）。契約テストは `apps/pipeline/test/workflows/r697-generate-result-check.test.ts`。
 
 ### Fixed — 「利用」の規則（`uses_resource`）の辺の説明文から利用の断定を外す（#684）
 
