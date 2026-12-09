@@ -664,7 +664,8 @@ jobs:
   # picking the latest visitor run, so a follow-up failure is not misread
   # as a broken visitor flow; #704: a follow-up that failed in the last
   # 24 h for a cause other than the expected publish-guard refusal (exit
-  # 6) is reported separately as a low-priority, non-paging problem.
+  # 6) is reported separately as a low-priority problem in the same
+  # watchdog issue/email channel, marked 低優先.
   upgrade:
     needs: [generate, release]
     if: needs.release.result == 'success' && (needs.generate.outputs.upgrade == 'true' || needs.generate.outputs.arxiv_rebuild == 'true')

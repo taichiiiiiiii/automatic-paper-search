@@ -33,7 +33,8 @@ export const LEGACY_SITE_URL = "https://taichiiiiiiii.github.io/automatic-paper-
  * expand #704) are skipped in the latest-run selection (see isFollowUpRun
  * below); a marked run that failed in the last 24 h for a cause other than
  * the expected publish-guard refusal (exit 6) is reported separately as a
- * low-priority, non-paging problem (#704).
+ * low-priority problem in the same watchdog issue/email channel, marked
+ * 低優先 (#704).
  */
 export const WATCHDOG_WORKFLOWS: readonly string[] = [
   "pages.yml",
@@ -305,6 +306,28 @@ export const FOLLOWUP_FAILURE_WINDOW_MS = 24 * 3_600_000;
  */
 export const PUBLISH_GUARD_REFUSAL_SIGNATURE = "refusing to replace the";
 
+/**
+ * #705: second signal for the same expected refusal. Exit 6 is exclusively
+ * EXIT_REGRESSION_REFUSED (publishGuard.ts) in the theme CLI, so the
+ * runner's own "Process completed with exit code 6." annotation also marks
+ * the expected refusal. Either signal suffices: the CLI signature is
+ * primary, the runner annotation is accepted when the signature is absent
+ * (e.g. truncated or missing ::error:: annotations). Both are pinned by
+ * apps/pipeline/test/workflows/r704-followup-failure-report.test.ts.
+ */
+export const RUNNER_EXIT6_ANNOTATION = "Process completed with exit code 6.";
+
+/**
+ * #705 (defence in depth): the dispatch PAT is only ever sent to the
+ * configured repo's check-runs API. `check_run_url` comes from the GitHub
+ * response; a URL pointing anywhere else (another owner/repo, another
+ * host, plain http) is treated as unreadable — never fetched — and the
+ * follow-up failure is reported with an unknown cause.
+ */
+export function isRepoCheckRunUrl(url: string, env: Pick<Env, "GH_OWNER" | "GH_REPO">): boolean {
+  return url.startsWith(`https://api.github.com/repos/${env.GH_OWNER}/${env.GH_REPO}/check-runs/`);
+}
+
 export interface GithubCheck {
   problems: Problem[];
   /** From the first authenticated response that carried the header. */
@@ -394,10 +417,13 @@ export async function checkWorkflows(
       }
     }
     // #704: marked follow-up runs that ended failed in the last 24 h are a
-    // SEPARATE low-priority, non-paging problem (the visitor alert above is
-    // unchanged). The expected publish-guard refusal (exit 6) is excluded
-    // via the generate job's annotations; other causes (exit 4/5, timeout,
-    // a failed promote/release/post-publish job) are reported.
+    // SEPARATE low-priority problem (the visitor alert above is unchanged),
+    // delivered through the same watchdog issue/email channel, marked
+    // 低優先. The expected publish-guard refusal (exit 6) is excluded via
+    // the generate job's annotations; other causes (exit 4/5, timeout, a
+    // failed promote/release/post-publish job) are reported. #705: these
+    // problems do not drive the resolved/fingerprint decision — they are
+    // notified once and age out silently (scheduled.ts).
     if (wf === "theme-on-demand.yml") {
       for (const r of runs) {
         if (!isFollowUpRun(r) || r.status !== "completed") continue;
@@ -430,9 +456,13 @@ interface WorkflowJob {
  * code); otherwise a low-priority problem. When jobs/annotations cannot be
  * read the cause stays unknown and the failure is reported anyway
  * (documented approximation: a read error never silences a follow-up
- * failure). The problem joins the normal alert machinery (dedupe fingerprint
- * + 7-day reminder + resolved), so it is non-paging by construction: one
- * watchdog issue comment, explicitly marked low priority.
+ * failure).
+ *
+ * #705: the problem is delivered through the SAME watchdog issue/email
+ * channel as every other problem, explicitly marked 低優先 — but it is
+ * excluded from the resolved / fingerprint-change decision (scheduled.ts):
+ * notified once, silent while unchanged, dropped silently when it ages out
+ * of the 24 h window. No 7-day reminder (low priority, time-boxed).
  */
 async function followUpFailureProblem(
   fetchImpl: FetchLike,
@@ -470,22 +500,44 @@ async function followUpFailureProblem(
   } else {
     causeKnown = false;
   }
-  let allExpected = causeKnown && failedJobs.length > 0;
-  for (const j of failedJobs) {
-    if (j.name !== "generate" || typeof j.check_run_url !== "string") {
-      allExpected = false;
-      continue;
+  // #705: annotations are only needed while the exit-6 hypothesis is still
+  // possible — every failed job must be a generate job with a check-run
+  // URL. Any other failed job makes the run reportable regardless, so the
+  // annotations fetch is skipped entirely.
+  const exit6Possible =
+    causeKnown &&
+    failedJobs.length > 0 &&
+    failedJobs.every((j) => j.name === "generate" && typeof j.check_run_url === "string");
+  let allExpected = exit6Possible;
+  if (exit6Possible) {
+    for (const j of failedJobs) {
+      // #705 (defence in depth): never send the PAT outside the configured
+      // repo's check-runs API; a foreign check_run_url is unreadable.
+      if (!isRepoCheckRunUrl(j.check_run_url!, env)) {
+        causeKnown = false;
+        allExpected = false;
+        break;
+      }
+      const anns = await getJson(`${j.check_run_url}/annotations?per_page=100`);
+      if (anns === null || !Array.isArray(anns)) {
+        causeKnown = false;
+        allExpected = false;
+        break;
+      }
+      // #705: the CLI refusal signature is primary; the runner's exit-code-6
+      // annotation is accepted as a second signal (exit 6 is exclusively
+      // EXIT_REGRESSION_REFUSED in the theme CLI).
+      const refused = (anns as Array<{ message?: unknown }>).some(
+        (a) =>
+          typeof a?.message === "string" &&
+          (a.message.includes(PUBLISH_GUARD_REFUSAL_SIGNATURE) ||
+            a.message.includes(RUNNER_EXIT6_ANNOTATION)),
+      );
+      if (!refused) {
+        allExpected = false;
+        break;
+      }
     }
-    const anns = await getJson(`${j.check_run_url}/annotations?per_page=100`);
-    if (anns === null || !Array.isArray(anns)) {
-      allExpected = false;
-      causeKnown = false;
-      continue;
-    }
-    const refused = (anns as Array<{ message?: unknown }>).some(
-      (a) => typeof a?.message === "string" && a.message.includes(PUBLISH_GUARD_REFUSAL_SIGNATURE),
-    );
-    if (!refused) allExpected = false;
   }
   if (allExpected) return null;
   const endedAt = run.updated_at ?? run.run_started_at ?? run.created_at ?? "?";
@@ -496,7 +548,7 @@ async function followUpFailureProblem(
       : "失敗した job を特定できない";
   return {
     key: `followup:${wf}:${run.id ?? "?"}`,
-    message: `【低優先・ページしない】${wf} の追従 run（裏の再実行）が ${conclusion}: ${run.html_url ?? "?"}（${endedAt}、${cause}）。訪問者の依頼フローの問題ではない（公開ガードの想定内の拒否 exit 6 は通知しない）。run のログを見て、必要なら手で再生成する`,
+    message: `【低優先】${wf} の追従 run（裏の再実行）が ${conclusion}: ${run.html_url ?? "?"}（${endedAt}、${cause}）。訪問者の依頼フローの問題ではない（公開ガードの想定内の拒否 exit 6 は通知しない）。run のログを見て、必要なら手で再生成する`,
   };
 }
 

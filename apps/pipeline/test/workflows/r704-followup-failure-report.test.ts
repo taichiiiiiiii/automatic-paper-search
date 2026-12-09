@@ -52,6 +52,15 @@ describe("#704: watchdog follow-up failure report contracts", () => {
     expect(cli).toContain("EXIT_REGRESSION_REFUSED");
   });
 
+  it("#705: the runner exit-6 annotation is a second refusal signal, and exit 6 is exclusively the publish-guard code", () => {
+    // The watchdog accepts the runner's own exit-code annotation as an
+    // alternative to the CLI signature. That is only safe because exit 6
+    // is exclusively EXIT_REGRESSION_REFUSED in the theme CLI.
+    expect(constString("RUNNER_EXIT6_ANNOTATION")).toBe("Process completed with exit code 6.");
+    expect(guard).toContain("EXIT_REGRESSION_REFUSED = 6");
+    expect(cli).toContain('result(EXIT_REGRESSION_REFUSED, "regression_refused"');
+  });
+
   it("the watchdog markers match the run-name suffix of both follow-up dispatches", () => {
     expect(constString("ARXIV_REBUILD_MARKER")).toBe("/ arxiv-rebuild-");
     expect(constString("EXPAND_MARKER")).toBe("/ expand-");

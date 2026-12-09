@@ -7,6 +7,7 @@ import {
   checkPublishedThemes,
   checkWorkflows,
   countPublishedThemes,
+  isRepoCheckRunUrl,
   parseTokenExpiration,
   patExpiryProblems,
 } from "../../src/watchdog/checks.js";
@@ -372,9 +373,11 @@ describe("checkWorkflows", () => {
 // #704: follow-up runs (arxiv-rebuild / expand) are skipped in the
 // latest-visitor-run selection, and a marked run that FAILED in the last
 // 24 h for a cause other than the expected publish-guard refusal (exit 6)
-// is reported as a separate low-priority, non-paging problem. The exit
-// code is not in the runs API: the refusal is detected through the
-// generate job's check-run annotations (the CLI's `::error::` line).
+// is reported as a separate low-priority problem in the same watchdog
+// issue/email channel (marked 低優先). The exit code is not in the runs
+// API: the refusal is detected through the generate job's check-run
+// annotations (the CLI's `::error::` line, or the runner's exit-code-6
+// annotation as a second signal — #705).
 describe("#704: follow-up selection and separate failure report", () => {
   const env = makeEnv();
   const NOW = new Date(TUESDAY);
@@ -571,6 +574,103 @@ describe("#704: follow-up selection and separate failure report", () => {
     const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
     expect(r.problems).toEqual([]);
   });
+
+  // #705 review (defence in depth): the PAT is only ever sent to the
+  // configured repo's check-runs API. A check_run_url pointing anywhere
+  // else (another repo, another host) is treated as unreadable — never
+  // fetched — and the failure is reported with an unknown cause.
+  it("#705: a check_run_url in another repo is never fetched; the failure is reported as cause unknown", async () => {
+    const { fn, calls } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "arxiv-rebuild", "failure", RECENT), visitorOk] },
+      jobs: {
+        "900": [
+          {
+            name: "generate",
+            conclusion: "failure",
+            check_run_url: "https://api.github.com/repos/other/repo/check-runs/555",
+          },
+        ],
+      },
+      // If this were (wrongly) fetched, the refusal would silence the report.
+      annotations: { "555": [{ message: REFUSAL }] },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    expect(r.problems[0]!.message).toContain("原因未確認");
+    expect(calls.some((c) => c.url.includes("repos/other/repo"))).toBe(false);
+  });
+
+  it("#705: a check_run_url on a foreign host is never fetched (the PAT never leaves for it)", async () => {
+    const { fn, calls } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "expand", "failure", RECENT), visitorOk] },
+      jobs: {
+        "900": [
+          {
+            name: "generate",
+            conclusion: "failure",
+            check_run_url: "https://evil.example/repos/o/r/check-runs/555",
+          },
+        ],
+      },
+      annotations: { "555": [{ message: REFUSAL }] },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    expect(r.problems[0]!.message).toContain("原因未確認");
+    expect(calls.some((c) => c.url.includes("evil.example"))).toBe(false);
+    // Every authenticated call went to api.github.com only.
+    for (const c of calls) {
+      const auth = (c.init?.headers as Record<string, string> | undefined)?.authorization;
+      if (auth) expect(c.url.startsWith("https://api.github.com/")).toBe(true);
+    }
+  });
+
+  // #705 review: the runner's own exit-code annotation is accepted as a
+  // second signal for the expected publish-guard refusal (exit 6 is
+  // exclusively EXIT_REGRESSION_REFUSED in the theme CLI).
+  it("#705: the runner annotation 'Process completed with exit code 6.' alone marks the expected refusal", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "arxiv-rebuild", "failure", RECENT), visitorOk] },
+      jobs: { "900": [generateJob("failure")] },
+      annotations: { "555": [{ message: "Process completed with exit code 6." }] },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems).toEqual([]);
+  });
+
+  it("#705: a runner exit-code annotation other than 6 is still reported", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "arxiv-rebuild", "failure", RECENT), visitorOk] },
+      jobs: { "900": [generateJob("failure")] },
+      annotations: { "555": [{ message: "Process completed with exit code 5." }] },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+  });
+
+  // #705 review: annotations are only read while the exit-6 hypothesis is
+  // still possible (every failed job is a generate job). A failed
+  // non-generate job makes the run reportable regardless, so no annotation
+  // fetch is needed.
+  it("#705: a failed non-generate job skips the annotations fetch entirely", async () => {
+    const { fn, calls } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "arxiv-rebuild", "failure", RECENT), visitorOk] },
+      jobs: {
+        "900": [
+          generateJob("failure", 555),
+          {
+            name: "promote",
+            conclusion: "failure",
+            check_run_url: "https://api.github.com/repos/o/r/check-runs/558",
+          },
+        ],
+      },
+      annotations: { "555": [{ message: REFUSAL }], "558": [{ message: "boom" }] },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    expect(calls.some((c) => c.url.includes("/annotations"))).toBe(false);
+  });
 });
 
 describe("decideAlert", () => {
@@ -580,7 +680,11 @@ describe("decideAlert", () => {
     expect(decideAlert([], EMPTY_STATE, now)).toEqual({ action: "none" });
   });
   it("alerts on a new problem set, stays quiet on the same set, reminds after 7 days", () => {
-    expect(decideAlert(p, EMPTY_STATE, now)).toEqual({ action: "problem", reason: "new" });
+    expect(decideAlert(p, EMPTY_STATE, now)).toEqual({
+      action: "problem",
+      reason: "new",
+      notify: p,
+    });
     const recent = {
       ...EMPTY_STATE,
       alerted_fingerprint: "a",
@@ -588,12 +692,89 @@ describe("decideAlert", () => {
     };
     expect(decideAlert(p, recent, now)).toEqual({ action: "none" });
     const old = { ...recent, alerted_at: new Date(TUESDAY - REMINDER_INTERVAL_MS).toISOString() };
-    expect(decideAlert(p, old, now)).toEqual({ action: "problem", reason: "reminder" });
+    expect(decideAlert(p, old, now)).toEqual({
+      action: "problem",
+      reason: "reminder",
+      notify: p,
+    });
   });
   it("resolves when healthy again after an alert", () => {
     expect(decideAlert([], { ...EMPTY_STATE, alerted_fingerprint: "a" }, now)).toEqual({
       action: "resolved",
     });
+  });
+
+  // #705 review: follow-up (followup:*) problems are ephemeral (24 h window)
+  // and must NOT drive the persistent-issue lifecycle. They are excluded from
+  // the resolved / fingerprint-change decision: a new follow-up is notified
+  // once on its own, an unchanged one is silent, and an aged-out one is
+  // dropped silently (never a false "resolved").
+  const fu = (id: number) => ({ key: `followup:theme-on-demand.yml:${id}`, message: `FU${id}` });
+  it("a new follow-up alone alerts once, then stays silent and ages out without resolved", () => {
+    const f = [fu(900)];
+    expect(decideAlert(f, EMPTY_STATE, now)).toEqual({
+      action: "problem",
+      reason: "new",
+      notify: f,
+    });
+    const notified = { ...EMPTY_STATE, alerted_followups: "followup:theme-on-demand.yml:900" };
+    expect(decideAlert(f, notified, now)).toEqual({ action: "none" });
+    // Aged out: no problems and no core alert open → silent, NOT resolved.
+    expect(decideAlert([], notified, now)).toEqual({ action: "none" });
+  });
+  it("a new follow-up alongside an unchanged visitor problem notifies only the follow-up", () => {
+    const visitor = [{ key: "workflow:pages.yml:9", message: "V" }];
+    const state = {
+      ...EMPTY_STATE,
+      alerted_fingerprint: "workflow:pages.yml:9",
+      alerted_at: new Date(TUESDAY - 86_400_000).toISOString(),
+    };
+    expect(decideAlert([...visitor, fu(900)], state, now)).toEqual({
+      action: "problem",
+      reason: "new",
+      notify: [fu(900)],
+    });
+  });
+  it("follow-up age-out with a visitor problem open is silent (no re-send, no resolved)", () => {
+    const visitor = [{ key: "workflow:pages.yml:9", message: "V" }];
+    const state = {
+      ...EMPTY_STATE,
+      alerted_fingerprint: "workflow:pages.yml:9",
+      alerted_followups: "followup:theme-on-demand.yml:900",
+      alerted_at: new Date(TUESDAY - 86_400_000).toISOString(),
+    };
+    expect(decideAlert(visitor, state, now)).toEqual({ action: "none" });
+  });
+  it("a healed visitor problem resolves even if a follow-up is still open (follow-ups do not block resolved)", () => {
+    const state = {
+      ...EMPTY_STATE,
+      alerted_fingerprint: "workflow:pages.yml:9",
+      alerted_followups: "followup:theme-on-demand.yml:900",
+    };
+    expect(decideAlert([fu(900)], state, now)).toEqual({ action: "resolved" });
+  });
+});
+
+describe("isRepoCheckRunUrl (#705 PAT defence in depth)", () => {
+  const env = { GH_OWNER: "o", GH_REPO: "r" };
+  it("accepts only the configured repo's check-runs API prefix", () => {
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555", env)).toBe(true);
+    expect(
+      isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555/annotations", env),
+    ).toBe(true);
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/other/r/check-runs/555", env)).toBe(
+      false,
+    );
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/other/check-runs/555", env)).toBe(
+      false,
+    );
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r2/check-runs/555", env)).toBe(false);
+    expect(isRepoCheckRunUrl("https://evil.example/repos/o/r/check-runs/555", env)).toBe(false);
+    expect(isRepoCheckRunUrl("http://api.github.com/repos/o/r/check-runs/555", env)).toBe(false);
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs-evil/555", env)).toBe(
+      false,
+    );
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/actions/runs/1", env)).toBe(false);
   });
 });
 
@@ -601,6 +782,19 @@ describe("parseState", () => {
   it("falls back to the empty state on missing or corrupt JSON", () => {
     expect(parseState(null)).toEqual(EMPTY_STATE);
     expect(parseState("{nope")).toEqual(EMPTY_STATE);
+  });
+  it("#705: defaults alerted_followups and migrates legacy followup keys out of alerted_fingerprint", () => {
+    // State written by the pre-#705 code kept followup keys inside the
+    // single fingerprint. They move to alerted_followups so the deploy
+    // does not read them as an open core alert (a false "resolved").
+    const legacy = JSON.stringify({
+      alerted_fingerprint: "followup:theme-on-demand.yml:900\nworkflow:pages.yml:9",
+      alerted_at: "2026-10-12T00:30:00Z",
+    });
+    const s = parseState(legacy);
+    expect(s.alerted_fingerprint).toBe("workflow:pages.yml:9");
+    expect(s.alerted_followups).toBe("followup:theme-on-demand.yml:900");
+    expect(parseState(JSON.stringify({ alerted_fingerprint: "a" })).alerted_followups).toBe("");
   });
 });
 
@@ -741,10 +935,12 @@ describe("runScheduled", () => {
     expect(result.alertDispatched).toBe(false);
   });
 
-  // #704: a failed follow-up run is a low-priority problem in the same
-  // alert machinery (dedupe + 7-day reminder + resolved), limited to the
-  // 24 h window: once the failure ages out, the problem set heals.
-  it("#704: a follow-up failure alerts once (low priority), stays silent while unchanged, and resolves when it ages out", async () => {
+  // #704 / #705 review: a failed follow-up run is a low-priority problem in
+  // the same watchdog issue/email channel (marked 低優先), notified ONCE.
+  // It is excluded from the resolved / fingerprint-change decision: while
+  // unchanged it is silent, and when it ages out of the 24 h window it is
+  // dropped silently — never a false "resolved" that closes the issue.
+  it("#704/#705: a follow-up failure alerts once (low priority), stays silent while unchanged, and ages out silently (no false resolved)", async () => {
     const kv = memKv();
     const s: Scenario = {
       runs: {
@@ -788,14 +984,16 @@ describe("runScheduled", () => {
     const second = await run(s, { kv, at: TUESDAY + 20 * 3_600_000 });
     expect(dispatches(second.calls)).toEqual([]);
 
-    // 26 h later: aged out of the window → the problem set heals.
+    // 26 h later: aged out of the window → SILENT age-out. No "resolved"
+    // dispatch, no issue close, no second email (the #705 churn fix).
     const third = await run(s, { kv, at: TUESDAY + 26 * 3_600_000 });
-    const r = dispatches(third.calls);
-    expect(r).toHaveLength(1);
-    expect(r[0]!.body.inputs.status).toBe("resolved");
+    expect(dispatches(third.calls)).toEqual([]);
+    const state = JSON.parse(kv.store[KV_KEY_WATCHDOG_STATE]!);
+    expect(state.alerted_fingerprint).toBe("");
+    expect(state.alerted_followups).toBe("");
   });
 
-  it("#704: a persisting follow-up problem re-notifies after 7 days like any other problem", async () => {
+  it("#704/#705: a persisting follow-up problem stays silent after the first notification (no 7-day reminder)", async () => {
     const kv = memKv();
     const mk = (updatedAt: string): Scenario => ({
       runs: {
@@ -831,14 +1029,75 @@ describe("runScheduled", () => {
     expect(dispatches(first.calls)).toHaveLength(1);
     expect(dispatches(first.calls)[0]!.body.inputs.summary).toContain("低優先");
     // A week later the same problem key is still open (the scenario keeps
-    // the failure inside the window): the shared reminder logic re-notifies.
+    // the failure inside the window). Chosen behaviour (#705): follow-ups
+    // are low priority and time-boxed to 24 h, so they are notified once and
+    // then stay silent — the shared 7-day reminder applies only to core
+    // (visitor) problems, not to follow-ups.
     const weekLater = TUESDAY + REMINDER_INTERVAL_MS;
     const second = await run(mk(new Date(weekLater - 3_600_000).toISOString()), {
       kv,
       at: weekLater,
     });
-    const d = dispatches(second.calls);
-    expect(d).toHaveLength(1);
-    expect(d[0]!.body.inputs.summary).toContain("7 日ごとの再通知");
+    expect(dispatches(second.calls)).toEqual([]);
+  });
+
+  it("#705: a new follow-up alongside an open visitor problem notifies only the follow-up; its age-out is silent and the visitor alert is not re-sent", async () => {
+    const kv = memKv();
+    const visitorFail: Scenario = { pageStatus: { [`${SITE}/`]: 500 } };
+    // Tick 1: a visitor problem alone opens the watchdog issue.
+    const t1 = await run(visitorFail, { kv });
+    expect(dispatches(t1.calls)).toHaveLength(1);
+    expect(dispatches(t1.calls)[0]!.body.inputs.summary).toContain(`${SITE}/ が 500`);
+
+    // Tick 2: the same visitor problem plus a recent follow-up failure.
+    // Only the follow-up is notified; the visitor problem is NOT re-sent.
+    const withFollowup: Scenario = {
+      ...visitorFail,
+      runs: {
+        "theme-on-demand.yml": [
+          {
+            id: 900,
+            status: "completed",
+            conclusion: "failure",
+            display_title: "theme-on-demand: Some Field / arxiv-rebuild-800",
+            updated_at: "2026-10-12T23:00:00Z",
+          },
+          {
+            id: 800,
+            status: "completed",
+            conclusion: "success",
+            display_title:
+              "theme-on-demand: Some Field / theme-00000000-0000-4000-8000-000000000000",
+          },
+        ],
+      },
+      jobs: {
+        "900": [
+          {
+            name: "generate",
+            conclusion: "failure",
+            check_run_url: "https://api.github.com/repos/o/r/check-runs/555",
+          },
+        ],
+      },
+      annotations: { "555": [{ message: "Process completed with exit code 4." }] },
+    };
+    const t2 = await run(withFollowup, { kv, at: TUESDAY + 3_600_000 });
+    const d2 = dispatches(t2.calls);
+    expect(d2).toHaveLength(1);
+    expect(d2[0]!.body.inputs.status).toBe("problem");
+    expect(d2[0]!.body.inputs.summary).toContain("低優先");
+    expect(d2[0]!.body.inputs.summary).not.toContain(`${SITE}/ が 500`);
+
+    // Tick 3: the follow-up aged out, the visitor problem persists → silent
+    // (no resolved, no re-send of the visitor problem).
+    const t3 = await run(withFollowup, { kv, at: TUESDAY + 26 * 3_600_000 });
+    expect(dispatches(t3.calls)).toEqual([]);
+
+    // Tick 4: the visitor problem heals → resolved (once).
+    const t4 = await run({}, { kv, at: TUESDAY + 27 * 3_600_000 });
+    const d4 = dispatches(t4.calls);
+    expect(d4).toHaveLength(1);
+    expect(d4[0]!.body.inputs.status).toBe("resolved");
   });
 });
