@@ -31,6 +31,7 @@ import {
   githubHeaders,
   type Problem,
   patExpiryProblems,
+  WATCHDOG_WORKFLOWS,
 } from "./checks.js";
 
 export const ALERT_WORKFLOW_FILE = "alert.yml";
@@ -54,9 +55,24 @@ export interface WatchdogKv {
 }
 
 export interface WatchdogState {
-  /** Sorted problem keys of the last successfully dispatched alert ("" = none open). */
+  /**
+   * Sorted CORE (non-followup) problem keys of the last successfully
+   * dispatched alert ("" = none open). #705: follow-up keys live in
+   * alerted_followups instead — they are ephemeral (24 h window) and must
+   * not drive the resolved / fingerprint-change decision.
+   */
   alerted_fingerprint: string;
   alerted_at: string | null;
+  /**
+   * #705: sorted followup:* keys already notified. A new key triggers a
+   * one-off low-priority notification. Follow-ups get no 7-day reminder.
+   * Age-out is silent while a core alert is open or another notified
+   * follow-up is still in the window; when a follow-up-only alert opened
+   * the issue (alerted_fingerprint === "") and EVERY notified follow-up
+   * has aged out, decideAlert returns "resolved" once to close it (#705
+   * re-review — otherwise that issue would stay open forever).
+   */
+  alerted_followups: string;
   /** Published-theme baseline for the drop check. */
   published_themes: number | null;
   last_run_at: string | null;
@@ -65,17 +81,38 @@ export interface WatchdogState {
 export const EMPTY_STATE: WatchdogState = {
   alerted_fingerprint: "",
   alerted_at: null,
+  alerted_followups: "",
   published_themes: null,
   last_run_at: null,
 };
+
+/** #704/#705: key prefix of the ephemeral low-priority follow-up problems. */
+export const FOLLOWUP_KEY_PREFIX = "followup:";
+
+export function isFollowupKey(key: string): boolean {
+  return key.startsWith(FOLLOWUP_KEY_PREFIX);
+}
 
 export function parseState(raw: string | null): WatchdogState {
   if (!raw) return { ...EMPTY_STATE };
   try {
     const v = JSON.parse(raw) as Partial<WatchdogState>;
+    // #705: state written before this change kept followup keys inside the
+    // single fingerprint. Move them to alerted_followups so they are not
+    // read as an open core alert (which would dispatch a false "resolved").
+    const fpLines = (typeof v.alerted_fingerprint === "string" ? v.alerted_fingerprint : "")
+      .split("\n")
+      .filter((k) => k !== "");
+    const core = fpLines.filter((k) => !isFollowupKey(k)).sort();
+    const storedFollowups =
+      typeof v.alerted_followups === "string" ? v.alerted_followups.split("\n") : [];
+    const followups = [
+      ...new Set([...storedFollowups.filter((k) => k !== ""), ...fpLines.filter(isFollowupKey)]),
+    ].sort();
     return {
-      alerted_fingerprint: typeof v.alerted_fingerprint === "string" ? v.alerted_fingerprint : "",
+      alerted_fingerprint: core.join("\n"),
       alerted_at: typeof v.alerted_at === "string" ? v.alerted_at : null,
+      alerted_followups: followups.join("\n"),
       published_themes:
         typeof v.published_themes === "number" && Number.isFinite(v.published_themes)
           ? v.published_themes
@@ -93,40 +130,96 @@ export function fingerprint(problems: readonly Problem[]): string {
 
 export type AlertDecision =
   | { action: "none" }
-  | { action: "problem"; reason: "new" | "reminder" }
+  | { action: "problem"; reason: "new" | "reminder"; notify: Problem[] }
   | { action: "resolved" };
 
+/**
+ * #705: follow-up (followup:*) problems are ephemeral — visible for at most
+ * one 24 h window — and do not drive the CORE issue lifecycle:
+ *  - the resolved / new / reminder decision uses ONLY core (non-followup)
+ *    problems against the core fingerprint (state.alerted_fingerprint);
+ *  - while a core alert is open, a follow-up key that ages out is dropped
+ *    silently (never "resolved", never a re-send of the unchanged core set);
+ *  - a NEW follow-up key is notified once: on its own when the core set is
+ *    unchanged (visitor problems are not re-sent), or alongside a core
+ *    new/reminder alert;
+ *  - follow-ups get no 7-day reminder (chosen behaviour: low priority,
+ *    time-boxed to 24 h, notified once — see docs/design/54 §3.10.7).
+ * #705 re-review (issue lifecycle): a follow-up-only alert OPENS the
+ * watchdog issue while no core alert is open (alerted_fingerprint === "").
+ * When every notified follow-up has aged out, return "resolved" ONCE so
+ * alert.yml closes that issue; runScheduled clears alerted_followups on
+ * the resolved dispatch, so the next tick is silent again.
+ * `notify` carries exactly the problems the alert summary should list.
+ */
 export function decideAlert(
   problems: readonly Problem[],
   state: WatchdogState,
   now: Date,
 ): AlertDecision {
-  const fp = fingerprint(problems);
-  if (problems.length === 0) {
-    return state.alerted_fingerprint ? { action: "resolved" } : { action: "none" };
+  const core = problems.filter((p) => !isFollowupKey(p.key));
+  const followups = problems.filter((p) => isFollowupKey(p.key));
+  const coreFp = fingerprint(core);
+  const notifiedFollowups = new Set(
+    state.alerted_followups ? state.alerted_followups.split("\n") : [],
+  );
+  const newFollowups = followups.filter((p) => !notifiedFollowups.has(p.key));
+
+  if (core.length === 0) {
+    if (newFollowups.length > 0) {
+      // Notify the new follow-up even when the core set just healed; the
+      // core fingerprint is kept so the next tick sends "resolved".
+      return { action: "problem", reason: "new", notify: newFollowups };
+    }
+    if (state.alerted_fingerprint) return { action: "resolved" };
+    // No core alert is open. If a follow-up-only alert opened the issue
+    // (notified follow-ups exist) and every one of them has aged out of the
+    // 24 h window, close that issue once with "resolved". While any notified
+    // follow-up is still current the issue stays open (silent).
+    const currentFollowups = new Set(followups.map((p) => p.key));
+    if (
+      notifiedFollowups.size > 0 &&
+      [...notifiedFollowups].every((k) => !currentFollowups.has(k))
+    ) {
+      return { action: "resolved" };
+    }
+    return { action: "none" };
   }
-  if (fp !== state.alerted_fingerprint) return { action: "problem", reason: "new" };
+  if (coreFp !== state.alerted_fingerprint) {
+    return { action: "problem", reason: "new", notify: [...core, ...newFollowups] };
+  }
   const last = state.alerted_at ? Date.parse(state.alerted_at) : Number.NaN;
   if (Number.isNaN(last) || now.getTime() - last >= REMINDER_INTERVAL_MS) {
-    return { action: "problem", reason: "reminder" };
+    return { action: "problem", reason: "reminder", notify: [...core, ...newFollowups] };
+  }
+  if (newFollowups.length > 0) {
+    return { action: "problem", reason: "new", notify: newFollowups };
   }
   return { action: "none" };
 }
 
 export function buildSummary(
-  problems: readonly Problem[],
   previousFingerprint: string,
   decision: AlertDecision,
   now: Date,
 ): string {
   const at = now.toISOString();
   if (decision.action === "resolved") {
+    // #705 re-review: an empty previous CORE fingerprint means the open
+    // issue was opened by a follow-up-only alert and every notified
+    // follow-up has aged out of the 24 h window. Nothing was fixed — the
+    // summary must say the notification window ended, not claim the
+    // problem was resolved (alert.yml posts this as the closing comment).
+    if (previousFingerprint === "") {
+      return `${at} の見張り: 低優先の問題（追従 run の失敗）は 24 時間を過ぎたため対象外にしました。問題の修正ではなく、通知期間の終了です。`;
+    }
     return `${at} の見張りでは問題は見つかりませんでした（前回までの問題は解消）。`;
   }
+  if (decision.action !== "problem") return "";
   const before = new Set(previousFingerprint ? previousFingerprint.split("\n") : []);
-  const lines = problems.map((p) => `- ${before.has(p.key) ? "" : "🆕 "}${p.message}`);
+  const lines = decision.notify.map((p) => `- ${before.has(p.key) ? "" : "🆕 "}${p.message}`);
   const head =
-    decision.action === "problem" && decision.reason === "reminder"
+    decision.reason === "reminder"
       ? `${at} の見張り: 次の問題が続いています（7 日ごとの再通知）。`
       : `${at} の見張りで問題が見つかりました。`;
   const text = `${head}\n\n${lines.join("\n")}`;
@@ -195,7 +288,9 @@ export async function runScheduled(
     checkHealth(env),
     checkQuotaDurableObject(env),
     checkPublishedThemes(deps.fetch, site, state.published_themes),
-    checkWorkflows(deps.fetch, env),
+    // #704: the follow-up failure window (last 24 h) is measured against
+    // the same clock as the rest of the scheduled run.
+    checkWorkflows(deps.fetch, env, WATCHDOG_WORKFLOWS, now),
     checkRegenPending(deps.fetch, env),
   ]);
   const problems: Problem[] = [
@@ -244,23 +339,46 @@ export async function runScheduled(
   }
 
   const decision = decideAlert(problems, state, now);
+  const coreFp = fingerprint(problems.filter((p) => !isFollowupKey(p.key)));
+  const followupFp = fingerprint(problems.filter((p) => isFollowupKey(p.key)));
   const next: WatchdogState = {
     ...state,
     published_themes:
       themes.count !== null && themes.count >= 1 ? themes.count : state.published_themes,
     last_run_at: now.toISOString(),
   };
+  // #705: prune notified follow-up keys that left the 24 h window even when
+  // nothing is dispatched (silent age-out while a core alert is open or
+  // another notified follow-up is still current). When the follow-up-only
+  // alert was the only thing keeping the issue open, decideAlert returns
+  // "resolved" instead and the dispatch below clears the state (#705
+  // re-review).
+  if (decision.action === "none") {
+    next.alerted_followups = followupFp;
+  }
   let alertDispatched = false;
   if (live && decision.action !== "none") {
-    const summary = buildSummary(problems, state.alerted_fingerprint, decision, now);
+    const summary = buildSummary(state.alerted_fingerprint, decision, now);
     const r = await dispatchWorkflowFile(deps.fetch, env, ALERT_WORKFLOW_FILE, {
       status: decision.action,
       summary,
     });
     if (r.ok) {
       alertDispatched = true;
-      next.alerted_fingerprint = decision.action === "resolved" ? "" : fingerprint(problems);
-      next.alerted_at = decision.action === "resolved" ? null : now.toISOString();
+      if (decision.action === "resolved") {
+        next.alerted_fingerprint = "";
+        next.alerted_at = null;
+      } else if (decision.notify.some((p) => !isFollowupKey(p.key))) {
+        // Core problems are part of this alert: advance the core fingerprint
+        // and the reminder clock.
+        next.alerted_fingerprint = coreFp;
+        next.alerted_at = now.toISOString();
+      }
+      // A follow-up-only alert leaves the core fingerprint and reminder
+      // clock untouched (the visitor problems were not re-sent). If the
+      // core set just healed, its fingerprint is kept so the next tick
+      // sends "resolved".
+      next.alerted_followups = followupFp;
     } else {
       // State is not advanced: the next run retries the same alert.
       log(`watchdog: alert dispatch failed: ${r.detail}`);

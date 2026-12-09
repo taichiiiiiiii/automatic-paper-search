@@ -162,7 +162,7 @@ describe("runScheduled includes the quota DO probe", () => {
       log: () => undefined,
     });
     expect(bad.problems.map((p) => p.key)).toEqual([QUOTA_DO_PROBLEM_KEY]);
-    expect(bad.decision).toEqual({ action: "problem", reason: "new" });
+    expect(bad.decision).toEqual({ action: "problem", reason: "new", notify: bad.problems });
     expect(bad.alertDispatched).toBe(true);
 
     const up = fakeNamespace(healthy);

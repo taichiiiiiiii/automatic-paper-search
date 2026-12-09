@@ -29,8 +29,12 @@ export const LEGACY_SITE_URL = "https://taichiiiiiiii.github.io/automatic-paper-
 /**
  * Workflows whose latest develop run must not have failed. `alert.yml` is
  * deliberately absent (a failing alert run must not trigger another alert).
- * For theme-on-demand.yml, marked arxiv-rebuild follow-up runs (#702) are
- * skipped in the latest-run selection (see isArxivRebuildFollowUp below).
+ * For theme-on-demand.yml, marked follow-up runs (arxiv-rebuild #702,
+ * expand #704) are skipped in the latest-run selection (see isFollowUpRun
+ * below); a marked run that failed in the last 24 h for a cause other than
+ * the expected publish-guard refusal (exit 6) is reported separately as a
+ * low-priority problem in the same watchdog issue/email channel, marked
+ * 低優先 (#704).
  */
 export const WATCHDOG_WORKFLOWS: readonly string[] = [
   "pages.yml",
@@ -254,6 +258,8 @@ interface WorkflowRun {
   conclusion?: string | null;
   html_url?: string;
   created_at?: string;
+  updated_at?: string;
+  run_started_at?: string;
   display_title?: string;
 }
 
@@ -267,8 +273,80 @@ interface WorkflowRun {
  */
 export const ARXIV_REBUILD_MARKER = "/ arxiv-rebuild-";
 
+/**
+ * #704: the R2-49 expand dispatch carries request_id `expand-<run id>`
+ * (run name `theme-on-demand: <theme> / expand-<run id>`), treated exactly
+ * like the arxiv-rebuild follow-up.
+ */
+export const EXPAND_MARKER = "/ expand-";
+
 export function isArxivRebuildFollowUp(run: { display_title?: string }): boolean {
   return typeof run.display_title === "string" && run.display_title.includes(ARXIV_REBUILD_MARKER);
+}
+
+/** #704: either internal follow-up marker (arxiv-rebuild / expand). */
+export function isFollowUpRun(run: { display_title?: string }): boolean {
+  return (
+    isArxivRebuildFollowUp(run) ||
+    (typeof run.display_title === "string" && run.display_title.includes(EXPAND_MARKER))
+  );
+}
+
+/** #704: report marked follow-up runs that ended failed within this window. */
+export const FOLLOWUP_FAILURE_WINDOW_MS = 24 * 3_600_000;
+
+/**
+ * #704: the publish guard's expected refusal (exit 6) is not visible in the
+ * runs list (no exit code there), but the CLI prints
+ * `::error::theme "<theme>": refusing to replace the …` (cli.ts refusedExit,
+ * message from publishGuard.ts), which GitHub exposes as a check-run
+ * annotation on the generate job. This signature detects that refusal.
+ * Kept consistent with publishGuard.ts by
+ * apps/pipeline/test/workflows/r704-followup-failure-report.test.ts.
+ */
+export const PUBLISH_GUARD_REFUSAL_SIGNATURE = "refusing to replace the";
+
+/**
+ * #705: second signal for the same expected refusal. Exit 6 is exclusively
+ * EXIT_REGRESSION_REFUSED (publishGuard.ts) in the theme CLI, so the
+ * runner's own "Process completed with exit code 6." annotation also marks
+ * the expected refusal. Either signal suffices: the CLI signature is
+ * primary, the runner annotation is accepted when the signature is absent
+ * (e.g. truncated or missing ::error:: annotations). Both are pinned by
+ * apps/pipeline/test/workflows/r704-followup-failure-report.test.ts.
+ */
+export const RUNNER_EXIT6_ANNOTATION = "Process completed with exit code 6.";
+
+/**
+ * #705 (defence in depth): the dispatch PAT is only ever sent to the
+ * configured repo's check-runs API. `check_run_url` comes from the GitHub
+ * response; a URL pointing anywhere else (another owner/repo, another
+ * host, plain http) is treated as unreadable — never fetched — and the
+ * follow-up failure is reported with an unknown cause.
+ * #705 re-review: parse with `new URL()` and require the EXACT shape
+ * `https://api.github.com/repos/<owner>/<repo>/check-runs/<digits>` —
+ * https only, host exactly api.github.com (no port/suffix/subdomain), no
+ * query, fragment or userinfo, and a pathname ending at the numeric id
+ * (owner/repo regex-escaped). The caller appends `/annotations?per_page=…`
+ * itself, so any suffix on the incoming URL is not GitHub's shape.
+ */
+export function isRepoCheckRunUrl(url: string, env: Pick<Env, "GH_OWNER" | "GH_REPO">): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.host !== "api.github.com") return false;
+  if (u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "") return false;
+  // A bare trailing "?" or "#" normalises to an empty search/hash above;
+  // reject it on the raw string so the shape stays exact.
+  if (url.includes("?") || url.includes("#")) return false;
+  const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const path = new RegExp(
+    `^/repos/${escapeRe(env.GH_OWNER)}/${escapeRe(env.GH_REPO)}/check-runs/\\d+$`,
+  );
+  return path.test(u.pathname);
 }
 
 export interface GithubCheck {
@@ -281,6 +359,7 @@ export async function checkWorkflows(
   fetchImpl: FetchLike,
   env: Pick<Env, "GH_OWNER" | "GH_REPO" | "GH_REF" | "GH_DISPATCH_PAT">,
   workflows: readonly string[] = WATCHDOG_WORKFLOWS,
+  now: Date = new Date(),
 ): Promise<GithubCheck> {
   const problems: Problem[] = [];
   let patExpiresAt: Date | null = null;
@@ -332,11 +411,16 @@ export async function checkWorkflows(
       continue;
     }
     let run: WorkflowRun | undefined;
+    let runs: WorkflowRun[] = [];
     try {
       const body = (await resp.json()) as { workflow_runs?: WorkflowRun[] };
-      // #702: skip marked arxiv-rebuild follow-up runs — the "latest run"
-      // whose health reflects the visitor flow is the latest UNMARKED one.
-      run = body.workflow_runs?.find((r) => !isArxivRebuildFollowUp(r));
+      runs = body.workflow_runs ?? [];
+      // #702/#704: skip marked follow-up runs (arxiv-rebuild / expand) —
+      // the "latest run" whose health reflects the visitor flow is the
+      // latest UNMARKED one. When every listed run is marked the window
+      // cannot see a visitor run: the visitor-flow check stays silent
+      // (pinned by test), while failed follow-ups are reported below.
+      run = runs.find((r) => !isFollowUpRun(r));
     } catch (error) {
       problems.push({
         key: `github:${wf}:parse`,
@@ -344,15 +428,154 @@ export async function checkWorkflows(
       });
       continue;
     }
-    if (!run || run.status !== "completed") continue;
-    const conclusion = run.conclusion ?? "unknown";
-    if (OK_CONCLUSIONS.has(conclusion)) continue;
-    problems.push({
-      key: `workflow:${wf}:${run.id ?? "?"}`,
-      message: `${wf} の最新の実行（${env.GH_REF}）が ${conclusion}: ${run.html_url ?? "?"}（${run.created_at ?? "?"}）`,
-    });
+    if (run && run.status === "completed") {
+      const conclusion = run.conclusion ?? "unknown";
+      if (!OK_CONCLUSIONS.has(conclusion)) {
+        problems.push({
+          key: `workflow:${wf}:${run.id ?? "?"}`,
+          message: `${wf} の最新の実行（${env.GH_REF}）が ${conclusion}: ${run.html_url ?? "?"}（${run.created_at ?? "?"}）`,
+        });
+      }
+    }
+    // #704: marked follow-up runs that ended failed in the last 24 h are a
+    // SEPARATE low-priority problem (the visitor alert above is unchanged),
+    // delivered through the same watchdog issue/email channel, marked
+    // 低優先. The expected publish-guard refusal (exit 6) is excluded via
+    // the generate job's annotations; other causes (exit 4/5, timeout, a
+    // failed promote/release/post-publish job) are reported. #705: these
+    // problems do not drive the CORE resolved/fingerprint decision — they
+    // are notified once and age out silently while a core alert is open;
+    // a follow-up-only alert's age-out closes the issue it opened once
+    // (scheduled.ts, #705 re-review).
+    if (wf === "theme-on-demand.yml") {
+      for (const r of runs) {
+        if (!isFollowUpRun(r) || r.status !== "completed") continue;
+        const conclusion = r.conclusion ?? "unknown";
+        if (OK_CONCLUSIONS.has(conclusion)) continue;
+        // A completed run's updated_at is its end time (approximation: the
+        // runs API has no explicit finished_at; fall back to start/created).
+        const endedAt = Date.parse(r.updated_at ?? r.run_started_at ?? r.created_at ?? "");
+        if (!Number.isFinite(endedAt) || now.getTime() - endedAt > FOLLOWUP_FAILURE_WINDOW_MS) {
+          continue;
+        }
+        const p = await followUpFailureProblem(fetchImpl, env, wf, r, conclusion);
+        if (p) problems.push(p);
+      }
+    }
   }
   return { problems, patExpiresAt };
+}
+
+interface WorkflowJob {
+  name?: string;
+  conclusion?: string | null;
+  check_run_url?: string;
+}
+
+/**
+ * #704: classifies a failed marked follow-up run. Returns null when every
+ * failed job is the expected publish-guard refusal (exit 6, detected through
+ * the generate job's check-run annotations — the runs list carries no exit
+ * code); otherwise a low-priority problem. When jobs/annotations cannot be
+ * read the cause stays unknown and the failure is reported anyway
+ * (documented approximation: a read error never silences a follow-up
+ * failure).
+ *
+ * #705: the problem is delivered through the SAME watchdog issue/email
+ * channel as every other problem, explicitly marked 低優先 — but it is
+ * excluded from the CORE resolved / fingerprint-change decision
+ * (scheduled.ts): notified once, silent while unchanged, dropped silently
+ * when it ages out of the 24 h window while a core alert is open. When the
+ * follow-up-only alert opened the issue and every notified follow-up has
+ * aged out, the Worker closes it with one "resolved" (#705 re-review).
+ * No 7-day reminder (low priority, time-boxed).
+ */
+async function followUpFailureProblem(
+  fetchImpl: FetchLike,
+  env: Pick<Env, "GH_OWNER" | "GH_REPO" | "GH_DISPATCH_PAT">,
+  wf: string,
+  run: WorkflowRun,
+  conclusion: string,
+): Promise<Problem | null> {
+  const headers = githubHeaders(env.GH_DISPATCH_PAT);
+  const getJson = async (url: string): Promise<unknown | null> => {
+    try {
+      const resp = await fetchImpl(url, { headers, redirect: "manual", signal: signal() });
+      if (!resp.ok) {
+        await resp.arrayBuffer().catch(() => undefined);
+        return null;
+      }
+      return (await resp.json()) as unknown;
+    } catch {
+      return null;
+    }
+  };
+  let causeKnown = true;
+  let failedJobs: WorkflowJob[] = [];
+  if (typeof run.id === "number") {
+    const body = await getJson(
+      `https://api.github.com/repos/${env.GH_OWNER}/${env.GH_REPO}/actions/runs/${run.id}/jobs?per_page=100`,
+    );
+    if (body === null) {
+      causeKnown = false;
+    } else {
+      failedJobs = ((body as { jobs?: WorkflowJob[] }).jobs ?? []).filter(
+        (j) => typeof j.conclusion === "string" && !OK_CONCLUSIONS.has(j.conclusion),
+      );
+    }
+  } else {
+    causeKnown = false;
+  }
+  // #705: annotations are only needed while the exit-6 hypothesis is still
+  // possible — every failed job must be a generate job with a check-run
+  // URL. Any other failed job makes the run reportable regardless, so the
+  // annotations fetch is skipped entirely.
+  const exit6Possible =
+    causeKnown &&
+    failedJobs.length > 0 &&
+    failedJobs.every((j) => j.name === "generate" && typeof j.check_run_url === "string");
+  let allExpected = exit6Possible;
+  if (exit6Possible) {
+    for (const j of failedJobs) {
+      // #705 (defence in depth): never send the PAT outside the configured
+      // repo's check-runs API; a foreign check_run_url is unreadable.
+      if (!isRepoCheckRunUrl(j.check_run_url!, env)) {
+        causeKnown = false;
+        allExpected = false;
+        break;
+      }
+      const anns = await getJson(`${j.check_run_url}/annotations?per_page=100`);
+      if (anns === null || !Array.isArray(anns)) {
+        causeKnown = false;
+        allExpected = false;
+        break;
+      }
+      // #705: the CLI refusal signature is primary; the runner's exit-code-6
+      // annotation is accepted as a second signal (exit 6 is exclusively
+      // EXIT_REGRESSION_REFUSED in the theme CLI).
+      const refused = (anns as Array<{ message?: unknown }>).some(
+        (a) =>
+          typeof a?.message === "string" &&
+          (a.message.includes(PUBLISH_GUARD_REFUSAL_SIGNATURE) ||
+            a.message.includes(RUNNER_EXIT6_ANNOTATION)),
+      );
+      if (!refused) {
+        allExpected = false;
+        break;
+      }
+    }
+  }
+  if (allExpected) return null;
+  const endedAt = run.updated_at ?? run.run_started_at ?? run.created_at ?? "?";
+  const cause = !causeKnown
+    ? "原因未確認（job/annotation を読めない）"
+    : failedJobs.length > 0
+      ? `失敗した job: ${failedJobs.map((j) => j.name ?? "?").join(", ")}`
+      : "失敗した job を特定できない";
+  return {
+    key: `followup:${wf}:${run.id ?? "?"}`,
+    message: `【低優先】${wf} の追従 run（裏の再実行）が ${conclusion}: ${run.html_url ?? "?"}（${endedAt}、${cause}）。訪問者の依頼フローの問題ではない（公開ガードの想定内の拒否 exit 6 は通知しない）。run のログを見て、必要なら手で再生成する`,
+  };
 }
 
 // ---------------------------------------------------------------------------

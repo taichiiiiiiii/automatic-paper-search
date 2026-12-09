@@ -658,10 +658,14 @@ jobs:
   # same publish guard / full validation / #699 freeze check. Both arms
   # inherit R2-49's GITHUB_TOKEN-dispatch / concurrency handling; neither
   # passes the Worker's request route, so neither consumes the visitor
-  # daily/hourly request cap. The marker lets the Worker watchdog
-  # (apps/api/src/watchdog/checks.ts) skip follow-up runs when picking the
-  # latest visitor run, so a follow-up failure (exit 4/6, timeout) is not
-  # misread as a broken visitor flow.
+  # daily/hourly request cap. The markers (expand-<run id> for the R2-49
+  # arm, arxiv-rebuild-<run id> for the same-scope arm) let the Worker
+  # watchdog (apps/api/src/watchdog/checks.ts) skip follow-up runs when
+  # picking the latest visitor run, so a follow-up failure is not misread
+  # as a broken visitor flow; #704: a follow-up that failed in the last
+  # 24 h for a cause other than the expected publish-guard refusal (exit
+  # 6) is reported separately as a low-priority problem in the same
+  # watchdog issue/email channel, marked 低優先.
   upgrade:
     needs: [generate, release]
     if: needs.release.result == 'success' && (needs.generate.outputs.upgrade == 'true' || needs.generate.outputs.arxiv_rebuild == 'true')
@@ -670,7 +674,14 @@ jobs:
     permissions:
       actions: write
     steps:
-      # R2-49 arm (unchanged): a sparse quick result is rebuilt expanded.
+      # R2-49 arm: a sparse quick result is rebuilt expanded. #704: the
+      # dispatch carries the request_id marker expand-<run id> (run name
+      # theme-on-demand: <theme> / expand-<id>), like the arxiv-rebuild
+      # follow-up below: it matches REQUEST_ID_RE here and in
+      # pages-release.yml, never collides with the Worker's visitor ids
+      # (theme-<uuid>, so run-status matching is unaffected), and lets the
+      # Worker watchdog skip it when picking the latest visitor run and
+      # report its failure separately (low priority).
       - name: Dispatch the expanded rebuild
         if: needs.generate.outputs.upgrade == 'true'
         env:
@@ -679,7 +690,7 @@ jobs:
           GH_REPO_FULL: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh workflow run theme-on-demand.yml -R "$GH_REPO_FULL" --ref develop -f theme="$THEME_INPUT" -f expand=true
+          gh workflow run theme-on-demand.yml -R "$GH_REPO_FULL" --ref develop -f theme="$THEME_INPUT" -f expand=true -f request_id="expand-${GITHUB_RUN_ID}"
       # D6a arm (#702 review): re-run the SAME scope at budget 40. The
       # request_id marker rides the run name (theme-on-demand: <theme> /
       # arxiv-rebuild-<run id>) and matches REQUEST_ID_RE here and in
