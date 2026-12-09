@@ -59,6 +59,24 @@ describe("#704: watchdog follow-up failure report contracts", () => {
     expect(constString("RUNNER_EXIT6_ANNOTATION")).toBe("Process completed with exit code 6.");
     expect(guard).toContain("EXIT_REGRESSION_REFUSED = 6");
     expect(cli).toContain('result(EXIT_REGRESSION_REFUSED, "regression_refused"');
+    // #705 re-review: the runner's "Process completed with exit code 6."
+    // signal ASSUMES no other exit-6 source in the generate job — a shell
+    // step exiting 6 (or another tool using 6) would mark a real failure as
+    // the expected refusal and silence it. Pin that the generate job's own
+    // scripts never exit 6; the only exit-6 producer is the theme CLI's
+    // publish-guard refusal asserted above. (Standard `uses:` actions fail
+    // with exit 1, not 6.)
+    const doc = readWorkflow("theme-on-demand.yml");
+    const jobs = Object.fromEntries(jobsOf(doc)) as Record<string, YamlDoc>;
+    const steps = jobs.generate.steps as YamlDoc[];
+    expect(steps.length).toBeGreaterThan(0);
+    for (const s of steps) {
+      if (typeof s.run === "string") {
+        expect(s.run, `generate step "${String(s.name)}" must not exit 6`).not.toMatch(
+          /\bexit\s+6\b/,
+        );
+      }
+    }
   });
 
   it("the watchdog markers match the run-name suffix of both follow-up dispatches", () => {
