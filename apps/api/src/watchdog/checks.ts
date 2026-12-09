@@ -323,9 +323,30 @@ export const RUNNER_EXIT6_ANNOTATION = "Process completed with exit code 6.";
  * response; a URL pointing anywhere else (another owner/repo, another
  * host, plain http) is treated as unreadable — never fetched — and the
  * follow-up failure is reported with an unknown cause.
+ * #705 re-review: parse with `new URL()` and require the EXACT shape
+ * `https://api.github.com/repos/<owner>/<repo>/check-runs/<digits>` —
+ * https only, host exactly api.github.com (no port/suffix/subdomain), no
+ * query, fragment or userinfo, and a pathname ending at the numeric id
+ * (owner/repo regex-escaped). The caller appends `/annotations?per_page=…`
+ * itself, so any suffix on the incoming URL is not GitHub's shape.
  */
 export function isRepoCheckRunUrl(url: string, env: Pick<Env, "GH_OWNER" | "GH_REPO">): boolean {
-  return url.startsWith(`https://api.github.com/repos/${env.GH_OWNER}/${env.GH_REPO}/check-runs/`);
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.host !== "api.github.com") return false;
+  if (u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "") return false;
+  // A bare trailing "?" or "#" normalises to an empty search/hash above;
+  // reject it on the raw string so the shape stays exact.
+  if (url.includes("?") || url.includes("#")) return false;
+  const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const path = new RegExp(
+    `^/repos/${escapeRe(env.GH_OWNER)}/${escapeRe(env.GH_REPO)}/check-runs/\\d+$`,
+  );
+  return path.test(u.pathname);
 }
 
 export interface GithubCheck {
@@ -422,8 +443,10 @@ export async function checkWorkflows(
     // 低優先. The expected publish-guard refusal (exit 6) is excluded via
     // the generate job's annotations; other causes (exit 4/5, timeout, a
     // failed promote/release/post-publish job) are reported. #705: these
-    // problems do not drive the resolved/fingerprint decision — they are
-    // notified once and age out silently (scheduled.ts).
+    // problems do not drive the CORE resolved/fingerprint decision — they
+    // are notified once and age out silently while a core alert is open;
+    // a follow-up-only alert's age-out closes the issue it opened once
+    // (scheduled.ts, #705 re-review).
     if (wf === "theme-on-demand.yml") {
       for (const r of runs) {
         if (!isFollowUpRun(r) || r.status !== "completed") continue;
@@ -460,9 +483,12 @@ interface WorkflowJob {
  *
  * #705: the problem is delivered through the SAME watchdog issue/email
  * channel as every other problem, explicitly marked 低優先 — but it is
- * excluded from the resolved / fingerprint-change decision (scheduled.ts):
- * notified once, silent while unchanged, dropped silently when it ages out
- * of the 24 h window. No 7-day reminder (low priority, time-boxed).
+ * excluded from the CORE resolved / fingerprint-change decision
+ * (scheduled.ts): notified once, silent while unchanged, dropped silently
+ * when it ages out of the 24 h window while a core alert is open. When the
+ * follow-up-only alert opened the issue and every notified follow-up has
+ * aged out, the Worker closes it with one "resolved" (#705 re-review).
+ * No 7-day reminder (low priority, time-boxed).
  */
 async function followUpFailureProblem(
   fetchImpl: FetchLike,

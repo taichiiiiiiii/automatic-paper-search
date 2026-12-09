@@ -65,8 +65,12 @@ export interface WatchdogState {
   alerted_at: string | null;
   /**
    * #705: sorted followup:* keys already notified. A new key triggers a
-   * one-off low-priority notification; an aged-out key is dropped silently
-   * (no "resolved"). Follow-ups get no 7-day reminder.
+   * one-off low-priority notification. Follow-ups get no 7-day reminder.
+   * Age-out is silent while a core alert is open or another notified
+   * follow-up is still in the window; when a follow-up-only alert opened
+   * the issue (alerted_fingerprint === "") and EVERY notified follow-up
+   * has aged out, decideAlert returns "resolved" once to close it (#705
+   * re-review — otherwise that issue would stay open forever).
    */
   alerted_followups: string;
   /** Published-theme baseline for the drop check. */
@@ -131,16 +135,21 @@ export type AlertDecision =
 
 /**
  * #705: follow-up (followup:*) problems are ephemeral — visible for at most
- * one 24 h window — and must not drive the persistent-issue lifecycle:
+ * one 24 h window — and do not drive the CORE issue lifecycle:
  *  - the resolved / new / reminder decision uses ONLY core (non-followup)
  *    problems against the core fingerprint (state.alerted_fingerprint);
- *  - a follow-up key that ages out is dropped silently (never "resolved",
- *    never a re-send of the unchanged core set);
+ *  - while a core alert is open, a follow-up key that ages out is dropped
+ *    silently (never "resolved", never a re-send of the unchanged core set);
  *  - a NEW follow-up key is notified once: on its own when the core set is
  *    unchanged (visitor problems are not re-sent), or alongside a core
  *    new/reminder alert;
  *  - follow-ups get no 7-day reminder (chosen behaviour: low priority,
  *    time-boxed to 24 h, notified once — see docs/design/54 §3.10.7).
+ * #705 re-review (issue lifecycle): a follow-up-only alert OPENS the
+ * watchdog issue while no core alert is open (alerted_fingerprint === "").
+ * When every notified follow-up has aged out, return "resolved" ONCE so
+ * alert.yml closes that issue; runScheduled clears alerted_followups on
+ * the resolved dispatch, so the next tick is silent again.
  * `notify` carries exactly the problems the alert summary should list.
  */
 export function decideAlert(
@@ -162,7 +171,19 @@ export function decideAlert(
       // core fingerprint is kept so the next tick sends "resolved".
       return { action: "problem", reason: "new", notify: newFollowups };
     }
-    return state.alerted_fingerprint ? { action: "resolved" } : { action: "none" };
+    if (state.alerted_fingerprint) return { action: "resolved" };
+    // No core alert is open. If a follow-up-only alert opened the issue
+    // (notified follow-ups exist) and every one of them has aged out of the
+    // 24 h window, close that issue once with "resolved". While any notified
+    // follow-up is still current the issue stays open (silent).
+    const currentFollowups = new Set(followups.map((p) => p.key));
+    if (
+      notifiedFollowups.size > 0 &&
+      [...notifiedFollowups].every((k) => !currentFollowups.has(k))
+    ) {
+      return { action: "resolved" };
+    }
+    return { action: "none" };
   }
   if (coreFp !== state.alerted_fingerprint) {
     return { action: "problem", reason: "new", notify: [...core, ...newFollowups] };
@@ -184,6 +205,14 @@ export function buildSummary(
 ): string {
   const at = now.toISOString();
   if (decision.action === "resolved") {
+    // #705 re-review: an empty previous CORE fingerprint means the open
+    // issue was opened by a follow-up-only alert and every notified
+    // follow-up has aged out of the 24 h window. Nothing was fixed — the
+    // summary must say the notification window ended, not claim the
+    // problem was resolved (alert.yml posts this as the closing comment).
+    if (previousFingerprint === "") {
+      return `${at} の見張り: 低優先の問題（追従 run の失敗）は 24 時間を過ぎたため対象外にしました。問題の修正ではなく、通知期間の終了です。`;
+    }
     return `${at} の見張りでは問題は見つかりませんでした（前回までの問題は解消）。`;
   }
   if (decision.action !== "problem") return "";
@@ -318,8 +347,12 @@ export async function runScheduled(
       themes.count !== null && themes.count >= 1 ? themes.count : state.published_themes,
     last_run_at: now.toISOString(),
   };
-  // #705: silent age-out — prune notified follow-up keys that left the 24 h
-  // window even when nothing is dispatched (never a false "resolved").
+  // #705: prune notified follow-up keys that left the 24 h window even when
+  // nothing is dispatched (silent age-out while a core alert is open or
+  // another notified follow-up is still current). When the follow-up-only
+  // alert was the only thing keeping the issue open, decideAlert returns
+  // "resolved" instead and the dispatch below clears the state (#705
+  // re-review).
   if (decision.action === "none") {
     next.alerted_followups = followupFp;
   }

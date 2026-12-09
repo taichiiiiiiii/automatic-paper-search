@@ -209,6 +209,41 @@ async function run(
   return { result, calls: f.calls, kv, logs };
 }
 
+// #705: a recent failed arxiv-rebuild follow-up (run 900, exit 4 — not the
+// expected exit-6 refusal) behind a healthy visitor run (800): exactly the
+// low-priority followup:theme-on-demand.yml:900 problem.
+function followupFail(updatedAt = "2026-10-12T23:00:00Z"): Scenario {
+  return {
+    runs: {
+      "theme-on-demand.yml": [
+        {
+          id: 900,
+          status: "completed",
+          conclusion: "failure",
+          display_title: "theme-on-demand: Some Field / arxiv-rebuild-800",
+          updated_at: updatedAt,
+        },
+        {
+          id: 800,
+          status: "completed",
+          conclusion: "success",
+          display_title: "theme-on-demand: Some Field / theme-00000000-0000-4000-8000-000000000000",
+        },
+      ],
+    },
+    jobs: {
+      "900": [
+        {
+          name: "generate",
+          conclusion: "failure",
+          check_run_url: "https://api.github.com/repos/o/r/check-runs/555",
+        },
+      ],
+    },
+    annotations: { "555": [{ message: "Process completed with exit code 4." }] },
+  };
+}
+
 describe("parseTokenExpiration", () => {
   it("parses the UTC and numeric-offset forms GitHub sends", () => {
     expect(parseTokenExpiration("2027-01-07 00:00:00 UTC")?.toISOString()).toBe(
@@ -705,12 +740,15 @@ describe("decideAlert", () => {
   });
 
   // #705 review: follow-up (followup:*) problems are ephemeral (24 h window)
-  // and must NOT drive the persistent-issue lifecycle. They are excluded from
-  // the resolved / fingerprint-change decision: a new follow-up is notified
-  // once on its own, an unchanged one is silent, and an aged-out one is
-  // dropped silently (never a false "resolved").
+  // and are excluded from the CORE resolved / fingerprint-change decision:
+  // a new follow-up is notified once on its own, an unchanged one is silent.
+  // #705 re-review (issue lifecycle): a follow-up-only alert OPENS the
+  // watchdog issue while no core alert is open (alerted_fingerprint === "").
+  // When every notified follow-up has aged out, decideAlert must return
+  // "resolved" ONCE so alert.yml closes that issue — otherwise it stays open
+  // forever. While a core alert is open, age-out stays silent.
   const fu = (id: number) => ({ key: `followup:theme-on-demand.yml:${id}`, message: `FU${id}` });
-  it("a new follow-up alone alerts once, then stays silent and ages out without resolved", () => {
+  it("a new follow-up alone alerts once, stays silent in the window, then ages out with a resolved-once close", () => {
     const f = [fu(900)];
     expect(decideAlert(f, EMPTY_STATE, now)).toEqual({
       action: "problem",
@@ -719,8 +757,23 @@ describe("decideAlert", () => {
     });
     const notified = { ...EMPTY_STATE, alerted_followups: "followup:theme-on-demand.yml:900" };
     expect(decideAlert(f, notified, now)).toEqual({ action: "none" });
-    // Aged out: no problems and no core alert open → silent, NOT resolved.
-    expect(decideAlert([], notified, now)).toEqual({ action: "none" });
+    // Aged out, no core alert open: the follow-up-only alert opened the
+    // issue, so close it once with "resolved".
+    expect(decideAlert([], notified, now)).toEqual({ action: "resolved" });
+    // runScheduled clears alerted_followups on the resolved dispatch; the
+    // next tick is silent again (resolved exactly once, no churn).
+    expect(decideAlert([], EMPTY_STATE, now)).toEqual({ action: "none" });
+  });
+  it("follow-up age-out is silent while any notified follow-up is still in the window", () => {
+    const notified = {
+      ...EMPTY_STATE,
+      alerted_followups: "followup:theme-on-demand.yml:900\nfollowup:theme-on-demand.yml:901",
+    };
+    // 900 aged out, 901 still current (already notified) → the issue stays
+    // open: no resolved, no re-send.
+    expect(decideAlert([fu(901)], notified, now)).toEqual({ action: "none" });
+    // Both aged out → resolved once.
+    expect(decideAlert([], notified, now)).toEqual({ action: "resolved" });
   });
   it("a new follow-up alongside an unchanged visitor problem notifies only the follow-up", () => {
     const visitor = [{ key: "workflow:pages.yml:9", message: "V" }];
@@ -759,9 +812,6 @@ describe("isRepoCheckRunUrl (#705 PAT defence in depth)", () => {
   const env = { GH_OWNER: "o", GH_REPO: "r" };
   it("accepts only the configured repo's check-runs API prefix", () => {
     expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555", env)).toBe(true);
-    expect(
-      isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555/annotations", env),
-    ).toBe(true);
     expect(isRepoCheckRunUrl("https://api.github.com/repos/other/r/check-runs/555", env)).toBe(
       false,
     );
@@ -775,6 +825,63 @@ describe("isRepoCheckRunUrl (#705 PAT defence in depth)", () => {
       false,
     );
     expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/actions/runs/1", env)).toBe(false);
+  });
+  // #705 re-review: the guard parses the URL and requires the EXACT shape
+  // https://api.github.com/repos/<owner>/<repo>/check-runs/<digits> — no
+  // query, fragment, userinfo, port, host suffix or path suffix. The caller
+  // appends `/annotations?per_page=100` itself, so a URL that already carries
+  // a suffix is not the shape GitHub sends.
+  it("#705: the pathname must end at the numeric check-run id (no suffix, no trailing slash)", () => {
+    expect(
+      isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555/annotations", env),
+    ).toBe(false);
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555/", env)).toBe(false);
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555x", env)).toBe(false);
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/abc", env)).toBe(false);
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/", env)).toBe(false);
+  });
+  it("#705: query strings and fragments are rejected (even a bare ? or #)", () => {
+    expect(
+      isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555?per_page=1", env),
+    ).toBe(false);
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555?", env)).toBe(false);
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555#frag", env)).toBe(
+      false,
+    );
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o/r/check-runs/555#", env)).toBe(false);
+  });
+  it("#705: userinfo is rejected (no credentials may ride in the authority)", () => {
+    expect(
+      isRepoCheckRunUrl("https://user:pass@api.github.com/repos/o/r/check-runs/555", env),
+    ).toBe(false);
+    expect(isRepoCheckRunUrl("https://***@evil.example/repos/o/r/check-runs/555", env)).toBe(false);
+    expect(isRepoCheckRunUrl("https://***@api.github.com/repos/o/r/check-runs/555", env)).toBe(
+      false,
+    );
+  });
+  it("#705: the host must be exactly api.github.com (no suffix, subdomain or port)", () => {
+    expect(
+      isRepoCheckRunUrl("https://api.github.com.evil.example/repos/o/r/check-runs/555", env),
+    ).toBe(false);
+    expect(isRepoCheckRunUrl("https://evil.api.github.com/repos/o/r/check-runs/555", env)).toBe(
+      false,
+    );
+    expect(isRepoCheckRunUrl("https://api.github.com:8443/repos/o/r/check-runs/555", env)).toBe(
+      false,
+    );
+    expect(isRepoCheckRunUrl("not a url", env)).toBe(false);
+  });
+  it("#705: owner/repo are regex-escaped (a dot or plus is literal, not a wildcard)", () => {
+    const special = { GH_OWNER: "o.o", GH_REPO: "r+r" };
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o.o/r+r/check-runs/555", special)).toBe(
+      true,
+    );
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/oXo/r+r/check-runs/555", special)).toBe(
+      false,
+    );
+    expect(isRepoCheckRunUrl("https://api.github.com/repos/o.o/rXr/check-runs/555", special)).toBe(
+      false,
+    );
   });
 });
 
@@ -937,10 +1044,13 @@ describe("runScheduled", () => {
 
   // #704 / #705 review: a failed follow-up run is a low-priority problem in
   // the same watchdog issue/email channel (marked 低優先), notified ONCE.
-  // It is excluded from the resolved / fingerprint-change decision: while
-  // unchanged it is silent, and when it ages out of the 24 h window it is
-  // dropped silently — never a false "resolved" that closes the issue.
-  it("#704/#705: a follow-up failure alerts once (low priority), stays silent while unchanged, and ages out silently (no false resolved)", async () => {
+  // It is excluded from the CORE resolved / fingerprint-change decision:
+  // while unchanged it is silent. #705 re-review (issue lifecycle): the
+  // follow-up-only alert OPENED the watchdog issue (no core alert was open),
+  // so when it ages out of the 24 h window the Worker dispatches "resolved"
+  // ONCE to close that issue — with wording that says the problem aged out
+  // of the window, not that it was fixed.
+  it("#704/#705: a follow-up failure alerts once (low priority), stays silent while unchanged, and its age-out closes the issue it opened (resolved once)", async () => {
     const kv = memKv();
     const s: Scenario = {
       runs: {
@@ -984,13 +1094,25 @@ describe("runScheduled", () => {
     const second = await run(s, { kv, at: TUESDAY + 20 * 3_600_000 });
     expect(dispatches(second.calls)).toEqual([]);
 
-    // 26 h later: aged out of the window → SILENT age-out. No "resolved"
-    // dispatch, no issue close, no second email (the #705 churn fix).
+    // 26 h later: aged out of the window. The follow-up-only alert opened
+    // the issue, so this tick closes it: ONE resolved dispatch whose summary
+    // says the low-priority problem aged out (not "解消" — nothing was fixed).
     const third = await run(s, { kv, at: TUESDAY + 26 * 3_600_000 });
-    expect(dispatches(third.calls)).toEqual([]);
+    const d3 = dispatches(third.calls);
+    expect(d3).toHaveLength(1);
+    expect(d3[0]!.workflow).toBe(ALERT_WORKFLOW_FILE);
+    expect(d3[0]!.body.inputs.status).toBe("resolved");
+    expect(d3[0]!.body.inputs.summary).toContain("低優先");
+    expect(d3[0]!.body.inputs.summary).toContain("24 時間");
+    expect(d3[0]!.body.inputs.summary).toContain("対象外");
+    expect(d3[0]!.body.inputs.summary).not.toContain("解消");
     const state = JSON.parse(kv.store[KV_KEY_WATCHDOG_STATE]!);
     expect(state.alerted_fingerprint).toBe("");
     expect(state.alerted_followups).toBe("");
+
+    // The next tick is silent: resolved exactly once, no churn.
+    const fourth = await run(s, { kv, at: TUESDAY + 50 * 3_600_000 });
+    expect(dispatches(fourth.calls)).toEqual([]);
   });
 
   it("#704/#705: a persisting follow-up problem stays silent after the first notification (no 7-day reminder)", async () => {
@@ -1099,5 +1221,82 @@ describe("runScheduled", () => {
     const d4 = dispatches(t4.calls);
     expect(d4).toHaveLength(1);
     expect(d4[0]!.body.inputs.status).toBe("resolved");
+  });
+
+  // #705 re-review (mutation-killing): when the core problem heals and a NEW
+  // follow-up appears on the SAME tick, the follow-up-only alert must KEEP
+  // the core fingerprint and reminder clock, so the NEXT tick still sends
+  // "resolved" for the healed core problem (closing the issue it opened).
+  // A mutant that clears/advances the core state on a follow-up-only alert
+  // loses that resolved (or sends the wrong wording).
+  it("#705: core heals + new follow-up on the same tick → follow-up-only alert keeps the core fingerprint; next tick dispatches resolved", async () => {
+    const kv = memKv();
+    const visitorFail: Scenario = { pageStatus: { [`${SITE}/`]: 500 } };
+    const pageKey = `page:${SITE}/`;
+    const t1 = await run(visitorFail, { kv });
+    expect(dispatches(t1.calls)).toHaveLength(1);
+    expect(JSON.parse(kv.store[KV_KEY_WATCHDOG_STATE]!).alerted_fingerprint).toBe(pageKey);
+
+    // Tick 2 (+1 h): the page healed, a recent follow-up failure appeared.
+    // Only the follow-up is notified; the core fingerprint and alerted_at
+    // are kept for the resolved on the next tick.
+    const t2 = await run(followupFail(), { kv, at: TUESDAY + 3_600_000 });
+    const d2 = dispatches(t2.calls);
+    expect(d2).toHaveLength(1);
+    expect(d2[0]!.body.inputs.status).toBe("problem");
+    expect(d2[0]!.body.inputs.summary).toContain("低優先");
+    expect(d2[0]!.body.inputs.summary).not.toContain(`${SITE}/ が 500`);
+    const t2State = JSON.parse(kv.store[KV_KEY_WATCHDOG_STATE]!);
+    expect(t2State.alerted_fingerprint).toBe(pageKey);
+    expect(t2State.alerted_at).toBe(new Date(TUESDAY).toISOString());
+    expect(t2State.alerted_followups).toBe("followup:theme-on-demand.yml:900");
+
+    // Tick 3 (+26 h): the follow-up aged out, nothing else open → resolved
+    // (once), with the healed wording (the core problem was the open alert).
+    const t3 = await run({}, { kv, at: TUESDAY + 26 * 3_600_000 });
+    const d3 = dispatches(t3.calls);
+    expect(d3).toHaveLength(1);
+    expect(d3[0]!.body.inputs.status).toBe("resolved");
+    expect(d3[0]!.body.inputs.summary).toContain("解消");
+    const t3State = JSON.parse(kv.store[KV_KEY_WATCHDOG_STATE]!);
+    expect(t3State.alerted_fingerprint).toBe("");
+    expect(t3State.alerted_followups).toBe("");
+    expect(t3State.alerted_at).toBeNull();
+
+    // Tick 4: silent — no second resolved.
+    const t4 = await run({}, { kv, at: TUESDAY + 50 * 3_600_000 });
+    expect(dispatches(t4.calls)).toEqual([]);
+  });
+
+  // #705 re-review (mutation-killing): a follow-up-only notice must NOT push
+  // back the core 7-day reminder clock (alerted_at). The reminder is due
+  // 7 days after the CORE alert, not after the follow-up comment.
+  it("#705: a follow-up-only notice leaves alerted_at unchanged — the core 7-day reminder is not pushed back", async () => {
+    const kv = memKv();
+    const visitorFail: Scenario = { pageStatus: { [`${SITE}/`]: 500 } };
+    const t1 = await run(visitorFail, { kv });
+    expect(dispatches(t1.calls)).toHaveLength(1);
+
+    // Tick 2 (+1 h): same visitor problem + a new follow-up → only the
+    // follow-up is notified. alerted_at must stay at tick 1.
+    const t2 = await run({ ...visitorFail, ...followupFail() }, { kv, at: TUESDAY + 3_600_000 });
+    const d2 = dispatches(t2.calls);
+    expect(d2).toHaveLength(1);
+    expect(d2[0]!.body.inputs.summary).toContain("低優先");
+    expect(d2[0]!.body.inputs.summary).not.toContain(`${SITE}/ が 500`);
+    const t2State = JSON.parse(kv.store[KV_KEY_WATCHDOG_STATE]!);
+    expect(t2State.alerted_at).toBe(new Date(TUESDAY).toISOString());
+    expect(t2State.alerted_fingerprint).toBe(`page:${SITE}/`);
+
+    // Tick 3: exactly 7 days after the CORE alert (6 d 23 h after the
+    // follow-up notice). The visitor problem persists, the follow-up aged
+    // out → the reminder fires. Had alerted_at been advanced to tick 2,
+    // this tick would be silent.
+    const t3 = await run(visitorFail, { kv, at: TUESDAY + REMINDER_INTERVAL_MS });
+    const d3 = dispatches(t3.calls);
+    expect(d3).toHaveLength(1);
+    expect(d3[0]!.body.inputs.status).toBe("problem");
+    expect(d3[0]!.body.inputs.summary).toContain("7 日ごとの再通知");
+    expect(d3[0]!.body.inputs.summary).toContain(`${SITE}/ が 500`);
   });
 });
