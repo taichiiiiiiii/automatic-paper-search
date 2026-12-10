@@ -10,10 +10,10 @@
  * (rule 17: never title alone). Synthetic fixtures only — no live
  * data/published dependency (promote re-runs tests on regenerated trees).
  */
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FetchInit, HttpResponseLike } from "../../../src/collect/http/requestWithRetry.js";
 import type { FetchRelatedDeps } from "../../../src/lineage/shared/fetchRelated.js";
 import type { ThemeGraphNode } from "../../../src/lineage/shared/node.js";
@@ -271,6 +271,9 @@ let cacheDir: string;
 beforeEach(() => {
   cacheDir = mkdtempSync(join(tmpdir(), "bfs-short-title-"));
 });
+afterEach(() => {
+  rmSync(cacheDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+});
 
 function jsonResp(status: number, body: unknown): HttpResponseLike {
   return { status, json: async () => body };
@@ -332,7 +335,8 @@ describe("BFS folds the short-title pair and consolidates its edges (#706)", () 
     ]);
     // No edge references the merged-away ID; the survivor's adjacency is
     // the UNION of both records' adjacencies (arXiv record: seed1; CVPR
-    // record: seed2) — the real pair's degree-6 / degree-26 edges survive.
+    // record: seed2). Reference info: in the real KD pair the two records
+    // carry degree 6 and 26 — none of those edges may be lost by the fold.
     const mergedId = "W2620998106";
     expect(result.edges.some((e) => e.src === mergedId || e.dst === mergedId)).toBe(false);
     const keys = result.edges.map((e) => `${e.src}\u0000${e.dst}\u0000${e.relation}`);
