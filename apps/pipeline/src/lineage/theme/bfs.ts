@@ -132,8 +132,9 @@ export interface BFSResult {
   /** R2-2d: candidates the BFS identified as another ID of a node already
    * in the graph (same title, preprint vs venue version) and folded into it. */
   titleMerged: number;
-  /** R2-70 (#498): candidates folded by the versioned-title fallback rule
-   * (no shared stable ID), with both IDs (`meta.version_merges`). */
+  /** R2-70 (#498) / #706: candidates folded by the versioned-title or
+   * short-title fallback rule (no shared stable ID), with both IDs
+   * (`meta.version_merges`). */
   versionMerges: VersionMerge[];
   /** R2-11: how the topic gate judged candidates (`meta.topic_gate`);
    * `null` when the gate is off / no scope. */
@@ -607,7 +608,8 @@ export async function runBfsAndDescendants(
    * always an admitted one, and a record the gate rejected (even one it
    * parked in `pending`) never absorbs a later record: that one is gated
    * under its own ID and relevance. Same rules as the cross-list fold
-   * (TitleIdentity: title, then the R2-70 versioned title). */
+   * (TitleIdentity: title, then the R2-70 versioned title, then the #706
+   * short-title rule). */
   const admitList = (list: Paper[], keep: (p: Paper) => boolean): Paper[] => {
     const local = new TitleIdentity();
     const kept = new Map<string, Paper>();

@@ -651,6 +651,11 @@ export class TitleIdentity {
         (e) => e.id !== paper.paperId && isVersionedPair(self, e),
       );
       if (hits.length === 1) return { id: hits[0]!.id, rule: VERSIONED_TITLE_RULE };
+      // #706 review: an ambiguous versioned group must not be bypassed by
+      // the short-title rule (a colon title can be short enough for the
+      // short index: with "X: …" and "X v2: …" both registered, a venue
+      // "X: …" hits both and stays its own node — fail closed across rules).
+      if (hits.length > 1) return null;
     }
     const short = shortTitleKey(paper.title);
     if (short !== null) {

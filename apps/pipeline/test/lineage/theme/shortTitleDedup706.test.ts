@@ -26,6 +26,7 @@ import {
   SHORT_TITLE_RULE,
   TitleIdentity,
   titleIdentityKey,
+  type VersionedTitlePaper,
   versionedTitleName,
 } from "../../../src/lineage/theme/dedup.js";
 import type { ThemeEdge } from "../../../src/lineage/theme/edges.js";
@@ -84,9 +85,9 @@ const dmlCvprNode = {
   doi: "10.1109/cvpr.2018.00454",
 } as unknown as ThemeGraphNode;
 
-function identityWith(...papers: { paperId: string }[]): TitleIdentity {
+function identityWith(...papers: ({ paperId: string } & VersionedTitlePaper)[]): TitleIdentity {
   const t = new TitleIdentity();
-  for (const p of papers) t.register(p.paperId, p as unknown as Record<string, unknown>);
+  for (const p of papers) t.register(p.paperId, p);
   return t;
 }
 
@@ -146,6 +147,57 @@ describe("short-title-anchored-v1: unit rules (#706)", () => {
 
   it("rejects a year gap of 2", () => {
     expect(identityWith(dmlArxiv).resolveWithRule({ ...dmlCvpr, year: 2019 })).toBeNull();
+  });
+
+  it("rejects an unknown year on either record", () => {
+    expect(identityWith(dmlArxiv).resolveWithRule({ ...dmlCvpr, year: null })).toBeNull();
+    expect(identityWith({ ...dmlArxiv, year: null }).resolveWithRule(dmlCvpr)).toBeNull();
+  });
+
+  it("rejects when the surname sets are not contained, even with the same first author", () => {
+    // Same first author (Zhang) and 4 authors, but Xiang is missing from
+    // the candidate's team: the smaller set is not contained in the larger.
+    const swapped = {
+      ...dmlCvpr,
+      authors: [dmlTeam[0]!, { name: "Someone Else" }, dmlTeam[2]!, dmlTeam[3]!],
+    };
+    expect(identityWith(dmlArxiv).resolveWithRule(swapped)).toBeNull();
+  });
+
+  it("an ambiguous versioned group is not bypassed by the short-title rule (#637)", () => {
+    // A colon title short enough for the short index ("abc def": 2 words,
+    // 7 chars). With both the plain preprint and the v2 preprint registered,
+    // a venue version hits BOTH under versioned-title-v1 (ambiguous, #637)
+    // and must stay its own node — the short rule must not pick the plain
+    // one by exact title and misattribute the v2 venue version to it.
+    const team = [{ name: "Ann Lee" }, { name: "Bob Chen" }];
+    const plain = {
+      paperId: "plainArxiv",
+      title: "ABC: Def",
+      year: 2017,
+      authors: team,
+      externalIds: { ArXiv: "1701.00001", DOI: "10.48550/arXiv.1701.00001" },
+    };
+    const v2 = {
+      paperId: "v2Arxiv",
+      title: "ABC v2: Def",
+      year: 2018,
+      authors: team,
+      externalIds: { ArXiv: "1801.00002", DOI: "10.48550/arXiv.1801.00002" },
+    };
+    const venue = {
+      paperId: "venueDoi",
+      title: "ABC: Def",
+      year: 2018,
+      authors: team,
+      externalIds: { DOI: "10.1109/xyz.2018.00001" },
+    };
+    expect(identityWith(plain, v2).resolveWithRule(venue)).toBeNull();
+    // Without the v2 record the versioned rule answers uniquely (unchanged).
+    expect(identityWith(plain).resolveWithRule(venue)).toEqual({
+      id: "plainArxiv",
+      rule: "versioned-title-v1",
+    });
   });
 
   it("rejects two different venue DOIs (conference vs journal extension)", () => {
