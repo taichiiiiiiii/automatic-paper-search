@@ -23,7 +23,7 @@ import type { BuildCompletenessForExpansion } from "../shared/fetchRelated.js";
 import { type FetchRelatedDeps, fetchRelated, relationCacheHit } from "../shared/fetchRelated.js";
 import type { ThemeGraphNode } from "../shared/node.js";
 import { type CrossrefReferenceSource, listsPaper } from "./crossrefReferences.js";
-import { TitleIdentity, VERSIONED_TITLE_RULE } from "./dedup.js";
+import { type SHORT_TITLE_RULE, TitleIdentity, type VERSIONED_TITLE_RULE } from "./dedup.js";
 import {
   type CitationListSource,
   demoteLowInformationEdge,
@@ -61,9 +61,10 @@ import type { TopicScope } from "./topicScope.js";
 
 type Paper = ThemePaper;
 
-/** One R2-70 fold: `merged` (the candidate's own ID) became `survivor`. */
+/** One recorded fold: `merged` (the candidate's own ID) became `survivor`.
+ * R2-70 (#498) versioned-title rule; #706 short-title rule. */
 export interface VersionMerge {
-  rule: typeof VERSIONED_TITLE_RULE;
+  rule: typeof VERSIONED_TITLE_RULE | typeof SHORT_TITLE_RULE;
   survivor: string;
   merged: string;
   survivor_title: string;
@@ -557,11 +558,15 @@ export async function runBfsAndDescendants(
   const provisional = new Set<string>();
   const admissions = new Map<string, NodeAdmission>();
 
-  const recordFold = (p: Paper, match: { id: string; rule: string }, survivorTitle: unknown) => {
+  const recordFold = (
+    p: Paper,
+    match: { id: string; rule: "title" | VersionMerge["rule"] },
+    survivorTitle: unknown,
+  ) => {
     titleMerged += 1;
-    if (match.rule === VERSIONED_TITLE_RULE && !versionMerges.some((m) => m.merged === p.paperId)) {
+    if (match.rule !== "title" && !versionMerges.some((m) => m.merged === p.paperId)) {
       versionMerges.push({
-        rule: VERSIONED_TITLE_RULE,
+        rule: match.rule,
         survivor: match.id,
         merged: p.paperId,
         survivor_title: String(survivorTitle ?? ""),
@@ -854,9 +859,13 @@ export async function runBfsAndDescendants(
     }
   }
   if (titleMerged > 0) {
+    // #706: per-rule counts (versioned-title and short-title folds).
+    const ruleCounts = new Map<string, number>();
+    for (const m of versionMerges) ruleCounts.set(m.rule, (ruleCounts.get(m.rule) ?? 0) + 1);
+    const byRule = [...ruleCounts.entries()].map(([rule, n]) => `${n} by ${rule}`).join(", ");
     deps.logger?.warn(
       `title identity: folded ${titleMerged} duplicate-ID candidate(s) into existing nodes` +
-        (versionMerges.length > 0 ? ` (${versionMerges.length} by ${VERSIONED_TITLE_RULE})` : ""),
+        (byRule ? ` (${byRule})` : ""),
     );
   }
 
@@ -1428,10 +1437,14 @@ export async function addInfluentialClassics(
       const id = paper.paperId;
       if (nodes.has(id)) continue;
       const refs = citers.length;
-      const twin = titles.resolve(paper);
+      // #706: resolveWithRule (not resolve) so a versioned-title or
+      // short-title twin never becomes a second node here either. The
+      // candidate is discarded, not merged into the graph, so this is
+      // logged only — nothing lands in `meta.version_merges`.
+      const twin = titles.resolveWithRule(paper);
       if (twin !== null) {
         options.logger?.info?.(
-          `topic gate: influential classic candidate ${id} is another record of ${twin} (refs from lineage=${refs})`,
+          `topic gate: influential classic candidate ${id} is another record of ${twin.id} (refs from lineage=${refs}, rule=${twin.rule})`,
         );
         continue;
       }
