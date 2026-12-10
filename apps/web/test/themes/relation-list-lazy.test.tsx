@@ -10,7 +10,7 @@
 // is open; opening it renders them, closing it drops them again.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { EdgeRelationList } from "../../components/themes/EdgeEvidence";
+import { EdgeRelationList, edgeKey } from "../../components/themes/EdgeEvidence";
 import type { LineageEdge, LineageNode } from "../../lib/themes-quality";
 
 function graph(edgeCount: number): {
@@ -26,7 +26,12 @@ function graph(edgeCount: number): {
   }));
   const edges: LineageEdge[] = Array.from({ length: edgeCount }, (_, i) => ({
     src: `p${i % nodeCount}`,
-    dst: `p${(i * 7 + 1) % nodeCount}`,
+    // The block offset floor(i / nodeCount) keeps (src, dst, relation) unique:
+    // within a block 7j mod 80 is a permutation (gcd(7, 80) = 1), and across
+    // blocks the offset shifts dst by 1..7 (< 80), so no two edges share a key.
+    // Without it, i and i + 80 produced identical keys (80 % 5 === 0), and React
+    // logged 520 duplicate-key warnings for graph(600) (#708).
+    dst: `p${(i * 7 + 1 + Math.floor(i / nodeCount)) % nodeCount}`,
     relation: i % 5 === 0 ? "extends" : "baseline_only",
     confidence: 0.6,
     rationale: `edge ${i} の根拠。引用文: "We build on prior work [${i}]."`,
@@ -129,5 +134,12 @@ describe("relation list renders its rows only while open (#515)", () => {
     );
     expect(details().open).toBe(false);
     expect(screen.queryByTestId("edge-relation-list")).toBeNull();
+  });
+
+  it("the 600-edge fixture has unique (src, dst, relation) keys (#708)", () => {
+    const { edges } = graph(600);
+    // edgeKey is the exact string used as the React key of each row; duplicate
+    // keys made React log 520 warnings and bury real regressions in CI logs.
+    expect(new Set(edges.map(edgeKey)).size).toBe(600);
   });
 });
