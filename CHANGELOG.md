@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 強い関係: 学習スケジュール・ハイパーパラメータの違いを述べた文を contrasts にしない（#710）
+
+- 設定の名詞（schedule / learning rate / hyperparameter / batch size / training setup など）が主語の「… differs from X」や、「unlike X, where optimal performance is achieved at α = 1」のようにハイパーパラメータの最適値の違いを述べる文は、手法の名詞（method / approach / loss / architecture など）が無ければ強い関係（contrasts）でなく普通の比較にする（`classify/apiRelations.ts` の `SETTING_SUBJECT_CONTRAST`・`HYPERPARAM_OPTIMUM_CONTRAST`、設計 41 R2-73d）。強い関係を弱める方向だけで、新しく強くなる組は無い。
+- 公開中の全系譜の強い関係 149 本の再生で変わるのは Knowledge Distillation の 2 本だけ（Born Again ← Sequence-Level KD、RLD ← DKD）。監査済み 4 テーマ（24 本）は不変。強い関係の金データに 3 本を足し（id 119〜121）、精度 66/71 = 0.930、正しい強い関係の損失 0。テスト `settingSubjectContrastR710.test.ts`。公開データは作り直していない。
+- Opus レビューを受けて規則を狭めた: temperature / weight decay / warm-up を設定の名詞から外し（KD・最適化器ではそれ自体が手法）、設計の修飾語（learnable / adaptive / dynamic / curriculum / instance-wise / predicted / proposed / our new）や最適化器・スケジュール設計の手がかり（optimizer / decouple / propose / adapt* / anneal* / restart*）があれば当てず、手法の名詞に model（teacher / student model を除く）/ network / strategy / scheme / design / paradigm を足した。レビューの誤検出例 7 文・修飾 3 語・新しい名詞を strong のまま固定（テスト 43 件）。再生と金データの結果は狭める前と同じ。id 119・120 による金データの改善は循環的で、独立な証拠は 118 本不変と id 121 のみ。
+- 2 回目の Opus レビューを受けて「teacher/student model」を手法の名詞から外すのは「for the/our/a/each teacher|student model」の句のときだけにした（「our student model is trained …」などの手法の対比は strong のまま）。
+
 ### Fixed — 家系図: 短い題名の preprint / 学会版を安定 ID と著者の錨でまとめる（#706、R2-80）
 
 - Knowledge Distillation の "Deep Mutual Learning"（2017 arXiv / 2018 CVPR）が 2 ノードで公開されていた。3 語の題名は題名索引（4 語未満は `null`）にもコロン付き版違い索引にも入らず、比較されなかった。新規則 `short-title-anchored-v1`: 正規化題名の完全一致（2 語以上の短い題名）は候補を選ぶためだけで、統合の判断は版違い規則と共通の錨（年差 1 以内・第一著者一致＋姓集合の包含 2 名以上・arXiv id がちょうど片方・異なる会議 DOI 2 つは拒否・曖昧なら統合しない）。`resolveWithRule` のみ（title → versioned → short）。`meta.version_merges` に規則名付きで記録。
