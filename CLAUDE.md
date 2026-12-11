@@ -391,13 +391,13 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `e2e` | ✅ `develop`（paths） | ✅ `develop`（paths） | | ✅ | Playwright 3 エンジン |
 | `lighthouse` | ✅ `develop`（paths） | ✅（paths） | ✅ `0 2 * * 1` | ✅ | |
 | `prod-e2e` | | | ✅ `40 3 * * 1` | ✅ | `workflow_run`: 公開し得る 8 本（pages など）が `develop` で完了したあと本番に `@prod` を流す。GITHUB_TOKEN で起動された run（拡張版・regen-retry 経由の regen-themes）は `workflow_run` を起こさないので、`theme-on-demand`・`regen-themes` の `prod-e2e` ジョブが release の後に dispatch する（#508） |
-| `regen-retry` | | | ✅ `17 9 * * *` | ✅ | `regen-pending.json` のテーマを `regen-themes` で作り直す |
+| `regen-retry` | | | | ✅ のみ | 毎日 Worker の Cron Trigger（`30 0 * * *`）が dispatch（#711。GitHub の schedule は 6〜17 時間遅れ・欠落があったため）。`regen-pending.json` のテーマを `regen-themes` で作り直す（空なら何もしない） |
 | `conference-watch` / `theme-feeds` | | | | ✅ のみ | 月曜（UTC）に Worker の Cron Trigger（`apps/api/wrangler.jsonc` の `30 0 * * *`、`watchdog/scheduled.ts`）が dispatch（`theme-feeds` は `days=45`） |
 | `alert` | | | | ✅ のみ | Worker の cron が問題の集合が変わったとき（解消時は resolved）と、同じ問題が続く間は 7 日ごとに dispatch。`prod-e2e` も失敗・回復時に dispatch（channel `prod-e2e`） |
 | `collect-weekly` / `collect-daily-watch` / `regen-themes` / `theme-on-demand` / `conference-on-demand` / `conference-lineage-regen` | | | | ✅ のみ | |
 | `legacy-redirects` | | | | ✅（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
 
-- **GitHub の `schedule` を持つのは `lighthouse`・`prod-e2e`・`regen-retry` の 3 本。** 見張りの通知・新しい回の検知・テーマの新着フィードは Worker の cron が dispatch する（GitHub の schedule は遅れ、60 日使わないと止まるため）。カタログは自動では更新されない。更新は dispatch で明示的に回す。
+- **GitHub の `schedule` を持つのは `lighthouse`・`prod-e2e` の 2 本。** 見張りの通知・新しい回の検知・テーマの新着フィード・作り直しの再試行（`regen-retry`、毎日）は Worker の cron が dispatch する（GitHub の schedule は遅れ、60 日使わないと止まるため）。カタログは自動では更新されない。更新は dispatch で明示的に回す。
 - `tests.yml`: tracked な `*.py` が 0 件か → Biome → typecheck → web build → test（skip は warning）→ `validate bundle`。
 - `data-audit.yml`: `data/published/themes/*/lineage.json`・`themes-manifest.json`・`data/published/*/lineage.json`・関連 builder/auditor の変更で 2 つの監査を走らせる。
 - `pages.yml`: `data/published/**`・`data/config/conference-copy/**`・`apps/web/**`・`packages/core/**`・`schemas/**`・lockfile・`apps/pipeline/src/release/**` などの push で、`source_sha: github.sha` を `pages-release.yml` に渡す。

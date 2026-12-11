@@ -95,7 +95,7 @@
 ## 実装メモ（2026-10-10）
 
 - **分類率（D3）の定義**: 関係のうち、根拠のある分類（LLM・Semantic Scholar の引用意図・引用文のパターン・題名の版・基礎論文の一覧）の割合。年と引用だけからの推測（`citation_heuristic`・`year_cite`）だけを「未分類」と数える。根拠の出どころを問わないので、関係の分類を API に切り替えてもそのまま使える
-  - 生成時: 8 割未満なら書き出さず、終了コード 5 で失敗（`--min-classified-rate`、方針の `theme_min_evidence_classified_rate`）。上限切れが原因なら `regen-pending.json` に記録し、`regen-retry.yml` が毎日 09:17 UTC に作り直す（最大 5 回）
+  - 生成時: 8 割未満なら書き出さず、終了コード 5 で失敗（`--min-classified-rate`、方針の `theme_min_evidence_classified_rate`）。上限切れが原因なら `regen-pending.json` に記録し、`regen-retry.yml` が毎日作り直す（最大 5 回。起動は 2026-12 から Worker の cron の 00:30 UTC、下の「R2-6 の続き（#711）」）
   - 品質表でも同じ値を `evidence_classified_rate` として検査する（公開済みの古い成果物にも効かせるため）
 - **`generator_current`**: 方針の `theme_min_generated_at`（いまは 2026-10-10T05:00:00Z、R2-2d の規則が入った時刻）より前に作られたテーマは公開しない。生成の規則を大きく変えたら、この時刻を進める
 - **初回の結果**: 未監査で公開 2（graph-neural-network・mixture-of-experts）、非公開 2（vision-transformer は分類率 45%、flash-attention は古い規則での生成）。監査済みは 0（R2-8 で GNN から）
@@ -1372,3 +1372,12 @@ Knowledge Distillation の家系図に "Deep Mutual Learning" が 2 ノード（
 - **公開データ**: この PR では変わらない。KD の作り直しは公開ノード 75 → 74 の縮小ゲートに当たるため `allow_shrink` のユーザー判断が要る（再生成・dispatch はこの作業では行わない）。作り直し後の再計測（別作業）: DML 1 ノード・`meta.version_merges` 1 件・「Distilling … → DML」の `extends` 1 本（今は 2 本で強い関係を 1 本多く数えている）。
 - **新しい API 呼び出し**: なし（取得済みレコードの題名・著者・arXiv id・DOI だけ）。
 - **既知の限界（仕様として残す）**: 2 レコードがどちらも seed（focus）として入った場合は fold を通らないので統合されない。今回の DML は 2 件とも非 focus。
+
+### R2-6 の続き（#711）作り直しの再試行を Worker の cron から起動する
+
+- **問題**: `regen-retry.yml` は GitHub の `schedule:`（`17 9 * * *`）で動いていたが、GitHub 側の慢性的な遅れで開始が 6〜17 時間ずれ（12/10 の枠は +17.35 時間、run 48699637229）、12/2 の枠は実行されなかった。
+- **変更**: `regen-retry.yml` から `schedule:` を外し、`workflow_dispatch` だけにした。本番 Worker の唯一の Cron Trigger（`30 0 * * *`、毎日 09:30 JST）の `scheduled()` が、曜日の条件なしで毎日 `regen-retry.yml` を dispatch する（`REGEN_RETRY_WORKFLOW_FILE`、入力なし、`DISPATCH_MODE=live` のときだけ）。dispatch に失敗したら問題 `dispatch:regen-retry` として見張りの通知に載る（`conference-watch` と同じ形）。Cron Trigger は増やさない（アカウントで 5 個まで・他プロジェクトと共有。`wrangler.jsonc` は変えていない）。
+- **前後**: 前 = GitHub の schedule、開始のずれ 6〜17 時間・欠落あり。後 = Worker の cron（`conference-watch`・`theme-feeds` で実績のある経路）。GitHub の `schedule` を持つ workflow は 3 本 → 2 本（`lighthouse`・`prod-e2e`）。
+- **時刻の変更の影響**: 09:17 UTC は Gemini 無料枠の日次リセット（太平洋時間 0 時 = 07:00/08:00 UTC）の後を狙った時刻だった。新しい 00:30 UTC はリセットの前になる。LLM なしの既定（R2-24、`PAPERPILOT_LINEAGE_LLM=off`）では上限切れは記録されず `regen-pending.json` は空なので、毎日の run は何もせず終わる。LLM を有効にした run だけがテーマを残し、そのときはリセット前の再試行で再び上限に当たり得るが、試行ごとに回数が増え、5 回で再試行の対象から外れて見張り（`regen-pending:<theme>`）が人に渡す。
+- **テスト**: `apps/api/test/watchdog/scheduled.test.ts`（月〜日の 7 日すべてで 1 回ずつ dispatch・入力なし・ref は develop、失敗時の `dispatch:regen-retry` と PAT の伏せ字、PAT なし、dry-run では dispatch しない）、`workflow-dispatch-contract.test.ts`（月曜の dispatch 一覧に `regen-retry.yml`）、`r2-6-regen-reliability.test.ts`（`on:` は `workflow_dispatch` だけ・Worker が毎日 dispatch する、を固定。旧 schedule のピンを置き換え）。
+- **反映**: マージ = Worker のデプロイ（Workers Builds）。マージ後 7 日間、00:30 UTC ±5 分に `regen-retry` の run が付くかを確かめる（付かなければ見張りが `dispatch:regen-retry` で知らせる）。

@@ -18,6 +18,7 @@ import {
   EMPTY_STATE,
   KV_KEY_WATCHDOG_STATE,
   parseState,
+  REGEN_RETRY_WORKFLOW_FILE,
   REMINDER_INTERVAL_MS,
   runScheduled,
   THEME_FEEDS_DAYS,
@@ -181,7 +182,8 @@ function mockFetch(s: Scenario = {}) {
   return { fn, calls };
 }
 
-function dispatches(calls: Call[]) {
+/** Every workflow_dispatch the run made, in order. */
+function allDispatches(calls: Call[]) {
   return calls
     .filter((c) => c.url.endsWith("/dispatches"))
     .map((c) => ({
@@ -189,6 +191,16 @@ function dispatches(calls: Call[]) {
       body: JSON.parse(String(c.init?.body)) as { ref: string; inputs: Record<string, string> },
       auth: (c.init?.headers as Record<string, string> | undefined)?.authorization,
     }));
+}
+
+/**
+ * #711: every live run also dispatches regen-retry.yml (the daily clock).
+ * The alert / weekly-scheduler tests below count the OTHER dispatches, so
+ * this view leaves the daily one out; the regen-retry cases use
+ * {@link allDispatches} and pin it explicitly.
+ */
+function dispatches(calls: Call[]) {
+  return allDispatches(calls).filter((d) => d.workflow !== REGEN_RETRY_WORKFLOW_FILE);
 }
 
 async function run(
@@ -906,10 +918,11 @@ describe("parseState", () => {
 });
 
 describe("runScheduled", () => {
-  it("healthy Tuesday: no dispatch at all, baseline stored", async () => {
+  it("healthy Tuesday: only the daily regen-retry dispatch, baseline stored", async () => {
     const { result, calls, kv } = await run({});
     expect(result.problems).toEqual([]);
-    expect(dispatches(calls)).toEqual([]);
+    expect(allDispatches(calls).map((d) => d.workflow)).toEqual([REGEN_RETRY_WORKFLOW_FILE]);
+    expect(result.regenRetryDispatched).toBe(true);
     const state = JSON.parse(kv.store[KV_KEY_WATCHDOG_STATE]!);
     expect(state.published_themes).toBe(4);
     expect(state.alerted_fingerprint).toBe("");
@@ -921,9 +934,10 @@ describe("runScheduled", () => {
 
   it("dispatches conference-watch.yml and theme-feeds.yml on Mondays only", async () => {
     const mon = await run({}, { at: MONDAY });
-    expect(dispatches(mon.calls).map((d) => d.workflow)).toEqual([
+    expect(allDispatches(mon.calls).map((d) => d.workflow)).toEqual([
       CONFERENCE_WATCH_WORKFLOW_FILE,
       THEME_FEEDS_WORKFLOW_FILE,
+      REGEN_RETRY_WORKFLOW_FILE,
     ]);
     expect(dispatches(mon.calls)[0]!.body.ref).toBe("develop");
     expect(dispatches(mon.calls)[1]!.body.inputs).toEqual({ days: THEME_FEEDS_DAYS });
@@ -1025,7 +1039,52 @@ describe("runScheduled", () => {
       { at: MONDAY, env: { DISPATCH_MODE: "dry-run" } },
     );
     expect(result.problems.map((p) => p.key)).toContain(`page:${SITE}/`);
-    expect(dispatches(calls)).toEqual([]);
+    expect(allDispatches(calls)).toEqual([]);
+    expect(result.regenRetryDispatched).toBe(false);
+  });
+
+  // #711: regen-retry.yml lost GitHub's `schedule:` (hours late, sometimes
+  // skipped); the Worker's single daily cron is its clock now.
+  it("#711: dispatches regen-retry.yml every day (no weekday gate) to develop with no inputs", async () => {
+    // Monday .. Sunday of one week.
+    for (let i = 0; i < 7; i++) {
+      const at = MONDAY + i * 86_400_000;
+      const r = await run({}, { at });
+      const rr = allDispatches(r.calls).filter((d) => d.workflow === REGEN_RETRY_WORKFLOW_FILE);
+      expect(rr).toHaveLength(1);
+      expect(rr[0]!.body).toEqual({ ref: "develop", inputs: {} });
+      expect(rr[0]!.auth).toBe(`Bearer ${PAT}`);
+      expect(r.result.regenRetryDispatched).toBe(true);
+      expect(r.result.problems).toEqual([]);
+      expect(r.logs.join("\n")).toContain("regen-retry=true");
+    }
+  });
+
+  it("#711: a failed regen-retry dispatch becomes the dispatch:regen-retry problem (PAT redacted)", async () => {
+    const kv = memKv();
+    const { result, logs } = await run({ dispatchStatus: 403 }, { kv });
+    expect(result.regenRetryDispatched).toBe(false);
+    expect(result.problems.map((p) => p.key)).toEqual(["dispatch:regen-retry"]);
+    expect(result.problems[0]!.message).toContain("regen-retry.yml を起動できなかった（403");
+    expect(result.problems[0]!.message).not.toContain(PAT);
+    expect(logs.join("\n")).toContain("regen-retry=false");
+    expect(logs.join("\n")).toContain("  - dispatch:regen-retry");
+  });
+
+  it("#711: a missing dispatch PAT is reported as dispatch:regen-retry, not thrown", async () => {
+    const { result, calls } = await run({}, { env: { GH_DISPATCH_PAT: "" } });
+    expect(allDispatches(calls).map((d) => d.workflow)).not.toContain(REGEN_RETRY_WORKFLOW_FILE);
+    expect(result.regenRetryDispatched).toBe(false);
+    expect(result.problems.map((p) => p.key)).toContain("dispatch:regen-retry");
+  });
+
+  it("#711: a dry-run Worker never dispatches regen-retry.yml, on any weekday", async () => {
+    for (const at of [MONDAY, TUESDAY]) {
+      const { result, calls } = await run({}, { at, env: { DISPATCH_MODE: "dry-run" } });
+      expect(allDispatches(calls)).toEqual([]);
+      expect(result.regenRetryDispatched).toBe(false);
+      expect(result.problems.map((p) => p.key)).not.toContain("dispatch:regen-retry");
+    }
   });
 
   it("never throws when every fetch rejects", async () => {
