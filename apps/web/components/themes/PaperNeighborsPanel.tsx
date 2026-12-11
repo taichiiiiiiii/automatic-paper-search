@@ -19,10 +19,11 @@
  */
 import { useMemo, useState } from "react";
 import { paperLink } from "../../lib/lineage/evidence";
+import { edgeRelationLabelJa, isFoundationalCite } from "../../lib/lineage/foundational";
 import type { LineagePath, NeighborItem, PriorDerivative } from "../../lib/lineage/paper-neighbors";
 import type { LineageEdge, LineageNode } from "../../lib/themes-quality";
 import { useRelationAudited } from "../lineage/relation-audit";
-import { edgeKey, relationLabelJa } from "./EdgeEvidence";
+import { edgeKey } from "./EdgeEvidence";
 
 const LIST_LIMIT = 12;
 
@@ -105,12 +106,12 @@ function NeighborList({
                 <div className="flex flex-wrap items-baseline gap-1">
                   <span
                     className={`rounded px-1 ${
-                      item.kind === "reference"
+                      item.kind === "reference" || item.kind === "foundational"
                         ? "bg-surface-2 text-ink-subtle"
                         : "bg-accent/10 text-accent-strong"
                     }`}
                   >
-                    {relationLabelJa(item.edge.relation, audited)}
+                    {edgeRelationLabelJa(item.edge, audited)}
                     {item.kind === "strong-indirect" && `・${item.hops} 段`}
                   </span>
                   <span className="text-ink-subtle">{yearOf(nodeById, item.id)}</span>
@@ -177,11 +178,16 @@ function PathView({
   onShowEvidence: (key: string, opener?: Element) => void;
 }) {
   const audited = useRelationAudited();
+  // #715: UNAUDITED foundational reference-list cites are neither 強い関係 nor
+  // 参照（背景）; an audited collection counts them among 強い関係 (so they are
+  // not double-counted here).
+  const foundationalCount = path.steps.filter((s) => isFoundationalCite(s.edge) && !audited).length;
   return (
     <div data-lineage-path-result>
       <p className="text-xs text-ink-muted">
-        {path.steps.length} 段（強い関係 {path.strongCount} 本・参照（背景）
-        {path.steps.length - path.strongCount} 本）
+        {path.steps.length} 段（強い関係 {path.strongCount} 本
+        {foundationalCount > 0 ? `・基礎文献として引用 ${foundationalCount} 本` : ""}
+        ・参照（背景）{path.steps.length - path.strongCount - foundationalCount} 本）
       </p>
       <ol className="mt-1 space-y-0.5 text-xs">
         {path.nodeIds.map((id, i) => {
@@ -193,8 +199,8 @@ function PathView({
                   <span aria-hidden="true">{step.direction === "forward" ? "↓" : "↑"}</span>
                   <span>
                     {step.direction === "forward"
-                      ? `次の論文がこの論文を基にした: ${relationLabelJa(step.edge.relation, audited)}`
-                      : `この論文が次の論文を基にした: ${relationLabelJa(step.edge.relation, audited)}`}
+                      ? `次の論文がこの論文を基にした: ${edgeRelationLabelJa(step.edge, audited)}`
+                      : `この論文が次の論文を基にした: ${edgeRelationLabelJa(step.edge, audited)}`}
                   </span>
                   <button
                     type="button"
@@ -257,7 +263,7 @@ export function PaperNeighborsPanel({
         論文ごとの土台と発展
       </h3>
       <p className="text-xs text-ink-subtle">
-        家系図のカードか下の一覧で論文を選ぶと、その論文の土台と発展を出します（強い関係が先、参照（背景）は後）。
+        家系図のカードか下の一覧で論文を選ぶと、その論文の土台と発展を出します（強い関係が先、基礎文献として引用と参照（背景）は後）。
       </p>
       <label className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
         <span>論文</span>
@@ -352,7 +358,7 @@ export function PaperNeighborsPanel({
               </select>
             </label>
             <p className="mt-1 text-xs text-ink-subtle">
-              系譜の線だけを使った最短の経路です（向きは問いません。強い関係を優先し、参照（背景）は
+              系譜の線だけを使った最短の経路です（向きは問いません。強い関係を優先し、基礎文献として引用と参照（背景）は
               2 本分に数えます）。
             </p>
             {pathToId &&

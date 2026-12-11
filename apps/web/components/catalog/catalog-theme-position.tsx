@@ -5,19 +5,32 @@
  * when the paper is in no published theme.
  */
 import { BASE_PATH } from "../../lib/config";
+import { FOUNDATIONAL_CITE_LABEL_JA } from "../../lib/lineage/foundational";
 import { relationLabelFor } from "../../lib/lineage/relations";
 import { type ThemePosition, themeFocusPath } from "../../lib/lineage/theme-position";
 import styles from "./catalog.module.css";
 
 const ORDER = ["supersedes", "successor", "extends", "ablation", "contrasts", "baseline_only"];
 
-function breakdown(counts: Record<string, number>): string {
+/** Per-relation breakdown. #715: labels respect the collection tier (audited
+ * → plain 拡張, unaudited → 拡張（候補）), and UNAUDITED foundational
+ * reference-list cites get their own hedged label rather than being counted
+ * as 拡張（候補） (they are not confirmed method developments). */
+function breakdown(
+  counts: Record<string, number>,
+  foundationalCount: number,
+  audited: boolean,
+): string {
   const keys = Object.keys(counts).sort((a, b) => {
     const ia = ORDER.indexOf(a);
     const ib = ORDER.indexOf(b);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1);
   });
-  return keys.map((k) => `${relationLabelFor(k, false)} ${counts[k]}`).join("・");
+  const parts = keys.map((k) => `${relationLabelFor(k, audited)} ${counts[k]}`);
+  if (foundationalCount > 0 && !audited) {
+    parts.push(`${FOUNDATIONAL_CITE_LABEL_JA} ${foundationalCount}`);
+  }
+  return parts.join("・");
 }
 
 export function ThemePositionSection({ positions }: { positions: readonly ThemePosition[] }) {
@@ -44,8 +57,15 @@ export function ThemePositionSection({ positions }: { positions: readonly ThemeP
             )}
             {p.tier === "unaudited" && <span className="ml-1 text-ink-subtle">（未監査）</span>}
             <div className="mt-0.5">
-              発展 {p.derivativeCount} 本{p.derivativeCount > 0 && `（${breakdown(p.derivedBy)}）`}
-              ・土台 {p.priorCount} 本{p.priorCount > 0 && `（${breakdown(p.buildsOn)}）`}
+              {`発展 ${p.derivativeCount} 本${
+                p.derivativeCount > 0
+                  ? `（${breakdown(p.derivedBy, p.foundationalDerivedCount, p.tier === "audited")}）`
+                  : ""
+              }・土台 ${p.priorCount} 本${
+                p.priorCount > 0
+                  ? `（${breakdown(p.buildsOn, p.foundationalPriorCount, p.tier === "audited")}）`
+                  : ""
+              }`}
             </div>
           </li>
         ))}

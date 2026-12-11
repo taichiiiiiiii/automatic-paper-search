@@ -9,7 +9,7 @@
  */
 import { authorFamilyName } from "@paperpilot/core/author-name";
 import { edgeMethodLabelJa, paperLink } from "./lineage/evidence";
-import { relationLabelFor } from "./lineage/relations";
+import { edgeRelationLabelJa } from "./lineage/foundational";
 
 // ---- CSV -------------------------------------------------------------------
 
@@ -227,7 +227,7 @@ export function themeEdgesToCsv<E extends ExportEdge>(
       e.dst,
       nodeById.get(e.dst)?.title ?? "",
       e.relation,
-      relationLabelFor(e.relation, audited, ""),
+      edgeRelationLabelJa(e, audited, ""),
       Number.isFinite(e.confidence) ? e.confidence.toFixed(2) : "",
       edgeMethodLabelJa(e.provenance?.classification?.method ?? null, e.rationale),
       e.rationale,

@@ -10,7 +10,7 @@
 
 import { ISSUES_URL } from "../site-links";
 import { edgeMethodLabelJa } from "./evidence";
-import { relationLabelFor } from "./relations";
+import { edgeRelationLabelJa } from "./foundational";
 
 export const LINEAGE_FEEDBACK_TEMPLATE = "lineage-feedback.yml";
 export const LINEAGE_FEEDBACK_LABEL = "lineage-feedback";
@@ -65,8 +65,8 @@ export function lineageFeedbackIssueUrl(args: {
 }): string {
   const { theme, edge, older, newer } = args;
   const audited = args.audited ?? false;
-  const relJa = relationLabelFor(edge.relation, audited, edge.relation);
-  const plainJa = relationLabelFor(edge.relation, true, edge.relation);
+  const relJa = edgeRelationLabelJa(edge, audited, edge.relation);
+  const plainJa = edgeRelationLabelJa(edge, true, edge.relation);
   const candidate = relJa !== plainJa;
   const method = edgeMethodLabelJa(edge.provenance?.classification?.method ?? null, edge.rationale);
   const confidence = Number.isFinite(edge.confidence) ? edge.confidence.toFixed(2) : "—";

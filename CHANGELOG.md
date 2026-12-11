@@ -6,6 +6,18 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 家系図: 基礎文献リスト由来の extends を「基礎文献として引用（手法の発展かは未確認）」と別表示する（#715、表示のみ・web。Opus レビュー改訂を含む）
+
+- 基礎文献許可リスト由来の `extends`（`provenance.classification.method = foundational_allowlist`。引用文の証拠がなく、参考文献リストだけで確認した関係）を、**未監査コレクションで**「拡張（候補）」ではなく **「基礎文献として引用（手法の発展かは未確認）」** と表示し、細く・薄く・短い破線（緑・「2 3」・butt キャップ）で描く。表示のみ変更で、公開データ・パイプライン・監査フィクスチャは変わらない（データ上の relation は `extends` のまま）。
+- **監査済みコレクションは豁免（Opus レビュー改訂）**: 監査済み tier は既に全ての強い関係を人が correct と判定済み（`buildLineageQuality` は誤った強い関係で fail する）なので、ヘッジは `isFoundationalCite(e) && !audited` のときだけ適用する。監査済みは改訂前の表示（plain「拡張」、根拠パネルは「人が確認済み」注記。判定方法欄は引き続き「基礎文献リスト」）を維持する。当初の「オーナー承認（12/11）が監査済みテーマのヘッジ表示まで含んでいた」という主張は撤回する（承認は未監査の別表示に対するもの）。実測: Vision Transformer（監査済み）の 2 本は「拡張」のまま。
+- 実測: 公開 16 テーマ中 4 テーマの 23 本 — Knowledge Distillation 11（全て Hinton 2015 → X）、Diffusion Models 7（DDPM → X）、State Space Models 3（Mamba → X）、Vision Transformer 2（監査済み・豁免）。会議版系譜は 0 本。
+- 強い関係の UI カウント/サマリから除外（**未監査のみ**）: テーマ見出しの「判定できたのは n 件だけ」注記（KD は 14 → 3。監査済みは基礎文献由来も強い関係に数える）、2 論文経路の「強い関係 X 本」（基礎文献由来は「基礎文献として引用 Z 本」と別掲・経路コストは参照と同じ 2 本分）、土台/発展リストは第 3 の分類（muted 表示・強い関係の間接辿りには使わない）。
+- **本流（主経路）の重みは後継並み 2.5（Opus レビュー改訂）**: 参照並み（1）だと KD の本流が Hinton → A Gift from KD → Born Again → … の背骨から外れるため、2.5（confirmed extends 3 より下・参照 1 より上）にして背骨を回復。Diffusion / SSM / ViT の本流は不変（実測・fixture テストで固定）。この重みは tier に依存しない（経路コストの heuristic）。
+- **関係フィルタチップのサブカウント（未監査のみ）**: 基礎文献由来辺があるとき extends チップに「拡張（候補） 12（うち基礎文献として引用 11）」と内訳を表示（title 属性にも。375px で折り返し確認済み）。relation 別件数（フィルタ意味論）は維持。監査済みはサブカウントなし。
+- **根拠文言の上書き（未監査のみ）**: tooltip・aria-label・根拠パネル・関係一覧・タイムラインで、基礎文献由来辺の rationale を「「X」は分野の基礎文献「Y」を引用しています（参考文献リストで確認）。手法を発展させたかは確かめていません。」（X=引用する側 dst・Y=引用される側 src）に置き換え、規則の過剰主張（「…拡張関係で残している」）を出さない。
+- 表示面: 辺 tooltip・aria-label・根拠パネル（見出しと注記）・テーマ/会議の関係一覧・会議グラフ tooltip・**CSV export の relation_ja（export-visible。未監査はヘッジラベル・監査済みは plain「拡張」）**・誤り報告 Issue 本文・凡例（該当テーマにだけ「緑の短い破線」の行・butt キャップで破線を視認可能に）・**年×被引用タイムライン（Opus レビュー defect 修正: `edgeRelationLabelJa` と hedged stroke を使用）**・**カタログ「系譜での位置」の内訳と `theme-position.ts` の strongDerivative（潜在過剰主張の修正）**。日本語の平易な文言で内部用語は出さない。how-it-works ページは不変。
+- テスト: `apps/web/test/lineage/foundational-cite-display.test.tsx` 44 件（ヘルパー・線 style・破線・本流重み 2.5・KD 実データ fixture・diffusion/SSM/ViT 不変・土台/発展 kind・経路コスト/strongCount・根拠パネル（未監査/監査済み豁免）・関係一覧・凡例 butt キャップ・LineageTree 描画/aria/チップサブカウント・ThemeTimeline・PaperNeighborsPanel 経路サマリ・ThemesClient/PublicationNotice 配線・カタログ系譜位置・CSV・誤り報告）。詳細は設計 41 R2-81。
+
 ### Fixed — 作り直しの再試行（regen-retry）を Worker の cron から毎日起動する（#711）
 
 - `regen-retry.yml` の GitHub `schedule:`（`17 9 * * *`）は開始が 6〜17 時間遅れ、1 日は実行されなかった。`schedule:` を外して `workflow_dispatch` だけにし、本番 Worker の既存の Cron Trigger（毎日 00:30 UTC）が曜日の条件なしで毎日 dispatch する（live のときだけ。失敗は見張りの問題 `dispatch:regen-retry`）。Cron Trigger は増やしていない（`wrangler.jsonc` 変更なし）。

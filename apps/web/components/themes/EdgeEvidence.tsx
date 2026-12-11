@@ -32,6 +32,13 @@ import {
 } from "../../lib/lineage/evidence";
 import { lineageFeedbackIssueUrl } from "../../lib/lineage/feedback";
 import {
+  edgeRelationLabelJa,
+  FOUNDATIONAL_CITE_LABEL_JA,
+  FOUNDATIONAL_CITE_NOTE_JA,
+  foundationalRationaleOverride,
+  isFoundationalCite,
+} from "../../lib/lineage/foundational";
+import {
   AUDITED_RELATION_NOTE,
   CANDIDATE_EVIDENCE_HEADING,
   CANDIDATE_NOTE,
@@ -153,6 +160,12 @@ function EvidenceBody({
   const citationShown = citationFunctionDisplay(edge.citation);
   const citationReliability = citationReliabilityJa(citationShown);
   const creditPrefix = credit ? `${credit}「` : "「";
+  // #715: an UNAUDITED foundational cite shows plain reference-list wording
+  // instead of the rule's over-claiming rationale («…拡張関係で残している»).
+  const audited = useRelationAudited();
+  const shownSummary =
+    foundationalRationaleOverride(edge, audited, titleOf(dst, edge.dst), titleOf(src, edge.src)) ??
+    summary;
   return (
     <>
       {quote && (
@@ -252,7 +265,7 @@ function EvidenceBody({
           </>
         )}
       </dl>
-      <p className="mt-2 break-words text-sm text-ink-muted">{summary}</p>
+      <p className="mt-2 break-words text-sm text-ink-muted">{shownSummary}</p>
     </>
   );
 }
@@ -270,7 +283,12 @@ export const EdgeEvidencePanel = forwardRef<
   }
 >(function EdgeEvidencePanel({ edge, nodeById, onClose, theme, onMainPath }, ref) {
   const audited = useRelationAudited();
-  const candidate = isCandidateRelation(edge.relation, audited);
+  // #715: an UNAUDITED foundational reference-list cite is hedged. An audited
+  // collection keeps the pre-#715 display (plain 拡張, 人が確認済み note): a
+  // human already judged every strong edge correct (buildLineageQuality fails
+  // on any wrong strong edge). The 判定方法 field still shows 基礎文献リスト.
+  const foundational = isFoundationalCite(edge) && !audited;
+  const candidate = !foundational && isCandidateRelation(edge.relation, audited);
   return (
     // On a phone the panel is a bottom sheet over the tree (the reader
     // keeps the graph in view and closes it with ✕ / Esc); from `sm` up it
@@ -294,9 +312,11 @@ export const EdgeEvidencePanel = forwardRef<
           tabIndex={-1}
           className="font-serif text-base font-semibold text-ink"
         >
-          {candidate
-            ? `${CANDIDATE_EVIDENCE_HEADING}: ${relationLabelFor(edge.relation, true)}`
-            : `関係の根拠: ${relationLabelFor(edge.relation, true)}`}
+          {foundational
+            ? `関係の根拠: ${FOUNDATIONAL_CITE_LABEL_JA}`
+            : candidate
+              ? `${CANDIDATE_EVIDENCE_HEADING}: ${relationLabelFor(edge.relation, true)}`
+              : `関係の根拠: ${relationLabelFor(edge.relation, true)}`}
         </h2>
         <button
           type="button"
@@ -309,9 +329,13 @@ export const EdgeEvidencePanel = forwardRef<
       </div>
       <p
         className="mt-1 text-xs text-ink-subtle"
-        data-relation-note={candidate ? "candidate" : "audited"}
+        data-relation-note={foundational ? "foundational" : candidate ? "candidate" : "audited"}
       >
-        {candidate ? CANDIDATE_NOTE : AUDITED_RELATION_NOTE}
+        {foundational
+          ? FOUNDATIONAL_CITE_NOTE_JA
+          : candidate
+            ? CANDIDATE_NOTE
+            : AUDITED_RELATION_NOTE}
       </p>
       {onMainPath && (
         <p className="mt-1 text-xs text-ink-subtle" data-main-path-edge>
@@ -385,6 +409,13 @@ export function EdgeRelationList({
           {sorted.map((e) => {
             const key = edgeKey(e);
             const { summary, quote } = parseEdgeEvidence(e.rationale);
+            const shownSummary =
+              foundationalRationaleOverride(
+                e,
+                audited,
+                titleOf(nodeById.get(e.dst), e.dst),
+                titleOf(nodeById.get(e.src), e.src),
+              ) ?? summary;
             return (
               <li key={key} className="flex flex-col gap-1 py-3">
                 <div className="flex flex-wrap items-baseline gap-2 text-sm">
@@ -392,7 +423,7 @@ export function EdgeRelationList({
                     {titleOf(nodeById.get(e.src), e.src)}
                   </span>
                   <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs font-semibold text-ink">
-                    → {relationLabelFor(e.relation, audited)} →
+                    → {edgeRelationLabelJa(e, audited)} →
                   </span>
                   <span className="min-w-0 break-words font-medium text-ink">
                     {titleOf(nodeById.get(e.dst), e.dst)}
@@ -407,7 +438,7 @@ export function EdgeRelationList({
                   )}
                 </div>
                 <p className="break-words text-xs text-ink-muted">
-                  {summary}
+                  {shownSummary}
                   {quote ? "（引用文あり）" : ""}
                 </p>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-ink-subtle">
