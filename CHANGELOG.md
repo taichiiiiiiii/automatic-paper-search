@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 作り直しの再試行（regen-retry）を Worker の cron から毎日起動する（#711）
+
+- `regen-retry.yml` の GitHub `schedule:`（`17 9 * * *`）は開始が 6〜17 時間遅れ、1 日は実行されなかった。`schedule:` を外して `workflow_dispatch` だけにし、本番 Worker の既存の Cron Trigger（毎日 00:30 UTC）が曜日の条件なしで毎日 dispatch する（live のときだけ。失敗は見張りの問題 `dispatch:regen-retry`）。Cron Trigger は増やしていない（`wrangler.jsonc` 変更なし）。
+- 時刻は Gemini 無料枠のリセット（07:00/08:00 UTC）より前になる。LLM なしの既定では pending は空で run は何もしない。LLM 有効時の再試行は 5 回の上限と見張りで人に渡る。マージ = Worker のデプロイ。
+
 ### Fixed — 強い関係: 学習スケジュール・ハイパーパラメータの違いを述べた文を contrasts にしない（#710）
 
 - 設定の名詞（schedule / learning rate / hyperparameter / batch size / training setup など）が主語の「… differs from X」や、「unlike X, where optimal performance is achieved at α = 1」のようにハイパーパラメータの最適値の違いを述べる文は、手法の名詞（method / approach / loss / architecture など）が無ければ強い関係（contrasts）でなく普通の比較にする（`classify/apiRelations.ts` の `SETTING_SUBJECT_CONTRAST`・`HYPERPARAM_OPTIMUM_CONTRAST`、設計 41 R2-73d）。強い関係を弱める方向だけで、新しく強くなる組は無い。
