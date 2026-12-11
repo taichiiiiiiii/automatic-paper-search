@@ -1014,6 +1014,20 @@ Neural Radiance Fields の強い関係 23 件のうち 4 件が誤りだった�
 - 金データ（`strong-edge-gold-v1.json`）に 3 本を追加（id 116〜118: 誤り 1 = BlackMamba、壊してはいけない正しい例 2 = FastNeRF・REAR）。現行規則での再生は 65/70 = 0.929（旧規則では 65/71 = 0.915、誤りの 1 本が強い関係に残りテストが落ちる）。テスト: `reportingContrastR588.test.ts`（新規、15 件: 報告の違い 3・公開中の手法の対比 5・広い規則が巻き込んでいた手法の対比 7）。
 - **公開内容**: このマージでは変わらない。State Space Models の作り直しは別に行う（#588）。
 
+### R2-73d（#710）学習スケジュール・ハイパーパラメータの違いを対比として読まない
+
+#586 型 3・#588 型 3（`SETTING_CONTRAST`）と同じ種類の誤りで、文の形が違うため抜けていたもの。強い関係を「強くない」へ変えるだけで、新しく強くなる組・強さが上がる組はない。公開の基準は変えない。
+
+- **誤り**（Knowledge Distillation の精度読み、強い関係 17 本中）: Born Again Neural Networks ← Sequence-Level Knowledge Distillation が contrasts。引用文は「5 after an epoch (this schedule slightly differs from (Kim et al., 2016), but worked better for the teacher model in our experiments).」で、違うのは学習率のスケジュールであり、手法の対比ではない。疑わしい 1 本: Knowledge Distillation with Refined Logits ← Decoupled KD（「unlike DKD, where optimal performance is achieved at α = 1 [50], RLD generally prefers larger α values」）。手法は別物だが、文が述べているのはハイパーパラメータ α の最適値の違い。
+- **規則**（`classify/apiRelations.ts`、`SETTING_CONTRAST` と同じ場所）: 対比の手がかりがあっても、次のどちらかに当たり、かつ文に手法の名詞（method / approach / loss / architecture / algorithm / framework / objective / formulation / mechanism / technique）が無い文は `compares_with`（`phrase_compare`、強い関係でない）にする。
+  - `SETTING_SUBJECT_CONTRAST`: 限定詞（this / the / our など）＋修飾 2 語まで＋設定の名詞（schedule / learning rate / hyperparameter(s) / batch size / training・experimental・optimization setting・setup・configuration・recipe / number of epochs・steps / warm-up / weight decay / temperature）が主語で、短い前置詞句（in / of / for / used in / we use …）を挟んで「differs / deviates / is different from」が続く形。
+  - `HYPERPARAM_OPTIMUM_CONTRAST`: 「unlike / in contrast to / as opposed to / different from X, where / whose / which … optimal / best … achieved / obtained / found at <記号> = <数値>」の形（最適値の位置の違い）。
+  - 当てない（強い関係のまま。`settingSubjectContrastR710.test.ts` で固定）: 「Our work differs from (Yim et al., 2017) in several key ways.」（公開中の正しい対比）、「Our method differs from (Kim et al., 2016) in the training schedule: …」（設定の名詞が主語でない）、「Our schedule-free method differs from …」、「Our curriculum differs from …」、「Our training schedule differs from … because we propose a new curriculum-based distillation method」「This training setup differs from … in that we use a novel sequence-level loss」（手法の名詞あり）、「Unlike DKD [50], where the best accuracy is achieved at β = 8, our approach removes …」「Unlike DKD [50], which decouples the KD loss with a fixed α = 1, our method …」「Unlike DKD [50], our method prefers larger α values …」「Unlike DKD [50], we do not decouple …」。
+- **再生**（`replay_strong_edges`、公開中の全系譜（テーマ 16・会議 8）の強い関係 149 本を新旧の規則で 1 文ずつ）: 変わったのは **KD の 2 本だけ**（上の誤り 1・疑わしい 1、ともに contrasts → baseline_only）。監査済み 4 テーマ（flash-attention 1・graph-neural-network 4・mixture-of-experts 7・vision-transformer 12、計 24 本）は新旧で同一。
+- **再現率の損失**: `data/state/lineage-cache` の全 JSON と公開中の全系譜の rationale から集めた重複なしの文字列 89,628 本のうち、2 つの規則の形に当たるのは KD の 2 文（rationale）だけ（手法名詞の除外前）。キャッシュ済みの他の引用文で落ちる対比は無い。受け入れた損失（より厳しい方向のみ）: 設定の名詞を主語にして手法の違いを述べるが手法の名詞を使わない文（「Our schedule differs from X, which anneals the teacher」など）は strong にならない。
+- 金データ（`strong-edge-gold-v1.json`）に 3 本を追加（id 119〜121: 誤り 1 = Born Again ← Sequence-Level KD、不明 1 = RLD ← DKD、壊してはいけない正しい例 1 = Born Again ← FSP「Our work differs from (Yim et al., 2017)」）。追加前の 118 本では新旧の再生が 1 本も変わらない（65/70 = 0.929）。追加後は現行規則で 66/71 = 0.930（旧規則では 66/73 = 0.904、誤りの 1 本が強い関係に残りテストが落ちる）。正しい強い関係は 1 本も失わない。
+- **公開内容**: このマージでは変わらない。KD（unaudited）の作り直しは別に判断する（#710 のタスク 4）。
+
 ### R2-74 citation 詳細（データ）（#592）
 
 辺に任意の `citation` オブジェクトを足した（データ側だけ。表示と日本語の言い方は決定 D1 待ち、正解ラベル集は次の PR）。規則の判定（`classifyS2Pair` の規則 ID）が持っていた細かい種類を、3 つの関係に潰さず残すためのもの。表示・監査用で、関係・確信度・根拠文・provenance・強い関係の数・公開の基準はどれも読まない。
