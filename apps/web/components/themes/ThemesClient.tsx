@@ -479,7 +479,10 @@ export function ThemesClient() {
           <div className="mt-2">
             <PublicationNotice
               tier={entry.publication_tier}
-              strongRelationCount={countStrongRelations(artifact.edges)}
+              strongRelationCount={countStrongRelations(
+                artifact.edges,
+                entry.publication_tier === "audited",
+              )}
             />
           </div>
         )}

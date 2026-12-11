@@ -300,6 +300,8 @@ describe("CatalogPaperCard", () => {
       derivativeCount: 2,
       priorCount: 0,
       strongDerivativeCount: 2,
+      foundationalDerivedCount: 0,
+      foundationalPriorCount: 0,
       onMainPath: true,
     };
     renderCard({ isSelected: true, themePositions: [position], pilotLineage: "ready" });

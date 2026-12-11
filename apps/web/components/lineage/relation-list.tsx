@@ -26,7 +26,7 @@
 import { useMemo } from "react";
 import type { LineageArtifact, LineageNode, Relation } from "../../lib/lineage/core";
 import { selectActiveEdges } from "../../lib/lineage/core";
-import { edgeRelationLabelJa } from "../../lib/lineage/foundational";
+import { edgeRelationLabelJa, foundationalRationaleOverride } from "../../lib/lineage/foundational";
 import {
   ALL_RELATIONS,
   AUDITED_RELATION_NOTE,
@@ -166,7 +166,10 @@ export function RelationList({
                       確信度 {edge.confidence.toFixed(2)}
                     </span>
                   </div>
-                  <p className="text-sm text-ink-muted">{edge.rationale}</p>
+                  <p className="text-sm text-ink-muted">
+                    {foundationalRationaleOverride(edge, audited, nodeTitle(dst), nodeTitle(src)) ??
+                      edge.rationale}
+                  </p>
                 </li>
               );
             })}

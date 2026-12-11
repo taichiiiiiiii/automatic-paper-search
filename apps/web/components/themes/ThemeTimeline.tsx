@@ -9,10 +9,16 @@
  * no chart library).
  */
 import { forwardRef, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FOUNDATIONAL_DASH } from "../../lib/lineage/edge-style";
+import {
+  edgeRelationLabelJa,
+  foundationalRationaleOverride,
+  isFoundationalCite,
+} from "../../lib/lineage/foundational";
 import { layoutYearCitationTimeline, timelineFitOptions } from "../../lib/lineage/theme-timeline";
 import type { LineageEdge, LineageNode } from "../../lib/themes-quality";
 import { useRelationAudited } from "../lineage/relation-audit";
-import { edgeKey, relationLabelJa } from "./EdgeEvidence";
+import { edgeKey } from "./EdgeEvidence";
 
 const RELATION_STROKE_CLASS: Record<string, string> = {
   supersedes: "stroke-[var(--rel-supersedes)]",
@@ -179,6 +185,17 @@ export const ThemeTimeline = forwardRef<
           const k = edgeKey(e);
           const onPath = pathKeys.has(k);
           const onMain = mainPathKeys?.has(k) ?? false;
+          // #715: an UNAUDITED foundational reference-list cite is hedged
+          // (thinner, fainter, short dash) and labelled with the edge-aware
+          // label + plain reference-list rationale, like the family tree.
+          const foundational = isFoundationalCite(e) && !audited;
+          const rationaleShown =
+            foundationalRationaleOverride(
+              e,
+              audited,
+              String(nodeById.get(e.dst)?.title ?? e.dst),
+              String(nodeById.get(e.src)?.title ?? e.src),
+            ) ?? e.rationale;
           return (
             <line
               key={k}
@@ -187,12 +204,16 @@ export const ThemeTimeline = forwardRef<
               x2={b.x}
               y2={b.y}
               className={RELATION_STROKE_CLASS[e.relation] ?? DEFAULT_STROKE_CLASS}
-              strokeWidth={onPath ? 4 : onMain ? 3 : 1}
-              strokeOpacity={onPath || onMain ? 1 : 0.35}
-              strokeLinecap="round"
+              strokeWidth={onPath ? 4 : onMain ? (foundational ? 2 : 3) : foundational ? 0.8 : 1}
+              strokeOpacity={
+                onPath ? 1 : onMain ? (foundational ? 0.7 : 1) : foundational ? 0.22 : 0.35
+              }
+              strokeDasharray={foundational ? FOUNDATIONAL_DASH : undefined}
+              strokeLinecap={foundational ? "butt" : "round"}
               data-timeline-path={onPath ? "1" : undefined}
+              data-foundational-cite={foundational ? "1" : undefined}
             >
-              <title>{`${relationLabelJa(e.relation, audited)}: ${e.rationale}`}</title>
+              <title>{`${edgeRelationLabelJa(e, audited)}: ${rationaleShown}`}</title>
             </line>
           );
         })}

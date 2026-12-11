@@ -27,7 +27,8 @@ export interface MainPathEdge {
   relation: string;
   confidence: number;
   /** #715: optional provenance; a foundational reference-list cite
-   * (`isFoundationalCite`) weighs like a reference, not a strong relation. */
+   * (`isFoundationalCite`) weighs at the successor level (2.5), below a
+   * confirmed extends (3) but above a plain reference (1). */
   provenance?: { classification?: { method?: string | null } | null } | null;
 }
 
@@ -41,6 +42,16 @@ export const MAIN_PATH_RELATION_WEIGHT: Readonly<Record<string, number>> = {
   contrasts: 1.5,
   baseline_only: 1,
 };
+
+/** #715 (Opus review of PR #716): a foundational reference-list cite is not a
+ * confirmed method development, but it is still a curated lineage link, so it
+ * weighs at the successor level (2.5) — below a sentence-backed extends (3),
+ * above a plain reference (1). Weighting it like a reference (1) pushed KD's
+ * main path off the Hinton → A Gift from KD → Born Again → … spine; 2.5 keeps
+ * that spine while still letting a confirmed extends branch win a tie. This
+ * weight does not depend on the collection tier (it is a path-cost heuristic,
+ * not a confidence claim). */
+export const FOUNDATIONAL_MAIN_PATH_WEIGHT = 2.5;
 
 const DEFAULT_RELATION_WEIGHT = 1;
 
@@ -164,12 +175,13 @@ export function computeMainPath<E extends MainPathEdge>(
 
   const weightOf = (o: Oriented): number => {
     const e = edges[o.index] as E;
-    // #715: a foundational reference-list cite is not a confirmed method
-    // development, so it weighs like a reference, not like its `extends`
-    // relation. The main path then avoids it when a sentence-backed branch
-    // exists (the reading guide says 本流 counts 強い関係 heavily).
+    // #715: a foundational reference-list cite weighs at the successor level
+    // (2.5), not like a confirmed extends (3) nor like a plain reference (1).
+    // The main path then keeps the curated foundational spine (KD: Hinton →
+    // A Gift from KD → Born Again → …) while a sentence-backed branch can
+    // still win a tie. Tier-independent (a path-cost heuristic).
     const rel = isFoundationalCite(e)
-      ? (MAIN_PATH_RELATION_WEIGHT.baseline_only as number)
+      ? FOUNDATIONAL_MAIN_PATH_WEIGHT
       : (MAIN_PATH_RELATION_WEIGHT[e.relation] ?? DEFAULT_RELATION_WEIGHT);
     const conf = Number.isFinite(e.confidence) ? Math.min(1, Math.max(0.05, e.confidence)) : 0.5;
     return ((spc[o.index] as number) / maxSpc) * rel * conf;

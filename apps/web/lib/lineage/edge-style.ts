@@ -65,8 +65,8 @@ export function edgeStyle(i: EdgeStyleInput): EdgeStyle {
       if (touches) return { width: 2.2, opacity: 0.9 };
       return { width: w, opacity: 0.12 };
     }
-    if (i.showMainPath) return { width: w, opacity: 0.3 };
-    return { width: w, opacity: 0.5 };
+    if (i.showMainPath) return { width: w, opacity: 0.36 };
+    return { width: w, opacity: 0.58 };
   }
   if (i.selected) return { width: i.onMain || i.onPath ? 7 : 4, opacity: 1 };
   if (i.onPath) return { width: 6, opacity: 1 };

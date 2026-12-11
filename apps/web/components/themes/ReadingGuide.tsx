@@ -228,7 +228,7 @@ export function ReadingGuide({
                   y2={4}
                   className="stroke-[var(--rel-extends)]"
                   strokeWidth={2}
-                  strokeLinecap="round"
+                  strokeLinecap="butt"
                   strokeDasharray={FOUNDATIONAL_DASH}
                 />
               </svg>

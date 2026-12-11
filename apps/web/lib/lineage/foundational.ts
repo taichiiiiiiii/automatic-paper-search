@@ -15,6 +15,16 @@
  * draws it, or counts 強い関係 goes through this module so the hedge is
  * consistent (legend, tooltips, relation lists, evidence panel, CSV export,
  * error-report link, few-relations note, path summary, main-path weight).
+ *
+ * AUDITED EXEMPTION (Opus review of PR #716): the hedge applies only to
+ * UNAUDITED collections (`isFoundationalCite(e) && !audited`). An audited
+ * tier already means a human judged every strong edge correct
+ * (`buildLineageQuality` fails on any wrong strong edge), so an audited
+ * collection keeps the pre-#715 display: plain 拡張, 人が確認済み note. The
+ * 判定方法 field still shows 基礎文献リスト (that is a pipeline fact, not a
+ * claim about the method development). The main-path weight (2.5) is the one
+ * surface that does not depend on the tier — it is a path-cost heuristic, not
+ * a confidence claim.
  */
 import { relationLabelFor } from "./relations";
 
@@ -47,29 +57,52 @@ export function isFoundationalCite(edge: FoundationalEdgeLike): boolean {
   );
 }
 
-/** Edge-aware relation label: the foundational hedge replaces the relation
- * label (audited or not — the evidence class, not the collection tier, is
- * what is unconfirmed); every other edge keeps `relationLabelFor`. */
+/** Edge-aware relation label: an UNAUDITED foundational reference-list cite
+ * is hedged (the evidence class, not the collection tier, is what is
+ * unconfirmed); an audited collection keeps the plain relation label because
+ * a human already judged every strong edge correct. Every other edge keeps
+ * `relationLabelFor`. */
 export function edgeRelationLabelJa(
   edge: FoundationalEdgeLike,
   audited: boolean,
   fallback = "関係",
 ): string {
-  if (isFoundationalCite(edge)) return FOUNDATIONAL_CITE_LABEL_JA;
+  if (isFoundationalCite(edge) && !audited) return FOUNDATIONAL_CITE_LABEL_JA;
   return relationLabelFor(edge.relation, audited, fallback);
 }
 
+/** The rationale shown for an UNAUDITED foundational cite: the rule's own
+ * rationale («…拡張関係で残している») over-claims a method development, so the
+ * display replaces it with plain reference-list wording. `citingTitle` is the
+ * newer paper (edge `dst`), `citedTitle` the foundational older one (`src`).
+ * Returns `null` when the edge is not an unaudited foundational cite (the
+ * caller then shows the normal rationale / evidence summary). */
+export function foundationalRationaleOverride(
+  edge: FoundationalEdgeLike,
+  audited: boolean,
+  citingTitle: string,
+  citedTitle: string,
+): string | null {
+  if (!isFoundationalCite(edge) || audited) return null;
+  return `「${citingTitle}」は分野の基礎文献「${citedTitle}」を引用しています（参考文献リストで確認）。手法を発展させたかは確かめていません。`;
+}
+
 /** Relations the theme header counts as 強い関係 for the few-relations note
- * (拡張・置き換え・対立・後継; the same set ThemesClient counted before #715),
- * minus the foundational reference-list cites, which are not confirmed
- * method developments. `ablation` and `baseline_only` stay out as before. */
-export function countStrongRelations(edges: readonly FoundationalEdgeLike[]): number {
+ * (拡張・置き換え・対立・後継; the same set ThemesClient counted before #715).
+ * An UNAUDITED foundational reference-list cite is excluded (not a confirmed
+ * method development); an audited collection counts it like any extends,
+ * because a human judged it correct. `ablation` and `baseline_only` stay out
+ * as before. */
+export function countStrongRelations(
+  edges: readonly FoundationalEdgeLike[],
+  audited = false,
+): number {
   return edges.filter(
     (e) =>
       (e.relation === "extends" ||
         e.relation === "supersedes" ||
         e.relation === "contrasts" ||
         e.relation === "successor") &&
-      !isFoundationalCite(e),
+      !(isFoundationalCite(e) && !audited),
   ).length;
 }

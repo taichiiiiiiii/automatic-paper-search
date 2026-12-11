@@ -178,8 +178,10 @@ function PathView({
   onShowEvidence: (key: string, opener?: Element) => void;
 }) {
   const audited = useRelationAudited();
-  // #715: foundational reference-list cites are neither 強い関係 nor 参照（背景）.
-  const foundationalCount = path.steps.filter((s) => isFoundationalCite(s.edge)).length;
+  // #715: UNAUDITED foundational reference-list cites are neither 強い関係 nor
+  // 参照（背景）; an audited collection counts them among 強い関係 (so they are
+  // not double-counted here).
+  const foundationalCount = path.steps.filter((s) => isFoundationalCite(s.edge) && !audited).length;
   return (
     <div data-lineage-path-result>
       <p className="text-xs text-ink-muted">

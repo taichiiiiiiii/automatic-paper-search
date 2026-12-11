@@ -17,6 +17,7 @@
  * Pure; the loader (lib/data-themes.ts `loadThemePositionIndex`) only
  * feeds artifacts that passed the theme publication gate.
  */
+import { isFoundationalCite } from "./foundational";
 import { computeMainPath } from "./main-path";
 import { isStrongRelation } from "./paper-neighbors";
 
@@ -36,6 +37,8 @@ export interface PositionEdge {
   dst: string;
   relation: string;
   confidence: number;
+  /** #715: optional provenance for the foundational-cite hedge. */
+  provenance?: { classification?: { method?: string | null } | null } | null;
 }
 
 export interface PositionArtifact {
@@ -64,6 +67,12 @@ export interface ThemePosition {
   derivativeCount: number;
   priorCount: number;
   strongDerivativeCount: number;
+  /** #715: UNAUDITED foundational reference-list cites among the derivative /
+   * prior edges (shown with their own hedged label, not as 拡張（候補）, and
+   * not counted as strong). Audited collections keep them in derivedBy /
+   * buildsOn as plain extends, so these stay 0 there. */
+  foundationalDerivedCount: number;
+  foundationalPriorCount: number;
   onMainPath: boolean;
 }
 
@@ -174,20 +183,36 @@ export type ThemePositionIndex = ReadonlyMap<string, readonly ThemePosition[]>;
 
 function positionOf(t: PositionTheme, node: PositionNode, mainNodes: Set<string>): ThemePosition {
   const ids = new Set(t.artifact.nodes.map((n) => n.id));
+  const audited = t.tier === "audited";
   const derivedBy: Record<string, number> = {};
   const buildsOn: Record<string, number> = {};
   const derivative = new Set<string>();
   const prior = new Set<string>();
   const strongDerivative = new Set<string>();
+  let foundationalDerivedCount = 0;
+  let foundationalPriorCount = 0;
   for (const e of t.artifact.edges) {
     if (e.src === e.dst || !ids.has(e.src) || !ids.has(e.dst)) continue;
+    // #715: an UNAUDITED foundational reference-list cite is not a confirmed
+    // method development: it gets its own hedged bucket (not 拡張（候補）) and
+    // is not counted as strong. An audited collection keeps it as plain
+    // extends (a human judged every strong edge correct).
+    const foundational = isFoundationalCite(e) && !audited;
     if (e.src === node.id) {
-      derivedBy[e.relation] = (derivedBy[e.relation] ?? 0) + 1;
       derivative.add(e.dst);
-      if (isStrongRelation(e.relation)) strongDerivative.add(e.dst);
+      if (foundational) {
+        foundationalDerivedCount += 1;
+      } else {
+        derivedBy[e.relation] = (derivedBy[e.relation] ?? 0) + 1;
+        if (isStrongRelation(e.relation)) strongDerivative.add(e.dst);
+      }
     } else if (e.dst === node.id) {
-      buildsOn[e.relation] = (buildsOn[e.relation] ?? 0) + 1;
       prior.add(e.src);
+      if (foundational) {
+        foundationalPriorCount += 1;
+      } else {
+        buildsOn[e.relation] = (buildsOn[e.relation] ?? 0) + 1;
+      }
     }
   }
   return {
@@ -202,6 +227,8 @@ function positionOf(t: PositionTheme, node: PositionNode, mainNodes: Set<string>
     derivativeCount: derivative.size,
     priorCount: prior.size,
     strongDerivativeCount: strongDerivative.size,
+    foundationalDerivedCount,
+    foundationalPriorCount,
     onMainPath: mainNodes.has(node.id),
   };
 }

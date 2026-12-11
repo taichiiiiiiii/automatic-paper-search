@@ -35,6 +35,7 @@ import {
   edgeRelationLabelJa,
   FOUNDATIONAL_CITE_LABEL_JA,
   FOUNDATIONAL_CITE_NOTE_JA,
+  foundationalRationaleOverride,
   isFoundationalCite,
 } from "../../lib/lineage/foundational";
 import {
@@ -159,6 +160,12 @@ function EvidenceBody({
   const citationShown = citationFunctionDisplay(edge.citation);
   const citationReliability = citationReliabilityJa(citationShown);
   const creditPrefix = credit ? `${credit}「` : "「";
+  // #715: an UNAUDITED foundational cite shows plain reference-list wording
+  // instead of the rule's over-claiming rationale («…拡張関係で残している»).
+  const audited = useRelationAudited();
+  const shownSummary =
+    foundationalRationaleOverride(edge, audited, titleOf(dst, edge.dst), titleOf(src, edge.src)) ??
+    summary;
   return (
     <>
       {quote && (
@@ -258,7 +265,7 @@ function EvidenceBody({
           </>
         )}
       </dl>
-      <p className="mt-2 break-words text-sm text-ink-muted">{summary}</p>
+      <p className="mt-2 break-words text-sm text-ink-muted">{shownSummary}</p>
     </>
   );
 }
@@ -276,9 +283,11 @@ export const EdgeEvidencePanel = forwardRef<
   }
 >(function EdgeEvidencePanel({ edge, nodeById, onClose, theme, onMainPath }, ref) {
   const audited = useRelationAudited();
-  // #715: a foundational reference-list cite is hedged regardless of the
-  // collection tier (the evidence class is what is unconfirmed).
-  const foundational = isFoundationalCite(edge);
+  // #715: an UNAUDITED foundational reference-list cite is hedged. An audited
+  // collection keeps the pre-#715 display (plain 拡張, 人が確認済み note): a
+  // human already judged every strong edge correct (buildLineageQuality fails
+  // on any wrong strong edge). The 判定方法 field still shows 基礎文献リスト.
+  const foundational = isFoundationalCite(edge) && !audited;
   const candidate = !foundational && isCandidateRelation(edge.relation, audited);
   return (
     // On a phone the panel is a bottom sheet over the tree (the reader
@@ -400,6 +409,13 @@ export function EdgeRelationList({
           {sorted.map((e) => {
             const key = edgeKey(e);
             const { summary, quote } = parseEdgeEvidence(e.rationale);
+            const shownSummary =
+              foundationalRationaleOverride(
+                e,
+                audited,
+                titleOf(nodeById.get(e.dst), e.dst),
+                titleOf(nodeById.get(e.src), e.src),
+              ) ?? summary;
             return (
               <li key={key} className="flex flex-col gap-1 py-3">
                 <div className="flex flex-wrap items-baseline gap-2 text-sm">
@@ -422,7 +438,7 @@ export function EdgeRelationList({
                   )}
                 </div>
                 <p className="break-words text-xs text-ink-muted">
-                  {summary}
+                  {shownSummary}
                   {quote ? "（引用文あり）" : ""}
                 </p>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-ink-subtle">
