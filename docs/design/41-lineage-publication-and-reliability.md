@@ -1375,7 +1375,7 @@ Knowledge Distillation の家系図に "Deep Mutual Learning" が 2 ノード（
 
 ### R2-81（#715）基礎文献リスト由来の extends を「基礎文献として引用」と別表示する（表示のみ・web）
 
-オーナー承認（12/11）: 基礎文献許可リスト由来の `extends` は「手法の発展」と表示せず **「基礎文献として引用（手法の発展かは未確認）」** と別表示する。パイプライン・公開データ・監査フィクスチャのバイトは変更しない（web の表示のみ）。
+オーナー承認（12/11）: 基礎文献許可リスト由来の `extends` は「手法の発展」と表示せず **「基礎文献として引用（手法の発展かは未確認）」** と別表示する。パイプライン・公開データ・監査フィクスチャのバイトは変更しない（web の表示のみ）。実装は PR #716（ブランチ `feat/715-foundational-cite-display`。マージはオーナー判断）。
 
 - **マーカー（調査）**: `provenance.classification.method === "foundational_allowlist"` で一意に判定できる（`classify/classify.ts::foundationalAncestorEdge` が S2 引用文で判定できなかったペアにだけ出す。evidence.kind は `citation-metadata` で引用文のハッシュではない）。web の `core.ts` METHODS は既に検証済み。該当辺はすべて `extends` で `citation` / `s2_signal` を持たない。
 - **実測（公開 16 テーマ）**: 合計 23 本 / 4 テーマ — knowledge-distillation 11（extends 12 中。全て Hinton 2015 → X）、diffusion-models 7（全て DDPM → X）、state-space-models 3（全て Mamba → X）、vision-transformer 2（ViT → Shift-ViT / Swin V2）。他 12 テーマ（監査済み flash-attention / graph-neural-network / mixture-of-experts を含む）と全会議版は 0 本。ViT の 2 本は 10/11 の人間監査で correct 判定済みだが、11/01 の gold 読みでは `rule_based`（引用文の証拠なし）。本件は証拠クラスの問題なので監査済みテーマでもヘッジ表示を適用する（監査フィクスチャは不変）。
