@@ -126,8 +126,14 @@ describe("regen-retry.yml (R2-6)", () => {
     );
     expect(scheduled).toContain('REGEN_RETRY_WORKFLOW_FILE = "regen-retry.yml"');
     // Daily: the dispatch is gated on `live` only, never on a weekday.
-    expect(scheduled).toMatch(
-      /if \(live\) \{\s*const r = await dispatchWorkflowFile\(deps\.fetch, env, REGEN_RETRY_WORKFLOW_FILE, \{\}\);/,
+    // #714 review follow-up: match against whitespace-normalised source so
+    // harmless reformatting cannot break the pin. Wrapping the call adds
+    // spaces inside the parentheses and a trailing comma, so those are
+    // optional here. The pinned structure is unchanged: same tokens, same
+    // order, live-only gate, daily dispatch.
+    const normalised = scheduled.replace(/\s+/g, " ");
+    expect(normalised).toMatch(
+      /if \(live\) \{ ?const r = await dispatchWorkflowFile\( ?deps\.fetch, env, REGEN_RETRY_WORKFLOW_FILE, \{\},? ?\);/,
     );
   });
 
