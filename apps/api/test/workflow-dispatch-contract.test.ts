@@ -154,7 +154,7 @@ describe("POST /api/themes -> theme-on-demand.yml", () => {
   });
 });
 
-describe("watchdog cron -> alert.yml / conference-watch.yml / theme-feeds.yml", () => {
+describe("watchdog cron -> alert.yml / conference-watch.yml / theme-feeds.yml / regen-retry.yml", () => {
   it("every dispatch of a Monday run with problems matches its workflow", async () => {
     const { impl, dispatches } = captureFetch(() => new Response("down", { status: 503 }));
     const kv = { get: async () => null, put: async () => {} };
@@ -170,7 +170,13 @@ describe("watchdog cron -> alert.yml / conference-watch.yml / theme-feeds.yml", 
       { fetch: impl, kv, log: () => {}, siteOrigin: "https://site.test" },
     );
     const files = dispatches.map((d) => d.workflow).sort();
-    expect(files).toEqual(["alert.yml", "conference-watch.yml", "theme-feeds.yml"]);
+    // #711: regen-retry.yml is dispatched every day (no inputs).
+    expect(files).toEqual([
+      "alert.yml",
+      "conference-watch.yml",
+      "regen-retry.yml",
+      "theme-feeds.yml",
+    ]);
     for (const d of dispatches) {
       expect(readdirSync(WORKFLOWS)).toContain(d.workflow);
       expect(d.ref).toBe(production.vars.GH_REF);

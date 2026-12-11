@@ -4,10 +4,14 @@
  *    theme, records pending-retry state, packages AND promotes both the
  *    classification cache and the pending file (even when every theme
  *    failed), and fails the run afterwards in a `verdict` job;
- *  - regen-retry.yml is a daily, develop-only, minimally-permissioned
- *    dispatcher sharing regen-themes.yml's concurrency group;
+ *  - regen-retry.yml is a develop-only, minimally-permissioned dispatcher
+ *    sharing regen-themes.yml's concurrency group, started daily by the
+ *    Worker cron (#711: no GitHub `schedule:`);
  *  - theme-on-demand.yml passes no gate-disabling flag.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { getRepoRoot } from "@paperpilot/core";
 import { describe, expect, it } from "vitest";
 import { jobsOf, readWorkflow, type YamlDoc } from "./helpers.js";
 
@@ -109,10 +113,22 @@ describe("regen-retry.yml (R2-6)", () => {
   const doc = readWorkflow("regen-retry.yml");
   const d = job(doc, "dispatch");
 
-  it("runs on a daily cron and manual dispatch only", () => {
-    expect(Object.keys(doc.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
-    expect(doc.on.schedule).toHaveLength(1);
-    expect(doc.on.schedule[0].cron).toMatch(/^\d+ \d+ \* \* \*$/);
+  // #711: GitHub's `schedule:` ran this job up to ~17 h late or not at all,
+  // so the daily clock is the Worker's Cron Trigger (00:30 UTC), which
+  // dispatches this workflow every day — the same path as conference-watch
+  // and theme-feeds. The workflow itself is dispatch-only.
+  it("is dispatch-only (no GitHub schedule); the Worker cron dispatches it daily", () => {
+    expect(Object.keys(doc.on)).toEqual(["workflow_dispatch"]);
+    expect(doc.on.schedule).toBeUndefined();
+    const scheduled = readFileSync(
+      join(getRepoRoot(), "apps/api/src/watchdog/scheduled.ts"),
+      "utf-8",
+    );
+    expect(scheduled).toContain('REGEN_RETRY_WORKFLOW_FILE = "regen-retry.yml"');
+    // Daily: the dispatch is gated on `live` only, never on a weekday.
+    expect(scheduled).toMatch(
+      /if \(live\) \{\s*const r = await dispatchWorkflowFile\(deps\.fetch, env, REGEN_RETRY_WORKFLOW_FILE, \{\}\);/,
+    );
   });
 
   it("shares regen-themes.yml's concurrency group", () => {

@@ -13,6 +13,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 強い関係の UI カウント/サマリから除外: テーマ見出しの「判定できたのは n 件だけ」注記（KD は 14 → 3）、2 論文経路の「強い関係 X 本」（基礎文献由来は「基礎文献として引用 Z 本」と別掲・経路コストは参照と同じ 2 本分）、土台/発展リストは第 3 の分類（muted 表示・強い関係の間接辿りには使わない）、本流（主経路）の重みは参照並みに減点（KD の本流は基礎文献辺を避ける経路に変わる。他テーマは不変）。
 - 表示面: 辺 tooltip・aria-label・根拠パネル（見出しと注記）・テーマ/会議の関係一覧・会議グラフ tooltip・CSV export の relation_ja・誤り報告 Issue 本文・凡例（該当テーマにだけ「緑の短い破線」の行）。日本語の平易な文言で内部用語は出さない。関係フィルタチップの件数（relation 別件数）と how-it-works ページは不変。
 - テスト: `apps/web/test/lineage/foundational-cite-display.test.tsx` 24 件（RED → GREEN）。詳細は設計 41 R2-81。
+### Fixed — 作り直しの再試行（regen-retry）を Worker の cron から毎日起動する（#711）
+
+- `regen-retry.yml` の GitHub `schedule:`（`17 9 * * *`）は開始が 6〜17 時間遅れ、1 日は実行されなかった。`schedule:` を外して `workflow_dispatch` だけにし、本番 Worker の既存の Cron Trigger（毎日 00:30 UTC）が曜日の条件なしで毎日 dispatch する（live のときだけ。失敗は見張りの問題 `dispatch:regen-retry`）。Cron Trigger は増やしていない（`wrangler.jsonc` 変更なし）。
+- 時刻は Gemini 無料枠のリセット（07:00/08:00 UTC）より前になる。LLM なしの既定では pending は空で run は何もしない。LLM 有効時の再試行は 5 回の上限と見張りで人に渡る。マージ = Worker のデプロイ。
 
 ### Fixed — 強い関係: 学習スケジュール・ハイパーパラメータの違いを述べた文を contrasts にしない（#710）
 

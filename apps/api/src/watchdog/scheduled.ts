@@ -10,10 +10,11 @@
 //      is not re-sent (dedupe state in KV), except a weekly reminder while
 //      it persists; when everything is healthy again, a `resolved` dispatch
 //      comments and closes the issue.
-//   2. Weekly scheduler (P1-4): on Mondays it dispatches
-//      `conference-watch.yml` (the R3 new-edition watcher). GitHub's own
-//      `schedule:` runs hours late and stops after 60 idle days, so the
-//      Worker is the clock.
+//   2. Scheduler (P1-4): on Mondays it dispatches `conference-watch.yml`
+//      (the R3 new-edition watcher) and `theme-feeds.yml`; every day it
+//      dispatches `regen-retry.yml` (#711). GitHub's own `schedule:` runs
+//      hours late (regen-retry: +6 h to +17 h, one day skipped) and stops
+//      after 60 idle days, so the Worker is the clock.
 //
 // Never throws out of the handler: every failure becomes a problem or a
 // log line (Workers Logs, `observability.enabled`).
@@ -42,6 +43,13 @@ export const CONFERENCE_WATCH_WEEKDAY = 1;
 export const THEME_FEEDS_WORKFLOW_FILE = "theme-feeds.yml";
 /** Window passed to theme-feeds.yml: a week of runs plus OpenAlex's indexing lag. */
 export const THEME_FEEDS_DAYS = "45";
+/**
+ * #711: R2-6 quota-degraded theme retries, dispatched EVERY day (no weekday
+ * gate). With nothing pending the workflow is a no-op. This runs at
+ * 00:30 UTC, before the Gemini free-tier reset (08:00 UTC); see the
+ * workflow's header for why that is acceptable.
+ */
+export const REGEN_RETRY_WORKFLOW_FILE = "regen-retry.yml";
 /** KV key (CONFIG_KV) holding {@link WatchdogState} as JSON. */
 export const KV_KEY_WATCHDOG_STATE = "watchdog_state";
 /** Re-send an unchanged, still-open problem set after this long. */
@@ -263,6 +271,7 @@ export interface ScheduledResult {
   alertDispatched: boolean;
   conferenceWatchDispatched: boolean;
   themeFeedsDispatched: boolean;
+  regenRetryDispatched: boolean;
   state: WatchdogState;
 }
 
@@ -338,6 +347,20 @@ export async function runScheduled(
     }
   }
 
+  // #711: daily R2-6 retry of quota-degraded themes (no weekday gate).
+  let regenRetryDispatched = false;
+  if (live) {
+    const r = await dispatchWorkflowFile(deps.fetch, env, REGEN_RETRY_WORKFLOW_FILE, {});
+    if (r.ok) {
+      regenRetryDispatched = true;
+    } else {
+      problems.push({
+        key: "dispatch:regen-retry",
+        message: `regen-retry.yml を起動できなかった（${r.detail}）`,
+      });
+    }
+  }
+
   const decision = decideAlert(problems, state, now);
   const coreFp = fingerprint(problems.filter((p) => !isFollowupKey(p.key)));
   const followupFp = fingerprint(problems.filter((p) => isFollowupKey(p.key)));
@@ -388,7 +411,7 @@ export async function runScheduled(
   log(
     `watchdog: ${problems.length} problem(s); decision=${decision.action}; ` +
       `alert=${alertDispatched}; conference-watch=${conferenceWatchDispatched}; ` +
-      `theme-feeds=${themeFeedsDispatched}` +
+      `theme-feeds=${themeFeedsDispatched}; regen-retry=${regenRetryDispatched}` +
       (problems.length ? `\n${problems.map((p) => `  - ${p.key}`).join("\n")}` : ""),
   );
   try {
@@ -402,6 +425,7 @@ export async function runScheduled(
     alertDispatched,
     conferenceWatchDispatched,
     themeFeedsDispatched,
+    regenRetryDispatched,
     state: next,
   };
 }

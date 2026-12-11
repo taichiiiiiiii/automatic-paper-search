@@ -10,12 +10,20 @@ name: regen-retry
 # nothing to retry. A theme drops out after 5
 # quota-degraded attempts and stays listed for a human (watchdog).
 #
-# 09:17 UTC: after the Gemini free-tier daily reset (midnight Pacific),
-# outside the collect/release hours.
+# Clock (#711): no GitHub `schedule:`. The old `17 9 * * *` ran 6-17 h
+# late and skipped at least one day, so the production Worker's single
+# daily Cron Trigger (00:30 UTC, apps/api/src/watchdog/scheduled.ts)
+# dispatches this workflow every day, like conference-watch/theme-feeds.
+# That is BEFORE the Gemini free-tier daily reset (midnight Pacific =
+# 07:00/08:00 UTC); the old slot was chosen to come after it. Impact:
+# with the LLM-off default (R2-24) nothing is ever recorded as
+# quota-degraded, the pending list is empty and this run is a no-op.
+# Only LLM-enabled runs can leave themes pending; a retry before the
+# reset may degrade again, but each attempt counts toward the 5-attempt
+# cap and the Worker watchdog then hands the theme to a human
+# (`regen-pending:<theme>`).
 
 on:
-  schedule:
-    - cron: "17 9 * * *"
   workflow_dispatch:
 
 permissions: {}
