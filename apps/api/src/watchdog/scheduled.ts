@@ -46,8 +46,9 @@ export const THEME_FEEDS_DAYS = "45";
 /**
  * #711: R2-6 quota-degraded theme retries, dispatched EVERY day (no weekday
  * gate). With nothing pending the workflow is a no-op. This runs at
- * 00:30 UTC, before the Gemini free-tier reset (08:00 UTC); see the
- * workflow's header for why that is acceptable.
+ * 00:30 UTC, before the Gemini free-tier reset (midnight Pacific =
+ * 07:00/08:00 UTC, depending on DST); see the workflow's header for why
+ * that is acceptable.
  */
 export const REGEN_RETRY_WORKFLOW_FILE = "regen-retry.yml";
 /** KV key (CONFIG_KV) holding {@link WatchdogState} as JSON. */
