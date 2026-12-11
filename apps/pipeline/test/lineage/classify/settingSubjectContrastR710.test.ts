@@ -24,11 +24,17 @@ const DKD: Paper = {
   year: 2022,
   authors: ["Borui Zhao", "Quan Cui", "Renjie Song", "Yiyu Qiu", "Jiajun Liang"],
 };
+const HINTON: Paper = {
+  title: "Distilling the Knowledge in a Neural Network",
+  year: 2015,
+  authors: ["Geoffrey E. Hinton", "Oriol Vinyals", "Jeffrey Dean"],
+};
+// U+2010 hyphen in “Ji‐Hoon”, as in the published KD node and gold id 121.
 const FSP: Paper = {
   title:
     "A Gift from Knowledge Distillation: Fast Optimization, Network Minimization and Transfer Learning",
   year: 2017,
-  authors: ["Junho Yim", "Donggyu Joo", "Jihoon Bae", "Junmo Kim"],
+  authors: ["Junho Yim", "Donggyu Joo", "Ji‐Hoon Bae", "Junmo Kim"],
 };
 
 function relationOf(cited: Paper, citing: string, contexts: string[]): string {
@@ -105,5 +111,67 @@ describe("#710: method contrasts stay strong", () => {
     "Unlike DKD [50], we do not decouple the target and non-target classes.",
   ])("DKD: %s", (sentence) => {
     expect(relationOf(DKD, "Some Logit Distillation Paper", [sentence])).toBe("contrasts");
+  });
+});
+
+/**
+ * Opus review of #710: the first version was too broad. Temperature, weight
+ * decay and warm-up are often the METHOD in KD / optimizer work; a design
+ * modifier (“learnable”, “adaptive”, …) or an optimizer/schedule-design cue
+ * (“optimizer”, “decouple”, “adapts”, “restarts”, …) says the setting is the
+ * contribution; more nouns name the method. Each case below fails if the noun
+ * list, the modifier window, the modifier/cue guards or the method nouns are
+ * widened back.
+ */
+describe("#710 review: setting-noun rule stays narrow", () => {
+  it.each([
+    // dropped setting nouns (temperature / weight decay / warm-up)
+    "Our adaptive temperature differs from Hinton et al. (2015), which uses a fixed temperature.",
+    "Our learnable temperature differs from that of (Hinton et al., 2015).",
+    "Our temperature is different from (Hinton et al., 2015).",
+    "Our warm-up differs from (Hinton et al., 2015) because it is applied to the distillation weight.",
+  ])("Hinton: %s", (sentence) => {
+    expect(relationOf(HINTON, "Some Distillation Paper", [sentence])).toBe("contrasts");
+  });
+
+  it.each([
+    // dropped setting noun (weight decay) with no other guard
+    "Our weight decay differs from (Kim et al., 2016) because it is applied only to the student.",
+    // optimizer / schedule-design cues
+    "The learning rate of our optimizer differs from (Kim et al., 2016) in that it adapts per layer.",
+    "Our weight decay differs from (Kim et al., 2016), as we decouple it from the gradient update.",
+    "Our one-cycle schedule differs from (Kim et al., 2016), which restarts the learning rate.",
+    "Our schedule differs from (Kim et al., 2016), as it anneals the distillation weight.",
+    // design modifiers on a kept setting noun
+    "Our dynamic batch size differs from (Kim et al., 2016) in several key ways.",
+    "Our instance-wise learning rate differs from (Kim et al., 2016), which shares one value across samples.",
+    "Our predicted schedule differs from (Kim et al., 2016) in several key ways.",
+    "Our new schedule differs from (Kim et al., 2016) in several key ways.",
+    "Our curriculum schedule differs from (Kim et al., 2016) in several key ways.",
+    // more than two modifiers before the setting noun
+    "Our teacher-guided per-sample distillation schedule differs from (Kim et al., 2016) in several key ways.",
+  ])("Kim & Rush, design: %s", (sentence) => {
+    expect(relationOf(SEQ_KD, "Some Distillation Paper", [sentence])).toBe("contrasts");
+  });
+
+  it.each(["model", "network", "strategy", "scheme", "design", "paradigm"])(
+    "method noun “%s” keeps a setting-subject contrast strong",
+    (noun) => {
+      const sentence = `Our training schedule differs from (Kim et al., 2016) because our ${noun} distills on the fly from sampled sequences.`;
+      expect(relationOf(SEQ_KD, "Some Distillation Paper", [sentence])).toBe("contrasts");
+    },
+  );
+
+  it("“teacher model” is not a method noun (the #710 KD sentence stays demoted)", () => {
+    expect(SCHEDULE).toMatch(/teacher model/);
+    expect(relationOf(SEQ_KD, BAN, [SCHEDULE])).toBe("baseline_only");
+  });
+
+  it.each([
+    "Our learning rate schedule differs from (Kim et al., 2016) in several key ways.",
+    "Our cosine schedule differs from (Kim et al., 2016) in several key ways.",
+    "Our cosine decay schedule differs from (Kim et al., 2016) in several key ways.",
+  ])("a plain setting difference (≤2 modifiers, no cue) is still demoted: %s", (sentence) => {
+    expect(relationOf(SEQ_KD, "Some Distillation Paper", [sentence])).toBe("baseline_only");
   });
 });

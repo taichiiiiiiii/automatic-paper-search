@@ -834,9 +834,13 @@ const SETTING_CONTRAST =
  * learning rate schedule differs from …”). Only a determiner + up to two
  * modifiers before the setting noun, and at most a short prepositional phrase
  * between it and the verb (“the learning rate in our experiments differs
- * from”), so “our schedule-free method differs from …” is not caught. */
+ * from”), so “our schedule-free method differs from …” is not caught.
+ * Temperature, weight decay and warm-up are NOT setting nouns here: in KD and
+ * optimizer work they are often the method itself (“our adaptive temperature
+ * differs from Hinton et al.”, “we decouple weight decay”). Groups 1-2
+ * (determiner, modifiers) feed `DESIGN_MODIFIER_710`. */
 const SETTING_SUBJECT_CONTRAST =
-  /\b(?:this|that|these|the|our|its|their)\s+(?:[\w-]+\s+){0,2}?(?:schedules?|learning[\s-]rates?|hyper-?parameters?(?:\s+(?:settings?|values?|choices?))?|batch[\s-]sizes?|(?:training|experimental|optimi[sz]ation|hyper-?parameter)\s+(?:settings?|set-?ups?|configurations?|recipes?)|number\s+of\s+(?:training\s+)?(?:epochs|steps|iterations)|warm-?up(?:\s+steps)?|weight[\s-]decay|temperatures?)\s+(?:(?:in|of|for|used\s+(?:in|by|for)|we\s+(?:use|used|adopt|adopted))\s+(?:[\w-]+\s+){0,3}?)?(?:(?:slightly|somewhat|also|thus|therefore)\s+)?(?:differs?|deviates?|(?:is|are)\s+(?:slightly\s+|somewhat\s+)?different)\s+from\b/i;
+  /\b(this|that|these|the|our|its|their)\s+((?:[\w-]+\s+){0,2}?)(?:schedules?|learning[\s-]rates?|hyper-?parameters?(?:\s+(?:settings?|values?|choices?))?|batch[\s-]sizes?|(?:training|experimental|optimi[sz]ation|hyper-?parameter)\s+(?:settings?|set-?ups?|configurations?|recipes?)|number\s+of\s+(?:training\s+)?(?:epochs|steps|iterations))\s+(?:(?:in|of|for|used\s+(?:in|by|for)|we\s+(?:use|used|adopt|adopted))\s+(?:[\w-]+\s+){0,3}?)?(?:(?:slightly|somewhat|also|thus|therefore)\s+)?(?:differs?|deviates?|(?:is|are)\s+(?:slightly\s+|somewhat\s+)?different)\s+from\b/i;
 /** #710: the contrast is about where a hyperparameter is optimal (“unlike
  * DKD, where optimal performance is achieved at α = 1 [50], RLD generally
  * prefers larger α values”), not about the method. */
@@ -846,7 +850,25 @@ const HYPERPARAM_OPTIMUM_CONTRAST =
  * we propose a new curriculum-based distillation method”, “… our approach
  * removes the balancing weight”): the two #710 setting rules do not apply. */
 const METHOD_NOUN_710 =
-  /\b(?:methods?|approach(?:es)?|loss(?:es)?|architectures?|algorithms?|frameworks?|objectives?|formulations?|mechanisms?|techniques?)\b/i;
+  /\b(?:methods?|approach(?:es)?|loss(?:es)?|architectures?|algorithms?|frameworks?|objectives?|formulations?|mechanisms?|techniques?|(?<!\b(?:teacher|student)[\s-])models?|networks?|strateg(?:y|ies)|schemes?|designs?|paradigms?)\b/i;
+/** #710: a design modifier on the setting noun makes it the method (“our
+ * learnable / adaptive / curriculum schedule”, “the proposed learning
+ * rate”): `SETTING_SUBJECT_CONTRAST` does not apply. */
+const DESIGN_MODIFIER_710 =
+  /\b(?:learnable|adaptive|dynamic|curriculum|instance-wise|predicted|proposed)\b|^our\s+new\b/i;
+/** #710: optimizer / schedule-design cues (“the learning rate of our optimizer
+ * … adapts per layer”, “we decouple it”, “which restarts the learning rate”)
+ * say the setting IS the contribution: neither #710 rule applies. */
+const SETTING_DESIGN_CUE_710 =
+  /\b(?:optimi[sz]ers?|decoupl\w*|propos\w*|adapt\w*|anneal\w*|restart\w*)\b/i;
+
+/** #710: a setting difference (not a method contrast), see the rules above. */
+function settingDifference710(flat: string): boolean {
+  if (METHOD_NOUN_710.test(flat) || SETTING_DESIGN_CUE_710.test(flat)) return false;
+  const subj = SETTING_SUBJECT_CONTRAST.exec(flat);
+  if (subj && !DESIGN_MODIFIER_710.test(`${subj[1]} ${subj[2]}`)) return true;
+  return HYPERPARAM_OPTIMUM_CONTRAST.test(flat);
+}
 
 /** #588 type 3: the citing method admits it needs MORE data (“our method
  * requires more training data”): a data-requirement comparison. */
@@ -1282,13 +1304,9 @@ function classifySentence(
     if (REPORTING_CONTRAST.test(flat)) return mk("compares_with", "phrase_compare", 0.7);
     // #710: a training-schedule / hyperparameter difference (the setting noun
     // is the subject, or where a hyperparameter is optimal), with no method
-    // noun in the sentence, is a comparison of settings, not a method contrast.
-    if (
-      (SETTING_SUBJECT_CONTRAST.test(flat) || HYPERPARAM_OPTIMUM_CONTRAST.test(flat)) &&
-      !METHOD_NOUN_710.test(flat)
-    ) {
-      return mk("compares_with", "phrase_compare", 0.7);
-    }
+    // noun, design modifier or optimizer/schedule-design cue in the sentence,
+    // is a comparison of settings, not a method contrast.
+    if (settingDifference710(flat)) return mk("compares_with", "phrase_compare", 0.7);
   }
   if (fp && anyMatch(CONTRAST_PATTERNS_V3, sentence)) {
     // R2-23: a targeted contrast also needs the cue to govern the cited
