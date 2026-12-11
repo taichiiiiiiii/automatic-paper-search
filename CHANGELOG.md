@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 家系図: 基礎文献リスト由来の extends を「基礎文献として引用（手法の発展かは未確認）」と別表示する（#715、表示のみ・web）
+
+- 基礎文献許可リスト由来の `extends`（`provenance.classification.method = foundational_allowlist`。引用文の証拠がなく、参考文献リストだけで確認した関係）を、「拡張（候補）」ではなく **「基礎文献として引用（手法の発展かは未確認）」** と表示し、細く・薄く・短い破線（緑・「2 3」）で描く。オーナー承認（12/11）の表示のみ変更で、公開データ・パイプライン・監査フィクスチャは変わらない（データ上の relation は `extends` のまま）。
+- 実測: 公開 16 テーマ中 4 テーマの 23 本 — Knowledge Distillation 11（全て Hinton 2015 → X）、Diffusion Models 7（DDPM → X）、State Space Models 3（Mamba → X）、Vision Transformer 2（監査済みテーマでもヘッジ表示。監査の判定バイトは不変）。会議版系譜は 0 本。
+- 強い関係の UI カウント/サマリから除外: テーマ見出しの「判定できたのは n 件だけ」注記（KD は 14 → 3）、2 論文経路の「強い関係 X 本」（基礎文献由来は「基礎文献として引用 Z 本」と別掲・経路コストは参照と同じ 2 本分）、土台/発展リストは第 3 の分類（muted 表示・強い関係の間接辿りには使わない）、本流（主経路）の重みは参照並みに減点（KD の本流は基礎文献辺を避ける経路に変わる。他テーマは不変）。
+- 表示面: 辺 tooltip・aria-label・根拠パネル（見出しと注記）・テーマ/会議の関係一覧・会議グラフ tooltip・CSV export の relation_ja・誤り報告 Issue 本文・凡例（該当テーマにだけ「緑の短い破線」の行）。日本語の平易な文言で内部用語は出さない。関係フィルタチップの件数（relation 別件数）と how-it-works ページは不変。
+- テスト: `apps/web/test/lineage/foundational-cite-display.test.tsx` 24 件（RED → GREEN）。詳細は設計 41 R2-81。
+
 ### Fixed — 強い関係: 学習スケジュール・ハイパーパラメータの違いを述べた文を contrasts にしない（#710）
 
 - 設定の名詞（schedule / learning rate / hyperparameter / batch size / training setup など）が主語の「… differs from X」や、「unlike X, where optimal performance is achieved at α = 1」のようにハイパーパラメータの最適値の違いを述べる文は、手法の名詞（method / approach / loss / architecture など）が無ければ強い関係（contrasts）でなく普通の比較にする（`classify/apiRelations.ts` の `SETTING_SUBJECT_CONTRAST`・`HYPERPARAM_OPTIMUM_CONTRAST`、設計 41 R2-73d）。強い関係を弱める方向だけで、新しく強くなる組は無い。
