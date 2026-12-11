@@ -162,6 +162,20 @@ describe("#710 review: setting-noun rule stays narrow", () => {
     },
   );
 
+  it.each([
+    "Our training schedule differs from (Kim et al., 2016): our student model is trained on sampled teacher sequences rather than beam outputs.",
+    "The training schedule of our student model differs from (Kim et al., 2016) in that it distills on the fly.",
+    "Our training recipe differs from (Kim et al., 2016), where the teacher model is frozen; we update the teacher model online.",
+  ])("“teacher/student model” outside the “for the … model” clause stays a method noun: %s", (sentence) => {
+    expect(relationOf(SEQ_KD, "Some Distillation Paper", [sentence])).toBe("contrasts");
+  });
+
+  it("“unlike DKD, where … α = 1, our student model learns α” stays a contrast (same as “our model”)", () => {
+    const sentence =
+      "Unlike DKD [50], where optimal performance is achieved at α = 1, our student model learns α jointly with its weights.";
+    expect(relationOf(DKD, "Some Distillation Paper", [sentence])).toBe("contrasts");
+  });
+
   it("“teacher model” is not a method noun (the #710 KD sentence stays demoted)", () => {
     expect(SCHEDULE).toMatch(/teacher model/);
     expect(relationOf(SEQ_KD, BAN, [SCHEDULE])).toBe("baseline_only");

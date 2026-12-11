@@ -850,7 +850,7 @@ const HYPERPARAM_OPTIMUM_CONTRAST =
  * we propose a new curriculum-based distillation method”, “… our approach
  * removes the balancing weight”): the two #710 setting rules do not apply. */
 const METHOD_NOUN_710 =
-  /\b(?:methods?|approach(?:es)?|loss(?:es)?|architectures?|algorithms?|frameworks?|objectives?|formulations?|mechanisms?|techniques?|(?<!\b(?:teacher|student)[\s-])models?|networks?|strateg(?:y|ies)|schemes?|designs?|paradigms?)\b/i;
+  /\b(?:methods?|approach(?:es)?|loss(?:es)?|architectures?|algorithms?|frameworks?|objectives?|formulations?|mechanisms?|techniques?|(?<!\bfor\s+(?:the|our|a|each)\s+(?:teacher|student)[\s-])models?|networks?|strateg(?:y|ies)|schemes?|designs?|paradigms?)\b/i;
 /** #710: a design modifier on the setting noun makes it the method (“our
  * learnable / adaptive / curriculum schedule”, “the proposed learning
  * rate”): `SETTING_SUBJECT_CONTRAST` does not apply. */
