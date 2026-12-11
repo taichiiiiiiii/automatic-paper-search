@@ -829,6 +829,25 @@ const CLASS_GENERALIZATION =
  * Liu et al. (2021)'s tuned setting”), not about the method. */
 const SETTING_CONTRAST =
   /\b(?:differs?\s+from|different\s+from|unlike|in\s+contrast\s+to|as\s+opposed\s+to)\s+[^.;,]{0,60}?(?:'s|’s)\s+(?:[\w-]+\s+)?(?:settings?|set-?ups?|configurations?|protocols?)\b/i;
+/** #710: a training-schedule / hyperparameter noun is the SUBJECT of the
+ * contrast (“this schedule slightly differs from (Kim et al., 2016)”, “our
+ * learning rate schedule differs from …”). Only a determiner + up to two
+ * modifiers before the setting noun, and at most a short prepositional phrase
+ * between it and the verb (“the learning rate in our experiments differs
+ * from”), so “our schedule-free method differs from …” is not caught. */
+const SETTING_SUBJECT_CONTRAST =
+  /\b(?:this|that|these|the|our|its|their)\s+(?:[\w-]+\s+){0,2}?(?:schedules?|learning[\s-]rates?|hyper-?parameters?(?:\s+(?:settings?|values?|choices?))?|batch[\s-]sizes?|(?:training|experimental|optimi[sz]ation|hyper-?parameter)\s+(?:settings?|set-?ups?|configurations?|recipes?)|number\s+of\s+(?:training\s+)?(?:epochs|steps|iterations)|warm-?up(?:\s+steps)?|weight[\s-]decay|temperatures?)\s+(?:(?:in|of|for|used\s+(?:in|by|for)|we\s+(?:use|used|adopt|adopted))\s+(?:[\w-]+\s+){0,3}?)?(?:(?:slightly|somewhat|also|thus|therefore)\s+)?(?:differs?|deviates?|(?:is|are)\s+(?:slightly\s+|somewhat\s+)?different)\s+from\b/i;
+/** #710: the contrast is about where a hyperparameter is optimal (“unlike
+ * DKD, where optimal performance is achieved at α = 1 [50], RLD generally
+ * prefers larger α values”), not about the method. */
+const HYPERPARAM_OPTIMUM_CONTRAST =
+  /\b(?:unlike|in\s+contrast\s+to|as\s+opposed\s+to|different\s+from)\b[^.;]{0,80}?\b(?:where|whose|for\s+which|in\s+which|which)\b[^.;]{0,40}?\b(?:optimal|best|peak)\b[^.;]{0,40}?\b(?:achieved|obtained|reached|attained|found|observed)\s+(?:at|with|when|for)\s+[^\s,;.=]{1,10}\s*=\s*\d/i;
+/** #710: a method noun says the difference IS about the method (“… because
+ * we propose a new curriculum-based distillation method”, “… our approach
+ * removes the balancing weight”): the two #710 setting rules do not apply. */
+const METHOD_NOUN_710 =
+  /\b(?:methods?|approach(?:es)?|loss(?:es)?|architectures?|algorithms?|frameworks?|objectives?|formulations?|mechanisms?|techniques?)\b/i;
+
 /** #588 type 3: the citing method admits it needs MORE data (“our method
  * requires more training data”): a data-requirement comparison. */
 const DATA_REQUIREMENT =
@@ -1261,6 +1280,15 @@ function classifySentence(
     }
     // #588 (D8:A): a difference in how evaluation results are reported.
     if (REPORTING_CONTRAST.test(flat)) return mk("compares_with", "phrase_compare", 0.7);
+    // #710: a training-schedule / hyperparameter difference (the setting noun
+    // is the subject, or where a hyperparameter is optimal), with no method
+    // noun in the sentence, is a comparison of settings, not a method contrast.
+    if (
+      (SETTING_SUBJECT_CONTRAST.test(flat) || HYPERPARAM_OPTIMUM_CONTRAST.test(flat)) &&
+      !METHOD_NOUN_710.test(flat)
+    ) {
+      return mk("compares_with", "phrase_compare", 0.7);
+    }
   }
   if (fp && anyMatch(CONTRAST_PATTERNS_V3, sentence)) {
     // R2-23: a targeted contrast also needs the cue to govern the cited
