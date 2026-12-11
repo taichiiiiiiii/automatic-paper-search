@@ -33,9 +33,9 @@
  * inline `style=` attribute and is unaffected by the CSP.
  */
 import { forwardRef, useState } from "react";
+import { edgeRelationLabelJa } from "../../../lib/lineage/foundational";
 import { NODE_W } from "../../../lib/lineage/layout/constants";
 import type { GraphModel } from "../../../lib/lineage/layout/view-model";
-import { relationLabelFor } from "../../../lib/lineage/relations";
 import { useRelationAudited } from "../relation-audit";
 import { NodeCard } from "./node-card";
 import { relationStrokeClass } from "./relation-colors";
@@ -130,7 +130,7 @@ export const GraphCanvas = forwardRef<SVGSVGElement, GraphCanvasProps>(function 
           const opacity = dimmed ? baseOpacity * 0.25 : connected ? 1 : baseOpacity;
           const strokeWidth = connected ? baseWidth + 0.6 : baseWidth;
           const key = edgeKey(edge);
-          const tooltipLabel = `${label ? relationLabelFor(edge.relation, audited) : edge.relation}: ${edge.rationale}${
+          const tooltipLabel = `${label ? edgeRelationLabelJa(edge, audited) : edge.relation}: ${edge.rationale}${
             typeof edge.confidence === "number" ? ` (confidence ${edge.confidence.toFixed(2)})` : ""
           }`;
           return (
@@ -218,7 +218,7 @@ export const GraphCanvas = forwardRef<SVGSVGElement, GraphCanvasProps>(function 
                 className="pointer-events-none rounded-md bg-ink px-3 py-2 text-xs text-paper shadow-lg"
               >
                 <div className="text-[0.65rem] tracking-wide text-paper/70 uppercase">
-                  {label ? relationLabelFor(edge.relation, audited) : markerClass}
+                  {label ? edgeRelationLabelJa(edge, audited) : markerClass}
                 </div>
                 <p className="mt-1 line-clamp-3 leading-snug">{edge.rationale}</p>
                 {typeof edge.confidence === "number" && (

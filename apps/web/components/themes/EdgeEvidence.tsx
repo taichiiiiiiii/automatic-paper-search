@@ -32,6 +32,12 @@ import {
 } from "../../lib/lineage/evidence";
 import { lineageFeedbackIssueUrl } from "../../lib/lineage/feedback";
 import {
+  edgeRelationLabelJa,
+  FOUNDATIONAL_CITE_LABEL_JA,
+  FOUNDATIONAL_CITE_NOTE_JA,
+  isFoundationalCite,
+} from "../../lib/lineage/foundational";
+import {
   AUDITED_RELATION_NOTE,
   CANDIDATE_EVIDENCE_HEADING,
   CANDIDATE_NOTE,
@@ -270,7 +276,10 @@ export const EdgeEvidencePanel = forwardRef<
   }
 >(function EdgeEvidencePanel({ edge, nodeById, onClose, theme, onMainPath }, ref) {
   const audited = useRelationAudited();
-  const candidate = isCandidateRelation(edge.relation, audited);
+  // #715: a foundational reference-list cite is hedged regardless of the
+  // collection tier (the evidence class is what is unconfirmed).
+  const foundational = isFoundationalCite(edge);
+  const candidate = !foundational && isCandidateRelation(edge.relation, audited);
   return (
     // On a phone the panel is a bottom sheet over the tree (the reader
     // keeps the graph in view and closes it with ✕ / Esc); from `sm` up it
@@ -294,9 +303,11 @@ export const EdgeEvidencePanel = forwardRef<
           tabIndex={-1}
           className="font-serif text-base font-semibold text-ink"
         >
-          {candidate
-            ? `${CANDIDATE_EVIDENCE_HEADING}: ${relationLabelFor(edge.relation, true)}`
-            : `関係の根拠: ${relationLabelFor(edge.relation, true)}`}
+          {foundational
+            ? `関係の根拠: ${FOUNDATIONAL_CITE_LABEL_JA}`
+            : candidate
+              ? `${CANDIDATE_EVIDENCE_HEADING}: ${relationLabelFor(edge.relation, true)}`
+              : `関係の根拠: ${relationLabelFor(edge.relation, true)}`}
         </h2>
         <button
           type="button"
@@ -309,9 +320,13 @@ export const EdgeEvidencePanel = forwardRef<
       </div>
       <p
         className="mt-1 text-xs text-ink-subtle"
-        data-relation-note={candidate ? "candidate" : "audited"}
+        data-relation-note={foundational ? "foundational" : candidate ? "candidate" : "audited"}
       >
-        {candidate ? CANDIDATE_NOTE : AUDITED_RELATION_NOTE}
+        {foundational
+          ? FOUNDATIONAL_CITE_NOTE_JA
+          : candidate
+            ? CANDIDATE_NOTE
+            : AUDITED_RELATION_NOTE}
       </p>
       {onMainPath && (
         <p className="mt-1 text-xs text-ink-subtle" data-main-path-edge>
@@ -392,7 +407,7 @@ export function EdgeRelationList({
                     {titleOf(nodeById.get(e.src), e.src)}
                   </span>
                   <span className="rounded bg-surface-2 px-1.5 py-0.5 text-xs font-semibold text-ink">
-                    → {relationLabelFor(e.relation, audited)} →
+                    → {edgeRelationLabelJa(e, audited)} →
                   </span>
                   <span className="min-w-0 break-words font-medium text-ink">
                     {titleOf(nodeById.get(e.dst), e.dst)}

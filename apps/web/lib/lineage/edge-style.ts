@@ -17,6 +17,9 @@ export interface EdgeStyleInput {
   /** R2-79: the tier of `citationFunctionDisplay(edge.citation)` (the single
    * gate; `null` display = `hide`), never the raw tier of the function. */
   citationTier?: CitationTier;
+  /** #715: the edge is a foundational reference-list cite
+   * (`isFoundationalCite`): drawn hedged (thinner, fainter, short dash). */
+  foundational?: boolean;
   confidence: number;
   influential: boolean;
   selected: boolean;
@@ -48,6 +51,23 @@ export function edgeStyle(i: EdgeStyleInput): EdgeStyle {
   const tier = plain ? (i.citationTier ?? "hide") : "hide";
   const plainWidth = tier === "show" ? 2 : tier === "hedged" ? 1.5 : 1;
   const baseWidth = plain && !i.influential ? plainWidth : base;
+  // #715: a foundational reference-list cite is an unconfirmed method
+  // development: thinner and fainter than a sentence-backed strong relation,
+  // with its own short dash (edgeDash). Explicit selection / path highlights
+  // stay visible; on the main path it stays lighter than a confirmed edge.
+  if (i.foundational && !plain) {
+    const w = 1.2;
+    if (i.selected) return { width: i.onMain || i.onPath ? 7 : 4, opacity: 1 };
+    if (i.onPath) return { width: 6, opacity: 1 };
+    if (i.onMain) return { width: 2.5, opacity: 0.85 };
+    if (i.focusId !== null) {
+      const touches = i.src === i.focusId || i.dst === i.focusId;
+      if (touches) return { width: 2.2, opacity: 0.9 };
+      return { width: w, opacity: 0.12 };
+    }
+    if (i.showMainPath) return { width: w, opacity: 0.3 };
+    return { width: w, opacity: 0.5 };
+  }
   if (i.selected) return { width: i.onMain || i.onPath ? 7 : 4, opacity: 1 };
   if (i.onPath) return { width: 6, opacity: 1 };
   if (i.onMain) return { width: 5, opacity: 1 };
@@ -135,6 +155,10 @@ export const CITATION_LOOKS: Readonly<Record<CitationLookKind, CitationLook>> = 
 /** The dashed pattern of a citation that runs up or sideways (#461). */
 export const NOT_DOWNWARD_DASH = "5 4";
 
+/** #715: the short dash of a foundational reference-list cite (hedged
+ * extends). Distinct from the not-downward dash and every citation look. */
+export const FOUNDATIONAL_DASH = "2 3";
+
 export function citationLook(
   relation: string,
   display: CitationFunctionDisplay | null,
@@ -152,8 +176,19 @@ export function citationLook(
  * dash; compares 「9 5 5 4」 = long dash, short dash), so neither the
  * function's pattern nor the #461 not-downward cue is silently replaced and
  * colour is never the only cue. The reading guide says so.
+ *
+ * #715: a foundational reference-list cite (`foundational`) gets its own
+ * short dash, alternated with the not-downward dash the same way. It sits on
+ * an `extends` edge, so a citation look never applies at the same time.
  */
-export function edgeDash(look: CitationLook | null, notDownward: boolean): string | undefined {
+export function edgeDash(
+  look: CitationLook | null,
+  notDownward: boolean,
+  foundational = false,
+): string | undefined {
+  if (foundational) {
+    return notDownward ? `${FOUNDATIONAL_DASH} ${NOT_DOWNWARD_DASH}` : FOUNDATIONAL_DASH;
+  }
   if (look) return notDownward ? `${look.dash} ${NOT_DOWNWARD_DASH}` : look.dash;
   return notDownward ? NOT_DOWNWARD_DASH : undefined;
 }

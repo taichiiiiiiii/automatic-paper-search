@@ -1,3 +1,5 @@
+import { isFoundationalCite } from "./foundational";
+
 /**
  * Main path ("本流") of a theme lineage — design doc 48 P0-1.
  *
@@ -24,6 +26,9 @@ export interface MainPathEdge {
   dst: string;
   relation: string;
   confidence: number;
+  /** #715: optional provenance; a foundational reference-list cite
+   * (`isFoundationalCite`) weighs like a reference, not a strong relation. */
+  provenance?: { classification?: { method?: string | null } | null } | null;
 }
 
 /** How much a relation counts on the main path. Background citations
@@ -159,7 +164,13 @@ export function computeMainPath<E extends MainPathEdge>(
 
   const weightOf = (o: Oriented): number => {
     const e = edges[o.index] as E;
-    const rel = MAIN_PATH_RELATION_WEIGHT[e.relation] ?? DEFAULT_RELATION_WEIGHT;
+    // #715: a foundational reference-list cite is not a confirmed method
+    // development, so it weighs like a reference, not like its `extends`
+    // relation. The main path then avoids it when a sentence-backed branch
+    // exists (the reading guide says 本流 counts 強い関係 heavily).
+    const rel = isFoundationalCite(e)
+      ? (MAIN_PATH_RELATION_WEIGHT.baseline_only as number)
+      : (MAIN_PATH_RELATION_WEIGHT[e.relation] ?? DEFAULT_RELATION_WEIGHT);
     const conf = Number.isFinite(e.confidence) ? Math.min(1, Math.max(0.05, e.confidence)) : 0.5;
     return ((spc[o.index] as number) / maxSpc) * rel * conf;
   };

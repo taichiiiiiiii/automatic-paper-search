@@ -26,6 +26,7 @@
 import { useMemo } from "react";
 import type { LineageArtifact, LineageNode, Relation } from "../../lib/lineage/core";
 import { selectActiveEdges } from "../../lib/lineage/core";
+import { edgeRelationLabelJa } from "../../lib/lineage/foundational";
 import {
   ALL_RELATIONS,
   AUDITED_RELATION_NOTE,
@@ -158,7 +159,7 @@ export function RelationList({
                     <span
                       className={`rounded px-1.5 py-0.5 text-xs font-semibold ${RELATION_BADGE_CLASS[edge.relation]}`}
                     >
-                      {relationLabelFor(edge.relation, audited)}
+                      {edgeRelationLabelJa(edge, audited)}
                     </span>
                     <span className="font-medium text-ink">{nodeTitle(dst)}</span>
                     <span className="font-mono text-xs text-ink-subtle">

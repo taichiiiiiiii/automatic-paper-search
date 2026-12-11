@@ -55,6 +55,7 @@ import {
   edgeStyle,
 } from "../../lib/lineage/edge-style";
 import { abstractExcerptSourceLabel, tidyExcerpt } from "../../lib/lineage/evidence";
+import { edgeRelationLabelJa, isFoundationalCite } from "../../lib/lineage/foundational";
 import { computeMainPath } from "../../lib/lineage/main-path";
 import { priorDerivative, shortestLineagePath } from "../../lib/lineage/paper-neighbors";
 import { isS2Influential, S2_INFLUENTIAL_LABEL_JA } from "../../lib/lineage/s2-signal";
@@ -293,6 +294,8 @@ export function LineageTree({
   const mainPathKeys = useMemo(() => new Set(mainPath.edges.map(edgeKey)), [mainPath]);
   // R2-79: the named citation functions present in this theme (legend only).
   const citationKinds = useMemo(() => citationLegendKinds(artifact.edges), [artifact.edges]);
+  // #715: the theme has foundational reference-list cites (legend row only).
+  const hasFoundational = useMemo(() => artifact.edges.some(isFoundationalCite), [artifact.edges]);
   const mainPathNodeIds = useMemo(() => new Set(mainPath.nodeIds), [mainPath]);
   const showMainPath = mainPathMode !== "off" && mainPathKeys.size > 0;
 
@@ -1817,6 +1820,8 @@ export function LineageTree({
                   const citationShown = citationFunctionDisplay(e.citation);
                   const look = citationLook(e.relation, citationShown);
                   const citationLabel = citationShown?.label ?? null;
+                  // #715: foundational reference-list cite → hedged line.
+                  const foundational = isFoundationalCite(e);
                   const strokeClass =
                     look?.strokeClass ?? RELATION_STROKE_CLASS[e.relation] ?? DEFAULT_STROKE_CLASS;
                   const onMain = showMainPath && mainPathKeys.has(key);
@@ -1827,6 +1832,7 @@ export function LineageTree({
                   const { width: strokeWidth, opacity: strokeOpacity } = edgeStyle({
                     relation: e.relation,
                     citationTier: citationShown?.tier ?? "hide",
+                    foundational,
                     confidence: e.confidence,
                     influential,
                     selected: selectedEdgeKey === key,
@@ -1844,6 +1850,7 @@ export function LineageTree({
                       data-main-path={onMain ? "1" : undefined}
                       data-s2-influential={influential ? "1" : undefined}
                       data-citation-look={look ? look.kind : undefined}
+                      data-foundational-cite={foundational ? "1" : undefined}
                       data-not-downward={notDownward ? "1" : undefined}
                       data-lineage-path={onPath ? "1" : undefined}
                       onPointerEnter={(ev) => {
@@ -1867,7 +1874,7 @@ export function LineageTree({
                         className={strokeClass}
                         strokeWidth={strokeWidth}
                         strokeOpacity={strokeOpacity}
-                        strokeDasharray={edgeDash(look, notDownward)}
+                        strokeDasharray={edgeDash(look, notDownward, foundational)}
                         strokeLinecap="round"
                       />
                       {/* biome-ignore lint/a11y/useSemanticElements: an SVG <line> hit area cannot be an HTML <button>; role="button" + tabIndex + Enter/Space handling give it button semantics inside the graph. */}
@@ -1889,7 +1896,7 @@ export function LineageTree({
                         }
                         role="button"
                         aria-pressed={selectedEdgeKey === key}
-                        aria-label={`${onMain ? "本流・" : ""}${relationLabelJa(e.relation, audited)}: ${e.rationale}${influential ? `（${S2_INFLUENTIAL_LABEL_JA}）` : ""}${citationLabel ? `（引用の働き: ${citationLabel}）` : ""}（Enter で根拠を表示）`}
+                        aria-label={`${onMain ? "本流・" : ""}${edgeRelationLabelJa(e, audited)}: ${e.rationale}${influential ? `（${S2_INFLUENTIAL_LABEL_JA}）` : ""}${citationLabel ? `（引用の働き: ${citationLabel}）` : ""}（Enter で根拠を表示）`}
                         onClick={(ev) => selectEdge(key, ev.currentTarget)}
                         onKeyDown={(ev) => {
                           if (ev.key === "Enter" || ev.key === " ") {
@@ -2160,7 +2167,7 @@ export function LineageTree({
                         className={`${styles.tooltipPanel} ${styles.tooltipVisible} rounded-md border border-rule bg-surface-elevated p-2 text-xs`}
                       >
                         <div className="font-medium text-ink">
-                          {relationLabelJa(e.relation, audited)}
+                          {edgeRelationLabelJa(e, audited)}
                         </div>
                         <div className="mt-1 line-clamp-3 text-ink-muted">{e.rationale}</div>
                         {isS2Influential(e) && (
@@ -2229,6 +2236,7 @@ export function LineageTree({
         hasCodeLinks={Boolean(codeLinks && Object.keys(codeLinks).length > 0)}
         hasAdjacent={artifact.nodes.some((n) => n.field_note === "adjacent")}
         citationKinds={citationKinds}
+        hasFoundational={hasFoundational}
       />
 
       {selectedEdge && (
