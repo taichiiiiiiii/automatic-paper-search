@@ -10,6 +10,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - 設定の名詞（schedule / learning rate / hyperparameter / batch size / training setup など）が主語の「… differs from X」や、「unlike X, where optimal performance is achieved at α = 1」のようにハイパーパラメータの最適値の違いを述べる文は、手法の名詞（method / approach / loss / architecture など）が無ければ強い関係（contrasts）でなく普通の比較にする（`classify/apiRelations.ts` の `SETTING_SUBJECT_CONTRAST`・`HYPERPARAM_OPTIMUM_CONTRAST`、設計 41 R2-73d）。強い関係を弱める方向だけで、新しく強くなる組は無い。
 - 公開中の全系譜の強い関係 149 本の再生で変わるのは Knowledge Distillation の 2 本だけ（Born Again ← Sequence-Level KD、RLD ← DKD）。監査済み 4 テーマ（24 本）は不変。強い関係の金データに 3 本を足し（id 119〜121）、精度 66/71 = 0.930、正しい強い関係の損失 0。テスト `settingSubjectContrastR710.test.ts`（18 件、うち手法の対比を強いまま残す固定 11 件）。公開データは作り直していない。
+### Fixed — 家系図: 短い題名の preprint / 学会版を安定 ID と著者の錨でまとめる（#706、R2-80）
+
+- Knowledge Distillation の "Deep Mutual Learning"（2017 arXiv / 2018 CVPR）が 2 ノードで公開されていた。3 語の題名は題名索引（4 語未満は `null`）にもコロン付き版違い索引にも入らず、比較されなかった。新規則 `short-title-anchored-v1`: 正規化題名の完全一致（2 語以上の短い題名）は候補を選ぶためだけで、統合の判断は版違い規則と共通の錨（年差 1 以内・第一著者一致＋姓集合の包含 2 名以上・arXiv id がちょうど片方・異なる会議 DOI 2 つは拒否・曖昧なら統合しない）。`resolveWithRule` のみ（title → versioned → short）。`meta.version_merges` に規則名付きで記録。
+- 古典候補の経路（`addInfluentialClassics`）の別レコード判定も `resolveWithRule` に替え、ログに規則名を出す（候補は捨てられるだけで `version_merges` には載せない）。既存の `versioned-title-v1` もこの経路で効くようになる。
+- 合成再現テスト 20 件（`shortTitleDedup706.test.ts`。辺の集約: 統合側 ID の辺 0・重複なし・隣接は和集合。規則横断の fail closed: versioned が曖昧なグループは short でも統合しない）。修正なしで 6 件 RED。公開 16 テーマのオフライン走査: 新規則の候補は KD の DML 1 組だけ、audited 4 テーマは新規マージ 0。公開データは変わらない（KD の作り直しは縮小ゲート 75→74 のため `allow_shrink` のユーザー判断待ち）。詳細は設計 41 R2-80。
 
 ### Changed — 見張り: 追従 run（arxiv-rebuild / expand）の失敗を低優先の別枠で通知・R2-49 の expand dispatch に目印（#704、#702/#703 の続き。#705 レビュー対応を含む）
 
