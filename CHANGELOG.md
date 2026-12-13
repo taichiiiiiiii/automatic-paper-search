@@ -10,6 +10,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - `regen-retry.yml` の GitHub `schedule:`（`17 9 * * *`）は開始が 6〜17 時間遅れ、1 日は実行されなかった。`schedule:` を外して `workflow_dispatch` だけにし、本番 Worker の既存の Cron Trigger（毎日 00:30 UTC）が曜日の条件なしで毎日 dispatch する（live のときだけ。失敗は見張りの問題 `dispatch:regen-retry`）。Cron Trigger は増やしていない（`wrangler.jsonc` 変更なし）。
 - 時刻は Gemini 無料枠のリセット（07:00/08:00 UTC）より前になる。LLM なしの既定では pending は空で run は何もしない。LLM 有効時の再試行は 5 回の上限と見張りで人に渡る。マージ = Worker のデプロイ。
+- レビューフォローアップ（#714 の軽微指摘・動作不変）: `scheduled.ts` のコメントの Gemini リセット時刻を workflow ヘッダと同じ「midnight Pacific = 07:00/08:00 UTC」（DST 依存）に揃えた（コメント行のみ・ランタイムコードの diff 0）。`r2-6-regen-reliability.test.ts` のソースピンは空白正規化で書式非依存にした（トークン・順序・live ゲート・毎日 dispatch の固定は不変。無害な引数の折り返しで旧ピンが RED → 新ピン GREEN、live ゲート削除／毎日 dispatch 削除の mutation でそれぞれ RED を確認）。残る軽微 3 件は #711 に既知挙動として記録。
 
 ### Fixed — 強い関係: 学習スケジュール・ハイパーパラメータの違いを述べた文を contrasts にしない（#710）
 
