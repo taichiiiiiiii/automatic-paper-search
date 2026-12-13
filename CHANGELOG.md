@@ -25,6 +25,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - `regen-retry.yml` の GitHub `schedule:`（`17 9 * * *`）は開始が 6〜17 時間遅れ、1 日は実行されなかった。`schedule:` を外して `workflow_dispatch` だけにし、本番 Worker の既存の Cron Trigger（毎日 00:30 UTC）が曜日の条件なしで毎日 dispatch する（live のときだけ。失敗は見張りの問題 `dispatch:regen-retry`）。Cron Trigger は増やしていない（`wrangler.jsonc` 変更なし）。
 - 時刻は Gemini 無料枠のリセット（07:00/08:00 UTC）より前になる。LLM なしの既定では pending は空で run は何もしない。LLM 有効時の再試行は 5 回の上限と見張りで人に渡る。マージ = Worker のデプロイ。
+- レビューフォローアップ（#714 の軽微指摘・動作不変）: `scheduled.ts` のコメントの Gemini リセット時刻を workflow ヘッダと同じ「midnight Pacific = 07:00/08:00 UTC」（DST 依存）に揃えた（コメント行のみ・ランタイムコードの diff 0）。`r2-6-regen-reliability.test.ts` のソースピンは空白正規化で書式非依存にした（トークン・順序・live ゲート・毎日 dispatch の固定は不変。無害な引数の折り返しで旧ピンが RED → 新ピン GREEN、live ゲート削除／毎日 dispatch 削除の mutation でそれぞれ RED を確認）。残る軽微 3 件は #711 に既知挙動として記録。
 
 ### Fixed — 強い関係: 学習スケジュール・ハイパーパラメータの違いを述べた文を contrasts にしない（#710）
 
@@ -87,6 +88,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Changed — theme-feeds の 1 テーマの取得上限を 20 → 30 ページに（#694）
 
 - 12/7 の実行で vision-transformer が `pages=20 (truncated)`（4,000 件）となり、新着を取りこぼした（他の 14 テーマは切れていない）。run 全体は calls=145 / 200 で余裕があるため、`--max-pages 30` に上げ、run 全体の上限 `--max-credits 200` は据え置く。見込みは約 155 calls、増える費用は 1 回あたり約 $0.001。効果は次の週次実行で確かめる。
+
+### Docs — Cloudflare だけの構成に移るかの調査（#691、design 55）
+
+- オーナーの図（Astro・Hono・Queues・D1・Vectorize・Workers AI・R2）を、5 分公開・品質・費用・保守・S2 の 429 の観点で 3 案（今のまま＋調整 / 生成だけ Cloudflare Containers のハイブリッド / 全面移行）に分けて比べた。新しい分野の律速は arXiv HTML の 15 s 間隔と S2 の 429（run 47628731415 で生成 450 s のうち大半）で、実行場所を移しても変わらない。Cloudflare で減らせるのは Actions の固定費のうち約 110〜150 s。全面移行は勧めず、まず G1・S2 の相談と、S2 の 429 が送信元で変わるかの小さな実験（手順のみ）を勧める。R2 の PDF 保存と Workers AI の LLM は今の規則とぶつかる。本番・公開データはこの変更では変わらない。
 
 ### Added — 家系図の線に「引用の働き」を精度の段階つきで描き分ける（#679、#592、R2-79）
 
