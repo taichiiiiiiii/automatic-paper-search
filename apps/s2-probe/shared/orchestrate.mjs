@@ -5,7 +5,7 @@ import { formatTable, judge, summarize } from "./summary.mjs";
 export const SEQUENCE = ["G", "C", "G", "C", "G", "C"];
 export const GAP_MS = 3 * 60_000;
 
-export const GUARD_POLL_MS = 10_000;
+export const GUARD_POLL_MS = 5_000;
 
 /**
  * Run one block while polling the production guard. If production work shows

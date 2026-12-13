@@ -11,19 +11,23 @@
 //      has completed, G is dispatched only after C reports done.
 //      Guard: before EVERY block a preflight checks for production S2/arXiv runs,
 //      a live stage0 G run and a running C; during a block production runs are
-//      polled every 10 s. If one appears the block is aborted (POST /stop for C,
-//      `gh run cancel` for G) and the whole sequence stops (exit 3). SIGINT /
-//      SIGTERM / any error also stop C and cancel the G run this process started.
+//      polled every 5 s. If one appears the block is aborted (POST /stop for C,
+//      `gh run cancel` on EVERY active stage0 run for G, confirmed completed) and
+//      the whole sequence stops (exit 3). SIGINT / SIGTERM / any error also stop
+//      C and cancel stage0 runs once G was dispatched (even before its id is
+//      known). Unconfirmed stop/cancel -> exit 4. The Worker also stops C by
+//      itself when /results was not polled for 30 s (dead-man lease).
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { makeGhOps } from "../shared/gh-ops.mjs";
 import {
-  ACTIVE_STATUSES,
   makeCleanup,
   makePreflight,
   productionBusy,
   runCArm,
+  stopCVerified,
   withCleanup,
 } from "../shared/guard.mjs";
 import { GUARD_POLL_MS, runGuarded, runSequence } from "../shared/orchestrate.mjs";
@@ -32,10 +36,9 @@ import { makeProbe } from "../shared/probe-client.mjs";
 const REPO = process.env.PROBE_REPO ?? "taichiiiiiiii/automatic-paper-search";
 const WORKFLOW = "stage0-s2-probe.yml";
 const REF = process.env.PROBE_REF ?? "develop";
-const G_DEADLINE_MS = 25 * 60_000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const gh = (...args) => execFileSync("gh", args, { encoding: "utf8" });
+const gh = async (...args) => execFileSync("gh", args, { encoding: "utf8" });
 const log = (m) => console.error(`[${new Date().toISOString()}] ${m}`);
 
 const mode = process.argv[2];
@@ -46,87 +49,40 @@ if (mode !== "s2" && mode !== "aux") {
 
 const probe = makeProbe({ baseUrl: process.env.PROBE_URL, token: process.env.PROBE_TOKEN });
 
-/** Active (not finished) runs of this repo, any workflow. */
-async function listRuns() {
-  const out = [];
-  for (const status of ACTIVE_STATUSES) {
-    const res = JSON.parse(
-      gh(
-        "api",
-        `repos/${REPO}/actions/runs?status=${status}&per_page=100`,
-        "--jq",
-        "{r: .workflow_runs}",
-      ),
-    );
-    for (const r of res.r) out.push({ id: r.id, path: r.path, status: r.status });
-  }
-  return out;
-}
+const ops = makeGhOps({ gh, repo: REPO, workflow: WORKFLOW, ref: REF, sleep, log });
+const failures = ops.failures; // unconfirmed cancels / stops -> non-zero exit
+const { listRuns } = ops;
 
 const preflight = makePreflight({
   listRuns,
-  getMeta: async () => (await probe("/results")).body?.meta,
+  getMeta: async () => {
+    const r = await probe("/results");
+    if (r.status !== 200) throw new Error(`HTTP ${r.status}`); // fail closed
+    return r.body?.meta;
+  },
 });
 const pollProduction = async () => productionBusy(await listRuns());
 
-let gRun = null; // id of the G run started by THIS process (null when none live)
-const cancelG = async (id) => gh("run", "cancel", String(id), "-R", REPO);
+const stopC = async () => {
+  if (!(await stopCVerified({ probe, sleep, log }))) failures.push("arm C stop unconfirmed");
+};
 const cleanup = makeCleanup({
-  stopC: () => probe("/stop", "POST"),
-  cancelG,
-  getGRun: () => gRun,
+  stopC,
+  cancelAllG: () => ops.cancelAllStage0(),
+  hasG: () => ops.state.dispatched,
 });
 const abort = async (arm) => {
   log(`aborting arm ${arm}`);
-  if (arm === "C") await probe("/stop", "POST");
-  else if (gRun !== null) await cancelG(gRun);
+  if (arm === "C") await stopC();
+  else await ops.cancelAllStage0();
 };
 
 const runC = (kind) => runCArm({ probe, kind, sleep, log });
 
 async function runG() {
-  const since = new Date(Date.now() - 5_000).toISOString();
-  gh("workflow", "run", WORKFLOW, "-R", REPO, "--ref", REF);
-  let id = null;
-  for (let i = 0; i < 30 && id === null; i++) {
-    await sleep(5_000);
-    const runs = JSON.parse(
-      gh(
-        "run",
-        "list",
-        "-R",
-        REPO,
-        "--workflow",
-        WORKFLOW,
-        "--event",
-        "workflow_dispatch",
-        "--json",
-        "databaseId,createdAt",
-        "-L",
-        "5",
-      ),
-    );
-    id = runs.find((r) => r.createdAt >= since)?.databaseId ?? null;
-  }
-  if (id === null) throw new Error("dispatched G run not found");
-  gRun = id;
-  log(`G run ${id}`);
-  const deadline = Date.now() + G_DEADLINE_MS;
-  for (;;) {
-    const r = JSON.parse(gh("run", "view", String(id), "-R", REPO, "--json", "status,conclusion"));
-    if (r.status === "completed") {
-      gRun = null;
-      if (r.conclusion !== "success") throw new Error(`G run ${id} ${r.conclusion}`);
-      break;
-    }
-    if (Date.now() > deadline) {
-      await cancelG(id);
-      throw new Error(`G run ${id} exceeded its deadline`);
-    }
-    await sleep(15_000);
-  }
+  const id = await ops.runG();
   const dir = mkdtempSync(join(tmpdir(), "s2probe-g-"));
-  gh("run", "download", String(id), "-R", REPO, "-n", "arm-g-result", "-D", dir);
+  await gh("run", "download", String(id), "-R", REPO, "-n", "arm-g-result", "-D", dir);
   const file = readdirSync(dir).find((f) => f.endsWith(".json"));
   return JSON.parse(readFileSync(join(dir, file), "utf8"));
 }
@@ -190,4 +146,8 @@ await withCleanup(async () => {
     console.log(JSON.stringify(result, null, 2));
   }
 }, cleanup);
+if (failures.length > 0) {
+  for (const f of failures) console.error(`FAILURE: ${f}`);
+  exitCode = 4;
+}
 process.exit(exitCode);

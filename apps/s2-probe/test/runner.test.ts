@@ -101,6 +101,7 @@ function harness(
       const at: number = alarmAt;
       alarmAt = null;
       t = Math.max(t, at);
+      runner.touch(); // the orchestrator polls /results (dead-man lease)
       await runner.alarm();
     }
   };
@@ -281,5 +282,53 @@ describe("request plans", () => {
     await keyless.drain();
     expect(keyless.sent).toHaveLength(OPENALEX_REQUEST_COUNT);
     expect(keyless.sent[0]!.headers.Authorization).toBeUndefined();
+  });
+});
+
+describe("dead-man lease", () => {
+  it("stops the run (no request sent) when the lease is older than 30 s", async () => {
+    const h = harness();
+    await h.runner.start("s2", "C");
+    await h.runner.alarm(); // first request, lease fresh
+    expect(h.sent).toHaveLength(1);
+    h.setT(h.store.getMeta().nextDueAt + 31_000); // orchestrator died; nobody polled
+    await h.runner.alarm();
+    expect(h.sent).toHaveLength(1);
+    expect(h.store.getMeta().state).toBe("stopped");
+    expect(h.getAlarm()).toBeNull();
+  });
+  it("each touch() (authenticated /results poll) extends the lease", async () => {
+    const h = harness();
+    await h.runner.start("s2", "C");
+    for (let i = 0; i < 40; i++) {
+      await h.runner.alarm();
+      h.runner.touch();
+      h.setT(h.store.getMeta().nextDueAt);
+    }
+    expect(h.sent).toHaveLength(40);
+    expect(h.store.getMeta().state).toBe("running");
+  });
+  it("lease only 30 s: a poll every 5 s is far inside it, 29 s old still sends", async () => {
+    const h = harness();
+    await h.runner.start("s2", "C");
+    await h.runner.alarm();
+    h.setT(h.store.getMeta().nextDueAt + 0);
+    h.runner.touch();
+    h.setT(h.store.getMeta().nextDueAt + 29_000);
+    await h.runner.alarm();
+    expect(h.sent).toHaveLength(2);
+  });
+  it("touch() on an idle/finished run does nothing harmful", async () => {
+    const h = harness();
+    h.runner.touch();
+    expect(h.store.getMeta().state).toBe("idle");
+  });
+  it("lease expiry applies to the first request too (start extends it)", async () => {
+    const h = harness();
+    await h.runner.start("s2", "C");
+    h.setT(1_000_000 + 31_000);
+    await h.runner.alarm();
+    expect(h.sent).toHaveLength(0);
+    expect(h.store.getMeta().state).toBe("stopped");
   });
 });

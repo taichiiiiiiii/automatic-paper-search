@@ -80,7 +80,7 @@ describe("runSequence guard", () => {
     expect(out.judgement.verdict).toBe("aborted");
   });
 
-  it("polls during a block every 10 s and aborts + stops everything when production starts", async () => {
+  it("polls during a block every 5 s and aborts + stops everything when production starts", async () => {
     const { started, aborted } = base();
     const pollDelays: number[] = [];
     let cur = "";
@@ -112,7 +112,7 @@ describe("runSequence guard", () => {
     expect(started).toEqual(["G", "C"]); // nothing after the abort
     expect(out.aborted).toMatchObject({ index: 1, arm: "C" });
     expect(out.blocks[1]).toMatchObject({ aborted: true });
-    expect(pollDelays.every((d) => d === 10_000)).toBe(true);
+    expect(pollDelays.every((d) => d === 5_000)).toBe(true);
   });
 
   it("a failing guard check fails closed", async () => {
@@ -144,19 +144,19 @@ describe("crash-safe cleanup", () => {
         calls.push("stop");
         throw new Error("net");
       },
-      cancelG: async (id: number) => void calls.push(`cancel ${id}`),
-      getGRun: () => 42,
+      cancelAllG: async () => void calls.push("cancel all"),
+      hasG: () => true,
     });
     await cleanup();
     await cleanup();
-    expect(calls).toEqual(["stop", "cancel 42"]);
+    expect(calls).toEqual(["stop", "cancel all"]);
   });
   it("no G run started -> no cancel", async () => {
     const calls: string[] = [];
     await makeCleanup({
       stopC: async () => void calls.push("stop"),
-      cancelG: async () => void calls.push("cancel"),
-      getGRun: () => null,
+      cancelAllG: async () => void calls.push("cancel"),
+      hasG: () => false,
     })();
     expect(calls).toEqual(["stop"]);
   });
@@ -247,5 +247,69 @@ describe("probe client", () => {
         )) as unknown as typeof fetch,
     });
     await expect(probe("/results")).rejects.toThrow();
+  });
+});
+
+describe("fail-closed preflight / verified stop", () => {
+  it("getMeta throwing (non-200 /results) is a busy reason", async () => {
+    const reasons = await makePreflight({
+      listRuns: async () => [],
+      getMeta: async () => {
+        throw new Error("results HTTP 503");
+      },
+    })();
+    expect(reasons.join()).toMatch(/503/);
+  });
+  it("missing/unknown meta state is busy", async () => {
+    for (const meta of [undefined, null, {}, { state: "weird" }]) {
+      const r = await makePreflight({ listRuns: async () => [], getMeta: async () => meta })();
+      expect(r.length).toBeGreaterThan(0);
+    }
+  });
+  it("stopCVerified: failed POST /stop is verified via /results and retried, loudly", async () => {
+    const { stopCVerified } = await import("../shared/guard.mjs");
+    const logs: string[] = [];
+    let stops = 0;
+    const probe = async (path: string, method = "GET") => {
+      if (method === "POST") {
+        stops++;
+        if (stops < 3) throw new Error("net");
+        return { status: 200, body: {} };
+      }
+      return { status: 200, body: { meta: { state: stops < 3 ? "running" : "stopped" } } };
+    };
+    const ok = await stopCVerified({
+      probe,
+      sleep: async () => {},
+      log: (m: string) => logs.push(m),
+    });
+    expect(ok).toBe(true);
+    expect(stops).toBe(3);
+    expect(logs.join("\n")).toMatch(/POST \/stop failed/);
+  });
+  it("stopCVerified: still running after 3 tries -> false + UNCONFIRMED", async () => {
+    const { stopCVerified } = await import("../shared/guard.mjs");
+    const logs: string[] = [];
+    const probe = async (path: string, method = "GET") =>
+      method === "POST"
+        ? { status: 500, body: null }
+        : { status: 200, body: { meta: { state: "running" } } };
+    expect(
+      await stopCVerified({ probe, sleep: async () => {}, log: (m: string) => logs.push(m) }),
+    ).toBe(false);
+    expect(logs.join("\n")).toMatch(/UNCONFIRMED/);
+  });
+  it("stopCVerified: a successful POST that /results confirms needs one stop", async () => {
+    const { stopCVerified } = await import("../shared/guard.mjs");
+    let stops = 0;
+    const probe = async (_p: string, method = "GET") => {
+      if (method === "POST") {
+        stops++;
+        return { status: 200, body: {} };
+      }
+      return { status: 200, body: { meta: { state: "stopped" } } };
+    };
+    expect(await stopCVerified({ probe, sleep: async () => {}, log: () => {} })).toBe(true);
+    expect(stops).toBe(1);
   });
 });

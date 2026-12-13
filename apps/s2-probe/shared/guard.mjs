@@ -43,14 +43,49 @@ export function makePreflight({ listRuns, getMeta }) {
         reasons.push(`${STAGE0_WORKFLOW}#${r.id} (${r.status})`);
       }
     }
-    const meta = await getMeta();
-    if (meta?.state === "running") reasons.push("Worker probe run still running (arm C)");
+    // Fail closed: an unreadable or unrecognised Worker state is "busy".
+    try {
+      const meta = await getMeta();
+      const state = meta?.state;
+      if (state === "running") reasons.push("Worker probe run still running (arm C)");
+      else if (!["idle", "done", "stopped"].includes(state)) {
+        reasons.push(`Worker state unknown (${JSON.stringify(state)})`);
+      }
+    } catch (e) {
+      reasons.push(`Worker /results unreadable: ${e instanceof Error ? e.message : String(e)}`);
+    }
     return reasons;
   };
 }
 
-/** Idempotent best-effort cleanup: stop C, cancel the G run this process started. */
-export function makeCleanup({ stopC, cancelG, getGRun }) {
+/**
+ * POST /stop, then VERIFY via /results that the run is no longer "running";
+ * retry up to 3 times. A failed POST is logged loudly and re-tried. Returns
+ * true only when confirmed.
+ */
+export async function stopCVerified({ probe, sleep, log = (_m) => {}, tries = 3 }) {
+  for (let i = 1; i <= tries; i++) {
+    try {
+      const r = await probe("/stop", "POST");
+      if (r.status !== 200) log(`!! POST /stop failed: HTTP ${r.status} (try ${i}/${tries})`);
+    } catch (e) {
+      log(`!! POST /stop failed: ${e instanceof Error ? e.message : e} (try ${i}/${tries})`);
+    }
+    try {
+      const r = await probe("/results");
+      const state = r.body?.meta?.state;
+      if (r.status === 200 && state && state !== "running") return true;
+    } catch {}
+    await sleep(2_000);
+  }
+  log(
+    `!!!! UNCONFIRMED: arm C may still be running on the Worker (dead-man lease stops it within 30 s)`,
+  );
+  return false;
+}
+
+/** Idempotent best-effort cleanup: stop C, cancel every stage0 G run if one was dispatched. */
+export function makeCleanup({ stopC, cancelAllG, hasG }) {
   let done = false;
   return async () => {
     if (done) return;
@@ -58,10 +93,9 @@ export function makeCleanup({ stopC, cancelG, getGRun }) {
     try {
       await stopC();
     } catch {}
-    const id = getGRun();
-    if (id !== null && id !== undefined) {
+    if (hasG()) {
       try {
-        await cancelG(id);
+        await cancelAllG();
       } catch {}
     }
   };
@@ -89,7 +123,7 @@ export async function withCleanup(fn, cleanup, proc = process) {
  * Arm C: start on the Worker, poll /results. Hard deadline total*interval+60 s,
  * after which the run is stopped and an error thrown.
  */
-export async function runCArm({ probe, kind, sleep, now = Date.now, log = () => {} }) {
+export async function runCArm({ probe, kind, sleep, now = Date.now, log = (_m) => {} }) {
   const started = await probe(`/start?arm=C&kind=${kind}`, "POST");
   if (started.status !== 202) {
     throw new Error(`C start failed: ${started.status} ${JSON.stringify(started.body)}`);
@@ -97,7 +131,7 @@ export async function runCArm({ probe, kind, sleep, now = Date.now, log = () => 
   const total = started.body?.total ?? 96;
   const intervalMs = started.body?.intervalMs ?? 16_000;
   const deadline = now() + total * intervalMs + 60_000;
-  const pollMs = kind === "arxiv" ? 15_000 : 10_000;
+  const pollMs = 5_000; // also the dead-man lease heartbeat (Worker lease 30 s)
   for (;;) {
     await sleep(pollMs);
     const r = await probe("/results");

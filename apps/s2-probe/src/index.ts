@@ -59,6 +59,7 @@ const DEFAULT_META: ProbeMeta = {
   startedAt: null,
   finishedAt: null,
   runId: "",
+  leaseAt: 0,
 };
 
 class SqlStore implements ProbeStore {
@@ -154,6 +155,7 @@ export class ProbeDO implements DurableObject {
       return json(await this.runner.stop());
     }
     if (request.method === "GET" && url.pathname === "/results") {
+      this.runner.touch(); // authenticated poll = the orchestrator is alive
       const rows = this.store.rows();
       const done = rows.filter((r) => r.status !== -1);
       return json({ meta: this.store.getMeta(), summary: summarize(done), rows });

@@ -7,7 +7,8 @@
 //  - NO retry: an error or 429 is recorded and the run moves on;
 //  - at-most-once: the index is advanced BEFORE the request is sent, so a
 //    re-delivered alarm can never send the same request twice;
-//  - one run at a time: start() refuses while another run is active.
+//  - one run at a time: start() refuses while another run is active;
+//  - dead-man lease: the run stops itself if /results is not polled for 30 s.
 
 import { buildPlan, pickHeaders } from "../shared/constants.mjs";
 
@@ -36,6 +37,8 @@ export interface ProbeMeta {
   finishedAt: number | null;
   /** Identifies the run; a stale alarm handler must not touch a newer run. */
   runId: string;
+  /** Dead-man lease: last start()/touch() time (ms). */
+  leaseAt?: number;
 }
 
 export interface ProbeStore {
@@ -72,6 +75,12 @@ export type StartResult =
   | { ok: false; status: 400 | 409 | 500; error: string };
 
 const REQUEST_TIMEOUT_MS = 20_000;
+/**
+ * Dead-man lease: the orchestrator polls /results every 5 s, each poll calls
+ * touch(). If the lease is older than this when an alarm fires, the
+ * orchestrator is gone (crash, SIGKILL, network) and the run stops itself.
+ */
+export const LEASE_MS = 30_000;
 
 export class ProbeRunner {
   constructor(private readonly d: RunnerDeps) {}
@@ -114,6 +123,7 @@ export class ProbeRunner {
       startedAt: now,
       finishedAt: null,
       runId,
+      leaseAt: now,
     });
     try {
       await this.d.setAlarm(now);
@@ -123,6 +133,13 @@ export class ProbeRunner {
       return { ok: false, status: 500, error: "could not schedule the alarm" };
     }
     return { ok: true, total: plan.requests.length, intervalMs: plan.intervalMs };
+  }
+
+  /** Extend the dead-man lease (called on every authenticated /results poll). */
+  touch(): void {
+    if (this.d.store.getMeta().state === "running") {
+      this.d.store.setMeta({ leaseAt: this.d.now() });
+    }
   }
 
   async stop(): Promise<ProbeMeta> {
@@ -148,6 +165,12 @@ export class ProbeRunner {
     const meta = store.getMeta();
     if (meta.state !== "running" || meta.kind === null) return;
     const now = this.d.now();
+    if (now - (meta.leaseAt ?? 0) > LEASE_MS) {
+      // Lease expired: nobody is supervising this run. Stop, send nothing.
+      store.setMeta({ state: "stopped", finishedAt: now });
+      await this.d.deleteAlarm();
+      return;
+    }
     if (now < meta.nextDueAt) {
       // Alarm fired early: wait, do not send.
       await this.d.setAlarm(meta.nextDueAt);
