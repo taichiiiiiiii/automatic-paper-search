@@ -163,6 +163,11 @@ jobs:
         # the default (off) builds from API evidence and needs neither.
         env:
           PAPERPILOT_LINEAGE_LLM: ${{ vars.PAPERPILOT_LINEAGE_LLM || 'off' }}
+          # #720: Groq pacing (requests per minute) from the repository
+          # variable. Unset -> empty string -> the provider's model default
+          # (gpt-oss: 20 RPM). No numeric default here, so the code stays
+          # the only place the default lives.
+          PAPERPILOT_GROQ_RPM: ${{ vars.PAPERPILOT_GROQ_RPM }}
           PAPERPILOT_GROQ_API_KEY: ${{ secrets.PAPERPILOT_GROQ_API_KEY }}
           PAPERPILOT_GEMINI_API_KEY: ${{ secrets.PAPERPILOT_GEMINI_API_KEY }}
           PAPERPILOT_S2_API_KEY: ${{ secrets.PAPERPILOT_S2_API_KEY }}
