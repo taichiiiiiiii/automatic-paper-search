@@ -1,7 +1,7 @@
 # 56. Cloudflare への移行計画 — 速さと運用の一本化（#718）
 
-- 状態: **オーナー承認済みの計画**（2026-12-13、オーナー「Cloudflare に移動で」: 移行する。§7 の ★ をすべて採用。ただし同じ日のオーナー判断で **D-56-8 は「しない」**: Semantic Scholar に上限の引き上げを頼まず、S2 の 429 は全体 Pacer・キャッシュ・要求の数を減らす・D-56-7 の arXiv の枠というこちら側の手段だけで扱う）。コード・本番・Cloudflare/GitHub の設定はまだ変えていない（dispatch・deploy もしていない）。各段階の deploy・フラグの切り替えは段階ごとに承認を取る（§5.4）。Opus のレビュー（PR #719、2026-12-13）の指摘 14 項目と、再レビューの指摘（D-56-15 の事実の誤り＋7 項目）、3 回目のレビューの指摘（D-56-15 ★c の写し: 書き手 2 つの不変条件、`GITHUB_TOKEN` の push が他のワークフローを起こさないこと、写しの安全、ロールバックの経路、毎日の検査）を反映した版。
-- **承認の後に変えた ★ が 1 つある**: D-56-15。承認時の ★「a. push ruleset でパスを絞る（使えなければ b）」の a は、**public の個人リポジトリでは使えない**（GitHub 公式: push ruleset は GitHub Team・GitHub Enterprise Cloud の private・internal リポジトリだけ、§10）。新しい ★ は「App の書き込み先をデータ用の別リポジトリにする」（§6.1）。新しい public リポジトリを作るので、段階 3 の前にオーナーが確認する。確認までは承認時の ★ の文言どおり b（毎日の検査、リスクとして受け入れる）を前提にする。
+- 状態: **オーナー承認済みの計画**（2026-12-13、オーナー「Cloudflare に移動で」: 移行する。§7 の ★ をすべて採用。ただし同じ日のオーナー判断で **D-56-8 は「しない」**: Semantic Scholar に上限の引き上げを頼まず、S2 の 429 は全体 Pacer・キャッシュ・要求の数を減らす・D-56-7 の arXiv の枠というこちら側の手段だけで扱う）。コード・本番・Cloudflare/GitHub の設定はまだ変えていない（dispatch・deploy もしていない）。各段階の deploy・フラグの切り替えは段階ごとに承認を取る（§5.4）。Opus のレビュー（PR #719、2026-12-13）の指摘 14 項目と、再レビューの指摘（D-56-15 の事実の誤り＋7 項目）、3 回目のレビューの指摘（D-56-15 ★c の写し: 書き手 2 つの不変条件、`GITHUB_TOKEN` の push が他のワークフローを起こさないこと、写しの安全、ロールバックの経路、毎日の検査）、4 回目のレビューの指摘（★c の写しを書き手 2 つの期間に動かすと、取り込みと写しが互いを待つ・compare-and-swap の基準が動き続ける・同じテーマの衝突に出口が無い・`data/state` が取り込みの外に落ちる）を反映した版。4 回目は規則を足さず、**写しを書き手 2 つの期間に動かさない**形に簡単にした（D-56-15 を時期で分ける、§2.4・§6.1）。
+- **承認の後に変えた ★ が 1 つある**: D-56-15。承認時の ★「a. push ruleset でパスを絞る（使えなければ b）」の a は、**public の個人リポジトリでは使えない**（GitHub 公式: push ruleset は GitHub Team・GitHub Enterprise Cloud の private・internal リポジトリだけ、§10）。新しい ★ は **時期で分ける**形（§6.1）: **段階 3〜5 は b**（App を本リポジトリに入れ、`workflows` 権限なし、Publisher は develop に直接 commit、毎日の検査。承認時の ★ の落ちる先そのもの）、**段階 5 の後**（GitHub の書き手が無くなり Publisher がただ 1 つの書き手になってから）**データ用の別リポジトリ＋写し（c）**に移る。c は新しい public リポジトリを作るので、**段階 6 の前に**オーナーが確認する（確認されなければ b を続ける）。
 - 依頼: オーナー判断（2026-12-13）。Cloudflare に移る。目的は 2 つ。
   - **(a) 速さ**: 新しい分野の依頼から読者に見えるまで **5 分以内**（短いほどよい）。
   - **(b) 運用を 1 か所に**: 実行・定期実行・データ・公開を Cloudflare にまとめる。**コードと PR の CI は GitHub に残す**。
@@ -14,7 +14,7 @@
 ## 0. 結論（先に）
 
 1. **構成**: 受付は今の Worker、段取りは **Workflows**、生成と検査は **Containers で今の Node の CLI をそのまま**（埋め込みも今の q8 ONNX のまま、数値はずれない）、データとキャッシュは **R2**、送信の間隔は **Durable Object 1 つの全体 pacer（予約制・優先レーンつき、§1.5）**、定期実行は **Cron Triggers / Workflow の schedules**。画面（HTML/JS）は今の Pages プロジェクトのまま（URL `paperpilot.pages.dev` を変えない）。**ビルド時にデータを読むページ（会議のページ・sitemap・JS なしのページ）は今どおり web build と Pages の配備が要る**ので、GitHub の `pages.yml` をコードとビルドの配備用に残す（§1.6、D-56-5 ★b）。
-2. **「公開」の定義（推奨）**: Container の中で今と同じ品質ゲートを通った版を、**先に git へ bot が commit し、その後で R2 の「いまの版」の指し先を切り替えた瞬間**を公開とする（commit-then-flip）。git は今と同じく監査の記録のまま。ロールバックは指し先を前の版に戻すだけで、読者に届くまでの時間は**指し先のキャッシュの寿命（TTL、10 s を予定）**（§2.3）。
+2. **「公開」の定義（推奨）**: Container の中で今と同じ品質ゲートを通った版を、**先に git へ bot が commit し（段階 3〜5 は本リポジトリの develop に直接、段階 5 の後はデータ用の別リポジトリ、D-56-15）、その後で R2 の「いまの版」の指し先を切り替えた瞬間**を公開とする（commit-then-flip）。git は今と同じく監査の記録のまま。ロールバックは指し先を前の版に戻すだけで、読者に届くまでの時間は**指し先のキャッシュの寿命（TTL、10 s を予定）**（§2.3）。
 3. **速さの見込みと、その内訳（§3）**:
 
    | 構成 | 新しい分野の初回（依頼→公開） | 中身 |
@@ -28,7 +28,7 @@
    - 5 分（300 s）は GitHub の最適化だけでは届かない（約 390 s）。届かせるには Cloudflare（約 200〜305 s）か、GitHub のままでも G1 の枠を 5 に（−75 s）を重ねる必要がある。S2 に上限の引き上げを頼むことは**しない**（オーナー判断 2026-12-13、D-56-8）。
    - したがって **移行のいちばんの理由は目的 (b)（運用を 1 か所に）**で、速さは「最後の 1〜3 分を詰める」寄与にとどまる。速さだけが目的なら、先に GitHub 側の最適化（§3.3）をやる方が安く早い。
 4. **Cloudflare でも直らないもの**: arXiv HTML の 15 s 間隔（robots.txt の Crawl-delay、全マシン合算）と、S2 の鍵ごとの上限と S2 側の絞り（429）。G1（arXiv 枠 10 = 最大 150 s）が生成の下限になる。**S2 の 429 が嵐になる回（55 §2.1 では 136 s 止まった）は 5 分を超える**。同時に 2 件の新しい分野が来ると arXiv の 15 s を分け合うので、2 件目は 5 分を超える（§1.5）。**S2 の 429 はこちら側だけで扱う**（S2 への相談はしない、オーナー判断 2026-12-13、D-56-8）: 全体 Pacer で全呼び出し元の合算を鍵の上限以下に保つ、R2 の共有キャッシュで同じ要求を繰り返さない、1 件あたりの S2 の要求の数を減らす、そして arXiv の枠を下げる D-56-7 の規則で生成全体を短くする。p90 まで 5 分以内にできるかは、これらでどこまで 429 の待ちが減るかしだい（保証はできない、§3.6）。
-5. **段階**: 0（S2・arXiv・OpenAlex の送信元の実験、無料）→ 1（全体 pacer、無料）→ 2（Workers Paid・R2、生成を影で動かし、凍結したキャッシュからのオフライン再生でバイト一致を確かめる）→ 3（ゲートと公開の形式、二重化で一致を確かめる）→ 4（新しい分野を Cloudflare 経路に切り替え）→ 5（残りの定期の仕事を移す）→ 6（GitHub の運用ワークフローを外す）。**計 約 30〜45 PR 日**（段階 3 は幅の上の方になる見込み）。各段は戻せる。**今の GitHub の経路は、切り替え後 30 日安定するまで残す**。段階 4 の後に G1=5 にしても中央値が 5 分を超えるなら、段階 5 に進まずオーナーに報告して止める（§4.2）。
+5. **段階**: 0（S2・arXiv・OpenAlex の送信元の実験、無料）→ 1（全体 pacer、無料）→ 2（Workers Paid・R2、生成を影で動かし、凍結したキャッシュからのオフライン再生でバイト一致を確かめる）→ 3（ゲートと公開の形式、二重化で一致を確かめる）→ 4（新しい分野を Cloudflare 経路に切り替え）→ 5（残りの定期の仕事を移す）→ 6（D-56-15 をデータ用の別リポジトリに移し、GitHub の運用ワークフローを外す）。**計 約 30〜45 PR 日**（段階 3 は幅の上の方になる見込み）。各段は戻せる。**今の GitHub の経路は、切り替え後 30 日安定するまで残す**。段階 4 の後に G1=5 にしても中央値が 5 分を超えるなら、段階 5 に進まずオーナーに報告して止める（§4.2）。
 6. **費用**: 月 **約 $6〜8**（Workers Paid の $5 ＋込み枠を超えた分）。上限（1 日 40 件の依頼、各依頼に裏の rebuild が 1 本つく）まで使い切ると **約 $36**。Workers と Durable Objects には支払いの上限を設定できるが、**Containers と R2 は対象外**（§5.3）。オーナーがすること: Workers Paid への切り替えとカード登録（R2 にも必要）、GitHub App の作成、秘密の登録（`wrangler secret put`、本人が入力）、請求の通知の設定。
 
 ---
@@ -63,9 +63,10 @@
  R2（非公開バケット）: キャッシュ・候補・版（中身の sha256 名のファイル＋版の目録）
  Cron Triggers / Workflow schedules: watchdog・regen-retry・theme-feeds・collect・会議の見張り・
    突き合わせ・lighthouse/prod-e2e の起動（GitHub の schedule: をすべて置き換え）
-                             │ bot commit（GitHub App、contents:write、データ用の別リポジトリだけ。D-56-15）
+                             │ bot commit（GitHub App、contents:write、workflows 権限なし。D-56-15）
                              ▼
- GitHub: データ用リポジトリ（監査の記録）→ 写しのワークフロー（data のパスだけ）→ develop の data/published
+ GitHub: 段階 3〜5 は本リポジトリの develop に直接 commit（監査の記録）。
+   段階 5 の後はデータ用リポジトリ → 写しのワークフロー（data のパスだけ）→ develop の data
    コード・PR の CI（tests・e2e・lighthouse）・pages.yml（コードとビルドの配備）
 ```
 
@@ -86,7 +87,7 @@
 | 版の台帳 | git の履歴＋known-good の記録 | Publisher DO の SQLite ＋ R2 の版の目録 ＋ **git の commit（監査の記録）** | §2 |
 | 定期実行 | Worker の Cron 1 本から GitHub を dispatch、`lighthouse.yml`・`prod-e2e.yml` は GitHub の `schedule:` | **Cron Triggers（Paid は 1,000 本/アカウント）と Workflow の schedules（100 本/アカウント）** | 曜日で分岐する工夫が要らなくなる |
 | D1・KV・Queues・Vectorize・Workers AI | 使っていない | **使わない** | 状態は DO の SQLite、ファイルは R2 で足りる（55 §4.3・§7） |
-| GitHub に残るもの | — | コード、PR の CI（`tests`・`e2e`・`lighthouse`）、**`pages.yml`（コードとビルドの配備）**、データ用の別リポジトリ（App の書き込み先・監査の記録の一次）と写しの `data-mirror.yml`（D-56-15 ★c）、`prod-e2e`（Worker の Cron が dispatch）、`legacy-redirects.yml`、data の監査の履歴（bot commit） | コードの置き場、ブラウザを使う検査、web build |
+| GitHub に残るもの | — | コード、PR の CI（`tests`・`e2e`・`lighthouse`）、**`pages.yml`（コードとビルドの配備）**、data の監査の記録（Publisher の bot commit。段階 3〜5 は develop に直接、段階 5 の後はデータ用の別リポジトリと写しの `data-mirror.yml`、D-56-15）、`prod-e2e`（Worker の Cron が dispatch）、`legacy-redirects.yml`、data の監査の履歴（bot commit） | コードの置き場、ブラウザを使う検査、web build |
 
 ### 1.3 Container の中身と動かし方
 
@@ -168,20 +169,21 @@ R2 から配るのは「クライアントの JS が実行時に読む JSON」�
 
 | 案 | 中身 | 長所 | 短所 |
 |---|---|---|---|
-| ★ **A. commit-then-flip** | ゲートを通った版を、Publisher（Worker）が GitHub App の短命トークンで **データ用の別リポジトリ**（D-56-15 ★c）の既定のブランチに commit（Git Data API、親を指定した fast-forward。先端が動いていたら新しい先端の上に作り直す。同じファイルが動いていたらゲートからやり直し）。develop の `data/published` へは、本リポジトリの写しのワークフローが data のパスだけを写す（§6.1）。commit が成功してから R2 の指し先を切り替える。版の目録に commit SHA と各ファイルの sha256 を書く | 公開されたバイトには必ず先に commit がある（今と同じ監査の強さ）。CHANGELOG・issue・`git log` の運用がそのまま | GitHub の API が落ちていると公開が止まる（fail-closed）。数秒（3〜10 s、未確認）遅くなる |
+| ★ **A. commit-then-flip** | ゲートを通った版を、Publisher（Worker）が GitHub App の短命トークンで commit する（Git Data API、親を指定した fast-forward。先端が動いていたら新しい先端の上に作り直す。同じファイルが動いていたらゲートからやり直し）。書き先は D-56-15 で時期により変わる: **段階 3〜5 は本リポジトリの develop に直接**（段階 3 は確認用のブランチ、§4.1）、**段階 5 の後はデータ用の別リポジトリ**（develop へは写しのワークフローが data のパスだけを写す、§6.1）。commit が成功してから R2 の指し先を切り替える。版の目録に commit SHA と各ファイルの sha256 を書く | 公開されたバイトには必ず先に commit がある（今と同じ監査の強さ）。CHANGELOG・issue・`git log` の運用がそのまま | GitHub の API が落ちていると公開が止まる（fail-closed）。数秒（3〜10 s、未確認）遅くなる |
 | B. flip-then-mirror | 先に指し先を切り替え、その後で commit | 最も速い | commit が失敗し続けると、git に無いバイトが公開されたままになる |
 | C. R2 の版の目録だけ＋毎日の git snapshot | 版の台帳は R2/DO。git には 1 日 1 回まとめて commit | GitHub への依存が最小 | どの依頼で何が変わったかが git で追えなくなる |
 | D. 今のまま（git が正本、Actions が promote・配備） | — | 変更なし | (a)(b) を満たさない。段階 4 までの予備として残す |
 
 - 推奨は **A**。速さの差は数秒で、監査の強さを今と同じに保てる。
 - **GitHub の書き込みの上限**: GitHub は内容を作る要求を「1 分に 80・1 時間に 500 まで」と定めている（secondary rate limit、公式）。1 回の公開は、変わるファイル（テーマの JSON 5〜8 個＋manifest・`_quality.json`・品質表で約 10）を **tree 作成の要求 1 回に中身ごと入れる**（Git Data API の tree は blob の中身を直接受け取れる）と、tree・commit・ref の更新で約 3 要求。blob を 1 つずつ作っても約 13 要求。上限（1 時間 10 件の依頼 × quick と裏の rebuild の 2 回 = 20 公開）で 60〜260 要求/時で、500 の内に収まる。
-- **`data/state/**`（キャッシュ 55 MB）は公開ごとの commit に入れない**。キャッシュの正本は R2 にし、git には 1 日 1 回まとめて commit する（GitHub の経路が残る段階 5 までは、GitHub の run がそれを使う）。
+- **`data/state/**`（キャッシュ 55 MB）は公開ごとの commit に入れない**。キャッシュの正本は R2 にし、git には 1 日 1 回まとめて commit する。ただし **GitHub の書き手が残る段階 4・5 は、Publisher のこの commit を止める**（git の `data/state` の書き手を GitHub の書き手だけにする。§2.4）。
 - 毎日の Cron で **R2 の「いまの版」と develop の `data/published` のバイトを突き合わせる**（§2.4）。
 - bot の commit は `data/published/**` と `data/state/**` のパスだけ（Publisher が許可リストで検査）。ただしこの検査は Worker のコードの中にあり、Worker が乗っ取られれば効かない。**GitHub App の contents:write は、入れたリポジトリの全体に書ける**。GitHub 側でパスを絞る push ruleset（「Restrict file paths」）は **GitHub Team・GitHub Enterprise Cloud の private・internal リポジトリだけ**で、public の個人リポジトリの本リポジトリでは使えない（公式、§10）。
 - App に `workflows` の権限を付けなければ `.github/workflows/**` は書き換えられない（GitHub App はこのディレクトリの変更に contents とは別の `workflows` 権限が要る、公式）。それでも App を本リポジトリに入れると、`apps/**`・`packages/**` は書き換えられ、develop への push で `pages.yml` が `CLOUDFLARE_API_TOKEN` を使ってそれをビルド・配備する。これが残るリスク。
-- そこで D-56-15 は **★c: App は本リポジトリに入れず、データ用の別リポジトリにだけ入れる**（§6.1）。App のトークンは GitHub の側で本リポジトリに届かない（Worker のコードに頼らない防止）。
-- **`GITHUB_TOKEN`（`github.token`）での push は、push で起動するワークフローを走らせない**（GitHub 公式: `GITHUB_TOKEN` が起こした出来事は新しい run を作らない。例外は `workflow_dispatch`・`repository_dispatch` など、§10）。今の `pages.yml` の冒頭のコメントにも同じことが書いてあり、今の GitHub の書き手（regen・theme-on-demand など）は自分の run の中で `pages-release.yml` を呼んで配備している。したがって ★c の写しの commit（`github.token` で push）は、それだけでは `pages.yml`・`tests`・`data-audit` を**起こさない**（前の版の「data の commit が develop に入ると走る」は誤り）。
-- 写しの後の起動は明示する: `data-mirror.yml` が commit の後に同じ run の中で `gh workflow run`（`github.token`、`permissions: actions: write`）で、develop を ref に (1) `data-audit.yml` を毎回、(2) ビルド時のページ（会議のページ・sitemap など、§1.6）に効くファイルが変わったときだけ `pages.yml` を dispatch する（`workflow_dispatch` は `GITHUB_TOKEN` でも run を作る）。テーマの JSON だけの写しは R2 から配るので `pages.yml` は要らない。`tests` は data だけの commit では起こさない（コードが変わらない。データの検査は Container のゲートと `data-audit` が持つ）。dispatch に失敗したら写しの run を失敗にし、Worker の 10 分ごとの確認（§2.4）が `GH_DISPATCH_PAT` で `data-audit.yml`・`pages.yml` を直接 dispatch し直す。段階 4 以降、data だけの変更での `pages.yml` はまとめての再ビルド（§1.6、Worker の Cron が dispatch）に寄せる。
+- そこで D-56-15 は**時期で分ける**（§6.1）: **段階 3〜5 は b**（App を本リポジトリに入れ、Publisher は develop に直接 commit。毎日の検査で事後に見つけ、`apps/**`・`packages/**` を書けるリスクはこの期間だけ受け入れる）、**段階 5 の後は c**（App をデータ用の別リポジトリだけに入れ、GitHub の側で本リポジトリに届かなくする）。書き手が 2 つある段階 4・5 に写しを挟まないのは、写しの遅れの間に取り込みと写しが互いを待ったり、互いの変更を消したりするのを避けるため（§2.4）。
+- **どのトークンで push するかで、後に走るワークフローが変わる**。GitHub が新しい run を作らないのは **`GITHUB_TOKEN`（`github.token`）が起こした出来事だけ**（例外は `workflow_dispatch`・`repository_dispatch` など、§10）。今の GitHub の書き手は `github.token` で push するので、自分の run の中で `pages-release.yml` を呼んで配備している（`pages.yml` の冒頭のコメントのとおり）。
+  - 段階 3〜5（b）: App のトークンの push は普通の push と同じく、`pages.yml`（`data/published/**` を paths に含む）・`data-audit`・`tests` を paths のとおり**起こす**。develop への Publisher の commit で走る `pages.yml` を §1.6 の裏の再ビルドに使い（concurrency で重なりをまとめる）、data だけの commit で `tests` を毎回流すかは paths で調整する（§9）。
+  - 段階 5 の後（c）: 写しの commit は `github.token` の push なので**何も起こさない**。`data-audit` と要るときの `pages.yml` は写しが dispatch する（§6.1）。
 
 ### 2.3 版の形式とキャッシュ（R2）
 
@@ -195,24 +197,43 @@ R2 から配るのは「クライアントの JS が実行時に読む JSON」�
 
 ### 2.4 書き手が 2 つある期間（段階 4・5）と、ずれの直し方
 
-段階 4 では新しい分野だけが Cloudflare で公開され、regen・collect・theme-feeds・会議は段階 5 で移るまで GitHub の Actions が develop に直接 commit し、Pages に配備する。このままでは R2 の「いまの版」が GitHub 側の更新を取りこぼす。
+段階 4 では新しい分野だけが Cloudflare で公開され、regen・collect・theme-feeds・会議は段階 5 で移るまで GitHub の Actions が develop に直接 commit する。この期間、develop の data に書くのは **GitHub の書き手と Publisher の 2 つ**で、**どちらも develop に直接 commit する**（D-56-15 は b。データ用リポジトリと写しはこの期間に動かさない、§6.1）。このままでは R2 の「いまの版」が GitHub 側の更新を取りこぼす。
 
-- **★ 段階 4 から、git の更新を R2 に取り込む**: GitHub の書き手（regen など）の release の最後に、Publisher の「取り込み」端点を呼ぶ（認証つき）。Publisher は develop のその commit で GitHub の書き手が変えたファイルを R2 のいまの版の上に当てて版を作り（develop の木全体からは作らない。下の「書き手 2 つの不変条件」）、同じ列の中で **Publisher が起動する Container**（Workflow の step。Publisher DO と Worker はテストを流せない）で PUB-CF-1 のデータの検査を流し、通ってから指し先を切り替える。取り込んだ版もデータ用リポジトリに commit する（データ用リポジトリ = R2 の版の全履歴にする）。呼び忘れ・失敗に備えて、Cron が 10 分ごとに develop の先端を見て、R2 の版の data commit より先に進んでいたら取り込む。写しのワークフローの commit（trailer `Mirrored-From: <データ用リポジトリの commit>` を付ける）で、中身が R2 のいまの版と同じものは取り込まない（往復で同じ版を作り直さない）。もう一つの案（GitHub の書き手もすべて Publisher に公開を頼む）は、GitHub の各ワークフローの書き換えが大きいので採らない（D-56-16）。
-- **★c（D-56-15）のもとで「書き手 2 つ」の不変条件を守る**: ★c では develop の `data/published` はデータ用リポジトリ（= R2 の版の履歴）の写しで、**数分遅れる**。何もしないと次の 2 つが起きる。
-  1. **取り込みが公開を消す**: 取り込みが develop のその commit の `data/published` の**木全体**から版を作ると、Publisher が直前に公開し、まだ develop に写されていない分野（や品質表の新しい欄）が無い木で R2 の指し先を切り替えてしまう。
-  2. **写しが GitHub の書き手の変更を消す**: 写しがデータ用リポジトリの木で develop を上書きすると、その間に GitHub の書き手が develop に入れた共有ファイル（`themes-manifest.json`・`_quality.json`・`lineage-quality-v1.json`・`data/state/**`）の新しい変更を古いバイトで戻してしまう。
-  - **取り込みの規則（★）**: develop の木全体ではなく、**前回取り込んだ develop の commit から今回の commit までの差分**（写しの commit を除く。GitHub の書き手が変えたファイルだけ）を、**R2 のいまの版の上に当てる**。集計のファイル（`themes-manifest.json`・`_quality.json`・`lineage-quality-v1.json`）はどちらの側のバイトも丸ごと採らず、当てた後の木から今と同じコードで**作り直す**。作り直した版をゲート（Container）に通し、データ用リポジトリに commit してから切り替える。同じテーマのファイルを Publisher 側も前回の取り込みの後に変えていたら（衝突）、自動で混ぜずに取り込みを止め、ゲートからやり直す。より簡単な代わり: **写しの遅れ（データ用リポジトリの commit のうち develop にまだ写っていない数）が 0 でない間は取り込みを待つ**。ただし写しが詰まると取り込みも止まるので、段階 3 の実装が重すぎるときの代わりにとどめる。
-  - **写しの規則（★）**: 写しは、データ用リポジトリの「前回写した commit → 今回の commit」で**変わったファイルだけ**を写す（木全体で上書きしない）。push の前に、develop の `data/published`・`data/state` の木（tree の SHA）が前回の写しの commit のときから変わっていないかを確かめる（**比較して入れ替え、compare-and-swap**）。変わっていれば（= GitHub の書き手が commit した）写しを中止し、先に取り込み（上）を走らせ、その取り込みの commit がデータ用リポジトリに入ってから写し直す（その commit は GitHub の書き手の変更を含むので、写しが戻すことは無い）。push は fast-forward だけ（non-fast-forward で拒否されたら同じく中止してやり直す）。
-  - **窓は段階 4・5 だけ**: 段階 5 の後は GitHub の書き手が残らない（すべて Publisher 経由）ので、develop の data の書き手は写しだけになり、上の 2 つは起きない。段階 3 は GitHub 経路が公開し R2 は確認用なので、本番には効かない（ただし段階 3 でテストする、§4.1）。
+- **前提の不変条件**:
+  1. Publisher は commit-then-flip なので、**切り替えたどの版のバイトも、切り替えの前に develop の commit に入っている**（develop の先端は切り替えたすべての版を含む）。
+  2. 公開と取り込みは **Publisher の 1 本の列**で順に処理する。Publisher の commit は列の中でしか起きないので、取り込みが develop を読んでから切り替えるまでの間に Publisher の別の公開が割り込むことは無い。
+  3. 版の目録に、その版と「R2 で配るパス」（§1.2: `themes/<slug>/*`・`themes/themes-manifest.json`・`themes/_quality.json`・`lineage-quality-v1.json`）のバイトが一致する develop の commit（`data_commit`）を書く。
+- **★ 段階 4 から、git の更新を R2 に取り込む（D-56-16 a）**: GitHub の書き手の release の最後に Publisher の「取り込み」端点を呼ぶ（認証つき）。呼び忘れ・失敗に備えて、Cron が 10 分ごとに develop の先端を見て、取り込みの位置（`cursor`）より先に進んでいれば取り込みを列に入れる。**取り込みは何も待たない**（GitHub の書き手も写しも待たない。待つ相手がいないので互いに待ち合って止まることが無い）。もう一つの案（GitHub の書き手もすべて Publisher に公開を頼む）は、GitHub の各ワークフローの書き換えが大きいので採らない（D-56-16）。
+- **取り込む差分の決め方**（Publisher の SQLite に `cursor` = 前回取り込んだ develop の commit を持つ）:
+  1. 対象の commit T = 列で順番が来たときの develop の先端。範囲は `cursor..T` の first-parent の commit。
+  2. **Publisher の commit を除く**: Publisher の台帳（SQLite）に SHA がある commit を除く。作者の名前や trailer だけでは判定しない（台帳に無い bot 名の commit は GitHub の書き手として扱い、毎日の検査で知らせる）。
+  3. 残った commit ごとに `git diff --no-renames --name-status <commit>^1 <commit>` を取り（rename は削除＋追加として扱う。merge の commit も first parent との差）、R2 で配るパスに入るものの和集合を D とする。会議のデータなど R2 で配らないパスは取り込まない（今どおり GitHub の書き手の Pages の配備で届く）。`data/state/**` も取り込まない（下）。
+  4. **集計のファイル**（`themes-manifest.json`・`_quality.json`・`lineage-quality-v1.json`）は D から外す。どちらの側のバイトも丸ごとは採らない。
+  5. 新しい木 = R2 のいまの版 ＋ D の各パスについて「T にあれば T のバイト、T に無ければ削除」。削除は「name-status が `D`」と「T に無い」の両方で確かめて明示的に消す（黙って残さない）。
+  6. 集計のファイルを、新しい木から今と同じコードで**作り直す**。使う設定は **T の `data/config`**、`lineage-quality-v1.json` の `as_of` は **T の committer の時刻（UTC、今の形式 `YYYY-MM-DDTHH:MM:SSZ`）**に固定する。だれがいつ作り直しても同じバイトになる。
+  7. Container で PUB-CF-1 のゲートに通す（Publisher が起動する Workflow の step。Publisher DO と Worker はテストを流せない）。
+  8. 新しい木の R2 で配るパスが T と同じバイトなら（ふつうの場合）、`data_commit = T` で切り替える。違えば（集計の作り直しで差が出た、下の衝突・ゲートの落ちで Publisher の版を残した）、**違うパスだけを Publisher が develop に commit してから**切り替える（不変条件 1 を保つ。この commit は台帳に載るので次の取り込みでは除かれる）。commit の親は develop の先端で、その間に GitHub の書き手が同じパスを変えていたら 1 から作り直す。3 回で終わらなければこの回はやめて知らせ、次の 10 分の確認でやり直す（GitHub の書き手の commit は 1 日に数回なので、当たり続けることはまず無い。やめても R2 は前の正しい版のまま）。
+  9. `cursor = T` にする。
+- **同じテーマの衝突**: D にテーマ S のパスがあり、かつ `cursor` の後に Publisher が S を変えた版を切り替えていた（台帳でわかる）とき。
+  - **Publisher の版が勝つ**: S のパスは D から外す（R2 のいまの S を残す）。develop の先端の S が Publisher の版と違えば（GitHub の書き手の commit が後に入った）、8 で develop の S を Publisher の版に戻す commit を入れる。
+  - GitHub の書き手の変更（commit・仕事の種類）を記録し、**同じ S の作り直しを Publisher の列に background で入れ直す**（GitHub の regen の代わりに Cloudflare で作り直し、ゲートを通れば普通の公開になる）。watchdog で知らせる。
+  - 止まり方に上限をつける: 入れ直しは S ごとに 1 日 1 回まで。超えたら入れ直さず知らせるだけにし、S は Publisher の版のままにする。衝突は S だけを外すので、ほかのパスの取り込みと `cursor` は進む（取り込み全体は止まらない）。
+- **ゲートで落ちたテーマ**: 取り込んだ S が 7 のゲートで落ちたら、S だけを D から外して残り（と集計の作り直し）を通す。S は衝突と同じ扱い（develop を R2 の S に戻す・入れ直しは 1 日 1 回まで・知らせる）。1 つのテーマが後の取り込みを止め続けることは無い。
+- **`data/state` の扱い（★ GitHub の書き手が残る間は、Publisher の 1 日 1 回の `data/state` の commit を止める）**:
+  - 段階 4・5 では、git の `data/state` の書き手は GitHub の書き手だけにする。取り込みは `data/state` を運ばない。Cloudflare の run のキャッシュは R2 だけに書く（段階 4 の始めに develop の `data/state` から R2 を一度作る）。
+  - 理由: `data/state` はキャッシュで、無い項目は API の呼び出しが増えるだけ（公開するバイトの正しさはゲートが見る）。もう一つの案（取り込みが GitHub の書き手の `data/state` の変更をキーごとの和で R2 に混ぜる）は、キャッシュの種類ごとにキーと新旧の決め方が要り、55 MB を取り込みのたびに比べることになって、取り込みを重く壊れやすくする。止める案なら git の `data/state` の書き手が 1 つなので、衝突がそもそも起きない。
+  - 代償: 段階 4・5 の間、Cloudflare の run と GitHub の run はキャッシュを共有しない（同じ要求を両方で送りうる。全体 Pacer で合算の上限は守る）。
+  - 段階 5 の終わり（GitHub の書き手がいなくなってから）に一度だけ、develop の `data/state` のうち R2 に無いキーを R2 に足し（上書きはしない）、その後で Publisher の 1 日 1 回の commit を始める。このときは書き手が 1 つなので、混ぜ方の競合は無い。
+- **窓は段階 4・5 だけ**: 段階 3 は GitHub 経路が公開し、Publisher の commit は確認用のブランチに入れ、R2 は確認用（取り込みは段階 3 でテストする、§4.1）。段階 5 の後は GitHub の書き手が残らず、Publisher が develop のただ 1 つの data の書き手になる。D-56-15 c の写しはその後（段階 6）で入れるので、**写しと取り込みが同時に動く期間は無い**。
 - **ずれの定義と扱い**（毎日の突き合わせと 10 分ごとの確認で判定）:
 
   | 状態 | 意味 | 扱い |
   |---|---|---|
-  | R2 の版の data commit が develop の先端と同じ、または祖先で中身の差が無い | 正常 | — |
-  | develop が先に進み、`data/published` に差がある（写しの commit でない） | git の書き手が commit したが未取り込み | 自動で取り込む（上） |
-  | R2 の版のデータ用リポジトリの commit が、develop にまだ写されていない | 写しの遅れ（数分は正常） | 30 分を超えたら写しのワークフローを起動し直し、watchdog で知らせる |
-  | R2 の版の commit がデータ用リポジトリに無い | 起きないはず（両方のリポジトリで branch ruleset が削除と force-push を禁止。branch ruleset は public の Free でも使える） | 公開を止め、watchdog で知らせる |
-  | 同じ commit なのに R2 と git のバイトが違う | 版の作り方の不具合 | 公開を止め、git の commit から版を作り直して切り替え、知らせる |
+  | R2 の版の `data_commit` が develop の先端か、その後の commit が R2 で配るパスを変えていない | 正常 | — |
+  | develop が `cursor` より先に進み、Publisher でない commit が R2 で配るパスを変えた | 未取り込み | 自動で取り込む（上） |
+  | 衝突・ゲートの落ちでテーマ S の入れ直しが 1 日の上限に達した | S は Publisher の版のまま | watchdog で知らせる（運用者が見る） |
+  | R2 の版の `data_commit` が develop に無い | 起きないはず（develop の branch ruleset が削除と force-push を禁止。branch ruleset は public の Free でも使える） | 公開を止め、watchdog で知らせる |
+  | `data_commit` が同じなのに R2 と git のバイトが違う | 版の作り方の不具合 | 公開を止め、git の commit から版を作り直して切り替え、知らせる |
 
 - **「commit は成功、切り替えは失敗」**: Publisher は SQLite に `committed`（commit SHA を記録）→ `flipped` の順で状態を残す。切り替えは「前の指し先がこれなら」の比較つきで、同じ版への切り替えは何度やっても同じ結果になる。Workflow の step の再試行で切り替え直す。それでも `committed` のまま 5 分たった版は、Cron が自動で直す: より新しい版がまだ切り替わっていなければ切り替える。新しい版がこの commit を含んでいれば「追い越された」と記録する。どちらでもなければ watchdog で知らせる。
 
@@ -220,11 +241,11 @@ R2 から配るのは「クライアントの JS が実行時に読む JSON」�
 
 | 何を | どうやって | かかる時間 |
 |---|---|---|
-| データ（あるテーマが壊れた） | Publisher DO の指し先を前の版に戻す（Workflow かコマンド 1 つ）。revert の commit は Publisher が App で**データ用リポジトリ**に入れ（D-56-15 ★c。App は本リポジトリに書けない）、develop には写し（§2.4 の写しの規則）で届く。**develop に戻しが見えるのは数分後**（読者に見えるのは R2 の指し先なので、その遅れは公開には効かない） | 数秒＋指し先の寿命（10 s）。develop の記録は数分後 |
+| データ（あるテーマが壊れた） | Publisher DO の指し先を前の版に戻す（Workflow かコマンド 1 つ）。同じ列の中で Publisher が App で revert を commit し、その commit を戻した版の `data_commit` にする（§2.4 の突き合わせで「正常」に戻る）。**段階 3〜5（D-56-15 b）は develop に直接**入るので develop にもすぐ見える。**段階 5 の後（c）はデータ用リポジトリ**に入り、develop には写しで**数分後**に届く（読者に見えるのは R2 の指し先なので、その遅れは公開には効かない） | 数秒＋指し先の寿命（10 s）。c のときの develop の記録は数分後 |
 | 公開後の全検査の失敗 | **D2 どおり自動では戻さない**。watchdog の issue を見た運用者が上の手順で戻すか原因を直す（自動で戻すかは D-56-14） | 運用者しだい |
 | Worker・Workflow・Container のコード | Workers の版のロールバック（版の保持 30 日）。Container の image は前の tag | 数分 |
 | 画面とビルド時のページ | 今と同じ Pages の前の配備へ（Pages は直近 100 配備を保持） | 数分 |
-| Cloudflare 経路まるごと | Worker のフラグ `PIPELINE_BACKEND=github` で今の GitHub 経路に戻す（段階 6 まで残す）。Function のデータ配信を止め（フラグ）、Pages の配備に同梱したデータに戻す | 5 分以内（フラグ＋Pages の再配備） |
+| Cloudflare 経路まるごと | Worker のフラグ `PIPELINE_BACKEND=github` で今の GitHub 経路に戻す（段階 6 まで残す）。Function のデータ配信を止め（フラグ）、Pages の配備に同梱したデータに戻す。D-56-15 を c に移した後は、すべてを戻すなら Publisher と写しも止め、一部だけ戻すなら先に b に戻す（§6.1） | 5 分以内（フラグ＋Pages の再配備） |
 
 ---
 
@@ -318,13 +339,13 @@ warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅を�
 | **0. 送信元の実験** | 55 §6 の手順（使い捨て Worker `paperpilot-s2-probe`、DO の alarm で 1.25 s ごとに 1 要求、再試行なし。GitHub と交互に 2 分 × 3 対、計 576 要求、同時に走らせない）。**同じ Worker から arXiv HTML（15 s 間隔を守って数ページ、GitHub の run が arXiv を取っていない時間に）と OpenAlex（数十要求）も測る** | S2 の 3 対すべての 429 率と応答時間、arXiv HTML と OpenAlex の応答（拒否・遅さが無いか）を記録し本書に追記。判断の目安は 55 §6 | Worker と secret を削除 | — | $0（Free） | 1 |
 | **1. 全体 Pacer** | 今の Worker に Pacer DO（SQLite、予約制・優先レーン、§1.5）と認証つき端点。GitHub の run は S2・arXiv の前に予約を取る（届かなければ今の pacer） | (1) 2 本の run を同時に流して、合算の間隔が S2 で鍵の上限以下・arXiv で 15 s 以上（ログで確認）。(2) 裏の rebuild の最中に quick を流し、quick の arXiv の待ちが 15 s を超えない（background の予約の横取り、§1.5）。S2 の background の割合を測って決める（§1.5）。(3) 予約の待ちで HTTP のタイムアウトが起きない（ログに 0 件）。(4) 監査済み 4 テーマの作り直しでバイトが変わらない | フラグで無効にすれば今と同じ | — | $0（Free の DO の範囲） | 3〜4 |
 | **2. Container で影の生成** | オーナーが Workers Paid とカード登録。R2 の非公開バケット。Dockerfile、Workflow の骨組み、outbound intercept（CA の信頼、鍵の付与、ホストの検査）。**公開はしない**（結果は R2 に置くだけ） | **(1) 必須: 凍結したキャッシュの snapshot からのオフライン再生**（design 54 §3.10 のやり方: ネットワークを使わず、キャッシュに無い要求は失敗させる）で、GitHub の runner と Container の出力が**バイト一致**。監査済み 4 テーマは公開中の `lineage.json` とも一致。キャッシュだけで動かす切り替えが CLI に無ければ、この段階で足す。(2) ネットワークありの生成は参考（時間の記録だけ。一致は求めない）。(3) 段ごとの時間（cold start・復元・生成）を記録。(4) Container の環境と image に秘密が無い。(5) outbound の検査: 許可リストに無いホスト・`http:`・`Host` ヘッダーの偽装・鍵つき要求の別ホストへの 3xx がすべて拒否され、鍵が外に出ないことをテストで示す | Workflow を止め、R2 を消す。Paid は解約できる | 2 | 約 $5〜6 | 5〜7 |
-| **3. ゲートと版の形式（二重化）** | PUB-CF-* と契約テストを先に書く。Container でゲート、R2 の版の形式、Publisher DO、GitHub App の commit（commit-then-flip）、git からの取り込み（§2.4）、Function（`_routes.json`・ヘッダーの付け直し、無いパスの歯止め）、データ用リポジトリと写しのワークフロー（D-56-15）。**GitHub 経路が今どおり公開**し、同じ候補を Container のゲートにも通して比べる | 10 回続けて、同じ候補に対するゲートの判定と、作られる木（品質表・manifest を含む）のバイトが GitHub と一致。R2 の版は確認用の別 URL でだけ見える。「commit 成功・切り替え失敗」を人工的に起こして自動修復が働く。Function のヘッダーが静的な応答と一致（テスト）。**★c の写しと取り込みのテスト（§2.4）**: (a) Publisher の公開の直後、写しが届く前に GitHub の書き手の commit を取り込んでも、公開した分野と品質表の欄が R2 のいまの版から消えない。(b) 写しの準備中に GitHub の書き手が develop の共有ファイル（`themes-manifest.json`・`_quality.json`・`lineage-quality-v1.json`・`data/state/**`）を変えると、写しが中止され、取り込みの後に写し直され、GitHub 側の変更が残る。(c) 写しの入力の検査（形の合わない SHA・symlink・submodule・許可の外のパス・`..` を含むパス）がすべて拒否される。(d) 写しの後に `data-audit`（と要るときの `pages.yml`）が dispatch で起動する | Publisher を止める（公開に影響しない） | 2 | 同上 | **9〜12** |
+| **3. ゲートと版の形式（二重化）** | PUB-CF-* と契約テストを先に書く。Container でゲート、R2 の版の形式、Publisher DO、GitHub App の commit（commit-then-flip。D-56-15 b: App は本リポジトリに入れ、この段階の commit は確認用のブランチ `cf/shadow` へ）、git からの取り込み（§2.4）、Function（`_routes.json`・ヘッダーの付け直し、無いパスの歯止め）。**GitHub 経路が今どおり公開**し、同じ候補を Container のゲートにも通して比べる | 10 回続けて、同じ候補に対するゲートの判定と、作られる木（品質表・manifest を含む）のバイトが GitHub と一致。R2 の版は確認用の別 URL でだけ見える。「commit 成功・切り替え失敗」を人工的に起こして自動修復が働く。Function のヘッダーが静的な応答と一致（テスト）。**取り込みのテスト（§2.4）**: (a) Publisher の公開と GitHub の書き手の commit がどの順で入っても、取り込みの後の R2 の版に両方の変更が残り（公開した分野も、GitHub の書き手の別のテーマの変更も消えない）、集計のファイルが T の `data/config` と `as_of` の規則で何度作っても同じバイトになる。(b) 同じテーマの衝突で Publisher の版が R2 と develop に残り、作り直しが 1 回だけ列に入り、watchdog に知らせが出て、ほかのパスの取り込みは止まらない。(c) 削除と rename（`--no-renames` で削除＋追加）が R2 の版に出る。(d) ゲートで落ちたテーマだけが外れ、残りは取り込まれる。(e) 毎日の検査が、許可の外のパス（`apps/**` など）を触った App の commit を見つける（確認用のブランチに人工的に作る） | Publisher を止める（公開に影響しない） | 2 | 同上 | **8〜11** |
 | **4. 新しい分野を Cloudflare で公開** | Worker のフラグで依頼を Workflow へ。テーマのデータの配信を Pages Functions ＋ R2 に。GitHub の書き手の更新は取り込みで R2 に反映（§2.4）。GitHub 経路は予備（フラグで戻せる） | 新しい分野 10 件で **中央値 ≤ 5 分・最大 ≤ 7 分**。**そのうち 3 件以上は裏の rebuild・regen・会議の仕事が動いている最中に依頼し、それでも中央値 ≤ 5 分**。2 件を同時に依頼する試験を 1 回（1 件目 ≤ 5 分、2 件目は記録して §3.5 の見込みと照らす）。移行が原因のゲートの失敗 0、毎日の突き合わせ（R2 = develop）が一致。戻す訓練（指し先の巻き戻し ≤ 1 分、GitHub 経路への切り替え ≤ 5 分）を 1 回ずつ | フラグを `github` に、データの配信を Pages の配備に | 3（quick 2・裏 1） | 約 $6〜8 | 4〜6 |
-| **5. 残りの定期の仕事を移す** | regen（`regen-themes`・`regen-retry`）、`theme-feeds`、`collect-weekly`・`collect-daily-watch`、会議の見張り・作り直し・新規（web build＋Pages の配備まで、§1.6）、watchdog を Workflows ＋ Container ＋ Cron に。`lighthouse`・`prod-e2e` は GitHub のまま Worker の Cron が dispatch（`schedule:` を外す） | 各仕事を 2 回ずつ Cloudflare で回し、結果が GitHub の回と同じ（データの差分が同じ、または説明できる）。GitHub の `schedule:` が 0。git からの取り込みが不要になったことを確認 | 仕事ごとにフラグで GitHub に戻す | 4 | 同上 | 7〜10 |
-| **6. GitHub の運用ワークフローを外す** | 段階 4 の後 30 日安定したら予備のワークフローを無効に、さらに 30 日で削除（§8）。runbook・safety-contracts・CLAUDE.md の手順を書き換え、GitHub の不要な secret を消す | 30 日間、Cloudflare 経路の失敗が予備で救われた例が 0、または原因が直っている | 削除前なら有効に戻すだけ。削除後は git の履歴から戻す | 4 | 同上 | 2〜4 |
+| **5. 残りの定期の仕事を移す** | regen（`regen-themes`・`regen-retry`）、`theme-feeds`、`collect-weekly`・`collect-daily-watch`、会議の見張り・作り直し・新規（web build＋Pages の配備まで、§1.6）、watchdog を Workflows ＋ Container ＋ Cron に。`lighthouse`・`prod-e2e` は GitHub のまま Worker の Cron が dispatch（`schedule:` を外す） | 各仕事を 2 回ずつ Cloudflare で回し、結果が GitHub の回と同じ（データの差分が同じ、または説明できる）。GitHub の `schedule:` が 0。git からの取り込みが不要になったことを確認。develop の `data/state` のうち R2 に無いキーを R2 に足してから、Publisher の 1 日 1 回の `data/state` の commit を始める（§2.4） | 仕事ごとにフラグで GitHub に戻す | 4 | 同上 | 7〜10 |
+| **6. D-56-15 を c に移し、GitHub の運用ワークフローを外す** | 段階 4 の後 30 日安定したら予備のワークフローを無効に、さらに 30 日で削除（§8）。**予備の GitHub の書き手を無効にした後で**（オーナーが c を確認していれば）D-56-15 を c に移す: データ用リポジトリを develop の data のバイトで始め、App をそこに入れ直して本リポジトリから外し、`data-mirror.yml` と「data のパスを変える PR を落とす」検査を入れる（§6.1）。runbook・safety-contracts・CLAUDE.md の手順を書き換え、GitHub の不要な secret を消す | 30 日間、Cloudflare 経路の失敗が予備で救われた例が 0、または原因が直っている。**c に移るとき**: 本リポジトリの App の installation が無い（installation の一覧で確認）。写しの入力の検査（形の合わない SHA・symlink・submodule・実行権つき・許可の外のパス・`..` を含むパス）がすべて拒否され、一部だけ写すことが無い。develop の data を写し以外が変えていると写しが止まって知らせる。写しの後に `data-audit`（と要るときの `pages.yml`）が dispatch で起動する。データ用リポジトリの revert が数分で develop に届く | 削除前なら有効に戻すだけ。削除後は git の履歴から戻す。c は写しを止めて App を本リポジトリに入れ直せば b に戻る | 4 | 同上 | 3〜5 |
 | **計** | | | | | | **約 31〜44（およそ 30〜45）** |
 
-- 前の版（計 25〜40）から増やした理由: 段階 1 に予約制と優先レーン、段階 2 に CA・outbound の検査・オフライン再生の切り替え、段階 3 に git からの取り込み・自動修復・Function のヘッダー・データ用リポジトリと写しのワークフローが加わった。段階 3 がいちばん重く、幅の上の方になる見込み。
+- 前の版（計 25〜40）から増やした理由: 段階 1 に予約制と優先レーン、段階 2 に CA・outbound の検査・オフライン再生の切り替え、段階 3 に git からの取り込み（差分・衝突・集計の作り直し）・自動修復・Function のヘッダー、段階 6 にデータ用リポジトリと写しのワークフロー（D-56-15 c）が加わった。段階 3 がいちばん重く、幅の上の方になる見込み。
 - 段階 0・1 は今の GitHub の経路の改善でもあり、移行をやめても無駄にならない。§3.3 の GitHub 側の最適化も同じ。
 - 段階 2 に進む条件: 段階 0 の結果に関係なく進めてよい（目的 (b) は速さとは別）。ただし段階 0 で「Cloudflare からの方が 429 が多い」「arXiv・OpenAlex が Cloudflare の送信元を拒む」と出たら、その要求だけ GitHub に残す案を検討する。
 - `max_instances` は費用の天井でもある（§5.2）。上げるときは本書を直してから。
@@ -386,7 +407,7 @@ warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅を�
 
 1. Cloudflare のアカウントを Workers Paid（月 $5）に切り替え、支払いカードを登録（R2 の有効化にも必要）。**アカウント全体の契約なので、同じアカウントの他のプロジェクトにも Paid の上限と課金が及ぶ**。
 2. 請求の通知と、Workers・Durable Objects の支払いの上限（§5.3）を設定する。
-3. データ用の別リポジトリ（public、例 `paperpilot-data`）を作り、削除と force-push を禁じる branch ruleset を付ける。GitHub App を作り、**そのデータ用リポジトリだけに入れる**（権限は contents:write だけ。`workflows` は付けない。本リポジトリには入れない、D-56-15 ★c）。秘密鍵は `wrangler secret put` で本人が入力。watchdog の issue を Worker から開く（D-56-12 ★a、段階 6）なら、**別の App（issues:write だけ）**を本リポジトリに入れる（App の権限は入れたリポジトリすべてに及ぶので、同じ App を本リポジトリに入れると contents:write も届いてしまう）。
+3. **段階 3 の前**: GitHub App を作り（権限は contents:write だけ。`workflows` は付けない）、**本リポジトリに入れる**（D-56-15 b、段階 3〜5）。秘密鍵は `wrangler secret put` で本人が入力。**段階 6 の前**: D-56-15 c を確認したら、データ用の別リポジトリ（public、例 `paperpilot-data`）を作って削除と force-push を禁じる branch ruleset を付け、App をそのリポジトリに入れ、**本リポジトリから外す**。watchdog の issue を Worker から開く（D-56-12 ★a、段階 6）なら、**別の App（issues:write だけ）**を本リポジトリに入れる（App の権限は入れたリポジトリすべてに及ぶので、Publisher の App を使うと contents:write も届いてしまう）。
 4. S2・OpenAlex の鍵を Worker に `wrangler secret put` で本人が入力（GitHub の secret とは別に）。
 5. 各段階の deploy・フラグの切り替えの承認。
 
@@ -397,9 +418,9 @@ warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅を�
 | Pacer の認証トークン（新規） | — | Worker の secret と GitHub の secret（GitHub の run が予約を取る） | 1 | GitHub 側は 6 | オーナー |
 | S2 の鍵（`PAPERPILOT_S2_API_KEY`・`S2_API_KEY`） | GitHub の secret | Worker（outbound intercept）の secret | 2 | GitHub 側は 6 | オーナー |
 | OpenAlex の鍵とメール（`PAPERPILOT_OPENALEX_API_KEY`・`OPENALEX_EMAIL`） | GitHub の secret | Worker の secret | 2 | GitHub 側は 6 | オーナー |
-| GitHub App の秘密鍵・App id・installation id（新規、データ用リポジトリだけ） | — | Worker（Publisher）の secret | 3 | — | オーナー |
+| GitHub App の秘密鍵・App id・installation id（新規。段階 3〜5 は本リポジトリの installation、段階 6 でデータ用リポジトリの installation に替える、D-56-15） | — | Worker（Publisher）の secret | 3（installation id は 6 で入れ替え） | — | オーナー |
 | watchdog の issue 用の App（新規、issues:write だけ、本リポジトリ） | — | Worker の secret | 6 | — | オーナー |
-| Publisher の取り込み端点のトークン（新規） | — | Worker の secret と GitHub の secret（GitHub の書き手が呼ぶ） | 3 | 両方とも 6 | オーナー |
+| Publisher の取り込み端点のトークン（新規） | — | Worker の secret と GitHub の secret（GitHub の書き手が呼ぶ） | 3 | 両方とも 6（段階 5 の後は呼ぶ書き手がいない） | オーナー |
 | `GH_PAT` | GitHub の secret | 不要 | — | 6 | — |
 | `GH_DISPATCH_PAT` | Worker の secret | Worker の secret（権限を actions:write だけに絞り、`prod-e2e`・`lighthouse`・`pages.yml` の dispatch に使う） | 5 で絞る | — | オーナー |
 | `CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` | GitHub の secret | GitHub の secret のまま（`pages.yml` が使う、D-56-5 ★b） | — | — | — |
@@ -414,21 +435,32 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 ### 6.1 秘密と権限
 
 - **Container は GitHub の書き込み権限を持たない**。S2・OpenAlex の鍵も持たない（outbound intercept の Worker が、hostname と protocol を確かめてから付け、`redirect: "manual"` で転送する。§1.4）。Container が持つのは R2 の読み書き（Worker 経由）だけ。
-- GitHub への commit は Publisher（Worker）だけが、App の短命トークン（1 時間）で行う。許可するパスは `data/published/**`・`data/state/**` だけで、Publisher が commit の前に検査する。
-- **GitHub App の権限の広さ（D-56-15）**: contents:write は入れたリポジトリの全体に書ける。Publisher の許可リストは Worker のコードの中の検査なので、Worker が乗っ取られれば効かない。今の develop の ruleset は「develop・main の削除と force-push の禁止」だけ。
-  - App に `workflows` 権限を付けなければ、`.github/workflows/**` は書き換えられない（公式）。どの案でも付けない。
-  - それでも本リポジトリに入れた App は `apps/**`・`packages/**` を書き換えられ、develop への push で `pages.yml` が `CLOUDFLARE_API_TOKEN` でそれをビルドして本番に配備する。防ぎたいのはこれ。
-  - 案:
-    - a. **使えない**。push ruleset の「Restrict file paths」でパスを絞る案は、GitHub 公式（About rulesets・Available rules for rulesets）で「push ruleset は internal・private リポジトリ（とその fork）だけ」で、使えるプランは GitHub Team と GitHub Enterprise Cloud とされ、**public の個人リポジトリ（本リポジトリ）では作れない**。承認時の ★ だったが、事実の誤りだったので外す。
-    - b. 絞らず、毎日の Cron で App の commit が触ったパスを調べ、許可リストの外があれば watchdog で知らせる。**事後の検出だけ**（最大 1 日、コードが書き換えられたまま配備されうる）。リスクとして受け入れる案。
-    - ★c. **App の書き込み先をデータ用の別リポジトリにする**。App はそのリポジトリだけに入れ、本リポジトリには入れない。App のトークンが本リポジトリに届かないことは GitHub の installation の範囲で決まり、Worker のコードにも ruleset のプランにも頼らない（**防止**）。本リポジトリの develop の `data/published` へは、本リポジトリの写しのワークフロー（新規 `data-mirror.yml`、`github.token`）が、データ用リポジトリの commit の `data/published/**`・`data/state/**` だけを写し、版の目録の sha256 と一致することを確かめて commit する。ワークフローのコードは本リポジトリにあり App は書き換えられないので、写すパスの制限も App から守られる。起動は Publisher の公開の後に Worker が `GH_DISPATCH_PAT`（actions:write）で dispatch し、10 分ごとの確認（§2.4）で取りこぼしを拾う。乗っ取られた Worker にできるのは「データ用リポジトリと R2 に悪いデータを書く」までで、これは R2 を持つ以上もともと残るリスク（ゲートの外の書き込み。毎日の突き合わせで見つける）。短所: 監査の記録が 2 つのリポジトリにまたがる（データ用リポジトリが一次、develop は写し）、写しの遅れ（数分）、ワークフローが 1 本増える、新しい public リポジトリができる。**さらに、§2.4 の書き手 2 つの不変条件を壊しうる**（develop が遅れている間に、取り込みが develop の木全体から版を作ると公開したばかりの分野が消え、写しが共有ファイル（`themes-manifest.json`・`_quality.json`・`lineage-quality-v1.json`・`data/state/**`）の GitHub 側の新しい変更を上書きする）。そのため取り込みは差分を R2 のいまの版に当てて集計のファイルを作り直し、写しは変わったファイルだけを compare-and-swap で写す（§2.4。窓は段階 4・5 だけ）。また写しの commit は `github.token` の push なので他のワークフローを起こさず、`data-audit`・`pages.yml` は写しが明示的に dispatch する（§2.2）。
-      - **写しのワークフローの守り（`data-mirror.yml`）**:
-        - 入力: dispatch の inputs（データ用リポジトリの commit SHA と版の id）は、最初の step で厳しい正規表現（SHA は `^[0-9a-f]{40}$`、版の id は `releases/` の名前の固定の形）で検査し、合わなければ何もせず失敗。`run:` の中に `${{ inputs.* }}` を直接書かず、`env:` で渡してシェルでは `"$SRC_SHA"` のように引用して使う（式の展開によるコマンドの注入を防ぐ）。データ用リポジトリの URL はワークフローに固定で書き、inputs からは受け取らない。
-        - 写すもの: git の tree のモードが通常のファイル（`100644`）のものだけ。symlink（`120000`）・submodule（`160000`）・実行権つき（`100755`）が差分に 1 つでもあれば写し全体を止める。パスは正規化（`.`・`..`・重複の `/`・先頭の `/`・バックスラッシュの扱い）の後で `data/published/**`・`data/state/**` の中だけを許し、外に出るものが 1 つでもあれば写し全体を止める（一部だけ写さない）。
-        - sha256 の出所: 期待する sha256 は**データ用リポジトリの版の目録**から取る。これは App（= Publisher）が書いたものなので、**写しの途中で壊れていないこと（コピーの完全性）しか示さず、セキュリティの対策ではない**（乗っ取られた Worker は目録ごと書ける）。R2 の目録と突き合わせる案は、写しに R2 の読み取り専用の API トークン（そのバケットの Object Read だけ、新しい GitHub secret `R2_RELEASES_READ_TOKEN`）が要り、これも R2 に書ける Worker が乗っ取られれば防げないので採らない。R2 と git のずれは毎日の突き合わせ（§2.4）で見る。
-        - 権限: `permissions: contents: write, actions: write`（commit と dispatch）だけ。データ用リポジトリは public なので読むのに資格情報は要らない。
-    - d. 同じリポジトリの別ブランチに書かせ、develop は branch ruleset の「Restrict updates」で守る。branch ruleset は public の Free でも使えるが、今の GitHub の書き手（regen・collect・theme-feeds など）が `github.token` で develop に直接 push しているので、それらを例外（bypass）にできるかが**未確認**で、例外にできなければ段階 5 まで develop を守れない。App は他のブランチやタグにも書ける（本リポジトリの push の起動は develop・main だけなので配備はされないが、汚せる）。防止の確かさで c に劣るので ★ にしない。
-  - **★ は c**（防止になり、プランにも未確認の bypass にも頼らない）。新しい public リポジトリを作るので段階 3 の前にオーナーが確認する。確認までは b を前提にする。どの案でも b の毎日の検査は保険として残す。c のときの b は、develop の写しの commit ごとに (1) 触ったパスが `data/published/**`・`data/state/**` だけ、(2) `Mirrored-From: <データ用リポジトリの commit SHA>` の trailer がある、(3) その commit の data のパスのバイト（blob の SHA）が、trailer の指すデータ用リポジトリの commit の同じパスのバイトと一致する、の 3 つを調べ、外れたら watchdog で知らせる（写しのワークフロー自体の不具合や、写し以外の書き手が bot の名前で入れた commit を見つける）。
+- GitHub への commit は Publisher（Worker）だけが、App の短命トークン（1 時間）で行う。許可するパスは `data/published/**`・`data/state/**` だけで、Publisher が commit の前に検査する（段階 4・5 は Publisher が `data/state` を commit しないので `data/published/**` だけ、§2.4）。
+- **GitHub App の権限の広さ（D-56-15、時期で分ける）**: contents:write は入れたリポジトリの全体に書ける。Publisher の許可リストは Worker のコードの中の検査なので、Worker が乗っ取られれば効かない。今の develop の ruleset は「develop・main の削除と force-push の禁止」だけ。
+  - App に `workflows` 権限を付けなければ、`.github/workflows/**` は書き換えられない（公式）。どの時期も付けない。
+  - a. **使えない**。push ruleset の「Restrict file paths」でパスを絞る案は、GitHub 公式（About rulesets・Available rules for rulesets）で「push ruleset は internal・private リポジトリ（とその fork）だけ」で、使えるプランは GitHub Team と GitHub Enterprise Cloud とされ、**public の個人リポジトリ（本リポジトリ）では作れない**。承認時の ★ だったが、事実の誤りだったので外す。
+  - **段階 3〜5 は b**（承認時の ★ の落ちる先そのもの）:
+    - App を本リポジトリに入れる（contents:write だけ、`workflows` 権限なし）。Publisher は今の commit-then-flip のとおり **develop に直接 commit** する（段階 3 は確認用のブランチ `cf/shadow` に。§4.1）。写しは無い。
+    - 毎日の Cron が、前日からの App の commit（すべてのブランチ）ごとに触ったパスを調べ、`data/published/**`・`data/state/**` の外が 1 つでもあれば watchdog で知らせる。App の push は `data-audit` を起こすので、同じ検査をそこに入れて早く見つけてもよい（これも事後の検出で、防止ではない）。
+    - **残るリスク（段階 3〜5 だけ受け入れる）**: Worker が乗っ取られると、App のトークンで `apps/**`・`packages/**` を書き換えられる。App のトークンの push は `GITHUB_TOKEN` と違って `pages.yml` を起こすので、`CLOUDFLARE_API_TOKEN` でそれが本番に配備されうる。気づくのは最大 1 日後。
+    - 受け入れる理由: 段階 4・5 は develop の data に書き手が 2 つある。そこにデータ用リポジトリと写しを挟むと、写しの遅れの間に「取り込みが写しを待ち、写しが取り込みを待つ」「compare-and-swap の基準が動き続けて写しが終わらない」「同じテーマの衝突に出口が無い」「`data/state` が取り込みの外に落ちる」が起きる（4 回目のレビュー）。それを防ぐ規則を足すより、期間を区切ってリスクを受け入れる方が単純で壊れにくい。期間は段階 3〜5 に限り、Worker の秘密は本人だけが入れ、Publisher の許可リストも効く。
+  - **段階 5 の後は ★c**（GitHub の書き手が無くなり、Publisher がただ 1 つの書き手になってから。§4.1 の段階 6 で、予備の GitHub の書き手を無効にした後）:
+    - App の書き込み先をデータ用の別リポジトリ（public、例 `paperpilot-data`）に移す。App はそこにだけ入れ、本リポジトリからは外す。App のトークンが本リポジトリに届かないことは GitHub の installation の範囲で決まり、Worker のコードにも ruleset のプランにも頼らない（**防止**）。データ用リポジトリは、移るときの develop の `data/published`・`data/state` のバイトで始め、その最初の commit を写しの最初の基準にする（移るときの develop の commit に `Mirrored-From: <その SHA>` の trailer を付ける。中身は変えない空の commit でよい）。
+    - develop の `data/published`・`data/state` へは、本リポジトリの写しのワークフロー（新規 `data-mirror.yml`、`github.token`）が写す。ワークフローのコードは本リポジトリにあり App は書き換えられないので、写すパスの制限も App から守られる。**書き手は Publisher だけ**なので、写しは取り込みも compare-and-swap の繰り返しも要らない。
+    - 流れ: Publisher の commit の後に Worker が `GH_DISPATCH_PAT`（actions:write）で `data-mirror.yml` を dispatch する。10 分ごとの確認が、データ用リポジトリの先端が develop の最後の写しの `Mirrored-From` より先に進んでいれば dispatch し直す（取りこぼしを拾う）。写しは「前回写した commit（develop の最後の写しの commit の `Mirrored-From`）→ 今回の commit」で変わったファイルを `git diff --no-renames --name-status` で取り（削除も明示的に写す）、develop の先端の上に 1 つの commit にして push する（trailer `Mirrored-From: <データ用リポジトリの commit SHA>`）。push が fast-forward でなければ（コードのマージが先に入った）、先端を取り直して作り直す（3 回まで。コードのマージは data のパスを変えないので重ならない）。
+    - **書き手が 1 つであることを 1 回だけ確かめる**: push の前に、develop の `data/published`・`data/state` の木（tree の SHA）が、前回写したデータ用リポジトリの commit の同じ木と同じかを比べる。違えば（写し以外が data を変えた）写しは何もせず失敗し、watchdog で知らせる（繰り返さない。直すのは運用者）。PR が data のパスを変えないよう、c に移るときに `tests` へ「`data/published/**`・`data/state/**` を変える PR は落とす」検査を入れる。コードの変更でデータの作り直しが要るとき（例: 監査の fixture を変えて品質表を作り直す）は、コードの配備の後に Publisher の作り直しとして流す。
+    - **写しのワークフローの守り（`data-mirror.yml`）**:
+      - 入力: dispatch の inputs（データ用リポジトリの commit SHA と版の id）は、最初の step で厳しい正規表現（SHA は `^[0-9a-f]{40}$`、版の id は `releases/` の名前の固定の形）で検査し、合わなければ何もせず失敗。`run:` の中に `${{ inputs.* }}` を直接書かず、`env:` で渡してシェルでは `"$SRC_SHA"` のように引用して使う（式の展開によるコマンドの注入を防ぐ）。データ用リポジトリの URL はワークフローに固定で書き、inputs からは受け取らない。
+      - 写すもの: git の tree のモードが通常のファイル（`100644`）のものだけ。symlink（`120000`）・submodule（`160000`）・実行権つき（`100755`）が差分に 1 つでもあれば写し全体を止める。パスは正規化（`.`・`..`・重複の `/`・先頭の `/`・バックスラッシュの扱い）の後で `data/published/**`・`data/state/**` の中だけを許し、外に出るものが 1 つでもあれば写し全体を止める（一部だけ写さない。全部か無しか）。
+      - sha256 の出所: 期待する sha256 は**データ用リポジトリの版の目録**から取る。これは App（= Publisher）が書いたものなので、**写しの途中で壊れていないこと（コピーの完全性）しか示さず、セキュリティの対策ではない**（乗っ取られた Worker は目録ごと書ける）。R2 の目録と突き合わせる案は、写しに R2 の読み取り専用の API トークンが要り、これも R2 に書ける Worker が乗っ取られれば防げないので採らない。R2 と git のずれは毎日の突き合わせ（§2.4 の表と同じ判定）で見る。
+      - 権限: `permissions: contents: write, actions: write`（commit と dispatch）だけ。データ用リポジトリは public なので読むのに資格情報は要らない。
+      - 後の起動: 写しの commit は `github.token` の push なので、`pages.yml`・`tests`・`data-audit` を**起こさない**（§2.2）。写しは同じ run の中で `gh workflow run` で、develop を ref に `data-audit.yml` を毎回、ビルド時のページ（§1.6）に効くファイルが変わったときだけ `pages.yml` を dispatch する（`workflow_dispatch` は `GITHUB_TOKEN` でも run を作る）。`tests` は起こさない（コードが変わらない）。dispatch に失敗したら写しの run を失敗にし、10 分ごとの確認が `GH_DISPATCH_PAT` で dispatch し直す。
+    - 毎日の検査（b の保険を続ける）: データ用リポジトリの App の commit が `data/published/**`・`data/state/**` だけを触ること、develop の写しの commit ごとに (1) 触ったパスが `data/published/**`・`data/state/**` だけ、(2) `Mirrored-From` の trailer がある、(3) その commit の data のパスのバイト（blob の SHA）が trailer の指すデータ用リポジトリの commit の同じパスと一致する、を調べ、外れたら watchdog で知らせる（写しのワークフロー自体の不具合や、写し以外の書き手が bot の名前で入れた commit を見つける）。
+    - ロールバック: revert の commit はデータ用リポジトリに入り、develop には写しで数分後に届く（§2.5）。
+    - 乗っ取られた Worker にできるのは「データ用リポジトリと R2 に悪いデータを書く」までで、これは R2 を持つ以上もともと残るリスク（ゲートの外の書き込み。毎日の突き合わせで見つける）。短所: 監査の記録が 2 つのリポジトリにまたがる（データ用リポジトリが一次、develop は写し）、写しの遅れ（数分）、ワークフローが 1 本増える、新しい public リポジトリができる。
+    - c に移った後で GitHub 経路に戻すとき: すべてを戻すなら Publisher と写しを止める（develop の data の書き手を GitHub の書き手だけにする）。一部の仕事だけを GitHub に戻す（書き手が 2 つになる）なら、先に b に戻す（写しを止め、App を本リポジトリに入れ直す。オーナー）。c のまま書き手を 2 つにしない。
+  - d. 同じリポジトリの別ブランチに書かせ、develop は branch ruleset の「Restrict updates」で守る。branch ruleset は public の Free でも使えるが、今の GitHub の書き手（regen・collect・theme-feeds など）が `github.token` で develop に直接 push しているので、それらを例外（bypass）にできるかが**未確認**で、例外にできなければ段階 5 まで develop を守れない。App は他のブランチやタグにも書ける（本リポジトリの push の起動は develop・main だけなので配備はされないが、汚せる）。防止の確かさで c に劣るので採らない。
+  - **★ は「時期で分ける」**: 段階 3〜5 は b、段階 5 の後は c。c は新しい public リポジトリを作るので、**段階 6 の前にオーナーが確認**する（確認されなければ b を続ける）。どの時期も App に `workflows` 権限は付けず、毎日の検査は保険として残す。
 - 秘密はすべて `wrangler secret put`（本人が入力、stdin）。リポジトリ・ログ・文書に秘密・アカウント ID・個人名・個人のメール・ローカルのパスを書かない（public repo）。bot の commit の作者は App の名前。
 - R2 のバケットは非公開。配信は Pages Functions のパスの許可リスト経由だけ。
 - **`_routes.json`**: Functions を置くと、何も指定しなければ**すべての要求が Function を通り**、Workers の要求として課金される（公式）。`include` をテーマのデータのパス（`/themes/*`。`themes-manifest.json`・`_quality.json` もこの下にある。ほかに `/lineage-quality-v1.json`）だけにし、`/themes/*` のうち JSON・`feed.xml` 以外は Function が静的なファイル（`env.ASSETS`）に渡す。規則は合計 100 本・1 本 100 文字まで。
@@ -447,7 +479,7 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 | 全体 Pacer が新しい分野を遅らせる | 5 分を超える | 予約制・優先レーン・background の割合の上限（§1.5）。段階 4 の受け入れに同時の依頼を含める |
 | 公開後の全検査の失敗が公開されたまま残る | 壊れた版が見え続ける | 今の D2 と同じ（警告・issue）。指し先の巻き戻しは数秒なので、自動で戻すかは D-56-14 で改めて決める |
 | GitHub の API の障害・書き込みの上限 | 公開が止まる（fail-closed） | Workflow の再試行（指数の待ち）、1 公開を約 3 要求にまとめる、`data/state` は 1 日 1 回 |
-| App の権限が広い | Worker が乗っ取られたらコードも書き換えられ、`pages.yml` が配備する | D-56-15 ★c（App はデータ用リポジトリだけ、`workflows` 権限なし）＋毎日の検査。push ruleset は public の個人リポジトリでは使えない |
+| App の権限が広い | 段階 3〜5: Worker が乗っ取られたらコードも書き換えられ、`pages.yml` が配備する | D-56-15: 段階 3〜5 は b（`workflows` 権限なし・Publisher の許可リスト・毎日の検査。残るリスクはこの期間だけ受け入れる）、段階 5 の後は c（App はデータ用リポジトリだけ）。push ruleset は public の個人リポジトリでは使えない |
 | R2・Containers の超過は上限で止まらない | 想定外の請求 | 請求の通知、依頼の上限、`max_instances`、Workflow の保持期間を短く、Container を明示的に止める |
 | 1 社にすべてを集める | Cloudflare の障害で全部止まる | 目的 (b) の裏返しとして受け入れる。コードは GitHub にあり、CLI は書き換えないので他所でも動く |
 | S2 の規約（上限を超えない・回避しない） | 鍵の停止 | Pacer で全呼び出し元の合算を守る。送信元を増やして量を増やさない |
@@ -465,7 +497,7 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 | D-56-3 | テーマのデータの配り方 | ★ a. R2 の版を Pages Functions（同じ origin、`_routes.json` で限定）で配る / b. 公開ごとに静的 assets を配備し直す / c. 今のまま Pages の配備に同梱 | ★ a | 採用: ★（オーナー承認 2026-12-13） |
 | D-56-4 | 画面の置き場所 | ★ a. 今の Pages プロジェクト（URL そのまま） / b. Workers の静的 assets に移す（URL が変わるか独自ドメインが要る） | ★ a（独自ドメインを買うときに b を再検討） | 採用: ★（オーナー承認 2026-12-13） |
 | D-56-5 | web build と画面・ビルド時のページの配備をどこで動かすか | a. Workers Builds（Cloudflare）でビルドと配備（要検証。今の Pages は Direct Upload で、Git 連携には後から切り替えられない） / ★ **b. GitHub の `pages.yml` をコードとビルドの配備に残す**（会議のページ・sitemap・JS なしのページはビルドが要る、§1.6） | ★ b（**前の版の ★a から変更**） | 採用: ★（オーナー承認 2026-12-13） |
-| D-56-6 | GitHub への書き込みの資格情報 | ★ a. GitHub App（データ用の別リポジトリだけ（D-56-15 ★c）、contents:write、`workflows` 権限なし、短命トークン、bot 名で commit） / b. 細かい権限の PAT（本人の名前で記録される） | ★ a | 採用: ★（オーナー承認 2026-12-13） |
+| D-56-6 | GitHub への書き込みの資格情報 | ★ a. GitHub App（contents:write、`workflows` 権限なし、短命トークン、bot 名で commit。入れる先は D-56-15: 段階 3〜5 は本リポジトリ、段階 5 の後はデータ用の別リポジトリ） / b. 細かい権限の PAT（本人の名前で記録される） | ★ a | 採用: ★（オーナー承認 2026-12-13） |
 | D-56-7 | 5 分のための G1 の枠 | ★ a. 10 のまま。段階 4 の後に中央値が 5 分を超えたら 5 に下げる規則を今決めておく / b. 今すぐ 5 / c. 0 にして裏 rebuild だけで埋める | ★ a | 採用: ★（オーナー承認 2026-12-13） |
 | D-56-8 | S2 への上限の相談（= D-55-6） | する / しない | ~~★ する~~ | **しない（オーナー判断 2026-12-13）**。S2 の 429 は全体 Pacer・キャッシュ・要求の数を減らす・D-56-7 の arXiv の枠だけで扱う。D-55-6 も同じく「しない」 |
 | D-56-9 | Workers Paid とカード登録（= D-55-5） | 段階 2 の開始時 / 今すぐ / しない | ★ 段階 2 の開始時 | 採用: ★（オーナー承認 2026-12-13） |
@@ -474,10 +506,10 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 | D-56-12 | watchdog の通知 | ★ a. 段階 5 まで今の `alert.yml`、段階 6 で Worker が App（issues:write）で直接 issue を開く / b. ずっと `alert.yml` | ★ a | 採用: ★（オーナー承認 2026-12-13） |
 | D-56-13（新） | PUB-70 の web build と `@reads-built-site` のテストを、R2 への公開の前に流すか | ★ a. 読むもので分ける: 公開する JSON の写しを読むテストは R2 の候補の木に向けて公開前、HTML・sitemap を読むテストはそれを配る Pages の配備の前（PUB-CF-2） / b. 今どおり公開前に web build と全部を流す（+30〜40 s、推定） / c. 公開後だけにする（公開前の関門が減るので勧めない） | ★ a | 採用: ★（オーナー承認 2026-12-13） |
 | D-56-14（新） | 公開後の全検査が落ちたとき自動で前の版に戻すか（今のオーナー決定 D2・PUB-72 は「警告だけ」） | ★ a. **D2 のまま警告だけ**（issue・known-good を書かない、運用者が戻す） / b. 指し先を自動で前の版に戻し、issue で知らせる（巻き戻しが数秒になったので検討の価値はあるが、検査の不安定さで正しい版まで戻る恐れ） | ★ a（b にするならオーナーの決定で D2 を改める） | 採用: ★（オーナー承認 2026-12-13） |
-| D-56-15（新） | GitHub App の書ける範囲を GitHub 側でも絞るか | a. push ruleset の「Restrict file paths」（**使えない**: GitHub Team・Enterprise Cloud の private・internal リポジトリだけ、公式。public の個人リポジトリの本リポジトリでは作れない） / b. 絞らず、毎日 App の commit のパスを検査して知らせる（事後の検出だけ、リスクとして受け入れる） / ★ **c. App の書き込み先をデータ用の別リポジトリにし、本リポジトリへは写しのワークフローが data のパスだけを写す**（§6.1。防止になる） / d. 同じリポジトリの別ブランチ＋develop の branch ruleset（今の書き手を bypass にできるか未確認） | ★ c（**承認の後に変更**。どの案でも App に `workflows` 権限は付けず、b の毎日の検査は保険として残す） | 承認時の ★「a（使えなければ b）」は a が使えないため b に落ちる。新しい ★ c は新しい public リポジトリを作るので、**段階 3 の前にオーナーが確認**。確認までは b |
-| D-56-16（新） | 段階 4・5 で GitHub に残る書き手（regen・collect・会議など）の更新を R2 にどう入れるか | ★ a. GitHub の release の最後に Publisher の取り込みを呼び、10 分ごとの確認で取りこぼしを拾う（§2.4） / b. GitHub の書き手もすべて Publisher に公開を頼むよう書き換える | ★ a | 採用: ★（オーナー承認 2026-12-13） |
+| D-56-15（新） | GitHub App の書ける範囲を GitHub 側でも絞るか | a. push ruleset の「Restrict file paths」（**使えない**: GitHub Team・Enterprise Cloud の private・internal リポジトリだけ、公式。public の個人リポジトリの本リポジトリでは作れない） / b. App を本リポジトリに入れて絞らず、毎日 App の commit のパスを検査して知らせる（事後の検出だけ、`apps/**`・`packages/**` を書けるリスクを受け入れる） / c. App の書き込み先をデータ用の別リポジトリにし、本リポジトリへは写しのワークフローが data のパスだけを写す（防止になる） / d. 同じリポジトリの別ブランチ＋develop の branch ruleset（今の書き手を bypass にできるか未確認） / ★ **時期で分ける: 段階 3〜5 は b（Publisher は develop に直接 commit）、段階 5 の後（GitHub の書き手が無くなってから）c**（§6.1。書き手 2 つの期間に写しを挟まない、§2.4） | ★ 時期で分ける（**承認の後に変更**。どの案でも App に `workflows` 権限は付けず、b の毎日の検査は保険として残す） | 承認時の ★「a（使えなければ b）」は a が使えないため b に落ちる。段階 3〜5 はその b のまま進める。c は新しい public リポジトリを作るので、**段階 6 の前にオーナーが確認**（確認されなければ b を続ける） |
+| D-56-16（新） | 段階 4・5 で GitHub に残る書き手（regen・collect・会議など）の更新を R2 にどう入れるか | ★ a. GitHub の release の最後に Publisher の取り込みを呼び、10 分ごとの確認で取りこぼしを拾う（取り込む差分・同じテーマの衝突・`data/state` の規則は §2.4） / b. GitHub の書き手もすべて Publisher に公開を頼むよう書き換える | ★ a | 採用: ★（オーナー承認 2026-12-13） |
 
-オーナーは 2026-12-13 に「Cloudflare に移動で」と答え、移行と ★ のすべてを承認した。ただし同じ日に D-56-8 は「しない」（S2 に相談しない）に変えた（D-56-15 は上のとおり ★ を事実の訂正で変えたので再確認）。D-56-12 ★a の App は、D-56-15 ★c の App とは別の App（issues:write だけ）にする（§5.4）。D-55-1（案 C の全面の書き直し）は「進めない」のまま: 本計画は D1・Astro・Workers AI への書き直しを含まない。
+オーナーは 2026-12-13 に「Cloudflare に移動で」と答え、移行と ★ のすべてを承認した。ただし同じ日に D-56-8 は「しない」（S2 に相談しない）に変えた。D-56-15 は事実の訂正（a が使えない）の後、時期で分ける形にした: 段階 3〜5 は承認時の ★ の落ちる先の b、段階 5 の後に c（新しい public リポジトリを作るので段階 6 の前にオーナーが確認）。D-56-12 ★a の App は、Publisher の App とは別の App（issues:write だけ）にする（§5.4）。D-55-1（案 C の全面の書き直し）は「進めない」のまま: 本計画は D1・Astro・Workers AI への書き直しを含まない。
 
 ---
 
@@ -496,7 +528,7 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 | `tests.yml`・`e2e.yml`・`lighthouse.yml` | 残す（PR の CI） | — |
 | `prod-e2e.yml` | 残す（`schedule:` を外し、Worker の Cron が dispatch） | — |
 | `legacy-redirects.yml` | 残す（GitHub Pages の転送サイト、手動だけ） | — |
-| `data-mirror.yml`（新規、段階 3） | 残す（データ用リポジトリの commit で変わった `data/published/**`・`data/state/**` のファイルだけを compare-and-swap で develop に写し、`data-audit.yml`・要るときの `pages.yml` を dispatch する、D-56-15 ★c・§2.2・§2.4） | — |
+| `data-mirror.yml`（新規、**段階 6** で D-56-15 を c に移すとき） | 残す（データ用リポジトリの commit で変わった `data/published/**`・`data/state/**` のファイルだけを develop の先端の上に写し、`data-audit.yml`・要るときの `pages.yml` を dispatch する。書き手は Publisher だけなので取り込みも compare-and-swap の繰り返しも要らない。D-56-15 c・§6.1） | — |
 
 外した後に GitHub の secret から消すものは §5.5 の表のとおり。`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` は `pages.yml` が使うので残す。
 
@@ -509,9 +541,10 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 - CLI にキャッシュだけで動かす切り替えがあるか（無ければ段階 2 で足す）。
 - コードの配備で known-good を記録すれば、コードのマージの後の最初の依頼も data-only になるか（§3.2 の「GitHub のまま最適化」の前提）。
 - GitHub の Git Data API による commit の所要時間（3〜10 s と見ている）と、tree に中身を直接入れたときの大きさの上限。
-- ~~public の個人リポジトリで push ruleset の「Restrict file paths」が使えるか~~ → **使えない**と確かめた（GitHub 公式、GitHub Team・Enterprise Cloud の private・internal だけ、§10）。D-56-15 は ★c（データ用の別リポジトリ）に変えた。
-- D-56-15 ★c の写しの遅れ（dispatch から develop の commit まで、数分と見ている）と、取り込み（§2.4）との往復で同じ版を作り直さないこと（段階 3 でテスト）。
-- 取り込みの「差分を R2 のいまの版に当てて集計のファイルを作り直す」と、写しの compare-and-swap の実装の重さ（重すぎれば「写しの遅れが 0 になるまで取り込みを待つ」に落とす、§2.4）。
+- ~~public の個人リポジトリで push ruleset の「Restrict file paths」が使えるか~~ → **使えない**と確かめた（GitHub 公式、GitHub Team・Enterprise Cloud の private・internal だけ、§10）。D-56-15 は時期で分けた（段階 3〜5 は b、段階 5 の後は c）。
+- 段階 3〜5（D-56-15 b）で App の push が起こすワークフロー（`pages.yml`・`tests`・`data-audit`。App のトークンの push は `GITHUB_TOKEN` と違って run を作る）の数と、data だけの commit での paths の調整。
+- 取り込み（§2.4）の実装の重さと、集計のファイルを T の `data/config` と `as_of` の規則で作り直したバイトが、GitHub の書き手の作ったバイトと一致する割合（一致しないと Publisher の develop への commit が増える）。
+- D-56-15 c の写しの遅れ（dispatch から develop の commit まで、数分と見ている。段階 6 で測る）。
 - D-56-15 d を考え直す場合: branch ruleset の bypass に `github.token` の書き手（GitHub Actions）を入れられるか。
 - data だけの commit で GitHub のどのワークフローが走るか（paths の調整の範囲）。
 - 今の静的な JSON の応答が持つヘッダー（CORS を含む）の一覧（段階 3 で実測してテストにする）。
