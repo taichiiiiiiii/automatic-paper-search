@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — Cloudflare への移行計画（design 56、#718）
+
+- オーナー判断（2026-12-13: 速さ＝新しい分野を 5 分以内に公開、運用を Cloudflare の 1 か所に）を受けて、移行計画を `docs/design/56-cloudflare-migration-plan.md` に書いた（計画のみ。コード・本番・設定は変えていない）。前の調査は design 55（PR #692）。
+- 構成: 受付は今の Worker、段取りは Workflows、生成と検査は Containers で今の CLI をそのまま（埋め込みも今の q8 ONNX）、データとキャッシュは R2、送信の間隔は Durable Object の全体 pacer、定期実行は Cron Triggers。画面は今の Pages（URL そのまま）。GitHub にはコードと PR の CI が残る。
+- 公開の定義の推奨: 同じ品質ゲートを通った版を先に bot が git に commit し、その後で R2 の指し先を切り替える（commit-then-flip）。ロールバックは指し先を戻すだけ。
+- 速さ: Knowledge Distillation の初回の実測 690 s（run 48398184430）→ 見込み約 200〜305 s。arXiv の 15 s 間隔と S2 の 429 は Cloudflare でも直らない。段階 0〜6（計 約 25〜40 PR 日）、月額 約 $5〜7。決めることは D-56-1〜12。
+
 ### Fixed — 作り直しの再試行（regen-retry）を Worker の cron から毎日起動する（#711）
 
 - `regen-retry.yml` の GitHub `schedule:`（`17 9 * * *`）は開始が 6〜17 時間遅れ、1 日は実行されなかった。`schedule:` を外して `workflow_dispatch` だけにし、本番 Worker の既存の Cron Trigger（毎日 00:30 UTC）が曜日の条件なしで毎日 dispatch する（live のときだけ。失敗は見張りの問題 `dispatch:regen-retry`）。Cron Trigger は増やしていない（`wrangler.jsonc` 変更なし）。
