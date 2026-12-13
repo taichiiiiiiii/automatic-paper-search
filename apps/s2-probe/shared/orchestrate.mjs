@@ -101,16 +101,20 @@ export async function runSequence({
       log(`block ${i + 1}: arm ${arm} ABORTED: ${res.reason}`);
       break;
     }
-    blocks.push({ arm, summary: summarize(res.value.rows) });
-    log(`block ${i + 1}: arm ${arm} done`);
+    const truncated = res.value.truncated === true;
+    blocks.push({ arm, summary: summarize(res.value.rows), ...(truncated ? { truncated } : {}) });
+    log(`block ${i + 1}: arm ${arm} ${truncated ? "TRUNCATED (excluded from pairs)" : "done"}`);
     if (i + 1 < sequence.length) await sleep(gapMs);
   }
   const pairs = [];
   for (let i = 0; i + 1 < blocks.length; i += 2) {
-    if (blocks[i].summary && blocks[i + 1].summary) {
+    const ok = (b) => b.summary && !b.truncated;
+    if (ok(blocks[i]) && ok(blocks[i + 1])) {
       pairs.push({ g: blocks[i].summary, c: blocks[i + 1].summary });
     }
   }
-  const judgement = aborted ? { diffs: [], verdict: "aborted" } : judge(pairs);
+  const judgement = aborted
+    ? { diffs: [], verdict: "aborted" }
+    : judge(pairs, Math.floor(sequence.length / 2));
   return { blocks, pairs, aborted, judgement, table: formatTable(pairs) };
 }

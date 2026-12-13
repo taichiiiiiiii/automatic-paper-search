@@ -147,6 +147,19 @@ describe("orphaned G run: cancel before the id is known", () => {
     expect(res).toEqual({ ok: true, ids: [70] });
   });
 
+  it("dispatched, no id, nothing ever found -> UNCONFIRMED failure (exit 4), not a silent ok", async () => {
+    const g = fakeGh();
+    const { ops, logs } = mk(g);
+    ops.state.dispatched = true;
+    const res = await ops.cancelAllStage0();
+    expect(res.ok).toBe(false);
+    expect(ops.failures).toHaveLength(1);
+    expect(ops.failures[0]).toContain("dispatched run never observed");
+    expect(ops.failures[0]).toContain("gh run list -w stage0-s2-probe.yml");
+    expect(logs.join()).toContain("UNCONFIRMED");
+    expect(ops.state.dispatched).toBe(true);
+  });
+
   it("nothing dispatched -> cancelAll is a no-op (does not touch foreign runs)", async () => {
     const g = fakeGh([stage0(8, "in_progress")]);
     const { ops } = mk(g);

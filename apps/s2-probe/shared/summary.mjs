@@ -45,11 +45,12 @@ export function summarize(rows) {
 }
 
 /** design 55 §6 judgement: C lower than G by >= 20 points in all pairs. */
-export function judge(pairs) {
+export function judge(pairs, expectedPairs = 0) {
   const diffs = pairs.map((p) =>
     p.g.rate429 === null || p.c.rate429 === null ? null : p.g.rate429 - p.c.rate429,
   );
-  const complete = diffs.length > 0 && diffs.every((d) => d !== null);
+  const complete =
+    diffs.length > 0 && diffs.length >= expectedPairs && diffs.every((d) => d !== null);
   const cLowerAll = complete && diffs.every((d) => d >= 0.2);
   return {
     diffs,

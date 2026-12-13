@@ -313,3 +313,103 @@ describe("fail-closed preflight / verified stop", () => {
     expect(stops).toBe(1);
   });
 });
+
+describe("runCArm truncated blocks", () => {
+  const mkClock = () => {
+    let t = 0;
+    return {
+      now: () => t,
+      sleep: async (ms: number) => {
+        t += ms;
+      },
+    };
+  };
+  const probeWith =
+    (state: string, n: number, total = 4) =>
+    async (path: string) =>
+      path.startsWith("/start")
+        ? { status: 202, body: { total, intervalMs: 1250 } }
+        : { status: 200, body: { meta: { state }, rows: rows(n) } };
+  it("an unrequested 'stopped' (lease stop) is marked truncated", async () => {
+    const body = await runCArm({ probe: probeWith("stopped", 4), kind: "s2", ...mkClock() });
+    expect(body.truncated).toBe(true);
+  });
+  it("done with fewer finished rows than total is truncated; pending rows do not count", async () => {
+    const body = await runCArm({ probe: probeWith("done", 3), kind: "s2", ...mkClock() });
+    expect(body.truncated).toBe(true);
+    const pending = async (path: string) =>
+      path.startsWith("/start")
+        ? { status: 202, body: { total: 2, intervalMs: 1250 } }
+        : {
+            status: 200,
+            body: { meta: { state: "done" }, rows: [...rows(1), { index: 1, status: -1 }] },
+          };
+    expect((await runCArm({ probe: pending, kind: "s2", ...mkClock() })).truncated).toBe(true);
+  });
+  it("a complete done block is not truncated", async () => {
+    const body = await runCArm({ probe: probeWith("done", 4), kind: "s2", ...mkClock() });
+    expect(body.truncated).toBeUndefined();
+  });
+  it("runSequence excludes truncated blocks; all 3 pairs required else 'incomplete'", async () => {
+    let c = 0;
+    const out = await runSequence({
+      preflight: async () => [],
+      poll: async () => [],
+      abort: async () => {},
+      runG: async () => ({ rows: rows(2) }),
+      runC: async () => ({ rows: rows(2), ...(++c === 2 ? { truncated: true } : {}) }),
+      sleep: async () => {},
+      pollSleep: async () => new Promise(() => {}),
+    });
+    expect(out.blocks[3]).toMatchObject({ arm: "C", truncated: true });
+    expect(out.pairs).toHaveLength(2);
+    expect(out.judgement.verdict).toBe("incomplete");
+  });
+  it("all 3 complete pairs are judged", async () => {
+    const out = await runSequence({
+      preflight: async () => [],
+      poll: async () => [],
+      abort: async () => {},
+      runG: async () => ({ rows: rows(2) }),
+      runC: async () => ({ rows: rows(2) }),
+      sleep: async () => {},
+      pollSleep: async () => new Promise(() => {}),
+    });
+    expect(out.pairs).toHaveLength(3);
+    expect(out.judgement.verdict).not.toBe("incomplete");
+  });
+});
+
+describe("second SIGINT during cancel", () => {
+  it("prints 'cancel in progress' and ignores it until cancel finishes", async () => {
+    const proc = new EventEmitter() as EventEmitter & { exit: (c: number) => void };
+    const exits: number[] = [];
+    proc.exit = (c) => void exits.push(c);
+    const msgs: string[] = [];
+    const orig = console.error;
+    console.error = (m: string) => void msgs.push(String(m));
+    let release!: () => void;
+    let cleanups = 0;
+    const cleanup = () => {
+      cleanups++;
+      return new Promise<void>((r) => {
+        release = r;
+      });
+    };
+    try {
+      const p = withCleanup(async () => new Promise<void>(() => {}), cleanup, proc);
+      void p;
+      proc.emit("SIGINT");
+      proc.emit("SIGINT");
+      proc.emit("SIGTERM");
+      expect(cleanups).toBe(1);
+      expect(exits).toEqual([]);
+      expect(msgs.filter((m) => m === "cancel in progress, do not interrupt")).toHaveLength(2);
+      release();
+      await new Promise((r) => setTimeout(r, 5));
+      expect(exits).toEqual([130]);
+    } finally {
+      console.error = orig;
+    }
+  });
+});
