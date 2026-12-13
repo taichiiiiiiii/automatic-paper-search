@@ -11,10 +11,15 @@
  *     plus descendants reached through strong relations.
  * Strong relations (置換・後継・拡張・分析・対立) are listed first, then
  * the plain references (`baseline_only`, 参照（背景）).
+ * #715: a foundational reference-list cite (`isFoundationalCite`) is a third
+ * kind: listed after strong relations, before references, with its own
+ * hedged label; it is not traversed for indirect strong chains and does not
+ * count toward the path's 強い関係.
  *
  * Computed client-side from `lineage.json` — no schema change. Pure and
  * deterministic.
  */
+import { isFoundationalCite } from "./foundational";
 
 export interface NeighborNode {
   id: string;
@@ -28,6 +33,8 @@ export interface NeighborEdge {
   dst: string;
   relation: string;
   confidence: number;
+  /** #715: optional provenance for the foundational-cite hedge. */
+  provenance?: { classification?: { method?: string | null } | null } | null;
 }
 
 /** `baseline_only` is a background citation; every other relation is a
@@ -36,7 +43,21 @@ export function isStrongRelation(relation: string): boolean {
   return relation !== "baseline_only";
 }
 
-export type NeighborKind = "strong" | "strong-indirect" | "reference";
+/** #715: a strong relation for DISPLAY purposes: an UNAUDITED foundational
+ * reference-list cite is not a confirmed method development, so it does not
+ * count as strong (path cost, strongCount, indirect chains). An audited
+ * collection counts it like any extends (a human judged it correct). */
+function isStrongEdge(e: NeighborEdge, audited: boolean): boolean {
+  return isStrongRelation(e.relation) && !(isFoundationalCite(e) && !audited);
+}
+
+/** Sort strength: strong claims first, unaudited foundational cites next,
+ * references last. */
+function strengthOf(e: NeighborEdge, audited: boolean): number {
+  return isStrongEdge(e, audited) ? 2 : isFoundationalCite(e) && !audited ? 1 : 0;
+}
+
+export type NeighborKind = "strong" | "strong-indirect" | "foundational" | "reference";
 
 export interface NeighborItem<E extends NeighborEdge> {
   /** The other paper. */
@@ -80,6 +101,7 @@ export function priorDerivative<E extends NeighborEdge>(
   nodes: readonly NeighborNode[],
   edges: readonly E[],
   id: string,
+  audited = false,
   maxHops: number = MAX_STRONG_HOPS,
 ): PriorDerivative<E> {
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
@@ -96,7 +118,7 @@ export function priorDerivative<E extends NeighborEdge>(
   }
   // Deterministic edge order: strongest claim first.
   const byStrength = (a: E, b: E): number =>
-    Number(isStrongRelation(b.relation)) - Number(isStrongRelation(a.relation)) ||
+    strengthOf(b, audited) - strengthOf(a, audited) ||
     b.confidence - a.confidence ||
     cmpStr(a.src, b.src) ||
     cmpStr(a.dst, b.dst) ||
@@ -114,7 +136,7 @@ export function priorDerivative<E extends NeighborEdge>(
       const next: Array<{ at: string; chain: E[] }> = [];
       for (const f of frontier) {
         for (const e of [...(step.get(f.at) ?? [])].sort(byStrength)) {
-          if (!isStrongRelation(e.relation)) continue;
+          if (!isStrongEdge(e, audited)) continue;
           const o = other(e);
           if (seen.has(o)) continue;
           seen.add(o);
@@ -133,14 +155,22 @@ export function priorDerivative<E extends NeighborEdge>(
       }
       frontier = next;
     }
-    // Direct references not already listed.
+    // Direct foundational cites and references not already listed (#715: an
+    // UNAUDITED foundational cite is its own kind, between strong and
+    // reference; an audited one was traversed as strong above).
     for (const e of [...(step.get(id) ?? [])].sort(byStrength)) {
       const o = other(e);
       if (found.has(o) || o === id) continue;
-      found.set(o, { id: o, kind: "reference", hops: 1, edge: e, chain: [e] });
+      const kind: NeighborKind = isFoundationalCite(e) && !audited ? "foundational" : "reference";
+      found.set(o, { id: o, kind, hops: 1, edge: e, chain: [e] });
     }
 
-    const rank: Record<NeighborKind, number> = { strong: 0, "strong-indirect": 1, reference: 2 };
+    const rank: Record<NeighborKind, number> = {
+      strong: 0,
+      "strong-indirect": 1,
+      foundational: 2,
+      reference: 3,
+    };
     return [...found.values()].sort(
       (a, b) =>
         rank[a.kind] - rank[b.kind] ||
@@ -159,7 +189,10 @@ export function priorDerivative<E extends NeighborEdge>(
 
 // ---- Path between two papers (P1-5) --------------------------------------
 
-/** Cost of one hop: strong relations are preferred over references. */
+/** Cost of one hop: strong relations are preferred over references.
+ * #715: an UNAUDITED foundational reference-list cite costs like a reference
+ * (it is not a confirmed method development); an audited one costs like a
+ * strong relation. */
 export const PATH_COST_STRONG = 1;
 export const PATH_COST_REFERENCE = 2;
 
@@ -194,6 +227,7 @@ export function shortestLineagePath<E extends NeighborEdge>(
   edges: readonly E[],
   a: string,
   b: string,
+  audited = false,
 ): LineagePath<E> | null {
   const ids = new Set(nodes.map((n) => n.id));
   if (!ids.has(a) || !ids.has(b)) return null;
@@ -203,7 +237,7 @@ export function shortestLineagePath<E extends NeighborEdge>(
   const adj = new Map<string, Adj[]>();
   for (const e of edges) {
     if (e.src === e.dst || !ids.has(e.src) || !ids.has(e.dst)) continue;
-    const cost = isStrongRelation(e.relation) ? PATH_COST_STRONG : PATH_COST_REFERENCE;
+    const cost = isStrongEdge(e, audited) ? PATH_COST_STRONG : PATH_COST_REFERENCE;
     if (!adj.has(e.src)) adj.set(e.src, []);
     if (!adj.has(e.dst)) adj.set(e.dst, []);
     adj.get(e.src)?.push({ to: e.dst, edge: e, direction: "forward", cost });
@@ -268,6 +302,6 @@ export function shortestLineagePath<E extends NeighborEdge>(
     steps,
     nodeIds,
     cost: label.get(b)?.cost ?? 0,
-    strongCount: steps.filter((s) => isStrongRelation(s.edge.relation)).length,
+    strongCount: steps.filter((s) => isStrongEdge(s.edge, audited)).length,
   };
 }

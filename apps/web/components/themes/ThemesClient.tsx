@@ -22,6 +22,7 @@ import {
   fetchThemesManifest,
   themeFallbackReason,
 } from "../../lib/data-themes";
+import { countStrongRelations } from "../../lib/lineage/foundational";
 import {
   fetchThemeCodeLinks,
   fetchThemeNewPapers,
@@ -478,15 +479,10 @@ export function ThemesClient() {
           <div className="mt-2">
             <PublicationNotice
               tier={entry.publication_tier}
-              strongRelationCount={
-                artifact.edges.filter(
-                  (e) =>
-                    e.relation === "extends" ||
-                    e.relation === "supersedes" ||
-                    e.relation === "contrasts" ||
-                    e.relation === "successor",
-                ).length
-              }
+              strongRelationCount={countStrongRelations(
+                artifact.edges,
+                entry.publication_tier === "audited",
+              )}
             />
           </div>
         )}

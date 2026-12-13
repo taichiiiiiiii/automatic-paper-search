@@ -55,6 +55,11 @@ import {
   edgeStyle,
 } from "../../lib/lineage/edge-style";
 import { abstractExcerptSourceLabel, tidyExcerpt } from "../../lib/lineage/evidence";
+import {
+  edgeRelationLabelJa,
+  foundationalRationaleOverride,
+  isFoundationalCite,
+} from "../../lib/lineage/foundational";
 import { computeMainPath } from "../../lib/lineage/main-path";
 import { priorDerivative, shortestLineagePath } from "../../lib/lineage/paper-neighbors";
 import { isS2Influential, S2_INFLUENTIAL_LABEL_JA } from "../../lib/lineage/s2-signal";
@@ -142,6 +147,11 @@ const X_AXIS_OPTION: Record<XAxisMode, { label: string; title: string }> = {
       "左端の色: 赤 = 置き換え・対立（破壊的）、緑 = 拡張・後継（漸進的）（監査済みでない系譜では、規則で推定した候補）",
   },
 };
+
+/** #715: appended to the novelty hint when the (unaudited) theme has
+ * foundational reference-list cites, which the novelty mode does not count. */
+export const NOVELTY_FOUNDATIONAL_NOTE_JA =
+  "。「基礎文献として引用」の線は、手法の発展かを確かめていないため数えません";
 
 /** Zoom steps for the family tree (1 = cards at their natural size). */
 const ZOOM_STEPS: readonly number[] = [0.35, 0.5, 0.65, 0.8, 1, 1.25];
@@ -293,6 +303,18 @@ export function LineageTree({
   const mainPathKeys = useMemo(() => new Set(mainPath.edges.map(edgeKey)), [mainPath]);
   // R2-79: the named citation functions present in this theme (legend only).
   const citationKinds = useMemo(() => citationLegendKinds(artifact.edges), [artifact.edges]);
+  // #715: the theme has UNAUDITED foundational reference-list cites (legend
+  // row only; an audited collection draws them as plain extends, no hedge).
+  const hasFoundational = useMemo(
+    () => !audited && artifact.edges.some(isFoundationalCite),
+    [artifact.edges, audited],
+  );
+  // #715: how many extends edges are foundational reference-list cites (the
+  // extends filter chip's sub-count; only shown when unaudited).
+  const foundationalExtendsCount = useMemo(
+    () => artifact.edges.filter((e) => e.relation === "extends" && isFoundationalCite(e)).length,
+    [artifact.edges],
+  );
   const mainPathNodeIds = useMemo(() => new Set(mainPath.nodeIds), [mainPath]);
   const showMainPath = mainPathMode !== "off" && mainPathKeys.size > 0;
 
@@ -316,15 +338,17 @@ export function LineageTree({
   );
   const neighbors = useMemo(
     () =>
-      selectedPaperId ? priorDerivative(artifact.nodes, artifact.edges, selectedPaperId) : null,
-    [artifact.nodes, artifact.edges, selectedPaperId],
+      selectedPaperId
+        ? priorDerivative(artifact.nodes, artifact.edges, selectedPaperId, audited)
+        : null,
+    [artifact.nodes, artifact.edges, selectedPaperId, audited],
   );
   const lineagePath = useMemo(
     () =>
       selectedPaperId && pathToId && selectedPaperId !== pathToId
-        ? shortestLineagePath(artifact.nodes, artifact.edges, selectedPaperId, pathToId)
+        ? shortestLineagePath(artifact.nodes, artifact.edges, selectedPaperId, pathToId, audited)
         : null,
-    [artifact.nodes, artifact.edges, selectedPaperId, pathToId],
+    [artifact.nodes, artifact.edges, selectedPaperId, pathToId, audited],
   );
   const pathKeys = useMemo(
     () => new Set(lineagePath ? lineagePath.steps.map((st) => edgeKey(st.edge)) : []),
@@ -725,13 +749,20 @@ export function LineageTree({
   // otherwise the layout would reserve an empty row for any year that
   // contained only orphans (docs/assets/theme.js's render() comment).
   const { positioned, yearLabels, totalW, totalH, perLine, nodeH } = useMemo(
-    () => layoutChronological(nodesForLayout, artifact.edges, mode, { maxPerLine, nodeH: cardH }),
-    [nodesForLayout, artifact.edges, mode, maxPerLine, cardH],
+    // #715: `audited` decides whether foundational reference-list cites
+    // count as incremental in the novelty sort / colour.
+    () =>
+      layoutChronological(nodesForLayout, artifact.edges, mode, {
+        maxPerLine,
+        nodeH: cardH,
+        audited,
+      }),
+    [nodesForLayout, artifact.edges, mode, maxPerLine, cardH, audited],
   );
   const hasWrappedYears = yearLabels.some((yl) => yl.lines > 1);
   const modeData = useMemo(
-    () => computeModeData(nodesForLayout, artifact.edges, mode),
-    [nodesForLayout, artifact.edges, mode],
+    () => computeModeData(nodesForLayout, artifact.edges, mode, audited),
+    [nodesForLayout, artifact.edges, mode, audited],
   );
   const positionById = useMemo(() => {
     const map = new Map<string, { x: number; y: number }>();
@@ -1376,6 +1407,10 @@ export function LineageTree({
       {view === "tree" && (
         <p id="theme-xaxis-hint" className="mt-1 text-xs text-ink-subtle">
           並べ方: {X_AXIS_OPTION[mode].title}
+          {/* #715: novelty colour/sort skips unaudited foundational cites. */}
+          {mode === "novelty" && hasFoundational && (
+            <span data-novelty-foundational-note>{NOVELTY_FOUNDATIONAL_NOTE_JA}</span>
+          )}
         </p>
       )}
 
@@ -1477,15 +1512,30 @@ export function LineageTree({
           {ALL_RELATIONS.map((r) => {
             const on = visibleRelations.has(r);
             const count = artifact.edges.filter((e) => e.relation === r).length;
+            // #715: the extends chip carries a sub-count of foundational
+            // reference-list cites when the collection is UNAUDITED (they are
+            // shown hedged, not as confirmed 拡張). Audited collections keep
+            // the plain chip. The sub-count is small text + a title so the
+            // chip still wraps on a 375 px screen.
+            const subCount = r === "extends" && !audited ? foundationalExtendsCount : 0;
+            const subLabel = subCount > 0 ? `うち基礎文献として引用 ${subCount}` : "";
             return (
               <button
                 key={r}
                 type="button"
                 aria-pressed={on}
                 onClick={() => toggleRelation(r)}
+                title={
+                  subLabel ? `${relationLabelJa(r, audited)} ${count}（${subLabel}）` : undefined
+                }
                 className={`${btnBase} ${on ? "border-accent text-accent-strong" : btnOff}`}
               >
                 {relationLabelJa(r, audited)} <span className="ml-1 text-ink-subtle">{count}</span>
+                {subLabel && (
+                  <span className="ml-1 text-[0.65rem] font-normal text-ink-subtle">
+                    （{subLabel}）
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1817,6 +1867,17 @@ export function LineageTree({
                   const citationShown = citationFunctionDisplay(e.citation);
                   const look = citationLook(e.relation, citationShown);
                   const citationLabel = citationShown?.label ?? null;
+                  // #715: an UNAUDITED foundational reference-list cite →
+                  // hedged line + plain reference-list rationale. An audited
+                  // collection draws it as a plain extends (human-judged).
+                  const foundational = isFoundationalCite(e) && !audited;
+                  const rationaleShown =
+                    foundationalRationaleOverride(
+                      e,
+                      audited,
+                      String(nodeById.get(e.dst)?.title ?? e.dst),
+                      String(nodeById.get(e.src)?.title ?? e.src),
+                    ) ?? e.rationale;
                   const strokeClass =
                     look?.strokeClass ?? RELATION_STROKE_CLASS[e.relation] ?? DEFAULT_STROKE_CLASS;
                   const onMain = showMainPath && mainPathKeys.has(key);
@@ -1827,6 +1888,7 @@ export function LineageTree({
                   const { width: strokeWidth, opacity: strokeOpacity } = edgeStyle({
                     relation: e.relation,
                     citationTier: citationShown?.tier ?? "hide",
+                    foundational,
                     confidence: e.confidence,
                     influential,
                     selected: selectedEdgeKey === key,
@@ -1844,6 +1906,7 @@ export function LineageTree({
                       data-main-path={onMain ? "1" : undefined}
                       data-s2-influential={influential ? "1" : undefined}
                       data-citation-look={look ? look.kind : undefined}
+                      data-foundational-cite={foundational ? "1" : undefined}
                       data-not-downward={notDownward ? "1" : undefined}
                       data-lineage-path={onPath ? "1" : undefined}
                       onPointerEnter={(ev) => {
@@ -1867,8 +1930,8 @@ export function LineageTree({
                         className={strokeClass}
                         strokeWidth={strokeWidth}
                         strokeOpacity={strokeOpacity}
-                        strokeDasharray={edgeDash(look, notDownward)}
-                        strokeLinecap="round"
+                        strokeDasharray={edgeDash(look, notDownward, foundational)}
+                        strokeLinecap={foundational ? "butt" : "round"}
                       />
                       {/* biome-ignore lint/a11y/useSemanticElements: an SVG <line> hit area cannot be an HTML <button>; role="button" + tabIndex + Enter/Space handling give it button semantics inside the graph. */}
                       <line
@@ -1889,7 +1952,7 @@ export function LineageTree({
                         }
                         role="button"
                         aria-pressed={selectedEdgeKey === key}
-                        aria-label={`${onMain ? "本流・" : ""}${relationLabelJa(e.relation, audited)}: ${e.rationale}${influential ? `（${S2_INFLUENTIAL_LABEL_JA}）` : ""}${citationLabel ? `（引用の働き: ${citationLabel}）` : ""}（Enter で根拠を表示）`}
+                        aria-label={`${onMain ? "本流・" : ""}${edgeRelationLabelJa(e, audited)}: ${rationaleShown}${influential ? `（${S2_INFLUENTIAL_LABEL_JA}）` : ""}${citationLabel ? `（引用の働き: ${citationLabel}）` : ""}（Enter で根拠を表示）`}
                         onClick={(ev) => selectEdge(key, ev.currentTarget)}
                         onKeyDown={(ev) => {
                           if (ev.key === "Enter" || ev.key === " ") {
@@ -2160,9 +2223,16 @@ export function LineageTree({
                         className={`${styles.tooltipPanel} ${styles.tooltipVisible} rounded-md border border-rule bg-surface-elevated p-2 text-xs`}
                       >
                         <div className="font-medium text-ink">
-                          {relationLabelJa(e.relation, audited)}
+                          {edgeRelationLabelJa(e, audited)}
                         </div>
-                        <div className="mt-1 line-clamp-3 text-ink-muted">{e.rationale}</div>
+                        <div className="mt-1 line-clamp-3 text-ink-muted">
+                          {foundationalRationaleOverride(
+                            e,
+                            audited,
+                            String(nodeById.get(e.dst)?.title ?? e.dst),
+                            String(nodeById.get(e.src)?.title ?? e.src),
+                          ) ?? e.rationale}
+                        </div>
                         {isS2Influential(e) && (
                           <div className="mt-1 text-ink-subtle">{S2_INFLUENTIAL_LABEL_JA}</div>
                         )}
@@ -2229,6 +2299,7 @@ export function LineageTree({
         hasCodeLinks={Boolean(codeLinks && Object.keys(codeLinks).length > 0)}
         hasAdjacent={artifact.nodes.some((n) => n.field_note === "adjacent")}
         citationKinds={citationKinds}
+        hasFoundational={hasFoundational}
       />
 
       {selectedEdge && (

@@ -82,7 +82,10 @@ describe("priorDerivative", () => {
       "d>f",
     ]);
     // maxHops bounds the strong closure.
-    expect(priorDerivative(NODES, EDGES, "a", 1).derivative.map((i) => i.id)).toEqual(["b", "c"]);
+    expect(priorDerivative(NODES, EDGES, "a", false, 1).derivative.map((i) => i.id)).toEqual([
+      "b",
+      "c",
+    ]);
   });
 
   it("is independent of edge order and empty for unknown or isolated papers", () => {
