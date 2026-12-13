@@ -12,6 +12,17 @@ export function median(values) {
   return xs.length % 2 === 1 ? xs[mid] : (xs[mid - 1] + xs[mid]) / 2;
 }
 
+/** Achieved start-to-start gaps between consecutive requests. */
+function spacings(sorted) {
+  const out = [];
+  for (let i = 1; i < sorted.length; i++) {
+    const a = sorted[i - 1].startedAt;
+    const b = sorted[i].startedAt;
+    if (typeof a === "number" && typeof b === "number") out.push(b - a);
+  }
+  return out;
+}
+
 /**
  * @param {Row[]} rows in send order. status 0 = network error / timeout.
  */
@@ -28,6 +39,7 @@ export function summarize(rows) {
     rate429: n === 0 ? null : n429 / n,
     firstRequest429: pos === -1 ? null : pos + 1,
     medianLatencyMs: median(sorted.map((r) => r.durationMs)),
+    medianSpacingMs: median(spacings(sorted)),
     statusCounts,
   };
 }
@@ -51,14 +63,14 @@ export function judge(pairs) {
 
 export function formatTable(pairs) {
   const pct = (x) => (x === null ? "-" : `${(x * 100).toFixed(1)}%`);
-  const lines = ["pair | arm | n | 429 rate | first 429 at | median ms | statuses"];
+  const lines = ["pair | arm | n | 429 rate | first 429 at | median ms | spacing ms | statuses"];
   pairs.forEach((p, i) => {
     for (const [arm, s] of [
       ["G", p.g],
       ["C", p.c],
     ]) {
       lines.push(
-        `${i + 1} | ${arm} | ${s.n} | ${pct(s.rate429)} | ${s.firstRequest429 ?? "-"} | ${s.medianLatencyMs ?? "-"} | ${JSON.stringify(s.statusCounts)}`,
+        `${i + 1} | ${arm} | ${s.n} | ${pct(s.rate429)} | ${s.firstRequest429 ?? "-"} | ${s.medianLatencyMs ?? "-"} | ${s.medianSpacingMs ?? "-"} | ${JSON.stringify(s.statusCounts)}`,
       );
     }
   });

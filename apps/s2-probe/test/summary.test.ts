@@ -21,6 +21,18 @@ describe("summarize", () => {
     expect(summarize([]).rate429).toBeNull();
     expect(summarize([...rows([200, 429])].reverse()).firstRequest429).toBe(2);
   });
+  it("achieved median start-to-start spacing per block", () => {
+    const starts = [0, 1250, 2600, 3850, 5100];
+    const s = summarize(
+      starts.map((startedAt, index) => ({ index, status: 200, durationMs: 9, startedAt })),
+    );
+    expect(s.medianSpacingMs).toBe(1250);
+    expect(summarize(rows([200])).medianSpacingMs).toBeNull();
+    expect(summarize(rows([200, 200])).medianSpacingMs).toBeNull(); // no startedAt
+    const t = formatTable([{ g: s, c: s }]);
+    expect(t).toContain("spacing ms");
+    expect(t).toContain("1250");
+  });
   it("median handles even counts and ignores nulls", () => {
     expect(median([10, 20, 30, 40])).toBe(25);
     expect(median([null as unknown as number, 5])).toBe(5);
@@ -68,6 +80,10 @@ describe("runSequence", () => {
     };
     const gaps: number[] = [];
     const out = await runSequence({
+      preflight: async () => [],
+      poll: async () => [],
+      abort: async () => {},
+      pollSleep: () => new Promise<void>(() => {}),
       runG: block("G"),
       runC: block("C"),
       sleep: async (ms) => {

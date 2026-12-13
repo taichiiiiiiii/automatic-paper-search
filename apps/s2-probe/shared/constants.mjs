@@ -1,5 +1,6 @@
 // Shared by the Worker (arm C) and the GitHub arm (arm G) so both send the
-// byte-identical request. Throwaway: design 56 stage 0 (#724).
+// same request shape (url, method, User-Agent, accept, x-api-key); the sending
+// host, TLS/HTTP stack and any extra headers added by the runtime may differ. Throwaway: design 56 stage 0 (#724).
 import targets from "./targets.json" with { type: "json" };
 
 /** Same string as apps/pipeline/src/collect/runtime/fetch.ts DEFAULT_USER_AGENT. */
@@ -39,8 +40,9 @@ export function openalexUrl(arxivId) {
  */
 export function buildPlan(kind, keys = {}) {
   const common = { "User-Agent": USER_AGENT };
+  const json = { ...common, accept: "application/json" };
   if (kind === "s2") {
-    const headers = { ...common, ...(keys.s2ApiKey ? { "x-api-key": keys.s2ApiKey } : {}) };
+    const headers = { ...json, ...(keys.s2ApiKey ? { "x-api-key": keys.s2ApiKey } : {}) };
     return {
       kind,
       intervalMs: S2_INTERVAL_MS,

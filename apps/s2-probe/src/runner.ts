@@ -34,6 +34,8 @@ export interface ProbeMeta {
   nextDueAt: number;
   startedAt: number | null;
   finishedAt: number | null;
+  /** Identifies the run; a stale alarm handler must not touch a newer run. */
+  runId: string;
 }
 
 export interface ProbeStore {
@@ -58,22 +60,23 @@ export interface RunnerDeps {
   store: ProbeStore;
   now: () => number;
   /** Schedule (replace) the single alarm. */
-  setAlarm: (at: number) => void;
-  deleteAlarm: () => void;
+  setAlarm: (at: number) => Promise<void> | void;
+  deleteAlarm: () => Promise<void> | void;
+  newRunId?: () => string;
   fetchImpl: (url: string, init: RequestInit) => Promise<Response>;
   keys: ProbeKeys;
 }
 
 export type StartResult =
   | { ok: true; total: number; intervalMs: number }
-  | { ok: false; status: 400 | 409; error: string };
+  | { ok: false; status: 400 | 409 | 500; error: string };
 
 const REQUEST_TIMEOUT_MS = 20_000;
 
 export class ProbeRunner {
   constructor(private readonly d: RunnerDeps) {}
 
-  start(kind: string, arm: string): StartResult {
+  async start(kind: string, arm: string): Promise<StartResult> {
     if (kind !== "s2" && kind !== "arxiv" && kind !== "openalex") {
       return { ok: false, status: 400, error: "kind must be s2, arxiv or openalex" };
     }
@@ -88,6 +91,17 @@ export class ProbeRunner {
     }
     const plan = buildPlan(kind, this.d.keys);
     const now = this.d.now();
+    // A request from a stopped run may still be in flight; do not start a new
+    // run on top of it. A pending row older than the request timeout is a
+    // crash leftover and is ignored.
+    if (
+      this.d.store
+        .rows()
+        .some((r) => r.status === -1 && now - r.startedAt <= REQUEST_TIMEOUT_MS + 5_000)
+    ) {
+      return { ok: false, status: 409, error: "a request of the previous run is still in flight" };
+    }
+    const runId = this.d.newRunId?.() ?? `${now}-${Math.random().toString(36).slice(2, 10)}`;
     this.d.store.reset();
     this.d.store.setMeta({
       state: "running",
@@ -99,17 +113,24 @@ export class ProbeRunner {
       nextDueAt: now,
       startedAt: now,
       finishedAt: null,
+      runId,
     });
-    this.d.setAlarm(now);
+    try {
+      await this.d.setAlarm(now);
+    } catch {
+      // Fail closed: a "running" state without an alarm would never progress.
+      this.d.store.setMeta({ state: "stopped", finishedAt: this.d.now() });
+      return { ok: false, status: 500, error: "could not schedule the alarm" };
+    }
     return { ok: true, total: plan.requests.length, intervalMs: plan.intervalMs };
   }
 
-  stop(): ProbeMeta {
+  async stop(): Promise<ProbeMeta> {
     const meta = this.d.store.getMeta();
     if (meta.state === "running") {
       this.d.store.setMeta({ state: "stopped", finishedAt: this.d.now() });
     }
-    this.d.deleteAlarm();
+    await this.d.deleteAlarm();
     return this.d.store.getMeta();
   }
 
@@ -129,7 +150,7 @@ export class ProbeRunner {
     const now = this.d.now();
     if (now < meta.nextDueAt) {
       // Alarm fired early: wait, do not send.
-      this.d.setAlarm(meta.nextDueAt);
+      await this.d.setAlarm(meta.nextDueAt);
       return;
     }
     if (meta.nextIndex >= meta.total) {
@@ -166,15 +187,17 @@ export class ProbeRunner {
       error = e instanceof Error ? e.name : "error";
     }
     const finished = this.d.now();
+    // The run may have been stopped and replaced while the request was in flight.
+    if (store.getMeta().runId !== meta.runId) return;
     store.finishRow(index, { status, durationMs: finished - now, headers, error });
 
-    if (isLast) {
+    if (isLast && store.getMeta().state === "running") {
       store.setMeta({ state: "done", finishedAt: finished });
       return;
     }
     // Start-to-start spacing: never earlier than now + 0 if the request overran.
     if (store.getMeta().state === "running") {
-      this.d.setAlarm(Math.max(now + meta.intervalMs, finished));
+      await this.d.setAlarm(Math.max(now + meta.intervalMs, finished));
     }
   }
 }

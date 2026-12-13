@@ -58,6 +58,7 @@ const DEFAULT_META: ProbeMeta = {
   nextDueAt: 0,
   startedAt: null,
   finishedAt: null,
+  runId: "",
 };
 
 class SqlStore implements ProbeStore {
@@ -133,12 +134,8 @@ export class ProbeDO implements DurableObject {
     this.runner = new ProbeRunner({
       store: this.store,
       now: () => Date.now(),
-      setAlarm: (at) => {
-        void state.storage.setAlarm(at);
-      },
-      deleteAlarm: () => {
-        void state.storage.deleteAlarm();
-      },
+      setAlarm: (at) => state.storage.setAlarm(at),
+      deleteAlarm: () => state.storage.deleteAlarm(),
       fetchImpl: (u, init) => fetch(u, init),
       keys: { s2ApiKey: env.S2_API_KEY, openalexApiKey: env.OPENALEX_API_KEY },
     });
@@ -147,14 +144,14 @@ export class ProbeDO implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/start") {
-      const res = this.runner.start(
+      const res = await this.runner.start(
         url.searchParams.get("kind") ?? "",
         url.searchParams.get("arm") ?? "C",
       );
       return res.ok ? json(res, 202) : json({ error: res.error }, res.status);
     }
     if (request.method === "POST" && url.pathname === "/stop") {
-      return json(this.runner.stop());
+      return json(await this.runner.stop());
     }
     if (request.method === "GET" && url.pathname === "/results") {
       const rows = this.store.rows();

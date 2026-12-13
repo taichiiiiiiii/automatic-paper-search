@@ -20,6 +20,7 @@ class MemStore implements ProbeStore {
     nextDueAt: 0,
     startedAt: null,
     finishedAt: null,
+    runId: "",
   };
   data: ProbeRow[] = [];
   getMeta() {
@@ -50,7 +51,17 @@ interface Sent {
   at: number;
 }
 
-function harness(opts: { statuses?: (i: number) => number; keys?: object; throwAt?: number } = {}) {
+function harness(
+  opts: {
+    statuses?: (i: number) => number;
+    keys?: object;
+    throwAt?: number;
+    alarmFails?: boolean;
+    hold?: boolean;
+  } = {},
+) {
+  let runSeq = 0;
+  const held: Array<() => void> = [];
   let t = 1_000_000;
   const store = new MemStore();
   const sent: Sent[] = [];
@@ -58,16 +69,19 @@ function harness(opts: { statuses?: (i: number) => number; keys?: object; throwA
   const runner = new ProbeRunner({
     store,
     now: () => t,
-    setAlarm: (at) => {
+    setAlarm: async (at) => {
+      if (opts.alarmFails) throw new Error("alarm down");
       alarmAt = at;
     },
-    deleteAlarm: () => {
+    deleteAlarm: async () => {
       alarmAt = null;
     },
+    newRunId: () => `run-${++runSeq}`,
     fetchImpl: async (url, init) => {
       const i = sent.length;
       sent.push({ url, headers: init.headers as Record<string, string>, at: t });
       if (opts.throwAt === i) throw new Error("boom");
+      if (opts.hold) await new Promise<void>((r) => held.push(r));
       t += 40; // request latency
       return new Response("body", {
         status: opts.statuses ? opts.statuses(i) : 200,
@@ -90,13 +104,21 @@ function harness(opts: { statuses?: (i: number) => number; keys?: object; throwA
       await runner.alarm();
     }
   };
-  return { runner, store, sent, drain, getAlarm: () => alarmAt, setT: (v: number) => (t = v) };
+  return {
+    held,
+    runner,
+    store,
+    sent,
+    drain,
+    getAlarm: () => alarmAt,
+    setT: (v: number) => (t = v),
+  };
 }
 
 describe("ProbeRunner scheduling", () => {
   it("sends 96 S2 requests, one per alarm, >= 1.25 s start-to-start, then stops", async () => {
     const h = harness();
-    const r = h.runner.start("s2", "C");
+    const r = await h.runner.start("s2", "C");
     expect(r).toEqual({ ok: true, total: 96, intervalMs: 1250 });
     await h.drain();
     expect(S2_REQUEST_COUNT).toBe(96);
@@ -113,7 +135,7 @@ describe("ProbeRunner scheduling", () => {
 
   it("does not retry: 429 and network errors are recorded and the run moves on", async () => {
     const h = harness({ statuses: (i) => (i % 2 === 0 ? 429 : 200), throwAt: 3 });
-    h.runner.start("s2", "C");
+    await h.runner.start("s2", "C");
     await h.drain();
     expect(h.sent).toHaveLength(96); // exactly one send per index
     expect(new Set(h.sent.map((s) => s.url)).size).toBe(96);
@@ -130,7 +152,7 @@ describe("ProbeRunner scheduling", () => {
 
   it("an alarm that fires early sends nothing and re-arms for the due time", async () => {
     const h = harness();
-    h.runner.start("s2", "C");
+    await h.runner.start("s2", "C");
     await h.runner.alarm(); // first request
     expect(h.sent).toHaveLength(1);
     const due = h.store.getMeta().nextDueAt;
@@ -142,7 +164,7 @@ describe("ProbeRunner scheduling", () => {
 
   it("at-most-once: a re-delivered alarm after a crash does not resend the same index", async () => {
     const h = harness();
-    h.runner.start("s2", "C");
+    await h.runner.start("s2", "C");
     await h.runner.alarm();
     const first = h.sent[0]!.url;
     // simulate platform re-delivery right away (clock not advanced): not due yet
@@ -155,20 +177,20 @@ describe("ProbeRunner scheduling", () => {
 
   it("refuses to start while a run is active (no overlap), also across kinds", async () => {
     const h = harness();
-    expect(h.runner.start("s2", "C").ok).toBe(true);
-    const second = h.runner.start("openalex", "C");
+    expect((await h.runner.start("s2", "C")).ok).toBe(true);
+    const second = await h.runner.start("openalex", "C");
     expect(second).toEqual({ ok: false, status: 409, error: expect.stringContaining("overlap") });
     await h.runner.alarm();
-    expect(h.runner.start("s2", "C")).toMatchObject({ ok: false, status: 409 });
+    expect(await h.runner.start("s2", "C")).toMatchObject({ ok: false, status: 409 });
     await h.drain();
-    expect(h.runner.start("openalex", "C").ok).toBe(true); // fine once done
+    expect((await h.runner.start("openalex", "C")).ok).toBe(true); // fine once done
   });
 
   it("stop cancels the alarm and further alarms send nothing", async () => {
     const h = harness();
-    h.runner.start("s2", "C");
+    await h.runner.start("s2", "C");
     await h.runner.alarm();
-    h.runner.stop();
+    await h.runner.stop();
     expect(h.getAlarm()).toBeNull();
     h.setT(h.store.getMeta().nextDueAt + 10);
     await h.runner.alarm();
@@ -176,23 +198,58 @@ describe("ProbeRunner scheduling", () => {
     expect(h.store.getMeta().state).toBe("stopped");
   });
 
-  it("validates kind/arm and requires the S2 key only for s2", () => {
+  it("validates kind/arm and requires the S2 key only for s2", async () => {
     const h = harness({ keys: { s2ApiKey: undefined } });
-    expect(h.runner.start("nope", "C")).toMatchObject({ ok: false, status: 400 });
-    expect(h.runner.start("s2", "C!")).toMatchObject({ ok: false, status: 400 });
-    expect(h.runner.start("s2", "C")).toMatchObject({ ok: false, status: 400 });
-    expect(h.runner.start("arxiv", "C").ok).toBe(true);
+    expect(await h.runner.start("nope", "C")).toMatchObject({ ok: false, status: 400 });
+    expect(await h.runner.start("s2", "C!")).toMatchObject({ ok: false, status: 400 });
+    expect(await h.runner.start("s2", "C")).toMatchObject({ ok: false, status: 400 });
+    expect((await h.runner.start("arxiv", "C")).ok).toBe(true);
+  });
+});
+
+describe("alarm hygiene", () => {
+  it("start fails closed (500, state stopped) when the alarm cannot be scheduled", async () => {
+    const h = harness({ alarmFails: true });
+    expect(await h.runner.start("s2", "C")).toMatchObject({ ok: false, status: 500 });
+    expect(h.store.getMeta().state).toBe("stopped");
+    expect(h.sent).toHaveLength(0);
+  });
+  it("refuses to start while a fresh pending row exists (in-flight request after stop)", async () => {
+    const h = harness({ hold: true });
+    await h.runner.start("s2", "C");
+    const inflight = h.runner.alarm(); // blocks inside fetch
+    await Promise.resolve();
+    await h.runner.stop();
+    expect(await h.runner.start("s2", "C")).toMatchObject({ ok: false, status: 409 });
+    for (const r of h.held) r();
+    await inflight;
+    expect((await h.runner.start("s2", "C")).ok).toBe(true);
+  });
+  it("a stale handler (old runId) cannot touch the new run", async () => {
+    const h = harness({ hold: true });
+    await h.runner.start("s2", "C");
+    const stale = h.runner.alarm();
+    await Promise.resolve();
+    await h.runner.stop();
+    h.setT(2_000_000); // pending row is now old enough to be ignored by start()
+    expect((await h.runner.start("s2", "C")).ok).toBe(true);
+    const meta = h.store.getMeta();
+    for (const r of h.held) r();
+    await stale;
+    expect(h.store.getMeta()).toEqual(meta);
+    expect(h.store.rows()).toHaveLength(0);
   });
 });
 
 describe("request plans", () => {
   it("s2: x-api-key + pipeline User-Agent, references endpoint, key never in the url", async () => {
     const h = harness();
-    h.runner.start("s2", "C");
+    await h.runner.start("s2", "C");
     await h.runner.alarm();
     const s = h.sent[0]!;
     expect(s.headers["x-api-key"]).toBe("test-key-not-real");
     expect(s.headers["User-Agent"]).toBe(USER_AGENT);
+    expect(s.headers.accept).toBe("application/json");
     expect(s.url).toMatch(
       /^https:\/\/api\.semanticscholar\.org\/graph\/v1\/paper\/arXiv:\d{4}\.\d{4,5}\/references\?fields=contexts,intents,isInfluential,externalIds,title,year&limit=100$/,
     );
@@ -201,7 +258,7 @@ describe("request plans", () => {
 
   it("arxiv: 6 pages at >= 15 s, no api key header", async () => {
     const h = harness();
-    h.runner.start("arxiv", "C");
+    await h.runner.start("arxiv", "C");
     await h.drain();
     expect(ARXIV_REQUEST_COUNT).toBe(6);
     expect(h.sent).toHaveLength(6);
@@ -215,12 +272,12 @@ describe("request plans", () => {
 
   it("openalex: Bearer only when the optional key exists; keyless otherwise", async () => {
     const keyed = harness({ keys: { openalexApiKey: "oa-test" } });
-    keyed.runner.start("openalex", "C");
+    await keyed.runner.start("openalex", "C");
     await keyed.runner.alarm();
     expect(keyed.sent[0]!.headers.Authorization).toBe("Bearer oa-test");
     expect(keyed.sent[0]!.url).not.toContain("oa-test");
     const keyless = harness();
-    keyless.runner.start("openalex", "C");
+    await keyless.runner.start("openalex", "C");
     await keyless.drain();
     expect(keyless.sent).toHaveLength(OPENALEX_REQUEST_COUNT);
     expect(keyless.sent[0]!.headers.Authorization).toBeUndefined();
