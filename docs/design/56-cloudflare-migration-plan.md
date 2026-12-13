@@ -1,23 +1,33 @@
 # 56. Cloudflare への移行計画 — 速さと運用の一本化（#718）
 
-- 状態: **計画のみ**（コード・本番・Cloudflare/GitHub の設定は変えていない。dispatch・deploy もしていない）。決定はオーナー（§7）。
+- 状態: **計画のみ**（コード・本番・Cloudflare/GitHub の設定は変えていない。dispatch・deploy もしていない）。決定はオーナー（§7）。Opus のレビュー（PR #719、2026-12-13）の指摘 14 項目を反映した版。
 - 依頼: オーナー判断（2026-12-13）。Cloudflare に移る。目的は 2 つ。
   - **(a) 速さ**: 新しい分野の依頼から読者に見えるまで **5 分以内**（短いほどよい）。
   - **(b) 運用を 1 か所に**: 実行・定期実行・データ・公開を Cloudflare にまとめる。**コードと PR の CI は GitHub に残す**。
 - 前の調査: design 55（Cloudflare だけの構成に移るか、#691、PR #692。**develop には未マージ**のため本書からはリンクせず PR で参照）。55 は「全面の書き直し（案 C）は勧めない、上流（arXiv・S2）が律速、移すなら Containers で今の CLI をそのまま動かす」と結論した。本書はその結論を引き継ぎ、**書き直しではなく「置き場所の移動」**として全体の運用を移す計画にする。
 - 関連: #570（5 分公開）、#443（改善ループ）、design 50（インフラ）、51（規約）、54（5 分公開の実測、§3.10 は G1）、`docs/migration/safety-contracts.md`（PUB-*）、`docs/migration/p5-runbook.md`。
-- 数値の出典: run の jobs とログ（`gh run view` / jobs API）、design 54・55 の実測、Cloudflare の公式ドキュメント（§10、**取得 2026-12-13**）。確かめていない値には **（未確認）** を付けた。
+- 数値の出典: run の jobs とステップの時刻（`gh run view` / jobs API）、design 54・55 の実測、Cloudflare と GitHub の公式ドキュメント（§10、**取得 2026-12-13**）。確かめていない値には **（未確認）** を付けた。
 
 ---
 
 ## 0. 結論（先に）
 
-1. **構成**: 受付は今の Worker、段取りは **Workflows**、生成と検査は **Containers で今の Node の CLI をそのまま**（埋め込みも今の q8 ONNX のまま、数値はずれない）、データとキャッシュは **R2**、送信の間隔は **Durable Object 1 つの全体 pacer**、定期実行は **Cron Triggers / Workflow の schedules**。画面（HTML/JS）は今の Pages プロジェクトのまま（URL `paperpilot.pages.dev` を変えない）。GitHub に残すのはコード・PR の CI・ブラウザの検査だけ。
-2. **「公開」の定義（推奨）**: Container の中で今と同じ品質ゲート（publish guard・監査済み 4 テーマの不変・品質表・data-only の検査）を通った版を、**先に git へ bot が commit し、その後で R2 の「いまの版」の指し先を切り替えた瞬間**を公開とする（commit-then-flip）。git は今と同じく監査の記録のまま。ロールバックは指し先を前の版に戻すだけ（数秒）。
-3. **速さの見込み**: 新しい分野の初回は、今の実測 **690 s**（Knowledge Distillation、run 48398184430、G1 あり、依頼→公開）から、Cloudflare で **約 200〜305 s**（中央値で 5 分を切る見込み）。縮む主な理由は、GitHub のジョブの固定費と「コードが known-good から変わったときの全テスト（288 s）」が公開の前から消えること。
-4. **Cloudflare でも直らないもの**: arXiv HTML の 15 s 間隔（robots.txt の Crawl-delay、全マシン合算）と、S2 の鍵ごとの上限と S2 側の絞り（429）。G1（arXiv 枠 10 = 最大 150 s）が生成の下限になる。**S2 の 429 が嵐になる回（55 §2.1 では 136 s 止まった）は 5 分を超える**。p90 まで 5 分以内にするには S2 の上限引き上げ（オーナーの相談）か、G1 の枠をさらに下げる判断（§3.4）が要る。
-5. **段階**: 0（S2 の送信元の実験、無料）→ 1（全体 pacer、無料）→ 2（Workers Paid・R2、生成を影で動かしバイト一致を確かめる）→ 3（ゲートと公開の形式、二重化で一致を確かめる）→ 4（新しい分野を Cloudflare 経路に切り替え）→ 5（残りの定期の仕事を移す）→ 6（GitHub の運用ワークフローを外す）。**計 約 25〜40 PR 日**。各段は戻せる。**今の GitHub の経路は、監査済みテーマの `lineage.json` のバイト一致が示され、切り替え後 30 日安定するまで残す**。
-6. **費用**: 月 **約 $5〜7**（Workers Paid の $5 ＋込み枠を超えた分。Containers・R2・Workflows・DO は今の量なら込み枠でほぼ足りる）。上限（1 日 40 件の依頼）まで使い切っても **約 $25**。オーナーがすること: Workers Paid への切り替えとカード登録（R2 にも必要）、GitHub App の作成、秘密の登録（`wrangler secret put`、本人が入力）、S2 への相談。
+1. **構成**: 受付は今の Worker、段取りは **Workflows**、生成と検査は **Containers で今の Node の CLI をそのまま**（埋め込みも今の q8 ONNX のまま、数値はずれない）、データとキャッシュは **R2**、送信の間隔は **Durable Object 1 つの全体 pacer（予約制・優先レーンつき、§1.5）**、定期実行は **Cron Triggers / Workflow の schedules**。画面（HTML/JS）は今の Pages プロジェクトのまま（URL `paperpilot.pages.dev` を変えない）。**ビルド時にデータを読むページ（会議のページ・sitemap・JS なしのページ）は今どおり web build と Pages の配備が要る**ので、GitHub の `pages.yml` をコードとビルドの配備用に残す（§1.6、D-56-5 ★b）。
+2. **「公開」の定義（推奨）**: Container の中で今と同じ品質ゲートを通った版を、**先に git へ bot が commit し、その後で R2 の「いまの版」の指し先を切り替えた瞬間**を公開とする（commit-then-flip）。git は今と同じく監査の記録のまま。ロールバックは指し先を前の版に戻すだけで、読者に届くまでの時間は**指し先のキャッシュの寿命（TTL、10 s を予定）**（§2.3）。
+3. **速さの見込みと、その内訳（§3）**:
+
+   | 構成 | 新しい分野の初回（依頼→公開） | 中身 |
+   |---|---|---|
+   | 今（KD、run 48398184430） | **690 s** | コードが known-good から変わっていたので promote が全表（288 s）、通常の release（101 s） |
+   | **GitHub のまま最適化** | **約 450 s**／付属ファイルを公開の後に回せば **約 390 s** | promote が data-only（105 s）＋ fast-publish（53 s）。実測は同じ日の expand run 48401211951 |
+   | Cloudflare | **約 200〜305 s** | ジョブの固定費が消え、ゲートと公開が短くなる |
+
+   - 690 → 390 s の **約 300 s は移行しなくても GitHub で取れる**（data-only の経路を毎回通す・付属ファイルを公開の後へ）。**Cloudflare に移ったことで縮むのは残りの約 100〜190 s**（見込みの幅の端では 85 s）。「Cloudflare で 390 s 縮む」という前の版の書き方は誤りだった。
+   - 5 分（300 s）は GitHub の最適化だけでは届かない（約 390 s）。届かせるには Cloudflare（約 200〜305 s）か、GitHub のままでも G1 の枠を 5 に（−75 s）・S2 の上限引き上げ（−30〜−150 s、推定）を重ねる必要がある。
+   - したがって **移行のいちばんの理由は目的 (b)（運用を 1 か所に）**で、速さは「最後の 1〜3 分を詰める」寄与にとどまる。速さだけが目的なら、先に GitHub 側の最適化（§3.3）をやる方が安く早い。
+4. **Cloudflare でも直らないもの**: arXiv HTML の 15 s 間隔（robots.txt の Crawl-delay、全マシン合算）と、S2 の鍵ごとの上限と S2 側の絞り（429）。G1（arXiv 枠 10 = 最大 150 s）が生成の下限になる。**S2 の 429 が嵐になる回（55 §2.1 では 136 s 止まった）は 5 分を超える**。同時に 2 件の新しい分野が来ると arXiv の 15 s を分け合うので、2 件目は 5 分を超える（§1.5）。p90 まで 5 分以内にするには S2 の上限引き上げ（オーナーの相談）か、G1 の枠をさらに下げる判断（§3.6）が要る。
+5. **段階**: 0（S2・arXiv・OpenAlex の送信元の実験、無料）→ 1（全体 pacer、無料）→ 2（Workers Paid・R2、生成を影で動かし、凍結したキャッシュからのオフライン再生でバイト一致を確かめる）→ 3（ゲートと公開の形式、二重化で一致を確かめる）→ 4（新しい分野を Cloudflare 経路に切り替え）→ 5（残りの定期の仕事を移す）→ 6（GitHub の運用ワークフローを外す）。**計 約 30〜45 PR 日**（段階 3 は幅の上の方になる見込み）。各段は戻せる。**今の GitHub の経路は、切り替え後 30 日安定するまで残す**。段階 4 の後に G1=5 にしても中央値が 5 分を超えるなら、段階 5 に進まずオーナーに報告して止める（§4.2）。
+6. **費用**: 月 **約 $6〜8**（Workers Paid の $5 ＋込み枠を超えた分）。上限（1 日 40 件の依頼、各依頼に裏の rebuild が 1 本つく）まで使い切ると **約 $36**。Workers と Durable Objects には支払いの上限を設定できるが、**Containers と R2 は対象外**（§5.3）。オーナーがすること: Workers Paid への切り替えとカード登録（R2 にも必要）、GitHub App の作成、秘密の登録（`wrangler secret put`、本人が入力）、S2 への相談、請求の通知の設定。
 
 ---
 
@@ -27,66 +37,99 @@
 
 ```
  読者のブラウザ
-   │ HTML/JS（今の Next.js 静的 export）           │ データ（themes/*.json など）
+   │ HTML/JS（今の Next.js 静的 export）           │ データ（themes/*.json など。_routes.json で限定）
    ▼                                                ▼
- Cloudflare Pages「paperpilot」（URL そのまま）     Pages Functions（同じ origin の /themes/* 等）
-   画面だけ。コードのマージで配備                     → R2 の「いまの版」を読む（Cache API で前に置く）
-                                                    ▲
- Worker「paperpilot-themes」（今の Hono）            │ 指し先の切り替え（公開）
-   POST /api/themes → 入力検証・上限（今の DO）      │
-   │ Workflow の instance を作る                     │
+ Cloudflare Pages「paperpilot」（URL そのまま）     Pages Functions（同じ origin、データのパスだけ）
+   画面と、ビルド時にデータを読むページ             → 指し先（TTL 10 s）→ 版の目録 → R2 の中身（sha256 名、不変）
+   配備はコードのマージと、データ変更後の            │  セキュリティ・キャッシュのヘッダーは Function が付け直す
+   まとめての再ビルド（GitHub の pages.yml）         ▲
+                                                    │ 指し先の切り替え（公開）
+ Worker「paperpilot-themes」（今の Hono）            │
+   POST /api/themes → 入力検証・上限（今の QuotaCounter）→ その後で Workflow の instance を作る
    ▼                                                │
  Workflow「theme-build」（段取り。step ごとに再試行・step.sleep）
    1 受付記録 → 2 Container 起動・生成 → 3 ゲート（Container）→ 4 git に commit（Publisher）
-   → 5 指し先の切り替え（Publisher DO）→ 6 公開後の全検査・付属ファイル・arXiv 40 の裏 rebuild
+   → 5 指し先の切り替え（Publisher DO）→ 6 公開後の全検査・付属ファイル・arXiv 40 の裏 rebuild・
+     ビルド時のページの再ビルド依頼
    │                         ▲
-   ▼                         │ 外への通信は Worker の outbound intercept 経由
- Container「pipeline」（今の CLI・onnxruntime-node・q8 ONNX・Node 22）
+   ▼                         │ 外への HTTPS は outbound intercept の Worker（鍵の付与・ホストの検査）
+ Container「pipeline」（今の CLI・onnxruntime-node・q8 ONNX・Node 22・検査用の dev 依存）
    R2 からキャッシュと現在のデータを復元 → 生成 → 候補とゲートの結果を R2 へ
-                             │
- Durable Object「Pacer」（全体で 1 つ）: S2 は鍵 1 本の間隔、arXiv は 15 s を全 run 合算で守る
- Durable Object「Publisher」（1 つ）: 公開を 1 本の列にする・指し先と版の台帳（SQLite）
- R2（非公開バケット）: キャッシュ・候補・版（中身のハッシュ名のファイル＋版の目録）
+                             │ 送る前に予約（送ってよい時刻を受け取る）
+ Durable Object「Pacer」（全体で 1 つ）: 予約制。quick を優先、裏の仕事は割合に上限
+ Durable Object「Publisher」（1 つ）: 公開を 1 本の列にする・指し先と版の台帳（SQLite）・git からの取り込み
+ R2（非公開バケット）: キャッシュ・候補・版（中身の sha256 名のファイル＋版の目録）
  Cron Triggers / Workflow schedules: watchdog・regen-retry・theme-feeds・collect・会議の見張り・
-   lighthouse/prod-e2e の起動（GitHub の schedule: をすべて置き換え）
+   突き合わせ・lighthouse/prod-e2e の起動（GitHub の schedule: をすべて置き換え）
                              │ bot commit（GitHub App、contents:write、このリポジトリだけ）
                              ▼
- GitHub: コード・PR の CI（tests・e2e・lighthouse）・監査の記録としての data/published の履歴
+ GitHub: コード・PR の CI（tests・e2e・lighthouse）・pages.yml（コードとビルドの配備）・
+   監査の記録としての data/published の履歴
 ```
 
 ### 1.2 部品ごとの置き場所
 
 | 仕事 | 今 | 移行後 | 理由 |
 |---|---|---|---|
-| 画面（HTML/JS） | Pages（GitHub Actions の `pages.yml` が `wrangler pages deploy`） | **Pages のまま**。配備はコードのマージ時だけ（§7 D-56-4・5） | URL を変えない。テーマのページは JSON をクライアントで読むので、新しいテーマで画面のファイルは変わらない（PUB-70 の data-only 経路と同じ前提） |
-| 公開データ（`data/published`、511 ファイル・120 MB） | git → Pages の配備に同梱 | **R2 の版**を Pages Functions（同じ origin）から配る | 公開のたびに配備しなくてよい（数秒で切り替え）。静的 assets を毎回配備し直す案は配備の権限（Workers Scripts の編集）を生成の経路に持たせることになり、版のずれも起きる |
-| 依頼の受付・上限・重複排除 | Worker（今） | **Worker（今のまま）**。dispatch 先を GitHub から Workflow に替える（フラグで切り替え） | すでに動いている |
+| 画面（HTML/JS） | Pages（GitHub Actions の `pages.yml` が `wrangler pages deploy`） | **Pages のまま**。配備は GitHub の `pages.yml`（コードのマージ時と、データ変更後のまとめての再ビルド、D-56-5 ★b） | URL を変えない。テーマのページは JSON をクライアントで読むので、新しいテーマの JS のページは画面の配備なしで見える |
+| ビルド時にデータを読むページ（§1.6） | data-only 公開でも promote の web build を配備（PUB-70・71） | **web build と Pages の配備が要る**。新しい分野の公開の後に裏で再ビルドを依頼（数分〜1 時間でまとめる）。会議の新規・作り直しは配備まで含めて公開 | sitemap・JS なしのページ・会議のページは HTML そのものにデータが入る |
+| 公開データ（`data/published`、511 ファイル・120 MB） | git → Pages の配備に同梱 | **テーマの公開で変わるファイル**（`themes/<slug>/*`・`themes/themes-manifest.json`・`themes/_quality.json`・`lineage-quality-v1.json`）は **R2 の版**を Pages Functions（同じ origin）から配る。会議のデータなどは今どおり Pages の配備 | 新しい分野の公開のたびに配備しなくてよい（数秒で切り替え）。静的 assets を毎回配備し直す案は配備の権限を生成の経路に持たせることになり、版のずれも起きる |
+| 依頼の受付・上限・重複排除 | Worker（今） | **Worker（今のまま）**。上限（QuotaCounter）を通ってから Workflow を作る（§4.3） | すでに動いている |
 | 段取り（生成→検査→公開→後処理） | `theme-on-demand.yml` の jobs | **Workflows** | step ごとの再試行、wall time 無制限、`step.sleep`（最大 1 年）。Cron で起動もできる |
 | 生成・検査の実行 | Actions の runner（Node 22＋tsx） | **Containers**（今の CLI を Docker の image に入れる） | 書き直し不要（55 §4.2 では Workers への移植は 15〜25 PR 日）。fs・onnxruntime-node・transformers.js がそのまま動く |
 | 埋め込み | runner の q8 ONNX（`Xenova/bge-small-en-v1.5`） | **Container の中の同じ q8 ONNX**（モデルは image に入れる） | Workers AI の bge-small は精度・正規化が文書に無く、ベクトルはバイト一致しない（55 §4.1）。監査済みテーマの不変を守れない |
-| キャッシュ（`data/state/lineage-cache` 55 MB、fetch cache、埋め込み） | git と Actions cache | **R2**（キーごとの小さなファイル、または run ごとの tar） | Actions cache の枝ごとの範囲・追い出しが無くなり、全 run で共有できる |
-| 送信の間隔 | run ごとの pacer（run が重なると合算で超えうる、55 §4.4） | **Durable Object の Pacer 1 つ** | Cloudflare が得意な部分。S2 規約（上限を超えない）と arXiv の「全マシン合算」を構造で守る |
-| 公開の直列化 | promoter の git の CAS | **Durable Object の Publisher 1 つ** | 強い整合（KV は書き込みの反映に遅れがある結果整合なので、指し先には使わない） |
+| キャッシュ（`data/state/lineage-cache` 55 MB、fetch cache、埋め込み） | git と Actions cache | **R2**（キーごとの小さなファイル、または run ごとの tar）。git への commit は 1 日 1 回まとめて（§2.2） | 全 run で共有できる。公開ごとの commit に入れると GitHub の書き込みの上限に当たる |
+| 送信の間隔 | run ごとの pacer（run が重なると合算で超えうる、55 §4.4） | **Durable Object の Pacer 1 つ（予約制・優先レーン、§1.5）** | S2 規約（上限を超えない）と arXiv の「全マシン合算」を構造で守る |
+| 公開の直列化 | promoter の git の CAS | **Durable Object の Publisher 1 つ** | 強い整合（KV は結果整合なので指し先には使わない） |
 | 版の台帳 | git の履歴＋known-good の記録 | Publisher DO の SQLite ＋ R2 の版の目録 ＋ **git の commit（監査の記録）** | §2 |
-| 定期実行 | Worker の Cron 1 本（無料枠は 5 本/アカウント、他のプロジェクトと共有）から GitHub を dispatch、`lighthouse.yml`・`prod-e2e.yml` は GitHub の `schedule:` | **Cron Triggers（Paid は 1,000 本/アカウント）と Workflow の schedules（100 本/アカウント）** | 曜日で分岐する工夫が要らなくなる |
-| D1・KV | 使っていない | **使わない** | 状態は DO の SQLite、ファイルは R2 で足りる。D1 を正本にしない（55 §4.3） |
-| Queues・Vectorize・Workers AI | 使っていない | **使わない** | 55 §7 のとおり |
-| GitHub に残るもの | — | コード、PR の CI（`tests`・`e2e`・`lighthouse`）、`prod-e2e`（Worker の Cron が dispatch）、`legacy-redirects.yml`（GitHub Pages の転送サイト）、data の監査の履歴（bot commit） | コードの置き場と、ブラウザを使う検査 |
+| 定期実行 | Worker の Cron 1 本から GitHub を dispatch、`lighthouse.yml`・`prod-e2e.yml` は GitHub の `schedule:` | **Cron Triggers（Paid は 1,000 本/アカウント）と Workflow の schedules（100 本/アカウント）** | 曜日で分岐する工夫が要らなくなる |
+| D1・KV・Queues・Vectorize・Workers AI | 使っていない | **使わない** | 状態は DO の SQLite、ファイルは R2 で足りる（55 §4.3・§7） |
+| GitHub に残るもの | — | コード、PR の CI（`tests`・`e2e`・`lighthouse`）、**`pages.yml`（コードとビルドの配備）**、`prod-e2e`（Worker の Cron が dispatch）、`legacy-redirects.yml`、data の監査の履歴（bot commit） | コードの置き場、ブラウザを使う検査、web build |
 
 ### 1.3 Container の中身と動かし方
 
-- image: Node 22・pnpm の lockfile どおりの依存・`apps/pipeline`・`packages/*`・q8 ONNX のモデル（約 34 MB）。image の大きさは **約 1 GB の見込み（未確認）**。base image は digest で固定。
-- 形: `standard-1`（1/2 vCPU・4 GiB・ディスク 8 GB）から始める。生成は通信待ちが大半で、CPU を増やしても上流の待ちは縮まない。
+- image: Node 22・pnpm の lockfile どおりの依存（**検査に要る dev 依存を含む**: vitest・biome・TypeScript・Next.js の build。公開前のデータのテストと公開後の全検査を同じ image で流すため）・`apps/pipeline`・`apps/web`・`packages/*`・q8 ONNX のモデル（約 34 MB）。image の大きさは **約 1.5 GB の見込み（未確認）**。base image は digest で固定。
+- 形: `standard-1`（1/2 vCPU・4 GiB・ディスク 8 GB）から始める。生成は通信待ちが大半で、CPU を増やしても上流の待ちは縮まない。公開後の全検査（web build・全テスト）が遅ければ、その step だけ `standard-2` の別の Container にする。
 - 入力: R2 から (1) 現在の版の `data/published` 一式（publish guard と品質表の作り直しに要る）と (2) キャッシュを復元。**git の checkout はしない**（コードは image、データは R2）。
 - 出力: 候補・`--result-json`（G1 の打ち切りシグナルなど）・ゲートの結果を R2 に置き、Workflow に完了を知らせる。
 - Container はいつでも止まりうる（ホストの再起動。公式 FAQ）。Workflow の step の再試行で起動し直し、キャッシュは段ごとに R2 へ書き出して途中から続けられるようにする。
+- 終わったら Workflow が Container を明示的に止める。止め忘れに備えて無操作で眠るまでの時間（`setInactivityTimeout()`）を短く（1〜2 分）する。眠るまでの時間も課金される（§5.2）。
 - image のコードの版 = **配備済み（PR の CI と develop の tests を通った）commit**。image の tag と版の目録に commit SHA を記録する。今の「known-good からコードが変わっていたら全表を流す（KD の promote 288 s）」場合が、構造上起きなくなる（コードの検査はコードの配備のときに済んでいる）。
 
-### 1.4 外への通信（outbound intercept と Pacer）
+### 1.4 外への通信（outbound intercept）
 
 - Container は `enableInternet: false` で起動し、外への HTTP(S) は Worker の outbound intercept だけを通す（公式: Handle outbound traffic）。許すホストは `api.semanticscholar.org`・`api.openalex.org`・`arxiv.org`（HTML）・`export.arxiv.org` など今の CLI が使うものだけ。
-- intercept の Worker が **Pacer DO に「送ってよい時刻」を聞いてから転送**し、**S2・OpenAlex の鍵はこの Worker が付ける**（Container は鍵を持たない）。
+- **HTTPS の intercept には Cloudflare が起動時に作る一時的な CA**（`/etc/cloudflare/certs/cloudflare-containers-ca.crt`）を Container が信頼する必要がある。CA は実行時にしか無いので image には焼かず、entrypoint で読み込む。Node は自前の CA の束を使うので **`NODE_EXTRA_CA_CERTS` にこのファイルを指定**する。HTTPS の intercept は `start()` の前に登録する（公式）。
+- **鍵を付ける handler の検査**（公式の注意）: intercept は TLS のサーバー名で振り分けるが、handler が見る URL は **Container が自由に書ける `Host` ヘッダー**から来る。だから handler は鍵を付ける前に `protocol === "https:"` と hostname が許可リストのものと一致することを確かめ、`fetch(..., { redirect: "manual" })` で転送する（転送先の 3xx に鍵がついて別のホストへ行かないように）。
+- intercept の Worker が **S2・OpenAlex の鍵を付ける**（Container は鍵を持たない）。送信の間隔は Pacer の予約（§1.5）で守る。
 - 段階 1 では同じ Pacer を GitHub の run からも使えるようにする（Worker の認証つきの端点）。Worker に届かないときは今の run ごとの pacer に戻る（今より速くは送らない）。
+
+### 1.5 全体 Pacer: 予約制と優先レーン
+
+全体で 1 つの列にすると、裏の仕事（arXiv 40 の rebuild・expand・regen・会議）が arXiv の 15 s 枠を先に取って、新しい分野の初回（quick）を待たせうる。arXiv 10 ページの quick の前に 40 ページの rebuild が並べば、quick は最大 600 s 待つ。これを防ぐ。
+
+- **予約制（接続を保持しない）**: 呼び出し元（CLI）は送る前に Pacer に「次に送ってよい時刻」を聞き、Pacer は時刻と予約 ID を返すだけ。CLI は自分で待ってから送る。Pacer も intercept の Worker も、待っている間の接続を持たない（DO と Worker の時間を使わない）。
+- **待ち時間は HTTP のタイムアウトに数えない**: 今の CLI は要求ごとに 10〜15 s の `AbortSignal.timeout` を使う（例: `collect/signals/*`）。待ちを intercept の中でやると、列の待ちだけでタイムアウトする。予約制なら、CLI の待ちが終わってからタイムアウトの時計が動く。intercept は予約 ID を確かめて転送するだけで、予約より早い要求は 429 相当で返す（CLI は予約を取り直す）。
+- **使われなかった予約**: 予約には期限（予定時刻＋数秒）をつける。期限内に使われなければ「送った」とみなして枠は戻さない（安全側。間隔が縮むことはない）。予定時刻の前なら CLI が取り消して枠を返せる（Container が止まったときは Workflow が取り消す）。
+- **優先レーン**: レーンは quick（新しい分野の初回、公開済みテーマの再依頼）と background（rebuild・expand・regen・会議・collect）の 2 つ。
+  - background は先の予約を **1 件までしか持てない**。だから新しい quick は常に「次の空き」を取れる（実質の割り込み）。
+  - quick が動いている間、background の割合に上限をつける: arXiv は background を止める（quick の 10 ページを先に）、S2 は 4 回に 1 回まで。
+  - quick 同士は先着順。同時に 2 件の新しい分野が来ると arXiv は 10＋10 ページ × 15 s = 300 s を分け合うので、**2 件目は 5 分を超える**（これは今の GitHub でも同じで、今は run ごとの pacer なので合算の間隔を超えうる）。
+- 段階 1 で GitHub の run に入れ、段階 4 の受け入れに同時の依頼を含める（§4）。
+
+### 1.6 data-only でないもの（web build と配備が要るもの）
+
+R2 から配るのは「クライアントの JS が実行時に読む JSON」だけ。次のものは **ビルド時にデータを読んで HTML に入れる**ので、データが変わったら web build と Pages の配備が要る。
+
+| もの | どこでデータを読むか | 移行後の扱い |
+|---|---|---|
+| 会議のページ（`apps/web/app/[conf]/**`、`generateStaticParams`） | ビルド時に `conferences.json`・会議ごとの JSON | 会議の新規・作り直しは **web build＋Pages の配備まで含めて公開**（GitHub の `pages.yml`、または段階 5 で Container の web build＋配備用の資格情報。D-56-5） |
+| `sitemap.xml`（`apps/web/scripts/sitemap.ts`、postbuild） | build 出力の HTML と品質 manifest | 新しい分野の公開の後に裏で再ビルドを依頼。sitemap への反映は数分〜1 時間遅れてよい（読者に見えるかどうかには関係しない） |
+| JS なしのページ・メタデータ（`[conf]/lineage/layout.tsx` が `lineage-quality-v1.json` を読む、paper-links の JS なし版） | ビルド時 | 同上（裏の再ビルド） |
+| `_headers`・CSP のハッシュ（`csp-hash.ts`） | build 出力 | コードの配備のときだけ変わる |
+
+- したがって D-56-5 は **★b（`pages.yml` をコードとビルドの配備に残す）**に変えた。Workers Builds で代わりにやる案（a）は、Direct Upload の Pages プロジェクトでは Git 連携に切り替えられないうえ、web build と配備の権限を Cloudflare 側に持たせる別の検証が要る。
+- 裏の再ビルドは、データの commit が develop に入ったときの `pages.yml` の起動をまとめる（数分の debounce）か、Workflow が `pages.yml` を dispatch する。いずれも 5 分の予算の外。
 
 ---
 
@@ -96,44 +139,78 @@
 
 | ゲート | 今の場所 | 移行後 |
 |---|---|---|
-| 生成の終了コード（exit 4/6 など）と freeze の検査（#699: `status=ok` と generate 開始より新しい `generated_at`） | generate job | Container（同じ CLI）＋ Workflow が結果 JSON を読む |
+| 生成の終了コード（exit 4/6 など）と freeze の検査（#699） | generate job | Container（同じ CLI）＋ Workflow が結果 JSON を読む |
 | publish guard（公開済みより縮む・壊れる候補を拒否、exit 6） | `build.ts`・`publishGuard.ts` | Container（同じコード、R2 から復元した現在の版と比べる） |
-| 監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）の不変（`input_sha256` に縛られ、1 バイトでも変われば BLOCKED） | promote の監査 | Container（同じコード）。**違えば公開しない** |
+| 監査済み 4 テーマ（flash-attention・graph-neural-network・mixture-of-experts・vision-transformer）の不変 | promote の監査 | Container（同じコード）。**違えば公開しない** |
 | 品質表（`lineage-quality-v1.json`）と manifest・`_quality.json` の作り直し | promote | Container |
-| data-only の検査表（data-only check・データのテスト・no-skip・監査・bundle の照合、PUB-70） | promote | Container。画面のファイルは変わらないので web build は公開の前には要らない（§3.2） |
-| 公開後の全検査（lint・typecheck・web build・全テスト、PUB-71・72） | `full-validation` | 公開後に Container で流す。失敗したら自動で前の版へ戻し、watchdog で知らせる（今は record を書かないだけ） |
+| data-only の検査表のうちデータの検査（`dataOnlyCheckCli`・データのテスト・no-skip・監査・索引） | promote（PUB-70） | Container の公開前ゲート（**黙って減らさない**） |
+| data-only の検査表のうち **web build と `@reads-built-site` のテスト**（PUB-70） | promote | **D-56-13 で決める**。★a: 読むものでテストを分ける。公開する JSON の写しを読むテストは **R2 に置く候補の木**に向けて公開前に流す。HTML・sitemap・build 出力を読むテストは、その出力を実際に配る Pages の配備（`pages.yml`）の前に流す。b: 今どおり公開前に web build と全部の `@reads-built-site` を流す（ゲートが約 30〜40 s 長くなる、推定） |
+| 公開後の全検査（lint・typecheck・web build・全テスト、PUB-71・72） | `full-validation` | 公開後に Container で流す。**失敗したときは今のオーナー決定 D2（PUB-72）どおり警告だけ**: 自動では戻さず、watchdog で issue を開き、known-good を書かない。自動で前の版に戻すかは新しい決定 D-56-14 |
 
-新しい PUB 行（仮に PUB-CF-*）を段階 3 の最初に書き、契約テストで固定する。今の PUB 行（約 100）は「どの行がどこに移るか」の対応表を同じ PR で作る。
+- PUB-70 は「web build を含む data-only 表」を公開前の関門と定めているので、★a を採るなら PUB-70 の例外として **新しい行 PUB-CF-2** に書く（どのテストがどちらの関門で流れるかを、今の `dataOnly.test.ts` の走査と同じやり方で機械的に決め、選び漏れをテストで落とす）。
+- 新しい PUB 行（PUB-CF-*）を段階 3 の最初に書き、契約テストで固定する。案:
+
+| 行 | 中身 |
+|---|---|
+| PUB-CF-1 | R2 への公開前ゲートの中身（上の表の Container の行すべて）。1 つでも落ちれば指し先を切り替えない |
+| PUB-CF-2 | `@reads-built-site` のテストの分け方（D-56-13）。分類の漏れは走査テストで落とす |
+| PUB-CF-3 | commit-then-flip の順序と、「commit は成功・切り替えは失敗」の自動修復（§2.4） |
+| PUB-CF-4 | 公開後の失敗は警告だけ（D2 を引き継ぐ。D-56-14 で変えるまで） |
+| PUB-CF-5 | git からの取り込み（段階 4・5 で GitHub の書き手が残る間、§2.4）と毎日の突き合わせ |
+| PUB-CF-6 | Function の応答のヘッダー（セキュリティ・キャッシュ・nosniff・CORS）が静的な応答と同じ（§6.1） |
+
+- 今の PUB 行（約 100）は「どの行がどこに移るか」の対応表を同じ PR で作る。
 
 ### 2.2 git の監査の記録の残し方（推奨と代わりの案）
 
 | 案 | 中身 | 長所 | 短所 |
 |---|---|---|---|
 | ★ **A. commit-then-flip** | ゲートを通った版を、Publisher（Worker）が GitHub App の短命トークンで develop に commit（Git Data API、親を指定した fast-forward。develop が動いていたら新しい先端の上に作り直す。同じファイルが動いていたらゲートからやり直し）。commit が成功してから R2 の指し先を切り替える。版の目録に commit SHA と各ファイルの sha256 を書く | 公開されたバイトには必ず先に commit がある（今と同じ監査の強さ）。CHANGELOG・issue・`git log` の運用がそのまま | GitHub の API が落ちていると公開が止まる（fail-closed）。数秒（3〜10 s、未確認）遅くなる |
-| B. flip-then-mirror | 先に指し先を切り替え、その後で commit（再試行と、毎日の突き合わせ） | 最も速い | commit が失敗し続けると、git に無いバイトが公開されたままになる。監査が「後追い」になる |
-| C. R2 の版の目録だけ＋毎日の git snapshot | 版の台帳は R2/DO。git には 1 日 1 回まとめて commit | GitHub への依存が最小 | どの依頼で何が変わったかが git で追えなくなる（1 日分がまとまる） |
+| B. flip-then-mirror | 先に指し先を切り替え、その後で commit | 最も速い | commit が失敗し続けると、git に無いバイトが公開されたままになる |
+| C. R2 の版の目録だけ＋毎日の git snapshot | 版の台帳は R2/DO。git には 1 日 1 回まとめて commit | GitHub への依存が最小 | どの依頼で何が変わったかが git で追えなくなる |
 | D. 今のまま（git が正本、Actions が promote・配備） | — | 変更なし | (a)(b) を満たさない。段階 4 までの予備として残す |
 
-- 推奨は **A**。速さの差は数秒で、監査の強さを今と同じに保てる。GitHub の障害で公開が止まる点は、「公開しない方に倒れる」ので安全側。
-- 毎日の Cron で **R2 の「いまの版」と develop の `data/published` のバイトを突き合わせる**（違えば watchdog）。
-- bot の commit は `data/published/**` と `data/state/**` のパスだけ（Publisher が許可リストで検査。今の `PRIMARY_PATH_RE` と同じ考え方）。commit の作者は App の bot（個人名は出さない）。
-- data の commit が develop に入ると今は `pages.yml`・`tests`・`data-audit` が走る。段階 4 以降は data だけの commit では画面の配備を走らせない（paths の調整）。
+- 推奨は **A**。速さの差は数秒で、監査の強さを今と同じに保てる。
+- **GitHub の書き込みの上限**: GitHub は内容を作る要求を「1 分に 80・1 時間に 500 まで」と定めている（secondary rate limit、公式）。1 回の公開は、変わるファイル（テーマの JSON 5〜8 個＋manifest・`_quality.json`・品質表で約 10）を **tree 作成の要求 1 回に中身ごと入れる**（Git Data API の tree は blob の中身を直接受け取れる）と、tree・commit・ref の更新で約 3 要求。blob を 1 つずつ作っても約 13 要求。上限（1 時間 10 件の依頼 × quick と裏の rebuild の 2 回 = 20 公開）で 60〜260 要求/時で、500 の内に収まる。
+- **`data/state/**`（キャッシュ 55 MB）は公開ごとの commit に入れない**。キャッシュの正本は R2 にし、git には 1 日 1 回まとめて commit する（GitHub の経路が残る段階 5 までは、GitHub の run がそれを使う）。
+- 毎日の Cron で **R2 の「いまの版」と develop の `data/published` のバイトを突き合わせる**（§2.4）。
+- bot の commit は `data/published/**` と `data/state/**` のパスだけ（Publisher が許可リストで検査）。ただし **GitHub App の contents:write は develop 全体に書ける**（今の develop には branch protection が無く、ruleset は「削除と force-push の禁止」だけ）。そのため D-56-15 で、GitHub 側でも App の書ける範囲を絞るか、リスクとして受け入れるかを決める（§6.1）。
+- data の commit が develop に入ると今は `pages.yml`・`tests`・`data-audit` が走る。段階 4 以降は、data だけの commit での `pages.yml` はまとめての再ビルド（§1.6）に変える。
 
-### 2.3 版の形式（R2）
+### 2.3 版の形式とキャッシュ（R2）
 
-- ファイルは**中身の sha256 を名前にして 1 度だけ置く**（同じ中身は重ねて置かない。120 MB の全体を版ごとに複製しない）。
-- 版の目録 `releases/<時刻>-<短い id>.json`: パス → sha256、コードの commit SHA、データの commit SHA、ゲートの結果、依頼 id。**目録は上書きしない**（追記だけ）。
-- 「いまの版」の指し先は Publisher DO が持つ（比較つきの書き換え）。Pages Functions は指し先を短い TTL でキャッシュし、切り替え時に消す。
+- ファイルは**中身の sha256 を名前にして 1 度だけ置く**（同じ中身は重ねて置かない。120 MB の全体を版ごとに複製しない）。中身が変わらないので、Function の中のキャッシュ（Cache API）には**長い寿命で置いてよい**。
+- 版の目録 `releases/<時刻>-<短い id>.json`: パス → sha256、コードの commit SHA、データの commit SHA、ゲートの結果、依頼 id。**目録は上書きしない**（追記だけ）ので、これも長い寿命でキャッシュできる。
+- 「いまの版」の指し先は Publisher DO が持つ（比較つきの書き換え）。Function は指し先だけを **短い寿命（10 s を予定）**でキャッシュする。
+- **キャッシュを消して回る設計にしない**: Cache API の `cache.delete` は、その Worker が動いたデータセンターの分しか消さない（公式）。世界中の分は消せないので、「中身は不変・指し先だけ短い寿命」にして、消す操作を要らなくする。
+- 結果: 公開・ロールバックが全世界に届くまでの時間は **最大で指し先の寿命（10 s）**。ただし新しい分野は、Function が目録に無いパスを聞かれたら指し先を取り直すので待たない（古い指し先のせいで新しい分野が 404 にならない）。
+- 読者のブラウザ向けの `Cache-Control` は今と同じ（JSON は毎回確かめ直す）。`ETag` に sha256 を使い、変わっていなければ 304 を返す。
 
-### 2.4 ロールバック
+### 2.4 書き手が 2 つある期間（段階 4・5）と、ずれの直し方
+
+段階 4 では新しい分野だけが Cloudflare で公開され、regen・collect・theme-feeds・会議は段階 5 で移るまで GitHub の Actions が develop に直接 commit し、Pages に配備する。このままでは R2 の「いまの版」が GitHub 側の更新を取りこぼす。
+
+- **★ 段階 4 から、git の更新を R2 に取り込む**: GitHub の書き手（regen など）の release の最後に、Publisher の「取り込み」端点を呼ぶ（認証つき）。Publisher は develop のその commit の `data/published` から版を作り、同じ列の中で検査（PUB-CF-1 のデータの検査）してから指し先を切り替える。呼び忘れ・失敗に備えて、Cron が 10 分ごとに develop の先端を見て、R2 の版の data commit より先に進んでいたら取り込む。もう一つの案（GitHub の書き手もすべて Publisher に公開を頼む）は、GitHub の各ワークフローの書き換えが大きいので採らない（D-56-16）。
+- **ずれの定義と扱い**（毎日の突き合わせと 10 分ごとの確認で判定）:
+
+  | 状態 | 意味 | 扱い |
+  |---|---|---|
+  | R2 の版の data commit が develop の先端と同じ、または祖先で中身の差が無い | 正常 | — |
+  | develop が先に進み、`data/published` に差がある | git の書き手が commit したが未取り込み | 自動で取り込む（上） |
+  | R2 の版の data commit が develop に無い | 起きないはず（force-push は ruleset で禁止） | 公開を止め、watchdog で知らせる |
+  | 同じ commit なのに R2 と git のバイトが違う | 版の作り方の不具合 | 公開を止め、git の commit から版を作り直して切り替え、知らせる |
+
+- **「commit は成功、切り替えは失敗」**: Publisher は SQLite に `committed`（commit SHA を記録）→ `flipped` の順で状態を残す。切り替えは「前の指し先がこれなら」の比較つきで、同じ版への切り替えは何度やっても同じ結果になる。Workflow の step の再試行で切り替え直す。それでも `committed` のまま 5 分たった版は、Cron が自動で直す: より新しい版がまだ切り替わっていなければ切り替える。新しい版がこの commit を含んでいれば「追い越された」と記録する。どちらでもなければ watchdog で知らせる。
+
+### 2.5 ロールバック
 
 | 何を | どうやって | かかる時間 |
 |---|---|---|
-| データ（あるテーマが壊れた） | Publisher DO の指し先を前の版に戻す（Workflow かコマンド 1 つ）。git には revert の commit を bot が入れる | 数秒〜1 分（キャッシュの TTL しだい） |
-| 公開後の全検査の失敗 | 上と同じことを自動で行い、watchdog で知らせる | 自動 |
+| データ（あるテーマが壊れた） | Publisher DO の指し先を前の版に戻す（Workflow かコマンド 1 つ）。git には revert の commit を bot が入れる | 数秒＋指し先の寿命（10 s） |
+| 公開後の全検査の失敗 | **D2 どおり自動では戻さない**。watchdog の issue を見た運用者が上の手順で戻すか原因を直す（自動で戻すかは D-56-14） | 運用者しだい |
 | Worker・Workflow・Container のコード | Workers の版のロールバック（版の保持 30 日）。Container の image は前の tag | 数分 |
-| 画面 | 今と同じ Pages の前の配備へ（Pages は直近 100 配備を保持） | 数分 |
-| Cloudflare 経路まるごと | Worker のフラグ `PIPELINE_BACKEND=github` で今の GitHub 経路に戻す（段階 6 まで残す）。データの配信も Pages の配備に戻す | 5 分以内（フラグ＋Pages の再配備） |
+| 画面とビルド時のページ | 今と同じ Pages の前の配備へ（Pages は直近 100 配備を保持） | 数分 |
+| Cloudflare 経路まるごと | Worker のフラグ `PIPELINE_BACKEND=github` で今の GitHub 経路に戻す（段階 6 まで残す）。Function のデータ配信を止め（フラグ）、Pages の配備に同梱したデータに戻す | 5 分以内（フラグ＋Pages の再配備） |
 
 ---
 
@@ -145,54 +222,74 @@
 |---|---|---|---|
 | 47628731415（Semantic Segmentation、2026-12-06、G1 前） | 新しい分野 | 約 650 s | 生成 step 450 s（arXiv 17 件 × 15 s ≥ 255 s、S2 101 要求のうち 429 が 65、1 件で 136 s 停止）、promote 92 s（data-only）、fast-publish 約 40 s（55 §2.1） |
 | **48398184430（Knowledge Distillation、2026-12-09 UTC、G1 あり）** | 新しい分野 | **690 s**（run 全体 15.9 分） | 下の表 |
-| 48401211951（同、expand の裏 run） | 深い版 | 全体 20.1 分 | 生成 step 656 s。S2 207 要求のうち 429 が 130、abstract の fallback で 21（計 約 152）。arXiv 23/40 |
+| 48401211951（同、expand の裏 run） | 深い版 | 全体 20.1 分 | generate job 727 s（生成 step 656 s。S2 207 要求のうち 429 が 130）、**promote 105 s（data-only）**、**fast-publish 53 s** |
 | 47544092117（Prompt Tuning、再依頼） | warm | 300 s | 生成 step 89 s、promote 88 s、fast-publish 65 s（54 §3.8） |
 
 KD の初回（run 作成 20:29:09Z からの秒）:
 
 | 区間 | 秒 | 中身 |
 |---|---|---|
-| run 作成 → 生成 step | 39 | ジョブの待ち・checkout・setup-pnpm・install・cache の復元（2 つで約 6 s） |
-| 生成 step | **179** | arXiv `fetches=10/10`（枠どおり、最大 150 s）、S2 `requests=60 429=28`（＋fallback 2・先読み 1 = 31）、OpenAlex `calls=67 429=0` |
+| run 作成 → 生成 step | 39 | ジョブの待ち・checkout・setup-pnpm・install・cache の復元 |
+| 生成 step | **179** | arXiv `fetches=10/10`（枠どおり、最大 150 s）、S2 `requests=60 429=28`、OpenAlex `calls=67 429=0` |
 | 付属ファイル（新着・コード） | 61 | 公開の前に走っている |
 | upload・cache の保存・ジョブ間 | 21 | |
-| promote | **288** | known-good（1f657e4）からコードが変わっていたため **全表**（web のテスト 86 s・pipeline のテスト 179 s）。data-only なら約 90 s |
+| promote | **288** | known-good からコードが変わっていたため **全表** |
 | release（validate・build・publish） | 101 | fast-publish は対象外（全表の経路） |
 | **依頼 → 公開** | **690** | この後 full-validation・record で計 15.9 分 |
 
-### 3.2 Cloudflare での目標（新しい分野、G1 = 10）
+expand run の promote（105 s）の内訳: checkout 8 s・setup-pnpm 8 s・検査と promote 77 s（web build・データのテスト・git push を含む）・web build の upload 6 s ほか。fast-publish（53 s）の内訳: checkout 6 s・setup-pnpm 9 s・読む側の検査 3 s・配備 11 s・配備 id の取得 4 s・smoke 5 s・upload 4 s ほか。
 
-| 段 | 今（KD） | 移行後の見込み | 根拠と不確かさ |
-|---|---|---|---|
-| 受付 → 生成の開始 | 39 | **10〜40** | Container の cold start は公式に「多くは 1〜3 秒、image の大きさしだい」。約 1 GB の image と R2 からの復元（Actions cache の復元は約 6 s）は**未確認**。依頼の受付と同時に起動して重ねる |
-| 生成 | 179 | **150〜180** | arXiv の 10 ページ × 15 s = 150 s が下限（Cloudflare でも変わらない）。S2 の待ちは上流しだい |
-| 付属ファイル | 61 | **0**（公開の後へ） | 公開に要らない |
-| 保存・受け渡し | 21 | **3〜10** | R2 への書き込み |
-| ゲート（promote 相当） | 288（全表）/ 約 90（data-only） | **30〜60** | image = 検査済みのコードなので常に data-only 表。checkout・setup・web build が無い。データのテストは約 28 s（55 §2.1） |
-| 公開 | 101（fast-publish なら 40〜65） | **5〜15** | git の commit（API）＋指し先の切り替え。Pages の配備が無い |
-| **合計** | **690** | **約 200〜305 s（3.3〜5.1 分）** | 中央値で 5 分を切る見込み。S2 の嵐の回は超える |
+### 3.2 3 つの構成の比較（新しい分野、G1 = 10）
 
-warm（再依頼）は 300 s → **約 120〜170 s** の見込み（生成 89 s ＋ゲート・公開）。
+| 段 | 今（KD） | GitHub のまま最適化 | Cloudflare | Cloudflare の根拠と不確かさ |
+|---|---|---|---|---|
+| 受付 → 生成の開始 | 39 | 39 | **10〜40** | Container の cold start は公式に「多くは 1〜3 秒、image の大きさしだい」。約 1.5 GB の image と R2 からの復元は**未確認** |
+| 生成 | 179 | 179 | **150〜180** | arXiv の 10 ページ × 15 s = 150 s が下限（Cloudflare でも変わらない） |
+| 付属ファイル | 61 | 61 → **0**（公開の後へ） | **0** | 公開に要らない。**GitHub でもできる** |
+| 保存・受け渡し | 21 | 21 | **3〜10** | R2 への書き込み |
+| ゲート（promote 相当） | 288（全表） | **105**（data-only、expand run の実測） | **30〜60** | image = 検査済みのコードなので常にデータの検査だけ。checkout・setup が無い。D-56-13=★a の前提（b なら +30〜40 s、推定） |
+| 公開 | 101 | **53**（fast-publish、expand run の実測） | **5〜15** | git の commit（API）＋指し先の切り替え。Pages の配備が無い |
+| **合計** | **690** | **約 450**／付属ファイルを後へ回して **約 390** | **約 200〜305 s（3.3〜5.1 分）** | 中央値で 5 分を切る見込み。S2 の嵐の回・同時の依頼は超える |
 
-### 3.3 Cloudflare で直らないもの
+- 「GitHub のまま最適化」は、(1) promote が毎回 data-only の経路を通る（KD はコードのマージの後の最初の依頼で、known-good が古かったので全表になった。コードの配備で known-good を記録できれば、最初の依頼も data-only になる。**要確認**）、(2) 付属ファイルを公開の後に回す、の 2 つ。どちらも GitHub の中で実装できる。
+- 列の間の数秒（ジョブの間の待ち）は丸めた。
+
+### 3.3 速さの寄与の分け方
+
+| 縮み | 秒 | どこで取れるか |
+|---|---|---|
+| 690 → 約 450 | 約 240 | GitHub（data-only の経路を毎回） |
+| 約 450 → 約 390 | 約 60 | GitHub（付属ファイルを公開の後へ） |
+| 約 390 → 約 200〜305 | **約 85〜190（およそ 100〜190）** | **Cloudflare に移ってはじめて取れる分**（ジョブの待ち・checkout・setup・install・upload・Pages の配備が消える） |
+
+- 5 分の目標のうち、**約 300 s ぶん（全体の縮みの 6〜8 割）は移行しなくても取れる**。移行の速さの寄与は最後の約 1.5〜3 分。
+- そのため、移行の主な理由は目的 (b)（実行・定期実行・データ・公開を 1 か所に）であり、本書もそう位置づける。GitHub 側の最適化は段階 0・1 と並行して先に入れてよい（移行をやめても無駄にならない）。
+
+### 3.4 warm（再依頼）
+
+warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅をそのまま使うと、10〜40 ＋ 89 ＋ 0 ＋ 3〜10 ＋ 30〜60 ＋ 5〜15 = **約 137〜214 s**（今は 300 s）。前の版の「120〜170 s」は表の幅と合っていなかった。
+
+### 3.5 Cloudflare で直らないもの
 
 | 律速 | 理由 | 直す手段（Cloudflare 以外） |
 |---|---|---|
-| arXiv HTML の 15 s 間隔 | `arxiv.org/html` の robots.txt の Crawl-delay。arXiv の規約は全マシン合算。送信元を増やして間隔を縮めるのは回避にあたる | G1 の枠（今 10）。枠を下げるのはオーナー判断（§3.4） |
+| arXiv HTML の 15 s 間隔 | `arxiv.org/html` の robots.txt の Crawl-delay。arXiv の規約は全マシン合算。送信元を増やして間隔を縮めるのは回避にあたる | G1 の枠（今 10）。枠を下げるのはオーナー判断（§3.6） |
 | S2 の鍵ごとの上限と S2 側の絞り | 間隔を広げても 429 は減らなかった（1.25/2.5/5 s で 65/40/55 %）。1 本の列で 1.25〜2 s 間隔でも 64 % が 429 | S2 への上限引き上げ・理由の相談（D-55-6、オーナー）。段階 0 の実験で送信元の差を確かめる。**差が出ても「両方から送って量を倍にする」には使わない**（規約 §5.1） |
+| 同時の新しい分野 | arXiv の 15 s を分け合う（§1.5） | 優先レーンで裏の仕事は待たせられるが、quick 同士は分け合うしかない |
 | 公開後の全検査の長さ（約 4.5 分） | 検査そのもの | 公開の後に回す（今も同じ） |
 
-### 3.4 5 分を確実にするための組み合わせ
+### 3.6 5 分を確実にするための組み合わせ
 
-| 手段 | 効果（新しい分野） | 状態 |
-|---|---|---|
-| G1（arXiv 枠 10、公開後に枠 40 の裏 rebuild） | 450 → 179 s（KD） | 済み（#702） |
-| 固定費の削減（Cloudflare） | 約 −390 s（KD の 690 → 200〜305） | 本計画 |
-| 全 run 合算の Pacer | 速くはしない。重なった run 同士の 429 を防ぐ（自分で起こす 429 を消す） | 段階 1 |
-| R2 の共有キャッシュ | 再依頼・近い分野で効く。KD の初回は S2 のキャッシュ命中 3/130 で、初回にはほぼ効かない | 段階 2 |
-| S2 の上限引き上げ | 429 の待ちが消えれば −30〜−150 s（推定） | オーナーの相談 |
-| G1 の枠を 5 に（D-56-7） | −75 s。質の損失は 54 §3.10.3 の測定で、典型分野（非 NeRF 14 テーマ）で 4 本 → 6 本 | 段階 4 の後に中央値が 5 分を超えたときの切り替え規則として決めておく |
-| G1 の枠を 0 にし、arXiv は裏 rebuild だけで埋める | −150 s。初回の公開は S2 だけの強い辺になり、約 10 分後の裏 rebuild で埋まる | 選択肢として記録（推奨しない） |
+| 手段 | 効果（新しい分野） | どこで | 状態 |
+|---|---|---|---|
+| G1（arXiv 枠 10、公開後に枠 40 の裏 rebuild） | 450 → 179 s（KD の生成） | 両方 | 済み（#702） |
+| data-only の経路を毎回・付属ファイルを公開の後へ | 690 → 約 390 s | **GitHub でもできる** | 未着手（§3.3） |
+| Cloudflare の固定費の削減 | 約 390 → 200〜305 s（約 −85〜−190 s） | Cloudflare | 本計画 |
+| 全 run 合算の Pacer（優先レーンつき） | 速くはしない。重なった run 同士の 429 と、裏の仕事による quick の待ちを防ぐ | 両方（段階 1） | 段階 1 |
+| R2 の共有キャッシュ | 再依頼・近い分野で効く。KD の初回は S2 のキャッシュ命中 3/130 で、初回にはほぼ効かない | Cloudflare | 段階 2 |
+| S2 の上限引き上げ | 429 の待ちが消えれば −30〜−150 s（推定） | 両方 | オーナーの相談 |
+| G1 の枠を 5 に（D-56-7） | −75 s。質の損失は 54 §3.10.3 の測定で、典型分野（NeRF 以外の 14 テーマ）の **14 テーマ合計で失う強い辺が 4 本 → 6 本** | 両方 | 段階 4 の後に中央値が 5 分を超えたときの切り替え規則として決めておく |
+| G1 の枠を 0 にし、arXiv は裏 rebuild だけで埋める | −150 s。初回の公開は S2 だけの強い辺になり、約 10 分後の裏 rebuild で埋まる | 両方 | 選択肢として記録（推奨しない） |
 
 正直な見込み: **中央値 5 分以内は高い確度、p90 まで 5 分以内は S2 しだい**。数値は 1〜2 本の run からの見積もりで、±60 s 程度は揺れる。段階 2・4 で実測して本書を直す。
 
@@ -200,20 +297,35 @@ warm（再依頼）は 300 s → **約 120〜170 s** の見込み（生成 89 s 
 
 ## 4. 段階の計画（小さく、戻せる順）
 
-| 段階 | 中身 | 受け入れ条件 | 戻し方 | 月額 | PR 日 |
-|---|---|---|---|---|---|
-| **0. S2 の送信元の実験** | 55 §6 の手順（使い捨て Worker `paperpilot-s2-probe`、DO の alarm で 1.25 s ごとに 1 要求、再試行なし。GitHub と交互に 2 分 × 3 対、計 576 要求、同時に走らせない）。並行してオーナーが S2 に上限の相談 | 3 対すべての 429 率と応答時間を記録し本書に追記。判断の目安は 55 §6 | Worker と secret を削除 | $0（Free） | 0.5〜1 |
-| **1. 全体 Pacer** | 今の Worker に Pacer DO（SQLite）と認証つき端点。GitHub の run は S2・arXiv の前に許可を取る（届かなければ今の pacer） | 2 本の run を同時に流して、合算の間隔が S2 で鍵の上限以下・arXiv で 15 s 以上（ログで確認）。監査済み 4 テーマの作り直しでバイトが変わらない | フラグで無効にすれば今と同じ | $0（Free の DO の範囲） | 2〜3 |
-| **2. Container で影の生成** | オーナーが Workers Paid とカード登録。R2 の非公開バケット。Dockerfile、Workflow の骨組み、outbound intercept（鍵の付与・Pacer）。**公開はしない**（結果は R2 に置くだけ） | (1) 監査済み 4 テーマの作り直しが、公開中の `lineage.json` と**バイト一致**。(2) 未監査 2 テーマで、同じキャッシュの snapshot から GitHub と Container の結果がバイト一致。(3) 段ごとの時間（cold start・復元・生成）を記録。(4) Container の環境に秘密が無い | Workflow を止め、R2 を消す。Paid は解約できる | 約 $5〜6 | 4〜6 |
-| **3. ゲートと版の形式（二重化）** | PUB-CF-* と契約テストを先に書く。Container でゲート、R2 の版の形式、Publisher DO、GitHub App の commit（commit-then-flip）。**GitHub 経路が今どおり公開**し、同じ候補を Container のゲートにも通して比べる | 10 回続けて、同じ候補に対するゲートの判定と、作られる木（品質表・manifest を含む）のバイトが GitHub と一致。R2 の版は確認用の別 URL でだけ見える | Publisher を止める（公開に影響しない） | 同上 | 6〜9 |
-| **4. 新しい分野を Cloudflare で公開** | Worker のフラグで依頼を Workflow へ。データの配信を Pages Functions ＋ R2 に。GitHub 経路は予備（フラグで戻せる） | 新しい分野 10 件で **中央値 ≤ 5 分・最大 ≤ 7 分**、移行が原因のゲートの失敗 0、毎日の突き合わせ（R2 = develop）が一致。戻す訓練（指し先の巻き戻し ≤ 1 分、GitHub 経路への切り替え ≤ 5 分）を 1 回ずつ | フラグを `github` に、データの配信を Pages の配備に | 約 $5〜7 | 4〜6 |
-| **5. 残りの定期の仕事を移す** | regen（`regen-themes`・`regen-retry`）、`theme-feeds`、`collect-weekly`・`collect-daily-watch`、会議の見張り・作り直し・新規、watchdog を Workflows ＋ Container ＋ Cron に。`lighthouse`・`prod-e2e` は GitHub のまま Worker の Cron が dispatch（`schedule:` を外す） | 各仕事を 2 回ずつ Cloudflare で回し、結果が GitHub の回と同じ（データの差分が同じ、または説明できる）。GitHub の `schedule:` が 0 | 仕事ごとにフラグで GitHub に戻す | 同上 | 6〜10 |
-| **6. GitHub の運用ワークフローを外す** | 段階 4 の後 30 日安定したら予備のワークフローを無効に、さらに 30 日で削除（§8）。runbook・safety-contracts・CLAUDE.md の手順を書き換え、GitHub の不要な secret を消す | 30 日間、Cloudflare 経路の失敗が予備で救われた例が 0、または原因が直っている | 削除前なら有効に戻すだけ。削除後は git の履歴から戻す | 同上 | 2〜4 |
-| **計** | | | | | **約 25〜40** |
+### 4.1 段階の表
 
-- 段階 0・1 は今の GitHub の経路の改善でもあり、移行をやめても無駄にならない。
-- 段階 2 に進む条件: 段階 0 の結果に関係なく進めてよい（目的 (b) は速さとは別）。ただし段階 0 で「Cloudflare からの方が 429 が多い」と出たら、S2 の要求だけ GitHub に残す案を検討する。
-- 段階 2 の「同じキャッシュの snapshot」: R2 に置いたキャッシュを両方に同じ時刻に復元する。ネットワークの答えが時刻で変わる分は、監査済み 4 テーマ（今も作り直しでバイトが変わらないことが保証されている）で確かめる。
+| 段階 | 中身 | 受け入れ条件 | 戻し方 | Container の `max_instances` | 月額 | PR 日 |
+|---|---|---|---|---|---|---|
+| **0. 送信元の実験** | 55 §6 の手順（使い捨て Worker `paperpilot-s2-probe`、DO の alarm で 1.25 s ごとに 1 要求、再試行なし。GitHub と交互に 2 分 × 3 対、計 576 要求、同時に走らせない）。**同じ Worker から arXiv HTML（15 s 間隔を守って数ページ、GitHub の run が arXiv を取っていない時間に）と OpenAlex（数十要求）も測る**。並行してオーナーが S2 に上限の相談 | S2 の 3 対すべての 429 率と応答時間、arXiv HTML と OpenAlex の応答（拒否・遅さが無いか）を記録し本書に追記。判断の目安は 55 §6 | Worker と secret を削除 | — | $0（Free） | 1 |
+| **1. 全体 Pacer** | 今の Worker に Pacer DO（SQLite、予約制・優先レーン、§1.5）と認証つき端点。GitHub の run は S2・arXiv の前に予約を取る（届かなければ今の pacer） | (1) 2 本の run を同時に流して、合算の間隔が S2 で鍵の上限以下・arXiv で 15 s 以上（ログで確認）。(2) 裏の rebuild の最中に quick を流し、quick の arXiv の待ちが 15 s を超えない。(3) 予約の待ちで HTTP のタイムアウトが起きない（ログに 0 件）。(4) 監査済み 4 テーマの作り直しでバイトが変わらない | フラグで無効にすれば今と同じ | — | $0（Free の DO の範囲） | 3〜4 |
+| **2. Container で影の生成** | オーナーが Workers Paid とカード登録。R2 の非公開バケット。Dockerfile、Workflow の骨組み、outbound intercept（CA の信頼、鍵の付与、ホストの検査）。**公開はしない**（結果は R2 に置くだけ） | **(1) 必須: 凍結したキャッシュの snapshot からのオフライン再生**（design 54 §3.10 のやり方: ネットワークを使わず、キャッシュに無い要求は失敗させる）で、GitHub の runner と Container の出力が**バイト一致**。監査済み 4 テーマは公開中の `lineage.json` とも一致。キャッシュだけで動かす切り替えが CLI に無ければ、この段階で足す。(2) ネットワークありの生成は参考（時間の記録だけ。一致は求めない）。(3) 段ごとの時間（cold start・復元・生成）を記録。(4) Container の環境と image に秘密が無い。(5) outbound の検査: 許可リストに無いホスト・`http:`・`Host` ヘッダーの偽装・鍵つき要求の別ホストへの 3xx がすべて拒否され、鍵が外に出ないことをテストで示す | Workflow を止め、R2 を消す。Paid は解約できる | 2 | 約 $5〜6 | 5〜7 |
+| **3. ゲートと版の形式（二重化）** | PUB-CF-* と契約テストを先に書く。Container でゲート、R2 の版の形式、Publisher DO、GitHub App の commit（commit-then-flip）、git からの取り込み（§2.4）、Function（`_routes.json`・ヘッダーの付け直し）、GitHub の ruleset（D-56-15）。**GitHub 経路が今どおり公開**し、同じ候補を Container のゲートにも通して比べる | 10 回続けて、同じ候補に対するゲートの判定と、作られる木（品質表・manifest を含む）のバイトが GitHub と一致。R2 の版は確認用の別 URL でだけ見える。「commit 成功・切り替え失敗」を人工的に起こして自動修復が働く。Function のヘッダーが静的な応答と一致（テスト） | Publisher を止める（公開に影響しない） | 2 | 同上 | **9〜12** |
+| **4. 新しい分野を Cloudflare で公開** | Worker のフラグで依頼を Workflow へ。テーマのデータの配信を Pages Functions ＋ R2 に。GitHub の書き手の更新は取り込みで R2 に反映（§2.4）。GitHub 経路は予備（フラグで戻せる） | 新しい分野 10 件で **中央値 ≤ 5 分・最大 ≤ 7 分**。**そのうち 3 件以上は裏の rebuild・regen・会議の仕事が動いている最中に依頼し、それでも中央値 ≤ 5 分**。2 件を同時に依頼する試験を 1 回（1 件目 ≤ 5 分、2 件目は記録して §3.5 の見込みと照らす）。移行が原因のゲートの失敗 0、毎日の突き合わせ（R2 = develop）が一致。戻す訓練（指し先の巻き戻し ≤ 1 分、GitHub 経路への切り替え ≤ 5 分）を 1 回ずつ | フラグを `github` に、データの配信を Pages の配備に | 3（quick 2・裏 1） | 約 $6〜8 | 4〜6 |
+| **5. 残りの定期の仕事を移す** | regen（`regen-themes`・`regen-retry`）、`theme-feeds`、`collect-weekly`・`collect-daily-watch`、会議の見張り・作り直し・新規（web build＋Pages の配備まで、§1.6）、watchdog を Workflows ＋ Container ＋ Cron に。`lighthouse`・`prod-e2e` は GitHub のまま Worker の Cron が dispatch（`schedule:` を外す） | 各仕事を 2 回ずつ Cloudflare で回し、結果が GitHub の回と同じ（データの差分が同じ、または説明できる）。GitHub の `schedule:` が 0。git からの取り込みが不要になったことを確認 | 仕事ごとにフラグで GitHub に戻す | 4 | 同上 | 7〜10 |
+| **6. GitHub の運用ワークフローを外す** | 段階 4 の後 30 日安定したら予備のワークフローを無効に、さらに 30 日で削除（§8）。runbook・safety-contracts・CLAUDE.md の手順を書き換え、GitHub の不要な secret を消す | 30 日間、Cloudflare 経路の失敗が予備で救われた例が 0、または原因が直っている | 削除前なら有効に戻すだけ。削除後は git の履歴から戻す | 4 | 同上 | 2〜4 |
+| **計** | | | | | | **約 31〜44（およそ 30〜45）** |
+
+- 前の版（計 25〜40）から増やした理由: 段階 1 に予約制と優先レーン、段階 2 に CA・outbound の検査・オフライン再生の切り替え、段階 3 に git からの取り込み・自動修復・Function のヘッダー・ruleset が加わった。段階 3 がいちばん重く、幅の上の方になる見込み。
+- 段階 0・1 は今の GitHub の経路の改善でもあり、移行をやめても無駄にならない。§3.3 の GitHub 側の最適化も同じ。
+- 段階 2 に進む条件: 段階 0 の結果に関係なく進めてよい（目的 (b) は速さとは別）。ただし段階 0 で「Cloudflare からの方が 429 が多い」「arXiv・OpenAlex が Cloudflare の送信元を拒む」と出たら、その要求だけ GitHub に残す案を検討する。
+- `max_instances` は費用の天井でもある（§5.2）。上げるときは本書を直してから。
+
+### 4.2 止める規則（オーナーに見える形で）
+
+- 段階 4 の 10 件で中央値が 5 分を超えたら、D-56-7 の規則どおり G1 の枠を 5 にして、さらに 10 件測る。
+- **それでも中央値が 5 分を超えたら、段階 5 に進まずに止め、オーナーに報告する**（#718 にコメントし、`needs-decision` の issue を開く）。選択肢は「S2 の相談の結果を待つ」「5 分の目標を見直す」「目的 (b) のためだけに進める」。勝手に先へ進めない。
+- 段階 4 以降、毎週の p50・p90（下）が前の週より 60 s 以上悪くなったら、watchdog の issue を開く。
+
+### 4.3 段階の間で抜けていたもの
+
+- **依頼の上限と Workflow の作成**: Worker は今の QuotaCounter（1 時間 10 件・1 日 40 件）を**通ってから** Workflow の instance を作る。instance の id は依頼 id にし、同じ依頼の再送で 2 つ目を作らない。Workflow の step の再試行（最大 3 回）と、依頼ごとの裏の rebuild（1 本まで）は依頼の数に数えないが、回数に上限をつけて費用の天井に入れる（§5.2）。
+- **依頼 → 公開の時間の見張り**: Publisher が依頼の受付時刻と切り替えの時刻を SQLite に残し、毎週の p50・p90 を watchdog が出す（段階 1 から GitHub の run でも同じ数え方で記録して、移行の前後を比べられるようにする）。
+- **秘密の移し替え**: §5.5 の表のとおり、段階ごとに登録・削除する。
 
 ---
 
@@ -224,38 +336,62 @@ warm（再依頼）は 300 s → **約 120〜170 s** の見込み（生成 89 s 
 | 製品 | 込み枠（Workers Paid、月 $5） | 超過 |
 |---|---|---|
 | Workers | 1,000 万要求・CPU 3,000 万 ms | $0.30/100 万要求・$0.02/100 万 CPU ms |
-| Workflows | 1,000 万要求・CPU 3,000 万 ms・保存 1 GB-月・step 50 万 | 保存 $0.20/GB-月・step $0.80/10 万（step と保存の課金は 2026-08-10 から） |
-| Containers | メモリ 25 GiB-時・CPU 375 vCPU-分・ディスク 200 GB-時。外向き通信は北米・欧州 1 TB | $0.0000025/GiB-秒・$0.000020/vCPU-秒・$0.00000007/GB-秒。メモリとディスクは**割り当て量**で、CPU は実使用で課金 |
+| **Pages Functions** | **Workers の要求として数える**（同じ込み枠）。Functions を呼ばない静的な要求は無料・無制限 | Workers と同じ |
+| Workflows | 1,000 万要求・CPU 3,000 万 ms・保存 1 GB-月・step 50 万 | 保存 $0.20/GB-月・step $0.80/10 万 |
+| Containers | メモリ 25 GiB-時・CPU 375 vCPU-分・ディスク 200 GB-時。外向き通信は北米・欧州 1 TB（R2 への送信もこの料金） | $0.0000025/GiB-秒・$0.000020/vCPU-秒・$0.00000007/GB-秒。メモリとディスクは**割り当て量**、CPU は実使用。**眠るまでの時間も課金** |
+| **ログ（Workers Logs・Containers のログ）** | **2026-12-01 から Cloudflare Observability の料金**: 取り込み 50 GB/請求期間・保存 10 GB-月（アカウントで共有） | 取り込み $0.25/GB・保存 $0.10/GB-月 |
 | Durable Objects | 100 万要求・40 万 GB-秒。SQLite の行の読み 250 億・書き 5,000 万・保存 5 GB-月 | $0.15/100 万要求ほか |
-| R2（Standard） | 保存 10 GB-月・Class A 100 万・Class B 1,000 万・外向き無料 | $0.0185/GB-月・A $4.50/100 万・B $0.36/100 万。**上限で止まらない** |
+| R2（Standard） | 保存 10 GB-月・Class A 100 万・Class B 1,000 万・外向き無料 | $0.0185/GB-月（2027-01-01 から、既存の契約は 2027-03-15 から）・A $4.50/100 万・B $0.36/100 万。**上限で止まらない** |
 | Cron Triggers | アカウントに 1,000 本（Free は 5 本） | — |
-| 静的 assets | 要求は無料・無制限、保存も無料 | — |
-| Workers Builds | ビルド 6,000 分/月（Free は 3,000 分） | $0.005/分 |
 
 ### 5.2 月額の見積もり
 
-前提（推定）: quick 60 回（各 5 分）、裏 rebuild・expand 20 回（各 15 分）、定期の仕事 30 回（各 10 分）。Container は `standard-1`（4 GiB・ディスク 8 GB）、CPU の実使用率 30 %。
+前提（推定）: 新しい分野の依頼 60 回。**各依頼に裏の rebuild が 1 本つく**ので Container の run は 2 本（quick 8 分＋裏 20 分）。定期の仕事 30 回（各 10 分）。各 run の終わりに眠るまで 2 分（`setInactivityTimeout`）。Container は `standard-1`（4 GiB・ディスク 8 GB）、CPU の実使用率 30 %。
 
 | 項目 | 量 | 費用 |
 |---|---|---|
 | Workers Paid の基本 | — | $5.00 |
-| Containers のメモリ | 15 時間 × 4 GiB = 60 GiB-時（込み 25） | 約 $0.32 |
-| Containers の CPU | 15 時間 × 0.5 vCPU × 30 % ≈ 135 vCPU-分（込み 375） | $0 |
-| Containers のディスク | 15 時間 × 8 GB = 120 GB-時（込み 200） | $0 |
-| R2 | 保存 1 GB 未満（版は中身のハッシュで重ねない）、書き込み 3 万、読み 30 万（Cache API の後ろ） | $0 |
-| Workflows・DO・Workers の要求 | 込み枠の 1 % 未満 | $0 |
-| **計** | | **約 $5〜7/月** |
+| Container の稼働時間 | 60 ×（8＋20＋2×2）分＋30 ×（10＋2）分 ≈ **38 時間** | — |
+| Containers のメモリ | 38 時間 × 4 GiB = 152 GiB-時（込み 25） | 約 $1.14 |
+| Containers の CPU | 38 時間 × 0.5 vCPU × 30 % ≈ 342 vCPU-分（込み 375） | $0 |
+| Containers のディスク | 38 時間 × 8 GB = 304 GB-時（込み 200） | 約 $0.03 |
+| Containers の外向き通信 | 候補・キャッシュの書き戻しで 1 run 数十 MB、計 10 GB 未満（込み 1 TB） | $0 |
+| ログ | 1 run 数 MB として月 1 GB 未満（込み 50 GB）。Container のログは警告以上に絞る | $0 |
+| R2 | 保存 1 GB 未満、書き込み 3 万、読み 30 万（Function のキャッシュの後ろ）。外向き無料 | $0 |
+| Pages Functions・Workers・Workflows・DO | `_routes.json` でデータのパスだけに限るので、テーマのページの表示 1 回で数要求。込み枠の 1 % 未満 | $0 |
+| **計** | | **約 $6〜8/月** |
 
-上限まで使った場合（依頼の上限 1 日 40 件 × 30 日、各 20 分の Container）: メモリ 約 $14・CPU 約 $4・ディスク 約 $1 で **計 約 $25/月**。依頼の上限（今の QuotaCounter、1 時間 10 件・1 日 40 件）と Container の最大同時数の設定が費用の天井になる。GitHub Actions は public repo なので PR の CI は今も無料。
+上限まで使った場合（依頼の上限 1 日 40 件 × 30 日 = 1,200 件、各依頼に quick 8 分＋裏 20 分＋眠るまで 2 分 × 2 = 32 分 → 640 時間）: メモリ 約 $23・CPU 約 $6.5・ディスク 約 $1.2・基本 $5 で **計 約 $36/月**（前の版の $25 は、裏の rebuild と眠るまでの時間を数えていなかった）。上限は QuotaCounter（1 時間 10 件・1 日 40 件）、Workflow の再試行の上限、Container の `max_instances` で決まる。GitHub Actions は public repo なので PR の CI は今も無料。
 
-### 5.3 オーナーがすること（エージェントは秘密を入力しない）
+### 5.3 費用の歯止め
+
+- **支払いの上限（spending limit）**: Cloudflare は Workers と Durable Objects に製品ごとの上限と通知を設定できる（公式）。**Containers・R2 などは対象外**（「他の製品は今後」）。上限に達すると新しい Worker の呼び出しが止まり、サイトの Function も止まるので、**止める上限は高め（例 $50）にし、通知（80 % で警告）を主に使う**。
+- Containers と R2 の歯止めは、請求の通知（金額のしきい値）、依頼の上限、`max_instances`、Workflow の再試行の上限、Container を明示的に止めること、ログの絞り。
+
+### 5.4 オーナーがすること（エージェントは秘密を入力しない）
 
 1. Cloudflare のアカウントを Workers Paid（月 $5）に切り替え、支払いカードを登録（R2 の有効化にも必要）。**アカウント全体の契約なので、同じアカウントの他のプロジェクトにも Paid の上限と課金が及ぶ**。
-2. 請求の通知（金額のしきい値）を設定する。
-3. GitHub App を作り、このリポジトリだけに入れる（権限は contents:write。watchdog の issue も App で開くなら issues:write）。秘密鍵は `wrangler secret put` で本人が入力。
+2. 請求の通知と、Workers・Durable Objects の支払いの上限（§5.3）を設定する。
+3. GitHub App を作り、このリポジトリだけに入れる（権限は contents:write。watchdog の issue も App で開くなら issues:write）。秘密鍵は `wrangler secret put` で本人が入力。D-56-15 の ruleset を作る（設定画面の操作）。
 4. S2・OpenAlex の鍵を Worker に `wrangler secret put` で本人が入力（GitHub の secret とは別に）。
 5. S2 に上限の引き上げ・429 の理由を相談（D-55-6）。
 6. 各段階の deploy・フラグの切り替えの承認。
+
+### 5.5 秘密の移し替え表
+
+| 秘密 | 今の置き場 | 移行後の置き場 | 入れる段階 | 消す段階 | 入れる人 |
+|---|---|---|---|---|---|
+| Pacer の認証トークン（新規） | — | Worker の secret と GitHub の secret（GitHub の run が予約を取る） | 1 | GitHub 側は 6 | オーナー |
+| S2 の鍵（`PAPERPILOT_S2_API_KEY`・`S2_API_KEY`） | GitHub の secret | Worker（outbound intercept）の secret | 2 | GitHub 側は 6 | オーナー |
+| OpenAlex の鍵とメール（`PAPERPILOT_OPENALEX_API_KEY`・`OPENALEX_EMAIL`） | GitHub の secret | Worker の secret | 2 | GitHub 側は 6 | オーナー |
+| GitHub App の秘密鍵・App id・installation id（新規） | — | Worker（Publisher）の secret | 3 | — | オーナー |
+| Publisher の取り込み端点のトークン（新規） | — | Worker の secret と GitHub の secret（GitHub の書き手が呼ぶ） | 3 | 両方とも 6 | オーナー |
+| `GH_PAT` | GitHub の secret | 不要 | — | 6 | — |
+| `GH_DISPATCH_PAT` | Worker の secret | Worker の secret（権限を actions:write だけに絞り、`prod-e2e`・`lighthouse`・`pages.yml` の dispatch に使う） | 5 で絞る | — | オーナー |
+| `CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` | GitHub の secret | GitHub の secret のまま（`pages.yml` が使う、D-56-5 ★b） | — | — | — |
+| 使わなくなった LLM の鍵 | GitHub の secret | 不要 | — | 6 | — |
+
+runbook の秘密の表（期限つき）も同じ PR で直す。
 
 ---
 
@@ -263,26 +399,34 @@ warm（再依頼）は 300 s → **約 120〜170 s** の見込み（生成 89 s 
 
 ### 6.1 秘密と権限
 
-- **Container は GitHub の書き込み権限を持たない**。S2・OpenAlex の鍵も持たない（outbound intercept の Worker が付ける）。Container が持つのは R2 の読み書き（Worker 経由）だけ。
+- **Container は GitHub の書き込み権限を持たない**。S2・OpenAlex の鍵も持たない（outbound intercept の Worker が、hostname と protocol を確かめてから付け、`redirect: "manual"` で転送する。§1.4）。Container が持つのは R2 の読み書き（Worker 経由）だけ。
 - GitHub への commit は Publisher（Worker）だけが、App の短命トークン（1 時間）で行う。許可するパスは `data/published/**`・`data/state/**` だけで、Publisher が commit の前に検査する。
-- 秘密はすべて `wrangler secret put`（本人が入力、stdin）。runbook の秘密の表（期限つき）に載せる。リポジトリ・ログ・文書に秘密・アカウント ID・個人名・個人のメール・ローカルのパスを書かない（public repo）。bot の commit の作者は App の名前。
-- R2 のバケットは非公開（公開バケットにしない）。配信は Pages Functions のパスの許可リスト経由だけ。
+- **GitHub App の権限の広さ（D-56-15）**: contents:write は develop 全体（コード・ワークフローを含む）に書ける。今の develop には branch protection が無く、ruleset は「develop・main の削除と force-push の禁止」だけ。Publisher の許可リストは Worker のコードの中の検査なので、Worker が乗っ取られれば効かない。案:
+  - ★a. GitHub の push ruleset の「Restrict file paths」で `.github/**`・`apps/**`・`packages/**`・`scripts/**`・ルートの設定ファイル（`package.json`・`pnpm-lock.yaml` など）への push を禁じ、オーナー（管理者）だけを例外にする。App は例外にしない。public の個人リポジトリで push ruleset が使えるかは**未確認**（段階 3 で確かめる。使えなければ b）。
+  - b. ruleset を使わず、毎日の Cron で App の commit が触ったパスを調べ、許可リストの外があれば watchdog で知らせる（事後の検出だけ。リスクとして受け入れる）。
+- 秘密はすべて `wrangler secret put`（本人が入力、stdin）。リポジトリ・ログ・文書に秘密・アカウント ID・個人名・個人のメール・ローカルのパスを書かない（public repo）。bot の commit の作者は App の名前。
+- R2 のバケットは非公開。配信は Pages Functions のパスの許可リスト経由だけ。
+- **`_routes.json`**: Functions を置くと、何も指定しなければ**すべての要求が Function を通り**、Workers の要求として課金される（公式）。`include` をテーマのデータのパス（`/themes/*`。`themes-manifest.json`・`_quality.json` もこの下にある。ほかに `/lineage-quality-v1.json`）だけにし、`/themes/*` のうち JSON・`feed.xml` 以外は Function が静的なファイル（`env.ASSETS`）に渡す。規則は合計 100 本・1 本 100 文字まで。
+- **ヘッダー**: Pages の `_headers` は **Function の応答には付かない**（公式）。今の `_headers`（`csp-hash.ts` が書く: CSP の `frame-ancestors 'self'`・HSTS・`X-Content-Type-Options: nosniff`・Referrer-Policy・Permissions-Policy）と、今の静的な JSON の応答が持つ Cache-Control・Content-Type・CORS のヘッダーを、Function が同じ値で付け直す。静的な応答と Function の応答のヘッダーを比べるテストを置く（PUB-CF-6）。
 - 保存してはいけないものは今と同じ表を R2 でも守る: S2 abstract fallback の答え（#560、NOTICE.md）、`classifications.json`、arXiv HTML の原文（引用文だけ）、論文の PDF（design 51 B8）。
-- 依頼の乱用は今の上限（QuotaCounter）＋ Container の最大同時数で止める。
+- 依頼の乱用は今の上限（QuotaCounter）＋ Container の `max_instances` で止める。
 
 ### 6.2 リスク
 
 | リスク | 影響 | 対策 |
 |---|---|---|
 | Containers は 2026-04 GA の新しい製品。ホストの再起動で途中で止まりうる | run の失敗・遅れ | step の再試行、段ごとに R2 へ書き出して途中から続ける。予備の GitHub 経路を段階 6 まで残す |
-| image が大きく cold start が長い（未確認） | 5 分の予算を食う | 段階 2 で測る。依頼の受付と同時に起動。image を小さくする（dev 依存を除く） |
-| 埋め込みの数値（CPU の違い） | 境目の候補の採否 | 同じ q8 ONNX と 4 桁の丸め・キャッシュ。段階 2 の監査済み 4 テーマのバイト一致で確かめる |
-| 配信の正本が 2 つ（R2 と git）になる | 食い違い | commit-then-flip と毎日の突き合わせ。違えば watchdog |
-| GitHub の API の障害 | 公開が止まる（fail-closed） | Workflow の再試行（指数の待ち）。一定時間で諦めて知らせる |
-| R2・Containers の超過は上限で止まらない | 想定外の請求 | 請求の通知、依頼の上限、Container の最大同時数、Workflow の保持期間を短く |
+| image が大きく cold start が長い（未確認） | 5 分の予算を食う | 段階 2 で測る。依頼の受付と同時に起動。生成用と検査用で image を分けることも検討 |
+| 埋め込みの数値（CPU の違い） | 境目の候補の採否 | 同じ q8 ONNX と 4 桁の丸め・キャッシュ。段階 2 のオフライン再生のバイト一致で確かめる |
+| 配信の正本が 2 つ（R2 と git）、書き手が 2 つ（段階 4・5） | 食い違い・取りこぼし | commit-then-flip、git からの取り込み、10 分ごとの確認と毎日の突き合わせ（§2.4） |
+| 全体 Pacer が新しい分野を遅らせる | 5 分を超える | 予約制・優先レーン・background の割合の上限（§1.5）。段階 4 の受け入れに同時の依頼を含める |
+| 公開後の全検査の失敗が公開されたまま残る | 壊れた版が見え続ける | 今の D2 と同じ（警告・issue）。指し先の巻き戻しは数秒なので、自動で戻すかは D-56-14 で改めて決める |
+| GitHub の API の障害・書き込みの上限 | 公開が止まる（fail-closed） | Workflow の再試行（指数の待ち）、1 公開を約 3 要求にまとめる、`data/state` は 1 日 1 回 |
+| App の権限が広い | Worker が乗っ取られたらコードも書き換えられる | D-56-15（ruleset、または毎日の検査） |
+| R2・Containers の超過は上限で止まらない | 想定外の請求 | 請求の通知、依頼の上限、`max_instances`、Workflow の保持期間を短く、Container を明示的に止める |
 | 1 社にすべてを集める | Cloudflare の障害で全部止まる | 目的 (b) の裏返しとして受け入れる。コードは GitHub にあり、CLI は書き換えないので他所でも動く |
 | S2 の規約（上限を超えない・回避しない） | 鍵の停止 | Pacer で全呼び出し元の合算を守る。送信元を増やして量を増やさない |
-| 移行中の保守の重さ（2 系統） | 1 人保守の負担 | 段階を小さく、予備は期限つきで消す（§8） |
+| 移行中の保守の重さ（2 系統） | 1 人保守の負担 | 段階を小さく、予備は期限つきで消す（§8）。止める規則（§4.2） |
 | Workflows・Containers の料金や上限の変更 | 費用・設計の前提 | 段階ごとに公式ページを取り直す |
 
 ---
@@ -293,9 +437,9 @@ warm（再依頼）は 300 s → **約 120〜170 s** の見込み（生成 89 s 
 |---|---|---|---|
 | D-56-1 | 生成をどう動かすか | ★ a. Containers で今の CLI をそのまま / b. Workers・Workflows に書き直す（55 §4.2、15〜25 PR 日、埋め込みは Workers AI で数値が変わる） | ★ a |
 | D-56-2 | 「公開」と監査の記録 | ★ A. commit-then-flip / B. flip-then-mirror / C. R2 の目録だけ＋毎日の git snapshot / D. 今のまま（§2.2） | ★ A |
-| D-56-3 | 公開データの配り方 | ★ a. R2 の版を Pages Functions（同じ origin）で配る / b. 公開ごとに静的 assets を配備し直す / c. 今のまま Pages の配備に同梱 | ★ a |
-| D-56-4 | 画面の置き場所 | ★ a. 今の Pages プロジェクト（URL そのまま） / b. Workers の静的 assets に移す（Cloudflare は Pages からの移行ガイドを出している。URL が `*.workers.dev` に変わるか独自ドメインが要る） | ★ a（独自ドメインを買うときに b を再検討） |
-| D-56-5 | 画面の配備をどこで動かすか | ★ a. Workers Builds（Cloudflare）でビルドと `wrangler pages deploy`（要検証。今の Pages は Direct Upload で、Git 連携には後から切り替えられない） / b. GitHub の `pages.yml` をコードの配備だけに残す | ★ a、検証で無理なら b |
+| D-56-3 | テーマのデータの配り方 | ★ a. R2 の版を Pages Functions（同じ origin、`_routes.json` で限定）で配る / b. 公開ごとに静的 assets を配備し直す / c. 今のまま Pages の配備に同梱 | ★ a |
+| D-56-4 | 画面の置き場所 | ★ a. 今の Pages プロジェクト（URL そのまま） / b. Workers の静的 assets に移す（URL が変わるか独自ドメインが要る） | ★ a（独自ドメインを買うときに b を再検討） |
+| D-56-5 | web build と画面・ビルド時のページの配備をどこで動かすか | a. Workers Builds（Cloudflare）でビルドと配備（要検証。今の Pages は Direct Upload で、Git 連携には後から切り替えられない） / ★ **b. GitHub の `pages.yml` をコードとビルドの配備に残す**（会議のページ・sitemap・JS なしのページはビルドが要る、§1.6） | ★ b（**前の版の ★a から変更**） |
 | D-56-6 | GitHub への書き込みの資格情報 | ★ a. GitHub App（このリポジトリだけ、contents:write、短命トークン、bot 名で commit） / b. 細かい権限の PAT（本人の名前で記録される） | ★ a |
 | D-56-7 | 5 分のための G1 の枠 | ★ a. 10 のまま。段階 4 の後に中央値が 5 分を超えたら 5 に下げる規則を今決めておく / b. 今すぐ 5 / c. 0 にして裏 rebuild だけで埋める | ★ a |
 | D-56-8 | S2 への上限の相談（= D-55-6） | する / しない | ★ する |
@@ -303,6 +447,10 @@ warm（再依頼）は 300 s → **約 120〜170 s** の見込み（生成 89 s 
 | D-56-10 | 予備の GitHub 経路をいつ消すか | ★ 段階 4 の後 30 日安定で無効、さらに 30 日で削除 / 残し続ける | ★ 30＋30 日 |
 | D-56-11 | ブラウザの検査（lighthouse・prod-e2e） | ★ a. GitHub に残し、Worker の Cron が dispatch（`schedule:` を外す） / b. Container の Playwright に移す | ★ a |
 | D-56-12 | watchdog の通知 | ★ a. 段階 5 まで今の `alert.yml`、段階 6 で Worker が App（issues:write）で直接 issue を開く / b. ずっと `alert.yml` | ★ a |
+| D-56-13（新） | PUB-70 の web build と `@reads-built-site` のテストを、R2 への公開の前に流すか | ★ a. 読むもので分ける: 公開する JSON の写しを読むテストは R2 の候補の木に向けて公開前、HTML・sitemap を読むテストはそれを配る Pages の配備の前（PUB-CF-2） / b. 今どおり公開前に web build と全部を流す（+30〜40 s、推定） / c. 公開後だけにする（公開前の関門が減るので勧めない） | ★ a |
+| D-56-14（新） | 公開後の全検査が落ちたとき自動で前の版に戻すか（今のオーナー決定 D2・PUB-72 は「警告だけ」） | ★ a. **D2 のまま警告だけ**（issue・known-good を書かない、運用者が戻す） / b. 指し先を自動で前の版に戻し、issue で知らせる（巻き戻しが数秒になったので検討の価値はあるが、検査の不安定さで正しい版まで戻る恐れ） | ★ a（b にするならオーナーの決定で D2 を改める） |
+| D-56-15（新） | GitHub App の書ける範囲を GitHub 側でも絞るか | ★ a. push ruleset の「Restrict file paths」でコード・ワークフロー・設定への push を禁じ、オーナーだけ例外（使えるかは段階 3 で確認） / b. 絞らず、毎日 App の commit のパスを検査して知らせる（リスクとして受け入れる） | ★ a（使えなければ b） |
+| D-56-16（新） | 段階 4・5 で GitHub に残る書き手（regen・collect・会議など）の更新を R2 にどう入れるか | ★ a. GitHub の release の最後に Publisher の取り込みを呼び、10 分ごとの確認で取りこぼしを拾う（§2.4） / b. GitHub の書き手もすべて Publisher に公開を頼むよう書き換える | ★ a |
 
 迷ったら全部★で。D-55-1（案 C の全面の書き直し）は「進めない」のまま: 本計画は D1・Astro・Workers AI への書き直しを含まない。
 
@@ -314,50 +462,66 @@ warm（再依頼）は 300 s → **約 120〜170 s** の見込み（生成 89 s 
 |---|---|---|
 | `theme-on-demand.yml` | 外す（段階 6） | Workflow `theme-build` |
 | `regen-themes.yml`・`regen-retry.yml` | 外す | Workflow ＋ Cron |
-| `pages-release.yml`（データの公開の部分）・`pages-rollback.yml` | 外す（D-56-5=b なら画面の配備の部分だけ残す） | Publisher DO の指し先・Pages の前の配備 |
-| `pages.yml` | D-56-5=a なら外す | Workers Builds |
+| `pages-release.yml`（データの公開の部分）・`pages-rollback.yml` | データの公開の部分は外す。画面の配備の部分は `pages.yml` に寄せて残す | Publisher DO の指し先・Pages の前の配備 |
+| `pages.yml` | **残す**（コードとビルドの配備、D-56-5 ★b）。data だけの commit での起動はまとめての再ビルドに変える | — |
 | `collect-weekly.yml`・`collect-daily-watch.yml`・`theme-feeds.yml` | 外す | Workflow ＋ Cron |
-| `conference-watch.yml`・`conference-lineage-regen.yml`・`conference-on-demand.yml` | 外す | Workflow ＋ Cron（新規は手動の起動） |
+| `conference-watch.yml`・`conference-lineage-regen.yml`・`conference-on-demand.yml` | 外す（web build と配備は `pages.yml` の dispatch） | Workflow ＋ Cron（新規は手動の起動） |
 | `data-audit.yml` | push の起動を外す（データの検査は Container のゲートへ）。データを変える PR の検査は残す | Container のゲート |
 | `alert.yml` | D-56-12=a なら外す | Worker が直接 issue |
 | `tests.yml`・`e2e.yml`・`lighthouse.yml` | 残す（PR の CI） | — |
 | `prod-e2e.yml` | 残す（`schedule:` を外し、Worker の Cron が dispatch） | — |
 | `legacy-redirects.yml` | 残す（GitHub Pages の転送サイト、手動だけ） | — |
 
-外した後に GitHub の secret から消すもの: `PAPERPILOT_S2_API_KEY`・`S2_API_KEY`・`PAPERPILOT_OPENALEX_API_KEY`・`OPENALEX_EMAIL`・`GH_PAT`、使わなくなった LLM の鍵、`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`（D-56-5=a のとき）。Worker の `GH_DISPATCH_PAT` は `prod-e2e`・`lighthouse` の dispatch に要るので、権限を actions:write だけに絞って残す。
+外した後に GitHub の secret から消すものは §5.5 の表のとおり。`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` は `pages.yml` が使うので残す。
 
 ---
 
 ## 9. 確かめていないこと
 
-- Container の cold start（約 1 GB の image）と R2 からの復元の時間。`standard-1` で生成の CPU が足りるか。
-- outbound intercept を通したときの S2・arXiv の応答時間と 429 の率（段階 0 は Worker から、段階 2 で Container から測る）。
-- Workers Builds から `wrangler pages deploy` を動かせるか（D-56-5）。Workers Builds で Container の image を作れること自体は公式 FAQ にある。
-- GitHub の Git Data API による commit の所要時間（3〜10 s と見ている）。
+- Container の cold start（約 1.5 GB の image）と R2 からの復元の時間。`standard-1` で生成と公開後の全検査の CPU が足りるか。
+- outbound intercept を通したときの S2・arXiv・OpenAlex の応答時間と 429 の率（段階 0 は Worker から、段階 2 で Container から測る）。
+- CLI にキャッシュだけで動かす切り替えがあるか（無ければ段階 2 で足す）。
+- コードの配備で known-good を記録すれば、コードのマージの後の最初の依頼も data-only になるか（§3.2 の「GitHub のまま最適化」の前提）。
+- GitHub の Git Data API による commit の所要時間（3〜10 s と見ている）と、tree に中身を直接入れたときの大きさの上限。
+- public の個人リポジトリで push ruleset の「Restrict file paths」が使えるか（D-56-15）。
 - data だけの commit で GitHub のどのワークフローが走るか（paths の調整の範囲）。
-- 月額の見積もりの前提（回数・時間）は推定。段階 2〜4 で実測して直す。
+- 今の静的な JSON の応答が持つヘッダー（CORS を含む）の一覧（段階 3 で実測してテストにする）。
+- 月額の見積もりの前提（回数・時間・ログの量）は推定。段階 2〜4 で実測して直す。
 
 ---
 
 ## 10. 出典（取得 2026-12-13）
 
+公式ドキュメントは各ページの `index.md`（Markdown 版）を取得して確かめた。
+
 | 内容 | URL | ページの更新日 |
 |---|---|---|
 | Workers の上限（CPU 5 分、メモリ 128 MB、Cron 1,000 本/アカウント、静的 assets 100,000 ファイル・25 MiB） | https://developers.cloudflare.com/workers/platform/limits/ | 2026-11-25 |
-| Workers の料金（Paid $5、要求・CPU、KV） | https://developers.cloudflare.com/workers/platform/pricing/ | 2026-12-08 |
+| Workers の料金（Paid $5、要求・CPU。Workers Logs は 2026-12-01 から Observability の料金。R2 の保存料金の改定） | https://developers.cloudflare.com/workers/platform/pricing/ | 2026-12-08 |
+| Observability の料金（取り込み・保存、Containers のログを含む、2026-12-01 から） | https://developers.cloudflare.com/observability/pricing/ | — |
+| Workers Logs（保持 7 日、標本化） | https://developers.cloudflare.com/workers/observability/logs/workers-logs/ | 2026-12-03 |
 | Workflows の上限（step の CPU・wall time 無制限・状態 1 GB・`step.sleep` 1 年・schedules 100 本） | https://developers.cloudflare.com/workflows/reference/limits/ | 2026-12-08 |
 | Workflows の料金（step・保存の課金は 2026-08-10 から） | https://developers.cloudflare.com/workflows/reference/pricing/ | 2026-12-08 |
+| Containers と Sandboxes の GA（2026-04-13） | https://developers.cloudflare.com/changelog/post/2026-04-13-containers-sandbox-ga/ | 2026-04-13 |
 | Containers の上限と種類（standard-1 など、image の保存 50 GB） | https://developers.cloudflare.com/containers/platform/limits/ | 2026-12-03 |
-| Containers の料金 | https://developers.cloudflare.com/containers/platform/pricing/ | 2026-12-07 |
+| Containers の料金（割り当て量で課金、眠るまで課金、R2 への送信も外向き通信、ログは Workers Logs と同じ料金） | https://developers.cloudflare.com/containers/platform/pricing/ | 2026-12-07 |
 | Containers の FAQ（cold start 1〜3 秒、ディスクは一時、ホストの再起動、Workers Builds、秘密） | https://developers.cloudflare.com/containers/faq/ | 2026-12-03 |
-| Containers の outbound intercept（`enableInternet: false`、許可ホスト） | https://developers.cloudflare.com/containers/configuration/outbound-traffic/ | — |
+| Containers の outbound intercept（`enableInternet: false`、HTTPS の一時 CA `/etc/cloudflare/certs/cloudflare-containers-ca.crt`、`NODE_EXTRA_CA_CERTS`、`Host` ヘッダーと `redirect: "manual"` の注意） | https://developers.cloudflare.com/containers/configuration/outbound-traffic/ | — |
+| Container の無操作で眠るまでの時間（`setInactivityTimeout()`） | https://developers.cloudflare.com/containers/guides/migrate-to-durable-object-container-api/ | — |
+| Container の設定（`max_instances`・`instance_type`・`observability`） | https://developers.cloudflare.com/workers/wrangler/configuration/#containers | — |
 | R2 の料金（込み枠、上限で止まらない点は design 50） | https://developers.cloudflare.com/r2/pricing/ | 2026-12-08 |
 | R2 の Workers API（条件つきの書き込み `onlyIf`） | https://developers.cloudflare.com/r2/api/workers/workers-api-reference/ | — |
 | Durable Objects の上限 | https://developers.cloudflare.com/durable-objects/platform/limits/ | 2026-11-13 |
 | Durable Objects の料金 | https://developers.cloudflare.com/durable-objects/platform/pricing/ | 2026-12-11 |
+| 支払いの上限と通知（Workers・Durable Objects のみ、他の製品は対象外） | https://developers.cloudflare.com/billing/manage/spend-management/ | — |
+| Cache API（`cache.delete` はそのデータセンターだけ、内容は他のデータセンターに複製されない） | https://developers.cloudflare.com/workers/runtime-apis/cache/ | — |
 | Cron Triggers（UTC、反映に最大 15 分） | https://developers.cloudflare.com/workers/configuration/cron-triggers/ | 2026-11-18 |
-| 静的 assets の料金と制限（要求は無料・無制限） | https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/ | 2026-11-12 |
+| Pages Functions の料金（Workers の要求として課金、静的な要求は無料） | https://developers.cloudflare.com/pages/functions/pricing/ | 2026-12-03 |
+| Pages Functions の `_routes.json`（既定ではすべての要求が Function を通る、規則 100 本・100 文字） | https://developers.cloudflare.com/pages/functions/routing/ | — |
+| Pages の `_headers`（Function の応答には付かない） | https://developers.cloudflare.com/pages/configuration/headers/ | — |
 | Pages の上限（20,000 ファイル、配備の保持） | https://developers.cloudflare.com/pages/platform/limits/ | 2026-11-28 |
 | Pages の Direct Upload（Git 連携に後から切り替えられない） | https://developers.cloudflare.com/pages/get-started/direct-upload/ | — |
 | Workers Builds の上限と料金 | https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/ | 2026-10-28 |
-| 実測 | run 48398184430（KD の初回）、48401211951（KD の expand）、47628731415（Semantic Segmentation）、47544092117（warm）。design 54 §3.8〜§3.10、design 55（PR #692） | — |
+| GitHub REST API の secondary rate limit（内容を作る要求は 1 分 80・1 時間 500） | https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api | — |
+| GitHub の ruleset の規則（Restrict file paths） | https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets | — |
+| 実測 | run 48398184430（KD の初回）、48401211951（KD の expand: promote 105 s・fast-publish 53 s）、47628731415（Semantic Segmentation）、47544092117（warm）。design 54 §3.8〜§3.10、design 55（PR #692）。develop の ruleset（`gh api repos/<repo>/rulesets`、2026-12-13） | — |
