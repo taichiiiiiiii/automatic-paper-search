@@ -49,6 +49,7 @@ import {
   resolveFocus,
   resolveView,
 } from "../../../lib/lineage/core";
+import { isFoundationalCite } from "../../../lib/lineage/foundational";
 import {
   FOOTER_HINT,
   LIST_FOOTER_HINT,
@@ -388,7 +389,7 @@ export function LineageGraph({ artifact, initialFocusId }: LineageGraphProps) {
               setLayout("topics");
             }}
           />
-          {model.isGraphSvg && <Legend />}
+          {model.isGraphSvg && <Legend hasFoundational={artifact.edges.some(isFoundationalCite)} />}
           {model.isTopics && model.topics && (
             <TopicsGallery
               topics={model.topics}

@@ -9,6 +9,10 @@
 
 import type { Relation } from "../../../lib/lineage/core";
 import {
+  FOUNDATIONAL_CITE_LABEL_JA,
+  FOUNDATIONAL_CITE_LEGEND_JA,
+} from "../../../lib/lineage/foundational";
+import {
   ALL_RELATIONS,
   CANDIDATE_NOTE,
   CANDIDATE_SUFFIX,
@@ -28,8 +32,13 @@ const RELATION_JA_PAREN: Record<Relation, string> = {
   contrasts: "対立",
 };
 
-export function Legend() {
+/** `hasFoundational`: the drawn artifact has foundational reference-list
+ * cites (#715). The extra row shows only for an UNAUDITED collection (an
+ * audited one keeps them as plain 拡張). No conference has such edges today;
+ * the row is a guard for when one does. */
+export function Legend({ hasFoundational = false }: { hasFoundational?: boolean } = {}) {
   const audited = useRelationAudited();
+  const showFoundational = hasFoundational && !audited;
   return (
     <details className="rounded-md border border-rule p-3 text-xs" open>
       <summary className="cursor-pointer font-medium text-ink-muted">
@@ -48,6 +57,12 @@ export function Legend() {
           </span>
         ))}
       </div>
+      {showFoundational && (
+        <p className="mt-2 text-ink-muted" data-legend-foundational>
+          <span className="font-semibold text-ink">{FOUNDATIONAL_CITE_LABEL_JA}</span>：
+          {FOUNDATIONAL_CITE_LEGEND_JA}
+        </p>
+      )}
       {!audited && <p className="mt-2 text-ink-subtle">{CANDIDATE_NOTE}</p>}
     </details>
   );

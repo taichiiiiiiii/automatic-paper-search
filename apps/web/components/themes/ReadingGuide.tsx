@@ -15,7 +15,15 @@ import {
   citationFunctionDisplay,
   citationReliabilityJa,
 } from "../../lib/lineage/citation-function";
-import { CITATION_LOOKS, type CitationLegendKind } from "../../lib/lineage/edge-style";
+import {
+  CITATION_LOOKS,
+  type CitationLegendKind,
+  FOUNDATIONAL_DASH,
+} from "../../lib/lineage/edge-style";
+import {
+  FOUNDATIONAL_CITE_LABEL_JA,
+  FOUNDATIONAL_CITE_LEGEND_JA,
+} from "../../lib/lineage/foundational";
 import { ALL_RELATIONS } from "../../lib/themes-tree";
 import { RELATION_DOT_CLASS } from "../lineage/graph/relation-colors";
 import { useRelationAudited } from "../lineage/relation-audit";
@@ -116,6 +124,7 @@ export function ReadingGuide({
   hasCodeLinks,
   hasAdjacent = false,
   citationKinds = [],
+  hasFoundational = false,
 }: {
   open: boolean;
   onToggle: (open: boolean) => void;
@@ -125,6 +134,8 @@ export function ReadingGuide({
   hasAdjacent?: boolean;
   /** R2-79: the named citation functions present in the theme (legend rows). */
   citationKinds?: readonly CitationLegendKind[];
+  /** #715: the theme has foundational reference-list cites (legend row). */
+  hasFoundational?: boolean;
 }) {
   const audited = useRelationAudited();
   return (
@@ -200,6 +211,33 @@ export function ReadingGuide({
             「引用」の線でも、Semantic Scholar
             が影響の大きい方法論の引用と判定したものは、やや太く濃く描きます（関係の種類や強い関係の数は変わりません）。
           </p>
+          {hasFoundational && (
+            <p className="mt-1 flex items-baseline gap-2" data-foundational-legend>
+              <svg
+                role="img"
+                aria-label={`緑の短い破線: ${FOUNDATIONAL_CITE_LABEL_JA}`}
+                width={24}
+                height={8}
+                viewBox="0 0 24 8"
+                className="shrink-0 translate-y-[-1px]"
+              >
+                <line
+                  x1={2}
+                  y1={4}
+                  x2={22}
+                  y2={4}
+                  className="stroke-[var(--rel-extends)]"
+                  strokeWidth={2}
+                  strokeLinecap="butt"
+                  strokeDasharray={FOUNDATIONAL_DASH}
+                />
+              </svg>
+              <span>
+                <span className="font-semibold text-ink">{FOUNDATIONAL_CITE_LABEL_JA}</span>：
+                {FOUNDATIONAL_CITE_LEGEND_JA}
+              </span>
+            </p>
+          )}
           {citationKinds.length > 0 && <CitationLegend kinds={citationKinds} />}
         </section>
         <section aria-labelledby="guide-badges">
