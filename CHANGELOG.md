@@ -13,7 +13,9 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 公開の定義の推奨: 同じ品質ゲートを通った版を先に bot が git に commit し、その後で R2 の指し先を切り替える（commit-then-flip）。ロールバックは指し先を戻すだけ。
 - 速さ: Knowledge Distillation の初回の実測 690 s（run 48398184430）→ GitHub のまま最適化（data-only の promote 105 s＋fast-publish 53 s、run 48401211951）で約 450 s／付属ファイルを公開の後へ回して約 390 s → Cloudflare で約 200〜305 s。Cloudflare に移って縮むのは約 100〜190 s で、移行の主な理由は運用の一本化。arXiv の 15 s 間隔と S2 の 429 は Cloudflare でも直らない。
 - Opus のレビューを反映: 全体 pacer は予約制＋優先レーン（新しい分野を裏の rebuild より先に）、PUB-70 の web build と `@reads-built-site` のテストは黙って外さず D-56-13 で決める、公開後の失敗は D2 のまま警告だけ（自動ロールバックは D-56-14）、段階 4・5 の書き手 2 つは git からの取り込みと自動修復で揃える、ビルド時にデータを読むページのため `pages.yml` を残す（D-56-5 ★b）、中身は sha256 名で不変・指し先だけ短い寿命のキャッシュ、段階 2 は凍結したキャッシュからのオフライン再生のバイト一致、Containers の HTTPS の一時 CA と鍵を付ける handler の検査、App の権限（D-56-15）、`_routes.json` と Function のヘッダー、ログ・裏の rebuild を含む費用。
-- 段階 0〜6（計 約 30〜45 PR 日）、月額 約 $6〜8（上限まで使って約 $36）。決めることは D-56-1〜16。
+- 段階 0〜6（計 約 30〜45 PR 日）、月額 約 $6〜8（上限まで使って約 $36、Workflow の再試行は含まない）。決めることは D-56-1〜16。
+- オーナー決定（2026-12-13「Cloudflare に移動で」）: 移行する、★ をすべて採用。文書の状態と §7 の表に記録した。
+- Opus の再レビューを反映: D-56-15 の ★ だった push ruleset の「Restrict file paths」は、GitHub 公式で Team プランの private・internal リポジトリだけと分かり、public の個人リポジトリでは使えない。★ を「GitHub App の書き込み先をデータ用の別リポジトリにし、本リポジトリへは写しのワークフローが data のパスだけを写す」に変えた（防止になる。新しい public リポジトリを作るので段階 3 の前にオーナーが再確認。それまでは毎日の検査でリスクを受け入れる）。App には `workflows` 権限を付けない。ほかに、background の予約を quick が横取りできる（待ち ≤ 15 s）、S2 の background の割合は段階 1 で測って決める、無いパスでの指し先の取り直しに歯止め（短い negative cache と回数の上限）、取り込みの検査は Publisher が起動する Container で流す、上限時の費用は再試行を含まないことと再試行込みの幅、「要確認」の前提（コードの配備で known-good を記録）を §0 にも書いた。
 
 ### Fixed — 作り直しの再試行（regen-retry）を Worker の cron から毎日起動する（#711）
 
