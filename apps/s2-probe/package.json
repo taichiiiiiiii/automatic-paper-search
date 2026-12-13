@@ -1,0 +1,16 @@
+{
+  "name": "@paperpilot/s2-probe",
+  "version": "0.0.0",
+  "private": true,
+  "description": "THROWAWAY design 56 stage 0 source probe (#724). Delete after the experiment.",
+  "type": "module",
+  "scripts": {
+    "test:probe": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261004.1",
+    "wrangler": "^4.147.0",
+    "yaml": "^2.9.1"
+  }
+}

@@ -69,6 +69,13 @@ jobs:
             echo "::warning::some tests skipped in CI — check the test output above"
           fi
 
+      - name: Test (throwaway s2-probe, #724)
+        # apps/s2-probe deliberately has no `test` script: `pnpm -r test` is
+        # also what pages-release's no-skip gate counts reports for, and a
+        # throwaway package must not change the production release gate.
+        # Remove this step together with apps/s2-probe after stage 0.
+        run: pnpm --filter @paperpilot/s2-probe test:probe
+
       - name: Validate bundle
         # Proves the exact tree the test step just built (and the release
         # pipeline will also build) still produces a valid bundle.

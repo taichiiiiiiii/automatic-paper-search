@@ -349,6 +349,7 @@ warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅を�
 | **計** | | | | | | **約 32〜46** |
 
 - 前の版（計 25〜40）から増やした理由: 段階 1 に予約制と優先レーン、段階 2 に CA・outbound の検査・オフライン再生の切り替え、段階 3 に取り込みの手順の design 57（段階 3 の前に書いてレビュー）と取り込みの実装・自動修復・Function のヘッダー、段階 6 にデータ用リポジトリと写しのワークフロー（D-56-15 c）が加わった。段階 3 がいちばん重く、幅の上の方になる見込み。
+- **段階 0 の実装（Issue #724、PR #725）**: 使い捨ての Worker `apps/s2-probe`（S2 96 件・arXiv HTML 6 件・OpenAlex 36 件）、腕 G の `stage0-s2-probe.yml`（`workflow_dispatch` のみ）、順番を回す `stage0-probe.mjs` を実装した。実施（deploy・secret 登録・dispatch）はオーナーの承認の後で、手順は `apps/s2-probe/README.md`。実施後に Worker・secret・workflow・`apps/s2-probe` を削除し、結果をこの表に書く。
 - 段階 0・1 は今の GitHub の経路の改善でもあり、移行をやめても無駄にならない。§3.3 の GitHub 側の最適化も同じ。
 - 段階 2 に進む条件: 段階 0 の結果に関係なく進めてよい（目的 (b) は速さとは別）。ただし段階 0 で「Cloudflare からの方が 429 が多い」「arXiv・OpenAlex が Cloudflare の送信元を拒む」と出たら、その要求だけ GitHub に残す案を検討する。
 - `max_instances` は費用の天井でもある（§5.2）。上げるときは本書を直してから。
