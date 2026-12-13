@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — テーマ生成の workflow が Groq の pacing（PAPERPILOT_GROQ_RPM）を渡せるようにする（#720）
+
+- `regen-themes.yml` の「Regenerate requested themes」と `theme-on-demand.yml` の「Generate theme lineage」「Generate expanded theme lineage (upgrade run)」の `env:` に `PAPERPILOT_GROQ_RPM: ${{ vars.PAPERPILOT_GROQ_RPM }}` を足した。`providerFactory.ts` は前からこの env を読んでいたが、workflow は渡していなかった（gpt-oss 系の既定は 20 RPM。無料枠が 10 RPM に下がったという報告があっても、pacing を合わせる手段がなかった）。
+- **既定は変わらない。** YAML に数値を書かず、リポジトリ変数が未設定なら空文字が渡り、コード側のモデル既定（gpt-oss-120b / 20b は 20 RPM・6000 TPM、ほかは 25 RPM）がそのまま効く。値は `env:` 経由だけ（`run:` に展開しない）。数値でない値は無視されて既定に戻る（既存の動作）。変数に値を入れる（例: 10）ことはリポジトリ設定の変更なので、この PR ではしていない。
+- 契約テスト 11 件（API 呼び出し 0）。`i720-groq-rpm-pacing.test.ts`: 3 step が同じ式で渡す、theme CLI を起動する step の集合と変数を持つ step の集合が一致、`run:` に展開しない。`groqRpmContract720.test.ts`（`buildProvider` → 本物の `requestWithRetry` → モックの無料枠）: 未設定（空文字）で gpt-oss-120b は 20 RPM のまま（3000 ms）、`10` なら 10 RPM のモックに 25 回呼んで 429 が 0・窓内最大 10 回（既定のままでは同じモックで 429 が出る）、日次上限（RPD）の 429 で遮断器が閉じたあとは要求も pacing 待ちも増えず `deriveRelation` がヒューリスティックの辺（`year_cite`・論文固有の rationale）を返す、Groq → Gemini の代替連鎖では閉じた Groq の分を Gemini が引き受け Gemini の日次上限のあとはヒューリスティック。
+- 調査で見つけた既知の穴（この PR では直していない）: 拡張 run の step は LLM の鍵を渡していないので、`PAPERPILOT_LINEAGE_LLM=on` のとき拡張 run だけ exit 3 になる → #722。
+
 ### Fixed — 作り直しの再試行（regen-retry）を Worker の cron から毎日起動する（#711）
 
 - `regen-retry.yml` の GitHub `schedule:`（`17 9 * * *`）は開始が 6〜17 時間遅れ、1 日は実行されなかった。`schedule:` を外して `workflow_dispatch` だけにし、本番 Worker の既存の Cron Trigger（毎日 00:30 UTC）が曜日の条件なしで毎日 dispatch する（live のときだけ。失敗は見張りの問題 `dispatch:regen-retry`）。Cron Trigger は増やしていない（`wrangler.jsonc` 変更なし）。
