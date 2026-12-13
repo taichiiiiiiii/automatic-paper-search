@@ -31,6 +31,10 @@ import { relationLabelFor } from "./relations";
 /** The approved label (owner decision 12/11). Plain wording, no internal terms. */
 export const FOUNDATIONAL_CITE_LABEL_JA = "基礎文献として引用（手法の発展かは未確認）";
 
+/** Short on-canvas edge label (the conference graph's 28px label box): the
+ * full label goes to aria-label / tooltip. */
+export const FOUNDATIONAL_CITE_SHORT_JA = "引用";
+
 /** One-line explanation for the evidence panel / tooltips. */
 export const FOUNDATIONAL_CITE_NOTE_JA =
   "分野の基礎文献として引用されていることを、参考文献リストから確認しています。引用文に、手法を発展させたという記述があるかは確認していません。";

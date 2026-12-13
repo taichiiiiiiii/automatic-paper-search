@@ -198,9 +198,12 @@ function PathView({
                 <div className="ml-3 flex flex-wrap items-center gap-2 text-ink-subtle">
                   <span aria-hidden="true">{step.direction === "forward" ? "↓" : "↑"}</span>
                   <span>
-                    {step.direction === "forward"
-                      ? `次の論文がこの論文を基にした: ${edgeRelationLabelJa(step.edge, audited)}`
-                      : `この論文が次の論文を基にした: ${edgeRelationLabelJa(step.edge, audited)}`}
+                    {/* #715: an UNAUDITED foundational reference-list cite
+                        only shows that one paper cites the other, so the
+                        step says 引用, not 基にした. */}
+                    {`${step.direction === "forward" ? "次の論文がこの論文を" : "この論文が次の論文を"}${
+                      isFoundationalCite(step.edge) && !audited ? "引用" : "基にした"
+                    }: ${edgeRelationLabelJa(step.edge, audited)}`}
                   </span>
                   <button
                     type="button"

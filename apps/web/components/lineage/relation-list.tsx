@@ -26,7 +26,11 @@
 import { useMemo } from "react";
 import type { LineageArtifact, LineageNode, Relation } from "../../lib/lineage/core";
 import { selectActiveEdges } from "../../lib/lineage/core";
-import { edgeRelationLabelJa, foundationalRationaleOverride } from "../../lib/lineage/foundational";
+import {
+  edgeRelationLabelJa,
+  foundationalRationaleOverride,
+  isFoundationalCite,
+} from "../../lib/lineage/foundational";
 import {
   ALL_RELATIONS,
   AUDITED_RELATION_NOTE,
@@ -59,6 +63,12 @@ const RELATION_BADGE_CLASS: Record<Relation, string> = {
   baseline_only: "bg-[var(--rel-baseline)] text-paper",
   contrasts: "bg-[var(--rel-contrasts)] text-paper",
 };
+
+/** #715: an UNAUDITED foundational reference-list cite is not a confirmed
+ * method development — muted, dashed outline instead of the solid extends
+ * colour (pattern + text, not colour alone). */
+const FOUNDATIONAL_BADGE_CLASS =
+  "border border-dashed border-[var(--rel-extends)] bg-transparent text-ink-muted";
 
 export interface RelationListProps {
   artifact: LineageArtifact;
@@ -157,7 +167,12 @@ export function RelationList({
                   <div className="flex flex-wrap items-baseline gap-2 text-sm">
                     <span className="font-medium text-ink">{nodeTitle(src)}</span>
                     <span
-                      className={`rounded px-1.5 py-0.5 text-xs font-semibold ${RELATION_BADGE_CLASS[edge.relation]}`}
+                      data-foundational-cite={isFoundationalCite(edge) && !audited ? "" : undefined}
+                      className={`rounded px-1.5 py-0.5 text-xs font-semibold ${
+                        isFoundationalCite(edge) && !audited
+                          ? FOUNDATIONAL_BADGE_CLASS
+                          : RELATION_BADGE_CLASS[edge.relation]
+                      }`}
                     >
                       {edgeRelationLabelJa(edge, audited)}
                     </span>

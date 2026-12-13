@@ -148,6 +148,11 @@ const X_AXIS_OPTION: Record<XAxisMode, { label: string; title: string }> = {
   },
 };
 
+/** #715: appended to the novelty hint when the (unaudited) theme has
+ * foundational reference-list cites, which the novelty mode does not count. */
+export const NOVELTY_FOUNDATIONAL_NOTE_JA =
+  "。「基礎文献として引用」の線は、手法の発展かを確かめていないため数えません";
+
 /** Zoom steps for the family tree (1 = cards at their natural size). */
 const ZOOM_STEPS: readonly number[] = [0.35, 0.5, 0.65, 0.8, 1, 1.25];
 const ZOOM_MIN = 0.1;
@@ -744,13 +749,20 @@ export function LineageTree({
   // otherwise the layout would reserve an empty row for any year that
   // contained only orphans (docs/assets/theme.js's render() comment).
   const { positioned, yearLabels, totalW, totalH, perLine, nodeH } = useMemo(
-    () => layoutChronological(nodesForLayout, artifact.edges, mode, { maxPerLine, nodeH: cardH }),
-    [nodesForLayout, artifact.edges, mode, maxPerLine, cardH],
+    // #715: `audited` decides whether foundational reference-list cites
+    // count as incremental in the novelty sort / colour.
+    () =>
+      layoutChronological(nodesForLayout, artifact.edges, mode, {
+        maxPerLine,
+        nodeH: cardH,
+        audited,
+      }),
+    [nodesForLayout, artifact.edges, mode, maxPerLine, cardH, audited],
   );
   const hasWrappedYears = yearLabels.some((yl) => yl.lines > 1);
   const modeData = useMemo(
-    () => computeModeData(nodesForLayout, artifact.edges, mode),
-    [nodesForLayout, artifact.edges, mode],
+    () => computeModeData(nodesForLayout, artifact.edges, mode, audited),
+    [nodesForLayout, artifact.edges, mode, audited],
   );
   const positionById = useMemo(() => {
     const map = new Map<string, { x: number; y: number }>();
@@ -1395,6 +1407,10 @@ export function LineageTree({
       {view === "tree" && (
         <p id="theme-xaxis-hint" className="mt-1 text-xs text-ink-subtle">
           並べ方: {X_AXIS_OPTION[mode].title}
+          {/* #715: novelty colour/sort skips unaudited foundational cites. */}
+          {mode === "novelty" && hasFoundational && (
+            <span data-novelty-foundational-note>{NOVELTY_FOUNDATIONAL_NOTE_JA}</span>
+          )}
         </p>
       )}
 

@@ -12,7 +12,16 @@
  * components/themes/LineageTree.tsx and lib/themes-export.ts instead.
  */
 
+import { isFoundationalCite } from "./lineage/foundational";
 import type { LineageEdge, LineageNode } from "./themes-quality";
+
+/** #715: an UNAUDITED foundational reference-list cite
+ * (`isFoundationalCite`) is not a confirmed method development, so the
+ * novelty mode (card colour and sort) does not count it as incremental; an
+ * audited collection keeps it as plain `extends` (a human judged it). */
+function countsForNovelty(e: LineageEdge, audited: boolean): boolean {
+  return !(isFoundationalCite(e) && !audited);
+}
 
 export const X_AXIS_MODES = [
   "rank",
@@ -140,6 +149,9 @@ export interface LayoutContext {
   edgesByNode: Map<string, LineageEdge[]>;
   pagerank: Map<string, number>;
   placedX: Map<string, number>;
+  /** #715: collection tier (audited exempts foundational cites from the
+   * novelty hedge). Defaults to false (hedged). */
+  audited?: boolean;
 }
 
 /** Scores a node for the given X-axis mode (lower = further left). The
@@ -181,6 +193,7 @@ export function scoreForMode(node: LineageNode, mode: XAxisMode, ctx: LayoutCont
       let incremental = 0;
       for (const e of edges) {
         if (e.dst !== node.id) continue; // only incoming edges describe this node's relation to its ancestors
+        if (!countsForNovelty(e, ctx.audited ?? false)) continue;
         if (e.relation === "supersedes" || e.relation === "contrasts") disrupt += 1;
         else if (
           e.relation === "successor" ||
@@ -244,7 +257,11 @@ export function computePagerank(
   return rank;
 }
 
-export function buildLayoutContext(nodes: LineageNode[], edges: LineageEdge[]): LayoutContext {
+export function buildLayoutContext(
+  nodes: LineageNode[],
+  edges: LineageEdge[],
+  audited = false,
+): LayoutContext {
   const parentsById = new Map<string, Set<string>>(nodes.map((n) => [n.id, new Set<string>()]));
   const edgesByNode = new Map<string, LineageEdge[]>(nodes.map((n) => [n.id, []]));
   for (const e of edges || []) {
@@ -253,7 +270,7 @@ export function buildLayoutContext(nodes: LineageNode[], edges: LineageEdge[]): 
     edgesByNode.get(e.src)?.push(e);
   }
   const pagerank = computePagerank(nodes, edges || []);
-  return { parentsById, edgesByNode, pagerank, placedX: new Map() };
+  return { parentsById, edgesByNode, pagerank, placedX: new Map(), audited };
 }
 
 export interface PositionedNode extends LineageNode {
@@ -297,6 +314,8 @@ export interface LayoutOptions {
   maxPerLine?: number;
   /** Card height in layout units (default NODE_H; see cardHeightFor). */
   nodeH?: number;
+  /** #715: collection tier for the novelty sort (default false = hedged). */
+  audited?: boolean;
 }
 
 /** Fit-to-width zoom the wrap aims for: phones (< 640px) and wider screens. */
@@ -461,7 +480,7 @@ export function layoutChronological(
     .sort((a, b) => a - b);
   if (byYear.has(UNKNOWN_YEAR)) years.push(UNKNOWN_YEAR);
 
-  const ctx = buildLayoutContext(nodes, edges);
+  const ctx = buildLayoutContext(nodes, edges, options.audited ?? false);
 
   if (effectiveMode !== "genealogy") {
     for (const y of years) {
@@ -615,6 +634,7 @@ export function computeModeData(
   nodes: LineageNode[],
   edges: LineageEdge[],
   mode: XAxisMode,
+  audited = false,
 ): Map<string, ModeDatum> {
   const meta = new Map<string, ModeDatum>();
 
@@ -630,6 +650,7 @@ export function computeModeData(
   if (mode === "novelty") {
     const incoming = new Map<string, string[]>(nodes.map((n) => [n.id, []]));
     for (const e of edges) {
+      if (!countsForNovelty(e, audited)) continue;
       incoming.get(e.dst)?.push(e.relation);
     }
     for (const n of nodes) {

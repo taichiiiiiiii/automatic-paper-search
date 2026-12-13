@@ -33,9 +33,12 @@
  * inline `style=` attribute and is unaffected by the CSP.
  */
 import { forwardRef, useState } from "react";
+import { FOUNDATIONAL_DASH } from "../../../lib/lineage/edge-style";
 import {
   edgeRelationLabelJa,
+  FOUNDATIONAL_CITE_SHORT_JA,
   foundationalRationaleOverride,
+  isFoundationalCite,
 } from "../../../lib/lineage/foundational";
 import { NODE_W } from "../../../lib/lineage/layout/constants";
 import type { GraphModel } from "../../../lib/lineage/layout/view-model";
@@ -138,8 +141,12 @@ export const GraphCanvas = forwardRef<SVGSVGElement, GraphCanvasProps>(function 
           const connected =
             hoveredId !== null && (edge.src === hoveredId || edge.dst === hoveredId);
           const dimmed = hoveredId !== null && !connected;
-          const baseOpacity = style ? Number(style.opacity) : 0.9;
-          const baseWidth = style ? Number(style.width) : 1.4;
+          // #715: an UNAUDITED foundational reference-list cite is drawn
+          // hedged (thin, faint, short dash — same look as the theme tree)
+          // and its on-canvas label is 引用, not the plain relation label.
+          const foundational = isFoundationalCite(edge) && !audited;
+          const baseOpacity = foundational ? 0.5 : style ? Number(style.opacity) : 0.9;
+          const baseWidth = foundational ? 1.2 : style ? Number(style.width) : 1.4;
           const opacity = dimmed ? baseOpacity * 0.25 : connected ? 1 : baseOpacity;
           const strokeWidth = connected ? baseWidth + 0.6 : baseWidth;
           const key = edgeKey(edge);
@@ -150,6 +157,7 @@ export const GraphCanvas = forwardRef<SVGSVGElement, GraphCanvasProps>(function 
             // biome-ignore lint/a11y/noStaticElementInteractions: mirrors hover/focus bubbling from the focusable hit-area <path> below (tabIndex + aria-label) to show the tooltip, same pattern as components/themes/LineageTree.tsx's edge <g>.
             <g
               key={key}
+              data-foundational-cite={foundational ? "" : undefined}
               onMouseEnter={() => setHoveredEdgeKey(key)}
               onMouseLeave={() =>
                 setHoveredEdgeKey((current) => (current === key ? null : current))
@@ -163,6 +171,8 @@ export const GraphCanvas = forwardRef<SVGSVGElement, GraphCanvasProps>(function 
                 fill="none"
                 strokeWidth={strokeWidth}
                 strokeOpacity={opacity}
+                strokeDasharray={foundational ? FOUNDATIONAL_DASH : undefined}
+                strokeLinecap={foundational ? "butt" : undefined}
                 markerEnd={`url(#arrow-${markerClass})`}
               />
               {/* Wider invisible hit-area, keyboard-focusable, so hovering/
@@ -187,6 +197,7 @@ export const GraphCanvas = forwardRef<SVGSVGElement, GraphCanvasProps>(function 
                     rx={3}
                     className={`fill-[var(--color-surface)] ${relationStrokeClass(markerClass)}`}
                     strokeWidth={1}
+                    strokeDasharray={foundational ? FOUNDATIONAL_DASH : undefined}
                   />
                   <text
                     x={path.labelX}
@@ -194,7 +205,7 @@ export const GraphCanvas = forwardRef<SVGSVGElement, GraphCanvasProps>(function 
                     textAnchor="middle"
                     className="fill-ink-subtle text-[0.6rem]"
                   >
-                    {label}
+                    {foundational ? FOUNDATIONAL_CITE_SHORT_JA : label}
                   </text>
                 </g>
               )}
