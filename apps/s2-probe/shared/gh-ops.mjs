@@ -24,7 +24,13 @@ export function makeGhOps({
   const state = { dispatched: false, id: null };
   const failures = [];
 
-  /** All recent runs of the repo (ONE unfiltered call, filtered client-side). */
+  /**
+   * All recent runs of the repo (ONE unfiltered call, filtered client-side).
+   * ASSUMPTION: per_page=100 (the API maximum, no pagination) is enough. The
+   * repo's recent run volume while this probe runs is far below 100 runs, so a
+   * fresh stage0 run or a production run cannot fall off the first page. If the
+   * repo ever gets >100 runs between two polls this would miss runs.
+   */
   async function listRuns() {
     const res = JSON.parse(
       await gh("api", `repos/${repo}/actions/runs?per_page=100`, "--jq", "{r: .workflow_runs}"),
@@ -74,6 +80,15 @@ export function makeGhOps({
     }
     const all = new Set(pending);
     if (state.id !== null) all.add(state.id);
+    if (all.size === 0) {
+      // dispatched, but no id and nothing active after the whole lookup window:
+      // never report this as a clean cancel (a queued run could still appear).
+      const msg =
+        "!!!! UNCONFIRMED: dispatched run never observed; check manually: gh run list -w stage0-s2-probe.yml";
+      log(msg);
+      failures.push(msg);
+      return { ok: false, ids: [] };
+    }
     let left = [...all];
     for (let attempt = 1; attempt <= cancelTries && left.length > 0; attempt++) {
       for (const id of left) {

@@ -103,7 +103,14 @@ export function makeCleanup({ stopC, cancelAllG, hasG }) {
 
 /** Run fn with SIGINT/SIGTERM + finally cleanup. */
 export async function withCleanup(fn, cleanup, proc = process) {
+  let cancelling = false;
   const onSignal = (code) => () => {
+    if (cancelling) {
+      // Interrupting the cancel could orphan the G run: ignore further signals.
+      console.error("cancel in progress, do not interrupt");
+      return;
+    }
+    cancelling = true;
     void cleanup().finally(() => proc.exit(code));
   };
   const int = onSignal(130);
@@ -113,9 +120,13 @@ export async function withCleanup(fn, cleanup, proc = process) {
   try {
     return await fn();
   } finally {
-    proc.off("SIGINT", int);
-    proc.off("SIGTERM", term);
-    await cleanup();
+    cancelling = true; // signals during the final cleanup are ignored too
+    try {
+      await cleanup();
+    } finally {
+      proc.off("SIGINT", int);
+      proc.off("SIGTERM", term);
+    }
   }
 }
 
@@ -136,7 +147,14 @@ export async function runCArm({ probe, kind, sleep, now = Date.now, log = (_m) =
     await sleep(pollMs);
     const r = await probe("/results");
     const state = r.body?.meta?.state;
-    if (state === "done" || state === "stopped") return r.body;
+    if (state === "done" || state === "stopped") {
+      // A "stopped" nobody asked for (dead-man lease stop, alarm failure) or a
+      // block with fewer finished rows than planned is NOT a valid block.
+      const finished = (r.body?.rows ?? []).filter((x) => x.status !== -1).length;
+      const truncated = state === "stopped" || finished < total;
+      if (truncated) log(`C ${kind}: block truncated (state ${state}, ${finished}/${total} rows)`);
+      return truncated ? { ...r.body, truncated: true } : r.body;
+    }
     if (now() > deadline) {
       log(`C ${kind}: deadline exceeded, stopping`);
       await probe("/stop", "POST").catch(() => {});
