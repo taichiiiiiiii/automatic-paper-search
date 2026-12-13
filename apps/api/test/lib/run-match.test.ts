@@ -38,6 +38,19 @@ describe("pickMatchingRun", () => {
   it("same theme with a different ID does not match", () => {
     expect(pickMatchingRun([mkRun("RAG", ID_B)], ID_A)).toBeNull();
   });
+  it("#704: follow-up markers (arxiv-rebuild / expand) never match a visitor request id", () => {
+    // The workflow's internal follow-up dispatches carry request_id
+    // markers (run name `… / arxiv-rebuild-<id>` or `… / expand-<id>`).
+    // They are not visitor requests: a status poll for a theme-<uuid>
+    // must never resolve to them, and a marker is not a valid request id.
+    const runs = [
+      mkRun("Some Field", "arxiv-rebuild-12345678901"),
+      mkRun("Some Field", "expand-12345678901"),
+    ];
+    expect(pickMatchingRun(runs, ID_A)).toBeNull();
+    expect(pickMatchingRun([mkRun("Some Field", ID_A)], "expand-12345678901")).toBeNull();
+    expect(pickMatchingRun([mkRun("Some Field", ID_A)], "arxiv-rebuild-12345678901")).toBeNull();
+  });
   it("different theme with the requested ID still correlates", () => {
     expect(pickMatchingRun([mkRun("Vision Transformer", ID_A)], ID_A)?.display_title).toBe(
       `theme-on-demand: Vision Transformer / ${ID_A}`,

@@ -8,7 +8,11 @@
  * published: 2 wrong, 1 correct “must not break”); #588 (D8:A) added 3 more
  * (ids 116-118: the BlackMamba “evaluation results … differ from those in
  * [9]” reporting difference, wrong; 2 published “differ(s) / different from”
- * method contrasts, correct “must not break”). The
+ * method contrasts, correct “must not break”); #710 added 3 more (ids
+ * 119-121, Knowledge Distillation: “this schedule slightly differs from (Kim
+ * et al., 2016)” wrong, the DKD “optimal … at α = 1” hyperparameter contrast
+ * unclear, Born Again ← FSP “Our work differs from (Yim et al., 2017)”
+ * correct “must not break”). The
  * sentence is replayed through the *current* rules:
  *  - a wrong edge must not replay as a strong relation;
  *  - of the replayed strong relations, at least 90% must be correct (the
@@ -71,7 +75,7 @@ const replayed = withSentence.map((e) => ({ e, now: replay(e) }));
 
 describe("strong-edge gold set (#455)", () => {
   it("has the expected shape", () => {
-    expect(GOLD.edges.length).toBe(118);
+    expect(GOLD.edges.length).toBe(121);
     // Without a quoted sentence the edge rests on the foundation-paper rule or an abstract.
     expect(
       GOLD.edges

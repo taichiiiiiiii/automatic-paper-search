@@ -373,6 +373,10 @@ function yearsCompatible(a: unknown, b: unknown): boolean {
 /** Rule name recorded in `meta.version_merges` (rule 17's "explicit
  * fallback rule": no stable ID links the two records). */
 export const VERSIONED_TITLE_RULE = "versioned-title-v1";
+/** #706: rule name for the short-title fold (exact normalised title too
+ * short for `titleIdentityKey`, joined by the same stable-ID/author
+ * anchors as the versioned rule). Recorded in `meta.version_merges`. */
+export const SHORT_TITLE_RULE = "short-title-anchored-v1";
 /** The venue version may be dated one year after the preprint. */
 const VERSIONED_YEAR_WINDOW = 1;
 /** A shared name before the colon shorter than this is too generic. */
@@ -511,22 +515,15 @@ function versionedEntry(id: string, paper: VersionedTitlePaper): VersionedEntry 
   };
 }
 
-/** R2-70: `a` and `b` are the preprint and the renamed venue version of
- * one work. All of: same non-generic name before the colon (checked by
- * the caller); every word after the colon in the shorter subtitle also
- * in the longer one (a renamed version adds words, a sequel or survey
- * changes them); the same first author and the smaller author-surname set
- * (>= 2) contained in the larger; both years known and at most one
- * apart; exactly one record carrying an arXiv id; and not two different
- * non-arXiv DOIs (a journal extension has its own publisher DOI).
- *
- * #637: the name is compared without a trailing `v<n>` token ("P-Tuning
- * v2" arXiv vs "P-Tuning" ACL). A version token may only be dropped, never
- * changed: two different tokens ("X v2" vs "X v3") are different works,
- * and the record carrying `v<n>` (n >= 2) must not be later than the one
- * without it (a sequel "X v2" always follows "X"; a venue version that
- * drops the token follows its preprint). */
-export function isVersionedPair(a: VersionedEntry, b: VersionedEntry): boolean {
+/** #706: the stable-ID/author anchors shared by the versioned-title rule
+ * and the short-title rule (everything `isVersionedPair` checks except
+ * the subtitle containment): both years known and at most one apart;
+ * version tokens compatible (a token may only be dropped, never changed,
+ * and a `v<n>=2` record must not be later than the plain one); the same
+ * first author and the smaller author-surname set (>= 2) contained in the
+ * larger; exactly one record carrying an arXiv id; and not two different
+ * non-arXiv DOIs (a journal extension has its own publisher DOI). */
+function sameWorkAnchors(a: VersionedEntry, b: VersionedEntry): boolean {
   if (typeof a.year !== "number" || typeof b.year !== "number") return false;
   if (Math.abs(a.year - b.year) > VERSIONED_YEAR_WINDOW) return false;
   if (a.version !== b.version) {
@@ -536,9 +533,6 @@ export function isVersionedPair(a: VersionedEntry, b: VersionedEntry): boolean {
       return false;
     }
   }
-  const [shortSub, longSub] = a.subtitle.size <= b.subtitle.size ? [a, b] : [b, a];
-  if (shortSub.subtitle.size === 0) return false;
-  for (const t of shortSub.subtitle) if (!longSub.subtitle.has(t)) return false;
   if (a.firstAuthor === null || a.firstAuthor !== b.firstAuthor) return false;
   const [small, large] = a.surnames.size <= b.surnames.size ? [a, b] : [b, a];
   if (small.surnames.size < VERSIONED_MIN_AUTHORS) return false;
@@ -548,6 +542,39 @@ export function isVersionedPair(a: VersionedEntry, b: VersionedEntry): boolean {
   const [da, db] = [venueDoi(a.doi), venueDoi(b.doi)];
   if (da !== null && db !== null && da !== db) return false;
   return true;
+}
+
+/** R2-70: `a` and `b` are the preprint and the renamed venue version of
+ * one work. All of: same non-generic name before the colon (checked by
+ * the caller); every word after the colon in the shorter subtitle also
+ * in the longer one (a renamed version adds words, a sequel or survey
+ * changes them); and the shared stable-ID/author anchors
+ * ({@link sameWorkAnchors}).
+ *
+ * #637: the name is compared without a trailing `v<n>` token ("P-Tuning
+ * v2" arXiv vs "P-Tuning" ACL). A version token may only be dropped, never
+ * changed: two different tokens ("X v2" vs "X v3") are different works,
+ * and the record carrying `v<n>` (n >= 2) must not be later than the one
+ * without it (a sequel "X v2" always follows "X"; a venue version that
+ * drops the token follows its preprint). */
+export function isVersionedPair(a: VersionedEntry, b: VersionedEntry): boolean {
+  const [shortSub, longSub] = a.subtitle.size <= b.subtitle.size ? [a, b] : [b, a];
+  if (shortSub.subtitle.size === 0) return false;
+  for (const t of shortSub.subtitle) if (!longSub.subtitle.has(t)) return false;
+  return sameWorkAnchors(a, b);
+}
+
+/** #706: normalised title for the short-title index — only titles too
+ * short/generic for {@link titleIdentityKey} ("Deep Mutual Learning":
+ * 3 words) and of at least 2 words (a one-word "Introduction" is too
+ * generic even with anchors). The exact title only SELECTS the candidate
+ * pair; {@link sameWorkAnchors} decides (rule 17: never title alone). */
+function shortTitleKey(title: unknown): string | null {
+  if (typeof title !== "string") return null;
+  if (titleIdentityKey(title) !== null) return null;
+  const norm = normalizeDedupTitle(title);
+  if (norm.split(" ").length < 2) return null;
+  return norm;
 }
 
 /**
@@ -563,6 +590,9 @@ export function isVersionedPair(a: VersionedEntry, b: VersionedEntry): boolean {
 export class TitleIdentity {
   private readonly byKey = new Map<string, { id: string; year: unknown }[]>();
   private readonly byPrefix = new Map<string, VersionedEntry[]>();
+  /** #706: exact normalised titles too short for `titleIdentityKey`
+   * (>= 2 words), joined only through {@link sameWorkAnchors}. */
+  private readonly byShortTitle = new Map<string, VersionedEntry[]>();
 
   register(id: string, paper: VersionedTitlePaper): void {
     const key = titleIdentityKey(paper.title);
@@ -570,6 +600,13 @@ export class TitleIdentity {
       const list = this.byKey.get(key) ?? [];
       if (!list.some((e) => e.id === id)) list.push({ id, year: paper.year });
       this.byKey.set(key, list);
+    } else {
+      const short = shortTitleKey(paper.title);
+      if (short !== null) {
+        const list = this.byShortTitle.get(short) ?? [];
+        if (!list.some((e) => e.id === id)) list.push(versionedEntry(id, paper));
+        this.byShortTitle.set(short, list);
+      }
     }
     const prefix = versionedTitlePrefix(paper.title);
     if (prefix !== null) {
@@ -594,23 +631,40 @@ export class TitleIdentity {
   }
 
   /** {@link resolve}, plus which rule matched: `"title"` (same
-   * normalised title) or {@link VERSIONED_TITLE_RULE} (R2-70). The
-   * versioned rule only answers when exactly one registered node
-   * qualifies (an ambiguous match merges nothing: with both a bare "X: …"
-   * and an "X v2: …" preprint registered, a venue "X: …" hits both and
-   * stays its own node, #637). */
-  resolveWithRule(
-    paper: { paperId?: unknown } & VersionedTitlePaper,
-  ): { id: string; rule: "title" | typeof VERSIONED_TITLE_RULE } | null {
+   * normalised title), {@link VERSIONED_TITLE_RULE} (R2-70) or
+   * {@link SHORT_TITLE_RULE} (#706: exact short title + the same
+   * stable-ID/author anchors). The fallback rules only answer when
+   * exactly one registered node qualifies (an ambiguous match merges
+   * nothing: with both a bare "X: …" and an "X v2: …" preprint
+   * registered, a venue "X: …" hits both and stays its own node, #637).
+   * Order: title → versioned → short. */
+  resolveWithRule(paper: { paperId?: unknown } & VersionedTitlePaper): {
+    id: string;
+    rule: "title" | typeof VERSIONED_TITLE_RULE | typeof SHORT_TITLE_RULE;
+  } | null {
     const exact = this.resolve(paper);
     if (exact !== null) return { id: exact, rule: "title" };
-    const prefix = versionedTitlePrefix(paper.title);
-    if (prefix === null) return null;
     const self = versionedEntry(String(paper.paperId ?? ""), paper);
-    const hits = (this.byPrefix.get(prefix) ?? []).filter(
-      (e) => e.id !== paper.paperId && isVersionedPair(self, e),
-    );
-    return hits.length === 1 ? { id: hits[0]!.id, rule: VERSIONED_TITLE_RULE } : null;
+    const prefix = versionedTitlePrefix(paper.title);
+    if (prefix !== null) {
+      const hits = (this.byPrefix.get(prefix) ?? []).filter(
+        (e) => e.id !== paper.paperId && isVersionedPair(self, e),
+      );
+      if (hits.length === 1) return { id: hits[0]!.id, rule: VERSIONED_TITLE_RULE };
+      // #706 review: an ambiguous versioned group must not be bypassed by
+      // the short-title rule (a colon title can be short enough for the
+      // short index: with "X: …" and "X v2: …" both registered, a venue
+      // "X: …" hits both and stays its own node — fail closed across rules).
+      if (hits.length > 1) return null;
+    }
+    const short = shortTitleKey(paper.title);
+    if (short !== null) {
+      const hits = (this.byShortTitle.get(short) ?? []).filter(
+        (e) => e.id !== paper.paperId && sameWorkAnchors(self, e),
+      );
+      if (hits.length === 1) return { id: hits[0]!.id, rule: SHORT_TITLE_RULE };
+    }
+    return null;
   }
 }
 

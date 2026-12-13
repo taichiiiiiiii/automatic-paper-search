@@ -264,7 +264,17 @@ jobs:
                 --result-json "$results_dir/$attempted.json" || rc=$?
             echo "::endgroup::"
             if [ "$rc" -eq 0 ]; then
-              echo "regenerated: $theme"
+              # #697: fail closed — a green exit must come with an ok result
+              # file. A drained run now writes status=error and exits 2 (the
+              # CLI guard), so regenPendingCli records it; but if a result is
+              # ever missing/not ok despite rc=0, count the theme as failed
+              # rather than "regenerated" (never package a stale lineage).
+              if [ -f "$results_dir/$attempted.json" ] && [ "$(jq -r '.status // empty' "$results_dir/$attempted.json" 2>/dev/null)" = "ok" ]; then
+                echo "regenerated: $theme"
+              else
+                failed=$((failed + 1))
+                echo "::error::regen exited 0 for $theme but wrote no ok result; previous build retained"
+              fi
             else
               failed=$((failed + 1))
               if [ "$rc" -eq 5 ]; then

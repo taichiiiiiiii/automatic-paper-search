@@ -89,58 +89,87 @@ describe("e2e.yml (cross-browser)", () => {
     }
   });
 
+  // #700: the #548 shape (wait at most 90 s for the leftover, then let apt
+  // wait 300 s for its lock) still failed when the leftover apt-get kept
+  // downloading from a slow mirror for 20+ min: attempts 2 and 3 only waited
+  // for the lock and died with "Unable to acquire the dpkg frontend lock"
+  // (run 48099705527, job 147631413337). The retry now lives in
+  // apps/web/scripts/playwright-install-retry.ts: before a retry it waits for
+  // the leftover for as long as the budget allows, never kills it, and cuts
+  // every attempt at the time left. Its recovery path is exercised by
+  // e2e-apt-retry.test.ts; this block pins how e2e.yml uses it and the time
+  // bound it guarantees.
+  const retryScript = readFileSync(
+    join(workflowsDir(), "..", "..", "apps", "web", "scripts", "playwright-install-retry.ts"),
+    "utf8",
+  );
+  const constant = (name: string): number => {
+    const m = retryScript.match(new RegExp(`export const ${name} = (\\d+);`));
+    expect(m, `export const ${name} = <n>; in playwright-install-retry.ts`).not.toBeNull();
+    return Number(m![1]);
+  };
+
   describe.each([
     ["Install browser", /pnpm exec playwright install --with-deps "\$BROWSER"/],
     ["Install browser system dependencies", /pnpm exec playwright install-deps "\$BROWSER"/],
-  ])("%s (apt retry, #512)", (name, command) => {
+  ])("%s (apt retry, #512/#548/#700)", (name, command) => {
     const step = (e2e.steps as YamlDoc[]).find((s) => s.name === name) as YamlDoc;
     const run = String(step?.run ?? "");
 
-    it("retries up to 3 times, each attempt bounded by timeout, and fails after the last", () => {
+    it("runs the install through the retry script, from apps/web", () => {
       expect(step, name).toBeDefined();
-      expect(run).toMatch(/for i in 1 2 3; do/);
-      const attempt = run.match(
-        /timeout --kill-after=(\d+)s (\d+)m pnpm exec playwright [^\n]*&& exit 0/,
+      expect(step["working-directory"]).toBe("apps/web");
+      expect(run.trim()).toMatch(
+        /^pnpm exec tsx scripts\/playwright-install-retry\.ts -- pnpm exec playwright /,
       );
-      expect(attempt, run).not.toBeNull();
       expect(run).toMatch(command);
-      // No wait after the last attempt; the loop ends with a hard failure.
-      expect(run).toMatch(/\[ "\$i" -lt 3 \] && sleep \$\(\(i \* 30\)\)/);
-      expect(run.trimEnd().endsWith("exit 1")).toBe(true);
-    });
-
-    // #548: before a retry, wait (bounded) for apt-get/dpkg left behind by
-    // the killed attempt instead of racing it for the lock.
-    it("waits, bounded, for leftover apt-get/dpkg before each retry (#548)", () => {
-      expect(run).toMatch(/pgrep -x apt-get/);
-      expect(run).toMatch(/pgrep -x dpkg/);
-      expect(run).toMatch(/sleep 10/);
-      // The wait is bounded: it gives up after $1 s, counting the 10 s polls.
-      expect(run).toMatch(/if \[ "\$waited" -ge "\$1" \]; then[\s\S]*?return 0/);
-      expect(run).toMatch(/waited=\$\(\(waited \+ 10\)\)/);
-      // Called only between attempts, after the backoff sleep.
-      expect(run).toMatch(/\[ "\$i" -lt 3 \] && sleep \$\(\(i \* 30\)\) && wait_for_apt (\d+)\n/);
-      // Never kills the leftover process (#548: killing dpkg mid-configure
-      // breaks the package state).
-      expect(run).not.toMatch(/(?<![-\w])(?:pkill|killall|kill)(?![-\w])/i);
-    });
-
-    it("has a step timeout above 3 attempts + waits and below the job timeout", () => {
-      const m = run.match(/timeout --kill-after=(\d+)s (\d+)m/);
-      expect(m).not.toBeNull();
-      const perAttemptMin = Number(m![2]) + Number(m![1]) / 60;
-      // Backoff sleeps (30 + 60 s) plus two bounded apt waits (#548).
-      const aptWait = run.match(/wait_for_apt (\d+)\n/);
-      expect(aptWait, "wait_for_apt <seconds>").not.toBeNull();
-      const waitsMin = (30 + 60 + 2 * Number(aptWait![1])) / 60;
-      const stepMin = Number(step["timeout-minutes"]);
-      expect(Number.isFinite(stepMin)).toBe(true);
-      expect(stepMin).toBeGreaterThan(3 * perAttemptMin + waitsMin);
-      expect(stepMin).toBeLessThan(Number(e2e["timeout-minutes"]));
+      // The old inline loop with its fixed 90 s apt wait is gone (#700).
+      expect(run).not.toMatch(/wait_for_apt|for i in 1 2 3/);
+      // Durations come only from the script's constants.
+      expect(Object.keys(step.env ?? {}).filter((k) => k.startsWith("PW_RETRY_"))).toEqual([]);
       // Inputs reach the shell only through env (no ${{ }} in run).
       expect(run).not.toMatch(/\$\{\{/);
       expect(step.env?.BROWSER).toBe("${{ matrix.browser }}");
     });
+
+    it("keeps the step bound at 28 min and the job bound at 40 min", () => {
+      expect(Number(step["timeout-minutes"])).toBe(28);
+      expect(Number(e2e["timeout-minutes"])).toBe(40);
+    });
+
+    // Worst case: no attempt starts after budget - MIN_ATTEMPT, each attempt
+    // is cut at the time left, and the group is killed KILL_AFTER later, so
+    // the script ends within BUDGET + KILL_AFTER (+ its own start-up).
+    it("worst case (budget + kill grace + start-up) fits in the step bound", () => {
+      const STARTUP_MIN = 0.5;
+      const worstMin =
+        (constant("BUDGET_SECONDS") + constant("KILL_AFTER_SECONDS")) / 60 + STARTUP_MIN;
+      expect(worstMin).toBeLessThanOrEqual(Number(step["timeout-minutes"]));
+      // Still room for three full attempts when nothing is left behind (#512).
+      expect(constant("MAX_ATTEMPTS")).toBe(3);
+      expect(constant("BUDGET_SECONDS")).toBeGreaterThanOrEqual(
+        constant("MAX_ATTEMPTS") * (constant("ATTEMPT_SECONDS") + constant("KILL_AFTER_SECONDS")) +
+          constant("BACKOFF_SECONDS") * (1 + 2),
+      );
+      // A poll never overshoots the last point where a retry still fits.
+      expect(constant("POLL_SECONDS")).toBeLessThan(constant("MIN_ATTEMPT_SECONDS"));
+    });
+  });
+
+  it("the retry script waits for leftover apt-get/dpkg and never kills them (#548/#700)", () => {
+    expect(retryScript).toMatch(/\["apt-get", "dpkg"\]\.map\(\(name\) => \["-x", name\]\)/);
+    // Also the playwright `sh -c "apt-get update && apt-get install"` between its two runs.
+    expect(retryScript).toMatch(/\["-f", "apt-get \(update\|install\)"\]/);
+    expect(retryScript).toMatch(/spawnSync\("pgrep", args/);
+    // PW_RETRY_* (test-only) may only shorten the durations.
+    expect(retryScript).toMatch(/Math\.min\(seconds\(env, name, fallback\), fallback\)/);
+    // Killing dpkg mid-configure breaks the package state: no pkill/killall,
+    // no sudo, and the only signals go to the attempt's own process group.
+    expect(retryScript).not.toMatch(/\b(?:pkill|killall)\b|sudo\s+kill/);
+    expect(retryScript).toMatch(/process\.kill\(-pid, signal\)/);
+    expect([...retryScript.matchAll(/process\.kill\(/g)]).toHaveLength(1);
+    // The wait is bounded by the budget, not by a fixed number of seconds.
+    expect(retryScript).toMatch(/while \(aptBusy\(\)\) \{\s*if \(left\(\) < s\.minAttempt\)/);
   });
 
   it("the baseline job regenerates the Chromium visual tests and uploads linux/", () => {

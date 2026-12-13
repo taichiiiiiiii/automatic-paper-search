@@ -143,6 +143,9 @@ export class ThemePage {
   }
   async waitForTree(): Promise<void> {
     await expect(this.tree.or(this.timeline)).toBeVisible({ timeout: 20_000 });
+    // #521: the tree's frame is drawn before its cards (aria-busy until
+    // they are there), so "visible" alone does not mean the cards exist.
+    await expect(this.tree.and(this.page.locator('[aria-busy="true"]'))).toHaveCount(0);
   }
 
   get heading(): Locator {

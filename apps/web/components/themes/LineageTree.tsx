@@ -24,7 +24,15 @@
  */
 import { useSearchParams } from "next/navigation";
 import type React from "react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { tidyTitle } from "../../lib/catalog-text";
 import {
   copyText,
@@ -683,6 +691,13 @@ export function LineageTree({
   // `null` until then (the first render uses the window width as a guess).
   const treeBoxRef = useRef<HTMLDivElement>(null);
   const [treeBoxWidth, setTreeBoxWidth] = useState<number | null>(null);
+  // #521 perf: the cards and lines are drawn only once the box width and
+  // the initial zoom are settled (see the fit effect below). Drawing them
+  // with the guessed width first laid out every card, then re-drew them all
+  // at the measured width / zoom in the same long task. The frame itself
+  // (svg size, year bands) is drawn on the first commit, so measuring it is
+  // cheap and the scrollbar is already there.
+  const [cardsReady, setCardsReady] = useState(false);
   useLayoutEffect(() => {
     const box = treeBoxRef.current;
     if (!box) return;
@@ -692,6 +707,8 @@ export function LineageTree({
       if (w > 0) setTreeBoxWidth((cur) => (cur === w ? cur : w));
     };
     measure();
+    // Not measurable (hidden on the first render): draw with the guess.
+    if (box.clientWidth <= 0) setCardsReady(true);
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
     ro.observe(box);
@@ -776,9 +793,9 @@ export function LineageTree({
     [],
   );
   useEffect(() => {
-    if (!currentMatch) return;
+    if (!currentMatch || !cardsReady) return;
     cardElement(currentMatch)?.scrollIntoView?.({ block: "nearest", inline: "center" });
-  }, [currentMatch, cardElement]);
+  }, [currentMatch, cardElement, cardsReady]);
   const stepMatch = (delta: number) =>
     setMatchIndex((i) =>
       searchMatches.length === 0 ? 0 : (i + delta + searchMatches.length) % searchMatches.length,
@@ -899,14 +916,19 @@ export function LineageTree({
   // in the first commit the `[zoom]` sync effect above would reset zoomRef
   // to the guess before the permalink effect reads it.
   useLayoutEffect(() => {
-    if (!initialFitPendingRef.current || treeBoxWidth === null) return;
+    if (treeBoxWidth === null) return;
     const container = scrollRef.current;
-    if (!container || container.clientWidth <= 0) return;
-    initialFitPendingRef.current = false;
-    const z = fitZoom(container.clientWidth, totalW);
-    if (z === zoomRef.current) return;
-    zoomRef.current = z;
-    setZoom(z);
+    if (initialFitPendingRef.current && container && container.clientWidth > 0) {
+      initialFitPendingRef.current = false;
+      const z = fitZoom(container.clientWidth, totalW);
+      if (z !== zoomRef.current) {
+        zoomRef.current = z;
+        setZoom(z);
+      }
+    }
+    // A transition: React renders the cards in short slices after the
+    // frame has painted, instead of one long task on the first mount.
+    startTransition(() => setCardsReady(true));
   }, [treeBoxWidth, totalW]);
   function zoomStep(dir: 1 | -1) {
     const cur = zoomRef.current;
@@ -1002,6 +1024,10 @@ export function LineageTree({
     if (permalinkRaw !== mountPermalinkRef.current) return;
     // Wait for the measured wrap (positions move when the cap changes).
     if (treeBoxWidth === null) return;
+    // #521 perf: and for the cards, so this runs after the ?q= match's
+    // scrollIntoView (gated the same way, declared above) and the opened
+    // permalink stays the final scroll position.
+    if (!cardsReady) return;
     const container = scrollRef.current;
     const pos = positionById.get(permalinkFocus.id);
     // The focus node might not be in `positionById` yet (hidden by the
@@ -1019,7 +1045,7 @@ export function LineageTree({
       top: Math.max(0, (pos.y + nodeH / 2) * z - container.clientHeight / 2),
       behavior: "auto",
     });
-  }, [permalinkRaw, permalinkFocus, positionById, treeBoxWidth, zoom, nodeH]);
+  }, [permalinkRaw, permalinkFocus, positionById, treeBoxWidth, zoom, nodeH, cardsReady]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `view` / `zoom` are not read in the body (zoom via zoomRef) -- switching back from the timeline or zooming must re-run the paint so the minimap is recomputed.
   useEffect(() => {
@@ -1729,6 +1755,9 @@ export function LineageTree({
               viewBox={`0 0 ${svgW} ${svgH}`}
               data-zoom={zoom}
               data-per-line={perLine}
+              // #521: the frame is drawn before the cards (see cardsReady);
+              // say it is still loading until they are there.
+              aria-busy={!cardsReady}
             >
               {/* Year bands: every other year is shaded, and a wrapped year
                   gets a bracket + paper count under its label, so its lines
@@ -1774,7 +1803,7 @@ export function LineageTree({
                 </g>
               ))}
 
-              {drawnEdges
+              {(cardsReady ? drawnEdges : [])
                 .filter((e) => positionById.has(e.src) && positionById.has(e.dst))
                 .map((e) => {
                   const src = positionById.get(e.src);
@@ -1873,7 +1902,7 @@ export function LineageTree({
                   );
                 })}
 
-              {positioned.map((p) => {
+              {(cardsReady ? positioned : []).map((p) => {
                 const authors = (p.authors ?? []).slice(0, 3).join(", ");
                 const extra =
                   (p.authors ?? []).length > 3 ? ` +${(p.authors ?? []).length - 3}` : "";
