@@ -261,9 +261,12 @@ function maxPerWindow(stamps: ReadonlyArray<number>): number {
 }
 
 describe("#720: PAPERPILOT_GROQ_RPM as the workflow passes it", () => {
-  it("an unset variable (empty string) keeps the default: gpt-oss-120b at 20 RPM", async () => {
+  it("an unset variable (empty string) keeps the default: the default model at 20 RPM", async () => {
     const tier = mockTier({ rpm: 10_000 });
     const provider = build(tier, { PAPERPILOT_GROQ_RPM: "" });
+    expect(provider.model).toBe("openai/gpt-oss-120b");
+    expect(provider).toBeInstanceOf(GroqProvider);
+    expect((provider as GroqProvider).usageSummary()).toContain("model=openai/gpt-oss-120b");
     expect(provenances(await classifyPairs(provider, 3))).toEqual(["llm", "llm", "llm"]);
     expect(tier.sleeps).toEqual([3000, 3000]);
   });

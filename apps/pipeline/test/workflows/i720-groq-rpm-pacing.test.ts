@@ -44,10 +44,11 @@ interface StepRef {
   jobId: string;
   name: string;
   runsThemeCli: boolean;
+  hasLlmSwitch: boolean;
   carriesRpm: boolean;
 }
 
-/** Every step of every workflow: does it run the theme CLI, does it carry the variable? */
+/** Every step of every workflow: does it run the theme CLI / carry the LLM switch / carry the variable? */
 function survey(): StepRef[] {
   const docs = readAllWorkflows();
   const out: StepRef[] = [];
@@ -55,12 +56,14 @@ function survey(): StepRef[] {
     for (const [jobId, job] of jobsOf(docs.get(file))) {
       for (const step of Array.isArray(job?.steps) ? job.steps : []) {
         const run = typeof step.run === "string" ? step.run : "";
+        const env: Record<string, unknown> = step.env ?? {};
         out.push({
           file,
           jobId,
           name: String(step.name),
           runsThemeCli: run.includes(THEME_CLI),
-          carriesRpm: step.env?.PAPERPILOT_GROQ_RPM === RPM_EXPR,
+          hasLlmSwitch: "PAPERPILOT_LINEAGE_LLM" in env,
+          carriesRpm: env.PAPERPILOT_GROQ_RPM === RPM_EXPR,
         });
       }
     }
@@ -70,11 +73,9 @@ function survey(): StepRef[] {
 
 describe("#720: the theme generation steps pass PAPERPILOT_GROQ_RPM from the repo variable", () => {
   it.each(STEPS)("%s / %s / %j", (file, jobId, name) => {
-    const step = stepNamed(file, jobId, name);
-    expect(step.env?.PAPERPILOT_GROQ_RPM).toBe(RPM_EXPR);
-    // No numeric fallback in the YAML: the code's model default stays the
-    // only place the default lives.
-    expect(String(step.env?.PAPERPILOT_GROQ_RPM)).not.toContain("||");
+    // The exact expression — no `|| '<number>'` fallback in the YAML, so the
+    // code's model default stays the only place the default lives.
+    expect(stepNamed(file, jobId, name).env?.PAPERPILOT_GROQ_RPM).toBe(RPM_EXPR);
   });
 
   it("exactly the steps that run the theme CLI carry it (no step missed, none extra)", () => {
@@ -83,6 +84,17 @@ describe("#720: the theme generation steps pass PAPERPILOT_GROQ_RPM from the rep
     const rpmSteps = all.filter((s) => s.carriesRpm).map((s) => `${s.file} ${s.jobId}/${s.name}`);
     expect(cliSteps.length).toBeGreaterThanOrEqual(3);
     expect(rpmSteps).toEqual(cliSteps);
+  });
+
+  it("every step that carries the LLM switch carries the pacing variable too", () => {
+    // A step launched through some other entry point would escape the check
+    // above; the LLM switch is what makes Groq pacing matter, so it is the
+    // second net.
+    const withSwitch = survey().filter((s) => s.hasLlmSwitch);
+    expect(withSwitch.length).toBeGreaterThanOrEqual(3);
+    expect(
+      withSwitch.filter((s) => !s.carriesRpm).map((s) => `${s.file} ${s.jobId}/${s.name}`),
+    ).toEqual([]);
   });
 
   it("the value rides env: only — never interpolated into a run: block", () => {
