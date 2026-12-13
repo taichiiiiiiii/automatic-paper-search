@@ -1,0 +1,17 @@
+{
+  // THROWAWAY Worker for design 56 stage 0 (Issue #724). NOT the production
+  // Worker (apps/api, `paperpilot-themes`): different name, no KV, no cron,
+  // no route. Free plan: SQLite-backed Durable Object (`new_sqlite_classes`).
+  // Secrets (never committed; the owner registers them, see README.md):
+  //   PROBE_TOKEN, S2_API_KEY, OPENALEX_API_KEY (optional)
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "paperpilot-s2-probe",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-21",
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "PROBE", "class_name": "ProbeDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProbeDO"] }]
+}

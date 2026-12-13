@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 0: S2/arXiv/OpenAlex の送信元実験の道具（使い捨て、#724、Refs #718 #691 #570）
+
+- design 56 §4.1 段階 0（design 55 §6）の実験を実施できる状態にした。**deploy・dispatch・secret 登録はしていない**（オーナーの承認と入力待ち）。
+- `apps/s2-probe/`: 使い捨ての Worker `paperpilot-s2-probe`（Free、SQLite Durable Object、bearer の `PROBE_TOKEN`）。`POST /start?arm=C&kind=s2|arxiv|openalex` / `GET /results` / `POST /stop`。S2 は固定の 96 件を 1.25 秒に 1 要求・再試行なし・本文は読まずに cancel、status・`retry-after`・`x-ratelimit-*`・`cf-ray`・所要時間を DO の SQLite に記録。arXiv HTML は 16 秒間隔で 6 件、OpenAlex は singleton 36 件。1 つの DO で全 kind を直列化（同時開始は 409）。要求は index を先に進めてから送る（alarm が再配信されても二重送信しない）。本番の `apps/api` とは別で、pages / Worker の deploy workflow は触らない。
+- `.github/workflows/stage0-s2-probe.yml`（腕 G、**使い捨て**）: `workflow_dispatch` のみ、`permissions: {}`（job は `contents: read`）、再試行なし、同じ 96 件を同じ間隔で。`workflow_dispatch` は default branch に要るのでマージが必要。実験後に削除する（#724 のチェックリスト）。
+- `apps/s2-probe/scripts/stage0-probe.mjs`: G→C→G→C→G→C（2 分ブロック・間 3 分）を重ならないように回し、ブロックごとの 429 率・初回の 429 までの要求数・応答時間の中央値の表と JSON を出す。本番の S2/arXiv を使う run が動いていれば開始しない。
+- テスト 27 件（DO のスケジュール: 間隔・再試行なし・96 件で停止・重なり拒否・早い alarm・二重送信なし、要約と判定、直列実行、腕 G、workflow 契約）。`apps/pipeline/test/workflows/helpers.ts` の workflow 一覧に 1 行追加。パッケージの script は `test:probe`（`test` にすると `pnpm -r test` を数える pages-release の no-skip gate が変わり本番の release に触れるため）で、`tests.yml` に専用 step を 1 つ足した（実験後に一緒に削除）。
+- 手順（deploy・secret・撤去）は `apps/s2-probe/README.md`。
+
 ### Changed — テーマ生成の workflow が Groq の pacing（PAPERPILOT_GROQ_RPM）を渡せるようにする（#720）
 
 - `regen-themes.yml` の「Regenerate requested themes」と `theme-on-demand.yml` の「Generate theme lineage」「Generate expanded theme lineage (upgrade run)」の `env:` に `PAPERPILOT_GROQ_RPM: ${{ vars.PAPERPILOT_GROQ_RPM }}` を足した。`providerFactory.ts` は前からこの env を読んでいたが、workflow は渡していなかった（gpt-oss 系の既定は 20 RPM。12/14 から無料枠が 10 RPM に下がるという第三者報告があっても、pacing を合わせる手段がなかった。公式の一覧は 12/13 時点で 30 RPM のまま）。

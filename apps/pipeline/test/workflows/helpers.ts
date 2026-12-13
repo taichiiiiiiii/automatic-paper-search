@@ -31,6 +31,8 @@ export const EXPECTED_WORKFLOW_FILES = [
   "prod-e2e.yml",
   "regen-retry.yml",
   "regen-themes.yml",
+  // THROWAWAY (#724, design 56 stage 0): arm G of the S2 source probe. Delete after stage 0.
+  "stage0-s2-probe.yml",
   "tests.yml",
   "theme-feeds.yml",
   "theme-on-demand.yml",

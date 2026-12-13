@@ -1,0 +1,41 @@
+name: stage0-s2-probe
+
+# THROWAWAY (Issue #724, design 56 stage 0): arm G of the S2 source
+# experiment. Delete this file after stage 0. It must live on the default
+# branch only because workflow_dispatch requires that. Dispatched by hand /
+# apps/s2-probe/scripts/stage0-probe.mjs, never on a schedule or a push.
+# Sends 96 S2 requests at 1 request / 1.25 s with NO retry. Never run it
+# while arm C (the Worker) or a production run is sending (S2 ToS §5.1).
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: stage0-s2-probe
+  cancel-in-progress: false
+
+jobs:
+  arm-g:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      PAPERPILOT_S2_API_KEY: ${{ secrets.PAPERPILOT_S2_API_KEY }}
+      ARM_G_OUT: ${{ runner.temp }}/arm-g-result.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - name: Send the 96 requests (no retry)
+        run: node apps/s2-probe/scripts/arm-g.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: arm-g-result
+          path: ${{ runner.temp }}/arm-g-result.json
+          retention-days: 7
