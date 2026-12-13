@@ -24,7 +24,7 @@ jobs:
       contents: read
     env:
       PAPERPILOT_S2_API_KEY: ${{ secrets.PAPERPILOT_S2_API_KEY }}
-      ARM_G_OUT: ${{ runner.temp }}/arm-g-result.json
+      ARM_G_OUT: arm-g-result.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -37,5 +37,5 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: arm-g-result
-          path: ${{ runner.temp }}/arm-g-result.json
+          path: arm-g-result.json
           retention-days: 7
