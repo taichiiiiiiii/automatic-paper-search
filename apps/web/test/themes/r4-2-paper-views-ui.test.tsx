@@ -217,6 +217,8 @@ describe("系譜での位置 on the catalog card (P1-3)", () => {
     derivativeCount: 7,
     priorCount: 1,
     strongDerivativeCount: 2,
+    foundationalDerivedCount: 0,
+    foundationalPriorCount: 0,
     onMainPath: true,
   };
 
