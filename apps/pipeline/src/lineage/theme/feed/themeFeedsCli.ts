@@ -30,7 +30,8 @@
  * new theme is STARTED (the running one finishes); the themes not reached
  * keep their previous files and the run exits 4, the same partial code, so
  * the workflow still commits what finished. A job-level timeout would cancel
- * the job and lose the finished themes too (#728).
+ * the job and lose the finished themes too (#728). If every attempted
+ * new-papers build failed the exit code is 1 (not 4), so the job fails.
  * `lineage.json` is never touched (its sha256 is bound to the audit).
  */
 
@@ -82,6 +83,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = resolve(HERE, "..", "..", "..", "..", "..", "..");
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/;
 export const EXIT_PARTIAL = 4;
+/** No theme produced a new-papers feed at all (revoked key, API down): fail the job. */
+export const EXIT_NONE_SUCCEEDED = 1;
 export const DEFAULT_MAX_CREDITS = 40;
 export const HF_CACHE_RELPATH = join("hf-papers", "papers.json");
 
@@ -294,6 +297,9 @@ export async function runThemeFeeds(args: ThemeFeedsArgs, deps: ThemeFeedsDeps):
     : {};
 
   let notStarted = 0;
+  let creditCapped = 0;
+  let newAttempted = 0;
+  let newSucceeded = 0;
   for (const slug of themes) {
     if (budgetMs !== null && notStarted === 0) {
       const elapsed = clock() - startedMs;
@@ -318,7 +324,9 @@ export async function runThemeFeeds(args: ThemeFeedsArgs, deps: ThemeFeedsDeps):
       if (maxPages < 1) {
         log(`theme-feeds: ${slug}: new-papers skipped (run credit cap --max-credits reached)`);
         failed += 1;
+        creditCapped += 1;
       } else {
+        newAttempted += 1;
         try {
           const scope = TopicScope.forTheme(theme, {}, themeAliases(layout));
           const doc = await buildNewPapers(
@@ -341,6 +349,7 @@ export async function runThemeFeeds(args: ThemeFeedsArgs, deps: ThemeFeedsDeps):
           );
           creditsLeft -= doc.stats.pages;
           assertValid("theme-new-papers-v1", doc, slug);
+          newSucceeded += 1;
           const titles = new Map(
             artifact.nodes.map((n) => [n.id, typeof n.title === "string" ? n.title : ""]),
           );
@@ -406,11 +415,23 @@ export async function runThemeFeeds(args: ThemeFeedsArgs, deps: ThemeFeedsDeps):
         `${args.budgetMinutes} min; ${notStarted} not started (they go first next run)`,
     );
   }
+  if (creditCapped > 0) {
+    log(
+      `theme-feeds: credit cap: ${creditCapped} theme(s) skipped new-papers (--max-credits ` +
+        `${args.maxCredits} reached; they go first next run)`,
+    );
+  }
   if (doNew) {
     log(
       `theme-feeds: openalex credits used=${args.maxCredits - creditsLeft} ` +
         `remaining=${creditsLeft} of cap=${args.maxCredits}`,
     );
+  }
+  // Every attempted new-papers build failed (e.g. revoked OpenAlex key): that is
+  // not a partial success, fail the job so the watchdog alerts.
+  if (doNew && newAttempted > 0 && newSucceeded === 0) {
+    log(`theme-feeds: FAILED: new-papers failed for all ${newAttempted} attempted theme(s)`);
+    return EXIT_NONE_SUCCEEDED;
   }
   return failed > 0 ? EXIT_PARTIAL : 0;
 }

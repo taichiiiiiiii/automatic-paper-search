@@ -302,7 +302,7 @@ describe("failure injection: theme feeds", () => {
   afterAll(() => sb?.cleanup());
 
   for (const [name, fault] of FAULTS) {
-    it(`OpenAlex ${name}: new-papers.json and feed.xml kept, exit 4`, async () => {
+    it(`OpenAlex ${name}: new-papers.json and feed.xml kept, exit 1 (no theme succeeded)`, async () => {
       const before = snapshot(sb);
       const run = await runCli(
         sb,
@@ -313,7 +313,7 @@ describe("failure injection: theme feeds", () => {
           faults: [{ match: "api.openalex.org", ...fault }],
         },
       );
-      expect(run.code, describeRun(run)).toBe(4);
+      expect(run.code, describeRun(run)).toBe(1);
       expect(run.stdout).toMatch(/new-papers FAILED, previous files kept/);
       expect(changed(before, snapshot(sb))).toEqual([]);
     });

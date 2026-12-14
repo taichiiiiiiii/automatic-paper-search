@@ -6,7 +6,7 @@
  * side files (never lineage.json, whose sha256 the audit binds).
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -86,34 +86,63 @@ describe("theme-feeds.yml (R4-3)", () => {
 
   // #732: the job timeout (45) is all-or-nothing — a cancelled job never runs
   // the commit step. The CLI's own wall-clock budget stops starting themes at
-  // 35 minutes (10 left for the manifest refresh, commit and push) and exits 4.
-  it("passes a 35-minute wall-clock budget, well inside the job timeout (#732)", () => {
-    expect(flag("budget-minutes")).toBe(35);
-    expect(flag("budget-minutes")).toBeLessThanOrEqual((job["timeout-minutes"] as number) - 10);
+  // 30 minutes and a GNU `timeout` hard-caps a running theme at 38 minutes.
+  const minutesOf = (n: string) => Number(cliRun().match(new RegExp(`${n}\\s+(\\d+)m`))![1]);
+  it("passes a 30-minute budget under a 38-minute hard cap, well inside the job timeout (#732)", () => {
+    const timeoutMin = job["timeout-minutes"] as number;
+    const hard = Number(cliRun().match(/timeout --signal=TERM --kill-after=30s (\d+)m/)?.[1]);
+    expect(hard).toBe(38);
+    expect(flag("budget-minutes")).toBe(30);
+    expect(flag("budget-minutes")).toBeLessThan(hard);
+    expect(hard).toBeLessThanOrEqual(timeoutMin - 5);
+    expect(cliRun()).toMatch(/timeout [^\n]*\\\n\s+pnpm exec tsx [^\n]*themeFeedsCli\.ts/);
+    expect(minutesOf("--kill-after=30s")).toBe(38);
   });
 
-  it("a partial run (exit 4) still reaches the manifest refresh, commit and release (#732)", () => {
+  function runStep(dir: string, out: string) {
+    const cli =
+      steps[find((s) => typeof s.run === "string" && s.run.includes("themeFeedsCli.ts"))]!;
+    return spawnSync("bash", ["-c", cli.run as string], {
+      env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: out, DAYS: "30" },
+      encoding: "utf8",
+    });
+  }
+
+  it("a partial run (exit 4) or a hard timeout (124 / 137) still reaches the manifest refresh, commit and release (#732)", () => {
     const cliIdx = find((s) => typeof s.run === "string" && s.run.includes("themeFeedsCli.ts"));
-    const cli = steps[cliIdx]!;
-    // Execute the step script with a stub pnpm that exits 4 (partial).
     const dir = mkdtempSync(join(tmpdir(), "theme-feeds-wf-"));
-    const out = join(dir, "github_output");
-    writeFileSync(out, "");
-    writeFileSync(join(dir, "pnpm"), "#!/usr/bin/env bash\nexit 4\n");
-    chmodSync(join(dir, "pnpm"), 0o755);
-    const res = spawnSync("bash", ["-c", cli.run as string], {
-      env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: out, DAYS: "30" },
-      encoding: "utf8",
-    });
-    expect(res.status, res.stdout + res.stderr).toBe(0);
-    expect(readFileSync(out, "utf8")).toContain("rc=4");
-    // and a real failure still fails the step
-    writeFileSync(join(dir, "pnpm"), "#!/usr/bin/env bash\nexit 1\n");
-    const bad = spawnSync("bash", ["-c", cli.run as string], {
-      env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: out, DAYS: "30" },
-      encoding: "utf8",
-    });
-    expect(bad.status).toBe(1);
+    try {
+      const out = join(dir, "github_output");
+      // stub `timeout` (absent on macOS): drop its 3 option args, run the rest
+      writeFileSync(join(dir, "timeout"), '#!/usr/bin/env bash\nshift 3\nexec "$@"\n');
+      chmodSync(join(dir, "timeout"), 0o755);
+      const stubPnpm = (rc: number) => {
+        writeFileSync(join(dir, "pnpm"), `#!/usr/bin/env bash\nexit ${rc}\n`);
+        chmodSync(join(dir, "pnpm"), 0o755);
+      };
+      for (const rc of [4, 124, 137]) {
+        writeFileSync(out, "");
+        stubPnpm(rc);
+        const res = runStep(dir, out);
+        expect(res.status, res.stdout + res.stderr).toBe(0);
+        expect(readFileSync(out, "utf8")).toContain(`rc=${rc}`);
+        expect(res.stdout).toContain("::warning::");
+      }
+      // timeout itself exiting 124 (the real wrapper killing the CLI)
+      writeFileSync(join(dir, "timeout"), "#!/usr/bin/env bash\nexit 124\n");
+      writeFileSync(out, "");
+      const killed = runStep(dir, out);
+      expect(killed.status, killed.stdout + killed.stderr).toBe(0);
+      expect(readFileSync(out, "utf8")).toContain("rc=124");
+      // and a real failure (incl. exit 1: no theme succeeded) still fails the step
+      writeFileSync(join(dir, "timeout"), '#!/usr/bin/env bash\nshift 3\nexec "$@"\n');
+      for (const rc of [1, 2]) {
+        stubPnpm(rc);
+        expect(runStep(dir, out).status).toBe(rc);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     // Steps after the CLI carry no `if:` gating them on the CLI's outcome, so
     // a successful (partial) CLI step leads to the commit and the release.
     for (const s of steps.slice(cliIdx + 1)) expect(s.if, String(s.name)).toBeUndefined();
