@@ -7,7 +7,7 @@
  *     [--what all|new-papers|code-links] [--theme <slug> ...] [--days 30] \
  *     [--min-cites 2] [--max-pages 5] [--max-credits 40] [--max-items 50] \
  *     [--hf-max-requests 200] [--hf-ttl-days 7] [--no-topic-embedding] \
- *     [--now <ISO>] [--dry-run] [--repo-root <dir>]
+ *     [--budget-minutes <n>] [--now <ISO>] [--dry-run] [--repo-root <dir>]
  *
  * Workflow-ready, not scheduled (design 40 R4-3: scheduling is wired later
  * through the Worker cron). Network: OpenAlex (key from
@@ -22,6 +22,15 @@
  *   data/state/hf-papers/papers.json               (HF answer cache)
  * Every document is schema-validated before it is written. A theme whose
  * OpenAlex fetch fails keeps its previous files (exit 4 at the end).
+ *
+ * Themes run least recently updated first (`new-papers.json` `generated_at`;
+ * missing or unreadable = never), ties in slug order, so runs cut short by
+ * the credit cap or the budget rotate instead of starving the same tail.
+ * `--budget-minutes` (#732) is a wall-clock budget: once it has elapsed no
+ * new theme is STARTED (the running one finishes); the themes not reached
+ * keep their previous files and the run exits 4, the same partial code, so
+ * the workflow still commits what finished. A job-level timeout would cancel
+ * the job and lose the finished themes too (#728).
  * `lineage.json` is never touched (its sha256 is bound to the audit).
  */
 
@@ -87,6 +96,8 @@ export interface ThemeFeedsArgs {
   hfMaxRequests: number;
   hfTtlDays: number;
   topicEmbedding: boolean;
+  /** Wall-clock budget in minutes; no new theme starts after it (null = none). */
+  budgetMinutes: number | null;
   now: string | null;
   dryRun: boolean;
   repoRoot: string;
@@ -104,6 +115,7 @@ export function parseThemeFeedsArgs(argv: readonly string[]): ThemeFeedsArgs {
     "hf-max-requests": { type: "int", default: DEFAULT_HF_MAX_REQUESTS },
     "hf-ttl-days": { type: "int", default: DEFAULT_HF_TTL_DAYS },
     "no-topic-embedding": { type: "boolean" },
+    "budget-minutes": { type: "int" },
     now: { type: "string" },
     "dry-run": { type: "boolean" },
     "repo-root": { type: "string" },
@@ -119,6 +131,7 @@ export function parseThemeFeedsArgs(argv: readonly string[]): ThemeFeedsArgs {
     hfMaxRequests: p["hf-max-requests"] as number,
     hfTtlDays: p["hf-ttl-days"] as number,
     topicEmbedding: !(p["no-topic-embedding"] as boolean),
+    budgetMinutes: (p["budget-minutes"] as number | undefined) ?? null,
     now: (p.now as string | undefined) ?? null,
     dryRun: Boolean(p["dry-run"]),
     repoRoot: resolve((p["repo-root"] as string | undefined) ?? DEFAULT_REPO_ROOT),
@@ -130,6 +143,9 @@ export function parseThemeFeedsArgs(argv: readonly string[]): ThemeFeedsArgs {
   }
   if (args.maxItems < 0 || args.maxItems > 200)
     throw new CliUsageError("--max-items must be 0..200");
+  if (args.budgetMinutes !== null && args.budgetMinutes < 1) {
+    throw new CliUsageError("--budget-minutes must be >= 1");
+  }
   for (const t of args.themes) {
     if (!SLUG_RE.test(t)) throw new CliUsageError(`--theme: not a slug: ${JSON.stringify(t)}`);
   }
@@ -198,6 +214,8 @@ export interface ThemeFeedsDeps {
   embedder: TopicEmbedder | null;
   sleep?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
+  /** Monotonic-enough wall clock in ms for `--budget-minutes` (default `Date.now`). */
+  clock?: () => number;
 }
 
 /** Themes to process: `--theme` values, else every manifest slug, that have a lineage file. */
@@ -219,11 +237,41 @@ export function resolveThemes(publishedDir: string, requested: readonly string[]
     .filter((s) => existsSync(join(publishedDir, "themes", s, "lineage.json")));
 }
 
+/** `generated_at` of a theme's `new-papers.json` in ms; -Infinity when missing/unreadable. */
+function lastFeedUpdate(publishedDir: string, slug: string): number {
+  const path = join(publishedDir, "themes", slug, NEW_PAPERS_FILENAME);
+  if (!existsSync(path)) return Number.NEGATIVE_INFINITY;
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8")) as { generated_at?: unknown };
+    const t = typeof raw?.generated_at === "string" ? Date.parse(raw.generated_at) : Number.NaN;
+    return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY;
+  } catch {
+    return Number.NEGATIVE_INFINITY;
+  }
+}
+
+/**
+ * Least recently updated first (never-updated first), ties by slug. Partial
+ * runs (credit cap, `--budget-minutes`) then rotate through the themes.
+ */
+export function orderByStaleness(publishedDir: string, slugs: readonly string[]): string[] {
+  const at = new Map(slugs.map((s) => [s, lastFeedUpdate(publishedDir, s)]));
+  return [...slugs].sort((a, b) => {
+    const ta = at.get(a)!;
+    const tb = at.get(b)!;
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+}
+
 export async function runThemeFeeds(args: ThemeFeedsArgs, deps: ThemeFeedsDeps): Promise<number> {
   const log = deps.log ?? ((line: string) => process.stdout.write(`${line}\n`));
   const layout = layoutFor(args.repoRoot);
   const nowMs = args.now !== null ? Date.parse(args.now) : Date.now();
-  const themes = resolveThemes(layout.published, args.themes);
+  const clock = deps.clock ?? Date.now;
+  const startedMs = clock();
+  const budgetMs = args.budgetMinutes !== null ? args.budgetMinutes * 60_000 : null;
+  const themes = orderByStaleness(layout.published, resolveThemes(layout.published, args.themes));
   if (themes.length === 0) {
     log("theme-feeds: no theme with a lineage.json; nothing to do");
     return 0;
@@ -245,7 +293,20 @@ export async function runThemeFeeds(args: ThemeFeedsArgs, deps: ThemeFeedsDeps):
     ? (JSON.parse(readFileSync(reposPath, "utf8")) as Record<string, unknown>)
     : {};
 
+  let notStarted = 0;
   for (const slug of themes) {
+    if (budgetMs !== null && notStarted === 0) {
+      const elapsed = clock() - startedMs;
+      if (elapsed >= budgetMs) notStarted = themes.length - themes.indexOf(slug);
+    }
+    if (notStarted > 0) {
+      log(
+        `theme-feeds: ${slug}: not started (wall-clock budget --budget-minutes ${args.budgetMinutes} ` +
+          "reached); previous files kept",
+      );
+      failed += 1;
+      continue;
+    }
     const themeDir = join(layout.published, "themes", slug);
     const artifact = JSON.parse(
       readFileSync(join(themeDir, "lineage.json"), "utf8"),
@@ -339,6 +400,18 @@ export async function runThemeFeeds(args: ThemeFeedsArgs, deps: ThemeFeedsDeps):
   }
   if (doCode && hfCache !== null && !args.dryRun)
     writeAtomic(hfCachePath, serializeHfCache(hfCache));
+  if (notStarted > 0) {
+    log(
+      `theme-feeds: budget: ${themes.length - notStarted}/${themes.length} themes started within ` +
+        `${args.budgetMinutes} min; ${notStarted} not started (they go first next run)`,
+    );
+  }
+  if (doNew) {
+    log(
+      `theme-feeds: openalex credits used=${args.maxCredits - creditsLeft} ` +
+        `remaining=${creditsLeft} of cap=${args.maxCredits}`,
+    );
+  }
   return failed > 0 ? EXIT_PARTIAL : 0;
 }
 

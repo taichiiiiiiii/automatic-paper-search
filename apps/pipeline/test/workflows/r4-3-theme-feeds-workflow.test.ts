@@ -5,6 +5,10 @@
  * OpenAlex key passed, a run credit cap, and the commit limited to the
  * side files (never lineage.json, whose sha256 the audit binds).
  */
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TOPIC_EMBEDDING_MODEL } from "../../src/lineage/theme/topicEmbedding.js";
 import { jobsOf, readWorkflow, type YamlDoc } from "./helpers.js";
@@ -78,6 +82,42 @@ describe("theme-feeds.yml (R4-3)", () => {
     const credits = flag("max-credits");
     expect(credits).toBeLessThanOrEqual(2500);
     expect(credits).toBeGreaterThanOrEqual(flag("max-pages"));
+  });
+
+  // #732: the job timeout (45) is all-or-nothing — a cancelled job never runs
+  // the commit step. The CLI's own wall-clock budget stops starting themes at
+  // 35 minutes (10 left for the manifest refresh, commit and push) and exits 4.
+  it("passes a 35-minute wall-clock budget, well inside the job timeout (#732)", () => {
+    expect(flag("budget-minutes")).toBe(35);
+    expect(flag("budget-minutes")).toBeLessThanOrEqual((job["timeout-minutes"] as number) - 10);
+  });
+
+  it("a partial run (exit 4) still reaches the manifest refresh, commit and release (#732)", () => {
+    const cliIdx = find((s) => typeof s.run === "string" && s.run.includes("themeFeedsCli.ts"));
+    const cli = steps[cliIdx]!;
+    // Execute the step script with a stub pnpm that exits 4 (partial).
+    const dir = mkdtempSync(join(tmpdir(), "theme-feeds-wf-"));
+    const out = join(dir, "github_output");
+    writeFileSync(out, "");
+    writeFileSync(join(dir, "pnpm"), "#!/usr/bin/env bash\nexit 4\n");
+    chmodSync(join(dir, "pnpm"), 0o755);
+    const res = spawnSync("bash", ["-c", cli.run as string], {
+      env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: out, DAYS: "30" },
+      encoding: "utf8",
+    });
+    expect(res.status, res.stdout + res.stderr).toBe(0);
+    expect(readFileSync(out, "utf8")).toContain("rc=4");
+    // and a real failure still fails the step
+    writeFileSync(join(dir, "pnpm"), "#!/usr/bin/env bash\nexit 1\n");
+    const bad = spawnSync("bash", ["-c", cli.run as string], {
+      env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: out, DAYS: "30" },
+      encoding: "utf8",
+    });
+    expect(bad.status).toBe(1);
+    // Steps after the CLI carry no `if:` gating them on the CLI's outcome, so
+    // a successful (partial) CLI step leads to the commit and the release.
+    for (const s of steps.slice(cliIdx + 1)) expect(s.if, String(s.name)).toBeUndefined();
+    expect(steps.slice(cliIdx + 1).map((s) => s.name)).toContain("Commit feeds to develop");
   });
 
   it("commits only the side files", () => {
