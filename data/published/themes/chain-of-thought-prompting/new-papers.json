@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Chain-of-Thought Prompting",
   "slug": "chain-of-thought-prompting",
-  "generated_at": "2026-12-07T00:31:22Z",
+  "generated_at": "2026-12-14T13:10:01Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-24",
-    "to": "2026-12-07",
+    "from": "2026-10-31",
+    "to": "2026-12-14",
     "days": 45
   },
   "lineage_generated_at": "2026-10-29T06:07:08.147000Z",
@@ -21,18 +21,18 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 3296
+    "pool_size": 3510
   },
   "stats": {
-    "fetched": 3254,
+    "fetched": 3467,
     "in_lineage": 0,
-    "excluded_type": 22,
-    "below_min_cites": 2759,
-    "pages": 17,
+    "excluded_type": 20,
+    "below_min_cites": 2944,
+    "pages": 18,
     "truncated": false,
-    "off_topic": 406,
-    "kept": 67,
-    "capped": 17
+    "off_topic": 421,
+    "kept": 82,
+    "capped": 32
   },
   "items": [
     {
@@ -63,13 +63,44 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.867
+        "z": 2.898
+      }
+    },
+    {
+      "id": "openalex:W7241629204",
+      "title": "Mapping the Intellectual and Thematic Landscape of Chain-of-Thought Reasoning in Large Language Models: A Bibliometric and Science Mapping Analysis",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Hamad Bilal",
+        "Abdul Saleem",
+        "Amreen Taj"
+      ],
+      "authors_truncated": false,
+      "venue": "",
+      "type": "article",
+      "doi": "10.68708/jite.v1i1.04",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.68708/jite.v1i1.04",
+      "cites_lineage": [
+        "openalex:W4281483047",
+        "openalex:W4304194220",
+        "openalex:W4385571271",
+        "openalex:W4402671980",
+        "openalex:W4407922851",
+        "openalex:W7125271932",
+        "openalex:W7133228402",
+        "openalex:W7133231369"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 4.308
       }
     },
     {
       "id": "openalex:W7240553255",
-      "title": "Clarifying Prompt Engineering for Direct User Interactions with Generative AI: An Integrative Review of Prompting Logics and the GRIP Framework",
-      "publication_date": "2026-11-01",
+      "title": "Clarifying prompt engineering for direct user interactions with generative AI: An integrative review of prompting logics and the GRIP framework",
+      "publication_date": "2026-11-28",
       "year": 2026,
       "authors": [
         "Muhammad Ali",
@@ -84,7 +115,6 @@
       "url": "https://doi.org/10.1016/j.caeai.2026.100699",
       "cites_lineage": [
         "openalex:W3207553988",
-        "openalex:W4221161695",
         "openalex:W4304194220",
         "openalex:W4304195432",
         "openalex:W4309953112",
@@ -95,7 +125,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.74
+        "z": 1.77
       }
     },
     {
@@ -127,7 +157,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.632
+        "z": 3.671
       }
     },
     {
@@ -157,7 +187,64 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.314
+        "z": 3.35
+      }
+    },
+    {
+      "id": "openalex:W7248880101",
+      "title": "Inferential Theory of Learning as a Framework for Test-Time Computation in Foundation Models",
+      "publication_date": "2026-12-08",
+      "year": 2026,
+      "authors": [
+        "Mohit Prabhushankar",
+        "Ghassan Al-regib"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.12325",
+      "arxiv_id": "2612.12325",
+      "url": "https://doi.org/10.48550/arxiv.2612.12325",
+      "cites_lineage": [
+        "openalex:W4221161695",
+        "openalex:W4281483047",
+        "openalex:W4304195432",
+        "openalex:W4309953112",
+        "openalex:W4402671980"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.402
+      }
+    },
+    {
+      "id": "openalex:W7250246543",
+      "title": "Prompt Engineering For Large Language Models: A Critical Review Of Techniques, Optimisation Strategies, And Evaluation Practices",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Shreyas Santosh Attal",
+        "Shubham Mohan Ghutukade",
+        "Aryan Bastiram Chandore",
+        "Khushal Gokul Bachhav",
+        "Monali Ravindra Borade"
+      ],
+      "authors_truncated": true,
+      "venue": "International Journal of Engineering Science and Advanced Technology",
+      "type": "article",
+      "doi": "10.64771/ijesat.2026.v26.i12.4177",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.64771/ijesat.2026.v26.i12.4177",
+      "cites_lineage": [
+        "openalex:W3203321135",
+        "openalex:W4221161695",
+        "openalex:W4281483047",
+        "openalex:W4393160302",
+        "openalex:W7133231369"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.503
       }
     },
     {
@@ -184,7 +271,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.6
+        "z": 1.618
       }
     },
     {
@@ -210,62 +297,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.099
-      }
-    },
-    {
-      "id": "openalex:W7225332452",
-      "title": "ADROIT: Adaptive Decision for Reasoning-Optimized Interleaved Thought in Multimodal Reasoning",
-      "publication_date": "2026-11-09",
-      "year": 2026,
-      "authors": [
-        "Xiping Li",
-        "Jianghong Ma"
-      ],
-      "authors_truncated": false,
-      "venue": "ACM International Conference on Multimedia (ACM MM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3767308.3836104",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1145/3767308.3836104",
-      "cites_lineage": [
-        "openalex:W4221161695",
-        "openalex:W4304194220",
-        "openalex:W4306808908",
-        "openalex:W4393160302",
-        "openalex:W7133231369"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.874
-      }
-    },
-    {
-      "id": "openalex:W7225726483",
-      "title": "When Answer Decodability Is Not a Decision: Separating Final-Answer and Imminent-Emission Signals in Chain-of-Thought",
-      "publication_date": "2026-11-09",
-      "year": 2026,
-      "authors": [
-        "Hyojung Han",
-        "Jongmin Kim",
-        "Seung-Hun Jeon"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.11892",
-      "arxiv_id": "2611.11892",
-      "url": "https://doi.org/10.48550/arxiv.2611.11892",
-      "cites_lineage": [
-        "openalex:W4221161695",
-        "openalex:W4306808908",
-        "openalex:W4385327568",
-        "openalex:W7133228402",
-        "openalex:W7133231369"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.256
+        "z": 2.122
       }
     },
     {
@@ -293,7 +325,33 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.955
+        "z": 2.987
+      }
+    },
+    {
+      "id": "openalex:W7248880348",
+      "title": "Errors Cascade but Answers Survive: Self-Exciting Error Dynamics in Mathematical Chain-of-Thought Reasoning",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Raj Firke",
+        "Dipesh Walte"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.11852",
+      "arxiv_id": "2612.11852",
+      "url": "https://doi.org/10.48550/arxiv.2612.11852",
+      "cites_lineage": [
+        "openalex:W4221161695",
+        "openalex:W4302305823",
+        "openalex:W4385327568",
+        "openalex:W7133228402"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 3.059
       }
     },
     {
@@ -322,7 +380,60 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.432
+        "z": 1.449
+      }
+    },
+    {
+      "id": "openalex:W7225332452",
+      "title": "ADROIT: Adaptive Decision for Reasoning-Optimized Interleaved Thought in Multimodal Reasoning",
+      "publication_date": "2026-11-09",
+      "year": 2026,
+      "authors": [
+        "Xiping Li",
+        "Jianghong Ma"
+      ],
+      "authors_truncated": false,
+      "venue": "ACM International Conference on Multimedia (ACM MM)",
+      "type": "conference-paper",
+      "doi": "10.1145/3767308.3836104",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1145/3767308.3836104",
+      "cites_lineage": [
+        "openalex:W4221161695",
+        "openalex:W4304194220",
+        "openalex:W4393160302",
+        "openalex:W7133231369"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.895
+      }
+    },
+    {
+      "id": "openalex:W7225726483",
+      "title": "When Answer Decodability Is Not a Decision: Separating Final-Answer and Imminent-Emission Signals in Chain-of-Thought",
+      "publication_date": "2026-11-09",
+      "year": 2026,
+      "authors": [
+        "Hyojung Han",
+        "Jongmin Kim",
+        "Seung-Hun Jeon"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.11892",
+      "arxiv_id": "2611.11892",
+      "url": "https://doi.org/10.48550/arxiv.2611.11892",
+      "cites_lineage": [
+        "openalex:W4221161695",
+        "openalex:W4385327568",
+        "openalex:W7133228402",
+        "openalex:W7133231369"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.281
       }
     },
     {
@@ -351,36 +462,142 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.754
+        "z": 1.773
       }
     },
     {
-      "id": "openalex:W4361020574",
-      "title": "Machine psychology for language models",
-      "publication_date": "2026-10-28",
-      "year": 2023,
+      "id": "openalex:W7154447311",
+      "title": "Heuristic Classification of Thoughts Prompting (HCoT): Integrating expert system heuristics for structured reasoning into large language models",
+      "publication_date": "2026-12-10",
+      "year": 2026,
       "authors": [
-        "Thilo Hagendorff",
-        "Ishita Dasgupta",
-        "Marcel Binz",
-        "Stephanie Chan",
-        "Andrew K. Lampinen"
+        "Lei Lin",
+        "J. Zhu",
+        "Yong Liu",
+        "Donghong Sun",
+        "Hongbo He"
       ],
       "authors_truncated": true,
-      "venue": "Science Advances",
-      "type": "review",
-      "doi": "10.1126/sciadv.aec1912",
-      "arxiv_id": "2303.13988",
-      "url": "https://doi.org/10.1126/sciadv.aec1912",
+      "venue": "Big Data Mining and Analytics",
+      "type": "article",
+      "doi": "10.26599/bdma.2026.9020045",
+      "arxiv_id": "2604.12390",
+      "url": "https://doi.org/10.26599/bdma.2026.9020045",
       "cites_lineage": [
         "openalex:W4221161695",
-        "openalex:W4281483047",
+        "openalex:W4304194220",
+        "openalex:W4393160302"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.976
+      }
+    },
+    {
+      "id": "openalex:W7250360829",
+      "title": "Do LLMs Notice Implausible Tabular Values During Prediction?",
+      "publication_date": "2026-12-10",
+      "year": 2026,
+      "authors": [
+        "Hoon Cho",
+        "Emily Black"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.17152",
+      "arxiv_id": "2612.17152",
+      "url": "https://doi.org/10.48550/arxiv.2612.17152",
+      "cites_lineage": [
+        "openalex:W4385327568",
         "openalex:W7133228402",
         "openalex:W7133231369"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.442
+        "z": 1.347
+      }
+    },
+    {
+      "id": "openalex:W4415194442",
+      "title": "LAG: Logic-Augmented Generation for Complex Reasoning in Retrieval-Augmented System",
+      "publication_date": "2026-12-08",
+      "year": 2026,
+      "authors": [
+        "Yilin Xiao",
+        "Chuang Zhou",
+        "Yujing Zhang",
+        "Qinggang Zhang",
+        "Su Dong"
+      ],
+      "authors_truncated": true,
+      "venue": "ACM Transactions on Information Systems",
+      "type": "article",
+      "doi": "10.1145/3872966",
+      "arxiv_id": "2508.05509",
+      "url": "https://doi.org/10.1145/3872966",
+      "cites_lineage": [
+        "openalex:W4304195432",
+        "openalex:W4385571271",
+        "openalex:W4389520103"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.286
+      }
+    },
+    {
+      "id": "openalex:W7248880419",
+      "title": "Seeing the Conflict, Choosing Wrong: Diagnosing Explicit Reasoning Under Multimodal Knowledge Conflict",
+      "publication_date": "2026-12-08",
+      "year": 2026,
+      "authors": [
+        "Xingming Li",
+        "Xixiang He",
+        "Qiyao Sun",
+        "Ao Cheng",
+        "Xuanyu Ji"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.12306",
+      "arxiv_id": "2612.12306",
+      "url": "https://doi.org/10.48550/arxiv.2612.12306",
+      "cites_lineage": [
+        "openalex:W4221161695",
+        "openalex:W4385327568",
+        "openalex:W7133228402"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.778
+      }
+    },
+    {
+      "id": "openalex:W7248822096",
+      "title": "Interleaving and Process-Supervising Logical Reasoning with Verifiable Reasoning Structure",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Zhening Li",
+        "Renfei Dang",
+        "Shujian Huang"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.10679",
+      "arxiv_id": "2612.10679",
+      "url": "https://doi.org/10.48550/arxiv.2612.10679",
+      "cites_lineage": [
+        "openalex:W4385327568",
+        "openalex:W7133228402",
+        "openalex:W7133231369"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.427
       }
     },
     {
@@ -406,7 +623,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.446
+        "z": 1.462
       }
     },
     {
@@ -431,7 +648,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.492
+        "z": 1.509
       }
     },
     {
@@ -456,7 +673,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.451
+        "z": 2.479
       }
     },
     {
@@ -484,7 +701,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.387
+        "z": 1.403
       }
     },
     {
@@ -512,7 +729,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.837
+        "z": 1.858
       }
     },
     {
@@ -540,7 +757,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.297
+        "z": 2.322
       }
     },
     {
@@ -568,7 +785,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.628
+        "z": 1.646
       }
     },
     {
@@ -596,7 +813,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.832
+        "z": 1.852
       }
     },
     {
@@ -620,7 +837,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.547
+        "z": 1.565
       }
     },
     {
@@ -648,7 +865,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.393
+        "z": 3.43
       }
     },
     {
@@ -672,7 +889,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.714
+        "z": 3.754
       }
     },
     {
@@ -700,7 +917,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.829
+        "z": 1.85
       }
     },
     {
@@ -726,7 +943,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.781
+        "z": 2.812
       }
     },
     {
@@ -751,7 +968,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.449
+        "z": 2.476
+      }
+    },
+    {
+      "id": "openalex:W7225304599",
+      "title": "Graph-Mediated Large Language Model Systems in the Agentic Era: Reasoning, Knowledge, Retrieval, Execution, and Coordination",
+      "publication_date": "2026-11-04",
+      "year": 2026,
+      "authors": [
+        "Haihui Liu",
+        "Yang Chen",
+        "Zice Qiu",
+        "Yun Zhang",
+        "Jialun Zhong"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.05953",
+      "arxiv_id": "2611.05953",
+      "url": "https://doi.org/10.48550/arxiv.2611.05953",
+      "cites_lineage": [
+        "openalex:W4221161695",
+        "openalex:W4385571271",
+        "openalex:W4393160302"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.263
       }
     },
     {
@@ -779,7 +1024,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.422
+        "z": 3.459
       }
     },
     {
@@ -806,7 +1051,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.933
+        "z": 1.954
       }
     },
     {
@@ -834,84 +1079,220 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.589
+        "z": 1.607
       }
     },
     {
-      "id": "openalex:W7225086082",
-      "title": "RECAST: REconstruction of Chain-of-Thought via Auditable Structured Traces",
-      "publication_date": "2026-10-30",
+      "id": "openalex:W7251523880",
+      "title": "MinCPSD: Distillation of a Black-Box Model into a Thinking Model with Minimal Contrastive On-Policy Self-Distillation",
+      "publication_date": "2026-12-11",
       "year": 2026,
       "authors": [
-        "Qi Wang",
-        "Kang Xu",
-        "Chengcheng Wan",
-        "Jiangtao Wang"
+        "Jiahui Li",
+        "Chenxu Zhang",
+        "Jin Lu",
+        "Fei Dou"
       ],
       "authors_truncated": false,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2610.41813",
-      "arxiv_id": "2610.41813",
-      "url": "https://doi.org/10.48550/arxiv.2610.41813",
+      "doi": null,
+      "arxiv_id": "2612.17933",
+      "url": "https://arxiv.org/abs/2612.17933",
+      "cites_lineage": [
+        "openalex:W4310629099",
+        "openalex:W4385571219"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.187
+      }
+    },
+    {
+      "id": "openalex:W7203948547",
+      "title": "Training-free inference-time self-reflection and cost-bounded early stopping for large language models",
+      "publication_date": "2026-12-10",
+      "year": 2026,
+      "authors": [
+        "Wei Yu",
+        "Suxing Liu",
+        "Minjie Yu",
+        "Jiahao Wang",
+        "Zhijian Zheng"
+      ],
+      "authors_truncated": true,
+      "venue": "PLoS ONE",
+      "type": "article",
+      "doi": "10.1371/journal.pone.0358108",
+      "arxiv_id": "2608.18884",
+      "url": "https://doi.org/10.1371/journal.pone.0358108",
       "cites_lineage": [
         "openalex:W4221161695",
-        "openalex:W4385327568",
+        "openalex:W4304195432"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.504
+      }
+    },
+    {
+      "id": "openalex:W7250141681",
+      "title": "Bridging the Gap between Theory of Mind and Action in LLMs",
+      "publication_date": "2026-12-09",
+      "year": 2026,
+      "authors": [
+        "Sehyeok Kang",
+        "Jihwan Oh",
+        "Se-Young Yun"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.14374",
+      "arxiv_id": "2612.14374",
+      "url": "https://doi.org/10.48550/arxiv.2612.14374",
+      "cites_lineage": [
+        "openalex:W4221161695",
         "openalex:W7133228402"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.428
+        "z": 1.54
       }
     },
     {
-      "id": "openalex:W7225102894",
-      "title": "Opening the Box Changes the Cat: LLMs Detect Chain-of-Thought Monitoring - What now?",
-      "publication_date": "2026-10-29",
+      "id": "openalex:W7250252547",
+      "title": "ROPE: Relational Orchestration of Parallel Evidence for Multi-Hop RAG",
+      "publication_date": "2026-12-09",
       "year": 2026,
       "authors": [
-        "Amir Jalilifard",
-        "Marcos M. Raimundo",
-        "Anderson Rocha"
+        "Hangqi Ren",
+        "Zhaobo Zhang",
+        "Guowei Li",
+        "Yulong Han",
+        "Yunlong Hou"
       ],
-      "authors_truncated": false,
+      "authors_truncated": true,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2610.40946",
-      "arxiv_id": "2610.40946",
-      "url": "https://doi.org/10.48550/arxiv.2610.40946",
+      "doi": "10.48550/arxiv.2612.15038",
+      "arxiv_id": "2612.15038",
+      "url": "https://doi.org/10.48550/arxiv.2612.15038",
       "cites_lineage": [
-        "openalex:W4221161695",
+        "openalex:W4281483047",
+        "openalex:W4385571271"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.571
+      }
+    },
+    {
+      "id": "openalex:W7250271626",
+      "title": "CompassRAG: Navigating Multi-Turn GraphRAG with Dynamic Evidence Memory and Retrieval",
+      "publication_date": "2026-12-09",
+      "year": 2026,
+      "authors": [
+        "Yucan Guo",
+        "Saiping Guan",
+        "Miao Su",
+        "Long Bai",
+        "Zhongni Hou"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.14996",
+      "arxiv_id": "2612.14996",
+      "url": "https://doi.org/10.48550/arxiv.2612.14996",
+      "cites_lineage": [
         "openalex:W4304195432",
-        "openalex:W7133228402"
+        "openalex:W4385571271"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.037
+        "z": 1.566
       }
     },
     {
-      "id": "openalex:W7224746580",
-      "title": "Does Chain-of-Thought Reliance Follow a Scaling Law?Larger Models Follow Their Steps More, Independent of Post-Training",
-      "publication_date": "2026-10-28",
+      "id": "openalex:W7248786271",
+      "title": "Make Each Mistake Only Once: Certified Lifting of Reasoning Nogoods across Problems",
+      "publication_date": "2026-12-07",
       "year": 2026,
       "authors": [
-        "Esther Xin"
+        "Chenxi Hu",
+        "Zhihao Yang",
+        "Ruoxi Jiang",
+        "Qisong Li",
+        "Bowen Han"
       ],
-      "authors_truncated": false,
+      "authors_truncated": true,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2610.38433",
-      "arxiv_id": "2610.38433",
-      "url": "https://doi.org/10.48550/arxiv.2610.38433",
+      "doi": "10.48550/arxiv.2612.10620",
+      "arxiv_id": "2612.10620",
+      "url": "https://doi.org/10.48550/arxiv.2612.10620",
       "cites_lineage": [
-        "openalex:W4385327568",
-        "openalex:W7133198832",
-        "openalex:W7133228402"
+        "openalex:W4221161695",
+        "openalex:W4393160302"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.361
+        "z": 1.356
+      }
+    },
+    {
+      "id": "openalex:W7248847124",
+      "title": "Errors Have Dependents, Not Successors: Dependency-Preserving Repair for Verifier-Guided LLM Reasoning",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Shiyu Xu",
+        "Kaiwen Zhou",
+        "Yiran Song",
+        "Zixuan Ma",
+        "Hongyu Zheng"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.10690",
+      "arxiv_id": "2612.10690",
+      "url": "https://doi.org/10.48550/arxiv.2612.10690",
+      "cites_lineage": [
+        "openalex:W4221161695",
+        "openalex:W4393160302"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.256
+      }
+    },
+    {
+      "id": "openalex:W7248859979",
+      "title": "Branch Where It Matters: Counterfactual Value-Guided Search for Language Model Reasoning",
+      "publication_date": "2026-12-06",
+      "year": 2026,
+      "authors": [
+        "Zihan Wang",
+        "Tianyi Zhou",
+        "Rui Lin",
+        "Jie Zhou",
+        "Yuchen Huang"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.10107",
+      "arxiv_id": "2612.10107",
+      "url": "https://doi.org/10.48550/arxiv.2612.10107",
+      "cites_lineage": [
+        "openalex:W4221161695",
+        "openalex:W4304195432"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.554
       }
     },
     {
@@ -935,7 +1316,58 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.422
+        "z": 2.449
+      }
+    },
+    {
+      "id": "openalex:W7247812592",
+      "title": "Commit Then Explore: Early Answer Decodability and Reduced Late-Chain Causal Influence in Reasoning Models",
+      "publication_date": "2026-12-05",
+      "year": 2026,
+      "authors": [
+        "Ben Jenkins",
+        "Mihaela Cardei"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.09047",
+      "arxiv_id": "2612.09047",
+      "url": "https://doi.org/10.48550/arxiv.2612.09047",
+      "cites_lineage": [
+        "openalex:W4385327568",
+        "openalex:W7133228402"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.413
+      }
+    },
+    {
+      "id": "openalex:W7247340810",
+      "title": "Clutch: Reasoning by Consequence with Selective Chain-of-Thought for Driving VLAs",
+      "publication_date": "2026-12-04",
+      "year": 2026,
+      "authors": [
+        "Jacob Yeung",
+        "Wenyuan Zhang",
+        "Nadine Chang",
+        "Michael J. Tarr",
+        "Deva Ramanan"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.06901",
+      "arxiv_id": "2612.06901",
+      "url": "https://doi.org/10.48550/arxiv.2612.06901",
+      "cites_lineage": [
+        "openalex:W4385327568",
+        "openalex:W7133228402"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.588
       }
     },
     {
@@ -962,412 +1394,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.366
-      }
-    },
-    {
-      "id": "openalex:W7242346350",
-      "title": "CUMath: A Benchmark for Evaluating LLM Step-by-Step Reasoning in Undergraduate Mathematics",
-      "publication_date": "2026-12-01",
-      "year": 2026,
-      "authors": [
-        "Tran, Quyen, '27",
-        "Hieu Tran",
-        "Sutthirut Charoenphon",
-        "Brian T. Howard"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2612.02761",
-      "arxiv_id": "2612.02761",
-      "url": "https://doi.org/10.48550/arxiv.2612.02761",
-      "cites_lineage": [
-        "openalex:W4221161695",
-        "openalex:W4302305823"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.942
-      }
-    },
-    {
-      "id": "openalex:W7241959156",
-      "title": "Seeing Is Not Checking: Multimodal Reasoning Models Trust What They Wrote Over What They See",
-      "publication_date": "2026-11-30",
-      "year": 2026,
-      "authors": [
-        "Hao Lyu",
-        "Anonymous",
-        "Ping Wang"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.40756",
-      "arxiv_id": "2611.40756",
-      "url": "https://doi.org/10.48550/arxiv.2611.40756",
-      "cites_lineage": [
-        "openalex:W4385327568",
-        "openalex:W7133228402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.371
-      }
-    },
-    {
-      "id": "openalex:W7242030032",
-      "title": "Chains of Unintelligible Thought: Cryptographic Foundations and Agentic Risks",
-      "publication_date": "2026-11-30",
-      "year": 2026,
-      "authors": [
-        "Ari Karchmer"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2612.00105",
-      "arxiv_id": "2612.00105",
-      "url": "https://doi.org/10.48550/arxiv.2612.00105",
-      "cites_lineage": [
-        "openalex:W4385327568",
-        "openalex:W7133228402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.9
-      }
-    },
-    {
-      "id": "openalex:W7242030201",
-      "title": "Learning to Redirect and Stop: Self-Teaching Control for Reasoning Models",
-      "publication_date": "2026-11-30",
-      "year": 2026,
-      "authors": [
-        "Ke Wang",
-        "Xiaoyi Wang",
-        "Linwei Hu",
-        "Freddy Lécué"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2612.00480",
-      "arxiv_id": "2612.00480",
-      "url": "https://doi.org/10.48550/arxiv.2612.00480",
-      "cites_lineage": [
-        "openalex:W4221161695",
-        "openalex:W7133231369"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.788
-      }
-    },
-    {
-      "id": "openalex:W7241987751",
-      "title": "Human-AI Chain-of-Thought, a collaborative workspace for sensemaking, visualization, steering, validation, and trust",
-      "publication_date": "2026-11-29",
-      "year": 2026,
-      "authors": [
-        "Nathan Conklin",
-        "Chris L. North"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.40014",
-      "arxiv_id": "2611.40014",
-      "url": "https://doi.org/10.48550/arxiv.2611.40014",
-      "cites_lineage": [
-        "openalex:W4221161695",
-        "openalex:W7133228402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.439
-      }
-    },
-    {
-      "id": "openalex:W7241577340",
-      "title": "Spontaneous reasoning reorders language models' gains from chain-of-thought",
-      "publication_date": "2026-11-27",
-      "year": 2026,
-      "authors": [
-        "Dean Ariel",
-        "Eyal Hadad",
-        "Harel Navon",
-        "Tomer Hamuel",
-        "Ran Balicer"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.37660",
-      "arxiv_id": "2611.37660",
-      "url": "https://doi.org/10.48550/arxiv.2611.37660",
-      "cites_lineage": [
-        "openalex:W4385327568",
-        "openalex:W7133231369"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 3.491
-      }
-    },
-    {
-      "id": "openalex:W7241611445",
-      "title": "DoubtBench: Does Self-Doubt Help Language Models---or Just Make Them Check?",
-      "publication_date": "2026-11-27",
-      "year": 2026,
-      "authors": [
-        "Rishi Ahuja",
-        "Rajeev Ranjan Dwivedi",
-        "Vinod K Kurmi"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.37318",
-      "arxiv_id": "2611.37318",
-      "url": "https://doi.org/10.48550/arxiv.2611.37318",
-      "cites_lineage": [
-        "openalex:W4221161695",
-        "openalex:W7133231369"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.417
-      }
-    },
-    {
-      "id": "openalex:W7239833826",
-      "title": "IDS: Introspective Dynamic Strategy for Knowledge Graph-Enhanced Reasoning in Large Language Models",
-      "publication_date": "2026-11-26",
-      "year": 2026,
-      "authors": [
-        "Weiwei Yang",
-        "Zexu Wang",
-        "Shaoguo Liu",
-        "Yibo Liang",
-        "Jiajun Duan"
-      ],
-      "authors_truncated": true,
-      "venue": "Communications in computer and information science",
-      "type": "conference-paper",
-      "doi": "10.1007/978-981-92-8119-0_20",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/978-981-92-8119-0_20",
-      "cites_lineage": [
-        "openalex:W4385569771",
-        "openalex:W4385571271"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.302
-      }
-    },
-    {
-      "id": "openalex:W7237361214",
-      "title": "Dual-Channel GraphRAG with Structured Self-evaluated Chain-of-Thought Reasoning",
-      "publication_date": "2026-11-23",
-      "year": 2026,
-      "authors": [
-        "Wei Guo",
-        "Yongzhong Huang"
-      ],
-      "authors_truncated": false,
-      "venue": "Communications in computer and information science",
-      "type": "conference-paper",
-      "doi": "10.1007/978-981-92-8230-2_22",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/978-981-92-8230-2_22",
-      "cites_lineage": [
-        "openalex:W4385571271",
-        "openalex:W4389520103"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.733
-      }
-    },
-    {
-      "id": "openalex:W7239358284",
-      "title": "Seeing Right, Writing Wrong: Where Short Chain-of-Thought Breaks Spatial VQA",
-      "publication_date": "2026-11-21",
-      "year": 2026,
-      "authors": [
-        "Chenhao Zhang"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.28665",
-      "arxiv_id": "2611.28665",
-      "url": "https://doi.org/10.48550/arxiv.2611.28665",
-      "cites_lineage": [
-        "openalex:W4385327568",
-        "openalex:W7133228402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.373
-      }
-    },
-    {
-      "id": "openalex:W7238791322",
-      "title": "Reasoning in Two Dimensions: Quantifying Chain-of-Thought Faithfulness and Efficiency",
-      "publication_date": "2026-11-20",
-      "year": 2026,
-      "authors": [
-        "Chenruo Liu",
-        "Quan Zhang",
-        "Qi Lei"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.27100",
-      "arxiv_id": "2611.27100",
-      "url": "https://doi.org/10.48550/arxiv.2611.27100",
-      "cites_lineage": [
-        "openalex:W4385327568",
-        "openalex:W7133228402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 3.239
-      }
-    },
-    {
-      "id": "openalex:W7236615671",
-      "title": "Modeling LLM Reasoning Dynamics with Structural Representations",
-      "publication_date": "2026-11-18",
-      "year": 2026,
-      "authors": [
-        "Ilia Karpov",
-        "Andrey Atamanyuk",
-        "Dmitry Ilvovsky",
-        "Aleksandr Anokhin",
-        "Alex Elizov"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.23749",
-      "arxiv_id": "2611.23749",
-      "url": "https://doi.org/10.48550/arxiv.2611.23749",
-      "cites_lineage": [
-        "openalex:W4221161695",
-        "openalex:W4306808908"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.571
-      }
-    },
-    {
-      "id": "openalex:W7236625754",
-      "title": "Evidence-Based Credit Assignment for Search-Augmented Language Models",
-      "publication_date": "2026-11-18",
-      "year": 2026,
-      "authors": [
-        "Wen Wang",
-        "Jindong Wang",
-        "Jiahua Bao",
-        "Tu Yongsiqi",
-        "Yihao Liu"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.23824",
-      "arxiv_id": "2611.23824",
-      "url": "https://doi.org/10.48550/arxiv.2611.23824",
-      "cites_lineage": [
-        "openalex:W4304195432",
-        "openalex:W4389520103"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.378
-      }
-    },
-    {
-      "id": "openalex:W7236590895",
-      "title": "Tracking Representations in LLM Reasoning Traces for Iterated Games",
-      "publication_date": "2026-11-17",
-      "year": 2026,
-      "authors": [
-        "Chaipat Tirapongprasert",
-        "Rajarshi Das",
-        "Parijat Dube"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.23403",
-      "arxiv_id": "2611.23403",
-      "url": "https://doi.org/10.48550/arxiv.2611.23403",
-      "cites_lineage": [
-        "openalex:W4385327568",
-        "openalex:W7133228402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.282
-      }
-    },
-    {
-      "id": "openalex:W7235968260",
-      "title": "Controllable Chains of Thought Can Reveal Less, Even Without Evasion Training",
-      "publication_date": "2026-11-16",
-      "year": 2026,
-      "authors": [
-        "Zheng-Xin Yong",
-        "Benjamin Arnav",
-        "Miles Wang",
-        "Tomek Korbak",
-        "Olivia Watkins"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.21799",
-      "arxiv_id": "2611.21799",
-      "url": "https://doi.org/10.48550/arxiv.2611.21799",
-      "cites_lineage": [
-        "openalex:W4385327568",
-        "openalex:W7133228402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.002
-      }
-    },
-    {
-      "id": "openalex:W7236432725",
-      "title": "Does the Model Use What It Cites? Counterfactual Tests of Grounded Reasoning Chains in Small Video-Language Models",
-      "publication_date": "2026-11-16",
-      "year": 2026,
-      "authors": [
-        "Jugal Gajjar",
-        "Kamalasankari Subramaniakuppusamy"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.21940",
-      "arxiv_id": "2611.21940",
-      "url": "https://doi.org/10.48550/arxiv.2611.21940",
-      "cites_lineage": [
-        "openalex:W4385327568",
-        "openalex:W7133228402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.372
+        "z": 2.393
       }
     }
   ]

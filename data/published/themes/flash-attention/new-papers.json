@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Flash Attention",
   "slug": "flash-attention",
-  "generated_at": "2026-12-07T00:31:22Z",
+  "generated_at": "2026-12-14T13:10:01Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-24",
-    "to": "2026-12-07",
+    "from": "2026-10-31",
+    "to": "2026-12-14",
     "days": 45
   },
   "lineage_generated_at": "2026-10-11T10:25:19.004000Z",
@@ -21,17 +21,17 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 650
+    "pool_size": 729
   },
   "stats": {
-    "fetched": 636,
+    "fetched": 715,
     "in_lineage": 0,
     "excluded_type": 1,
-    "below_min_cites": 584,
+    "below_min_cites": 667,
     "pages": 4,
     "truncated": false,
-    "off_topic": 28,
-    "kept": 23,
+    "off_topic": 25,
+    "kept": 22,
     "capped": 0
   },
   "items": [
@@ -56,7 +56,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.606
+        "z": 1.601
       }
     },
     {
@@ -84,7 +84,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.379
+        "z": 1.375
       }
     },
     {
@@ -112,7 +112,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.547
+        "z": 1.542
       }
     },
     {
@@ -138,7 +138,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.516
+        "z": 1.511
       }
     },
     {
@@ -165,63 +165,57 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.958
+        "z": 1.951
       }
     },
     {
-      "id": "openalex:W7225169190",
-      "title": "CLiS: Plug-and-Play Attention Acceleration for Video Diffusion on TPUs via Certified Stabilization",
-      "publication_date": "2026-10-30",
+      "id": "openalex:W7249583630",
+      "title": "Quantum FlashAttention: A Quantum Inspired Algorithm for Efficient Transformer Attention",
+      "publication_date": "2026-12-09",
       "year": 2026,
       "authors": [
-        "Elisa Tsai",
-        "Shao-yu Huang",
-        "Daniel Mandragona",
-        "Wei-Yu Lin",
-        "WenXin Dong"
+        "Jyotirmoy Karjee"
       ],
-      "authors_truncated": true,
-      "venue": "arXiv",
+      "authors_truncated": false,
+      "venue": "Research Square",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.00444",
-      "arxiv_id": "2611.00444",
-      "url": "https://doi.org/10.48550/arxiv.2611.00444",
-      "cites_lineage": [
-        "openalex:W4384648639",
-        "openalex:W4417447635",
-        "openalex:W7154502343"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.196
-      }
-    },
-    {
-      "id": "openalex:W7224781022",
-      "title": "AB-Attention: Accurate Block Attention for Accelerating Video Diffusion Transformers",
-      "publication_date": "2026-10-29",
-      "year": 2026,
-      "authors": [
-        "Bin Xu",
-        "Mo Zhang",
-        "Zhengfeiyang Zhang",
-        "Xinfeng Yang",
-        "Yixing Ma"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.39663",
-      "arxiv_id": "2610.39663",
-      "url": "https://doi.org/10.48550/arxiv.2610.39663",
+      "doi": "10.21203/rs.3.rs-11823928/v1",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.21203/rs.3.rs-11823928/v1",
       "cites_lineage": [
         "openalex:W2940744433",
-        "openalex:W2997517014",
         "openalex:W4384648639"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.374
+        "z": 1.843
+      }
+    },
+    {
+      "id": "openalex:W7248876536",
+      "title": "Tessera: Composing Structured Sparse Attention with Calibrated Coverage for Long-Context Prefilling",
+      "publication_date": "2026-12-06",
+      "year": 2026,
+      "authors": [
+        "Xiaoze Li",
+        "Sanye Liu",
+        "Ziyan Zhang",
+        "Zhi Yang",
+        "Yang Wei"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.10092",
+      "arxiv_id": "2612.10092",
+      "url": "https://doi.org/10.48550/arxiv.2612.10092",
+      "cites_lineage": [
+        "openalex:W2940744433",
+        "openalex:W4384648639"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.345
       }
     },
     {
@@ -248,7 +242,30 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.489
+        "z": 1.485
+      }
+    },
+    {
+      "id": "openalex:W7241959805",
+      "title": "Efficient Self-Attention Mechanisms: Current Status and Challenges from Quadratic Complexity to Linear Approximations",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Yantao Kuang"
+      ],
+      "authors_truncated": false,
+      "venue": "Applied and Computational Engineering",
+      "type": "article",
+      "doi": "10.54254/2755-2721/2026.39690",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.54254/2755-2721/2026.39690",
+      "cites_lineage": [
+        "openalex:W3091156754",
+        "openalex:W4384648639"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.76
       }
     },
     {
@@ -274,7 +291,61 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.659
+        "z": 1.654
+      }
+    },
+    {
+      "id": "openalex:W7247812672",
+      "title": "BRAID: Band-Gate Routed Attention with Interleaved Detail for Affordable Video Diffusion Transformers",
+      "publication_date": "2026-11-28",
+      "year": 2026,
+      "authors": [
+        "Bujiao Chen",
+        "Wenyuan Yu",
+        "Xiao Zheng",
+        "刁岚松",
+        "Weibo Zhao"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.08121",
+      "arxiv_id": "2612.08121",
+      "url": "https://doi.org/10.48550/arxiv.2612.08121",
+      "cites_lineage": [
+        "openalex:W2940744433",
+        "openalex:W4384648639"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.003
+      }
+    },
+    {
+      "id": "openalex:W7239899081",
+      "title": "Factorized Context Attention: From Emulated to Native Grid Probing",
+      "publication_date": "2026-11-24",
+      "year": 2026,
+      "authors": [
+        "Mohamed Eltahir",
+        "Manar Eyad",
+        "Yara Alzahrani",
+        "Fatimah Albesher",
+        "Duaa M. Tahir"
+      ],
+      "authors_truncated": true,
+      "venue": "King Abdullah University of Science and Technology Repository (King Abdullah University of Science and Technology)",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.32423",
+      "arxiv_id": "2611.32423",
+      "url": "https://doi.org/10.48550/arxiv.2611.32423",
+      "cites_lineage": [
+        "openalex:W2940744433",
+        "openalex:W4384648639"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.369
       }
     },
     {
@@ -301,7 +372,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.356
+        "z": 1.352
       }
     },
     {
@@ -328,7 +399,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.538
+        "z": 1.533
       }
     },
     {
@@ -355,7 +426,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.961
+        "z": 1.955
       }
     },
     {
@@ -382,7 +453,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.473
+        "z": 1.468
       }
     },
     {
@@ -407,7 +478,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.04
+        "z": 2.033
       }
     },
     {
@@ -432,7 +503,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.404
+        "z": 1.4
       }
     },
     {
@@ -457,7 +528,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.533
+        "z": 1.528
       }
     },
     {
@@ -482,7 +553,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.399
+        "z": 2.39
       }
     },
     {
@@ -508,7 +579,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.9
+        "z": 0.898
       }
     },
     {
@@ -533,111 +604,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.355
-      }
-    },
-    {
-      "id": "openalex:W7225088509",
-      "title": "Latent Sparse Attention: Towards Subquadratic Ultra-Long Context Attention",
-      "publication_date": "2026-10-30",
-      "year": 2026,
-      "authors": [
-        "Ales Kubicek",
-        "Andrea Caciolai",
-        "Liangzu Peng",
-        "Sukrit Sumant",
-        "Benjamin Hoover"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.42147",
-      "arxiv_id": "2610.42147",
-      "url": "https://doi.org/10.48550/arxiv.2610.42147",
-      "cites_lineage": [
-        "openalex:W2940744433",
-        "openalex:W4417447635"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.73
-      }
-    },
-    {
-      "id": "openalex:W7225084683",
-      "title": "Kernel-based Interpolatory Methods for Context Compression of Attention Mechanisms",
-      "publication_date": "2026-10-29",
-      "year": 2026,
-      "authors": [
-        "Michel Fabrice Serret",
-        "Laura Grigori"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.40943",
-      "arxiv_id": "2610.40943",
-      "url": "https://doi.org/10.48550/arxiv.2610.40943",
-      "cites_lineage": [
-        "openalex:W3091156754",
-        "openalex:W4384648639"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.282
-      }
-    },
-    {
-      "id": "openalex:W7223957170",
-      "title": "SPARTA: A Sparse Ternary LLM Accelerator with Adaptive Attention and Unified Datapath for Long-Context Edge Inference",
-      "publication_date": "2026-10-26",
-      "year": 2026,
-      "authors": [
-        "Yanzhen Zhou",
-        "Zhengyu Han",
-        "Qunyou Liu",
-        "Zheyu Yan",
-        "Weihong Xu"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.34824",
-      "arxiv_id": "2610.34824",
-      "url": "https://doi.org/10.48550/arxiv.2610.34824",
-      "cites_lineage": [
-        "openalex:W4384648639",
-        "openalex:W4388327470"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.281
-      }
-    },
-    {
-      "id": "openalex:W7224026752",
-      "title": "INTRA: Interleaved Non-contiguous Token spaRse Attention",
-      "publication_date": "2026-10-25",
-      "year": 2026,
-      "authors": [
-        "Yuxuan Xia",
-        "Wenbo Lu",
-        "Shaoyi Zheng",
-        "Shengjie Wang"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.34056",
-      "arxiv_id": "2610.34056",
-      "url": "https://doi.org/10.48550/arxiv.2610.34056",
-      "cites_lineage": [
-        "openalex:W2940744433",
-        "openalex:W4384648639"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.073
+        "z": 2.346
       }
     }
   ]
