@@ -33,7 +33,8 @@ jobs:
   feeds:
     if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 45: OpenAlex の一時的な 504 で 1 テーマ 2〜3 倍遅くなっても週次更新を失わない（12/14 は 20 分で打ち切り）。
+    timeout-minutes: 45
     permissions:
       contents: write
     outputs:
