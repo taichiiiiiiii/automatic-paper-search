@@ -82,16 +82,20 @@ jobs:
             exit 1
           fi
           rc=0
-          # #732: --budget-minutes 35 stops STARTING themes after 35 min (10 left
-          # under timeout-minutes 45 for the manifest + commit + push). Themes not
-          # reached keep their previous feed and the CLI exits 4 (partial), so the
-          # finished ones are still committed; a job timeout would drop them all.
-          pnpm exec tsx apps/pipeline/src/lineage/theme/feed/themeFeedsCli.ts \
-            --days "${DAYS:-30}" --max-pages 30 --max-credits 200 --budget-minutes 35 || rc=$?
+          # #732: --budget-minutes 30 stops STARTING themes after 30 min, but one
+          # slow theme can still run long (30 pages x 90 s, up to 200 HF requests).
+          # GNU timeout hard-caps the CLI at 38 min (TERM, KILL 30 s later) so the
+          # manifest + commit + release still run (45 min job timeout, ~5 for the
+          # commit). Finished themes are on disk (atomic writes). rc 124 / 137 and
+          # the CLI's own exit 4 are partial runs; exit 1 (no theme succeeded)
+          # still fails the job.
+          timeout --signal=TERM --kill-after=30s 38m \
+            pnpm exec tsx apps/pipeline/src/lineage/theme/feed/themeFeedsCli.ts \
+            --days "${DAYS:-30}" --max-pages 30 --max-credits 200 --budget-minutes 30 || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           case "$rc" in
             0) ;;
-            4) echo "::warning::some themes kept their previous feed (budget, credit cap or fetch failure; see the log above)" ;;
+            4|124|137) echo "::warning::some themes kept their previous feed (budget, credit cap, fetch failure or hard timeout rc=$rc; see the log above)" ;;
             *) echo "::error::themeFeedsCli exited $rc"; exit "$rc" ;;
           esac
 

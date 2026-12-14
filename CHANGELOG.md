@@ -12,6 +12,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ### Fixed — theme-feeds の打ち切り（#728）
 
+- #732 続き（ハードキャップ）: 予算は「テーマの開始」しか止めないので、30 分台に始まった遅い 1 テーマ（OpenAlex 最大 30 ページ × 90 秒、HF 最大 200 リクエスト）が 45 分の job timeout を超え、完了分を全部失う恐れがあった。`--budget-minutes` を 35 → 30 に下げ、CLI を GNU `timeout --signal=TERM --kill-after=30s 38m` で包み、rc 124 / 137 は exit 4 と同じ警告扱いにして manifest 更新・commit・release が走るようにした（完了テーマは atomic write でディスク上にある）。さらに、new-papers を試みた全テーマが失敗した場合（例: OpenAlex キー失効）は exit 1 で job を失敗させ watchdog に拾わせる（部分成功は従来どおり exit 4）。クレジット上限で飛ばしたテーマは「開始」と別にログに出す。
 - `theme-feeds.yml` の `timeout-minutes` を 20 → 45 にした。12/14 の週次更新は OpenAlex の一時的な 504 で遅くなり、20 分で打ち切られて全テーマの新着が 12/07 のままになった（完了分も捨てられる）。
 - #732: ジョブの timeout は全か無か（打ち切られると commit が走らず完了分も消える）ので、`themeFeedsCli.ts` に壁時計の予算 `--budget-minutes`（既定なし）を追加し、`theme-feeds.yml` は 35 を渡す。予算を過ぎたら新しいテーマを開始せず、完了分を書き出して既存の部分成功コード exit 4 で終わる（workflow は exit 4 を警告扱いのまま、manifest 更新・commit・release は走る）。テーマ順は `new-papers.json` の `generated_at` が古い順（なし = 最優先、同値は slug 順）にして、途中で止まる run が続いても同じ末尾が更新されないままにならないようにした。実行ごとに OpenAlex クレジットの使用量 / 残量 / 上限をログに出す。`--max-credits 200` は据え置き（見込みは #732）。
 

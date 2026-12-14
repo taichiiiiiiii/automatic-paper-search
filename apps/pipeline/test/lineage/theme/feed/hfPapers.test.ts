@@ -284,7 +284,7 @@ describe("themeFeedsCli (temporary repo, faked network)", () => {
     expect(lines.join("\n")).toContain("kept=1");
   });
 
-  it("an OpenAlex failure keeps the previous files and exits 4", async () => {
+  it("an OpenAlex failure for every theme keeps the previous files and exits 1 (no theme succeeded)", async () => {
     const root = tempRepo();
     const dir = join(root, "data", "published", "themes", "graph-neural-network");
     writeFileSync(join(dir, "new-papers.json"), "PREVIOUS");
@@ -293,20 +293,50 @@ describe("themeFeedsCli (temporary repo, faked network)", () => {
       parseThemeFeedsArgs(["--repo-root", root, "--what", "new-papers", "--no-topic-embedding"]),
       { fetchImpl, embedder: null, sleep: noSleep, log: () => {} },
     );
-    expect(code).toBe(4);
+    expect(code).toBe(1);
     expect(readFileSync(join(dir, "new-papers.json"), "utf8")).toBe("PREVIOUS");
     expect(existsSync(join(dir, "feed.xml"))).toBe(false);
   });
 
-  it("--max-credits 0 spends nothing on OpenAlex", async () => {
+  it("--max-credits 0 spends nothing on OpenAlex and logs the cap, not a start", async () => {
     const root = tempRepo();
     const { fetchImpl, calls } = routedFetch({});
+    const lines: string[] = [];
     const code = await runThemeFeeds(
       parseThemeFeedsArgs(["--repo-root", root, "--what", "new-papers", "--max-credits", "0"]),
-      { fetchImpl, embedder: null, sleep: noSleep, log: () => {} },
+      { fetchImpl, embedder: null, sleep: noSleep, log: (l) => lines.push(l) },
     );
     expect(code).toBe(4);
     expect(calls).toEqual([]);
+    expect(lines.join("\n")).toMatch(/credit cap: 1 theme\(s\) skipped new-papers/);
+  });
+
+  it("a successful run with 0 kept items still rewrites new-papers.json generated_at", async () => {
+    const root = tempRepo();
+    const dir = join(root, "data", "published", "themes", "graph-neural-network");
+    writeFileSync(
+      join(dir, "new-papers.json"),
+      JSON.stringify({ generated_at: "2020-01-01T00:00:00Z" }),
+    );
+    const { fetchImpl } = routedFetch({
+      "api.openalex.org": { status: 200, body: { meta: { next_cursor: null }, results: [] } },
+    });
+    const code = await runThemeFeeds(
+      parseThemeFeedsArgs([
+        "--repo-root",
+        root,
+        "--what",
+        "new-papers",
+        "--no-topic-embedding",
+        "--now",
+        "2026-10-11T12:00:00Z",
+      ]),
+      { fetchImpl, embedder: null, sleep: noSleep, log: () => {} },
+    );
+    expect(code).toBe(0);
+    const np = JSON.parse(readFileSync(join(dir, "new-papers.json"), "utf8"));
+    expect(np.items).toEqual([]);
+    expect(np.generated_at).toBe("2026-10-11T12:00:00Z");
   });
 
   it("rejects bad arguments", () => {
@@ -381,6 +411,24 @@ describe("themeFeedsCli (temporary repo, faked network)", () => {
     const log = lines.join("\n");
     expect(log).toMatch(/graph-neural-network: not started \(wall-clock budget/);
     expect(log).toMatch(/openalex credits used=2 remaining=\d+ of cap=\d+/);
+  });
+
+  it("one theme failing while others succeed is partial (exit 4), not total failure", async () => {
+    const root = threeThemeRepo();
+    const { fetchImpl } = routedFetch({
+      "api.openalex.org": { status: 200, body: { meta: { next_cursor: null }, results: [citing] } },
+    });
+    let n = 0;
+    const flaky: typeof fetchImpl = async (url, init) => {
+      if (url.includes("openalex") && ++n >= 2)
+        return { status: 500, headers: new Headers(), json: async () => ({}) };
+      return fetchImpl(url, init);
+    };
+    const code = await runThemeFeeds(
+      parseThemeFeedsArgs(["--repo-root", root, "--what", "new-papers", "--no-topic-embedding"]),
+      { fetchImpl: flaky, embedder: null, sleep: noSleep, log: () => {} },
+    );
+    expect(code).toBe(4);
   });
 
   it("without --budget-minutes every theme runs (exit 0)", async () => {
