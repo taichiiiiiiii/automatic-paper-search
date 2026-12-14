@@ -66,6 +66,9 @@ jobs:
           # The keyless S2 pool 429s in bursts from shared runners; wait them out.
           PAPERPILOT_S2_MAX_ATTEMPTS: "10"
           PAPERPILOT_ARXIV_HTML_MAX_FETCHES: ${{ vars.PAPERPILOT_ARXIV_HTML_MAX_FETCHES || '40' }}
+          # arXiv HTML User-Agent contact only. No PAPERPILOT_OPENALEX_API_KEY
+          # on purpose: editionLineageCli.ts never calls OpenAlex (#734; the
+          # generation-secrets contract test pins it).
           PAPERPILOT_OPENALEX_EMAIL: ${{ secrets.OPENALEX_EMAIL }}
           CONFERENCES_INPUT: ${{ inputs.conferences }}
           ALLOW_SHRINK: ${{ inputs.allow_shrink }}

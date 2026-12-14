@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — conference-lineage-regen は OpenAlex を呼ばない（#734）
+
+- #731 の Opus レビューは「`conference-lineage-regen.yml` が OpenAlex をキーなしで呼んでいる」と指摘したが、実態は違った。実行する `editionLineageCli.ts` の通信先は Semantic Scholar（`S2CitationSource`）と arXiv HTML（`ArxivHtmlContextSource`）だけで、OpenAlex は呼ばない。`PAPERPILOT_OPENALEX_EMAIL` は arXiv の User-Agent の連絡先に使うだけ。そのためキーは渡さず、2 つの workflow（`conference-lineage-regen.yml` と `collect-weekly.yml` の再生成 step）に理由を書き、`generation-secrets.test.ts` に契約を足した: (a) 2 つの edition step はキーを持たない、(b) CLI とその依存 4 ファイルは OpenAlex のモジュールを import せず OpenAlex の識別子も持たない（静的なトリップワイヤ）。Edition パス全体の挙動は既存の system テスト（`conferenceEdition.system.test.ts`、本物の CLI を記録済みの応答で走らせ、全要求が S2 行きで未記録 0 件を確認する）が守る。CLI が OpenAlex を呼ぶようになったらどちらかが失敗し、両 step と `OPENALEX_CLIS` に足すよう示す。secret と workflow の動作は変えていない。
+
 ### Docs — CLAUDE.md の食い違いを直した（#730）
 
 - オーナー承認（2026-12-14）。OpenAlex は polite pool でなく API キー（`PAPERPILOT_OPENALEX_API_KEY`、`Authorization: Bearer`）、workflow は 19 本 → 20 本（`stage0-s2-probe` を含む）、secrets 表を実際の登録（3 つ＋ environment の 2 つ、他は未登録の任意）に合わせた、`--llm-strict ambiguous` は既定の LLM なし（`PAPERPILOT_LINEAGE_LLM=off`）では効かない、Groq の内蔵 RPM は gpt-oss で 20（他 25、`PAPERPILOT_GROQ_RPM` で上書き）。コード・設定の変更なし。
