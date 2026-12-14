@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Graph Neural Network",
   "slug": "graph-neural-network",
-  "generated_at": "2026-12-07T00:31:22Z",
+  "generated_at": "2026-12-14T13:10:01Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-24",
-    "to": "2026-12-07",
+    "from": "2026-10-31",
+    "to": "2026-12-14",
     "days": 45
   },
   "lineage_generated_at": "2026-10-11T10:50:02.432000Z",
@@ -21,18 +21,18 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 1962
+    "pool_size": 2071
   },
   "stats": {
-    "fetched": 1928,
+    "fetched": 2037,
     "in_lineage": 0,
-    "excluded_type": 7,
-    "below_min_cites": 1220,
-    "pages": 10,
+    "excluded_type": 12,
+    "below_min_cites": 1306,
+    "pages": 11,
     "truncated": false,
-    "off_topic": 493,
-    "kept": 206,
-    "capped": 156
+    "off_topic": 504,
+    "kept": 213,
+    "capped": 163
   },
   "items": [
     {
@@ -67,7 +67,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.96
+        "z": 0.956
       }
     },
     {
@@ -100,7 +100,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.857
+        "z": 1.852
       }
     },
     {
@@ -133,7 +133,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.085
+        "z": 2.079
       }
     },
     {
@@ -162,7 +162,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.536
+        "z": 0.533
       }
     },
     {
@@ -193,7 +193,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.054
+        "z": 2.048
+      }
+    },
+    {
+      "id": "openalex:W7245501884",
+      "title": "Graph Neural Networks for Homogeneous Graphs Using Message Passing",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Rodrigo E. Macías-Pantoja"
+      ],
+      "authors_truncated": false,
+      "venue": "ITESO Institutional Repository (ReI) (Western Institute of Technology and Higher Education)",
+      "type": "dissertation",
+      "doi": null,
+      "arxiv_id": null,
+      "url": "https://openalex.org/W7245501884",
+      "cites_lineage": [
+        "openalex:W2519887557",
+        "openalex:W2554952599",
+        "openalex:W2604314403",
+        "openalex:W2624431344",
+        "openalex:W2766453196",
+        "openalex:W2918342466",
+        "openalex:W2964051675"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.819
       }
     },
     {
@@ -221,7 +249,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.576
+        "z": 1.571
       }
     },
     {
@@ -252,39 +280,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.656
-      }
-    },
-    {
-      "id": "openalex:W4416048249",
-      "title": "Directed homophily-aware graph neural network",
-      "publication_date": "2026-10-28",
-      "year": 2026,
-      "authors": [
-        "Aihu Zhang",
-        "Jiaxing Xu",
-        "Mengcheng Lan",
-        "Shili Xiang",
-        "Yiping Ke"
-      ],
-      "authors_truncated": false,
-      "venue": "Neural Networks",
-      "type": "article",
-      "doi": "10.1016/j.neunet.2026.109807",
-      "arxiv_id": "2505.22362",
-      "url": "https://doi.org/10.1016/j.neunet.2026.109807",
-      "cites_lineage": [
-        "openalex:W2116341502",
-        "openalex:W2519887557",
-        "openalex:W2624431344",
-        "openalex:W2766453196",
-        "openalex:W2918342466",
-        "openalex:W2964051675",
-        "openalex:W2998496395"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.638
+        "z": 0.653
       }
     },
     {
@@ -315,7 +311,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.036
+        "z": 1.033
       }
     },
     {
@@ -343,7 +339,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.163
+        "z": 1.159
       }
     },
     {
@@ -374,7 +370,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.315
+        "z": 1.31
       }
     },
     {
@@ -403,7 +399,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.592
+        "z": 0.589
       }
     },
     {
@@ -433,7 +429,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.421
+        "z": 1.417
       }
     },
     {
@@ -463,64 +459,66 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.872
+        "z": 0.869
       }
     },
     {
-      "id": "openalex:W7223363450",
-      "title": "Knowledge Graph Representation Learning with Efficient Message Passing",
-      "publication_date": "2026-10-24",
+      "id": "openalex:W7248854441",
+      "title": "From Large to Small Graphs: A Data Management Perspective on Sampling in Graph Neural Network Training",
+      "publication_date": "2026-11-01",
       "year": 2026,
       "authors": [
-        "H. G. Tan",
-        "Cuong Xuan Chu",
-        "Heiko Paulheim",
-        "Daria Stepanova"
+        "Jana Vatter",
+        "Ruben Mayer",
+        "Hans‐Arno Jacobsen"
       ],
       "authors_truncated": false,
-      "venue": "Lecture notes in computer science",
-      "type": "conference-paper",
-      "doi": "10.1007/978-3-032-42015-2_16",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/978-3-032-42015-2_16",
-      "cites_lineage": [
-        "openalex:W2519887557",
-        "openalex:W2604314403",
-        "openalex:W2624431344",
-        "openalex:W2728059831",
-        "openalex:W2790814121",
-        "openalex:W2918342466"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.284
-      }
-    },
-    {
-      "id": "openalex:W7117773186",
-      "title": "Graph neural networks with transformer fusion of brain connectivity dynamics and tabular data for forecasting future tobacco use",
-      "publication_date": "2026-12-01",
-      "year": 2026,
-      "authors": [
-        "Runzhi Zhou",
-        "Xi Luo"
-      ],
-      "authors_truncated": false,
-      "venue": "Neural Computing and Applications",
+      "venue": "Proceedings of the VLDB Endowment",
       "type": "article",
-      "doi": "10.1007/s00521-026-12664-1",
-      "arxiv_id": "2512.23137",
-      "url": "https://doi.org/10.1007/s00521-026-12664-1",
+      "doi": "10.14778/3860016.3860024",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.14778/3860016.3860024",
       "cites_lineage": [
+        "openalex:W1501856433",
+        "openalex:W2116341502",
         "openalex:W2519887557",
-        "openalex:W2558460151",
-        "openalex:W2766453196",
-        "openalex:W2972317931",
-        "openalex:W3169752883"
+        "openalex:W2624431344",
+        "openalex:W2918342466",
+        "openalex:W3152893301"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.053
+        "z": 2.089
+      }
+    },
+    {
+      "id": "openalex:W7110927354",
+      "title": "On the impact of graph neural networks in recommender systems: a topological perspective",
+      "publication_date": "2026-12-09",
+      "year": 2026,
+      "authors": [
+        "Daniele Malitesta",
+        "Alberto Carlo Maria Mancino",
+        "Claudio Pomo",
+        "Vito Walter Anelli",
+        "Alejandro Bellogín"
+      ],
+      "authors_truncated": true,
+      "venue": "Foundations and Trends® in Information Retrieval",
+      "type": "article",
+      "doi": "10.1108/ftinr-05-2025-0112",
+      "arxiv_id": "2512.07384",
+      "url": "https://doi.org/10.1108/ftinr-05-2025-0112",
+      "cites_lineage": [
+        "openalex:W2116341502",
+        "openalex:W2519887557",
+        "openalex:W2624431344",
+        "openalex:W2766453196",
+        "openalex:W2998496395"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.487
       }
     },
     {
@@ -549,7 +547,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.666
+        "z": 1.661
       }
     },
     {
@@ -579,36 +577,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.328
-      }
-    },
-    {
-      "id": "openalex:W7241633471",
-      "title": "Beyond Graph Information Bottleneck: Creating Bimodal Edge Score Distributions for GNN Explanation",
-      "publication_date": "2026-11-26",
-      "year": 2026,
-      "authors": [
-        "Taewook Ham",
-        "Cheonwoo Lee",
-        "Myeong Kong",
-        "Jaemin Yoo"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.36137",
-      "arxiv_id": "2611.36137",
-      "url": "https://doi.org/10.48550/arxiv.2611.36137",
-      "cites_lineage": [
-        "openalex:W2519887557",
-        "openalex:W2558460151",
-        "openalex:W2766453196",
-        "openalex:W2972317931",
-        "openalex:W3116637551"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.633
+        "z": 1.324
       }
     },
     {
@@ -636,7 +605,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.244
+        "z": 1.24
       }
     },
     {
@@ -664,7 +633,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.473
+        "z": 0.471
       }
     },
     {
@@ -694,7 +663,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.33
+        "z": 1.325
       }
     },
     {
@@ -724,7 +693,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.432
+        "z": 1.428
       }
     },
     {
@@ -752,7 +721,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.596
+        "z": 1.59
       }
     },
     {
@@ -782,7 +751,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.071
+        "z": 1.067
       }
     },
     {
@@ -812,117 +781,116 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.572
+        "z": 0.569
       }
     },
     {
-      "id": "openalex:W4416355083",
-      "title": "VISAGNN: Versatile Staleness-Aware Efficient Training on Large-Scale Graphs",
-      "publication_date": "2026-10-31",
+      "id": "openalex:W7250717744",
+      "title": "Systematic Review of Deep Learning Approaches for Temporal Graph Analysis: Models, Applications, Explainability, and the Role of Large Language Models",
+      "publication_date": "2026-12-12",
       "year": 2026,
       "authors": [
-        "Xue Rui"
+        "Nesrine Jellali",
+        "Rebh Soltani",
+        "Hela Ltifi"
       ],
       "authors_truncated": false,
-      "venue": "Society for Industrial and Applied Mathematics eBooks",
-      "type": "conference-paper",
-      "doi": "10.1137/1.9781611979329.13",
-      "arxiv_id": "2511.12434",
-      "url": "https://doi.org/10.1137/1.9781611979329.13",
+      "venue": "SN Computer Science",
+      "type": "review",
+      "doi": "10.1007/s42979-026-05503-6",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s42979-026-05503-6",
+      "cites_lineage": [
+        "openalex:W2519887557",
+        "openalex:W2766453196",
+        "openalex:W2788919350",
+        "openalex:W3000120900"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.719
+      }
+    },
+    {
+      "id": "openalex:W7250213326",
+      "title": "A spectral temporal graph neural network-based framework for daily soybean futures price forecasting",
+      "publication_date": "2026-12-10",
+      "year": 2026,
+      "authors": [
+        "Rounak Kumar",
+        "Rajeev Ranjan Kumar",
+        "Kapil Choudhary",
+        "Samarth Godara",
+        "Girish Kumar Jha"
+      ],
+      "authors_truncated": false,
+      "venue": "Discover Analytics",
+      "type": "article",
+      "doi": "10.1007/s44257-026-00105-1",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s44257-026-00105-1",
+      "cites_lineage": [
+        "openalex:W1501856433",
+        "openalex:W2116341502",
+        "openalex:W2519887557",
+        "openalex:W3152893301"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.065
+      }
+    },
+    {
+      "id": "openalex:W7250327381",
+      "title": "The Role of Edge Geometry in Graph Neural Networks",
+      "publication_date": "2026-12-10",
+      "year": 2026,
+      "authors": [
+        "Thien Le",
+        "Melanie Weber"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.16705",
+      "arxiv_id": "2612.16705",
+      "url": "https://doi.org/10.48550/arxiv.2612.16705",
       "cites_lineage": [
         "openalex:W2519887557",
         "openalex:W2624431344",
-        "openalex:W2766453196",
-        "openalex:W2790814121",
-        "openalex:W3019011053"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.694
-      }
-    },
-    {
-      "id": "openalex:W7151581950",
-      "title": "Hybrid GCN–GAT Graph Variational Autoencoder for malware family classification from static API call graphs",
-      "publication_date": "2026-10-30",
-      "year": 2026,
-      "authors": [
-        "Norrakith Srisumrith",
-        "Pongsarun Boonyopakorn"
-      ],
-      "authors_truncated": false,
-      "venue": "Computer Networks",
-      "type": "article",
-      "doi": "10.1016/j.comnet.2026.112890",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.comnet.2026.112890",
-      "cites_lineage": [
-        "openalex:W2116341502",
-        "openalex:W2519887557",
-        "openalex:W2554952599",
-        "openalex:W2766453196",
-        "openalex:W2972317931"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.362
-      }
-    },
-    {
-      "id": "openalex:W7224491130",
-      "title": "The Explainability–Robustness Collision in Graph Neural Network Intrusion Detection: A Critical Survey",
-      "publication_date": "2026-10-29",
-      "year": 2026,
-      "authors": [
-        "Arun Kumar B S",
-        "Rathnakar Achary"
-      ],
-      "authors_truncated": false,
-      "venue": "Computer and decision making.",
-      "type": "article",
-      "doi": "10.1922/comdem.v3i6s.18767",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1922/comdem.v3i6s.18767",
-      "cites_lineage": [
-        "openalex:W2519887557",
-        "openalex:W2766453196",
-        "openalex:W2972317931",
-        "openalex:W3000120900",
-        "openalex:W3116637551"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.009
-      }
-    },
-    {
-      "id": "openalex:W7223648851",
-      "title": "Moving beyond graph homophily: Disentangled node representation for graph neural networks",
-      "publication_date": "2026-10-26",
-      "year": 2026,
-      "authors": [
-        "Shuyang Fang",
-        "Zelong Yang",
-        "Yintao Cai",
-        "Yuqin Huang",
-        "Xiaoping Min"
-      ],
-      "authors_truncated": false,
-      "venue": "Neural Networks",
-      "type": "article",
-      "doi": "10.1016/j.neunet.2026.109799",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.neunet.2026.109799",
-      "cites_lineage": [
-        "openalex:W2116341502",
-        "openalex:W2519887557",
-        "openalex:W2624431344",
-        "openalex:W2766453196",
+        "openalex:W2918342466",
         "openalex:W2964051675"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.68
+        "z": 2.199
+      }
+    },
+    {
+      "id": "openalex:W7250351777",
+      "title": "Metapath-based Synchronized Graph Attention Network for Herb-Phenotype Association Prediction",
+      "publication_date": "2026-12-10",
+      "year": 2026,
+      "authors": [
+        "Dayeon Jeong",
+        "Jaehong Kim",
+        "Doheon Lee"
+      ],
+      "authors_truncated": false,
+      "venue": "Computational and Structural Biotechnology Journal",
+      "type": "article",
+      "doi": "10.34133/csbj.0328",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.34133/csbj.0328",
+      "cites_lineage": [
+        "openalex:W2519887557",
+        "openalex:W2604314403",
+        "openalex:W2766453196",
+        "openalex:W2911286998"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.031
       }
     },
     {
@@ -951,7 +919,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.871
+        "z": 1.865
       }
     },
     {
@@ -980,7 +948,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.108
+        "z": 1.179
       }
     },
     {
@@ -1008,7 +976,60 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.641
+        "z": 1.636
+      }
+    },
+    {
+      "id": "openalex:W4416933199",
+      "title": "Polynomial Neural Sheaf Diffusion: A Spectral Filtering Approach on Cellular Sheaves",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Alessio Borgi",
+        "Fabrizio Silvestri",
+        "Píetro Lió"
+      ],
+      "authors_truncated": false,
+      "venue": "Transactions on machine learning research",
+      "type": "article",
+      "doi": "10.48550/arxiv.2512.00242",
+      "arxiv_id": "2512.00242",
+      "url": "https://doi.org/10.48550/arxiv.2512.00242",
+      "cites_lineage": [
+        "openalex:W1501856433",
+        "openalex:W2116341502",
+        "openalex:W2519887557",
+        "openalex:W2912636151"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.406
+      }
+    },
+    {
+      "id": "openalex:W7117773186",
+      "title": "Graph neural networks with transformer fusion of brain connectivity dynamics and tabular data for forecasting future tobacco use",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Runzhi Zhou",
+        "Xi Luo"
+      ],
+      "authors_truncated": false,
+      "venue": "Neural Computing and Applications",
+      "type": "article",
+      "doi": "10.1007/s00521-026-12664-1",
+      "arxiv_id": "2512.23137",
+      "url": "https://doi.org/10.1007/s00521-026-12664-1",
+      "cites_lineage": [
+        "openalex:W2519887557",
+        "openalex:W2558460151",
+        "openalex:W2766453196",
+        "openalex:W3169752883"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.097
       }
     },
     {
@@ -1035,7 +1056,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.787
+        "z": 1.782
       }
     },
     {
@@ -1061,7 +1082,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.385
+        "z": 1.381
       }
     },
     {
@@ -1087,36 +1108,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.86
-      }
-    },
-    {
-      "id": "openalex:W7241626963",
-      "title": "Graph neural network models for predicting the antioxidant activity of chemical compounds: Interpretability analysis and applicability domain assessment",
-      "publication_date": "2026-11-30",
-      "year": 2026,
-      "authors": [
-        "Shengnan Wang",
-        "Qi Zhang",
-        "Xucheng Liu",
-        "Zixuan Wang",
-        "Jiangke Cheng"
-      ],
-      "authors_truncated": true,
-      "venue": "Chemical Engineering Research and Design",
-      "type": "article",
-      "doi": "10.1016/j.cherd.2026.11.051",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.cherd.2026.11.051",
-      "cites_lineage": [
-        "openalex:W2519887557",
-        "openalex:W2766453196",
-        "openalex:W2918342466",
-        "openalex:W2972317931"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.405
+        "z": 1.854
       }
     },
     {
@@ -1145,7 +1137,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.279
+        "z": 1.275
+      }
+    },
+    {
+      "id": "openalex:W7241633471",
+      "title": "Beyond Graph Information Bottleneck: Creating Bimodal Edge Score Distributions for GNN Explanation",
+      "publication_date": "2026-11-26",
+      "year": 2026,
+      "authors": [
+        "Taewook Ham",
+        "Cheonwoo Lee",
+        "Myeong Kong",
+        "Jaemin Yoo"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.36137",
+      "arxiv_id": "2611.36137",
+      "url": "https://doi.org/10.48550/arxiv.2611.36137",
+      "cites_lineage": [
+        "openalex:W2519887557",
+        "openalex:W2558460151",
+        "openalex:W2766453196",
+        "openalex:W3116637551"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.628
       }
     },
     {
@@ -1171,7 +1191,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.373
+        "z": 1.368
       }
     },
     {
@@ -1199,7 +1219,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.372
+        "z": 1.367
       }
     },
     {
@@ -1227,7 +1247,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.45
+        "z": 0.447
       }
     },
     {
@@ -1241,7 +1261,7 @@
         "Abdulrasheed Halliru Usman"
       ],
       "authors_truncated": false,
-      "venue": "Cureus Journal of Computer Science.",
+      "venue": "Cureus Journal of Computer Science",
       "type": "article",
       "doi": "10.7759/s44389-026-00387-2",
       "arxiv_id": null,
@@ -1254,7 +1274,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.229
+        "z": 1.224
       }
     },
     {
@@ -1280,7 +1300,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.021
+        "z": 1.017
       }
     },
     {
@@ -1309,7 +1329,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.244
+        "z": 1.239
       }
     },
     {
@@ -1319,7 +1339,7 @@
       "year": 2026,
       "authors": [
         "Joao V. Merenda",
-        "Victor  Richard Cardoso",
+        "Victor Richard Cardoso",
         "Humberto Antunes De Almeida Filho",
         "Gonzalo Travieso",
         "Odemir Martinez Bruno"
@@ -1338,7 +1358,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.367
+        "z": 1.363
       }
     },
     {
@@ -1365,7 +1385,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.339
+        "z": 1.334
       }
     },
     {
@@ -1394,62 +1414,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.518
-      }
-    },
-    {
-      "id": "openalex:W7204254288",
-      "title": "Generating Intervention Hypotheses using Explainable Explanations on Graphs: G2I, a Two-Stage Greedy Framework",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Mulin Tian",
-        "Ajitesh Srivastava"
-      ],
-      "authors_truncated": false,
-      "venue": "ACM International Conference on Information and Knowledge Management (CIKM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3799682.3840645",
-      "arxiv_id": "2608.23835",
-      "url": "https://doi.org/10.1145/3799682.3840645",
-      "cites_lineage": [
-        "openalex:W2519887557",
-        "openalex:W2624431344",
-        "openalex:W2766453196",
-        "openalex:W2972317931"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.05
-      }
-    },
-    {
-      "id": "openalex:W7214116986",
-      "title": "DefaultGNN: A Dual-Perspective GNN Framework for Predicting Corporate Default from Buyer-Seller Transaction Networks",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Junghoon Kim",
-        "Hyunsung Kim",
-        "Seungyoon Choi",
-        "KyoungYong Park",
-        "Jihun Lee"
-      ],
-      "authors_truncated": true,
-      "venue": "ACM International Conference on Information and Knowledge Management (CIKM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3799682.3840153",
-      "arxiv_id": "2609.25542",
-      "url": "https://doi.org/10.1145/3799682.3840153",
-      "cites_lineage": [
-        "openalex:W2519887557",
-        "openalex:W2604314403",
-        "openalex:W2766453196",
-        "openalex:W2972317931"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.413
+        "z": 1.513
       }
     },
     {
@@ -1476,7 +1441,36 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.312
+        "z": 1.308
+      }
+    },
+    {
+      "id": "openalex:W7225375339",
+      "title": "GNN efficiency evaluation for node classification across multi-domain datasets with different noise conditions",
+      "publication_date": "2026-11-06",
+      "year": 2026,
+      "authors": [
+        "Mohammad Abrar Shakil Sejan",
+        "Md Habibur Rahman",
+        "Md Abdul Aziz",
+        "Iqra Hameed",
+        "Md Shofiqul Islam"
+      ],
+      "authors_truncated": true,
+      "venue": "Ain Shams Engineering Journal",
+      "type": "article",
+      "doi": "10.1016/j.asej.2026.104515",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.asej.2026.104515",
+      "cites_lineage": [
+        "openalex:W2519887557",
+        "openalex:W2624431344",
+        "openalex:W2985331920",
+        "openalex:W3152893301"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.074
       }
     }
   ]
