@@ -23,7 +23,9 @@ import {
   serializeHfCache,
 } from "../../../../src/lineage/theme/feed/hfPapers.js";
 import {
+  orderByStaleness,
   parseThemeFeedsArgs,
+  resolveThemes,
   runThemeFeeds,
 } from "../../../../src/lineage/theme/feed/themeFeedsCli.js";
 
@@ -310,6 +312,120 @@ describe("themeFeedsCli (temporary repo, faked network)", () => {
   it("rejects bad arguments", () => {
     expect(() => parseThemeFeedsArgs(["--theme", "../x"])).toThrow(/slug/);
     expect(() => parseThemeFeedsArgs(["--days", "0"])).toThrow(/days/);
+    expect(() => parseThemeFeedsArgs(["--budget-minutes", "0"])).toThrow(/budget/);
+    expect(parseThemeFeedsArgs([]).budgetMinutes).toBeNull();
+    expect(parseThemeFeedsArgs(["--budget-minutes", "35"]).budgetMinutes).toBe(35);
+  });
+
+  // #732: a job-level timeout cancels the job and the commit step never runs,
+  // so finished themes were lost (#728). The wall-clock budget stops STARTING
+  // themes, keeps what finished, and exits partial (4) so the commit runs.
+  function threeThemeRepo(): string {
+    const root = tempRepo();
+    const themes = join(root, "data", "published", "themes");
+    const src = readFileSync(join(themes, "graph-neural-network", "lineage.json"), "utf8");
+    for (const s of ["alpha-theme", "beta-theme"]) {
+      mkdirSync(join(themes, s), { recursive: true });
+      writeFileSync(join(themes, s, "lineage.json"), src);
+    }
+    writeFileSync(
+      join(themes, "themes-manifest.json"),
+      JSON.stringify(
+        ["alpha-theme", "beta-theme", "graph-neural-network"].map((slug) => ({ slug })),
+      ),
+    );
+    return root;
+  }
+  const npPath = (root: string, slug: string) =>
+    join(root, "data", "published", "themes", slug, "new-papers.json");
+
+  it("--budget-minutes stops starting new themes, writes the finished ones, exits 4", async () => {
+    const root = threeThemeRepo();
+    writeFileSync(npPath(root, "graph-neural-network"), "PREVIOUS");
+    const { fetchImpl, calls } = routedFetch({
+      "api.openalex.org": { status: 200, body: { meta: { next_cursor: null }, results: [citing] } },
+    });
+    // Each OpenAlex call advances the clock 20 minutes: theme 1 starts at 0,
+    // theme 2 at 20 (< 35), theme 3 would start at 40 (>= 35) -> not started.
+    let t = 0;
+    const counting: typeof fetchImpl = async (url, init) => {
+      if (url.includes("openalex")) t += 20 * 60_000;
+      return fetchImpl(url, init);
+    };
+    const lines: string[] = [];
+    const code = await runThemeFeeds(
+      parseThemeFeedsArgs([
+        "--repo-root",
+        root,
+        "--what",
+        "new-papers",
+        "--no-topic-embedding",
+        "--now",
+        "2026-10-11T12:00:00Z",
+        "--budget-minutes",
+        "35",
+      ]),
+      {
+        fetchImpl: counting,
+        embedder: null,
+        sleep: noSleep,
+        log: (l) => lines.push(l),
+        clock: () => t,
+      },
+    );
+    expect(code).toBe(4);
+    expect(calls.filter((u) => u.includes("openalex"))).toHaveLength(2);
+    expect(JSON.parse(readFileSync(npPath(root, "alpha-theme"), "utf8")).slug).toBe("alpha-theme");
+    expect(JSON.parse(readFileSync(npPath(root, "beta-theme"), "utf8")).slug).toBe("beta-theme");
+    expect(readFileSync(npPath(root, "graph-neural-network"), "utf8")).toBe("PREVIOUS");
+    const log = lines.join("\n");
+    expect(log).toMatch(/graph-neural-network: not started \(wall-clock budget/);
+    expect(log).toMatch(/openalex credits used=2 remaining=\d+ of cap=\d+/);
+  });
+
+  it("without --budget-minutes every theme runs (exit 0)", async () => {
+    const root = threeThemeRepo();
+    const { fetchImpl } = routedFetch({
+      "api.openalex.org": { status: 200, body: { meta: { next_cursor: null }, results: [citing] } },
+    });
+    let t = 0;
+    const code = await runThemeFeeds(
+      parseThemeFeedsArgs(["--repo-root", root, "--what", "new-papers", "--no-topic-embedding"]),
+      {
+        fetchImpl,
+        embedder: null,
+        sleep: noSleep,
+        log: () => {},
+        clock: () => (t += 60 * 60_000),
+      },
+    );
+    expect(code).toBe(0);
+  });
+
+  it("processes the least recently updated themes first (missing feed first, then oldest)", () => {
+    const root = threeThemeRepo();
+    const published = join(root, "data", "published");
+    writeFileSync(
+      npPath(root, "alpha-theme"),
+      JSON.stringify({ generated_at: "2026-12-14T00:00:00Z" }),
+    );
+    writeFileSync(
+      npPath(root, "beta-theme"),
+      JSON.stringify({ generated_at: "2026-12-07T00:00:00Z" }),
+    );
+    expect(orderByStaleness(published, resolveThemes(published, []))).toEqual([
+      "graph-neural-network",
+      "beta-theme",
+      "alpha-theme",
+    ]);
+    // unreadable / undated feeds count as never updated; ties keep slug order
+    writeFileSync(npPath(root, "beta-theme"), "PREVIOUS");
+    writeFileSync(npPath(root, "graph-neural-network"), JSON.stringify({}));
+    expect(orderByStaleness(published, resolveThemes(published, []))).toEqual([
+      "beta-theme",
+      "graph-neural-network",
+      "alpha-theme",
+    ]);
   });
 });
 
