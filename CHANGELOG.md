@@ -9,6 +9,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Fixed — theme-feeds の打ち切り（#728）
 
 - `theme-feeds.yml` の `timeout-minutes` を 20 → 45 にした。12/14 の週次更新は OpenAlex の一時的な 504 で遅くなり、20 分で打ち切られて全テーマの新着が 12/07 のままになった（完了分も捨てられる）。
+- #732: ジョブの timeout は全か無か（打ち切られると commit が走らず完了分も消える）ので、`themeFeedsCli.ts` に壁時計の予算 `--budget-minutes`（既定なし）を追加し、`theme-feeds.yml` は 35 を渡す。予算を過ぎたら新しいテーマを開始せず、完了分を書き出して既存の部分成功コード exit 4 で終わる（workflow は exit 4 を警告扱いのまま、manifest 更新・commit・release は走る）。テーマ順は `new-papers.json` の `generated_at` が古い順（なし = 最優先、同値は slug 順）にして、途中で止まる run が続いても同じ末尾が更新されないままにならないようにした。実行ごとに OpenAlex クレジットの使用量 / 残量 / 上限をログに出す。`--max-credits 200` は据え置き（見込みは #732）。
 
 ### Added — 段階 0: S2/arXiv/OpenAlex の送信元実験の道具（使い捨て、#724、Refs #718 #691 #570）
 
