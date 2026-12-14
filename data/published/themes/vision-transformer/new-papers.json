@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Vision Transformer",
   "slug": "vision-transformer",
-  "generated_at": "2026-12-07T00:31:22Z",
+  "generated_at": "2026-12-14T13:10:01Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-24",
-    "to": "2026-12-07",
+    "from": "2026-10-31",
+    "to": "2026-12-14",
     "days": 45
   },
   "lineage_generated_at": "2026-10-11T10:13:25.333000Z",
@@ -21,20 +21,51 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 4020
+    "pool_size": 4364
   },
   "stats": {
-    "fetched": 4000,
+    "fetched": 4344,
     "in_lineage": 0,
-    "excluded_type": 17,
-    "below_min_cites": 2798,
-    "pages": 20,
-    "truncated": true,
-    "off_topic": 970,
-    "kept": 215,
-    "capped": 165
+    "excluded_type": 23,
+    "below_min_cites": 3054,
+    "pages": 22,
+    "truncated": false,
+    "off_topic": 1042,
+    "kept": 225,
+    "capped": 175
   },
   "items": [
+    {
+      "id": "openalex:W7242793185",
+      "title": "\"U\"-shaped architectures for geospatial semantic segmentation: architecture developments and deployment best practices",
+      "publication_date": "2026-12-05",
+      "year": 2026,
+      "authors": [
+        "Aaron Edward Maxwell",
+        "Sarah Farhadpour",
+        "Christopher A. Ramezan",
+        "Behnam Solouki",
+        "Matthew Wozniak"
+      ],
+      "authors_truncated": false,
+      "venue": "EarthArXiv (California Digital Library)",
+      "type": "preprint",
+      "doi": "10.31223/x52v5j",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.31223/x52v5j",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3127751679",
+        "openalex:W3138516171",
+        "openalex:W4226002507",
+        "openalex:W4312443924",
+        "openalex:W4321232185"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.526
+      }
+    },
     {
       "id": "openalex:W7225804513",
       "title": "The Architecture of Visual Foundation Models: A Comprehensive Review of Image, Video, and Multimodal Understanding",
@@ -61,7 +92,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.936
+        "z": 1.943
       }
     },
     {
@@ -78,7 +109,7 @@
       ],
       "authors_truncated": true,
       "venue": "Neural Networks",
-      "type": "article",
+      "type": "review",
       "doi": "10.1016/j.neunet.2026.109837",
       "arxiv_id": null,
       "url": "https://doi.org/10.1016/j.neunet.2026.109837",
@@ -92,7 +123,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.039
+        "z": 2.046
       }
     },
     {
@@ -120,35 +151,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.611
+        "z": 1.617
       }
     },
     {
-      "id": "openalex:W7225175791",
-      "title": "Evaluating SAM-based and Convolutional Architectures in Thin Retinal Vessel Segmentation: Model Capacity, Computational Cost and Foundation Pre-training",
-      "publication_date": "2026-10-30",
+      "id": "openalex:W4414980903",
+      "title": "Shaken or Stirred? An Analysis of MetaFormer’s Token Mixing for Medical Imaging",
+      "publication_date": "2026-12-06",
       "year": 2026,
       "authors": [
-        "Carlos Eduardo Fontaneli",
-        "Cesar Henrique Comin"
+        "Ron Keuth",
+        "Paul Kaftan",
+        "Mattias P. Heinrich"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.00396",
-      "arxiv_id": "2611.00396",
-      "url": "https://doi.org/10.48550/arxiv.2611.00396",
+      "venue": "The Journal of Machine Learning for Biomedical Imaging",
+      "type": "article",
+      "doi": "10.59275/j.melba.2026-28a3",
+      "arxiv_id": "2510.05971",
+      "url": "https://doi.org/10.59275/j.melba.2026-28a3",
       "cites_lineage": [
         "openalex:W3094502228",
-        "openalex:W3127751679",
         "openalex:W3131500599",
         "openalex:W3138516171",
-        "openalex:W4312443924",
-        "openalex:W4321232185"
+        "openalex:W3146097248",
+        "openalex:W4312443924"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.592
+        "z": 2.302
       }
     },
     {
@@ -177,7 +208,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.045
+        "z": 2.052
       }
     },
     {
@@ -204,7 +235,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.744
+        "z": 1.75
       }
     },
     {
@@ -232,7 +263,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.327
+        "z": 2.335
       }
     },
     {
@@ -260,7 +291,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.591
+        "z": 1.597
       }
     },
     {
@@ -290,7 +321,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.604
+        "z": 1.61
+      }
+    },
+    {
+      "id": "openalex:W7225869590",
+      "title": "Land-Cover Classification of Sentinel-2 Imagery Using a Hybrid Swin-Style Transformer and SegFormer-Inspired Network: A Case Study of Hawija, Iraq",
+      "publication_date": "2026-11-12",
+      "year": 2026,
+      "authors": [
+        "Mustafa Abdulazeez Gharbi",
+        "Abbas Mohammed Noori",
+        "Mohamed Barakat A. Gibril"
+      ],
+      "authors_truncated": false,
+      "venue": "Earth",
+      "type": "article",
+      "doi": "10.3390/earth7060188",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/earth7060188",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3127751679",
+        "openalex:W3131500599",
+        "openalex:W3138516171",
+        "openalex:W3161838454"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.312
       }
     },
     {
@@ -319,7 +378,34 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.154
+        "z": 2.161
+      }
+    },
+    {
+      "id": "openalex:W7248835503",
+      "title": "A Hybrid ConvNeXt-Transformer Approach to Fine-Grained Food Recognition for Dietary Assessment",
+      "publication_date": "2026-12-08",
+      "year": 2026,
+      "authors": [
+        "Zhiyong Xiao",
+        "Haojie Li",
+        "Zhaohong Deng"
+      ],
+      "authors_truncated": false,
+      "venue": "Food Analytical Methods",
+      "type": "article",
+      "doi": "10.1007/s12161-026-03360-w",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s12161-026-03360-w",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3138516171",
+        "openalex:W4312349930",
+        "openalex:W4312443924"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.819
       }
     },
     {
@@ -346,7 +432,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.883
+        "z": 1.889
       }
     },
     {
@@ -375,7 +461,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.06
+        "z": 2.067
       }
     },
     {
@@ -402,7 +488,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.66
+        "z": 1.666
       }
     },
     {
@@ -431,7 +517,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.426
+        "z": 1.432
       }
     },
     {
@@ -457,7 +543,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.822
+        "z": 1.828
       }
     },
     {
@@ -486,7 +572,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.542
+        "z": 1.418
       }
     },
     {
@@ -512,7 +598,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.767
+        "z": 1.774
       }
     },
     {
@@ -540,7 +626,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.484
+        "z": 1.49
       }
     },
     {
@@ -567,7 +653,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.331
+        "z": 1.336
       }
     },
     {
@@ -596,7 +682,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.909
+        "z": 1.916
       }
     },
     {
@@ -623,7 +709,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.403
+        "z": 1.408
       }
     },
     {
@@ -652,7 +738,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.433
+        "z": 2.441
       }
     },
     {
@@ -677,7 +763,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.703
+        "z": 1.71
       }
     },
     {
@@ -706,7 +792,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.102
+        "z": 2.109
       }
     },
     {
@@ -734,7 +820,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.807
+        "z": 1.813
       }
     },
     {
@@ -763,94 +849,265 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.264
+        "z": 1.269
       }
     },
     {
-      "id": "openalex:W7223892803",
-      "title": "CPUNet: convolutional patch-interacted transformer UNet for jaw cyst segmentation",
-      "publication_date": "2026-10-27",
+      "id": "openalex:W7250228299",
+      "title": "Cervix-CTF: An efficient CNN-transformer fusion framework for cervical cell image classification",
+      "publication_date": "2026-12-10",
       "year": 2026,
       "authors": [
-        "Sixian Chan",
-        "Hongye Lin",
-        "Chao Li",
-        "Huixia Zheng",
-        "Xiaoliang Jiang"
+        "Li Pan",
+        "Yiming Cao"
       ],
       "authors_truncated": false,
-      "venue": "Signal Image and Video Processing",
+      "venue": "Biomedical Signal Processing and Control",
       "type": "article",
-      "doi": "10.1007/s11760-026-05815-3",
+      "doi": "10.1016/j.bspc.2026.112041",
       "arxiv_id": null,
-      "url": "https://doi.org/10.1007/s11760-026-05815-3",
+      "url": "https://doi.org/10.1016/j.bspc.2026.112041",
       "cites_lineage": [
         "openalex:W3094502228",
         "openalex:W3127751679",
-        "openalex:W3138516171",
-        "openalex:W4321232185"
+        "openalex:W3138516171"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.328
+        "z": 1.849
       }
     },
     {
-      "id": "openalex:W7224079887",
-      "title": "SAGE: Saliency-Aware Generalist Encoder with Multi-level Feature Enhancement for Visual Recognition",
-      "publication_date": "2026-10-27",
+      "id": "openalex:W7248842767",
+      "title": "Freshwater Fish Classification with Contrastive Vision Transformer from Scratch",
+      "publication_date": "2026-12-08",
       "year": 2026,
       "authors": [
-        "Junyu Chen",
-        "Yucheng Huang",
-        "Le Yang",
-        "Qi Dang",
-        "Kong Xin"
+        "Md. Sadat Hussain Rafsanjani",
+        "Ahmedul Kabir"
+      ],
+      "authors_truncated": false,
+      "venue": "Research Square",
+      "type": "preprint",
+      "doi": "10.21203/rs.3.rs-11459826/v1",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.21203/rs.3.rs-11459826/v1",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3138516171",
+        "openalex:W3146097248"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.625
+      }
+    },
+    {
+      "id": "openalex:W7214913322",
+      "title": "MC-Former: Motion Correction in Brain MRI Using Vision Transformers and Self-Supervised Learning",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Lei Zhang",
+        "Xiaoke Wang",
+        "Edward H. Herskovits",
+        "Elias R. Melhem",
+        "L. Chang"
       ],
       "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.36719",
-      "arxiv_id": "2610.36719",
-      "url": "https://doi.org/10.48550/arxiv.2610.36719",
+      "venue": "Journal of Imaging",
+      "type": "article",
+      "doi": "10.3390/jimaging12120625",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/jimaging12120625",
       "cites_lineage": [
         "openalex:W3138516171",
-        "openalex:W3146097248",
-        "openalex:W3159481202",
-        "openalex:W4312349930"
+        "openalex:W3207918547",
+        "openalex:W4226002507"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.953
+        "z": 1.22
       }
     },
     {
-      "id": "openalex:W7239639448",
-      "title": "Synthetic Multi-View Learning for Artist Attribution",
-      "publication_date": "2026-10-27",
+      "id": "openalex:W7247618297",
+      "title": "Histology image segmentation using pretrained vision transformers",
+      "publication_date": "2026-12-07",
       "year": 2026,
       "authors": [
-        "Loris Bottegoni",
-        "Leonardo Cambiotti",
-        "Valerio Crocetti",
-        "Yassir Flavio Suarez Sanchez",
-        "Malvina Halilaj"
+        "Azadeh Fakhrzadeh",
+        "Alborz Esfandyari",
+        "Amir Hossein Seddighi",
+        "Lena Holm",
+        "Christian Sonne"
       ],
       "authors_truncated": true,
-      "venue": "CEUR Workshop Proceedings",
-      "type": "conference-paper",
-      "doi": null,
+      "venue": "Scientific Reports",
+      "type": "article",
+      "doi": "10.1038/s41598-026-83338-0",
       "arxiv_id": null,
-      "url": "https://openalex.org/W7239639448",
+      "url": "https://doi.org/10.1038/s41598-026-83338-0",
       "cites_lineage": [
         "openalex:W3094502228",
         "openalex:W3159481202",
-        "openalex:W4312349930",
+        "openalex:W4226002507"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.913
+      }
+    },
+    {
+      "id": "openalex:W7248155255",
+      "title": "Using Video Vision Transformers for the Classification of 3D Medical Images: Model Design and Experimental Results",
+      "publication_date": "2026-12-06",
+      "year": 2026,
+      "authors": [
+        "Uğur Demiroğlu"
+      ],
+      "authors_truncated": false,
+      "venue": "International Journal of Advanced Natural Sciences and Engineering Researches",
+      "type": "article",
+      "doi": null,
+      "arxiv_id": null,
+      "url": "https://openalex.org/W7248155255",
+      "cites_lineage": [
+        "openalex:W3119997354",
+        "openalex:W3147387781",
+        "openalex:W4312560592"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 3.794
+      }
+    },
+    {
+      "id": "openalex:W7243991381",
+      "title": "Attention enhanced transformer for transmission line insulator defect recognition",
+      "publication_date": "2026-12-05",
+      "year": 2026,
+      "authors": [
+        "Chuan Chen"
+      ],
+      "authors_truncated": false,
+      "venue": "Scientific Reports",
+      "type": "article",
+      "doi": "10.1038/s41598-026-82752-8",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1038/s41598-026-82752-8",
+      "cites_lineage": [
+        "openalex:W3131500599",
+        "openalex:W3138516171",
         "openalex:W4312443924"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.593
+        "z": 1.404
+      }
+    },
+    {
+      "id": "openalex:W7242574913",
+      "title": "SparseVST: A Sparse Multiscale-Attention Video Swin Transformer for Distracted-Driving Behaviour Detection",
+      "publication_date": "2026-12-04",
+      "year": 2026,
+      "authors": [
+        "Muhammad Fawzan Anwari Muhammad Saiful Anuar",
+        "Fadhlan Hafizhelmi Kamaru Zaman",
+        "Syahrul Afzal Che Abdullah",
+        "Ng Kok Mun",
+        "Mohd Farid Md Sal"
+      ],
+      "authors_truncated": false,
+      "venue": "Research Square",
+      "type": "preprint",
+      "doi": "10.21203/rs.3.rs-11227976/v1",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.21203/rs.3.rs-11227976/v1",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3147387781",
+        "openalex:W4312560592"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.437
+      }
+    },
+    {
+      "id": "openalex:W7242623864",
+      "title": "Accurate segmentation and classification of skin lesions using swin transformer with U-Net",
+      "publication_date": "2026-12-04",
+      "year": 2026,
+      "authors": [
+        "Yousef S. Alsahafi",
+        "Yaser Abdulaziz Alsahafi",
+        "Manal Mohammed",
+        "Khalid Mohamed Hosny"
+      ],
+      "authors_truncated": false,
+      "venue": "Scientific Reports",
+      "type": "article",
+      "doi": "10.1038/s41598-026-79852-w",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1038/s41598-026-79852-w",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3138516171",
+        "openalex:W4312349930"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.835
+      }
+    },
+    {
+      "id": "openalex:W7242646779",
+      "title": "HiGLA: Hierarchical Gated Low-Rank Adaptation of Self-Supervised Vision Transformers with Path-Resolved Residual Updates",
+      "publication_date": "2026-12-04",
+      "year": 2026,
+      "authors": [
+        "Jingyi Zhu",
+        "Jingjie Yan"
+      ],
+      "authors_truncated": false,
+      "venue": "Sensors",
+      "type": "article",
+      "doi": "10.3390/s26237669",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/s26237669",
+      "cites_lineage": [
+        "openalex:W3138516171",
+        "openalex:W3159481202",
+        "openalex:W4226002507"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.866
+      }
+    },
+    {
+      "id": "openalex:W7245807106",
+      "title": "Rodent social behavior recognition using deep learning",
+      "publication_date": "2026-12-04",
+      "year": 2026,
+      "authors": [
+        "Muhammad Imran Sharif"
+      ],
+      "authors_truncated": false,
+      "venue": "K-State Research Exchange (Kansas State University)",
+      "type": "dissertation",
+      "doi": null,
+      "arxiv_id": null,
+      "url": "https://openalex.org/W7245807106",
+      "cites_lineage": [
+        "openalex:W3138516171",
+        "openalex:W3147387781",
+        "openalex:W4312560592"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.723
       }
     },
     {
@@ -875,7 +1132,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.026
+        "z": 1.03
+      }
+    },
+    {
+      "id": "openalex:W7242606635",
+      "title": "Padding Picks a Corner: Understanding and Mitigating the Corner Sink in Hierarchical Vision Transformers",
+      "publication_date": "2026-12-03",
+      "year": 2026,
+      "authors": [
+        "Ziang Fu",
+        "Yanbin Liu",
+        "Xiaolin Zhang",
+        "Bao Trung Nguyen",
+        "Xin Yu"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.05489",
+      "arxiv_id": "2612.05489",
+      "url": "https://doi.org/10.48550/arxiv.2612.05489",
+      "cites_lineage": [
+        "openalex:W3131500599",
+        "openalex:W3138516171",
+        "openalex:W4312349930"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.275
       }
     },
     {
@@ -903,7 +1188,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.723
+        "z": 1.729
       }
     },
     {
@@ -927,7 +1212,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.289
+        "z": 1.294
       }
     },
     {
@@ -955,7 +1240,31 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.909
+        "z": 0.913
+      }
+    },
+    {
+      "id": "openalex:W7241976282",
+      "title": "TG-CViTNet: a tumor-guided CNN–vision transformer fusion network for patient-disjoint brain tumor MRI classification",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Mustafa Mulla"
+      ],
+      "authors_truncated": false,
+      "venue": "Medical Engineering & Physics",
+      "type": "article",
+      "doi": "10.1088/1873-4030/aec885",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1088/1873-4030/aec885",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3138516171",
+        "openalex:W4312443924"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.206
       }
     },
     {
@@ -980,7 +1289,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.635
+        "z": 1.641
       }
     },
     {
@@ -1007,7 +1316,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.111
+        "z": 1.116
       }
     },
     {
@@ -1034,7 +1343,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.445
+        "z": 1.451
       }
     },
     {
@@ -1046,7 +1355,7 @@
         "Xinyuan Du"
       ],
       "authors_truncated": false,
-      "venue": "Computers and artificial intelligence.",
+      "venue": "Computers and Artificial Intelligence",
       "type": "article",
       "doi": "10.70267/cai.v3n6.186196",
       "arxiv_id": null,
@@ -1058,7 +1367,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.498
+        "z": 1.504
       }
     },
     {
@@ -1082,328 +1391,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.265
-      }
-    },
-    {
-      "id": "openalex:W7239348567",
-      "title": "A Hybrid U-Net with Adaptive Gaussian Supervised Transformer for 3D Lung Nodule Segmentation: RSV-Net",
-      "publication_date": "2026-11-25",
-      "year": 2026,
-      "authors": [
-        "Somrita Bakshi",
-        "Sarbani Palit",
-        "Ujjwal Bhattacharya"
-      ],
-      "authors_truncated": false,
-      "venue": "Communications in computer and information science",
-      "type": "conference-paper",
-      "doi": "10.1007/978-981-92-8227-2_22",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/978-981-92-8227-2_22",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3138516171",
-        "openalex:W4321232185"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.625
-      }
-    },
-    {
-      "id": "openalex:W7239739321",
-      "title": "Hybrid Deep Learning Ensemble for Ophthalmic Disease Classification: Integrating CNNs and Vision Transformers",
-      "publication_date": "2026-11-25",
-      "year": 2026,
-      "authors": [
-        "Md. Tayyab Ameri Turan",
-        "Md. Al – Imran",
-        "Tawhid Hasan Santo",
-        "Nasrin Sultana"
-      ],
-      "authors_truncated": false,
-      "venue": "Research Square",
-      "type": "preprint",
-      "doi": "10.21203/rs.3.rs-11746949/v1",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.21203/rs.3.rs-11746949/v1",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3119997354",
-        "openalex:W3127751679"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.77
-      }
-    },
-    {
-      "id": "openalex:W7239897443",
-      "title": "Optimized vision transformer with shifted patch and local attention for robust land cover mapping",
-      "publication_date": "2026-11-25",
-      "year": 2026,
-      "authors": [
-        "Muhammad Fayaz",
-        "Gul E Arzu",
-        "Sufyan Danish",
-        "Lien Minh Dang",
-        "Hyeonjoon Moon"
-      ],
-      "authors_truncated": false,
-      "venue": "Scientific Reports",
-      "type": "article",
-      "doi": "10.1038/s41598-026-73042-4",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1038/s41598-026-73042-4",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3138516171",
-        "openalex:W3146097248"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.33
-      }
-    },
-    {
-      "id": "openalex:W7239360583",
-      "title": "SPARC: structured patch-aware representation learning for robust retinal disease classification from OCT images",
-      "publication_date": "2026-11-24",
-      "year": 2026,
-      "authors": [
-        "Archana Singh",
-        "Sushma Jain",
-        "Vinay Arora"
-      ],
-      "authors_truncated": false,
-      "venue": "Scientific Reports",
-      "type": "article",
-      "doi": "10.1038/s41598-026-78082-4",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1038/s41598-026-78082-4",
-      "cites_lineage": [
-        "openalex:W3127751679",
-        "openalex:W4312443924",
-        "openalex:W4321232185"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.278
-      }
-    },
-    {
-      "id": "openalex:W7239423420",
-      "title": "Understanding robustness and enabling remediation of neuroimaging-based deep neural networks for digital security: Semantic segmentation of brain tumors as illustrative study",
-      "publication_date": "2026-11-24",
-      "year": 2026,
-      "authors": [
-        "Mayur Mankar",
-        "Bhaskar Roy",
-        "Prasun K. Roy"
-      ],
-      "authors_truncated": false,
-      "venue": "bioRxiv (Cold Spring Harbor Laboratory)",
-      "type": "preprint",
-      "doi": "10.64898/2026.11.10.765546",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.64898/2026.11.10.765546",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3127751679",
-        "openalex:W4321232185"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.773
-      }
-    },
-    {
-      "id": "openalex:W7239431883",
-      "title": "Adaptive visual tracking method for UAV real-time tracking task",
-      "publication_date": "2026-11-24",
-      "year": 2026,
-      "authors": [
-        "Yanglong Guo",
-        "Zhiyong Zhang"
-      ],
-      "authors_truncated": false,
-      "venue": "Advances in Engineering Innovation",
-      "type": "article",
-      "doi": "10.54254/2977-3903/2026.39361",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.54254/2977-3903/2026.39361",
-      "cites_lineage": [
-        "openalex:W3119997354",
-        "openalex:W3138516171",
-        "openalex:W4312349930"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.216
-      }
-    },
-    {
-      "id": "openalex:W7239896769",
-      "title": "Simultaneously Boosting Efficiency and Capability for Linear Attention via Adaptive Channel Compression and Activation Purification",
-      "publication_date": "2026-11-24",
-      "year": 2026,
-      "authors": [
-        "Senqi Guan",
-        "Xianchao Zhang",
-        "Moyan Tian",
-        "Linlin Zong",
-        "Wenxin Liang"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.32877",
-      "arxiv_id": "2611.32877",
-      "url": "https://doi.org/10.48550/arxiv.2611.32877",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3131500599",
-        "openalex:W3138516171"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.316
-      }
-    },
-    {
-      "id": "openalex:W7238778813",
-      "title": "Integrating CNNs and Vision Transformers for Plant Disease Detection: a Systematic Review",
-      "publication_date": "2026-11-23",
-      "year": 2026,
-      "authors": [
-        "Ajit Kumar Pasayat",
-        "Akash Saha",
-        "Adarsh Kaushik"
-      ],
-      "authors_truncated": false,
-      "venue": "Journal of Plant Diseases and Protection",
-      "type": "review",
-      "doi": "10.1007/s10343-026-01480-1",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/s10343-026-01480-1",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3127751679",
-        "openalex:W3138516171"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.532
-      }
-    },
-    {
-      "id": "openalex:W7239428294",
-      "title": "Why Adaptive Optimizers Struggle with Large Convolution Kernels",
-      "publication_date": "2026-11-22",
-      "year": 2026,
-      "authors": [
-        "Tianyu Ding",
-        "Jiachen Jiang",
-        "Jinxin Zhou",
-        "Yong Ma",
-        "Zhihui Zhu"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.29232",
-      "arxiv_id": "2611.29232",
-      "url": "https://doi.org/10.48550/arxiv.2611.29232",
-      "cites_lineage": [
-        "openalex:W3145450063",
-        "openalex:W4226002507",
-        "openalex:W4312443924"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.719
-      }
-    },
-    {
-      "id": "openalex:W7238829154",
-      "title": "Retinal Disease Classification Using Swin Transformer with Multi-Scale Context Modeling and Channel Attention",
-      "publication_date": "2026-11-21",
-      "year": 2026,
-      "authors": [
-        "Wenbo Huang",
-        "Yue Zhou",
-        "Yan Yang"
-      ],
-      "authors_truncated": false,
-      "venue": "Applied Sciences",
-      "type": "article",
-      "doi": "10.3390/app162311556",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.3390/app162311556",
-      "cites_lineage": [
-        "openalex:W3127751679",
-        "openalex:W3138516171",
-        "openalex:W4321232185"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.956
-      }
-    },
-    {
-      "id": "openalex:W7237036951",
-      "title": "Input resolution and decoder design shape Transformer-based retinal lesion segmentation: a controlled multi-seed study with zero-shot external evaluation",
-      "publication_date": "2026-11-20",
-      "year": 2026,
-      "authors": [
-        "Abdulrazak Oladeji Adekunle",
-        "Hitham Alhussain",
-        "Maged Nasser",
-        "W. Eltayeb Ahmed"
-      ],
-      "authors_truncated": false,
-      "venue": "Research Square",
-      "type": "preprint",
-      "doi": "10.21203/rs.3.rs-10928310/v1",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.21203/rs.3.rs-10928310/v1",
-      "cites_lineage": [
-        "openalex:W3138516171",
-        "openalex:W3146097248",
-        "openalex:W4312349930"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.454
-      }
-    },
-    {
-      "id": "openalex:W7238733360",
-      "title": "UNCERTAINTY-GUIDED LIGHTWEIGHT TRANSFORMER FOR JOINT IMAGE DENOISING AND EDGE-PRESERVED ENHANCEMENT IN RESOURCE-CONSTRAINED VISION SYSTEMS",
-      "publication_date": "2026-11-20",
-      "year": 2026,
-      "authors": [
-        "Abhishek Singh Rathour",
-        "Mohit Kumar Srivastava",
-        "Keshav Kumar",
-        "Vivek Kumar",
-        "Gaurav Sahu"
-      ],
-      "authors_truncated": false,
-      "venue": "JOURNAL OF MECHANICS OF CONTINUA AND MATHEMATICAL SCIENCES",
-      "type": "article",
-      "doi": "10.26782/jmcms.2026.11.00004",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.26782/jmcms.2026.11.00004",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3138516171",
-        "openalex:W3207918547"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.284
+        "z": 2.273
       }
     }
   ]

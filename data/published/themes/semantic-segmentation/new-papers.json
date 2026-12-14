@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Semantic Segmentation",
   "slug": "semantic-segmentation",
-  "generated_at": "2026-12-07T00:31:22Z",
+  "generated_at": "2026-12-14T13:10:01Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-24",
-    "to": "2026-12-07",
+    "from": "2026-10-31",
+    "to": "2026-12-14",
     "days": 45
   },
   "lineage_generated_at": "2026-12-06T12:15:29.561000Z",
@@ -21,54 +21,20 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 1448
+    "pool_size": 1528
   },
   "stats": {
-    "fetched": 1412,
+    "fetched": 1492,
     "in_lineage": 0,
-    "excluded_type": 6,
-    "below_min_cites": 1056,
+    "excluded_type": 8,
+    "below_min_cites": 1111,
     "pages": 8,
     "truncated": false,
-    "off_topic": 264,
-    "kept": 86,
-    "capped": 36
+    "off_topic": 274,
+    "kept": 99,
+    "capped": 49
   },
   "items": [
-    {
-      "id": "openalex:W7223918517",
-      "title": "FGD2HF: Frequency-guided Dual-domain Hypergraph Fusion for Semantic Segmentation",
-      "publication_date": "2026-10-26",
-      "year": 2026,
-      "authors": [
-        "Xiaofan Yang",
-        "Wei Pan",
-        "Yubin Liu",
-        "Junyu Wu",
-        "Junming Zhang"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.34734",
-      "arxiv_id": "2610.34734",
-      "url": "https://doi.org/10.48550/arxiv.2610.34734",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W1910657905",
-        "openalex:W2412782625",
-        "openalex:W2630837129",
-        "openalex:W3035294798",
-        "openalex:W3161838454",
-        "openalex:W3170841864",
-        "openalex:W3180659539",
-        "openalex:W7133196671"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.784
-      }
-    },
     {
       "id": "openalex:W7242446391",
       "title": "Image Segmentation for Pattern Recognition in Intelligent Visual Systems: A Roadmap from Perception to Robotic Vision",
@@ -96,7 +62,38 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.91
+        "z": 1.88
+      }
+    },
+    {
+      "id": "openalex:W7250400530",
+      "title": "MCDNet: A multi-way calibrated dual-branch network for multi-category semantic segmentation in remote sensing",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Enlai Dong",
+        "Hai Zhu",
+        "Mengmeng Xu",
+        "Fei Wu",
+        "Jianlei Li"
+      ],
+      "authors_truncated": false,
+      "venue": "Applied Intelligence",
+      "type": "article",
+      "doi": "10.1007/s10489-026-07638-8",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s10489-026-07638-8",
+      "cites_lineage": [
+        "openalex:W1910657905",
+        "openalex:W2124592697",
+        "openalex:W2346810359",
+        "openalex:W3161838454",
+        "openalex:W3196904463",
+        "openalex:W4283450732"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.488
       }
     },
     {
@@ -127,7 +124,66 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.378
+        "z": 1.379
+      }
+    },
+    {
+      "id": "openalex:W7249449413",
+      "title": "Category-consistency-guided style alignment for cross-domain semantic segmentation",
+      "publication_date": "2026-12-09",
+      "year": 2026,
+      "authors": [
+        "Liran Yang",
+        "Tianyu Su",
+        "Hao Sun",
+        "Pan Su"
+      ],
+      "authors_truncated": false,
+      "venue": "Neural Networks",
+      "type": "article",
+      "doi": "10.1016/j.neunet.2026.109988",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.neunet.2026.109988",
+      "cites_lineage": [
+        "openalex:W2788306606",
+        "openalex:W2902727564",
+        "openalex:W3035294798",
+        "openalex:W3217147624",
+        "openalex:W4312768455"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.784
+      }
+    },
+    {
+      "id": "openalex:W7248829748",
+      "title": "Multi-branch destructive information transmission network for multi-lesion semantic segmentation",
+      "publication_date": "2026-12-08",
+      "year": 2026,
+      "authors": [
+        "Yuefei Wang",
+        "Yutong Zhang",
+        "Yan Wan",
+        "Liangyan Zhao",
+        "Qinyu Zhao"
+      ],
+      "authors_truncated": true,
+      "venue": "Applied Soft Computing",
+      "type": "article",
+      "doi": "10.1016/j.asoc.2026.117065",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.asoc.2026.117065",
+      "cites_lineage": [
+        "openalex:W1903029394",
+        "openalex:W1910657905",
+        "openalex:W2412782625",
+        "openalex:W2563705555",
+        "openalex:W4283450732"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.009
       }
     },
     {
@@ -156,7 +212,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.566
+        "z": 1.541
       }
     },
     {
@@ -185,7 +241,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.916
+        "z": 1.886
       }
     },
     {
@@ -211,7 +267,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.509
+        "z": 1.485
       }
     },
     {
@@ -241,7 +297,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.388
+        "z": 1.366
       }
     },
     {
@@ -271,7 +327,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.797
+        "z": 1.769
       }
     },
     {
@@ -300,7 +356,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.601
+        "z": 1.576
       }
     },
     {
@@ -329,7 +385,118 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.492
+        "z": 1.468
+      }
+    },
+    {
+      "id": "openalex:W7250736846",
+      "title": "Open-Vocabulary Remote Sensing Image Segmentation With Low-frequency Noise Enhancement",
+      "publication_date": "2026-12-13",
+      "year": 2026,
+      "authors": [
+        "Xin Niu",
+        "Ting Liu",
+        "Yingying Wu",
+        "Bing Su"
+      ],
+      "authors_truncated": false,
+      "venue": "ACM International Conference on Multimedia in Asia (MMAsia)",
+      "type": "conference-paper",
+      "doi": "10.1145/3862739.3863320",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1145/3862739.3863320",
+      "cites_lineage": [
+        "openalex:W1903029394",
+        "openalex:W1910657905",
+        "openalex:W3180659539",
+        "openalex:W4226452378"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.584
+      }
+    },
+    {
+      "id": "openalex:W7247782992",
+      "title": "SegFormer-B2 and DeepLabV3+ for Unstructured Road Segmentation under a Fixed Training Budget",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Mamadou Bah",
+        "Amie Sohna"
+      ],
+      "authors_truncated": false,
+      "venue": "Research Square",
+      "type": "preprint",
+      "doi": "10.21203/rs.3.rs-11985729/v1",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.21203/rs.3.rs-11985729/v1",
+      "cites_lineage": [
+        "openalex:W1903029394",
+        "openalex:W2788306606",
+        "openalex:W3217147624",
+        "openalex:W4312768455"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.087
+      }
+    },
+    {
+      "id": "openalex:W7248854274",
+      "title": "PGSeg: Color-Prompted Generative Segmentation with Palette-Guided Refinement",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Xiangtian Guo",
+        "Zhenyuan Chen",
+        "Xiang Li",
+        "Ming-Ming Cheng"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.10535",
+      "arxiv_id": "2612.10535",
+      "url": "https://doi.org/10.48550/arxiv.2612.10535",
+      "cites_lineage": [
+        "openalex:W2412782625",
+        "openalex:W3180659539",
+        "openalex:W4386075561",
+        "openalex:W7133196671"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.571
+      }
+    },
+    {
+      "id": "openalex:W7155185908",
+      "title": "IELDG: Enhancing domain generalized semantic segmentation with inverse evolution layers",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Qizhe Fan",
+        "Chaoyu Liu",
+        "Zhonghua Qiao",
+        "Xiaoqin Shen",
+        "Shi Hui Ying"
+      ],
+      "authors_truncated": false,
+      "venue": "Pattern Recognition",
+      "type": "article",
+      "doi": "10.1016/j.patcog.2026.115451",
+      "arxiv_id": "2508.19604",
+      "url": "https://doi.org/10.1016/j.patcog.2026.115451",
+      "cites_lineage": [
+        "openalex:W2412782625",
+        "openalex:W2788306606",
+        "openalex:W3217147624",
+        "openalex:W4312768455"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.566
       }
     },
     {
@@ -358,7 +525,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.35
+        "z": 1.329
       }
     },
     {
@@ -386,7 +553,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.859
+        "z": 1.83
       }
     },
     {
@@ -413,7 +580,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.435
+        "z": 1.412
       }
     },
     {
@@ -442,7 +609,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.049
+        "z": 2.016
       }
     },
     {
@@ -471,7 +638,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.258
+        "z": 1.238
       }
     },
     {
@@ -499,7 +666,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.456
+        "z": 1.433
       }
     },
     {
@@ -528,7 +695,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.417
+        "z": 1.395
       }
     },
     {
@@ -556,7 +723,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.749
+        "z": 1.722
       }
     },
     {
@@ -584,7 +751,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.341
+        "z": 1.319
       }
     },
     {
@@ -611,7 +778,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.43
+        "z": 1.407
       }
     },
     {
@@ -640,7 +807,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.82
+        "z": 1.791
       }
     },
     {
@@ -668,7 +835,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.491
+        "z": 1.468
       }
     },
     {
@@ -696,7 +863,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.24
+        "z": 1.22
       }
     },
     {
@@ -725,7 +892,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.43
+        "z": 1.407
       }
     },
     {
@@ -754,35 +921,196 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.315
+        "z": 1.294
       }
     },
     {
-      "id": "openalex:W7223681377",
-      "title": "Dual-resolution semantic segmentation algorithm via multi-scale attention feature enhancement and efficient aggregation pyramid",
-      "publication_date": "2026-10-26",
+      "id": "openalex:W7250716970",
+      "title": "Semantic calibration and decoder alignment for one-stage zero-shot semantic segmentation",
+      "publication_date": "2026-12-12",
       "year": 2026,
       "authors": [
-        "Guogang Wang",
-        "Haotian Feng",
-        "Miao Huang",
-        "Xu Cheng"
+        "Pengming Hu",
+        "Shaowei Shan",
+        "Wenhao Xu"
       ],
       "authors_truncated": false,
-      "venue": "Signal Image and Video Processing",
+      "venue": "Computers & Electrical Engineering",
       "type": "article",
-      "doi": "10.1007/s11760-026-05830-4",
+      "doi": "10.1016/j.compeleceng.2026.111756",
       "arxiv_id": null,
-      "url": "https://doi.org/10.1007/s11760-026-05830-4",
+      "url": "https://doi.org/10.1016/j.compeleceng.2026.111756",
       "cites_lineage": [
         "openalex:W1903029394",
-        "openalex:W2964217532",
-        "openalex:W3196904463",
-        "openalex:W7133196671"
+        "openalex:W2630837129",
+        "openalex:W3180659539"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.37
+        "z": 1.578
+      }
+    },
+    {
+      "id": "openalex:W7250209374",
+      "title": "DTP-SAM: Adapting SAM with Dual-Text Prompting for one-shot semantic segmentation",
+      "publication_date": "2026-12-10",
+      "year": 2026,
+      "authors": [
+        "Amirreza Fateh",
+        "Mohammad Reza Mohammadi",
+        "Mohammad Reza Jahed‐Motlagh"
+      ],
+      "authors_truncated": false,
+      "venue": "Information Processing & Management",
+      "type": "article",
+      "doi": "10.1016/j.ipm.2026.105384",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.ipm.2026.105384",
+      "cites_lineage": [
+        "openalex:W2754560798",
+        "openalex:W2990230185",
+        "openalex:W3047258141"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.546
+      }
+    },
+    {
+      "id": "openalex:W7250141962",
+      "title": "A Multifaceted Evaluation Protocol for Training-Free Open-Vocabulary Segmentation",
+      "publication_date": "2026-12-09",
+      "year": 2026,
+      "authors": [
+        "Tianyi Chen",
+        "Leqian Cheng",
+        "Jingwen Qian",
+        "Hang Zhou",
+        "Xiao Luo"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.14218",
+      "arxiv_id": "2612.14218",
+      "url": "https://doi.org/10.48550/arxiv.2612.14218",
+      "cites_lineage": [
+        "openalex:W1903029394",
+        "openalex:W4226452378",
+        "openalex:W4386075561"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.587
+      }
+    },
+    {
+      "id": "openalex:W7242793185",
+      "title": "\"U\"-shaped architectures for geospatial semantic segmentation: architecture developments and deployment best practices",
+      "publication_date": "2026-12-05",
+      "year": 2026,
+      "authors": [
+        "Aaron Edward Maxwell",
+        "Sarah Farhadpour",
+        "Christopher A. Ramezan",
+        "Behnam Solouki",
+        "Matthew Wozniak"
+      ],
+      "authors_truncated": false,
+      "venue": "EarthArXiv (California Digital Library)",
+      "type": "preprint",
+      "doi": "10.31223/x52v5j",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.31223/x52v5j",
+      "cites_lineage": [
+        "openalex:W2286929393",
+        "openalex:W2412782625",
+        "openalex:W2630837129"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.831
+      }
+    },
+    {
+      "id": "openalex:W7247340833",
+      "title": "GRAFT: Graph-Propagated Transduction for Training-Free Cross-Domain Few-Shot Segmentation",
+      "publication_date": "2026-12-04",
+      "year": 2026,
+      "authors": [
+        "HM Zakir",
+        "Eric Tatt Wei Ho"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.06722",
+      "arxiv_id": "2612.06722",
+      "url": "https://doi.org/10.48550/arxiv.2612.06722",
+      "cites_lineage": [
+        "openalex:W2754560798",
+        "openalex:W2990230185",
+        "openalex:W3047258141"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.415
+      }
+    },
+    {
+      "id": "openalex:W7161159406",
+      "title": "Seg-agent: test-time multimodal reasoning for training-free language-guided segmentation",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Chao Hao",
+        "Jun Xu",
+        "Ji Du",
+        "Shuo Ye",
+        "Ziyue Qiao"
+      ],
+      "authors_truncated": true,
+      "venue": "Visual Intelligence",
+      "type": "article",
+      "doi": "10.1007/s44267-026-00138-w",
+      "arxiv_id": "2605.12953",
+      "url": "https://doi.org/10.1007/s44267-026-00138-w",
+      "cites_lineage": [
+        "openalex:W3170841864",
+        "openalex:W3180659539",
+        "openalex:W4386075561"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.693
+      }
+    },
+    {
+      "id": "openalex:W7250741232",
+      "title": "RIMNet: An efficient semantic segmentation framework for remote sensing images with multi-scale context fusion and visual state space modeling",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Haotian Li",
+        "Axiang Hu",
+        "Jinfeng Wu",
+        "Yu Li",
+        "Yao Zhang"
+      ],
+      "authors_truncated": true,
+      "venue": "Neurocomputing",
+      "type": "article",
+      "doi": "10.1016/j.neucom.2026.135969",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.neucom.2026.135969",
+      "cites_lineage": [
+        "openalex:W1903029394",
+        "openalex:W3161838454",
+        "openalex:W4283450732"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.735
       }
     },
     {
@@ -810,7 +1138,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.984
+        "z": 0.968
       }
     },
     {
@@ -838,35 +1166,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.669
+        "z": 1.643
       }
     },
     {
-      "id": "openalex:W7123487007",
-      "title": "BenchSeg: A densely annotated dataset and benchmark for multi-view food video segmentation",
-      "publication_date": "2026-11-26",
+      "id": "openalex:W7242007733",
+      "title": "A Multi-Depth Feature Reconstruction and Calibrated Detail Refinement Network for Fine-Grained Remote Sensing Semantic Segmentation",
+      "publication_date": "2026-11-29",
       "year": 2026,
       "authors": [
-        "Ahmad AlMughrabi",
-        "Guillermo Rivo",
-        "Farid Al-Areqi",
-        "Carlos Jiménez-Farfán",
-        "Umair Haroon"
+        "Cheng Zhong",
+        "Yuxia Li",
+        "Xiao Fan",
+        "Jinglin Zhang",
+        "Muyao Li"
       ],
       "authors_truncated": true,
-      "venue": "Expert Systems with Applications",
+      "venue": "Remote Sensing",
       "type": "article",
-      "doi": "10.1016/j.eswa.2026.135234",
-      "arxiv_id": "2601.07581",
-      "url": "https://doi.org/10.1016/j.eswa.2026.135234",
+      "doi": "10.3390/rs18234138",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/rs18234138",
       "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W2981689412",
-        "openalex:W3170841864"
+        "openalex:W3136635488",
+        "openalex:W3170841864",
+        "openalex:W4283450732"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.258
+        "z": 1.474
       }
     },
     {
@@ -894,7 +1222,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.525
+        "z": 1.501
       }
     },
     {
@@ -919,7 +1247,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.983
+        "z": 1.951
       }
     },
     {
@@ -947,7 +1275,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.823
+        "z": 0.809
       }
     },
     {
@@ -973,7 +1301,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.712
+        "z": 1.685
       }
     },
     {
@@ -999,7 +1327,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.016
+        "z": 1
       }
     },
     {
@@ -1027,7 +1355,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.799
+        "z": 1.771
       }
     },
     {
@@ -1055,7 +1383,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.697
+        "z": 1.67
       }
     },
     {
@@ -1082,7 +1410,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.631
+        "z": 1.606
       }
     },
     {
@@ -1110,332 +1438,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.029
-      }
-    },
-    {
-      "id": "openalex:W7225410396",
-      "title": "SeGANmentation: Segmentation via GAN-Based Image-to-Image Translation",
-      "publication_date": "2026-11-05",
-      "year": 2026,
-      "authors": [
-        "Maryam Berijanian",
-        "Abdi Kusata",
-        "Max Fahrenkrug",
-        "Amin Sehati",
-        "Dirk Colbry"
-      ],
-      "authors_truncated": false,
-      "venue": "ELCVIA Electronic Letters on Computer Vision and Image Analysis",
-      "type": "article",
-      "doi": "10.5565/rev/elcvia.1995",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.5565/rev/elcvia.1995",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W1910657905",
-        "openalex:W2412782625"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.382
-      }
-    },
-    {
-      "id": "openalex:W7225268711",
-      "title": "A triple-task learning network for high-resolution remote sensing images semantic segmentation",
-      "publication_date": "2026-11-03",
-      "year": 2026,
-      "authors": [
-        "Wanying Song",
-        "Zhi Li",
-        "Yu Zhang",
-        "Yinyin Jiang",
-        "Yan Wu"
-      ],
-      "authors_truncated": false,
-      "venue": "International Journal of Remote Sensing",
-      "type": "article",
-      "doi": "10.1080/01431161.2026.2722343",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1080/01431161.2026.2722343",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W2412782625",
-        "openalex:W4283450732"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.191
-      }
-    },
-    {
-      "id": "openalex:W7224989931",
-      "title": "Towards accurate binary foreground segmentation with multi-scale adaptive feature modeling and semantic fusion",
-      "publication_date": "2026-10-31",
-      "year": 2026,
-      "authors": [
-        "Bingfeng Li",
-        "Jiayu Zhang",
-        "Xinwei Li",
-        "Boxiang Lv",
-        "Erdong Shi"
-      ],
-      "authors_truncated": false,
-      "venue": "Applied Soft Computing",
-      "type": "article",
-      "doi": "10.1016/j.asoc.2026.116786",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.asoc.2026.116786",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W2630837129",
-        "openalex:W3170841864"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.328
-      }
-    },
-    {
-      "id": "openalex:W7221793801",
-      "title": "A lightweight hybrid network with inverted residuals and state space model for remote sensing image segmentation",
-      "publication_date": "2026-10-30",
-      "year": 2026,
-      "authors": [
-        "Qixuan Tang",
-        "Ming Zhang",
-        "Liuye Yu",
-        "Yinghao Fan",
-        "Xuanwen Liu"
-      ],
-      "authors_truncated": false,
-      "venue": "Measurement Science and Technology",
-      "type": "article",
-      "doi": "10.1088/1361-6501/aeb43c",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1088/1361-6501/aeb43c",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W2563705555",
-        "openalex:W3161838454"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.348
-      }
-    },
-    {
-      "id": "openalex:W7224580399",
-      "title": "Benchmarking deep learning architectures for land-cover semantic segmentation: insights from the DeepGlobe dataset",
-      "publication_date": "2026-10-29",
-      "year": 2026,
-      "authors": [
-        "Surabhi Lingwal",
-        "Banit Negi",
-        "Jitendra Singh Rauthan",
-        "Abhilekh Bartwal",
-        "Mukul Ramola"
-      ],
-      "authors_truncated": false,
-      "venue": "International Journal of Image and Data Fusion",
-      "type": "article",
-      "doi": "10.1080/19479832.2026.2748661",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1080/19479832.2026.2748661",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W1910657905",
-        "openalex:W2630837129"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.478
-      }
-    },
-    {
-      "id": "openalex:W7224863064",
-      "title": "CASE: Concept-Aware Segmentation from Positive and Negative Visual Exemplars",
-      "publication_date": "2026-10-29",
-      "year": 2026,
-      "authors": [
-        "Yi-Jen Tsai",
-        "Yen-Yu Lin",
-        "Chien-Yao Wang"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.39396",
-      "arxiv_id": "2610.39396",
-      "url": "https://doi.org/10.48550/arxiv.2610.39396",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W2990230185",
-        "openalex:W3047258141"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.579
-      }
-    },
-    {
-      "id": "openalex:W7224113511",
-      "title": "Scalable Urban Semantic Segmentation and Building Footprint Extraction via Linear-Time Feature Fusion",
-      "publication_date": "2026-10-28",
-      "year": 2026,
-      "authors": [
-        "Sidra Rasool",
-        "Noor Muhammad Khan"
-      ],
-      "authors_truncated": false,
-      "venue": "대한원격탐사학회지",
-      "type": "article",
-      "doi": "10.7780/kjrs.2026.42.5.1.2",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.7780/kjrs.2026.42.5.1.2",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W2286929393",
-        "openalex:W4283450732"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.899
-      }
-    },
-    {
-      "id": "openalex:W7223676851",
-      "title": "Fine-Grained Remote Sensing Semantic Segmentation via Optical–DSM Collaborative Enhancement and Frequency-Guided Decoding",
-      "publication_date": "2026-10-26",
-      "year": 2026,
-      "authors": [
-        "Xuebo Jin",
-        "Zexin Zhai",
-        "Jianlei Kong",
-        "Tingli Su",
-        "Yuting Bai"
-      ],
-      "authors_truncated": false,
-      "venue": "Research Square",
-      "type": "preprint",
-      "doi": "10.21203/rs.3.rs-11470010/v1",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.21203/rs.3.rs-11470010/v1",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W3170841864",
-        "openalex:W3180659539"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.665
-      }
-    },
-    {
-      "id": "openalex:W7223659232",
-      "title": "UniRS-Seg: Shared Sparse–Dense Query Decoding for Joint Semantic and Referring Remote Sensing Segmentation",
-      "publication_date": "2026-10-24",
-      "year": 2026,
-      "authors": [
-        "Aya Taourirte",
-        "Hai Huan"
-      ],
-      "authors_truncated": false,
-      "venue": "Remote Sensing",
-      "type": "article",
-      "doi": "10.3390/rs18213658",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.3390/rs18213658",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W2630837129",
-        "openalex:W4283450732"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.339
-      }
-    },
-    {
-      "id": "openalex:W7223872291",
-      "title": "FreqPKC: Frequency-Aware PeakConv for Radar Semantic Segmentation",
-      "publication_date": "2026-10-24",
-      "year": 2026,
-      "authors": [
-        "Yangyong Deng",
-        "Pengyu Zhang",
-        "Shaoqiu Song",
-        "Xiaotao Huang",
-        "Jian Wang"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2610.33504",
-      "arxiv_id": "2610.33504",
-      "url": "https://doi.org/10.48550/arxiv.2610.33504",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W2286929393",
-        "openalex:W2630837129"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.765
-      }
-    },
-    {
-      "id": "openalex:W7242398949",
-      "title": "CoReS: Toward Cognition-Aligned Referring Image Segmentation via Structured Reasoning",
-      "publication_date": "2026-12-03",
-      "year": 2026,
-      "authors": [
-        "Hao Wang",
-        "Yirui Wu",
-        "Lixin Yuan",
-        "Wenxiao Zhang",
-        "Qian Huang"
-      ],
-      "authors_truncated": true,
-      "venue": "Tsinghua Science & Technology",
-      "type": "article",
-      "doi": "10.26599/tst.2026.9010110",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.26599/tst.2026.9010110",
-      "cites_lineage": [
-        "openalex:W1903029394",
-        "openalex:W2412782625"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.796
-      }
-    },
-    {
-      "id": "openalex:W7242410298",
-      "title": "Rethinking Medical Image Segmentation: A Representation-Centric Perspective",
-      "publication_date": "2026-12-03",
-      "year": 2026,
-      "authors": [
-        "Nguyen Thai Anh",
-        "Truong Viet Vu",
-        "Ngoc Thanh Sang Vu",
-        "Huynh Thai Hoc"
-      ],
-      "authors_truncated": false,
-      "venue": "Research Square",
-      "type": "preprint",
-      "doi": "10.21203/rs.3.rs-10269441/v1",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.21203/rs.3.rs-10269441/v1",
-      "cites_lineage": [
-        "openalex:W2412782625",
-        "openalex:W2999607073"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.554
+        "z": 1.997
       }
     }
   ]

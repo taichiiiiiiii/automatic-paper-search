@@ -27,6 +27,10 @@ describe("theme-feeds.yml (R4-3)", () => {
     expect(job.outputs.changed).toBe("${{ steps.commit.outputs.changed }}");
   });
 
+  it("allows 45 minutes so a slow OpenAlex (transient 504s) does not drop the weekly update (#728)", () => {
+    expect(job["timeout-minutes"]).toBe(45);
+  });
+
   it("is dispatch-only and runs on develop", () => {
     expect(Object.keys(doc.on)).toEqual(["workflow_dispatch"]);
     expect(job.if).toBe("github.ref == 'refs/heads/develop'");
