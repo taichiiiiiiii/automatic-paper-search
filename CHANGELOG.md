@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — theme-feeds の打ち切り（#728）
+
+- `theme-feeds.yml` の `timeout-minutes` を 20 → 45 にした。12/14 の週次更新は OpenAlex の一時的な 504 で遅くなり、20 分で打ち切られて全テーマの新着が 12/07 のままになった（完了分も捨てられる）。
+
 ### Added — 段階 0: S2/arXiv/OpenAlex の送信元実験の道具（使い捨て、#724、Refs #718 #691 #570）
 
 - design 56 §4.1 段階 0（design 55 §6）の実験を実施できる状態にした。**deploy・dispatch・secret 登録はしていない**（オーナーの承認と入力待ち）。
