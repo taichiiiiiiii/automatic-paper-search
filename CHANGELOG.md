@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — CLAUDE.md の食い違いを直した（#730）
+
+- オーナー承認（2026-12-14）。OpenAlex は polite pool でなく API キー（`PAPERPILOT_OPENALEX_API_KEY`、`Authorization: Bearer`）、workflow は 19 本 → 20 本（`stage0-s2-probe` を含む）、secrets 表を実際の登録（3 つ＋ environment の 2 つ、他は未登録の任意）に合わせた、`--llm-strict ambiguous` は既定の LLM なし（`PAPERPILOT_LINEAGE_LLM=off`）では効かない、Groq の内蔵 RPM は gpt-oss で 20（他 25、`PAPERPILOT_GROQ_RPM` で上書き）。コード・設定の変更なし。
+
 ### Added — 段階 0: S2/arXiv/OpenAlex の送信元実験の道具（使い捨て、#724、Refs #718 #691 #570）
 
 - design 56 §4.1 段階 0（design 55 §6）の実験を実施できる状態にした。**deploy・dispatch・secret 登録はしていない**（オーナーの承認と入力待ち）。
