@@ -7,6 +7,9 @@
  * live (pre-P5) workflow each one replaces, plus the weekly "no LLM key
  * configured -> retain published lineages, exit 0" guard.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { getRepoRoot } from "@paperpilot/core";
 import { describe, expect, it } from "vitest";
 import {
   jobsOf,
@@ -151,6 +154,48 @@ describe("R2-19: every step that runs an OpenAlex-calling CLI carries the OpenAl
     // R2-32: the conference lineage builder no longer calls OpenAlex.
     expect(found).toBeGreaterThanOrEqual(4);
     expect(missing).toEqual([]);
+  });
+
+  // #734: a review of #731 read the PAPERPILOT_OPENALEX_EMAIL line of
+  // conference-lineage-regen.yml (with no key next to it) as "calls OpenAlex
+  // keyless". It does not: the edition CLI's only network dependencies are
+  // S2CitationSource (api.semanticscholar.org) and ArxivHtmlContextSource
+  // (arxiv.org — the e-mail is the User-Agent contact), and buildClusters
+  // is pure. Pinned here so the key is not handed to a step that cannot use
+  // it, and so that the day the edition path does call OpenAlex this fails
+  // and the key is added to BOTH edition steps (r2-32 env parity) and the
+  // CLI to OPENALEX_CLIS above.
+  const EDITION_CLI = "apps/pipeline/src/lineage/conference/editionLineageCli.ts";
+  /** The edition CLI's whole network surface: its own wiring plus the modules it hands a fetch to. */
+  const EDITION_RUNTIME_FILES = [
+    EDITION_CLI,
+    "apps/pipeline/src/lineage/conference/editionLineage.ts",
+    "apps/pipeline/src/lineage/theme/s2Citations.ts",
+    "apps/pipeline/src/lineage/theme/arxivHtmlSource.ts",
+  ];
+  const OPENALEX_WIRING =
+    /OpenAlexGate|openalexGate|openalexFetch|resolveOpenAlexApiKey|api\.openalex\.org/;
+
+  it.each([
+    ["conference-lineage-regen.yml", "generate", "Regenerate requested conference lineages"],
+    ["collect-weekly.yml", "generate", "Regenerate eligible conference lineages"],
+  ])(
+    "%s %s/%j runs the edition CLI: no OpenAlex key, because none is needed",
+    (file, jobId, stepName) => {
+      const step = stepNamed(jobNamed(readWorkflow(file), jobId), stepName);
+      expect(String(step.run)).toContain(EDITION_CLI);
+      expect(step.env?.PAPERPILOT_OPENALEX_API_KEY).toBeUndefined();
+    },
+  );
+
+  it("the edition CLI's network surface has no OpenAlex wiring (tripwire for the two steps above)", () => {
+    for (const rel of EDITION_RUNTIME_FILES) {
+      const text = readFileSync(join(getRepoRoot(), rel), "utf-8");
+      expect(
+        text,
+        `${rel} now calls OpenAlex: pass secrets.PAPERPILOT_OPENALEX_API_KEY in both edition steps and add the CLI to OPENALEX_CLIS`,
+      ).not.toMatch(OPENALEX_WIRING);
+    }
   });
 });
 
