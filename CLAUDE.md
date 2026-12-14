@@ -85,7 +85,7 @@ automatic-paper-search/
 ├── legacy/redirect/   # 旧 GitHub Pages 用の転送サイト（legacy-redirects.yml が公開）
 ├── docs/              # design/（40〜45）、migration/（p5-runbook・safety-contracts）。配信はしない
 └── .github/
-    ├── workflows/     # Node の workflow 19 本（下の表）
+    ├── workflows/     # Node の workflow 20 本（下の表。使い捨ての stage0-s2-probe を含む）
     └── actions/setup-pnpm/   # Node 22 + corepack + frozen install の共通 action
 ```
 
@@ -125,7 +125,8 @@ automatic-paper-search/
 ```
 PAPERPILOT_GITHUB_TOKEN      # GitHub API のレート制限緩和
 PAPERPILOT_S2_API_KEY        # Semantic Scholar
-PAPERPILOT_OPENALEX_EMAIL    # OpenAlex polite pool
+PAPERPILOT_OPENALEX_API_KEY  # OpenAlex の API キー（Authorization: Bearer で送る。無ければ鍵なし）
+PAPERPILOT_OPENALEX_EMAIL    # 連絡先（Crossref などの mailto。OpenAlex には送らない）
 PAPERPILOT_GEMINI_API_KEY    # Gemini
 PAPERPILOT_CLAUDE_API_KEY    # Claude
 PAPERPILOT_GROQ_API_KEY      # Groq（系譜の関係分類）
@@ -362,11 +363,11 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 - **出力パスは `themeSlug()` の戻り値だけで作る。** 生の `--theme` 文字列をパスに使わない（path traversal 防止）。
 - **スキーマは会議版と互換**（`root` / `nodes` / `edges` / `meta`）。`meta.theme` / `meta.slug` / `meta.keywords` / `meta.seeds` / `meta.depth` / `meta.since_year` / `meta.generated_at` を持つ。
 - **manifest は builder の中で作らない**（並列実行の競合を避ける）。`rel` が許可 enum 外のテーマは manifest から外す。
-- **OpenAlex が主:** workflow は `--primary-source openalex` で起動する（S2 の共有 IP 制限を避ける）。`--primary-source s2` は旧経路。`PAPERPILOT_OPENALEX_EMAIL` で polite pool。
+- **OpenAlex が主:** workflow は `--primary-source openalex` で起動する（S2 の共有 IP 制限を避ける）。`--primary-source s2` は旧経路。OpenAlex には `PAPERPILOT_OPENALEX_API_KEY` を `Authorization: Bearer` ヘッダで送る（`collect/http/openalexGate.ts`。無ければ鍵なしの共有枠）。OpenAlex は mailto の polite pool を廃止したので、メールは送らない（#558）。
 - **ノイズ除け 5 層:** S2 の `fieldsOfStudy`（Computer Science / Mathematics / Linguistics）、OpenAlex の `primary_topic.field.id:fields/17`（Computer Science。canonical seed 段では keyword seed の多数派 subfield 外の survey・候補を除く）、seed の話題一致（2 語は両方、3 語以上は半分以上）、基盤論文の引用数フィルタ（seed 最大の 2 倍超で methodology でないもの）、実装系の denylist（`data/config/lineage_denylist.json`）。実装は `lineage/theme/seedFilters.ts` ほか。
 - **別名:** seed が 0 件なら `data/config/theme_aliases.json` の代替語を順に試す。
 - **不完全ビルドのゲート:** 公開済みより node/edge が減る、公開済みの焦点論文・node・edge が消える場合は公開しない（再実行か `--allow-incomplete`）。焦点論文が 1 本も残らなければ subject failure（exit 4、`--allow-incomplete` でも通らない）。
-- **workflow は `--llm-strict ambiguous` で起動する**（CLI 自体の既定は `off`、`--primary-source` の既定は `s2`）。Groq 無料枠（TPM 12,000 / RPD 1,000 / TPD 100,000、2026-06-06 確認）では `all` は破綻する。内蔵の RPM 制限（既定 25）は日次上限を追わない。
+- **workflow は `--llm-strict ambiguous` を渡すが、既定は LLM なし（`PAPERPILOT_LINEAGE_LLM` 未設定 = `off`）なので効かない**（CLI が「ignored」と出す。効くのは `PAPERPILOT_LINEAGE_LLM=on` のときだけ。CLI 自体の `--llm-strict` の既定は `off`、`--primary-source` の既定は `s2`）。Groq 無料枠（TPM 12,000 / RPD 1,000 / TPD 100,000、2026-06-06 確認）では `all` は破綻する。内蔵の RPM 制限（gpt-oss のモデルは 20、他は 25。`PAPERPILOT_GROQ_RPM` で上書き）は日次上限を追わない。
 - **Groq の遮断器:** `lineage/llm/groq.ts` は使えない応答（200 以外・JSON でない本文・空の choices・空の content）が 3 回続くと遮断し、以後は API を呼ばずにヒューリスティックへ落ちる。成功で数え直す。
 - **プロンプトの質:** `lineage/llm/base.ts` の `CLASSIFY_SYSTEM_PROMPT` はテンプレ文の翻訳を禁じる。テンプレ的な根拠は分類結果として受け取らない。テンプレを足すときは両方を同時に直す。
 - **分類キャッシュ:** `data/state/lineage-cache/classifications.json` を全 builder で共有する。書く直前にディスクから読み直して合わせ、ロック（`apps/pipeline/src/shared/lock.ts`）と原子的な置き換えで書く。
@@ -377,7 +378,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 ## CI / GitHub Actions
 
-`.github/workflows/` の Node workflow は 19 本。どれも `permissions: {}` を最上位に置き、ジョブに最小権限を付ける。action は commit SHA で固定し、`./.github/actions/setup-pnpm` で Node 22 と依存を入れる。dispatch 入力は `env:` 経由でだけシェルに渡し、全体一致の正規表現と改行の拒否で検査する。
+`.github/workflows/` の Node workflow は 20 本（使い捨ての `stage0-s2-probe` を含む）。どれも `permissions: {}` を最上位に置き、ジョブに最小権限を付ける。action は commit SHA で固定し、`./.github/actions/setup-pnpm` で Node 22 と依存を入れる。dispatch 入力は `env:` 経由でだけシェルに渡し、全体一致の正規表現と改行の拒否で検査する。
 
 🔴 **トリガ表** — 名前から推測せず `on:` 節を確かめること。
 
@@ -407,15 +408,22 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 ### GitHub Secrets と environments
 
-| 名前 | 使う workflow | 用途 |
-|---|---|---|
-| `GH_PAT` | collect-daily-watch | push 用 PAT（無ければ `github.token`） |
-| `OPENALEX_EMAIL` | collect-weekly、collect-daily-watch | OpenAlex polite pool |
-| `S2_API_KEY` / `GEMINI_API_KEY` / `CLAUDE_API_KEY` / `GROQ_API_KEY` | collect-weekly | 収集と Stage 4・家系図分類 |
-| `PAPERPILOT_GROQ_API_KEY` / `PAPERPILOT_S2_API_KEY` | regen-themes、theme-on-demand | テーマ家系図の分類・S2 |
-| `SLACK_WEBHOOK_URL` | collect-daily-watch | 通知と失敗通知 |
-| `LHCI_GITHUB_APP_TOKEN` | lighthouse | 任意 |
-| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | pages-release、pages-rollback | environment `cloudflare-pages-deploy`（develop のみ）の secret |
+「登録」は `gh secret list`・`gh api repos/<repo>/environments/<env>/secrets` で確かめる（下は 2026-12-14 時点）。未登録のものは workflow が参照するだけの任意の secret（空なら使わない）。
+
+| 名前 | 使う workflow | 用途 | 登録 |
+|---|---|---|:--:|
+| `PAPERPILOT_GROQ_API_KEY` | regen-themes、theme-on-demand、collect-weekly | Groq（家系図分類。テーマは `PAPERPILOT_LINEAGE_LLM=on` のときだけ読む） | ✅ |
+| `PAPERPILOT_S2_API_KEY` | regen-themes、theme-on-demand、collect-weekly、conference-lineage-regen、stage0-s2-probe | Semantic Scholar | ✅ |
+| `PAPERPILOT_OPENALEX_API_KEY` | regen-themes、theme-on-demand、theme-feeds、collect-weekly、collect-daily-watch | OpenAlex の API キー（無ければ鍵なしの共有枠） | ✅ |
+| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | pages-release、pages-rollback | environment `cloudflare-pages-deploy`（develop のみ）の secret | ✅ |
+| `PAPERPILOT_GEMINI_API_KEY` | regen-themes、theme-on-demand | 予備の分類器（任意） | 未登録 |
+| `S2_API_KEY` | collect-weekly、conference-lineage-regen | 旧名の予備（`PAPERPILOT_S2_API_KEY` が空のとき。任意） | 未登録 |
+| `GROQ_API_KEY` | collect-weekly | 旧名の予備（`PAPERPILOT_GROQ_API_KEY` が空のとき。任意） | 未登録 |
+| `GEMINI_API_KEY` / `CLAUDE_API_KEY` | collect-weekly | 収集の Stage 4（任意） | 未登録 |
+| `OPENALEX_EMAIL` | collect-weekly、collect-daily-watch、conference-lineage-regen、regen-themes、theme-on-demand | `PAPERPILOT_OPENALEX_EMAIL`（連絡先。OpenAlex には送らない。任意） | 未登録 |
+| `GH_PAT` | collect-daily-watch | push 用 PAT（無ければ `github.token`。任意） | 未登録 |
+| `SLACK_WEBHOOK_URL` | collect-daily-watch | 通知と失敗通知（任意） | 未登録 |
+| `LHCI_GITHUB_APP_TOKEN` | lighthouse | 任意 | 未登録 |
 
 - `cloudflare-pages-deploy`: deploy と rollback のジョブだけが使う。develop のみ許可。
 - `cloudflare-pages-production`: secret なし。どのジョブも `environment:` に書かない。`record` ジョブが REST API で書く「正常に出た SHA の台帳」。ジョブに `environment:` を書くと smoke の前に成功扱いの Deployment ができてしまうので、名前を分けている。
