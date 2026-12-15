@@ -7,8 +7,8 @@
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { InspectorBody } from "../../../components/lineage/focus/InspectorDialog";
 import { ClaimList } from "../../../components/lineage/focus/ClaimList";
+import { InspectorBody } from "../../../components/lineage/focus/InspectorDialog";
 import {
   FOUNDATIONAL_CITE_LABEL_JA,
   FOUNDATIONAL_CITE_NOTE_JA,

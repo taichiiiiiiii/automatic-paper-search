@@ -198,7 +198,11 @@ export function InspectorBody({
         <ValueRow term="終点" value={nodeById.get(claim.dst)?.title || claim.dst} />
         <ValueRow
           term="推定された関係"
-          value={display.hedged ? `${display.label}（内部分類: ${claim.relation}）` : (claim.relation ?? "未分類")}
+          value={
+            display.hedged
+              ? `${display.label}（内部分類: ${claim.relation}）`
+              : (claim.relation ?? "未分類")
+          }
         />
         <ValueRow term="関係族" value={claim.claim_family} />
         <ValueRow term="判定" value={claim.decision} />
