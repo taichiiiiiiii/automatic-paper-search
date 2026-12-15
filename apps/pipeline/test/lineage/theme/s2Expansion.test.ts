@@ -15,7 +15,7 @@
  *  - the OpenAlex seed search waits out a throttle honouring Retry-After,
  *    and falls back to S2 search (same filters) when it still fails.
  */
-import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -685,5 +685,123 @@ describe("mergeMapped (R2-34): prefers S2's title over a corrupted OpenAlex titl
     const merged = mergeMapped(oa, s2);
     expect(merged.title).toBe(oa.title);
     expect(merged._title_override).toBeUndefined();
+  });
+});
+
+describe("S2Expansion cache TTL (#533)", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const T0 = Date.parse("2026-12-01T00:00:00Z");
+  const refsRouter: Router = {
+    s2Refs: () => resp(200, { data: FA_S2_REFS }),
+    openalexDoi: () => resp(200, { results: [OA_RABE] }),
+  };
+
+  function expansionAt(h: ReturnType<typeof harness>, clock: { t: number }) {
+    return new S2Expansion({
+      source: h.source,
+      openalex: netDeps(h),
+      cacheDir,
+      wallClockNow: () => clock.t,
+    });
+  }
+  const s2Calls = (h: ReturnType<typeof harness>) =>
+    h.calls.filter((u) => u.includes("semanticscholar")).length;
+  const cacheFile = (prefix: string) => {
+    const f = readdirSync(cacheDir).find((n) => n.startsWith(prefix));
+    if (!f) throw new Error(`no ${prefix} file`);
+    return join(cacheDir, f);
+  };
+
+  it("reuses an entry inside the TTL without any request", async () => {
+    const h = harness(refsRouter);
+    const clock = { t: T0 };
+    const first = await expansionAt(h, clock).related(FA, "references", 32);
+    clock.t = T0 + 29 * DAY;
+    const h2 = harness(refsRouter); // fresh source: no in-run memo
+    const exp = expansionAt(h2, clock);
+    const again = await exp.related(FA, "references", 32);
+    expect(again?.map((p) => p.paperId)).toEqual(first?.map((p) => p.paperId));
+    expect(h2.calls.length).toBe(0);
+    expect(exp.stats).toMatchObject({ cacheHits: 1, cacheExpired: 0 });
+  });
+
+  it("fetches again once the entry is older than the TTL, and stamps the new one", async () => {
+    const h = harness(refsRouter);
+    const clock = { t: T0 };
+    await expansionAt(h, clock).related(FA, "references", 32);
+    expect(s2Calls(h)).toBe(1);
+    clock.t = T0 + 31 * DAY;
+    const h2 = harness(refsRouter); // fresh source: no in-run memo
+    const exp = expansionAt(h2, clock);
+    const again = await exp.related(FA, "references", 32);
+    expect(again?.length).toBeGreaterThan(0);
+    expect(exp.stats).toMatchObject({ cacheHits: 0, cacheExpired: 1 });
+    expect(s2Calls(h2)).toBe(1);
+    expect(JSON.parse(readFileSync(cacheFile("s2expand_"), "utf-8")).saved_at).toBe(T0 + 31 * DAY);
+  });
+
+  it("keeps the old entry when the refetch fails (a failure never replaces a good cache)", async () => {
+    const h = harness(refsRouter);
+    const clock = { t: T0 };
+    await expansionAt(h, clock).related(FA, "references", 32);
+    const file = cacheFile("s2expand_");
+    const old = readFileSync(file, "utf-8");
+    clock.t = T0 + 40 * DAY;
+    const down = harness({ s2Refs: () => resp(503, {}) });
+    const exp = new S2Expansion({
+      source: down.source,
+      openalex: netDeps(down),
+      cacheDir,
+      wallClockNow: () => clock.t,
+    });
+    expect(await exp.related(FA, "references", 32)).toBeNull();
+    expect(readFileSync(file, "utf-8")).toBe(old);
+  });
+
+  it("treats an entry without saved_at as saved now: reused this time, stamped, expires 30 days later", async () => {
+    const h = harness(refsRouter);
+    const clock = { t: T0 };
+    await expansionAt(h, clock).related(FA, "references", 32);
+    const file = cacheFile("s2expand_");
+    const wrapped = JSON.parse(readFileSync(file, "utf-8"));
+    wrapped.saved_at = undefined;
+    writeFileSync(file, JSON.stringify(wrapped));
+    expect("saved_at" in JSON.parse(readFileSync(file, "utf-8"))).toBe(false);
+
+    clock.t = T0 + 100 * DAY;
+    const h2 = harness(refsRouter);
+    const exp = expansionAt(h2, clock);
+    expect((await exp.related(FA, "references", 32))?.length).toBeGreaterThan(0);
+    expect(h2.calls.length).toBe(0);
+    expect(exp.stats).toMatchObject({ cacheHits: 1, cacheLegacyStamped: 1, cacheExpired: 0 });
+    expect(JSON.parse(readFileSync(file, "utf-8")).saved_at).toBe(T0 + 100 * DAY);
+
+    clock.t = T0 + 100 * DAY + 31 * DAY;
+    const later = expansionAt(harness(refsRouter), clock);
+    await later.related(FA, "references", 32);
+    expect(later.stats).toMatchObject({ cacheHits: 0, cacheExpired: 1 });
+  });
+
+  it("applies the same TTL to s2seedrefs_ entries", async () => {
+    const h = harness(refsRouter);
+    const clock = { t: T0 };
+    await expansionAt(h, clock).referencesForSeeding(FA, 64);
+    expect(readdirSync(cacheDir).some((f) => f.startsWith("s2seedrefs_"))).toBe(true);
+    clock.t = T0 + 10 * DAY;
+    const fresh = expansionAt(harness(refsRouter), clock);
+    await fresh.referencesForSeeding(FA, 64);
+    expect(fresh.stats.cacheHits).toBe(1);
+    clock.t = T0 + 31 * DAY;
+    const stale = expansionAt(harness(refsRouter), clock);
+    await stale.referencesForSeeding(FA, 64);
+    expect(stale.stats).toMatchObject({ cacheHits: 0, cacheExpired: 1 });
+  });
+
+  it("reports expired and legacy counts in the summary line", () => {
+    const h = harness({});
+    const exp = expansionAt(h, { t: T0 });
+    exp.stats.cacheExpired = 2;
+    exp.stats.cacheLegacyStamped = 3;
+    expect(exp.summary()).toContain("cache hits=0, expired=2, legacy reused=3)");
   });
 });

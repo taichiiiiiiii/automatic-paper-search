@@ -28,10 +28,35 @@ export function readVersionedCache(path: string, version: string): unknown {
   return obj.data;
 }
 
-/** Atomically write `data` wrapped with `version`. */
-export function writeVersionedCache(path: string, version: string, data: unknown): void {
-  atomicWriteText(
-    path,
-    pyJsonDumps({ schema_version: version, data }, { ensureAscii: false, indent: 2 }),
-  );
+/** Like {@link readVersionedCache}, plus the optional `saved_at` stamp
+ * (epoch ms; `null` for an entry written without one). `null` = any miss. */
+export function readVersionedCacheEntry(
+  path: string,
+  version: string,
+): { data: unknown; savedAt: number | null } | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf-8"));
+  } catch {
+    return null;
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (obj.schema_version !== version || !("data" in obj)) return null;
+  const at = obj.saved_at;
+  return { data: obj.data, savedAt: typeof at === "number" && Number.isFinite(at) ? at : null };
+}
+
+/** Atomically write `data` wrapped with `version`. `savedAt` (epoch ms)
+ * adds a `saved_at` key for callers that expire entries (#533); without it
+ * the bytes are exactly what they always were. */
+export function writeVersionedCache(
+  path: string,
+  version: string,
+  data: unknown,
+  savedAt?: number,
+): void {
+  const wrapped: Record<string, unknown> = { schema_version: version, data };
+  if (savedAt !== undefined) wrapped.saved_at = savedAt;
+  atomicWriteText(path, pyJsonDumps(wrapped, { ensureAscii: false, indent: 2 }));
 }
