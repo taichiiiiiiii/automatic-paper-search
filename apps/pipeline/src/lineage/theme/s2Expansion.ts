@@ -58,9 +58,12 @@ import {
   workToPaperDict,
 } from "./openalexWork.js";
 import type { RawRef, S2CitationSource, S2EdgePaper } from "./s2Citations.js";
-import { readVersionedCache, writeVersionedCache } from "./versionedCache.js";
+import { readVersionedCacheEntry, writeVersionedCache } from "./versionedCache.js";
 
 export const S2_EXPANSION_CACHE_VERSION = "s2-expansion-cache-v1";
+/** #533: a cached expansion older than this is fetched again, so newly
+ * published citing papers are eventually picked up. */
+export const S2_EXPANSION_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** OpenAlex reference lists shorter than this get the S2 fallback. */
 export const DEFAULT_MIN_OPENALEX_REFERENCES = 3;
 /** DOIs per OpenAlex `filter=doi:a|b|…` request. */
@@ -85,6 +88,8 @@ export interface S2ExpansionOptions {
   openalex?: OpenalexLookupDeps | null;
   /** Where the mapped candidate lists are cached; `null` = no cache. */
   cacheDir?: string | null;
+  /** Wall clock in epoch ms for the cache TTL (#533); tests inject it. */
+  wallClockNow?: () => number;
   minOpenalexReferences?: number;
   logger?: { warn: (msg: string) => void };
   /** R2-35: ranked descendant search (see {@link S2Expansion.rankedCiters});
@@ -124,6 +129,11 @@ export interface S2ExpansionStats {
   /** OpenAlex id-mapping requests that failed (S2 ids kept, nothing cached). */
   mappingFailed: number;
   cacheHits: number;
+  /** #533: cache entries older than the TTL (fetched again). */
+  cacheExpired: number;
+  /** #533: entries written before `saved_at` existed; stamped on first read
+   * and reused (counted in `cacheHits` too). */
+  cacheLegacyStamped: number;
   /** R2-35: ranked descendant search — search hits checked, and
    * seed -> hit citations S2 confirmed (counted once per pair). */
   descendantCandidates: number;
@@ -382,6 +392,8 @@ export class S2Expansion {
     keptS2Ids: 0,
     mappingFailed: 0,
     cacheHits: 0,
+    cacheExpired: 0,
+    cacheLegacyStamped: 0,
     descendantCandidates: 0,
     descendantCiters: 0,
   };
@@ -574,13 +586,10 @@ export class S2Expansion {
       .digest("hex")
       .slice(0, 16);
     const cachePath = this.cachePath(hash, "citations", "s2descsearch");
-    if (cachePath !== null) {
-      const cached = readVersionedCache(cachePath, S2_EXPANSION_CACHE_VERSION);
-      if (isUsableCached(cached)) {
-        this.stats.cacheHits += 1;
-        this.stats.descendantCandidates = cached.length;
-        return cached;
-      }
+    const cached = this.readFresh(cachePath);
+    if (cached !== null) {
+      this.stats.descendantCandidates = cached.length;
+      return cached;
     }
     const hits = await this.opts.source.searchByCitations(q.query, {
       yearFrom: q.yearFrom,
@@ -611,7 +620,7 @@ export class S2Expansion {
     }
     this.stats.descendantCandidates = out.length;
     if (cachePath !== null && mapped !== null) {
-      writeVersionedCache(cachePath, S2_EXPANSION_CACHE_VERSION, out);
+      writeVersionedCache(cachePath, S2_EXPANSION_CACHE_VERSION, out, this.nowMs());
     }
     return out;
   }
@@ -665,13 +674,8 @@ export class S2Expansion {
     cacheTag = "s2expand",
   ): Promise<ThemePaper[] | null> {
     const cachePath = this.cachePath(paper.paperId, kind, cacheTag);
-    if (cachePath !== null) {
-      const cached = readVersionedCache(cachePath, S2_EXPANSION_CACHE_VERSION);
-      if (isUsableCached(cached)) {
-        this.stats.cacheHits += 1;
-        return cached;
-      }
-    }
+    const cached = this.readFresh(cachePath);
+    if (cached !== null) return cached;
     const asRecord = paper as unknown as Record<string, unknown>;
     const raw =
       kind === "references"
@@ -704,7 +708,7 @@ export class S2Expansion {
       else this.stats.keptS2Ids += 1;
     }
     if (cachePath !== null && mapped !== null) {
-      writeVersionedCache(cachePath, S2_EXPANSION_CACHE_VERSION, out);
+      writeVersionedCache(cachePath, S2_EXPANSION_CACHE_VERSION, out, this.nowMs());
     }
     return out;
   }
@@ -721,6 +725,38 @@ export class S2Expansion {
     return this.related(paper, "references", limit, "s2seedrefs");
   }
 
+  private nowMs(): number {
+    return (this.opts.wallClockNow ?? Date.now)();
+  }
+
+  /**
+   * #533: the cached list at `cachePath`, or `null` for a miss. An entry
+   * older than {@link S2_EXPANSION_CACHE_TTL_MS} counts as a miss (the file
+   * is replaced only when the refetch succeeds, so a failed refetch keeps
+   * the old data on disk). An entry without `saved_at` (written before the
+   * stamp existed) is stamped now and reused: its 30 days start at the
+   * first read, so the existing cache is not dropped all at once.
+   */
+  private readFresh(cachePath: string | null): ThemePaper[] | null {
+    if (cachePath === null) return null;
+    const entry = readVersionedCacheEntry(cachePath, S2_EXPANSION_CACHE_VERSION);
+    if (entry === null || !isUsableCached(entry.data)) return null;
+    const now = this.nowMs();
+    if (entry.savedAt === null) {
+      try {
+        writeVersionedCache(cachePath, S2_EXPANSION_CACHE_VERSION, entry.data, now);
+      } catch {
+        // Read-only cache dir: reuse anyway; it is stamped on a later run.
+      }
+      this.stats.cacheLegacyStamped += 1;
+    } else if (now - entry.savedAt > S2_EXPANSION_CACHE_TTL_MS) {
+      this.stats.cacheExpired += 1;
+      return null;
+    }
+    this.stats.cacheHits += 1;
+    return entry.data;
+  }
+
   private cachePath(id: string, kind: ExpansionKind, tag = "s2expand"): string | null {
     const dir = this.opts.cacheDir ?? null;
     if (dir === null) return null;
@@ -734,7 +770,8 @@ export class S2Expansion {
       `expansion sources: openalex=${s.openalex} s2=${s.s2} (neither=${s.neither}, ` +
       `s2 unreachable=${s.s2Unreachable}; ` +
       `s2 candidates=${s.s2Candidates}, mapped to openalex ids=${s.mappedToOpenalex}, ` +
-      `kept s2 ids=${s.keptS2Ids}, id-mapping failures=${s.mappingFailed}, cache hits=${s.cacheHits})` +
+      `kept s2 ids=${s.keptS2Ids}, id-mapping failures=${s.mappingFailed}, cache hits=${s.cacheHits}, ` +
+      `expired=${s.cacheExpired}, legacy reused=${s.cacheLegacyStamped})` +
       (this.descendantQuery !== null
         ? `; ranked descendant search: candidates=${s.descendantCandidates}, verified seed citers=${s.descendantCiters}`
         : "")
