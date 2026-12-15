@@ -7,17 +7,19 @@
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { InspectorBody } from "../../../components/lineage/focus/InspectorDialog";
 import { ClaimList } from "../../../components/lineage/focus/ClaimList";
 import {
   FOUNDATIONAL_CITE_LABEL_JA,
   FOUNDATIONAL_CITE_NOTE_JA,
+  FOUNDATIONAL_CITE_SHORT_JA,
 } from "../../../lib/lineage/foundational";
 import {
   foundationalClaimDisplay,
   isFoundationalClaim,
 } from "../../../lib/lineage/v2/foundational";
 import type { FocusProjection } from "../../../lib/lineage/v2/projection";
-import type { LineageV2Claim, LineageV2Node } from "../../../lib/lineage/v2/types";
+import type { LineageV2Claim, LineageV2Node, Release } from "../../../lib/lineage/v2/types";
 
 afterEach(cleanup);
 
@@ -96,5 +98,30 @@ describe("v2 foundational claims (#721)", () => {
       />,
     );
     expect(screen.getByText((t) => t.includes(FOUNDATIONAL_CITE_LABEL_JA))).toBeTruthy();
+  });
+
+  it("uses the short canvas label for a hedged claim (the full label does not fit)", () => {
+    expect(foundationalClaimDisplay(claim({}), nodes).shortLabel).toBe(FOUNDATIONAL_CITE_SHORT_JA);
+    expect(foundationalClaimDisplay(claim({ trust_tier: "verified" }), nodes).shortLabel).toBe(
+      "拡張",
+    );
+  });
+
+  it("the audit dialog shows the reference-list rationale, not the over-claiming one", () => {
+    const release = {
+      fixtureCollection: null,
+      artifact: { evidence: [], links: [] },
+    } as unknown as Release;
+    render(
+      <InspectorBody
+        release={release}
+        claim={claim({})}
+        nodeById={nodes}
+        evidenceById={new Map()}
+      />,
+    );
+    expect(screen.queryByText((t) => t.includes("拡張関係で残している"))).toBeNull();
+    expect(screen.getByText((t) => t.includes("参考文献リストで確認"))).toBeTruthy();
+    expect(screen.getByText((t) => t.includes(FOUNDATIONAL_CITE_NOTE_JA))).toBeTruthy();
   });
 });

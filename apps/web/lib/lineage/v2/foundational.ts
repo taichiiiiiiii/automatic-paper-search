@@ -9,6 +9,7 @@
 import {
   edgeRelationLabelJa,
   FOUNDATIONAL_CITE_NOTE_JA,
+  FOUNDATIONAL_CITE_SHORT_JA,
   foundationalRationaleOverride,
   isFoundationalCite,
 } from "../../lineage/foundational";
@@ -28,6 +29,8 @@ export function isFoundationalClaim(claim: LineageV2Claim): boolean {
 export interface FoundationalClaimDisplay {
   hedged: boolean;
   label: string;
+  /** Short text for the graph canvas (the full label does not fit a lane gap). */
+  shortLabel: string;
   rationale: string;
   note: string | null;
 }
@@ -48,6 +51,7 @@ export function foundationalClaimDisplay(
   return {
     hedged,
     label: hedged ? edgeRelationLabelJa(edge, audited) : labelForRelation(claim.relation),
+    shortLabel: hedged ? FOUNDATIONAL_CITE_SHORT_JA : labelForRelation(claim.relation),
     rationale: override ?? claim.rationale,
     note: hedged ? FOUNDATIONAL_CITE_NOTE_JA : null,
   };

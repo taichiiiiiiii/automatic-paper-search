@@ -71,7 +71,9 @@ export function GraphView({ projection, onCenter, onInspect }: GraphViewProps) {
       .filter(Boolean)
       .join(" ");
     const labelText =
-      claim.trust_tier === "tentative" ? `${foundational.label} · 要確認` : foundational.label;
+      claim.trust_tier === "tentative"
+        ? `${foundational.shortLabel} · 要確認`
+        : foundational.shortLabel;
     const ariaLabel = `${foundational.label}${claim.trust_tier === "tentative" ? "（要確認）" : ""}の監査詳細を開く`;
     edges.push(
       <polyline

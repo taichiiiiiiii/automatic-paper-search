@@ -23,6 +23,7 @@
  * close, never decides what happens to focus afterward.
  */
 import { useEffect, useRef } from "react";
+import { foundationalClaimDisplay } from "../../../lib/lineage/v2/foundational";
 import { fixtureLabel, safeEvidenceLink } from "../../../lib/lineage/v2/layout";
 import type { FocusProjection } from "../../../lib/lineage/v2/projection";
 import type { LineageV2Claim, LineageV2Node, Release } from "../../../lib/lineage/v2/types";
@@ -146,7 +147,7 @@ export function InspectorDialog({
   );
 }
 
-function InspectorBody({
+export function InspectorBody({
   release,
   claim,
   nodeById,
@@ -158,6 +159,7 @@ function InspectorBody({
   evidenceById: Map<string, Release["artifact"]["evidence"][number]>;
 }) {
   const label = fixtureLabel(release, claim);
+  const display = foundationalClaimDisplay(claim, nodeById);
   const evidenceRows = claim.evidence_ids
     .map((id) => evidenceById.get(id))
     .filter(Boolean) as Array<Release["artifact"]["evidence"][number]>;
@@ -194,12 +196,16 @@ function InspectorBody({
       <dl className={styles.facts}>
         <ValueRow term="起点" value={nodeById.get(claim.src)?.title || claim.src} />
         <ValueRow term="終点" value={nodeById.get(claim.dst)?.title || claim.dst} />
-        <ValueRow term="推定された関係" value={claim.relation ?? "未分類"} />
+        <ValueRow
+          term="推定された関係"
+          value={display.hedged ? `${display.label}（内部分類: ${claim.relation}）` : (claim.relation ?? "未分類")}
+        />
         <ValueRow term="関係族" value={claim.claim_family} />
         <ValueRow term="判定" value={claim.decision} />
         <ValueRow term="信頼段階" value={claim.trust_tier} />
       </dl>
-      <p>{`関係の解釈: ${claim.rationale || "説明は収録されていません。"}`}</p>
+      <p>{`関係の解釈: ${display.rationale || "説明は収録されていません。"}`}</p>
+      {display.note && <p>{display.note}</p>}
       <p>
         {claim.raw_score === null
           ? "モデル自己評価は収録されていません。"
