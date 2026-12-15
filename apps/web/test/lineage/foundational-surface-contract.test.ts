@@ -97,6 +97,10 @@ const SURFACES: Record<string, Entry> = {
     kind: "helper",
     reason: "timeline lines: edge-aware label, override rationale, hedged dash",
   },
+  "lib/lineage/v2/foundational.ts": {
+    kind: "helper",
+    reason: "#721: v2 Focus View label/rationale/dash for an unaudited foundational claim",
+  },
   "lib/lineage/main-path.ts": {
     kind: "helper",
     reason: "main-path weight 2.5 for a foundational cite (path heuristic, tier-independent)",
@@ -150,9 +154,7 @@ const SURFACES: Record<string, Entry> = {
   "lib/lineage/relations.ts": { kind: "definition", reason: "relation vocabulary + type labels" },
   "lib/lineage/foundational.ts": { kind: "definition", reason: "the helper itself" },
   // ---- v2 Focus View (no published pilot release today)
-  "components/lineage/focus/ClaimList.tsx": { kind: "v2-focus", reason: "Focus View claim list" },
   "components/lineage/focus/Controls.tsx": { kind: "v2-focus", reason: "Focus View filter chips" },
-  "components/lineage/focus/GraphView.tsx": { kind: "v2-focus", reason: "Focus View graph" },
   "lib/lineage/v2/artifact.ts": { kind: "v2-focus", reason: "v2 claim validation" },
   "lib/lineage/v2/constants.ts": { kind: "v2-focus", reason: "v2 vocabulary" },
   "lib/lineage/v2/fixture.ts": { kind: "v2-focus", reason: "v2 review fixture validation" },

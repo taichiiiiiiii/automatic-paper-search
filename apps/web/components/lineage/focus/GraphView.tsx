@@ -16,9 +16,9 @@
  * target).
  */
 import { useId } from "react";
+import { foundationalClaimDisplay } from "../../../lib/lineage/v2/foundational";
 import {
   type LabelBox,
-  labelForRelation,
   laneLayout,
   placeEdgeLabel,
   routeEdge,
@@ -52,6 +52,7 @@ export function GraphView({ projection, onCenter, onInspect }: GraphViewProps) {
     bottom: lane.y + 6,
   }));
 
+  const nodeById = new Map(projection.nodes.map((node) => [node.id, node]));
   const edges: React.ReactNode[] = [];
   for (const claim of projection.claims) {
     const from = layout.positions.get(claim.src);
@@ -60,8 +61,10 @@ export function GraphView({ projection, onCenter, onInspect }: GraphViewProps) {
     const route = routeEdge(from, to, layout.positions);
     if (route.length < 2) continue;
     const points = route.map((p) => `${p.x},${p.y}`).join(" ");
+    const foundational = foundationalClaimDisplay(claim, nodeById);
     const edgeClassName = [
       styles.edge,
+      foundational.hedged && styles.edgeFoundational,
       claim.claim_family === "comparison" && styles.edgeComparison,
       claim.trust_tier === "tentative" && styles.edgeTentative,
     ]
@@ -69,9 +72,9 @@ export function GraphView({ projection, onCenter, onInspect }: GraphViewProps) {
       .join(" ");
     const labelText =
       claim.trust_tier === "tentative"
-        ? `${labelForRelation(claim.relation)} · 要確認`
-        : labelForRelation(claim.relation);
-    const ariaLabel = `${labelForRelation(claim.relation)}${claim.trust_tier === "tentative" ? "（要確認）" : ""}の監査詳細を開く`;
+        ? `${foundational.shortLabel} · 要確認`
+        : foundational.shortLabel;
+    const ariaLabel = `${foundational.label}${claim.trust_tier === "tentative" ? "（要確認）" : ""}の監査詳細を開く`;
     edges.push(
       <polyline
         key={`${claim.id}-line`}

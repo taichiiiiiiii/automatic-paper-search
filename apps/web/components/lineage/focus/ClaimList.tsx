@@ -9,7 +9,7 @@
  * leaving focus on a since-removed "次へ"/"前へ" button).
  */
 import { useEffect, useRef } from "react";
-import { labelForRelation } from "../../../lib/lineage/v2/layout";
+import { foundationalClaimDisplay } from "../../../lib/lineage/v2/foundational";
 import type { FocusProjection } from "../../../lib/lineage/v2/projection";
 import type { LineageV2Claim, LineageV2Node } from "../../../lib/lineage/v2/types";
 import styles from "./focus.module.css";
@@ -43,15 +43,17 @@ function ClaimCard({
   const srcTitle = nodeById.get(claim.src)?.title || claim.src;
   const dstTitle = nodeById.get(claim.dst)?.title || claim.dst;
   const heading = `${srcTitle} → ${dstTitle}`;
+  const display = foundationalClaimDisplay(claim, nodeById);
   return (
     <article className={styles.claim}>
       <h3>{heading}</h3>
       <p className={styles.claimMeta}>
-        {`${labelForRelation(claim.relation)} · ${
+        {`${display.label} · ${
           claim.claim_family === "comparison" ? "比較（継承ではありません）" : "研究の継承"
         } · ${TRUST_LABELS[claim.trust_tier] || "未確認"}`}
       </p>
-      <p>{`関係の解釈: ${claim.rationale || "説明は収録されていません。根拠を確認してください。"}`}</p>
+      <p>{`関係の解釈: ${display.rationale || "説明は収録されていません。根拠を確認してください。"}`}</p>
+      {display.note && <p className={styles.claimMeta}>{display.note}</p>}
       <button
         type="button"
         aria-label={`${heading}の根拠と監査を確認`}
