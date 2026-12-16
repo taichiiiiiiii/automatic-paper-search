@@ -26,8 +26,8 @@
 | キー | **2026-02 から実質必須**。公式ブログ「API keys are now required」。キーなしでも動くが「デモ用途のみ。本番利用には向かない」。キーは無料（アカウント作成後 openalex.org/settings/api）。`api_key=` パラメータまたは `Authorization: Bearer` で送る。 |
 | 予算 | 無料キーは **$1/日**、キーなしは **$0.10/日**（10 倍差）。リセットは 0:00 UTC。プリペイド追加は $1 単位。年額プランは Member $5k（$20/日）、Member+ $10k（$100/日、daily sync 付き）、Partner $20k〜。 |
 | 単価 | ID/DOI 単体取得は**無料**。list+filter は $0.0001（1 credit）。search と semantic search は $0.001（10 credits）。rerank は +10 credits。content（PDF）は $0.01。 |
-| その他の上限 | 100 req/s を超えると 429。`per_page` 最大 100、OR 値は最大 100、basic paging は 10,000 件まで（それ以上は cursor）。 |
-| 実測 | キーなしで `filter=doi:A\|B\|C` を実行：`x-ratelimit-limit: 1000`、`x-ratelimit-limit-usd: 0.1`、`cost 1 credit`。この時点で残り 674 credits、reset まで 42,798 秒。FA1/2/3 は `referenced_works_count = 0` を確認（既知の欠損。GitHub issue #7 の "Attention Is All You Need" と同じ症状）。 |
+| その他の上限 | 速度上限は 2026-12-15 時点で更新: 2026-06-27 以降、キーあり 30 req/s、キーなし 10 req/s（旧記載は 100 req/s。根拠: https://help.openalex.org/api/authentication/ 、実測は .daily の 2026-12-15 評価）。超えると 429。`per_page` 最大 100、OR 値は最大 100、basic paging は 10,000 件まで（それ以上は cursor）。 |
+| 実測 | キーなしで `filter=doi:A\|B\|C` を実行：`x-ratelimit-limit: 1000`、`x-ratelimit-limit-usd: 0.1`、`cost 1 credit`。この時点で残り 674 credits、reset まで 42,798 秒。FA1/2/3 は `referenced_works_count = 0` を確認（既知の欠損。GitHub issue #7 の "Attention Is All You Need" と同じ症状）。2026-12-15 時点で更新: FlashAttention の W4281758439 は W7133227460 に統合され、`referenced_works_count = 78` になった（上の 0 件は取得当時の値で、現在は古い）。 |
 | polite pool | **廃止**。Deprecations ページに「Historical: Polite Pool — before February 2026 … mailto」とある。`mailto` を付けても予算は増えない。 |
 | ライセンス | データは **CC0**。帰属表示は法的義務ではないが、表示を推奨。 |
 | bulk | 全件スナップショットは無料でダウンロードできる（CC0、S3）。ただし数百 GB 規模なので Actions には不向き。daily sync は Member+ 以上の特典。 |
@@ -118,7 +118,7 @@
 6. **S2 キーの扱い**：Secret として保管し、第三者に共有しない。約 60 日使わないと削除されるので、定期的に使うか監視する。
 
 ## 付録：実測ログ（cache44/）
-- `oa_hdr.txt` / `oa_fa.json`：OpenAlex キーなしの予算ヘッダ、FA1–3 の referenced_works = 0
+- `oa_hdr.txt` / `oa_fa.json`：OpenAlex キーなしの予算ヘッダ、FA1–3 の referenced_works = 0（取得当時。2026-12-15 に FlashAttention は 78 件へ更新）
 - `s2_batch_fa.json`：S2 batch で FA1/2/3 の refs = 111/20/61
 - `s2_batch_ctx.json`：batch での `references.contexts` は 400
 - `s2_refs_fa1.json`：`/references` で context 88/111
