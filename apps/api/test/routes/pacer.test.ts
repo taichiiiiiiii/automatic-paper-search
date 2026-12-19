@@ -80,7 +80,7 @@ function setup(envOverrides: Partial<Env> = {}, clock = { now: T0 }) {
   const restart = () => {
     pacer = new Pacer(state, envOverrides, () => clock.now);
   };
-  return { call, data, restart, clock };
+  return { call, data, restart, clock, backend };
 }
 
 const reserveBody = { resource: "arxiv", lane: "quick", runId: "run-1" };
@@ -255,6 +255,26 @@ describe("background claim race through the DO (#742 review)", () => {
     // Same millisecond: quick gets the next slot, not the claimed one.
     const quick = await grant(call("reserve", { ...bgBody, lane: "quick", runId: "q" }));
     expect(quick.notBefore).toBe(pending.notBefore + S2);
+  });
+});
+
+describe("#758: the public commit route keeps the stage 1 contract", () => {
+  it("repeat commits answer 200 (firstClaim tells them apart); `consume` is not forwarded", async () => {
+    const { call, backend } = setup();
+    const r = await grant(call("reserve", reserveBody));
+    for (const [i, body] of [
+      { reservationId: r.reservationId, consume: true },
+      { reservationId: r.reservationId },
+      { reservationId: r.reservationId, consume: true },
+    ].entries()) {
+      const c = await call("commit", body);
+      expect(c.status).toBe(200);
+      expect(await c.json()).toMatchObject({ ok: true, firstClaim: i === 0 });
+    }
+    // Only the egress (DO backend directly) consumes: its first use is still
+    // free, so the route never consumed it.
+    const egress = await backend("commit", { reservationId: r.reservationId, consume: true });
+    expect(await egress.json()).toMatchObject({ ok: true, firstClaim: true });
   });
 });
 

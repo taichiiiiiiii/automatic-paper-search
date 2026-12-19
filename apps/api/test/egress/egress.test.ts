@@ -11,6 +11,7 @@ import {
   buildEgressPolicy,
   createEgressHandler,
   createEgressHandlerFromEnv,
+  EGRESS_MAX_ERROR_BODY_BYTES,
   EGRESS_PACER_RESERVATION_HEADER,
   EGRESS_SECRET_NAMES,
   type EgressDeps,
@@ -21,6 +22,7 @@ import {
   egressSecretsFromEnv,
   pacerHookFromBackend,
   parsePacerOrigin,
+  readCappedBody,
   redactSecrets,
   STATIC_EGRESS_RULES,
 } from "../../src/egress/index.js";
@@ -438,7 +440,7 @@ describe("acceptance (5e): keys go only to their own host", () => {
   for (const c of cases) {
     it(`${new URL(c.url).hostname}: container credentials stripped, only its own key added`, async () => {
       const { call, sent, logs } = setup();
-      const url = `${c.url}${c.url.includes("?") ? "&" : "?"}api_key=${CONTAINER_FAKE_KEY}&token=${CONTAINER_FAKE_KEY}`;
+      const url = c.url;
       const { res } = await call(url, {
         method: c.method,
         headers: allKeyHeaders,
@@ -452,16 +454,14 @@ describe("acceptance (5e): keys go only to their own host", () => {
       expect(wire).not.toContain(CONTAINER_FAKE_KEY);
       expect(s.headers["cf-connecting-ip"]).toBeUndefined();
       expect(s.headers["user-agent"]).toBe("PaperPilot/0.1");
-      expect(new URL(s.url).searchParams.has("api_key")).toBe(false);
       // only this host's secret, and no other one, is on the wire
       for (const value of SECRET_VALUES) {
         const own = c.expectKey !== null && c.expectKey[1].includes(value);
         expect(wire.includes(value), `${value} on ${s.url}`).toBe(own);
       }
       if (c.expectKey) expect(s.headers[c.expectKey[0]]).toBe(c.expectKey[1]);
-      expect(logs.at(-1)?.strippedParams).toEqual(["api_key", "token"]);
       expect(logs.at(-1)?.strippedHeaders).toEqual(
-        expect.arrayContaining(["authorization", "cookie", "x-api-key"]),
+        expect.arrayContaining(["authorization", "cookie", "x-api-key", "x-goog-api-key"]),
       );
       expect(logs.at(-1)?.path).toBe(new URL(c.url).pathname);
     });
@@ -616,6 +616,301 @@ describe("method, path and body rules", () => {
     const req = new Request("https://api.openalex.org/works");
     Object.defineProperty(req, "url", { value: "::not a url::" });
     expect((await handler(req, { registeredHost: "api.openalex.org" })).status).toBe(400);
+  });
+});
+
+describe("#758 must-fix: credential-looking query parameters are refused, not dropped", () => {
+  for (const [url, param] of [
+    [`https://api.openalex.org/works?api_key=${CONTAINER_FAKE_KEY}`, "api_key"],
+    [`https://api.openalex.org/works?filter=x&ApiKey=${CONTAINER_FAKE_KEY}`, "ApiKey"],
+    [`https://api.crossref.org/works?token=${CONTAINER_FAKE_KEY}`, "token"],
+    [`https://arxiv.org/html/1?access_token=${CONTAINER_FAKE_KEY}`, "access_token"],
+    [`https://api.github.com/repos/o/r?auth=${CONTAINER_FAKE_KEY}`, "auth"],
+    [`https://api.github.com/repos/o/r?client_secret=${CONTAINER_FAKE_KEY}`, "client_secret"],
+    [`https://arxiv.org/html/1?X-Amz-Signature=${CONTAINER_FAKE_KEY}`, "X-Amz-Signature"],
+    [`https://api.crossref.org/works?refresh-token=${CONTAINER_FAKE_KEY}`, "refresh-token"],
+    // the exemption is path-exact: other S2 paths still refuse `token`
+    [`https://api.semanticscholar.org/graph/v1/paper/search?token=${CONTAINER_FAKE_KEY}`, "token"],
+    [
+      `https://api.semanticscholar.org/graph/v1/paper/search/bulk/x?token=${CONTAINER_FAKE_KEY}`,
+      "token",
+    ],
+    // and name-exact: `key` on the bulk path is still a credential
+    [`https://api.semanticscholar.org/graph/v1/paper/search/bulk?key=${CONTAINER_FAKE_KEY}`, "key"],
+  ] as const) {
+    it(`${new URL(url).pathname} ?${param}= → 400 naming only the parameter`, async () => {
+      const { call, sent, logs } = setup();
+      const { res, text } = await call(url);
+      expect(res.status).toBe(400);
+      expect(JSON.parse(text)).toEqual({
+        ok: false,
+        error: "egress_credential_param",
+        param,
+      });
+      expect(text).not.toContain(CONTAINER_FAKE_KEY);
+      expect(sent).toHaveLength(0);
+      expect(logs.at(-1)).toMatchObject({
+        outcome: "refused",
+        reason: "credential_param",
+        refusedParam: param,
+      });
+      expect(JSON.stringify(logs)).not.toContain(CONTAINER_FAKE_KEY);
+    });
+  }
+
+  it("S2 bulk search keeps its `token` page cursor (exempt, forwarded unchanged)", async () => {
+    const { call, sent } = setup();
+    const url =
+      "https://api.semanticscholar.org/graph/v1/paper/search/bulk?query=x&fields=title&token=PAGE2CURSOR";
+    const { res } = await call(url);
+    expect(res.status).toBe(200);
+    expect(new URL(sent[0]!.url).searchParams.get("token")).toBe("PAGE2CURSOR");
+    expect(sent[0]!.url).toBe(url);
+  });
+
+  it("the exempt path is the one the pipeline pages through (grep pin)", () => {
+    const src = readFileSync(
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../../pipeline/src/catalog/resolveAbstractReplacementsCli.ts",
+      ),
+      "utf-8",
+    );
+    expect(src).toContain('const S2_API = "https://api.semanticscholar.org/graph/v1";');
+    expect(src).toContain("/paper/search/bulk?");
+    expect(src).toContain('params.set("token", token)');
+    const s2 = STATIC_EGRESS_RULES.find((r) => r.host === "api.semanticscholar.org");
+    expect(s2?.queryParamExemptions).toEqual([
+      { path: "/graph/v1/paper/search/bulk", param: "token" },
+    ]);
+    for (const r of STATIC_EGRESS_RULES) {
+      if (r.host !== "api.semanticscholar.org") expect(r.queryParamExemptions).toBeUndefined();
+    }
+  });
+
+  it("ordinary pipeline parameters (mailto, cursor, fields, …) are forwarded", async () => {
+    const { call, sent } = setup();
+    for (const url of [
+      "https://api.crossref.org/works/10.1/x?mailto=a%40b.example",
+      "https://api.openalex.org/works?filter=x&cursor=*&per-page=200&select=id",
+      "https://api.semanticscholar.org/graph/v1/paper/x/citations?fields=title&offset=0&limit=100",
+      "https://export.arxiv.org/api/query?search_query=all:x&id_list=&start=0&max_results=10",
+    ]) {
+      expect((await call(url)).res.status, url).toBe(200);
+    }
+    expect(sent).toHaveLength(4);
+  });
+
+  it("an unprintable parameter name is not echoed", async () => {
+    const { call } = setup();
+    const { res, text } = await call(
+      `https://api.openalex.org/works?${encodeURIComponent("<b>")}x=1&api_key=1`,
+    );
+    expect(res.status).toBe(400);
+    expect(JSON.parse(text).param).toBe("api_key");
+    const odd = await call(`https://api.openalex.org/works?${"k".repeat(70)}_token=1`);
+    expect(odd.res.status).toBe(400);
+    expect(JSON.parse(odd.text).param).toBe("(unprintable)");
+  });
+});
+
+describe("#758: credential header deny-list (x-goog-*, x-amz-*, private-token, x-access-token)", () => {
+  it("strips them for every host and logs the names only", async () => {
+    const { call, sent, logs } = setup();
+    await call("https://api.crossref.org/works", {
+      headers: {
+        "x-goog-user-project": CONTAINER_FAKE_KEY,
+        "x-goog-api-key": CONTAINER_FAKE_KEY,
+        "x-amz-security-token": CONTAINER_FAKE_KEY,
+        "X-Amz-Date": "20261220T000000Z",
+        "private-token": CONTAINER_FAKE_KEY,
+        "x-access-token": CONTAINER_FAKE_KEY,
+        accept: "application/json",
+      },
+    });
+    expect(JSON.stringify(sent[0])).not.toContain(CONTAINER_FAKE_KEY);
+    expect(sent[0]?.headers["x-amz-date"]).toBeUndefined();
+    expect(sent[0]?.headers.accept).toBe("application/json");
+    expect(logs[0]?.strippedHeaders).toEqual([
+      "private-token",
+      "x-access-token",
+      "x-amz-date",
+      "x-amz-security-token",
+      "x-goog-api-key",
+      "x-goog-user-project",
+    ]);
+  });
+});
+
+describe("#758 must-fix: request body cap (Content-Length first, then a capped stream)", () => {
+  const LIMIT = 1024 * 1024;
+
+  function streamOf(total: number, chunk = 64 * 1024) {
+    let pulled = 0;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled >= total) {
+          controller.close();
+          return;
+        }
+        const n = Math.min(chunk, total - pulled);
+        pulled += n;
+        controller.enqueue(new Uint8Array(n).fill(120));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    return { stream, pulled: () => pulled, cancelled: () => cancelled };
+  }
+
+  it("a declared Content-Length over 1 MiB is refused before any byte is read", async () => {
+    const src = streamOf(8 * LIMIT);
+    const req = new Request("https://sparql.dblp.org/sparql", {
+      method: "POST",
+      body: src.stream,
+      headers: { "content-length": String(8 * LIMIT) },
+      duplex: "half",
+    } as RequestInit);
+    const r = await readCappedBody(req, LIMIT);
+    expect(r).toEqual({ ok: false, reason: "body_too_large", status: 413 });
+    expect(src.pulled()).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it("a stream without (or lying about) Content-Length is cut at the cap", async () => {
+    for (const declared of [undefined, "10"]) {
+      const src = streamOf(64 * LIMIT);
+      const req = new Request("https://sparql.dblp.org/sparql", {
+        method: "POST",
+        body: src.stream,
+        ...(declared ? { headers: { "content-length": declared } } : {}),
+        duplex: "half",
+      } as RequestInit);
+      const r = await readCappedBody(req, LIMIT);
+      expect(r).toEqual({ ok: false, reason: "body_too_large", status: 413 });
+      // stopped right after the cap (one chunk of slack), never 64 MiB
+      expect(src.pulled()).toBeLessThanOrEqual(LIMIT + 2 * 64 * 1024);
+      expect(src.cancelled()).toBe(true);
+    }
+  });
+
+  it("exactly 1 MiB passes; a malformed Content-Length is a 400", async () => {
+    const ok = await readCappedBody(
+      new Request("https://sparql.dblp.org/sparql", { method: "POST", body: "x".repeat(LIMIT) }),
+      LIMIT,
+    );
+    expect(ok.ok && ok.body.byteLength).toBe(LIMIT);
+    const bad = await readCappedBody(
+      new Request("https://sparql.dblp.org/sparql", {
+        method: "POST",
+        body: "x",
+        headers: { "content-length": "1e9" },
+      }),
+      LIMIT,
+    );
+    expect(bad).toEqual({ ok: false, reason: "invalid_content_length", status: 400 });
+  });
+
+  it("the handler answers 413 for an over-cap stream and sends nothing", async () => {
+    const { call, sent, logs } = setup();
+    const src = streamOf(4 * LIMIT);
+    const { res, text } = await call("https://sparql.dblp.org/sparql", {
+      method: "POST",
+      body: src.stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(res.status).toBe(413);
+    expect(text).toContain("egress_body_too_large");
+    expect(sent).toHaveLength(0);
+    expect(logs.at(-1)).toMatchObject({ reason: "body_too_large" });
+    const declared = await call("https://sparql.dblp.org/sparql", {
+      method: "POST",
+      body: "x",
+      headers: { "content-length": String(LIMIT + 1) },
+    });
+    expect(declared.res.status).toBe(413);
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("#758: error bodies of keyed requests are redacted", () => {
+  it("a 4xx/5xx text body echoing the injected key is redacted", async () => {
+    for (const status of [400, 403, 429, 500, 503]) {
+      const { call } = setup({
+        upstream: (req) =>
+          new Response(`bad request; you sent x-api-key: ${req.headers.get("x-api-key")}`, {
+            status,
+            headers: { "content-type": "text/plain", "content-length": "999" },
+          }),
+      });
+      const { res, text } = await call("https://api.semanticscholar.org/graph/v1/paper/x", {
+        headers: { "x-api-key": "injected-by-egress" },
+      });
+      expect(res.status).toBe(status);
+      expect(text).toBe("bad request; you sent x-api-key: [redacted]");
+      expect(res.headers.get("content-length")).toBeNull();
+    }
+  });
+
+  it("JSON error bodies are redacted; clean ones are passed unchanged", async () => {
+    const { call } = setup({
+      upstream: (req) =>
+        new Response(JSON.stringify({ error: "denied", echo: req.headers.get("authorization") }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        }),
+    });
+    const { text } = await call("https://api.openalex.org/works");
+    expect(JSON.parse(text)).toEqual({ error: "denied", echo: "Bearer [redacted]" });
+    const clean = setup({
+      upstream: () =>
+        new Response('{"error":"rate limited"}', {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "3" },
+        }),
+    });
+    const r = await clean.call("https://api.openalex.org/works");
+    expect(r.res.status).toBe(429);
+    expect(r.text).toBe('{"error":"rate limited"}');
+    expect(r.res.headers.get("retry-after")).toBe("3");
+  });
+
+  it("an error body over 64 KiB, or a binary one holding a key, is replaced", async () => {
+    const big = setup({
+      upstream: () =>
+        new Response("y".repeat(EGRESS_MAX_ERROR_BODY_BYTES + 1), {
+          status: 500,
+          headers: { "content-type": "text/html" },
+        }),
+    });
+    const r = await big.call("https://api.openalex.org/works");
+    expect(r.res.status).toBe(500);
+    expect(JSON.parse(r.text)).toEqual({
+      ok: false,
+      error: "egress_upstream_error_body_redacted",
+    });
+    expect(r.res.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    const bin = setup({
+      upstream: (req) =>
+        new Response(
+          new Uint8Array([0, 1, 2, ...new TextEncoder().encode(req.headers.get("authorization")!)]),
+          { status: 502, headers: { "content-type": "application/octet-stream" } },
+        ),
+    });
+    const b = await bin.call("https://api.openalex.org/works");
+    expect(b.res.status).toBe(502);
+    expect(b.text).toContain("egress_upstream_error_body_redacted");
+  });
+
+  it("success bodies and keyless error bodies are streamed untouched", async () => {
+    const { call } = setup({
+      upstream: () => new Response("plain 404 page", { status: 404 }),
+    });
+    // keyless S2 request: no key was injected, nothing to redact
+    const { res, text } = await call("https://api.semanticscholar.org/graph/v1/paper/x");
+    expect(res.status).toBe(404);
+    expect(text).toBe("plain 404 page");
   });
 });
 
@@ -797,5 +1092,115 @@ describe("global Pacer hook (S2 keyed, arXiv)", () => {
       registeredHost: "arxiv.org",
     });
     expect(noRes.status).toBe(428);
+  });
+});
+
+describe("#758 must-fix: a reservation lets exactly one request out", () => {
+  const T0 = 1_800_000_000_000;
+  function realPacer(clock: { now: number }) {
+    const data = new Map<string, unknown>();
+    const state = {
+      storage: {
+        get: async (key: string) => structuredClone(data.get(key)),
+        put: async (key: string, value: unknown) => {
+          data.set(key, structuredClone(value));
+        },
+      },
+      blockConcurrencyWhile: <T>(fn: () => Promise<T>) => fn(),
+    } as unknown as DurableObjectState;
+    const pacer = new Pacer(state, {}, () => clock.now);
+    const backend: PacerBackend = (op, body) =>
+      pacer.fetch(
+        new Request(`https://pacer.internal/${op}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    const json = async (op: "reserve" | "commit", body: unknown) => {
+      const r = await backend(op, body);
+      return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    };
+    return { backend, json };
+  }
+
+  it("the second request on one reservation gets 429 retry (already_used)", async () => {
+    for (const [resource, url, headers] of [
+      ["arxiv", "https://arxiv.org/html/1", {}],
+      [
+        "s2",
+        "https://api.semanticscholar.org/graph/v1/paper/x",
+        { "x-api-key": "injected-by-egress" },
+      ],
+    ] as const) {
+      const clock = { now: T0 };
+      const p = realPacer(clock);
+      const { call, sent, logs } = setup({ pacer: pacerHookFromBackend(p.backend) });
+      const r = await p.json("reserve", { resource, lane: "quick", runId: "run-1" });
+      const id = r.body.reservationId as string;
+      const h = { ...headers, [EGRESS_PACER_RESERVATION_HEADER]: id };
+      expect((await call(url, { headers: h })).res.status).toBe(200);
+      for (let i = 0; i < 3; i += 1) {
+        clock.now += 10;
+        const again = await call(url, { headers: h });
+        expect(again.res.status).toBe(429);
+        expect(again.res.headers.get("x-paperpilot-pacer")).toBe("retry");
+        expect(again.res.headers.get("x-paperpilot-pacer-reason")).toBe("already_used");
+      }
+      expect(sent).toHaveLength(1);
+      expect(logs.map((l) => l.pacer)).toEqual([
+        "admitted",
+        "already_used",
+        "already_used",
+        "already_used",
+      ]);
+    }
+  });
+
+  it("a background client that committed itself is still admitted once", async () => {
+    const clock = { now: T0 };
+    const p = realPacer(clock);
+    const { call, sent } = setup({ pacer: pacerHookFromBackend(p.backend) });
+    const first = await p.json("reserve", { resource: "arxiv", lane: "background", runId: "r" });
+    const id = first.body.reservationId as string;
+    // the stage 1 client's own claim (plain commit) stays idempotent
+    expect((await p.json("commit", { reservationId: id })).body).toMatchObject({
+      ok: true,
+      firstClaim: true,
+    });
+    expect((await p.json("commit", { reservationId: id })).body).toMatchObject({
+      ok: true,
+      firstClaim: false,
+    });
+    const h = { [EGRESS_PACER_RESERVATION_HEADER]: id };
+    expect((await call("https://arxiv.org/html/1", { headers: h })).res.status).toBe(200);
+    expect((await call("https://arxiv.org/html/1", { headers: h })).res.status).toBe(429);
+    // and the client's commit still answers 200 after the egress used it
+    expect((await p.json("commit", { reservationId: id })).status).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a Pacer without the single-use field fails closed (503), never admits", async () => {
+    const legacy: PacerBackend = async () => Response.json({ ok: true }, { status: 200 });
+    const { call, sent, logs } = setup({ pacer: pacerHookFromBackend(legacy) });
+    const { res } = await call("https://arxiv.org/html/1", {
+      headers: { [EGRESS_PACER_RESERVATION_HEADER]: "arxiv_00000000-0000-4000-8000-000000000000" },
+    });
+    expect(res.status).toBe(503);
+    expect(sent).toHaveLength(0);
+    expect(logs[0]).toMatchObject({ pacer: "unavailable" });
+  });
+
+  it("the hook asks the DO for a consume (single-use) claim", async () => {
+    const seen: unknown[] = [];
+    const spy: PacerBackend = async (op, body) => {
+      seen.push([op, body]);
+      return Response.json({ ok: true, firstClaim: true });
+    };
+    const hook = pacerHookFromBackend(spy);
+    expect(await hook.admit("s2", "s2_00000000-0000-4000-8000-000000000000")).toBe("admitted");
+    expect(seen).toEqual([
+      ["commit", { reservationId: "s2_00000000-0000-4000-8000-000000000000", consume: true }],
+    ]);
   });
 });

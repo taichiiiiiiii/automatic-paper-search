@@ -664,6 +664,16 @@ function readBytesOrNull(path: string): Buffer | null {
   }
 }
 
+/** The CLI's `.env` file variables (`{}` when absent or unreadable). */
+export function envFileVars(repoRoot: string = DEFAULT_REPO_ROOT): Record<string, string> {
+  try {
+    const p = envFilePath(repoRoot);
+    return existsSync(p) ? parseDotenv(readFileSync(p, "utf-8")) : {};
+  } catch {
+    return {};
+  }
+}
+
 /** #758: which credential/contact variables the effective environment
  * sets — `process.env` over the CLI's `.env` file, as `loadEnv` merges them.
  * Presence only; the capture manifest never sees a value. */
@@ -674,33 +684,23 @@ export function credentialPresence(
   return (name) => {
     const fromEnv = process.env[name];
     if (fromEnv !== undefined) return fromEnv.trim() !== "";
-    if (fileVars === null) {
-      const p = envFilePath(repoRoot);
-      try {
-        fileVars = existsSync(p) ? parseDotenv(readFileSync(p, "utf-8")) : {};
-      } catch {
-        fileVars = {};
-      }
-    }
+    if (fileVars === null) fileVars = envFileVars(repoRoot);
     return (fileVars[name] ?? "").trim() !== "";
   };
 }
 
-/** #758 hardening: the credential VALUES of the effective environment
+/** #758 hardening: the credentials of the effective environment
  * (`process.env` over `.env`) — every {@link OFFLINE_CREDENTIAL_ENVS} name
- * plus any name that looks like a credential. Held in memory only, so a
- * capture can prove none of them was written into its snapshot. */
-export function credentialValues(repoRoot: string = DEFAULT_REPO_ROOT): () => string[] {
+ * plus any name that looks like a credential — as name + value. Held in
+ * memory only, so a capture can prove none of them was written into its
+ * snapshot; a hit is reported by NAME (#763 review), never by value. */
+export function credentialValues(
+  repoRoot: string = DEFAULT_REPO_ROOT,
+): () => { name: string; value: string }[] {
   return () => {
-    let fileVars: Record<string, string> = {};
-    try {
-      const p = envFilePath(repoRoot);
-      fileVars = existsSync(p) ? parseDotenv(readFileSync(p, "utf-8")) : {};
-    } catch {
-      fileVars = {};
-    }
+    const fileVars = envFileVars(repoRoot);
     const looksSecret = /(KEY|TOKEN|SECRET|PASSWORD|EMAIL|MAILTO)/i;
-    const out = new Set<string>();
+    const out = new Map<string, { name: string; value: string }>();
     for (const src of [fileVars, process.env]) {
       for (const [name, value] of Object.entries(src)) {
         if (typeof value !== "string" || value.trim() === "") continue;
@@ -708,11 +708,11 @@ export function credentialValues(repoRoot: string = DEFAULT_REPO_ROOT): () => st
           (OFFLINE_CREDENTIAL_ENVS as readonly string[]).includes(name) ||
           looksSecret.test(name)
         ) {
-          out.add(value.trim());
+          out.set(`${name}\u0000${value.trim()}`, { name, value: value.trim() });
         }
       }
     }
-    return [...out];
+    return [...out.values()];
   };
 }
 
@@ -778,6 +778,7 @@ export async function runThemeCli(
       cacheDir: lineageCacheDir(layoutFor(DEFAULT_REPO_ROOT)),
       credentialPresent: credentialPresence(DEFAULT_REPO_ROOT),
       credentialValues: credentialValues(DEFAULT_REPO_ROOT),
+      fileEnv: () => envFileVars(DEFAULT_REPO_ROOT),
       argv,
       normalizeArgv: normalizeThemeArgv,
       gitSha: resolveGitSha(process.env, DEFAULT_REPO_ROOT),

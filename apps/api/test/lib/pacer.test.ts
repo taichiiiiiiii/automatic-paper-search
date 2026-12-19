@@ -213,6 +213,50 @@ describe("commit", () => {
     expect(commit(s, rid(a), T0 + 900).status).toBe(200);
     expect(nb(ask(s, "s2", "quick", T0 + 901))).toBe(T0 + 10 + S2);
   });
+
+  it("#758: 200 tells a first claim from a repeat (plain commit stays idempotent)", () => {
+    const s = emptyResourceState();
+    const a = ask(s, "s2", "quick", T0);
+    // #766: every 200 also carries sendWithinMs (toMatchObject).
+    expect(commit(s, rid(a), T0 + 10)).toMatchObject({
+      status: 200,
+      body: { ok: true, firstClaim: true },
+    });
+    expect(commit(s, rid(a), T0 + 20)).toMatchObject({
+      status: 200,
+      body: { ok: true, firstClaim: false },
+    });
+  });
+
+  it("#758: consume is single use and independent of the client's own commit", () => {
+    const s = emptyResourceState();
+    const a = ask(s, "s2", "quick", T0);
+    const b = ask(s, "s2", "quick", T0 + 1);
+    // client committed first; the egress consume is still the first use
+    expect(commit(s, rid(a), T0 + 10).body.firstClaim).toBe(true);
+    expect(commit(s, rid(a), T0 + 11, DEFAULT_PACER_CONFIG, { consume: true }).body).toMatchObject({
+      ok: true,
+      firstClaim: true,
+    });
+    for (const at of [T0 + 12, T0 + 500]) {
+      expect(commit(s, rid(a), at, DEFAULT_PACER_CONFIG, { consume: true })).toMatchObject({
+        status: 200,
+        body: { ok: true, firstClaim: false },
+      });
+    }
+    // a plain commit after the consume is still a 200 (client path unchanged)
+    expect(commit(s, rid(a), T0 + 600).status).toBe(200);
+    // consume without a prior commit also claims (anchor moves to it)
+    expect(
+      commit(s, rid(b), nb(b) + 30, DEFAULT_PACER_CONFIG, { consume: true }).body.firstClaim,
+    ).toBe(true);
+    expect(nb(ask(s, "s2", "quick", nb(b) + 31))).toBe(nb(b) + 30 + S2);
+    // consume follows the same refusals as commit
+    const c = ask(s, "s2", "quick", nb(b) + 40);
+    expect(commit(s, rid(c), nb(c) - 1, DEFAULT_PACER_CONFIG, { consume: true }).body.error).toBe(
+      "too_early",
+    );
+  });
 });
 
 describe("commit widens the next reserve (#742 review)", () => {
@@ -630,5 +674,35 @@ describe("#766: background runs are served first refused, first served", () => {
     for (let i = 0; i < 40; i += 1)
       ask(many, "s2", "background", T0 + 2, DEFAULT_PACER_CONFIG, `w${i}`);
     expect(many.backgroundWaiters?.length).toBe(DEFAULT_PACER_CONFIG.maxWaiters);
+  });
+});
+
+describe("#766 × #758: the egress consume and the claim", () => {
+  it("a consume claims a needsClaim slot (others stop waiting) and moves the anchor to the real send", () => {
+    const s = emptyResourceState();
+    ask(s, "s2", "background", T0, DEFAULT_PACER_CONFIG, "bg");
+    const a = ask(s, "s2", "background", T0 + 1, DEFAULT_PACER_CONFIG, "bg");
+    expect(ask(s, "s2", "background", nb(a) + 10, DEFAULT_PACER_CONFIG, "bg2").status).toBe(429);
+    const c = commit(s, rid(a), nb(a) + 100, DEFAULT_PACER_CONFIG, { consume: true });
+    expect(c.body).toMatchObject({
+      ok: true,
+      firstClaim: true,
+      sendWithinMs: S2 - PACER_MIN_GAP_MS.s2,
+    });
+    const b = ask(s, "s2", "background", nb(a) + 110, DEFAULT_PACER_CONFIG, "bg2");
+    expect(nb(b)).toBe(nb(a) + 100 + S2);
+  });
+
+  it("the first consume after the client's own commit moves the anchor later; its own consume never cuts its window", () => {
+    const s = emptyResourceState();
+    const a = ask(s, "s2", "quick", T0);
+    commit(s, rid(a), T0 + 10);
+    const c = commit(s, rid(a), T0 + 60, DEFAULT_PACER_CONFIG, { consume: true });
+    expect(s.anchor).toBe(T0 + 60);
+    expect(c.body.sendWithinMs).toBe(S2 - PACER_MIN_GAP_MS.s2);
+    expect(nb(ask(s, "s2", "quick", T0 + 61))).toBe(T0 + 60 + S2);
+    // a repeat consume does not move it again
+    commit(s, rid(a), T0 + 900, DEFAULT_PACER_CONFIG, { consume: true });
+    expect(s.anchor).toBe(T0 + 60);
   });
 });

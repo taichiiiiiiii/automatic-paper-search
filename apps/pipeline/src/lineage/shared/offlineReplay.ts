@@ -37,7 +37,18 @@
  *    ({@link isSecretParamName}), not a fixed list;
  *  - a capture scans everything it wrote (index, decompressed bodies,
  *    cache copy) for the credential VALUES of the run and, when one is
- *    found, leaves the snapshot incomplete (a replay refuses it) and exits 7.
+ *    found, leaves the snapshot incomplete (a replay refuses it) and exits 7;
+ *    the error names the variable (or query parameter), never the value;
+ *  - (#763 review) a capture whose embedding model cannot be used is also
+ *    left incomplete with exit 7 (`model_unavailable` in the manifest): its
+ *    output came from the term-rule fallback, so a replay of it could not
+ *    be compared with a normal build;
+ *  - (#763 review) the behaviour flags include `PAPERPILOT_*` set only in
+ *    the CLI's `.env` file (`fileEnv`), merged under `process.env` as
+ *    `loadEnv` does;
+ *  - anything that uploads or ships a snapshot (an Actions artifact, R2)
+ *    must refuse it unless `manifest.json` says `complete: true`
+ *    ({@link assertSnapshotComplete}; design 56 §4.1).
  *
  * With neither variable set nothing here runs: `globalThis.fetch`, the deps
  * and the exit code are exactly as before (tests pin this).
@@ -188,7 +199,15 @@ export interface OfflineSnapshotManifest {
   exit_code?: number;
   /** What was run (absent in snapshots older than the hardening). */
   run?: OfflineRunRecord;
+  /** Capture: why the embedding model could not be used (the snapshot is
+   * then incomplete). Absent = the model worked or was never asked. */
+  model_unavailable?: string;
 }
+
+/** A credential the capture scans its snapshot for: the variable (or
+ * `query parameter <name>`) and its value. A bare string is a value whose
+ * name is unknown. Only the NAME ever reaches a log line. */
+export type OfflineCredential = string | { name: string; value: string };
 
 export interface OfflineRunRecord {
   /** argv as normalised by the caller (paths dropped), or the raw argv. */
@@ -356,9 +375,13 @@ export interface StartOfflineOptions {
   env?: NodeJS.ProcessEnv;
   /** Credential presence of the effective environment (`.env` included). */
   credentialPresent?: (name: string) => boolean;
-  /** Capture: the credential VALUES of the run (`.env` included), held in
-   * memory only to prove that none was written into the snapshot. */
-  credentialValues?: () => readonly string[];
+  /** Capture: the credentials of the run (`.env` included; name + value),
+   * held in memory only to prove that none was written into the snapshot.
+   * Only the names are ever logged. */
+  credentialValues?: () => readonly OfflineCredential[];
+  /** Variables of the CLI's `.env` file: their `PAPERPILOT_*` behaviour
+   * flags are recorded too (`env` wins, as in `loadEnv`). */
+  fileEnv?: () => Readonly<Record<string, string>>;
   /** The CLI argv; `normalizeArgv` drops per-machine parts (paths). */
   argv?: readonly string[];
   normalizeArgv?: (argv: readonly string[]) => unknown;
@@ -397,6 +420,23 @@ export function startOfflineSession(opts: StartOfflineOptions): OfflineSession |
     : startReplay(sel.dir, opts, env, log);
 }
 
+/** `.env` variables overlaid by the environment (a set variable wins even
+ * when blank, as in `loadEnv`). */
+function effectiveEnv(
+  opts: StartOfflineOptions,
+  env: NodeJS.ProcessEnv,
+): Record<string, string | undefined> {
+  let file: Readonly<Record<string, string>> = {};
+  try {
+    file = opts.fileEnv?.() ?? {};
+  } catch {
+    file = {};
+  }
+  const out: Record<string, string | undefined> = { ...file };
+  for (const [k, v] of Object.entries(env)) if (v !== undefined) out[k] = v;
+  return out;
+}
+
 function runRecord(opts: StartOfflineOptions, env: NodeJS.ProcessEnv): OfflineRunRecord {
   let argv: unknown = opts.argv === undefined ? null : [...opts.argv];
   if (opts.argv !== undefined && opts.normalizeArgv) {
@@ -408,7 +448,7 @@ function runRecord(opts: StartOfflineOptions, env: NodeJS.ProcessEnv): OfflineRu
   }
   return {
     argv: argv === undefined ? null : JSON.parse(JSON.stringify(argv)),
-    flags: behaviourFlags(env),
+    flags: behaviourFlags(effectiveEnv(opts, env)),
     git_sha: opts.gitSha !== undefined ? opts.gitSha : resolveGitSha(env),
   };
 }
@@ -448,12 +488,28 @@ export function compareRunRecords(
 
 /** Files under `dir` (relative paths) whose bytes contain one of `values`;
  * `.gz` bodies are checked decompressed. */
-export function findSecretsInSnapshot(dir: string, values: readonly string[]): string[] {
-  const needles = [...new Set(values.map((v) => v.trim()).filter((v) => v.length >= 8))].map((v) =>
-    Buffer.from(v, "utf-8"),
-  );
+export function findSecretsInSnapshot(dir: string, values: readonly OfflineCredential[]): string[] {
+  return findSecretHits(dir, values).map((h) => h.file);
+}
+
+/** Like {@link findSecretsInSnapshot}, with the credential NAMES found in
+ * each file (sorted; `(unnamed)` for a bare value). */
+export function findSecretHits(
+  dir: string,
+  values: readonly OfflineCredential[],
+): { file: string; names: string[] }[] {
+  const byValue = new Map<string, Set<string>>();
+  for (const c of values) {
+    const name = typeof c === "string" ? "(unnamed)" : c.name;
+    const value = (typeof c === "string" ? c : c.value).trim();
+    if (value.length < 8) continue;
+    const names = byValue.get(value) ?? new Set<string>();
+    names.add(name);
+    byValue.set(value, names);
+  }
+  const needles = [...byValue].map(([v, names]) => ({ bytes: Buffer.from(v, "utf-8"), names }));
   if (needles.length === 0) return [];
-  const hits: string[] = [];
+  const hits: { file: string; names: string[] }[] = [];
   const walk = (p: string) => {
     for (const ent of readdirSync(p, { withFileTypes: true })) {
       const full = join(p, ent.name);
@@ -467,12 +523,23 @@ export function findSecretsInSnapshot(dir: string, values: readonly string[]): s
             // not gzip after all: scan the raw bytes
           }
         }
-        if (needles.some((n) => bytes.includes(n))) hits.push(relative(dir, full));
+        const names = new Set<string>();
+        for (const n of needles) if (bytes.includes(n.bytes)) for (const x of n.names) names.add(x);
+        if (names.size > 0) hits.push({ file: relative(dir, full), names: [...names].sort() });
       }
     }
   };
   walk(dir);
-  return hits.sort();
+  return hits.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+}
+
+/** Throws unless `dir` is a finished snapshot (`manifest.json` with the
+ * current schema and `complete: true`). Every step that uploads or ships a
+ * snapshot calls this first (design 56 §4.1): an incomplete one may hold a
+ * credential (the leak scan failed), come from a crashed capture, or from a
+ * capture whose embedding model was unusable. */
+export function assertSnapshotComplete(dir: string): OfflineSnapshotManifest {
+  return readManifest(dir);
 }
 
 /** Wraps an embedder (an object with `embed`) so that a replay notices a
@@ -541,7 +608,9 @@ function startCapture(
   /** Values of credential query parameters seen on the wire (memory only):
    * scanned for at finish() like the env credentials, so an API that echoes
    * the request URL into its answer cannot smuggle a key into bodies/. */
-  const urlSecrets = new Set<string>();
+  const urlSecrets = new Map<string, string>();
+  /** Why the embedding model could not be used (first report wins). */
+  let modelUnavailable: string | null = null;
 
   const captureFetch = async (input: string | URL | Request, init?: RequestInit) => {
     const { url, method, body } = requestParts(input, init);
@@ -559,7 +628,8 @@ function startCapture(
     }
     try {
       for (const [name, value] of new URL(url).searchParams) {
-        if (isSecretParamName(name) && value.length >= 8) urlSecrets.add(value);
+        if (isSecretParamName(name) && value.length >= 8 && !urlSecrets.has(value))
+          urlSecrets.set(value, `query parameter ${name}`);
       }
     } catch {
       // not a URL
@@ -599,6 +669,14 @@ function startCapture(
       modelCacheDir: join(opts.cacheDir, "models"),
       wallClockNow: () => new Date(fixed),
       allowRemoteModels: true,
+      // #763 review: a capture whose model is unusable is not a valid
+      // reference either (its topic gate fell back to the term rule).
+      onModelUnavailable: (reason: string) => {
+        if (modelUnavailable === null) modelUnavailable = reason.slice(0, 300);
+        log(
+          `::error::offline capture: the embedding model could not be used (${reason.slice(0, 300)}); the snapshot will be left incomplete`,
+        );
+      },
     },
     misses: () => [],
     releaseNetwork: () => {},
@@ -606,15 +684,34 @@ function startCapture(
       if (finished) return code;
       finished = true;
       if (globalThis.fetch === (captureFetch as typeof fetch)) globalThis.fetch = realFetch;
-      const leaked = findSecretsInSnapshot(dir, [
+      const leaked = findSecretHits(dir, [
         ...(opts.credentialValues?.() ?? []),
-        ...urlSecrets,
+        ...[...urlSecrets].map(([value, name]) => ({ name, value })),
       ]);
       if (leaked.length > 0) {
         // Left incomplete on purpose: a replay refuses it. Names only.
         writeManifest(dir, { ...manifest, complete: false, requests, exit_code: code });
+        const names = [...new Set(leaked.flatMap((h) => h.names))].sort();
         out(
-          `::error::offline capture: a credential value was found in ${leaked.length} snapshot file(s) (${leaked.slice(0, 5).join(", ")}); the snapshot is unusable and must not be uploaded (exit ${EXIT_OFFLINE_MISS})`,
+          `::error::offline capture: a credential value (${names.join(", ")}) was found in ${leaked.length} snapshot file(s) (${leaked
+            .slice(0, 5)
+            .map((h) => h.file)
+            .join(
+              ", ",
+            )}); the snapshot is unusable and must not be uploaded (exit ${EXIT_OFFLINE_MISS})`,
+        );
+        return EXIT_OFFLINE_MISS;
+      }
+      if (modelUnavailable !== null) {
+        writeManifest(dir, {
+          ...manifest,
+          complete: false,
+          requests,
+          exit_code: code,
+          model_unavailable: modelUnavailable,
+        });
+        out(
+          `::error::offline capture: the embedding model could not be used (${modelUnavailable}); the snapshot is incomplete and must not be uploaded (exit ${EXIT_OFFLINE_MISS})`,
         );
         return EXIT_OFFLINE_MISS;
       }
