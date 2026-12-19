@@ -2,11 +2,11 @@
 
 AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグナルで絞り込み、**系譜（家系図）として見せる**ツールです。補助出力として CSV / JSON / Slack にも配信できます。
 
-**主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。分野（テーマ）の家系図は、サイトのフォームから依頼できます。API（`apps/api`）が検査・重複確認・回数制限をしてから `theme-on-demand.yml` を起動し、テーマの家系図を作ります。自動の品質検査（artifact hash・strict schema・分類の割合など）を通ったものが「未監査（自動生成）」の印つきで、人が確認した「監査済み」のものは別に示します。検査を通らない結果は公開しません（fail closed）。強い関係（拡張・対比）は、引用文の手がかりから規則で推定した候補で、判定できた件数が少ない分野には、その旨が表示されます。未監査の系譜では、基礎文献リストだけを根拠にした「拡張」は「基礎文献として引用」という控えめな表示にして、強い関係の数には数えません（監査済みの系譜では、人が確認した関係としてそのまま示します）。
+**主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。分野（テーマ）の家系図は、サイトのフォームから依頼できます。API（`apps/api`）が検査・重複確認・回数制限をしてから `theme-on-demand.yml` を起動し、テーマの家系図を作ります。自動の品質検査（artifact hash・strict schema・分類の割合など）を通ったものが「未監査（自動生成）」の印つきで、人が確認した「監査済み」のものは別に示します。検査を通らない結果は公開しません（fail closed）。強い関係（拡張・対比）は、引用文の手がかりから規則で推定した候補で、判定できた件数が少ない分野には、その旨が表示されます。未監査の系譜では、基礎文献リストだけを根拠にした「拡張」は「基礎文献として引用（手法の発展かは未確認）」という控えめな表示にして、強い関係の数には数えません（監査済みの系譜では、人が確認した関係としてそのまま示します）。
 
 > **構成（2026-12-19 時点）:** TypeScript（pnpm workspace）。サイトは Cloudflare Pages（プロジェクト `paperpilot`、https://paperpilot.pages.dev 。2026-10-09 に切替）、テーマ受付の API は Cloudflare Workers（`paperpilot-themes`）です。生成・公開・定期実行は今も GitHub Actions です。Cloudflare に実行・定期実行・データを一本化する移行は、オーナーが 2026-12-13 に承認した計画（[`docs/design/56-cloudflare-migration-plan.md`](docs/design/56-cloudflare-migration-plan.md)）で、段階 0 の実験道具（`apps/s2-probe`、`stage0-s2-probe.yml`）だけが入っています。本番はまだ何も移っていません。今後の計画は [`docs/design/40-post-cutover-roadmap.md`](docs/design/40-post-cutover-roadmap.md)、系譜の公開方針は [`docs/design/41-lineage-publication-and-reliability.md`](docs/design/41-lineage-publication-and-reliability.md)、運用は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md) を見てください。
 
-**今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**です（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）。直近の新しい分野（Knowledge Distillation、2026-12-09、run 48398184430）の実測は依頼から公開まで **約 690 秒**（run 全体は 15.9 分）で、まだ達成できていません。GitHub のまま取れる短縮と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 16 件（監査済み 4・未監査 12。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
+**今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**です（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）。直近の新しい分野（Knowledge Distillation、2026-12-09、run 48398184430）の実測は run の開始から公開まで **約 690 秒**（run 全体は 15.9 分）で、まだ達成できていません。GitHub のまま取れる短縮と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 16 件（監査済み 4・未監査 12。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
 
 **運用の形**（GitHub Actions。workflow は 20 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
 
@@ -27,7 +27,7 @@ AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグ�
   - Stage 2: 品質シグナル（venue / citation / author / GitHub Stars / keyword / **follow**）でスコア
   - Stage 3: Embedding 類似度（TypeScript 版では未対応。有効にすると記録して続行）
   - Stage 4: **LLM による並べ替えと日本語要約**（Ollama / Gemini / Claude / Groq）。任意で、出荷済みの設定では無効（`llm.enabled: false`）
-- **家系図ビューア** — 分野（テーマ）ごとの家系図（`/themes/?theme=<slug>`）、学会ごとの家系図（`/<学会>/lineage/`）、一論文の Focus View（`/lineage/?paper=<paper_id>`）。自動検査に通った系譜（監査済み・未監査）だけを表示し、落ちたものは「監査待ち」の画面のまま出しません。Focus View と公開用の pilot index は今は空です。テーマの家系図は **LLM を使わず**に作ります（「家系図」の節）。
+- **家系図ビューア** — 分野（テーマ）ごとの家系図（`/themes/?theme=<slug>`）、学会ごとの家系図（`/<学会>/lineage/`）、一論文の Focus View（`/lineage/?paper=<paper_id>`）。自動検査に通った系譜（監査済み・未監査）だけを表示し、落ちたものは「監査待ち」の画面のまま出しません。Focus View が読む pilot index は今は空なので、Focus View で開ける論文はまだありません。テーマの家系図は **LLM を使わず**に作ります（「家系図」の節）。
 - **FollowSignal** — 決めた研究者・組織の新作を初日から上位に出します。
 - **プラグイン構造** — Source / Signal / Exporter / LLM provider は、決まったインターフェースを実装するだけで足せます。
 - **設定で動く** — `data/config/config.yaml` でキーワード・カテゴリ・重み・LLM・フォローする研究者を変えます。
