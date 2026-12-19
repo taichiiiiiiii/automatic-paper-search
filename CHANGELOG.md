@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 1: Pacer client を有効にする前の最後の修正（PR2c、#742、Refs #718）
+
+- background の `commit` の 200 が届いた後にも遅れを確かめる（「reserve を出してからの経過 − `waitMs`」≤ 猶予）。超えていたら送らず、確保した枠は「使った」ままにして（取り消さない）予約し直す（統計 `lateClaims`）。
+- 猶予を外した取り直しに上限: 429 も横取りも無いまま続けて 15 回（`PACER_GRACE_MISS_LIMIT`）外したら「Pacer が遅い」として、届かないときと同じく run の残りを今の pacer だけで続ける（ログ 1 回、token は出さない）。429・横取り・too_early・期限切れ・送れた枠で数え直す。
+- design 56 §1.5: `fetchRelated` と `fetchPaperByArxiv` は鍵なし（認証なしの共有枠、3.5 s 間隔）で鍵の合計に入らないと書き直した。鍵を使う CLI を手で動かすときは Pacer の env を渡すか、生成の workflow の外の時間に流す。
+- 軽微: `withPacerGate` の待ちの差し引きを呼び出しごとに（同じ deps で待ちが重なっても 1 回分、`now` は戻らない。`pacerGatedMs()`）、種の検索で Pacer の待ちが再試行の予算を延ばしたときにログ、列で待つ間に取り消された demand への枠の引き渡しのテスト（gate の回数 = 送った数）。env が無いときの動きは変わらない（既存の同一性テストはそのまま通る）。
+
 ### Fixed — 段階 1: Pacer client を有効にする前に直すこと（PR2b、#742、Refs #718）
 
 - 遅れを reserve の要求を出す前から測る（「経過時間 − `waitMs`」、返事の遅れも数える）。猶予は arXiv 1 s・S2 150 ms。Worker の Pacer の arXiv の間隔を 15 s → **16.5 s** に（16.5 − 1 ≥ Crawl-delay 15 s）。S2 は 1250 ms のまま（1250 − 150 ≥ 1 秒 1 回＋100 ms）。`apps/api/test/lib/pacer.test.ts` は等号の固定をやめ、「間隔 ≥ 上限＋猶予」を pipeline の定数から確かめる。

@@ -30,6 +30,18 @@
  *    the DO's anchor to the claim time, which only widens spacing. A slot
  *    granted with waitMs 0 is already due and can no longer be preempted
  *    (preemption needs notBefore > now), so it is not committed.
+ *    PR2c: the commit reply travels too, so lateness is checked again after
+ *    it (local time since the reserve request started − waitMs ≤ grace).
+ *    Past it, the claimed slot is not used — it stays counted as sent in
+ *    the DO (no cancel: a committed slot cannot be given back) — and the
+ *    client reserves again.
+ *  - grace misses are bounded (PR2c): {@link PACER_GRACE_MISS_LIMIT}
+ *    grace misses in a row, with no 429 and no preemption in between, mean
+ *    this runner cannot keep the Pacer's timing (slow round trips, a
+ *    starved event loop). That is treated like an unreachable Pacer: the
+ *    run's own pacer for the rest of the process, logged once. A 429 or a
+ *    lost claim resets the count (those are Pacer pressure, which never
+ *    switches the Pacer off), and so does a slot that was used.
  *  - quick lane: no commit (it is never preempted; saves a DO request —
  *    the Free plan's 100k requests/day is shared with /api/themes).
  *  - 429 (`queue_full`, `background_busy`, `background_blocked`,
@@ -42,8 +54,9 @@
  *    Pacer, turn `PACER_ENABLED` off (the 404 below).
  *  - only a Pacer that is not there falls back to the run's own pacer for
  *    the rest of the process (logged once): unreachable, timeout, 5xx,
- *    404 on reserve (PACER_ENABLED off), 401/403 (token), or an answer that
- *    breaks the protocol (other 4xx, malformed body).
+ *    404 on reserve (PACER_ENABLED off), 401/403 (token), an answer that
+ *    breaks the protocol (other 4xx, malformed body), or a runner too slow
+ *    for the grace (above).
  *
  * The caller's HTTP timeout starts after {@link PacerGate.acquire}
  * resolves (the wait is never inside a request's timeout).
@@ -74,6 +87,11 @@ export const PACER_ROUNDS_LOG_EVERY = 20;
 /** A progress line every this much 429 back-off of one acquire. Never a
  * reason to stop using the Pacer (the step timeout bounds the wait). */
 export const PACER_WAIT_LOG_EVERY_MS = 5 * 60_000;
+/** PR2c: this many grace misses in a row (no 429 / preemption between
+ * them, no slot used) → "pacer too slow": the run's own pacer for the rest
+ * of the process, like an unreachable Pacer. The review on #742 asked for
+ * 10–20; 15 at the S2 interval is ~19 s of slots lost before giving up. */
+export const PACER_GRACE_MISS_LIMIT = 15;
 const DEFAULT_RETRY_AFTER_MS = 1_000;
 
 export interface PacerHttpResponse {
@@ -105,8 +123,11 @@ export interface PacerClientStats {
   reserves: number;
   commits: number;
   cancels: number;
-  /** Re-reservations: overshoot past the grace. */
+  /** Re-reservations: overshoot past the grace (incl. after the commit). */
   graceRetries: number;
+  /** Of those: the slot was already claimed (commit 200) when the commit
+   * reply arrived too late (PR2c); it stays counted as sent. */
+  lateClaims: number;
   /** Re-reservations: background claim refused (preempted/too_early/expired). */
   claimRetries: number;
   /** 429 answers waited out. */
@@ -156,11 +177,14 @@ export class PacerClient implements PacerGate {
   private readonly grace: Readonly<Record<PacerResource, number>>;
   private readonly base: string;
   private disabledReason: string | null = null;
+  /** PR2c: grace misses since the last 429 / preemption / used slot. */
+  private graceMissStreak = 0;
   readonly stats: PacerClientStats = {
     reserves: 0,
     commits: 0,
     cancels: 0,
     graceRetries: 0,
+    lateClaims: 0,
     claimRetries: 0,
     backoffs: 0,
     waitMs: 0,
@@ -217,6 +241,7 @@ export class PacerClient implements PacerGate {
       this.stats.reserves += 1;
       if (got.status === 429) {
         // Pacer pressure: wait, however long (never fall back on it).
+        this.graceMissStreak = 0;
         const wait = Math.max(1, got.retryAfterMs ?? DEFAULT_RETRY_AFTER_MS);
         backoff += wait;
         this.stats.backoffs += 1;
@@ -247,20 +272,34 @@ export class PacerClient implements PacerGate {
       this.stats.waitMs += Math.max(0, elapsed);
       if (elapsed - waitMs > this.grace[resource]) {
         // Sending this late would shrink the gap to the next slot.
-        this.stats.graceRetries += 1;
         await this.cancelQuietly(id);
+        this.graceMiss(resource);
         continue;
       }
       // quick is never preempted; a slot due at once (waitMs 0) cannot be
       // preempted any more either (preemption needs notBefore > now).
-      if (this.deps.lane === "quick" || waitMs === 0) return;
+      if (this.deps.lane === "quick" || waitMs === 0) {
+        this.graceMissStreak = 0;
+        return;
+      }
       // Background: the slot is ours only if the claim succeeds.
       const claim = await this.call("commit", { reservationId: id });
       this.stats.commits += 1;
-      if (claim.status === 200) return;
+      if (claim.status === 200) {
+        // PR2c: the commit reply's travel time is lateness too.
+        if (this.clock() - requestedAt - waitMs > this.grace[resource]) {
+          // Claimed, so it stays counted as sent in the DO; not used.
+          this.stats.lateClaims += 1;
+          this.graceMiss(resource);
+          continue;
+        }
+        this.graceMissStreak = 0;
+        return;
+      }
       const error = claim.body.error;
       if (claim.status === 409 && error === "too_early") {
         this.stats.claimRetries += 1;
+        this.graceMissStreak = 0;
         await this.cancelQuietly(id);
         continue;
       }
@@ -269,9 +308,21 @@ export class PacerClient implements PacerGate {
         (claim.status === 404 && error === "unknown_or_expired")
       ) {
         this.stats.claimRetries += 1;
+        this.graceMissStreak = 0;
         continue;
       }
       throw new Fallback(`commit answered ${claim.status}`);
+    }
+  }
+
+  /** One more grace miss; too many in a row → "pacer too slow" (PR2c). */
+  private graceMiss(resource: PacerResource): void {
+    this.stats.graceRetries += 1;
+    this.graceMissStreak += 1;
+    if (this.graceMissStreak >= PACER_GRACE_MISS_LIMIT) {
+      throw new Fallback(
+        `too slow (${this.graceMissStreak} ${resource} slots in a row missed the ${this.grace[resource]} ms grace)`,
+      );
     }
   }
 
@@ -391,6 +442,13 @@ export function resetProcessPacerGateForTests(): void {
  * is not charged to a retry deadline either (a rate limiter that reads the
  * same `now` only waits longer). `gate === null` (env unset) returns `deps`
  * itself: not one byte of the request path changes.
+ *
+ * PR2c: the accounting is per call. Each send adds only its own wait; when
+ * one deps object is shared by callers whose waits overlap (the collect
+ * runner's S2 source keeps one for the run), the overlap is counted once
+ * (the union of the waits), and a wait still in progress is already off
+ * `now` — so `now` never runs backwards. {@link pacerGatedMs} reads the
+ * total (the seed search logs it when it stretched its budget).
  */
 export function withPacerGate<D extends { fetchImpl: FetchLike; now?: () => number }>(
   deps: D,
@@ -400,11 +458,29 @@ export function withPacerGate<D extends { fetchImpl: FetchLike; now?: () => numb
   if (gate === null) return deps;
   const baseNow = deps.now ?? (() => performance.now());
   let gatedMs = 0;
+  let inFlight = 0;
+  let waitStartedAt = 0;
+  const pending = (): number => (inFlight > 0 ? Math.max(0, baseNow() - waitStartedAt) : 0);
   const fetchImpl: FetchLike = async (url, init) => {
-    const t0 = baseNow();
-    await gate.acquire(resource);
-    gatedMs += Math.max(0, baseNow() - t0);
+    if (inFlight === 0) waitStartedAt = baseNow();
+    inFlight += 1;
+    try {
+      await gate.acquire(resource);
+    } finally {
+      inFlight -= 1;
+      if (inFlight === 0) gatedMs += Math.max(0, baseNow() - waitStartedAt);
+    }
     return deps.fetchImpl(url, init);
   };
-  return { ...deps, fetchImpl, now: () => baseNow() - gatedMs };
+  const gated = { ...deps, fetchImpl, now: () => baseNow() - gatedMs - pending() };
+  gatedTotals.set(gated, () => gatedMs + pending());
+  return gated;
+}
+
+const gatedTotals = new WeakMap<object, () => number>();
+
+/** ms the sends of `withPacerGate(...)`'s deps waited for the Pacer so far
+ * (overlaps counted once); 0 for deps that are not gated. */
+export function pacerGatedMs(deps: object): number {
+  return gatedTotals.get(deps)?.() ?? 0;
 }
