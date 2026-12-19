@@ -1,5 +1,5 @@
 name: pacer-measure
-run-name: "pacer-measure: ${{ inputs.theme }} / ${{ inputs.lane }} / cold=${{ inputs.cold_cache }}"
+run-name: "pacer-measure: ${{ inputs.theme }} / ${{ inputs.lane }} / cold=${{ inputs.cold_cache }} / pacer=${{ inputs.pacer || 'on' }}"
 
 # THROWAWAY (#755, #742 design 56 stage 1 PR3): measures the global Pacer's
 # acceptance criteria on real S2 / arXiv traffic WITHOUT publishing. Delete
@@ -55,6 +55,14 @@ on:
         required: false
         default: "40"
         type: string
+      pacer:
+        description: "#773: on = global Pacer (default); off = this run's own pacer only (Pacer env unset), for the same-day on/off A/B of design 56 §4.1 (4)"
+        required: false
+        default: "on"
+        type: choice
+        options:
+          - "on"
+          - "off"
 
 permissions: {}
 
@@ -202,9 +210,17 @@ jobs:
           # #766: the build's own deadline, well inside timeout-minutes, so the
           # stats line, the compare and the upload still run after it.
           BUILD_TIMEOUT_MIN: "120"
+          # #773: pacer=off unsets the Pacer env for this run only (the CLI then
+          # uses its own per-run pacer, as with the kill switch), so acceptance
+          # (4) can compare Pacer on / off on the same day without deleting the
+          # global PACER_ENABLED secret while other runs may be live.
+          PACER_MODE: ${{ inputs.pacer || 'on' }}
         run: |
           set -euo pipefail
-          if [ -z "$PAPERPILOT_PACER_URL" ] || [ -z "$PAPERPILOT_PACER_TOKEN" ]; then
+          if [ "$PACER_MODE" = "off" ]; then
+            echo "measure: pacer=off — global Pacer env unset for this run (own pacer only)"
+            unset PAPERPILOT_PACER_URL PAPERPILOT_PACER_TOKEN PAPERPILOT_PACER_LANE
+          elif [ -z "$PAPERPILOT_PACER_URL" ] || [ -z "$PAPERPILOT_PACER_TOKEN" ]; then
             echo "::error::the Pacer variable / secret is not set; this measurement needs the global Pacer"
             exit 1
           fi

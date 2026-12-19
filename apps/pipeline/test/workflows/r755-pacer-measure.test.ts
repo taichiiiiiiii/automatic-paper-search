@@ -45,6 +45,26 @@ describe("#755 pacer-measure.yml never publishes", () => {
     }
   });
 
+  it("#773: pacer=off unsets the Pacer env for that run only (default on)", () => {
+    const pacer = doc.on.workflow_dispatch.inputs.pacer;
+    expect(pacer.type).toBe("choice");
+    expect(pacer.options).toEqual(["on", "off"]);
+    expect(pacer.default).toBe("on");
+    const build = steps.find(
+      (s) => s.name === "Rebuild the theme into a temporary path (Pacer on)",
+    );
+    expect((build?.env as YamlDoc)?.PACER_MODE).toBe("${{ inputs.pacer || 'on' }}");
+    const run = String(build?.run);
+    expect(run).toContain('if [ "$PACER_MODE" = "off" ]; then');
+    expect(run).toContain(
+      "unset PAPERPILOT_PACER_URL PAPERPILOT_PACER_TOKEN PAPERPILOT_PACER_LANE",
+    );
+    // on (the default) still refuses to run without the Pacer settings
+    expect(run).toContain(
+      'elif [ -z "$PAPERPILOT_PACER_URL" ] || [ -z "$PAPERPILOT_PACER_TOKEN" ]; then',
+    );
+  });
+
   it("refuses a slug that is not published (never a new field)", () => {
     const resolve = steps.find((s) => s.name === "Resolve the published theme");
     expect(resolve?.run).toContain('test -f "$f"');
