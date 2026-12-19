@@ -61,4 +61,24 @@ describe("#755 pacer-measure.yml never publishes", () => {
     expect(run).toContain('--output "$out/lineage.json"');
     expect(run).toContain("--match-published");
   });
+
+  it("#766: the build has its own deadline inside the job's, forwards a cancel, and the stats line is always printed", () => {
+    const job = jobs[0]?.[1] as YamlDoc;
+    expect(Number(job["timeout-minutes"])).toBeGreaterThanOrEqual(150);
+    const build = steps.find(
+      (s) => s.name === "Rebuild the theme into a temporary path (Pacer on)",
+    );
+    const deadline = Number((build?.env as YamlDoc)?.BUILD_TIMEOUT_MIN);
+    expect(deadline).toBeGreaterThan(0);
+    // stats, compare and upload still fit after the build's deadline
+    expect(deadline + 15).toBeLessThanOrEqual(Number(job["timeout-minutes"]));
+    const run = String(build?.run);
+    expect(run).toContain('timeout --signal=TERM --kill-after=30s "${BUILD_TIMEOUT_MIN}m"');
+    expect(run).toContain("trap '");
+    expect(run).toContain("INT TERM");
+    expect(run).toContain('tee "$out/pacer-stderr.log"');
+    const stats = steps.find((s) => s.name === "Pacer stats line");
+    expect(stats?.if).toBe("always()");
+    expect(String(stats?.run)).toContain("^global pacer stats:");
+  });
 });
