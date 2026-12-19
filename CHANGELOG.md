@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 3 PR2: 版の形式のライブラリ・promote の `as_of` の規則・`_quality.json` の `--now`（#785、design 57 §12、Refs #782 #718）
+
+- GitHub の promote の `as_of` を design 57 §3.4 の規則 max(凍結の時刻 `PROMOTE_AS_OF`, 先端の `lineage-quality-v1.json` の `as_of`) にした。**先端の `as_of` は CAS・fast-forward でない push の再試行のたびに、その試しで取った先端から読み直す**（今まではループの前に 1 回だけ決めていた）。重なった run で後から promote した run が古い `as_of` で品質表を作り直し、先に公開された別のテーマが `timestamp_not_future` で blocked のまま公開される穴（design 57 §2.4 の 1）を塞ぐバグ修正。凍結の時刻が今＋120 s より先なら promote しない。先端の `as_of` が未来なら警告だけ、読めなければ警告して今までの規則（凍結の時刻）に戻る。`generated_at` は `as_of` に入れない（`timestamp_not_future` は厳しいまま）。
+- 重ならない run（先端の `as_of` ≤ 凍結の時刻）では `as_of` は凍結の時刻の文字列そのままで、公開のバイトは今と同じ（新旧の規則で promote した木のハッシュが一致するテスト、実データの品質表で新旧のバイト一致と監査済み 4 テーマの行の一致のテスト）。
+- `computeThemeQualityCli --now <as_of>` を足し、promote の集計（`refreshCommandsFor`）と `regen-themes.yml` の候補の集計から渡す（候補の凍結の step を集計の前に移した）。`themes/_quality.json` の `generated_at` が `as_of` になり、同じ入力から同じバイトになる（壁時計を動かしても一致するテスト）。`--now` なしは今までどおり壁時計。表示用の時刻で、公開の基準は変わらない。
+- 版の形式のライブラリ `apps/pipeline/src/release/version/`（まだどこからも使わない）: 目録 `paperpilot-release-v1` の型・正準のバイト・検証、自動修復の条件 4 の検査（R2 に目録があり、検証を通り、DO の行と一致し、`files` の object がすべてある）、配るパスの集合 P（`isDataOnlyPath` を唯一の定義として使う）、§5.2 の作り直し（候補による削除は G2 でそのテーマに帰す）、`removed`。
+- テスト: `as_of` の性質のテスト（I2）、作り直しと `removed` の性質のテスト（I8）、§2.4 の 1 の再現（2 つの run、古い規則では blocked）、再試行の再現（3 つの run、ループの前に 1 回だけ決めると blocked）、workflow のテスト（`computeThemeQualityCli` は必ず `--now`）。design 57 §15 の「blocked で公開か、promote が止まるか」は「promote は止まらず blocked で公開される」と確かめた。
+
 ### Added — 段階 3 PR1: PUB-CF の安全契約と配るパスの集合 P の契約テスト（#784、Refs #782 #718）
 
 - `docs/migration/safety-contracts.md` に段階 3 以降の節: PUB-CF-1〜6 の行（#782 のレビューの提案 S1〜S4・S6 を PUB-CF-3 の義務として書いた）、今の PUB-01〜72 の行き先の表、design 57 §6.1 の data-only 表（PUB-70）の 8 行 → G1〜G10／`pages.yml` の配備の前の表。

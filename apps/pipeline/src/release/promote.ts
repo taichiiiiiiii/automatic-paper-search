@@ -38,6 +38,13 @@ import { isDirPermitted, isFilePermitted, validateAllowlistEntry } from "@paperp
 import { walkCandidateFiles } from "./candidateWalk.js";
 import { gitDataOnlyVerdict } from "./dataOnly.js";
 import { type GitAdapter, git, gitOk } from "./git/gitAdapter.js";
+import {
+  type AsOfInputs,
+  asOfNow,
+  FutureEventTimeError,
+  resolveAsOf,
+  tipAsOfFromQualityManifest,
+} from "./version/asOf.js";
 import { writeBuildManifest } from "./webArtifact.js";
 
 export type PromotionKind = "themes" | "conference" | "test-only";
@@ -103,6 +110,7 @@ const SHARED_PATHS: Record<PromotionKind, string[]> = sharedPathsForMode(LAYOUT_
 export interface RefreshContext {
   tree: string;
   kind: PromotionKind;
+  /** design 57 §3.4: max(event time, this attempt's tip as_of). */
   asOf: string;
 }
 
@@ -186,6 +194,10 @@ export interface PromoteOptions {
    */
   dataOnlyBase?: string;
   validateDataOnly?: ValidatePromotedTreeFn;
+  /** Injectable wall clock (tests); only used for the default event time and the skew check. */
+  now?: () => Date;
+  /** Progress lines (the as_of decision of each attempt); default stderr. */
+  log?: (line: string) => void;
 }
 
 export interface PromoteResult {
@@ -200,6 +212,12 @@ export interface PromoteResult {
   validatedTree?: string;
   /** #603: the pushed tree was validated with the data-only table against this base. */
   dataOnlyBase?: string;
+  /**
+   * design 57 §3.4 (#785): the as_of the shared outputs of the LAST attempt
+   * were refreshed with = max(event time, that attempt's tip as_of).
+   */
+  asOf: string;
+  asOfInputs: AsOfInputs;
 }
 
 function defaultSleep(ms: number): Promise<void> {
@@ -295,15 +313,59 @@ function exportWebOut(tree: string, dest: string, sourceSha: string, validatedTr
   writeBuildManifest(dest, sourceSha, validatedTree);
 }
 
+/** Repo path of the quality manifest whose `as_of` is the tip's (design 57 §3.4). */
+export const QUALITY_MANIFEST_PATH = `${relLayout(LAYOUT_MODE).published}/lineage-quality-v1.json`;
+
+/**
+ * design 57 §3.4: the `as_of` of `sha`'s quality manifest, or null when the
+ * commit has none. A present but unreadable value is reported and ignored
+ * (null), which degrades to the pre-#785 rule (as_of = event time) instead of
+ * blocking every promote until develop is repaired.
+ */
+export function readTipAsOf(
+  adapter: GitAdapter,
+  cwd: string,
+  sha: string,
+  log: (line: string) => void,
+): string | null {
+  const spec = `${sha}:${QUALITY_MANIFEST_PATH}`;
+  if (!gitOk(adapter, cwd, ["cat-file", "-e", spec])) return null;
+  try {
+    return tipAsOfFromQualityManifest(git(adapter, cwd, ["show", spec]));
+  } catch (e) {
+    log(
+      `::warning::promote: ignoring the tip's unreadable ${QUALITY_MANIFEST_PATH} as_of (${(e as Error).message})`,
+    );
+    return null;
+  }
+}
+
 /** Promote `options.candidateDir` into `origin/develop` with a bounded CAS retry loop. */
 export async function promote(options: PromoteOptions): Promise<PromoteResult> {
   const { allowedParts } = validateUsage(options);
   validateKindAndBaseSha(options);
 
-  const asOf = options.promoteAsOf ?? `${new Date().toISOString().slice(0, 19)}Z`;
-  if (!AS_OF_RE.test(asOf)) {
+  const now = options.now ?? (() => new Date());
+  const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  // design 57 §3.4: the event time is the candidate freeze time
+  // (PROMOTE_AS_OF); the as_of each attempt refreshes with is
+  // max(event time, that attempt's tip as_of), re-read on every retry.
+  const eventTime = options.promoteAsOf ?? asOfNow(now());
+  if (!AS_OF_RE.test(eventTime)) {
     throw new PromotionError("PROMOTE_AS_OF must be a UTC timestamp such as 2026-08-30T00:00:00Z");
   }
+  const resolveForTip = (tipAsOf: string | null) => {
+    try {
+      return resolveAsOf({ kind: "publish", eventTime, tipAsOf, now: now() });
+    } catch (e) {
+      if (e instanceof FutureEventTimeError) {
+        throw new PromotionError(`PROMOTE_AS_OF is in the future: ${e.message}`);
+      }
+      throw e;
+    }
+  };
+  // Refuse a future freeze time before touching anything.
+  resolveForTip(null);
 
   const candidateDir = realpathSync(options.candidateDir);
   assertCandidateAllowlisted(candidateDir, allowedParts);
@@ -372,6 +434,15 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
         }
       }
 
+      // design 57 §3.4 / review suggestion 3: read THIS attempt's tip, so a
+      // run that lost a race never rebuilds with an older tip's as_of.
+      const resolution = resolveForTip(readTipAsOf(adapter, options.cwd, remoteSha, log));
+      for (const notice of resolution.notices) log(`::warning::promote: ${notice}`);
+      const asOf = resolution.asOf;
+      log(
+        `promote attempt ${attempt}: as_of=${asOf} (event_time=${eventTime}, tip_as_of=${resolution.inputs.tip_as_of ?? "none"}, tip=${remoteSha})`,
+      );
+
       attemptDir = mkdtempSync(join(base, "paperpilot-promote."));
       const tree = join(attemptDir, "tree");
       git(adapter, options.cwd, ["worktree", "add", "--detach", tree, remoteSha]);
@@ -421,7 +492,12 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
       }
 
       if (gitOk(adapter, tree, ["diff", "--cached", "--quiet"])) {
-        return { sourceSha: remoteSha, changed: false };
+        return {
+          sourceSha: remoteSha,
+          changed: false,
+          asOf: resolution.asOf,
+          asOfInputs: resolution.inputs,
+        };
       }
 
       git(adapter, tree, ["commit", "-m", options.commitMessage]);
@@ -439,6 +515,8 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
           sourceSha: promotedSha,
           changed: true,
           validatedTree,
+          asOf: resolution.asOf,
+          asOfInputs: resolution.inputs,
           ...(dataOnly && options.validateDataOnly ? { dataOnlyBase: options.dataOnlyBase } : {}),
         };
       }
