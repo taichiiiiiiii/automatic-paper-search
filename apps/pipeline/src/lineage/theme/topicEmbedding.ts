@@ -265,6 +265,17 @@ interface WorkerReply {
  * 16 s wait). The worker is unref'd while idle, so it never keeps the
  * process alive. Any worker failure rejects the pending batch; the caller
  * then runs it on the main thread instead.
+ *
+ * Memory: a worker that fails AFTER loading the model is terminated
+ * without waiting (`terminate()` is async), while the main thread loads its
+ * own copy. Until the worker's isolate and its onnxruntime session are
+ * freed, the process briefly holds the model twice (bge-small q8: the ONNX
+ * file is ~34 MB, plus each session's runtime buffers). This is accepted:
+ * it happens at most once per embedder
+ * and only on a failure path. `resourceLimits` is not set on purpose — it
+ * caps only the worker's V8 heap, not onnxruntime's native allocations
+ * (where the model lives), and a too-small heap would itself make the
+ * worker fail and trigger the doubling.
  */
 function workerBatchRunner(cfg: {
   specifier: string;
@@ -375,11 +386,17 @@ export function createTransformersEmbedder(
       try {
         return await viaWorker.run(texts);
       } catch (exc) {
-        viaWorker.close();
+        // #776 follow-up: two embed() calls in flight share `viaWorker`; a
+        // worker failure rejects both, and the second catch must not call
+        // close() on the null the first one left (TypeError). Take it once.
+        const v = viaWorker;
         viaWorker = null;
-        options.logger?.warn?.(
-          `topic gate: embedding worker failed, running the model on the main thread (${String(exc).slice(0, 200)})`,
-        );
+        if (v !== null) {
+          v.close();
+          options.logger?.warn?.(
+            `topic gate: embedding worker failed, running the model on the main thread (${String(exc).slice(0, 200)})`,
+          );
+        }
       }
     }
     return onMainThread(texts);
