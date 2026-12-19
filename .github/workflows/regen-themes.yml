@@ -74,6 +74,7 @@ jobs:
       succeeded: ${{ steps.regen.outputs.succeeded }}
       degraded: ${{ steps.regen.outputs.degraded }}
       refused: ${{ steps.regen.outputs.refused }}
+      theme_dirs: ${{ steps.package.outputs.theme_dirs }}
     steps:
       - name: Checkout develop
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -388,6 +389,7 @@ jobs:
             --now "$CANDIDATE_AS_OF"
 
       - name: Package exact themes candidate
+        id: package
         # H4 of the P5 tier-A review: `actions/upload-artifact` roots a
         # multi-path artifact at the paths' least common ancestor
         # (`data/`), which strips the `published/`/`state/` prefix
@@ -395,12 +397,35 @@ jobs:
         # CLI first (as theme-on-demand.yml / collect-weekly.yml already
         # do) so the uploaded tree keeps its real repo-root-relative
         # layout.
+        # design 57 D-57-13 (#788): package (and promote, below) only the
+        # theme directories this run changed (regenerated themes and themes
+        # that just got their side files), never all of data/published/themes.
+        # With the whole directory, promote's compare-and-swap failed whenever
+        # theme-on-demand or theme-feeds changed ANY theme (or the manifest)
+        # during the up-to-120-min generation. The aggregates (manifest,
+        # _quality.json, lineage-quality-v1.json) are rebuilt by promote from
+        # the develop tip, as for theme-on-demand.
         env:
           PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED: "1"
         run: |
           set -euo pipefail
+          dirs=()
+          while IFS= read -r dir; do
+            [ -n "$dir" ] || continue
+            [[ "$dir" =~ ^data/published/themes/[a-z0-9][a-z0-9-]{0,79}$ ]] || {
+              echo "::error::regenerated theme directory has an unexpected name: ${dir:0:120}"
+              exit 1
+            }
+            dirs+=("$dir")
+          done < <(
+            { git diff --name-only HEAD -- data/published/themes
+              git ls-files --others --exclude-standard -- data/published/themes
+            } | awk -F/ 'NF >= 5 { print $1 "/" $2 "/" $3 "/" $4 }' | LC_ALL=C sort -u
+          )
+          echo "theme_dirs=${dirs[*]-}" >> "$GITHUB_OUTPUT"
+          echo "changed theme directories (${#dirs[@]}): ${dirs[*]:-none}"
           pnpm exec tsx apps/pipeline/src/release/cli.ts package "$RUNNER_TEMP/candidate" \
-            data/published/themes data/state/lineage-cache/classifications.json \
+            ${dirs[@]+"${dirs[@]}"} data/state/lineage-cache/classifications.json \
             data/state/lineage-cache/regen-pending.json \
             data/state/lineage-cache/s2_references.json \
             data/state/lineage-cache/arxiv_html_contexts.json \
@@ -464,12 +489,22 @@ jobs:
         env:
           PROMOTE_AS_OF: ${{ needs.generate.outputs.as_of }}
           PROMOTE_BASE_SHA: ${{ needs.generate.outputs.base_sha }}
+          # D-57-13 (#788): the same directories the candidate packaged.
+          THEME_DIRS: ${{ needs.generate.outputs.theme_dirs }}
         run: |
           set -euo pipefail
           msg="data(themes): manual bulk regeneration"
+          dirs=()
+          read -r -a dirs <<< "$THEME_DIRS" || true
+          for dir in ${dirs[@]+"${dirs[@]}"}; do
+            [[ "$dir" =~ ^data/published/themes/[a-z0-9][a-z0-9-]{0,79}$ ]] || {
+              echo "::error::theme_dirs holds an unexpected path: ${dir:0:120}"
+              exit 1
+            }
+          done
           pnpm exec tsx apps/pipeline/src/release/cli.ts promote themes \
             "$RUNNER_TEMP/candidate" "$msg" \
-            data/published/themes data/state/lineage-cache/classifications.json \
+            ${dirs[@]+"${dirs[@]}"} data/state/lineage-cache/classifications.json \
             data/state/lineage-cache/regen-pending.json \
             data/state/lineage-cache/s2_references.json \
             data/state/lineage-cache/arxiv_html_contexts.json \
