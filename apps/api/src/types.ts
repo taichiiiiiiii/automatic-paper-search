@@ -23,4 +23,14 @@ export interface Env {
   // Env type because tests supply a quota backend directly via deps and
   // never touch this field.
   QUOTA?: DurableObjectNamespace;
+  // Stage 1 global Pacer (design 56 §1.5, #742). The routes answer 404
+  // unless PACER_ENABLED is exactly "1" (default: unset = off).
+  PACER?: DurableObjectNamespace;
+  PACER_ENABLED?: string;
+  // Bearer secret (`wrangler secret put PACER_TOKEN`, owner only). Unset =
+  // the routes fail closed with 503 even when enabled.
+  PACER_TOKEN?: string;
+  // S2 background share while quick is active: 1 of every N slots (default
+  // 4, 0 = blocked). Read by the Pacer DO.
+  PACER_S2_BACKGROUND_SHARE?: string;
 }

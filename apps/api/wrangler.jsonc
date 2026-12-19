@@ -50,6 +50,12 @@
       {
         "name": "QUOTA",
         "class_name": "QuotaCounter"
+      },
+      // #742 stage 1 global Pacer (design 56 §1.5). Its routes stay 404
+      // until the PACER_ENABLED var is "1" (not set here).
+      {
+        "name": "PACER",
+        "class_name": "Pacer"
       }
     ]
   },
@@ -57,6 +63,17 @@
     {
       "tag": "v1",
       "new_sqlite_classes": ["QuotaCounter"]
+    },
+    // Append-only: v1 is already applied to the deployed Worker, so a new
+    // class gets a NEW tag. Never edit or remove v1 (that would delete or
+    // rename QuotaCounter's stored quota state). After v2 is deployed,
+    // `wrangler rollback` cannot go to a version from before it (Cloudflare
+    // refuses rollbacks across a DO class change); to turn the Pacer off,
+    // unset PACER_ENABLED instead of reverting the class
+    // (docs/migration/p5-runbook.md, ↩ Worker).
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["Pacer"]
     }
   ],
   // R1-6 (design 50 P1-1/P1-4): ONE Cron Trigger -> src/index.ts
