@@ -1,0 +1,111 @@
+/**
+ * Contract: `data/config/.env.example` lists every `PAPERPILOT_*` name the
+ * workflows pass to the pipeline. CLAUDE.md「仕様変更時のルール」ties adding
+ * an environment variable to three places (`.env.example`,
+ * `collect/config/env.ts`, CLAUDE.md「環境変数」), and #366 / #748 each
+ * found a batch that had skipped the template. This turns the next omission
+ * into a red check instead of a later audit.
+ *
+ * Scope is deliberately the RAW text of every workflow file: `env:` values,
+ * `run:` scripts and comments alike (a name a comment tells the reader to
+ * set is a name the reader may set). A name is covered when `.env.example`
+ * defines it (`NAME=` or a commented-out `# NAME=`) or it is listed in
+ * {@link ALLOWED_ABSENT} with a reason.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { getRepoRoot } from "@paperpilot/core";
+import { layoutFor } from "@paperpilot/core/layout";
+import { describe, expect, it } from "vitest";
+import { listWorkflowFiles, readWorkflowRawText, workflowsDir } from "./helpers.js";
+
+/** Every `PAPERPILOT_*` token in a workflow file (value, script or comment). */
+const NAME_IN_WORKFLOW = /\bPAPERPILOT_[A-Z0-9_]+\b/g;
+/** A definition line in `.env.example`, live or commented out. */
+const NAME_DEFINED = /^#?\s*(PAPERPILOT_[A-Z0-9_]+)\s*=/gm;
+
+/**
+ * Names the workflows set but a local `.env` never carries: each is a value
+ * of one release step, computed by the workflow and read only by
+ * `release/cli.ts` in that step. A new entry needs a reason of this kind
+ * (a per-step value, not a setting a user would keep).
+ */
+const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
+  // `release/cli.ts package` (snapshot mode, PUB-20): `1` copies the included
+  // paths verbatim even when unchanged. The promote step of each generator
+  // workflow sets it so a byte-identical rerun still packages a candidate.
+  PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED:
+    "release/cli.ts package: per-step flag (0|1) set by the promote step",
+  // `release/cli.ts promote` (#601): the directory promote exports the web
+  // build it validated to, so theme-on-demand's release can reuse it.
+  PAPERPILOT_PROMOTE_WEB_OUT: "release/cli.ts promote: per-step output directory (#601)",
+  // `release/cli.ts promote` (#603): the last known-good release's SHA, read
+  // from the `cloudflare-pages-production` ledger of the same run; changes
+  // against it run the data-only table.
+  PAPERPILOT_PROMOTE_DATA_ONLY_BASE: "release/cli.ts promote: per-step known-good SHA (#603)",
+};
+
+function envExamplePath(): string {
+  return join(layoutFor(getRepoRoot()).config, ".env.example");
+}
+
+/** `name -> workflow files mentioning it` (each file once), sorted by name then file. */
+function namesInWorkflows(): Map<string, string[]> {
+  const byName = new Map<string, Set<string>>();
+  for (const file of listWorkflowFiles()) {
+    const text = readWorkflowRawText(file);
+    for (const name of text.match(NAME_IN_WORKFLOW) ?? []) {
+      const files = byName.get(name) ?? new Set<string>();
+      files.add(file);
+      byName.set(name, files);
+    }
+  }
+  return new Map(
+    [...byName.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, files]) => [name, [...files].sort()]),
+  );
+}
+
+function namesDefinedInEnvExample(): Set<string> {
+  const text = readFileSync(envExamplePath(), "utf-8");
+  const names = new Set<string>();
+  for (const match of text.matchAll(NAME_DEFINED)) names.add(match[1] as string);
+  return names;
+}
+
+describe(".env.example lists every PAPERPILOT_* the workflows pass", () => {
+  const used = namesInWorkflows();
+  const defined = namesDefinedInEnvExample();
+
+  it("reads both sides (a moved file or a changed format must not pass vacuously)", () => {
+    expect(listWorkflowFiles()).toContain("theme-on-demand.yml");
+    expect(used.get("PAPERPILOT_S2_API_KEY")).toContain("theme-on-demand.yml");
+    expect(defined.has("PAPERPILOT_S2_API_KEY")).toBe(true);
+  });
+
+  it("no workflow name is missing from .env.example and the allow-list", () => {
+    const missing = [...used]
+      .filter(([name]) => !defined.has(name) && !(name in ALLOWED_ABSENT))
+      .map(([name, files]) => `${name}  <-  ${files.join(", ")}`);
+    expect(
+      missing,
+      "add each name to data/config/.env.example, or to ALLOWED_ABSENT with a reason",
+    ).toEqual([]);
+  });
+
+  it("every allow-listed name is still set by a workflow (no stale exceptions)", () => {
+    const stale = Object.keys(ALLOWED_ABSENT)
+      .filter((name) => !used.has(name))
+      .sort();
+    expect(stale, "remove the unused exceptions").toEqual([]);
+  });
+
+  it("PAPERPILOT_CONTACT_EMAIL is a defined entry (it is only mentioned in a comment otherwise)", () => {
+    expect(defined.has("PAPERPILOT_CONTACT_EMAIL")).toBe(true);
+  });
+
+  it("the workflow directory this contract reads is the live one", () => {
+    expect(workflowsDir()).toBe(join(getRepoRoot(), ".github", "workflows"));
+  });
+});
