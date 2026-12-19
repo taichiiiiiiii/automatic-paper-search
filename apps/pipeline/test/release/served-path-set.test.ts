@@ -143,6 +143,14 @@ describe("P: one definition, used everywhere", () => {
     expect(restatesP(" *   data/published/themes/<slug>/feed.xml   (Atom 1.0)")).toBe(false);
   });
 
+  /**
+   * Copies GitHub needs as literals (a workflow cannot import the module),
+   * each pinned to `isServedRepoPath` over every tracked file by its own
+   * test: tests.yml's push `paths-ignore` (design 57 D-57-6, #788) in
+   * test/workflows/d57-stage3-pr3a.test.ts.
+   */
+  const PINNED_COPIES: readonly string[] = [".github/workflows/tests.yml"];
+
   it("no source file outside the definition restates P", () => {
     const roots = [
       "packages/core/src",
@@ -175,7 +183,7 @@ describe("P: one definition, used everywhere", () => {
     expect(files.length).toBeGreaterThan(100);
     expect(files).toContain(DEFINITION);
     const offenders = files
-      .filter((f) => f !== DEFINITION)
+      .filter((f) => f !== DEFINITION && !PINNED_COPIES.includes(f))
       .filter((f) => restatesP(readFileSync(join(ROOT, f), "utf-8")));
     expect(offenders).toEqual([]);
   });
