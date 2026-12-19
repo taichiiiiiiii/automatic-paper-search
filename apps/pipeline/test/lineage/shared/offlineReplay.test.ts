@@ -19,10 +19,12 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  assertSnapshotComplete,
   behaviourFlags,
   compareRunRecords,
   EXIT_OFFLINE_MISS,
   failClosedEmbedder,
+  findSecretHits,
   findSecretsInSnapshot,
   isSecretParamName,
   OFFLINE_ALLOW_MISMATCH_ENV,
@@ -588,7 +590,7 @@ describe("#758 hardening", () => {
     const cap = startOfflineSession({
       cacheDir,
       env: captureEnv(snap),
-      credentialValues: () => [SECRET, "short"],
+      credentialValues: () => [{ name: "PAPERPILOT_OPENALEX_API_KEY", value: SECRET }, "short"],
       log: (l) => logs.push(l),
     });
     await fetch("https://api.openalex.org/works/W1");
@@ -596,7 +598,7 @@ describe("#758 hardening", () => {
     const m = JSON.parse(readFileSync(join(snap, "manifest.json"), "utf8"));
     expect(m.complete).toBe(false);
     expect(logs.join("\n")).toMatch(
-      /credential value was found in 1 snapshot file\(s\) \(http\/bodies\/[0-9a-f]+\.gz\)/,
+      /credential value \(PAPERPILOT_OPENALEX_API_KEY\) was found in 1 snapshot file\(s\) \(http\/bodies\/[0-9a-f]+\.gz\)/,
     );
     expect(logs.join("\n")).not.toContain(SECRET);
     expect(() =>
@@ -624,5 +626,101 @@ describe("#758 hardening", () => {
     });
     expect(cap2?.finish(0, silent)).toBe(EXIT_OFFLINE_MISS);
     expect(findSecretsInSnapshot(snap2, [SECRET])).toEqual(["cache/github_stars.json"]);
+  });
+
+  it("#763: the leak error names the variable (or query parameter), never the value", async () => {
+    const snap = join(tmp, "snap-names");
+    globalThis.fetch = (async (input: unknown) =>
+      new Response(JSON.stringify({ self: String(input), k: SECRET }))) as unknown as typeof fetch;
+    const logs: string[] = [];
+    const cap = startOfflineSession({
+      cacheDir,
+      env: captureEnv(snap),
+      credentialValues: () => [{ name: "PAPERPILOT_S2_API_KEY", value: SECRET }],
+      log: (l) => logs.push(l),
+    });
+    await fetch(`https://api.openalex.org/works?api_key=other-value-0123456789`);
+    expect(cap?.finish(0, (l) => logs.push(l))).toBe(EXIT_OFFLINE_MISS);
+    const text = logs.join("\n");
+    expect(text).toMatch(/credential value \(PAPERPILOT_S2_API_KEY, query parameter api_key\)/);
+    expect(text).not.toContain(SECRET);
+    expect(text).not.toContain("other-value-0123456789");
+    const hits = findSecretHits(snap, [{ name: "PAPERPILOT_S2_API_KEY", value: SECRET }, SECRET]);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.names).toEqual(["(unnamed)", "PAPERPILOT_S2_API_KEY"]);
+  });
+
+  it("#763: a capture whose embedding model is unusable fails closed (exit 7, incomplete)", () => {
+    const snap = join(tmp, "snap-model");
+    const logs: string[] = [];
+    const cap = capture(snap);
+    expect(cap?.deps.onModelUnavailable).toBeTypeOf("function");
+    cap?.deps.onModelUnavailable?.("Could not locate file: model_quantized.onnx");
+    expect(cap?.finish(0, (l) => logs.push(l))).toBe(EXIT_OFFLINE_MISS);
+    const m = JSON.parse(readFileSync(join(snap, "manifest.json"), "utf8"));
+    expect(m.complete).toBe(false);
+    expect(m.model_unavailable).toMatch(/model_quantized\.onnx/);
+    expect(logs.join("\n")).toMatch(/embedding model could not be used/);
+    expect(() => assertSnapshotComplete(snap)).toThrow(/incomplete/);
+    // a capture whose model worked stays complete
+    const ok = join(tmp, "snap-model-ok");
+    const cap2 = capture(ok);
+    expect(cap2?.finish(0, silent)).toBe(0);
+    expect(assertSnapshotComplete(ok).complete).toBe(true);
+    expect(JSON.parse(readFileSync(join(ok, "manifest.json"), "utf8")).model_unavailable).toBe(
+      undefined,
+    );
+  });
+
+  it("#763: PAPERPILOT_* flags set only in .env are recorded (env wins), and compared", () => {
+    const snap = join(tmp, "snap-dotenv");
+    globalThis.fetch = fakeNetwork().fetch;
+    const fileEnv = () => ({
+      PAPERPILOT_S2_READAHEAD: "off",
+      PAPERPILOT_LINEAGE_LLM: "on",
+      PAPERPILOT_S2_API_KEY: SECRET,
+    });
+    const cap = startOfflineSession({
+      cacheDir,
+      env: captureEnv(snap, { PAPERPILOT_LINEAGE_LLM: "off" }),
+      fileEnv,
+      argv: ["--theme", "Flash"],
+      gitSha: "a".repeat(40),
+      log: silent,
+    });
+    cap?.finish(0, silent);
+    const m = JSON.parse(readFileSync(join(snap, "manifest.json"), "utf8"));
+    expect(m.run.flags).toEqual({ PAPERPILOT_LINEAGE_LLM: "off", PAPERPILOT_S2_READAHEAD: "off" });
+    expect(JSON.stringify(m)).not.toContain(SECRET);
+    // a replay without that .env flag is refused
+    expect(() =>
+      startOfflineSession({
+        cacheDir,
+        env: { [OFFLINE_REPLAY_ENV]: snap, PAPERPILOT_LINEAGE_LLM: "off" },
+        argv: ["--theme", "Flash"],
+        gitSha: "a".repeat(40),
+        log: silent,
+      }),
+    ).toThrow(/flag PAPERPILOT_S2_READAHEAD differs/);
+    const rep = startOfflineSession({
+      cacheDir,
+      env: { [OFFLINE_REPLAY_ENV]: snap, PAPERPILOT_LINEAGE_LLM: "off" },
+      fileEnv,
+      argv: ["--theme", "Flash"],
+      gitSha: "a".repeat(40),
+      log: silent,
+    });
+    expect(rep?.mode).toBe("replay");
+    rep?.finish(0, silent);
+    rep?.releaseNetwork();
+  });
+
+  it("#763: assertSnapshotComplete refuses a missing or unfinished snapshot", () => {
+    expect(() => assertSnapshotComplete(join(tmp, "nope"))).toThrow(/not found/);
+    const snap = join(tmp, "snap-unfinished");
+    const cap = capture(snap);
+    expect(() => assertSnapshotComplete(snap)).toThrow(/incomplete/);
+    cap?.finish(0, silent);
+    expect(assertSnapshotComplete(snap).complete).toBe(true);
   });
 });

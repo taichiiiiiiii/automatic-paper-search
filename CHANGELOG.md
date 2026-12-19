@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 2: PR4 で本番につなぐ前の egress の手直しと #763 の推奨（#758、Refs #718）
+
+- 予約は 1 回だけ使える: Pacer の `commit` の 200 に `firstClaim` を足し、`consume: true`（egress だけが DO に直接送る）は予約ごとに初回だけ `firstClaim: true`。egress のフックは初回だけ送り、2 回目以降は 429 `already_used` で予約し直させる。`firstClaim` の無い古い Pacer には 503 で送らない。今の pipeline の client の `commit` は今までどおり冪等（2 回目も 200）で、公開の `/api/pacer/commit` は `consume` を渡さない。本番の Pacer への反映は次の Worker の deploy で（マージでは変わらない）。
+- 本文の上限: `Content-Length` を先に見て 1 MiB 超は読まずに 413（数字でなければ 400）、本文はストリームを 1 MiB の上限つきで読み、超えた時点で止める。
+- 鍵らしいクエリ（`api_key`・`token`・`client_secret`・`X-Amz-Signature` など）は黙って消さず 400 `egress_credential_param`（名前だけを返す）。S2 の `/graph/v1/paper/search/bulk` の `token`（ページ送り）だけは例外として通す。
+- 鍵を付けた要求の 4xx/5xx の本文を 64 KiB まで読んで secret を伏せる（超えるもの・secret を含むバイナリは固定の JSON に）。捨てるヘッダーに `x-goog-*`・`x-amz-*`・`private-token`・`x-access-token`。
+- オフライン再生（#763 の推奨）: capture でも埋め込みモデルが使えなければ snapshot を未完了にして exit 7（manifest に `model_unavailable`）。`.env` だけの `PAPERPILOT_*` もフラグに記録。snapshot に鍵の値が見つかったエラーに env の名前を出す。snapshot を上げる処理は `assertSnapshotComplete`（`complete: true`）を必ず通す（design 56 §4.1）。
+- テスト: 予約の使い回し（本物の Pacer DO で 2 回目以降 429、client の commit と両立、古い Pacer は 503、公開の端点が `consume` を渡さない）、本文の上限（宣言の超過は読む前に、ストリームは上限＋1 チャンクで止まる）、クエリの拒否と S2 の例外（パスと名前の完全一致）、エラー本文の伏せ字、新しいヘッダー、再生の 4 項目。
+
 ### Added — 段階 2: Container の outbound intercept の handler（PR3、#758、Refs #718）
 
 - `apps/api/src/egress/`: Container の外への通信を通す handler の純粋な関数（Worker への配線は PR4）。許可リスト（S2・OpenAlex・arxiv.org・export.arxiv.org・Crossref・DBLP SPARQL・HF Papers API・Groq・GitHub・Pacer の origin、ホストごとの method とパス）、`http:`・許可リスト外・`Host` の偽装（登録したホスト `registeredHost` との照合）・鍵を付けた要求の別ホストへの 3xx（`redirect: "manual"`）を拒む。

@@ -5,15 +5,17 @@
  * path moves to the session's cache dir and the clock is fixed.
  */
 
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { classificationsCache, layoutFor, lineageCacheDir } from "@paperpilot/core/layout";
 import { describe, expect, it } from "vitest";
 import {
   credentialPresence,
   credentialValues,
   defaultDeps,
+  envFilePath,
+  envFileVars,
   normalizeThemeArgv,
 } from "../../../src/lineage/theme/cli.js";
 
@@ -105,12 +107,29 @@ describe("theme CLI offline wiring (#758)", () => {
     process.env[name] = " value-from-env-123 ";
     process.env.PAPERPILOT_TEST_OFFLINE_FLAG = "not-a-credential";
     try {
-      const values = credentialValues(root)();
+      const creds = credentialValues(root)();
+      const values = creds.map((c) => c.value);
       expect(values).toContain("value-from-env-123");
       expect(values).not.toContain("not-a-credential");
+      // #763 review: the name travels with the value (errors name it)
+      expect(creds).toContainEqual({ name, value: "value-from-env-123" });
     } finally {
       delete process.env[name];
       delete process.env.PAPERPILOT_TEST_OFFLINE_FLAG;
     }
+  });
+
+  it("#763: envFileVars reads the CLI's .env (for the manifest's behaviour flags)", () => {
+    const root = mkdtempSync(join(tmpdir(), "cli-offline-"));
+    expect(envFileVars(root)).toEqual({});
+    const p = envFilePath(root);
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, "PAPERPILOT_S2_READAHEAD=off\nPAPERPILOT_TEST_OFFLINE_API_KEY=abc\n");
+    expect(envFileVars(root)).toMatchObject({ PAPERPILOT_S2_READAHEAD: "off" });
+    // credentials from .env carry their name too
+    expect(credentialValues(root)()).toContainEqual({
+      name: "PAPERPILOT_TEST_OFFLINE_API_KEY",
+      value: "abc",
+    });
   });
 });
