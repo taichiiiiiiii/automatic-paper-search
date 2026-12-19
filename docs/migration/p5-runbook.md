@@ -599,7 +599,7 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 
 1. ☐ すぐに `accepting=false` にする（60 秒以上待つ）。✔ `/api/health` が `accepting:false` を返す。
 2. 原則は「apps/api を直して前に進める」。修正を develop に入れれば、Workers Builds が apps/api を出し直す。
-3. 急ぐときは apps/api の以前の版に戻す。戻せるのは Durable Object の migration（v1）の後に出した版だけ（Cloudflare の制約）。
+3. 急ぐときは apps/api の以前の版に戻す。戻せるのは Durable Object の最後の migration の後に出した版だけ（Cloudflare の制約: 間に DO のクラスの追加・削除があると rollback できない）。#742 で migration v2（Pacer DO）を足したので、その版より前には `wrangler rollback` で戻れない。Pacer を外すときも revert で `Pacer` のクラスと v2 を消さず、`PACER_ENABLED` を外すだけにする（クラスを消すには migration v3 の `deleted_classes` が要る）。
 
    ```
    pnpm --filter @paperpilot/api exec wrangler rollback <version-id>

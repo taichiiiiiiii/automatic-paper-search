@@ -12,10 +12,12 @@
 // exactly as worker/themes-post.test.mjs did against worker/themes-post.js.
 
 import { Hono } from "hono";
+import type { PacerBackend } from "./durable/pacer-object.js";
 import type { InflightBackend } from "./lib/inflight.js";
 import { themePreflight } from "./lib/preflight.js";
 import type { QuotaBackend } from "./lib/quota.js";
 import { createHealthHandler } from "./routes/health.js";
+import { createPacerHandler } from "./routes/pacer.js";
 import { createThemeStatusHandler, createThemesPostHandler } from "./routes/themes.js";
 import type { Env } from "./types.js";
 
@@ -23,6 +25,7 @@ export interface AppDeps {
   fetch: typeof fetch;
   quota: (env: Env) => QuotaBackend;
   inflight?: (env: Env) => InflightBackend;
+  pacer?: (env: Env) => PacerBackend;
   now?: () => number;
   randomUUID?: () => string;
   log?: (message: string) => void;
@@ -39,17 +42,21 @@ export function createApp(deps: AppDeps) {
     log: deps.log,
   });
   const handleHealth = createHealthHandler();
+  const handlePacer = createPacerHandler({ pacer: deps.pacer });
 
   app.post("/api/themes", (c) => handlePost(c.req.raw, c.env));
   app.get("/api/themes/status", (c) => handleStatus(c.req.raw, c.env));
   app.get("/api/health", (c) => handleHealth(c.req.raw, c.env));
+  // #742: stage 1 global Pacer; 404 unless PACER_ENABLED == "1".
+  app.post("/api/pacer/:op", (c) => handlePacer(c.req.raw, c.env, c.req.param("op")));
   // API-21/entrypoint.js: Paper Slide namespace near-misses must never
   // inherit the generic theme CORS preflight (there is no adapter wired in
   // this phase at all, so every /api/paper-slides* path is a plain 404,
   // including OPTIONS — ported from worker/entrypoint.test.mjs's "Paper
   // Slide namespace near-misses never inherit generic theme CORS").
   app.options("/api/*", (c) => {
-    if (c.req.path.startsWith("/api/paper-slides")) {
+    // The Pacer is server-to-server only: no CORS preflight either (#742).
+    if (c.req.path.startsWith("/api/paper-slides") || c.req.path.startsWith("/api/pacer")) {
       return new Response("Not Found", { status: 404 });
     }
     return themePreflight(c.req.raw, c.env.CONFIG_KV);

@@ -63,11 +63,25 @@ describe("apps/api/wrangler.jsonc (production, p5-plan.md §2 A6)", () => {
     expect(kvId(production, "CONFIG_KV")).toBe(PRODUCTION_KV_ID);
   });
 
-  it("has the QUOTA Durable Object binding with the v1 new_sqlite_classes migration", () => {
+  it("has the QUOTA and PACER Durable Object bindings with append-only sqlite migrations", () => {
     const bindings = (production.durable_objects as { bindings: Array<Record<string, string>> })
       .bindings;
-    expect(bindings).toEqual([{ name: "QUOTA", class_name: "QuotaCounter" }]);
-    expect(production.migrations).toEqual([{ tag: "v1", new_sqlite_classes: ["QuotaCounter"] }]);
+    expect(bindings).toEqual([
+      { name: "QUOTA", class_name: "QuotaCounter" },
+      { name: "PACER", class_name: "Pacer" },
+    ]);
+    // v1 is already applied to the deployed Worker and must never change;
+    // #742 adds the Pacer class as v2 (new_sqlite_classes = Free plan OK).
+    expect(production.migrations).toEqual([
+      { tag: "v1", new_sqlite_classes: ["QuotaCounter"] },
+      { tag: "v2", new_sqlite_classes: ["Pacer"] },
+    ]);
+  });
+
+  it("leaves the Pacer disabled: no PACER_ENABLED / PACER_TOKEN in vars (#742)", () => {
+    const vars = production.vars as Record<string, string>;
+    expect(vars.PACER_ENABLED).toBeUndefined();
+    expect(vars.PACER_TOKEN).toBeUndefined();
   });
 
   it("has no D1 binding", () => {
