@@ -12,6 +12,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 - Dependabot のセキュリティ更新（run 50076431666）は `security_update_not_possible`（`latest-resolvable-version: 7.3.7`、`lowest-non-vulnerable-version: 7.3.8`）で失敗し続けていた。原因は #481 の override が 7.3.7 ちょうどに固定していたことで、vite は直接依存ではないので Dependabot には上げられる箇所が無い。手動で直した。
 - 固定をやめて範囲（`>=7.3.8 <8`）にする案は試したが採用しなかった: pnpm 10.34.6 は範囲の override では lockfile の既存の解決（7.3.7）をそのまま残し、`pnpm update vite -r` でも動かず（unmet peer の警告だけ出る）、alert が閉じない。
 
+### Fixed — 段階 0 の道具の ENOBUFS（#740）
+
+- `stage0-probe.mjs` の `listRuns` が run の全フィールドを受け取り、gh の出力が 1 MiB を超えて止まっていた。jq で id・path・status だけに絞り、spawn の上限も 16 MiB にした（送信前の確認で止まったので外部への送信は 0）。
+
 ### Fixed — S2 展開キャッシュに有効期限 30 日（#533）
 
 - `s2expand_*`・`s2seedrefs_*`・`s2descsearch_*` の取得キャッシュに `saved_at`（epoch ms）を足し、30 日を過ぎた分は取り直す。版 `s2-expansion-cache-v1` は変えず、他のキャッシュのバイトも変わらない（`saved_at` は S2 展開の書き手だけが付ける）。
