@@ -162,6 +162,13 @@ jobs:
             if [ "$rc" -eq 0 ]; then
               updated=$((updated + 1))
               echo "| $conf | generated | updated |" >> "$GITHUB_STEP_SUMMARY"
+            elif [ "$rc" -eq 8 ]; then
+              # #769: the global Pacer is misconfigured; every later
+              # conference would fail the same way. Fail the job: nothing
+              # of this run is packaged or promoted (published kept).
+              echo "| $conf | exit 8 (global Pacer misconfigured) | stopped |" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::stopped at $conf: the global Pacer is misconfigured (exit 8, see the ::error:: line above); nothing of this run is published"
+              exit 8
             else
               retained=$((retained + 1))
               echo "::warning::edition lineage exited $rc for $conf; previous artifact retained"

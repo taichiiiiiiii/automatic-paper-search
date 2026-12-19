@@ -258,6 +258,11 @@ jobs:
           # or the secret is unset (or the Worker's PACER_ENABLED is off).
           # quick lane: a new field's first build or a published theme's
           # re-request (the auto-expand pass of the same run included).
+          # #769: a misconfigured Pacer (401/403, an outdated client, no
+          # answer for 10 min) ends the CLI with exit 8 within minutes: this
+          # step fails (set -e), promote/release are skipped (nothing is
+          # published) and the run concludes `failure`, which the Worker's
+          # run-status shows the visitor as a failed request.
           PAPERPILOT_PACER_URL: ${{ vars.PAPERPILOT_PACER_URL }}
           PAPERPILOT_PACER_TOKEN: ${{ secrets.PAPERPILOT_PACER_TOKEN }}
           PAPERPILOT_PACER_LANE: quick

@@ -92,6 +92,8 @@ jobs:
           attempted=0
           succeeded=0
           refused=0
+          # #769: exit 8 = the global Pacer is misconfigured; stop and fail.
+          pacer_fatal=0
           {
             echo "### Conference lineage regeneration (LLM-free)"
             echo "| Conference | Exit | Result |"
@@ -116,15 +118,22 @@ jobs:
               4) result="incomplete fetch; published kept" ;;
               5) result="evidence-classified rate under the gate; published kept" ;;
               6) refused=$((refused + 1)); result="publish guard refused (would hide/shrink); published kept" ;;
+              8) pacer_fatal=1; result="global Pacer misconfigured; stopped, nothing published" ;;
               *) result="failed; published kept" ;;
             esac
             echo "| $conf | $rc | $result |" >> "$GITHUB_STEP_SUMMARY"
+            # #769: every later conference would fail the same way.
+            [ "$pacer_fatal" -eq 0 ] || break
           done
           {
             echo "attempted=$attempted"
             echo "succeeded=$succeeded"
             echo "refused=$refused"
           } >> "$GITHUB_OUTPUT"
+          if [ "$pacer_fatal" -eq 1 ]; then
+            echo "::error::stopped: the global Pacer is misconfigured (exit 8, see the ::error:: line above); nothing of this run is published"
+            exit 8
+          fi
 
       - name: Freeze candidate metadata
         id: candidate
