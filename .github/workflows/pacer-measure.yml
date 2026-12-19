@@ -1,0 +1,255 @@
+name: pacer-measure
+run-name: "pacer-measure: ${{ inputs.theme }} / ${{ inputs.lane }} / cold=${{ inputs.cold_cache }}"
+
+# THROWAWAY (#755, #742 design 56 stage 1 PR3): measures the global Pacer's
+# acceptance criteria on real S2 / arXiv traffic WITHOUT publishing. Delete
+# after stage 1 is measured. It must live on the default branch only because
+# workflow_dispatch requires that; dispatched by hand, never on a schedule.
+#
+# - Rebuilds ONE already published theme (a slug under data/published/themes;
+#   anything else is refused, so no new field is ever created) with the
+#   parameters of regen-themes.yml, into $RUNNER_TEMP (--output), never into
+#   data/published. No promote job, no cache save, no commit, no release.
+# - The published lineage.json is copied to the output path first, so
+#   --match-published, the publish guard and the arXiv priority list read the
+#   same file a regen would. --allow-reaudit only lets the guard write the
+#   rebuilt audited theme to that temporary path (nothing is published).
+# - The global Pacer is always on here (the measurement is about it), on the
+#   lane picked by the `lane` input. Every send goes through it, so this run
+#   never adds S2 key traffic outside the global spacing.
+# - cold_cache=true deletes the upstream fetch caches first, so the build
+#   really sends (a warm regen sends almost nothing: run 48715437847 sent 4 S2
+#   requests and 0 arXiv pages for a theme).
+# - The last step compares the rebuilt lineage with the published bytes (also
+#   with meta.generated_at ignored) for acceptance criterion (4).
+
+on:
+  workflow_dispatch:
+    inputs:
+      theme:
+        description: "Published theme slug to rebuild (e.g. flash-attention); never a new field"
+        required: true
+        type: string
+      lane:
+        description: "Pacer lane: quick (a re-request) or background (rebuild / regen)"
+        required: true
+        default: background
+        type: choice
+        options:
+          - background
+          - quick
+      cold_cache:
+        description: "Delete the upstream fetch caches first (real S2 / arXiv sends)"
+        required: false
+        default: false
+        type: boolean
+      arxiv_max_fetches:
+        description: "arXiv HTML pages per theme (1-40; 10 = a new field's quick budget)"
+        required: false
+        default: "40"
+        type: string
+
+permissions: {}
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Validate inputs
+        id: inputs
+        env:
+          THEME_INPUT: ${{ inputs.theme }}
+          MAX_FETCHES: ${{ inputs.arxiv_max_fetches }}
+        run: |
+          set -euo pipefail
+          [[ "$THEME_INPUT" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || {
+            echo "::error::theme must be a published slug ([a-z0-9-], max 64)"
+            exit 1
+          }
+          [[ "$MAX_FETCHES" =~ ^[0-9]{1,2}$ ]] && [ "$MAX_FETCHES" -ge 1 ] && [ "$MAX_FETCHES" -le 40 ] || {
+            echo "::error::arxiv_max_fetches must be 1-40"
+            exit 1
+          }
+
+      - name: Checkout develop
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: develop
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Resolve the published theme
+        id: theme
+        env:
+          SLUG: ${{ inputs.theme }}
+          THEME_RE: '^[A-Za-z0-9][A-Za-z0-9 _-]{1,79}$'
+        run: |
+          set -euo pipefail
+          f="data/published/themes/$SLUG/lineage.json"
+          test -f "$f" || {
+            echo "::error::$SLUG is not a published theme; this workflow never builds a new field"
+            exit 1
+          }
+          name="$(jq -r '.meta.theme // empty' "$f")"
+          [[ "$name" =~ $THEME_RE ]] || {
+            echo "::error::published meta.theme of $SLUG is not a valid theme name"
+            exit 1
+          }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "published=$f" >> "$GITHUB_OUTPUT"
+
+      # Same model / vector caches as regen-themes.yml (R2-11), restore only:
+      # without the model the topic gate falls back to terms and the build
+      # would differ from a regen for a reason unrelated to the Pacer.
+      - name: Restore topic-embedding model
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/state/lineage-cache/models
+          key: topic-embedding-model-Xenova-bge-small-en-v1.5-ea104dacec62c0de699686887e3f920caeb4f3e3
+
+      - name: Restore topic-embedding vectors
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/state/lineage-cache/embeddings
+          key: topic-embedding-vectors-ea104dacec62-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            topic-embedding-vectors-ea104dacec62-
+
+      - name: Save git-tracked cache files aside
+        if: inputs.cold_cache != true
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tracked-cache"
+          git ls-files -z -- \
+            'data/state/lineage-cache/s2_references.json' \
+            'data/state/lineage-cache/s2_citation_counts.json' \
+            'data/state/lineage-cache/s2seedrefs_*.json' \
+            'data/state/lineage-cache/s2expand_*.json' \
+            'data/state/lineage-cache/arxiv_html_contexts.json' \
+            'data/state/lineage-cache/crossref_references.json' \
+            'data/state/lineage-cache/dblp_venues.json' \
+            'data/state/lineage-cache/github_stars.json' \
+            | xargs -0 -r cp --parents -t "$RUNNER_TEMP/tracked-cache"
+
+      # Warm runs only: the same restore as regen-themes.yml (#519), restore
+      # only (this workflow never saves a cache).
+      - name: Restore upstream fetch cache
+        if: inputs.cold_cache != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            data/state/lineage-cache/s2_references.json
+            data/state/lineage-cache/s2_citation_counts.json
+            data/state/lineage-cache/s2seedrefs_*.json
+            data/state/lineage-cache/s2expand_*.json
+            data/state/lineage-cache/arxiv_html_contexts.json
+            data/state/lineage-cache/crossref_references.json
+            data/state/lineage-cache/dblp_venues.json
+            data/state/lineage-cache/github_stars.json
+          key: upstream-fetch-cache-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            upstream-fetch-cache-v1-
+
+      - name: Put git-tracked cache files back
+        if: inputs.cold_cache != true
+        run: |
+          set -euo pipefail
+          cp -a "$RUNNER_TEMP/tracked-cache/." .
+
+      - name: Empty the upstream fetch caches (cold run)
+        if: inputs.cold_cache == true
+        run: |
+          set -euo pipefail
+          cd data/state/lineage-cache
+          rm -f s2_references.json s2_citation_counts.json s2seedrefs_*.json s2expand_*.json \
+            arxiv_html_contexts.json crossref_references.json dblp_venues.json github_stars.json
+
+      - name: Rebuild the theme into a temporary path (Pacer on)
+        id: build
+        env:
+          PAPERPILOT_LINEAGE_LLM: ${{ vars.PAPERPILOT_LINEAGE_LLM || 'off' }}
+          PAPERPILOT_GROQ_RPM: ${{ vars.PAPERPILOT_GROQ_RPM }}
+          PAPERPILOT_GROQ_API_KEY: ${{ secrets.PAPERPILOT_GROQ_API_KEY }}
+          PAPERPILOT_GEMINI_API_KEY: ${{ secrets.PAPERPILOT_GEMINI_API_KEY }}
+          PAPERPILOT_S2_API_KEY: ${{ secrets.PAPERPILOT_S2_API_KEY }}
+          # #742 / #755: the global Pacer, lane from the input.
+          PAPERPILOT_PACER_URL: ${{ vars.PAPERPILOT_PACER_URL }}
+          PAPERPILOT_PACER_TOKEN: ${{ secrets.PAPERPILOT_PACER_TOKEN }}
+          PAPERPILOT_PACER_LANE: ${{ inputs.lane }}
+          PAPERPILOT_OPENALEX_API_KEY: ${{ secrets.PAPERPILOT_OPENALEX_API_KEY }}
+          PAPERPILOT_ARXIV_HTML: ${{ vars.PAPERPILOT_ARXIV_HTML || 'off' }}
+          PAPERPILOT_ARXIV_HTML_MAX_FETCHES: ${{ inputs.arxiv_max_fetches }}
+          PAPERPILOT_CROSSREF_REFERENCES: ${{ vars.PAPERPILOT_CROSSREF_REFERENCES || 'off' }}
+          PAPERPILOT_DBLP_VENUES: ${{ vars.PAPERPILOT_DBLP_VENUES || 'off' }}
+          PAPERPILOT_S2_DESCENDANT_SEARCH: ${{ vars.PAPERPILOT_S2_DESCENDANT_SEARCH || 'off' }}
+          PAPERPILOT_OPENALEX_EMAIL: ${{ secrets.OPENALEX_EMAIL }}
+          THEME_NAME: ${{ steps.theme.outputs.name }}
+          PUBLISHED: ${{ steps.theme.outputs.published }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PAPERPILOT_PACER_URL" ] || [ -z "$PAPERPILOT_PACER_TOKEN" ]; then
+            echo "::error::the Pacer variable / secret is not set; this measurement needs the global Pacer"
+            exit 1
+          fi
+          out="$RUNNER_TEMP/measure"
+          mkdir -p "$out"
+          cp "$PUBLISHED" "$out/lineage.json"
+          echo "measure: build start $(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)"
+          rc=0
+          pnpm exec tsx apps/pipeline/src/lineage/theme/cli.ts \
+            --theme "$THEME_NAME" \
+            --depth 1 --seeds 5 --width 8 --since-year 2018 \
+            --llm-strict ambiguous \
+            --primary-source openalex \
+            --match-published \
+            --allow-reaudit \
+            --output "$out/lineage.json" \
+            --result-json "$out/result.json" || rc=$?
+          echo "measure: build end $(date -u +%Y-%m-%dT%H:%M:%S.%3NZ) exit=$rc"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+
+      - name: Compare with the published lineage
+        env:
+          PUBLISHED: ${{ steps.theme.outputs.published }}
+          BUILD_RC: ${{ steps.build.outputs.rc }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const [pubPath, candPath, rc] = process.argv.slice(1);
+            const pub = fs.readFileSync(pubPath);
+            const cand = fs.readFileSync(candPath);
+            const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+            const p = JSON.parse(pub.toString("utf8"));
+            const c = JSON.parse(cand.toString("utf8"));
+            const strip = (d) => { const x = structuredClone(d); if (x.meta) delete x.meta.generated_at; return JSON.stringify(x); };
+            const nodeIds = (d) => new Set((d.nodes || []).map((n) => String(n.id)));
+            const edgeKeys = (d) => new Set((d.edges || []).map((e) => `${e.src}>${e.dst}:${e.relation ?? ""}`));
+            const diff = (a, b) => [...a].filter((x) => !b.has(x)).length;
+            const pn = nodeIds(p), cn = nodeIds(c), pe = edgeKeys(p), ce = edgeKeys(c);
+            const changedMeta = Object.keys({ ...(p.meta || {}), ...(c.meta || {}) })
+              .filter((k) => k !== "generated_at" && JSON.stringify((p.meta || {})[k]) !== JSON.stringify((c.meta || {})[k]));
+            console.log(
+              `measure compare: build_exit=${rc} rebuilt=${(c.meta || {}).generated_at !== (p.meta || {}).generated_at} ` +
+              `identical=${sha(pub) === sha(cand)} identical_except_generated_at=${strip(p) === strip(c)} ` +
+              `nodes=${pn.size}->${cn.size} (+${diff(cn, pn)} -${diff(pn, cn)}) ` +
+              `edges=${pe.size}->${ce.size} (+${diff(ce, pe)} -${diff(pe, ce)}) ` +
+              `meta_keys_changed=${changedMeta.join(",") || "none"} ` +
+              `sha256_published=${sha(pub)} sha256_rebuilt=${sha(cand)}`
+            );
+          ' "$PUBLISHED" "$RUNNER_TEMP/measure/lineage.json" "${BUILD_RC:-?}"
+
+      - name: Upload the rebuilt lineage (not published)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pacer-measure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/measure
+          if-no-files-found: ignore
+          retention-days: 7
