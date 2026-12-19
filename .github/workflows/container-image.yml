@@ -13,9 +13,12 @@ on:
       - ".dockerignore"
       - ".github/workflows/container-image.yml"
       - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
       - "package.json"
       - "apps/pipeline/package.json"
-      - "packages/core/package.json"
+      - "packages/core/**"
+      - "apps/pipeline/src/lineage/theme/cli.ts"
       - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
   workflow_dispatch:
@@ -70,9 +73,9 @@ jobs:
             exit 1
           fi
           found="$(docker run --rm --network none --entrypoint sh "$IMAGE" -c \
-            "find /app -path '*/node_modules' -prune -o \\( -name '.env' -o -name '.env.*' \\) -print")"
+            "find /app -path '*/node_modules' -prune -o \\( -name '.env' -o -name '.env.*' -o -name '.dev.vars*' -o -name '.npmrc' -o -name '*.pem' -o -name '*.key' -o -name '*.p12' \\) -print")"
           if [ -n "$found" ]; then
-            echo "::error::.env files in the image:"
+            echo "::error::credential files in the image:"
             echo "$found"
             exit 1
           fi
