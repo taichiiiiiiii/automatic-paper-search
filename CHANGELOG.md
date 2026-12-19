@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 1: pipeline の全体 Pacer client（PR2、#742、Refs #718）
+
+- `apps/pipeline/src/lineage/shared/pacerClient.ts`: S2 の pacer（`S2CitationSource`、#555）と arXiv の pacer（`ArxivPacer`、#605）が、run の中の間隔を守った後で Worker の Pacer に予約を取る。待ちは `waitMs`（DO の時計）で、手元の待ちが猶予（S2 250 ms・arXiv 2 s）を超えたら取り消して取り直す。background は予定時刻に `commit` で枠を確保し、200 のときだけ送る（409 preempted / too_early、404 なら取り直す）。quick は commit しない。429 は `retryAfterMs` / `Retry-After` だけ待つ。届かない・5xx・404（フラグ off）・401 のときはそのプロセスの残りを今の pacer だけで続ける（ログ 1 回）。HTTP のタイムアウトは待ちの後に始まる。
+- 動くのは `PAPERPILOT_PACER_URL`（variable）と `PAPERPILOT_PACER_TOKEN`（secret）の両方があるときだけ。**未設定の今は 1 件も余分に送らず、動きは変わらない**（テストで固定）。レーンは `PAPERPILOT_PACER_LANE`（theme-on-demand の初回の生成だけ `quick`、ほかは background）、runId は `GITHUB_RUN_ID-GITHUB_RUN_ATTEMPT`。
+- workflow: `theme-on-demand`（2 つの生成の step）・`regen-themes`・`conference-lineage-regen`・`collect-weekly`（会議の家系図の step）にだけ 3 つの値を渡す。variable・secret は未設定。
+- Worker（PR1 のレビューの指摘）: 取り消しの墓標を資源ごとに 256 件まで、`lib/pacer.ts` の commit の説明を「background の確保」に。テスト: commit が次の予約を広げる、content-type 415、横取りと確保の競合。design 56 §1.5・§4.1 に約束と有効にする手順を書いた。
+
 ### Added — 段階 1: 全体 Pacer の Durable Object（PR1 #745、#742、Refs #718）
 
 - `apps/api`（本番 Worker `paperpilot-themes`）に SQLite-backed の Durable Object `Pacer`（migration v2）と `POST /api/pacer/{reserve,cancel,commit}` を追加。予約制（接続を保持しない）で、`reserve` は `{reservationId, notBefore, waitMs, expiresAt}` を返すだけ。間隔は arXiv 15 s・S2 1250 ms（pipeline の定数と同じ値をテストで固定）。優先レーン（quick / background）、background の予約は資源ごとに 1 件まで、quick による未使用の background の予約の横取り、quick の間は arXiv の background を止め S2 は 4 回に 1 回まで（`PACER_S2_BACKGROUND_SHARE`、0 = 止める）、使われない予約は予定時刻＋5 s で期限切れ（送ったとみなし、間隔は縮まない）。
