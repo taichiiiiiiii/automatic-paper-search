@@ -149,7 +149,9 @@ export function refreshCommandsFor(kind: PromotionKind, tree: string, asOf: stri
         "--themes-dir",
         themesDir,
       ]),
-      pnpmExecTsx("apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts"),
+      // design 57 §3.4 (B1, #785): generated_at = as_of, so the same inputs
+      // always give the same _quality.json bytes.
+      pnpmExecTsx("apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts", ["--now", asOf]),
       pnpmExecTsx("apps/pipeline/src/lineage/quality/buildLineageQualityCli.ts", ["--as-of", asOf]),
     ];
   }

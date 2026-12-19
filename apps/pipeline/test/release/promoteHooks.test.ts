@@ -54,7 +54,15 @@ it("themes refresh table matches §3's ordered list", () => {
       "--themes-dir",
       join(layoutFor(TREE).published, "themes"),
     ],
-    ["pnpm", "exec", "tsx", "apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts"],
+    // design 57 §3.4 (B1, #785): _quality.json generated_at = as_of.
+    [
+      "pnpm",
+      "exec",
+      "tsx",
+      "apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts",
+      "--now",
+      AS_OF,
+    ],
     [
       "pnpm",
       "exec",
@@ -283,7 +291,12 @@ beforeEach(() => {
   mkdirSync(join(publishedDir, "themes"), { recursive: true });
   writeFileSync(join(publishedDir, "themes", "themes-manifest.json"), "{}\n");
   writeFileSync(join(publishedDir, "themes", "_quality.json"), "{}\n");
-  writeFileSync(join(publishedDir, "lineage-quality-v1.json"), "{}\n");
+  // #785: promote reads the tip's as_of (design 57 §3.4); a past one keeps
+  // as_of = the promote time, exactly as before.
+  writeFileSync(
+    join(publishedDir, "lineage-quality-v1.json"),
+    '{"as_of": "2026-01-01T00:00:00Z"}\n',
+  );
   if (LAYOUT_MODE === "legacy") {
     mkdirSync(join(publishedDir, "assets"), { recursive: true });
     writeFileSync(join(publishedDir, "assets", "versions.json"), "{}\n");

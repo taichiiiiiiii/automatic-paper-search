@@ -366,13 +366,9 @@ jobs:
           done
           exit 0
 
-      - name: Refresh candidate projections
-        run: |
-          set -euo pipefail
-          pnpm exec tsx apps/pipeline/src/lineage/theme/generateThemesManifestCli.ts \
-            --themes-dir data/published/themes
-          pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts
-
+      # design 57 §3.4 (#785): freeze first, so the candidate's _quality.json
+      # is pinned to the same as_of promote gets (generated_at = as_of). The
+      # freeze still follows every generation step.
       - name: Freeze candidate metadata
         id: candidate
         run: |
@@ -380,6 +376,16 @@ jobs:
           echo "as_of=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "candidate_name=themes-candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
+      - name: Refresh candidate projections
+        env:
+          CANDIDATE_AS_OF: ${{ steps.candidate.outputs.as_of }}
+        run: |
+          set -euo pipefail
+          pnpm exec tsx apps/pipeline/src/lineage/theme/generateThemesManifestCli.ts \
+            --themes-dir data/published/themes
+          pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts \
+            --now "$CANDIDATE_AS_OF"
 
       - name: Package exact themes candidate
         # H4 of the P5 tier-A review: `actions/upload-artifact` roots a
