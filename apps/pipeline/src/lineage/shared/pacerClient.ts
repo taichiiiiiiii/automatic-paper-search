@@ -11,8 +11,8 @@
  * set: then {@link processPacerGate} returns `null` and no caller makes a
  * single extra request (the audited themes' bytes cannot depend on it).
  *
- * Protocol (the review on #742 is binding; #766 fixed the livelock the
- * first measurement found):
+ * Protocol (the reviews on #742 and #768 are binding; #766 fixed the
+ * livelock the first measurement found):
  *  - reserve `{resource, lane, runId[, span]}`; wait `waitMs` — measured by
  *    the DO's clock — on the local clock. Never wait until the absolute
  *    `notBefore` (the two clocks differ).
@@ -23,11 +23,12 @@
  *    sending now would shrink the real gap to the next slot below the
  *    limit; cancel (best effort) and reserve again. The allowance is
  *    min(graceMs, intervalMs − min gap) (+ (span − 1) × intervalMs for a
- *    wide slot), so interval − allowance ≥ the min gap (S2 1100 ms = 1 req/s
- *    + 100 ms, arXiv 15.5 s = Crawl-delay + 500 ms) even against a Pacer
- *    with other intervals (pinned by apps/api/test/lib/pacer.test.ts).
+ *    wide S2 slot), so interval − allowance ≥ the min gap (S2 1300 ms =
+ *    1 req/s + 300 ms, arXiv 15.5 s = Crawl-delay + 500 ms) even against a
+ *    Pacer with other intervals (pinned by apps/api/test/lib/pacer.test.ts).
  *    #766: S2 grace 300 ms (the reserve round trip from GitHub runners is
- *    p50 140 / max 296 ms), DO S2 interval 1400 ms.
+ *    p50 140 / max 296 ms); #768: DO S2 interval 1600 ms (min gap widened
+ *    for a cold TLS connection, see apps/api/src/lib/pacer.ts).
  *  - background lane: claim the slot with `commit` at notBefore and send
  *    only on 200. 409 `preempted` (a quick reservation took the slot) or
  *    `too_early`, or 404 (expired), → reserve again. A slot granted with
@@ -37,53 +38,59 @@
  *    answers `sendWithinMs` (how long after the claim a send still leaves
  *    the min gap to the next slot), so a committed slot's lateness is
  *    measured from BEFORE THE COMMIT request: (local time since the commit
- *    request started) ≤ sendWithinMs. The reserve round trip no longer
- *    counts twice (it made every background S2 slot ~280 ms late against a
- *    150 ms grace). Past it, the claimed slot is not used — it stays
- *    counted as sent in the DO — and the client reserves again. An older
- *    Pacer without `sendWithinMs`: the grace from before the reserve.
- *  - grace misses never switch the Pacer off while it answers (#766): that
- *    is exactly when other runs are using it, and no own interval keeps
- *    this run's sends ≥ the limit away from theirs. Instead,
- *    {@link PACER_GRACE_MISS_LIMIT} misses in a row (only a used slot
- *    resets the count; 429s and lost claims neither count nor reset it —
- *    #766: another run's `background_busy` reset it and two background
- *    runs livelocked) ask for wide slots (`span` 2, then 4): such a slot
- *    keeps the next span − 1 slots empty, so this run may be up to
- *    (span − 1) × interval later and the spacing still holds.
+ *    request started) ≤ sendWithinMs. Past it, the claimed slot is not used
+ *    — it stays counted as sent in the DO — and the client reserves again.
+ *    An older Pacer without `sendWithinMs`: the grace from before the
+ *    reserve.
+ *  - grace misses never switch the Pacer off while it answers (#766).
+ *    {@link PACER_GRACE_MISS_LIMIT} S2 misses in a row (only a used S2
+ *    slot resets the count; 429s and lost claims neither count nor reset
+ *    it) ask for wide S2 slots (`span` 2, then 4): such a slot keeps the
+ *    next span − 1 slots empty, so this run may be up to (span − 1) ×
+ *    interval later and the spacing still holds. #768 review: span and
+ *    miss count are PER RESOURCE, and arXiv is never widened (the DO
+ *    clamps it to 1 as well): a widened arXiv slot would keep a quick arXiv
+ *    wait waiting up to 4 intervals.
  *  - {@link PACER_MAX_ROUNDS_PER_ACQUIRE} unused slots in one acquire
- *    (#766): warn once and re-reserve at most every
- *    {@link PACER_THROTTLE_MS} (bounds this run's Worker requests; the
- *    Free plan's 100k/day is shared with /api/themes).
+ *    (#766): warn once and re-reserve at most every {@link PACER_THROTTLE_MS},
+ *    doubling up to {@link PACER_THROTTLE_MAX_MS} (#768; bounds this run's
+ *    Worker requests — the Free plan's 100k/day is shared with /api/themes).
  *  - quick lane: no commit (it is never preempted; saves a DO request).
- *  - 429 (`queue_full`, `background_busy`, `background_blocked`,
- *    `background_share`): wait `retryAfterMs` (or Retry-After) and retry,
- *    for as long as it takes — Pacer pressure never switches the Pacer
- *    off (that would let this run send next to the others). The wait is
- *    bounded by the workflow step's `timeout-minutes`; a progress line is
- *    logged every {@link PACER_WAIT_LOG_EVERY_MS} of back-off and every
- *    {@link PACER_ROUNDS_LOG_EVERY} re-reservations. To stop a stuck
- *    Pacer, turn `PACER_ENABLED` off (the 404 below).
+ *  - 429 with the Pacer's JSON `error` (`queue_full`, `background_busy`,
+ *    `background_blocked`, `background_share`, `background_turn`): wait
+ *    `retryAfterMs` (or Retry-After) and retry, for as long as it takes —
+ *    Pacer pressure never switches the Pacer off. After
+ *    {@link PACER_429_FAST_POLLS} 429s in a row the wait is at least
+ *    {@link PACER_429_SLOW_POLL_MS} (#768: bounds polling; still within the
+ *    DO's waiter slack, so a background run keeps its place in the queue).
+ *    A 429 WITHOUT that JSON (e.g. Cloudflare's own rate-limit page, error
+ *    1027): wait ≥ {@link PACER_FOREIGN_429_MS}.
  *  - transient errors (unreachable, timeout, 5xx) are retried: up to
  *    {@link PACER_TRANSIENT_ATTEMPTS} attempts per call (1, 2, 4, 8 s
- *    apart), so a short blip does not end the global spacing.
- *  - only a Pacer that is not there falls back to the run's own pacer for
- *    the rest of the process (logged once):
- *    * 404 on reserve (`PACER_ENABLED` off, the kill switch): the run's own
- *      pacer as before stage 1. Every run gets the same 404, so no other
- *      run is on the global spacing any more (at most the one slot granted
- *      before the switch).
- *    * anything else (unreachable / 5xx after the retries, 401/403, an
- *      answer that breaks the protocol): other runs may still be on the
- *      Pacer, so this run also spaces its own sends of that resource ≥
- *      {@link PACER_FALLBACK_INTERVAL_FACTOR} × the Pacer's interval
- *      (S2 3 × 1.4 s = 4.2 s, arXiv 10 × 16.5 s = 165 s), counted from its
- *      last send (no burst at the switch). Nothing local can guarantee the
- *      per-pair gap to runs still on the Pacer; the factors keep the
- *      combined average rate within the limit even when the Pacer's own
- *      stream is fully busy (S2 1/1.4 + 1/4.2 = 0.95 req/s ≤ 1; arXiv
- *      1/16.5 + 1/165 = 1/15 s), and the fallback is logged once and
- *      counted in the stats line (design 56 §4.1).
+ *    apart), so a short blip does not interrupt the global spacing.
+ *  - #768 review (L1): when the Pacer still does not answer properly
+ *    (unreachable / 5xx after those retries, 401/403, an answer that
+ *    breaks the protocol), the client FAILS CLOSED for that resource: no
+ *    send at all — no own interval can keep this run's sends ≥ the limit
+ *    away from runs still on the Pacer — and one reserve every
+ *    {@link PACER_CLOSED_REPROBE_MS} (one request, no retries; concurrent
+ *    callers share it) until the Pacer answers again, then the slot it
+ *    grants is used as usual. A Pacer that never comes back ends the run
+ *    at the workflow step's `timeout-minutes`. Logged when it starts, every
+ *    {@link PACER_WAIT_LOG_EVERY_MS}, and when it ends.
+ *  - only the kill switch (404 from the route: `PACER_ENABLED` off) falls
+ *    back to the run's own pacer (as before stage 1): every run gets the
+ *    same 404, so no run is on the global spacing any more. #768 review
+ *    (C5): it is not for the rest of the process — one reserve every
+ *    {@link PACER_KILL_REPROBE_MS} checks whether the Pacer is back, and
+ *    the switches keep this run's own spacing across them:
+ *    * own → global: the probe's reserve is sent only once this run's last
+ *      own send is ≥ one Pacer interval ago, so the global slot (≥ the
+ *      reserve request) is ≥ that interval after it;
+ *    * global → own: the first own send waits until this run's last global
+ *      send is ≥ one interval ago.
+ *    Spacing against OTHER runs across a switch is the re-enable gate's job
+ *    (design 56 §4.1: re-enable only with zero in-progress Pacer runs).
  *
  * The caller's HTTP timeout starts after {@link PacerGate.acquire}
  * resolves (the wait is never inside a request's timeout).
@@ -93,17 +100,22 @@
  * granted slot logs one `global pacer send:` line — local wall time, the
  * DO's `notBefore` (DO clock, epoch ms), `waitMs`, the whole acquire's wait,
  * the reserve round trip and the lateness — and the process logs one
- * `global pacer stats:` line when it exits. Never the URL or the token.
+ * `global pacer stats:` line when it exits (#768: with each resource's
+ * Worker requests and their per-day estimate). Never the URL or the token.
  */
 
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 
 export type PacerResource = "s2" | "arxiv";
 export type PacerLane = "quick" | "background";
+/** #768: how a resource is paced right now (see the header). */
+export type PacerMode = "global" | "own" | "closed";
 
-/** S2 grace (#766): the DO's S2 interval (1400 ms) − 300 ms = 1100 ms ≥
- * the 1 req/s key limit + 100 ms margin. 300 ms covers the reserve round
- * trip measured from GitHub runners (p50 140 / max 296 ms). */
+const RESOURCES: readonly PacerResource[] = ["s2", "arxiv"];
+
+/** S2 grace (#766): the DO's S2 interval (1600 ms, #768) − 300 ms =
+ * 1300 ms ≥ the 1 req/s key limit + 300 ms margin. 300 ms covers the
+ * reserve round trip measured from GitHub runners (p50 140 / max 296 ms). */
 export const PACER_GRACE_S2_MS = 300;
 /** arXiv grace: the DO's arXiv interval (16.5 s) − 1 s ≥ the 15 s
  * Crawl-delay + 500 ms. */
@@ -111,16 +123,17 @@ export const PACER_GRACE_ARXIV_MS = 1_000;
 /** #766: the gap the Pacer keeps between two sends (copy of the DO's
  * PACER_MIN_GAP_MS, pinned by apps/api/test/lib/pacer.test.ts). The
  * client caps its grace at the granted intervalMs − this. */
-export const PACER_MIN_GAP_S2_MS = 1100;
+export const PACER_MIN_GAP_S2_MS = 1300;
 export const PACER_MIN_GAP_ARXIV_MS = 15_500;
 export const PACER_MIN_GAP_MS: Readonly<Record<PacerResource, number>> = {
   s2: PACER_MIN_GAP_S2_MS,
   arxiv: PACER_MIN_GAP_ARXIV_MS,
 };
-/** The DO's intervals (apps/api/src/lib/pacer.ts PACER_INTERVAL_MS) as a
- * default for the conservative fallback before any slot was granted. */
-const DEFAULT_INTERVAL_MS: Readonly<Record<PacerResource, number>> = {
-  s2: 1400,
+/** The DO's intervals (apps/api/src/lib/pacer.ts PACER_INTERVAL_MS, pinned
+ * by its test): the spacing across an own ↔ global switch before any slot
+ * told this run the interval. */
+export const PACER_DEFAULT_INTERVAL_MS: Readonly<Record<PacerResource, number>> = {
+  s2: 1600,
   arxiv: 16_500,
 };
 /** Max lateness (local time since the reserve request started − waitMs)
@@ -134,30 +147,45 @@ export const PACER_HTTP_TIMEOUT_MS = 5_000;
 /** A progress line every this many re-reservations (grace, preempted,
  * too_early) of one acquire. Never a reason to stop using the Pacer. */
 export const PACER_ROUNDS_LOG_EVERY = 20;
-/** A progress line every this much 429 back-off of one acquire. Never a
- * reason to stop using the Pacer (the step timeout bounds the wait). */
+/** A progress line every this much 429 back-off of one acquire, and every
+ * this much fail-closed wait. */
 export const PACER_WAIT_LOG_EVERY_MS = 5 * 60_000;
-/** PR2c / #766: this many grace misses in a row (only a used slot resets
- * the count) → this runner is too slow for the grace: ask for wide slots
- * (span ×2, up to {@link PACER_MAX_SPAN}) — never leave the Pacer. */
+/** PR2c / #766: this many S2 grace misses in a row (only a used S2 slot
+ * resets the count) → this runner is too slow for the grace: ask for wide
+ * S2 slots (span ×2, up to {@link PACER_MAX_SPAN}) — never leave the Pacer. */
 export const PACER_GRACE_MISS_LIMIT = 15;
 /** #766: the widest slot this client asks for (the DO's PACER_MAX_SPAN). */
 export const PACER_MAX_SPAN = 4;
+/** #768 review (L3): per resource; arXiv is never widened (as in the DO). */
+export const PACER_MAX_SPAN_BY_RESOURCE: Readonly<Record<PacerResource, number>> = {
+  s2: PACER_MAX_SPAN,
+  arxiv: 1,
+};
 /** #766: unused slots (grace misses, lost claims) in one acquire before it
- * re-reserves only every {@link PACER_THROTTLE_MS} (Worker requests/day). */
+ * re-reserves only every {@link PACER_THROTTLE_MS}, doubling up to
+ * {@link PACER_THROTTLE_MAX_MS} (#768). */
 export const PACER_MAX_ROUNDS_PER_ACQUIRE = 50;
 export const PACER_THROTTLE_MS = 5_000;
+export const PACER_THROTTLE_MAX_MS = 30_000;
 /** #766: attempts per Pacer call on unreachable / timeout / 5xx. */
 export const PACER_TRANSIENT_ATTEMPTS = 5;
-/** #766: after a fallback other than the kill switch, this run spaces its
- * own sends ≥ this × the Pacer's interval (see the header): the smallest
- * integer with 1/interval + 1/(factor × interval) ≤ the provider's rate
- * (S2 1 req/s at 1.4 s → 3; arXiv 1/15 s at 16.5 s → 10). */
-export const PACER_FALLBACK_INTERVAL_FACTOR: Readonly<Record<PacerResource, number>> = {
-  s2: 3,
-  arxiv: 10,
-};
+/** #768 review (L1): fail closed — one reserve this often until the Pacer
+ * answers again (one request, no retries). */
+export const PACER_CLOSED_REPROBE_MS = 45_000;
+/** #768 review (C5): on the kill switch, one reserve this often to see
+ * whether the Pacer is back. */
+export const PACER_KILL_REPROBE_MS = 120_000;
+/** #768: a 429 without the Pacer's JSON error (not the Pacer's answer —
+ * e.g. Cloudflare's rate-limit page): wait at least this long. */
+export const PACER_FOREIGN_429_MS = 60_000;
+/** #768: after this many Pacer 429s in a row in one acquire, wait at least
+ * {@link PACER_429_SLOW_POLL_MS} between reserves (the DO's 200 ms claim
+ * poll would otherwise be 5 Worker requests/s; 1 s stays well inside the
+ * DO's 2 s waiter slack, so the queue place is kept). */
+export const PACER_429_FAST_POLLS = 10;
+export const PACER_429_SLOW_POLL_MS = 1_000;
 const DEFAULT_RETRY_AFTER_MS = 1_000;
+const DAY_MS = 86_400_000;
 
 export interface PacerHttpResponse {
   status: number;
@@ -201,6 +229,8 @@ export interface PacerClientStats {
   claimRetries: number;
   /** 429 answers waited out. */
   backoffs: number;
+  /** #768: of those, 429s without the Pacer's JSON error (≥ 60 s each). */
+  foreign429s: number;
   /** Time waiting for a slot (waitMs + 429 back-off), ms. */
   waitMs: number;
   /** #755: slots used (acquire returned with the Pacer in use). */
@@ -213,16 +243,24 @@ export interface PacerClientStats {
   throttledAcquires: number;
   /** #766: Pacer calls retried after unreachable / timeout / 5xx. */
   transientRetries: number;
-  /** #766: sends spaced by the conservative fallback, and their wait (ms). */
-  fallbackSends: number;
-  fallbackWaitMs: number;
+  /** #768: reserves sent as a probe (fail-closed or kill switch). */
+  probes: number;
+  /** #768: time spent failed closed (no send), ms. */
+  closedWaitMs: number;
+  /** #768: sends on the run's own pacer (kill switch). */
+  ownSends: number;
+  /** #768: waits at an own ↔ global switch, ms. */
+  switchWaitMs: number;
+  /** #768: Worker requests per resource (reserve + commit + cancel). */
+  requests: Record<PacerResource, number>;
 }
 
 /** What a pacer (S2 / arXiv) calls before one send. */
 export interface PacerGate {
   /** Resolves when one request to `resource` may be sent now. Never
-   * rejects: a Pacer that is not there switches to the run's own pacer;
-   * a busy one is waited out. */
+   * rejects: a busy Pacer is waited out, a broken one fails closed until
+   * it answers again, a disabled one (404) hands over to the run's own
+   * pacer. */
   acquire(resource: PacerResource): Promise<void>;
 }
 
@@ -230,7 +268,7 @@ export interface PacerGate {
 class Transient extends Error {}
 
 class Fallback extends Error {
-  /** false only for the kill switch (404 on reserve): see the header. */
+  /** false only for the kill switch (404 from the route): see the header. */
   readonly conservative: boolean;
   constructor(message: string, conservative = true) {
     super(message);
@@ -245,6 +283,26 @@ interface Answer {
   /** #766: local clock when the answered attempt was sent (after any
    * transient retries) — lateness is measured from here. */
   startedAt: number;
+}
+
+/** #768: per-resource state (L2: span and miss streak are per resource). */
+interface ResourceState {
+  mode: PacerMode;
+  /** Why the resource is not on the global Pacer (null while it is). */
+  reason: string | null;
+  /** Local clock of the next probe (own / closed). */
+  nextProbeAt: number;
+  /** A probe in flight: other callers of this resource wait for it. */
+  probe: Promise<void> | null;
+  span: number;
+  graceMissStreak: number;
+  lastGlobalSendAt: number | null;
+  lastOwnSendAt: number | null;
+  /** The last intervalMs the Pacer granted. */
+  intervalMs: number | null;
+  /** Fail-closed bookkeeping (progress lines). */
+  closedSince: number;
+  nextClosedLog: number;
 }
 
 const defaultFetch: PacerFetch = async (url, init) => {
@@ -264,6 +322,10 @@ function finiteNumber(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
+function resourceOfId(id: unknown): PacerResource {
+  return typeof id === "string" && id.startsWith("arxiv_") ? "arxiv" : "s2";
+}
+
 export class PacerClient implements PacerGate {
   private readonly deps: PacerClientDeps;
   private readonly fetchImpl: PacerFetch;
@@ -271,17 +333,10 @@ export class PacerClient implements PacerGate {
   private readonly clock: () => number;
   private readonly grace: Readonly<Record<PacerResource, number>>;
   private readonly base: string;
-  private disabledReason: string | null = null;
-  /** #766: after a fallback, space own sends ≥ factor × interval. */
-  private conservativeFallback = false;
-  /** #766: grace misses since the last used slot. */
-  private graceMissStreak = 0;
-  /** #766: the slot width this client asks for (1 = normal). */
-  private span = 1;
-  /** #766: local clock of the last send per resource (global or fallback). */
-  private readonly lastSendAt: Partial<Record<PacerResource, number>> = {};
-  /** #766: the last intervalMs the Pacer granted per resource. */
-  private readonly intervalSeen: Partial<Record<PacerResource, number>> = {};
+  private readonly startedAt: number;
+  private readonly res: Record<PacerResource, ResourceState>;
+  /** The last reason any resource left the global Pacer (stats line). */
+  private lastReason: string | null = null;
   readonly stats: PacerClientStats = {
     reserves: 0,
     commits: 0,
@@ -290,14 +345,18 @@ export class PacerClient implements PacerGate {
     lateClaims: 0,
     claimRetries: 0,
     backoffs: 0,
+    foreign429s: 0,
     waitMs: 0,
     sends: 0,
     reserveRttMs: [],
     widenings: 0,
     throttledAcquires: 0,
     transientRetries: 0,
-    fallbackSends: 0,
-    fallbackWaitMs: 0,
+    probes: 0,
+    closedWaitMs: 0,
+    ownSends: 0,
+    switchWaitMs: 0,
+    requests: { s2: 0, arxiv: 0 },
   };
 
   constructor(deps: PacerClientDeps) {
@@ -307,66 +366,197 @@ export class PacerClient implements PacerGate {
     this.clock = deps.clock ?? Date.now;
     this.grace = deps.graceMs ?? PACER_GRACE_MS;
     this.base = deps.url.replace(/\/+$/, "");
+    this.startedAt = this.clock();
+    const fresh = (): ResourceState => ({
+      mode: "global",
+      reason: null,
+      nextProbeAt: 0,
+      probe: null,
+      span: 1,
+      graceMissStreak: 0,
+      lastGlobalSendAt: null,
+      lastOwnSendAt: null,
+      intervalMs: null,
+      closedSince: 0,
+      nextClosedLog: 0,
+    });
+    this.res = { s2: fresh(), arxiv: fresh() };
   }
 
   get lane(): PacerLane {
     return this.deps.lane;
   }
 
-  /** `null` while the Pacer is in use; otherwise why the run fell back. */
+  /** `null` while every resource is on the global Pacer; otherwise why
+   * one is not (kill switch or fail-closed). */
   get fallbackReason(): string | null {
-    return this.disabledReason;
+    for (const r of RESOURCES) if (this.res[r].mode !== "global") return this.res[r].reason;
+    return null;
   }
 
-  /** #766: the slot width this client currently asks for. */
+  /** #768: how `resource` is paced right now. */
+  modeOf(resource: PacerResource): PacerMode {
+    return this.res[resource].mode;
+  }
+
+  /** #766: the S2 slot width this client currently asks for. */
   get slotSpan(): number {
-    return this.span;
+    return this.res.s2.span;
+  }
+
+  /** #768 (L2): the slot width per resource (arXiv is always 1). */
+  spanOf(resource: PacerResource): number {
+    return this.res[resource].span;
+  }
+
+  private intervalOf(resource: PacerResource): number {
+    return this.res[resource].intervalMs ?? PACER_DEFAULT_INTERVAL_MS[resource];
   }
 
   async acquire(resource: PacerResource): Promise<void> {
-    if (this.disabledReason === null) {
-      try {
-        await this.acquireOrThrow(resource);
+    const st = this.res[resource];
+    for (;;) {
+      if (st.mode === "global") {
+        try {
+          await this.acquireOrThrow(resource);
+          return;
+        } catch (exc) {
+          this.leaveGlobal(resource, exc);
+          continue;
+        }
+      }
+      // own (kill switch) or closed (fail-closed): one probe at a time per
+      // resource; other callers wait for its outcome.
+      if (st.probe !== null) {
+        await st.probe;
+        continue;
+      }
+      if (st.mode === "own" && this.clock() < st.nextProbeAt) {
+        await this.ownSend(resource);
         return;
-      } catch (exc) {
-        if (exc instanceof Fallback) this.fallBack(exc.message, exc.conservative);
-        else this.fallBack(`error ${String(exc)}`, true);
+      }
+      let done: () => void = () => {};
+      st.probe = new Promise<void>((r) => {
+        done = r;
+      });
+      try {
+        if (st.mode === "own") {
+          st.nextProbeAt = this.clock() + PACER_KILL_REPROBE_MS;
+          // C5: the global slot (≥ this reserve request) must come ≥ one
+          // interval after this run's last own send.
+          await this.waitSince(resource, st.lastOwnSendAt);
+        } else {
+          const now = this.clock();
+          if (st.nextProbeAt > now) {
+            this.stats.closedWaitMs += st.nextProbeAt - now;
+            await this.sleep(st.nextProbeAt - now);
+          }
+          st.nextProbeAt = this.clock() + PACER_CLOSED_REPROBE_MS;
+          this.logClosedProgress(resource);
+        }
+        this.stats.probes += 1;
+        const wasOwn = st.mode === "own";
+        try {
+          await this.acquireOrThrow(resource);
+          return;
+        } catch (exc) {
+          const fb = exc instanceof Fallback ? exc : new Fallback(`error ${String(exc)}`);
+          if (!fb.conservative) {
+            // Still (or again) the kill switch.
+            if (st.mode !== "own") this.setMode(resource, "own", fb.message);
+            await this.ownSend(resource);
+            return;
+          }
+          if (wasOwn && st.mode === "own") {
+            // A probe during the kill switch that got no Pacer answer: the
+            // Pacer was off the last time it answered (every run is then on
+            // its own pacer); stay on the own pacer and probe again later.
+            await this.ownSend(resource);
+            return;
+          }
+          // The Pacer answered (mode went global) and then broke, or it is
+          // still broken: fail closed.
+          if (st.mode !== "closed") this.setMode(resource, "closed", fb.message);
+        }
+      } finally {
+        st.probe = null;
+        done();
       }
     }
-    await this.fallbackSpacing(resource);
   }
 
-  private fallBack(reason: string, conservative: boolean): void {
-    if (this.disabledReason !== null) return;
-    this.disabledReason = reason;
-    this.conservativeFallback = conservative;
-    // Once per process; never the URL's secret parts or the token.
+  /** #768: global → own (404) or closed (anything else). */
+  private leaveGlobal(resource: PacerResource, exc: unknown): void {
+    const fb = exc instanceof Fallback ? exc : new Fallback(`error ${String(exc)}`);
+    const st = this.res[resource];
+    if (st.mode !== "global") return;
+    this.setMode(resource, fb.conservative ? "closed" : "own", fb.message);
+  }
+
+  private setMode(resource: PacerResource, mode: PacerMode, reason: string | null): void {
+    const st = this.res[resource];
+    if (st.mode === mode) return;
+    const before = st.mode;
+    st.mode = mode;
+    st.reason = reason;
+    const now = this.clock();
+    if (reason !== null) this.lastReason = reason;
+    // Never the URL's secret parts or the token.
+    if (mode === "own") {
+      st.nextProbeAt = now + PACER_KILL_REPROBE_MS;
+      this.deps.logger?.warn(
+        `global pacer: ${resource}: ${reason}; using this run's own pacer, ` +
+          `checking every ${PACER_KILL_REPROBE_MS / 1000} s whether the Pacer is back`,
+      );
+    } else if (mode === "closed") {
+      st.nextProbeAt = now + PACER_CLOSED_REPROBE_MS;
+      st.closedSince = now;
+      st.nextClosedLog = now + PACER_WAIT_LOG_EVERY_MS;
+      this.deps.logger?.warn(
+        `global pacer: ${resource}: ${reason}; failing closed — no ${resource} request until the Pacer ` +
+          `answers again (one reserve every ${PACER_CLOSED_REPROBE_MS / 1000} s; the step timeout ends the run)`,
+      );
+    } else {
+      const closedFor =
+        before === "closed" ? ` after ${Math.round((now - st.closedSince) / 1000)} s closed` : "";
+      this.deps.logger?.warn(
+        `global pacer: ${resource}: the Pacer answers again${closedFor}; back on the global Pacer`,
+      );
+    }
+  }
+
+  private logClosedProgress(resource: PacerResource): void {
+    const st = this.res[resource];
+    const now = this.clock();
+    if (now < st.nextClosedLog) return;
+    st.nextClosedLog = now + PACER_WAIT_LOG_EVERY_MS;
     this.deps.logger?.warn(
-      conservative
-        ? `global pacer: ${reason}; using this run's own pacer for the rest of the run, ` +
-            `spaced ≥ ${PACER_FALLBACK_INTERVAL_FACTOR.s2} × (S2) / ${PACER_FALLBACK_INTERVAL_FACTOR.arxiv} × (arXiv) the Pacer's interval`
-        : `global pacer: ${reason}; using this run's own pacer for the rest of the run`,
+      `global pacer: ${resource}: still failed closed (${Math.round((now - st.closedSince) / 1000)} s, no ${resource} request sent)`,
     );
   }
 
-  /** #766: after a conservative fallback, one send of `resource` at most
-   * every factor × interval, counted from this run's last send (global or
-   * not), so the switch never makes a burst. Concurrent callers queue: the
-   * next time is booked before the wait. */
-  private async fallbackSpacing(resource: PacerResource): Promise<void> {
-    if (!this.conservativeFallback) return;
-    const spacing =
-      PACER_FALLBACK_INTERVAL_FACTOR[resource] *
-      (this.intervalSeen[resource] ?? DEFAULT_INTERVAL_MS[resource]);
-    const now = this.clock();
-    const last = this.lastSendAt[resource];
-    const at = last === undefined ? now : Math.max(now, last + spacing);
-    this.lastSendAt[resource] = at;
-    this.stats.fallbackSends += 1;
-    if (at > now) {
-      this.stats.fallbackWaitMs += at - now;
-      await this.sleep(at - now);
-    }
+  /** #768 (C5): wait until `last` (a send on the other side of a switch) is
+   * at least one Pacer interval ago. */
+  private async waitSince(resource: PacerResource, last: number | null): Promise<void> {
+    if (last === null) return;
+    const wait = last + this.intervalOf(resource) - this.clock();
+    if (wait <= 0) return;
+    this.stats.switchWaitMs += wait;
+    await this.sleep(wait);
+  }
+
+  /** The kill switch: the run's own pacer decides; only the first own send
+   * after a global one waits one interval (C5). */
+  private async ownSend(resource: PacerResource): Promise<void> {
+    const st = this.res[resource];
+    await this.waitSince(resource, st.lastGlobalSendAt);
+    st.lastOwnSendAt = this.clock();
+    this.stats.ownSends += 1;
+  }
+
+  /** The Pacer answered a reserve properly: a probe succeeded. */
+  private answered(resource: PacerResource): void {
+    if (this.res[resource].mode !== "global") this.setMode(resource, "global", null);
   }
 
   /** #766: the allowed lateness of an uncommitted slot. */
@@ -379,30 +569,47 @@ export class PacerClient implements PacerGate {
     return grace + (span - 1) * intervalMs;
   }
 
+  /** 429: how long to wait (see the header). */
+  private backoffFor(answer: Answer, inARow: number): number {
+    let wait = Math.max(1, answer.retryAfterMs ?? DEFAULT_RETRY_AFTER_MS);
+    if (typeof answer.body.error !== "string") {
+      this.stats.foreign429s += 1;
+      wait = Math.max(wait, PACER_FOREIGN_429_MS);
+    } else if (inARow > PACER_429_FAST_POLLS) {
+      wait = Math.max(wait, PACER_429_SLOW_POLL_MS);
+    }
+    return wait;
+  }
+
   private async acquireOrThrow(resource: PacerResource): Promise<void> {
+    const st = this.res[resource];
     const acquireStart = this.clock();
     let backoff = 0;
     let nextBackoffLog = PACER_WAIT_LOG_EVERY_MS;
     let rounds = 0;
     let unused = 0;
+    let throttle = PACER_THROTTLE_MS;
+    let in429 = 0;
     for (;;) {
       if (unused >= PACER_MAX_ROUNDS_PER_ACQUIRE) {
         // #766: something keeps every slot unusable; keep the Pacer (never
         // leave it while it answers) but bound this run's Worker requests.
+        // #768: 5 s, 10 s, 20 s, then every 30 s.
         if (unused === PACER_MAX_ROUNDS_PER_ACQUIRE) {
           this.stats.throttledAcquires += 1;
           this.deps.logger?.warn(
             `global pacer: ${unused} unusable ${resource} slots in one acquire; ` +
-              `re-reserving at most every ${PACER_THROTTLE_MS / 1000} s`,
+              `re-reserving at most every ${PACER_THROTTLE_MS / 1000}–${PACER_THROTTLE_MAX_MS / 1000} s`,
           );
         }
-        this.stats.waitMs += PACER_THROTTLE_MS;
-        await this.sleep(PACER_THROTTLE_MS);
+        this.stats.waitMs += throttle;
+        await this.sleep(throttle);
+        throttle = Math.min(PACER_THROTTLE_MAX_MS, throttle * 2);
       }
       // Lateness of an uncommitted slot is measured from before the
       // reserve request (PR2b).
-      const span = this.span;
-      const got = await this.call("reserve", {
+      const span = st.span;
+      const got = await this.call(resource, "reserve", {
         resource,
         lane: this.deps.lane,
         runId: this.deps.runId,
@@ -413,9 +620,11 @@ export class PacerClient implements PacerGate {
       const rttMs = this.clock() - requestedAt;
       this.stats.reserveRttMs.push(rttMs);
       if (got.status === 429) {
-        // Pacer pressure: wait, however long (never fall back on it). #766:
-        // it neither counts as a grace miss nor resets the count.
-        const wait = Math.max(1, got.retryAfterMs ?? DEFAULT_RETRY_AFTER_MS);
+        // Pacer pressure: wait, however long (never leave the Pacer on it).
+        // #766: it neither counts as a grace miss nor resets the count.
+        in429 += 1;
+        if (typeof got.body.error === "string") this.answered(resource);
+        const wait = this.backoffFor(got, in429);
         backoff += wait;
         this.stats.backoffs += 1;
         this.stats.waitMs += wait;
@@ -428,13 +637,15 @@ export class PacerClient implements PacerGate {
         await this.sleep(wait);
         continue;
       }
+      in429 = 0;
       const id = got.body.reservationId;
       const waitMs = finiteNumber(got.body.waitMs);
       if (got.status !== 200 || typeof id !== "string" || waitMs === null || waitMs < 0) {
         throw new Fallback(`reserve answered ${got.status}`);
       }
+      this.answered(resource);
       const intervalMs = finiteNumber(got.body.intervalMs);
-      if (intervalMs !== null && intervalMs > 0) this.intervalSeen[resource] = intervalMs;
+      if (intervalMs !== null && intervalMs > 0) st.intervalMs = intervalMs;
       // #766: an older Pacer omits `span` (= 1); never trust more than asked.
       const echoed = finiteNumber(got.body.span);
       const grantedSpan =
@@ -455,7 +666,7 @@ export class PacerClient implements PacerGate {
       if (this.deps.lane === "quick" || waitMs === 0) {
         if (elapsed - waitMs > allowance) {
           // Sending this late would shrink the gap to the next slot.
-          await this.cancelQuietly(id);
+          await this.cancelQuietly(resource, id);
           unused += 1;
           this.graceMiss(resource);
           continue;
@@ -470,7 +681,7 @@ export class PacerClient implements PacerGate {
       // Background: the slot is ours only if the claim succeeds. #766: no
       // lateness check before the claim — the DO anchors later slots at the
       // claim time and says how long after it this run may still send.
-      const claim = await this.call("commit", { reservationId: id });
+      const claim = await this.call(resource, "commit", { reservationId: id });
       this.stats.commits += 1;
       if (claim.status === 200) {
         const sendWithin = finiteNumber(claim.body.sendWithinMs);
@@ -498,7 +709,7 @@ export class PacerClient implements PacerGate {
       if (claim.status === 409 && error === "too_early") {
         this.stats.claimRetries += 1;
         unused += 1;
-        await this.cancelQuietly(id);
+        await this.cancelQuietly(resource, id);
         continue;
       }
       if (
@@ -507,6 +718,17 @@ export class PacerClient implements PacerGate {
       ) {
         this.stats.claimRetries += 1;
         unused += 1;
+        continue;
+      }
+      if (claim.status === 429) {
+        // #768: the claim was not answered by the ledger (a rate limit in
+        // front of it): the slot is not ours; back off and reserve again.
+        this.stats.claimRetries += 1;
+        unused += 1;
+        const wait = this.backoffFor(claim, 1);
+        this.stats.backoffs += 1;
+        this.stats.waitMs += wait;
+        await this.sleep(wait);
         continue;
       }
       throw new Fallback(`commit answered ${claim.status}`);
@@ -523,10 +745,11 @@ export class PacerClient implements PacerGate {
     rttMs: number,
     detail: { span: number; allow: number; claimLate: number | null },
   ): void {
+    const st = this.res[resource];
     this.stats.sends += 1;
-    this.graceMissStreak = 0;
+    st.graceMissStreak = 0;
     const now = this.clock();
-    this.lastSendAt[resource] = now;
+    st.lastGlobalSendAt = now;
     if (this.deps.trace === undefined) return;
     const committed = detail.claimLate !== null;
     const wall = (this.deps.wallClock ?? Date.now)();
@@ -551,6 +774,10 @@ export class PacerClient implements PacerGate {
       rtt.length === 0
         ? "-"
         : String(Math.round(rtt[Math.min(rtt.length - 1, Math.ceil(q * rtt.length) - 1)] ?? 0));
+    // #768: Worker requests per resource and the per-day rate they imply
+    // (the Free plan's 100k/day is shared with /api/themes).
+    const elapsed = Math.max(1_000, this.clock() - this.startedAt);
+    const perDay = (n: number): number => Math.round((n * DAY_MS) / elapsed);
     return (
       `global pacer stats: lane=${this.deps.lane} run=${this.deps.runId} sends=${s.sends} ` +
       `reserves=${s.reserves} commits=${s.commits} cancels=${s.cancels} ` +
@@ -558,51 +785,64 @@ export class PacerClient implements PacerGate {
       `backoffs=${s.backoffs} wait_s=${(s.waitMs / 1000).toFixed(1)} ` +
       `rtt_ms_p50=${pct(0.5)} rtt_ms_p99=${pct(0.99)} rtt_ms_max=${rtt.length === 0 ? "-" : Math.round(rtt[rtt.length - 1] ?? 0)} ` +
       `rtt_over_s2_grace=${rtt.filter((v) => v > this.grace.s2).length} ` +
-      `span=${this.span} widenings=${s.widenings} throttled=${s.throttledAcquires} ` +
-      `transient_retries=${s.transientRetries} fallback_sends=${s.fallbackSends} ` +
-      `fallback_wait_s=${(s.fallbackWaitMs / 1000).toFixed(1)} ` +
-      `fallback=${this.disabledReason === null ? "none" : JSON.stringify(this.disabledReason)}`
+      `span_s2=${this.res.s2.span} span_arxiv=${this.res.arxiv.span} widenings=${s.widenings} ` +
+      `throttled=${s.throttledAcquires} transient_retries=${s.transientRetries} ` +
+      `foreign_429=${s.foreign429s} probes=${s.probes} closed_wait_s=${(s.closedWaitMs / 1000).toFixed(1)} ` +
+      `own_sends=${s.ownSends} switch_wait_s=${(s.switchWaitMs / 1000).toFixed(1)} ` +
+      `mode_s2=${this.res.s2.mode} mode_arxiv=${this.res.arxiv.mode} ` +
+      `req_s2=${s.requests.s2} req_arxiv=${s.requests.arxiv} ` +
+      `req_per_day_s2=${perDay(s.requests.s2)} req_per_day_arxiv=${perDay(s.requests.arxiv)} ` +
+      `fallback=${this.lastReason === null ? "none" : JSON.stringify(this.lastReason)}`
     );
   }
 
-  /** One more grace miss; too many in a row → wider slots (#766; never a
-   * fallback while the Pacer answers, see the header). */
+  /** One more grace miss; too many in a row → wider S2 slots (#766; never
+   * a fallback while the Pacer answers). #768 (L2/L3): per resource, and
+   * arXiv is never widened. */
   private graceMiss(resource: PacerResource): void {
+    const st = this.res[resource];
     this.stats.graceRetries += 1;
-    this.graceMissStreak += 1;
-    if (this.graceMissStreak >= PACER_GRACE_MISS_LIMIT && this.span < PACER_MAX_SPAN) {
-      const before = this.span;
-      this.span = Math.min(PACER_MAX_SPAN, this.span * 2);
+    st.graceMissStreak += 1;
+    const max = PACER_MAX_SPAN_BY_RESOURCE[resource];
+    if (st.graceMissStreak >= PACER_GRACE_MISS_LIMIT && st.span < max) {
+      const before = st.span;
+      st.span = Math.min(max, st.span * 2);
       this.stats.widenings += 1;
-      this.graceMissStreak = 0;
+      st.graceMissStreak = 0;
       this.deps.logger?.warn(
         `global pacer: ${PACER_GRACE_MISS_LIMIT} ${resource} slots in a row were too late to use; ` +
-          `asking for wide slots (span ${before} → ${this.span}) for the rest of the run`,
+          `asking for wide slots (span ${before} → ${st.span}) for the rest of the run`,
       );
     }
   }
 
   /** Gives a slot back (after notBefore the DO answers 409 already_started
    * and keeps it counted as sent — either way, no send happens). */
-  private async cancelQuietly(id: string): Promise<void> {
+  private async cancelQuietly(resource: PacerResource, id: string): Promise<void> {
     this.stats.cancels += 1;
     try {
-      await this.call("cancel", { reservationId: id });
+      await this.call(resource, "cancel", { reservationId: id });
     } catch {
       // The slot expires on its own and stays counted as sent.
     }
   }
 
   /** One Pacer call; #766: unreachable / timeout / 5xx are retried
-   * {@link PACER_TRANSIENT_ATTEMPTS} times (1 s, 2 s apart) before the
-   * fallback. A retried reserve may leave an orphan slot (it expires and
-   * counts as sent — spacing only widens); commit is idempotent. */
-  private async call(op: "reserve" | "commit" | "cancel", body: unknown): Promise<Answer> {
+   * {@link PACER_TRANSIENT_ATTEMPTS} times (1 s, 2 s, 4 s, 8 s apart) —
+   * #768: once only while probing (own / closed: one request per probe).
+   * A retried reserve may leave an orphan slot (it expires and counts as
+   * sent — spacing only widens); commit is idempotent. */
+  private async call(
+    resource: PacerResource,
+    op: "reserve" | "commit" | "cancel",
+    body: unknown,
+  ): Promise<Answer> {
+    const attempts = this.res[resource].mode === "global" ? PACER_TRANSIENT_ATTEMPTS : 1;
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.callOnce(op, body);
+        return await this.callOnce(resource, op, body);
       } catch (exc) {
-        if (!(exc instanceof Transient) || attempt >= PACER_TRANSIENT_ATTEMPTS) {
+        if (!(exc instanceof Transient) || attempt >= attempts) {
           throw exc instanceof Transient ? new Fallback(exc.message) : exc;
         }
         this.stats.transientRetries += 1;
@@ -611,9 +851,14 @@ export class PacerClient implements PacerGate {
     }
   }
 
-  private async callOnce(op: "reserve" | "commit" | "cancel", body: unknown): Promise<Answer> {
+  private async callOnce(
+    resource: PacerResource,
+    op: "reserve" | "commit" | "cancel",
+    body: unknown,
+  ): Promise<Answer> {
     let resp: PacerHttpResponse;
     const startedAt = this.clock();
+    this.stats.requests[resource] += 1;
     try {
       resp = await this.fetchImpl(`${this.base}/api/pacer/${op}`, {
         method: "POST",
@@ -628,9 +873,6 @@ export class PacerClient implements PacerGate {
       const name = exc instanceof Error ? exc.name : "error";
       throw new Transient(`${op} unreachable (${name})`);
     }
-    if (resp.status === 404 && op === "reserve") {
-      throw new Fallback("disabled (404, PACER_ENABLED off)", false);
-    }
     if (resp.status >= 500) throw new Transient(`${op} answered ${resp.status}`);
     let parsed: unknown = null;
     try {
@@ -642,6 +884,12 @@ export class PacerClient implements PacerGate {
       typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
         ? (parsed as Record<string, unknown>)
         : {};
+    // The kill switch: the route answers a plain 404 to every op while
+    // PACER_ENABLED is off. reserve never 404s otherwise; a commit's own 404
+    // carries the ledger's `unknown_or_expired`.
+    if (resp.status === 404 && (op === "reserve" || record.error !== "unknown_or_expired")) {
+      throw new Fallback("disabled (404, PACER_ENABLED off)", false);
+    }
     let retryAfterMs = finiteNumber(record.retryAfterMs);
     if (retryAfterMs === null) {
       const header = Number(resp.headers.get("retry-after"));
