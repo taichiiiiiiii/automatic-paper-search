@@ -93,6 +93,10 @@
  *      send is ≥ one interval ago.
  *    Spacing against OTHER runs across a switch is the re-enable gate's job
  *    (design 56 §4.1: re-enable only with zero in-progress Pacer runs).
+ *    #771 (CX2): an own send re-checks the mode after every wait — another
+ *    caller's answer may have brought the resource back to the global Pacer
+ *    (or closed it) meanwhile; then it goes back to the acquire loop
+ *    instead of sending on its own pacer.
  *    #769 (b2): with concurrent callers, global → own also waits for this
  *    run's IN-FLIGHT global acquires: another caller may hold a granted
  *    slot (or have a reserve on the wire) when this one gets the 404, and
@@ -108,11 +112,23 @@
  *    until the job timeout. Nothing is sent without the Pacer on that path,
  *    and the step's failure skips every packaging/promote step, so the
  *    published data stays as it is:
- *    * 401 / 403 from the Pacer (token mismatch) — at once;
+ *    * 401 / 403 from the Pacer (token mismatch) — at once; #771: a 401 /
+ *      403 whose body is not a JSON object did not come from the Worker
+ *      (a WAF / bot rule in front of it) and says so instead;
  *    * 429 `client_outdated` (the Pacer speaks a newer protocol) — at once;
  *    * no proper Pacer answer for {@link PACER_UNANSWERED_MAX_MS} while
  *      failing closed or waiting out foreign 429s (a Pacer that never comes
- *      back) — at the first failed probe after that.
+ *      back) — at the first failed probe after that;
+ *    * #771: reserves answered but commits failing (5xx / unreachable after
+ *      the retries, or an answer outside the protocol), so the resource
+ *      cycles closed → answered → closed and the cap above restarts on
+ *      every answered reserve: once ≥ {@link PACER_COMMIT_FAILS_MIN}
+ *      commits failed and the first of them is ≥
+ *      {@link PACER_UNANSWERED_MAX_MS} ago with no commit answered by the
+ *      ledger (200 / 409 / 404 `unknown_or_expired`) and no slot used in
+ *      between — at the failed commit that crosses it. Pacer pressure
+ *      (429) neither counts nor resets it, and never closes the resource,
+ *      so a busy Pacer cannot trip it.
  *  - #769: every call carries the protocol version `v`
  *    ({@link PACER_PROTOCOL_VERSION}); the DO refuses reserves without it,
  *    so re-runs of runs started before this client fail closed.
@@ -148,6 +164,9 @@ export const EXIT_PACER_FATAL = 8;
  * (failing closed, or foreign 429s) before the run ends with
  * {@link EXIT_PACER_FATAL}. */
 export const PACER_UNANSWERED_MAX_MS = 10 * 60_000;
+/** #771: failed commits in a row (see the header) before the cap above
+ * may end the run — two transient outages minutes apart are not a cycle. */
+export const PACER_COMMIT_FAILS_MIN = 3;
 
 /** S2 grace (#766): the DO's S2 interval (1600 ms, #768) − 300 ms =
  * 1300 ms ≥ the 1 req/s key limit + 300 ms margin. 300 ms covers the
@@ -361,6 +380,11 @@ interface ResourceState {
   /** #769 (b2): the latest local time a granted global slot may still be
    * sent at (notBefore + allowance, or claim + sendWithinMs). */
   grantedUntil: number | null;
+  /** #771: the first failed commit since a commit was last answered by the
+   * ledger or a slot was used (null = none). */
+  commitFailingSince: number | null;
+  /** #771: failed commits since then. */
+  commitFails: number;
 }
 
 const defaultFetch: PacerFetch = async (url, init) => {
@@ -444,6 +468,8 @@ export class PacerClient implements PacerGate {
       inFlight: 0,
       drained: [],
       grantedUntil: null,
+      commitFailingSince: null,
+      commitFails: 0,
     });
     this.res = { s2: fresh(), arxiv: fresh() };
   }
@@ -499,8 +525,9 @@ export class PacerClient implements PacerGate {
         continue;
       }
       if (st.mode === "own" && this.clock() < st.nextProbeAt) {
-        await this.ownSend(resource);
-        return;
+        // #771 (CX2): false = the mode changed while it waited.
+        if (await this.ownSend(resource)) return;
+        continue;
       }
       let done: () => void = () => {};
       st.probe = new Promise<void>((r) => {
@@ -532,15 +559,15 @@ export class PacerClient implements PacerGate {
           if (!fb.conservative) {
             // Still (or again) the kill switch.
             if (st.mode !== "own") this.setMode(resource, "own", fb.message);
-            await this.ownSend(resource);
-            return;
+            if (await this.ownSend(resource)) return;
+            continue;
           }
           if (wasOwn && st.mode === "own") {
             // A probe during the kill switch that got no Pacer answer: the
             // Pacer was off the last time it answered (every run is then on
             // its own pacer); stay on the own pacer and probe again later.
-            await this.ownSend(resource);
-            return;
+            if (await this.ownSend(resource)) return;
+            continue;
           }
           // The Pacer answered (mode went global) and then broke, or it is
           // still broken: fail closed.
@@ -610,6 +637,30 @@ export class PacerClient implements PacerGate {
     }
   }
 
+  /** #771: a commit failed (5xx / unreachable after the retries, or an
+   * answer outside the protocol) — see the header. */
+  private commitFailed(resource: PacerResource, why: string): void {
+    const st = this.res[resource];
+    const now = this.clock();
+    if (st.commitFailingSince === null) st.commitFailingSince = now;
+    st.commitFails += 1;
+    const since = now - st.commitFailingSince;
+    if (st.commitFails >= PACER_COMMIT_FAILS_MIN && since >= PACER_UNANSWERED_MAX_MS) {
+      this.fatal(
+        `${resource}: the Pacer answers reserves but no commit succeeded for ${Math.round(since / 60_000)} min ` +
+          `(${st.commitFails} failed commits; last: ${why})`,
+      );
+    }
+  }
+
+  /** #771: a commit answered by the ledger, or a slot used: the commit
+   * path works. */
+  private commitWorks(resource: PacerResource): void {
+    const st = this.res[resource];
+    st.commitFailingSince = null;
+    st.commitFails = 0;
+  }
+
   /** #768: global → own (404) or closed (anything else). */
   private leaveGlobal(resource: PacerResource, exc: unknown): void {
     const fb = exc instanceof Fallback ? exc : new Fallback(`error ${String(exc)}`);
@@ -629,6 +680,8 @@ export class PacerClient implements PacerGate {
     // Never the URL's secret parts or the token.
     if (mode === "own") {
       st.nextProbeAt = now + PACER_KILL_REPROBE_MS;
+      // #771: the kill switch ends a commit-failure cycle.
+      this.commitWorks(resource);
       this.deps.logger?.warn(
         `global pacer: ${resource}: ${reason}; using this run's own pacer, ` +
           `checking every ${PACER_KILL_REPROBE_MS / 1000} s whether the Pacer is back`,
@@ -675,11 +728,17 @@ export class PacerClient implements PacerGate {
   /** The kill switch: the run's own pacer decides; only the first own send
    * after a global one waits one interval (C5). #769 (b2): it first waits
    * until no global acquire of this run is in flight, and counts from the
-   * latest point a granted global slot may be sent at (see the header). */
-  private async ownSend(resource: PacerResource): Promise<void> {
+   * latest point a granted global slot may be sent at (see the header).
+   * #771 (CX2): returns false without sending when, after a wait, the
+   * resource is no longer on its own pacer (another caller's answer brought
+   * it back to the global Pacer, or closed it): the caller goes back to the
+   * acquire loop. Otherwise a stream of global acquires could keep it
+   * waiting for ever, and it would then send unspaced while global. */
+  private async ownSend(resource: PacerResource): Promise<boolean> {
     const st = this.res[resource];
     let waitedForInFlight = false;
     for (;;) {
+      if (st.mode !== "own") return false;
       if (st.inFlight > 0) {
         if (!waitedForInFlight) this.stats.inFlightWaits += 1;
         waitedForInFlight = true;
@@ -701,6 +760,7 @@ export class PacerClient implements PacerGate {
     }
     st.lastOwnSendAt = this.clock();
     this.stats.ownSends += 1;
+    return true;
   }
 
   /** The Pacer answered properly (a probe succeeded). */
@@ -843,11 +903,26 @@ export class PacerClient implements PacerGate {
       // Background: the slot is ours only if the claim succeeds. #766: no
       // lateness check before the claim — the DO anchors later slots at the
       // claim time and says how long after it this run may still send.
-      const claim = await this.call(resource, "commit", {
-        reservationId: id,
-        v: PACER_PROTOCOL_VERSION,
-      });
+      let claim: Answer;
+      try {
+        claim = await this.call(resource, "commit", {
+          reservationId: id,
+          v: PACER_PROTOCOL_VERSION,
+        });
+      } catch (exc) {
+        // #771: a failed commit (not the kill switch's 404).
+        if (exc instanceof Fallback && exc.conservative) this.commitFailed(resource, exc.message);
+        throw exc;
+      }
       this.stats.commits += 1;
+      const error = claim.body.error;
+      if (
+        claim.status === 200 ||
+        claim.status === 409 ||
+        (claim.status === 404 && error === "unknown_or_expired")
+      ) {
+        this.commitWorks(resource); // #771: the ledger answered
+      }
       if (claim.status === 200) {
         const sendWithin = finiteNumber(claim.body.sendWithinMs);
         if (sendWithin !== null) this.noteGranted(resource, claim.startedAt + sendWithin);
@@ -871,7 +946,6 @@ export class PacerClient implements PacerGate {
         });
         return;
       }
-      const error = claim.body.error;
       if (claim.status === 409 && error === "too_early") {
         this.stats.claimRetries += 1;
         unused += 1;
@@ -897,6 +971,7 @@ export class PacerClient implements PacerGate {
         await this.sleep(wait);
         continue;
       }
+      this.commitFailed(resource, `commit answered ${claim.status}`);
       throw new Fallback(`commit answered ${claim.status}`);
     }
   }
@@ -914,6 +989,7 @@ export class PacerClient implements PacerGate {
     const st = this.res[resource];
     this.stats.sends += 1;
     st.graceMissStreak = 0;
+    this.commitWorks(resource); // #771
     const now = this.clock();
     st.lastGlobalSendAt = now;
     if (this.deps.trace === undefined) return;
@@ -1041,23 +1117,26 @@ export class PacerClient implements PacerGate {
       throw new Transient(`${op} unreachable (${name})`);
     }
     if (resp.status >= 500) throw new Transient(`${op} answered ${resp.status}`);
-    if (resp.status === 401 || resp.status === 403) {
-      // #769: a deterministic misconfiguration (the token does not match
-      // the Worker's PACER_TOKEN, or the route refuses this runner).
-      this.fatal(
-        `${resource}: ${op} answered ${resp.status} — PAPERPILOT_PACER_TOKEN does not match the Worker's PACER_TOKEN`,
-      );
-    }
     let parsed: unknown = null;
     try {
       parsed = await resp.json();
     } catch {
       parsed = null;
     }
-    const record =
-      typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : {};
+    const isObject = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+    const record = isObject ? (parsed as Record<string, unknown>) : {};
+    if (resp.status === 401 || resp.status === 403) {
+      // #769: a deterministic misconfiguration (the token does not match
+      // the Worker's PACER_TOKEN, or the route refuses this runner).
+      // #771: the Worker always answers JSON; a 401/403 page that is not a
+      // JSON object came from in front of it (WAF / bot rule / Access) —
+      // say so instead of blaming the token. Fatal either way.
+      this.fatal(
+        isObject
+          ? `${resource}: ${op} answered ${resp.status} — PAPERPILOT_PACER_TOKEN does not match the Worker's PACER_TOKEN`
+          : `${resource}: ${op} answered ${resp.status} — blocked in front of the Worker (not a Pacer answer)`,
+      );
+    }
     // The kill switch: the route answers a plain 404 to every op while
     // PACER_ENABLED is off. reserve never 404s otherwise; a commit's own 404
     // carries the ledger's `unknown_or_expired`.
