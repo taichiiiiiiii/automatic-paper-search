@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR4: Publisher DO（純粋な規則＋DO の殻、フラグで無効）と模擬のテスト（#790、design 57 §4・§11・§12、Refs #782 #718）
+
+- `apps/api/src/publisher/rules.ts`: design 57 §4 の規則を純粋な関数で。1 本の列（lease は 1 つ、古い lease の書き込みは 409 の fencing、期限切れは 3 回で `failed`＋知らせ）、優先順（rollback ＞ publish（先着順）＞ rebuild ＞ ingest、30 分待った ingest は 1 回だけ publish より先）、取り込みのまとめ（pending の ingest はチャネルに 1 件、rebuild はテーマごとに 1 件）、版の状態（built → committing → committed → flipped／superseded／abandoned）、**台帳は ref の更新の前**（I11、乗せ直しの X′ も）、**目録は ref の更新の前**（§5.1 の 9、N1）、指し先の `(version_id, epoch)` の比較つきの切り替え、`cursor` は「X の親が作り直しに使った先端」のときだけ進む（§5.4）、テーマの除外と 1 日 1 回の入れ直し（I4・I5、監査済み 4 テーマは除外せず帰せない扱い）、帰せない落ちの間は publish を止め 30 分で失敗（D-57-3）、コードのずれの待ち（試しに数えず 30 分まで）、依頼の状態の突き合わせ（§4.4）。
+- 自動修復（§4.3）は列の lease の外の DO の操作: 条件 1〜3 を同期で読み直し、条件 4（R2 に目録があり、検証を通り、DO の行と一致し、object がすべてある）は注入した R2 の読み手で確かめる（#782 S4: 非同期の読みの後に hold と指し先を読み直してから切り替える）。ロールバック（§7）は指し先をすぐ戻して hold を立て、epoch を上げ、revert の仕事を列の先頭に入れる。戻し先は過去に切り替えた版・チャネルの ref にある・目録が検証を通る、のときだけ（S2）。悪い版の集合は既定で「戻し先の後に切り替えた全部」、運用者が部分集合を渡せる（S1）。revert のパスの計画（S1 の衝突の記録・入れ直し、S3 の監査済みテーマと人が後で消したパスは手順 3 へ）は `plans.ts`。ref の更新の応答が失われた版は `abandoned` のまま切り替えず、作り直しを入れる（S6）。
+- `apps/api/src/durable/publisher-object.ts`: SQLite の DO（Workers Free で使える）。表の行ごとに 1 つのキーで持ち、5 分ごとの alarm で lease の期限と自動修復。段階 3 は `shadow` のチャネルだけを受け付ける。R2 の binding はまだ無い（PR8）ので、目録の検査は閉じた側に落ち、修復とロールバックは何も切り替えない。
+- `/api/publisher/:op`: `PUBLISHER_ENABLED` が "1" でなければ素の 404（マージ・配備しても動きは変わらない）。`PUBLISHER_TOKEN` が無ければ 503、bearer が違えば 401、CORS なし。`wrangler.jsonc` の DO の migration は v1・v2 をそのまま残して v3（`new_sqlite_classes: ["Publisher"]`）を足すだけ。v3 の配備の後は `wrangler rollback` で v3 より前に戻れないので、止めるときは `PUBLISHER_ENABLED` を外す。
+- テスト: design 57 §11 の Publisher の模擬（偽の GitHub・偽の R2・偽の Container・仮想の時計で本物の DO を動かす）で I1〜I8・I10〜I12 と自動修復・ロールバックの (1)〜(8)（(5) 目録の無い・壊れた・object の欠けた版を切り替えない、(6) 目録の後・ref の前に止まった版は切り替わらない、(7) lease を持つ仕事の間の修復と、その仕事の切り替えの epoch の失敗）、S2・S4・S6。§5.1 の順（台帳 → 目録 → ref → 切り替え）を手順の関数のテストで固定（順の外の手順はすべて拒まれ、状態を変えない）。経路のテスト（フラグ off で全部 404）、`wrangler-config.test.ts`（migration は足すだけ、R2 の binding とフラグは無い）。
+
 ### Fixed — 段階 3 PR2: 版の形式のライブラリ・promote の `as_of` の規則・`_quality.json` の `--now`（#785、design 57 §12、Refs #782 #718）
 
 - GitHub の promote の `as_of` を design 57 §3.4 の規則 max(凍結の時刻 `PROMOTE_AS_OF`, 先端の `lineage-quality-v1.json` の `as_of`) にした。**先端の `as_of` は CAS・fast-forward でない push の再試行のたびに、その試しで取った先端から読み直す**（今まではループの前に 1 回だけ決めていた）。重なった run で後から promote した run が古い `as_of` で品質表を作り直し、先に公開された別のテーマが `timestamp_not_future` で blocked のまま公開される穴（design 57 §2.4 の 1）を塞ぐバグ修正。凍結の時刻が今＋120 s より先なら promote しない。先端の `as_of` が未来なら警告だけ、読めなければ警告して今までの規則（凍結の時刻）に戻る。`generated_at` は `as_of` に入れない（`timestamp_not_future` は厳しいまま）。
