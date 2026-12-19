@@ -43,20 +43,29 @@ function ask(
 const nb = (r: PacerResult) => r.body.notBefore as number;
 const rid = (r: PacerResult) => r.body.reservationId as string;
 
-describe("interval sources match the pipeline's per-run pacers", () => {
+describe("intervals keep the real gap above each limit after the client's grace (PR2b)", () => {
   const read = (p: string) =>
     readFileSync(new URL(`../../../pipeline/src/${p}`, import.meta.url), "utf8");
+  const constant = (file: string, name: string): number => {
+    const m = new RegExp(`export const ${name} = ([0-9_]+);`).exec(read(file));
+    expect(m, `${name} in ${file}`).not.toBeNull();
+    return Number(m?.[1]?.replaceAll("_", ""));
+  };
+  const CLIENT = "lineage/shared/pacerClient.ts";
   it("S2 = S2_KEYED_INTERVAL_MS (s2Citations.ts)", () => {
-    const m = /export const S2_KEYED_INTERVAL_MS = ([0-9_]+);/.exec(
-      read("lineage/theme/s2Citations.ts"),
-    );
-    expect(Number(m?.[1]?.replaceAll("_", ""))).toBe(S2);
+    expect(constant("lineage/theme/s2Citations.ts", "S2_KEYED_INTERVAL_MS")).toBe(S2);
   });
-  it("arXiv = ARXIV_CRAWL_DELAY_MS (arxivPacer.ts)", () => {
-    const m = /export const ARXIV_CRAWL_DELAY_MS = ([0-9_]+);/.exec(
-      read("lineage/theme/arxivPacer.ts"),
-    );
-    expect(Number(m?.[1]?.replaceAll("_", ""))).toBe(AX);
+  it("S2: interval − grace ≥ 1 request/s + 100 ms margin", () => {
+    const grace = constant(CLIENT, "PACER_GRACE_S2_MS");
+    expect(grace).toBeGreaterThan(0);
+    expect(S2 - grace).toBeGreaterThanOrEqual(1000 + 100);
+  });
+  it("arXiv: interval ≥ ARXIV_CRAWL_DELAY_MS + grace (arxivPacer.ts, pacerClient.ts)", () => {
+    const crawlDelay = constant("lineage/theme/arxivPacer.ts", "ARXIV_CRAWL_DELAY_MS");
+    const grace = constant(CLIENT, "PACER_GRACE_ARXIV_MS");
+    expect(crawlDelay).toBe(15_000);
+    expect(grace).toBeGreaterThan(0);
+    expect(AX).toBeGreaterThanOrEqual(crawlDelay + grace);
   });
 });
 

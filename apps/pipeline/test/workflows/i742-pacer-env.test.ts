@@ -25,6 +25,10 @@ const GATED_CLIS = [
   "apps/pipeline/src/lineage/theme/cli.ts",
   "apps/pipeline/src/lineage/conference/editionLineageCli.ts",
 ];
+/** PR2b: the collector sends S2 requests (S2 source, citation / author
+ * signals) only where it gets an S2 key; collect-daily-watch has S2 off and
+ * no key, so it sends none. */
+const COLLECT_CLI = "apps/pipeline/src/collect/cli.ts";
 
 const EXPECTED: ReadonlyArray<readonly [string, string, string, "quick" | "background"]> = [
   ["theme-on-demand.yml", "generate", "Generate theme lineage", "quick"],
@@ -42,6 +46,7 @@ const EXPECTED: ReadonlyArray<readonly [string, string, string, "quick" | "backg
     "background",
   ],
   ["collect-weekly.yml", "generate", "Regenerate eligible conference lineages", "background"],
+  ["collect-weekly.yml", "generate", "Run PaperPilot collector", "background"],
 ];
 
 function allSteps(): Array<{ file: string; jobId: string; job: YamlDoc; step: YamlDoc }> {
@@ -67,10 +72,12 @@ describe("#742: global Pacer settings in the generation workflows", () => {
     expect(env.PAPERPILOT_PACER_LANE).toBe(lane);
   });
 
-  it("every step running a gated CLI carries the settings (no S2/arXiv step left out)", () => {
-    const running = allSteps().filter(({ step }) =>
-      GATED_CLIS.some((cli) => typeof step.run === "string" && step.run.includes(cli)),
-    );
+  it("every step running a gated CLI (or the keyed collector) carries the settings", () => {
+    const running = allSteps().filter(({ step }) => {
+      if (typeof step.run !== "string") return false;
+      if (GATED_CLIS.some((cli) => step.run.includes(cli))) return true;
+      return step.run.includes(COLLECT_CLI) && step.env?.PAPERPILOT_S2_API_KEY !== undefined;
+    });
     const ids = running.map(({ file, jobId, step }) => `${file} ${jobId}/${String(step.name)}`);
     expect(ids.sort()).toEqual(EXPECTED.map(([f, j, n]) => `${f} ${j}/${n}`).sort());
   });

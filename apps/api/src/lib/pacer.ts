@@ -37,16 +37,20 @@
 //   quick callers do not commit (never preempted; saves a DO request on
 //   the Free plan's 100k/day, which /api/themes shares). They wait `waitMs`
 //   (the DO's clock) and give the slot up and reserve again when their
-//   local wait overshoots by more than a small grace (S2 ~250 ms), since a
-//   late send shrinks the real gap to the next slot.
+//   lateness — measured from before the reserve request — exceeds a small
+//   grace (S2 150 ms, arXiv 1 s), since a late send shrinks the real gap to
+//   the next slot.
 //
-// Interval sources (pinned against the pipeline by test/lib/pacer.test.ts):
-// arXiv = ARXIV_CRAWL_DELAY_MS (robots.txt Crawl-delay 15 s,
-// apps/pipeline/src/lineage/theme/arxivPacer.ts); S2 = S2_KEYED_INTERVAL_MS
-// (1 request/s per key plus a margin, #555,
-// apps/pipeline/src/lineage/theme/s2Citations.ts). The S2 limit is per key
-// and every PaperPilot caller uses the same key, so one global S2 queue is
-// the per-key spacing.
+// Intervals (pinned against the pipeline by test/lib/pacer.test.ts): a
+// client may send up to its grace after notBefore (pipeline
+// PACER_GRACE_*_MS, apps/pipeline/src/lineage/shared/pacerClient.ts), so
+// each interval is the limit PLUS that grace (PR2b, #742 review):
+// arXiv 16.5 s ≥ ARXIV_CRAWL_DELAY_MS (robots.txt Crawl-delay 15 s,
+// apps/pipeline/src/lineage/theme/arxivPacer.ts) + 1 s; S2 1250 ms =
+// S2_KEYED_INTERVAL_MS (#555, apps/pipeline/src/lineage/theme/s2Citations.ts)
+// ≥ the 1 request/s key limit + 150 ms + a 100 ms margin. The S2 limit is
+// per key and every PaperPilot caller uses the same key, so one global S2
+// queue is the per-key spacing.
 
 export const PACER_RESOURCES = ["s2", "arxiv"] as const;
 export type PacerResource = (typeof PACER_RESOURCES)[number];
@@ -55,7 +59,7 @@ export type PacerLane = (typeof PACER_LANES)[number];
 
 export const PACER_INTERVAL_MS: Readonly<Record<PacerResource, number>> = {
   s2: 1250,
-  arxiv: 15_000,
+  arxiv: 16_500,
 };
 /** Reservation lifetime after notBefore; after it, unused = sent. */
 export const PACER_RESERVATION_TTL_MS = 5_000;

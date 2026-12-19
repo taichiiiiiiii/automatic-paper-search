@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 1: Pacer client を有効にする前に直すこと（PR2b、#742、Refs #718）
+
+- 遅れを reserve の要求を出す前から測る（「経過時間 − `waitMs`」、返事の遅れも数える）。猶予は arXiv 1 s・S2 150 ms。Worker の Pacer の arXiv の間隔を 15 s → **16.5 s** に（16.5 − 1 ≥ Crawl-delay 15 s）。S2 は 1250 ms のまま（1250 − 150 ≥ 1 秒 1 回＋100 ms）。`apps/api/test/lib/pacer.test.ts` は等号の固定をやめ、「間隔 ≥ 上限＋猶予」を pipeline の定数から確かめる。
+- 429 の待ちや取り直しの回数では Pacer を切らない（step の timeout まで待ち、5 分ごと・20 回ごとにログ）。切るのは届かない・時間切れ・5xx・404・401/403・約束を外れた返事だけ。
+- 種の検索（`discoverSeeds` の `paper/search`・`paper/batch`）と collect-weekly の collector の S2（source・citation/author の signal）も `withPacerGate` で Pacer を通す。env が無ければ deps をそのまま渡す（動きは 1 バイトも変わらない。テストで固定）。collector の step に Pacer の 3 つの値（background）を足した。
+- 軽微: Pacer の fetch は `redirect: "error"`、`waitMs` 0 の background の予約は commit しない、`ArxivPacer` は全体の枠を待つ間に来た demand にその枠を渡す。design 56 §1.5 に `arxiv` の資源は arxiv.org の HTML だけであることと、Pacer の外に残る S2 の呼び出しの一覧（手で動かす CLI は生成の時間を外して流す）を書いた。
+
 ### Fixed — Groq の内蔵 RPM を Free Plan の 10 RPM に下げた（#750）
 
 - Groq の Free Plan は `openai/gpt-oss-120b`・`openai/gpt-oss-20b` とも 10 RPM / 100 RPD / 8K TPM / 200K TPD（https://console.groq.com/docs/rate-limits 、2026-12-19 確認）。`apps/pipeline/src/lineage/llm/groq.ts` の `MODEL_PACING` は 2 モデルとも 20 RPM のままだったので、10 RPM（呼び出しの間隔 6000 ms）に下げた。TPM は 6000 のまま（8K から変わらない。分類の質問は推論込みで最大 約 1.5K トークンなので、実際には TPM が先に効き 60 秒で約 4 回）。コメントに確認日と URL を入れ、30 RPM と書いていた箇所を直した。
