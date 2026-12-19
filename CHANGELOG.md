@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 1: Pacer を再び有効にする前の守り（#769、#768 の再レビューの続き、Refs #766 #742）
+
+- Pacer は止めたまま（`PACER_ENABLED` は戻さない。deploy もしない）。
+- run の中の全体 → 今の pacer（kill switch の 404）: 送信中の全体の acquire を資源ごとに数え、渡された枠を送れる最後の時刻（notBefore＋許容の遅れ、commit した枠は確保＋`sendWithinMs`）を覚え、今の pacer の最初の送信は送信中が 0 になってその時刻から 1 間隔後（b2。同時の呼び出しで B が 1250 ms に今の pacer で送り、A が 3000 ms に全体の枠で送ることがなくなった）。stats の行に `in_flight_waits`。
+- 決まった設定の誤りで run を早く終える（終了コード 8 = `EXIT_PACER_FATAL`）: Pacer の 401/403 と 429 `client_outdated` はその場で、fail closed と Pacer でない 429 は 10 分（`PACER_UNANSWERED_MAX_MS`）答えが無ければ。`::error::` を 1 行（URL・token なし）出して終える。theme-on-demand は生成の step が失敗して何も公開せず、run は `failure` になり Worker の run-status が依頼を「失敗」と返す（40 分の timeout まで待たない）。regen-themes・conference-lineage-regen・collect-weekly の繰り返しは最初の 8 で止めて step を失敗にする。
+- 古い client の締め出し: client は reserve・commit・cancel に `v: 2` を付け、DO は `v` の無い reserve に台帳に触る前に 429 `{error: "client_outdated", retryAfterMs: 600000}` を返す（何も保存しない）。PR2b 以後の client は 429 では Pacer を離れず送らないことを git の履歴で確かめ、re-run で戻りうる 2 つの版（#756・#768）をそのまま写したテストで、40 分送らず要求 ≤ 5 件を固定した。PR2（#751）の版だけは 15 分の 429 で今の pacer に戻るが、その版で Pacer を使った run は無い。
+- design 56 §1.5・§4.1: 120 s ごとの確かめ直しは多重の守りにすぎないこと、再び有効にする条件に「#769 より前の run を re-run しない・古いブランチで dispatch しない・Worker の版が #769 より後・測定で `req_per_day_*` を読む（Workers Free の 1 日 10 万要求を `/api/themes` と共有）」を足した。
+- テスト: `pacerInFlight769.test.ts`（その例と、本物の DO の規則で kill switch を 2 回切り替える 2 本 × 同時 3 呼び出しの sim。#769 の前の client では両方とも落ちる）、`pacerGuards769.test.ts`、`test/workflows/r769-pacer-fatal-exit.test.ts`、apps/api の parser・route（`Retry-After: 600`、何も保存しない）。
+
 ### Fixed — 段階 1: 全体 Pacer の livelock と fallback の間隔（#766、#768 のレビューの直し、Refs #742）
 
 - 測定（#755）で 2 本の background の run が S2 を 1 件も送れずに 60 分の timeout になった原因を直した（Pacer は kill switch で止めたまま。この変更では戻さない）。background の枠の遅れは reserve＋commit の往復（≒280 ms）で必ず猶予 150 ms を超え、他の run の `background_busy` の 429 が「15 回で切る」の数え上げを戻していた。

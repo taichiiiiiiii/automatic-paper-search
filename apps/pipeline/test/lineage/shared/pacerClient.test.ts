@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FetchInit, HttpResponseLike } from "../../../src/collect/http/requestWithRetry.js";
 import {
+  EXIT_PACER_FATAL,
   PACER_429_FAST_POLLS,
   PACER_429_SLOW_POLL_MS,
   PACER_CLOSED_REPROBE_MS,
@@ -23,8 +24,10 @@ import {
   PACER_THROTTLE_MAX_MS,
   PACER_THROTTLE_MS,
   PACER_TRANSIENT_ATTEMPTS,
+  PACER_UNANSWERED_MAX_MS,
   PACER_WAIT_LOG_EVERY_MS,
   PacerClient,
+  PacerFatalError,
   type PacerFetch,
   type PacerGate,
   type PacerHttpResponse,
@@ -81,6 +84,7 @@ function harness(
   script: Step[],
   overshoot: Record<number, number> = {},
   replyDelayMs: Record<number, number> = {},
+  onFatal?: (reason: string) => void,
 ): Harness {
   const clock = { t: 1_000 };
   const calls: Harness["calls"] = [];
@@ -117,6 +121,7 @@ function harness(
       clock.t += ms + (overshoot[sleeps.length - 1] ?? 0);
     },
     logger: { warn: (m) => warnings.push(m) },
+    ...(onFatal ? { onFatal } : {}),
   });
   return { client, calls, sleeps, warnings, clock };
 }
@@ -214,7 +219,7 @@ describe("quick lane", () => {
     await h.client.acquire("s2");
     expect(h.sleeps).toEqual([700]);
     expect(ops(h)).toEqual(["reserve"]);
-    expect(h.calls[0]?.body).toEqual({ resource: "s2", lane: "quick", runId: "123-1" });
+    expect(h.calls[0]?.body).toEqual({ resource: "s2", lane: "quick", runId: "123-1", v: 2 });
     expect(h.calls[0]?.auth).toBe(`Bearer ${TOKEN}`);
     expect(h.client.stats.commits).toBe(0);
   });
@@ -239,7 +244,7 @@ describe("grace: a late wake-up gives the slot up and reserves again", () => {
     );
     await h.client.acquire("s2");
     expect(ops(h)).toEqual(["reserve", "cancel", "reserve"]);
-    expect(h.calls[1]?.body).toEqual({ reservationId: "s2_a" });
+    expect(h.calls[1]?.body).toEqual({ reservationId: "s2_a", v: 2 });
     expect(h.sleeps).toEqual([1000, 1250]);
     expect(h.client.stats.graceRetries).toBe(1);
     expect(h.client.fallbackReason).toBeNull();
@@ -361,7 +366,7 @@ describe("background lane: claim with commit, send only on 200", () => {
     await h.client.acquire("arxiv");
     expect(ops(h)).toEqual(["reserve", "commit"]);
     expect(h.calls[1]!.at - h.calls[0]!.at).toBe(15_000);
-    expect(h.calls[1]?.body).toEqual({ reservationId: "arxiv_a" });
+    expect(h.calls[1]?.body).toEqual({ reservationId: "arxiv_a", v: 2 });
   });
 
   it("409 preempted -> re-reserve (no send on the lost slot)", async () => {
@@ -373,7 +378,7 @@ describe("background lane: claim with commit, send only on 200", () => {
     ]);
     await h.client.acquire("arxiv");
     expect(ops(h)).toEqual(["reserve", "commit", "reserve", "commit"]);
-    expect(h.calls[3]?.body).toEqual({ reservationId: "arxiv_b" });
+    expect(h.calls[3]?.body).toEqual({ reservationId: "arxiv_b", v: 2 });
     expect(h.client.stats.claimRetries).toBe(1);
   });
 
@@ -462,7 +467,7 @@ describe("Pacer pressure never switches the Pacer off (PR2b)", () => {
     await h.client.acquire("s2");
     expect(h.client.fallbackReason).toBeNull();
     expect(h.client.stats.claimRetries).toBe(n);
-    expect(h.calls.at(-1)?.body).toEqual({ reservationId: "s2_last" });
+    expect(h.calls.at(-1)?.body).toEqual({ reservationId: "s2_last", v: 2 });
     expect(h.warnings).toHaveLength(2);
     expect(h.warnings[0]).toMatch(/still no s2 slot after 20 reservations/);
   });
@@ -523,10 +528,10 @@ describe("#768 (L1): a broken Pacer fails closed — no send until it answers ag
     expect(h.client.stats.probes).toBe(0);
   });
 
+  // #769: 401/403 end the run instead (see the #769 tests below).
   const final: Array<[string, () => Step]> = [
-    ["401", () => answer(401, { ok: false, error: "unauthorized" })],
-    ["403", () => answer(403, { ok: false, error: "forbidden" })],
     ["malformed", () => answer(200, { ok: true })],
+    ["unexpected 4xx", () => answer(400, { ok: false, error: "invalid_body" })],
   ];
   for (const [name, step] of final) {
     it(`${name}: fails closed at once (no retries), probes until a proper answer`, async () => {
@@ -586,8 +591,8 @@ describe("#768 (L1): a broken Pacer fails closed — no send until it answers ag
   it("concurrent callers share one probe (one Worker request per probe interval)", async () => {
     const g = gated("background", {
       s2: [
-        answer(401, { ok: false }),
-        answer(401, { ok: false }), // probe 1 (shared by all three)
+        answer(200, { ok: true }), // malformed (#769: a 401 ends the run)
+        answer(200, { ok: true }), // probe 1 (shared by all three)
         granted("s2_a", 0), // probe 2: back
         granted("s2_b", 0),
         granted("s2_c", 0),
@@ -614,7 +619,7 @@ describe("#768 (L1): a broken Pacer fails closed — no send until it answers ag
 
   it("per resource: a closed S2 never holds arXiv back", async () => {
     const g = gated("quick", {
-      s2: [answer(401, { ok: false }), granted("s2_a", 0)],
+      s2: [answer(200, { ok: true }), granted("s2_a", 0)],
       arxiv: [granted("arxiv_a", 0)],
     });
     const s2 = g.client.acquire("s2");
@@ -641,21 +646,52 @@ describe("#768 (L1): a broken Pacer fails closed — no send until it answers ag
     expect(h.warnings[0]).toMatch(/commit answered 500.*failing closed/);
   });
 
-  it("a Pacer that never comes back keeps failing closed (the step timeout ends the run)", async () => {
-    const script: Step[] = [answer(403, { ok: false })];
-    const probes = 200; // 150 min
-    for (let i = 0; i < probes; i++) script.push(unavailable());
-    script.push(granted("s2_a", 0));
-    const h = harness("quick", script);
-    await h.client.acquire("s2");
-    expect(h.client.stats.probes).toBe(probes + 1);
+  it(`#769: a Pacer that never comes back ends the run after ${PACER_UNANSWERED_MAX_MS / 60_000} min (exit ${EXIT_PACER_FATAL}), sending nothing`, async () => {
+    const script: Step[] = [];
+    for (let i = 0; i < 400; i++) script.push(unavailable());
+    const fatal: string[] = [];
+    const h = harness("quick", script, {}, {}, (r) => fatal.push(r));
+    const t0 = h.clock.t;
+    await expect(h.client.acquire("s2")).rejects.toBeInstanceOf(PacerFatalError);
+    expect(fatal).toHaveLength(1);
+    expect(fatal[0]).toMatch(/^s2: no answer from the Pacer for 1\d min/);
+    expect(h.client.stats.sends).toBe(0);
     expect(h.client.stats.ownSends).toBe(0);
-    // a progress line every 5 min of closed wait
-    // a progress line about every 5 min of closed wait (checked at each probe)
-    const expected = (probes * PACER_CLOSED_REPROBE_MS) / PACER_WAIT_LOG_EVERY_MS;
-    const lines = h.warnings.filter((w) => /still failed closed/.test(w)).length;
-    expect(lines).toBeGreaterThanOrEqual(Math.floor(expected * 0.8));
-    expect(lines).toBeLessThanOrEqual(Math.ceil(expected));
+    // closed after the 5 attempts (15 s), then one probe per 45 s: the
+    // first failed probe at or after 10 min ends it
+    const closedFor = h.clock.t - t0 - 15_000;
+    expect(closedFor).toBeGreaterThanOrEqual(PACER_UNANSWERED_MAX_MS);
+    expect(closedFor).toBeLessThan(PACER_UNANSWERED_MAX_MS + PACER_CLOSED_REPROBE_MS);
+    expect(h.client.stats.probes).toBe(
+      Math.ceil(PACER_UNANSWERED_MAX_MS / PACER_CLOSED_REPROBE_MS),
+    );
+    // a progress line about every 5 min, then the fatal line
+    expect(h.warnings.filter((w) => /still failed closed/.test(w)).length).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(h.warnings.at(-1)).toMatch(/ending the run \(exit 8\)/);
+    for (const w of h.warnings) expect(w).not.toContain(TOKEN);
+    // every later acquire (any resource) rejects at once, without a request
+    const calls = h.calls.length;
+    await expect(h.client.acquire("arxiv")).rejects.toBeInstanceOf(PacerFatalError);
+    expect(h.calls.length).toBe(calls);
+    expect(h.client.summary()).toMatch(/ fatal=yes /);
+  });
+
+  it("#769: a Pacer that answers again before the cap keeps the run (the clock restarts)", async () => {
+    const probes = Math.ceil(PACER_UNANSWERED_MAX_MS / PACER_CLOSED_REPROBE_MS) - 1;
+    const script: Step[] = [answer(200, { ok: true })]; // malformed → closed
+    for (let i = 0; i < probes - 1; i++) script.push(unavailable());
+    script.push(granted("s2_a", 0)); // answers just before the cap
+    script.push(answer(200, { ok: true })); // breaks again: a new 10 min
+    for (let i = 0; i < probes - 1; i++) script.push(unavailable());
+    script.push(granted("s2_b", 0));
+    const fatal: string[] = [];
+    const h = harness("quick", script, {}, {}, (r) => fatal.push(r));
+    await h.client.acquire("s2");
+    await h.client.acquire("s2");
+    expect(fatal).toEqual([]);
+    expect(h.client.stats.sends).toBe(2);
   });
 });
 
@@ -709,11 +745,14 @@ describe("#768 (C5): the kill switch (404) — own pacer, re-probe, spacing acro
     await h.client.acquire("s2");
     const lastGlobal = h.clock.t;
     h.clock.t += 200;
-    await h.client.acquire("s2"); // 404 → own; waits until lastGlobal + 1600
-    expect(h.clock.t).toBe(lastGlobal + 1600);
-    expect(h.client.stats.switchWaitMs).toBe(1400);
+    // 404 → own. #769 (b2): it counts from the latest point the granted
+    // slot could have been sent at (notBefore + the 300 ms allowance), so
+    // it waits until lastGlobal + 300 + 1600.
+    await h.client.acquire("s2");
+    expect(h.clock.t).toBe(lastGlobal + 300 + 1600);
+    expect(h.client.stats.switchWaitMs).toBe(1700);
     await h.client.acquire("s2"); // the next own send: the run's own pacer only
-    expect(h.clock.t).toBe(lastGlobal + 1600);
+    expect(h.clock.t).toBe(lastGlobal + 300 + 1600);
   });
 
   it("a plain 404 on commit (kill switch mid-acquire) is the kill switch, not a fail-closed", async () => {
@@ -1087,7 +1126,7 @@ describe("PR2c: lateness after the commit reply (an older Pacer without sendWith
       );
       await h.client.acquire(resource);
       expect(ops(h), resource).toEqual(["reserve", "commit", "reserve", "commit"]);
-      expect(h.calls[3]?.body).toEqual({ reservationId: `${resource}_b` });
+      expect(h.calls[3]?.body).toEqual({ reservationId: `${resource}_b`, v: 2 });
       expect(h.client.stats.lateClaims).toBe(1);
       expect(h.client.stats.graceRetries).toBe(1);
       expect(h.client.stats.cancels).toBe(0);
@@ -1142,6 +1181,7 @@ describe("#766: grace misses widen the slot; never a fallback while the Pacer an
       lane: "quick",
       runId: "123-1",
       span: 2,
+      v: 2,
     });
     expect(h.client.stats.sends).toBe(1);
     expect(h.warnings).toHaveLength(1);
@@ -1251,7 +1291,8 @@ describe("#766: grace misses widen the slot; never a fallback while the Pacer an
   });
 
   it("#768 (L2): an arXiv send does not reset the S2 streak", async () => {
-    // S2: 14 late slots, then the Pacer breaks (401) → S2 fails closed with
+    // S2: 14 late slots, then the Pacer breaks (a malformed answer; #769: a
+    // 401 now ends the run) → S2 fails closed with
     // its streak at 14. Meanwhile arXiv sends. Then the S2 probe's slot is
     // late too: miss 15 → span 2 (a shared streak would have been reset by
     // the arXiv send and stayed at span 1).
@@ -1261,7 +1302,7 @@ describe("#766: grace misses widen the slot; never a fallback while the Pacer an
     for (let i = 0; i < PACER_GRACE_MISS_LIMIT - 1; i++) {
       queue.push([granted(`s2_${i}`, 0), late], [OK, 0]);
     }
-    queue.push([answer(401, { ok: false }), 0]);
+    queue.push([answer(200, { ok: true }), 0]);
     const bodies: Array<Record<string, unknown>> = [];
     let release: () => void = () => {};
     const c = new PacerClient({
@@ -1301,7 +1342,7 @@ describe("#766: grace misses widen the slot; never a fallback while the Pacer an
     await s2;
     expect(c.spanOf("s2")).toBe(2);
     expect(c.spanOf("arxiv")).toBe(1);
-    expect(bodies.at(-1)).toEqual({ resource: "s2", lane: "quick", runId: "1-1", span: 2 });
+    expect(bodies.at(-1)).toEqual({ resource: "s2", lane: "quick", runId: "1-1", span: 2, v: 2 });
   });
 
   it(`${PACER_MAX_ROUNDS_PER_ACQUIRE} unusable slots in one acquire: warn once, then re-reserve every ${PACER_THROTTLE_MS / 1000} s`, async () => {

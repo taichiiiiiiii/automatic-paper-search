@@ -83,7 +83,7 @@ function setup(envOverrides: Partial<Env> = {}, clock = { now: T0 }) {
   return { call, data, restart, clock, backend };
 }
 
-const reserveBody = { resource: "arxiv", lane: "quick", runId: "run-1" };
+const reserveBody = { resource: "arxiv", lane: "quick", runId: "run-1", v: 2 };
 
 describe("flag off (default): the routes do not exist", () => {
   for (const flag of [undefined, "", "0", "true", "1 "]) {
@@ -178,7 +178,7 @@ describe("validation", () => {
   it("bad bodies -> 400 / 413", async () => {
     const { call } = setup();
     expect(
-      (await call("reserve", { resource: "openalex", lane: "quick", runId: "r" })).status,
+      (await call("reserve", { resource: "openalex", lane: "quick", runId: "r", v: 2 })).status,
     ).toBe(400);
     expect((await call("cancel", { reservationId: "nope" })).status).toBe(400);
     expect((await call("reserve", { ...reserveBody, runId: "x".repeat(2000) })).status).toBe(413);
@@ -218,7 +218,7 @@ describe("background claim race through the DO (#742 review)", () => {
   it("a preempted background caller is refused at its claim and re-reserves after quick", async () => {
     const { call, clock } = setup();
     const AX = PACER_INTERVAL_MS.arxiv;
-    const bgBody = { resource: "arxiv", lane: "background", runId: "bg-1" };
+    const bgBody = { resource: "arxiv", lane: "background", runId: "bg-1", v: 2 };
     // Background sends at T0 (claimed), then reserves the next slot T0+15s.
     const first = await grant(call("reserve", bgBody));
     expect((await call("commit", { reservationId: first.reservationId })).status).toBe(200);
@@ -246,7 +246,7 @@ describe("background claim race through the DO (#742 review)", () => {
   it("once claimed at notBefore, a background slot can no longer be preempted", async () => {
     const { call, clock } = setup();
     const S2 = PACER_INTERVAL_MS.s2;
-    const bgBody = { resource: "s2", lane: "background", runId: "bg-1" };
+    const bgBody = { resource: "s2", lane: "background", runId: "bg-1", v: 2 };
     await call("reserve", bgBody);
     clock.now = T0 + 10;
     const pending = await grant(call("reserve", bgBody));
@@ -299,10 +299,38 @@ describe("round trip through the Durable Object", () => {
     expect(await again.json()).toEqual({ ok: false, error: "cancelled" });
   });
 
+  it("#769: a reserve without v (an old client) gets 429 client_outdated, Retry-After 600 s, and nothing is stored", async () => {
+    const { call, data } = setup();
+    const { v: _v, ...oldBody } = reserveBody;
+    for (const lane of ["quick", "background"]) {
+      const resp = await call("reserve", { ...oldBody, lane });
+      expect(resp.status).toBe(429);
+      expect(resp.headers.get("retry-after")).toBe("600");
+      expect(await resp.json()).toEqual({
+        ok: false,
+        error: "client_outdated",
+        retryAfterMs: 600_000,
+      });
+    }
+    expect(data.size).toBe(0); // no slot, no waiter, no write
+    // a current client is served at once (the old one took nothing)
+    const fresh = (await (await call("reserve", reserveBody)).json()) as Record<string, unknown>;
+    expect(fresh).toMatchObject({ ok: true, notBefore: T0, waitMs: 0 });
+    // a malformed v is a 400 (only a current client sends v)
+    expect((await call("reserve", { ...reserveBody, v: "2" })).status).toBe(400);
+    // commit / cancel do not need v (the egress consume calls the DO directly)
+    expect((await call("commit", { reservationId: fresh.reservationId })).status).toBe(200);
+  });
+
   it("refusals are 429 with Retry-After in seconds", async () => {
     const { call } = setup();
     await call("reserve", reserveBody);
-    const resp = await call("reserve", { resource: "arxiv", lane: "background", runId: "bg" });
+    const resp = await call("reserve", {
+      resource: "arxiv",
+      lane: "background",
+      runId: "bg",
+      v: 2,
+    });
     expect(resp.status).toBe(429);
     const body = (await resp.json()) as Record<string, unknown>;
     expect(body.error).toBe("background_blocked");
@@ -313,8 +341,8 @@ describe("round trip through the Durable Object", () => {
 
   it("reads PACER_S2_BACKGROUND_SHARE (0 = S2 background blocked during quick)", async () => {
     const { call } = setup({ PACER_S2_BACKGROUND_SHARE: "0" });
-    await call("reserve", { resource: "s2", lane: "quick", runId: "q" });
-    const resp = await call("reserve", { resource: "s2", lane: "background", runId: "bg" });
+    await call("reserve", { resource: "s2", lane: "quick", runId: "q", v: 2 });
+    const resp = await call("reserve", { resource: "s2", lane: "background", runId: "bg", v: 2 });
     expect(((await resp.json()) as Record<string, unknown>).error).toBe("background_blocked");
   });
 

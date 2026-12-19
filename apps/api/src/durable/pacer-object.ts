@@ -17,6 +17,7 @@ import {
   commit,
   DEFAULT_PACER_CONFIG,
   emptyResourceState,
+  outdatedClientRefusal,
   PACER_RESOURCES,
   type PacerConfig,
   type PacerResource,
@@ -94,6 +95,10 @@ export class Pacer {
     if (op === "reserve") {
       const req = parseReserveRequest(body);
       if (!req) return Response.json({ ok: false, error: "invalid_body" }, { status: 400 });
+      // #769: an old client is refused before the ledger is touched (no
+      // slot, no waiter, nothing stored).
+      const outdated = outdatedClientRefusal(req);
+      if (outdated) return Response.json(outdated.body, { status: outdated.status });
       return this.run(req.resource, (s, now) =>
         reserve(s, req, now, () => crypto.randomUUID(), this.config),
       );

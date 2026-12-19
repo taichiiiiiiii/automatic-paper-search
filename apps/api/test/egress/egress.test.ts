@@ -937,7 +937,7 @@ describe("global Pacer hook (S2 keyed, arXiv)", () => {
         }),
       );
     const reserve = async (resource: "s2" | "arxiv", lane: "quick" | "background" = "quick") =>
-      (await (await backend("reserve", { resource, lane, runId: "run-1" })).json()) as {
+      (await (await backend("reserve", { resource, lane, runId: "run-1", v: 2 })).json()) as {
         reservationId: string;
         waitMs: number;
       };
@@ -1136,7 +1136,7 @@ describe("#758 must-fix: a reservation lets exactly one request out", () => {
       const clock = { now: T0 };
       const p = realPacer(clock);
       const { call, sent, logs } = setup({ pacer: pacerHookFromBackend(p.backend) });
-      const r = await p.json("reserve", { resource, lane: "quick", runId: "run-1" });
+      const r = await p.json("reserve", { resource, lane: "quick", runId: "run-1", v: 2 });
       const id = r.body.reservationId as string;
       const h = { ...headers, [EGRESS_PACER_RESERVATION_HEADER]: id };
       expect((await call(url, { headers: h })).res.status).toBe(200);
@@ -1161,7 +1161,12 @@ describe("#758 must-fix: a reservation lets exactly one request out", () => {
     const clock = { now: T0 };
     const p = realPacer(clock);
     const { call, sent } = setup({ pacer: pacerHookFromBackend(p.backend) });
-    const first = await p.json("reserve", { resource: "arxiv", lane: "background", runId: "r" });
+    const first = await p.json("reserve", {
+      resource: "arxiv",
+      lane: "background",
+      runId: "r",
+      v: 2,
+    });
     const id = first.body.reservationId as string;
     // the stage 1 client's own claim (plain commit) stays idempotent
     expect((await p.json("commit", { reservationId: id })).body).toMatchObject({

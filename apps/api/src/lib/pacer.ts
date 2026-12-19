@@ -98,6 +98,19 @@
 // instead: S2 1300 ms = 1 req/s + 300 ms (cold handshake ~200 ms + one-way
 // jitter ~100 ms), interval 1600 ms (grace 300 ms unchanged).
 
+// #769 (old-client guard, before the Pacer is re-enabled): the client
+// sends the protocol version `v` on every call; a reserve without
+// `v >= PACER_PROTOCOL_VERSION` is refused with 429 `client_outdated`
+// (retryAfterMs 10 min) before the ledger is touched — no slot, no place
+// in the background queue, no state written. A re-run of a workflow run
+// started before this change checks out its OLD SHA, and that client
+// (#742 PR2b … #768) treats every 429 as Pacer pressure: it waits and
+// asks again, never leaves the Pacer and never sends (verified in the
+// pacerClient.ts history; design 56 §4.1). A 400 would have been wrong:
+// those clients fall back to their own pacer on any other non-200 answer.
+// commit/cancel do not require `v` (an old client never gets a slot, and
+// the egress intercept's consume, #758, calls the DO directly).
+
 export const PACER_RESOURCES = ["s2", "arxiv"] as const;
 export type PacerResource = (typeof PACER_RESOURCES)[number];
 export const PACER_LANES = ["quick", "background"] as const;
@@ -269,6 +282,23 @@ export interface ReserveRequest {
   runId: string;
   /** #766: optional wide slot (1–PACER_MAX_SPAN); absent = 1. */
   span?: number;
+  /** #769: the client's protocol version; absent = a pre-#769 client. */
+  v?: number;
+}
+
+/** #769: the protocol version a client must send (`v`) to get a slot. */
+export const PACER_PROTOCOL_VERSION = 2;
+/** #769: retryAfterMs of `client_outdated` (bounds an old client's polls:
+ * one reserve per 10 min until its step times out). */
+export const PACER_CLIENT_OUTDATED_RETRY_MS = 600_000;
+const MAX_PROTOCOL_VERSION = 1000;
+
+/** #769: the refusal for a client older than {@link PACER_PROTOCOL_VERSION}
+ * (see the header), or null for a current one. Pure; the DO answers it
+ * before {@link reserve} runs, so the ledger state is untouched. */
+export function outdatedClientRefusal(request: ReserveRequest): PacerResult | null {
+  if ((request.v ?? 0) >= PACER_PROTOCOL_VERSION) return null;
+  return refused("client_outdated", PACER_CLIENT_OUTDATED_RETRY_MS);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -277,7 +307,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseReserveRequest(value: unknown): ReserveRequest | null {
   if (!isRecord(value)) return null;
-  const { resource, lane, runId, span } = value;
+  const { resource, lane, runId, span, v } = value;
   if (!PACER_RESOURCES.includes(resource as PacerResource)) return null;
   if (!PACER_LANES.includes(lane as PacerLane)) return null;
   if (typeof runId !== "string" || !RUN_ID.test(runId)) return null;
@@ -286,6 +316,14 @@ export function parseReserveRequest(value: unknown): ReserveRequest | null {
     lane: lane as PacerLane,
     runId,
   };
+  // #769: absent = an old client (refused by outdatedClientRefusal, never
+  // here: a 400 would make it fall back to its own pacer).
+  if (v !== undefined) {
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > MAX_PROTOCOL_VERSION) {
+      return null;
+    }
+    parsed.v = v;
+  }
   if (span === undefined || span === 1) return parsed;
   if (typeof span !== "number" || !Number.isInteger(span) || span < 1 || span > PACER_MAX_SPAN) {
     return null;

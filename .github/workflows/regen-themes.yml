@@ -253,6 +253,11 @@ jobs:
           attempted=0
           degraded=()
           refused=()
+          # #769: exit 8 = the global Pacer is misconfigured (401/403, an
+          # outdated client, or no answer for 10 min). Every later theme
+          # would fail the same way, so stop at once and fail the step:
+          # nothing of this run is packaged or promoted (published kept).
+          pacer_fatal=0
           for raw_theme in "${THEMES[@]}"; do
             theme="$(printf '%s' "$raw_theme" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
             if ! [[ "$theme" =~ $THEME_RE ]]; then
@@ -295,6 +300,10 @@ jobs:
               elif [ "$rc" -eq 6 ]; then
                 refused+=("$theme")
                 echo "::error::regen refused for $theme: the rebuild would hide or shrink the published theme; published files kept (see the ::error:: line above)"
+              elif [ "$rc" -eq 8 ]; then
+                pacer_fatal=1
+                echo "::error::regen stopped at $theme: the global Pacer is misconfigured (exit 8, see the ::error:: line above); no theme of this run is published"
+                break
               else
                 echo "::warning::regen failed (exit $rc) for $theme; previous build retained"
               fi
@@ -328,6 +337,10 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           if [ "$succeeded" -eq 0 ]; then
             echo "::error::all theme regenerations failed (state is still promoted; the verdict job fails this run)"
+          fi
+          if [ "$pacer_fatal" -eq 1 ]; then
+            echo "- Stopped: the global Pacer is misconfigured (exit 8); nothing is promoted" >> "$GITHUB_STEP_SUMMARY"
+            exit 8
           fi
 
       - name: Build missing side files (new papers, code links)

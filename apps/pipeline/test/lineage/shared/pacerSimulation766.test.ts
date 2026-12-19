@@ -44,6 +44,7 @@ import {
   commit as doCommit,
   reserve as doReserve,
   emptyResourceState,
+  outdatedClientRefusal,
   PACER_INTERVAL_MS,
   PACER_MIN_GAP_MS,
   type PacerResourceState,
@@ -226,7 +227,11 @@ async function simulate(
     if (op === "reserve") {
       const req = parseReserveRequest(body);
       if (!req) throw new Error("invalid reserve body");
-      return doReserve(states[req.resource], req, sim.now, newId, DEFAULT_PACER_CONFIG);
+      // #769: the DO's old-client guard runs first (this client sends v).
+      return (
+        outdatedClientRefusal(req) ??
+        doReserve(states[req.resource], req, sim.now, newId, DEFAULT_PACER_CONFIG)
+      );
     }
     const ref = parseReservationRef(body);
     if (!ref) throw new Error(`invalid ${op} body`);
