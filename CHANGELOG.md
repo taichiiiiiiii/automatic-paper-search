@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 1: pipeline の全体 Pacer client（PR2、#742、Refs #718）
+
+- `apps/pipeline/src/lineage/shared/pacerClient.ts`: S2 の pacer（`S2CitationSource`、#555）と arXiv の pacer（`ArxivPacer`、#605）が、run の中の間隔を守った後で Worker の Pacer に予約を取る。待ちは `waitMs`（DO の時計）で、手元の待ちが猶予（S2 250 ms・arXiv 2 s）を超えたら取り消して取り直す。background は予定時刻に `commit` で枠を確保し、200 のときだけ送る（409 preempted / too_early、404 なら取り直す）。quick は commit しない。429 は `retryAfterMs` / `Retry-After` だけ待つ。届かない・5xx・404（フラグ off）・401 のときはそのプロセスの残りを今の pacer だけで続ける（ログ 1 回）。HTTP のタイムアウトは待ちの後に始まる。
+- 動くのは `PAPERPILOT_PACER_URL`（variable）と `PAPERPILOT_PACER_TOKEN`（secret）の両方があるときだけ。**未設定の今は 1 件も余分に送らず、動きは変わらない**（テストで固定）。レーンは `PAPERPILOT_PACER_LANE`（theme-on-demand の初回の生成だけ `quick`、ほかは background）、runId は `GITHUB_RUN_ID-GITHUB_RUN_ATTEMPT`。
+- workflow: `theme-on-demand`（2 つの生成の step）・`regen-themes`・`conference-lineage-regen`・`collect-weekly`（会議の家系図の step）にだけ 3 つの値を渡す。variable・secret は未設定。
+- Worker（PR1 のレビューの指摘）: 取り消しの墓標を資源ごとに 256 件まで、`lib/pacer.ts` の commit の説明を「background の確保」に。テスト: commit が次の予約を広げる、content-type 415、横取りと確保の競合。design 56 §1.5・§4.1 に約束と有効にする手順を書いた。
+
 ### Docs — CLAUDE.md / .env.example の残った食い違いを直した（#748）
 
 - オーナー承認（2026-12-19）。README の検証（#743）と #731 のレビュー・#734 で残っていた CLAUDE.md の記述を、コード・本番・公開ページに合わせた: `GET /api/themes/status` は R2-47 で稼働済み（`request_id` が無い・不正なら 400、あれば対応する run を返す）で「固定 503 の休眠 endpoint」ではない、`POST /api/themes` の枠は IP ごと 5/時・全体 10/時・40/日（「100/日」ではない）、Groq の内蔵 RPM 20 は `openai/gpt-oss-120b` と `openai/gpt-oss-20b` の 2 つだけで、Free Plan の上限は 10 RPM / 100 RPD / 8K TPM / 200K TPD（2026-12-19 確認）、`OPENALEX_API_KEY` も可、テーマの家系図の CLI は `PAPERPILOT_CONTACT_EMAIL` を優先。`data/config/.env.example` に `PAPERPILOT_OPENALEX_API_KEY` を足し、`PAPERPILOT_OPENALEX_EMAIL` を「polite pool」から「Crossref・arXiv・DBLP の連絡先」に直し、Groq の上限の注釈を更新した。コード・設定の変更なし。

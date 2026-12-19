@@ -25,9 +25,20 @@
 //     default 4, 0 = blocked). A slot granted under that share is not
 //     preempted (otherwise the share would always be taken back).
 //   * quick reservations are first come, first served among themselves.
-// - commit (optional): the caller reports that it sent; the anchor for later
-//   slots moves to the commit time (later than the real send), which only
-//   ever widens spacing.
+// - commit = claim (#742 review): a background caller calls commit AT
+//   notBefore and sends only when it answers 200. Until notBefore a quick
+//   reserve may preempt the slot; commit then answers 409 `preempted` (or
+//   409 `too_early` before notBefore, 404 once expired) and the caller
+//   reserves again. Preemption needs notBefore > now and commit needs
+//   now >= notBefore, and both run atomically in the DO, so a claimed slot
+//   can never be preempted afterwards — a preempted background caller can
+//   never send next to the quick one. The anchor moves to the claim time,
+//   which only ever widens spacing.
+//   quick callers do not commit (never preempted; saves a DO request on
+//   the Free plan's 100k/day, which /api/themes shares). They wait `waitMs`
+//   (the DO's clock) and give the slot up and reserve again when their
+//   local wait overshoots by more than a small grace (S2 ~250 ms), since a
+//   late send shrinks the real gap to the next slot.
 //
 // Interval sources (pinned against the pipeline by test/lib/pacer.test.ts):
 // arXiv = ARXIV_CRAWL_DELAY_MS (robots.txt Crawl-delay 15 s,
@@ -58,6 +69,9 @@ export const PACER_QUICK_ACTIVE_MS: Readonly<Record<PacerResource, number>> = {
 export const PACER_MAX_LIVE = 64;
 /** How long an id that was preempted/cancelled answers with that reason. */
 export const PACER_TOMBSTONE_MS = 120_000;
+/** Tombstones kept per resource (oldest dropped first): bounds the stored
+ * state however many cancels a runaway caller sends. */
+export const PACER_MAX_TOMBSTONES = 256;
 export const DEFAULT_S2_BACKGROUND_SHARE = 4;
 const MAX_S2_BACKGROUND_SHARE = 1000;
 
@@ -67,6 +81,7 @@ export interface PacerConfig {
   quickActiveMs: Readonly<Record<PacerResource, number>>;
   maxLive: number;
   tombstoneMs: number;
+  maxTombstones: number;
   /** S2 background gets at most 1 of every N slots while quick is active;
    * 0 = blocked, 1 = no limit. */
   s2BackgroundShare: number;
@@ -78,6 +93,7 @@ export const DEFAULT_PACER_CONFIG: PacerConfig = {
   quickActiveMs: PACER_QUICK_ACTIVE_MS,
   maxLive: PACER_MAX_LIVE,
   tombstoneMs: PACER_TOMBSTONE_MS,
+  maxTombstones: PACER_MAX_TOMBSTONES,
   s2BackgroundShare: DEFAULT_S2_BACKGROUND_SHARE,
 };
 
@@ -179,6 +195,12 @@ export function prune(state: PacerResourceState, now: number): void {
   state.tombstones = state.tombstones.filter((t) => t.until > now);
 }
 
+function addTombstone(state: PacerResourceState, tomb: Tombstone, config: PacerConfig): void {
+  state.tombstones.push(tomb);
+  const excess = state.tombstones.length - Math.max(0, config.maxTombstones);
+  if (excess > 0) state.tombstones.splice(0, excess);
+}
+
 function nextSlot(state: PacerResourceState, interval: number, now: number): number {
   let tail = state.anchor;
   for (const r of state.reservations) tail = Math.max(tail, r.notBefore, r.committedAt ?? 0);
@@ -233,11 +255,11 @@ export function reserve(
     );
     if (victim) {
       state.reservations = state.reservations.filter((r) => r !== victim);
-      state.tombstones.push({
-        id: victim.id,
-        reason: "preempted",
-        until: now + config.tombstoneMs,
-      });
+      addTombstone(
+        state,
+        { id: victim.id, reason: "preempted", until: now + config.tombstoneMs },
+        config,
+      );
       slot = victim.notBefore;
     }
     const r = make(slot, false);
@@ -286,12 +308,14 @@ export function cancel(
   if (!r) return invalid(state, id);
   if (r.notBefore <= now) return { status: 409, body: { ok: false, error: "already_started" } };
   state.reservations = state.reservations.filter((x) => x !== r);
-  state.tombstones.push({ id, reason: "cancelled", until: now + config.tombstoneMs });
+  addTombstone(state, { id, reason: "cancelled", until: now + config.tombstoneMs }, config);
   return { status: 200, body: { ok: true } };
 }
 
-/** Optional: the caller has sent. Later slots are counted from now (which
- * is after the real send), never from an earlier time. */
+/** The background claim (see the header): at/after notBefore, 200 = the
+ * slot is the caller's and it may send now; 409 preempted / too_early or
+ * 404 = do not send, reserve again. Later slots are counted from the claim
+ * time (never from an earlier time). quick callers skip it. */
 export function commit(state: PacerResourceState, id: string, now: number): PacerResult {
   prune(state, now);
   const r = state.reservations.find((x) => x.id === id);
