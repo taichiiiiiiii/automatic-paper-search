@@ -1,7 +1,7 @@
 # 57. 段階 3: 取り込み・ゲート・版の形式（design 56 の段階 3、#718）
 
-- 状態: **設計の案（Opus の再レビュー待ち）**。design 56 §4.1 は「段階 3 は最初に design 57 を書き、Opus のレビューを通してから実装する」と決めている。本書はその design 57。コード・本番・Cloudflare/GitHub の設定は何も変えていない。
-- 1 回目の Opus のレビュー（PR #783、head `bc5ecdc5`、2026-12-20）は **FAIL**（事実の誤り 8・止める指摘 B1〜B5・提案 14）。本版はそのすべてを直した（§16 に対応表）。
+- 状態: **設計の案（Opus の 3 回目のレビュー待ち）**。design 56 §4.1 は「段階 3 は最初に design 57 を書き、Opus のレビューを通してから実装する」と決めている。本書はその design 57。コード・本番・Cloudflare/GitHub の設定は何も変えていない。
+- 1 回目の Opus のレビュー（PR #783、head `bc5ecdc5`、2026-12-20）は **FAIL**（事実の誤り 8・止める指摘 B1〜B5・提案 14）。それを直した版の再レビュー（head `ceb96ccb`、2026-12-20）も **FAIL**（止める指摘 N1 が 1 つ・提案 9）。本版はその両方を直した（§16・§17 に対応表）。
 - 依頼: オーナー（2026-12-13 の承認、その後「許可を取らなくて、順番に推奨で」）。段階 0〜6 を順に、推奨（★）で進める。本書の決めること（§13 の D-57-*）は ★ を採用した形で書き、レビューで直す。ただし **D-57-11 は公開の基準を変えうるので ★ を自分で採らず、オーナーに聞く**（推奨は a、観察だけ）。ほかにオーナーの判断が要るものは無い（1 回目のレビューが挙げた D-57-2 の `max(generated_at)` の項は外し、テーマのファイルの削除は今の規則のまま残すので、どちらも公開の基準を変えない。§3.4・§6.2）。
 - いまの段階: 段階 0 は一部（arXiv・OpenAlex は測定済み、S2 の腕はオーナーの `S2_API_KEY` 待ち）。段階 1 は完了（全体 Pacer は有効、design 56 §4.1）。段階 2 は支払いの要らない部分だけマージ済み（#760 オフライン再生、#762 Container の雛形、#763 手直し、#764・#765 egress）。残り（Workflow・R2・測定）は**オーナーの Workers Paid の切り替え待ち**（#758）。
 - 前提の文書: design 56（全体の計画。§1 構成、§2.2 監査の記録、§2.3 版とキャッシュ、§2.4 不変条件と要件 I1〜I12、§2.5 ロールバック、§4.1 段階 3 の行、§6.1 秘密と権限）、design 54（data-only の高速公開、PUB-70〜72）、design 41（公開の方針、強い関係は強い言い回しだけ D-R2-40、監査済み 4 テーマ）、`docs/migration/safety-contracts.md`（PUB-*）。
@@ -13,13 +13,13 @@
 ## 0. 結論（先に）
 
 1. **取り込みは「差分を R2 の版に当てる」のではなく、「develop の先端 T のバイトから毎回作り直す」**（D-57-1 ★）。commit-then-flip なので、develop の先端は切り替えたすべての版を含む（design 56 §2.4 の不変条件 1）。だから「T の配るパスのバイト ＋ この仕事の候補 ＋ 集計 3 ファイルの作り直し」が、そのまま次の版になる。差分の当て方・順序・衝突の大半の問題がこれで消える。
-2. **1 本の列（Publisher DO）で 1 件ずつ**: 公開（新しい分野）・取り込み（GitHub の書き手の commit）・ロールバック・自動修復を同じ列に入れる。取り込みは「先端まで取り込め」の 1 件にまとめ（何回呼ばれても 1 件）、公開の仕事は先端から作るので取り込みを兼ねる。
+2. **1 本の列（Publisher DO）で 1 件ずつ**: 公開（新しい分野）・取り込み（GitHub の書き手の commit）・ロールバックを同じ列に入れる（「commit 成功・切り替え失敗」の自動修復だけは列の外で DO が `(version_id, epoch)` の比較つきで行う、§4.3）。取り込みは「先端まで取り込め」の 1 件にまとめ（何回呼ばれても 1 件）、公開の仕事は先端から作るので取り込みを兼ねる。
 3. **`as_of` = max（その仕事の出来事の時刻, T の品質表の `as_of`）**（D-57-2 ★）。`generated_at` の最大は**入れない**（入れると `timestamp_not_future` が必ず通り、公開の検査が 1 つ黙って消える）。どちらも Publisher の commit で変わらない入力。`timestamp_not_future` は今どおり厳しく検査し（G7）、落ちた行はその行のテーマに帰す。今の GitHub の経路には、run が重なると後から promote した run の `as_of` が他のテーマの `generated_at` より古くなり、そのテーマの `timestamp_not_future` が落ちて **blocked（非表示）になりうる**穴がある（§2.4）。T の行はどれも T の `as_of` 以下の `generated_at` で通っているので、`tip_as_of` を入れるだけでこの穴も塞がる。
 4. **集計を同じ入力から同じバイトにする**: 今の `themes/_quality.json` の `generated_at` は壁時計（`computeThemeQuality.ts`、CLI は `now` を渡さない）なので、作り直すたびにバイトが変わる。**`computeThemeQualityCli` に `--now <as_of>` を足し、GitHub の promote と Publisher の両方で `as_of` を渡す**（PR2）。これが無いと取り込みが毎回 commit し、段階 3 の「10 回続けてバイト一致」も通らない（§3.4）。
 5. **ゲートは今と同じ検査**（data-only 表＝PUB-70 の中身）を Container で流す。表の各行がどのゲート（G#）になるか、web build と `validate bundle` をどこへ移すか、publish guard の基点を §6.1 の対応表で決める。テーマのファイルの削除を拒む今の規則はそのまま（I8 の削除・rename はゲートの範囲の外、§6.2）。監査済み 4 テーマは「新しい分野の公開ではバイトを変えない」を Publisher の側でも機械的に確かめる。強い関係の規則（D-R2-40）は今のゲートのまま。**新しい検査を足して公開の基準を変えることはしない**（足すかは D-57-11、オーナー）。
 6. **段階 3 は影**: GitHub の経路が今どおり公開する。Publisher は GitHub の theme-on-demand の promote の commit P ごとに、同じ候補（P の親との差分）を Container のゲートに通して作り直し、R2 の `shadow` の版にし、`cf/shadow` に commit する（親は `cf/shadow` の先端と P の 2 つ）。regen・theme-feeds・collect の commit も**取り込みとして**影で流す（段階 4 で最も危ないのは取り込み）。`cf/shadow` への push で起動する workflow は無い（§2.3）。バイトが GitHub と 10 回続けて一致することが受け入れ（`_quality.json` を `as_of` に固定する PR2 の後の commit で数える）。
 7. **D-56-15 の b の期間（段階 3〜5）**: Publisher が commit してよいのは配るパスの集合 P（§3.1）だけ。`data/state/**` は **GitHub の書き手がただ 1 つの書き手**のまま（Publisher は書かない）。状態ファイルの引き渡しは段階 5 で仕事ごとに行い、手順だけを §8 で決める。唯一の例外は段階 5 の「戻し」の 1 ファイルの commit で、台帳に残す監査つきの例外として §8 に明記する。
-8. **Pages の列（I9）**: (i) `pages-release.yml` の最初のジョブ（`validate`・`fast-publish`）の**最初の step** に鮮度の確認 `admit` を置く（別のジョブにはしない。#602 で admit を publish に入れて runner の起動を減らしたのを戻さないため。古い run は約 1 分で抜ける）、(ii) `pages.yml` に自分の concurrency（待ちは 1 本だけ）を付けて push の起動をまとめる、(iii) `pages-release` を呼ぶ側のジョブ（theme-on-demand・collect-weekly・conference-on-demand には今 concurrency が無い）に呼び出し側ごとの concurrency（`queue: max`）を付け、列に入る本数を数えられるようにする。目標は「`pages-rollback.yml` は依頼から 15 分以内に始まる・ロールバックの前の `pages-release` は動いている 1 本＋待ち 5 本以下」（D-57-5 ★、§9.3）。あわせて `tests.yml` の develop への push を commit ごとの group にして取り消し合いを無くし、配るパスだけの push では動かさない（D-57-6 ★）。
+8. **Pages の列（I9）**: (i) `pages-release.yml` の最初のジョブ（`validate`・`fast-publish`）の**最初の step** に鮮度の確認 `admit` を置く（別のジョブにはしない。#602 で admit を publish に入れて runner の起動を減らしたのを戻さないため。古い run は約 1 分で抜ける）、(ii) `pages.yml` に自分の concurrency（待ちは 1 本だけ）を付けて push の起動をまとめる、(iii) `pages-release` を呼ぶ側のジョブ（theme-on-demand・collect-weekly・conference-on-demand には今 concurrency が無い）に呼び出し側ごとの concurrency（`queue: max`）を付け、列に入る本数を数えられるようにする。目標は「ロールバックの前の `pages-release` は動いている 1 本＋待ち 5 本以下・古い待ちの run は `admit` で約 1 分で抜ける」。ロールバックが始まるまでの時間は保証の数ではなく、実測の 1 本あたりの時間（`pages.yml` の成功 40 本で中央値 5.7 分・p95 7.0 分）から見積もる（D-57-5 ★、§9.3）。あわせて `tests.yml` の develop への push を commit ごとの group にして取り消し合いを無くし、配るパスだけの push では動かさない（D-57-6 ★）。
 9. **段階 4 の前に GitHub 側で直すこと**: (a) `regen-themes.yml` は promote の許可パスに `data/published/themes` を丸ごと渡し、候補も themes を丸ごと包む（`PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED=1`）ので、regen の最中に theme-on-demand・theme-feeds（今）や Publisher（段階 4）が themes を 1 件でも変えると、regen の promote が「生成の後に develop が変わった」で落ちる（§2.4）。許可パスと包むパスを**両方**、作り直したテーマのディレクトリだけに絞る（D-57-13 ★）。(b) theme-feeds は古い checkout から作った `themes-manifest.json` を rebase して push するので、段階 4 で Publisher が公開するたびにぶつかり、3 回とも失敗して週 1 回の feed が落ちる。rebase のたびに manifest を作り直す（D-57-14 ★）。
 10. 段階 3 は 9〜13 PR 日（design 56）。うち**支払いの要らない PR**（PUB-CF の行、版の形式、Publisher DO とその模擬、ゲートの CLI、GitHub 側の workflow の手直し、集計の再現性の測定）を先に進め、**Workers Paid・R2・GitHub App が要る PR**（Workflow の配線と影の実走、Function）は待つ（§12）。
 
@@ -50,8 +50,8 @@
 - 候補のディレクトリを、許可パスの一覧（`allowedPaths`）の中だけかを確かめてから、**新しく取った develop の先端**の worktree に上書きする。
 - **CAS**: 生成の基点 `PROMOTE_BASE_SHA` が先端の祖先で、基点から先端までに許可パスが変わっていないこと（`git diff --quiet base tip -- allowedPaths`）。変わっていれば「作り直せ」で失敗（再試行しない）。push が fast-forward でなければ取り直して最大 3 回。
 - 集計（`refreshCommandsFor`、`promoteHooks.ts`）: テーマなら `generateThemesManifestCli`・`computeThemeQualityCli`・`buildLineageQualityCli --as-of <as_of>`。会議なら identity-lite・索引・品質表など。**品質表 `lineage-quality-v1.json` はテーマと会議の両方の行を持ち、どちらの種類の promote でも作り直される**。
-- **`as_of`**: `PROMOTE_AS_OF` があればそれ、無ければ promote の時刻（303 行目）。design 56 §2.4 の記述（「`PROMOTE_AS_OF` があればそれ、無ければ promote を動かした時刻」）はこのとおりで正しい。補足として、**promote を呼ぶ 5 つの workflow（theme-on-demand・regen-themes・collect-weekly・conference-lineage-regen・conference-on-demand）はすべて `PROMOTE_AS_OF` に generate のジョブの出力（候補を凍結した時刻、`date -u`）を渡す**ので、実際の公開で promote の時刻に落ちることは無い。
-- **集計のうち時刻を持つもの**: 品質表は `as_of`（各行の `audit.evaluated_at` も `as_of`）。`themes/_quality.json` の `generated_at` は**壁時計**（`computeThemeQuality.ts` の `options.now ?? new Date()`、`computeThemeQualityCli` は `now` を渡さない。2026-12-20 の develop では `as_of` 04:46:18 に対して `_quality.json` は 04:46:54.669）。`themes-manifest.json` は時刻を持たない。だから**今は集計 3 つを同じ入力から作り直しても `_quality.json` は一致しない**（一致の割合は 0 %）。§3.4 で直す（B1）。
+- **`as_of`**: `PROMOTE_AS_OF` があればそれ、無ければ promote の時刻（303 行目）。design 56 §2.4 の記述（「`PROMOTE_AS_OF` があればそれ、無ければ promote を動かした時刻」）はこのとおりで正しい。`as_of` は CAS・fast-forward でない push の再試行のループの**前に 1 回だけ**決まり、再試行では取り直さない（§3.4 の PR2 で直す）。補足として、**promote を呼ぶ 5 つの workflow（theme-on-demand・regen-themes・collect-weekly・conference-lineage-regen・conference-on-demand）はすべて `PROMOTE_AS_OF` に generate のジョブの出力（候補を凍結した時刻、`date -u`）を渡す**ので、実際の公開で promote の時刻に落ちることは無い。
+- **集計のうち時刻を持つもの**: 品質表は `as_of`（各行の `audit.evaluated_at` も `as_of`）。`themes/_quality.json` の `generated_at` は**壁時計**（`computeThemeQuality.ts` の `options.now ?? new Date()`、`computeThemeQualityCli` は `now` を渡さない。2026-12-20 の develop では `as_of` 04:46:18 に対して `_quality.json` は 04:46:54.669）。`themes-manifest.json` は時刻を持たない。だから**今は集計 3 つを同じ入力から作り直しても `_quality.json` は一致しない**（一致の割合は 0 %）。§3.4 で直す（B1）。`regen-themes.yml` の「Refresh candidate projections」の step（374 行目）も `computeThemeQualityCli` を `--now` なしで呼ぶ（候補の中の `_quality.json`。promote が集計を作り直すので公開のバイトには効かないが、PR2 で揃えて `--now` を渡す。§3.4）。
 - 検証: 検証の前後で木のハッシュが同じであること、許可の外の変更・追跡外のファイルが無いこと。data-only なら data-only 表（PUB-70）、そうでなければ全表。
 - `as_of` は品質表の各行の `freshness`（テーマは 90 日、会議は 30 日）と `timestamp_not_future`（`generated_at` ≤ `as_of`、秒で比べる）に使われる。`timestamp_not_future` が落ちた行は `publicationTier` で **blocked**（`contract/v1.ts`）。画面は `as_of` を品質表の検証と、`freshness` を入口のページ（`landing-lineage.ts`）で読む。
 
@@ -123,7 +123,7 @@
   "channel": "shadow",
   "version_id": "v-20261221T010203Z-3f9a1c",
   "parent_version_id": "v-…",
-  "kind": "publish | ingest | rollback | repair | rebuild",
+  "kind": "publish | ingest | rollback | rebuild",
   "queue_item_id": "q-…",
   "request_id": "…",
   "base_tip": "<T: 作り直しに使った develop の commit>",
@@ -144,6 +144,8 @@
 - `files` は**その版の P の全部**（差分ではない）。Function は `files` だけを見て答え、無いパスは 404。
 - `removed` は親の版にあってこの版に無いパス（監査のための記録。I8）。Publisher の候補は今の規則どおりファイルを消せない（§6.2）ので、`removed` に入るのは、人の PR（全表の検証を通ったもの）が develop で消したパスを取り込んだときだけ。
 - `build_epoch` は仕事を `claim` したときの `pointer` の `epoch`（§3.5・§4.3 の自動修復が使う）。
+- **目録は ref の更新の前に書く**（§5.1 の 9、N1）。`data_commit`・`publisher_commit` は commit object X を作った時点で SHA が決まるので、ref に入る前に書ける。ref に入らなかった X の目録は R2 に残る（追記だけ）が、その版は `abandoned` で、指し先がそれを指すことは無い。
+- 自動修復（§4.3）は版を切り替える前に、`versions.manifest_key` の目録が R2 にあり検証を通ることを確かめる。目録の無い版に指し先が移ると Function はすべてのパスに 404 を返す（全体の停止）ため。
 - `created_at` などの時刻は目録に書いてよい（配るバイトには入らない）。
 - `data_commit` の P のバイトは `files` と一致する（design 56 の不変条件 3）。毎日の突き合わせで確かめる（§10、I12）。
 
@@ -151,10 +153,11 @@
 
 ```
 event_time   = 公開: 候補を凍結した時刻（今の PROMOTE_AS_OF と同じ）
-               取り込み・修復・ロールバック: T の lineage-quality-v1.json の as_of
+               取り込み・rebuild・ロールバック: T の lineage-quality-v1.json の as_of
 tip_as_of    = T の lineage-quality-v1.json の as_of
 as_of        = max(event_time, tip_as_of)        （秒で切り捨てて比べる）
-拒む         : event_time > 今 + 120 s（時計のずれの許し）なら仕事を受け付けない
+拒む         : publish の仕事だけ。event_time（呼び出し側の凍結の時刻）> 今 + 120 s なら受け付けない
+知らせる     : tip_as_of > 今 + 120 s なら I6 の経路で知らせる（取り込みは止めない）
 ```
 
 - **`generated_at` の最大は入れない**（1 回目のレビュー B3）。入れると `as_of` ≥ すべての `generated_at` が作りで成り立ち、`timestamp_not_future`（G7）が必ず通って公開の検査が 1 つ黙って消える。また未来の `generated_at` が 1 つ入ると、`as_of` は単調なのでずっと先に進み、すべての行の `freshness` がずれる。
@@ -163,8 +166,9 @@ as_of        = max(event_time, tip_as_of)        （秒で切り捨てて比べ�
 - **Publisher の commit で変わらない入力だけ**: Publisher が commit X を作ると、次の取り込みは X を T として読み、`tip_as_of` = X の `as_of` になる。同じ入力から作り直すと同じ `as_of` になる。committer の時刻・壁時計は使わない。
 - **集計 3 つのバイトを `as_of` で固定する（B1）**: `themes/_quality.json` の `generated_at` は今は壁時計（§2.1）。`computeThemeQualityCli` に `--now <as_of>` を足し、**GitHub の promote（`refreshCommandsFor`）と Publisher の両方**で `as_of` を渡す（PR2）。`themes-manifest.json` は時刻を持たず、品質表は `as_of` だけを持つ。これで「同じ T・同じ候補・同じ image → 同じバイト」（§0、I2(1)、I3）と「差分が無ければ commit しない」が成り立つ。PR2 の前の commit は `_quality.json` が壁時計なので、段階 3 のバイトの比較と PR3 の一致の測定は **PR2 のマージの後の commit だけ**で数える（前の commit は `_quality.json` を除いて比べ、別に記録する）。
 - 単調: `as_of` は T の値より小さくならない。
-- `freshness` への効き方: `as_of` は壁時計ではなく「最後の出来事の時刻」になる。出来事（公開・regen・collect・theme-feeds）は毎日〜毎週あるので、90 日・30 日の判定への影響は 1 週間以内のずれ。壁時計に合わせた `freshness` が要るなら、毎日の Cron の「修復」の仕事で `event_time` = その日の 00:00 UTC にして作り直す（D-57-2 の副案、採らない: 毎日 1 commit 増える）。
-- GitHub の promote にも同じ規則（max(凍結の時刻, 先端の `as_of`)）と `--now` を入れる（PR2）。重ならない run では先端の `as_of` ≤ 凍結の時刻なので、品質表のバイトは今と同じ。変わるのは `_quality.json` の `generated_at`（壁時計 → `as_of`）だけで、これは表示の時刻で公開の基準ではない。
+- **時計のずれの拒否は publish の仕事だけ**（2 回目のレビューの提案 8）。publish の `event_time` は呼び出し側の時計なので、未来の値を受け付けない。取り込み・ロールバック・rebuild の `event_time` は `tip_as_of` そのもので、すでに develop に入った値なので、拒んでも直らない（拒むと取り込みが永久に止まる）。`tip_as_of` が今＋120 s より先なら、帰せない種類の知らせ（I6 と同じ watchdog の経路）を出して運用者に見せるが、`cursor` は止めず取り込みは進める（`as_of` は単調なのでそのまま `tip_as_of`）。
+- `freshness` への効き方: `as_of` は壁時計ではなく「最後の出来事の時刻」になる。出来事（公開・regen・collect・theme-feeds）は毎日〜毎週あるので、90 日・30 日の判定への影響は 1 週間以内のずれ。壁時計に合わせた `freshness` が要るなら、毎日の Cron の rebuild の仕事で `event_time` = その日の 00:00 UTC にして作り直す（D-57-2 の副案、採らない: 毎日 1 commit 増える）。
+- GitHub の promote にも同じ規則（max(凍結の時刻, 先端の `as_of`)）と `--now` を入れる（PR2）。**`tip_as_of` は CAS・fast-forward でない push の再試行のたびに、その試しで取った先端から読み直す**（2 回目のレビューの提案 3）。今の `promote.ts` は `as_of` をループの前に 1 回だけ決める（§2.1）ので、そのまま max を入れると、1 回目の試しの後に別の run が先端を進めた場合に古い `tip_as_of` で作り、§2.4 の 1 の穴が再試行の経路に残る。`regen-themes.yml` の候補の `computeThemeQualityCli`（374 行目）にも `--now` を渡す（凍結の時刻を先に決めてそれを渡す。公開のバイトには効かないが揃える）。重ならない run では先端の `as_of` ≤ 凍結の時刻なので、品質表のバイトは今と同じ。変わるのは `_quality.json` の `generated_at`（壁時計 → `as_of`）だけで、これは表示の時刻で公開の基準ではない。
 - 段階 3 の比較（GitHub とバイト一致）は、PR2 の後は GitHub と Publisher が同じ規則なので、そのまま一致を数える。
 
 ### 3.5 指し先
@@ -180,7 +184,7 @@ as_of        = max(event_time, tip_as_of)        （秒で切り捨てて比べ�
 
 | 表 | 列 | 使い道 |
 |---|---|---|
-| `queue` | item_id, kind（publish / ingest / rollback / repair / rebuild）, priority, payload, state（pending / leased / done / failed）, attempts, lease_id, lease_until, enqueued_at, request_id | 1 本の列 |
+| `queue` | item_id, kind（publish / ingest / rollback / rebuild。自動修復は列の仕事ではない、§4.3）, priority, payload, state（pending / leased / done / failed）, attempts, lease_id, lease_until, enqueued_at, request_id | 1 本の列 |
 | `versions` | version_id, channel, state（built / committing / committed / flipped / superseded / abandoned）, base_tip, data_commit, publisher_commit, build_epoch, queue_item_id, request_id, manifest_key, created_at, flipped_at | 版の状態 |
 | `pointer` | channel, version_id, epoch | いまの版 |
 | `cursor` | channel, sha | 取り込み済みの develop の commit（§5.4） |
@@ -194,26 +198,28 @@ as_of        = max(event_time, tip_as_of)        （秒で切り捨てて比べ�
 
 - **一度に 1 件**: `lease` を持つ仕事は 1 つだけ。Workflow は `claim` で `{item, lease_id, epoch}` を受け取り、以後の DO への呼び出し（`prepare_commit`・`committed`・`flip`・`done`）にすべて `lease_id` を付ける。DO は今の lease と違う呼び出しを 409 で拒む（遅れて生き返った古い Workflow が書けない。fencing）。
 - **lease の期限**: 15 分（【段階 2 待ち】Container の起動・復元・ゲートの時間を測って決める。見込みは 1〜3 分）。Workflow は step の境で延ばす。期限が切れたら DO の alarm が仕事を `pending` に戻し `attempts` を 1 増やす。**3 回**で `failed` にして watchdog で知らせ、R2 は前の版のまま（I1）。
-- **優先順**: rollback ＞ repair ＞ publish（quick）＞ rebuild（裏の rebuild・入れ直し）＞ ingest。publish 同士は先着順。
+- **優先順**: rollback ＞ publish（quick）＞ rebuild（裏の rebuild・入れ直し・修復の後の作り直し）＞ ingest。publish 同士は先着順。自動修復の切り替えは列の外（§4.3）。
 - **取り込みはまとめる**: `ingest` の仕事は列に高々 1 件（「先端まで取り込め」）。GitHub の書き手の呼び出し（D-56-16 ★a）も 10 分ごとの確認も、既にあれば何もしない。publish の仕事は先端から作るので、終わった時点で取り込みも済む（`cursor` が進み、残った `ingest` は空で終わる）。
 - **取り込みが飢えない**: publish が続いても、`ingest` が 30 分以上待っていたら次に 1 回だけ publish より先に回す（取り込みは publish が兼ねるので、普通はこの規則は働かない。publish が全部失敗し続ける場合の保険）。
 
 ### 4.3 版の状態
 
 ```
-built ──(prepare_commit: commit object X を作った)──▶ committing
+built ──(prepare_commit: commit object X を作り、目録を R2 に書いた)──▶ committing
 committing ──(ref が X を含む)──▶ committed ──(flip)──▶ flipped
 built ──(差分なし: data_commit = T)──────────────────▶ （commit なしで）flip ▶ flipped
 任意 ──(後の版に追い越された)──▶ superseded ／ (失敗)──▶ abandoned
 ```
 
 - **commit object を作った時点で台帳に入れる**（`ledger.state = created`）。ref の更新の前なので、Workflow が ref の更新の直後に止まっても、X は台帳にあり、次の仕事が develop の先端に X を見つけて `committed` にする（I11）。台帳に無い App の commit は「GitHub の書き手」とみなし、毎日の検査で知らせる。
-- **「commit は成功、切り替えは失敗」の自動修復（PUB-CF-3、5 分ごとの Cron。B2）**: design 56 §2.4 の「新しい切り替えていない版があれば切り替える」をそのまま使うと、ロールバック（§7）の後に、動いていた仕事の commit X（commit 済み・未切り替え）や古い commit 済みの版が「新しい切り替えていない版」に見え、悪いデータを公開し直すか、revert の版 Vr を上書きする。そこで修復は、`committed` のまま 5 分たった版 V を、**次の 3 つがすべて成り立つときだけ**切り替える。
+- **「commit は成功、切り替えは失敗」の自動修復（PUB-CF-3、DO の 5 分ごとの alarm。B2）**: design 56 §2.4 の「新しい切り替えていない版があれば切り替える」をそのまま使うと、ロールバック（§7）の後に、動いていた仕事の commit X（commit 済み・未切り替え）や古い commit 済みの版が「新しい切り替えていない版」に見え、悪いデータを公開し直すか、revert の版 Vr を上書きする。そこで修復は、`committed` のまま 5 分たった版 V を、**次の 4 つがすべて成り立つときだけ**切り替える。
   1. `holds` に「ロールバック中」が無く、V が変えたテーマのどれも `holds` に入っていない。
   2. `pointer.epoch` が V の `build_epoch` と同じ（V を作ってから指し先が一度も動いていない。ロールバック・ほかの切り替えがあれば `epoch` が変わる）。
-  3. V の `data_commit` が、**develop にある台帳の commit のうち最も新しい**もの（V より後の Publisher の commit が develop に無い）。
-  - どれかが外れたら V を `superseded` にし、`rebuild`（develop の先端からの作り直し、取り込みを兼ねる）を列に入れる。ロールバック中は `holds` で列が止まっているので、その作り直しは revert の版 Vr の後に、Vr を含む先端から作られる。X が develop に入れた変更は、Vr の revert の対象（Vb と Vp の間で変わったパス）でなければそのまま残り、ゲートを通ってから公開される。
-  - 修復の切り替えも `flip` と同じ比較つき（`(version_id, epoch)`）で、DO の中で 1 から 3 を確かめた直後に同じトランザクションで行う。
+  3. V の `data_commit` が、**そのチャネルの ref（段階 3 は `cf/shadow`、段階 4・5 は `develop`）にある台帳の commit のうち最も新しい**もの（V より後の Publisher の commit がその ref に無い）。
+  4. **V の `manifest_key` の目録が R2 にあり、検証を通る**（N1）: `paperpilot-release-v1` のスキーマ、`version_id`・`channel`・`data_commit`・`build_epoch` が DO の `versions` の行と一致、`files` の各 sha256 の object が R2 にある。目録の無い版に指し先が移ると Function は全パスで 404 になる（全体の停止）ので、ここは必須。§5.1 で目録は ref の更新の前に書くので、普通は必ず成り立つ（R2 の障害・手作業の削除・バグへの保険）。
+  - どれかが外れたら V を `superseded` にし、`rebuild`（そのチャネルの ref の先端からの作り直し、取り込みを兼ねる。新しい目録を書いてから切り替える）を列に入れる。ロールバック中は `holds` で列が止まっているので、その作り直しは revert の版 Vr の後に、Vr を含む先端から作られる。X が develop に入れた変更は、Vr の revert の対象（悪い版そのものが変えたパス、§7 の 2）でなければそのまま残り、ゲートを通ってから公開される。
+  - **修復は DO が直接行う操作で、列の仕事ではない**（列の lease の外。2 回目のレビューの提案 2）。DO の alarm が 1〜4 を確かめ（4 の R2 の読みは DO から行う）、同じトランザクションで `(version_id, epoch)` の比較つきで切り替える。lease を持たないので、その間に動いている仕事があっても待たない。切り替えで `epoch` が 1 増えるので、動いている仕事の `flip` は比較で失敗して列に戻り、新しい先端から作り直す（fencing は lease ではなく `(version_id, epoch)` の比較が受け持つ）。外れたときの `rebuild` だけが列に入る。
+  - 揃うまでの時間: 4 つがそろえば `committed` から 5〜10 分（5 分の猶予＋5 分ごとの alarm）＋指し先の寿命 10 s。そろわなければ `rebuild` が列を通るまで（列の待ち＋1 回の作り直し）。
 
 ### 4.4 依頼の状態の突き合わせ
 
@@ -224,7 +230,7 @@ built ──(差分なし: data_commit = T)────────────�
 
 ## 5. 1 件の仕事の手順
 
-### 5.1 全体（公開・取り込み・修復・rebuild に共通）
+### 5.1 全体（公開・取り込み・rebuild に共通。自動修復は §4.3 の DO の操作）
 
 | # | 誰が | すること |
 |---|---|---|
@@ -235,9 +241,11 @@ built ──(差分なし: data_commit = T)────────────�
 | 5 | Container | 集計 3 つを作り直す（今の CLI、`as_of` は §3.4） |
 | 6 | Container | ゲート（§6）。結果と、P の全ファイルの sha256・削除の一覧を R2 に書く |
 | 7 | Workflow | 作った P のバイトを T の P と比べる。**同じなら commit しない**（`data_commit` = T）。今の版とも同じなら切り替えもしない（`cursor` だけ T に進める、I2(1)） |
-| 8 | Workflow | 違えば commit（§5.3）。ref の更新が fast-forward でなければ §5.4 |
-| 9 | Workflow | 版の目録を R2 に書き、`flip`（比較つき）。`cursor` を進める（§5.4） |
-| 10 | Workflow | `done`。公開後の仕事（付属ファイル・裏の rebuild・ビルド時のページの再ビルドの依頼）を別の Workflow で起こす |
+| 8 | Workflow | 違えば commit object X を作り、台帳に `created` で入れる（§5.3 の 1〜3）。X の SHA はここで決まる |
+| 9 | Workflow | **版の目録を R2 に書く**（`data_commit` = X、差分なしなら T）。読み戻して検証し、`manifest_key` を DO に記録する（`prepare_commit`）。**ref の更新の前**（N1: 目録の無い版が `committed` になって修復で切り替わることを無くす） |
+| 10 | Workflow | ref を更新する（§5.3 の 5）。fast-forward でなければ §5.4（乗せ直しで X' を作ったら、X' の目録を新しい `version_id` で書いてから ref を更新する。X の版は `abandoned`） |
+| 11 | Workflow | `flip`（比較つき）。`cursor` を進める（§5.4） |
+| 12 | Workflow | `done`。公開後の仕事（付属ファイル・裏の rebuild・ビルド時のページの再ビルドの依頼）を別の Workflow で起こす |
 
 ### 5.2 作り直しの中身
 
@@ -251,8 +259,9 @@ built ──(差分なし: data_commit = T)────────────�
 1. 変わった P のファイルだけを tree の項目にする（`base_tree` = T の tree、中身は `content` で直接、消すファイルは `sha: null`）。1 ファイルが大きいときは先に blob を作る（tree の `content` の大きさの上限は**未確認**、§15）。
 2. commit を作る。親は、**段階 3（影）では `[cf/shadow の先端, T]`**、**段階 4・5 では `[T]`**。作者は App の bot。メッセージは `data(publisher): <kind> <slug or 'ingest'> (<version id>)`。
 3. 台帳に X を `created` で入れる（`prepare_commit`）。
-4. ref を更新する（`force: false`）。段階 3 は `refs/heads/cf/shadow`、段階 4・5 は `refs/heads/develop`。
-5. 成功したら `committed`。
+4. 版の目録（`data_commit` = X）を R2 に書き、検証して `manifest_key` を記録する（§5.1 の 9）。
+5. ref を更新する（`force: false`）。段階 3 は `refs/heads/cf/shadow`、段階 4・5 は `refs/heads/develop`。
+6. 成功したら `committed`。
 
 - 要求の数: tree・commit・ref の 3 つ（大きな blob があれば ＋1 個ずつ）。GitHub の内容を作る要求の上限（1 時間 500）の内（design 56 §2.2）。
 - Publisher の許可リスト: tree の項目がすべて P の中で、mode が 100644 で、`..` などを含まないこと。外れたら commit しない（コードの中の検査。D-56-15 b の残るリスクは design 56 §6.1）。
@@ -261,7 +270,7 @@ built ──(差分なし: data_commit = T)────────────�
 
 - ref の更新が fast-forward でない（先端が T から T' に動いた）とき、`T..T'` の変更のうち**この仕事の作り直しに効くもの**を調べる。効くもの = **`data/published/**` か `data/config/**` の変更すべて**（G6 の `searchIndexCli --check` は P の外の会議のデータも読むので、P と会議の `lineage.json` だけでは足りない）と、ずれの集合（§5.5）のコード。
   - **効くものが無い**（ずれの集合の外のコード、`data/state`・`data/inputs` だけ）: 同じ tree の変更を T' の上に作り直して ref を更新する（ゲートはやり直さない）。最大 **5 回**（D-57-8）。
-  - **効くものがある**（P を 1 つでも変えた。集計のファイルだけでも）: 手順 2 からやり直す（作り直しとゲート）。最大 **3 回**（D-57-8）。使い切ったらその試しをやめ、R2 は前の版のまま（I1）。publish の仕事は列の先頭に戻し（受付の順を保つ）、次の試しで成功すればよい。仕事の試し 3 回（§4.2）を使い切ったら仕事は `failed`（知らせつき）で終わる。
+  - **効くものがある**（P を 1 つでも変えた。集計のファイルだけでも）: 手順 2 からやり直す（作り直しとゲート、新しい目録）。最大 **3 回**（D-57-8）。使い切ったらその試しをやめ、R2 は前の版のまま（I1）。publish の仕事は列の先頭に戻し（受付の順を保つ）、次の試しで成功すればよい。仕事の試し 3 回（§4.2）を使い切ったら仕事は `failed`（知らせつき）で終わる。
 - **`cursor` を Publisher の commit X に進めてよいのは、X の親（段階 3 は 2 つ目の親）が、この仕事で作り直しに使った先端（T、または「効くものが無い」で乗せ直した T'）であるときだけ**（#718 の I2(2) の条件）。その先端の P はすべてこの版に入っているので、`cursor` より前に取り込み漏れは無い。
 - commit しなかった（差分なし）ときは `cursor` = T。
 - 取り込みの判定: develop の先端が `cursor` と違い、`cursor..先端` に**台帳に無い** commit が P か品質表の入力を変えていれば「未取り込み」（I12）。台帳の commit だけなら `cursor` を先端に進めるだけ。
@@ -352,7 +361,7 @@ built ──(差分なし: data_commit = T)────────────�
 design 56 §2.5 の「指し先を前の版に戻し、revert を commit する」を、書き手が 2 つある期間でも壊れない形にする。
 
 1. **すぐ戻す**: 運用者のコマンド（Workflow）で、列の先頭に `rollback(to = Vp)` を入れる。DO は lease を待たずに指し先を Vp にする（Vp の `data_commit` は develop にあるので、不変条件 1 は保たれる）。`pointer` の `epoch` が変わるので、そのとき動いている仕事の `flip`（比較つき）は必ず失敗し、その仕事は列に戻る。同時に `holds` に「ロールバック中」を立て、**下の 2 の仕事のほかは列を止める**（取り込みも公開も。どちらも develop の先端から作るので、止めないと先端の悪いバイトを入れ直す）。読者に届くのは数秒＋指し先の寿命（10 s）。
-2. **前向きの版で直す**: 同じ列で、悪い版 Vb と Vp の間で変わった P のパスだけを Vp のバイトに戻した木を T の上に作り（他のテーマへの GitHub の変更は残す）、集計を作り直し、ゲートを通して commit（revert）し、その版 Vr に切り替える。`holds` を外し、取り込みを再開する。
+2. **前向きの版で直す**: 同じ列で、**悪い版そのものが変えた P のパス**（Vp の後の悪い版 Vb₁…Vbₙ それぞれについて、その版と親の版の `files` で sha256 が違うパスと `removed`。悪い版の `kind` が publish なら候補のテーマのディレクトリ＋集計）だけを Vp のバイトに戻した木を T の上に作り（`Vb..Vp` の差分全体は使わない: その間に取り込んだ GitHub の書き手の他のテーマの変更まで巻き戻してしまうため。2 回目のレビューの提案 7）、集計はいつもどおり作り直し、集計を作り直し、ゲートを通して commit（revert）し、目録を書いてから、その版 Vr に切り替える。`holds` を外し、取り込みを再開する。
 3. 2 が落ちたら Vp のまま、`holds` を残して知らせる（取り込みは止まったまま。運用者が見る）。
 
 - **ロールバックと自動修復**: ロールバックで `epoch` が変わるので、そのとき commit 済み・未切り替えの版（動いていた仕事の X、古い版）は §4.3 の条件 2 で自動修復の対象から外れ、`superseded` になる。ロールバック中は条件 1 でも外れる。だから修復が悪い版を公開し直すことも、Vr を上書きすることも無い。X の変更は 2 の後の作り直しで、ゲートを通ってから入る。
@@ -388,14 +397,15 @@ design 56 §2.5 の「指し先を前の版に戻し、revert を commit する�
 
 - **(i) 早く抜ける**: `pages-release.yml` で最初に走るジョブ（theme-on-demand の data-only では `fast-publish`、ほかの呼び出しでは `fast-publish` が飛ばされるので `validate`）の**最初の step** に `admit`（`git ls-remote` と GitHub の compare API で「`source_sha` から develop の先端までに鮮度の確認のパスが変わったか」を見る）を置き、古ければ出力 `stale=true` を出して、そのジョブの残りの step と後のジョブ（`fast-publish` で古ければ `validate` も、build・publish・full-validation）を飛ばす。`record` は記録しない（配備していないので）。**別のジョブにはしない**: #602 で admit・deploy・smoke を publish の 1 ジョブにまとめて runner の起動を減らしたので、admit だけの新しいジョブは release ごとに runner の起動を 1 つ増やし、それを戻してしまう。今の鮮度の確認（配備の直前）は残す（その間に先端が動く場合のため）。古い run の所要は runner の起動を含めて約 30〜60 s。
 - **(ii) push の起動をまとめる**: `pages.yml`（呼び出し側）に concurrency `pages-push-develop`・`cancel-in-progress: false` を付ける（既定の待ちは 1 本だけなので、push が続くと待っている古い方が取り消され、先端の 1 本だけが残る。残るのは最新の push なので、取り消された push の commit を含む）。
-- **(iii) 直接呼ぶ側を数えられるようにする（B5）**: 今 concurrency が無い `theme-on-demand`・`collect-weekly`・`conference-on-demand` の `release` ジョブ（`pages-release.yml` を呼ぶジョブ）に、**ジョブの** concurrency を付ける: group `pages-release-caller-<workflow 名>`・`cancel-in-progress: false`・`queue: max`（FIFO、取り消さない）。theme-on-demand の生成は今どおり並んで走り（workflow には付けない）、`pages-release` を呼ぶところだけが 1 本ずつになる。取り消さないので、どの promote の commit の release も失われない（後の run は (i) で早く抜ける）。`regen-themes`・`regen-retry`・`conference-lineage-regen`（group `regen-themes`）と `theme-feeds`（group `theme-feeds`）は workflow の concurrency がすでにあるので足さない。
+- **(iii) 直接呼ぶ側を数えられるようにする（B5）**: 今 concurrency が無い `theme-on-demand`・`collect-weekly`・`conference-on-demand` の `release` ジョブ（`pages-release.yml` を呼ぶジョブ）に、**ジョブの** concurrency を付ける: group `pages-release-caller-<workflow 名>`・`cancel-in-progress: false`・`queue: max`（FIFO、取り消さない）。theme-on-demand の生成は今どおり並んで走り（workflow には付けない）、`pages-release` を呼ぶところだけが 1 本ずつになる。取り消さないので、どの promote の commit の release も失われない（後の run は (i) で早く抜ける）。ジョブの concurrency の `queue: max` は GitHub の公式の文書（workflow syntax の `concurrency.queue`: 「jobs or workflow runs」が最大 100 本待てる）と changelog（2026-05-07）にあるので使える（2 回目のレビューの提案 6、§15 から外した）。`regen-themes`・`regen-retry`・`conference-lineage-regen`（group `regen-themes`）と `theme-feeds`（group `theme-feeds`）は workflow の concurrency がすでにあるので足さない。
 - **制約（#718）**: `pages.yml` の `paths` は鮮度の確認の差分の集合の上位集合のまま。今の workflow のテストに、(i) の `admit` が使う集合も同じであること、(iii) の group が 3 つの workflow にあることを足す。
 - **副案（採らない）**: (iv) ロールバックを別の concurrency にし、release の配備の step が「ロールバック中」の印を見て配備をやめる。最も速いが、印の消し忘れで配備が止まる新しい故障の型ができる。テーマのデータのロールバックは段階 4 から R2 の指し先で数秒なので、Pages のロールバックはコードの不具合のときだけになり、そこまでの速さは要らない。
 
 ### 9.3 数値の目標と根拠
 
 - **`paperpilot-pages-production` の列に同時に入る `pages-release` の run の上限**: 呼び出し側ごとに「動いているもの」だけが列に入り、待ちは呼び出し側の group で待つ（列の外）。呼び出し側は 6 つ: `pages.yml`（(ii)）、`regen-themes` の group、`theme-feeds`、`theme-on-demand`・`collect-weekly`・`conference-on-demand` の各 (iii) の group。だから列にあるのは**高々 6 本 = 動いている 1 本＋待ち 5 本**。100 には遠い。
-- **`pages-rollback.yml` が始まるまで**: ロールバックの workflow は、最初の step で `paperpilot-pages-production` の group で**待っている** `pages-release` の run を API で取り消す（ロールバックは今の配備を捨てる操作なので、その前に並んだ配備は要らない。取り消された呼び出し側の run は `cancelled` で終わり、知らせる。後の push・呼び出しは今どおりロールバックの後に並ぶ）。だから待つのは**動いている 1 本の残りだけ**（通常の release は数分、design 56 §3.1 の 101 s〜全経路で約 8 分）。取り消しが効かない場合（§15）でも、待ち 5 本はどれも (i) で 1 分以下で抜けるか、先端を持つ高々 1 本が配備まで走るので、最悪 8 ＋ 8 ＋ 4 × 1 = 20 分。目標は**取り消しありで最悪 8 分・15 分以内を保証、通常 5 分以内**。取り消しが使えないと分かったら、目標を 20 分に直すか (iv) を見直す（PR3 で確かめる）。
+- **`pages-rollback.yml` が始まるまで**: ロールバックの workflow は、最初の step で `paperpilot-pages-production` の group で**待っている** `pages-release` を API で取り消す。ただし `pages-release` は再利用の workflow なので、待っているのは呼び出し側の run の中のジョブで、取り消せるのは**呼び出し側の run 全体**になる（2 回目のレビューの提案 4）。そこで取り消すのは `pages.yml`（push の配備だけの run）・`collect-weekly`・`conference-on-demand`・`regen-themes` の group・`theme-feeds` の run に限り、**theme-on-demand の run は取り消さない**（取り消すと依頼の run が `cancelled` になり、promote 済みのテーマの依頼が失敗に見える）。theme-on-demand の待ちの release は古ければ (i) の `admit` で約 1 分で抜ける。取り消した run は `cancelled` で終わり、知らせる（promote の commit は develop に残り、次の配備に含まれる）。後の push・呼び出しは今どおりロールバックの後に並ぶ。
+- **時間の見積もり（保証ではなく実測からの見込み）**: `pages.yml` の develop の成功した run 40 本（2026-12-20 に `gh run list` で測った。validate・build・publish・full-validation を含む全経路）は中央値 5.7 分・p95 7.0 分・最大 8.5 分。ロールバックが待つのは、動いている 1 本の残り（典型 6 分以下）＋取り消さない theme-on-demand の待ちのうち、先端を持つ高々 1 本の全経路（典型 6 分）＋古いもの 1 本あたり約 1 分。だから**典型は 6〜12 分**。取り消しが効かない場合（§15）は待ち 5 本のうち先端を持つ高々 1 本が全経路、ほかは約 1 分なので、典型 6 ＋ 6 ＋ 4 × 1 ≈ 16 分。**保証として言えるのは「古い待ちの run は `admit`（最初のジョブの最初の step）で runner の起動を含め約 1 分で抜ける」ことだけ**で、分の上限は runner の空きと 1 本の時間に依る。段階 4 の始めの実測（下）で中央値と p95 を記録し、典型が 15 分を超えるなら (iv) を見直す。
 - **runner の数（Free: 同時 20 ジョブ）**: 段階 4 の App の push 1 本が起こすのは `pages.yml`（`pages-release` は同時に最大 2 ジョブ: publish と full-validation）、`e2e`（3 ジョブ。develop は取り消さないので動いている 1 本＋待ち 1 本、同時は 3）、`data-audit`（1 ジョブ、5 分まで。concurrency が無いので、PR3 で `data-audit-${{ github.ref }}`・PR だけ取り消す、を付けて同時 1 にする）。`tests` は P だけの push では動かない（§9.4）。合わせて App の push の分は同時 6 ジョブまで。GitHub の書き手の run（各 group で 1 本ずつ、生成のジョブ 1〜2）と PR の CI（`tests` 2・`e2e` 3・`data-audit` 1）を足しても 20 より少ない見込み。段階 4 の始めに実測する。
 - 測り方: 段階 3 は workflow のテストで形を固定し、計算で示す。実測は段階 4 の始め（Publisher の commit を 10 分に 5 本入れた後に、いまの known-good へのロールバックを 1 回流し、始まるまでの時間・列の長さ・同時のジョブ数を記録。本番に触るので段階 4 の切り替えの承認に含める）。
 
@@ -418,12 +428,14 @@ design 56 §2.5 の「指し先を前の版に戻し、revert を commit する�
 | 先端が動いた（I3） | ref の更新が fast-forward でない | §5.4（乗せ直し 5 回、作り直し 3 回） | 使い切れば前の版のまま |
 | 同じテーマの衝突（I4） | §5.4 で `T..T'` が同じテーマ S を変えた、または取り込みで `holds` の S を GitHub が変えた | Publisher の版が勝つ（S を Publisher の版のバイトにして commit）。GitHub の変更は S の rebuild として列に入れ直す（S ごとに 1 日 1 回）。超えたら入れ直さず知らせる。ほかのパスは止めない | 進む |
 | GitHub の API の障害・上限 | 5xx・403 の secondary rate limit | Workflow の再試行（1・2・4・8 分）、使い切れば列に戻す | 前の版のまま（fail closed） |
-| commit 済みで切り替えに失敗 | `committed` のまま 5 分 | 自動修復（PUB-CF-3）。§4.3 の 3 つの条件（`holds` が無い・`epoch` が変わっていない・develop の最新の台帳の commit）がそろうときだけ切り替え、ほかは `superseded` にして rebuild を入れる。依頼の状態は §4.4 で直す | develop が先、R2 が後で揃う |
+| commit 済みで切り替えに失敗 | `committed` のまま 5 分 | 自動修復（PUB-CF-3）。DO が列の外で行う。§4.3 の 4 つの条件（`holds` が無い・`epoch` が変わっていない・チャネルの ref の最新の台帳の commit・R2 の目録があり検証を通る）がそろうときだけ切り替え、ほかは `superseded` にして rebuild を入れる。依頼の状態は §4.4 で直す | develop が先、R2 が後で揃う |
 | `data_commit` が develop に無い | 毎日の突き合わせ | 公開を止めて知らせる（develop の ruleset が force-push を禁じるので起きないはず） | 止める |
 | `data_commit` が同じなのにバイトが違う | 毎日の突き合わせ | 公開を止め、その commit から版を作り直して切り替え、知らせる | 直す |
 | 台帳に無い App の commit・P の外のパス | 毎日の検査 | 知らせる（D-56-15 b の事後の検出） | — |
 | Pages の列が伸びる（I9） | 列の本数・ロールバックの待ち | §9 の (i)(ii)(iii) | — |
-| 出来事の時刻が未来（`event_time` > 今 ＋ 120 s） | 受け付けのとき | 仕事を受け付けない（依頼は失敗、知らせる）。`as_of` が単調に先へ進んで全行の `freshness` がずれるのを防ぐ | 前の版のまま |
+| publish の出来事の時刻が未来（`event_time` > 今 ＋ 120 s） | 受け付けのとき | 仕事を受け付けない（依頼は失敗、知らせる）。`as_of` が単調に先へ進んで全行の `freshness` がずれるのを防ぐ | 前の版のまま |
+| 先端の `as_of` が未来（`tip_as_of` > 今 ＋ 120 s、GitHub の書き手の時計） | 取り込みのとき | I6 の経路で知らせる。取り込みは止めない（拒んでも develop の値は直らない） | 進む |
+| 目録の無い・壊れた `committed` の版 | 自動修復の条件 4 | 切り替えない。`superseded` にして rebuild を列に入れる | 前の版のまま |
 
 ---
 
@@ -434,7 +446,7 @@ design 56 §2.5 の「指し先を前の版に戻し、revert を commit する�
 | # | どう満たすか | テスト |
 |---|---|---|
 | I1 止まらない | 列は 1 本・lease は 1 つ（待ち合いが無い）。再試行はすべて上限つき（§4.2・§5.4・§5.5）。取り込みは GitHub の書き手を待たない（呼ばれたら列に 1 件入れるだけ）。使い切れば前の版のまま知らせる | 模擬: GitHub の書き手の commit を 1 時間に 0〜30 件でたらめに入れ、publish 200 件・ingest を流す。全部の仕事が `done` か `failed`（知らせつき）で終わる。lease の期限切れ・二重の Workflow（古い lease の書き込みが 409）。`failed` の後も R2 は前の版 |
-| I2 commit が終わらなくならない | (1) §5.1 の 7。(2) §5.4 の `cursor` の条件。(3)(4) §3.4（`_quality.json` を `--now <as_of>` で固定） | 模擬: 同じ T で ingest を 2 回 → 2 回目は commit 0・切り替え 0。Publisher の commit X の後の ingest → 差分なし。**実物**: 集計 3 つの CLI を同じ T・同じ `as_of` で 2 回流し、3 ファイルともバイトが同じ（壁時計を 1 時間進めても同じ）。性質のテスト: `as_of` の関数は入力が同じなら同じ、≥ `tip_as_of`、≥ `event_time`、`generated_at` に依らない。未来の `generated_at` の行では G7 がその `slug` で落ちる（`as_of` は動かない）。`event_time` > 今＋120 s は拒む。§2.4 の 1 の再現（重なった 2 つの run）で、今の規則では落ち、★ では落ちない |
+| I2 commit が終わらなくならない | (1) §5.1 の 7。(2) §5.4 の `cursor` の条件。(3)(4) §3.4（`_quality.json` を `--now <as_of>` で固定） | 模擬: 同じ T で ingest を 2 回 → 2 回目は commit 0・切り替え 0。Publisher の commit X の後の ingest → 差分なし。**実物**: 集計 3 つの CLI を同じ T・同じ `as_of` で 2 回流し、3 ファイルともバイトが同じ（壁時計を 1 時間進めても同じ）。性質のテスト: `as_of` の関数は入力が同じなら同じ、≥ `tip_as_of`、≥ `event_time`、`generated_at` に依らない。未来の `generated_at` の行では G7 がその `slug` で落ちる（`as_of` は動かない）。publish の `event_time` > 今＋120 s は拒み、取り込みの未来の `tip_as_of` は知らせるだけで進む。§2.4 の 1 の再現（重なった 2 つの run）で、今の規則では落ち、★ では落ちない。**再試行の再現（3 つの run）**: A が凍結、A の 1 回目の push が B の promote で fast-forward でなくなり、A の 2 回目の試しの前に C（凍結は A より後）が promote する → A の 2 回目は C の後の先端から `tip_as_of` を読み直し、C のテーマの `timestamp_not_future` が落ちない（ループの前に 1 回だけ決める今の形では落ちる） |
 | I3 先端と集計が揃う | 毎回 T から作り直す。`T..T'` が P か入力を変えたら作り直し（§5.4） | 模擬 (a): Publisher の公開と GitHub の書き手の commit をあらゆる順で入れ、最後に develop の先端の P のバイト = R2 のいまの版、集計を何度作っても同じ。集計のファイルだけを変える GitHub の commit でも作り直しになる |
 | I4 同じテーマの衝突が終わる | Publisher の版が勝つ、1 日 1 回の入れ直し、ほかのパスは止めない | 模擬 (c): 同じ S を GitHub と Publisher が交互に変える。S の入れ直しは 1 日 1 回、超えたら知らせ。ほかのテーマの取り込みは止まらない。仕事の数が有限 |
 | I5 テーマのゲートの落ち | 落ちたテーマだけ外す（§10） | 模擬: 3 テーマの取り込みのうち 1 つが落ちる → 2 つは公開、1 つは `holds`、`cursor` は進む。G7 の行の落ちも同じ。regen の commit のテーマを外すと `requeue` に入る。監査済みテーマの ingest の落ちは外さず I6 になる。fixture の項目を変えた再監査の PR の取り込みは `allowReaudit` で通り、戻されない |
@@ -444,7 +456,7 @@ design 56 §2.5 の「指し先を前の版に戻し、revert を commit する�
 | I9 Pages の列 | §9 | workflow のテスト: `admit` が `validate`・`fast-publish` の最初の step（新しいジョブではない）、`pages.yml` の concurrency、(iii) の 3 つの group、`data-audit` の group、paths ⊇ 鮮度の確認の集合 ＝ `admit` の集合。段階 4 の始めに実測（§9.3） |
 | I10 `data/state` | 段階 3〜5 は Publisher が書かない。引き渡しの手順（§8） | Publisher の許可リストのテスト（`data/state` を含む tree を拒む）。模擬 (f): 引き渡しと戻しで、どの時点でも書き手が 1 つ、バイトが失われない |
 | I11 Publisher の commit の見分け | 台帳の SHA（commit object を作った時点で記録） | 模擬: ref の更新の直後に Workflow が止まる → 次の仕事が台帳で X を見つけて `committed`。台帳に無い bot の commit は GitHub の書き手として扱い、毎日の検査で知らせる |
-| 自動修復とロールバック（PUB-CF-3、§4.3・§7） | 修復は `holds` が無い・`epoch` が `build_epoch` と同じ・develop の最新の台帳の commit、のときだけ | 模擬: (1) 動いている仕事の commit X の直後に rollback(to = Vp) → X は修復で切り替わらず `superseded`、rebuild は Vr の後。(2) 古い commit 済みの版が残っている → 新しい台帳の commit があるので切り替わらない。(3) 何も起きていない「commit 成功・切り替え失敗」→ 5 分で切り替わる。(4) `failed` で終わった publish の commit が後の版で公開 → 依頼は `published` に直る（§4.4） |
+| 自動修復とロールバック（PUB-CF-3、§4.3・§7） | 修復は DO の列の外の操作で、`holds` が無い・`epoch` が `build_epoch` と同じ・チャネルの ref の最新の台帳の commit・R2 の目録が検証を通る、のときだけ。ロールバックの revert は悪い版そのものが変えたパスだけ | 模擬: (1) 動いている仕事の commit X の直後に rollback(to = Vp) → X は修復で切り替わらず `superseded`、rebuild は Vr の後。(2) 古い commit 済みの版が残っている → 新しい台帳の commit があるので切り替わらない。(3) 何も起きていない「commit 成功・切り替え失敗」→ 5 分で切り替わる。(4) `failed` で終わった publish の commit が後の版で公開 → 依頼は `published` に直る（§4.4）。**(5) 目録の無い版（N1）**: `committed` の版 V の目録を R2 から消す（または壊す）→ 修復は V に切り替えず、`superseded` と rebuild。指し先は目録のある版だけを指し、Function は 404 の全体の停止を出さない。(6) 目録を書いた直後・ref の更新の前に Workflow が止まる → X は ref に無く、V は切り替わらない（`abandoned`）、次の仕事が先端から作り直す。(7) 修復は lease を持つ仕事が動いている間にも走り、その仕事の `flip` は `epoch` の比較で失敗して列に戻る。(8) 段階 3 の条件 3 は `cf/shadow` の台帳の commit で判定する |
 | I12 ずれの判定 | 10 分ごとの確認と毎日の突き合わせが design 56 §2.4 の表の 5 つの状態を出す | 模擬: 5 つの状態をそれぞれ作り、判定が合う。毎日の検査が `cf/shadow` に人工的に作った `apps/**` を触る App の commit を見つける（段階 3 の受け入れ） |
 
 design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3、(b) = I2、(c) = I4、(d) = I6、(e) = I8、(f) = I10、(g) = I9。
@@ -457,9 +469,9 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 |---|---|---|---|
 | PR0 | 本書（design 57） | Opus のレビューで PASS | 不要 |
 | PR1 | safety-contracts に PUB-CF-1〜6 の行と、今の PUB 行の対応表（§6.1 の PUB-70 の各行 → G# を含む）。契約テストの骨組み（行 ID の存在、§3.1 の P がただ 1 つの定義、§6.1 の対応が表の全行を覆う） | 行の検査のテスト、`served-path-set.test.ts` | 不要 |
-| PR2 | 版の形式のライブラリ（目録の型と検証、P、§3.4 の `as_of`、§5.2 の作り直し、`removed`）。GitHub の promote にも同じ `as_of` の規則（max(凍結の時刻, 先端の `as_of`)、未来の時刻を拒む）を入れる（§2.4 の 1 を塞ぐ）。**`computeThemeQualityCli --now <as_of>` を足し、`refreshCommandsFor` から渡す（B1）** | 性質のテスト（I2・I8）、§2.4 の 1 の再現テスト、集計 3 つを 2 回作ってバイトが同じ（壁時計を動かしても）。**監査済み 4 テーマの品質表の行は、`as_of` が同じなら古い規則と新しい規則でバイトが同じ**（`audit.evaluated_at` は `as_of` なので、`as_of` が変わる回は比べない） | 不要 |
-| PR3 | 集計の再現性の測定（develop の data の commit で、集計 3 つを作り直して元のバイトと比べる。design 56 §9 の「一致の割合」。PR2 の前の commit は `_quality.json` を除いて比べ、PR2 の後の commit は 3 つとも比べる）と、GitHub の側の手直し: regen の許可パスと包むパス（D-57-13）・theme-feeds の rebase ごとの manifest の作り直し（D-57-14）・`pages-release` の `admit` の step・`pages.yml` の concurrency・呼び出し側の concurrency（D-57-5）・`data-audit` の concurrency・`tests.yml`（D-57-6）・`cf/**` で起動する workflow が無いこと | workflow のテスト、regen の候補が作り直したテーマだけを持つテスト、theme-feeds の push の前に manifest が先端から作り直されるテスト、測定の結果を本書に追記 | 不要（本番の workflow を変えるので Opus のレビュー） |
-| PR4 | Publisher DO（§4）を純粋な規則＋DO の殻で。フラグ `PUBLISHER_ENABLED` が無ければ 404。Publisher の模擬（§11） | §11 の模擬のテストすべて | 不要（DO の追加は Worker の migration。マージで deploy されるが無効のまま） |
+| PR2 | 版の形式のライブラリ（目録の型と検証、P、§3.4 の `as_of`、§5.2 の作り直し、`removed`）。GitHub の promote にも同じ `as_of` の規則（max(凍結の時刻, 先端の `as_of`)、未来の時刻を拒む）を入れる（§2.4 の 1 を塞ぐ）。**`computeThemeQualityCli --now <as_of>` を足し、`refreshCommandsFor` から渡す（B1）** | 性質のテスト（I2・I8）、§2.4 の 1 の再現テスト、**再試行のたびに `tip_as_of` を読み直すことの 3 つの run の再現テスト**（§11 の I2）、`regen-themes.yml` の候補の `computeThemeQualityCli` に `--now` があることの workflow のテスト、集計 3 つを 2 回作ってバイトが同じ（壁時計を動かしても）。**監査済み 4 テーマの品質表の行は、`as_of` が同じなら古い規則と新しい規則でバイトが同じ**（`audit.evaluated_at` は `as_of` なので、`as_of` が変わる回は比べない） | 不要 |
+| PR3 | 集計の再現性の測定（develop の data の commit で、集計 3 つを作り直して元のバイトと比べる。design 56 §9 の「一致の割合」。PR2 の前の commit は `_quality.json` を除いて比べ、PR2 の後の commit は 3 つとも比べる）と、GitHub の側の手直し: regen の許可パスと包むパス（D-57-13）・theme-feeds の rebase ごとの manifest の作り直し（D-57-14）・`pages-release` の `admit` の step・`pages.yml` の concurrency・呼び出し側の concurrency（D-57-5）・ロールバックの待ちの取り消し（theme-on-demand を除く）・`data-audit` の concurrency・`tests.yml`（D-57-6）・`cf/**` で起動する workflow が無いこと | workflow のテスト、regen の候補が作り直したテーマだけを持つテスト、theme-feeds の push の前に manifest が先端から作り直されるテスト、測定の結果を本書に追記 | 不要（本番の workflow を変えるので Opus のレビュー） |
+| PR4 | Publisher DO（§4）を純粋な規則＋DO の殻で。フラグ `PUBLISHER_ENABLED` が無ければ 404。Publisher の模擬（§11） | §11 の模擬のテストすべて（**目録の無い版を修復が切り替えない (5)・目録の後 ref の前に止まる (6)・lease の外の修復 (7)** を含む）。§5.1 の順（目録を書いてから ref の更新）を手順の関数のテストで固定 | 不要（DO の追加は Worker の migration。マージで deploy されるが無効のまま） |
 | PR5 | Container のゲートの CLI（T と候補のディレクトリを受け取り、§6 の順で流し、判定の JSON と P の sha256 を出す）。今の promote（data-only 表）と同じ入力で同じ判定・同じバイトになることを、手元の bare repo で両方を流して比べる。ずれの集合（ゲートと集計の CLI の import の閉包）を作るスクリプトとそれを固定するテスト（§5.5） | 固定の候補の組（通る・縮む・blocked・監査済みの変更・スキーマ違反・許可の外・ファイルの削除）で GitHub の promote と判定が一致、通る組でバイト一致。閉包のテスト | 不要（Node で流す。image では PR8 で） |
 | PR6 | GitHub App の commit の client（§5.3、偽の GitHub で。token は仕事ごとに `contents: write` だけに絞る、§5.7）と、毎日の検査（App の commit のパス、台帳に無い App の commit を develop と `cf/shadow` で探す、`handback` の例外、`cf/shadow` が前日の先端を含む） | 偽の GitHub でのテスト。段階 3 の ref が `cf/shadow` の定数で develop を更新しないこと | 不要（App の作成と秘密の登録はオーナー、PR8 の前） |
 | PR7 | Pages Function（`_routes.json` は P から作る、ヘッダーの付け直し、指し先の 10 s、無いパスの歯止め） | PUB-CF-6: 今の本番の静的な JSON の応答のヘッダーを curl で取り、Function の応答と比べるテスト（§15 の「ヘッダーの一覧」をここで測る）。**本番の build に Function が入らない（または `_routes.json` の `include` が空）ことのテスト** | 本番では P のパスを Function に通さない（PR8 まで）。preview で動かすのは PR8 |
@@ -477,17 +489,17 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 | ID | 決めること | 選択肢 | 推奨 | 理由 |
 |---|---|---|---|---|
 | D-57-1 | 取り込みの作り方 | ★ a. develop の先端 T から毎回作り直す / b. R2 の版に `cursor..T` の差分を当てる | ★ a | 不変条件 1 で T ⊇ 切り替えた版。差分の順序・集計の食い違い・取りこぼしの問題が消える。費用は T の blob を R2 に写すことだけ（変わった分だけ） |
-| D-57-2 | `as_of` | ★ a. max(出来事の時刻, T の `as_of`)。G7 は厳しいまま、落ちた行はその `slug` に帰す。出来事の時刻が今＋120 s より先なら拒む。`_quality.json` の `generated_at` も `as_of` に固定 / b. 今どおり凍結の時刻だけ / c. a に全 `generated_at` の最大を足す / d. 毎日 00:00 UTC の修復で壁時計に合わせる（a に足す） | ★ a（c・d はしない） | Publisher の commit で変わらない入力だけで、§2.4 の 1 も塞ぐ（T の行は T の `as_of` で通っている）。b は §2.4 の 1 が残る。c は `timestamp_not_future` を必ず通し公開の検査を消す・未来の `generated_at` で `as_of` がずっと先へ進む。d は毎日 commit が増える。GitHub の promote のバイトは重ならない run では変わらない（`_quality.json` の時刻だけ） |
+| D-57-2 | `as_of` | ★ a. max(出来事の時刻, T の `as_of`)。G7 は厳しいまま、落ちた行はその `slug` に帰す。publish の出来事の時刻が今＋120 s より先なら拒む（取り込みの未来の `tip_as_of` は知らせるだけ）。再試行のたびに `tip_as_of` を読み直す。`_quality.json` の `generated_at` も `as_of` に固定 / b. 今どおり凍結の時刻だけ / c. a に全 `generated_at` の最大を足す / d. 毎日 00:00 UTC の修復で壁時計に合わせる（a に足す） | ★ a（c・d はしない） | Publisher の commit で変わらない入力だけで、§2.4 の 1 も塞ぐ（T の行は T の `as_of` で通っている）。b は §2.4 の 1 が残る。c は `timestamp_not_future` を必ず通し公開の検査を消す・未来の `generated_at` で `as_of` がずっと先へ進む。d は毎日 commit が増える。GitHub の promote のバイトは重ならない run では変わらない（`_quality.json` の時刻だけ） |
 | D-57-3 | テーマに帰せないゲートの落ち（I6）の間の新しい分野の公開 | ★ a. 止める（列で待つ。30 分で依頼を失敗にして知らせる。運用者は `PIPELINE_BACKEND=github` に戻せる） / b. 最後に取り込んだ `data/config` で続ける | ★ a | b は develop の先端の設定と食い違う集計を develop に commit することになり、develop のテストと Publisher のバイトがずれる。帰せない落ちの主な原因はコードのずれ（§5.5）で、数分〜数十分で直る |
 | D-57-4 | ゲートのコードと設定（I7） | ★ a. 設定は T、コードは image（`code_sha` は T の祖先）、ずれの集合（ゲートと集計の CLI の import の閉包、テストで固定）が変わっていれば最大 30 分待つ。develop への push での image の build・配備を段階 4 の前に作る / b. ずれを無視 / c. ずれの集合を `apps/pipeline/**` 全体にする | ★ a | 今の promote は先端のコードで流す。同じにする。c は 1 日最大 24 件のコードのマージのたびに公開を止める |
-| D-57-5 | Pages の列（I9） | ★ a. (i) 最初のジョブの最初の step の `admit` ＋ (ii) `pages.yml` の concurrency ＋ (iii) 呼び出し側の `release` ジョブの concurrency（`queue: max`）＋ ロールバックの最初に待ちの release を取り消す / b. (i)(ii) だけ / c. (iv) ロールバックの別の列と印 | ★ a | 列は動いている 1 本＋待ち 5 本以下、ロールバックの待ちは最悪 8 分（取り消しが効かなくても 20 分、§9.3）。b は concurrency の無い 3 つの workflow の本数に上限が無い。c は新しい故障の型を作る |
+| D-57-5 | Pages の列（I9） | ★ a. (i) 最初のジョブの最初の step の `admit` ＋ (ii) `pages.yml` の concurrency ＋ (iii) 呼び出し側の `release` ジョブの concurrency（`queue: max`）＋ ロールバックの最初に待ちの release を取り消す / b. (i)(ii) だけ / c. (iv) ロールバックの別の列と印 | ★ a | 列は動いている 1 本＋待ち 5 本以下、古い待ちは約 1 分で抜ける。ロールバックの待ちは実測の 1 本の時間（中央値 5.7 分・p95 7.0 分）から典型 6〜12 分の見込み（取り消しが効かなくても約 16 分、§9.3）。取り消しは theme-on-demand の run を除くb は concurrency の無い 3 つの workflow の本数に上限が無い。c は新しい故障の型を作る |
 | D-57-6 | `tests.yml` | ★ a. develop の push は commit ごとの group で取り消さない＋push の `paths-ignore` に P / b. 今のまま | ★ a | コードのマージの `tests` が data の commit で取り消されない。data だけの push で走らないのは今の GitHub の書き手と同じ |
-| D-57-7 | sitemap・JS なしのページが、commit 済みでまだ切り替えていないテーマを載せること（design 56 §2.4 の注） | ★ a. 許す（自動修復で 5 分＋10 s 以内に揃う） / b. ビルドを R2 の版の `data_commit` に合わせる | ★ a | ずれは数分で、読者がたどっても JSON は 404 から数分で見える。b は `pages.yml` の build を R2 の状態に依存させる |
+| D-57-7 | sitemap・JS なしのページが、commit 済みでまだ切り替えていないテーマを載せること（design 56 §2.4 の注） | ★ a. 許す（自動修復の条件がそろえば `committed` から 5〜10 分＋10 s、そろわなければ rebuild が列を通るまでで揃う。§4.3） / b. ビルドを R2 の版の `data_commit` に合わせる | ★ a | ずれは普通は 10 分ほど（修復の条件が外れたときは列の待ち＋1 回の作り直しまで）で、読者がたどっても JSON は 404 からその後に見える。b は `pages.yml` の build を R2 の状態に依存させる |
 | D-57-8 | 回数と間隔 | ★ 乗せ直し 5 回、作り直し 3 回、仕事の試し 3 回、lease 15 分（【段階 2 待ち】で直す）、定期の確認 10 分、自動修復 5 分、テーマの入れ直し 1 日 1 回、取り込みの飢えの保険 30 分、コードのずれの待ち 30 分、時計のずれの許し 120 s | ★ | §5.4 の見積もり（git log で測った最も混んだ 1 時間の k = 3）で 3 回続けての邪魔は 4 × 10⁻⁴。段階 4 で試しの回数を測って直す |
 | D-57-9 | 段階 3 の `cf/shadow` への commit | ★ a. 毎回 commit（親 2 つ） / b. 違ったときだけ | ★ a | commit の経路・台帳・毎日の検査を実際に動かす。push の workflow は起きない |
 | D-57-10 | 影を見る場所 | ★ a. Pages の preview の配備（ブランチ `cf-shadow`）で Function を on / b. Worker の別の route | ★ a | 本番と同じ Function・同じヘッダーを試せる（PUB-CF-6） |
 | D-57-11 | 強い辺の根拠の読み直し（D-R2-40 の規則）を公開の関門にするか | a. 影の間は観察だけ、関門にはしない / b. 関門にする（規則が変わった後の古い辺で公開が止まりうる） | **オーナー判断**（推奨は a。ただし公開の基準に触るので自分では決めない） | b は公開中のテーマを隠しうる |
-| D-57-12 | ロールバックの形 | ★ a. すぐ前の版へ＋取り込みを止め、前向きの revert の版で直す。自動修復は `holds`・`epoch`・最新の台帳の commit を確かめてから（§4.3） / b. 指し先を戻すだけ | ★ a | b は書き手が 2 つの間、次の取り込みが悪いバイトを入れ直す。修復の条件が無いと、ロールバックの後に修復が悪い版を公開し直す |
+| D-57-12 | ロールバックの形 | ★ a. すぐ前の版へ＋取り込みを止め、前向きの revert の版で直す。自動修復は `holds`・`epoch`・チャネルの ref の最新の台帳の commit・R2 の目録を確かめてから（§4.3）。revert するのは悪い版そのものが変えたパスだけ（§7） / b. 指し先を戻すだけ | ★ a | b は書き手が 2 つの間、次の取り込みが悪いバイトを入れ直す。修復の条件が無いと、ロールバックの後に修復が悪い版を公開し直す |
 | D-57-13 | regen の許可パスと候補 | ★ a. 許可パスと包むパス（`package`、今は `PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED=1` で themes 丸ごと）の両方を、作り直したテーマのディレクトリだけに絞る（段階 3 の PR3） / b. 今のまま / c. 許可パスだけ絞る | ★ a | b では今も theme-on-demand・theme-feeds と重なると regen の promote が落ち、段階 4 では Publisher が公開するたびに落ちる（§2.4 の 2）。c は丸ごとの候補が許可の外として拒まれ、regen が毎回落ちる |
 | D-57-14 | theme-feeds の manifest | ★ a. `commit-push` の rebase のたびに、先端の木で `themes-manifest.json` を作り直してから push する（PR3） / b. 付属ファイルだけを push し、manifest は次の promote か Publisher の取り込みに任せる / c. 今のまま | ★ a | c は段階 4 で 3 回とも rebase がぶつかり、週 1 回の feed が落ちる（§2.4 の 3）。b は段階 3 では GitHub の promote が来るまで manifest の `has_new_papers`・`has_code_links` の旗が古いまま |
 | D-57-15 | テーマのファイルの削除・rename | ★ a. 今の規則のまま（候補による削除は G2 で落ちる。人の PR の削除は取り込んで記録する。§6.2） / b. ゲートで削除・rename を許す | ★ a | b は新しい公開の基準になる。必要になったらオーナーが後で見直す |
@@ -515,8 +527,7 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 - push の `paths-ignore` を足しても、PR の必須のチェック `tests / test` が欠けないこと（push と PR は別の起動なので欠けない見込み）。
 - §2.4 の 1 で、重なった run の後の promote が「blocked で公開」になるか「監査で promote が止まる」か（PR2 の再現テストで確かめる）。
 - 集計 3 つを作り直したバイトが GitHub の書き手の作ったバイトと一致する割合（PR3 で測る）。`_quality.json` は今は壁時計なので 0 %（§2.1）と分かっている。測るのは PR2 の後の 3 ファイルと、PR2 の前の manifest・品質表。一致しないと段階 4 で Publisher の commit が増える。
-- ジョブの concurrency に `queue: max` が効くか（`pages-release` は workflow の concurrency で使っている。呼ぶ側のジョブの concurrency でも同じ動きか）。PR3 で小さな試験の workflow で確かめる。効かなければ `cancel-in-progress: false`（待ち 1 本）にし、待ちが取り消された run の commit は後の run が含むことを確かめる。
-- ロールバックの workflow が、`paperpilot-pages-production` の group で待っている `pages-release` の run を API で取り消せるか（§9.3）。
+- ロールバックの workflow が、`paperpilot-pages-production` の group で待っている `pages-release`（再利用の workflow なので呼び出し側の run）を API で見分けて取り消せるか、theme-on-demand の run を除けるか（§9.3。PR3 で確かめる）。
 - Workers Builds の「Enable Preview Builds」が off のままか（ダッシュボードだけ、オーナーの確認。§5.6）。
 - 今の静的な JSON の応答が持つヘッダーの一覧（PR7 で測る）。
 
@@ -553,3 +564,18 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 | 提案: `failed` の後に公開された依頼の状態 | §4.4 |
 | 提案: PR2 の監査済みの行のテスト | PR2 |
 | 提案: Preview Builds が off かの確認 | §5.6、PR8、§15（オーナーの確認） |
+
+## 17. 2 回目の Opus のレビュー（FAIL、head `ceb96ccb`）への対応
+
+| 指摘 | 直したところ |
+|---|---|
+| **N1（止める）**: §5.1 で目録を ref の更新の後に書き、修復は目録を求めないので、目録の無い版に指し先が移りうる（全体の 404） | 両方を直した: §5.1 の 9 で目録を ref の更新の前に書く（X の SHA は commit object を作った時点で決まる）、§5.3 の 4。§4.3 の修復の条件 4（`manifest_key` の目録が R2 にあり検証を通る、外れたら `superseded`＋rebuild）。§3.3、§10、§11 の (5)(6)、§12 の PR4 |
+| 提案 1: 条件 3 はチャネルの ref | §4.3 の条件 3（段階 3 は `cf/shadow`、段階 4・5 は develop）、§11 の (8) |
+| 提案 2: 修復は列の lease の外の DO の操作で、`(version_id, epoch)` の比較で守る。D-57-7 の時間 | §4.3、§4.1・§4.2（列の仕事から `repair` を外した）、§3.3 の `kind`、§5.1 の見出し、§11 の (7)、D-57-7 |
+| 提案 3: GitHub の promote は再試行のたびに `tip_as_of` を読み直す（`promote.ts` は 1 回だけ） | §2.1、§3.4、§11 の I2（3 つの run の再現）、PR2、D-57-2 |
+| 提案 4: ロールバックの取り消しは呼び出し側の run 全体。theme-on-demand は除く | §9.3、PR3、§15 |
+| 提案 5: 「最悪 8 分・15 分を保証」→ 実測の典型・p95 | §0 の 8、§9.3（`pages.yml` 40 本: 中央値 5.7 分・p95 7.0 分）、D-57-5。保証は `admit` の早い抜けだけ |
+| 提案 6: ジョブの `queue: max` は公式に文書がある | §15 から外し、§9.2 の (iii) に出典 |
+| 提案 7: revert するのは悪い版そのものが変えたパス | §7 の 2、§4.3、D-57-12 |
+| 提案 8: 時計のずれの拒否は publish だけ、未来の `tip_as_of` は I6 の知らせ | §3.4、§10、§11 の I2、D-57-2 |
+| 提案 9: `regen-themes.yml` 374 行目の `computeThemeQualityCli` に `--now` が無い | §2.1、§3.4、PR2 |

@@ -659,7 +659,7 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 - コードの配備で known-good を記録すれば、コードのマージの後の最初の依頼も data-only になるか（§3.2 の「GitHub のまま最適化」の前提）。
 - GitHub の Git Data API による commit の所要時間（3〜10 s と見ている）と、tree に中身を直接入れたときの大きさの上限。
 - ~~public の個人リポジトリで push ruleset の「Restrict file paths」が使えるか~~ → **使えない**と確かめた（GitHub 公式、GitHub Team・Enterprise Cloud の private・internal だけ、§10）。D-56-15 は時期で分けた（段階 3〜5 は b、段階 5 の後は c）。
-- **design 57（取り込みの手順）は案を書いた**（[`57-cloudflare-stage3-ingest-gate-release.md`](57-cloudflare-stage3-ingest-gate-release.md)、1 回目の Opus のレビューは FAIL、直して再レビュー待ち。下の各点は 57 の §13 の D-57-* で ★ を決めた）。段階 3 の実装は 57 のレビューを通してから（§2.4）。design 57 で決めること: テーマに帰せないゲートの落ちの間に新しい分野の公開を止めるか古い設定で続けるか（I6）、公開と取り込みが使う `data/config`（I7）、`as_of` を決める入力（I2）、Pages のロールバックを待たせない手段（ビルドの前の stale の判定か、まとめた dispatch と paths の絞りか、I9）、sitemap・JS なしのページが commit 済みでまだ切り替えていないテーマを載せるのを許すか（§2.4 の注）、再試行の回数と定期の確認の間隔。
+- **design 57（取り込みの手順）は案を書いた**（[`57-cloudflare-stage3-ingest-gate-release.md`](57-cloudflare-stage3-ingest-gate-release.md)、1・2 回目の Opus のレビューは FAIL、直して 3 回目のレビュー待ち。下の各点は 57 の §13 の D-57-* で ★ を決めた）。段階 3 の実装は 57 のレビューを通してから（§2.4）。design 57 で決めること: テーマに帰せないゲートの落ちの間に新しい分野の公開を止めるか古い設定で続けるか（I6）、公開と取り込みが使う `data/config`（I7）、`as_of` を決める入力（I2）、Pages のロールバックを待たせない手段（ビルドの前の stale の判定か、まとめた dispatch と paths の絞りか、I9）、sitemap・JS なしのページが commit 済みでまだ切り替えていないテーマを載せるのを許すか（§2.4 の注）、再試行の回数と定期の確認の間隔。
 - 取り込みの実装の重さと、集計のファイルを作り直したバイトが GitHub の書き手の作ったバイトと一致する割合（一致しないと Publisher の develop への commit が増える）。
 - D-56-15 c の写しの遅れ（dispatch から develop の commit まで、数分と見ている。段階 6 で測る）。
 - D-56-15 d を考え直す場合: branch ruleset の bypass に `github.token` の書き手（GitHub Actions）を入れられるか。
