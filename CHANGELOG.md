@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2: Container の outbound intercept の handler（PR3、#758、Refs #718）
+
+- `apps/api/src/egress/`: Container の外への通信を通す handler の純粋な関数（Worker への配線は PR4）。許可リスト（S2・OpenAlex・arxiv.org・export.arxiv.org・Crossref・DBLP SPARQL・HF Papers API・Groq・GitHub・Pacer の origin、ホストごとの method とパス）、`http:`・許可リスト外・`Host` の偽装（登録したホスト `registeredHost` との照合）・鍵を付けた要求の別ホストへの 3xx（`redirect: "manual"`）を拒む。
+- 鍵は Worker の secret（`EGRESS_*`・`PACER_TOKEN`）からそのホストにだけ付け、Container が送った鍵らしいヘッダーとクエリはどのホストでも捨てる。OpenAlex は常に鍵を付ける。応答の `set-cookie` を落とし、secret を含む応答のヘッダーとログを伏せる。
+- 全体 Pacer のフック: S2（鍵つき）と arXiv は予約 ID のヘッダーを今の Pacer の `commit` で確かめてから送る（早すぎ・横取り・期限切れは 429 で取り直し、Pacer が答えなければ 503）。
+- テスト 98 件（受け入れ (5): 許可リスト外・`http:`・`Host` の偽装・鍵つきの別ホストへの 3xx がすべて拒まれ、鍵が他のホスト・応答・ログに出ない。Pacer は本物の Pacer DO で）。deploy・Cloudflare の資源は無し。design 56 §4.1 に記録。
+
 ### Changed — 段階 2: オフライン再生と Container の雛形の手直し（#758、Refs #718）
 
 - 再生（`offlineReplay.ts`）: `finish()` の後も `fetch` を全部拒む（遅れた先読みが本物のネットワークに出ない。`releaseNetwork()` で戻す）。再生で埋め込みモデルが読めないときは規則だけに落ちず exit 7（`failClosedEmbedder`）。manifest に引数（パスを除く）・動きのフラグ（`PAPERPILOT_*` の鍵でないもの）・git SHA・記録の run の終了コードを残し、引数かフラグが違う再生は exit 2 で拒む（`PAPERPILOT_OFFLINE_ALLOW_MISMATCH=1` で警告だけ。git SHA の違いは警告だけ）。秘匿のクエリの名前を正規表現で判定。記録の終わりに snapshot の全部（展開した `bodies/`・`cache/` を含む）から鍵の値と URL で送った秘匿の値を探し、あれば snapshot を未完了にして exit 7。
