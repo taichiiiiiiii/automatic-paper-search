@@ -423,17 +423,27 @@ warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅を�
     - **(4) の測り方を変える**: 公開中の監査済みテーマは今のコードと上流では作り直しても同じにならないので、「同じ日・同じキャッシュで Pacer on と off を作り、2 つの出力が `generated_at` を除いて一致」で測る（段階 2 のオフライン再生と同じ考え方）。
     - **#773 の `pacer` 入力（`pacer-measure.yml`）**: `pacer=on`（既定）はすべての送信が全体の Pacer を通る。`pacer=off` はその run の Pacer の env を外し、run の中の pacer だけで送る。この送信は**全体の Pacer の台帳の外**にあり、ほかの run はこれを見ず待たない。だから `off` は、S2・arXiv を送るほかの run（`pacer-measure`・`theme-on-demand`・`regen-themes`・`conference-lineage-regen`・`collect-weekly`）が 1 本も待ち・実行中でないときだけ流す。build の前の手順がこれを `gh run list`（`in_progress`・`queued` ほか、自分の run を除く）で確かめ、あれば失敗する（権限は `actions: read` だけ足した）。確かめるのは始まるときの 1 回だけなので、終わるまでほかの run を手で流さない（Web の依頼の `theme-on-demand` は止められず、重なると鍵の上限を超えて 429 になりうる。両方とも後退する）。on と off は同時に流さず、続けて 1 本ずつ流す（concurrency `pacer-measure`、`cancel-in-progress: false`。GitHub は待ちの run を 1 本しか残さないので、2 本目は 1 本目が始まってから流す）。`off` では `::warning::` を出す。
     - **注意**: cold の run でも git で追跡している `search_*.json`・`references_*.json`・`citations_*.json` は残るので、S2 の送信数は少なめに出る。`PACER_S2_BACKGROUND_SHARE` は測れていないので既定 4 のまま。
-  - **PR3 の測り直しの結果（2026-12-20 04:30–05:05 JST、#768・#770 の後、develop `e9f67bf5`、`PACER_ENABLED` は有効のまま）: (1)・(3) 合格、(2) 条件つき合格、(4) 未実施**（結果の表と stats の全部は #755・#742 のコメント）。測定中は `wrangler tail` を見張り、5 分の平均で 8 万/日超・livelock（10 分間 429 だけ）・Worker のエラー・health の異常で kill switch を入れる設定にしたが、一度も当たらなかった。
+  - **PR3 の測り直しの結果（2026-12-20 04:30–05:05 JST、#768・#770 の後、develop `e9f67bf5`、`PACER_ENABLED` は有効のまま）: (1)・(3) 合格、(2) 条件つき合格、(4) 未実施**（(4) はこの後の「(4) の測定」で合格）（結果の表と stats の全部は #755・#742 のコメント）。測定中は `wrangler tail` を見張り、5 分の平均で 8 万/日超・livelock（10 分間 429 だけ）・Worker のエラー・health の異常で kill switch を入れる設定にしたが、一度も当たらなかった。
     | 条件 | run | 結果 | 判定 |
     |---|---|---|---|
     | (1) cold の background × 2 同時（arXiv 40） | 50530090099（flash-attention）、50530114364（mixture-of-experts） | S2 の送信 38・47 件、2 本とも完了。run をまたぐ最小の間隔（DO の時計）**S2 1,386 ms・arXiv 16,316 ms**。違反 0 | 合格 |
     | (2) 裏の rebuild ＋ quick（graph-neural-network、arXiv 10） | 裏 50531941416（flash-attention）＋ quick 50531986921（20 s 後）。quick だけ 50531424195・50533047326 | DO の待ち（`waitMs`）の最大 16,053 ms ≤ 16.5 s。quick の最初の arXiv の 1 ページだけ acquire 全体で 36,991 ms（quick の runner で topic gate の埋め込みが約 7.5 s イベントループを止め、猶予 1 s を 2 回外した）。quick の S2 の Pacer の待ちの合計は裏なし 25.8・26.3 s、裏あり 27.2 s（差 +1.2 s < 10 s） | 条件つき合格 |
     | (3) 予約の待ちの HTTP のタイムアウト | 上の 7 本 | 0 件 | 合格 |
-    | (4) Pacer on/off（同じ日・同じキャッシュ） | — | `pacer-measure.yml` に 1 回だけ Pacer を外す入力が無いので未実施。入力 `pacer=off` を #773 で足す | 未実施 |
+    | (4) Pacer on/off（同じ日・同じキャッシュ） | 50536679606・50537239230（FA on/off）、50537809960・50538180682（MoE on/off）、対照の on 50538639815・50539056756 | 下の「(4) の測定」 | 合格（Pacer は中立） |
     - stats: 全 7 本で lateClaims 0、graceRetries 0〜2（quick の猶予切れ）、`in_flight_waits` 0、fail closed（`probes`・`closed_wait_s`）0、exit 8 0、mode は全部 global、span の拡大 0。reserve の往復 p50 157〜220 ms・p99 289〜391 ms（1 本だけ 1,492 ms、上のイベントループの止まり）。
     - Worker（Free、1 日 10 万を `/api/themes` と共有）: 35 分で `/api/pacer/*` 660 件、エラー 0。最も多い窓は 60 s で 1.37 件/s、120 s で 1.08 件/s、300 s で 0.70 件/s（6.0 万/日相当）。cold の background 2 本の stats の `req_per_day_*` の合計は 7.4 万/日。
     - 決めたこと: `PACER_S2_BACKGROUND_SHARE` は **4 のまま**（差 +1.2 s）。ただし quick の間、裏は arXiv の待ち（245 s）で止まり S2 を 2 件しか送らなかったので、割合いっぱいの負荷は未測定。段階 4 の同時依頼の測定で測り直す。
-    - 残り: (a) (4) は #773 の後に、監査済みの 2 テーマで warm の on → off を続けて流し、同じ upstream-fetch-cache のキーであることを確かめて `lineage.json` を `generated_at` を除いて比べる。(b) quick の arXiv の猶予切れ: 埋め込みを worker thread に出すか、埋め込みの間は arXiv の予約を取らない（別 Issue）。(c) 段階 4 で同時の run が増える前に、background の reserve＋commit を 1 回にまとめるか Workers Paid を検討する。
+    - 残り: (a) (4) は下の「(4) の測定」で済み。(b) quick の arXiv の猶予切れ: 埋め込みを worker thread に出すか、埋め込みの間は arXiv の予約を取らない（別 Issue）。(c) 段階 4 で同時の run が増える前に、background の reserve＋commit を 1 回にまとめるか Workers Paid を検討する。
+  - **(4) の測定（2026-12-20 05:35–06:05 JST、#773・#774 の後、develop `f484abba`、`PACER_ENABLED` は有効のまま）: 合格（Pacer は中立）**。結果の表は #742・#755 のコメント。warm・background・arXiv 40 で、flash-attention（FA）と mixture-of-experts（MoE）を on → off の順に 1 本ずつ続けて流し（前の run の終了後に次を dispatch、off はガードで他の S2・arXiv の run が無いことを確認）、Pacer on どうしの対照として on をもう 1 本ずつ流した。6 本とも同じキャッシュのキー `upstream-fetch-cache-v1-48715437847-1` を復元し、build は全部 0。tail の監視は一度も当たらず、kill switch は使っていない。
+    | 組（`generated_at` を除く） | 一致 | 違い |
+    |---|---|---|
+    | FA on 50536679606 vs off 50537239230 | いいえ | 辺 2 本の `provenance.evidence.sha256`、うち 1 本の `citation.intents` の並び順 |
+    | FA on 50539056756 vs on 50536679606 | いいえ | 同じ 2 本・同じ種類（Pacer on どうし） |
+    | MoE on 50537809960 vs off 50538180682 | いいえ | `meta.completeness.expansions_attempted` 13 / 12 だけ（ノード・辺は同じ） |
+    | MoE on 50538639815 vs off 50538180682 | はい | — |
+    - 違いの分類: (1) FA は**上流の非決定性**。キャッシュが古く warm でも S2 の references を 16 件 live で取っていて、S2 は引用側 Ring Attention の `intents` を毎回違う順で返す（3 回で 3 通り）。pipeline はその順を出力し、evidence の sha256 の入力にも入れる。ラベル・確信度・引用文の sha は同じ。(2) MoE は**run ごとの非決定性**: on 50537809960 だけ ancestors の段で 1 ノード多く（後で落ちる）、off と on 50538639815 は一致。(3) **Pacer が原因の違いは無い**: どの違いも Pacer on どうしで再現した。off は自分の間隔で送るので 429 の直前の間隔が短く（最小 1250 ms、on は 1773 ms 以上）429 も多めだが、出力の違いには結びついていない。直し（`intents` を並べてから出す・hash する、ancestors のノードのログ）は #778。
+    - **これで段階 1 の受け入れ (1)〜(4) の測定は完了**: (1)・(3)・(4) 合格、(2) は条件つき合格（quick の arXiv の猶予切れ、#776 で追う）。字句どおりの「on と off の 1 組がバイト一致」は FA では #778 を直すまで満たせない（MoE は満たした）。
+    - #774 の再レビューの提案（ガードに `stage0-s2-probe.yml`・`gh run list --all`・conference-on-demand と collect-daily-watch の注）は #777。
 - 段階 0・1 は今の GitHub の経路の改善でもあり、移行をやめても無駄にならない。§3.3 の GitHub 側の最適化も同じ。
 - 段階 2 に進む条件: 段階 0 の結果に関係なく進めてよい（目的 (b) は速さとは別）。ただし段階 0 で「Cloudflare からの方が 429 が多い」「arXiv・OpenAlex が Cloudflare の送信元を拒む」と出たら、その要求だけ GitHub に残す案を検討する。
   - **PR3 = outbound intercept の handler（ブランチ `feat/758-outbound-intercept`、2026-12-20）**: `apps/api/src/egress/`（`policy.ts`・`handler.ts`・`pacer-hook.ts`・`index.ts`）。Worker の実際の配線（`WorkerEntrypoint`・`interceptOutboundHttps` の登録）は PR4（Workers Paid の後）で、PR3 は配線に依らない純粋な関数とテストだけ。deploy も Cloudflare の資源も無い。
