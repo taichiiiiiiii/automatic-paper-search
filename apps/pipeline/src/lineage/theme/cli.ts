@@ -610,6 +610,9 @@ export function defaultDeps(
         createTransformersEmbedder({
           modelCacheDir: offline?.modelCacheDir ?? join(cacheDir, "models"),
           ...(offline !== null && !offline.allowRemoteModels ? { allowRemoteModels: false } : {}),
+          // #776: the model runs in a worker thread; say so if it falls
+          // back to the main thread.
+          logger: { warn: (msg) => process.stderr.write(`${msg}\n`) },
         }),
       ),
       join(cacheDir, "embeddings"),
