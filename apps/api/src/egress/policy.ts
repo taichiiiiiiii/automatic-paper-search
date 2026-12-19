@@ -1,0 +1,186 @@
+// Stage 2 outbound-intercept egress policy (design 56 §1.4 / §6.1, #758 PR3).
+//
+// The table of hosts the pipeline Container may reach, and what the
+// intercept Worker does for each. The Container is started with
+// `enableInternet: false`; every allow-listed host gets its own
+// `interceptOutboundHttps(host, Egress({ props: { registeredHost: host } }))`
+// (and the same for HTTP, which the handler always refuses), and a final
+// `*` intercept that denies everything else. See handler.ts for the checks.
+//
+// Hosts were taken from the pipeline sources (grep of `https://` in
+// apps/pipeline/src, 2026-12-20):
+//   api.semanticscholar.org  S2 (s2Citations, discoverSeeds, s2CitationCounts,
+//                            s2AbstractFallback, fetchRelated, collect)
+//   api.openalex.org         OpenAlex (openalexFetch, collect openalexGate)
+//   arxiv.org                arXiv HTML (arxivHtmlSource, robots Crawl-delay 15 s)
+//   export.arxiv.org         arXiv API (collect arxiv source, arxivOral)
+//   api.crossref.org         Crossref references (crossrefReferences, keyless)
+//   sparql.dblp.org          DBLP SPARQL (dblpVenues, POST)
+//   huggingface.co           HF Papers API (feed/hfPapers, keyless). The q8
+//                            ONNX embedding model is baked into the image
+//                            (#762), so the model CDN hosts are NOT listed.
+//   api.groq.com             Groq LLM (lineage/llm/groq.ts, POST)
+//   api.github.com           GitHub REST (collect githubApi signals)
+//   <Pacer Worker origin>    stage 1 global Pacer (/api/pacer/*, POST)
+//
+// Keys live only in Worker secrets. The Container's env holds at most the
+// placeholder EGRESS_KEY_PLACEHOLDER, so the existing "key present → send the
+// key header" code paths keep choosing the keyed path (S2), while the real
+// value is added here.
+
+import type { PacerResource } from "../lib/pacer.js";
+
+/** Worker secret names the intercept reads. Never the Container's env. */
+export const EGRESS_SECRET_NAMES = [
+  "EGRESS_S2_API_KEY",
+  "EGRESS_OPENALEX_API_KEY",
+  "EGRESS_GROQ_API_KEY",
+  "EGRESS_GITHUB_TOKEN",
+  "PACER_TOKEN",
+] as const;
+export type EgressSecretName = (typeof EGRESS_SECRET_NAMES)[number];
+export type EgressSecrets = Partial<Record<EgressSecretName, string>>;
+
+/** Value the Container's env carries instead of a real key (e.g.
+ * `PAPERPILOT_S2_API_KEY=injected-by-egress`). Whatever the Container sends
+ * in a key header is discarded; this constant only documents the contract. */
+export const EGRESS_KEY_PLACEHOLDER = "injected-by-egress";
+
+/** Header the Container's Pacer client puts on a paced request (S2 keyed,
+ * arXiv) with the reservation id it got from /api/pacer/reserve. The
+ * intercept claims the reservation (commit) before forwarding and never
+ * forwards this header upstream. */
+export const EGRESS_PACER_RESERVATION_HEADER = "x-paperpilot-pacer-reservation";
+
+export type EgressMethod = "GET" | "HEAD" | "POST";
+
+export interface EgressKeyRule {
+  /** Header the key travels in upstream. */
+  header: "x-api-key" | "authorization";
+  /** `Bearer <key>` for authorization; raw value for x-api-key. */
+  scheme: "bearer" | "raw";
+  secret: EgressSecretName;
+  /**
+   * `always`: every request gets the key (OpenAlex: Cloudflare's egress has
+   * a keyless budget of 0, stage 0 finding; Groq and the Pacer cannot work
+   * without one).
+   * `on-request`: only when the Container's request carries `header` (any
+   * value, normally the placeholder). Keeps today's split for S2: keyed
+   * calls are paced at 1 req/s, the keyless fetchRelated calls stay keyless
+   * (design 56 §1.5 "Pacer の外に残る S2 の呼び出し").
+   */
+  mode: "always" | "on-request";
+}
+
+export interface EgressPacerRule {
+  resource: PacerResource;
+  /** `keyed`: only requests that get a key (S2's 1 req/s is per key);
+   * `always`: every request (arXiv's Crawl-delay is per host). */
+  when: "always" | "keyed";
+}
+
+export interface EgressHostRule {
+  host: string;
+  source: string;
+  methods: readonly EgressMethod[];
+  key?: EgressKeyRule;
+  pacer?: EgressPacerRule;
+  /** When set, the path must start with one of these. */
+  pathPrefixes?: readonly string[];
+}
+
+export const STATIC_EGRESS_RULES: readonly EgressHostRule[] = [
+  {
+    host: "api.semanticscholar.org",
+    source: "s2",
+    methods: ["GET", "POST"],
+    key: { header: "x-api-key", scheme: "raw", secret: "EGRESS_S2_API_KEY", mode: "on-request" },
+    pacer: { resource: "s2", when: "keyed" },
+  },
+  {
+    host: "api.openalex.org",
+    source: "openalex",
+    methods: ["GET"],
+    key: {
+      header: "authorization",
+      scheme: "bearer",
+      secret: "EGRESS_OPENALEX_API_KEY",
+      mode: "always",
+    },
+  },
+  {
+    host: "arxiv.org",
+    source: "arxiv-html",
+    methods: ["GET", "HEAD"],
+    pacer: { resource: "arxiv", when: "always" },
+  },
+  { host: "export.arxiv.org", source: "arxiv-api", methods: ["GET"] },
+  { host: "api.crossref.org", source: "crossref", methods: ["GET"] },
+  { host: "sparql.dblp.org", source: "dblp", methods: ["GET", "POST"] },
+  { host: "huggingface.co", source: "hf-papers", methods: ["GET"], pathPrefixes: ["/api/papers/"] },
+  {
+    host: "api.groq.com",
+    source: "groq",
+    methods: ["POST"],
+    key: {
+      header: "authorization",
+      scheme: "bearer",
+      secret: "EGRESS_GROQ_API_KEY",
+      mode: "always",
+    },
+    pathPrefixes: ["/openai/v1/"],
+  },
+  {
+    host: "api.github.com",
+    source: "github",
+    methods: ["GET"],
+    key: {
+      header: "authorization",
+      scheme: "bearer",
+      secret: "EGRESS_GITHUB_TOKEN",
+      mode: "on-request",
+    },
+  },
+];
+
+/** The Pacer Worker origin (`https://<worker>.workers.dev`, no path).
+ * Returns null for anything that is not a bare https origin on 443. */
+export function parsePacerOrigin(raw: string | undefined): string | null {
+  if (typeof raw !== "string" || raw.trim() === "") return null;
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.port !== "" || url.username || url.password) return null;
+  if (url.pathname !== "/" || url.search || url.hash) return null;
+  return url.hostname;
+}
+
+/** Builds the host → rule map; the Pacer origin is added when configured.
+ * A Pacer origin that collides with a static host is refused (it would
+ * change that host's key rule). */
+export function buildEgressPolicy(pacerOrigin?: string): ReadonlyMap<string, EgressHostRule> {
+  const map = new Map<string, EgressHostRule>();
+  for (const rule of STATIC_EGRESS_RULES) map.set(rule.host, rule);
+  const pacerHost = parsePacerOrigin(pacerOrigin);
+  if (pacerHost !== null) {
+    if (map.has(pacerHost))
+      throw new Error("egress: the Pacer origin collides with an allow-listed host");
+    map.set(pacerHost, {
+      host: pacerHost,
+      source: "pacer",
+      methods: ["POST"],
+      key: { header: "authorization", scheme: "bearer", secret: "PACER_TOKEN", mode: "always" },
+      pathPrefixes: ["/api/pacer/"],
+    });
+  }
+  return map;
+}
+
+/** Hosts to register with `interceptOutboundHttps` / `interceptOutboundHttp`
+ * (each with `props.registeredHost`), before the catch-all deny. */
+export function egressInterceptHosts(policy: ReadonlyMap<string, EgressHostRule>): string[] {
+  return [...policy.keys()].sort();
+}

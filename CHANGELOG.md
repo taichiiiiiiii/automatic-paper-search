@@ -6,6 +6,20 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2: Container の outbound intercept の handler（PR3、#758、Refs #718）
+
+- `apps/api/src/egress/`: Container の外への通信を通す handler の純粋な関数（Worker への配線は PR4）。許可リスト（S2・OpenAlex・arxiv.org・export.arxiv.org・Crossref・DBLP SPARQL・HF Papers API・Groq・GitHub・Pacer の origin、ホストごとの method とパス）、`http:`・許可リスト外・`Host` の偽装（登録したホスト `registeredHost` との照合）・鍵を付けた要求の別ホストへの 3xx（`redirect: "manual"`）を拒む。
+- 鍵は Worker の secret（`EGRESS_*`・`PACER_TOKEN`）からそのホストにだけ付け、Container が送った鍵らしいヘッダーとクエリはどのホストでも捨てる。OpenAlex は常に鍵を付ける。応答の `set-cookie` を落とし、secret を含む応答のヘッダーとログを伏せる。
+- 全体 Pacer のフック: S2（鍵つき）と arXiv は予約 ID のヘッダーを今の Pacer の `commit` で確かめてから送る（早すぎ・横取り・期限切れは 429 で取り直し、Pacer が答えなければ 503）。
+- テスト 98 件（受け入れ (5): 許可リスト外・`http:`・`Host` の偽装・鍵つきの別ホストへの 3xx がすべて拒まれ、鍵が他のホスト・応答・ログに出ない。Pacer は本物の Pacer DO で）。deploy・Cloudflare の資源は無し。design 56 §4.1 に記録。
+
+### Changed — 段階 2: オフライン再生と Container の雛形の手直し（#758、Refs #718）
+
+- 再生（`offlineReplay.ts`）: `finish()` の後も `fetch` を全部拒む（遅れた先読みが本物のネットワークに出ない。`releaseNetwork()` で戻す）。再生で埋め込みモデルが読めないときは規則だけに落ちず exit 7（`failClosedEmbedder`）。manifest に引数（パスを除く）・動きのフラグ（`PAPERPILOT_*` の鍵でないもの）・git SHA・記録の run の終了コードを残し、引数かフラグが違う再生は exit 2 で拒む（`PAPERPILOT_OFFLINE_ALLOW_MISMATCH=1` で警告だけ。git SHA の違いは警告だけ）。秘匿のクエリの名前を正規表現で判定。記録の終わりに snapshot の全部（展開した `bodies/`・`cache/` を含む）から鍵の値と URL で送った秘匿の値を探し、あれば snapshot を未完了にして exit 7。
+- Container: `.dockerignore` と CI の秘密の検査に `.dev.vars*`・`.npmrc`・`*.pem`（と `*.key`・`*.p12`）。Dockerfile の `# syntax=` 行を削除。`packageManager` に `+sha512`。`container-image.yml` の paths に `pnpm-workspace.yaml`・`tsconfig.base.json`・`packages/core/**`・テーマの CLI。モデルの bake で 4 つのファイルの sha256 を固定値と照合。
+- design 56 §4.1: 再生の決定性の穴（Retry-After の実時間の待ち、同じ要求の同時実行の順番）、PR3・PR4 への注意（`container.start` で entrypoint を上書きしない、R2 からの復元で `models/` を消さない）。
+- テスト: 単体（拒み続ける fetch、モデルの失敗で exit 7、manifest の記録と拒否・警告、正規表現、`bodies/`・`cache/` の秘密の検査、sha256 の照合、workflow・Dockerfile の固定）と system test（記録の manifest、フラグの違う再生は exit 2 で要求 0 件）。
+
 ### Added — 段階 2 の準備: pipeline の Container の雛形（PR2、#758、Refs #718）
 
 - `docker/pipeline/Dockerfile`: Node 22（`node:22-bookworm-slim` を digest で固定）・corepack の pnpm・`pnpm install --frozen-lockfile`（tsx で動かすので dev 依存も入れる）・テーマの CLI。q8 の埋め込みモデル（`TOPIC_EMBEDDING_MODEL`）を build 時に `data/state/lineage-cache/models` へ入れ、ダウンロードを止めた状態で読めることまで確かめる（`bakeTopicModelCli.ts`）。コードは root の持ち物のまま、`data/` だけを `node` ユーザーに渡して `USER node` で動く。秘密は ARG/ENV に無く、`.dockerignore` が `.env*` と `data/config` 以外のデータを外す（データとキャッシュは実行時に R2 から、design 56 §1.3）。entrypoint は Cloudflare が起動時に作る CA があれば `NODE_EXTRA_CA_CERTS` に指定する（§1.4）。

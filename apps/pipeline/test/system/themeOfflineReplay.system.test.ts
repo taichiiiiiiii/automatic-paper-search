@@ -6,6 +6,8 @@
  *   B  the same run with PAPERPILOT_OFFLINE_CAPTURE=<snap>
  *   C  PAPERPILOT_OFFLINE_REPLAY=<snap> with NO fixtures behind it
  *   D  a replay of a snapshot with one recorded request removed
+ *   E  a replay with a behaviour flag the capture did not have (#758
+ *      hardening: refused before any work, exit 2)
  *
  * B equals A except `generated_at` (a capture fixes the clock at its
  * start); C equals B byte for byte and sends no request at all; D fails
@@ -40,6 +42,7 @@ describe("theme CLI offline capture -> replay (#758)", () => {
   let capture: CliRun;
   let replay: CliRun;
   let miss: CliRun;
+  let drift: CliRun;
   let bytesA: string;
   let bytesB: string;
   let bytesC: string;
@@ -51,7 +54,8 @@ describe("theme CLI offline capture -> replay (#758)", () => {
     const b = themeSandbox();
     const c = themeSandbox();
     const d = themeSandbox();
-    boxes.push(a, b, c, d);
+    const e = themeSandbox();
+    boxes.push(a, b, c, d, e);
     snap = b.path("..", "snapshot");
 
     normal = await runCli(a, "lineage/theme/cli.ts", THEME_ARGS, { fixtures: FIXTURES });
@@ -91,6 +95,10 @@ describe("theme CLI offline capture -> replay (#758)", () => {
       string,
       unknown
     >;
+
+    drift = await runCli(e, "lineage/theme/cli.ts", THEME_ARGS, {
+      env: { PAPERPILOT_OFFLINE_REPLAY: snap, PAPERPILOT_S2_READAHEAD: "off" },
+    });
   }, 400_000);
   afterAll(() => {
     for (const sb of boxes) sb.cleanup();
@@ -104,6 +112,14 @@ describe("theme CLI offline capture -> replay (#758)", () => {
     const manifest = JSON.parse(readFileSync(join(snap, "manifest.json"), "utf8"));
     expect(manifest.complete).toBe(true);
     expect(manifest.requests).toBe(capture.requests.length);
+    // #758 hardening: what was run is recorded (paths dropped), and how it ended.
+    expect(manifest.exit_code).toBe(0);
+    expect(manifest.run.argv).toMatchObject({
+      theme: "Flash Attention",
+      output: null,
+      resultJson: null,
+    });
+    expect(manifest.run.flags).not.toHaveProperty("PAPERPILOT_FIXTURE_DIRS");
     // The capture's clock is what the replay reproduces.
     const generatedAt = (JSON.parse(bytesB) as { meta: { generated_at: string } }).meta
       .generated_at;
@@ -124,5 +140,13 @@ describe("theme CLI offline capture -> replay (#758)", () => {
     expect(miss.stderr).toMatch(/offline replay FAILED: \d+ request\(s\) not in the snapshot/);
     expect(missResult).toMatchObject({ exit_code: 7, status: "error" });
     expect(existsSync(join(snap, "manifest.json"))).toBe(true);
+  });
+
+  it("refuses a replay whose behaviour flags differ from the capture", () => {
+    expect(drift.code, describeRun(drift)).toBe(2);
+    expect(drift.requests).toEqual([]);
+    expect(drift.stderr).toMatch(
+      /flag PAPERPILOT_S2_READAHEAD differs: captured \(unset\), now off/,
+    );
   });
 });

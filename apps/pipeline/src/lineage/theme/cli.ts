@@ -54,8 +54,11 @@ import { IncompleteBuildError } from "../fetch-state/completeness.js";
 import { LINEAGE_LLM_ENV, type LineageLlmMode, resolveLineageLlm } from "../shared/lineageLlm.js";
 import {
   EXIT_OFFLINE_MISS,
+  failClosedEmbedder,
+  OFFLINE_CREDENTIAL_ENVS,
   type OfflineDepsOverrides,
   type OfflineSession,
+  resolveGitSha,
   startOfflineSession,
 } from "../shared/offlineReplay.js";
 import { buildProvider } from "../shared/providerFactory.js";
@@ -598,10 +601,17 @@ export function defaultDeps(
     // cache; CI keeps both in the Actions cache (regen-themes.yml,
     // theme-on-demand.yml).
     topicEmbedder: new CachedTopicEmbedder(
-      createTransformersEmbedder({
-        modelCacheDir: offline?.modelCacheDir ?? join(cacheDir, "models"),
-        ...(offline !== null && !offline.allowRemoteModels ? { allowRemoteModels: false } : {}),
-      }),
+      ((inner) =>
+        // #758: in a replay an unreadable model fails the run (exit 7)
+        // instead of quietly switching the topic gate to the term rule.
+        offline?.onModelUnavailable
+          ? failClosedEmbedder(inner, offline.onModelUnavailable)
+          : inner)(
+        createTransformersEmbedder({
+          modelCacheDir: offline?.modelCacheDir ?? join(cacheDir, "models"),
+          ...(offline !== null && !offline.allowRemoteModels ? { allowRemoteModels: false } : {}),
+        }),
+      ),
       join(cacheDir, "embeddings"),
     ),
     buildProvider: () =>
@@ -676,6 +686,44 @@ export function credentialPresence(
   };
 }
 
+/** #758 hardening: the credential VALUES of the effective environment
+ * (`process.env` over `.env`) — every {@link OFFLINE_CREDENTIAL_ENVS} name
+ * plus any name that looks like a credential. Held in memory only, so a
+ * capture can prove none of them was written into its snapshot. */
+export function credentialValues(repoRoot: string = DEFAULT_REPO_ROOT): () => string[] {
+  return () => {
+    let fileVars: Record<string, string> = {};
+    try {
+      const p = envFilePath(repoRoot);
+      fileVars = existsSync(p) ? parseDotenv(readFileSync(p, "utf-8")) : {};
+    } catch {
+      fileVars = {};
+    }
+    const looksSecret = /(KEY|TOKEN|SECRET|PASSWORD|EMAIL|MAILTO)/i;
+    const out = new Set<string>();
+    for (const src of [fileVars, process.env]) {
+      for (const [name, value] of Object.entries(src)) {
+        if (typeof value !== "string" || value.trim() === "") continue;
+        if (
+          (OFFLINE_CREDENTIAL_ENVS as readonly string[]).includes(name) ||
+          looksSecret.test(name)
+        ) {
+          out.add(value.trim());
+        }
+      }
+    }
+    return [...out];
+  };
+}
+
+/** #758 hardening: argv as recorded in a snapshot manifest — the parsed
+ * options with the per-machine paths (`--output`, `--result-json`) dropped,
+ * so a runner and a Container replaying the same build compare equal. */
+export function normalizeThemeArgv(argv: readonly string[]): unknown {
+  const args = parseArgs(argv);
+  return { ...args, output: null, resultJson: null };
+}
+
 /** #758: a replay that missed the snapshot overwrites `--result-json` with
  * exit 7 / `error`, whatever the build itself reported. */
 function markOfflineMiss(argv: readonly string[], message: string): void {
@@ -729,6 +777,10 @@ export async function runThemeCli(
     session = startOfflineSession({
       cacheDir: lineageCacheDir(layoutFor(DEFAULT_REPO_ROOT)),
       credentialPresent: credentialPresence(DEFAULT_REPO_ROOT),
+      credentialValues: credentialValues(DEFAULT_REPO_ROOT),
+      argv,
+      normalizeArgv: normalizeThemeArgv,
+      gitSha: resolveGitSha(process.env, DEFAULT_REPO_ROOT),
     });
   } catch (e) {
     process.stderr.write(`error: ${(e as Error).message}\n`);
