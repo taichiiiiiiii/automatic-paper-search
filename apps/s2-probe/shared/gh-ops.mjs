@@ -33,7 +33,7 @@ export function makeGhOps({
    */
   async function listRuns() {
     const res = JSON.parse(
-      await gh("api", `repos/${repo}/actions/runs?per_page=100`, "--jq", "{r: .workflow_runs}"),
+      await gh("api", `repos/${repo}/actions/runs?per_page=100`, "--jq", "{r: [.workflow_runs[] | {id, path, status}]}"),
     );
     return res.r.map((r) => ({ id: r.id, path: r.path, status: r.status }));
   }

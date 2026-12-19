@@ -38,7 +38,7 @@ const WORKFLOW = "stage0-s2-probe.yml";
 const REF = process.env.PROBE_REF ?? "develop";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const gh = async (...args) => execFileSync("gh", args, { encoding: "utf8" });
+const gh = async (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
 const log = (m) => console.error(`[${new Date().toISOString()}] ${m}`);
 
 const mode = process.argv[2];

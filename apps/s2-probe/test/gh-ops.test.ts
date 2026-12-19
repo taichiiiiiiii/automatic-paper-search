@@ -69,6 +69,14 @@ describe("listRuns", () => {
     expect(g.calls[0]![1]).toBe("repos/o/r/actions/runs?per_page=100");
     expect(runs.map((r: R) => r.id)).toEqual([1, 2]);
   });
+
+  it("asks gh to project only id/path/status (full run objects overflow the 1 MiB spawn buffer, #740)", async () => {
+    const g = fakeGh([stage0(1, "completed")]);
+    const { ops } = mk(g);
+    await ops.listRuns();
+    const jq = g.calls[0]![g.calls[0]!.indexOf("--jq") + 1];
+    expect(jq).toBe("{r: [.workflow_runs[] | {id, path, status}]}");
+  });
 });
 
 describe("run id detection by snapshot", () => {
