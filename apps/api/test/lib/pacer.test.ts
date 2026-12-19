@@ -10,6 +10,7 @@ import {
   PACER_CLAIM_POLL_MS,
   PACER_INTERVAL_MS,
   PACER_MAX_SPAN,
+  PACER_MAX_SPAN_BY_RESOURCE,
   PACER_MAX_TOMBSTONES,
   PACER_MIN_GAP_MS,
   type PacerConfig,
@@ -61,8 +62,8 @@ describe("intervals keep the real gap above each limit after the client's grace 
       constant("lineage/theme/s2Citations.ts", "S2_KEYED_INTERVAL_MS"),
     );
   });
-  it("min gap ≥ provider limit + margin (S2 1 req/s + 100 ms, arXiv Crawl-delay 15 s + 500 ms)", () => {
-    expect(PACER_MIN_GAP_MS.s2).toBeGreaterThanOrEqual(1000 + 100);
+  it("min gap ≥ provider limit + margin (S2 1 req/s + 300 ms for a cold TLS connection, #768; arXiv Crawl-delay 15 s + 500 ms)", () => {
+    expect(PACER_MIN_GAP_MS.s2).toBeGreaterThanOrEqual(1000 + 300);
     const crawlDelay = constant("lineage/theme/arxivPacer.ts", "ARXIV_CRAWL_DELAY_MS");
     expect(crawlDelay).toBe(15_000);
     expect(PACER_MIN_GAP_MS.arxiv).toBeGreaterThanOrEqual(crawlDelay + 500);
@@ -80,6 +81,22 @@ describe("intervals keep the real gap above each limit after the client's grace 
   it("the client's copy of the min gap matches (it caps its grace by intervalMs − min gap)", () => {
     expect(constant(CLIENT, "PACER_MIN_GAP_S2_MS")).toBe(PACER_MIN_GAP_MS.s2);
     expect(constant(CLIENT, "PACER_MIN_GAP_ARXIV_MS")).toBe(PACER_MIN_GAP_MS.arxiv);
+  });
+  it("#768: the client's copies of the intervals and the per-resource max span match", () => {
+    const src = read(CLIENT);
+    const block = (name: string): string => {
+      const m = new RegExp(`export const ${name}[^=]*= \\{([^}]*)\\}`).exec(src);
+      expect(m, name).not.toBeNull();
+      return m?.[1] ?? "";
+    };
+    const intervals = block("PACER_DEFAULT_INTERVAL_MS");
+    expect(intervals).toContain(`s2: ${S2}`);
+    expect(intervals.replaceAll("_", "")).toContain(`arxiv: ${AX}`);
+    const spans = block("PACER_MAX_SPAN_BY_RESOURCE");
+    expect(spans).toContain("s2: PACER_MAX_SPAN");
+    expect(spans).toContain(`arxiv: ${PACER_MAX_SPAN_BY_RESOURCE.arxiv}`);
+    expect(constant(CLIENT, "PACER_MAX_SPAN")).toBe(PACER_MAX_SPAN);
+    expect(PACER_MAX_SPAN_BY_RESOURCE).toEqual({ s2: PACER_MAX_SPAN, arxiv: 1 });
   });
 });
 
@@ -638,9 +655,52 @@ describe("#766: wide slots (span)", () => {
 
   it("an expired wide slot folds its tail into the anchor", () => {
     const s = emptyResourceState();
-    reserve(s, { resource: "arxiv", lane: "quick", runId: "q", span: 2 }, T0, newId);
-    const later = T0 + AX + 6_000;
-    expect(nb(ask(s, "arxiv", "quick", later))).toBe(Math.max(later, T0 + 2 * AX));
+    reserve(s, { resource: "s2", lane: "quick", runId: "q", span: 2 }, T0, newId);
+    const later = T0 + S2 + 6_000;
+    expect(nb(ask(s, "s2", "quick", later))).toBe(Math.max(later, T0 + 2 * S2));
+  });
+
+  it("#768 (L3): arXiv is never widened — a span request is granted span 1", () => {
+    const s = emptyResourceState();
+    const a = reserve(s, { resource: "arxiv", lane: "quick", runId: "q", span: 4 }, T0, newId);
+    expect(a.status).toBe(200);
+    expect(a.body.span).toBe(1);
+    expect(s.reservations[0]?.span).toBeUndefined();
+    expect(nb(ask(s, "arxiv", "quick", T0 + 1, DEFAULT_PACER_CONFIG, "q2"))).toBe(T0 + AX);
+  });
+
+  it("#768 (L3): a quick arXiv wait stays ≤ one interval even when background asked for span 4", () => {
+    const s = emptyResourceState();
+    // background holds a due slot (claimed) and asks for a wide pending one
+    const due = reserve(
+      s,
+      { resource: "arxiv", lane: "background", runId: "bg", span: 4 },
+      T0,
+      newId,
+    );
+    expect(due.body.span).toBe(1);
+    const pending = reserve(
+      s,
+      { resource: "arxiv", lane: "background", runId: "bg", span: 4 },
+      T0 + 10,
+      newId,
+    );
+    expect(pending.body.span).toBe(1);
+    // quick arrives: it preempts the pending background slot (≤ one interval)
+    const now = T0 + 20;
+    const q = ask(s, "arxiv", "quick", now, DEFAULT_PACER_CONFIG, "q");
+    expect(nb(q) - now).toBeLessThanOrEqual(AX);
+    // and right after the due background slot was claimed late, too
+    const s2 = emptyResourceState();
+    const b = reserve(
+      s2,
+      { resource: "arxiv", lane: "background", runId: "bg", span: 4 },
+      T0,
+      newId,
+    );
+    commit(s2, rid(b), T0 + 500);
+    const q2 = ask(s2, "arxiv", "quick", T0 + 600, DEFAULT_PACER_CONFIG, "q");
+    expect(nb(q2) - (T0 + 600)).toBeLessThanOrEqual(AX);
   });
 });
 
@@ -672,8 +732,55 @@ describe("#766: background runs are served first refused, first served", () => {
     ask(many, "s2", "background", T0, DEFAULT_PACER_CONFIG, "h");
     ask(many, "s2", "background", T0 + 1, DEFAULT_PACER_CONFIG, "h");
     for (let i = 0; i < 40; i += 1)
-      ask(many, "s2", "background", T0 + 2, DEFAULT_PACER_CONFIG, `w${i}`);
+      ask(many, "s2", "background", T0 + 2 + i, DEFAULT_PACER_CONFIG, `w${i}`);
     expect(many.backgroundWaiters?.length).toBe(DEFAULT_PACER_CONFIG.maxWaiters);
+    // #768 review: a full queue drops the newcomers, never the head.
+    expect(many.backgroundWaiters?.map((w) => w.runId)).toEqual(
+      Array.from({ length: DEFAULT_PACER_CONFIG.maxWaiters }, (_, i) => `w${i}`),
+    );
+  });
+
+  it("#768: a waiter k places back is told to come back ≥ k intervals later (Worker requests)", () => {
+    const s = emptyResourceState();
+    ask(s, "s2", "background", T0, DEFAULT_PACER_CONFIG, "h");
+    const pending = ask(s, "s2", "background", T0 + 1, DEFAULT_PACER_CONFIG, "h");
+    const now = T0 + 2;
+    const base = nb(pending) - now;
+    const a = ask(s, "s2", "background", now, DEFAULT_PACER_CONFIG, "a");
+    const b = ask(s, "s2", "background", now + 1, DEFAULT_PACER_CONFIG, "b");
+    const c = ask(s, "s2", "background", now + 2, DEFAULT_PACER_CONFIG, "c");
+    expect(a.body.retryAfterMs).toBe(base);
+    expect(b.body.retryAfterMs).toBe(base - 1 + S2);
+    expect(c.body.retryAfterMs).toBe(base - 2 + 2 * S2);
+    // a repeat poll keeps its place (and its offset)
+    const b2 = ask(s, "s2", "background", now + 3, DEFAULT_PACER_CONFIG, "b");
+    expect(b2.body.retryAfterMs).toBe(base - 3 + S2);
+    expect(s.backgroundWaiters?.map((w) => w.runId)).toEqual(["a", "b", "c"]);
+  });
+
+  it("#768: ≥ 3 background runs are served in the order they were first refused", () => {
+    const s = emptyResourceState();
+    ask(s, "s2", "background", T0, DEFAULT_PACER_CONFIG, "h");
+    let pending = ask(s, "s2", "background", T0 + 1, DEFAULT_PACER_CONFIG, "h");
+    for (const [i, run] of ["a", "b", "c"].entries()) {
+      expect(ask(s, "s2", "background", T0 + 2 + i, DEFAULT_PACER_CONFIG, run).status).toBe(429);
+    }
+    const served: string[] = [];
+    let t = nb(pending);
+    for (let round = 0; round < 3; round += 1) {
+      commit(s, rid(pending), t);
+      // everyone comes back (reverse order); only the head of the queue gets it
+      for (const run of ["c", "b", "a"]) {
+        if (served.includes(run)) continue;
+        const r = ask(s, "s2", "background", t + 1, DEFAULT_PACER_CONFIG, run);
+        if (r.status === 200) {
+          served.push(run);
+          pending = r;
+        }
+      }
+      t = Math.max(t + 1, nb(pending));
+    }
+    expect(served).toEqual(["a", "b", "c"]);
   });
 });
 

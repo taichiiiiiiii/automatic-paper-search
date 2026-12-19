@@ -49,7 +49,8 @@
 // margin for the runners' differing one-way delays to the provider):
 // arXiv 16.5 s − 1 s = 15.5 s ≥ ARXIV_CRAWL_DELAY_MS (robots.txt
 // Crawl-delay 15 s, apps/pipeline/src/lineage/theme/arxivPacer.ts) + 500 ms;
-// S2 1400 ms − 300 ms = 1100 ms ≥ the 1 request/s key limit + 100 ms.
+// S2 1600 ms − 300 ms = 1300 ms ≥ the 1 request/s key limit + 300 ms
+// (#768 review: a cold TLS connection, see below).
 // The S2 limit is per key and every PaperPilot caller uses the same key,
 // so one global S2 queue is the per-key spacing.
 //
@@ -57,8 +58,8 @@
 // 1250 ms interval, but the reserve round trip from GitHub runners alone is
 // p50 140 / max 296 ms, so quick slots were often late and every committed
 // background slot (reserve + commit ≈ 280 ms) was. Now:
-//  - S2 grace 300 ms / interval 1400 ms (above; the run's own S2 pacer keeps
-//    1250 ms, so with the Pacer off nothing changes).
+//  - S2 grace 300 ms / interval 1400 ms (#768: 1600 ms; the run's own S2
+//    pacer keeps 1250 ms, so with the Pacer off nothing changes).
 //  - commit answers `sendWithinMs`: how long after the claim the caller may
 //    still send. The claim time is the anchor of every later reservation,
 //    so lateness of a committed slot is measured from before the commit
@@ -80,6 +81,22 @@
 //    asks for span 2 instead of leaving the Pacer: it may be up to
 //    (span − 1) × interval later and the spacing still holds. Old clients
 //    never send it (span 1, the old behaviour).
+//    #768 review (L3): S2 only —
+//    an arXiv request is clamped to span 1 (PACER_MAX_SPAN_BY_RESOURCE), so
+//    no arXiv slot ever reaches further than its notBefore and a quick arXiv
+//    wait stays ≤ one interval (a widened background arXiv slot could have
+//    kept quick waiting up to 4 × 16.5 s = 66 s).
+//
+// #768 review (S2 min gap vs a cold connection): the gap the Pacer keeps is
+// the gap between two SENDS; S2 counts arrivals. A runner whose connection
+// to S2 went idle (undici closes idle sockets after 4 s; a background run
+// often waits longer than that for its turn) pays DNS + TCP + TLS 1.3
+// (≈ 2 extra round trips to S2, ≤ ~200 ms from GitHub's US runners) on its
+// next send, so its request arrives later than a warm runner's would — and
+// the gap to the NEXT run's (warm) send shrinks by that much. Keep-alive
+// cannot be guaranteed across those idle waits, so the min gap is widened
+// instead: S2 1300 ms = 1 req/s + 300 ms (cold handshake ~200 ms + one-way
+// jitter ~100 ms), interval 1600 ms (grace 300 ms unchanged).
 
 export const PACER_RESOURCES = ["s2", "arxiv"] as const;
 export type PacerResource = (typeof PACER_RESOURCES)[number];
@@ -87,7 +104,7 @@ export const PACER_LANES = ["quick", "background"] as const;
 export type PacerLane = (typeof PACER_LANES)[number];
 
 export const PACER_INTERVAL_MS: Readonly<Record<PacerResource, number>> = {
-  s2: 1400,
+  s2: 1600,
   arxiv: 16_500,
 };
 /** #766: the smallest gap between two sends of a resource, on the DO's
@@ -95,11 +112,18 @@ export const PACER_INTERVAL_MS: Readonly<Record<PacerResource, number>> = {
  * arXiv Crawl-delay 15 s) plus a margin for the runners' one-way delays to
  * the provider. interval − client grace ≥ this (pinned by the tests). */
 export const PACER_MIN_GAP_MS: Readonly<Record<PacerResource, number>> = {
-  s2: 1100,
+  s2: 1300,
   arxiv: 15_500,
 };
 /** #766: the widest slot a client may ask for (`span`). */
 export const PACER_MAX_SPAN = 4;
+/** #768 review (L3): the widest slot granted per resource. arXiv is never
+ * widened (a request for more is granted span 1 and echoes it), so a quick
+ * arXiv wait stays ≤ one interval. */
+export const PACER_MAX_SPAN_BY_RESOURCE: Readonly<Record<PacerResource, number>> = {
+  s2: PACER_MAX_SPAN,
+  arxiv: 1,
+};
 /** #766: a slot reserved while a background slot is not claimed yet counts
  * from that slot's notBefore + this, so the claim (one round trip after
  * notBefore) keeps a send window of about interval − min gap. S2 only: the
@@ -381,7 +405,8 @@ export function reserve(
   const { resource, lane, runId } = request;
   const interval = config.intervalMs[resource];
   prune(state, now, interval);
-  const span = request.span ?? 1;
+  // #768 (L3): arXiv slots are never wide (see PACER_MAX_SPAN_BY_RESOURCE).
+  const span = Math.min(request.span ?? 1, PACER_MAX_SPAN_BY_RESOURCE[resource]);
   if (state.reservations.length >= config.maxLive) {
     return refused("queue_full", interval);
   }
@@ -438,20 +463,33 @@ export function reserve(
     if (mine) {
       mine.until = now + retry + PACER_WAITER_SLACK_MS;
     } else {
-      waiters.push({ runId, since: now, until: now + retry + PACER_WAITER_SLACK_MS });
-      if (waiters.length > config.maxWaiters) waiters.splice(0, waiters.length - config.maxWaiters);
+      // #768 review: a full queue drops the NEWCOMER (it is refused anyway
+      // and keeps retrying; it gets a place once one frees up) — never the
+      // head, which has waited longest and would lose its turn.
+      if (waiters.length < config.maxWaiters) {
+        waiters.push({ runId, since: now, until: now + retry + PACER_WAITER_SLACK_MS });
+      }
     }
     return refused(error, retry);
   };
+  // #768: the runs refused before this one (first refused, first served).
+  // Each needs a slot (≥ one interval apart) before this one can get one,
+  // so this one need not come back sooner than that (Worker requests).
+  const mineNow = waiters.find((w) => w.runId === runId);
+  const queuedAhead = waiters.filter(
+    (w) => w.runId !== runId && w.since < (mineNow?.since ?? now + 1),
+  ).length;
   const pending = state.reservations.find((r) => r.lane === "background" && r.notBefore > now);
-  if (pending) return wait("background_busy", pending.notBefore - now);
+  if (pending) {
+    return wait("background_busy", pending.notBefore - now + queuedAhead * interval);
+  }
   // #766: a due background slot is still the lane's until its claim arrives
   // (one round trip; at most its ttl if the holder went away), so the next
   // background slot counts from the claim and the holder keeps its whole
   // send window (interval − min gap) instead of losing it to a slot handed
   // out one round trip too early.
   if (state.reservations.some((r) => r.lane === "background" && awaitingClaim(r, now))) {
-    return wait("background_busy", PACER_CLAIM_POLL_MS);
+    return wait("background_busy", PACER_CLAIM_POLL_MS + queuedAhead * interval);
   }
   let shared = false;
   if (state.quickActiveUntil > now) {
@@ -463,14 +501,22 @@ export function reserve(
     shared = true;
   }
   const mine = waiters.find((w) => w.runId === runId);
-  const ahead = waiters
+  const aheadAll = waiters
     .filter((w) => w.runId !== runId && w.since < (mine?.since ?? now))
-    .sort((a, b) => a.since - b.since)[0];
+    .sort((a, b) => a.since - b.since);
+  const ahead = aheadAll[0];
   if (ahead) {
-    // Its turn: it comes back by its retry time (until − slack).
+    // Its turn: it comes back by its retry time (until − slack). #768: a
+    // run k places back cannot be served before the k − 1 runs between it
+    // and the head got their slots (≥ one interval each), so it need not
+    // poll sooner (bounds the Worker requests of ≥ 3 background runs).
     return wait(
       "background_turn",
-      Math.max(PACER_CLAIM_POLL_MS, ahead.until - PACER_WAITER_SLACK_MS - now + 50),
+      Math.max(
+        PACER_CLAIM_POLL_MS,
+        ahead.until - PACER_WAITER_SLACK_MS - now + 50,
+        (aheadAll.length - 1) * interval,
+      ),
     );
   }
   state.backgroundWaiters = waiters.filter((w) => w.runId !== runId);
