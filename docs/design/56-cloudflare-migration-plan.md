@@ -422,6 +422,17 @@ warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅を�
     - **直すこと（再び有効にする前に）**: (a) commit した background の枠は DO が予約の基準を claim の時刻に動かすので、遅れは commit の要求を出す前から測り、許す幅は「間隔 − 上限」= 250 ms にする（次の枠まで ≥ 1,250 − 片道 ≥ 1,000 ms）。(b) quick の S2 も reserve の往復だけで p99 が 150 ms を超えるので、猶予を 300 ms・間隔を 1,400 ms にするか、往復の半分で数える。(c) `background_busy` の 429 は猶予切れの数え上げを 0 に戻さない。(d) 1 回の acquire で予約の回数に上限を置き、超えたら警告して今の pacer へ（Worker の 1 日の量を守る）。(e) 2 本の background と往復 140 ms を模したテスト。(f) `pacer-measure.yml` は cancel（SIGINT/SIGTERM）でも stats の行を出し、cold の background の `timeout-minutes` を延ばす。
     - **(4) の測り方を変える**: 公開中の監査済みテーマは今のコードと上流では作り直しても同じにならないので、「同じ日・同じキャッシュで Pacer on と off を作り、2 つの出力が `generated_at` を除いて一致」で測る（段階 2 のオフライン再生と同じ考え方）。
     - **注意**: cold の run でも git で追跡している `search_*.json`・`references_*.json`・`citations_*.json` は残るので、S2 の送信数は少なめに出る。`PACER_S2_BACKGROUND_SHARE` は測れていないので既定 4 のまま。
+  - **PR3 の測り直しの結果（2026-12-20 04:30–05:05 JST、#768・#770 の後、develop `e9f67bf5`、`PACER_ENABLED` は有効のまま）: (1)・(3) 合格、(2) 条件つき合格、(4) 未実施**（結果の表と stats の全部は #755・#742 のコメント）。測定中は `wrangler tail` を見張り、5 分の平均で 8 万/日超・livelock（10 分間 429 だけ）・Worker のエラー・health の異常で kill switch を入れる設定にしたが、一度も当たらなかった。
+    | 条件 | run | 結果 | 判定 |
+    |---|---|---|---|
+    | (1) cold の background × 2 同時（arXiv 40） | 50530090099（flash-attention）、50530114364（mixture-of-experts） | S2 の送信 38・47 件、2 本とも完了。run をまたぐ最小の間隔（DO の時計）**S2 1,386 ms・arXiv 16,316 ms**。違反 0 | 合格 |
+    | (2) 裏の rebuild ＋ quick（graph-neural-network、arXiv 10） | 裏 50531941416（flash-attention）＋ quick 50531986921（20 s 後）。quick だけ 50531424195・50533047326 | DO の待ち（`waitMs`）の最大 16,053 ms ≤ 16.5 s。quick の最初の arXiv の 1 ページだけ acquire 全体で 36,991 ms（quick の runner で topic gate の埋め込みが約 7.5 s イベントループを止め、猶予 1 s を 2 回外した）。quick の S2 の Pacer の待ちの合計は裏なし 25.8・26.3 s、裏あり 27.2 s（差 +1.2 s < 10 s） | 条件つき合格 |
+    | (3) 予約の待ちの HTTP のタイムアウト | 上の 7 本 | 0 件 | 合格 |
+    | (4) Pacer on/off（同じ日・同じキャッシュ） | — | `pacer-measure.yml` に 1 回だけ Pacer を外す入力が無いので未実施。入力 `pacer=off` を #773 で足す | 未実施 |
+    - stats: 全 7 本で lateClaims 0、graceRetries 0〜2（quick の猶予切れ）、`in_flight_waits` 0、fail closed（`probes`・`closed_wait_s`）0、exit 8 0、mode は全部 global、span の拡大 0。reserve の往復 p50 157〜220 ms・p99 289〜391 ms（1 本だけ 1,492 ms、上のイベントループの止まり）。
+    - Worker（Free、1 日 10 万を `/api/themes` と共有）: 35 分で `/api/pacer/*` 660 件、エラー 0。最も多い窓は 60 s で 1.37 件/s、120 s で 1.08 件/s、300 s で 0.70 件/s（6.0 万/日相当）。cold の background 2 本の stats の `req_per_day_*` の合計は 7.4 万/日。
+    - 決めたこと: `PACER_S2_BACKGROUND_SHARE` は **4 のまま**（差 +1.2 s）。ただし quick の間、裏は arXiv の待ち（245 s）で止まり S2 を 2 件しか送らなかったので、割合いっぱいの負荷は未測定。段階 4 の同時依頼の測定で測り直す。
+    - 残り: (a) (4) は #773 の後に、監査済みの 2 テーマで warm の on → off を続けて流し、同じ upstream-fetch-cache のキーであることを確かめて `lineage.json` を `generated_at` を除いて比べる。(b) quick の arXiv の猶予切れ: 埋め込みを worker thread に出すか、埋め込みの間は arXiv の予約を取らない（別 Issue）。(c) 段階 4 で同時の run が増える前に、background の reserve＋commit を 1 回にまとめるか Workers Paid を検討する。
 - 段階 0・1 は今の GitHub の経路の改善でもあり、移行をやめても無駄にならない。§3.3 の GitHub 側の最適化も同じ。
 - 段階 2 に進む条件: 段階 0 の結果に関係なく進めてよい（目的 (b) は速さとは別）。ただし段階 0 で「Cloudflare からの方が 429 が多い」「arXiv・OpenAlex が Cloudflare の送信元を拒む」と出たら、その要求だけ GitHub に残す案を検討する。
   - **PR3 = outbound intercept の handler（ブランチ `feat/758-outbound-intercept`、2026-12-20）**: `apps/api/src/egress/`（`policy.ts`・`handler.ts`・`pacer-hook.ts`・`index.ts`）。Worker の実際の配線（`WorkerEntrypoint`・`interceptOutboundHttps` の登録）は PR4（Workers Paid の後）で、PR3 は配線に依らない純粋な関数とテストだけ。deploy も Cloudflare の資源も無い。
