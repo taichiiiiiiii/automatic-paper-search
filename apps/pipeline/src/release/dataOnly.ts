@@ -29,28 +29,26 @@
 
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import {
+  isServedRepoPath,
+  SERVED_EXACT_PATHS,
+  SERVED_FILE_MODE,
+  SERVED_MAX_FILE_BYTES,
+  servedThemeSlug,
+} from "@paperpilot/core/served-paths";
 
-const SLUG = "[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?";
-// Only the files the site serves from a theme directory (copy-data.ts):
-// JSON side files and the feed. Anything else is not data-only.
-const THEME_DIR_FILE_RE = new RegExp(
-  `^data/published/themes/${SLUG}/(?:[A-Za-z0-9][A-Za-z0-9._-]*\\.json|feed\\.xml)$`,
-);
+// The served-path set P (design 57 §3.1) has exactly one definition, in
+// `@paperpilot/core/served-paths`; the data-only set IS that set
+// (served-path-set.test.ts pins it).
 /** Per-file size cap of a data-only change (the largest theme file is far below). */
-export const DATA_ONLY_MAX_FILE_BYTES = 20 * 1024 * 1024;
-const REGULAR_FILE_MODE = "100644";
+export const DATA_ONLY_MAX_FILE_BYTES = SERVED_MAX_FILE_BYTES;
+const REGULAR_FILE_MODE = SERVED_FILE_MODE;
 const ABSENT_MODE = "000000";
-export const DATA_ONLY_EXACT_PATHS: readonly string[] = [
-  "data/published/themes/themes-manifest.json",
-  "data/published/themes/_quality.json",
-  "data/published/lineage-quality-v1.json",
-];
+export const DATA_ONLY_EXACT_PATHS: readonly string[] = SERVED_EXACT_PATHS;
 const SHA_RE = /^[0-9a-f]{40}$/;
 
 /** True when `path` (repo-relative, POSIX) may change in a data-only release. */
-export function isDataOnlyPath(path: string): boolean {
-  return DATA_ONLY_EXACT_PATHS.includes(path) || THEME_DIR_FILE_RE.test(path);
-}
+export const isDataOnlyPath: (path: string) => boolean = isServedRepoPath;
 
 export interface DataOnlyVerdict {
   dataOnly: boolean;
@@ -159,8 +157,7 @@ export function gitDataOnlyVerdict(
 export function changedThemeSlugs(paths: readonly string[]): string[] {
   const slugs = new Set<string>();
   for (const p of paths) {
-    if (!THEME_DIR_FILE_RE.test(p)) continue;
-    const slug = p.split("/")[3];
+    const slug = servedThemeSlug(p);
     if (slug) slugs.add(slug);
   }
   return [...slugs].sort();
