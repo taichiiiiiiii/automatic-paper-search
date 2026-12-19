@@ -8,8 +8,8 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ### Docs — design 57: 段階 3 の取り込み・ゲート・版の形式（#782、Refs #718）
 
-- design 56 の段階 3 の前に書く設計（Opus のレビュー待ち）。取り込みは develop の先端から毎回作り直す、`as_of` は Publisher の commit で変わらない入力から決める、ゲートは今の data-only 表を同じ順で、段階 3 は `cf/shadow` への影の commit。要件 I1〜I12 ごとの満たし方とテスト、段階 3 の PR の分け方、決めること D-57-1〜13。
-- 読んで見つけたこと: 重なった run の promote で別のテーマの `timestamp_not_future` が落ちうる（`as_of` の取り違え）、regen の許可パスが広く段階 4 で regen が進まない、theme-feeds の manifest は古い checkout から作る。
+- design 56 の段階 3 の前に書く設計（1 回目の Opus のレビューは FAIL、直して再レビュー待ち）。取り込みは develop の先端から毎回作り直す、`as_of` = max(出来事の時刻, 先端の `as_of`)（`generated_at` の最大は入れず `timestamp_not_future` は厳しいまま）、`_quality.json` の `generated_at` を `as_of` に固定して集計を同じバイトにする、ゲートは今の data-only 表と同じ検査（表の各行 → G# の対応、テーマのファイルの削除を拒む規則は今のまま）、自動修復は `holds`・指し先の `epoch`・最新の台帳の commit を確かめてから、段階 3 は `cf/shadow` への影の commit（取り込みも影で）。要件 I1〜I12 ごとの満たし方とテスト、段階 3 の PR の分け方、決めること D-57-1〜15（オーナー判断は D-57-11 だけ）。
+- 読んで見つけたこと: 重なった run の promote で別のテーマの `timestamp_not_future` が落ちうる（`as_of` の取り違え）、`_quality.json` の時刻が壁時計で作り直しが一致しない、regen の許可パスと候補が広く今も regen の promote が落ちうる、theme-feeds の manifest は古い checkout から作る、theme-on-demand・collect-weekly・conference-on-demand の `pages-release` の呼び出しに concurrency が無い。
 
 ### Fixed — quick の最初の arXiv が予約の枠を取り逃す（#776、Refs #742 #718）
 
