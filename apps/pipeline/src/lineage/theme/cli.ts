@@ -32,7 +32,7 @@
  * a depth-1 pass first.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -44,7 +44,7 @@ import {
   lineageCacheDir,
   qualityPolicy,
 } from "@paperpilot/core/layout";
-import { loadEnv } from "../../collect/config/env.js";
+import { loadEnv, parseDotenv } from "../../collect/config/env.js";
 import { installOpenAlexGate } from "../../collect/http/openalexGate.js";
 import type { FetchInit, HttpResponseLike } from "../../collect/http/requestWithRetry.js";
 import { atomicWriteText } from "../../collect/state/atomic.js";
@@ -52,6 +52,12 @@ import { CliUsageError, parseArgs as parseFlags } from "../../shared/cli/argpars
 import { isMain } from "../../shared/cli/isMain.js";
 import { IncompleteBuildError } from "../fetch-state/completeness.js";
 import { LINEAGE_LLM_ENV, type LineageLlmMode, resolveLineageLlm } from "../shared/lineageLlm.js";
+import {
+  EXIT_OFFLINE_MISS,
+  type OfflineDepsOverrides,
+  type OfflineSession,
+  startOfflineSession,
+} from "../shared/offlineReplay.js";
 import { buildProvider } from "../shared/providerFactory.js";
 import {
   ARXIV_HTML_FILENAME,
@@ -476,9 +482,15 @@ export function optInEvidenceDeps(
 /** Exported for tests (the M6 fetch-timeout-covers-body-read fix lives in
  * the `fetchImpl` this builds); production callers rely on the
  * `runThemeCli` default. */
-export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLineageDeps {
+export function defaultDeps(
+  repoRoot: string = DEFAULT_REPO_ROOT,
+  offline: OfflineDepsOverrides | null = null,
+): BuildThemeLineageDeps {
   const layout = layoutFor(repoRoot);
   const docsRoot = layout.published;
+  // #758: an offline capture/replay session may redirect the cache (a
+  // replay works on a temp copy of the snapshot) and fixes the wall clock.
+  const cacheDir = offline?.cacheDir ?? lineageCacheDir(layout);
   const env = loadEnv(envFilePath(repoRoot));
   const rawFetchImpl: (url: string, init: FetchInit) => Promise<HttpResponseLike> = async (
     url,
@@ -543,14 +555,16 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
     influentialClassics: influentialClassicsEnabled(process.env),
     // #689: no arXiv HTML for the classics' citing-node pairs by default.
     influentialClassicsArxivMaxFetches: classicsArxivMaxFetches(process.env),
-    cacheDir: lineageCacheDir(layout),
+    cacheDir,
+    ...(offline !== null ? { wallClockNow: offline.wallClockNow } : {}),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     email: env.openalexEmail,
     docsRoot,
     identityAliasesPath: join(docsRoot, "identity-aliases-v1.json"),
-    githubCachePath: join(lineageCacheDir(layout), "github_stars.json"),
+    githubCachePath: join(cacheDir, "github_stars.json"),
     githubToken: env.githubToken,
-    classificationCachePath: classificationsCache(layout),
+    classificationCachePath:
+      offline !== null ? join(cacheDir, "classifications.json") : classificationsCache(layout),
     githubApiDeps: { fetchImpl },
     // R2-36: publish max(OpenAlex, Semantic Scholar) citation counts.
     // PAPERPILOT_S2_CITATION_COUNTS=off keeps OpenAlex counts only.
@@ -558,7 +572,7 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
       (process.env.PAPERPILOT_S2_CITATION_COUNTS ?? "").toLowerCase() === "off"
         ? null
         : {
-            cachePath: join(lineageCacheDir(layout), S2_COUNT_FILENAME),
+            cachePath: join(cacheDir, S2_COUNT_FILENAME),
             // #562: refetch a failed chunk once after 30 s (<= 60 s per build);
             // PAPERPILOT_S2_COUNT_RETRY=off disables it.
             retry: s2CountRetryFromEnv(process.env),
@@ -569,7 +583,7 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
       (process.env.PAPERPILOT_S2_RELATIONS ?? "").toLowerCase() === "off"
         ? null
         : {
-            cachePath: join(lineageCacheDir(layout), S2_REFERENCES_FILENAME),
+            cachePath: join(cacheDir, S2_REFERENCES_FILENAME),
             // #669: PAPERPILOT_S2_READAHEAD=off sends each list when the walk asks.
             readAhead: s2ReadAheadEnabled(process.env),
             apiKey: env.s2ApiKey,
@@ -577,7 +591,7 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
     // R2-28: arXiv HTML contexts / Crossref lists / DBLP venues (opt-in).
     ...optInEvidenceDeps(
       process.env,
-      lineageCacheDir(layout),
+      cacheDir,
       (process.env.PAPERPILOT_CONTACT_EMAIL ?? "").trim() || env.openalexEmail || null,
     ),
     // R2-11: vectors and model files live under the (git-ignored) lineage
@@ -585,9 +599,10 @@ export function defaultDeps(repoRoot: string = DEFAULT_REPO_ROOT): BuildThemeLin
     // theme-on-demand.yml).
     topicEmbedder: new CachedTopicEmbedder(
       createTransformersEmbedder({
-        modelCacheDir: join(lineageCacheDir(layout), "models"),
+        modelCacheDir: offline?.modelCacheDir ?? join(cacheDir, "models"),
+        ...(offline !== null && !offline.allowRemoteModels ? { allowRemoteModels: false } : {}),
       }),
-      join(lineageCacheDir(layout), "embeddings"),
+      join(cacheDir, "embeddings"),
     ),
     buildProvider: () =>
       buildProvider(
@@ -639,10 +654,107 @@ function readBytesOrNull(path: string): Buffer | null {
   }
 }
 
+/** #758: which credential/contact variables the effective environment
+ * sets — `process.env` over the CLI's `.env` file, as `loadEnv` merges them.
+ * Presence only; the capture manifest never sees a value. */
+export function credentialPresence(
+  repoRoot: string = DEFAULT_REPO_ROOT,
+): (name: string) => boolean {
+  let fileVars: Record<string, string> | null = null;
+  return (name) => {
+    const fromEnv = process.env[name];
+    if (fromEnv !== undefined) return fromEnv.trim() !== "";
+    if (fileVars === null) {
+      const p = envFilePath(repoRoot);
+      try {
+        fileVars = existsSync(p) ? parseDotenv(readFileSync(p, "utf-8")) : {};
+      } catch {
+        fileVars = {};
+      }
+    }
+    return (fileVars[name] ?? "").trim() !== "";
+  };
+}
+
+/** #758: a replay that missed the snapshot overwrites `--result-json` with
+ * exit 7 / `error`, whatever the build itself reported. */
+function markOfflineMiss(argv: readonly string[], message: string): void {
+  let path: string | null = null;
+  try {
+    path = parseArgs(argv).resultJson;
+  } catch {
+    return;
+  }
+  if (path === null) return;
+  let prior: Partial<ThemeRunResult> = {};
+  try {
+    prior = JSON.parse(readFileSync(path, "utf-8")) as Partial<ThemeRunResult>;
+  } catch {
+    prior = {};
+  }
+  writeResult(path, {
+    schema_version: "theme-run-result-v1",
+    theme: prior.theme ?? "",
+    daily_limit_hit: false,
+    lineage_llm: prior.lineage_llm ?? "off",
+    classified_rate: null,
+    classified_edges: null,
+    total_edges: null,
+    threshold: null,
+    arxiv_html_truncated: prior.arxiv_html_truncated ?? false,
+    arxiv_html_fetches: prior.arxiv_html_fetches ?? null,
+    arxiv_html_budget_skips: prior.arxiv_html_budget_skips ?? null,
+    exit_code: EXIT_OFFLINE_MISS,
+    status: "error",
+    message: message.slice(0, 500),
+  });
+}
+
 /** Run the theme-lineage CLI; returns the process exit code. Never
  * throws — every failure path is mapped to a stderr message + exit
- * code, mirroring Python `main()`'s `try`/`except` ladder. */
+ * code, mirroring Python `main()`'s `try`/`except` ladder.
+ *
+ * #758 (design 56 stage 2): `PAPERPILOT_OFFLINE_CAPTURE=<dir>` records a
+ * snapshot of the run, `PAPERPILOT_OFFLINE_REPLAY=<dir>` rebuilds from one
+ * with no network (exit 7 when it asks for anything the snapshot lacks); see
+ * `../shared/offlineReplay.ts`. Neither set (or `options.deps` given) = the
+ * unchanged path. */
 export async function runThemeCli(
+  argv: readonly string[],
+  options: RunThemeCliOptions = {},
+): Promise<number> {
+  if (options.deps !== undefined) return runThemeCliOnline(argv, options);
+  let session: OfflineSession | null;
+  try {
+    session = startOfflineSession({
+      cacheDir: lineageCacheDir(layoutFor(DEFAULT_REPO_ROOT)),
+      credentialPresent: credentialPresence(DEFAULT_REPO_ROOT),
+    });
+  } catch (e) {
+    process.stderr.write(`error: ${(e as Error).message}\n`);
+    return 2;
+  }
+  if (session === null) return runThemeCliOnline(argv, options);
+  let code = 2;
+  try {
+    code = await runThemeCliOnline(argv, {
+      ...options,
+      deps: defaultDeps(DEFAULT_REPO_ROOT, session.deps),
+    });
+  } finally {
+    code = session.finish(code);
+  }
+  if (code === EXIT_OFFLINE_MISS) {
+    const first = session.misses()[0];
+    markOfflineMiss(
+      argv,
+      `offline replay: ${session.misses().length} request(s) not in the snapshot${first ? ` (first: ${first.method} ${first.url})` : ""}`,
+    );
+  }
+  return code;
+}
+
+async function runThemeCliOnline(
   argv: readonly string[],
   options: RunThemeCliOptions = {},
 ): Promise<number> {
