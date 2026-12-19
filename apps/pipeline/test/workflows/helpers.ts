@@ -21,6 +21,8 @@ export const EXPECTED_WORKFLOW_FILES = [
   "conference-lineage-regen.yml",
   "conference-on-demand.yml",
   "conference-watch.yml",
+  // #758 (design 56 stage 2 PR2): builds the pipeline image on PRs; never pushes.
+  "container-image.yml",
   "data-audit.yml",
   "e2e.yml",
   "legacy-redirects.yml",
