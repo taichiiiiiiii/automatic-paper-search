@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 1: Pacer の守りの追補（#771、#770 のレビューの提案、Refs #769 #742）
+
+- Pacer は止めたまま（`PACER_ENABLED` は戻さない。deploy もしない）。
+- CX2: kill switch の後の今の pacer の送信は、送信中の全体の acquire と間隔を待った後にモードを確かめ直し、`own` でなくなっていれば（待つ間に global に戻った・closed になった）送らずに acquire のループに戻る（global のときに間隔を取らずに送ること、全体の acquire が続いて待ちが終わらないことがなくなった）。
+- 401/403 の本文が JSON のオブジェクトでなければ `blocked in front of the Worker (not a Pacer answer)` と出す（token の違いとは言わない。終了コード 8 は同じ）。
+- reserve は答えるが commit が失敗し続ける（closed → answered → closed の繰り返し）ときも、最初の失敗から台帳の答えた commit も使った枠も無いまま 10 分・失敗 3 回以上で終了コード 8。Pacer の 429（混雑）は数えも 0 に戻しもしない。
+- design 56: 再び有効にする条件 (d) を「origin のすべてのブランチに `PACER_MAX_BACKOFF_MS = 15` が無い（`git grep` の走査が空）」に置き換え（消えた `feat/742-stage1-pacer-client` の記述を直した）。collect-weekly の終了コード 8 での途中までの package はオーナーの判断待ちとして記録（実装しない）。
+- テスト: `pacerFollowups771.test.ts`（目的の 6 本は #771 の前の client で落ちる）。
+
 ### Fixed — 段階 1: Pacer を再び有効にする前の守り（#769、#768 の再レビューの続き、Refs #766 #742）
 
 - Pacer は止めたまま（`PACER_ENABLED` は戻さない。deploy もしない）。
