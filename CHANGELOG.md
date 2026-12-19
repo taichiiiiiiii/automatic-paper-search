@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2 の準備: テーマの CLI のオフライン再生（PR1、#758、Refs #718）
+
+- テーマの CLI（`lineage/theme/cli.ts`）に 2 つのモードを足した（`apps/pipeline/src/lineage/shared/offlineReplay.ts`）。`PAPERPILOT_OFFLINE_CAPTURE=<dir>` は普通の run のまま、開始時のキャッシュの写し（`models/` を除く）・受け取った HTTP の応答すべて（要求ごとに順番つき、失敗も）・run の時刻・鍵の有無（値は書かない）を snapshot に残す。`PAPERPILOT_OFFLINE_REPLAY=<dir>` はネットワークを使わず、S2・OpenAlex・arXiv HTML・Crossref・DBLP・GitHub・LLM の応答を snapshot からだけ返す。snapshot に無い要求は URL を名指しして **exit 7** で失敗する（呼び出し側が例外を握りつぶして代わりの道に進んでも失敗にする。`--result-json` も exit 7 / `error`）。キャッシュは snapshot の一時的な写しで動かし、リポジトリのキャッシュを読み書きしない。時刻は snapshot の時刻に固定、埋め込みのモデルは手元のファイルだけ（ダウンロードしない）、全体 Pacer は使わない、鍵は値の代わりに置き字（有無だけ再現）。
+- 要求の照合は method・URL（`api_key`・`key`・`mailto` などの値を伏せる）・本文の sha256。ヘッダーは照合にも snapshot にも入れない（鍵が入らない）。応答のヘッダーは読むものだけ（`content-type`・`retry-after`・`location`・`x-ratelimit-*`）を残し、記録の run でも同じものだけを呼び出し側に渡す。
+- 2 つの env が無ければ何もしない（`globalThis.fetch`・deps・終了コードは今と同じ。テストで固定）。テスト: 単体（照合と伏せ字、順番、記録した失敗、キャッシュの写し、鍵の値が残らない、snapshot に無い要求の失敗）と、本物の CLI での記録 → 再生の往復（system test。記録した run は普通の run と `generated_at` 以外同じ、再生は記録とバイト一致で要求 0 件、1 件消した snapshot は exit 7 で URL を名指し）。
+
 ### Fixed — 段階 1: Pacer client を有効にする前の最後の修正（PR2c、#742、Refs #718）
 
 - background の `commit` の 200 が届いた後にも遅れを確かめる（「reserve を出してからの経過 − `waitMs`」≤ 猶予）。超えていたら送らず、確保した枠は「使った」ままにして（取り消さない）予約し直す（統計 `lateClaims`）。

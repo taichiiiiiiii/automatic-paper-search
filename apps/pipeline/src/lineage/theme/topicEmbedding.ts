@@ -215,12 +215,15 @@ interface TransformersModule {
     model: string,
     opts: Record<string, unknown>,
   ) => Promise<FeatureExtractor>;
-  env: { cacheDir: string | null };
+  env: { cacheDir: string | null; allowRemoteModels?: boolean };
 }
 
 export interface TransformersEmbedderOptions {
   /** Where model files are downloaded / read (Actions-cached in CI). */
   modelCacheDir?: string | null;
+  /** #758: `false` = never download model files (offline replay); the
+   * model must already be under `modelCacheDir`. Unset = library default. */
+  allowRemoteModels?: boolean;
   /** Test seam / alternative install location. */
   importModule?: () => Promise<unknown>;
   batchSize?: number;
@@ -247,6 +250,7 @@ export function createTransformersEmbedder(
       throw new Error(`${TRANSFORMERS_PACKAGE} has no pipeline() export`);
     }
     if (options.modelCacheDir) tf.env.cacheDir = options.modelCacheDir;
+    if (options.allowRemoteModels === false) tf.env.allowRemoteModels = false;
     return tf.pipeline("feature-extraction", repo, { dtype, revision });
   };
   const batch = options.batchSize ?? 16;
