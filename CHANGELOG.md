@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — CLAUDE.md / .env.example の残った食い違いを直した（#748）
+
+- オーナー承認（2026-12-19）。README の検証（#743）と #731 のレビュー・#734 で残っていた CLAUDE.md の記述を、コード・本番・公開ページに合わせた: `GET /api/themes/status` は R2-47 で稼働済み（`request_id` が無い・不正なら 400、あれば対応する run を返す）で「固定 503 の休眠 endpoint」ではない、`POST /api/themes` の枠は IP ごと 5/時・全体 10/時・40/日（「100/日」ではない）、Groq の内蔵 RPM 20 は `openai/gpt-oss-120b` と `openai/gpt-oss-20b` の 2 つだけで、Free Plan の上限は 10 RPM / 100 RPD / 8K TPM / 200K TPD（2026-12-19 確認）、`OPENALEX_API_KEY` も可、テーマの家系図の CLI は `PAPERPILOT_CONTACT_EMAIL` を優先。`data/config/.env.example` に `PAPERPILOT_OPENALEX_API_KEY` を足し、`PAPERPILOT_OPENALEX_EMAIL` を「polite pool」から「Crossref・arXiv・DBLP の連絡先」に直し、Groq の上限の注釈を更新した。コード・設定の変更なし。
+
 ### Added — 段階 1: 全体 Pacer の Durable Object（PR1 #745、#742、Refs #718）
 
 - `apps/api`（本番 Worker `paperpilot-themes`）に SQLite-backed の Durable Object `Pacer`（migration v2）と `POST /api/pacer/{reserve,cancel,commit}` を追加。予約制（接続を保持しない）で、`reserve` は `{reservationId, notBefore, waitMs, expiresAt}` を返すだけ。間隔は arXiv 15 s・S2 1250 ms（pipeline の定数と同じ値をテストで固定）。優先レーン（quick / background）、background の予約は資源ごとに 1 件まで、quick による未使用の background の予約の横取り、quick の間は arXiv の background を止め S2 は 4 回に 1 回まで（`PACER_S2_BACKGROUND_SHARE`、0 = 止める）、使われない予約は予定時刻＋5 s で期限切れ（送ったとみなし、間隔は縮まない）。
