@@ -1,0 +1,95 @@
+name: container-image
+
+# design 56 stage 2 (#758 PR2): build the pipeline image on a GitHub runner
+# whenever a PR touches it, and prove what stage 2 acceptance (4) asks — no
+# secret in the image or its environment — plus that it runs as non-root and
+# loads the CLI and the baked model with NO network. Nothing is pushed: no
+# registry login, no secrets, read-only token.
+
+on:
+  pull_request:
+    paths:
+      - "docker/pipeline/**"
+      - ".dockerignore"
+      - ".github/workflows/container-image.yml"
+      - "pnpm-lock.yaml"
+      - "package.json"
+      - "apps/pipeline/package.json"
+      - "packages/core/package.json"
+      - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
+      - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
+  workflow_dispatch:
+
+concurrency:
+  group: container-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      IMAGE: paperpilot-pipeline:ci
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Build (not pushed)
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          start=$(date +%s)
+          docker build -f docker/pipeline/Dockerfile --build-arg GIT_SHA="$GIT_SHA" -t "$IMAGE" .
+          echo "build seconds: $(( $(date +%s) - start ))"
+          docker image inspect "$IMAGE" --format 'image size: {{.Size}} bytes'
+
+      - name: Runs as non-root
+        run: |
+          uid="$(docker run --rm --network none --entrypoint id "$IMAGE" -u)"
+          echo "uid=$uid"
+          test "$uid" != "0"
+
+      - name: No secrets in the image (stage 2 acceptance 4)
+        run: |
+          set -o pipefail
+          pattern='(KEY|TOKEN|SECRET|PASSWORD|WEBHOOK)'
+          if docker image inspect "$IMAGE" --format '{{range .Config.Env}}{{println .}}{{end}}' \
+            | cut -d= -f1 | grep -E "$pattern"; then
+            echo "::error::the image environment names a credential"
+            exit 1
+          fi
+          if docker history --no-trunc --format '{{.CreatedBy}}' "$IMAGE" \
+            | grep -Ei '(api_key|_token|secret|password)='; then
+            echo "::error::a build step set a credential"
+            exit 1
+          fi
+          found="$(docker run --rm --network none --entrypoint sh "$IMAGE" -c \
+            "find /app -path '*/node_modules' -prune -o \\( -name '.env' -o -name '.env.*' \\) -print")"
+          if [ -n "$found" ]; then
+            echo "::error::.env files in the image:"
+            echo "$found"
+            exit 1
+          fi
+          echo "no credential in env, history or /app"
+
+      - name: CLI and model load with no network
+        run: |
+          # The image's default command is the theme CLI with no arguments:
+          # it loads every module and exits 2 asking for --theme. No build,
+          # no request (the container has no network).
+          set +e
+          docker run --rm --network none "$IMAGE" > cli.log 2>&1
+          code=$?
+          set -e
+          cat cli.log
+          test "$code" = "2"
+          grep -q -- "--theme" cli.log
+          docker run --rm --network none "$IMAGE" \
+            node --import tsx apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts \
+            data/state/lineage-cache/models --offline
