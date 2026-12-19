@@ -52,12 +52,7 @@ const EXPECTED: ReadonlyArray<readonly [string, string, string, string]> = [
   ["collect-weekly.yml", "generate", "Run PaperPilot collector", "background"],
   // #755 (THROWAWAY, stage 1 PR3): the no-publish measurement picks its lane
   // from a choice input (quick / background).
-  [
-    "pacer-measure.yml",
-    "measure",
-    "Rebuild the theme into a temporary path (Pacer on)",
-    LANE_INPUT_EXPR,
-  ],
+  ["pacer-measure.yml", "measure", "Rebuild the theme into a temporary path", LANE_INPUT_EXPR],
 ];
 
 function allSteps(): Array<{ file: string; jobId: string; job: YamlDoc; step: YamlDoc }> {

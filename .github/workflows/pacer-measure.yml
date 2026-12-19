@@ -1,5 +1,5 @@
 name: pacer-measure
-run-name: "pacer-measure: ${{ inputs.theme }} / ${{ inputs.lane }} / cold=${{ inputs.cold_cache }}"
+run-name: "pacer-measure: ${{ inputs.theme }} / ${{ inputs.lane }} / cold=${{ inputs.cold_cache }} / pacer=${{ inputs.pacer || 'on' }}"
 
 # THROWAWAY (#755, #742 design 56 stage 1 PR3): measures the global Pacer's
 # acceptance criteria on real S2 / arXiv traffic WITHOUT publishing. Delete
@@ -14,9 +14,22 @@ run-name: "pacer-measure: ${{ inputs.theme }} / ${{ inputs.lane }} / cold=${{ in
 #   --match-published, the publish guard and the arXiv priority list read the
 #   same file a regen would. --allow-reaudit only lets the guard write the
 #   rebuilt audited theme to that temporary path (nothing is published).
-# - The global Pacer is always on here (the measurement is about it), on the
-#   lane picked by the `lane` input. Every send goes through it, so this run
-#   never adds S2 key traffic outside the global spacing.
+# - #773 `pacer` input. pacer=on (the default): every S2 / arXiv send goes
+#   through the global Pacer on the lane picked by the `lane` input, so the
+#   run adds no key traffic outside the global spacing. pacer=off: the Pacer
+#   env is unset for this run, which then sends with its OWN per-run pacer,
+#   OUTSIDE the global Pacer's ledger (no other run sees or waits for these
+#   sends). Dispatch pacer=off ONLY when no other S2/arXiv-sending run
+#   (pacer-measure, theme-on-demand, regen-themes, conference-lineage-regen,
+#   collect-weekly) is queued or in progress; the guard step refuses to start
+#   otherwise, but it checks once at the start, so do not dispatch those
+#   workflows by hand until this run ends (a theme-on-demand from the web
+#   form can still start meanwhile; then its sends and ours may exceed the
+#   key's rate and S2 answers 429, which both runs back off from).
+#   The on/off pair of acceptance (4) runs one after the other, never at the
+#   same time: the `pacer-measure` concurrency group queues a second dispatch
+#   until the first ends (GitHub keeps only the newest pending run, so
+#   dispatch the second half after the first has started).
 # - cold_cache=true deletes the upstream fetch caches first, so the build
 #   really sends (a warm regen sends almost nothing: run 48715437847 sent 4 S2
 #   requests and 0 arXiv pages for a theme).
@@ -55,6 +68,19 @@ on:
         required: false
         default: "40"
         type: string
+      pacer:
+        description: "#773: on = global Pacer (default); off = this run's own pacer only (Pacer env unset), for the same-day on/off A/B of design 56 §4.1 (4)"
+        required: false
+        default: "on"
+        type: choice
+        options:
+          - "on"
+          - "off"
+
+# #773: one measurement at a time (the on/off pair runs one after the other).
+concurrency:
+  group: pacer-measure
+  cancel-in-progress: false
 
 permissions: {}
 
@@ -66,6 +92,8 @@ jobs:
     timeout-minutes: 150
     permissions:
       contents: read
+      # #773: the pacer=off guard lists this repository's runs (read only).
+      actions: read
     steps:
       - name: Validate inputs
         id: inputs
@@ -82,6 +110,33 @@ jobs:
             echo "::error::arxiv_max_fetches must be 1-40"
             exit 1
           }
+
+      # #773: pacer=off sends outside the global Pacer's ledger, so it may
+      # only start when no other S2/arXiv-sending run is queued or running.
+      - name: Refuse pacer=off while other S2 / arXiv runs are active
+        if: inputs.pacer == 'off'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          echo "::warning::pacer=off: this run sends with its own pacer OUTSIDE the global Pacer ledger; do not start other S2/arXiv runs until it ends"
+          active=""
+          for wf in pacer-measure.yml theme-on-demand.yml regen-themes.yml conference-lineage-regen.yml collect-weekly.yml; do
+            for st in in_progress queued waiting pending requested; do
+              ids="$(gh run list -R "$REPO" --workflow "$wf" --status "$st" --limit 100 --json databaseId --jq '.[].databaseId')"
+              for id in $ids; do
+                [ "$id" = "$RUN_ID" ] && continue
+                active="$active $wf#$id($st)"
+              done
+            done
+          done
+          if [ -n "$active" ]; then
+            echo "::error::pacer=off needs no other S2/arXiv-sending run queued or in progress; active:$active"
+            exit 1
+          fi
+          echo "measure: pacer=off guard ok (no other S2/arXiv run queued or in progress)"
 
       - name: Checkout develop
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -178,7 +233,7 @@ jobs:
           rm -f s2_references.json s2_citation_counts.json s2seedrefs_*.json s2expand_*.json \
             arxiv_html_contexts.json crossref_references.json dblp_venues.json github_stars.json
 
-      - name: Rebuild the theme into a temporary path (Pacer on)
+      - name: Rebuild the theme into a temporary path
         id: build
         env:
           PAPERPILOT_LINEAGE_LLM: ${{ vars.PAPERPILOT_LINEAGE_LLM || 'off' }}
@@ -202,9 +257,18 @@ jobs:
           # #766: the build's own deadline, well inside timeout-minutes, so the
           # stats line, the compare and the upload still run after it.
           BUILD_TIMEOUT_MIN: "120"
+          # #773: pacer=off unsets the Pacer env for this run only (the CLI then
+          # uses its own per-run pacer, as with the kill switch, OUTSIDE the
+          # global ledger), so acceptance (4) can compare Pacer on / off on the
+          # same day without deleting the global PACER_ENABLED secret. Only
+          # while no other S2/arXiv run is active (guard step above, header).
+          PACER_MODE: ${{ inputs.pacer || 'on' }}
         run: |
           set -euo pipefail
-          if [ -z "$PAPERPILOT_PACER_URL" ] || [ -z "$PAPERPILOT_PACER_TOKEN" ]; then
+          if [ "$PACER_MODE" = "off" ]; then
+            echo "::warning::pacer=off: global Pacer env unset for this run; it sends with its own pacer outside the global ledger"
+            unset PAPERPILOT_PACER_URL PAPERPILOT_PACER_TOKEN PAPERPILOT_PACER_LANE
+          elif [ -z "$PAPERPILOT_PACER_URL" ] || [ -z "$PAPERPILOT_PACER_TOKEN" ]; then
             echo "::error::the Pacer variable / secret is not set; this measurement needs the global Pacer"
             exit 1
           fi
