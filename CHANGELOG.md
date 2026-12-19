@@ -6,6 +6,19 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — 段階 1: Pacer の受け入れの測り直し（#755、Refs #742）
+
+- design 56 §4.1 に #768・#770 の後の測り直しの結果: (1) cold の background 2 本で run をまたぐ最小の間隔 S2 1,386 ms・arXiv 16,316 ms（合格）、(2) quick の DO の待ち ≤ 16.5 s・S2 の Pacer の待ちの差 +1.2 s で `PACER_S2_BACKGROUND_SHARE` は 4 のまま（最初の arXiv の 1 ページだけ client のイベントループの止まりで 37 s、条件つき合格）、(3) タイムアウト 0（合格）、(4) は Pacer を外す入力（#773）の後。
+
+### Fixed — 段階 1: Pacer の守りの追補（#771、#770 のレビューの提案、Refs #769 #742）
+
+- Pacer は止めたまま（`PACER_ENABLED` は戻さない。deploy もしない）。
+- CX2: kill switch の後の今の pacer の送信は、送信中の全体の acquire と間隔を待った後にモードを確かめ直し、`own` でなくなっていれば（待つ間に global に戻った・closed になった）送らずに acquire のループに戻る（global のときに間隔を取らずに送ること、全体の acquire が続いて待ちが終わらないことがなくなった）。
+- 401/403 の本文が JSON のオブジェクトでなければ `blocked in front of the Worker (not a Pacer answer)` と出す（token の違いとは言わない。終了コード 8 は同じ）。
+- reserve は答えるが commit が失敗し続ける（closed → answered → closed の繰り返し）ときも、最初の失敗から台帳の答えた commit も使った枠も無いまま 10 分・失敗 3 回以上で終了コード 8。Pacer の 429（混雑）は数えも 0 に戻しもしない。
+- design 56: 再び有効にする条件 (d) を「origin のすべてのブランチに `PACER_MAX_BACKOFF_MS = 15` が無い（`git grep` の走査が空）」に置き換え（消えた `feat/742-stage1-pacer-client` の記述を直した）。collect-weekly の終了コード 8 での途中までの package はオーナーの判断待ちとして記録（実装しない）。
+- テスト: `pacerFollowups771.test.ts`（目的の 6 本は #771 の前の client で落ちる）。
+
 ### Fixed — 段階 1: Pacer を再び有効にする前の守り（#769、#768 の再レビューの続き、Refs #766 #742）
 
 - Pacer は止めたまま（`PACER_ENABLED` は戻さない。deploy もしない）。
