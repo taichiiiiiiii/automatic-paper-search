@@ -21,6 +21,17 @@ describe("container-image.yml (#758)", () => {
   it("runs on PRs touching the image and on dispatch only, with a read-only token", () => {
     expect(Object.keys(doc.on).sort()).toEqual(["pull_request", "workflow_dispatch"]);
     expect(doc.on.pull_request.paths).toContain("docker/pipeline/**");
+    // #758 hardening: everything the image build reads triggers it.
+    for (const p of [
+      "pnpm-workspace.yaml",
+      "tsconfig.base.json",
+      "packages/core/**",
+      "apps/pipeline/src/lineage/theme/cli.ts",
+      "pnpm-lock.yaml",
+      "package.json",
+    ]) {
+      expect(doc.on.pull_request.paths).toContain(p);
+    }
     expect(doc.permissions).toEqual({});
     expect(doc.jobs.build.permissions).toEqual({ contents: "read" });
   });
@@ -37,6 +48,8 @@ describe("container-image.yml (#758)", () => {
     expect(runs).toContain(".Config.Env");
     expect(runs).toContain("docker history");
     expect(runs).toContain("-name '.env'");
+    for (const name of ["'.dev.vars*'", "'.npmrc'", "'*.pem'"])
+      expect(runs).toContain(`-name ${name}`);
     expect(runs).toMatch(/--network none "\$IMAGE" > cli\.log/);
     expect(runs).toContain("--offline");
   });
@@ -59,5 +72,21 @@ describe("docker/pipeline/Dockerfile (#758)", () => {
     expect(dockerignore).toMatch(/^\*\*\/\.env$/m);
     expect(dockerignore).toMatch(/^\*\*\/\.env\.\*$/m);
     expect(dockerignore).toMatch(/^data\/\*$/m);
+    for (const re of [/^\*\*\/\.dev\.vars\*$/m, /^\*\*\/\.npmrc$/m, /^\*\*\/\*\.pem$/m]) {
+      expect(dockerignore).toMatch(re);
+    }
+  });
+
+  it("#758 hardening: no floating `# syntax=` frontend; pnpm pinned with its sha512", () => {
+    expect(dockerfile).not.toMatch(/^#\s*syntax=/m);
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    expect(pkg.packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/);
+  });
+
+  it("#758 hardening: the CA trust lives in ENTRYPOINT (container.start must not override it)", () => {
+    expect(dockerfile).toMatch(/^ENTRYPOINT \["\/usr\/local\/bin\/paperpilot-entrypoint"\]$/m);
+    const entry = readFileSync(join(root, "docker/pipeline/entrypoint.sh"), "utf8");
+    expect(entry).toContain("NODE_EXTRA_CA_CERTS");
+    expect(entry).toContain("/etc/cloudflare/certs/cloudflare-containers-ca.crt");
   });
 });

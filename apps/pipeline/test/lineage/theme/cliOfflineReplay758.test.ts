@@ -10,7 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { classificationsCache, layoutFor, lineageCacheDir } from "@paperpilot/core/layout";
 import { describe, expect, it } from "vitest";
-import { credentialPresence, defaultDeps } from "../../../src/lineage/theme/cli.js";
+import {
+  credentialPresence,
+  credentialValues,
+  defaultDeps,
+  normalizeThemeArgv,
+} from "../../../src/lineage/theme/cli.js";
 
 function cachePaths(deps: ReturnType<typeof defaultDeps>): Record<string, unknown> {
   return {
@@ -66,6 +71,46 @@ describe("theme CLI offline wiring (#758)", () => {
       expect(present("PAPERPILOT_TEST_OFFLINE_ABSENT")).toBe(false);
     } finally {
       delete process.env[name];
+    }
+  });
+
+  it("normalises argv for the manifest: per-machine paths dropped, options kept", () => {
+    const a = normalizeThemeArgv([
+      "--theme",
+      "Flash Attention",
+      "--depth",
+      "1",
+      "--output",
+      "/runner/a/lineage.json",
+      "--result-json",
+      "/runner/r.json",
+    ]) as Record<string, unknown>;
+    const b = normalizeThemeArgv([
+      "--theme",
+      "Flash Attention",
+      "--output",
+      "/app/data/x.json",
+      "--depth=1",
+    ]) as Record<string, unknown>;
+    expect(a).toEqual(b);
+    expect(a.output).toBeNull();
+    expect(a.resultJson).toBeNull();
+    expect(a.theme).toBe("Flash Attention");
+    expect(normalizeThemeArgv(["--theme", "X", "--depth", "2"])).not.toEqual(a);
+  });
+
+  it("collects credential values (env and .env) for the capture's leak scan", () => {
+    const root = mkdtempSync(join(tmpdir(), "cli-offline-"));
+    const name = "PAPERPILOT_TEST_OFFLINE_API_KEY";
+    process.env[name] = " value-from-env-123 ";
+    process.env.PAPERPILOT_TEST_OFFLINE_FLAG = "not-a-credential";
+    try {
+      const values = credentialValues(root)();
+      expect(values).toContain("value-from-env-123");
+      expect(values).not.toContain("not-a-credential");
+    } finally {
+      delete process.env[name];
+      delete process.env.PAPERPILOT_TEST_OFFLINE_FLAG;
     }
   });
 });
