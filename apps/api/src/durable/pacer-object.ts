@@ -103,7 +103,7 @@ export class Pacer {
     if (op === "cancel") {
       return this.run(ref.resource, (s, now) => cancel(s, ref.reservationId, now, this.config));
     }
-    return this.run(ref.resource, (s, now) => commit(s, ref.reservationId, now));
+    return this.run(ref.resource, (s, now) => commit(s, ref.reservationId, now, this.config));
   }
 }
 
