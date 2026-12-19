@@ -60,6 +60,13 @@
  *
  * The caller's HTTP timeout starts after {@link PacerGate.acquire}
  * resolves (the wait is never inside a request's timeout).
+ *
+ * #755 (stage 1 PR3 measurements): with a `trace` sink (set by
+ * {@link pacerClientFromEnv}, i.e. only while the Pacer env is set) every
+ * granted slot logs one `global pacer send:` line — local wall time, the
+ * DO's `notBefore` (DO clock, epoch ms), `waitMs`, the whole acquire's wait,
+ * the reserve round trip and the lateness — and the process logs one
+ * `global pacer stats:` line when it exits. Never the URL or the token.
  */
 
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
@@ -117,6 +124,10 @@ export interface PacerClientDeps {
   clock?: () => number;
   logger?: { warn: (msg: string) => void };
   graceMs?: Readonly<Record<PacerResource, number>>;
+  /** #755: one line per granted slot (see the header); none when unset. */
+  trace?: (line: string) => void;
+  /** Wall clock (epoch ms) for the trace lines only. */
+  wallClock?: () => number;
 }
 
 export interface PacerClientStats {
@@ -134,6 +145,10 @@ export interface PacerClientStats {
   backoffs: number;
   /** Time waiting for a slot (waitMs + 429 back-off), ms. */
   waitMs: number;
+  /** #755: slots used (acquire returned with the Pacer in use). */
+  sends: number;
+  /** #755: reserve round trips (request start → reply), ms. */
+  reserveRttMs: number[];
 }
 
 /** What a pacer (S2 / arXiv) calls before one send. */
@@ -188,6 +203,8 @@ export class PacerClient implements PacerGate {
     claimRetries: 0,
     backoffs: 0,
     waitMs: 0,
+    sends: 0,
+    reserveRttMs: [],
   };
 
   constructor(deps: PacerClientDeps) {
@@ -227,6 +244,7 @@ export class PacerClient implements PacerGate {
   }
 
   private async acquireOrThrow(resource: PacerResource): Promise<void> {
+    const acquireStart = this.clock();
     let backoff = 0;
     let nextBackoffLog = PACER_WAIT_LOG_EVERY_MS;
     let rounds = 0;
@@ -239,6 +257,8 @@ export class PacerClient implements PacerGate {
         runId: this.deps.runId,
       });
       this.stats.reserves += 1;
+      const rttMs = this.clock() - requestedAt;
+      this.stats.reserveRttMs.push(rttMs);
       if (got.status === 429) {
         // Pacer pressure: wait, however long (never fall back on it).
         this.graceMissStreak = 0;
@@ -280,6 +300,7 @@ export class PacerClient implements PacerGate {
       // preempted any more either (preemption needs notBefore > now).
       if (this.deps.lane === "quick" || waitMs === 0) {
         this.graceMissStreak = 0;
+        this.used(resource, got.body.notBefore, waitMs, acquireStart, requestedAt, rttMs, false);
         return;
       }
       // Background: the slot is ours only if the claim succeeds.
@@ -294,6 +315,7 @@ export class PacerClient implements PacerGate {
           continue;
         }
         this.graceMissStreak = 0;
+        this.used(resource, got.body.notBefore, waitMs, acquireStart, requestedAt, rttMs, true);
         return;
       }
       const error = claim.body.error;
@@ -313,6 +335,48 @@ export class PacerClient implements PacerGate {
       }
       throw new Fallback(`commit answered ${claim.status}`);
     }
+  }
+
+  /** #755: a granted slot is about to be used — count it and trace it. */
+  private used(
+    resource: PacerResource,
+    notBefore: unknown,
+    waitMs: number,
+    acquireStart: number,
+    requestedAt: number,
+    rttMs: number,
+    committed: boolean,
+  ): void {
+    this.stats.sends += 1;
+    if (this.deps.trace === undefined) return;
+    const now = this.clock();
+    const wall = (this.deps.wallClock ?? Date.now)();
+    const nb = finiteNumber(notBefore);
+    this.deps.trace(
+      `global pacer send: t=${new Date(wall).toISOString()} res=${resource} lane=${this.deps.lane} ` +
+        `run=${this.deps.runId} nb=${nb === null ? "-" : Math.round(nb)} wait=${Math.round(waitMs)} ` +
+        `acq=${Math.round(now - acquireStart)} rtt=${Math.round(rttMs)} ` +
+        `late=${Math.round(now - requestedAt - waitMs)} commit=${committed ? 1 : 0}`,
+    );
+  }
+
+  /** #755: one line with the counters (logged when the process exits). */
+  summary(): string {
+    const s = this.stats;
+    const rtt = [...s.reserveRttMs].sort((a, b) => a - b);
+    const pct = (q: number): string =>
+      rtt.length === 0
+        ? "-"
+        : String(Math.round(rtt[Math.min(rtt.length - 1, Math.ceil(q * rtt.length) - 1)] ?? 0));
+    return (
+      `global pacer stats: lane=${this.deps.lane} run=${this.deps.runId} sends=${s.sends} ` +
+      `reserves=${s.reserves} commits=${s.commits} cancels=${s.cancels} ` +
+      `graceRetries=${s.graceRetries} lateClaims=${s.lateClaims} claimRetries=${s.claimRetries} ` +
+      `backoffs=${s.backoffs} wait_s=${(s.waitMs / 1000).toFixed(1)} ` +
+      `rtt_ms_p50=${pct(0.5)} rtt_ms_p99=${pct(0.99)} rtt_ms_max=${rtt.length === 0 ? "-" : Math.round(rtt[rtt.length - 1] ?? 0)} ` +
+      `rtt_over_s2_grace=${rtt.filter((v) => v > this.grace.s2).length} ` +
+      `fallback=${this.disabledReason === null ? "none" : JSON.stringify(this.disabledReason)}`
+    );
   }
 
   /** One more grace miss; too many in a row → "pacer too slow" (PR2c). */
@@ -411,6 +475,11 @@ export function pacerClientFromEnv(
     return null;
   }
   return new PacerClient({
+    // #755: the measurement trace goes to stderr (never stdout, which some
+    // CLIs use for results). `extra.trace` overrides it (tests).
+    trace: (line: string) => {
+      process.stderr.write(`${line}\n`);
+    },
     ...extra,
     logger,
     url,
@@ -425,7 +494,17 @@ let processGate: PacerClient | null | undefined;
 /** The one client every S2 / arXiv pacer of this process shares (so the
  * fallback is per process and logged once). `null` when the env is unset. */
 export function processPacerGate(): PacerClient | null {
-  if (processGate === undefined) processGate = pacerClientFromEnv();
+  if (processGate === undefined) {
+    processGate = pacerClientFromEnv();
+    const gate = processGate;
+    // #755: the counters once, when the process ends (stderr is synchronous
+    // for files and for pipes on Linux, so the line survives the exit).
+    if (gate !== null) {
+      process.once("exit", () => {
+        process.stderr.write(`${gate.summary()}\n`);
+      });
+    }
+  }
   return processGate;
 }
 
