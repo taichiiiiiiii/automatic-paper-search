@@ -1164,11 +1164,11 @@ describe("#758 must-fix: a reservation lets exactly one request out", () => {
     const first = await p.json("reserve", { resource: "arxiv", lane: "background", runId: "r" });
     const id = first.body.reservationId as string;
     // the stage 1 client's own claim (plain commit) stays idempotent
-    expect((await p.json("commit", { reservationId: id })).body).toEqual({
+    expect((await p.json("commit", { reservationId: id })).body).toMatchObject({
       ok: true,
       firstClaim: true,
     });
-    expect((await p.json("commit", { reservationId: id })).body).toEqual({
+    expect((await p.json("commit", { reservationId: id })).body).toMatchObject({
       ok: true,
       firstClaim: false,
     });

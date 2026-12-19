@@ -61,7 +61,7 @@ describe("#755: per-send trace", () => {
     await c.acquire("s2");
     expect(lines).toEqual([
       "global pacer send: t=2026-12-20T01:02:03.456Z res=s2 lane=quick run=555-1 " +
-        "nb=1766000000000 wait=700 acq=740 rtt=40 late=40 commit=0",
+        "nb=1766000000000 wait=700 acq=740 rtt=40 late=40 commit=0 allow=300 clate=- span=1",
     ]);
     expect(c.stats.sends).toBe(1);
     expect(c.stats.reserveRttMs).toEqual([40]);

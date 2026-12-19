@@ -104,7 +104,7 @@ export class Pacer {
       return this.run(ref.resource, (s, now) => cancel(s, ref.reservationId, now, this.config));
     }
     return this.run(ref.resource, (s, now) =>
-      commit(s, ref.reservationId, now, { consume: ref.consume }),
+      commit(s, ref.reservationId, now, this.config, { consume: ref.consume }),
     );
   }
 }

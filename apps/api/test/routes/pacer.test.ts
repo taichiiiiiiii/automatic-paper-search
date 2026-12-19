@@ -269,12 +269,12 @@ describe("#758: the public commit route keeps the stage 1 contract", () => {
     ].entries()) {
       const c = await call("commit", body);
       expect(c.status).toBe(200);
-      expect(await c.json()).toEqual({ ok: true, firstClaim: i === 0 });
+      expect(await c.json()).toMatchObject({ ok: true, firstClaim: i === 0 });
     }
     // Only the egress (DO backend directly) consumes: its first use is still
     // free, so the route never consumed it.
     const egress = await backend("commit", { reservationId: r.reservationId, consume: true });
-    expect(await egress.json()).toEqual({ ok: true, firstClaim: true });
+    expect(await egress.json()).toMatchObject({ ok: true, firstClaim: true });
   });
 });
 
