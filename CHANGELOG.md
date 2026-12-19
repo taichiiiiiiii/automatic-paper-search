@@ -10,6 +10,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - `stage0-probe.mjs` の `listRuns` が run の全フィールドを受け取り、gh の出力が 1 MiB を超えて止まっていた。jq で id・path・status だけに絞り、spawn の上限も 16 MiB にした（送信前の確認で止まったので外部への送信は 0）。
 
+### Docs — README.md を現在の実態に合わせた（#743）
+
+- オーナー依頼「Read Meを修正して下さいね」。#731 と同じ基準で、コード・workflow・`gh`・`curl` で確かめた事実に書き換えた: 構成（Cloudflare Pages `paperpilot` / Worker `paperpilot-themes`。design 56 の移行計画は段階 0 の道具までで本番はまだ GitHub Actions）、「今の状態と目標」（依頼から 5 分以内の公開が目標、直近の実測は 690 s で未達成）、Actions 表を 20 本すべてに（Worker の cron が dispatch する `alert`・`regen-retry`・`conference-watch`・`theme-feeds` を含む。`lighthouse` はゲート、`pages-release` は 3 段＋記録と data-only の `fast-publish`）、テーマの家系図は既定で LLM なし（`--llm-strict ambiguous` は効かない。`generateThemesManifestCli` は `--themes-dir` が必須。学会は `editionLineageCli`）、ビューアの表示ゲート（監査済み・未監査を出し blocked は出さない。16 テーマの内訳）、`--config` の既定値（`data/config/config.yaml`）、Pages のプロジェクト名・origin（確定済み）、secrets 表（登録は 3 つ＋environment の 2 つ。`/api/themes/status` は R2-47 で稼働、全体の上限は 10 件/時・40 件/日）、`data/state` の中身、ディレクトリ構成（`apps/s2-probe`、`docs/audit`・`docs/policy`）。コード・設定の変更なし。
+
 ### Fixed — S2 展開キャッシュに有効期限 30 日（#533）
 
 - `s2expand_*`・`s2seedrefs_*`・`s2descsearch_*` の取得キャッシュに `saved_at`（epoch ms）を足し、30 日を過ぎた分は取り直す。版 `s2-expansion-cache-v1` は変えず、他のキャッシュのバイトも変わらない（`saved_at` は S2 展開の書き手だけが付ける）。
