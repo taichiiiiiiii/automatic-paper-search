@@ -30,7 +30,10 @@ const GATED_CLIS = [
  * no key, so it sends none. */
 const COLLECT_CLI = "apps/pipeline/src/collect/cli.ts";
 
-const EXPECTED: ReadonlyArray<readonly [string, string, string, "quick" | "background"]> = [
+// biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression (YAML env value), not a JS template literal.
+const LANE_INPUT_EXPR = "${{ inputs.lane }}";
+
+const EXPECTED: ReadonlyArray<readonly [string, string, string, string]> = [
   ["theme-on-demand.yml", "generate", "Generate theme lineage", "quick"],
   [
     "theme-on-demand.yml",
@@ -47,6 +50,14 @@ const EXPECTED: ReadonlyArray<readonly [string, string, string, "quick" | "backg
   ],
   ["collect-weekly.yml", "generate", "Regenerate eligible conference lineages", "background"],
   ["collect-weekly.yml", "generate", "Run PaperPilot collector", "background"],
+  // #755 (THROWAWAY, stage 1 PR3): the no-publish measurement picks its lane
+  // from a choice input (quick / background).
+  [
+    "pacer-measure.yml",
+    "measure",
+    "Rebuild the theme into a temporary path (Pacer on)",
+    LANE_INPUT_EXPR,
+  ],
 ];
 
 function allSteps(): Array<{ file: string; jobId: string; job: YamlDoc; step: YamlDoc }> {
