@@ -101,11 +101,13 @@ describe("#755 pacer-measure.yml never publishes", () => {
       "regen-themes.yml",
       "conference-lineage-regen.yml",
       "collect-weekly.yml",
+      "stage0-s2-probe.yml",
     ]) {
       expect(run, wf).toContain(wf);
     }
     expect(run).toMatch(/for st in [^;\n]*\bin_progress\b[^;\n]*\bqueued\b/);
-    expect(run).toContain('gh run list -R "$REPO" --workflow "$wf" --status "$st"');
+    // --all: runs of a since-disabled workflow are listed too (#774 re-review)
+    expect(run).toContain('gh run list -R "$REPO" --all --workflow "$wf" --status "$st"');
     expect(run).toContain('[ "$id" = "$RUN_ID" ] && continue');
     expect(run).toContain("exit 1");
     expect(run).toContain("::warning::pacer=off");
