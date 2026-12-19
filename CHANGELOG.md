@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 1: 全体 Pacer の Durable Object（PR1、#742、Refs #718）
+
+- `apps/api`（本番 Worker `paperpilot-themes`）に SQLite-backed の Durable Object `Pacer`（migration v2）と `POST /api/pacer/{reserve,cancel,commit}` を追加。予約制（接続を保持しない）で、`reserve` は `{reservationId, notBefore, waitMs, expiresAt}` を返すだけ。間隔は arXiv 15 s・S2 1250 ms（pipeline の定数と同じ値をテストで固定）。優先レーン（quick / background）、background の予約は資源ごとに 1 件まで、quick による未使用の background の予約の横取り、quick の間は arXiv の background を止め S2 は 4 回に 1 回まで（`PACER_S2_BACKGROUND_SHARE`、0 = 止める）、使われない予約は予定時刻＋5 s で期限切れ（送ったとみなし、間隔は縮まない）。
+- 認証は `Authorization: Bearer` と Worker の secret `PACER_TOKEN`（定数時間の比較、未設定なら 503）。端点は `PACER_ENABLED == "1"` のときだけ有効で、既定は 404。**この変更で本番の動きは変わらない**（secret・フラグは未設定）。pipeline の client（PR2）と測定（PR3）は後で。
+- migration v2 の後は、それより前の版へ `wrangler rollback` できない（Cloudflare の制約）。Pacer を止めるのはフラグで行う（runbook の ↩ Worker）。
+
 ### Fixed — S2 展開キャッシュに有効期限 30 日（#533）
 
 - `s2expand_*`・`s2seedrefs_*`・`s2descsearch_*` の取得キャッシュに `saved_at`（epoch ms）を足し、30 日を過ぎた分は取り直す。版 `s2-expansion-cache-v1` は変えず、他のキャッシュのバイトも変わらない（`saved_at` は S2 展開の書き手だけが付ける）。

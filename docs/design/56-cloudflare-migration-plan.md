@@ -350,6 +350,7 @@ warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅を�
 
 - 前の版（計 25〜40）から増やした理由: 段階 1 に予約制と優先レーン、段階 2 に CA・outbound の検査・オフライン再生の切り替え、段階 3 に取り込みの手順の design 57（段階 3 の前に書いてレビュー）と取り込みの実装・自動修復・Function のヘッダー、段階 6 にデータ用リポジトリと写しのワークフロー（D-56-15 c）が加わった。段階 3 がいちばん重く、幅の上の方になる見込み。
 - **段階 0 の実装（Issue #724、PR #725）**: 使い捨ての Worker `apps/s2-probe`（S2 96 件・arXiv HTML 6 件・OpenAlex 36 件）、腕 G の `stage0-s2-probe.yml`（`workflow_dispatch` のみ）、順番を回す `stage0-probe.mjs` を実装した。PR #726（#725 のレビューのフォローアップ）も develop にマージ済み。使い捨て Worker `paperpilot-s2-probe` は 2026-12-13 に deploy 済みで、secret は `PROBE_TOKEN` だけ登録済み（Worker 側の `S2_API_KEY` の登録はオーナー待ち）。**実験（腕 G の dispatch）はまだ 0 回**（2026-12-13 23:19 JST 時点）。手順は `apps/s2-probe/README.md`。実施後に Worker・secret・workflow・`apps/s2-probe` を削除し、結果をこの表に書く。
+- **段階 1 の実装（Issue #742）**: 3 つの PR に分ける。PR1 = 今の Worker `apps/api`（`paperpilot-themes`）に Pacer DO（SQLite、migration v2、クラス `Pacer`、名前つきの 1 instance）と認証つきの端点 `POST /api/pacer/{reserve,cancel,commit}`。間隔は arXiv 15 s（`ARXIV_CRAWL_DELAY_MS`）、S2 1250 ms（pipeline の `S2_KEYED_INTERVAL_MS`、#555。同じ値であることをテストで固定）。§1.5 の規則（background は資源ごとに先の予約 1 件まで、quick の横取り、quick の間は arXiv の background を止め S2 は `PACER_S2_BACKGROUND_SHARE` 回に 1 回 = 既定 4、使われない予約は予定時刻＋5 s で期限切れ＝送ったとみなす）を実装した。割合で得た S2 の background の枠は横取りしない（横取りすると割合が 0 になるため）。認証は Worker の secret `PACER_TOKEN`（未設定なら 503）、端点は `PACER_ENABLED == "1"` のときだけ（既定は 404）なので、マージしても本番の動きは変わらない。migration v2 の後は、それより前の版へ `wrangler rollback` できない（Cloudflare の制約。runbook の ↩ Worker）。PR2 = pipeline の client（送る前に予約、待ちの後にタイムアウトの時計、届かなければ今の pacer、`PAPERPILOT_PACER_URL`）、PR3 = 受け入れ条件 (1)〜(4) の測定。`PACER_TOKEN` の登録はオーナー。
 - 段階 0・1 は今の GitHub の経路の改善でもあり、移行をやめても無駄にならない。§3.3 の GitHub 側の最適化も同じ。
 - 段階 2 に進む条件: 段階 0 の結果に関係なく進めてよい（目的 (b) は速さとは別）。ただし段階 0 で「Cloudflare からの方が 429 が多い」「arXiv・OpenAlex が Cloudflare の送信元を拒む」と出たら、その要求だけ GitHub に残す案を検討する。
 - `max_instances` は費用の天井でもある（§5.2）。上げるときは本書を直してから。
@@ -419,7 +420,7 @@ warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅を�
 
 | 秘密 | 今の置き場 | 移行後の置き場 | 入れる段階 | 消す段階 | 入れる人 |
 |---|---|---|---|---|---|
-| Pacer の認証トークン（新規） | — | Worker の secret と GitHub の secret（GitHub の run が予約を取る） | 1 | GitHub 側は 6 | オーナー |
+| Pacer の認証トークン（新規、`PACER_TOKEN`。#742） | — | Worker の secret と GitHub の secret（GitHub の run が予約を取る） | 1 | GitHub 側は 6 | オーナー |
 | S2 の鍵（`PAPERPILOT_S2_API_KEY`・`S2_API_KEY`） | GitHub の secret | Worker（outbound intercept）の secret | 2 | GitHub 側は 6 | オーナー |
 | OpenAlex の鍵とメール（`PAPERPILOT_OPENALEX_API_KEY`・`OPENALEX_EMAIL`） | GitHub の secret | Worker の secret | 2 | GitHub 側は 6 | オーナー |
 | GitHub App の秘密鍵・App id・installation id（新規。段階 3〜5 は本リポジトリの installation、段階 6 でデータ用リポジトリの installation に替える、D-56-15） | — | Worker（Publisher）の secret | 3（installation id は 6 で入れ替え） | — | オーナー |
