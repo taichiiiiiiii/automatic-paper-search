@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2: Container の outbound intercept の handler（PR3、#758、Refs #718）
+
+- `apps/api/src/egress/`: Container の外への通信を通す handler の純粋な関数（Worker への配線は PR4）。許可リスト（S2・OpenAlex・arxiv.org・export.arxiv.org・Crossref・DBLP SPARQL・HF Papers API・Groq・GitHub・Pacer の origin、ホストごとの method とパス）、`http:`・許可リスト外・`Host` の偽装（登録したホスト `registeredHost` との照合）・鍵を付けた要求の別ホストへの 3xx（`redirect: "manual"`）を拒む。
+- 鍵は Worker の secret（`EGRESS_*`・`PACER_TOKEN`）からそのホストにだけ付け、Container が送った鍵らしいヘッダーとクエリはどのホストでも捨てる。OpenAlex は常に鍵を付ける。応答の `set-cookie` を落とし、secret を含む応答のヘッダーとログを伏せる。
+- 全体 Pacer のフック: S2（鍵つき）と arXiv は予約 ID のヘッダーを今の Pacer の `commit` で確かめてから送る（早すぎ・横取り・期限切れは 429 で取り直し、Pacer が答えなければ 503）。
+- テスト 98 件（受け入れ (5): 許可リスト外・`http:`・`Host` の偽装・鍵つきの別ホストへの 3xx がすべて拒まれ、鍵が他のホスト・応答・ログに出ない。Pacer は本物の Pacer DO で）。deploy・Cloudflare の資源は無し。design 56 §4.1 に記録。
+
 ### Added — 段階 2 の準備: pipeline の Container の雛形（PR2、#758、Refs #718）
 
 - `docker/pipeline/Dockerfile`: Node 22（`node:22-bookworm-slim` を digest で固定）・corepack の pnpm・`pnpm install --frozen-lockfile`（tsx で動かすので dev 依存も入れる）・テーマの CLI。q8 の埋め込みモデル（`TOPIC_EMBEDDING_MODEL`）を build 時に `data/state/lineage-cache/models` へ入れ、ダウンロードを止めた状態で読めることまで確かめる（`bakeTopicModelCli.ts`）。コードは root の持ち物のまま、`data/` だけを `node` ユーザーに渡して `USER node` で動く。秘密は ARG/ENV に無く、`.dockerignore` が `.env*` と `data/config` 以外のデータを外す（データとキャッシュは実行時に R2 から、design 56 §1.3）。entrypoint は Cloudflare が起動時に作る CA があれば `NODE_EXTRA_CA_CERTS` に指定する（§1.4）。
