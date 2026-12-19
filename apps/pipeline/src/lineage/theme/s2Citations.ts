@@ -49,6 +49,7 @@ import type { FetchLike, HttpResponseLike } from "../../collect/http/requestWith
 import { rateLimitHintMs } from "../../collect/http/requestWithRetry.js";
 import { atomicWriteText } from "../../collect/state/atomic.js";
 import type { PairSignals } from "../classify/apiRelations.js";
+import { type PacerGate, processPacerGate } from "../shared/pacerClient.js";
 import { LANE_READ_AHEAD, LANE_WALK, S2Lane } from "./s2Lane.js";
 
 export const S2_REFERENCES_SCHEMA = "s2-references-cache-v1";
@@ -160,6 +161,10 @@ export interface S2CitationDeps {
   /** Overrides the pacing interval (e.g. a key with a higher limit). */
   minIntervalMs?: number | null;
   logger?: { warn: (msg: string) => void };
+  /** #742: the global Pacer (design 56 §1.5), asked after this source's own
+   * spacing, before each send. Omitted = the process client configured by
+   * PAPERPILOT_PACER_URL/_TOKEN (none when unset); `null` = off. */
+  globalPacer?: PacerGate | null;
 }
 
 export interface S2CitationStats {
@@ -569,6 +574,8 @@ export class S2CitationSource {
   /** Full reference lists fetched this run (null = failed this run). */
   private readonly memo = new Map<string, RawRef[] | null>();
   private readonly interval: number;
+  /** #742: the global Pacer, or `null` (off: the default without env). */
+  private readonly gate: PacerGate | null;
   private lastRequestAt: number | null = null;
   /** #612: 429 telemetry (see {@link S2RateLimitTelemetry}). */
   readonly rateLimitTelemetry: S2RateLimitTelemetry = {
@@ -645,6 +652,7 @@ export class S2CitationSource {
     this.entries = readS2ReferencesCache(cachePath);
     this.interval =
       deps.minIntervalMs ?? (deps.apiKey ? S2_KEYED_INTERVAL_MS : S2_KEYLESS_INTERVAL_MS);
+    this.gate = deps.globalPacer === undefined ? processPacerGate() : deps.globalPacer;
   }
 
   private now(): Date {
@@ -1377,6 +1385,16 @@ export class S2CitationSource {
         // pacer slot stays the walk's.
         if (mode.readAhead && this.readAheadMustAbort()) throw new ReadAheadAbort();
       }
+    }
+    if (this.gate !== null) {
+      // #742: the global slot (every run on the key). The request's 30 s
+      // timeout starts after this wait (fetchImpl is called afterwards).
+      const t0 = clock();
+      await this.gate.acquire("s2");
+      const waited = Math.max(0, clock() - t0);
+      if (mode.readAhead) this.readAheadTimeMs += waited;
+      else this.time.paceWaitMs += waited;
+      if (mode.readAhead && this.readAheadMustAbort()) throw new ReadAheadAbort();
     }
     const at = clock();
     const gap = this.lastRequestAt === null ? null : at - this.lastRequestAt;

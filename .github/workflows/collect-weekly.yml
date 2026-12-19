@@ -113,6 +113,13 @@ jobs:
         # publish guard) build, so the published file is kept on failure.
         env:
           PAPERPILOT_S2_API_KEY: ${{ secrets.PAPERPILOT_S2_API_KEY || secrets.S2_API_KEY }}
+          # #742 (design 56 §1.5, stage 1): the global Pacer (Worker DO) for
+          # S2/arXiv on top of the run's own pacer. Off while the repo variable
+          # or the secret is unset (or the Worker's PACER_ENABLED is off).
+          # background lane: the weekly conference lineage refresh.
+          PAPERPILOT_PACER_URL: ${{ vars.PAPERPILOT_PACER_URL }}
+          PAPERPILOT_PACER_TOKEN: ${{ secrets.PAPERPILOT_PACER_TOKEN }}
+          PAPERPILOT_PACER_LANE: background
           PAPERPILOT_ARXIV_HTML: ${{ vars.PAPERPILOT_ARXIV_HTML || 'off' }}
           PAPERPILOT_ARXIV_HTML_MAX_FETCHES: ${{ vars.PAPERPILOT_ARXIV_HTML_MAX_FETCHES || '40' }}
           # arXiv HTML User-Agent contact only. No PAPERPILOT_OPENALEX_API_KEY
