@@ -2,17 +2,22 @@
 
 AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグナルで絞り込み、**系譜（家系図）として見せる**ツールです。補助出力として CSV / JSON / Slack にも配信できます。
 
-**主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。サイトのフォームから新しいテーマを投稿すると、API（`apps/api`）が検査・重複確認・回数制限をしてから `theme-on-demand.yml` を起動し、テーマの家系図を作ります。
-分野（テーマ）の家系図は、サイトのフォームから依頼できます。自動の品質検査（artifact hash・strict schema・分類の割合など）を通ったものが、「未監査」の印つきで公開されます。人が確認した「監査済み」のものは別に示します。検査を通らない結果は公開しません（fail closed）。強い関係（拡張・対比）は、引用文の手がかりから規則で推定した候補で、判定できた件数が少ない分野には、その旨が表示されます。
+**主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。分野（テーマ）の家系図は、サイトのフォームから依頼できます。API（`apps/api`）が検査・重複確認・回数制限をしてから `theme-on-demand.yml` を起動し、テーマの家系図を作ります。自動の品質検査（artifact hash・strict schema・分類の割合など）を通ったものが「未監査（自動生成）」の印つきで、人が確認した「監査済み」のものは別に示します。検査を通らない結果は公開しません（fail closed）。強い関係（拡張・対比）は、引用文の手がかりから規則で推定した候補で、判定できた件数が少ない分野には、その旨が表示されます。未監査の系譜では、基礎文献リストだけを根拠にした「拡張」は「基礎文献として引用（手法の発展かは未確認）」という控えめな表示にして、強い関係の数には数えません（監査済みの系譜では、人が確認した関係としてそのまま示します）。
 
-> **構成（2026-10-10）:** TypeScript（pnpm workspace）と Cloudflare Pages / Workers で動いています（2026-10-09 に切替）。今後の計画は [`docs/design/40-post-cutover-roadmap.md`](docs/design/40-post-cutover-roadmap.md)、系譜の公開方針は [`docs/design/41-lineage-publication-and-reliability.md`](docs/design/41-lineage-publication-and-reliability.md)、運用は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md) を見てください。
+> **構成（2026-12-19 時点）:** TypeScript（pnpm workspace）。サイトは Cloudflare Pages（プロジェクト `paperpilot`、https://paperpilot.pages.dev 。2026-10-09 に切替）、テーマ受付の API は Cloudflare Workers（`paperpilot-themes`）です。生成・公開・定期実行は今も GitHub Actions です。Cloudflare に実行・定期実行・データを一本化する移行は、オーナーが 2026-12-13 に承認した計画（[`docs/design/56-cloudflare-migration-plan.md`](docs/design/56-cloudflare-migration-plan.md)）で、段階 0 の実験道具（`apps/s2-probe`、`stage0-s2-probe.yml`）だけが入っています。本番はまだ何も移っていません。今後の計画は [`docs/design/40-post-cutover-roadmap.md`](docs/design/40-post-cutover-roadmap.md)、系譜の公開方針は [`docs/design/41-lineage-publication-and-reliability.md`](docs/design/41-lineage-publication-and-reliability.md)、運用は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md) を見てください。
 
-**運用の形**（GitHub Actions。定期で動くのは Lighthouse・本番 e2e の 2 本と、Worker の cron が起動する見張りの通知・新しい回の検知・テーマの新着フィード・作り直しの再試行だけで、ほかは手動かフォームから起動）:
-- **週次深掘り**（`collect-weekly.yml`）— 収集 → スコア → summary.csv → papers.json → lineage.json の全工程
+**今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**です（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）。直近の新しい分野（Knowledge Distillation、2026-12-09、run 48398184430）の実測は run の開始から公開まで **約 690 秒**（run 全体は 15.9 分）で、まだ達成できていません。GitHub のまま取れる短縮と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 16 件（監査済み 4・未監査 12。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
+
+**運用の形**（GitHub Actions。workflow は 20 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
+
+- **テーマ生成**（`theme-on-demand.yml`）— サイトのフォームから 1 テーマだけ作って公開する（まばらな結果には拡張版を作る upgrade run が続く）
+- **テーマの一括再生成**（`regen-themes.yml`）— 家系図の規則や形式を変えたときの保守用
+- **学会の家系図の再生成**（`conference-lineage-regen.yml`）— 指定した学会を LLM なしで作り直す
+- **週次深掘り**（`collect-weekly.yml`）— 収集 → スコア → summary.csv → papers.json → 学会の家系図の全工程
 - **毎日の著者ウォッチ**（`collect-daily-watch.yml`）— フォロー中の研究者の新作を Slack に通知する軽い経路（LLM なし）
-- **テーマ生成**（`theme-on-demand.yml`）— サイトのフォームから 1 テーマだけ作る
 - **学会カタログの追加**（`conference-on-demand.yml`）— arXiv の自己申告から新しい学会カタログを作る
-- **一括再生成**（`regen-themes.yml`）— LLM の契約や家系図の形式を変えたときの保守用
+
+収集の 2 本（週次・日次）は今は dispatch 専用で、定期では動いていません（最後の実行は 2026-05-29 と 2026-06-02）。
 
 ## 特徴
 
@@ -21,8 +26,8 @@ AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグ�
   - Stage 1: ルールでの絞り込み（カテゴリ・日付・除外語・既出）
   - Stage 2: 品質シグナル（venue / citation / author / GitHub Stars / keyword / **follow**）でスコア
   - Stage 3: Embedding 類似度（TypeScript 版では未対応。有効にすると記録して続行）
-  - Stage 4: **LLM による並べ替えと日本語要約**（Ollama / Gemini / Claude / Groq）
-- **家系図ビューア** — 監査に合格した関係だけを表示します。学会ごとの家系図に加え、一論文の Focus View（`/lineage/?paper=<paper_id>`）があります。公開用の pilot index は今は空です。
+  - Stage 4: **LLM による並べ替えと日本語要約**（Ollama / Gemini / Claude / Groq）。任意で、出荷済みの設定では無効（`llm.enabled: false`）
+- **家系図ビューア** — 分野（テーマ）ごとの家系図（`/themes/?theme=<slug>`）、学会ごとの家系図（`/<学会>/lineage/`）、一論文の Focus View（`/lineage/?paper=<paper_id>`）。自動検査に通った系譜（監査済み・未監査）だけを表示し、落ちたものは「監査待ち」の画面のまま出しません。Focus View が読む pilot index は今は空なので、Focus View で開ける論文はまだありません。テーマの家系図は **LLM を使わず**に作ります（「家系図」の節）。
 - **FollowSignal** — 決めた研究者・組織の新作を初日から上位に出します。
 - **プラグイン構造** — Source / Signal / Exporter / LLM provider は、決まったインターフェースを実装するだけで足せます。
 - **設定で動く** — `data/config/config.yaml` でキーワード・カテゴリ・重み・LLM・フォローする研究者を変えます。
@@ -35,7 +40,7 @@ AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグ�
 
 - Node.js 22 以上
 - pnpm 10.34.6（`package.json` の `packageManager` で固定。corepack で有効にするか `npx --yes pnpm@10.34.6 …`）
-- 任意: GitHub Personal Access Token（GitHub API の上限を 60 → 5,000 req/h に上げる）
+- 任意: GitHub Personal Access Token（環境変数 `PAPERPILOT_GITHUB_TOKEN`。GitHub API の上限を 60 → 5,000 req/h に上げる）
 
 Python・uv・Docker はもう使いません。
 
@@ -67,7 +72,7 @@ pnpm exec tsx apps/pipeline/src/collect/cli.ts --config data/config/config.yaml 
 pnpm --filter @paperpilot/web dev
 ```
 
-- `--config` は必ず渡してください。CLI の既定値はまだ旧パス（`paperpilot/config.yaml`）を指しています。
+- `--config` の既定値は `data/config/config.yaml` です。毎日のウォッチ用の設定を使うときだけ `--config data/config/config.daily-watch.yaml` を渡します。
 - 出力は `data/inputs/papers_YYYY-MM-DD.{csv,json}` です。同じ日のファイルがあれば上書きせず、`papers_YYYY-MM-DD-HHMMSS.*` という別名で足します。CSV の出力先を学会のフォルダ（`data/inputs/<conf>/`）にしないでください。カタログの道具は素の `papers_YYYY-MM-DD.csv` しか読まないので、別名のファイルは黙って無視されます。
 
 ## 学会カタログを作る・更新する
@@ -87,11 +92,17 @@ PAPERPILOT_OUTPUT_ROOT=data/inputs pnpm exec tsx apps/pipeline/src/conference/cv
 # ACL Anthology（ACL / EMNLP / NAACL の全件）
 PAPERPILOT_OUTPUT_ROOT=data/inputs pnpm exec tsx apps/pipeline/src/conference/acl/cli.ts \
   --conference acl-2025 --venue ACL --xml-id 2025.acl --oral-arxiv-query 'co:"ACL 2025"'
+# PMLR（ICML など。巻番号を指定）
+PAPERPILOT_OUTPUT_ROOT=data/inputs pnpm exec tsx apps/pipeline/src/conference/pmlr/cli.ts \
+  --conference icml-2026 --venue ICML --volume 306
+# 公式サイト（proceedings / ECVA など。対応サイトは conference/site/parsers.ts）
+PAPERPILOT_OUTPUT_ROOT=data/inputs pnpm exec tsx apps/pipeline/src/conference/site/cli.ts \
+  --conference iclr-2025 --venue ICLR --kind proceedings --site iclr --year 2025
 
 # summary → ページ → 横断検索の索引
 pnpm exec tsx apps/pipeline/src/catalog/buildSummaryCli.ts --conference <slug>
 pnpm exec tsx apps/pipeline/src/catalog/buildPagesCli.ts        # --conference なしで conferences.json も作り直す
-pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts
+pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts   # --check で差分検査
 # 新しい学会なら、表示名と紹介文を書く（data/config/conference-copy/<slug>.json）
 DISPLAY="<Display>" LEDE="<lede>" pnpm exec tsx apps/pipeline/src/conference/scaffold/cli.ts --conference <slug>
 ```
@@ -101,20 +112,23 @@ DISPLAY="<Display>" LEDE="<lede>" pnpm exec tsx apps/pipeline/src/conference/sca
 ## 家系図
 
 ```bash
-# 学会の家系図（S2 + LLM。arxiv_id が要る）
+# テーマの家系図（LLM は未指定なら off）
+pnpm exec tsx apps/pipeline/src/lineage/theme/cli.ts --theme "Vision Transformer" \
+  --primary-source openalex
+pnpm exec tsx apps/pipeline/src/lineage/theme/generateThemesManifestCli.ts --themes-dir data/published/themes
+
+# 学会（1 回の開催）の家系図。workflow が使う経路で、LLM を使わない
+pnpm exec tsx apps/pipeline/src/lineage/conference/editionLineageCli.ts --conference icml-2025
+# 学会の家系図（S2 + LLM。arxiv_id が要る。PAPERPILOT_LINEAGE_LLM が未設定なら LLM を使う）
 pnpm exec tsx apps/pipeline/src/lineage/conference/buildLineageCli.ts --conference iclr-2026
 # 学会の家系図（OpenAlex のみ、LLM 不要。arxiv_id の無い学会向け）
 pnpm exec tsx apps/pipeline/src/lineage/conference/buildConferenceLineageCli.ts --conference cvpr-2025
-# テーマの家系図（workflow と同じ指定）
-pnpm exec tsx apps/pipeline/src/lineage/theme/cli.ts --theme "Vision Transformer" \
-  --primary-source openalex --llm-strict ambiguous
-pnpm exec tsx apps/pipeline/src/lineage/theme/generateThemesManifestCli.ts
 ```
 
-- LLM の鍵は `PAPERPILOT_GROQ_API_KEY` を優先し、無ければ `PAPERPILOT_GEMINI_API_KEY` を使います。無料枠なら Groq を勧めます。
-- テーマ CLI の主なフラグ: `--theme`（必須）、`--depth`（既定 2）、`--seeds`（既定 8）、`--width`（既定 8）、`--since-year`、`--primary-source`（`s2` / `openalex`、既定 `s2`）、`--llm-strict`（`off` / `ambiguous` / `all`、既定 `off`）。
+- **テーマの家系図は既定で LLM を使いません**（`PAPERPILOT_LINEAGE_LLM` が未設定か `off`。`--lineage-llm on|off` が優先）。関係は Semantic Scholar の引用文・引用の意図、OpenAlex / S2 の参照リスト、題名の版、基礎文献の allowlist から規則で決め、話題の絞り込みに `Xenova/bge-small-en-v1.5`（q8）の埋め込みを使います（`lineage/theme/noLlmRelation.ts`、`topicEmbedding.ts`）。LLM を使うのは `PAPERPILOT_LINEAGE_LLM=on` または `--lineage-llm on` のときだけで、そのときに限り `--llm-strict` が効きます（LLM なしのとき CLI は `ignored` と出します）。LLM を使うときの鍵は `PAPERPILOT_GROQ_API_KEY` を優先し、無ければ `PAPERPILOT_GEMINI_API_KEY` を使います。無料枠なら Groq を勧めます。
+- テーマ CLI の主なフラグ: `--theme`（必須）、`--depth`（既定 2）、`--seeds`（既定 8）、`--width`（既定 8）、`--since-year`、`--primary-source`（`s2` / `openalex`、既定 `s2`）、`--llm-strict`（`off` / `ambiguous` / `all`、既定 `off`）、`--lineage-llm`（`on` / `off`）、`--auto-expand`、`--allow-incomplete`。workflow は `--llm-strict ambiguous` も渡しますが、既定の LLM なしでは効きません。失敗の終了コードは 2（引数・入力）、3（辺 0 件）、4（不完全な取得）、5（根拠のある関係の割合が閾値未満）、6（公開済みを隠す・縮める書き換え）。どれも公開済みのファイルを変えません。
 - 家系図の JSON は builder だけが作ります。手で編集しません。
-- テーマのビューアは Y 軸が年、X 軸が引用数順です。辺の色は関係の種別（`supersedes` / `successor` / `extends` / `ablation` / `baseline_only` / `contrasts`）で分かれます。
+- テーマのビューアは「家系図」（年ごとの家系図）と「年×被引用」（横軸に年、縦軸に被引用数の対数）を切り替えられます。辺の色は関係の種別（`supersedes` / `successor` / `extends` / `ablation` / `baseline_only` / `contrasts`）で分かれます。
 
 ### Stage 4 をローカルの Ollama で使う（任意）
 
@@ -161,41 +175,56 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 
 ## 公開と API
 
-- **サイト:** `apps/web`（Next.js の静的書き出し）を Cloudflare Pages に出します。`pages.yml` → `pages-release.yml` が validate → build → publish（鮮度確認・deploy・smoke を 1 ジョブで）→ record の順に進め、検証した exact SHA だけを公開します。戻すときは `pages-rollback.yml`（作り直さず、記録済みのデプロイに戻す）。
-- **API:** `apps/api`（Hono on Cloudflare Workers）。`POST /api/themes`（テーマ依頼）、`GET /api/health`（受付状態の確認）。KV の `accepting` で受付を止められ、`origin_allowlist` で呼び出し元を絞ります。回数制限は Durable Object で数えます。
+- **サイト:** `apps/web`（Next.js の静的書き出し）を Cloudflare Pages に出します。`pages.yml` → `pages-release.yml` が validate → build → publish（鮮度確認・deploy・smoke を 1 ジョブで）→ record の順に進め、検証した exact SHA だけを公開します。テーマのデータだけの変更は `fast-publish`（読者を守る検査だけを公開前に流し、全検査は公開後に並行）で出します。戻すときは `pages-rollback.yml`（作り直さず、記録済みのデプロイに戻します）。
+- **API:** `apps/api`（Hono on Cloudflare Workers。本番の Worker 名は `paperpilot-themes`）。`POST /api/themes`（テーマ依頼）、`GET /api/themes/status?request_id=<id>`（依頼に対応する run の状態。失敗・取消を画面に知らせる）、`GET /api/health`（受付状態の確認）。KV の `accepting` で受付を止められ、`origin_allowlist` で呼び出し元を絞ります。回数制限は Durable Object で正確に数えます（IP ごとに 5 件/時、全体で 10 件/時・40 件/日）。
 - **旧 URL:** GitHub Pages には転送ページ（`legacy/redirect/`、`legacy-redirects.yml`）を置き、クエリと `#` を保って新しい URL に送ります。
-- Cloudflare Pages のプロジェクト名と公開 origin はまだ仮の値です（ユーザーがプロジェクトを作ってから決める）。
+- 本番の値は `packages/core/src/site/config.ts` にあります（Pages プロジェクト `paperpilot`、公開 origin `https://paperpilot.pages.dev`）。テーマのページは `/themes/?theme=<slug>` で、ブラウザー側で描きます。
 
 ## GitHub Actions
 
 | workflow | 起動 | 内容 |
 |---|---|---|
 | `tests.yml` | PR、`develop`/`main` への push、手動 | Python が残っていないか、Biome、typecheck、web build、全テスト、bundle 検証 |
-| `data-audit.yml` | 家系図 JSON・監査コードの push/PR、手動 | テーマ seed と家系図の品質監査 |
-| `pages.yml` | `develop` の公開対象の push | `pages-release.yml` を呼ぶ |
-| `pages-release.yml` | 呼び出し専用 | Cloudflare Pages への 6 段の公開と記録 |
+| `data-audit.yml` | 家系図 JSON・監査コードの push/PR（パス指定）、手動 | テーマ seed と家系図の品質監査 |
+| `e2e.yml` | `apps/web`・`apps/api`・`packages/core`・`data/published` などの push/PR（`develop`）、手動 | Playwright（Chromium・WebKit・Firefox）と依頼フォームの結合テスト |
+| `lighthouse.yml` | `apps/web` などの push/PR、毎週月曜 02:00 UTC、手動 | Lighthouse CI（デスクトップ・モバイル）。明確な後退は失敗させる |
+| `pages.yml` | `develop` の公開対象の push、手動 | `pages-release.yml` を呼ぶ |
+| `pages-release.yml` | 呼び出し専用 | Cloudflare Pages への公開（validate → build → publish → record、data-only は `fast-publish`）と記録 |
 | `pages-rollback.yml` | 手動（`ROLLBACK` 確認） | 記録済みのデプロイに戻す |
-| `lighthouse.yml` | PR、毎週月曜 02:00 UTC、手動 | Core Web Vitals（警告のみ） |
+| `prod-e2e.yml` | 公開し得る workflow の完了後（`workflow_run`）、毎週月曜 03:40 UTC、手動 | 本番サイトをブラウザーで読み取りだけの smoke。失敗は `alert.yml` に知らせる |
+| `alert.yml` | Worker の cron が問題の集合が変わったときに dispatch、手動 | 見張り用の Issue を開く・コメントする・閉じる |
 | `collect-weekly.yml` | 手動 | 週次の深掘り収集 → 候補 → promote → 公開 |
 | `collect-daily-watch.yml` | 手動 | 著者ウォッチ → Slack 通知 → 状態をコミット |
-| `regen-themes.yml` | 手動 | テーマの一括再生成 |
-| `theme-on-demand.yml` | フォーム経由・手動 | 1 テーマ生成 → promote → 公開 |
+| `regen-themes.yml` | 手動（`regen-retry.yml` からも） | テーマの一括再生成 |
+| `regen-retry.yml` | Worker の cron が毎日 dispatch、手動 | LLM の上限で劣化したテーマを `regen-themes.yml` で作り直す（既定の LLM なしでは対象が無い） |
+| `theme-on-demand.yml` | フォーム経由（Worker が dispatch）・手動 | 1 テーマ生成 → promote → 公開 → 拡張版 |
+| `theme-feeds.yml` | Worker の cron が月曜に dispatch、手動 | 各テーマの新着論文（OpenAlex）とコード・HF バッジの付属ファイルを更新 |
 | `conference-on-demand.yml` | 手動 | 新しい学会カタログ → promote → 公開 |
+| `conference-watch.yml` | Worker の cron が月曜に dispatch、手動 | OpenReview で新しい回を検知し、承認待ちの Issue を開く（公開はしない） |
+| `conference-lineage-regen.yml` | 手動 | 指定した学会の家系図を LLM なしで作り直し → promote → 公開 |
 | `legacy-redirects.yml` | 手動（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
+| `stage0-s2-probe.yml` | 手動のみ（`apps/s2-probe/scripts/stage0-probe.mjs` から） | design 56 段階 0 の S2 送信元実験（GitHub runner 側）。使い捨てで、段階 0 が終わったら削除する |
+
+GitHub の `schedule` を持つのは `lighthouse.yml`・`prod-e2e.yml` の 2 本です。Worker の cron（毎日 00:30 UTC。`apps/api/wrangler.jsonc` の `triggers.crons`、`apps/api/src/watchdog/scheduled.ts`）は、見張りの結果が変わったときに `alert.yml`（同じ問題が続く間は 7 日ごとにも）、毎日 `regen-retry.yml`、月曜（UTC）に `conference-watch.yml` と `theme-feeds.yml` を dispatch します（GitHub の `schedule` は数時間遅れ、60 日動かないと止まるため）。カタログは自動では更新されません。
 
 収集の 2 本は `--fail-on-errors` で動きます（取得元や出力の失敗、不完全なキーワードで exit 1）。シグナルの劣化は失敗にせず、実行履歴の `degraded_signals` に残します。daily-watch は失敗した run でも出力・`data/state/seen_ids.daily.json`・`data/state/run_history.daily.jsonl` をコミットします（コミットしないと同じ論文を再通知するため）。weekly は失敗時に `data/state/run_history.jsonl` を artifact に残します。
 
 ### Secrets
 
-| 名前 | 用途 |
-|---|---|
-| `GH_PAT` | daily-watch の push（無ければ `github.token`） |
-| `OPENALEX_EMAIL` | OpenAlex polite pool（2026-02 に廃止。現在は効果なし） |
-| `PAPERPILOT_OPENALEX_API_KEY` | OpenAlex の無料 API キー（https://openalex.org/settings/api）。1 日の予算がキーなし $0.10 から $1 に増える。テーマ家系図・週次/日次収集・会議家系図で使う。キーなしでも動くが、予算が尽きると OpenAlex をその実行中は止め、Semantic Scholar に切り替える（ログ行 `openalex budget: …`） |
-| `PAPERPILOT_S2_API_KEY`（旧名 `S2_API_KEY` も可）/ `GEMINI_API_KEY` / `CLAUDE_API_KEY` / `GROQ_API_KEY` | 週次収集の取得元・LLM |
-| `PAPERPILOT_GROQ_API_KEY` / `PAPERPILOT_S2_API_KEY` | テーマ家系図（`PAPERPILOT_S2_API_KEY` は週次収集と共通） |
-| `SLACK_WEBHOOK_URL` | 通知と失敗通知 |
-| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Pages の公開・戻し（environment `cloudflare-pages-deploy` に置く） |
+登録は `gh secret list` と `gh secret list --env cloudflare-pages-deploy` で確かめられます（下は 2026-12-19 時点）。未登録のものは、workflow が参照するだけの任意の secret です（空なら使わない）。
+
+| 名前 | 用途 | 登録 |
+|---|---|:--:|
+| `PAPERPILOT_GROQ_API_KEY` | Groq（家系図の関係分類。テーマは `PAPERPILOT_LINEAGE_LLM=on` のときだけ読む。`collect-weekly` は旧名 `GROQ_API_KEY` も予備として読む） | ✅ |
+| `PAPERPILOT_S2_API_KEY` | Semantic Scholar（`collect-weekly`・`conference-lineage-regen` は旧名 `S2_API_KEY` も予備として読む） | ✅ |
+| `PAPERPILOT_OPENALEX_API_KEY` | OpenAlex の無料 API キー（https://openalex.org/settings/api）。`Authorization: Bearer` で送る。1 日の予算がキーなし $0.10 から $1 に増える。テーマ家系図・週次/日次収集・新着フィードで使う。キーなしでも動くが、予算が尽きると OpenAlex をその実行中は止め、Semantic Scholar に切り替える（ログ行 `openalex budget: …`） | ✅ |
+| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Pages の公開・戻し（environment `cloudflare-pages-deploy` に置く） | ✅ |
+| `PAPERPILOT_GEMINI_API_KEY` | 家系図の予備の分類器（任意） | 未登録 |
+| `GEMINI_API_KEY` / `CLAUDE_API_KEY` | 週次収集の Stage 4（任意） | 未登録 |
+| `OPENALEX_EMAIL` | `PAPERPILOT_OPENALEX_EMAIL`（連絡先。OpenAlex は polite pool を廃止したので送らない。任意） | 未登録 |
+| `GH_PAT` | daily-watch の push（無ければ `github.token`） | 未登録 |
+| `SLACK_WEBHOOK_URL` | 通知と失敗通知 | 未登録 |
+| `LHCI_GITHUB_APP_TOKEN` | Lighthouse（任意） | 未登録 |
 
 ## ディレクトリ構成
 
@@ -203,19 +232,22 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 automatic-paper-search/
 ├── apps/
 │   ├── web/          # Next.js 静的書き出し（Cloudflare Pages）
-│   ├── api/          # Hono on Cloudflare Workers（テーマ依頼 API）
-│   └── pipeline/     # 収集（collect/）、学会収集器（conference/）、カタログ（catalog/）、
-│                     # 家系図（lineage/）、公開道具（release/）
-├── packages/core/    # 共有のデータ形式・zod スキーマ・データ配置の切替・slug・identity
+│   ├── api/          # Hono on Cloudflare Workers（テーマ依頼 API・見張りの cron）
+│   ├── pipeline/     # 収集（collect/）、学会収集器（conference/）、カタログ（catalog/）、
+│   │                 # 家系図（lineage/）、公開道具（release/）
+│   └── s2-probe/     # design 56 段階 0 の使い捨ての実験（終わったら削除）
+├── packages/core/    # 共有のデータ形式・zod スキーマ・データ配置の切替・slug・identity・site 設定
 ├── schemas/          # JSON Schema（正本）
 ├── data/
-│   ├── published/    # サイトが配信する JSON（conferences.json、search-index-v2.json、<学会>/、themes/）
-│   ├── state/        # seen_ids、run_history、lineage-cache
+│   ├── published/    # サイトが配信する JSON（conferences.json、search-index-v2.json、<学会>/、themes/、
+│   │                 # lineage-quality-v1.json）
+│   ├── state/        # seen_ids*.json、run_history*.jsonl、lineage-cache/（API のキャッシュ・regen-pending.json）、
+│   │                 # conference-watch/、hf-papers/、identity-coverage-v1.json
 │   ├── inputs/       # 収集器の CSV/JSON
-│   └── config/       # config.yaml、config.daily-watch.yaml、denylist・alias、.env.example
+│   └── config/       # config.yaml、config.daily-watch.yaml、denylist・alias、.env.example、conference-copy/
 ├── legacy/redirect/  # 旧 GitHub Pages の転送サイト
-├── docs/             # design/（設計書）、migration/（移行の記録）、research/（市場調査）
-└── .github/          # workflows/（19 本）、actions/setup-pnpm/
+├── docs/             # design/（設計書 40〜56）、migration/（移行の記録と運用）、audit/（監査の記録）、policy/
+└── .github/          # workflows/（20 本）、actions/setup-pnpm/
 ```
 
 ## 拡張ポイント
@@ -223,7 +255,7 @@ automatic-paper-search/
 - **Source:** `apps/pipeline/src/collect/sources/source.ts` の `Source` を実装し、`collect/runner.ts` の `buildSources()` に登録
 - **Signal:** `collect/signals/signal.ts` の `BaseSignal` を継承して `enrichOne()` か `enrichBatch()` を実装し、`buildSignals()` に登録
 - **Exporter:** `collect/exporters/exporter.ts` の `Exporter` を実装し、`buildExporters()` に登録
-- **LLM provider:** `collect/llm/provider.ts` の `LLMProvider` を `lineage/llm/` に実装し、`collect/runtime/llmProvider.ts` に登録
+- **LLM provider:** `collect/llm/provider.ts` の `LLMProvider` を `lineage/llm/` に実装し、`collect/runtime/llmProvider.ts`（収集の Stage 4）と `lineage/shared/providerFactory.ts`（家系図）に登録
 
 開発のルールは [`CLAUDE.md`](CLAUDE.md)、設計は [`docs/design/`](docs/design/) を見てください。
 
