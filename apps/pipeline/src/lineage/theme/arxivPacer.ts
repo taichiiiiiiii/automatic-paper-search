@@ -26,6 +26,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { type PacerGate, processPacerGate } from "../shared/pacerClient.js";
 
 /** arXiv robots.txt `Crawl-delay: 15` (seconds), as milliseconds. */
 export const ARXIV_CRAWL_DELAY_MS = 15_000;
@@ -40,6 +41,9 @@ export interface ArxivPacerDeps {
   delayMs: number;
   /** Persist / read the last request start (process pacer only). */
   stampPath?: string | null;
+  /** #742: the global Pacer (design 56 §1.5), asked after this pacer's own
+   * spacing and before the request starts; `null`/omitted = off. */
+  gate?: PacerGate | null;
 }
 
 export type TicketState = "queued" | "started" | "done" | "cancelled";
@@ -113,6 +117,14 @@ export class ArxivPacer {
             }
             if (this.waitMs() > 0) continue;
             break;
+          }
+          // #742: the global slot (all runs). The request's own timeout
+          // starts in `fn`, after this wait. A ticket cancelled meanwhile
+          // does not send (its slot just stays counted as sent).
+          const gate = this.deps.gate ?? null;
+          if (gate !== null) {
+            await gate.acquire("arxiv");
+            if (isCancelled()) return;
           }
           st.v = "started";
           this.markStart();
@@ -224,7 +236,8 @@ export function arxivStampPath(
 
 /**
  * The pacer every production arxiv.org caller in this process shares
- * (wall clock, real timers, the stamp file, {@link ARXIV_CRAWL_DELAY_MS}).
+ * (wall clock, real timers, the stamp file, {@link ARXIV_CRAWL_DELAY_MS},
+ * and the global Pacer when the environment configures it, #742).
  * Created on first use.
  */
 export function processArxivPacer(): ArxivPacer {
@@ -233,6 +246,8 @@ export function processArxivPacer(): ArxivPacer {
     clock: () => Date.now(),
     delayMs: ARXIV_CRAWL_DELAY_MS,
     stampPath: arxivStampPath(),
+    // #742: on only when PAPERPILOT_PACER_URL and _TOKEN are set.
+    gate: processPacerGate(),
   });
   return processPacer;
 }
