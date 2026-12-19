@@ -8,10 +8,12 @@
 // weekly conference-watch dispatch in src/watchdog/scheduled.ts.
 
 import { createApp } from "./app.js";
+import { productionPacerBackend } from "./durable/pacer-object.js";
 import { productionInflightBackend, productionQuotaBackend } from "./durable/quota-object.js";
 import type { Env } from "./types.js";
 import { runScheduled, type WatchdogKv } from "./watchdog/scheduled.js";
 
+export { Pacer } from "./durable/pacer-object.js";
 export { QuotaCounter } from "./durable/quota-object.js";
 
 // Wrapped in an arrow function (not passed bare) for the same reason as
@@ -32,6 +34,13 @@ const app = createApp({
       throw new TypeError("QUOTA Durable Object binding is required in production");
     }
     return productionInflightBackend(env.QUOTA);
+  },
+  // #742: only reached after the PACER_ENABLED flag and the bearer check.
+  pacer: (env: Env) => {
+    if (!env.PACER) {
+      throw new TypeError("PACER Durable Object binding is required");
+    }
+    return productionPacerBackend(env.PACER);
   },
 });
 
