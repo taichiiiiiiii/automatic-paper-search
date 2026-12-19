@@ -125,8 +125,8 @@ automatic-paper-search/
 ```
 PAPERPILOT_GITHUB_TOKEN      # GitHub API のレート制限緩和
 PAPERPILOT_S2_API_KEY        # Semantic Scholar
-PAPERPILOT_OPENALEX_API_KEY  # OpenAlex の API キー（Authorization: Bearer で送る。無ければ鍵なし）
-PAPERPILOT_OPENALEX_EMAIL    # 連絡先（Crossref などの mailto。OpenAlex には送らない）
+PAPERPILOT_OPENALEX_API_KEY  # OpenAlex の API キー（Authorization: Bearer で送る。無ければ鍵なし。接頭辞なしの OPENALEX_API_KEY も可）
+PAPERPILOT_OPENALEX_EMAIL    # 連絡先（Crossref・arXiv・DBLP の mailto。OpenAlex には送らない。テーマの家系図の CLI は PAPERPILOT_CONTACT_EMAIL を優先）
 PAPERPILOT_GEMINI_API_KEY    # Gemini
 PAPERPILOT_CLAUDE_API_KEY    # Claude
 PAPERPILOT_GROQ_API_KEY      # Groq（系譜の関係分類）
@@ -358,7 +358,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 ### テーマ家系図（ルール 14 の詳細）
 
-- **依頼の流れ:** `/themes/` のフォーム → `apps/api` の `POST /api/themes`（origin 許可リスト → 受付スイッチ → 入力検査 → manifest で重複確認 → Durable Object で枠を数える → dispatch）→ `theme-on-demand.yml` → `lineage/theme/cli.ts` → 候補 → 最新 `develop` へ CAS で promote → exact SHA を公開。完了の正本は公開済みの `themes-manifest.json`（ブラウザが polling）。`GET /api/themes/status` は固定 503 の休眠 endpoint。
+- **依頼の流れ:** `/themes/` のフォーム → `apps/api` の `POST /api/themes`（origin 許可リスト → 受付スイッチ → 入力検査 → manifest で重複確認 → Durable Object で枠を数える → dispatch）→ `theme-on-demand.yml` → `lineage/theme/cli.ts` → 候補 → 最新 `develop` へ CAS で promote → exact SHA を公開。完了の正本は公開済みの `themes-manifest.json`（ブラウザが polling）。`GET /api/themes/status?request_id=<id>` は稼働中（R2-47）: `request_id` が無い・形が違えば 400、正しければ対応する run を GitHub から読んで `{ ok: true, status: "run", run }`（該当なしは `run: null`。15 秒キャッシュ）、GitHub に聞けなければ 503。この route は origin で 403 にしない。
 - **slug:** 正本は `packages/core/src/slug/theme.ts` の `themeSlug()`。`apps/web/lib/themes-slug.ts` はそれを再 export する。`apps/api/src/lib/slug.ts` はまだ 1:1 の複製（core へ移す TODO あり）。規則を変えるときは両方とテストを同時に変える。
 - **出力パスは `themeSlug()` の戻り値だけで作る。** 生の `--theme` 文字列をパスに使わない（path traversal 防止）。
 - **スキーマは会議版と互換**（`root` / `nodes` / `edges` / `meta`）。`meta.theme` / `meta.slug` / `meta.keywords` / `meta.seeds` / `meta.depth` / `meta.since_year` / `meta.generated_at` を持つ。
@@ -367,7 +367,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 - **ノイズ除け 5 層:** S2 の `fieldsOfStudy`（Computer Science / Mathematics / Linguistics）、OpenAlex の `primary_topic.field.id:fields/17`（Computer Science。canonical seed 段では keyword seed の多数派 subfield 外の survey・候補を除く）、seed の話題一致（2 語は両方、3 語以上は半分以上）、基盤論文の引用数フィルタ（seed 最大の 2 倍超で methodology でないもの）、実装系の denylist（`data/config/lineage_denylist.json`）。実装は `lineage/theme/seedFilters.ts` ほか。
 - **別名:** seed が 0 件なら `data/config/theme_aliases.json` の代替語を順に試す。
 - **不完全ビルドのゲート:** 公開済みより node/edge が減る、公開済みの焦点論文・node・edge が消える場合は公開しない（再実行か `--allow-incomplete`）。焦点論文が 1 本も残らなければ subject failure（exit 4、`--allow-incomplete` でも通らない）。
-- **workflow は `--llm-strict ambiguous` を渡すが、既定は LLM なし（`PAPERPILOT_LINEAGE_LLM` 未設定 = `off`）なので効かない**（CLI が「ignored」と出す。効くのは `PAPERPILOT_LINEAGE_LLM=on` のときだけ。CLI 自体の `--llm-strict` の既定は `off`、`--primary-source` の既定は `s2`）。Groq 無料枠（TPM 12,000 / RPD 1,000 / TPD 100,000、2026-06-06 確認）では `all` は破綻する。内蔵の RPM 制限（gpt-oss のモデルは 20、他は 25。`PAPERPILOT_GROQ_RPM` で上書き）は日次上限を追わない。
+- **workflow は `--llm-strict ambiguous` を渡すが、既定は LLM なし（`PAPERPILOT_LINEAGE_LLM` 未設定 = `off`）なので効かない**（CLI が「ignored」と出す。効くのは `PAPERPILOT_LINEAGE_LLM=on` のときだけ。CLI 自体の `--llm-strict` の既定は `off`、`--primary-source` の既定は `s2`）。Groq の無料枠（Free Plan。2026-12-19 に `console.groq.com/docs/rate-limits` で確認）は `openai/gpt-oss-120b`・`openai/gpt-oss-20b` とも 10 RPM / 100 RPD / 8K TPM / 200K TPD で、`all` は破綻する。内蔵の RPM 制限（`openai/gpt-oss-120b` と `openai/gpt-oss-20b` の 2 つだけ 20、他のモデルは 25。`PAPERPILOT_GROQ_RPM` で上書き）は日次上限を追わない。
 - **Groq の遮断器:** `lineage/llm/groq.ts` は使えない応答（200 以外・JSON でない本文・空の choices・空の content）が 3 回続くと遮断し、以後は API を呼ばずにヒューリスティックへ落ちる。成功で数え直す。
 - **プロンプトの質:** `lineage/llm/base.ts` の `CLASSIFY_SYSTEM_PROMPT` はテンプレ文の翻訳を禁じる。テンプレ的な根拠は分類結果として受け取らない。テンプレを足すときは両方を同時に直す。
 - **分類キャッシュ:** `data/state/lineage-cache/classifications.json` を全 builder で共有する。書く直前にディスクから読み直して合わせ、ロック（`apps/pipeline/src/shared/lock.ts`）と原子的な置き換えで書く。
@@ -459,9 +459,9 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 | endpoint | 中身 |
 |---|---|
-| `POST /api/themes` | origin が KV `origin_allowlist` に無ければ 403 → `accepting` が `"true"` でなければ 503 `paused`（枠も dispatch も使わない）→ `content-type` が JSON でなければ 415、1KB 超は 413 → 入力検査 → manifest で既存なら `exists`（manifest が読めなければ 503）→ 枠（IP ごと 5/時、全体 100/日、Durable Object で正確に数える）→ dispatch。新規は `{ ok: true, status: "queued", slug, request_id }` |
+| `POST /api/themes` | origin が KV `origin_allowlist` に無ければ 403 → `accepting` が `"true"` でなければ 503 `paused`（枠も dispatch も使わない）→ `content-type` が JSON でなければ 415、1KB 超は 413 → 入力検査 → manifest で既存なら `exists`（manifest が読めなければ 503）→ 枠（IP ごと 5/時、全体 10/時・40/日、Durable Object で正確に数える）→ dispatch。新規は `{ ok: true, status: "queued", slug, request_id }` |
 | `GET /api/health` | 読むだけ。`{ accepting, dispatch_mode, pat_configured, kv_namespace_tag }` |
-| `GET /api/themes/status` | 固定 503 の休眠 endpoint |
+| `GET /api/themes/status` | 稼働中（R2-47）。`request_id` が無い・形が違えば 400 `invalid`。正しい形（`theme-<uuidv4>`）なら対応する `theme-on-demand` の run を GitHub から読み、`{ ok: true, status: "run", run }`（該当なしは `run: null`、実行中は `stage` 付き。15 秒キャッシュ）。GitHub に聞けなければ 503。origin では止めない |
 | `OPTIONS /api/*` | CORS preflight。許可リストの origin だけ ACAO を返し、`Vary: Origin` |
 
 - **受付スイッチ:** KV `accepting` が文字列 `"true"` のときだけ受け付ける。値が無い・違う・読めないときは止まる（fail closed）。

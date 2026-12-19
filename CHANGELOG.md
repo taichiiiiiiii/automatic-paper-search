@@ -6,6 +6,9 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — CLAUDE.md / .env.example の残った食い違いを直した（#748）
+
+- オーナー承認（2026-12-19）。README の検証（#743）と #731 のレビュー・#734 で残っていた CLAUDE.md の記述を、コード・本番・公開ページに合わせた: `GET /api/themes/status` は R2-47 で稼働済み（`request_id` が無い・不正なら 400、あれば対応する run を返す）で「固定 503 の休眠 endpoint」ではない、`POST /api/themes` の枠は IP ごと 5/時・全体 10/時・40/日（「100/日」ではない）、Groq の内蔵 RPM 20 は `openai/gpt-oss-120b` と `openai/gpt-oss-20b` の 2 つだけで、Free Plan の上限は 10 RPM / 100 RPD / 8K TPM / 200K TPD（2026-12-19 確認）、`OPENALEX_API_KEY` も可、テーマの家系図の CLI は `PAPERPILOT_CONTACT_EMAIL` を優先。`data/config/.env.example` に `PAPERPILOT_OPENALEX_API_KEY` を足し、`PAPERPILOT_OPENALEX_EMAIL` を「polite pool」から「Crossref・arXiv・DBLP の連絡先」に直し、Groq の上限の注釈を更新した。コード・設定の変更なし。
 ### Security — vite を overrides で 7.3.8 に（Dependabot #56、critical、GHSA-p4f5-76q4-ffq7、#744）
 
 - root `package.json` の `pnpm.overrides` の vite を `7.3.7` ちょうど → `7.3.8` ちょうどに上げ（選択子は `>=7.0.0 <8.0.0`）、`pnpm install` で lockfile を更新。vite は `vitest@4.1.12`（root の devDependencies）経由の推移的依存だけで、lockfile 上の 1 版が `7.3.7` → `7.3.8`（ネットワークに公開した開発サーバーの RCE、対象 `>=7.0.0 <7.3.8` の修正版。テスト実行時だけで本番バンドルには入らない）。lockfile の diff は vite と、それを peer に持つ vitest / @vitest/mocker の記述だけ。
