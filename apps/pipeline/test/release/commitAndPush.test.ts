@@ -3,10 +3,21 @@
  * subset — this module is a library, not a script invoked via subprocess,
  * so "script exists and executable" has no TS equivalent).
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { themesManifestRefreshEnv } from "../../src/release/cli.js";
 import { commitAndPush } from "../../src/release/commitAndPush.js";
 import { createGitAdapter, git } from "../../src/release/git/gitAdapter.js";
 
@@ -362,3 +373,206 @@ it("five parallel runs against the same remote all publish", async () => {
     expect(log).toContain(slug);
   }
 }, 30_000);
+
+// design 57 D-57-14 (#788): theme-feeds rebuilds themes-manifest.json from
+// the rebased tree on every attempt. The fake manifest below lists every
+// theme dir and whether it has a feed file, like the real flags.
+describe("D-57-14: refreshAfterRebase (theme-feeds manifest)", () => {
+  const MANIFEST = "docs/themes/themes-manifest.json";
+  function fakeManifest(cwd: string): string {
+    const dir = join(cwd, "docs", "themes");
+    const rows = readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => `${d.name}:${existsSync(join(dir, d.name, "feed.xml")) ? "feed" : "-"}`)
+      .sort();
+    return `${rows.join("\n")}\n`;
+  }
+  let refreshCalls = 0;
+  const refreshAfterRebase = {
+    paths: [MANIFEST],
+    refresh: (cwd: string) => {
+      refreshCalls += 1;
+      writeFileSync(join(cwd, MANIFEST), fakeManifest(cwd));
+    },
+  };
+
+  beforeEach(() => {
+    refreshCalls = 0;
+    // develop already has the theme and a manifest built from it.
+    gitRun(world.local, ["add", "docs/themes/test-theme/lineage.json"]);
+    writeFileSync(join(world.local, MANIFEST), fakeManifest(world.local));
+    gitRun(world.local, ["add", MANIFEST]);
+    gitRun(world.local, ["commit", "-m", "theme + manifest"]);
+    gitRun(world.local, ["push", "origin", "develop"]);
+  });
+
+  function competitorAddsTheme(name: string): void {
+    const competitor = join(world.base, `competitor-${name}`);
+    gitRun(world.base, ["clone", world.remote, `competitor-${name}`]);
+    gitRun(competitor, ["config", "user.name", "test"]);
+    gitRun(competitor, ["config", "user.email", "test@example.com"]);
+    mkdirSync(join(competitor, "docs", "themes", name), { recursive: true });
+    writeFileSync(join(competitor, "docs", "themes", name, "lineage.json"), `{"slug":"${name}"}\n`);
+    writeFileSync(join(competitor, MANIFEST), fakeManifest(competitor));
+    gitRun(competitor, ["add", "docs/themes", MANIFEST]);
+    gitRun(competitor, ["commit", "-m", `publish ${name}`]);
+    gitRun(competitor, ["push", "origin", "develop"]);
+  }
+
+  function feedsRunWritesFeedAndStaleManifest(): void {
+    writeFileSync(join(world.local, "docs", "themes", "test-theme", "feed.xml"), "<rss/>\n");
+    // Built from the job's first checkout: does not know the competitor's theme.
+    writeFileSync(join(world.local, MANIFEST), fakeManifest(world.local));
+  }
+
+  it("without the refresh, a concurrent publish makes every rebase conflict on the manifest (the bug)", async () => {
+    feedsRunWritesFeedAndStaleManifest();
+    competitorAddsTheme("new-theme");
+    await expect(
+      commitAndPush({
+        message: "chore(theme-feeds): feeds",
+        stagePaths: ["docs/themes/test-theme/feed.xml", MANIFEST],
+        git: adapter,
+        cwd: world.local,
+        noSleep: true,
+        maxAttempts: 3,
+      }),
+    ).rejects.toThrow(/push failed/);
+  });
+
+  it("with the refresh, the push lands and the manifest is rebuilt from the rebased tip", async () => {
+    feedsRunWritesFeedAndStaleManifest();
+    competitorAddsTheme("new-theme");
+    const outcome = await commitAndPush({
+      message: "chore(theme-feeds): feeds",
+      stagePaths: ["docs/themes/test-theme/feed.xml", MANIFEST],
+      git: adapter,
+      cwd: world.local,
+      noSleep: true,
+      refreshAfterRebase,
+    });
+    expect(outcome).toEqual({ status: "pushed", attempts: 1 });
+    const pushed = gitRun(world.remote, ["show", `develop:${MANIFEST}`]);
+    expect(pushed).toBe("new-theme:-\ntest-theme:feed");
+    // The main commit never carries the manifest; the rebuild is its own commit.
+    const top = gitRun(world.remote, ["log", "-2", "--name-only", "--pretty=%s", "develop"]);
+    expect(top).toContain(`chore(theme-feeds): feeds (rebuilt ${MANIFEST})\n\n${MANIFEST}`);
+    expect(top).toContain("chore(theme-feeds): feeds\n\ndocs/themes/test-theme/feed.xml");
+    expect(gitRun(world.local, ["status", "--porcelain"]).trim()).toBe("");
+  });
+
+  it("a rejected push drops the rebuilt commit, rebases again and rebuilds from the newer tip", async () => {
+    feedsRunWritesFeedAndStaleManifest();
+    competitorAddsTheme("first-theme");
+    let attempts = 0;
+    const refresh = {
+      paths: [MANIFEST],
+      refresh: (cwd: string) => {
+        attempts += 1;
+        // Another publish lands between this attempt's rebase and its push.
+        if (attempts === 1) competitorAddsTheme("second-theme");
+        writeFileSync(join(cwd, MANIFEST), fakeManifest(cwd));
+      },
+    };
+    const outcome = await commitAndPush({
+      message: "chore(theme-feeds): feeds",
+      stagePaths: ["docs/themes/test-theme/feed.xml", MANIFEST],
+      git: adapter,
+      cwd: world.local,
+      noSleep: true,
+      refreshAfterRebase: refresh,
+    });
+    expect(outcome).toEqual({ status: "pushed", attempts: 2 });
+    expect(gitRun(world.remote, ["show", `develop:${MANIFEST}`])).toBe(
+      "first-theme:-\nsecond-theme:-\ntest-theme:feed",
+    );
+    // Exactly one main commit and one rebuild commit on top of the competitors.
+    const subjects = gitRun(world.remote, ["log", "-4", "--pretty=%s", "develop"]).split("\n");
+    expect(subjects).toEqual([
+      `chore(theme-feeds): feeds (rebuilt ${MANIFEST})`,
+      "chore(theme-feeds): feeds",
+      "publish second-theme",
+      "publish first-theme",
+    ]);
+  });
+
+  it("only the manifest differs: one rebuild commit, and none when the tip is already right", async () => {
+    // A stale manifest on develop (e.g. an earlier run lost its push).
+    const competitor = join(world.base, "stale");
+    gitRun(world.base, ["clone", world.remote, "stale"]);
+    gitRun(competitor, ["config", "user.name", "test"]);
+    gitRun(competitor, ["config", "user.email", "test@example.com"]);
+    writeFileSync(join(competitor, MANIFEST), "stale\n");
+    gitRun(competitor, ["commit", "-am", "stale manifest"]);
+    gitRun(competitor, ["push", "origin", "develop"]);
+
+    const first = await commitAndPush({
+      message: "chore(theme-feeds): feeds",
+      stagePaths: [MANIFEST],
+      git: adapter,
+      cwd: world.local,
+      noSleep: true,
+      refreshAfterRebase,
+    });
+    expect(first).toEqual({ status: "pushed", attempts: 1 });
+    expect(gitRun(world.remote, ["show", `develop:${MANIFEST}`])).toBe("test-theme:-");
+
+    const second = await commitAndPush({
+      message: "chore(theme-feeds): feeds",
+      stagePaths: [MANIFEST],
+      git: adapter,
+      cwd: world.local,
+      noSleep: true,
+      refreshAfterRebase,
+    });
+    expect(second).toEqual({ status: "noop" });
+    expect(refreshCalls).toBe(2);
+  });
+
+  it("refuses an unsafe refresh path", async () => {
+    await expect(
+      commitAndPush({
+        message: "x",
+        stagePaths: ["docs/themes/"],
+        git: adapter,
+        cwd: world.local,
+        noSleep: true,
+        refreshAfterRebase: { paths: ["../outside.json"], refresh: () => {} },
+      }),
+    ).rejects.toThrow(/unsafe refresh path/);
+    expect(readFileSync(join(world.local, "README.md"), "utf8")).toBe("seed\n");
+  });
+});
+
+describe("D-57-14: COMMIT_PUSH_REFRESH_THEMES_MANIFEST (cli.ts commit-push)", () => {
+  const saved = process.env.COMMIT_PUSH_REFRESH_THEMES_MANIFEST;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.COMMIT_PUSH_REFRESH_THEMES_MANIFEST;
+    else process.env.COMMIT_PUSH_REFRESH_THEMES_MANIFEST = saved;
+  });
+
+  it("unset: no refresh (unchanged behaviour for every other caller)", () => {
+    delete process.env.COMMIT_PUSH_REFRESH_THEMES_MANIFEST;
+    expect(themesManifestRefreshEnv()).toEqual({});
+  });
+
+  it("set: refreshes <dir>/themes-manifest.json with the real manifest generator", () => {
+    process.env.COMMIT_PUSH_REFRESH_THEMES_MANIFEST = "data/published/themes";
+    const opt = themesManifestRefreshEnv().refreshAfterRebase;
+    expect(opt?.paths).toEqual(["data/published/themes/themes-manifest.json"]);
+    // A published theme copied into a scratch tree.
+    const here = dirname(fileURLToPath(import.meta.url));
+    const repoThemes = join(here, "..", "..", "..", "..", "data", "published", "themes");
+    const slug = readdirSync(repoThemes, { withFileTypes: true }).find(
+      (d) => d.isDirectory() && existsSync(join(repoThemes, d.name, "lineage.json")),
+    )?.name as string;
+    const dest = join(world.base, "tree", "data", "published", "themes", slug);
+    mkdirSync(dest, { recursive: true });
+    cpSync(join(repoThemes, slug), dest, { recursive: true });
+    opt?.refresh(join(world.base, "tree"));
+    const manifest = JSON.parse(
+      readFileSync(join(world.base, "tree", "data/published/themes/themes-manifest.json"), "utf8"),
+    ) as Array<{ slug: string }>;
+    expect(manifest.map((e) => e.slug)).toEqual([slug]);
+  });
+});
