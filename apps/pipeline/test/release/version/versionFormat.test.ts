@@ -4,7 +4,7 @@
  * rebuild from T + candidate, and `removed`. Property tests use a seeded
  * generator (no new dependency).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DATA_ONLY_EXACT_PATHS, isDataOnlyPath } from "../../../src/release/dataOnly.js";
 import { resolveAsOf } from "../../../src/release/version/asOf.js";
 import {
@@ -37,6 +37,9 @@ import {
   themeSlugOf,
   urlPathFor,
 } from "../../../src/release/version/servedPaths.js";
+
+// Generous for loaded CI runners (the default 5 s timed out a sibling test).
+vi.setConfig({ testTimeout: 30_000 });
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

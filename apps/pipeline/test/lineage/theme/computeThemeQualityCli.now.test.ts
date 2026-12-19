@@ -15,6 +15,9 @@ import {
 } from "../../../src/lineage/theme/computeThemeQualityCli.js";
 import { CliUsageError } from "../../../src/shared/cli/argparse.js";
 
+// Generous for loaded CI runners (the default 5 s timed out a sibling test).
+vi.setConfig({ testTimeout: 30_000 });
+
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "..");
 const THEMES = [
   "flash-attention",

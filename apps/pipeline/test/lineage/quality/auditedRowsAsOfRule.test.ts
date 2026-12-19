@@ -15,13 +15,16 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildManifest,
   type CollectionRow,
   manifestPayload,
 } from "../../../src/lineage/quality/buildLineageQuality.js";
 import { epochSecond, formatAsOf, resolveAsOf } from "../../../src/release/version/asOf.js";
+
+// Each buildManifest reads every published lineage (~1 s under CI load).
+vi.setConfig({ testTimeout: 60_000 });
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "..");
 const AUDITED = [
@@ -74,8 +77,12 @@ describe("audited themes under the design 57 §3.4 as_of rule", () => {
     const tipSec = epochSecond(committedAsOf);
     for (const delta of [0, 1, 59, 3600, 86_400, 30 * 86_400]) {
       const freeze = formatAsOf(tipSec + delta);
-      const oldAsOf = freeze; // pre-#785: as_of = PROMOTE_AS_OF
-      expect(newRule(freeze)).toBe(oldAsOf);
+      expect(newRule(freeze)).toBe(freeze); // pre-#785: as_of = PROMOTE_AS_OF
+    }
+    // Building is ~1 s per manifest on a loaded runner: rebuild two of them.
+    for (const delta of [0, 30 * 86_400]) {
+      const freeze = formatAsOf(tipSec + delta);
+      const oldAsOf = freeze;
       const before = build(oldAsOf);
       const after = build(newRule(freeze));
       expect(manifestPayload(after).equals(manifestPayload(before))).toBe(true);
