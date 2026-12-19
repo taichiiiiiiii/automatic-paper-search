@@ -525,7 +525,7 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 - R2 の `put` の `sha256` の検査の動き（§3.2）。
 - `pages.yml`（呼び出し側）の concurrency と、呼ばれる `pages-release.yml` の concurrency を重ねたときの GitHub の動き（呼び出し側の待ちの取り消しが、呼ばれる側の列に入る前に効くか）。PR3 で小さな試験の workflow で確かめる。
 - push の `paths-ignore` を足しても、PR の必須のチェック `tests / test` が欠けないこと（push と PR は別の起動なので欠けない見込み）。
-- §2.4 の 1 で、重なった run の後の promote が「blocked で公開」になるか「監査で promote が止まる」か（PR2 の再現テストで確かめる）。
+- §2.4 の 1 で、重なった run の後の promote が「blocked で公開」になるか「監査で promote が止まる」か（PR2 の再現テストで確かめる）。→ **PR2（#785）で確かめた**: promote そのものは止めず、B の行は `timestamp_not_future` が落ちた **blocked のまま公開される**（`promoteAsOfRace.test.ts`。validate の表は空の hook で流したので、表の中のデータのテストが拾うかは別）。PR2 の規則の後は起きない。
 - 集計 3 つを作り直したバイトが GitHub の書き手の作ったバイトと一致する割合（PR3 で測る）。`_quality.json` は今は壁時計なので 0 %（§2.1）と分かっている。測るのは PR2 の後の 3 ファイルと、PR2 の前の manifest・品質表。一致しないと段階 4 で Publisher の commit が増える。
 - ロールバックの workflow が、`paperpilot-pages-production` の group で待っている `pages-release`（再利用の workflow なので呼び出し側の run）を API で見分けて取り消せるか、theme-on-demand の run を除けるか（§9.3。PR3 で確かめる）。
 - Workers Builds の「Enable Preview Builds」が off のままか（ダッシュボードだけ、オーナーの確認。§5.6）。
