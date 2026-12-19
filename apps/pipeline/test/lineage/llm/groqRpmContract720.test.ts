@@ -5,9 +5,12 @@
  * a fake clock and a mock free tier. Mocks only; nothing touches the network.
  *
  *  1. the unset repository variable (GitHub passes an empty string) keeps the
- *     model default: gpt-oss-120b stays at 20 RPM (3000 ms between calls);
+ *     model default: gpt-oss-120b at 10 RPM (6000 ms between calls — #750
+ *     lowered it from 20 to the Free Plan's limit, so the default no longer
+ *     trips a 10 RPM mock);
  *  2. `PAPERPILOT_GROQ_RPM=10` never trips a 10 RPM tier (0 × 429), while
- *     the default does on the same mock — so the check can tell them apart;
+ *     a 20 RPM override does on the same mock — so the checks can tell
+ *     them apart;
  *  3. a daily-limit (RPD) 429 latches the breaker: later calls make no API
  *     request and no pacing sleep, and `deriveRelation` — the seam the theme
  *     builder uses (`bfs.ts::classifyPair`) — answers with the heuristic edge
@@ -261,14 +264,32 @@ function maxPerWindow(stamps: ReadonlyArray<number>): number {
 }
 
 describe("#720: PAPERPILOT_GROQ_RPM as the workflow passes it", () => {
-  it("an unset variable (empty string) keeps the default: the default model at 20 RPM", async () => {
+  it("an unset variable (empty string) keeps the default: the default model at 10 RPM", async () => {
     const tier = mockTier({ rpm: 10_000 });
     const provider = build(tier, { PAPERPILOT_GROQ_RPM: "" });
     expect(provider.model).toBe("openai/gpt-oss-120b");
     expect(provider).toBeInstanceOf(GroqProvider);
     expect((provider as GroqProvider).usageSummary()).toContain("model=openai/gpt-oss-120b");
     expect(provenances(await classifyPairs(provider, 3))).toEqual(["llm", "llm", "llm"]);
-    expect(tier.sleeps).toEqual([3000, 3000]);
+    expect(tier.sleeps).toEqual([6000, 6000]);
+  });
+
+  it("the default itself fits the Free Plan (#750): 0 × 429 against the 10 RPM mock, no variable set", async () => {
+    const calls = 25;
+    const tier = mockTier({ rpm: 10 });
+    const provider = build(tier, { PAPERPILOT_GROQ_RPM: "" });
+    expect(provider).toBeInstanceOf(GroqProvider);
+    const edges = await classifyPairs(provider, calls);
+    expect(edges).toHaveLength(calls);
+    expect(provenances(edges).every((p) => p === "llm")).toBe(true);
+    expect(tier.rejected()).toBe(0);
+    expect(tier.groqRequests()).toBe(calls);
+    expect(maxPerWindow(tier.acceptedAt)).toBe(10);
+    expect(tier.sleeps).toEqual(Array(calls - 1).fill(6000));
+    const st = (provider as GroqProvider).usageStats();
+    expect(st.rateLimited).toBe(0);
+    expect(st.failed).toBe(0);
+    expect(st.latched).toBe(false);
   });
 
   it("PAPERPILOT_GROQ_RPM=10 never trips a 10 RPM tier: 0 × 429 over 25 calls", async () => {
@@ -290,10 +311,12 @@ describe("#720: PAPERPILOT_GROQ_RPM as the workflow passes it", () => {
     expect(st.latched).toBe(false);
   });
 
-  it("the default (20 RPM) does trip the same 10 RPM mock — the check above can tell the two apart", async () => {
+  it("a 20 RPM override does trip the same 10 RPM mock — the checks above can tell it apart", async () => {
+    // Before #750 this was the default (20 RPM); the override keeps the
+    // mock honest now that the default is 10 RPM.
     const calls = 25;
     const tier = mockTier({ rpm: 10 });
-    const provider = build(tier, { PAPERPILOT_GROQ_RPM: "" });
+    const provider = build(tier, { PAPERPILOT_GROQ_RPM: "20" });
     const edges = await classifyPairs(provider, calls);
     expect(tier.rejected()).toBeGreaterThan(0);
     // Every 429 was a transient one that `requestWithRetry` waited out.

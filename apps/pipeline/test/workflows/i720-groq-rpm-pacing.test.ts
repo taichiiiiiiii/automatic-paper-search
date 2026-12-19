@@ -7,8 +7,8 @@
  *  - every step that runs the theme CLI passes the repository variable
  *    `PAPERPILOT_GROQ_RPM` through `env:`, and nothing else does;
  *  - the YAML carries NO numeric default: an unset variable arrives as ""
- *    and `providerFactory` keeps the model default (gpt-oss: 20 RPM —
- *    behaviour in `apps/pipeline/test/lineage/llm/groqRpmContract720.test.ts`);
+ *    and `providerFactory` keeps the model default (gpt-oss: 10 RPM since
+ *    #750 — behaviour in `apps/pipeline/test/lineage/llm/groqRpmContract720.test.ts`);
  *  - the value is never interpolated into a `run:` block.
  */
 import { describe, expect, it } from "vitest";

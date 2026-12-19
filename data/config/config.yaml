@@ -80,7 +80,8 @@ embedding:
 #   - ollama : local, free (requires `ollama serve` + `ollama pull <model>`)
 #   - gemini : cloud, free tier (requires PAPERPILOT_GEMINI_API_KEY)
 #   - claude : cloud, paid (requires PAPERPILOT_CLAUDE_API_KEY) — spec's primary
-#   - groq   : cloud, free tier 30 RPM / 1,000 RPD / 12K TPM / 100K TPD
+#   - groq   : cloud, Free Plan (openai/gpt-oss-120b / -20b, checked
+#              2026-12-19) 10 RPM / 100 RPD / 8K TPM / 200K TPD per model
 #              (requires PAPERPILOT_GROQ_API_KEY)
 #              primary backend for lineage relation classification
 #              Daily quotas appear to use a rolling 24h window — the
