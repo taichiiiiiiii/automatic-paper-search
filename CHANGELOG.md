@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR1: PUB-CF の安全契約と配るパスの集合 P の契約テスト（#784、Refs #782 #718）
+
+- `docs/migration/safety-contracts.md` に段階 3 以降の節: PUB-CF-1〜6 の行（#782 のレビューの提案 S1〜S4・S6 を PUB-CF-3 の義務として書いた）、今の PUB-01〜72 の行き先の表、design 57 §6.1 の data-only 表（PUB-70）の 8 行 → G1〜G10／`pages.yml` の配備の前の表。
+- 配るパスの集合 P（design 57 §3.1）を `@paperpilot/core/served-paths` のただ 1 つの定義にし、`dataOnly.ts` の `isDataOnlyPath` はその関数そのもの（判定は今と同じ。本番の動きは変わらない）。ゲートの id と §6.1 の対応のコードの写しは `apps/pipeline/src/release/publisherGates.ts`（まだどこからも動かさない）。
+- テスト: `served-path-set.test.ts`（P の中身・URL への写し方・ほかのソースが P を定義し直していない・data-only の集合が P そのもの）、`pub-cf-contracts.test.ts`（PUB-CF-1〜6 がちょうど 1 回ずつ、PUB-01〜72 がすべて行き先の表にある、§6.1 の対応が `validateDataOnlyCommandsFor` の全行を覆い文書と一致する）。
+
 ### Docs — design 57: 段階 3 の取り込み・ゲート・版の形式（#782、Refs #718）
 
 - design 56 の段階 3 の前に書く設計（1・2 回目の Opus のレビューは FAIL、直して 3 回目のレビュー待ち）。取り込みは develop の先端から毎回作り直す、`as_of` = max(出来事の時刻, 先端の `as_of`)（`generated_at` の最大は入れず `timestamp_not_future` は厳しいまま）、`_quality.json` の `generated_at` を `as_of` に固定して集計を同じバイトにする、ゲートは今の data-only 表と同じ検査（表の各行 → G# の対応、テーマのファイルの削除を拒む規則は今のまま）、自動修復は `holds`・指し先の `epoch`・最新の台帳の commit を確かめてから、段階 3 は `cf/shadow` への影の commit（取り込みも影で）。要件 I1〜I12 ごとの満たし方とテスト、段階 3 の PR の分け方、決めること D-57-1〜15（オーナー判断は D-57-11 だけ）。

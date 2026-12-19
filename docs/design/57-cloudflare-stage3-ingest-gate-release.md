@@ -97,7 +97,7 @@
 
 ### 3.1 配るパスの集合 P（ただ 1 つの定義）
 
-- P = `isDataOnlyPath`（`apps/pipeline/src/release/dataOnly.ts`）が真になるパス: `data/published/themes/<slug>/*.json`・`data/published/themes/<slug>/feed.xml`・`themes-manifest.json`・`_quality.json`・`lineage-quality-v1.json`。git の mode は 100644 だけ、1 ファイル 20 MiB 以下。
+- P = `isDataOnlyPath`（`apps/pipeline/src/release/dataOnly.ts`）が真になるパス: `data/published/themes/<slug>/*.json`・`data/published/themes/<slug>/feed.xml`・`themes-manifest.json`・`_quality.json`・`lineage-quality-v1.json`。git の mode は 100644 だけ、1 ファイル 20 MiB 以下。定義は `@paperpilot/core/served-paths`（`isServedRepoPath`）のただ 1 つで、`isDataOnlyPath` はその関数そのもの（PR1、#784）。
 - URL は repo のパスから `data/published/` を外したもの（`copy-data.ts` と同じ）。
 - Function の `_routes.json` の `include`、Publisher の commit の許可リスト、版の目録の `files` は、すべてこの関数から作る。三者が同じ集合であることを 1 つのテストで固定する（`served-path-set.test.ts`）。
 - 会議のデータ、検索の索引、`paper-details-v1` などは P に入らない（今どおり Pages の配備で届く）。取り込みもしない（I8）。ただし**品質表は会議の行を含む**ので、会議の `lineage.json` は**ゲートの入力**として読む（§3.4、§5.2）。
