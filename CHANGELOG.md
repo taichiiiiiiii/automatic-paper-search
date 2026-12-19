@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — Groq の内蔵 RPM を Free Plan の 10 RPM に下げた（#750）
+
+- Groq の Free Plan は `openai/gpt-oss-120b`・`openai/gpt-oss-20b` とも 10 RPM / 100 RPD / 8K TPM / 200K TPD（https://console.groq.com/docs/rate-limits 、2026-12-19 確認）。`apps/pipeline/src/lineage/llm/groq.ts` の `MODEL_PACING` は 2 モデルとも 20 RPM のままだったので、10 RPM（呼び出しの間隔 6000 ms）に下げた。TPM は 6000 のまま（8K から変わらない。分類の質問は推論込みで最大 約 1.5K トークンなので、実際には TPM が先に効き 60 秒で約 4 回）。コメントに確認日と URL を入れ、30 RPM と書いていた箇所を直した。
+- **本番への影響は 0**: 家系図の LLM は既定で off（`PAPERPILOT_LINEAGE_LLM` 未設定）。LLM を on にした run は、これまでは上限の 2 倍の速さで聞いて 429 が増えていたのが、既定のまま Free Plan に収まる。
+- `PAPERPILOT_GROQ_RPM`（workflow のリポジトリ変数を含む）での上書きと、`MODEL_PACING` にないモデルの既定 25 RPM はそのまま。日次 100 回（RPD）は追わない（別 Issue）。
+- テスト: 20 RPM を固定していた `groq.test.ts`・`providerFactory.test.ts`・`groqRpmContract720.test.ts` を更新し、20b の既定・25 RPM のフォールバック・「変数が未設定のまま 10 RPM のモックに 25 回呼んで 429 が 0」を追加（旧の `MODEL_PACING` では 7 件 RED）。
+- 注釈だけの修正（動きは変わらない）: `providerFactory.ts`、`regen-themes.yml`・`theme-on-demand.yml` の `PAPERPILOT_GROQ_RPM` の注釈、`data/config/.env.example`、`data/config/config.yaml`、設計 41。CLAUDE.md の「2 つだけ 20」は保護ファイルのため未更新（10 が正しい。PR 本文に変更箇所）。
+
 ### Docs — CLAUDE.md / .env.example の残った食い違いを直した（#748）
 
 - オーナー承認（2026-12-19）。README の検証（#743）と #731 のレビュー・#734 で残っていた CLAUDE.md の記述を、コード・本番・公開ページに合わせた: `GET /api/themes/status` は R2-47 で稼働済み（`request_id` が無い・不正なら 400、あれば対応する run を返す）で「固定 503 の休眠 endpoint」ではない、`POST /api/themes` の枠は IP ごと 5/時・全体 10/時・40/日（「100/日」ではない）、Groq の内蔵 RPM 20 は `openai/gpt-oss-120b` と `openai/gpt-oss-20b` の 2 つだけで、Free Plan の上限は 10 RPM / 100 RPD / 8K TPM / 200K TPD（2026-12-19 確認）、`OPENALEX_API_KEY` も可、テーマの家系図の CLI は `PAPERPILOT_CONTACT_EMAIL` を優先。`data/config/.env.example` に `PAPERPILOT_OPENALEX_API_KEY` を足し、`PAPERPILOT_OPENALEX_EMAIL` を「polite pool」から「Crossref・arXiv・DBLP の連絡先」に直し、Groq の上限の注釈を更新した。コード・設定の変更なし。
