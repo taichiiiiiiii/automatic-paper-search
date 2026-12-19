@@ -6,13 +6,16 @@ import {
   commit,
   DEFAULT_PACER_CONFIG,
   emptyResourceState,
+  outdatedClientRefusal,
   PACER_CLAIM_ALLOWANCE_MS,
   PACER_CLAIM_POLL_MS,
+  PACER_CLIENT_OUTDATED_RETRY_MS,
   PACER_INTERVAL_MS,
   PACER_MAX_SPAN,
   PACER_MAX_SPAN_BY_RESOURCE,
   PACER_MAX_TOMBSTONES,
   PACER_MIN_GAP_MS,
+  PACER_PROTOCOL_VERSION,
   type PacerConfig,
   type PacerLane,
   type PacerResource,
@@ -504,6 +507,43 @@ describe("parsers", () => {
     ).toBeNull();
     expect(parseReserveRequest(null)).toBeNull();
     expect(parseReserveRequest([])).toBeNull();
+  });
+
+  it("#769: the protocol version v (optional integer 1–1000; absent = an old client)", () => {
+    const base = { resource: "s2", lane: "quick", runId: "1-1" };
+    expect(parseReserveRequest({ ...base, v: 2 })).toEqual({ ...base, v: 2 });
+    expect(parseReserveRequest({ ...base, v: 2, span: 2 })).toEqual({ ...base, v: 2, span: 2 });
+    // absent is NOT a 400: an old client must get the 429 below, never a
+    // 400 (it would fall back to its own pacer on a 400)
+    expect(parseReserveRequest(base)).toEqual(base);
+    for (const v of ["2", 2.5, 0, -1, 1001, null]) {
+      expect(parseReserveRequest({ ...base, v })).toBeNull();
+    }
+  });
+
+  it("#769: outdatedClientRefusal — 429 client_outdated (10 min) below v 2, null from v 2", () => {
+    expect(PACER_PROTOCOL_VERSION).toBe(2);
+    const refusal = {
+      status: 429,
+      body: { ok: false, error: "client_outdated", retryAfterMs: 600_000 },
+    };
+    expect(PACER_CLIENT_OUTDATED_RETRY_MS).toBe(600_000);
+    expect(outdatedClientRefusal({ resource: "s2", lane: "quick", runId: "1" })).toEqual(refusal);
+    expect(
+      outdatedClientRefusal({ resource: "arxiv", lane: "background", runId: "1", v: 1 }),
+    ).toEqual(refusal);
+    expect(outdatedClientRefusal({ resource: "s2", lane: "quick", runId: "1", v: 2 })).toBeNull();
+    expect(outdatedClientRefusal({ resource: "s2", lane: "quick", runId: "1", v: 3 })).toBeNull();
+  });
+
+  it("#769: the pipeline client sends the same protocol version", () => {
+    const src = readFileSync(
+      new URL("../../../pipeline/src/lineage/shared/pacerClient.ts", import.meta.url),
+      "utf8",
+    );
+    expect(src).toMatch(
+      new RegExp(`export const PACER_PROTOCOL_VERSION = ${PACER_PROTOCOL_VERSION};`),
+    );
   });
 
   it("takes the resource from the reservation id prefix", () => {
