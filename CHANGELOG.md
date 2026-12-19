@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 1: 全体 Pacer の livelock と fallback の間隔（#766、Refs #742）
+
+- 測定（#755）で 2 本の background の run が S2 を 1 件も送れずに 60 分の timeout になった原因を直した（Pacer は kill switch で止めたまま。この変更では戻さない）。background の枠の遅れは reserve＋commit の往復（≒280 ms）で必ず猶予 150 ms を超え、他の run の `background_busy` の 429 が「15 回で切る」の数え上げを戻していた。
+- DO（`apps/api/src/lib/pacer.ts`、後方互換）: S2 の間隔 1250 → 1400 ms と最小の間隔 `PACER_MIN_GAP_MS`（S2 1100 ms・arXiv 15.5 s）。commit の 200 に `sendWithinMs`（確保の後に送ってよい時間）。確保されていない background の枠の後の予約は確保の分（S2 200 ms）か今から数え、他の background は確保まで `background_busy`。background は先に断られた run から順（`background_turn`）。reserve の任意の `span`（後ろに空きを持つ幅の広い枠）。
+- client（`pacerClient.ts`）: S2 の猶予 300 ms（`intervalMs` − 最小の間隔で頭打ち）。commit した枠の遅れは commit を出す前から測る。429 は猶予外れを数えも戻しもしない。猶予外れが 15 回続いたら Pacer を切らずに幅の広い枠（span 2、4）。1 回の acquire で使えない枠が 50 回なら 5 s に 1 回の予約に絞る。届かない・5xx は 5 回まで試す。fallback は kill switch（404）なら今の pacer のまま、それ以外は S2 4.2 s・arXiv 165 s 以上あける（最後の送信から）。SIGINT/SIGTERM でも `global pacer stats:` の行を書く。
+- `pacer-measure.yml`: build に 120 分の締め切りと cancel の信号の受け渡し、`timeout-minutes` 150、stderr を artifact に、stats の行を always の step で出す。
+- テスト: 決定的なシミュレーション（`pacerSimulation766.test.ts`: 本物の client と DO の規則、往復 p50 140 ms・裾 300 ms。background 2 本＋quick 1 本で進み続けること、全 client の送信の間隔 ≥ 1100 ms（S2）・15.5 s（arXiv）、S2 に届く時刻の間隔 ≥ 1000 ms、quick の arXiv の待ち ≤ 1 間隔）、DO の `sendWithinMs`・`span`・確保待ち・順番、client の新しい規則、信号での stats の行、workflow。design 56 §1.5・§4.1 に記録し、受け入れ条件 (4) を「同じ日・同じキャッシュでの Pacer on/off の比較」に変えた。
+
 ### Added — 段階 2: Container の outbound intercept の handler（PR3、#758、Refs #718）
 
 - `apps/api/src/egress/`: Container の外への通信を通す handler の純粋な関数（Worker への配線は PR4）。許可リスト（S2・OpenAlex・arxiv.org・export.arxiv.org・Crossref・DBLP SPARQL・HF Papers API・Groq・GitHub・Pacer の origin、ホストごとの method とパス）、`http:`・許可リスト外・`Host` の偽装（登録したホスト `registeredHost` との照合）・鍵を付けた要求の別ホストへの 3xx（`redirect: "manual"`）を拒む。
