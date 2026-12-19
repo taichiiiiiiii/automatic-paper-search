@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2 の準備: pipeline の Container の雛形（PR2、#758、Refs #718）
+
+- `docker/pipeline/Dockerfile`: Node 22（`node:22-bookworm-slim` を digest で固定）・corepack の pnpm・`pnpm install --frozen-lockfile`（tsx で動かすので dev 依存も入れる）・テーマの CLI。q8 の埋め込みモデル（`TOPIC_EMBEDDING_MODEL`）を build 時に `data/state/lineage-cache/models` へ入れ、ダウンロードを止めた状態で読めることまで確かめる（`bakeTopicModelCli.ts`）。コードは root の持ち物のまま、`data/` だけを `node` ユーザーに渡して `USER node` で動く。秘密は ARG/ENV に無く、`.dockerignore` が `.env*` と `data/config` 以外のデータを外す（データとキャッシュは実行時に R2 から、design 56 §1.3）。entrypoint は Cloudflare が起動時に作る CA があれば `NODE_EXTRA_CA_CERTS` に指定する（§1.4）。
+- `.github/workflows/container-image.yml`: image に触る PR（と手動）で GitHub の runner が build するだけ（push・registry へのログイン・secret なし、token は読み取りだけ）。段階 2 の受け入れ (4) として、image の環境・build の履歴・`/app` の `.env` に秘密が無いこと、非 root で動くこと、ネットワークなし（`--network none`）で CLI を読み込めて（`--theme` が無いので exit 2）モデルも読めることを確かめる。build の秒数と image の大きさをログに出す。ローカルでは docker build しない。
+
 ### Added — 段階 2 の準備: テーマの CLI のオフライン再生（PR1、#758、Refs #718）
 
 - テーマの CLI（`lineage/theme/cli.ts`）に 2 つのモードを足した（`apps/pipeline/src/lineage/shared/offlineReplay.ts`）。`PAPERPILOT_OFFLINE_CAPTURE=<dir>` は普通の run のまま、開始時のキャッシュの写し（`models/` を除く）・受け取った HTTP の応答すべて（要求ごとに順番つき、失敗も）・run の時刻・鍵の有無（値は書かない）を snapshot に残す。`PAPERPILOT_OFFLINE_REPLAY=<dir>` はネットワークを使わず、S2・OpenAlex・arXiv HTML・Crossref・DBLP・GitHub・LLM の応答を snapshot からだけ返す。snapshot に無い要求は URL を名指しして **exit 7** で失敗する（呼び出し側が例外を握りつぶして代わりの道に進んでも失敗にする。`--result-json` も exit 7 / `error`）。キャッシュは snapshot の一時的な写しで動かし、リポジトリのキャッシュを読み書きしない。時刻は snapshot の時刻に固定、埋め込みのモデルは手元のファイルだけ（ダウンロードしない）、全体 Pacer は使わない、鍵は値の代わりに置き字（有無だけ再現）。
