@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 0 の道具の ENOBUFS（#740）
+
+- `stage0-probe.mjs` の `listRuns` が run の全フィールドを受け取り、gh の出力が 1 MiB を超えて止まっていた。jq で id・path・status だけに絞り、spawn の上限も 16 MiB にした（送信前の確認で止まったので外部への送信は 0）。
+
 ### Fixed — S2 展開キャッシュに有効期限 30 日（#533）
 
 - `s2expand_*`・`s2seedrefs_*`・`s2descsearch_*` の取得キャッシュに `saved_at`（epoch ms）を足し、30 日を過ぎた分は取り直す。版 `s2-expansion-cache-v1` は変えず、他のキャッシュのバイトも変わらない（`saved_at` は S2 展開の書き手だけが付ける）。
