@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   bakeTopicModel,
   runBakeTopicModelCli,
+  STDERR_LOGGER,
   TOPIC_MODEL_FILE_SHA256,
   topicModelFilePath,
   verifyTopicModelFiles,
@@ -31,9 +32,17 @@ describe("bakeTopicModel (#758)", () => {
     expect(await bakeTopicModel("/m", false, fakeFactory(seen))).toBe(384);
     expect(await bakeTopicModel("/m", true, fakeFactory(seen))).toBe(384);
     expect(seen).toEqual([
-      { modelCacheDir: "/m" },
-      { modelCacheDir: "/m", allowRemoteModels: false },
+      { modelCacheDir: "/m", logger: STDERR_LOGGER },
+      { modelCacheDir: "/m", allowRemoteModels: false, logger: STDERR_LOGGER },
     ]);
+  });
+
+  it("#776 follow-up: passes a logger to the embedder (worker fallback is visible)", async () => {
+    const seen: TransformersEmbedderOptions[] = [];
+    const warns: string[] = [];
+    await bakeTopicModel("/m", true, fakeFactory(seen), { warn: (m) => warns.push(m) });
+    seen[0]?.logger?.warn?.("embedding worker failed");
+    expect(warns).toEqual(["embedding worker failed"]);
   });
 
   it("fails on an empty vector and on bad arguments", async () => {

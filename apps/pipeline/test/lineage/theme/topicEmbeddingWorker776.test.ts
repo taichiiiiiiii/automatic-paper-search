@@ -137,6 +137,31 @@ describe("#776: embedding vs a reserved arXiv slot", () => {
     expect(warns[0]).toContain("embedding worker failed");
   }, 20_000);
 
+  it("follow-up: two embed() calls in flight when the worker fails both reach the main thread", async () => {
+    // Both batches are pending in the worker when it fails; before the fix
+    // the second catch called close() on the null the first one left
+    // (TypeError instead of the main-thread fallback).
+    const warns: string[] = [];
+    let imports = 0;
+    const embedder = createTransformersEmbedder({
+      worker: true,
+      workerImportSpecifier: new URL("./fixtures/no-such-model-776.mjs", import.meta.url).href,
+      importModule: () => {
+        imports += 1;
+        return import(FAKE_MODEL);
+      },
+      logger: { warn: (m) => warns.push(m) },
+    });
+    const [a, b] = await Promise.all([embedder.embed(["ab"]), embedder.embed(["abc", "d"])]);
+    expect(a).toEqual([[2 / Math.hypot(2, 1), 1 / Math.hypot(2, 1)]]);
+    expect(b).toEqual([
+      [3 / Math.hypot(3, 1), 1 / Math.hypot(3, 1)],
+      [1 / Math.hypot(1, 1), 1 / Math.hypot(1, 1)],
+    ]);
+    expect(imports).toBe(1);
+    expect(warns).toHaveLength(1);
+  }, 20_000);
+
   it("a model that cannot load still fails (the caller falls back to the term rule)", async () => {
     const embedder = createTransformersEmbedder({
       worker: true,

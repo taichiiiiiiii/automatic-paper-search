@@ -66,16 +66,27 @@ export function verifyTopicModelFiles(
     throw new Error(`model files do not match the pinned sha256: ${bad.join("; ")}`);
 }
 
+/** #776 follow-up: the bake's warnings (e.g. "embedding worker failed,
+ * running the model on the main thread") go to stderr, so the image build
+ * log shows that the worker path was not the one exercised. */
+export const STDERR_LOGGER: { warn: (msg: string) => void } = Object.freeze({
+  warn: (msg: string) => {
+    process.stderr.write(`warn: ${msg}\n`);
+  },
+});
+
 /** Load the model from (or into) `modelCacheDir`, embed one text, return the
  * vector length. */
 export async function bakeTopicModel(
   modelCacheDir: string,
   offline: boolean,
   factory: EmbedderFactory = createTransformersEmbedder,
+  logger: { warn?: (msg: string) => void } = STDERR_LOGGER,
 ): Promise<number> {
   const embedder = factory({
     modelCacheDir,
     ...(offline ? { allowRemoteModels: false } : {}),
+    logger,
   });
   const [vector] = await embedder.embed(["flash attention warm-up"]);
   if (vector === undefined || vector.length === 0) {
