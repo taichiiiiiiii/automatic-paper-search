@@ -60,9 +60,11 @@ function setup(envOverrides: Partial<Env> = {}, clock = { now: T0 }) {
   const call = (
     op: string,
     body: unknown,
-    init: { token?: string | null; method?: string } = {},
+    init: { token?: string | null; method?: string; contentType?: string | null } = {},
   ) => {
-    const headers: Record<string, string> = { "content-type": "application/json" };
+    const headers: Record<string, string> = {};
+    const contentType = init.contentType === undefined ? "application/json" : init.contentType;
+    if (contentType !== null) headers["content-type"] = contentType;
     const token = init.token === undefined ? TOKEN : init.token;
     if (token !== null) headers.authorization = `Bearer ${token}`;
     return app.fetch(
@@ -180,6 +182,79 @@ describe("validation", () => {
     ).toBe(400);
     expect((await call("cancel", { reservationId: "nope" })).status).toBe(400);
     expect((await call("reserve", { ...reserveBody, runId: "x".repeat(2000) })).status).toBe(413);
+  });
+});
+
+describe("content type (#742 review)", () => {
+  for (const contentType of [null, "text/plain", "application/x-www-form-urlencoded"]) {
+    it(`content-type ${JSON.stringify(contentType)} -> 415; nothing is stored`, async () => {
+      const { call, data } = setup();
+      for (const op of ["reserve", "commit", "cancel"]) {
+        const resp = await call(op, reserveBody, { contentType });
+        expect(resp.status).toBe(415);
+        expect(await resp.json()).toEqual({ ok: false, error: "invalid_content_type" });
+      }
+      expect(data.size).toBe(0);
+    });
+  }
+
+  it("application/json with a charset is accepted", async () => {
+    const { call } = setup();
+    const resp = await call("reserve", reserveBody, {
+      contentType: "application/json; charset=utf-8",
+    });
+    expect(resp.status).toBe(200);
+  });
+});
+
+interface Grant {
+  reservationId: string;
+  notBefore: number;
+}
+const grant = async (resp: Response | Promise<Response>): Promise<Grant> =>
+  (await (await resp).json()) as Grant;
+
+describe("background claim race through the DO (#742 review)", () => {
+  it("a preempted background caller is refused at its claim and re-reserves after quick", async () => {
+    const { call, clock } = setup();
+    const AX = PACER_INTERVAL_MS.arxiv;
+    const bgBody = { resource: "arxiv", lane: "background", runId: "bg-1" };
+    // Background sends at T0 (claimed), then reserves the next slot T0+15s.
+    const first = await grant(call("reserve", bgBody));
+    expect((await call("commit", { reservationId: first.reservationId })).status).toBe(200);
+    clock.now = T0 + 1_000;
+    const pending = await grant(call("reserve", bgBody));
+    expect(pending.notBefore).toBe(T0 + AX);
+    // A quick run arrives before that slot and takes it.
+    clock.now = T0 + 2_000;
+    const quick = await grant(call("reserve", reserveBody));
+    expect(quick.notBefore).toBe(T0 + AX);
+    // At notBefore the background claim fails: it must not send.
+    clock.now = T0 + AX;
+    const claim = await call("commit", { reservationId: pending.reservationId });
+    expect(claim.status).toBe(409);
+    expect(await claim.json()).toEqual({ ok: false, error: "preempted" });
+    // arXiv background is blocked while quick is active, then gets a slot
+    // at least one interval after the quick send.
+    const blocked = await call("reserve", bgBody);
+    expect(blocked.status).toBe(429);
+    clock.now = T0 + AX + 30_000;
+    const again = await grant(call("reserve", bgBody));
+    expect(again.notBefore - quick.notBefore).toBeGreaterThanOrEqual(AX);
+  });
+
+  it("once claimed at notBefore, a background slot can no longer be preempted", async () => {
+    const { call, clock } = setup();
+    const S2 = PACER_INTERVAL_MS.s2;
+    const bgBody = { resource: "s2", lane: "background", runId: "bg-1" };
+    await call("reserve", bgBody);
+    clock.now = T0 + 10;
+    const pending = await grant(call("reserve", bgBody));
+    clock.now = pending.notBefore;
+    expect((await call("commit", { reservationId: pending.reservationId })).status).toBe(200);
+    // Same millisecond: quick gets the next slot, not the claimed one.
+    const quick = await grant(call("reserve", { ...bgBody, lane: "quick", runId: "q" }));
+    expect(quick.notBefore).toBe(pending.notBefore + S2);
   });
 });
 

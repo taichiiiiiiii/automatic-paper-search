@@ -7,6 +7,7 @@ import {
   DEFAULT_PACER_CONFIG,
   emptyResourceState,
   PACER_INTERVAL_MS,
+  PACER_MAX_TOMBSTONES,
   type PacerConfig,
   type PacerLane,
   type PacerResource,
@@ -188,6 +189,101 @@ describe("commit", () => {
     expect(commit(s, rid(a), T0 + 10).status).toBe(200);
     expect(commit(s, rid(a), T0 + 900).status).toBe(200);
     expect(nb(ask(s, "s2", "quick", T0 + 901))).toBe(T0 + 10 + S2);
+  });
+});
+
+describe("commit widens the next reserve (#742 review)", () => {
+  it("a background claim after notBefore pushes the next slot past notBefore + interval", () => {
+    for (const [resource, interval] of [
+      ["s2", S2],
+      ["arxiv", AX],
+    ] as const) {
+      const s = emptyResourceState();
+      const a = ask(s, resource, "background", T0, DEFAULT_PACER_CONFIG, "bg");
+      const claimAt = nb(a) + 180; // claim (and send) 180 ms late
+      expect(commit(s, rid(a), claimAt).status).toBe(200);
+      const next = ask(s, resource, "quick", claimAt + 1, DEFAULT_PACER_CONFIG, "q");
+      expect(nb(next)).toBe(claimAt + interval);
+      expect(nb(next)).toBeGreaterThan(nb(a) + interval);
+    }
+  });
+
+  it("a slot already granted before the commit keeps its time (never pulled closer)", () => {
+    const s = emptyResourceState();
+    const a = ask(s, "s2", "quick", T0);
+    const b = ask(s, "s2", "quick", T0 + 1);
+    expect(commit(s, rid(a), T0 + 100).status).toBe(200);
+    expect(nb(b)).toBe(T0 + S2);
+    expect(nb(ask(s, "s2", "quick", T0 + 101))).toBe(T0 + 2 * S2);
+  });
+});
+
+describe("background claim race (#742 review)", () => {
+  it("preempted before notBefore: the claim answers 409 preempted, never 200", () => {
+    const s = emptyResourceState();
+    ask(s, "s2", "background", T0, DEFAULT_PACER_CONFIG, "bg");
+    const bg = ask(s, "s2", "background", T0 + 1, DEFAULT_PACER_CONFIG, "bg");
+    const q = ask(s, "s2", "quick", nb(bg) - 1, DEFAULT_PACER_CONFIG, "q");
+    expect(nb(q)).toBe(nb(bg));
+    for (const at of [nb(bg), nb(bg) + 50]) {
+      expect(commit(s, rid(bg), at)).toEqual({
+        status: 409,
+        body: { ok: false, error: "preempted" },
+      });
+    }
+    // Re-reserving (once the S2 share allows it) gives a slot after the
+    // quick one.
+    const early = ask(s, "s2", "background", nb(bg) + 60, DEFAULT_PACER_CONFIG, "bg");
+    expect(early.body.error).toBe("background_share");
+    const again = ask(s, "s2", "background", nb(q) + 10_000, DEFAULT_PACER_CONFIG, "bg");
+    expect(again.status).toBe(200);
+    expect(nb(again) - nb(q)).toBeGreaterThanOrEqual(S2);
+  });
+
+  it("too_early before notBefore; claimed at notBefore, then quick cannot take it", () => {
+    const s = emptyResourceState();
+    ask(s, "arxiv", "background", T0, DEFAULT_PACER_CONFIG, "bg");
+    const bg = ask(s, "arxiv", "background", T0 + 1, DEFAULT_PACER_CONFIG, "bg");
+    expect(commit(s, rid(bg), nb(bg) - 1).body.error).toBe("too_early");
+    expect(commit(s, rid(bg), nb(bg)).status).toBe(200);
+    const q = ask(s, "arxiv", "quick", nb(bg), DEFAULT_PACER_CONFIG, "q");
+    expect(nb(q)).toBe(nb(bg) + AX);
+    expect(s.tombstones).toEqual([]);
+  });
+});
+
+describe("tombstone cap (#742 review)", () => {
+  it(`keeps at most ${PACER_MAX_TOMBSTONES} tombstones, dropping the oldest`, () => {
+    expect(PACER_MAX_TOMBSTONES).toBe(256);
+    const s = emptyResourceState();
+    const ids: string[] = [];
+    let now = T0;
+    ask(s, "s2", "quick", now); // due now; later ones are pending
+    for (let i = 0; i < PACER_MAX_TOMBSTONES + 40; i += 1) {
+      const r = ask(s, "s2", "quick", now);
+      expect(cancel(s, rid(r), now).status).toBe(200);
+      ids.push(rid(r));
+      now += 1;
+    }
+    expect(s.tombstones).toHaveLength(PACER_MAX_TOMBSTONES);
+    expect(s.tombstones[0]!.id).toBe(ids[40]);
+    expect(cancel(s, ids[0]!, now).status).toBe(404);
+    expect(cancel(s, ids.at(-1)!, now).body.error).toBe("cancelled");
+  });
+
+  it("preemption tombstones count toward the same cap", () => {
+    const small = { ...DEFAULT_PACER_CONFIG, maxTombstones: 2 };
+    const s = emptyResourceState();
+    const victims: string[] = [];
+    let now = T0;
+    for (let i = 0; i < 4; i += 1) {
+      ask(s, "s2", "background", now, small, "bg"); // due now
+      const bg = ask(s, "s2", "background", now + 1, small, "bg");
+      ask(s, "s2", "quick", now + 2, small, "q");
+      victims.push(rid(bg));
+      now += 20_000; // past quick-active and every slot; tombstones still live
+    }
+    expect(s.tombstones.map((t) => t.id)).toEqual(victims.slice(-2));
   });
 });
 
