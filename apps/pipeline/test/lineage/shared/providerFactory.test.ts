@@ -148,17 +148,19 @@ describe("buildProvider — Groq pacing env overrides", () => {
     return sleeps;
   }
 
-  it("defaults gpt-oss-120b to 20 RPM", async () => {
-    expect(await sleepsFor({})).toEqual([3000]);
+  // #750: the gpt-oss Free Plan rows are 10 RPM (6000 ms); the override
+  // is pinned with a value that differs from the default.
+  it("defaults gpt-oss-120b to 10 RPM (6s spacing)", async () => {
+    expect(await sleepsFor({})).toEqual([6000]);
   });
 
   it("PAPERPILOT_GROQ_RPM overrides the RPM", async () => {
-    expect(await sleepsFor({ PAPERPILOT_GROQ_RPM: "10" })).toEqual([6000]);
+    expect(await sleepsFor({ PAPERPILOT_GROQ_RPM: "30" })).toEqual([2000]);
   });
 
   it("ignores a non-numeric / non-positive PAPERPILOT_GROQ_RPM", async () => {
-    expect(await sleepsFor({ PAPERPILOT_GROQ_RPM: "abc" })).toEqual([3000]);
-    expect(await sleepsFor({ PAPERPILOT_GROQ_RPM: "0" })).toEqual([3000]);
+    expect(await sleepsFor({ PAPERPILOT_GROQ_RPM: "abc" })).toEqual([6000]);
+    expect(await sleepsFor({ PAPERPILOT_GROQ_RPM: "0" })).toEqual([6000]);
   });
 });
 

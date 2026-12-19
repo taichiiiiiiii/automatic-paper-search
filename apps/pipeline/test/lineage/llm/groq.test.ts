@@ -649,7 +649,7 @@ describe("GroqProvider — rate-limit resilience (real requestWithRetry, fake cl
     await p.chat("s", "u");
     expect(p.usageSummary()).toBe(
       "groq summary: model=openai/gpt-oss-120b, calls=2 (ok=2, failed=0), 429s=1 (final=0), " +
-        "throttle_wait=2.3s, pacing_wait=0.8s, tokens=2000, latched=no; " +
+        "throttle_wait=2.3s, pacing_wait=3.8s, tokens=2000, latched=no; " +
         "tokens/calls by kind: chat=2000/2; daily_short_waits=0, truncated=0, run_budget=off",
     );
   });
@@ -664,12 +664,30 @@ describe("GroqProvider — rate-limit resilience (real requestWithRetry, fake cl
 });
 
 describe("GroqProvider — free-tier pacing", () => {
-  it("defaults gpt-oss-120b to 20 RPM (3s spacing)", async () => {
+  // #750: the Free Plan rows for both gpt-oss models are 10 RPM
+  // (https://console.groq.com/docs/rate-limits, checked 2026-12-19).
+  it("defaults gpt-oss-120b to 10 RPM (6s spacing)", async () => {
     const fetchImpl = scripted([OK(), OK()]);
     const { p, clock } = mkProvider(fetchImpl);
     await p.chat("s", "u");
     await p.chat("s", "u");
-    expect(clock.sleeps).toEqual([3000]);
+    expect(clock.sleeps).toEqual([6000]);
+  });
+
+  it("defaults gpt-oss-20b to 10 RPM as well (own quota, same row)", async () => {
+    const fetchImpl = scripted([OK(), OK()]);
+    const { p, clock } = mkProvider(fetchImpl, { model: "openai/gpt-oss-20b" });
+    await p.chat("s", "u");
+    await p.chat("s", "u");
+    expect(clock.sleeps).toEqual([6000]);
+  });
+
+  it("a model without a MODEL_PACING row keeps the 25 RPM fallback", async () => {
+    const fetchImpl = scripted([OK(), OK()]);
+    const { p, clock } = mkProvider(fetchImpl, { model: "llama-3.1-8b-instant" });
+    await p.chat("s", "u");
+    await p.chat("s", "u");
+    expect(clock.sleeps).toEqual([2400]);
   });
 
   it("token-aware pacing waits for the 60s window when the TPM budget would be exceeded", async () => {

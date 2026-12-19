@@ -60,19 +60,31 @@ const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 // llama-3.3-70b-versatile was shut down on 2026-08-16 (Groq deprecations);
 // openai/gpt-oss-120b is the recommended replacement.
 const DEFAULT_MODEL = "openai/gpt-oss-120b";
-// Conservative default below the 30 RPM free tier so a burst of
-// classifyRelation calls doesn't silently 429 the back half of the burst.
+// Fallback for a model WITHOUT a `MODEL_PACING` row (unknown / custom ids).
+// Kept at the old "below the 30 RPM free tier" default; the two gpt-oss
+// models, whose Free Plan row dropped to 10 RPM (#750), carry their own
+// row below. `PAPERPILOT_GROQ_RPM` overrides either.
 const DEFAULT_RATE_LIMIT_RPM = 25;
 /**
- * Per-model free-tier pacing. gpt-oss-120b's free tier is 30 RPM / 8K TPM
- * (plus 1K RPD / 200K TPD); TPM is the binding limit for classify prompts
- * (~1-2K tokens each incl. reasoning), so pace on an estimated token
- * window as well as on RPM, both with headroom.
+ * Per-model free-tier pacing. Groq's Free Plan lists `openai/gpt-oss-120b`
+ * and `openai/gpt-oss-20b` at 10 RPM / 100 RPD / 8K TPM / 200K TPD each
+ * (quotas are per model; https://console.groq.com/docs/rate-limits,
+ * checked 2026-12-19 — the same rows read 30 RPM / 1K RPD on 2026-10-10,
+ * so re-check the page before trusting these numbers, #750).
+ *
+ * RPM is the Free Plan's limit itself (no headroom): a call starts at
+ * least 60/RPM after the previous call's start, so a serial run makes at
+ * most 10 request starts per 60 s. `PAPERPILOT_GROQ_RPM` (e.g. 9) leaves a
+ * margin if a real window boundary still 429s.
+ *
+ * TPM is unchanged at 25% headroom under 8K. A classify prompt costs up to
+ * ~1.5K tokens incl. reasoning, so TPM binds first for those (~4 calls per
+ * window under the 6000 budget) and RPM is the ceiling for short prompts.
  */
 const MODEL_PACING: Readonly<Record<string, { rpm: number; tpm: number }>> = {
-  "openai/gpt-oss-120b": { rpm: 20, tpm: 6000 },
-  // Same free-tier row as the 120b (30 RPM / 8K TPM / 200K TPD), own quota.
-  "openai/gpt-oss-20b": { rpm: 20, tpm: 6000 },
+  "openai/gpt-oss-120b": { rpm: 10, tpm: 6000 },
+  // Same Free Plan row as the 120b (10 RPM / 8K TPM / 200K TPD), own quota.
+  "openai/gpt-oss-20b": { rpm: 10, tpm: 6000 },
 };
 const TOKEN_WINDOW_MS = 60_000;
 /** Completion allowance added to the prompt estimate (gpt-oss spends reasoning tokens). */

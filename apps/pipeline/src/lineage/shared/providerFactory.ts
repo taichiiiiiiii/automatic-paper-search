@@ -24,7 +24,10 @@ import { GEMINI_DEFAULT_MODEL, GeminiProvider } from "../llm/gemini.js";
 import { GroqProvider } from "../llm/groq.js";
 
 const LLM_RATE_DELAY: Readonly<Record<"groq" | "gemini", number>> = {
-  groq: 2.2, // ~27 RPM (Groq free tier: 30 RPM)
+  // Builder-level sleep on TOP of the provider's own pacing (`groq.ts`
+  // MODEL_PACING: 10 RPM for the gpt-oss models since #750, which binds
+  // first); the value is the Python port's and is left as it was.
+  groq: 2.2, // ~27 RPM on its own
   gemini: 7.0, // ~8 RPM (Gemini 2.5-flash free tier: 10 RPM)
 };
 /** Gemini's own pacing default (the rateDelay above is not applied by every builder). */
@@ -38,9 +41,10 @@ const GEMINI_DEFAULT_RPM = 8;
 export const DEFAULT_GROQ_RUN_TOKEN_BUDGET = 60_000;
 /**
  * R2-20: model for the citation-context prompt (theme builder). Groq's
- * free tier lists openai/gpt-oss-20b with its own 30 RPM / 1K RPD / 8K TPM
+ * Free Plan lists openai/gpt-oss-20b with its own 10 RPM / 100 RPD / 8K TPM
  * / 200K TPD row, separate from gpt-oss-120b's (limits are per model;
- * https://console.groq.com/docs/rate-limits, checked 2026-10-10). The
+ * https://console.groq.com/docs/rate-limits, checked 2026-12-19 — 30 RPM /
+ * 1K RPD when this routing was added on 2026-10-10, #750). The
  * context prompt is a short attribution + 4-way label question, so the
  * 20b model answers it first and the main model (120b) is the fallback.
  * `PAPERPILOT_GROQ_CONTEXT_MODEL` overrides; `off`, empty, or the main
