@@ -119,6 +119,8 @@ export interface Reservation {
   /** background slot granted under the quick-active S2 share. */
   shared: boolean;
   committedAt?: number;
+  /** First egress `consume` (#758): the one request this slot let out. */
+  consumedAt?: number;
 }
 
 export interface Tombstone {
@@ -182,6 +184,17 @@ export function parseReservationRef(
   const match = RESERVATION_ID.exec(value.reservationId);
   if (!match) return null;
   return { reservationId: value.reservationId, resource: match[1] as PacerResource };
+}
+
+/** `{reservationId, consume?}` of commit (#758): `consume: true` is the
+ * egress intercept's single-use claim; any other value (or none) is the
+ * stage 1 idempotent commit, so existing clients are unchanged. */
+export function parseCommitRequest(
+  value: unknown,
+): { reservationId: string; resource: PacerResource; consume: boolean } | null {
+  const ref = parseReservationRef(value);
+  if (!ref) return null;
+  return { ...ref, consume: (value as Record<string, unknown>).consume === true };
 }
 
 /** Drops expired reservations (folding them into the anchor: unused =
@@ -319,15 +332,37 @@ export function cancel(
 /** The background claim (see the header): at/after notBefore, 200 = the
  * slot is the caller's and it may send now; 409 preempted / too_early or
  * 404 = do not send, reserve again. Later slots are counted from the claim
- * time (never from an earlier time). quick callers skip it. */
-export function commit(state: PacerResourceState, id: string, now: number): PacerResult {
+ * time (never from an earlier time). quick callers skip it.
+ *
+ * Single use (#758 PR4 must-fix): the 200 body carries `firstClaim`.
+ *  - plain commit (`consume` unset; the stage 1 pipeline client): stays
+ *    idempotent — a repeat answers 200 with `firstClaim: false`, so a
+ *    client that already claimed is never told to reserve again. Clients
+ *    that do not read the field see the old `{ ok: true }` contract.
+ *  - `consume: true` (the egress intercept, one per forwarded request):
+ *    `firstClaim` is true only for the first consume of the reservation,
+ *    whether or not the client committed it itself before. The egress
+ *    forwards only on `firstClaim === true`, so one reservation lets
+ *    exactly one request out. A consume also claims the slot (anchor). */
+export function commit(
+  state: PacerResourceState,
+  id: string,
+  now: number,
+  options: { consume?: boolean } = {},
+): PacerResult {
   prune(state, now);
   const r = state.reservations.find((x) => x.id === id);
   if (!r) return invalid(state, id);
   if (now < r.notBefore) return { status: 409, body: { ok: false, error: "too_early" } };
-  if (r.committedAt === undefined) {
+  const firstCommit = r.committedAt === undefined;
+  if (firstCommit) {
     r.committedAt = now;
     state.anchor = Math.max(state.anchor, now);
   }
-  return { status: 200, body: { ok: true } };
+  if (options.consume === true) {
+    const firstConsume = r.consumedAt === undefined;
+    if (firstConsume) r.consumedAt = now;
+    return { status: 200, body: { ok: true, firstClaim: firstConsume } };
+  }
+  return { status: 200, body: { ok: true, firstClaim: firstCommit } };
 }

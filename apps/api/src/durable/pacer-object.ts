@@ -22,7 +22,7 @@ import {
   type PacerResource,
   type PacerResourceState,
   type PacerResult,
-  parseReservationRef,
+  parseCommitRequest,
   parseReserveRequest,
   parseS2BackgroundShare,
   reserve,
@@ -98,12 +98,14 @@ export class Pacer {
         reserve(s, req, now, () => crypto.randomUUID(), this.config),
       );
     }
-    const ref = parseReservationRef(body);
+    const ref = parseCommitRequest(body);
     if (!ref) return Response.json({ ok: false, error: "invalid_body" }, { status: 400 });
     if (op === "cancel") {
       return this.run(ref.resource, (s, now) => cancel(s, ref.reservationId, now, this.config));
     }
-    return this.run(ref.resource, (s, now) => commit(s, ref.reservationId, now));
+    return this.run(ref.resource, (s, now) =>
+      commit(s, ref.reservationId, now, { consume: ref.consume }),
+    );
   }
 }
 

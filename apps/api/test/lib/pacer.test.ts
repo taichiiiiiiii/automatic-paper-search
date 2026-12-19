@@ -199,6 +199,45 @@ describe("commit", () => {
     expect(commit(s, rid(a), T0 + 900).status).toBe(200);
     expect(nb(ask(s, "s2", "quick", T0 + 901))).toBe(T0 + 10 + S2);
   });
+
+  it("#758: 200 tells a first claim from a repeat (plain commit stays idempotent)", () => {
+    const s = emptyResourceState();
+    const a = ask(s, "s2", "quick", T0);
+    expect(commit(s, rid(a), T0 + 10)).toEqual({
+      status: 200,
+      body: { ok: true, firstClaim: true },
+    });
+    expect(commit(s, rid(a), T0 + 20)).toEqual({
+      status: 200,
+      body: { ok: true, firstClaim: false },
+    });
+  });
+
+  it("#758: consume is single use and independent of the client's own commit", () => {
+    const s = emptyResourceState();
+    const a = ask(s, "s2", "quick", T0);
+    const b = ask(s, "s2", "quick", T0 + 1);
+    // client committed first; the egress consume is still the first use
+    expect(commit(s, rid(a), T0 + 10).body.firstClaim).toBe(true);
+    expect(commit(s, rid(a), T0 + 11, { consume: true }).body).toEqual({
+      ok: true,
+      firstClaim: true,
+    });
+    for (const at of [T0 + 12, T0 + 500]) {
+      expect(commit(s, rid(a), at, { consume: true })).toEqual({
+        status: 200,
+        body: { ok: true, firstClaim: false },
+      });
+    }
+    // a plain commit after the consume is still a 200 (client path unchanged)
+    expect(commit(s, rid(a), T0 + 600).status).toBe(200);
+    // consume without a prior commit also claims (anchor moves to it)
+    expect(commit(s, rid(b), nb(b) + 30, { consume: true }).body.firstClaim).toBe(true);
+    expect(nb(ask(s, "s2", "quick", nb(b) + 31))).toBe(nb(b) + 30 + S2);
+    // consume follows the same refusals as commit
+    const c = ask(s, "s2", "quick", nb(b) + 40);
+    expect(commit(s, rid(c), nb(c) - 1, { consume: true }).body.error).toBe("too_early");
+  });
 });
 
 describe("commit widens the next reserve (#742 review)", () => {
