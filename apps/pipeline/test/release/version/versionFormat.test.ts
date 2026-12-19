@@ -1,0 +1,465 @@
+/**
+ * design 57 §3.3 / §4.3 condition 4 / §5.2 / §11 I8 (#785): the version
+ * format library — manifest validation, the repair's manifest check, the
+ * rebuild from T + candidate, and `removed`. Property tests use a seeded
+ * generator (no new dependency).
+ */
+import { describe, expect, it } from "vitest";
+import { DATA_ONLY_EXACT_PATHS, isDataOnlyPath } from "../../../src/release/dataOnly.js";
+import { resolveAsOf } from "../../../src/release/version/asOf.js";
+import {
+  checkRepairManifest,
+  describeFiles,
+  fileEntry,
+  gitBlobSha,
+  type ManifestStore,
+  makeVersionId,
+  manifestKey,
+  objectKey,
+  parseManifest,
+  parseManifestKey,
+  type ReleaseManifest,
+  serializeManifest,
+  type VersionRow,
+  validateManifest,
+} from "../../../src/release/version/manifest.js";
+import {
+  candidateFailures,
+  changedServedPaths,
+  type FileMap,
+  needsCommit,
+  rebuildServedTree,
+  versionFiles,
+} from "../../../src/release/version/rebuild.js";
+import {
+  AGGREGATE_PATHS,
+  isServedPath,
+  themeSlugOf,
+  urlPathFor,
+} from "../../../src/release/version/servedPaths.js";
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const enc = (s: string) => new TextEncoder().encode(s);
+const T = "data/published/themes";
+const SHA_A = "a".repeat(40);
+const SHA_B = "b".repeat(40);
+
+/** Deterministic fake aggregate refresh: the bytes depend only on the overlay. */
+function fakeAggregates(overlay: FileMap): Record<string, Uint8Array> {
+  const listing = [...overlay.keys()]
+    .sort()
+    .map((p) => `${p}:${overlay.get(p)!.byteLength}`)
+    .join("\n");
+  return Object.fromEntries(AGGREGATE_PATHS.map((p) => [p, enc(`${p}\n${listing}\n`)]));
+}
+
+function manifestFor(
+  files: FileMap,
+  overrides: Partial<ReleaseManifest> = {},
+  parent: ReleaseManifest | null = null,
+): ReleaseManifest {
+  const { files: described, removed } = versionFiles(files, parent?.files ?? null);
+  const r = resolveAsOf({
+    kind: "publish",
+    eventTime: "2026-12-21T01:02:03Z",
+    tipAsOf: "2026-12-21T00:00:00Z",
+    now: new Date("2026-12-21T01:05:00Z"),
+  });
+  return {
+    schema: "paperpilot-release-v1",
+    channel: "shadow",
+    version_id: makeVersionId(new Date("2026-12-21T01:02:03Z"), "3f9a1c"),
+    parent_version_id: parent?.version_id ?? null,
+    kind: "publish",
+    queue_item_id: "q-1",
+    request_id: "req-1",
+    base_tip: SHA_A,
+    data_commit: SHA_B,
+    publisher_commit: SHA_B,
+    build_epoch: 42,
+    image: { code_sha: "c".repeat(40), digest: `sha256:${"d".repeat(64)}` },
+    inputs: { "data/config/lineage-quality-policy-v1.json": "e".repeat(40) },
+    as_of: r.asOf,
+    as_of_inputs: r.inputs,
+    files: described,
+    removed,
+    gates: [{ id: "PUB-CF-1/schema", result: "passed", ms: 812 }],
+    held_themes: [],
+    ...overrides,
+  };
+}
+
+function tipWith(
+  themes: Record<string, string[]>,
+  extra: Record<string, string> = {},
+): Map<string, Uint8Array> {
+  const m = new Map<string, Uint8Array>();
+  for (const [slug, names] of Object.entries(themes)) {
+    for (const n of names) m.set(`${T}/${slug}/${n}`, enc(`${slug}/${n} v1`));
+  }
+  for (const p of AGGREGATE_PATHS) m.set(p, enc("old aggregate"));
+  for (const [p, v] of Object.entries(extra)) m.set(p, enc(v));
+  return m;
+}
+
+describe("served-path set P (design 57 §3.1)", () => {
+  it("is exactly isDataOnlyPath, with the three aggregates and theme json/feed.xml", () => {
+    const samples = [
+      ...DATA_ONLY_EXACT_PATHS,
+      `${T}/foo/lineage.json`,
+      `${T}/foo/feed.xml`,
+      `${T}/foo/feed.rss`,
+      `${T}/-foo/lineage.json`,
+      `${T}/foo/sub/lineage.json`,
+      "data/published/neurips/lineage.json",
+      "data/published/conferences.json",
+      "data/state/seen_ids.json",
+      "data/config/lineage-quality-policy-v1.json",
+      `${T}/${"a".repeat(65)}/lineage.json`,
+    ];
+    for (const p of samples) expect(isServedPath(p)).toBe(isDataOnlyPath(p));
+    expect(AGGREGATE_PATHS).toEqual(DATA_ONLY_EXACT_PATHS);
+    expect(urlPathFor(`${T}/foo/lineage.json`)).toBe("/themes/foo/lineage.json");
+    expect(urlPathFor("data/published/lineage-quality-v1.json")).toBe("/lineage-quality-v1.json");
+    expect(() => urlPathFor("data/published/conferences.json")).toThrow();
+    expect(themeSlugOf(`${T}/foo/feed.xml`)).toBe("foo");
+    expect(themeSlugOf("data/published/themes/_quality.json")).toBeNull();
+  });
+});
+
+describe("manifest paperpilot-release-v1 (design 57 §3.3)", () => {
+  const files = rebuildServedTree({
+    tip: tipWith({ foo: ["lineage.json", "feed.xml"] }),
+    refreshAggregates: fakeAggregates,
+  }).files;
+
+  it("a well-formed manifest validates and round-trips through its canonical bytes", () => {
+    const m = manifestFor(files);
+    const v = validateManifest(m);
+    expect(v).toEqual({ ok: true, manifest: m });
+    const bytes = serializeManifest(m);
+    expect(serializeManifest(JSON.parse(bytes) as ReleaseManifest)).toBe(bytes);
+    // key order of files/inputs does not change the bytes
+    const shuffled = { ...m, files: Object.fromEntries(Object.entries(m.files).reverse()) };
+    expect(serializeManifest(shuffled)).toBe(bytes);
+    expect(parseManifest(bytes).ok).toBe(true);
+  });
+
+  it("keys and ids follow §3.2", () => {
+    const at = new Date("2026-12-21T01:02:03.456Z");
+    const id = makeVersionId(at, "3f9a1c");
+    expect(id).toBe("v-20261221T010203Z-3f9a1c");
+    const key = manifestKey("shadow", at, id);
+    expect(key).toBe("releases/shadow/20261221T010203Z-v-20261221T010203Z-3f9a1c.json");
+    expect(parseManifestKey(key)).toEqual({
+      channel: "shadow",
+      stamp: "20261221T010203Z",
+      versionId: id,
+    });
+    expect(parseManifestKey("releases/dev/x.json")).toBeNull();
+    expect(objectKey("f".repeat(64))).toBe(`objects/sha256/${"f".repeat(64)}`);
+    expect(() => makeVersionId(at, "XYZ")).toThrow();
+    // git blob id matches `git hash-object` for a known value
+    expect(gitBlobSha(enc("hello\n"))).toBe("ce013625030ba8dba906f756967f9e9ca394464a");
+  });
+
+  const broken: Array<[string, (m: ReleaseManifest) => unknown]> = [
+    ["wrong schema", (m) => ({ ...m, schema: "paperpilot-release-v2" })],
+    ["unknown channel", (m) => ({ ...m, channel: "dev" })],
+    ["bad version id", (m) => ({ ...m, version_id: "v-1" })],
+    ["unknown key", (m) => ({ ...m, extra: 1 })],
+    [
+      "missing key",
+      (m) => {
+        const { gates: _g, ...rest } = m;
+        return rest;
+      },
+    ],
+    ["publish without request id", (m) => ({ ...m, request_id: null })],
+    ["data_commit ≠ publisher_commit", (m) => ({ ...m, data_commit: SHA_A })],
+    ["no commit but data_commit ≠ base_tip", (m) => ({ ...m, publisher_commit: null })],
+    ["negative epoch", (m) => ({ ...m, build_epoch: -1 })],
+    ["bad digest", (m) => ({ ...m, image: { ...m.image, digest: "sha256:xyz" } })],
+    ["input outside data/config", (m) => ({ ...m, inputs: { "apps/x.ts": "e".repeat(40) } })],
+    ["as_of not the max", (m) => ({ ...m, as_of: "2026-12-21T00:00:00Z" })],
+    ["as_of with milliseconds", (m) => ({ ...m, as_of: "2026-12-21T01:02:03.000Z" })],
+    [
+      "file outside P",
+      (m) => ({
+        ...m,
+        files: { ...m.files, "data/published/conferences.json": m.files[AGGREGATE_PATHS[0]!] },
+      }),
+    ],
+    [
+      "aggregate missing",
+      (m) => {
+        const f = { ...m.files };
+        delete f[AGGREGATE_PATHS[1]!];
+        return { ...m, files: f };
+      },
+    ],
+    [
+      "wrong content type",
+      (m) => ({
+        ...m,
+        files: {
+          ...m.files,
+          [`${T}/foo/feed.xml`]: {
+            ...m.files[`${T}/foo/feed.xml`]!,
+            content_type: "application/json",
+          },
+        },
+      }),
+    ],
+    [
+      "oversized file",
+      (m) => ({
+        ...m,
+        files: {
+          ...m.files,
+          [`${T}/foo/lineage.json`]: {
+            ...m.files[`${T}/foo/lineage.json`]!,
+            size: 21 * 1024 * 1024,
+          },
+        },
+      }),
+    ],
+    ["removed also served", (m) => ({ ...m, removed: [`${T}/foo/lineage.json`] })],
+    ["removed unsorted", (m) => ({ ...m, removed: [`${T}/z/a.json`, `${T}/a/a.json`] })],
+    ["removed outside P", (m) => ({ ...m, removed: ["data/state/seen_ids.json"] })],
+    ["bad gate", (m) => ({ ...m, gates: [{ id: "G1", result: "maybe", ms: 1 }] })],
+    ["bad held theme", (m) => ({ ...m, held_themes: ["Foo"] })],
+    ["ingest event_time ≠ tip", (m) => ({ ...m, kind: "ingest" })],
+  ];
+  for (const [name, mutate] of broken) {
+    it(`rejects: ${name}`, () => {
+      const v = validateManifest(mutate(manifestFor(files)));
+      expect(v.ok).toBe(false);
+    });
+  }
+});
+
+describe("repair condition 4 (design 57 §4.3, N1)", () => {
+  const files = rebuildServedTree({
+    tip: tipWith({ foo: ["lineage.json"] }),
+    refreshAggregates: fakeAggregates,
+  }).files;
+  const m = manifestFor(files);
+  const key = manifestKey("shadow", new Date("2026-12-21T01:02:03Z"), m.version_id);
+  const row: VersionRow = {
+    version_id: m.version_id,
+    channel: "shadow",
+    data_commit: m.data_commit,
+    build_epoch: m.build_epoch,
+    manifest_key: key,
+  };
+  function store(
+    objects: Map<string, Uint8Array>,
+    missing: Set<string> = new Set(),
+  ): ManifestStore {
+    return {
+      get: async (k) => objects.get(k) ?? null,
+      hasObject: async (sha) => !missing.has(sha),
+    };
+  }
+  const good = new Map([[key, enc(serializeManifest(m))]]);
+
+  it("passes when the manifest is in R2, valid, agrees with the row, and every object exists", async () => {
+    const r = await checkRepairManifest(row, store(good));
+    expect(r).toMatchObject({ ok: true, reasons: [] });
+  });
+  it("fails without a manifest_key or with the manifest missing from R2 (would 404 every path)", async () => {
+    expect((await checkRepairManifest({ ...row, manifest_key: null }, store(good))).ok).toBe(false);
+    const r = await checkRepairManifest(row, store(new Map()));
+    expect(r.ok).toBe(false);
+    expect(r.reasons.join()).toMatch(/missing from R2/);
+  });
+  it("fails on corrupt bytes or an invalid manifest", async () => {
+    expect((await checkRepairManifest(row, store(new Map([[key, enc("{")]])))).ok).toBe(false);
+    const bad = new Map([[key, enc(serializeManifest({ ...m, as_of: "2020-01-01T00:00:00Z" }))]]);
+    expect((await checkRepairManifest(row, store(bad))).reasons.join()).toMatch(/invalid/);
+  });
+  it("fails when the manifest disagrees with the DO row", async () => {
+    for (const patch of [
+      { data_commit: SHA_A },
+      { build_epoch: 43 },
+      { channel: "prod" as const },
+      { version_id: makeVersionId(new Date("2026-12-21T01:02:03Z"), "000000") },
+    ]) {
+      expect((await checkRepairManifest({ ...row, ...patch }, store(good))).ok).toBe(false);
+    }
+  });
+  it("fails when any object named in files is missing; read errors fail closed", async () => {
+    const someSha = Object.values(m.files)[0]!.sha256;
+    const r = await checkRepairManifest(row, store(good, new Set([someSha])));
+    expect(r.ok).toBe(false);
+    expect(r.reasons.join()).toContain(someSha);
+    const throwing: ManifestStore = {
+      get: async () => {
+        throw new Error("R2 down");
+      },
+      hasObject: async () => true,
+    };
+    expect((await checkRepairManifest(row, throwing)).ok).toBe(false);
+  });
+});
+
+describe("rebuild from T (design 57 §5.2) and deletions/removed (I8)", () => {
+  it("overlays the candidate's theme directory and always rebuilds the aggregates", () => {
+    const tip = tipWith(
+      { foo: ["lineage.json"], bar: ["lineage.json", "feed.xml"] },
+      {
+        "data/published/neurips/lineage.json": "conf",
+        "data/published/conferences.json": "[]",
+      },
+    );
+    const candidate = new Map([
+      [`${T}/baz/lineage.json`, enc("baz v1")],
+      [`${T}/baz/feed.xml`, enc("<rss/>")],
+    ]);
+    const r = rebuildServedTree({ tip, candidate, refreshAggregates: fakeAggregates });
+    expect(r.failures).toEqual([]);
+    expect(r.candidateSlugs).toEqual(["baz"]);
+    expect([...r.files.keys()].every(isServedPath)).toBe(true);
+    expect(r.files.has("data/published/neurips/lineage.json")).toBe(false);
+    for (const p of AGGREGATE_PATHS)
+      expect(new TextDecoder().decode(r.files.get(p))).not.toBe("old aggregate");
+    expect(r.files.get(`${T}/foo/lineage.json`)).toEqual(tip.get(`${T}/foo/lineage.json`));
+  });
+
+  it("a candidate that deletes or renames a file fails G2 for that slug (§6.2)", () => {
+    const tip = tipWith({ foo: ["lineage.json", "feed.xml"] });
+    const r = rebuildServedTree({
+      tip,
+      candidate: new Map([[`${T}/foo/lineage.json`, enc("foo v2")]]),
+      refreshAggregates: fakeAggregates,
+    });
+    expect(r.files.size).toBe(0);
+    expect(r.failures).toEqual([
+      { slug: "foo", gate: "G2", detail: `candidate deletes ${T}/foo/feed.xml` },
+    ]);
+  });
+
+  it("a candidate outside P or carrying an aggregate fails G1", () => {
+    const tip = tipWith({});
+    expect(candidateFailures(tip, new Map([[`${T}/foo/notes.txt`, enc("x")]]))).toEqual([
+      { slug: "foo", gate: "G1", detail: `candidate path outside P: ${T}/foo/notes.txt` },
+    ]);
+    expect(candidateFailures(tip, new Map([[AGGREGATE_PATHS[0]!, enc("x")]]))[0]).toMatchObject({
+      slug: null,
+      gate: "G1",
+    });
+    expect(
+      candidateFailures(tip, new Map([["data/state/seen_ids.json", enc("x")]]))[0],
+    ).toMatchObject({
+      slug: null,
+      gate: "G1",
+    });
+  });
+
+  it("an ingest of an unchanged T needs no commit (§5.1 step 7, I2(1))", () => {
+    const tip0 = tipWith({ foo: ["lineage.json"] });
+    const first = rebuildServedTree({ tip: tip0, refreshAggregates: fakeAggregates });
+    expect(needsCommit(tip0, first.files)).toBe(true); // aggregates were stale
+    // T' = the commit of `first`: rebuilding it again changes nothing
+    const second = rebuildServedTree({ tip: first.files, refreshAggregates: fakeAggregates });
+    expect(needsCommit(first.files, second.files)).toBe(false);
+    expect(changedServedPaths(first.files, second.files)).toEqual([]);
+  });
+
+  it("property (I8): files ∩ removed = ∅, files ∪ removed ⊇ parent, only P, conference changes never matter", () => {
+    const rnd = mulberry32(8);
+    const slugs = ["alpha", "beta", "gamma", "delta", "eps"];
+    const names = ["lineage.json", "feed.xml", "new-papers.json", "code-links.json"];
+    let parent: ReleaseManifest | null = null;
+    let parentFiles: Map<string, Uint8Array> | null = null;
+    for (let step = 0; step < 300; step += 1) {
+      // a random T: some themes, some files, plus non-P noise
+      const themes: Record<string, string[]> = {};
+      for (const s of slugs) {
+        if (rnd() < 0.7) themes[s] = names.filter(() => rnd() < 0.6).concat(["lineage.json"]);
+      }
+      const noise = {
+        "data/published/iclr/lineage.json": String(rnd()),
+        "data/state/x.json": String(rnd()),
+      };
+      const tip = tipWith(themes, noise);
+      // a random candidate: one theme, a superset of T's files for it (no deletion)
+      const slug = slugs[Math.floor(rnd() * slugs.length)]!;
+      const candidate = new Map<string, Uint8Array>();
+      for (const [p, b] of tip)
+        if (p.startsWith(`${T}/${slug}/`)) candidate.set(p, rnd() < 0.5 ? enc(`${p} v2`) : b);
+      if (rnd() < 0.5) candidate.set(`${T}/${slug}/lineage.json`, enc(`${slug} new`));
+      const r = rebuildServedTree({ tip, candidate, refreshAggregates: fakeAggregates });
+      expect(r.failures).toEqual([]);
+      const m = manifestFor(
+        r.files,
+        {
+          version_id: makeVersionId(
+            new Date(Date.UTC(2026, 11, 21, 0, 0, step % 60)),
+            (step + 4096).toString(16).padStart(6, "0").slice(-6),
+          ),
+        },
+        parent,
+      );
+      const v = validateManifest(m);
+      if (!v.ok) throw new Error(v.errors.join("; "));
+      const served = new Set(Object.keys(m.files));
+      for (const p of m.removed) expect(served.has(p)).toBe(false);
+      if (parent)
+        for (const p of Object.keys(parent.files))
+          expect(served.has(p) || m.removed.includes(p)).toBe(true);
+      for (const p of served) expect(isServedPath(p)).toBe(true);
+      // the removed set is exactly what the parent served and T no longer has
+      if (parentFiles) {
+        const expected = [...parentFiles.keys()].filter((p) => !r.files.has(p)).sort();
+        expect(m.removed).toEqual(expected);
+      }
+      // changing only non-P noise in T never changes the version's bytes
+      const tip2 = new Map(tip);
+      tip2.set("data/published/iclr/lineage.json", enc("changed"));
+      tip2.set("data/published/conferences.json", enc("[1]"));
+      const r2 = rebuildServedTree({ tip: tip2, candidate, refreshAggregates: fakeAggregates });
+      expect(describeFiles(r2.files)).toEqual(m.files);
+      parent = m;
+      parentFiles = r.files;
+    }
+  });
+
+  it("a human PR's deletion already in T is recorded in removed, never resurrected", () => {
+    const parentTip = tipWith({ foo: ["lineage.json", "feed.xml"], gone: ["lineage.json"] });
+    const p = rebuildServedTree({ tip: parentTip, refreshAggregates: fakeAggregates });
+    const parent = manifestFor(p.files);
+    const tip = tipWith({ foo: ["lineage.json"] }); // PR removed foo/feed.xml and theme `gone`
+    const r = rebuildServedTree({ tip, refreshAggregates: fakeAggregates });
+    expect(r.failures).toEqual([]);
+    const m = manifestFor(
+      r.files,
+      { version_id: makeVersionId(new Date("2026-12-22T00:00:00Z"), "000001") },
+      parent,
+    );
+    expect(m.removed).toEqual([`${T}/foo/feed.xml`, `${T}/gone/lineage.json`]);
+    expect(validateManifest(m).ok).toBe(true);
+  });
+
+  it("fileEntry pins sha256/size/git_blob/content_type", () => {
+    const e = fileEntry(`${T}/foo/feed.xml`, enc("hello\n"));
+    expect(e).toEqual({
+      sha256: "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+      size: 6,
+      git_blob: "ce013625030ba8dba906f756967f9e9ca394464a",
+      content_type: "application/xml",
+    });
+    expect(() => fileEntry("data/state/x.json", enc("x"))).toThrow();
+  });
+});
