@@ -27,6 +27,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import type { ThemePaper } from "./openalexWork.js";
 import type { TopicScope } from "./topicScope.js";
 
@@ -224,18 +225,120 @@ export interface TransformersEmbedderOptions {
   /** #758: `false` = never download model files (offline replay); the
    * model must already be under `modelCacheDir`. Unset = library default. */
   allowRemoteModels?: boolean;
-  /** Test seam / alternative install location. */
+  /** Test seam / alternative install location (main thread). */
   importModule?: () => Promise<unknown>;
   batchSize?: number;
+  /** #776: run the model in a worker thread (default: on, unless
+   * `importModule` is given). The batches and the options are the same, so
+   * the vectors are the same numbers; only the main thread's event loop is
+   * no longer stopped while a batch runs. */
+  worker?: boolean;
+  /** #776 test seam: what the worker imports instead of the package (a
+   * file URL or a bare specifier resolved from the worker file). */
+  workerImportSpecifier?: string;
+  /** #776: told once when the worker fails and the main thread takes over. */
+  logger?: { warn?: (msg: string) => void };
 }
 
 /** Package name in a variable so the type checker and bundlers do not
  * require the optional dependency to be installed. */
 const TRANSFORMERS_PACKAGE = "@huggingface/transformers";
 
+/** One batch through the model: `texts` in, the pooled vectors out. */
+type BatchRunner = (texts: string[]) => Promise<number[][]>;
+
+/** The worker script (plain JS, see its header). */
+const WORKER_URL = new URL("./topicEmbeddingWorker.mjs", import.meta.url);
+
+interface WorkerReply {
+  id: number;
+  vectors?: number[][];
+  error?: string;
+}
+
+/**
+ * #776: batches run in a worker thread. onnxruntime-node runs a session
+ * synchronously on the calling thread; on the main thread one embedding
+ * pass stopped the event loop for seconds, so the timers of reserved
+ * global Pacer slots (arXiv grace 1 s, S2 300 ms) fired too late and the
+ * slots were lost (run 50531986921: the first arXiv page took 37 s for a
+ * 16 s wait). The worker is unref'd while idle, so it never keeps the
+ * process alive. Any worker failure rejects the pending batch; the caller
+ * then runs it on the main thread instead.
+ */
+function workerBatchRunner(cfg: {
+  specifier: string;
+  modelCacheDir: string | null;
+  allowRemoteModels: boolean | undefined;
+}): { run: BatchRunner; close: () => void } {
+  const { repo, revision, dtype } = TOPIC_EMBEDDING_MODEL;
+  let worker: Worker | null = null;
+  let broken: Error | null = null;
+  let seq = 0;
+  const pending = new Map<
+    number,
+    { resolve: (v: number[][]) => void; reject: (e: Error) => void }
+  >();
+  const failAll = (err: Error): void => {
+    broken ??= err;
+    for (const p of pending.values()) p.reject(err);
+    pending.clear();
+    const w = worker;
+    worker = null;
+    if (w !== null) void w.terminate().catch(() => {});
+  };
+  const start = (): Worker => {
+    const w = new Worker(WORKER_URL, {
+      workerData: {
+        specifier: cfg.specifier,
+        repo,
+        revision,
+        dtype,
+        modelCacheDir: cfg.modelCacheDir,
+        allowRemoteModels: cfg.allowRemoteModels,
+      },
+    });
+    w.on("message", (msg: WorkerReply) => {
+      const p = pending.get(msg.id);
+      if (p === undefined) return;
+      pending.delete(msg.id);
+      if (pending.size === 0) w.unref();
+      if (Array.isArray(msg.vectors)) p.resolve(msg.vectors);
+      else p.reject(new Error(`embedding worker: ${msg.error ?? "no vectors"}`));
+    });
+    w.on("error", (e) => failAll(e instanceof Error ? e : new Error(String(e))));
+    w.on("exit", (code) => failAll(new Error(`embedding worker exited (code ${code})`)));
+    return w;
+  };
+  return {
+    run: (texts) => {
+      if (broken !== null) return Promise.reject(broken);
+      try {
+        worker ??= start();
+      } catch (e) {
+        failAll(e instanceof Error ? e : new Error(String(e)));
+        return Promise.reject(broken);
+      }
+      const w = worker;
+      const id = seq++;
+      return new Promise<number[][]>((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        w.ref();
+        w.postMessage({ id, texts });
+      });
+    },
+    close: () => {
+      if (worker !== null) failAll(new Error("embedding worker closed"));
+    },
+  };
+}
+
 /** `@huggingface/transformers` feature-extraction embedder (mean pooling,
  * normalised). The package and the model are loaded on the first
- * `embed` call, so a fully cached run never touches either. */
+ * `embed` call, so a fully cached run never touches either. #776: in a
+ * worker thread by default; when the worker fails, the batch (and every
+ * later one) runs on the main thread as before, so a failure costs time,
+ * never different numbers. */
 export function createTransformersEmbedder(
   options: TransformersEmbedderOptions = {},
 ): TopicEmbedder {
@@ -253,6 +356,34 @@ export function createTransformersEmbedder(
     if (options.allowRemoteModels === false) tf.env.allowRemoteModels = false;
     return tf.pipeline("feature-extraction", repo, { dtype, revision });
   };
+  const onMainThread: BatchRunner = async (texts) => {
+    extractor ??= load();
+    const fx = await extractor;
+    const r = await fx(texts, { pooling: "mean", normalize: true });
+    return r.tolist();
+  };
+  const useWorker = options.worker ?? options.importModule === undefined;
+  let viaWorker = useWorker
+    ? workerBatchRunner({
+        specifier: options.workerImportSpecifier ?? TRANSFORMERS_PACKAGE,
+        modelCacheDir: options.modelCacheDir ?? null,
+        allowRemoteModels: options.allowRemoteModels,
+      })
+    : null;
+  const runBatch: BatchRunner = async (texts) => {
+    if (viaWorker !== null) {
+      try {
+        return await viaWorker.run(texts);
+      } catch (exc) {
+        viaWorker.close();
+        viaWorker = null;
+        options.logger?.warn?.(
+          `topic gate: embedding worker failed, running the model on the main thread (${String(exc).slice(0, 200)})`,
+        );
+      }
+    }
+    return onMainThread(texts);
+  };
   const batch = options.batchSize ?? 16;
   return {
     model: repo,
@@ -260,12 +391,9 @@ export function createTransformersEmbedder(
     queryPrefix,
     async embed(texts) {
       if (texts.length === 0) return [];
-      extractor ??= load();
-      const fx = await extractor;
       const out: number[][] = [];
       for (let i = 0; i < texts.length; i += batch) {
-        const r = await fx(texts.slice(i, i + batch), { pooling: "mean", normalize: true });
-        out.push(...r.tolist());
+        out.push(...(await runBatch(texts.slice(i, i + batch))));
       }
       return out;
     },

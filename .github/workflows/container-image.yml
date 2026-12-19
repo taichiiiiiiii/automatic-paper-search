@@ -21,6 +21,7 @@ on:
       - "apps/pipeline/src/lineage/theme/cli.ts"
       - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
+      - "apps/pipeline/src/lineage/theme/topicEmbeddingWorker.mjs"
   workflow_dispatch:
 
 concurrency:
