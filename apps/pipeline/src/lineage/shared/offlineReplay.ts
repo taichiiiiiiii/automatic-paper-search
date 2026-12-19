@@ -20,6 +20,25 @@
  *       hidden it. The cache is a private temp copy of `<dir>/cache`, so the
  *       repository's own cache is never read or written.
  *
+ * Hardening (#758 follow-up of the PR1 review):
+ *  - after a replay's `finish()` every `fetch` stays refused (a late
+ *    prefetch can never reach the real network); `releaseNetwork()` hands
+ *    the real fetch back (tests, embedding callers);
+ *  - an embedding model that cannot be read during a replay is a failure
+ *    (exit 7), not a silent fall back to the term rule
+ *    ({@link failClosedEmbedder});
+ *  - the manifest records the run: normalised argv, the behaviour flags
+ *    (`PAPERPILOT_*` minus credentials, see {@link behaviourFlags}), the git
+ *    SHA and the capture's exit code. A replay whose argv or flags differ is
+ *    refused (exit 2) unless `PAPERPILOT_OFFLINE_ALLOW_MISMATCH=1`, which
+ *    only warns; a different git SHA always only warns (replaying a snapshot
+ *    on newer code is a legitimate check);
+ *  - credential query parameters are recognised by name pattern
+ *    ({@link isSecretParamName}), not a fixed list;
+ *  - a capture scans everything it wrote (index, decompressed bodies,
+ *    cache copy) for the credential VALUES of the run and, when one is
+ *    found, leaves the snapshot incomplete (a replay refuses it) and exits 7.
+ *
  * With neither variable set nothing here runs: `globalThis.fetch`, the deps
  * and the exit code are exactly as before (tests pin this).
  *
@@ -31,6 +50,7 @@
  * needs no credentials and a snapshot holds none.
  */
 
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -44,7 +64,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 export const OFFLINE_CAPTURE_ENV = "PAPERPILOT_OFFLINE_CAPTURE";
@@ -75,16 +95,74 @@ export const OFFLINE_PLACEHOLDER = "offline-replay-placeholder";
  * switched off in a replay. */
 const PACER_ENVS = ["PAPERPILOT_PACER_URL", "PAPERPILOT_PACER_TOKEN"] as const;
 
-/** Query parameters whose values are credentials or contact data. */
-const REDACTED_PARAMS = new Set([
-  "key",
-  "api_key",
-  "apikey",
-  "access_token",
-  "token",
-  "mailto",
-  "email",
-]);
+/** `PAPERPILOT_OFFLINE_ALLOW_MISMATCH=1`: replay even when argv or the
+ * behaviour flags differ from the capture's (warn instead of refuse). */
+export const OFFLINE_ALLOW_MISMATCH_ENV = "PAPERPILOT_OFFLINE_ALLOW_MISMATCH";
+
+/** Query parameter names whose values are credentials or contact data:
+ * `key`, `api_key`, `apiKey`, `access_token`, `client_secret`, `sig`,
+ * `password`, `mailto`, `email`, … (case-insensitive). */
+const SECRET_PARAM_RE =
+  /(^|[_.-])(key|apikey|token|secret|password|passwd|pwd|auth|authorization|signature|sig|credential|credentials|session|sessionid)$|^(mailto|e-?mail|apikey|accesskey|accesstoken)$/i;
+
+export function isSecretParamName(name: string): boolean {
+  return SECRET_PARAM_RE.test(name) || /(key|token|secret)$/i.test(name.replace(/[^A-Za-z]/g, ""));
+}
+
+/** Env names that never count as behaviour flags: credentials/contact (by
+ * name), the offline switches themselves, the global pacer (off in a
+ * replay), the image revision (recorded as `git_sha`) and the system-test
+ * fetch harness. */
+const FLAG_SECRET_NAME_RE = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|EMAIL|MAILTO|CREDENTIAL)/i;
+const FLAG_EXCLUDED_PREFIXES = ["PAPERPILOT_OFFLINE_", "PAPERPILOT_PACER_", "PAPERPILOT_FIXTURE_"];
+const FLAG_EXCLUDED = new Set(["PAPERPILOT_IMAGE_REVISION"]);
+/** Behaviour switches the lineage code reads without the prefix. */
+const EXTRA_BEHAVIOUR_ENVS = ["R2_9_CACHE"] as const;
+
+/** The behaviour flags of `env`: every `PAPERPILOT_*` variable (plus
+ * {@link EXTRA_BEHAVIOUR_ENVS}) that is set and not excluded above, e.g.
+ * `PAPERPILOT_LINEAGE_LLM`, `PAPERPILOT_*_PREFETCH`, `PAPERPILOT_S2_RELATIONS`,
+ * `PAPERPILOT_S2_READAHEAD`. Values are recorded (they are switches, never
+ * credentials: any name that looks like one is excluded). */
+export function behaviourFlags(
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of Object.keys(env).sort()) {
+    const extra = (EXTRA_BEHAVIOUR_ENVS as readonly string[]).includes(name);
+    if (!extra && !name.startsWith("PAPERPILOT_")) continue;
+    if (FLAG_EXCLUDED.has(name) || FLAG_SECRET_NAME_RE.test(name)) continue;
+    if (FLAG_EXCLUDED_PREFIXES.some((p) => name.startsWith(p))) continue;
+    if ((OFFLINE_CREDENTIAL_ENVS as readonly string[]).includes(name)) continue;
+    const value = (env[name] ?? "").trim();
+    if (value !== "") out[name] = value;
+  }
+  return out;
+}
+
+/** The code version: the image's `PAPERPILOT_IMAGE_REVISION`, else
+ * `GITHUB_SHA`, else `git rev-parse HEAD` in `repoRoot`; `null` if unknown. */
+export function resolveGitSha(
+  env: Readonly<Record<string, string | undefined>>,
+  repoRoot?: string,
+): string | null {
+  for (const name of ["PAPERPILOT_IMAGE_REVISION", "GITHUB_SHA"]) {
+    const v = (env[name] ?? "").trim();
+    if (/^[0-9a-f]{7,40}$/i.test(v)) return v.toLowerCase();
+  }
+  if (repoRoot === undefined) return null;
+  try {
+    const out = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: repoRoot,
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5_000,
+    }).trim();
+    return /^[0-9a-f]{40}$/.test(out) ? out : null;
+  } catch {
+    return null;
+  }
+}
 /** Response headers the pipeline reads (Retry-After, OpenAlex/Groq budget
  * headers, redirects, content type); the rest are dropped on both sides. */
 const KEPT_HEADERS = new Set(["content-type", "retry-after", "location"]);
@@ -106,6 +184,17 @@ export interface OfflineSnapshotManifest {
   /** Set when the capture finished; a replay refuses a snapshot without it. */
   complete: boolean;
   requests?: number;
+  /** The build's exit code as `finish()` saw it (capture). */
+  exit_code?: number;
+  /** What was run (absent in snapshots older than the hardening). */
+  run?: OfflineRunRecord;
+}
+
+export interface OfflineRunRecord {
+  /** argv as normalised by the caller (paths dropped), or the raw argv. */
+  argv: unknown;
+  flags: Record<string, string>;
+  git_sha: string | null;
 }
 
 interface RecordedEntry {
@@ -125,9 +214,11 @@ export class OfflineReplayMissError extends Error {
     readonly url: string,
     readonly key: string,
     snapshotDir: string,
+    message?: string,
   ) {
     super(
-      `offline replay: no recorded response for ${method} ${url} (key ${key.slice(0, 16)}) in ${snapshotDir}`,
+      message ??
+        `offline replay: no recorded response for ${method} ${url} (key ${key.slice(0, 16)}) in ${snapshotDir}`,
     );
     this.name = "OfflineReplayMissError";
   }
@@ -143,7 +234,7 @@ export function redactUrl(raw: string): string {
   }
   let changed = false;
   for (const name of [...u.searchParams.keys()]) {
-    if (REDACTED_PARAMS.has(name.toLowerCase())) {
+    if (isSecretParamName(name)) {
       u.searchParams.set(name, "REDACTED");
       changed = true;
     }
@@ -239,6 +330,9 @@ export interface OfflineDepsOverrides {
   wallClockNow: () => Date;
   /** Replay only: the embedder must not download model files. */
   allowRemoteModels: boolean;
+  /** Replay only: report a model that cannot be loaded or run; the replay
+   * then fails with exit 7 (see {@link failClosedEmbedder}). */
+  onModelUnavailable?: (reason: string) => void;
 }
 
 export interface OfflineSession {
@@ -247,9 +341,12 @@ export interface OfflineSession {
   readonly deps: OfflineDepsOverrides;
   /** Requests the snapshot could not answer (replay), in order. */
   misses(): readonly OfflineReplayMissError[];
-  /** Restore `globalThis.fetch`, seal a capture, drop a replay's temp cache;
+  /** Seal a capture (restoring `globalThis.fetch`), or end a replay (its
+   * fetch stays refusing, see `releaseNetwork`) and drop its temp cache;
    * returns the exit code to use (a replay with misses fails). */
   finish(code: number, log?: (line: string) => void): number;
+  /** Replay: put the real `fetch` back after `finish()` (no-op otherwise). */
+  releaseNetwork(): void;
 }
 
 export interface StartOfflineOptions {
@@ -259,6 +356,14 @@ export interface StartOfflineOptions {
   env?: NodeJS.ProcessEnv;
   /** Credential presence of the effective environment (`.env` included). */
   credentialPresent?: (name: string) => boolean;
+  /** Capture: the credential VALUES of the run (`.env` included), held in
+   * memory only to prove that none was written into the snapshot. */
+  credentialValues?: () => readonly string[];
+  /** The CLI argv; `normalizeArgv` drops per-machine parts (paths). */
+  argv?: readonly string[];
+  normalizeArgv?: (argv: readonly string[]) => unknown;
+  /** Code version (default: {@link resolveGitSha} of `env`). */
+  gitSha?: string | null;
   now?: () => Date;
   log?: (line: string) => void;
 }
@@ -292,6 +397,103 @@ export function startOfflineSession(opts: StartOfflineOptions): OfflineSession |
     : startReplay(sel.dir, opts, env, log);
 }
 
+function runRecord(opts: StartOfflineOptions, env: NodeJS.ProcessEnv): OfflineRunRecord {
+  let argv: unknown = opts.argv === undefined ? null : [...opts.argv];
+  if (opts.argv !== undefined && opts.normalizeArgv) {
+    try {
+      argv = opts.normalizeArgv(opts.argv);
+    } catch {
+      argv = [...opts.argv];
+    }
+  }
+  return {
+    argv: argv === undefined ? null : JSON.parse(JSON.stringify(argv)),
+    flags: behaviourFlags(env),
+    git_sha: opts.gitSha !== undefined ? opts.gitSha : resolveGitSha(env),
+  };
+}
+
+/** Differences between the capture's run record and this replay's. */
+export function compareRunRecords(
+  captured: OfflineRunRecord | undefined,
+  now: OfflineRunRecord,
+): { refuse: string[]; warn: string[] } {
+  const refuse: string[] = [];
+  const warn: string[] = [];
+  if (captured === undefined) {
+    warn.push(
+      "the snapshot has no run record (captured before #758 hardening); argv and flags unchecked",
+    );
+    return { refuse, warn };
+  }
+  if (JSON.stringify(captured.argv) !== JSON.stringify(now.argv)) {
+    refuse.push(
+      `argv differs: captured ${JSON.stringify(captured.argv)}, now ${JSON.stringify(now.argv)}`,
+    );
+  }
+  const names = [...new Set([...Object.keys(captured.flags), ...Object.keys(now.flags)])].sort();
+  for (const n of names) {
+    const a = captured.flags[n];
+    const b = now.flags[n];
+    if (a !== b)
+      refuse.push(`flag ${n} differs: captured ${a ?? "(unset)"}, now ${b ?? "(unset)"}`);
+  }
+  if (captured.git_sha !== now.git_sha) {
+    warn.push(
+      `git SHA differs: captured ${captured.git_sha ?? "unknown"}, now ${now.git_sha ?? "unknown"}`,
+    );
+  }
+  return { refuse, warn };
+}
+
+/** Files under `dir` (relative paths) whose bytes contain one of `values`;
+ * `.gz` bodies are checked decompressed. */
+export function findSecretsInSnapshot(dir: string, values: readonly string[]): string[] {
+  const needles = [...new Set(values.map((v) => v.trim()).filter((v) => v.length >= 8))].map((v) =>
+    Buffer.from(v, "utf-8"),
+  );
+  if (needles.length === 0) return [];
+  const hits: string[] = [];
+  const walk = (p: string) => {
+    for (const ent of readdirSync(p, { withFileTypes: true })) {
+      const full = join(p, ent.name);
+      if (ent.isDirectory()) walk(full);
+      else if (ent.isFile()) {
+        let bytes = readFileSync(full);
+        if (ent.name.endsWith(".gz")) {
+          try {
+            bytes = gunzipSync(bytes);
+          } catch {
+            // not gzip after all: scan the raw bytes
+          }
+        }
+        if (needles.some((n) => bytes.includes(n))) hits.push(relative(dir, full));
+      }
+    }
+  };
+  walk(dir);
+  return hits.sort();
+}
+
+/** Wraps an embedder (an object with `embed`) so that a replay notices a
+ * model that cannot be loaded or run, instead of letting the topic gate
+ * quietly fall back to the term rule (which would change the output). */
+export function failClosedEmbedder<
+  E extends { embed(texts: readonly string[]): Promise<number[][]> },
+>(inner: E, report: (reason: string) => void): E {
+  return {
+    ...inner,
+    async embed(texts: readonly string[]) {
+      try {
+        return await inner.embed(texts);
+      } catch (e) {
+        report(String((e as Error)?.message ?? e).slice(0, 300));
+        throw e;
+      }
+    },
+  };
+}
+
 function copyCache(from: string, to: string): void {
   mkdirSync(to, { recursive: true });
   if (!existsSync(from)) return;
@@ -320,6 +522,7 @@ function startCapture(
     clock,
     credentials,
     complete: false,
+    run: runRecord(opts, env),
   };
   writeManifest(dir, manifest);
   const indexPath = join(dir, "http", "index.jsonl");
@@ -335,6 +538,10 @@ function startCapture(
   const realFetch = globalThis.fetch;
   const seqs = new Map<string, number>();
   let requests = 0;
+  /** Values of credential query parameters seen on the wire (memory only):
+   * scanned for at finish() like the env credentials, so an API that echoes
+   * the request URL into its answer cannot smuggle a key into bodies/. */
+  const urlSecrets = new Set<string>();
 
   const captureFetch = async (input: string | URL | Request, init?: RequestInit) => {
     const { url, method, body } = requestParts(input, init);
@@ -349,6 +556,13 @@ function startCapture(
     }
     if ((pacerOrigin !== null && origin === pacerOrigin) || MODEL_HOST.test(host)) {
       return realFetch(input, init);
+    }
+    try {
+      for (const [name, value] of new URL(url).searchParams) {
+        if (isSecretParamName(name) && value.length >= 8) urlSecrets.add(value);
+      }
+    } catch {
+      // not a URL
     }
     const key = requestKey(method, url, body);
     const seq = seqs.get(key) ?? 0;
@@ -387,12 +601,25 @@ function startCapture(
       allowRemoteModels: true,
     },
     misses: () => [],
+    releaseNetwork: () => {},
     finish(code: number, out = log): number {
       if (finished) return code;
       finished = true;
       if (globalThis.fetch === (captureFetch as typeof fetch)) globalThis.fetch = realFetch;
-      writeManifest(dir, { ...manifest, complete: true, requests });
-      out(`offline capture: ${requests} request(s) frozen in ${dir}`);
+      const leaked = findSecretsInSnapshot(dir, [
+        ...(opts.credentialValues?.() ?? []),
+        ...urlSecrets,
+      ]);
+      if (leaked.length > 0) {
+        // Left incomplete on purpose: a replay refuses it. Names only.
+        writeManifest(dir, { ...manifest, complete: false, requests, exit_code: code });
+        out(
+          `::error::offline capture: a credential value was found in ${leaked.length} snapshot file(s) (${leaked.slice(0, 5).join(", ")}); the snapshot is unusable and must not be uploaded (exit ${EXIT_OFFLINE_MISS})`,
+        );
+        return EXIT_OFFLINE_MISS;
+      }
+      writeManifest(dir, { ...manifest, complete: true, requests, exit_code: code });
+      out(`offline capture: ${requests} request(s) frozen in ${dir} (exit ${code})`);
       return code;
     },
   };
@@ -407,6 +634,21 @@ function startReplay(
   const manifest = readManifest(dir);
   const indexPath = join(dir, "http", "index.jsonl");
   if (!existsSync(indexPath)) throw new Error(`offline replay: ${indexPath} not found`);
+  const diff = compareRunRecords(manifest.run, runRecord(opts, env));
+  const allowMismatch = (env[OFFLINE_ALLOW_MISMATCH_ENV] ?? "").trim() === "1";
+  for (const w of diff.warn) log(`::warning::offline replay: ${w}`);
+  if (diff.refuse.length > 0) {
+    if (!allowMismatch) {
+      throw new Error(
+        `offline replay: this run differs from the capture (${diff.refuse.join("; ")}); its output would not be comparable. Use the capture's arguments and flags, or set ${OFFLINE_ALLOW_MISMATCH_ENV}=1 to replay anyway`,
+      );
+    }
+    for (const r of diff.refuse)
+      log(`::warning::offline replay (${OFFLINE_ALLOW_MISMATCH_ENV}=1): ${r}`);
+  }
+  if (manifest.exit_code !== undefined && manifest.exit_code !== 0) {
+    log(`offline replay: note: the capture itself exited ${manifest.exit_code}`);
+  }
   const byKey = new Map<string, RecordedEntry[]>();
   for (const line of readFileSync(indexPath, "utf-8").split("\n")) {
     if (line.trim() === "") continue;
@@ -483,6 +725,33 @@ function startReplay(
     return makeResponse(e.status ?? 200, e.headers ?? {}, bytes);
   };
   globalThis.fetch = replayFetch as typeof fetch;
+  // After finish(): nothing may reach the network, not even a prefetch that
+  // was scheduled during the run and fires late.
+  const closedFetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const raw = input instanceof Request ? input.url : String(input);
+    const method = (
+      init?.method ?? (input instanceof Request ? input.method : "GET")
+    ).toUpperCase();
+    log(`::warning::offline replay: refused ${method} ${redactUrl(raw)} after the run finished`);
+    throw new OfflineReplayMissError(
+      method,
+      redactUrl(raw),
+      "after-finish",
+      dir,
+      `offline replay: the run has finished; ${method} ${redactUrl(raw)} was refused (no network)`,
+    );
+  };
+  const reportModel = (reason: string) => {
+    const miss = new OfflineReplayMissError(
+      "MODEL",
+      "topic-embedding",
+      "model",
+      dir,
+      `offline replay: the embedding model could not be used (${reason}); a replay never falls back to the term rule`,
+    );
+    missed.push(miss);
+    log(`::error::${miss.message}`);
+  };
   const fixed = new Date(manifest.clock);
   log(`offline replay: ${dir} (clock ${manifest.clock}, no network)`);
 
@@ -495,12 +764,18 @@ function startReplay(
       modelCacheDir: join(opts.cacheDir, "models"),
       wallClockNow: () => new Date(fixed),
       allowRemoteModels: false,
+      onModelUnavailable: reportModel,
     },
     misses: () => missed,
+    releaseNetwork() {
+      if (finished && globalThis.fetch === (closedFetch as typeof fetch))
+        globalThis.fetch = realFetch;
+    },
     finish(code: number, out = log): number {
       if (finished) return missed.length > 0 ? EXIT_OFFLINE_MISS : code;
       finished = true;
-      if (globalThis.fetch === (replayFetch as typeof fetch)) globalThis.fetch = realFetch;
+      if (globalThis.fetch === (replayFetch as typeof fetch))
+        globalThis.fetch = closedFetch as typeof fetch;
       for (const [name, value] of savedEnv) {
         if (value === undefined) delete env[name];
         else env[name] = value;
