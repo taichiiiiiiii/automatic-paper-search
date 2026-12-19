@@ -13,11 +13,13 @@
 
 import { Hono } from "hono";
 import type { PacerBackend } from "./durable/pacer-object.js";
+import type { PublisherBackend } from "./durable/publisher-object.js";
 import type { InflightBackend } from "./lib/inflight.js";
 import { themePreflight } from "./lib/preflight.js";
 import type { QuotaBackend } from "./lib/quota.js";
 import { createHealthHandler } from "./routes/health.js";
 import { createPacerHandler } from "./routes/pacer.js";
+import { createPublisherHandler } from "./routes/publisher.js";
 import { createThemeStatusHandler, createThemesPostHandler } from "./routes/themes.js";
 import type { Env } from "./types.js";
 
@@ -26,6 +28,7 @@ export interface AppDeps {
   quota: (env: Env) => QuotaBackend;
   inflight?: (env: Env) => InflightBackend;
   pacer?: (env: Env) => PacerBackend;
+  publisher?: (env: Env) => PublisherBackend;
   now?: () => number;
   randomUUID?: () => string;
   log?: (message: string) => void;
@@ -43,12 +46,16 @@ export function createApp(deps: AppDeps) {
   });
   const handleHealth = createHealthHandler();
   const handlePacer = createPacerHandler({ pacer: deps.pacer });
+  const handlePublisher = createPublisherHandler({ publisher: deps.publisher });
 
   app.post("/api/themes", (c) => handlePost(c.req.raw, c.env));
   app.get("/api/themes/status", (c) => handleStatus(c.req.raw, c.env));
   app.get("/api/health", (c) => handleHealth(c.req.raw, c.env));
   // #742: stage 1 global Pacer; 404 unless PACER_ENABLED == "1".
   app.post("/api/pacer/:op", (c) => handlePacer(c.req.raw, c.env, c.req.param("op")));
+  // #790: stage 3 Publisher DO; 404 unless PUBLISHER_ENABLED == "1".
+  app.post("/api/publisher/:op", (c) => handlePublisher(c.req.raw, c.env, c.req.param("op")));
+  app.get("/api/publisher/:op", (c) => handlePublisher(c.req.raw, c.env, c.req.param("op")));
   // API-21/entrypoint.js: Paper Slide namespace near-misses must never
   // inherit the generic theme CORS preflight (there is no adapter wired in
   // this phase at all, so every /api/paper-slides* path is a plain 404,
@@ -56,7 +63,11 @@ export function createApp(deps: AppDeps) {
   // Slide namespace near-misses never inherit generic theme CORS").
   app.options("/api/*", (c) => {
     // The Pacer is server-to-server only: no CORS preflight either (#742).
-    if (c.req.path.startsWith("/api/paper-slides") || c.req.path.startsWith("/api/pacer")) {
+    if (
+      c.req.path.startsWith("/api/paper-slides") ||
+      c.req.path.startsWith("/api/pacer") ||
+      c.req.path.startsWith("/api/publisher")
+    ) {
       return new Response("Not Found", { status: 404 });
     }
     return themePreflight(c.req.raw, c.env.CONFIG_KV);

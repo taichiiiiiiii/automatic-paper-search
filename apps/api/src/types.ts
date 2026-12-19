@@ -33,4 +33,10 @@ export interface Env {
   // S2 background share while quick is active: 1 of every N slots (default
   // 4, 0 = blocked). Read by the Pacer DO.
   PACER_S2_BACKGROUND_SHARE?: string;
+  // Stage 3 Publisher (design 57 §4, #790). The routes answer 404 unless
+  // PUBLISHER_ENABLED is exactly "1" (default: unset = off).
+  PUBLISHER?: DurableObjectNamespace;
+  PUBLISHER_ENABLED?: string;
+  // Bearer secret (owner only). Unset = 503 even when enabled.
+  PUBLISHER_TOKEN?: string;
 }

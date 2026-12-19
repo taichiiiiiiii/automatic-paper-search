@@ -9,11 +9,13 @@
 
 import { createApp } from "./app.js";
 import { productionPacerBackend } from "./durable/pacer-object.js";
+import { productionPublisherBackend } from "./durable/publisher-object.js";
 import { productionInflightBackend, productionQuotaBackend } from "./durable/quota-object.js";
 import type { Env } from "./types.js";
 import { runScheduled, type WatchdogKv } from "./watchdog/scheduled.js";
 
 export { Pacer } from "./durable/pacer-object.js";
+export { Publisher } from "./durable/publisher-object.js";
 export { QuotaCounter } from "./durable/quota-object.js";
 
 // Wrapped in an arrow function (not passed bare) for the same reason as
@@ -41,6 +43,13 @@ const app = createApp({
       throw new TypeError("PACER Durable Object binding is required");
     }
     return productionPacerBackend(env.PACER);
+  },
+  // #790: only reached after the PUBLISHER_ENABLED flag and the bearer check.
+  publisher: (env: Env) => {
+    if (!env.PUBLISHER) {
+      throw new TypeError("PUBLISHER Durable Object binding is required");
+    }
+    return productionPublisherBackend(env.PUBLISHER);
   },
 });
 

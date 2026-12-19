@@ -1,0 +1,86 @@
+/**
+ * design 57 §4.3 condition 4 (N1) as the DO evaluates it: the version's
+ * manifest is in R2, parses, is a `paperpilot-release-v1` manifest that
+ * agrees with the DO's `versions` row, and every object it names exists —
+ * otherwise a flip would make the Function 404 every path.
+ *
+ * R2 is reached only through the injected `ReleaseReader` (the real R2
+ * binding arrives with PR8; until then the DO is given no reader and this
+ * check fails closed, so nothing is ever repaired or rolled back onto).
+ * The Workflow additionally runs the full validator of
+ * apps/pipeline/src/release/version/manifest.ts on its read-back (§5.1
+ * step 9); this subset is what the DO itself can re-check cheaply.
+ */
+
+import { isServedRepoPath, SERVED_EXACT_PATHS } from "@paperpilot/core/served-paths";
+import { type ManifestCheck, type VersionRow, validManifestKey } from "./rules.js";
+
+export interface ReleaseReader {
+  /** Bytes of `releases/...json`, or null when the key does not exist. */
+  getText(key: string): Promise<string | null>;
+  /** True when `objects/sha256/<sha256>` exists. */
+  hasObject(sha256: string): Promise<boolean>;
+}
+
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+export async function checkVersionManifest(
+  row: Pick<VersionRow, "version_id" | "channel" | "data_commit" | "build_epoch" | "manifest_key">,
+  reader: ReleaseReader | null,
+): Promise<ManifestCheck> {
+  if (reader === null) return { ok: false, reasons: ["no release reader (R2 is not bound)"] };
+  if (row.manifest_key === null) return { ok: false, reasons: ["version has no manifest_key"] };
+  if (!validManifestKey(row.manifest_key, row as VersionRow)) {
+    return { ok: false, reasons: [`manifest_key does not name ${row.channel}/${row.version_id}`] };
+  }
+  let text: string | null;
+  try {
+    text = await reader.getText(row.manifest_key);
+  } catch (e) {
+    return { ok: false, reasons: [`manifest read failed: ${(e as Error).message}`] };
+  }
+  if (text === null) return { ok: false, reasons: ["manifest is missing from R2"] };
+  let m: unknown;
+  try {
+    m = JSON.parse(text);
+  } catch {
+    return { ok: false, reasons: ["manifest is not JSON"] };
+  }
+  if (!isRecord(m)) return { ok: false, reasons: ["manifest is not an object"] };
+  const reasons: string[] = [];
+  if (m.schema !== "paperpilot-release-v1") reasons.push("schema is not paperpilot-release-v1");
+  if (m.version_id !== row.version_id) reasons.push("version_id differs from the DO row");
+  if (m.channel !== row.channel) reasons.push("channel differs from the DO row");
+  if (m.data_commit !== row.data_commit) reasons.push("data_commit differs from the DO row");
+  if (m.build_epoch !== row.build_epoch) reasons.push("build_epoch differs from the DO row");
+  const shas = new Set<string>();
+  if (!isRecord(m.files) || Object.keys(m.files).length === 0)
+    reasons.push("files is empty or missing");
+  else {
+    for (const [path, entry] of Object.entries(m.files)) {
+      if (!isServedRepoPath(path)) reasons.push(`files has a path outside P: ${path}`);
+      const sha = isRecord(entry) ? entry.sha256 : undefined;
+      if (typeof sha !== "string" || !SHA256_RE.test(sha)) reasons.push(`bad sha256 for ${path}`);
+      else shas.add(sha);
+    }
+    for (const agg of SERVED_EXACT_PATHS) {
+      if (!Object.hasOwn(m.files, agg)) reasons.push(`files lacks ${agg}`);
+    }
+  }
+  if (reasons.length > 0) return { ok: false, reasons };
+  for (const sha of [...shas].sort()) {
+    let present = false;
+    try {
+      present = await reader.hasObject(sha);
+    } catch (e) {
+      reasons.push(`object check failed for ${sha}: ${(e as Error).message}`);
+      continue;
+    }
+    if (!present) reasons.push(`object ${sha} is missing from R2`);
+  }
+  return { ok: reasons.length === 0, reasons };
+}
