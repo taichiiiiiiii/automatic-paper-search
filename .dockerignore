@@ -7,6 +7,12 @@ legacy
 docs
 **/.env
 **/.env.*
+# #758 hardening: other credential files (wrangler, npm, keys).
+**/.dev.vars*
+**/.npmrc
+**/*.pem
+**/*.key
+**/*.p12
 **/*.log
 **/.DS_Store
 apps/web/out
