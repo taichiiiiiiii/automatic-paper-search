@@ -26,6 +26,10 @@ run-name: "pacer-measure: ${{ inputs.theme }} / ${{ inputs.lane }} / cold=${{ in
 #   workflows by hand until this run ends (a theme-on-demand from the web
 #   form can still start meanwhile; then its sends and ours may exceed the
 #   key's rate and S2 answers 429, which both runs back off from).
+#   stage0-s2-probe (96 S2 sends, no retry) is in the guard too. Not in the
+#   guard, so check by hand before an off run: conference-on-demand and
+#   collect-daily-watch fetch arXiv (export / listing) outside the Pacer in
+#   either mode; do not start them, and avoid the 09:20-09:45 JST cron window.
 #   The on/off pair of acceptance (4) runs one after the other, never at the
 #   same time: the `pacer-measure` concurrency group queues a second dispatch
 #   until the first ends (GitHub keeps only the newest pending run, so
@@ -123,9 +127,10 @@ jobs:
           set -euo pipefail
           echo "::warning::pacer=off: this run sends with its own pacer OUTSIDE the global Pacer ledger; do not start other S2/arXiv runs until it ends"
           active=""
-          for wf in pacer-measure.yml theme-on-demand.yml regen-themes.yml conference-lineage-regen.yml collect-weekly.yml; do
+          for wf in pacer-measure.yml theme-on-demand.yml regen-themes.yml conference-lineage-regen.yml collect-weekly.yml stage0-s2-probe.yml; do
             for st in in_progress queued waiting pending requested; do
-              ids="$(gh run list -R "$REPO" --workflow "$wf" --status "$st" --limit 100 --json databaseId --jq '.[].databaseId')"
+              # --all: a run of a since-disabled workflow can still be active.
+              ids="$(gh run list -R "$REPO" --all --workflow "$wf" --status "$st" --limit 100 --json databaseId --jq '.[].databaseId')"
               for id in $ids; do
                 [ "$id" = "$RUN_ID" ] && continue
                 active="$active $wf#$id($st)"
