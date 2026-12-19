@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — 段階 1: Pacer の受け入れの測り直し（#755、Refs #742）
+
+- design 56 §4.1 に #768・#770 の後の測り直しの結果: (1) cold の background 2 本で run をまたぐ最小の間隔 S2 1,386 ms・arXiv 16,316 ms（合格）、(2) quick の DO の待ち ≤ 16.5 s・S2 の Pacer の待ちの差 +1.2 s で `PACER_S2_BACKGROUND_SHARE` は 4 のまま（最初の arXiv の 1 ページだけ client のイベントループの止まりで 37 s、条件つき合格）、(3) タイムアウト 0（合格）、(4) は Pacer を外す入力（#773）の後。
+
 ### Fixed — 段階 1: Pacer を再び有効にする前の守り（#769、#768 の再レビューの続き、Refs #766 #742）
 
 - Pacer は止めたまま（`PACER_ENABLED` は戻さない。deploy もしない）。
