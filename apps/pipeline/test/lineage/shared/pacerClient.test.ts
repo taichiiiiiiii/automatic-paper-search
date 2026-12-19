@@ -6,11 +6,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FetchInit, HttpResponseLike } from "../../../src/collect/http/requestWithRetry.js";
 import {
+  PACER_FALLBACK_INTERVAL_FACTOR,
   PACER_GRACE_ARXIV_MS,
   PACER_GRACE_MISS_LIMIT,
   PACER_GRACE_MS,
   PACER_GRACE_S2_MS,
+  PACER_MAX_ROUNDS_PER_ACQUIRE,
+  PACER_MAX_SPAN,
+  PACER_MIN_GAP_MS,
   PACER_ROUNDS_LOG_EVERY,
+  PACER_THROTTLE_MS,
+  PACER_TRANSIENT_ATTEMPTS,
   PACER_WAIT_LOG_EVERY_MS,
   PacerClient,
   type PacerFetch,
@@ -236,10 +242,26 @@ describe("grace: a late wake-up gives the slot up and reserves again", () => {
     expect(ops(h)).toEqual(["reserve"]);
   });
 
-  it("grace values: S2 150 ms, arXiv 1 s", () => {
+  it("grace values (#766): S2 300 ms (reserve round trip max 296 ms), arXiv 1 s", () => {
     expect(PACER_GRACE_MS).toEqual({ s2: PACER_GRACE_S2_MS, arxiv: PACER_GRACE_ARXIV_MS });
-    expect(PACER_GRACE_S2_MS).toBe(150);
+    expect(PACER_GRACE_S2_MS).toBe(300);
     expect(PACER_GRACE_ARXIV_MS).toBe(1_000);
+  });
+
+  it("#766: the grace is capped at the granted intervalMs − min gap (an older Pacer's 1250 ms → 150 ms)", async () => {
+    const withInterval = (id: string, waitMs: number, intervalMs: number) =>
+      answer(200, { ok: true, reservationId: id, notBefore: 1, waitMs, intervalMs });
+    // 1250 − 1100 = 150: 151 ms late is a miss even though the grace is 300.
+    const old = harness("quick", [withInterval("s2_a", 1000, 1250), OK, granted("s2_b", 0)], {
+      0: 151,
+    });
+    await old.client.acquire("s2");
+    expect(ops(old)).toEqual(["reserve", "cancel", "reserve"]);
+    // The new interval: 1400 − 1100 = 300.
+    const now = harness("quick", [withInterval("s2_a", 1000, 1400)], { 0: 300 });
+    await now.client.acquire("s2");
+    expect(ops(now)).toEqual(["reserve"]);
+    expect(PACER_MIN_GAP_MS).toEqual({ s2: 1100, arxiv: 15_500 });
   });
 
   it("arXiv: 1 s grace", async () => {
@@ -253,13 +275,45 @@ describe("grace: a late wake-up gives the slot up and reserves again", () => {
     expect(ops(late)).toEqual(["reserve", "cancel", "reserve"]);
   });
 
-  it("a background slot overshot past the grace is not claimed", async () => {
-    const h = harness("background", [granted("s2_a", 500), OK, granted("s2_b", 300), OK], {
-      0: 400,
-    });
+  it("#766: a background slot reached late is still claimed; the DO's sendWithinMs decides", async () => {
+    // 400 ms late on the reserve clock (old rule: a miss), but the commit
+    // reply comes 100 ms after the commit request and the DO allows 300.
+    const h = harness(
+      "background",
+      [granted("s2_a", 500), answer(200, { ok: true, sendWithinMs: 300 })],
+      { 0: 400 },
+      { 1: 100 },
+    );
     await h.client.acquire("s2");
-    expect(ops(h)).toEqual(["reserve", "cancel", "reserve", "commit"]);
-    expect(h.calls[3]?.body).toEqual({ reservationId: "s2_b" });
+    expect(ops(h)).toEqual(["reserve", "commit"]);
+    expect(h.client.stats.graceRetries).toBe(0);
+    expect(h.client.stats.sends).toBe(1);
+  });
+
+  it("#766: commit reply later than sendWithinMs (measured from the commit request): not sent, no cancel", async () => {
+    const h = harness(
+      "background",
+      [
+        granted("s2_a", 500),
+        answer(200, { ok: true, sendWithinMs: 150 }),
+        granted("s2_b", 500),
+        answer(200, { ok: true, sendWithinMs: 150 }),
+      ],
+      {},
+      { 1: 151, 3: 150 },
+    );
+    await h.client.acquire("s2");
+    expect(ops(h)).toEqual(["reserve", "commit", "reserve", "commit"]);
+    expect(h.client.stats.lateClaims).toBe(1);
+    expect(h.client.stats.cancels).toBe(0);
+    // A negative allowance (the slot was claimed too late) never sends.
+    const neg = harness("background", [
+      granted("s2_a", 500),
+      answer(200, { ok: true, sendWithinMs: -1 }),
+      granted("s2_b", 0),
+    ]);
+    await neg.client.acquire("s2");
+    expect(neg.client.stats.lateClaims).toBe(1);
   });
 
   it("lateness counts the reserve reply's travel time (measured from before the request)", async () => {
@@ -406,17 +460,46 @@ describe("Pacer pressure never switches the Pacer off (PR2b)", () => {
 });
 
 describe("fallback: the run's own pacer for the rest of the run", () => {
-  const cases: Array<[string, Step]> = [
-    ["unreachable", new TypeError("fetch failed")],
-    ["timeout", Object.assign(new Error("timed out"), { name: "TimeoutError" })],
-    ["disabled (404)", answer(404, "Not Found")],
-    ["5xx", answer(503, { ok: false, error: "pacer_unavailable" })],
+  const unreachable = (): Step => new TypeError("fetch failed");
+  const timeout = (): Step => Object.assign(new Error("timed out"), { name: "TimeoutError" });
+  const unavailable = (): Step => answer(503, { ok: false, error: "pacer_unavailable" });
+  // #766: transient errors are retried (5 attempts, 1/2/4/8 s apart) first.
+  const transient: Array<[string, () => Step]> = [
+    ["unreachable", unreachable],
+    ["timeout", timeout],
+    ["5xx", unavailable],
+  ];
+  for (const [name, step] of transient) {
+    it(`${name}: retried ${PACER_TRANSIENT_ATTEMPTS} times, then logs once and no more Pacer calls`, async () => {
+      const h = harness("quick", Array.from({ length: PACER_TRANSIENT_ATTEMPTS }, step));
+      await h.client.acquire("s2");
+      expect(ops(h)).toEqual(Array(PACER_TRANSIENT_ATTEMPTS).fill("reserve"));
+      expect(h.sleeps).toEqual([1000, 2000, 4000, 8000]);
+      expect(h.client.stats.transientRetries).toBe(PACER_TRANSIENT_ATTEMPTS - 1);
+      await h.client.acquire("arxiv");
+      await h.client.acquire("s2");
+      expect(h.calls).toHaveLength(PACER_TRANSIENT_ATTEMPTS);
+      expect(h.client.fallbackReason).not.toBeNull();
+      expect(h.warnings).toHaveLength(1);
+      expect(h.warnings[0]).toMatch(/^global pacer: .*own pacer for the rest of the run, spaced/);
+      expect(h.warnings[0]).not.toContain(TOKEN);
+    });
+  }
+
+  it("a blip shorter than the retries keeps the Pacer", async () => {
+    const h = harness("quick", [unreachable(), unavailable(), granted("s2_a", 0)]);
+    await h.client.acquire("s2");
+    expect(h.client.fallbackReason).toBeNull();
+    expect(h.client.stats.sends).toBe(1);
+  });
+
+  const final: Array<[string, Step]> = [
     ["401", answer(401, { ok: false, error: "unauthorized" })],
     ["403", answer(403, { ok: false, error: "forbidden" })],
     ["malformed", answer(200, { ok: true })],
   ];
-  for (const [name, step] of cases) {
-    it(`${name}: logs once, then no more Pacer calls`, async () => {
+  for (const [name, step] of final) {
+    it(`${name}: logs once (conservative), then no more Pacer calls`, async () => {
       const h = harness("quick", [step]);
       await h.client.acquire("s2");
       await h.client.acquire("arxiv");
@@ -424,13 +507,81 @@ describe("fallback: the run's own pacer for the rest of the run", () => {
       expect(ops(h)).toEqual(["reserve"]);
       expect(h.client.fallbackReason).not.toBeNull();
       expect(h.warnings).toHaveLength(1);
-      expect(h.warnings[0]).toMatch(/^global pacer: .*own pacer for the rest of the run$/);
+      expect(h.warnings[0]).toMatch(/^global pacer: .*own pacer for the rest of the run, spaced/);
       expect(h.warnings[0]).not.toContain(TOKEN);
     });
   }
 
-  it("a commit 5xx falls back too", async () => {
-    const h = harness("background", [granted("s2_a", 10), answer(500, {})]);
+  it("disabled (404, the kill switch): the run's own pacer as before, no extra spacing", async () => {
+    const h = harness("quick", [answer(404, "Not Found")]);
+    await h.client.acquire("s2");
+    await h.client.acquire("s2");
+    await h.client.acquire("arxiv");
+    expect(ops(h)).toEqual(["reserve"]);
+    expect(h.sleeps).toEqual([]);
+    expect(h.warnings).toHaveLength(1);
+    expect(h.warnings[0]).toMatch(/^global pacer: disabled .*own pacer for the rest of the run$/);
+    expect(h.client.stats.fallbackSends).toBe(0);
+  });
+
+  it("#766 conservative fallback: sends spaced ≥ factor × interval from the last global send (no burst)", async () => {
+    const withInterval = answer(200, {
+      ok: true,
+      reservationId: "s2_a",
+      notBefore: 1,
+      waitMs: 0,
+      intervalMs: 1400,
+    });
+    const h = harness("quick", [withInterval, answer(401, { ok: false })]);
+    await h.client.acquire("s2"); // a global send at t0
+    const t0 = h.clock.t;
+    await h.client.acquire("s2"); // 401 → fallback; spaced from t0
+    expect(h.clock.t - t0).toBe(PACER_FALLBACK_INTERVAL_FACTOR.s2 * 1400);
+    const t1 = h.clock.t;
+    await h.client.acquire("s2");
+    expect(h.clock.t - t1).toBe(PACER_FALLBACK_INTERVAL_FACTOR.s2 * 1400);
+    // arXiv has no send yet: the first is immediate, the next 10 × 16.5 s later.
+    const t2 = h.clock.t;
+    await h.client.acquire("arxiv");
+    expect(h.clock.t).toBe(t2);
+    await h.client.acquire("arxiv");
+    expect(h.clock.t - t2).toBe(PACER_FALLBACK_INTERVAL_FACTOR.arxiv * 16_500);
+    expect(h.client.stats.fallbackSends).toBe(4);
+  });
+
+  it("#766 conservative fallback: concurrent callers queue (each books its time before waiting)", async () => {
+    // A sleep that does not move the clock: all three callers start at t.
+    const sleeps: number[] = [];
+    const c = new PacerClient({
+      url: URL_BASE,
+      token: TOKEN,
+      lane: "background",
+      runId: "1-1",
+      fetchImpl: async () => answer(401, { ok: false }),
+      clock: () => 50_000,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      logger: { warn: () => {} },
+    });
+    await c.acquire("s2"); // 401 → conservative fallback, first send at once
+    await Promise.all([c.acquire("s2"), c.acquire("s2"), c.acquire("s2")]);
+    expect(sleeps).toEqual([4200, 8400, 12_600]);
+  });
+
+  it("the factors keep the combined average rate within the limit next to a busy Pacer stream", () => {
+    // S2: 1 req/s; arXiv: Crawl-delay 15 s. Intervals of the DO.
+    expect(1 / 1.4 + 1 / (1.4 * PACER_FALLBACK_INTERVAL_FACTOR.s2)).toBeLessThanOrEqual(1);
+    expect(1 / 16.5 + 1 / (16.5 * PACER_FALLBACK_INTERVAL_FACTOR.arxiv)).toBeLessThanOrEqual(
+      1 / 15 + 1e-12,
+    );
+  });
+
+  it("a commit 5xx falls back too (after the retries)", async () => {
+    const h = harness("background", [
+      granted("s2_a", 10),
+      ...Array.from({ length: PACER_TRANSIENT_ATTEMPTS }, () => answer(500, {})),
+    ]);
     await h.client.acquire("s2");
     expect(h.client.fallbackReason).toMatch(/commit answered 500/);
   });
@@ -684,7 +835,7 @@ describe("withPacerGate: S2 requests outside S2CitationSource (PR2b)", () => {
   });
 });
 
-describe("PR2c: lateness after the commit reply", () => {
+describe("PR2c: lateness after the commit reply (an older Pacer without sendWithinMs)", () => {
   it("a slow commit reply past the grace: not sent, slot stays used (no cancel), reserve again", async () => {
     for (const resource of ["s2", "arxiv"] as const) {
       const g = PACER_GRACE_MS[resource];
@@ -722,85 +873,89 @@ describe("PR2c: lateness after the commit reply", () => {
   });
 });
 
-describe("PR2c: grace misses are bounded (pacer too slow)", () => {
+describe("#766: grace misses widen the slot; never a fallback while the Pacer answers", () => {
   /** n quick-lane grace misses: each slot is overshot by grace + 1 ms. */
   const misses = (n: number, tag: string): { script: Step[]; overshoot: number[] } => {
     const script: Step[] = [];
     for (let i = 0; i < n; i++) script.push(granted(`s2_${tag}${i}`, 1000), OK);
     return { script, overshoot: Array(n).fill(PACER_GRACE_MS.s2 + 1) };
   };
+  const wide = (id: string, waitMs: number, span: number) =>
+    answer(200, { ok: true, reservationId: id, notBefore: 1, waitMs, intervalMs: 1400, span });
 
   it(`the limit is ${PACER_GRACE_MISS_LIMIT} (review: 10–20)`, () => {
     expect(PACER_GRACE_MISS_LIMIT).toBe(15);
+    expect(PACER_MAX_SPAN).toBe(4);
   });
 
-  it("sustained grace misses fall back like unreachable: logged once, never the token", async () => {
+  it("sustained misses ask for span 2 (logged once, never the token); the wide slot allows one more interval", async () => {
     const { script, overshoot } = misses(PACER_GRACE_MISS_LIMIT, "m");
-    const h = harness("quick", script, { ...overshoot });
+    // The wide slot: 1000 ms late, within 300 + (2 − 1) × 1400.
+    script.push(wide("s2_w", 1000, 2));
+    const h = harness("quick", script, { ...overshoot, [PACER_GRACE_MISS_LIMIT]: 1000 });
     await h.client.acquire("s2");
     expect(h.client.stats.graceRetries).toBe(PACER_GRACE_MISS_LIMIT);
-    // every missed slot was given back; no reserve after the last miss
-    expect(ops(h)).toEqual(Array(PACER_GRACE_MISS_LIMIT).fill(["reserve", "cancel"]).flat());
-    expect(h.client.fallbackReason).toMatch(
-      /^too slow \(15 s2 slots in a row missed the 150 ms grace\)$/,
-    );
+    expect(h.client.fallbackReason).toBeNull();
+    expect(h.client.slotSpan).toBe(2);
+    expect(h.calls.at(-1)?.body).toEqual({
+      resource: "s2",
+      lane: "quick",
+      runId: "123-1",
+      span: 2,
+    });
+    expect(h.client.stats.sends).toBe(1);
     expect(h.warnings).toHaveLength(1);
-    expect(h.warnings[0]).toMatch(/^global pacer: too slow .*own pacer for the rest of the run$/);
+    expect(h.warnings[0]).toMatch(/asking for wide slots \(span 1 → 2\)/);
     expect(h.warnings[0]).not.toContain(TOKEN);
-    // the rest of the run: no Pacer calls at all
-    const before = h.calls.length;
+  });
+
+  it("an older Pacer that does not echo span: the allowance stays one slot wide", async () => {
+    const { script, overshoot } = misses(PACER_GRACE_MISS_LIMIT, "m");
+    script.push(granted("s2_old", 1000), OK, granted("s2_ok", 0));
+    const h = harness("quick", script, { ...overshoot, [PACER_GRACE_MISS_LIMIT]: 1000 });
     await h.client.acquire("s2");
-    await h.client.acquire("arxiv");
-    expect(h.calls).toHaveLength(before);
-    expect(h.warnings).toHaveLength(1);
+    expect(h.client.slotSpan).toBe(2);
+    // the un-echoed wide slot 1000 ms late is a miss, not a send
+    expect(h.client.stats.graceRetries).toBe(PACER_GRACE_MISS_LIMIT + 1);
+    expect(h.client.fallbackReason).toBeNull();
   });
 
   it("late commit replies count as misses too", async () => {
     const script: Step[] = [];
     const replyDelayMs: Record<number, number> = {};
     for (let i = 0; i < PACER_GRACE_MISS_LIMIT; i++) {
-      script.push(granted(`s2_${i}`, 500), OK);
-      replyDelayMs[2 * i + 1] = PACER_GRACE_MS.s2 + 1;
+      script.push(granted(`s2_${i}`, 500), answer(200, { ok: true, sendWithinMs: 300 }));
+      replyDelayMs[2 * i + 1] = 301;
     }
+    script.push(wide("s2_w", 500, 2), answer(200, { ok: true, sendWithinMs: 1700 }));
     const h = harness("background", script, {}, replyDelayMs);
     await h.client.acquire("s2");
     expect(h.client.stats.lateClaims).toBe(PACER_GRACE_MISS_LIMIT);
-    expect(h.client.fallbackReason).toMatch(/^too slow/);
+    expect(h.client.slotSpan).toBe(2);
+    expect(h.client.fallbackReason).toBeNull();
   });
 
-  it("a 429 or a preemption in between resets the count (Pacer pressure never switches it off)", async () => {
+  it("a 429 (e.g. another run's background_busy) neither counts nor resets the streak (#766 livelock)", async () => {
     const n = PACER_GRACE_MISS_LIMIT - 1;
     const a = misses(n, "a");
-    const b = misses(n, "b");
-    const c = misses(n, "c");
     const script: Step[] = [
       ...a.script,
       answer(429, { ok: false, error: "background_busy", retryAfterMs: 1000 }),
-      ...b.script,
-      granted("s2_p", 100),
-      answer(409, { ok: false, error: "preempted" }),
-      ...c.script,
-      granted("s2_ok", 100),
+      granted("s2_x", 1000),
       OK,
+      wide("s2_w", 0, 2),
     ];
-    // sleeps: n misses, the 429 back-off, n misses, the preempted slot, n misses
     const overshoot: Record<number, number> = {};
-    const late = PACER_GRACE_MS.s2 + 1;
-    for (let i = 0; i < n; i++) {
-      overshoot[i] = late;
-      overshoot[n + 1 + i] = late;
-      overshoot[2 * n + 2 + i] = late;
-    }
-    const h = harness("background", script, overshoot);
+    for (let i = 0; i < n; i++) overshoot[i] = PACER_GRACE_MS.s2 + 1;
+    overshoot[n + 1] = PACER_GRACE_MS.s2 + 1; // after the 429 back-off
+    const h = harness("quick", script, overshoot);
     await h.client.acquire("s2");
+    expect(h.client.stats.graceRetries).toBe(PACER_GRACE_MISS_LIMIT);
+    expect(h.client.slotSpan).toBe(2);
     expect(h.client.fallbackReason).toBeNull();
-    expect(h.client.stats.graceRetries).toBe(3 * n);
-    expect(h.calls.at(-1)?.body).toEqual({ reservationId: "s2_ok" });
-    expect(h.warnings.some((w) => /too slow/.test(w))).toBe(false);
   });
 
-  it("a used slot resets the count (misses spread over many sends never trip it)", async () => {
-    // one client across acquires: each acquire misses n times, then sends
+  it("a used slot resets the count (misses spread over many sends never widen)", async () => {
     const n = PACER_GRACE_MISS_LIMIT - 1;
     const script: Step[] = [];
     const overshoot: Record<number, number> = {};
@@ -816,7 +971,25 @@ describe("PR2c: grace misses are bounded (pacer too slow)", () => {
     const h2 = harness("quick", script, overshoot);
     for (let round = 0; round < 3; round++) await h2.client.acquire("s2");
     expect(h2.client.fallbackReason).toBeNull();
+    expect(h2.client.slotSpan).toBe(1);
     expect(h2.client.stats.graceRetries).toBe(3 * n);
+  });
+
+  it(`${PACER_MAX_ROUNDS_PER_ACQUIRE} unusable slots in one acquire: warn once, then re-reserve every ${PACER_THROTTLE_MS / 1000} s`, async () => {
+    const n = PACER_MAX_ROUNDS_PER_ACQUIRE + 3;
+    const script: Step[] = [];
+    for (let i = 0; i < n; i++) {
+      script.push(granted(`s2_${i}`, 100), answer(409, { ok: false, error: "preempted" }));
+    }
+    script.push(granted("s2_last", 100), OK);
+    const h = harness("background", script);
+    await h.client.acquire("s2");
+    expect(h.client.fallbackReason).toBeNull();
+    expect(h.client.stats.throttledAcquires).toBe(1);
+    expect(h.sleeps.filter((ms) => ms === PACER_THROTTLE_MS)).toHaveLength(
+      n - PACER_MAX_ROUNDS_PER_ACQUIRE + 1,
+    );
+    expect(h.warnings.filter((w) => /unusable s2 slots in one acquire/.test(w))).toHaveLength(1);
   });
 });
 
