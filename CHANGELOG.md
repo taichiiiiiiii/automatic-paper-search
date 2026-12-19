@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Security — vite を overrides で 7.3.8 に（Dependabot #56、critical、GHSA-p4f5-76q4-ffq7、#744）
+
+- root `package.json` の `pnpm.overrides` の vite を `7.3.7` ちょうど → `7.3.8` ちょうどに上げ（選択子は `>=7.0.0 <8.0.0`）、`pnpm install` で lockfile を更新。vite は `vitest@4.1.12`（root の devDependencies）経由の推移的依存だけで、lockfile 上の 1 版が `7.3.7` → `7.3.8`（ネットワークに公開した開発サーバーの RCE、対象 `>=7.0.0 <7.3.8` の修正版。テスト実行時だけで本番バンドルには入らない）。lockfile の diff は vite と、それを peer に持つ vitest / @vitest/mocker の記述だけ。
+- Dependabot のセキュリティ更新（run 50076431666）は `security_update_not_possible`（`latest-resolvable-version: 7.3.7`、`lowest-non-vulnerable-version: 7.3.8`）で失敗し続けていた。原因は #481 の override が 7.3.7 ちょうどに固定していたことで、vite は直接依存ではないので Dependabot には上げられる箇所が無い。手動で直した。
+- 固定をやめて範囲（`>=7.3.8 <8`）にする案は試したが採用しなかった: pnpm 10.34.6 は範囲の override では lockfile の既存の解決（7.3.7）をそのまま残し、`pnpm update vite -r` でも動かず（unmet peer の警告だけ出る）、alert が閉じない。
+
 ### Fixed — S2 展開キャッシュに有効期限 30 日（#533）
 
 - `s2expand_*`・`s2seedrefs_*`・`s2descsearch_*` の取得キャッシュに `saved_at`（epoch ms）を足し、30 日を過ぎた分は取り直す。版 `s2-expansion-cache-v1` は変えず、他のキャッシュのバイトも変わらない（`saved_at` は S2 展開の書き手だけが付ける）。
