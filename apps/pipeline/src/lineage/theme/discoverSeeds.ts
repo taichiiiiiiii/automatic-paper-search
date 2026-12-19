@@ -20,11 +20,17 @@ import { existsSync } from "node:fs";
 import { codepointCompare } from "@paperpilot/core";
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 import {
+  DEFAULT_DEADLINE_MULTIPLIER,
   type RequestWithRetryOptions,
   requestWithRetry,
 } from "../../collect/http/requestWithRetry.js";
 import { firstUnusable } from "../../collect/signals/payload.js";
-import { type PacerGate, processPacerGate, withPacerGate } from "../shared/pacerClient.js";
+import {
+  type PacerGate,
+  pacerGatedMs,
+  processPacerGate,
+  withPacerGate,
+} from "../shared/pacerClient.js";
 import { isSurveyLike, type SurveyPaperLike } from "../shared/surveyLike.js";
 import {
   type BuildCompletenessLike,
@@ -101,18 +107,34 @@ async function s2Get(
   // #742 PR2b: every attempt takes a global S2 slot first (the same Pacer
   // as S2CitationSource). Env unset: `deps` itself, unchanged.
   const gate = deps.s2Gate === undefined ? processPacerGate() : deps.s2Gate;
-  return (await requestWithRetry(
-    {
-      method,
-      url,
-      params: options.params,
-      jsonBody: options.jsonBody,
-      headers,
-      timeoutMs: options.timeoutMs,
-      ...options.budget,
-    },
-    withPacerGate(deps, gate, "s2"),
-  )) as HttpResponseLike | null;
+  const gated = withPacerGate(deps, gate, "s2");
+  const request = {
+    method,
+    url,
+    params: options.params,
+    jsonBody: options.jsonBody,
+    headers,
+    timeoutMs: options.timeoutMs,
+    ...options.budget,
+  };
+  if (gated === deps) return (await requestWithRetry(request, deps)) as HttpResponseLike | null;
+  // PR2c: the Pacer's waits are off the retry budget's clock, so a busy
+  // Pacer can make this call take longer than the budget; say so.
+  const realNow = deps.now ?? (() => performance.now());
+  const startedAt = realNow();
+  try {
+    return (await requestWithRetry(request, gated)) as HttpResponseLike | null;
+  } finally {
+    const budgetMs =
+      options.budget?.overallDeadlineMs ?? options.timeoutMs * DEFAULT_DEADLINE_MULTIPLIER;
+    const tookMs = realNow() - startedAt;
+    const waitedMs = pacerGatedMs(gated);
+    if (waitedMs > 0 && tookMs > budgetMs) {
+      deps.logger?.warn(
+        `S2 seed search: global pacer waits (${(waitedMs / 1000).toFixed(1)} s) stretched the ${(budgetMs / 1000).toFixed(0)} s retry budget to ${(tookMs / 1000).toFixed(1)} s (${method} ${url.split("?")[0]})`,
+      );
+    }
+  }
 }
 
 // ---- _resolve_openalex_to_s2 ----

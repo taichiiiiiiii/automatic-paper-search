@@ -130,7 +130,7 @@ const MAX_RETRIES_5XX = 2;
 
 const MAX_RETRIES_TIMEOUT = 1;
 
-const DEFAULT_DEADLINE_MULTIPLIER = 3;
+export const DEFAULT_DEADLINE_MULTIPLIER = 3;
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

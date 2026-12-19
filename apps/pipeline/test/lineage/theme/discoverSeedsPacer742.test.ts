@@ -121,4 +121,31 @@ describe("#742 PR2b: seed search S2 requests and the global Pacer", () => {
     expect(seen[0]).toBe(d);
     expect(log.some((l) => l.startsWith("gate"))).toBe(false);
   });
+
+  it("PR2c: logs when the Pacer's waits stretched the retry budget (and only then)", async () => {
+    const clock = { t: 0 };
+    const warnings: string[] = [];
+    const slowGate = (waitMs: number): PacerGate => ({
+      acquire: async () => {
+        clock.t += waitMs;
+      },
+    });
+    const run = async (waitMs: number) => {
+      warnings.length = 0;
+      const d = deps([], [], {
+        now: () => clock.t,
+        logger: { warn: (m: string) => warnings.push(m) },
+        s2Gate: slowGate(waitMs),
+      });
+      // paper/batch: timeoutMs 30 s → the default 90 s overall deadline
+      return resolveOpenalexToS2([{ doi: "https://doi.org/10.1/x" }], d);
+    };
+    expect((await run(100_000)).map((p) => p.paperId)).toEqual(["p1"]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(
+      /^S2 seed search: global pacer waits \(100\.0 s\) stretched the 90 s retry budget to 100\.0 s \(POST https:\/\/api\.semanticscholar\.org\/graph\/v1\/paper\/batch\)$/,
+    );
+    await run(5_000);
+    expect(warnings).toEqual([]);
+  });
 });
