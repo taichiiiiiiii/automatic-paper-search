@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — quick の最初の arXiv が予約の枠を取り逃す（#776、Refs #742 #718）
+
+- トピックの判定の埋め込み（bge-small q8、onnxruntime-node）を worker thread で動かす（`topicEmbeddingWorker.mjs`）。onnxruntime-node は呼んだスレッドで同期的に推論するため、main thread では埋め込みの間イベントループが止まり、予約した arXiv の枠のタイマーが猶予（1 s）を過ぎて 2 回取り逃していた（run 50531986921: Pacer の待ち 16,053 ms に対して最初のページまで 36,991 ms）。S2（猶予 300 ms）の枠も同じ理由で遅れうる。
+- 数値は変わらない: バッチ（16 件）・モデル・オプションは main thread と同じ。実モデルで main thread と worker のベクトルが完全に一致（41 件・161 件、丸める前の値で一致）。worker が使えないときはそのバッチから main thread に戻る（時間だけが違い、数値は同じ）。Pacer の手順・間隔（#768/#770/#772）、Pacer の環境変数が無いときの動作は時間以外そのまま。
+- テスト: 偽の Pacer と、スレッドを止める偽のモデルで再現（main thread では枠を取り逃し、worker では最初の arXiv の送信が Pacer の待ち＋1.5 s 以内）。worker の失敗時の切り替え、読めないモデルが従来どおり失敗する（項の規則に戻る）ことも固定。
+
 ### Docs — 段階 1: Pacer の受け入れの測り直し（#755、Refs #742）
 
 - design 56 §4.1 に #768・#770 の後の測り直しの結果: (1) cold の background 2 本で run をまたぐ最小の間隔 S2 1,386 ms・arXiv 16,316 ms（合格）、(2) quick の DO の待ち ≤ 16.5 s・S2 の Pacer の待ちの差 +1.2 s で `PACER_S2_BACKGROUND_SHARE` は 4 のまま（最初の arXiv の 1 ページだけ client のイベントループの止まりで 37 s、条件つき合格）、(3) タイムアウト 0（合格）、(4) は Pacer を外す入力（#773）の後。
