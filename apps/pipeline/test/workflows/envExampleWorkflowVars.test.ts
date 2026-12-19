@@ -19,8 +19,10 @@ import { layoutFor } from "@paperpilot/core/layout";
 import { describe, expect, it } from "vitest";
 import { listWorkflowFiles, readWorkflowRawText, workflowsDir } from "./helpers.js";
 
-/** Every `PAPERPILOT_*` token in a workflow file (value, script or comment). */
-const NAME_IN_WORKFLOW = /\bPAPERPILOT_[A-Z0-9_]+\b/g;
+/** Every `PAPERPILOT_*` token in a workflow file (value, script or comment).
+ * A name ends in a letter or digit, so a wildcard mention such as
+ * `PAPERPILOT_PROMOTE_*` is not a name and is skipped. */
+const NAME_IN_WORKFLOW = /\bPAPERPILOT_[A-Z0-9_]*[A-Z0-9]\b/g;
 /** A definition line in `.env.example`, live or commented out. */
 const NAME_DEFINED = /^#?\s*(PAPERPILOT_[A-Z0-9_]+)\s*=/gm;
 
@@ -32,16 +34,18 @@ const NAME_DEFINED = /^#?\s*(PAPERPILOT_[A-Z0-9_]+)\s*=/gm;
  */
 const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
   // `release/cli.ts package` (snapshot mode, PUB-20): `1` copies the included
-  // paths verbatim even when unchanged. The promote step of each generator
-  // workflow sets it so a byte-identical rerun still packages a candidate.
+  // paths verbatim even when unchanged. The "Package exact ... candidate"
+  // step of each generator workflow's generate job sets it, so a
+  // byte-identical rerun still packages a candidate.
   PAPERPILOT_PACKAGE_INCLUDE_UNCHANGED:
-    "release/cli.ts package: per-step flag (0|1) set by the promote step",
+    "release/cli.ts package: per-step flag (0|1) set by the packaging step",
   // `release/cli.ts promote` (#601): the directory promote exports the web
   // build it validated to, so theme-on-demand's release can reuse it.
   PAPERPILOT_PROMOTE_WEB_OUT: "release/cli.ts promote: per-step output directory (#601)",
-  // `release/cli.ts promote` (#603): the last known-good release's SHA, read
-  // from the `cloudflare-pages-production` ledger of the same run; changes
-  // against it run the data-only table.
+  // `release/cli.ts promote` (#603): the SHA of the newest release that
+  // `gh-record` wrote to the `cloudflare-pages-production` environment,
+  // resolved by the run's known-good step (`release/cli.ts known-good`);
+  // changes against it run the data-only table.
   PAPERPILOT_PROMOTE_DATA_ONLY_BASE: "release/cli.ts promote: per-step known-good SHA (#603)",
 };
 
@@ -94,7 +98,7 @@ describe(".env.example lists every PAPERPILOT_* the workflows pass", () => {
     ).toEqual([]);
   });
 
-  it("every allow-listed name is still set by a workflow (no stale exceptions)", () => {
+  it("every allow-listed name is still mentioned by a workflow (no stale exceptions)", () => {
     const stale = Object.keys(ALLOWED_ABSENT)
       .filter((name) => !used.has(name))
       .sort();
@@ -103,6 +107,18 @@ describe(".env.example lists every PAPERPILOT_* the workflows pass", () => {
 
   it("PAPERPILOT_CONTACT_EMAIL is a defined entry (it is only mentioned in a comment otherwise)", () => {
     expect(defined.has("PAPERPILOT_CONTACT_EMAIL")).toBe(true);
+  });
+
+  it("what counts as a name and as a definition", () => {
+    expect("the PAPERPILOT_PROMOTE_* step values".match(NAME_IN_WORKFLOW)).toBeNull();
+    expect("secrets.PAPERPILOT_PACER_TOKEN".match(NAME_IN_WORKFLOW)).toEqual([
+      "PAPERPILOT_PACER_TOKEN",
+    ]);
+    const definedIn = (text: string) => [...text.matchAll(NAME_DEFINED)].map((m) => m[1]);
+    expect(definedIn("PAPERPILOT_A=\n# PAPERPILOT_B=\n# PAPERPILOT_C needs a value\n")).toEqual([
+      "PAPERPILOT_A",
+      "PAPERPILOT_B",
+    ]);
   });
 
   it("the workflow directory this contract reads is the live one", () => {
