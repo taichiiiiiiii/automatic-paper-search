@@ -18,14 +18,22 @@
 //     is visible) must equal it. A `*` registration never reaches here.
 //  4. Method and path prefix of the host's rule.
 //  5. Credentials: every credential-looking header (authorization,
-//     x-api-key, cookie, …) and query parameter (api_key, token, …) the
-//     Container sent is stripped, for every host. The host's key is then set
-//     from the Worker secret (`always`, or `on-request` when the Container
-//     asked for it by sending the key header). A missing secret fails closed
-//     (503), it does not fall back to a keyless request.
+//     x-api-key, cookie, x-goog-*, x-amz-*, private-token, …) the Container
+//     sent is stripped, for every host. A credential-looking query parameter
+//     (api_key, token, …) is refused with 400 naming only the parameter
+//     (#758 must-fix: silently dropping it changed the request, e.g. S2's
+//     bulk-search `token` page cursor, which the host rule exempts). The
+//     host's key is then set from the Worker secret (`always`, or
+//     `on-request` when the Container asked for it by sending the key
+//     header). A missing secret fails closed (503), it does not fall back to
+//     a keyless request.
+//  5b. Body (POST): a Content-Length over 1 MiB is refused before reading;
+//     otherwise the stream is read with a 1 MiB byte cap and aborted (413)
+//     as soon as it is exceeded — never buffered whole first.
 //  6. Pacer (S2 keyed, arXiv): the Container's reservation id (header
 //     EGRESS_PACER_RESERVATION_HEADER) is claimed through the hook before
-//     the request goes out; too early / preempted / expired → 429 with
+//     the request goes out — single use: a reservation lets one request out;
+//     reused / too early / preempted / expired → 429 with
 //     `x-paperpilot-pacer: retry` (the client reserves again).
 //  7. Forward with `redirect: "manual"`. A 3xx of a request that carried a
 //     key, whose Location is another host / scheme / port, is refused (502):
@@ -34,7 +42,10 @@
 //     through this handler and is checked again.
 //  8. Response: `set-cookie` is dropped, and any response header whose value
 //     contains a secret is replaced (defence in depth: keys never reach the
-//     Container or a log).
+//     Container or a log). The body of a 4xx/5xx answer to a keyed request
+//     is read up to 64 KiB and redacted too (an upstream that echoes the
+//     request headers into its error); a larger one is replaced by a small
+//     JSON error with the same status.
 
 import { parseReservationRef } from "../lib/pacer.js";
 import type { EgressPacerHook, EgressPacerOutcome } from "./pacer-hook.js";
@@ -53,6 +64,8 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   "api-key",
   "x-auth-token",
   "x-goog-api-key",
+  "private-token",
+  "x-access-token",
   "cookie",
   "host",
   "connection",
@@ -68,7 +81,9 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   "x-real-ip",
   EGRESS_PACER_RESERVATION_HEADER,
 ]);
-const STRIPPED_HEADER_PREFIXES = ["cf-", "proxy-"];
+const STRIPPED_HEADER_PREFIXES = ["cf-", "proxy-", "x-goog-", "x-amz-"];
+/** Recomputed by the runtime for the forwarded body; never copied. */
+const RECOMPUTED_REQUEST_HEADERS = new Set(["content-length"]);
 
 /** Query parameters treated as credentials (case-insensitive). */
 const CREDENTIAL_PARAMS = new Set([
@@ -84,6 +99,8 @@ const CREDENTIAL_PARAMS = new Set([
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 export const EGRESS_MAX_BODY_BYTES = 1024 * 1024;
+/** Error bodies (4xx/5xx) of keyed requests are redacted up to this size. */
+export const EGRESS_MAX_ERROR_BODY_BYTES = 64 * 1024;
 const REDACTED = "[redacted]";
 
 export type EgressRefusal =
@@ -96,6 +113,8 @@ export type EgressRefusal =
   | "method_not_allowed"
   | "path_not_allowed"
   | "body_too_large"
+  | "invalid_content_length"
+  | "credential_param"
   | "key_unavailable"
   | "pacer_reservation_required"
   | "pacer_reservation_invalid"
@@ -116,7 +135,8 @@ export interface EgressLogEvent {
   status: number;
   keyInjected: boolean;
   strippedHeaders: string[];
-  strippedParams: string[];
+  /** Name of a refused credential-looking query parameter (never its value). */
+  refusedParam?: string;
   pacer?: EgressPacerOutcome | "off" | "not-paced";
 }
 
@@ -157,12 +177,145 @@ function normaliseHostHeader(value: string): string {
   return v.endsWith(":443") ? v.slice(0, -4) : v;
 }
 
+/** A query parameter name as it may appear in a refusal: short and plain,
+ * otherwise a placeholder (the name is the Container's input). */
+function safeParamName(name: string): string {
+  return /^[A-Za-z0-9_.[\]-]{1,64}$/.test(name) ? name : "(unprintable)";
+}
+
+/** Names that end like a credential (`client_secret`, `x-amz-signature`,
+ * `refresh_token`, `private_key`, …). Not `mailto` (Crossref's polite pool
+ * contact is a legitimate parameter). */
+const CREDENTIAL_PARAM_RE =
+  /(^|[_.-])(key|token|secret|password|passwd|signature|sig|credential|credentials)$|^(x-amz-|x-goog-)/i;
+
+function isCredentialParam(name: string, rule: EgressHostRule, path: string): boolean {
+  if (!CREDENTIAL_PARAMS.has(name.toLowerCase()) && !CREDENTIAL_PARAM_RE.test(name)) return false;
+  return !(rule.queryParamExemptions ?? []).some((e) => e.path === path && e.param === name);
+}
+
+type BodyRead =
+  | { ok: true; body: Uint8Array<ArrayBuffer> }
+  | { ok: false; reason: "body_too_large" | "invalid_content_length"; status: number };
+
+/** The request body with a byte cap: a declared Content-Length over the cap
+ * is refused before reading; the stream is cancelled as soon as the bytes
+ * read exceed the cap (a missing or lying Content-Length cannot make the
+ * handler buffer more than `limit` + one chunk). */
+export async function readCappedBody(request: Request, limit: number): Promise<BodyRead> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null) {
+    if (!/^[0-9]{1,15}$/.test(declared.trim())) {
+      await request.body?.cancel().catch(() => undefined);
+      return { ok: false, reason: "invalid_content_length", status: 400 };
+    }
+    if (Number(declared.trim()) > limit) {
+      await request.body?.cancel().catch(() => undefined);
+      return { ok: false, reason: "body_too_large", status: 413 };
+    }
+  }
+  if (request.body === null) return { ok: true, body: new Uint8Array(0) };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      return { ok: false, reason: "body_too_large", status: 413 };
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return { ok: true, body: out };
+}
+
+/** Reads at most `limit` bytes of a stream; `null` = longer (cancelled). */
+async function readUpTo(
+  stream: ReadableStream<Uint8Array>,
+  limit: number,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}
+
+function containsBytes(haystack: Uint8Array, needle: Uint8Array): boolean {
+  if (needle.byteLength === 0 || needle.byteLength > haystack.byteLength) return false;
+  outer: for (let i = 0; i <= haystack.byteLength - needle.byteLength; i += 1) {
+    for (let j = 0; j < needle.byteLength; j += 1) {
+      if (haystack[i + j] !== needle[j]) continue outer;
+    }
+    return true;
+  }
+  return false;
+}
+
+const TEXT_CONTENT_TYPE =
+  /^(text\/|application\/(json|xml|problem\+json|[a-z0-9.+-]*\+(json|xml))|application\/x-www-form-urlencoded)/i;
+
+/** The error body (4xx/5xx) of a keyed request, safe to hand back: text is
+ * redacted; a binary body holding a secret, or any body over the cap, is
+ * replaced by a small JSON error. */
+async function redactedErrorBody(
+  upstream: Response,
+  secrets: EgressSecrets,
+): Promise<{ body: Uint8Array<ArrayBuffer> | string; replaced: boolean; json: boolean }> {
+  const replacement = JSON.stringify({ ok: false, error: "egress_upstream_error_body_redacted" });
+  if (upstream.body === null) return { body: new Uint8Array(0), replaced: false, json: false };
+  const bytes = await readUpTo(upstream.body, EGRESS_MAX_ERROR_BODY_BYTES);
+  if (bytes === null) return { body: replacement, replaced: true, json: true };
+  const type = upstream.headers.get("content-type") ?? "";
+  if (type === "" || TEXT_CONTENT_TYPE.test(type)) {
+    const text = new TextDecoder().decode(bytes);
+    const clean = redactSecrets(text, secrets);
+    return clean === text
+      ? { body: bytes, replaced: false, json: false }
+      : { body: clean, replaced: true, json: false };
+  }
+  const encoder = new TextEncoder();
+  for (const value of Object.values(secrets)) {
+    if (
+      typeof value === "string" &&
+      value.length >= 4 &&
+      containsBytes(bytes, encoder.encode(value))
+    )
+      return { body: replacement, replaced: true, json: true };
+  }
+  return { body: bytes, replaced: false, json: false };
+}
+
 function errorResponse(
   reason: EgressRefusal,
   status: number,
   extra: Record<string, string> = {},
+  bodyExtra: Record<string, string> = {},
 ): Response {
-  return new Response(JSON.stringify({ ok: false, error: `egress_${reason}` }), {
+  return new Response(JSON.stringify({ ok: false, error: `egress_${reason}`, ...bodyExtra }), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
@@ -193,16 +346,16 @@ export function createEgressHandler(
       status: 0,
       keyInjected: false,
       strippedHeaders: [],
-      strippedParams: [],
     };
     const refuse = (
       reason: EgressRefusal,
       status: number,
       extra: Record<string, string> = {},
       fields: Partial<EgressLogEvent> = {},
+      bodyExtra: Record<string, string> = {},
     ) => {
       emit({ ...base, ...fields, outcome: "refused", reason, status });
-      return errorResponse(reason, status, extra);
+      return errorResponse(reason, status, extra, bodyExtra);
     };
 
     let url: URL;
@@ -235,23 +388,24 @@ export function createEgressHandler(
       return refuse("path_not_allowed", 403);
     }
 
-    // 5. Credentials: strip everything the Container sent, then add ours.
+    // 5. Credentials: a credential-looking query parameter is refused (the
+    // request would change meaning if it were dropped); credential headers
+    // the Container sent are stripped, then ours is added.
+    for (const name of [...new Set(url.searchParams.keys())].sort()) {
+      if (isCredentialParam(name, rule, url.pathname)) {
+        const shown = safeParamName(name);
+        return refuse("credential_param", 400, {}, { refusedParam: shown }, { param: shown });
+      }
+    }
     const headers = new Headers();
     const strippedHeaders: string[] = [];
     request.headers.forEach((value, name) => {
       const n = name.toLowerCase();
+      if (RECOMPUTED_REQUEST_HEADERS.has(n)) return;
       if (headerStripped(n)) strippedHeaders.push(n);
       else headers.set(n, value);
     });
     base.strippedHeaders = strippedHeaders.sort();
-    const strippedParams: string[] = [];
-    for (const name of [...new Set(url.searchParams.keys())]) {
-      if (CREDENTIAL_PARAMS.has(name.toLowerCase())) {
-        url.searchParams.delete(name);
-        strippedParams.push(name);
-      }
-    }
-    base.strippedParams = strippedParams.sort();
 
     const keyRule = rule.key;
     const wantsKey =
@@ -262,10 +416,11 @@ export function createEgressHandler(
       headers.set(keyRule.header, keyRule.scheme === "bearer" ? `Bearer ${secret}` : secret);
     }
 
-    let body: ArrayBuffer | undefined;
+    let body: Uint8Array<ArrayBuffer> | undefined;
     if (method !== "GET" && method !== "HEAD") {
-      body = await request.arrayBuffer();
-      if (body.byteLength > EGRESS_MAX_BODY_BYTES) return refuse("body_too_large", 413);
+      const read = await readCappedBody(request, EGRESS_MAX_BODY_BYTES);
+      if (!read.ok) return refuse(read.reason, read.status);
+      body = read.body;
     }
 
     // 6. Global Pacer.
@@ -327,15 +482,27 @@ export function createEgressHandler(
       }
     }
 
-    // 8. Response headers.
+    // 8. Response headers (and the error body of a keyed request).
+    let responseBody: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer> | string | null =
+      method === "HEAD" ? null : upstream.body;
+    let bodyReplaced = false;
+    let bodyIsOurJson = false;
+    if (wantsKey && upstream.status >= 400 && method !== "HEAD") {
+      const redacted = await redactedErrorBody(upstream, deps.secrets);
+      responseBody = redacted.body;
+      bodyReplaced = redacted.replaced;
+      bodyIsOurJson = redacted.json;
+    }
     const out = new Headers();
     upstream.headers.forEach((value, name) => {
       const n = name.toLowerCase();
       if (n === "set-cookie" || n === "set-cookie2") return;
+      if (bodyReplaced && (n === "content-length" || n === "content-encoding")) return;
       out.append(n, redactSecrets(value, deps.secrets) === value ? value : REDACTED);
     });
+    if (bodyIsOurJson) out.set("content-type", "application/json; charset=utf-8");
     emit({ ...base, outcome: "forwarded", status: upstream.status, keyInjected: wantsKey });
-    return new Response(method === "HEAD" ? null : upstream.body, {
+    return new Response(responseBody, {
       status: upstream.status,
       statusText: upstream.statusText,
       headers: out,

@@ -87,6 +87,17 @@ export interface EgressHostRule {
   pacer?: EgressPacerRule;
   /** When set, the path must start with one of these. */
   pathPrefixes?: readonly string[];
+  /** Query parameters that look like credentials by name but are not, on
+   * one exact path (#758 must-fix: a credential-looking parameter is
+   * otherwise refused with 400, never silently dropped). */
+  queryParamExemptions?: readonly EgressQueryParamExemption[];
+}
+
+export interface EgressQueryParamExemption {
+  /** Exact path (no prefix match). */
+  path: string;
+  /** Exact parameter name (case-sensitive). */
+  param: string;
 }
 
 export const STATIC_EGRESS_RULES: readonly EgressHostRule[] = [
@@ -96,6 +107,10 @@ export const STATIC_EGRESS_RULES: readonly EgressHostRule[] = [
     methods: ["GET", "POST"],
     key: { header: "x-api-key", scheme: "raw", secret: "EGRESS_S2_API_KEY", mode: "on-request" },
     pacer: { resource: "s2", when: "keyed" },
+    // `token` is S2's continuation token of the bulk search, not a
+    // credential (catalog/resolveAbstractReplacementsCli.ts pages with it);
+    // refusing or dropping it would repeat page 1 forever.
+    queryParamExemptions: [{ path: "/graph/v1/paper/search/bulk", param: "token" }],
   },
   {
     host: "api.openalex.org",
