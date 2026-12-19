@@ -24,6 +24,7 @@ import {
   requestWithRetry,
 } from "../../collect/http/requestWithRetry.js";
 import { firstUnusable } from "../../collect/signals/payload.js";
+import { type PacerGate, processPacerGate, withPacerGate } from "../shared/pacerClient.js";
 import { isSurveyLike, type SurveyPaperLike } from "../shared/surveyLike.js";
 import {
   type BuildCompletenessLike,
@@ -65,6 +66,10 @@ export interface DiscoverSeedsDeps extends OpenAlexDeps {
   cacheDir: string;
   /** R2-14: S2 key (`x-api-key`) for the seed search, when configured. */
   s2ApiKey?: string | null;
+  /** #742 PR2b: the global Pacer for the S2 search / batch requests.
+   * Omitted = the process client (PAPERPILOT_PACER_URL/_TOKEN; none when
+   * unset); `null` = off. */
+  s2Gate?: PacerGate | null;
 }
 
 /** R2-14: retry budget of the S2 search when it stands in for a failed
@@ -93,6 +98,9 @@ async function s2Get(
 ): Promise<HttpResponseLike | null> {
   const headers: Record<string, string> = { "User-Agent": "PaperPilot/0.1" };
   if (deps.s2ApiKey) headers["x-api-key"] = deps.s2ApiKey;
+  // #742 PR2b: every attempt takes a global S2 slot first (the same Pacer
+  // as S2CitationSource). Env unset: `deps` itself, unchanged.
+  const gate = deps.s2Gate === undefined ? processPacerGate() : deps.s2Gate;
   return (await requestWithRetry(
     {
       method,
@@ -103,7 +111,7 @@ async function s2Get(
       timeoutMs: options.timeoutMs,
       ...options.budget,
     },
-    deps,
+    withPacerGate(deps, gate, "s2"),
   )) as HttpResponseLike | null;
 }
 

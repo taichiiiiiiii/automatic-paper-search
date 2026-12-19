@@ -15,43 +15,65 @@
  *  - reserve `{resource, lane, runId}`; wait `waitMs` — measured by the
  *    DO's clock — on the local clock. Never wait until the absolute
  *    `notBefore` (the two clocks differ).
- *  - grace: if the local wait overshot by more than `graceMs[resource]`
- *    (the event loop was blocked), sending now would shrink the real gap to
- *    the next slot; cancel (best effort) and reserve again.
+ *  - grace (PR2b, #742 review): lateness is measured from BEFORE the
+ *    reserve request — (local time since the reserve request started) −
+ *    waitMs — so the reply's travel time counts as lateness too (the DO
+ *    computed waitMs somewhere inside that request). Past
+ *    `graceMs[resource]` sending now would shrink the real gap to the next
+ *    slot below the limit; cancel (best effort) and reserve again. The DO's
+ *    interval minus the grace stays above the limit: arXiv 16.5 s − 1 s ≥
+ *    15 s Crawl-delay, S2 1250 ms − 150 ms ≥ 1 s + 100 ms margin (pinned by
+ *    apps/api/test/lib/pacer.test.ts).
  *  - background lane: claim the slot with `commit` at notBefore and send
  *    only on 200. 409 `preempted` (a quick reservation took the slot) or
  *    `too_early`, or 404 (expired), → reserve again. Committing also moves
- *    the DO's anchor to the claim time, which only widens spacing.
+ *    the DO's anchor to the claim time, which only widens spacing. A slot
+ *    granted with waitMs 0 is already due and can no longer be preempted
+ *    (preemption needs notBefore > now), so it is not committed.
  *  - quick lane: no commit (it is never preempted; saves a DO request —
  *    the Free plan's 100k requests/day is shared with /api/themes).
  *  - 429 (`queue_full`, `background_busy`, `background_blocked`,
- *    `background_share`): wait `retryAfterMs` (or Retry-After) and retry.
- *  - anything else (unreachable, timeout, 5xx, 404 = PACER_ENABLED off,
- *    401, malformed answer): fall back to the run's own pacer for the rest
- *    of the process and log that once.
+ *    `background_share`): wait `retryAfterMs` (or Retry-After) and retry,
+ *    for as long as it takes — Pacer pressure never switches the Pacer
+ *    off (that would let this run send next to the others). The wait is
+ *    bounded by the workflow step's `timeout-minutes`; a progress line is
+ *    logged every {@link PACER_WAIT_LOG_EVERY_MS} of back-off and every
+ *    {@link PACER_ROUNDS_LOG_EVERY} re-reservations. To stop a stuck
+ *    Pacer, turn `PACER_ENABLED` off (the 404 below).
+ *  - only a Pacer that is not there falls back to the run's own pacer for
+ *    the rest of the process (logged once): unreachable, timeout, 5xx,
+ *    404 on reserve (PACER_ENABLED off), 401/403 (token), or an answer that
+ *    breaks the protocol (other 4xx, malformed body).
  *
  * The caller's HTTP timeout starts after {@link PacerGate.acquire}
  * resolves (the wait is never inside a request's timeout).
  */
 
+import type { FetchLike } from "../../collect/http/requestWithRetry.js";
+
 export type PacerResource = "s2" | "arxiv";
 export type PacerLane = "quick" | "background";
 
-/** Max local overshoot of `waitMs` before the slot is given up. S2: the
- * 250 ms margin of S2_KEYED_INTERVAL_MS (1250) over the 1 req/s key limit.
- * arXiv: 2 s (a 15 s Crawl-delay; the run's own pacer still keeps 15 s
- * between its own requests). */
+/** S2 grace: the DO's S2 interval (1250 ms) − 150 ms = 1100 ms ≥ the
+ * 1 req/s key limit + 100 ms margin (S2 throughput unchanged). */
+export const PACER_GRACE_S2_MS = 150;
+/** arXiv grace: the DO's arXiv interval (16.5 s) − 1 s ≥ the 15 s
+ * Crawl-delay. */
+export const PACER_GRACE_ARXIV_MS = 1_000;
+/** Max lateness (local time since the reserve request started − waitMs)
+ * before the slot is given up (see the header). */
 export const PACER_GRACE_MS: Readonly<Record<PacerResource, number>> = {
-  s2: 250,
-  arxiv: 2_000,
+  s2: PACER_GRACE_S2_MS,
+  arxiv: PACER_GRACE_ARXIV_MS,
 };
 /** Timeout of one call to the Pacer (reserve / commit / cancel). */
 export const PACER_HTTP_TIMEOUT_MS = 5_000;
-/** Re-reservations (grace, preempted, too_early) per acquire before the
- * client gives up on the Pacer for the rest of the process. */
-export const PACER_MAX_ROUNDS = 20;
-/** Total 429 back-off per acquire before the client gives up. */
-export const PACER_MAX_BACKOFF_MS = 15 * 60_000;
+/** A progress line every this many re-reservations (grace, preempted,
+ * too_early) of one acquire. Never a reason to stop using the Pacer. */
+export const PACER_ROUNDS_LOG_EVERY = 20;
+/** A progress line every this much 429 back-off of one acquire. Never a
+ * reason to stop using the Pacer (the step timeout bounds the wait). */
+export const PACER_WAIT_LOG_EVERY_MS = 5 * 60_000;
 const DEFAULT_RETRY_AFTER_MS = 1_000;
 
 export interface PacerHttpResponse {
@@ -96,7 +118,8 @@ export interface PacerClientStats {
 /** What a pacer (S2 / arXiv) calls before one send. */
 export interface PacerGate {
   /** Resolves when one request to `resource` may be sent now. Never
-   * rejects: a Pacer failure switches to the run's own pacer. */
+   * rejects: a Pacer that is not there switches to the run's own pacer;
+   * a busy one is waited out. */
   acquire(resource: PacerResource): Promise<void>;
 }
 
@@ -114,6 +137,9 @@ const defaultFetch: PacerFetch = async (url, init) => {
     headers: init.headers,
     body: init.body,
     signal: AbortSignal.timeout(init.timeoutMs),
+    // Never follow a redirect: the token must reach only the configured
+    // origin, and a redirect is not a Pacer answer (→ unreachable).
+    redirect: "error",
   });
   return resp;
 };
@@ -178,7 +204,11 @@ export class PacerClient implements PacerGate {
 
   private async acquireOrThrow(resource: PacerResource): Promise<void> {
     let backoff = 0;
-    for (let round = 0; round < PACER_MAX_ROUNDS; ) {
+    let nextBackoffLog = PACER_WAIT_LOG_EVERY_MS;
+    let rounds = 0;
+    for (;;) {
+      // Lateness is measured from before the reserve request (PR2b).
+      const requestedAt = this.clock();
       const got = await this.call("reserve", {
         resource,
         lane: this.deps.lane,
@@ -186,11 +216,17 @@ export class PacerClient implements PacerGate {
       });
       this.stats.reserves += 1;
       if (got.status === 429) {
+        // Pacer pressure: wait, however long (never fall back on it).
         const wait = Math.max(1, got.retryAfterMs ?? DEFAULT_RETRY_AFTER_MS);
         backoff += wait;
-        if (backoff > PACER_MAX_BACKOFF_MS) throw new Fallback("waited too long on 429");
         this.stats.backoffs += 1;
         this.stats.waitMs += wait;
+        if (backoff >= nextBackoffLog) {
+          nextBackoffLog += PACER_WAIT_LOG_EVERY_MS;
+          this.deps.logger?.warn(
+            `global pacer: still waiting for a ${resource} slot (${Math.round(backoff / 1000)} s of 429 back-off so far)`,
+          );
+        }
         await this.sleep(wait);
         continue;
       }
@@ -199,19 +235,25 @@ export class PacerClient implements PacerGate {
       if (got.status !== 200 || typeof id !== "string" || waitMs === null || waitMs < 0) {
         throw new Fallback(`reserve answered ${got.status}`);
       }
-      round += 1;
+      rounds += 1;
+      if (rounds % PACER_ROUNDS_LOG_EVERY === 0) {
+        this.deps.logger?.warn(
+          `global pacer: still no ${resource} slot after ${rounds} reservations; waiting on`,
+        );
+      }
       // The DO's waitMs on the local clock (never the absolute notBefore).
-      const start = this.clock();
       if (waitMs > 0) await this.sleep(waitMs);
-      const waited = this.clock() - start;
-      this.stats.waitMs += waited;
-      if (waited - waitMs > this.grace[resource]) {
+      const elapsed = this.clock() - requestedAt;
+      this.stats.waitMs += Math.max(0, elapsed);
+      if (elapsed - waitMs > this.grace[resource]) {
         // Sending this late would shrink the gap to the next slot.
         this.stats.graceRetries += 1;
         await this.cancelQuietly(id);
         continue;
       }
-      if (this.deps.lane === "quick") return;
+      // quick is never preempted; a slot due at once (waitMs 0) cannot be
+      // preempted any more either (preemption needs notBefore > now).
+      if (this.deps.lane === "quick" || waitMs === 0) return;
       // Background: the slot is ours only if the claim succeeds.
       const claim = await this.call("commit", { reservationId: id });
       this.stats.commits += 1;
@@ -231,7 +273,6 @@ export class PacerClient implements PacerGate {
       }
       throw new Fallback(`commit answered ${claim.status}`);
     }
-    throw new Fallback(`no slot after ${PACER_MAX_ROUNDS} reservations`);
   }
 
   /** Gives a slot back (after notBefore the DO answers 409 already_started
@@ -340,4 +381,30 @@ export function processPacerGate(): PacerClient | null {
 /** Tests only. */
 export function resetProcessPacerGateForTests(): void {
   processGate = undefined;
+}
+
+/**
+ * #742 PR2b: HTTP deps (`requestWithRetry`-style: `fetchImpl` + optional
+ * monotonic `now`) whose every send — each retry included — first takes a
+ * global Pacer slot for `resource`. The send's timeout starts after the wait
+ * (it is set inside the real fetch), and the wait is taken off `now`, so it
+ * is not charged to a retry deadline either (a rate limiter that reads the
+ * same `now` only waits longer). `gate === null` (env unset) returns `deps`
+ * itself: not one byte of the request path changes.
+ */
+export function withPacerGate<D extends { fetchImpl: FetchLike; now?: () => number }>(
+  deps: D,
+  gate: PacerGate | null,
+  resource: PacerResource,
+): D {
+  if (gate === null) return deps;
+  const baseNow = deps.now ?? (() => performance.now());
+  let gatedMs = 0;
+  const fetchImpl: FetchLike = async (url, init) => {
+    const t0 = baseNow();
+    await gate.acquire(resource);
+    gatedMs += Math.max(0, baseNow() - t0);
+    return deps.fetchImpl(url, init);
+  };
+  return { ...deps, fetchImpl, now: () => baseNow() - gatedMs };
 }

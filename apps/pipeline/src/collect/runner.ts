@@ -5,6 +5,7 @@
  */
 
 import { dirname, join } from "node:path";
+import { type PacerGate, processPacerGate, withPacerGate } from "../lineage/shared/pacerClient.js";
 import type { Env } from "./config/env.js";
 import type { Config, LlmConfig } from "./config/types.js";
 import { CSVExporter } from "./exporters/csv.js";
@@ -60,6 +61,11 @@ export interface RunnerDeps {
   /** Wall clock, for dates/timestamps/export filenames — injected for determinism. */
   clock?: () => Date;
   logger?: Logger;
+  /** #742 PR2b: the global Pacer for the S2 source and the S2 citation /
+   * author signals. Omitted = the process client (PAPERPILOT_PACER_URL /
+   * _TOKEN; none when unset, then the deps are passed on unchanged);
+   * `null` = off. */
+  s2Gate?: PacerGate | null;
   /** Overrides the default `paperpilot/data/paper_repos.json` path for GitHubSignal. */
   githubCuratedMapPath?: string;
   /**
@@ -115,6 +121,12 @@ export class PipelineRunner {
 
   // ---- builders ----
 
+  /** #742 PR2b: S2 HTTP deps behind the global Pacer (env unset: as is). */
+  private s2Gated<D extends { fetchImpl: FetchLike; now?: () => number }>(deps: D): D {
+    const gate = this.deps.s2Gate === undefined ? processPacerGate() : this.deps.s2Gate;
+    return withPacerGate(deps, gate, "s2");
+  }
+
   private buildSources(): SourceEntry[] {
     const srcsCfg = this.config.sources ?? {};
     const env = this.config.env;
@@ -135,13 +147,13 @@ export class PipelineRunner {
       entries.push({
         source: new S2Source(
           { enabled: srcsCfg.s2.enabled, delaySeconds: srcsCfg.s2.delay_seconds },
-          {
+          this.s2Gated({
             fetchImpl: this.deps.fetchImpl,
             apiKey: env.s2ApiKey,
             sleep: this.deps.sleep,
             now: this.deps.now,
             logger: this.deps.logger,
-          },
+          }),
         ),
         enabled: srcsCfg.s2.enabled ?? true,
       });
@@ -192,25 +204,31 @@ export class PipelineRunner {
 
     if (sigCfg.citation) {
       signals.push(
-        new CitationSignal(sigCfg.citation, {
-          fetchImpl: this.deps.fetchImpl,
-          apiKey: env.s2ApiKey,
-          sleep: this.deps.sleep,
-          now: this.deps.now,
-          today: this.deps.clock,
-          logger: this.deps.logger,
-        }),
+        new CitationSignal(
+          sigCfg.citation,
+          this.s2Gated({
+            fetchImpl: this.deps.fetchImpl,
+            apiKey: env.s2ApiKey,
+            sleep: this.deps.sleep,
+            now: this.deps.now,
+            today: this.deps.clock,
+            logger: this.deps.logger,
+          }),
+        ),
       );
     }
     if (sigCfg.author) {
       signals.push(
-        new AuthorSignal(sigCfg.author, {
-          fetchImpl: this.deps.fetchImpl,
-          apiKey: env.s2ApiKey,
-          sleep: this.deps.sleep,
-          now: this.deps.now,
-          logger: this.deps.logger,
-        }),
+        new AuthorSignal(
+          sigCfg.author,
+          this.s2Gated({
+            fetchImpl: this.deps.fetchImpl,
+            apiKey: env.s2ApiKey,
+            sleep: this.deps.sleep,
+            now: this.deps.now,
+            logger: this.deps.logger,
+          }),
+        ),
       );
     }
     if (sigCfg.github) {

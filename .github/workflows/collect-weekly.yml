@@ -50,6 +50,13 @@ jobs:
           PAPERPILOT_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PAPERPILOT_CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
           PAPERPILOT_GROQ_API_KEY: ${{ secrets.PAPERPILOT_GROQ_API_KEY || secrets.GROQ_API_KEY }}
+          # #742 PR2b (design 56 §1.5): the keyed S2 requests of the collector
+          # (S2 source, citation / author signals) take a global Pacer slot
+          # too, so this step shares the key's 1 req/s with every other run.
+          # Off while the repo variable or the secret is unset.
+          PAPERPILOT_PACER_URL: ${{ vars.PAPERPILOT_PACER_URL }}
+          PAPERPILOT_PACER_TOKEN: ${{ secrets.PAPERPILOT_PACER_TOKEN }}
+          PAPERPILOT_PACER_LANE: background
         run: pnpm exec tsx apps/pipeline/src/collect/cli.ts --config data/config/config.yaml --fail-on-errors
 
       - name: Rebuild conference-local projections

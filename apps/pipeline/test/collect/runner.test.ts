@@ -811,3 +811,57 @@ it("test_build_signals_citation_before_author", () => {
   const names = runner.signals.map((s) => s.constructor.name);
   expect(names.indexOf("CitationSignal")).toBeLessThan(names.indexOf("AuthorSignal"));
 });
+
+it("#742 PR2b: the S2 source and the S2 signals send through the global Pacer (when configured)", async () => {
+  const config = buildConfig({
+    sources: {
+      s2: { enabled: true, delay_seconds: 0 },
+      openalex: { enabled: true, delay_seconds: 0 },
+    },
+    signals: { citation: {}, author: {}, github: { enabled: true } },
+  });
+  const log: string[] = [];
+  const fetchImpl = async (url: string): Promise<HttpResponseLike> => {
+    log.push(`fetch ${url.split("?")[0]}`);
+    return { status: 200, json: async () => ({ data: [] }) };
+  };
+  const s2Gate = {
+    acquire: async (resource: "s2" | "arxiv") => {
+      log.push(`gate ${resource}`);
+    },
+  };
+  const gated = buildRunner(config, { fetchImpl, s2Gate });
+  const depsOf = (x: unknown) =>
+    (x as { httpDeps?: RunnerDeps; deps?: RunnerDeps }).httpDeps ??
+    (x as { deps: RunnerDeps }).deps;
+  const s2 = gated.sources.find((e) => e.source.name === "s2")?.source;
+  const citation = gated.signals.find((x) => x.constructor.name === "CitationSignal");
+  const author = gated.signals.find((x) => x.constructor.name === "AuthorSignal");
+  for (const target of [s2, citation, author]) {
+    log.length = 0;
+    await depsOf(target).fetchImpl("https://api.semanticscholar.org/graph/v1/x", {
+      method: "GET",
+      timeoutMs: 1,
+    });
+    expect(log).toEqual(["gate s2", "fetch https://api.semanticscholar.org/graph/v1/x"]);
+  }
+  // Non-S2 callers never take an S2 slot.
+  const openalex = gated.sources.find((e) => e.source.name === "openalex")?.source;
+  const github = gated.signals.find((x) => x.constructor.name === "GitHubSignal");
+  expect(depsOf(github).fetchImpl).toBe(fetchImpl);
+  log.length = 0;
+  await depsOf(openalex).fetchImpl("https://api.openalex.org/works", {
+    method: "GET",
+    timeoutMs: 1,
+  });
+  expect(log).toEqual(["fetch https://api.openalex.org/works"]);
+
+  // Env unset (this test process): the deps are passed on unchanged.
+  const plain = buildRunner(config, { fetchImpl });
+  const plainS2 = plain.sources.find((e) => e.source.name === "s2")?.source;
+  expect(depsOf(plainS2).fetchImpl).toBe(fetchImpl);
+  for (const name of ["CitationSignal", "AuthorSignal"]) {
+    const sig = plain.signals.find((x) => x.constructor.name === name);
+    expect(depsOf(sig).fetchImpl).toBe(fetchImpl);
+  }
+});

@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 1: Pacer client を有効にする前に直すこと（PR2b、#742、Refs #718）
+
+- 遅れを reserve の要求を出す前から測る（「経過時間 − `waitMs`」、返事の遅れも数える）。猶予は arXiv 1 s・S2 150 ms。Worker の Pacer の arXiv の間隔を 15 s → **16.5 s** に（16.5 − 1 ≥ Crawl-delay 15 s）。S2 は 1250 ms のまま（1250 − 150 ≥ 1 秒 1 回＋100 ms）。`apps/api/test/lib/pacer.test.ts` は等号の固定をやめ、「間隔 ≥ 上限＋猶予」を pipeline の定数から確かめる。
+- 429 の待ちや取り直しの回数では Pacer を切らない（step の timeout まで待ち、5 分ごと・20 回ごとにログ）。切るのは届かない・時間切れ・5xx・404・401/403・約束を外れた返事だけ。
+- 種の検索（`discoverSeeds` の `paper/search`・`paper/batch`）と collect-weekly の collector の S2（source・citation/author の signal）も `withPacerGate` で Pacer を通す。env が無ければ deps をそのまま渡す（動きは 1 バイトも変わらない。テストで固定）。collector の step に Pacer の 3 つの値（background）を足した。
+- 軽微: Pacer の fetch は `redirect: "error"`、`waitMs` 0 の background の予約は commit しない、`ArxivPacer` は全体の枠を待つ間に来た demand にその枠を渡す。design 56 §1.5 に `arxiv` の資源は arxiv.org の HTML だけであることと、Pacer の外に残る S2 の呼び出しの一覧（手で動かす CLI は生成の時間を外して流す）を書いた。
+
 ### Added — 段階 1: pipeline の全体 Pacer client（PR2、#742、Refs #718）
 
 - `apps/pipeline/src/lineage/shared/pacerClient.ts`: S2 の pacer（`S2CitationSource`、#555）と arXiv の pacer（`ArxivPacer`、#605）が、run の中の間隔を守った後で Worker の Pacer に予約を取る。待ちは `waitMs`（DO の時計）で、手元の待ちが猶予（S2 250 ms・arXiv 2 s）を超えたら取り消して取り直す。background は予定時刻に `commit` で枠を確保し、200 のときだけ送る（409 preempted / too_early、404 なら取り直す）。quick は commit しない。429 は `retryAfterMs` / `Retry-After` だけ待つ。届かない・5xx・404（フラグ off）・401 のときはそのプロセスの残りを今の pacer だけで続ける（ログ 1 回）。HTTP のタイムアウトは待ちの後に始まる。

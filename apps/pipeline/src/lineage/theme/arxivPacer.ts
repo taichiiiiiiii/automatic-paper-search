@@ -31,6 +31,12 @@ import { type PacerGate, processPacerGate } from "../shared/pacerClient.js";
 /** arXiv robots.txt `Crawl-delay: 15` (seconds), as milliseconds. */
 export const ARXIV_CRAWL_DELAY_MS = 15_000;
 
+/** #742 PR2b: a global Pacer slot handed from one request to the next is
+ * used only this soon after the gate granted it (both run in the same
+ * tick); later it is dropped (it stays counted as sent) and the next
+ * request asks the gate again. */
+export const GATE_HANDOFF_MAX_MS = 50;
+
 export const PRIORITY_DEMAND = 0;
 export const PRIORITY_PREFETCH = 1;
 
@@ -70,6 +76,9 @@ export class ArxivPacer {
   private busy = false;
   private readonly waiters: Waiter[] = [];
   private seq = 0;
+  /** #742 PR2b: when a global slot was handed over (a prefetch yielded to
+   * a demand, or a ticket was cancelled, right after the gate). */
+  private handedSlotAt: number | null = null;
   /** Number of requests started through this pacer (telemetry / tests). */
   started = 0;
 
@@ -103,28 +112,43 @@ export class ArxivPacer {
           return;
         }
         try {
-          // Wait out the spacing; a prefetch yields to a demand that
-          // arrived meanwhile (re-queued at its own priority).
+          const gate = this.deps.gate ?? null;
           for (;;) {
-            const wait = this.waitMs();
-            if (wait > 0) await this.deps.sleep(wait);
-            if (isCancelled()) return;
+            // Wait out the spacing; a prefetch yields to a demand that
+            // arrived meanwhile (re-queued at its own priority).
+            for (;;) {
+              const wait = this.waitMs();
+              if (wait > 0) await this.deps.sleep(wait);
+              if (isCancelled()) return;
+              if (waiter.priority > PRIORITY_DEMAND && this.hasWaiterAbove(waiter.priority)) {
+                this.release();
+                await this.acquire(waiter);
+                if (isCancelled()) return;
+                continue;
+              }
+              if (this.waitMs() > 0) continue;
+              break;
+            }
+            // #742: the global slot (all runs). The request's own timeout
+            // starts in `fn`, after this wait.
+            if (gate === null || this.takeHandedSlot()) break;
+            await gate.acquire("arxiv");
+            if (isCancelled()) {
+              // Not sent: the next request may use the slot right away.
+              this.handedSlotAt = this.deps.clock();
+              return;
+            }
+            // This pacer's lock was held during the gate wait: a demand
+            // that arrived meanwhile goes first, on this very slot (no
+            // second gate wait); the prefetch queues again.
             if (waiter.priority > PRIORITY_DEMAND && this.hasWaiterAbove(waiter.priority)) {
+              this.handedSlotAt = this.deps.clock();
               this.release();
               await this.acquire(waiter);
               if (isCancelled()) return;
               continue;
             }
-            if (this.waitMs() > 0) continue;
             break;
-          }
-          // #742: the global slot (all runs). The request's own timeout
-          // starts in `fn`, after this wait. A ticket cancelled meanwhile
-          // does not send (its slot just stays counted as sent).
-          const gate = this.deps.gate ?? null;
-          if (gate !== null) {
-            await gate.acquire("arxiv");
-            if (isCancelled()) return;
           }
           st.v = "started";
           this.markStart();
@@ -192,6 +216,14 @@ export class ArxivPacer {
     } catch {
       // The in-process spacing still holds; the stamp is best effort.
     }
+  }
+
+  /** Takes a global slot handed over within {@link GATE_HANDOFF_MAX_MS}
+   * (the next request runs in the same tick, so it is not late). */
+  private takeHandedSlot(): boolean {
+    const at = this.handedSlotAt;
+    this.handedSlotAt = null;
+    return at !== null && this.deps.clock() - at <= GATE_HANDOFF_MAX_MS;
   }
 
   private hasWaiterAbove(priority: number): boolean {

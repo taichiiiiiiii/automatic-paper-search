@@ -3,10 +3,14 @@
  * into the S2 pacer (s2Citations.ts, #555) and the arXiv pacer
  * (arxivPacer.ts, #605). Fake HTTP and a virtual clock only.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FetchInit, HttpResponseLike } from "../../../src/collect/http/requestWithRetry.js";
 import {
+  PACER_GRACE_ARXIV_MS,
   PACER_GRACE_MS,
+  PACER_GRACE_S2_MS,
+  PACER_ROUNDS_LOG_EVERY,
+  PACER_WAIT_LOG_EVERY_MS,
   PacerClient,
   type PacerFetch,
   type PacerGate,
@@ -18,8 +22,15 @@ import {
   pacerRunIdFromEnv,
   processPacerGate,
   resetProcessPacerGateForTests,
+  withPacerGate,
 } from "../../../src/lineage/shared/pacerClient.js";
-import { ArxivPacer, processArxivPacer } from "../../../src/lineage/theme/arxivPacer.js";
+import {
+  ArxivPacer,
+  GATE_HANDOFF_MAX_MS,
+  PRIORITY_DEMAND,
+  PRIORITY_PREFETCH,
+  processArxivPacer,
+} from "../../../src/lineage/theme/arxivPacer.js";
 import { S2_KEYED_INTERVAL_MS, S2CitationSource } from "../../../src/lineage/theme/s2Citations.js";
 
 const URL_BASE = "https://pacer.example.workers.dev";
@@ -49,8 +60,14 @@ interface Harness {
 }
 
 /** `script` answers the calls in order; `overshoot` adds that many ms to
- * the n-th sleep (a blocked event loop). */
-function harness(lane: PacerLane, script: Step[], overshoot: Record<number, number> = {}): Harness {
+ * the n-th sleep (a blocked event loop); `replyDelayMs[n]` is how long the
+ * n-th Pacer call takes (the clock moves while the answer travels). */
+function harness(
+  lane: PacerLane,
+  script: Step[],
+  overshoot: Record<number, number> = {},
+  replyDelayMs: Record<number, number> = {},
+): Harness {
   const clock = { t: 1_000 };
   const calls: Harness["calls"] = [];
   const sleeps: number[] = [];
@@ -66,6 +83,7 @@ function harness(lane: PacerLane, script: Step[], overshoot: Record<number, numb
     });
     expect(init.headers["content-type"]).toBe("application/json");
     const next = queue.shift();
+    clock.t += replyDelayMs[calls.length - 1] ?? 0;
     if (next === undefined) throw new Error(`unscripted call ${op}`);
     if (next instanceof Error) throw next;
     return next;
@@ -216,8 +234,14 @@ describe("grace: a late wake-up gives the slot up and reserves again", () => {
     expect(ops(h)).toEqual(["reserve"]);
   });
 
-  it("arXiv: 2 s grace", async () => {
-    const ok = harness("quick", [granted("arxiv_a", 15_000)], { 0: 1_500 });
+  it("grace values: S2 150 ms, arXiv 1 s", () => {
+    expect(PACER_GRACE_MS).toEqual({ s2: PACER_GRACE_S2_MS, arxiv: PACER_GRACE_ARXIV_MS });
+    expect(PACER_GRACE_S2_MS).toBe(150);
+    expect(PACER_GRACE_ARXIV_MS).toBe(1_000);
+  });
+
+  it("arXiv: 1 s grace", async () => {
+    const ok = harness("quick", [granted("arxiv_a", 15_000)], { 0: PACER_GRACE_MS.arxiv });
     await ok.client.acquire("arxiv");
     expect(ops(ok)).toEqual(["reserve"]);
     const late = harness("quick", [granted("arxiv_a", 15_000), OK, granted("arxiv_b", 0)], {
@@ -228,12 +252,41 @@ describe("grace: a late wake-up gives the slot up and reserves again", () => {
   });
 
   it("a background slot overshot past the grace is not claimed", async () => {
-    const h = harness("background", [granted("s2_a", 500), OK, granted("s2_b", 0), OK], {
+    const h = harness("background", [granted("s2_a", 500), OK, granted("s2_b", 300), OK], {
       0: 400,
     });
     await h.client.acquire("s2");
     expect(ops(h)).toEqual(["reserve", "cancel", "reserve", "commit"]);
     expect(h.calls[3]?.body).toEqual({ reservationId: "s2_b" });
+  });
+
+  it("lateness counts the reserve reply's travel time (measured from before the request)", async () => {
+    // Sleep itself is exact; the reply alone takes grace + 1 ms.
+    for (const resource of ["s2", "arxiv"] as const) {
+      const g = PACER_GRACE_MS[resource];
+      const late = harness(
+        "quick",
+        [granted(`${resource}_a`, 1000), OK, granted(`${resource}_b`, 0)],
+        {},
+        { 0: g + 1 },
+      );
+      await late.client.acquire(resource);
+      expect(ops(late), resource).toEqual(["reserve", "cancel", "reserve"]);
+      // Reply delay + sleep overshoot add up: each alone is within the grace.
+      const sum = harness(
+        "quick",
+        [granted(`${resource}_a`, 1000), OK, granted(`${resource}_b`, 0)],
+        {
+          0: Math.ceil(g / 2) + 1,
+        },
+        { 0: Math.ceil(g / 2) },
+      );
+      await sum.client.acquire(resource);
+      expect(ops(sum), resource).toEqual(["reserve", "cancel", "reserve"]);
+      const ok = harness("quick", [granted(`${resource}_a`, 1000)], { 0: g - 10 }, { 0: 10 });
+      await ok.client.acquire(resource);
+      expect(ops(ok), resource).toEqual(["reserve"]);
+    }
   });
 });
 
@@ -257,6 +310,13 @@ describe("background lane: claim with commit, send only on 200", () => {
     expect(ops(h)).toEqual(["reserve", "commit", "reserve", "commit"]);
     expect(h.calls[3]?.body).toEqual({ reservationId: "arxiv_b" });
     expect(h.client.stats.claimRetries).toBe(1);
+  });
+
+  it("waitMs 0: already due, cannot be preempted -> no commit", async () => {
+    const h = harness("background", [granted("s2_a", 0)]);
+    await h.client.acquire("s2");
+    expect(ops(h)).toEqual(["reserve"]);
+    expect(h.client.stats.commits).toBe(0);
   });
 
   it("409 too_early -> cancel + re-reserve; 404 expired -> re-reserve", async () => {
@@ -298,10 +358,48 @@ describe("429: back off per retryAfterMs / Retry-After", () => {
     const h = harness("background", [
       answer(429, { ok: false, error: "background_blocked" }, { "retry-after": "3" }),
       granted("arxiv_a", 0),
-      OK,
     ]);
     await h.client.acquire("arxiv");
     expect(h.sleeps).toEqual([3000]);
+  });
+});
+
+describe("Pacer pressure never switches the Pacer off (PR2b)", () => {
+  it("sustained 429 (an hour of background_blocked) keeps waiting, then sends via the Pacer", async () => {
+    const n = 3600; // 1 s each = 60 min, past the old 15 min give-up
+    const script: Step[] = [];
+    for (let i = 0; i < n; i++) {
+      script.push(answer(429, { ok: false, error: "background_blocked", retryAfterMs: 1000 }));
+    }
+    script.push(granted("arxiv_a", 500), OK, granted("arxiv_b", 0));
+    const h = harness("background", script);
+    await h.client.acquire("arxiv");
+    expect(h.client.fallbackReason).toBeNull();
+    expect(h.client.stats.backoffs).toBe(n);
+    expect(ops(h).slice(-2)).toEqual(["reserve", "commit"]);
+    // progress lines only (every 5 min of back-off), never the fallback line
+    expect(h.warnings).toHaveLength(Math.floor((n * 1000) / PACER_WAIT_LOG_EVERY_MS));
+    expect(h.warnings.every((w) => /still waiting for a arxiv slot/.test(w))).toBe(true);
+    // the gate is still on for the next request
+    await h.client.acquire("arxiv");
+    expect(ops(h).at(-1)).toBe("reserve");
+    expect(h.client.fallbackReason).toBeNull();
+  });
+
+  it("many re-reservations (preempted again and again) keep the gate", async () => {
+    const n = PACER_ROUNDS_LOG_EVERY * 2 + 3;
+    const script: Step[] = [];
+    for (let i = 0; i < n; i++) {
+      script.push(granted(`s2_${i}`, 100), answer(409, { ok: false, error: "preempted" }));
+    }
+    script.push(granted("s2_last", 100), OK);
+    const h = harness("background", script);
+    await h.client.acquire("s2");
+    expect(h.client.fallbackReason).toBeNull();
+    expect(h.client.stats.claimRetries).toBe(n);
+    expect(h.calls.at(-1)?.body).toEqual({ reservationId: "s2_last" });
+    expect(h.warnings).toHaveLength(2);
+    expect(h.warnings[0]).toMatch(/still no s2 slot after 20 reservations/);
   });
 });
 
@@ -312,6 +410,7 @@ describe("fallback: the run's own pacer for the rest of the run", () => {
     ["disabled (404)", answer(404, "Not Found")],
     ["5xx", answer(503, { ok: false, error: "pacer_unavailable" })],
     ["401", answer(401, { ok: false, error: "unauthorized" })],
+    ["403", answer(403, { ok: false, error: "forbidden" })],
     ["malformed", answer(200, { ok: true })],
   ];
   for (const [name, step] of cases) {
@@ -329,7 +428,7 @@ describe("fallback: the run's own pacer for the rest of the run", () => {
   }
 
   it("a commit 5xx falls back too", async () => {
-    const h = harness("background", [granted("s2_a", 0), answer(500, {})]);
+    const h = harness("background", [granted("s2_a", 10), answer(500, {})]);
     await h.client.acquire("s2");
     expect(h.client.fallbackReason).toMatch(/commit answered 500/);
   });
@@ -433,8 +532,8 @@ describe("wiring: the gate runs after the local pacer and before the request", (
     for (const lane of ["background", "quick"] as const) {
       const script =
         lane === "background"
-          ? [granted("s2_a", 0), OK, granted("s2_b", 0), OK]
-          : [granted("s2_a", 0), granted("s2_b", 0)];
+          ? [granted("s2_a", 10), OK, granted("s2_b", 10), OK]
+          : [granted("s2_a", 10), granted("s2_b", 10)];
       const h = harness(lane, script);
       const s2 = new S2CitationSource(null, {
         fetchImpl: async (): Promise<HttpResponseLike> => ({
@@ -452,5 +551,133 @@ describe("wiring: the gate runs after the local pacer and before the request", (
         lane === "background" ? ["reserve", "commit", "reserve", "commit"] : ["reserve", "reserve"],
       );
     }
+  });
+});
+
+describe("PR2b minor: the Pacer's own fetch", () => {
+  it("never follows a redirect (redirect: 'error')", async () => {
+    const seen: RequestInit[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      seen.push(init);
+      return new Response(JSON.stringify({ ok: true, reservationId: "s2_a", waitMs: 0 }), {
+        status: 200,
+      });
+    });
+    try {
+      const c = new PacerClient({ url: URL_BASE, token: TOKEN, lane: "quick", runId: "1-1" });
+      await c.acquire("s2");
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.redirect).toBe("error");
+      expect(c.fallbackReason).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("arXiv pacer: the lock held during the gate wait (PR2b)", () => {
+  it("a demand that arrived during a prefetch's gate wait goes first, on that slot", async () => {
+    const log: string[] = [];
+    const clock = { t: 0 };
+    const releases: Array<() => void> = [];
+    const gate: PacerGate = {
+      acquire: () =>
+        new Promise<void>((r) => {
+          log.push("gate");
+          releases.push(r);
+        }),
+    };
+    const pacer = new ArxivPacer({
+      sleep: async (ms) => {
+        clock.t += ms;
+      },
+      clock: () => clock.t,
+      delayMs: 15_000,
+      gate,
+    });
+    const prefetch = pacer.schedule(async () => {
+      log.push("prefetch");
+      return 1;
+    }, PRIORITY_PREFETCH);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(log).toEqual(["gate"]);
+    const demand = pacer.run(async () => {
+      log.push("demand");
+      return 2;
+    }, PRIORITY_DEMAND);
+    releases.shift()?.(); // the prefetch's slot arrives
+    expect(await demand).toBe(2);
+    // The demand used that slot (no second gate wait before it).
+    expect(log).toEqual(["gate", "demand"]);
+    // The prefetch asks the gate again, after the local delay.
+    for (let i = 0; i < 20 && releases.length === 0; i++) await Promise.resolve();
+    releases.shift()?.();
+    expect(await prefetch.promise).toBe(1);
+    expect(log).toEqual(["gate", "demand", "gate", "prefetch"]);
+    expect(pacer.started).toBe(2);
+  });
+
+  it("a handed-over slot is not used once it is older than the handoff window", async () => {
+    const clock = { t: 0 };
+    let gates = 0;
+    const releases: Array<() => void> = [];
+    const gate: PacerGate = {
+      acquire: () =>
+        new Promise<void>((r) => {
+          gates += 1;
+          releases.push(r);
+        }),
+    };
+    const pacer = new ArxivPacer({ sleep: async () => {}, clock: () => clock.t, delayMs: 0, gate });
+    const ticket = pacer.schedule(async () => 1);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    ticket.cancel();
+    releases.shift()?.(); // cancelled after the gate: slot handed over
+    expect(await ticket.promise).toBeNull();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    clock.t += GATE_HANDOFF_MAX_MS + 1;
+    const next = pacer.run(async () => 2);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(gates).toBe(2); // asked the gate again
+    releases.shift()?.();
+    expect(await next).toBe(2);
+  });
+});
+
+describe("withPacerGate: S2 requests outside S2CitationSource (PR2b)", () => {
+  const fetchImpl = async (): Promise<HttpResponseLike> => ({
+    status: 200,
+    headers: { get: () => null },
+    json: async () => ({}),
+  });
+
+  it("no gate (env unset): the very same deps object", () => {
+    const deps = { fetchImpl, now: () => 0, cacheDir: "x" };
+    expect(withPacerGate(deps, null, "s2")).toBe(deps);
+  });
+
+  it("every send takes a slot first; the wait is off the deadline clock", async () => {
+    const clock = { t: 0 };
+    const log: string[] = [];
+    const deps = {
+      fetchImpl: async (url: string, _init: FetchInit) => {
+        log.push(`fetch ${url}@${clock.t}`);
+        return fetchImpl();
+      },
+      now: () => clock.t,
+    };
+    const gated = withPacerGate(deps, recordingGate(log, 3_000, clock), "s2");
+    expect(gated).not.toBe(deps);
+    await gated.fetchImpl("u1", { method: "GET", timeoutMs: 1 });
+    await gated.fetchImpl("u2", { method: "GET", timeoutMs: 1 });
+    expect(log).toEqual([
+      "gate:s2:start",
+      "gate:s2:done",
+      "fetch u1@3000",
+      "gate:s2:start",
+      "gate:s2:done",
+      "fetch u2@6000",
+    ]);
+    expect(gated.now?.()).toBe(0);
   });
 });
