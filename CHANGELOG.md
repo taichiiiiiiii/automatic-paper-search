@@ -6,6 +6,16 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 段階 3 PR3a: GitHub 側の workflow の手直し（#788、design 57 §9.5・D-57-5/6/13/14、Refs #782 #718）
+
+- `pages-release.yml`: `fast-publish` と `validate` の**最初の step** に `admit`（新しいジョブは作らない、#602）。develop がすでに新しい中身（鮮度の確認のパス）を持つ古い release は、validate・build を走らせずに約 1 分で抜ける。compare API が使えない・判断できないときは今どおり進み、配備の直前の鮮度の確認も残した。
+- concurrency: `pages.yml` に `pages-push-develop`（待ちは最新の 1 本）、`theme-on-demand`・`collect-weekly`・`conference-on-demand` の `release` ジョブにだけ呼び出し側ごとの group（`queue: max`、取り消さない。theme-on-demand の生成・promote は今どおり並ぶ）、`data-audit` に ref ごとの group（PR だけ取り消す）。
+- `tests.yml`: develop・main への push は commit ごとの group で取り消さない（後の push がコードのマージの tests を取り消さない）。配るパス（P）だけを変える push では動かさない（PR の必須のチェックは変わらない）。
+- `regen-themes.yml`（D-57-13）: 候補と promote の許可パスを、この run で変わったテーマのディレクトリだけに絞った。regen の最中に theme-on-demand・theme-feeds が別のテーマや manifest を変えても、regen の promote が「生成の後に develop が変わった」で落ちない。
+- `theme-feeds.yml`（D-57-14）: `commit-push` が rebase のたびに `themes-manifest.json` を先端の木から作り直す（別の commit）。並んだ公開で rebase が manifest でぶつかり 3 回とも push に失敗する、を無くした。
+- ロールバックの前に待ちの release を取り消す件と #782 の S5 は PR3c（#791）に分けた（今のロールバックの workflow の形では最初の step が列の後ろでしか動かない、取り消すと watchdog が問題として知らせる）。
+- 公開の基準・監査済み 4 テーマのバイトは変えていない。テスト: workflow の契約テスト `d57-stage3-pr3a.test.ts`（`admit` の bash を偽の `gh` で流す、regen の package の step を一時の repo で流す、`paths-ignore` を追跡中の全ファイルで P と突き合わせる、`cf/**` で起動する workflow が無い）、`commitAndPush` の実の git のテスト（今の不具合の再現と直った形）。
+
 ### Fixed — 段階 3 PR2: 版の形式のライブラリ・promote の `as_of` の規則・`_quality.json` の `--now`（#785、design 57 §12、Refs #782 #718）
 
 - GitHub の promote の `as_of` を design 57 §3.4 の規則 max(凍結の時刻 `PROMOTE_AS_OF`, 先端の `lineage-quality-v1.json` の `as_of`) にした。**先端の `as_of` は CAS・fast-forward でない push の再試行のたびに、その試しで取った先端から読み直す**（今まではループの前に 1 回だけ決めていた）。重なった run で後から promote した run が古い `as_of` で品質表を作り直し、先に公開された別のテーマが `timestamp_not_future` で blocked のまま公開される穴（design 57 §2.4 の 1）を塞ぐバグ修正。凍結の時刻が今＋120 s より先なら promote しない。先端の `as_of` が未来なら警告だけ、読めなければ警告して今までの規則（凍結の時刻）に戻る。`generated_at` は `as_of` に入れない（`timestamp_not_future` は厳しいまま）。
