@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — design 57: 段階 3 の取り込み・ゲート・版の形式（#782、Refs #718）
+
+- design 56 の段階 3 の前に書く設計（Opus のレビュー待ち）。取り込みは develop の先端から毎回作り直す、`as_of` は Publisher の commit で変わらない入力から決める、ゲートは今の data-only 表を同じ順で、段階 3 は `cf/shadow` への影の commit。要件 I1〜I12 ごとの満たし方とテスト、段階 3 の PR の分け方、決めること D-57-1〜13。
+- 読んで見つけたこと: 重なった run の promote で別のテーマの `timestamp_not_future` が落ちうる（`as_of` の取り違え）、regen の許可パスが広く段階 4 で regen が進まない、theme-feeds の manifest は古い checkout から作る。
+
 ### Fixed — quick の最初の arXiv が予約の枠を取り逃す（#776、Refs #742 #718）
 
 - トピックの判定の埋め込み（bge-small q8、onnxruntime-node）を worker thread で動かす（`topicEmbeddingWorker.mjs`）。onnxruntime-node は呼んだスレッドで同期的に推論するため、main thread では埋め込みの間イベントループが止まり、予約した arXiv の枠のタイマーが猶予（1 s）を過ぎて 2 回取り逃していた（run 50531986921: Pacer の待ち 16,053 ms に対して最初のページまで 36,991 ms）。S2（猶予 300 ms）の枠も同じ理由で遅れうる。
