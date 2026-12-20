@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Removed — #791 の待ち行列の実験を片付け（Refs #791）
+
+- 使い捨ての `exp-791-pages-queue.yml`・`exp-791-release.yml` とそのテストを削除し、`EXPECTED_WORKFLOW_FILES` から外した。実験（run 50582400211）は期待どおり: run 名で選んだ待ち中の caller run だけを取り消せ、theme-on-demand 役と holder は成功、FIFO も保たれた。結果は #791 に記録。
+
 ### Fixed — 段階 3 PR8 の前の硬化: #806 のレビューの提案（#808、design 57 §12、Refs #782 #805）
 
 - 毎日の検査: develop が force-push・巻き戻しで前回の先端を含まなくなったら `develop_rewritten` を出す。遡りに問題のある ref の anchor は進めない（`CollectOptions` に明記し、コードで強制）。`cf/shadow` が消えても最後の先端を anchor に残す。compare に `total_commits` が無いときは `walk_incomplete`。
