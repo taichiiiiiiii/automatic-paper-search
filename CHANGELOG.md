@@ -13,6 +13,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 - pipeline: Container の中だけ（`PAPERPILOT_EGRESS_PACER_HEADER=1`）、S2（鍵つき）と arxiv.org の要求に Pacer の予約 ID のヘッダー `x-paperpilot-pacer-reservation` を付ける。`PAPERPILOT_PACER_RUN_ID` で run を見分ける。GitHub の run は 1 バイトも変わらない。`PAPERPILOT_EGRESS_*` はオフライン再生の動きのフラグに数えない。
 - 本番の `wrangler.jsonc` には何も足していない（Dockerfile を指す Container は deploy のたびに image を build・push するため）。本番の bundle は変更の前とバイト一致。deploy・資源の作成・secret の登録はしていない（design 56 §5.5 の表）。
 
+### Removed — #791 の待ち行列の実験を片付け（#815、Refs #791）
+
+- 使い捨ての `exp-791-pages-queue.yml`・`exp-791-release.yml` とそのテストを削除し、`EXPECTED_WORKFLOW_FILES` から外した。実験（run 50582400211）は期待どおり: run 名で選んだ待ち中の caller run だけを取り消せ、theme-on-demand 役と holder は成功、FIFO も保たれた。結果は #791 に記録。
+
 ### Fixed — 段階 3 PR8 の前の硬化: #806 のレビューの提案（#808、design 57 §12、Refs #782 #805）
 
 - 毎日の検査: develop が force-push・巻き戻しで前回の先端を含まなくなったら `develop_rewritten` を出す。遡りに問題のある ref の anchor は進めない（`CollectOptions` に明記し、コードで強制）。`cf/shadow` が消えても最後の先端を anchor に残す。compare に `total_commits` が無いときは `walk_incomplete`。
