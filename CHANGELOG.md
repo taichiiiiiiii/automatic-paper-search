@@ -13,6 +13,8 @@ follows [Semantic Versioning](https://semver.org/) and the
 - `apps/api/src/durable/publisher-object.ts`: SQLite の DO（Workers Free で使える）。表の行ごとに 1 つのキーで持ち、5 分ごとの alarm で lease の期限と自動修復。段階 3 は `shadow` のチャネルだけを受け付ける。R2 の binding はまだ無い（PR8）ので、目録の検査は閉じた側に落ち、修復とロールバックは何も切り替えない。
 - `/api/publisher/:op`: `PUBLISHER_ENABLED` が "1" でなければ素の 404（マージ・配備しても動きは変わらない）。`PUBLISHER_TOKEN` が無ければ 503、bearer が違えば 401、CORS なし。`wrangler.jsonc` の DO の migration は v1・v2 をそのまま残して v3（`new_sqlite_classes: ["Publisher"]`）を足すだけ。v3 の配備の後は `wrangler rollback` で v3 より前に戻れないので、止めるときは `PUBLISHER_ENABLED` を外す。
 - テスト: design 57 §11 の Publisher の模擬（偽の GitHub・偽の R2・偽の Container・仮想の時計で本物の DO を動かす）で I1〜I8・I10〜I12 と自動修復・ロールバックの (1)〜(8)（(5) 目録の無い・壊れた・object の欠けた版を切り替えない、(6) 目録の後・ref の前に止まった版は切り替わらない、(7) lease を持つ仕事の間の修復と、その仕事の切り替えの epoch の失敗）、S2・S4・S6。§5.1 の順（台帳 → 目録 → ref → 切り替え）を手順の関数のテストで固定（順の外の手順はすべて拒まれ、状態を変えない）。経路のテスト（フラグ off で全部 404）、`wrangler-config.test.ts`（migration は足すだけ、R2 の binding とフラグは無い）。
+- 反例レビュー（FAIL）への対応: ロールバックの記録が「進行中」のまま残らない（`done(unchanged)` で完了・hold を外す、コードのずれの 30 分超・仕事の消えた記録は stuck＋知らせ、運用者の `mark_rollback_stuck`、進行中の拒否は仕事が開いている記録だけ）。DO の書き込みは 1 回のトランザクションで、失敗したらメモリを保存から読み直して 500。`request_id` の形・payload・理由の長さの上限、各表の保持の期限、`prepare_commit` の早い 409（hold 中・epoch が動いた）、目録より先に ref が動いた知らせ、前のロールバックが悪いとした版を行き先にしない。`PUBLISHER_ENABLED` を外しても DO の 5 分ごとの alarm は止まらない（design 57 §12 の PR4 の (10)）。模擬のテスト `review-793.test.ts`（CX1 人が先に revert、CX2 コードのずれ 30 分超、CX4 書き込みの失敗）。
+
 ### Added — 段階 3 PR3b: 集計の再現性の測定と promote の検査（#789、design 57 §3.4.1・§3.4.2、Refs #782 #718）
 
 - 測定のスクリプト `apps/pipeline/src/release/version/aggregateReproCli.ts`（読むだけ・再開できる）: develop の集計を変えた commit ごとに、その commit の木から集計 3 つを作り直して元のバイトと比べる。その commit 自身のコードと今のコードの両方で測れる。
