@@ -15,6 +15,11 @@
  * an enum, a rule id, S2's intents / isInfluential (ODC-BY data, already
  * attributed) and the sha256 of the ONE sentence the rationale already
  * quotes.
+ *
+ * #778: `canonicalIntents` below is the one exception in reach — a pure
+ * order fix for S2's intents that the builders also call where they read
+ * the intents (ingest, the heuristic evidence hash). It changes no value
+ * that is written, only the order of a list.
  */
 
 import { createHash } from "node:crypto";

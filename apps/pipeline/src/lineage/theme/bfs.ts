@@ -699,7 +699,7 @@ export async function runBfsAndDescendants(
     // (live OpenAlex / S2 answers, or a time-dependent path) instead of
     // leaving the difference unexplained.
     const droppedAt = new Map<string, string>();
-    const keep = (before: Paper[], after: Paper[], step: string): Paper[] => {
+    const noteDrop = (before: Paper[], after: Paper[], step: string): Paper[] => {
       const kept = new Set(after.map((p) => p.paperId));
       for (const p of before) {
         const id = p.paperId;
@@ -709,15 +709,19 @@ export async function runBfsAndDescendants(
     };
     let allParents = await related(current, "references", width * 4, completeness);
     const fetched = allParents.length;
-    allParents = keep(
+    allParents = noteDrop(
       allParents,
       allParents.filter((p) => hasGateText(p)),
       "no-gate-text",
     );
-    allParents = keep(allParents, filterOffTopicRefs(allParents, { maxSeedCite }), "off-topic");
-    allParents = keep(allParents, canonicalise(allParents, current.paperId), "folded-or-repeat");
+    allParents = noteDrop(allParents, filterOffTopicRefs(allParents, { maxSeedCite }), "off-topic");
+    allParents = noteDrop(
+      allParents,
+      canonicalise(allParents, current.paperId),
+      "folded-or-repeat",
+    );
     if (relevance !== null) await relevance.ensure(allParents);
-    allParents = keep(
+    allParents = noteDrop(
       allParents,
       admitList(allParents, (p) => gate(p, current, "parent")),
       "gate",
@@ -734,7 +738,7 @@ export async function runBfsAndDescendants(
     const nonFoundational = ranked.filter((p) => !isFoundationalAncestor(p as ClassifyPaperLike));
     const fill = Math.max(0, width - foundationalParents.length);
     const parents = [...foundationalParents, ...nonFoundational.slice(0, fill)];
-    keep(allParents, parents, "width");
+    noteDrop(allParents, parents, "width");
     const added: string[] = [];
 
     for (const parent of parents) {
