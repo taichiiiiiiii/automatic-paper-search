@@ -25,15 +25,23 @@ import { dirname, join } from "node:path";
 import { getRepoRoot } from "@paperpilot/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  auditedChangeFailures,
+  auditedThemeSlugs,
   candidateShape,
   GATE_VERDICT_SCHEMA,
   GateUsageError,
   type GateVerdict,
+  isAuditBoundPath,
   runGate,
   timestampFailures,
 } from "../../../src/release/gate/gate.js";
 import { main as gateCliMain, parseGateArgs } from "../../../src/release/gate/gateCli.js";
-import type { Command, SpawnFn } from "../../../src/release/promoteHooks.js";
+import {
+  type Command,
+  type SpawnFn,
+  VALIDATE_BUNDLE_COMMAND,
+  WEB_BUILD_COMMAND,
+} from "../../../src/release/promoteHooks.js";
 import { PUBLISHED_PREFIX, THEMES_PREFIX } from "../../../src/release/version/servedPaths.js";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -110,7 +118,11 @@ function gate(spawn: SpawnFn, over: Partial<Parameters<typeof runGate>[0]> = {})
 }
 
 function failed(v: GateVerdict): Array<[string | null, string]> {
-  return v.failures.map((f) => [f.slug, f.gate]);
+  return failedOf(v.failures);
+}
+
+function failedOf(fs: GateVerdict["failures"]): Array<[string | null, string]> {
+  return fs.map((f) => [f.slug, f.gate]);
 }
 
 beforeEach(() => {
@@ -167,10 +179,9 @@ describe("runGate: a passing candidate", () => {
     expect(log).toContain(
       "pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now 2026-12-20T00:00:00Z",
     );
-    expect(v.deferred).toEqual([
-      "pnpm --filter @paperpilot/web build",
-      "pnpm exec tsx apps/pipeline/src/release/cli.ts validate bundle apps/web/out",
-    ]);
+    // The builders, not their literal text: a build-output path spelled out
+    // here would make the data-only selector pick this file up (#802).
+    expect(v.deferred).toEqual([WEB_BUILD_COMMAND.join(" "), VALIDATE_BUNDLE_COMMAND.join(" ")]);
     const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
     expect(v.files?.[lineage(NEW)]).toBe(sha(realFile(lineage(UNAUDITED))));
     expect(v.files?.[lineage(AUDITED)]).toBe(sha(realFile(lineage(AUDITED))));
@@ -305,25 +316,74 @@ describe("runGate: G2..G4 (attributed to the theme, I5)", () => {
     expect(failed(v)).toEqual([[UNAUDITED, "G3"]]);
   });
 
-  it("G3 + G4: an audited theme's lineage cannot change; G4(a) also refuses a feed-only change", async () => {
+  it("G3 + G4: an audited theme's lineage cannot change; its side files can (#802)", async () => {
     const allowed = { allowedPaths: [`${THEMES_PREFIX}${AUDITED}`] };
     const d = JSON.parse(realFile(lineage(AUDITED)).toString());
     put(candidate, lineage(AUDITED), `${JSON.stringify(d, null, 1)}\n`);
     let v = await gate(scripted([]), allowed);
     expect(failed(v)).toEqual([[AUDITED, "G3"]]);
     rmSync(candidate, { recursive: true });
+    // G4(a) binds only lineage.json (the audit fixture's input_sha256):
+    // theme-feeds rewrites the side files of every theme weekly.
     put(candidate, feed(AUDITED), "<feed>new</feed>\n");
+    put(candidate, `${THEMES_PREFIX}${AUDITED}/new-papers.json`, '{"papers":[]}\n');
     const log: string[] = [];
     v = await gate(scripted(log), allowed);
-    // design 57 G4(a) is new (same criteria as today's on-demand path, which never touches them)
-    expect(v.failures).toEqual([
+    expect(v.failures).toEqual([]);
+    expect(v.verdict).toBe("pass");
+    expect(v.gates.find((x) => x.id === "G4")?.status).toBe("passed");
+    expect(log.some((c) => c.includes("auditLineageQualityCli"))).toBe(true);
+  });
+});
+
+describe("auditedChangeFailures: G4(a) binds lineage.json only (#802)", () => {
+  const audited = new Set([AUDITED]);
+  const side = ["feed.xml", "new-papers.json", "code-links.json"].map(
+    (f) => `${THEMES_PREFIX}${AUDITED}/${f}`,
+  );
+
+  it("publish: an audited lineage.json that differs from T is a finding; the side files never are", () => {
+    const all = [lineage(AUDITED), ...side, lineage(UNAUDITED)];
+    expect(auditedChangeFailures(all, audited, { mode: "publish", changed: () => true })).toEqual([
       {
         slug: AUDITED,
         gate: "G4",
-        detail: `${feed(AUDITED)}: a publish must not change an audited theme`,
+        detail: `${lineage(AUDITED)}: a publish must not change an audited theme's lineage.json`,
       },
     ]);
-    expect(log.some((c) => c.includes("auditLineageQualityCli"))).toBe(false);
+    expect(auditedChangeFailures(all, audited, { mode: "publish", changed: () => false })).toEqual(
+      [],
+    );
+  });
+
+  it("ingest: theme-feeds' weekly side files pass; lineage.json needs the re-audit PR's fixture change", () => {
+    expect(auditedChangeFailures(side, audited, { mode: "ingest" })).toEqual([]);
+    expect(
+      failedOf(auditedChangeFailures([lineage(AUDITED), ...side], audited, { mode: "ingest" })),
+    ).toEqual([[AUDITED, "G4"]]);
+    expect(
+      auditedChangeFailures([lineage(AUDITED)], audited, {
+        mode: "ingest",
+        reaudited: new Set([AUDITED]),
+      }),
+    ).toEqual([]);
+  });
+
+  it("the audit fixture binds exactly lineage.json of every audited theme (input_sha256)", () => {
+    const doc = JSON.parse(
+      readFileSync(join(REAL, "data", "config", "lineage-audit-fixtures-v1.json"), "utf-8"),
+    ) as { collections: Array<{ collection_id: string; input_sha256: string }> };
+    const themes = doc.collections.filter((c) => c.collection_id.startsWith("theme:"));
+    expect(themes.map((c) => c.collection_id.slice("theme:".length)).sort()).toEqual(
+      auditedThemeSlugs(REAL),
+    );
+    expect(themes).toHaveLength(4);
+    for (const c of themes) {
+      const slug = c.collection_id.slice("theme:".length);
+      const bytes = realFile(lineage(slug));
+      expect(createHash("sha256").update(bytes).digest("hex"), slug).toBe(c.input_sha256);
+      expect(isAuditBoundPath(lineage(slug))).toBe(true);
+    }
   });
 });
 
