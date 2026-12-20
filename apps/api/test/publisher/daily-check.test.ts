@@ -178,12 +178,12 @@ describe("collectDailyCheckInput against a fake GitHub (read token, no writes)",
   let reader: GitHubReader;
   let writer: Stage3CommitClient;
   let t: string;
+  let c0: string;
   let ledger: Ledger[];
-  const since = "2026-12-19T00:00:00Z";
 
   beforeEach(async () => {
     gh = new FakeGitHub();
-    const c0 = gh.seedCommit([], {
+    c0 = gh.seedCommit([], {
       "apps/web/app/page.tsx": "page",
       [LINEAGE]: '{"v":0}',
       "data/state/seen_ids.json": "[]",
@@ -215,13 +215,13 @@ describe("collectDailyCheckInput against a fake GitHub (read token, no writes)",
     }
   });
 
+  // #805: the walk starts at the previous run's tips (develop: c0, before T).
   const run = async (previous: string | null = null) => {
     const before = gh.writes().length;
     const input = await collectDailyCheckInput(reader, {
-      since,
+      previous_tips: { develop: c0, shadow: previous },
       app_bot_login: gh.appLogin,
       ledger,
-      previous_shadow_tip: previous,
     });
     expect(gh.writes().length).toBe(before); // the check never writes
     return input;
@@ -310,10 +310,12 @@ describe("collectDailyCheckInput against a fake GitHub (read token, no writes)",
     ledger.push(led(x.commit_sha, STAGE3_REF, x.parent_shas));
     await writer.updateRef(x);
     expect(evaluateDailyCheck(await run(yesterday))).toEqual([]);
-    // A force-push that drops yesterday's tip.
+    // A force-push that drops yesterday's tip (#805: the human commit on
+    // cf/shadow's own line is not in the ledger either).
     const rewritten = gh.seedCommit([t], { [LINEAGE]: "{}" });
     gh.refs.set("heads/cf/shadow", rewritten);
     expect(evaluateDailyCheck(await run(yesterday)).map((f) => f.kind)).toEqual([
+      "unledgered_shadow_commit",
       "shadow_rewritten",
     ]);
     gh.refs.delete("heads/cf/shadow");

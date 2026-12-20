@@ -115,7 +115,7 @@ export class FakeGitHub {
   seedCommit(
     parents: string[],
     changes: Record<string, string | null | { content: string; mode: Mode }>,
-    opts: { login?: string; message?: string; base?: string } = {},
+    opts: { login?: string; message?: string; base?: string; date?: string } = {},
   ): string {
     const baseSha = opts.base ?? parents[0];
     const flat = baseSha ? this.flat(this.commits.get(baseSha)!.tree) : new Map();
@@ -124,11 +124,24 @@ export class FakeGitHub {
       else if (typeof c === "string") flat.set(p, { mode: "100644", sha: this.putBlob(c) });
       else flat.set(p, { mode: c.mode, sha: this.putBlob(c.content) });
     }
-    return this.addCommit(this.build(flat), parents, opts.message ?? "seed", opts.login ?? "human");
+    return this.addCommit(
+      this.build(flat),
+      parents,
+      opts.message ?? "seed",
+      opts.login ?? "human",
+      opts.date,
+    );
   }
 
-  private addCommit(tree: string, parents: string[], message: string, login: string): string {
-    const date = this.tick();
+  private addCommit(
+    tree: string,
+    parents: string[],
+    message: string,
+    login: string,
+    at?: string,
+  ): string {
+    // `at`: a committer date the writer chose (it can be in the past, #805).
+    const date = at ?? this.tick();
     const sha = sha1(`commit\0${tree}\0${parents.join(",")}\0${message}\0${login}\0${date}`);
     this.commits.set(sha, { sha, tree, parents, message, login, date });
     return sha;
@@ -353,7 +366,28 @@ export class FakeGitHub {
         else if (x.sha !== y.sha || x.mode !== y.mode)
           files.push({ filename: path, status: "modified" });
       }
-      return json(200, { status, files });
+      // Commits in head but not in base, oldest first; paginated like GitHub
+      // (default 250 without page params). GitHub lists at most 300 files.
+      const bAnc = this.ancestors(base);
+      const all = [...hAnc]
+        .filter((s) => !bAnc.has(s))
+        .map((s) => this.commits.get(s)!)
+        .sort((x, y) => (x.date < y.date ? -1 : 1));
+      const per = Number(url.searchParams.get("per_page") ?? "250");
+      const page = Number(url.searchParams.get("page") ?? "1");
+      const commits = all.slice((page - 1) * per, page * per).map((c) => ({
+        sha: c.sha,
+        parents: c.parents.map((sha) => ({ sha })),
+        author: { login: c.login },
+        committer: { login: c.login === "human" ? "web-flow" : c.login },
+        commit: { committer: { date: c.date } },
+      }));
+      return json(200, {
+        status,
+        total_commits: all.length,
+        commits,
+        files: files.slice(0, 300),
+      });
     }
     return json(404, { message: `fake: no route ${method} ${rest}` });
   }
