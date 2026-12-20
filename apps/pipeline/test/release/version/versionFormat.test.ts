@@ -28,7 +28,9 @@ import {
   changedServedPaths,
   type FileMap,
   needsCommit,
+  planRevert,
   rebuildServedTree,
+  revertDeletionFailures,
   versionFiles,
 } from "../../../src/release/version/rebuild.js";
 import {
@@ -340,17 +342,47 @@ describe("rebuild from T (design 57 §5.2) and deletions/removed (I8)", () => {
     expect(r.files.get(`${T}/foo/lineage.json`)).toEqual(tip.get(`${T}/foo/lineage.json`));
   });
 
-  it("a candidate that deletes or renames a file fails G2 for that slug (§6.2)", () => {
+  it("a candidate is an overlay like promote: a file it lacks keeps T's bytes (§5.6, §6.2, #796)", () => {
     const tip = tipWith({ foo: ["lineage.json", "feed.xml"] });
     const r = rebuildServedTree({
       tip,
       candidate: new Map([[`${T}/foo/lineage.json`, enc("foo v2")]]),
       refreshAggregates: fakeAggregates,
     });
-    expect(r.files.size).toBe(0);
-    expect(r.failures).toEqual([
-      { slug: "foo", gate: "G2", detail: `candidate deletes ${T}/foo/feed.xml` },
+    expect(r.failures).toEqual([]);
+    expect(new TextDecoder().decode(r.files.get(`${T}/foo/lineage.json`))).toBe("foo v2");
+    expect(r.files.get(`${T}/foo/feed.xml`)).toEqual(tip.get(`${T}/foo/feed.xml`));
+  });
+
+  it("a rollback revert never deletes: paths a bad version added fail G2 (#796 decision)", () => {
+    const vp = {
+      [`${T}/foo/lineage.json`]: {
+        sha256: "a".repeat(64),
+        size: 1,
+        git_blob: "b".repeat(40),
+        content_type: "application/json",
+      },
+    };
+    const plan = planRevert(
+      vp,
+      [
+        `${T}/foo/lineage.json`,
+        `${T}/bar/lineage.json`,
+        `${T}/bar/feed.xml`,
+        AGGREGATE_PATHS[0]!,
+        `${T}/gone/feed.xml`,
+      ],
+      new Set([`${T}/foo/lineage.json`, `${T}/bar/lineage.json`, `${T}/bar/feed.xml`]),
+    );
+    expect(plan.restore).toEqual([`${T}/foo/lineage.json`]);
+    // gone/feed.xml is neither in Vp nor at the tip: nothing to restore or delete.
+    expect(plan.wouldDelete).toEqual([`${T}/bar/feed.xml`, `${T}/bar/lineage.json`]);
+    const failures = revertDeletionFailures(plan.wouldDelete);
+    expect(failures.map((f) => [f.slug, f.gate])).toEqual([
+      ["bar", "G2"],
+      ["bar", "G2"],
     ]);
+    expect(failures[0]?.detail).toContain("human PR");
   });
 
   it("a candidate outside P or carrying an aggregate fails G1", () => {
