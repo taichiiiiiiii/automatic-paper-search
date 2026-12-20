@@ -13,6 +13,22 @@ follows [Semantic Versioning](https://semver.org/) and the
 - `apps/api/src/durable/publisher-object.ts`: SQLite の DO（Workers Free で使える）。表の行ごとに 1 つのキーで持ち、5 分ごとの alarm で lease の期限と自動修復。段階 3 は `shadow` のチャネルだけを受け付ける。R2 の binding はまだ無い（PR8）ので、目録の検査は閉じた側に落ち、修復とロールバックは何も切り替えない。
 - `/api/publisher/:op`: `PUBLISHER_ENABLED` が "1" でなければ素の 404（マージ・配備しても動きは変わらない）。`PUBLISHER_TOKEN` が無ければ 503、bearer が違えば 401、CORS なし。`wrangler.jsonc` の DO の migration は v1・v2 をそのまま残して v3（`new_sqlite_classes: ["Publisher"]`）を足すだけ。v3 の配備の後は `wrangler rollback` で v3 より前に戻れないので、止めるときは `PUBLISHER_ENABLED` を外す。
 - テスト: design 57 §11 の Publisher の模擬（偽の GitHub・偽の R2・偽の Container・仮想の時計で本物の DO を動かす）で I1〜I8・I10〜I12 と自動修復・ロールバックの (1)〜(8)（(5) 目録の無い・壊れた・object の欠けた版を切り替えない、(6) 目録の後・ref の前に止まった版は切り替わらない、(7) lease を持つ仕事の間の修復と、その仕事の切り替えの epoch の失敗）、S2・S4・S6。§5.1 の順（台帳 → 目録 → ref → 切り替え）を手順の関数のテストで固定（順の外の手順はすべて拒まれ、状態を変えない）。経路のテスト（フラグ off で全部 404）、`wrangler-config.test.ts`（migration は足すだけ、R2 の binding とフラグは無い）。
+### Added — 段階 3 PR3b: 集計の再現性の測定と promote の検査（#789、design 57 §3.4.1・§3.4.2、Refs #782 #718）
+
+- 測定のスクリプト `apps/pipeline/src/release/version/aggregateReproCli.ts`（読むだけ・再開できる）: develop の集計を変えた commit ごとに、その commit の木から集計 3 つを作り直して元のバイトと比べる。その commit 自身のコードと今のコードの両方で測れる。
+- 結果（2026-12-20、P5 の後の 136 件）: 自身のコードで manifest と品質表は 130 件が一致（bot の data の commit 106 件はすべて一致、ずれは人の PR のマージ 6 件（人の commit 30 件のうち））、`_quality.json` は壁時計の時刻を伏せると 135 件（残り 1 件は会議の promote が `_quality.json` を作り直さないため）。今のコードでは 2026-10-20 以降の 75 件がすべて一致。PR2 の後の data の commit はまだ無いので、3 ファイルそろっての一致はその後に数える。
+- promote（#787 のレビュー）: 先端の `as_of` で `as_of` が凍結の時刻より上がったとき、候補の `generated_at` が凍結の時刻より後なら拒む（重なりで `timestamp_not_future` の落ちが隠れないように。重ならないときの扱いは今と同じ）。先端の `as_of` が読めないときは `::error::` の注記（失敗にはしない）。
+- 公開の基準・監査済み 4 テーマのバイトは変えていない。
+
+### Changed — 段階 3 PR3a: GitHub 側の workflow の手直し（#788、design 57 §9.5・D-57-5/6/13/14、Refs #782 #718）
+
+- `pages-release.yml`: `fast-publish` と `validate` の**最初の step** に `admit`（新しいジョブは作らない、#602）。develop がすでに新しい中身（鮮度の確認のパス）を持つ古い release は、validate・build を走らせずに約 1 分で抜ける。compare API が使えない・判断できないときは今どおり進み、配備の直前の鮮度の確認も残した。
+- concurrency: `pages.yml` に `pages-push-develop`（待ちは最新の 1 本）、`theme-on-demand`・`collect-weekly`・`conference-on-demand` の `release` ジョブにだけ呼び出し側ごとの group（`queue: max`、取り消さない。theme-on-demand の生成・promote は今どおり並ぶ）、`data-audit` に ref ごとの group（PR だけ取り消す）。
+- `tests.yml`: develop・main への push は commit ごとの group で取り消さない（後の push がコードのマージの tests を取り消さない）。配るパス（P）だけを変える push では動かさない（PR の必須のチェックは変わらない）。
+- `regen-themes.yml`（D-57-13）: 候補と promote の許可パスを、この run で変わったテーマのディレクトリだけに絞った。regen の最中に theme-on-demand・theme-feeds が別のテーマや manifest を変えても、regen の promote が「生成の後に develop が変わった」で落ちない。
+- `theme-feeds.yml`（D-57-14）: `commit-push` が rebase のたびに `themes-manifest.json` を先端の木から作り直す（別の commit）。並んだ公開で rebase が manifest でぶつかり 3 回とも push に失敗する、を無くした。
+- ロールバックの前に待ちの release を取り消す件と #782 の S5 は PR3c（#791）に分けた（今のロールバックの workflow の形では最初の step が列の後ろでしか動かない、取り消すと watchdog が問題として知らせる）。
+- 公開の基準・監査済み 4 テーマのバイトは変えていない。テスト: workflow の契約テスト `d57-stage3-pr3a.test.ts`（`admit` の bash を偽の `gh` で流す、regen の package の step を一時の repo で流す、`paths-ignore` を追跡中の全ファイルで P と突き合わせる、`cf/**` で起動する workflow が無い）、`commitAndPush` の実の git のテスト（今の不具合の再現と直った形）。
 
 ### Fixed — 段階 3 PR2: 版の形式のライブラリ・promote の `as_of` の規則・`_quality.json` の `--now`（#785、design 57 §12、Refs #782 #718）
 

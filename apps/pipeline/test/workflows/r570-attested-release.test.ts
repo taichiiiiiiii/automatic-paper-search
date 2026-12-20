@@ -14,7 +14,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getRepoRoot } from "@paperpilot/core";
 import { describe, expect, it } from "vitest";
-import { readWorkflow, type YamlDoc } from "./helpers.js";
+import { readWorkflow, withoutAdmitGuard, type YamlDoc } from "./helpers.js";
 
 const doc = readWorkflow("pages-release.yml");
 const SKIPPED = [
@@ -61,10 +61,12 @@ describe("attested release (#570)", () => {
 
   it("skips exactly the five heavy steps in validate when attested; the audits still run", () => {
     for (const name of SKIPPED) {
-      expect(byName("validate", name)?.if, name).toBe("steps.attest.outputs.attested != 'true'");
+      expect(withoutAdmitGuard(byName("validate", name)?.if), name).toBe(
+        "steps.attest.outputs.attested != 'true'",
+      );
     }
     for (const name of ["Theme seed audit", "Lineage quality audit", "Search index check"]) {
-      expect(byName("validate", name)?.if, name).toBeUndefined();
+      expect(withoutAdmitGuard(byName("validate", name)?.if), name).toBeUndefined();
     }
   });
 

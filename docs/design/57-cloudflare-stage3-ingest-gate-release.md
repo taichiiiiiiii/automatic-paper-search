@@ -171,6 +171,35 @@ as_of        = max(event_time, tip_as_of)        （秒で切り捨てて比べ�
 - GitHub の promote にも同じ規則（max(凍結の時刻, 先端の `as_of`)）と `--now` を入れる（PR2）。**`tip_as_of` は CAS・fast-forward でない push の再試行のたびに、その試しで取った先端から読み直す**（2 回目のレビューの提案 3）。今の `promote.ts` は `as_of` をループの前に 1 回だけ決める（§2.1）ので、そのまま max を入れると、1 回目の試しの後に別の run が先端を進めた場合に古い `tip_as_of` で作り、§2.4 の 1 の穴が再試行の経路に残る。`regen-themes.yml` の候補の `computeThemeQualityCli`（374 行目）にも `--now` を渡す（凍結の時刻を先に決めてそれを渡す。公開のバイトには効かないが揃える）。重ならない run では先端の `as_of` ≤ 凍結の時刻なので、品質表のバイトは今と同じ。変わるのは `_quality.json` の `generated_at`（壁時計 → `as_of`）だけで、これは表示の時刻で公開の基準ではない。
 - 段階 3 の比較（GitHub とバイト一致）は、PR2 の後は GitHub と Publisher が同じ規則なので、そのまま一致を数える。
 
+#### 3.4.1 集計の再現性の測定（PR3b、#789、2026-12-20）
+
+- 方法: `apps/pipeline/src/release/version/aggregateReproCli.ts`。develop の first-parent の commit のうち、集計 3 つのどれかを変えた**すべての commit（136 件、2026-10-09 の P5 の切り替え〜2026-12-11）**について、その commit の `data/published`（大きくて集計が読まないファイルを除く）と `data/config` を git から復元し、集計 3 つを promote と同じ順（manifest → `_quality.json` → 品質表）・その commit の品質表の `as_of` で作り直して、元のバイトと比べた。読むだけ（develop にも本番にも書かない）。2 つのコードで測った:
+  - **その commit 自身のコード**（`--code own`。data の commit はコードを変えないので、GitHub の書き手が実際に流したコード）= 書き手そのものの再現性。
+  - **今の develop のコード**（`--code current`）= 先端の image の Publisher が同じ commit を取り込んだときに、commit なしで済むか。
+- PR2（#787）の後の data の commit は**まだ 0 件**（PR2 のマージが develop の先端）。だから「3 つとも比べる」は 0 件で、PR2 の前の 136 件を `_quality.json` を除いて比べ、`_quality.json` は `generated_at` を伏せた比較（PR2 の規則なら作られたバイト）を別に数えた。
+
+| 比べたもの | 自身のコード | 今のコード |
+|---|---|---|
+| manifest と品質表の両方が一致（design 57 の「`_quality.json` を除く」） | **130 / 136**（bot の data の commit は **106 / 106**） | 75 / 136（**2026-10-20 以降の 75 件はすべて一致**） |
+| `themes-manifest.json` | 135 / 136 | 133 / 136 |
+| `lineage-quality-v1.json` | 131 / 136 | 75 / 136 |
+| `_quality.json`（バイトそのまま） | 0 / 136（壁時計。§2.1 の予想どおり） | 0 / 136 |
+| `_quality.json`（`generated_at` を伏せる） | 135 / 136（bot の commit は 105 / 106） | 84 / 136 |
+
+- **書き手（bot、`github-actions[bot]`）の 106 件**: manifest と品質表は**すべて一致**。`_quality.json` も時刻を伏せれば 105 件が一致し、PR2 の `--now` で時刻を `as_of` にしたので、この 105 件は 3 つとも一致する形になった。
+- 一致しなかった 7 件の原因（自身のコード）:
+  - **人の PR のマージの commit 6 件**（2026-10-10〜10-12）: 品質表の行の `audit.evaluated_at` が `as_of` と違う（3 件、手で合わせた品質表）、根拠の数が違う（2 件、枝のコードで作った品質表をマージ）、manifest の `has_code_links`・`has_new_papers` の旗が無い（1 件、付属ファイルを足した PR が manifest を作り直していない）。どれも PR の側の手作業で、書き手の非決定性ではない。
+  - **会議の promote の commit 1 件**（`data(conf)`、2026-10-12）: `_quality.json` の中身（`popularity_sinks`）が木と合わない。**会議の promote は `_quality.json` を作り直さない**（`refreshCommandsFor("conference")` に無い）ので、その前のコードの変更が反映されないまま残った。Publisher は毎回 3 つとも作り直すので、こういう commit の後の取り込みは 1 回 commit する（その 1 回で揃う）。
+- **今のコード**での不一致はすべて 2026-10-20 より前で、品質表の行の数（例 28 → 14）・検査の数が違う＝その後のコードの変更（会議の行の扱い、検査の追加）によるずれ。§5.5 の「コードのずれ」に当たり、段階 4 で古い commit を取り込むことは無い（取り込むのは先端から）。10-20 以降の 75 件は今のコードでも全部一致し、**今の develop の集計は今のコードで作り直しても変わらない**。
+- 結論: GitHub の書き手の集計は、同じ入力・同じコードで作り直すとバイトが一致する（PR2 の前は `_quality.json` の時刻だけが違い、PR2 で直した）。段階 3 の PR8 の「10 回続けて一致」は、PR2 の後の data の commit が出てから数える（下の §15）。残るずれの源は (1) 人の PR が手で作った集計、(2) 会議の promote が `_quality.json` を作り直さないこと。どちらも Publisher の取り込みで 1 回の commit で揃うので、公開の基準には触れない。(2) を GitHub の側で直すか（会議の promote でも `_quality.json` を作り直す）は、公開のバイトに効くので別に決める（今は記録だけ）。
+- 測り直し方: `pnpm exec tsx apps/pipeline/src/release/version/aggregateReproCli.ts --pr2 <PR2 のマージの SHA> --out <file.jsonl> --code own`（続きから再開できる。`--summarize <file.jsonl>` で表）。
+
+#### 3.4.2 promote の検査の持ち越し（#787 のレビュー、PR3b）
+
+- **重なりのときも G7 を厳しく**: `as_of` が先端の `as_of` で凍結の時刻より上がったとき、候補の `lineage.json`（テーマ・会議）の `generated_at` が**凍結の時刻より後で `as_of` 以下**なら、promote を拒む（`assertCandidateNotMaskedByOverlap`。秒で比べる）。重ならなければ今どおり品質表が blocked にし、`as_of` より後なら今どおり品質表で落ちるので、変わるのは「重なりで隠れていた落ち」だけ。試しごとに読み直した `as_of` で確かめる。
+- **先端の `as_of` が読めないとき**は `::error::` の注記にした（失敗にはしない。`as_of` は凍結の時刻に戻る、#785 の前の規則）。
+- 候補の `_quality.json` の「凍結 → `--now`」の順は PR3a（#788、§9.5）で確かめた（直す所は無い）。
+
 ### 3.5 指し先
 
 - Publisher DO の SQLite の `pointer(channel, version_id, epoch)`。`epoch` は指し先が変わるたび（切り替え・ロールバック）に 1 増える。切り替えは「今の `(version_id, epoch)` がこれなら」の比較つき。同じ版への切り替えは何度やっても同じ。
@@ -415,6 +444,26 @@ design 56 §2.5 の「指し先を前の版に戻し、revert を commit する�
 - push の `paths-ignore` に P だけを入れる（P だけを変える push では `tests` を走らせない）。今の GitHub の書き手の data の commit は `github.token` なので `tests` を起こしておらず、同じ扱いになる。データの検査は Container のゲートと `data-audit`（App の push で起動、会議の `lineage.json` も対象）が受け持つ。必須のチェック（`tests / test`）は PR だけに効くので、push の `paths-ignore` は影響しない（§15 で確かめる）。
 - Container の image の build・配備は §5.5 の develop への push の workflow（ずれの集合の paths）の結果だけで判断し、develop の `tests` の結果に頼らない（取り消されうるため）。
 
+
+### 9.5 PR3a（#788）で入れたもの（GitHub 側の手直し）
+
+PR3 は大きいので 2 つに分けた: **PR3a（#788）= workflow の手直し**、**PR3b（#789）= 集計の再現性の測定と promote の検査**。ロールバックの待ちの取り消しと #782 の S5 は、下の理由で **PR3c（#791）** に分けた。
+
+| 項目 | 入れたもの | 確かめ方（workflow の契約テスト `d57-stage3-pr3a.test.ts` ほか） |
+|---|---|---|
+| (i) `admit`（D-57-5） | `pages-release.yml` の `fast-publish` と `validate` の**最初の step**（新しいジョブは作らない、#602）。GitHub の compare API（`source_sha...develop`）で、develop が鮮度の確認のパスを変えていれば `stale=true`。その後の step はすべて `steps.admit.outputs.stale != 'true' && (今の条件)` で飛ぶ。`fast-publish` が stale なら `validate` も、`validate` が stale なら `build`（とその後の `publish`・`full-validation`・`record`）も飛ぶ。**疑わしいときは今どおり進む**（API の失敗、develop が ahead でない、変わったファイルが 300 以上、入力の形が違う）。配備の直前の今の鮮度の確認は残した | ジョブの一覧が変わらない、両ジョブの step 0 が `admit`、ほかの step がすべて守られている、パスの集合が配備の直前の 2 つの確認と同じ。`admit` の bash を偽の `gh`（本物の `jq` で答えを返す）で流す: データのファイル・admit の各パス・rename の元の名前 → stale、`apps/webx/` のような接頭辞だけの一致・admit の外 → stale でない、identical・behind・diverged・API の失敗・300 ファイル・不正な SHA → stale でない |
+| (ii) `pages.yml` の concurrency | `pages-push-develop`・取り消さない・既定の待ち（1 本。新しい push が待ちを置き換える。新しい push の先端は古い commit を含む） | group と設定。どの workflow も `paperpilot-pages-production` を自分の group にしない（入れ子で自分を待たない） |
+| (iii) 呼び出し側の concurrency | `theme-on-demand`・`collect-weekly`・`conference-on-demand` の `release` ジョブだけに `pages-release-caller-<workflow>`・取り消さない・`queue: max`。workflow と generate・promote には付けない（theme-on-demand の生成・promote は今どおり並んで走る） | 3 つの workflow で `release` だけが group を持つ |
+| `data-audit` | `data-audit-${{ github.ref }}`、PR だけ取り消す（push は取り消さない。待ちは既定の 1 本で、最新の木を監査する） | group と設定 |
+| `tests.yml`（D-57-6） | push は commit ごとの group（`tests-push-<sha>`）で取り消さない。PR と手動は今どおり ref ごとに取り消す。push の `paths-ignore` に P の 5 つの glob | 追跡中の `data/published` の**全ファイル**で「glob に当たる ⇔ `isServedRepoPath`」。PR の起動には path の条件が無い（必須のチェック `tests / test` は変わらない）。`served-path-set.test.ts` は tests.yml を「GitHub が import できないので写しを置き、テストで固定したもの」として認める |
+| `cf/**` | push で起動する workflow はすべて branches を持ち、`cf/shadow` に当たらない（`branches-ignore`・枝の条件の無い push は落ちる） | 全 workflow を走査 |
+| D-57-13 regen | 候補を包むパスと promote の許可パスを、**この run で変わったテーマのディレクトリだけ**（`git diff HEAD` と追跡外のファイルから、`data/published/themes/<slug>` の形に限る。作り直したテーマと、付属ファイルを作ったテーマ）＋今と同じ `lineage-cache` のファイルにした。集計 3 つは promote が先端から作り直す（theme-on-demand と同じ）。ディレクトリ名が形に合わなければ止まる | 一時の git の repo で package の step を偽の `pnpm` で流す: 変わった・新しいテーマだけが包まれ、集計のファイルと変わっていないテーマは入らない。何も変わらなければ state だけ。名前が違えば失敗 |
+| D-57-14 theme-feeds | `commit-push` に `COMMIT_PUSH_REFRESH_THEMES_MANIFEST`（`commitAndPush` の `refreshAfterRebase`）: manifest は最初の commit に入れず、**rebase が通るたびに**先端の木から作り直して別の commit で上に積む。push が断られたら、その commit を外してから次の rebase をする（manifest で rebase がぶつからない） | 実の git（bare の remote）で: 直さない形では並んだ公開で 3 回とも rebase がぶつかって失敗する（今の不具合の再現）、直した形では push が通り manifest は先端のテーマを含む、push の後に別の公開が入ると 2 回目で作り直す、manifest だけの差分・差分なし、危ないパスを拒む。本物の manifest の生成器で書けること |
+| #787 の提案（候補の `_quality.json`） | 確かめた結果、候補で `computeThemeQualityCli` を流すのは `regen-themes.yml` だけで、PR2 で凍結 → `--now` の順になっている。theme-on-demand・collect-weekly・conference の候補は `_quality.json` を持たない（promote が `--now <as_of>` で作る）ので直す所は無い | 全 workflow で、候補の `computeThemeQualityCli` は前の凍結の step の `as_of` を `--now` で受ける（1 か所）、ほかの promote の workflow は `_quality.json` を包まない |
+
+- **ロールバックの待ちの取り消しを分けた理由（PR3c、#791）**: (1) `pages-rollback.yml` は workflow 全体に `paperpilot-pages-production` の concurrency を持つので、「最初の step で待ちを取り消す」は、前に並んだ release が全部終わるまで動かない（§9.3 の前提が今の形では成り立たない）。concurrency の無い前のジョブを足す形の変更が要る。(2) 取り消した run は `cancelled` になり、Worker の watchdog（`WATCHDOG_WORKFLOWS` に `pages.yml`・`regen-themes.yml`・`theme-feeds.yml`）が問題として知らせるので、S5 は Worker の変更になる。(3) §15 の「API で待ちを見分けられるか」は試験の workflow で確かめてから。§9.3 の見積もりのうち「取り消しが効かない場合（約 16 分）」が、PR3c までの見込み。
+- 公開の基準・監査済み 4 テーマのバイトは変えていない（workflow の起動と並び、regen と theme-feeds の push の形だけ）。
+
 ---
 
 ## 10. 失敗の型と扱い
@@ -524,10 +573,10 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 
 - Git Data API の tree の `content` に入れられる大きさの上限（大きいテーマの `lineage.json` は blob を先に作る）。
 - R2 の `put` の `sha256` の検査の動き（§3.2）。
-- `pages.yml`（呼び出し側）の concurrency と、呼ばれる `pages-release.yml` の concurrency を重ねたときの GitHub の動き（呼び出し側の待ちの取り消しが、呼ばれる側の列に入る前に効くか）。PR3 で小さな試験の workflow で確かめる。
+- `pages.yml`（呼び出し側）の concurrency と、呼ばれる `pages-release.yml` の concurrency を重ねたときの GitHub の動き（呼び出し側の待ちの取り消しが、呼ばれる側の列に入る前に効くか）。PR3a（#788）では試験の workflow を作らず、group 名が重ならないことだけをテストで固定した（呼び出し側と呼ばれる側が同じ group 名を使うと互いを待って詰まるので、それを避ける）。段階 4 の始めの実測（§9.3）で列の長さとともに確かめる。
 - push の `paths-ignore` を足しても、PR の必須のチェック `tests / test` が欠けないこと（push と PR は別の起動なので欠けない見込み）。
 - §2.4 の 1 で、重なった run の後の promote が「blocked で公開」になるか「監査で promote が止まる」か（PR2 の再現テストで確かめる）。→ **PR2（#785）で確かめた**: promote そのものは止めず、B の行は `timestamp_not_future` が落ちた **blocked のまま公開される**（`promoteAsOfRace.test.ts`。validate の表は空の hook で流したので、表の中のデータのテストが拾うかは別）。PR2 の規則の後は起きない。
-- 集計 3 つを作り直したバイトが GitHub の書き手の作ったバイトと一致する割合（PR3 で測る）。`_quality.json` は今は壁時計なので 0 %（§2.1）と分かっている。測るのは PR2 の後の 3 ファイルと、PR2 の前の manifest・品質表。一致しないと段階 4 で Publisher の commit が増える。
+- ~~集計 3 つを作り直したバイトが GitHub の書き手の作ったバイトと一致する割合~~ → PR3b（#789）で測った（§3.4.1）: PR2 の前の 136 件で manifest と品質表は 130 件（bot の 106 件はすべて）一致、`_quality.json` は時刻を伏せて 135 件。**PR2 の後の data の commit はまだ 0 件**なので、3 ファイルそろっての一致は、PR2 の後の commit が出てから同じスクリプトで数える（PR8 の受け入れの前）。
 - ロールバックの workflow が、`paperpilot-pages-production` の group で待っている `pages-release`（再利用の workflow なので呼び出し側の run）を API で見分けて取り消せるか、theme-on-demand の run を除けるか（§9.3。PR3 で確かめる）。
 - Workers Builds の「Enable Preview Builds」が off のままか（ダッシュボードだけ、オーナーの確認。§5.6）。
 - 今の静的な JSON の応答が持つヘッダーの一覧（PR7 で測る）。

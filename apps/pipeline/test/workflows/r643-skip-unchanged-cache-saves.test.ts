@@ -19,7 +19,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { jobsOf, readWorkflow, type YamlDoc } from "./helpers.js";
+import { jobsOf, readWorkflow, withoutAdmitGuard, type YamlDoc } from "./helpers.js";
 
 const onDemand = Object.fromEntries(jobsOf(readWorkflow("theme-on-demand.yml"))) as Record<
   string,
@@ -289,7 +289,7 @@ describe("fast-publish reader checks in parallel (#643)", () => {
   const reader = steps.find((s) => String(s.name).startsWith("Reader checks in parallel"));
 
   it("is gated on eligibility and runs before the marker", () => {
-    expect(reader?.if).toBe("steps.eligible.outputs.eligible == 'true'");
+    expect(withoutAdmitGuard(reader?.if)).toBe("steps.eligible.outputs.eligible == 'true'");
     const names = steps.map((s) => s.name);
     expect(names.indexOf(reader?.name)).toBeLessThan(
       names.indexOf("Write deterministic deployment marker"),

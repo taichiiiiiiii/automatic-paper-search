@@ -29,7 +29,9 @@
  */
 
 import { appendFileSync } from "node:fs";
+import { join } from "node:path";
 import { PUBLIC_ORIGIN } from "@paperpilot/core/site";
+import { writeManifest } from "../lineage/theme/generateThemesManifest.js";
 import { CliUsageError, parseArgs as parseFlags } from "../shared/cli/argparse.js";
 import { isMain } from "../shared/cli/isMain.js";
 import {
@@ -39,7 +41,7 @@ import {
   getProductionDeploymentId,
   rollbackDeployment,
 } from "./cloudflare/pagesApi.js";
-import { commitAndPush } from "./commitAndPush.js";
+import { type CommitAndPushOptions, commitAndPush } from "./commitAndPush.js";
 import { latestKnownGoodSha } from "./dataOnly.js";
 import { createGitAdapter } from "./git/gitAdapter.js";
 import { type GhFetchFn, recordDeployment } from "./github/deploymentRecord.js";
@@ -217,6 +219,28 @@ async function runPackage(args: string[]): Promise<void> {
   console.log(`packaged ${result.copied} generated file(s) in ${candidateDir}`);
 }
 
+/**
+ * design 57 D-57-14 (#788): `COMMIT_PUSH_REFRESH_THEMES_MANIFEST=<themes dir>`
+ * (repo-relative) rebuilds `<themes dir>/themes-manifest.json` from the
+ * rebased tree after every rebase (theme-feeds), instead of pushing the
+ * manifest built from the job's first checkout. Unset = unchanged behaviour.
+ */
+export function themesManifestRefreshEnv(): Pick<CommitAndPushOptions, "refreshAfterRebase"> {
+  const raw = process.env.COMMIT_PUSH_REFRESH_THEMES_MANIFEST;
+  if (raw === undefined || raw === "") return {};
+  if (!/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(raw) || raw.split("/").includes("..")) {
+    die("COMMIT_PUSH_REFRESH_THEMES_MANIFEST must be a repo-relative directory");
+  }
+  return {
+    refreshAfterRebase: {
+      paths: [`${raw}/themes-manifest.json`],
+      refresh: (cwd) => {
+        writeManifest(join(cwd, raw), { warn: (msg) => process.stderr.write(`${msg}\n`) });
+      },
+    },
+  };
+}
+
 async function runCommitPush(args: string[]): Promise<void> {
   if (args.length < 2) {
     die('usage: commit-push "<message>" <stage-path>...');
@@ -231,6 +255,7 @@ async function runCommitPush(args: string[]): Promise<void> {
     branch: commitPushBranchEnv(),
     maxAttempts: positiveIntEnv("COMMIT_PUSH_MAX_ATTEMPTS"),
     noSleep: process.env.COMMIT_PUSH_NO_SLEEP === "1",
+    ...themesManifestRefreshEnv(),
   });
   if (outcome.status === "noop") {
     console.log("nothing changed — skipping commit");

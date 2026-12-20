@@ -30,7 +30,15 @@
  * wired (tracked in docs/migration/p4-followups.md #3).
  */
 
-import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { LAYOUT_MODE, type LayoutMode, relLayout } from "@paperpilot/core/layout";
@@ -41,6 +49,7 @@ import { type GitAdapter, git, gitOk } from "./git/gitAdapter.js";
 import {
   type AsOfInputs,
   asOfNow,
+  epochSecond,
   FutureEventTimeError,
   resolveAsOf,
   tipAsOfFromQualityManifest,
@@ -333,10 +342,87 @@ export function readTipAsOf(
   try {
     return tipAsOfFromQualityManifest(git(adapter, cwd, ["show", spec]));
   } catch (e) {
+    // #787 review: an ::error:: annotation (not a failure) — the run stays
+    // green with the pre-#785 rule, but the broken tip is loud in the log.
     log(
-      `::warning::promote: ignoring the tip's unreadable ${QUALITY_MANIFEST_PATH} as_of (${(e as Error).message})`,
+      `::error::promote: ignoring the tip's unreadable ${QUALITY_MANIFEST_PATH} as_of (${(e as Error).message}); as_of falls back to the freeze time`,
     );
     return null;
+  }
+}
+
+/** A candidate lineage artifact and its `generated_at` (as the quality table reads it). */
+export interface CandidateGeneratedAt {
+  path: string;
+  generatedAt: string;
+}
+
+/**
+ * Every `lineage.json` the candidate carries under the published root
+ * (`themes/<slug>/lineage.json`, `<conference>/lineage.json`) with the
+ * `generated_at` the quality table uses (`meta.generated_at`, else the
+ * top-level one). Unreadable files and non-string values are skipped: the
+ * quality table's own `timestamp_not_future` already fails those rows.
+ */
+export function candidateGeneratedAts(candidateDir: string): CandidateGeneratedAt[] {
+  const published = relLayout(LAYOUT_MODE).published;
+  const prefix = `${published}/`;
+  const found: CandidateGeneratedAt[] = [];
+  walkCandidateFiles(candidateDir, (parts, isDir) => {
+    if (isDir) return;
+    const path = parts.join("/");
+    if (!path.startsWith(prefix) || parts[parts.length - 1] !== "lineage.json") return;
+    const rest = path.slice(prefix.length).split("/");
+    const isTheme = rest.length === 3 && rest[0] === "themes";
+    const isConference = rest.length === 2 && rest[0] !== "themes";
+    if (!isTheme && !isConference) return;
+    try {
+      const doc = JSON.parse(readFileSync(join(candidateDir, path), "utf8")) as {
+        meta?: { generated_at?: unknown };
+        generated_at?: unknown;
+      };
+      const value = doc?.meta?.generated_at || doc?.generated_at;
+      if (typeof value === "string") found.push({ path, generatedAt: value });
+    } catch {
+      // left to the quality table (see the doc comment)
+    }
+  });
+  return found.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+/**
+ * #787 review (design 57 §3.4 G7): when the tip's as_of lifts as_of above the
+ * freeze time (overlapping runs), a candidate whose `generated_at` lies after
+ * its OWN freeze time but not after as_of would pass `timestamp_not_future`
+ * although the same candidate fails it without the overlap. Refuse exactly
+ * that case (the publish job's G7: the theme is not published, the run
+ * fails). Outside that window nothing changes: without overlap the quality
+ * table still blocks such a row, and `generated_at` > as_of still fails there.
+ * Comparison at second precision, like the quality table.
+ */
+export function assertCandidateNotMaskedByOverlap(
+  candidates: readonly CandidateGeneratedAt[],
+  eventTime: string,
+  asOf: string,
+): void {
+  const event = epochSecond(eventTime);
+  const effective = epochSecond(asOf);
+  if (effective <= event) return;
+  const masked: string[] = [];
+  for (const c of candidates) {
+    let sec: number;
+    try {
+      sec = epochSecond(c.generatedAt);
+    } catch {
+      continue; // unparseable: the quality table fails the row itself
+    }
+    if (sec > event && sec <= effective) masked.push(`${c.path} (generated_at ${c.generatedAt})`);
+  }
+  if (masked.length > 0) {
+    throw new PromotionError(
+      `candidate generated after its freeze time ${eventTime}; as_of ${asOf} (the tip's) would hide ` +
+        `that from timestamp_not_future (design 57 G7): ${masked.slice(0, 5).join(", ")}`,
+    );
   }
 }
 
@@ -369,6 +455,7 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
 
   const candidateDir = realpathSync(options.candidateDir);
   assertCandidateAllowlisted(candidateDir, allowedParts);
+  const candidateTimes = candidateGeneratedAts(candidateDir);
 
   const maxAttempts = options.promoteMaxAttempts ?? 3;
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
@@ -439,6 +526,7 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
       const resolution = resolveForTip(readTipAsOf(adapter, options.cwd, remoteSha, log));
       for (const notice of resolution.notices) log(`::warning::promote: ${notice}`);
       const asOf = resolution.asOf;
+      assertCandidateNotMaskedByOverlap(candidateTimes, eventTime, asOf);
       log(
         `promote attempt ${attempt}: as_of=${asOf} (event_time=${eventTime}, tip_as_of=${resolution.inputs.tip_as_of ?? "none"}, tip=${remoteSha})`,
       );

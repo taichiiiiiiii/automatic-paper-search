@@ -126,8 +126,69 @@ jobs:
       cf_deployment_id: ${{ steps.cf.outputs.cf_deployment_id }}
       deployment_url: ${{ steps.cf.outputs.deployment_url }}
       deployed: ${{ steps.done.outputs.deployed }}
+      stale: ${{ steps.admit.outputs.stale }}
     steps:
+      # design 57 §9.2 (i), D-57-5 (#788): the FIRST step of the first job
+      # (here and in validate; never a job of its own, which would add a
+      # runner start per release and undo #602). When develop already holds
+      # newer admit-set content than source_sha, this release can only end in
+      # the stale-skip below, so it ends now (~30-60 s including the runner
+      # start) instead of after validate + build. GitHub's compare API, no
+      # checkout. Fail-open: any doubt (API error, not an ancestor, >= 300
+      # changed files, odd input) gives stale=false and the release runs as
+      # before; the freshness check right before the deploy stays.
+      - name: Admit (skip a stale release early)
+        id: admit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          # Same set as the freshness checks below (pinned equal by a contract test).
+          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+        run: |
+          set -uo pipefail
+          stale=false
+          decide() {
+            echo "stale=$stale" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          if ! [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::notice::admit: source_sha is not 40 hex; the checks below decide"
+            decide
+          fi
+          if ! cmp="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SOURCE_SHA...develop" \
+            --jq '{status: .status, count: ((.files // []) | length), files: [(.files // [])[] | .filename, (.previous_filename // empty)]}' 2>&1)"; then
+            echo "::notice::admit: compare API failed (${cmp:0:200}); the checks below decide"
+            decide
+          fi
+          status="$(jq -r '.status' <<< "$cmp")"
+          count="$(jq -r '.count' <<< "$cmp")"
+          if [[ "$status" == "identical" ]]; then
+            echo "admit: source_sha is the develop tip"
+            decide
+          fi
+          if [[ "$status" != "ahead" ]]; then
+            echo "::notice::admit: develop is $status relative to source_sha; the checks below decide"
+            decide
+          fi
+          if ! [[ "$count" =~ ^[0-9]+$ ]] || (( count >= 300 )); then
+            echo "::notice::admit: the compare lists $count files (capped at 300); the checks below decide"
+            decide
+          fi
+          read -r -a admit_paths <<< "$ADMIT_PATHS"
+          while IFS= read -r file; do
+            for p in "${admit_paths[@]}"; do
+              if [[ "$file" == "$p" || "$file" == "$p/"* ]]; then
+                stale=true
+                echo "::notice::admit: skipping stale release; develop changed $file after $SOURCE_SHA"
+                decide
+              fi
+            done
+          done < <(jq -r '.files[]' <<< "$cmp")
+          echo "admit: develop is ahead of source_sha but changed no admit-set path"
+          decide
+
       - name: Validate release inputs
+        if: steps.admit.outputs.stale != 'true'
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           RELEASE_KIND: ${{ inputs.release_kind }}
@@ -155,6 +216,7 @@ jobs:
           fi
 
       - name: Checkout exact source SHA
+        if: steps.admit.outputs.stale != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.source_sha }}
@@ -162,6 +224,7 @@ jobs:
           fetch-depth: 0
 
       - name: Verify exact checkout
+        if: steps.admit.outputs.stale != 'true'
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
@@ -169,15 +232,18 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 
       - name: Setup pnpm
+        if: steps.admit.outputs.stale != 'true'
         uses: ./.github/actions/setup-pnpm
 
       - name: Find the last known-good release
+        if: steps.admit.outputs.stale != 'true'
         id: known_good
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: pnpm exec tsx apps/pipeline/src/release/cli.ts known-good
 
       - name: Download the promoter's web build
+        if: steps.admit.outputs.stale != 'true'
         # Before the decision: a missing artifact (failed upload, a re-run
         # after its retention) makes the release take the full path instead
         # of failing it.
@@ -189,6 +255,7 @@ jobs:
           path: apps/web/out
 
       - name: Decide whether the data-only path applies
+        if: steps.admit.outputs.stale != 'true'
         # eligible=false hands the release to validate -> build -> publish as
         # a normal, NON-attested release (validate sees data_only_base and
         # runs the full validation; build builds from git).
@@ -222,7 +289,7 @@ jobs:
       # None writes what another reads (verify-web-artifact only removes its
       # own stamp from apps/web/out; the others read data/published and git).
       - name: Reader checks in parallel (data-only, seed audit, quality audit, search index, web build)
-        if: steps.eligible.outputs.eligible == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.eligible.outputs.eligible == 'true')
         env:
           DATA_ONLY_BASE: ${{ inputs.data_only_base }}
           SOURCE_SHA: ${{ inputs.source_sha }}
@@ -249,7 +316,7 @@ jobs:
           exit "$failed"
 
       - name: Write deterministic deployment marker
-        if: steps.eligible.outputs.eligible == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.eligible.outputs.eligible == 'true')
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           RELEASE_KIND: ${{ inputs.release_kind }}
@@ -257,7 +324,7 @@ jobs:
         run: pnpm exec tsx apps/pipeline/src/release/cli.ts marker apps/web/out
 
       - name: Assert the marker matches before validating the bundle
-        if: steps.eligible.outputs.eligible == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.eligible.outputs.eligible == 'true')
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
@@ -266,14 +333,14 @@ jobs:
           test "$marker_sha" = "$SOURCE_SHA"
 
       - name: Validate local Pages bundle
-        if: steps.eligible.outputs.eligible == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.eligible.outputs.eligible == 'true')
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: pnpm exec tsx apps/pipeline/src/release/cli.ts validate local "$SOURCE_SHA" apps/web/out
 
       - name: Reject stale release before deployment
         id: freshness
-        if: steps.eligible.outputs.eligible == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.eligible.outputs.eligible == 'true')
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           # Same set as the publish job's (pinned equal by a contract test).
@@ -295,7 +362,7 @@ jobs:
           fi
 
       - name: Deploy to Cloudflare Pages
-        if: steps.freshness.outputs.deployable == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.freshness.outputs.deployable == 'true')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -310,7 +377,7 @@ jobs:
 
       - name: Resolve the Cloudflare deployment id
         id: cf
-        if: steps.freshness.outputs.deployable == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.freshness.outputs.deployable == 'true')
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -319,7 +386,7 @@ jobs:
         run: pnpm exec tsx apps/pipeline/src/release/cli.ts cf-deployment-id
 
       - name: Smoke the per-deployment URL first
-        if: steps.freshness.outputs.deployable == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.freshness.outputs.deployable == 'true')
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           DEPLOYMENT_URL: ${{ steps.cf.outputs.deployment_url }}
@@ -328,7 +395,7 @@ jobs:
           [[ -z "$DEPLOYMENT_URL" ]] || pnpm exec tsx apps/pipeline/src/release/cli.ts validate smoke "$DEPLOYMENT_URL" "$SOURCE_SHA"
 
       - name: Smoke exact deployed SHA on the production alias
-        if: steps.freshness.outputs.deployable == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.freshness.outputs.deployable == 'true')
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
@@ -341,7 +408,7 @@ jobs:
 
       - name: Upload the exact deployed bundle
         # The rollback ledger (record) names this artifact, as on the full path.
-        if: steps.freshness.outputs.deployable == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.freshness.outputs.deployable == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cf-pages-${{ inputs.source_sha }}
@@ -350,7 +417,7 @@ jobs:
 
       - name: Mark deployed and smoked
         id: done
-        if: steps.freshness.outputs.deployable == 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.freshness.outputs.deployable == 'true')
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
@@ -364,15 +431,77 @@ jobs:
     # #603: skipped when the fast path took the release (eligible), runs
     # when fast-publish was skipped (every other caller) or fell back.
     needs: fast-publish
-    if: ${{ !cancelled() && needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true' }}
+    # D-57-5 (#788): also skipped when fast-publish's admit found the release stale.
+    if: ${{ !cancelled() && needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true' && needs.fast-publish.outputs.stale != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     outputs:
       attested: ${{ steps.attest.outputs.attested }}
+      stale: ${{ steps.admit.outputs.stale }}
     steps:
+      # design 57 §9.2 (i), D-57-5 (#788): the FIRST step of the first job
+      # (here and in validate; never a job of its own, which would add a
+      # runner start per release and undo #602). When develop already holds
+      # newer admit-set content than source_sha, this release can only end in
+      # the stale-skip below, so it ends now (~30-60 s including the runner
+      # start) instead of after validate + build. GitHub's compare API, no
+      # checkout. Fail-open: any doubt (API error, not an ancestor, >= 300
+      # changed files, odd input) gives stale=false and the release runs as
+      # before; the freshness check right before the deploy stays.
+      - name: Admit (skip a stale release early)
+        id: admit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          # Same set as the freshness checks below (pinned equal by a contract test).
+          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+        run: |
+          set -uo pipefail
+          stale=false
+          decide() {
+            echo "stale=$stale" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          if ! [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::notice::admit: source_sha is not 40 hex; the checks below decide"
+            decide
+          fi
+          if ! cmp="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SOURCE_SHA...develop" \
+            --jq '{status: .status, count: ((.files // []) | length), files: [(.files // [])[] | .filename, (.previous_filename // empty)]}' 2>&1)"; then
+            echo "::notice::admit: compare API failed (${cmp:0:200}); the checks below decide"
+            decide
+          fi
+          status="$(jq -r '.status' <<< "$cmp")"
+          count="$(jq -r '.count' <<< "$cmp")"
+          if [[ "$status" == "identical" ]]; then
+            echo "admit: source_sha is the develop tip"
+            decide
+          fi
+          if [[ "$status" != "ahead" ]]; then
+            echo "::notice::admit: develop is $status relative to source_sha; the checks below decide"
+            decide
+          fi
+          if ! [[ "$count" =~ ^[0-9]+$ ]] || (( count >= 300 )); then
+            echo "::notice::admit: the compare lists $count files (capped at 300); the checks below decide"
+            decide
+          fi
+          read -r -a admit_paths <<< "$ADMIT_PATHS"
+          while IFS= read -r file; do
+            for p in "${admit_paths[@]}"; do
+              if [[ "$file" == "$p" || "$file" == "$p/"* ]]; then
+                stale=true
+                echo "::notice::admit: skipping stale release; develop changed $file after $SOURCE_SHA"
+                decide
+              fi
+            done
+          done < <(jq -r '.files[]' <<< "$cmp")
+          echo "admit: develop is ahead of source_sha but changed no admit-set path"
+          decide
+
       - name: Validate release inputs
+        if: steps.admit.outputs.stale != 'true'
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           RELEASE_KIND: ${{ inputs.release_kind }}
@@ -393,6 +522,7 @@ jobs:
           }
 
       - name: Refuse placeholder Cloudflare settings
+        if: steps.admit.outputs.stale != 'true'
         run: |
           set -euo pipefail
           # packages/core/src/site/config.ts and this file still hold the
@@ -404,6 +534,7 @@ jobs:
           fi
 
       - name: Checkout exact source SHA
+        if: steps.admit.outputs.stale != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.source_sha }}
@@ -412,6 +543,7 @@ jobs:
           fetch-depth: 0
 
       - name: Verify exact checkout
+        if: steps.admit.outputs.stale != 'true'
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
@@ -419,9 +551,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 
       - name: Setup pnpm
+        if: steps.admit.outputs.stale != 'true'
         uses: ./.github/actions/setup-pnpm
 
       - name: Attested tree (trusted promote)
+        if: steps.admit.outputs.stale != 'true'
         id: attest
         env:
           ATTESTED_TREE: ${{ inputs.attested_tree }}
@@ -454,15 +588,15 @@ jobs:
           echo "attested=$attested" >> "$GITHUB_OUTPUT"
 
       - name: Lint (Biome)
-        if: steps.attest.outputs.attested != 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.attest.outputs.attested != 'true')
         run: pnpm exec biome check .
 
       - name: Typecheck
-        if: steps.attest.outputs.attested != 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.attest.outputs.attested != 'true')
         run: pnpm -r --if-present typecheck
 
       - name: Build web
-        if: steps.attest.outputs.attested != 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.attest.outputs.attested != 'true')
         # Before the tests: apps/web's own contract tests (CSP, sitemap,
         # redirects, paper-links build safety, copy-data, ...) read the
         # built apps/web/out/public, and no-skip-gate below fails the
@@ -471,7 +605,7 @@ jobs:
         run: pnpm --filter @paperpilot/web build
 
       - name: Full test suite with no skips
-        if: steps.attest.outputs.attested != 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.attest.outputs.attested != 'true')
         # P5 tier-A review round 2 (N1): the literal `--` separator made
         # pnpm forward `["--","--reporter=json","--outputFile=…"]` to each
         # package's `vitest run` -- vitest 3 ignores everything after a
@@ -486,7 +620,7 @@ jobs:
           pnpm -r --if-present test --reporter=default --reporter=json --outputFile.json=.vitest-release-report.json
 
       - name: No skipped tests
-        if: steps.attest.outputs.attested != 'true'
+        if: steps.admit.outputs.stale != 'true' && (steps.attest.outputs.attested != 'true')
         # P5 tier-A review round 3, L1: one explicit report per workspace
         # package with a test script, never a `find` over whatever exists. A
         # package that wrote no report (a non-vitest `test`, a dropped
@@ -504,12 +638,15 @@ jobs:
             packages/core/.vitest-release-report.json
 
       - name: Theme seed audit
+        if: steps.admit.outputs.stale != 'true'
         run: pnpm exec tsx apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts
 
       - name: Lineage quality audit
+        if: steps.admit.outputs.stale != 'true'
         run: pnpm exec tsx apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts
 
       - name: Search index check
+        if: steps.admit.outputs.stale != 'true'
         run: pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts --check
 
   # #570: when the promoter attested the tree, validate skipped the lint /
@@ -613,7 +750,8 @@ jobs:
     # Explicit: fast-publish (an ancestor through validate) is skipped on
     # every release but the data-only one, and a skipped ancestor makes the
     # implicit success() false even when validate ran green.
-    if: ${{ !cancelled() && needs.validate.result == 'success' }}
+    # D-57-5 (#788): a release validate's admit found stale stops here.
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.stale != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

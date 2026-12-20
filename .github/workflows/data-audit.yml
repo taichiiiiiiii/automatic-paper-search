@@ -32,6 +32,13 @@ on:
 
 permissions: {}
 
+# design 57 §9.3 (#788): one audit per ref at a time. PR runs cancel the
+# older run of the same PR; pushes never cancel a running audit (the default
+# queue keeps one pending, the newest, which audits the newest tree).
+concurrency:
+  group: data-audit-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   audit:
     runs-on: ubuntu-latest
