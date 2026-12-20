@@ -17,7 +17,14 @@
 //     writes. Every intercept is registered per host with
 //     `props.registeredHost`; the URL hostname (and a Host header, when one
 //     is visible) must equal it. A `*` registration never reaches here.
-//  4. Method and path prefix of the host's rule.
+//  4. Method and path prefix (or exact path) of the host's rule.
+//  4b. Pacer origin (#823, design 56 §5.6): no query string (one naming
+//     `consume` → 403 `consume_not_allowed_from_container`); the body (read
+//     in 5b) must be a UTF-8 JSON object with no key containing `consume`
+//     at any depth (403 `consume_not_allowed_from_container`). The intercept's
+//     own consume (step 6) goes to the Durable Object directly, so only the
+//     Container is barred from it; refused before the hook, with or without
+//     EGRESS_PACER_ENABLED.
 //  5. Credentials: every credential-looking header (authorization,
 //     x-api-key, cookie, x-goog-*, x-amz-*, private-token, …) the Container
 //     sent is stripped, for every host. A credential-looking query parameter
@@ -113,6 +120,9 @@ export type EgressRefusal =
   | "host_mismatch"
   | "method_not_allowed"
   | "path_not_allowed"
+  | "query_not_allowed"
+  | "consume_not_allowed_from_container"
+  | "pacer_body_invalid"
   | "body_too_large"
   | "invalid_content_length"
   | "credential_param"
@@ -193,6 +203,25 @@ const CREDENTIAL_PARAM_RE =
 function isCredentialParam(name: string, rule: EgressHostRule, path: string): boolean {
   if (!CREDENTIAL_PARAMS.has(name.toLowerCase()) && !CREDENTIAL_PARAM_RE.test(name)) return false;
   return !(rule.queryParamExemptions ?? []).some((e) => e.path === path && e.param === name);
+}
+
+const mentionsConsumeText = (text: string) => text.toLowerCase().includes("consume");
+
+/** True when any object key of parsed JSON (at any depth) contains
+ * `consume`, case-insensitively (#823). Keys of the parsed value, so
+ * `\u0063onsume` escapes and duplicate keys are seen as the Pacer route's
+ * own JSON.parse sees them. String values are not checked: the DO reads
+ * only the `consume` key, and a value (e.g. an operator-chosen runId such
+ * as `consume-test`) must not block a legitimate reserve. */
+function hasConsumeKey(value: unknown, depth = 0): boolean {
+  if (depth > 32) return true;
+  if (Array.isArray(value)) return value.some((v) => hasConsumeKey(v, depth + 1));
+  if (typeof value === "object" && value !== null) {
+    return Object.entries(value).some(
+      ([k, v]) => mentionsConsumeText(k) || hasConsumeKey(v, depth + 1),
+    );
+  }
+  return false;
 }
 
 type BodyRead =
@@ -388,6 +417,15 @@ export function createEgressHandler(
     if (rule.pathPrefixes && !rule.pathPrefixes.some((p) => url.pathname.startsWith(p))) {
       return refuse("path_not_allowed", 403);
     }
+    if (rule.exactPaths && !rule.exactPaths.includes(url.pathname)) {
+      return refuse("path_not_allowed", 403);
+    }
+    if (rule.pacerControl && (url.search !== "" || url.href.includes("?"))) {
+      const decoded = [...url.searchParams].flat();
+      return [url.search, ...decoded].some(mentionsConsumeText)
+        ? refuse("consume_not_allowed_from_container", 403)
+        : refuse("query_not_allowed", 403);
+    }
 
     // 5. Credentials: a credential-looking query parameter is refused (the
     // request would change meaning if it were dropped); credential headers
@@ -422,6 +460,20 @@ export function createEgressHandler(
       const read = await readCappedBody(request, EGRESS_MAX_BODY_BYTES);
       if (!read.ok) return refuse(read.reason, read.status);
       body = read.body;
+    }
+    if (rule.pacerControl) {
+      // Same decoding as the Pacer route (bounded-body.ts: fatal UTF-8).
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(body ?? new Uint8Array(0)),
+        );
+      } catch {
+        return refuse("pacer_body_invalid", 400);
+      }
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+        return refuse("pacer_body_invalid", 400);
+      if (hasConsumeKey(parsed)) return refuse("consume_not_allowed_from_container", 403);
     }
 
     // 6. Global Pacer.

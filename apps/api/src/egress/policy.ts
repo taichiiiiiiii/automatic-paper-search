@@ -21,7 +21,8 @@
 //                            (#762), so the model CDN hosts are NOT listed.
 //   api.groq.com             Groq LLM (lineage/llm/groq.ts, POST)
 //   api.github.com           GitHub REST (collect githubApi signals)
-//   <Pacer Worker origin>    stage 1 global Pacer (/api/pacer/*, POST)
+//   <Pacer Worker origin>    stage 1 global Pacer (POST /api/pacer/{reserve,
+//                            commit,cancel}; no query, no `consume`, #823)
 //
 // Keys live only in Worker secrets. The Container's env holds at most the
 // placeholder EGRESS_KEY_PLACEHOLDER, so the existing "key present → send the
@@ -87,6 +88,15 @@ export interface EgressHostRule {
   pacer?: EgressPacerRule;
   /** When set, the path must start with one of these. */
   pathPrefixes?: readonly string[];
+  /** When set, the path must equal one of these (after URL parsing, which
+   * resolves dot segments; no prefix match, no trailing slash). */
+  exactPaths?: readonly string[];
+  /** The stage 1 Pacer origin (#823, design 56 §5.6): no query string, the
+   * body must be a UTF-8 JSON object, and no key (at any depth) may contain
+   * `consume` (case-insensitive). `consume: true` is the egress intercept's
+   * own single-use claim, which it sends to the Durable Object directly;
+   * the Container never needs it. */
+  pacerControl?: true;
   /** Query parameters that look like credentials by name but are not, on
    * one exact path (#758 must-fix: a credential-looking parameter is
    * otherwise refused with 400, never silently dropped). */
@@ -188,7 +198,11 @@ export function buildEgressPolicy(pacerOrigin?: string): ReadonlyMap<string, Egr
       source: "pacer",
       methods: ["POST"],
       key: { header: "authorization", scheme: "bearer", secret: "PACER_TOKEN", mode: "always" },
-      pathPrefixes: ["/api/pacer/"],
+      // Exactly the ops the pipeline Pacer client calls (pacerClient.ts
+      // `call(resource, "reserve" | "commit" | "cancel", …)`). Keep cancel:
+      // without it an unused reservation stays until it expires.
+      exactPaths: ["/api/pacer/reserve", "/api/pacer/commit", "/api/pacer/cancel"],
+      pacerControl: true,
     });
   }
   return map;

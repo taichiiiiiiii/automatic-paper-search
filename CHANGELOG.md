@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Security — egress: Container から Pacer への `consume` を拒む（#823、design 56 §5.6）
+
+- pipeline Worker の egress で、Pacer origin への要求を reserve・commit・cancel の完全一致 path に絞り、クエリ（403 `egress_query_not_allowed`）と、本文のキー（どの深さでも）・クエリに `consume` を含む要求（403 `egress_consume_not_allowed_from_container`）を拒む。本文は UTF-8 の JSON の object だけ通す（400 `egress_pacer_body_invalid`）。intercept 自身の consume（DO 直呼び）は変わらない。本番の Worker はこのモジュールを使っておらず、pipeline Worker は未デプロイなので本番への影響はない。
+
 ### Docs — README の workflow の本数（20 → 23）と secrets 表を実態に合わせた（#821）
 
 - GitHub Actions の表に `container-image.yml`（パイプラインの image に触る PR・手動）・`pipeline-deploy.yml`（手動のみ）・`pacer-measure.yml`（手動のみ）の 3 行を足し、「workflow は 20 本」を 23 本に直した（develop の `.github/workflows/*.yml` の本数と、README の 2 か所の数字と、表の行数が一致）。起動の列は各ファイルの `on:` 節で確かめた。
