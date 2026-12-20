@@ -619,6 +619,159 @@ describe("method, path and body rules", () => {
   });
 });
 
+describe("#823 (design 56 §5.6): the Container cannot ask the Pacer for a consume", () => {
+  const RID = "s2_00000000-0000-4000-8000-000000000000";
+  const CONSUME_ERROR = "egress_consume_not_allowed_from_container";
+  const json = (body: unknown) => ({
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+
+  for (const pacer of [null, "hook"] as const) {
+    const label = pacer === null ? "hook off" : "hook on";
+    const hook: EgressPacerHook = { admit: async () => "admitted" };
+    const make = () => setup({ pacer: pacer === null ? null : hook });
+
+    it(`${label}: a commit with consume in the body is refused (403)`, async () => {
+      const { call, sent } = make();
+      const bodies: unknown[] = [
+        { reservationId: RID, consume: true },
+        { reservationId: RID, consume: "true" },
+        { reservationId: RID, consume: 1 },
+        { reservationId: RID, consume: "1" },
+        { reservationId: RID, CONSUME: true },
+        { reservationId: RID, nested: { consume: true } },
+        { reservationId: RID, list: [{ Consume: true }] },
+        // JSON escapes: the raw text has no "consume", the parsed key does
+        `{"reservationId":"${RID}","\\u0063onsume":true}`,
+        // a duplicate key: JSON.parse keeps the last one
+        `{"reservationId":"${RID}","consume":false,"consume":true}`,
+      ];
+      for (const b of bodies) {
+        for (const op of ["commit", "reserve", "cancel"]) {
+          const { res, text } = await call(`${PACER_ORIGIN}/api/pacer/${op}`, json(b));
+          expect(res.status, `${op} ${JSON.stringify(b)}`).toBe(403);
+          expect(text).toContain(CONSUME_ERROR);
+          // the refusal names no reservation id and no secret
+          expect(text).not.toContain(RID);
+        }
+      }
+      // a body with another content type is checked the same way
+      const plain = await call(`${PACER_ORIGIN}/api/pacer/commit`, {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: JSON.stringify({ reservationId: RID, consume: true }),
+      });
+      expect(plain.res.status).toBe(403);
+      expect(sent).toHaveLength(0);
+    });
+
+    it(`${label}: a query string on the Pacer origin is refused (consume → 403)`, async () => {
+      const { call, sent } = make();
+      for (const q of ["?consume=true", "?Consume=1", "?x=1&consume", "?x=%63onsume"]) {
+        const { res, text } = await call(
+          `${PACER_ORIGIN}/api/pacer/commit${q}`,
+          json({ reservationId: RID }),
+        );
+        expect(res.status, q).toBe(403);
+        expect(text, q).toContain(CONSUME_ERROR);
+      }
+      for (const q of ["?x=1", "?"]) {
+        const { res, text } = await call(
+          `${PACER_ORIGIN}/api/pacer/commit${q}`,
+          json({ reservationId: RID }),
+        );
+        expect(res.status, q).toBe(403);
+        expect(text, q).toContain("egress_query_not_allowed");
+      }
+      expect(sent).toHaveLength(0);
+    });
+
+    it(`${label}: only the three ops the pipeline client calls are allowed (exact paths)`, async () => {
+      const { call, sent } = make();
+      for (const path of [
+        "/api/pacer/stats",
+        "/api/pacer/commit/",
+        "//api/pacer/commit",
+        "/api/pacer//commit",
+        "/api/pacer/COMMIT",
+        "/API/pacer/commit",
+        "/api/pacer/commit%2F",
+        "/api/pacer%2Fcommit",
+        "/api/pacer/consume",
+        "/api/pacer/",
+        "/api/pacer",
+      ]) {
+        const { res } = await call(`${PACER_ORIGIN}${path}`, json({ reservationId: RID }));
+        expect(res.status, path).toBe(403);
+      }
+      for (const method of ["GET", "HEAD"]) {
+        const { res } = await call(`${PACER_ORIGIN}/api/pacer/commit`, { method });
+        expect(res.status, method).toBe(405);
+      }
+      expect(sent).toHaveLength(0);
+    });
+
+    it(`${label}: a body that is not a JSON object is refused (400)`, async () => {
+      const { call, sent } = make();
+      for (const b of ["", "not json", "[1]", "null", '"x"']) {
+        const { res, text } = await call(`${PACER_ORIGIN}/api/pacer/commit`, json(b));
+        expect(res.status, JSON.stringify(b)).toBe(400);
+        expect(text).toContain("egress_pacer_body_invalid");
+      }
+      expect(sent).toHaveLength(0);
+    });
+
+    it(`${label}: reserve, cancel and commit without consume go through unchanged`, async () => {
+      const { call, sent } = make();
+      const cases: Array<[string, unknown]> = [
+        ["reserve", { resource: "s2", lane: "x", runId: "r", span: 1, v: 3 }],
+        ["cancel", { reservationId: RID, v: 3 }],
+        ["commit", { reservationId: RID, v: 3 }],
+        // dot segments resolve to the same path before the check
+        ["./commit", { reservationId: RID }],
+      ];
+      for (const [op, b] of cases) {
+        const { res } = await call(`${PACER_ORIGIN}/api/pacer/${op}`, json(b));
+        expect(res.status, op).toBe(200);
+      }
+      expect(sent.map((s) => new URL(s.url).pathname)).toEqual([
+        "/api/pacer/reserve",
+        "/api/pacer/cancel",
+        "/api/pacer/commit",
+        "/api/pacer/commit",
+      ]);
+      expect(JSON.parse(sent[1]!.body)).toEqual({ reservationId: RID, v: 3 });
+      for (const s of sent) expect(s.headers.authorization).toBe(`Bearer ${SECRETS.PACER_TOKEN}`);
+    });
+  }
+
+  it("the intercept's own consume (DO called directly) still admits a paced send", async () => {
+    const seen: unknown[] = [];
+    const backend: PacerBackend = async (op, body) => {
+      seen.push([op, body]);
+      return Response.json({ ok: true, firstClaim: true, sendWithinMs: 500 });
+    };
+    const { call, sent } = setup({ pacer: pacerHookFromBackend(backend) });
+    const { res } = await call("https://api.semanticscholar.org/graph/v1/paper/x", {
+      headers: { "x-api-key": "injected-by-egress", [EGRESS_PACER_RESERVATION_HEADER]: RID },
+    });
+    expect(res.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(seen).toEqual([["commit", { reservationId: RID, consume: true }]]);
+    // while the Container's own consume to the Pacer origin is refused
+    const refused = await call(`${PACER_ORIGIN}/api/pacer/commit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reservationId: RID, consume: true }),
+    });
+    expect(refused.res.status).toBe(403);
+    expect(sent).toHaveLength(1);
+    expect(seen).toHaveLength(1);
+  });
+});
+
 describe("#758 must-fix: credential-looking query parameters are refused, not dropped", () => {
   for (const [url, param] of [
     [`https://api.openalex.org/works?api_key=${CONTAINER_FAKE_KEY}`, "api_key"],

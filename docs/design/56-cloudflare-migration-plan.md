@@ -565,7 +565,8 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 
 ### 5.6 TODO（段階 2 の後続、#817 の Opus レビュー S1）
 
-- [ ] **Container からの Pacer の経路を絞る**: 今の intercept は Pacer の origin を許可リストに入れ、Container の Pacer の呼び出しに `PACER_TOKEN` を付けて通す。Container が呼べる Pacer の端点を reserve・commit（と stats の読み取り）に限り、**`consume` を Container から送ってきたら拒む**（`consume` は intercept 自身が台帳を使うときだけ。Container が自分で consume すると、intercept の consume が `already_used` になり、送信と台帳の対応が崩れる）。`EGRESS_PACER_ENABLED=1` で実際の run を流す前に、テストつきの小さな PR で入れる。
+- [x] **Container からの Pacer の経路を絞る**: 今の intercept は Pacer の origin を許可リストに入れ、Container の Pacer の呼び出しに `PACER_TOKEN` を付けて通す。Container が呼べる Pacer の端点を reserve・commit（と stats の読み取り）に限り、**`consume` を Container から送ってきたら拒む**（`consume` は intercept 自身が台帳を使うときだけ。Container が自分で consume すると、intercept の consume が `already_used` になり、送信と台帳の対応が崩れる）。`EGRESS_PACER_ENABLED=1` で実際の run を流す前に、テストつきの小さな PR で入れる。
+  - 済み（#823）: Pacer origin への要求は `POST /api/pacer/reserve`・`/commit`・`/cancel` の完全一致だけを通す（pipeline の Pacer client が呼ぶ 3 つ。stats は公開ルートに無く client も呼ばないので入れない。cancel を外すと使わない予約が期限まで残る）。クエリは 403 `egress_query_not_allowed`、本文は JSON の object だけ（他は 400 `egress_pacer_body_invalid`）で、キーか文字列の値に `consume`（大文字小文字を問わない、ネスト・`\u` エスケープ・クエリも）を含めば 403 `egress_consume_not_allowed_from_container`。`EGRESS_PACER_ENABLED` の有無によらず効き、intercept 自身の consume（DO を直接呼ぶ）はそのまま通る。
 
 ---
 
