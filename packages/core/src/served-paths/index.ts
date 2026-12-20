@@ -70,3 +70,23 @@ export function servedRepoPathForUrl(urlPath: string): string | null {
   const repoPath = `${SERVED_REPO_PREFIX}${rel}`;
   return isServedRepoPath(repoPath) ? repoPath : null;
 }
+
+/** URL directory of every served theme file and of the two theme projections. */
+const SERVED_THEMES_URL_DIR = "/themes/";
+
+/**
+ * The Pages Function `_routes.json` `include` built from P (design 57 §3.1,
+ * design 56 §6.1, #800): `/themes/*` for every theme-directory file and the
+ * projections under it, plus the exact URL of each projection outside it.
+ * A superset of P's URLs (Pages globs cannot express the slug shape): the
+ * Function answers only paths for which `servedRepoPathForUrl` is non-null
+ * and hands every other matched request to the static assets.
+ */
+export function servedRouteIncludes(): string[] {
+  const out = [`${SERVED_THEMES_URL_DIR}*`];
+  for (const p of SERVED_EXACT_PATHS) {
+    const url = `/${p.slice(SERVED_REPO_PREFIX.length)}`;
+    if (!url.startsWith(SERVED_THEMES_URL_DIR)) out.push(url);
+  }
+  return out;
+}

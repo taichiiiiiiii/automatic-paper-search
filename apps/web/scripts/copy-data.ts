@@ -35,6 +35,7 @@ import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { layoutFor } from "@paperpilot/core/layout";
+import { servedRepoPathForUrl } from "@paperpilot/core/served-paths";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 // apps/web/scripts -> repo root (3 levels up).
@@ -53,8 +54,13 @@ const HEAD_ASSET_FILES = ["favicon.svg", "favicon-32.png", "og-image.png"];
 
 /** R4-3 (design 48 P1-1): the per-theme Atom feed
  * (`themes/<slug>/feed.xml`) is the one non-JSON data file the site
- * serves. Only that exact shape is copied. */
-const THEME_FEED_RE = /^themes\/[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?\/feed\.xml$/;
+ * serves. Only that exact shape is copied: the served-path set P's (design
+ * 57 §3.1, 64-char theme slugs like every slug generator; this used to
+ * allow 80, so the static site and the stage-3 Function could disagree on
+ * a 65–80-char slug, #800). */
+function isThemeFeed(relPath: string): boolean {
+  return relPath.endsWith("/feed.xml") && servedRepoPathForUrl(relPath) !== null;
+}
 
 /** Decides whether one docs/-relative path (POSIX-style, e.g.
  * "cvpr-2026/papers.json") should be copied into public/. */
@@ -68,7 +74,7 @@ function shouldCopy(relPath: string): boolean {
   if (basename.endsWith("_IMPLEMENTER.md")) {
     return false;
   }
-  if (THEME_FEED_RE.test(relPath)) return true;
+  if (isThemeFeed(relPath)) return true;
   return basename.endsWith(".json");
 }
 
