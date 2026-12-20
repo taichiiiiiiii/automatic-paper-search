@@ -12,6 +12,7 @@ import {
   classifyDataOnly,
   classifyDataOnlyRaw,
   DATA_ONLY_MAX_FILE_BYTES,
+  dataTestPlace,
   gitDataOnlyVerdict,
   isDataOnlyPath,
   isRecordedRelease,
@@ -19,6 +20,7 @@ import {
   parseRawDiff,
   type RawDiffEntry,
   selectDataOnlyTests,
+  selectGateDataTests,
 } from "../../src/release/dataOnly.js";
 
 describe("isDataOnlyPath / classifyDataOnly", () => {
@@ -433,5 +435,35 @@ describe("latestKnownGoodSha", () => {
         "deployments/1/statuses": ok,
       }),
     ).toBeNull();
+  });
+});
+
+describe("design 57 G8 / PUB-CF-2: the data-only selection splits into the gate half and the pre-deploy half (#796)", () => {
+  const ROOT = getRepoRoot();
+  const flat = (sel: Array<{ pkg: string; files: string[] }>) =>
+    sel.flatMap(({ pkg, files }) => files.map((f) => `${pkg}/${f}`));
+
+  it("classifies by source: built-site readers go before the deploy, published-data readers to G8", () => {
+    expect(dataTestPlace("const d = layoutFor(ROOT);")).toBe("gate");
+    expect(dataTestPlace('readFileSync("data/published/x.json")')).toBe("gate");
+    expect(dataTestPlace("const OUT_DIR = 1; layoutFor(ROOT)")).toBe("pages-predeploy");
+    expect(dataTestPlace('join(WEB, "out", "index.html")')).toBe("pages-predeploy");
+    expect(dataTestPlace("/** @reads-built-site */")).toBe("pages-predeploy");
+    expect(dataTestPlace("apps/web/public/x")).toBe("pages-predeploy");
+    expect(dataTestPlace("export {};")).toBeNull();
+  });
+
+  it("on the real tree: G8 ∪ pre-deploy = the data-only selection, disjoint, both non-empty", () => {
+    const all = flat(selectDataOnlyTests(ROOT));
+    const gate = flat(selectGateDataTests(ROOT));
+    const predeploy = all.filter(
+      (f) => dataTestPlace(readFileSync(join(ROOT, f), "utf-8")) === "pages-predeploy",
+    );
+    expect(gate.length).toBeGreaterThan(0);
+    expect(predeploy.length).toBeGreaterThan(0);
+    expect(gate.filter((f) => predeploy.includes(f))).toEqual([]);
+    expect([...gate, ...predeploy].sort()).toEqual([...all].sort());
+    for (const f of all)
+      expect(dataTestPlace(readFileSync(join(ROOT, f), "utf-8")), f).not.toBeNull();
   });
 });

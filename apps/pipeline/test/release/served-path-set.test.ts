@@ -151,17 +151,28 @@ describe("P: one definition, used everywhere", () => {
    */
   const PINNED_COPIES: readonly string[] = [".github/workflows/tests.yml"];
 
+  /**
+   * A heuristic, not a proof: it catches the two ways P has been restated
+   * before (a theme-directory regex, a list of the three projections), not
+   * every conceivable spelling. #782 review: it scans every app and package
+   * (sources, scripts, functions, configs and `.json`), not a hand-picked
+   * list of roots, so a new app or directory is covered without editing it.
+   * Tests, fixtures, build output and dependencies are not definitions.
+   */
+  const SKIP_DIRS = new Set([
+    "node_modules",
+    "test",
+    "tests",
+    "e2e",
+    "fixtures",
+    "out",
+    ".next",
+    ".wrangler",
+    "dist",
+    "coverage",
+  ]);
+
   it("no source file outside the definition restates P", () => {
-    const roots = [
-      "packages/core/src",
-      "apps/pipeline/src",
-      "apps/api/src",
-      "apps/web/app",
-      "apps/web/lib",
-      "apps/web/scripts",
-      "apps/web/functions",
-      ".github/workflows",
-    ];
     const files: string[] = [];
     const walk = (dir: string) => {
       let entries: Dirent[];
@@ -173,15 +184,32 @@ describe("P: one definition, used everywhere", () => {
       for (const e of entries) {
         const full = join(dir, e.name);
         if (e.isDirectory()) {
-          if (e.name !== "node_modules") walk(full);
-        } else if (/\.(?:ts|tsx|mts|js|mjs|ya?ml)$/.test(e.name)) {
+          if (!SKIP_DIRS.has(e.name)) walk(full);
+        } else if (/\.(?:ts|tsx|mts|js|mjs|ya?ml|json)$/.test(e.name)) {
           files.push(relative(ROOT, full).split(sep).join("/"));
         }
       }
     };
-    for (const r of roots) walk(join(ROOT, r));
+    for (const group of ["apps", "packages"]) {
+      for (const e of readdirSync(join(ROOT, group), { withFileTypes: true })) {
+        if (e.isDirectory()) walk(join(ROOT, group, e.name));
+      }
+    }
+    walk(join(ROOT, ".github/workflows"));
     expect(files.length).toBeGreaterThan(100);
     expect(files).toContain(DEFINITION);
+    expect(files.some((f) => f.endsWith(".json"))).toBe(true);
+    for (const dir of [
+      "apps/api/src/",
+      "apps/web/app/",
+      "apps/pipeline/src/",
+      "packages/core/src/",
+    ]) {
+      expect(
+        files.some((f) => f.startsWith(dir)),
+        dir,
+      ).toBe(true);
+    }
     const offenders = files
       .filter((f) => f !== DEFINITION && !PINNED_COPIES.includes(f))
       .filter((f) => restatesP(readFileSync(join(ROOT, f), "utf-8")));

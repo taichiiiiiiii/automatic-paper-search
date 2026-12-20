@@ -176,17 +176,30 @@ export const READS_BUILT_SITE_TAG = "@reads-built-site";
 // site: apps/web/out or apps/web/public, however the path is spelled
 // (`OUT_DIR`, `join(TEST_DIR, "..", "..", "out")`, `resolve(WEB, 'public')`,
 // "apps/web/out/...", or the explicit header tag).
-const DATA_TEST_RE = new RegExp(
-  [
-    "layoutFor\\(",
-    "data/published",
-    "OUT_DIR",
-    "PUBLIC_DIR",
-    "apps/web/(?:out|public)\\b",
-    "\\b(?:join|resolve)\\([^)]*[\"'`](?:out|public)[\"'`]",
-    READS_BUILT_SITE_TAG,
-  ].join("|"),
-);
+// design 57 D-56-13 ★a / PUB-CF-2 (PR5): the two halves of that pattern.
+// A test that reads the built site (or says so with the header tag) runs
+// before the `pages.yml` deploy; one that only reads the published layout
+// runs in the Container gate (G8). Both halves together are exactly the
+// data-only selection, so nothing can fall between them.
+const PUBLISHED_DATA_PATTERNS: readonly string[] = ["layoutFor\\(", "data/published"];
+const BUILT_SITE_PATTERNS: readonly string[] = [
+  "OUT_DIR",
+  "PUBLIC_DIR",
+  "apps/web/(?:out|public)\\b",
+  "\\b(?:join|resolve)\\([^)]*[\"'`](?:out|public)[\"'`]",
+  READS_BUILT_SITE_TAG,
+];
+const DATA_TEST_RE = new RegExp([...PUBLISHED_DATA_PATTERNS, ...BUILT_SITE_PATTERNS].join("|"));
+const BUILT_SITE_RE = new RegExp(BUILT_SITE_PATTERNS.join("|"));
+
+/** Where a selected data test runs from stage 3 on (null = not a data test). */
+export type DataTestPlace = "gate" | "pages-predeploy";
+
+/** design 57 G8 / PUB-CF-2: classify one test file's source. */
+export function dataTestPlace(source: string): DataTestPlace | null {
+  if (!DATA_TEST_RE.test(source)) return null;
+  return BUILT_SITE_RE.test(source) ? "pages-predeploy" : "gate";
+}
 const SKIP_DIRS = new Set(["system", "workflows", "dataMove", "fixtures", "node_modules"]);
 
 function walkTests(dir: string, base: string, out: string[]): void {
@@ -224,6 +237,22 @@ export function selectDataOnlyTests(tree: string): Array<{ pkg: string; files: s
       .filter((f) => DATA_TEST_RE.test(readFileSync(join(pkgDir, f), "utf-8")))
       .sort();
     if (picked.length > 0) result.push({ pkg, files: picked });
+  }
+  return result;
+}
+
+/**
+ * design 57 G8 (PR5): the part of {@link selectDataOnlyTests} the Container
+ * gate runs -- the tests that read the published data but not the built
+ * site (those need `apps/web/out` and run before the `pages.yml` deploy).
+ */
+export function selectGateDataTests(tree: string): Array<{ pkg: string; files: string[] }> {
+  const result: Array<{ pkg: string; files: string[] }> = [];
+  for (const { pkg, files } of selectDataOnlyTests(tree)) {
+    const kept = files.filter(
+      (f) => dataTestPlace(readFileSync(join(tree, pkg, f), "utf-8")) === "gate",
+    );
+    if (kept.length > 0) result.push({ pkg, files: kept });
   }
   return result;
 }
