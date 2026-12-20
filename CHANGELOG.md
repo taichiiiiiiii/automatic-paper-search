@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2: pipeline Worker の deploy 用ワークフロー（手動実行だけ）と #817 の追補（#819、Refs #718 #758 #816）
+
+- `.github/workflows/pipeline-deploy.yml`: `workflow_dispatch` だけ。environment `cloudflare-pipeline-deploy`（環境の secret `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`）、develop だけ、concurrency `pipeline-deploy`（取り消さない）、`contents: read`。runner で `wrangler deploy -c wrangler.pipeline.jsonc`（image の build・push）、`sync_secrets`（既定 true）なら GitHub の secret から Worker の secret 5 つを標準入力だけで登録。`PIPELINE_ENABLED`・`EGRESS_PACER_ENABLED` は書かない。最後に secret の名前だけを一覧し、`/api/pipeline/status` が Worker の 404 であることを確かめる。`wrangler.jsonc`・`paperpilot-themes` には触れない。契約テスト `r819-pipeline-deploy.test.ts`（fake の pnpm で値が argv・出力に出ないことも確かめる）。
+- #817 再レビューの提案: stop・alarm は Container を止めた後、記録の `runId` が同じときだけ alarm を消す（destroy の間に入った新しい run の上限を消さない）。start の失敗で戻す前回の記録に `endedAt` が無ければ `exited` で閉じる。`container.start()` の後の失敗（`monitor`・`setInactivityTimeout`）はログにして 202 を返す（`blockConcurrencyWhile` の外へ投げない）。start の途中の `stop` は 409 `starting`。
+- runbook: deploy・有効化・kill switch の手順とトークンの権限（Containers Edit・Workers Scripts Edit）。
+
 ### Added — 段階 2 PR4: egress の配線と Container の設定（本番は変えない）（#816、design 56 §4.1・§5.5、Refs #718 #758）
 
 - 別の Worker `paperpilot-pipeline`（`apps/api/wrangler.pipeline.jsonc`、`src/pipeline/`）: Container つきの Durable Object（`durable_object` の scheduling policy、image は `docker/pipeline/Dockerfile`、slot は `shadow-0`・`shadow-1` の 2 つまで）、許可リストのホストごとの outbound intercept（`registeredHost` を props で渡し、最後に `*` を拒む）、`POST /api/pipeline/{start,status,stop}`（`PIPELINE_ENABLED` が `1` でなければ 404、bearer の `PIPELINE_TOKEN`）。Container は `enableInternet: false`、コマンドの先頭は CA を読み込む image の entrypoint、1 run は 90 分で必ず止める。
