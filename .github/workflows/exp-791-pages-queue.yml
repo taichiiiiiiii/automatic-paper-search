@@ -1,0 +1,225 @@
+name: exp-791-pages-queue
+run-name: "exp-791 ${{ inputs.role }} ${{ inputs.role == 'caller' && inputs.kind || '' }} ${{ inputs.tag }}"
+
+# THROWAWAY (#791, design 57 §9.3/§15, stage 3 PR3c). Delete after #791.
+#
+# Question: can pages-rollback.yml identify and cancel the pages-release
+# runs that WAIT in the `paperpilot-pages-production` queue through the
+# REST API, without cancelling theme-on-demand's caller runs? pages-release
+# is a reusable workflow, so a waiting release is a JOB (`release / ...`)
+# inside the caller's run, and only the caller's whole run can be
+# cancelled.
+#
+# This experiment rebuilds that shape with test-only groups, never the
+# production ones:
+#   - exp-791-release.yml (workflow_call) = pages-release.yml: workflow-level
+#     concurrency `exp791-pages-production`, `queue: max`, no cancel; it
+#     only sleeps.
+#   - role=caller (this file) = theme-on-demand / collect-weekly / ...: one
+#     `release` job that `uses:` the callee, with job-level concurrency
+#     `exp791-caller-<kind>`, `queue: max`, no cancel (other2 shares
+#     `other`'s group, so it waits in the CALLER group, outside the queue).
+#   - role=orchestrate (the default; dispatch this one by hand): dispatches
+#     holder (holds the test queue), tod (stands for theme-on-demand),
+#     other and other2; snapshots every run and its jobs through the API;
+#     picks "waiting, release not started, not tod" runs by a rule; cancels
+#     them (force-cancel only if a cancel does not land); snapshots again
+#     until all finish; writes the observations to the step summary and an
+#     artifact.
+#
+# Token: github.token only, `actions: write` on the orchestrator (dispatch +
+# cancel); callers and the callee have no permissions. No secrets, no
+# checkout, no deploy, workflow_dispatch only. A workflow_dispatch workflow
+# must be on the default branch to be dispatched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      role:
+        description: orchestrate (run the experiment) or caller (dispatched by the orchestrator)
+        type: choice
+        options: [orchestrate, caller]
+        default: orchestrate
+      kind:
+        description: "caller only: holder | tod | other | other2"
+        type: choice
+        options: [holder, tod, other, other2]
+        default: holder
+      hold_seconds:
+        description: "caller only: how long the release holds the test group (10-600)"
+        type: number
+        default: 20
+      tag:
+        description: "caller only: the orchestrator's run id (set by the orchestrator)"
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  release:
+    if: inputs.role == 'caller'
+    concurrency:
+      group: exp791-caller-${{ inputs.kind == 'other2' && 'other' || inputs.kind }}
+      cancel-in-progress: false
+      queue: max
+    permissions: {}
+    uses: ./.github/workflows/exp-791-release.yml
+    with:
+      hold_seconds: ${{ inputs.hold_seconds }}
+
+  orchestrate:
+    if: inputs.role == 'orchestrate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: write
+    concurrency:
+      group: exp791-orchestrator
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      WF: exp-791-pages-queue.yml
+      REF: ${{ github.ref_name }}
+      TAG: ${{ github.run_id }}
+    steps:
+      - name: Run the experiment
+        run: |
+          set -euo pipefail
+          OBS="$RUNNER_TEMP/exp791-observations.jsonl"
+          : > "$OBS"
+          note() { echo "$*"; jq -cn --arg t "$(date -u +%FT%TZ)" --arg m "$*" '{t:$t,note:$m}' >> "$OBS"; }
+          dispatch() {
+            gh workflow run "$WF" -R "$R" --ref "$REF" -f role=caller -f kind="$1" -f hold_seconds="$2" -f tag="$TAG"
+            note "dispatched kind=$1 hold=$2"
+          }
+          # Caller runs of this experiment: kind -> run (by run-name "exp-791 caller <kind> <tag>").
+          runs_json() {
+            gh api "repos/$R/actions/workflows/$WF/runs?event=workflow_dispatch&per_page=50" \
+              --jq "[.workflow_runs[] | select(.display_title | test(\"^exp-791 caller [a-z0-9]+ ${TAG}\$\"))
+                     | {kind: (.display_title | split(\" \")[2]), id, status, conclusion, created_at, run_started_at}]"
+          }
+          run_id() { runs_json | jq -r --arg k "$1" '[.[] | select(.kind == $k)][0].id // empty'; }
+          snapshot() {
+            local label="$1" runs ids filters
+            runs="$(runs_json)"
+            ids="$(jq -r '.[].id' <<<"$runs")"
+            local jobs='[]'
+            for id in $ids; do
+              j="$(gh api "repos/$R/actions/runs/$id/jobs?filter=all&per_page=50" \
+                --jq "[.jobs[] | {run: $id, name, status, conclusion, started_at, completed_at, runner_name}]")"
+              jobs="$(jq -c --argjson a "$jobs" --argjson b "$j" -n '$a + $b')"
+            done
+            # Which list filters find each caller run (does `status=waiting` or `queued` see a run waiting on concurrency?).
+            filters='{}'
+            for st in queued waiting pending in_progress requested; do
+              f="$(gh api "repos/$R/actions/workflows/$WF/runs?status=$st&per_page=50" \
+                --jq "[.workflow_runs[] | select(.display_title | test(\"^exp-791 caller [a-z0-9]+ ${TAG}\$\")) | .id]")"
+              filters="$(jq -c --arg s "$st" --argjson v "$f" '. + {($s): $v}' <<<"$filters")"
+            done
+            jq -cn --arg label "$label" --arg t "$(date -u +%FT%TZ)" --argjson runs "$runs" \
+              --argjson jobs "$jobs" --argjson filters "$filters" \
+              '{t:$t, label:$label, runs:$runs, jobs:$jobs, list_filters:$filters}' | tee -a "$OBS"
+          }
+
+          # 1. holder takes the test queue.
+          dispatch holder 300
+          for _ in $(seq 1 36); do
+            sleep 5
+            id="$(run_id holder)"
+            [ -n "$id" ] || continue
+            st="$(gh api "repos/$R/actions/runs/$id/jobs?filter=all" --jq '[.jobs[] | select(.status == "in_progress")] | length')"
+            [ "$st" -gt 0 ] && break
+          done
+          snapshot holder-running
+          # 2. tod / other wait in the test queue; other2 waits in other's caller group.
+          dispatch tod 20;    sleep 20
+          dispatch other 20;  sleep 20
+          dispatch other2 20; sleep 40
+          snapshot before-cancel
+
+          # 3. The rule under test: an unfinished caller run whose `release / ...`
+          #    jobs have not started (none in_progress/completed) and that is not tod.
+          snap="$(tail -n 1 "$OBS")"
+          targets="$(jq -r '
+            .jobs as $jobs
+            | .runs[]
+            | select(.status != "completed" and .kind != "tod")
+            | . as $r
+            | ([$jobs[] | select(.run == $r.id and (.name | startswith("release")))]) as $rj
+            | select(([$rj[] | select(.status == "in_progress" or .status == "completed")] | length) == 0)
+            | "\(.kind):\(.id)"' <<<"$snap")"
+          note "rule selected: ${targets:-<none>} (expected: other, other2)"
+          for t in $targets; do
+            id="${t#*:}"
+            code="$(gh api -X POST "repos/$R/actions/runs/$id/cancel" -i 2>&1 | head -n 1 || true)"
+            note "cancel ${t}: ${code}"
+          done
+          sleep 20
+          snapshot after-cancel
+          for t in $targets; do
+            id="${t#*:}"
+            st="$(gh api "repos/$R/actions/runs/$id" --jq .status)"
+            if [ "$st" != "completed" ]; then
+              sleep 40
+              st="$(gh api "repos/$R/actions/runs/$id" --jq .status)"
+              if [ "$st" != "completed" ]; then
+                code="$(gh api -X POST "repos/$R/actions/runs/$id/force-cancel" -i 2>&1 | head -n 1 || true)"
+                note "cancel did not land for ${t} (status ${st}); force-cancel: ${code}"
+              fi
+            fi
+          done
+
+          # 4. Wait for every caller run to finish, then the final snapshot.
+          for _ in $(seq 1 60); do
+            left="$(runs_json | jq '[.[] | select(.status != "completed")] | length')"
+            [ "$left" -eq 0 ] && break
+            sleep 15
+          done
+          snapshot final
+
+          # 5. Verdict: holder and tod succeed, other/other2 are cancelled, and
+          #    tod's release started only after holder's release finished (FIFO kept).
+          jq -s -r '
+            (map(select(.label == "final"))[0]) as $f
+            | ($f.runs | map({(.kind): .conclusion}) | add) as $c
+            | ($f.jobs) as $j
+            | ($f.runs | map({(.kind): .id}) | add) as $id
+            | ([$j[] | select(.run == $id.holder and (.name | startswith("release")))][0].completed_at) as $hold_done
+            | ([$j[] | select(.run == $id.tod and (.name | startswith("release")))][0].started_at) as $tod_start
+            | "conclusions: \($c | tojson)",
+              "holder release completed_at=\($hold_done) tod release started_at=\($tod_start)",
+              (if $c.holder == "success" and $c.tod == "success" and $c.other == "cancelled" and $c.other2 == "cancelled"
+                  and ($tod_start // "") >= ($hold_done // "~")
+               then "VERDICT: waiting non-tod caller runs were identified and cancelled; tod and the holder were untouched"
+               else "VERDICT: expectation NOT met (read the snapshots)" end)
+          ' "$OBS" | tee "$RUNNER_TEMP/verdict.txt"
+
+      - name: Summary
+        if: always()
+        run: |
+          OBS="$RUNNER_TEMP/exp791-observations.jsonl"
+          {
+            echo "## exp-791: waiting caller runs in a test queue (#791)"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/verdict.txt" 2>/dev/null || echo "no verdict"
+            echo '```'
+            echo
+            echo "<details><summary>observations (JSON lines)</summary>"
+            echo
+            echo '```json'
+            cat "$OBS" 2>/dev/null || true
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload observations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: exp791-observations-${{ github.run_id }}
+          path: ${{ runner.temp }}/exp791-observations.jsonl
+          retention-days: 14
+          if-no-files-found: ignore
