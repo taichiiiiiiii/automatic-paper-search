@@ -10,7 +10,8 @@
  * Off unless `PAPERPILOT_EGRESS_PACER_HEADER=1` (set only by the Container's
  * start env, `apps/api/src/pipeline/container-env.ts`) AND the global Pacer
  * client is configured. GitHub runs never set it: not one byte of their
- * requests changes (pinned by a test).
+ * requests changes (pinned by
+ * `apps/pipeline/test/lineage/shared/egressReservation816.test.ts`).
  *
  * How the id reaches the request: `PacerClient.acquire()` returns nothing
  * (its callers in s2Citations / arxivPacer / withPacerGate send right after
@@ -29,7 +30,8 @@
  * (`STATIC_EGRESS_RULES` `pacer`): arxiv.org always (Crawl-delay is per
  * host), api.semanticscholar.org only when it carries the key header (the
  * key's 1 req/s; keyless `fetchRelated` calls stay outside the Pacer).
- * `apps/api/test/pipeline/pipeline-wiring.test.ts` pins both tables equal.
+ * `apps/api/test/pipeline/pipeline.test.ts` ("image contract") pins both
+ * tables equal.
  */
 
 // Self-contained on purpose (no import of pacerClient.ts): apps/api's test

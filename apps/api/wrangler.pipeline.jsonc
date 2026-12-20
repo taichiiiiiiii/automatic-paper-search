@@ -18,7 +18,8 @@
   // authenticated POST /api/pipeline/start with PIPELINE_ENABLED = "1".
   // Image storage in the Cloudflare registry is the only standing item.
   //
-  // apps/api/test/pipeline/pipeline-config.test.ts pins every fact below.
+  // apps/api/test/pipeline/pipeline.test.ts ("wrangler.pipeline.jsonc" block)
+  // pins every fact below.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "paperpilot-pipeline",
   "main": "src/pipeline/worker.ts",

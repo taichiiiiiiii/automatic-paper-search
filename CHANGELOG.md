@@ -12,6 +12,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - Container の env は鍵の置き字だけ（秘密の値は入らない）。全体の Pacer の origin と token が無ければ start を拒む。egress は本番の Pacer DO を cross-script binding で使い、`EGRESS_PACER_ENABLED` が `1` のときだけ予約を確保してから送る。consume の `sendWithinMs` が負なら送らない（429 retry）。
 - pipeline: Container の中だけ（`PAPERPILOT_EGRESS_PACER_HEADER=1`）、S2（鍵つき）と arxiv.org の要求に Pacer の予約 ID のヘッダー `x-paperpilot-pacer-reservation` を付ける。`PAPERPILOT_PACER_RUN_ID` で run を見分ける。GitHub の run は 1 バイトも変わらない。`PAPERPILOT_EGRESS_*` はオフライン再生の動きのフラグに数えない。
 - 本番の `wrangler.jsonc` には何も足していない（Dockerfile を指す Container は deploy のたびに image を build・push するため）。本番の bundle は変更の前とバイト一致。deploy・資源の作成・secret の登録はしていない（design 56 §5.5 の表）。
+- #817 の Opus レビューで直した: Container のコマンドは `node --import tsx <CLI>`（`pnpm exec tsx` は corepack の shim がネットワークなしで pnpm を取りに行き落ちる。`container-image.yml` がそのままのコマンドをネットワークなし・USER node で走らせて確かめる）、run の記録と 90 分の alarm を `start()` の前に書き失敗したら戻す、start を 1 つずつにする（`StartGate`＋`blockConcurrencyWhile`、start の途中の stop も断る）、alarm の `timed_out` が `destroy()` による `failed` に負けない。`EGRESS_PACER_ENABLED` は Container の run が 0 本のときだけ切り替える（runbook・design 56 §4.1）。Container からの Pacer の経路を絞る TODO は design 56 §5.6。
 
 ### Removed — #791 の待ち行列の実験を片付け（#815、Refs #791）
 
