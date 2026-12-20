@@ -10,7 +10,16 @@
 // rule mutates it synchronously; the only awaits before a rule are the R2
 // reads of the manifest check (prepare_commit, rollback, the repair alarm),
 // and the rules re-read the lease / hold / pointer from the in-memory state
-// after them (#782 S4). Changed rows are written back after each rule.
+// after them (#782 S4). Changed rows are written back after each rule in ONE
+// storage transaction (SQLite: transactionSync over the sync kv API, so puts
+// and deletes land together or not at all). If the write throws, the
+// in-memory state is reloaded from storage and the caller gets a 500, so
+// memory never runs ahead of storage (#793 review CX4).
+//
+// Cost: persist() re-serialises every row to find the changed ones, O(state)
+// per request. tick() prunes every table (rules.ts prune()), which bounds it
+// to a few thousand rows; stage 4 (prod traffic) should switch to dirty-row
+// tracking if the measured DO CPU time says so (design 57 §12 PR4 note).
 //
 // R2 and GitHub are never called here: the manifest reader is injected
 // (none is bound until PR8, so condition 4 fails closed and the repair
@@ -35,10 +44,12 @@ import {
   flip,
   leasedItem,
   ledgerCreated,
+  markRollbackStuckOp,
   PUBLISHER_LIMITS,
   type PublisherState,
   pointerOf,
   prepareCommit,
+  prepareCommitBlocked,
   type RollbackRequest,
   type RuleContext,
   type RuleResult,
@@ -70,6 +81,7 @@ export const PUBLISHER_OPS = [
   "exclude_theme",
   "rollback",
   "clear_rollback_hold",
+  "mark_rollback_stuck",
   "state",
 ] as const;
 export type PublisherOp = (typeof PUBLISHER_OPS)[number];
@@ -161,9 +173,7 @@ export class Publisher {
     this.reader = deps.reader ?? null;
     this.channels = deps.channels ?? STAGE3_CHANNELS;
     this.ready = state.blockConcurrencyWhile(async () => {
-      const rows: Rows = new Map(await this.storage.list());
-      this.state = fromRows(rows);
-      this.persisted = new Map([...toRows(this.state)].map(([k, v]) => [k, JSON.stringify(v)]));
+      await this.reload();
       if ((await this.storage.getAlarm()) === null) {
         await this.storage.setAlarm(this.now() + PUBLISHER_LIMITS.repairIntervalMs);
       }
@@ -174,7 +184,18 @@ export class Publisher {
     return { now: this.now(), newId: this.newId, channels: this.channels };
   }
 
-  /** Writes back the rows a rule changed (and deletes the rows it removed). */
+  /** Memory := storage (start-up, and after a failed write). */
+  private async reload(): Promise<void> {
+    const rows: Rows = new Map(await this.storage.list());
+    this.state = fromRows(rows);
+    this.persisted = new Map([...toRows(this.state)].map(([k, v]) => [k, JSON.stringify(v)]));
+  }
+
+  /**
+   * Writes back the rows a rule changed (and deletes the rows it removed),
+   * all in one transaction. On failure memory is reloaded from storage (the
+   * rule's changes are dropped) and the error is rethrown.
+   */
   private async persist(): Promise<void> {
     if (this.state.alerts.length > MAX_ALERT_ROWS) {
       this.state.alerts = this.state.alerts.slice(-MAX_ALERT_ROWS);
@@ -184,18 +205,41 @@ export class Publisher {
     for (const [k, json] of next)
       if (this.persisted.get(k) !== json) puts.push([k, JSON.parse(json)]);
     const deletes = [...this.persisted.keys()].filter((k) => !next.has(k));
-    // The storage API takes at most 128 keys per multi-key put/delete.
-    for (let i = 0; i < puts.length; i += 128) {
-      await this.storage.put(Object.fromEntries(puts.slice(i, i + 128)));
+    if (puts.length === 0 && deletes.length === 0) return;
+    const storage = this.storage;
+    try {
+      if (typeof storage.transactionSync === "function" && storage.kv) {
+        // SQLite-backed DO: synchronous, atomic, no 128-key batch limit.
+        storage.transactionSync(() => {
+          for (const [k, v] of puts) storage.kv.put(k, v);
+          for (const k of deletes) storage.kv.delete(k);
+        });
+      } else {
+        await storage.transaction(async (txn) => {
+          // The async API takes at most 128 keys per multi-key put/delete.
+          for (let i = 0; i < puts.length; i += 128) {
+            await txn.put(Object.fromEntries(puts.slice(i, i + 128)));
+          }
+          for (let i = 0; i < deletes.length; i += 128) {
+            await txn.delete(deletes.slice(i, i + 128));
+          }
+        });
+      }
+    } catch (err) {
+      await this.reload();
+      throw err;
     }
-    for (let i = 0; i < deletes.length; i += 128)
-      await this.storage.delete(deletes.slice(i, i + 128));
     this.persisted = next;
   }
 
-  private async apply(rule: () => RuleResult): Promise<Response> {
-    const result = rule();
-    await this.persist();
+  /** Runs a rule on the CURRENT state (it may have been reloaded during an await) and persists it. */
+  private async apply(rule: (s: PublisherState) => RuleResult): Promise<Response> {
+    const result = rule(this.state);
+    try {
+      await this.persist();
+    } catch {
+      return Response.json({ ok: false, error: "storage_error" }, { status: 500 });
+    }
     return Response.json(result.body, { status: result.status });
   }
 
@@ -214,24 +258,25 @@ export class Publisher {
     } catch {
       return Response.json({ ok: false, error: "invalid_body" }, { status: 400 });
     }
-    const s = this.state;
     const lease = body.lease_id;
     switch (op) {
       case "enqueue":
-        return this.apply(() => enqueue(s, this.ctx(), body as unknown as EnqueueRequest));
+        return this.apply((s) => enqueue(s, this.ctx(), body as unknown as EnqueueRequest));
       case "claim":
-        return this.apply(() => claim(s, this.ctx()));
+        return this.apply((s) => claim(s, this.ctx()));
       case "extend":
-        return this.apply(() => extendLease(s, this.ctx(), lease));
+        return this.apply((s) => extendLease(s, this.ctx(), lease));
       case "register_version":
-        return this.apply(() => registerVersion(s, this.ctx(), lease, body as never));
+        return this.apply((s) => registerVersion(s, this.ctx(), lease, body as never));
       case "ledger_created":
-        return this.apply(() => ledgerCreated(s, this.ctx(), lease, body as never));
+        return this.apply((s) => ledgerCreated(s, this.ctx(), lease, body as never));
       case "prepare_commit": {
-        const item = leasedItem(s, lease, this.now());
-        const v = typeof body.version_id === "string" ? s.versions[body.version_id] : undefined;
-        if (!item || !v) {
-          return this.apply(() =>
+        const s0 = this.state;
+        const item = leasedItem(s0, lease, this.now());
+        const v = typeof body.version_id === "string" ? s0.versions[body.version_id] : undefined;
+        // No R2 read for a version that can never flip (hold / epoch moved): the rule refuses it.
+        if (!item || !v || prepareCommitBlocked(s0, item, v)) {
+          return this.apply((s) =>
             prepareCommit(s, this.ctx(), lease, body as never, { ok: false, reasons: [] }),
           );
         }
@@ -239,35 +284,37 @@ export class Publisher {
           { ...v, manifest_key: typeof body.manifest_key === "string" ? body.manifest_key : null },
           this.reader,
         );
-        return this.apply(() => prepareCommit(s, this.ctx(), lease, body as never, check));
+        return this.apply((s) => prepareCommit(s, this.ctx(), lease, body as never, check));
       }
       case "ref_updated":
-        return this.apply(() => refUpdated(s, this.ctx(), lease, body as never));
+        return this.apply((s) => refUpdated(s, this.ctx(), lease, body as never));
       case "ref_observed":
-        return this.apply(() => refObserved(s, this.ctx(), lease, body as never));
+        return this.apply((s) => refObserved(s, this.ctx(), lease, body as never));
       case "abandon":
-        return this.apply(() => abandonVersion(s, this.ctx(), lease, body as never));
+        return this.apply((s) => abandonVersion(s, this.ctx(), lease, body as never));
       case "flip":
-        return this.apply(() => flip(s, this.ctx(), lease, body as never));
+        return this.apply((s) => flip(s, this.ctx(), lease, body as never));
       case "done":
-        return this.apply(() => done(s, this.ctx(), lease, body as unknown as DoneRequest));
+        return this.apply((s) => done(s, this.ctx(), lease, body as unknown as DoneRequest));
       case "defer":
-        return this.apply(() => defer(s, this.ctx(), lease, String(body.reason ?? "code_drift")));
+        return this.apply((s) => defer(s, this.ctx(), lease, body.reason));
       case "exclude_theme":
-        return this.apply(() => excludeTheme(s, this.ctx(), lease, body as never));
+        return this.apply((s) => excludeTheme(s, this.ctx(), lease, body as never));
       case "rollback": {
         const req = body as unknown as RollbackRequest;
-        const channel = req.channel;
-        const observed = { epoch: pointerOf(s, channel).epoch };
+        const s0 = this.state;
+        const observed = { epoch: pointerOf(s0, req.channel).epoch };
         const target =
-          typeof req.to_version_id === "string" ? s.versions[req.to_version_id] : undefined;
+          typeof req.to_version_id === "string" ? s0.versions[req.to_version_id] : undefined;
         const check = target
           ? await checkVersionManifest(target, this.reader)
           : { ok: false, reasons: ["unknown target version"] };
-        return this.apply(() => rollback(s, this.ctx(), req, observed, check));
+        return this.apply((s) => rollback(s, this.ctx(), req, observed, check));
       }
       case "clear_rollback_hold":
-        return this.apply(() => clearRollbackHold(s, this.ctx(), body.channel as Channel));
+        return this.apply((s) => clearRollbackHold(s, this.ctx(), body.channel as Channel));
+      case "mark_rollback_stuck":
+        return this.apply((s) => markRollbackStuckOp(s, this.ctx(), body.rollback_id));
       default:
         return new Response("Not Found", { status: 404 });
     }
@@ -312,6 +359,14 @@ export class Publisher {
       })),
       holds: Object.fromEntries(this.channels.map((c) => [c, themeHolds(s, c).map((h) => h.slug)])),
       rollback_hold: Object.values(s.holds).some((h) => h.slug === "*"),
+      rollbacks: Object.values(s.rollbacks)
+        .filter((r) => r.state !== "done")
+        .map((r) => ({
+          rollback_id: r.rollback_id,
+          channel: r.channel,
+          state: r.state,
+          to_version_id: r.to_version_id,
+        })),
       unattributable: s.unattributable,
       alerts: s.alerts.slice(-20),
     };

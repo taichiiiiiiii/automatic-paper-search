@@ -60,6 +60,17 @@ export const PUBLISHER_LIMITS = Object.freeze({
   requeuePerSlugPerDay: 1,
   clockSkewMs: 120_000,
   queueRetentionMs: 30 * 24 * 3_600_000,
+  /** Finished requests/timings, rollbacks and old versions are kept this long (then pruned by tick). */
+  rowRetentionMs: 30 * 24 * 3_600_000,
+  /** Flipped versions kept per channel whatever their age (rollback targets). */
+  keepFlippedPerChannel: 50,
+  /** Hard caps on prunable rows (oldest first), so no table grows without bound. */
+  maxFinishedRequests: 5_000,
+  maxPrunableVersions: 2_000,
+  maxFinishedRollbacks: 200,
+  /** Input bounds (#793 review): request ids, free-text reasons/details, the job payload. */
+  maxTextChars: 512,
+  maxPayloadJsonChars: 16 * 1024,
 });
 
 /** G4: the audited themes (pinned to data/config/lineage-audit-fixtures-v1.json by a test). */
@@ -89,6 +100,8 @@ const PRIORITY: Readonly<Record<JobKind, number>> = {
 };
 
 const SHA1_RE = /^[0-9a-f]{40}$/;
+/** Request ids end up in storage keys, alerts and the request page: a bounded, plain alphabet. */
+export const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const VERSION_ID_RE = /^v-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$/;
 const MANIFEST_KEY_RE =
@@ -290,6 +303,14 @@ export function themeHolds(s: PublisherState, channel: Channel): Hold[] {
     .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
 }
 
+/** Free text from a caller (reasons, gate details) is clipped before it is stored. */
+export function clip(text: unknown): string {
+  const t = typeof text === "string" ? text : String(text ?? "");
+  return t.length > PUBLISHER_LIMITS.maxTextChars
+    ? `${t.slice(0, PUBLISHER_LIMITS.maxTextChars)}…`
+    : t;
+}
+
 export function alert(
   s: PublisherState,
   now: number,
@@ -297,7 +318,7 @@ export function alert(
   channel: Channel | null,
   detail: string,
 ): void {
-  s.alerts.push({ seq: nextSeq(s), at: now, kind, channel, detail });
+  s.alerts.push({ seq: nextSeq(s), at: now, kind, channel, detail: clip(detail) });
 }
 
 function utcDay(now: number): string {
@@ -429,6 +450,12 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
   if (!channelAllowed(ctx, req.channel)) return refuse(400, "channel_not_allowed");
   if (!JOB_KINDS.includes(req.kind)) return refuse(400, "bad_kind");
   const payload = req.payload ?? {};
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return refuse(400, "bad_payload");
+  }
+  if (JSON.stringify(payload).length > PUBLISHER_LIMITS.maxPayloadJsonChars) {
+    return refuse(413, "payload_too_large");
+  }
   switch (req.kind) {
     case "rollback":
       return refuse(400, "use_rollback_operation");
@@ -465,6 +492,7 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
       const requestId = req.request_id;
       if (typeof requestId !== "string" || requestId === "")
         return refuse(400, "request_id_required");
+      if (!REQUEST_ID_RE.test(requestId)) return refuse(400, "bad_request_id");
       if (s.requests[requestId]) {
         const existing = Object.values(s.queue).find((i) => i.request_id === requestId);
         return ok({
@@ -565,6 +593,7 @@ export function tick(s: PublisherState, ctx: RuleContext): RuleResult {
       }
     }
   }
+  const orphaned = reconcileRollbacks(s, now);
   for (const [id, item] of Object.entries(s.queue)) {
     if (
       (item.state === "done" || item.state === "failed") &&
@@ -574,7 +603,165 @@ export function tick(s: PublisherState, ctx: RuleContext): RuleResult {
       delete s.queue[id];
     }
   }
-  return ok({ expired });
+  const pruned = prune(s, now);
+  return ok({ expired, orphaned_rollbacks: orphaned, pruned });
+}
+
+function isOpen(item: QueueItem | undefined): boolean {
+  return item !== undefined && (item.state === "pending" || item.state === "leased");
+}
+
+/** A rollback is running only while its queue item is pending or leased (#793 L1). */
+export function rollbackActive(s: PublisherState, r: RollbackRecord): boolean {
+  return r.state === "reverting" && isOpen(s.queue[r.queue_item_id]);
+}
+
+/**
+ * Safety net for #793 L1: a `reverting` record whose queue item is no longer
+ * pending/leased (finished by a path that did not settle the record, or
+ * pruned) becomes `stuck` with an alert — it never stays `reverting`.
+ */
+function reconcileRollbacks(s: PublisherState, now: number): number {
+  let n = 0;
+  for (const r of Object.values(s.rollbacks)) {
+    if (r.state !== "reverting" || rollbackActive(s, r)) continue;
+    r.state = "stuck";
+    alert(
+      s,
+      now,
+      "rollback_stuck",
+      r.channel,
+      `${r.rollback_id} orphaned; stays on ${r.to_version_id}`,
+    );
+    n += 1;
+  }
+  return n;
+}
+
+/** Deletes the oldest rows beyond `max` from a list of [key, time] candidates. */
+function overCap(candidates: [string, number][], max: number): string[] {
+  if (candidates.length <= max) return [];
+  return candidates
+    .sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, candidates.length - max)
+    .map(([k]) => k);
+}
+
+/**
+ * Retention (#793 review): every table the rules write is bounded. Old
+ * finished requests/timings/rollbacks, old abandoned/superseded versions,
+ * ledger rows whose version is gone and older than every kept version's row,
+ * and past requeue days are deleted. Never deleted: open queue items' rows,
+ * the pointer versions, versions a hold or a kept rollback names, the newest
+ * `keepFlippedPerChannel` flipped versions per channel, committing/committed/
+ * built versions, and the newest ledger row per ref (condition 3).
+ */
+export function prune(s: PublisherState, now: number): number {
+  const L = PUBLISHER_LIMITS;
+  const old = (t: number | null) => t !== null && now - t > L.rowRetentionMs;
+  let n = 0;
+  // requeue counters: only today's and yesterday's UTC day matter.
+  const days = new Set([utcDay(now), utcDay(now - 86_400_000)]);
+  for (const k of Object.keys(s.requeue)) {
+    if (!days.has(k.slice(k.lastIndexOf("|") + 1))) {
+      delete s.requeue[k];
+      n += 1;
+    }
+  }
+  const openRequests = new Set(
+    Object.values(s.queue)
+      .filter((i) => isOpen(i) && i.request_id !== null)
+      .map((i) => i.request_id!),
+  );
+  // requests + timings
+  const finished: [string, number][] = [];
+  for (const r of Object.values(s.requests)) {
+    if (r.status !== "published" && r.status !== "failed") continue;
+    if (openRequests.has(r.request_id)) continue;
+    finished.push([r.request_id, r.published_at ?? r.failed_at ?? 0]);
+  }
+  const dropRequests = new Set([
+    ...finished.filter(([, t]) => old(t)).map(([k]) => k),
+    ...overCap(
+      finished.filter(([, t]) => !old(t)),
+      L.maxFinishedRequests,
+    ),
+  ]);
+  for (const id of dropRequests) {
+    delete s.requests[id];
+    delete s.timings[id];
+    n += 1;
+  }
+  for (const id of Object.keys(s.timings)) {
+    if (!s.requests[id]) {
+      delete s.timings[id];
+      n += 1;
+    }
+  }
+  // rollbacks
+  const doneRollbacks: [string, number][] = Object.values(s.rollbacks)
+    .filter((r) => r.state !== "reverting" && !isOpen(s.queue[r.queue_item_id]))
+    .map((r) => [r.rollback_id, r.started_at]);
+  for (const id of new Set([
+    ...doneRollbacks.filter(([, t]) => old(t)).map(([k]) => k),
+    ...overCap(
+      doneRollbacks.filter(([, t]) => !old(t)),
+      L.maxFinishedRollbacks,
+    ),
+  ])) {
+    delete s.rollbacks[id];
+    n += 1;
+  }
+  // versions
+  const keep = new Set<string>();
+  for (const p of Object.values(s.pointer)) if (p.version_id) keep.add(p.version_id);
+  for (const h of Object.values(s.holds)) if (h.version_id) keep.add(h.version_id);
+  for (const r of Object.values(s.rollbacks)) {
+    keep.add(r.to_version_id);
+    if (r.from_version_id) keep.add(r.from_version_id);
+    if (r.revert_version_id) keep.add(r.revert_version_id);
+    for (const id of r.bad_version_ids) keep.add(id);
+  }
+  for (const channel of CHANNELS) {
+    const newest = Object.values(s.versions)
+      .filter((v) => v.channel === channel && v.flip_seq !== null)
+      .sort((a, b) => (b.flip_seq ?? 0) - (a.flip_seq ?? 0))
+      .slice(0, L.keepFlippedPerChannel)
+      .map((v) => v.version_id);
+    for (const id of newest) keep.add(id);
+  }
+  const prunable: [string, number][] = Object.values(s.versions)
+    .filter(
+      (v) =>
+        (v.state === "abandoned" || v.state === "superseded" || v.state === "flipped") &&
+        !keep.has(v.version_id) &&
+        !isOpen(s.queue[v.queue_item_id]),
+    )
+    .map((v) => [v.version_id, v.created_at]);
+  for (const id of new Set([
+    ...prunable.filter(([, t]) => old(t)).map(([k]) => k),
+    ...overCap(
+      prunable.filter(([, t]) => !old(t)),
+      L.maxPrunableVersions,
+    ),
+  ])) {
+    delete s.versions[id];
+    n += 1;
+  }
+  // ledger: rows of deleted versions that are older than every kept version's row on the ref.
+  for (const ref of new Set(Object.values(s.ledger).map((e) => e.ref))) {
+    const rows = Object.values(s.ledger).filter((e) => e.ref === ref);
+    const newest = Math.max(...rows.map((e) => e.seq));
+    const liveMin = Math.min(
+      ...rows.filter((e) => s.versions[e.version_id] !== undefined).map((e) => e.seq),
+    );
+    for (const e of rows) {
+      if (e.seq === newest || s.versions[e.version_id] !== undefined || e.seq > liveMin) continue;
+      delete s.ledger[e.commit_sha];
+      n += 1;
+    }
+  }
+  return n;
 }
 
 function claimable(s: PublisherState, item: QueueItem, now: number): boolean {
@@ -784,6 +971,23 @@ export function validManifestKey(key: unknown, v: VersionRow): boolean {
 }
 
 /**
+ * #793 review: a version that can never flip is refused at `prepare_commit`
+ * already (before the R2 read and, above all, before its ref update): a
+ * rollback hold stands (only the rollback's own job may go on), or the
+ * pointer epoch moved since the build (the flip's CAS would fail anyway).
+ */
+export function prepareCommitBlocked(
+  s: PublisherState,
+  item: QueueItem,
+  v: VersionRow,
+): RuleResult | null {
+  if (rollbackHeld(s, v.channel) && item.kind !== "rollback") return refuse(409, "rollback_hold");
+  const epoch = pointerOf(s, v.channel).epoch;
+  if (v.build_epoch !== epoch) return refuse(409, "epoch_mismatch", { epoch });
+  return null;
+}
+
+/**
  * §5.1 step 9 (`prepare_commit`): the manifest is in R2 and was read back.
  * A version with a commit must already have its ledger row (S6: X′ too), and
  * goes to `committing`; the ref update may only follow this.
@@ -805,6 +1009,8 @@ export function prepareCommit(
     // S6: X (and a rebased X′) is in the ledger before its manifest and its ref update.
     return refuse(409, "ledger_entry_missing");
   }
+  const blocked = prepareCommitBlocked(s, item, v);
+  if (blocked) return blocked;
   if (!check.ok) return refuse(422, "manifest_invalid", { reasons: check.reasons });
   v.manifest_key = req.manifest_key;
   if (v.publisher_commit !== null) v.state = "committing";
@@ -815,7 +1021,7 @@ function markOnRef(
   s: PublisherState,
   ctx: RuleContext,
   sha: string,
-): "committed" | "already" | "abandoned" | "unknown" {
+): "committed" | "already" | "abandoned" | "out_of_order" | "unknown" {
   const entry = s.ledger[sha];
   if (!entry) return "unknown";
   entry.state = "on_ref";
@@ -833,6 +1039,13 @@ function markOnRef(
     // the gates, with a fresh manifest.
     enqueueRebuild(s, ctx, v.channel, null, `abandoned ${v.version_id} found on ref`);
     return "abandoned";
+  }
+  if (v.state === "built") {
+    // §5.1: the ref update must follow prepare_commit (manifest recorded). A
+    // commit on the ref whose version is still `built` broke that order; the
+    // version cannot flip without a manifest, so only the operator is told.
+    alert(s, ctx.now, "ref_before_manifest", v.channel, `${sha} of ${v.version_id}`);
+    return "out_of_order";
   }
   return "already";
 }
@@ -1062,7 +1275,7 @@ export function flip(
   if (item.kind === "rebuild" && typeof item.payload.slug === "string") {
     delete s.holds[holdKey(v.channel, item.payload.slug)];
   }
-  if (item.kind === "rollback") finishRollback(s, ctx, item, v);
+  if (item.kind === "rollback") finishRollback(s, ctx, item, v.channel, v.version_id);
   return ok({ epoch });
 }
 
@@ -1099,6 +1312,22 @@ export function done(
       if (item.kind === "publish") return refuse(409, "publish_must_flip");
       if (rollbackHeld(s, item.channel) && item.kind !== "rollback")
         return refuse(409, "rollback_hold");
+      if (item.kind === "rollback") {
+        // #793 L1 (a): the tip already serves Vp's bytes (e.g. a human
+        // reverted on GitHub first) — nothing to revert. The pointer stays
+        // on Vp, the record is done without a Vr, and the hold is cleared.
+        const r = rollbackOf(s, item);
+        const pointer = pointerOf(s, item.channel);
+        if (r && pointer.version_id !== r.to_version_id) {
+          return refuse(409, "pointer_not_on_rollback_target", {
+            pointer_version_id: pointer.version_id,
+          });
+        }
+        s.cursor[item.channel] = req.tip;
+        finish(s, item, "done", "unchanged", now);
+        finishRollback(s, ctx, item, item.channel, null);
+        return ok({ cursor: req.tip, rollback: "unchanged" });
+      }
       s.cursor[item.channel] = req.tip;
       s.unattributable[item.channel] = null;
       finish(s, item, "done", "unchanged", now);
@@ -1119,7 +1348,10 @@ export function done(
       if (f && f.slug === null) {
         // I6: unattributable — the cursor stays, alert once, publishes wait (D-57-3 ★a).
         if (!s.unattributable[item.channel]) {
-          s.unattributable[item.channel] = { since: now, detail: `${f.gate}: ${f.detail ?? ""}` };
+          s.unattributable[item.channel] = {
+            since: now,
+            detail: clip(`${f.gate}: ${f.detail ?? ""}`),
+          };
           alert(
             s,
             now,
@@ -1139,7 +1371,7 @@ export function done(
       }
       if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", now);
       if (item.kind === "rollback") markRollbackStuck(s, item, now);
-      finish(s, item, "failed", f ? `gate ${f.gate}` : "failed", now);
+      finish(s, item, "failed", f ? clip(`gate ${f.gate}`) : "failed", now);
       return ok({});
     }
     default:
@@ -1152,10 +1384,11 @@ export function defer(
   s: PublisherState,
   ctx: RuleContext,
   leaseId: unknown,
-  reason: string,
+  rawReason: unknown,
 ): RuleResult {
   const item = leasedItem(s, leaseId, ctx.now);
   if (!item) return staleLease();
+  const reason = clip(rawReason ?? "code_drift");
   item.deferred_since ??= ctx.now;
   item.lease_id = null;
   item.lease_until = null;
@@ -1171,6 +1404,8 @@ export function defer(
       `${item.kind} ${item.item_id}: ${reason}`,
     );
     if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", ctx.now);
+    // #793 L1 (b): a rollback that cannot run is stuck (Vp, hold kept, alert), never `reverting`.
+    if (item.kind === "rollback") markRollbackStuck(s, item, ctx.now);
     return ok({ state: "failed" });
   }
   item.state = "pending";
@@ -1199,7 +1434,7 @@ export function excludeTheme(
   s.holds[holdKey(item.channel, req.slug)] = {
     channel: item.channel,
     slug: req.slug,
-    reason: String(req.reason ?? "gate"),
+    reason: clip(req.reason ?? "gate"),
     version_id: req.version_id ?? pointer.version_id,
     created_at: ctx.now,
   };
@@ -1316,6 +1551,12 @@ export function rollbackTargetProblems(s: PublisherState, req: RollbackRequest):
   }
   if (pointerOf(s, req.channel).version_id === req.to_version_id)
     problems.push("target is the current version");
+  const condemned = Object.values(s.rollbacks).find(
+    (r) => r.channel === req.channel && r.bad_version_ids.includes(req.to_version_id),
+  );
+  if (condemned) {
+    problems.push(`target was rolled back as bad by ${condemned.rollback_id}`);
+  }
   return problems;
 }
 
@@ -1368,7 +1609,7 @@ export function rollback(
   }
   if (bad.length === 0) return refuse(422, "nothing_to_roll_back");
   const running = Object.values(s.rollbacks).find(
-    (r) => r.channel === req.channel && r.state === "reverting",
+    (r) => r.channel === req.channel && rollbackActive(s, r),
   );
   if (running) return refuse(409, "rollback_in_progress", { rollback_id: running.rollback_id });
   const from = pointer.version_id;
@@ -1428,17 +1669,31 @@ function markRollbackStuck(s: PublisherState, item: QueueItem, now: number): voi
   }
 }
 
+/**
+ * §7 step 2 finished: Vr flipped (`revertVersionId`), or the tip already
+ * matched Vp (`null`, #793 L1 (a)). The hold goes; reverted themes requeue.
+ */
 function finishRollback(
   s: PublisherState,
   ctx: RuleContext,
   item: QueueItem,
-  vr: VersionRow,
+  channel: Channel,
+  revertVersionId: string | null,
 ): void {
   const r = rollbackOf(s, item);
-  delete s.holds[holdKey(vr.channel, ROLLBACK_HOLD)];
+  delete s.holds[holdKey(channel, ROLLBACK_HOLD)];
   if (!r) return;
   r.state = "done";
-  r.revert_version_id = vr.version_id;
+  r.revert_version_id = revertVersionId;
+  if (revertVersionId === null) {
+    alert(
+      s,
+      ctx.now,
+      "rollback_unchanged",
+      channel,
+      `${r.rollback_id}: tip already matches ${r.to_version_id}`,
+    );
+  }
   // S1: themes the reverted ingest/rebuild versions brought in come back
   // through the queue (from the new tip, through the gates); 1/day per slug.
   const slugs = new Set<string>();
@@ -1448,15 +1703,47 @@ function finishRollback(
     for (const slug of v.themes) if (r.slug === null || r.slug === slug) slugs.add(slug);
   }
   for (const slug of [...slugs].sort()) {
-    const key = `${vr.channel}|${slug}|${utcDay(ctx.now)}`;
+    const key = `${channel}|${slug}|${utcDay(ctx.now)}`;
     const count = s.requeue[key] ?? 0;
     if (count >= PUBLISHER_LIMITS.requeuePerSlugPerDay) {
-      alert(s, ctx.now, "requeue_limit", vr.channel, `${slug}: after rollback ${r.rollback_id}`);
+      alert(s, ctx.now, "requeue_limit", channel, `${slug}: after rollback ${r.rollback_id}`);
       continue;
     }
     s.requeue[key] = count + 1;
-    enqueueRebuild(s, ctx, vr.channel, slug, `after rollback ${r.rollback_id}`);
+    enqueueRebuild(s, ctx, channel, slug, `after rollback ${r.rollback_id}`);
   }
+}
+
+/**
+ * Operator (#793 L1 (c)): mark a `reverting` rollback `stuck` when its job
+ * cannot finish. A pending job is failed; a running lease is refused (wait
+ * for it or let it expire). Vp and the hold stay; clear_rollback_hold next.
+ */
+export function markRollbackStuckOp(
+  s: PublisherState,
+  ctx: RuleContext,
+  rollbackId: unknown,
+): RuleResult {
+  const r = typeof rollbackId === "string" ? s.rollbacks[rollbackId] : undefined;
+  if (!r) return refuse(404, "unknown_rollback");
+  if (!channelAllowed(ctx, r.channel)) return refuse(400, "channel_not_allowed");
+  if (r.state !== "reverting") return refuse(409, "rollback_not_reverting", { state: r.state });
+  const item = s.queue[r.queue_item_id];
+  if (item && item.state === "leased" && item.lease_until !== null && item.lease_until > ctx.now) {
+    return refuse(409, "rollback_running");
+  }
+  if (item && isOpen(item)) {
+    finish(s, item, "failed", "operator marked the rollback stuck", ctx.now);
+  }
+  r.state = "stuck";
+  alert(
+    s,
+    ctx.now,
+    "rollback_stuck",
+    r.channel,
+    `${r.rollback_id} marked by operator; stays on ${r.to_version_id}`,
+  );
+  return ok({ state: r.state });
 }
 
 /** Operator: clear a stuck rollback's hold (§7 step 3) once they have looked. */
@@ -1468,6 +1755,11 @@ export function clearRollbackHold(
   if (!channelAllowed(ctx, channel)) return refuse(400, "channel_not_allowed");
   if (!rollbackHeld(s, channel)) return refuse(409, "no_rollback_hold");
   if (activeLease(s, ctx.now)?.kind === "rollback") return refuse(409, "rollback_running");
+  const pending = Object.values(s.rollbacks).find(
+    (r) => r.channel === channel && rollbackActive(s, r),
+  );
+  // The rollback job still has to run: clearing now would let ingests rebuild the bad tip first.
+  if (pending) return refuse(409, "rollback_pending", { rollback_id: pending.rollback_id });
   delete s.holds[holdKey(channel, ROLLBACK_HOLD)];
   alert(s, ctx.now, "rollback_hold_cleared", channel, "operator");
   return ok({});
