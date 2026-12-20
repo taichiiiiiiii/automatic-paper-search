@@ -1,0 +1,189 @@
+{
+  "source": "https://paperpilot.pages.dev",
+  "recorded_at": "2026-12-20",
+  "command": "curl -sS -D - -o /dev/null -H 'Accept-Encoding: gzip, br' https://paperpilot.pages.dev<path>",
+  "note": "Production static responses (Pages assets + _headers) before any Function exists (design 57 PR7, PUB-CF-6). Volatile headers (date, cf-ray, NEL/report-to, alt-svc, server, content-encoding, etag, ...) are recorded only by name in volatile_present.",
+  "responses": {
+    "/themes/themes-manifest.json": {
+      "status": 200,
+      "headers": {
+        "access-control-allow-origin": "*",
+        "cache-control": "public, max-age=0, must-revalidate",
+        "content-security-policy": "frame-ancestors 'self'",
+        "content-type": "application/json",
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-content-type-options": "nosniff"
+      },
+      "volatile_present": [
+        "alt-svc",
+        "cf-ray",
+        "content-encoding",
+        "date",
+        "etag",
+        "nel",
+        "report-to",
+        "server"
+      ]
+    },
+    "/themes/_quality.json": {
+      "status": 200,
+      "headers": {
+        "access-control-allow-origin": "*",
+        "cache-control": "public, max-age=0, must-revalidate",
+        "content-security-policy": "frame-ancestors 'self'",
+        "content-type": "application/json",
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-content-type-options": "nosniff"
+      },
+      "volatile_present": [
+        "alt-svc",
+        "cf-ray",
+        "content-encoding",
+        "date",
+        "etag",
+        "nel",
+        "report-to",
+        "server"
+      ]
+    },
+    "/lineage-quality-v1.json": {
+      "status": 200,
+      "headers": {
+        "access-control-allow-origin": "*",
+        "cache-control": "public, max-age=0, must-revalidate",
+        "content-security-policy": "frame-ancestors 'self'",
+        "content-type": "application/json",
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-content-type-options": "nosniff"
+      },
+      "volatile_present": [
+        "alt-svc",
+        "cf-ray",
+        "content-encoding",
+        "date",
+        "etag",
+        "nel",
+        "report-to",
+        "server"
+      ]
+    },
+    "/themes/flash-attention/lineage.json": {
+      "status": 200,
+      "headers": {
+        "access-control-allow-origin": "*",
+        "cache-control": "public, max-age=0, must-revalidate",
+        "content-security-policy": "frame-ancestors 'self'",
+        "content-type": "application/json",
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-content-type-options": "nosniff"
+      },
+      "volatile_present": [
+        "alt-svc",
+        "cf-ray",
+        "content-encoding",
+        "date",
+        "etag",
+        "nel",
+        "report-to",
+        "server"
+      ]
+    },
+    "/themes/retrieval-augmented-generation/lineage.json": {
+      "status": 200,
+      "headers": {
+        "access-control-allow-origin": "*",
+        "cache-control": "public, max-age=0, must-revalidate",
+        "content-security-policy": "frame-ancestors 'self'",
+        "content-type": "application/json",
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-content-type-options": "nosniff"
+      },
+      "volatile_present": [
+        "alt-svc",
+        "cf-ray",
+        "content-encoding",
+        "date",
+        "etag",
+        "nel",
+        "report-to",
+        "server"
+      ]
+    },
+    "/themes/flash-attention/feed.xml": {
+      "status": 200,
+      "headers": {
+        "access-control-allow-origin": "*",
+        "cache-control": "public, max-age=0, must-revalidate",
+        "content-security-policy": "frame-ancestors 'self'",
+        "content-type": "application/xml",
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-content-type-options": "nosniff"
+      },
+      "volatile_present": [
+        "alt-svc",
+        "cf-ray",
+        "content-encoding",
+        "date",
+        "etag",
+        "nel",
+        "report-to",
+        "server"
+      ]
+    },
+    "/themes/no-such-theme-pub-cf-6/lineage.json": {
+      "status": 404,
+      "headers": {
+        "access-control-allow-origin": "*",
+        "cache-control": "no-store",
+        "content-security-policy": "frame-ancestors 'self'",
+        "content-type": "text/html; charset=utf-8",
+        "permissions-policy": "camera=(), microphone=(), geolocation=()",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-content-type-options": "nosniff"
+      },
+      "volatile_present": [
+        "alt-svc",
+        "cf-ray",
+        "content-encoding",
+        "date",
+        "nel",
+        "report-to",
+        "server"
+      ]
+    }
+  },
+  "conditional": {
+    "path": "/themes/_quality.json",
+    "request": "If-None-Match: <the etag of a previous 200>",
+    "status": 304,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "content-security-policy": "frame-ancestors 'self'",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff"
+    },
+    "volatile_present": [
+      "alt-svc",
+      "cf-ray",
+      "date",
+      "nel",
+      "report-to",
+      "server"
+    ]
+  }
+}
