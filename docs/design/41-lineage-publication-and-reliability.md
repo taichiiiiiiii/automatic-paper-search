@@ -1393,6 +1393,55 @@ Knowledge Distillation の家系図に "Deep Mutual Learning" が 2 ノード（
 - **変えないもの**: how-it-works ページ（視覚スナップショット固定。既存の「基礎文献リスト」言及はパイプラインの事実として正しい）。`s2_signal` / citation-function の表示ゲートは不変（基礎文献由来辺は extends なので citation look は付かない）。CSV の relation_ja は表示変更（未監査ヘッジ・監査済み plain「拡張」）で export-visible（CHANGELOG に明記）。
 - **テスト**: `apps/web/test/lineage/foundational-cite-display.test.tsx`（44 件。ヘルパー・線 style・破線の両立・本流重み 2.5・KD 実データ fixture・diffusion/SSM/ViT 不変・土台/発展 kind（未監査/監査済み）・経路コスト/strongCount・根拠パネル（未監査/監査済み豁免）・関係一覧（テーマ/会議）・凡例の条件表示 + butt キャップ・LineageTree の描画/aria/チップサブカウント/監査済み豁免・ThemeTimeline（未監査/監査済み）・PaperNeighborsPanel 経路サマリ・ThemesClient/PublicationNotice 配線（未監査 0 件注記/監査済み注記なし）・カタログ系譜位置・CSV・誤り報告）。GREEN 44/44。改訂 2 で `foundational-surfaces-r716.test.tsx` 17 件と契約テスト 7 件を追加し、web 全体 132 ファイル 1,410 件 GREEN・`pnpm -r typecheck` GREEN・root biome errors-only GREEN・`next build` GREEN。
 
+### R2-82（#778・#807）作り直しによる家系図の揺れを無くす: S2 の intents を重複のない昇順に固定する
+
+段階 1 の受け入れ条件 (4)（Pacer on/off、同じ日・同じキャッシュ、#742・#755）の測定で、**Pacer と関係なく、同じ条件の作り直しどうしでも `lineage.json` が `generated_at` 以外で揺れる**ことが分かった（#778。Pacer on と on でも起きる）。原因の (1) が Semantic Scholar の `intents` の並び順で、PR #807（ブランチ `fix/778-canonical-intents`、2026-12-20 12:55 JST にマージ）で直した。(2) と残りの揺れは #810 に引き継いだ。この節は記録だけで、関係の判定・公開基準を変える提案ではない。
+
+- **何が起きていたか（#778 の観測）**: flash-attention で、引用側 Ring Attention（`openalex:W4387356039`）の S2 の references を毎回 live で取っていて（warm でも `citing fetched=16`、キャッシュ `upstream-fetch-cache-v1-48715437847-1` が古い）、S2 は同じ引用の `intents` を**毎回違う順**で返す。3 回の作り直しで 3 通り（`["methodology","result","background"]` / `["result","background","methodology"]` / `["result","methodology","background"]`）。その結果、`generated_at` 以外の 2 か所が揺れた: `edges[*].citation.intents` の並びと、intents を hash の入力に含む heuristic 辺の `provenance.evidence.sha256`（`heuristicEvidenceInput`、`theme/edges.ts`。W4226001818→W4387356039 と W7133227460→W4387356039 の 2 本）。関係のラベル・確信度・引用文の sha は同じだった。
+- **何を変えたか**: `canonicalIntents`（文字列化 → 重複を除く → 昇順。`null` と `[]` は区別する。OpenAlex で展開した論文は S2 の intents が無く、intents の無い S2 の reference は空配列で、どちらも hash に入り書き出されるため）を `classify/citationFunction.ts` に置き、次の 3 か所で使う。新しいファイルは作らない（drift-set の閉包は変わらない）。
+  1. **取り込み**: `shared/fetchRelated.ts`、`theme/s2Expansion.ts`（`s2EdgeToPaper`・`mergeMapped`・descendants）、`theme/s2Citations.ts` の保存する pair、`conference/editionLineage.ts`。Issue の根拠に挙がっていなかった `s2Citations.ts`（`citing fetched=…` の経路。`citation.intents` の実質的な源）と `s2Expansion.ts` の 2 か所も同じく取り込みなので対象にした
+  2. **出力**: `knownIntents`（`citation.intents` の書き出し元）を昇順にする
+  3. **hash の入力**: テーマ版 `theme/edges.ts` と会議版 `conference/buildLineage.ts` の `heuristicEvidenceInput` で intents を固定してから hash に入れる
+- **変えないもの**: 関係のラベル・確信度・引用文・LLM のプロンプトと分類キャッシュの鍵。分類はどれも intents を Set として読む（`classify/classify.ts` の `INTENT_RELATION_MAP` の走査、`classify/apiRelations.ts` の `new Set(...)`）ので、直すのは並びだけ。LLM のプロンプト（`lineage/llm/*`）と contract に `_intents` は無い。キャッシュの版（`s2-references-cache-v1` など）も変えていない（キャッシュ済みの記録は並びが古いまま → 読む側の `knownIntents`・`heuristicEvidenceInput` で固定される。新規に取得する分は取り込みで固定される。`s2_references.json` にこれから書く pair の `i` は昇順になる。鍵は変わらない）。
+- **Part B（#778 の (2) の準備）**: `theme/bfs.ts` の ancestors の BFS で、1 回の展開ごとに「追加した paperId」と「除いた paperId と落ちた段階」（`no-gate-text` / `off-topic` / `folded-or-repeat` / `gate` / `width`）を info ログ 1 行（`ancestors expansion:`）で出す。規則は変えない。秘密・API キーは含まない。**原因の特定は PR #807 の範囲外**（次の作り直しでこの行を読む）。
+- **公開中の lineage.json の測定**（PR #807 時点の origin/develop 7843218a。読むだけ・集計スクリプトはリポジトリに入れていない）:
+
+| 対象 | ファイル | 辺 | `citation.intents` を持つ辺 | 辞書順でない辺 | 辞書順でないスラッグ |
+|---|:--:|:--:|:--:|:--:|---|
+| テーマ | 16 | 4,604 | 1,650（うち空配列 441） | **249** | **5** |
+| 会議 | 11 | 3,860 | 0 | 0 | — |
+
+  - 辞書順でない 249 辺の内訳: `knowledge-distillation` 77・`neural-radiance-fields` 63・`prompt-tuning` 50・`state-space-models` 32・`semantic-segmentation` 27。関係は `baseline_only` 245・`contrasts` 3・`extends` 1。重複を含む辺は 0。
+  - **監査済み 4 テーマ**（`flash-attention`・`graph-neural-network`・`mixture-of-experts`・`vision-transformer`）に intents を持つ辺は **0**（根拠は `citation.intents` を持つ辺だけ。heuristic 辺の sha の入力になる `fetchRelated` キャッシュの `_intents` は公開されていないので、そこは測っていない。監査済みテーマは作り直さないので実害は無い）。
+  - 会議版は `citation` を出さないので公開データは変わらない（会議版は evidence sha の入力の固定だけ）。
+  - **前後**: 公開中で辞書順でない辺は 249 → 0（下の確認 2）。PR #807 はコードだけ（データの再生成・dispatch はしていない）なので、公開データ自身は次の作り直しで変わる。
+- **ラベルが変わらないことの確認**:
+  1. `replay_strong_edges.ts` を base（origin/develop）と枝の両方で回して出力を比較: **バイト単位で同一**。強い辺 146 本（会議 8・テーマ 16）、ラベルの変化 **0 本**。
+  2. 公開中の 16 テーマの intents を持つ 1,650 辺で、intents の**全順列** × `isInfluential` 3 通り × `contexts` 2 通り = 13,524 回、`classifyS2Pair` を固定順で呼んだ基準と比べ、relation / rule / confidence / evidence / contrast が違ったもの **0 件**。`citationDetailFor` の出力（citation 全体）が違ったもの **0 件**。辞書順でない辺は 249 → 0。
+- **テスト（RED → GREEN）**: 10 件を追加（`edges.test.ts` 5・`citationFunction.test.ts` 4・`bfs.test.ts` 1）。RED は 9 件中 7 件が落ちた（`canonicalIntents` が無い / `knownIntents` が S2 の並びのまま / `citationDetailFor` の `intents` の並びが違う / `heuristicEvidenceInput` の並びが違う / 重複が残る / `classificationProvenance` の sha が 3 通り）。もともと正しかった 2 件（`null`・なし・空の区別、`deriveRelationHeuristic` のラベル）は固定として通過した。Part B は 1 件が落ちた（ログ行が無い）。GREEN ですべて通過。並びが違っても sha・`knownIntents`・ラベルが同じ、重複は 1 つにまとまる、`null` は `null` のまま、を確かめている。テストの期待値を 1 つ直した（`classifyS2Pair` の rule は rule set v3 が `result` を先に見るので `intent_result`。実装ではなくテストの誤りで、並びで結果が変わらないことの確認には影響しない）。
+- **ゲート**（最終 head 3f3ec197）: biome error 0（1,150 ファイル）/ pipeline typecheck 0 errors / `test/lineage` + `driftSet.test.ts` = 162 ファイル・2,134 passed・skip 0 / `replay_strong_edges.ts` は base と byte-identical。gold fixture の更新なし。マージ後の develop の `tests`（50578059280）と `data-audit`（50578059329）は success。
+- **レビュー**（PR #807 のコメント。GLM 1 回 → Opus 1 回。いずれも読み取り専用）: GLM（glm-5.4）**PASS**（重大 0・軽微 6）、Opus（claude-opus-5-5、reasoning high）**PASS**（重大 0・軽微 5）。対応したこと: 内訳の誤り（knowledge-distillation は 77）と「変わる範囲」の記述を PR 本文と CHANGELOG で直した。重複辺の勝者（`pickEdgeWinner`）が 1 回だけ入れ替わり得ることと、監査済みテーマについて言い過ぎていた一文も直した。`theme/bfs.ts` のローカル関数 `keep` を `noteDrop` に改名（`admitList` の仮引数と同名だった。動作は変わらない）。
+- **公開データが次の作り直しで変わる範囲**: `citation.intents` の並び（最大 249 辺）と、intents を読む heuristic 辺の `provenance.evidence.sha256` だけ。ラベル・確信度・引用文・ノード・辺の数は変わらない。付随して、同じ src・dst・rel の重複辺から `theme/build.ts` の `pickEdgeWinner` が選ぶ勝者が 1 回だけ入れ替わり得る（比較に evidence sha が入るため。confidence と classification が同じ重複同士だけで、見える差は sha だけ。以後は決まった勝者になる）。
+- **残り（#810 に引き継いだもの）**:
+  - (a) `s2_context_rule` 辺と `arxiv_html` 辺の evidence sha（`theme/s2Relations.ts` の `s2EvidenceSha`・`arxivHtmlStrongEdge`）は、キャッシュに保存された intents の並びをそのまま hash に入れるので、PR #807 では触っていない。新しく取得する pair は取り込み（`compact`）で昇順になるので、毎回 live で取る経路はこれで安定する。古い並びでキャッシュ済みの pair は、**再取得された後に 1 回だけ** sha が変わり得る（改正前は再取得のたびに変わっていた）。公開中の `s2_references.json` で非辞書順の pair は 375（空でない 1,795 のうち）、それに乗る公開中の `s2_context_rule` 辺は 312（うち監査済みテーマで 49。監査済み 4 テーマは 2026-10-11 以降作り直されていないので、作り直さなければ変わらない）。ここまで完全に固定するか（sha が変わる辺が 312 に増え、会議版の `s2_context_rule` 辺 3,698 本にも及ぶ）は **オーナー判断**（監査済み 49 辺の sha が変わるため）。Opus の判定は「繰り返しの揺れではなく 1 回きりの移行なので #807 には含めない」。この節は固定を提案するものではない。
+  - (b) ancestors の段のノード数の 1 差（#778 の (2)。mixture-of-experts の `meta.completeness.expansions_attempted` 13 / 12。on の 1 回だけ ancestors の段で 1 ノード多く、そのノードは後で落ちて最終のノード・辺は同じ）の原因は未着手。次の作り直しの `ancestors expansion:` の行で特定する。
+  - `pickEdgeWinner` の勝者の入れ替わりが 1 回で止まることの確認。
+- **`contexts` の並びの測定**（#810 の最初の確認事項。2026-12-20 19:09〜19:11 JST、読むだけ。**1 論文・2 回・API キーなしの範囲**）: `s2EvidenceSha` が contexts の側でも繰り返し揺れるなら、という前提を確かめるために、同じ論文の references を間隔を置いて 2 回取って比べた。対象は Generating Long Sequences with Sparse Transformers（arXiv `1904.10509`。テーマ flash-attention の `s2_context_rule` 辺 7 本の引用元で、テーマ内で最多）。`GET /graph/v1/paper/arXiv:1904.10509/references?fields=paperId,contexts,intents&limit=100`（API キーなしの共有枠）。1 回目 19:09:50 JST、2 回目 19:11:10 JST（間隔 80 秒）。どちらも 200（30 件、18,966 バイト）。
+
+| 項目 | `contexts` | `intents` |
+|---|---|---|
+| 両方に値がある reference | 30 | 30 |
+| (a) 並びまで一致 | **30 / 30** | 25 / 30 |
+| (b) 集合は同じで並びだけ違う | **0** | **5** |
+| (c) 集合自体が違う | 0 | 0 |
+
+  - references 自体の並び（`data` の順）は 2 回とも同じ。2 つの応答はバイト一致せず、**差分は `intents` の並びだけ**（`intents` を並べ替えれば 2 つの応答は完全に一致）。
+  - 並びを検出できた範囲: `contexts` は 2 要素以上の 14 件（1 要素の 15 件は検出不可）。`intents` は 2 要素の 5 件すべて（5 件とも `["methodology", "background"]` ↔ `["background", "methodology"]` の同じ入れ替わり）。
+  - **読めること**: `contexts` の並びはこの 2 回では揺れなかった。`s2EvidenceSha` が contexts の側で繰り返し揺れるという観測は、**1 論文・2 回では得られなかった**。`intents` は #778 の観測どおり揺れ、`canonicalIntents` が必要なことが裏付けられた。
+  - **未確認**: 複数論文・複数回・日をまたぐ間隔、本番の要求（fields が多い、limit 1000）で並びが同じか。S2 への要求は 4 回（paperId の解決が 429、未対応の fields で 400 が 1 回ずつ。この作業の上限の 4 回）。
+- **`compact` の回帰テスト**（#810、PR #825。2026-12-21 00:13 JST にマージ、merge `3bb573d7`）: `s2Citations.test.ts` に 1 件（+27 行。対象ファイルは 20 → 21 件）。S2 の references が返す `intents` を `["methodology", "background"]` / 逆順 / 重複ありの 3 通りに変えたとき、`lookup` の戻り値 `signals.intents` とキャッシュファイル（`s2_references.json`）に保存される pair の `i` が、3 つとも同じ `["background", "methodology"]`（重複のない昇順）になることを `toEqual` で見る。外部 API は呼ばない。`compact()` の `canonicalIntents(strings(ref.intents))` を `strings(ref.intents)` に戻すと追加した 1 件だけが落ちることを確認（既存テストだけでは並びの固定を検出できなかった）。GLM レビュー PASS（重大 0・軽微 0）→ Opus レビュー PASS（重大 0）。マージ後の develop の `tests` は success（run 50642339400）。実装と公開データは変えていない。
+- **対象外・留意点**: 取り込み側（`compact`・`s2EdgeToPaper`・`mergeMapped`・`fetchRelated`・`intentRecordOf`）の並びを直接確かめるテストは PR #807 では足していない（出力と hash の側で固定され、実害は無い。`compact` は PR #825 で足した）。design 57 のオフライン記録（HTTP の capture）は S2 の返した生の応答を保存するので並びは記録のとおり（この変更は記録を読んだ後の処理で並びを固定する）。`lineage/eval/apiRelationsCli.ts`（eval 用。公開データに出ない）と `s2Relations.ts` の `PairSignals` の組み立ては変えていない。差分に workflow・`CLAUDE.md`・`data/config/lineage-audit-fixtures-v1.json` は無い。
+
 ### R2-6 の続き（#711）作り直しの再試行を Worker の cron から起動する
 
 - **問題**: `regen-retry.yml` は GitHub の `schedule:`（`17 9 * * *`）で動いていたが、GitHub 側の慢性的な遅れで開始が 6〜17 時間ずれ（12/10 の枠は +17.35 時間、run 48699637229）、12/2 の枠は実行されなかった。
