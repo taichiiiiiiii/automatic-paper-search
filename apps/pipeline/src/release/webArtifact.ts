@@ -28,13 +28,16 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { layoutFor } from "@paperpilot/core/layout";
+import { servedRepoPathForUrl } from "@paperpilot/core/served-paths";
 
 export const BUILD_MANIFEST_NAME = "_paperpilot-build.json";
 export const BUILD_MANIFEST_SCHEMA = "paperpilot-web-build-v1";
 
 const SHA_RE = /^[0-9a-f]{40}$/;
 const EXCLUDED_TOP_LEVEL_DIRS = new Set(["design", "research", "migration"]);
-const THEME_FEED_RE = /^themes\/[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?\/feed\.xml$/;
+/** P's feed shape (64-char slug; was 80, the same as copy-data.ts, #800). */
+const isThemeFeed = (relPath: string) =>
+  relPath.endsWith("/feed.xml") && servedRepoPathForUrl(relPath) !== null;
 export const HEAD_ASSET_FILES = ["favicon.svg", "favicon-32.png", "og-image.png"] as const;
 
 export class WebArtifactError extends Error {}
@@ -52,7 +55,7 @@ export function isPublishedDataFile(relPath: string): boolean {
   if (top !== undefined && EXCLUDED_TOP_LEVEL_DIRS.has(top)) return false;
   const base = segments[segments.length - 1] ?? "";
   if (base.endsWith("_IMPLEMENTER.md")) return false;
-  if (THEME_FEED_RE.test(relPath)) return true;
+  if (isThemeFeed(relPath)) return true;
   return base.endsWith(".json");
 }
 
@@ -61,7 +64,7 @@ function isServedDataFile(relPath: string): boolean {
   if (relPath.startsWith("_next/")) return false;
   const base = relPath.split("/").pop() ?? "";
   if (base.startsWith("_paperpilot-")) return false;
-  return THEME_FEED_RE.test(relPath) || base.endsWith(".json");
+  return isThemeFeed(relPath) || base.endsWith(".json");
 }
 
 function listFiles(dir: string, base = dir): string[] {

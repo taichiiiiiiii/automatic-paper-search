@@ -28,7 +28,7 @@ function shouldCopy(relPath: string): boolean {
   if (basename.endsWith("_IMPLEMENTER.md")) {
     return false;
   }
-  if (/^themes\/[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?\/feed\.xml$/.test(relPath)) return true;
+  if (/^themes\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\/feed\.xml$/.test(relPath)) return true;
   return basename.endsWith(".json");
 }
 
@@ -67,6 +67,9 @@ describe("copy-data shouldCopy", () => {
     expect(shouldCopy("themes/a/b/feed.xml")).toBe(false);
     expect(shouldCopy("themes/Bad_Slug/feed.xml")).toBe(false);
     expect(shouldCopy("cvpr-2026/feed.xml")).toBe(false);
+    // P's slug is at most 64 characters (#800; it used to allow 80 here).
+    expect(shouldCopy(`themes/${"a".repeat(64)}/feed.xml`)).toBe(true);
+    expect(shouldCopy(`themes/${"a".repeat(65)}/feed.xml`)).toBe(false);
     expect(shouldCopy("sitemap.xml")).toBe(false);
   });
 
