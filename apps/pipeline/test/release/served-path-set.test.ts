@@ -5,7 +5,10 @@
  * `_routes.json` `include` (PR7), the Publisher commit allow-list (PR6) and
  * the release manifest `files` (PR2/PR4) -- must import it, never restate
  * it. When those consumers land, add a case below that builds each one and
- * compares it with P (the three-way equality of §3.1).
+ * compares it with P (the three-way equality of §3.1). The Publisher commit
+ * allow-list (#799) is compared with P over every tracked file in
+ * apps/api/test/publisher/commit-client.test.ts (it lives in the Worker
+ * package, whose sources this package does not compile).
  */
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
