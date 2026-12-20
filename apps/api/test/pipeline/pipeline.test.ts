@@ -130,13 +130,28 @@ describe("image contract", () => {
     const cmd = pipelineEntrypoint(SPEC);
     expect(cmd.slice(0, 5)).toEqual([
       PIPELINE_IMAGE_ENTRYPOINT,
-      "pnpm",
-      "exec",
+      "node",
+      "--import",
       "tsx",
       PIPELINE_THEME_CLI,
     ]);
     expect(cmd.slice(5)).toEqual(SPEC.args);
     expect(existsSync(join(repoRoot, PIPELINE_THEME_CLI))).toBe(true);
+  });
+
+  it("#817 L1: the command is the image's default CMD plus arguments — node --import tsx, never the pnpm/corepack shim", () => {
+    // pnpm in the image is corepack's shim: as USER node with
+    // enableInternet:false it would try to download pnpm and the run
+    // would die before the CLI loads.
+    const dockerfile = readFileSync(join(repoRoot, "docker/pipeline/Dockerfile"), "utf8");
+    const cmdLine = dockerfile.split("\n").find((l) => l.startsWith("CMD "));
+    expect(cmdLine).toBeDefined();
+    const imageCmd = JSON.parse((cmdLine as string).slice(4)) as string[];
+    const cmd = pipelineEntrypoint({ ...SPEC, args: [] });
+    expect(cmd).toEqual([PIPELINE_IMAGE_ENTRYPOINT, ...imageCmd]);
+    for (const shim of ["pnpm", "npx", "corepack", "yarn", "npm"])
+      expect(pipelineEntrypoint(SPEC)).not.toContain(shim);
+    expect(dockerfile).toMatch(/^USER node$/m);
   });
 
   it("the pipeline's paced hosts and header equal the intercept's pacer rules", () => {
@@ -236,7 +251,12 @@ function fakeContainer(
   const calls: Call[] = [];
   let running = false;
   let exit: (() => void) | null = null;
-  const c: ContainerControl & { calls: Call[]; exit: () => void } = {
+  let crash: ((e: unknown) => void) | null = null;
+  const c: ContainerControl & {
+    calls: Call[];
+    exit: () => void;
+    onStart?: () => void;
+  } = {
     calls,
     get running() {
       return running;
@@ -244,18 +264,24 @@ function fakeContainer(
     images,
     start(options) {
       calls.push(["start", options]);
+      c.onStart?.();
       running = true;
     },
     monitor: () =>
-      new Promise<void>((r) => {
+      new Promise<void>((r, reject) => {
         exit = () => {
           running = false;
           r();
         };
+        crash = reject;
       }),
-    destroy: async () => {
+    // Like the runtime: destroy() makes monitor() reject, and the
+    // destroy promise settles only later.
+    destroy: async (error?: unknown) => {
       calls.push(["destroy"]);
       running = false;
+      crash?.(error);
+      await new Promise((r) => setTimeout(r, 0));
     },
     setInactivityTimeout: async (ms) => {
       calls.push(["inactivity", ms]);
@@ -281,6 +307,9 @@ function memoryStore() {
     get: async () => record,
     put: async (r) => {
       record = { ...r };
+    },
+    clear: async () => {
+      record = null;
     },
     setAlarm: async (at) => {
       alarms.push(at);
@@ -328,7 +357,7 @@ describe("startPipelineRun / stopPipelineRun", () => {
     const c = fakeContainer();
     const store = memoryStore();
     const r = await startPipelineRun(
-      { container: c, entrypoints, store, env: FULL_ENV, now },
+      { container: c, gate: { starting: false }, entrypoints, store, env: FULL_ENV, now },
       SPEC,
     );
     expect(r).toEqual({ status: 202, body: { ok: true, runId: "shadow-1", startedAt: 1_000 } });
@@ -357,20 +386,34 @@ describe("startPipelineRun / stopPipelineRun", () => {
     expect(
       (
         await startPipelineRun(
-          { container: running, entrypoints, store: s, env: FULL_ENV, now },
+          {
+            container: running,
+            gate: { starting: false },
+            entrypoints,
+            store: s,
+            env: FULL_ENV,
+            now,
+          },
           SPEC,
         )
       ).status,
     ).toBe(409);
     const noImage = fakeContainer({});
     const r = await startPipelineRun(
-      { container: noImage, entrypoints, store: s, env: FULL_ENV, now },
+      { container: noImage, gate: { starting: false }, entrypoints, store: s, env: FULL_ENV, now },
       SPEC,
     );
     expect(r).toEqual({ status: 503, body: { ok: false, error: "image_missing" } });
     const noPacer = fakeContainer();
     const r2 = await startPipelineRun(
-      { container: noPacer, entrypoints, store: s, env: { ...SECRETS }, now },
+      {
+        container: noPacer,
+        gate: { starting: false },
+        entrypoints,
+        store: s,
+        env: { ...SECRETS },
+        now,
+      },
       SPEC,
     );
     expect(r2).toEqual({ status: 503, body: { ok: false, error: "pacer_origin_missing" } });
@@ -381,8 +424,16 @@ describe("startPipelineRun / stopPipelineRun", () => {
   it("the ceiling alarm destroys a running Container (timed_out); stop marks stopped", async () => {
     const c = fakeContainer();
     const store = memoryStore();
-    await startPipelineRun({ container: c, entrypoints, store, env: FULL_ENV, now }, SPEC);
-    expect(await stopPipelineRun({ container: c, store, now: () => 5_000 }, "timed_out")).toEqual({
+    await startPipelineRun(
+      { container: c, gate: { starting: false }, entrypoints, store, env: FULL_ENV, now },
+      SPEC,
+    );
+    expect(
+      await stopPipelineRun(
+        { container: c, gate: { starting: false }, store, now: () => 5_000 },
+        "timed_out",
+      ),
+    ).toEqual({
       ok: true,
       wasRunning: true,
     });
@@ -392,9 +443,118 @@ describe("startPipelineRun / stopPipelineRun", () => {
     const c2 = fakeContainer();
     const s2 = memoryStore();
     await s2.put({ runId: "r", lane: "quick", startedAt: 1 });
-    await stopPipelineRun({ container: c2, store: s2, now: () => 9 }, "timed_out");
+    await stopPipelineRun(
+      { container: c2, gate: { starting: false }, store: s2, now: () => 9 },
+      "timed_out",
+    );
     expect(s2.peek()).toMatchObject({ outcome: "exited" });
     expect(c2.calls).toEqual([]);
+  });
+
+  it("#817 L2: the record and the ceiling alarm exist before start(); a failing start() rolls both back", async () => {
+    const c = fakeContainer();
+    const store = memoryStore();
+    let seenAtStart: { record: PipelineRunRecord | null; alarms: Array<number | null> } | null =
+      null;
+    c.onStart = () => {
+      seenAtStart = { record: store.peek(), alarms: [...store.alarms] };
+    };
+    await startPipelineRun(
+      { container: c, entrypoints, store, env: FULL_ENV, gate: { starting: false }, now },
+      SPEC,
+    );
+    expect(seenAtStart).toEqual({
+      record: { runId: "shadow-1", lane: "background", startedAt: 1_000 },
+      alarms: [1_000 + PIPELINE_MAX_RUN_MS],
+    });
+
+    // start() throws: no alarm left, the previous record restored.
+    const previous: PipelineRunRecord = {
+      runId: "old",
+      lane: "quick",
+      startedAt: 1,
+      endedAt: 2,
+      outcome: "exited",
+    };
+    const bad = fakeContainer();
+    bad.onStart = () => {
+      throw new Error("no capacity");
+    };
+    const s2 = memoryStore();
+    await s2.put(previous);
+    expect(
+      await startPipelineRun(
+        { container: bad, entrypoints, store: s2, env: FULL_ENV, gate: { starting: false }, now },
+        SPEC,
+      ),
+    ).toEqual({ status: 503, body: { ok: false, error: "start_failed" } });
+    expect(s2.peek()).toEqual(previous);
+    expect(s2.alarms).toEqual([1_000 + PIPELINE_MAX_RUN_MS, null]);
+    expect(bad.calls.some((x) => x[0] === "inactivity")).toBe(false);
+
+    // ...and with no previous record, none is left behind.
+    const bad2 = fakeContainer();
+    bad2.onStart = () => {
+      throw new Error("no capacity");
+    };
+    const s3 = memoryStore();
+    await startPipelineRun(
+      { container: bad2, entrypoints, store: s3, env: FULL_ENV, gate: { starting: false }, now },
+      SPEC,
+    );
+    expect(s3.peek()).toBeNull();
+    expect(s3.alarms.at(-1)).toBeNull();
+  });
+
+  it("#817 L3: concurrent starts on one object start ONE Container; stop during a start is refused", async () => {
+    const c = fakeContainer();
+    const store = memoryStore();
+    const gate = { starting: false };
+    const deps = { container: c, entrypoints, store, env: FULL_ENV, gate, now };
+    const first = startPipelineRun(deps, SPEC);
+    const second = startPipelineRun(deps, { ...SPEC, runId: "shadow-2" });
+    const stopDuring = stopPipelineRun({ container: c, store, gate, now }, "stopped");
+    const [a, b, st] = await Promise.all([first, second, stopDuring]);
+    expect(a.status).toBe(202);
+    expect(b).toEqual({ status: 409, body: { ok: false, error: "starting" } });
+    expect(st).toEqual({ ok: false, error: "starting" });
+    expect(c.calls.filter((x) => x[0] === "start")).toHaveLength(1);
+    expect(store.peek()).toEqual({ runId: "shadow-1", lane: "background", startedAt: 1_000 });
+    expect(gate.starting).toBe(false);
+    // after the start: a new start is 409 already_running, stop works
+    expect((await startPipelineRun(deps, SPEC)).body).toEqual({
+      ok: false,
+      error: "already_running",
+    });
+    expect(await stopPipelineRun({ container: c, store, gate, now }, "stopped")).toEqual({
+      ok: true,
+      wasRunning: true,
+    });
+    // a start that fails releases the gate
+    const g2 = { starting: false };
+    await startPipelineRun({ ...deps, container: fakeContainer({}), gate: g2 }, SPEC);
+    expect(g2.starting).toBe(false);
+  });
+
+  it("#817 L4: the ceiling alarm's timed_out wins over monitor()'s rejection caused by destroy()", async () => {
+    const c = fakeContainer();
+    const store = memoryStore();
+    const gate = { starting: false };
+    await startPipelineRun({ container: c, entrypoints, store, env: FULL_ENV, gate, now }, SPEC);
+    await stopPipelineRun({ container: c, store, gate, now: () => 5_000 }, "timed_out");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(store.peek()).toMatchObject({ endedAt: 5_000, outcome: "timed_out" });
+    expect(store.alarms.at(-1)).toBeNull();
+
+    const c2 = fakeContainer();
+    const s2 = memoryStore();
+    await startPipelineRun(
+      { container: c2, entrypoints, store: s2, env: FULL_ENV, gate, now },
+      SPEC,
+    );
+    await stopPipelineRun({ container: c2, store: s2, gate, now: () => 6_000 }, "stopped");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(s2.peek()).toMatchObject({ endedAt: 6_000, outcome: "stopped" });
   });
 });
 

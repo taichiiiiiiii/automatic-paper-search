@@ -22,6 +22,7 @@ import {
   type PipelineRunRecord,
   pipelineStatus,
   type RunStore,
+  type StartGate,
   startPipelineRun,
   stopPipelineRun,
 } from "./container-run.js";
@@ -55,6 +56,9 @@ interface PipelineExports {
 }
 
 export class PipelineContainer extends DurableObject<PipelineEnv> {
+  /** #817 L3: one start at a time (container-run.ts StartGate). */
+  private readonly gate: StartGate = { starting: false };
+
   private container(): ContainerControl {
     const c = this.ctx.container;
     if (!c) throw new TypeError("PipelineContainer has no container (wrangler containers entry)");
@@ -66,6 +70,9 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     return {
       get: async () => (await storage.get<PipelineRunRecord>(RUN_KEY)) ?? null,
       put: (record) => storage.put(RUN_KEY, record),
+      clear: async () => {
+        await storage.delete(RUN_KEY);
+      },
       setAlarm: (at) => storage.setAlarm(at),
       deleteAlarm: () => storage.deleteAlarm(),
     };
@@ -73,19 +80,27 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   async start(spec: PipelineRunSpec) {
     const exports = (this.ctx as unknown as { exports: PipelineExports }).exports;
-    return startPipelineRun(
-      {
-        container: this.container(),
-        entrypoints: {
-          egressFor: (host) => exports.Egress({ props: { registeredHost: host } }),
-          deny: exports.EgressDeny,
+    // #817 L3: no other event (a second start, stop, status, the alarm)
+    // runs on this object until the start sequence has finished; the
+    // StartGate inside startPipelineRun is the same guarantee in testable
+    // form. The sequence is a few intercept RPCs + storage writes, far
+    // below blockConcurrencyWhile's 30 s limit.
+    return this.ctx.blockConcurrencyWhile(() =>
+      startPipelineRun(
+        {
+          container: this.container(),
+          entrypoints: {
+            egressFor: (host) => exports.Egress({ props: { registeredHost: host } }),
+            deny: exports.EgressDeny,
+          },
+          store: this.store(),
+          env: this.env,
+          gate: this.gate,
+          now: Date.now,
+          log: (line) => console.log(line),
         },
-        store: this.store(),
-        env: this.env,
-        now: Date.now,
-        log: (line) => console.log(line),
-      },
-      spec,
+        spec,
+      ),
     );
   }
 
@@ -95,17 +110,20 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   async stop() {
     return stopPipelineRun(
-      { container: this.container(), store: this.store(), now: Date.now },
+      { container: this.container(), store: this.store(), gate: this.gate, now: Date.now },
       "stopped",
     );
   }
 
   /** The hard ceiling (PIPELINE_MAX_RUN_MS after start). */
   override async alarm(): Promise<void> {
-    await stopPipelineRun(
-      { container: this.container(), store: this.store(), now: Date.now },
+    const r = await stopPipelineRun(
+      { container: this.container(), store: this.store(), gate: this.gate, now: Date.now },
       "timed_out",
     );
+    // Unreachable under blockConcurrencyWhile; throwing makes the runtime
+    // retry the alarm rather than lose the ceiling.
+    if (!r.ok) throw new Error("pipeline alarm fired during a start; retrying");
   }
 }
 

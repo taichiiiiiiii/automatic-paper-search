@@ -54,8 +54,24 @@ export interface PipelineRunRecord {
 export interface RunStore {
   get(): Promise<PipelineRunRecord | null>;
   put(record: PipelineRunRecord): Promise<void>;
+  /** Removes the record (rollback of a start that never ran). */
+  clear(): Promise<void>;
   setAlarm(at: number): Promise<void>;
   deleteAlarm(): Promise<void>;
+}
+
+/**
+ * #817 review L3: one start at a time per Durable Object. The flag lives on
+ * the (single, live) Durable Object instance and is set synchronously
+ * before the first `await`, so a second `start` that arrives while the
+ * first awaits the intercept registration sees it and gets a 409 instead of
+ * starting a second Container (`container.running` is still false then).
+ * `stop` during a start is refused the same way (it would otherwise mark a
+ * run ended and delete its ceiling alarm just before `start()` runs it).
+ * worker.ts additionally runs `start` inside `blockConcurrencyWhile`.
+ */
+export interface StartGate {
+  starting: boolean;
 }
 
 /** Registers the egress intercepts: one per allow-listed host (HTTPS and
@@ -84,7 +100,7 @@ export async function registerEgressIntercepts(
 
 export type StartResult =
   | { status: 202; body: { ok: true; runId: string; startedAt: number } }
-  | { status: 409; body: { ok: false; error: "already_running" } }
+  | { status: 409; body: { ok: false; error: "already_running" | "starting" } }
   | {
       status: 503;
       body: {
@@ -99,13 +115,36 @@ export async function startPipelineRun(
     entrypoints: EgressEntrypoints;
     store: RunStore;
     env: PipelineEnv;
+    gate: StartGate;
+    now: () => number;
+    log?: (line: string) => void;
+  },
+  spec: PipelineRunSpec,
+): Promise<StartResult> {
+  const { container, store, env, gate } = deps;
+  // L3: checked and set before the first await (see StartGate).
+  if (gate.starting) return { status: 409, body: { ok: false, error: "starting" } };
+  if (container.running) return { status: 409, body: { ok: false, error: "already_running" } };
+  gate.starting = true;
+  try {
+    return await startLocked(deps, spec);
+  } finally {
+    gate.starting = false;
+  }
+}
+
+async function startLocked(
+  deps: {
+    container: ContainerControl;
+    entrypoints: EgressEntrypoints;
+    store: RunStore;
+    env: PipelineEnv;
     now: () => number;
     log?: (line: string) => void;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
   const { container, store, env } = deps;
-  if (container.running) return { status: 409, body: { ok: false, error: "already_running" } };
   const built = pipelineContainerEnv(env, spec);
   if (!built.ok) return { status: 503, body: { ok: false, error: built.error } };
   const image = container.images.base;
@@ -114,6 +153,13 @@ export async function startPipelineRun(
   const hosts = egressInterceptHosts(buildEgressPolicy(env.EGRESS_PACER_ORIGIN));
   await registerEgressIntercepts(container, deps.entrypoints, hosts);
   const startedAt = deps.now();
+  // L2: the run record and the hard-ceiling alarm exist BEFORE the
+  // Container does, so no Container ever runs without its ceiling (a
+  // failure after start() used to leave one running with no alarm). A
+  // start() that throws rolls both back.
+  const previous = await store.get();
+  await store.put({ runId: spec.runId, lane: spec.lane, startedAt });
+  await store.setAlarm(startedAt + PIPELINE_MAX_RUN_MS);
   try {
     container.start({
       image,
@@ -124,13 +170,16 @@ export async function startPipelineRun(
       labels: { run: spec.runId.slice(0, 64), lane: spec.lane },
     });
   } catch {
+    await store.deleteAlarm();
+    if (previous === null) await store.clear();
+    else await store.put(previous);
     return { status: 503, body: { ok: false, error: "start_failed" } };
   }
-  await container.setInactivityTimeout(PIPELINE_MAX_RUN_MS);
-  await store.put({ runId: spec.runId, lane: spec.lane, startedAt });
-  await store.setAlarm(startedAt + PIPELINE_MAX_RUN_MS);
   const record = async (outcome: "exited" | "failed") => {
     const cur = await store.get();
+    // L4: a run already ended by stop/alarm (endedAt set BEFORE destroy)
+    // keeps that outcome; destroy()'s rejection of monitor() is not a
+    // failure of the run.
     if (cur && cur.runId === spec.runId && cur.endedAt === undefined) {
       await store.put({ ...cur, endedAt: deps.now(), outcome });
       await store.deleteAlarm();
@@ -140,6 +189,7 @@ export async function startPipelineRun(
     () => record("exited"),
     () => record("failed"),
   );
+  await container.setInactivityTimeout(PIPELINE_MAX_RUN_MS);
   deps.log?.(
     `pipeline: started run ${spec.runId} lane=${spec.lane} (${hosts.length} egress hosts)`,
   );
@@ -155,17 +205,24 @@ export async function pipelineStatus(deps: {
 
 /** Stops the Container (operator `stop`, or the hard-ceiling alarm). */
 export async function stopPipelineRun(
-  deps: { container: ContainerControl; store: RunStore; now: () => number },
+  deps: { container: ContainerControl; store: RunStore; gate: StartGate; now: () => number },
   outcome: "stopped" | "timed_out",
-): Promise<{ ok: true; wasRunning: boolean }> {
+): Promise<{ ok: true; wasRunning: boolean } | { ok: false; error: "starting" }> {
+  // L3: a start in progress has written its record and alarm but not yet
+  // run the Container; ending that record now would leave the Container
+  // about to start without its ceiling alarm. The operator retries.
+  if (deps.gate.starting) return { ok: false, error: "starting" };
   const wasRunning = deps.container.running;
-  if (wasRunning) await deps.container.destroy(new Error(`pipeline run ${outcome}`));
   const cur = await deps.store.get();
   // A Container that already ended (its exit was not recorded) is not a
   // timeout.
   const final = wasRunning || outcome === "stopped" ? outcome : "exited";
+  // L4: the final outcome is written BEFORE destroy(): destroy() makes
+  // monitor() reject, and that callback must find the run already ended
+  // (timed_out / stopped) instead of recording "failed" first.
   if (cur && cur.endedAt === undefined)
     await deps.store.put({ ...cur, endedAt: deps.now(), outcome: final });
+  if (wasRunning) await deps.container.destroy(new Error(`pipeline run ${outcome}`));
   await deps.store.deleteAlarm();
   return { ok: true, wasRunning };
 }
