@@ -25,6 +25,10 @@ export const EXPECTED_WORKFLOW_FILES = [
   "container-image.yml",
   "data-audit.yml",
   "e2e.yml",
+  // THROWAWAY (#791, design 57 §9.3/§15, stage 3 PR3c): can waiting caller runs of a
+  // reusable release be found/cancelled via the API? Test groups only. Delete after #791.
+  "exp-791-pages-queue.yml",
+  "exp-791-release.yml",
   "legacy-redirects.yml",
   "lighthouse.yml",
   "pages-release.yml",
