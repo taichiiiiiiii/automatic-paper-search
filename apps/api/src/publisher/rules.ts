@@ -1,0 +1,1779 @@
+/**
+ * design 57 §4 — the Publisher's rules as pure functions over a plain,
+ * JSON-serialisable state (the DO shell in src/durable/publisher-object.ts
+ * only loads/stores it and injects the clock, ids and the R2 reader).
+ *
+ * One queue, one lease (fencing by `lease_id`), merged ingests, the version
+ * state machine (built → committing → committed → flipped / superseded /
+ * abandoned), the ledger written BEFORE the ref update (I11), the manifest
+ * recorded BEFORE the ref update (§5.1 step 9, N1), the pointer CAS on
+ * `(version_id, epoch)`, the auto-repair outside the lease (§4.3, four
+ * conditions; condition 4's R2 read is done by the caller and passed in),
+ * and the rollback with its hold and epoch bump (§7, #782 S1–S4).
+ *
+ * Every operation is synchronous: the caller does any async read (the
+ * manifest check) FIRST and then calls the rule, which re-reads the hold and
+ * the pointer from the state it is handed before it writes (#782 S4). Nothing
+ * here calls R2 or GitHub.
+ */
+
+import { isServedRepoPath, servedThemeSlug } from "@paperpilot/core/served-paths";
+
+// ------------------------------------------------------------------ types
+
+export type Channel = "prod" | "shadow";
+export const CHANNELS: readonly Channel[] = ["prod", "shadow"];
+export type JobKind = "publish" | "ingest" | "rollback" | "rebuild" | "handback";
+export const JOB_KINDS: readonly JobKind[] = [
+  "publish",
+  "ingest",
+  "rollback",
+  "rebuild",
+  "handback",
+];
+export type QueueState = "pending" | "leased" | "done" | "failed";
+export type VersionState =
+  | "built"
+  | "committing"
+  | "committed"
+  | "flipped"
+  | "superseded"
+  | "abandoned";
+export type LedgerKind = "publish" | "ingest" | "revert" | "handback";
+
+/** The ref each channel's Publisher commits land on (§4.3 condition 3, §5.3 step 5). */
+export const CHANNEL_REF: Readonly<Record<Channel, string>> = Object.freeze({
+  shadow: "refs/heads/cf/shadow",
+  prod: "refs/heads/develop",
+});
+
+/** D-57-8 numbers (lease is 【段階 2 待ち】 and will be re-measured). */
+export const PUBLISHER_LIMITS = Object.freeze({
+  leaseMs: 15 * 60_000,
+  maxAttempts: 3,
+  repairGraceMs: 5 * 60_000,
+  repairIntervalMs: 5 * 60_000,
+  ingestStarveMs: 30 * 60_000,
+  codeDriftMaxMs: 30 * 60_000,
+  deferRetryMs: 60_000,
+  unattributablePublishWaitMs: 30 * 60_000,
+  requeuePerSlugPerDay: 1,
+  clockSkewMs: 120_000,
+  queueRetentionMs: 30 * 24 * 3_600_000,
+  /** Finished requests/timings, rollbacks and old versions are kept this long (then pruned by tick). */
+  rowRetentionMs: 30 * 24 * 3_600_000,
+  /** Flipped versions kept per channel whatever their age (rollback targets). */
+  keepFlippedPerChannel: 50,
+  /** Hard caps on prunable rows (oldest first), so no table grows without bound. */
+  maxFinishedRequests: 5_000,
+  maxPrunableVersions: 2_000,
+  maxFinishedRollbacks: 200,
+  /** Input bounds (#793 review): request ids, free-text reasons/details, the job payload. */
+  maxTextChars: 512,
+  maxPayloadJsonChars: 16 * 1024,
+});
+
+/** G4: the audited themes (pinned to data/config/lineage-audit-fixtures-v1.json by a test). */
+export const AUDITED_SLUGS: readonly string[] = Object.freeze([
+  "flash-attention",
+  "graph-neural-network",
+  "mixture-of-experts",
+  "vision-transformer",
+]);
+
+/** §8: the only `data/state` file each job may hand back (stage 5). */
+export const HANDBACK_PATHS: Readonly<Record<string, string>> = Object.freeze({
+  collect: "data/state/seen_ids.json",
+  "collect-daily": "data/state/seen_ids.daily.json",
+  "theme-feeds": "data/state/hf-papers/papers.json",
+});
+
+/** Rollback holds use this slug: every job but the rollback's own waits. */
+export const ROLLBACK_HOLD = "*";
+
+const PRIORITY: Readonly<Record<JobKind, number>> = {
+  rollback: 0,
+  publish: 1,
+  rebuild: 2,
+  handback: 2,
+  ingest: 3,
+};
+
+const SHA1_RE = /^[0-9a-f]{40}$/;
+/** Request ids end up in storage keys, alerts and the request page: a bounded, plain alphabet. */
+export const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+const VERSION_ID_RE = /^v-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$/;
+const MANIFEST_KEY_RE =
+  /^releases\/(prod|shadow)\/[0-9]{8}T[0-9]{6}Z-(v-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6})\.json$/;
+
+export interface QueueItem {
+  item_id: string;
+  seq: number;
+  kind: JobKind;
+  channel: Channel;
+  priority: number;
+  payload: Record<string, unknown>;
+  state: QueueState;
+  attempts: number;
+  lease_id: string | null;
+  lease_until: number | null;
+  /** `pointer.epoch` at claim = the build_epoch of what this lease builds. */
+  claim_epoch: number | null;
+  enqueued_at: number;
+  not_before: number | null;
+  deferred_since: number | null;
+  request_id: string | null;
+  finished_at: number | null;
+  outcome: string | null;
+}
+
+export interface VersionRow {
+  version_id: string;
+  channel: Channel;
+  kind: JobKind;
+  state: VersionState;
+  base_tip: string;
+  data_commit: string;
+  publisher_commit: string | null;
+  build_epoch: number;
+  queue_item_id: string;
+  /** The lease that built it (a later lease may abandon it when it is not on the ref). */
+  lease_id: string;
+  request_id: string | null;
+  manifest_key: string | null;
+  /** Theme slugs this version changed against the pointer version (§4.3 condition 1). */
+  themes: string[];
+  /** Declared at register: a Publisher commit follows (ledger before manifest), or data_commit = T. */
+  will_commit: boolean;
+  created_at: number;
+  committed_at: number | null;
+  flipped_at: number | null;
+  /** Order of the LAST flip to this version (rollback picks "flipped after Vp" by it). */
+  flip_seq: number | null;
+  /** State seq when built: ledger commits seen on the ref before it are in T's history (prod, §4.4). */
+  built_seq: number;
+}
+
+export interface LedgerEntry {
+  commit_sha: string;
+  seq: number;
+  parent_shas: string[];
+  version_id: string;
+  ref: string;
+  kind: LedgerKind;
+  state: "created" | "on_ref";
+  request_id: string | null;
+  created_at: number;
+}
+
+export interface Hold {
+  channel: Channel;
+  slug: string;
+  reason: string;
+  version_id: string | null;
+  created_at: number;
+}
+
+export interface RequestRow {
+  request_id: string;
+  status: "accepted" | "building" | "published" | "failed";
+  failed_at: number | null;
+  published_at: number | null;
+  published_version_id: string | null;
+}
+
+export interface TimingRow {
+  request_id: string;
+  accepted_at: number;
+  flipped_at: number | null;
+  attempts: number;
+}
+
+export interface Alert {
+  seq: number;
+  at: number;
+  kind: string;
+  channel: Channel | null;
+  detail: string;
+}
+
+export interface RollbackRecord {
+  rollback_id: string;
+  channel: Channel;
+  to_version_id: string;
+  from_version_id: string | null;
+  bad_version_ids: string[];
+  slug: string | null;
+  queue_item_id: string;
+  started_at: number;
+  state: "reverting" | "done" | "stuck";
+  revert_version_id: string | null;
+  /** Requests whose published themes the rollback took back (§4.4). */
+  request_ids: string[];
+}
+
+export interface PublisherState {
+  seq: number;
+  queue: Record<string, QueueItem>;
+  versions: Record<string, VersionRow>;
+  pointer: Record<string, { version_id: string | null; epoch: number }>;
+  cursor: Record<string, string | null>;
+  ledger: Record<string, LedgerEntry>;
+  holds: Record<string, Hold>;
+  requeue: Record<string, number>;
+  requests: Record<string, RequestRow>;
+  timings: Record<string, TimingRow>;
+  alerts: Alert[];
+  rollbacks: Record<string, RollbackRecord>;
+  /** I6: an unattributable gate failure blocks publish/rebuild on the channel (D-57-3 ★a). */
+  unattributable: Record<string, { since: number; detail: string } | null>;
+}
+
+export interface RuleResult {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+export interface RuleContext {
+  now: number;
+  newId: () => string;
+  /** Channels this deployment may touch (stage 3: shadow only). */
+  channels?: readonly Channel[];
+}
+
+export function emptyPublisherState(): PublisherState {
+  return {
+    seq: 0,
+    queue: {},
+    versions: {},
+    pointer: {},
+    cursor: {},
+    ledger: {},
+    holds: {},
+    requeue: {},
+    requests: {},
+    timings: {},
+    alerts: [],
+    rollbacks: {},
+    unattributable: {},
+  };
+}
+
+// ----------------------------------------------------------------- helpers
+
+const ok = (body: Record<string, unknown> = {}): RuleResult => ({
+  status: 200,
+  body: { ok: true, ...body },
+});
+const refuse = (
+  status: number,
+  error: string,
+  extra: Record<string, unknown> = {},
+): RuleResult => ({
+  status,
+  body: { ok: false, error, ...extra },
+});
+
+function nextSeq(s: PublisherState): number {
+  s.seq += 1;
+  return s.seq;
+}
+
+export function pointerOf(s: PublisherState, channel: Channel) {
+  let p = s.pointer[channel];
+  if (!p) {
+    p = { version_id: null, epoch: 0 };
+    s.pointer[channel] = p;
+  }
+  return p;
+}
+
+function holdKey(channel: Channel, slug: string): string {
+  return `${channel}|${slug}`;
+}
+
+export function rollbackHeld(s: PublisherState, channel: Channel): boolean {
+  return Object.hasOwn(s.holds, holdKey(channel, ROLLBACK_HOLD));
+}
+
+export function themeHolds(s: PublisherState, channel: Channel): Hold[] {
+  return Object.values(s.holds)
+    .filter((h) => h.channel === channel && h.slug !== ROLLBACK_HOLD)
+    .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+}
+
+/** Free text from a caller (reasons, gate details) is clipped before it is stored. */
+export function clip(text: unknown): string {
+  const t = typeof text === "string" ? text : String(text ?? "");
+  return t.length > PUBLISHER_LIMITS.maxTextChars
+    ? `${t.slice(0, PUBLISHER_LIMITS.maxTextChars)}…`
+    : t;
+}
+
+export function alert(
+  s: PublisherState,
+  now: number,
+  kind: string,
+  channel: Channel | null,
+  detail: string,
+): void {
+  s.alerts.push({ seq: nextSeq(s), at: now, kind, channel, detail: clip(detail) });
+}
+
+function utcDay(now: number): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function channelAllowed(ctx: RuleContext, channel: unknown): channel is Channel {
+  const allowed = ctx.channels ?? CHANNELS;
+  return typeof channel === "string" && allowed.includes(channel as Channel);
+}
+
+function activeLease(s: PublisherState, now: number): QueueItem | null {
+  for (const item of Object.values(s.queue)) {
+    if (item.state === "leased" && item.lease_until !== null && item.lease_until > now) return item;
+  }
+  return null;
+}
+
+/** Fencing (§4.2): every Workflow call names its lease; a stale one is a 409. */
+export function leasedItem(s: PublisherState, leaseId: unknown, now: number): QueueItem | null {
+  if (typeof leaseId !== "string" || leaseId === "") return null;
+  for (const item of Object.values(s.queue)) {
+    if (
+      item.state === "leased" &&
+      item.lease_id === leaseId &&
+      item.lease_until !== null &&
+      item.lease_until > now
+    ) {
+      return item;
+    }
+  }
+  return null;
+}
+
+function staleLease(): RuleResult {
+  return refuse(409, "stale_lease");
+}
+
+function ledgerKindOf(kind: JobKind): LedgerKind {
+  if (kind === "publish") return "publish";
+  if (kind === "rollback") return "revert";
+  if (kind === "handback") return "handback";
+  return "ingest";
+}
+
+function setRequestStatus(
+  s: PublisherState,
+  requestId: string | null,
+  status: RequestRow["status"],
+  now: number,
+): void {
+  if (requestId === null) return;
+  const r = s.requests[requestId];
+  if (!r) return;
+  if (r.status === "published" && status !== "published") return;
+  r.status = status;
+  if (status === "failed") r.failed_at = now;
+}
+
+// ----------------------------------------------------------------- enqueue
+
+export interface EnqueueRequest {
+  kind: JobKind;
+  channel: Channel;
+  request_id?: string | null;
+  payload?: Record<string, unknown>;
+}
+
+function pendingOf(s: PublisherState, channel: Channel, kind: JobKind): QueueItem[] {
+  return Object.values(s.queue).filter(
+    (i) => i.channel === channel && i.kind === kind && i.state === "pending",
+  );
+}
+
+function addItem(
+  s: PublisherState,
+  ctx: RuleContext,
+  kind: JobKind,
+  channel: Channel,
+  payload: Record<string, unknown>,
+  requestId: string | null,
+): QueueItem {
+  const item: QueueItem = {
+    item_id: `q-${ctx.newId()}`,
+    seq: nextSeq(s),
+    kind,
+    channel,
+    priority: PRIORITY[kind],
+    payload,
+    state: "pending",
+    attempts: 0,
+    lease_id: null,
+    lease_until: null,
+    claim_epoch: null,
+    enqueued_at: ctx.now,
+    not_before: null,
+    deferred_since: null,
+    request_id: requestId,
+    finished_at: null,
+    outcome: null,
+  };
+  s.queue[item.item_id] = item;
+  return item;
+}
+
+/**
+ * A rebuild of the channel tip (optionally for one slug). Merged with an
+ * equal pending rebuild, so the repair and the I4/I5 requeues can call it
+ * freely.
+ */
+export function enqueueRebuild(
+  s: PublisherState,
+  ctx: RuleContext,
+  channel: Channel,
+  slug: string | null,
+  reason: string,
+): QueueItem {
+  const existing = pendingOf(s, channel, "rebuild").find((i) => (i.payload.slug ?? null) === slug);
+  if (existing) return existing;
+  return addItem(s, ctx, "rebuild", channel, { slug, reason }, null);
+}
+
+/**
+ * §4.2: publish (one per request id, FIFO), ingest (merged — at most one
+ * pending per channel), rebuild (merged per slug). Rollback has its own
+ * operation; handback only with a path from the fixed table (§8).
+ */
+export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest): RuleResult {
+  if (!channelAllowed(ctx, req.channel)) return refuse(400, "channel_not_allowed");
+  if (!JOB_KINDS.includes(req.kind)) return refuse(400, "bad_kind");
+  const payload = req.payload ?? {};
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return refuse(400, "bad_payload");
+  }
+  if (JSON.stringify(payload).length > PUBLISHER_LIMITS.maxPayloadJsonChars) {
+    return refuse(413, "payload_too_large");
+  }
+  switch (req.kind) {
+    case "rollback":
+      return refuse(400, "use_rollback_operation");
+    case "ingest": {
+      const pending = pendingOf(s, req.channel, "ingest")[0];
+      if (pending) return ok({ item_id: pending.item_id, merged: true });
+      const item = addItem(s, ctx, "ingest", req.channel, {}, null);
+      return ok({ item_id: item.item_id, merged: false });
+    }
+    case "rebuild": {
+      const slug = payload.slug ?? null;
+      if (slug !== null && (typeof slug !== "string" || !SLUG_RE.test(slug))) {
+        return refuse(400, "bad_slug");
+      }
+      const before = pendingOf(s, req.channel, "rebuild").length;
+      const item = enqueueRebuild(s, ctx, req.channel, slug, "operator");
+      const merged = pendingOf(s, req.channel, "rebuild").length === before;
+      return ok({ item_id: item.item_id, merged });
+    }
+    case "handback": {
+      const job = payload.job;
+      const path = payload.path;
+      if (
+        typeof job !== "string" ||
+        HANDBACK_PATHS[job] === undefined ||
+        HANDBACK_PATHS[job] !== path
+      ) {
+        return refuse(400, "handback_path_not_allowed");
+      }
+      const item = addItem(s, ctx, "handback", req.channel, { job, path }, null);
+      return ok({ item_id: item.item_id });
+    }
+    case "publish": {
+      const requestId = req.request_id;
+      if (typeof requestId !== "string" || requestId === "")
+        return refuse(400, "request_id_required");
+      if (!REQUEST_ID_RE.test(requestId)) return refuse(400, "bad_request_id");
+      if (s.requests[requestId]) {
+        const existing = Object.values(s.queue).find((i) => i.request_id === requestId);
+        return ok({
+          item_id: existing?.item_id ?? null,
+          merged: true,
+          status: s.requests[requestId]!.status,
+        });
+      }
+      const eventTime = payload.event_time;
+      const eventMs = typeof eventTime === "string" ? Date.parse(eventTime) : Number.NaN;
+      if (!Number.isFinite(eventMs)) return refuse(400, "event_time_required");
+      if (eventMs > ctx.now + PUBLISHER_LIMITS.clockSkewMs) {
+        // §3.4 / §10: a future freeze time would push as_of ahead for every row.
+        s.requests[requestId] = {
+          request_id: requestId,
+          status: "failed",
+          failed_at: ctx.now,
+          published_at: null,
+          published_version_id: null,
+        };
+        alert(s, ctx.now, "future_event_time", req.channel, `${requestId} ${eventTime}`);
+        return refuse(422, "event_time_in_future");
+      }
+      const item = addItem(s, ctx, "publish", req.channel, payload, requestId);
+      s.requests[requestId] = {
+        request_id: requestId,
+        status: "accepted",
+        failed_at: null,
+        published_at: null,
+        published_version_id: null,
+      };
+      s.timings[requestId] = {
+        request_id: requestId,
+        accepted_at: ctx.now,
+        flipped_at: null,
+        attempts: 0,
+      };
+      return ok({ item_id: item.item_id, merged: false });
+    }
+  }
+}
+
+// ------------------------------------------------------------ claim/lease
+
+function finish(
+  s: PublisherState,
+  item: QueueItem,
+  state: "done" | "failed",
+  outcome: string,
+  now: number,
+): void {
+  item.state = state;
+  item.outcome = outcome;
+  item.finished_at = now;
+  item.lease_id = null;
+  item.lease_until = null;
+}
+
+function backToPending(s: PublisherState, item: QueueItem, now: number, outcome: string): void {
+  item.lease_id = null;
+  item.lease_until = null;
+  item.claim_epoch = null;
+  if (item.attempts >= PUBLISHER_LIMITS.maxAttempts) {
+    finish(s, item, "failed", `${outcome}: attempts exhausted`, now);
+    alert(s, now, "job_failed", item.channel, `${item.kind} ${item.item_id}: ${outcome}`);
+    if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", now);
+    if (item.kind === "rollback") markRollbackStuck(s, item, now);
+    return;
+  }
+  item.state = "pending";
+  item.outcome = outcome;
+}
+
+/**
+ * Time-driven housekeeping (the DO alarm, and before every claim): expired
+ * leases go back to pending (3 attempts, then failed + alert, §4.2); a
+ * publish waiting more than 30 min behind an unattributable failure fails
+ * (D-57-3 ★a); old finished queue rows are pruned.
+ */
+export function tick(s: PublisherState, ctx: RuleContext): RuleResult {
+  const { now } = ctx;
+  let expired = 0;
+  for (const item of Object.values(s.queue)) {
+    if (item.state === "leased" && item.lease_until !== null && item.lease_until <= now) {
+      expired += 1;
+      backToPending(s, item, now, "lease_expired");
+    }
+  }
+  for (const channel of CHANNELS) {
+    const block = s.unattributable[channel];
+    if (!block) continue;
+    for (const item of pendingOf(s, channel, "publish")) {
+      const waitingSince = Math.max(item.enqueued_at, block.since);
+      if (now - waitingSince >= PUBLISHER_LIMITS.unattributablePublishWaitMs) {
+        finish(s, item, "failed", "blocked_by_unattributable_failure", now);
+        setRequestStatus(s, item.request_id, "failed", now);
+        alert(s, now, "publish_failed_while_blocked", channel, item.request_id ?? item.item_id);
+      }
+    }
+  }
+  const orphaned = reconcileRollbacks(s, now);
+  for (const [id, item] of Object.entries(s.queue)) {
+    if (
+      (item.state === "done" || item.state === "failed") &&
+      item.finished_at !== null &&
+      now - item.finished_at > PUBLISHER_LIMITS.queueRetentionMs
+    ) {
+      delete s.queue[id];
+    }
+  }
+  const pruned = prune(s, now);
+  return ok({ expired, orphaned_rollbacks: orphaned, pruned });
+}
+
+function isOpen(item: QueueItem | undefined): boolean {
+  return item !== undefined && (item.state === "pending" || item.state === "leased");
+}
+
+/** A rollback is running only while its queue item is pending or leased (#793 L1). */
+export function rollbackActive(s: PublisherState, r: RollbackRecord): boolean {
+  return r.state === "reverting" && isOpen(s.queue[r.queue_item_id]);
+}
+
+/**
+ * Safety net for #793 L1: a `reverting` record whose queue item is no longer
+ * pending/leased (finished by a path that did not settle the record, or
+ * pruned) becomes `stuck` with an alert — it never stays `reverting`.
+ */
+function reconcileRollbacks(s: PublisherState, now: number): number {
+  let n = 0;
+  for (const r of Object.values(s.rollbacks)) {
+    if (r.state !== "reverting" || rollbackActive(s, r)) continue;
+    r.state = "stuck";
+    alert(
+      s,
+      now,
+      "rollback_stuck",
+      r.channel,
+      `${r.rollback_id} orphaned; stays on ${r.to_version_id}`,
+    );
+    n += 1;
+  }
+  return n;
+}
+
+/** Deletes the oldest rows beyond `max` from a list of [key, time] candidates. */
+function overCap(candidates: [string, number][], max: number): string[] {
+  if (candidates.length <= max) return [];
+  return candidates
+    .sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, candidates.length - max)
+    .map(([k]) => k);
+}
+
+/**
+ * Retention (#793 review): every table the rules write is bounded. Old
+ * finished requests/timings/rollbacks, old abandoned/superseded versions,
+ * ledger rows whose version is gone and older than every kept version's row,
+ * and past requeue days are deleted. Never deleted: open queue items' rows,
+ * the pointer versions, versions a hold or a kept rollback names, the newest
+ * `keepFlippedPerChannel` flipped versions per channel, committing/committed/
+ * built versions, and the newest ledger row per ref (condition 3).
+ */
+export function prune(s: PublisherState, now: number): number {
+  const L = PUBLISHER_LIMITS;
+  const old = (t: number | null) => t !== null && now - t > L.rowRetentionMs;
+  let n = 0;
+  // requeue counters: only today's and yesterday's UTC day matter.
+  const days = new Set([utcDay(now), utcDay(now - 86_400_000)]);
+  for (const k of Object.keys(s.requeue)) {
+    if (!days.has(k.slice(k.lastIndexOf("|") + 1))) {
+      delete s.requeue[k];
+      n += 1;
+    }
+  }
+  const openRequests = new Set(
+    Object.values(s.queue)
+      .filter((i) => isOpen(i) && i.request_id !== null)
+      .map((i) => i.request_id!),
+  );
+  // requests + timings
+  const finished: [string, number][] = [];
+  for (const r of Object.values(s.requests)) {
+    if (r.status !== "published" && r.status !== "failed") continue;
+    if (openRequests.has(r.request_id)) continue;
+    finished.push([r.request_id, r.published_at ?? r.failed_at ?? 0]);
+  }
+  const dropRequests = new Set([
+    ...finished.filter(([, t]) => old(t)).map(([k]) => k),
+    ...overCap(
+      finished.filter(([, t]) => !old(t)),
+      L.maxFinishedRequests,
+    ),
+  ]);
+  for (const id of dropRequests) {
+    delete s.requests[id];
+    delete s.timings[id];
+    n += 1;
+  }
+  for (const id of Object.keys(s.timings)) {
+    if (!s.requests[id]) {
+      delete s.timings[id];
+      n += 1;
+    }
+  }
+  // rollbacks
+  const doneRollbacks: [string, number][] = Object.values(s.rollbacks)
+    .filter((r) => r.state !== "reverting" && !isOpen(s.queue[r.queue_item_id]))
+    .map((r) => [r.rollback_id, r.started_at]);
+  for (const id of new Set([
+    ...doneRollbacks.filter(([, t]) => old(t)).map(([k]) => k),
+    ...overCap(
+      doneRollbacks.filter(([, t]) => !old(t)),
+      L.maxFinishedRollbacks,
+    ),
+  ])) {
+    delete s.rollbacks[id];
+    n += 1;
+  }
+  // versions
+  const keep = new Set<string>();
+  for (const p of Object.values(s.pointer)) if (p.version_id) keep.add(p.version_id);
+  for (const h of Object.values(s.holds)) if (h.version_id) keep.add(h.version_id);
+  for (const r of Object.values(s.rollbacks)) {
+    keep.add(r.to_version_id);
+    if (r.from_version_id) keep.add(r.from_version_id);
+    if (r.revert_version_id) keep.add(r.revert_version_id);
+    for (const id of r.bad_version_ids) keep.add(id);
+  }
+  for (const channel of CHANNELS) {
+    const newest = Object.values(s.versions)
+      .filter((v) => v.channel === channel && v.flip_seq !== null)
+      .sort((a, b) => (b.flip_seq ?? 0) - (a.flip_seq ?? 0))
+      .slice(0, L.keepFlippedPerChannel)
+      .map((v) => v.version_id);
+    for (const id of newest) keep.add(id);
+  }
+  const prunable: [string, number][] = Object.values(s.versions)
+    .filter(
+      (v) =>
+        (v.state === "abandoned" || v.state === "superseded" || v.state === "flipped") &&
+        !keep.has(v.version_id) &&
+        !isOpen(s.queue[v.queue_item_id]),
+    )
+    .map((v) => [v.version_id, v.created_at]);
+  for (const id of new Set([
+    ...prunable.filter(([, t]) => old(t)).map(([k]) => k),
+    ...overCap(
+      prunable.filter(([, t]) => !old(t)),
+      L.maxPrunableVersions,
+    ),
+  ])) {
+    delete s.versions[id];
+    n += 1;
+  }
+  // ledger: rows of deleted versions that are older than every kept version's row on the ref.
+  for (const ref of new Set(Object.values(s.ledger).map((e) => e.ref))) {
+    const rows = Object.values(s.ledger).filter((e) => e.ref === ref);
+    const newest = Math.max(...rows.map((e) => e.seq));
+    const liveMin = Math.min(
+      ...rows.filter((e) => s.versions[e.version_id] !== undefined).map((e) => e.seq),
+    );
+    for (const e of rows) {
+      if (e.seq === newest || s.versions[e.version_id] !== undefined || e.seq > liveMin) continue;
+      delete s.ledger[e.commit_sha];
+      n += 1;
+    }
+  }
+  return n;
+}
+
+function claimable(s: PublisherState, item: QueueItem, now: number): boolean {
+  if (item.state !== "pending") return false;
+  if (item.not_before !== null && item.not_before > now) return false;
+  if (rollbackHeld(s, item.channel) && item.kind !== "rollback") return false;
+  if (s.unattributable[item.channel] && (item.kind === "publish" || item.kind === "rebuild")) {
+    return false;
+  }
+  return true;
+}
+
+/** The order of §4.2: rollback > publish (FIFO) > rebuild > ingest, with the ingest starvation guard. */
+export function nextItem(s: PublisherState, now: number): QueueItem | null {
+  const candidates = Object.values(s.queue).filter((i) => claimable(s, i, now));
+  if (candidates.length === 0) return null;
+  const rank = (i: QueueItem): number => {
+    if (i.kind === "ingest" && now - i.enqueued_at >= PUBLISHER_LIMITS.ingestStarveMs) {
+      return 0.5; // ahead of publish once it has waited 30 min, still behind a rollback
+    }
+    return i.priority;
+  };
+  candidates.sort((a, b) => rank(a) - rank(b) || a.seq - b.seq);
+  return candidates[0]!;
+}
+
+export function claim(s: PublisherState, ctx: RuleContext): RuleResult {
+  tick(s, ctx);
+  const busy = activeLease(s, ctx.now);
+  if (busy) return ok({ item: null, reason: "busy" });
+  const item = nextItem(s, ctx.now);
+  if (!item) return ok({ item: null, reason: "empty" });
+  if (!channelAllowed(ctx, item.channel)) return ok({ item: null, reason: "channel_not_allowed" });
+  item.state = "leased";
+  item.attempts += 1;
+  item.lease_id = `l-${ctx.newId()}`;
+  item.lease_until = ctx.now + PUBLISHER_LIMITS.leaseMs;
+  item.not_before = null;
+  const pointer = pointerOf(s, item.channel);
+  item.claim_epoch = pointer.epoch;
+  if (item.kind === "publish") {
+    setRequestStatus(s, item.request_id, "building", ctx.now);
+    const t = item.request_id ? s.timings[item.request_id] : undefined;
+    if (t) t.attempts = item.attempts;
+  }
+  return ok({
+    item: {
+      item_id: item.item_id,
+      kind: item.kind,
+      channel: item.channel,
+      payload: item.payload,
+      request_id: item.request_id,
+      attempts: item.attempts,
+    },
+    lease_id: item.lease_id,
+    lease_until: item.lease_until,
+    epoch: pointer.epoch,
+    pointer_version_id: pointer.version_id,
+    cursor: s.cursor[item.channel] ?? null,
+    // A rebuild of S is S's retry: S itself is built from the tip, the other holds stay.
+    holds: themeHolds(s, item.channel)
+      .filter((h) => !(item.kind === "rebuild" && h.slug === item.payload.slug))
+      .map((h) => ({ slug: h.slug, version_id: h.version_id })),
+    unresolved_commits: unresolvedCommits(s, item.channel),
+  });
+}
+
+export function extendLease(s: PublisherState, ctx: RuleContext, leaseId: unknown): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  item.lease_until = ctx.now + PUBLISHER_LIMITS.leaseMs;
+  return ok({ lease_until: item.lease_until });
+}
+
+// ----------------------------------------------------------- version steps
+
+export interface RegisterVersion {
+  version_id: string;
+  base_tip: string;
+  /** §5.1 step 7: the built P differs from T's, so a commit X follows. */
+  will_commit: boolean;
+  themes?: string[];
+}
+
+/** §5.1 step 6–7: the Container built a version from tip T (state `built`, data_commit = T). */
+export function registerVersion(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: RegisterVersion,
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (typeof req.version_id !== "string" || !VERSION_ID_RE.test(req.version_id)) {
+    return refuse(400, "bad_version_id");
+  }
+  if (s.versions[req.version_id]) return refuse(409, "version_exists");
+  if (typeof req.base_tip !== "string" || !SHA1_RE.test(req.base_tip))
+    return refuse(400, "bad_base_tip");
+  if (typeof req.will_commit !== "boolean") return refuse(400, "will_commit_required");
+  const themes = [...new Set(req.themes ?? [])].sort();
+  if (themes.some((t) => !SLUG_RE.test(t))) return refuse(400, "bad_themes");
+  s.versions[req.version_id] = {
+    version_id: req.version_id,
+    channel: item.channel,
+    kind: item.kind,
+    state: "built",
+    base_tip: req.base_tip,
+    data_commit: req.base_tip,
+    publisher_commit: null,
+    build_epoch: item.claim_epoch ?? 0,
+    queue_item_id: item.item_id,
+    lease_id: item.lease_id ?? "",
+    request_id: item.request_id,
+    manifest_key: null,
+    themes,
+    will_commit: req.will_commit,
+    created_at: ctx.now,
+    committed_at: null,
+    flipped_at: null,
+    flip_seq: null,
+    built_seq: s.seq,
+  };
+  return ok({ build_epoch: item.claim_epoch });
+}
+
+function ownVersion(
+  s: PublisherState,
+  item: QueueItem,
+  versionId: unknown,
+): VersionRow | RuleResult {
+  const v = typeof versionId === "string" ? s.versions[versionId] : undefined;
+  if (!v) return refuse(404, "unknown_version");
+  if (v.queue_item_id !== item.item_id || v.lease_id !== item.lease_id) {
+    return refuse(409, "version_of_another_lease");
+  }
+  return v;
+}
+
+const isResult = (v: unknown): v is RuleResult =>
+  typeof v === "object" && v !== null && "status" in v && "body" in v;
+
+export interface LedgerCreated {
+  version_id: string;
+  commit_sha: string;
+  parent_shas: string[];
+}
+
+/**
+ * §5.1 step 8 / §5.3 step 3: the commit object X exists (its SHA is known),
+ * the ref is NOT updated yet. The ledger row is written now, so a Workflow
+ * that dies right after the ref update still leaves X recognisable (I11).
+ * Stage 3 (shadow): parents = [cf/shadow tip, T]; stage 4/5: [T].
+ */
+export function ledgerCreated(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: LedgerCreated,
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  const v = ownVersion(s, item, req.version_id);
+  if (isResult(v)) return v;
+  if (v.state !== "built" || v.publisher_commit !== null) return refuse(409, "bad_version_state");
+  if (!v.will_commit) return refuse(409, "registered_without_commit");
+  if (v.manifest_key !== null) return refuse(409, "manifest_already_recorded");
+  if (typeof req.commit_sha !== "string" || !SHA1_RE.test(req.commit_sha)) {
+    return refuse(400, "bad_commit_sha");
+  }
+  if (s.ledger[req.commit_sha]) return refuse(409, "commit_in_ledger");
+  const parents = Array.isArray(req.parent_shas) ? req.parent_shas : [];
+  if (parents.some((p) => typeof p !== "string" || !SHA1_RE.test(p)))
+    return refuse(400, "bad_parents");
+  const tipParent = v.channel === "shadow" ? parents[1] : parents[0];
+  const parentCount = v.channel === "shadow" ? 2 : 1;
+  if (parents.length !== parentCount || tipParent !== v.base_tip) {
+    // §5.4: the cursor may only move to X when X's (second) parent is the tip it was built from.
+    return refuse(409, "parent_is_not_base_tip");
+  }
+  s.ledger[req.commit_sha] = {
+    commit_sha: req.commit_sha,
+    seq: nextSeq(s),
+    parent_shas: [...parents],
+    version_id: v.version_id,
+    ref: CHANNEL_REF[v.channel],
+    kind: ledgerKindOf(item.kind),
+    state: "created",
+    request_id: item.request_id,
+    created_at: ctx.now,
+  };
+  v.publisher_commit = req.commit_sha;
+  v.data_commit = req.commit_sha;
+  return ok({ ledger_seq: s.ledger[req.commit_sha]!.seq });
+}
+
+/** Outcome of the manifest read-back (§4.3 condition 4 / §5.1 step 9), done by the caller. */
+export interface ManifestCheck {
+  ok: boolean;
+  reasons: string[];
+}
+
+export function validManifestKey(key: unknown, v: VersionRow): boolean {
+  if (typeof key !== "string") return false;
+  const m = MANIFEST_KEY_RE.exec(key);
+  return m !== null && m[1] === v.channel && m[2] === v.version_id;
+}
+
+/**
+ * #793 review: a version that can never flip is refused at `prepare_commit`
+ * already (before the R2 read and, above all, before its ref update): a
+ * rollback hold stands (only the rollback's own job may go on), or the
+ * pointer epoch moved since the build (the flip's CAS would fail anyway).
+ */
+export function prepareCommitBlocked(
+  s: PublisherState,
+  item: QueueItem,
+  v: VersionRow,
+): RuleResult | null {
+  if (rollbackHeld(s, v.channel) && item.kind !== "rollback") return refuse(409, "rollback_hold");
+  const epoch = pointerOf(s, v.channel).epoch;
+  if (v.build_epoch !== epoch) return refuse(409, "epoch_mismatch", { epoch });
+  return null;
+}
+
+/**
+ * §5.1 step 9 (`prepare_commit`): the manifest is in R2 and was read back.
+ * A version with a commit must already have its ledger row (S6: X′ too), and
+ * goes to `committing`; the ref update may only follow this.
+ */
+export function prepareCommit(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: { version_id: string; manifest_key: string },
+  check: ManifestCheck,
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  const v = ownVersion(s, item, req.version_id);
+  if (isResult(v)) return v;
+  if (v.state !== "built" || v.manifest_key !== null) return refuse(409, "bad_version_state");
+  if (!validManifestKey(req.manifest_key, v)) return refuse(400, "bad_manifest_key");
+  if (v.will_commit && (v.publisher_commit === null || !s.ledger[v.publisher_commit])) {
+    // S6: X (and a rebased X′) is in the ledger before its manifest and its ref update.
+    return refuse(409, "ledger_entry_missing");
+  }
+  const blocked = prepareCommitBlocked(s, item, v);
+  if (blocked) return blocked;
+  if (!check.ok) return refuse(422, "manifest_invalid", { reasons: check.reasons });
+  v.manifest_key = req.manifest_key;
+  if (v.publisher_commit !== null) v.state = "committing";
+  return ok({ state: v.state });
+}
+
+function markOnRef(
+  s: PublisherState,
+  ctx: RuleContext,
+  sha: string,
+): "committed" | "already" | "abandoned" | "out_of_order" | "unknown" {
+  const entry = s.ledger[sha];
+  if (!entry) return "unknown";
+  entry.state = "on_ref";
+  const v = s.versions[entry.version_id];
+  if (!v) return "unknown";
+  if (v.state === "committing") {
+    v.state = "committed";
+    v.committed_at = ctx.now;
+    return "committed";
+  }
+  if (v.state === "abandoned") {
+    // S6: the ref update succeeded but the answer was lost and the job gave
+    // up. X is on the ref (so it is the Publisher's commit, I11) but V is
+    // never flipped: a rebuild from the ref tip publishes its bytes after
+    // the gates, with a fresh manifest.
+    enqueueRebuild(s, ctx, v.channel, null, `abandoned ${v.version_id} found on ref`);
+    return "abandoned";
+  }
+  if (v.state === "built") {
+    // §5.1: the ref update must follow prepare_commit (manifest recorded). A
+    // commit on the ref whose version is still `built` broke that order; the
+    // version cannot flip without a manifest, so only the operator is told.
+    alert(s, ctx.now, "ref_before_manifest", v.channel, `${sha} of ${v.version_id}`);
+    return "out_of_order";
+  }
+  return "already";
+}
+
+/** §5.1 step 10 → `committed` (only after the manifest was recorded). */
+export function refUpdated(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: { version_id: string },
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  const v = ownVersion(s, item, req.version_id);
+  if (isResult(v)) return v;
+  if (v.state !== "committing" || v.publisher_commit === null || v.manifest_key === null) {
+    return refuse(409, "bad_version_state");
+  }
+  markOnRef(s, ctx, v.publisher_commit);
+  return ok({ state: v.state });
+}
+
+/** Ledger commits of the channel whose ref outcome is not known yet (claim hands them to the job). */
+export function unresolvedCommits(s: PublisherState, channel: Channel): string[] {
+  return Object.values(s.ledger)
+    .filter((e) => {
+      if (e.ref !== CHANNEL_REF[channel] || e.state !== "created") return false;
+      const v = s.versions[e.version_id];
+      return v !== undefined && (v.state === "committing" || v.state === "abandoned");
+    })
+    .sort((a, b) => a.seq - b.seq)
+    .map((e) => e.commit_sha);
+}
+
+/**
+ * I11 / S6: the job holding the lease looked each unresolved ledger commit
+ * up on the channel ref (`true` = reachable from the ref tip). On the ref:
+ * a committing version becomes committed; an abandoned one stays abandoned
+ * and a rebuild from the tip is queued. Not on the ref: a committing
+ * version of an earlier (fenced) job is abandoned — it is never flipped,
+ * and if that job still pushes it later, the `true` branch catches it.
+ */
+export function refObserved(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: { channel: Channel; commits: Record<string, boolean> },
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (!channelAllowed(ctx, req.channel)) return refuse(400, "channel_not_allowed");
+  const commits = req.commits;
+  if (typeof commits !== "object" || commits === null) return refuse(400, "bad_commits");
+  const result: Record<string, string> = {};
+  for (const [sha, onRef] of Object.entries(commits)) {
+    if (!SHA1_RE.test(sha) || typeof onRef !== "boolean") return refuse(400, "bad_commits");
+    const entry = s.ledger[sha];
+    if (!entry) {
+      result[sha] = "not_in_ledger";
+      continue;
+    }
+    if (entry.ref !== CHANNEL_REF[req.channel]) {
+      result[sha] = "other_ref";
+      continue;
+    }
+    if (onRef) {
+      result[sha] = markOnRef(s, ctx, sha);
+      continue;
+    }
+    const v = s.versions[entry.version_id];
+    if (v && v.state === "committing" && v.lease_id !== item.lease_id) {
+      v.state = "abandoned";
+      result[sha] = "abandoned";
+    } else {
+      result[sha] = v?.state ?? "unknown";
+    }
+  }
+  return ok({ commits: result });
+}
+
+/** The job gave up on a version (non-fast-forward, gate rerun, ...): never flipped (§5.1 step 10). */
+export function abandonVersion(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: { version_id: string; reason?: string },
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  const v = ownVersion(s, item, req.version_id);
+  if (isResult(v)) return v;
+  if (v.state !== "built" && v.state !== "committing") return refuse(409, "bad_version_state");
+  v.state = "abandoned";
+  return ok({});
+}
+
+// ------------------------------------------------------------------- flip
+
+/** Latest Publisher commit that might be on the channel ref (on_ref, or created and still unresolved). */
+function latestLiveLedger(s: PublisherState, channel: Channel): LedgerEntry | null {
+  let best: LedgerEntry | null = null;
+  for (const e of Object.values(s.ledger)) {
+    if (e.ref !== CHANNEL_REF[channel]) continue;
+    const v = s.versions[e.version_id];
+    const live = e.state === "on_ref" || (v !== undefined && v.state === "committing");
+    if (live && (best === null || e.seq > best.seq)) best = e;
+  }
+  return best;
+}
+
+function reconcileRequests(s: PublisherState, v: VersionRow, now: number): string[] {
+  // §4.4: requests whose ledger commits are in the flipped version's history.
+  // A commit-less prod version's data_commit is the develop tip T: every
+  // ledger commit seen on develop before it was built is in T's history.
+  // A commit-less shadow version's T is a develop commit, not on cf/shadow.
+  const upTo =
+    v.publisher_commit !== null
+      ? (s.ledger[v.publisher_commit]?.seq ?? 0)
+      : v.channel === "prod"
+        ? v.built_seq
+        : null;
+  const fixed: string[] = [];
+  for (const e of Object.values(s.ledger)) {
+    if (e.ref !== CHANNEL_REF[v.channel] || e.state !== "on_ref" || e.request_id === null) continue;
+    if (upTo === null || e.seq > upTo) continue;
+    const r = s.requests[e.request_id];
+    if (r && r.status !== "published") {
+      const wasFailed = r.status === "failed";
+      r.status = "published";
+      r.published_at = now;
+      r.published_version_id = v.version_id;
+      if (wasFailed) fixed.push(e.request_id);
+    }
+  }
+  if (v.request_id !== null) {
+    const r = s.requests[v.request_id];
+    if (r && r.status !== "published") {
+      r.status = "published";
+      r.published_at = now;
+      r.published_version_id = v.version_id;
+    }
+    const t = s.timings[v.request_id];
+    if (t && t.flipped_at === null) t.flipped_at = now;
+  }
+  return fixed;
+}
+
+/** §5.4: the cursor moves to what this version was rebuilt from (stage 3: T on develop). */
+function advanceCursor(s: PublisherState, v: VersionRow): void {
+  if (v.kind === "handback") return;
+  if (v.publisher_commit === null) {
+    s.cursor[v.channel] = v.base_tip;
+    return;
+  }
+  const e = s.ledger[v.publisher_commit];
+  if (!e) return;
+  const tipParent = v.channel === "shadow" ? e.parent_shas[1] : e.parent_shas[0];
+  if (tipParent !== v.base_tip) return;
+  s.cursor[v.channel] = v.channel === "shadow" ? v.base_tip : v.publisher_commit;
+}
+
+/** The pointer write itself. Callers have already checked the CAS. */
+function applyFlip(
+  s: PublisherState,
+  ctx: RuleContext,
+  v: VersionRow,
+  opts: { rollbackTarget?: boolean } = {},
+): { epoch: number; fixed: string[] } {
+  const pointer = pointerOf(s, v.channel);
+  const prev = pointer.version_id === null ? undefined : s.versions[pointer.version_id];
+  if (prev && prev.version_id !== v.version_id && prev.state === "flipped")
+    prev.state = "superseded";
+  pointer.version_id = v.version_id;
+  pointer.epoch += 1;
+  v.state = "flipped";
+  v.flipped_at = ctx.now;
+  v.flip_seq = nextSeq(s);
+  if (v.committed_at === null && v.publisher_commit !== null) v.committed_at = ctx.now;
+  // Going back to Vp neither moves the cursor back nor re-publishes requests (§7).
+  if (opts.rollbackTarget) return { epoch: pointer.epoch, fixed: [] };
+  advanceCursor(s, v);
+  const fixed = reconcileRequests(s, v, ctx.now);
+  for (const requestId of fixed) {
+    alert(
+      s,
+      ctx.now,
+      "request_published_after_failure",
+      v.channel,
+      `${requestId} in ${v.version_id}`,
+    );
+  }
+  if (v.kind === "ingest" || v.kind === "rebuild" || v.kind === "rollback") {
+    s.unattributable[v.channel] = null;
+  }
+  return { epoch: pointer.epoch, fixed };
+}
+
+/**
+ * §5.1 step 11: compare-and-set on `(pointer.epoch == build_epoch)`. A
+ * rollback or a repair moved the epoch → 409 and the job goes back to the
+ * queue (it rebuilds from the new tip). While a rollback hold stands only
+ * the rollback's own version may flip.
+ */
+export function flip(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: { version_id: string; expected_epoch: number },
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  const v = ownVersion(s, item, req.version_id);
+  if (isResult(v)) return v;
+  const pointer = pointerOf(s, v.channel);
+  if (pointer.version_id === v.version_id && v.state === "flipped") {
+    return ok({ epoch: pointer.epoch, idempotent: true });
+  }
+  const flippable =
+    v.manifest_key !== null &&
+    (v.state === "committed" || (v.state === "built" && v.publisher_commit === null));
+  if (!flippable) return refuse(409, "not_flippable", { state: v.state });
+  if (rollbackHeld(s, v.channel) && item.kind !== "rollback") return refuse(409, "rollback_hold");
+  if (req.expected_epoch !== pointer.epoch || v.build_epoch !== pointer.epoch) {
+    return refuse(409, "epoch_mismatch", { epoch: pointer.epoch });
+  }
+  const { epoch } = applyFlip(s, ctx, v);
+  if (item.kind === "rebuild" && typeof item.payload.slug === "string") {
+    delete s.holds[holdKey(v.channel, item.payload.slug)];
+  }
+  if (item.kind === "rollback") finishRollback(s, ctx, item, v.channel, v.version_id);
+  return ok({ epoch });
+}
+
+// ------------------------------------------------------------------- done
+
+export interface DoneRequest {
+  outcome: "done" | "unchanged" | "retry" | "failed";
+  /** For `unchanged`: the tip whose P equals the pointer version (cursor = tip, I2(1)). */
+  tip?: string;
+  /** For `failed` gate results: `{slug|null, gate, detail}` (§6). */
+  failure?: { slug: string | null; gate: string; detail?: string };
+}
+
+export function done(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: DoneRequest,
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  const { now } = ctx;
+  switch (req.outcome) {
+    case "done": {
+      const flipped = Object.values(s.versions).some(
+        (v) => v.queue_item_id === item.item_id && v.flipped_at !== null,
+      );
+      if (!flipped) return refuse(409, "nothing_flipped");
+      finish(s, item, "done", "done", now);
+      return ok({});
+    }
+    case "unchanged": {
+      if (typeof req.tip !== "string" || !SHA1_RE.test(req.tip)) return refuse(400, "bad_tip");
+      if (item.kind === "publish") return refuse(409, "publish_must_flip");
+      if (rollbackHeld(s, item.channel) && item.kind !== "rollback")
+        return refuse(409, "rollback_hold");
+      if (item.kind === "rollback") {
+        // #793 L1 (a): the tip already serves Vp's bytes (e.g. a human
+        // reverted on GitHub first) — nothing to revert. The pointer stays
+        // on Vp, the record is done without a Vr, and the hold is cleared.
+        const r = rollbackOf(s, item);
+        const pointer = pointerOf(s, item.channel);
+        if (r && pointer.version_id !== r.to_version_id) {
+          return refuse(409, "pointer_not_on_rollback_target", {
+            pointer_version_id: pointer.version_id,
+          });
+        }
+        s.cursor[item.channel] = req.tip;
+        finish(s, item, "done", "unchanged", now);
+        finishRollback(s, ctx, item, item.channel, null);
+        return ok({ cursor: req.tip, rollback: "unchanged" });
+      }
+      s.cursor[item.channel] = req.tip;
+      s.unattributable[item.channel] = null;
+      finish(s, item, "done", "unchanged", now);
+      return ok({ cursor: req.tip });
+    }
+    case "retry": {
+      for (const v of Object.values(s.versions)) {
+        if (v.queue_item_id === item.item_id && (v.state === "built" || v.state === "committing")) {
+          // committing = ref outcome unknown; it stays so a later ref_observed can resolve it.
+          if (v.state === "built") v.state = "abandoned";
+        }
+      }
+      backToPending(s, item, now, "retry");
+      return ok({ state: item.state });
+    }
+    case "failed": {
+      const f = req.failure;
+      if (f && f.slug === null) {
+        // I6: unattributable — the cursor stays, alert once, publishes wait (D-57-3 ★a).
+        if (!s.unattributable[item.channel]) {
+          s.unattributable[item.channel] = {
+            since: now,
+            detail: clip(`${f.gate}: ${f.detail ?? ""}`),
+          };
+          alert(
+            s,
+            now,
+            "unattributable_gate_failure",
+            item.channel,
+            `${f.gate} ${f.detail ?? ""}`.trim(),
+          );
+        }
+      } else {
+        alert(
+          s,
+          now,
+          "job_failed",
+          item.channel,
+          `${item.kind} ${item.item_id}${f ? ` ${f.gate} ${f.slug}` : ""}`,
+        );
+      }
+      if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", now);
+      if (item.kind === "rollback") markRollbackStuck(s, item, now);
+      finish(s, item, "failed", f ? clip(`gate ${f.gate}`) : "failed", now);
+      return ok({});
+    }
+    default:
+      return refuse(400, "bad_outcome");
+  }
+}
+
+/** §5.5: the image does not cover T yet — wait (not an attempt), at most 30 min, then fail + alert. */
+export function defer(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  rawReason: unknown,
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  const reason = clip(rawReason ?? "code_drift");
+  item.deferred_since ??= ctx.now;
+  item.lease_id = null;
+  item.lease_until = null;
+  item.claim_epoch = null;
+  item.attempts = Math.max(0, item.attempts - 1);
+  if (ctx.now - item.deferred_since >= PUBLISHER_LIMITS.codeDriftMaxMs) {
+    finish(s, item, "failed", `deferred too long: ${reason}`, ctx.now);
+    alert(
+      s,
+      ctx.now,
+      "code_drift_timeout",
+      item.channel,
+      `${item.kind} ${item.item_id}: ${reason}`,
+    );
+    if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", ctx.now);
+    // #793 L1 (b): a rollback that cannot run is stuck (Vp, hold kept, alert), never `reverting`.
+    if (item.kind === "rollback") markRollbackStuck(s, item, ctx.now);
+    return ok({ state: "failed" });
+  }
+  item.state = "pending";
+  item.not_before = ctx.now + PUBLISHER_LIMITS.deferRetryMs;
+  item.outcome = `deferred: ${reason}`;
+  return ok({ state: "pending", not_before: item.not_before });
+}
+
+/**
+ * I4/I5: take theme S out of this job (the Publisher's bytes win; S is held)
+ * and requeue a rebuild of S at most once per UTC day; beyond that, alert.
+ * Audited themes cannot be excluded (G4: their bytes are bound to the
+ * fixture sha) — that is an unattributable failure instead.
+ */
+export function excludeTheme(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: { slug: string; reason: string; version_id?: string | null },
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (typeof req.slug !== "string" || !SLUG_RE.test(req.slug)) return refuse(400, "bad_slug");
+  if (AUDITED_SLUGS.includes(req.slug)) return refuse(409, "audited_theme_is_unattributable");
+  const pointer = pointerOf(s, item.channel);
+  s.holds[holdKey(item.channel, req.slug)] = {
+    channel: item.channel,
+    slug: req.slug,
+    reason: clip(req.reason ?? "gate"),
+    version_id: req.version_id ?? pointer.version_id,
+    created_at: ctx.now,
+  };
+  const key = `${item.channel}|${req.slug}|${utcDay(ctx.now)}`;
+  const count = s.requeue[key] ?? 0;
+  if (count >= PUBLISHER_LIMITS.requeuePerSlugPerDay) {
+    alert(s, ctx.now, "requeue_limit", item.channel, `${req.slug}: ${req.reason}`);
+    return ok({ requeued: false });
+  }
+  s.requeue[key] = count + 1;
+  const rebuild = enqueueRebuild(s, ctx, item.channel, req.slug, `excluded: ${req.reason}`);
+  return ok({ requeued: true, item_id: rebuild.item_id });
+}
+
+// ------------------------------------------------------------------ repair
+
+/** Versions the repair alarm should look at: `committed` for at least 5 minutes. */
+export function repairCandidates(s: PublisherState, now: number): VersionRow[] {
+  return Object.values(s.versions)
+    .filter(
+      (v) =>
+        v.state === "committed" &&
+        v.committed_at !== null &&
+        now - v.committed_at >= PUBLISHER_LIMITS.repairGraceMs,
+    )
+    .sort((a, b) => (a.committed_at ?? 0) - (b.committed_at ?? 0));
+}
+
+/** Conditions 1–3 of §4.3, read from the state as it is NOW (call after the async read, S4). */
+export function repairConditions(s: PublisherState, v: VersionRow): string[] {
+  const reasons: string[] = [];
+  if (rollbackHeld(s, v.channel)) reasons.push("1: rollback hold");
+  for (const slug of v.themes) {
+    if (s.holds[holdKey(v.channel, slug)]) reasons.push(`1: theme ${slug} is held`);
+  }
+  if (pointerOf(s, v.channel).epoch !== v.build_epoch) reasons.push("2: epoch moved since build");
+  const latest = latestLiveLedger(s, v.channel);
+  if (v.publisher_commit === null || latest === null || latest.commit_sha !== v.publisher_commit) {
+    reasons.push("3: not the newest Publisher commit on the channel ref");
+  }
+  return reasons;
+}
+
+/**
+ * §4.3 auto-repair (PUB-CF-3) — a DO action outside the lease. The caller
+ * read the manifest (condition 4) asynchronously; this re-reads holds,
+ * pointer and the version synchronously and either flips (the epoch bump
+ * fences any running job) or marks V superseded and enqueues a rebuild.
+ */
+export function applyRepair(
+  s: PublisherState,
+  ctx: RuleContext,
+  versionId: string,
+  manifest: ManifestCheck,
+): RuleResult {
+  const v = s.versions[versionId];
+  if (!v) return refuse(404, "unknown_version");
+  if (v.state !== "committed") return ok({ action: "skipped", state: v.state });
+  if (v.committed_at === null || ctx.now - v.committed_at < PUBLISHER_LIMITS.repairGraceMs) {
+    return ok({ action: "skipped", state: v.state });
+  }
+  const reasons = repairConditions(s, v);
+  if (!manifest.ok) reasons.push(...manifest.reasons.map((r) => `4: ${r}`));
+  if (reasons.length > 0) {
+    v.state = "superseded";
+    const rebuild = enqueueRebuild(s, ctx, v.channel, null, `repair refused ${v.version_id}`);
+    return ok({ action: "superseded", reasons, rebuild_item_id: rebuild.item_id });
+  }
+  const { epoch } = applyFlip(s, ctx, v);
+  return ok({ action: "flipped", epoch });
+}
+
+// ---------------------------------------------------------------- rollback
+
+export interface RollbackRequest {
+  channel: Channel;
+  to_version_id: string;
+  /** S1: default = every version flipped after the target; an explicit list must be a subset. */
+  bad_version_ids?: string[];
+  /** One-theme rollback (§7): only that theme's directory is reverted. */
+  slug?: string | null;
+}
+
+/** Pointer epoch the caller saw before its async manifest read (S4). */
+export interface RollbackObserved {
+  epoch: number;
+}
+
+/**
+ * S2: the target was flipped before (flipped_at set, not abandoned /
+ * committing / built), its data_commit is on the channel ref (a ledger
+ * commit seen on the ref; a commit-less version's data_commit is the
+ * develop tip it was built from, which is only on the ref for prod), and
+ * not the current pointer. The manifest check is condition 4's.
+ */
+export function rollbackTargetProblems(s: PublisherState, req: RollbackRequest): string[] {
+  const problems: string[] = [];
+  const target = s.versions[req.to_version_id];
+  if (!target) return ["unknown target version"];
+  if (target.channel !== req.channel) problems.push("target is on another channel");
+  if (target.flipped_at === null || target.flip_seq === null)
+    problems.push("target was never flipped");
+  if (target.state !== "flipped" && target.state !== "superseded") {
+    problems.push(`target state is ${target.state}`);
+  }
+  if (target.manifest_key === null) problems.push("target has no manifest");
+  if (target.publisher_commit !== null) {
+    const e = s.ledger[target.publisher_commit];
+    if (!e || e.state !== "on_ref" || e.ref !== CHANNEL_REF[req.channel]) {
+      problems.push("target data_commit is not on the channel ref");
+    }
+  } else if (req.channel !== "prod") {
+    problems.push("target has no commit on the channel ref");
+  }
+  if (pointerOf(s, req.channel).version_id === req.to_version_id)
+    problems.push("target is the current version");
+  const condemned = Object.values(s.rollbacks).find(
+    (r) => r.channel === req.channel && r.bad_version_ids.includes(req.to_version_id),
+  );
+  if (condemned) {
+    problems.push(`target was rolled back as bad by ${condemned.rollback_id}`);
+  }
+  return problems;
+}
+
+/** Versions flipped after the target on its channel (the default bad set, S1). */
+export function flippedAfter(s: PublisherState, target: VersionRow): VersionRow[] {
+  return Object.values(s.versions)
+    .filter(
+      (v) =>
+        v.channel === target.channel &&
+        v.flip_seq !== null &&
+        target.flip_seq !== null &&
+        v.flip_seq > target.flip_seq &&
+        v.version_id !== target.version_id,
+    )
+    .sort((a, b) => (a.flip_seq ?? 0) - (b.flip_seq ?? 0));
+}
+
+/**
+ * §7 step 1: point back to Vp now (no lease needed; the epoch bump fails
+ * the running job's flip), stand the rollback hold, and put the rollback
+ * job (step 2, the forward revert) at the head of the queue.
+ */
+export function rollback(
+  s: PublisherState,
+  ctx: RuleContext,
+  req: RollbackRequest,
+  observed: RollbackObserved,
+  manifest: ManifestCheck,
+): RuleResult {
+  if (!channelAllowed(ctx, req.channel)) return refuse(400, "channel_not_allowed");
+  if (req.slug !== undefined && req.slug !== null && !SLUG_RE.test(req.slug))
+    return refuse(400, "bad_slug");
+  // S4: re-read synchronously after the async manifest read.
+  const pointer = pointerOf(s, req.channel);
+  if (pointer.epoch !== observed.epoch)
+    return refuse(409, "pointer_moved", { epoch: pointer.epoch });
+  const problems = rollbackTargetProblems(s, req);
+  if (!manifest.ok) problems.push(...manifest.reasons.map((r) => `manifest: ${r}`));
+  if (problems.length > 0) return refuse(422, "bad_rollback_target", { problems });
+  const target = s.versions[req.to_version_id]!;
+  const after = flippedAfter(s, target);
+  let bad = after.map((v) => v.version_id);
+  if (req.bad_version_ids !== undefined) {
+    const allowed = new Set(bad);
+    const unknown = req.bad_version_ids.filter((id) => !allowed.has(id));
+    if (unknown.length > 0 || req.bad_version_ids.length === 0) {
+      return refuse(422, "bad_version_set", { unknown });
+    }
+    bad = after.map((v) => v.version_id).filter((id) => req.bad_version_ids!.includes(id));
+  }
+  if (bad.length === 0) return refuse(422, "nothing_to_roll_back");
+  const running = Object.values(s.rollbacks).find(
+    (r) => r.channel === req.channel && rollbackActive(s, r),
+  );
+  if (running) return refuse(409, "rollback_in_progress", { rollback_id: running.rollback_id });
+  const from = pointer.version_id;
+  const { epoch } = applyFlip(s, ctx, target, { rollbackTarget: true });
+  s.holds[holdKey(req.channel, ROLLBACK_HOLD)] = {
+    channel: req.channel,
+    slug: ROLLBACK_HOLD,
+    reason: "rollback",
+    version_id: target.version_id,
+    created_at: ctx.now,
+  };
+  const rollbackId = `r-${ctx.newId()}`;
+  const item = addItem(
+    s,
+    ctx,
+    "rollback",
+    req.channel,
+    {
+      rollback_id: rollbackId,
+      to_version_id: target.version_id,
+      bad_version_ids: bad,
+      slug: req.slug ?? null,
+    },
+    null,
+  );
+  const requestIds = bad
+    .map((id) => s.versions[id]!)
+    .filter((v) => v.kind === "publish" && v.request_id !== null)
+    .map((v) => v.request_id!);
+  s.rollbacks[rollbackId] = {
+    rollback_id: rollbackId,
+    channel: req.channel,
+    to_version_id: target.version_id,
+    from_version_id: from,
+    bad_version_ids: bad,
+    slug: req.slug ?? null,
+    queue_item_id: item.item_id,
+    started_at: ctx.now,
+    state: "reverting",
+    revert_version_id: null,
+    request_ids: requestIds,
+  };
+  return ok({ epoch, rollback_id: rollbackId, item_id: item.item_id, bad_version_ids: bad });
+}
+
+function rollbackOf(s: PublisherState, item: QueueItem): RollbackRecord | undefined {
+  const id = item.payload.rollback_id;
+  return typeof id === "string" ? s.rollbacks[id] : undefined;
+}
+
+function markRollbackStuck(s: PublisherState, item: QueueItem, now: number): void {
+  const r = rollbackOf(s, item);
+  if (r && r.state === "reverting") {
+    r.state = "stuck";
+    // §7 step 3: stay on Vp, keep the hold (ingest and publish stay stopped), tell the operator.
+    alert(s, now, "rollback_stuck", r.channel, `${r.rollback_id} stays on ${r.to_version_id}`);
+  }
+}
+
+/**
+ * §7 step 2 finished: Vr flipped (`revertVersionId`), or the tip already
+ * matched Vp (`null`, #793 L1 (a)). The hold goes; reverted themes requeue.
+ */
+function finishRollback(
+  s: PublisherState,
+  ctx: RuleContext,
+  item: QueueItem,
+  channel: Channel,
+  revertVersionId: string | null,
+): void {
+  const r = rollbackOf(s, item);
+  delete s.holds[holdKey(channel, ROLLBACK_HOLD)];
+  if (!r) return;
+  r.state = "done";
+  r.revert_version_id = revertVersionId;
+  if (revertVersionId === null) {
+    alert(
+      s,
+      ctx.now,
+      "rollback_unchanged",
+      channel,
+      `${r.rollback_id}: tip already matches ${r.to_version_id}`,
+    );
+  }
+  // S1: themes the reverted ingest/rebuild versions brought in come back
+  // through the queue (from the new tip, through the gates); 1/day per slug.
+  const slugs = new Set<string>();
+  for (const id of r.bad_version_ids) {
+    const v = s.versions[id];
+    if (!v || (v.kind !== "ingest" && v.kind !== "rebuild")) continue;
+    for (const slug of v.themes) if (r.slug === null || r.slug === slug) slugs.add(slug);
+  }
+  for (const slug of [...slugs].sort()) {
+    const key = `${channel}|${slug}|${utcDay(ctx.now)}`;
+    const count = s.requeue[key] ?? 0;
+    if (count >= PUBLISHER_LIMITS.requeuePerSlugPerDay) {
+      alert(s, ctx.now, "requeue_limit", channel, `${slug}: after rollback ${r.rollback_id}`);
+      continue;
+    }
+    s.requeue[key] = count + 1;
+    enqueueRebuild(s, ctx, channel, slug, `after rollback ${r.rollback_id}`);
+  }
+}
+
+/**
+ * Operator (#793 L1 (c)): mark a `reverting` rollback `stuck` when its job
+ * cannot finish. A pending job is failed; a running lease is refused (wait
+ * for it or let it expire). Vp and the hold stay; clear_rollback_hold next.
+ */
+export function markRollbackStuckOp(
+  s: PublisherState,
+  ctx: RuleContext,
+  rollbackId: unknown,
+): RuleResult {
+  const r = typeof rollbackId === "string" ? s.rollbacks[rollbackId] : undefined;
+  if (!r) return refuse(404, "unknown_rollback");
+  if (!channelAllowed(ctx, r.channel)) return refuse(400, "channel_not_allowed");
+  if (r.state !== "reverting") return refuse(409, "rollback_not_reverting", { state: r.state });
+  const item = s.queue[r.queue_item_id];
+  if (item && item.state === "leased" && item.lease_until !== null && item.lease_until > ctx.now) {
+    return refuse(409, "rollback_running");
+  }
+  if (item && isOpen(item)) {
+    finish(s, item, "failed", "operator marked the rollback stuck", ctx.now);
+  }
+  r.state = "stuck";
+  alert(
+    s,
+    ctx.now,
+    "rollback_stuck",
+    r.channel,
+    `${r.rollback_id} marked by operator; stays on ${r.to_version_id}`,
+  );
+  return ok({ state: r.state });
+}
+
+/** Operator: clear a stuck rollback's hold (§7 step 3) once they have looked. */
+export function clearRollbackHold(
+  s: PublisherState,
+  ctx: RuleContext,
+  channel: Channel,
+): RuleResult {
+  if (!channelAllowed(ctx, channel)) return refuse(400, "channel_not_allowed");
+  if (!rollbackHeld(s, channel)) return refuse(409, "no_rollback_hold");
+  if (activeLease(s, ctx.now)?.kind === "rollback") return refuse(409, "rollback_running");
+  const pending = Object.values(s.rollbacks).find(
+    (r) => r.channel === channel && rollbackActive(s, r),
+  );
+  // The rollback job still has to run: clearing now would let ingests rebuild the bad tip first.
+  if (pending) return refuse(409, "rollback_pending", { rollback_id: pending.rollback_id });
+  delete s.holds[holdKey(channel, ROLLBACK_HOLD)];
+  alert(s, ctx.now, "rollback_hold_cleared", channel, "operator");
+  return ok({});
+}
+
+// ---------------------------------------------------------- served helpers
+
+/** Theme slugs of changed served paths (aggregates excluded). */
+export function themesOfPaths(paths: Iterable<string>): string[] {
+  const out = new Set<string>();
+  for (const p of paths) {
+    if (!isServedRepoPath(p)) continue;
+    const slug = servedThemeSlug(p);
+    if (slug !== null) out.add(slug);
+  }
+  return [...out].sort();
+}

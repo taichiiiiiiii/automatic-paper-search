@@ -63,19 +63,45 @@ describe("apps/api/wrangler.jsonc (production, p5-plan.md §2 A6)", () => {
     expect(kvId(production, "CONFIG_KV")).toBe(PRODUCTION_KV_ID);
   });
 
-  it("has the QUOTA and PACER Durable Object bindings with append-only sqlite migrations", () => {
+  it("has the QUOTA, PACER and PUBLISHER Durable Object bindings with append-only sqlite migrations", () => {
     const bindings = (production.durable_objects as { bindings: Array<Record<string, string>> })
       .bindings;
     expect(bindings).toEqual([
       { name: "QUOTA", class_name: "QuotaCounter" },
       { name: "PACER", class_name: "Pacer" },
+      { name: "PUBLISHER", class_name: "Publisher" },
     ]);
-    // v1 is already applied to the deployed Worker and must never change;
-    // #742 adds the Pacer class as v2 (new_sqlite_classes = Free plan OK).
+    // v1 and v2 are already applied to the deployed Worker and must never
+    // change; #742 added the Pacer as v2, #790 adds the Publisher as v3
+    // (new_sqlite_classes = Free plan OK; no rename/delete/transfer step).
     expect(production.migrations).toEqual([
       { tag: "v1", new_sqlite_classes: ["QuotaCounter"] },
       { tag: "v2", new_sqlite_classes: ["Pacer"] },
+      { tag: "v3", new_sqlite_classes: ["Publisher"] },
     ]);
+  });
+
+  it("migrations are additive only: new sqlite classes, never rename/delete/new_classes (#790)", () => {
+    for (const config of [production, preview]) {
+      const migrations = config.migrations as Array<Record<string, unknown>>;
+      const tags = migrations.map((m) => m.tag);
+      expect(new Set(tags).size).toBe(tags.length);
+      for (const m of migrations) {
+        expect(Object.keys(m).sort()).toEqual(["new_sqlite_classes", "tag"]);
+      }
+      const declared = migrations.flatMap((m) => m.new_sqlite_classes as string[]);
+      const bound = (
+        config.durable_objects as { bindings: Array<{ class_name: string }> }
+      ).bindings.map((b) => b.class_name);
+      expect(declared.sort()).toEqual([...new Set(bound)].sort());
+    }
+  });
+
+  it("leaves the Publisher disabled and unbound to R2 (#790)", () => {
+    const vars = production.vars as Record<string, string>;
+    expect(vars.PUBLISHER_ENABLED).toBeUndefined();
+    expect(vars.PUBLISHER_TOKEN).toBeUndefined();
+    expect(production.r2_buckets).toBeUndefined();
   });
 
   it("leaves the Pacer disabled: no PACER_ENABLED / PACER_TOKEN in vars (#742)", () => {
