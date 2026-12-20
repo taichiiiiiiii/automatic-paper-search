@@ -302,9 +302,54 @@ describe("planRollbackRevert (S1/S3)", () => {
       tip: { [p("a")]: "a-gh", [p("b")]: "b2", [p("n")]: "n1", [agg]: "m3" },
     });
     expect(plan.restore).toEqual({ [p("b")]: "b1" });
-    expect(plan.remove).toEqual([p("n")]);
+    // #802 D-57-16: never removed; the added theme is held
+    expect(plan.would_delete).toEqual([p("n")]);
+    expect(plan.held_slugs).toEqual(["n"]);
     expect(plan.refuse).toEqual([]);
     expect(plan.requeue_slugs).toEqual([]);
+  });
+
+  it("#802: {modify A, add B} restores A and holds B whole; an audited theme's side files restore", () => {
+    const f = (slug: string) => `data/published/themes/${slug}/feed.xml`;
+    const plan = planRollbackRevert({
+      target: {
+        [p("a")]: "a1",
+        [f("b")]: "bf1",
+        [p("flash-attention")]: "fa1",
+        [f("flash-attention")]: "ff1",
+      },
+      bad: [
+        {
+          version_id: "vb",
+          kind: "ingest",
+          parent_files: {
+            [p("a")]: "a1",
+            [f("b")]: "bf1",
+            [p("flash-attention")]: "fa1",
+            [f("flash-attention")]: "ff1",
+          },
+          files: {
+            [p("a")]: "a2",
+            [f("b")]: "bf2",
+            [p("b")]: "b-new",
+            [p("flash-attention")]: "fa1",
+            [f("flash-attention")]: "ff2",
+          },
+        },
+      ],
+      tip: {
+        [p("a")]: "a2",
+        [f("b")]: "bf2",
+        [p("b")]: "b-new",
+        [p("flash-attention")]: "fa1",
+        [f("flash-attention")]: "ff2",
+      },
+    });
+    // b's feed is not restored either: b is held whole (no mix of Vp and the bad version)
+    expect(plan.restore).toEqual({ [p("a")]: "a1", [f("flash-attention")]: "ff1" });
+    expect(plan.would_delete).toEqual([p("b")]);
+    expect(plan.held_slugs).toEqual(["b"]);
+    expect(plan.refuse).toEqual([]);
   });
 
   it("logs a conflict when a later good version changed the same path, Vp still wins", () => {

@@ -57,6 +57,10 @@ export const PUBLISHER_LIMITS = Object.freeze({
   codeDriftMaxMs: 30 * 60_000,
   deferRetryMs: 60_000,
   unattributablePublishWaitMs: 30 * 60_000,
+  /** #802: a standing rollback hold ('*') is re-announced this often (ingest/publish are stopped). */
+  rollbackHoldAlertMs: 6 * 3_600_000,
+  /** #802: at most this many slugs in a rollback job's `held` outcome. */
+  maxHeldSlugs: 200,
   requeuePerSlugPerDay: 1,
   clockSkewMs: 120_000,
   queueRetentionMs: 30 * 24 * 3_600_000,
@@ -173,6 +177,10 @@ export interface Hold {
   reason: string;
   version_id: string | null;
   created_at: number;
+  /** #802: the rollback that stood a '*' hold (absent on holds stored before #802). */
+  rollback_id?: string | null;
+  /** #802: when the standing '*' hold was last announced (tick). */
+  alerted_at?: number | null;
 }
 
 export interface RequestRow {
@@ -207,8 +215,19 @@ export interface RollbackRecord {
   slug: string | null;
   queue_item_id: string;
   started_at: number;
-  state: "reverting" | "done" | "stuck";
+  /**
+   * `held` (#802, D-57-16): the job committed the non-deleting part of the
+   * revert but restoring `held_slugs` would delete served paths a bad
+   * version added; the '*' hold stays until a human PR removed them and
+   * `retry_rollback` finds the tip equal to Vp on every path the bad
+   * versions changed.
+   */
+  state: "reverting" | "done" | "stuck" | "held";
   revert_version_id: string | null;
+  /** #802: the themes a `held` rollback waits on (a human PR removes their added files). */
+  held_slugs?: string[];
+  /** #802: the committed, never-flipped partial revert of a `held` outcome (superseded). */
+  partial_version_ids?: string[];
   /** Requests whose published themes the rollback took back (§4.4). */
   request_ids: string[];
 }
@@ -594,6 +613,7 @@ export function tick(s: PublisherState, ctx: RuleContext): RuleResult {
     }
   }
   const orphaned = reconcileRollbacks(s, now);
+  const standing = announceStandingRollbackHolds(s, now);
   for (const [id, item] of Object.entries(s.queue)) {
     if (
       (item.state === "done" || item.state === "failed") &&
@@ -604,7 +624,32 @@ export function tick(s: PublisherState, ctx: RuleContext): RuleResult {
     }
   }
   const pruned = prune(s, now);
-  return ok({ expired, orphaned_rollbacks: orphaned, pruned });
+  return ok({ expired, orphaned_rollbacks: orphaned, standing_rollback_holds: standing, pruned });
+}
+
+/**
+ * #802: a '*' hold stops ingest and publish on its channel. Nothing reaches
+ * readers while it stands, but the site stops updating — so it is
+ * re-announced every `rollbackHoldAlertMs` until it goes.
+ */
+function announceStandingRollbackHolds(s: PublisherState, now: number): number {
+  let n = 0;
+  for (const h of Object.values(s.holds)) {
+    if (h.slug !== ROLLBACK_HOLD) continue;
+    const last = h.alerted_at ?? h.created_at;
+    if (now - last < PUBLISHER_LIMITS.rollbackHoldAlertMs) continue;
+    h.alerted_at = now;
+    const hours = Math.floor((now - h.created_at) / 3_600_000);
+    alert(
+      s,
+      now,
+      "rollback_hold_standing",
+      h.channel,
+      `${h.rollback_id ?? "rollback"} has held ingest and publish for ${hours} h (on ${h.version_id})`,
+    );
+    n += 1;
+  }
+  return n;
 }
 
 function isOpen(item: QueueItem | undefined): boolean {
@@ -707,7 +752,7 @@ export function prune(s: PublisherState, now: number): number {
       (r) =>
         r.state !== "reverting" &&
         !isOpen(s.queue[r.queue_item_id]) &&
-        !(r.state === "stuck" && rollbackHeld(s, r.channel)),
+        !((r.state === "stuck" || r.state === "held") && rollbackHeld(s, r.channel)),
     )
     .map((r) => [r.rollback_id, r.started_at]);
   for (const id of new Set([
@@ -732,6 +777,7 @@ export function prune(s: PublisherState, now: number): number {
     keep.add(r.to_version_id);
     if (r.from_version_id) keep.add(r.from_version_id);
     if (r.revert_version_id) keep.add(r.revert_version_id);
+    for (const id of r.partial_version_ids ?? []) keep.add(id);
     for (const id of r.bad_version_ids) keep.add(id);
   }
   for (const channel of CHANNELS) {
@@ -1317,9 +1363,14 @@ export function flip(
 // ------------------------------------------------------------------- done
 
 export interface DoneRequest {
-  outcome: "done" | "unchanged" | "retry" | "failed";
+  outcome: "done" | "unchanged" | "retry" | "failed" | "held";
   /** For `unchanged`: the tip whose P equals the pointer version (cursor = tip, I2(1)). */
   tip?: string;
+  /**
+   * For `held` (rollback only, #802 D-57-16): the themes whose restore would
+   * delete served paths a bad version added (`planRevert().held`).
+   */
+  held_slugs?: string[];
   /** For `failed` gate results: `{slug|null, gate, detail}` (§6). */
   failure?: { slug: string | null; gate: string; detail?: string };
 }
@@ -1368,6 +1419,8 @@ export function done(
       finish(s, item, "done", "unchanged", now);
       return ok({ cursor: req.tip });
     }
+    case "held":
+      return rollbackHeldOutcome(s, ctx, item, req.held_slugs);
     case "retry": {
       for (const v of Object.values(s.versions)) {
         if (v.queue_item_id === item.item_id && (v.state === "built" || v.state === "committing")) {
@@ -1679,14 +1732,16 @@ export function rollback(
   if (running) return refuse(409, "rollback_in_progress", { rollback_id: running.rollback_id });
   const from = pointer.version_id;
   const { epoch } = applyFlip(s, ctx, target, { rollbackTarget: true });
+  const rollbackId = `r-${ctx.newId()}`;
   s.holds[holdKey(req.channel, ROLLBACK_HOLD)] = {
     channel: req.channel,
     slug: ROLLBACK_HOLD,
     reason: "rollback",
     version_id: target.version_id,
     created_at: ctx.now,
+    rollback_id: rollbackId,
+    alerted_at: null,
   };
-  const rollbackId = `r-${ctx.newId()}`;
   const item = addItem(
     s,
     ctx,
@@ -1718,6 +1773,122 @@ export function rollback(
     request_ids: requestIds,
   };
   return ok({ epoch, rollback_id: rollbackId, item_id: item.item_id, bad_version_ids: bad });
+}
+
+/**
+ * #802 (D-57-16 rewritten): the revert job committed what it could restore
+ * without deleting (or had nothing left to restore) and names the themes it
+ * could not restore because a bad version ADDED files to them (the
+ * Publisher never deletes a served path, D-57-15). The pointer stays on Vp
+ * (readers never see those files) and the '*' hold stays: every version
+ * built from the tip would serve them. The job's committed partial revert
+ * is superseded — never flipped, never repaired. A human PR removes the
+ * added files; the operator then calls `retry_rollback`, whose job ends
+ * `done(unchanged)` (or flips a no-commit version of the tip) once the tip
+ * equals Vp on every path the bad versions changed.
+ */
+function rollbackHeldOutcome(
+  s: PublisherState,
+  ctx: RuleContext,
+  item: QueueItem,
+  rawSlugs: unknown,
+): RuleResult {
+  if (item.kind !== "rollback") return refuse(409, "held_is_for_rollback");
+  if (
+    !Array.isArray(rawSlugs) ||
+    rawSlugs.length === 0 ||
+    rawSlugs.length > PUBLISHER_LIMITS.maxHeldSlugs ||
+    !rawSlugs.every((x) => typeof x === "string" && SLUG_RE.test(x))
+  ) {
+    return refuse(400, "bad_held_slugs");
+  }
+  const slugs = [...new Set(rawSlugs as string[])].sort();
+  const r = rollbackOf(s, item);
+  if (!r || r.state !== "reverting") return refuse(409, "rollback_not_reverting");
+  const pointer = pointerOf(s, item.channel);
+  if (pointer.version_id !== r.to_version_id) {
+    return refuse(409, "pointer_not_on_rollback_target", {
+      pointer_version_id: pointer.version_id,
+    });
+  }
+  const own = Object.values(s.versions).filter((v) => v.queue_item_id === item.item_id);
+  if (own.some((v) => v.flipped_at !== null)) return refuse(409, "rollback_version_flipped");
+  // A commit whose ref outcome is unknown must be resolved first (ref_observed / abandon).
+  if (own.some((v) => v.state === "committing")) return refuse(409, "commit_unresolved");
+  const partial: string[] = [];
+  for (const v of own) {
+    if (v.state === "built") v.state = "abandoned";
+    else if (v.state === "committed") {
+      v.state = "superseded";
+      partial.push(v.version_id);
+    }
+  }
+  r.state = "held";
+  r.held_slugs = slugs;
+  r.partial_version_ids = [...(r.partial_version_ids ?? []), ...partial];
+  finish(s, item, "done", "held", ctx.now);
+  alert(
+    s,
+    ctx.now,
+    "rollback_held",
+    r.channel,
+    `${r.rollback_id} stays on ${r.to_version_id}; held: ${slugs.join(", ")} ` +
+      `(remove the files the bad version added with a human PR, then retry_rollback)` +
+      (partial.length > 0 ? `; partial revert committed in ${partial.join(", ")}` : ""),
+  );
+  return ok({ rollback: "held", held_slugs: slugs, partial_version_ids: partial });
+}
+
+/**
+ * Operator (#802): run a `held` or `stuck` rollback's job again — after the
+ * human PR removed the files a bad version added, or after the cause of a
+ * stuck job was fixed. The record must still own the channel's '*' hold.
+ */
+export function retryRollbackOp(
+  s: PublisherState,
+  ctx: RuleContext,
+  rollbackId: unknown,
+): RuleResult {
+  const r = typeof rollbackId === "string" ? s.rollbacks[rollbackId] : undefined;
+  if (!r) return refuse(404, "unknown_rollback");
+  if (!channelAllowed(ctx, r.channel)) return refuse(400, "channel_not_allowed");
+  if (r.state !== "held" && r.state !== "stuck") {
+    return refuse(409, "rollback_not_held_or_stuck", { state: r.state });
+  }
+  const hold = s.holds[holdKey(r.channel, ROLLBACK_HOLD)];
+  if (!hold || !holdOwnedBy(hold, r)) return refuse(409, "hold_of_another_rollback");
+  const running = Object.values(s.rollbacks).find(
+    (x) => x.channel === r.channel && rollbackActive(s, x),
+  );
+  if (running) return refuse(409, "rollback_in_progress", { rollback_id: running.rollback_id });
+  if (pointerOf(s, r.channel).version_id !== r.to_version_id) {
+    return refuse(409, "pointer_not_on_rollback_target");
+  }
+  const item = addItem(
+    s,
+    ctx,
+    "rollback",
+    r.channel,
+    {
+      rollback_id: r.rollback_id,
+      to_version_id: r.to_version_id,
+      bad_version_ids: r.bad_version_ids,
+      slug: r.slug,
+    },
+    null,
+  );
+  const was = r.state;
+  r.state = "reverting";
+  r.queue_item_id = item.item_id;
+  alert(s, ctx.now, "rollback_retried", r.channel, `${r.rollback_id} (was ${was})`);
+  return ok({ rollback_id: r.rollback_id, item_id: item.item_id });
+}
+
+/** #802: the '*' hold belongs to `r` (by rollback_id; holds stored before #802 by version). */
+function holdOwnedBy(hold: Hold, r: RollbackRecord): boolean {
+  return typeof hold.rollback_id === "string"
+    ? hold.rollback_id === r.rollback_id
+    : hold.version_id === r.to_version_id;
 }
 
 function rollbackOf(s: PublisherState, item: QueueItem): RollbackRecord | undefined {
@@ -1847,6 +2018,8 @@ export function clearRollbackHold(
   const confirmed = req.confirm_ref_reverted;
   if (confirmed !== undefined && typeof confirmed !== "boolean")
     return refuse(400, "bad_confirm_ref_reverted");
+  // #802: a checked tip together with "not reverted" contradicts itself.
+  if (tip !== undefined && confirmed === false) return refuse(400, "contradictory_confirmation");
   if (tip === undefined && confirmed !== true) return refuse(400, "confirmation_required");
   if (!rollbackHeld(s, channel)) return refuse(409, "no_rollback_hold");
   if (activeLease(s, ctx.now)?.kind === "rollback") return refuse(409, "rollback_running");
@@ -1858,15 +2031,46 @@ export function clearRollbackHold(
   const r = s.rollbacks[req.rollback_id];
   if (!r) return refuse(404, "unknown_rollback");
   if (r.channel !== channel) return refuse(409, "rollback_on_another_channel");
+  // #802: a held rollback waits on files a bad version added; only its
+  // retry_rollback job can see the tip equal Vp there (no blind clear).
+  if (r.state === "held") {
+    return refuse(409, "rollback_held_use_retry", { held_slugs: r.held_slugs ?? [] });
+  }
   if (r.state !== "stuck") return refuse(409, "rollback_not_stuck", { state: r.state });
   const hold = s.holds[holdKey(channel, ROLLBACK_HOLD)]!;
-  if (hold.version_id !== r.to_version_id) {
-    return refuse(409, "hold_of_another_rollback", { hold_version_id: hold.version_id });
+  if (!holdOwnedBy(hold, r)) {
+    return refuse(409, "hold_of_another_rollback", {
+      hold_rollback_id: hold.rollback_id ?? null,
+      hold_version_id: hold.version_id,
+    });
+  }
+  // #802: the "checked" tip cannot be a commit that carries a bad version's bytes.
+  if (tip !== undefined && badCommitsOf(s, r).has(tip)) {
+    return refuse(409, "reverted_tip_is_bad_commit");
   }
   delete s.holds[holdKey(channel, ROLLBACK_HOLD)];
   const how = tip !== undefined ? `reverted_tip=${tip}` : "confirm_ref_reverted";
   alert(s, ctx.now, "rollback_hold_cleared", channel, `operator ${r.rollback_id} ${how}`);
   return ok({ rollback_id: r.rollback_id });
+}
+
+/**
+ * #802: commits that carry a rolled-back version's bytes: each bad
+ * version's Publisher commit and data commit, its ledger commits, and the
+ * never-flipped partial reverts of a held outcome (they still carry the
+ * held themes).
+ */
+function badCommitsOf(s: PublisherState, r: RollbackRecord): Set<string> {
+  const ids = new Set([...r.bad_version_ids, ...(r.partial_version_ids ?? [])]);
+  const out = new Set<string>();
+  for (const id of ids) {
+    const v = s.versions[id];
+    if (!v) continue;
+    if (v.publisher_commit) out.add(v.publisher_commit);
+    if (r.bad_version_ids.includes(id)) out.add(v.data_commit);
+  }
+  for (const e of Object.values(s.ledger)) if (ids.has(e.version_id)) out.add(e.commit_sha);
+  return out;
 }
 
 // ---------------------------------------------------------- served helpers
