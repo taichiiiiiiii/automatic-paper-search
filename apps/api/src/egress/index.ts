@@ -1,7 +1,9 @@
 // Egress policy for the stage 2 pipeline Container (design 56 §1.4, #758
-// PR3). Not wired into the Worker yet: PR4 (after Workers Paid) adds the
-// `WorkerEntrypoint` that registers one intercept per allow-listed host with
-// `props.registeredHost` and calls `createEgressHandler(egressDepsFromEnv(…))`.
+// PR3). Wired (#816, PR4) only into the separate pipeline Worker
+// `paperpilot-pipeline` (apps/api/wrangler.pipeline.jsonc,
+// src/pipeline/worker.ts: one `Egress` intercept per allow-listed host with
+// `props.registeredHost`, then a catch-all deny); the production Worker
+// paperpilot-themes does not import this module.
 
 import type { PacerBackend } from "../durable/pacer-object.js";
 import { createEgressHandler, type EgressDeps, type EgressFetch } from "./handler.js";

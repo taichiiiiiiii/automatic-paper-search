@@ -1,0 +1,79 @@
+{
+  // Stage 2 pipeline Worker (design 56 §1.3/§1.4/§4.1, #816, #758 PR4).
+  //
+  // NOT the production config. Workers Builds deploys apps/api/wrangler.jsonc
+  // (paperpilot-themes) on every develop merge and never reads this file, so
+  // merging it creates, deploys and bills nothing. It is deployed only by an
+  // explicit `pnpm exec wrangler deploy -c wrangler.pipeline.jsonc` (owner /
+  // operator, design 56 §5.4) from a machine or runner with Docker: the
+  // `images.base.dockerfile` entry makes wrangler BUILD AND PUSH the pipeline
+  // image (docker/pipeline/Dockerfile, ~1.5 GB) on that deploy. That is why
+  // the Container is not declared in wrangler.jsonc (or in an `env` of it):
+  // a develop merge would then build/push the image and create a Container
+  // application from Workers Builds, and a failed image build would block
+  // the production Worker's deploy.
+  //
+  // Cost while idle: Containers bill only while an instance runs (start →
+  // sleep/stop, pricing page); this Worker starts one only on an
+  // authenticated POST /api/pipeline/start with PIPELINE_ENABLED = "1".
+  // Image storage in the Cloudflare registry is the only standing item.
+  //
+  // apps/api/test/pipeline/pipeline-config.test.ts pins every fact below.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "paperpilot-pipeline",
+  "main": "src/pipeline/worker.ts",
+  // ≥ 2025-11-17 is required for `ctx.exports` (the intercept entrypoints).
+  "compatibility_date": "2026-04-21",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  // Off until the owner sets PIPELINE_ENABLED = "1" (wrangler secret put, so
+  // a redeploy of this file does not silently turn it off or on).
+  // EGRESS_PACER_ORIGIN = the paperpilot-themes origin (https, no path) is a
+  // secret too for the same reason (it is not secret; see §5.5).
+  "vars": {},
+  // The `durable_object` scheduling policy (the `default` policy is
+  // deprecated). It has no `max_instances`: the ceiling of 2 (design 56 §4.1
+  // stage 2) is the fixed Durable Object names PIPELINE_SLOTS in
+  // src/pipeline/container-env.ts — the routes accept no other.
+  "containers": [
+    {
+      "class_name": "PipelineContainer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "../../docker/pipeline/Dockerfile",
+          "build_context": "../.."
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PIPELINE",
+        "class_name": "PipelineContainer"
+      },
+      // The stage 1 Pacer of the PRODUCTION Worker (cross-script binding,
+      // read-only use: the egress hook's `commit` + `consume`, #758/#765).
+      // One ledger for GitHub runs and Containers. Binding to another
+      // script's class needs no migration here and changes nothing there.
+      {
+        "name": "PACER",
+        "class_name": "Pacer",
+        "script_name": "paperpilot-themes"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["PipelineContainer"]
+    }
+  ],
+  // No cron, no route, no KV, no R2 yet (R2 snapshot/cache = next PR).
+  "triggers": {
+    "crons": []
+  }
+}
