@@ -293,7 +293,7 @@ describe("§5.7: stage 3 writes only refs/heads/cf/shadow", () => {
   it("the write guard refuses every ref path but cf/shadow", () => {
     const base = "/repos/o/r";
     expect(() =>
-      assertStage3Write(base, "PATCH", "/repos/o/r/git/refs/heads/cf/shadow"),
+      assertStage3Write(base, "PATCH", "/repos/o/r/git/refs/heads/cf/shadow", { force: false }),
     ).not.toThrow();
     for (const p of [
       "/repos/o/r/git/refs/heads/develop",

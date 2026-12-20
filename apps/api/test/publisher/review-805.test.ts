@@ -35,7 +35,10 @@ describe("#805 exact write allow-list (no suffix/regex match)", () => {
       assertStage3Write(base, "POST", `${base}/git/refs`, { ref: STAGE3_REF, sha: "x" }),
     ).not.toThrow();
     expect(() =>
-      assertStage3Write(base, "PATCH", `${base}/git/refs/heads/cf/shadow`, { sha: "x" }),
+      assertStage3Write(base, "PATCH", `${base}/git/refs/heads/cf/shadow`, {
+        sha: "x",
+        force: false,
+      }),
     ).not.toThrow();
   });
 
