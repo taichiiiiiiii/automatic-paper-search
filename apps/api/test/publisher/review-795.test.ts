@@ -14,7 +14,7 @@ import {
   prune,
   type VersionRow,
 } from "../../src/publisher/rules.js";
-import { World } from "./harness.js";
+import { themePath, World } from "./harness.js";
 
 const DAY = 24 * 3_600_000;
 
@@ -71,10 +71,18 @@ describe("#795 clear_rollback_hold: rollback_id + explicit confirmation, recorde
       expect([r.status, r.body.error], JSON.stringify(body)).toEqual([status, error]);
     }
     expect(Object.keys(w.state().holds)).toEqual(["prod|*"]);
-    const ok = await w.call("clear_rollback_hold", {
+    // #802: the develop tip here IS the bad publish's commit — not a reverted tip.
+    const bad = await w.call("clear_rollback_hold", {
       channel: "prod",
       rollback_id: rollbackId,
       reverted_tip: tip,
+    });
+    expect([bad.status, bad.body.error]).toEqual([409, "reverted_tip_is_bad_commit"]);
+    const reverted = w.git.writeDevelop({ [themePath("beta")]: "beta-1" }, "human");
+    const ok = await w.call("clear_rollback_hold", {
+      channel: "prod",
+      rollback_id: rollbackId,
+      reverted_tip: reverted,
     });
     expect(ok.status).toBe(200);
     const s = w.state();
@@ -82,7 +90,7 @@ describe("#795 clear_rollback_hold: rollback_id + explicit confirmation, recorde
     const cleared = s.alerts.filter((a) => a.kind === "rollback_hold_cleared");
     expect(cleared).toHaveLength(1);
     expect(cleared[0]!.detail).toContain(rollbackId);
-    expect(cleared[0]!.detail).toContain(`reverted_tip=${tip}`);
+    expect(cleared[0]!.detail).toContain(`reverted_tip=${reverted}`);
   });
 
   it("confirm_ref_reverted: true is the other accepted confirmation (and is recorded)", async () => {

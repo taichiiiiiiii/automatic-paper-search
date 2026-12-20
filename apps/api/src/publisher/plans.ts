@@ -4,7 +4,9 @@
  *
  * - planRollbackRevert: §7 step 2 with #782 S1/S3 — which served paths the
  *   forward revert Vr puts back to the target's bytes, which it logs as a
- *   conflict, and which make the rollback stop at step 3 (stay on Vp).
+ *   conflict, which make the rollback stop at step 3 (stay on Vp), and
+ *   (#802, D-57-16) which themes it holds because restoring them would
+ *   delete a path a bad version added (the Publisher never deletes).
  * - classifyDrift: the five states of design 56 §2.4's table (I12).
  * - stateHandoff: the stage-5 hand-over / hand-back of one `data/state`
  *   file (§8, I10): at every step exactly one writer, no bytes lost.
@@ -41,8 +43,18 @@ export interface RollbackPlanInput {
 export interface RollbackPlan {
   /** path → sha256 to put back (Vp's bytes). */
   restore: Record<string, string>;
-  /** Paths a bad version added that Vp did not have. */
-  remove: string[];
+  /**
+   * Paths a bad version added that Vp does not have and the tip still
+   * serves. Restoring them would DELETE them, which the Publisher never
+   * does (D-57-15): they are reported, never removed (#802).
+   */
+  would_delete: string[];
+  /**
+   * #802 D-57-16: the themes with a `would_delete` path. The whole theme is
+   * left as the tip has it (no entry in `restore`); the job reports
+   * `done(outcome: "held", held_slugs)` and a human PR removes the files.
+   */
+  held_slugs: string[];
   /** S1: a later good version also changed the path; Vp's bytes still win, logged. */
   conflicts: { path: string; version_ids: string[] }[];
   /** S3: cannot be reverted simply → §7 step 3 (stay on Vp, keep the hold, alert). */
@@ -86,7 +98,8 @@ export function planRollbackRevert(input: RollbackPlanInput): RollbackPlan {
   }
   const plan: RollbackPlan = {
     restore: {},
-    remove: [],
+    would_delete: [],
+    held_slugs: [],
     conflicts: [],
     refuse: [],
     requeue_slugs: [],
@@ -97,8 +110,9 @@ export function planRollbackRevert(input: RollbackPlanInput): RollbackPlan {
     const slug = servedThemeSlug(p)!;
     const targetSha = input.target[p];
     const tipSha = input.tip[p];
-    if (audited.includes(slug) && tipSha !== targetSha) {
-      // S3 / G4(a): an audited theme's bytes are bound to the fixture sha.
+    if (audited.includes(slug) && p.endsWith("/lineage.json") && tipSha !== targetSha) {
+      // S3 / G4(a): an audited theme's lineage.json is bound to the fixture
+      // sha (#802: only lineage.json; theme-feeds rewrites the side files).
       plan.refuse.push({ path: p, reason: "audited theme changed since the target (re-audit)" });
       continue;
     }
@@ -111,11 +125,17 @@ export function planRollbackRevert(input: RollbackPlanInput): RollbackPlan {
     const good = goodTouch.get(p);
     if (good) plan.conflicts.push({ path: p, version_ids: good });
     if (tipSha !== targetSha) {
-      if (targetSha === undefined) plan.remove.push(p);
+      if (targetSha === undefined) plan.would_delete.push(p);
       else plan.restore[p] = targetSha;
     }
     if (versions.some((v) => v.kind === "ingest" || v.kind === "rebuild")) requeue.add(slug);
   }
+  // #802 D-57-16: a theme with a would-be deletion is held whole.
+  const held = new Set(plan.would_delete.map((p) => servedThemeSlug(p)!));
+  for (const p of Object.keys(plan.restore)) {
+    if (held.has(servedThemeSlug(p)!)) delete plan.restore[p];
+  }
+  plan.held_slugs = sorted(held);
   plan.requeue_slugs = sorted(requeue);
   return plan;
 }
