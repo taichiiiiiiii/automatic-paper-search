@@ -18,15 +18,22 @@ function jobsReferencingCloudflareSecrets(doc: YamlDoc): Array<[string, YamlDoc]
   });
 }
 
+// #819: the pipeline Worker's deploy token lives in its own environment
+// (Containers + Workers permissions, separate from the Pages token).
+const CLOUDFLARE_ENVIRONMENT_BY_FILE: Record<string, string> = {
+  "pipeline-deploy.yml": "cloudflare-pipeline-deploy",
+};
+
 describe("assertion 4: CLOUDFLARE_* only in jobs with environment: cloudflare-pages-deploy, gated on develop", () => {
   for (const file of EXPECTED_WORKFLOW_FILES) {
     it(`${file}`, () => {
       const doc = docs.get(file);
+      const environment = CLOUDFLARE_ENVIRONMENT_BY_FILE[file] ?? "cloudflare-pages-deploy";
       for (const [jobId, job] of jobsReferencingCloudflareSecrets(doc)) {
         expect(
           job.environment?.name,
-          `${file} job ${jobId} references CLOUDFLARE_* without environment: cloudflare-pages-deploy`,
-        ).toBe("cloudflare-pages-deploy");
+          `${file} job ${jobId} references CLOUDFLARE_* without environment: ${environment}`,
+        ).toBe(environment);
         const ifCond: string = job.if ?? "";
         expect(
           ifCond.includes("refs/heads/develop"),

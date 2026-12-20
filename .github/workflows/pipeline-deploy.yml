@@ -1,0 +1,162 @@
+name: pipeline-deploy
+
+# design 56 stage 2 (#819, after #817): deploy the pipeline Worker
+# `paperpilot-pipeline` (apps/api/wrangler.pipeline.jsonc) from a GitHub
+# runner, because its `containers` entry builds and pushes the pipeline image
+# (docker/pipeline/Dockerfile) on every `wrangler deploy` and the operator's
+# Mac has no Docker. Then copy the Worker secrets from the GitHub secrets
+# (stdin only, never echoed) and prove the Worker is still OFF.
+#
+# Never touches the production Worker: apps/api/wrangler.jsonc
+# (paperpilot-themes) is deployed by Workers Builds on develop merges only;
+# every wrangler call here names `-c wrangler.pipeline.jsonc` and
+# `--name paperpilot-pipeline`.
+#
+# Never turns anything on: PIPELINE_ENABLED and EGRESS_PACER_ENABLED are not
+# written here (the routes answer a plain 404 without PIPELINE_ENABLED = "1").
+# Turning on is an operator step (docs/migration/p5-runbook.md, 段階 2).
+#
+# Dispatch only (no push / schedule): a deploy builds ~1.5 GB of image and is
+# an owner decision each time. Runbook: docs/migration/p5-runbook.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sync_secrets:
+        description: "Copy the Worker secrets from the GitHub secrets after the deploy"
+        type: boolean
+        default: true
+
+concurrency:
+  group: pipeline-deploy
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Only develop's code is deployed (a dispatch on another ref skips).
+    if: github.ref == 'refs/heads/develop'
+    environment:
+      name: cloudflare-pipeline-deploy
+    permissions:
+      contents: read
+    env:
+      # Not a secret (Cloudflare account ids are identifiers); wrangler needs
+      # it with an account-scoped API token.
+      CLOUDFLARE_ACCOUNT_ID: 855c20d8575913dd1e55d5c5231df797
+      PIPELINE_WORKER: paperpilot-pipeline
+      PIPELINE_URL: https://paperpilot-pipeline.puuptdbkh082.workers.dev
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check the source secrets before deploying (fail closed)
+        env:
+          SYNC_SECRETS: ${{ inputs.sync_secrets }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+          SRC_EGRESS_S2_API_KEY: ${{ secrets.PAPERPILOT_S2_API_KEY }}
+          SRC_EGRESS_OPENALEX_API_KEY: ${{ secrets.PAPERPILOT_OPENALEX_API_KEY }}
+          SRC_PACER_TOKEN: ${{ secrets.PAPERPILOT_PACER_TOKEN }}
+          SRC_PIPELINE_TOKEN: ${{ secrets.PAPERPILOT_PIPELINE_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::environment secret CLOUDFLARE_PIPELINE_DEPLOY_TOKEN is not set"
+            missing=1
+          fi
+          if [ "$SYNC_SECRETS" = "true" ]; then
+            for src in SRC_EGRESS_S2_API_KEY SRC_EGRESS_OPENALEX_API_KEY SRC_PACER_TOKEN SRC_PIPELINE_TOKEN; do
+              if [ -z "${!src:-}" ]; then
+                echo "::error::source secret for ${src#SRC_} is empty"
+                missing=1
+              fi
+            done
+          fi
+          test "$missing" = "0"
+          echo "source secrets present (names only checked)"
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Deploy paperpilot-pipeline (builds and pushes the image)
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          pnpm exec wrangler deploy -c wrangler.pipeline.jsonc
+
+      - name: Put the Worker secrets (stdin only)
+        if: inputs.sync_secrets
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+          SRC_EGRESS_S2_API_KEY: ${{ secrets.PAPERPILOT_S2_API_KEY }}
+          SRC_EGRESS_OPENALEX_API_KEY: ${{ secrets.PAPERPILOT_OPENALEX_API_KEY }}
+          SRC_PACER_TOKEN: ${{ secrets.PAPERPILOT_PACER_TOKEN }}
+          SRC_PIPELINE_TOKEN: ${{ secrets.PAPERPILOT_PIPELINE_TOKEN }}
+          # Not secret (design 56 §5.5): the production Worker's origin, kept
+          # as a Worker secret so a redeploy never changes it.
+          SRC_EGRESS_PACER_ORIGIN: https://paperpilot-themes.puuptdbkh082.workers.dev
+        run: |
+          set -euo pipefail
+          # PIPELINE_ENABLED / EGRESS_PACER_ENABLED are deliberately absent:
+          # this workflow never turns the pipeline on.
+          for name in EGRESS_S2_API_KEY EGRESS_OPENALEX_API_KEY PACER_TOKEN PIPELINE_TOKEN EGRESS_PACER_ORIGIN; do
+            src="SRC_$name"
+            printf '%s' "${!src}" \
+              | pnpm exec wrangler secret put "$name" -c wrangler.pipeline.jsonc --name "$PIPELINE_WORKER" > /dev/null
+            echo "put $name"
+          done
+
+      - name: List the Worker secret names and prove the pipeline is off
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+          SYNC_SECRETS: ${{ inputs.sync_secrets }}
+        run: |
+          set -euo pipefail
+          # `secret list` returns names only (Cloudflare never returns values).
+          pnpm exec wrangler secret list -c wrangler.pipeline.jsonc --name "$PIPELINE_WORKER" --format json \
+            | jq -r '.[].name' | sort > "$RUNNER_TEMP/secret-names.txt"
+          echo "Worker secret names:"
+          cat "$RUNNER_TEMP/secret-names.txt"
+          if [ "$SYNC_SECRETS" = "true" ]; then
+            for name in EGRESS_S2_API_KEY EGRESS_OPENALEX_API_KEY PACER_TOKEN PIPELINE_TOKEN EGRESS_PACER_ORIGIN; do
+              grep -qx "$name" "$RUNNER_TEMP/secret-names.txt" || {
+                echo "::error::Worker secret $name missing after the put"
+                exit 1
+              }
+            done
+          fi
+          if grep -qx PIPELINE_ENABLED "$RUNNER_TEMP/secret-names.txt"; then
+            # An operator turned it on earlier (runbook); this workflow does
+            # not turn it off. Without a token the route must then be a 401.
+            echo "::warning::PIPELINE_ENABLED is set on $PIPELINE_WORKER (operator-enabled); expecting 401"
+            expected=401
+          else
+            expected=404
+          fi
+          # A fresh workers.dev hostname can take a moment; Cloudflare's own
+          # "nothing here" page is also a 404, so the body must be the
+          # Worker's plain "Not Found".
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            code="$(curl -sS -o "$RUNNER_TEMP/status-body.txt" -w '%{http_code}' "$PIPELINE_URL/api/pipeline/status" || echo 000)"
+            body="$(head -c 200 "$RUNNER_TEMP/status-body.txt" 2> /dev/null || true)"
+            if [ "$code" = "$expected" ]; then
+              if [ "$expected" = "401" ] || [ "$body" = "Not Found" ]; then
+                echo "GET /api/pipeline/status -> $code (attempt $attempt)"
+                exit 0
+              fi
+            fi
+            echo "attempt $attempt: HTTP $code, waiting"
+            sleep 10
+          done
+          echo "::error::/api/pipeline/status did not answer $expected from the Worker"
+          exit 1

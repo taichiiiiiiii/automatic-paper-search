@@ -645,11 +645,12 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 |---|---|---|---|
 | `GH_DISPATCH_PAT`（fine-grained、対象 `automatic-paper-search` のみ、Actions: Read and write） | Worker `paperpilot-themes` の secret | 2027-01-07 失効。2026-12-24 に通知を予約済み（Hermes cron）。R1-6 の Worker の見張りをデプロイした後は、GitHub の応答ヘッダ `github-authentication-token-expiration` で毎日確かめ、14 日前と 3 日前に `watchdog` issue で知らせる | 新しい PAT を作り、`apps/api` で `pnpm exec wrangler secret put GH_DISPATCH_PAT`。`/api/health` の `pat_configured` が `true` を確認。古い PAT は GitHub で失効させる |
 | `CLOUDFLARE_API_TOKEN`（Account: Cloudflare Pages Edit、このアカウントのみ） | GitHub environment `cloudflare-pages-deploy` | 期限なし | Cloudflare で作り直し、`gh secret set CLOUDFLARE_API_TOKEN --env cloudflare-pages-deploy`。次の `pages` の deploy が緑を確認 |
+| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`（Account: Containers Edit・Workers Scripts Edit、このアカウントのみ。#819） | GitHub environment `cloudflare-pipeline-deploy` | 作るときに決める（未作成） | Cloudflare で作り直し、`gh secret set CLOUDFLARE_PIPELINE_DEPLOY_TOKEN --env cloudflare-pipeline-deploy`。次の `pipeline-deploy` の run が緑を確認 |
 | `CLOUDFLARE_ACCOUNT_ID` | 同上 | なし | 変わらない |
 | `PAPERPILOT_GROQ_API_KEY` | リポジトリの secret | 提供元の設定による。系譜は 2026-10-11 から LLM なしが既定（R2-24）なので、学会・深掘りの系譜でだけ使う | `gh secret set` |
 | `PAPERPILOT_OPENALEX_API_KEY`（無料キー、1 日 $1 分＝キーなしの 10 倍、00:00 UTC にリセット） | リポジトリの secret（2026-10-11 登録） | 期限なし（openalex.org の Settings → API key。「Rotate」で作り直すと旧キーは無効） | openalex.org で Copy → `pbpaste` で受けて `printf %s "$T" \| gh secret set PAPERPILOT_OPENALEX_API_KEY`。応答ヘッダの `x-ratelimit-limit-usd: 1` で効いていることを確かめる |
 | `PAPERPILOT_S2_API_KEY`（Semantic Scholar） | リポジトリの secret（2026-11-23 登録） | 期限の明示なし。約 60 日使われないと提供元が自動で削除する（[s2-folks の API_RELEASE_NOTES.md](https://github.com/allenai/s2-folks/blob/main/API_RELEASE_NOTES.md)、2024 年 10・11 月の Breaking change）。使う workflow（`collect-weekly`・`conference-lineage-regen`・`regen-themes`・`theme-on-demand`）がすべて 60 日止まると失効し得る | 再申請 → `gh secret set PAPERPILOT_S2_API_KEY`。次の run の系譜を作る step（`theme-on-demand`・`regen-themes`・`conference-lineage-regen`、`collect-weekly` の「Regenerate eligible conference lineages」）の `s2 citations summary: … key=yes` ログで効いていることを確かめる |
-| 段階 2 の Worker `paperpilot-pipeline` の secret（#816、**まだ登録していない**。Worker もまだ deploy していない）: `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY`・`PACER_TOKEN`（`paperpilot-themes` と同じ値）・`PIPELINE_TOKEN`・任意で `EGRESS_GROQ_API_KEY`・`EGRESS_GITHUB_TOKEN`。フラグ `PIPELINE_ENABLED`・`EGRESS_PACER_ENABLED` と `EGRESS_PACER_ORIGIN` も secret に置く | Worker `paperpilot-pipeline` | 元の鍵と同じ | `cd apps/api && pnpm exec wrangler secret put <名前> -c wrangler.pipeline.jsonc`。止めるときは `wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`（端点が 404 になる）。動いている Container は `POST /api/pipeline/stop` か 90 分の上限で止まる。**`EGRESS_PACER_ENABLED` は動いている Container の run が 0 本のときだけ入れる・外す**（`/api/pipeline/status` を両方の slot で `running: false` と確かめてから。env は start のときに決まる）。本番の Pacer の kill switch（`PACER_ENABLED` を消す）を入れると、`EGRESS_PACER_ENABLED=1` の Container の S2・arXiv の要求は 428 で送られない（fail closed）ので、その run は `stop` で止める。design 56 §4.1 の PR4・§5.5・§5.6 |
+| 段階 2 の Worker `paperpilot-pipeline` の secret（#816、**まだ登録していない**。Worker もまだ deploy していない。deploy と `EGRESS_*`・`PACER_TOKEN`・`PIPELINE_TOKEN`・`EGRESS_PACER_ORIGIN` の登録は `pipeline-deploy.yml`、#819。手順は「運用: 段階 2 の pipeline Worker」）: `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY`・`PACER_TOKEN`（`paperpilot-themes` と同じ値）・`PIPELINE_TOKEN`・任意で `EGRESS_GROQ_API_KEY`・`EGRESS_GITHUB_TOKEN`。フラグ `PIPELINE_ENABLED`・`EGRESS_PACER_ENABLED` と `EGRESS_PACER_ORIGIN` も secret に置く | Worker `paperpilot-pipeline` | 元の鍵と同じ | `cd apps/api && pnpm exec wrangler secret put <名前> -c wrangler.pipeline.jsonc`。止めるときは `wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`（端点が 404 になる）。動いている Container は `POST /api/pipeline/stop` か 90 分の上限で止まる。**`EGRESS_PACER_ENABLED` は動いている Container の run が 0 本のときだけ入れる・外す**（`/api/pipeline/status` を両方の slot で `running: false` と確かめてから。env は start のときに決まる）。本番の Pacer の kill switch（`PACER_ENABLED` を消す）を入れると、`EGRESS_PACER_ENABLED=1` の Container の S2・arXiv の要求は 428 で送られない（fail closed）ので、その run は `stop` で止める。design 56 §4.1 の PR4・§5.5・§5.6 |
 
 - 失効すると: PAT はテーマ依頼の受付が `401`（Worker は 502 を返す）。Cloudflare のトークンは `pages` の deploy が失敗する（公開中のサイトはそのまま）。
 - 見張り: Hermes の cron「PaperPilot 本番の見張り」（`~/.hermes/scripts/paperpilot_watchdog.sh`）が観察期間中は毎朝、`/api/health`・主要ページ・旧サイトの転送・`pages`/`tests`/`data-audit`/`theme-on-demand` の最新の結果を確かめ、問題があるときだけ知らせる。
@@ -692,6 +693,63 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 - 窓口は GitHub の非公開の報告（[Report a vulnerability](https://github.com/taichiiiiiiii/automatic-paper-search/security/advisories/new)、リポジトリ設定で有効化済み）。公開の Issue は誤りの報告用（design 51 D2＝A、2026-10-11）。
 - 手順（受付 → 3 営業日以内に一時非表示 → 判断 → 記録）と記録表は [`docs/policy/takedown.md`](../policy/takedown.md)。窓口の説明は [`SECURITY.md`](../../SECURITY.md)、データのライセンスは [`NOTICE.md`](../../NOTICE.md)。
 - 独自ドメインを用意したら、メールの窓口（Cloudflare Email Routing）を足し、`SECURITY.md`・サイトの「仕組み」#privacy・フッターのリンクを更新する。
+
+## 運用: 段階 2 の pipeline Worker（`paperpilot-pipeline`、#816・#819）
+
+本番の Worker `paperpilot-themes`（`apps/api/wrangler.jsonc`、develop への merge で Workers Builds が出す）とは別の Worker です。設定は `apps/api/wrangler.pipeline.jsonc` だけにあり、deploy は GitHub の `pipeline-deploy.yml`（手動実行だけ）で行います。この設定の `wrangler deploy`（`--dry-run` も）は image を Docker で build するので、手元の Mac では実行しない。下の手順の ☐ はオーナーの承認が要る操作です。
+
+### 前提（一度だけ）
+
+1. ☐ Workers Paid（Containers に必要）。`cd apps/api && pnpm exec wrangler containers list` が「requires the Workers Paid plan」と答えないこと。
+2. ☐ Cloudflare の API トークン（Account API Tokens または My Profile → API Tokens → Create Custom Token）。権限（Account の権限だけ。Zone・User の権限は要らない）:
+   - Account → **Containers → Edit**（image の push の資格情報 `…/containers/registries/…/credentials`、Container application の作成・更新 `…/containers/applications`、`…/containers/me`。wrangler 4.147 の deploy が使うのはこの scope だけで、`Cloudchamber` の権限は `wrangler cloudchamber …` の命令にしか使わない）
+   - Account → **Workers Scripts → Edit**（Worker の upload・workers.dev・Durable Object の migration・cross-script binding・`secret put`/`secret list`）。新しい権限の画面で選ぶときは Workers の **Admin**（製品の scope）。最初の deploy は Worker `paperpilot-pipeline` を新しく作るので、Editor（「既存の Worker だけ」）では足りない。2 回目以降は Editor でよい
+   - Account Resources: このアカウント（`855c20d8…`）だけ。期限は任意（付けたら下の「秘密と期限」の表に書く）
+   - `Account Settings Read` は要らない（workflow が `CLOUDFLARE_ACCOUNT_ID` を渡すので、wrangler はアカウントを探さない）。最初の deploy が 403 を返したら、エラーに出た URL の権限だけを足す
+3. ☐ GitHub の environment `cloudflare-pipeline-deploy`（Settings → Environments。Deployment branches は `develop` だけ）に、環境の secret `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` として 2. のトークンを入れる（`pbpaste | gh secret set CLOUDFLARE_PIPELINE_DEPLOY_TOKEN --env cloudflare-pipeline-deploy`。値は表示しない）。
+4. リポジトリの secret `PAPERPILOT_S2_API_KEY`・`PAPERPILOT_OPENALEX_API_KEY`・`PAPERPILOT_PACER_TOKEN`（`paperpilot-themes` の `PACER_TOKEN` と同じ値）・`PAPERPILOT_PIPELINE_TOKEN` があること（`gh secret list` で名前だけ確かめる）。
+
+### deploy（☐ 承認。毎回）
+
+1. 動いている run が 0 本であることを確かめる（初回は不要）: 両方の slot で `status` が `running: false`（下の「状態を見る」）。
+2. `gh workflow run pipeline-deploy.yml --ref develop`（`-f sync_secrets=false` で secret を写さず deploy だけ）。
+3. `gh run watch <id>` で緑を待つ。workflow がすること:
+   - secret の名前が空でないことを先に確かめる（無ければ何も deploy しない）
+   - `wrangler deploy -c wrangler.pipeline.jsonc`（runner の Docker で image を build して Cloudflare の registry に push。初回は数分）
+   - `sync_secrets` が true なら、`EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY`・`PACER_TOKEN`・`PIPELINE_TOKEN` を GitHub の secret から、`EGRESS_PACER_ORIGIN` を `https://paperpilot-themes.puuptdbkh082.workers.dev` として、標準入力だけで `wrangler secret put` する
+   - **`PIPELINE_ENABLED`・`EGRESS_PACER_ENABLED` は書かない**（オフのまま。前にオーナーが入れていれば、そのまま残る）
+   - secret の名前だけを一覧し、`GET /api/pipeline/status` が Worker 自身の 404（本文 `Not Found`）であることを確かめる（`PIPELINE_ENABLED` が既にあれば 401 を期待）
+4. 手元で確かめる（読むだけ）:
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' https://paperpilot-pipeline.puuptdbkh082.workers.dev/api/pipeline/status   # 404
+   curl -s https://paperpilot-themes.puuptdbkh082.workers.dev/api/health                                             # 本番は変わらない
+   cd apps/api && pnpm exec wrangler deployments list --name paperpilot-pipeline
+   pnpm exec wrangler containers list
+   ```
+5. deploy は transaction ではない（Cloudflare の文書）: image の push の後で失敗すると、新しい Worker の版だけが有効になりうる。フラグが off なので外からは 404 のまま。直して workflow を出し直す。
+
+### 有効にする（☐ 承認）
+
+1. `cd apps/api && printf 1 | pnpm exec wrangler secret put PIPELINE_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`（`secret put` は image を build しない）。
+2. 確かめる（`T` は `PAPERPILOT_PIPELINE_TOKEN` と同じ値の手元の控え。表示しない）:
+   ```bash
+   U=https://paperpilot-pipeline.puuptdbkh082.workers.dev
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST "$U/api/pipeline/status"                 # 401（token なし）
+   for s in shadow-0 shadow-1; do
+     curl -s -X POST "$U/api/pipeline/status" -H "Authorization: Bearer $T" \
+       -H 'content-type: application/json' -d "{\"slot\":\"$s\"}"; echo                     # {"ok":true,"running":false,...}
+   done
+   ```
+3. run を始める（影の生成。公開はしない）: `POST /api/pipeline/start`、本文 `{"slot":"shadow-0","runId":"<英数字・_・- 48 字まで>","lane":"background","args":[<theme CLI の引数>]}`。202 で `runId`。同じ slot に 2 本目は 409（`already_running`、start の途中なら `starting`）。90 分で alarm が止める。
+4. `EGRESS_PACER_ENABLED`（Container の S2・arXiv を本番の全体 Pacer に通す）は、両方の slot で `running: false` のときだけ入れる・外す（env は start のときに決まる）。本番の `PACER_ENABLED` が `1` であることが前提。`printf 1 | pnpm exec wrangler secret put EGRESS_PACER_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。
+
+### 状態を見る・止める（kill switch）
+
+1. run を止める: `POST /api/pipeline/stop`、本文 `{"slot":"shadow-0"}`（両方の slot）。200 `{"ok":true,"wasRunning":…}`。**409 `starting`** は start の途中なので、数秒おいてもう一度送る。止めた後 `status` が `running: false` で、`run.outcome` が `stopped`。
+2. 端点を閉じる: `cd apps/api && pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`（確認に `y`）。`status` が 404 に戻ることを確かめる。**閉じると `stop` も 404 になる**ので、1. を先にする。閉じた後に残った Container は 90 分の alarm が止める（alarm はフラグを見ない）。急ぎで止めたいときは、もう一度 `PIPELINE_ENABLED` を入れて 1. をしてから閉じる。
+3. 本番の Pacer の kill switch（`paperpilot-themes` の `PACER_ENABLED` を消す）を入れたときは、`EGRESS_PACER_ENABLED=1` の Container の S2・arXiv の要求は 428 で送られない（fail closed）。その run は 1. で止める。
+4. 鍵を外へ出さないための最後の手段: `wrangler secret delete EGRESS_S2_API_KEY …`（`EGRESS_OPENALEX_API_KEY` も）。次の start から鍵の置き字が付かない。Worker そのものの削除（`wrangler delete --name paperpilot-pipeline`）は Durable Object の記録も消すので使わない。
+5. 止めた後に `curl …paperpilot-themes…/api/health` が今までどおり答えることを確かめ、Issue に止めた時刻と理由を書く。
 
 ## 実施記録
 
