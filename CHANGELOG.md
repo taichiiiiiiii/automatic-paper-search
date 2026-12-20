@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR3b: 集計の再現性の測定と promote の検査（#789、design 57 §3.4.1・§3.4.2、Refs #782 #718）
+
+- 測定のスクリプト `apps/pipeline/src/release/version/aggregateReproCli.ts`（読むだけ・再開できる）: develop の集計を変えた commit ごとに、その commit の木から集計 3 つを作り直して元のバイトと比べる。その commit 自身のコードと今のコードの両方で測れる。
+- 結果（2026-12-20、P5 の後の 136 件）: 自身のコードで manifest と品質表は 130 件が一致（bot の data の commit 106 件はすべて一致、ずれは人の PR のマージ 6 件（人の commit 30 件のうち））、`_quality.json` は壁時計の時刻を伏せると 135 件（残り 1 件は会議の promote が `_quality.json` を作り直さないため）。今のコードでは 2026-10-20 以降の 75 件がすべて一致。PR2 の後の data の commit はまだ無いので、3 ファイルそろっての一致はその後に数える。
+- promote（#787 のレビュー）: 先端の `as_of` で `as_of` が凍結の時刻より上がったとき、候補の `generated_at` が凍結の時刻より後なら拒む（重なりで `timestamp_not_future` の落ちが隠れないように。重ならないときの扱いは今と同じ）。先端の `as_of` が読めないときは `::error::` の注記（失敗にはしない）。
+- 公開の基準・監査済み 4 テーマのバイトは変えていない。
+
 ### Fixed — 段階 3 PR2: 版の形式のライブラリ・promote の `as_of` の規則・`_quality.json` の `--now`（#785、design 57 §12、Refs #782 #718）
 
 - GitHub の promote の `as_of` を design 57 §3.4 の規則 max(凍結の時刻 `PROMOTE_AS_OF`, 先端の `lineage-quality-v1.json` の `as_of`) にした。**先端の `as_of` は CAS・fast-forward でない push の再試行のたびに、その試しで取った先端から読み直す**（今まではループの前に 1 回だけ決めていた）。重なった run で後から promote した run が古い `as_of` で品質表を作り直し、先に公開された別のテーマが `timestamp_not_future` で blocked のまま公開される穴（design 57 §2.4 の 1）を塞ぐバグ修正。凍結の時刻が今＋120 s より先なら promote しない。先端の `as_of` が未来なら警告だけ、読めなければ警告して今までの規則（凍結の時刻）に戻る。`generated_at` は `as_of` に入れない（`timestamp_not_future` は厳しいまま）。

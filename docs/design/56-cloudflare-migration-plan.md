@@ -660,7 +660,7 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 - GitHub の Git Data API による commit の所要時間（3〜10 s と見ている）と、tree に中身を直接入れたときの大きさの上限。
 - ~~public の個人リポジトリで push ruleset の「Restrict file paths」が使えるか~~ → **使えない**と確かめた（GitHub 公式、GitHub Team・Enterprise Cloud の private・internal だけ、§10）。D-56-15 は時期で分けた（段階 3〜5 は b、段階 5 の後は c）。
 - **design 57（取り込みの手順）は案を書いた**（[`57-cloudflare-stage3-ingest-gate-release.md`](57-cloudflare-stage3-ingest-gate-release.md)、1・2 回目の Opus のレビューは FAIL、直して 3 回目のレビュー待ち。下の各点は 57 の §13 の D-57-* で ★ を決めた）。段階 3 の実装は 57 のレビューを通してから（§2.4）。design 57 で決めること: テーマに帰せないゲートの落ちの間に新しい分野の公開を止めるか古い設定で続けるか（I6）、公開と取り込みが使う `data/config`（I7）、`as_of` を決める入力（I2）、Pages のロールバックを待たせない手段（ビルドの前の stale の判定か、まとめた dispatch と paths の絞りか、I9）、sitemap・JS なしのページが commit 済みでまだ切り替えていないテーマを載せるのを許すか（§2.4 の注）、再試行の回数と定期の確認の間隔。
-- 取り込みの実装の重さと、集計のファイルを作り直したバイトが GitHub の書き手の作ったバイトと一致する割合（一致しないと Publisher の develop への commit が増える）。
+- 取り込みの実装の重さ。~~集計のファイルを作り直したバイトが GitHub の書き手の作ったバイトと一致する割合~~ → design 57 §3.4.1 で測った（2026-12-20、PR3b #789）: P5 の切り替えの後の集計を変えた develop の commit 136 件で、manifest と品質表は 130 件が一致（bot の data の commit 106 件はすべて一致、ずれは人の PR のマージ 6 件（人の commit 30 件のうち））、`_quality.json` は壁時計の時刻を伏せると 135 件（PR2 で時刻を `as_of` に固定した）。PR2 の後の commit での 3 ファイルの一致は、その commit が出てから数える。
 - D-56-15 c の写しの遅れ（dispatch から develop の commit まで、数分と見ている。段階 6 で測る）。
 - D-56-15 d を考え直す場合: branch ruleset の bypass に `github.token` の書き手（GitHub Actions）を入れられるか。
 - data だけの commit で走るワークフローは確かめた: `tests`（develop への push は毎回、paths の絞り無し）、`pages.yml`（`data/published/**`）→ `pages-release.yml`、`data-audit`（テーマの `lineage.json`・manifest）。確かめていないのは、`tests.yml` に paths-ignore を足して data だけの commit を外してよいか（必須のチェック `tests / test` が PR で欠けないか）。
