@@ -125,7 +125,15 @@ export function isSecretParamName(name: string): boolean {
  * replay), the image revision (recorded as `git_sha`) and the system-test
  * fetch harness. */
 const FLAG_SECRET_NAME_RE = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|EMAIL|MAILTO|CREDENTIAL)/i;
-const FLAG_EXCLUDED_PREFIXES = ["PAPERPILOT_OFFLINE_", "PAPERPILOT_PACER_", "PAPERPILOT_FIXTURE_"];
+// #816: PAPERPILOT_EGRESS_* is the Container's egress wiring (the Pacer
+// reservation header), set only there — a runner capture replayed in the
+// Container must not count it as a behaviour difference.
+const FLAG_EXCLUDED_PREFIXES = [
+  "PAPERPILOT_OFFLINE_",
+  "PAPERPILOT_PACER_",
+  "PAPERPILOT_FIXTURE_",
+  "PAPERPILOT_EGRESS_",
+];
 const FLAG_EXCLUDED = new Set(["PAPERPILOT_IMAGE_REVISION"]);
 /** Behaviour switches the lineage code reads without the prefix. */
 const EXTRA_BEHAVIOUR_ENVS = ["R2_9_CACHE"] as const;
