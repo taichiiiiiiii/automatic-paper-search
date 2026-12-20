@@ -32,6 +32,8 @@ import { writeThemeQuality } from "../../src/lineage/theme/computeThemeQuality.j
 import { writeManifest } from "../../src/lineage/theme/generateThemesManifest.js";
 import { createGitAdapter, git } from "../../src/release/git/gitAdapter.js";
 import {
+  assertCandidateNotMaskedByOverlap,
+  candidateGeneratedAts,
   type PromoteOptions,
   PromotionError,
   promote,
@@ -337,6 +339,108 @@ describe("design 57 §3.4 clock skew (publish only)", () => {
     const r = await promoteRun(world, a, { log: (l) => lines.push(l) });
     expect(r.asOf).toBe("2026-12-21T10:00:00Z");
     expect(r.asOfInputs.tip_as_of).toBeNull();
-    expect(lines.some((l) => /ignoring the tip's unreadable/.test(l))).toBe(true);
+    // #787 review: an ::error:: annotation, not a failure.
+    expect(
+      lines.some((l) => l.startsWith("::error::") && /ignoring the tip's unreadable/.test(l)),
+    ).toBe(true);
+  });
+});
+
+describe("#787 review: G7 stays strict when the tip's as_of lifts as_of (overlap)", () => {
+  it("refuses a candidate generated after its own freeze but not after the tip's as_of", async () => {
+    const b = makeRun(world, "theme-b", "2026-12-21T10:02:00.000Z", "2026-12-21T10:03:00Z");
+    await promoteRun(world, b);
+    const afterB = g(world.base, ["--git-dir", world.remote, "rev-parse", "develop"]);
+    // A froze at 10:00 but its lineage says 10:01:30 (a clock or freeze bug).
+    const a = makeRun(world, "theme-a", "2026-12-21T10:01:30.000Z", "2026-12-21T10:00:00Z");
+    await expect(promoteRun(world, a)).rejects.toThrow(/design 57 G7/);
+    expect(g(world.base, ["--git-dir", world.remote, "rev-parse", "develop"])).toBe(afterB);
+  });
+
+  it("the same candidate without the overlap is published blocked, as before (unchanged)", async () => {
+    const a = makeRun(world, "theme-a", "2026-12-21T10:01:30.000Z", "2026-12-21T10:00:00Z");
+    const r = await promoteRun(world, a);
+    expect(r.asOf).toBe("2026-12-21T10:00:00Z");
+    expect(row(remoteFile(world, QUALITY), "theme-a").publication_tier).toBe("blocked");
+  });
+
+  it("a sub-second generated_at in the freeze second still passes (second precision)", async () => {
+    const b = makeRun(world, "theme-b", "2026-12-21T10:02:00.000Z", "2026-12-21T10:03:00Z");
+    await promoteRun(world, b);
+    const a = makeRun(world, "theme-a", "2026-12-21T10:00:00.900Z", "2026-12-21T10:00:00Z");
+    const r = await promoteRun(world, a);
+    expect(r.asOf).toBe("2026-12-21T10:03:00Z");
+    expect(timestampStatus(row(remoteFile(world, QUALITY), "theme-a"))).toBe("passed");
+  });
+
+  it("generated_at after the tip's as_of is left to the quality table (blocked, as before)", async () => {
+    const b = makeRun(world, "theme-b", "2026-12-21T10:02:00.000Z", "2026-12-21T10:03:00Z");
+    await promoteRun(world, b);
+    const a = makeRun(world, "theme-a", "2026-12-21T10:04:00.000Z", "2026-12-21T10:00:00Z");
+    await promoteRun(world, a);
+    const r = row(remoteFile(world, QUALITY), "theme-a");
+    expect(timestampStatus(r)).toBe("failed");
+    expect(r.publication_tier).toBe("blocked");
+  });
+
+  it("is re-checked on every attempt: a retry that meets a newer tip refuses", async () => {
+    // A (frozen 10:00, generated 10:01:30) first sees the 09:00 tip (no overlap);
+    // B promotes during A's first attempt, so A's retry sees as_of 10:03.
+    const a = makeRun(world, "theme-a", "2026-12-21T10:01:30.000Z", "2026-12-21T10:00:00Z");
+    const b = makeRun(world, "theme-b", "2026-12-21T10:02:00.000Z", "2026-12-21T10:03:00Z");
+    let attempts = 0;
+    await expect(
+      promoteRun(world, a, {
+        validatePromotedTree: async () => {
+          attempts += 1;
+          if (attempts === 1) await promoteRun(world, b);
+        },
+      }),
+    ).rejects.toThrow(/design 57 G7/);
+    expect(attempts).toBe(1);
+  });
+
+  it("reads theme and conference lineage files only, meta.generated_at first", () => {
+    const dir = join(world.base, "cand");
+    mkdirSync(join(dir, THEMES, "t1"), { recursive: true });
+    mkdirSync(join(dir, PUB, "iclr-2026"), { recursive: true });
+    mkdirSync(join(dir, THEMES, "t2", "sub"), { recursive: true });
+    writeFileSync(
+      join(dir, THEMES, "t1", "lineage.json"),
+      lineageFor("t1", "2026-12-21T10:00:00Z"),
+    );
+    writeFileSync(
+      join(dir, PUB, "iclr-2026", "lineage.json"),
+      JSON.stringify({ generated_at: "2026-12-21T09:00:00+00:00" }),
+    );
+    writeFileSync(
+      join(dir, THEMES, "t2", "sub", "lineage.json"),
+      lineageFor("t2", "2030-01-01T00:00:00Z"),
+    );
+    writeFileSync(
+      join(dir, THEMES, "t1", "new-papers.json"),
+      '{"generated_at":"2030-01-01T00:00:00Z"}',
+    );
+    writeFileSync(join(dir, THEMES, "_quality.json"), '{"generated_at":"2030-01-01T00:00:00Z"}');
+    expect(candidateGeneratedAts(dir)).toEqual([
+      { path: `${PUB}/iclr-2026/lineage.json`, generatedAt: "2026-12-21T09:00:00+00:00" },
+      { path: `${THEMES}/t1/lineage.json`, generatedAt: "2026-12-21T10:00:00Z" },
+    ]);
+    // A conference row is covered the same way.
+    expect(() =>
+      assertCandidateNotMaskedByOverlap(
+        [{ path: `${PUB}/iclr-2026/lineage.json`, generatedAt: "2026-12-21T10:00:01Z" }],
+        "2026-12-21T10:00:00Z",
+        "2026-12-21T10:05:00Z",
+      ),
+    ).toThrow(PromotionError);
+    // Unparseable values are left to the quality table.
+    expect(() =>
+      assertCandidateNotMaskedByOverlap(
+        [{ path: "x", generatedAt: "yesterday" }],
+        "2026-12-21T10:00:00Z",
+        "2026-12-21T10:05:00Z",
+      ),
+    ).not.toThrow();
   });
 });
