@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR7: Pages Function（本番では off）と PUB-CF-6 のヘッダーの比較（#800、design 57 §3.3・§3.5・§5.6、Refs #782 #718）
+
+- `apps/api/src/pages-function/`: テーマのデータ（P）を R2 の版から配る Function。版の目録の `files` だけを見て答え（無いパスは 404、静的なコピーには落ちない）、指し先は 10 s キャッシュ、無いパスでの取り直しは 2 s に 1 回まで・取り直しても無いパスは 5 s だけ 404 を覚える、P の外は静的なファイルへ。ヘッダーは今の静的な応答と同じ値を付け直す（PUB-CF-6）。ETag は sha256 で 304 は R2 を読まない。読めないときは 503 `no-store`。
+- `_routes.json` は `@paperpilot/core/served-paths` の `servedRouteIncludes()`（`/themes/*` と `/lineage-quality-v1.json`）から作る。
+- **本番には入れない（PR8 まで）**: Function のコードは `functions/` ではなく `src/` の下で、本番の deploy の作業ディレクトリ（`apps/api`）に `functions/` は無い。テストで固定（`prod-off.test.ts`）。入っても `PP_THEME_FUNCTION=shadow` でなければ素通り。
+- 本番（`paperpilot.pages.dev`）の静的な応答のヘッダーを curl で記録（7 パスと 304）し、Function の応答と比べるテスト（`pub-cf-6.test.ts`）。`_headers` の `/*` の規則とも一致させる。
+- `copy-data.ts`・`webArtifact.ts` の feed の slug を 80 文字から P の 64 文字に揃えた（今の最長は 42 文字、コピーされるファイルは 511 件のまま）。
+- 本番の配信・Pages の配備・公開の基準は変わらない。
+
 ### Added — 段階 3 PR5: Container のゲートの CLI と、今の promote との一致の証明（#796、design 57 §5.5・§6・§7・D-57-16、Refs #782 #718）
 
 - `apps/pipeline/src/release/gate/gateCli.ts`（`gate.ts`）: develop の先端 T と候補のディレクトリを受け取り、今の promote と同じやり方で木を作り（T に候補を上書き、集計 3 つを §3.4 の `as_of` で作り直す）、G1〜G10 を順に流して、判定の JSON（落ちは `{slug|null, gate, detail}`）と配るパス P の各 sha256 を出す。data-only 表の行は §6.1 の対応で流し、web build と bundle の検査は `pages.yml` の配備の前に回す。まだどこからも呼ばない（本番の動きは変わらない）。
