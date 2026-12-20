@@ -7,7 +7,8 @@
 
 import { pyJsonDumps } from "@paperpilot/core";
 import { describe, expect, it } from "vitest";
-import { deriveRelation } from "../../../src/lineage/classify/classify.js";
+import { deriveRelation, deriveRelationHeuristic } from "../../../src/lineage/classify/classify.js";
+import { canonicalJsonSha256 } from "../../../src/lineage/contract/v1.js";
 import {
   classificationProvenance,
   heuristicEvidenceInput,
@@ -107,6 +108,106 @@ describe("makeEdge / classificationProvenance", () => {
         { srcId: "a", dstId: "b", parent, child, intentRecord: parent, provider: null },
       ),
     ).toThrow(/unsupported heuristic provenance method/);
+  });
+});
+
+// #778: Semantic Scholar returns the same intents in a different order on
+// every request. A rebuild must therefore hash and write the intents as a
+// set, or the evidence sha256 and `citation.intents` move with nothing
+// else having changed.
+describe("#778: the order of S2 intents does not change an edge", () => {
+  // The three orders one flash-attention rebuild actually returned.
+  const ORDERS = [
+    ["methodology", "background", "result"],
+    ["result", "background", "methodology"],
+    ["result", "methodology", "background"],
+  ];
+  const SORTED = ["background", "methodology", "result"];
+  const child = paper("child", "2401.00001", { year: 2024 });
+  const parentWith = (intents: unknown) => ({
+    ...paper("parent", "2301.00001", { year: 2023 }),
+    _is_influential: null,
+    _intents: intents,
+    _contexts: ["The child builds on the parent method"],
+  });
+  const inputFor = (intents: unknown) =>
+    heuristicEvidenceInput({
+      srcId: "parent",
+      dstId: "child",
+      parent: parentWith(intents),
+      child,
+      intentRecord: parentWith(intents),
+    });
+  const intentList = (input: Record<string, unknown>) =>
+    (input.intent_record as Record<string, unknown>).intents;
+  // An intent record without the `_intents` key at all (a paper OpenAlex
+  // expanded, not S2) — the key's absence must hash as null, not as an empty list.
+  const inputForBare = () =>
+    heuristicEvidenceInput({
+      srcId: "parent",
+      dstId: "child",
+      parent: parentWith(null),
+      child,
+      intentRecord: { ...paper("parent", "2301.00001", { year: 2023 }), _is_influential: null },
+    });
+
+  it("heuristicEvidenceInput writes each intent once in ascending order, so the evidence hash is the same for every S2 order", () => {
+    const inputs = ORDERS.map(inputFor);
+    for (const input of inputs) expect(intentList(input)).toEqual(SORTED);
+    expect(new Set(inputs.map(canonicalJsonSha256)).size).toBe(1);
+    // The hash still reads the list: another set of intents is another input.
+    expect(canonicalJsonSha256(inputFor(["methodology"]))).not.toBe(
+      canonicalJsonSha256(inputFor(["result"])),
+    );
+  });
+
+  it("a repeated intent is written once", () => {
+    expect(intentList(inputFor(["result", "result", "methodology"]))).toEqual([
+      "methodology",
+      "result",
+    ]);
+  });
+
+  it("keeps null, an absent list and an empty list apart (null is not turned into [])", () => {
+    expect(intentList(inputFor(null))).toBeNull();
+    expect(intentList(inputFor(undefined))).toBeNull();
+    expect(intentList(inputForBare())).toBeNull();
+    expect(intentList(inputFor([]))).toEqual([]);
+  });
+
+  it("classificationProvenance writes the same evidence sha256 for every S2 order", () => {
+    const shas = ORDERS.map((intents) => {
+      const parent = parentWith(intents);
+      const derived = deriveRelationHeuristic(
+        parent as unknown as Record<string, unknown>,
+        parent,
+        child,
+      );
+      expect(derived).not.toBeNull();
+      const provenance = classificationProvenance(derived!, {
+        srcId: "parent",
+        dstId: "child",
+        parent,
+        child,
+        intentRecord: parent,
+        provider: null,
+      });
+      return (provenance.evidence as Record<string, unknown>).sha256;
+    });
+    expect(new Set(shas).size).toBe(1);
+  });
+
+  it("the heuristic label, confidence and rationale do not depend on the order", () => {
+    const edges = ORDERS.map((intents) => {
+      const parent = parentWith(intents);
+      return deriveRelationHeuristic(parent as unknown as Record<string, unknown>, parent, child);
+    });
+    for (const edge of edges) expect(edge).toEqual(edges[0]);
+    expect(edges[0]).toMatchObject({
+      relation: "extends",
+      confidence: 0.7,
+      provenance: "intent_map",
+    });
   });
 });
 

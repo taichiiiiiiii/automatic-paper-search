@@ -125,6 +125,55 @@ describe("runBfsAndDescendants", () => {
     expect(result.edges.some((e) => e.src === "seed2" && e.dst === "child1")).toBe(true);
   });
 
+  it("#778 (2): one log line per ancestor expansion — what it added and what each other candidate fell to", async () => {
+    const seed = s2Paper("seed778", { year: 2023 });
+    const cited = (pid: string, cites: number, abstract = "a".repeat(80)) => ({
+      citedPaper: {
+        paperId: pid,
+        title: `A study named ${pid}`,
+        year: 2018,
+        citationCount: cites,
+        abstract,
+        externalIds: {},
+      },
+      isInfluential: true,
+      intents: ["methodology"],
+    });
+    const lines: string[] = [];
+    const deps = depsFor(async (url) => {
+      // width 1 keeps the most cited parent (p1); p2 falls to the width
+      // cut, and the record without an abstract to the gate-text filter.
+      if (url.includes("/references"))
+        return jsonResp(200, {
+          data: [cited("p2", 100), cited("p1", 500), cited("noabs", 900, "")],
+        });
+      if (url.includes("/citations")) return jsonResp(200, { data: [] });
+      throw new Error(`unexpected ${url}`);
+    });
+    deps.logger = { warn: () => {}, info: (msg: string) => lines.push(msg) };
+
+    await runBfsAndDescendants(
+      [seed],
+      {
+        depth: 1,
+        width: 1,
+        maxSeedCite: 10 ** 9,
+        provider: null,
+        llmStrict: "off",
+        currentYear: 2026,
+      },
+      deps,
+    );
+
+    const expansions = lines.filter((line) => line.startsWith("ancestors expansion:"));
+    expect(expansions).toHaveLength(1);
+    expect(expansions[0]).toContain("seed778");
+    expect(expansions[0]).toContain("fetched=3");
+    expect(expansions[0]).toContain("added=[p1]");
+    expect(expansions[0]).toContain("noabs:no-gate-text");
+    expect(expansions[0]).toContain("p2:width");
+  });
+
   it("forwards the completeness ledger for both the ancestor BFS and the descendants pass", async () => {
     const seed = s2Paper("p1", { year: 2020, cites: 1 });
     for (const kindUnderTest of ["references", "citations"] as const) {
