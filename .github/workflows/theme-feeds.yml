@@ -118,6 +118,12 @@ jobs:
           GIT_COMMITTER_NAME: "PaperPilot Bot"
           GIT_COMMITTER_EMAIL: "bot@paperpilot.dev"
           PUSH_TOKEN: ${{ github.token }}
+          # design 57 D-57-14 (#788): commit-push rebuilds themes-manifest.json
+          # from the rebased tree after EVERY rebase (its own commit on top),
+          # instead of pushing the manifest built from this job's first
+          # checkout. A theme published meanwhile no longer makes the rebase
+          # conflict on the manifest, and its flags come from the tip.
+          COMMIT_PUSH_REFRESH_THEMES_MANIFEST: data/published/themes
         run: |
           set -euo pipefail
           shopt -s nullglob

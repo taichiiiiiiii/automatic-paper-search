@@ -29,6 +29,13 @@ on:
 
 permissions: {}
 
+# design 57 §9.2 (ii), D-57-5 (#788): bunch push releases. One run at a time
+# and (the default queue) one pending: a newer push replaces the pending one,
+# which is safe because the newest push's tip contains every older commit.
+concurrency:
+  group: pages-push-develop
+  cancel-in-progress: false
+
 jobs:
   release:
     permissions:

@@ -16,7 +16,7 @@
  *    validation fails after the publish.
  */
 import { describe, expect, it } from "vitest";
-import { readWorkflow, readWorkflowRawText, type YamlDoc } from "./helpers.js";
+import { readWorkflow, readWorkflowRawText, withoutAdmitGuard, type YamlDoc } from "./helpers.js";
 
 const release = readWorkflow("pages-release.yml");
 const caller = readWorkflow("theme-on-demand.yml");
@@ -55,7 +55,7 @@ describe("fast-publish job (#603)", () => {
     const dl = steps.find((s) => s.id === "fast_download");
     expect(dl?.name).toBe("Download the promoter's web build");
     expect(dl?.["continue-on-error"]).toBe(true);
-    expect(dl?.if).toBeUndefined();
+    expect(withoutAdmitGuard(dl?.if)).toBeUndefined();
     expect(names.indexOf("Download the promoter's web build")).toBeLessThan(
       names.indexOf("Decide whether the data-only path applies"),
     );
@@ -79,7 +79,7 @@ describe("fast-publish job (#603)", () => {
       const i = names.indexOf(n);
       expect(i, n).toBeGreaterThan(last);
       expect(i, n).toBeLessThan(deploy);
-      expect(steps[i].if, n).toBe(ELIGIBLE);
+      expect(withoutAdmitGuard(steps[i].if), n).toBe(ELIGIBLE);
       last = i;
     }
     const readers = String(steps[names.indexOf(before[0] as string)].run);
@@ -100,7 +100,7 @@ describe("fast-publish job (#603)", () => {
       "Upload the exact deployed bundle",
       "Mark deployed and smoked",
     ]) {
-      expect(steps[names.indexOf(n)].if, n).toBe(DEPLOYABLE);
+      expect(withoutAdmitGuard(steps[names.indexOf(n)].if), n).toBe(DEPLOYABLE);
     }
     expect(names.at(-1)).toBe("Mark deployed and smoked");
   });
@@ -125,7 +125,7 @@ describe("full path, post-publish validation and record (#603)", () => {
   it("the full path runs unless fast-publish was eligible, never after a failed fast-publish", () => {
     expect(release.jobs.validate.needs).toBe("fast-publish");
     expect(release.jobs.validate.if).toBe(
-      "${{ !cancelled() && needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true' }}",
+      "${{ !cancelled() && needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true' && needs.fast-publish.outputs.stale != 'true' }}",
     );
   });
 
@@ -152,7 +152,7 @@ describe("full path, post-publish validation and record (#603)", () => {
       "No skipped tests",
     ]) {
       const step = (release.jobs.validate.steps as YamlDoc[]).find((s) => s.name === n);
-      expect(step?.if, n).toBe("steps.attest.outputs.attested != 'true'");
+      expect(withoutAdmitGuard(step?.if), n).toBe("steps.attest.outputs.attested != 'true'");
     }
     const build = (release.jobs.build.steps as YamlDoc[]).find((s) => s.name === "Build apps/web");
     expect(build?.if).toBe("steps.reuse_download.outcome != 'success'");
@@ -167,7 +167,9 @@ describe("full path, post-publish validation and record (#603)", () => {
   it("build and publish still run when fast-publish was skipped (transitive skip)", () => {
     // A skipped ancestor makes the implicit success() false; both jobs must
     // test their direct dependency explicitly.
-    expect(release.jobs.build.if).toBe("${{ !cancelled() && needs.validate.result == 'success' }}");
+    expect(release.jobs.build.if).toBe(
+      "${{ !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.stale != 'true' }}",
+    );
     expect(release.jobs.publish.if).toBe(
       "${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/develop' }}",
     );

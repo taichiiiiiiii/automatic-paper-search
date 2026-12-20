@@ -301,6 +301,14 @@ jobs:
   release:
     needs: promote
     if: needs.promote.outputs.changed == 'true'
+    # design 57 §9.2 (iii), D-57-5 (#788): one pages-release at a time per
+    # caller, FIFO and never cancelled (every promote commit keeps its
+    # release; a superseded one exits at admit in about a minute). Only this
+    # job queues: generation and promote keep running side by side.
+    concurrency:
+      group: pages-release-caller-collect-weekly
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       deployments: write

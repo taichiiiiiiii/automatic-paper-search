@@ -167,3 +167,21 @@ export function tsxPathsIn(runText: string): string[] {
   }
   return found;
 }
+
+/**
+ * design 57 D-57-5 (#788): every step after `admit` in pages-release's
+ * fast-publish and validate jobs is guarded as
+ * `steps.admit.outputs.stale != 'true' && (<previous condition>)` (or the
+ * bare guard when it had none). Returns the previous condition (undefined
+ * for the bare guard), so older contract tests keep pinning it exactly;
+ * d57-stage3-pr3a.test.ts pins the guard itself.
+ */
+export const ADMIT_STALE_GUARD = "steps.admit.outputs.stale != 'true'";
+export function withoutAdmitGuard(cond: unknown): string | undefined {
+  if (cond === undefined) return undefined;
+  const s = String(cond);
+  if (s === ADMIT_STALE_GUARD) return undefined;
+  const prefix = `${ADMIT_STALE_GUARD} && (`;
+  if (s.startsWith(prefix) && s.endsWith(")")) return s.slice(prefix.length, -1);
+  return s;
+}

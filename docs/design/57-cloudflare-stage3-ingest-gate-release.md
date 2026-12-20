@@ -415,6 +415,26 @@ design 56 §2.5 の「指し先を前の版に戻し、revert を commit する�
 - push の `paths-ignore` に P だけを入れる（P だけを変える push では `tests` を走らせない）。今の GitHub の書き手の data の commit は `github.token` なので `tests` を起こしておらず、同じ扱いになる。データの検査は Container のゲートと `data-audit`（App の push で起動、会議の `lineage.json` も対象）が受け持つ。必須のチェック（`tests / test`）は PR だけに効くので、push の `paths-ignore` は影響しない（§15 で確かめる）。
 - Container の image の build・配備は §5.5 の develop への push の workflow（ずれの集合の paths）の結果だけで判断し、develop の `tests` の結果に頼らない（取り消されうるため）。
 
+
+### 9.5 PR3a（#788）で入れたもの（GitHub 側の手直し）
+
+PR3 は大きいので 2 つに分けた: **PR3a（#788）= workflow の手直し**、**PR3b（#789）= 集計の再現性の測定と promote の検査**。ロールバックの待ちの取り消しと #782 の S5 は、下の理由で **PR3c（#791）** に分けた。
+
+| 項目 | 入れたもの | 確かめ方（workflow の契約テスト `d57-stage3-pr3a.test.ts` ほか） |
+|---|---|---|
+| (i) `admit`（D-57-5） | `pages-release.yml` の `fast-publish` と `validate` の**最初の step**（新しいジョブは作らない、#602）。GitHub の compare API（`source_sha...develop`）で、develop が鮮度の確認のパスを変えていれば `stale=true`。その後の step はすべて `steps.admit.outputs.stale != 'true' && (今の条件)` で飛ぶ。`fast-publish` が stale なら `validate` も、`validate` が stale なら `build`（とその後の `publish`・`full-validation`・`record`）も飛ぶ。**疑わしいときは今どおり進む**（API の失敗、develop が ahead でない、変わったファイルが 300 以上、入力の形が違う）。配備の直前の今の鮮度の確認は残した | ジョブの一覧が変わらない、両ジョブの step 0 が `admit`、ほかの step がすべて守られている、パスの集合が配備の直前の 2 つの確認と同じ。`admit` の bash を偽の `gh`（本物の `jq` で答えを返す）で流す: データのファイル・admit の各パス・rename の元の名前 → stale、`apps/webx/` のような接頭辞だけの一致・admit の外 → stale でない、identical・behind・diverged・API の失敗・300 ファイル・不正な SHA → stale でない |
+| (ii) `pages.yml` の concurrency | `pages-push-develop`・取り消さない・既定の待ち（1 本。新しい push が待ちを置き換える。新しい push の先端は古い commit を含む） | group と設定。どの workflow も `paperpilot-pages-production` を自分の group にしない（入れ子で自分を待たない） |
+| (iii) 呼び出し側の concurrency | `theme-on-demand`・`collect-weekly`・`conference-on-demand` の `release` ジョブだけに `pages-release-caller-<workflow>`・取り消さない・`queue: max`。workflow と generate・promote には付けない（theme-on-demand の生成・promote は今どおり並んで走る） | 3 つの workflow で `release` だけが group を持つ |
+| `data-audit` | `data-audit-${{ github.ref }}`、PR だけ取り消す（push は取り消さない。待ちは既定の 1 本で、最新の木を監査する） | group と設定 |
+| `tests.yml`（D-57-6） | push は commit ごとの group（`tests-push-<sha>`）で取り消さない。PR と手動は今どおり ref ごとに取り消す。push の `paths-ignore` に P の 5 つの glob | 追跡中の `data/published` の**全ファイル**で「glob に当たる ⇔ `isServedRepoPath`」。PR の起動には path の条件が無い（必須のチェック `tests / test` は変わらない）。`served-path-set.test.ts` は tests.yml を「GitHub が import できないので写しを置き、テストで固定したもの」として認める |
+| `cf/**` | push で起動する workflow はすべて branches を持ち、`cf/shadow` に当たらない（`branches-ignore`・枝の条件の無い push は落ちる） | 全 workflow を走査 |
+| D-57-13 regen | 候補を包むパスと promote の許可パスを、**この run で変わったテーマのディレクトリだけ**（`git diff HEAD` と追跡外のファイルから、`data/published/themes/<slug>` の形に限る。作り直したテーマと、付属ファイルを作ったテーマ）＋今と同じ `lineage-cache` のファイルにした。集計 3 つは promote が先端から作り直す（theme-on-demand と同じ）。ディレクトリ名が形に合わなければ止まる | 一時の git の repo で package の step を偽の `pnpm` で流す: 変わった・新しいテーマだけが包まれ、集計のファイルと変わっていないテーマは入らない。何も変わらなければ state だけ。名前が違えば失敗 |
+| D-57-14 theme-feeds | `commit-push` に `COMMIT_PUSH_REFRESH_THEMES_MANIFEST`（`commitAndPush` の `refreshAfterRebase`）: manifest は最初の commit に入れず、**rebase が通るたびに**先端の木から作り直して別の commit で上に積む。push が断られたら、その commit を外してから次の rebase をする（manifest で rebase がぶつからない） | 実の git（bare の remote）で: 直さない形では並んだ公開で 3 回とも rebase がぶつかって失敗する（今の不具合の再現）、直した形では push が通り manifest は先端のテーマを含む、push の後に別の公開が入ると 2 回目で作り直す、manifest だけの差分・差分なし、危ないパスを拒む。本物の manifest の生成器で書けること |
+| #787 の提案（候補の `_quality.json`） | 確かめた結果、候補で `computeThemeQualityCli` を流すのは `regen-themes.yml` だけで、PR2 で凍結 → `--now` の順になっている。theme-on-demand・collect-weekly・conference の候補は `_quality.json` を持たない（promote が `--now <as_of>` で作る）ので直す所は無い | 全 workflow で、候補の `computeThemeQualityCli` は前の凍結の step の `as_of` を `--now` で受ける（1 か所）、ほかの promote の workflow は `_quality.json` を包まない |
+
+- **ロールバックの待ちの取り消しを分けた理由（PR3c、#791）**: (1) `pages-rollback.yml` は workflow 全体に `paperpilot-pages-production` の concurrency を持つので、「最初の step で待ちを取り消す」は、前に並んだ release が全部終わるまで動かない（§9.3 の前提が今の形では成り立たない）。concurrency の無い前のジョブを足す形の変更が要る。(2) 取り消した run は `cancelled` になり、Worker の watchdog（`WATCHDOG_WORKFLOWS` に `pages.yml`・`regen-themes.yml`・`theme-feeds.yml`）が問題として知らせるので、S5 は Worker の変更になる。(3) §15 の「API で待ちを見分けられるか」は試験の workflow で確かめてから。§9.3 の見積もりのうち「取り消しが効かない場合（約 16 分）」が、PR3c までの見込み。
+- 公開の基準・監査済み 4 テーマのバイトは変えていない（workflow の起動と並び、regen と theme-feeds の push の形だけ）。
+
 ---
 
 ## 10. 失敗の型と扱い
@@ -523,7 +543,7 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 
 - Git Data API の tree の `content` に入れられる大きさの上限（大きいテーマの `lineage.json` は blob を先に作る）。
 - R2 の `put` の `sha256` の検査の動き（§3.2）。
-- `pages.yml`（呼び出し側）の concurrency と、呼ばれる `pages-release.yml` の concurrency を重ねたときの GitHub の動き（呼び出し側の待ちの取り消しが、呼ばれる側の列に入る前に効くか）。PR3 で小さな試験の workflow で確かめる。
+- `pages.yml`（呼び出し側）の concurrency と、呼ばれる `pages-release.yml` の concurrency を重ねたときの GitHub の動き（呼び出し側の待ちの取り消しが、呼ばれる側の列に入る前に効くか）。PR3a（#788）では試験の workflow を作らず、group 名が重ならないことだけをテストで固定した（呼び出し側と呼ばれる側が同じ group 名を使うと互いを待って詰まるので、それを避ける）。段階 4 の始めの実測（§9.3）で列の長さとともに確かめる。
 - push の `paths-ignore` を足しても、PR の必須のチェック `tests / test` が欠けないこと（push と PR は別の起動なので欠けない見込み）。
 - §2.4 の 1 で、重なった run の後の promote が「blocked で公開」になるか「監査で promote が止まる」か（PR2 の再現テストで確かめる）。→ **PR2（#785）で確かめた**: promote そのものは止めず、B の行は `timestamp_not_future` が落ちた **blocked のまま公開される**（`promoteAsOfRace.test.ts`。validate の表は空の hook で流したので、表の中のデータのテストが拾うかは別）。PR2 の規則の後は起きない。
 - 集計 3 つを作り直したバイトが GitHub の書き手の作ったバイトと一致する割合（PR3 で測る）。`_quality.json` は今は壁時計なので 0 %（§2.1）と分かっている。測るのは PR2 の後の 3 ファイルと、PR2 の前の manifest・品質表。一致しないと段階 4 で Publisher の commit が増える。
