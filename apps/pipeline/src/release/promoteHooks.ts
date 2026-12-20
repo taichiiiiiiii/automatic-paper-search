@@ -41,7 +41,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { layoutFor } from "@paperpilot/core/layout";
 import { findTestPackageDirs, VITEST_REPORT_NAME } from "./dataMove/rehearse.js";
-import { selectDataOnlyTests } from "./dataOnly.js";
+import { DATA_ONLY_TEST_PACKAGES, selectDataOnlyTests } from "./dataOnly.js";
 import {
   PromotionError,
   type PromotionKind,
@@ -234,34 +234,82 @@ export function validateCommandsFor(kind: PromotionKind, tree: string): Command[
  *     full table.
  */
 export function validateDataOnlyCommandsFor(tree: string, base: string): Command[] {
-  const reportName = VITEST_REPORT_NAME;
   const selected = selectDataOnlyTests(tree);
   return [
-    ["pnpm", "--filter", "@paperpilot/web", "build"],
-    pnpmExecTsx("apps/pipeline/src/release/dataOnlyCheckCli.ts", ["--base", base, "--staged"]),
-    ...selected.map(
-      ({ pkg, files }): Command => [
-        "pnpm",
-        "--dir",
-        pkg,
-        "exec",
-        "vitest",
-        "run",
-        ...files,
-        "--reporter=default",
-        "--reporter=json",
-        `--outputFile.json=${reportName}`,
-      ],
-    ),
-    pnpmExecTsx("apps/pipeline/src/release/cli.ts", [
-      "no-skip-gate",
-      ...selected.map(({ pkg }) => `${pkg}/${reportName}`),
-    ]),
-    pnpmExecTsx("apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts"),
-    pnpmExecTsx("apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts"),
-    pnpmExecTsx("apps/pipeline/src/release/derived/searchIndexCli.ts", ["--check"]),
-    pnpmExecTsx("apps/pipeline/src/release/cli.ts", ["validate", "bundle", "apps/web/out"]),
+    WEB_BUILD_COMMAND,
+    dataOnlyCheckCommand(base),
+    ...selected.map(({ pkg, files }) => dataOnlyTestCommand(pkg, files)),
+    noSkipGateCommand(selected.map(({ pkg }) => pkg)),
+    AUDIT_THEME_SEEDS_COMMAND,
+    AUDIT_LINEAGE_QUALITY_COMMAND,
+    SEARCH_INDEX_CHECK_COMMAND,
+    VALIDATE_BUNDLE_COMMAND,
   ];
+}
+
+// The rows of the data-only table as exported builders, so the design 57
+// §6.1 mapping (`publisherGates.ts`) and the Container gate (PR5) match and
+// rebuild commands by their exact shape instead of by substrings (#782).
+/** Row 1: the web build. */
+export const WEB_BUILD_COMMAND: Command = ["pnpm", "--filter", "@paperpilot/web", "build"];
+/** Row 2: the data-only check of the staged tree against `base`. */
+export function dataOnlyCheckCommand(base: string): Command {
+  return pnpmExecTsx("apps/pipeline/src/release/dataOnlyCheckCli.ts", ["--base", base, "--staged"]);
+}
+/** Row 3: one package's selected data tests (`selectDataOnlyTests`), with a JSON report. */
+export function dataOnlyTestCommand(pkg: string, files: readonly string[]): Command {
+  return [
+    "pnpm",
+    "--dir",
+    pkg,
+    "exec",
+    "vitest",
+    "run",
+    ...files,
+    "--reporter=default",
+    "--reporter=json",
+    `--outputFile.json=${VITEST_REPORT_NAME}`,
+  ];
+}
+/** True when `cmd` is exactly {@link dataOnlyTestCommand} of its own package and files. */
+export function isDataOnlyTestCommand(cmd: Command): boolean {
+  const pkg = cmd[2];
+  if (pkg === undefined || !DATA_ONLY_TEST_PACKAGES.includes(pkg)) return false;
+  const files = cmd.slice(6, -3);
+  if (files.length === 0) return false;
+  const expected = dataOnlyTestCommand(pkg, files);
+  return expected.length === cmd.length && expected.every((a, i) => a === cmd[i]);
+}
+/** Row 4: the no-skip gate on the reports the test packages wrote. */
+export function noSkipGateCommand(pkgs: readonly string[]): Command {
+  return pnpmExecTsx("apps/pipeline/src/release/cli.ts", [
+    "no-skip-gate",
+    ...pkgs.map((pkg) => `${pkg}/${VITEST_REPORT_NAME}`),
+  ]);
+}
+/** Row 5. */
+export const AUDIT_THEME_SEEDS_COMMAND: Command = pnpmExecTsx(
+  "apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts",
+);
+/** Row 6. */
+export const AUDIT_LINEAGE_QUALITY_COMMAND: Command = pnpmExecTsx(
+  "apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts",
+);
+/** Row 7. */
+export const SEARCH_INDEX_CHECK_COMMAND: Command = pnpmExecTsx(
+  "apps/pipeline/src/release/derived/searchIndexCli.ts",
+  ["--check"],
+);
+/** Row 8. */
+export const VALIDATE_BUNDLE_COMMAND: Command = pnpmExecTsx("apps/pipeline/src/release/cli.ts", [
+  "validate",
+  "bundle",
+  "apps/web/out",
+]);
+
+/** Exact argv equality. */
+export function sameCommand(a: Command, b: Command): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 /** #603: the data-only validate hook (same runner as the full one). */

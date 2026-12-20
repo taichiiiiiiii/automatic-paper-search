@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR5: Container のゲートの CLI と、今の promote との一致の証明（#796、design 57 §5.5・§6・§7・D-57-16、Refs #782 #718）
+
+- `apps/pipeline/src/release/gate/gateCli.ts`（`gate.ts`）: develop の先端 T と候補のディレクトリを受け取り、今の promote と同じやり方で木を作り（T に候補を上書き、集計 3 つを §3.4 の `as_of` で作り直す）、G1〜G10 を順に流して、判定の JSON（落ちは `{slug|null, gate, detail}`）と配るパス P の各 sha256 を出す。data-only 表の行は §6.1 の対応で流し、web build と bundle の検査は `pages.yml` の配備の前に回す。まだどこからも呼ばない（本番の動きは変わらない）。
+- 一致の証明（`test/system/gateParity.system.test.ts`）: 同じ sandbox の repo と手元の bare `origin` に、固定の候補の組 12 個で今の promote（data-only 表）とゲートの両方を流す。通る 3 組（新しいテーマ・一部のファイルの更新・T と同じ）はバイトも木の id も同じ。落ちる 8 組（縮む・blocked・監査済みテーマの変更・スキーマ違反・許可の外・ファイルの削除・空の候補・未来の凍結の時刻）は両方とも落ち、ゲートはテーマとゲートを示す。意図した違いは 1 組（監査済みテーマの `feed.xml` だけの変更を、新設の G4(a) が落とす）。
+- ずれの集合（§5.5）: `gate/driftSet.ts` がゲートと集計の CLI・G8 のテストの import の閉包を作り（261 ファイル）、`drift-set-v1.json` に固定。閉包が変わって固定を直していなければ `driftSet.test.ts` が落ちる。
+- 決めたこと: PUB-07・PUB-19（Publisher の空の候補は G1 で拒む。T と同じ候補は通って commit なし）。ロールバックの revert が悪い版の足したテーマを消すことになるときは消さず、stuck＋人の PR（D-57-16 ★a、`planRevert`）。候補は上書き（PR2 の `rebuild.ts` が一部だけの候補を「削除」として落としていたのを直した）。
+- #782 の持ち越し: `publisherGates.ts` の照合を部分文字列からコマンドの形の完全一致へ（`promoteHooks.ts` に表の各行の builder を書き出した。表の中身は同じ）。G8 と配備の前のテストの分け方（`dataTestPlace`・`selectGateDataTests`）。served-path の走査を `apps/*`・`packages/*` 全体と `.json` に広げた。`dataOnlyCheckCli` の検査を `checkServedChanges` に切り出した（出す文言と順は同じ）。
+- 公開の基準・今の promote と workflow の動き・監査済み 4 テーマのバイトは変えていない。
+
 ### Added — 段階 3 PR4: Publisher DO（純粋な規則＋DO の殻、フラグで無効）と模擬のテスト（#790、design 57 §4・§11・§12、Refs #782 #718）
 
 - `apps/api/src/publisher/rules.ts`: design 57 §4 の規則を純粋な関数で。1 本の列（lease は 1 つ、古い lease の書き込みは 409 の fencing、期限切れは 3 回で `failed`＋知らせ）、優先順（rollback ＞ publish（先着順）＞ rebuild ＞ ingest、30 分待った ingest は 1 回だけ publish より先）、取り込みのまとめ（pending の ingest はチャネルに 1 件、rebuild はテーマごとに 1 件）、版の状態（built → committing → committed → flipped／superseded／abandoned）、**台帳は ref の更新の前**（I11、乗せ直しの X′ も）、**目録は ref の更新の前**（§5.1 の 9、N1）、指し先の `(version_id, epoch)` の比較つきの切り替え、`cursor` は「X の親が作り直しに使った先端」のときだけ進む（§5.4）、テーマの除外と 1 日 1 回の入れ直し（I4・I5、監査済み 4 テーマは除外せず帰せない扱い）、帰せない落ちの間は publish を止め 30 分で失敗（D-57-3）、コードのずれの待ち（試しに数えず 30 分まで）、依頼の状態の突き合わせ（§4.4）。

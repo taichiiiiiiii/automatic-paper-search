@@ -1,0 +1,633 @@
+/**
+ * design 57 §6 (#796, stage 3 PR5): the Container gate. Takes the develop
+ * tip T and a candidate directory, rebuilds the served tree exactly the way
+ * today's promote does (candidate overlaid on T, the three aggregates
+ * refreshed with the §3.4 as_of), runs the gates G1..G10 and returns a
+ * verdict with every failure attributed to a theme when possible
+ * (`{slug|null, gate, detail}`, I5/I6) and the sha256 of every served path
+ * P of the gated tree.
+ *
+ * Parity with today's promote (data-only table, PUB-70) is by construction
+ * where it can be and proved by `test/system/gateParity.system.test.ts`
+ * where it cannot:
+ *  - the tree: same worktree-of-T + `cpSync` overlay + `refreshCommandsFor`
+ *    + `git add -A` of the allow-list and the shared paths as `promote.ts`;
+ *  - the checks: the data-only table itself (`validateDataOnlyCommandsFor`)
+ *    is run row by row through the design 57 §6.1 mapping
+ *    (`publisherGates.ts`): row 2 (`dataOnlyCheckCli`) runs in-process through
+ *    the same `checkServedChanges` the CLI uses (for the attribution), rows
+ *    5-7 are spawned unchanged, rows 3-4 run on the G8 half of the test
+ *    selection (`selectGateDataTests`), rows 1 and 8 (web build, bundle) are
+ *    deferred to the `pages.yml` deploy (D-56-13 ★a, PUB-CF-2).
+ *  - stricter on purpose (new in design 57, same publication criteria):
+ *    G4(a) (a publish never changes the bytes of the audited themes), G7
+ *    over every row of the quality table, G1 refuses executable files
+ *    (promote falls back to the full table for those) and aggregates in the
+ *    candidate.
+ *
+ * The CLIs run from the gated tree (`pnpm exec tsx <tree>/apps/...`, cwd =
+ * tree), exactly like `promoteHooks.ts`. In the Container that is T's code;
+ * §5.5 (D-57-4) makes it equal to the image's code by refusing to run while
+ * the drift set (`driftSet.ts`) differs between the image's `code_sha` and T.
+ *
+ * Candidate deletions: a candidate is an overlay, so it cannot delete
+ * anything (§6.2, D-57-15). The G2 deletion check compares the base with the
+ * gated tree on P, like the data-only check.
+ */
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { auditFixtures, LAYOUT_MODE, layoutFor } from "@paperpilot/core/layout";
+import { isFilePermitted, validateAllowlistEntry } from "@paperpilot/core/paths";
+import { validateLineageArtifact } from "../../lineage/contract/v1.js";
+import { CandidateSymlinkError, walkCandidateFiles } from "../candidateWalk.js";
+import { selectGateDataTests } from "../dataOnly.js";
+import { checkServedChanges } from "../dataOnlyCheckCli.js";
+import {
+  assertCandidateNotMaskedByOverlap,
+  candidateGeneratedAts,
+  QUALITY_MANIFEST_PATH,
+  sharedPathsForMode,
+} from "../promote.js";
+import {
+  type Command,
+  dataOnlyTestCommand,
+  noSkipGateCommand,
+  refreshCommandsFor,
+  type SpawnFn,
+  validateDataOnlyCommandsFor,
+} from "../promoteHooks.js";
+import {
+  mappingRowOf,
+  PAGES_PREDEPLOY,
+  PUBLISHER_GATES,
+  type PublisherGateId,
+} from "../publisherGates.js";
+import {
+  type AsOfInputs,
+  FutureEventTimeError,
+  resolveAsOf,
+  tipAsOfFromQualityManifest,
+} from "../version/asOf.js";
+import {
+  isAggregatePath,
+  isServedPath,
+  SERVED_MAX_FILE_BYTES,
+  themeDirSlugOf,
+  themeSlugOf,
+} from "../version/servedPaths.js";
+
+export const GATE_VERDICT_SCHEMA = "paperpilot-gate-verdict-v1";
+
+const SHA_RE = /^[0-9a-f]{40}$/;
+const AS_OF_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
+
+/** `input` = refused before any gate ran (bad event time). */
+export type GateId = PublisherGateId | "input";
+
+export interface GateFinding {
+  /** The theme the failure belongs to; null = not attributable (I6). */
+  slug: string | null;
+  gate: GateId;
+  detail: string;
+}
+
+export type GateStatus = "passed" | "failed" | "not_run";
+
+export interface GateVerdict {
+  schema: typeof GATE_VERDICT_SCHEMA;
+  verdict: "pass" | "fail";
+  tip: string;
+  base: string;
+  event_time: string;
+  /** design 57 §3.4: max(event time, T's as_of); null when refused before it was resolved. */
+  as_of: string | null;
+  as_of_inputs: AsOfInputs | null;
+  gates: Array<{ id: PublisherGateId; status: GateStatus }>;
+  failures: GateFinding[];
+  /** Commands of the data-only table this gate does not run (D-56-13 ★a: before the `pages.yml` deploy). */
+  deferred: string[];
+  /** The gated tree differs from T (false = nothing to commit, PUB-14/PUB-19). Null on failure. */
+  changed: boolean | null;
+  /** Git tree id of the gated tree (G10). Null on failure. */
+  tree: string | null;
+  /** sha256 of every served path of the gated tree, sorted by path. Null on failure. */
+  files: Record<string, string> | null;
+}
+
+export interface GateOptions {
+  /** A git checkout that has both commits (the Container's restored repo, a test sandbox). */
+  repo: string;
+  /** The develop tip T (40 hex). */
+  tip: string;
+  /**
+   * What readers see now: the pointer's `data_commit` (stage 4), GitHub's
+   * `data_only_base` (stage 3 shadow). Must be an ancestor of T.
+   */
+  base: string;
+  candidateDir: string;
+  /** Promote's allow-list (the theme directory of a publish). */
+  allowedPaths: readonly string[];
+  /** The candidate freeze time (PROMOTE_AS_OF). */
+  eventTime: string;
+  spawn: SpawnFn;
+  /** Parent directory of the temporary worktree (default: the OS temp dir). */
+  workDir?: string;
+  now?: () => Date;
+  log?: (line: string) => void;
+  /** Overrides the refresh table (tests drop `pnpm install`, like the promote harness). */
+  refreshCommands?: (tree: string, asOf: string) => Command[];
+}
+
+export class GateUsageError extends Error {}
+
+function git(
+  cwd: string,
+  args: readonly string[],
+): { code: number; out: string; buf: Buffer; err: string } {
+  const r = spawnSync("git", args as string[], { cwd, maxBuffer: 512 * 1024 * 1024 });
+  const buf = r.stdout ?? Buffer.alloc(0);
+  return {
+    code: r.status ?? 1,
+    out: buf.toString("utf-8").trim(),
+    buf,
+    err: (r.stderr ?? Buffer.alloc(0)).toString("utf-8"),
+  };
+}
+
+function gitOrThrow(cwd: string, args: readonly string[]): string {
+  const r = git(cwd, args);
+  if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.err.trim()}`);
+  return r.out;
+}
+
+/** Audited theme slugs: the `theme:` collections of `lineage-audit-fixtures-v1.json` in `tree`. */
+export function auditedThemeSlugs(tree: string): string[] {
+  const path = auditFixtures(layoutFor(tree));
+  const doc = JSON.parse(readFileSync(path, "utf-8")) as {
+    collections?: Array<{ collection_id?: unknown }>;
+  };
+  const slugs: string[] = [];
+  for (const c of doc.collections ?? []) {
+    const id = c.collection_id;
+    if (typeof id === "string" && id.startsWith("theme:")) slugs.push(id.slice("theme:".length));
+  }
+  return slugs.sort();
+}
+
+/** G1: the candidate's shape (§6 G1, PUB-05/06/07/18). Returns the files (repo-relative). */
+export function candidateShape(
+  candidateDir: string,
+  allowedPaths: readonly string[],
+): { files: string[]; failures: GateFinding[] } {
+  const allowedParts = allowedPaths.map((p) => validateAllowlistEntry(p));
+  const failures: GateFinding[] = [];
+  const files: string[] = [];
+  let isDir = false;
+  try {
+    isDir = statSync(candidateDir).isDirectory();
+  } catch {
+    isDir = false;
+  }
+  if (!isDir) {
+    return {
+      files,
+      failures: [
+        { slug: null, gate: "G1", detail: `candidate directory does not exist: ${candidateDir}` },
+      ],
+    };
+  }
+  const root = realpathSync(candidateDir);
+  let foundFile = false;
+  try {
+    foundFile = walkCandidateFiles(root, (parts, dir) => {
+      if (dir) return;
+      const path = parts.join("/");
+      const slug = themeDirSlugOf(path);
+      if (!isFilePermitted(parts, allowedParts)) {
+        failures.push({ slug, gate: "G1", detail: `candidate path is outside allowlist: ${path}` });
+        return;
+      }
+      if (isAggregatePath(path)) {
+        failures.push({
+          slug: null,
+          gate: "G1",
+          detail: `candidate carries the aggregate ${path}`,
+        });
+        return;
+      }
+      if (!isServedPath(path) || themeSlugOf(path) === null) {
+        failures.push({ slug, gate: "G1", detail: `candidate path outside P: ${path}` });
+        return;
+      }
+      const st = lstatSync(join(root, path));
+      if ((st.mode & 0o111) !== 0) {
+        failures.push({ slug, gate: "G1", detail: `${path} is executable (only mode 100644)` });
+        return;
+      }
+      if (st.size > SERVED_MAX_FILE_BYTES) {
+        failures.push({
+          slug,
+          gate: "G1",
+          detail: `${path} exceeds ${SERVED_MAX_FILE_BYTES} bytes`,
+        });
+        return;
+      }
+      files.push(path);
+    }).foundFile;
+  } catch (e) {
+    if (!(e instanceof CandidateSymlinkError)) throw e;
+    const path = e.message.replace(/^candidate symlink is forbidden: /, "");
+    failures.push({ slug: themeDirSlugOf(path), gate: "G1", detail: e.message });
+  }
+  if (!foundFile && failures.length === 0) {
+    // PUB-07 for the Publisher (#796 decision): an empty candidate is refused.
+    failures.push({ slug: null, gate: "G1", detail: "candidate contains no files (PUB-07)" });
+  }
+  return { files: files.sort(), failures };
+}
+
+/** G2 on the candidate's own bytes, before anything is rebuilt (so the failure has its slug). */
+export function candidateContent(candidateDir: string, files: readonly string[]): GateFinding[] {
+  const failures: GateFinding[] = [];
+  for (const path of files) {
+    const slug = themeSlugOf(path);
+    const bytes = readFileSync(join(candidateDir, path));
+    if (path.endsWith(".json")) {
+      let data: unknown;
+      try {
+        data = JSON.parse(bytes.toString("utf-8"));
+      } catch (e) {
+        failures.push({ slug, gate: "G2", detail: `${path}: not JSON (${String(e)})` });
+        continue;
+      }
+      if (path.endsWith("/lineage.json")) {
+        for (const i of validateLineageArtifact(data, { kind: "theme" })) {
+          failures.push({
+            slug,
+            gate: "G2",
+            detail: `${path}: ${i.code} at ${i.path}: ${i.detail}`,
+          });
+        }
+      }
+    } else if (path.endsWith("/feed.xml") && bytes.toString("utf-8").trim() === "") {
+      failures.push({ slug, gate: "G2", detail: `${path}: empty feed` });
+    }
+  }
+  return failures;
+}
+
+/** Served paths that differ between `base` and the index of `tree` (raw diff, no renames). */
+function servedChangesFrom(tree: string, base: string): string[] {
+  const raw = gitOrThrow(tree, [
+    "diff",
+    "--cached",
+    "--name-only",
+    "--no-renames",
+    base,
+    "--",
+    "data/published",
+  ]);
+  return raw
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "" && isServedPath(l));
+}
+
+interface QualityRow {
+  collection_id?: unknown;
+  audit?: { checks?: Array<{ name?: unknown; status?: unknown; observed?: unknown }> };
+}
+
+/** G7: every row of the gated quality table passes `timestamp_not_future` (§3.4). */
+export function timestampFailures(qualityText: string): GateFinding[] {
+  const doc = JSON.parse(qualityText) as { collections?: QualityRow[] };
+  const out: GateFinding[] = [];
+  for (const row of doc.collections ?? []) {
+    const id = typeof row.collection_id === "string" ? row.collection_id : "?";
+    const check = row.audit?.checks?.find((c) => c.name === "timestamp_not_future");
+    if (check && check.status !== "passed") {
+      out.push({
+        slug: id.startsWith("theme:") ? id.slice("theme:".length) : null,
+        gate: "G7",
+        detail: `${id}: timestamp_not_future ${String(check.status)} (observed ${String(check.observed)})`,
+      });
+    }
+  }
+  return out;
+}
+
+function sha256(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function emptyGates(): Array<{ id: PublisherGateId; status: GateStatus }> {
+  return PUBLISHER_GATES.map((g) => ({ id: g.id, status: "not_run" as GateStatus }));
+}
+
+/** Run the gate. Never throws for a gate failure (that is the verdict); throws on usage errors. */
+export async function runGate(options: GateOptions): Promise<GateVerdict> {
+  const now = options.now ?? (() => new Date());
+  const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  const { repo, tip, base, eventTime, spawn } = options;
+  if (!SHA_RE.test(tip)) throw new GateUsageError(`--tip must be a 40-hex sha, got ${tip}`);
+  if (!SHA_RE.test(base)) throw new GateUsageError(`--base must be a 40-hex sha, got ${base}`);
+  if (!AS_OF_RE.test(eventTime)) {
+    throw new GateUsageError(`--event-time must look like 2026-08-30T00:00:00Z, got ${eventTime}`);
+  }
+  if (options.allowedPaths.length === 0) {
+    throw new GateUsageError("at least one allowed path is required");
+  }
+  for (const sha of [tip, base]) {
+    if (git(repo, ["cat-file", "-e", `${sha}^{commit}`]).code !== 0) {
+      throw new GateUsageError(`commit not available in ${repo}: ${sha}`);
+    }
+  }
+  if (git(repo, ["merge-base", "--is-ancestor", base, tip]).code !== 0) {
+    throw new GateUsageError(`base ${base} is not an ancestor of the tip ${tip}`);
+  }
+
+  let asOf: string | null = null;
+  let asOfInputs: AsOfInputs | null = null;
+  const gates = emptyGates();
+  const failures: GateFinding[] = [];
+  const deferred: string[] = [];
+  const verdict = (): GateVerdict => ({
+    schema: GATE_VERDICT_SCHEMA,
+    verdict: "fail",
+    tip,
+    base,
+    event_time: eventTime,
+    as_of: asOf,
+    as_of_inputs: asOfInputs,
+    gates,
+    failures,
+    deferred,
+    changed: null,
+    tree: null,
+    files: null,
+  });
+  const mark = (id: PublisherGateId, found: readonly GateFinding[]): boolean => {
+    failures.push(...found);
+    const g = gates.find((x) => x.id === id);
+    if (g) g.status = found.length > 0 ? "failed" : "passed";
+    return found.length === 0;
+  };
+
+  // §3.4: as_of = max(event time, T's as_of); a future event time is refused.
+  let tipAsOf: string | null = null;
+  const tipQuality = git(repo, ["show", `${tip}:${QUALITY_MANIFEST_PATH}`]);
+  if (tipQuality.code === 0) {
+    try {
+      tipAsOf = tipAsOfFromQualityManifest(tipQuality.buf.toString("utf-8"));
+    } catch (e) {
+      // promote.ts readTipAsOf: loud, then the pre-#785 rule (as_of = event time).
+      log(
+        `::error::gate: ignoring T's unreadable ${QUALITY_MANIFEST_PATH} as_of (${(e as Error).message})`,
+      );
+    }
+  }
+  try {
+    const r = resolveAsOf({ kind: "publish", eventTime, tipAsOf, now: now() });
+    asOf = r.asOf;
+    asOfInputs = r.inputs;
+    for (const n of r.notices) log(`::warning::gate: ${n}`);
+  } catch (e) {
+    if (!(e instanceof FutureEventTimeError)) throw e;
+    failures.push({
+      slug: null,
+      gate: "input",
+      detail: `event time is in the future: ${e.message}`,
+    });
+    return verdict();
+  }
+
+  // G1: the candidate's shape.
+  const shape = candidateShape(options.candidateDir, options.allowedPaths);
+  if (!mark("G1", shape.failures)) return verdict();
+  const candidateDir = realpathSync(options.candidateDir);
+  // G2 (candidate bytes): attributable before the aggregates are rebuilt.
+  const content = candidateContent(candidateDir, shape.files);
+  if (content.length > 0) {
+    mark("G2", content);
+    return verdict();
+  }
+
+  const parent = mkdtempSync(join(options.workDir ?? tmpdir(), "paperpilot-gate."));
+  const tree = join(parent, "tree");
+  try {
+    gitOrThrow(repo, ["worktree", "add", "--detach", tree, tip]);
+    cpSync(candidateDir, tree, { recursive: true, dereference: false, preserveTimestamps: true });
+
+    const run = (cmd: Command, gate: PublisherGateId): GateFinding | null => {
+      const r = spawn(cmd, { cwd: tree });
+      return r.exitCode === 0
+        ? null
+        : { slug: null, gate, detail: `\`${cmd.join(" ")}\` exited ${r.exitCode}` };
+    };
+
+    // G5 (build): refresh the aggregates exactly like promote, then stage.
+    const refresh = (options.refreshCommands ?? ((t, a) => refreshCommandsFor("themes", t, a)))(
+      tree,
+      asOf,
+    );
+    const g5: GateFinding[] = [];
+    for (const cmd of refresh) {
+      const f = run(cmd, "G5");
+      if (f) {
+        g5.push(f);
+        break;
+      }
+    }
+    if (g5.length > 0) {
+      mark("G5", g5);
+      return verdict();
+    }
+    const sharedPaths = sharedPathsForMode(LAYOUT_MODE).themes;
+    const stage = (): void => {
+      gitOrThrow(tree, ["add", "-A", "--", ...options.allowedPaths]);
+      gitOrThrow(tree, ["add", "-A", "--", ...sharedPaths]);
+    };
+    stage();
+    if (git(tree, ["diff", "--quiet"]).code !== 0) {
+      g5.push({
+        slug: null,
+        gate: "G5",
+        detail: "refresh produced tracked changes outside the promotion allowlist",
+      });
+    }
+    const untracked = gitOrThrow(tree, ["ls-files", "--others", "--exclude-standard"]);
+    if (untracked !== "") {
+      g5.push({
+        slug: null,
+        gate: "G5",
+        detail: `refresh produced untracked files outside the promotion allowlist: ${untracked.split("\n").slice(0, 20).join(", ")}`,
+      });
+    }
+    for (const p of sharedPaths) {
+      if (!existsSync(join(tree, p)))
+        g5.push({ slug: null, gate: "G5", detail: `refresh did not produce ${p}` });
+    }
+    if (!mark("G5", g5)) return verdict();
+    const treeBefore = gitOrThrow(tree, ["write-tree"]);
+
+    // G2 (P diff from the base: deletion, contract) + G3 (publish guard):
+    // the data-only table's row 2, in-process with the same function.
+    const served = checkServedChanges({
+      repoRoot: tree,
+      base,
+      changed: servedChangesFrom(tree, base),
+      now,
+    });
+    if (
+      !mark(
+        "G2",
+        served.filter((f) => f.gate === "G2"),
+      )
+    ) {
+      mark(
+        "G3",
+        served.filter((f) => f.gate === "G3"),
+      );
+      return verdict();
+    }
+    if (
+      !mark(
+        "G3",
+        served.filter((f) => f.gate === "G3"),
+      )
+    )
+      return verdict();
+
+    // The rest of the data-only table, by the §6.1 mapping.
+    const table = validateDataOnlyCommandsFor(tree, base);
+    const spawned = new Map<PublisherGateId, Command[]>();
+    for (const cmd of table) {
+      const m = mappingRowOf(cmd);
+      if (!m)
+        throw new Error(`data-only table command without a §6.1 mapping row: ${cmd.join(" ")}`);
+      if (m.destination === PAGES_PREDEPLOY) {
+        deferred.push(cmd.join(" "));
+        continue;
+      }
+      const dest = m.destination;
+      if (dest.includes("G1") || dest.includes("G8") || dest.includes("G9")) continue; // in-process / rebuilt below
+      const first = PUBLISHER_GATES.find((g) => dest.includes(g.id))!.id;
+      spawned.set(first, [...(spawned.get(first) ?? []), cmd]);
+    }
+    const runAll = (id: PublisherGateId, extra: GateFinding[] = []): boolean => {
+      const found = [...extra];
+      for (const cmd of found.length > 0 ? [] : (spawned.get(id) ?? [])) {
+        const f = run(cmd, id);
+        if (f) {
+          found.push(f);
+          break;
+        }
+      }
+      return mark(id, found);
+    };
+
+    // G4: (a) a publish never changes the audited themes' bytes; (b) row 6.
+    const audited = new Set(auditedThemeSlugs(tree));
+    const g4a: GateFinding[] = [];
+    for (const path of shape.files) {
+      const slug = themeSlugOf(path);
+      if (slug === null || !audited.has(slug)) continue;
+      const before = git(repo, ["show", `${tip}:${path}`]);
+      const after = readFileSync(join(tree, path));
+      if (before.code !== 0 || !before.buf.equals(after)) {
+        g4a.push({
+          slug,
+          gate: "G4",
+          detail: `${path}: a publish must not change an audited theme`,
+        });
+      }
+    }
+    if (!runAll("G4", g4a)) return verdict();
+    if (!runAll("G6")) return verdict();
+
+    // G7: the overlap rule of promote.ts and every row of the rebuilt table.
+    const g7: GateFinding[] = [];
+    try {
+      assertCandidateNotMaskedByOverlap(candidateGeneratedAts(candidateDir), eventTime, asOf);
+    } catch (e) {
+      g7.push({
+        slug: themeSlugOf(shape.files.find((f) => f.endsWith("/lineage.json")) ?? "") ?? null,
+        gate: "G7",
+        detail: (e as Error).message,
+      });
+    }
+    g7.push(...timestampFailures(readFileSync(join(tree, QUALITY_MANIFEST_PATH), "utf-8")));
+    if (!mark("G7", g7)) return verdict();
+
+    // G8 / G9: the published-data half of the test selection, and its no-skip gate.
+    const selected = selectGateDataTests(tree);
+    const g8: GateFinding[] = [];
+    for (const { pkg, files } of selected) {
+      const f = run(dataOnlyTestCommand(pkg, files), "G8");
+      if (f) g8.push(f);
+    }
+    if (!mark("G8", g8)) return verdict();
+    const g9 = run(noSkipGateCommand(selected.map(({ pkg }) => pkg)), "G9");
+    if (!mark("G9", g9 ? [g9] : [])) return verdict();
+
+    // G10: the tree the gates ran on is the tree that would be committed.
+    stage();
+    const g10: GateFinding[] = [];
+    const treeAfter = gitOrThrow(tree, ["write-tree"]);
+    if (treeAfter !== treeBefore) {
+      g10.push({
+        slug: null,
+        gate: "G10",
+        detail: "the gates changed the tree (hash before and after differ)",
+      });
+    }
+    if (git(tree, ["diff", "--quiet"]).code !== 0) {
+      g10.push({
+        slug: null,
+        gate: "G10",
+        detail: "tracked changes outside the allowlist after the gates",
+      });
+    }
+    const untrackedAfter = gitOrThrow(tree, ["ls-files", "--others", "--exclude-standard"]);
+    if (untrackedAfter !== "") {
+      g10.push({
+        slug: null,
+        gate: "G10",
+        detail: `untracked files after the gates: ${untrackedAfter.split("\n").slice(0, 20).join(", ")}`,
+      });
+    }
+    if (!mark("G10", g10)) return verdict();
+
+    const files: Record<string, string> = {};
+    const listed = gitOrThrow(tree, ["ls-files", "--cached", "--", "data/published"]);
+    for (const path of listed
+      .split("\n")
+      .filter((p) => p !== "" && isServedPath(p))
+      .sort()) {
+      files[path] = sha256(readFileSync(join(tree, path)));
+    }
+    return {
+      ...verdict(),
+      verdict: "pass",
+      changed: git(tree, ["diff", "--cached", "--quiet", tip]).code !== 0,
+      tree: treeAfter,
+      files,
+    };
+  } finally {
+    rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    git(repo, ["worktree", "prune"]);
+  }
+}

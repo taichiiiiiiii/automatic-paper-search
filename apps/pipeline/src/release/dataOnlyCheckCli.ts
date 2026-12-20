@@ -25,6 +25,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { auditFixtures, layoutFor, qualityPolicy } from "@paperpilot/core/layout";
+import { servedThemeSlug } from "@paperpilot/core/served-paths";
 import { validateLineageArtifact, validateLineageQualityManifest } from "../lineage/contract/v1.js";
 import { resolveMinClassifiedRate } from "../lineage/theme/cli.js";
 import {
@@ -72,7 +73,41 @@ export function checkDataOnlyRelease(opts: DataOnlyCheckOptions): string[] {
       : [`not data-only; outside the data-only set: ${verdict.offending.join(", ")}`];
   }
 
-  const problems: string[] = [];
+  return checkServedChanges({ repoRoot, base, changed: verdict.changed, now: opts.now }).map(
+    (f) => f.detail,
+  );
+}
+
+/**
+ * One problem of {@link checkServedChanges}, attributed to the theme whose
+ * directory the path is in (`slug: null` for the shared projections) and to
+ * the design 57 gate that owns the check (G2 contract / deletion, G3 publish
+ * guard). The Container gate (PR5) reports these as they are.
+ */
+export interface ServedChangeFailure {
+  slug: string | null;
+  gate: "G2" | "G3";
+  detail: string;
+}
+
+/**
+ * The content checks of a data-only release on the paths `changed` between
+ * `base` and the tree at `repoRoot` (the working tree = what is staged):
+ * no theme or file deleted, JSON parses, theme contract, publish guard
+ * against the base's file, quality manifest contract, non-empty feeds.
+ * Shared by this CLI (PUB-70 row 2) and the Container gate (G2/G3), so both
+ * judge with the same code.
+ */
+export function checkServedChanges(opts: {
+  repoRoot: string;
+  base: string;
+  changed: readonly string[];
+  now?: () => Date;
+}): ServedChangeFailure[] {
+  const { repoRoot, base, changed } = opts;
+  const problems: ServedChangeFailure[] = [];
+  const g2 = (rel: string, detail: string) =>
+    problems.push({ slug: servedThemeSlug(rel), gate: "G2", detail });
   const layout = layoutFor(repoRoot);
   const policyPath = qualityPolicy(layout);
   const guardCtx = loadGuardContext({
@@ -82,11 +117,11 @@ export function checkDataOnlyRelease(opts: DataOnlyCheckOptions): string[] {
     now: opts.now,
   });
 
-  for (const slug of changedThemeSlugs(verdict.changed)) {
+  for (const slug of changedThemeSlugs(changed)) {
     const rel = `data/published/themes/${slug}/lineage.json`;
     const path = join(repoRoot, rel);
     if (!existsSync(path)) {
-      problems.push(`${rel}: a data-only release must not delete a theme`);
+      g2(rel, `${rel}: a data-only release must not delete a theme`);
       continue;
     }
     const bytes = readFileSync(path);
@@ -94,11 +129,11 @@ export function checkDataOnlyRelease(opts: DataOnlyCheckOptions): string[] {
     try {
       data = JSON.parse(bytes.toString("utf-8"));
     } catch (e) {
-      problems.push(`${rel}: not JSON (${String(e)})`);
+      g2(rel, `${rel}: not JSON (${String(e)})`);
       continue;
     }
     for (const i of validateLineageArtifact(data, { kind: "theme" })) {
-      problems.push(`${rel}: ${i.code} at ${i.path}: ${i.detail}`);
+      g2(rel, `${rel}: ${i.code} at ${i.path}: ${i.detail}`);
     }
     const old = git(repoRoot, ["show", `${base}:${rel}`]);
     const published = publishedTheme(old.code === 0 ? old.out : null, slug, guardCtx);
@@ -107,13 +142,15 @@ export function checkDataOnlyRelease(opts: DataOnlyCheckOptions): string[] {
       evaluateTheme(bytes, slug, guardCtx, { withAudit: true }),
       { allowShrink: false, allowReaudit: false },
     );
-    if (refusal !== null) problems.push(`${rel}: publish guard: ${refusal}`);
+    if (refusal !== null) {
+      problems.push({ slug, gate: "G3", detail: `${rel}: publish guard: ${refusal}` });
+    }
   }
 
-  for (const rel of verdict.changed) {
+  for (const rel of changed) {
     const path = join(repoRoot, rel);
     if (!existsSync(path)) {
-      if (!rel.endsWith("/lineage.json")) problems.push(`${rel}: deleted`);
+      if (!rel.endsWith("/lineage.json")) g2(rel, `${rel}: deleted`);
       continue;
     }
     if (rel.endsWith(".json")) {
@@ -121,16 +158,16 @@ export function checkDataOnlyRelease(opts: DataOnlyCheckOptions): string[] {
       try {
         data = JSON.parse(readFileSync(path, "utf-8"));
       } catch (e) {
-        problems.push(`${rel}: not JSON (${String(e)})`);
+        g2(rel, `${rel}: not JSON (${String(e)})`);
         continue;
       }
       if (rel === "data/published/lineage-quality-v1.json") {
         for (const i of validateLineageQualityManifest(data)) {
-          problems.push(`${rel}: ${i.code} at ${i.path}: ${i.detail}`);
+          g2(rel, `${rel}: ${i.code} at ${i.path}: ${i.detail}`);
         }
       }
     } else if (rel.endsWith("/feed.xml")) {
-      if (readFileSync(path, "utf-8").trim() === "") problems.push(`${rel}: empty feed`);
+      if (readFileSync(path, "utf-8").trim() === "") g2(rel, `${rel}: empty feed`);
     }
   }
   return problems;

@@ -491,8 +491,8 @@ theme 系 workflow の入力検査・promotion は PUB-50・51・53・69 に、L
 
 | ID | 安全対策（何を防ぐか） | 根拠 | 守るテスト | 置き場所 |
 |---|---|---|---|---|
-| PUB-CF-1 | **R2 への公開前ゲート**: 候補（publish・rebuild）と取り込みの木を、今の data-only 表と同じ検査（G1 候補の形〜G10 木の同一、design 57 §6）に通し、1 つでも落ちれば指し先を切り替えない。テーマに帰せる落ち（`{slug, gate, detail}`）はそのテーマだけを外し、帰せない落ちは `cursor` を進めず知らせる（I5・I6）。配るパスの集合 P は `@paperpilot/core/served-paths` のただ 1 つの定義から作り、`_routes.json` の `include`・Publisher の commit の許可リスト・版の目録の `files` もそこから作る | design 56 §2.1、design 57 §3.1・§6・§6.1・§10 | `served-path-set.test.ts`・`pub-cf-contracts.test.ts`（§6.1 の対応が今の表の全行を覆う）。ゲートの判定とバイトが GitHub の promote と一致（PR5）。三者が同じ集合（PR4・PR6・PR7 で `served-path-set.test.ts` に足す） | `packages/core/src/served-paths`・`apps/pipeline/src/release/publisherGates.ts`（対応の表）、ゲートの CLI（PR5） |
-| PUB-CF-2 | **`@reads-built-site` のテストの分け方（D-56-13 ★a）**: 公開する JSON の写しを読むテストは R2 の候補の木に向けて公開前（G8）、HTML・sitemap・build 出力を読むテストと web build・`validate bundle` は `pages.yml` の配備の前。分け方は今の `dataOnly.test.ts` の走査と同じやり方で機械的に決め、分類の漏れはテストで落とす。PUB-70 の例外として書く | design 56 §2.1・D-56-13、design 57 §6 の G8・§6.1 | `pub-cf-contracts.test.ts`（表の 1・8 行目が `pages.yml` の配備の前に行く）。テストの分類の走査（PR5） | ゲートの CLI（PR5） |
+| PUB-CF-1 | **R2 への公開前ゲート**: 候補（publish・rebuild）と取り込みの木を、今の data-only 表と同じ検査（G1 候補の形〜G10 木の同一、design 57 §6）に通し、1 つでも落ちれば指し先を切り替えない。テーマに帰せる落ち（`{slug, gate, detail}`）はそのテーマだけを外し、帰せない落ちは `cursor` を進めず知らせる（I5・I6）。配るパスの集合 P は `@paperpilot/core/served-paths` のただ 1 つの定義から作り、`_routes.json` の `include`・Publisher の commit の許可リスト・版の目録の `files` もそこから作る | design 56 §2.1、design 57 §3.1・§6・§6.1・§10 | `served-path-set.test.ts`・`pub-cf-contracts.test.ts`（§6.1 の対応が今の表の全行を覆う）。ゲートの判定とバイトが GitHub の promote と一致（`test/system/gateParity.system.test.ts`、固定の候補の組 12 個、#796）。ゲートの各段（`test/release/gate/gate.test.ts`）。ずれの集合の固定（`test/release/gate/driftSet.test.ts`、design 57 §5.5）。三者が同じ集合（PR4・PR6・PR7 で `served-path-set.test.ts` に足す） | `packages/core/src/served-paths`・`apps/pipeline/src/release/publisherGates.ts`（対応の表）、ゲートの CLI `apps/pipeline/src/release/gate/`（#796） |
+| PUB-CF-2 | **`@reads-built-site` のテストの分け方（D-56-13 ★a）**: 公開する JSON の写しを読むテストは R2 の候補の木に向けて公開前（G8）、HTML・sitemap・build 出力を読むテストと web build・`validate bundle` は `pages.yml` の配備の前。分け方は今の `dataOnly.test.ts` の走査と同じやり方で機械的に決め、分類の漏れはテストで落とす。PUB-70 の例外として書く | design 56 §2.1・D-56-13、design 57 §6 の G8・§6.1 | `pub-cf-contracts.test.ts`（表の 1・8 行目が `pages.yml` の配備の前に行く）。テストの分類（`dataOnly.test.ts`: data-only の選択 = G8 の半分 ∪ 配備の前の半分、重なりなし） | `dataOnly.ts` の `dataTestPlace`・`selectGateDataTests`、ゲートの CLI（#796） |
 | PUB-CF-3 | **commit-then-flip の順と自動修復・ロールバック**: 目録を R2 に書いてから ref を更新し（fast-forward だけ、force しない）、そのあと比較つき（`(version_id, epoch)`）で切り替える。「commit は成功・切り替えは失敗」の自動修復は design 57 §4.3 の 4 つの条件（`holds` が無い・`epoch` が `build_epoch` と同じ・チャネルの ref の最新の台帳の commit・目録が R2 にあり検証を通る）がすべて成り立つときだけで、外れたら `superseded` と rebuild。ロールバックは悪い版そのものが変えたパスだけを Vp のバイトに戻す。#782 のレビューの提案を義務として入れる: 悪い版の集合の決め方と戻したパスの再キュー（S1）、rollback の前に Vp が過去に公開された版で `data_commit` がチャネルの ref にあり目録の検査を通ること（S2）、rollback の版にも G3・G4(a) を当て、単純に戻せないときは Vp に留まり警告（S3）、非同期の読み込みの後で `holds` と指し先を読み直してから比較つきの更新（S4）、乗せ直しの X′ も目録と ref の更新の前に台帳へ `created` で入れ、ref の更新の応答が失われた版の扱いを決める（S6） | design 56 §2.4・§2.5、design 57 §4.3・§5.1・§5.3・§5.4・§7、#782 | Publisher の模擬（design 57 §11 の自動修復とロールバックの (1)〜(8)、PR4）。手順の関数のテストで目録 → ref の順を固定（PR4） | Publisher DO（PR4）、commit の client（PR6） |
 | PUB-CF-4 | **公開後の失敗は警告だけ**（ユーザー決定 D2、PUB-72 を引き継ぐ。D-56-14 で変えるまで）: 公開後の全検査（lint・typecheck・web build・全テスト）が落ちても自動で戻さず、知らせて known-good を書かない。段階 3 は GitHub の経路が公開するので、Publisher は公開後の全検査を流さない（`pages-release` の `full-validation` が今どおり流れる） | design 56 §2.1・D-56-14、design 57 §6 | 今は `r603-data-only-fast-path.test.ts`・`r1-6-watchdog-workflows.test.ts`（PUB-72）。Publisher の側は段階 4 の PR | 段階 3 は `pages-release.yml`（今どおり） |
 | PUB-CF-5 | **git からの取り込みと毎日の突き合わせ**（GitHub の書き手が残る段階 3〜5）: 毎回 develop の先端 T から作り直し（差分を R2 に積まない）、差分が空なら commit しない、`as_of` = max(event_time, 先端の `as_of`)（`generated_at` は入れない）、同じテーマの衝突は Publisher の版が勝ち 1 日 1 回だけ入れ直す、帰せない落ちで `cursor` を進めない、削除と rename は今の規則のまま（候補は消せない。人の PR の削除は `removed` に記録）、Publisher は P だけを commit し `data/state` を書かない。毎日の検査が許可の外のパスと台帳に無い App の commit を見つける。Pages の列が App の commit で待たされすぎない（I9） | design 56 §2.4、design 57 I1〜I12・§3.4・§5・§6.2・§8・§9 | Publisher の模擬（design 57 §11 の I1〜I12、PR2・PR4）、workflow のテスト（PR3）、偽の GitHub での毎日の検査（PR6） | 版の形式のライブラリ（PR2）、Publisher DO（PR4）、commit の client と毎日の検査（PR6） |
@@ -522,13 +522,13 @@ theme 系 workflow の入力検査・promotion は PUB-50・51・53・69 に、L
 
 | ID | 段階 3 | Publisher（段階 4 から、P のデータ） |
 |---|---|---|
-| PUB-01 | GitHub の経路に残る | Container・Publisher の CLI は Node で、失敗は非 0 で止まる（PR5） |
+| PUB-01 | GitHub の経路に残る | Container・Publisher の CLI は Node で、失敗は非 0 で止まる（ゲートの CLI `gate/gateCli.ts`: 落ちは 1、使い方の誤りは 2。#796） |
 | PUB-02 | GitHub の経路に残る | Publisher は SHA を Git Data API から読む（§5.1 の 2）。目録の `data_commit` の形は PR2 の目録の検証 |
 | PUB-03 | GitHub の経路に残る | PUB-CF-3・5: 指し先の `data_commit` は先端 T の祖先（不変条件 1）。段階 3 は `cf/shadow` の台帳で判定 |
 | PUB-04 | GitHub の経路に残る | PUB-CF-3: ref の更新は fast-forward だけ。そうでなければ先端から乗せ直す（design 57 §5.3・§5.4） |
 | PUB-05 | GitHub の経路に残る | PUB-CF-1 の G1: Publisher の commit の許可リスト = P（`@paperpilot/core/served-paths`） |
 | PUB-06 | GitHub の経路に残る | PUB-CF-1 の G1（git mode 100644 だけ） |
-| PUB-07 | GitHub の経路に残る | Publisher の候補の空の扱いは PR5（ゲートの CLI）で決めて本表に書く |
+| PUB-07 | GitHub の経路に残る | PUB-CF-1 の G1: 候補（publish・rebuild）のディレクトリが無い・ファイルが 0 件なら G1 で拒む（`slug` は null、依頼は失敗）。今の promote と同じ判定（#796 で決めた。`gate.ts` の `candidateShape`、`gateParity.system.test.ts`） |
 | PUB-08 | GitHub の経路に残る | PUB-CF-1 の G5・G7: `as_of` は max(event_time, 先端の `as_of`)（design 57 §3.4、PR2） |
 | PUB-09 | GitHub の経路に残る | 対象外（Publisher に kind の上書きは無い） |
 | PUB-10 | GitHub の経路に残る | PUB-CF-1 の G5: 集計 3 つを毎回 T から作り直す（design 57 §5.2） |
@@ -540,7 +540,7 @@ theme 系 workflow の入力検査・promotion は PUB-50・51・53・69 に、L
 | PUB-16 | GitHub の経路に残る | 対象外（Publisher は packager を使わない） |
 | PUB-17 | GitHub の経路に残る | Publisher の候補はテーマのディレクトリ 1 つ（PUB-CF-1 の G1） |
 | PUB-18 | GitHub の経路に残る | PUB-CF-1 の G1（symlink）・G2（候補による削除を拒む、design 57 §6.2） |
-| PUB-19 | GitHub の経路に残る | Publisher の候補の空の扱いは PR5 で決める（PUB-07 と同じ） |
+| PUB-19 | GitHub の経路に残る | 空の候補は PUB-07 と同じく G1 で拒む。T と同じバイトの候補は拒まず、ゲートは通って `changed: false`（commit しない、PUB-14・21）。今の promote と同じ（#796 で決めた。`gateParity.system.test.ts`） |
 | PUB-20 | GitHub の経路に残る | 対象外 |
 | PUB-21 | GitHub の経路に残る | PUB-CF-5: 差分が空なら commit しない |
 | PUB-22 | GitHub の経路に残る | Publisher の commit は Git Data API（シェルを通らない、PR6） |
@@ -591,7 +591,7 @@ theme 系 workflow の入力検査・promotion は PUB-50・51・53・69 に、L
 | PUB-67 | 対象外（移植しない） | 対象外 |
 | PUB-68 | GitHub の経路に残る | 対象外 |
 | PUB-69 | GitHub の経路に残る | Container の生成は同じ CLI と同じ引数 |
-| PUB-70 | GitHub の経路に残る（段階 3 は GitHub が公開し、同じ候補をゲートにも通して比べる） | PUB-CF-1（G1〜G10）＋ PUB-CF-2（web build と `validate bundle` は `pages.yml` の配備の前）。行ごとの行き先は下の表 |
+| PUB-70 | GitHub の経路に残る（段階 3 は GitHub が公開し、同じ候補をゲートにも通して比べる） | PUB-CF-1（G1〜G10）＋ PUB-CF-2（web build と `validate bundle` は `pages.yml` の配備の前）。行ごとの行き先は上の表 |
 | PUB-71 | GitHub の経路に残る | PUB-CF-4 |
 | PUB-72 | GitHub の経路に残る | PUB-CF-4 |
 
