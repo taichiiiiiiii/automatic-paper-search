@@ -4,11 +4,11 @@ AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグ�
 
 **主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。分野（テーマ）の家系図は、サイトのフォームから依頼できます。API（`apps/api`）が検査・重複確認・回数制限をしてから `theme-on-demand.yml` を起動し、テーマの家系図を作ります。自動の品質検査（artifact hash・strict schema・分類の割合など）を通ったものが「未監査（自動生成）」の印つきで、人が確認した「監査済み」のものは別に示します。検査を通らない結果は公開しません（fail closed）。強い関係（拡張・対比）は、引用文の手がかりから規則で推定した候補で、判定できた件数が少ない分野には、その旨が表示されます。未監査の系譜では、基礎文献リストだけを根拠にした「拡張」は「基礎文献として引用（手法の発展かは未確認）」という控えめな表示にして、強い関係の数には数えません（監査済みの系譜では、人が確認した関係としてそのまま示します）。
 
-> **構成（2026-12-19 時点）:** TypeScript（pnpm workspace）。サイトは Cloudflare Pages（プロジェクト `paperpilot`、https://paperpilot.pages.dev 。2026-10-09 に切替）、テーマ受付の API は Cloudflare Workers（`paperpilot-themes`）です。生成・公開・定期実行は今も GitHub Actions です。Cloudflare に実行・定期実行・データを一本化する移行は、オーナーが 2026-12-13 に承認した計画（[`docs/design/56-cloudflare-migration-plan.md`](docs/design/56-cloudflare-migration-plan.md)）で、段階 0 の実験道具（`apps/s2-probe`、`stage0-s2-probe.yml`）だけが入っています。本番はまだ何も移っていません。今後の計画は [`docs/design/40-post-cutover-roadmap.md`](docs/design/40-post-cutover-roadmap.md)、系譜の公開方針は [`docs/design/41-lineage-publication-and-reliability.md`](docs/design/41-lineage-publication-and-reliability.md)、運用は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md) を見てください。
+> **構成（2026-12-20 時点）:** TypeScript（pnpm workspace）。サイトは Cloudflare Pages（プロジェクト `paperpilot`、https://paperpilot.pages.dev 。2026-10-09 に切替）、テーマ受付の API は Cloudflare Workers（`paperpilot-themes`）です。生成・公開・定期実行は今も GitHub Actions です。Cloudflare に実行・定期実行・データを一本化する移行は、オーナーが 2026-12-13 に承認した計画（[`docs/design/56-cloudflare-migration-plan.md`](docs/design/56-cloudflare-migration-plan.md)）です。段階 1 の全体 Pacer（GitHub の run が Semantic Scholar・arXiv に送る前に、本番の Worker で送信間隔の予約を取る道具）は本番の Worker で有効になっています。段階 2（Container による生成）と段階 3（取り込み・ゲート・版の形式）は、コードの大部分が develop にマージ済みです。ただしまだ使っていません（Container の Worker `paperpilot-pipeline` は未デプロイ、Publisher の端点は無効で 404）。今後の計画は [`docs/design/40-post-cutover-roadmap.md`](docs/design/40-post-cutover-roadmap.md)、系譜の公開方針は [`docs/design/41-lineage-publication-and-reliability.md`](docs/design/41-lineage-publication-and-reliability.md)、運用は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md) を見てください。
 
 **今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**です（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）。直近の新しい分野（Knowledge Distillation、2026-12-09、run 48398184430）の実測は run の開始から公開まで **約 690 秒**（run 全体は 15.9 分）で、まだ達成できていません。GitHub のまま取れる短縮と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 16 件（監査済み 4・未監査 12。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
 
-**運用の形**（GitHub Actions。workflow は 20 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
+**運用の形**（GitHub Actions。workflow は 23 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
 
 - **テーマ生成**（`theme-on-demand.yml`）— サイトのフォームから 1 テーマだけ作って公開する（まばらな結果には拡張版を作る upgrade run が続く）
 - **テーマの一括再生成**（`regen-themes.yml`）— 家系図の規則や形式を変えたときの保守用
@@ -188,6 +188,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `data-audit.yml` | 家系図 JSON・監査コードの push/PR（パス指定）、手動 | テーマ seed と家系図の品質監査 |
 | `e2e.yml` | `apps/web`・`apps/api`・`packages/core`・`data/published` などの push/PR（`develop`）、手動 | Playwright（Chromium・WebKit・Firefox）と依頼フォームの結合テスト |
 | `lighthouse.yml` | `apps/web` などの push/PR、毎週月曜 02:00 UTC、手動 | Lighthouse CI（デスクトップ・モバイル）。明確な後退は失敗させる |
+| `container-image.yml` | パイプラインの image に触る PR（パス指定）、手動 | design 56 段階 2。GitHub の runner で `docker/pipeline/Dockerfile` を build し、秘密が入っていないこと・非 root で動くこと・ネットワークなしで CLI と埋め込みモデルが読めることを確かめる（image を push はしない） |
 | `pages.yml` | `develop` の公開対象の push、手動 | `pages-release.yml` を呼ぶ |
 | `pages-release.yml` | 呼び出し専用 | Cloudflare Pages への公開（validate → build → publish → record、data-only は `fast-publish`）と記録 |
 | `pages-rollback.yml` | 手動（`ROLLBACK` 確認） | 記録済みのデプロイに戻す |
@@ -202,6 +203,8 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `conference-on-demand.yml` | 手動 | 新しい学会カタログ → promote → 公開 |
 | `conference-watch.yml` | Worker の cron が月曜に dispatch、手動 | OpenReview で新しい回を検知し、承認待ちの Issue を開く（公開はしない） |
 | `conference-lineage-regen.yml` | 手動 | 指定した学会の家系図を LLM なしで作り直し → promote → 公開 |
+| `pipeline-deploy.yml` | 手動のみ（`develop` だけで動く） | design 56 段階 2。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy し、GitHub の secret から Worker の secret を写す。何も有効にしない |
+| `pacer-measure.yml` | 手動のみ | design 56 段階 1 の使い捨ての測定。公開済みの 1 テーマを全体 Pacer の on/off で作り直し、Semantic Scholar・arXiv の送信間隔と出力を比べる（公開はしない。段階 1 の測定が済んだら削除） |
 | `legacy-redirects.yml` | 手動（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
 | `stage0-s2-probe.yml` | 手動のみ（`apps/s2-probe/scripts/stage0-probe.mjs` から） | design 56 段階 0 の S2 送信元実験（GitHub runner 側）。使い捨てで、段階 0 が終わったら削除する |
 
@@ -211,7 +214,7 @@ GitHub の `schedule` を持つのは `lighthouse.yml`・`prod-e2e.yml` の 2 �
 
 ### Secrets
 
-登録は `gh secret list` と `gh secret list --env cloudflare-pages-deploy` で確かめられます（下は 2026-12-19 時点）。未登録のものは、workflow が参照するだけの任意の secret です（空なら使わない）。
+登録は `gh secret list` と `gh secret list --env <環境名>`（`cloudflare-pages-deploy`・`cloudflare-pipeline-deploy`）で確かめられます（下は 2026-12-20 時点）。未登録のものは、workflow が参照するだけの secret です（「任意」のものは空なら使わない）。
 
 | 名前 | 用途 | 登録 |
 |---|---|:--:|
@@ -219,12 +222,26 @@ GitHub の `schedule` を持つのは `lighthouse.yml`・`prod-e2e.yml` の 2 �
 | `PAPERPILOT_S2_API_KEY` | Semantic Scholar（`collect-weekly`・`conference-lineage-regen` は旧名 `S2_API_KEY` も予備として読む） | ✅ |
 | `PAPERPILOT_OPENALEX_API_KEY` | OpenAlex の無料 API キー（https://openalex.org/settings/api）。`Authorization: Bearer` で送る。1 日の予算がキーなし $0.10 から $1 に増える。テーマ家系図・週次/日次収集・新着フィードで使う。キーなしでも動くが、予算が尽きると OpenAlex をその実行中は止め、Semantic Scholar に切り替える（ログ行 `openalex budget: …`） | ✅ |
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Pages の公開・戻し（environment `cloudflare-pages-deploy` に置く） | ✅ |
+| `PAPERPILOT_PACER_TOKEN` | 全体 Pacer（design 56 段階 1）の認証トークン。本番の Worker の secret `PACER_TOKEN` と同じ値。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、`theme-on-demand`・`regen-themes`・`collect-weekly`・`conference-lineage-regen`・`pacer-measure` が Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy.yml` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
+| `PAPERPILOT_PIPELINE_TOKEN` | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy.yml` だけが読み、Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ） | ✅ |
+| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。`pipeline-deploy.yml`。無ければ deploy の前に止まる） | 未登録 |
 | `PAPERPILOT_GEMINI_API_KEY` | 家系図の予備の分類器（任意） | 未登録 |
 | `GEMINI_API_KEY` / `CLAUDE_API_KEY` | 週次収集の Stage 4（任意） | 未登録 |
 | `OPENALEX_EMAIL` | `PAPERPILOT_OPENALEX_EMAIL`（連絡先。OpenAlex は polite pool を廃止したので送らない。任意） | 未登録 |
 | `GH_PAT` | daily-watch の push（無ければ `github.token`） | 未登録 |
 | `SLACK_WEBHOOK_URL` | 通知と失敗通知 | 未登録 |
 | `LHCI_GITHUB_APP_TOKEN` | Lighthouse（任意） | 未登録 |
+
+リポジトリの変数は `gh variable list` で確かめられます（secret ではないので値も見えます）。
+
+| 名前 | 用途 | 登録 |
+|---|---|:--:|
+| `PAPERPILOT_PACER_URL` | 全体 Pacer の Worker の origin（`https`）。上の `PAPERPILOT_PACER_TOKEN` と組で使う | ✅ |
+| `PAPERPILOT_ARXIV_HTML` | arXiv の HTML から引用文を取るか（`on`） | ✅ |
+| `PAPERPILOT_CROSSREF_REFERENCES` | Crossref で参考文献を補うか（`on`。テーマの家系図だけ） | ✅ |
+| `PAPERPILOT_DBLP_VENUES` | DBLP で venue を直すか（`on`。テーマの家系図だけ） | ✅ |
+
+未登録の `PAPERPILOT_ARXIV_HTML_MAX_FETCHES`・`PAPERPILOT_GROQ_RPM`・`PAPERPILOT_LINEAGE_LLM`・`PAPERPILOT_S2_DESCENDANT_SEARCH` は、workflow が参照するだけの任意の変数です（空なら CLI の既定値。`PAPERPILOT_LINEAGE_LLM` は既定で `off`）。
 
 ## ディレクトリ構成
 
@@ -247,7 +264,7 @@ automatic-paper-search/
 │   └── config/       # config.yaml、config.daily-watch.yaml、denylist・alias、.env.example、conference-copy/
 ├── legacy/redirect/  # 旧 GitHub Pages の転送サイト
 ├── docs/             # design/（設計書 40〜56）、migration/（移行の記録と運用）、audit/（監査の記録）、policy/
-└── .github/          # workflows/（20 本）、actions/setup-pnpm/
+└── .github/          # workflows/（23 本）、actions/setup-pnpm/
 ```
 
 ## 拡張ポイント
