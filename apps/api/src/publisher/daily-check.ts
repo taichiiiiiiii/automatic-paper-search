@@ -13,9 +13,15 @@
  *      may touch nothing else;
  *   4. `cf/shadow` still contains the previous day's tip (it is outside
  *      develop's ruleset, so a force-push is possible: §5.6).
+ *   5. (#805) every first-parent commit on `cf/shadow` since the previous
+ *      run is in the ledger, whoever wrote it (only the Publisher writes
+ *      cf/shadow's own line); a diff GitHub truncated (≥ 300 files) and a
+ *      walk that could not reach the previous tip are findings too.
  *
  * `evaluateDailyCheck` is pure. `collectDailyCheckInput` reads GitHub with
- * a `contents: read` token (§5.7) and never writes. What an App commit
+ * a `contents: read` token (§5.7) and never writes. It walks each ref from
+ * its tip back to the tip the previous run recorded (#805: not by commit
+ * date — `since` trusts a date the committer chooses). What an App commit
  * "changes" is its diff against the base it was built on: the second
  * parent for a two-parent stage-3 commit (`[cf/shadow tip, T]`, §5.3), the
  * only parent otherwise. Other shapes (root, octopus) are findings.
@@ -46,6 +52,8 @@ export interface AppCommit {
   /** The App authored or committed it (false: found only because it is in the ledger). */
   by_app: boolean;
   files: AppCommitFile[];
+  /** #805: GitHub's compare lists at most 300 files; at or above that the list may be cut. */
+  files_truncated?: boolean;
 }
 
 export interface ShadowContinuity {
@@ -59,6 +67,12 @@ export interface DailyCheckInput {
   app_commits: AppCommit[];
   ledger: readonly Pick<LedgerEntry, "commit_sha" | "kind" | "ref" | "parent_shas">[];
   shadow: ShadowContinuity;
+  /** #805: cf/shadow's first-parent commits since the previous run (tip first). */
+  shadow_first_parent?: string[];
+  /** #805: a ref whose walk did not reach the previous run's tip. */
+  walk_problems?: { ref: string; reason: "anchor_missing" | "too_many_commits" }[];
+  /** #805: the tips this run walked from; the caller stores them as the next run's anchors. */
+  tips?: { develop: string; shadow: string | null };
 }
 
 export type FindingKind =
@@ -70,7 +84,10 @@ export type FindingKind =
   | "unexpected_commit_shape"
   | "handback_violation"
   | "shadow_rewritten"
-  | "shadow_missing";
+  | "shadow_missing"
+  | "unledgered_shadow_commit"
+  | "diff_truncated"
+  | "walk_incomplete";
 
 export interface DailyFinding {
   /** Stable de-dup key (same problem tomorrow = same key), as in watchdog/checks.ts. */
@@ -100,10 +117,22 @@ export function evaluateDailyCheck(input: DailyCheckInput): DailyFinding[] {
   const out: DailyFinding[] = [];
   const ledger = new Map(input.ledger.map((e) => [e.commit_sha, e]));
   const seen = new Set<string>();
+  const unledgered = new Set<string>();
   for (const c of input.app_commits) {
     const where = `${branchOf(c.ref)} の ${short(c.sha)}`;
     const entry = ledger.get(c.sha);
+    if (c.files_truncated === true) {
+      out.push(
+        finding(
+          "diff_truncated",
+          c.sha,
+          null,
+          `${where}: GitHub の差分が 300 ファイル以上で切れている（パスと mode を全部は確かめられない）`,
+        ),
+      );
+    }
     if (!entry) {
+      unledgered.add(c.sha);
       out.push(
         finding(
           "unledgered_app_commit",
@@ -182,6 +211,31 @@ export function evaluateDailyCheck(input: DailyCheckInput): DailyFinding[] {
       }
     }
   }
+  for (const sha of input.shadow_first_parent ?? []) {
+    if (ledger.has(sha) || unledgered.has(sha)) continue;
+    out.push(
+      finding(
+        "unledgered_shadow_commit",
+        sha,
+        null,
+        `cf/shadow の ${short(sha)}: 台帳に無い commit が cf/shadow の線にある（Publisher 以外の書き込み）`,
+      ),
+    );
+  }
+  for (const w of input.walk_problems ?? []) {
+    const why =
+      w.reason === "anchor_missing"
+        ? "前回の先端が見つからない"
+        : "前回の先端までの commit が多すぎて読み切れない";
+    out.push(
+      finding(
+        "walk_incomplete",
+        null,
+        w.ref,
+        `${branchOf(w.ref)}: ${why}（この範囲の App の commit を確かめられていない）`,
+      ),
+    );
+  }
   const s = input.shadow;
   if (s.previous_tip !== null) {
     if (s.current_tip === null) {
@@ -211,15 +265,20 @@ export function evaluateDailyCheck(input: DailyCheckInput): DailyFinding[] {
 
 // ------------------------------------------------------------------ I/O
 
+/** GitHub's compare API lists at most this many files (#805). */
+export const COMPARE_MAX_FILES = 300;
+
 export interface CollectOptions {
-  /** ISO time: commits since then are listed (the check runs daily; give it some overlap). */
-  since: string;
+  /**
+   * Tips the previous run recorded (`DailyCheckInput.tips`). `develop` is
+   * required — on the first run, the develop tip when the App was
+   * installed; `shadow` is null until cf/shadow has been seen once.
+   */
+  previous_tips: { develop: string; shadow: string | null };
   /** The App's bot login, e.g. `paperpilot-publisher[bot]`. */
   app_bot_login: string;
   ledger: DailyCheckInput["ledger"];
-  /** cf/shadow tip recorded by yesterday's run (null on the first run). */
-  previous_shadow_tip: string | null;
-  /** Bound on listed commits per ref (100 per page). */
+  /** Bound on compare pages per ref (100 commits per page). */
   max_pages?: number;
 }
 
@@ -230,20 +289,32 @@ interface ListedCommit {
   committer: string | null;
 }
 
-async function listCommits(
+const SHA1_RE = /^[0-9a-f]{40}$/;
+
+/**
+ * Commits reachable from `head` but not from `base` (GitHub's three-dot
+ * compare, paginated). `anchor_missing`: `base` is gone (404).
+ */
+async function commitsSince(
   gh: GitHubReader,
-  branch: string,
-  since: string,
+  base: string,
+  head: string,
   maxPages: number,
-): Promise<{ commits: ListedCommit[]; exists: boolean }> {
+): Promise<{
+  commits: ListedCommit[];
+  status: string | null;
+  problem: "anchor_missing" | "too_many_commits" | null;
+}> {
   const out: ListedCommit[] = [];
+  let status: string | null = null;
   for (let page = 1; page <= maxPages; page += 1) {
-    const q = new URLSearchParams({ sha: branch, since, per_page: "100", page: String(page) });
-    const { status, body } = await gh.get(`/commits?${q.toString()}`, [404, 409]);
-    // 404: no such branch; 409: empty repository.
-    if (status === 404 || status === 409) return { commits: out, exists: false };
-    const items = Array.isArray(body) ? body : [];
-    for (const it of items as Record<string, unknown>[]) {
+    const q = new URLSearchParams({ per_page: "100", page: String(page) });
+    const res = await gh.get(`/compare/${base}...${head}?${q.toString()}`, [404]);
+    if (res.status === 404) return { commits: out, status: null, problem: "anchor_missing" };
+    const body = res.body as { status?: unknown; total_commits?: unknown; commits?: unknown };
+    if (page === 1) status = typeof body.status === "string" ? body.status : null;
+    const items = Array.isArray(body.commits) ? (body.commits as Record<string, unknown>[]) : [];
+    for (const it of items) {
       out.push({
         sha: String(it.sha),
         parents: ((it.parents as { sha: string }[] | undefined) ?? []).map((p) => p.sha),
@@ -251,13 +322,10 @@ async function listCommits(
         committer: ((it.committer as { login?: string } | null) ?? null)?.login ?? null,
       });
     }
-    if (items.length < 100) return { commits: out, exists: true };
+    const total = typeof body.total_commits === "number" ? body.total_commits : out.length;
+    if (out.length >= total || items.length === 0) return { commits: out, status, problem: null };
   }
-  throw new GitHubApiError(
-    `more than ${maxPages * 100} commits on ${branch} since ${since}`,
-    0,
-    false,
-  );
+  return { commits: out, status, problem: "too_many_commits" };
 }
 
 /** Mode of each path in a commit's tree, walking directory trees (cached by tree sha). */
@@ -298,21 +366,83 @@ async function modesAt(
 }
 
 /**
- * Read GitHub for the daily check (contents: read). Returns the input for
- * `evaluateDailyCheck` plus today's cf/shadow tip, which the caller stores
- * as tomorrow's `previous_shadow_tip`.
+ * Read GitHub for the daily check (contents: read only, #805 asserts it).
+ * Each ref is walked from its tip back to the previous run's tip; the
+ * returned `tips` are the next run's `previous_tips`.
  */
 export async function collectDailyCheckInput(
   gh: GitHubReader,
   opts: CollectOptions,
 ): Promise<DailyCheckInput> {
+  if (gh.scope !== "read") throw new TypeError("the daily check needs a contents: read token");
+  const prev = opts.previous_tips;
+  if (!SHA1_RE.test(prev.develop))
+    throw new TypeError("previous_tips.develop must be a commit sha");
+  if (prev.shadow !== null && !SHA1_RE.test(prev.shadow)) {
+    throw new TypeError("previous_tips.shadow must be a commit sha or null");
+  }
+  const maxPages = opts.max_pages ?? 10;
   const ledgerShas = new Set(opts.ledger.map((e) => e.commit_sha));
+  const walkProblems: NonNullable<DailyCheckInput["walk_problems"]> = [];
+
+  const developTip = await gh.branchTip(branchOf(DEVELOP_REF));
+  if (developTip === null) throw new GitHubApiError("develop does not exist", 404, false);
+  const shadowTip = await gh.branchTip(branchOf(STAGE3_REF));
+
+  // develop: everything since the previous develop tip.
+  let developNew: ListedCommit[] = [];
+  if (developTip !== prev.develop) {
+    const r = await commitsSince(gh, prev.develop, developTip, maxPages);
+    developNew = r.commits;
+    if (r.problem) walkProblems.push({ ref: DEVELOP_REF, reason: r.problem });
+  }
+  // cf/shadow: since its previous tip (or, before it was first seen / when
+  // that tip is gone, since the previous develop tip).
+  let shadowNew: ListedCommit[] = [];
+  let contains: boolean | null = null;
+  if (shadowTip !== null) {
+    let anchorDone = false;
+    if (prev.shadow !== null) {
+      if (shadowTip === prev.shadow) {
+        contains = true;
+        anchorDone = true;
+      } else {
+        const r = await commitsSince(gh, prev.shadow, shadowTip, maxPages);
+        // 404: yesterday's tip is no longer reachable (rewritten and collected).
+        contains = r.status === "ahead" || r.status === "identical";
+        if (r.problem !== "anchor_missing") {
+          shadowNew = r.commits;
+          anchorDone = true;
+          if (r.problem) walkProblems.push({ ref: STAGE3_REF, reason: r.problem });
+        }
+      }
+    }
+    if (!anchorDone) {
+      const r = await commitsSince(gh, prev.develop, shadowTip, maxPages);
+      shadowNew = r.commits;
+      if (r.problem) walkProblems.push({ ref: STAGE3_REF, reason: r.problem });
+    }
+  }
+
+  // cf/shadow's own line: first parents from the tip, down to the previous
+  // tip or to develop's history (the first shadow commit's first parent).
+  const developSet = new Set(developNew.map((c) => c.sha));
+  const shadowById = new Map(shadowNew.map((c) => [c.sha, c]));
+  const firstParent: string[] = [];
+  let at: string | undefined = shadowTip ?? undefined;
+  while (at !== undefined && shadowById.has(at) && !developSet.has(at)) {
+    firstParent.push(at);
+    at = shadowById.get(at)!.parents[0];
+  }
+
   const appCommits: AppCommit[] = [];
   const treeCache = new Map<string, Map<string, { mode: string; type: string; sha: string }>>();
   const listed = new Set<string>();
-  for (const ref of CHECKED_REFS) {
-    const branch = branchOf(ref);
-    const { commits } = await listCommits(gh, branch, opts.since, opts.max_pages ?? 10);
+  const walks: [string, ListedCommit[]][] = [
+    [DEVELOP_REF, developNew],
+    [STAGE3_REF, shadowNew],
+  ];
+  for (const [ref, commits] of walks) {
     for (const c of commits) {
       // cf/shadow's history contains develop's (second parents): report each commit once,
       // under develop when it is reachable from there.
@@ -321,10 +451,13 @@ export async function collectDailyCheckInput(
       const byApp = c.author === opts.app_bot_login || c.committer === opts.app_bot_login;
       if (!byApp && !ledgerShas.has(c.sha)) continue;
       let files: AppCommitFile[] = [];
+      let truncated = false;
       const base = c.parents.length === 2 ? c.parents[1] : c.parents[0];
       if (base !== undefined && c.parents.length <= 2) {
         const { body } = await gh.get(`/compare/${base}...${c.sha}`);
-        const raw = ((body as { files?: Record<string, unknown>[] }).files ?? []).map((f) => ({
+        const rawFiles = (body as { files?: Record<string, unknown>[] }).files ?? [];
+        truncated = rawFiles.length >= COMPARE_MAX_FILES;
+        const raw = rawFiles.map((f) => ({
           path: String(f.filename),
           status: String(f.status) as AppCommitFile["status"],
           previous_path: typeof f.previous_filename === "string" ? f.previous_filename : null,
@@ -340,30 +473,21 @@ export async function collectDailyCheckInput(
           mode: f.status === "removed" ? null : (modes.get(f.path) ?? null),
         }));
       }
-      appCommits.push({ sha: c.sha, ref, parents: c.parents, by_app: byApp, files });
-    }
-  }
-  const current = await gh.branchTip(branchOf(STAGE3_REF));
-  let contains: boolean | null = null;
-  if (opts.previous_shadow_tip !== null && current !== null) {
-    if (current === opts.previous_shadow_tip) contains = true;
-    else {
-      const { status, body } = await gh.get(
-        `/compare/${opts.previous_shadow_tip}...${current}`,
-        [404],
-      );
-      // 404: yesterday's tip is no longer reachable (rewritten and collected).
-      const st = status === 404 ? null : (body as { status?: string }).status;
-      contains = st === "ahead" || st === "identical";
+      const commit: AppCommit = { sha: c.sha, ref, parents: c.parents, by_app: byApp, files };
+      if (truncated) commit.files_truncated = true;
+      appCommits.push(commit);
     }
   }
   return {
     app_commits: appCommits,
     ledger: opts.ledger,
     shadow: {
-      previous_tip: opts.previous_shadow_tip,
-      current_tip: current,
+      previous_tip: prev.shadow,
+      current_tip: shadowTip,
       contains_previous: contains,
     },
+    shadow_first_parent: firstParent,
+    walk_problems: walkProblems,
+    tips: { develop: developTip, shadow: shadowTip },
   };
 }

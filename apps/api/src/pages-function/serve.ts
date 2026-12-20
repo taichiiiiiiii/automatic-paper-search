@@ -17,7 +17,22 @@
  *   If-None-Match answers 304 without reading R2.
  * - Fail closed: no pointer / a manifest that does not validate / a missing
  *   object → 503 `no-store` (a stale pointer is kept and used while a
- *   refresh fails).
+ *   refresh fails, but at most `maxStaleMs` = 60 s after it was read; then
+ *   503, #805).
+ * - Non-canonical spellings of P (#805): a routed request whose
+ *   percent-decoded, slash-collapsed path is in P but whose raw path is not
+ *   (`/themes/%61lpha/lineage.json`, `/themes//alpha/...`) is a 404 — it is
+ *   never handed to the static assets, which would decode it and serve the
+ *   old static copy of a P file.
+ * - The pointer's `manifest_key` must be `releases/<this channel>/<stamp>-
+ *   <its version id>.json` (#805).
+ * - R2 trust (#805): the bucket is private and only the Publisher writes it;
+ *   objects are content-addressed (`objects/sha256/<hex>`) and written before
+ *   the manifest that names them is verified (design 57 §5.1 step 9). The
+ *   Function does NOT re-hash a body (that would buffer up to 20 MiB per
+ *   request); it trusts the key. A corrupted object would serve wrong bytes
+ *   under the right ETag, so integrity of R2 rests on the Publisher's
+ *   write-side check and the bucket staying private.
  */
 
 import {
@@ -33,6 +48,8 @@ export const FUNCTION_LIMITS = Object.freeze({
   negativeTtlMs: 5_000,
   maxNegativeEntries: 1_000,
   maxCachedManifests: 4,
+  /** #805: a pointer older than this (refreshes failing) is no longer used: 503. */
+  maxStaleMs: 60_000,
 });
 
 export type FunctionChannel = "shadow" | "prod";
@@ -65,6 +82,36 @@ interface VersionView {
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const VERSION_ID_RE = /^v-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$/;
+/** `releases/<channel>/<UTC stamp>-<version id>.json` (pipeline `manifestKey`, #805). */
+const MANIFEST_KEY_RE =
+  /^releases\/(shadow|prod)\/[0-9]{8}T[0-9]{6}Z-(v-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6})\.json$/;
+
+/** #805: the key names this channel and this version, in the pipeline's exact shape. */
+export function manifestKeyMatches(
+  key: unknown,
+  expect: { channel: FunctionChannel; version_id: string },
+): boolean {
+  if (typeof key !== "string") return false;
+  const m = MANIFEST_KEY_RE.exec(key);
+  return m !== null && m[1] === expect.channel && m[2] === expect.version_id;
+}
+
+/**
+ * #805: the P path a non-canonical spelling would reach once decoded
+ * (percent-escapes, repeated slashes), or null when there is none or the
+ * raw path is already canonical.
+ */
+export function nonCanonicalServedPath(rawPath: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return null;
+  }
+  const canonical = decoded.replace(/\/{2,}/g, "/");
+  if (canonical === rawPath) return null;
+  return servedRepoPathForUrl(canonical);
+}
 
 /** The subset of `paperpilot-release-v1` the Function relies on; null when it does not hold. */
 export function parseManifestFiles(
@@ -118,7 +165,10 @@ export class ThemeDataServer {
       this.current = null;
       return;
     }
-    if (!VERSION_ID_RE.test(p.version_id) || typeof p.manifest_key !== "string") {
+    if (
+      !VERSION_ID_RE.test(p.version_id) ||
+      !manifestKeyMatches(p.manifest_key, { channel: this.deps.channel, version_id: p.version_id })
+    ) {
       throw new Error("bad pointer");
     }
     let files = this.manifests.get(p.manifest_key);
@@ -167,6 +217,13 @@ export class ThemeDataServer {
     } else if (stale && this.inflight) {
       await this.inflight;
     }
+    // #805: a stale pointer bridges a short outage; it is not a fallback forever.
+    if (
+      this.current !== null &&
+      this.deps.now() - this.current.fetchedAt > FUNCTION_LIMITS.maxStaleMs
+    ) {
+      return null;
+    }
     return this.current?.version ?? null;
   }
 
@@ -180,7 +237,11 @@ export class ThemeDataServer {
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const repoPath = servedRepoPathForUrl(url.pathname);
-    if (repoPath === null) return this.deps.assets(request);
+    if (repoPath === null) {
+      // #805: never let the static copy answer a disguised P path.
+      if (nonCanonicalServedPath(url.pathname) !== null) return notFound();
+      return this.deps.assets(request);
+    }
     if (request.method !== "GET" && request.method !== "HEAD") return this.deps.assets(request);
 
     let v = await this.version();

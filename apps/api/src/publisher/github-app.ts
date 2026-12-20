@@ -318,6 +318,23 @@ export async function createInstallationToken(opts: {
   };
 }
 
+/**
+ * #805: run one job with its own token and revoke it in `finally`, whatever
+ * the job does (return, throw). A revoke failure is ignored (the token
+ * expires within the hour); the job's own result or error wins.
+ */
+export async function withInstallationToken<T>(
+  opts: Parameters<typeof createInstallationToken>[0],
+  fn: (token: InstallationToken) => Promise<T>,
+): Promise<T> {
+  const token = await createInstallationToken(opts);
+  try {
+    return await fn(token);
+  } finally {
+    await revokeInstallationToken(opts.fetch, token.token);
+  }
+}
+
 /** End a job's token early (after `done`); failures are ignored (it expires in 1 h anyway). */
 export async function revokeInstallationToken(fetchImpl: FetchLike, token: string): Promise<void> {
   await githubRequest(fetchImpl, `token ${token}`, "DELETE", "/installation/token").catch(
