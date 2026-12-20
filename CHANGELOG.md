@@ -6,7 +6,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
-### Removed — #791 の待ち行列の実験を片付け（Refs #791）
+### Removed — #791 の待ち行列の実験を片付け（#815、Refs #791）
 
 - 使い捨ての `exp-791-pages-queue.yml`・`exp-791-release.yml` とそのテストを削除し、`EXPECTED_WORKFLOW_FILES` から外した。実験（run 50582400211）は期待どおり: run 名で選んだ待ち中の caller run だけを取り消せ、theme-on-demand 役と holder は成功、FIFO も保たれた。結果は #791 に記録。
 
