@@ -89,7 +89,11 @@ export async function handlePipelineRequest(
       const r = await backend.start(spec);
       return reply(r.body, r.status);
     }
-    return reply(op === "status" ? await backend.status() : await backend.stop(), 200);
+    if (op === "status") return reply(await backend.status(), 200);
+    const stopped = await backend.stop();
+    // #819: stop during a start is refused (the start has written its
+    // record and alarm but not run the Container yet): 409, retry.
+    return reply(stopped, stopped.ok === false && stopped.error === "starting" ? 409 : 200);
   } catch {
     return reply({ ok: false, error: "pipeline_unavailable" }, 503);
   }

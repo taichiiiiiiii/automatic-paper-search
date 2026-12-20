@@ -31,9 +31,11 @@ import {
 } from "../../src/pipeline/container-env.js";
 import {
   type ContainerControl,
+  deleteAlarmIfRun,
   type PipelineRunRecord,
   type RunStore,
   registerEgressIntercepts,
+  type StartResult,
   startPipelineRun,
   stopPipelineRun,
 } from "../../src/pipeline/container-run.js";
@@ -558,6 +560,103 @@ describe("startPipelineRun / stopPipelineRun", () => {
   });
 });
 
+describe("#819: #817 re-review follow-ups", () => {
+  const now = () => 1_000;
+
+  it("stop/alarm race: a start that lands while destroy() awaits keeps its ceiling alarm", async () => {
+    const c = fakeContainer();
+    const store = memoryStore();
+    const gate = { starting: false };
+    await startPipelineRun({ container: c, entrypoints, store, env: FULL_ENV, gate, now }, SPEC);
+    const destroy = c.destroy;
+    let second: StartResult | null = null;
+    c.destroy = async (error?: unknown) => {
+      await destroy(error);
+      // The Durable Object's input gate is open while destroy() awaits:
+      // a new start runs to completion here.
+      second = await startPipelineRun(
+        { container: c, entrypoints, store, env: FULL_ENV, gate, now: () => 2_000 },
+        { ...SPEC, runId: "shadow-2" },
+      );
+    };
+    const stopped = await stopPipelineRun(
+      { container: c, store, gate, now: () => 1_500 },
+      "stopped",
+    );
+    expect(stopped).toEqual({ ok: true, wasRunning: true });
+    expect(second).toMatchObject({ status: 202 });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(store.peek()).toEqual({ runId: "shadow-2", lane: "background", startedAt: 2_000 });
+    // The new run's ceiling is the last alarm operation (not deleted).
+    expect(store.alarms.at(-1)).toBe(2_000 + PIPELINE_MAX_RUN_MS);
+  });
+
+  it("the monitor() callback of an old run never deletes a newer run's alarm", async () => {
+    const store = memoryStore();
+    await store.put({ runId: "new", lane: "quick", startedAt: 5 });
+    await store.setAlarm(99);
+    await deleteAlarmIfRun(store, "old");
+    expect(store.alarms).toEqual([99]);
+    await deleteAlarmIfRun(store, "new");
+    expect(store.alarms).toEqual([99, null]);
+  });
+
+  it("L2 rollback: a previous record without endedAt is closed as exited, not restored as running", async () => {
+    const bad = fakeContainer();
+    bad.onStart = () => {
+      throw new Error("no capacity");
+    };
+    const s = memoryStore();
+    await s.put({ runId: "old", lane: "quick", startedAt: 1 });
+    const r = await startPipelineRun(
+      { container: bad, entrypoints, store: s, env: FULL_ENV, gate: { starting: false }, now },
+      SPEC,
+    );
+    expect(r).toEqual({ status: 503, body: { ok: false, error: "start_failed" } });
+    expect(s.peek()).toEqual({
+      runId: "old",
+      lane: "quick",
+      startedAt: 1,
+      endedAt: 1_000,
+      outcome: "exited",
+    });
+    expect(s.alarms.at(-1)).toBeNull();
+  });
+
+  it("a throw after container.start() is logged, not propagated (the run keeps its record and ceiling)", async () => {
+    for (const breakIt of ["inactivity", "monitor"] as const) {
+      const c = fakeContainer();
+      if (breakIt === "inactivity")
+        c.setInactivityTimeout = async () => {
+          throw new Error("rpc reset");
+        };
+      else
+        c.monitor = () => {
+          throw new Error("monitor unavailable");
+        };
+      const store = memoryStore();
+      const lines: string[] = [];
+      const r = await startPipelineRun(
+        {
+          container: c,
+          entrypoints,
+          store,
+          env: FULL_ENV,
+          gate: { starting: false },
+          now,
+          log: (l) => lines.push(l),
+        },
+        SPEC,
+      );
+      expect(r).toEqual({ status: 202, body: { ok: true, runId: "shadow-1", startedAt: 1_000 } });
+      expect(c.running).toBe(true);
+      expect(store.peek()).toEqual({ runId: "shadow-1", lane: "background", startedAt: 1_000 });
+      expect(store.alarms).toEqual([1_000 + PIPELINE_MAX_RUN_MS]);
+      expect(lines.some((l) => l.includes("after start") && l.includes("shadow-1"))).toBe(true);
+    }
+  });
+});
+
 describe("/api/pipeline routes", () => {
   const TOKEN = "pipeline-token-QQQQ7777";
   function backend() {
@@ -669,6 +768,21 @@ describe("/api/pipeline routes", () => {
     expect(get.status).toBe(405);
     const unknown = await handlePipelineRequest(req("/api/pipeline/exec", {}), ENV, b.make);
     expect(unknown.status).toBe(404);
+  });
+
+  it("#819: stop during a start answers 409 starting (retry), not 200", async () => {
+    const b = backend();
+    const make = (slot: string): PipelineSlotBackend => ({
+      ...b.make(slot),
+      stop: async () => ({ ok: false, error: "starting" }),
+    });
+    const res = await handlePipelineRequest(
+      req("/api/pipeline/stop", { slot: "shadow-0" }),
+      ENV,
+      make,
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ ok: false, error: "starting" });
   });
 });
 

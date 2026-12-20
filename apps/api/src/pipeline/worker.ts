@@ -84,7 +84,9 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     // runs on this object until the start sequence has finished; the
     // StartGate inside startPipelineRun is the same guarantee in testable
     // form. The sequence is a few intercept RPCs + storage writes, far
-    // below blockConcurrencyWhile's 30 s limit.
+    // below blockConcurrencyWhile's 30 s limit. A throw escaping the
+    // callback would reset this object, so startPipelineRun logs (never
+    // throws) anything that fails after container.start() (#819).
     return this.ctx.blockConcurrencyWhile(() =>
       startPipelineRun(
         {

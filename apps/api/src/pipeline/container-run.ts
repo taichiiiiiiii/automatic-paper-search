@@ -98,6 +98,22 @@ export async function registerEgressIntercepts(
   await container.interceptAllOutboundHttp(entrypoints.deny);
 }
 
+/**
+ * #819 (#817 re-review): deletes the ceiling alarm only while the stored
+ * record still belongs to `runId` (or no record exists). A Durable Object
+ * has ONE alarm: when another run's start wrote its record and alarm while
+ * this run's stop / exit handler was awaiting (destroy() opens the input
+ * gate), deleting unconditionally would leave that new Container without
+ * its hard ceiling.
+ */
+export async function deleteAlarmIfRun(
+  store: Pick<RunStore, "get" | "deleteAlarm">,
+  runId: string | undefined,
+): Promise<void> {
+  const cur = await store.get();
+  if (cur === null || cur.runId === runId) await store.deleteAlarm();
+}
+
 export type StartResult =
   | { status: 202; body: { ok: true; runId: string; startedAt: number } }
   | { status: 409; body: { ok: false; error: "already_running" | "starting" } }
@@ -172,9 +188,20 @@ async function startLocked(
   } catch {
     await store.deleteAlarm();
     if (previous === null) await store.clear();
+    else if (previous.endedAt === undefined)
+      // #819: the previous run's end was never recorded, and no Container
+      // is running (start() refuses otherwise): restoring it as-is would
+      // leave a record "in progress" forever. Close it like stop() does
+      // for a Container that already ended.
+      await store.put({ ...previous, endedAt: deps.now(), outcome: "exited" });
     else await store.put(previous);
     return { status: 503, body: { ok: false, error: "start_failed" } };
   }
+  // #819: from here on the Container RUNS, with its record and ceiling
+  // alarm already stored. A throw below must not escape: inside
+  // blockConcurrencyWhile it would reset the Durable Object and answer the
+  // operator 503 for a run that is in fact running (a retry would then get
+  // 409 already_running). Log it and answer 202; the alarm still bounds it.
   const record = async (outcome: "exited" | "failed") => {
     const cur = await store.get();
     // L4: a run already ended by stop/alarm (endedAt set BEFORE destroy)
@@ -182,14 +209,29 @@ async function startLocked(
     // failure of the run.
     if (cur && cur.runId === spec.runId && cur.endedAt === undefined) {
       await store.put({ ...cur, endedAt: deps.now(), outcome });
-      await store.deleteAlarm();
+      await deleteAlarmIfRun(store, spec.runId);
     }
   };
-  container.monitor().then(
-    () => record("exited"),
-    () => record("failed"),
-  );
-  await container.setInactivityTimeout(PIPELINE_MAX_RUN_MS);
+  const afterStart = (step: string, error: unknown) =>
+    deps.log?.(
+      `pipeline: run ${spec.runId} ${step} failed after start (${error instanceof Error ? error.message : String(error)}); the ceiling alarm still applies`,
+    );
+  try {
+    container
+      .monitor()
+      .then(
+        () => record("exited"),
+        () => record("failed"),
+      )
+      .catch((error: unknown) => afterStart("exit record", error));
+  } catch (error) {
+    afterStart("monitor", error);
+  }
+  try {
+    await container.setInactivityTimeout(PIPELINE_MAX_RUN_MS);
+  } catch (error) {
+    afterStart("setInactivityTimeout", error);
+  }
   deps.log?.(
     `pipeline: started run ${spec.runId} lane=${spec.lane} (${hosts.length} egress hosts)`,
   );
@@ -223,6 +265,8 @@ export async function stopPipelineRun(
   if (cur && cur.endedAt === undefined)
     await deps.store.put({ ...cur, endedAt: deps.now(), outcome: final });
   if (wasRunning) await deps.container.destroy(new Error(`pipeline run ${outcome}`));
-  await deps.store.deleteAlarm();
+  // #819: destroy() opens the input gate; a new start may have written its
+  // own record and ceiling alarm meanwhile — never delete that one.
+  await deleteAlarmIfRun(deps.store, cur?.runId);
   return { ok: true, wasRunning };
 }
