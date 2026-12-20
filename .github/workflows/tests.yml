@@ -10,11 +10,25 @@ on:
   pull_request:
   push:
     branches: [develop, main]
+    # design 57 §9.4, D-57-6 (#788): a push that changes only served data
+    # paths (apps/pipeline/src/release/dataOnly.ts isDataOnlyPath; the
+    # contract test pins this list to it) does not run the suite. The data
+    # writers push with github.token, which never triggered it anyway; the
+    # data checks are promote's table and data-audit. PRs are unaffected.
+    paths-ignore:
+      - "data/published/themes/*/*.json"
+      - "data/published/themes/*/feed.xml"
+      - "data/published/themes/themes-manifest.json"
+      - "data/published/themes/_quality.json"
+      - "data/published/lineage-quality-v1.json"
   workflow_dispatch:
 
+# D-57-6 (#788): pushes get one group per commit and are never cancelled, so
+# a later develop push no longer cancels the tests of a code merge. PRs (and
+# manual runs) keep one group per ref with cancel-in-progress.
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'push' && format('tests-push-{0}', github.sha) || format('tests-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions: {}
 
