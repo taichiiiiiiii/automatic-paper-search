@@ -26,6 +26,7 @@
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 import { requestWithRetry } from "../../collect/http/requestWithRetry.js";
 import { firstUnusable } from "../../collect/signals/payload.js";
+import { canonicalIntents } from "../classify/citationFunction.js";
 import { IncompleteFetchError } from "../fetch-state/completeness.js";
 import {
   fetchRelatedViaOpenalex,
@@ -207,8 +208,11 @@ export async function fetchRelated(
     if (p && p.paperId && p.title) {
       const enriched: Record<string, unknown> = { ...p };
       enriched._is_influential = "isInfluential" in entry ? Boolean(entry.isInfluential) : null;
-      const rawIntents = entry.intents;
-      enriched._intents = Array.isArray(rawIntents) ? rawIntents.map((i) => String(i)) : null;
+      // #778: S2's intents order differs per request; the fixed list is what
+      // the versioned cache stores (older cached entries keep their order
+      // and are fixed again where they are read: `heuristicEvidenceInput`,
+      // `knownIntents`).
+      enriched._intents = canonicalIntents(entry.intents);
       items.push(enriched as unknown as ThemePaper);
     }
   }

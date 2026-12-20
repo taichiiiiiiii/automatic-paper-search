@@ -39,6 +39,7 @@ import { dirname, join } from "node:path";
 import { IdentityError, normalizeAlias } from "@paperpilot/core/identity";
 import { validateConferenceSlug } from "@paperpilot/core/slug";
 import { atomicWriteText } from "../../collect/state/atomic.js";
+import { canonicalIntents } from "../classify/citationFunction.js";
 import {
   LINEAGE_ARTIFACT_VERSION,
   requirePaperId,
@@ -362,7 +363,8 @@ function intentRecordOf(paper: PaperLike, ref: RawRef | null): PaperLike {
   return {
     ...paper,
     _is_influential: ref && typeof ref.isInfluential === "boolean" ? ref.isInfluential : null,
-    _intents: ref && Array.isArray(ref.intents) ? ref.intents.map(String) : null,
+    // #778: the fixed list (no ref = null, as before).
+    _intents: ref && Array.isArray(ref.intents) ? canonicalIntents(ref.intents) : null,
   };
 }
 

@@ -12,9 +12,12 @@ import {
   API_RELATIONS,
   type ApiRelation,
   CUE_RULES,
+  classifyS2Pair,
   type V1MappedRelation,
 } from "../../../src/lineage/classify/apiRelations.js";
 import {
+  type CitationRuleInput,
+  canonicalIntents,
   citationBasisFor,
   citationDetailEnabled,
   citationDetailFor,
@@ -178,5 +181,70 @@ describe("citation basis, intents, detail", () => {
     expect(citationDetailEnabled({})).toBe(true);
     expect(citationDetailEnabled({ PAPERPILOT_CITATION_DETAIL: "on" })).toBe(true);
     expect(citationDetailEnabled({ PAPERPILOT_CITATION_DETAIL: " OFF " })).toBe(false);
+  });
+});
+
+// #778: Semantic Scholar returns the same intents in a different order on
+// every request, so a rebuild moved `citation.intents` (and nothing else).
+// The written detail and every rule read the intents as a set.
+describe("#778: S2 intents in a fixed order", () => {
+  // The three orders one flash-attention rebuild actually returned.
+  const ORDERS = [
+    ["methodology", "background", "result"],
+    ["result", "background", "methodology"],
+    ["result", "methodology", "background"],
+  ];
+  const SORTED = ["background", "methodology", "result"];
+  const CONTEXT_NO_CUE: CitationRuleInput = {
+    relation: "background",
+    rule: "context_no_cue",
+    cue: false,
+    fromAbstract: false,
+  };
+
+  it("canonicalIntents: every string once, ascending; null, an absent list and an empty list stay what they are", () => {
+    expect(canonicalIntents(["result", "background", "methodology"])).toEqual(SORTED);
+    expect(canonicalIntents(["b", "a", "b"])).toEqual(["a", "b"]);
+    expect(canonicalIntents([])).toEqual([]);
+    expect(canonicalIntents(null)).toBeNull();
+    expect(canonicalIntents(undefined)).toBeNull();
+    // Not a list at all is "no intents", never an error (fail closed).
+    expect(canonicalIntents("methodology")).toBeNull();
+  });
+
+  it("knownIntents returns the same list whatever order S2 answers in", () => {
+    for (const order of ORDERS) expect(knownIntents(order)).toEqual(SORTED);
+    expect(knownIntents(["Result", "result", "Background"])).toEqual(["background", "result"]);
+  });
+
+  it("citationDetailFor writes the same citation (label, rule, intents, quote hash) for every order", () => {
+    const quote = "Prior work such as [3] uses a transformer.";
+    const details = ORDERS.map((intents) =>
+      citationDetailFor(CONTEXT_NO_CUE, "baseline_only", { intents, isInfluential: null }, quote),
+    );
+    for (const detail of details) expect(detail).toEqual(details[0]);
+    expect(details[0]).toEqual({
+      function: "mentions",
+      basis: "sentence",
+      rule: "context_no_cue",
+      intents: SORTED,
+      influential: null,
+      quote_sha256: sha256Hex(quote),
+    });
+  });
+
+  it("classifyS2Pair's rule, relation, confidence and evidence do not depend on the order", () => {
+    const results = ORDERS.map((intents) =>
+      classifyS2Pair({
+        found: true,
+        intents,
+        contexts: ["We build on the method of [3]."],
+        isInfluential: true,
+      }),
+    );
+    for (const result of results) expect(result).toEqual(results[0]);
+    // Rule set v3 reads `result` before `methodology` + influential; the
+    // rule itself is not what this test is about — the order is.
+    expect(results[0]?.rule).toBe("intent_result");
   });
 });
