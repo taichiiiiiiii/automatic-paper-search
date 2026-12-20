@@ -9,6 +9,10 @@
  * allow-list (#799) is compared with P over every tracked file in
  * apps/api/test/publisher/commit-client.test.ts (it lives in the Worker
  * package, whose sources this package does not compile).
+ * The Pages Function
+ * `_routes.json` include (#800) is built by `servedRouteIncludes` in the
+ * definition module and checked below; the Function itself answers only
+ * `servedRepoPathForUrl` paths (apps/api/test/pages-function).
  */
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -20,6 +24,7 @@ import {
   SERVED_MAX_FILE_BYTES,
   SERVED_REPO_PREFIX,
   servedRepoPathForUrl,
+  servedRouteIncludes,
   servedThemeSlug,
   servedUrlPath,
 } from "@paperpilot/core/served-paths";
@@ -98,6 +103,38 @@ describe("P: membership (design 57 §3.1)", () => {
     expect(servedThemeSlug("data/published/themes/_quality.json")).toBeNull();
     expect(servedThemeSlug("data/published/themes/themes-manifest.json")).toBeNull();
     expect(servedThemeSlug("data/published/cvpr-2026/lineage.json")).toBeNull();
+  });
+});
+
+describe("P: the Pages Function routes (#800)", () => {
+  /** Pages route globs: `*` matches any characters, `/` included. */
+  const matches = (rule: string, url: string) =>
+    new RegExp(
+      `^${rule
+        .split("*")
+        .map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+        .join(".*")}$`,
+    ).test(url);
+
+  it("the include covers every served URL (a superset: the Function filters by P)", () => {
+    const include = servedRouteIncludes();
+    expect(include).toEqual(["/themes/*", "/lineage-quality-v1.json"]);
+    const urls = [
+      ...SERVED_EXACT_PATHS,
+      "data/published/themes/abc/lineage.json",
+      "data/published/themes/abc/feed.xml",
+    ].map((p) => `/${servedUrlPath(p)}`);
+    for (const url of urls)
+      expect(
+        include.some((r) => matches(r, url)),
+        url,
+      ).toBe(true);
+    for (const url of ["/cvpr-2026/papers.json", "/search-index-v2.json", "/conferences.json"]) {
+      expect(
+        include.some((r) => matches(r, url)),
+        url,
+      ).toBe(false);
+    }
   });
 });
 

@@ -21,6 +21,15 @@ follows [Semantic Versioning](https://semver.org/) and the
 - テストは偽の GitHub（本物の入れ子の木・祖先・fast-forward の規則・token の権限・失敗の注入）で: develop の ref に一度も書かないこと、人工的な `apps/**` の App の commit を見つけること（段階 3 の受け入れの形）、許可リストと P が全 tracked ファイルで一致すること。
 - どこにも配線していない（route・Workflow・secret・App は PR8 とオーナーの準備の後）。本番の動きは変わらない。
 
+### Added — 段階 3 PR7: Pages Function（本番では off）と PUB-CF-6 のヘッダーの比較（#800、design 57 §3.3・§3.5・§5.6、Refs #782 #718）
+
+- `apps/api/src/pages-function/`: テーマのデータ（P）を R2 の版から配る Function。版の目録の `files` だけを見て答え（無いパスは 404、静的なコピーには落ちない）、指し先は 10 s キャッシュ、無いパスでの取り直しは 2 s に 1 回まで・取り直しても無いパスは 5 s だけ 404 を覚える、P の外は静的なファイルへ。ヘッダーは今の静的な応答と同じ値を付け直す（PUB-CF-6）。ETag は sha256 で 304 は R2 を読まない。読めないときは 503 `no-store`。
+- `_routes.json` は `@paperpilot/core/served-paths` の `servedRouteIncludes()`（`/themes/*` と `/lineage-quality-v1.json`）から作る。
+- **本番には入れない（PR8 まで）**: Function のコードは `functions/` ではなく `src/` の下で、本番の deploy の作業ディレクトリ（`apps/api`）に `functions/` は無い。テストで固定（`prod-off.test.ts`）。入っても `PP_THEME_FUNCTION=shadow` でなければ素通り。
+- 本番（`paperpilot.pages.dev`）の静的な応答のヘッダーを curl で記録（7 パスと 304）し、Function の応答と比べるテスト（`pub-cf-6.test.ts`）。`_headers` の `/*` の規則とも一致させる。
+- `copy-data.ts`・`webArtifact.ts` の feed の slug を 80 文字から P の 64 文字に揃えた（今の最長は 42 文字、コピーされるファイルは 511 件のまま）。
+- 本番の配信・Pages の配備・公開の基準は変わらない。
+
 ### Changed — 段階 3 PR4 の後続: Publisher DO の再レビューの提案（#795、design 57 §7 の 5・§12 の PR4 の (12)、Refs #790 #782）
 
 - `clear_rollback_hold` は `rollback_id`（hold を立てた stuck の記録）と明示の確認（`reverted_tip` か `confirm_ref_reverted: true`）を必須にし、知らせに残す。外す前に GitHub で戻したか・先端が Vp と同じバイトかを確かめる手順を design 57 §7 に足した。`pending` の仕事の記録への `mark_rollback_stuck` は `force: true` が要る。
