@@ -13,6 +13,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 - D-57-16 の書き直し: ロールバックの revert は、消すことにならない部分（悪い版が変えただけのテーマ）を戻して commit し、悪い版がファイルを足したテーマだけを `held` で保留する（Publisher は消さない。指し先は Vp のまま、`*` の hold は残す）。人の PR が足されたファイルを消した後、運用者の `retry_rollback` の仕事が先端と Vp が同じと確かめて hold を外す。PR5 の「次の仕事が `done(unchanged)` で終わる」という誤った記述を消した。`rebuild.ts` の `planRevert` と apps/api の `planRollbackRevert` は `held` を返し、削除のリストを返さない。
 - Publisher DO: `done` の `held`・`retry_rollback` を足した。`clear_rollback_hold` は `reverted_tip` が悪い版の commit なら 409、`reverted_tip` と `confirm_ref_reverted: false` の矛盾は 400、`*` の hold に `rollback_id` を持たせて持ち主を比べ、`held` の記録には効かない。書き込みの失敗の後の読み直しも失敗したら poisoned にして `ctx.abort()`（以後は 503）。`*` の hold が 6 時間立ち続けるたびに知らせる。テスト `apps/api/test/publisher/review-802.test.ts`（9 件、直す前の `src` では全部落ちる）。フラグ `PUBLISHER_ENABLED` は off のまま（本番の動きは変わらない）。
 
+### Added — 段階 3 PR6: GitHub App の commit の client と毎日の検査（#799、design 57 §5.3・§5.7・§8、Refs #782 #718）
+
+- `apps/api/src/publisher/github-app.ts`: App の JWT（RS256、GitHub の PKCS#1 の鍵も読む）、仕事ごとの installation token（本リポジトリだけ・`contents: write` か `contents: read` の 1 つだけ。広い権限が返れば取り消して使わない）、REST の呼び出しと再試行してよい失敗の分け方（5xx・429・速さの制限）。
+- `commit-client.ts`: §5.3 の commit（変わった P のファイルだけの tree → 親 `[cf/shadow の先端, T]` の commit → `force: false` の ref の更新）。ref は `refs/heads/cf/shadow` の定数で、ほかの ref への書き込みは拒む。許可リストは P・mode 100644・20 MiB 以下、`handback` だけ §8 の 1 ファイル。`cf/shadow` が無ければ最初の commit で作る（親 `[T の最初の親, T]`）。
+- `daily-check.ts`: 毎日の検査（読むだけの token）。App の commit のパスと mode、台帳に無い App の commit（develop と `cf/shadow`）、`handback` の例外、`cf/shadow` が前日の先端を含むこと。
+- テストは偽の GitHub（本物の入れ子の木・祖先・fast-forward の規則・token の権限・失敗の注入）で: develop の ref に一度も書かないこと、人工的な `apps/**` の App の commit を見つけること（段階 3 の受け入れの形）、許可リストと P が全 tracked ファイルで一致すること。
+- どこにも配線していない（route・Workflow・secret・App は PR8 とオーナーの準備の後）。本番の動きは変わらない。
+
 ### Changed — 段階 3 PR4 の後続: Publisher DO の再レビューの提案（#795、design 57 §7 の 5・§12 の PR4 の (12)、Refs #790 #782）
 
 - `clear_rollback_hold` は `rollback_id`（hold を立てた stuck の記録）と明示の確認（`reverted_tip` か `confirm_ref_reverted: true`）を必須にし、知らせに残す。外す前に GitHub で戻したか・先端が Vp と同じバイトかを確かめる手順を design 57 §7 に足した。`pending` の仕事の記録への `mark_rollback_stuck` は `force: true` が要る。
