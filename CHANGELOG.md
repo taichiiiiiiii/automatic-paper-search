@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 3 PR8 の前の硬化: #806 のレビューの提案（#808、design 57 §12、Refs #782 #805）
+
+- 毎日の検査: develop が force-push・巻き戻しで前回の先端を含まなくなったら `develop_rewritten` を出す。遡りに問題のある ref の anchor は進めない（`CollectOptions` に明記し、コードで強制）。`cf/shadow` が消えても最後の先端を anchor に残す。compare に `total_commits` が無いときは `walk_incomplete`。
+- Pages Function（本番では off のまま）: path をデコードして `new URL(…).pathname` で正規化してから P を見る。大文字小文字の違い・`%2F` の陰のドットの区切り・`%5C`・末尾の `/` などで P に当たるのに P そのものでない要求は 404。今配っているファイルはすべて 200 のまま（テストで確認）。
+- 書き込みの許可リスト: `cf/shadow` の `PATCH` は `force: false` が必須。owner/repo の名前に `.` と `..` を許さない。token の取り消しは 5 秒で打ち切り、失敗をログに出す。
+
 ### Fixed — 段階 3 PR6・PR7 の硬化: #801・#803・#804 のレビューの指摘（#805、design 57 §12、Refs #782 #799 #800）
 
 - commit の client の書き込みの守りを完全一致の許可リストにした（`POST` の blobs・trees・commits、`ref` が `cf/shadow` の `POST /git/refs`、`PATCH .../git/refs/heads/cf/shadow` だけ）。前の守りを通っていた入れ子の refs のパス・クエリ文字列・`/contents`・`/merges` を probe のテストで固定。`POST /git/refs` の 422 は文言で分ける。
