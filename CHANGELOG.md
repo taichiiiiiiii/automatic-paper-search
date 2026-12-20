@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — README の workflow の本数（20 → 23）と secrets 表を実態に合わせた（#821）
+
+- GitHub Actions の表に `container-image.yml`（パイプラインの image に触る PR・手動）・`pipeline-deploy.yml`（手動のみ）・`pacer-measure.yml`（手動のみ）の 3 行を足し、「workflow は 20 本」を 23 本に直した（develop の `.github/workflows/*.yml` の本数と、README の 2 か所の数字と、表の行数が一致）。起動の列は各ファイルの `on:` 節で確かめた。
+- secrets 表に `PAPERPILOT_PACER_TOKEN`・`PAPERPILOT_PIPELINE_TOKEN`（登録済み）と environment `cloudflare-pipeline-deploy` の `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`（未登録）を足し、リポジトリの変数（`PAPERPILOT_PACER_URL` など 4 つ）の表を加えた。名前は `gh secret list` / `gh variable list` の出力と一致（値は書いていない）。
+- 冒頭の「本番はまだ何も移っていません」を design 56 の現状に直した: 段階 1 の全体 Pacer は本番の Worker で有効。段階 2・3 はコードの大部分が develop にマージ済みだが、まだ使っていない（pipeline Worker は未デプロイ、Publisher の端点は 404）。
+- CLAUDE.md には同じ食い違いが残っている（保護ファイルのため別途）。コード・workflow の変更はなし。
+
 ### Added — 段階 2: pipeline Worker の deploy 用ワークフロー（手動実行だけ）と #817 の追補（#819、Refs #718 #758 #816）
 
 - `.github/workflows/pipeline-deploy.yml`: `workflow_dispatch` だけ。environment `cloudflare-pipeline-deploy`（環境の secret `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`）、develop だけ、concurrency `pipeline-deploy`（取り消さない）、`contents: read`。runner で `wrangler deploy -c wrangler.pipeline.jsonc`（image の build・push）、`sync_secrets`（既定 true）なら GitHub の secret から Worker の secret 5 つを標準入力だけで登録。`PIPELINE_ENABLED`・`EGRESS_PACER_ENABLED` は書かない。最後に secret の名前だけを一覧し、`/api/pipeline/status` が Worker の 404 であることを確かめる。`wrangler.jsonc`・`paperpilot-themes` には触れない。契約テスト `r819-pipeline-deploy.test.ts`（fake の pnpm で値が argv・出力に出ないことも確かめる）。
