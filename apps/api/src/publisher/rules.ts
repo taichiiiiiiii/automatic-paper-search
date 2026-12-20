@@ -652,7 +652,8 @@ function overCap(candidates: [string, number][], max: number): string[] {
  * finished requests/timings/rollbacks, old abandoned/superseded versions,
  * ledger rows whose version is gone and older than every kept version's row,
  * and past requeue days are deleted. Never deleted: open queue items' rows,
- * the pointer versions, versions a hold or a kept rollback names, the newest
+ * the pointer versions, versions a hold, a kept rollback or a kept published
+ * request names, stuck rollbacks while their channel's hold stands, the newest
  * `keepFlippedPerChannel` flipped versions per channel, committing/committed/
  * built versions, and the newest ledger row per ref (condition 3).
  */
@@ -699,8 +700,15 @@ export function prune(s: PublisherState, now: number): number {
     }
   }
   // rollbacks
+  // #795: a stuck record stays while its channel's rollback hold stands
+  // (clear_rollback_hold names it, and the operator still needs it).
   const doneRollbacks: [string, number][] = Object.values(s.rollbacks)
-    .filter((r) => r.state !== "reverting" && !isOpen(s.queue[r.queue_item_id]))
+    .filter(
+      (r) =>
+        r.state !== "reverting" &&
+        !isOpen(s.queue[r.queue_item_id]) &&
+        !(r.state === "stuck" && rollbackHeld(s, r.channel)),
+    )
     .map((r) => [r.rollback_id, r.started_at]);
   for (const id of new Set([
     ...doneRollbacks.filter(([, t]) => old(t)).map(([k]) => k),
@@ -716,6 +724,10 @@ export function prune(s: PublisherState, now: number): number {
   const keep = new Set<string>();
   for (const p of Object.values(s.pointer)) if (p.version_id) keep.add(p.version_id);
   for (const h of Object.values(s.holds)) if (h.version_id) keep.add(h.version_id);
+  // #795: a kept request's page names the version it was published in.
+  for (const r of Object.values(s.requests)) {
+    if (r.published_version_id) keep.add(r.published_version_id);
+  }
   for (const r of Object.values(s.rollbacks)) {
     keep.add(r.to_version_id);
     if (r.from_version_id) keep.add(r.from_version_id);
@@ -976,6 +988,27 @@ export function validManifestKey(key: unknown, v: VersionRow): boolean {
  * rollback hold stands (only the rollback's own job may go on), or the
  * pointer epoch moved since the build (the flip's CAS would fail anyway).
  */
+/**
+ * #795: the version fields the caller used for its async manifest read. The
+ * rule refuses when the row no longer has them after the await (the check
+ * was made against another version than the one it would record).
+ */
+export interface VersionObserved {
+  data_commit: string;
+  build_epoch: number;
+}
+
+export function observedOf(v: VersionRow): VersionObserved {
+  return { data_commit: v.data_commit, build_epoch: v.build_epoch };
+}
+
+function versionChanged(v: VersionRow, observed: VersionObserved | null | undefined): boolean {
+  return (
+    observed != null &&
+    (v.data_commit !== observed.data_commit || v.build_epoch !== observed.build_epoch)
+  );
+}
+
 export function prepareCommitBlocked(
   s: PublisherState,
   item: QueueItem,
@@ -998,12 +1031,14 @@ export function prepareCommit(
   leaseId: unknown,
   req: { version_id: string; manifest_key: string },
   check: ManifestCheck,
+  observed?: VersionObserved | null,
 ): RuleResult {
   const item = leasedItem(s, leaseId, ctx.now);
   if (!item) return staleLease();
   const v = ownVersion(s, item, req.version_id);
   if (isResult(v)) return v;
   if (v.state !== "built" || v.manifest_key !== null) return refuse(409, "bad_version_state");
+  if (versionChanged(v, observed)) return refuse(409, "version_changed");
   if (!validManifestKey(req.manifest_key, v)) return refuse(400, "bad_manifest_key");
   if (v.will_commit && (v.publisher_commit === null || !s.ledger[v.publisher_commit])) {
     // S6: X (and a rebased X′) is in the ledger before its manifest and its ref update.
@@ -1429,13 +1464,23 @@ export function excludeTheme(
   const item = leasedItem(s, leaseId, ctx.now);
   if (!item) return staleLease();
   if (typeof req.slug !== "string" || !SLUG_RE.test(req.slug)) return refuse(400, "bad_slug");
+  const versionId = req.version_id ?? null;
+  if (versionId !== null) {
+    // #795: the hold's bytes come from this version (claim hands it to the next job).
+    if (typeof versionId !== "string" || !VERSION_ID_RE.test(versionId)) {
+      return refuse(400, "bad_version_id");
+    }
+    const hv = s.versions[versionId];
+    if (!hv) return refuse(404, "unknown_version");
+    if (hv.channel !== item.channel) return refuse(409, "version_on_another_channel");
+  }
   if (AUDITED_SLUGS.includes(req.slug)) return refuse(409, "audited_theme_is_unattributable");
   const pointer = pointerOf(s, item.channel);
   s.holds[holdKey(item.channel, req.slug)] = {
     channel: item.channel,
     slug: req.slug,
     reason: clip(req.reason ?? "gate"),
-    version_id: req.version_id ?? pointer.version_id,
+    version_id: versionId ?? pointer.version_id,
     created_at: ctx.now,
   };
   const key = `${item.channel}|${req.slug}|${utcDay(ctx.now)}`;
@@ -1518,9 +1563,27 @@ export interface RollbackRequest {
   slug?: string | null;
 }
 
-/** Pointer epoch the caller saw before its async manifest read (S4). */
+/** Pointer epoch (S4) and target fields (#795) the caller used before its async manifest read. */
 export interface RollbackObserved {
   epoch: number;
+  target?: VersionObserved | null;
+}
+
+/** #795: the request's field types (400, never a TypeError → 500). */
+export function rollbackRequestProblem(req: RollbackRequest): string | null {
+  if (typeof req.to_version_id !== "string") return "bad_to_version_id";
+  if (req.slug !== undefined && req.slug !== null) {
+    if (typeof req.slug !== "string" || !SLUG_RE.test(req.slug)) return "bad_slug";
+  }
+  if (req.bad_version_ids !== undefined) {
+    if (
+      !Array.isArray(req.bad_version_ids) ||
+      req.bad_version_ids.some((id) => typeof id !== "string")
+    ) {
+      return "bad_version_ids";
+    }
+  }
+  return null;
 }
 
 /**
@@ -1587,12 +1650,14 @@ export function rollback(
   manifest: ManifestCheck,
 ): RuleResult {
   if (!channelAllowed(ctx, req.channel)) return refuse(400, "channel_not_allowed");
-  if (req.slug !== undefined && req.slug !== null && !SLUG_RE.test(req.slug))
-    return refuse(400, "bad_slug");
+  const bad400 = rollbackRequestProblem(req);
+  if (bad400) return refuse(400, bad400);
   // S4: re-read synchronously after the async manifest read.
   const pointer = pointerOf(s, req.channel);
   if (pointer.epoch !== observed.epoch)
     return refuse(409, "pointer_moved", { epoch: pointer.epoch });
+  const current = s.versions[req.to_version_id];
+  if (current && versionChanged(current, observed.target)) return refuse(409, "target_changed");
   const problems = rollbackTargetProblems(s, req);
   if (!manifest.ok) problems.push(...manifest.reasons.map((r) => `manifest: ${r}`));
   if (problems.length > 0) return refuse(422, "bad_rollback_target", { problems });
@@ -1716,13 +1781,16 @@ function finishRollback(
 
 /**
  * Operator (#793 L1 (c)): mark a `reverting` rollback `stuck` when its job
- * cannot finish. A pending job is failed; a running lease is refused (wait
- * for it or let it expire). Vp and the hold stay; clear_rollback_hold next.
+ * cannot finish. A running lease is refused (wait for it or let it expire).
+ * A job that is still pending (or whose lease expired) would still run, so
+ * failing it needs `force: true` (#795); an orphaned record needs none.
+ * Vp and the hold stay; clear_rollback_hold next.
  */
 export function markRollbackStuckOp(
   s: PublisherState,
   ctx: RuleContext,
   rollbackId: unknown,
+  force: unknown = false,
 ): RuleResult {
   const r = typeof rollbackId === "string" ? s.rollbacks[rollbackId] : undefined;
   if (!r) return refuse(404, "unknown_rollback");
@@ -1733,6 +1801,7 @@ export function markRollbackStuckOp(
     return refuse(409, "rollback_running");
   }
   if (item && isOpen(item)) {
+    if (force !== true) return refuse(409, "force_required", { item_state: item.state });
     finish(s, item, "failed", "operator marked the rollback stuck", ctx.now);
   }
   r.state = "stuck";
@@ -1746,13 +1815,39 @@ export function markRollbackStuckOp(
   return ok({ state: r.state });
 }
 
-/** Operator: clear a stuck rollback's hold (§7 step 3) once they have looked. */
+export interface ClearRollbackHoldRequest {
+  channel: Channel;
+  /** The stuck rollback whose hold is cleared (#795). */
+  rollback_id: string;
+  /** The ref tip the operator checked serves Vp's bytes (e.g. after a GitHub revert). */
+  reverted_tip?: string;
+  /** Or: the operator confirms the bad commits were reverted on the ref. */
+  confirm_ref_reverted?: boolean;
+}
+
+/**
+ * Operator: clear a stuck rollback's hold (§7 step 3) once they have looked.
+ * Clearing lets the next ingest rebuild from the ref tip: if the bad commits
+ * are still there they are published again. So (#795) the call names the
+ * rollback and carries an explicit confirmation — the checked tip
+ * (`reverted_tip`) or `confirm_ref_reverted: true` — and both go in the alert.
+ */
 export function clearRollbackHold(
   s: PublisherState,
   ctx: RuleContext,
-  channel: Channel,
+  req: ClearRollbackHoldRequest,
 ): RuleResult {
+  const channel = req.channel;
   if (!channelAllowed(ctx, channel)) return refuse(400, "channel_not_allowed");
+  if (typeof req.rollback_id !== "string" || req.rollback_id === "")
+    return refuse(400, "rollback_id_required");
+  const tip = req.reverted_tip;
+  if (tip !== undefined && (typeof tip !== "string" || !SHA1_RE.test(tip)))
+    return refuse(400, "bad_reverted_tip");
+  const confirmed = req.confirm_ref_reverted;
+  if (confirmed !== undefined && typeof confirmed !== "boolean")
+    return refuse(400, "bad_confirm_ref_reverted");
+  if (tip === undefined && confirmed !== true) return refuse(400, "confirmation_required");
   if (!rollbackHeld(s, channel)) return refuse(409, "no_rollback_hold");
   if (activeLease(s, ctx.now)?.kind === "rollback") return refuse(409, "rollback_running");
   const pending = Object.values(s.rollbacks).find(
@@ -1760,9 +1855,18 @@ export function clearRollbackHold(
   );
   // The rollback job still has to run: clearing now would let ingests rebuild the bad tip first.
   if (pending) return refuse(409, "rollback_pending", { rollback_id: pending.rollback_id });
+  const r = s.rollbacks[req.rollback_id];
+  if (!r) return refuse(404, "unknown_rollback");
+  if (r.channel !== channel) return refuse(409, "rollback_on_another_channel");
+  if (r.state !== "stuck") return refuse(409, "rollback_not_stuck", { state: r.state });
+  const hold = s.holds[holdKey(channel, ROLLBACK_HOLD)]!;
+  if (hold.version_id !== r.to_version_id) {
+    return refuse(409, "hold_of_another_rollback", { hold_version_id: hold.version_id });
+  }
   delete s.holds[holdKey(channel, ROLLBACK_HOLD)];
-  alert(s, ctx.now, "rollback_hold_cleared", channel, "operator");
-  return ok({});
+  const how = tip !== undefined ? `reverted_tip=${tip}` : "confirm_ref_reverted";
+  alert(s, ctx.now, "rollback_hold_cleared", channel, `operator ${r.rollback_id} ${how}`);
+  return ok({ rollback_id: r.rollback_id });
 }
 
 // ---------------------------------------------------------- served helpers

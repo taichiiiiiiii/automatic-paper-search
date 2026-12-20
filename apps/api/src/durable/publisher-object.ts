@@ -14,7 +14,8 @@
 // storage transaction (SQLite: transactionSync over the sync kv API, so puts
 // and deletes land together or not at all). If the write throws, the
 // in-memory state is reloaded from storage and the caller gets a 500, so
-// memory never runs ahead of storage (#793 review CX4).
+// memory never runs ahead of storage (#793 review CX4); on SQLite the reload
+// is synchronous (kv.list), so no request runs in between (#795).
 //
 // Cost: persist() re-serialises every row to find the changed ones, O(state)
 // per request. tick() prunes every table (rules.ts prune()), which bounds it
@@ -31,6 +32,7 @@ import {
   abandonVersion,
   applyRepair,
   type Channel,
+  type ClearRollbackHoldRequest,
   claim,
   clearRollbackHold,
   type DoneRequest,
@@ -45,6 +47,7 @@ import {
   leasedItem,
   ledgerCreated,
   markRollbackStuckOp,
+  observedOf,
   PUBLISHER_LIMITS,
   type PublisherState,
   pointerOf,
@@ -58,6 +61,7 @@ import {
   registerVersion,
   repairCandidates,
   rollback,
+  rollbackRequestProblem,
   themeHolds,
   tick,
 } from "../publisher/rules.js";
@@ -184,9 +188,21 @@ export class Publisher {
     return { now: this.now(), newId: this.newId, channels: this.channels };
   }
 
-  /** Memory := storage (start-up, and after a failed write). */
+  /** Memory := storage (start-up, and after a failed write on the async API). */
   private async reload(): Promise<void> {
-    const rows: Rows = new Map(await this.storage.list());
+    this.load(new Map(await this.storage.list()));
+  }
+
+  /**
+   * SQLite: memory := storage without an await (#795), so no other request
+   * can run on the dropped in-memory changes between the failed write and
+   * the reload.
+   */
+  private reloadSync(): void {
+    this.load(new Map(this.storage.kv.list()));
+  }
+
+  private load(rows: Rows): void {
     this.state = fromRows(rows);
     this.persisted = new Map([...toRows(this.state)].map(([k, v]) => [k, JSON.stringify(v)]));
   }
@@ -207,14 +223,19 @@ export class Publisher {
     const deletes = [...this.persisted.keys()].filter((k) => !next.has(k));
     if (puts.length === 0 && deletes.length === 0) return;
     const storage = this.storage;
-    try {
-      if (typeof storage.transactionSync === "function" && storage.kv) {
-        // SQLite-backed DO: synchronous, atomic, no 128-key batch limit.
+    if (typeof storage.transactionSync === "function" && storage.kv) {
+      // SQLite-backed DO: synchronous, atomic, no 128-key batch limit.
+      try {
         storage.transactionSync(() => {
           for (const [k, v] of puts) storage.kv.put(k, v);
           for (const k of deletes) storage.kv.delete(k);
         });
-      } else {
+      } catch (err) {
+        this.reloadSync();
+        throw err;
+      }
+    } else {
+      try {
         await storage.transaction(async (txn) => {
           // The async API takes at most 128 keys per multi-key put/delete.
           for (let i = 0; i < puts.length; i += 128) {
@@ -224,10 +245,10 @@ export class Publisher {
             await txn.delete(deletes.slice(i, i + 128));
           }
         });
+      } catch (err) {
+        await this.reload();
+        throw err;
       }
-    } catch (err) {
-      await this.reload();
-      throw err;
     }
     this.persisted = next;
   }
@@ -280,11 +301,15 @@ export class Publisher {
             prepareCommit(s, this.ctx(), lease, body as never, { ok: false, reasons: [] }),
           );
         }
+        // #795: the rule refuses if the row is no longer what was checked after the await.
+        const observed = observedOf(v);
         const check = await checkVersionManifest(
           { ...v, manifest_key: typeof body.manifest_key === "string" ? body.manifest_key : null },
           this.reader,
         );
-        return this.apply((s) => prepareCommit(s, this.ctx(), lease, body as never, check));
+        return this.apply((s) =>
+          prepareCommit(s, this.ctx(), lease, body as never, check, observed),
+        );
       }
       case "ref_updated":
         return this.apply((s) => refUpdated(s, this.ctx(), lease, body as never));
@@ -303,18 +328,28 @@ export class Publisher {
       case "rollback": {
         const req = body as unknown as RollbackRequest;
         const s0 = this.state;
-        const observed = { epoch: pointerOf(s0, req.channel).epoch };
-        const target =
-          typeof req.to_version_id === "string" ? s0.versions[req.to_version_id] : undefined;
+        // Bad channel / field types: the rule refuses them; no pointer row is created for them.
+        if (!this.channels.includes(req.channel) || rollbackRequestProblem(req) !== null) {
+          return this.apply((s) =>
+            rollback(s, this.ctx(), req, { epoch: -1 }, { ok: false, reasons: [] }),
+          );
+        }
+        const target = s0.versions[req.to_version_id];
+        const observed = {
+          epoch: pointerOf(s0, req.channel).epoch,
+          target: target ? observedOf(target) : null,
+        };
         const check = target
           ? await checkVersionManifest(target, this.reader)
           : { ok: false, reasons: ["unknown target version"] };
         return this.apply((s) => rollback(s, this.ctx(), req, observed, check));
       }
       case "clear_rollback_hold":
-        return this.apply((s) => clearRollbackHold(s, this.ctx(), body.channel as Channel));
+        return this.apply((s) =>
+          clearRollbackHold(s, this.ctx(), body as unknown as ClearRollbackHoldRequest),
+        );
       case "mark_rollback_stuck":
-        return this.apply((s) => markRollbackStuckOp(s, this.ctx(), body.rollback_id));
+        return this.apply((s) => markRollbackStuckOp(s, this.ctx(), body.rollback_id, body.force));
       default:
         return new Response("Not Found", { status: 404 });
     }
@@ -323,10 +358,11 @@ export class Publisher {
   /** Lease expiry and the §4.3 auto-repair (outside the lease), every 5 min. */
   async alarm(): Promise<void> {
     await this.ready;
+    // #795: the next alarm first, so a throwing tick/persist/repair never ends the 5-minute cycle.
+    await this.storage.setAlarm(this.now() + PUBLISHER_LIMITS.repairIntervalMs);
     tick(this.state, this.ctx());
     await this.persist();
     await this.runRepair();
-    await this.storage.setAlarm(this.now() + PUBLISHER_LIMITS.repairIntervalMs);
   }
 
   /** One repair pass: async manifest reads first, then the synchronous re-check and CAS (S4). */
