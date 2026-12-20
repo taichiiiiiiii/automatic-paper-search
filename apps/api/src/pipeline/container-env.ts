@@ -102,9 +102,16 @@ export function isPipelineSlot(value: unknown): value is PipelineSlot {
   return typeof value === "string" && (PIPELINE_SLOTS as readonly string[]).includes(value);
 }
 
-/** The command the Container runs (through the CA entrypoint script). */
+/** The command the Container runs (through the CA entrypoint script).
+ *
+ * #817 review L1: `node --import tsx`, exactly the image's default CMD —
+ * never `pnpm exec tsx`. `pnpm` in the image is corepack's shim; the pnpm
+ * it fetched at build time lived in root's cache (deleted, and unreadable
+ * to USER node), so as USER node with `enableInternet: false` the shim
+ * would try to download pnpm and the run would die before the CLI loads.
+ * container-image.yml runs this exact command with no network. */
 export function pipelineEntrypoint(spec: PipelineRunSpec): string[] {
-  return [PIPELINE_IMAGE_ENTRYPOINT, "pnpm", "exec", "tsx", PIPELINE_THEME_CLI, ...spec.args];
+  return [PIPELINE_IMAGE_ENTRYPOINT, "node", "--import", "tsx", PIPELINE_THEME_CLI, ...spec.args];
 }
 
 export function egressPacerEnabled(env: PipelineEnv): boolean {
