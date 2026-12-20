@@ -1,0 +1,473 @@
+/**
+ * design 57 §6 (#796, stage 3 PR5): the Container gate on a temp git repo
+ * seeded with real themes and the real policy / audit fixtures (copied),
+ * with a scripted spawner for the CLIs (the real CLIs run in
+ * `test/system/gateParity.system.test.ts`, against today's promote).
+ *
+ * Paths are built from the served-path constants on purpose: this file must
+ * not be picked up as a data test by `selectDataOnlyTests` (it builds its own
+ * repos and never reads the published tree).
+ */
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { getRepoRoot } from "@paperpilot/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  candidateShape,
+  GATE_VERDICT_SCHEMA,
+  GateUsageError,
+  type GateVerdict,
+  runGate,
+  timestampFailures,
+} from "../../../src/release/gate/gate.js";
+import { main as gateCliMain, parseGateArgs } from "../../../src/release/gate/gateCli.js";
+import type { Command, SpawnFn } from "../../../src/release/promoteHooks.js";
+import { PUBLISHED_PREFIX, THEMES_PREFIX } from "../../../src/release/version/servedPaths.js";
+
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
+const REAL = getRepoRoot();
+const UNAUDITED = "chain-of-thought-prompting";
+const AUDITED = "flash-attention";
+const NEW = "brand-new-gate-theme";
+const QUALITY = `${PUBLISHED_PREFIX}lineage-quality-v1.json`;
+const AGGREGATES = [
+  `${THEMES_PREFIX}themes-manifest.json`,
+  `${THEMES_PREFIX}_quality.json`,
+  QUALITY,
+];
+const EVENT = "2026-12-20T00:00:00Z";
+const GIT_ENV = {
+  ...process.env,
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_SYSTEM: "/dev/null",
+};
+
+let dir: string;
+let repo: string;
+let candidate: string;
+let tip: string;
+
+const lineage = (slug: string) => `${THEMES_PREFIX}${slug}/lineage.json`;
+const feed = (slug: string) => `${THEMES_PREFIX}${slug}/feed.xml`;
+
+function g(...args: string[]): string {
+  const r = spawnSync("git", args, { cwd: repo, env: GIT_ENV, encoding: "utf-8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+function put(root: string, rel: string, text: string | Buffer): void {
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  writeFileSync(join(root, rel), text);
+}
+
+function realFile(rel: string): Buffer {
+  return readFileSync(join(REAL, rel));
+}
+
+/** A scripted spawner: records every command, answers by the CLI it names. */
+function scripted(log: string[], answer: (cmd: Command, cwd: string) => number = () => 0): SpawnFn {
+  return (cmd, { cwd }) => {
+    log.push(cmd.join(" "));
+    return { exitCode: answer(cmd, cwd) };
+  };
+}
+
+const cli = (cmd: Command): string =>
+  (cmd.find((a) => a.endsWith(".ts")) ?? cmd.join(" ")).split("/").pop() ?? "";
+
+function gate(spawn: SpawnFn, over: Partial<Parameters<typeof runGate>[0]> = {}) {
+  return runGate({
+    repo,
+    tip,
+    base: tip,
+    candidateDir: candidate,
+    allowedPaths: [`${THEMES_PREFIX}${NEW}`],
+    eventTime: EVENT,
+    spawn,
+    workDir: dir,
+    now: () => new Date("2026-12-20T00:01:00Z"),
+    log: () => {},
+    ...over,
+  });
+}
+
+function failed(v: GateVerdict): Array<[string | null, string]> {
+  return v.failures.map((f) => [f.slug, f.gate]);
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "gate-unit-"));
+  repo = join(dir, "repo");
+  candidate = join(dir, "candidate");
+  mkdirSync(repo);
+  mkdirSync(candidate);
+  g("init", "-q", "--initial-branch=develop");
+  cpSync(join(REAL, "data", "config"), join(repo, "data", "config"), { recursive: true });
+  for (const rel of [
+    lineage(UNAUDITED),
+    feed(UNAUDITED),
+    lineage(AUDITED),
+    feed(AUDITED),
+    ...AGGREGATES,
+  ]) {
+    put(repo, rel, realFile(rel));
+  }
+  g("add", "-A");
+  g("commit", "-qm", "T");
+  tip = g("rev-parse", "HEAD");
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
+describe("runGate: a passing candidate", () => {
+  it("runs G1..G10 in order, defers the web build and bundle, and hashes every served path", async () => {
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    put(candidate, feed(NEW), realFile(feed(UNAUDITED)));
+    const log: string[] = [];
+    const v = await gate(scripted(log));
+    expect(v.failures).toEqual([]);
+    expect(v.verdict).toBe("pass");
+    expect(v.schema).toBe(GATE_VERDICT_SCHEMA);
+    expect(v.gates.map((x) => x.status)).toEqual(Array(10).fill("passed"));
+    expect(v.as_of).toBe(EVENT);
+    expect(v.as_of_inputs?.tip_as_of).toBe(JSON.parse(realFile(QUALITY).toString()).as_of);
+    expect(v.changed).toBe(true);
+    expect(v.tree).toMatch(/^[0-9a-f]{40}$/);
+    // the data-only table minus rows 1 and 8 (D-56-13 ★a), rows 3/4 rebuilt for G8/G9
+    expect(log.map((c) => c.split(" ").slice(0, 4).join(" "))).toEqual([
+      "pnpm install --frozen-lockfile --offline",
+      "pnpm exec tsx apps/pipeline/src/lineage/theme/generateThemesManifestCli.ts",
+      "pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts",
+      "pnpm exec tsx apps/pipeline/src/lineage/quality/buildLineageQualityCli.ts",
+      "pnpm exec tsx apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts", // G4(b)
+      "pnpm exec tsx apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts", // G6
+      "pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts", // G6
+      "pnpm exec tsx apps/pipeline/src/release/cli.ts", // G9 no-skip-gate
+    ]);
+    expect(log).toContain(
+      "pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now 2026-12-20T00:00:00Z",
+    );
+    expect(v.deferred).toEqual([
+      "pnpm --filter @paperpilot/web build",
+      "pnpm exec tsx apps/pipeline/src/release/cli.ts validate bundle apps/web/out",
+    ]);
+    const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+    expect(v.files?.[lineage(NEW)]).toBe(sha(realFile(lineage(UNAUDITED))));
+    expect(v.files?.[lineage(AUDITED)]).toBe(sha(realFile(lineage(AUDITED))));
+    expect(Object.keys(v.files ?? {})).toEqual([...Object.keys(v.files ?? {})].sort());
+    for (const p of AGGREGATES) expect(v.files).toHaveProperty([p]);
+    // the temporary worktree is gone
+    expect(g("worktree", "list").split("\n")).toHaveLength(1);
+  });
+
+  it("a candidate equal to T passes with changed=false (PUB-19: nothing to commit)", async () => {
+    put(candidate, lineage(UNAUDITED), realFile(lineage(UNAUDITED)));
+    const v = await gate(scripted([]), { allowedPaths: [`${THEMES_PREFIX}${UNAUDITED}`] });
+    expect(v.verdict).toBe("pass");
+    expect(v.changed).toBe(false);
+  });
+
+  it("as_of follows T's as_of when it is later than the event time (§3.4)", async () => {
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    const tipAsOf = JSON.parse(realFile(QUALITY).toString()).as_of as string;
+    const v = await gate(scripted([]), { eventTime: "2026-01-01T00:00:00Z" });
+    expect(v.as_of).toBe(tipAsOf);
+  });
+});
+
+describe("runGate: G1 (the candidate's shape, PUB-05/06/07/18)", () => {
+  it("refuses an empty or missing candidate without running anything (PUB-07, #796)", async () => {
+    const log: string[] = [];
+    let v = await gate(scripted(log));
+    expect(v.verdict).toBe("fail");
+    expect(v.failures).toEqual([
+      { slug: null, gate: "G1", detail: "candidate contains no files (PUB-07)" },
+    ]);
+    v = await gate(scripted(log), { candidateDir: join(dir, "nope") });
+    expect(failed(v)).toEqual([[null, "G1"]]);
+    expect(log).toEqual([]);
+    expect(v.gates[0]?.status).toBe("failed");
+    expect(v.gates.slice(1).every((x) => x.status === "not_run")).toBe(true);
+    expect(v.files).toBeNull();
+  });
+
+  it("refuses paths outside the allow-list, outside P, aggregates, executables and symlinks", async () => {
+    put(candidate, lineage(UNAUDITED), "{}");
+    let v = await gate(scripted([]));
+    expect(v.failures).toEqual([
+      {
+        slug: UNAUDITED,
+        gate: "G1",
+        detail: `candidate path is outside allowlist: ${lineage(UNAUDITED)}`,
+      },
+    ]);
+    rmSync(candidate, { recursive: true });
+    put(candidate, `${THEMES_PREFIX}${NEW}/notes.md`, "x");
+    v = await gate(scripted([]));
+    expect(failed(v)).toEqual([[NEW, "G1"]]);
+    rmSync(candidate, { recursive: true });
+    put(candidate, AGGREGATES[0]!, "{}");
+    v = await gate(scripted([]), { allowedPaths: [THEMES_PREFIX.slice(0, -1)] });
+    expect(failed(v)).toEqual([[null, "G1"]]);
+    rmSync(candidate, { recursive: true });
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    chmodSync(join(candidate, lineage(NEW)), 0o755);
+    v = await gate(scripted([]));
+    expect(v.failures[0]?.detail).toMatch(/executable/);
+    rmSync(candidate, { recursive: true });
+    mkdirSync(join(candidate, THEMES_PREFIX, NEW), { recursive: true });
+    symlinkSync("/etc/hosts", join(candidate, feed(NEW)));
+    v = await gate(scripted([]));
+    expect(failed(v)).toEqual([[NEW, "G1"]]);
+    expect(v.failures[0]?.detail).toMatch(/symlink/);
+  });
+
+  it("candidateShape lists the candidate's files sorted", () => {
+    put(candidate, feed(NEW), "<feed/>");
+    put(candidate, lineage(NEW), "{}");
+    expect(candidateShape(candidate, [`${THEMES_PREFIX}${NEW}`])).toEqual({
+      files: [feed(NEW), lineage(NEW)],
+      failures: [],
+    });
+  });
+});
+
+describe("runGate: G2..G4 (attributed to the theme, I5)", () => {
+  it("G2: a lineage that breaks the contract or is not JSON, or an empty feed, before any CLI runs", async () => {
+    const d = JSON.parse(realFile(lineage(UNAUDITED)).toString());
+    for (const e of d.edges) e.relation = "cites";
+    put(candidate, lineage(NEW), JSON.stringify(d));
+    const log: string[] = [];
+    let v = await gate(scripted(log));
+    expect(new Set(failed(v).map((f) => f.join(":")))).toEqual(new Set([`${NEW}:G2`]));
+    expect(log).toEqual([]);
+    put(candidate, lineage(NEW), "{not json");
+    v = await gate(scripted(log));
+    expect(v.failures[0]?.detail).toMatch(/not JSON/);
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    put(candidate, feed(NEW), "  \n");
+    v = await gate(scripted(log));
+    expect(v.failures).toEqual([{ slug: NEW, gate: "G2", detail: `${feed(NEW)}: empty feed` }]);
+  });
+
+  it("G2: a file deleted between the base and T is refused like the data-only check (D-57-15)", async () => {
+    const base = tip;
+    g("rm", "-q", feed(UNAUDITED));
+    g("commit", "-qm", "human PR deletes a feed");
+    tip = g("rev-parse", "HEAD");
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    const v = await gate(scripted([]), { base });
+    expect(v.failures).toEqual([
+      { slug: UNAUDITED, gate: "G2", detail: `${feed(UNAUDITED)}: deleted` },
+    ]);
+  });
+
+  it("G3: a replacement the gate would block, or a shrink, is refused (publish guard)", async () => {
+    const allowed = { allowedPaths: [`${THEMES_PREFIX}${UNAUDITED}`] };
+    const d = JSON.parse(realFile(lineage(UNAUDITED)).toString());
+    d.edges = [];
+    put(candidate, lineage(UNAUDITED), JSON.stringify(d));
+    let v = await gate(scripted([]), allowed);
+    expect(failed(v)).toEqual([[UNAUDITED, "G3"]]);
+    expect(v.failures[0]?.detail).toMatch(/would block/);
+    const s = JSON.parse(realFile(lineage(UNAUDITED)).toString());
+    const keep = new Set<string>([
+      s.root,
+      ...s.nodes.slice(0, Math.floor(s.nodes.length * 0.4)).map((n: { id: string }) => n.id),
+    ]);
+    s.nodes = s.nodes.filter((n: { id: string }) => keep.has(n.id));
+    s.edges = s.edges.filter(
+      (e: { src: string; dst: string }) => keep.has(e.src) && keep.has(e.dst),
+    );
+    put(candidate, lineage(UNAUDITED), JSON.stringify(s));
+    v = await gate(scripted([]), allowed);
+    expect(v.failures.map((f) => f.detail)).toEqual([expect.stringMatching(/publish guard/)]);
+    expect(failed(v)).toEqual([[UNAUDITED, "G3"]]);
+  });
+
+  it("G3 + G4: an audited theme's lineage cannot change; G4(a) also refuses a feed-only change", async () => {
+    const allowed = { allowedPaths: [`${THEMES_PREFIX}${AUDITED}`] };
+    const d = JSON.parse(realFile(lineage(AUDITED)).toString());
+    put(candidate, lineage(AUDITED), `${JSON.stringify(d, null, 1)}\n`);
+    let v = await gate(scripted([]), allowed);
+    expect(failed(v)).toEqual([[AUDITED, "G3"]]);
+    rmSync(candidate, { recursive: true });
+    put(candidate, feed(AUDITED), "<feed>new</feed>\n");
+    const log: string[] = [];
+    v = await gate(scripted(log), allowed);
+    // design 57 G4(a) is new (same criteria as today's on-demand path, which never touches them)
+    expect(v.failures).toEqual([
+      {
+        slug: AUDITED,
+        gate: "G4",
+        detail: `${feed(AUDITED)}: a publish must not change an audited theme`,
+      },
+    ]);
+    expect(log.some((c) => c.includes("auditLineageQualityCli"))).toBe(false);
+  });
+});
+
+describe("runGate: G5..G10 (not attributable, I6)", () => {
+  beforeEach(() => {
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+  });
+
+  it("G5: a failing refresh CLI, or a refresh that writes outside the allow-list", async () => {
+    let v = await gate(scripted([], (cmd) => (cli(cmd) === "computeThemeQualityCli.ts" ? 3 : 0)));
+    expect(v.failures).toEqual([
+      {
+        slug: null,
+        gate: "G5",
+        detail:
+          "`pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now 2026-12-20T00:00:00Z` exited 3",
+      },
+    ]);
+    v = await gate(
+      scripted([], (cmd, cwd) => {
+        if (cli(cmd) === "buildLineageQualityCli.ts") put(cwd, "data/state/x.json", "{}");
+        return 0;
+      }),
+    );
+    expect(failed(v)).toEqual([[null, "G5"]]);
+    expect(v.failures[0]?.detail).toMatch(
+      /untracked files outside the promotion allowlist: data\/state\/x.json/,
+    );
+  });
+
+  it("G4(b) / G6: the audit CLIs of the data-only table", async () => {
+    let v = await gate(scripted([], (cmd) => (cli(cmd) === "auditLineageQualityCli.ts" ? 1 : 0)));
+    expect(failed(v)).toEqual([[null, "G4"]]);
+    v = await gate(scripted([], (cmd) => (cli(cmd) === "searchIndexCli.ts" ? 1 : 0)));
+    expect(failed(v)).toEqual([[null, "G6"]]);
+    expect(v.gates.find((x) => x.id === "G7")?.status).toBe("not_run");
+  });
+
+  it("G7: a candidate generated after its freeze time is refused when T's as_of would hide it", async () => {
+    const tipAsOf = JSON.parse(realFile(QUALITY).toString()).as_of as string;
+    const d = JSON.parse(realFile(lineage(UNAUDITED)).toString());
+    const event = "2026-01-01T00:00:00Z";
+    d.meta.generated_at = "2026-01-02T00:00:00Z"; // after the freeze, before T's as_of
+    expect(tipAsOf > d.meta.generated_at).toBe(true);
+    put(candidate, lineage(NEW), JSON.stringify(d));
+    const v = await gate(scripted([]), { eventTime: event });
+    expect(failed(v)).toEqual([[NEW, "G7"]]);
+  });
+
+  it("G7 reads every row of the rebuilt quality table (timestamp_not_future)", () => {
+    const q = {
+      collections: [
+        {
+          collection_id: "theme:a",
+          audit: { checks: [{ name: "timestamp_not_future", status: "failed", observed: 1 }] },
+        },
+        {
+          collection_id: "cvpr-2026",
+          audit: { checks: [{ name: "timestamp_not_future", status: "failed", observed: 1 }] },
+        },
+        {
+          collection_id: "theme:b",
+          audit: { checks: [{ name: "timestamp_not_future", status: "passed" }] },
+        },
+      ],
+    };
+    expect(failed({ failures: timestampFailures(JSON.stringify(q)) } as GateVerdict)).toEqual([
+      ["a", "G7"],
+      [null, "G7"],
+    ]);
+  });
+
+  it("G9 and G10: a failing no-skip gate; a step that rewrites the staged tree", async () => {
+    let v = await gate(scripted([], (cmd) => (cmd.includes("no-skip-gate") ? 1 : 0)));
+    expect(failed(v)).toEqual([[null, "G9"]]);
+    v = await gate(
+      scripted([], (cmd, cwd) => {
+        if (cli(cmd) === "auditThemeSeedsCli.ts") put(cwd, feed(NEW), "<feed>rewritten</feed>\n");
+        return 0;
+      }),
+    );
+    expect(failed(v)).toEqual([[null, "G10"]]);
+  });
+
+  it("refuses a future event time before anything runs (input)", async () => {
+    const log: string[] = [];
+    const v = await gate(scripted(log), { eventTime: "2026-12-21T00:00:00Z" });
+    expect(failed(v)).toEqual([[null, "input"]]);
+    expect(log).toEqual([]);
+  });
+
+  it("usage errors throw: bad shas, a base that is not an ancestor, no allow-list", async () => {
+    await expect(gate(scripted([]), { tip: "x" })).rejects.toBeInstanceOf(GateUsageError);
+    await expect(gate(scripted([]), { allowedPaths: [] })).rejects.toBeInstanceOf(GateUsageError);
+    g("checkout", "-q", "--orphan", "other");
+    g("commit", "-qm", "orphan", "--allow-empty");
+    const orphan = g("rev-parse", "HEAD");
+    await expect(gate(scripted([]), { base: orphan })).rejects.toThrow(/not an ancestor/);
+  });
+});
+
+describe("gateCli", () => {
+  it("parses its flags and exits 0 / 1 / 2 with the verdict on stdout", async () => {
+    expect(() => parseGateArgs(["--repo"])).toThrow(/needs a value/);
+    expect(() => parseGateArgs(["--repo", "r"])).toThrow(/missing --tip/);
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    const out = join(dir, "verdict.json");
+    const argv = [
+      "--repo",
+      repo,
+      "--tip",
+      tip,
+      "--base",
+      tip,
+      "--candidate",
+      candidate,
+      "--allowed",
+      `${THEMES_PREFIX}${NEW}`,
+      "--event-time",
+      EVENT,
+      "--out",
+      out,
+      "--work-dir",
+      dir,
+    ];
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      expect(await gateCliMain(argv, scripted([]))).toBe(0);
+      expect(JSON.parse(readFileSync(out, "utf-8")).verdict).toBe("pass");
+      expect(
+        await gateCliMain(
+          argv,
+          scripted([], (c) => (cli(c) === "auditThemeSeedsCli.ts" ? 1 : 0)),
+        ),
+      ).toBe(1);
+      expect(JSON.parse(readFileSync(out, "utf-8")).failures[0].gate).toBe("G6");
+      expect(await gateCliMain(["--repo", repo], scripted([]))).toBe(2);
+      expect(await gateCliMain([...argv.slice(0, 3), "zz", ...argv.slice(4)], scripted([]))).toBe(
+        2,
+      );
+    } finally {
+      write.mockRestore();
+      err.mockRestore();
+    }
+  });
+});

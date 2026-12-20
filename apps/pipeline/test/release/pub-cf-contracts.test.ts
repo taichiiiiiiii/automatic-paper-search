@@ -97,6 +97,18 @@ describe("current PUB rows → stage 3+ (design 56 §2.1)", () => {
     }
   });
 
+  it("no destination is left undecided (#782: PUB-07 / PUB-19 were decided in PR5, #796)", () => {
+    const mapped = rows(section(STAGE3, "#### 今の PUB 行の行き先（段階 3 以降）"), /^PUB-\d+$/);
+    for (const cells of mapped) {
+      expect(cells[2], cells[0]).not.toMatch(
+        /PR5\s*で決め|PR5（ゲートの CLI）で決め|で決めて本表に書く/,
+      );
+    }
+    const byId = new Map(mapped.map((c) => [c[0], c[2] ?? ""]));
+    expect(byId.get("PUB-07")).toContain("G1");
+    expect(byId.get("PUB-19")).toContain("changed: false");
+  });
+
   it("destinations only cite PUB-CF rows that exist", () => {
     const mappedText = section(STAGE3, "#### 今の PUB 行の行き先（段階 3 以降）");
     for (const id of mappedText.match(/PUB-CF-\d+/g) ?? []) {
@@ -134,6 +146,40 @@ describe("design 57 §6.1: the data-only table (PUB-70) → gates", () => {
     expect(DATA_ONLY_ROW_MAPPING.map((m) => m.row)).toEqual(
       DATA_ONLY_ROW_MAPPING.map((_, i) => i + 1),
     );
+  });
+
+  it("rows are matched by exact command shape, never by substrings (#782)", () => {
+    const near: string[][] = [
+      ["pnpm", "exec", "vitest", "run", "x.test.ts"],
+      ["pnpm", "--dir", "apps/other", "exec", "vitest", "run", "x.test.ts", "--reporter=default"],
+      [
+        "pnpm",
+        "exec",
+        "tsx",
+        "apps/pipeline/src/release/dataOnlyCheckCli.ts",
+        "--base",
+        "a",
+        "--staged",
+        "--x",
+      ],
+      [
+        "pnpm",
+        "exec",
+        "tsx",
+        "apps/pipeline/src/release/cli.ts",
+        "no-skip-gate",
+        "apps/web/other.json",
+      ],
+      ["pnpm", "exec", "tsx", "apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts", "--extra"],
+      ["pnpm", "--filter", "@paperpilot/web", "build", "--profile"],
+      ["echo", "apps/pipeline/src/release/cli.ts", "validate", "bundle"],
+    ];
+    for (const cmd of near) {
+      expect(
+        DATA_ONLY_ROW_MAPPING.filter((m) => m.matches(cmd)).map((m) => m.row),
+        cmd.join(" "),
+      ).toEqual([]);
+    }
   });
 
   it("destinations are gates or the pages.yml pre-deploy (PUB-CF-2)", () => {

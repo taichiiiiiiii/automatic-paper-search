@@ -1,13 +1,25 @@
 /**
  * Stage 3 contracts (design 57 §6 / §6.1, #784): the Publisher gate ids
  * G1..G10 and where each row of today's data-only validate table (PUB-70,
- * {@link validateDataOnlyCommandsFor}) goes. Nothing runs these yet: the
- * gate CLI is PR5. The mapping is data so a contract test can check that it
+ * {@link validateDataOnlyCommandsFor}) goes. The Container gate
+ * (`gate/gate.ts`, PR5) runs the table's commands by this mapping. The mapping is data so a contract test can check that it
  * covers every row the table returns today (a new row fails the test until
  * it is mapped here and in docs/migration/safety-contracts.md).
  */
 
-import type { Command } from "./promoteHooks.js";
+import { VITEST_REPORT_NAME } from "./dataMove/rehearse.js";
+import {
+  AUDIT_LINEAGE_QUALITY_COMMAND,
+  AUDIT_THEME_SEEDS_COMMAND,
+  type Command,
+  dataOnlyCheckCommand,
+  isDataOnlyTestCommand,
+  noSkipGateCommand,
+  SEARCH_INDEX_CHECK_COMMAND,
+  sameCommand,
+  VALIDATE_BUNDLE_COMMAND,
+  WEB_BUILD_COMMAND,
+} from "./promoteHooks.js";
 
 /** The Publisher gates, in run order (design 57 §6). */
 export const PUBLISHER_GATES = [
@@ -39,7 +51,13 @@ export interface DataOnlyRowMapping {
   matches: (cmd: Command) => boolean;
 }
 
-const has = (cmd: Command, token: string): boolean => cmd.includes(token);
+/**
+ * #782 review: rows are recognised by their exact argv (the builders the
+ * table itself uses, `promoteHooks.ts`), never by substrings, so a new
+ * command that merely mentions a known CLI or the word `vitest` is not
+ * silently absorbed by an existing row (the coverage test then fails).
+ */
+const BASE_ARG_INDEX = 5; // pnpm exec tsx <cli> --base <base> --staged
 
 /** Design 57 §6.1: today's data-only table rows → Publisher gates. */
 export const DATA_ONLY_ROW_MAPPING: readonly DataOnlyRowMapping[] = [
@@ -47,50 +65,59 @@ export const DATA_ONLY_ROW_MAPPING: readonly DataOnlyRowMapping[] = [
     row: 1,
     label: "pnpm --filter @paperpilot/web build",
     destination: PAGES_PREDEPLOY,
-    matches: (c) => has(c, "--filter") && has(c, "@paperpilot/web") && has(c, "build"),
+    matches: (c) => sameCommand(c, WEB_BUILD_COMMAND),
   },
   {
     row: 2,
     label: "dataOnlyCheckCli --base <base> --staged",
     destination: ["G1", "G2", "G3"],
-    matches: (c) => has(c, "apps/pipeline/src/release/dataOnlyCheckCli.ts"),
+    matches: (c) => sameCommand(c, dataOnlyCheckCommand(c[BASE_ARG_INDEX] ?? "")),
   },
   {
     row: 3,
     label: "selected vitest (selectDataOnlyTests)",
     destination: ["G8"],
-    matches: (c) => has(c, "vitest"),
+    matches: (c) => isDataOnlyTestCommand(c),
   },
   {
     row: 4,
     label: "cli.ts no-skip-gate",
     destination: ["G9"],
-    matches: (c) => has(c, "apps/pipeline/src/release/cli.ts") && has(c, "no-skip-gate"),
+    matches: (c) => sameCommand(c, noSkipGateCommand(noSkipGatePackages(c))),
   },
   {
     row: 5,
     label: "auditThemeSeedsCli",
     destination: ["G6"],
-    matches: (c) => has(c, "apps/pipeline/src/lineage/theme/auditThemeSeedsCli.ts"),
+    matches: (c) => sameCommand(c, AUDIT_THEME_SEEDS_COMMAND),
   },
   {
     row: 6,
     label: "auditLineageQualityCli",
     destination: ["G6", "G4"],
-    matches: (c) => has(c, "apps/pipeline/src/lineage/quality/auditLineageQualityCli.ts"),
+    matches: (c) => sameCommand(c, AUDIT_LINEAGE_QUALITY_COMMAND),
   },
   {
     row: 7,
     label: "searchIndexCli --check",
     destination: ["G6"],
-    matches: (c) =>
-      has(c, "apps/pipeline/src/release/derived/searchIndexCli.ts") && has(c, "--check"),
+    matches: (c) => sameCommand(c, SEARCH_INDEX_CHECK_COMMAND),
   },
   {
     row: 8,
     label: "cli.ts validate bundle apps/web/out",
     destination: PAGES_PREDEPLOY,
-    matches: (c) =>
-      has(c, "apps/pipeline/src/release/cli.ts") && has(c, "validate") && has(c, "bundle"),
+    matches: (c) => sameCommand(c, VALIDATE_BUNDLE_COMMAND),
   },
 ];
+
+/** The packages a no-skip-gate command reads reports of (`<pkg>/<report>` → `<pkg>`). */
+function noSkipGatePackages(c: Command): string[] {
+  const suffix = `/${VITEST_REPORT_NAME}`;
+  return c.slice(5).map((a) => (a.endsWith(suffix) ? a.slice(0, -suffix.length) : `\0${a}`));
+}
+
+/** The mapping row of one data-only table command (undefined = unmapped). */
+export function mappingRowOf(cmd: Command): DataOnlyRowMapping | undefined {
+  return DATA_ONLY_ROW_MAPPING.find((m) => m.matches(cmd));
+}
