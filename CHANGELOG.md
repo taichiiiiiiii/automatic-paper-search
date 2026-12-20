@@ -6,6 +6,16 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 3 PR6・PR7 の硬化: #801・#803・#804 のレビューの指摘（#805、design 57 §12、Refs #782 #799 #800）
+
+- commit の client の書き込みの守りを完全一致の許可リストにした（`POST` の blobs・trees・commits、`ref` が `cf/shadow` の `POST /git/refs`、`PATCH .../git/refs/heads/cf/shadow` だけ）。前の守りを通っていた入れ子の refs のパス・クエリ文字列・`/contents`・`/merges` を probe のテストで固定。`POST /git/refs` の 422 は文言で分ける。
+- `withInstallationToken(fn)`: 仕事の token を `finally` で必ず取り消す。
+- 毎日の検査: 日付（`since`）ではなく前回の実行が記録した先端から遡る。`cf/shadow` の first-parent の台帳に無い commit、300 ファイル以上で切れた差分、遡りきれないことも知らせる。読むだけの token でなければ拒む。
+- Pages Function: デコードすると P に当たる正規でない綴りのパスは 404（静的なコピーを返さない）。古い指し先は 60 秒まで、その後は 503。`manifest_key` の形を確かめる。R2 を信じる範囲を書いた。
+- Publisher DO: `held_slugs` のあるロールバックの `clear_rollback_hold` は `reverted_tip` が必須。
+- design 57 §12 に PR8 で扱うこと（`planRevert` と stuck の止め方の統一、再試行したロールバックの ingest-mode のゲート、部分的な revert の G1〜G10、監査済みディレクトリに後から足されたファイル）を書いた。
+- どれも未配線のコード（本番の動きは変わらない）。
+
 ### Fixed — 段階 3 PR5b: #798・#797 のレビューの指摘（#802、design 57 §6 の G4・§7・D-57-16、Refs #782 #796 #795）
 
 - G4(a)（監査済みテーマは publish で変えない）を `lineage.json` だけに絞った。監査の fixture が結びつけるのは `lineage.json` だけで（4 テーマとも `input_sha256` = その sha256）、theme-feeds は監査済みテーマの `feed.xml`・`new-papers.json`・`code-links.json` も毎週 commit している。今の GitHub の promote は G4(a) を見ていないので、公開の基準は変わらない。ingest の規則の形（再監査の PR の fixture の変更があるときだけ）も `gate.ts` の `auditedChangeFailures` に入れた（配線は PR8）。一致のテストの「意図した違い」は無くなり、theme-feeds 型の commit の上の公開が両方で通る組を足した（13 組）。
