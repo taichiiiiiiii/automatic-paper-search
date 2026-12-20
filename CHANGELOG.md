@@ -9,6 +9,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Fixed — S2 の intents の並びを固定して、作り直しによる家系図の揺れを無くす（#778、Refs #742 #755）
 
 - Semantic Scholar は同じ引用の `intents` を毎回違う順で返すため、同じ条件で作り直しても `edges[*].citation.intents` の並びと、heuristic 辺の `provenance.evidence.sha256` が変わっていた。`canonicalIntents`（重複のない昇順。`null` と `[]` は区別する）を `knownIntents`（`citation.intents` の出力）と `heuristicEvidenceInput`（テーマ版・会議版）で使い、取り込み（`fetchRelated`・`s2Expansion`・`s2Citations` の保存する pair・`editionLineage`）でも揃えた。ラベル・確信度・引用文・LLM のプロンプトと分類キャッシュの鍵は変えない（公開中の 1,650 辺の intents の全順列で、`classifyS2Pair` の結果と citation 全体の変化は 0 件）。次の作り直しで変わり得るのは intents の並び（公開中 249 辺・5 テーマ。うち強い辺 4 本）と、それを読む heuristic 辺の evidence sha だけ。監査済みの 4 テーマに intents を持つ辺は無い。
+- テーマの ancestors の段で、1 回の展開ごとに追加した paperId と、除いた paperId と落ちた段階（`no-gate-text` / `off-topic` / `folded-or-repeat` / `gate` / `width`）を 1 行のログに出す（#778 の (2) を次の作り直しで読み取るため。原因の特定はまだ）。
 
 ### Fixed — 段階 3 PR5b: #798・#797 のレビューの指摘（#802、design 57 §6 の G4・§7・D-57-16、Refs #782 #796 #795）
 

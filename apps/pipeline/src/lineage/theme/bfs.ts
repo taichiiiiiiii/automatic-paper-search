@@ -693,12 +693,37 @@ export async function runBfsAndDescendants(
     const [current, currentDepth] = frontier.shift()!;
     if (currentDepth >= depth) continue;
 
+    // #778 (2): one log line per expansion with what it added and the step
+    // each other candidate fell to. A rebuild whose ancestor count differs
+    // by one node can then be read back to the expansion that differed
+    // (live OpenAlex / S2 answers, or a time-dependent path) instead of
+    // leaving the difference unexplained.
+    const droppedAt = new Map<string, string>();
+    const keep = (before: Paper[], after: Paper[], step: string): Paper[] => {
+      const kept = new Set(after.map((p) => p.paperId));
+      for (const p of before) {
+        const id = p.paperId;
+        if (id && !kept.has(id) && !droppedAt.has(id)) droppedAt.set(id, step);
+      }
+      return after;
+    };
     let allParents = await related(current, "references", width * 4, completeness);
-    allParents = allParents.filter((p) => hasGateText(p));
-    allParents = filterOffTopicRefs(allParents, { maxSeedCite });
-    allParents = canonicalise(allParents, current.paperId);
+    const fetched = allParents.length;
+    allParents = keep(
+      allParents,
+      allParents.filter((p) => hasGateText(p)),
+      "no-gate-text",
+    );
+    allParents = keep(allParents, filterOffTopicRefs(allParents, { maxSeedCite }), "off-topic");
+    allParents = keep(allParents, canonicalise(allParents, current.paperId), "folded-or-repeat");
     if (relevance !== null) await relevance.ensure(allParents);
-    allParents = admitList(allParents, (p) => gate(p, current, "parent"));
+    allParents = keep(
+      allParents,
+      admitList(allParents, (p) => gate(p, current, "parent")),
+      "gate",
+    );
+    // A gated-out candidate may still be parked for the support pass
+    // (`pending`); the line says "gate", the pass's own logs say the rest.
 
     const influential = allParents.filter((p) => p._is_influential !== false);
     const nonInfluential = allParents.filter((p) => p._is_influential === false);
@@ -709,6 +734,8 @@ export async function runBfsAndDescendants(
     const nonFoundational = ranked.filter((p) => !isFoundationalAncestor(p as ClassifyPaperLike));
     const fill = Math.max(0, width - foundationalParents.length);
     const parents = [...foundationalParents, ...nonFoundational.slice(0, fill)];
+    keep(allParents, parents, "width");
+    const added: string[] = [];
 
     for (const parent of parents) {
       const pid = parent.paperId;
@@ -716,6 +743,7 @@ export async function runBfsAndDescendants(
       if (!nodes.has(pid)) {
         nodes.set(pid, toThemeNode(parent, { trending: isTrending(parent, currentYear) }));
         titles.register(pid, parent);
+        added.push(pid);
       }
       classifyAttempted += 1;
       const cls = await classifyPair(parent, parent, current, counter, llmStrict, s2);
@@ -746,6 +774,11 @@ export async function runBfsAndDescendants(
         }
       }
     }
+    deps.logger?.info?.(
+      `ancestors expansion: ${current.paperId} (depth ${currentDepth}) fetched=${fetched}` +
+        ` added=[${added.join(",")}]` +
+        ` dropped=${[...droppedAt].map(([id, step]) => `${id}:${step}`).join(",") || "-"}`,
+    );
   }
 
   options.onPhase?.("ancestors", nodes.size, edges.length);
