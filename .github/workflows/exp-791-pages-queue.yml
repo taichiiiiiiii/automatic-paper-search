@@ -66,7 +66,7 @@ jobs:
     permissions: {}
     uses: ./.github/workflows/exp-791-release.yml
     with:
-      hold_seconds: ${{ inputs.hold_seconds }}
+      hold_seconds: ${{ fromJSON(inputs.hold_seconds) }}
 
   orchestrate:
     if: inputs.role == 'orchestrate'
@@ -145,7 +145,7 @@ jobs:
           targets="$(jq -r '
             .jobs as $jobs
             | .runs[]
-            | select(.status != "completed" and .kind != "tod")
+            | select(.status != "completed" and .kind != "tod" and .kind != "holder")
             | . as $r
             | ([$jobs[] | select(.run == $r.id and (.name | startswith("release")))]) as $rj
             | select(([$rj[] | select(.status == "in_progress" or .status == "completed")] | length) == 0)
