@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR6: GitHub App の commit の client と毎日の検査（#799、design 57 §5.3・§5.7・§8、Refs #782 #718）
+
+- `apps/api/src/publisher/github-app.ts`: App の JWT（RS256、GitHub の PKCS#1 の鍵も読む）、仕事ごとの installation token（本リポジトリだけ・`contents: write` か `contents: read` の 1 つだけ。広い権限が返れば取り消して使わない）、REST の呼び出しと再試行してよい失敗の分け方（5xx・429・速さの制限）。
+- `commit-client.ts`: §5.3 の commit（変わった P のファイルだけの tree → 親 `[cf/shadow の先端, T]` の commit → `force: false` の ref の更新）。ref は `refs/heads/cf/shadow` の定数で、ほかの ref への書き込みは拒む。許可リストは P・mode 100644・20 MiB 以下、`handback` だけ §8 の 1 ファイル。`cf/shadow` が無ければ最初の commit で作る（親 `[T の最初の親, T]`）。
+- `daily-check.ts`: 毎日の検査（読むだけの token）。App の commit のパスと mode、台帳に無い App の commit（develop と `cf/shadow`）、`handback` の例外、`cf/shadow` が前日の先端を含むこと。
+- テストは偽の GitHub（本物の入れ子の木・祖先・fast-forward の規則・token の権限・失敗の注入）で: develop の ref に一度も書かないこと、人工的な `apps/**` の App の commit を見つけること（段階 3 の受け入れの形）、許可リストと P が全 tracked ファイルで一致すること。
+- どこにも配線していない（route・Workflow・secret・App は PR8 とオーナーの準備の後）。本番の動きは変わらない。
+
 ### Added — 段階 3 PR5: Container のゲートの CLI と、今の promote との一致の証明（#796、design 57 §5.5・§6・§7・D-57-16、Refs #782 #718）
 
 - `apps/pipeline/src/release/gate/gateCli.ts`（`gate.ts`）: develop の先端 T と候補のディレクトリを受け取り、今の promote と同じやり方で木を作り（T に候補を上書き、集計 3 つを §3.4 の `as_of` で作り直す）、G1〜G10 を順に流して、判定の JSON（落ちは `{slug|null, gate, detail}`）と配るパス P の各 sha256 を出す。data-only 表の行は §6.1 の対応で流し、web build と bundle の検査は `pages.yml` の配備の前に回す。まだどこからも呼ばない（本番の動きは変わらない）。
