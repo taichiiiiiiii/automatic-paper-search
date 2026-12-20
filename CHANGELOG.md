@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 段階 3 PR4 の後続: Publisher DO の再レビューの提案（#795、design 57 §7 の 5・§12 の PR4 の (12)、Refs #790 #782）
+
+- `clear_rollback_hold` は `rollback_id`（hold を立てた stuck の記録）と明示の確認（`reverted_tip` か `confirm_ref_reverted: true`）を必須にし、知らせに残す。外す前に GitHub で戻したか・先端が Vp と同じバイトかを確かめる手順を design 57 §7 に足した。`pending` の仕事の記録への `mark_rollback_stuck` は `force: true` が要る。
+- `prepare_commit`・`rollback` は R2 を読む前に使った版の `data_commit`・`build_epoch` を規則に渡し、読んだ後に違えば 409。SQLite の DO の書き込みの失敗の後は `storage.kv.list()` で同期に読み直す。`alarm()` は次の alarm を先に入れる。
+- 保持: hold の間は stuck のロールバックの記録を、published の依頼が指す版を消さない。入力の型（`rollback` の `slug`・`bad_version_ids` ほか、`exclude_theme` の `version_id`）は 500 でなく 400。
+- テスト `apps/api/test/publisher/review-795.test.ts`（各項目が直す前に落ち、直した後に通る）。フラグ `PUBLISHER_ENABLED` は off のまま（本番の動きは変わらない）。
+
 ### Added — 段階 3 PR4: Publisher DO（純粋な規則＋DO の殻、フラグで無効）と模擬のテスト（#790、design 57 §4・§11・§12、Refs #782 #718）
 
 - `apps/api/src/publisher/rules.ts`: design 57 §4 の規則を純粋な関数で。1 本の列（lease は 1 つ、古い lease の書き込みは 409 の fencing、期限切れは 3 回で `failed`＋知らせ）、優先順（rollback ＞ publish（先着順）＞ rebuild ＞ ingest、30 分待った ingest は 1 回だけ publish より先）、取り込みのまとめ（pending の ingest はチャネルに 1 件、rebuild はテーマごとに 1 件）、版の状態（built → committing → committed → flipped／superseded／abandoned）、**台帳は ref の更新の前**（I11、乗せ直しの X′ も）、**目録は ref の更新の前**（§5.1 の 9、N1）、指し先の `(version_id, epoch)` の比較つきの切り替え、`cursor` は「X の親が作り直しに使った先端」のときだけ進む（§5.4）、テーマの除外と 1 日 1 回の入れ直し（I4・I5、監査済み 4 テーマは除外せず帰せない扱い）、帰せない落ちの間は publish を止め 30 分で失敗（D-57-3）、コードのずれの待ち（試しに数えず 30 分まで）、依頼の状態の突き合わせ（§4.4）。
