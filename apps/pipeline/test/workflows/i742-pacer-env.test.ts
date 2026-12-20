@@ -102,9 +102,14 @@ describe("#742: global Pacer settings in the generation workflows", () => {
       const raw = readWorkflowRawText(file);
       const uses = raw.split("\n").filter((l) => l.includes("secrets.PAPERPILOT_PACER_TOKEN"));
       for (const line of uses) {
-        expect(line.trim(), `${file}: ${line.trim()}`).toBe(
-          `PAPERPILOT_PACER_TOKEN: ${TOKEN_EXPR}`,
-        );
+        // #819: pipeline-deploy.yml copies the token into the pipeline
+        // Worker's PACER_TOKEN secret (stdin); it never reaches a CLI
+        // (r819-pipeline-deploy.test.ts pins the steps).
+        const expected =
+          file === "pipeline-deploy.yml"
+            ? `SRC_PACER_TOKEN: ${TOKEN_EXPR}`
+            : `PAPERPILOT_PACER_TOKEN: ${TOKEN_EXPR}`;
+        expect(line.trim(), `${file}: ${line.trim()}`).toBe(expected);
       }
     }
   });

@@ -47,6 +47,11 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
   // resolved by the run's known-good step (`release/cli.ts known-good`);
   // changes against it run the data-only table.
   PAPERPILOT_PROMOTE_DATA_ONLY_BASE: "release/cli.ts promote: per-step known-good SHA (#603)",
+  // #819: the name of a GitHub secret only. pipeline-deploy.yml copies it
+  // (stdin) into the pipeline Worker's secret PIPELINE_TOKEN; no CLI or
+  // local run reads it.
+  PAPERPILOT_PIPELINE_TOKEN:
+    "GitHub secret copied into the pipeline Worker by pipeline-deploy.yml (#819)",
 };
 
 function envExamplePath(): string {
