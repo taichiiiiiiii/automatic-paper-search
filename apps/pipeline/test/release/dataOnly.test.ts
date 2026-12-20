@@ -451,6 +451,13 @@ describe("design 57 G8 / PUB-CF-2: the data-only selection splits into the gate 
     expect(dataTestPlace("/** @reads-built-site */")).toBe("pages-predeploy");
     expect(dataTestPlace("apps/web/public/x")).toBe("pages-predeploy");
     expect(dataTestPlace("export {};")).toBeNull();
+    // #802: the gate's own unit test reads neither the published data nor the
+    // built site (it spells the deferred bundle command through its builder).
+    const gateTest = readFileSync(
+      join(ROOT, "apps/pipeline/test/release/gate/gate.test.ts"),
+      "utf-8",
+    );
+    expect(dataTestPlace(gateTest)).toBeNull();
   });
 
   it("on the real tree: G8 ∪ pre-deploy = the data-only selection, disjoint, both non-empty", () => {

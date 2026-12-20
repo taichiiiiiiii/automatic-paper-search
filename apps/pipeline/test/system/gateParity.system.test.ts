@@ -15,10 +15,15 @@
  * The fixed candidate sets are the ones design 57 §12 PR5 / §5.6 names
  * (pass, shrink, blocked, audited change, schema violation, outside the
  * allow-list, file deletion) plus the decisions of this PR (an empty
- * candidate, PUB-07; an unchanged candidate, PUB-19; a future freeze time)
- * and the one intended difference: G4(a) is new in design 57 and refuses a
- * publish that changes only an audited theme's feed, which today's promote
- * lets through.
+ * candidate, PUB-07; an unchanged candidate, PUB-19; a future freeze time).
+ * There is no intended difference any more (#802): G4(a) binds only an
+ * audited theme's `lineage.json` (the file the audit fixture's
+ * `input_sha256` pins), so a candidate or a theme-feeds-style commit that
+ * changes only an audited theme's side files passes both arms.
+ *
+ * Each failing case also pins WHERE promote failed (the error substring and
+ * the table it was in), so a fixture cannot pass by failing for an
+ * unrelated reason in one arm.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -52,6 +57,7 @@ const T0 = "2026-12-19T00:00:00Z"; // T's as_of
 const EVENT = "2026-12-20T00:00:00Z"; // the candidate freeze time
 const lineage = (slug: string) => `${THEMES}/${slug}/lineage.json`;
 const feed = (slug: string) => `${THEMES}/${slug}/feed.xml`;
+const newPapers = (slug: string) => `${THEMES}/${slug}/new-papers.json`;
 const dirOf = (slug: string) => `${THEMES}/${slug}`;
 
 /** The rows neither arm can run in a sandbox (see the module comment). */
@@ -89,6 +95,11 @@ interface Fixture {
     gate: "pass" | "fail";
     gateFailure?: [string | null, string];
     changed?: boolean;
+    /** For a promote failure: a substring of its error and the table it ran ("-" = before any). */
+    githubError?: string;
+    githubTable?: "data-only" | "full" | "-";
+    /** For a failing table command: a substring of its output (the reason, not just the exit). */
+    githubReason?: string;
   };
 }
 
@@ -144,7 +155,14 @@ const FIXTURES: Fixture[] = [
       );
       put(lineage(UNAUDITED), JSON.stringify(d));
     },
-    expected: { github: "fail", gate: "fail", gateFailure: [UNAUDITED, "G3"] },
+    expected: {
+      github: "fail",
+      gate: "fail",
+      gateFailure: [UNAUDITED, "G3"],
+      githubError: "dataOnlyCheckCli.ts",
+      githubTable: "data-only",
+      githubReason: "< 50% of the published nodes",
+    },
   },
   {
     name: "blocked: a replacement the publication gate would block",
@@ -154,14 +172,28 @@ const FIXTURES: Fixture[] = [
       d.edges = [];
       put(lineage(UNAUDITED), JSON.stringify(d));
     },
-    expected: { github: "fail", gate: "fail", gateFailure: [UNAUDITED, "G3"] },
+    expected: {
+      github: "fail",
+      gate: "fail",
+      gateFailure: [UNAUDITED, "G3"],
+      githubError: "dataOnlyCheckCli.ts",
+      githubTable: "data-only",
+      githubReason: "with a build the publication gate would block",
+    },
   },
   {
     name: "audited change: an audited theme's lineage",
     allowed: [dirOf(AUDITED)],
     build: ({ sb, put }) =>
       put(lineage(AUDITED), `${JSON.stringify(json(sb, lineage(AUDITED)), null, 1)}\n`),
-    expected: { github: "fail", gate: "fail", gateFailure: [AUDITED, "G3"] },
+    expected: {
+      github: "fail",
+      gate: "fail",
+      gateFailure: [AUDITED, "G3"],
+      githubError: "dataOnlyCheckCli.ts",
+      githubTable: "data-only",
+      githubReason: "its audit (lineage-audit-fixtures-v1.json) is bound to the published bytes",
+    },
   },
   {
     name: "schema violation: a lineage that breaks the theme contract",
@@ -172,7 +204,14 @@ const FIXTURES: Fixture[] = [
       for (const e of d.edges) e.relation = "cites";
       put(lineage(NEW), JSON.stringify(d));
     },
-    expected: { github: "fail", gate: "fail", gateFailure: [NEW, "G2"] },
+    expected: {
+      github: "fail",
+      gate: "fail",
+      gateFailure: [NEW, "G2"],
+      githubError: "dataOnlyCheckCli.ts",
+      githubTable: "data-only",
+      githubReason: "invalid relation",
+    },
   },
   {
     name: "outside the allow-list: another theme's file",
@@ -181,7 +220,13 @@ const FIXTURES: Fixture[] = [
       put(lineage(NEW), newTheme(sb));
       put(feed(UNAUDITED), "<feed>other</feed>\n");
     },
-    expected: { github: "fail", gate: "fail", gateFailure: [UNAUDITED, "G1"] },
+    expected: {
+      github: "fail",
+      gate: "fail",
+      gateFailure: [UNAUDITED, "G1"],
+      githubError: "candidate path is outside allowlist",
+      githubTable: "-",
+    },
   },
   {
     name: "file deletion: a served file deleted since the base (G2, D-57-15)",
@@ -191,26 +236,60 @@ const FIXTURES: Fixture[] = [
       sb.git("commit", "-q", "-m", "human PR: delete a feed");
     },
     build: ({ sb, put }) => put(lineage(NEW), newTheme(sb)),
-    expected: { github: "fail", gate: "fail", gateFailure: [UNAUDITED, "G2"] },
+    expected: {
+      github: "fail",
+      gate: "fail",
+      gateFailure: [UNAUDITED, "G2"],
+      githubError: "dataOnlyCheckCli.ts",
+      githubTable: "data-only",
+      githubReason: "feed.xml: deleted",
+    },
   },
   {
     name: "empty candidate (PUB-07)",
     allowed: [dirOf(NEW)],
     build: () => {},
-    expected: { github: "fail", gate: "fail", gateFailure: [null, "G1"] },
+    expected: {
+      github: "fail",
+      gate: "fail",
+      gateFailure: [null, "G1"],
+      githubError: "candidate contains no files",
+      githubTable: "-",
+    },
   },
   {
     name: "future freeze time",
     allowed: [dirOf(NEW)],
     build: ({ sb, put }) => put(lineage(NEW), newTheme(sb)),
     eventTime: () => `${new Date(Date.now() + 3_600_000).toISOString().slice(0, 19)}Z`,
-    expected: { github: "fail", gate: "fail", gateFailure: [null, "input"] },
+    expected: {
+      github: "fail",
+      gate: "fail",
+      gateFailure: [null, "input"],
+      githubError: "PROMOTE_AS_OF is in the future",
+      githubTable: "-",
+    },
   },
   {
-    name: "intended difference: an audited theme's feed only (G4(a) is new in design 57)",
+    // #802: G4(a) binds only lineage.json; theme-feeds rewrites the side files weekly.
+    name: "pass: an audited theme's feed only (not bound by the audit fixture)",
     allowed: [dirOf(AUDITED)],
     build: ({ put }) => put(feed(AUDITED), "<feed>changed</feed>\n"),
-    expected: { github: "pass", gate: "fail", gateFailure: [AUDITED, "G4"] },
+    expected: { github: "pass", gate: "pass" },
+  },
+  {
+    // Ingest-style: T carries a theme-feeds commit that rewrote an audited
+    // theme's side files since the base; a publish on top of it passes.
+    name: "pass: after a theme-feeds commit to an audited theme's side files",
+    allowed: [dirOf(NEW)],
+    humanCommit: (sb) => {
+      writeFileSync(sb.path(feed(AUDITED)), "<feed>weekly</feed>\n");
+      writeFileSync(sb.path(newPapers(AUDITED)), `${JSON.stringify({ papers: [] })}\n`);
+      sb.git("add", feed(AUDITED), newPapers(AUDITED));
+      sb.git("commit", "-q", "-m", "chore(theme-feeds): new papers and code links");
+    },
+    build: ({ sb, put }) => put(lineage(NEW), newTheme(sb)),
+    expected: { github: "pass", gate: "pass" },
   },
 ];
 
@@ -256,7 +335,9 @@ describe("design 57 PR5: the Container gate vs today's promote (data-only table)
           `| ${o.fixture} | ${o.github} (${o.githubTable}) | ${o.gate.verdict}${o.gate.failures[0] ? ` ${o.gate.failures[0].gate}${o.gate.failures[0].slug ? `(${o.gate.failures[0].slug})` : ""}` : ""} | ${o.bytesEqual === null ? "-" : o.bytesEqual ? "same" : "DIFFERENT"} |`,
       );
       for (const o of outcomes)
-        process.stdout.write(`${o.fixture}: ${JSON.stringify(o.gate.failures).slice(0, 600)}\n`);
+        process.stdout.write(
+          `${o.fixture}: promote[${o.githubTable}] ${(o.githubError ?? "ok").slice(0, 300)} | gate ${JSON.stringify(o.gate.failures).slice(0, 600)}\n`,
+        );
       process.stdout.write(
         `\n| fixture | promote | gate | bytes |\n|---|---|---|---|\n${lines.join("\n")}\n`,
       );
@@ -391,6 +472,19 @@ describe("design 57 PR5: the Container gate vs today's promote (data-only table)
           detail,
         ).toContainEqual(fx.expected.gateFailure);
         expect(gate.failures[0]?.gate, detail).toBe(fx.expected.gateFailure[1]);
+      }
+      if (fx.expected.github === "fail") {
+        // #802: promote failed where the fixture says, not for another reason.
+        expect(fx.expected.githubError, `${fx.name}: pin promote's error`).toBeDefined();
+        expect(githubError, detail).toContain(fx.expected.githubError);
+        expect(table, detail).toBe(fx.expected.githubTable);
+        if (fx.expected.githubReason !== undefined) {
+          const failedOutput = ghLog
+            .filter((l) => l.exitCode !== 0)
+            .map((l) => l.output)
+            .join("\n");
+          expect(failedOutput, detail).toContain(fx.expected.githubReason);
+        }
       }
       if (fx.expected.github === "pass" && fx.expected.gate === "pass") {
         expect(bytesEqual).toBe(true);

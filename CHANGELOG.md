@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 3 PR5b: #798・#797 のレビューの指摘（#802、design 57 §6 の G4・§7・D-57-16、Refs #782 #796 #795）
+
+- G4(a)（監査済みテーマは publish で変えない）を `lineage.json` だけに絞った。監査の fixture が結びつけるのは `lineage.json` だけで（4 テーマとも `input_sha256` = その sha256）、theme-feeds は監査済みテーマの `feed.xml`・`new-papers.json`・`code-links.json` も毎週 commit している。今の GitHub の promote は G4(a) を見ていないので、公開の基準は変わらない。ingest の規則の形（再監査の PR の fixture の変更があるときだけ）も `gate.ts` の `auditedChangeFailures` に入れた（配線は PR8）。一致のテストの「意図した違い」は無くなり、theme-feeds 型の commit の上の公開が両方で通る組を足した（13 組）。
+- 一致のテストで、落ちる組ごとに promote の落ちた場所（エラーの文字列、data-only 表か表の前か）と理由（落ちた CLI の出力）を固定した。`gate.test.ts` の文字列が data-only のテストの選択に拾われていたのを直した。
+- D-57-16 の書き直し: ロールバックの revert は、消すことにならない部分（悪い版が変えただけのテーマ）を戻して commit し、悪い版がファイルを足したテーマだけを `held` で保留する（Publisher は消さない。指し先は Vp のまま、`*` の hold は残す）。人の PR が足されたファイルを消した後、運用者の `retry_rollback` の仕事が先端と Vp が同じと確かめて hold を外す。PR5 の「次の仕事が `done(unchanged)` で終わる」という誤った記述を消した。`rebuild.ts` の `planRevert` と apps/api の `planRollbackRevert` は `held` を返し、削除のリストを返さない。
+- Publisher DO: `done` の `held`・`retry_rollback` を足した。`clear_rollback_hold` は `reverted_tip` が悪い版の commit なら 409、`reverted_tip` と `confirm_ref_reverted: false` の矛盾は 400、`*` の hold に `rollback_id` を持たせて持ち主を比べ、`held` の記録には効かない。書き込みの失敗の後の読み直しも失敗したら poisoned にして `ctx.abort()`（以後は 503）。`*` の hold が 6 時間立ち続けるたびに知らせる。テスト `apps/api/test/publisher/review-802.test.ts`（9 件、直す前の `src` では全部落ちる）。フラグ `PUBLISHER_ENABLED` は off のまま（本番の動きは変わらない）。
+
 ### Changed — 段階 3 PR4 の後続: Publisher DO の再レビューの提案（#795、design 57 §7 の 5・§12 の PR4 の (12)、Refs #790 #782）
 
 - `clear_rollback_hold` は `rollback_id`（hold を立てた stuck の記録）と明示の確認（`reverted_tip` か `confirm_ref_reverted: true`）を必須にし、知らせに残す。外す前に GitHub で戻したか・先端が Vp と同じバイトかを確かめる手順を design 57 §7 に足した。`pending` の仕事の記録への `mark_rollback_stuck` は `force: true` が要る。
