@@ -104,7 +104,15 @@ describe("#793 L1: a rollback record never stays `reverting`", () => {
     ]);
     // the operator clears the hold once the image covers T again; the queue drains
     w.imageCovers = () => true;
-    expect((await w.call("clear_rollback_hold", { channel: "prod" })).status).toBe(200);
+    expect(
+      (
+        await w.call("clear_rollback_hold", {
+          channel: "prod",
+          rollback_id: rollbackId,
+          confirm_ref_reverted: true,
+        })
+      ).status,
+    ).toBe(200);
     await w.drain();
     await w.assertInvariants();
   });
@@ -125,7 +133,8 @@ describe("#793 L1: a rollback record never stays `reverting`", () => {
   it("(c) the operator marks a pending rollback stuck; a running one is refused; clear_rollback_hold waits for it", async () => {
     const w = new World();
     const { rollbackId, itemId } = await rolledBack(w);
-    const early = await w.call("clear_rollback_hold", { channel: "prod" });
+    const clearBody = { channel: "prod", rollback_id: rollbackId, confirm_ref_reverted: true };
+    const early = await w.call("clear_rollback_hold", clearBody);
     expect(early.status).toBe(409);
     expect(early.body.error).toBe("rollback_pending");
     const c = await w.call("claim");
@@ -134,13 +143,17 @@ describe("#793 L1: a rollback record never stays `reverting`", () => {
     );
     await w.call("done", { lease_id: c.body.lease_id, outcome: "retry" }); // back to pending
     expect((await w.call("mark_rollback_stuck", { rollback_id: "r-nope" })).status).toBe(404);
-    const m = await w.call("mark_rollback_stuck", { rollback_id: rollbackId });
+    // #795: a pending job still runs, so failing it needs force
+    expect((await w.call("mark_rollback_stuck", { rollback_id: rollbackId })).body.error).toBe(
+      "force_required",
+    );
+    const m = await w.call("mark_rollback_stuck", { rollback_id: rollbackId, force: true });
     expect(m.status).toBe(200);
     let s = w.state();
     expect(s.rollbacks[rollbackId]!.state).toBe("stuck");
     expect(s.queue[itemId]!.state).toBe("failed");
     expect((await w.call("mark_rollback_stuck", { rollback_id: rollbackId })).status).toBe(409);
-    expect((await w.call("clear_rollback_hold", { channel: "prod" })).status).toBe(200);
+    expect((await w.call("clear_rollback_hold", clearBody)).status).toBe(200);
     s = w.state();
     expect(Object.values(s.holds)).toEqual([]);
   });
@@ -326,8 +339,12 @@ describe("#793 review: early refusals and alerts", () => {
     expect(held.body.error).toBe("rollback_hold");
     expect(w.r2.reads).toBe(reads);
     // hold gone (stuck + cleared): the epoch moved since the build → still refused
-    await w.call("mark_rollback_stuck", { rollback_id: rb.body.rollback_id });
-    await w.call("clear_rollback_hold", { channel: "prod" });
+    await w.call("mark_rollback_stuck", { rollback_id: rb.body.rollback_id, force: true });
+    await w.call("clear_rollback_hold", {
+      channel: "prod",
+      rollback_id: rb.body.rollback_id,
+      confirm_ref_reverted: true,
+    });
     const moved = await w.call("prepare_commit", {
       lease_id: lease,
       version_id: vid,
@@ -368,8 +385,12 @@ describe("#793 review: early refusals and alerts", () => {
     expect(await w.runJob()).toBe("publish:flipped");
     const rb = await w.call("rollback", { channel: "prod", to_version_id: v0 });
     expect(rb.body.bad_version_ids).toContain(v1);
-    await w.call("mark_rollback_stuck", { rollback_id: rb.body.rollback_id });
-    await w.call("clear_rollback_hold", { channel: "prod" });
+    await w.call("mark_rollback_stuck", { rollback_id: rb.body.rollback_id, force: true });
+    await w.call("clear_rollback_hold", {
+      channel: "prod",
+      rollback_id: rb.body.rollback_id,
+      confirm_ref_reverted: true,
+    });
     const back = await w.call("rollback", { channel: "prod", to_version_id: v1 });
     expect(back.status).toBe(422);
     expect(String(back.body.problems)).toContain("rolled back as bad");

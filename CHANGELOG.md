@@ -13,6 +13,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 - `daily-check.ts`: 毎日の検査（読むだけの token）。App の commit のパスと mode、台帳に無い App の commit（develop と `cf/shadow`）、`handback` の例外、`cf/shadow` が前日の先端を含むこと。
 - テストは偽の GitHub（本物の入れ子の木・祖先・fast-forward の規則・token の権限・失敗の注入）で: develop の ref に一度も書かないこと、人工的な `apps/**` の App の commit を見つけること（段階 3 の受け入れの形）、許可リストと P が全 tracked ファイルで一致すること。
 - どこにも配線していない（route・Workflow・secret・App は PR8 とオーナーの準備の後）。本番の動きは変わらない。
+### Changed — 段階 3 PR4 の後続: Publisher DO の再レビューの提案（#795、design 57 §7 の 5・§12 の PR4 の (12)、Refs #790 #782）
+
+- `clear_rollback_hold` は `rollback_id`（hold を立てた stuck の記録）と明示の確認（`reverted_tip` か `confirm_ref_reverted: true`）を必須にし、知らせに残す。外す前に GitHub で戻したか・先端が Vp と同じバイトかを確かめる手順を design 57 §7 に足した。`pending` の仕事の記録への `mark_rollback_stuck` は `force: true` が要る。
+- `prepare_commit`・`rollback` は R2 を読む前に使った版の `data_commit`・`build_epoch` を規則に渡し、読んだ後に違えば 409。SQLite の DO の書き込みの失敗の後は `storage.kv.list()` で同期に読み直す。`alarm()` は次の alarm を先に入れる。
+- 保持: hold の間は stuck のロールバックの記録を、published の依頼が指す版を消さない。入力の型（`rollback` の `slug`・`bad_version_ids` ほか、`exclude_theme` の `version_id`）は 500 でなく 400。
+- テスト `apps/api/test/publisher/review-795.test.ts`（各項目が直す前に落ち、直した後に通る）。フラグ `PUBLISHER_ENABLED` は off のまま（本番の動きは変わらない）。
 
 ### Added — 段階 3 PR5: Container のゲートの CLI と、今の promote との一致の証明（#796、design 57 §5.5・§6・§7・D-57-16、Refs #782 #718）
 
