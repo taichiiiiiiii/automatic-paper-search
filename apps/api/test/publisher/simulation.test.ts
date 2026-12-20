@@ -783,7 +783,13 @@ describe("auto-repair and rollback (PUB-CF-3, §4.3, §7)", () => {
     let s = w.state();
     expect(s.alerts.some((a) => a.kind === "rollback_stuck")).toBe(true);
     expect((await w.call("claim")).body.reason).toBe("empty");
-    expect((await w.call("clear_rollback_hold", { channel: "prod" })).status).toBe(200);
+    // §7 runbook (#795): the operator checked the ref was reverted before clearing
+    const cleared = await w.call("clear_rollback_hold", {
+      channel: "prod",
+      rollback_id: rb.body.rollback_id,
+      confirm_ref_reverted: true,
+    });
+    expect(cleared.status).toBe(200);
     await w.drain();
     s = w.state();
     expect(s.requests.later!.status).toBe("published");
