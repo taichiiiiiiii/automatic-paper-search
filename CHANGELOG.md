@@ -11,6 +11,16 @@ follows [Semantic Versioning](https://semver.org/) and the
 - Semantic Scholar は同じ引用の `intents` を毎回違う順で返すため、同じ条件で作り直しても `edges[*].citation.intents` の並びと、heuristic 辺の `provenance.evidence.sha256` が変わっていた。`canonicalIntents`（重複のない昇順。`null` と `[]` は区別する）を `knownIntents`（`citation.intents` の出力）と `heuristicEvidenceInput`（テーマ版・会議版）で使い、取り込み（`fetchRelated`・`s2Expansion`・`s2Citations` の保存する pair・`editionLineage`）でも揃えた。ラベル・確信度・引用文・LLM のプロンプトと分類キャッシュの鍵は変えない（公開中の 1,650 辺の intents の全順列で、`classifyS2Pair` の結果と citation 全体の変化は 0 件）。次の作り直しで変わり得るのは intents の並び（公開中 249 辺・5 テーマ。うち強い辺 4 本）と、それを読む heuristic 辺の evidence sha だけ。監査済みの 4 テーマに intents を持つ辺は無い。`s2_context_rule` 辺の evidence sha（`s2Relations.ts` の `s2EvidenceSha`・`arxivHtmlStrongEdge`）はキャッシュに保存された並びをそのまま hash に入れるので、今回は変えていない: 新しく取得する pair は取り込みで昇順になり、古い並びでキャッシュ済みの pair は再取得された後に 1 回だけ sha が変わり得る（公開中で非辞書順のキャッシュ pair に乗る `s2_context_rule` 辺は 312、うち監査済みテーマで 49。監査済み 4 テーマは 2026-10-11 以降作り直されていない）。ここまで完全に固定するかは未決（#778 の結果コメントに書く）。
 - テーマの ancestors の段で、1 回の展開ごとに追加した paperId と、除いた paperId と落ちた段階（`no-gate-text` / `off-topic` / `folded-or-repeat` / `gate` / `width`）を 1 行のログに出す（#778 の (2) を次の作り直しで読み取るため。原因の特定はまだ）。
 
+### Fixed — 段階 3 PR6・PR7 の硬化: #801・#803・#804 のレビューの指摘（#805、design 57 §12、Refs #782 #799 #800）
+
+- commit の client の書き込みの守りを完全一致の許可リストにした（`POST` の blobs・trees・commits、`ref` が `cf/shadow` の `POST /git/refs`、`PATCH .../git/refs/heads/cf/shadow` だけ）。前の守りを通っていた入れ子の refs のパス・クエリ文字列・`/contents`・`/merges` を probe のテストで固定。`POST /git/refs` の 422 は文言で分ける。
+- `withInstallationToken(fn)`: 仕事の token を `finally` で必ず取り消す。
+- 毎日の検査: 日付（`since`）ではなく前回の実行が記録した先端から遡る。`cf/shadow` の first-parent の台帳に無い commit、300 ファイル以上で切れた差分、遡りきれないことも知らせる。読むだけの token でなければ拒む。
+- Pages Function: デコードすると P に当たる正規でない綴りのパスは 404（静的なコピーを返さない）。古い指し先は 60 秒まで、その後は 503。`manifest_key` の形を確かめる。R2 を信じる範囲を書いた。
+- Publisher DO: `held_slugs` のあるロールバックの `clear_rollback_hold` は `reverted_tip` が必須。
+- design 57 §12 に PR8 で扱うこと（`planRevert` と stuck の止め方の統一、再試行したロールバックの ingest-mode のゲート、部分的な revert の G1〜G10、監査済みディレクトリに後から足されたファイル）を書いた。
+- どれも未配線のコード（本番の動きは変わらない）。
+
 ### Fixed — 段階 3 PR5b: #798・#797 のレビューの指摘（#802、design 57 §6 の G4・§7・D-57-16、Refs #782 #796 #795）
 
 - G4(a)（監査済みテーマは publish で変えない）を `lineage.json` だけに絞った。監査の fixture が結びつけるのは `lineage.json` だけで（4 テーマとも `input_sha256` = その sha256）、theme-feeds は監査済みテーマの `feed.xml`・`new-papers.json`・`code-links.json` も毎週 commit している。今の GitHub の promote は G4(a) を見ていないので、公開の基準は変わらない。ingest の規則の形（再監査の PR の fixture の変更があるときだけ）も `gate.ts` の `auditedChangeFailures` に入れた（配線は PR8）。一致のテストの「意図した違い」は無くなり、theme-feeds 型の commit の上の公開が両方で通る組を足した（13 組）。

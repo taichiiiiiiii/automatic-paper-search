@@ -2037,6 +2037,11 @@ export function clearRollbackHold(
     return refuse(409, "rollback_held_use_retry", { held_slugs: r.held_slugs ?? [] });
   }
   if (r.state !== "stuck") return refuse(409, "rollback_not_stuck", { state: r.state });
+  // #805: a rollback that once held themes (files a bad version added) is
+  // cleared only against a checked tip, never a bare confirmation.
+  if ((r.held_slugs?.length ?? 0) > 0 && tip === undefined) {
+    return refuse(409, "reverted_tip_required", { held_slugs: r.held_slugs ?? [] });
+  }
   const hold = s.holds[holdKey(channel, ROLLBACK_HOLD)]!;
   if (!holdOwnedBy(hold, r)) {
     return refuse(409, "hold_of_another_rollback", {

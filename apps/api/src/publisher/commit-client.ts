@@ -52,6 +52,13 @@ export const DEVELOP_REF = "refs/heads/develop";
 const STAGE3_BRANCH = STAGE3_REF.slice("refs/heads/".length);
 const STAGE3_REF_API_PATH = `/git/refs/heads/${STAGE3_BRANCH}`;
 
+/** POST endpoints that only create objects (no ref moves), relative to `/repos/<o>/<r>`. */
+const OBJECT_WRITE_PATHS: readonly string[] = Object.freeze([
+  "/git/blobs",
+  "/git/trees",
+  "/git/commits",
+]);
+
 /**
  * Files at or above this size are sent as a blob first (§5.3 step 1). The
  * tree `content` size limit is not documented (§15), so this is
@@ -168,6 +175,11 @@ export class GitHubReader {
     return `token ${this.token.token}`;
   }
 
+  /** The permission the token was asked for (§5.7). */
+  get scope(): InstallationToken["scope"] {
+    return this.token.scope;
+  }
+
   async get(path: string, allow: readonly number[] = []) {
     return githubRequest(this.fetchImpl, this.auth, "GET", `${this.base}${path}`, undefined, allow);
   }
@@ -211,13 +223,33 @@ export type RefUpdate =
       reason: "not_fast_forward" | "ref_already_exists" | "ref_missing";
     };
 
-/** Every write path of the client goes through here. */
-export function assertStage3Write(method: string, path: string): void {
-  const writesRef = /\/git\/refs(?:\/|$)/.test(path);
-  if (!writesRef) return;
-  // POST /git/refs creates a ref (the body is checked separately); PATCH names it in the path.
-  if (method === "POST" && /\/git\/refs$/.test(path)) return;
-  if (!path.endsWith(STAGE3_REF_API_PATH)) throw new RefGuardError(path);
+/**
+ * Every write of the client goes through here (#805): an exact allow-list,
+ * compared for equality against the repository's API base — never a
+ * suffix/regex test, so a nested refs path, a query string, `/contents`,
+ * `/merges` or any other write endpoint is refused.
+ *
+ *   POST  <base>/git/blobs | /git/trees | /git/commits   (objects only)
+ *   POST  <base>/git/refs   with body.ref === STAGE3_REF  (first commit)
+ *   PATCH <base>/git/refs/heads/cf/shadow                 (fast-forward)
+ */
+export function assertStage3Write(
+  base: string,
+  method: string,
+  path: string,
+  body?: unknown,
+): void {
+  if (method === "POST") {
+    if (OBJECT_WRITE_PATHS.some((p) => path === `${base}${p}`)) return;
+    if (path === `${base}/git/refs`) {
+      const ref =
+        typeof body === "object" && body !== null ? (body as { ref?: unknown }).ref : undefined;
+      if (ref === STAGE3_REF) return;
+      throw new RefGuardError(`${path} ref=${typeof ref === "string" ? ref : String(ref)}`);
+    }
+  }
+  if (method === "PATCH" && path === `${base}${STAGE3_REF_API_PATH}`) return;
+  throw new RefGuardError(`${method} ${path}`);
 }
 
 /**
@@ -233,10 +265,7 @@ export class Stage3CommitClient extends GitHubReader {
   }
 
   private async write(method: "POST" | "PATCH", path: string, body: unknown, allow: number[] = []) {
-    assertStage3Write(method, `${this.base}${path}`);
-    if (method === "POST" && path === "/git/refs") {
-      if ((body as { ref?: unknown }).ref !== STAGE3_REF) throw new RefGuardError(String(body));
-    }
+    assertStage3Write(this.base, method, `${this.base}${path}`, body);
     return githubRequest(this.fetchImpl, this.auth, method, `${this.base}${path}`, body, allow);
   }
 
@@ -312,8 +341,26 @@ export class Stage3CommitClient extends GitHubReader {
   async updateRef(commit: Pick<BuiltCommit, "commit_sha" | "create_ref">): Promise<RefUpdate> {
     const sha = asSha(commit.commit_sha, "commit sha");
     if (commit.create_ref) {
-      const { status } = await this.write("POST", "/git/refs", { ref: STAGE3_REF, sha }, [422]);
-      if (status === 422) return { ok: false, reason: "ref_already_exists" };
+      const { status, body } = await this.write(
+        "POST",
+        "/git/refs",
+        { ref: STAGE3_REF, sha },
+        [422],
+      );
+      if (status === 422) {
+        // #805: only "already exists" is the race of §5.6; anything else
+        // (e.g. "Object does not exist") is a bug, not retried.
+        const message = String((body as { message?: unknown } | null)?.message ?? "");
+        if (/reference already exists/i.test(message)) {
+          return { ok: false, reason: "ref_already_exists" };
+        }
+        throw new GitHubApiError(
+          `POST ${STAGE3_REF}: HTTP 422 (${message.slice(0, 200)})`,
+          422,
+          false,
+          message,
+        );
+      }
       return { ok: true, ref: STAGE3_REF, sha };
     }
     const { status, body } = await this.write(

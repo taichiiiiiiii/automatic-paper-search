@@ -291,7 +291,10 @@ describe("§5.7: stage 3 writes only refs/heads/cf/shadow", () => {
   });
 
   it("the write guard refuses every ref path but cf/shadow", () => {
-    expect(() => assertStage3Write("PATCH", "/repos/o/r/git/refs/heads/cf/shadow")).not.toThrow();
+    const base = "/repos/o/r";
+    expect(() =>
+      assertStage3Write(base, "PATCH", "/repos/o/r/git/refs/heads/cf/shadow"),
+    ).not.toThrow();
     for (const p of [
       "/repos/o/r/git/refs/heads/develop",
       "/repos/o/r/git/refs/heads/main",
@@ -299,8 +302,8 @@ describe("§5.7: stage 3 writes only refs/heads/cf/shadow", () => {
       "/repos/o/r/git/refs/tags/v1",
       "/repos/o/r/git/refs/heads/cf/shadow/../develop",
     ]) {
-      expect(() => assertStage3Write("PATCH", p), p).toThrow(RefGuardError);
-      expect(() => assertStage3Write("DELETE", p), p).toThrow(RefGuardError);
+      expect(() => assertStage3Write(base, "PATCH", p), p).toThrow(RefGuardError);
+      expect(() => assertStage3Write(base, "DELETE", p), p).toThrow(RefGuardError);
     }
   });
 
