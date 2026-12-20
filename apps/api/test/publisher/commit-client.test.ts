@@ -1,7 +1,7 @@
 // design 57 §5.3・§5.7 (#799): the stage-3 commit client against a fake
 // GitHub. The ref is the cf/shadow constant; develop is never written.
-import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isServedRepoPath } from "@paperpilot/core/served-paths";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -236,17 +236,24 @@ describe("§5.3 allow-list and §8 hand-back", () => {
     ).toEqual([]);
   });
 
-  it("§3.1: the allow-list IS P over every tracked file (one definition)", () => {
-    const tracked = execFileSync("git", ["ls-files", "-z"], {
-      cwd: fileURLToPath(new URL("../../../../", import.meta.url)),
-      encoding: "utf-8",
-      maxBuffer: 256 * 1024 * 1024,
-    })
-      .split("\0")
-      .filter((p) => p.length > 0);
-    expect(tracked.length).toBeGreaterThan(1000);
+  it("§3.1: the allow-list IS P over every file under data/published and data/config", () => {
+    // The filesystem, not `git ls-files`: this file is a data test (G8) and the
+    // Container gate restores those two trees without a git checkout (§3.2).
+    const root = fileURLToPath(new URL("../../../../", import.meta.url));
+    const files: string[] = [];
+    const walk = (rel: string) => {
+      for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
+        const child = `${rel}/${e.name}`;
+        if (e.isDirectory()) walk(child);
+        else files.push(child);
+      }
+    };
+    walk("data/published");
+    walk("data/config");
+    files.push("apps/web/app/page.tsx", "data/state/seen_ids.json", ".github/workflows/pages.yml");
+    expect(files.length).toBeGreaterThan(100);
     let served = 0;
-    for (const path of tracked) {
+    for (const path of files) {
       const allowed = allowListProblems("ingest", [{ path, content: "" }]).length === 0;
       expect(allowed, path).toBe(isServedRepoPath(path));
       if (allowed) served += 1;
