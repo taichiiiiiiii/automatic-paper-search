@@ -161,45 +161,70 @@ export function versionFiles(
 }
 
 /**
- * design 57 §7 step 2 with the PR5 (#796) decision on G2: which paths a
- * rollback revert restores from Vp, and which it would have to DELETE
- * because a bad version added them (absent from Vp, present at the tip).
+ * design 57 §7 step 2 with D-57-16 (#796, rewritten in #802): which paths a
+ * rollback revert restores from Vp, and which themes it holds because
+ * restoring them would DELETE a served path a bad version added (absent
+ * from Vp, present at the tip).
  *
- * Decision (conservative, publication criteria unchanged, D-57-15): the
- * Publisher never deletes a served path, not even in a revert. `wouldDelete`
- * non-empty means the revert job does not commit; it fails G2 attributed to
- * the slug, the rollback ends `stuck` (§7 step 3) with the hold kept, and a
- * human PR (full validation) removes the theme on develop. Readers are
- * already protected: step 1 moved the pointer to Vp, which does not serve
- * the added paths. Once the PR lands, the revert job finds the tip equal to
- * Vp on those paths and ends `done(unchanged)` (§7 step 4).
+ * The Publisher never deletes a served path, not even in a revert
+ * (D-57-15). So the revert is split:
+ *  - `restore`: the paths of every theme with no would-be deletion, whose
+ *    tip bytes differ from Vp (when `tipSha256` is given). The revert job
+ *    commits these (ordinary gates, no deletion) — e.g. bad versions
+ *    {modify A, add B}: A is restored now.
+ *  - `held`: the slugs with at least one would-be deletion. The WHOLE theme
+ *    is left as it is at the tip (restoring part of it would serve a mix of
+ *    Vp's and the bad version's files) and named in the job's `held` outcome;
+ *    a human PR (full validation) removes the added files on develop, and
+ *    the operator's `retry_rollback` runs this plan again.
+ *  - `unchanged`: nothing to restore and nothing held — the tip already
+ *    serves Vp's bytes on every path the bad versions changed (the job ends
+ *    `done(unchanged)`; e.g. the retry after the human PR).
  *
  * `changedByBad` = the P paths the bad versions themselves changed (their
  * `files` vs their parents' plus their `removed`); `tipPaths` = the served
- * paths at the develop tip the revert is built on.
+ * paths at the develop tip the revert is built on; `tipSha256` = their
+ * sha256 (optional: without it every Vp path counts as to-restore).
  */
 export function planRevert(
   vpFiles: Readonly<Record<string, ReleaseFileEntry>>,
   changedByBad: readonly string[],
   tipPaths: ReadonlySet<string>,
-): { restore: string[]; wouldDelete: string[] } {
-  const restore: string[] = [];
+  tipSha256?: ReadonlyMap<string, string>,
+): { restore: string[]; wouldDelete: string[]; held: string[]; unchanged: boolean } {
+  const candidates: string[] = [];
   const wouldDelete: string[] = [];
   for (const path of sortedSet(changedByBad)) {
     if (!isServedPath(path) || isAggregatePath(path)) continue; // aggregates are rebuilt
-    if (Object.hasOwn(vpFiles, path)) restore.push(path);
+    if (Object.hasOwn(vpFiles, path)) candidates.push(path);
     else if (tipPaths.has(path)) wouldDelete.push(path);
   }
-  return { restore, wouldDelete };
+  const held = sortedSet(wouldDelete.map((path) => themeSlugOf(path) ?? path));
+  const heldSet = new Set(held);
+  const restore = candidates.filter((path) => {
+    if (heldSet.has(themeSlugOf(path) ?? path)) return false;
+    const tip = tipSha256?.get(path);
+    return !(tipPaths.has(path) && tip !== undefined && tip === vpFiles[path]!.sha256);
+  });
+  return { restore, wouldDelete, held, unchanged: restore.length === 0 && held.length === 0 };
 }
 
-/** The G2 failures of a revert plan's deletions (one per path, attributed to its slug). */
-export function revertDeletionFailures(wouldDelete: readonly string[]): GateFailure[] {
-  return wouldDelete.map((path) => ({
-    slug: themeSlugOf(path),
-    gate: "G2" as const,
-    detail:
-      `rollback revert would delete ${path} (added by the bad version); the Publisher never ` +
-      "deletes a served path (design 57 §6.2, D-57-15): remove it with a human PR",
-  }));
+/**
+ * The operator-facing detail of a revert plan's held themes (#802): one line
+ * per slug with the added paths a human PR has to remove before
+ * `retry_rollback`. Not a gate failure: the restorable part is committed.
+ */
+export function revertHeldDetails(wouldDelete: readonly string[]): string[] {
+  const bySlug = new Map<string, string[]>();
+  for (const path of wouldDelete) {
+    const slug = themeSlugOf(path) ?? path;
+    bySlug.set(slug, [...(bySlug.get(slug) ?? []), path]);
+  }
+  return [...bySlug.keys()]
+    .sort()
+    .map(
+      (slug) =>
+        `${slug}: the bad version added ${bySlug.get(slug)!.sort().join(", ")}; the Publisher never ` +
+        "deletes a served path (design 57 §6.2, D-57-15): remove them with a human PR, then retry_rollback",
+    );
 }

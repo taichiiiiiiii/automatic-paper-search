@@ -30,7 +30,7 @@ import {
   needsCommit,
   planRevert,
   rebuildServedTree,
-  revertDeletionFailures,
+  revertHeldDetails,
   versionFiles,
 } from "../../../src/release/version/rebuild.js";
 import {
@@ -354,7 +354,66 @@ describe("rebuild from T (design 57 §5.2) and deletions/removed (I8)", () => {
     expect(r.files.get(`${T}/foo/feed.xml`)).toEqual(tip.get(`${T}/foo/feed.xml`));
   });
 
-  it("a rollback revert never deletes: paths a bad version added fail G2 (#796 decision)", () => {
+  it("a rollback revert restores what it can and holds only the themes it would delete from (D-57-16, #802)", () => {
+    const entry = (c: string) => ({
+      sha256: c.repeat(64),
+      size: 1,
+      git_blob: "b".repeat(40),
+      content_type: "application/json",
+    });
+    const vp = {
+      [`${T}/foo/lineage.json`]: entry("a"),
+      [`${T}/baz/feed.xml`]: entry("c"),
+    };
+    const changed = [
+      `${T}/foo/lineage.json`,
+      `${T}/bar/lineage.json`,
+      `${T}/bar/feed.xml`,
+      AGGREGATE_PATHS[0]!,
+      `${T}/gone/feed.xml`,
+    ];
+    const tipPaths = new Set([
+      `${T}/foo/lineage.json`,
+      `${T}/bar/lineage.json`,
+      `${T}/bar/feed.xml`,
+    ]);
+    const plan = planRevert(vp, changed, tipPaths);
+    // bad versions {modify foo, add bar}: foo is restored now, bar is held.
+    expect(plan.restore).toEqual([`${T}/foo/lineage.json`]);
+    // gone/feed.xml is neither in Vp nor at the tip: nothing to restore or delete.
+    expect(plan.wouldDelete).toEqual([`${T}/bar/feed.xml`, `${T}/bar/lineage.json`]);
+    expect(plan.held).toEqual(["bar"]);
+    expect(plan.unchanged).toBe(false);
+    const details = revertHeldDetails(plan.wouldDelete);
+    expect(details).toHaveLength(1);
+    expect(details[0]).toMatch(
+      /^bar: the bad version added .*bar\/feed\.xml, .*bar\/lineage\.json/,
+    );
+    expect(details[0]).toContain("human PR, then retry_rollback");
+  });
+
+  it("a held theme is held whole: a bad version that added one file to a theme in Vp restores none of it", () => {
+    const entry = (c: string) => ({
+      sha256: c.repeat(64),
+      size: 1,
+      git_blob: "b".repeat(40),
+      content_type: "application/json",
+    });
+    const vp = { [`${T}/baz/feed.xml`]: entry("c") };
+    const plan = planRevert(
+      vp,
+      [`${T}/baz/feed.xml`, `${T}/baz/new-papers.json`],
+      new Set([`${T}/baz/feed.xml`, `${T}/baz/new-papers.json`]),
+    );
+    expect(plan).toEqual({
+      restore: [],
+      wouldDelete: [`${T}/baz/new-papers.json`],
+      held: ["baz"],
+      unchanged: false,
+    });
+  });
+
+  it("the retry after the human PR: the tip already serves Vp's bytes, so the plan is unchanged", () => {
     const vp = {
       [`${T}/foo/lineage.json`]: {
         sha256: "a".repeat(64),
@@ -363,26 +422,29 @@ describe("rebuild from T (design 57 §5.2) and deletions/removed (I8)", () => {
         content_type: "application/json",
       },
     };
+    const changed = [`${T}/foo/lineage.json`, `${T}/bar/lineage.json`];
+    // The partial revert committed foo = Vp; the human PR removed bar.
+    const tipPaths = new Set([`${T}/foo/lineage.json`]);
     const plan = planRevert(
       vp,
-      [
-        `${T}/foo/lineage.json`,
-        `${T}/bar/lineage.json`,
-        `${T}/bar/feed.xml`,
-        AGGREGATE_PATHS[0]!,
-        `${T}/gone/feed.xml`,
-      ],
-      new Set([`${T}/foo/lineage.json`, `${T}/bar/lineage.json`, `${T}/bar/feed.xml`]),
+      changed,
+      tipPaths,
+      new Map([[`${T}/foo/lineage.json`, "a".repeat(64)]]),
     );
-    expect(plan.restore).toEqual([`${T}/foo/lineage.json`]);
-    // gone/feed.xml is neither in Vp nor at the tip: nothing to restore or delete.
-    expect(plan.wouldDelete).toEqual([`${T}/bar/feed.xml`, `${T}/bar/lineage.json`]);
-    const failures = revertDeletionFailures(plan.wouldDelete);
-    expect(failures.map((f) => [f.slug, f.gate])).toEqual([
-      ["bar", "G2"],
-      ["bar", "G2"],
-    ]);
-    expect(failures[0]?.detail).toContain("human PR");
+    expect(plan).toEqual({ restore: [], wouldDelete: [], held: [], unchanged: true });
+    // Before the human PR the retry restores nothing more and still holds bar.
+    const before = planRevert(
+      vp,
+      changed,
+      new Set([...tipPaths, `${T}/bar/lineage.json`]),
+      new Map([[`${T}/foo/lineage.json`, "a".repeat(64)]]),
+    );
+    expect(before).toEqual({
+      restore: [],
+      wouldDelete: [`${T}/bar/lineage.json`],
+      held: ["bar"],
+      unchanged: false,
+    });
   });
 
   it("a candidate outside P or carrying an aggregate fails G1", () => {

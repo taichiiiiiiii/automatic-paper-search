@@ -20,7 +20,9 @@
  *    selection (`selectGateDataTests`), rows 1 and 8 (web build, bundle) are
  *    deferred to the `pages.yml` deploy (D-56-13 ★a, PUB-CF-2).
  *  - stricter on purpose (new in design 57, same publication criteria):
- *    G4(a) (a publish never changes the bytes of the audited themes), G7
+ *    G4(a) (a publish never changes an audited theme's `lineage.json`, the
+ *    one file the audit fixture binds; promote reaches the same verdict
+ *    through G3's publish guard), G7
  *    over every row of the quality table, G1 refuses executable files
  *    (promote falls back to the full table for those) and aggregates in the
  *    candidate.
@@ -171,6 +173,54 @@ function gitOrThrow(cwd: string, args: readonly string[]): string {
   const r = git(cwd, args);
   if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.err.trim()}`);
   return r.out;
+}
+
+/**
+ * G4(a) (#802): the audit fixture binds an audited theme's `lineage.json`
+ * only (`input_sha256` is its sha256). The side files are not audited and
+ * theme-feeds rewrites them weekly, so they may change like any theme's.
+ */
+export function isAuditBoundPath(path: string): boolean {
+  return path.endsWith("/lineage.json");
+}
+
+/**
+ * G4(a) (design 57 §6): the audit-bound files (`lineage.json`) of the
+ * audited themes among `paths` that `changed` reports as changed.
+ *  - publish: `paths` = the candidate's files, `changed` = differs from T.
+ *    A publish never changes them (promote reaches the same verdict through
+ *    the publish guard, G3).
+ *  - ingest (PR8 wires it): `paths` = the served paths `cursor..T` changed,
+ *    `reaudited` = the slugs whose `lineage-audit-fixtures-v1.json` entry
+ *    also changed in `cursor..T` (a human re-audit PR, then G3 runs with
+ *    `allowReaudit: true`). Side files of audited themes (theme-feeds'
+ *    weekly commit) are never findings.
+ */
+export function auditedChangeFailures(
+  paths: readonly string[],
+  audited: ReadonlySet<string>,
+  opts: {
+    mode: "publish" | "ingest";
+    changed?: (path: string) => boolean;
+    reaudited?: ReadonlySet<string>;
+  },
+): GateFinding[] {
+  const out: GateFinding[] = [];
+  for (const path of [...paths].sort()) {
+    const slug = themeSlugOf(path);
+    if (slug === null || !audited.has(slug) || !isAuditBoundPath(path)) continue;
+    if (opts.reaudited?.has(slug)) continue;
+    if (opts.changed && !opts.changed(path)) continue;
+    out.push({
+      slug,
+      gate: "G4",
+      detail:
+        opts.mode === "publish"
+          ? `${path}: a publish must not change an audited theme's lineage.json`
+          : `${path}: an audited theme's lineage.json changes only with its audit fixture entry (re-audit PR)`,
+    });
+  }
+  return out;
 }
 
 /** Audited theme slugs: the `theme:` collections of `lineage-audit-fixtures-v1.json` in `tree`. */
@@ -539,22 +589,17 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
       return mark(id, found);
     };
 
-    // G4: (a) a publish never changes the audited themes' bytes; (b) row 6.
-    const audited = new Set(auditedThemeSlugs(tree));
-    const g4a: GateFinding[] = [];
-    for (const path of shape.files) {
-      const slug = themeSlugOf(path);
-      if (slug === null || !audited.has(slug)) continue;
-      const before = git(repo, ["show", `${tip}:${path}`]);
-      const after = readFileSync(join(tree, path));
-      if (before.code !== 0 || !before.buf.equals(after)) {
-        g4a.push({
-          slug,
-          gate: "G4",
-          detail: `${path}: a publish must not change an audited theme`,
-        });
-      }
-    }
+    // G4: (a) a publish never changes an audited theme's lineage.json; (b) row 6.
+    // Only lineage.json: it is the one file the audit fixture binds
+    // (`input_sha256`); theme-feeds commits the side files (feed.xml,
+    // new-papers.json, code-links.json) of every theme weekly (#802).
+    const g4a = auditedChangeFailures(shape.files, new Set(auditedThemeSlugs(tree)), {
+      mode: "publish",
+      changed: (path) => {
+        const before = git(repo, ["show", `${tip}:${path}`]);
+        return before.code !== 0 || !before.buf.equals(readFileSync(join(tree, path)));
+      },
+    });
     if (!runAll("G4", g4a)) return verdict();
     if (!runAll("G6")) return verdict();
 

@@ -15,7 +15,11 @@
 // and deletes land together or not at all). If the write throws, the
 // in-memory state is reloaded from storage and the caller gets a 500, so
 // memory never runs ahead of storage (#793 review CX4); on SQLite the reload
-// is synchronous (kv.list), so no request runs in between (#795).
+// is synchronous (kv.list), so no request runs in between (#795). If that
+// reload throws too, memory and storage may differ and nothing can fix it
+// in place: the object marks itself poisoned (every later request and alarm
+// is refused with 503) and calls ctx.abort() so the runtime restarts it from
+// storage (#802).
 //
 // Cost: persist() re-serialises every row to find the changed ones, O(state)
 // per request. tick() prunes every table (rules.ts prune()), which bounds it
@@ -60,6 +64,7 @@ import {
   refUpdated,
   registerVersion,
   repairCandidates,
+  retryRollbackOp,
   rollback,
   rollbackRequestProblem,
   themeHolds,
@@ -86,6 +91,7 @@ export const PUBLISHER_OPS = [
   "rollback",
   "clear_rollback_hold",
   "mark_rollback_stuck",
+  "retry_rollback",
   "state",
 ] as const;
 export type PublisherOp = (typeof PUBLISHER_OPS)[number];
@@ -162,6 +168,9 @@ export interface PublisherDeps {
 
 export class Publisher {
   private readonly storage: DurableObjectStorage;
+  private readonly doState: DurableObjectState;
+  /** #802: memory may differ from storage (a failed write AND a failed reload). */
+  private poisoned = false;
   private readonly now: () => number;
   private readonly newId: () => string;
   private readonly reader: ReleaseReader | null;
@@ -171,6 +180,7 @@ export class Publisher {
   private readonly ready: Promise<void>;
 
   constructor(state: DurableObjectState, _env?: PublisherEnv, deps: PublisherDeps = {}) {
+    this.doState = state;
     this.storage = state.storage;
     this.now = deps.now ?? Date.now;
     this.newId = deps.newId ?? (() => crypto.randomUUID().replace(/-/g, "").slice(0, 16));
@@ -231,7 +241,11 @@ export class Publisher {
           for (const k of deletes) storage.kv.delete(k);
         });
       } catch (err) {
-        this.reloadSync();
+        try {
+          this.reloadSync();
+        } catch (reloadErr) {
+          this.poison(reloadErr);
+        }
         throw err;
       }
     } else {
@@ -246,15 +260,34 @@ export class Publisher {
           }
         });
       } catch (err) {
-        await this.reload();
+        try {
+          await this.reload();
+        } catch (reloadErr) {
+          this.poison(reloadErr);
+        }
         throw err;
       }
     }
     this.persisted = next;
   }
 
+  /**
+   * #802: memory can no longer be trusted (the write failed and so did the
+   * reload). Refuse everything from now on and ask the runtime to reset the
+   * object; the next instance loads from storage.
+   */
+  private poison(err: unknown): void {
+    this.poisoned = true;
+    const abort = (this.doState as { abort?: (reason?: string) => void }).abort;
+    if (typeof abort === "function") {
+      abort.call(this.doState, `publisher: storage reload failed: ${String(err)}`);
+    }
+  }
+
   /** Runs a rule on the CURRENT state (it may have been reloaded during an await) and persists it. */
   private async apply(rule: (s: PublisherState) => RuleResult): Promise<Response> {
+    // An await (R2 read) may have run while another request poisoned the object.
+    if (this.poisoned) return poisonedResponse();
     const result = rule(this.state);
     try {
       await this.persist();
@@ -268,6 +301,7 @@ export class Publisher {
     const op = new URL(request.url).pathname.slice(1) as PublisherOp;
     if (!PUBLISHER_OPS.includes(op)) return new Response("Not Found", { status: 404 });
     await this.ready;
+    if (this.poisoned) return poisonedResponse();
     if (op === "state") return Response.json(this.summary());
     if (request.method !== "POST") return new Response("Not Found", { status: 404 });
     let body: Record<string, unknown>;
@@ -350,6 +384,8 @@ export class Publisher {
         );
       case "mark_rollback_stuck":
         return this.apply((s) => markRollbackStuckOp(s, this.ctx(), body.rollback_id, body.force));
+      case "retry_rollback":
+        return this.apply((s) => retryRollbackOp(s, this.ctx(), body.rollback_id));
       default:
         return new Response("Not Found", { status: 404 });
     }
@@ -358,6 +394,7 @@ export class Publisher {
   /** Lease expiry and the §4.3 auto-repair (outside the lease), every 5 min. */
   async alarm(): Promise<void> {
     await this.ready;
+    if (this.poisoned) return;
     // #795: the next alarm first, so a throwing tick/persist/repair never ends the 5-minute cycle.
     await this.storage.setAlarm(this.now() + PUBLISHER_LIMITS.repairIntervalMs);
     tick(this.state, this.ctx());
@@ -371,6 +408,7 @@ export class Publisher {
     const results: RuleResult[] = [];
     for (const v of repairCandidates(this.state, this.now())) {
       const check = await checkVersionManifest(v, this.reader);
+      if (this.poisoned) break;
       const result = applyRepair(this.state, this.ctx(), v.version_id, check);
       await this.persist();
       results.push(result);
@@ -402,11 +440,16 @@ export class Publisher {
           channel: r.channel,
           state: r.state,
           to_version_id: r.to_version_id,
+          ...(r.held_slugs ? { held_slugs: r.held_slugs } : {}),
         })),
       unattributable: s.unattributable,
       alerts: s.alerts.slice(-20),
     };
   }
+}
+
+function poisonedResponse(): Response {
+  return Response.json({ ok: false, error: "storage_poisoned" }, { status: 503 });
 }
 
 export type PublisherBackend = (op: PublisherOp, body: unknown) => Promise<Response>;
