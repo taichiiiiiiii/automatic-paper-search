@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — S2 の intents の並びを固定して、作り直しによる家系図の揺れを無くす（#778、Refs #742 #755）
+
+- Semantic Scholar は同じ引用の `intents` を毎回違う順で返すため、同じ条件で作り直しても `edges[*].citation.intents` の並びと、heuristic 辺の `provenance.evidence.sha256` が変わっていた。`canonicalIntents`（重複のない昇順。`null` と `[]` は区別する）を `knownIntents`（`citation.intents` の出力）と `heuristicEvidenceInput`（テーマ版・会議版）で使い、取り込み（`fetchRelated`・`s2Expansion`・`s2Citations` の保存する pair・`editionLineage`）でも揃えた。ラベル・確信度・引用文・LLM のプロンプトと分類キャッシュの鍵は変えない（公開中の 1,650 辺の intents の全順列で、`classifyS2Pair` の結果と citation 全体の変化は 0 件）。次の作り直しで変わり得るのは intents の並び（公開中 249 辺・5 テーマ。うち強い辺 4 本）と、それを読む heuristic 辺の evidence sha だけ。監査済みの 4 テーマに intents を持つ辺は無い。`s2_context_rule` 辺の evidence sha（`s2Relations.ts` の `s2EvidenceSha`・`arxivHtmlStrongEdge`）はキャッシュに保存された並びをそのまま hash に入れるので、今回は変えていない: 新しく取得する pair は取り込みで昇順になり、古い並びでキャッシュ済みの pair は再取得された後に 1 回だけ sha が変わり得る（公開中で非辞書順のキャッシュ pair に乗る `s2_context_rule` 辺は 312、うち監査済みテーマで 49。監査済み 4 テーマは 2026-10-11 以降作り直されていない）。ここまで完全に固定するかは未決（#778 の結果コメントに書く）。
+- テーマの ancestors の段で、1 回の展開ごとに追加した paperId と、除いた paperId と落ちた段階（`no-gate-text` / `off-topic` / `folded-or-repeat` / `gate` / `width`）を 1 行のログに出す（#778 の (2) を次の作り直しで読み取るため。原因の特定はまだ）。
+
 ### Fixed — 段階 3 PR6・PR7 の硬化: #801・#803・#804 のレビューの指摘（#805、design 57 §12、Refs #782 #799 #800）
 
 - commit の client の書き込みの守りを完全一致の許可リストにした（`POST` の blobs・trees・commits、`ref` が `cf/shadow` の `POST /git/refs`、`PATCH .../git/refs/heads/cf/shadow` だけ）。前の守りを通っていた入れ子の refs のパス・クエリ文字列・`/contents`・`/merges` を probe のテストで固定。`POST /git/refs` の 422 は文言で分ける。

@@ -48,6 +48,7 @@ import { createHash } from "node:crypto";
 import { titlesDisagreeStrongly } from "@paperpilot/core/abstract-sanity";
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 import { requestWithRetry } from "../../collect/http/requestWithRetry.js";
+import { canonicalIntents } from "../classify/citationFunction.js";
 import type { BuildCompletenessForExpansion } from "../shared/fetchRelated.js";
 import { OPENALEX_WORKS_URL, splitByFoundationalPriority } from "./openalexFetch.js";
 import {
@@ -184,7 +185,8 @@ export function s2EdgeToPaper(
     abstract: str(paper.abstract) ?? "",
     authors,
     externalIds,
-    _intents: strings(entry.intents),
+    // #778: the fixed list, so a re-fetch in another S2 order is the same entry.
+    _intents: canonicalIntents(strings(entry.intents)),
     _is_influential: typeof entry.isInfluential === "boolean" ? entry.isInfluential : null,
     _contexts: [],
   };
@@ -316,7 +318,9 @@ export function mergeMapped(oa: ThemePaper, s2: ThemePaper): ThemePaper {
     // R2-17: OpenAlex undercounts arXiv-only works (Shazeer 2017: 260 vs
     // thousands on S2); canonical seed ranking reads the larger count.
     ...(s2.citationCount > oa.citationCount ? { _s2_citation_count: s2.citationCount } : {}),
-    _intents: s2._intents ?? null,
+    // #778: fixed again here, so a cached `s2expand_*` entry written before
+    // the order was fixed yields the same record as a fresh one.
+    _intents: canonicalIntents(s2._intents),
     _is_influential: s2._is_influential ?? null,
     _contexts: [],
   };
@@ -561,7 +565,7 @@ export class S2Expansion {
       }
       out.push({
         ...cand,
-        _intents: [...look.signals.intents],
+        _intents: canonicalIntents(look.signals.intents),
         _is_influential: look.signals.isInfluential,
         _contexts: [],
       });

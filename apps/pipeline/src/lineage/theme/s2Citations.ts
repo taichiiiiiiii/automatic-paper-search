@@ -49,6 +49,7 @@ import type { FetchLike, HttpResponseLike } from "../../collect/http/requestWith
 import { rateLimitHintMs } from "../../collect/http/requestWithRetry.js";
 import { atomicWriteText } from "../../collect/state/atomic.js";
 import type { PairSignals } from "../classify/apiRelations.js";
+import { canonicalIntents } from "../classify/citationFunction.js";
 import { type PacerGate, processPacerGate } from "../shared/pacerClient.js";
 import { LANE_READ_AHEAD, LANE_WALK, S2Lane } from "./s2Lane.js";
 
@@ -393,7 +394,9 @@ function compact(ref: RawRef): StoredPair {
     .slice(0, MAX_CONTEXTS)
     .map((s) => Array.from(s).slice(0, MAX_CONTEXT_CHARS).join(""));
   return {
-    i: strings(ref.intents),
+    // #778: the fixed list. S2's order differs per request, and the stored
+    // pair is what `citation.intents` is written from.
+    i: canonicalIntents(strings(ref.intents)),
     c,
     f: typeof ref.isInfluential === "boolean" ? ref.isInfluential : null,
     ...(c.length >= LEGACY_MAX_CONTEXTS ? { x: 1 as const } : {}),
