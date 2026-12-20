@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — S2 の intents の並びを固定して、作り直しによる家系図の揺れを無くす（#778、Refs #742 #755）
+
+- Semantic Scholar は同じ引用の `intents` を毎回違う順で返すため、同じ条件で作り直しても `edges[*].citation.intents` の並びと、heuristic 辺の `provenance.evidence.sha256` が変わっていた。`canonicalIntents`（重複のない昇順。`null` と `[]` は区別する）を `knownIntents`（`citation.intents` の出力）と `heuristicEvidenceInput`（テーマ版・会議版）で使い、取り込み（`fetchRelated`・`s2Expansion`・`s2Citations` の保存する pair・`editionLineage`）でも揃えた。ラベル・確信度・引用文・LLM のプロンプトと分類キャッシュの鍵は変えない（公開中の 1,650 辺の intents の全順列で、`classifyS2Pair` の結果と citation 全体の変化は 0 件）。次の作り直しで変わり得るのは intents の並び（公開中 249 辺・5 テーマ。うち強い辺 4 本）と、それを読む heuristic 辺の evidence sha だけ。監査済みの 4 テーマに intents を持つ辺は無い。
+
 ### Fixed — 段階 3 PR5b: #798・#797 のレビューの指摘（#802、design 57 §6 の G4・§7・D-57-16、Refs #782 #796 #795）
 
 - G4(a)（監査済みテーマは publish で変えない）を `lineage.json` だけに絞った。監査の fixture が結びつけるのは `lineage.json` だけで（4 テーマとも `input_sha256` = その sha256）、theme-feeds は監査済みテーマの `feed.xml`・`new-papers.json`・`code-links.json` も毎週 commit している。今の GitHub の promote は G4(a) を見ていないので、公開の基準は変わらない。ingest の規則の形（再監査の PR の fixture の変更があるときだけ）も `gate.ts` の `auditedChangeFailures` に入れた（配線は PR8）。一致のテストの「意図した違い」は無くなり、theme-feeds 型の commit の上の公開が両方で通る組を足した（13 組）。

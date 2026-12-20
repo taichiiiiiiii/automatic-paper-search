@@ -47,6 +47,7 @@ import {
   loadClassificationCache,
   persistClassifications,
 } from "../classify/cache.js";
+import { canonicalIntents } from "../classify/citationFunction.js";
 import { deriveRelation } from "../classify/classify.js";
 import {
   CLASSIFICATION_METHODS,
@@ -334,7 +335,9 @@ function heuristicEvidenceInput(options: {
     intent_record: {
       ...paperFields(intentRecord),
       _is_influential: intentRecord._is_influential ?? null,
-      _intents: intentRecord._intents ?? null,
+      // #778: the fixed list — S2's order differs per request and must not
+      // move the evidence hash.
+      _intents: canonicalIntents(intentRecord._intents),
       _contexts: intentRecord._contexts ?? null,
     },
   };

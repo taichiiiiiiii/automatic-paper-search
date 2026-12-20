@@ -17,6 +17,7 @@ import {
 import type { LLMProvider } from "../../collect/llm/provider.js";
 import {
   type CitationDetail,
+  canonicalIntents,
   citationDetailEnabled,
   S2_REFERENCE_LIST_CITATION,
   sha256Hex,
@@ -55,7 +56,9 @@ function fields(paper: PaperLike): { title: unknown; year: unknown; citations: u
   };
 }
 
-/** The canonical-JSON input hashed into a heuristic edge's evidence. */
+/** The canonical-JSON input hashed into a heuristic edge's evidence.
+ * `intents` is the fixed list of {@link canonicalIntents} (#778): S2's
+ * order differs per request and must not move the hash. */
 export function heuristicEvidenceInput(options: {
   srcId: string;
   dstId: string;
@@ -71,7 +74,7 @@ export function heuristicEvidenceInput(options: {
     child: fields(child),
     intent_record: {
       ...fields(intentRecord),
-      intents: intentRecord._intents ?? null,
+      intents: canonicalIntents(intentRecord._intents),
       contexts: intentRecord._contexts ?? null,
       is_influential: intentRecord._is_influential ?? null,
     },

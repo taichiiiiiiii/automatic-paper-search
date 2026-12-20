@@ -267,16 +267,33 @@ export function citationBasisFor(
   return r.cue ? "sentence_unquotable" : "none";
 }
 
+/**
+ * S2's citation intents as a fixed list (#778): every value once, as a
+ * string, in ascending order. `null` — also for `undefined` or anything
+ * that is not a list — and `[]` stay apart (an OpenAlex-expanded paper has
+ * no S2 intents, an S2 reference without intents has an empty list),
+ * because both are hashed and written.
+ *
+ * Semantic Scholar returns the same intents in a different order on every
+ * request, so a rebuild moved `citation.intents` and the heuristic
+ * evidence sha256 with nothing else having changed. Only the ORDER is
+ * fixed here: no rule reads it (every classifier builds a Set), and no
+ * label, confidence, quote, prompt or cache key changes.
+ */
+export function canonicalIntents(intents: readonly string[]): string[];
+export function canonicalIntents(intents: unknown): string[] | null;
+export function canonicalIntents(intents: unknown): string[] | null {
+  if (!Array.isArray(intents)) return null;
+  return [...new Set(intents.map((i) => String(i)))].sort();
+}
+
 /** S2 intents restricted to the documented values (lower-cased, deduplicated,
- * in S2's order); an unknown value is dropped, never an error. */
+ * in ascending order — #778); an unknown value is dropped, never an error. */
 export function knownIntents(intents: readonly string[]): CitationIntent[] {
   const allowed: ReadonlySet<string> = new Set(CITATION_INTENTS);
-  const out: CitationIntent[] = [];
-  for (const raw of intents) {
-    const i = String(raw).toLowerCase();
-    if (allowed.has(i) && !out.includes(i as CitationIntent)) out.push(i as CitationIntent);
-  }
-  return out;
+  return canonicalIntents(intents.map((raw) => String(raw).toLowerCase())).filter(
+    (i): i is CitationIntent => allowed.has(i),
+  );
 }
 
 export function sha256Hex(text: string): string {
