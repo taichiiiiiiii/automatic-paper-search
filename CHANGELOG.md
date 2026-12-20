@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2 PR4: egress の配線と Container の設定（本番は変えない）（#816、design 56 §4.1・§5.5、Refs #718 #758）
+
+- 別の Worker `paperpilot-pipeline`（`apps/api/wrangler.pipeline.jsonc`、`src/pipeline/`）: Container つきの Durable Object（`durable_object` の scheduling policy、image は `docker/pipeline/Dockerfile`、slot は `shadow-0`・`shadow-1` の 2 つまで）、許可リストのホストごとの outbound intercept（`registeredHost` を props で渡し、最後に `*` を拒む）、`POST /api/pipeline/{start,status,stop}`（`PIPELINE_ENABLED` が `1` でなければ 404、bearer の `PIPELINE_TOKEN`）。Container は `enableInternet: false`、コマンドの先頭は CA を読み込む image の entrypoint、1 run は 90 分で必ず止める。
+- Container の env は鍵の置き字だけ（秘密の値は入らない）。全体の Pacer の origin と token が無ければ start を拒む。egress は本番の Pacer DO を cross-script binding で使い、`EGRESS_PACER_ENABLED` が `1` のときだけ予約を確保してから送る。consume の `sendWithinMs` が負なら送らない（429 retry）。
+- pipeline: Container の中だけ（`PAPERPILOT_EGRESS_PACER_HEADER=1`）、S2（鍵つき）と arxiv.org の要求に Pacer の予約 ID のヘッダー `x-paperpilot-pacer-reservation` を付ける。`PAPERPILOT_PACER_RUN_ID` で run を見分ける。GitHub の run は 1 バイトも変わらない。`PAPERPILOT_EGRESS_*` はオフライン再生の動きのフラグに数えない。
+- 本番の `wrangler.jsonc` には何も足していない（Dockerfile を指す Container は deploy のたびに image を build・push するため）。本番の bundle は変更の前とバイト一致。deploy・資源の作成・secret の登録はしていない（design 56 §5.5 の表）。
+- #817 の Opus レビューで直した: Container のコマンドは `node --import tsx <CLI>`（`pnpm exec tsx` は corepack の shim がネットワークなしで pnpm を取りに行き落ちる。`container-image.yml` がそのままのコマンドをネットワークなし・USER node で走らせて確かめる）、run の記録と 90 分の alarm を `start()` の前に書き失敗したら戻す、start を 1 つずつにする（`StartGate`＋`blockConcurrencyWhile`、start の途中の stop も断る）、alarm の `timed_out` が `destroy()` による `failed` に負けない。`EGRESS_PACER_ENABLED` は Container の run が 0 本のときだけ切り替える（runbook・design 56 §4.1）。Container からの Pacer の経路を絞る TODO は design 56 §5.6。
+
 ### Removed — #791 の待ち行列の実験を片付け（#815、Refs #791）
 
 - 使い捨ての `exp-791-pages-queue.yml`・`exp-791-release.yml` とそのテストを削除し、`EXPECTED_WORKFLOW_FILES` から外した。実験（run 50582400211）は期待どおり: run 名で選んだ待ち中の caller run だけを取り消せ、theme-on-demand 役と holder は成功、FIFO も保たれた。結果は #791 に記録。

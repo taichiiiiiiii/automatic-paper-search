@@ -1,8 +1,9 @@
 // Stage 2 outbound-intercept handler (design 56 §1.4 / §6.1, #758 PR3).
 //
 // A pure function of (request, registeredHost, deps) → Response, so every
-// rule is unit-tested in plain Node. The Worker wiring (PR4, after Workers
-// Paid) is a thin `WorkerEntrypoint` whose `fetch` calls `handle(request,
+// rule is unit-tested in plain Node. The Worker wiring (#816, PR4) is the
+// thin `Egress` WorkerEntrypoint in src/pipeline/worker.ts →
+// src/pipeline/egress-entry.ts, which calls `handle(request,
 // { registeredHost: this.ctx.props.registeredHost })` with deps built from
 // `env` (`egressDepsFromEnv`) and the global `fetch`.
 //

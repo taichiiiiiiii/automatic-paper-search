@@ -22,6 +22,10 @@ on:
       - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbeddingWorker.mjs"
+      # #817 L1: the Container's start() command is built here; the smoke
+      # below runs exactly that command inside the image.
+      - "apps/api/src/pipeline/container-env.ts"
+      - "apps/api/src/egress/**"
   workflow_dispatch:
 
 concurrency:
@@ -97,3 +101,29 @@ jobs:
           docker run --rm --network none "$IMAGE" \
             node --import tsx apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts \
             data/state/lineage-cache/models --offline
+
+      - name: The exact Container start() command runs with no network as USER node (#817)
+        run: |
+          # container.start() replaces the image's ENTRYPOINT + CMD with
+          # pipelineEntrypoint() (apps/api/src/pipeline/container-env.ts).
+          # Build that command from the source INSIDE the image (no network)
+          # and run it as USER node with no network, with no CLI arguments:
+          # it must reach the CLI (exit 2 asking for --theme). A command
+          # that goes through a package-manager shim (corepack would try to
+          # download pnpm) fails here instead of in the first real run.
+          set -euo pipefail
+          docker run --rm --network none --user node --entrypoint node "$IMAGE" \
+            --import tsx -e 'import("./apps/api/src/pipeline/container-env.ts").then((m) => console.log(JSON.stringify(m.pipelineEntrypoint({ runId: "ci", lane: "quick", args: [] }))))' \
+            > start-cmd.json
+          cat start-cmd.json
+          mapfile -t argv < <(jq -r '.[]' start-cmd.json)
+          test "${#argv[@]}" -ge 2
+          test "${argv[0]}" = "/usr/local/bin/paperpilot-entrypoint"
+          set +e
+          docker run --rm --network none --user node --entrypoint "${argv[0]}" "$IMAGE" \
+            "${argv[@]:1}" > start.log 2>&1
+          code=$?
+          set -e
+          cat start.log
+          test "$code" = "2"
+          grep -q -- "--theme" start.log

@@ -27,8 +27,14 @@
 // stage 1 pipeline client keeps its idempotent commit and cannot use up the
 // egress claim of its own reservation.
 //
-// The Container's Pacer client sends the header from PR4 on (it is not
-// sent yet); until then the hook stays unwired (`pacer: null`).
+//   200 firstClaim:true but sendWithinMs < 0 → late (#816, PR4: the claim
+//                          came after the point where a send still keeps the
+//                          min gap to the next slot; the slot stays counted
+//                          as sent, nothing is forwarded, the client
+//                          reserves again — spacing only widens)
+// The Container's Pacer client sends the header from PR4 on (#816,
+// apps/pipeline/src/lineage/shared/egressReservation.ts); the pipeline
+// Worker wires the hook only when EGRESS_PACER_ENABLED is "1".
 
 import type { PacerBackend } from "../durable/pacer-object.js";
 import type { PacerResource } from "../lib/pacer.js";
@@ -36,6 +42,7 @@ import type { PacerResource } from "../lib/pacer.js";
 export type EgressPacerOutcome =
   | "admitted"
   | "already_used"
+  | "late"
   | "too_early"
   | "preempted"
   | "expired"
@@ -62,7 +69,12 @@ export function pacerHookFromBackend(backend: PacerBackend): EgressPacerHook {
         typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
       const error = record.error;
       if (response.status === 200) {
-        if (record.firstClaim === true) return "admitted";
+        if (record.firstClaim === true) {
+          // #816: a consume past its own send window must not be forwarded.
+          const within = record.sendWithinMs;
+          if (typeof within === "number" && Number.isFinite(within) && within < 0) return "late";
+          return "admitted";
+        }
         if (record.firstClaim === false) return "already_used";
         return "unavailable";
       }

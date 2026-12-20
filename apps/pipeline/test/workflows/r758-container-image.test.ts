@@ -53,6 +53,30 @@ describe("container-image.yml (#758)", () => {
     expect(runs).toMatch(/--network none "\$IMAGE" > cli\.log/);
     expect(runs).toContain("--offline");
   });
+
+  it("#817 L1: runs the exact container.start() command (built from the source) as USER node with no network", () => {
+    const step = doc.jobs.build.steps.find((s: { name?: string }) =>
+      (s.name ?? "").includes("exact Container start() command"),
+    ) as { run: string } | undefined;
+    expect(step).toBeDefined();
+    const run = (step as { run: string }).run;
+    // the command comes from pipelineEntrypoint() itself, not a copy
+    expect(run).toContain('import("./apps/api/src/pipeline/container-env.ts")');
+    expect(run).toContain("m.pipelineEntrypoint({");
+    // both docker runs: no network, USER node
+    const dockerRuns = run.split("\n").filter((l) => l.includes("docker run"));
+    expect(dockerRuns).toHaveLength(2);
+    for (const l of dockerRuns) {
+      expect(l).toContain("--network none");
+      expect(l).toContain("--user node");
+    }
+    expect(run).toContain('--entrypoint "${argv[0]}" "$IMAGE"');
+    expect(run).toContain('"${argv[@]:1}"');
+    expect(run).toContain('test "$code" = "2"');
+    // a change to the command or the egress module it imports re-runs it
+    expect(doc.on.pull_request.paths).toContain("apps/api/src/pipeline/container-env.ts");
+    expect(doc.on.pull_request.paths).toContain("apps/api/src/egress/**");
+  });
 });
 
 describe("docker/pipeline/Dockerfile (#758)", () => {

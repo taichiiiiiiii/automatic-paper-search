@@ -146,6 +146,11 @@
  */
 
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
+import {
+  EGRESS_PACER_HEADER_ENV,
+  EGRESS_TICKET_MAX_AGE_MS,
+  installEgressReservationHeader,
+} from "./egressReservation.js";
 
 export type PacerResource = "s2" | "arxiv";
 export type PacerLane = "quick" | "background";
@@ -274,6 +279,10 @@ export interface PacerClientDeps {
    * {@link EXIT_PACER_FATAL}; when it returns (tests), `acquire` rejects
    * with {@link PacerFatalError}. */
   onFatal?: (reason: string) => void;
+  /** #816 (stage 2 PR4): queue the id of every granted global slot so the
+   * Container's fetch wrapper (`egressReservation.ts`) can send it to the
+   * outbound intercept. Off by default (GitHub runs). */
+  egressTickets?: boolean;
 }
 
 export interface PacerClientStats {
@@ -421,6 +430,12 @@ export class PacerClient implements PacerGate {
   private lastReason: string | null = null;
   /** #769: set once a deterministic misconfiguration ended the run. */
   private fatalReason: string | null = null;
+  /** #816: granted global slots not yet attached to a request (oldest
+   * first; only filled when `deps.egressTickets`). */
+  private readonly tickets: Record<PacerResource, Array<{ id: string; at: number }>> = {
+    s2: [],
+    arxiv: [],
+  };
   readonly stats: PacerClientStats = {
     reserves: 0,
     commits: 0,
@@ -893,7 +908,7 @@ export class PacerClient implements PacerGate {
           this.graceMiss(resource);
           continue;
         }
-        this.used(resource, got.body.notBefore, waitMs, acquireStart, requestedAt, rttMs, {
+        this.used(resource, id, got.body.notBefore, waitMs, acquireStart, requestedAt, rttMs, {
           span: grantedSpan,
           allow: allowance,
           claimLate: null,
@@ -939,7 +954,7 @@ export class PacerClient implements PacerGate {
           this.graceMiss(resource);
           continue;
         }
-        this.used(resource, got.body.notBefore, waitMs, acquireStart, requestedAt, rttMs, {
+        this.used(resource, id, got.body.notBefore, waitMs, acquireStart, requestedAt, rttMs, {
           span: grantedSpan,
           allow: sendWithin ?? allowance,
           claimLate,
@@ -979,6 +994,7 @@ export class PacerClient implements PacerGate {
   /** #755: a granted slot is about to be used — count it and trace it. */
   private used(
     resource: PacerResource,
+    id: string,
     notBefore: unknown,
     waitMs: number,
     acquireStart: number,
@@ -992,6 +1008,7 @@ export class PacerClient implements PacerGate {
     this.commitWorks(resource); // #771
     const now = this.clock();
     st.lastGlobalSendAt = now;
+    if (this.deps.egressTickets === true) this.tickets[resource].push({ id, at: now });
     if (this.deps.trace === undefined) return;
     const committed = detail.claimLate !== null;
     const wall = (this.deps.wallClock ?? Date.now)();
@@ -1006,6 +1023,20 @@ export class PacerClient implements PacerGate {
         `allow=${Math.round(detail.allow)} clate=${detail.claimLate === null ? "-" : Math.round(detail.claimLate)} ` +
         `span=${detail.span}`,
     );
+  }
+
+  /** #816: the oldest granted slot id of `resource` not yet attached to a
+   * request (ids older than {@link EGRESS_TICKET_MAX_AGE_MS} are dropped:
+   * the slot was granted but not sent, and the DO has expired it). Always
+   * null unless `deps.egressTickets`. */
+  takeEgressTicket(resource: PacerResource): string | null {
+    const queue = this.tickets[resource];
+    const now = this.clock();
+    while (queue.length > 0) {
+      const head = queue.shift();
+      if (head !== undefined && now - head.at <= EGRESS_TICKET_MAX_AGE_MS) return head.id;
+    }
+    return null;
   }
 
   /** #755: one line with the counters (logged when the process exits). */
@@ -1160,10 +1191,15 @@ export function pacerLaneFromEnv(
   return env.PAPERPILOT_PACER_LANE?.trim() === "quick" ? "quick" : "background";
 }
 
-/** `<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>`, or `local-<pid>` off Actions. */
+/** `<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>`, or `local-<pid>` off Actions.
+ * #816: `PAPERPILOT_PACER_RUN_ID` (set only by the Container's start env,
+ * `[A-Za-z0-9_-]{1,64}`) wins — every Container's process may have the same
+ * small pid, and the DO tells runs apart by this id. */
 export function pacerRunIdFromEnv(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
+  const explicit = env.PAPERPILOT_PACER_RUN_ID?.trim() ?? "";
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(explicit)) return explicit;
   const id = env.GITHUB_RUN_ID?.trim() ?? "";
   if (/^[0-9]{1,20}$/.test(id)) {
     const attempt = env.GITHUB_RUN_ATTEMPT?.trim() ?? "";
@@ -1201,6 +1237,8 @@ export function pacerClientFromEnv(
       );
       process.exit(EXIT_PACER_FATAL);
     },
+    // #816: only the Container sets PAPERPILOT_EGRESS_PACER_HEADER.
+    egressTickets: env[EGRESS_PACER_HEADER_ENV]?.trim() === "1",
     ...extra,
     logger,
     url,
@@ -1218,6 +1256,9 @@ export function processPacerGate(): PacerClient | null {
   if (processGate === undefined) {
     processGate = pacerClientFromEnv();
     const gate = processGate;
+    // #816: inside the Container, paced requests carry their reservation id
+    // to the outbound intercept (no-op unless PAPERPILOT_EGRESS_PACER_HEADER=1).
+    installEgressReservationHeader(gate);
     // #755: the counters once, when the process ends (stderr is synchronous
     // for files and for pipes on Linux, so the line survives the exit).
     if (gate !== null) {
