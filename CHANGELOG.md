@@ -14,6 +14,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 本番（`paperpilot.pages.dev`）の静的な応答のヘッダーを curl で記録（7 パスと 304）し、Function の応答と比べるテスト（`pub-cf-6.test.ts`）。`_headers` の `/*` の規則とも一致させる。
 - `copy-data.ts`・`webArtifact.ts` の feed の slug を 80 文字から P の 64 文字に揃えた（今の最長は 42 文字、コピーされるファイルは 511 件のまま）。
 - 本番の配信・Pages の配備・公開の基準は変わらない。
+
 ### Changed — 段階 3 PR4 の後続: Publisher DO の再レビューの提案（#795、design 57 §7 の 5・§12 の PR4 の (12)、Refs #790 #782）
 
 - `clear_rollback_hold` は `rollback_id`（hold を立てた stuck の記録）と明示の確認（`reverted_tip` か `confirm_ref_reverted: true`）を必須にし、知らせに残す。外す前に GitHub で戻したか・先端が Vp と同じバイトかを確かめる手順を design 57 §7 に足した。`pending` の仕事の記録への `mark_rollback_stuck` は `force: true` が要る。
