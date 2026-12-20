@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2 PR4: egress の配線と Container の設定（本番は変えない）（#816、design 56 §4.1・§5.5、Refs #718 #758）
+
+- 別の Worker `paperpilot-pipeline`（`apps/api/wrangler.pipeline.jsonc`、`src/pipeline/`）: Container つきの Durable Object（`durable_object` の scheduling policy、image は `docker/pipeline/Dockerfile`、slot は `shadow-0`・`shadow-1` の 2 つまで）、許可リストのホストごとの outbound intercept（`registeredHost` を props で渡し、最後に `*` を拒む）、`POST /api/pipeline/{start,status,stop}`（`PIPELINE_ENABLED` が `1` でなければ 404、bearer の `PIPELINE_TOKEN`）。Container は `enableInternet: false`、コマンドの先頭は CA を読み込む image の entrypoint、1 run は 90 分で必ず止める。
+- Container の env は鍵の置き字だけ（秘密の値は入らない）。全体の Pacer の origin と token が無ければ start を拒む。egress は本番の Pacer DO を cross-script binding で使い、`EGRESS_PACER_ENABLED` が `1` のときだけ予約を確保してから送る。consume の `sendWithinMs` が負なら送らない（429 retry）。
+- pipeline: Container の中だけ（`PAPERPILOT_EGRESS_PACER_HEADER=1`）、S2（鍵つき）と arxiv.org の要求に Pacer の予約 ID のヘッダー `x-paperpilot-pacer-reservation` を付ける。`PAPERPILOT_PACER_RUN_ID` で run を見分ける。GitHub の run は 1 バイトも変わらない。`PAPERPILOT_EGRESS_*` はオフライン再生の動きのフラグに数えない。
+- 本番の `wrangler.jsonc` には何も足していない（Dockerfile を指す Container は deploy のたびに image を build・push するため）。本番の bundle は変更の前とバイト一致。deploy・資源の作成・secret の登録はしていない（design 56 §5.5 の表）。
+
 ### Fixed — 段階 3 PR8 の前の硬化: #806 のレビューの提案（#808、design 57 §12、Refs #782 #805）
 
 - 毎日の検査: develop が force-push・巻き戻しで前回の先端を含まなくなったら `develop_rewritten` を出す。遡りに問題のある ref の anchor は進めない（`CollectOptions` に明記し、コードで強制）。`cf/shadow` が消えても最後の先端を anchor に残す。compare に `total_commits` が無いときは `walk_incomplete`。
