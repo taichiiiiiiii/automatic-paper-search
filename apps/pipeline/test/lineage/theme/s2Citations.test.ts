@@ -147,6 +147,33 @@ describe("S2CitationSource.lookup", () => {
     expect(b).toMatchObject({ kind: "pair", signals: { found: false } });
   });
 
+  it("#810: stores the intents sorted and deduplicated, whatever order S2 returns them in", async () => {
+    // S2 returns a pair's two intents in either order (#810, measured
+    // 2026-12-20: the 2-intent pairs swapped between fetches). `compact` is
+    // what keeps the stored pair — and so `citation.intents` — stable.
+    const canonical = ["background", "methodology"];
+    const inputs = [
+      ["methodology", "background"],
+      ["background", "methodology"],
+      ["methodology", "background", "methodology"],
+    ];
+    for (const intents of inputs) {
+      const dir = mkdtempSync(join(tmpdir(), "s2c-"));
+      const cachePath = join(dir, "s2_references.json");
+      const h = harness(() => resp(200, { data: [OTHER_REF, { ...GCN_REF, intents }] }), {
+        cachePath,
+      });
+      const r = await h.source.lookup(CITING, CITED);
+      const served = r.kind === "pair" ? r.signals.intents : null;
+      expect(served, `lookup(${intents.join(",")})`).toEqual(canonical);
+      // The same list is what the cache file keeps.
+      h.source.flush();
+      const file = JSON.parse(readFileSync(cachePath, "utf-8"));
+      const stored = file.entries["openalex:W2"].pairs["openalex:W1"];
+      expect(stored.i, `stored(${intents.join(",")})`).toEqual(canonical);
+    }
+  });
+
   it("pages through `next` and sends the API key when set", async () => {
     const h = harness(
       (url) =>
