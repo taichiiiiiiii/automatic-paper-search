@@ -36,37 +36,98 @@ export class Clock {
   }
 }
 
-/** In-memory DurableObjectState with the storage calls the DO uses. */
-export function memoryState() {
-  const data = new Map<string, unknown>();
+/**
+ * In-memory DurableObjectState with the storage calls the DO uses. By
+ * default it is SQLite-like (`kv` + `transactionSync`); `{ sync: false }`
+ * leaves only the async API (`transaction`). `failWrites` makes the next N
+ * writes inside a transaction throw (after part of it was applied, then
+ * rolled back), to test that memory never runs ahead of storage (CX4).
+ */
+export function memoryState(opts: { sync?: boolean } = {}) {
+  let data = new Map<string, unknown>();
   let alarm: number | null = null;
-  const storage = {
+  const control = { failWrites: 0, transactions: 0 };
+  const maybeFail = () => {
+    if (control.failWrites > 0) {
+      control.failWrites -= 1;
+      throw new Error("injected storage failure");
+    }
+  };
+  const putMany = (keyOrEntries: string | Record<string, unknown>, value?: unknown) => {
+    if (typeof keyOrEntries === "string") data.set(keyOrEntries, structuredClone(value));
+    else {
+      const entries = Object.entries(keyOrEntries);
+      if (entries.length > 128) throw new Error("more than 128 keys in one put");
+      for (const [k, v] of entries) data.set(k, structuredClone(v));
+    }
+  };
+  const deleteMany = (keys: string | string[]) => {
+    const list = typeof keys === "string" ? [keys] : keys;
+    if (list.length > 128) throw new Error("more than 128 keys in one delete");
+    for (const k of list) data.delete(k);
+    return list.length;
+  };
+  const storage: Record<string, unknown> = {
     get: async (key: string) => structuredClone(data.get(key)),
-    put: async (keyOrEntries: string | Record<string, unknown>, value?: unknown) => {
-      if (typeof keyOrEntries === "string") data.set(keyOrEntries, structuredClone(value));
-      else {
-        const entries = Object.entries(keyOrEntries);
-        if (entries.length > 128) throw new Error("more than 128 keys in one put");
-        for (const [k, v] of entries) data.set(k, structuredClone(v));
-      }
-    },
-    delete: async (keys: string | string[]) => {
-      const list = typeof keys === "string" ? [keys] : keys;
-      if (list.length > 128) throw new Error("more than 128 keys in one delete");
-      for (const k of list) data.delete(k);
-      return list.length;
-    },
+    put: async (keyOrEntries: string | Record<string, unknown>, value?: unknown) =>
+      putMany(keyOrEntries, value),
+    delete: async (keys: string | string[]) => deleteMany(keys),
     list: async () => new Map([...data].map(([k, v]) => [k, structuredClone(v)])),
     getAlarm: async () => alarm,
     setAlarm: async (at: number) => {
       alarm = at;
     },
+    transaction: async <T>(fn: (txn: unknown) => Promise<T>) => {
+      control.transactions += 1;
+      const snapshot = new Map(data);
+      const txn = {
+        put: async (k: string | Record<string, unknown>, v?: unknown) => {
+          putMany(k, v);
+          maybeFail();
+        },
+        delete: async (k: string | string[]) => deleteMany(k),
+      };
+      try {
+        return await fn(txn);
+      } catch (err) {
+        data = snapshot;
+        throw err;
+      }
+    },
   };
+  if (opts.sync !== false) {
+    storage.kv = {
+      get: (key: string) => structuredClone(data.get(key)),
+      put: (key: string, value: unknown) => {
+        data.set(key, structuredClone(value));
+        maybeFail();
+      },
+      delete: (key: string) => data.delete(key),
+      list: () => new Map([...data].map(([k, v]) => [k, structuredClone(v)])),
+    };
+    storage.transactionSync = <T>(fn: () => T): T => {
+      control.transactions += 1;
+      const snapshot = new Map(data);
+      try {
+        return fn();
+      } catch (err) {
+        data = snapshot;
+        throw err;
+      }
+    };
+  }
   const state = {
     storage,
     blockConcurrencyWhile: <T>(fn: () => Promise<T>) => fn(),
   } as unknown as DurableObjectState;
-  return { state, data, alarmAt: () => alarm };
+  return {
+    state,
+    get data() {
+      return data;
+    },
+    control,
+    alarmAt: () => alarm,
+  };
 }
 
 // ------------------------------------------------------------- fake GitHub
@@ -254,6 +315,8 @@ export interface WorldOptions {
   channel?: Channel;
   initialThemes?: Record<string, string>;
   clock?: Clock;
+  /** false = storage without the SQLite sync API (the async transaction path). */
+  syncStorage?: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -262,7 +325,7 @@ export class World {
   clock: Clock;
   git = new FakeGit();
   r2 = new FakeR2();
-  storage = memoryState();
+  storage: ReturnType<typeof memoryState>;
   channel: Channel;
   pub: Publisher;
   /** version id → its served files (what the harness wrote to R2). */
@@ -279,6 +342,7 @@ export class World {
 
   constructor(opts: WorldOptions = {}) {
     this.clock = opts.clock ?? new Clock();
+    this.storage = memoryState({ sync: opts.syncStorage ?? true });
     this.channel = opts.channel ?? "prod";
     const tree: Tree = new Map();
     for (const [slug, body] of Object.entries(
@@ -554,7 +618,11 @@ export class World {
           version_id: vid,
           manifest_key: key,
         });
-        if (prep.status !== 200) return say(`prepare-${prep.body.error}`);
+        if (prep.status !== 200) {
+          // A version that can never flip goes back to the queue (the job rebuilds from the new tip).
+          await this.call("done", { lease_id: lease, outcome: "retry" });
+          return say(`prepare-${prep.body.error}`);
+        }
         await this.hook("after_manifest");
         if (opts.crash === "after_manifest") return say("crash-after-manifest");
         if (needsCommit) {
