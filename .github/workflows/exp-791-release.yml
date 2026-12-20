@@ -1,0 +1,36 @@
+name: exp-791-release
+
+# THROWAWAY (#791, design 57 §9.3/§15, stage 3 PR3c): the callee of the
+# exp-791-pages-queue experiment. It mirrors pages-release.yml's queue shape
+# (a reusable workflow whose WORKFLOW-level concurrency is one FIFO group,
+# `queue: max`, never cancel-in-progress) but uses its own test group
+# `exp791-pages-production`, never `paperpilot-pages-production`. It only
+# sleeps: no checkout, no token use, no deploy. Delete after #791.
+
+on:
+  workflow_call:
+    inputs:
+      hold_seconds:
+        description: How long the "release" holds the test group.
+        type: number
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: exp791-pages-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Hold the test group
+        env:
+          HOLD: ${{ inputs.hold_seconds }}
+        run: |
+          echo "holding exp791-pages-production for ${HOLD}s"
+          sleep "$HOLD"
