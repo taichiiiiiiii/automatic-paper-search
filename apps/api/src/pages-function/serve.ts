@@ -19,11 +19,13 @@
  *   object → 503 `no-store` (a stale pointer is kept and used while a
  *   refresh fails, but at most `maxStaleMs` = 60 s after it was read; then
  *   503, #805).
- * - Non-canonical spellings of P (#805): a routed request whose
- *   percent-decoded, slash-collapsed path is in P but whose raw path is not
- *   (`/themes/%61lpha/lineage.json`, `/themes//alpha/...`) is a 404 — it is
- *   never handed to the static assets, which would decode it and serve the
- *   old static copy of a P file.
+ * - Non-canonical spellings of P (#805, #808): a routed request whose
+ *   decoded and `new URL`-normalised path (dot segments, backslashes,
+ *   repeated or trailing slashes, case folded) is in P but whose raw path
+ *   is not (`/themes/%61lpha/lineage.json`, `/themes//alpha/...`,
+ *   `/themes/Alpha/lineage.json`, `/themes/alpha/lineage.json/`) is a 404 —
+ *   it is never handed to the static assets, which would decode it and
+ *   serve the old static copy of a P file.
  * - The pointer's `manifest_key` must be `releases/<this channel>/<stamp>-
  *   <its version id>.json` (#805).
  * - R2 trust (#805): the bucket is private and only the Publisher writes it;
@@ -96,21 +98,43 @@ export function manifestKeyMatches(
   return m !== null && m[1] === expect.channel && m[2] === expect.version_id;
 }
 
+/** Base for resolving a decoded path; only `.pathname` of the result is used. */
+const NORMALISE_ORIGIN = "https://pages-function.invalid";
+
 /**
- * #805: the P path a non-canonical spelling would reach once decoded
- * (percent-escapes, repeated slashes), or null when there is none or the
- * raw path is already canonical.
+ * #805/#808: the P path a non-canonical spelling would reach, or null when
+ * there is none or the raw path is exactly a P URL. The raw path is
+ * percent-decoded, backslashes become `/`, repeated slashes collapse, and
+ * the result is normalised by `new URL(decoded, origin).pathname` (dot
+ * segments, `%2e`); then the normalised form, without trailing slashes and
+ * lower-cased, is checked against P. Any hit that is not the raw path
+ * itself (case variants, dot segments hidden behind `%2F`, backslashes, a
+ * trailing slash, `?`/`#` encoded into the path) is a disguised P path: the
+ * Function answers 404 instead of letting the static assets (which decode,
+ * fold or redirect differently) serve an old static copy.
  */
 export function nonCanonicalServedPath(rawPath: string): string | null {
+  if (servedRepoPathForUrl(rawPath) !== null) return null;
   let decoded: string;
   try {
     decoded = decodeURIComponent(rawPath);
   } catch {
     return null;
   }
-  const canonical = decoded.replace(/\/{2,}/g, "/");
-  if (canonical === rawPath) return null;
-  return servedRepoPathForUrl(canonical);
+  // Collapse first: `//host/...` would otherwise parse as another authority.
+  const flat = decoded.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
+  let normalised: string;
+  try {
+    normalised = new URL(flat.startsWith("/") ? flat : `/${flat}`, NORMALISE_ORIGIN).pathname;
+  } catch {
+    return null;
+  }
+  const trimmed = normalised.replace(/\/+$/, "");
+  for (const c of [normalised, trimmed, normalised.toLowerCase(), trimmed.toLowerCase()]) {
+    const hit = servedRepoPathForUrl(c);
+    if (hit !== null) return hit;
+  }
+  return null;
 }
 
 /** The subset of `paperpilot-release-v1` the Function relies on; null when it does not hold. */

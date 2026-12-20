@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 3 PR8 の前の硬化: #806 のレビューの提案（#808、design 57 §12、Refs #782 #805）
+
+- 毎日の検査: develop が force-push・巻き戻しで前回の先端を含まなくなったら `develop_rewritten` を出す。遡りに問題のある ref の anchor は進めない（`CollectOptions` に明記し、コードで強制）。`cf/shadow` が消えても最後の先端を anchor に残す。compare に `total_commits` が無いときは `walk_incomplete`。
+- Pages Function（本番では off のまま）: path をデコードして `new URL(…).pathname` で正規化してから P を見る。大文字小文字の違い・`%2F` の陰のドットの区切り・`%5C`・末尾の `/` などで P に当たるのに P そのものでない要求は 404。今配っているファイルはすべて 200 のまま（テストで確認）。
+- 書き込みの許可リスト: `cf/shadow` の `PATCH` は `force: false` が必須。owner/repo の名前に `.` と `..` を許さない。token の取り消しは 5 秒で打ち切り、失敗をログに出す。
+
 ### Fixed — S2 の intents の並びを固定して、作り直しによる家系図の揺れを無くす（#778、Refs #742 #755）
 
 - Semantic Scholar は同じ引用の `intents` を毎回違う順で返すため、同じ条件で作り直しても `edges[*].citation.intents` の並びと、heuristic 辺の `provenance.evidence.sha256` が変わっていた。`canonicalIntents`（重複のない昇順。`null` と `[]` は区別する）を `knownIntents`（`citation.intents` の出力）と `heuristicEvidenceInput`（テーマ版・会議版）で使い、取り込み（`fetchRelated`・`s2Expansion`・`s2Citations` の保存する pair・`editionLineage`）でも揃えた。ラベル・確信度・引用文・LLM のプロンプトと分類キャッシュの鍵は変えない（公開中の 1,650 辺の intents の全順列で、`classifyS2Pair` の結果と citation 全体の変化は 0 件）。次の作り直しで変わり得るのは intents の並び（公開中 249 辺・5 テーマ。うち強い辺 4 本）と、それを読む heuristic 辺の evidence sha だけ。監査済みの 4 テーマに intents を持つ辺は無い。`s2_context_rule` 辺の evidence sha（`s2Relations.ts` の `s2EvidenceSha`・`arxivHtmlStrongEdge`）はキャッシュに保存された並びをそのまま hash に入れるので、今回は変えていない: 新しく取得する pair は取り込みで昇順になり、古い並びでキャッシュ済みの pair は再取得された後に 1 回だけ sha が変わり得る（公開中で非辞書順のキャッシュ pair に乗る `s2_context_rule` 辺は 312、うち監査済みテーマで 49。監査済み 4 テーマは 2026-10-11 以降作り直されていない）。ここまで完全に固定するかは未決（#778 の結果コメントに書く）。

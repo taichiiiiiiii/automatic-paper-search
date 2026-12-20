@@ -231,7 +231,7 @@ export type RefUpdate =
  *
  *   POST  <base>/git/blobs | /git/trees | /git/commits   (objects only)
  *   POST  <base>/git/refs   with body.ref === STAGE3_REF  (first commit)
- *   PATCH <base>/git/refs/heads/cf/shadow                 (fast-forward)
+ *   PATCH <base>/git/refs/heads/cf/shadow  with body.force === false (#808)
  */
 export function assertStage3Write(
   base: string,
@@ -248,7 +248,13 @@ export function assertStage3Write(
       throw new RefGuardError(`${path} ref=${typeof ref === "string" ? ref : String(ref)}`);
     }
   }
-  if (method === "PATCH" && path === `${base}${STAGE3_REF_API_PATH}`) return;
+  if (method === "PATCH" && path === `${base}${STAGE3_REF_API_PATH}`) {
+    // #808: a fast-forward only — a missing or truthy `force` is refused.
+    const force =
+      typeof body === "object" && body !== null ? (body as { force?: unknown }).force : undefined;
+    if (force === false) return;
+    throw new RefGuardError(`${method} ${path} force=${String(force)}`);
+  }
   throw new RefGuardError(`${method} ${path}`);
 }
 

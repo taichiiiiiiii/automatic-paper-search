@@ -54,7 +54,9 @@ export class TokenScopeError extends Error {
   }
 }
 
-const OWNER_REPO_RE = /^[A-Za-z0-9_.-]{1,100}$/;
+// #808: `.` and `..` alone are dot segments, not names (`/repos/./..` would
+// resolve to another API path); the negative look-ahead refuses them.
+const OWNER_REPO_RE = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 
 export function assertRepoId(r: RepoId): void {
   if (!OWNER_REPO_RE.test(r.owner) || !OWNER_REPO_RE.test(r.repo)) {
@@ -98,6 +100,7 @@ export async function githubRequest(
   path: string,
   body?: unknown,
   allow: readonly number[] = [],
+  signal?: AbortSignal,
 ): Promise<{ status: number; body: unknown }> {
   if (!path.startsWith("/")) throw new TypeError("path must start with /");
   const headers: Record<string, string> = {
@@ -107,6 +110,7 @@ export async function githubRequest(
     "x-github-api-version": GITHUB_API_VERSION,
   };
   const init: RequestInit = { method, headers };
+  if (signal !== undefined) init.signal = signal;
   if (body !== undefined) {
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(body);
@@ -305,9 +309,7 @@ export async function createInstallationToken(opts: {
   if (problems.length > 0) {
     if (typeof token === "string" && token.length > 0) {
       // Best effort: the token must not outlive this refusal.
-      await githubRequest(opts.fetch, `token ${token}`, "DELETE", "/installation/token").catch(
-        () => undefined,
-      );
+      await revokeInstallationToken(opts.fetch, token);
     }
     throw new TokenScopeError(problems);
   }
@@ -335,9 +337,35 @@ export async function withInstallationToken<T>(
   }
 }
 
-/** End a job's token early (after `done`); failures are ignored (it expires in 1 h anyway). */
-export async function revokeInstallationToken(fetchImpl: FetchLike, token: string): Promise<void> {
-  await githubRequest(fetchImpl, `token ${token}`, "DELETE", "/installation/token").catch(
-    () => undefined,
-  );
+/** #808: a revoke never holds a job longer than this (the token expires in 1 h anyway). */
+export const REVOKE_TIMEOUT_MS = 5_000;
+
+/**
+ * End a job's token early (after `done`). Best effort: it never throws and
+ * never waits longer than `timeoutMs` (#808: `AbortSignal.timeout`), and a
+ * failure is logged (without the token) so a revoke that keeps failing is
+ * visible; the token then expires within the hour.
+ */
+export async function revokeInstallationToken(
+  fetchImpl: FetchLike,
+  token: string,
+  opts: { timeoutMs?: number; log?: (message: string) => void } = {},
+): Promise<void> {
+  const log = opts.log ?? ((m: string) => console.warn(m));
+  try {
+    await githubRequest(
+      fetchImpl,
+      `token ${token}`,
+      "DELETE",
+      "/installation/token",
+      undefined,
+      [],
+      AbortSignal.timeout(opts.timeoutMs ?? REVOKE_TIMEOUT_MS),
+    );
+  } catch (err) {
+    const status = err instanceof GitHubApiError ? ` status=${err.status}` : "";
+    log(
+      `publisher: installation token revoke failed${status} (${(err as Error).message.slice(0, 200)}); it expires within 1 h`,
+    );
+  }
 }

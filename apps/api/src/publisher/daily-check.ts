@@ -17,6 +17,8 @@
  *      run is in the ledger, whoever wrote it (only the Publisher writes
  *      cf/shadow's own line); a diff GitHub truncated (≥ 300 files) and a
  *      walk that could not reach the previous tip are findings too.
+ *   6. (#808) `develop` still contains the previous run's develop tip
+ *      (compare `diverged`/`behind` = develop was force-pushed or reset).
  *
  * `evaluateDailyCheck` is pure. `collectDailyCheckInput` reads GitHub with
  * a `contents: read` token (§5.7) and never writes. It walks each ref from
@@ -70,10 +72,23 @@ export interface DailyCheckInput {
   /** #805: cf/shadow's first-parent commits since the previous run (tip first). */
   shadow_first_parent?: string[];
   /** #805: a ref whose walk did not reach the previous run's tip. */
-  walk_problems?: { ref: string; reason: "anchor_missing" | "too_many_commits" }[];
+  walk_problems?: { ref: string; reason: WalkProblemReason }[];
+  /**
+   * #808: develop's compare status from the previous develop tip to the
+   * current one (`ahead`/`identical` healthy; `diverged`/`behind` = the
+   * previous tip is no longer in develop's history). null when not compared.
+   */
+  develop_continuity?: {
+    previous_tip: string;
+    current_tip: string;
+    status: string | null;
+  };
   /** #805: the tips this run walked from; the caller stores them as the next run's anchors. */
   tips?: { develop: string; shadow: string | null };
 }
+
+/** #808: `total_commits_missing` — compare gave no `total_commits`, so completeness is unknown. */
+export type WalkProblemReason = "anchor_missing" | "too_many_commits" | "total_commits_missing";
 
 export type FindingKind =
   | "path_outside_p"
@@ -84,6 +99,7 @@ export type FindingKind =
   | "unexpected_commit_shape"
   | "handback_violation"
   | "shadow_rewritten"
+  | "develop_rewritten"
   | "shadow_missing"
   | "unledgered_shadow_commit"
   | "diff_truncated"
@@ -226,13 +242,28 @@ export function evaluateDailyCheck(input: DailyCheckInput): DailyFinding[] {
     const why =
       w.reason === "anchor_missing"
         ? "前回の先端が見つからない"
-        : "前回の先端までの commit が多すぎて読み切れない";
+        : w.reason === "total_commits_missing"
+          ? "GitHub の compare の答えに total_commits が無く、読み切れたか分からない"
+          : "前回の先端までの commit が多すぎて読み切れない";
     out.push(
       finding(
         "walk_incomplete",
         null,
         w.ref,
         `${branchOf(w.ref)}: ${why}（この範囲の App の commit を確かめられていない）`,
+      ),
+    );
+  }
+  const d = input.develop_continuity;
+  if (d && (d.status === "diverged" || d.status === "behind")) {
+    out.push(
+      finding(
+        "develop_rewritten",
+        d.current_tip,
+        null,
+        `develop の先端 ${short(d.current_tip)} が前回の先端 ${short(
+          d.previous_tip,
+        )} を含まない（compare が ${d.status}。force-push か巻き戻しの疑い）`,
       ),
     );
   }
@@ -273,6 +304,17 @@ export interface CollectOptions {
    * Tips the previous run recorded (`DailyCheckInput.tips`). `develop` is
    * required — on the first run, the develop tip when the App was
    * installed; `shadow` is null until cf/shadow has been seen once.
+   *
+   * Anchor rule (#808, enforced by `collectDailyCheckInput`): the returned
+   * `tips` advance a ref's anchor only when that ref's walk reached the
+   * previous anchor completely. A ref with a walk problem (anchor_missing,
+   * too_many_commits, total_commits_missing) keeps its previous anchor, so
+   * the unchecked range is walked again next run and the `walk_incomplete`
+   * finding repeats until an operator resolves it (never silently skipped).
+   * When cf/shadow disappears, `tips.shadow` keeps the last non-null tip
+   * (never null after it was seen once), so `shadow_missing` repeats and a
+   * re-created cf/shadow is compared against the last tip it had. Store the
+   * returned `tips` as they are; do not substitute the current branch tips.
    */
   previous_tips: { develop: string; shadow: string | null };
   /** The App's bot login, e.g. `paperpilot-publisher[bot]`. */
@@ -303,7 +345,7 @@ async function commitsSince(
 ): Promise<{
   commits: ListedCommit[];
   status: string | null;
-  problem: "anchor_missing" | "too_many_commits" | null;
+  problem: WalkProblemReason | null;
 }> {
   const out: ListedCommit[] = [];
   let status: string | null = null;
@@ -322,8 +364,13 @@ async function commitsSince(
         committer: ((it.committer as { login?: string } | null) ?? null)?.login ?? null,
       });
     }
-    const total = typeof body.total_commits === "number" ? body.total_commits : out.length;
-    if (out.length >= total || items.length === 0) return { commits: out, status, problem: null };
+    // #808: without total_commits we cannot tell a complete walk from a cut one.
+    if (typeof body.total_commits !== "number") {
+      return { commits: out, status, problem: "total_commits_missing" };
+    }
+    if (out.length >= body.total_commits || items.length === 0) {
+      return { commits: out, status, problem: null };
+    }
   }
   return { commits: out, status, problem: "too_many_commits" };
 }
@@ -391,9 +438,11 @@ export async function collectDailyCheckInput(
 
   // develop: everything since the previous develop tip.
   let developNew: ListedCommit[] = [];
+  let developStatus: string | null = "identical";
   if (developTip !== prev.develop) {
     const r = await commitsSince(gh, prev.develop, developTip, maxPages);
     developNew = r.commits;
+    developStatus = r.status;
     if (r.problem) walkProblems.push({ ref: DEVELOP_REF, reason: r.problem });
   }
   // cf/shadow: since its previous tip (or, before it was first seen / when
@@ -478,6 +527,13 @@ export async function collectDailyCheckInput(
       appCommits.push(commit);
     }
   }
+  // #808: a ref with a walk problem keeps its previous anchor; a vanished
+  // cf/shadow keeps its last non-null tip.
+  const problemRefs = new Set(walkProblems.map((w) => w.ref));
+  const nextTips = {
+    develop: problemRefs.has(DEVELOP_REF) ? prev.develop : developTip,
+    shadow: shadowTip === null || problemRefs.has(STAGE3_REF) ? prev.shadow : shadowTip,
+  };
   return {
     app_commits: appCommits,
     ledger: opts.ledger,
@@ -488,6 +544,11 @@ export async function collectDailyCheckInput(
     },
     shadow_first_parent: firstParent,
     walk_problems: walkProblems,
-    tips: { develop: developTip, shadow: shadowTip },
+    develop_continuity: {
+      previous_tip: prev.develop,
+      current_tip: developTip,
+      status: developStatus,
+    },
+    tips: nextTips,
   };
 }
