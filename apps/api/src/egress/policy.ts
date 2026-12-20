@@ -92,7 +92,7 @@ export interface EgressHostRule {
    * resolves dot segments; no prefix match, no trailing slash). */
   exactPaths?: readonly string[];
   /** The stage 1 Pacer origin (#823, design 56 §5.6): no query string, the
-   * body must be a JSON object, and no key or string value may contain
+   * body must be a UTF-8 JSON object, and no key (at any depth) may contain
    * `consume` (case-insensitive). `consume: true` is the egress intercept's
    * own single-use claim, which it sends to the Durable Object directly;
    * the Container never needs it. */

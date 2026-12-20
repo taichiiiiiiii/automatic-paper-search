@@ -18,9 +18,10 @@
 //     `props.registeredHost`; the URL hostname (and a Host header, when one
 //     is visible) must equal it. A `*` registration never reaches here.
 //  4. Method and path prefix (or exact path) of the host's rule.
-//  4b. Pacer origin (#823, design 56 §5.6): no query string, and the body
-//     must be a JSON object with no key or string value containing
-//     `consume` (403 `consume_not_allowed_from_container`). The intercept's
+//  4b. Pacer origin (#823, design 56 §5.6): no query string (one naming
+//     `consume` → 403 `consume_not_allowed_from_container`); the body (read
+//     in 5b) must be a UTF-8 JSON object with no key containing `consume`
+//     at any depth (403 `consume_not_allowed_from_container`). The intercept's
 //     own consume (step 6) goes to the Durable Object directly, so only the
 //     Container is barred from it; refused before the hook, with or without
 //     EGRESS_PACER_ENABLED.
@@ -204,16 +205,20 @@ function isCredentialParam(name: string, rule: EgressHostRule, path: string): bo
   return !(rule.queryParamExemptions ?? []).some((e) => e.path === path && e.param === name);
 }
 
-/** True when any string in `value` (keys and string values, at any depth)
- * contains `consume`, case-insensitively (#823). Parsed JSON is walked as
- * well as the raw text, so `\u0063onsume` escapes are caught too. */
-function mentionsConsume(value: unknown, depth = 0): boolean {
+const mentionsConsumeText = (text: string) => text.toLowerCase().includes("consume");
+
+/** True when any object key of parsed JSON (at any depth) contains
+ * `consume`, case-insensitively (#823). Keys of the parsed value, so
+ * `\u0063onsume` escapes and duplicate keys are seen as the Pacer route's
+ * own JSON.parse sees them. String values are not checked: the DO reads
+ * only the `consume` key, and a value (e.g. an operator-chosen runId such
+ * as `consume-test`) must not block a legitimate reserve. */
+function hasConsumeKey(value: unknown, depth = 0): boolean {
   if (depth > 32) return true;
-  if (typeof value === "string") return value.toLowerCase().includes("consume");
-  if (Array.isArray(value)) return value.some((v) => mentionsConsume(v, depth + 1));
+  if (Array.isArray(value)) return value.some((v) => hasConsumeKey(v, depth + 1));
   if (typeof value === "object" && value !== null) {
     return Object.entries(value).some(
-      ([k, v]) => mentionsConsume(k, depth + 1) || mentionsConsume(v, depth + 1),
+      ([k, v]) => mentionsConsumeText(k) || hasConsumeKey(v, depth + 1),
     );
   }
   return false;
@@ -417,7 +422,7 @@ export function createEgressHandler(
     }
     if (rule.pacerControl && (url.search !== "" || url.href.includes("?"))) {
       const decoded = [...url.searchParams].flat();
-      return mentionsConsume([url.search, ...decoded])
+      return [url.search, ...decoded].some(mentionsConsumeText)
         ? refuse("consume_not_allowed_from_container", 403)
         : refuse("query_not_allowed", 403);
     }
@@ -457,17 +462,18 @@ export function createEgressHandler(
       body = read.body;
     }
     if (rule.pacerControl) {
-      const text = new TextDecoder().decode(body ?? new Uint8Array(0));
-      if (mentionsConsume([text])) return refuse("consume_not_allowed_from_container", 403);
+      // Same decoding as the Pacer route (bounded-body.ts: fatal UTF-8).
       let parsed: unknown;
       try {
-        parsed = JSON.parse(text);
+        parsed = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(body ?? new Uint8Array(0)),
+        );
       } catch {
         return refuse("pacer_body_invalid", 400);
       }
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
         return refuse("pacer_body_invalid", 400);
-      if (mentionsConsume(parsed)) return refuse("consume_not_allowed_from_container", 403);
+      if (hasConsumeKey(parsed)) return refuse("consume_not_allowed_from_container", 403);
     }
 
     // 6. Global Pacer.

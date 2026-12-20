@@ -655,6 +655,7 @@ describe("#823 (design 56 §5.6): the Container cannot ask the Pacer for a consu
           expect(text).toContain(CONSUME_ERROR);
           // the refusal names no reservation id and no secret
           expect(text).not.toContain(RID);
+          expect(text).not.toContain(SECRETS.PACER_TOKEN);
         }
       }
       // a body with another content type is checked the same way
@@ -720,6 +721,19 @@ describe("#823 (design 56 §5.6): the Container cannot ask the Pacer for a consu
         expect(res.status, JSON.stringify(b)).toBe(400);
         expect(text).toContain("egress_pacer_body_invalid");
       }
+      // invalid UTF-8 (`cons\xffume` as a key) is refused like the Pacer route does
+      const bad = new Uint8Array([
+        ...new TextEncoder().encode('{"cons'),
+        0xff,
+        ...new TextEncoder().encode('ume":true}'),
+      ]);
+      const r = await call(`${PACER_ORIGIN}/api/pacer/commit`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: bad,
+      });
+      expect(r.res.status).toBe(400);
+      expect(r.text).toContain("egress_pacer_body_invalid");
       expect(sent).toHaveLength(0);
     });
 
@@ -731,6 +745,10 @@ describe("#823 (design 56 §5.6): the Container cannot ask the Pacer for a consu
         ["commit", { reservationId: RID, v: 3 }],
         // dot segments resolve to the same path before the check
         ["./commit", { reservationId: RID }],
+        // a value that merely contains the word (an operator-chosen runId)
+        ["reserve", { resource: "s2", lane: "x", runId: "cf-consume-test", v: 3 }],
+        // a UTF-8 BOM is stripped by the decoder, as in the Pacer route
+        ["commit", `\ufeff{"reservationId":"${RID}"}`],
       ];
       for (const [op, b] of cases) {
         const { res } = await call(`${PACER_ORIGIN}/api/pacer/${op}`, json(b));
@@ -740,6 +758,8 @@ describe("#823 (design 56 §5.6): the Container cannot ask the Pacer for a consu
         "/api/pacer/reserve",
         "/api/pacer/cancel",
         "/api/pacer/commit",
+        "/api/pacer/commit",
+        "/api/pacer/reserve",
         "/api/pacer/commit",
       ]);
       expect(JSON.parse(sent[1]!.body)).toEqual({ reservationId: RID, v: 3 });
