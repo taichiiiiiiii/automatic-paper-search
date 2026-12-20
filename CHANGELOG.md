@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR3b: 集計の再現性の測定と promote の検査（#789、design 57 §3.4.1・§3.4.2、Refs #782 #718）
+
+- 測定のスクリプト `apps/pipeline/src/release/version/aggregateReproCli.ts`（読むだけ・再開できる）: develop の集計を変えた commit ごとに、その commit の木から集計 3 つを作り直して元のバイトと比べる。その commit 自身のコードと今のコードの両方で測れる。
+- 結果（2026-12-20、P5 の後の 136 件）: 自身のコードで manifest と品質表は 130 件が一致（bot の data の commit 106 件はすべて一致、ずれは人の PR のマージ 6 件（人の commit 30 件のうち））、`_quality.json` は壁時計の時刻を伏せると 135 件（残り 1 件は会議の promote が `_quality.json` を作り直さないため）。今のコードでは 2026-10-20 以降の 75 件がすべて一致。PR2 の後の data の commit はまだ無いので、3 ファイルそろっての一致はその後に数える。
+- promote（#787 のレビュー）: 先端の `as_of` で `as_of` が凍結の時刻より上がったとき、候補の `generated_at` が凍結の時刻より後なら拒む（重なりで `timestamp_not_future` の落ちが隠れないように。重ならないときの扱いは今と同じ）。先端の `as_of` が読めないときは `::error::` の注記（失敗にはしない）。
+- 公開の基準・監査済み 4 テーマのバイトは変えていない。
+
 ### Changed — 段階 3 PR3a: GitHub 側の workflow の手直し（#788、design 57 §9.5・D-57-5/6/13/14、Refs #782 #718）
 
 - `pages-release.yml`: `fast-publish` と `validate` の**最初の step** に `admit`（新しいジョブは作らない、#602）。develop がすでに新しい中身（鮮度の確認のパス）を持つ古い release は、validate・build を走らせずに約 1 分で抜ける。compare API が使えない・判断できないときは今どおり進み、配備の直前の鮮度の確認も残した。
