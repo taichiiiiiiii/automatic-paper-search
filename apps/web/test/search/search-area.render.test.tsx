@@ -19,8 +19,8 @@
  * any test executes. `.github/workflows/tests.yml` runs Node 24 through
  * the shared `.github/actions/setup-pnpm` action (#812), so CI is
  * unaffected; to run this file locally on a Node-20 machine, point `node`
- * at an already-installed Node 22 (22.22.2 or later) or newer (e.g.
- * `PATH="/opt/homebrew/Cellar/node@22/<version>/bin:$PATH"`) --
+ * at an already-installed Node 22 (22.22.2 or later), 24 (24.15.0 or later)
+ * or 26 (e.g. `PATH="/opt/homebrew/Cellar/node@22/<version>/bin:$PATH"`) --
  * do not add a polyfill or new dependency for this.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
