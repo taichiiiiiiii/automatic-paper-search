@@ -7,8 +7,8 @@
  * on the same egress IPs), $1/day with a free key. A search costs 10
  * credits, a list/filter page 1 credit, a single-entity lookup 0. The
  * budget refills at the account's own fixed time of day (per network
- * without a key; not midnight UTC since 2026-12-16), so a "daily budget"
- * 429 is never waited out inside a run; the `mailto` polite pool is gone.
+ * without a key; not midnight UTC since 2026-12-16); the gate never waits
+ * a "daily budget" 429 out inside a run; the `mailto` polite pool is gone.
  *
  * {@link OpenAlexGate.wrap} wraps a `FetchLike` so that every request to
  * `api.openalex.org` (and nothing else):
@@ -255,7 +255,7 @@ export class OpenAlexGate {
     this.reason = reason;
     this.logger.warn(
       next === "open"
-        ? `openalex budget: ${reason}; no more OpenAlex list/search calls this run (Semantic Scholar fallbacks take over; budget refills at the account's own fixed time of day)`
+        ? `openalex budget: ${reason}; no more OpenAlex list/search calls this run (Semantic Scholar fallbacks take over; budget refills at the account's (or, without a key, the network's) fixed time of day)`
         : `openalex budget: ${reason}; no more OpenAlex searches this run (Semantic Scholar search fallback takes over)`,
     );
   }
