@@ -1,6 +1,6 @@
 name: setup-pnpm
 description: >-
-  Node 22 + corepack-enabled pnpm + a frozen-lockfile install. Mirrors the
+  Node 24 + corepack-enabled pnpm + a frozen-lockfile install. Mirrors the
   proven sequence from the pre-cutover ts-ci.yml (setup-node -> corepack
   enable -> pnpm install --frozen-lockfile), factored into one composite
   action so every staged P5 workflow (docs/migration/p5-plan.md §2 A7, §4)
@@ -23,10 +23,10 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Setup Node 22
+    - name: Setup Node 24
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
       with:
-        node-version: "22"
+        node-version: "24"
 
     - name: Enable corepack
       # package.json pins packageManager (pnpm@10.34.6); corepack reads it
@@ -43,7 +43,7 @@ runs:
       # pnpm/action-setup action.
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
       with:
-        node-version: "22"
+        node-version: "24"
         cache: pnpm
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
 

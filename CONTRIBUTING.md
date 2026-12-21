@@ -19,7 +19,7 @@ PaperPilot は個人が運営する、非営利のサイトです（[`NOTICE.md`
    - `pnpm -r test`（`apps/pipeline` はほかに `pnpm --filter @paperpilot/pipeline test:system`）
 5. CI（`tests`）が通ってから、マージします。
 
-Node 22 と pnpm 10 が要ります（`package.json` の `packageManager` を参照）。
+Node 22 以上（CI は Node 24）と pnpm 10 が要ります（`package.json` の `packageManager` を参照）。
 
 ## データについて
 

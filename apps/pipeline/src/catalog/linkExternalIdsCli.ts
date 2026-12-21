@@ -13,7 +13,7 @@
  * reachable (the search API sits behind a bot wall). One query per 2,000
  * records.
  *
- * Usage (repo root, Node 22):
+ * Usage (repo root, Node 22+; CI runs Node 24):
  *   pnpm exec tsx apps/pipeline/src/catalog/linkExternalIdsCli.ts \
  *     --conference iclr-2025 [--dblp-toc db/conf/iclr/iclr2025]
  * Writes `<inputs>/<conf>/external_ids.json` (input-side only; not

@@ -3,7 +3,7 @@
  * source grants no licence (CVF Open Access) — design doc 51 §4, user
  * decision D1=A, R2-26. See `abstractReplacements.ts` for the policy.
  *
- * Usage (from the repo root, Node 22):
+ * Usage (from the repo root, Node 22+; CI runs Node 24):
  *   pnpm exec tsx apps/pipeline/src/catalog/resolveAbstractReplacementsCli.ts \
  *     --conference cvpr-2025 [--s2-venue "Computer Vision and Pattern Recognition" --year 2025]
  *     [--retry-none] [--s2-match] [--limit N]
