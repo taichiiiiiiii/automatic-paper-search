@@ -1442,6 +1442,38 @@ Knowledge Distillation の家系図に "Deep Mutual Learning" が 2 ノード（
 - **`compact` の回帰テスト**（#810、PR #825。2026-12-21 00:13 JST にマージ、merge `3bb573d7`）: `s2Citations.test.ts` に 1 件（+27 行。対象ファイルは 20 → 21 件）。S2 の references が返す `intents` を `["methodology", "background"]` / 逆順 / 重複ありの 3 通りに変えたとき、`lookup` の戻り値 `signals.intents` とキャッシュファイル（`s2_references.json`）に保存される pair の `i` が、3 つとも同じ `["background", "methodology"]`（重複のない昇順）になることを `toEqual` で見る。外部 API は呼ばない。`compact()` の `canonicalIntents(strings(ref.intents))` を `strings(ref.intents)` に戻すと追加した 1 件だけが落ちることを確認（既存テストだけでは並びの固定を検出できなかった）。GLM レビュー PASS（重大 0・軽微 0）→ Opus レビュー PASS（重大 0）。マージ後の develop の `tests` は success（run 50642339400）。実装と公開データは変えていない。
 - **対象外・留意点**: 取り込み側（`compact`・`s2EdgeToPaper`・`mergeMapped`・`fetchRelated`・`intentRecordOf`）の並びを直接確かめるテストは PR #807 では足していない（出力と hash の側で固定され、実害は無い。`compact` は PR #825 で足した）。design 57 のオフライン記録（HTTP の capture）は S2 の返した生の応答を保存するので並びは記録のとおり（この変更は記録を読んだ後の処理で並びを固定する）。`lineage/eval/apiRelationsCli.ts`（eval 用。公開データに出ない）と `s2Relations.ts` の `PairSignals` の組み立ては変えていない。差分に workflow・`CLAUDE.md`・`data/config/lineage-audit-fixtures-v1.json` は無い。
 
+### R2-83（#721・PR #737）v2 Focus View で基礎文献由来の extends を控えめに表示する（表示のみ・web）
+
+R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献リスト由来の `extends` を『基礎文献として引用（手法の発展かは未確認）』と別表示する」規則を、v2 Focus View にも広げたもの（#716 の残り）。R2-81 の時点では v2 Focus View は「ヘッジ不要と判断した面」に挙げていた（`lineage-pilot-index-v1.json` が 0 件で表示対象なし。公開時に再検討）。実装は PR #737（ブランチ `feat/721-v2-foundational-cite`。8 ファイル、すべて `apps/web`）。この節は PR #737 の本文からの記録で、関係の判定・公開基準を変える提案ではない。
+
+- **何を変えたか（PR #737 本文の「変更内容」の転記）**:
+  1. v2 Focus View（ClaimList・GraphView）で、手法が `foundational_allowlist` の extends かつ人手検証でない（`trust_tier` が verified でない）claim を #716 と同じく「基礎文献として引用（手法の発展かは未確認）」、短い破線、細く薄い線で表示し、根拠文を参考文献リスト表現に置き換える
+  2. 人手検証済み（verified）は従来どおり。関係ラベル・decision・`trust_tier`・公開基準の判定は無変更（表示のみ）
+  3. how-it-works に 1 文追加
+  4. v1 の規則は `lib/lineage/foundational.ts` を再利用（`lib/lineage/v2/foundational.ts` が薄い橋渡し）。surface contract を更新
+  5. 主経路の重み 2.5 は v2 に主経路が無いため対象外
+- **差分（8 ファイル。`apps/web` のみ）**: `app/how-it-works/page.tsx`、`components/lineage/focus/ClaimList.tsx`・`GraphView.tsx`・`InspectorDialog.tsx`・`focus.module.css`、新規 `lib/lineage/v2/foundational.ts`、新規 `test/lineage/focus/foundational-v2.test.tsx`、`test/lineage/foundational-surface-contract.test.ts`（更新）
+- **確認（PR #737 本文の転記）**: 新規 `test/lineage/focus/foundational-v2.test.tsx`（実装前は module 不在で RED → GREEN）。biome error 0、web tsc エラー 0、`test/lineage` と how-it-works の vitest 31 files / 414 tests 全通過。`data/published` の差分 0
+- **マージ**: 2026-12-15 21:15 JST（`2026-12-15T12:15:59Z`）、merge `2c994591`
+- **CHANGELOG**: #737 の項目は無い（PR #737 は CHANGELOG を変えていない。#721 の言及も無い）。ここに記録する
+- **残り・留意点**: (1) R2-81 で導入した v1 の契約テスト `test/lineage/foundational-surface-contract.test.ts`（relation を読む全ファイルを種別つきで列挙し、未分類の新ファイルを fail にする）を、v2 用に更新した（PR #737 の差分は +4 / −2）。(2) v2 Focus View の表示対象は `data/published/lineage-pilot-index-v1.json` が 0 件（2026-12-21 に確認）で、公開時に再検討することは R2-81 の記述どおり
+
+### R2-84（#533・PR #738）S2 展開キャッシュに有効期限 30 日を付ける
+
+#533 の指摘（取得キャッシュ `s2expand_*` / `s2seedrefs_*` に有効期限がなく、新しい引用元論文を拾いにくい）を直した。実装は PR #738（ブランチ `fix/533-s2-cache-ttl`。4 ファイル）。CHANGELOG に `### Fixed — S2 展開キャッシュに有効期限 30 日（#533）` がある。この節は PR #738 の本文と CHANGELOG からの記録で、関係の判定・公開基準を変える提案ではない。
+
+- **何を変えたか（PR #738 本文・CHANGELOG の転記）**:
+  1. `s2expand_*` / `s2seedrefs_*` / `s2descsearch_*` に `saved_at`（epoch ms）を付け、30 日超は取り直す（`S2Expansion.readFresh`）。版 `s2-expansion-cache-v1` は不変。`saved_at` は S2 展開の書き手だけが付けるので、他のキャッシュのバイトは変わらない
+  2. `saved_at` 無しの既存分は、読んだ時刻を書き戻して再利用（全消しを避ける。そこから 30 日）。全消しにすると全テーマが同時に冷えて S2 の 429 で不完全になる回を作るため。方針は #533 のコメントに記載
+  3. 取り直しが失敗しても古い分は上書きしない。`expansion sources:` の行に `expired=` `legacy reused=` を追加
+  4. 公開基準・関係判定・`data/` は変更なし
+- **差分（4 ファイル）**: `apps/pipeline/src/lineage/theme/s2Expansion.ts`・`versionedCache.ts`、`apps/pipeline/test/lineage/theme/s2Expansion.test.ts`、`CHANGELOG.md`
+- **確認（PR #738 本文の転記）**: RED → GREEN: `S2Expansion cache TTL (#533)` 6 件（旧実装で 6 件失敗、実装後 27/27）。既存 assert の変更なし。biome error 0、`pnpm -r typecheck` 0、`test/lineage test/workflows test/system` 192 ファイル 2657 件通過。`git diff origin/develop -- data` は空
+- **マージ**: 2026-12-15 23:29 JST（`2026-12-15T14:29:34Z`）、merge `c11332c5`
+- **CHANGELOG**: `### Fixed — S2 展開キャッシュに有効期限 30 日（#533）` にある（上記 1〜4 と同じ内容）
+- **R2-82（#778・#807・#810）との関係**: 別の変更。R2-82 は S2 の `intents` の並びの固定、こちらはキャッシュの鮮度（有効期限）。キャッシュの鍵と版は変えていない
+- **残り・留意点**: PR #738 の本文と CHANGELOG に残作業の記述は無い
+
 ### R2-6 の続き（#711）作り直しの再試行を Worker の cron から起動する
 
 - **問題**: `regen-retry.yml` は GitHub の `schedule:`（`17 9 * * *`）で動いていたが、GitHub 側の慢性的な遅れで開始が 6〜17 時間ずれ（12/10 の枠は +17.35 時間、run 48699637229）、12/2 の枠は実行されなかった。
