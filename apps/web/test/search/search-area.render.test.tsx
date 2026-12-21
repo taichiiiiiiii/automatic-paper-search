@@ -12,14 +12,15 @@
  * writing this file to confirm the test goes red without the guard it
  * is meant to pin -- not just green with it.
  *
- * NOTE for local runs: jsdom@30 (-> undici@8.11.2) needs Node >= 22.19
- * (`engines.node` in undici's own package.json); it hard-crashes at
- * import time on this repo's Node 20 baseline with "webidl.util.
- * markAsUncloneable is not a function" before any test executes.
- * `.github/workflows/ts-ci.yml` runs Node 22, so CI is unaffected; to
- * run this file locally on a Node-20 machine, point `node` at an
- * already-installed Node >= 22 (e.g.
- * `PATH="/opt/homebrew/Cellar/node@22/<version>/bin:$PATH"`) --
+ * NOTE for local runs: jsdom@30.1.2 (-> undici@8.x) declares
+ * `node: ^22.22.2 || ^24.15.0 || >=26.0.0` (`engines.node` in its own
+ * package.json); it hard-crashes at import time on this repo's Node 20
+ * baseline with "webidl.util.markAsUncloneable is not a function" before
+ * any test executes. `.github/workflows/tests.yml` runs Node 24 through
+ * the shared `.github/actions/setup-pnpm` action (#812), so CI is
+ * unaffected; to run this file locally on a Node-20 machine, point `node`
+ * at an already-installed Node 22 (22.22.2 or later), 24 (24.15.0 or later)
+ * or 26 (e.g. `PATH="/opt/homebrew/Cellar/node@22/<version>/bin:$PATH"`) --
  * do not add a polyfill or new dependency for this.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";

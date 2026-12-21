@@ -27,17 +27,37 @@ describe("composite action", () => {
     expect(existsSync(compositeActionPath())).toBe(true);
   });
 
-  it("is a composite action using Node 22 setup-node, corepack enable, then a frozen-lockfile install", () => {
+  it("is a composite action using Node 24 setup-node, corepack enable, then a frozen-lockfile install", () => {
     const action = readCompositeAction();
     expect(action.runs.using).toBe("composite");
     const steps: Array<Record<string, unknown>> = action.runs.steps;
-    const usesNodeSetup = steps.some(
-      (s) => typeof s.uses === "string" && s.uses.startsWith("actions/setup-node@"),
-    );
-    expect(usesNodeSetup).toBe(true);
+    // #812: both setup-node calls (the plain one and the pnpm-cache one) pin
+    // the Node major CI runs. Pinned by value, not just by presence: the
+    // version lives in this one shared action, so a drift here silently moves
+    // every workflow that uses it (tests, e2e, lighthouse, pages-release).
+    // Compared as the exact quoted string: an unquoted `24.0` would parse as
+    // the number 24 (not equal to "24") and resolve to a 24.0.x below the
+    // jsdom engines floor.
+    const nodeVersions = steps
+      .filter((s) => typeof s.uses === "string" && s.uses.startsWith("actions/setup-node@"))
+      .map((s) => (s.with as Record<string, unknown> | undefined)?.["node-version"]);
+    expect(nodeVersions).toEqual(["24", "24"]);
     const runSteps = steps.filter((s): s is { run: string } => typeof s.run === "string");
     expect(runSteps.some((s) => s.run.includes("corepack enable"))).toBe(true);
     expect(runSteps.some((s) => s.run.includes("pnpm install --frozen-lockfile"))).toBe(true);
+  });
+});
+
+describe("stage0-s2-probe.yml (calls setup-node directly, not the shared action)", () => {
+  it("pins the same Node major as the shared action (24)", () => {
+    const doc = readWorkflow("stage0-s2-probe.yml");
+    const nodeVersions = jobsOf(doc)
+      .flatMap(
+        ([, job]) => (Array.isArray(job?.steps) ? job.steps : []) as Array<Record<string, unknown>>,
+      )
+      .filter((s) => typeof s.uses === "string" && s.uses.startsWith("actions/setup-node@"))
+      .map((s) => (s.with as Record<string, unknown> | undefined)?.["node-version"]);
+    expect(nodeVersions).toEqual(["24"]);
   });
 });
 
