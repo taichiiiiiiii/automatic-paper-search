@@ -6,8 +6,9 @@
  * keyless $0.10/day (1,000 credits, shared by every GitHub Actions run
  * on the same egress IPs), $1/day with a free key. A search costs 10
  * credits, a list/filter page 1 credit, a single-entity lookup 0. The
- * budget resets at 00:00 UTC, so a "daily budget" 429 never recovers by
- * waiting; the `mailto` polite pool is gone.
+ * budget refills at the account's own fixed time of day (per network
+ * without a key; not midnight UTC since 2026-12-16); the gate never waits
+ * a "daily budget" 429 out inside a run; the `mailto` polite pool is gone.
  *
  * {@link OpenAlexGate.wrap} wraps a `FetchLike` so that every request to
  * `api.openalex.org` (and nothing else):
@@ -108,7 +109,7 @@ export interface OpenAlexBudgetSnapshot {
   creditsUsed: number | null;
   /** `X-RateLimit-Credits-Required` (sent with a refusal). */
   creditsRequired: number | null;
-  /** `X-RateLimit-Reset` (seconds to 00:00 UTC). */
+  /** `X-RateLimit-Reset` (seconds until the daily budget refills). */
   resetSeconds: number | null;
 }
 
@@ -254,7 +255,7 @@ export class OpenAlexGate {
     this.reason = reason;
     this.logger.warn(
       next === "open"
-        ? `openalex budget: ${reason}; no more OpenAlex list/search calls this run (Semantic Scholar fallbacks take over; budget resets 00:00 UTC)`
+        ? `openalex budget: ${reason}; no more OpenAlex list/search calls this run (Semantic Scholar fallbacks take over; budget refills at the account's (or, without a key, the network's) fixed time of day)`
         : `openalex budget: ${reason}; no more OpenAlex searches this run (Semantic Scholar search fallback takes over)`,
     );
   }
