@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Neural Radiance Fields",
   "slug": "neural-radiance-fields",
-  "generated_at": "2026-12-14T13:10:01Z",
+  "generated_at": "2026-12-21T00:31:30Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-31",
-    "to": "2026-12-14",
+    "from": "2026-11-07",
+    "to": "2026-12-21",
     "days": 45
   },
   "lineage_generated_at": "2026-11-29T11:28:05.479000Z",
@@ -21,17 +21,17 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 1092
+    "pool_size": 1129
   },
   "stats": {
-    "fetched": 1025,
+    "fetched": 1062,
     "in_lineage": 0,
-    "excluded_type": 0,
-    "below_min_cites": 570,
+    "excluded_type": 2,
+    "below_min_cites": 598,
     "pages": 6,
     "truncated": false,
-    "off_topic": 431,
-    "kept": 24,
+    "off_topic": 436,
+    "kept": 26,
     "capped": 0
   },
   "items": [
@@ -70,146 +70,40 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.434
+        "z": 2.469
       }
     },
     {
-      "id": "openalex:W4389364538",
-      "title": "Mesh-guided neural implicit field editing",
-      "publication_date": "2026-11-01",
-      "year": 2023,
-      "authors": [
-        "Can Wang",
-        "Mingming He",
-        "Menglei Chai",
-        "Dongdong Chen",
-        "Jing Liao"
-      ],
-      "authors_truncated": false,
-      "venue": "Visual Informatics",
-      "type": "article",
-      "doi": "10.1016/j.visinf.2026.100374",
-      "arxiv_id": "2312.02157",
-      "url": "https://doi.org/10.1016/j.visinf.2026.100374",
-      "cites_lineage": [
-        "openalex:W3044538714",
-        "openalex:W3101267796",
-        "openalex:W3139743318",
-        "openalex:W3156022514",
-        "openalex:W3163847416",
-        "openalex:W3173522942",
-        "openalex:W3176368002",
-        "openalex:W4200382072",
-        "openalex:W4298187450",
-        "openalex:W4312234520",
-        "openalex:W4312708649",
-        "openalex:W4312971576"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.944
-      }
-    },
-    {
-      "id": "openalex:W7225253974",
-      "title": "Bio-Inspired Neural Radiance Fields for Enhanced Novel-View Synthesis in Complex UAV Scenes",
-      "publication_date": "2026-11-01",
+      "id": "openalex:W7252834201",
+      "title": "A neural radiance field-based method for geometry-consistent 3D reconstruction of cultural heritage objects",
+      "publication_date": "2026-12-18",
       "year": 2026,
       "authors": [
-        "Yafeng Zhao",
-        "Shuaipeng Hao",
-        "Xiang Li",
-        "Min Yu",
-        "Shiwei Fan"
+        "Xinyu Zhou",
+        "Fei Yan",
+        "Yunqing Liu",
+        "Qi Li",
+        "Quanyang Liu"
       ],
       "authors_truncated": false,
-      "venue": "Biomimetics",
+      "venue": "npj Heritage Science",
       "type": "article",
-      "doi": "10.3390/biomimetics11110789",
+      "doi": "10.1038/s40494-026-03295-9",
       "arxiv_id": null,
-      "url": "https://doi.org/10.3390/biomimetics11110789",
+      "url": "https://doi.org/10.1038/s40494-026-03295-9",
       "cites_lineage": [
-        "openalex:W3044538714",
-        "openalex:W3047146825",
-        "openalex:W3092948912",
-        "openalex:W3136327392",
-        "openalex:W3136656704",
+        "openalex:W3173522942",
+        "openalex:W3204752575",
         "openalex:W3215769467",
-        "openalex:W4312280420",
-        "openalex:W4312325284",
+        "openalex:W3216476011",
+        "openalex:W4312969460",
         "openalex:W4386065515",
+        "openalex:W4390872170",
         "openalex:W4390872696"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.848
-      }
-    },
-    {
-      "id": "openalex:W7225301352",
-      "title": "TI-NeRF: Temporal illumination-embedded neural radiance field for autonomous structural appearance reconstruction and surface damage rendering",
-      "publication_date": "2026-11-05",
-      "year": 2026,
-      "authors": [
-        "Yunlei Fan",
-        "Zhenliang Yang",
-        "Jinlong Xu",
-        "Yang Xu"
-      ],
-      "authors_truncated": false,
-      "venue": "Engineering Structures",
-      "type": "article",
-      "doi": "10.1016/j.engstruct.2026.124096",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.engstruct.2026.124096",
-      "cites_lineage": [
-        "openalex:W3047146825",
-        "openalex:W3114462840",
-        "openalex:W3136327392",
-        "openalex:W3137071915",
-        "openalex:W3176368002",
-        "openalex:W3204859697",
-        "openalex:W4312280420",
-        "openalex:W4313031684",
-        "openalex:W4390871896"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.216
-      }
-    },
-    {
-      "id": "openalex:W7225905219",
-      "title": "ConRF: sparse-view neural radiance fields with image-conditioned priors and trajectory consistency",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Dong Chen",
-        "Xiaofu Liang",
-        "Kaichen She",
-        "Ruidong Huang",
-        "Liping Su"
-      ],
-      "authors_truncated": false,
-      "venue": "The Visual Computer",
-      "type": "article",
-      "doi": "10.1007/s00371-026-04814-2",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/s00371-026-04814-2",
-      "cites_lineage": [
-        "openalex:W3136327392",
-        "openalex:W3139743318",
-        "openalex:W3176368002",
-        "openalex:W3216476011",
-        "openalex:W4312234520",
-        "openalex:W4312969460",
-        "openalex:W4313154783",
-        "openalex:W4386065515",
-        "openalex:W4390872170"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 3.279
+        "z": 2.263
       }
     },
     {
@@ -242,7 +136,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.895
+        "z": 1.924
       }
     },
     {
@@ -275,7 +169,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.048
+        "z": 2.079
       }
     },
     {
@@ -306,7 +200,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.045
+        "z": 2.076
       }
     },
     {
@@ -336,7 +230,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.43
+        "z": 2.466
       }
     },
     {
@@ -364,7 +258,63 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.815
+        "z": 2.855
+      }
+    },
+    {
+      "id": "openalex:W7252481743",
+      "title": "ShinySDF: Neural Surface Rendering for Anisotropic Reflectance",
+      "publication_date": "2026-12-14",
+      "year": 2026,
+      "authors": [
+        "Albert Barreiro",
+        "Roger Marí",
+        "Rafael Redondo",
+        "Gloria Haro",
+        "Carles Bosch"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.22592",
+      "arxiv_id": "2612.22592",
+      "url": "https://doi.org/10.48550/arxiv.2612.22592",
+      "cites_lineage": [
+        "openalex:W3136327392",
+        "openalex:W3173522942",
+        "openalex:W3215769467",
+        "openalex:W4312679369",
+        "openalex:W4390872696"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.743
+      }
+    },
+    {
+      "id": "openalex:W7242032180",
+      "title": "Radiance fields in support of photogrammetry for cultural heritage documentation",
+      "publication_date": "2026-11-23",
+      "year": 2026,
+      "authors": [
+        "Dario Billi"
+      ],
+      "authors_truncated": false,
+      "venue": "theses.fr (ABES)",
+      "type": "dissertation",
+      "doi": "10.70675/35c9e598z9f20z4584z8d67za467cd1601fb",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.70675/35c9e598z9f20z4584z8d67za467cd1601fb",
+      "cites_lineage": [
+        "openalex:W3136327392",
+        "openalex:W3173522942",
+        "openalex:W4312280420",
+        "openalex:W4313031684",
+        "openalex:W4378450585"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.682
       }
     },
     {
@@ -392,7 +342,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.15
+        "z": 2.183
       }
     },
     {
@@ -421,7 +371,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.105
+        "z": 2.137
       }
     },
     {
@@ -449,34 +399,61 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.317
+        "z": 1.34
       }
     },
     {
-      "id": "openalex:W7225181796",
-      "title": "3D Gaussian Splatting within Self-Learned Neural View-Dependent Color Fields",
-      "publication_date": "2026-11-02",
+      "id": "openalex:W7252902893",
+      "title": "Evaluation protocol shapes the comparison of radiance field reconstructions of built heritage",
+      "publication_date": "2026-12-18",
       "year": 2026,
       "authors": [
-        "Yixiao Yang",
-        "Yu-Shen Liu",
-        "Zhizhong Han"
+        "Francesco Colace",
+        "Giovanni De Benedictis",
+        "Angelo Lorusso",
+        "Mauro Menichetti",
+        "Marco Napoli"
       ],
-      "authors_truncated": false,
-      "venue": "arXiv",
+      "authors_truncated": true,
+      "venue": "Research Square",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.03114",
-      "arxiv_id": "2611.03114",
-      "url": "https://doi.org/10.48550/arxiv.2611.03114",
+      "doi": "10.21203/rs.3.rs-11976838/v1",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.21203/rs.3.rs-11976838/v1",
       "cites_lineage": [
+        "openalex:W3047146825",
         "openalex:W3215769467",
-        "openalex:W4312325284",
-        "openalex:W4312706422",
-        "openalex:W4402716032"
+        "openalex:W4378450585"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.228
+        "z": 2.592
+      }
+    },
+    {
+      "id": "openalex:W7252146600",
+      "title": "Optimal extraction view count for high-accuracy 3D point cloud reconstruction from neural radiance fields: a statistical filtering and multi-view fusion approach",
+      "publication_date": "2026-12-14",
+      "year": 2026,
+      "authors": [
+        "Seyed Ashkan Razaghmanesh",
+        "M. Saadatseresht",
+        "Mohammad Omidalizarandi"
+      ],
+      "authors_truncated": false,
+      "venue": "The international archives of the photogrammetry, remote sensing and spatial information sciences/International archives of the photogrammetry, remote sensing and spatial information sciences",
+      "type": "article",
+      "doi": "10.5194/isprs-archives-l-2-w2-2026-295-2026",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5194/isprs-archives-l-2-w2-2026-295-2026",
+      "cites_lineage": [
+        "openalex:W3136327392",
+        "openalex:W3156022514",
+        "openalex:W3173522942"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.02
       }
     },
     {
@@ -501,7 +478,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.352
+        "z": 1.375
+      }
+    },
+    {
+      "id": "openalex:W4407186280",
+      "title": "Geometric Neural Process Fields",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Wenzhe Yin",
+        "Zehao Xiao",
+        "Jiayi Shen",
+        "Yunlu Chen",
+        "Cees G. M. Snoek"
+      ],
+      "authors_truncated": true,
+      "venue": "Transactions on machine learning research",
+      "type": "article",
+      "doi": "10.48550/arxiv.2502.02338",
+      "arxiv_id": "2502.02338",
+      "url": "https://doi.org/10.48550/arxiv.2502.02338",
+      "cites_lineage": [
+        "openalex:W3136327392",
+        "openalex:W4312234520",
+        "openalex:W4312706422"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.485
       }
     },
     {
@@ -529,7 +534,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.292
+        "z": 1.314
       }
     },
     {
@@ -557,7 +562,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.456
+        "z": 1.481
       }
     },
     {
@@ -585,7 +590,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.552
+        "z": 2.59
       }
     },
     {
@@ -612,7 +617,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.699
+        "z": 2.738
       }
     },
     {
@@ -637,7 +642,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.457
+        "z": 1.481
       }
     },
     {
@@ -662,7 +667,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.46
+        "z": 1.484
       }
     },
     {
@@ -689,7 +694,34 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.339
+        "z": 1.362
+      }
+    },
+    {
+      "id": "openalex:W7240030028",
+      "title": "ProPolar: Progressive Polar Decomposition for Implicit Neural Representations",
+      "publication_date": "2026-11-25",
+      "year": 2026,
+      "authors": [
+        "Pureum Kim",
+        "Younggeon Ryu",
+        "Dongyoon Lee",
+        "Hae Beom Lee",
+        "Kyong Hwan Jin"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.33567",
+      "arxiv_id": "2611.33567",
+      "url": "https://doi.org/10.48550/arxiv.2611.33567",
+      "cites_lineage": [
+        "openalex:W3136327392",
+        "openalex:W3204752575"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.368
       }
     },
     {
@@ -702,7 +734,7 @@
         "Joo Chan Lee",
         "Chanung Park",
         "Jun Young Jeong",
-        "M. Lee"
+        "Minseo Lee"
       ],
       "authors_truncated": true,
       "venue": "ACM International Conference on Multimedia (ACM MM)",
@@ -716,7 +748,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.527
+        "z": 1.552
       }
     },
     {
@@ -742,7 +774,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.648
+        "z": 1.674
       }
     }
   ]

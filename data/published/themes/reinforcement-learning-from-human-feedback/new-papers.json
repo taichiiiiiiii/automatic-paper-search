@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Reinforcement Learning from Human Feedback",
   "slug": "reinforcement-learning-from-human-feedback",
-  "generated_at": "2026-12-14T13:10:01Z",
+  "generated_at": "2026-12-21T00:31:30Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-31",
-    "to": "2026-12-14",
+    "from": "2026-11-07",
+    "to": "2026-12-21",
     "days": 45
   },
   "lineage_generated_at": "2026-10-26T16:14:07.198000Z",
@@ -21,104 +21,46 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 2242
+    "pool_size": 2550
   },
   "stats": {
-    "fetched": 2178,
+    "fetched": 2485,
     "in_lineage": 0,
-    "excluded_type": 13,
-    "below_min_cites": 1585,
-    "pages": 11,
+    "excluded_type": 34,
+    "below_min_cites": 1768,
+    "pages": 13,
     "truncated": false,
-    "off_topic": 497,
-    "kept": 83,
-    "capped": 33
+    "off_topic": 590,
+    "kept": 93,
+    "capped": 43
   },
   "items": [
     {
-      "id": "openalex:W7150914366",
-      "title": "Reinforcement Learning from Human Feedback: A Statistical Perspective",
-      "publication_date": "2026-11-03",
+      "id": "openalex:W7252852673",
+      "title": "Decision-Process Cards: Rethinking How RL Claims Are Reported",
+      "publication_date": "2026-12-17",
       "year": 2026,
       "authors": [
-        "Pangpang Liu",
-        "Chengchun Shi",
-        "Will Wei Sun"
+        "Anvi Kohli",
+        "Vedant Khandelwal",
+        "Rishit Agrawal",
+        "Rahul Maity",
+        "Amit Sheth"
       ],
       "authors_truncated": false,
-      "venue": "Annual Review of Statistics and Its Application",
-      "type": "article",
-      "doi": "10.1146/annurev-statistics-042925-123430",
-      "arxiv_id": "2604.02507",
-      "url": "https://doi.org/10.1146/annurev-statistics-042925-123430",
-      "cites_lineage": [
-        "openalex:W3167658443",
-        "openalex:W4223908421",
-        "openalex:W4307001524",
-        "openalex:W4318350868",
-        "openalex:W4387322976",
-        "openalex:W4387801352",
-        "openalex:W7133208539",
-        "openalex:W7133211372"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 3.893
-      }
-    },
-    {
-      "id": "openalex:W4415274428",
-      "title": "Repairing Reward Functions with Feedback to Mitigate Reward Hacking",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Stephane Hatgis-Kessell",
-        "Logan Mondal Bhamidipaty",
-        "Emma Brunskill"
-      ],
-      "authors_truncated": false,
-      "venue": "Transactions on machine learning research",
-      "type": "article",
-      "doi": "10.48550/arxiv.2510.13036",
-      "arxiv_id": "2510.13036",
-      "url": "https://doi.org/10.48550/arxiv.2510.13036",
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.27947",
+      "arxiv_id": "2612.27947",
+      "url": "https://doi.org/10.48550/arxiv.2612.27947",
       "cites_lineage": [
         "openalex:W2626804490",
-        "openalex:W3167658443",
-        "openalex:W3189373776",
         "openalex:W4223908421",
-        "openalex:W4281963856",
         "openalex:W4298181573",
-        "openalex:W4385436553",
-        "openalex:W7133211372"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.614
-      }
-    },
-    {
-      "id": "openalex:W4415331455",
-      "title": "Adaptive Margin RLHF via Preference over Preferences",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Yaswanth Chittepu",
-        "Prasann Singhal",
-        "Greg Durrett",
-        "Scott Niekum"
-      ],
-      "authors_truncated": false,
-      "venue": "Transactions on machine learning research",
-      "type": "article",
-      "doi": "10.48550/arxiv.2509.22851",
-      "arxiv_id": "2509.22851",
-      "url": "https://doi.org/10.48550/arxiv.2509.22851",
-      "cites_lineage": [
         "openalex:W4307001524",
-        "openalex:W4318350868",
         "openalex:W4377121527",
-        "openalex:W4387322976",
+        "openalex:W4385436553",
+        "openalex:W4386437475",
         "openalex:W4387801352",
         "openalex:W4387838992",
         "openalex:W7133208539",
@@ -126,7 +68,36 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.299
+        "z": 2.148
+      }
+    },
+    {
+      "id": "openalex:W7238543409",
+      "title": "A Composed Policy Is Not a Predicted Run: What Combining Policies Trained on Other Rewards Can Tell About Reinforcement Learning on a New One, Why the Closed Form Covers an Objective Common Recipes Do Not Optimise, and the Null Basis That Would Separate Reward-Specific Prediction From Shared Drift",
+      "publication_date": "2026-11-23",
+      "year": 2026,
+      "authors": [
+        "Pranay M. Mahendrakar"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24450651",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24450651",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W4307001524",
+        "openalex:W4385573519",
+        "openalex:W4387561082",
+        "openalex:W4387801352",
+        "openalex:W4387838992",
+        "openalex:W7133208539",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.251
       }
     },
     {
@@ -156,7 +127,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.052
+        "z": 2.121
       }
     },
     {
@@ -188,7 +159,38 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.067
+        "z": 2.137
+      }
+    },
+    {
+      "id": "openalex:W7239377709",
+      "title": "Sparse Hodge Preference Optimization: Fine-Tuning Language Models toward Alignment beyond Transitive Preferences",
+      "publication_date": "2026-11-23",
+      "year": 2026,
+      "authors": [
+        "Yiming Liu",
+        "Jianwei Ma",
+        "Zhongwei Xing",
+        "Tonghui Yu"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.30135",
+      "arxiv_id": "2611.30135",
+      "url": "https://doi.org/10.48550/arxiv.2611.30135",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W4223908421",
+        "openalex:W4387322976",
+        "openalex:W4387801352",
+        "openalex:W4388739079",
+        "openalex:W7133208539",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.476
       }
     },
     {
@@ -219,70 +221,34 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.561
+        "z": 2.631
       }
     },
     {
-      "id": "openalex:W7225323606",
-      "title": "GIST: Gibbs-Targeted Hierarchical Data Selection for Offline RLVR",
-      "publication_date": "2026-11-04",
+      "id": "openalex:W7247744745",
+      "title": "DPO versus RLHF: where does the mathematical equivalence break?",
+      "publication_date": "2026-12-07",
       "year": 2026,
       "authors": [
-        "Xuliang Huang",
-        "Tianxiang Zhao",
-        "Chengwei Qin",
-        "Yao Shu"
+        "Mehmet Emin YAYLA"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.06395",
-      "arxiv_id": "2611.06395",
-      "url": "https://doi.org/10.48550/arxiv.2611.06395",
-      "cites_lineage": [
-        "openalex:W4321348716",
-        "openalex:W4366196653",
-        "openalex:W4385573519",
-        "openalex:W4387215929",
-        "openalex:W7133189643",
-        "openalex:W7133208539",
-        "openalex:W7133211372"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.767
-      }
-    },
-    {
-      "id": "openalex:W7225187040",
-      "title": "Forecasting How RLHF Responds to Reward-Model Edits Before Training",
-      "publication_date": "2026-11-02",
-      "year": 2026,
-      "authors": [
-        "Zixiao Wang",
-        "Duzhen Zhang",
-        "Xingbo Du",
-        "Dongxia Wu",
-        "Le Song"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.03244",
-      "arxiv_id": "2611.03244",
-      "url": "https://doi.org/10.48550/arxiv.2611.03244",
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "article",
+      "doi": "10.5281/zenodo.24915796",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24915796",
       "cites_lineage": [
         "openalex:W2626804490",
+        "openalex:W4223908421",
         "openalex:W4307001524",
-        "openalex:W4385436553",
-        "openalex:W4385573519",
-        "openalex:W4387322976",
+        "openalex:W4387801352",
         "openalex:W7133208539",
         "openalex:W7133211372"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.432
+        "z": 1.282
       }
     },
     {
@@ -310,7 +276,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.607
+        "z": 1.676
       }
     },
     {
@@ -339,7 +305,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.768
+        "z": 1.837
       }
     },
     {
@@ -368,7 +334,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.279
+        "z": 3.351
       }
     },
     {
@@ -399,7 +365,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.514
+        "z": 1.582
       }
     },
     {
@@ -429,7 +395,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.929
+        "z": 3.001
       }
     },
     {
@@ -459,7 +425,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.567
+        "z": 1.636
       }
     },
     {
@@ -488,64 +454,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.263
-      }
-    },
-    {
-      "id": "openalex:W7225386968",
-      "title": "Provable Zeroth-Order Safe Exploration for Reinforcement Learning from Human Feedback",
-      "publication_date": "2026-11-05",
-      "year": 2026,
-      "authors": [
-        "Weiqin Chen",
-        "Xinmeng Huang",
-        "Dongsheng Ding",
-        "Santiago Paternain"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.07561",
-      "arxiv_id": "2611.07561",
-      "url": "https://doi.org/10.48550/arxiv.2611.07561",
-      "cites_lineage": [
-        "openalex:W2626804490",
-        "openalex:W4223908421",
-        "openalex:W4318350868",
-        "openalex:W4385436553",
-        "openalex:W4387838992",
-        "openalex:W7133211372"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.68
-      }
-    },
-    {
-      "id": "openalex:W7225034394",
-      "title": "A Tutorial on Reinforcement Learning for LLMs: RLHF and Beyond",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Daniel R. Jiang"
-      ],
-      "authors_truncated": false,
-      "venue": "",
-      "type": "book-chapter",
-      "doi": "10.1287/educ.2026.0311",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1287/educ.2026.0311",
-      "cites_lineage": [
-        "openalex:W4384111857",
-        "openalex:W4385436553",
-        "openalex:W4387801352",
-        "openalex:W4417090724",
-        "openalex:W7133208539",
-        "openalex:W7133211372"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.825
+        "z": 2.333
       }
     },
     {
@@ -574,7 +483,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.74
+        "z": 1.809
       }
     },
     {
@@ -604,7 +513,33 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.258
+        "z": 1.327
+      }
+    },
+    {
+      "id": "openalex:W7236611796",
+      "title": "Beyond Fixed Reinforcement Pathways: An Adaptive Self–Human Reinforcement Framework for Large Language Models Through Dynamic Selection, Switching, Combination, and Reconfiguration",
+      "publication_date": "2026-11-19",
+      "year": 2026,
+      "authors": [
+        "Jincheng Zhang"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24359799",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24359799",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W4223908421",
+        "openalex:W4386437475",
+        "openalex:W7133208539",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.16
       }
     },
     {
@@ -634,33 +569,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.492
-      }
-    },
-    {
-      "id": "openalex:W7225410310",
-      "title": "Moral Foundations Reward Modeling for Pluriversal LLM Alignment",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Zhangfei Yang"
-      ],
-      "authors_truncated": false,
-      "venue": "Proceedings of the AAAI Symposium Series",
-      "type": "conference-paper",
-      "doi": "10.1609/aaaiss.v10i1.43390",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1609/aaaiss.v10i1.43390",
-      "cites_lineage": [
-        "openalex:W2626804490",
-        "openalex:W4223908421",
-        "openalex:W4385436553",
-        "openalex:W7133208539",
-        "openalex:W7133211372"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.586
+        "z": 1.56
       }
     },
     {
@@ -677,9 +586,9 @@
       "authors_truncated": false,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": null,
+      "doi": "10.48550/arxiv.2612.17720",
       "arxiv_id": "2612.17720",
-      "url": "https://arxiv.org/abs/2612.17720",
+      "url": "https://doi.org/10.48550/arxiv.2612.17720",
       "cites_lineage": [
         "openalex:W2626804490",
         "openalex:W4389761023",
@@ -688,7 +597,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.724
+        "z": 1.793
       }
     },
     {
@@ -716,7 +625,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.832
+        "z": 1.901
       }
     },
     {
@@ -745,7 +654,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.444
+        "z": 1.513
       }
     },
     {
@@ -774,7 +683,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.582
+        "z": 1.651
       }
     },
     {
@@ -803,7 +712,94 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.683
+        "z": 1.752
+      }
+    },
+    {
+      "id": "openalex:W7240023774",
+      "title": "Give the Evaluator a Body: Goal Construction and Inner Critics Beyond Objective-Closed Reinforcement Learning",
+      "publication_date": "2026-11-26",
+      "year": 2026,
+      "authors": [
+        "Haoman Chen",
+        "Qingzu He",
+        "Fanxuan Chen",
+        "Xinyu Chen",
+        "Yang Liu"
+      ],
+      "authors_truncated": true,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24565016",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24565016",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W4307001524",
+        "openalex:W7133208539",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.266
+      }
+    },
+    {
+      "id": "openalex:W7239743385",
+      "title": "Making Evaluation Explicit Is Not Enough: Supervising the Evaluation Process in Generative Reward Models",
+      "publication_date": "2026-11-24",
+      "year": 2026,
+      "authors": [
+        "Qiyuan Chen",
+        "Yuze Zhao",
+        "Jiahe Chen",
+        "Hongsen Huang",
+        "Hongxia Xu"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.32161",
+      "arxiv_id": "2611.32161",
+      "url": "https://doi.org/10.48550/arxiv.2611.32161",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W4387322976",
+        "openalex:W7133208539",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.299
+      }
+    },
+    {
+      "id": "openalex:W7239747200",
+      "title": "RightDiff: Learning Generative Reward Models to Judge by the Right Differences",
+      "publication_date": "2026-11-24",
+      "year": 2026,
+      "authors": [
+        "Qiyuan Chen",
+        "Hongsen Huang",
+        "Jiahe Chen",
+        "Renjie Hua",
+        "Hongxia Xu"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.32166",
+      "arxiv_id": "2611.32166",
+      "url": "https://doi.org/10.48550/arxiv.2611.32166",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W4387322976",
+        "openalex:W7133208539",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.273
       }
     },
     {
@@ -819,7 +815,7 @@
         "Xiaodong Han"
       ],
       "authors_truncated": true,
-      "venue": "Proceedings of the Institution of Mechanical Engineers Part G Journal of Aerospace Engineering",
+      "venue": "Proceedings of the Institution of Mechanical Engineers, Part G: Journal of Aerospace Engineering",
       "type": "article",
       "doi": "10.1177/09544100261509674",
       "arxiv_id": null,
@@ -832,7 +828,57 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.827
+        "z": 1.896
+      }
+    },
+    {
+      "id": "openalex:W7236703659",
+      "title": "Beyond Single-Source Rewarding: Adaptive Mutual-Human Rewarding Through Multi-Model Interaction and Human Participation",
+      "publication_date": "2026-11-19",
+      "year": 2026,
+      "authors": [
+        "Jincheng Zhang"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24362571",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24362571",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W4223908421",
+        "openalex:W7133208539",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.315
+      }
+    },
+    {
+      "id": "openalex:W7236738929",
+      "title": "Beyond Single-Source Rewarding: The Universal Self-Mutual-Human Adaptive Rewarding Framework for Large Language Models",
+      "publication_date": "2026-11-19",
+      "year": 2026,
+      "authors": [
+        "Jincheng Zhang"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24357610",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24357610",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W4223908421",
+        "openalex:W4386437475",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.903
       }
     },
     {
@@ -857,7 +903,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.267
+        "z": 1.336
       }
     },
     {
@@ -883,62 +929,88 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.501
+        "z": 1.57
       }
     },
     {
-      "id": "openalex:W7225613047",
-      "title": "Goodhart in the Planner: Sampling-Based Control Exploits Rewards Learned from Human Preferences",
-      "publication_date": "2026-11-06",
+      "id": "openalex:W7234186619",
+      "title": "The Limits of Behavioral Simulation With AI",
+      "publication_date": "2026-11-15",
       "year": 2026,
       "authors": [
-        "Soovadeep Bakshi",
-        "Apurba Bose"
+        "Thomas W. Graeber",
+        "Christopher Roth"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.09670",
-      "arxiv_id": "2611.09670",
-      "url": "https://doi.org/10.48550/arxiv.2611.09670",
+      "venue": "CESifo",
+      "type": "report",
+      "doi": "10.65864/upkfydxfud",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.65864/upkfydxfud",
       "cites_lineage": [
-        "openalex:W2626804490",
-        "openalex:W3167658443",
-        "openalex:W4307001524",
-        "openalex:W4318350868"
+        "openalex:W4223908421",
+        "openalex:W4385436553",
+        "openalex:W7133208539",
+        "openalex:W7133211372"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.441
+        "z": 1.266
       }
     },
     {
-      "id": "openalex:W7225011522",
-      "title": "VHA-RLHF: variable-horizon alignment for reinforcement learning from human feedback in highly dynamic unmanned interceptor aircraft control",
-      "publication_date": "2026-10-31",
+      "id": "openalex:W7252945051",
+      "title": "Inference Scaling",
+      "publication_date": "2026-12-17",
       "year": 2026,
       "authors": [
-        "Fuwei Tan",
-        "Rui Yang",
-        "Zhen Zhu",
-        "Qing-Hao Zhang",
-        "Xiaodong Han"
+        "Xiangyu Chang",
+        "Min Zhao",
+        "Zichun Ye",
+        "Zili Wang",
+        "Jianhai Luan"
       ],
       "authors_truncated": true,
-      "venue": "Pattern Analysis and Applications",
-      "type": "article",
-      "doi": "10.1007/s10044-026-01800-1",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/s10044-026-01800-1",
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.27736",
+      "arxiv_id": "2612.27736",
+      "url": "https://doi.org/10.48550/arxiv.2612.27736",
       "cites_lineage": [
-        "openalex:W2626804490",
-        "openalex:W3037533353",
-        "openalex:W3167658443",
+        "openalex:W4307001524",
+        "openalex:W4385573519",
         "openalex:W7133208539"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.358
+        "z": 1.642
+      }
+    },
+    {
+      "id": "openalex:W7252632319",
+      "title": "Closing the Loop: Training-Aware Active Preference Querying for Offline Preference-Based RL",
+      "publication_date": "2026-12-16",
+      "year": 2026,
+      "authors": [
+        "Lirong Zhou",
+        "Qin-Wen Luo",
+        "Yi-Chen Chen",
+        "Sheng-Jun Huang"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.26113",
+      "arxiv_id": "2612.26113",
+      "url": "https://doi.org/10.48550/arxiv.2612.26113",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W3167658443",
+        "openalex:W3189373776"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.87
       }
     },
     {
@@ -966,7 +1038,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.559
+        "z": 1.628
       }
     },
     {
@@ -990,7 +1062,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.846
+        "z": 1.915
       }
     },
     {
@@ -1018,7 +1090,59 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.333
+        "z": 1.401
+      }
+    },
+    {
+      "id": "openalex:W7240536034",
+      "title": "Explicit Value Learning for Aligned Artificial Agents: The Value-Infused Transformer Framework",
+      "publication_date": "2026-11-28",
+      "year": 2026,
+      "authors": [
+        "Sébastien VIOU"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24636409",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24636409",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W7133208539",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.542
+      }
+    },
+    {
+      "id": "openalex:W7241654605",
+      "title": "Explanation-Guided Distillation for Human-Aligned LLM-Judges",
+      "publication_date": "2026-11-27",
+      "year": 2026,
+      "authors": [
+        "Pouya M. Ghari",
+        "Heinrich Peters",
+        "Jialu Wang",
+        "Navid Hashemi",
+        "Alireza Hashemi"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.37828",
+      "arxiv_id": "2611.37828",
+      "url": "https://doi.org/10.48550/arxiv.2611.37828",
+      "cites_lineage": [
+        "openalex:W4296413526",
+        "openalex:W7133211372",
+        "openalex:W7133220558"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.303
       }
     },
     {
@@ -1044,7 +1168,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.546
+        "z": 1.615
       }
     },
     {
@@ -1068,7 +1192,31 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.491
+        "z": 2.561
+      }
+    },
+    {
+      "id": "openalex:W7236588457",
+      "title": "Adaptive Mutual-Human Reinforcement for Multiple Large Language Models: A Unified Framework for Inter-Model Reinforcement, Human Reinforcement, and Dynamic Mechanism Switching",
+      "publication_date": "2026-11-19",
+      "year": 2026,
+      "authors": [
+        "Jincheng Zhang"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24361752",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24361752",
+      "cites_lineage": [
+        "openalex:W4223908421",
+        "openalex:W4386437475",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.199
       }
     },
     {
@@ -1096,7 +1244,34 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.674
+        "z": 1.743
+      }
+    },
+    {
+      "id": "openalex:W7236792620",
+      "title": "How Reward Gain Imbalance Shapes Ranking: Rethinking Rubric-Based Reward Aggregation",
+      "publication_date": "2026-11-18",
+      "year": 2026,
+      "authors": [
+        "Zhengyuan Fan",
+        "Zhonghua Wu",
+        "Cheng Tianyu",
+        "Qun Chen"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.24005",
+      "arxiv_id": "2611.24005",
+      "url": "https://doi.org/10.48550/arxiv.2611.24005",
+      "cites_lineage": [
+        "openalex:W2626804490",
+        "openalex:W4387838992",
+        "openalex:W7133211372"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.291
       }
     },
     {
@@ -1124,7 +1299,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.152
+        "z": 2.221
       }
     },
     {
@@ -1152,7 +1327,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.287
+        "z": 1.355
       }
     },
     {
@@ -1177,7 +1352,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.506
+        "z": 1.575
       }
     },
     {
@@ -1203,25 +1378,27 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.362
+        "z": 1.43
       }
     },
     {
-      "id": "openalex:W7225075264",
-      "title": "POLAR: Policy Optimization through Larger Reasoners",
-      "publication_date": "2026-11-06",
+      "id": "openalex:W4414449411",
+      "title": "Token Buncher: Shielding LLMs from Harmful Reinforcement Learning Fine-Tuning",
+      "publication_date": "2026-11-14",
       "year": 2026,
       "authors": [
-        "Ye Yuan",
-        "Zhiping Xiao",
-        "Ming Zhang"
+        "Weitao Feng",
+        "Lixu Wang",
+        "Peizhuo Lv",
+        "Tianyi Wei",
+        "Jie Zhang"
       ],
-      "authors_truncated": false,
-      "venue": "ACM International Conference on Information and Knowledge Management (CIKM)",
+      "authors_truncated": true,
+      "venue": "ACM SIGSAC Conference on Computer and Communications Security (CCS)",
       "type": "conference-paper",
-      "doi": "10.1145/3799682.3841057",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1145/3799682.3841057",
+      "doi": "10.1145/3830454.3832593",
+      "arxiv_id": "2508.20697",
+      "url": "https://doi.org/10.1145/3830454.3832593",
       "cites_lineage": [
         "openalex:W4223908421",
         "openalex:W7133208539",
@@ -1229,220 +1406,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.629
+        "z": 1.256
       }
     },
     {
-      "id": "openalex:W7225113645",
-      "title": "SymGRPO: Preventing Mode Collapse in Group Relative Policy Optimization via Symmetric Anti-Reinforcement",
-      "publication_date": "2026-11-06",
+      "id": "openalex:W7234867038",
+      "title": "Policy Optimization With Multiple Verifiers via Pareto Rankings",
+      "publication_date": "2026-11-14",
       "year": 2026,
       "authors": [
-        "Manu Ghulyani",
-        "Anuj Rathore",
-        "Amar Prakash Azad",
-        "Mahesh Chandran"
+        "Kai Yamashita",
+        "Shohei Taniguchi",
+        "Hiroki Furuta",
+        "Masahiro Suzuki",
+        "Yutaka Matsuo"
       ],
       "authors_truncated": false,
-      "venue": "ACM International Conference on Information and Knowledge Management (CIKM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3799682.3840018",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1145/3799682.3840018",
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.19064",
+      "arxiv_id": "2611.19064",
+      "url": "https://doi.org/10.48550/arxiv.2611.19064",
       "cites_lineage": [
-        "openalex:W2626804490",
+        "openalex:W4393160410",
         "openalex:W7133208539",
         "openalex:W7133211372"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.662
-      }
-    },
-    {
-      "id": "openalex:W7225646266",
-      "title": "RPEG: Training Reasoning Language Models Scalably and Cost-Effectively",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Maciej Besta",
-        "Leonard Schmidt",
-        "Pierre Pang",
-        "Patrik Okanovic",
-        "Robert Gerstenberger"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.09207",
-      "arxiv_id": "2611.09207",
-      "url": "https://doi.org/10.48550/arxiv.2611.09207",
-      "cites_lineage": [
-        "openalex:W4223908421",
-        "openalex:W4384111857",
-        "openalex:W7133211372"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.298
-      }
-    },
-    {
-      "id": "openalex:W7225650890",
-      "title": "Steerable Multi-Objective Group-Relative Preference Optimization with Jointly Trained Low-Rank Adapters",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Constantinos Karouzos",
-        "Nikolaos Aletras"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.09634",
-      "arxiv_id": "2611.09634",
-      "url": "https://doi.org/10.48550/arxiv.2611.09634",
-      "cites_lineage": [
-        "openalex:W4387838992",
-        "openalex:W4389520260",
-        "openalex:W7133208539"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.653
-      }
-    },
-    {
-      "id": "openalex:W7225420737",
-      "title": "Spectral and Subspace Dynamics of LoRA in Supervised Fine-Tuning and Reinforcement Learning",
-      "publication_date": "2026-11-05",
-      "year": 2026,
-      "authors": [
-        "Chenruo Liu",
-        "Zihan Wang",
-        "Yijun Dong",
-        "Qi Lei"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.08414",
-      "arxiv_id": "2611.08414",
-      "url": "https://doi.org/10.48550/arxiv.2611.08414",
-      "cites_lineage": [
-        "openalex:W4387561082",
-        "openalex:W7133208539",
-        "openalex:W7133211372"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.513
-      }
-    },
-    {
-      "id": "openalex:W7225344459",
-      "title": "Rubric Curriculum RL: Exploiting the Generation-Verification Gap in Non-Verifiable Domains",
-      "publication_date": "2026-11-04",
-      "year": 2026,
-      "authors": [
-        "Sumeet Motwani",
-        "Tejas Krishnan",
-        "Alistair Letcher",
-        "Charles London",
-        "Suhaas Bhat"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.06244",
-      "arxiv_id": "2611.06244",
-      "url": "https://doi.org/10.48550/arxiv.2611.06244",
-      "cites_lineage": [
-        "openalex:W4223908421",
-        "openalex:W4307001524",
-        "openalex:W4387561082"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.269
-      }
-    },
-    {
-      "id": "openalex:W7151036606",
-      "title": "Mitigating Reward Hacking in Reinforcement Learning from Human Feedback via Advantage Sign Robustness",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Shinnosuke Ono",
-        "Johannes Ackermann",
-        "Soichiro Nishimori",
-        "Takashi Ishida",
-        "Masashi Sugiyama"
-      ],
-      "authors_truncated": false,
-      "venue": "Transactions on machine learning research",
-      "type": "article",
-      "doi": "10.48550/arxiv.2604.02986",
-      "arxiv_id": "2604.02986",
-      "url": "https://doi.org/10.48550/arxiv.2604.02986",
-      "cites_lineage": [
-        "openalex:W4307001524",
-        "openalex:W7133211372",
-        "openalex:W7133220558"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.09
-      }
-    },
-    {
-      "id": "openalex:W7203948547",
-      "title": "Training-free inference-time self-reflection and cost-bounded early stopping for large language models",
-      "publication_date": "2026-12-10",
-      "year": 2026,
-      "authors": [
-        "Wei Yu",
-        "Suxing Liu",
-        "Minjie Yu",
-        "Jiahao Wang",
-        "Zhijian Zheng"
-      ],
-      "authors_truncated": true,
-      "venue": "PLoS ONE",
-      "type": "article",
-      "doi": "10.1371/journal.pone.0358108",
-      "arxiv_id": "2608.18884",
-      "url": "https://doi.org/10.1371/journal.pone.0358108",
-      "cites_lineage": [
-        "openalex:W7133208539",
-        "openalex:W7133211372"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.34
-      }
-    },
-    {
-      "id": "openalex:W7248764833",
-      "title": "IPD: Iterative-Prompt Distillation for Online Domain Adaptation",
-      "publication_date": "2026-12-07",
-      "year": 2026,
-      "authors": [
-        "Yuhang Wu"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2612.10844",
-      "arxiv_id": "2612.10844",
-      "url": "https://doi.org/10.48550/arxiv.2612.10844",
-      "cites_lineage": [
-        "openalex:W7133208539",
-        "openalex:W7133211372"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.328
+        "z": 1.283
       }
     }
   ]

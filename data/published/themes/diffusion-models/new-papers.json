@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Diffusion Models",
   "slug": "diffusion-models",
-  "generated_at": "2026-12-14T13:10:01Z",
+  "generated_at": "2026-12-21T00:31:30Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-31",
-    "to": "2026-12-14",
+    "from": "2026-11-07",
+    "to": "2026-12-21",
     "days": 45
   },
   "lineage_generated_at": "2026-10-25T04:19:59.102000Z",
@@ -21,20 +21,60 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 4039
+    "pool_size": 4220
   },
   "stats": {
-    "fetched": 3979,
+    "fetched": 4160,
     "in_lineage": 0,
-    "excluded_type": 11,
-    "below_min_cites": 2099,
-    "pages": 20,
+    "excluded_type": 20,
+    "below_min_cites": 2213,
+    "pages": 21,
     "truncated": false,
-    "off_topic": 1468,
-    "kept": 401,
-    "capped": 351
+    "off_topic": 1517,
+    "kept": 410,
+    "capped": 360
   },
   "items": [
+    {
+      "id": "openalex:W7164822207",
+      "title": "Latent diffusion models: A unified framework, design trade-offs, and emerging foundations",
+      "publication_date": "2026-12-17",
+      "year": 2026,
+      "authors": [
+        "Iman Khazrak",
+        "Mohammadhossein Homaei",
+        "Narges Mashhadi Nejad",
+        "Mostafa Mohammad Rezaee",
+        "Robert Green"
+      ],
+      "authors_truncated": false,
+      "venue": "Engineering Applications of Artificial Intelligence",
+      "type": "article",
+      "doi": "10.1016/j.engappai.2026.116950",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.engappai.2026.116950",
+      "cites_lineage": [
+        "openalex:W3036167779",
+        "openalex:W3092442149",
+        "openalex:W3122887982",
+        "openalex:W3162926177",
+        "openalex:W4288099666",
+        "openalex:W4312388283",
+        "openalex:W4312933868",
+        "openalex:W4360884927",
+        "openalex:W4386057725",
+        "openalex:W4387195417",
+        "openalex:W4390872297",
+        "openalex:W4390873054",
+        "openalex:W4391468387",
+        "openalex:W4393148714",
+        "openalex:W7133244780"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 3.153
+      }
+    },
     {
       "id": "openalex:W7212023476",
       "title": "Concept-Level Risk and Calibration for Governance in Diffusion Foundation Models",
@@ -71,7 +111,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.257
+        "z": 1.274
       }
     },
     {
@@ -107,7 +147,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.187
+        "z": 2.191
       }
     },
     {
@@ -142,7 +182,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.327
+        "z": 2.329
       }
     },
     {
@@ -179,7 +219,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.771
+        "z": 1.781
       }
     },
     {
@@ -215,42 +255,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.453
-      }
-    },
-    {
-      "id": "openalex:W4414684509",
-      "title": "Guidance in the Frequency Domain Enables High-Fidelity Sampling at Low CFG Scales",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Seyedmorteza Sadat",
-        "Tobias Vontobel",
-        "Farnood Salehi",
-        "Romann M. Weber"
-      ],
-      "authors_truncated": false,
-      "venue": "Transactions on machine learning research",
-      "type": "article",
-      "doi": "10.48550/arxiv.2506.19713",
-      "arxiv_id": "2506.19713",
-      "url": "https://doi.org/10.48550/arxiv.2506.19713",
-      "cites_lineage": [
-        "openalex:W3092442149",
-        "openalex:W3122887982",
-        "openalex:W3212516020",
-        "openalex:W4224035735",
-        "openalex:W4226125322",
-        "openalex:W4288099666",
-        "openalex:W4308163867",
-        "openalex:W4312933868",
-        "openalex:W4386071957",
-        "openalex:W4390872297",
-        "openalex:W7133244780"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.314
+        "z": 2.454
       }
     },
     {
@@ -285,7 +290,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.461
+        "z": 1.476
       }
     },
     {
@@ -320,7 +325,41 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.294
+        "z": 1.311
+      }
+    },
+    {
+      "id": "openalex:W7140278990",
+      "title": "Case: confusion-aware semantic enhancement for multi-object text-to-image generation",
+      "publication_date": "2026-12-16",
+      "year": 2026,
+      "authors": [
+        "Xiaopeng Cao",
+        "Tian Zhang",
+        "Hailong Ning",
+        "Chunyang Zhao",
+        "Yizhuo Dong"
+      ],
+      "authors_truncated": true,
+      "venue": "International Journal of Machine Learning and Cybernetics",
+      "type": "article",
+      "doi": "10.1007/s13042-026-03424-7",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s13042-026-03424-7",
+      "cites_lineage": [
+        "openalex:W3036167779",
+        "openalex:W3092442149",
+        "openalex:W4224035735",
+        "openalex:W4226125322",
+        "openalex:W4312497550",
+        "openalex:W4312933868",
+        "openalex:W4386076425",
+        "openalex:W4390872341",
+        "openalex:W4390873054"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.128
       }
     },
     {
@@ -354,7 +393,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.308
+        "z": 2.311
       }
     },
     {
@@ -388,7 +427,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.888
+        "z": 1.896
       }
     },
     {
@@ -422,7 +461,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.975
+        "z": 0.996
       }
     },
     {
@@ -456,7 +495,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.206
+        "z": 2.21
       }
     },
     {
@@ -490,7 +529,37 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.861
+        "z": 1.87
+      }
+    },
+    {
+      "id": "openalex:W4406692391",
+      "title": "Diffusion Models in Recommendation Systems: A Survey",
+      "publication_date": "2026-12-17",
+      "year": 2026,
+      "authors": [
+        "Ting-Ruen Wei",
+        "Yi Fang"
+      ],
+      "authors_truncated": false,
+      "venue": "ACM Transactions on Recommender Systems",
+      "type": "article",
+      "doi": "10.1145/3841169",
+      "arxiv_id": "2501.10548",
+      "url": "https://doi.org/10.1145/3841169",
+      "cites_lineage": [
+        "openalex:W3092442149",
+        "openalex:W3122887982",
+        "openalex:W3162926177",
+        "openalex:W4288099666",
+        "openalex:W4312933868",
+        "openalex:W4360884927",
+        "openalex:W4387195417",
+        "openalex:W4390873054"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.967
       }
     },
     {
@@ -522,7 +591,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.183
+        "z": 2.187
       }
     },
     {
@@ -555,7 +624,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.539
+        "z": 1.552
       }
     },
     {
@@ -586,7 +655,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.301
+        "z": 1.317
       }
     },
     {
@@ -619,7 +688,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.322
+        "z": 2.324
       }
     },
     {
@@ -649,7 +718,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.732
+        "z": 1.743
       }
     },
     {
@@ -681,7 +750,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.002
+        "z": 2.009
       }
     },
     {
@@ -714,7 +783,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.92
+        "z": 1.928
       }
     },
     {
@@ -747,37 +816,36 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.565
+        "z": 1.578
       }
     },
     {
-      "id": "openalex:W4406512007",
-      "title": "Generative diffusion model with inverse renormalization group flows",
-      "publication_date": "2026-11-01",
+      "id": "openalex:W7252580397",
+      "title": "ENHANCING GENERATION QUALITY IN DIFFUSION MODELS VIA ANALYTICAL CORRECTION OF THE REVERSE PROCESS",
+      "publication_date": "2026-12-15",
       "year": 2026,
       "authors": [
-        "Kanta Masuki",
-        "Yuto Ashida"
+        "Oleksii Veretiuk",
+        "Nazariy Andrushchak"
       ],
       "authors_truncated": false,
-      "venue": "Newton",
+      "venue": "Bulletin of National Technical University KhPI Series System Analysis Control and Information Technologies",
       "type": "article",
-      "doi": "10.1016/j.newton.2026.100741",
-      "arxiv_id": "2501.09064",
-      "url": "https://doi.org/10.1016/j.newton.2026.100741",
+      "doi": "10.20998/2079-0023.2026.03.20",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.20998/2079-0023.2026.03.20",
       "cites_lineage": [
         "openalex:W3036167779",
-        "openalex:W3092442149",
-        "openalex:W3165905282",
-        "openalex:W3175528029",
-        "openalex:W3177150392",
-        "openalex:W4360884927",
+        "openalex:W3122887982",
+        "openalex:W3162926177",
+        "openalex:W4288099666",
+        "openalex:W4312497550",
         "openalex:W4387195417",
-        "openalex:W7133244780"
+        "openalex:W4390873054"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.007
+        "z": 1.964
       }
     },
     {
@@ -809,7 +877,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.404
+        "z": 1.419
       }
     },
     {
@@ -840,7 +908,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.656
+        "z": 1.667
       }
     },
     {
@@ -870,7 +938,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.487
+        "z": 1.501
       }
     },
     {
@@ -902,7 +970,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.344
+        "z": 1.36
+      }
+    },
+    {
+      "id": "openalex:W7252936919",
+      "title": "Self-Supervised Variational Autoencoders with Diffusion Priors for Controllable Generation of High-Fidelity Educational Diagrams",
+      "publication_date": "2026-11-28",
+      "year": 2026,
+      "authors": [
+        "Hayder Kareem Algabri"
+      ],
+      "authors_truncated": false,
+      "venue": "International Journal on Advanced Computer Theory and Engineering",
+      "type": "article",
+      "doi": "10.65521/ijacte.v15i2.4823",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.65521/ijacte.v15i2.4823",
+      "cites_lineage": [
+        "openalex:W3036167779",
+        "openalex:W3092442149",
+        "openalex:W3162926177",
+        "openalex:W3217030260",
+        "openalex:W4288099666",
+        "openalex:W4312933868",
+        "openalex:W7133244780"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.463
       }
     },
     {
@@ -933,7 +1029,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.938
+        "z": 1.946
       }
     },
     {
@@ -965,7 +1061,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.047
+        "z": 2.053
       }
     },
     {
@@ -977,7 +1073,7 @@
         "Ali Backour",
         "Artem Lukoianov",
         "Frank Permenter",
-        "Tommi Jaakkola",
+        "Tommi S. Jaakkola",
         "Justin Solomon"
       ],
       "authors_truncated": true,
@@ -997,7 +1093,39 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.894
+        "z": 1.902
+      }
+    },
+    {
+      "id": "openalex:W7240099332",
+      "title": "Exploring the Design Factors of Pixel-space Diffusion",
+      "publication_date": "2026-11-25",
+      "year": 2026,
+      "authors": [
+        "Mang Ning",
+        "Le Zhang",
+        "Albert Ali Salah",
+        "Itır Önal Ertuğrul",
+        "Jintao Zhang"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.34093",
+      "arxiv_id": "2611.34093",
+      "url": "https://doi.org/10.48550/arxiv.2611.34093",
+      "cites_lineage": [
+        "openalex:W3092442149",
+        "openalex:W3217030260",
+        "openalex:W4288099666",
+        "openalex:W4312933868",
+        "openalex:W4386047807",
+        "openalex:W4390872297",
+        "openalex:W7133244780"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.625
       }
     },
     {
@@ -1029,7 +1157,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.513
+        "z": 2.512
       }
     },
     {
@@ -1060,7 +1188,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.335
+        "z": 1.351
       }
     },
     {
@@ -1092,7 +1220,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.431
+        "z": 1.445
       }
     },
     {
@@ -1122,7 +1250,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.996
+        "z": 2.003
       }
     },
     {
@@ -1154,7 +1282,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.255
+        "z": 1.272
       }
     },
     {
@@ -1185,7 +1313,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.141
+        "z": 1.159
       }
     },
     {
@@ -1217,7 +1345,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.26
+        "z": 1.278
       }
     },
     {
@@ -1249,7 +1377,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.343
+        "z": 1.359
       }
     },
     {
@@ -1281,7 +1409,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.317
+        "z": 1.333
       }
     },
     {
@@ -1310,7 +1438,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.259
+        "z": 1.276
       }
     },
     {
@@ -1342,7 +1470,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.945
+        "z": 1.952
       }
     },
     {
@@ -1373,97 +1501,91 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.764
+        "z": 1.774
       }
     },
     {
-      "id": "openalex:W7225749818",
-      "title": "Beyond Prompt Attacks: Least-Action Auditing of Concept Erasure",
-      "publication_date": "2026-11-06",
+      "id": "openalex:W7252905147",
+      "title": "Evaluating Semantic Reliability of Text-to-Image Diffusion Models via Compact Adversarial Triggers",
+      "publication_date": "2026-12-17",
       "year": 2026,
       "authors": [
-        "Yifei Zhu"
+        "Roie Kazoom",
+        "Ofer Hadar"
       ],
       "authors_truncated": false,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.10106",
-      "arxiv_id": "2611.10106",
-      "url": "https://doi.org/10.48550/arxiv.2611.10106",
+      "doi": "10.48550/arxiv.2612.28092",
+      "arxiv_id": "2612.28092",
+      "url": "https://doi.org/10.48550/arxiv.2612.28092",
       "cites_lineage": [
-        "openalex:W3036167779",
-        "openalex:W3162926177",
-        "openalex:W4312933868",
         "openalex:W4386066536",
         "openalex:W4390871724",
-        "openalex:W4394593019",
-        "openalex:W4402713133"
+        "openalex:W4390874260",
+        "openalex:W4402713133",
+        "openalex:W4402916987",
+        "openalex:W7133225282"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.386
+        "z": 1.52
       }
     },
     {
-      "id": "openalex:W7248841424",
-      "title": "A REPRODUCIBLE HARDWARE-AWARE BENCHMARK OF STABLE DIFFUSION V1.5 FOR TEXT-TO-IMAGE GENERATION ON CPU-CLASS SYSTEMS",
-      "publication_date": "2026-11-04",
+      "id": "openalex:W7252547179",
+      "title": "Controllable generation of Korean apartment-complex building layouts with a conditional denoising diffusion model",
+      "publication_date": "2026-12-16",
       "year": 2026,
       "authors": [
-        "Pathanjali Chowdaiah",
-        "Vijaykumar S",
-        "Pavithra Goravi Sukumar",
-        "A. Latha",
-        "Manjula B S"
+        "Sung-Bin Yoon"
       ],
-      "authors_truncated": true,
-      "venue": "Genetics and Molecular Research",
+      "authors_truncated": false,
+      "venue": "Scientific Reports",
       "type": "article",
-      "doi": "10.4238/s9sbjw73",
+      "doi": "10.1038/s41598-026-84025-w",
       "arxiv_id": null,
-      "url": "https://doi.org/10.4238/s9sbjw73",
+      "url": "https://doi.org/10.1038/s41598-026-84025-w",
+      "cites_lineage": [
+        "openalex:W3092442149",
+        "openalex:W3122887982",
+        "openalex:W4288099666",
+        "openalex:W4312933868",
+        "openalex:W4360884927",
+        "openalex:W4387195417"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.608
+      }
+    },
+    {
+      "id": "openalex:W7239792780",
+      "title": "Differential priors guided adaptive multi-scale edge-guided attention for medical image synthesis with stable diffusion",
+      "publication_date": "2026-12-14",
+      "year": 2026,
+      "authors": [
+        "Herong Zheng",
+        "Jiahang Wu",
+        "Xiang Pan"
+      ],
+      "authors_truncated": false,
+      "venue": "Physics in Medicine and Biology",
+      "type": "article",
+      "doi": "10.1088/1361-6560/aec6ed",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1088/1361-6560/aec6ed",
       "cites_lineage": [
         "openalex:W3036167779",
         "openalex:W3092442149",
-        "openalex:W3122887982",
-        "openalex:W3212516020",
-        "openalex:W4288099666",
+        "openalex:W3162926177",
         "openalex:W4312933868",
-        "openalex:W4390873054"
+        "openalex:W4390873054",
+        "openalex:W4393148714"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.105
-      }
-    },
-    {
-      "id": "openalex:W7225257713",
-      "title": "Pixel-space video generation with U-JiT",
-      "publication_date": "2026-11-03",
-      "year": 2026,
-      "authors": [
-        "Théophane Vallaeys",
-        "Jakob Jozef Verbeek",
-        "Matthieu Cord"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.04764",
-      "arxiv_id": "2611.04764",
-      "url": "https://doi.org/10.48550/arxiv.2611.04764",
-      "cites_lineage": [
-        "openalex:W3092442149",
-        "openalex:W3122887982",
-        "openalex:W4288099666",
-        "openalex:W4312933868",
-        "openalex:W4386047807",
-        "openalex:W4390872297",
-        "openalex:W7133244780"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.345
+        "z": 1.589
       }
     },
     {
@@ -1494,7 +1616,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.118
+        "z": 2.123
       }
     },
     {
@@ -1525,128 +1647,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.369
-      }
-    },
-    {
-      "id": "openalex:W7124118124",
-      "title": "A Guided Unconditional Diffusion Model to Synthesize and Inpaint Radio Galaxies from FIRST, MGCLS and Radio Zoo",
-      "publication_date": "2026-12-01",
-      "year": 2026,
-      "authors": [
-        "R. Poitevineau",
-        "Emma Tolley",
-        "Verlon Etsebeth"
-      ],
-      "authors_truncated": false,
-      "venue": "Astronomy and Computing",
-      "type": "article",
-      "doi": "10.1016/j.ascom.2026.101208",
-      "arxiv_id": "2601.07485",
-      "url": "https://doi.org/10.1016/j.ascom.2026.101208",
-      "cites_lineage": [
-        "openalex:W3036167779",
-        "openalex:W3092442149",
-        "openalex:W3122887982",
-        "openalex:W4226125322",
-        "openalex:W4312497550",
-        "openalex:W4312933868"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.344
-      }
-    },
-    {
-      "id": "openalex:W7140223307",
-      "title": "CRoCoDiL: Continuous and Robust Controlled Diffusion for Language",
-      "publication_date": "2026-12-01",
-      "year": 2026,
-      "authors": [
-        "Roy Uziel",
-        "Omer Belhasin",
-        "Matan Rusanovsky",
-        "Itay Levy",
-        "Akhiad Bercovich"
-      ],
-      "authors_truncated": true,
-      "venue": "Transactions on machine learning research",
-      "type": "article",
-      "doi": "10.48550/arxiv.2603.20210",
-      "arxiv_id": "2603.20210",
-      "url": "https://doi.org/10.48550/arxiv.2603.20210",
-      "cites_lineage": [
-        "openalex:W3092442149",
-        "openalex:W3169403647",
-        "openalex:W3181640983",
-        "openalex:W4312933868",
-        "openalex:W4360884927",
-        "openalex:W4387195417"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.681
-      }
-    },
-    {
-      "id": "openalex:W7241955485",
-      "title": "EnLA: Enriching Linear Attention for Diffusion Transformers",
-      "publication_date": "2026-11-30",
-      "year": 2026,
-      "authors": [
-        "Soumya Banerjee",
-        "Vinay Kumar Verma",
-        "Xiang Cheng",
-        "Ricardo Henao",
-        "Lawrence Carin"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.40678",
-      "arxiv_id": "2611.40678",
-      "url": "https://doi.org/10.48550/arxiv.2611.40678",
-      "cites_lineage": [
-        "openalex:W3092442149",
-        "openalex:W3122887982",
-        "openalex:W4288099666",
-        "openalex:W4312933868",
-        "openalex:W4386047807",
-        "openalex:W4390872297"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.01
-      }
-    },
-    {
-      "id": "openalex:W7241974576",
-      "title": "Perception-Alignment Tradeoff in CFG Based Sampling",
-      "publication_date": "2026-11-29",
-      "year": 2026,
-      "authors": [
-        "Gal Metzer",
-        "A. Elad",
-        "Daniel Cohen‐Or",
-        "Raja Giryes"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.39906",
-      "arxiv_id": "2611.39906",
-      "url": "https://doi.org/10.48550/arxiv.2611.39906",
-      "cites_lineage": [
-        "openalex:W3162926177",
-        "openalex:W3167749434",
-        "openalex:W4288099666",
-        "openalex:W4312933868",
-        "openalex:W4390872297",
-        "openalex:W4390872669"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.516
+        "z": 1.384
       }
     }
   ]

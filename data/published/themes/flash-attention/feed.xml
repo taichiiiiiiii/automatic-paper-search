@@ -3,12 +3,21 @@
   <id>https://paperpilot.pages.dev/themes/flash-attention/feed.xml</id>
   <title>PaperPilot 新着論文: Flash Attention</title>
   <subtitle>「Flash Attention」の系譜の論文を 2 本以上引用している新しい論文（直近 45 日、OpenAlex より。テーマから外れる論文は除外）</subtitle>
-  <updated>2026-12-14T13:10:01Z</updated>
+  <updated>2026-12-21T00:31:30Z</updated>
   <link rel="self" type="application/atom+xml" href="https://paperpilot.pages.dev/themes/flash-attention/feed.xml"/>
   <link rel="alternate" type="text/html" href="https://paperpilot.pages.dev/themes/?theme=flash-attention"/>
   <author><name>PaperPilot</name></author>
   <generator uri="https://github.com/taichiiiiiiii/automatic-paper-search">PaperPilot</generator>
   <rights>論文メタデータ: OpenAlex (CC0)</rights>
+  <entry>
+    <id>https://openalex.org/W7242636816</id>
+    <title>FlashAttention: the IO-aware algorithm that made exact attention fast</title>
+    <link rel="alternate" href="https://doi.org/10.5281/zenodo.24845858"/>
+    <published>2026-12-04T00:00:00Z</published>
+    <updated>2026-12-04T00:00:00Z</updated>
+    <author><name>Mehmet Emin YAYLA</name></author>
+    <summary>Zenodo (CERN European Organization for Nuclear Research) · 2026-12-04。この系譜の 3 本を引用: 「Self-attention Does Not Need $O(n^2)$ Memory」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」、「FlashDecoding++: Faster Large Language Model Inference on GPUs」</summary>
+  </entry>
   <entry>
     <id>https://openalex.org/W7242130291</id>
     <title>AttnEx: Sparse-Attention Indexing with Per-Layer Head Allocation and Streaming Top-k</title>
@@ -46,27 +55,26 @@
     <summary>arXiv · 2026-11-19。この系譜の 3 本を引用: 「Efficient Content-Based Sparse Attention with Routing Transformers」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」、「BLASST: Dynamic BLocked Attention Sparsity via Softmax Thresholding」</summary>
   </entry>
   <entry>
-    <id>https://openalex.org/W4387801002</id>
-    <title>Fast multipole attention: A scalable multilevel attention mechanism for text and images</title>
-    <link rel="alternate" href="https://doi.org/10.1016/j.neunet.2026.109847"/>
-    <published>2026-11-05T00:00:00Z</published>
-    <updated>2026-11-05T00:00:00Z</updated>
-    <author><name>Yanming Kang</name></author>
-    <author><name>Giang Tran</name></author>
-    <author><name>Hans De Sterck</name></author>
-    <summary>Neural Networks · 2026-11-05。この系譜の 3 本を引用: 「Generating Long Sequences with Sparse Transformers」、「Efficient Content-Based Sparse Attention with Routing Transformers」、「Rethinking Attention with Performers」</summary>
+    <id>https://openalex.org/W7252584322</id>
+    <title>Factored Sparse Linear Attention: Trading Addressability for State Size</title>
+    <link rel="alternate" href="https://doi.org/10.5281/zenodo.25274449"/>
+    <published>2026-12-16T00:00:00Z</published>
+    <updated>2026-12-16T00:00:00Z</updated>
+    <author><name>Blake Bottum</name></author>
+    <summary>Zenodo (CERN European Organization for Nuclear Research) · 2026-12-16。この系譜の 2 本を引用: 「Rethinking Attention with Performers」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」</summary>
   </entry>
   <entry>
-    <id>https://openalex.org/W7225183837</id>
-    <title>FlyWheel: Attention Kernels Built for the TPU</title>
-    <link rel="alternate" href="https://doi.org/10.48550/arxiv.2611.01426"/>
-    <published>2026-11-01T00:00:00Z</published>
-    <updated>2026-11-01T00:00:00Z</updated>
-    <author><name>Zishuo Bao</name></author>
-    <author><name>Zeshen Zhang</name></author>
-    <author><name>Linkun Chen</name></author>
-    <author><name>Yucheng Lu</name></author>
-    <summary>arXiv · 2026-11-01。この系譜の 3 本を引用: 「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」、「VFA: Relieving Vector Operations in Flash Attention with Global Maximum Pre-computation」、「Efficient FlashAttention on Blackwell via Fixed-Shift Softmax and Persistent Scheduling」</summary>
+    <id>https://openalex.org/W7252487007</id>
+    <title>Can Sparse Attention Prove What It Keeps? Coarse-to-Fine Mass Bounds for Memory-Constrained Long-Context Inference</title>
+    <link rel="alternate" href="https://doi.org/10.48550/arxiv.2612.21620"/>
+    <published>2026-12-14T00:00:00Z</published>
+    <updated>2026-12-14T00:00:00Z</updated>
+    <author><name>Yuxuan Lin</name></author>
+    <author><name>Haoran Huang</name></author>
+    <author><name>Chaoyang Zhang</name></author>
+    <author><name>Junjie Chen</name></author>
+    <author><name>Siyuan Zhang</name></author>
+    <summary>arXiv · 2026-12-14。この系譜の 2 本を引用: 「Generating Long Sequences with Sparse Transformers」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」</summary>
   </entry>
   <entry>
     <id>https://openalex.org/W7249583630</id>
@@ -154,6 +162,17 @@
     <summary>King Abdullah University of Science and Technology Repository (King Abdullah University of Science and Technology) · 2026-11-24。この系譜の 2 本を引用: 「Generating Long Sequences with Sparse Transformers」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」</summary>
   </entry>
   <entry>
+    <id>https://openalex.org/W7237246702</id>
+    <title>DTS: Delta-Based Tile Scoring for Efficient Long-Context Sparse Attention</title>
+    <link rel="alternate" href="https://doi.org/10.48550/arxiv.2611.25938"/>
+    <published>2026-11-19T00:00:00Z</published>
+    <updated>2026-11-19T00:00:00Z</updated>
+    <author><name>Emre Uğur</name></author>
+    <author><name>Jiawen Qi</name></author>
+    <author><name>Qinyu Chen</name></author>
+    <summary>arXiv · 2026-11-19。この系譜の 2 本を引用: 「Generating Long Sequences with Sparse Transformers」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」</summary>
+  </entry>
+  <entry>
     <id>https://openalex.org/W7239429363</id>
     <title>NOVA: Normalization-Aware Output-Guided Attention Acceleration for Video Diffusion Transformers</title>
     <link rel="alternate" href="https://doi.org/10.48550/arxiv.2611.28115"/>
@@ -208,70 +227,12 @@
     <summary>arXiv · 2026-11-10。この系譜の 2 本を引用: 「Generating Long Sequences with Sparse Transformers」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」</summary>
   </entry>
   <entry>
-    <id>https://openalex.org/W7225639469</id>
-    <title>Fused-Softmax for efficient quantized attention</title>
-    <link rel="alternate" href="https://doi.org/10.48550/arxiv.2611.09225"/>
-    <published>2026-11-06T00:00:00Z</published>
-    <updated>2026-11-06T00:00:00Z</updated>
-    <author><name>Tianxing Wu</name></author>
-    <author><name>Juuso Korhonen</name></author>
-    <author><name>Jesus Carabano Bravo</name></author>
-    <summary>arXiv · 2026-11-06。この系譜の 2 本を引用: 「Self-attention Does Not Need $O(n^2)$ Memory」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」</summary>
-  </entry>
-  <entry>
-    <id>https://openalex.org/W7225388576</id>
-    <title>Muir: Linear Attention with Sensitivity-Allocated Gating and Matched-Filter Readout</title>
-    <link rel="alternate" href="https://doi.org/10.48550/arxiv.2611.08376"/>
-    <published>2026-11-05T00:00:00Z</published>
-    <updated>2026-11-05T00:00:00Z</updated>
-    <author><name>Tushaar Gangavarapu</name></author>
-    <author><name>Gil Tabak</name></author>
-    <author><name>Clemens JS Schaefer</name></author>
-    <summary>arXiv · 2026-11-05。この系譜の 2 本を引用: 「Rethinking Attention with Performers」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」</summary>
-  </entry>
-  <entry>
-    <id>https://openalex.org/W7225224255</id>
-    <title>Coarse Semantic Blocks for Efficient Training-Free Sparse Attention</title>
-    <link rel="alternate" href="https://doi.org/10.48550/arxiv.2611.04313"/>
-    <published>2026-11-03T00:00:00Z</published>
-    <updated>2026-11-03T00:00:00Z</updated>
-    <author><name>Sosuke Kobayashi</name></author>
-    <author><name>Shoichiro Yamaguchi</name></author>
-    <author><name>Seiya Tokui</name></author>
-    <summary>arXiv · 2026-11-03。この系譜の 2 本を引用: 「Efficient Content-Based Sparse Attention with Routing Transformers」、「BLASST: Dynamic BLocked Attention Sparsity via Softmax Thresholding」</summary>
-  </entry>
-  <entry>
-    <id>https://openalex.org/W7225141164</id>
-    <title>FLAMIA: FLAsh MIcroscaling Attention for Fast and Causally Safe Training on Blackwell</title>
-    <link rel="alternate" href="https://doi.org/10.48550/arxiv.2611.03344"/>
-    <published>2026-11-02T00:00:00Z</published>
-    <updated>2026-11-02T00:00:00Z</updated>
-    <author><name>Fedor Velikonivtsev</name></author>
-    <author><name>Mikhail Koltakov</name></author>
-    <author><name>Denis Kuznedelev</name></author>
-    <summary>arXiv · 2026-11-02。この系譜の 2 本を引用: 「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」、「Efficient FlashAttention on Blackwell via Fixed-Shift Softmax and Persistent Scheduling」</summary>
-  </entry>
-  <entry>
-    <id>https://openalex.org/W7225157691</id>
-    <title>Turbo-GMM: FlashAttention-Inspired GPU-Accelerated Gaussian Mixture Model</title>
-    <link rel="alternate" href="https://doi.org/10.48550/arxiv.2611.02449"/>
-    <published>2026-11-02T00:00:00Z</published>
-    <updated>2026-11-02T00:00:00Z</updated>
-    <author><name>Momin Abbas</name></author>
-    <author><name>Sadia Asif</name></author>
-    <author><name>Asad Ul Haq</name></author>
-    <author><name>Kaoutar El Maghraoui</name></author>
-    <summary>arXiv · 2026-11-02。この系譜の 2 本を引用: 「Self-attention Does Not Need $O(n^2)$ Memory」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」</summary>
-  </entry>
-  <entry>
-    <id>https://openalex.org/W7225146300</id>
-    <title>Fast and Exact Relative-Position Attention via Structure-Aware Kernels</title>
-    <link rel="alternate" href="https://doi.org/10.48550/arxiv.2611.01182"/>
-    <published>2026-10-31T00:00:00Z</published>
-    <updated>2026-10-31T00:00:00Z</updated>
-    <author><name>Delyan Boychev</name></author>
-    <author><name>Ivo Petrov</name></author>
-    <author><name>Dimităr Dimitrov</name></author>
-    <summary>arXiv · 2026-10-31。この系譜の 2 本を引用: 「Self-attention Does Not Need $O(n^2)$ Memory」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」</summary>
+    <id>https://openalex.org/W7225455616</id>
+    <title>Outrageously Fast Training on Volta: Hand-Written Tensor-Core Kernels for Language Models on the V100</title>
+    <link rel="alternate" href="https://doi.org/10.5281/zenodo.24024514"/>
+    <published>2026-11-07T00:00:00Z</published>
+    <updated>2026-11-07T00:00:00Z</updated>
+    <author><name>Joseph Daniel Jones</name></author>
+    <summary>Zenodo (CERN European Organization for Nuclear Research) · 2026-11-07。この系譜の 2 本を引用: 「Self-attention Does Not Need $O(n^2)$ Memory」、「FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning」</summary>
   </entry>
 </feed>

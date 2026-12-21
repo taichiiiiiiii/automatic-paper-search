@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Knowledge Distillation",
   "slug": "knowledge-distillation",
-  "generated_at": "2026-12-14T13:10:01Z",
+  "generated_at": "2026-12-21T00:31:30Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-31",
-    "to": "2026-12-14",
+    "from": "2026-11-07",
+    "to": "2026-12-21",
     "days": 45
   },
   "lineage_generated_at": "2026-12-11T04:46:16.038000Z",
@@ -21,18 +21,18 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 1338
+    "pool_size": 1470
   },
   "stats": {
-    "fetched": 1264,
+    "fetched": 1396,
     "in_lineage": 0,
-    "excluded_type": 6,
-    "below_min_cites": 841,
+    "excluded_type": 10,
+    "below_min_cites": 952,
     "pages": 7,
     "truncated": false,
-    "off_topic": 328,
-    "kept": 89,
-    "capped": 39
+    "off_topic": 346,
+    "kept": 88,
+    "capped": 38
   },
   "items": [
     {
@@ -71,7 +71,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.371
+        "z": 2.429
       }
     },
     {
@@ -110,7 +110,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.095
+        "z": 2.148
       }
     },
     {
@@ -146,7 +146,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.069
+        "z": 2.122
       }
     },
     {
@@ -184,7 +184,44 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.849
+        "z": 1.898
+      }
+    },
+    {
+      "id": "openalex:W7252308184",
+      "title": "Tailored Teaching: Parameter-Subset Optimization for Cross-Architecture Knowledge Distillation",
+      "publication_date": "2026-12-12",
+      "year": 2026,
+      "authors": [
+        "Jiangcheng Song",
+        "Jixin Wang",
+        "Haodong Jing",
+        "Haiduo Huang",
+        "Jin Cui"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.19647",
+      "arxiv_id": "2612.19647",
+      "url": "https://doi.org/10.48550/arxiv.2612.19647",
+      "cites_lineage": [
+        "openalex:W1690739335",
+        "openalex:W1821462560",
+        "openalex:W2963140444",
+        "openalex:W2964161024",
+        "openalex:W2981794819",
+        "openalex:W2986015886",
+        "openalex:W3177196641",
+        "openalex:W4226426325",
+        "openalex:W4382458595",
+        "openalex:W4402772396",
+        "openalex:W7133215549",
+        "openalex:W7133245318"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.929
       }
     },
     {
@@ -221,43 +258,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.911
-      }
-    },
-    {
-      "id": "openalex:W7213325649",
-      "title": "Discovering and Preserving Category Correlation Knowledge via Adaptive Reciprocal Knowledge Distillation",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Dawen Jiang",
-        "Zhishu Shen",
-        "Zeyu Liu",
-        "Tiehua Zhang"
-      ],
-      "authors_truncated": false,
-      "venue": "ACM International Conference on Information and Knowledge Management (CIKM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3799682.3840624",
-      "arxiv_id": "2609.13199",
-      "url": "https://doi.org/10.1145/3799682.3840624",
-      "cites_lineage": [
-        "openalex:W1690739335",
-        "openalex:W1821462560",
-        "openalex:W2963140444",
-        "openalex:W2996569511",
-        "openalex:W3177196641",
-        "openalex:W4226426325",
-        "openalex:W4312929415",
-        "openalex:W4382458595",
-        "openalex:W4386065360",
-        "openalex:W4386072392",
-        "openalex:W4402502812",
-        "openalex:W4402667890"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.096
+        "z": 1.961
       }
     },
     {
@@ -291,7 +292,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.019
+        "z": 2.071
       }
     },
     {
@@ -325,7 +326,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.126
+        "z": 2.18
       }
     },
     {
@@ -359,7 +360,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.149
+        "z": 2.203
       }
     },
     {
@@ -392,7 +393,38 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.209
+        "z": 1.248
+      }
+    },
+    {
+      "id": "openalex:W7239365193",
+      "title": "Direct Interaction Distillation: Transferring Combinatorial Knowledge Between Deep Neural Networks",
+      "publication_date": "2026-11-24",
+      "year": 2026,
+      "authors": [
+        "Ioanna Valsamara",
+        "Vasileios Mygdalis",
+        "Ioannis Pitas"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24502118",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24502118",
+      "cites_lineage": [
+        "openalex:W1690739335",
+        "openalex:W2964161024",
+        "openalex:W3034368386",
+        "openalex:W4226426325",
+        "openalex:W4312929415",
+        "openalex:W4386072392",
+        "openalex:W4402502812",
+        "openalex:W7133215549"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.24
       }
     },
     {
@@ -425,40 +457,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.516
-      }
-    },
-    {
-      "id": "openalex:W7225419321",
-      "title": "Revisit and distill: knowledge distillation for cybersecurity language models",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Hassan Noura",
-        "Ahmed Hamdi",
-        "Yahia Kherza",
-        "Guy Pujolle",
-        "Ali Chehab"
-      ],
-      "authors_truncated": false,
-      "venue": "Annals of Telecommunications",
-      "type": "article",
-      "doi": "10.1007/s12243-026-01228-y",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/s12243-026-01228-y",
-      "cites_lineage": [
-        "openalex:W1690739335",
-        "openalex:W1821462560",
-        "openalex:W2936864631",
-        "openalex:W2964222566",
-        "openalex:W2979125527",
-        "openalex:W2987861506",
-        "openalex:W2996569511",
-        "openalex:W3034368386"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.7
+        "z": 1.56
       }
     },
     {
@@ -489,7 +488,67 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.314
+        "z": 1.355
+      }
+    },
+    {
+      "id": "openalex:W7239347786",
+      "title": "Alignment-Aware Multi-Teacher Knowledge Distillation Framework for Semantic Segmentation",
+      "publication_date": "2026-11-24",
+      "year": 2026,
+      "authors": [
+        "Ioanna Valsamara",
+        "Vasileios Mygdalis",
+        "Ioannis Pitas"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24502376",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24502376",
+      "cites_lineage": [
+        "openalex:W1690739335",
+        "openalex:W2921853515",
+        "openalex:W2964161024",
+        "openalex:W2996569511",
+        "openalex:W3034368386",
+        "openalex:W3137609883",
+        "openalex:W3188026614"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.731
+      }
+    },
+    {
+      "id": "openalex:W7239410161",
+      "title": "SVD Knowledge Distillation for Object Detection",
+      "publication_date": "2026-11-24",
+      "year": 2026,
+      "authors": [
+        "Michail Vouzikis",
+        "Vasileios Mygdalis",
+        "Ioannis Pitas"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24503526",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24503526",
+      "cites_lineage": [
+        "openalex:W1821462560",
+        "openalex:W2948527124",
+        "openalex:W3015735225",
+        "openalex:W3034368386",
+        "openalex:W3188026614",
+        "openalex:W4402772396",
+        "openalex:W7237383029"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.921
       }
     },
     {
@@ -521,7 +580,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.793
+        "z": 1.841
       }
     },
     {
@@ -550,7 +609,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.334
+        "z": 2.391
       }
     },
     {
@@ -582,7 +641,38 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.266
+        "z": 1.306
+      }
+    },
+    {
+      "id": "openalex:W7252440031",
+      "title": "Beyond Teacher Preference: Adapting On-Policy Distillation to Student Capability",
+      "publication_date": "2026-12-14",
+      "year": 2026,
+      "authors": [
+        "Ling Dai",
+        "Le Chen",
+        "Tianyi Zhao",
+        "Qingpeng Du",
+        "Lei Sun"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.21617",
+      "arxiv_id": "2612.21617",
+      "url": "https://doi.org/10.48550/arxiv.2612.21617",
+      "cites_lineage": [
+        "openalex:W1821462560",
+        "openalex:W2963736842",
+        "openalex:W2979125527",
+        "openalex:W2996569511",
+        "openalex:W4380993498",
+        "openalex:W7133215549"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.594
       }
     },
     {
@@ -609,7 +699,38 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.381
+        "z": 2.44
+      }
+    },
+    {
+      "id": "openalex:W7241968557",
+      "title": "Rethinking On-Policy Distillation in Diffusion Models: Phenomenology and Insights",
+      "publication_date": "2026-11-29",
+      "year": 2026,
+      "authors": [
+        "Wei Chow",
+        "XiuYu Zhang",
+        "Yuxiang Wei",
+        "Bo Chen",
+        "Yingshuo Wang"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.39838",
+      "arxiv_id": "2611.39838",
+      "url": "https://doi.org/10.48550/arxiv.2611.39838",
+      "cites_lineage": [
+        "openalex:W1821462560",
+        "openalex:W2964222566",
+        "openalex:W2979125527",
+        "openalex:W2996569511",
+        "openalex:W3113303810",
+        "openalex:W4380993498"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.287
       }
     },
     {
@@ -639,7 +760,36 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.716
+        "z": 1.763
+      }
+    },
+    {
+      "id": "openalex:W7239776005",
+      "title": "Contribution-Guided Adaptive Multi-Teacher Knowledge Distillation",
+      "publication_date": "2026-11-25",
+      "year": 2026,
+      "authors": [
+        "Ioanna Valsamara",
+        "Vasileios Mygdalis",
+        "Ioannis Pitas"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24527300",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24527300",
+      "cites_lineage": [
+        "openalex:W1690739335",
+        "openalex:W2963140444",
+        "openalex:W2979125527",
+        "openalex:W3034368386",
+        "openalex:W3124819632",
+        "openalex:W3204610735"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.185
       }
     },
     {
@@ -668,7 +818,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.555
+        "z": 1.599
       }
     },
     {
@@ -699,7 +849,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.695
+        "z": 1.742
       }
     },
     {
@@ -727,67 +877,66 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.243
+        "z": 1.282
       }
     },
     {
-      "id": "openalex:W7225422230",
-      "title": "Quantum Knowledge Distillation: State-of-the-art, Applications and Open Problems",
-      "publication_date": "2026-11-05",
+      "id": "openalex:W7252394018",
+      "title": "Temperature-Dependent Knowledge Distillation in Small Neural Classifiers: Accuracy and Probabilistic Trade-offs",
+      "publication_date": "2026-12-15",
       "year": 2026,
       "authors": [
-        "Aldana Al-Sulaiti",
-        "Kuan‐Cheng Chen",
-        "Muhammad Bilal Akram Dastagir",
-        "Ahmed Farouk",
-        "Saif M. Al-Kuwari"
+        "Aditya Patel",
+        "Arjun Sharma",
+        "Ananya Rao",
+        "Vivek Sharma"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
+      "venue": "Research Square",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.08461",
-      "arxiv_id": "2611.08461",
-      "url": "https://doi.org/10.48550/arxiv.2611.08461",
+      "doi": "10.21203/rs.3.rs-12096798/v1",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.21203/rs.3.rs-12096798/v1",
       "cites_lineage": [
         "openalex:W1690739335",
         "openalex:W1821462560",
-        "openalex:W2963140444",
-        "openalex:W2987861506",
-        "openalex:W3034368386",
-        "openalex:W4404212170"
+        "openalex:W2964222566",
+        "openalex:W2979125527",
+        "openalex:W2996569511"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.855
+        "z": 2.101
       }
     },
     {
-      "id": "openalex:W7225191655",
-      "title": "Order-Only On-Policy Distillation",
-      "publication_date": "2026-11-01",
+      "id": "openalex:W7252462553",
+      "title": "Generalization control framework for knowledge distillation with adaptive evolutionary optimization in medical image",
+      "publication_date": "2026-12-15",
       "year": 2026,
       "authors": [
-        "Guangzeng Han",
-        "Yu Wu",
-        "Xiaolei Huang"
+        "Yuhang Hu",
+        "Xiantao Cai",
+        "Bo Du",
+        "Xiangyu Wang",
+        "Wenbin Hu"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.02112",
-      "arxiv_id": "2611.02112",
-      "url": "https://doi.org/10.48550/arxiv.2611.02112",
+      "venue": "Engineering Applications of Artificial Intelligence",
+      "type": "article",
+      "doi": "10.1016/j.engappai.2026.116538",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.engappai.2026.116538",
       "cites_lineage": [
+        "openalex:W1690739335",
         "openalex:W1821462560",
-        "openalex:W2963736842",
-        "openalex:W2979125527",
-        "openalex:W2996569511",
-        "openalex:W4402667890",
+        "openalex:W3034368386",
+        "openalex:W3188026614",
         "openalex:W7133215549"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.32
+        "z": 1.005
       }
     },
     {
@@ -815,7 +964,37 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.975
+        "z": 2.026
+      }
+    },
+    {
+      "id": "openalex:W7252904267",
+      "title": "E2P-KDNet: ECG-to-PCG privileged knowledge distillation network for PCG-only cardiac screening",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Enze Li",
+        "Xin Ma",
+        "Yifan Feng",
+        "Yang Tan",
+        "Haojie Zhang"
+      ],
+      "authors_truncated": true,
+      "venue": "Pattern Recognition",
+      "type": "article",
+      "doi": "10.1016/j.patcog.2026.115563",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.patcog.2026.115563",
+      "cites_lineage": [
+        "openalex:W1821462560",
+        "openalex:W2253986341",
+        "openalex:W2963140444",
+        "openalex:W2964161024",
+        "openalex:W3034368386"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.066
       }
     },
     {
@@ -843,7 +1022,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.126
+        "z": 2.18
       }
     },
     {
@@ -873,7 +1052,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.807
+        "z": 1.856
       }
     },
     {
@@ -900,151 +1079,60 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.006
+        "z": 1.041
       }
     },
     {
-      "id": "openalex:W7225624485",
-      "title": "Knowledge Distillation from Neural Networks to Differentiable Logic Networks",
-      "publication_date": "2026-11-06",
+      "id": "openalex:W7252734487",
+      "title": "Accuracy, Efficiency, Deployment Trade-Offs in Deep Learning Compression: A Systematic Review of Pruning, Quantization, Knowledge Distillation and Hybrid Optimization",
+      "publication_date": "2026-12-16",
       "year": 2026,
       "authors": [
-        "Hee Yun Suh",
-        "Niraj Kumar Jha"
+        "Sandeep kaur",
+        "Ashwani Sethi"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.09024",
-      "arxiv_id": "2611.09024",
-      "url": "https://doi.org/10.48550/arxiv.2611.09024",
+      "venue": "International Journal of Innovative Science and Research Technology (IJISRT)",
+      "type": "review",
+      "doi": "10.38124/ijisrt/26dec337",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.38124/ijisrt/26dec337",
       "cites_lineage": [
         "openalex:W1690739335",
         "openalex:W1821462560",
-        "openalex:W2769312802",
         "openalex:W2787752464",
-        "openalex:W2963140444"
+        "openalex:W3034368386"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.097
+        "z": 1.268
       }
     },
     {
-      "id": "openalex:W7225305143",
-      "title": "Progressive knowledge distillation framework through multiple lessons for online action detection in industrial context",
-      "publication_date": "2026-11-05",
+      "id": "openalex:W7250209005",
+      "title": "Knowledge Distillation with Dual-State Memory (DMem)",
+      "publication_date": "2026-12-10",
       "year": 2026,
       "authors": [
-        "Toufik Benmessabih",
-        "Rim Slama",
-        "Vincent Havard",
-        "David Baudry"
+        "Majid Najafibaghrabad",
+        "D. Sharifi",
+        "Navid Kalantary"
       ],
       "authors_truncated": false,
-      "venue": "Neurocomputing",
-      "type": "article",
-      "doi": "10.1016/j.neucom.2026.135586",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.neucom.2026.135586",
-      "cites_lineage": [
-        "openalex:W2739879705",
-        "openalex:W2963140444",
-        "openalex:W2996569511",
-        "openalex:W3034368386",
-        "openalex:W4404212170"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.23
-      }
-    },
-    {
-      "id": "openalex:W7225109628",
-      "title": "A temperature-adaptive logit-standardized knowledge distillation for lightweight network intrusion detection",
-      "publication_date": "2026-11-02",
-      "year": 2026,
-      "authors": [
-        "XiaoFang Dong",
-        "Kai Yang",
-        "JingChao Liu",
-        "Wen Chen"
-      ],
-      "authors_truncated": false,
-      "venue": "PLoS ONE",
-      "type": "article",
-      "doi": "10.1371/journal.pone.0361860",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1371/journal.pone.0361860",
-      "cites_lineage": [
-        "openalex:W1821462560",
-        "openalex:W3015735225",
-        "openalex:W3034368386",
-        "openalex:W4382458595",
-        "openalex:W4402667890"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.303
-      }
-    },
-    {
-      "id": "openalex:W7154505894",
-      "title": "Rethinking On-Policy Distillation of Large Language Models: Phenomenology, Mechanism, and Recipe",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Yaxuan Li",
-        "Yuxin Zuo",
-        "Bingxiang He",
-        "Jinqian Zhang",
-        "Chaojun Xiao"
-      ],
-      "authors_truncated": true,
-      "venue": "Transactions on machine learning research",
-      "type": "article",
-      "doi": "10.48550/arxiv.2604.13016",
-      "arxiv_id": "2604.13016",
-      "url": "https://doi.org/10.48550/arxiv.2604.13016",
-      "cites_lineage": [
-        "openalex:W1821462560",
-        "openalex:W2963736842",
-        "openalex:W2979125527",
-        "openalex:W2996569511",
-        "openalex:W4380993498"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.516
-      }
-    },
-    {
-      "id": "openalex:W7225196718",
-      "title": "Label Smoothing in Disguise? Gated Knowledge Distillation for Low-Resource Bangla Generation",
-      "publication_date": "2026-10-31",
-      "year": 2026,
-      "authors": [
-        "Dipto Sumit",
-        "Zobeida Zaman Chowdhury",
-        "Syeda Fabiayee Jahan",
-        "Farig Sadeque"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.01065",
-      "arxiv_id": "2611.01065",
-      "url": "https://doi.org/10.48550/arxiv.2611.01065",
+      "doi": "10.5281/zenodo.24949996",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24949996",
       "cites_lineage": [
+        "openalex:W1690739335",
         "openalex:W1821462560",
-        "openalex:W2963140444",
         "openalex:W2963736842",
-        "openalex:W2996569511",
-        "openalex:W3034756453"
+        "openalex:W2964222566"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.138
+        "z": 2.259
       }
     },
     {
@@ -1072,7 +1160,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.301
+        "z": 1.341
       }
     },
     {
@@ -1101,7 +1189,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.417
+        "z": 1.459
       }
     },
     {
@@ -1127,7 +1215,36 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.637
+        "z": 1.683
+      }
+    },
+    {
+      "id": "openalex:W7239840700",
+      "title": "CIRKDV2: Cross-Image Relational Knowledge Distillation With Contextual Modeling for Efficient Semantic Segmentation",
+      "publication_date": "2026-11-25",
+      "year": 2026,
+      "authors": [
+        "Chuanguang Yang",
+        "Yu Wang",
+        "Chengqing Yu",
+        "Xinqiang Yu",
+        "Wei Feng"
+      ],
+      "authors_truncated": true,
+      "venue": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+      "type": "article",
+      "doi": "10.1109/tpami.2026.3756979",
+      "arxiv_id": "2611.34795",
+      "url": "https://doi.org/10.1109/tpami.2026.3756979",
+      "cites_lineage": [
+        "openalex:W1690739335",
+        "openalex:W1821462560",
+        "openalex:W2921853515",
+        "openalex:W3188026614"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.421
       }
     },
     {
@@ -1156,7 +1273,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.583
+        "z": 1.628
       }
     },
     {
@@ -1185,7 +1302,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.444
+        "z": 1.486
       }
     },
     {
@@ -1213,89 +1330,89 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.336
+        "z": 1.377
       }
     },
     {
-      "id": "openalex:W7225412050",
-      "title": "$D^2$-OPD: Separating Direction and Distance in Extrapolative On-Policy Distillation",
-      "publication_date": "2026-11-04",
+      "id": "openalex:W7130536286",
+      "title": "KD4MT: A Survey of Knowledge Distillation for Machine Translation",
+      "publication_date": "2026-12-18",
       "year": 2026,
       "authors": [
-        "Bowen Fang",
-        "Dingmin Wang",
-        "Hengzhi Pei"
+        "Ona de Gibert",
+        "Joseph Attieh",
+        "Timothee Mickus",
+        "Yves Scherrer",
+        "Jörg Tiedemann"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.07241",
-      "arxiv_id": "2611.07241",
-      "url": "https://doi.org/10.48550/arxiv.2611.07241",
+      "venue": "Computational Linguistics",
+      "type": "article",
+      "doi": "10.1162/coli.a.651",
+      "arxiv_id": "2602.15845",
+      "url": "https://doi.org/10.1162/coli.a.651",
       "cites_lineage": [
         "openalex:W1821462560",
         "openalex:W2963736842",
-        "openalex:W2964222566",
-        "openalex:W2996569511"
+        "openalex:W3034368386"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.66
+        "z": 2.245
       }
     },
     {
-      "id": "openalex:W7225226034",
-      "title": "Shuffled OPSD: When Semantic Consistency Hurts On-Policy Self-Distillation?",
-      "publication_date": "2026-11-03",
+      "id": "openalex:W7252561880",
+      "title": "Inertial Sensor-to-Vision Knowledge Distillation Network for human action recognition",
+      "publication_date": "2026-12-16",
       "year": 2026,
       "authors": [
-        "Qingyuan Zheng",
-        "Zhihao Dou"
+        "Yang Chen",
+        "Siyuan Liu",
+        "Hongkun Zhao",
+        "Kang Li"
+      ],
+      "authors_truncated": false,
+      "venue": "The Journal of Supercomputing",
+      "type": "article",
+      "doi": "10.1007/s11227-026-09004-4",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s11227-026-09004-4",
+      "cites_lineage": [
+        "openalex:W1821462560",
+        "openalex:W2964161024",
+        "openalex:W2986015886"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.769
+      }
+    },
+    {
+      "id": "openalex:W7252496146",
+      "title": "Same Answer, Different Lesson: Defending On-Policy Distillation via Signal Decoupling",
+      "publication_date": "2026-12-15",
+      "year": 2026,
+      "authors": [
+        "Yufan Zhou",
+        "Suyun Zhao",
+        "Hong Chen",
+        "Cuiping Li"
       ],
       "authors_truncated": false,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.04958",
-      "arxiv_id": "2611.04958",
-      "url": "https://doi.org/10.48550/arxiv.2611.04958",
+      "doi": "10.48550/arxiv.2612.23878",
+      "arxiv_id": "2612.23878",
+      "url": "https://doi.org/10.48550/arxiv.2612.23878",
       "cites_lineage": [
         "openalex:W1821462560",
-        "openalex:W2253986341",
         "openalex:W2963736842",
         "openalex:W4380993498"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.747
-      }
-    },
-    {
-      "id": "openalex:W7225193619",
-      "title": "Search-Aware On-Policy Self-Distillation with Sibling Alignment for Generative Recommendation",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Rongfeng Guo",
-        "Zhuang Zhuang",
-        "Ji Dai",
-        "Peng Zhao",
-        "Shijie Li"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.01568",
-      "arxiv_id": "2611.01568",
-      "url": "https://doi.org/10.48550/arxiv.2611.01568",
-      "cites_lineage": [
-        "openalex:W1821462560",
-        "openalex:W2963736842",
-        "openalex:W3034368386",
-        "openalex:W4226426325"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.286
+        "z": 1.394
       }
     },
     {
@@ -1321,7 +1438,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.941
+        "z": 0.975
       }
     },
     {
@@ -1349,7 +1466,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.836
+        "z": 1.886
       }
     },
     {
@@ -1373,169 +1490,59 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.279
+        "z": 1.318
       }
     },
     {
-      "id": "openalex:W7242346146",
-      "title": "Distilling Model-Inherent Reasoning Circuit for Large Language Models",
-      "publication_date": "2026-12-02",
+      "id": "openalex:W7244826636",
+      "title": "Prune What the Teacher Can Repair: Distillation-Aware Pruning for LLMs",
+      "publication_date": "2026-12-05",
       "year": 2026,
       "authors": [
-        "Wenshui Luo",
-        "Jialiang Tang",
-        "Jie Yang",
-        "Chen Gong"
+        "Shuozhe Li",
+        "Shuhang Tan",
+        "Radoslav Ivanov",
+        "Liu Leqi",
+        "Amy Zhang"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
+      "venue": "alphaXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2612.03091",
-      "arxiv_id": "2612.03091",
-      "url": "https://doi.org/10.48550/arxiv.2612.03091",
-      "cites_lineage": [
-        "openalex:W1821462560",
-        "openalex:W2963736842",
-        "openalex:W3177196641"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.97
-      }
-    },
-    {
-      "id": "openalex:W7242189458",
-      "title": "On the interaction of knowledge distillation and network growth",
-      "publication_date": "2026-12-01",
-      "year": 2026,
-      "authors": [
-        "Elie Saad",
-        "Ivan Kharkov",
-        "Stéphane Rivaud"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2612.01595",
-      "arxiv_id": "2612.01595",
-      "url": "https://doi.org/10.48550/arxiv.2612.01595",
-      "cites_lineage": [
-        "openalex:W1821462560",
-        "openalex:W2979125527",
-        "openalex:W2996569511"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.231
-      }
-    },
-    {
-      "id": "openalex:W7241587328",
-      "title": "Efficient Multilabel Bangla Cyberbullying Detection: A Deployment-Aware Study of Knowledge Distillation and Structured Pruning",
-      "publication_date": "2026-11-30",
-      "year": 2026,
-      "authors": [
-        "Saif Siddique",
-        "Md. Sultanul Islam Ovi",
-        "Mahbuba Habib",
-        "Miraj Uddin Chowdhury",
-        "Ann Naser Nabil"
-      ],
-      "authors_truncated": true,
-      "venue": "Research Square",
-      "type": "preprint",
-      "doi": "10.21203/rs.3.rs-11898329/v1",
+      "doi": "10.83249/spgg-ts15",
       "arxiv_id": null,
-      "url": "https://doi.org/10.21203/rs.3.rs-11898329/v1",
+      "url": "https://doi.org/10.83249/spgg-ts15",
       "cites_lineage": [
         "openalex:W1821462560",
         "openalex:W2979125527",
-        "openalex:W2996569511"
+        "openalex:W4386071640"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.299
+        "z": 1.893
       }
     },
     {
-      "id": "openalex:W7241595130",
-      "title": "Beyond High Accuracy: A Critical Re-Evaluation of Knowledge Distillation and Data Splitting in Driver Drowsiness Detection",
-      "publication_date": "2026-11-30",
+      "id": "openalex:W7242601147",
+      "title": "Mechanistic Distillation using Attributed Graph Alignment",
+      "publication_date": "2026-12-04",
       "year": 2026,
       "authors": [
-        "M. Alshaikha Ali",
-        "A. Lakizadeh"
+        "Shreejeet Sahay"
       ],
       "authors_truncated": false,
-      "venue": "African Journal Of Applied Research",
-      "type": "article",
-      "doi": "10.26437/wpc97j80",
+      "venue": "Libra",
+      "type": "dissertation",
+      "doi": "10.18130/gdgz-3j19",
       "arxiv_id": null,
-      "url": "https://doi.org/10.26437/wpc97j80",
+      "url": "https://doi.org/10.18130/gdgz-3j19",
       "cites_lineage": [
+        "openalex:W1690739335",
         "openalex:W1821462560",
-        "openalex:W2979125527",
         "openalex:W3034368386"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.521
-      }
-    },
-    {
-      "id": "openalex:W7130536286",
-      "title": "KD4MT: A Survey of Knowledge Distillation for Machine Translation",
-      "publication_date": "2026-11-21",
-      "year": 2026,
-      "authors": [
-        "Ona de Gibert",
-        "Joseph Attieh",
-        "Timothee Mickus",
-        "Yves Scherrer",
-        "Jörg Tiedemann"
-      ],
-      "authors_truncated": false,
-      "venue": "Computational Linguistics",
-      "type": "article",
-      "doi": "10.1162/coli.a.651",
-      "arxiv_id": "2602.15845",
-      "url": "https://doi.org/10.1162/coli.a.651",
-      "cites_lineage": [
-        "openalex:W1821462560",
-        "openalex:W2963736842",
-        "openalex:W3034368386"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.161
-      }
-    },
-    {
-      "id": "openalex:W7225382284",
-      "title": "Reinforcing What the Student Has Learned: Teacher-Guided On-Policy Distillation",
-      "publication_date": "2026-11-05",
-      "year": 2026,
-      "authors": [
-        "Bozhen Fang",
-        "Linhao Zhong",
-        "Xuehao Wang",
-        "Huanyi Zheng",
-        "Hao Chen"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.07722",
-      "arxiv_id": "2611.07722",
-      "url": "https://doi.org/10.48550/arxiv.2611.07722",
-      "cites_lineage": [
-        "openalex:W1821462560",
-        "openalex:W2963736842",
-        "openalex:W4380993498"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.388
+        "z": 1.533
       }
     }
   ]

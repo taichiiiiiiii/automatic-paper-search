@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Mixture of Experts",
   "slug": "mixture-of-experts",
-  "generated_at": "2026-12-14T13:10:01Z",
+  "generated_at": "2026-12-21T00:31:30Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-31",
-    "to": "2026-12-14",
+    "from": "2026-11-07",
+    "to": "2026-12-21",
     "days": 45
   },
   "lineage_generated_at": "2026-10-11T10:37:39.251000Z",
@@ -21,18 +21,18 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 967
+    "pool_size": 1036
   },
   "stats": {
-    "fetched": 947,
+    "fetched": 1015,
     "in_lineage": 0,
-    "excluded_type": 2,
-    "below_min_cites": 644,
-    "pages": 5,
+    "excluded_type": 4,
+    "below_min_cites": 693,
+    "pages": 6,
     "truncated": false,
-    "off_topic": 195,
-    "kept": 106,
-    "capped": 56
+    "off_topic": 202,
+    "kept": 114,
+    "capped": 64
   },
   "items": [
     {
@@ -64,7 +64,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.684
+        "z": 1.639
       }
     },
     {
@@ -93,7 +93,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.342
+        "z": 2.284
       }
     },
     {
@@ -124,7 +124,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.183
+        "z": 1.147
       }
     },
     {
@@ -154,7 +154,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.512
+        "z": 1.47
       }
     },
     {
@@ -184,7 +184,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.219
+        "z": 2.164
       }
     },
     {
@@ -213,63 +213,115 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.545
+        "z": 2.485
       }
     },
     {
-      "id": "openalex:W7225654328",
-      "title": "Rethinking MoE Load Balancing as Feedback Control",
-      "publication_date": "2026-11-06",
+      "id": "openalex:W7252944230",
+      "title": "NuXS: Efficient Execution of Adaptive-Compute MoEs",
+      "publication_date": "2026-12-17",
       "year": 2026,
       "authors": [
-        "Yikun Hou",
-        "Alp Yurtsever"
+        "Philipp Guevorguian",
+        "Armen Aghajanyan",
+        "Akshat Shrivastava"
       ],
       "authors_truncated": false,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.09252",
-      "arxiv_id": "2611.09252",
-      "url": "https://doi.org/10.48550/arxiv.2611.09252",
-      "cites_lineage": [
-        "openalex:W1593114658",
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3122317902",
-        "openalex:W3147874613"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.001
-      }
-    },
-    {
-      "id": "openalex:W7225185812",
-      "title": "When Does Sparse Routing Help? The Geometry of Expert Separation in Mixture of Experts",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Huy Nguyen",
-        "Dung Le",
-        "Alessandro Rinaldo",
-        "Nhat Ho"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.01602",
-      "arxiv_id": "2611.01602",
-      "url": "https://doi.org/10.48550/arxiv.2611.01602",
+      "doi": "10.48550/arxiv.2612.27681",
+      "arxiv_id": "2612.27681",
+      "url": "https://doi.org/10.48550/arxiv.2612.27681",
       "cites_lineage": [
         "openalex:W2581624817",
         "openalex:W3119866685",
         "openalex:W3122317902",
-        "openalex:W3170943566",
         "openalex:W4200634402"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.807
+        "z": 2.076
+      }
+    },
+    {
+      "id": "openalex:W7252865801",
+      "title": "Phase-MoE: A Co-Design to Bound the Expert Explosion in Block Diffusion Language Models",
+      "publication_date": "2026-12-16",
+      "year": 2026,
+      "authors": [
+        "Van-Hoan Trinh",
+        "Vincent Pauline",
+        "Stefan Bauer"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.27657",
+      "arxiv_id": "2612.27657",
+      "url": "https://doi.org/10.48550/arxiv.2612.27657",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3122317902",
+        "openalex:W4200634402"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.821
+      }
+    },
+    {
+      "id": "openalex:W4404942814",
+      "title": "Mixture of experts enables efficient, effective and interpretable protein representation",
+      "publication_date": "2026-12-15",
+      "year": 2026,
+      "authors": [
+        "Ning Sun",
+        "Shuxian Zou",
+        "Tianhua Tao",
+        "Sazan Mahbub",
+        "Pan Li"
+      ],
+      "authors_truncated": true,
+      "venue": "Nature Methods",
+      "type": "article",
+      "doi": "10.1038/s41592-026-03410-5",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1038/s41592-026-03410-5",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3122317902",
+        "openalex:W3170943566"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.783
+      }
+    },
+    {
+      "id": "openalex:W7252531629",
+      "title": "CMoE: Coarse-Grained Structured Sparsity in LLMs for Efficient Compute and Data Movement",
+      "publication_date": "2026-12-14",
+      "year": 2026,
+      "authors": [
+        "Ga-Chun Lin"
+      ],
+      "authors_truncated": false,
+      "venue": "TSpace (University of Toronto)",
+      "type": "dissertation",
+      "doi": null,
+      "arxiv_id": null,
+      "url": "https://openalex.org/W7252531629",
+      "cites_lineage": [
+        "openalex:W2242818861",
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W4200634402"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.179
       }
     },
     {
@@ -298,7 +350,32 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.278
+        "z": 2.222
+      }
+    },
+    {
+      "id": "openalex:W7247607456",
+      "title": "Mixture of experts: load balancing losses and router collapse",
+      "publication_date": "2026-12-06",
+      "year": 2026,
+      "authors": [
+        "Mehmet Emin YAYLA"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "article",
+      "doi": "10.5281/zenodo.24896476",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24896476",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3147874613",
+        "openalex:W3212449162"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.526
       }
     },
     {
@@ -327,7 +404,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.566
+        "z": 2.504
       }
     },
     {
@@ -352,7 +429,34 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.361
+        "z": 1.322
+      }
+    },
+    {
+      "id": "openalex:W7202366060",
+      "title": "APEX: Adaptive Expert Prefetching for Memory-Efficient Edge MoE Inference",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Alish Kanani",
+        "Layan Badawi",
+        "Umit Yusuf Ogras"
+      ],
+      "authors_truncated": false,
+      "venue": "IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems",
+      "type": "article",
+      "doi": "10.1109/tcad.2026.3725973",
+      "arxiv_id": "2608.11688",
+      "url": "https://doi.org/10.1109/tcad.2026.3725973",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3122317902",
+        "openalex:W3147874613"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.656
       }
     },
     {
@@ -381,7 +485,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.124
+        "z": 2.07
       }
     },
     {
@@ -410,7 +514,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.992
+        "z": 1.941
       }
     },
     {
@@ -437,7 +541,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.523
+        "z": 1.481
       }
     },
     {
@@ -466,36 +570,33 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.018
+        "z": 1.966
       }
     },
     {
-      "id": "openalex:W7225168401",
-      "title": "MAPO: Mixture of Experts with Alternating Policy Optimization for Universal Humanoid Motion Tracking",
-      "publication_date": "2026-11-02",
+      "id": "openalex:W7252417267",
+      "title": "M$^2$-Merge: Modality-Compatible Expert Merging for Multimodal Mixture-of-Experts Models",
+      "publication_date": "2026-12-14",
       "year": 2026,
       "authors": [
-        "Seonghyeon Lim",
-        "Hyeonwoo Lee",
-        "Mincheol Kim",
-        "Kimin Lee",
-        "Hyun Myung"
+        "Lin Li",
+        "Jiajun Yu",
+        "Yan Wang"
       ],
       "authors_truncated": false,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.02613",
-      "arxiv_id": "2611.02613",
-      "url": "https://doi.org/10.48550/arxiv.2611.02613",
+      "doi": "10.48550/arxiv.2612.21671",
+      "arxiv_id": "2612.21671",
+      "url": "https://doi.org/10.48550/arxiv.2612.21671",
       "cites_lineage": [
         "openalex:W2581624817",
         "openalex:W3119866685",
-        "openalex:W3122317902",
-        "openalex:W3170943566"
+        "openalex:W4200634402"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.661
+        "z": 1.796
       }
     },
     {
@@ -523,7 +624,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.283
+        "z": 1.246
       }
     },
     {
@@ -551,7 +652,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.287
+        "z": 0.267
       }
     },
     {
@@ -579,7 +680,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.081
+        "z": 1.047
       }
     },
     {
@@ -607,7 +708,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.369
+        "z": 1.329
       }
     },
     {
@@ -625,9 +726,9 @@
       "authors_truncated": true,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": null,
+      "doi": "10.48550/arxiv.2612.17604",
       "arxiv_id": "2612.17604",
-      "url": "https://arxiv.org/abs/2612.17604",
+      "url": "https://doi.org/10.48550/arxiv.2612.17604",
       "cites_lineage": [
         "openalex:W2581624817",
         "openalex:W3119866685",
@@ -635,7 +736,31 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.222
+        "z": 2.167
+      }
+    },
+    {
+      "id": "openalex:W7249546415",
+      "title": "Superposition of Experts: Identifying Experts Within a Post-Trained Large Language Model",
+      "publication_date": "2026-12-09",
+      "year": 2026,
+      "authors": [
+        "Breeana Bellflower"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.25024104",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.25024104",
+      "cites_lineage": [
+        "openalex:W2242818861",
+        "openalex:W2581624817",
+        "openalex:W3119866685"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.393
       }
     },
     {
@@ -661,35 +786,32 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.054
+        "z": 2.002
       }
     },
     {
-      "id": "openalex:W7248765113",
-      "title": "CMoE: Coarse-Grained Structured Sparsity in LLMs for Efficient Compute and Data Movement",
-      "publication_date": "2026-12-06",
+      "id": "openalex:W7244179098",
+      "title": "Relay Oscillations in Auxiliary-Loss-Free MoE Load Balancing",
+      "publication_date": "2026-12-04",
       "year": 2026,
       "authors": [
-        "Ga-Chun Lin",
-        "Toshiyuki Ichiba",
-        "Sameer Deshmukh",
-        "Takumi Honda",
-        "Takahide Yoshikawa"
+        "Rajasekhar Josyula",
+        "Lakshmi Sravya Vedantham"
       ],
-      "authors_truncated": true,
-      "venue": "arXiv",
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2612.09817",
-      "arxiv_id": "2612.09817",
-      "url": "https://doi.org/10.48550/arxiv.2612.09817",
+      "doi": "10.5281/zenodo.24854620",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24854620",
       "cites_lineage": [
         "openalex:W2581624817",
         "openalex:W3119866685",
-        "openalex:W4200634402"
+        "openalex:W3122317902"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.551
+        "z": 0.33
       }
     },
     {
@@ -714,7 +836,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.367
+        "z": 2.309
       }
     },
     {
@@ -739,7 +861,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.539
+        "z": 1.497
       }
     },
     {
@@ -765,7 +887,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.365
+        "z": 2.308
       }
     },
     {
@@ -790,7 +912,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.996
+        "z": 2.927
       }
     },
     {
@@ -818,7 +940,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.013
+        "z": 0.981
       }
     },
     {
@@ -845,7 +967,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.178
+        "z": 1.142
       }
     },
     {
@@ -873,7 +995,56 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.79
+        "z": 1.743
+      }
+    },
+    {
+      "id": "openalex:W7241985372",
+      "title": "Superposition of Experts: Training Overlapping Neuron Masks for Faster Decode",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Breeana Bellflower",
+        "Bellflower Labs"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24729988",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24729988",
+      "cites_lineage": [
+        "openalex:W2242818861",
+        "openalex:W2581624817",
+        "openalex:W3119866685"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.893
+      }
+    },
+    {
+      "id": "openalex:W7241650318",
+      "title": "LiqoMind: Strong by Construction",
+      "publication_date": "2026-11-30",
+      "year": 2026,
+      "authors": [
+        "Shuhao Lou"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24576466",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24576466",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3122317902"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.454
       }
     },
     {
@@ -901,7 +1072,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.479
+        "z": 2.419
       }
     },
     {
@@ -928,7 +1099,115 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.38
+        "z": 1.341
+      }
+    },
+    {
+      "id": "openalex:W7240098125",
+      "title": "DuoMI: Dual Mutual Information Regularization for Expert Reuse in Looped Transformers",
+      "publication_date": "2026-11-25",
+      "year": 2026,
+      "authors": [
+        "Xinlai Kang",
+        "Zhenhe Wu",
+        "Haoyu Wang",
+        "Weihua He",
+        "Yaping Jin"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.33952",
+      "arxiv_id": "2611.33952",
+      "url": "https://doi.org/10.48550/arxiv.2611.33952",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3122317902"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.448
+      }
+    },
+    {
+      "id": "openalex:W7239741057",
+      "title": "Breaking Routing And Inter-device Dependencies in Mixture-of-Experts",
+      "publication_date": "2026-11-24",
+      "year": 2026,
+      "authors": [
+        "John Zarka",
+        "Danyal Ahmed",
+        "Eugene Belilovsky",
+        "Edouard Oyallon"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.32572",
+      "arxiv_id": "2611.32572",
+      "url": "https://doi.org/10.48550/arxiv.2611.32572",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3122317902"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.297
+      }
+    },
+    {
+      "id": "openalex:W7239871104",
+      "title": "FN-Prune: Training-Free Expert Pruning with Finite RMSNorm Perturbations",
+      "publication_date": "2026-11-24",
+      "year": 2026,
+      "authors": [
+        "Zeyan Li",
+        "Jianfeng Xu"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.31747",
+      "arxiv_id": "2611.31747",
+      "url": "https://doi.org/10.48550/arxiv.2611.31747",
+      "cites_lineage": [
+        "openalex:W3119866685",
+        "openalex:W3122317902",
+        "openalex:W4200634402"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.713
+      }
+    },
+    {
+      "id": "openalex:W7238763559",
+      "title": "PACE-MoE: A Plan-Adaptive Mixture-of-Experts Framework for Cost-Aware Multimodal Pubertal Development Assessment Under Modality and Resource Constraints",
+      "publication_date": "2026-11-23",
+      "year": 2026,
+      "authors": [
+        "Hongbo Zhu",
+        "Yuhan Fu",
+        "Xintong Ma",
+        "Yuanguo Bi",
+        "Le Ha"
+      ],
+      "authors_truncated": true,
+      "venue": "Diagnostics",
+      "type": "article",
+      "doi": "10.3390/diagnostics16233937",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/diagnostics16233937",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3170943566"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.396
       }
     },
     {
@@ -956,7 +1235,31 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.92
+        "z": 0.889
+      }
+    },
+    {
+      "id": "openalex:W7236758241",
+      "title": "Stabilizing Bandit Mixture-of-Experts and Zipfian Stream Clustering via Router Replay and Clamped Laguerre Potentials",
+      "publication_date": "2026-11-19",
+      "year": 2026,
+      "authors": [
+        "Felipe Provezano Coutinho"
+      ],
+      "authors_truncated": false,
+      "venue": "SSRN Electronic Journal",
+      "type": "preprint",
+      "doi": "10.2139/ssrn.7730183",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.2139/ssrn.7730183",
+      "cites_lineage": [
+        "openalex:W2242818861",
+        "openalex:W2581624817",
+        "openalex:W3119866685"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.009
       }
     },
     {
@@ -983,32 +1286,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.332
-      }
-    },
-    {
-      "id": "openalex:W7236717779",
-      "title": "MoMoVL: Modality-Aware Adaptive Compression for On-Device Sparsely-Activated Vision-Language Models",
-      "publication_date": "2026-11-18",
-      "year": 2026,
-      "authors": [
-        "Dongkeun Lee",
-        "Wonjun Lee"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.23695",
-      "arxiv_id": "2611.23695",
-      "url": "https://doi.org/10.48550/arxiv.2611.23695",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3122317902"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.033
+        "z": 0.312
       }
     },
     {
@@ -1036,7 +1314,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.252
+        "z": 1.215
       }
     },
     {
@@ -1064,7 +1342,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.882
+        "z": 1.834
       }
     },
     {
@@ -1092,325 +1370,33 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.491
+        "z": 1.45
       }
     },
     {
-      "id": "openalex:W7203554482",
-      "title": "Foundation-MoE: Sparse residual routing over pretrained time-series models for day-ahead electricity price forecasting",
-      "publication_date": "2026-11-09",
+      "id": "openalex:W7225720270",
+      "title": "Dialect-Aware Sparse Mixture-of-Experts Conformer for Marathi Automatic Speech Recognition",
+      "publication_date": "2026-11-10",
       "year": 2026,
       "authors": [
-        "Yi Zheng",
-        "Hang Fan",
-        "Tian Sun",
-        "Wei Wei",
-        "Songling Huang"
+        "Aditya Kinjawadekar",
+        "Surender Kannaiyan",
+        "Saugata Sinha"
       ],
       "authors_truncated": false,
-      "venue": "Energy Conversion and Management X",
-      "type": "article",
-      "doi": "10.1016/j.ecmx.2026.102441",
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24106418",
       "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.ecmx.2026.102441",
+      "url": "https://doi.org/10.5281/zenodo.24106418",
       "cites_lineage": [
         "openalex:W2581624817",
         "openalex:W3119866685",
-        "openalex:W3122317902"
+        "openalex:W3215427016"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.169
-      }
-    },
-    {
-      "id": "openalex:W7225796255",
-      "title": "One-Sided Expert-Parallel All-to-All for Mixture-of-Experts Inference over NVLink",
-      "publication_date": "2026-11-09",
-      "year": 2026,
-      "authors": [
-        "Bo Li",
-        "Chulian Zhang",
-        "Or Biri",
-        "Anthony Chang",
-        "Антон Корж"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.13188",
-      "arxiv_id": "2611.13188",
-      "url": "https://doi.org/10.48550/arxiv.2611.13188",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3122317902"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.566
-      }
-    },
-    {
-      "id": "openalex:W7225735727",
-      "title": "OOM: Offload-Optimized Full-Parameter MoE Training via Memory-Execution Co-Design",
-      "publication_date": "2026-11-08",
-      "year": 2026,
-      "authors": [
-        "Ruijia Yang",
-        "Shiyuan Lin",
-        "Chengxi Liao",
-        "Zeyi Wen"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.11364",
-      "arxiv_id": "2611.11364",
-      "url": "https://doi.org/10.48550/arxiv.2611.11364",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3122317902"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.809
-      }
-    },
-    {
-      "id": "openalex:W7225737869",
-      "title": "Ostinato: Low-Latency CPU-GPU MoE Inference for Local Agents",
-      "publication_date": "2026-11-08",
-      "year": 2026,
-      "authors": [
-        "Junning Zhu",
-        "Jianxiong Guo"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.11533",
-      "arxiv_id": "2611.11533",
-      "url": "https://doi.org/10.48550/arxiv.2611.11533",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3122317902"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.965
-      }
-    },
-    {
-      "id": "openalex:W7225757454",
-      "title": "Anatomy-Activated Mixture-of-Experts for 3D Medical Vision-Language Pre-training",
-      "publication_date": "2026-11-07",
-      "year": 2026,
-      "authors": [
-        "Szymon Płotka",
-        "Gizem Mert",
-        "Pedro R. A. S. Bassi",
-        "Wenxuan Li",
-        "Zongwei Zhou"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.10960",
-      "arxiv_id": "2611.10960",
-      "url": "https://doi.org/10.48550/arxiv.2611.10960",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3170943566"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.33
-      }
-    },
-    {
-      "id": "openalex:W7215086858",
-      "title": "RouteRec: Behavior-Guided Sparse Routing for Sequential Recommendation",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Junyeong Song",
-        "Jaemin Yoo"
-      ],
-      "authors_truncated": false,
-      "venue": "ACM International Conference on Information and Knowledge Management (CIKM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3799682.3841104",
-      "arxiv_id": "2609.39007",
-      "url": "https://doi.org/10.1145/3799682.3841104",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W2809290718",
-        "openalex:W3119866685"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.337
-      }
-    },
-    {
-      "id": "openalex:W7225096628",
-      "title": "Give Me MoE: Dynamic Expert Routing for Inductive Graph-based Recommendation",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Liana Mardanova",
-        "Denis Krasilnikov",
-        "Oleg Lashinin",
-        "Marina Ananyeva",
-        "Ilya Makarov"
-      ],
-      "authors_truncated": false,
-      "venue": "ACM International Conference on Information and Knowledge Management (CIKM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3799682.3839967",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1145/3799682.3839967",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W2809290718",
-        "openalex:W3170943566"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.523
-      }
-    },
-    {
-      "id": "openalex:W7225380241",
-      "title": "Learning When to Invoke the Head: Routing-Aware Early Exit for MoE Language Models",
-      "publication_date": "2026-11-06",
-      "year": 2026,
-      "authors": [
-        "Sangwoo Park"
-      ],
-      "authors_truncated": false,
-      "venue": "Electronics",
-      "type": "article",
-      "doi": "10.3390/electronics15215159",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.3390/electronics15215159",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3122317902",
-        "openalex:W4200634402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.591
-      }
-    },
-    {
-      "id": "openalex:W7225404165",
-      "title": "AdaFloor: Adaptive Floor Planning and Rank-Time Reuse for Long-Tail MoE RL Rollouts",
-      "publication_date": "2026-11-04",
-      "year": 2026,
-      "authors": [
-        "Jia Wei",
-        "Ziyi Qiu",
-        "Yi Xu",
-        "Xuehai Qian"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.06984",
-      "arxiv_id": "2611.06984",
-      "url": "https://doi.org/10.48550/arxiv.2611.06984",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3122317902"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.708
-      }
-    },
-    {
-      "id": "openalex:W7225236857",
-      "title": "AeroMoE: A resource-efficient collaborative aerial edge AI system for MoE inference",
-      "publication_date": "2026-11-01",
-      "year": 2026,
-      "authors": [
-        "Mingyi Dong",
-        "Dixiang Gao",
-        "Liangliang Fu",
-        "Shulei Zeng",
-        "Qing Wei"
-      ],
-      "authors_truncated": true,
-      "venue": "Journal of Information and Intelligence",
-      "type": "article",
-      "doi": "10.1016/j.jiixd.2026.10.003",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.jiixd.2026.10.003",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W4200634402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.243
-      }
-    },
-    {
-      "id": "openalex:W7250401065",
-      "title": "Mixture of Experts Architecture with Dynamic Routing and Load Balancing for Scalable Multi-Task Deep Learning Across Heterogeneous Vision and Language Tasks",
-      "publication_date": "2026-12-11",
-      "year": 2026,
-      "authors": [
-        "Akhila Tumu",
-        "Vamsi Krishna Tadisetti",
-        "Putta Pramod Kumar",
-        "Shaik Masthan Ashraff",
-        "Indraja Lingamaneni"
-      ],
-      "authors_truncated": false,
-      "venue": "International Research Journal on Advanced Engineering Hub (IRJAEH)",
-      "type": "article",
-      "doi": "10.47392/irjaeh.2026.0799",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.47392/irjaeh.2026.0799",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.45
-      }
-    },
-    {
-      "id": "openalex:W7251523023",
-      "title": "Routers Route Routers: Your MoE's Internal Router Is Secretly an External LLM Router",
-      "publication_date": "2026-12-11",
-      "year": 2026,
-      "authors": [
-        "Jia Tang"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": null,
-      "arxiv_id": "2612.18311",
-      "url": "https://arxiv.org/abs/2612.18311",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.708
+        "z": 0.575
       }
     }
   ]

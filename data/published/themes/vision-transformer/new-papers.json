@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Vision Transformer",
   "slug": "vision-transformer",
-  "generated_at": "2026-12-14T13:10:01Z",
+  "generated_at": "2026-12-21T00:31:30Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-31",
-    "to": "2026-12-14",
+    "from": "2026-11-07",
+    "to": "2026-12-21",
     "days": 45
   },
   "lineage_generated_at": "2026-10-11T10:13:25.333000Z",
@@ -21,18 +21,18 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 4364
+    "pool_size": 4475
   },
   "stats": {
-    "fetched": 4344,
+    "fetched": 4455,
     "in_lineage": 0,
-    "excluded_type": 23,
-    "below_min_cites": 3054,
-    "pages": 22,
+    "excluded_type": 37,
+    "below_min_cites": 3157,
+    "pages": 23,
     "truncated": false,
     "off_topic": 1042,
-    "kept": 225,
-    "capped": 175
+    "kept": 219,
+    "capped": 169
   },
   "items": [
     {
@@ -63,7 +63,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.526
+        "z": 1.517
       }
     },
     {
@@ -92,66 +92,94 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.943
+        "z": 1.929
       }
     },
     {
-      "id": "openalex:W7225096907",
-      "title": "A survey of sparse attention in vision transformers: Taxonomy, methods and analysis",
-      "publication_date": "2026-11-02",
+      "id": "openalex:W7252919061",
+      "title": "Structure as State, Not Skip: Bridging Semantic Representation and Structural Detail for 3D Medical Image Segmentation",
+      "publication_date": "2026-12-17",
       "year": 2026,
       "authors": [
-        "Wenjin Yin",
-        "Zhicun Zhang",
-        "Yu Han",
-        "Xiaoqi Xi",
-        "Chaohua Wang"
+        "Peibo Song",
+        "Xiaotian Xue",
+        "Jinshuo Zhang",
+        "Xin Kang",
+        "Hongfan Zhao"
       ],
       "authors_truncated": true,
-      "venue": "Neural Networks",
-      "type": "review",
-      "doi": "10.1016/j.neunet.2026.109837",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.neunet.2026.109837",
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.28922",
+      "arxiv_id": "2612.28922",
+      "url": "https://doi.org/10.48550/arxiv.2612.28922",
       "cites_lineage": [
-        "openalex:W3119997354",
-        "openalex:W3131500599",
+        "openalex:W3094502228",
+        "openalex:W3127751679",
         "openalex:W3138516171",
-        "openalex:W3207918547",
-        "openalex:W4312349930",
-        "openalex:W4312560592"
+        "openalex:W3146097248",
+        "openalex:W4312443924"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.046
+        "z": 1.526
       }
     },
     {
-      "id": "openalex:W7226012847",
-      "title": "Intelligent Image Analysis Using Hybrid Deep Learning and Emerging Computational Techniques: A Comprehensive Review",
-      "publication_date": "2026-11-01",
+      "id": "openalex:W7252239527",
+      "title": "Uncertainty-aware selective attention in dynamic adaptive hybrid networks for image classification",
+      "publication_date": "2026-12-14",
       "year": 2026,
       "authors": [
-        "V. Kanmani",
-        "S. Srividhya"
+        "Ali Tezcan Sarizeybek",
+        "Ferdi Sarac"
       ],
       "authors_truncated": false,
-      "venue": "INTERANTIONAL JOURNAL OF SCIENTIFIC RESEARCH IN ENGINEERING AND MANAGEMENT",
+      "venue": "Scientific Reports",
       "type": "article",
-      "doi": "10.55041/ijsrem68928",
+      "doi": "10.1038/s41598-026-83228-5",
       "arxiv_id": null,
-      "url": "https://doi.org/10.55041/ijsrem68928",
+      "url": "https://doi.org/10.1038/s41598-026-83228-5",
       "cites_lineage": [
+        "openalex:W3094502228",
         "openalex:W3119997354",
         "openalex:W3127751679",
         "openalex:W3138516171",
-        "openalex:W4226002507",
-        "openalex:W4312443924",
-        "openalex:W4321232185"
+        "openalex:W4312443924"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.617
+        "z": 1.393
+      }
+    },
+    {
+      "id": "openalex:W7247669107",
+      "title": "Deep Learning for Visual Information Retrieval and Computer Vision: A Survey of Feature Fusion, Vision Transformers, and Image Re-Ranking",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Ruksar Fatima",
+        "Suhana Anjum",
+        "Ayesha Siddiqua",
+        "Aliza Mahvash",
+        "Ibtehal Noorin"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "article",
+      "doi": "10.5281/zenodo.24916828",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24916828",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3119997354",
+        "openalex:W3138516171",
+        "openalex:W3159481202",
+        "openalex:W4226002507"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.893
       }
     },
     {
@@ -162,7 +190,7 @@
       "authors": [
         "Ron Keuth",
         "Paul Kaftan",
-        "Mattias P. Heinrich"
+        "Mattias Paul Heinrich"
       ],
       "authors_truncated": false,
       "venue": "The Journal of Machine Learning for Biomedical Imaging",
@@ -179,7 +207,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.302
+        "z": 2.283
       }
     },
     {
@@ -208,7 +236,35 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.052
+        "z": 2.036
+      }
+    },
+    {
+      "id": "openalex:W7242446391",
+      "title": "Image Segmentation for Pattern Recognition in Intelligent Visual Systems: A Roadmap from Perception to Robotic Vision",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Matilde Lopes Sousa",
+        "Pedro Dinis Gaspar",
+        "Nuno José Matos Pereira"
+      ],
+      "authors_truncated": false,
+      "venue": "Computers",
+      "type": "article",
+      "doi": "10.3390/computers15120894",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/computers15120894",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3127751679",
+        "openalex:W3138516171",
+        "openalex:W3161838454",
+        "openalex:W4312443924"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.655
       }
     },
     {
@@ -235,7 +291,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.75
+        "z": 1.738
       }
     },
     {
@@ -263,7 +319,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.335
+        "z": 2.315
       }
     },
     {
@@ -291,7 +347,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.597
+        "z": 1.587
       }
     },
     {
@@ -321,7 +377,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.61
+        "z": 1.6
       }
     },
     {
@@ -349,36 +405,61 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.312
+        "z": 1.304
       }
     },
     {
-      "id": "openalex:W7172403581",
-      "title": "Modern computer vision from CNNs to foundation models: a unified framework for representation learning",
-      "publication_date": "2026-11-05",
+      "id": "openalex:W7252601458",
+      "title": "Jenith: Seeing Without Paying Attention",
+      "publication_date": "2026-12-17",
       "year": 2026,
       "authors": [
-        "Abdelmalik Moujahid",
-        "Fadi Dornaika",
-        "Salah Eddine Mechkouri",
-        "Jesus Cigales Canga"
+        "Md Rakibul Islam Rocky"
       ],
       "authors_truncated": false,
-      "venue": "Artificial Intelligence Review",
-      "type": "article",
-      "doi": "10.1007/s10462-026-11735-y",
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.25307064",
       "arxiv_id": null,
-      "url": "https://doi.org/10.1007/s10462-026-11735-y",
+      "url": "https://doi.org/10.5281/zenodo.25307064",
       "cites_lineage": [
-        "openalex:W3119997354",
+        "openalex:W3094502228",
         "openalex:W3138516171",
-        "openalex:W3159481202",
-        "openalex:W4226002507",
+        "openalex:W3146097248",
         "openalex:W4312443924"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.161
+        "z": 1.396
+      }
+    },
+    {
+      "id": "openalex:W7252307086",
+      "title": "Collaborative Token Reduction with Reconstruction Distillation for Vision Transformer",
+      "publication_date": "2026-12-12",
+      "year": 2026,
+      "authors": [
+        "Sunqi Lin",
+        "Dacong Wang",
+        "Di Li",
+        "Chong Wang",
+        "Jiazhen Xu"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.19728",
+      "arxiv_id": "2612.19728",
+      "url": "https://doi.org/10.48550/arxiv.2612.19728",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3138516171",
+        "openalex:W3161838454",
+        "openalex:W4226002507"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.974
       }
     },
     {
@@ -405,7 +486,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.819
+        "z": 1.805
       }
     },
     {
@@ -432,7 +513,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.889
+        "z": 1.875
       }
     },
     {
@@ -461,34 +542,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.067
-      }
-    },
-    {
-      "id": "openalex:W7242446391",
-      "title": "Image Segmentation for Pattern Recognition in Intelligent Visual Systems: A Roadmap from Perception to Robotic Vision",
-      "publication_date": "2026-12-01",
-      "year": 2026,
-      "authors": [
-        "Matilde Lopes Sousa",
-        "Pedro Dinis Gaspar",
-        "Nuno José Matos Pereira"
-      ],
-      "authors_truncated": false,
-      "venue": "Computers",
-      "type": "article",
-      "doi": "10.3390/computers15120894",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.3390/computers15120894",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3138516171",
-        "openalex:W3161838454",
-        "openalex:W4312443924"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.666
+        "z": 2.051
       }
     },
     {
@@ -517,7 +571,32 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.432
+        "z": 1.423
+      }
+    },
+    {
+      "id": "openalex:W7250371237",
+      "title": "NEW-GENERATION DEEP LEARNING ARCHITECTURES FOR IMAGE-BASED CROWD ANALYSIS: CONVNEXT, VISION TRANSFORMER, AND HYBRID APPROACHES",
+      "publication_date": "2026-11-30",
+      "year": 2026,
+      "authors": [
+        "MARHAMAT AHMADOV"
+      ],
+      "authors_truncated": false,
+      "venue": "Endless light in science",
+      "type": "article",
+      "doi": "10.5281/zenodo.25090572",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.25090572",
+      "cites_lineage": [
+        "openalex:W3094502228",
+        "openalex:W3119997354",
+        "openalex:W3138516171",
+        "openalex:W4312443924"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.405
       }
     },
     {
@@ -543,7 +622,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.828
+        "z": 1.815
       }
     },
     {
@@ -572,7 +651,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.418
+        "z": 1.41
       }
     },
     {
@@ -598,7 +677,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.774
+        "z": 1.761
       }
     },
     {
@@ -626,7 +705,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.49
+        "z": 1.48
       }
     },
     {
@@ -653,7 +732,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.336
+        "z": 1.329
       }
     },
     {
@@ -682,7 +761,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.916
+        "z": 1.902
       }
     },
     {
@@ -709,7 +788,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.408
+        "z": 1.4
       }
     },
     {
@@ -738,7 +817,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.441
+        "z": 2.421
       }
     },
     {
@@ -763,93 +842,138 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.71
+        "z": 1.698
       }
     },
     {
-      "id": "openalex:W7225106262",
-      "title": "Omni-Flex GraphFormer: Parallel Fusion of Local Graph Aggregation and Global Attention Across Image Resolutions",
-      "publication_date": "2026-11-02",
+      "id": "openalex:W7252699701",
+      "title": "ANALYSIS OF MODERN APPROACHES TO HANDWRITTEN DIGIT RECOGNITION IN DIGITIZED VISUALLY RICH DOCUMENTS: PROSPECTS FOR USING TRANSFORMER MODELS",
+      "publication_date": "2026-12-17",
       "year": 2026,
       "authors": [
-        "Wiam Charchaoui",
-        "Mohammed Barrouch",
-        "Azedine Ouhmid",
-        "Mohamed Barhdadi",
-        "Karim El Moutaouakil"
+        "Boliubash N.M."
       ],
       "authors_truncated": false,
-      "venue": "Information",
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
       "type": "article",
-      "doi": "10.3390/info17111092",
+      "doi": "10.5281/zenodo.25340798",
       "arxiv_id": null,
-      "url": "https://doi.org/10.3390/info17111092",
+      "url": "https://doi.org/10.5281/zenodo.25340798",
       "cites_lineage": [
-        "openalex:W3131500599",
-        "openalex:W3138516171",
-        "openalex:W3146097248",
-        "openalex:W4312349930"
+        "openalex:W3094502228",
+        "openalex:W3119997354",
+        "openalex:W3138516171"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.109
+        "z": 2.367
       }
     },
     {
-      "id": "openalex:W7164589136",
-      "title": "Reliability-guided token compression for efficient transformer-based visual inference",
-      "publication_date": "2026-11-01",
+      "id": "openalex:W7130565208",
+      "title": "RefineFormer3D: Efficient 3D medical image segmentation via adaptive multi-scale transformer with cross attention fusion",
+      "publication_date": "2026-12-15",
       "year": 2026,
       "authors": [
-        "Zhipeng Zou",
-        "Guowei Zhang",
-        "Yong Han",
-        "zhida Ke"
+        "Kratika Tyagi",
+        "Vishwas Rathi",
+        "Puneet Goyal"
       ],
       "authors_truncated": false,
-      "venue": "The Visual Computer",
+      "venue": "Biomedical Signal Processing and Control",
       "type": "article",
-      "doi": "10.1007/s00371-026-04752-z",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1007/s00371-026-04752-z",
+      "doi": "10.1016/j.bspc.2026.112042",
+      "arxiv_id": "2602.16320",
+      "url": "https://doi.org/10.1016/j.bspc.2026.112042",
       "cites_lineage": [
-        "openalex:W3131500599",
+        "openalex:W3127751679",
         "openalex:W3138516171",
-        "openalex:W3161838454",
+        "openalex:W4321232185"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.589
+      }
+    },
+    {
+      "id": "openalex:W7165004458",
+      "title": "Unsupervised representation learning for surface variability discovery in natural cork stoppers",
+      "publication_date": "2026-12-15",
+      "year": 2026,
+      "authors": [
+        "Marcos de Oliveira",
+        "Jorge C. S. Cardoso",
+        "Vanessa Fernandes Ferreira",
+        "Armin Gharibi",
+        "André Perrotta"
+      ],
+      "authors_truncated": true,
+      "venue": "Multimedia Tools and Applications",
+      "type": "article",
+      "doi": "10.1007/s11042-026-22058-z",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s11042-026-22058-z",
+      "cites_lineage": [
+        "openalex:W3119997354",
+        "openalex:W3159481202",
         "openalex:W4226002507"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.813
+        "z": 1.61
       }
     },
     {
-      "id": "openalex:W7131673399",
-      "title": "Learning to fuse and reconstruct multi-view graphs for diabetic retinopathy grading",
-      "publication_date": "2026-10-31",
+      "id": "openalex:W7252393174",
+      "title": "Hybrid Convolutional Swin Transformer for Satellite Super-Resolution: Fusing Global Context and Local Detail on Real SEN2VENUS Data",
+      "publication_date": "2026-12-15",
       "year": 2026,
       "authors": [
-        "Haoran Li",
-        "Yuxin Lin",
-        "Huan Wang",
-        "Xiaoling Luo",
-        "Qi Zhu"
+        "Nicolás Nobili",
+        "Matías Vera",
+        "Leonardo J. Rey Vega",
+        "Martín Germán González"
       ],
-      "authors_truncated": true,
-      "venue": "Medical Image Analysis",
+      "authors_truncated": false,
+      "venue": "Elektron",
       "type": "article",
-      "doi": "10.1016/j.media.2026.104367",
-      "arxiv_id": "2602.21944",
-      "url": "https://doi.org/10.1016/j.media.2026.104367",
+      "doi": "10.37537/rev.elektron.10.2.241.2026",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.37537/rev.elektron.10.2.241.2026",
       "cites_lineage": [
-        "openalex:W3131500599",
         "openalex:W3138516171",
-        "openalex:W4226002507",
-        "openalex:W4312443924"
+        "openalex:W3207918547",
+        "openalex:W4312349930"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.269
+        "z": 1.643
+      }
+    },
+    {
+      "id": "openalex:W7252307409",
+      "title": "Vision Transformer-Based Hand Gesture Classification using Surface Electromyography Signals and Time-Frequency Analysis",
+      "publication_date": "2026-12-11",
+      "year": 2026,
+      "authors": [
+        "Muhammet Cagri Yeke",
+        "Metin Sagik",
+        "Abdurrahman Gümüş"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.19364",
+      "arxiv_id": "2612.19364",
+      "url": "https://doi.org/10.48550/arxiv.2612.19364",
+      "cites_lineage": [
+        "openalex:W3119997354",
+        "openalex:W3138516171",
+        "openalex:W4321232185"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.749
       }
     },
     {
@@ -874,7 +998,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.849
+        "z": 1.836
       }
     },
     {
@@ -899,7 +1023,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.625
+        "z": 1.614
       }
     },
     {
@@ -927,7 +1051,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.22
+        "z": 1.214
       }
     },
     {
@@ -955,7 +1079,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.913
+        "z": 1.899
       }
     },
     {
@@ -979,7 +1103,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 3.794
+        "z": 3.757
       }
     },
     {
@@ -1003,7 +1127,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.404
+        "z": 1.396
       }
     },
     {
@@ -1031,7 +1155,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.437
+        "z": 1.428
       }
     },
     {
@@ -1058,7 +1182,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.835
+        "z": 1.822
       }
     },
     {
@@ -1083,7 +1207,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.866
+        "z": 1.853
       }
     },
     {
@@ -1107,7 +1231,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.723
+        "z": 1.711
       }
     },
     {
@@ -1132,7 +1256,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.03
+        "z": 1.026
       }
     },
     {
@@ -1160,7 +1284,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.275
+        "z": 2.257
       }
     },
     {
@@ -1188,7 +1312,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.729
+        "z": 1.717
       }
     },
     {
@@ -1212,7 +1336,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.294
+        "z": 1.287
       }
     },
     {
@@ -1240,7 +1364,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.913
+        "z": 0.911
       }
     },
     {
@@ -1264,134 +1388,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.206
-      }
-    },
-    {
-      "id": "openalex:W7242002466",
-      "title": "DualFormer: An Efficient MetaFormer with Parallel Token Mixers and Polynomial Kernel Mixing",
-      "publication_date": "2026-11-30",
-      "year": 2026,
-      "authors": [
-        "Yuto Yokoi",
-        "Kazuhiro Hotta"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.40857",
-      "arxiv_id": "2611.40857",
-      "url": "https://doi.org/10.48550/arxiv.2611.40857",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3138516171",
-        "openalex:W4312443924"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.641
-      }
-    },
-    {
-      "id": "openalex:W7242023643",
-      "title": "MEROS: The More a ViT Sees, the Less Precise It Needs to Attend",
-      "publication_date": "2026-11-30",
-      "year": 2026,
-      "authors": [
-        "Hao Yu",
-        "Feng Xue",
-        "Hui Wei",
-        "Guoying Zhao"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.40234",
-      "arxiv_id": "2611.40234",
-      "url": "https://doi.org/10.48550/arxiv.2611.40234",
-      "cites_lineage": [
-        "openalex:W3131500599",
-        "openalex:W3138516171",
-        "openalex:W4226002507"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.116
-      }
-    },
-    {
-      "id": "openalex:W4417517315",
-      "title": "Hierarchical sparse attention framework for computationally efficient classification of biological cells",
-      "publication_date": "2026-11-26",
-      "year": 2026,
-      "authors": [
-        "Elad Yoshai",
-        "Dana Yagoda-Aharoni",
-        "E. Dotan",
-        "Natan Tzvi Shaked"
-      ],
-      "authors_truncated": false,
-      "venue": "Computer Methods and Programs in Biomedicine",
-      "type": "article",
-      "doi": "10.1016/j.cmpb.2026.109732",
-      "arxiv_id": "2505.07661",
-      "url": "https://doi.org/10.1016/j.cmpb.2026.109732",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3138516171",
-        "openalex:W4312443924"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.451
-      }
-    },
-    {
-      "id": "openalex:W7240039776",
-      "title": "From Patches to Codebooks: A Discrete-Continuous Spectrum of Transformer Tokenization Across Modalities",
-      "publication_date": "2026-11-26",
-      "year": 2026,
-      "authors": [
-        "Xinyuan Du"
-      ],
-      "authors_truncated": false,
-      "venue": "Computers and Artificial Intelligence",
-      "type": "article",
-      "doi": "10.70267/cai.v3n6.186196",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.70267/cai.v3n6.186196",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3159481202",
-        "openalex:W4226002507"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.504
-      }
-    },
-    {
-      "id": "openalex:W7241644109",
-      "title": "Supervision, Not Architecture: A Controlled Study of Transformer Backbones for Local Feature Learning",
-      "publication_date": "2026-11-26",
-      "year": 2026,
-      "authors": [
-        "Amit Sharma"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.36414",
-      "arxiv_id": "2611.36414",
-      "url": "https://doi.org/10.48550/arxiv.2611.36414",
-      "cites_lineage": [
-        "openalex:W3094502228",
-        "openalex:W3131500599",
-        "openalex:W3138516171"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.273
+        "z": 2.189
       }
     }
   ]

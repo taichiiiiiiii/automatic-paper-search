@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Flash Attention",
   "slug": "flash-attention",
-  "generated_at": "2026-12-14T13:10:01Z",
+  "generated_at": "2026-12-21T00:31:30Z",
   "source": "openalex",
   "window": {
-    "from": "2026-10-31",
-    "to": "2026-12-14",
+    "from": "2026-11-07",
+    "to": "2026-12-21",
     "days": 45
   },
   "lineage_generated_at": "2026-10-11T10:25:19.004000Z",
@@ -21,20 +21,44 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 729
+    "pool_size": 846
   },
   "stats": {
-    "fetched": 715,
+    "fetched": 832,
     "in_lineage": 0,
-    "excluded_type": 1,
-    "below_min_cites": 667,
-    "pages": 4,
+    "excluded_type": 4,
+    "below_min_cites": 778,
+    "pages": 5,
     "truncated": false,
-    "off_topic": 25,
-    "kept": 22,
+    "off_topic": 31,
+    "kept": 19,
     "capped": 0
   },
   "items": [
+    {
+      "id": "openalex:W7242636816",
+      "title": "FlashAttention: the IO-aware algorithm that made exact attention fast",
+      "publication_date": "2026-12-04",
+      "year": 2026,
+      "authors": [
+        "Mehmet Emin YAYLA"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "article",
+      "doi": "10.5281/zenodo.24845858",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24845858",
+      "cites_lineage": [
+        "openalex:W4226001818",
+        "openalex:W4384648639",
+        "openalex:W4388327470"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 4.569
+      }
+    },
     {
       "id": "openalex:W7242130291",
       "title": "AttnEx: Sparse-Attention Indexing with Per-Layer Head Allocation and Streaming Top-k",
@@ -56,7 +80,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.601
+        "z": 1.715
       }
     },
     {
@@ -84,7 +108,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.375
+        "z": 1.482
       }
     },
     {
@@ -112,60 +136,57 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.542
+        "z": 1.655
       }
     },
     {
-      "id": "openalex:W4387801002",
-      "title": "Fast multipole attention: A scalable multilevel attention mechanism for text and images",
-      "publication_date": "2026-11-05",
-      "year": 2023,
+      "id": "openalex:W7252584322",
+      "title": "Factored Sparse Linear Attention: Trading Addressability for State Size",
+      "publication_date": "2026-12-16",
+      "year": 2026,
       "authors": [
-        "Yanming Kang",
-        "Giang Tran",
-        "Hans De Sterck"
+        "Blake Bottum"
       ],
       "authors_truncated": false,
-      "venue": "Neural Networks",
-      "type": "article",
-      "doi": "10.1016/j.neunet.2026.109847",
-      "arxiv_id": "2310.11960",
-      "url": "https://doi.org/10.1016/j.neunet.2026.109847",
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.25274449",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.25274449",
       "cites_lineage": [
-        "openalex:W2940744433",
-        "openalex:W2997517014",
-        "openalex:W3091156754"
+        "openalex:W3091156754",
+        "openalex:W4384648639"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.511
+        "z": 1.87
       }
     },
     {
-      "id": "openalex:W7225183837",
-      "title": "FlyWheel: Attention Kernels Built for the TPU",
-      "publication_date": "2026-11-01",
+      "id": "openalex:W7252487007",
+      "title": "Can Sparse Attention Prove What It Keeps? Coarse-to-Fine Mass Bounds for Memory-Constrained Long-Context Inference",
+      "publication_date": "2026-12-14",
       "year": 2026,
       "authors": [
-        "Zishuo Bao",
-        "Zeshen Zhang",
-        "Linkun Chen",
-        "Yucheng Lu"
+        "Yuxuan Lin",
+        "Haoran Huang",
+        "Chaoyang Zhang",
+        "Junjie Chen",
+        "Siyuan Zhang"
       ],
       "authors_truncated": false,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.01426",
-      "arxiv_id": "2611.01426",
-      "url": "https://doi.org/10.48550/arxiv.2611.01426",
+      "doi": "10.48550/arxiv.2612.21620",
+      "arxiv_id": "2612.21620",
+      "url": "https://doi.org/10.48550/arxiv.2612.21620",
       "cites_lineage": [
-        "openalex:W4384648639",
-        "openalex:W7154502343",
-        "openalex:W7220440728"
+        "openalex:W2940744433",
+        "openalex:W4384648639"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.951
+        "z": 1.362
       }
     },
     {
@@ -188,7 +209,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.843
+        "z": 1.966
       }
     },
     {
@@ -215,7 +236,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.345
+        "z": 1.45
       }
     },
     {
@@ -242,7 +263,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.485
+        "z": 1.595
       }
     },
     {
@@ -265,7 +286,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.76
+        "z": 1.88
       }
     },
     {
@@ -291,7 +312,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.654
+        "z": 1.77
       }
     },
     {
@@ -318,7 +339,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.003
+        "z": 1.097
       }
     },
     {
@@ -345,7 +366,32 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.369
+        "z": 1.475
+      }
+    },
+    {
+      "id": "openalex:W7237246702",
+      "title": "DTS: Delta-Based Tile Scoring for Efficient Long-Context Sparse Attention",
+      "publication_date": "2026-11-19",
+      "year": 2026,
+      "authors": [
+        "Emre Uğur",
+        "Jiawen Qi",
+        "Qinyu Chen"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.25938",
+      "arxiv_id": "2611.25938",
+      "url": "https://doi.org/10.48550/arxiv.2611.25938",
+      "cites_lineage": [
+        "openalex:W2940744433",
+        "openalex:W4384648639"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.31
       }
     },
     {
@@ -372,7 +418,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.352
+        "z": 1.458
       }
     },
     {
@@ -399,7 +445,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.533
+        "z": 1.555
       }
     },
     {
@@ -426,7 +472,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.955
+        "z": 2.081
       }
     },
     {
@@ -453,158 +499,30 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.468
+        "z": 1.578
       }
     },
     {
-      "id": "openalex:W7225639469",
-      "title": "Fused-Softmax for efficient quantized attention",
-      "publication_date": "2026-11-06",
+      "id": "openalex:W7225455616",
+      "title": "Outrageously Fast Training on Volta: Hand-Written Tensor-Core Kernels for Language Models on the V100",
+      "publication_date": "2026-11-07",
       "year": 2026,
       "authors": [
-        "Tianxing Wu",
-        "Juuso Korhonen",
-        "Jesus Carabano Bravo"
+        "Joseph Daniel Jones"
       ],
       "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.09225",
-      "arxiv_id": "2611.09225",
-      "url": "https://doi.org/10.48550/arxiv.2611.09225",
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "article",
+      "doi": "10.5281/zenodo.24024514",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24024514",
       "cites_lineage": [
         "openalex:W4226001818",
         "openalex:W4384648639"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.033
-      }
-    },
-    {
-      "id": "openalex:W7225388576",
-      "title": "Muir: Linear Attention with Sensitivity-Allocated Gating and Matched-Filter Readout",
-      "publication_date": "2026-11-05",
-      "year": 2026,
-      "authors": [
-        "Tushaar Gangavarapu",
-        "Gil Tabak",
-        "Clemens JS Schaefer"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.08376",
-      "arxiv_id": "2611.08376",
-      "url": "https://doi.org/10.48550/arxiv.2611.08376",
-      "cites_lineage": [
-        "openalex:W3091156754",
-        "openalex:W4384648639"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.4
-      }
-    },
-    {
-      "id": "openalex:W7225224255",
-      "title": "Coarse Semantic Blocks for Efficient Training-Free Sparse Attention",
-      "publication_date": "2026-11-03",
-      "year": 2026,
-      "authors": [
-        "Sosuke Kobayashi",
-        "Shoichiro Yamaguchi",
-        "Seiya Tokui"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.04313",
-      "arxiv_id": "2611.04313",
-      "url": "https://doi.org/10.48550/arxiv.2611.04313",
-      "cites_lineage": [
-        "openalex:W2997517014",
-        "openalex:W4417447635"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.528
-      }
-    },
-    {
-      "id": "openalex:W7225141164",
-      "title": "FLAMIA: FLAsh MIcroscaling Attention for Fast and Causally Safe Training on Blackwell",
-      "publication_date": "2026-11-02",
-      "year": 2026,
-      "authors": [
-        "Fedor Velikonivtsev",
-        "Mikhail Koltakov",
-        "Denis Kuznedelev"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.03344",
-      "arxiv_id": "2611.03344",
-      "url": "https://doi.org/10.48550/arxiv.2611.03344",
-      "cites_lineage": [
-        "openalex:W4384648639",
-        "openalex:W7220440728"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.39
-      }
-    },
-    {
-      "id": "openalex:W7225157691",
-      "title": "Turbo-GMM: FlashAttention-Inspired GPU-Accelerated Gaussian Mixture Model",
-      "publication_date": "2026-11-02",
-      "year": 2026,
-      "authors": [
-        "Momin Abbas",
-        "Sadia Asif",
-        "Asad Ul Haq",
-        "Kaoutar El Maghraoui"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.02449",
-      "arxiv_id": "2611.02449",
-      "url": "https://doi.org/10.48550/arxiv.2611.02449",
-      "cites_lineage": [
-        "openalex:W4226001818",
-        "openalex:W4384648639"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.898
-      }
-    },
-    {
-      "id": "openalex:W7225146300",
-      "title": "Fast and Exact Relative-Position Attention via Structure-Aware Kernels",
-      "publication_date": "2026-10-31",
-      "year": 2026,
-      "authors": [
-        "Delyan Boychev",
-        "Ivo Petrov",
-        "Dimităr Dimitrov"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.01182",
-      "arxiv_id": "2611.01182",
-      "url": "https://doi.org/10.48550/arxiv.2611.01182",
-      "cites_lineage": [
-        "openalex:W4226001818",
-        "openalex:W4384648639"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.346
+        "z": 1.192
       }
     }
   ]
