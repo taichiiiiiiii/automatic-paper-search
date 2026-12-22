@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  buildRunSummary,
   childEnv,
   RUN_EMBEDDING_DRIFT_LINE_PREFIX,
 } from "../../../src/lineage/theme/containerRunCli.js";
@@ -94,7 +95,12 @@ const LATER = paper("later", "Message Passing Neural Networks", "Graph nodes exc
 async function runGate(recorder: EmbeddingTraceRecorder, s = scope()) {
   const prev = setTopicGateDecisionObserver(recorder.decision);
   try {
-    const rel = await buildTopicRelevance({ scope: s, seeds: [SEED], pool: POOL, embedder: recorder });
+    const rel = await buildTopicRelevance({
+      scope: s,
+      seeds: [SEED],
+      pool: POOL,
+      embedder: recorder,
+    });
     await rel.ensure([LATER]);
     const verdicts = new Map<string, string | null>();
     for (const p of POOL) verdicts.set(p.paperId, s.admits(p, 0, rel.z(p.paperId)));
@@ -140,18 +146,27 @@ describe("#860: decision profiles (topicScope)", () => {
         expect(profileOutcome(d, z)).toBe(a);
         const desc = s.admitsDescendant(p, z);
         const dd = seen.at(-1) as TopicGateDecision;
-        for (const other of zs) expect(profileOutcome(dd, other)).toBe(s.admitsDescendant(p, other));
+        for (const other of zs)
+          expect(profileOutcome(dd, other)).toBe(s.admitsDescendant(p, other));
         expect(profileOutcome(dd, z)).toBe(desc);
       }
   });
 
   it("normal builds: no observer, nothing reported, verdicts unchanged; a throwing observer changes nothing", () => {
     const s = scope();
-    const before = POOL.map((p) => [s.admits(p, 0, 0.5), s.admitsDescendant(p, 1.1), s.admits(p, 0)]);
+    const before = POOL.map((p) => [
+      s.admits(p, 0, 0.5),
+      s.admitsDescendant(p, 1.1),
+      s.admits(p, 0),
+    ]);
     setTopicGateDecisionObserver(() => {
       throw new Error("observer broke");
     });
-    const during = POOL.map((p) => [s.admits(p, 0, 0.5), s.admitsDescendant(p, 1.1), s.admits(p, 0)]);
+    const during = POOL.map((p) => [
+      s.admits(p, 0, 0.5),
+      s.admitsDescendant(p, 1.1),
+      s.admits(p, 0),
+    ]);
     setTopicGateDecisionObserver(null);
     expect(during).toEqual(before);
     // Without a z-score (term rule) nothing would be reported at all.
@@ -258,7 +273,17 @@ describe("#860: the replay's embedding trace", () => {
         [0, 1],
         [1, 1],
       ],
-      gates: [{ query: 0, centroid: [1], pool: [{ id: "a", t: 1 }, { id: "b", t: 2 }], later: [] }],
+      gates: [
+        {
+          query: 0,
+          centroid: [1],
+          pool: [
+            { id: "a", t: 1 },
+            { id: "b", t: 2 },
+          ],
+          later: [],
+        },
+      ],
       decisions: [{ g: 0, id: "a", z: 0.5, breakpoints: [0, 1], outcomes: [null, "x", "y"] }],
     };
     const path = join(tmp, "t.json");
@@ -267,7 +292,14 @@ describe("#860: the replay's embedding trace", () => {
     for (const bad of [
       { ...good, schema: "x" },
       { ...good, vectors: [[1, 0]] },
-      { ...good, vectors: [[1, 0], [0, Number.NaN], [1, 1]] },
+      {
+        ...good,
+        vectors: [
+          [1, 0],
+          [0, Number.NaN],
+          [1, 1],
+        ],
+      },
       { ...good, gates: [{ ...good.gates[0], query: 7 }] },
       { ...good, decisions: [{ ...good.decisions[0], g: 3 }] },
       { ...good, decisions: [{ ...good.decisions[0], outcomes: [null] }] },
@@ -289,5 +321,22 @@ describe("#860: the run wrappers ask for the trace of a replay only", () => {
     expect(childEnv(env, "/snap")).not.toHaveProperty(EMBEDDING_TRACE_ENV);
     expect(EMBEDDING_TRACE_ENV.startsWith("PAPERPILOT_OFFLINE_")).toBe(true);
     expect(RUN_EMBEDDING_DRIFT_LINE_PREFIX).toMatch(/^PAPERPILOT_RUN_/);
+  });
+
+  it("a networked build's summary has no embedding_drift key; a replay's has the block or null", () => {
+    const base = { exitCode: 0, durationMs: 10, result: null };
+    expect(buildRunSummary(base)).not.toHaveProperty("embedding_drift");
+    expect(buildRunSummary({ ...base, embeddingDrift: null }).embedding_drift).toBeNull();
+    const d = {
+      vectors: 3,
+      recomputed: 0,
+      max_abs_diff: 0.0121,
+      min_cosine: 0.997473,
+      gate_papers: 130,
+      gate_changed: 1,
+      warn: true,
+      ms: 4494,
+    };
+    expect(buildRunSummary({ ...base, embeddingDrift: d }).embedding_drift).toEqual(d);
   });
 });

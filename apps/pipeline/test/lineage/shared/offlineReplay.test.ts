@@ -26,6 +26,8 @@ import {
   failClosedEmbedder,
   findSecretHits,
   findSecretsInSnapshot,
+  freezeEmbeddings,
+  frozenEmbeddingProblem,
   isSecretParamName,
   OFFLINE_ALLOW_MISMATCH_ENV,
   OFFLINE_CAPTURE_ENV,
@@ -33,12 +35,10 @@ import {
   OFFLINE_REPLAY_ENV,
   OfflineReplayMissError,
   offlineModeFromEnv,
+  readFrozenEmbeddings,
   redactUrl,
   requestKey,
   resolveGitSha,
-  frozenEmbeddingProblem,
-  freezeEmbeddings,
-  readFrozenEmbeddings,
   SNAPSHOT_EMBEDDINGS_FILE,
   startOfflineSession,
 } from "../../../src/lineage/shared/offlineReplay.js";
@@ -799,8 +799,7 @@ describe("#856: the capture's embedding vectors travel with the snapshot", () =>
 describe("#860: frozen vectors are checked one by one; freezing compares content", () => {
   const MODEL = "Xenova/bge-small-en-v1.5";
   const REV = "ea104dacec62c0de699686887e3f920caeb4f3e3";
-  const name = (text: string) =>
-    embeddingCachePath("", MODEL, REV, text).replace(/^\//, "");
+  const name = (text: string) => embeddingCachePath("", MODEL, REV, text).replace(/^\//, "");
   const vec = (x = 0.01) => Array.from({ length: 384 }, (_, i) => (i % 7) * x);
   const good = () => ({ model: MODEL, revision: REV, vector: vec() });
 
@@ -810,11 +809,7 @@ describe("#860: frozen vectors are checked one by one; freezing compares content
       [name("a"), [1, 2], /not an object/],
       [name("a"), { ...good(), model: "other/model" }, /model/],
       [name("a"), { ...good(), revision: "0".repeat(40) }, /revision/],
-      [
-        embeddingCachePath("", "other/model", REV, "a").replace(/^\//, ""),
-        good(),
-        /file name/,
-      ],
+      [embeddingCachePath("", "other/model", REV, "a").replace(/^\//, ""), good(), /file name/],
       [name("a"), { ...good(), vector: "1,2" }, /not an array/],
       [name("a"), { ...good(), vector: [0.1, 0.2] }, /2 dimensions, want 384/],
       [name("a"), { ...good(), vector: [...vec().slice(1), null] }, /finite/],

@@ -94,6 +94,39 @@ describe("container-image.yml (#758)", () => {
   });
 });
 
+describe("container-image.yml: embedding numbers (#860)", () => {
+  const doc = readWorkflow("container-image.yml");
+
+  it("checks the image's vectors against the runner reference, no network, as USER node", () => {
+    const step = doc.jobs.build.steps.find((s: { name?: string }) =>
+      (s.name ?? "").includes("Embedding numbers match the runner reference"),
+    ) as { run: string } | undefined;
+    expect(step).toBeDefined();
+    const run = (step as { run: string }).run;
+    expect(run).toContain("set -euo pipefail");
+    expect(run).toMatch(
+      /docker run --rm --network none --user node --entrypoint node "\$IMAGE" \\\n\s+--import tsx apps\/pipeline\/src\/lineage\/theme\/embeddingReferenceCli\.ts --check/,
+    );
+    expect(run).not.toContain("|| true\n          docker");
+    for (const p of [
+      "apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts",
+      "apps/pipeline/src/lineage/theme/topicEmbeddingReference-v1.json",
+      "apps/pipeline/src/lineage/theme/embeddingDrift.ts",
+    ])
+      expect(doc.on.pull_request.paths).toContain(p);
+    // after the image is built, before the start() command smoke
+    const names = doc.jobs.build.steps.map((s: { name?: string }) => s.name ?? "");
+    const at = names.findIndex((n: string) => n.includes("Embedding numbers"));
+    expect(at).toBeGreaterThan(names.indexOf("Build (not pushed)"));
+  });
+
+  it("the reference is not dropped by the image's .dockerignore", () => {
+    expect(dockerignore).not.toMatch(/^apps\/pipeline\/src/m);
+    expect(dockerignore).not.toMatch(/^\*\*\/\*\.json/m);
+    expect(dockerfile).toContain("COPY apps apps");
+  });
+});
+
 describe("docker/pipeline/Dockerfile (#758)", () => {
   it("pins the base by digest, installs the frozen lockfile and drops root", () => {
     expect(dockerfile).toMatch(/node:22-[a-z-]+@sha256:[0-9a-f]{64}/);
