@@ -120,6 +120,42 @@ describe("#849: restoreSnapshot (GET /v1/snapshot → sha256 → unpack)", () =>
     );
   });
 
+  it("#851: streams the body and stops reading at the cap (no content-length)", async () => {
+    const packed = snapshotArchive();
+    const cap = 256 * 1024;
+    const chunk = 64 * 1024;
+    let pulled = 0;
+    const endless = (async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(ctrl) {
+            if (pulled >= 4 * 1024 * 1024) {
+              ctrl.close();
+              return;
+            }
+            pulled += chunk;
+            ctrl.enqueue(new Uint8Array(chunk));
+          },
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+    await expect(
+      restoreSnapshot(RESULT_URL, packed.sha256, tmp(), endless, Date.now, cap),
+    ).rejects.toThrow(/larger than the cap/);
+    // Abandoned right after the cap, not read to the end (4 MiB).
+    expect(pulled).toBeLessThanOrEqual(cap + 3 * chunk);
+  });
+
+  it("#851: a body shorter than its content-length is refused", async () => {
+    const packed = snapshotArchive();
+    const short = (async () =>
+      new Response(new Uint8Array(packed.bytes), {
+        status: 200,
+        headers: { "content-length": String(packed.bytes.length + 10) },
+      })) as unknown as typeof fetch;
+    await expect(restoreSnapshot(RESULT_URL, packed.sha256, tmp(), short)).rejects.toThrow();
+  });
+
   it("the summary carries `restore` only for a replay", () => {
     const base = { exitCode: 0, durationMs: 10, result: null };
     expect(buildRunSummary(base)).not.toHaveProperty("restore");

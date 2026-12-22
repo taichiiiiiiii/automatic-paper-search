@@ -129,6 +129,11 @@ export function snapshotSha(env: Readonly<Record<string, string | undefined>>): 
  * #849: fetches the run's snapshot from the run-result host, verifies the
  * sha256 and unpacks it into a fresh directory under `parent`. Throws on any
  * failure (the caller ends the run with exit 2).
+ *
+ * #851: the body is read as a stream — hashed chunk by chunk and abandoned
+ * as soon as it passes `maxBytes` (a missing or lying content-length can
+ * no longer make the wrapper buffer an unbounded answer) — and the sha256
+ * is compared before anything is unpacked.
  */
 export async function restoreSnapshot(
   resultUrlText: string,
@@ -136,12 +141,13 @@ export async function restoreSnapshot(
   parent: string,
   fetchImpl: typeof fetch = fetch,
   now: () => number = Date.now,
+  maxBytes: number = SNAPSHOT_ARCHIVE_MAX_BYTES,
 ): Promise<{ dir: string; ms: number; files: number; bytes: number }> {
   const started = now();
   const url = new URL(RUN_SNAPSHOT_PATH, resultUrlText).toString();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SNAPSHOT_GET_TIMEOUT_MS);
-  let archive: Uint8Array;
+  let archive: Buffer;
   try {
     const res = await fetchImpl(url, {
       method: "GET",
@@ -152,12 +158,33 @@ export async function restoreSnapshot(
       await res.body?.cancel();
       throw new Error(`snapshot GET answered ${res.status}`);
     }
-    const declared = Number(res.headers.get("content-length") ?? "NaN");
-    if (Number.isFinite(declared) && declared > SNAPSHOT_ARCHIVE_MAX_BYTES) {
+    const lengthHeader = res.headers.get("content-length");
+    const declared = lengthHeader === null ? Number.NaN : Number(lengthHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
       await res.body?.cancel();
       throw new Error("snapshot larger than the cap");
     }
-    archive = new Uint8Array(await res.arrayBuffer());
+    if (res.body === null) throw new Error("snapshot GET had no body");
+    const hash = createHash("sha256");
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error("snapshot larger than the cap");
+      }
+      hash.update(value);
+      chunks.push(value);
+    }
+    if (Number.isFinite(declared) && declared !== total)
+      throw new Error(`snapshot body is ${total} bytes, content-length said ${declared}`);
+    const got = hash.digest("hex");
+    if (got !== sha256) throw new Error(`snapshot sha256 ${got} does not match ${sha256}`);
+    archive = Buffer.concat(chunks, total);
   } finally {
     clearTimeout(timer);
   }
