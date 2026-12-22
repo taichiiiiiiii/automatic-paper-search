@@ -22,6 +22,22 @@
  *     one `PAPERPILOT_RUN_OUTPUT {…}` stdout line per file.
  *  5. exits with the theme CLI's own exit code (128 + signal when killed).
  *
+ * #849 snapshot REPLAY: when `PAPERPILOT_RUN_SNAPSHOT_SHA256` is set (only
+ * the Durable Object sets it, for a start with `snapshot`), the wrapper
+ * first GETs the run's offline snapshot archive from the same Container-only
+ * hostname (`/v1/snapshot`), checks its sha256 against that env value,
+ * unpacks it (`../shared/snapshotArchive.ts`, strict) into a fresh temp
+ * directory and runs the CLI with `PAPERPILOT_OFFLINE_REPLAY=<dir>` — the
+ * run's arguments must be the capture's (including `--now`), or the replay
+ * refuses with exit 2. The Container has no egress host in that mode, so
+ * every outbound request is denied as well. The restore time (fetch + check
+ * + unpack) is the summary's `restore` (ms). A restore that fails ends the
+ * run with exit 2 (`restore: null`) and no CLI run.
+ *
+ * The child never inherits the wrapper's own `PAPERPILOT_RUN_*` variables
+ * (they are not behaviour flags of the build; a replay would otherwise see
+ * them as a flag difference from the runner's capture).
+ *
  * The summary carries numbers and fixed enums only (no message, no path,
  * no argument), so nothing secret can ride along. A failed POST or summary
  * never changes the exit code.
@@ -30,12 +46,14 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { auditFixtures, layoutFor, qualityPolicy } from "@paperpilot/core/layout";
 import { isMain } from "../../shared/cli/isMain.js";
+import { OFFLINE_REPLAY_ENV } from "../shared/offlineReplay.js";
+import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotArchive.js";
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
 import { evaluateTheme, loadGuardContext } from "./publishGuard.js";
 import { sanitizeTheme, themeSlug } from "./slug.js";
@@ -71,6 +89,81 @@ export interface RunSummary {
   gate: (typeof GATES)[number] | null;
   /** CLI wall time, milliseconds. */
   duration: number;
+  /** #849: snapshot replay only — restore time in ms (null = failed). */
+  restore?: number | null;
+}
+
+/** #849: set by the Durable Object for a snapshot replay (apps/api
+ * container-env.ts PIPELINE_SNAPSHOT_SHA_ENV; a test pins them equal). */
+export const RUN_SNAPSHOT_SHA_ENV = "PAPERPILOT_RUN_SNAPSHOT_SHA256";
+/** #849: GET path of the snapshot on the run-result host (apps/api
+ * PIPELINE_SNAPSHOT_PATH; pinned equal by a test). */
+export const RUN_SNAPSHOT_PATH = "/v1/snapshot";
+/** The wrapper's own env (never passed to the CLI). */
+export const RUN_ENV_PREFIX = "PAPERPILOT_RUN_";
+const SNAPSHOT_GET_TIMEOUT_MS = 5 * 60_000;
+
+/** The CLI's env: the wrapper's minus its own `PAPERPILOT_RUN_*` (and any
+ * inherited offline switch), plus `PAPERPILOT_OFFLINE_REPLAY` for a replay. */
+export function childEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  replayDir: string | null,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (v === undefined || k.startsWith(RUN_ENV_PREFIX) || k.startsWith("PAPERPILOT_OFFLINE_"))
+      continue;
+    out[k] = v;
+  }
+  if (replayDir !== null) out[OFFLINE_REPLAY_ENV] = replayDir;
+  return out;
+}
+
+/** The snapshot's expected sha256 from env, or null (networked build). */
+export function snapshotSha(env: Readonly<Record<string, string | undefined>>): string | null {
+  const v = env[RUN_SNAPSHOT_SHA_ENV];
+  return typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? v : null;
+}
+
+/**
+ * #849: fetches the run's snapshot from the run-result host, verifies the
+ * sha256 and unpacks it into a fresh directory under `parent`. Throws on any
+ * failure (the caller ends the run with exit 2).
+ */
+export async function restoreSnapshot(
+  resultUrlText: string,
+  sha256: string,
+  parent: string,
+  fetchImpl: typeof fetch = fetch,
+  now: () => number = Date.now,
+): Promise<{ dir: string; ms: number; files: number; bytes: number }> {
+  const started = now();
+  const url = new URL(RUN_SNAPSHOT_PATH, resultUrlText).toString();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SNAPSHOT_GET_TIMEOUT_MS);
+  let archive: Uint8Array;
+  try {
+    const res = await fetchImpl(url, {
+      method: "GET",
+      redirect: "manual",
+      signal: controller.signal,
+    });
+    if (res.status !== 200) {
+      await res.body?.cancel();
+      throw new Error(`snapshot GET answered ${res.status}`);
+    }
+    const declared = Number(res.headers.get("content-length") ?? "NaN");
+    if (Number.isFinite(declared) && declared > SNAPSHOT_ARCHIVE_MAX_BYTES) {
+      await res.body?.cancel();
+      throw new Error("snapshot larger than the cap");
+    }
+    archive = new Uint8Array(await res.arrayBuffer());
+  } finally {
+    clearTimeout(timer);
+  }
+  const dir = join(parent, "snapshot");
+  const r = unpackSnapshot(archive, dir, { sha256 });
+  return { dir, ms: Math.max(0, Math.round(now() - started)), files: r.files, bytes: r.bytes };
 }
 
 /** The child's argv: the CLI, the run's arguments, then `--result-json`
@@ -114,6 +207,9 @@ function writtenPath(result: ResultFile | null): string | null {
 export interface SummaryInputs {
   exitCode: number;
   durationMs: number;
+  /** #849: snapshot replay restore time (ms), null = failed; absent = a
+   * networked build (no `restore` key). */
+  restoreMs?: number | null;
   /** Parsed `--result-json` (null when the CLI wrote none). */
   result: ResultFile | null;
   /** Reads a file (null when missing/unreadable). */
@@ -147,6 +243,8 @@ export function buildRunSummary(inputs: SummaryInputs): RunSummary {
     gate: null,
     duration: Math.max(0, Math.round(inputs.durationMs)),
   };
+  if (inputs.restoreMs !== undefined)
+    summary.restore = inputs.restoreMs === null ? null : Math.max(0, Math.round(inputs.restoreMs));
   const path = writtenPath(result);
   if (path === null || typeof result?.theme !== "string") return summary;
   try {
@@ -401,9 +499,9 @@ export async function postSummary(
   }
 }
 
-function runChild(argv: string[]): Promise<number> {
+function runChild(argv: string[], env: Record<string, string>): Promise<number> {
   return new Promise((done) => {
-    const child = spawn(process.execPath, argv, { stdio: "inherit" });
+    const child = spawn(process.execPath, argv, { stdio: "inherit", env });
     const forward = (sig: NodeJS.Signals) => () => {
       child.kill(sig);
     };
@@ -426,16 +524,40 @@ function runChild(argv: string[]): Promise<number> {
 export async function main(argv: readonly string[]): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "paperpilot-run-"));
   const resultPath = join(dir, "result.json");
+  const url = resultUrl(process.env);
+  // #849: a snapshot replay restores the archive first.
+  const sha = snapshotSha(process.env);
+  let replayDir: string | null = null;
+  let restoreMs: number | null | undefined;
+  let restoreFailed = false;
+  if (sha !== null) {
+    try {
+      if (url === null) throw new Error(`${RUN_RESULT_URL_ENV} is not set`);
+      const r = await restoreSnapshot(url, sha, dir);
+      replayDir = r.dir;
+      restoreMs = r.ms;
+      process.stdout.write(
+        `PAPERPILOT_RUN_RESTORE ${JSON.stringify({ ms: r.ms, files: r.files, bytes: r.bytes })}\n`,
+      );
+    } catch (e) {
+      restoreMs = null;
+      restoreFailed = true;
+      process.stderr.write(`container-run: snapshot restore failed: ${(e as Error).message}\n`);
+    }
+  }
   const started = Date.now();
-  const exitCode = await runChild(themeCliArgv(resultPath, argv));
-  const result = readResult(resultPath);
+  const exitCode = restoreFailed
+    ? 2
+    : await runChild(themeCliArgv(resultPath, argv), childEnv(process.env, replayDir));
+  if (replayDir !== null) rmSync(replayDir, { recursive: true, force: true });
+  const result = restoreFailed ? null : readResult(resultPath);
   const summary = buildRunSummary({
     exitCode,
     durationMs: Date.now() - started,
     result,
+    ...(restoreMs !== undefined ? { restoreMs } : {}),
   });
   process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
-  const url = resultUrl(process.env);
   if (url !== null) {
     // #845: the output tree first (the run must still be running for the
     // Worker to accept it), then the summary (which writes the manifest).
