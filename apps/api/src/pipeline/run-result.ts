@@ -124,6 +124,7 @@ export interface RunOutputSink {
 const OUTPUT_ERROR_STATUS: Record<Exclude<StoreOutputResult, { ok: true }>["error"], number> = {
   stale_run: 409,
   run_ended: 409,
+  summary_recorded: 409,
   no_slot: 409,
   duplicate: 409,
   exists: 409,

@@ -79,12 +79,16 @@ function memoryBucket(existing: string[] = []) {
     failNextPut: () => {
       failPut = true;
     },
-    head: async (key) => (objects.has(key) ? { key } : null),
+    // #847: R2's conditional put (If-None-Match: *) — no head().
+    list: async ({ prefix }) => ({
+      objects: [...objects.keys()].filter((k) => k.startsWith(prefix)),
+    }),
     put: async (key, value, options) => {
       if (failPut) {
         failPut = false;
         throw new Error("r2 down");
       }
+      if (options?.onlyIf?.get("if-none-match") === "*" && objects.has(key)) return null;
       objects.set(key, {
         value: value instanceof ArrayBuffer ? new Uint8Array(value) : value,
         options,

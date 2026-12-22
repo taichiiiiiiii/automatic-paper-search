@@ -94,7 +94,7 @@ describe("#845 uploadOutputs", () => {
       [RUN_OUTPUT_SHA_HEADER]: sha,
     });
     expect(report).toEqual([
-      { name: "lineage.json", status: 201, sha256: sha, bytes: bytes.length },
+      { name: "lineage.json", status: 201, sha256: sha, bytes: bytes.length, attempts: 1 },
     ]);
     expect(lines).toEqual([`${RUN_OUTPUT_LINE_PREFIX}${JSON.stringify(report[0])}\n`]);
   });
@@ -108,6 +108,7 @@ describe("#845 uploadOutputs", () => {
       [{ name: "result.json", bytes: Buffer.from("{}") }],
       failing,
       () => {},
+      { pauseMs: 0, log: () => {} },
     );
     expect(r[0]?.status).toBeNull();
   });

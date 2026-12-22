@@ -249,28 +249,90 @@ export function outputUrl(resultUrlText: string, name: string): string {
   return new URL(`${RUN_OUTPUT_PATH_PREFIX}${name}`, resultUrlText).toString();
 }
 
+/** #847: per-attempt timeout of one output PUT (8 MiB through the
+ * Durable Object into R2) and how many attempts a timed-out / unanswered
+ * PUT gets. */
+export const RUN_OUTPUT_PUT_TIMEOUT_MS = 30_000;
+export const RUN_OUTPUT_PUT_ATTEMPTS = 3;
+const RETRY_PAUSE_MS = 2_000;
+
+export interface PutOutcome {
+  /** HTTP status of the last attempt; null = no answer (timeout / network). */
+  status: number | null;
+  sha256: string;
+  attempts: number;
+  /** The Worker's `error` code of a non-2xx answer (e.g. `duplicate`). */
+  error?: string;
+}
+
+async function errorCode(res: Response): Promise<string | undefined> {
+  try {
+    const v = JSON.parse(await res.text()) as unknown;
+    return typeof v === "object" &&
+      v !== null &&
+      typeof (v as { error?: unknown }).error === "string"
+      ? ((v as { error: string }).error.slice(0, 40) as string)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * PUTs one output file. #847: an attempt that gets NO answer (client-side
+ * timeout, network error) is logged and retried, up to
+ * RUN_OUTPUT_PUT_ATTEMPTS. The Worker may still have stored the bytes of a
+ * timed-out attempt: a retry answered 409 `duplicate` / `exists` means the
+ * name was already taken by that attempt — the manifest (written after the
+ * Worker awaited its in-flight writes) is the record of what was stored.
+ * An answered request (any status) is never retried.
+ */
 export async function putOutput(
   url: string,
   file: OutputFile,
   fetchImpl: typeof fetch = fetch,
-): Promise<{ status: number | null; sha256: string }> {
+  opts: {
+    timeoutMs?: number;
+    attempts?: number;
+    pauseMs?: number;
+    log?: (line: string) => void;
+  } = {},
+): Promise<PutOutcome> {
   const sha256 = createHash("sha256").update(file.bytes).digest("hex");
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
-  try {
-    const res = await fetchImpl(url, {
-      method: "PUT",
-      headers: { "content-type": "application/octet-stream", [RUN_OUTPUT_SHA_HEADER]: sha256 },
-      body: new Uint8Array(file.bytes),
-      redirect: "manual",
-      signal: controller.signal,
-    });
-    await res.body?.cancel();
-    return { status: res.status, sha256 };
-  } catch {
-    return { status: null, sha256 };
-  } finally {
-    clearTimeout(timer);
+  const attempts = Math.max(1, opts.attempts ?? RUN_OUTPUT_PUT_ATTEMPTS);
+  const log = opts.log ?? ((line: string) => process.stderr.write(line));
+  for (let attempt = 1; ; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? RUN_OUTPUT_PUT_TIMEOUT_MS);
+    let reason: string;
+    try {
+      const res = await fetchImpl(url, {
+        method: "PUT",
+        headers: { "content-type": "application/octet-stream", [RUN_OUTPUT_SHA_HEADER]: sha256 },
+        body: new Uint8Array(file.bytes),
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      if (res.status >= 200 && res.status < 300) {
+        await res.body?.cancel();
+        return { status: res.status, sha256, attempts: attempt };
+      }
+      const error = await errorCode(res);
+      if (attempt > 1 && res.status === 409 && (error === "duplicate" || error === "exists"))
+        log(
+          `container-run: output ${file.name} retry ${attempt} answered 409 ${error}: an earlier attempt took the name (manifest decides)\n`,
+        );
+      return { status: res.status, sha256, attempts: attempt, ...(error ? { error } : {}) };
+    } catch (e) {
+      reason = controller.signal.aborted ? "timed out" : `failed (${(e as Error).name})`;
+    } finally {
+      clearTimeout(timer);
+    }
+    log(
+      `container-run: output ${file.name} PUT attempt ${attempt}/${attempts} ${reason}${attempt < attempts ? "; retrying" : "; giving up"}\n`,
+    );
+    if (attempt >= attempts) return { status: null, sha256, attempts: attempt };
+    await new Promise((done) => setTimeout(done, opts.pauseMs ?? RETRY_PAUSE_MS));
   }
 }
 
@@ -280,11 +342,35 @@ export async function uploadOutputs(
   files: readonly OutputFile[],
   fetchImpl: typeof fetch = fetch,
   write: (line: string) => void = (line) => process.stdout.write(line),
-): Promise<Array<{ name: string; status: number | null; sha256: string; bytes: number }>> {
-  const report: Array<{ name: string; status: number | null; sha256: string; bytes: number }> = [];
+  putOpts: Parameters<typeof putOutput>[3] = {},
+): Promise<
+  Array<{
+    name: string;
+    status: number | null;
+    sha256: string;
+    bytes: number;
+    attempts: number;
+    error?: string;
+  }>
+> {
+  const report: Array<{
+    name: string;
+    status: number | null;
+    sha256: string;
+    bytes: number;
+    attempts: number;
+    error?: string;
+  }> = [];
   for (const file of files) {
-    const r = await putOutput(outputUrl(resultUrlText, file.name), file, fetchImpl);
-    const line = { name: file.name, status: r.status, sha256: r.sha256, bytes: file.bytes.length };
+    const r = await putOutput(outputUrl(resultUrlText, file.name), file, fetchImpl, putOpts);
+    const line = {
+      name: file.name,
+      status: r.status,
+      sha256: r.sha256,
+      bytes: file.bytes.length,
+      attempts: r.attempts,
+      ...(r.error !== undefined ? { error: r.error } : {}),
+    };
     report.push(line);
     write(`${RUN_OUTPUT_LINE_PREFIX}${JSON.stringify(line)}\n`);
   }

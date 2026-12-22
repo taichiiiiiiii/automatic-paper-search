@@ -756,7 +756,7 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 
 ### 影の生成を R2 に残し、GitHub のビルドと比べる（#845）
 
-run が終わる直前に、Container の包み（`containerRunCli.ts`）が出力の木を Container の中だけの名前 `run-result.paperpilot.internal`（要約と同じ道、`PUT /v1/output/<名前>`）で送り、Worker が非公開の R2 バケット `paperpilot-pipeline-shadow` の `shadow/<slot>/<runId>/` に書きます（公開はしない。公開の URL も r2.dev も無い）。送るのは許可リストの名前だけ: `lineage.json`（書いた系譜）・`result.json`（CLI の `--result-json`）・同じディレクトリの `new-papers.json`・`code-links.json`・`feed.xml`。1 ファイル 8 MiB・1 run 16 MiB まで、sha256 を確かめ、Worker の秘密の値を含むものは 422 で書かない。要約が届いた時に DO が `manifest.json`（ファイルごとのキー・sha256・バイト数、features、要約）を同じ場所に書きます。同じ `runId` の 2 回目は上書きしない（409 `exists`）ので、`runId` は毎回新しくする。
+run が終わる直前に、Container の包み（`containerRunCli.ts`）が出力の木を Container の中だけの名前 `run-result.paperpilot.internal`（要約と同じ道、`PUT /v1/output/<名前>`）で送り、Worker が非公開の R2 バケット `paperpilot-pipeline-shadow` の `shadow/<slot>/<runId>/` に書きます（公開はしない。公開の URL も r2.dev も無い）。送るのは許可リストの名前だけ: `lineage.json`（書いた系譜）・`result.json`（CLI の `--result-json`）・同じディレクトリの `new-papers.json`・`code-links.json`・`feed.xml`。1 ファイル 8 MiB・1 run 16 MiB まで、sha256 を確かめ、Worker の秘密の値を含むものは 422 で書かない。要約が届いた時に DO が `manifest.json`（ファイルごとのキー・sha256・バイト数、features、要約）を同じ場所に書きます。書き込みは R2 の条件付き put（`If-None-Match: *`）なので上書きは起きない。`runId` は一度だけ: その runId の `shadow/<slot>/<runId>/` に（どちらの slot でも）もう物があるか、slot の記録が同じ runId なら、start が 409 `run_id_used` で断る（#847）。毎回新しい `runId` にする。要約が届いた後のアップロードは 409 `summary_recorded`。`manifest.json` は書き込み中の put を待ってから（最大 60 秒）書き、`files` には保存できた物だけ、待ちきれなかった物は `notStored` に出る。包みは答えの無い PUT（時間切れ）を `container-run: output … timed out; retrying` とログに出して 3 回まで送り直す。
 
 **比べる相手（決定性のため）**: GitHub の側は `pacer-measure.yml` を `container_parity=true` で流す（公開しない・成果物に `lineage.json` と `result.json`）。これで GitHub の build も Container と同じ入力になる: 公開中の `lineage.json` を写さず `--match-published`・`--allow-reaudit` を渡さない（Container には `data/published` が無い）、`data/state/lineage-cache` は `models/` 以外を空に（image に焼いてあるのはモデルだけ）、`data/published/identity-aliases-v1.json` を外す。引数（`--depth 1 --seeds 5 --width 8 --since-year 2018 --llm-strict ambiguous --primary-source openalex`）と証拠のスイッチ（`gh variable list` の値。2026-12-23 は arxiv_html on・crossref on・dblp on、S2 子孫検索は変数なし＝off、arXiv は 40 ページ）を Container の start と揃える。それでもネットワークありの生成は S2 の非決定性（引用の `intents` の順 #778・#810、run ごとの ancestors の揺れ）で一致しないことがある。これは design 56 の受け入れ (2)（参考、一致は求めない）。必須の (1) はオフライン再生のバイト一致で、下の「段階 2 の完了の判定」。
 
@@ -797,7 +797,7 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
    ```bash
    pnpm exec tsx apps/pipeline/src/parity/shadowParityCli.ts --container "$D/container" --github "$D/github" --report "$D/parity.json"
    ```
-   終了コード: 0 = バイト一致、または `meta.generated_at` だけが違う（横のファイルも一致）。1 = 違う（ノード・辺の集合の差、同じ `src->dst` の関係の変化、強い関係（品質方針の `strong_relations`）の辺の差、両側の公開の段階（publish guard）、`meta` の違うキーを出す）。2 = 入力が読めない。3 = 落としたファイルが `manifest.json` の sha256 と違う（落とし直す。比べた結果は信じない）。
+   終了コード: 0 = バイト一致、または `meta.generated_at` だけが違う（横のファイルも一致）。1 = 違う（ノード・辺の集合の差、同じ `src->dst` の関係の変化、強い関係（品質方針の `strong_relations`）の辺の差、両側の公開の段階（publish guard）、`meta` の違うキーを出す）。2 = 入力が読めない。3 = 落としたファイルが `manifest.json` の sha256 と違う、または manifest に載っていない（`lineage.json` は必ず載っていること、`result.json`・横のファイルも落としたなら載っていること。#847）。落とし直す。比べた結果は信じない。
 6. 結果（判定・ノード・辺・強い辺の差・両方の時間）を #758 にコメントする。差は「上流の非決定性（同じ run を GitHub で 2 回流しても出る）」か「Container が原因（GitHub どうしでは出ない）」かに分ける。後者だけがバグ。
 7. 片付け: R2 の物は消さなくてよい（非公開・小さい）。消すときは `pnpm exec wrangler r2 object delete "paperpilot-pipeline-shadow/<キー>" --remote`。バケットそのものは消さない。
 

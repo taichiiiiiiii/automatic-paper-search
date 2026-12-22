@@ -20,7 +20,11 @@
  * `feed.xml`) are compared too (JSON structurally, others byte-wise), and
  * `result.json` by its `status` only (its message carries machine paths).
  * With a manifest (`manifest.json` from R2), every listed file present in
- * the Container directory must match its recorded sha256.
+ * the Container directory must match its recorded sha256, and (#847) the
+ * Container side's lineage must be LISTED (so must `result.json` when it
+ * was downloaded): any downloaded allow-listed file the manifest does not
+ * list is `unlisted` — the manifest names only writes that completed, so an
+ * unlisted file is not evidence of the run (CLI exit 3).
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -36,6 +40,9 @@ import type { JsonDiffEntry, JsonValue } from "./types.js";
 export const SHADOW_PARITY_SCHEMA = "shadow-parity-report-v1";
 /** Side files compared when both directories have them. */
 export const SHADOW_SIDE_FILES = ["new-papers.json", "code-links.json", "feed.xml"] as const;
+/** The pipeline Worker's upload allow-list (apps/api run-output.ts
+ * PIPELINE_OUTPUT_FILES; a test pins the two equal). */
+export const SHADOW_OUTPUT_FILES = ["lineage.json", "result.json", ...SHADOW_SIDE_FILES] as const;
 const GENERATED_AT = "/meta/generated_at";
 const LIST_LIMIT = 50;
 
@@ -79,6 +86,8 @@ export interface ShadowParityReport {
     checked: number;
     mismatched: string[];
     missing: string[];
+    /** #847: downloaded allow-listed files the manifest does not list. */
+    unlisted: string[];
   } | null;
 }
 
@@ -199,12 +208,17 @@ function compareSideFile(name: string, gPath: string, cPath: string): boolean {
   }
 }
 
-function checkManifest(path: string, containerDir: string): ShadowParityReport["manifest"] {
+function checkManifest(
+  path: string,
+  containerDir: string,
+  lineagePath: string,
+): NonNullable<ShadowParityReport["manifest"]> {
   const m = parseJson(readFileSync(path), `manifest ${path}`);
   if (!isRec(m) || !Array.isArray(m.files))
     throw new ShadowParityInputError(`manifest ${path}: no files list`);
   const mismatched: string[] = [];
   const missing: string[] = [];
+  const listed = new Set<string>();
   let checked = 0;
   for (const f of (m.files as unknown[]).filter(isRec)) {
     const name = String(f.name);
@@ -213,7 +227,10 @@ function checkManifest(path: string, containerDir: string): ShadowParityReport["
       mismatched.push(name);
       continue;
     }
-    const local = join(containerDir, name);
+    listed.add(name);
+    // #847: the manifest's lineage.json is the lineage actually compared
+    // (the Container side may be given as a file of another name).
+    const local = name === "lineage.json" ? lineagePath : join(containerDir, name);
     if (!existsSync(local)) {
       missing.push(name);
       continue;
@@ -221,7 +238,15 @@ function checkManifest(path: string, containerDir: string): ShadowParityReport["
     checked += 1;
     if (sha256(readFileSync(local)) !== String(f.sha256)) mismatched.push(name);
   }
-  return { path, checked, mismatched, missing };
+  // #847: what was downloaded and is compared must be listed — the
+  // lineage always, the other allow-listed files when present.
+  const unlisted: string[] = [];
+  for (const name of SHADOW_OUTPUT_FILES) {
+    if (listed.has(name)) continue;
+    const local = name === "lineage.json" ? lineagePath : join(containerDir, name);
+    if (name === "lineage.json" || existsSync(local)) unlisted.push(name);
+  }
+  return { path, checked, mismatched, missing, unlisted };
 }
 
 export interface ShadowParityOptions {
@@ -293,7 +318,7 @@ export function compareShadowBuild(options: ShadowParityOptions): ShadowParityRe
         ? join(c.dir, "manifest.json")
         : null
       : options.manifest;
-  const manifest = manifestPath === null ? null : checkManifest(manifestPath, c.dir);
+  const manifest = manifestPath === null ? null : checkManifest(manifestPath, c.dir, c.lineagePath);
 
   const sidesEqual = sideFiles.every((f) => f.equal !== false);
   const verdict: ParityVerdict =
@@ -365,7 +390,7 @@ export function formatShadowParity(r: ShadowParityReport): string {
     );
   if (r.manifest !== null)
     lines.push(
-      `  manifest: ${r.manifest.checked} file(s) checked, sha256 mismatch ${r.manifest.mismatched.length}${r.manifest.mismatched.length > 0 ? ` (${r.manifest.mismatched.join(", ")})` : ""}, not downloaded ${r.manifest.missing.length}${r.manifest.missing.length > 0 ? ` (${r.manifest.missing.join(", ")})` : ""}`,
+      `  manifest: ${r.manifest.checked} file(s) checked, sha256 mismatch ${r.manifest.mismatched.length}${r.manifest.mismatched.length > 0 ? ` (${r.manifest.mismatched.join(", ")})` : ""}, not downloaded ${r.manifest.missing.length}${r.manifest.missing.length > 0 ? ` (${r.manifest.missing.join(", ")})` : ""}, downloaded but not listed ${r.manifest.unlisted.length}${r.manifest.unlisted.length > 0 ? ` (${r.manifest.unlisted.join(", ")})` : ""}`,
     );
   return `${lines.join("\n")}\n`;
 }

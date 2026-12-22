@@ -16,8 +16,9 @@
  *
  * Exit: 0 = identical, or equal except `meta.generated_at` (and the side
  * files equal); 1 = differs; 2 = usage / unreadable input; 3 = a
- * downloaded file does not match the manifest's sha256 (wrong download:
- * nothing was compared on trust).
+ * downloaded file does not match the manifest's sha256, or (#847) the
+ * manifest does not list the lineage / a downloaded allow-listed file
+ * (wrong or unverifiable download: nothing was compared on trust).
  */
 import { writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -46,7 +47,8 @@ const SPEC = {
 };
 
 export function exitCodeFor(r: ShadowParityReport): number {
-  if (r.manifest !== null && r.manifest.mismatched.length > 0) return 3;
+  if (r.manifest !== null && (r.manifest.mismatched.length > 0 || r.manifest.unlisted.length > 0))
+    return 3;
   return r.verdict === "differs" ? 1 : 0;
 }
 
