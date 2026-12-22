@@ -46,6 +46,16 @@ run-name: "pacer-measure: ${{ inputs.theme }} / ${{ inputs.lane }} / cold=${{ in
 #   which writes its `global pacer stats:` line on those signals; stderr is
 #   kept in the artifact (pacer-stderr.log) and the stats line is printed by
 #   an always() step. The first measurement's cancelled runs lost it.
+# - #845 `container_parity` (default false): the GitHub half of a stage 2
+#   shadow parity pair (design 56 §4.1). It gives this build the inputs a
+#   pipeline Container run has: no published lineage.json copied to the
+#   output (so no --match-published / --allow-reaudit: the Container has no
+#   published tree), data/state/lineage-cache emptied except models/ (the
+#   image bakes only the model), and data/published/identity-aliases-v1.json
+#   removed from the checkout (the image has no data/published). Compare the
+#   uploaded lineage.json with the Container's R2 copy using
+#   apps/pipeline/src/parity/shadowParityCli.ts (runbook "影の生成と GitHub
+#   のビルドを比べる").
 
 on:
   workflow_dispatch:
@@ -72,6 +82,11 @@ on:
         required: false
         default: "40"
         type: string
+      container_parity:
+        description: "#845: build with a pipeline Container's inputs (no published copy / --match-published, empty lineage cache except models, no identity aliases) for the stage 2 shadow parity check"
+        required: false
+        default: false
+        type: boolean
       pacer:
         description: "#773: on = global Pacer (default); off = this run's own pacer only (Pacer env unset), for the same-day on/off A/B of design 56 §4.1 (4)"
         required: false
@@ -238,6 +253,17 @@ jobs:
           rm -f s2_references.json s2_citation_counts.json s2seedrefs_*.json s2expand_*.json \
             arxiv_html_contexts.json crossref_references.json dblp_venues.json github_stars.json
 
+      # #845: the Container starts with no data/published and only the baked
+      # model under data/state/lineage-cache; give this build the same.
+      - name: Match a pipeline Container's inputs (container_parity)
+        if: inputs.container_parity == true
+        run: |
+          set -euo pipefail
+          find data/state/lineage-cache -mindepth 1 -maxdepth 1 ! -name models -exec rm -rf {} +
+          rm -f data/published/identity-aliases-v1.json
+          echo "measure: container_parity: lineage cache emptied except models/, identity aliases removed"
+          ls -A data/state/lineage-cache
+
       - name: Rebuild the theme into a temporary path
         id: build
         env:
@@ -268,6 +294,8 @@ jobs:
           # same day without deleting the global PACER_ENABLED secret. Only
           # while no other S2/arXiv run is active (guard step above, header).
           PACER_MODE: ${{ inputs.pacer || 'on' }}
+          # #845: no published copy and no --match-published (Container inputs).
+          CONTAINER_PARITY: ${{ inputs.container_parity && 'true' || 'false' }}
         run: |
           set -euo pipefail
           if [ "$PACER_MODE" = "off" ]; then
@@ -279,7 +307,13 @@ jobs:
           fi
           out="$RUNNER_TEMP/measure"
           mkdir -p "$out"
-          cp "$PUBLISHED" "$out/lineage.json"
+          match_args=(--match-published --allow-reaudit)
+          if [ "$CONTAINER_PARITY" = "true" ]; then
+            echo "measure: container_parity: no published copy, no --match-published / --allow-reaudit"
+            match_args=()
+          else
+            cp "$PUBLISHED" "$out/lineage.json"
+          fi
           echo "measure: build start $(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)"
           rc=0
           # GNU timeout signals the CLI's whole process group (TERM, then KILL
@@ -290,8 +324,7 @@ jobs:
             --depth 1 --seeds 5 --width 8 --since-year 2018 \
             --llm-strict ambiguous \
             --primary-source openalex \
-            --match-published \
-            --allow-reaudit \
+            "${match_args[@]}" \
             --output "$out/lineage.json" \
             --result-json "$out/result.json" \
             2> >(tee "$out/pacer-stderr.log" >&2) &
@@ -320,6 +353,12 @@ jobs:
           BUILD_RC: ${{ steps.build.outputs.rc }}
         run: |
           set -euo pipefail
+          # #845: with container_parity nothing is copied first, so a failed
+          # build leaves no file to compare.
+          if [ ! -f "$RUNNER_TEMP/measure/lineage.json" ]; then
+            echo "measure compare: build_exit=${BUILD_RC:-?} no rebuilt lineage.json"
+            exit 0
+          fi
           node -e '
             const fs = require("fs");
             const crypto = require("crypto");
