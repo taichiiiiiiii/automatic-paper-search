@@ -828,6 +828,7 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
    curl -s -X POST "$U/api/pipeline/status" -H @"$H" -H 'content-type: application/json' -d '{"slot":"shadow-0"}' | jq '{running, exitCode, run: {outcome: .run.outcome, endedAt: .run.endedAt, snapshot: .run.snapshot}, summary, r2}'
    ```
    start が 409 `snapshot_missing` なら upload されていない（R2 のキーは `snapshots/<theme>/<id>/snapshot.tar.gz`）。exitCode 2 で `summary.restore` が null なら復元の失敗（sha256 違いなど）。exitCode 2 で `restore` が数なら引数か features が capture と違う（`run.json` の `start_body` をそのまま使う）。exitCode 7 なら snapshot に無い要求（不具合として記録）。
+   #860: 再生の後の `summary.embedding_drift` は、Container のモデルで計算し直したベクトルと capture のベクトルのずれ（`max_abs_diff`・`min_cosine`）と、話題の門の判定が変わる論文の数（`gate_changed` / `gate_papers`）。報告だけで、合否には使わない（`warn: true` は 1e-3 / 0.9999 を超えたという印）。`null` は測れなかった（モデルが読めないなど）。runner 側の同じ数は `run.json` の `runner_replay.embedding_drift` と step summary。
 4. R2 から落として比べる（上の「影の生成を R2 に残し…」の 4. と同じ落とし方）:
    ```bash
    pnpm exec tsx apps/pipeline/src/parity/shadowParityCli.ts --container "$D/container" \
