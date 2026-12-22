@@ -6,6 +6,7 @@
  *     --container <dir|lineage.json> --github <dir|lineage.json> \
  *     [--manifest <manifest.json>] [--report <out.json>]
  *     [--policy <policy.json>] [--fixtures <audit-fixtures.json> | --no-fixtures]
+ *     [--require-identical]
  *
  * `--container`: the files downloaded from R2 `shadow/<slot>/<runId>/`
  * (lineage.json, result.json, manifest.json, …). `--github`: the unzipped
@@ -19,6 +20,10 @@
  * downloaded file does not match the manifest's sha256, or (#847) the
  * manifest does not list the lineage / a downloaded allow-listed file
  * (wrong or unverifiable download: nothing was compared on trust).
+ *
+ * #849 `--require-identical`: the offline-replay acceptance (design 56 §4.1
+ * stage 2 (1)) needs BYTE parity, so `equal_except_generated_at` is a
+ * failure too (exit 1): only the verdict `identical` exits 0.
  */
 import { writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -44,11 +49,13 @@ const SPEC = {
   policy: { type: "string" as const },
   fixtures: { type: "string" as const },
   "no-fixtures": { type: "boolean" as const },
+  "require-identical": { type: "boolean" as const },
 };
 
-export function exitCodeFor(r: ShadowParityReport): number {
+export function exitCodeFor(r: ShadowParityReport, requireIdentical = false): number {
   if (r.manifest !== null && (r.manifest.mismatched.length > 0 || r.manifest.unlisted.length > 0))
     return 3;
+  if (requireIdentical) return r.verdict === "identical" ? 0 : 1;
   return r.verdict === "differs" ? 1 : 0;
 }
 
@@ -95,7 +102,7 @@ export function main(
   io.out(formatShadowParity(report));
   if (typeof args.report === "string")
     writeFileSync(args.report, `${JSON.stringify(report, null, 2)}\n`, "utf-8");
-  return exitCodeFor(report);
+  return exitCodeFor(report, args["require-identical"] === true);
 }
 
 if (isMain(import.meta.url)) {

@@ -801,15 +801,49 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 6. 結果（判定・ノード・辺・強い辺の差・両方の時間）を #758 にコメントする。差は「上流の非決定性（同じ run を GitHub で 2 回流しても出る）」か「Container が原因（GitHub どうしでは出ない）」かに分ける。後者だけがバグ。
 7. 片付け: R2 の物は消さなくてよい（非公開・小さい）。消すときは `pnpm exec wrangler r2 object delete "paperpilot-pipeline-shadow/<キー>" --remote`。バケットそのものは消さない。
 
+### オフライン再生の受け入れ（#849）
+
+受け入れ (1) を測る手順。同じ snapshot（凍結した API の答え）を GitHub の runner と Container で再生し、出力がバイト一致することを 4 テーマで確かめる。ネットワークの揺れ（#758 の比較の S2 の非決定性）はここでは出ない。
+
+前提: #849 の PR が merge 済み、`pipeline-deploy.yml`（`sync_secrets=false` でよい）で pipeline Worker と image が #849 以降の版になっている（`wrangler deployments list -c wrangler.pipeline.jsonc` の時刻が merge より後）。両方の slot が `running: false`、`theme-on-demand`・`regen-themes`・`pacer-measure` が動いていない。
+
+1. スイッチを入れる（upload のあいだだけ要る）: `cd apps/api && printf 1 | pnpm exec wrangler secret put PIPELINE_ENABLED -c wrangler.pipeline.jsonc`
+2. capture と runner の再生と upload（1 テーマずつ、計 20〜40 分。`now` は今日の 0 時 UTC など、`snapshot_id` は新しい名前）:
+   ```bash
+   gh workflow run snapshot-capture.yml --ref develop -f snapshot_id=acc-20261224 -f now=2026-12-24T00:00:00Z -f upload=true
+   gh run list --workflow snapshot-capture.yml -L 1 --json databaseId,status   # 緑まで待つ
+   ```
+   各テーマのジョブが「runner の再生 = capture」（`--require-identical`）で緑なら runner 側は合格。step summary に「要求の数・archive の sha256・runner の再生の判定・復元の時間・公開中の lineage との比較」の表が出る。artifact `snapshot-capture-<theme>-<run>-1` に `run.json`（Container の start に渡す `args`・`features`・`snapshot` と、capture の `lineage.json` の sha256）・capture と再生の `lineage.json`・報告。snapshot そのもの（API の生の答え）は artifact に入れない。R2 の `snapshots/<theme>/<id>/` にだけある。
+   - upload の step が 404 なら `PIPELINE_ENABLED` が off。409 `exists` なら同じ `snapshot_id` が既にある（新しい id で流し直す）。
+3. Container で再生（テーマごと。`run.json` の `start_body` の `runId` だけ新しくする）:
+   ```bash
+   U=https://paperpilot-pipeline.puuptdbkh082.workers.dev
+   D=$(mktemp -d); gh run download <run id> -D "$D"
+   T=flash-attention; RUN=replay-fa-$(date +%Y%m%d%H%M)
+   jq --arg r "$RUN" '.start_body | .runId = $r' "$D/snapshot-capture-$T-<run id>-1/run.json" > body.json
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @body.json
+   # 30 秒ごと。running: false で run.outcome が "exited"、summary.restore が復元の ms
+   curl -s -X POST "$U/api/pipeline/status" -H @"$H" -H 'content-type: application/json' -d '{"slot":"shadow-0"}' | jq '{running, exitCode, run: {outcome: .run.outcome, endedAt: .run.endedAt, snapshot: .run.snapshot}, summary, r2}'
+   ```
+   start が 409 `snapshot_missing` なら upload されていない（R2 のキーは `snapshots/<theme>/<id>/snapshot.tar.gz`）。exitCode 2 で `summary.restore` が null なら復元の失敗（sha256 違いなど）。exitCode 2 で `restore` が数なら引数か features が capture と違う（`run.json` の `start_body` をそのまま使う）。exitCode 7 なら snapshot に無い要求（不具合として記録）。
+4. R2 から落として比べる（上の「影の生成を R2 に残し…」の 4. と同じ落とし方）:
+   ```bash
+   pnpm exec tsx apps/pipeline/src/parity/shadowParityCli.ts --container "$D/container" \
+     --github "$D/snapshot-capture-$T-<run id>-1/capture/lineage.json" --require-identical --report "$D/$T-container.json"
+   ```
+   0 = `identical`（受け入れ (1) の 1 テーマ分）。1 なら差を #849 にコメントして原因を調べる（Container の CPU で埋め込みの数値が変わった等）。公開中の `lineage.json` との比較は step summary と `parity-published.json`（参考。上流が監査の後に動いているので一致は求めない）。
+5. 4 テーマ終わったら必ず: 両方の slot を stop、`printf 'y\n' | pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`、`/status` が 404、`wrangler containers instances` が 0、本番の `/api/health` が `accepting: true`。
+6. 4 テーマの判定・復元の時間（`summary.restore`）・CLI の時間・全体の時間を #758 と #849 にコメントし、下の表を更新する。
+
 ### 段階 2 の完了の判定（design 56 §4.1 の受け入れ）
 
 「道具ができた」では完了にしない。次がすべて**測れて**記録されたときだけ完了:
 
 | 受け入れ | 何で測る | 今（2026-12-23） |
 |---|---|---|
-| (1) 必須: 凍結した snapshot（`PAPERPILOT_OFFLINE_CAPTURE` で取ったもの）からのオフライン再生で、GitHub の runner と Container の出力がバイト一致。監査済み 4 テーマは公開中の `lineage.json` とも一致 | 同じ snapshot を runner と Container で `PAPERPILOT_OFFLINE_REPLAY` で再生し、上の比較 CLI で `identical`（`generated_at` を `--now` で固定しないなら `equal_except_generated_at`）。4 テーマぶん | **未測定**。Container に snapshot を入れる道（R2 → Container）がまだ無い（次の PR）。この PR は出力の側と比較の道具 |
+| (1) 必須: 凍結した snapshot（`PAPERPILOT_OFFLINE_CAPTURE` で取ったもの）からのオフライン再生で、GitHub の runner と Container の出力がバイト一致。監査済み 4 テーマは公開中の `lineage.json` とも比べる | 上の「オフライン再生の受け入れ（#849）」: 同じ tar を runner と Container で再生し、`shadowParityCli.ts --require-identical` で `identical`（`--now` で時計を固定するので `generated_at` も一致）。4 テーマぶん。公開中の `lineage.json` との比較は参考（上流が動いているので一致しない） | **未測定**。道は #849 でできた（runner の再生と Container の再生の両方をテストで通した）。merge と deploy の後に手順を流す |
 | (2) ネットワークありの生成は参考 | 上の手順 1〜6（一致は求めない。差を分類して記録） | 影の run 2 本は数だけ（15/51 対 14/46）。この PR の後に比較 CLI で中身を記録する |
-| (3) 段ごとの時間（cold start・復元・生成） | `status` の `run.startedAt`・`run.endedAt`・`summary.duration`（CLI の実時間）、start の応答までの時間 | 2 本目: 全体 219 s・CLI 195 s。復元（R2 → Container）は道がまだ無い |
+| (3) 段ごとの時間（cold start・復元・生成） | `status` の `run.startedAt`・`run.endedAt`・`summary.duration`（CLI の実時間）・`summary.restore`（snapshot の取得＋確認＋展開、#849）、start の応答までの時間 | 2 本目: 全体 219 s・CLI 195 s。復元は #849 の手順で測る。#849 から `run.endedAt`・`outcome` は `/status`・要約・アラームのどれでも埋まる（前は monitor が失われると空のまま） |
 | (4) Container の環境と image に秘密が無い | `container-image.yml` の検査、`pipeline.test.ts`（置き字だけ）、#845 の R2 に秘密の値を書かない検査 | テストで済み |
 | (5) outbound の検査（許可リスト外・`http:`・Host の偽装・鍵つき 3xx の拒否） | `apps/api/src/egress/` のテスト | テストで済み |
 

@@ -52,6 +52,11 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
   // local run reads it.
   PAPERPILOT_PIPELINE_TOKEN:
     "GitHub secret copied into the pipeline Worker by pipeline-deploy.yml (#819)",
+  // #849: snapshot-capture.yml sets them for one CLI run each (a fresh
+  // directory per run); a `.env` value would turn every local build into a
+  // capture / replay.
+  PAPERPILOT_OFFLINE_CAPTURE: "per-run offline capture directory of the theme CLI (#758, #849)",
+  PAPERPILOT_OFFLINE_REPLAY: "per-run offline replay directory of the theme CLI (#758, #849)",
 };
 
 function envExamplePath(): string {

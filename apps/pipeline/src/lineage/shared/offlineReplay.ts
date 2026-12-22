@@ -128,11 +128,14 @@ const FLAG_SECRET_NAME_RE = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|EMAIL|MAILTO|CRED
 // #816: PAPERPILOT_EGRESS_* is the Container's egress wiring (the Pacer
 // reservation header), set only there — a runner capture replayed in the
 // Container must not count it as a behaviour difference.
+// #849: PAPERPILOT_RUN_* is the Container run wrapper's own channel (result
+// URL, snapshot sha256), never a behaviour switch of the build.
 const FLAG_EXCLUDED_PREFIXES = [
   "PAPERPILOT_OFFLINE_",
   "PAPERPILOT_PACER_",
   "PAPERPILOT_FIXTURE_",
   "PAPERPILOT_EGRESS_",
+  "PAPERPILOT_RUN_",
 ];
 const FLAG_EXCLUDED = new Set(["PAPERPILOT_IMAGE_REVISION"]);
 /** Behaviour switches the lineage code reads without the prefix. */

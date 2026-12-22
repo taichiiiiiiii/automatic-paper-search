@@ -1,0 +1,409 @@
+name: snapshot-capture
+run-name: "snapshot-capture: ${{ inputs.snapshot_id }} / now=${{ inputs.now }} / upload=${{ inputs.upload }}"
+
+# #849 (design 56 §4.1 stage 2, acceptance (1)): freeze the four audited
+# themes as offline snapshots and prove each replays byte for byte — on this
+# runner here, and in the pipeline Container afterwards (operator steps in
+# docs/migration/p5-runbook.md "オフライン再生の受け入れ").
+#
+# Dispatch-only. Never publishes: no promote, no release, no push, no cache
+# save, read-only contents; the outputs go to $RUNNER_TEMP and to the private
+# R2 bucket of the pipeline Worker (paperpilot-pipeline-shadow), nowhere else.
+#
+# Per theme (one at a time, global Pacer, background lane):
+#  1. The build gets a pipeline Container's inputs (as pacer-measure's
+#     container_parity): lineage cache emptied except the model, no
+#     identity aliases, no published copy and no published-match flags.
+#  2. Capture: the theme CLI with PAPERPILOT_OFFLINE_CAPTURE, a pinned clock
+#     (`--now` = the `now` input) and the fixed arguments below. Every HTTP
+#     answer is frozen; the run's behaviour flags must be ONLY the five the
+#     Container can set (start body `features`), or the step fails (the
+#     Container replay would refuse them).
+#  3. Pack: one deterministic tar.gz + sha256 (snapshotArchiveCli.ts; an
+#     incomplete capture — leaked credential, unusable model — is refused).
+#  4. Runner replay of THAT archive (snapshotReplayCli.ts: sha256 check,
+#     strict unpack, PAPERPILOT_OFFLINE_REPLAY) inside a network namespace
+#     with no interface (`unshare --net`; a probe first proves nothing gets
+#     out), then the comparator with --require-identical: byte parity or the
+#     job fails. The capture is also compared with the published lineage
+#     (reference only: the live APIs have moved since the audit).
+#  5. upload=true: PUT the archive and run.json (args, features, sha256,
+#     restore time, verdicts, a ready start body) to the pipeline Worker
+#     (`/api/pipeline/snapshot`, bearer PAPERPILOT_PIPELINE_TOKEN — the
+#     existing operator token; no R2 credential exists outside the Worker).
+#     The Worker streams it into R2 `snapshots/<theme>/<id>/`, create-only,
+#     with R2's own sha256 check. Needs PIPELINE_ENABLED=1 on the Worker for
+#     the duration (404 otherwise — the step says so).
+#
+# The archive is NOT an Actions artifact: it holds raw API answers (S2 data
+# may not be redistributed); the artifact holds only the lineages, reports
+# and run.json.
+
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot_id:
+        description: "Snapshot id (R2 snapshots/<theme>/<id>/; [A-Za-z0-9_-], max 48; must be new)"
+        required: true
+        type: string
+      now:
+        description: "Pinned clock of the capture and every replay (ISO UTC, e.g. 2026-12-24T00:00:00Z)"
+        required: true
+        type: string
+      upload:
+        description: "Upload the archives to the pipeline Worker's R2 (needs PIPELINE_ENABLED=1 meanwhile)"
+        required: false
+        default: true
+        type: boolean
+
+# One capture at a time (each sends S2 / arXiv through the global Pacer).
+concurrency:
+  group: snapshot-capture
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        theme:
+          - flash-attention
+          - graph-neural-network
+          - mixture-of-experts
+          - vision-transformer
+    env:
+      PIPELINE_URL: https://paperpilot-pipeline.puuptdbkh082.workers.dev
+    steps:
+      - name: Validate inputs
+        env:
+          SNAPSHOT_ID: ${{ inputs.snapshot_id }}
+          NOW: ${{ inputs.now }}
+        run: |
+          set -euo pipefail
+          [[ "$SNAPSHOT_ID" =~ ^[A-Za-z0-9_-]{1,48}$ ]] || {
+            echo "::error::snapshot_id must be [A-Za-z0-9_-], 1-48 characters"
+            exit 1
+          }
+          [[ "$NOW" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?Z$ ]] || {
+            echo "::error::now must be an ISO UTC instant like 2026-12-24T00:00:00Z"
+            exit 1
+          }
+
+      - name: Checkout develop
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: develop
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Resolve the published theme
+        id: theme
+        env:
+          SLUG: ${{ matrix.theme }}
+          THEME_RE: '^[A-Za-z0-9][A-Za-z0-9 _-]{1,79}$'
+        run: |
+          set -euo pipefail
+          f="data/published/themes/$SLUG/lineage.json"
+          test -f "$f" || {
+            echo "::error::$SLUG is not a published theme"
+            exit 1
+          }
+          name="$(jq -r '.meta.theme // empty' "$f")"
+          [[ "$name" =~ $THEME_RE ]] || {
+            echo "::error::published meta.theme of $SLUG is not a valid theme name"
+            exit 1
+          }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "published=$f" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/published"
+          cp "$f" "$RUNNER_TEMP/published/lineage.json"
+
+      # The image bakes this model; without it the topic gate falls back to
+      # terms and the capture would be marked incomplete (model_unavailable).
+      - name: Restore topic-embedding model
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/state/lineage-cache/models
+          key: topic-embedding-model-Xenova-bge-small-en-v1.5-ea104dacec62c0de699686887e3f920caeb4f3e3
+
+      # The Container starts with no data/published and only the baked model
+      # under data/state/lineage-cache; give this capture the same.
+      - name: Match a pipeline Container's inputs
+        run: |
+          set -euo pipefail
+          find data/state/lineage-cache -mindepth 1 -maxdepth 1 ! -name models -exec rm -rf {} +
+          rm -f data/published/identity-aliases-v1.json
+          ls -A data/state/lineage-cache
+
+      - name: Capture the offline snapshot (networked, global Pacer)
+        id: capture
+        env:
+          PAPERPILOT_GROQ_RPM: ${{ vars.PAPERPILOT_GROQ_RPM }}
+          PAPERPILOT_GROQ_API_KEY: ${{ secrets.PAPERPILOT_GROQ_API_KEY }}
+          PAPERPILOT_S2_API_KEY: ${{ secrets.PAPERPILOT_S2_API_KEY }}
+          PAPERPILOT_PACER_URL: ${{ vars.PAPERPILOT_PACER_URL }}
+          PAPERPILOT_PACER_TOKEN: ${{ secrets.PAPERPILOT_PACER_TOKEN }}
+          PAPERPILOT_PACER_LANE: background
+          PAPERPILOT_OPENALEX_API_KEY: ${{ secrets.PAPERPILOT_OPENALEX_API_KEY }}
+          PAPERPILOT_OPENALEX_EMAIL: ${{ secrets.OPENALEX_EMAIL }}
+          # The five switches a Container start can set (`features`); nothing
+          # else may become a behaviour flag of the snapshot.
+          PAPERPILOT_ARXIV_HTML: ${{ vars.PAPERPILOT_ARXIV_HTML || 'off' }}
+          PAPERPILOT_ARXIV_HTML_MAX_FETCHES: "40"
+          PAPERPILOT_CROSSREF_REFERENCES: ${{ vars.PAPERPILOT_CROSSREF_REFERENCES || 'off' }}
+          PAPERPILOT_DBLP_VENUES: ${{ vars.PAPERPILOT_DBLP_VENUES || 'off' }}
+          PAPERPILOT_S2_DESCENDANT_SEARCH: ${{ vars.PAPERPILOT_S2_DESCENDANT_SEARCH || 'off' }}
+          THEME_NAME: ${{ steps.theme.outputs.name }}
+          NOW: ${{ inputs.now }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PAPERPILOT_PACER_URL" ] || [ -z "$PAPERPILOT_PACER_TOKEN" ]; then
+            echo "::error::the Pacer variable / secret is not set; a capture sends through the global Pacer"
+            exit 1
+          fi
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out/capture" "$out/replay"
+          snap="$RUNNER_TEMP/snapshot"
+          rc=0
+          PAPERPILOT_OFFLINE_CAPTURE="$snap" \
+            timeout --signal=TERM --kill-after=30s 55m \
+            pnpm exec tsx apps/pipeline/src/lineage/theme/cli.ts \
+            --theme "$THEME_NAME" \
+            --depth 1 --seeds 5 --width 8 --since-year 2018 \
+            --llm-strict ambiguous \
+            --primary-source openalex \
+            --now "$NOW" \
+            --output "$out/capture/lineage.json" \
+            --result-json "$out/capture/result.json" \
+            2> >(tee "$out/capture-stderr.log" >&2) || rc=$?
+          echo "capture: exit=$rc"
+          [ "$rc" = 0 ] || {
+            echo "::error::the capture exited $rc; no snapshot of this theme"
+            exit 1
+          }
+          jq -e '.complete == true' "$snap/manifest.json" > /dev/null || {
+            echo "::error::the snapshot is incomplete (see the capture log); never shipped"
+            exit 1
+          }
+
+      # Only the five Container features may be behaviour flags; turn them
+      # into the start body's `features` (ints as numbers).
+      - name: Check the snapshot is replayable in the Container
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const [manifestPath, outPath] = process.argv.slice(1);
+            const m = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+            const map = {
+              PAPERPILOT_ARXIV_HTML: ["arxiv_html", "switch"],
+              PAPERPILOT_ARXIV_HTML_MAX_FETCHES: ["arxiv_html_max_fetches", "int"],
+              PAPERPILOT_CROSSREF_REFERENCES: ["crossref_references", "switch"],
+              PAPERPILOT_DBLP_VENUES: ["dblp_venues", "switch"],
+              PAPERPILOT_S2_DESCENDANT_SEARCH: ["s2_descendant_search", "switch"],
+            };
+            const features = {};
+            for (const [name, value] of Object.entries(m.run.flags)) {
+              const rule = map[name];
+              if (!rule) { console.log(`::error::behaviour flag ${name} cannot be set in the Container (start body features); the Container replay would refuse this snapshot`); process.exit(1); }
+              if (rule[1] === "switch" && value !== "on" && value !== "off") { console.log(`::error::${name}=${value} is not on/off`); process.exit(1); }
+              features[rule[0]] = rule[1] === "int" ? Number(value) : value;
+            }
+            fs.writeFileSync(outPath, JSON.stringify(features) + "\n");
+            console.log(`snapshot: requests=${m.requests} clock=${m.clock} features=${JSON.stringify(features)}`);
+          ' "$RUNNER_TEMP/snapshot/manifest.json" "$RUNNER_TEMP/out/features.json"
+
+      - name: Pack the snapshot (tar.gz + sha256)
+        id: pack
+        run: |
+          set -euo pipefail
+          line="$(pnpm exec tsx apps/pipeline/src/lineage/shared/snapshotArchiveCli.ts pack \
+            --dir "$RUNNER_TEMP/snapshot" --out "$RUNNER_TEMP/snapshot.tar.gz")"
+          echo "pack: $line"
+          sha="$(jq -r .sha256 <<< "$line")"
+          [ "$sha" = "$(sha256sum "$RUNNER_TEMP/snapshot.tar.gz" | cut -d' ' -f1)" ]
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "bytes=$(jq -r .bytes <<< "$line")" >> "$GITHUB_OUTPUT"
+
+      # The replay below runs in a fresh network namespace (loopback only,
+      # down): prove first that nothing can leave it.
+      - name: Prove the replay namespace has no network
+        run: |
+          set -uo pipefail
+          if sudo unshare --net -- curl -sS --max-time 5 -o /dev/null https://api.openalex.org/; then
+            echo "::error::a request left the replay namespace"
+            exit 1
+          fi
+          echo "replay namespace: no network (as intended)"
+
+      - name: Replay the archive on the runner (no network)
+        id: replay
+        env:
+          SHA256: ${{ steps.pack.outputs.sha256 }}
+          THEME_NAME: ${{ steps.theme.outputs.name }}
+          NOW: ${{ inputs.now }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"
+          # The capture's own behaviour flags, nothing else (no key, no Pacer).
+          mapfile -t flags < <(jq -r '.run.flags | to_entries[] | "\(.key)=\(.value)"' "$RUNNER_TEMP/snapshot/manifest.json")
+          rc=0
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
+            env -i PATH="$PATH" HOME="$HOME" LANG=C.UTF-8 "${flags[@]}" \
+            node --import tsx apps/pipeline/src/lineage/theme/snapshotReplayCli.ts \
+            --archive "$RUNNER_TEMP/snapshot.tar.gz" --sha256 "$SHA256" \
+            --report "$out/replay-report.json" -- \
+            --theme "$THEME_NAME" \
+            --depth 1 --seeds 5 --width 8 --since-year 2018 \
+            --llm-strict ambiguous \
+            --primary-source openalex \
+            --now "$NOW" \
+            --output "$out/replay/lineage.json" \
+            2> >(tee "$out/replay-stderr.log" >&2) || rc=$?
+          echo "replay: exit=$rc"
+          [ "$rc" = 0 ] || {
+            echo "::error::the runner replay exited $rc"
+            exit 1
+          }
+          echo "restore_ms=$(jq -r .restoreMs "$out/replay-report.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Compare the replay with the capture (byte parity required)
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"
+          pnpm exec tsx apps/pipeline/src/parity/shadowParityCli.ts \
+            --container "$out/replay/lineage.json" --github "$out/capture/lineage.json" \
+            --require-identical --report "$out/parity-replay.json"
+
+      - name: Compare the capture with the published lineage (reference only)
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/out"
+          pnpm exec tsx apps/pipeline/src/parity/shadowParityCli.ts \
+            --container "$out/capture/lineage.json" --github "$RUNNER_TEMP/published/lineage.json" \
+            --report "$out/parity-published.json" || true
+
+      - name: Write run.json (what the Container replay must be started with)
+        env:
+          SLUG: ${{ matrix.theme }}
+          SNAPSHOT_ID: ${{ inputs.snapshot_id }}
+          THEME_NAME: ${{ steps.theme.outputs.name }}
+          NOW: ${{ inputs.now }}
+          SHA256: ${{ steps.pack.outputs.sha256 }}
+          BYTES: ${{ steps.pack.outputs.bytes }}
+          RESTORE_MS: ${{ steps.replay.outputs.restore_ms }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const out = process.argv[1];
+            const env = process.env;
+            const manifest = JSON.parse(fs.readFileSync(`${env.RUNNER_TEMP}/snapshot/manifest.json`, "utf8"));
+            const features = JSON.parse(fs.readFileSync(`${out}/features.json`, "utf8"));
+            let pub = null;
+            try { pub = JSON.parse(fs.readFileSync(`${out}/parity-published.json`, "utf8")); } catch { pub = null; }
+            const replay = JSON.parse(fs.readFileSync(`${out}/parity-replay.json`, "utf8"));
+            const lineageSha = crypto.createHash("sha256").update(fs.readFileSync(`${out}/capture/lineage.json`)).digest("hex");
+            const args = ["--theme", env.THEME_NAME, "--depth", "1", "--seeds", "5", "--width", "8",
+              "--since-year", "2018", "--llm-strict", "ambiguous", "--primary-source", "openalex", "--now", env.NOW];
+            const prefix = `snapshots/${env.SLUG}/${env.SNAPSHOT_ID}/`;
+            const run = {
+              schema: "pipeline-snapshot-run-v1",
+              slug: env.SLUG,
+              snapshot: prefix,
+              archive: { sha256: env.SHA256, bytes: Number(env.BYTES) },
+              now: env.NOW,
+              args,
+              features,
+              capture: {
+                clock: manifest.clock,
+                requests: manifest.requests,
+                exit_code: manifest.exit_code,
+                git_sha: manifest.run.git_sha,
+                lineage_sha256: lineageSha,
+              },
+              runner_replay: { verdict: replay.verdict, restore_ms: Number(env.RESTORE_MS) },
+              // "container" = this capture, "github" = the published file.
+              published: pub === null ? null : {
+                verdict: pub.verdict,
+                nodes: pub.lineage.nodes,
+                edges: pub.lineage.edges,
+                strong_edges: pub.lineage.strongEdges,
+                gate: pub.lineage.gate,
+              },
+              start_body: { slot: "shadow-0", runId: "<fresh runId>", lane: "background", args, features, snapshot: prefix },
+              workflow_run: env.RUN_URL,
+            };
+            fs.writeFileSync(`${out}/run.json`, JSON.stringify(run, null, 2) + "\n");
+            const vsPub = pub === null ? "no report" : `${pub.verdict} (nodes ${pub.lineage.nodes.container}/${pub.lineage.nodes.github}, common ${pub.lineage.nodes.common}; edges ${pub.lineage.edges.container}/${pub.lineage.edges.github}, common ${pub.lineage.edges.common})`;
+            const line = `| ${env.SLUG} | ${manifest.requests} | ${env.SHA256.slice(0, 12)}… (${env.BYTES} B) | ${replay.verdict} | ${env.RESTORE_MS} ms | ${vsPub} |`;
+            fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `| theme | requests | archive | runner replay | restore | vs published |\n|---|---|---|---|---|---|\n${line}\n`);
+            console.log(line);
+          ' "$out"
+
+      - name: Upload the snapshot to the pipeline Worker (R2 snapshots/)
+        if: inputs.upload
+        env:
+          PIPELINE_TOKEN: ${{ secrets.PAPERPILOT_PIPELINE_TOKEN }}
+          SLUG: ${{ matrix.theme }}
+          SNAPSHOT_ID: ${{ inputs.snapshot_id }}
+          SHA256: ${{ steps.pack.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [ -n "$PIPELINE_TOKEN" ] || {
+            echo "::error::secret PAPERPILOT_PIPELINE_TOKEN is not set"
+            exit 1
+          }
+          umask 077
+          auth="$RUNNER_TEMP/pipeline-auth"
+          printf 'Authorization: Bearer %s\n' "$PIPELINE_TOKEN" > "$auth"
+          prefix="snapshots/$SLUG/$SNAPSHOT_ID/"
+          put() {
+            local file="$1" path="$2" sha
+            sha="$(sha256sum "$path" | cut -d' ' -f1)"
+            code="$(curl -sS -o "$RUNNER_TEMP/put.json" -w '%{http_code}' --max-time 300 \
+              -X PUT -H @"$auth" \
+              -H 'content-type: application/octet-stream' \
+              -H "x-paperpilot-snapshot: $prefix" \
+              -H "x-paperpilot-snapshot-file: $file" \
+              -H "x-paperpilot-sha256: $sha" \
+              --data-binary @"$path" \
+              "$PIPELINE_URL/api/pipeline/snapshot")"
+            if [ "$code" = 404 ]; then
+              echo "::error::the pipeline Worker answered 404: PIPELINE_ENABLED is off (turn it on for the upload, then off again)"
+              return 1
+            fi
+            [ "$code" = 201 ] || {
+              echo "::error::upload of $file answered $code $(jq -c '{error}' "$RUNNER_TEMP/put.json" 2>/dev/null || true)"
+              return 1
+            }
+            [ "$(jq -r .sha256 "$RUNNER_TEMP/put.json")" = "$sha" ]
+            echo "uploaded ${prefix}${file} sha256=$sha"
+          }
+          rc=0
+          [ "$(sha256sum "$RUNNER_TEMP/snapshot.tar.gz" | cut -d' ' -f1)" = "$SHA256" ] || rc=1
+          [ "$rc" = 0 ] && { put snapshot.tar.gz "$RUNNER_TEMP/snapshot.tar.gz" || rc=1; }
+          [ "$rc" = 0 ] && { put run.json "$RUNNER_TEMP/out/run.json" || rc=1; }
+          rm -f "$auth"
+          exit "$rc"
+
+      - name: Upload the lineages and reports (not the snapshot)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: snapshot-capture-${{ matrix.theme }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+          retention-days: 14

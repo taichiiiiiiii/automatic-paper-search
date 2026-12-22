@@ -130,6 +130,8 @@ export interface ThemeCliArgs {
   minClassifiedRate: number | null;
   /** R2-6: `--result-json` path for the machine-readable outcome. */
   resultJson: string | null;
+  /** #849: `--now` — the pinned clock of an offline capture / replay. */
+  now?: string | null;
   /** R2-24: `--lineage-llm on|off`; `null` = `PAPERPILOT_LINEAGE_LLM`, else off. */
   lineageLlm: "on" | "off" | null;
   /** R2-37: `--match-published` — rebuild with the published build's
@@ -177,6 +179,9 @@ const THEME_CLI_SPEC = {
   "match-published": { type: "boolean" as const },
   "allow-shrink": { type: "boolean" as const },
   "allow-reaudit": { type: "boolean" as const },
+  // #849: the pinned wall clock of an offline capture / replay (ISO UTC);
+  // refused without PAPERPILOT_OFFLINE_CAPTURE / _REPLAY.
+  now: { type: "string" as const },
 };
 
 /**
@@ -218,7 +223,21 @@ export function parseArgs(argv: readonly string[]): ThemeCliArgs {
     matchPublished: parsed["match-published"] as boolean,
     allowShrink: parsed["allow-shrink"] as boolean,
     allowReaudit: parsed["allow-reaudit"] as boolean,
+    now: (parsed.now as string | undefined) ?? null,
   };
+}
+
+/** #849: `--now` must be an ISO UTC instant (`YYYY-MM-DDTHH:MM:SS[.mmm]Z`). */
+const NOW_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
+
+/** The `--now` instant, or a CliArgError. */
+export function parseNowArg(text: string): Date {
+  const d = new Date(text);
+  if (!NOW_RE.test(text) || Number.isNaN(d.getTime()))
+    throw new CliArgError(
+      `--now must be an ISO UTC instant like 2026-12-24T00:00:00Z, got ${JSON.stringify(text.slice(0, 40))}`,
+    );
+  return d;
 }
 
 /**
@@ -723,8 +742,12 @@ export function credentialValues(
  * options with the per-machine paths (`--output`, `--result-json`) dropped,
  * so a runner and a Container replaying the same build compare equal. */
 export function normalizeThemeArgv(argv: readonly string[]): unknown {
-  const args = parseArgs(argv);
-  return { ...args, output: null, resultJson: null };
+  const { now, ...args } = parseArgs(argv);
+  // #849: `now` only when given, so snapshots captured before `--now`
+  // existed still compare equal to a replay without it.
+  return now == null
+    ? { ...args, output: null, resultJson: null }
+    : { ...args, output: null, resultJson: null, now };
 }
 
 /** #758: a replay that missed the snapshot overwrites `--result-json` with
@@ -775,9 +798,28 @@ export async function runThemeCli(
   options: RunThemeCliOptions = {},
 ): Promise<number> {
   if (options.deps !== undefined) return runThemeCliOnline(argv, options);
+  // #849: `--now` pins the capture's clock (and must equal it on replay:
+  // it is part of the recorded argv). Parse errors other than --now's are
+  // reported by the online path below.
+  let now: Date | null = null;
+  let nowArg: string | null = null;
+  try {
+    nowArg = parseArgs(argv).now ?? null;
+  } catch {
+    nowArg = null;
+  }
+  if (nowArg !== null) {
+    try {
+      now = parseNowArg(nowArg);
+    } catch (e) {
+      process.stderr.write(`error: ${(e as Error).message}\n`);
+      return 2;
+    }
+  }
   let session: OfflineSession | null;
   try {
     session = startOfflineSession({
+      ...(now !== null ? { now: () => new Date((now as Date).getTime()) } : {}),
       cacheDir: lineageCacheDir(layoutFor(DEFAULT_REPO_ROOT)),
       credentialPresent: credentialPresence(DEFAULT_REPO_ROOT),
       credentialValues: credentialValues(DEFAULT_REPO_ROOT),
@@ -790,7 +832,17 @@ export async function runThemeCli(
     process.stderr.write(`error: ${(e as Error).message}\n`);
     return 2;
   }
-  if (session === null) return runThemeCliOnline(argv, options);
+  if (session === null) {
+    if (now !== null) {
+      // A pinned clock outside a capture/replay would publish a build that
+      // claims another date: refused.
+      process.stderr.write(
+        "error: --now is only accepted with PAPERPILOT_OFFLINE_CAPTURE or PAPERPILOT_OFFLINE_REPLAY\n",
+      );
+      return 2;
+    }
+    return runThemeCliOnline(argv, options);
+  }
   let code = 2;
   try {
     code = await runThemeCliOnline(argv, {

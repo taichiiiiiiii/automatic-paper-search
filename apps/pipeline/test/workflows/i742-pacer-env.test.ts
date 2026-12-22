@@ -53,6 +53,14 @@ const EXPECTED: ReadonlyArray<readonly [string, string, string, string]> = [
   // #755 (THROWAWAY, stage 1 PR3): the no-publish measurement picks its lane
   // from a choice input (quick / background).
   ["pacer-measure.yml", "measure", "Rebuild the theme into a temporary path", LANE_INPUT_EXPR],
+  // #849: the no-publish offline capture of the four audited themes (the
+  // runner replay runs snapshotReplayCli.ts with no network, no key).
+  [
+    "snapshot-capture.yml",
+    "capture",
+    "Capture the offline snapshot (networked, global Pacer)",
+    "background",
+  ],
 ];
 
 function allSteps(): Array<{ file: string; jobId: string; job: YamlDoc; step: YamlDoc }> {

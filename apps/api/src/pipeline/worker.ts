@@ -26,10 +26,13 @@ import type { PipelineEnv, PipelineRunSpec, PipelineSlot } from "./container-env
 import {
   type ContainerControl,
   type PipelineRunRecord,
+  pipelineAlarm,
   pipelineStatus,
   type RunStore,
+  reconcileEndedRun,
   recordRunSummary,
   type StartGate,
+  settleAfterSummary,
   startPipelineRun,
   stopPipelineRun,
 } from "./container-run.js";
@@ -48,6 +51,13 @@ import {
   type RunResultProps,
   type RunSummary,
 } from "./run-result.js";
+import {
+  isSnapshotRequest,
+  type SnapshotBucket,
+  type SnapshotLookup,
+  serveSnapshot,
+  snapshotForRun,
+} from "./run-snapshot.js";
 
 const globalFetch = (request: Request) => fetch(request);
 const logEgress = (event: EgressLogEvent) => console.log(JSON.stringify({ egress: event }));
@@ -78,6 +88,32 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
   }
 
   override async fetch(request: Request): Promise<Response> {
+    // #849: the run's offline snapshot (GET /v1/snapshot): the Durable
+    // Object says which object belongs to this run, R2 streams it.
+    let url: URL | null = null;
+    try {
+      url = new URL(request.url);
+    } catch {
+      url = null;
+    }
+    const props = this.ctx.props as Partial<RunResultProps> | undefined;
+    if (
+      url !== null &&
+      isSnapshotRequest(url) &&
+      typeof props?.doId === "string" &&
+      props.doId !== "" &&
+      typeof props.runId === "string" &&
+      props.runId !== ""
+    ) {
+      const p = props as RunResultProps;
+      const bucket = this.env.SHADOW_R2;
+      return serveSnapshot(
+        request,
+        url,
+        () => this.stub(p).snapshotFor(p.runId),
+        bucket?.get === undefined ? undefined : (bucket as unknown as Pick<SnapshotBucket, "get">),
+      );
+    }
     const secrets = Object.values(egressSecretsFromEnv(this.env));
     if (typeof this.env.PIPELINE_TOKEN === "string") secrets.push(this.env.PIPELINE_TOKEN);
     return handleRunResult(
@@ -159,13 +195,38 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
   }
 
   async status() {
+    // #849: a Container that ended unobserved gets its record closed here
+    // (from the summary's exit code, else unknown) before it is reported.
+    await reconcileEndedRun({
+      container: this.container(),
+      store: this.store(),
+      gate: this.gate,
+      now: Date.now,
+    });
     return pipelineStatus({ container: this.container(), store: this.store() });
+  }
+
+  /** #849: the snapshot of the running run (run-result GET /v1/snapshot). */
+  async snapshotFor(runId: string): Promise<SnapshotLookup> {
+    return snapshotForRun(await this.store().get(), runId);
   }
 
   /** #841: the wrapper's summary, via the RunResult intercept. */
   async recordSummary(runId: string, summary: RunSummary): Promise<DeliverResult> {
     const r = await recordRunSummary(this.store(), runId, summary);
     if (r.ok) {
+      // #849: close the record now if the Container already ended, else
+      // bring the alarm forward so it is closed soon after the exit.
+      try {
+        await settleAfterSummary(
+          { container: this.container(), store: this.store(), gate: this.gate, now: Date.now },
+          runId,
+        );
+      } catch (error) {
+        console.log(
+          `pipeline: run ${runId} settle after summary failed (${error instanceof Error ? error.message : String(error)}); the ceiling alarm still applies`,
+        );
+      }
       // #845: the manifest next to the run's R2 files (keys + sha256 +
       // summary). #847: the summary is recorded first (no later upload is
       // accepted), then the in-flight writes are awaited (up to
@@ -219,10 +280,14 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   /** The hard ceiling (PIPELINE_MAX_RUN_MS after start). */
   override async alarm(): Promise<void> {
-    const r = await stopPipelineRun(
-      { container: this.container(), store: this.store(), gate: this.gate, now: Date.now },
-      "timed_out",
-    );
+    // #849: before the ceiling a still-running Container re-arms the alarm
+    // (PIPELINE_SETTLE_MS); an ended one has its record closed.
+    const r = await pipelineAlarm({
+      container: this.container(),
+      store: this.store(),
+      gate: this.gate,
+      now: Date.now,
+    });
     // Unreachable under blockConcurrencyWhile; throwing makes the runtime
     // retry the alarm rather than lose the ceiling.
     if (!r.ok) throw new Error("pipeline alarm fired during a start; retrying");
@@ -230,6 +295,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 }
 
 interface PipelineStub {
+  snapshotFor(runId: string): Promise<SnapshotLookup>;
   start(spec: PipelineRunSpec): Promise<{ status: number; body: Record<string, unknown> }>;
   status(): Promise<Record<string, unknown>>;
   stop(): Promise<Record<string, unknown>>;
@@ -244,10 +310,16 @@ interface PipelineStub {
 
 export default {
   async fetch(request: Request, env: PipelineEnv): Promise<Response> {
-    return handlePipelineRequest(request, env, (slot: PipelineSlot): PipelineSlotBackend => {
-      if (!env.PIPELINE) throw new TypeError("PIPELINE binding missing");
-      const ns = env.PIPELINE;
-      return ns.get(ns.idFromName(slot)) as unknown as PipelineStub;
-    });
+    return handlePipelineRequest(
+      request,
+      env,
+      (slot: PipelineSlot): PipelineSlotBackend => {
+        if (!env.PIPELINE) throw new TypeError("PIPELINE binding missing");
+        const ns = env.PIPELINE;
+        return ns.get(ns.idFromName(slot)) as unknown as PipelineStub;
+      },
+      // #849: PUT /api/pipeline/snapshot streams into the shadow bucket.
+      env.SHADOW_R2 as unknown as SnapshotBucket | undefined,
+    );
   },
 } satisfies ExportedHandler<PipelineEnv>;
