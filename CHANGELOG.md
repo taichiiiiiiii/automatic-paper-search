@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 段階 2: 影の R2 の木を「一度だけ・書けた物だけ」にする（#847、#846 のレビュー、Refs #845 #758）
+
+- 書き込みは head の後の put ではなく、R2 の条件付き put（`If-None-Match: *`）1 回。既にあれば null で `exists`。`manifest.json` も同じ。
+- start は、その runId の `shadow/<slot>/<runId>/` に（どちらの slot でも）もう物があるか、slot の記録が同じ runId なら 409 `run_id_used`。R2 の一覧が失敗したら 503 `shadow_check_failed`（分からないまま始めない）。
+- 要約を記録した後はアップロードを受けない（409 `summary_recorded`）。manifest は書き込み中の put を待ってから（最大 60 秒）、保存できた物だけを `files` に、待ちきれなかった物を `notStored` に載せる。包みは答えの無い PUT（時間切れ・通信の失敗）をログに出して 3 回まで再試行する。
+- 比べる CLI: manifest があるときは `lineage.json`（と、取り出したなら `result.json`・横のファイル）が manifest に載っていなければ exit 3。
+
 ### Added — 段階 2: 影の生成の出力を R2 に残し、GitHub のビルドと比べる（#845、design 56 §4.1、Refs #718 #758）
 
 - pipeline Worker（`wrangler.pipeline.jsonc` だけ）に R2 の binding `SHADOW_R2`（非公開バケット `paperpilot-pipeline-shadow`）。Container の包みが CLI の後で出力の木（`lineage.json`・`result.json`・許可リストの横のファイル）を、要約と同じ Container の中だけの名前（`PUT /v1/output/<名前>`）で送り、Worker が sha256・サイズ・秘密の値を確かめて `shadow/<slot>/<runId>/` に書く。要約の時に `manifest.json`。`/api/pipeline/status` に `r2`（接頭辞・キー・sha256）。公開はしない。
