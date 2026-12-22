@@ -152,6 +152,25 @@ export function featureEnv(features: PipelineFeatures | undefined): Record<strin
 /** CLI options the wrapper sets itself; an argument naming one is refused. */
 export const PIPELINE_RESERVED_ARGS = ["--result-json"] as const;
 
+/** Shortest option name (after `--`) treated as an abbreviation. */
+const RESERVED_PREFIX_MIN = 3;
+
+/**
+ * #842 review L1: the theme CLI's parser accepts a unique-prefix
+ * abbreviation (argparse `allow_abbrev`), so `--result`, `--resul` or
+ * `--result-js=/x` would reach `--result-json`. An argument whose option
+ * name (before `=`) is a prefix of a reserved option, 3+ characters after
+ * `--`, is refused. (The wrapper also appends its own `--result-json` LAST,
+ * so a later value wins even for a shorter abbreviation.)
+ */
+export function namesReservedArg(arg: string): boolean {
+  if (!arg.startsWith("--")) return false;
+  const eq = arg.indexOf("=");
+  const name = eq >= 0 ? arg.slice(2, eq) : arg.slice(2);
+  if (name.length < RESERVED_PREFIX_MIN) return false;
+  return PIPELINE_RESERVED_ARGS.some((r) => r.slice(2).startsWith(name));
+}
+
 export type SpecResult = { ok: true; spec: PipelineRunSpec } | { ok: false; error: string };
 
 function hasControlChar(text: string): boolean {
@@ -175,8 +194,7 @@ export function parseRunSpec(value: unknown): SpecResult {
   for (const a of v.args) {
     if (typeof a !== "string" || a.length > PIPELINE_MAX_ARG_CHARS || hasControlChar(a))
       return { ok: false, error: "invalid_args" };
-    if (PIPELINE_RESERVED_ARGS.some((r) => a === r || a.startsWith(`${r}=`)))
-      return { ok: false, error: "invalid_args" };
+    if (namesReservedArg(a)) return { ok: false, error: "invalid_args" };
   }
   const features = parseFeatures(v.features);
   if (features === null) return { ok: false, error: "invalid_features" };

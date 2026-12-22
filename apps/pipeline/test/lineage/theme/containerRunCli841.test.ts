@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { parseArgs as parseThemeArgs } from "../../../src/lineage/theme/cli.js";
 import {
   buildRunSummary,
   childExitCode,
@@ -27,17 +28,25 @@ const here = dirname(fileURLToPath(import.meta.url));
 const pipelineRoot = resolve(here, "../../..");
 
 describe("containerRunCli (#841)", () => {
-  it("runs the theme CLI next to it with --result-json before the run's arguments", () => {
+  it("runs the theme CLI next to it with --result-json LAST, after the run's arguments", () => {
     expect(THEME_CLI_PATH.endsWith(join("lineage", "theme", "cli.ts"))).toBe(true);
     expect(themeCliArgv("/tmp/r.json", ["--theme", "X"])).toEqual([
       "--import",
       "tsx",
       THEME_CLI_PATH,
-      "--result-json",
-      "/tmp/r.json",
       "--theme",
       "X",
+      "--result-json",
+      "/tmp/r.json",
     ]);
+  });
+
+  it("#842 L1: the wrapper's --result-json wins over an abbreviation in the run's arguments", () => {
+    const argv = themeCliArgv("/tmp/r.json", ["--theme", "X", "--result-js=/tmp/evil.json"]);
+    // drop node's `--import tsx <cli>`; parse what the theme CLI sees
+    expect(parseThemeArgs(argv.slice(3)).resultJson).toBe("/tmp/r.json");
+    const argv2 = themeCliArgv("/tmp/r.json", ["--theme", "X", "--resul", "/tmp/evil.json"]);
+    expect(parseThemeArgs(argv2.slice(3)).resultJson).toBe("/tmp/r.json");
   });
 
   it("an ok run: nodes / edges / gate of the written lineage, judged with the audit fixtures", () => {

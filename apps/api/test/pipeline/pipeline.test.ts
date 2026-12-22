@@ -19,6 +19,7 @@ import {
   STATIC_EGRESS_RULES,
 } from "../../src/egress/index.js";
 import {
+  namesReservedArg,
   PIPELINE_FEATURES,
   PIPELINE_IMAGE_ENTRYPOINT,
   PIPELINE_MAX_RUN_MS,
@@ -1043,6 +1044,28 @@ describe("#841: features — the only env a start may set", () => {
       });
   });
 
+  it("#842 L1: nor an abbreviation of it (3+ characters after --, before '=')", () => {
+    for (const a of [
+      "--result",
+      "--result-js=",
+      "--result-js=/tmp/x",
+      "--resul",
+      "--res",
+      "--res=/tmp/x",
+      "--result-json=",
+    ])
+      expect(parseRunSpec({ runId: "a", args: ["--theme", "X", a, "/tmp/x"] })).toEqual({
+        ok: false,
+        error: "invalid_args",
+      });
+    // not a prefix of a reserved name, too short, or not an option: allowed
+    for (const a of ["--re", "--result-jsonx", "--results", "result-json", "-result"])
+      expect(namesReservedArg(a)).toBe(false);
+    for (const a of ["--result", "--result-js=", "--resul", "--result-json"])
+      expect(namesReservedArg(a)).toBe(true);
+    expect(parseRunSpec({ runId: "a", args: ["--theme", "results of X"] }).ok).toBe(true);
+  });
+
   it("the Container env: the features' env names and nothing a feature could override", () => {
     const spec = { ...SPEC, features: { arxiv_html: "on", arxiv_html_max_fetches: "40" } };
     const r = pipelineContainerEnv(FULL_ENV, spec);
@@ -1251,6 +1274,37 @@ describe("#841: exit code and the run summary", () => {
     });
     await recordRunSummary(s2, "r", { ...SUMMARY, exitCode: 4 });
     expect(s2.peek()).toMatchObject({ outcome: "failed", exitCode: 4 });
+  });
+
+  it("#842 L2: a stopped / timed-out run shows no exit code, even with a late summary", async () => {
+    for (const outcome of ["stopped", "timed_out"] as const) {
+      const store = memoryStore();
+      const c = fakeContainer();
+      await store.put({ runId: "r", lane: "q", startedAt: 1 });
+      await c.start({} as never);
+      await stopPipelineRun(
+        { container: c, gate: { starting: false }, store, now: () => 9 },
+        outcome,
+      );
+      // the killed wrapper still posts its summary (SIGTERM → 143)
+      expect(await recordRunSummary(store, "r", { ...SUMMARY, exitCode: 143 })).toEqual({
+        ok: true,
+      });
+      const st = await pipelineStatus({ container: c, store });
+      expect(st.exitCode).toBeNull();
+      expect(st.run).toMatchObject({ outcome, endedAt: 9 });
+      expect(st.summary).toMatchObject({ nodes: SUMMARY.nodes, edges: SUMMARY.edges });
+      // the summary order does not matter: posted before the stop
+      const s2 = memoryStore();
+      await s2.put({ runId: "r", lane: "q", startedAt: 1, summary: { ...SUMMARY, exitCode: 143 } });
+      const c2 = fakeContainer();
+      await c2.start({} as never);
+      await stopPipelineRun(
+        { container: c2, gate: { starting: false }, store: s2, now: () => 9 },
+        outcome,
+      );
+      expect((await pipelineStatus({ container: c2, store: s2 })).exitCode).toBeNull();
+    }
   });
 
   it("stop / alarm after an unobserved end uses the summary's exit code", async () => {

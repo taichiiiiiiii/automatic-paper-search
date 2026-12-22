@@ -64,10 +64,13 @@ export interface RunSummary {
   duration: number;
 }
 
-/** The child's argv: the CLI, `--result-json`, then the run's arguments
- * (the Worker refuses a run argument naming `--result-json`). */
+/** The child's argv: the CLI, the run's arguments, then `--result-json`
+ * LAST (#842 review L1: the CLI parser keeps the last value of a flag, so
+ * even an abbreviation the Worker missed cannot redirect the result file;
+ * the Worker also refuses a run argument naming `--result-json` or a 3+
+ * character prefix of it). */
 export function themeCliArgv(resultPath: string, args: readonly string[]): string[] {
-  return ["--import", "tsx", THEME_CLI_PATH, "--result-json", resultPath, ...args];
+  return ["--import", "tsx", THEME_CLI_PATH, ...args, "--result-json", resultPath];
 }
 
 /** Exit code of a child that ended with `code` / `signal` (shell convention). */
