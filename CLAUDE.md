@@ -8,12 +8,9 @@
 
 ---
 
-## ⚠️ このブランチの状態（`p5/consolidate`）
+## 本番の状態（P5 切替済み）
 
-- Python を TypeScript に移し終え、「1 プロジェクト = 1 フォルダ」に整理したブランチ。`feat/ts-migration` の上に P5 の commit B（`dataMove apply`、`83a7551`）と Tier C の削除（`24cf1c1`）を載せている。
-- 削除済み: `paperpilot/`（Python 一式）、`pyproject.toml`、`uv.lock`、Docker 一式（`Dockerfile`・`docker-compose.yml`・`docker/`・`containers/`）、`tools/`、`.github/scripts/`、旧 Worker `worker/`、ルートの `wrangler.jsonc`。
-- 🔴 **P5 切替の手順書（[`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md)）の「切替」の段階に来るまで、このブランチを `develop` に merge しない。** `develop` の本番は今も `worker/`（Cloudflare Workers Builds が自動デプロイ）と Python の workflow で動いている。merge すると本番の Worker と workflow が消える。
-- Phase W（Worker を apps/api に切り替える段階）は、`feat/ts-migration` を develop に入れた後（Merge A）、このブランチを merge する前に行う。切替後に旧 Worker を予備として使うことはしない（2026-10-08 の決定）。
+- P5 の切替（Python から TypeScript への移行と `p5/consolidate` の `develop` への取り込み、PR #436）は 2026-10-09 に済んだ。本番は Cloudflare Pages（`apps/web` の静的書き出し）と、Cloudflare Workers Builds が `develop` の `apps/api` から自動 deploy する Worker `paperpilot-themes` で動いている。旧 Worker `worker/`・ルートの `wrangler.jsonc`・Python 一式（`paperpilot/`・`pyproject.toml`・`uv.lock`・Docker）・`tools/`・`.github/scripts/` と Python の workflow は削除済み。切り替えの実施記録は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md)。
 - 本番の値: Cloudflare Pages のプロジェクトは `paperpilot`、公開 origin は `https://paperpilot.pages.dev`（2026-10-09 確定）。本番ブランチは `production`（プロジェクト設定と照合済み）。値は `packages/core/src/site/config.ts` と `pages-release.yml`・`pages-rollback.yml` の env の 3 か所で揃える。
 
 ---
@@ -31,7 +28,7 @@
 
 ## 環境と道具
 
-- **Node 22 以上**（`package.json` の `engines`。jsdom・wrangler 4 が要求。CI も Node 22）。ホストが Node 20 なら `npx --yes -p node@22 node -e 'console.log(process.execPath)'` で得た Node 22 を PATH の先頭に置く。
+- **Node 22 以上**（`package.json` の `engines`。jsdom・wrangler 4 が要求。**CI は Node 24**。共通 action `./.github/actions/setup-pnpm` の `node-version: "24"`、#812）。ホストが Node 20 なら `npx --yes -p node@22 node -e 'console.log(process.execPath)'` で得た Node 22 を PATH の先頭に置く。
 - **pnpm 10.34.6**（`packageManager` で固定）。corepack が使えない環境では `npx --yes pnpm@10.34.6 …`。
 - **Biome**（lint・format）、**Vitest**（テスト）、**tsx**（CLI 実行）、**TypeScript 5.9**。
 - Python・uv・Docker はもう使わない。
@@ -85,8 +82,8 @@ automatic-paper-search/
 ├── legacy/redirect/   # 旧 GitHub Pages 用の転送サイト（legacy-redirects.yml が公開）
 ├── docs/              # design/（40〜45）、migration/（p5-runbook・safety-contracts）。配信はしない
 └── .github/
-    ├── workflows/     # Node の workflow 20 本（下の表。使い捨ての stage0-s2-probe を含む）
-    └── actions/setup-pnpm/   # Node 22 + corepack + frozen install の共通 action
+    ├── workflows/     # Node の workflow 23 本（下の表。使い捨ての stage0-s2-probe・pacer-measure を含む）
+    └── actions/setup-pnpm/   # Node 24 + corepack + frozen install の共通 action（CI 用。ローカルは Node 22 以上）
 ```
 
 - データの置き場所はコードに直書きしない。`packages/core/src/layout/index.ts` の `layoutFor()` / `relLayout()` を使う（`LAYOUT_MODE` はこのブランチで `"p5"`）。
@@ -131,10 +128,22 @@ PAPERPILOT_GEMINI_API_KEY    # Gemini
 PAPERPILOT_CLAUDE_API_KEY    # Claude
 PAPERPILOT_GROQ_API_KEY      # Groq（系譜の関係分類）
 PAPERPILOT_SLACK_WEBHOOK_URL # Slack 通知
+PAPERPILOT_CONTACT_EMAIL     # テーマの家系図の CLI の連絡先（arXiv HTML の User-Agent・Crossref の mailto・DBLP）。PAPERPILOT_OPENALEX_EMAIL より優先
+PAPERPILOT_LINEAGE_LLM       # 家系図を LLM で作るか、API の証拠だけにするか（on | off。未設定はテーマが off、会議版が on）
+PAPERPILOT_PACER_URL         # 全体の Pacer（#742）の Worker の URL。TOKEN と両方あれば有効（https であること）
+PAPERPILOT_PACER_TOKEN       # 全体の Pacer のトークン（workflow は secret から生成の step にだけ渡す）
+PAPERPILOT_PACER_LANE        # quick は theme-on-demand の最初のビルド（新規の分野か公開済みテーマの再依頼）が使う枠。quick 以外はすべて background
+PAPERPILOT_ARXIV_HTML        # arXiv HTML の引用文（on で有効。既定 off）
+PAPERPILOT_ARXIV_HTML_MAX_FETCHES # arXiv HTML の 1 実行の取得上限（正の整数。既定 40）
+PAPERPILOT_CROSSREF_REFERENCES   # Crossref の参考文献リスト（on で有効。既定 off。テーマの CLI だけ）
+PAPERPILOT_DBLP_VENUES       # DBLP SPARQL による venue の訂正（on で有効。既定 off。テーマの CLI だけ）
+PAPERPILOT_S2_DESCENDANT_SEARCH  # S2 の子孫検索（on で有効。既定 off。テーマの CLI だけ）
+PAPERPILOT_S2_MAX_ATTEMPTS   # S2 の 1 要求あたりの再試行回数（1..20。未設定は鍵なし 6、鍵ありの 429 再試行は 12）
 ```
 
 - Email（SMTP）は TS 版では対応しない。`output.email.enabled: true` の run は `export:email:` として記録され失敗扱いになる（TS 版の既知の制限）。出荷済みの config はどちらも無効。
 - Stage 3（embedding）も TS 版では対応しない。有効にすると `stage3:` として記録して続行する。
+- workflow が pipeline に渡す `PAPERPILOT_*` は `data/config/.env.example` に揃えてあり、契約テスト `apps/pipeline/test/workflows/envExampleWorkflowVars.test.ts` が固定する（release の step ローカル値 3 つだけ許可リスト）。`PAPERPILOT_CONTACT_EMAIL` と家系図のスイッチ群（`LINEAGE_LLM`・`PACER_*`・`ARXIV_HTML*`・`CROSSREF_REFERENCES`・`DBLP_VENUES`・`S2_DESCENDANT_SEARCH`・`S2_MAX_ATTEMPTS`）は `process.env` からだけ読む。`loadEnv()` は `.env` を `process.env` に書き込まないので、ローカルではシェル側に立てる
 
 ---
 
@@ -371,14 +380,14 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 - **Groq の遮断器:** `lineage/llm/groq.ts` は使えない応答（200 以外・JSON でない本文・空の choices・空の content）が 3 回続くと遮断し、以後は API を呼ばずにヒューリスティックへ落ちる。成功で数え直す。
 - **プロンプトの質:** `lineage/llm/base.ts` の `CLASSIFY_SYSTEM_PROMPT` はテンプレ文の翻訳を禁じる。テンプレ的な根拠は分類結果として受け取らない。テンプレを足すときは両方を同時に直す。
 - **分類キャッシュ:** `data/state/lineage-cache/classifications.json` を全 builder で共有する。書く直前にディスクから読み直して合わせ、ロック（`apps/pipeline/src/shared/lock.ts`）と原子的な置き換えで書く。
-- **並列依頼:** concurrency group は使わない（GitHub は pending を 1 件しか持たず依頼を落とす）。生成ジョブは書き込み権限を持たず、promote が最新 `develop` に対して許可パスと base SHA を検査して CAS で入れる。
+- **並列依頼:** concurrency group を使うのは `queue: max` 付きだけにする（`queue` の無い group は pending を 1 件しか持たず、古い依頼を落とす）。現状は 5 本: `pages-release`・`pages-rollback`（同じ group で FIFO。既定の `single` だと古い待ちがキャンセルされるため）と、`collect-weekly`・`conference-on-demand`・`theme-on-demand`（`pages-release` を呼ぶジョブを `cancel-in-progress: false` + `queue: max` で直列化）。生成ジョブは書き込み権限を持たず、promote が最新 `develop` に対して許可パスと base SHA を検査して CAS で入れる。
 - **監査:** `auditThemeSeedsCli.ts`・`auditLineageQualityCli.ts`。`data-audit.yml` が該当パスの push/PR で走る。
 
 ---
 
 ## CI / GitHub Actions
 
-`.github/workflows/` の Node workflow は 20 本（使い捨ての `stage0-s2-probe` を含む）。どれも `permissions: {}` を最上位に置き、ジョブに最小権限を付ける。action は commit SHA で固定し、`./.github/actions/setup-pnpm` で Node 22 と依存を入れる。dispatch 入力は `env:` 経由でだけシェルに渡し、全体一致の正規表現と改行の拒否で検査する。
+`.github/workflows/` の Node workflow は 23 本（使い捨ての `stage0-s2-probe`・`pacer-measure` を含む）。どれも `permissions: {}` を最上位に置き、ジョブに最小権限を付ける。action は commit SHA で固定し、`./.github/actions/setup-pnpm` で Node 24 と依存を入れる。dispatch 入力は `env:` 経由でだけシェルに渡し、全体一致の正規表現と改行の拒否で検査する。
 
 🔴 **トリガ表** — 名前から推測せず `on:` 節を確かめること。
 
@@ -391,11 +400,14 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `pages-rollback` | | | | ✅（`ROLLBACK` 確認） | |
 | `e2e` | ✅ `develop`（paths） | ✅ `develop`（paths） | | ✅ | Playwright 3 エンジン |
 | `lighthouse` | ✅ `develop`（paths） | ✅（paths） | ✅ `0 2 * * 1` | ✅ | |
+| `container-image` | | ✅（paths） | | ✅ | design 56 段階 2。`docker/pipeline/Dockerfile` を build し、秘密が入っていないこと・非 root で動くこと・ネットワークなしで CLI と埋め込みモデルが読めることを確かめる（image は push しない） |
 | `prod-e2e` | | | ✅ `40 3 * * 1` | ✅ | `workflow_run`: 公開し得る 8 本（pages など）が `develop` で完了したあと本番に `@prod` を流す。GITHUB_TOKEN で起動された run（拡張版・regen-retry 経由の regen-themes）は `workflow_run` を起こさないので、`theme-on-demand`・`regen-themes` の `prod-e2e` ジョブが release の後に dispatch する（#508） |
 | `regen-retry` | | | | ✅ のみ | 毎日 Worker の Cron Trigger（`30 0 * * *`）が dispatch（#711。GitHub の schedule は 6〜17 時間遅れ・欠落があったため）。`regen-pending.json` のテーマを `regen-themes` で作り直す（空なら何もしない） |
 | `conference-watch` / `theme-feeds` | | | | ✅ のみ | 月曜（UTC）に Worker の Cron Trigger（`apps/api/wrangler.jsonc` の `30 0 * * *`、`watchdog/scheduled.ts`）が dispatch（`theme-feeds` は `days=45`） |
 | `alert` | | | | ✅ のみ | Worker の cron が問題の集合が変わったとき（解消時は resolved）と、同じ問題が続く間は 7 日ごとに dispatch。`prod-e2e` も失敗・回復時に dispatch（channel `prod-e2e`） |
 | `collect-weekly` / `collect-daily-watch` / `regen-themes` / `theme-on-demand` / `conference-on-demand` / `conference-lineage-regen` | | | | ✅ のみ | |
+| `pipeline-deploy` | | | | ✅ のみ（`develop` だけ） | design 56 段階 2。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy し、GitHub の secret から Worker の secret を写す。何も有効にしない |
+| `pacer-measure` | | | | ✅ のみ | design 56 段階 1 の使い捨ての測定。公開済みの 1 テーマを全体 Pacer の on/off で作り直し、S2・arXiv の送信間隔と出力を比べる（公開はしない） |
 | `legacy-redirects` | | | | ✅（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
 
 - **GitHub の `schedule` を持つのは `lighthouse`・`prod-e2e` の 2 本。** 見張りの通知・新しい回の検知・テーマの新着フィード・作り直しの再試行（`regen-retry`、毎日）は Worker の cron が dispatch する（GitHub の schedule は遅れ、60 日使わないと止まるため）。カタログは自動では更新されない。更新は dispatch で明示的に回す。
@@ -408,26 +420,31 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 ### GitHub Secrets と environments
 
-「登録」は `gh secret list`・`gh api repos/<repo>/environments/<env>/secrets` で確かめる（下は 2026-12-14 時点）。未登録のものは workflow が参照するだけの任意の secret（空なら使わない）。
+「登録」は `gh secret list`・`gh api repos/<repo>/environments/<env>/secrets` で確かめる（下は 2026-12-23 時点）。未登録のものは workflow が参照するだけの任意の secret（空なら使わない）。
 
 | 名前 | 使う workflow | 用途 | 登録 |
 |---|---|---|:--:|
-| `PAPERPILOT_GROQ_API_KEY` | regen-themes、theme-on-demand、collect-weekly | Groq（家系図分類。テーマは `PAPERPILOT_LINEAGE_LLM=on` のときだけ読む） | ✅ |
-| `PAPERPILOT_S2_API_KEY` | regen-themes、theme-on-demand、collect-weekly、conference-lineage-regen、stage0-s2-probe | Semantic Scholar | ✅ |
-| `PAPERPILOT_OPENALEX_API_KEY` | regen-themes、theme-on-demand、theme-feeds、collect-weekly、collect-daily-watch | OpenAlex の API キー（無ければ鍵なしの共有枠） | ✅ |
+| `PAPERPILOT_GROQ_API_KEY` | regen-themes、theme-on-demand、collect-weekly、pacer-measure | Groq（家系図分類。テーマは `PAPERPILOT_LINEAGE_LLM=on` のときだけ読む） | ✅ |
+| `PAPERPILOT_S2_API_KEY` | regen-themes、theme-on-demand、collect-weekly、conference-lineage-regen、stage0-s2-probe、pacer-measure、pipeline-deploy | Semantic Scholar | ✅ |
+| `PAPERPILOT_OPENALEX_API_KEY` | regen-themes、theme-on-demand、theme-feeds、collect-weekly、collect-daily-watch、pacer-measure、pipeline-deploy | OpenAlex の API キー（無ければ鍵なしの共有枠） | ✅ |
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | pages-release、pages-rollback | environment `cloudflare-pages-deploy`（develop のみ）の secret | ✅ |
-| `PAPERPILOT_GEMINI_API_KEY` | regen-themes、theme-on-demand | 予備の分類器（任意） | 未登録 |
+| `PAPERPILOT_PACER_TOKEN` | theme-on-demand、regen-themes、collect-weekly、conference-lineage-regen、pacer-measure、pipeline-deploy | 全体 Pacer（design 56 段階 1）の認証トークン。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
+| `PAPERPILOT_PIPELINE_TOKEN` | pipeline-deploy | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy` だけが読み、Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ） | ✅ |
+| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | pipeline-deploy | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。無ければ deploy の前に止まる） | ✅ |
+| `PAPERPILOT_GEMINI_API_KEY` | regen-themes、theme-on-demand、pacer-measure | 予備の分類器（任意） | 未登録 |
 | `S2_API_KEY` | collect-weekly、conference-lineage-regen | 旧名の予備（`PAPERPILOT_S2_API_KEY` が空のとき。任意） | 未登録 |
 | `GROQ_API_KEY` | collect-weekly | 旧名の予備（`PAPERPILOT_GROQ_API_KEY` が空のとき。任意） | 未登録 |
 | `GEMINI_API_KEY` / `CLAUDE_API_KEY` | collect-weekly | 収集の Stage 4（任意） | 未登録 |
-| `OPENALEX_EMAIL` | collect-weekly、collect-daily-watch、conference-lineage-regen、regen-themes、theme-on-demand | `PAPERPILOT_OPENALEX_EMAIL`（連絡先。OpenAlex には送らない。任意） | 未登録 |
+| `OPENALEX_EMAIL` | collect-weekly、collect-daily-watch、conference-lineage-regen、regen-themes、theme-on-demand、pacer-measure | `PAPERPILOT_OPENALEX_EMAIL`（連絡先。OpenAlex には送らない。任意） | 未登録 |
 | `GH_PAT` | collect-daily-watch | push 用 PAT（無ければ `github.token`。任意） | 未登録 |
 | `SLACK_WEBHOOK_URL` | collect-daily-watch | 通知と失敗通知（任意） | 未登録 |
 | `LHCI_GITHUB_APP_TOKEN` | lighthouse | 任意 | 未登録 |
 
 - `cloudflare-pages-deploy`: deploy と rollback のジョブだけが使う。develop のみ許可。
 - `cloudflare-pages-production`: secret なし。どのジョブも `environment:` に書かない。`record` ジョブが REST API で書く「正常に出た SHA の台帳」。ジョブに `environment:` を書くと smoke の前に成功扱いの Deployment ができてしまうので、名前を分けている。
+- `cloudflare-pipeline-deploy`: `pipeline-deploy` の deploy のジョブだけが使う（`develop` だけ）。secret `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`（2026-12-23 登録。Containers Edit・Workers Scripts Edit、90 日。無ければ deploy の前に止まる）。
 - `github-pages`: `legacy-redirects.yml` だけが使う。
+- リポジトリの変数（secret ではない。`gh variable list` で名前一覧を見る）: `PAPERPILOT_PACER_URL`（全体 Pacer の Worker の origin。`https`。`PAPERPILOT_PACER_TOKEN` と両方あるときだけ全体 Pacer が有効）・`PAPERPILOT_ARXIV_HTML`・`PAPERPILOT_CROSSREF_REFERENCES`・`PAPERPILOT_DBLP_VENUES`（登録済み）。未登録の `PAPERPILOT_ARXIV_HTML_MAX_FETCHES`・`PAPERPILOT_GROQ_RPM`・`PAPERPILOT_LINEAGE_LLM`・`PAPERPILOT_S2_DESCENDANT_SEARCH` は workflow が参照するだけの任意の変数（空なら CLI の既定値。`PAPERPILOT_LINEAGE_LLM` は既定で `off`）。
 - Worker の secret `GH_DISPATCH_PAT`（fine-grained、このリポジトリのみ、Actions: Read & write）は Cloudflare 側に置く。
 
 ---
@@ -568,4 +585,4 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 ---
 
-*最終更新: 2026-10-07（P5 Tier C。Python・uv・Docker・旧 Worker の記述を消し、TypeScript だけの構成・`data/` の配置・12 workflow・Cloudflare の公開とロールバック・KV スイッチと `/api/health` に書き直した）*
+*最終更新: 2026-12-23（切替済みの状態に書き直し、workflow 23 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。前回 2026-10-07: P5 Tier C）*
