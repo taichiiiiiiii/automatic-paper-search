@@ -843,13 +843,15 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 
 | 受け入れ | 何で測る | 今（2026-12-23） |
 |---|---|---|
-| (1) 必須: 凍結した snapshot（`PAPERPILOT_OFFLINE_CAPTURE` で取ったもの）からのオフライン再生で、GitHub の runner と Container の出力がバイト一致。監査済み 4 テーマは公開中の `lineage.json` とも比べる | 上の「オフライン再生の受け入れ（#849）」: 同じ tar を runner と Container で再生し、`shadowParityCli.ts --require-identical` で `identical`（`--now` で時計を固定するので `generated_at` も一致）。4 テーマぶん。公開中の `lineage.json` との比較は参考（上流が動いているので一致しない） | **未測定**。道は #849 でできた（runner の再生と Container の再生の両方をテストで通した）。merge と deploy の後に手順を流す |
+| (1) 必須: 凍結した snapshot（`PAPERPILOT_OFFLINE_CAPTURE` で取ったもの）からのオフライン再生で、GitHub の runner と Container の出力がバイト一致。監査済み 4 テーマの公開中の `lineage.json` との比較は参考（#858） | 上の「オフライン再生の受け入れ（#849）」: 同じ tar を runner と Container で再生し、`shadowParityCli.ts --require-identical` で `identical`（`--now` で時計を固定するので `generated_at` も一致）。4 テーマぶん。公開中の `lineage.json` との比較は参考（上流が動いているので一致しない） | **済み（2026-12-23）**: snapshot `acc3-20261223`（run 51176571244）で 4/4 テーマとも runner・Container が `identical`。公開中の版とは 4/4 とも違う（参考。段階は 4/4 とも `blocked`）。#857 の後の再生は capture の埋め込みのベクトルを使うので、Container の CPU での埋め込みの数値は別に確かめる（design 56 §4.1 の #858 の注） |
 | (2) ネットワークありの生成は参考 | 上の手順 1〜6（一致は求めない。差を分類して記録） | 影の run 2 本は数だけ（15/51 対 14/46）。この PR の後に比較 CLI で中身を記録する |
-| (3) 段ごとの時間（cold start・復元・生成） | `status` の `run.startedAt`・`run.endedAt`・`summary.duration`（CLI の実時間）・`summary.restore`（snapshot の取得＋確認＋展開、#849）、start の応答までの時間 | 2 本目: 全体 219 s・CLI 195 s。復元は #849 の手順で測る。#849 から `run.endedAt`・`outcome` は `/status`・要約・アラームのどれでも埋まる（前は monitor が失われると空のまま） |
+| (3) 段ごとの時間（cold start・復元・生成） | `status` の `run.startedAt`・`run.endedAt`・`summary.duration`（CLI の実時間）・`summary.restore`（snapshot の取得＋確認＋展開、#849）、start の応答までの時間 | 2 本目: 全体 219 s・CLI 195 s。復元は 4 テーマで 439〜610 ms、再生の CLI は 73〜309 s（#849 のコメント）。#849 から `run.endedAt`・`outcome` は `/status`・要約・アラームのどれでも埋まる（前は monitor が失われると空のまま） |
 | (4) Container の環境と image に秘密が無い | `container-image.yml` の検査、`pipeline.test.ts`（置き字だけ）、#845 の R2 に秘密の値を書かない検査 | テストで済み |
 | (5) outbound の検査（許可リスト外・`http:`・Host の偽装・鍵つき 3xx の拒否） | `apps/api/src/egress/` のテスト | テストで済み |
 
 (1) が `identical` になり、(2)・(3) が 1 本以上記録され、(4)・(5) のテストが緑なら、#758 に「段階 2 完了」と書いて design 56 §4.1 の表を更新する。
+
+**判定（2026-12-23、#858）: 段階 2 は完了**。(1) 4/4 `identical`、(2)・(3) 記録済み、(4)・(5) テスト緑。
 
 ## 実施記録
 

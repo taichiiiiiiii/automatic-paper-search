@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 段階 2 の受け入れ (1) の「公開中の版と一致」を参考に、段階 2 を完了に（#858、Refs #758 #849）
+
+- design 56 §4.1: 受け入れ (1) の必須は「同じ snapshot から GitHub の runner と Container の出力がバイト一致」だけにし、監査済み 4 テーマの公開中の `lineage.json` との比較は参考にした。公開中の版は 2026-10-11 のデータから作られ snapshot が無く、publish guard が監査済みテーマの作り直しを必ず止める（実測 4/4 が `blocked`）。runner と Container は snapshot `acc3-20261223`（run 51176571244）で 4/4 テーマ `identical`。段階 2 を完了にした（runbook の判定の表も）。
+- #855・#857 のマージ後の Opus レビューの結果（合格。ふだんの生成・公開データ・監査済みテーマ・強い関係の規則・公開の基準は変わらない）と提案を記録した。#857 の後のオフライン再生は埋め込みを計算しないので、Container の CPU での数値は許容つきの比較で別に確かめる（次の PR）。§6.2 の「埋め込みの数値」の行も直した。
+
 ### Fixed — オフライン再生: 埋め込みのベクトルも snapshot に凍結する（#856、Refs #849 #758）
 
 - 話題の門の埋め込み（q8 モデル）の数値は CPU で少し違い、同じ snapshot でも runner と Container（と Mac）で境目の 1 本の採否が変わって `meta.completeness.expansions_attempted` が 13 と 12 になった（最後のノード・辺は同じ）。capture の終わりにその run で計算したベクトルを `embeddings.json` として snapshot に入れ、再生ではそれを再生用のキャッシュに戻してモデルを動かさない。壊れたファイルは何も変える前に拒む。ふだんの生成は変わらない。
