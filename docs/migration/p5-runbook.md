@@ -740,12 +740,14 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
        -H 'content-type: application/json' -d "{\"slot\":\"$s\"}"; echo                     # {"ok":true,"running":false,...}
    done
    ```
-3. run を始める（影の生成。公開はしない）: `POST /api/pipeline/start`、本文 `{"slot":"shadow-0","runId":"<英数字・_・- 48 字まで>","lane":"background","args":[<theme CLI の引数>]}`。202 で `runId`。同じ slot に 2 本目は 409（`already_running`、start の途中なら `starting`）。90 分で alarm が止める。
+3. run を始める（影の生成。公開はしない）: `POST /api/pipeline/start`、本文 `{"slot":"shadow-0","runId":"<英数字・_・- 48 字まで>","lane":"background","args":[<theme CLI の引数>],"features":{…}}`。202 で `runId`。同じ slot に 2 本目は 409（`already_running`、start の途中なら `starting`）。90 分で alarm が止める。引数に `--result-json` は書かない（包みが付ける。書くと 400 `invalid_args`）。
+   - **GitHub のビルドと比べるとき（#841）**: `features` に GitHub の run と同じスイッチを入れる（リポジトリ変数 `gh variable list` の値に合わせる）。例: `"features":{"arxiv_html":"on","arxiv_html_max_fetches":40,"crossref_references":"on","dblp_venues":"on","s2_descendant_search":"on"}`。キーはこの 5 つだけ、値は `"on"`/`"off"` と 1〜120 の整数（JSON の数）だけ。ほかは 400 `invalid_features`。省くと CLI の既定（off）。
 4. `EGRESS_PACER_ENABLED`（Container の S2・arXiv を本番の全体 Pacer に通す）は、両方の slot で `running: false` のときだけ入れる・外す（env は start のときに決まる）。本番の `PACER_ENABLED` が `1` であることが前提。`printf 1 | pnpm exec wrangler secret put EGRESS_PACER_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。
 
 ### 状態を見る・止める（kill switch）
 
-1. run を止める: `POST /api/pipeline/stop`、本文 `{"slot":"shadow-0"}`（両方の slot）。200 `{"ok":true,"wasRunning":…}`。**409 `starting`** は start の途中なので、数秒おいてもう一度送る。止めた後 `status` が `running: false` で、`run.outcome` が `stopped`。
+0. 結果を見る（#841）: `POST /api/pipeline/status`（本文 `{"slot":"shadow-0"}`）の `exitCode` と `summary`（`nodes`・`edges`・`gate` = `audited`/`unaudited`/`blocked`・`duration` = CLI の実時間 ms・`status` = CLI の結果）。`run.outcome` の意味: `exited` = 終了コード 0、`failed` = 0 以外（`run.exitCode` にその値。`null` は Container の異常）、`stopped`/`timed_out` = 止めた、`unknown` = 見ていないうちに終わり要約も無い。`summary` は Container の包みが終わる直前に Container の中だけの名前 `run-result.paperpilot.internal` へ送り、Worker の `RunResult` が DO に渡す（外への入口は無い、design 56 §4.1 #841）。`running: false` なのに `summary` が null なら、CLI の前で落ちたか送れなかった（ダッシュボードの Container のログに `PAPERPILOT_RUN_SUMMARY` の行があるかを見る）。`wrangler tail` には Container の標準出力は載らない。
+1. run を止める: `POST /api/pipeline/stop`、本文 `{"slot":"shadow-0"}`（両方の slot）。200 `{"ok":true,"wasRunning":…}`。**409 `starting`** は start の途中なので、数秒おいてもう一度送る。止めた後 `status` が `running: false` で、`run.outcome` が `stopped`（既に終わっていた run を止めたときは、要約の終了コードで `exited`/`failed`、無ければ `unknown`）。
 2. 端点を閉じる: `cd apps/api && pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`（確認に `y`）。`status` が 404 に戻ることを確かめる。**閉じると `stop` も 404 になる**ので、1. を先にする。閉じた後に残った Container は 90 分の alarm が止める（alarm はフラグを見ない）。急ぎで止めたいときは、もう一度 `PIPELINE_ENABLED` を入れて 1. をしてから閉じる。
 3. 本番の Pacer の kill switch（`paperpilot-themes` の `PACER_ENABLED` を消す）を入れたときは、`EGRESS_PACER_ENABLED=1` の Container の S2・arXiv の要求は 428 で送られない（fail closed）。その run は 1. で止める。
 4. 鍵を外へ出さないための最後の手段: `wrangler secret delete EGRESS_S2_API_KEY …`（`EGRESS_OPENALEX_API_KEY` も）。次の start から鍵の置き字が付かない。Worker そのものの削除（`wrangler delete --name paperpilot-pipeline`）は Durable Object の記録も消すので使わない。

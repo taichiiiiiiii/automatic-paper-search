@@ -3,7 +3,7 @@
 // egress entrypoint — and that the production Worker is untouched.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   EGRESS_PACED_HOSTS,
@@ -19,8 +19,13 @@ import {
   STATIC_EGRESS_RULES,
 } from "../../src/egress/index.js";
 import {
+  PIPELINE_FEATURES,
   PIPELINE_IMAGE_ENTRYPOINT,
   PIPELINE_MAX_RUN_MS,
+  PIPELINE_RESULT_HOST,
+  PIPELINE_RESULT_PATH,
+  PIPELINE_RESULT_URL_ENV,
+  PIPELINE_RUN_WRAPPER,
   PIPELINE_SLOTS,
   PIPELINE_THEME_CLI,
   type PipelineEnv,
@@ -32,8 +37,11 @@ import {
 import {
   type ContainerControl,
   deleteAlarmIfRun,
+  monitorExitCode,
   type PipelineRunRecord,
+  pipelineStatus,
   type RunStore,
+  recordRunSummary,
   registerEgressIntercepts,
   type StartResult,
   startPipelineRun,
@@ -41,6 +49,12 @@ import {
 } from "../../src/pipeline/container-run.js";
 import { egressPacerBackend, handleEgressRequest } from "../../src/pipeline/egress-entry.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "../../src/pipeline/routes.js";
+import {
+  handleRunResult,
+  parseRunSummary,
+  RUN_SUMMARY_SCHEMA,
+  type RunSummary,
+} from "../../src/pipeline/run-result.js";
 import { parseJsonc } from "../helpers/jsonc.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -48,6 +62,25 @@ const apiRoot = resolve(here, "../..");
 const repoRoot = resolve(apiRoot, "../..");
 const readJsonc = (p: string) =>
   parseJsonc(readFileSync(join(apiRoot, p), "utf8")) as Record<string, unknown>;
+
+/** #841: the Container's run wrapper (apps/pipeline), loaded at run time so
+ * this package's typecheck does not follow it into the pipeline sources. */
+interface WrapperModule {
+  THEME_CLI_PATH: string;
+  RUN_RESULT_URL_ENV: string;
+  RUN_SUMMARY_SCHEMA: string;
+  buildRunSummary(inputs: {
+    exitCode: number;
+    durationMs: number;
+    result: { theme?: unknown; status?: unknown; message?: unknown } | null;
+  }): unknown;
+}
+const loadWrapper = async (): Promise<WrapperModule> =>
+  (await import(
+    /* @vite-ignore */ pathToFileURL(
+      join(repoRoot, "apps/pipeline/src/lineage/theme/containerRunCli.ts"),
+    ).href
+  )) as WrapperModule;
 
 const PACER_ORIGIN = "https://paperpilot-themes.example.workers.dev";
 const SECRETS = {
@@ -120,13 +153,13 @@ describe("wrangler.pipeline.jsonc (separate Worker, explicit deploy only)", () =
 
   it("the worker module exports exactly the classes the config and intercepts name", () => {
     const src = readFileSync(join(apiRoot, "src/pipeline/worker.ts"), "utf8");
-    for (const cls of ["Egress", "EgressDeny", "PipelineContainer"])
+    for (const cls of ["Egress", "EgressDeny", "PipelineContainer", "RunResult"])
       expect(src).toMatch(new RegExp(`export class ${cls} extends`));
   });
 });
 
 describe("image contract", () => {
-  it("the Container command starts with the image's CA entrypoint", () => {
+  it("the Container command starts with the image's CA entrypoint", async () => {
     const dockerfile = readFileSync(join(repoRoot, "docker/pipeline/Dockerfile"), "utf8");
     expect(dockerfile).toContain(`ENTRYPOINT ["${PIPELINE_IMAGE_ENTRYPOINT}"]`);
     const cmd = pipelineEntrypoint(SPEC);
@@ -135,10 +168,13 @@ describe("image contract", () => {
       "node",
       "--import",
       "tsx",
-      PIPELINE_THEME_CLI,
+      PIPELINE_RUN_WRAPPER,
     ]);
     expect(cmd.slice(5)).toEqual(SPEC.args);
     expect(existsSync(join(repoRoot, PIPELINE_THEME_CLI))).toBe(true);
+    // #841: the wrapper runs exactly the theme CLI.
+    expect(existsSync(join(repoRoot, PIPELINE_RUN_WRAPPER))).toBe(true);
+    expect((await loadWrapper()).THEME_CLI_PATH).toBe(join(repoRoot, PIPELINE_THEME_CLI));
   });
 
   it("#817 L1: the command is the image's default CMD plus arguments — node --import tsx, never the pnpm/corepack shim", () => {
@@ -178,6 +214,7 @@ describe("pipelineContainerEnv", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.env).toEqual({
+      PAPERPILOT_RUN_RESULT_URL: "http://run-result.paperpilot.internal/v1/summary",
       PAPERPILOT_PACER_URL: PACER_ORIGIN,
       PAPERPILOT_PACER_TOKEN: EGRESS_KEY_PLACEHOLDER,
       PAPERPILOT_PACER_LANE: "background",
@@ -202,6 +239,7 @@ describe("pipelineContainerEnv", () => {
       "PAPERPILOT_PACER_RUN_ID",
       "PAPERPILOT_PACER_TOKEN",
       "PAPERPILOT_PACER_URL",
+      "PAPERPILOT_RUN_RESULT_URL",
     ]);
     expect(r.ok && r.env.PAPERPILOT_PACER_LANE).toBe("quick");
   });
@@ -257,6 +295,7 @@ function fakeContainer(
   const c: ContainerControl & {
     calls: Call[];
     exit: () => void;
+    fail: (e: unknown) => void;
     onStart?: () => void;
   } = {
     calls,
@@ -298,6 +337,10 @@ function fakeContainer(
       calls.push(["all-http", b]);
     },
     exit: () => exit?.(),
+    fail: (e: unknown) => {
+      running = false;
+      crash?.(e);
+    },
   };
   return c;
 }
@@ -377,7 +420,7 @@ describe("startPipelineRun / stopPipelineRun", () => {
     expect(store.peek()).toEqual({ runId: "shadow-1", lane: "background", startedAt: 1_000 });
     c.exit();
     await new Promise((r2) => setTimeout(r2, 0));
-    expect(store.peek()?.outcome).toBe("exited");
+    expect(store.peek()).toMatchObject({ outcome: "exited", exitCode: 0 });
     expect(store.alarms.at(-1)).toBeNull();
   });
 
@@ -441,7 +484,8 @@ describe("startPipelineRun / stopPipelineRun", () => {
     });
     expect(c.calls.at(-1)).toEqual(["destroy"]);
     expect(store.peek()).toMatchObject({ endedAt: 5_000, outcome: "timed_out" });
-    // already ended → an alarm is not a timeout
+    // already ended → an alarm is not a timeout; #841: and not "exited"
+    // either — nobody saw the exit code.
     const c2 = fakeContainer();
     const s2 = memoryStore();
     await s2.put({ runId: "r", lane: "quick", startedAt: 1 });
@@ -449,7 +493,7 @@ describe("startPipelineRun / stopPipelineRun", () => {
       { container: c2, gate: { starting: false }, store: s2, now: () => 9 },
       "timed_out",
     );
-    expect(s2.peek()).toMatchObject({ outcome: "exited" });
+    expect(s2.peek()).toMatchObject({ outcome: "unknown", exitCode: null });
     expect(c2.calls).toEqual([]);
   });
 
@@ -601,7 +645,7 @@ describe("#819: #817 re-review follow-ups", () => {
     expect(store.alarms).toEqual([99, null]);
   });
 
-  it("L2 rollback: a previous record without endedAt is closed as exited, not restored as running", async () => {
+  it("L2 rollback: a previous record without endedAt is closed (#841: unknown), not restored as running", async () => {
     const bad = fakeContainer();
     bad.onStart = () => {
       throw new Error("no capacity");
@@ -618,7 +662,8 @@ describe("#819: #817 re-review follow-ups", () => {
       lane: "quick",
       startedAt: 1,
       endedAt: 1_000,
-      outcome: "exited",
+      outcome: "unknown",
+      exitCode: null,
     });
     expect(s.alarms.at(-1)).toBeNull();
   });
@@ -901,5 +946,437 @@ describe("egress entrypoint", () => {
     const hook = pacerHookFromBackend(backend);
     expect(await hook.admit("s2", reserved.reservationId)).toBe("admitted");
     expect(await hook.admit("s2", reserved.reservationId)).toBe("already_used");
+  });
+});
+
+describe("#841: features — the only env a start may set", () => {
+  const cliSrc = readFileSync(join(repoRoot, PIPELINE_THEME_CLI), "utf8");
+  const onDemand = readFileSync(join(repoRoot, ".github/workflows/theme-on-demand.yml"), "utf8");
+
+  it("maps to exactly the five evidence switches the theme CLI reads and GitHub builds set", () => {
+    const envs = Object.values(PIPELINE_FEATURES).map((f) => f.env);
+    expect(envs).toEqual([
+      "PAPERPILOT_ARXIV_HTML",
+      "PAPERPILOT_ARXIV_HTML_MAX_FETCHES",
+      "PAPERPILOT_CROSSREF_REFERENCES",
+      "PAPERPILOT_DBLP_VENUES",
+      "PAPERPILOT_S2_DESCENDANT_SEARCH",
+    ]);
+    for (const env of envs) {
+      // the CLI's own constant, and theme-on-demand's build step sets it
+      expect(cliSrc).toMatch(new RegExp(`export const [A-Z0-9_]+_ENV = "${env}";`));
+      expect(onDemand).toMatch(new RegExp(`^\\s+${env}: `, "m"));
+    }
+  });
+
+  it("accepts on/off switches and a bounded integer, stored as strings", () => {
+    const r = parseRunSpec({
+      runId: "a",
+      args: [],
+      features: {
+        arxiv_html: "on",
+        arxiv_html_max_fetches: 40,
+        crossref_references: "on",
+        dblp_venues: "off",
+        s2_descendant_search: "on",
+      },
+    });
+    expect(r).toEqual({
+      ok: true,
+      spec: {
+        runId: "a",
+        lane: "background",
+        args: [],
+        features: {
+          arxiv_html: "on",
+          arxiv_html_max_fetches: "40",
+          crossref_references: "on",
+          dblp_venues: "off",
+          s2_descendant_search: "on",
+        },
+      },
+    });
+    // absent or empty = no features key at all (CLI defaults: off)
+    expect(parseRunSpec({ runId: "a", args: [] })).toEqual({
+      ok: true,
+      spec: { runId: "a", lane: "background", args: [] },
+    });
+    expect(parseRunSpec({ runId: "a", args: [], features: {} })).toEqual({
+      ok: true,
+      spec: { runId: "a", lane: "background", args: [] },
+    });
+    for (const n of [1, 120])
+      expect(
+        parseRunSpec({ runId: "a", args: [], features: { arxiv_html_max_fetches: n } }).ok,
+      ).toBe(true);
+  });
+
+  it.each([
+    ["not an object", "on"],
+    ["array", ["arxiv_html"]],
+    ["null", null],
+    ["unknown key", { arxiv_html: "on", PAPERPILOT_GROQ_API_KEY: "x" }],
+    ["raw env name", { PAPERPILOT_ARXIV_HTML: "on" }],
+    ["inherited name", { toString: "on" }],
+    ["__proto__ key", JSON.parse('{"__proto__": {"arxiv_html": "on"}}')],
+    ["switch: ON", { arxiv_html: "ON" }],
+    ["switch: true", { arxiv_html: true }],
+    ["switch: 1", { crossref_references: 1 }],
+    ["switch: padded", { dblp_venues: " on" }],
+    ["int: 0", { arxiv_html_max_fetches: 0 }],
+    ["int: 121", { arxiv_html_max_fetches: 121 }],
+    ["int: 1.5", { arxiv_html_max_fetches: 1.5 }],
+    ["int: string", { arxiv_html_max_fetches: "40" }],
+    ["int: negative", { arxiv_html_max_fetches: -1 }],
+  ])("refuses features: %s", (_name, features) => {
+    expect(parseRunSpec({ runId: "a", args: [], features })).toEqual({
+      ok: false,
+      error: "invalid_features",
+    });
+  });
+
+  it("args cannot name the wrapper's --result-json", () => {
+    for (const a of ["--result-json", "--result-json=/tmp/x"])
+      expect(parseRunSpec({ runId: "a", args: ["--theme", "X", a] })).toEqual({
+        ok: false,
+        error: "invalid_args",
+      });
+  });
+
+  it("the Container env: the features' env names and nothing a feature could override", () => {
+    const spec = { ...SPEC, features: { arxiv_html: "on", arxiv_html_max_fetches: "40" } };
+    const r = pipelineContainerEnv(FULL_ENV, spec);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.env.PAPERPILOT_ARXIV_HTML).toBe("on");
+    expect(r.env.PAPERPILOT_ARXIV_HTML_MAX_FETCHES).toBe("40");
+    expect(r.env.PAPERPILOT_CROSSREF_REFERENCES).toBeUndefined();
+    // no feature env name is one of the fixed names
+    const fixed = pipelineContainerEnv(FULL_ENV, SPEC);
+    expect(fixed.ok).toBe(true);
+    if (!fixed.ok) return;
+    for (const f of Object.values(PIPELINE_FEATURES)) expect(fixed.env[f.env]).toBeUndefined();
+    expect(Object.keys(r.env).length).toBe(Object.keys(fixed.env).length + 2);
+    // a forged spec (bypassing parseRunSpec) still cannot add other names
+    const forged = pipelineContainerEnv(FULL_ENV, {
+      ...SPEC,
+      features: { PAPERPILOT_PACER_URL: "https://evil.example" } as never,
+    });
+    expect(forged.ok && forged.env.PAPERPILOT_PACER_URL).toBe(PACER_ORIGIN);
+    expect(forged.ok && Object.keys(forged.env).length).toBe(Object.keys(fixed.env).length);
+  });
+
+  it("the start route passes validated features to the Durable Object; bad ones never reach it", async () => {
+    const specs: PipelineRunSpec[] = [];
+    const make = (): PipelineSlotBackend => ({
+      start: async (spec) => {
+        specs.push(spec);
+        return { status: 202, body: { ok: true } };
+      },
+      status: async () => ({ ok: true }),
+      stop: async () => ({ ok: true }),
+    });
+    const env: PipelineEnv = { PIPELINE_ENABLED: "1", PIPELINE_TOKEN: "tok-841" };
+    const post = (body: unknown) =>
+      handlePipelineRequest(
+        new Request("https://p.example.workers.dev/api/pipeline/start", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: "Bearer tok-841" },
+          body: JSON.stringify(body),
+        }),
+        env,
+        make,
+      );
+    const ok = await post({ slot: "shadow-0", ...SPEC, features: { dblp_venues: "on" } });
+    expect(ok.status).toBe(202);
+    expect(specs).toEqual([{ ...SPEC, features: { dblp_venues: "on" } }]);
+    const bad = await post({ slot: "shadow-0", ...SPEC, features: { NODE_OPTIONS: "--x" } });
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ ok: false, error: "invalid_features" });
+    expect(specs).toHaveLength(1);
+  });
+
+  it("the hosts the features need are allow-listed, keyless, and read-only where the caller allows", () => {
+    const policy = buildEgressPolicy(PACER_ORIGIN);
+    const rule = (h: string) => policy.get(h);
+    expect(rule("arxiv.org")?.methods).toEqual(["GET", "HEAD"]);
+    expect(rule("export.arxiv.org")?.methods).toEqual(["GET"]);
+    expect(rule("api.crossref.org")?.methods).toEqual(["GET"]);
+    // DBLP: the SPARQL endpoint only; dblpVenues POSTs its query
+    expect(rule("sparql.dblp.org")).toMatchObject({
+      methods: ["GET", "POST"],
+      exactPaths: ["/sparql"],
+    });
+    for (const h of ["arxiv.org", "export.arxiv.org", "api.crossref.org", "sparql.dblp.org"])
+      expect(rule(h)?.key).toBeUndefined();
+    // S2 descendant search = the existing S2 rule
+    expect(rule("api.semanticscholar.org")).toBeDefined();
+    const dblpSrc = readFileSync(
+      join(repoRoot, "apps/pipeline/src/lineage/theme/dblpVenues.ts"),
+      "utf8",
+    );
+    expect(dblpSrc).toContain('DBLP_SPARQL = "https://sparql.dblp.org/sparql"');
+  });
+});
+
+describe("#841: exit code and the run summary", () => {
+  const now = () => 1_000;
+  const SUMMARY: RunSummary = {
+    schema: RUN_SUMMARY_SCHEMA,
+    exitCode: 0,
+    status: "ok",
+    nodes: 14,
+    edges: 46,
+    gate: "unaudited",
+    duration: 127_000,
+  };
+  const withResult = {
+    ...entrypoints,
+    runResult: (runId: string) => ({ runResult: runId }) as unknown as Fetcher,
+  };
+
+  it("monitor(): resolve = exited 0; reject with exitCode = failed N; other reject = failed null", async () => {
+    expect(monitorExitCode(Object.assign(new Error("x"), { exitCode: 6 }))).toBe(6);
+    expect(monitorExitCode(new Error("x"))).toBeNull();
+    expect(monitorExitCode("x")).toBeNull();
+    for (const [end, want] of [
+      [(c: ReturnType<typeof fakeContainer>) => c.exit(), { outcome: "exited", exitCode: 0 }],
+      [
+        (c: ReturnType<typeof fakeContainer>) =>
+          c.fail(Object.assign(new Error("exit 5"), { exitCode: 5 })),
+        { outcome: "failed", exitCode: 5 },
+      ],
+      [
+        (c: ReturnType<typeof fakeContainer>) => c.fail(new Error("vm lost")),
+        { outcome: "failed", exitCode: null },
+      ],
+    ] as const) {
+      const c = fakeContainer();
+      const store = memoryStore();
+      await startPipelineRun(
+        { container: c, entrypoints, store, env: FULL_ENV, gate: { starting: false }, now },
+        SPEC,
+      );
+      end(c);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(store.peek()).toMatchObject({ ...want, endedAt: 1_000 });
+    }
+  });
+
+  it("registers the run-result host (HTTP only, bound to the run) before the catch-all deny", async () => {
+    const c = fakeContainer();
+    const store = memoryStore();
+    await startPipelineRun(
+      {
+        container: c,
+        entrypoints: withResult,
+        store,
+        env: FULL_ENV,
+        gate: { starting: false },
+        now,
+      },
+      { ...SPEC, features: { arxiv_html: "on" } },
+    );
+    const result = c.calls.filter((x) => x[1] === PIPELINE_RESULT_HOST);
+    expect(result).toEqual([["http", PIPELINE_RESULT_HOST, { runResult: "shadow-1" }]]);
+    const idx = c.calls.findIndex((x) => x[1] === PIPELINE_RESULT_HOST);
+    expect(idx).toBeLessThan(c.calls.findIndex((x) => x[0] === "all-http"));
+    expect(PIPELINE_RESULT_HOST.endsWith(".internal")).toBe(true);
+    expect(buildEgressPolicy(PACER_ORIGIN).has(PIPELINE_RESULT_HOST)).toBe(false);
+    // the record keeps the features it ran with
+    expect(store.peek()).toEqual({
+      runId: "shadow-1",
+      lane: "background",
+      startedAt: 1_000,
+      features: { arxiv_html: "on" },
+    });
+  });
+
+  it("the wrapper and the Worker agree on the env name, URL, schema and summary shape", async () => {
+    const {
+      RUN_RESULT_URL_ENV,
+      RUN_SUMMARY_SCHEMA: WRAPPER_SUMMARY_SCHEMA,
+      buildRunSummary,
+    } = await loadWrapper();
+    expect(RUN_RESULT_URL_ENV).toBe(PIPELINE_RESULT_URL_ENV);
+    expect(WRAPPER_SUMMARY_SCHEMA).toBe(RUN_SUMMARY_SCHEMA);
+    for (const s of [
+      buildRunSummary({ exitCode: 2, durationMs: 437, result: null }),
+      buildRunSummary({
+        exitCode: 5,
+        durationMs: 1,
+        result: { theme: "x", status: "degraded_classification", message: "m" },
+      }),
+    ])
+      expect(parseRunSummary(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    const r = pipelineContainerEnv(FULL_ENV, SPEC);
+    expect(r.ok && r.env[PIPELINE_RESULT_URL_ENV]).toBe(
+      `http://${PIPELINE_RESULT_HOST}${PIPELINE_RESULT_PATH}`,
+    );
+  });
+
+  it.each([
+    ["extra key", { ...SUMMARY, message: "sk-live-xyz" }],
+    ["missing key", (({ gate: _g, ...rest }) => rest)(SUMMARY)],
+    ["string count", { ...SUMMARY, nodes: "14" }],
+    ["negative", { ...SUMMARY, edges: -1 }],
+    ["exit 256", { ...SUMMARY, exitCode: 256 }],
+    ["unknown gate", { ...SUMMARY, gate: "passed" }],
+    ["unknown status", { ...SUMMARY, status: "fine" }],
+    ["schema", { ...SUMMARY, schema: "v2" }],
+    ["duration past 2x ceiling", { ...SUMMARY, duration: 2 * PIPELINE_MAX_RUN_MS + 1 }],
+  ])("parseRunSummary refuses %s", (_n, v) => {
+    expect(parseRunSummary(v)).toBeNull();
+  });
+
+  it("recordRunSummary: once, only for the stored run; an unknown end learns its exit code", async () => {
+    const store = memoryStore();
+    expect(await recordRunSummary(store, "r1", SUMMARY)).toEqual({ ok: false, error: "stale_run" });
+    await store.put({ runId: "r1", lane: "quick", startedAt: 1 });
+    expect(await recordRunSummary(store, "r0", SUMMARY)).toEqual({ ok: false, error: "stale_run" });
+    expect(await recordRunSummary(store, "r1", SUMMARY)).toEqual({ ok: true });
+    expect(await recordRunSummary(store, "r1", { ...SUMMARY, nodes: 1 })).toEqual({
+      ok: false,
+      error: "duplicate",
+    });
+    expect(store.peek()?.summary).toEqual(SUMMARY);
+    const s2 = memoryStore();
+    await s2.put({
+      runId: "r",
+      lane: "q",
+      startedAt: 1,
+      endedAt: 2,
+      outcome: "unknown",
+      exitCode: null,
+    });
+    await recordRunSummary(s2, "r", { ...SUMMARY, exitCode: 4 });
+    expect(s2.peek()).toMatchObject({ outcome: "failed", exitCode: 4 });
+  });
+
+  it("stop / alarm after an unobserved end uses the summary's exit code", async () => {
+    const store = memoryStore();
+    await store.put({ runId: "r", lane: "q", startedAt: 1, summary: SUMMARY });
+    await stopPipelineRun(
+      { container: fakeContainer(), gate: { starting: false }, store, now: () => 9 },
+      "timed_out",
+    );
+    expect(store.peek()).toMatchObject({ endedAt: 9, outcome: "exited", exitCode: 0 });
+  });
+
+  it("/status: {exitCode, summary:{nodes,edges,gate,duration}} and no secret", async () => {
+    const store = memoryStore();
+    const c = fakeContainer();
+    await startPipelineRun(
+      {
+        container: c,
+        entrypoints: withResult,
+        store,
+        env: { ...FULL_ENV, EGRESS_PACER_ENABLED: "1" },
+        gate: { starting: false },
+        now,
+      },
+      { ...SPEC, features: { crossref_references: "on" } },
+    );
+    expect(await pipelineStatus({ container: c, store })).toMatchObject({
+      running: true,
+      exitCode: null,
+      summary: null,
+    });
+    await recordRunSummary(store, "shadow-1", {
+      ...SUMMARY,
+      exitCode: 6,
+      status: "regression_refused",
+    });
+    // before monitor() reports, the summary's code is shown
+    expect((await pipelineStatus({ container: c, store })).exitCode).toBe(6);
+    c.fail(Object.assign(new Error("exit 6"), { exitCode: 6 }));
+    await new Promise((r) => setTimeout(r, 0));
+    const st = await pipelineStatus({ container: c, store });
+    expect(st).toMatchObject({
+      ok: true,
+      running: false,
+      exitCode: 6,
+      summary: {
+        nodes: 14,
+        edges: 46,
+        gate: "unaudited",
+        duration: 127_000,
+        status: "regression_refused",
+      },
+      run: { outcome: "failed", exitCode: 6, features: { crossref_references: "on" } },
+    });
+    const text = JSON.stringify(st);
+    for (const v of Object.values(SECRETS)) expect(text).not.toContain(v);
+    expect(text).not.toContain(EGRESS_KEY_PLACEHOLDER);
+  });
+
+  describe("RunResult entrypoint (handleRunResult)", () => {
+    const URL_OK = `http://${PIPELINE_RESULT_HOST}${PIPELINE_RESULT_PATH}`;
+    const props = { doId: "do-1", runId: "shadow-1" };
+    const post = (url: string, body: unknown, init: RequestInit = {}) =>
+      new Request(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+        ...init,
+      });
+    function sink(
+      result: { ok: true } | { ok: false; error: "stale_run" | "duplicate" } = { ok: true },
+    ) {
+      const got: Array<[unknown, RunSummary]> = [];
+      return {
+        got,
+        deliver: async (p: unknown, s: RunSummary) => {
+          got.push([p, s]);
+          return result;
+        },
+      };
+    }
+
+    it("delivers a valid summary with the registered props (204)", async () => {
+      const s = sink();
+      const res = await handleRunResult(post(URL_OK, SUMMARY), props, s.deliver);
+      expect(res.status).toBe(204);
+      expect(s.got).toEqual([[props, SUMMARY]]);
+    });
+
+    it("refuses everything else and delivers nothing", async () => {
+      const s = sink();
+      const cases: Array<[Request, unknown, number]> = [
+        [post(URL_OK, SUMMARY), undefined, 403],
+        [post(URL_OK, SUMMARY), { doId: "x" }, 403],
+        [post(`https://${PIPELINE_RESULT_HOST}${PIPELINE_RESULT_PATH}`, SUMMARY), props, 404],
+        [post(`http://evil.example${PIPELINE_RESULT_PATH}`, SUMMARY), props, 404],
+        [post(`${URL_OK}?x=1`, SUMMARY), props, 404],
+        [post(`http://${PIPELINE_RESULT_HOST}/v1/other`, SUMMARY), props, 404],
+        [new Request(URL_OK, { method: "GET" }), props, 405],
+        [post(URL_OK, SUMMARY, { headers: { "content-type": "text/plain" } }), props, 415],
+        [post(URL_OK, "{nope"), props, 400],
+        [post(URL_OK, { ...SUMMARY, token: "x" }), props, 400],
+        [post(URL_OK, "x".repeat(2048)), props, 413],
+      ];
+      for (const [req, p, status] of cases)
+        expect((await handleRunResult(req, p, s.deliver)).status).toBe(status);
+      expect(s.got).toEqual([]);
+    });
+
+    it("a stale or duplicate post is 409", async () => {
+      const res = await handleRunResult(
+        post(URL_OK, SUMMARY),
+        props,
+        sink({ ok: false, error: "stale_run" }).deliver,
+      );
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ ok: false, error: "stale_run" });
+    });
+  });
+
+  it("worker.ts wires RunResult to the Durable Object by id, through the intercept only", () => {
+    const src = readFileSync(join(apiRoot, "src/pipeline/worker.ts"), "utf8");
+    expect(src).toContain("exports.RunResult({ props: { doId: this.ctx.id.toString(), runId } })");
+    expect(src).toContain("ns.idFromString(props.doId)");
+    // the default fetch handler (the only routed surface) never reaches it
+    const routes = readFileSync(join(apiRoot, "src/pipeline/routes.ts"), "utf8");
+    expect(routes).not.toMatch(/RunResult|recordSummary|run-result/);
   });
 });

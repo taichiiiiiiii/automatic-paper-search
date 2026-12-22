@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2: Container の影の生成を GitHub のビルドと比べられるようにする（#841、design 56 §4.1、Refs #718 #758）
+
+- `POST /api/pipeline/start` の本文に許可リストの `features` を足した。`arxiv_html`・`arxiv_html_max_fetches`・`crossref_references`・`dblp_venues`・`s2_descendant_search` の 5 つだけが、それぞれ `PAPERPILOT_ARXIV_HTML`・`…_MAX_FETCHES`・`PAPERPILOT_CROSSREF_REFERENCES`・`PAPERPILOT_DBLP_VENUES`・`PAPERPILOT_S2_DESCENDANT_SEARCH` になる。値は `on`/`off` と 1〜120 の整数だけ、ほかは 400 `invalid_features`。Container の環境を設定できる道はこれだけ。egress の DBLP は `/sparql` だけに絞った（4 つのホストは既に許可されていた）。
+- Container の終了コードを記録する: `exited` = 0、`failed` = 0 以外（`exitCode`）か Container の異常（`null`）、見ていないうちに終わった run は推定の `exited` ではなく `unknown`。
+- Container が走らせるのを小さな包み `containerRunCli.ts` にした（image の CMD も）。テーマの CLI を `--result-json` つきで走らせ、要約（終了コード・状態・ノード数・エッジ数・公開の段階・実時間）を 1 行で出し、Container の中だけの名前 `run-result.paperpilot.internal` へ送る。DO が run ごとに intercept を登録し、Worker の `RunResult` が DO に渡す（route・公開のホスト名・token なし。外への入口を増やさない）。`/api/pipeline/status` が `exitCode` と `summary:{nodes,edges,gate,duration,status}` を返す（秘密は含まない）。
+- 本番の Worker・deploy は変えていない（pipeline Worker は手動の deploy だけ）。
+
 ### Security — egress: Container から Pacer への `consume` を拒む（#823、design 56 §5.6）
 
 - pipeline Worker の egress で、Pacer origin への要求を reserve・commit・cancel の完全一致 path に絞り、クエリ（403 `egress_query_not_allowed`）と、本文のキー（どの深さでも）・クエリに `consume` を含む要求（403 `egress_consume_not_allowed_from_container`）を拒む。本文は UTF-8 の JSON の object だけ通す（400 `egress_pacer_body_invalid`）。intercept 自身の consume（DO 直呼び）は変わらない。本番の Worker はこのモジュールを使っておらず、pipeline Worker は未デプロイなので本番への影響はない。
