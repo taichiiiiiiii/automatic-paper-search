@@ -36,6 +36,9 @@ import {
   redactUrl,
   requestKey,
   resolveGitSha,
+  frozenEmbeddingProblem,
+  freezeEmbeddings,
+  readFrozenEmbeddings,
   SNAPSHOT_EMBEDDINGS_FILE,
   startOfflineSession,
 } from "../../../src/lineage/shared/offlineReplay.js";
@@ -741,7 +744,10 @@ describe("#856: the capture's embedding vectors travel with the snapshot", () =>
     calls: 0,
     async embed(texts: readonly string[]) {
       this.calls += 1;
-      return texts.map((t) => [t.length / 10 + bias, 0.5 - bias]);
+      // #860: the model's real shape (384 dims), or the replay refuses it.
+      return texts.map((t) =>
+        Array.from({ length: 384 }, (_, i) => (i === 0 ? t.length / 10 + bias : 0.5 - bias)),
+      );
     },
   });
 
@@ -787,5 +793,92 @@ describe("#856: the capture's embedding vectors travel with the snapshot", () =>
       expect(env.PAPERPILOT_S2_API_KEY).toBe("k");
       expect(globalThis.fetch).toBe(before);
     }
+  });
+});
+
+describe("#860: frozen vectors are checked one by one; freezing compares content", () => {
+  const MODEL = "Xenova/bge-small-en-v1.5";
+  const REV = "ea104dacec62c0de699686887e3f920caeb4f3e3";
+  const name = (text: string) =>
+    embeddingCachePath("", MODEL, REV, text).replace(/^\//, "");
+  const vec = (x = 0.01) => Array.from({ length: 384 }, (_, i) => (i % 7) * x);
+  const good = () => ({ model: MODEL, revision: REV, vector: vec() });
+
+  it("frozenEmbeddingProblem: model, revision, file name, 384 finite numbers", () => {
+    expect(frozenEmbeddingProblem(name("a"), good())).toBeNull();
+    const bad: [string, unknown, RegExp][] = [
+      [name("a"), [1, 2], /not an object/],
+      [name("a"), { ...good(), model: "other/model" }, /model/],
+      [name("a"), { ...good(), revision: "0".repeat(40) }, /revision/],
+      [
+        embeddingCachePath("", "other/model", REV, "a").replace(/^\//, ""),
+        good(),
+        /file name/,
+      ],
+      [name("a"), { ...good(), vector: "1,2" }, /not an array/],
+      [name("a"), { ...good(), vector: [0.1, 0.2] }, /2 dimensions, want 384/],
+      [name("a"), { ...good(), vector: [...vec().slice(1), null] }, /finite/],
+      [name("a"), { ...good(), vector: [...vec().slice(1), "0.1"] }, /finite/],
+      ["v.json", good(), /file name/],
+    ];
+    for (const [n, v, why] of bad) expect(frozenEmbeddingProblem(n, v)).toMatch(why);
+  });
+
+  it("readFrozenEmbeddings refuses a snapshot with one bad vector (before #860 it was accepted)", () => {
+    const snap = join(tmp, "snap");
+    mkdirSync(snap, { recursive: true });
+    const ok = { [name("a")]: good(), [name("b")]: good() };
+    writeFileSync(join(snap, SNAPSHOT_EMBEDDINGS_FILE), JSON.stringify(ok));
+    expect(readFrozenEmbeddings(snap).size).toBe(2);
+    for (const broken of [
+      { ...good(), vector: [0.1, 0.2] },
+      { ...good(), vector: vec().map((x, i) => (i === 3 ? null : x)) },
+      { model: MODEL, vector: vec() },
+      {},
+    ]) {
+      writeFileSync(
+        join(snap, SNAPSHOT_EMBEDDINGS_FILE),
+        JSON.stringify({ ...ok, [name("c")]: broken }),
+      );
+      expect(() => readFrozenEmbeddings(snap)).toThrow(/is not a usable vector.*refused/);
+    }
+  });
+
+  it("a replay with a bad frozen vector is refused before anything changes", () => {
+    const snap = join(tmp, "snap");
+    globalThis.fetch = fakeNetwork().fetch;
+    startOfflineSession({ cacheDir, env: captureEnv(snap), log: silent })?.finish(0, silent);
+    writeFileSync(
+      join(snap, SNAPSHOT_EMBEDDINGS_FILE),
+      JSON.stringify({ [name("a")]: { ...good(), vector: [1, 2] } }),
+    );
+    const before = globalThis.fetch;
+    const env: NodeJS.ProcessEnv = { [OFFLINE_REPLAY_ENV]: snap, PAPERPILOT_S2_API_KEY: "k" };
+    expect(() => startOfflineSession({ cacheDir, env, log: silent })).toThrow(/usable vector/);
+    expect(env.PAPERPILOT_S2_API_KEY).toBe("k");
+    expect(globalThis.fetch).toBe(before);
+  });
+
+  it("freeze: an entry the run rewrote under the same name is frozen (content, not only name)", () => {
+    const snap = join(tmp, "snap");
+    mkdirSync(join(snap, "cache", "embeddings"), { recursive: true });
+    const run = join(tmp, "run-cache");
+    mkdirSync(join(run, "embeddings"), { recursive: true });
+    // Pre-run copy: "same" unchanged, "torn" torn; the run rewrote "torn".
+    const same = JSON.stringify(good());
+    writeFileSync(join(snap, "cache", "embeddings", name("same")), same);
+    writeFileSync(join(run, "embeddings", name("same")), same);
+    writeFileSync(join(snap, "cache", "embeddings", name("torn")), '{"model":');
+    writeFileSync(join(run, "embeddings", name("torn")), JSON.stringify(good()));
+    writeFileSync(join(run, "embeddings", name("new")), JSON.stringify(good()));
+    // Never frozen: a wrong-shaped vector (the replay would refuse it all).
+    writeFileSync(
+      join(run, "embeddings", name("short")),
+      JSON.stringify({ ...good(), vector: [1, 2] }),
+    );
+    expect(freezeEmbeddings(run, snap)).toBe(2);
+    const frozen = JSON.parse(readFileSync(join(snap, SNAPSHOT_EMBEDDINGS_FILE), "utf8"));
+    expect(Object.keys(frozen).sort()).toEqual([name("new"), name("torn")].sort());
+    expect(readFrozenEmbeddings(snap).size).toBe(2);
   });
 });

@@ -113,6 +113,8 @@ jobs:
           # the image's baked model and compare them with vectors pinned from a
           # GitHub ubuntu runner (max |diff| <= 1e-3, cosine >= 0.9999).
           set -euo pipefail
+          # The CPU matters for float results (#856): name it in the log.
+          lscpu | grep -m1 'Model name' || true
           docker run --rm --network none --user node --entrypoint node "$IMAGE" \
             --import tsx apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts --check
 
@@ -169,6 +171,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ref"
           pnpm exec tsx apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts --write "$RUNNER_TEMP/ref/topicEmbeddingReference-v1.json" --model-dir "$models"
           lscpu | grep -E 'Model name|Flags' | cut -c1-200 || true
+          pnpm exec tsx apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts --check --model-dir "$models" || true
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
