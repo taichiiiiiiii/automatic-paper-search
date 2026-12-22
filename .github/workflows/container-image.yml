@@ -19,6 +19,7 @@ on:
       - "apps/pipeline/package.json"
       - "packages/core/**"
       - "apps/pipeline/src/lineage/theme/cli.ts"
+      - "apps/pipeline/src/lineage/theme/containerRunCli.ts"
       - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbeddingWorker.mjs"
@@ -127,3 +128,6 @@ jobs:
           cat start.log
           test "$code" = "2"
           grep -q -- "--theme" start.log
+          # #841: the wrapper reports the CLI's exit code in one summary line
+          # (no result URL outside the Durable Object, so nothing is posted).
+          grep -E '^[A-Z_]+ \{"schema":"pipeline-run-summary-v1","exitCode":2,' start.log

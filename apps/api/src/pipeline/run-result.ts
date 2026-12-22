@@ -1,0 +1,143 @@
+// #841: the run-result channel of the stage 2 pipeline Worker. The
+// Container's wrapper (apps/pipeline/src/lineage/theme/containerRunCli.ts)
+// POSTs one compact summary of the theme CLI run to
+// `http://run-result.paperpilot.internal/v1/summary` just before it exits.
+// With `enableInternet: false` that hostname resolves only because the
+// Durable Object registered `interceptOutboundHttp(PIPELINE_RESULT_HOST,
+// RunResult({ props: { doId, runId } }))` for THIS run: the request never
+// leaves the machine, the entrypoint has no route, no public hostname and no
+// token, and only this Container can reach it. `props` (set by the Durable
+// Object, not by the Container) bind the summary to the run.
+//
+// Pure (no `cloudflare:workers` import) so it is unit-tested in Node.
+//
+// Why not stdout + Workers Logs: the Durable Object (and so /status) cannot
+// read logs back, `wrangler tail` does not carry Container stdout, and the
+// observability query API refuses wrangler's OAuth token (first shadow run,
+// #758). The wrapper still prints the same summary as one stdout line for
+// the dashboard's Container logs.
+
+import { contentTypeAllowed, readBoundedBody } from "../lib/bounded-body.js";
+import {
+  PIPELINE_MAX_RUN_MS,
+  PIPELINE_RESULT_HOST,
+  PIPELINE_RESULT_PATH,
+} from "./container-env.js";
+
+export const RUN_SUMMARY_SCHEMA = "pipeline-run-summary-v1";
+
+/** theme-run-result-v1 `status` values (apps/pipeline theme cli.ts). */
+export const RUN_SUMMARY_STATUSES = [
+  "ok",
+  "degraded_classification",
+  "zero_edges",
+  "incomplete",
+  "regression_refused",
+  "error",
+] as const;
+
+/** Publication tiers (lineage contract v1 `PublicationTier`). */
+export const RUN_SUMMARY_GATES = ["audited", "unaudited", "blocked"] as const;
+
+/** Numbers and fixed enums only: nothing a secret or an argument could ride
+ * in. `duration` is the CLI's wall time in milliseconds. */
+export interface RunSummary {
+  schema: typeof RUN_SUMMARY_SCHEMA;
+  exitCode: number;
+  status: (typeof RUN_SUMMARY_STATUSES)[number] | null;
+  nodes: number | null;
+  edges: number | null;
+  gate: (typeof RUN_SUMMARY_GATES)[number] | null;
+  duration: number;
+}
+
+const SUMMARY_KEYS = ["schema", "exitCode", "status", "nodes", "edges", "gate", "duration"];
+const MAX_COUNT = 1_000_000;
+const MAX_SUMMARY_BYTES = 1024;
+
+function boundedInt(v: unknown, max: number): v is number {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max;
+}
+
+/** Strict: exactly the summary keys, each a bounded integer, a fixed enum
+ * value or null. Anything else is refused (never stored, never echoed). */
+export function parseRunSummary(value: unknown): RunSummary | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const keys = Object.keys(v);
+  if (keys.length !== SUMMARY_KEYS.length || !SUMMARY_KEYS.every((k) => Object.hasOwn(v, k)))
+    return null;
+  if (v.schema !== RUN_SUMMARY_SCHEMA) return null;
+  if (!boundedInt(v.exitCode, 255)) return null;
+  if (v.status !== null && !(RUN_SUMMARY_STATUSES as readonly unknown[]).includes(v.status))
+    return null;
+  if (v.nodes !== null && !boundedInt(v.nodes, MAX_COUNT)) return null;
+  if (v.edges !== null && !boundedInt(v.edges, MAX_COUNT)) return null;
+  if (v.gate !== null && !(RUN_SUMMARY_GATES as readonly unknown[]).includes(v.gate)) return null;
+  // The CLI cannot outlive the 90-min ceiling; 2x leaves room for clock skew.
+  if (!boundedInt(v.duration, 2 * PIPELINE_MAX_RUN_MS)) return null;
+  return {
+    schema: RUN_SUMMARY_SCHEMA,
+    exitCode: v.exitCode,
+    status: v.status as RunSummary["status"],
+    nodes: v.nodes as number | null,
+    edges: v.edges as number | null,
+    gate: v.gate as RunSummary["gate"],
+    duration: v.duration,
+  };
+}
+
+/** Props the Durable Object registers the intercept with. */
+export interface RunResultProps {
+  /** The PipelineContainer's id (`ctx.id.toString()`). */
+  doId: string;
+  runId: string;
+}
+
+export type DeliverResult = { ok: true } | { ok: false; error: "stale_run" | "duplicate" };
+
+function reply(status: number, error?: string): Response {
+  return new Response(error === undefined ? null : JSON.stringify({ ok: false, error }), {
+    status,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+/** One request through the run-result intercept. */
+export async function handleRunResult(
+  request: Request,
+  props: unknown,
+  deliver: (props: RunResultProps, summary: RunSummary) => Promise<DeliverResult>,
+): Promise<Response> {
+  const p = (typeof props === "object" && props !== null ? props : {}) as Record<string, unknown>;
+  if (typeof p.doId !== "string" || p.doId === "" || typeof p.runId !== "string" || p.runId === "")
+    return reply(403, "not_registered");
+  let url: URL;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return reply(400, "invalid_url");
+  }
+  // The intercept matched the hostname; the URL comes from the Host header.
+  if (
+    url.protocol !== "http:" ||
+    url.hostname !== PIPELINE_RESULT_HOST ||
+    url.pathname !== PIPELINE_RESULT_PATH ||
+    url.search !== ""
+  )
+    return reply(404, "not_found");
+  if (request.method !== "POST") return reply(405, "method_not_allowed");
+  if (!contentTypeAllowed(request)) return reply(415, "invalid_content_type");
+  const read = await readBoundedBody(request, MAX_SUMMARY_BYTES);
+  if (!read.ok) return reply(read.status, "invalid_body");
+  let body: unknown;
+  try {
+    body = JSON.parse(read.text);
+  } catch {
+    return reply(400, "invalid_body");
+  }
+  const summary = parseRunSummary(body);
+  if (summary === null) return reply(400, "invalid_summary");
+  const r = await deliver({ doId: p.doId, runId: p.runId }, summary);
+  return r.ok ? reply(204) : reply(409, r.error);
+}

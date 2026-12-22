@@ -11,6 +11,9 @@
 //    `props.registeredHost`, EgressDeny for everything else.
 //  - PipelineContainer: the container-enabled Durable Object (one per
 //    slot, PIPELINE_SLOTS = the instance ceiling); container-run.ts.
+//  - RunResult: #841 the run-result intercept (run-result.ts), registered
+//    per run for the Container-only hostname PIPELINE_RESULT_HOST; it hands
+//    the wrapper's summary to the run's Durable Object. No route reaches it.
 //  - default fetch: /api/pipeline/{start,status,stop}, 404 unless
 //    PIPELINE_ENABLED is "1" (routes.ts).
 
@@ -22,12 +25,19 @@ import {
   type PipelineRunRecord,
   pipelineStatus,
   type RunStore,
+  recordRunSummary,
   type StartGate,
   startPipelineRun,
   stopPipelineRun,
 } from "./container-run.js";
 import { handleEgressDeny, handleEgressRequest } from "./egress-entry.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "./routes.js";
+import {
+  type DeliverResult,
+  handleRunResult,
+  type RunResultProps,
+  type RunSummary,
+} from "./run-result.js";
 
 const globalFetch = (request: Request) => fetch(request);
 const logEgress = (event: EgressLogEvent) => console.log(JSON.stringify({ egress: event }));
@@ -48,11 +58,25 @@ export class EgressDeny extends WorkerEntrypoint<PipelineEnv> {
   }
 }
 
+/** #841: reached only through the per-run intercept of
+ * PIPELINE_RESULT_HOST (props set by the Durable Object). */
+export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
+  override async fetch(request: Request): Promise<Response> {
+    return handleRunResult(request, this.ctx.props, async (props, summary) => {
+      const ns = this.env.PIPELINE;
+      if (!ns) throw new TypeError("PIPELINE binding missing");
+      const stub = ns.get(ns.idFromString(props.doId)) as unknown as PipelineStub;
+      return stub.recordSummary(props.runId, summary);
+    });
+  }
+}
+
 const RUN_KEY = "run";
 
 interface PipelineExports {
   Egress: (options: { props: EgressProps }) => Fetcher;
   EgressDeny: Fetcher;
+  RunResult: (options: { props: RunResultProps }) => Fetcher;
 }
 
 export class PipelineContainer extends DurableObject<PipelineEnv> {
@@ -94,6 +118,8 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
           entrypoints: {
             egressFor: (host) => exports.Egress({ props: { registeredHost: host } }),
             deny: exports.EgressDeny,
+            runResult: (runId) =>
+              exports.RunResult({ props: { doId: this.ctx.id.toString(), runId } }),
           },
           store: this.store(),
           env: this.env,
@@ -108,6 +134,11 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   async status() {
     return pipelineStatus({ container: this.container(), store: this.store() });
+  }
+
+  /** #841: the wrapper's summary, via the RunResult intercept. */
+  async recordSummary(runId: string, summary: RunSummary): Promise<DeliverResult> {
+    return recordRunSummary(this.store(), runId, summary);
   }
 
   async stop() {
@@ -133,6 +164,7 @@ interface PipelineStub {
   start(spec: PipelineRunSpec): Promise<{ status: number; body: Record<string, unknown> }>;
   status(): Promise<Record<string, unknown>>;
   stop(): Promise<Record<string, unknown>>;
+  recordSummary(runId: string, summary: RunSummary): Promise<DeliverResult>;
 }
 
 export default {

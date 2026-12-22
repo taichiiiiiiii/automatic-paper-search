@@ -55,7 +55,10 @@ RUN mkdir -p data/published data/state/lineage-cache \
     && chown -R node:node data
 USER node
 
-# The Workflow always passes the CLI and its arguments; the bare default
-# loads the theme CLI and exits 2 (no --theme), which the CI smoke checks.
+# The Container's start() passes this command plus the run's arguments
+# (apps/api container-env.ts pipelineEntrypoint). #841: it is the run
+# wrapper, which runs the theme CLI with --result-json and prints/hands over
+# a one-line summary. The bare default loads the theme CLI and exits 2 (no
+# --theme), which the CI smoke checks.
 ENTRYPOINT ["/usr/local/bin/paperpilot-entrypoint"]
-CMD ["node", "--import", "tsx", "apps/pipeline/src/lineage/theme/cli.ts"]
+CMD ["node", "--import", "tsx", "apps/pipeline/src/lineage/theme/containerRunCli.ts"]

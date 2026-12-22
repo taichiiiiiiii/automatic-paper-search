@@ -9,11 +9,14 @@ import { buildEgressPolicy, egressInterceptHosts } from "../egress/index.js";
 import {
   PIPELINE_INSTANCE,
   PIPELINE_MAX_RUN_MS,
+  PIPELINE_RESULT_HOST,
   type PipelineEnv,
+  type PipelineFeatures,
   type PipelineRunSpec,
   pipelineContainerEnv,
   pipelineEntrypoint,
 } from "./container-env.js";
+import type { DeliverResult, RunSummary } from "./run-result.js";
 
 /** The subset of the runtime's `Container` used here. */
 export interface ContainerControl {
@@ -39,7 +42,23 @@ export interface ContainerControl {
 export interface EgressEntrypoints {
   egressFor(host: string): Fetcher;
   deny: Fetcher;
+  /** #841: `ctx.exports.RunResult({ props: { doId, runId } })`. */
+  runResult?(runId: string): Fetcher;
 }
+
+/**
+ * How a run ended (#841: explicit, with the exit code):
+ *  - `exited`: the main process exited 0 (`monitor()` resolved). exitCode 0.
+ *  - `failed`: it exited non-zero (`monitor()` rejected with an `exitCode`;
+ *    exitCode = that code), or the Container failed for another reason
+ *    (rejection without an `exitCode`; exitCode null).
+ *  - `stopped` / `timed_out`: operator stop / the 90-min ceiling destroyed
+ *    it (exitCode absent: the process was killed).
+ *  - `unknown`: it ended while no `monitor()` was observing it (Durable
+ *    Object restarted or evicted) and no summary arrived; exitCode null.
+ *    With a summary, its exitCode decides exited/failed instead.
+ */
+export type PipelineRunOutcome = "exited" | "failed" | "stopped" | "timed_out" | "unknown";
 
 /** What survives in the Durable Object's storage between requests. */
 export interface PipelineRunRecord {
@@ -48,7 +67,31 @@ export interface PipelineRunRecord {
   startedAt: number;
   /** Absent while running / unknown. */
   endedAt?: number;
-  outcome?: "exited" | "failed" | "stopped" | "timed_out";
+  outcome?: PipelineRunOutcome;
+  /** #841: the main process's exit code; null = not known (see outcome). */
+  exitCode?: number | null;
+  /** #841: the feature switches the run was started with (on/off, ints). */
+  features?: PipelineFeatures;
+  /** #841: the wrapper's summary (run-result channel), at most once. */
+  summary?: RunSummary;
+}
+
+/** #841: an end that was not observed by monitor(): the summary (posted by
+ * the wrapper just before the process exits) carries the exit code. */
+function unobservedEnd(record: PipelineRunRecord): Pick<PipelineRunRecord, "outcome" | "exitCode"> {
+  if (record.summary === undefined) return { outcome: "unknown", exitCode: null };
+  return {
+    outcome: record.summary.exitCode === 0 ? "exited" : "failed",
+    exitCode: record.summary.exitCode,
+  };
+}
+
+/** #841: the exit code `monitor()`'s rejection carries (runtime: an Error
+ * with a numeric `exitCode` when the main process exited non-zero). */
+export function monitorExitCode(error: unknown): number | null {
+  if (typeof error !== "object" || error === null) return null;
+  const code = (error as { exitCode?: unknown }).exitCode;
+  return typeof code === "number" && Number.isInteger(code) ? code : null;
 }
 
 export interface RunStore {
@@ -86,7 +129,12 @@ export async function registerEgressIntercepts(
   >,
   entrypoints: EgressEntrypoints,
   hosts: readonly string[],
+  runId?: string,
 ): Promise<void> {
+  // #841: the run-result hostname (plain HTTP, never forwarded anywhere),
+  // bound to this run by props; before the catch-all like every host.
+  if (runId !== undefined && entrypoints.runResult !== undefined)
+    await container.interceptOutboundHttp(PIPELINE_RESULT_HOST, entrypoints.runResult(runId));
   for (const host of hosts) {
     const handler = entrypoints.egressFor(host);
     await container.interceptOutboundHttps(host, handler);
@@ -167,14 +215,19 @@ async function startLocked(
   if (typeof image !== "string" || image === "")
     return { status: 503, body: { ok: false, error: "image_missing" } };
   const hosts = egressInterceptHosts(buildEgressPolicy(env.EGRESS_PACER_ORIGIN));
-  await registerEgressIntercepts(container, deps.entrypoints, hosts);
+  await registerEgressIntercepts(container, deps.entrypoints, hosts, spec.runId);
   const startedAt = deps.now();
   // L2: the run record and the hard-ceiling alarm exist BEFORE the
   // Container does, so no Container ever runs without its ceiling (a
   // failure after start() used to leave one running with no alarm). A
   // start() that throws rolls both back.
   const previous = await store.get();
-  await store.put({ runId: spec.runId, lane: spec.lane, startedAt });
+  await store.put({
+    runId: spec.runId,
+    lane: spec.lane,
+    startedAt,
+    ...(spec.features !== undefined ? { features: spec.features } : {}),
+  });
   await store.setAlarm(startedAt + PIPELINE_MAX_RUN_MS);
   try {
     container.start({
@@ -192,8 +245,9 @@ async function startLocked(
       // #819: the previous run's end was never recorded, and no Container
       // is running (start() refuses otherwise): restoring it as-is would
       // leave a record "in progress" forever. Close it like stop() does
-      // for a Container that already ended.
-      await store.put({ ...previous, endedAt: deps.now(), outcome: "exited" });
+      // for a Container that already ended (#841: unknown unless its
+      // summary carries the exit code).
+      await store.put({ ...previous, endedAt: deps.now(), ...unobservedEnd(previous) });
     else await store.put(previous);
     return { status: 503, body: { ok: false, error: "start_failed" } };
   }
@@ -202,13 +256,13 @@ async function startLocked(
   // blockConcurrencyWhile it would reset the Durable Object and answer the
   // operator 503 for a run that is in fact running (a retry would then get
   // 409 already_running). Log it and answer 202; the alarm still bounds it.
-  const record = async (outcome: "exited" | "failed") => {
+  const record = async (outcome: "exited" | "failed", exitCode: number | null) => {
     const cur = await store.get();
     // L4: a run already ended by stop/alarm (endedAt set BEFORE destroy)
     // keeps that outcome; destroy()'s rejection of monitor() is not a
     // failure of the run.
     if (cur && cur.runId === spec.runId && cur.endedAt === undefined) {
-      await store.put({ ...cur, endedAt: deps.now(), outcome });
+      await store.put({ ...cur, endedAt: deps.now(), outcome, exitCode });
       await deleteAlarmIfRun(store, spec.runId);
     }
   };
@@ -220,8 +274,9 @@ async function startLocked(
     container
       .monitor()
       .then(
-        () => record("exited"),
-        () => record("failed"),
+        // Resolves only on exit code 0 (Durable Object Container API).
+        () => record("exited", 0),
+        (error: unknown) => record("failed", monitorExitCode(error)),
       )
       .catch((error: unknown) => afterStart("exit record", error));
   } catch (error) {
@@ -238,11 +293,58 @@ async function startLocked(
   return { status: 202, body: { ok: true, runId: spec.runId, startedAt } };
 }
 
+/** #841: /status's compact, secret-free view of the summary. */
+export interface PipelineStatusSummary {
+  nodes: number | null;
+  edges: number | null;
+  gate: RunSummary["gate"];
+  /** CLI wall time, milliseconds. */
+  duration: number;
+  status: RunSummary["status"];
+}
+
 export async function pipelineStatus(deps: {
   container: Pick<ContainerControl, "running">;
   store: Pick<RunStore, "get">;
-}): Promise<{ ok: true; running: boolean; run: PipelineRunRecord | null }> {
-  return { ok: true, running: deps.container.running, run: await deps.store.get() };
+}): Promise<{
+  ok: true;
+  running: boolean;
+  run: PipelineRunRecord | null;
+  exitCode: number | null;
+  summary: PipelineStatusSummary | null;
+}> {
+  const run = await deps.store.get();
+  const s = run?.summary;
+  return {
+    ok: true,
+    running: deps.container.running,
+    run,
+    // monitor()'s code first; the summary's while (or when) monitor() has
+    // not reported (e.g. a run longer than monitor()'s eviction window).
+    exitCode: run?.exitCode ?? s?.exitCode ?? null,
+    summary:
+      s === undefined
+        ? null
+        : { nodes: s.nodes, edges: s.edges, gate: s.gate, duration: s.duration, status: s.status },
+  };
+}
+
+/** #841: stores the wrapper's summary for `runId` — once, and only while
+ * that run is the stored one (a late post from an old run never lands on a
+ * newer record). */
+export async function recordRunSummary(
+  store: Pick<RunStore, "get" | "put">,
+  runId: string,
+  summary: RunSummary,
+): Promise<DeliverResult> {
+  const cur = await store.get();
+  if (cur === null || cur.runId !== runId) return { ok: false, error: "stale_run" };
+  if (cur.summary !== undefined) return { ok: false, error: "duplicate" };
+  const next: PipelineRunRecord = { ...cur, summary };
+  // Ended while unobserved (outcome unknown): the summary now knows.
+  if (cur.outcome === "unknown") Object.assign(next, unobservedEnd(next));
+  await store.put(next);
+  return { ok: true };
 }
 
 /** Stops the Container (operator `stop`, or the hard-ceiling alarm). */
@@ -256,14 +358,15 @@ export async function stopPipelineRun(
   if (deps.gate.starting) return { ok: false, error: "starting" };
   const wasRunning = deps.container.running;
   const cur = await deps.store.get();
-  // A Container that already ended (its exit was not recorded) is not a
-  // timeout.
-  const final = wasRunning || outcome === "stopped" ? outcome : "exited";
   // L4: the final outcome is written BEFORE destroy(): destroy() makes
   // monitor() reject, and that callback must find the run already ended
   // (timed_out / stopped) instead of recording "failed" first.
-  if (cur && cur.endedAt === undefined)
-    await deps.store.put({ ...cur, endedAt: deps.now(), outcome: final });
+  if (cur && cur.endedAt === undefined) {
+    // A Container that already ended (its exit was not recorded) is not a
+    // timeout, nor a stop: #841 records what the summary knows (or unknown).
+    const end = wasRunning ? { outcome } : unobservedEnd(cur);
+    await deps.store.put({ ...cur, endedAt: deps.now(), ...end });
+  }
   if (wasRunning) await deps.container.destroy(new Error(`pipeline run ${outcome}`));
   // #819: destroy() opens the input gate; a new start may have written its
   // own record and ceiling alarm meanwhile — never delete that one.
