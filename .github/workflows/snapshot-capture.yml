@@ -65,6 +65,10 @@ permissions: {}
 
 jobs:
   capture:
+    # #851: this job carries the S2 / OpenAlex / Groq / Pacer / pipeline
+    # tokens: it runs only from develop (a dispatch on another ref is
+    # skipped, so a branch can never make it run edited steps with them).
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
