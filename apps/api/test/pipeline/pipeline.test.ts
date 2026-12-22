@@ -805,7 +805,8 @@ describe("/api/pipeline routes", () => {
     await handlePipelineRequest(req("/api/pipeline/status", { slot: "shadow-1" }), ENV, b.make);
     await handlePipelineRequest(req("/api/pipeline/stop", { slot: "shadow-0" }), ENV, b.make);
     expect(b.seen).toEqual(["start:shadow-1", "status:shadow-1", "stop:shadow-0"]);
-    expect(b.specs).toEqual([SPEC]);
+    // #845: the route adds the slot (it names the run's R2 prefix)
+    expect(b.specs).toEqual([{ ...SPEC, slot: "shadow-1" }]);
     const get = await handlePipelineRequest(
       req("/api/pipeline/status", null, TOKEN, "GET"),
       ENV,
@@ -1112,7 +1113,7 @@ describe("#841: features — the only env a start may set", () => {
       );
     const ok = await post({ slot: "shadow-0", ...SPEC, features: { dblp_venues: "on" } });
     expect(ok.status).toBe(202);
-    expect(specs).toEqual([{ ...SPEC, features: { dblp_venues: "on" } }]);
+    expect(specs).toEqual([{ ...SPEC, features: { dblp_venues: "on" }, slot: "shadow-0" }]);
     const bad = await post({ slot: "shadow-0", ...SPEC, features: { NODE_OPTIONS: "--x" } });
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ ok: false, error: "invalid_features" });
