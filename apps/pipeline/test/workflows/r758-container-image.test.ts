@@ -77,6 +77,21 @@ describe("container-image.yml (#758)", () => {
     expect(doc.on.pull_request.paths).toContain("apps/api/src/pipeline/container-env.ts");
     expect(doc.on.pull_request.paths).toContain("apps/api/src/egress/**");
   });
+
+  it("#841: the start command is the run wrapper; its one summary line carries the CLI's exit code", () => {
+    const step = doc.jobs.build.steps.find((s: { name?: string }) =>
+      (s.name ?? "").includes("exact Container start() command"),
+    ) as { run: string };
+    expect(step.run).toContain(
+      `grep -E '^[A-Z_]+ \\{"schema":"pipeline-run-summary-v1","exitCode":2,' start.log`,
+    );
+    expect(doc.on.pull_request.paths).toContain(
+      "apps/pipeline/src/lineage/theme/containerRunCli.ts",
+    );
+    expect(dockerfile).toContain(
+      'CMD ["node", "--import", "tsx", "apps/pipeline/src/lineage/theme/containerRunCli.ts"]',
+    );
+  });
 });
 
 describe("docker/pipeline/Dockerfile (#758)", () => {
