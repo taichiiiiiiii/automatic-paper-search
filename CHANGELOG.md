@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — オフライン再生: capture・再生では arXiv の種ページを先読みしない（#854、Refs #849 #758）
+
+- 先読みがどこまで進むかは時間しだいで、Container の再生が capture に無い arXiv のページを求めて exit 7 で止まった（Flash Attention）。`PAPERPILOT_OFFLINE_CAPTURE` / `_REPLAY` のときは先読みを止め、要求の並びを本体の歩き方だけで決める。ふだんの生成は変わらない。
+
 ### Fixed — 段階 2: #850 のレビューの続き（#851、Refs #849 #758）
 
 - `snapshot-capture.yml`: 秘密を使うジョブは develop からだけ動く（`if: github.ref == 'refs/heads/develop'`、テストで固定）。
