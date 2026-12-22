@@ -36,8 +36,13 @@ import {
   redactUrl,
   requestKey,
   resolveGitSha,
+  SNAPSHOT_EMBEDDINGS_FILE,
   startOfflineSession,
 } from "../../../src/lineage/shared/offlineReplay.js";
+import {
+  CachedTopicEmbedder,
+  embeddingCachePath,
+} from "../../../src/lineage/theme/topicEmbedding.js";
 
 const SECRET = "sk-live-0123456789abcdef";
 const EMAIL = "someone@example.org";
@@ -722,5 +727,65 @@ describe("#758 hardening", () => {
     expect(() => assertSnapshotComplete(snap)).toThrow(/incomplete/);
     cap?.finish(0, silent);
     expect(assertSnapshotComplete(snap).complete).toBe(true);
+  });
+});
+
+describe("#856: the capture's embedding vectors travel with the snapshot", () => {
+  const MODEL = "Xenova/bge-small-en-v1.5";
+  const REV = "ea104dacec62c0de699686887e3f920caeb4f3e3";
+  /** An embedder whose numbers depend on the "CPU" it runs on. */
+  const cpu = (bias: number) => ({
+    model: MODEL,
+    revision: REV,
+    queryPrefix: "",
+    calls: 0,
+    async embed(texts: readonly string[]) {
+      this.calls += 1;
+      return texts.map((t) => [t.length / 10 + bias, 0.5 - bias]);
+    },
+  });
+
+  it("a replay on another CPU uses the capture's vectors, not its own", async () => {
+    const snap = join(tmp, "snap");
+    globalThis.fetch = fakeNetwork().fetch;
+    const cap = startOfflineSession({ cacheDir, env: captureEnv(snap), log: silent });
+    // The capture's run computes two vectors on the runner's CPU.
+    const runner = cpu(0.01234);
+    const capEmb = new CachedTopicEmbedder(runner, join(cap?.deps.cacheDir ?? "", "embeddings"));
+    const captured = await capEmb.embed(["flash attention", "ring attention"]);
+    writeFileSync(join(cacheDir, "embeddings", "stray.json"), "{}");
+    expect(cap?.finish(0, silent)).toBe(0);
+    const frozen = JSON.parse(readFileSync(join(snap, SNAPSHOT_EMBEDDINGS_FILE), "utf8"));
+    // Only the run's own vectors (not the pre-run copy's v.json, not strays).
+    expect(Object.keys(frozen).sort()).toEqual(
+      ["flash attention", "ring attention"]
+        .map((x) => embeddingCachePath("", MODEL, REV, x).replace(/^\//, ""))
+        .sort(),
+    );
+
+    globalThis.fetch = (async () => {
+      throw new Error("network used during replay");
+    }) as typeof fetch;
+    const rep = startOfflineSession({ cacheDir, env: { [OFFLINE_REPLAY_ENV]: snap }, log: silent });
+    const container = cpu(-0.04321);
+    const repEmb = new CachedTopicEmbedder(container, join(rep?.deps.cacheDir ?? "", "embeddings"));
+    // Before #856 the replay recomputed these with its own CPU's numbers.
+    expect(await repEmb.embed(["flash attention", "ring attention"])).toEqual(captured);
+    expect(container.calls).toBe(0);
+    rep?.finish(0, silent);
+  });
+
+  it("a malformed embeddings file refuses the snapshot before anything changes", () => {
+    const snap = join(tmp, "snap");
+    globalThis.fetch = fakeNetwork().fetch;
+    startOfflineSession({ cacheDir, env: captureEnv(snap), log: silent })?.finish(0, silent);
+    const before = globalThis.fetch;
+    for (const bad of ["[1,2]", "{not json", JSON.stringify({ "../../evil.json": {} })]) {
+      writeFileSync(join(snap, SNAPSHOT_EMBEDDINGS_FILE), bad);
+      const env: NodeJS.ProcessEnv = { [OFFLINE_REPLAY_ENV]: snap, PAPERPILOT_S2_API_KEY: "k" };
+      expect(() => startOfflineSession({ cacheDir, env, log: silent })).toThrow(/embeddings/);
+      expect(env.PAPERPILOT_S2_API_KEY).toBe("k");
+      expect(globalThis.fetch).toBe(before);
+    }
   });
 });
