@@ -406,6 +406,8 @@ export interface PipelineStatusSummary {
   status: RunSummary["status"];
   /** #849: snapshot restore time, ms (absent for a networked build). */
   restore?: number | null;
+  /** #860: a snapshot replay's embedding drift (report only). */
+  embedding_drift?: RunSummary["embedding_drift"];
 }
 
 function endedByStop(run: PipelineRunRecord | null): boolean {
@@ -446,6 +448,7 @@ export async function pipelineStatus(deps: {
             duration: s.duration,
             status: s.status,
             ...(s.restore !== undefined ? { restore: s.restore } : {}),
+            ...(s.embedding_drift !== undefined ? { embedding_drift: s.embedding_drift } : {}),
           },
     r2: shadowStatus(run),
   };

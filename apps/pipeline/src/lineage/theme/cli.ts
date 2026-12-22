@@ -79,6 +79,7 @@ import {
 } from "./classificationGate.js";
 import { CROSSREF_DEFAULT_MAX_REQUESTS, CROSSREF_FILENAME } from "./crossrefReferences.js";
 import { DBLP_DEFAULT_MAX_QUERIES, DBLP_FILENAME } from "./dblpVenues.js";
+import { EMBEDDING_TRACE_ENV, EmbeddingTraceRecorder } from "./embeddingDrift.js";
 import { classicsArxivMaxFetches, influentialClassicsEnabled } from "./influentialClassics.js";
 import { openalexPrefetchFromEnv } from "./openalexPrefetch.js";
 import {
@@ -95,7 +96,7 @@ import { S2_REFERENCES_FILENAME, s2ReadAheadEnabled } from "./s2Citations.js";
 import { DEFAULT_DESCENDANT_CANDIDATES } from "./s2Expansion.js";
 import { sanitizeTheme, themeLineagePath, themeSlug } from "./slug.js";
 import { CachedTopicEmbedder, createTransformersEmbedder } from "./topicEmbedding.js";
-import { DEFAULT_TOPIC_SCOPE_OPTIONS } from "./topicScope.js";
+import { DEFAULT_TOPIC_SCOPE_OPTIONS, setTopicGateDecisionObserver } from "./topicScope.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -861,12 +862,40 @@ export async function runThemeCli(
     return runThemeCliOnline(argv, options);
   }
   let code = 2;
+  let replayTrace: { recorder: EmbeddingTraceRecorder; path: string | null } | null = null;
+  let prevObserver: ReturnType<typeof setTopicGateDecisionObserver> = null;
   try {
-    code = await runThemeCliOnline(argv, {
-      ...options,
-      deps: defaultDeps(DEFAULT_REPO_ROOT, session.deps),
-    });
+    const deps = defaultDeps(DEFAULT_REPO_ROOT, session.deps);
+    // #860: a replay counts the vectors it had to compute itself and, when
+    // a run wrapper asks for it, records how the topic gate used them (the
+    // wrapper then measures the drift of this machine's model).
+    if (session.mode === "replay" && deps.topicEmbedder instanceof CachedTopicEmbedder) {
+      const path = (process.env[EMBEDDING_TRACE_ENV] ?? "").trim();
+      replayTrace = {
+        recorder: new EmbeddingTraceRecorder(deps.topicEmbedder),
+        path: path === "" ? null : path,
+      };
+      deps.topicEmbedder = replayTrace.recorder;
+      if (replayTrace.path !== null)
+        prevObserver = setTopicGateDecisionObserver(replayTrace.recorder.decision);
+    }
+    code = await runThemeCliOnline(argv, { ...options, deps });
   } finally {
+    if (replayTrace !== null) {
+      if (replayTrace.path !== null) setTopicGateDecisionObserver(prevObserver);
+      process.stderr.write(
+        `offline replay: ${replayTrace.recorder.recomputed} embedding vector(s) computed by this machine's model (not frozen in the snapshot)\n`,
+      );
+      if (replayTrace.path !== null) {
+        try {
+          replayTrace.recorder.write(replayTrace.path);
+        } catch (e) {
+          process.stderr.write(
+            `offline replay: could not write the embedding trace (${(e as Error).message}); no drift report\n`,
+          );
+        }
+      }
+    }
     code = session.finish(code);
   }
   if (code === EXIT_OFFLINE_MISS) {

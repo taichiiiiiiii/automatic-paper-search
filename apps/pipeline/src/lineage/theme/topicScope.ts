@@ -94,6 +94,57 @@ export interface TopicScopeOptions {
  * term list misses). */
 export const ABSTRACTLESS_Z_MARGIN = 0.25;
 
+/**
+ * #860: one topic-gate decision that used an embedding z-score, reported to
+ * the observer an offline replay installs to measure embedding drift
+ * (`embeddingDrift.ts`). The verdict depends on z only through comparisons
+ * with `breakpoints` (ascending; `z >= b` puts z at or above `b`), so
+ * `outcomes[0]` is the verdict for z below every breakpoint and
+ * `outcomes[i + 1]` the verdict for `breakpoints[i] <= z < breakpoints[i + 1]`.
+ * Another z can then be judged without the paper or the scope.
+ */
+export interface TopicGateDecision {
+  id: string;
+  z: number;
+  breakpoints: number[];
+  outcomes: (string | null)[];
+}
+
+let decisionObserver: ((d: TopicGateDecision) => void) | null = null;
+
+/** #860: installs (or with `null` removes) the decision observer; returns
+ * the previous one. Unset in every normal build; observation only (a throw
+ * from it is swallowed, and the verdict is computed before it is called). */
+export function setTopicGateDecisionObserver(
+  fn: ((d: TopicGateDecision) => void) | null,
+): ((d: TopicGateDecision) => void) | null {
+  const prev = decisionObserver;
+  decisionObserver = fn;
+  return prev;
+}
+
+/** The verdict of `decide` as a function of z (see {@link TopicGateDecision}). */
+export function gateProfile(
+  thresholds: readonly number[],
+  decide: (z: number) => string | null,
+): { breakpoints: number[]; outcomes: (string | null)[] } {
+  const breakpoints = [...new Set(thresholds)].sort((a, b) => a - b);
+  return {
+    breakpoints,
+    outcomes: [Number.NEGATIVE_INFINITY, ...breakpoints].map((z) => decide(z)),
+  };
+}
+
+/** The verdict a profile gives for `z`. */
+export function profileOutcome(
+  d: Pick<TopicGateDecision, "breakpoints" | "outcomes">,
+  z: number,
+): string | null {
+  let i = 0;
+  while (i < d.breakpoints.length && z >= (d.breakpoints[i] as number)) i += 1;
+  return d.outcomes[i] ?? null;
+}
+
 export const DEFAULT_TOPIC_SCOPE_OPTIONS: Readonly<TopicScopeOptions> = Object.freeze({
   gate: true,
   minSupport: 0,
@@ -569,6 +620,34 @@ export class TopicScope {
     support: number,
     relevance?: number | null,
   ): "topic" | "foundational" | "support" | "embedding" | null {
+    const why = this.decide(paper, support, relevance);
+    if (decisionObserver !== null && typeof relevance === "number")
+      this.report(paper, relevance, (z) => this.decide(paper, support, z));
+    return why;
+  }
+
+  /** #860: the z values at which a verdict of this scope can change. */
+  private zBreakpoints(): number[] {
+    return [this.options.zLo, this.options.zHi, this.options.zHi + ABSTRACTLESS_Z_MARGIN];
+  }
+
+  private report(paper: TopicPaperLike, z: number, decide: (z: number) => string | null): void {
+    const observer = decisionObserver;
+    if (observer === null) return;
+    try {
+      const p = paper as { paperId?: unknown; id?: unknown };
+      const id = typeof p.paperId === "string" ? p.paperId : typeof p.id === "string" ? p.id : "";
+      observer({ id, z, ...gateProfile(this.zBreakpoints(), decide) });
+    } catch {
+      // observation only
+    }
+  }
+
+  private decide(
+    paper: TopicPaperLike,
+    support: number,
+    relevance?: number | null,
+  ): "topic" | "foundational" | "support" | "embedding" | null {
     if (!this.options.gate) return "topic";
     let match = this.isOnTopic(paper);
     const foundational = isFoundationalAncestor(paper as Record<string, unknown>);
@@ -632,6 +711,16 @@ export class TopicScope {
    * With an embedding z-score (`relevance`): `(title about the theme AND
    * z >= zLo) OR z >= zHi` -> `"topic"`. */
   admitsDescendant(
+    paper: TopicPaperLike,
+    relevance?: number | null,
+  ): "topic" | "provisional" | null {
+    const why = this.decideDescendant(paper, relevance);
+    if (decisionObserver !== null && typeof relevance === "number")
+      this.report(paper, relevance, (z) => this.decideDescendant(paper, z));
+    return why;
+  }
+
+  private decideDescendant(
     paper: TopicPaperLike,
     relevance?: number | null,
   ): "topic" | "provisional" | null {
