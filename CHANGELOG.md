@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2: オフライン再生の snapshot を Container へ・実行記録の締め（#849、design 56 §4.1、Refs #718 #758）
+
+- 実行記録: `/status`・要約・アラームのどれからでも `endedAt`・`outcome` を書く。前は `monitor()` の後始末だけが書き、Durable Object の実体が入れ替わると `running:false` のまま空で残った（#758 の比較の記録）。要約の後はアラームを 30 秒後に早め、天井より前は動いている間かけ直す。締めても天井のアラームは消さない。
+- snapshot: `snapshot-capture.yml`（手動だけ・公開なし）が監査済み 4 テーマを `--now` 固定で capture し、決定的な tar.gz と sha256 にして、ネットワークの無い namespace で同じ tar を再生し `--require-identical` で比べ、公開中の `lineage.json` とも比べ（参考）、pipeline Worker の `PUT /api/pipeline/snapshot`（`PIPELINE_TOKEN`、create-only、R2 が sha256 を確かめる）で R2 の `snapshots/<theme>/<id>/` に置く。snapshot は artifact にしない。
+- Container: start の本文に `snapshot`（`snapshots/<slug>/<id>/` だけ）。外へのホストを 1 つも登録せず、Pacer も鍵も無しで起動し、包みが `GET /v1/snapshot` で取り、sha256 を確かめて厳しく展開し `PAPERPILOT_OFFLINE_REPLAY` で再生する。要約に復元の時間 `restore`（ms）。
+- CLI: `--now`（capture・replay のときだけ。他は exit 2）。包みの `PAPERPILOT_RUN_*` は CLI に渡さず、動きのフラグにも数えない。比べる CLI に `--require-identical`。
+- `expansions_attempted` 13 対 12 は数え方の不具合ではない（キャッシュに無かった関係の一覧の数で、削る前の途中のグラフの大きさに従う）。design 56 §4.1 に記録。
+
 ### Changed — 段階 2: 影の R2 の木を「一度だけ・書けた物だけ」にする（#847、#846 のレビュー、Refs #845 #758）
 
 - 書き込みは head の後の put ではなく、R2 の条件付き put（`If-None-Match: *`）1 回。既にあれば null で `exists`。`manifest.json` も同じ。
