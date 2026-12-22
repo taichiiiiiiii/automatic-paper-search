@@ -254,6 +254,19 @@ describe("#860: the replay's embedding trace", () => {
     expect(
       await driftAfterReplay(path, { modelCacheDir: tmp, embedder: broken, log: () => {} }),
     ).toBeNull();
+    // #862: a trace that is not JSON logs only the error name (the parser's
+    // message can quote the file, which holds paper texts).
+    writeFileSync(path, '{"texts": ["SECRET-ABSTRACT-TEXT", ');
+    const bad: string[] = [];
+    expect(
+      await driftAfterReplay(path, {
+        modelCacheDir: tmp,
+        embedder: new FakeModel(),
+        log: (l) => bad.push(l),
+      }),
+    ).toBeNull();
+    expect(bad).toEqual(["embedding drift: not measured (SyntaxError)"]);
+    expect(existsSync(path)).toBe(false);
     recorder.write(path);
     const other = Object.assign(new FakeModel(), { revision: "other" }) as TopicEmbedder;
     await expect(

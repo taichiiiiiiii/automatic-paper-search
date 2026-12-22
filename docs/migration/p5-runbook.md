@@ -838,6 +838,16 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 5. 4 テーマ終わったら必ず: 両方の slot を stop、`printf 'y\n' | pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`、`/status` が 404、`wrangler containers instances` が 0、本番の `/api/health` が `accepting: true`。
 6. 4 テーマの判定・復元の時間（`summary.restore`）・CLI の時間・全体の時間を #758 と #849 にコメントし、下の表を更新する。
 
+### 埋め込みの参照ベクトルを作り直す（#860・#862）
+
+`apps/pipeline/src/lineage/theme/topicEmbeddingReference-v1.json` は、`container-image.yml` の検査（image のモデルで 5 つの決まった文を埋め込み、各成分の差 ≤ 1e-3・コサイン ≥ 0.9999 で比べる）の基準。GitHub の ubuntu runner で計算したもの（今の版は run 51187315311、Intel Xeon 8573C）。作り直すのは、話題の埋め込みのモデル・revision・dtype・`REFERENCE_TEXTS` を変えたとき、または runner の数値そのものが変わって検査が落ちたときだけ。Mac で `--write` しない（arm64 は差 5.6e-3 で許容の外）。
+
+1. Issue を立て、ブランチを切る。
+2. そのブランチだけの一時ジョブを `container-image.yml` に足す（#860 で使った `reference-bootstrap`。`git show 53c198d3:.github/workflows/container-image.yml` にある）。中身: checkout → `./.github/actions/setup-pnpm` → `bakeTopicModelCli.ts "$RUNNER_TEMP/models"` → `REFERENCE_GENERATED_ON="GitHub ubuntu-latest runner, <この run の URL>"` を env にして `embeddingReferenceCli.ts --write "$RUNNER_TEMP/ref/topicEmbeddingReference-v1.json" --model-dir "$RUNNER_TEMP/models"` → `lscpu | grep 'Model name'`（CPU 名をログに残す）→ `upload-artifact`（名前 `embedding-reference`）。秘密・ネットワークの外への書き込みは使わない。
+3. push して PR を出し、`gh run download <run id> -n embedding-reference` で落とす。ファイルを置き換え、`pnpm exec biome format --write apps/pipeline/src/lineage/theme/topicEmbeddingReference-v1.json` で整形する（整形しないと CI の biome で落ちる）。
+4. 一時ジョブを消して push する（マージの前に必ず。残すと develop で毎回動く）。同じ PR の `build` ジョブの「Embedding numbers match the runner reference」が新しい基準で緑なこと（別の CPU の runner で差 ~5e-8 が目安）を確かめる。drift set に関わるテストが落ちたら `driftSetCli.ts --write` をやり直す。
+5. PR の本文と Issue に、基準を作った run・CPU 名と、検査の run・CPU 名・差を書く。
+
 ### 段階 2 の完了の判定（design 56 §4.1 の受け入れ）
 
 「道具ができた」では完了にしない。次がすべて**測れて**記録されたときだけ完了:
