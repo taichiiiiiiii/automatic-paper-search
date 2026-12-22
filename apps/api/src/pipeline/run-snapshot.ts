@@ -111,9 +111,16 @@ export async function handleSnapshotUpload(
   if (request.body === null) return json({ ok: false, error: "invalid_body" }, 400);
   if (bucket === undefined) return json({ ok: false, error: "no_bucket" }, 503);
   const key = `${prefix}${file}`;
+  // Workers: pin the stream to the declared length (R2 needs a known
+  // length; a body longer or shorter than Content-Length then errors and
+  // nothing is stored). Node (tests) has no FixedLengthStream.
+  const FixedLength = (globalThis as { FixedLengthStream?: new (n: number) => TransformStream })
+    .FixedLengthStream;
+  const body =
+    FixedLength === undefined ? request.body : request.body.pipeThrough(new FixedLength(bytes));
   let written: unknown | null;
   try {
-    written = await bucket.put(key, request.body, {
+    written = await bucket.put(key, body, {
       // R2 refuses the write when the streamed bytes hash differently.
       sha256,
       httpMetadata: {
