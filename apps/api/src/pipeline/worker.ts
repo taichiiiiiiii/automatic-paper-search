@@ -14,11 +14,14 @@
 //  - RunResult: #841 the run-result intercept (run-result.ts), registered
 //    per run for the Container-only hostname PIPELINE_RESULT_HOST; it hands
 //    the wrapper's summary to the run's Durable Object. No route reaches it.
+//    #845: the same intercept takes the run's output files (PUT
+//    /v1/output/<name>); the Durable Object writes them to the private R2
+//    bucket SHADOW_R2 under shadow/<slot>/<runId>/ (run-output.ts).
 //  - default fetch: /api/pipeline/{start,status,stop}, 404 unless
 //    PIPELINE_ENABLED is "1" (routes.ts).
 
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
-import type { EgressLogEvent } from "../egress/index.js";
+import { type EgressLogEvent, egressSecretsFromEnv } from "../egress/index.js";
 import type { PipelineEnv, PipelineRunSpec, PipelineSlot } from "./container-env.js";
 import {
   type ContainerControl,
@@ -32,6 +35,13 @@ import {
 } from "./container-run.js";
 import { handleEgressDeny, handleEgressRequest } from "./egress-entry.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "./routes.js";
+import {
+  buildShadowManifest,
+  type PipelineOutputName,
+  recordRunOutput,
+  type StoreOutputResult,
+  writeShadowManifest,
+} from "./run-output.js";
 import {
   type DeliverResult,
   handleRunResult,
@@ -61,13 +71,26 @@ export class EgressDeny extends WorkerEntrypoint<PipelineEnv> {
 /** #841: reached only through the per-run intercept of
  * PIPELINE_RESULT_HOST (props set by the Durable Object). */
 export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
+  private stub(props: RunResultProps): PipelineStub {
+    const ns = this.env.PIPELINE;
+    if (!ns) throw new TypeError("PIPELINE binding missing");
+    return ns.get(ns.idFromString(props.doId)) as unknown as PipelineStub;
+  }
+
   override async fetch(request: Request): Promise<Response> {
-    return handleRunResult(request, this.ctx.props, async (props, summary) => {
-      const ns = this.env.PIPELINE;
-      if (!ns) throw new TypeError("PIPELINE binding missing");
-      const stub = ns.get(ns.idFromString(props.doId)) as unknown as PipelineStub;
-      return stub.recordSummary(props.runId, summary);
-    });
+    const secrets = Object.values(egressSecretsFromEnv(this.env));
+    if (typeof this.env.PIPELINE_TOKEN === "string") secrets.push(this.env.PIPELINE_TOKEN);
+    return handleRunResult(
+      request,
+      this.ctx.props,
+      (props, summary) => this.stub(props).recordSummary(props.runId, summary),
+      // #845: the run's output tree → R2 (shadow/<slot>/<runId>/<name>).
+      {
+        secrets,
+        deliver: (props, name, bytes, sha256) =>
+          this.stub(props).storeOutput(props.runId, name, bytes, sha256),
+      },
+    );
   }
 }
 
@@ -138,7 +161,41 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   /** #841: the wrapper's summary, via the RunResult intercept. */
   async recordSummary(runId: string, summary: RunSummary): Promise<DeliverResult> {
-    return recordRunSummary(this.store(), runId, summary);
+    const r = await recordRunSummary(this.store(), runId, summary);
+    if (r.ok) {
+      // #845: the manifest next to the run's R2 files (keys + sha256 +
+      // summary). Observation only: a failure never changes the answer.
+      try {
+        const rec = await this.store().get();
+        if (rec !== null && rec.runId === runId) {
+          const key = await writeShadowManifest(this.env.SHADOW_R2, buildShadowManifest(rec));
+          const now = await this.store().get();
+          if (key !== null && now !== null && now.runId === runId)
+            await this.store().put({ ...now, manifestKey: key });
+        }
+      } catch (error) {
+        console.log(
+          `pipeline: run ${runId} manifest not written (${error instanceof Error ? error.message : String(error)})`,
+        );
+      }
+    }
+    return r;
+  }
+
+  /** #845: one output file of the running run → R2 (run-output.ts). */
+  async storeOutput(
+    runId: string,
+    name: PipelineOutputName,
+    bytes: Uint8Array,
+    sha256: string,
+  ): Promise<StoreOutputResult> {
+    return recordRunOutput(
+      { store: this.store(), bucket: this.env.SHADOW_R2 },
+      runId,
+      name,
+      bytes,
+      sha256,
+    );
   }
 
   async stop() {
@@ -165,6 +222,12 @@ interface PipelineStub {
   status(): Promise<Record<string, unknown>>;
   stop(): Promise<Record<string, unknown>>;
   recordSummary(runId: string, summary: RunSummary): Promise<DeliverResult>;
+  storeOutput(
+    runId: string,
+    name: PipelineOutputName,
+    bytes: Uint8Array,
+    sha256: string,
+  ): Promise<StoreOutputResult>;
 }
 
 export default {

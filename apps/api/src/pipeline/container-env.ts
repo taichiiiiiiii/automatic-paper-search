@@ -17,6 +17,7 @@ import {
   egressSecretsFromEnv,
   parsePacerOrigin,
 } from "../egress/index.js";
+import type { ShadowBucket } from "./run-output.js";
 
 /** Pipeline Worker env (wrangler.pipeline.jsonc + secrets). */
 export interface PipelineEnv extends EgressEnv {
@@ -31,6 +32,9 @@ export interface PipelineEnv extends EgressEnv {
   /** "1" = the intercept claims every paced request's Pacer reservation
    * (and the Container sends the reservation header). */
   EGRESS_PACER_ENABLED?: string;
+  /** #845: the private R2 bucket `paperpilot-pipeline-shadow` (binding only
+   * in wrangler.pipeline.jsonc): each run's output tree, never published. */
+  SHADOW_R2?: ShadowBucket;
 }
 
 /** The image's ENTRYPOINT (docker/pipeline/Dockerfile). `start()` runs the
@@ -89,6 +93,10 @@ export interface PipelineRunSpec {
   /** #841: validated evidence switches (PIPELINE_FEATURES); absent = all
    * at the CLI default (off). */
   features?: PipelineFeatures;
+  /** #845: the slot (Durable Object name) the route started it on — set by
+   * the route from the validated body `slot`, never by parseRunSpec; names
+   * the run's R2 prefix `shadow/<slot>/<runId>/`. */
+  slot?: PipelineSlot;
 }
 
 /**

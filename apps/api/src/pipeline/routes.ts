@@ -89,7 +89,8 @@ export async function handlePipelineRequest(
   try {
     const backend = backendFor(slot);
     if (op === "start" && spec !== null) {
-      const r = await backend.start(spec);
+      // #845: the slot names the run's R2 prefix (shadow/<slot>/<runId>/).
+      const r = await backend.start({ ...spec, slot });
       return reply(r.body, r.status);
     }
     if (op === "status") return reply(await backend.status(), 200);
