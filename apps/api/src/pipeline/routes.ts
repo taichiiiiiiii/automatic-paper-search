@@ -7,7 +7,10 @@
 //  2. PIPELINE_TOKEN must be configured (Worker secret); otherwise 503.
 //  3. `Authorization: Bearer <PIPELINE_TOKEN>`, constant-time; 401.
 //  4. POST + JSON body (bounded) with `slot` ∈ PIPELINE_SLOTS (the instance
-//     ceiling), validated before the Durable Object is touched.
+//     ceiling), validated before the Durable Object is touched. `start`
+//     also takes `features` (#841): the only way to set Container env, an
+//     allow-list of five evidence switches (container-env.ts
+//     PIPELINE_FEATURES); anything else is 400 invalid_features.
 // No response echoes the token, an argument or a secret.
 
 import { contentTypeAllowed, readBoundedBody } from "../lib/bounded-body.js";

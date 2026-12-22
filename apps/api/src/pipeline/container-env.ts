@@ -40,8 +40,25 @@ export interface PipelineEnv extends EgressEnv {
  * rest. Pinned by a test against the Dockerfile. */
 export const PIPELINE_IMAGE_ENTRYPOINT = "/usr/local/bin/paperpilot-entrypoint";
 
-/** The only program a run may start (stage 2 = shadow theme builds). */
+/** The theme CLI a run builds with (stage 2 = shadow theme builds). */
 export const PIPELINE_THEME_CLI = "apps/pipeline/src/lineage/theme/cli.ts";
+
+/** #841: the only program a run starts. It runs PIPELINE_THEME_CLI as a
+ * child with `--result-json`, prints one `PAPERPILOT_RUN_SUMMARY {…}` line
+ * and hands that summary to the run-result intercept (PIPELINE_RESULT_HOST)
+ * before exiting with the CLI's own exit code. Also the image's CMD. */
+export const PIPELINE_RUN_WRAPPER = "apps/pipeline/src/lineage/theme/containerRunCli.ts";
+
+/** #841: plain-HTTP hostname that exists only inside the Container's
+ * network: `interceptOutboundHttp(PIPELINE_RESULT_HOST, RunResult)` routes
+ * it to the RunResult entrypoint of this Worker (never to the Internet; it
+ * is not in public DNS and has no Worker route). Nothing else can reach that
+ * entrypoint, so the result channel adds no external surface. */
+export const PIPELINE_RESULT_HOST = "run-result.paperpilot.internal";
+export const PIPELINE_RESULT_PATH = "/v1/summary";
+/** Env name the wrapper reads the result URL from (pinned against the
+ * wrapper's own constant by a test). */
+export const PIPELINE_RESULT_URL_ENV = "PAPERPILOT_RUN_RESULT_URL";
 
 /** Container instances = the stage 2 `max_instances` 2 (design 56 §4.1).
  * The `durable_object` scheduling policy has no `max_instances`, so the
@@ -69,7 +86,71 @@ export interface PipelineRunSpec {
   lane: PipelineLane;
   /** Arguments of the theme CLI (after the program). */
   args: string[];
+  /** #841: validated evidence switches (PIPELINE_FEATURES); absent = all
+   * at the CLI default (off). */
+  features?: PipelineFeatures;
 }
+
+/**
+ * #841: the ONLY env a start request may set — the theme CLI's evidence
+ * switches that GitHub's theme-on-demand / regen-themes take from repository
+ * variables (so a shadow run can be compared with a GitHub build). Each key
+ * maps to exactly one env name; values are `on`/`off` or a bounded integer.
+ * Any other key or value is refused (400 invalid_features); the args cannot
+ * set env at all.
+ */
+export const PIPELINE_FEATURES = {
+  arxiv_html: { env: "PAPERPILOT_ARXIV_HTML", kind: "switch" },
+  /** GitHub default 40 (repository variable); the arXiv Crawl-delay is
+   * 15 s, so 120 pages = 30 min of the 90 min ceiling. */
+  arxiv_html_max_fetches: {
+    env: "PAPERPILOT_ARXIV_HTML_MAX_FETCHES",
+    kind: "int",
+    min: 1,
+    max: 120,
+  },
+  crossref_references: { env: "PAPERPILOT_CROSSREF_REFERENCES", kind: "switch" },
+  dblp_venues: { env: "PAPERPILOT_DBLP_VENUES", kind: "switch" },
+  s2_descendant_search: { env: "PAPERPILOT_S2_DESCENDANT_SEARCH", kind: "switch" },
+} as const;
+export type PipelineFeatureName = keyof typeof PIPELINE_FEATURES;
+/** Validated feature values (always strings: `on`/`off` or decimal int). */
+export type PipelineFeatures = Partial<Record<PipelineFeatureName, string>>;
+
+/** Validates a `features` object; null = refused. */
+export function parseFeatures(value: unknown): PipelineFeatures | null {
+  if (value === undefined) return {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  if (Object.getPrototypeOf(value) !== Object.prototype) return null;
+  const out: PipelineFeatures = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    // Object.hasOwn: `__proto__`, `toString`, … are not features.
+    if (!Object.hasOwn(PIPELINE_FEATURES, key)) return null;
+    const rule = PIPELINE_FEATURES[key as PipelineFeatureName];
+    if (rule.kind === "switch") {
+      if (raw !== "on" && raw !== "off") return null;
+      out[key as PipelineFeatureName] = raw;
+    } else {
+      if (typeof raw !== "number" || !Number.isInteger(raw) || raw < rule.min || raw > rule.max)
+        return null;
+      out[key as PipelineFeatureName] = String(raw);
+    }
+  }
+  return out;
+}
+
+/** The env the features set (feature name → its one env name). */
+export function featureEnv(features: PipelineFeatures | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(features ?? {})) {
+    if (!Object.hasOwn(PIPELINE_FEATURES, key) || typeof value !== "string") continue;
+    out[PIPELINE_FEATURES[key as PipelineFeatureName].env] = value;
+  }
+  return out;
+}
+
+/** CLI options the wrapper sets itself; an argument naming one is refused. */
+export const PIPELINE_RESERVED_ARGS = ["--result-json"] as const;
 
 export type SpecResult = { ok: true; spec: PipelineRunSpec } | { ok: false; error: string };
 
@@ -94,8 +175,14 @@ export function parseRunSpec(value: unknown): SpecResult {
   for (const a of v.args) {
     if (typeof a !== "string" || a.length > PIPELINE_MAX_ARG_CHARS || hasControlChar(a))
       return { ok: false, error: "invalid_args" };
+    if (PIPELINE_RESERVED_ARGS.some((r) => a === r || a.startsWith(`${r}=`)))
+      return { ok: false, error: "invalid_args" };
   }
-  return { ok: true, spec: { runId: v.runId, lane, args: [...(v.args as string[])] } };
+  const features = parseFeatures(v.features);
+  if (features === null) return { ok: false, error: "invalid_features" };
+  const spec: PipelineRunSpec = { runId: v.runId, lane, args: [...(v.args as string[])] };
+  if (Object.keys(features).length > 0) spec.features = features;
+  return { ok: true, spec };
 }
 
 export function isPipelineSlot(value: unknown): value is PipelineSlot {
@@ -111,7 +198,7 @@ export function isPipelineSlot(value: unknown): value is PipelineSlot {
  * would try to download pnpm and the run would die before the CLI loads.
  * container-image.yml runs this exact command with no network. */
 export function pipelineEntrypoint(spec: PipelineRunSpec): string[] {
-  return [PIPELINE_IMAGE_ENTRYPOINT, "node", "--import", "tsx", PIPELINE_THEME_CLI, ...spec.args];
+  return [PIPELINE_IMAGE_ENTRYPOINT, "node", "--import", "tsx", PIPELINE_RUN_WRAPPER, ...spec.args];
 }
 
 export function egressPacerEnabled(env: PipelineEnv): boolean {
@@ -142,6 +229,10 @@ export function pipelineContainerEnv(env: PipelineEnv, spec: PipelineRunSpec): C
   const secrets = egressSecretsFromEnv(env);
   if (secrets.PACER_TOKEN === undefined) return { ok: false, error: "pacer_token_missing" };
   const out: Record<string, string> = {
+    // #841: first, so no fixed name below can be overridden by a feature
+    // (the names are disjoint anyway; a test pins that).
+    ...featureEnv(spec.features),
+    [PIPELINE_RESULT_URL_ENV]: `http://${PIPELINE_RESULT_HOST}${PIPELINE_RESULT_PATH}`,
     PAPERPILOT_PACER_URL: `https://${pacerHost}`,
     // The intercept replaces the bearer with the PACER_TOKEN secret.
     PAPERPILOT_PACER_TOKEN: EGRESS_KEY_PLACEHOLDER,

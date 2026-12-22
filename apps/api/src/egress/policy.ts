@@ -15,7 +15,8 @@
 //   arxiv.org                arXiv HTML (arxivHtmlSource, robots Crawl-delay 15 s)
 //   export.arxiv.org         arXiv API (collect arxiv source, arxivOral)
 //   api.crossref.org         Crossref references (crossrefReferences, keyless)
-//   sparql.dblp.org          DBLP SPARQL (dblpVenues, POST)
+//   sparql.dblp.org          DBLP SPARQL (dblpVenues POST, linkExternalIds
+//                            GET; /sparql only, keyless; #841)
 //   huggingface.co           HF Papers API (feed/hfPapers, keyless). The q8
 //                            ONNX embedding model is baked into the image
 //                            (#762), so the model CDN hosts are NOT listed.
@@ -141,7 +142,11 @@ export const STATIC_EGRESS_RULES: readonly EgressHostRule[] = [
   },
   { host: "export.arxiv.org", source: "arxiv-api", methods: ["GET"] },
   { host: "api.crossref.org", source: "crossref", methods: ["GET"] },
-  { host: "sparql.dblp.org", source: "dblp", methods: ["GET", "POST"] },
+  // #841: only the SPARQL endpoint. dblpVenues (the theme CLI's
+  // PAPERPILOT_DBLP_VENUES) POSTs a form-encoded query, linkExternalIds GETs
+  // one; read-only either way. Moving dblpVenues to GET would change its
+  // offline-replay snapshots (#758), so POST stays allowed.
+  { host: "sparql.dblp.org", source: "dblp", methods: ["GET", "POST"], exactPaths: ["/sparql"] },
   { host: "huggingface.co", source: "hf-papers", methods: ["GET"], pathPrefixes: ["/api/papers/"] },
   {
     host: "api.groq.com",
