@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 埋め込みのずれの報告の後始末（#862、Refs #860）
+
+- `driftAfterReplay`: trace が JSON として読めないとき（SyntaxError）はエラーの名前だけをログに出す（解析のメッセージは trace の中身＝論文の文を引用しうる）。テストを足した。
+- `computeEmbeddingDrift`: 「判定が変わる論文」は門ごと・論文ごとに 1 件の一次の数（同じ門で何度判定されても 1 件、1 回でも変われば変わった扱い）だと注に書いた。数え方は変えていない。
+- runbook に参照ベクトル `topicEmbeddingReference-v1.json` の作り直しの手順を書いた（runner だけで `--write`、ブランチだけの一時ジョブ、biome で整形、マージ前に一時ジョブを外す）。design 56 の CPU 名（EPYC 9V74 / 9V45）を run ごとに書き分けた。ふだんの生成・公開データ・監査済みテーマは変わらない。
+
 ### Added — 埋め込みの数値のずれを測る（#860、Refs #856 #758）
 
 - #857 からオフライン再生は capture のベクトルを使うので、バイト一致は「Container が runner と同じ埋め込みを計算するか」を確かめなくなった。そこで数値そのものを測る。`container-image.yml` のネットワークなしの検査で、決まった 5 つの文を image のモデルで埋め込み、GitHub の runner で計算して固定したベクトルと比べる（各成分の差 ≤ 1e-3、コサイン ≥ 0.9999。超えたら失敗）。

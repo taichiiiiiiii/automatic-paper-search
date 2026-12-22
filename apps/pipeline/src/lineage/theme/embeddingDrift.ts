@@ -307,6 +307,13 @@ export function computeEmbeddingDrift(
   const fresher = trace.gates.map((g) => gateZScores(g, fresh));
   const papers = new Set<string>();
   const changed = new Set<string>();
+  // Attribution (#862): one count per (gate, paper) pair, keyed by the gate's
+  // index in the trace. A paper the run judged at two gates (e.g. the seed
+  // pool and a later expansion) counts once per gate; repeated decisions of
+  // the same paper at the same gate count once, and the pair counts as
+  // changed if ANY of them flips. It is a first-order number: the recorded
+  // decisions re-judged with the recomputed z, not a re-run of the walk (a
+  // flip can change which papers are met later; those are not counted).
   for (const d of trace.decisions) {
     const key = `${d.g}\u0000${d.id}`;
     papers.add(key);
@@ -408,7 +415,11 @@ export async function driftAfterReplay(
       );
     return drift;
   } catch (e) {
-    log(`embedding drift: not measured (${String((e as Error)?.message ?? e).slice(0, 300)})`);
+    // A JSON SyntaxError's message can quote the input, and the trace holds
+    // paper texts (abstracts): log only the error's name for it (#862).
+    const why =
+      e instanceof SyntaxError ? e.name : String((e as Error)?.message ?? e).slice(0, 300);
+    log(`embedding drift: not measured (${why})`);
     return null;
   } finally {
     rmSync(tracePath, { force: true });
