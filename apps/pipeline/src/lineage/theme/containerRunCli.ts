@@ -34,6 +34,14 @@
  * + unpack) is the summary's `restore` (ms). A restore that fails ends the
  * run with exit 2 (`restore: null`) and no CLI run.
  *
+ * #860: after a replay, the wrapper recomputes every vector the replay's
+ * topic gate used with the Container's own model (from the trace the CLI
+ * wrote at `PAPERPILOT_OFFLINE_EMBEDDING_TRACE` in the wrapper's temp
+ * directory) and adds `embedding_drift` (numbers only, report only; see
+ * `embeddingDrift.ts`) to the summary. The frozen vectors keep the replay
+ * byte-identical; this measures whether the Container's numbers would have
+ * matched the runner's in a live build.
+ *
  * The child never inherits the wrapper's own `PAPERPILOT_RUN_*` variables
  * (they are not behaviour flags of the build; a replay would otherwise see
  * them as a flag difference from the runner's capture).
@@ -55,6 +63,13 @@ import { isMain } from "../../shared/cli/isMain.js";
 import { OFFLINE_REPLAY_ENV } from "../shared/offlineReplay.js";
 import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotArchive.js";
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
+import {
+  driftAfterReplay,
+  EMBEDDING_TRACE_ENV,
+  EMBEDDING_TRACE_FILE,
+  type EmbeddingDrift,
+  replayModelCacheDir,
+} from "./embeddingDrift.js";
 import { evaluateTheme, loadGuardContext } from "./publishGuard.js";
 import { sanitizeTheme, themeSlug } from "./slug.js";
 
@@ -67,6 +82,8 @@ export const THEME_CLI_PATH = join(HERE, "cli.ts");
  * PIPELINE_RESULT_URL_ENV; a test pins the two names equal). */
 export const RUN_RESULT_URL_ENV = "PAPERPILOT_RUN_RESULT_URL";
 export const RUN_SUMMARY_LINE_PREFIX = "PAPERPILOT_RUN_SUMMARY ";
+/** #860: one stdout line with the replay's embedding drift. */
+export const RUN_EMBEDDING_DRIFT_LINE_PREFIX = "PAPERPILOT_RUN_EMBEDDING_DRIFT ";
 export const RUN_SUMMARY_SCHEMA = "pipeline-run-summary-v1";
 const POST_TIMEOUT_MS = 10_000;
 
@@ -91,6 +108,9 @@ export interface RunSummary {
   duration: number;
   /** #849: snapshot replay only — restore time in ms (null = failed). */
   restore?: number | null;
+  /** #860: snapshot replay only — this machine's model vs the frozen
+   * vectors (null = not measured). Report only. */
+  embedding_drift?: EmbeddingDrift | null;
 }
 
 /** #849: set by the Durable Object for a snapshot replay (apps/api
@@ -104,10 +124,14 @@ export const RUN_ENV_PREFIX = "PAPERPILOT_RUN_";
 const SNAPSHOT_GET_TIMEOUT_MS = 5 * 60_000;
 
 /** The CLI's env: the wrapper's minus its own `PAPERPILOT_RUN_*` (and any
- * inherited offline switch), plus `PAPERPILOT_OFFLINE_REPLAY` for a replay. */
+ * inherited offline switch), plus `PAPERPILOT_OFFLINE_REPLAY` for a replay
+ * and (#860) `PAPERPILOT_OFFLINE_EMBEDDING_TRACE` when the wrapper wants the
+ * replay's embedding trace (never a behaviour flag: `PAPERPILOT_OFFLINE_*`
+ * is excluded from the run record). */
 export function childEnv(
   env: Readonly<Record<string, string | undefined>>,
   replayDir: string | null,
+  tracePath: string | null = null,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
@@ -115,7 +139,10 @@ export function childEnv(
       continue;
     out[k] = v;
   }
-  if (replayDir !== null) out[OFFLINE_REPLAY_ENV] = replayDir;
+  if (replayDir !== null) {
+    out[OFFLINE_REPLAY_ENV] = replayDir;
+    if (tracePath !== null) out[EMBEDDING_TRACE_ENV] = tracePath;
+  }
   return out;
 }
 
@@ -237,6 +264,9 @@ export interface SummaryInputs {
   /** #849: snapshot replay restore time (ms), null = failed; absent = a
    * networked build (no `restore` key). */
   restoreMs?: number | null;
+  /** #860: the replay's embedding drift (null = not measured); absent = a
+   * networked build (no `embedding_drift` key). */
+  embeddingDrift?: EmbeddingDrift | null;
   /** Parsed `--result-json` (null when the CLI wrote none). */
   result: ResultFile | null;
   /** Reads a file (null when missing/unreadable). */
@@ -272,6 +302,7 @@ export function buildRunSummary(inputs: SummaryInputs): RunSummary {
   };
   if (inputs.restoreMs !== undefined)
     summary.restore = inputs.restoreMs === null ? null : Math.max(0, Math.round(inputs.restoreMs));
+  if (inputs.embeddingDrift !== undefined) summary.embedding_drift = inputs.embeddingDrift;
   const path = writtenPath(result);
   if (path === null || typeof result?.theme !== "string") return summary;
   try {
@@ -573,16 +604,26 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
   }
   const started = Date.now();
+  const tracePath = replayDir !== null ? join(dir, EMBEDDING_TRACE_FILE) : null;
   const exitCode = restoreFailed
     ? 2
-    : await runChild(themeCliArgv(resultPath, argv), childEnv(process.env, replayDir));
+    : await runChild(themeCliArgv(resultPath, argv), childEnv(process.env, replayDir, tracePath));
+  const durationMs = Date.now() - started;
   if (replayDir !== null) rmSync(replayDir, { recursive: true, force: true });
+  // #860: the Container's own numbers for every vector the replay used.
+  const embeddingDrift =
+    tracePath !== null
+      ? await driftAfterReplay(tracePath, { modelCacheDir: replayModelCacheDir(REPO_ROOT) })
+      : undefined;
+  if (embeddingDrift !== undefined)
+    process.stdout.write(`${RUN_EMBEDDING_DRIFT_LINE_PREFIX}${JSON.stringify(embeddingDrift)}\n`);
   const result = restoreFailed ? null : readResult(resultPath);
   const summary = buildRunSummary({
     exitCode,
-    durationMs: Date.now() - started,
+    durationMs,
     result,
     ...(restoreMs !== undefined ? { restoreMs } : {}),
+    ...(embeddingDrift !== undefined ? { embeddingDrift } : {}),
   });
   process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (url !== null) {

@@ -158,4 +158,16 @@ describe("#849 snapshot-capture.yml", () => {
     expect(raw).toContain('--out "$RUNNER_TEMP/snapshot.tar.gz"');
     expect(raw).not.toMatch(/\$RUNNER_TEMP\/out\/snapshot/);
   });
+  it("#860: the runner replay's embedding drift lands in run.json and the step summary (report only)", () => {
+    const write = steps.find((x) => String(x.name ?? "").startsWith("Write run.json")) as YamlDoc;
+    const run = write.run as string;
+    expect(run).toContain("replay-report.json");
+    expect(run).toContain(".embedding_drift");
+    expect(run).toMatch(/runner_replay: \{[^}]*embedding_drift: drift \}/);
+    expect(run).toContain("embedding drift |");
+    // The replay step itself is unchanged: the drift never fails the job.
+    const replay = step(REPLAY).run as string;
+    expect(replay).not.toContain("embedding_drift");
+    expect(replay).toContain("snapshotReplayCli.ts");
+  });
 });

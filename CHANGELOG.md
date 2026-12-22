@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 埋め込みの数値のずれを測る（#860、Refs #856 #758）
+
+- #857 からオフライン再生は capture のベクトルを使うので、バイト一致は「Container が runner と同じ埋め込みを計算するか」を確かめなくなった。そこで数値そのものを測る。`container-image.yml` のネットワークなしの検査で、決まった 5 つの文を image のモデルで埋め込み、GitHub の runner で計算して固定したベクトルと比べる（各成分の差 ≤ 1e-3、コサイン ≥ 0.9999。超えたら失敗）。
+- Container の再生のあと、包みが再生の話題の門が使ったベクトルを全部 Container のモデルで計算し直し、要約（/status）に `embedding_drift`（最大の差・最小のコサイン・判定が変わる論文の数など）を入れる。報告だけで失敗にはしない（1e-3 / 0.9999 を超えたら警告）。`snapshot-capture.yml` の runner の再生も同じ報告を `run.json` と step summary に出す。再生がモデルで計算した本数もログに出す。Mac で flash-attention の snapshot を再生すると、最大の差 0.0121・判定が変わる論文 130 本中 1 本（出力はバイト一致のまま）。
+- `readFrozenEmbeddings` は凍結したベクトルを 1 本ずつ確かめ（ピンしたモデル・revision、ファイル名、有限の数 384 個）、1 本でもおかしければ snapshot を拒む。凍結は名前だけでなく中身でも判断する。ふだんの生成・公開データ・監査済みテーマは変わらない。
+
 ### Changed — 段階 2 の受け入れ (1) の「公開中の版と一致」を参考に、段階 2 を完了に（#858、Refs #758 #849）
 
 - design 56 §4.1: 受け入れ (1) の必須は「同じ snapshot から GitHub の runner と Container の出力がバイト一致」だけにし、監査済み 4 テーマの公開中の `lineage.json` との比較は参考にした。公開中の版は 2026-10-11 のデータから作られ snapshot が無く、publish guard が監査済みテーマの作り直しを必ず止める（実測 4/4 が `blocked`）。runner と Container は snapshot `acc3-20261223`（run 51176571244）で 4/4 テーマ `identical`。段階 2 を完了にした（runbook の判定の表も）。
