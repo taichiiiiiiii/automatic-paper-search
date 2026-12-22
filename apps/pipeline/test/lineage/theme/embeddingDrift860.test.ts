@@ -234,7 +234,7 @@ describe("#860: the replay's embedding trace", () => {
     const path = join(tmp, "embedding-trace.json");
     recorder.write(path);
     const lines: string[] = [];
-    const drift = await driftAfterReplay(path, {
+    const { embeddingDrift: drift } = await driftAfterReplay(path, {
       modelCacheDir: join(tmp, "models"),
       embedder: new FakeModel(),
       log: (l) => lines.push(l),
@@ -243,8 +243,9 @@ describe("#860: the replay's embedding trace", () => {
     expect(existsSync(path)).toBe(false); // it held paper texts
     expect(lines.join("\n")).toMatch(/embedding drift: \d+ vector\(s\) recomputed/);
     // No trace / a failing model / another model: null, logged, not thrown.
-    expect(await driftAfterReplay(path, { modelCacheDir: tmp, log: (l) => lines.push(l) })).toBe(
-      null,
+    const none = { embeddingDrift: null, batchSensitivity: null };
+    expect(await driftAfterReplay(path, { modelCacheDir: tmp, log: (l) => lines.push(l) })).toEqual(
+      none,
     );
     recorder.write(path);
     const broken = new FakeModel();
@@ -253,7 +254,7 @@ describe("#860: the replay's embedding trace", () => {
     };
     expect(
       await driftAfterReplay(path, { modelCacheDir: tmp, embedder: broken, log: () => {} }),
-    ).toBeNull();
+    ).toEqual(none);
     // #862: a trace that is not JSON logs only the error name (the parser's
     // message can quote the file, which holds paper texts).
     writeFileSync(path, '{"texts": ["SECRET-ABSTRACT-TEXT", ');
@@ -264,7 +265,7 @@ describe("#860: the replay's embedding trace", () => {
         embedder: new FakeModel(),
         log: (l) => bad.push(l),
       }),
-    ).toBeNull();
+    ).toEqual(none);
     expect(bad).toEqual(["embedding drift: not measured (SyntaxError)"]);
     expect(existsSync(path)).toBe(false);
     recorder.write(path);
@@ -298,6 +299,8 @@ describe("#860: the replay's embedding trace", () => {
         },
       ],
       decisions: [{ g: 0, id: "a", z: 0.5, breakpoints: [0, 1], outcomes: [null, "x", "y"] }],
+      calls: [[0, 1, 2]],
+      batch_size: 16,
     };
     const path = join(tmp, "t.json");
     writeFileSync(path, JSON.stringify(good));

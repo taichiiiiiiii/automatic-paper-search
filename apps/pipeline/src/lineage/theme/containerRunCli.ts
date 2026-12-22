@@ -40,7 +40,9 @@
  * directory) and adds `embedding_drift` (numbers only, report only; see
  * `embeddingDrift.ts`) to the summary. The frozen vectors keep the replay
  * byte-identical; this measures whether the Container's numbers would have
- * matched the runner's in a live build.
+ * matched the runner's in a live build. #864: the recompute uses the run's
+ * own model batches (CPU difference only) and the summary also carries
+ * `batch_sensitivity` (the same texts one per batch; report only).
  *
  * The child never inherits the wrapper's own `PAPERPILOT_RUN_*` variables
  * (they are not behaviour flags of the build; a replay would otherwise see
@@ -64,6 +66,7 @@ import { OFFLINE_REPLAY_ENV } from "../shared/offlineReplay.js";
 import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotArchive.js";
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
 import {
+  type BatchSensitivity,
   driftAfterReplay,
   EMBEDDING_TRACE_ENV,
   EMBEDDING_TRACE_FILE,
@@ -84,6 +87,8 @@ export const RUN_RESULT_URL_ENV = "PAPERPILOT_RUN_RESULT_URL";
 export const RUN_SUMMARY_LINE_PREFIX = "PAPERPILOT_RUN_SUMMARY ";
 /** #860: one stdout line with the replay's embedding drift. */
 export const RUN_EMBEDDING_DRIFT_LINE_PREFIX = "PAPERPILOT_RUN_EMBEDDING_DRIFT ";
+/** #864: one stdout line with the replay's batch sensitivity. */
+export const RUN_BATCH_SENSITIVITY_LINE_PREFIX = "PAPERPILOT_RUN_BATCH_SENSITIVITY ";
 export const RUN_SUMMARY_SCHEMA = "pipeline-run-summary-v1";
 const POST_TIMEOUT_MS = 10_000;
 
@@ -111,6 +116,9 @@ export interface RunSummary {
   /** #860: snapshot replay only — this machine's model vs the frozen
    * vectors (null = not measured). Report only. */
   embedding_drift?: EmbeddingDrift | null;
+  /** #864: snapshot replay only — the same texts one per batch on this
+   * machine vs the run's batches (null = not measured). Report only. */
+  batch_sensitivity?: BatchSensitivity | null;
 }
 
 /** #849: set by the Durable Object for a snapshot replay (apps/api
@@ -267,6 +275,9 @@ export interface SummaryInputs {
   /** #860: the replay's embedding drift (null = not measured); absent = a
    * networked build (no `embedding_drift` key). */
   embeddingDrift?: EmbeddingDrift | null;
+  /** #864: the replay's batch sensitivity (null = not measured); absent =
+   * a networked build (no `batch_sensitivity` key). */
+  batchSensitivity?: BatchSensitivity | null;
   /** Parsed `--result-json` (null when the CLI wrote none). */
   result: ResultFile | null;
   /** Reads a file (null when missing/unreadable). */
@@ -303,6 +314,7 @@ export function buildRunSummary(inputs: SummaryInputs): RunSummary {
   if (inputs.restoreMs !== undefined)
     summary.restore = inputs.restoreMs === null ? null : Math.max(0, Math.round(inputs.restoreMs));
   if (inputs.embeddingDrift !== undefined) summary.embedding_drift = inputs.embeddingDrift;
+  if (inputs.batchSensitivity !== undefined) summary.batch_sensitivity = inputs.batchSensitivity;
   const path = writtenPath(result);
   if (path === null || typeof result?.theme !== "string") return summary;
   try {
@@ -611,19 +623,26 @@ export async function main(argv: readonly string[]): Promise<number> {
   const durationMs = Date.now() - started;
   if (replayDir !== null) rmSync(replayDir, { recursive: true, force: true });
   // #860: the Container's own numbers for every vector the replay used.
-  const embeddingDrift =
+  const measured =
     tracePath !== null
       ? await driftAfterReplay(tracePath, { modelCacheDir: replayModelCacheDir(REPO_ROOT) })
       : undefined;
-  if (embeddingDrift !== undefined)
+  const embeddingDrift = measured?.embeddingDrift;
+  const batchSensitivity = measured?.batchSensitivity;
+  if (measured !== undefined) {
     process.stdout.write(`${RUN_EMBEDDING_DRIFT_LINE_PREFIX}${JSON.stringify(embeddingDrift)}\n`);
+    process.stdout.write(
+      `${RUN_BATCH_SENSITIVITY_LINE_PREFIX}${JSON.stringify(batchSensitivity)}\n`,
+    );
+  }
   const result = restoreFailed ? null : readResult(resultPath);
   const summary = buildRunSummary({
     exitCode,
     durationMs,
     result,
     ...(restoreMs !== undefined ? { restoreMs } : {}),
-    ...(embeddingDrift !== undefined ? { embeddingDrift } : {}),
+    ...(measured !== undefined ? { embeddingDrift: embeddingDrift ?? null } : {}),
+    ...(measured !== undefined ? { batchSensitivity: batchSensitivity ?? null } : {}),
   });
   process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (url !== null) {

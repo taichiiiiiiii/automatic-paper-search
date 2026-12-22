@@ -20,7 +20,9 @@
  * #860: afterwards the wrapper recomputes every vector the replay's topic
  * gate used with this runner's model and adds `embedding_drift` to the
  * report (the same numbers-only block the Container's run summary carries;
- * report only, `embeddingDrift.ts`).
+ * report only, `embeddingDrift.ts`). #864: in the run's own model batches
+ * (CPU difference only), plus `batch_sensitivity` (the same texts one per
+ * batch on this runner).
  *
  * Exit: the theme CLI's exit code; 2 for usage or a restore that failed
  * (sha256 mismatch, unsafe archive, …).
@@ -35,6 +37,7 @@ import { isMain } from "../../shared/cli/isMain.js";
 import { SnapshotArchiveError, unpackSnapshot } from "../shared/snapshotArchive.js";
 import { childEnv, childExitCode, themeCliArgv } from "./containerRunCli.js";
 import {
+  type BatchSensitivity,
   driftAfterReplay,
   EMBEDDING_TRACE_FILE,
   type EmbeddingDrift,
@@ -51,6 +54,8 @@ export interface ReplayReport {
   exitCode: number;
   /** #860: this runner's model vs the frozen vectors (null = not measured). */
   embedding_drift: EmbeddingDrift | null;
+  /** #864: one text per batch vs the run's batches, this runner (null = not measured). */
+  batch_sensitivity: BatchSensitivity | null;
 }
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "..");
@@ -114,7 +119,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const cliArgv = themeCliArgv(join(work, "result.json"), theme);
   const tracePath = join(work, EMBEDDING_TRACE_FILE);
   const exitCode = await runChild(cliArgv, childEnv(process.env, dir, tracePath));
-  const embeddingDrift = await driftAfterReplay(tracePath, {
+  const { embeddingDrift, batchSensitivity } = await driftAfterReplay(tracePath, {
     modelCacheDir: replayModelCacheDir(REPO_ROOT),
   });
   const report: ReplayReport = {
@@ -125,6 +130,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     bytes: restored.bytes,
     exitCode,
     embedding_drift: embeddingDrift,
+    batch_sensitivity: batchSensitivity,
   };
   if (typeof own.report === "string") {
     let result: unknown = null;

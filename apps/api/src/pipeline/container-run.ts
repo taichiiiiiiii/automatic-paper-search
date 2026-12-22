@@ -408,6 +408,8 @@ export interface PipelineStatusSummary {
   restore?: number | null;
   /** #860: a snapshot replay's embedding drift (report only). */
   embedding_drift?: RunSummary["embedding_drift"];
+  /** #864: a snapshot replay's batch sensitivity (report only). */
+  batch_sensitivity?: RunSummary["batch_sensitivity"];
 }
 
 function endedByStop(run: PipelineRunRecord | null): boolean {
@@ -449,6 +451,9 @@ export async function pipelineStatus(deps: {
             status: s.status,
             ...(s.restore !== undefined ? { restore: s.restore } : {}),
             ...(s.embedding_drift !== undefined ? { embedding_drift: s.embedding_drift } : {}),
+            ...(s.batch_sensitivity !== undefined
+              ? { batch_sensitivity: s.batch_sensitivity }
+              : {}),
           },
     r2: shadowStatus(run),
   };
