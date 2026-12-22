@@ -76,7 +76,7 @@ export interface ShadowObject {
 
 /** The subset of R2Bucket used here. */
 export interface ShadowBucket {
-  head(key: string): Promise<unknown | null>;
+  /** Answers null when `onlyIf` fails (nothing is stored). */
   put(
     key: string,
     value: ArrayBuffer | Uint8Array | string,
@@ -84,8 +84,23 @@ export interface ShadowBucket {
       sha256?: string;
       httpMetadata?: { contentType?: string };
       customMetadata?: Record<string, string>;
+      onlyIf?: Headers;
     },
-  ): Promise<unknown>;
+  ): Promise<unknown | null>;
+  /** #847: the start's "is this runId's prefix still empty" probe. */
+  list(options: { prefix: string; limit?: number }): Promise<{ objects: unknown[] }>;
+}
+
+/**
+ * #847: every shadow write is create-only, decided by R2 itself in the same
+ * write (no head-then-put window): `If-None-Match: *` as the conditional
+ * Headers the binding documents ("all conditional headers aside from
+ * If-Range are supported"). `onlyIf: { etagDoesNotMatch: "*" }` is avoided:
+ * workers-sdk#6411 reported the wildcard reversed in the R2Conditional form.
+ * A failed condition makes `put()` answer null.
+ */
+export function createOnly(): Headers {
+  return new Headers({ "if-none-match": "*" });
 }
 
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -199,6 +214,9 @@ export interface OutputRecord {
   slot?: PipelineSlot;
   endedAt?: number;
   outputs?: ShadowObject[];
+  /** #847: once the summary is recorded the manifest is being written; no
+   * later upload may land outside it. */
+  summary?: unknown;
 }
 
 export interface OutputStore<R extends OutputRecord> {
@@ -213,6 +231,7 @@ export type StoreOutputResult =
       error:
         | "stale_run"
         | "run_ended"
+        | "summary_recorded"
         | "no_slot"
         | "no_bucket"
         | "duplicate"
@@ -226,12 +245,13 @@ const contentTypeOf = (name: PipelineOutputName): string =>
 
 /**
  * Stores one output of `runId` under `shadow/<slot>/<runId>/<name>` — only
- * while that run is the stored one and has not ended (the wrapper uploads
- * before it exits), once per name, within the per-run byte cap, and never
- * over an existing object (a reused runId cannot overwrite an earlier run's
- * tree). The entry is reserved in the record BEFORE the R2 write (the
- * Durable Object's input gate opens during it), marked stored after, and
- * removed again if the write fails.
+ * while that run is the stored one, has not ended and has no summary yet
+ * (the wrapper uploads before it posts the summary and exits), once per
+ * name, within the per-run byte cap, and never over an existing object (a
+ * reused runId cannot overwrite an earlier run's tree: #847 the put itself
+ * is conditional, createOnly()). The entry is reserved in the record BEFORE
+ * the R2 write (the Durable Object's input gate opens during it), marked
+ * stored after, and removed again if the write fails or the key exists.
  */
 export async function recordRunOutput<R extends OutputRecord>(
   deps: { store: OutputStore<R>; bucket: ShadowBucket | undefined },
@@ -245,6 +265,7 @@ export async function recordRunOutput<R extends OutputRecord>(
   const cur = await store.get();
   if (cur === null || cur.runId !== runId) return { ok: false, error: "stale_run" };
   if (cur.endedAt !== undefined) return { ok: false, error: "run_ended" };
+  if (cur.summary !== undefined) return { ok: false, error: "summary_recorded" };
   if (cur.slot === undefined) return { ok: false, error: "no_slot" };
   const outputs = cur.outputs ?? [];
   if (outputs.some((o) => o.name === name)) return { ok: false, error: "duplicate" };
@@ -260,15 +281,16 @@ export async function recordRunOutput<R extends OutputRecord>(
       await store.put({ ...now, outputs: (now.outputs ?? []).filter((o) => o.name !== name) });
   };
   try {
-    if ((await bucket.head(key)) !== null) {
-      await release();
-      return { ok: false, error: "exists" };
-    }
-    await bucket.put(key, bytes, {
+    const written = await bucket.put(key, bytes, {
       sha256,
       httpMetadata: { contentType: contentTypeOf(name) },
       customMetadata: { runId, sha256 },
+      onlyIf: createOnly(),
     });
+    if (written === null) {
+      await release();
+      return { ok: false, error: "exists" };
+    }
   } catch {
     await release();
     return { ok: false, error: "r2_failed" };
@@ -315,7 +337,12 @@ export interface ShadowManifest {
   startedAt: number;
   features: Record<string, string>;
   summary: unknown;
+  /** Only the files whose R2 write completed (#847: after in-flight writes
+   * were awaited). */
   files: Array<{ name: string; key: string; sha256: string; bytes: number }>;
+  /** #847: names still reserved but not stored when the manifest was
+   * written (a write that outlived the wait). Never in `files`. */
+  notStored: string[];
 }
 
 export function buildShadowManifest(
@@ -338,19 +365,102 @@ export function buildShadowManifest(
     files: (record.outputs ?? [])
       .filter((o) => o.stored)
       .map((o) => ({ name: o.name, key: o.key, sha256: o.sha256, bytes: o.bytes })),
+    notStored: (record.outputs ?? []).filter((o) => !o.stored).map((o) => o.name),
   };
 }
 
-/** Writes `<prefix>manifest.json` (once; an existing one is kept) and
- * returns its key, or null when there is nothing to write. */
+/** Writes `<prefix>manifest.json` (once, create-only: an existing one is
+ * kept) and returns its key, or null when there is nothing to write. */
 export async function writeShadowManifest(
   bucket: ShadowBucket | undefined,
   manifest: ShadowManifest | null,
 ): Promise<string | null> {
   if (bucket === undefined || manifest === null) return null;
   const key = `${shadowPrefix(manifest.slot, manifest.runId)}${PIPELINE_MANIFEST_NAME}`;
-  if ((await bucket.head(key)) !== null) return null;
   const text = `${JSON.stringify(manifest, null, 2)}\n`;
-  await bucket.put(key, text, { httpMetadata: { contentType: "application/json" } });
-  return key;
+  const written = await bucket.put(key, text, {
+    httpMetadata: { contentType: "application/json" },
+    onlyIf: createOnly(),
+  });
+  return written === null ? null : key;
+}
+
+/**
+ * #847: the output writes in flight on this Durable Object instance. A
+ * write opens the input gate while R2 answers, so the summary (which writes
+ * the manifest) can arrive meanwhile — e.g. after the wrapper's client-side
+ * timeout gave up on a PUT the Worker is still storing. The manifest waits
+ * for these first, so it never omits a file that is about to land.
+ */
+export class InflightOutputs {
+  private readonly pending = new Set<Promise<void>>();
+
+  track<T>(work: Promise<T>): Promise<T> {
+    const settled = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.pending.add(settled);
+    void settled.then(() => this.pending.delete(settled));
+    return work;
+  }
+
+  get size(): number {
+    return this.pending.size;
+  }
+
+  /** Resolves true once nothing is in flight, false after `timeoutMs`. */
+  async drain(timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (this.pending.size > 0) {
+      const left = deadline - Date.now();
+      if (left <= 0) return false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<"timeout">((done) => {
+        timer = setTimeout(() => done("timeout"), left);
+      });
+      try {
+        if ((await Promise.race([Promise.all([...this.pending]), timeout])) === "timeout")
+          return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return true;
+  }
+}
+
+/** How long the manifest waits for in-flight writes (an 8 MiB R2 put is far
+ * quicker; the DO RPC itself is bounded by the request). */
+export const PIPELINE_MANIFEST_DRAIN_MS = 60_000;
+
+/**
+ * #847: after the summary of `runId` was recorded (so no new upload is
+ * accepted), waits for the in-flight writes, then writes the manifest from
+ * the record as it is THEN (stored entries only) and records its key.
+ */
+export async function finalizeShadowManifest<
+  R extends OutputRecord & {
+    lane: string;
+    startedAt: number;
+    features?: Record<string, string>;
+    manifestKey?: string;
+  },
+>(
+  deps: {
+    store: OutputStore<R>;
+    bucket: ShadowBucket | undefined;
+    inflight: InflightOutputs;
+    drainMs?: number;
+  },
+  runId: string,
+): Promise<{ key: string | null; drained: boolean }> {
+  const drained = await deps.inflight.drain(deps.drainMs ?? PIPELINE_MANIFEST_DRAIN_MS);
+  const rec = await deps.store.get();
+  if (rec === null || rec.runId !== runId) return { key: null, drained };
+  const key = await writeShadowManifest(deps.bucket, buildShadowManifest(rec));
+  const now = await deps.store.get();
+  if (key !== null && now !== null && now.runId === runId)
+    await deps.store.put({ ...now, manifestKey: key });
+  return { key, drained };
 }

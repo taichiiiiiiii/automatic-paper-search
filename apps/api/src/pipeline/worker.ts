@@ -36,11 +36,11 @@ import {
 import { handleEgressDeny, handleEgressRequest } from "./egress-entry.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "./routes.js";
 import {
-  buildShadowManifest,
+  finalizeShadowManifest,
+  InflightOutputs,
   type PipelineOutputName,
   recordRunOutput,
   type StoreOutputResult,
-  writeShadowManifest,
 } from "./run-output.js";
 import {
   type DeliverResult,
@@ -105,6 +105,8 @@ interface PipelineExports {
 export class PipelineContainer extends DurableObject<PipelineEnv> {
   /** #817 L3: one start at a time (container-run.ts StartGate). */
   private readonly gate: StartGate = { starting: false };
+  /** #847: output writes in flight (the manifest waits for them). */
+  private readonly inflight = new InflightOutputs();
 
   private container(): ContainerControl {
     const c = this.ctx.container;
@@ -149,6 +151,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
           gate: this.gate,
           now: Date.now,
           log: (line) => console.log(line),
+          ...(this.env.SHADOW_R2 !== undefined ? { bucket: this.env.SHADOW_R2 } : {}),
         },
         spec,
       ),
@@ -164,20 +167,27 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     const r = await recordRunSummary(this.store(), runId, summary);
     if (r.ok) {
       // #845: the manifest next to the run's R2 files (keys + sha256 +
-      // summary). Observation only: a failure never changes the answer.
-      try {
-        const rec = await this.store().get();
-        if (rec !== null && rec.runId === runId) {
-          const key = await writeShadowManifest(this.env.SHADOW_R2, buildShadowManifest(rec));
-          const now = await this.store().get();
-          if (key !== null && now !== null && now.runId === runId)
-            await this.store().put({ ...now, manifestKey: key });
-        }
-      } catch (error) {
-        console.log(
-          `pipeline: run ${runId} manifest not written (${error instanceof Error ? error.message : String(error)})`,
-        );
-      }
+      // summary). #847: the summary is recorded first (no later upload is
+      // accepted), then the in-flight writes are awaited (up to
+      // PIPELINE_MANIFEST_DRAIN_MS), then only the stored entries are
+      // listed. Runs after the answer (waitUntil) so the wrapper's summary
+      // POST never waits on R2. Observation only: a failure never changes
+      // the answer.
+      const done = finalizeShadowManifest(
+        { store: this.store(), bucket: this.env.SHADOW_R2, inflight: this.inflight },
+        runId,
+      ).then(
+        (m) => {
+          if (!m.drained)
+            console.log(`pipeline: run ${runId} manifest written with writes still in flight`);
+        },
+        (error: unknown) => {
+          console.log(
+            `pipeline: run ${runId} manifest not written (${error instanceof Error ? error.message : String(error)})`,
+          );
+        },
+      );
+      this.ctx.waitUntil(done);
     }
     return r;
   }
@@ -189,12 +199,14 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     bytes: Uint8Array,
     sha256: string,
   ): Promise<StoreOutputResult> {
-    return recordRunOutput(
-      { store: this.store(), bucket: this.env.SHADOW_R2 },
-      runId,
-      name,
-      bytes,
-      sha256,
+    return this.inflight.track(
+      recordRunOutput(
+        { store: this.store(), bucket: this.env.SHADOW_R2 },
+        runId,
+        name,
+        bytes,
+        sha256,
+      ),
     );
   }
 

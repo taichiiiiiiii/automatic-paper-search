@@ -10,6 +10,7 @@ import {
   PIPELINE_INSTANCE,
   PIPELINE_MAX_RUN_MS,
   PIPELINE_RESULT_HOST,
+  PIPELINE_SLOTS,
   type PipelineEnv,
   type PipelineFeatures,
   type PipelineRunSpec,
@@ -17,7 +18,13 @@ import {
   pipelineContainerEnv,
   pipelineEntrypoint,
 } from "./container-env.js";
-import { type ShadowObject, type ShadowStatus, shadowStatus } from "./run-output.js";
+import {
+  type ShadowBucket,
+  type ShadowObject,
+  type ShadowStatus,
+  shadowPrefix,
+  shadowStatus,
+} from "./run-output.js";
 import type { DeliverResult, RunSummary } from "./run-result.js";
 
 /** The subset of the runtime's `Container` used here. */
@@ -82,6 +89,33 @@ export interface PipelineRunRecord {
   outputs?: ShadowObject[];
   /** #845: `shadow/<slot>/<runId>/manifest.json`, written with the summary. */
   manifestKey?: string;
+}
+
+/**
+ * #847: a runId names its R2 tree (`shadow/<slot>/<runId>/`), so it is
+ * single-use: refused when this slot's stored record already carries it,
+ * or when ANY slot's prefix for it already holds an object (an earlier run,
+ * possibly on the other slot or before this Durable Object's record was
+ * replaced). Checked before anything is registered or written. A failing
+ * R2 listing fails closed (503) — a start never proceeds on an unknown
+ * prefix.
+ */
+export async function runIdUsed(
+  deps: { store: Pick<RunStore, "get">; bucket?: Pick<ShadowBucket, "list"> },
+  runId: string,
+): Promise<"used" | "free" | "check_failed"> {
+  const cur = await deps.store.get();
+  if (cur !== null && cur.runId === runId) return "used";
+  if (deps.bucket === undefined) return "free";
+  try {
+    for (const slot of PIPELINE_SLOTS) {
+      const listed = await deps.bucket.list({ prefix: shadowPrefix(slot, runId), limit: 1 });
+      if (listed.objects.length > 0) return "used";
+    }
+  } catch {
+    return "check_failed";
+  }
+  return "free";
 }
 
 /** #841: an end that was not observed by monitor(): the summary (posted by
@@ -172,12 +206,17 @@ export async function deleteAlarmIfRun(
 
 export type StartResult =
   | { status: 202; body: { ok: true; runId: string; startedAt: number } }
-  | { status: 409; body: { ok: false; error: "already_running" | "starting" } }
+  | { status: 409; body: { ok: false; error: "already_running" | "starting" | "run_id_used" } }
   | {
       status: 503;
       body: {
         ok: false;
-        error: "pacer_origin_missing" | "pacer_token_missing" | "image_missing" | "start_failed";
+        error:
+          | "pacer_origin_missing"
+          | "pacer_token_missing"
+          | "image_missing"
+          | "start_failed"
+          | "shadow_check_failed";
       };
     };
 
@@ -190,6 +229,8 @@ export async function startPipelineRun(
     gate: StartGate;
     now: () => number;
     log?: (line: string) => void;
+    /** #847: the shadow bucket (runId single-use check). */
+    bucket?: Pick<ShadowBucket, "list">;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
@@ -213,6 +254,7 @@ async function startLocked(
     env: PipelineEnv;
     now: () => number;
     log?: (line: string) => void;
+    bucket?: Pick<ShadowBucket, "list">;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
@@ -222,6 +264,14 @@ async function startLocked(
   const image = container.images.base;
   if (typeof image !== "string" || image === "")
     return { status: 503, body: { ok: false, error: "image_missing" } };
+  // #847: a reused runId is refused before anything is registered/written.
+  const used = await runIdUsed(
+    { store, ...(deps.bucket !== undefined ? { bucket: deps.bucket } : {}) },
+    spec.runId,
+  );
+  if (used === "used") return { status: 409, body: { ok: false, error: "run_id_used" } };
+  if (used === "check_failed")
+    return { status: 503, body: { ok: false, error: "shadow_check_failed" } };
   const hosts = egressInterceptHosts(buildEgressPolicy(env.EGRESS_PACER_ORIGIN));
   await registerEgressIntercepts(container, deps.entrypoints, hosts, spec.runId);
   const startedAt = deps.now();
