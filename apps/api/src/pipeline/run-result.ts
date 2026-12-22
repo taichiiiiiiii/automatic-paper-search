@@ -55,9 +55,17 @@ export interface RunSummary {
   edges: number | null;
   gate: (typeof RUN_SUMMARY_GATES)[number] | null;
   duration: number;
+  /** #849: a snapshot replay's restore time (fetch over the run-result
+   * host + sha256 check + unpack), milliseconds; absent for a networked
+   * build, null when the restore failed. */
+  restore?: number | null;
 }
 
 const SUMMARY_KEYS = ["schema", "exitCode", "status", "nodes", "edges", "gate", "duration"];
+/** #849: optional keys (older wrappers send none). */
+const OPTIONAL_SUMMARY_KEYS = ["restore"];
+/** A restore longer than this is not a plausible snapshot restore. */
+export const MAX_RESTORE_MS = 30 * 60_000;
 const MAX_COUNT = 1_000_000;
 const MAX_SUMMARY_BYTES = 1024;
 
@@ -71,7 +79,8 @@ export function parseRunSummary(value: unknown): RunSummary | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   const keys = Object.keys(v);
-  if (keys.length !== SUMMARY_KEYS.length || !SUMMARY_KEYS.every((k) => Object.hasOwn(v, k)))
+  if (!SUMMARY_KEYS.every((k) => Object.hasOwn(v, k))) return null;
+  if (keys.some((k) => !SUMMARY_KEYS.includes(k) && !OPTIONAL_SUMMARY_KEYS.includes(k)))
     return null;
   if (v.schema !== RUN_SUMMARY_SCHEMA) return null;
   if (!boundedInt(v.exitCode, 255)) return null;
@@ -82,7 +91,9 @@ export function parseRunSummary(value: unknown): RunSummary | null {
   if (v.gate !== null && !(RUN_SUMMARY_GATES as readonly unknown[]).includes(v.gate)) return null;
   // The CLI cannot outlive the 90-min ceiling; 2x leaves room for clock skew.
   if (!boundedInt(v.duration, 2 * PIPELINE_MAX_RUN_MS)) return null;
-  return {
+  if (Object.hasOwn(v, "restore") && v.restore !== null && !boundedInt(v.restore, MAX_RESTORE_MS))
+    return null;
+  const summary: RunSummary = {
     schema: RUN_SUMMARY_SCHEMA,
     exitCode: v.exitCode,
     status: v.status as RunSummary["status"],
@@ -91,6 +102,8 @@ export function parseRunSummary(value: unknown): RunSummary | null {
     gate: v.gate as RunSummary["gate"],
     duration: v.duration,
   };
+  if (Object.hasOwn(v, "restore")) summary.restore = v.restore as number | null;
+  return summary;
 }
 
 /** Props the Durable Object registers the intercept with. */

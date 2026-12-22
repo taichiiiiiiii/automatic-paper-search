@@ -17,6 +17,7 @@ import {
   type PipelineSlot,
   pipelineContainerEnv,
   pipelineEntrypoint,
+  pipelineReplayEnv,
 } from "./container-env.js";
 import {
   type ShadowBucket,
@@ -26,6 +27,7 @@ import {
   shadowStatus,
 } from "./run-output.js";
 import type { DeliverResult, RunSummary } from "./run-result.js";
+import { resolveSnapshot, type SnapshotBucket, type SnapshotRef } from "./run-snapshot.js";
 
 /** The subset of the runtime's `Container` used here. */
 export interface ContainerControl {
@@ -89,6 +91,8 @@ export interface PipelineRunRecord {
   outputs?: ShadowObject[];
   /** #845: `shadow/<slot>/<runId>/manifest.json`, written with the summary. */
   manifestKey?: string;
+  /** #849: the offline snapshot this run replays (no egress at all). */
+  snapshot?: SnapshotRef;
 }
 
 /**
@@ -206,7 +210,14 @@ export async function deleteAlarmIfRun(
 
 export type StartResult =
   | { status: 202; body: { ok: true; runId: string; startedAt: number } }
-  | { status: 409; body: { ok: false; error: "already_running" | "starting" | "run_id_used" } }
+  | {
+      status: 409;
+      body: {
+        ok: false;
+        error: "already_running" | "starting" | "run_id_used" | "snapshot_missing";
+      };
+    }
+  | { status: 422; body: { ok: false; error: "snapshot_invalid" } }
   | {
       status: 503;
       body: {
@@ -216,7 +227,8 @@ export type StartResult =
           | "pacer_token_missing"
           | "image_missing"
           | "start_failed"
-          | "shadow_check_failed";
+          | "shadow_check_failed"
+          | "snapshot_check_failed";
       };
     };
 
@@ -229,8 +241,9 @@ export async function startPipelineRun(
     gate: StartGate;
     now: () => number;
     log?: (line: string) => void;
-    /** #847: the shadow bucket (runId single-use check). */
-    bucket?: Pick<ShadowBucket, "list">;
+    /** #847: the shadow bucket (runId single-use check). #849: also the
+     * snapshot's metadata (head). */
+    bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head">>;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
@@ -254,12 +267,35 @@ async function startLocked(
     env: PipelineEnv;
     now: () => number;
     log?: (line: string) => void;
-    bucket?: Pick<ShadowBucket, "list">;
+    bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head">>;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
   const { container, store, env } = deps;
-  const built = pipelineContainerEnv(env, spec);
+  // #849: a snapshot replay needs neither the Pacer nor any key: it sends
+  // nothing. A networked build fails closed without the Pacer as before.
+  let built:
+    | { ok: true; env: Record<string, string> }
+    | { ok: false; error: "pacer_origin_missing" | "pacer_token_missing" };
+  let snapshot: SnapshotRef | undefined;
+  if (spec.snapshot !== undefined) {
+    const head = deps.bucket?.head;
+    const found = await resolveSnapshot(
+      head === undefined ? undefined : { head: (key) => head.call(deps.bucket, key) },
+      spec.snapshot,
+    );
+    if (!found.ok) {
+      if (found.error === "snapshot_missing")
+        return { status: 409, body: { ok: false, error: found.error } };
+      if (found.error === "snapshot_invalid")
+        return { status: 422, body: { ok: false, error: found.error } };
+      return { status: 503, body: { ok: false, error: found.error } };
+    }
+    snapshot = found.snapshot;
+    built = { ok: true, env: pipelineReplayEnv(spec, snapshot.sha256) };
+  } else {
+    built = pipelineContainerEnv(env, spec);
+  }
   if (!built.ok) return { status: 503, body: { ok: false, error: built.error } };
   const image = container.images.base;
   if (typeof image !== "string" || image === "")
@@ -272,7 +308,10 @@ async function startLocked(
   if (used === "used") return { status: 409, body: { ok: false, error: "run_id_used" } };
   if (used === "check_failed")
     return { status: 503, body: { ok: false, error: "shadow_check_failed" } };
-  const hosts = egressInterceptHosts(buildEgressPolicy(env.EGRESS_PACER_ORIGIN));
+  // #849: a replay gets NO allow-listed host — only the run-result host and
+  // the catch-all deny, so every other outbound request is refused.
+  const hosts =
+    snapshot !== undefined ? [] : egressInterceptHosts(buildEgressPolicy(env.EGRESS_PACER_ORIGIN));
   await registerEgressIntercepts(container, deps.entrypoints, hosts, spec.runId);
   const startedAt = deps.now();
   // L2: the run record and the hard-ceiling alarm exist BEFORE the
@@ -286,6 +325,7 @@ async function startLocked(
     startedAt,
     ...(spec.features !== undefined ? { features: spec.features } : {}),
     ...(spec.slot !== undefined ? { slot: spec.slot } : {}),
+    ...(snapshot !== undefined ? { snapshot } : {}),
   });
   await store.setAlarm(startedAt + PIPELINE_MAX_RUN_MS);
   try {
@@ -347,7 +387,7 @@ async function startLocked(
     afterStart("setInactivityTimeout", error);
   }
   deps.log?.(
-    `pipeline: started run ${spec.runId} lane=${spec.lane} (${hosts.length} egress hosts)`,
+    `pipeline: started run ${spec.runId} lane=${spec.lane} (${hosts.length} egress hosts${snapshot !== undefined ? ", snapshot replay" : ""})`,
   );
   return { status: 202, body: { ok: true, runId: spec.runId, startedAt } };
 }
@@ -360,6 +400,8 @@ export interface PipelineStatusSummary {
   /** CLI wall time, milliseconds. */
   duration: number;
   status: RunSummary["status"];
+  /** #849: snapshot restore time, ms (absent for a networked build). */
+  restore?: number | null;
 }
 
 function endedByStop(run: PipelineRunRecord | null): boolean {
@@ -393,7 +435,14 @@ export async function pipelineStatus(deps: {
     summary:
       s === undefined
         ? null
-        : { nodes: s.nodes, edges: s.edges, gate: s.gate, duration: s.duration, status: s.status },
+        : {
+            nodes: s.nodes,
+            edges: s.edges,
+            gate: s.gate,
+            duration: s.duration,
+            status: s.status,
+            ...(s.restore !== undefined ? { restore: s.restore } : {}),
+          },
     r2: shadowStatus(run),
   };
 }
@@ -414,6 +463,97 @@ export async function recordRunSummary(
   if (cur.outcome === "unknown") Object.assign(next, unobservedEnd(next));
   await store.put(next);
   return { ok: true };
+}
+
+/**
+ * #849: how soon after the summary the Durable Object looks again (alarm)
+ * whether the Container has exited, and how long after the start a
+ * Container that reports `running: false` with no summary is still given
+ * before its record is closed as `unknown` (start() returned, but the
+ * runtime may not report the new Container as running yet).
+ */
+export const PIPELINE_SETTLE_MS = 30_000;
+export const PIPELINE_RECONCILE_GRACE_MS = 60_000;
+
+/**
+ * #849: closes a record whose Container is no longer running but whose end
+ * was never recorded. Before this, ONLY the in-memory `monitor()` callback
+ * registered at start closed a record (endedAt/outcome); that promise lives
+ * in the one Durable Object instance that ran the start, so when that
+ * instance is gone (evicted, restarted, a new Worker version) the record
+ * stayed `running: false` with no endedAt/outcome until a stop or the
+ * 90-min ceiling alarm — the first parity pair (#758) showed exactly that:
+ * a summary with exitCode 0 and an unended record. Now /status, the summary
+ * and every alarm reconcile it: outcome from the summary's exit code, else
+ * `unknown`. The ceiling alarm is left in place (it then finds the record
+ * ended and does nothing but delete itself), so this can never remove a
+ * running Container's ceiling.
+ */
+export async function reconcileEndedRun(deps: {
+  container: Pick<ContainerControl, "running">;
+  store: Pick<RunStore, "get" | "put">;
+  gate: StartGate;
+  now: () => number;
+}): Promise<boolean> {
+  if (deps.gate.starting || deps.container.running) return false;
+  const cur = await deps.store.get();
+  if (cur === null || cur.endedAt !== undefined) return false;
+  const now = deps.now();
+  if (cur.summary === undefined && now - cur.startedAt < PIPELINE_RECONCILE_GRACE_MS) return false;
+  // Re-read after the await: the record may have changed meanwhile.
+  if (deps.container.running) return false;
+  await deps.store.put({ ...cur, endedAt: now, ...unobservedEnd(cur) });
+  return true;
+}
+
+/**
+ * #849: after the summary arrives (the wrapper posts it just before it
+ * exits): close the record at once when the Container has already ended,
+ * otherwise bring the alarm forward to PIPELINE_SETTLE_MS from now (never
+ * later than the ceiling) so the record is closed soon after the exit even
+ * when monitor() is gone and nobody asks /status.
+ */
+export async function settleAfterSummary(
+  deps: {
+    container: Pick<ContainerControl, "running">;
+    store: Pick<RunStore, "get" | "put" | "setAlarm">;
+    gate: StartGate;
+    now: () => number;
+  },
+  runId: string,
+): Promise<void> {
+  if (await reconcileEndedRun(deps)) return;
+  const cur = await deps.store.get();
+  if (cur === null || cur.runId !== runId || cur.endedAt !== undefined) return;
+  const ceiling = cur.startedAt + PIPELINE_MAX_RUN_MS;
+  await deps.store.setAlarm(Math.min(ceiling, deps.now() + PIPELINE_SETTLE_MS));
+}
+
+/**
+ * #849: the Durable Object's alarm. Before the ceiling, a Container that
+ * still runs keeps running and the alarm comes back after
+ * PIPELINE_SETTLE_MS (never later than the ceiling); one that has ended has
+ * its record closed (stopPipelineRun with nothing running = the summary's
+ * outcome or unknown). At or after the ceiling: `timed_out` as before.
+ */
+export async function pipelineAlarm(deps: {
+  container: ContainerControl;
+  store: RunStore;
+  gate: StartGate;
+  now: () => number;
+}): Promise<{ ok: true; rescheduled: boolean } | { ok: false; error: "starting" }> {
+  if (deps.gate.starting) return { ok: false, error: "starting" };
+  const cur = await deps.store.get();
+  const now = deps.now();
+  if (cur !== null && cur.endedAt === undefined && deps.container.running) {
+    const ceiling = cur.startedAt + PIPELINE_MAX_RUN_MS;
+    if (now < ceiling) {
+      await deps.store.setAlarm(Math.min(ceiling, now + PIPELINE_SETTLE_MS));
+      return { ok: true, rescheduled: true };
+    }
+  }
+  const r = await stopPipelineRun(deps, "timed_out");
+  return r.ok ? { ok: true, rescheduled: false } : r;
 }
 
 /** Stops the Container (operator `stop`, or the hard-ceiling alarm). */

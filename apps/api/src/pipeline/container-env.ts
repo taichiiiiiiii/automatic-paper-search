@@ -18,6 +18,7 @@ import {
   parsePacerOrigin,
 } from "../egress/index.js";
 import type { ShadowBucket } from "./run-output.js";
+import type { SnapshotBucket } from "./run-snapshot.js";
 
 /** Pipeline Worker env (wrangler.pipeline.jsonc + secrets). */
 export interface PipelineEnv extends EgressEnv {
@@ -34,7 +35,7 @@ export interface PipelineEnv extends EgressEnv {
   EGRESS_PACER_ENABLED?: string;
   /** #845: the private R2 bucket `paperpilot-pipeline-shadow` (binding only
    * in wrangler.pipeline.jsonc): each run's output tree, never published. */
-  SHADOW_R2?: ShadowBucket;
+  SHADOW_R2?: ShadowBucket & Partial<Pick<SnapshotBucket, "head" | "get">>;
 }
 
 /** The image's ENTRYPOINT (docker/pipeline/Dockerfile). `start()` runs the
@@ -97,6 +98,38 @@ export interface PipelineRunSpec {
    * the route from the validated body `slot`, never by parseRunSpec; names
    * the run's R2 prefix `shadow/<slot>/<runId>/`. */
   slot?: PipelineSlot;
+  /** #849: an offline snapshot to REPLAY instead of a networked build:
+   * `snapshots/<theme slug>/<snapshot id>/` in the shadow bucket (validated
+   * by parseRunSpec, {@link PIPELINE_SNAPSHOT_PREFIX_RE}). The run then has
+   * no egress host at all (every outbound request is denied) and no Pacer;
+   * the wrapper fetches `<prefix>snapshot.tar.gz` over the run-result host. */
+  snapshot?: string;
+}
+
+/** #849: `snapshots/<slug>/<id>/` — the only form a start's `snapshot` may
+ * take (slug as a published theme directory, id as a runId). */
+export const PIPELINE_SNAPSHOT_PREFIX_RE =
+  /^snapshots\/([a-z0-9][a-z0-9-]{0,63})\/([A-Za-z0-9_-]{1,48})\/$/;
+/** #849: the archive and its description under a snapshot prefix (the
+ * only two names the upload route writes). */
+export const PIPELINE_SNAPSHOT_ARCHIVE = "snapshot.tar.gz";
+export const PIPELINE_SNAPSHOT_RUN_FILE = "run.json";
+export const PIPELINE_SNAPSHOT_FILES = [
+  PIPELINE_SNAPSHOT_ARCHIVE,
+  PIPELINE_SNAPSHOT_RUN_FILE,
+] as const;
+export type PipelineSnapshotFile = (typeof PIPELINE_SNAPSHOT_FILES)[number];
+/** #849: the archive's size cap (a captured theme is a few MB). */
+export const PIPELINE_SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024;
+export const PIPELINE_SNAPSHOT_RUN_MAX_BYTES = 64 * 1024;
+/** #849: GET path of the snapshot on PIPELINE_RESULT_HOST. */
+export const PIPELINE_SNAPSHOT_PATH = "/v1/snapshot";
+/** #849: env carrying the archive's sha256 (recorded at upload, verified
+ * by R2 on the write) — its presence switches the wrapper to replay mode. */
+export const PIPELINE_SNAPSHOT_SHA_ENV = "PAPERPILOT_RUN_SNAPSHOT_SHA256";
+
+export function isSnapshotPrefix(value: unknown): value is string {
+  return typeof value === "string" && PIPELINE_SNAPSHOT_PREFIX_RE.test(value);
 }
 
 /**
@@ -206,8 +239,12 @@ export function parseRunSpec(value: unknown): SpecResult {
   }
   const features = parseFeatures(v.features);
   if (features === null) return { ok: false, error: "invalid_features" };
+  // #849: only the allow-listed `snapshots/<slug>/<id>/` form.
+  if (v.snapshot !== undefined && !isSnapshotPrefix(v.snapshot))
+    return { ok: false, error: "invalid_snapshot" };
   const spec: PipelineRunSpec = { runId: v.runId, lane, args: [...(v.args as string[])] };
   if (Object.keys(features).length > 0) spec.features = features;
+  if (v.snapshot !== undefined) spec.snapshot = v.snapshot as string;
   return { ok: true, spec };
 }
 
@@ -270,4 +307,19 @@ export function pipelineContainerEnv(env: PipelineEnv, spec: PipelineRunSpec): C
     if (secrets[secret] !== undefined) out[name] = EGRESS_KEY_PLACEHOLDER;
   }
   return { ok: true, env: out };
+}
+
+/**
+ * #849: the env of a snapshot REPLAY run. Only the feature switches (the
+ * replay refuses behaviour flags that differ from the capture's, so the
+ * start must pass the capture's), the run-result URL and the archive's
+ * sha256. No Pacer, no key placeholder: the replay answers every request
+ * from the snapshot, and the Container has no egress host to reach anyway.
+ */
+export function pipelineReplayEnv(spec: PipelineRunSpec, sha256: string): Record<string, string> {
+  return {
+    ...featureEnv(spec.features),
+    [PIPELINE_RESULT_URL_ENV]: `http://${PIPELINE_RESULT_HOST}${PIPELINE_RESULT_PATH}`,
+    [PIPELINE_SNAPSHOT_SHA_ENV]: sha256,
+  };
 }

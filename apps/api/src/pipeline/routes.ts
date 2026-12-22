@@ -1,4 +1,4 @@
-// /api/pipeline/{start,status,stop} of the stage 2 pipeline Worker
+// /api/pipeline/{start,status,stop,snapshot} of the stage 2 pipeline Worker
 // (wrangler.pipeline.jsonc, #816). Operator-only, server-to-server.
 //
 // Gates, in order (each fails closed), like the Pacer routes:
@@ -11,6 +11,10 @@
 //     also takes `features` (#841): the only way to set Container env, an
 //     allow-list of five evidence switches (container-env.ts
 //     PIPELINE_FEATURES); anything else is 400 invalid_features.
+//     #849: `start` also takes `snapshot` (`snapshots/<slug>/<id>/` only,
+//     else 400 invalid_snapshot) = replay that offline snapshot with no
+//     egress. `snapshot` (PUT, no slot, octet-stream) uploads one; see
+//     run-snapshot.ts.
 // No response echoes the token, an argument or a secret.
 
 import { contentTypeAllowed, readBoundedBody } from "../lib/bounded-body.js";
@@ -22,10 +26,12 @@ import {
   type PipelineSlot,
   parseRunSpec,
 } from "./container-env.js";
+import { handleSnapshotUpload, type SnapshotBucket } from "./run-snapshot.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
 
-export const PIPELINE_OPS = ["start", "status", "stop"] as const;
+/** #849: `snapshot` = PUT an offline snapshot (run-snapshot.ts). */
+export const PIPELINE_OPS = ["start", "status", "stop", "snapshot"] as const;
 export type PipelineOp = (typeof PIPELINE_OPS)[number];
 
 /** One container slot (the PipelineContainer DO named `slot`). */
@@ -50,6 +56,7 @@ export async function handlePipelineRequest(
   request: Request,
   env: PipelineEnv,
   backendFor: (slot: PipelineSlot) => PipelineSlotBackend,
+  snapshotBucket?: SnapshotBucket,
 ): Promise<Response> {
   const url = new URL(request.url);
   const match = /^\/api\/pipeline\/([a-z]+)$/.exec(url.pathname);
@@ -68,6 +75,9 @@ export async function handlePipelineRequest(
     header === null ? null : (/^Bearer ([\x21-\x7e]{1,512})$/.exec(header)?.[1] ?? null);
   if (given === null || !(await tokenMatches(given, expected)))
     return reply({ ok: false, error: "unauthorized" }, 401);
+  // #849: the snapshot upload (PUT, octet-stream body, no slot): same
+  // switch and bearer as the other operations, nothing else.
+  if (op === "snapshot") return handleSnapshotUpload(request, snapshotBucket);
   if (request.method !== "POST") return reply({ ok: false, error: "method_not_allowed" }, 405);
   if (!contentTypeAllowed(request)) return reply({ ok: false, error: "invalid_content_type" }, 415);
   const read = await readBoundedBody(request, MAX_BODY_BYTES);
