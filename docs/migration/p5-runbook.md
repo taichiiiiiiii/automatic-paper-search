@@ -706,6 +706,7 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
    - Account → **Workers Scripts → Edit**（Worker の upload・workers.dev・Durable Object の migration・cross-script binding・`secret put`/`secret list`）。新しい権限の画面で選ぶときは Workers の **Admin**（製品の scope）。最初の deploy は Worker `paperpilot-pipeline` を新しく作るので、Editor（「既存の Worker だけ」）では足りない。2 回目以降は Editor でよい
    - Account Resources: このアカウント（`855c20d8…`）だけ。期限は任意（付けたら下の「秘密と期限」の表に書く）
    - `Account Settings Read` は要らない（workflow が `CLOUDFLARE_ACCOUNT_ID` を渡すので、wrangler はアカウントを探さない）。最初の deploy が 403 を返したら、エラーに出た URL の権限だけを足す
+   - #845 で設定に R2 の binding（既にある非公開バケット `paperpilot-pipeline-shadow`、名前つき）が入った。名前のある binding の deploy は R2 の API を呼ばない見込みだが未確認。deploy が R2 の権限で 403 を返したら、Account → **Workers R2 Storage → Read** だけを足す（バケットは作らない・消さない）
 3. ☐ GitHub の environment `cloudflare-pipeline-deploy`（Settings → Environments。Deployment branches は `develop` だけ）に、環境の secret `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` として 2. のトークンを入れる（`pbpaste | gh secret set CLOUDFLARE_PIPELINE_DEPLOY_TOKEN --env cloudflare-pipeline-deploy`。値は表示しない）。
 4. リポジトリの secret `PAPERPILOT_S2_API_KEY`・`PAPERPILOT_OPENALEX_API_KEY`・`PAPERPILOT_PACER_TOKEN`（`paperpilot-themes` の `PACER_TOKEN` と同じ値）・`PAPERPILOT_PIPELINE_TOKEN` があること（`gh secret list` で名前だけ確かめる）。
 
@@ -746,12 +747,73 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 
 ### 状態を見る・止める（kill switch）
 
-0. 結果を見る（#841）: `POST /api/pipeline/status`（本文 `{"slot":"shadow-0"}`）の `exitCode` と `summary`（`nodes`・`edges`・`gate` = `audited`/`unaudited`/`blocked`・`duration` = CLI の実時間 ms・`status` = CLI の結果）。`run.outcome` の意味: `exited` = 終了コード 0、`failed` = 0 以外（`run.exitCode` にその値。`null` は Container の異常）、`stopped`/`timed_out` = 止めた、`unknown` = 見ていないうちに終わり要約も無い。`summary` は Container の包みが終わる直前に Container の中だけの名前 `run-result.paperpilot.internal` へ送り、Worker の `RunResult` が DO に渡す（外への入口は無い、design 56 §4.1 #841）。`running: false` なのに `summary` が null なら、CLI の前で落ちたか送れなかった（ダッシュボードの Container のログに `PAPERPILOT_RUN_SUMMARY` の行があるかを見る）。`wrangler tail` には Container の標準出力は載らない。
+0. 結果を見る（#841）: `POST /api/pipeline/status`（本文 `{"slot":"shadow-0"}`）の `exitCode` と `summary`、#845 の `r2`（`bucket`・`prefix` = `shadow/<slot>/<runId>/`・`objects` = R2 に書いたファイルのキー・sha256・バイト数・`manifest`。下の「影の生成を R2 に残し、GitHub のビルドと比べる」）（`nodes`・`edges`・`gate` = `audited`/`unaudited`/`blocked`・`duration` = CLI の実時間 ms・`status` = CLI の結果）。`run.outcome` の意味: `exited` = 終了コード 0、`failed` = 0 以外（`run.exitCode` にその値。`null` は Container の異常）、`stopped`/`timed_out` = 止めた、`unknown` = 見ていないうちに終わり要約も無い。`summary` は Container の包みが終わる直前に Container の中だけの名前 `run-result.paperpilot.internal` へ送り、Worker の `RunResult` が DO に渡す（外への入口は無い、design 56 §4.1 #841）。`running: false` なのに `summary` が null なら、CLI の前で落ちたか送れなかった（ダッシュボードの Container のログに `PAPERPILOT_RUN_SUMMARY` の行があるかを見る）。`wrangler tail` には Container の標準出力は載らない。
 1. run を止める: `POST /api/pipeline/stop`、本文 `{"slot":"shadow-0"}`（両方の slot）。200 `{"ok":true,"wasRunning":…}`。**409 `starting`** は start の途中なので、数秒おいてもう一度送る。止めた後 `status` が `running: false` で、`run.outcome` が `stopped`（既に終わっていた run を止めたときは、要約の終了コードで `exited`/`failed`、無ければ `unknown`）。
 2. 端点を閉じる: `cd apps/api && pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`（確認に `y`）。`status` が 404 に戻ることを確かめる。**閉じると `stop` も 404 になる**ので、1. を先にする。閉じた後に残った Container は 90 分の alarm が止める（alarm はフラグを見ない）。急ぎで止めたいときは、もう一度 `PIPELINE_ENABLED` を入れて 1. をしてから閉じる。
 3. 本番の Pacer の kill switch（`paperpilot-themes` の `PACER_ENABLED` を消す）を入れたときは、`EGRESS_PACER_ENABLED=1` の Container の S2・arXiv の要求は 428 で送られない（fail closed）。その run は 1. で止める。
 4. 鍵を外へ出さないための最後の手段: `wrangler secret delete EGRESS_S2_API_KEY …`（`EGRESS_OPENALEX_API_KEY` も）。次の start から鍵の置き字が付かない。Worker そのものの削除（`wrangler delete --name paperpilot-pipeline`）は Durable Object の記録も消すので使わない。
 5. 止めた後に `curl …paperpilot-themes…/api/health` が今までどおり答えることを確かめ、Issue に止めた時刻と理由を書く。
+
+### 影の生成を R2 に残し、GitHub のビルドと比べる（#845）
+
+run が終わる直前に、Container の包み（`containerRunCli.ts`）が出力の木を Container の中だけの名前 `run-result.paperpilot.internal`（要約と同じ道、`PUT /v1/output/<名前>`）で送り、Worker が非公開の R2 バケット `paperpilot-pipeline-shadow` の `shadow/<slot>/<runId>/` に書きます（公開はしない。公開の URL も r2.dev も無い）。送るのは許可リストの名前だけ: `lineage.json`（書いた系譜）・`result.json`（CLI の `--result-json`）・同じディレクトリの `new-papers.json`・`code-links.json`・`feed.xml`。1 ファイル 8 MiB・1 run 16 MiB まで、sha256 を確かめ、Worker の秘密の値を含むものは 422 で書かない。要約が届いた時に DO が `manifest.json`（ファイルごとのキー・sha256・バイト数、features、要約）を同じ場所に書きます。同じ `runId` の 2 回目は上書きしない（409 `exists`）ので、`runId` は毎回新しくする。
+
+**比べる相手（決定性のため）**: GitHub の側は `pacer-measure.yml` を `container_parity=true` で流す（公開しない・成果物に `lineage.json` と `result.json`）。これで GitHub の build も Container と同じ入力になる: 公開中の `lineage.json` を写さず `--match-published`・`--allow-reaudit` を渡さない（Container には `data/published` が無い）、`data/state/lineage-cache` は `models/` 以外を空に（image に焼いてあるのはモデルだけ）、`data/published/identity-aliases-v1.json` を外す。引数（`--depth 1 --seeds 5 --width 8 --since-year 2018 --llm-strict ambiguous --primary-source openalex`）と証拠のスイッチ（`gh variable list` の値。2026-12-23 は arxiv_html on・crossref on・dblp on、S2 子孫検索は変数なし＝off、arXiv は 40 ページ）を Container の start と揃える。それでもネットワークありの生成は S2 の非決定性（引用の `intents` の順 #778・#810、run ごとの ancestors の揺れ）で一致しないことがある。これは design 56 の受け入れ (2)（参考、一致は求めない）。必須の (1) はオフライン再生のバイト一致で、下の「段階 2 の完了の判定」。
+
+手順（☐ 承認。merge と `pipeline-deploy.yml` の deploy の後）:
+
+1. 両方の slot が `running: false`、`pacer-measure`・`theme-on-demand`・`regen-themes` の run が動いていないことを確かめる（Pacer を分け合うと 429 の待ちが変わる。出力は変わらないはずだが、時間の記録が比べられなくなる）。
+2. Container の run（`T` は token の控え、`H` は `Authorization: Bearer …` を書いた chmod 600 のファイル）:
+   ```bash
+   U=https://paperpilot-pipeline.puuptdbkh082.workers.dev
+   RUN=parity-fa-$(date +%Y%m%d%H%M)
+   cat > body.json <<JSON
+   {"slot":"shadow-0","runId":"$RUN","lane":"background",
+    "args":["--theme","Flash Attention","--depth","1","--seeds","5","--width","8","--since-year","2018","--llm-strict","ambiguous","--primary-source","openalex"],
+    "features":{"arxiv_html":"on","arxiv_html_max_fetches":40,"crossref_references":"on","dblp_venues":"on","s2_descendant_search":"off"}}
+   JSON
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @body.json
+   # 30 秒ごとに running: false まで
+   curl -s -X POST "$U/api/pipeline/status" -H @"$H" -H 'content-type: application/json' -d '{"slot":"shadow-0"}' | jq '{running, exitCode, summary, r2}'
+   ```
+   終わったら `r2.prefix` = `shadow/shadow-0/<runId>/`、`r2.objects` にキーと sha256、`r2.manifest` に `manifest.json` のキーが出る。`r2` が null なら #845 より前の版の Worker（deploy を確かめる）。`objects` が空なら Container のログ（ダッシュボード）の `PAPERPILOT_RUN_OUTPUT` の行の `status` を見る（201 以外は書かれていない）。
+3. GitHub の run（Container の run が終わってから。続けて 1 本ずつ）:
+   ```bash
+   gh workflow run pacer-measure.yml --ref develop -f theme=flash-attention -f lane=background \
+     -f arxiv_max_fetches=40 -f container_parity=true
+   gh run list --workflow pacer-measure.yml -L 1 --json databaseId,status   # id を控えて緑まで待つ
+   D=$(mktemp -d); gh run download <id> -n pacer-measure-<id>-1 -D "$D/github"
+   ```
+4. R2 から落とす（読むだけ。`--remote` を必ず付ける。付けないと手元の模擬の R2 を読む）:
+   ```bash
+   mkdir -p "$D/container" && cd apps/api
+   # ファイルの一覧は status の r2.objects か manifest.json の files（wrangler 4.147 に r2 object list は無い）
+   for f in lineage.json result.json manifest.json; do
+     pnpm exec wrangler r2 object get "paperpilot-pipeline-shadow/shadow/shadow-0/$RUN/$f" --remote --file "$D/container/$f"
+   done
+   cd ../..
+   ```
+5. 比べる:
+   ```bash
+   pnpm exec tsx apps/pipeline/src/parity/shadowParityCli.ts --container "$D/container" --github "$D/github" --report "$D/parity.json"
+   ```
+   終了コード: 0 = バイト一致、または `meta.generated_at` だけが違う（横のファイルも一致）。1 = 違う（ノード・辺の集合の差、同じ `src->dst` の関係の変化、強い関係（品質方針の `strong_relations`）の辺の差、両側の公開の段階（publish guard）、`meta` の違うキーを出す）。2 = 入力が読めない。3 = 落としたファイルが `manifest.json` の sha256 と違う（落とし直す。比べた結果は信じない）。
+6. 結果（判定・ノード・辺・強い辺の差・両方の時間）を #758 にコメントする。差は「上流の非決定性（同じ run を GitHub で 2 回流しても出る）」か「Container が原因（GitHub どうしでは出ない）」かに分ける。後者だけがバグ。
+7. 片付け: R2 の物は消さなくてよい（非公開・小さい）。消すときは `pnpm exec wrangler r2 object delete "paperpilot-pipeline-shadow/<キー>" --remote`。バケットそのものは消さない。
+
+### 段階 2 の完了の判定（design 56 §4.1 の受け入れ）
+
+「道具ができた」では完了にしない。次がすべて**測れて**記録されたときだけ完了:
+
+| 受け入れ | 何で測る | 今（2026-12-23） |
+|---|---|---|
+| (1) 必須: 凍結した snapshot（`PAPERPILOT_OFFLINE_CAPTURE` で取ったもの）からのオフライン再生で、GitHub の runner と Container の出力がバイト一致。監査済み 4 テーマは公開中の `lineage.json` とも一致 | 同じ snapshot を runner と Container で `PAPERPILOT_OFFLINE_REPLAY` で再生し、上の比較 CLI で `identical`（`generated_at` を `--now` で固定しないなら `equal_except_generated_at`）。4 テーマぶん | **未測定**。Container に snapshot を入れる道（R2 → Container）がまだ無い（次の PR）。この PR は出力の側と比較の道具 |
+| (2) ネットワークありの生成は参考 | 上の手順 1〜6（一致は求めない。差を分類して記録） | 影の run 2 本は数だけ（15/51 対 14/46）。この PR の後に比較 CLI で中身を記録する |
+| (3) 段ごとの時間（cold start・復元・生成） | `status` の `run.startedAt`・`run.endedAt`・`summary.duration`（CLI の実時間）、start の応答までの時間 | 2 本目: 全体 219 s・CLI 195 s。復元（R2 → Container）は道がまだ無い |
+| (4) Container の環境と image に秘密が無い | `container-image.yml` の検査、`pipeline.test.ts`（置き字だけ）、#845 の R2 に秘密の値を書かない検査 | テストで済み |
+| (5) outbound の検査（許可リスト外・`http:`・Host の偽装・鍵つき 3xx の拒否） | `apps/api/src/egress/` のテスト | テストで済み |
+
+(1) が `identical` になり、(2)・(3) が 1 本以上記録され、(4)・(5) のテストが緑なら、#758 に「段階 2 完了」と書いて design 56 §4.1 の表を更新する。
 
 ## 実施記録
 

@@ -23,6 +23,12 @@ import {
   PIPELINE_RESULT_HOST,
   PIPELINE_RESULT_PATH,
 } from "./container-env.js";
+import {
+  PIPELINE_OUTPUT_PATH_PREFIX,
+  type PipelineOutputName,
+  parseOutputRequest,
+  type StoreOutputResult,
+} from "./run-output.js";
 
 export const RUN_SUMMARY_SCHEMA = "pipeline-run-summary-v1";
 
@@ -103,11 +109,35 @@ function reply(status: number, error?: string): Response {
   });
 }
 
+/** #845: the output-tree half of the channel (run-output.ts). */
+export interface RunOutputSink {
+  /** Worker secret values no stored file may contain. */
+  secrets: readonly string[];
+  deliver(
+    props: RunResultProps,
+    name: PipelineOutputName,
+    bytes: Uint8Array,
+    sha256: string,
+  ): Promise<StoreOutputResult>;
+}
+
+const OUTPUT_ERROR_STATUS: Record<Exclude<StoreOutputResult, { ok: true }>["error"], number> = {
+  stale_run: 409,
+  run_ended: 409,
+  no_slot: 409,
+  duplicate: 409,
+  exists: 409,
+  too_large: 413,
+  no_bucket: 503,
+  r2_failed: 502,
+};
+
 /** One request through the run-result intercept. */
 export async function handleRunResult(
   request: Request,
   props: unknown,
   deliver: (props: RunResultProps, summary: RunSummary) => Promise<DeliverResult>,
+  output?: RunOutputSink,
 ): Promise<Response> {
   const p = (typeof props === "object" && props !== null ? props : {}) as Record<string, unknown>;
   if (typeof p.doId !== "string" || p.doId === "" || typeof p.runId !== "string" || p.runId === "")
@@ -117,6 +147,22 @@ export async function handleRunResult(
     url = new URL(request.url);
   } catch {
     return reply(400, "invalid_url");
+  }
+  // #845: an output file of this run (PUT /v1/output/<name>).
+  if (output !== undefined && url.pathname.startsWith(PIPELINE_OUTPUT_PATH_PREFIX)) {
+    const parsed = await parseOutputRequest(request, url, output.secrets);
+    if (!parsed.ok) return reply(parsed.status, parsed.error);
+    const stored = await output.deliver(
+      { doId: p.doId, runId: p.runId },
+      parsed.name,
+      parsed.bytes,
+      parsed.sha256,
+    );
+    if (!stored.ok) return reply(OUTPUT_ERROR_STATUS[stored.error], stored.error);
+    return new Response(JSON.stringify({ ok: true, key: stored.key, sha256: stored.sha256 }), {
+      status: 201,
+      headers: { "content-type": "application/json", "cache-control": "no-store" },
+    });
   }
   // The intercept matched the hostname; the URL comes from the Host header.
   if (

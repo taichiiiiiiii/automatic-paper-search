@@ -13,9 +13,11 @@ import {
   type PipelineEnv,
   type PipelineFeatures,
   type PipelineRunSpec,
+  type PipelineSlot,
   pipelineContainerEnv,
   pipelineEntrypoint,
 } from "./container-env.js";
+import { type ShadowObject, type ShadowStatus, shadowStatus } from "./run-output.js";
 import type { DeliverResult, RunSummary } from "./run-result.js";
 
 /** The subset of the runtime's `Container` used here. */
@@ -74,6 +76,12 @@ export interface PipelineRunRecord {
   features?: PipelineFeatures;
   /** #841: the wrapper's summary (run-result channel), at most once. */
   summary?: RunSummary;
+  /** #845: the slot it runs on (names its R2 prefix). */
+  slot?: PipelineSlot;
+  /** #845: the output files stored in R2 (key, sha256, size). */
+  outputs?: ShadowObject[];
+  /** #845: `shadow/<slot>/<runId>/manifest.json`, written with the summary. */
+  manifestKey?: string;
 }
 
 /** #841: an end that was not observed by monitor(): the summary (posted by
@@ -227,6 +235,7 @@ async function startLocked(
     lane: spec.lane,
     startedAt,
     ...(spec.features !== undefined ? { features: spec.features } : {}),
+    ...(spec.slot !== undefined ? { slot: spec.slot } : {}),
   });
   await store.setAlarm(startedAt + PIPELINE_MAX_RUN_MS);
   try {
@@ -316,6 +325,8 @@ export async function pipelineStatus(deps: {
   run: PipelineRunRecord | null;
   exitCode: number | null;
   summary: PipelineStatusSummary | null;
+  /** #845: where the run's output tree is in R2 (null: no slot recorded). */
+  r2: ShadowStatus | null;
 }> {
   const run = await deps.store.get();
   const s = run?.summary;
@@ -333,6 +344,7 @@ export async function pipelineStatus(deps: {
       s === undefined
         ? null
         : { nodes: s.nodes, edges: s.edges, gate: s.gate, duration: s.duration, status: s.status },
+    r2: shadowStatus(run),
   };
 }
 

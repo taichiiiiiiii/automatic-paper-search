@@ -73,7 +73,19 @@
       "new_sqlite_classes": ["PipelineContainer"]
     }
   ],
-  // No cron, no route, no KV, no R2 yet (R2 snapshot/cache = next PR).
+  // #845: each shadow run's output tree (lineage.json + side files, the
+  // CLI's result.json, a manifest with sha256) under
+  // shadow/<slot>/<runId>/ (src/pipeline/run-output.ts). The bucket is
+  // private (no public access, no r2.dev URL) and nothing serves it: shadow
+  // output is never published. Only this config binds it; wrangler.jsonc
+  // (production) does not.
+  "r2_buckets": [
+    {
+      "binding": "SHADOW_R2",
+      "bucket_name": "paperpilot-pipeline-shadow"
+    }
+  ],
+  // No cron, no route, no KV. (R2 snapshot/cache restore = a later PR.)
   "triggers": {
     "crons": []
   }

@@ -148,4 +148,43 @@ describe("#755 pacer-measure.yml never publishes", () => {
     expect(stats?.if).toBe("always()");
     expect(String(stats?.run)).toContain("^global pacer stats:");
   });
+  it("#845 container_parity: the Container's inputs (no published copy / --match-published, cache emptied except models, no identity aliases)", () => {
+    const input = doc.on.workflow_dispatch.inputs.container_parity;
+    expect(input.type).toBe("boolean");
+    expect(input.default).toBe(false);
+    const names = steps.map((s) => String(s.name));
+    const matchName = "Match a pipeline Container's inputs (container_parity)";
+    const mi = names.indexOf(matchName);
+    expect(mi).toBeGreaterThan(names.indexOf("Put git-tracked cache files back"));
+    expect(mi).toBeGreaterThan(names.indexOf("Restore topic-embedding vectors"));
+    expect(mi).toBeLessThan(names.indexOf(BUILD_STEP));
+    const match = steps[mi] as YamlDoc;
+    expect(match.if).toBe("inputs.container_parity == true");
+    const mrun = String(match.run);
+    // the image bakes only the model: keep models/, drop everything else
+    expect(mrun).toContain(
+      "find data/state/lineage-cache -mindepth 1 -maxdepth 1 ! -name models -exec rm -rf {} +",
+    );
+    expect(mrun).toContain("rm -f data/published/identity-aliases-v1.json");
+    const build = steps.find((s) => s.name === BUILD_STEP);
+    expect((build?.env as YamlDoc)?.CONTAINER_PARITY).toBe(
+      "${{ inputs.container_parity && 'true' || 'false' }}",
+    );
+    const run = String(build?.run);
+    expect(run).toContain("match_args=(--match-published --allow-reaudit)");
+    expect(run).toContain('if [ "$CONTAINER_PARITY" = "true" ]; then');
+    expect(run).toContain("match_args=()");
+    expect(run).toContain('"${match_args[@]}"');
+    // the published copy happens only in the else branch
+    const branch = run.slice(
+      run.indexOf('if [ "$CONTAINER_PARITY"'),
+      run.indexOf("fi\n", run.indexOf('if [ "$CONTAINER_PARITY"')),
+    );
+    expect(branch.indexOf("else")).toBeLessThan(
+      branch.indexOf('cp "$PUBLISHED" "$out/lineage.json"'),
+    );
+    // a failed parity build leaves no file: the compare step says so, it does not crash
+    const compare = steps.find((s) => s.name === "Compare with the published lineage");
+    expect(String(compare?.run)).toContain('if [ ! -f "$RUNNER_TEMP/measure/lineage.json" ]; then');
+  });
 });

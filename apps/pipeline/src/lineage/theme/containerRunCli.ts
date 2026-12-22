@@ -12,7 +12,15 @@
  *     Object sets it), POSTs the same JSON there. That URL is the plain-HTTP
  *     Container-only hostname the Durable Object intercepts for this run
  *     (apps/api/src/pipeline/run-result.ts): it never leaves Cloudflare.
- *  4. exits with the theme CLI's own exit code (128 + signal when killed).
+ *  4. #845: before (3), PUTs the run's output tree through the same
+ *     Container-only hostname (`/v1/output/<name>`, one request per file,
+ *     body = the raw bytes, header = their sha256): the written
+ *     `lineage.json`, the allow-listed side files next to it and the CLI's
+ *     `--result-json` as `result.json`. The pipeline Worker stores them in
+ *     its private R2 bucket under `shadow/<slot>/<runId>/` (never published;
+ *     apps/api/src/pipeline/run-output.ts). Regular files only, size-capped;
+ *     one `PAPERPILOT_RUN_OUTPUT {…}` stdout line per file.
+ *  5. exits with the theme CLI's own exit code (128 + signal when killed).
  *
  * The summary carries numbers and fixed enums only (no message, no path,
  * no argument), so nothing secret can ride along. A failed POST or summary
@@ -21,9 +29,10 @@
  * Usage: node --import tsx apps/pipeline/src/lineage/theme/containerRunCli.ts <theme cli args>
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdtempSync, readFileSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { auditFixtures, layoutFor, qualityPolicy } from "@paperpilot/core/layout";
 import { isMain } from "../../shared/cli/isMain.js";
@@ -176,6 +185,112 @@ export function resultUrl(env: Readonly<Record<string, string | undefined>>): st
   }
 }
 
+/** #845: path prefix of an output upload (apps/api run-output.ts
+ * PIPELINE_OUTPUT_PATH_PREFIX; a test pins the two equal). */
+export const RUN_OUTPUT_PATH_PREFIX = "/v1/output/";
+export const RUN_OUTPUT_SHA_HEADER = "x-paperpilot-sha256";
+export const RUN_OUTPUT_LINE_PREFIX = "PAPERPILOT_RUN_OUTPUT ";
+/** Files next to the written lineage that are uploaded too (the theme
+ * directory's side files). `lineage.json` / `result.json` are added by name. */
+export const RUN_OUTPUT_SIDE_FILES = ["new-papers.json", "code-links.json", "feed.xml"] as const;
+/** Same caps as the Worker (pinned by a test). */
+export const RUN_OUTPUT_MAX_FILE_BYTES = 8 * 1024 * 1024;
+export const RUN_OUTPUT_MAX_RUN_BYTES = 16 * 1024 * 1024;
+
+export interface OutputFile {
+  name: string;
+  bytes: Buffer;
+}
+
+/** A regular file (never a symlink, device or directory) within the cap. */
+function readRegularFile(path: string, max: number): Buffer | null {
+  try {
+    const st = lstatSync(path);
+    if (!st.isFile() || st.size > max) return null;
+    const bytes = readFileSync(path);
+    return bytes.length <= max ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * #845: the output tree of a finished run, in upload order: `result.json`
+ * (the CLI's --result-json), then the written lineage as `lineage.json`
+ * (whatever its file name), then the allow-listed side files in the same
+ * directory. Only regular files; each ≤ the per-file cap, all ≤ the
+ * per-run cap (a file that would exceed it is left out).
+ */
+export function collectOutputs(resultPath: string, result: ResultFile | null): OutputFile[] {
+  const out: OutputFile[] = [];
+  let total = 0;
+  const add = (name: string, path: string) => {
+    const bytes = readRegularFile(path, RUN_OUTPUT_MAX_FILE_BYTES);
+    if (bytes === null || total + bytes.length > RUN_OUTPUT_MAX_RUN_BYTES) return;
+    total += bytes.length;
+    out.push({ name, bytes });
+  };
+  add("result.json", resultPath);
+  const written = writtenPath(result);
+  if (written !== null) {
+    const lineage = resolve(written);
+    add("lineage.json", lineage);
+    const dir = dirname(lineage);
+    for (const name of RUN_OUTPUT_SIDE_FILES) {
+      if (name === basename(lineage)) continue;
+      add(name, join(dir, name));
+    }
+  }
+  return out;
+}
+
+/** `/v1/output/<name>` on the result URL's origin. */
+export function outputUrl(resultUrlText: string, name: string): string {
+  return new URL(`${RUN_OUTPUT_PATH_PREFIX}${name}`, resultUrlText).toString();
+}
+
+export async function putOutput(
+  url: string,
+  file: OutputFile,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ status: number | null; sha256: string }> {
+  const sha256 = createHash("sha256").update(file.bytes).digest("hex");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(url, {
+      method: "PUT",
+      headers: { "content-type": "application/octet-stream", [RUN_OUTPUT_SHA_HEADER]: sha256 },
+      body: new Uint8Array(file.bytes),
+      redirect: "manual",
+      signal: controller.signal,
+    });
+    await res.body?.cancel();
+    return { status: res.status, sha256 };
+  } catch {
+    return { status: null, sha256 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Uploads every file (sequentially) and prints one line per file. */
+export async function uploadOutputs(
+  resultUrlText: string,
+  files: readonly OutputFile[],
+  fetchImpl: typeof fetch = fetch,
+  write: (line: string) => void = (line) => process.stdout.write(line),
+): Promise<Array<{ name: string; status: number | null; sha256: string; bytes: number }>> {
+  const report: Array<{ name: string; status: number | null; sha256: string; bytes: number }> = [];
+  for (const file of files) {
+    const r = await putOutput(outputUrl(resultUrlText, file.name), file, fetchImpl);
+    const line = { name: file.name, status: r.status, sha256: r.sha256, bytes: file.bytes.length };
+    report.push(line);
+    write(`${RUN_OUTPUT_LINE_PREFIX}${JSON.stringify(line)}\n`);
+  }
+  return report;
+}
+
 export async function postSummary(
   url: string,
   summary: RunSummary,
@@ -227,14 +342,23 @@ export async function main(argv: readonly string[]): Promise<number> {
   const resultPath = join(dir, "result.json");
   const started = Date.now();
   const exitCode = await runChild(themeCliArgv(resultPath, argv));
+  const result = readResult(resultPath);
   const summary = buildRunSummary({
     exitCode,
     durationMs: Date.now() - started,
-    result: readResult(resultPath),
+    result,
   });
   process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   const url = resultUrl(process.env);
   if (url !== null) {
+    // #845: the output tree first (the run must still be running for the
+    // Worker to accept it), then the summary (which writes the manifest).
+    const uploaded = await uploadOutputs(url, collectOutputs(resultPath, result));
+    for (const u of uploaded)
+      if (u.status !== 201)
+        process.stderr.write(
+          `container-run: output ${u.name} not stored (status ${u.status ?? "none"})\n`,
+        );
     const status = await postSummary(url, summary);
     if (status !== 204)
       process.stderr.write(

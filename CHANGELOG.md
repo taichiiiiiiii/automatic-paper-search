@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 2: 影の生成の出力を R2 に残し、GitHub のビルドと比べる（#845、design 56 §4.1、Refs #718 #758）
+
+- pipeline Worker（`wrangler.pipeline.jsonc` だけ）に R2 の binding `SHADOW_R2`（非公開バケット `paperpilot-pipeline-shadow`）。Container の包みが CLI の後で出力の木（`lineage.json`・`result.json`・許可リストの横のファイル）を、要約と同じ Container の中だけの名前（`PUT /v1/output/<名前>`）で送り、Worker が sha256・サイズ・秘密の値を確かめて `shadow/<slot>/<runId>/` に書く。要約の時に `manifest.json`。`/api/pipeline/status` に `r2`（接頭辞・キー・sha256）。公開はしない。
+- 比較の CLI `apps/pipeline/src/parity/shadowParityCli.ts`（ノード・辺・強い関係の差、バイト一致、publish guard の段階）。`pacer-measure.yml` に `container_parity`（Container と同じ入力で GitHub 側を作る）。
+- 本番の Worker と bundle は変えていない（pipeline Worker は手動の deploy だけ）。
+
 ### Added — 段階 2: Container の影の生成を GitHub のビルドと比べられるようにする（#841、design 56 §4.1、Refs #718 #758）
 
 - `POST /api/pipeline/start` の本文に許可リストの `features` を足した。`arxiv_html`・`arxiv_html_max_fetches`・`crossref_references`・`dblp_venues`・`s2_descendant_search` の 5 つだけが、それぞれ `PAPERPILOT_ARXIV_HTML`・`…_MAX_FETCHES`・`PAPERPILOT_CROSSREF_REFERENCES`・`PAPERPILOT_DBLP_VENUES`・`PAPERPILOT_S2_DESCENDANT_SEARCH` になる。値は `on`/`off` と 1〜120 の整数だけ、ほかは 400 `invalid_features`。Container の環境を設定できる道はこれだけ。egress の DBLP は `/sparql` だけに絞った（4 つのホストは既に許可されていた）。
