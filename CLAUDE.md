@@ -585,4 +585,4 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 ---
 
-*最終更新: 2026-12-20（切替済みの状態に書き直し、workflow 23 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。前回 2026-10-07: P5 Tier C）*
+*最終更新: 2026-12-23（切替済みの状態に書き直し、workflow 23 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。前回 2026-10-07: P5 Tier C）*
