@@ -47,6 +47,8 @@ describe("#849 snapshot-capture.yml", () => {
     expect(doc.permissions).toEqual({});
     expect(jobs.map(([id]) => id)).toEqual(["capture"]);
     expect(job.permissions).toEqual({ contents: "read" });
+    // #851: the token-bearing job runs only from develop.
+    expect(job.if).toBe("github.ref == 'refs/heads/develop'");
     expect(job.strategy["max-parallel"]).toBe(1);
     expect(job.strategy.matrix.theme).toEqual([
       "flash-attention",

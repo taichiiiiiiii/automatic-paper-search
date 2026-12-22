@@ -26,7 +26,6 @@ import {
 } from "../../src/pipeline/container-env.js";
 import {
   type ContainerControl,
-  PIPELINE_RECONCILE_GRACE_MS,
   PIPELINE_SETTLE_MS,
   type PipelineRunRecord,
   pipelineAlarm,
@@ -186,7 +185,37 @@ describe("#849 (1): the run record is finalised without monitor()", () => {
     expect(store.peek()).toMatchObject({ outcome: "failed", exitCode: 7, endedAt: 5_000 });
   });
 
-  it("no summary: closed as unknown only after the grace (a just-started Container may not report running yet)", async () => {
+  it("#851: no summary — closed as unknown only with evidence (running seen, or the ceiling)", async () => {
+    const c = lostMonitorContainer();
+    const store = memoryStore();
+    const gate = { starting: false };
+    let t = 10_000;
+    const now = () => t;
+    await startPipelineRun({ container: c, entrypoints, store, env: FULL_ENV, gate, now }, SPEC);
+    // The runtime does not report the new Container as running yet (slow
+    // image pull): #849 closed it as unknown after a fixed 60 s grace.
+    c.setRunning(false);
+    t += 61_000;
+    expect(await reconcileEndedRun({ container: c, store, gate, now })).toBe(false);
+    t += 10 * 60_000;
+    expect(await reconcileEndedRun({ container: c, store, gate, now })).toBe(false);
+    expect(store.peek()?.endedAt).toBeUndefined();
+    // It comes up: /status remembers that it saw it running.
+    c.setRunning(true);
+    t += 1_000;
+    expect(await reconcileEndedRun({ container: c, store, gate, now })).toBe(false);
+    const seenAt = t;
+    expect(store.peek()?.runningSeenAt).toBe(seenAt);
+    t += 5_000;
+    await reconcileEndedRun({ container: c, store, gate, now });
+    expect(store.peek()?.runningSeenAt).toBe(seenAt);
+    // Now `running: false` is an end.
+    c.setRunning(false);
+    expect(await reconcileEndedRun({ container: c, store, gate, now })).toBe(true);
+    expect(store.peek()).toMatchObject({ outcome: "unknown", exitCode: null, endedAt: t });
+  });
+
+  it("#851: never seen running and no summary — closed only once the ceiling has passed", async () => {
     const c = lostMonitorContainer();
     const store = memoryStore();
     const gate = { starting: false };
@@ -194,12 +223,41 @@ describe("#849 (1): the run record is finalised without monitor()", () => {
     const now = () => t;
     await startPipelineRun({ container: c, entrypoints, store, env: FULL_ENV, gate, now }, SPEC);
     c.setRunning(false);
-    t += PIPELINE_RECONCILE_GRACE_MS - 1;
+    t = 10_000 + PIPELINE_MAX_RUN_MS - 1;
     expect(await reconcileEndedRun({ container: c, store, gate, now })).toBe(false);
-    expect(store.peek()?.endedAt).toBeUndefined();
     t += 1;
     expect(await reconcileEndedRun({ container: c, store, gate, now })).toBe(true);
     expect(store.peek()).toMatchObject({ outcome: "unknown", exitCode: null });
+  });
+
+  it("#851: the alarm re-arms (does not close) a not-yet-running record without evidence", async () => {
+    const c = lostMonitorContainer();
+    const store = memoryStore();
+    const gate = { starting: false };
+    let t = 1_000;
+    const now = () => t;
+    await startPipelineRun({ container: c, entrypoints, store, env: FULL_ENV, gate, now }, SPEC);
+    c.setRunning(false);
+    t = 120_000;
+    expect(await pipelineAlarm({ container: c, store, gate, now })).toEqual({
+      ok: true,
+      rescheduled: true,
+    });
+    expect(store.peek()?.endedAt).toBeUndefined();
+    expect(store.alarms.at(-1)).toBe(120_000 + PIPELINE_SETTLE_MS);
+    // Running at the next alarm: remembered; ended at the one after: closed.
+    c.setRunning(true);
+    t = 150_000;
+    await pipelineAlarm({ container: c, store, gate, now });
+    expect(store.peek()?.runningSeenAt).toBe(150_000);
+    c.setRunning(false);
+    t = 180_000;
+    expect(await pipelineAlarm({ container: c, store, gate, now })).toEqual({
+      ok: true,
+      rescheduled: false,
+    });
+    expect(store.peek()).toMatchObject({ outcome: "unknown", endedAt: 180_000 });
+    expect(c.calls.some(([k]) => k === "destroy")).toBe(false);
   });
 
   it("never touches a running Container, a start in progress or an ended record", async () => {

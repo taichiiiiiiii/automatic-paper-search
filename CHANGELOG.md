@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 2: #850 のレビューの続き（#851、Refs #849 #758）
+
+- `snapshot-capture.yml`: 秘密を使うジョブは develop からだけ動く（`if: github.ref == 'refs/heads/develop'`、テストで固定）。
+- 実行記録: 要約が無いとき、起動から 60 秒を過ぎて `running:false` と読めただけでは `unknown` で閉じない。前に `running:true` を見た記録（`runningSeenAt`）か、90 分の天井を過ぎたときだけ閉じる。アラームも証拠が無ければ閉じずに 30 秒後に見直す。
+- Container の snapshot 取得: 本文を流しながら sha256 を計算し、上限を超えたら読むのをやめる。content-length と実際の長さが違えば失敗。
+- runbook: snapshot の upload が終わったらすぐ `PIPELINE_ENABLED` を消す（Container の再生の直前にまた入れる）。
+
 ### Added — 段階 2: オフライン再生の snapshot を Container へ・実行記録の締め（#849、design 56 §4.1、Refs #718 #758）
 
 - 実行記録: `/status`・要約・アラームのどれからでも `endedAt`・`outcome` を書く。前は `monitor()` の後始末だけが書き、Durable Object の実体が入れ替わると `running:false` のまま空で残った（#758 の比較の記録）。要約の後はアラームを 30 秒後に早め、天井より前は動いている間かけ直す。締めても天井のアラームは消さない。

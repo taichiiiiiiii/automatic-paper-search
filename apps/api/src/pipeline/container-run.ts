@@ -93,6 +93,10 @@ export interface PipelineRunRecord {
   manifestKey?: string;
   /** #849: the offline snapshot this run replays (no egress at all). */
   snapshot?: SnapshotRef;
+  /** #851: when /status or the alarm first saw the Container `running`
+   * (evidence that a later `running: false` means it ended, not that it
+   * has not come up yet). */
+  runningSeenAt?: number;
 }
 
 /**
@@ -467,13 +471,38 @@ export async function recordRunSummary(
 
 /**
  * #849: how soon after the summary the Durable Object looks again (alarm)
- * whether the Container has exited, and how long after the start a
- * Container that reports `running: false` with no summary is still given
- * before its record is closed as `unknown` (start() returned, but the
- * runtime may not report the new Container as running yet).
+ * whether the Container has exited (also the re-check interval of an alarm
+ * that finds an open record without evidence of its end, #851).
  */
 export const PIPELINE_SETTLE_MS = 30_000;
-export const PIPELINE_RECONCILE_GRACE_MS = 60_000;
+
+/**
+ * #851: whether `running: false` may be taken as the end of `record`'s run.
+ * `running` is false both after the Container ended and before the runtime
+ * reports a just-started one (#849 used a fixed 60 s grace, which a slow
+ * image pull outlives: the record would be closed `unknown` while the run
+ * was still coming up). Evidence is one of: the wrapper's summary (posted
+ * just before it exits), a `running: true` seen earlier by /status or the
+ * alarm (`runningSeenAt`), or the 90-min ceiling having passed (the run can
+ * no longer be legitimately alive).
+ */
+export function endEvidence(record: PipelineRunRecord, now: number): boolean {
+  return (
+    record.summary !== undefined ||
+    record.runningSeenAt !== undefined ||
+    now >= record.startedAt + PIPELINE_MAX_RUN_MS
+  );
+}
+
+/** #851: records the first `running: true` observation of an open run. */
+async function noteRunning(
+  store: Pick<RunStore, "put">,
+  cur: PipelineRunRecord,
+  now: number,
+): Promise<void> {
+  if (cur.endedAt === undefined && cur.runningSeenAt === undefined)
+    await store.put({ ...cur, runningSeenAt: now });
+}
 
 /**
  * #849: closes a record whose Container is no longer running but whose end
@@ -485,9 +514,11 @@ export const PIPELINE_RECONCILE_GRACE_MS = 60_000;
  * 90-min ceiling alarm — the first parity pair (#758) showed exactly that:
  * a summary with exitCode 0 and an unended record. Now /status, the summary
  * and every alarm reconcile it: outcome from the summary's exit code, else
- * `unknown`. The ceiling alarm is left in place (it then finds the record
- * ended and does nothing but delete itself), so this can never remove a
- * running Container's ceiling.
+ * `unknown` — but only with evidence that the run ended (#851,
+ * `endEvidence`); a `running: true` reading is remembered as that evidence.
+ * The ceiling alarm is left in place (it then finds the record ended and
+ * does nothing but delete itself), so this can never remove a running
+ * Container's ceiling.
  */
 export async function reconcileEndedRun(deps: {
   container: Pick<ContainerControl, "running">;
@@ -495,11 +526,15 @@ export async function reconcileEndedRun(deps: {
   gate: StartGate;
   now: () => number;
 }): Promise<boolean> {
-  if (deps.gate.starting || deps.container.running) return false;
+  if (deps.gate.starting) return false;
   const cur = await deps.store.get();
   if (cur === null || cur.endedAt !== undefined) return false;
   const now = deps.now();
-  if (cur.summary === undefined && now - cur.startedAt < PIPELINE_RECONCILE_GRACE_MS) return false;
+  if (deps.container.running) {
+    await noteRunning(deps.store, cur, now);
+    return false;
+  }
+  if (!endEvidence(cur, now)) return false;
   // Re-read after the await: the record may have changed meanwhile.
   if (deps.container.running) return false;
   await deps.store.put({ ...cur, endedAt: now, ...unobservedEnd(cur) });
@@ -534,7 +569,8 @@ export async function settleAfterSummary(
  * still runs keeps running and the alarm comes back after
  * PIPELINE_SETTLE_MS (never later than the ceiling); one that has ended has
  * its record closed (stopPipelineRun with nothing running = the summary's
- * outcome or unknown). At or after the ceiling: `timed_out` as before.
+ * outcome or unknown) — #851: only with `endEvidence`, otherwise the alarm
+ * also comes back later. At or after the ceiling: `timed_out` as before.
  */
 export async function pipelineAlarm(deps: {
   container: ContainerControl;
@@ -545,11 +581,17 @@ export async function pipelineAlarm(deps: {
   if (deps.gate.starting) return { ok: false, error: "starting" };
   const cur = await deps.store.get();
   const now = deps.now();
-  if (cur !== null && cur.endedAt === undefined && deps.container.running) {
+  if (cur !== null && cur.endedAt === undefined) {
     const ceiling = cur.startedAt + PIPELINE_MAX_RUN_MS;
     if (now < ceiling) {
-      await deps.store.setAlarm(Math.min(ceiling, now + PIPELINE_SETTLE_MS));
-      return { ok: true, rescheduled: true };
+      const running = deps.container.running;
+      if (running) await noteRunning(deps.store, cur, now);
+      // #851: not running yet and no evidence it ever ran: still coming up
+      // (or lost) — look again later; the ceiling closes it at the latest.
+      if (running || !endEvidence(cur, now)) {
+        await deps.store.setAlarm(Math.min(ceiling, now + PIPELINE_SETTLE_MS));
+        return { ok: true, rescheduled: true };
+      }
     }
   }
   const r = await stopPipelineRun(deps, "timed_out");

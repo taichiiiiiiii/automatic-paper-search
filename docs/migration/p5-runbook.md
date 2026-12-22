@@ -815,7 +815,9 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
    ```
    各テーマのジョブが「runner の再生 = capture」（`--require-identical`）で緑なら runner 側は合格。step summary に「要求の数・archive の sha256・runner の再生の判定・復元の時間・公開中の lineage との比較」の表が出る。artifact `snapshot-capture-<theme>-<run>-1` に `run.json`（Container の start に渡す `args`・`features`・`snapshot` と、capture の `lineage.json` の sha256）・capture と再生の `lineage.json`・報告。snapshot そのもの（API の生の答え）は artifact に入れない。R2 の `snapshots/<theme>/<id>/` にだけある。
    - upload の step が 404 なら `PIPELINE_ENABLED` が off。409 `exists` なら同じ `snapshot_id` が既にある（新しい id で流し直す）。
-3. Container で再生（テーマごと。`run.json` の `start_body` の `runId` だけ新しくする）:
+   - このワークフローは秘密を使うので develop からだけ動く（#851: `--ref` が develop 以外ならジョブは skip）。
+   - **upload が終わったら（緑でも赤でも）すぐにスイッチを切る**（#851）: `printf 'y\n' | pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`、`/status` が 404 になるのを確かめる。Container の再生を続けて流すときは、3. の直前にもう一度 1. で入れる（使うあいだだけ on）。
+3. Container で再生（テーマごと。`run.json` の `start_body` の `runId` だけ新しくする。直前に 1. でスイッチを入れる。1 本ずつ）:
    ```bash
    U=https://paperpilot-pipeline.puuptdbkh082.workers.dev
    D=$(mktemp -d); gh run download <run id> -D "$D"
