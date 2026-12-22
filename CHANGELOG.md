@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — オフライン再生: 埋め込みのベクトルも snapshot に凍結する（#856、Refs #849 #758）
+
+- 話題の門の埋め込み（q8 モデル）の数値は CPU で少し違い、同じ snapshot でも runner と Container（と Mac）で境目の 1 本の採否が変わって `meta.completeness.expansions_attempted` が 13 と 12 になった（最後のノード・辺は同じ）。capture の終わりにその run で計算したベクトルを `embeddings.json` として snapshot に入れ、再生ではそれを再生用のキャッシュに戻してモデルを動かさない。壊れたファイルは何も変える前に拒む。ふだんの生成は変わらない。
+
 ### Fixed — オフライン再生: capture・再生では arXiv の種ページを先読みしない（#854、Refs #849 #758）
 
 - 先読みがどこまで進むかは時間しだいで、Container の再生が capture に無い arXiv のページを求めて exit 7 で止まった（Flash Attention）。`PAPERPILOT_OFFLINE_CAPTURE` / `_REPLAY` のときは先読みを止め、要求の並びを本体の歩き方だけで決める。ふだんの生成は変わらない。
