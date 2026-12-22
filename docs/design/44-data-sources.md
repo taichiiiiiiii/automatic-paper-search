@@ -8,7 +8,7 @@
 
 ## 0. 結論（先に）
 
-1. **OpenAlex の 429 の主因は「キーなし予算」**。2026-02-13 以降、キーなしの予算は **$0.10/日（1,000 credits）** しかない。search は 1 回 10 credits なので、**1 日 100 回**で尽きる。上限は毎日 0:00 UTC にリセットされる。GitHub Actions の共有 IP では、ほぼ確実に枯渇する。
+1. **OpenAlex の 429 の主因は「キーなし予算」**。2026-02-13 以降、キーなしの予算は **$0.10/日（1,000 credits）** しかない。search は 1 回 10 credits なので、**1 日 100 回**で尽きる。上限のリセットは 2026-12-16 から固定時刻（アカウント/ネットワークごと。UTC 0 時ではない）。GitHub Actions の共有 IP では、ほぼ確実に枯渇する。
    → **無料 API キー（$1/日 = 10,000 credits）を Secret `OPENALEX_API_KEY` として登録するのが最優先**。`mailto`（polite pool）は 2026-02 に廃止済みで、もう効果はない。
 2. **参考文献リストの主ソースは Semantic Scholar（S2）`/paper/batch` にする**。`references.paperId,references.title` を指定すると、最大 500 件を 1 回で取れる。実測では、OpenAlex で 0 件だった FlashAttention 1/2/3 の参考文献を S2 は 111/20/61 件返した。
    fallback は **arXiv の LaTeX ソースに入っている `.bbl`** にする。FA1 では `\bibitem` が 94 件あった。
@@ -24,14 +24,14 @@
 | 項目 | 内容（出典） |
 |---|---|
 | キー | **2026-02 から実質必須**。公式ブログ「API keys are now required」。キーなしでも動くが「デモ用途のみ。本番利用には向かない」。キーは無料（アカウント作成後 openalex.org/settings/api）。`api_key=` パラメータまたは `Authorization: Bearer` で送る。 |
-| 予算 | 無料キーは **$1/日**、キーなしは **$0.10/日**（10 倍差）。リセットは 0:00 UTC。プリペイド追加は $1 単位。年額プランは Member $5k（$20/日）、Member+ $10k（$100/日、daily sync 付き）、Partner $20k〜。 |
+| 予算 | 無料キーは **$1/日**、キーなしは **$0.10/日**（10 倍差）。リセットは固定時刻（アカウント/ネットワークごと。2026-12-16 から UTC 0 時ではない）。プリペイド追加は $1 単位。年額プランは Member $5k（$20/日）、Member+ $10k（$100/日、daily sync 付き）、Partner $20k〜。 |
 | 単価 | ID/DOI 単体取得は**無料**。list+filter は $0.0001（1 credit）。search と semantic search は $0.001（10 credits）。rerank は +10 credits。content（PDF）は $0.01。 |
 | その他の上限 | 速度上限は 2026-12-15 時点で更新: 2026-06-27 以降、キーあり 30 req/s、キーなし 10 req/s（旧記載は 100 req/s。根拠: https://help.openalex.org/api/authentication/ 、実測は .daily の 2026-12-15 評価）。超えると 429。`per_page` 最大 100、OR 値は最大 100、basic paging は 10,000 件まで（それ以上は cursor）。 |
 | 実測 | キーなしで `filter=doi:A\|B\|C` を実行：`x-ratelimit-limit: 1000`、`x-ratelimit-limit-usd: 0.1`、`cost 1 credit`。この時点で残り 674 credits、reset まで 42,798 秒。FA1/2/3 は `referenced_works_count = 0` を確認（既知の欠損。GitHub issue #7 の "Attention Is All You Need" と同じ症状）。2026-12-15 時点で更新: FlashAttention の W4281758439 は W7133227460 に統合され、`referenced_works_count = 78` になった（上の 0 件は取得当時の値で、現在は古い）。 |
 | polite pool | **廃止**。Deprecations ページに「Historical: Polite Pool — before February 2026 … mailto」とある。`mailto` を付けても予算は増えない。 |
 | ライセンス | データは **CC0**。帰属表示は法的義務ではないが、表示を推奨。 |
 | bulk | 全件スナップショットは無料でダウンロードできる（CC0、S3）。ただし数百 GB 規模なので Actions には不向き。daily sync は Member+ 以上の特典。 |
-| CI での推奨 | (1) キーを Secret に登録する。(2) ID はまとめて `filter=openalex:W1\|W2…` または `doi:` の OR で引く（100 件で 1 credit）。(3) `select=` で必要なフィールドだけ取る。(4) `per_page=100`。(5) search の回数を最小にし、結果をキャッシュする。(6) 429 では `Retry-After` に従い指数バックオフする。日次予算を使い切った場合の 429 は、待っても回復しない（reset は 0:00 UTC）。`X-RateLimit-Remaining` を見て打ち切る。(7) `/rate-limit?api_key=` で残量を記録する。 |
+| CI での推奨 | (1) キーを Secret に登録する。(2) ID はまとめて `filter=openalex:W1\|W2…` または `doi:` の OR で引く（100 件で 1 credit）。(3) `select=` で必要なフィールドだけ取る。(4) `per_page=100`。(5) search の回数を最小にし、結果をキャッシュする。(6) 429 では `Retry-After` に従い指数バックオフする。日次予算を使い切った場合の 429 は、待っても回復しない（リセットは固定時刻で UTC 0 時ではない）。`X-RateLimit-Remaining` を見て打ち切る。(7) `/rate-limit?api_key=` で残量を記録する。 |
 
 予算の目安（無料キー）：search 1,000 回/日、または list 10,000 回/日。1 テーマあたり search 20 回 + list 200 回でも 400 credits で、余裕がある。
 
