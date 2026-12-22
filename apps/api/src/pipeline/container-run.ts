@@ -303,6 +303,10 @@ export interface PipelineStatusSummary {
   status: RunSummary["status"];
 }
 
+function endedByStop(run: PipelineRunRecord | null): boolean {
+  return run?.outcome === "stopped" || run?.outcome === "timed_out";
+}
+
 export async function pipelineStatus(deps: {
   container: Pick<ContainerControl, "running">;
   store: Pick<RunStore, "get">;
@@ -321,7 +325,10 @@ export async function pipelineStatus(deps: {
     run,
     // monitor()'s code first; the summary's while (or when) monitor() has
     // not reported (e.g. a run longer than monitor()'s eviction window).
-    exitCode: run?.exitCode ?? s?.exitCode ?? null,
+    // #842 review L2: a run the operator stopped or the ceiling ended has
+    // no exit code of its own — the summary a killed wrapper may still post
+    // (e.g. 143) is never shown as one.
+    exitCode: endedByStop(run) ? null : (run?.exitCode ?? s?.exitCode ?? null),
     summary:
       s === undefined
         ? null
