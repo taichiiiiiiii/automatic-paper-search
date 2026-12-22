@@ -55,7 +55,9 @@ import { LINEAGE_LLM_ENV, type LineageLlmMode, resolveLineageLlm } from "../shar
 import {
   EXIT_OFFLINE_MISS,
   failClosedEmbedder,
+  OFFLINE_CAPTURE_ENV,
   OFFLINE_CREDENTIAL_ENVS,
+  OFFLINE_REPLAY_ENV,
   type OfflineDepsOverrides,
   type OfflineSession,
   resolveGitSha,
@@ -440,6 +442,14 @@ export function s2CountRetryFromEnv(
   return env[S2_COUNT_RETRY_ENV]?.trim().toLowerCase() === "off" ? null : S2_COUNT_RETRY;
 }
 
+/** #854: an offline capture or replay (`PAPERPILOT_OFFLINE_CAPTURE` /
+ * `PAPERPILOT_OFFLINE_REPLAY` set and non-empty). */
+export function offlineRun(env: Readonly<Record<string, string | undefined>>): boolean {
+  return (
+    (env[OFFLINE_CAPTURE_ENV] ?? "").trim() !== "" || (env[OFFLINE_REPLAY_ENV] ?? "").trim() !== ""
+  );
+}
+
 /**
  * R2-28: the opt-in evidence sources of {@link BuildThemeLineageDeps}
  * (arXiv HTML contexts, Crossref reference lists, DBLP venues) from the
@@ -480,8 +490,15 @@ export function optInEvidenceDeps(
           // #605: one 15 s pacer for every arxiv.org request of the process
           // (the auto-expand retry builds a second source), and the seeds'
           // pages requested in idle slots (`=off` disables the prefetch).
+          // #854: never in an offline capture / replay — how far the
+          // prefetch gets before the walk overtakes it depends on timing,
+          // so a replay could ask for a page the capture never fetched
+          // (exit 7). Without it the requests follow the walk alone; the
+          // output is the same (a prefetched page only stands in for the
+          // walk's own request of it).
           pacer: processArxivPacer(),
-          prefetchSeeds: env[ARXIV_HTML_PREFETCH_ENV]?.trim().toLowerCase() !== "off",
+          prefetchSeeds:
+            env[ARXIV_HTML_PREFETCH_ENV]?.trim().toLowerCase() !== "off" && !offlineRun(env),
         }
       : null,
     crossref: switchOn(env, CROSSREF_ENV, warn)
