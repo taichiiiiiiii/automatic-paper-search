@@ -396,6 +396,43 @@ async function startLocked(
   return { status: 202, body: { ok: true, runId: spec.runId, startedAt } };
 }
 
+/**
+ * #869: re-applies the inactivity timeout of a Container that is already
+ * running, from a Durable Object instance that did not start it.
+ *
+ * `setInactivityTimeout()` belongs to the Durable Object INSTANCE: "Each
+ * Durable Object instance sets its own timeout. A Durable Object that
+ * restarts ... starts without one. Set the timeout after `start()`, and set
+ * it again in the constructor when the container is already running"
+ * (Durable Object Container API docs). Without one, "Cloudflare stops the
+ * container shortly after the Durable Object becomes inactive". Before
+ * this, only `startPipelineRun` set it. When the instance that ran the start
+ * was evicted while nobody called it (shadow replays left unpolled for
+ * 140–170 s), the next `/status` built a new instance with NO timeout, and
+ * the Container got SIGTERM (exit 143) ~20 s after that request ended; a
+ * run polled every 20 s from the start never lost its first instance and
+ * finished. The worker calls this in the constructor (inside
+ * `blockConcurrencyWhile`, so no request runs before it) and again at the
+ * top of status/alarm/summary (idempotent). The ceiling alarm still bounds
+ * the run: the timeout only keeps an idle object from stopping it early.
+ * Never throws (a failure is logged; the alarm still applies).
+ */
+export async function resumeInactivityTimeout(deps: {
+  container: Pick<ContainerControl, "running" | "setInactivityTimeout">;
+  log?: (line: string) => void;
+}): Promise<boolean> {
+  if (!deps.container.running) return false;
+  try {
+    await deps.container.setInactivityTimeout(PIPELINE_MAX_RUN_MS);
+    return true;
+  } catch (error) {
+    deps.log?.(
+      `pipeline: setInactivityTimeout on a running Container failed (${error instanceof Error ? error.message : String(error)}); the ceiling alarm still applies`,
+    );
+    return false;
+  }
+}
+
 /** #841: /status's compact, secret-free view of the summary. */
 export interface PipelineStatusSummary {
   nodes: number | null;
