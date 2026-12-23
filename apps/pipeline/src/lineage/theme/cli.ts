@@ -119,6 +119,9 @@ export interface ThemeCliArgs {
   llmStrict: "off" | "ambiguous" | "all";
   primarySource: "s2" | "openalex";
   allowIncomplete: boolean;
+  /** #916: `--allow-left-out` — skip only the #618 left-out gate (the
+   * expansion gate stays); regen-themes' `allow_left_out` input. */
+  allowLeftOut: boolean;
   autoExpand: boolean;
   deferSparseExpansion: boolean;
   /** R2-2b: BFS admission gate on/off (`--no-topic-gate`). */
@@ -169,6 +172,7 @@ const THEME_CLI_SPEC = {
     default: "s2",
   },
   "allow-incomplete": { type: "boolean" as const },
+  "allow-left-out": { type: "boolean" as const },
   "auto-expand": { type: "boolean" as const },
   // R2-50: skip the in-run sparse trigger (the workflow's upgrade job rebuilds
   // a sparse result expanded AFTER the quick one is published).
@@ -215,6 +219,7 @@ export function parseArgs(argv: readonly string[]): ThemeCliArgs {
     llmStrict: parsed["llm-strict"] as "off" | "ambiguous" | "all",
     primarySource: parsed["primary-source"] as "s2" | "openalex",
     allowIncomplete: parsed["allow-incomplete"] as boolean,
+    allowLeftOut: parsed["allow-left-out"] === true,
     autoExpand: parsed["auto-expand"] as boolean,
     deferSparseExpansion: parsed["defer-sparse-expansion"] === true,
     topicGate: !(parsed["no-topic-gate"] as boolean),
@@ -779,12 +784,20 @@ export function credentialValues(
  * options with the per-machine paths (`--output`, `--result-json`) dropped,
  * so a runner and a Container replaying the same build compare equal. */
 export function normalizeThemeArgv(argv: readonly string[]): unknown {
-  const { now, ...args } = parseArgs(argv);
+  const { now, allowLeftOut, ...args } = parseArgs(argv);
   // #849: `now` only when given, so snapshots captured before `--now`
-  // existed still compare equal to a replay without it.
-  return now == null
-    ? { ...args, output: null, resultJson: null }
-    : { ...args, output: null, resultJson: null, now };
+  // existed still compare equal to a replay without it. #916: the same for
+  // `allowLeftOut` — a key that is always present would refuse (argv
+  // differs, exit 2) every snapshot captured before `--allow-left-out`.
+  // A field added to ThemeCliArgs later must follow this rule too (pinned
+  // by allowLeftOutArgv916.test.ts against a pre-#916 manifest argv).
+  return {
+    ...args,
+    output: null,
+    resultJson: null,
+    ...(now == null ? {} : { now }),
+    ...(allowLeftOut ? { allowLeftOut: true } : {}),
+  };
 }
 
 /** #758: a replay that missed the snapshot overwrites `--result-json` with
@@ -1101,6 +1114,7 @@ async function runThemeCliOnline(
         llmStrict: args.llmStrict,
         primarySource: args.primarySource,
         allowIncomplete: args.allowIncomplete,
+        allowLeftOut: args.allowLeftOut,
         // The CLI is the one caller that treats 0 edges as a failure.
         allowEdgeless: false,
         topicScope: { gate: args.topicGate, minSupport: args.topicMinSupport },

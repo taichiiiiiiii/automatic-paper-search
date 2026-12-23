@@ -33,10 +33,9 @@ import { citationDetailEnabled } from "../classify/citationFunction.js";
 import { isPaperId, LINEAGE_ARTIFACT_VERSION, validateLineageArtifact } from "../contract/v1.js";
 import {
   BuildCompleteness,
-  expansionGateBlocks,
   focusIds,
   IncompleteBuildError,
-  leftOutGateBlocks,
+  themeIncompleteGateBlocks,
 } from "../fetch-state/completeness.js";
 import { FallbackProvider, type LabelledUsage, usageOf } from "../llm/fallback.js";
 import { fetchRelated } from "../shared/fetchRelated.js";
@@ -302,6 +301,10 @@ export interface BuildThemeLineageOptions {
   llmStrict?: "off" | "ambiguous" | "all";
   primarySource?: "s2" | "openalex";
   allowIncomplete?: boolean;
+  /** #916: skip only the #618 left-out gate (`--allow-left-out`); the
+   * expansion gate still refuses a build that lost published content to a
+   * failed fetch. `allowIncomplete` skips both. */
+  allowLeftOut?: boolean;
   /** When `false`, a 0-edge result throws `ZeroEdgeBuildError` instead of
    * being written. Defaults to `true` (today's library-caller default). */
   allowEdgeless?: boolean;
@@ -520,6 +523,7 @@ export async function buildThemeLineage(
     lineageLlm = "on",
     primarySource = "s2",
     allowIncomplete = false,
+    allowLeftOut = false,
     allowEdgeless = true,
     excludeDatasetPapers = datasetExclusionEnabled(),
     topicScope: topicScopeOptions = {},
@@ -1591,36 +1595,29 @@ export async function buildThemeLineage(
   if (!completeness.subjectComplete) {
     throw new IncompleteBuildError(completeness.subjectGateMessage());
   }
-  if (!allowIncomplete) {
-    const blocked = expansionGateBlocks(completeness, {
-      newNodeCount: orderedNodes.length,
-      newEdgeCount: orderedEdges.length,
-      publishedPath: outPath,
-      newNodes: orderedNodes,
-      newEdges: orderedEdges,
-      // R2-76: published dataset/benchmark papers are gone on purpose:
-      // those the rule flags on the published node itself, and those this
-      // build excluded (meta.excluded_dataset_papers) — the OpenAlex
-      // type=dataset signal is not in the published node, so without the
-      // second test such a node would be counted as lost (exit 4).
-      ...(excludeDatasetPapers
-        ? {
-            isIntentionalExclusion: intentionalDatasetExclusion(excludedDatasetIds),
-          }
-        : {}),
-    });
+  {
+    const blocked = themeIncompleteGateBlocks(
+      completeness,
+      {
+        newNodeCount: orderedNodes.length,
+        newEdgeCount: orderedEdges.length,
+        publishedPath: outPath,
+        newNodes: orderedNodes,
+        newEdges: orderedEdges,
+        // R2-76: published dataset/benchmark papers are gone on purpose:
+        // those the rule flags on the published node itself, and those this
+        // build excluded (meta.excluded_dataset_papers) — the OpenAlex
+        // type=dataset signal is not in the published node, so without the
+        // second test such a node would be counted as lost (exit 4).
+        ...(excludeDatasetPapers
+          ? {
+              isIntentionalExclusion: intentionalDatasetExclusion(excludedDatasetIds),
+            }
+          : {}),
+      },
+      { allowIncomplete, allowLeftOut },
+    );
     if (blocked) throw new IncompleteBuildError(blocked);
-    // #618: a published node OpenAlex's batch answer left out is gone
-    // without a failed expansion, so the gate above never looked.
-    const leftOutBlocked = leftOutGateBlocks(completeness, {
-      publishedPath: outPath,
-      newNodes: orderedNodes,
-      newEdges: orderedEdges,
-      ...(excludeDatasetPapers
-        ? { isIntentionalExclusion: intentionalDatasetExclusion(excludedDatasetIds) }
-        : {}),
-    });
-    if (leftOutBlocked) throw new IncompleteBuildError(leftOutBlocked);
   }
 
   if (!allowEdgeless && orderedEdges.length === 0) {

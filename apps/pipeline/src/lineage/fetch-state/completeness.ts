@@ -698,9 +698,32 @@ export function leftOutGateBlocks(
     `${LEFT_OUT_REFUSAL_PREFIX} ${completeness.leftOutIds.size} requested id(s) ` +
     `(merged, expansion or pulled works its list view omits) and ${parts.join(" and ")}. ` +
     "Refusing to drop published content without a recorded failure (#618); check those " +
-    "works, or pass --allow-incomplete" +
+    "works, or pass --allow-left-out" +
     (review.length > 0
       ? ` (to review: ${review.join(", ")}${goneNodes.size > 3 ? ", ..." : ""}).`
       : ".")
   );
+}
+
+/** #916: the theme build's two exit-4 gates in order. `allowIncomplete`
+ * (CLI `--allow-incomplete`, manual local use) skips both;
+ * `allowLeftOut` (CLI `--allow-left-out`, regen-themes' `allow_left_out`
+ * input after a human checked a #618 refusal) skips ONLY
+ * {@link leftOutGateBlocks}, so a published node/edge lost to a fresh
+ * failed expansion in that same rerun is still refused. */
+export function themeIncompleteGateBlocks(
+  completeness: BuildCompleteness,
+  input: ExpansionGateInput & { newNodes: readonly unknown[]; newEdges: readonly unknown[] },
+  {
+    allowIncomplete = false,
+    allowLeftOut = false,
+  }: { allowIncomplete?: boolean; allowLeftOut?: boolean } = {},
+): string | null {
+  if (allowIncomplete) return null;
+  const blocked = expansionGateBlocks(completeness, input);
+  if (blocked) return blocked;
+  // #618: a published node OpenAlex's batch answer left out is gone
+  // without a failed expansion, so the gate above never looked.
+  if (allowLeftOut) return null;
+  return leftOutGateBlocks(completeness, input);
 }

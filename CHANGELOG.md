@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — regen-themes の人が通す入口を #618 の関門だけに狭める（Fixes #916）
+
+- `regen-themes` の入力を `allow_left_out` にし、書いたテーマに新しい CLI フラグ `--allow-left-out` を渡す。外すのは OpenAlex が外した公開論文の関門（#618）だけで、展開の失敗による縮小の関門は残す。前は `--allow-incomplete` を渡していたので、人が確かめて回した再実行がたまたま一時的な取得失敗で公開ノード・辺を失っても公開されえた。前の名前 `allow_incomplete` は同じ意味の別名（非推奨の警告つき）。CLI の `--allow-incomplete`（両方を外す）は手元での手動利用のために残す
+- 要約の「Rebuilt with --allow-left-out」は実際に作り直せた（rc=0）テーマだけに出す。publish guard の拒否（`refused:`）の理由も 1 行にまとめ、理由は 400 文字（コードポイント）で切る（マルチバイト文字の途中で切らない）
+- snapshot の manifest に記録する正規化済みの引数（`normalizeThemeArgv`）には、`--allow-left-out` を付けたときだけ `allowLeftOut: true` を入れる（#849 の `now` と同じ）。常に `allowLeftOut: false` を入れていたので、#916 より前に R2 へ撮った snapshot の再生がすべて「argv differs」（exit 2）で拒まれていた（レビューで判明）
+- `regen-themes`: `allow_left_out` に書いたテーマが別の関門（展開の関門など）で止まったら `::error::` と要約の「Listed in allow_left_out but refused」の行で示す。両方の入力に同じテーマがあれば 1 回に数える。非推奨の警告は `allow_incomplete` が実際にテーマを書いたときだけ。README の CLI のフラグに `--allow-left-out` を足す
+- テスト: `allowLeftOut916.test.ts`（フラグの解釈と build までの受け渡し、`--allow-left-out` でも展開の関門は止める、`--allow-incomplete` は両方外す）、`i914-regen-left-out.test.ts`（偽の CLI で `--allow-left-out` だけが渡る、別名、展開の関門で止まったテーマは「Rebuilt with」に出ず「Listed in allow_left_out but refused」に出る、重複の除去、非推奨の警告の条件、1 行化と UTF-8 での切り方）、`allowLeftOutArgv916.test.ts`（フラグなしなら manifest の引数に `allowLeftOut` が無い、#916 より前の R2 の snapshot の manifest の引数とバイト一致）。通常の出力・公開データは変わらない
+
 ### Changed — #618 の続き: 止まったテーマの見える化・人が通す入口・テスト（Refs #914）
 
 - `regen-themes` は exit 4 のテーマを結果 JSON の理由つきで要約に出し、OpenAlex が外した公開論文による拒否（#618）は `::error::` にして `verdict` を失敗にする（統合待ちで止まったテーマが埋もれない）

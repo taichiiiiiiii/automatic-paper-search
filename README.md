@@ -126,7 +126,7 @@ pnpm exec tsx apps/pipeline/src/lineage/conference/buildConferenceLineageCli.ts 
 ```
 
 - **テーマの家系図は既定で LLM を使いません**（`PAPERPILOT_LINEAGE_LLM` が未設定か `off`。`--lineage-llm on|off` が優先）。関係は Semantic Scholar の引用文・引用の意図、OpenAlex / S2 の参照リスト、題名の版、基礎文献の allowlist から規則で決め、話題の絞り込みに `Xenova/bge-small-en-v1.5`（q8）の埋め込みを使います（`lineage/theme/noLlmRelation.ts`、`topicEmbedding.ts`）。LLM を使うのは `PAPERPILOT_LINEAGE_LLM=on` または `--lineage-llm on` のときだけで、そのときに限り `--llm-strict` が効きます（LLM なしのとき CLI は `ignored` と出します）。LLM を使うときの鍵は `PAPERPILOT_GROQ_API_KEY` を優先し、無ければ `PAPERPILOT_GEMINI_API_KEY` を使います。無料枠なら Groq を勧めます。
-- テーマ CLI の主なフラグ: `--theme`（必須）、`--depth`（既定 2）、`--seeds`（既定 8）、`--width`（既定 8）、`--since-year`、`--primary-source`（`s2` / `openalex`、既定 `s2`）、`--llm-strict`（`off` / `ambiguous` / `all`、既定 `off`）、`--lineage-llm`（`on` / `off`）、`--auto-expand`、`--allow-incomplete`。workflow は `--llm-strict ambiguous` も渡しますが、既定の LLM なしでは効きません。失敗の終了コードは 2（引数・入力）、3（辺 0 件）、4（不完全な取得）、5（根拠のある関係の割合が閾値未満）、6（公開済みを隠す・縮める書き換え）。どれも公開済みのファイルを変えません。
+- テーマ CLI の主なフラグ: `--theme`（必須）、`--depth`（既定 2）、`--seeds`（既定 8）、`--width`（既定 8）、`--since-year`、`--primary-source`（`s2` / `openalex`、既定 `s2`）、`--llm-strict`（`off` / `ambiguous` / `all`、既定 `off`）、`--lineage-llm`（`on` / `off`）、`--auto-expand`、`--allow-incomplete`（展開の関門と #618 の関門の両方を外す。手元だけ）、`--allow-left-out`（#618 の「OpenAlex が公開済みの論文を返さなかった」関門だけを外す。展開の関門は残る。regen-themes の `allow_left_out` 入力が渡す）。workflow は `--llm-strict ambiguous` も渡しますが、既定の LLM なしでは効きません。失敗の終了コードは 2（引数・入力）、3（辺 0 件）、4（不完全な取得）、5（根拠のある関係の割合が閾値未満）、6（公開済みを隠す・縮める書き換え）。どれも公開済みのファイルを変えません。
 - 家系図の JSON は builder だけが作ります。手で編集しません。
 - テーマのビューアは「家系図」（年ごとの家系図）と「年×被引用」（横軸に年、縦軸に被引用数の対数）を切り替えられます。辺の色は関係の種別（`supersedes` / `successor` / `extends` / `ablation` / `baseline_only` / `contrasts`）で分かれます。
 
