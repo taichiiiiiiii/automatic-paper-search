@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — snapshot-capture の run.json の step が bash の文法の誤りで必ず落ちていた（Refs #864）
+
+- `snapshot-capture.yml` の「Write run.json」は単引用符で囲んだ `node -e '…'` の中に、JS のコメントのアポストロフィ（#860・#864 で足した「runner's」「run's」）があり、引用がそこで閉じて bash が step 全体を拒んでいた（run 51223343193 の flash-attention）。#861 の後の capture は run.json を書けず upload もされない。コメントからアポストロフィを外し、すべてのワークフローと setup-pnpm の bash の `run:` を `bash -n` で確かめるテストを足した。
+
 ### Changed — 埋め込みのずれの測定の失敗のログを固定の文だけに、flash-attention のずれの原因の見立て（#864 の後、Refs #864）
 
 - 埋め込みのずれ・batch の影響の測定が失敗したとき、ログに出すのはこのモジュールが自分で投げた固定の文（数字と固定の名前だけ）だけにし、ほかの失敗（JSON の読み込み・ONNX の実行など）は失敗の種類の名前だけを出す（trace には論文の要旨が入るため）。1 KiB の run の要約の最悪の大きさのテストを、Worker が受け付ける一番長い値（6 桁の小数の一番長い形、上限の数、`degraded_classification`・`unaudited`）で確かめる形にした。
