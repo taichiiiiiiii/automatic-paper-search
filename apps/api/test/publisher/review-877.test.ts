@@ -15,7 +15,7 @@ import {
 } from "@paperpilot/core/rollback-plan";
 import { isServedRepoPath, servedThemeSlug } from "@paperpilot/core/served-paths";
 import { describe, expect, it } from "vitest";
-import { containerBuild, passedGate, servedOf, themePath, World } from "./harness.js";
+import { containerBuild, fakeTreeId, passedGate, servedOf, themePath, World } from "./harness.js";
 
 const isAggregate = (p: string) => servedThemeSlug(p) === null;
 
@@ -77,7 +77,7 @@ async function runRollbackJob(w: World): Promise<string> {
         base_tip: T,
         will_commit: true,
         themes: [...new Set(Object.keys(plan.restore).map((p) => servedThemeSlug(p)!))],
-        gate: passedGate(T, "ingest"),
+        gate: passedGate(T, "ingest", w.gateBinding(T, built.files)),
       });
       expect(reg.status, JSON.stringify(reg.body)).toBe(200);
       const tree = new Map([...w.git.tree(T)].filter(([p]) => !isServedRepoPath(p)));
@@ -88,6 +88,7 @@ async function runRollbackJob(w: World): Promise<string> {
         version_id: vid,
         commit_sha: commit,
         parent_shas: [T],
+        commit_tree: fakeTreeId(tree),
       });
       expect(led.status).toBe(200);
       const key = w.writeManifest(vid, commit, epoch, built.files);

@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fromRows, toRows } from "../../src/durable/publisher-object.js";
+import { GATE_FILES, GATE_TREE, passedGate } from "./harness.js";
 import { planRollbackRevert } from "../../src/publisher/plans.js";
 import {
   AUDITED_SLUGS,
@@ -27,7 +28,8 @@ import {
 
 const T0 = Date.UTC(2026, 11, 21);
 const SHA = (c: string) => c.repeat(40);
-const OK = { ok: true, reasons: [] };
+// #884: a manifest whose files digest equals the passed verdict's (GATE_FILES).
+const OK = { ok: true, reasons: [], files_sha256: GATE_FILES };
 
 function ctxAt(now: number, channels: RuleContext["channels"] = ["prod"]): RuleContext {
   let n = 0;
@@ -161,12 +163,14 @@ describe("§5.1 step order as a step function (ledger → manifest → ref → f
           base_tip: SHA("a"),
           will_commit: true,
           themes: ["gamma"],
+          gate: passedGate(SHA("a"), "publish"),
         });
       case "ledger":
         return ledgerCreated(s, c, lease, {
           version_id: vid(1),
           commit_sha: SHA("b"),
           parent_shas: [SHA("a")],
+          commit_tree: GATE_TREE,
         });
       case "prepare":
         return prepareCommit(
@@ -211,6 +215,7 @@ describe("§5.1 step order as a step function (ledger → manifest → ref → f
       version_id: vid(2),
       base_tip: SHA("a"),
       will_commit: false,
+      gate: passedGate(SHA("a"), "publish"),
     });
     expect(
       ledgerCreated(x.s, x.c, x.lease, {
@@ -247,6 +252,7 @@ describe("§5.1 step order as a step function (ledger → manifest → ref → f
       version_id: vid(1),
       commit_sha: SHA("b"),
       parent_shas: [SHA("c")],
+      commit_tree: GATE_TREE,
     });
     expect(r.body.error).toBe("parent_is_not_base_tip");
   });
@@ -256,12 +262,18 @@ describe("§5.1 step order as a step function (ledger → manifest → ref → f
     const c = ctxAt(T0, ["shadow"]);
     enqueue(s, c, { kind: "ingest", channel: "shadow" });
     const lease = claim(s, c).body.lease_id;
-    registerVersion(s, c, lease, { version_id: vid(1), base_tip: SHA("a"), will_commit: true });
+    registerVersion(s, c, lease, {
+      version_id: vid(1),
+      base_tip: SHA("a"),
+      will_commit: true,
+      gate: passedGate(SHA("a"), "ingest"),
+    });
     expect(
       ledgerCreated(s, c, lease, {
         version_id: vid(1),
         commit_sha: SHA("b"),
         parent_shas: [SHA("a")],
+        commit_tree: GATE_TREE,
       }).status,
     ).toBe(409);
     expect(
@@ -269,6 +281,7 @@ describe("§5.1 step order as a step function (ledger → manifest → ref → f
         version_id: vid(1),
         commit_sha: SHA("b"),
         parent_shas: [SHA("d"), SHA("a")],
+        commit_tree: GATE_TREE,
       }).status,
     ).toBe(200);
     expect(s.ledger[SHA("b")]!.ref).toBe("refs/heads/cf/shadow");
@@ -423,17 +436,23 @@ describe("storage rows", () => {
       payload: { event_time: "2026-12-21T00:00:00Z" },
     });
     const lease = claim(s, c).body.lease_id;
-    registerVersion(s, c, lease, {
-      version_id: vid(1),
-      base_tip: SHA("a"),
-      will_commit: true,
-      themes: ["g"],
-    });
-    ledgerCreated(s, c, lease, {
-      version_id: vid(1),
-      commit_sha: SHA("b"),
-      parent_shas: [SHA("a")],
-    });
+    expect(
+      registerVersion(s, c, lease, {
+        version_id: vid(1),
+        base_tip: SHA("a"),
+        will_commit: true,
+        themes: ["g"],
+        gate: passedGate(SHA("a"), "publish"),
+      }).status,
+    ).toBe(200);
+    expect(
+      ledgerCreated(s, c, lease, {
+        version_id: vid(1),
+        commit_sha: SHA("b"),
+        parent_shas: [SHA("a")],
+        commit_tree: GATE_TREE,
+      }).status,
+    ).toBe(200);
     excludeTheme(s, c, lease, { slug: "h", reason: "G2" });
     s.alerts.push({ seq: 99, at: T0, kind: "x", channel: "prod", detail: "d" });
     s.unattributable.prod = { since: T0, detail: "G5" };

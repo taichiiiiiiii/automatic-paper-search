@@ -12,7 +12,11 @@
  * step 9); this subset is what the DO itself can re-check cheaply.
  */
 
-import { isServedRepoPath, SERVED_EXACT_PATHS } from "@paperpilot/core/served-paths";
+import {
+  isServedRepoPath,
+  SERVED_EXACT_PATHS,
+  servedFilesDigestText,
+} from "@paperpilot/core/served-paths";
 import { type ManifestCheck, type VersionRow, validManifestKey } from "./rules.js";
 
 export interface ReleaseReader {
@@ -23,6 +27,16 @@ export interface ReleaseReader {
 }
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
+
+/**
+ * #884: sha256 (hex) of `servedFilesDigestText(files)` with WebCrypto — the
+ * same digest the gate writes as `files_sha256` (node:crypto there).
+ */
+export async function filesDigest(files: Readonly<Record<string, string>>): Promise<string> {
+  const bytes = new TextEncoder().encode(servedFilesDigestText(files));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...hash].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -58,6 +72,7 @@ export async function checkVersionManifest(
   if (m.data_commit !== row.data_commit) reasons.push("data_commit differs from the DO row");
   if (m.build_epoch !== row.build_epoch) reasons.push("build_epoch differs from the DO row");
   const shas = new Set<string>();
+  const byPath: Record<string, string> = {};
   if (!isRecord(m.files) || Object.keys(m.files).length === 0)
     reasons.push("files is empty or missing");
   else {
@@ -65,13 +80,18 @@ export async function checkVersionManifest(
       if (!isServedRepoPath(path)) reasons.push(`files has a path outside P: ${path}`);
       const sha = isRecord(entry) ? entry.sha256 : undefined;
       if (typeof sha !== "string" || !SHA256_RE.test(sha)) reasons.push(`bad sha256 for ${path}`);
-      else shas.add(sha);
+      else {
+        shas.add(sha);
+        byPath[path] = sha;
+      }
     }
     for (const agg of SERVED_EXACT_PATHS) {
       if (!Object.hasOwn(m.files, agg)) reasons.push(`files lacks ${agg}`);
     }
   }
   if (reasons.length > 0) return { ok: false, reasons };
+  // #884: what `prepare_commit` compares with the verdict's `files_sha256`.
+  const files_sha256 = await filesDigest(byPath);
   for (const sha of [...shas].sort()) {
     let present = false;
     try {
@@ -82,5 +102,5 @@ export async function checkVersionManifest(
     }
     if (!present) reasons.push(`object ${sha} is missing from R2`);
   }
-  return { ok: reasons.length === 0, reasons };
+  return { ok: reasons.length === 0, reasons, files_sha256 };
 }

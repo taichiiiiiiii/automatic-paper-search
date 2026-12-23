@@ -9,7 +9,7 @@ import { isServedRepoPath, servedThemeSlug } from "@paperpilot/core/served-paths
 import { describe, expect, it } from "vitest";
 import { planRollbackRevert, revertOutcome } from "../../src/publisher/plans.js";
 import { GATE_IDS, type PublisherState, parseGateSummary } from "../../src/publisher/rules.js";
-import { containerBuild, passedGate, themePath, World } from "./harness.js";
+import { bindGate, containerBuild, fakeTreeId, passedGate, themePath, World } from "./harness.js";
 
 const memory = (w: World) => (w.pub as unknown as { state: PublisherState }).state;
 
@@ -52,7 +52,7 @@ async function commitPartialRevert(
     base_tip: T,
     will_commit: true,
     themes: [...new Set(Object.keys(restore).map((p) => servedThemeSlug(p)!))],
-    gate: gate(T),
+    gate: bindGate(gate(T), w.gateBinding(T, built.files)),
   });
   if (reg.status !== 200) return { lease, vid, reg, commit: null };
   const tree = new Map([...w.git.tree(T)].filter(([p]) => !isServedRepoPath(p)));
@@ -65,6 +65,7 @@ async function commitPartialRevert(
         version_id: vid,
         commit_sha: commit,
         parent_shas: [T],
+        commit_tree: fakeTreeId(tree),
       })
     ).status,
   ).toBe(200);
@@ -270,8 +271,12 @@ describe("#876 parseGateSummary", () => {
       passed: true,
       tip: t,
       tree: "e".repeat(40),
+      files_sha256: "f".repeat(64),
     });
     expect(parseGateSummary(passedGate(t, "ingest", { tree: null }))?.passed).toBe(false);
+    // #884: a verdict without its files digest binds nothing
+    expect(parseGateSummary(passedGate(t, "ingest", { files_sha256: null }))?.passed).toBe(false);
+    expect(parseGateSummary(passedGate(t, "ingest", { files_sha256: "F".repeat(64) }))).toBeNull();
     expect(
       parseGateSummary(
         passedGate(t, "ingest", {
