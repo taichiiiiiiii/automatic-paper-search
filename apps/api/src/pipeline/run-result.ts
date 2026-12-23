@@ -23,6 +23,7 @@ import {
   PIPELINE_RESULT_HOST,
   PIPELINE_RESULT_PATH,
 } from "./container-env.js";
+import { type GatePhaseResult, PIPELINE_GATE_PHASE_PATH } from "./gate-phase.js";
 import {
   PIPELINE_OUTPUT_PATH_PREFIX,
   type PipelineOutputName,
@@ -122,6 +123,8 @@ export const GATE_ERROR_REASONS = [
   "crashed",
   "too_large",
   "timed_out",
+  // #895: the wrapper could not lock the run's egress (gate not run)
+  "egress_lock_failed",
 ] as const;
 const GATE_VERDICT_KEYS = [
   "verdict",
@@ -445,6 +448,11 @@ const RELEASE_ERROR_STATUS: Record<Exclude<StoreReleaseResult, { ok: true }>["er
   r2_failed: 502,
 };
 
+/** #895: the gate-phase half of the channel (gate-phase.ts). */
+export interface RunGatePhaseSink {
+  lock(props: RunResultProps): Promise<GatePhaseResult>;
+}
+
 /** One request through the run-result intercept. */
 export async function handleRunResult(
   request: Request,
@@ -452,6 +460,7 @@ export async function handleRunResult(
   deliver: (props: RunResultProps, summary: RunSummary) => Promise<DeliverResult>,
   output?: RunOutputSink,
   release?: RunReleaseSink,
+  phase?: RunGatePhaseSink,
 ): Promise<Response> {
   const p = (typeof props === "object" && props !== null ? props : {}) as Record<string, unknown>;
   if (typeof p.doId !== "string" || p.doId === "" || typeof p.runId !== "string" || p.runId === "")
@@ -488,6 +497,16 @@ export async function handleRunResult(
       status: 201,
       headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
+  }
+  // #895: the wrapper enters the gate phase (POST /v1/phase/gate, no
+  // query, no body): every Egress intercept of this run refuses from now on.
+  if (phase !== undefined && url.pathname === PIPELINE_GATE_PHASE_PATH) {
+    if (url.protocol !== "http:" || url.hostname !== PIPELINE_RESULT_HOST || url.search !== "")
+      return reply(404, "not_found");
+    if (request.method !== "POST") return reply(405, "method_not_allowed");
+    await request.body?.cancel();
+    const locked = await phase.lock({ doId: p.doId, runId: p.runId });
+    return locked.ok ? reply(204) : reply(409, locked.error);
   }
   // The intercept matched the hostname; the URL comes from the Host header.
   if (

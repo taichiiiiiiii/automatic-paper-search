@@ -838,15 +838,15 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 5. 4 テーマ終わったら必ず: 両方の slot を stop、`printf 'y\n' | pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`、`/status` が 404、`wrangler containers instances` が 0、本番の `/api/health` が `accepting: true`。
 6. 4 テーマの判定・復元の時間（`summary.restore`）・CLI の時間・全体の時間を #758 と #849 にコメントし、下の表を更新する。
 
-### 埋め込みの参照ベクトルを作り直す（#860・#862・#870）
+### 埋め込みの参照ベクトルを作り直す（#860・#862・#870・#902）
 
-`apps/pipeline/src/lineage/theme/topicEmbeddingReference-v2.json` は、`container-image.yml` の検査（image のモデルで 5 つの決まった文を 1 本ずつ埋め込み、各成分の差 ≤ 1e-3・コサイン ≥ 0.9999 で比べる）の基準。GitHub の ubuntu runner で計算したもの（今の版は #870 の run 51343338663、Intel Xeon 6975P-C、1 本ずつ = `batch_size` 1。v1 は 5 文を 1 batch で計算していた）。作り直すのは、話題の埋め込みのモデル・revision・dtype・batch の大きさ（`TOPIC_EMBEDDING_BATCH_SIZE`）・`REFERENCE_TEXTS` を変えたとき、または runner の数値そのものが変わって検査が落ちたときだけ。Mac で `--write` しない（arm64 は差 5.6e-3 で許容の外）。
+`apps/pipeline/src/lineage/theme/topicEmbeddingReference-v3.json` は、`container-image.yml` の検査（image のモデルで 5 つの決まった文を 1 本ずつ埋め込み、各成分の差 ≤ 1e-3・コサイン ≥ 0.9999 で比べる）の基準。#902 から、q8 の int8 の行列積の計算法ごとに 2 組ある: `x64-vnni`（VNNI・AMX のある CPU。#870 の run 51343338663、Intel Xeon 6975P-C）と `x64-maddubs`（VNNI の無い AVX2 の CPU。飽和する `VPMADDUBSW`。run 51377072864、AMD EPYC 7763）。検査はその runner の `/proc/cpuinfo` の flags で組を選ぶ（CPU の名前ではない。AVX-512 を隠した EPYC 9V74 は `x64-maddubs`）。2 組の差は 3.7e-3 で、同じ組の中は 5e-8。作り直すのは、話題の埋め込みのモデル・revision・dtype・batch の大きさ（`TOPIC_EMBEDDING_BATCH_SIZE`）・`REFERENCE_TEXTS` を変えたとき、onnxruntime を上げたとき、または runner の数値そのものが変わって検査が落ちたときだけ。Mac で `--write` しない（arm64 はどちらの組でもない。検査も「計算法が無い」で落ちる）。許容を広げて通さない（#902: 組の間の差は、論文の文 4,576 本では 0.0123、門の形の判定で約 1 % が入れ替わる）。
 
 1. Issue を立て、ブランチを切る。
-2. そのブランチだけの一時ジョブを `container-image.yml` に足す（#860・#870 で使った `reference-bootstrap`。`git show e075d298:.github/workflows/container-image.yml` にある）。中身: checkout → `./.github/actions/setup-pnpm` → `bakeTopicModelCli.ts "$RUNNER_TEMP/models"` → `REFERENCE_GENERATED_ON="GitHub ubuntu-latest runner, <この run の URL>"` を env にして `embeddingReferenceCli.ts --write "$RUNNER_TEMP/ref/topicEmbeddingReference-v<N>.json" --model-dir "$RUNNER_TEMP/models"` → `lscpu | grep 'Model name'`（CPU 名をログに残す）→ `upload-artifact`（名前 `embedding-reference`）。秘密・ネットワークの外への書き込みは使わない。
-3. push して PR を出し、`gh run download <run id> -n embedding-reference` で落とす。ファイルを置き換え、`pnpm exec biome format --write apps/pipeline/src/lineage/theme/topicEmbeddingReference-v<N>.json` で整形する（形が変わる＝ schema を上げるときは新しい番号のファイルにし、古い版は消す）（整形しないと CI の biome で落ちる）。
-4. 一時ジョブを消して push する（マージの前に必ず。残すと develop で毎回動く）。同じ PR の `build` ジョブの「Embedding numbers match the runner reference」が新しい基準で緑なこと（別の CPU の runner で差 ~5e-8 が目安）を確かめる。drift set に関わるテストが落ちたら `driftSetCli.ts --write` をやり直す。
-5. PR の本文と Issue に、基準を作った run・CPU 名と、検査の run・CPU 名・差を書く。
+2. そのブランチだけの一時ジョブを `container-image.yml` に足す。**両方の組が要るので matrix で 10〜12 本**（#902 の `cpu-isa-probe`。`git log -p` で探せる）。中身: checkout → `./.github/actions/setup-pnpm` → `bakeTopicModelCli.ts "$RUNNER_TEMP/models"` → `REFERENCE_GENERATED_ON="GitHub ubuntu-latest runner, <この run の URL> job <n>"` を env にして `embeddingReferenceCli.ts --write "$RUNNER_TEMP/ref/topicEmbeddingReference-v<N>.json" --model-dir "$RUNNER_TEMP/models"`（1 本の出力はその runner の組だけを持つ）→ `lscpu | grep 'Model name'` と `grep -o -w -E 'avx512_vnni|avx_vnni|amx_int8' /proc/cpuinfo`（CPU 名と組をログに残す）→ `upload-artifact`（名前 `embedding-reference-<n>`）。秘密・ネットワークの外への書き込みは使わない。
+3. push して PR を出し、`gh run download <run id> -n embedding-reference-<n>` で `x64-vnni` と `x64-maddubs` の 1 本ずつを落とす（どちらかが出なければ再実行）。2 つの `references` を 1 つのファイルにまとめ（片方を `--fixture <もう片方>` にして `--write` しても同じ）、置き換えて `pnpm exec biome format --write apps/pipeline/src/lineage/theme/topicEmbeddingReference-v<N>.json` で整形する（形が変わる＝ schema を上げるときは新しい番号のファイルにし、古い版は消す）（整形しないと CI の biome で落ちる）。
+4. 一時ジョブを消して push する（マージの前に必ず。残すと develop で毎回動く）。同じ PR の `build` ジョブの「Embedding numbers match the runner reference」が新しい基準で緑なこと（同じ組で差 ~5e-8、もう一方の組との差は報告の行に出る）を確かめる。drift set に関わるテストが落ちたら `driftSetCli.ts --write` をやり直す。
+5. PR の本文と Issue に、基準を作った run・CPU 名・組と、検査の run・CPU 名・組・差を書く。
 
 ### 段階 2 の完了の判定（design 56 §4.1 の受け入れ）
 

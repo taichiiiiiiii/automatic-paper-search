@@ -132,7 +132,12 @@ export type EgressRefusal =
   | "pacer_retry"
   | "pacer_unavailable"
   | "redirect_blocked"
-  | "upstream_error";
+  | "upstream_error"
+  // #895: refused by the gate-phase lock (pipeline egress-entry.ts) before
+  // this handler runs.
+  | "gate_phase_locked"
+  | "gate_phase_unbound"
+  | "gate_phase_unavailable";
 
 export interface EgressLogEvent {
   outcome: "forwarded" | "refused";

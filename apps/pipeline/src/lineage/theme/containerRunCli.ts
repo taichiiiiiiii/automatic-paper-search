@@ -77,6 +77,7 @@ import type { GateVerdictSummary, ReleaseBundle } from "./containerGate.js";
 import {
   gateRequest,
   RUN_GATE_LINE_PREFIX,
+  RUN_GATE_PHASE_PATH,
   RUN_OUTPUT_GATE_FILE,
   RUN_RELEASE_DRAFT_PATH,
   RUN_RELEASE_LINE_PREFIX,
@@ -618,6 +619,37 @@ export async function uploadRelease(
   return line;
 }
 
+/**
+ * #895: asks the run-result host to lock the run's egress for the gate
+ * phase (POST RUN_GATE_PHASE_PATH, no body). true only for 204; any other
+ * answer, a timeout or no answer is false (the gate then does not run).
+ */
+export async function postGatePhase(
+  resultUrlText: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(new URL(RUN_GATE_PHASE_PATH, resultUrlText).toString(), {
+      method: "POST",
+      redirect: "manual",
+      signal: controller.signal,
+    });
+    await res.body?.cancel();
+    return res.status === 204;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** #895: the gate's egress lock: no result URL in a gated run = cannot lock (fail closed). */
+export function gateEgressLock(resultUrlText: string | null): () => Promise<boolean> {
+  return resultUrlText === null ? async () => false : () => postGatePhase(resultUrlText);
+}
+
 export async function postSummary(
   url: string,
   summary: RunSummary,
@@ -731,6 +763,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       slug: writtenSlug(result),
       appRoot: REPO_ROOT,
       workParent: dir,
+      // #895: the egress refuses the Pacer and every API host from here on.
+      lockEgress: gateEgressLock(url),
     });
     summary.gate_verdict = g.summary;
     release = g.release;

@@ -39,6 +39,13 @@ export const RUN_OUTPUT_GATE_FILE = "gate.json";
  */
 export const RUN_RELEASE_OBJECT_PREFIX = "/v1/release/object/";
 export const RUN_RELEASE_DRAFT_PATH = "/v1/release/draft";
+/**
+ * #895: the wrapper enters the gate phase (apps/api gate-phase.ts
+ * PIPELINE_GATE_PHASE_PATH; pinned equal by a test): POSTed to the
+ * run-result host just before runGate; from then on the run's egress
+ * refuses the Pacer and every API host. 204 = locked.
+ */
+export const RUN_GATE_PHASE_PATH = "/v1/phase/gate";
 /** One stdout line with the release upload's counts. */
 export const RUN_RELEASE_LINE_PREFIX = "PAPERPILOT_RUN_RELEASE ";
 const SHA1_RE = /^[0-9a-f]{40}$/;

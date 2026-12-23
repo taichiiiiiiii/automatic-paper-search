@@ -49,6 +49,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   const bytes = readFileSync(resolve(tarball));
   const fetchImpl = (async () => new Response(bytes, { status: 200 })) as unknown as typeof fetch;
   const r = await runContainerGate({
+    // #895: `--network none`, no run-result host: nothing to lock.
+    lockEgress: null,
     request: { tip, tree },
     writtenLineage: resolve(lineage),
     slug,

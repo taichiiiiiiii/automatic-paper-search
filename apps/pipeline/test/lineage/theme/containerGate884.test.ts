@@ -304,6 +304,7 @@ describe("runContainerGate", () => {
     const work = join(dir, "w");
     mkdirSync(work);
     const r = await runContainerGate({
+      lockEgress: null,
       request: { tip, tree },
       writtenLineage: written(),
       slug: NEW,
@@ -337,6 +338,66 @@ describe("runContainerGate", () => {
     expect(spawnSync("ls", [work], { encoding: "utf-8" }).stdout.trim()).toBe("");
   });
 
+  it("#895: the egress is locked after T is fetched and before any gate command; no lock = no gate", async () => {
+    const { tip, tree, tarball } = makeTip();
+    const fetchImpl = serving(tarball);
+    const order: string[] = [];
+    const work = join(dir, "w");
+    mkdirSync(work);
+    const base = {
+      request: { tip, tree },
+      slug: NEW,
+      appRoot: REAL,
+      workParent: work,
+      eventTime: "2026-12-20T00:00:00Z",
+      log: () => {},
+    };
+    const spawn: SpawnFn = (cmd, opts) => {
+      order.push("command");
+      return scripted([])(cmd, opts);
+    };
+    const locked = await runContainerGate({
+      ...base,
+      writtenLineage: written(),
+      fetchImpl: (async (...a: Parameters<typeof fetch>) => {
+        order.push("fetch");
+        return fetchImpl(...a);
+      }) as typeof fetch,
+      spawn,
+      lockEgress: async () => {
+        order.push("lock");
+        return true;
+      },
+    });
+    expect(locked.summary).toMatchObject({ verdict: "pass", reason: null });
+    // fetch → lock → the gated tree's commands (none before the lock)
+    expect(order[0]).toBe("fetch");
+    expect(order[1]).toBe("lock");
+    expect(order.slice(2).every((o) => o === "command")).toBe(true);
+    expect(order.length).toBeGreaterThan(2);
+    for (const lockEgress of [
+      async () => false,
+      async () => {
+        throw new Error("no answer");
+      },
+    ]) {
+      order.length = 0;
+      const refused = await runContainerGate({
+        ...base,
+        writtenLineage: written(),
+        fetchImpl: serving(tarball),
+        spawn,
+        lockEgress,
+      });
+      expect(refused).toMatchObject({
+        verdict: null,
+        release: null,
+        summary: { verdict: "error", reason: "egress_lock_failed" },
+      });
+      expect(order).toEqual([]);
+    }
+  });
+
   it("a failing gate is a fail verdict with the first gate; no output / another tree / a failed fetch are errors", async () => {
     const { tip, tree, tarball } = makeTip();
     const work = join(dir, "w");
@@ -350,6 +411,7 @@ describe("runContainerGate", () => {
       log: () => {},
     };
     const fail = await runContainerGate({
+      lockEgress: null,
       ...base,
       writtenLineage: written(),
       fetchImpl: serving(tarball),
@@ -362,12 +424,14 @@ describe("runContainerGate", () => {
       reason: null,
     });
     const none = await runContainerGate({
+      lockEgress: null,
       ...base,
       writtenLineage: null,
       fetchImpl: serving(tarball),
     });
     expect(none.summary).toMatchObject({ verdict: "error", reason: "no_output" });
     const other = await runContainerGate({
+      lockEgress: null,
       ...base,
       request: { tip, tree: "f".repeat(40) },
       writtenLineage: written(),
@@ -379,6 +443,7 @@ describe("runContainerGate", () => {
       summary: { verdict: "error", reason: "tree_mismatch" },
     });
     const fetchFailed = await runContainerGate({
+      lockEgress: null,
       ...base,
       writtenLineage: written(),
       fetchImpl: serving(tarball, 403),
@@ -519,6 +584,7 @@ describe("#886 review: the restore and the gate have their own budgets", () => {
       log: () => {},
     };
     const big = await runContainerGate({
+      lockEgress: null,
       ...base,
       writtenLineage: written(),
       fetchImpl: serving(tarball),
@@ -529,6 +595,7 @@ describe("#886 review: the restore and the gate have their own budgets", () => {
       summary: { verdict: "error", reason: "too_large" },
     });
     const slow = await runContainerGate({
+      lockEgress: null,
       ...base,
       writtenLineage: written(),
       fetchImpl: serving(tarball),

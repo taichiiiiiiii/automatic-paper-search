@@ -217,6 +217,9 @@ describe("#864: the trace records the run's embed calls", () => {
       { ...good, calls: good.calls.slice(0, 1) },
       { ...good, batch_size: 0 },
       { ...good, batch_size: 1.5 },
+      // #895: a batch size other than TOPIC_EMBEDDING_BATCH_SIZE (pre-#870 16).
+      { ...good, batch_size: PRE_870_BATCH },
+      { ...good, batch_size: TOPIC_EMBEDDING_BATCH_SIZE + 1 },
       { ...good, schema: "paperpilot-embedding-trace-v1" },
     ]) {
       writeFileSync(path, JSON.stringify(bad));
@@ -251,7 +254,9 @@ describe("#864: embedding_drift is the CPU difference only", () => {
   });
 
   it("batch_sensitivity: the batch effect on this machine, apart from the drift", async () => {
-    // A pre-#870 run (16 per batch): the tool still measures the effect.
+    // #895 (#894 review): a pre-#870 trace (16 per batch) is refused — the
+    // run that wrote it is not this code. Before, it was measured as if it
+    // were (the batch effect itself stays covered by computeBatchSensitivity).
     const recorder = new EmbeddingTraceRecorder(
       new CachedTopicEmbedder(new BatchyModel(PRE_870_BATCH), null),
     );
@@ -265,11 +270,8 @@ describe("#864: embedding_drift is the CPU difference only", () => {
       embedder: new BatchyModel(PRE_870_BATCH),
       log: (l) => lines.push(l),
     });
-    expect(r.embeddingDrift).toMatchObject({ max_abs_diff: 0, gate_changed: 0 });
-    expect(r.batchSensitivity).toMatchObject({ batches: 3, multi: 1 });
-    expect(r.batchSensitivity?.max_abs_diff).toBeGreaterThan(1e-3);
-    expect(r.batchSensitivity?.min_cosine).toBeLessThan(1);
-    expect(lines.some((l) => l.startsWith("batch sensitivity: every text alone"))).toBe(true);
+    expect(r).toEqual({ embeddingDrift: null, batchSensitivity: null });
+    expect(lines.some((l) => l.startsWith("embedding drift: not measured"))).toBe(true);
     // A batch-independent model: one text per batch changes nothing.
     recorder.write(path);
     const plain = new EmbeddingTraceRecorder(new CachedTopicEmbedder(new PlainModel(), null));
