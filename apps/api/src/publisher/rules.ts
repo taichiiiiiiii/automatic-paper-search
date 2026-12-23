@@ -2243,9 +2243,16 @@ export interface ClearRollbackHoldRequest {
   channel: Channel;
   /** The stuck rollback whose hold is cleared (#795). */
   rollback_id: string;
-  /** The ref tip the operator checked serves Vp's bytes (e.g. after a GitHub revert). */
+  /**
+   * Required to clear (#878 (a)): the ref tip the operator checked serves
+   * Vp's bytes (e.g. after a GitHub revert). Optional in the type only so a
+   * missing tip gets the specific 409 `reverted_tip_required`.
+   */
   reverted_tip?: string;
-  /** Or: the operator confirms the bad commits were reverted on the ref. */
+  /**
+   * Optional context only: never sufficient on its own (#878 (a)). `false`
+   * together with a `reverted_tip` is refused as contradictory.
+   */
   confirm_ref_reverted?: boolean;
 }
 
@@ -2253,10 +2260,11 @@ export interface ClearRollbackHoldRequest {
  * Operator: clear a stuck rollback's hold (§7 step 3) once they have looked.
  * Clearing lets the next ingest rebuild from the ref tip: if the bad commits
  * are still there they are published again. So (#795) the call names the
- * rollback and carries an explicit confirmation — the checked tip
- * (`reverted_tip`) or `confirm_ref_reverted: true` — and both go in the alert.
- * #878 (a): the clear itself always needs `reverted_tip`; a bare
- * `confirm_ref_reverted` is refused with 409 `reverted_tip_required`.
+ * rollback and carries the checked tip (`reverted_tip`), which goes in the
+ * alert and must not be a bad version's commit (#802). #878 (a): the tip is
+ * required for every stuck rollback; `confirm_ref_reverted` is optional
+ * context and on its own is refused (400 `confirmation_required` when false
+ * or absent, 409 `reverted_tip_required` when true).
  */
 export function clearRollbackHold(
   s: PublisherState,
@@ -2310,7 +2318,7 @@ export function clearRollbackHold(
     });
   }
   // #802: the "checked" tip cannot be a commit that carries a bad version's bytes.
-  if (tip !== undefined && badCommitsOf(s, r).has(tip)) {
+  if (badCommitsOf(s, r).has(tip)) {
     return refuse(409, "reverted_tip_is_bad_commit");
   }
   delete s.holds[holdKey(channel, ROLLBACK_HOLD)];

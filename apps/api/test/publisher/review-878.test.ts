@@ -71,7 +71,57 @@ describe("#878 (a) clear_rollback_hold always needs a checked tip", () => {
     expect(w.state().holds[`${w.channel}|*`]).toBeDefined();
     await w.assertInvariants();
   });
+
+  it("orphan reconcile → stuck: confirm_ref_reverted alone is refused, a checked tip clears", async () => {
+    const w = new World();
+    const { rollbackId } = await stuckWithoutPlan(w);
+    const itemId = w.state().rollbacks[rollbackId]!.queue_item_id;
+    w.storage.data.delete(`queue:${itemId}`); // the job vanished without settling the record
+    w.restart();
+    await w.pub.alarm();
+    const r = w.state().rollbacks[rollbackId]!;
+    expect(r.state).toBe("stuck");
+    expect(r.held_slugs ?? []).toEqual([]);
+    await expectTipRequiredThenClear(w, rollbackId);
+  });
+
+  it("lease exhaustion → stuck: confirm_ref_reverted alone is refused, a checked tip clears", async () => {
+    const w = new World();
+    const { rollbackId } = await stuckWithoutPlan(w);
+    for (let i = 0; i < 3; i += 1) {
+      const c = await w.call("claim");
+      expect(c.body.lease_id).toBeTruthy();
+      w.clock.advance(16 * 60_000); // past the 15-min lease
+      await w.pub.alarm();
+    }
+    const s = w.state();
+    const r = s.rollbacks[rollbackId]!;
+    expect(r.state).toBe("stuck");
+    expect(s.queue[r.queue_item_id]?.outcome).toMatch(/attempts exhausted/);
+    expect(r.held_slugs ?? []).toEqual([]);
+    await expectTipRequiredThenClear(w, rollbackId);
+  });
 });
+
+async function expectTipRequiredThenClear(w: World, rollbackId: string) {
+  const bare = await w.call("clear_rollback_hold", {
+    channel: w.channel,
+    rollback_id: rollbackId,
+    confirm_ref_reverted: true,
+  });
+  expect([bare.status, bare.body.error]).toEqual([409, "reverted_tip_required"]);
+  expect(w.state().holds[`${w.channel}|*`]).toBeDefined();
+  const human = w.git.writeDevelop({ [themePath("gamma")]: null }, "human");
+  const ok = await w.call("clear_rollback_hold", {
+    channel: w.channel,
+    rollback_id: rollbackId,
+    reverted_tip: human,
+    confirm_ref_reverted: true,
+  });
+  expect(ok.status).toBe(200);
+  expect(w.state().holds[`${w.channel}|*`]).toBeUndefined();
+  await w.assertInvariants();
+}
 
 describe("#878 (c) a slug-scoped rollback holds only its own slug", () => {
   it("done(held) naming another theme is refused; its own slug is accepted", async () => {
