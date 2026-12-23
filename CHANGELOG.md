@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8b: ゲートの CLI の ingest の形（Refs #880 #875 #718 #782）
+
+- `gateCli.ts --mode ingest`（候補なし）: T の worktree で集計 3 つだけを T の `as_of` で作り直してゲートを流す（design 57 §5.2）。T にすでに入っている削除（人の PR）は拒まず判定の `removed` に記録し、G4(a) は `--cursor..T` で監査済みテーマの `lineage.json` が変わったら fixture の項目も変わったとき（再監査）だけ通す（その G3 は `allowReaudit`）。ingest では監査済みテーマの落ちを帰さない（`slug: null`、I6）
+- 判定の JSON に `mode`・`cursor`・`removed` を足した（Publisher DO の `parseGateSummary` が `mode` を要る）
+- 今の GitHub の promote・publish の判定とバイトは変わらない（gateParity の publish の 13 組がそのまま通る。ingest の 5 組を本物の CLI で足した）。本番は何も呼ばない
+
 ### Changed — 段階 3 PR8a: ロールバックの revert の計画を 1 つに、ロールバックの版はゲートの判定を DO が確かめる（Refs #876 #875 #718 #782）
 
 - design 57 §12 の「PR8 で扱うこと」(1)〜(4) のうち App の要らない部分。pipeline の `planRevert` と Publisher DO の `planRollbackRevert` を `@paperpilot/core/rollback-plan` の 1 つの関数にし、仕事の終わり方（stuck ＞ held ＞ unchanged ＞ revert）も同じ関数（`revertOutcome`）で決める。pipeline の側に無かった S3 の止め（監査済みテーマの `lineage.json` が Vp の後に変わった・Vp にあり人が develop で消したパスを生き返らせない）が入った
