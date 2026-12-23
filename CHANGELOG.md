@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8c: Container の中のゲート、判定と木・目録の結びつけ（Refs #884 #875 #878 #881）
+
+- 影の生成の開始に `gate: {tip, tree}` を付けると、Container が書いたテーマを T（develop の先端）の上で publish の形のゲートに通し、要約を run の要約の `gate_verdict`・`/status` に、判定の JSON を R2 の `gate.json` に置く（報告だけ）。T の木は public な repo の source tarball から作り、`git write-tree` が `tree` と同じでなければ判定しない。egress はその run にだけ `codeload.github.com` のこの repo の `tar.gz/` を GET で開ける。image に git を足した
+- ゲートの判定に `files_sha256`（配るファイルの sha256 の要約）と `removed_by`（削除の commit と作者）を足した。G4(b) は fixture のすべての監査済みテーマを見て、同じ `theme:<slug>` の項目が 2 つあれば落とす
+- Publisher DO: 判定の `mode` を仕事の形と照らし（publish・rebuild = publish、ingest・`retry_rollback` = ingest）、handback 以外は判定がいつも要る。`ledger_created` で commit の木を `gate.tree` と、`prepare_commit` で目録の `files` の要約を `gate.files_sha256` と突き合わせる
+- #878 (b): `clear_rollback_hold` の `reverted_tip` を次の作り直しの先端に結びつけ、違う先端は 409 `tip_not_reverted_tip` で拒み知らせる。先端が進んだら確かめ直して結び直す
+- 本番は変わらない（Publisher DO は `PUBLISHER_ENABLED` が無いので無効、`gate` の無い開始は今までどおり、GitHub の publish の判定とバイトは gateParity の 13 組で同じ）
+
 ### Added — 段階 3 PR8b: ゲートの CLI の ingest の形（Refs #880 #875 #718 #782）
 
 - `gateCli.ts --mode ingest`（候補なし）: T の worktree で集計 3 つだけを T の `as_of` で作り直してゲートを流す（design 57 §5.2）。T にすでに入っている削除（人の PR）は拒まず判定の `removed` に記録し、G4(a) は `--cursor..T` で監査済みテーマの `lineage.json` が変わったら fixture の項目も変わったとき（再監査）だけ通す（その G3 は `allowReaudit`）。ingest では監査済みテーマの落ちを帰さない（`slug: null`、I6）

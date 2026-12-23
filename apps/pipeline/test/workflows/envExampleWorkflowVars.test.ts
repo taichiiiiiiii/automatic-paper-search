@@ -33,6 +33,9 @@ const NAME_DEFINED = /^#?\s*(PAPERPILOT_[A-Z0-9_]+)\s*=/gm;
  * (a per-step value, not a setting a user would keep).
  */
 const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
+  // #884: not an env var — the prefix of the Container gate's stdout line
+  // (containerGate.ts RUN_GATE_LINE_PREFIX), which container-image.yml greps.
+  PAPERPILOT_RUN_GATE: "containerGate.ts: stdout line prefix grepped by container-image.yml (#884)",
   // `release/cli.ts package` (snapshot mode, PUB-20): `1` copies the included
   // paths verbatim even when unchanged. The "Package exact ... candidate"
   // step of each generator workflow's generate job sets it, so a
