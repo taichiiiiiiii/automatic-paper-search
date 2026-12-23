@@ -5,12 +5,22 @@
  * `topicEmbedding.ts`, at the paths the CLI reads (git-ignored lineage
  * cache), and never pass a flag that disables the gate.
  */
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { TOPIC_EMBEDDING_MODEL } from "../../src/lineage/theme/topicEmbedding.js";
+import {
+  TOPIC_EMBEDDING_CACHE_NAMESPACE,
+  TOPIC_EMBEDDING_MODEL,
+} from "../../src/lineage/theme/topicEmbedding.js";
 import { jobsOf, readWorkflow, type YamlDoc } from "./helpers.js";
 
 const MODEL_DIR = "data/state/lineage-cache/models";
 const VECTOR_DIR = "data/state/lineage-cache/embeddings";
+/** #870: the vector cache's Actions key names the disk cache namespace, so a
+ * pre-#870 cache (vectors computed 16 per batch) is never restored. */
+const VECTOR_PREFIX = `topic-embedding-vectors-${TOPIC_EMBEDDING_CACHE_NAMESPACE}-${TOPIC_EMBEDDING_MODEL.revision.slice(0, 12)}-`;
+const PRE_870_PREFIX = `topic-embedding-vectors-${TOPIC_EMBEDDING_MODEL.revision.slice(0, 12)}-`;
 
 for (const file of ["regen-themes.yml", "theme-on-demand.yml"]) {
   describe(`${file} topic-embedding caches (R2-11)`, () => {
@@ -39,7 +49,7 @@ for (const file of ["regen-themes.yml", "theme-on-demand.yml"]) {
         expect(vectors.uses).toBe(model.uses);
       }
       expect(vectors.with.path).toBe(VECTOR_DIR);
-      const prefix = `topic-embedding-vectors-${TOPIC_EMBEDDING_MODEL.revision.slice(0, 12)}-`;
+      const prefix = VECTOR_PREFIX;
       expect(vectors.with.key.startsWith(prefix)).toBe(true);
       expect(vectors.with.key).toContain("${{ github.run_id }}");
       expect(vectors.with["restore-keys"].trim()).toBe(prefix);
@@ -53,3 +63,22 @@ for (const file of ["regen-themes.yml", "theme-on-demand.yml"]) {
     });
   });
 }
+
+describe("#870: every workflow's vector cache key names the namespace", () => {
+  const dir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../.github/workflows");
+  const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
+  it("no workflow keys or restores the pre-#870 vector cache", () => {
+    let users = 0;
+    for (const f of files) {
+      const text = readFileSync(join(dir, f), "utf8");
+      const keys = text.match(/topic-embedding-vectors-[A-Za-z0-9-]*/g) ?? [];
+      if (keys.length > 0) users += 1;
+      for (const k of keys) {
+        expect(k.startsWith(VECTOR_PREFIX), `${f}: ${k}`).toBe(true);
+        expect(k.startsWith(PRE_870_PREFIX), `${f}: ${k}`).toBe(false);
+      }
+    }
+    // regen-themes, theme-on-demand, theme-feeds, pacer-measure
+    expect(users).toBeGreaterThanOrEqual(4);
+  });
+});

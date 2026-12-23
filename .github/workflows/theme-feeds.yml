@@ -66,9 +66,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/state/lineage-cache/embeddings
-          key: topic-embedding-vectors-ea104dacec62-${{ github.run_id }}-${{ github.run_attempt }}
+          key: topic-embedding-vectors-b1-ea104dacec62-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            topic-embedding-vectors-ea104dacec62-
+            topic-embedding-vectors-b1-ea104dacec62-
 
       - name: Build new-paper feeds and code / HF badges
         id: feeds

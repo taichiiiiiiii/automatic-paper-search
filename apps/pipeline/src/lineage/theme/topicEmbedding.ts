@@ -17,9 +17,11 @@
  * Production embedder: `Xenova/bge-small-en-v1.5` (q8, pinned revision)
  * through `@huggingface/transformers`, an optionalDependency loaded by
  * dynamic import and only on the first cache miss. Vectors are cached on
- * disk, keyed by model + revision + sha256(text) and rounded to 4
- * decimals, so a rebuild is deterministic across CPUs and a warm cache
- * never loads the model. Any failure (package missing, model download,
+ * disk, keyed by model + revision + cache namespace + sha256(text) and
+ * rounded to 4 decimals, so a warm cache never loads the model. #870: the
+ * model runs ONE text per batch (the q8 model's numbers depend on the other
+ * texts of a batch, #864), so a vector depends only on its text and the
+ * CPU, never on the cache's state or the order texts were met in. Any failure (package missing, model download,
  * inference) falls back to the Stage-1 term-only rule; the method used
  * is recorded in the artifact as `meta.topic_gate`.
  */
@@ -45,11 +47,22 @@ export const TOPIC_EMBEDDING_MODEL = Object.freeze({
 /** #860: the vector length of {@link TOPIC_EMBEDDING_MODEL} (bge-small:
  * 384). A frozen vector of any other length is refused by a replay. */
 export const TOPIC_EMBEDDING_DIMS = 384;
-/** Texts per model batch (the default of {@link createTransformersEmbedder}).
+/** Texts per model batch ({@link createTransformersEmbedder}).
  * #864: the q8 model's vectors depend on which texts share a batch, so a
  * replay's trace records this and the drift recompute rebuilds the run's
- * batches with it. Changing it changes live vectors (design 56 §6.2). */
-export const TOPIC_EMBEDDING_BATCH_SIZE = 16;
+ * batches with it. #870 (owner decision ★A, design 56 §6.2.1): 1, so the
+ * batch effect is gone by construction (was 16). Changing it changes live
+ * vectors: bump {@link TOPIC_EMBEDDING_CACHE_NAMESPACE} with it. */
+export const TOPIC_EMBEDDING_BATCH_SIZE = 1;
+
+/** #870: the embedding disk cache's namespace, part of every cache key, file
+ * name and entry. `b1` = computed one text per model batch. Vectors from
+ * before #870 (batches of 16, file names without a namespace) are never
+ * read: they hold a batch-dependent value. Bump it whenever the way a vector
+ * is computed changes (batch size, dtype) without a model/revision change.
+ * The Actions cache key of the vectors (`topic-embedding-vectors-<ns>-…` in
+ * the workflows) names it too, so an old cache is not restored. */
+export const TOPIC_EMBEDDING_CACHE_NAMESPACE = "b1";
 
 /**
  * #860: an observer of how the topic gate used the embeddings — set only by
@@ -149,12 +162,16 @@ export function roundVec(v: readonly number[]): number[] {
 
 // ---- disk cache ----
 
-/** sha256 over model, revision and text: one key per (model version, text). */
+/** sha256 over model, revision, the cache namespace (#870) and text: one
+ * key per (model version, way of computing, text). */
 export function embeddingCacheKey(model: string, revision: string, text: string): string {
-  return createHash("sha256").update(`${model}\u0000${revision}\u0000${text}`).digest("hex");
+  return createHash("sha256")
+    .update(`${model}\u0000${revision}\u0000${TOPIC_EMBEDDING_CACHE_NAMESPACE}\u0000${text}`)
+    .digest("hex");
 }
 
-/** `emb_<model>_<rev12>_<key>.json` inside `dir`. */
+/** `emb_<model>_<rev12>_<namespace>_<key>.json` inside `dir` (#870: the
+ * pre-#870 name had no namespace part). */
 export function embeddingCachePath(
   dir: string,
   model: string,
@@ -164,7 +181,7 @@ export function embeddingCachePath(
   const m = model.replace(/[^A-Za-z0-9.-]+/g, "-");
   return join(
     dir,
-    `emb_${m}_${revision.slice(0, 12)}_${embeddingCacheKey(model, revision, text)}.json`,
+    `emb_${m}_${revision.slice(0, 12)}_${TOPIC_EMBEDDING_CACHE_NAMESPACE}_${embeddingCacheKey(model, revision, text)}.json`,
   );
 }
 
@@ -192,8 +209,13 @@ export class CachedTopicEmbedder implements TopicEmbedder {
     try {
       const raw = JSON.parse(
         readFileSync(embeddingCachePath(this.dir, this.model, this.revision, text), "utf8"),
-      ) as { model?: unknown; revision?: unknown; vector?: unknown };
-      if (raw.model !== this.model || raw.revision !== this.revision) return null;
+      ) as { model?: unknown; revision?: unknown; namespace?: unknown; vector?: unknown };
+      if (
+        raw.model !== this.model ||
+        raw.revision !== this.revision ||
+        raw.namespace !== TOPIC_EMBEDDING_CACHE_NAMESPACE
+      )
+        return null;
       const v = raw.vector;
       return Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "number")
         ? (v as number[])
@@ -209,7 +231,15 @@ export class CachedTopicEmbedder implements TopicEmbedder {
       mkdirSync(this.dir, { recursive: true });
       const path = embeddingCachePath(this.dir, this.model, this.revision, text);
       const tmp = `${path}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ model: this.model, revision: this.revision, vector }));
+      writeFileSync(
+        tmp,
+        JSON.stringify({
+          model: this.model,
+          revision: this.revision,
+          namespace: TOPIC_EMBEDDING_CACHE_NAMESPACE,
+          vector,
+        }),
+      );
       renameSync(tmp, path);
     } catch {
       // A cache write failure only costs a recomputation next time.
@@ -264,7 +294,6 @@ export interface TransformersEmbedderOptions {
   allowRemoteModels?: boolean;
   /** Test seam / alternative install location (main thread). */
   importModule?: () => Promise<unknown>;
-  batchSize?: number;
   /** #776: run the model in a worker thread (default: on, unless
    * `importModule` is given). The batches and the options are the same, so
    * the vectors are the same numbers; only the main thread's event loop is
@@ -383,7 +412,10 @@ function workerBatchRunner(cfg: {
 
 /** `@huggingface/transformers` feature-extraction embedder (mean pooling,
  * normalised). The package and the model are loaded on the first
- * `embed` call, so a fully cached run never touches either. #776: in a
+ * `embed` call, so a fully cached run never touches either. #870: every
+ * text is its own model batch ({@link TOPIC_EMBEDDING_BATCH_SIZE}; no
+ * option overrides it), so the result for a text never depends on the
+ * other texts of the call. #776: in a
  * worker thread by default; when the worker fails, the batch (and every
  * later one) runs on the main thread as before, so a failure costs time,
  * never different numbers. */
@@ -438,7 +470,7 @@ export function createTransformersEmbedder(
     }
     return onMainThread(texts);
   };
-  const batch = options.batchSize ?? TOPIC_EMBEDDING_BATCH_SIZE;
+  const batch = TOPIC_EMBEDDING_BATCH_SIZE;
   return {
     model: repo,
     revision,
