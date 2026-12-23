@@ -29,6 +29,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { getRepoRoot } from "@paperpilot/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type GateVerdict, runGate } from "../../src/release/gate/gate.js";
 import { createGitAdapter } from "../../src/release/git/gitAdapter.js";
@@ -59,6 +60,26 @@ const lineage = (slug: string) => `${THEMES}/${slug}/lineage.json`;
 const feed = (slug: string) => `${THEMES}/${slug}/feed.xml`;
 const newPapers = (slug: string) => `${THEMES}/${slug}/new-papers.json`;
 const dirOf = (slug: string) => `${THEMES}/${slug}`;
+const FIXTURES_PATH = "data/config/lineage-audit-fixtures-v1.json";
+
+/**
+ * #884: the sandbox serves one audited theme, so its audit fixture keeps
+ * only that theme's entry. G4(b) now reads every `theme:` entry of the
+ * fixture (a fixture entry whose theme is not served fails, #881 review);
+ * the real repository serves all four audited themes, so this only narrows
+ * the sandbox to what it copies. Both arms read the same fixture.
+ */
+function sandboxFixtures(): unknown {
+  const real = JSON.parse(
+    readFileSync(join(getRepoRoot(), FIXTURES_PATH), "utf-8"),
+  ) as { collections: Array<{ collection_id: string }> };
+  return {
+    ...real,
+    collections: real.collections.filter(
+      (c) => !c.collection_id.startsWith("theme:") || c.collection_id === `theme:${AUDITED}`,
+    ),
+  };
+}
 
 /** The rows neither arm can run in a sandbox (see the module comment). */
 function skipped(cmd: Command): boolean {
@@ -310,7 +331,7 @@ describe("design 57 PR5: the Container gate vs today's promote (data-only table)
   beforeAll(() => {
     sb = createSandbox({
       copyData: [dirOf(UNAUDITED), dirOf(AUDITED), "data/published/identity-aliases-v1.json"],
-      files: { "data/published/conferences.json": [] },
+      files: { "data/published/conferences.json": [], [FIXTURES_PATH]: sandboxFixtures() },
     });
     // T: the aggregates and the search index of exactly these themes, as_of T0.
     const log: SpawnRecord[] = [];
@@ -555,7 +576,7 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
   beforeAll(() => {
     sb = createSandbox({
       copyData: [dirOf(UNAUDITED), dirOf(AUDITED), "data/published/identity-aliases-v1.json"],
-      files: { "data/published/conferences.json": [] },
+      files: { "data/published/conferences.json": [], [FIXTURES_PATH]: sandboxFixtures() },
     });
     spawnReal(sb.root, aggregatesAt(sb.root));
     sb.git("add", "-A");
@@ -732,5 +753,81 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
       row.audit.checks.find((c: { name: string }) => c.name === "golden_fixture")?.status,
     ).toBe("passed");
     expect(row.input_sha256).toBe(sha(read(sb, lineage(AUDITED))));
+  });
+
+  // #884 (#881 review): G4(b) reads every fixture entry; removed_by; cursor == T; a merge commit.
+  it("fail: an audited theme deleted by a human PR that keeps its fixture entry → G4 (not attributable); pass once the entry goes too", async () => {
+    const tip = fromBase(() => {
+      sb.git("rm", "-q", "-r", dirOf(AUDITED));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "human PR: remove an audited theme, fixture kept");
+    });
+    const v = await ingestAt(tip);
+    expect(v.verdict).toBe("fail");
+    expect(v.failures.every((f) => f.slug === null && f.gate === "G4")).toBe(true);
+    expect(v.failures.map((f) => f.detail).join("\n")).toContain(
+      `audited theme ${AUDITED} has no row in the rebuilt quality table`,
+    );
+    const fixed = fromBase(() => {
+      sb.git("rm", "-q", "-r", dirOf(AUDITED));
+      const doc = json(sb, FIXTURES_REL);
+      doc.collections = doc.collections.filter(
+        (c: { collection_id: string }) => c.collection_id !== `theme:${AUDITED}`,
+      );
+      writeFileSync(sb.path(FIXTURES_REL), `${JSON.stringify(doc, null, 2)}\n`);
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "human PR: remove an audited theme and its fixture entry");
+    });
+    const w = await ingestAt(fixed);
+    expect(w.failures).toEqual([]);
+    expect(w).toMatchObject({ verdict: "pass", changed: false });
+    const gone = Object.keys(servedOf(base)).filter((p) => p.startsWith(`${dirOf(AUDITED)}/`));
+    expect(w.removed).toEqual(gone);
+    expect(w.removed_by?.map((r) => r.commit)).toEqual(gone.map(() => fixed));
+  });
+
+  it("cursor == T: nothing in cursor..T; T's own changes since the base are still gated (G3)", async () => {
+    const feeds = fromBase(() => {
+      writeFileSync(sb.path(feed(AUDITED)), "<feed>weekly</feed>\n");
+      sb.git("add", feed(AUDITED));
+      sb.git("commit", "-q", "-m", "chore(theme-feeds)");
+    });
+    const v = await ingestAt(feeds, { cursor: feeds });
+    expect(v.failures).toEqual([]);
+    expect(v).toMatchObject({ verdict: "pass", cursor: feeds });
+    const changed = fromBase(() => {
+      writeFileSync(sb.path(lineage(AUDITED)), reserialised(1));
+      sb.git("add", lineage(AUDITED));
+      sb.git("commit", "-q", "-m", "audited change");
+    });
+    const w = await ingestAt(changed, { cursor: changed });
+    expect(w.verdict).toBe("fail");
+    expect(w.failures.map((f) => [f.slug, f.gate])).toEqual([[null, "G3"]]);
+  });
+
+  it("pass: a human PR merged with a merge commit; removed_by names the branch commit that deleted", async () => {
+    let onBranch = "";
+    const tip = fromBase(() => {
+      sb.git("checkout", "-q", "-b", "pr-884", base);
+      sb.git("rm", "-q", "-r", dirOf(UNAUDITED));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "PR branch: remove a theme");
+      onBranch = sb.git("rev-parse", "HEAD");
+      sb.git("checkout", "-q", "develop");
+      sb.git("merge", "-q", "--no-ff", "-m", "Merge pull request #0 from pr-884", "pr-884");
+      sb.git("branch", "-q", "-D", "pr-884");
+    });
+    expect(sb.git("rev-list", "--parents", "-n", "1", tip).split(" ")).toHaveLength(3);
+    const v = await ingestAt(tip);
+    expect(v.failures).toEqual([]);
+    expect(v).toMatchObject({ verdict: "pass", changed: false });
+    const gone = Object.keys(servedOf(base)).filter((p) => p.startsWith(`${dirOf(UNAUDITED)}/`));
+    expect(v.removed).toEqual(gone);
+    expect(v.removed_by?.map((r) => [r.path, r.commit, r.author])).toEqual(
+      gone.map((p) => [p, onBranch, "system-test"]),
+    );
   });
 });

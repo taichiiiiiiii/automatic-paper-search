@@ -90,3 +90,21 @@ export function servedRouteIncludes(): string[] {
   }
   return out;
 }
+
+/**
+ * #884 (design 57 §12 PR8c): the text whose sha256 binds a gate verdict to
+ * the bytes a release serves (`files_sha256` of the verdict, compared by the
+ * Publisher DO with the release manifest's `files` at `prepare_commit`).
+ * One line per served path, sorted by path (UTF-16 code unit order, plain
+ * `Array.prototype.sort`): `<sha256 hex> <path>\n`. Paths and sha256 values
+ * are taken as given; the callers check their shape.
+ *
+ * Pure (no hashing here): the gate hashes it with `node:crypto`, the Worker
+ * with `crypto.subtle`, so both sides agree on the same bytes.
+ */
+export function servedFilesDigestText(files: Readonly<Record<string, string>>): string {
+  return Object.keys(files)
+    .sort()
+    .map((path) => `${files[path]} ${path}\n`)
+    .join("");
+}
