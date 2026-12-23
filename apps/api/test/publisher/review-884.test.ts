@@ -229,9 +229,9 @@ async function stuckRollback(w: World) {
   const bad = w.pointer().version_id!;
   const rb = await w.call("rollback", { channel: w.channel, to_version_id: vp });
   const rollbackId = rb.body.rollback_id as string;
-  expect((await w.call("mark_rollback_stuck", { rollback_id: rollbackId, force: true })).status).toBe(
-    200,
-  );
+  expect(
+    (await w.call("mark_rollback_stuck", { rollback_id: rollbackId, force: true })).status,
+  ).toBe(200);
   return { vp, vpCommit, bad, rollbackId };
 }
 

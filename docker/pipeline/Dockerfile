@@ -32,6 +32,14 @@ ENV CI=1 \
 WORKDIR /app
 RUN corepack enable
 
+# #884: the Container gate restores T's tree from its source tarball into a
+# fresh git repository (git write-tree must equal the start body's tree) and
+# runs release/gate there, which needs git (worktree, ls-tree, diff).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && git --version
+
 # Sources and workspace manifests (see .dockerignore for what stays out).
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json biome.json ./
 COPY packages packages

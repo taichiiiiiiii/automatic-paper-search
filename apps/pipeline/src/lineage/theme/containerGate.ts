@@ -1,0 +1,514 @@
+/**
+ * #884 (design 57 §12 PR8c, §5.1 steps 4–6): the Container gate on a shadow
+ * build's output. After the theme CLI wrote a lineage, the run wrapper
+ * (`containerRunCli.ts`) runs `release/gate` on it — the publish form,
+ * candidate = the written theme directory, base = T — inside the Container,
+ * and reports the verdict in the run summary, `/status` and R2 (`gate.json`).
+ * Report only: nothing is committed or published.
+ *
+ * T's tree in the Container: the image has no git history and no
+ * `data/published` (design 56 §1.3), so the wrapper fetches T's source
+ * tarball from `codeload.github.com` (the public repository; the egress
+ * intercept allows exactly this repository's `tar.gz/` paths, GET only, and
+ * only for a run started with `gate`), unpacks it into a fresh repository
+ * and requires `git write-tree` to equal the tree id the operator gave in
+ * the start body (`gate.tree` = `git rev-parse <T>^{tree}`): a tarball that
+ * is not T's tree is never gated. It then makes ONE commit S with that tree
+ * (no parents, fixed metadata) and gates with tip = base = S; since S's
+ * tree is T's tree byte for byte and the publish form with base = tip reads
+ * only that tree (no history), the verdict is T's, and its `tip`/`base` are
+ * reported as T.
+ *
+ * The gate's commands run from the gated tree exactly like promote's
+ * (`pnpm exec tsx <tree>/apps/...`, cwd = tree), with two Container
+ * adaptations (`containerGateSpawn`):
+ *  - `pnpm` is never run (the image's pnpm is corepack's shim, which would
+ *    try to download pnpm with no internet, #817): `pnpm exec tsx X` runs as
+ *    `node --import tsx X`, the data tests' `pnpm --dir P exec vitest ...`
+ *    as `node <image>/node_modules/vitest/vitest.mjs ...` in `<tree>/P`, and
+ *    `pnpm install --offline` is skipped — the image's install is linked
+ *    into the tree instead (`linkWorkspaceDeps`: every dependency of each
+ *    workspace package is linked to the image's copy, except the workspace
+ *    packages themselves, which point at the TREE's copy, so the CLIs and
+ *    tests run T's code and `getRepoRoot()` is the tree). Any other command
+ *    is refused (exit 127, the gate fails closed).
+ *  - `node_modules` is excluded in the repository's `info/exclude` (the
+ *    links would otherwise be untracked files, G5/G10).
+ */
+
+import { spawnSync } from "node:child_process";
+import {
+  appendFileSync,
+  closeSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeSync,
+} from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import type { GateVerdict } from "../../release/gate/gate.js";
+import { GateUsageError, runGate } from "../../release/gate/gate.js";
+import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
+
+/** Set by the pipeline Durable Object for a start with `gate` (apps/api
+ * container-env.ts PIPELINE_GATE_TIP_ENV / _TREE_ENV; pinned equal by a test). */
+export const RUN_GATE_TIP_ENV = "PAPERPILOT_RUN_GATE_TIP";
+export const RUN_GATE_TREE_ENV = "PAPERPILOT_RUN_GATE_TREE";
+/** The public repository whose tarball is T's tree (apps/api egress policy pins the same path). */
+export const GATE_REPOSITORY = "taichiiiiiiii/automatic-paper-search";
+export const GATE_TARBALL_ORIGIN = "https://codeload.github.com/";
+/** develop's source tarball is ~105 MB (2026-12-23); the cap leaves room to grow. */
+export const GATE_TARBALL_MAX_BYTES = 768 * 1024 * 1024;
+const GATE_TARBALL_TIMEOUT_MS = 10 * 60_000;
+/** One stdout line with the verdict summary. */
+export const RUN_GATE_LINE_PREFIX = "PAPERPILOT_RUN_GATE ";
+/** The verdict JSON's name in the run's R2 output tree. */
+export const RUN_OUTPUT_GATE_FILE = "gate.json";
+/** The side files next to a written lineage that go into the candidate (P). */
+const CANDIDATE_SIDE_FILES = ["new-papers.json", "code-links.json", "feed.xml"] as const;
+
+const SHA1_RE = /^[0-9a-f]{40}$/;
+const THEME_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+const PKG_DIR_RE = /^(?:apps|packages)\/[a-z0-9][a-z0-9-]*$/;
+
+/** Why a gate did not produce a verdict (fixed values only, for the summary). */
+export const GATE_ERROR_REASONS = [
+  "no_output",
+  "fetch_failed",
+  "tree_mismatch",
+  "usage",
+  "crashed",
+] as const;
+export type GateErrorReason = (typeof GATE_ERROR_REASONS)[number];
+
+/** The gate ids a failure can name (release/gate GateId). */
+export const GATE_SUMMARY_IDS = [
+  "input",
+  "G1",
+  "G2",
+  "G3",
+  "G4",
+  "G5",
+  "G6",
+  "G7",
+  "G8",
+  "G9",
+  "G10",
+] as const;
+
+/**
+ * Numbers, fixed enums and hex ids only (apps/api run-result.ts
+ * `parseGateVerdictSummary` accepts exactly these keys).
+ */
+export interface GateVerdictSummary {
+  verdict: "pass" | "fail" | "error";
+  mode: "publish";
+  /** Number of failures (0 on pass / error). */
+  failures: number;
+  /** How many of them name a theme (I5). */
+  attributed: number;
+  /** The first failure's gate, or null. */
+  first_failed: (typeof GATE_SUMMARY_IDS)[number] | null;
+  changed: boolean | null;
+  tree: string | null;
+  files_sha256: string | null;
+  /** Wall time of fetch + restore + gate, ms. */
+  ms: number;
+  reason: GateErrorReason | null;
+}
+
+export class GateInputError extends Error {
+  constructor(
+    readonly reason: GateErrorReason,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The run's gate request from env, or null (no gate). */
+export function gateRequest(
+  env: Readonly<Record<string, string | undefined>>,
+): { tip: string; tree: string } | null {
+  const tip = env[RUN_GATE_TIP_ENV];
+  const tree = env[RUN_GATE_TREE_ENV];
+  if (typeof tip !== "string" || typeof tree !== "string") return null;
+  if (!SHA1_RE.test(tip) || !SHA1_RE.test(tree)) return null;
+  return { tip, tree };
+}
+
+export function tarballUrl(tip: string): string {
+  if (!SHA1_RE.test(tip)) throw new GateInputError("usage", "tip must be 40 hex");
+  return `${GATE_TARBALL_ORIGIN}${GATE_REPOSITORY}/tar.gz/${tip}`;
+}
+
+/** Streams the tarball to `dest` (no redirect, 200 only, size-capped). Returns its size. */
+export async function downloadTarball(
+  url: string,
+  dest: string,
+  fetchImpl: typeof fetch = fetch,
+  opts: { maxBytes?: number; timeoutMs?: number } = {},
+): Promise<number> {
+  const max = opts.maxBytes ?? GATE_TARBALL_MAX_BYTES;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? GATE_TARBALL_TIMEOUT_MS);
+  const fd = openSync(dest, "w", 0o600);
+  try {
+    const res = await fetchImpl(url, {
+      method: "GET",
+      redirect: "manual",
+      signal: controller.signal,
+    });
+    if (res.status !== 200 || res.body === null) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new GateInputError("fetch_failed", `tarball GET answered ${res.status}`);
+    }
+    let total = 0;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) {
+        await reader.cancel().catch(() => undefined);
+        throw new GateInputError("fetch_failed", "tarball larger than the cap");
+      }
+      writeSync(fd, value);
+    }
+    return total;
+  } catch (e) {
+    if (e instanceof GateInputError) throw e;
+    throw new GateInputError(
+      "fetch_failed",
+      `tarball GET failed (${controller.signal.aborted ? "timed out" : (e as Error).name})`,
+    );
+  } finally {
+    clearTimeout(timer);
+    closeSync(fd);
+  }
+}
+
+const GIT_ENV: Record<string, string> = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_SYSTEM: "/dev/null",
+  GIT_AUTHOR_NAME: "paperpilot-gate",
+  GIT_AUTHOR_EMAIL: "gate@paperpilot.invalid",
+  GIT_COMMITTER_NAME: "paperpilot-gate",
+  GIT_COMMITTER_EMAIL: "gate@paperpilot.invalid",
+  GIT_AUTHOR_DATE: "1970-01-01T00:00:00Z",
+  GIT_COMMITTER_DATE: "1970-01-01T00:00:00Z",
+};
+
+function run(
+  cmd: string,
+  args: readonly string[],
+  cwd: string,
+): { code: number; out: string; err: string } {
+  const r = spawnSync(cmd, args as string[], {
+    cwd,
+    env: { ...process.env, ...GIT_ENV },
+    maxBuffer: 64 * 1024 * 1024,
+    encoding: "utf-8",
+  });
+  return { code: r.status ?? 1, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
+}
+
+/**
+ * Unpacks T's tarball into `<parent>/repo`, requires its git tree id to be
+ * `expectedTree`, and commits it once (no parent). Returns the repository
+ * and the commit S. The unpacked files are removed afterwards (the gate
+ * works in its own worktree of S).
+ */
+export function restoreTipRepo(
+  parent: string,
+  tarball: string,
+  expectedTree: string,
+  tip: string,
+): { repo: string; commit: string } {
+  const repo = join(parent, "repo");
+  mkdirSync(repo, { recursive: true });
+  const untar = run(
+    "tar",
+    ["-xzf", tarball, "-C", repo, "--strip-components=1", "--no-same-owner"],
+    parent,
+  );
+  if (untar.code !== 0) throw new GateInputError("fetch_failed", `tar: ${untar.err.slice(0, 200)}`);
+  for (const args of [
+    ["init", "-q"],
+    ["config", "core.autocrlf", "false"],
+    ["config", "core.fileMode", "true"],
+    ["config", "core.symlinks", "true"],
+    ["config", "commit.gpgsign", "false"],
+    ["add", "-A", "-f", "."],
+  ]) {
+    const r = run("git", args, repo);
+    if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.err}`);
+  }
+  const tree = run("git", ["write-tree"], repo).out;
+  if (tree !== expectedTree) {
+    throw new GateInputError(
+      "tree_mismatch",
+      `the tarball's tree ${tree} is not the start body's tree ${expectedTree}`,
+    );
+  }
+  const commit = run(
+    "git",
+    ["commit-tree", tree, "-m", `paperpilot gate input: the tree of ${tip}`],
+    repo,
+  ).out;
+  if (!SHA1_RE.test(commit)) throw new Error("git commit-tree gave no commit");
+  // The links of linkWorkspaceDeps (worktrees read the common info/exclude).
+  appendFileSync(join(repo, ".git", "info", "exclude"), "\nnode_modules\n");
+  // Free the disk: only the objects are needed from here on.
+  for (const name of readdirSync(repo)) {
+    if (name !== ".git") rmSync(join(repo, name), { recursive: true, force: true });
+  }
+  run("git", ["update-ref", "refs/heads/gate-input", commit], repo);
+  return { repo, commit };
+}
+
+/** Workspace package dirs (`apps/x`, `packages/y`) of `root` that have a package.json. */
+function workspaceDirs(root: string): string[] {
+  const out: string[] = [];
+  for (const top of ["apps", "packages"]) {
+    const base = join(root, top);
+    if (!existsSync(base)) continue;
+    for (const name of readdirSync(base)) {
+      if (existsSync(join(base, name, "package.json"))) out.push(`${top}/${name}`);
+    }
+  }
+  return out.sort();
+}
+
+function packageName(dir: string): string | null {
+  try {
+    const name = (
+      JSON.parse(readFileSync(join(dir, "package.json"), "utf-8")) as { name?: unknown }
+    ).name;
+    return typeof name === "string" ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Links the image's install (`appRoot`) into a gated tree, like the system
+ * tests' sandbox: `<tree>/node_modules` → the image's root `node_modules`;
+ * each workspace package gets a real `node_modules` directory whose entries
+ * link to the image's copies, except the workspace packages, which link to
+ * the TREE's own package directory. Idempotent (an existing
+ * `node_modules` is left alone).
+ */
+export function linkWorkspaceDeps(appRoot: string, tree: string): void {
+  if (!existsSync(join(tree, "package.json"))) return;
+  const rootNm = join(tree, "node_modules");
+  if (!existsSync(rootNm) && existsSync(join(appRoot, "node_modules"))) {
+    symlinkSync(realpathSync(join(appRoot, "node_modules")), rootNm);
+  }
+  const local = new Map<string, string>();
+  for (const dir of workspaceDirs(tree)) {
+    const name = packageName(join(tree, dir));
+    if (name !== null) local.set(name, join(tree, dir));
+  }
+  for (const dir of workspaceDirs(tree)) {
+    const real = join(appRoot, dir, "node_modules");
+    const nm = join(tree, dir, "node_modules");
+    if (!existsSync(real) || existsSync(nm)) continue;
+    mkdirSync(nm, { recursive: true });
+    for (const name of readdirSync(real)) {
+      if (name.startsWith(".")) continue;
+      if (name.startsWith("@")) {
+        mkdirSync(join(nm, name), { recursive: true });
+        for (const sub of readdirSync(join(real, name))) {
+          const full = `${name}/${sub}`;
+          symlinkSync(local.get(full) ?? realpathSync(join(real, name, sub)), join(nm, name, sub));
+        }
+      } else {
+        symlinkSync(local.get(name) ?? realpathSync(join(real, name)), join(nm, name));
+      }
+    }
+  }
+}
+
+/** How the Container runs one gate command (see the module comment); null = refused. */
+export function mapGateCommand(
+  argv: readonly string[],
+  cwd: string,
+  appRoot: string,
+  nodePath: string = process.execPath,
+): { bin: string; args: string[]; cwd: string } | "skip" | null {
+  const a = [...argv];
+  if (a.join(" ") === "pnpm install --frozen-lockfile --offline") return "skip";
+  if (a[0] === "pnpm" && a[1] === "exec" && a[2] === "tsx" && a.length >= 4) {
+    return { bin: nodePath, args: ["--import", "tsx", ...a.slice(3)], cwd };
+  }
+  if (
+    a[0] === "pnpm" &&
+    a[1] === "--dir" &&
+    typeof a[2] === "string" &&
+    PKG_DIR_RE.test(a[2]) &&
+    a[3] === "exec" &&
+    a[4] === "vitest"
+  ) {
+    return {
+      bin: nodePath,
+      args: [join(appRoot, "node_modules", "vitest", "vitest.mjs"), ...a.slice(5)],
+      cwd: join(cwd, a[2]),
+    };
+  }
+  return null;
+}
+
+/** The gate's spawner in the Container (stdout → stderr; never a secret: promote's env filter). */
+export function containerGateSpawn(
+  appRoot: string,
+  write: (line: string) => void = (line) => process.stderr.write(line),
+): SpawnFn {
+  return (argv, { cwd }) => {
+    linkWorkspaceDeps(appRoot, cwd);
+    const m = mapGateCommand(argv, cwd, appRoot);
+    if (m === "skip") return { exitCode: 0 };
+    if (m === null) {
+      write(`container-gate: refusing to run ${argv.slice(0, 4).join(" ")} (not a gate command)\n`);
+      return { exitCode: 127 };
+    }
+    const r = spawnSync(m.bin, m.args, {
+      cwd: m.cwd,
+      stdio: ["ignore", 2, 2],
+      env: promoteChildEnv(process.env),
+    });
+    if (r.error) {
+      write(`container-gate: cannot start ${m.bin}: ${r.error.message}\n`);
+      return { exitCode: 127 };
+    }
+    return { exitCode: r.status ?? 1 };
+  };
+}
+
+/**
+ * The candidate of a written lineage: `<dir>/data/published/themes/<slug>/`
+ * with the lineage (as `lineage.json`) and the side files beside it.
+ */
+export function gateCandidate(
+  writtenLineage: string,
+  slug: string,
+  parent: string,
+): { candidateDir: string; allowed: string } {
+  if (!THEME_SLUG_RE.test(slug)) throw new GateInputError("no_output", "bad theme slug");
+  const st = lstatSync(writtenLineage);
+  if (!st.isFile()) throw new GateInputError("no_output", "the written lineage is not a file");
+  const candidateDir = join(parent, "candidate");
+  const allowed = `data/published/themes/${slug}`;
+  const dir = join(candidateDir, allowed);
+  mkdirSync(dir, { recursive: true });
+  cpSync(writtenLineage, join(dir, "lineage.json"));
+  const from = dirname(resolve(writtenLineage));
+  for (const name of CANDIDATE_SIDE_FILES) {
+    if (name === basename(writtenLineage)) continue;
+    const p = join(from, name);
+    if (existsSync(p) && lstatSync(p).isFile()) cpSync(p, join(dir, name));
+  }
+  return { candidateDir, allowed };
+}
+
+/** The summary of a verdict (or of why there is none). */
+export function gateVerdictSummary(
+  verdict: GateVerdict | null,
+  ms: number,
+  reason: GateErrorReason | null,
+): GateVerdictSummary {
+  const first = verdict?.failures[0]?.gate ?? null;
+  return {
+    verdict: verdict === null ? "error" : verdict.verdict,
+    mode: "publish",
+    failures: verdict?.failures.length ?? 0,
+    attributed: verdict?.failures.filter((f) => f.slug !== null).length ?? 0,
+    first_failed:
+      first !== null && (GATE_SUMMARY_IDS as readonly string[]).includes(first)
+        ? (first as GateVerdictSummary["first_failed"])
+        : null,
+    changed: verdict?.changed ?? null,
+    tree: verdict?.tree ?? null,
+    files_sha256: verdict?.files_sha256 ?? null,
+    ms: Math.max(0, Math.round(ms)),
+    reason: verdict === null ? (reason ?? "crashed") : null,
+  };
+}
+
+export interface ContainerGateOptions {
+  request: { tip: string; tree: string };
+  /** The lineage the theme CLI wrote (null = no `ok` output: nothing to gate). */
+  writtenLineage: string | null;
+  slug: string | null;
+  /** The image's repository root (its node_modules are linked into the tree). */
+  appRoot: string;
+  /** Parent of the temporary directories (default: a fresh temp dir). */
+  workParent: string;
+  /** The candidate freeze time (default: now, whole seconds). */
+  eventTime?: string;
+  fetchImpl?: typeof fetch;
+  spawn?: SpawnFn;
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+/**
+ * Fetch T, restore it, gate the written theme on it. Never throws: a
+ * failure to produce a verdict is `verdict: "error"` with its reason.
+ */
+export async function runContainerGate(
+  opts: ContainerGateOptions,
+): Promise<{ verdict: GateVerdict | null; summary: GateVerdictSummary }> {
+  const now = opts.now ?? Date.now;
+  const log = opts.log ?? ((line: string) => process.stderr.write(line));
+  const started = now();
+  const parent = mkdtempSync(join(opts.workParent, "paperpilot-gate-"));
+  const fail = (reason: GateErrorReason, message: string) => {
+    log(`container-gate: no verdict (${reason}): ${message}\n`);
+    return { verdict: null, summary: gateVerdictSummary(null, now() - started, reason) };
+  };
+  try {
+    if (opts.writtenLineage === null || opts.slug === null) {
+      return fail("no_output", "the theme CLI wrote no lineage");
+    }
+    const candidate = gateCandidate(opts.writtenLineage, opts.slug, parent);
+    const tarball = join(parent, "tip.tar.gz");
+    const bytes = await downloadTarball(tarballUrl(opts.request.tip), tarball, opts.fetchImpl);
+    log(`container-gate: fetched the tree of ${opts.request.tip} (${bytes} bytes)\n`);
+    const { repo, commit } = restoreTipRepo(parent, tarball, opts.request.tree, opts.request.tip);
+    rmSync(tarball, { force: true });
+    const eventTime =
+      opts.eventTime ?? `${new Date(Math.floor(now() / 1000) * 1000).toISOString().slice(0, 19)}Z`;
+    const verdict = await runGate({
+      repo,
+      tip: commit,
+      base: commit,
+      candidateDir: candidate.candidateDir,
+      allowedPaths: [candidate.allowed],
+      eventTime,
+      spawn: opts.spawn ?? containerGateSpawn(opts.appRoot),
+      workDir: parent,
+      log: (line) => log(`${line}\n`),
+    });
+    // S's tree is T's tree (checked above): the verdict is T's.
+    const reported: GateVerdict = { ...verdict, tip: opts.request.tip, base: opts.request.tip };
+    return {
+      verdict: reported,
+      summary: gateVerdictSummary(reported, now() - started, null),
+    };
+  } catch (e) {
+    if (e instanceof GateInputError) return fail(e.reason, e.message);
+    if (e instanceof GateUsageError) return fail("usage", e.message);
+    return fail("crashed", (e as Error).message ?? String(e));
+  } finally {
+    rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}

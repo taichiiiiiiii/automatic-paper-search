@@ -521,9 +521,10 @@ export function removedBy(
       found.set(p, { commit, author: author ?? null, committer: committer ?? null });
     }
   }
-  return [...removed]
-    .sort()
-    .map((path) => ({ path, ...(found.get(path) ?? { commit: null, author: null, committer: null }) }));
+  return [...removed].sort().map((path) => ({
+    path,
+    ...(found.get(path) ?? { commit: null, author: null, committer: null }),
+  }));
 }
 
 /**
@@ -585,10 +586,7 @@ export function reauditedSlugs(
       const id = c.collection_id;
       if (typeof id === "string" && id.startsWith("theme:")) {
         const slug = id.slice("theme:".length);
-        out.set(
-          slug,
-          out.has(slug) ? null : { text: JSON.stringify(c), input: c.input_sha256 },
-        );
+        out.set(slug, out.has(slug) ? null : { text: JSON.stringify(c), input: c.input_sha256 });
       }
     }
     return out;
@@ -964,10 +962,9 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
     // fixture entry too; one that deletes the files and keeps the entry
     // leaves a fixture that binds nothing and fails here (no row in the
     // rebuilt table). The deletion itself is still recorded in `removed`.
-    const g4b = auditedTierFailures(
-      readFileSync(join(tree, QUALITY_MANIFEST_PATH), "utf-8"),
-      [...auditedSet],
-    );
+    const g4b = auditedTierFailures(readFileSync(join(tree, QUALITY_MANIFEST_PATH), "utf-8"), [
+      ...auditedSet,
+    ]);
     // #884: one fixture entry per audited theme.
     const g4dup = duplicateFixtureFailures(duplicateAuditedThemeSlugs(tree));
     if (!runAll("G4", [...g4a, ...g4b, ...g4dup])) return verdict();

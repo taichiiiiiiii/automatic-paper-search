@@ -118,6 +118,30 @@ jobs:
           docker run --rm --network none --user node --entrypoint node "$IMAGE" \
             --import tsx apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts --check
 
+      - name: The Container gate runs in the image with no network as USER node (#884)
+        run: |
+          # The run wrapper's gate (containerGate.ts) on this commit's own
+          # tree: a local tarball stands in for codeload.github.com. It must
+          # restore the exact tree (git write-tree), run release/gate's real
+          # commands without pnpm (the image's install linked into the tree)
+          # and produce a verdict (pass or fail; "error" fails this step).
+          set -euo pipefail
+          tip="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          mkdir -p gate-smoke
+          git archive --format=tar.gz --prefix="automatic-paper-search-${tip}/" "$tip" > gate-smoke/T.tar.gz
+          cp data/published/themes/chain-of-thought-prompting/lineage.json gate-smoke/lineage.json
+          cp data/published/themes/chain-of-thought-prompting/feed.xml gate-smoke/feed.xml
+          chmod -R a+rwX gate-smoke
+          docker run --rm --network none --user node -v "$PWD/gate-smoke:/smoke" \
+            --entrypoint node "$IMAGE" --import tsx \
+            apps/pipeline/src/lineage/theme/containerGateSmokeCli.ts \
+            --tarball /smoke/T.tar.gz --tip "$tip" --tree "$tree" \
+            --lineage /smoke/lineage.json --slug chain-of-thought-prompting \
+            --verdict-out /smoke/verdict.json | tee gate-smoke.log
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"(pass|fail)"' gate-smoke.log
+          jq '{verdict, changed, tree, files_sha256, failures}' gate-smoke/verdict.json
+
       - name: The exact Container start() command runs with no network as USER node (#817)
         run: |
           # container.start() replaces the image's ENTRYPOINT + CMD with

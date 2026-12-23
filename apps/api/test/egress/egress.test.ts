@@ -152,6 +152,9 @@ describe("policy table", () => {
       ["lineage/theme/feed/hfPapers.ts", "https://huggingface.co/api/papers"],
       ["lineage/llm/groq.ts", "https://api.groq.com/openai/v1/"],
       ["collect/signals/githubApi.ts", "https://api.github.com"],
+      // #884: the Container gate's tarball of T (optIn: registered only with `gate`)
+      ["lineage/theme/containerGate.ts", "https://codeload.github.com/"],
+      ["lineage/theme/containerGate.ts", "taichiiiiiiii/automatic-paper-search"],
     ];
     for (const [file, needle] of pins) {
       expect(readFileSync(join(root, file), "utf8"), file).toContain(needle);
@@ -226,6 +229,44 @@ describe("acceptance (5a): non-allow-listed hosts are refused", () => {
     const { res } = await call("https://API.OpenAlex.org/works?search=x", {}, "api.openalex.org");
     expect(res.status).toBe(200);
     expect(sent[0]?.url).toBe("https://api.openalex.org/works?search=x");
+  });
+});
+
+describe("#884: codeload.github.com (the Container gate's tarball of T)", () => {
+  const TIP = "a".repeat(40);
+  it("is intercepted only for a run that gates", () => {
+    const policy = buildEgressPolicy(PACER_ORIGIN);
+    expect(egressInterceptHosts(policy)).not.toContain("codeload.github.com");
+    expect(egressInterceptHosts(policy, { gate: true })).toEqual(
+      [...egressInterceptHosts(policy), "codeload.github.com"].sort(),
+    );
+    const rule = policy.get("codeload.github.com");
+    expect(rule).toMatchObject({ methods: ["GET"], optIn: "gate" });
+    expect(rule?.key).toBeUndefined();
+    expect(rule?.pacer).toBeUndefined();
+  });
+
+  it("forwards GET of this repository's tar.gz only, keyless; other paths and methods are refused", async () => {
+    const { call, sent } = setup();
+    const ok = await call(
+      `https://codeload.github.com/taichiiiiiiii/automatic-paper-search/tar.gz/${TIP}`,
+      { headers: { authorization: "Bearer should-not-pass" } },
+    );
+    expect(ok.res.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.headers.authorization).toBeUndefined();
+    for (const [url, init] of [
+      [`https://codeload.github.com/someone/else/tar.gz/${TIP}`, {}],
+      [`https://codeload.github.com/taichiiiiiiii/automatic-paper-search/zip/${TIP}`, {}],
+      [
+        `https://codeload.github.com/taichiiiiiiii/automatic-paper-search/tar.gz/${TIP}`,
+        { method: "POST", body: "x" },
+      ],
+    ] as Array<[string, RequestInit]>) {
+      const r = await call(url, init);
+      expect(r.res.status, url).toBeGreaterThanOrEqual(400);
+    }
+    expect(sent).toHaveLength(1);
   });
 });
 

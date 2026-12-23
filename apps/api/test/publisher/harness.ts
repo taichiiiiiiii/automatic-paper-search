@@ -658,9 +658,7 @@ export class World {
         const needsCommit =
           this.channel === "shadow" || !sameTree(files, servedOf(this.git.tree(base)));
         // The tree the gates ran on = the tree X will have (T's non-served paths + the built P).
-        const gatedTree = new Map(
-          [...this.git.tree(base)].filter(([p]) => !isServedRepoPath(p)),
-        );
+        const gatedTree = new Map([...this.git.tree(base)].filter(([p]) => !isServedRepoPath(p)));
         for (const [p, v] of files) gatedTree.set(p, v);
         const reg = await this.call("register_version", {
           lease_id: lease,

@@ -70,9 +70,9 @@ const FIXTURES_PATH = "data/config/lineage-audit-fixtures-v1.json";
  * the sandbox to what it copies. Both arms read the same fixture.
  */
 function sandboxFixtures(): unknown {
-  const real = JSON.parse(
-    readFileSync(join(getRepoRoot(), FIXTURES_PATH), "utf-8"),
-  ) as { collections: Array<{ collection_id: string }> };
+  const real = JSON.parse(readFileSync(join(getRepoRoot(), FIXTURES_PATH), "utf-8")) as {
+    collections: Array<{ collection_id: string }>;
+  };
   return {
     ...real,
     collections: real.collections.filter(

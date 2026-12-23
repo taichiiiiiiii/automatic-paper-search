@@ -67,6 +67,100 @@ export interface RunSummary {
    * machine (apps/pipeline embeddingDrift.ts BatchSensitivity); null when
    * not measured. Report only. */
   batch_sensitivity?: BatchSensitivitySummary | null;
+  /** #884: the Container gate's verdict (a run started with `gate`). */
+  gate_verdict?: GateVerdictSummary;
+}
+
+/** #884: apps/pipeline containerGate.ts GateVerdictSummary (a test pins the keys). */
+export interface GateVerdictSummary {
+  verdict: "pass" | "fail" | "error";
+  mode: "publish";
+  failures: number;
+  attributed: number;
+  first_failed: (typeof GATE_SUMMARY_IDS)[number] | null;
+  changed: boolean | null;
+  tree: string | null;
+  files_sha256: string | null;
+  ms: number;
+  reason: (typeof GATE_ERROR_REASONS)[number] | null;
+}
+
+export const GATE_SUMMARY_IDS = [
+  "input",
+  "G1",
+  "G2",
+  "G3",
+  "G4",
+  "G5",
+  "G6",
+  "G7",
+  "G8",
+  "G9",
+  "G10",
+] as const;
+export const GATE_ERROR_REASONS = [
+  "no_output",
+  "fetch_failed",
+  "tree_mismatch",
+  "usage",
+  "crashed",
+] as const;
+const GATE_VERDICT_KEYS = [
+  "verdict",
+  "mode",
+  "failures",
+  "attributed",
+  "first_failed",
+  "changed",
+  "tree",
+  "files_sha256",
+  "ms",
+  "reason",
+] as const;
+
+const inList = (list: readonly unknown[], v: unknown): boolean => list.includes(v);
+
+/** #884: exactly the gate keys; counts bounded, ids hex, enums fixed; else refused. */
+export function parseGateVerdictSummary(value: unknown): GateVerdictSummary | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const keys = Object.keys(v);
+  if (
+    keys.length !== GATE_VERDICT_KEYS.length ||
+    !GATE_VERDICT_KEYS.every((k) => Object.hasOwn(v, k))
+  )
+    return null;
+  if (!inList(["pass", "fail", "error"], v.verdict) || v.mode !== "publish") return null;
+  if (!boundedInt(v.failures, MAX_COUNT) || !boundedInt(v.attributed, MAX_COUNT)) return null;
+  if (v.attributed > v.failures) return null;
+  if (v.first_failed !== null && !inList(GATE_SUMMARY_IDS, v.first_failed)) return null;
+  if (v.changed !== null && typeof v.changed !== "boolean") return null;
+  if (v.tree !== null && (typeof v.tree !== "string" || !/^[0-9a-f]{40}$/.test(v.tree)))
+    return null;
+  if (
+    v.files_sha256 !== null &&
+    (typeof v.files_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(v.files_sha256))
+  )
+    return null;
+  if (!boundedInt(v.ms, 2 * PIPELINE_MAX_RUN_MS)) return null;
+  if (v.reason !== null && !inList(GATE_ERROR_REASONS, v.reason)) return null;
+  // Consistent shapes: an error has a reason and no verdict data; a verdict has no reason.
+  if ((v.verdict === "error") !== (v.reason !== null)) return null;
+  if (v.verdict === "pass" && (v.failures !== 0 || v.tree === null || v.files_sha256 === null))
+    return null;
+  if (v.verdict === "fail" && v.failures === 0) return null;
+  return {
+    verdict: v.verdict as GateVerdictSummary["verdict"],
+    mode: "publish",
+    failures: v.failures,
+    attributed: v.attributed,
+    first_failed: v.first_failed as GateVerdictSummary["first_failed"],
+    changed: v.changed as boolean | null,
+    tree: v.tree as string | null,
+    files_sha256: v.files_sha256 as string | null,
+    ms: v.ms,
+    reason: v.reason as GateVerdictSummary["reason"],
+  };
 }
 
 /** #864: numbers only. */
@@ -177,11 +271,12 @@ export function parseBatchSensitivity(value: unknown): BatchSensitivitySummary |
 
 const SUMMARY_KEYS = ["schema", "exitCode", "status", "nodes", "edges", "gate", "duration"];
 /** #849: optional keys (older wrappers send none). */
-const OPTIONAL_SUMMARY_KEYS = ["restore", "embedding_drift", "batch_sensitivity"];
+const OPTIONAL_SUMMARY_KEYS = ["restore", "embedding_drift", "batch_sensitivity", "gate_verdict"];
 /** A restore longer than this is not a plausible snapshot restore. */
 export const MAX_RESTORE_MS = 30 * 60_000;
 const MAX_COUNT = 1_000_000;
-const MAX_SUMMARY_BYTES = 1024;
+// #884: the gate verdict adds ~300 bytes (two hex ids) to a networked run's summary.
+const MAX_SUMMARY_BYTES = 2048;
 
 function boundedInt(v: unknown, max: number): v is number {
   return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max;
@@ -217,6 +312,12 @@ export function parseRunSummary(value: unknown): RunSummary | null {
     sensitivity = v.batch_sensitivity === null ? null : parseBatchSensitivity(v.batch_sensitivity);
     if (sensitivity === null && v.batch_sensitivity !== null) return null;
   }
+  let gateVerdict: GateVerdictSummary | undefined;
+  if (Object.hasOwn(v, "gate_verdict")) {
+    const g = parseGateVerdictSummary(v.gate_verdict);
+    if (g === null) return null;
+    gateVerdict = g;
+  }
   const summary: RunSummary = {
     schema: RUN_SUMMARY_SCHEMA,
     exitCode: v.exitCode,
@@ -229,6 +330,7 @@ export function parseRunSummary(value: unknown): RunSummary | null {
   if (Object.hasOwn(v, "restore")) summary.restore = v.restore as number | null;
   if (drift !== undefined) summary.embedding_drift = drift;
   if (sensitivity !== undefined) summary.batch_sensitivity = sensitivity;
+  if (gateVerdict !== undefined) summary.gate_verdict = gateVerdict;
   return summary;
 }
 

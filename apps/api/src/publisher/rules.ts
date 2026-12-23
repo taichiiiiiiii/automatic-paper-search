@@ -2442,7 +2442,8 @@ export function clearRollbackHold(
     if (pending === null || pending.rollback.rollback_id !== req.rollback_id)
       return refuse(409, "no_rollback_hold");
     if (tip === undefined) return refuse(409, "reverted_tip_required", { rebind: true });
-    if (badCommitsOf(s, pending.rollback).has(tip)) return refuse(409, "reverted_tip_is_bad_commit");
+    if (badCommitsOf(s, pending.rollback).has(tip))
+      return refuse(409, "reverted_tip_is_bad_commit");
     const was = pending.reverted_tip;
     pending.rollback.tip_binding = { reverted_tip: tip, cleared_at: ctx.now, bound_at: null };
     alert(

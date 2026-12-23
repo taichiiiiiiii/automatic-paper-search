@@ -1408,7 +1408,7 @@ describe("#841: exit code and the run summary", () => {
         [post(URL_OK, SUMMARY, { headers: { "content-type": "text/plain" } }), props, 415],
         [post(URL_OK, "{nope"), props, 400],
         [post(URL_OK, { ...SUMMARY, token: "x" }), props, 400],
-        [post(URL_OK, "x".repeat(2048)), props, 413],
+        [post(URL_OK, "x".repeat(4096)), props, 413],
       ];
       for (const [req, p, status] of cases)
         expect((await handleRunResult(req, p, s.deliver)).status).toBe(status);

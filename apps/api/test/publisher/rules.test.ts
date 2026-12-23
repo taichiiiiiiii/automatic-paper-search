@@ -6,7 +6,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fromRows, toRows } from "../../src/durable/publisher-object.js";
-import { GATE_FILES, GATE_TREE, passedGate } from "./harness.js";
 import { planRollbackRevert } from "../../src/publisher/plans.js";
 import {
   AUDITED_SLUGS,
@@ -25,6 +24,7 @@ import {
   refUpdated,
   registerVersion,
 } from "../../src/publisher/rules.js";
+import { GATE_FILES, GATE_TREE, passedGate } from "./harness.js";
 
 const T0 = Date.UTC(2026, 11, 21);
 const SHA = (c: string) => c.repeat(40);
