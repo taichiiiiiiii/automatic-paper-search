@@ -870,7 +870,9 @@ Publisher DO は `PUBLISHER_ENABLED` が無いので今は無効。有効にし�
 
 - `clear_rollback_hold` は、確かめた先端 `reverted_tip` を channel の次の作り直しの先端に結びつける（channel ごとに 1 つ）。結びつきがある間、ほかの先端から作った版は 409 `tip_not_reverted_tip` で拒まれ、先端ごとに 1 回 `reverted_tip_unbound` で知らせる。
 - **develop が先に進んで結びつきが立ったままのとき**: 今の develop の先端の配るパスが Vp と同じバイトかを確かめ、結びつきが名指す `rollback_id`（知らせの本文、または `state` の `reverted_tips[<channel>].rollback_id`）と新しい `reverted_tip` で `clear_rollback_hold` をもう一度呼ぶ（`reverted_tip_rebound` が出れば結び直しは済み）。その channel のどのロールバックの記録が悪いと名指した commit でも 409 `reverted_tip_is_bad_commit` で拒まれる。
-- **結びつきがある間に新しいロールバックを始めたとき**: 結びつきは消え、`reverted_tip_dropped` で知らせる。古い `rollback_id` での結び直しは 409 `no_rollback_hold` になる。新しいロールバックの hold の手順（stuck なら確かめた先端で `clear_rollback_hold`、held なら人の PR の後で `retry_rollback`）に従う。
+- **結びつきがある間に新しいロールバックを始めたとき**: 結びつきは消え、`reverted_tip_dropped` で知らせる。古い `rollback_id` での結び直しは何も変えず、新しいロールバックの段階で答えが変わる: その仕事が動いている間は 409 `rollback_running` か `rollback_pending`、新しいロールバックが stuck で hold が立っている間は 409 `hold_of_another_rollback`（本文の `hold_rollback_id` が新しい方）、その hold が無くなった後でだけ 409 `no_rollback_hold`。新しいロールバックの hold の手順（stuck なら確かめた先端で `clear_rollback_hold`、held なら人の PR の後で `retry_rollback`）に従う。
+- 保存済みの結びつきの先端が悪い commit になっていても（#886 の前に保存した状態など）、今は登録や結び直しのときに 409 で分かるだけ。alarm の tick でそれを消して知らせる修復は任意の後続（design 57 §12 の #886 の再レビューの直し (7)）。
+- Container のゲート（#884）のコマンドは別のプロセスグループで起こし、時間切れで `kill(-pid)` するが、T のコードが `setsid()` や二重 fork で抜けると届かない。これは時間の上限で、判定を守るものではない。PID namespace か cgroup で閉じ込めるまで Container の判定を DO に渡さない（design 57 §12 PR8c (7) (b)）。
 - これから作る runner は `claim` の `reverted_tip` を守る（null でなければその先端から作る。作れなければ版を登録せずに `retry` で返す）。design 57 §12 の #886 の再レビューの直し (6)。
 
 ## 実施記録
