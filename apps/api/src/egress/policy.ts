@@ -109,6 +109,10 @@ export interface EgressHostRule {
   /** #884: the host is intercepted only for a run that asks for it (a start
    * with `gate`); every other run gets the catch-all deny for it. */
   optIn?: "gate";
+  /** #884 (#886 review): the normalised path must match this whole (on top
+   * of `pathPrefixes`): one exact shape, so no encoded slash/dot or extra
+   * segment rides along after an allowed prefix. */
+  pathPattern?: RegExp;
 }
 
 export interface EgressQueryParamExemption {
@@ -186,6 +190,7 @@ export const STATIC_EGRESS_RULES: readonly EgressHostRule[] = [
     source: "gate-tree",
     methods: ["GET"],
     pathPrefixes: ["/taichiiiiiiii/automatic-paper-search/tar.gz/"],
+    pathPattern: /^\/taichiiiiiiii\/automatic-paper-search\/tar\.gz\/[0-9a-f]{40}$/,
     optIn: "gate",
   },
 ];

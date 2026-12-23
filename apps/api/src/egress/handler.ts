@@ -420,6 +420,9 @@ export function createEgressHandler(
     if (rule.exactPaths && !rule.exactPaths.includes(url.pathname)) {
       return refuse("path_not_allowed", 403);
     }
+    if (rule.pathPattern && !rule.pathPattern.test(url.pathname)) {
+      return refuse("path_not_allowed", 403);
+    }
     if (rule.pacerControl && (url.search !== "" || url.href.includes("?"))) {
       const decoded = [...url.searchParams].flat();
       return [url.search, ...decoded].some(mentionsConsumeText)

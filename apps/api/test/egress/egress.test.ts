@@ -268,6 +268,36 @@ describe("#884: codeload.github.com (the Container gate's tarball of T)", () => 
     }
     expect(sent).toHaveLength(1);
   });
+
+  it("#886 review: dot segments, %2e%2e, encoded slashes, extra segments and case-variant owners are refused", async () => {
+    const { call, sent } = setup();
+    const repo = "/taichiiiiiiii/automatic-paper-search/tar.gz/";
+    for (const url of [
+      // dot segments resolved by URL parsing land outside the prefix
+      `https://codeload.github.com${repo}../../../someone/else/tar.gz/${TIP}`,
+      `https://codeload.github.com${repo}%2e%2e/%2E%2E/%2e%2e/someone/else/tar.gz/${TIP}`,
+      `https://codeload.github.com/taichiiiiiiii/automatic-paper-search/./tar.gz/../zip/${TIP}`,
+      // encoded slash / dot that URL parsing keeps: refused by the exact shape
+      `https://codeload.github.com${repo}..%2F..%2F..%2Fsomeone%2Felse%2Ftar.gz%2F${TIP}`,
+      `https://codeload.github.com${repo}${TIP}%2F..%2F..`,
+      `https://codeload.github.com${repo}${TIP}/extra`,
+      `https://codeload.github.com${repo}${TIP}/`,
+      `https://codeload.github.com${repo}${TIP.toUpperCase()}`,
+      `https://codeload.github.com${repo}main`,
+      // case variants of the owner / repo (GitHub matches them case-insensitively)
+      `https://codeload.github.com/Taichiiiiiiii/automatic-paper-search/tar.gz/${TIP}`,
+      `https://codeload.github.com/TAICHIIIIIIII/AUTOMATIC-PAPER-SEARCH/tar.gz/${TIP}`,
+      `https://codeload.github.com/taichiiiiiiii/Automatic-Paper-Search/tar.gz/${TIP}`,
+      `https://codeload.github.com/taichiiiiiiii/automatic-paper-search/TAR.GZ/${TIP}`,
+    ]) {
+      const r = await call(url);
+      expect([r.res.status, url]).toEqual([403, url]);
+    }
+    expect(sent).toHaveLength(0);
+    // the exact shape still passes
+    expect((await call(`https://codeload.github.com${repo}${TIP}`)).res.status).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
 });
 
 describe("acceptance (5b): http: is refused for every host", () => {
