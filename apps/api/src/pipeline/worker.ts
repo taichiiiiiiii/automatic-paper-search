@@ -226,38 +226,37 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   async start(spec: PipelineRunSpec) {
     const exports = (this.ctx as unknown as { exports: PipelineExports }).exports;
-    // #817 L3: no other event (a second start, stop, status, the alarm)
-    // runs on this object until the start sequence has finished; the
-    // StartGate inside startPipelineRun is the same guarantee in testable
-    // form. The sequence is a few intercept RPCs + storage writes, far
-    // below blockConcurrencyWhile's 30 s limit. A throw escaping the
-    // callback would reset this object, so startPipelineRun logs (never
-    // throws) anything that fails after container.start() (#819).
-    return this.ctx.blockConcurrencyWhile(() =>
-      startPipelineRun(
-        {
-          container: this.container(),
-          entrypoints: {
-            // #895: bound to the run (doId + runId) for the gate-phase lock;
-            // without a runId the props are incomplete and every request is
-            // refused (egress-entry.ts).
-            egressFor: (host, runId) =>
-              exports.Egress({
-                props: { registeredHost: host, doId: this.ctx.id.toString(), runId: runId ?? "" },
-              }),
-            deny: exports.EgressDeny,
-            runResult: (runId) =>
-              exports.RunResult({ props: { doId: this.ctx.id.toString(), runId } }),
-          },
-          store: this.store(),
-          env: this.env,
-          gate: this.gate,
-          now: Date.now,
-          log: (line) => console.log(line),
-          ...(this.env.SHADOW_R2 !== undefined ? { bucket: this.env.SHADOW_R2 } : {}),
+    // #817 L3: the StartGate inside startPipelineRun serialises starts and
+    // refuses stop / alarm / the /status reconcile while one runs. #901:
+    // NOT inside blockConcurrencyWhile any more: the first start after a
+    // deploy waits on the new image's first boot for over its 30 s limit,
+    // and the runtime then reset this object mid-start (503, no Container,
+    // the record left open). Each runtime call of the start is bounded
+    // instead (PIPELINE_START_STEP_TIMEOUT_MS); anything that fails after
+    // container.start() is logged, never thrown (#819).
+    return startPipelineRun(
+      {
+        container: this.container(),
+        entrypoints: {
+          // #895: bound to the run (doId + runId) for the gate-phase lock;
+          // without a runId the props are incomplete and every request is
+          // refused (egress-entry.ts).
+          egressFor: (host, runId) =>
+            exports.Egress({
+              props: { registeredHost: host, doId: this.ctx.id.toString(), runId: runId ?? "" },
+            }),
+          deny: exports.EgressDeny,
+          runResult: (runId) =>
+            exports.RunResult({ props: { doId: this.ctx.id.toString(), runId } }),
         },
-        spec,
-      ),
+        store: this.store(),
+        env: this.env,
+        gate: this.gate,
+        now: Date.now,
+        log: (line) => console.log(line),
+        ...(this.env.SHADOW_R2 !== undefined ? { bucket: this.env.SHADOW_R2 } : {}),
+      },
+      spec,
     );
   }
 
@@ -408,15 +407,14 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     await this.keepAlive();
     // #849: before the ceiling a still-running Container re-arms the alarm
     // (PIPELINE_SETTLE_MS); an ended one has its record closed.
-    const r = await pipelineAlarm({
+    // #904 review: during a start it re-arms (now + PIPELINE_SETTLE_MS)
+    // and returns instead of throwing into the runtime's alarm retries.
+    await pipelineAlarm({
       container: this.container(),
       store: this.store(),
       gate: this.gate,
       now: Date.now,
     });
-    // Unreachable under blockConcurrencyWhile; throwing makes the runtime
-    // retry the alarm rather than lose the ceiling.
-    if (!r.ok) throw new Error("pipeline alarm fired during a start; retrying");
   }
 }
 

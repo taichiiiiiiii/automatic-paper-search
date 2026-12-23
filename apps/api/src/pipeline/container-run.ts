@@ -118,15 +118,25 @@ export interface PipelineRunRecord {
  * prefix.
  */
 export async function runIdUsed(
-  deps: { store: Pick<RunStore, "get">; bucket?: Pick<ShadowBucket, "list"> },
+  deps: {
+    store: Pick<RunStore, "get">;
+    bucket?: Pick<ShadowBucket, "list">;
+    /** #904 review: bound of each R2 listing (default: unbounded). */
+    stepTimeoutMs?: number;
+  },
   runId: string,
 ): Promise<"used" | "free" | "check_failed"> {
   const cur = await deps.store.get();
   if (cur !== null && cur.runId === runId) return "used";
   if (deps.bucket === undefined) return "free";
+  const bucket = deps.bucket;
   try {
     for (const slot of PIPELINE_SLOTS) {
-      const listed = await deps.bucket.list({ prefix: shadowPrefix(slot, runId), limit: 1 });
+      const listing = bucket.list({ prefix: shadowPrefix(slot, runId), limit: 1 });
+      const listed =
+        deps.stepTimeoutMs === undefined
+          ? await listing
+          : await withStepTimeout(listing, deps.stepTimeoutMs, "runId listing");
       if (listed.objects.length > 0) return "used";
     }
   } catch {
@@ -169,11 +179,66 @@ export interface RunStore {
  * first awaits the intercept registration sees it and gets a 409 instead of
  * starting a second Container (`container.running` is still false then).
  * `stop` during a start is refused the same way (it would otherwise mark a
- * run ended and delete its ceiling alarm just before `start()` runs it).
- * worker.ts additionally runs `start` inside `blockConcurrencyWhile`.
+ * run ended and delete its ceiling alarm just before `start()` runs it),
+ * and so are the alarm and the record reconcile of /status.
+ *
+ * #901: this flag is THE serialisation of a start. worker.ts no longer runs
+ * `start` inside `blockConcurrencyWhile`: the first start after a deploy
+ * waited on the new image's first boot (`setInactivityTimeout` after
+ * `start()`) for more than blockConcurrencyWhile's 30 s, the runtime reset
+ * the Durable Object, the Container never came up and the operator got 503
+ * with the run record left open. Every runtime call of the start is bounded
+ * by {@link PIPELINE_START_STEP_TIMEOUT_MS} instead, so the flag cannot
+ * stay set forever.
  */
 export interface StartGate {
   starting: boolean;
+}
+
+/**
+ * #901: the longest one runtime call of a start may take (the intercept
+ * registration as a whole, then `setInactivityTimeout` after `start()`,
+ * which waits for a new image's first boot after a deploy: 14 s on
+ * 2026-12-23, over 30 s on 2026-12-24). Beyond it the start goes on (the
+ * call itself is not cancelled): failed intercepts mean 503 with nothing
+ * written; a late inactivity timeout is logged and re-applied by every
+ * /status, alarm and summary (#869), and the ceiling alarm bounds the run.
+ */
+export const PIPELINE_START_STEP_TIMEOUT_MS = 120_000;
+
+/**
+ * #904 review: how long after its start an open run with no evidence that
+ * it ever ran (no `runningSeenAt`, no summary) is taken as possibly still
+ * booting. A start answers 202 once `setInactivityTimeout` gave up after
+ * {@link PIPELINE_START_STEP_TIMEOUT_MS}, while a new image's first boot
+ * may still be going on (`running: false`); a retry in that window would
+ * overwrite the record, and its `container.start()` throws against the
+ * booting Container. Within this grace a new start answers 409 `starting`.
+ * 3 × the step limit: the intercept registration and setInactivityTimeout
+ * steps, plus as much again for the boot to be reported.
+ */
+export const PIPELINE_START_BOOT_GRACE_MS = 3 * PIPELINE_START_STEP_TIMEOUT_MS;
+
+/** #904 review: whether `record` may still be a run whose Container is booting. */
+export function mayStillBeBooting(record: PipelineRunRecord | null, now: number): boolean {
+  return (
+    record !== null &&
+    record.endedAt === undefined &&
+    record.runningSeenAt === undefined &&
+    record.summary === undefined &&
+    now < record.startedAt + PIPELINE_START_BOOT_GRACE_MS
+  );
+}
+
+class StartStepTimeout extends Error {}
+
+/** Settles like `p`, or rejects with {@link StartStepTimeout} after `ms`. */
+function withStepTimeout<T>(p: Promise<T>, ms: number, step: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new StartStepTimeout(`${step} took over ${ms} ms`)), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** Registers the egress intercepts: one per allow-listed host (HTTPS and
@@ -189,19 +254,35 @@ export async function registerEgressIntercepts(
   entrypoints: EgressEntrypoints,
   hosts: readonly string[],
   runId?: string,
+  signal?: AbortSignal,
 ): Promise<void> {
+  // #904 review: a registration the start gave up on (step timeout) must
+  // not go on registering when its hung runtime call finally answers: its
+  // late calls would interleave with a retry's intercepts. Checked before
+  // every call; at most the one call already in flight can still land, and
+  // its handler is bound to the abandoned runId, which the Egress entry
+  // refuses (gate-phase.ts: not the stored run = locked).
+  const check = () => {
+    if (signal?.aborted) throw new Error("intercept registration abandoned");
+  };
   // #841: the run-result hostname (plain HTTP, never forwarded anywhere),
   // bound to this run by props; before the catch-all like every host.
-  if (runId !== undefined && entrypoints.runResult !== undefined)
+  if (runId !== undefined && entrypoints.runResult !== undefined) {
+    check();
     await container.interceptOutboundHttp(PIPELINE_RESULT_HOST, entrypoints.runResult(runId));
+  }
   for (const host of hosts) {
     const handler = entrypoints.egressFor(host, runId);
+    check();
     await container.interceptOutboundHttps(host, handler);
     // HTTP goes to the same handler, which refuses it (https only): a key
     // can never leave in clear text.
+    check();
     await container.interceptOutboundHttp(host, handler);
   }
+  check();
   await container.interceptOutboundHttps("*", entrypoints.deny);
+  check();
   await container.interceptAllOutboundHttp(entrypoints.deny);
 }
 
@@ -240,6 +321,7 @@ export type StartResult =
           | "pacer_token_missing"
           | "image_missing"
           | "start_failed"
+          | "intercept_failed"
           | "shadow_check_failed"
           | "snapshot_check_failed";
       };
@@ -257,6 +339,8 @@ export async function startPipelineRun(
     /** #847: the shadow bucket (runId single-use check). #849: also the
      * snapshot's metadata (head). */
     bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head">>;
+    /** #901: default {@link PIPELINE_START_STEP_TIMEOUT_MS} (tests shorten it). */
+    stepTimeoutMs?: number;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
@@ -281,20 +365,41 @@ async function startLocked(
     now: () => number;
     log?: (line: string) => void;
     bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head">>;
+    stepTimeoutMs?: number;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
   const { container, store, env } = deps;
+  const stepMs = deps.stepTimeoutMs ?? PIPELINE_START_STEP_TIMEOUT_MS;
+  // #901: how long each phase took (logged with the start line), so the
+  // next slow start names its slow phase.
+  const t0 = deps.now();
+  const phases: string[] = [];
+  let mark = t0;
+  const phase = (name: string) => {
+    const t = deps.now();
+    phases.push(`${name}=${t - mark}ms`);
+    mark = t;
+  };
   // #849: a snapshot replay needs neither the Pacer nor any key: it sends
   // nothing. A networked build fails closed without the Pacer as before.
   let built:
     | { ok: true; env: Record<string, string> }
     | { ok: false; error: "pacer_origin_missing" | "pacer_token_missing" };
   let snapshot: SnapshotRef | undefined;
+  // #904 review: the stored run may still be booting (202 after the
+  // bounded setInactivityTimeout, `running: false`): a second start now
+  // would overwrite its record and its start() throws against the booting
+  // Container. Refused like a start in progress; the operator retries.
+  if (mayStillBeBooting(await store.get(), deps.now()))
+    return { status: 409, body: { ok: false, error: "starting" } };
   if (spec.snapshot !== undefined) {
     const head = deps.bucket?.head;
+    // #904 review: the head is bounded like every runtime call of a start.
     const found = await resolveSnapshot(
-      head === undefined ? undefined : { head: (key) => head.call(deps.bucket, key) },
+      head === undefined
+        ? undefined
+        : { head: (key) => withStepTimeout(head.call(deps.bucket, key), stepMs, "snapshot head") },
       spec.snapshot,
     );
     if (!found.ok) {
@@ -315,7 +420,7 @@ async function startLocked(
     return { status: 503, body: { ok: false, error: "image_missing" } };
   // #847: a reused runId is refused before anything is registered/written.
   const used = await runIdUsed(
-    { store, ...(deps.bucket !== undefined ? { bucket: deps.bucket } : {}) },
+    { store, stepTimeoutMs: stepMs, ...(deps.bucket !== undefined ? { bucket: deps.bucket } : {}) },
     spec.runId,
   );
   if (used === "used") return { status: 409, body: { ok: false, error: "run_id_used" } };
@@ -330,7 +435,24 @@ async function startLocked(
       : egressInterceptHosts(buildEgressPolicy(env.EGRESS_PACER_ORIGIN), {
           gate: spec.gate !== undefined,
         });
-  await registerEgressIntercepts(container, deps.entrypoints, hosts, spec.runId);
+  phase("checks");
+  const abandon = new AbortController();
+  try {
+    await withStepTimeout(
+      registerEgressIntercepts(container, deps.entrypoints, hosts, spec.runId, abandon.signal),
+      stepMs,
+      "intercept registration",
+    );
+  } catch (error) {
+    // #904 review: a late answer must not resume the registration.
+    abandon.abort();
+    // Nothing is written yet and no Container runs: the operator retries.
+    deps.log?.(
+      `pipeline: run ${spec.runId} not started: intercept registration failed (${error instanceof Error ? error.message : String(error)})`,
+    );
+    return { status: 503, body: { ok: false, error: "intercept_failed" } };
+  }
+  phase("intercepts");
   const startedAt = deps.now();
   // L2: the run record and the hard-ceiling alarm exist BEFORE the
   // Container does, so no Container ever runs without its ceiling (a
@@ -357,23 +479,33 @@ async function startLocked(
       labels: { run: spec.runId.slice(0, 64), lane: spec.lane },
     });
   } catch {
-    await store.deleteAlarm();
-    if (previous === null) await store.clear();
-    else if (previous.endedAt === undefined)
-      // #819: the previous run's end was never recorded, and no Container
-      // is running (start() refuses otherwise): restoring it as-is would
-      // leave a record "in progress" forever. Close it like stop() does
-      // for a Container that already ended (#841: unknown unless its
-      // summary carries the exit code).
-      await store.put({ ...previous, endedAt: deps.now(), ...unobservedEnd(previous) });
-    else await store.put(previous);
+    if (previous === null) {
+      await store.deleteAlarm();
+      await store.clear();
+    } else if (previous.endedAt === undefined) {
+      // #904 review: the previous run's end was never recorded. start()
+      // throwing does NOT prove its Container is gone (it may be booting or
+      // running unreported), so it is restored as it was, still open, and
+      // keeps an alarm: the alarm closes it once there is evidence of its
+      // end (#851) or at its ceiling. (#819 closed it as unknown and
+      // deleted the alarm here: a Container that came up afterwards had no
+      // ceiling.)
+      await store.put(previous);
+      await store.setAlarm(
+        Math.min(previous.startedAt + PIPELINE_MAX_RUN_MS, deps.now() + PIPELINE_SETTLE_MS),
+      );
+    } else {
+      await store.deleteAlarm();
+      await store.put(previous);
+    }
     return { status: 503, body: { ok: false, error: "start_failed" } };
   }
+  phase("record+launch");
   // #819: from here on the Container RUNS, with its record and ceiling
-  // alarm already stored. A throw below must not escape: inside
-  // blockConcurrencyWhile it would reset the Durable Object and answer the
-  // operator 503 for a run that is in fact running (a retry would then get
-  // 409 already_running). Log it and answer 202; the alarm still bounds it.
+  // alarm already stored. A throw below must not escape: it would answer
+  // the operator 503 for a run that is in fact running (a retry would then
+  // get 409 already_running). Log it and answer 202; the alarm still bounds
+  // it.
   const record = async (outcome: "exited" | "failed", exitCode: number | null) => {
     const cur = await store.get();
     // L4: a run already ended by stop/alarm (endedAt set BEFORE destroy)
@@ -401,12 +533,19 @@ async function startLocked(
     afterStart("monitor", error);
   }
   try {
-    await container.setInactivityTimeout(PIPELINE_MAX_RUN_MS);
+    // #901: waits for the Container to come up (a new image's first boot
+    // after a deploy took over 30 s); bounded, never a reason to fail.
+    await withStepTimeout(
+      container.setInactivityTimeout(PIPELINE_MAX_RUN_MS),
+      stepMs,
+      "setInactivityTimeout",
+    );
   } catch (error) {
     afterStart("setInactivityTimeout", error);
   }
+  phase("timeout");
   deps.log?.(
-    `pipeline: started run ${spec.runId} lane=${spec.lane} (${hosts.length} egress hosts${snapshot !== undefined ? ", snapshot replay" : ""})`,
+    `pipeline: started run ${spec.runId} lane=${spec.lane} (${hosts.length} egress hosts${snapshot !== undefined ? ", snapshot replay" : ""}) in ${deps.now() - t0}ms: ${phases.join(" ")}`,
   );
   return { status: 202, body: { ok: true, runId: spec.runId, startedAt } };
 }
@@ -643,8 +782,17 @@ export async function pipelineAlarm(deps: {
   store: RunStore;
   gate: StartGate;
   now: () => number;
-}): Promise<{ ok: true; rescheduled: boolean } | { ok: false; error: "starting" }> {
-  if (deps.gate.starting) return { ok: false, error: "starting" };
+}): Promise<{ ok: true; rescheduled: boolean }> {
+  // #904 review: a start in progress (no longer under blockConcurrencyWhile,
+  // so the alarm can fire during one): look again after PIPELINE_SETTLE_MS
+  // instead of throwing into the runtime's alarm retries. The start then
+  // writes its own ceiling alarm (or its rollback re-arms the previous
+  // run's); the earlier alarm only re-checks and re-arms with
+  // min(ceiling, now + settle).
+  if (deps.gate.starting) {
+    await deps.store.setAlarm(deps.now() + PIPELINE_SETTLE_MS);
+    return { ok: true, rescheduled: true };
+  }
   const cur = await deps.store.get();
   const now = deps.now();
   if (cur !== null && cur.endedAt === undefined) {
@@ -660,8 +808,9 @@ export async function pipelineAlarm(deps: {
       }
     }
   }
-  const r = await stopPipelineRun(deps, "timed_out");
-  return r.ok ? { ok: true, rescheduled: false } : r;
+  // Not starting (checked above, no await since): stop cannot refuse.
+  await stopPipelineRun(deps, "timed_out");
+  return { ok: true, rescheduled: false };
 }
 
 /** Stops the Container (operator `stop`, or the hard-ceiling alarm). */

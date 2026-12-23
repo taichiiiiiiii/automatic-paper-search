@@ -649,27 +649,35 @@ describe("#819: #817 re-review follow-ups", () => {
     expect(store.alarms).toEqual([99, null]);
   });
 
-  it("L2 rollback: a previous record without endedAt is closed (#841: unknown), not restored as running", async () => {
+  it("L2 rollback (#904 review): a previous record without endedAt is restored open and keeps an alarm", async () => {
     const bad = fakeContainer();
     bad.onStart = () => {
       throw new Error("no capacity");
     };
     const s = memoryStore();
-    await s.put({ runId: "old", lane: "quick", startedAt: 1 });
+    // Seen running once (#851 evidence), so the boot grace does not refuse
+    // the start: start() decides, and its throw proves nothing about "old".
+    await s.put({ runId: "old", lane: "quick", startedAt: 1, runningSeenAt: 2 });
     const r = await startPipelineRun(
       { container: bad, entrypoints, store: s, env: FULL_ENV, gate: { starting: false }, now },
       SPEC,
     );
     expect(r).toEqual({ status: 503, body: { ok: false, error: "start_failed" } });
-    expect(s.peek()).toEqual({
-      runId: "old",
-      lane: "quick",
-      startedAt: 1,
-      endedAt: 1_000,
-      outcome: "unknown",
-      exitCode: null,
-    });
-    expect(s.alarms.at(-1)).toBeNull();
+    expect(s.peek()).toEqual({ runId: "old", lane: "quick", startedAt: 1, runningSeenAt: 2 });
+    // min(old ceiling, now + settle): the alarm then closes it on evidence.
+    expect(s.alarms.at(-1)).toBe(Math.min(1 + PIPELINE_MAX_RUN_MS, 1_000 + 30_000));
+  });
+
+  it("#904 review: a previous open record still within the boot grace refuses the start (409 starting)", async () => {
+    const c = fakeContainer();
+    const s = memoryStore();
+    await s.put({ runId: "old", lane: "quick", startedAt: 1 });
+    const r = await startPipelineRun(
+      { container: c, entrypoints, store: s, env: FULL_ENV, gate: { starting: false }, now },
+      SPEC,
+    );
+    expect(r).toEqual({ status: 409, body: { ok: false, error: "starting" } });
+    expect(s.peek()).toEqual({ runId: "old", lane: "quick", startedAt: 1 });
   });
 
   it("a throw after container.start() is logged, not propagated (the run keeps its record and ceiling)", async () => {
