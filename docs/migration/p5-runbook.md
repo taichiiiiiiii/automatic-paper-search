@@ -864,6 +864,15 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 
 **判定（2026-12-23、#858）: 段階 2 は完了**。(1) 4/4 `identical`、(2)・(3) 記録済み、(4)・(5) テスト緑。
 
+## 運用: 段階 3 の Publisher DO のロールバックの結びつき（#884・#886）
+
+Publisher DO は `PUBLISHER_ENABLED` が無いので今は無効。有効にした後の手順。
+
+- `clear_rollback_hold` は、確かめた先端 `reverted_tip` を channel の次の作り直しの先端に結びつける（channel ごとに 1 つ）。結びつきがある間、ほかの先端から作った版は 409 `tip_not_reverted_tip` で拒まれ、先端ごとに 1 回 `reverted_tip_unbound` で知らせる。
+- **develop が先に進んで結びつきが立ったままのとき**: 今の develop の先端の配るパスが Vp と同じバイトかを確かめ、結びつきが名指す `rollback_id`（知らせの本文、または `state` の `reverted_tips[<channel>].rollback_id`）と新しい `reverted_tip` で `clear_rollback_hold` をもう一度呼ぶ（`reverted_tip_rebound` が出れば結び直しは済み）。その channel のどのロールバックの記録が悪いと名指した commit でも 409 `reverted_tip_is_bad_commit` で拒まれる。
+- **結びつきがある間に新しいロールバックを始めたとき**: 結びつきは消え、`reverted_tip_dropped` で知らせる。古い `rollback_id` での結び直しは 409 `no_rollback_hold` になる。新しいロールバックの hold の手順（stuck なら確かめた先端で `clear_rollback_hold`、held なら人の PR の後で `retry_rollback`）に従う。
+- これから作る runner は `claim` の `reverted_tip` を守る（null でなければその先端から作る。作れなければ版を登録せずに `retry` で返す）。design 57 §12 の #886 の再レビューの直し (6)。
+
 ## 実施記録
 
 | 日時（JST） | 段階 | 結果 |

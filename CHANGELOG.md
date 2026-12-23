@@ -13,6 +13,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - Publisher DO: 判定の `mode` を仕事の形と照らし（publish・rebuild = publish、ingest・`retry_rollback` = ingest）、handback 以外は判定がいつも要る。`ledger_created` で commit の木を `gate.tree` と、`prepare_commit` で目録の `files` の要約を `gate.files_sha256` と突き合わせる
 - #878 (b): `clear_rollback_hold` の `reverted_tip` を次の作り直しの先端に結びつけ、違う先端は 409 `tip_not_reverted_tip` で拒み知らせる。先端が進んだら確かめ直して同じ `rollback_id` で clear をもう一度呼んで結び直す
 - #886 のレビューの直し（#887 から移した）: 自動修復はロールバックの版・結びつきの先端から作っていない版・判定の無い版を切り替えない。悪い ingest・rebuild の先端 T も悪い commit に数える（両方の channel）。結びつきは channel ごとに 1 つ（行 `revtip:<channel>`、後の clear が上書き）で、`ledger_created`・`prepare_commit` でも照らし、修復の切り替えでも使い切る。`claim` がロールバック以外の仕事に `reverted_tip` を渡す。egress の `codeload.github.com` は `/<repo>/tar.gz/<40 hex>` の形だけ。Container のゲートは広げた大きさ 2 GiB・復元 10 分・ゲート 30 分の上限（`too_large`・`timed_out`）
+- #886 の再レビューの直し: ロールバックが始まると、その channel の `reverted_tip` の結びつきを消して `reverted_tip_dropped` で知らせる（後の成功したロールバックを越えて、それが悪いと名指した先端に作り直しを縛っていた）。clear と結び直しは channel のすべてのロールバックの記録の悪い commit と照らす。Container のゲートのコマンドはプロセスグループごと期限で殺す。egress の `codeload.github.com` はクエリ文字列を拒む（`query_not_allowed`）
 - 本番は変わらない（Publisher DO は `PUBLISHER_ENABLED` が無いので無効、`gate` の無い開始は今までどおり、GitHub の publish の判定とバイトは gateParity の 13 組で同じ）
 
 ### Fixed — ゲートの G4(b) と fixture の穴、削除の commit の記録（段階 3 PR8c の分割 1、Refs #884 #881 #875）
