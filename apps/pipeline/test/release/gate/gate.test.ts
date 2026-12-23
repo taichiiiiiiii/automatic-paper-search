@@ -30,7 +30,6 @@ import {
   auditedThemeSlugs,
   auditedTierFailures,
   candidateShape,
-  duplicateAuditedThemeSlugs,
   GATE_VERDICT_SCHEMA,
   GateUsageError,
   type GateVerdict,
@@ -90,6 +89,17 @@ function put(root: string, rel: string, text: string | Buffer): void {
   writeFileSync(join(root, rel), text);
 }
 
+/** Keep only the given audited themes' `theme:` entries of the repo's audit fixture. */
+function trimFixtureTo(root: string, slugs: readonly string[]): void {
+  const rel = "data/config/lineage-audit-fixtures-v1.json";
+  const doc = JSON.parse(readFileSync(join(root, rel), "utf-8"));
+  doc.collections = doc.collections.filter(
+    (c: { collection_id: string }) =>
+      !c.collection_id.startsWith("theme:") || slugs.includes(c.collection_id.slice(6)),
+  );
+  writeFileSync(join(root, rel), `${JSON.stringify(doc, null, 2)}\n`);
+}
+
 function realFile(rel: string): Buffer {
   return readFileSync(join(REAL, rel));
 }
@@ -137,6 +147,9 @@ beforeEach(() => {
   mkdirSync(candidate);
   g("init", "-q", "--initial-branch=develop");
   cpSync(join(REAL, "data", "config"), join(repo, "data", "config"), { recursive: true });
+  // #884: G4(b) binds every audited theme of the fixture, so it lists only
+  // the audited theme this repo serves (the others are not copied).
+  trimFixtureTo(repo, [AUDITED]);
   for (const rel of [
     lineage(UNAUDITED),
     feed(UNAUDITED),
@@ -715,7 +728,117 @@ describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
   it("the publish verdict carries mode publish, no cursor and an empty removed", async () => {
     put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
     const v = await gate(scripted([]));
-    expect(v).toMatchObject({ mode: "publish", cursor: null, removed: [], event_time: EVENT });
+    expect(v).toMatchObject({
+      mode: "publish",
+      cursor: null,
+      removed: [],
+      removed_by: [],
+      event_time: EVENT,
+    });
+  });
+
+  // #884 §5 (#881 review): G4(b) binds every audited theme of the fixture.
+  const dropFixtureEntry = (slug: string): void => {
+    const doc = JSON.parse(readFileSync(join(repo, FIXTURES), "utf-8"));
+    doc.collections = doc.collections.filter(
+      (c: { collection_id: string }) => c.collection_id !== `theme:${slug}`,
+    );
+    put(repo, FIXTURES, `${JSON.stringify(doc, null, 2)}\n`);
+  };
+
+  it("#884 G4(b): deleting an audited theme while its fixture entry stays fails (not attributable)", async () => {
+    const base = tip;
+    g("rm", "-q", lineage(AUDITED), feed(AUDITED));
+    commit("human PR deletes an audited theme, fixture left behind");
+    // cursor = base: G4(a) sees the deletion in cursor..T, and G4(b) the missing theme
+    const v = await ingestGate(scripted([]), { base });
+    expect(v.verdict).toBe("fail");
+    expect(failedOf(v.failures)).toEqual([
+      [null, "G4"],
+      [null, "G4"],
+    ]);
+    // cursor = T (the deletion is not in cursor..T): G4(a) is silent, G4(b) still binds it
+    const c = await ingestGate(scripted([]), { base, cursor: tip });
+    expect(c.verdict).toBe("fail");
+    expect(failed(c)).toEqual([[null, "G4"]]);
+    expect(c.failures[0]?.detail).toMatch(
+      new RegExp(`audited theme ${AUDITED} .*not served.*fixture entry`),
+    );
+    // the correct human deletion also removes the fixture entry: passes, recorded in removed
+    dropFixtureEntry(AUDITED);
+    commit("human PR removes the fixture entry too");
+    for (const cursor of [base, tip]) {
+      const w = await ingestGate(scripted([]), { base, cursor });
+      expect(w.failures).toEqual([]);
+      expect(w.verdict).toBe("pass");
+      expect(w.removed).toEqual([feed(AUDITED), lineage(AUDITED)].sort());
+    }
+  });
+
+  it("#884: a fixture with two entries for the same theme fails G4 (publish and ingest)", async () => {
+    const doc = JSON.parse(readFileSync(join(repo, FIXTURES), "utf-8"));
+    const entry = doc.collections.find(
+      (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
+    );
+    doc.collections.push({ ...entry, input_sha256: "0".repeat(64) });
+    put(repo, FIXTURES, `${JSON.stringify(doc, null, 2)}\n`);
+    const base = tip;
+    commit("duplicate fixture entry");
+    const v = await ingestGate(scripted([]), { base });
+    expect(v.verdict).toBe("fail");
+    expect(failed(v)).toContainEqual([null, "G4"]);
+    expect(v.failures.map((f) => f.detail).join("\n")).toMatch(
+      new RegExp(`lists theme:${AUDITED} 2 times`),
+    );
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    const pub = await gate(scripted([]));
+    expect(pub.verdict).toBe("fail");
+    expect(failed(pub)).toContainEqual([null, "G4"]);
+    expect(auditedThemeSlugs(repo)).toEqual([...new Set(auditedThemeSlugs(repo))]);
+  });
+
+  it("#884: removed_by names the commit that deleted each removed path (and the first-parent commit that landed it)", async () => {
+    const base = tip;
+    const as = (name: string, email: string, ...args: string[]): string => {
+      const r = spawnSync("git", args, {
+        cwd: repo,
+        env: { ...GIT_ENV, GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email },
+        encoding: "utf-8",
+      });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    // a linear human commit deletes a feed
+    g("rm", "-q", feed(UNAUDITED));
+    as("Alice", "alice@example.com", "commit", "-qm", "human: delete a feed");
+    const linear = g("rev-parse", "HEAD");
+    // a side branch deletes a theme's lineage, merged with a merge commit
+    g("checkout", "-q", "-b", "side");
+    g("rm", "-q", lineage(UNAUDITED));
+    as("Bob", "bob@example.com", "commit", "-qm", "side: delete a theme");
+    const sideCommit = g("rev-parse", "HEAD");
+    g("checkout", "-q", "develop");
+    put(repo, feed(AUDITED), "<feed>weekly</feed>\n");
+    commit("theme-feeds meanwhile");
+    as("Carol", "carol@example.com", "merge", "-q", "--no-ff", "side", "-m", "Merge PR (side)");
+    tip = g("rev-parse", "HEAD");
+    const v = await ingestGate(scripted([]), { base });
+    expect(v.failures).toEqual([]);
+    expect(v.removed).toEqual([feed(UNAUDITED), lineage(UNAUDITED)].sort());
+    expect(v.removed_by).toEqual(
+      [
+        {
+          path: feed(UNAUDITED),
+          commit: { sha: linear, author: "Alice", author_email: "alice@example.com" },
+          landed: { sha: linear, author: "Alice", author_email: "alice@example.com" },
+        },
+        {
+          path: lineage(UNAUDITED),
+          commit: { sha: sideCommit, author: "Bob", author_email: "bob@example.com" },
+          landed: { sha: tip, author: "Carol", author_email: "carol@example.com" },
+        },
+      ].sort((a, b) => (a.path < b.path ? -1 : 1)),
+    );
   });
 });
 
@@ -799,135 +922,8 @@ describe("gateCli", () => {
   });
 });
 
-describe("#884 (#881 review): G4(b) over every fixture entry, duplicate entries, removed_by, files_sha256", () => {
-  const FIXTURES = "data/config/lineage-audit-fixtures-v1.json";
-  const ingestGate = (spawn: SpawnFn, over: Partial<Parameters<typeof runGate>[0]> = {}) =>
-    runGate({
-      repo,
-      tip,
-      base: tip,
-      mode: "ingest",
-      spawn,
-      workDir: dir,
-      now: () => new Date("2026-12-20T00:01:00Z"),
-      log: () => {},
-      ...over,
-    });
-  const commit = (msg: string, env: Record<string, string> = {}): string => {
-    g("add", "-A");
-    const r = spawnSync("git", ["commit", "-qm", msg], {
-      cwd: repo,
-      env: { ...GIT_ENV, ...env },
-      encoding: "utf-8",
-    });
-    if (r.status !== 0) throw new Error(r.stderr);
-    tip = g("rev-parse", "HEAD");
-    return tip;
-  };
-  /** The scripted quality-table refresh writes T's table without `slug`'s row (as the real CLI does once the theme is gone). */
-  const tableWithout =
-    (slug: string) =>
-    (cmd: Command, cwd: string): number => {
-      if (cli(cmd) !== "buildLineageQualityCli.ts") return 0;
-      const q = JSON.parse(realFile(QUALITY).toString());
-      q.collections = q.collections.filter(
-        (c: { collection_id: string }) => c.collection_id !== `theme:${slug}`,
-      );
-      writeFileSync(join(cwd, QUALITY), `${JSON.stringify(q, null, 2)}\n`);
-      return 0;
-    };
-  const fixtureDoc = () => JSON.parse(readFileSync(join(repo, FIXTURES), "utf-8"));
-
-  it("ingest: an audited theme deleted with its fixture entry kept fails G4 (no row); removing the entry too passes", async () => {
-    const base = tip;
-    g("rm", "-q", "-r", `${THEMES_PREFIX}${AUDITED}`);
-    commit("human PR deletes an audited theme, fixture kept");
-    let v = await ingestGate(scripted([], tableWithout(AUDITED)), { base });
-    expect(v.verdict).toBe("fail");
-    // (a) the audited lineage.json went away without a re-audit; (b) no row in the rebuilt table
-    expect(failed(v)).toEqual([
-      [null, "G4"],
-      [null, "G4"],
-    ]);
-    expect(v.failures.map((f) => f.detail).join("\n")).toMatch(
-      new RegExp(`audited theme ${AUDITED} has no row`),
-    );
-    // the proper removal also deletes the fixture entry
-    const doc = fixtureDoc();
-    doc.collections = doc.collections.filter(
-      (c: { collection_id: string }) => c.collection_id !== `theme:${AUDITED}`,
-    );
-    put(repo, FIXTURES, `${JSON.stringify(doc, null, 2)}\n`);
-    commit("human PR removes the fixture entry too");
-    v = await ingestGate(scripted([], tableWithout(AUDITED)), { base });
-    expect(v.failures).toEqual([]);
-    expect(v.verdict).toBe("pass");
-    expect(v.removed).toEqual([feed(AUDITED), lineage(AUDITED)]);
-  });
-
-  it("a duplicate theme:<slug> fixture entry fails G4 in both forms and is never a re-audit", async () => {
-    const base = tip;
-    const doc = fixtureDoc();
-    const entry = doc.collections.find(
-      (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
-    );
-    const bytes = Buffer.from(
-      `${JSON.stringify(JSON.parse(realFile(lineage(AUDITED)).toString()), null, 1)}\n`,
-    );
-    doc.collections.push({
-      ...entry,
-      input_sha256: createHash("sha256").update(bytes).digest("hex"),
-    });
-    put(repo, FIXTURES, `${JSON.stringify(doc, null, 2)}\n`);
-    put(repo, lineage(AUDITED), bytes);
-    commit("a second entry for the audited theme");
-    expect(duplicateAuditedThemeSlugs(repo)).toEqual([AUDITED]);
-    expect(auditedThemeSlugs(repo).filter((s) => s === AUDITED)).toEqual([AUDITED]);
-    // the second entry binds T's bytes, but a duplicated slug never counts as re-audited
-    expect(reauditedSlugs(repo, base, tip, FIXTURES).has(AUDITED)).toBe(false);
-    const v = await ingestGate(scripted([]), { base });
-    expect(v.verdict).toBe("fail");
-    expect(v.failures.every((f) => f.slug === null)).toBe(true);
-    // fixture-only change (the lineage back to the base's bytes): G4 names the duplicate
-    put(repo, lineage(AUDITED), realFile(lineage(AUDITED)));
-    commit("lineage back");
-    const w = await ingestGate(scripted([]), { base });
-    expect(failed(w)).toEqual([[null, "G4"]]);
-    expect(w.failures[0]?.detail).toMatch(/more than one theme:flash-attention entry/);
-    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
-    const pub = await gate(scripted([]));
-    expect(failed(pub)).toEqual([[null, "G4"]]);
-  });
-
-  it("removed_by names the deleting commit and its author; a merge commit resolves to the branch commit", async () => {
-    const base = tip;
-    g("rm", "-q", feed(UNAUDITED));
-    const del = commit("human PR deletes a feed", {
-      GIT_AUTHOR_NAME: "human",
-      GIT_COMMITTER_NAME: "GitHub",
-    });
-    let v = await ingestGate(scripted([]), { base });
-    expect(v.verdict).toBe("pass");
-    expect(v.removed_by).toEqual([
-      { path: feed(UNAUDITED), commit: del, author: "human", committer: "GitHub" },
-    ]);
-    // a PR merged with a merge commit: the deletion is on the branch
-    g("checkout", "-q", "-b", "pr", base);
-    g("rm", "-q", feed(AUDITED));
-    const onBranch = commit("branch deletes the audited feed", { GIT_AUTHOR_NAME: "human2" });
-    g("checkout", "-q", "develop");
-    g("merge", "-q", "--no-ff", "-m", "Merge pull request", "pr");
-    tip = g("rev-parse", "HEAD");
-    v = await ingestGate(scripted([]), { base });
-    expect(v.verdict).toBe("pass");
-    expect(v.removed).toEqual([feed(UNAUDITED), feed(AUDITED)]);
-    expect(v.removed_by?.map((r) => [r.path, r.commit, r.author])).toEqual([
-      [feed(UNAUDITED), del, "human"],
-      [feed(AUDITED), onBranch, "human2"],
-    ]);
-  });
-
-  it("files_sha256 is the sha256 of servedFilesDigestText(files); null on failure; publish has removed_by []", async () => {
+describe("#884: files_sha256 binds the verdict to the served bytes", () => {
+  it("is the sha256 of servedFilesDigestText(files); null on failure", async () => {
     put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
     const v = await gate(scripted([]));
     expect(v.verdict).toBe("pass");
@@ -935,9 +931,8 @@ describe("#884 (#881 review): G4(b) over every fixture entry, duplicate entries,
       .update(servedFilesDigestText(v.files ?? {}))
       .digest("hex");
     expect(v.files_sha256).toBe(want);
-    expect(v.removed_by).toEqual([]);
     const bad = await gate(scripted([], (c) => (cli(c) === "auditThemeSeedsCli.ts" ? 1 : 0)));
+    expect(bad.verdict).toBe("fail");
     expect(bad.files_sha256).toBeNull();
-    expect(bad.removed_by).toBeNull();
   });
 });

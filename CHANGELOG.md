@@ -9,10 +9,17 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Added — 段階 3 PR8c: Container の中のゲート、判定と木・目録の結びつけ（Refs #884 #875 #878 #881）
 
 - 影の生成の開始に `gate: {tip, tree}` を付けると、Container が書いたテーマを T（develop の先端）の上で publish の形のゲートに通し、要約を run の要約の `gate_verdict`・`/status` に、判定の JSON を R2 の `gate.json` に置く（報告だけ）。T の木は public な repo の source tarball から作り、`git write-tree` が `tree` と同じでなければ判定しない。egress はその run にだけ `codeload.github.com` のこの repo の `tar.gz/` を GET で開ける。image に git を足した
-- ゲートの判定に `files_sha256`（配るファイルの sha256 の要約）と `removed_by`（削除の commit と作者）を足した。G4(b) は fixture のすべての監査済みテーマを見て、同じ `theme:<slug>` の項目が 2 つあれば落とす
+- ゲートの判定に `files_sha256`（配るファイルの `<sha256> <path>` を path 順にした文の sha256、`@paperpilot/core/served-paths` の `servedFilesDigestText`）を足した
 - Publisher DO: 判定の `mode` を仕事の形と照らし（publish・rebuild = publish、ingest・`retry_rollback` = ingest）、handback 以外は判定がいつも要る。`ledger_created` で commit の木を `gate.tree` と、`prepare_commit` で目録の `files` の要約を `gate.files_sha256` と突き合わせる
 - #878 (b): `clear_rollback_hold` の `reverted_tip` を次の作り直しの先端に結びつけ、違う先端は 409 `tip_not_reverted_tip` で拒み知らせる。先端が進んだら確かめ直して結び直す
 - 本番は変わらない（Publisher DO は `PUBLISHER_ENABLED` が無いので無効、`gate` の無い開始は今までどおり、GitHub の publish の判定とバイトは gateParity の 13 組で同じ）
+
+### Fixed — ゲートの G4(b) と fixture の穴、削除の commit の記録（段階 3 PR8c の分割 1、Refs #884 #881 #875）
+
+- G4(b) は監査の fixture の監査済みテーマを全部見る。fixture に項目があるのに配っていないテーマ（監査済みテーマを消して fixture を残した。削除が `cursor..T` の外だと前は通った）を落とす。人の手の正しい削除は同じ PR で fixture の項目も消す
+- fixture に同じ `theme:<slug>` の項目が 2 つ以上あれば G4 で落とす（読み手はどれも後の項目が勝つ）
+- 判定の JSON に `removed_by` を足した: `removed` の各パスを消した commit（PR の commit）と T の first-parent の列でそれを入れた commit（merge）の SHA・作者
+- 今の GitHub の promote・publish の判定とバイトは変わらない（gateParity の publish の 13 組の表が直す前と一致）。ingest の 3 組を本物の CLI で足した（11 組）。本番は何も呼ばない
 
 ### Added — 段階 3 PR8b: ゲートの CLI の ingest の形（Refs #880 #875 #718 #782）
 

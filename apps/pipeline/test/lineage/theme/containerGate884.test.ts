@@ -80,6 +80,14 @@ function makeTip(): { tip: string; tree: string; tarball: Buffer } {
   for (const rel of [lineage(UNAUDITED), lineage(AUDITED), ...AGGREGATES]) {
     put(repo, rel, readFileSync(join(REAL, rel)));
   }
+  // G4(b) binds every audited theme of the fixture: keep only the one copied.
+  const fx = "data/config/lineage-audit-fixtures-v1.json";
+  const doc = JSON.parse(readFileSync(join(repo, fx), "utf-8"));
+  doc.collections = doc.collections.filter(
+    (c: { collection_id: string }) =>
+      !c.collection_id.startsWith("theme:") || c.collection_id === `theme:${AUDITED}`,
+  );
+  writeFileSync(join(repo, fx), `${JSON.stringify(doc, null, 2)}\n`);
   put(repo, "package.json", '{"name":"x","private":true}\n');
   put(repo, "scripts/run.sh", "#!/bin/sh\necho hi\n");
   spawnSync("chmod", ["+x", join(repo, "scripts/run.sh")]);

@@ -9,7 +9,7 @@
 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   PIPELINE_GATE_TIP_ENV,
   PIPELINE_GATE_TREE_ENV,
@@ -36,6 +36,10 @@ import {
   RUN_SUMMARY_SCHEMA,
   type RunSummary,
 } from "../../src/pipeline/run-result.js";
+
+// The wrapper's gate module imports release/gate (a large graph): the first
+// dynamic import can take seconds on a loaded runner.
+vi.setConfig({ testTimeout: 60_000 });
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const PACER_ORIGIN = "https://paperpilot-themes.example.workers.dev";
