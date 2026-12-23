@@ -92,6 +92,9 @@ const SECRETS = {
   PACER_TOKEN: "pacer-secret-EEEE5555",
 };
 const FULL_ENV: PipelineEnv = { ...SECRETS, EGRESS_PACER_ORIGIN: PACER_ORIGIN };
+/** #895: an Egress intercept's run binding, and a run outside its gate phase. */
+const EGRESS_RUN = { doId: "do-1", runId: "r1" };
+const openPhase = async () => "open" as const;
 const SPEC: PipelineRunSpec = {
   runId: "shadow-1",
   lane: "background",
@@ -871,6 +874,8 @@ describe("egress entrypoint", () => {
         FULL_ENV,
         props,
         upstream,
+        undefined,
+        openPhase,
       );
       expect(res.status).toBe(403);
     }
@@ -885,9 +890,10 @@ describe("egress entrypoint", () => {
         headers: { authorization: `Bearer ${EGRESS_KEY_PLACEHOLDER}` },
       }),
       FULL_ENV,
-      { registeredHost: "api.openalex.org" },
+      { registeredHost: "api.openalex.org", ...EGRESS_RUN },
       upstream,
       (e) => logs.push(e),
+      openPhase,
     );
     expect(res.status).toBe(200);
     expect(sent[0]?.headers.get("authorization")).toBe(`Bearer ${SECRETS.EGRESS_OPENALEX_API_KEY}`);
@@ -897,9 +903,10 @@ describe("egress entrypoint", () => {
         headers: { "x-api-key": EGRESS_KEY_PLACEHOLDER },
       }),
       FULL_ENV,
-      { registeredHost: "api.semanticscholar.org" },
+      { registeredHost: "api.semanticscholar.org", ...EGRESS_RUN },
       upstream,
       (e) => logs.push(e),
+      openPhase,
     );
     expect(s2.status).toBe(200);
     expect(logs.at(-1)).toMatchObject({ pacer: "off" });
@@ -914,8 +921,10 @@ describe("egress entrypoint", () => {
         },
       }),
       { ...FULL_ENV, EGRESS_PACER_ENABLED: "1" },
-      { registeredHost: "arxiv.org" },
+      { registeredHost: "arxiv.org", ...EGRESS_RUN },
       upstream,
+      undefined,
+      openPhase,
     );
     expect(res.status).toBe(503);
     expect(sent).toEqual([]);
@@ -925,8 +934,10 @@ describe("egress entrypoint", () => {
     const res = await handleEgressRequest(
       new Request("https://api.crossref.org/works"),
       { ...FULL_ENV, EGRESS_PACER_ORIGIN: "https://api.crossref.org" },
-      { registeredHost: "api.crossref.org" },
+      { registeredHost: "api.crossref.org", ...EGRESS_RUN },
       upstream,
+      undefined,
+      openPhase,
     );
     expect(res.status).toBe(503);
   });

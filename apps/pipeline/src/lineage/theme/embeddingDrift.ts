@@ -325,6 +325,11 @@ export function readEmbeddingTrace(path: string): EmbeddingTrace {
   )
     bad("bad decisions");
   if (!isIndex(v.batch_size, 1_000_000) || v.batch_size < 1) bad("bad batch size");
+  // #895 (#894 review, low): a trace is written and read by the same run
+  // (the wrapper), so its batch size is this code's. Anything else (a
+  // pre-#870 16-text trace) would rebuild batches the run never ran.
+  if (v.batch_size !== TOPIC_EMBEDDING_BATCH_SIZE)
+    bad(`batch size ${String(v.batch_size)} is not ${TOPIC_EMBEDDING_BATCH_SIZE}`);
   if (
     !Array.isArray(v.calls) ||
     !v.calls.every((c) => Array.isArray(c) && c.length > 0 && c.every((i) => isIndex(i, n)))

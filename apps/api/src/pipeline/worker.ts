@@ -42,6 +42,13 @@ import {
   stopPipelineRun,
 } from "./container-run.js";
 import { handleEgressDeny, handleEgressRequest } from "./egress-entry.js";
+import {
+  type EgressPhase,
+  type EgressRunProps,
+  egressPhaseFor,
+  type GatePhaseResult,
+  recordGatePhase,
+} from "./gate-phase.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "./routes.js";
 import {
   finalizeShadowManifest,
@@ -74,13 +81,26 @@ import {
 const globalFetch = (request: Request) => fetch(request);
 const logEgress = (event: EgressLogEvent) => console.log(JSON.stringify({ egress: event }));
 
-interface EgressProps {
-  registeredHost: string;
-}
+/** #895: `doId`/`runId` bind the intercept to its run (gate-phase lock). */
+type EgressProps = EgressRunProps;
 
 export class Egress extends WorkerEntrypoint<PipelineEnv, EgressProps> {
   override async fetch(request: Request): Promise<Response> {
-    return handleEgressRequest(request, this.env, this.ctx.props, globalFetch, logEgress);
+    return handleEgressRequest(
+      request,
+      this.env,
+      this.ctx.props,
+      globalFetch,
+      logEgress,
+      // #895: every request asks the run's Durable Object (fail-closed:
+      // a missing binding or a failed call throws → refused).
+      (run) => {
+        const ns = this.env.PIPELINE;
+        if (!ns) throw new TypeError("PIPELINE binding missing");
+        const stub = ns.get(ns.idFromString(run.doId)) as unknown as PipelineStub;
+        return stub.egressPhase(run.runId);
+      },
+    );
   }
 }
 
@@ -143,6 +163,8 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
         secrets,
         deliver: (props, upload) => this.stub(props).storeRelease(props.runId, upload),
       },
+      // #895: the gate-phase lock (the wrapper, just before runGate).
+      { lock: (props) => this.stub(props).lockGatePhase(props.runId) },
     );
   }
 }
@@ -150,7 +172,7 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
 const RUN_KEY = "run";
 
 interface PipelineExports {
-  Egress: (options: { props: EgressProps }) => Fetcher;
+  Egress: (options: { props: EgressRunProps }) => Fetcher;
   EgressDeny: Fetcher;
   RunResult: (options: { props: RunResultProps }) => Fetcher;
 }
@@ -216,7 +238,13 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
         {
           container: this.container(),
           entrypoints: {
-            egressFor: (host) => exports.Egress({ props: { registeredHost: host } }),
+            // #895: bound to the run (doId + runId) for the gate-phase lock;
+            // without a runId the props are incomplete and every request is
+            // refused (egress-entry.ts).
+            egressFor: (host, runId) =>
+              exports.Egress({
+                props: { registeredHost: host, doId: this.ctx.id.toString(), runId: runId ?? "" },
+              }),
             deny: exports.EgressDeny,
             runResult: (runId) =>
               exports.RunResult({ props: { doId: this.ctx.id.toString(), runId } }),
@@ -322,6 +350,18 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     return r;
   }
 
+  /** #895: whether the run's Egress intercepts may forward (gate-phase.ts). */
+  async egressPhase(runId: string): Promise<EgressPhase> {
+    return egressPhaseFor(await this.store().get(), runId);
+  }
+
+  /** #895: the wrapper enters the gate phase (run-result /v1/phase/gate). */
+  async lockGatePhase(runId: string): Promise<GatePhaseResult> {
+    const r = await recordGatePhase(this.store(), runId, Date.now);
+    if (r.ok) console.log(`pipeline: run ${runId} gate phase: egress locked`);
+    return r;
+  }
+
   /** #845: one output file of the running run → R2 (run-output.ts). */
   async storeOutput(
     runId: string,
@@ -386,6 +426,8 @@ interface PipelineStub {
   status(): Promise<Record<string, unknown>>;
   stop(): Promise<Record<string, unknown>>;
   recordSummary(runId: string, summary: RunSummary): Promise<DeliverResult>;
+  egressPhase(runId: string): Promise<EgressPhase>;
+  lockGatePhase(runId: string): Promise<GatePhaseResult>;
   storeOutput(
     runId: string,
     name: PipelineOutputName,

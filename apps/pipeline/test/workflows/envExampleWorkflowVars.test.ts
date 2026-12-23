@@ -62,6 +62,14 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
   // capture / replay.
   PAPERPILOT_OFFLINE_CAPTURE: "per-run offline capture directory of the theme CLI (#758, #849)",
   PAPERPILOT_OFFLINE_REPLAY: "per-run offline replay directory of the theme CLI (#758, #849)",
+  // #895: container-image.yml's gate smoke passes the env a gated Container
+  // run has (apps/api container-env.ts pipelineContainerEnv, set per run by
+  // the pipeline Durable Object); a local `.env` never carries them.
+  PAPERPILOT_PACER_RUN_ID: "per-run Pacer run id set by the pipeline Durable Object (#895 smoke)",
+  PAPERPILOT_EGRESS_PACER_HEADER:
+    "per-run egress reservation switch set by the pipeline Durable Object (#895 smoke)",
+  PAPERPILOT_RUN_RESULT_URL:
+    "per-run run-result host URL set by the pipeline Durable Object (#895 smoke)",
 };
 
 function envExamplePath(): string {
