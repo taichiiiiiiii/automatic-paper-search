@@ -23,9 +23,10 @@ on:
       - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbeddingWorker.mjs"
-      # #860: the embedding-numbers smoke and its pinned runner reference.
+      # #860: the embedding-numbers smoke and its pinned runner reference
+      # (#902: one per int8 kernel class of the runner CPU).
       - "apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts"
-      - "apps/pipeline/src/lineage/theme/topicEmbeddingReference-v2.json"
+      - "apps/pipeline/src/lineage/theme/topicEmbeddingReference-v3.json"
       - "apps/pipeline/src/lineage/theme/embeddingDrift.ts"
       # #817 L1: the Container's start() command is built here; the smoke
       # below runs exactly that command inside the image.
@@ -112,9 +113,13 @@ jobs:
           # Model load alone does not prove the numbers: embed fixed texts with
           # the image's baked model and compare them with vectors pinned from a
           # GitHub ubuntu runner (max |diff| <= 1e-3, cosine >= 0.9999).
+          # #902: against the reference of THIS runner's int8 kernel class
+          # (VNNI: exact int8 sums; AVX2 without VNNI: saturating VPMADDUBSW,
+          # 3.7e-3 away), chosen from the CPU flags inside the CLI.
           set -euo pipefail
           # The CPU matters for float results (#856): name it in the log.
           lscpu | grep -m1 'Model name' || true
+          grep -m1 -o -w -E 'avx512_vnni|avx_vnni|amx_int8' /proc/cpuinfo || echo "no VNNI/AMX flag"
           docker run --rm --network none --user node --entrypoint node "$IMAGE" \
             --import tsx apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts --check
 
