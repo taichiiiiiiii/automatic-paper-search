@@ -79,6 +79,7 @@ export {
   GATE_TREE_MAX_BYTES,
   gateRequest,
   RUN_GATE_LINE_PREFIX,
+  RUN_GATE_PHASE_PATH,
   RUN_GATE_TIP_ENV,
   RUN_GATE_TREE_ENV,
   RUN_OUTPUT_GATE_FILE,
@@ -102,6 +103,8 @@ export const GATE_ERROR_REASONS = [
   "too_large",
   // #886 review: restore or a gate command ran past its budget
   "timed_out",
+  // #895: the run's egress was not locked before the gate (gate not run)
+  "egress_lock_failed",
 ] as const;
 export type GateErrorReason = (typeof GATE_ERROR_REASONS)[number];
 
@@ -768,6 +771,15 @@ export interface ContainerGateOptions {
   /** The candidate freeze time (default: now, whole seconds). */
   eventTime?: string;
   fetchImpl?: typeof fetch;
+  /**
+   * #895: locks the run's egress just before runGate (the wrapper: POST
+   * RUN_GATE_PHASE_PATH to the run-result host; true = acknowledged). The
+   * gated tree's own commands then cannot reach the Pacer or any API host.
+   * Not acknowledged (false / throws) = the gate is NOT run
+   * (`egress_lock_failed`). `null` only where there is no Container egress
+   * at all (the image smoke with `--network none`, local runs).
+   */
+  lockEgress: (() => Promise<boolean>) | null;
   spawn?: SpawnFn;
   /** #886 review: budgets (defaults GATE_TREE_MAX_BYTES / _RESTORE_ / _RUN_TIMEOUT_MS). */
   limits?: { treeMaxBytes?: number; restoreTimeoutMs?: number; gateTimeoutMs?: number };
@@ -837,6 +849,18 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       );
     const eventTime =
       opts.eventTime ?? `${new Date(Math.floor(now() / 1000) * 1000).toISOString().slice(0, 19)}Z`;
+    // #895: T is downloaded and restored; nothing from here on needs the
+    // network. Lock the run's egress before the gated tree's code runs.
+    if (opts.lockEgress !== null) {
+      let locked = false;
+      try {
+        locked = await opts.lockEgress();
+      } catch {
+        locked = false;
+      }
+      if (!locked) return fail("egress_lock_failed", "the run-result host did not lock the egress");
+      log("container-gate: egress locked for the gate phase\n");
+    }
     const gateStarted = now();
     const verdict = await runGate({
       repo,

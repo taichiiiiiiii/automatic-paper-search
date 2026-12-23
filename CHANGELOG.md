@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — Container のゲートの間は egress に鍵をかける（Refs #895 #890）
+
+- ゲート付きの run で、包みが T を取って広げた後・ゲートを回す前に run-result の host へ知らせ、Durable Object が run の記録に `gatePhaseAt` を書く。以後その run の egress は Pacer とすべての API の host（S2・OpenAlex・arXiv・Crossref・DBLP・GitHub REST ほか、codeload も）を 403 `gate_phase_locked` で拒む。run-result の host だけ通る。結びつきの無い intercept・Durable Object に聞けない・別の run は拒む（閉じる側）。鍵が確かめられなければゲートを回さない（`egress_lock_failed`）
+- Container の env の名前が全部 `PAPERPILOT_` で始まる契約テスト（spec・feature・secret の全組み合わせ）
+- image の CI のゲートの smoke に run と同じ `PAPERPILOT_PACER_RUN_ID`・`PAPERPILOT_EGRESS_PACER_HEADER=1`・`PAPERPILOT_RUN_RESULT_URL` を足し、標準エラーも含めた log に `global pacer` の行が無いことを確かめる
+- #894 のレビューの軽い指摘: 埋め込みの trace の `batch_size` が `TOPIC_EMBEDDING_BATCH_SIZE`（1）でなければ拒む。design 56 に評価の埋め込みスコア（`relevance-eval-v1.scores.json`）が 16 本ずつで計算した値であることと、image の検査の 5e-8 を測った CPU（Xeon 8573C・EPYC 9V74・Xeon 8370C）を書いた
+- 公開データ・本番の Worker（paperpilot-themes）は変わらない。pipeline の Worker は次の `pipeline-deploy.yml` から
+
 ### Fixed — Container のゲートのコマンドに run 用の env を渡さない（Refs #895 #890）
 
 - Container のゲート（`containerGateSpawn`）は、G8 のデータテストを含む各コマンドに wrapper の env をそのまま渡していた。Container の env には run 用の global Pacer の URL と token、キーのプレースホルダ、feature スイッチ、`PAPERPILOT_RUN_*` があり、`citationDetailR274.test.ts` が Pacer に S2 の reserve を出して 5 s のタイムアウトを超え、gate-ss-202612232207 が G8 で fail した（GitHub と image の smoke にはこの env が無いので pass）。ゲートのコマンドの env から `PAPERPILOT_*` をすべて落とす（`gateCommandEnv`）。直す前に落ちるテスト、image の CI smoke も run と同じ形の env（プレースホルダのみ）で回す
