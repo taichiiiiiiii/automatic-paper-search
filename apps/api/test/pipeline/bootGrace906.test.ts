@@ -103,7 +103,10 @@ function fakeRuntime(opts: { bootMs: number }) {
       put: async (k: string, v: unknown) => {
         storage.set(k, v);
       },
-      delete: async (k: string) => storage.delete(k),
+      delete: async (k: string | string[]) =>
+        Array.isArray(k) ? k.filter((key) => storage.delete(key)).length : storage.delete(k),
+      list: async (o: { prefix?: string }) =>
+        new Map([...storage].filter(([k]) => k.startsWith(o.prefix ?? ""))),
       setAlarm: async (at: number) => {
         alarm = at;
       },
@@ -210,14 +213,21 @@ describe("#906 (1): stop during the boot grace keeps the Container bounded", () 
 
   it("a start() rollback over a stop-during-boot record keeps its alarm", async () => {
     vi.useFakeTimers({ now: 1_000_000 });
-    const rt = fakeRuntime({ bootMs: 200_000 });
+    // #907 review: inside the boot grace such a retry is refused (409
+    // booting, bootWatch907.test.ts); a boot that outlives the grace still
+    // reaches start(), which throws and rolls back.
+    const rt = fakeRuntime({ bootMs: 2 * PIPELINE_START_BOOT_GRACE_MS });
     const pipeline = await instance(rt);
     const first = pipeline.start(SPEC);
     await vi.advanceTimersByTimeAsync(PIPELINE_START_STEP_TIMEOUT_MS + 1_000);
     await first;
-    const ceiling = (rt.record()?.startedAt ?? 0) + PIPELINE_MAX_RUN_MS;
+    const startedAt = rt.record()?.startedAt ?? 0;
+    const ceiling = startedAt + PIPELINE_MAX_RUN_MS;
     await pipeline.stop();
     const stopped = rt.record();
+    await vi.advanceTimersByTimeAsync(
+      startedAt + PIPELINE_START_BOOT_GRACE_MS + 1_000 - Date.now(),
+    );
     // Still booting: the retry's start() throws and rolls back.
     const retry = pipeline.start({ ...SPEC, runId: "retry-after-stop" });
     await vi.advanceTimersByTimeAsync(1_000);

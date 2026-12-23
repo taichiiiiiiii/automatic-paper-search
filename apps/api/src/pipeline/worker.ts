@@ -40,6 +40,7 @@ import {
   settleAfterSummary,
   startPipelineRun,
   stopPipelineRun,
+  tombstonesToPrune,
 } from "./container-run.js";
 import { handleEgressDeny, handleEgressRequest } from "./egress-entry.js";
 import {
@@ -224,10 +225,26 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       setAlarm: (at) => storage.setAlarm(at),
       deleteAlarm: () => storage.deleteAlarm(),
       // #906: runId tombstones (one small key per attempt that reached the
-      // intercept registration).
-      consumeRunId: (runId) => storage.put(`${CONSUMED_RUN_PREFIX}${runId}`, true),
+      // intercept registration; the value is when it was consumed).
+      // #907 review: pruned after each write (tombstonesToPrune: older than
+      // the TTL, or beyond the newest RUN_ID_TOMBSTONE_KEEP), so the keys
+      // stay bounded; a failed prune never fails the start.
+      consumeRunId: async (runId) => {
+        const now = Date.now();
+        await storage.put(`${CONSUMED_RUN_PREFIX}${runId}`, now);
+        try {
+          const all = await storage.list({ prefix: CONSUMED_RUN_PREFIX });
+          const prune = tombstonesToPrune(all, now);
+          // storage.delete takes at most 128 keys per call.
+          for (let i = 0; i < prune.length; i += 128) await storage.delete(prune.slice(i, i + 128));
+        } catch (error) {
+          console.log(
+            `pipeline: runId tombstone prune failed (${error instanceof Error ? error.message : String(error)})`,
+          );
+        }
+      },
       runIdConsumed: async (runId) =>
-        (await storage.get<boolean>(`${CONSUMED_RUN_PREFIX}${runId}`)) === true,
+        (await storage.get(`${CONSUMED_RUN_PREFIX}${runId}`)) !== undefined,
     };
   }
 

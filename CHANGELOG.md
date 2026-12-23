@@ -12,6 +12,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 起動猶予（360 s）による start の拒否を 409 `starting` から 409 `booting` + `retryAfter`（秒、`Retry-After` ヘッダも）に分ける。猶予を過ぎても、証拠が無く上限前の開いた記録があれば 409 `stop_required`（新しい start が起動中の Container の intercept を付け替えない）。オペレーターが stop すれば start できる
 - intercept の登録に入った試行は runId を使い切る（DO の storage に tombstone）。`intercept_failed`・`start_failed` の後に同じ runId で仕様を変えたやり直しは 409 `run_id_used`。打ち切った登録の遅れた intercept がやり直しに結び付かない
 - 直す前に落ちるテスト 8 件（`bootGrace906.test.ts`）。公開データ・本番の Worker（`paperpilot-themes`）は変わらない。pipeline の Worker には次の `pipeline-deploy.yml` で入る
+- #907 の再レビュー（M1）: そうして止めた run を**もう一度** stop すると、記録は閉じているので通常の道に入り、30 s ごとの見張りの alarm を消していた（起動 200 s・202・stop・stop・起動が終わる → `running: true` で alarm 無し）。今は 2 回目以降の stop も destroy をもう一度試し（失敗しても続ける）、記録はそのまま、alarm を min(上限, 今 + 30 s) にかけ直す（何度でも同じ）
+- 止めた run の起動猶予（start から 360 s）の中の start も 409 `booting` + `retryAfter` で断る（起動中の Container を新しい run に付け替えない）。start の途中に鳴った alarm のかけ直しも、記録が開いているか見張り中なら、その run の上限より後にしない
+- runId の tombstone は値を使った時刻にし、書くたびに古いもの（上限 + 猶予 + 30 分より前）と新しい順で 200 個を超えた分を消す（消せなくても start は止めない）
+- alarm を消す・書き換える道（stop・alarm・要約の後・/status の照合・start の戻し・終了の記録）を「Container が起動中か動いている間は、その run の上限以下の alarm がある」で見直し、start・stop・alarm・status・要約・起動の完了・終了・DO の作り直しのでたらめな並び 160 通りでそれを確かめるテスト（`bootWatch907.test.ts`、直す前は 2 回目の stop の並びで落ちる）
 
 ### Fixed — 段階 2: deploy 直後の最初の start が blockConcurrencyWhile の 30 s を超えて 503 になる（Fixes #901）
 

@@ -742,6 +742,11 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
    done
    ```
 3. run を始める（影の生成。公開はしない）: `POST /api/pipeline/start`、本文 `{"slot":"shadow-0","runId":"<英数字・_・- 48 字まで>","lane":"background","args":[<theme CLI の引数>],"features":{…}}`。202 で `runId`。同じ slot に 2 本目は 409（`already_running`、start の途中なら `starting`）。90 分で alarm が止める。引数に `--result-json` は書かない（包みが付ける。書くと 400 `invalid_args`）。
+   - **start が 409 になったとき（#906・#907）**: 202 は Container がまだ起動中（`running: false`）でも返る（deploy 直後の初めての起動は 2 分を超えることがある）。
+     - `booting` + `retryAfter`（秒。`Retry-After` ヘッダも）: 前の run が起動中かもしれない（start から 360 s の猶予の中。止めた直後の run も含む）。`retryAfter` 秒待ってから、**新しい runId** で start し直す。
+     - `stop_required`: 猶予を過ぎても、前の run が動いた証拠（`running: true` を見た・要約が届いた）が無いまま開いている。新しい start はその Container を付け替えないので、先に `POST /api/pipeline/stop` を送る（`wasRunning: false` でも Container は destroy され、記録は `stopped` で閉じ、`stoppedUnconfirmedAt` が付く）。stop は何度送っても同じ（2 回目以降も destroy をもう一度試し、30 s ごとの見張りの alarm を残す）。そのあと start する。止めてから猶予（start から 360 s）が過ぎる前の start は `booting` になるので、`retryAfter` 秒待つ。
+     - `run_id_used`: その runId は使い切った（R2 に出力がある、記録と同じ、または intercept の登録まで進んだ試み。`intercept_failed`・`start_failed` の後も）。新しい runId にする。
+     - 流れのまとめ: `stop_required` → `stop`（200）→ `status` で `run.outcome: stopped` を確かめる →（`booting` なら `retryAfter` 秒待つ）→ 新しい runId で `start`。止めた run の alarm は上限（start から 90 分）まで 30 s ごとに見て、あとから起きた Container を destroy する。
    - **GitHub のビルドと比べるとき（#841）**: `features` に GitHub の run と同じスイッチを入れる（リポジトリ変数 `gh variable list` の値に合わせる）。例: `"features":{"arxiv_html":"on","arxiv_html_max_fetches":40,"crossref_references":"on","dblp_venues":"on","s2_descendant_search":"on"}`。キーはこの 5 つだけ、値は `"on"`/`"off"` と 1〜120 の整数（JSON の数）だけ。ほかは 400 `invalid_features`。省くと CLI の既定（off）。
 4. `EGRESS_PACER_ENABLED`（Container の S2・arXiv を本番の全体 Pacer に通す）は、両方の slot で `running: false` のときだけ入れる・外す（env は start のときに決まる）。本番の `PACER_ENABLED` が `1` であることが前提。`printf 1 | pnpm exec wrangler secret put EGRESS_PACER_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。
 
