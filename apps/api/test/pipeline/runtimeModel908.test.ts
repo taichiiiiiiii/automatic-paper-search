@@ -768,6 +768,11 @@ describe("#908 property: the hardened model", () => {
     expect(failures.slice(0, 8)).toEqual([]);
     // The generator reaches the paths it is meant to exercise.
     expect(throws).toBeGreaterThan(0);
+    expect(rebinds).toBeGreaterThan(0);
+    expect(residuals).toBeGreaterThan(0);
+    expect(late).toBeGreaterThan(0);
+    // No seed reaches the residual's worst case (adopted by an open run).
+    expect(adopted).toBe(0);
     console.info(
       `#908 property: ${SEEDS} seeds, alarm throws ${throws}, re-binds ${rebinds}, residual launches ${residuals} (adopted by an open run in ${adopted} seeds), late landings ${late}`,
     );
