@@ -41,6 +41,7 @@ import {
   appendFileSync,
   closeSync,
   cpSync,
+  createReadStream,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -54,20 +55,27 @@ import {
   writeSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { createGunzip } from "node:zlib";
 import type { GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
 import {
   GATE_REPOSITORY,
+  GATE_RESTORE_TIMEOUT_MS,
+  GATE_RUN_TIMEOUT_MS,
   GATE_TARBALL_MAX_BYTES,
   GATE_TARBALL_ORIGIN,
   GATE_TARBALL_TIMEOUT_MS,
+  GATE_TREE_MAX_BYTES,
 } from "./containerGateEnv.js";
 
 export {
   GATE_REPOSITORY,
+  GATE_RESTORE_TIMEOUT_MS,
+  GATE_RUN_TIMEOUT_MS,
   GATE_TARBALL_MAX_BYTES,
   GATE_TARBALL_ORIGIN,
+  GATE_TREE_MAX_BYTES,
   gateRequest,
   RUN_GATE_LINE_PREFIX,
   RUN_GATE_TIP_ENV,
@@ -89,6 +97,10 @@ export const GATE_ERROR_REASONS = [
   "tree_mismatch",
   "usage",
   "crashed",
+  // #886 review: the unpacked tree is over GATE_TREE_MAX_BYTES
+  "too_large",
+  // #886 review: restore or a gate command ran past its budget
+  "timed_out",
 ] as const;
 export type GateErrorReason = (typeof GATE_ERROR_REASONS)[number];
 
@@ -199,31 +211,91 @@ const GIT_ENV: Record<string, string> = {
   GIT_COMMITTER_DATE: "1970-01-01T00:00:00Z",
 };
 
+/** Milliseconds left until `deadline` (at least 1: spawnSync treats 0 as "no timeout"). */
+function remaining(deadline: number, now: () => number = Date.now): number {
+  return Math.max(1, deadline - now());
+}
+
 function run(
   cmd: string,
   args: readonly string[],
   cwd: string,
+  deadline: number,
 ): { code: number; out: string; err: string } {
+  if (Date.now() >= deadline) {
+    throw new GateInputError("timed_out", `${cmd} ${args[0] ?? ""}: the restore budget is spent`);
+  }
   const r = spawnSync(cmd, args as string[], {
     cwd,
     env: { ...process.env, ...GIT_ENV },
     maxBuffer: 64 * 1024 * 1024,
     encoding: "utf-8",
+    timeout: remaining(deadline),
+    killSignal: "SIGKILL",
   });
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
+    throw new GateInputError("timed_out", `${cmd} ${args[0] ?? ""} ran past the restore budget`);
+  }
   return { code: r.status ?? 1, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
+}
+
+/**
+ * #886 review: gunzips the tarball without writing it, counting the tar
+ * stream's bytes (an upper bound of what `tar` extracts); refuses it once
+ * the count passes `maxBytes` (`too_large`), or at `deadline` (`timed_out`),
+ * before anything is unpacked. Returns the count.
+ */
+export async function checkUnpackedSize(
+  tarball: string,
+  maxBytes: number = GATE_TREE_MAX_BYTES,
+  deadline: number = Date.now() + GATE_RESTORE_TIMEOUT_MS,
+): Promise<number> {
+  return await new Promise<number>((resolveSize, reject) => {
+    let total = 0;
+    let settled = false;
+    const src = createReadStream(tarball);
+    const gunzip = createGunzip();
+    const finish = (err: Error | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      src.destroy();
+      gunzip.destroy();
+      if (err) reject(err);
+      else resolveSize(total);
+    };
+    const timer = setTimeout(
+      () => finish(new GateInputError("timed_out", "unpacking the tarball ran past the budget")),
+      remaining(deadline),
+    );
+    gunzip.on("data", (chunk: Buffer) => {
+      total += chunk.byteLength;
+      if (total > maxBytes) {
+        finish(new GateInputError("too_large", `the unpacked tree is over ${maxBytes} bytes`));
+      }
+    });
+    gunzip.on("end", () => finish(null));
+    gunzip.on("error", (e) =>
+      finish(new GateInputError("fetch_failed", `tarball is not gzip: ${e.message}`)),
+    );
+    src.on("error", (e) => finish(new GateInputError("fetch_failed", e.message)));
+    src.pipe(gunzip);
+  });
 }
 
 /**
  * Unpacks T's tarball into `<parent>/repo`, requires its git tree id to be
  * `expectedTree`, and commits it once (no parent). Returns the repository
  * and the commit S. The unpacked files are removed afterwards (the gate
- * works in its own worktree of S).
+ * works in its own worktree of S). #886 review: every step runs before
+ * `deadline` (`timed_out`); call `checkUnpackedSize` first.
  */
 export function restoreTipRepo(
   parent: string,
   tarball: string,
   expectedTree: string,
   tip: string,
+  deadline: number = Date.now() + GATE_RESTORE_TIMEOUT_MS,
 ): { repo: string; commit: string } {
   const repo = join(parent, "repo");
   mkdirSync(repo, { recursive: true });
@@ -231,6 +303,7 @@ export function restoreTipRepo(
     "tar",
     ["-xzf", tarball, "-C", repo, "--strip-components=1", "--no-same-owner"],
     parent,
+    deadline,
   );
   if (untar.code !== 0) throw new GateInputError("fetch_failed", `tar: ${untar.err.slice(0, 200)}`);
   for (const args of [
@@ -241,10 +314,10 @@ export function restoreTipRepo(
     ["config", "commit.gpgsign", "false"],
     ["add", "-A", "-f", "."],
   ]) {
-    const r = run("git", args, repo);
+    const r = run("git", args, repo, deadline);
     if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.err}`);
   }
-  const tree = run("git", ["write-tree"], repo).out;
+  const tree = run("git", ["write-tree"], repo, deadline).out;
   if (tree !== expectedTree) {
     throw new GateInputError(
       "tree_mismatch",
@@ -255,6 +328,7 @@ export function restoreTipRepo(
     "git",
     ["commit-tree", tree, "-m", `paperpilot gate input: the tree of ${tip}`],
     repo,
+    deadline,
   ).out;
   if (!SHA1_RE.test(commit)) throw new Error("git commit-tree gave no commit");
   // The links of linkWorkspaceDeps (worktrees read the common info/exclude).
@@ -263,7 +337,7 @@ export function restoreTipRepo(
   for (const name of readdirSync(repo)) {
     if (name !== ".git") rmSync(join(repo, name), { recursive: true, force: true });
   }
-  run("git", ["update-ref", "refs/heads/gate-input", commit], repo);
+  run("git", ["update-ref", "refs/heads/gate-input", commit], repo, deadline);
   return { repo, commit };
 }
 
@@ -359,12 +433,26 @@ export function mapGateCommand(
   return null;
 }
 
-/** The gate's spawner in the Container (stdout → stderr; never a secret: promote's env filter). */
+/**
+ * The gate's spawner in the Container (stdout → stderr; never a secret:
+ * promote's env filter). #886 review: each command is killed at `deadline`
+ * (the gate's own budget); `timedOut()` then says so, and the caller
+ * reports no verdict.
+ */
 export function containerGateSpawn(
   appRoot: string,
   write: (line: string) => void = (line) => process.stderr.write(line),
-): SpawnFn {
-  return (argv, { cwd }) => {
+  deadline: number = Date.now() + GATE_RUN_TIMEOUT_MS,
+): SpawnFn & { timedOut: () => boolean } {
+  let timedOut = false;
+  const spawn = ((argv, { cwd }) => {
+    if (timedOut || Date.now() >= deadline) {
+      timedOut = true;
+      write(
+        `container-gate: the gate's budget is spent; not running ${argv.slice(0, 4).join(" ")}\n`,
+      );
+      return { exitCode: 124 };
+    }
     linkWorkspaceDeps(appRoot, cwd);
     const m = mapGateCommand(argv, cwd, appRoot);
     if (m === "skip") return { exitCode: 0 };
@@ -376,13 +464,22 @@ export function containerGateSpawn(
       cwd: m.cwd,
       stdio: ["ignore", 2, 2],
       env: promoteChildEnv(process.env),
+      timeout: remaining(deadline),
+      killSignal: "SIGKILL",
     });
+    if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
+      timedOut = true;
+      write(`container-gate: ${argv.slice(0, 4).join(" ")} ran past the gate's budget (killed)\n`);
+      return { exitCode: 124 };
+    }
     if (r.error) {
       write(`container-gate: cannot start ${m.bin}: ${r.error.message}\n`);
       return { exitCode: 127 };
     }
     return { exitCode: r.status ?? 1 };
-  };
+  }) as SpawnFn & { timedOut: () => boolean };
+  spawn.timedOut = () => timedOut;
+  return spawn;
 }
 
 /**
@@ -448,6 +545,8 @@ export interface ContainerGateOptions {
   eventTime?: string;
   fetchImpl?: typeof fetch;
   spawn?: SpawnFn;
+  /** #886 review: budgets (defaults GATE_TREE_MAX_BYTES / _RESTORE_ / _RUN_TIMEOUT_MS). */
+  limits?: { treeMaxBytes?: number; restoreTimeoutMs?: number; gateTimeoutMs?: number };
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -475,8 +574,28 @@ export async function runContainerGate(
     const tarball = join(parent, "tip.tar.gz");
     const bytes = await downloadTarball(tarballUrl(opts.request.tip), tarball, opts.fetchImpl);
     log(`container-gate: fetched the tree of ${opts.request.tip} (${bytes} bytes)\n`);
-    const { repo, commit } = restoreTipRepo(parent, tarball, opts.request.tree, opts.request.tip);
+    const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
+    const unpacked = await checkUnpackedSize(
+      tarball,
+      opts.limits?.treeMaxBytes ?? GATE_TREE_MAX_BYTES,
+      restoreDeadline,
+    );
+    log(`container-gate: the unpacked tree is ${unpacked} bytes\n`);
+    const { repo, commit } = restoreTipRepo(
+      parent,
+      tarball,
+      opts.request.tree,
+      opts.request.tip,
+      restoreDeadline,
+    );
     rmSync(tarball, { force: true });
+    const spawn =
+      opts.spawn ??
+      containerGateSpawn(
+        opts.appRoot,
+        undefined,
+        Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
+      );
     const eventTime =
       opts.eventTime ?? `${new Date(Math.floor(now() / 1000) * 1000).toISOString().slice(0, 19)}Z`;
     const verdict = await runGate({
@@ -486,10 +605,14 @@ export async function runContainerGate(
       candidateDir: candidate.candidateDir,
       allowedPaths: [candidate.allowed],
       eventTime,
-      spawn: opts.spawn ?? containerGateSpawn(opts.appRoot),
+      spawn,
       workDir: parent,
       log: (line) => log(`${line}\n`),
     });
+    // #886 review: a command killed at the budget is no verdict (not a gate failure).
+    if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
+      return fail("timed_out", "a gate command ran past the gate's budget");
+    }
     // S's tree is T's tree (checked above): the verdict is T's.
     const reported: GateVerdict = { ...verdict, tip: opts.request.tip, base: opts.request.tip };
     return {

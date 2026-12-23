@@ -104,6 +104,8 @@ export const GATE_ERROR_REASONS = [
   "tree_mismatch",
   "usage",
   "crashed",
+  "too_large",
+  "timed_out",
 ] as const;
 const GATE_VERDICT_KEYS = [
   "verdict",

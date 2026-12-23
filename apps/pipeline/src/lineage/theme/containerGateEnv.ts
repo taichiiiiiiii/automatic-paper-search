@@ -14,6 +14,20 @@ export const GATE_TARBALL_ORIGIN = "https://codeload.github.com/";
 /** develop's source tarball is ~105 MB (2026-12-23); the cap leaves room to grow. */
 export const GATE_TARBALL_MAX_BYTES = 768 * 1024 * 1024;
 export const GATE_TARBALL_TIMEOUT_MS = 10 * 60_000;
+/**
+ * #886 review: the unpacked tar stream (gunzip output) is capped before
+ * `tar` runs — develop's is ~353 MB (2026-12-23), so a gzip bomb or a
+ * runaway tree is refused (`too_large`) instead of filling the disk.
+ */
+export const GATE_TREE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+/** #886 review: size check + untar + `git add` / `write-tree` / `commit-tree`, together. */
+export const GATE_RESTORE_TIMEOUT_MS = 10 * 60_000;
+/**
+ * #886 review: every command the gate spawns (T's own CLIs and tests) runs
+ * within this budget from the gate's start; a command still running at the
+ * deadline is killed and the run reports no verdict (`timed_out`).
+ */
+export const GATE_RUN_TIMEOUT_MS = 30 * 60_000;
 /** One stdout line with the verdict summary. */
 export const RUN_GATE_LINE_PREFIX = "PAPERPILOT_RUN_GATE ";
 /** The verdict JSON's name in the run's R2 output tree. */

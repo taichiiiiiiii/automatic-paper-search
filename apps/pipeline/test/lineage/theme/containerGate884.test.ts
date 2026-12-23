@@ -20,9 +20,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { getRepoRoot } from "@paperpilot/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  checkUnpackedSize,
   containerGateSpawn,
   downloadTarball,
   GateInputError,
@@ -391,5 +393,86 @@ describe("runContainerGate", () => {
     expect(existsSync(join(c.candidateDir, lineage(NEW)))).toBe(true);
     expect(existsSync(join(c.candidateDir, `${THEMES}/${NEW}/feed.xml`))).toBe(true);
     expect(() => gateCandidate(p, "../x", dir)).toThrow(GateInputError);
+  });
+});
+
+describe("#886 review: the restore and the gate have their own budgets", () => {
+  const written = (): string => {
+    const p = join(dir, "app-data", lineage(NEW));
+    put(join(dir, "app-data"), lineage(NEW), readFileSync(join(REAL, lineage(UNAUDITED))));
+    return p;
+  };
+
+  it("checkUnpackedSize counts the tar stream and refuses a gzip bomb over the cap before unpacking", async () => {
+    const small = join(dir, "small.tar.gz");
+    writeFileSync(small, gzipSync(Buffer.alloc(4096)));
+    expect(await checkUnpackedSize(small, 1024 * 1024)).toBe(4096);
+    const bomb = join(dir, "bomb.tar.gz");
+    writeFileSync(bomb, gzipSync(Buffer.alloc(64 * 1024 * 1024))); // ~64 KB on disk
+    await expect(checkUnpackedSize(bomb, 8 * 1024 * 1024)).rejects.toMatchObject({
+      reason: "too_large",
+    });
+    const junk = join(dir, "junk.tar.gz");
+    writeFileSync(junk, "not gzip");
+    await expect(checkUnpackedSize(junk)).rejects.toMatchObject({ reason: "fetch_failed" });
+  });
+
+  it("restoreTipRepo refuses to start a step past its deadline (timed_out)", () => {
+    const { tip, tree, tarball } = makeTip();
+    const tgz = join(dir, "t.tar.gz");
+    writeFileSync(tgz, tarball);
+    const parent = mkdtempSync(join(dir, "r-"));
+    expect(() => restoreTipRepo(parent, tgz, tree, tip, Date.now() - 1)).toThrow(
+      expect.objectContaining({ reason: "timed_out" }),
+    );
+  });
+
+  it("containerGateSpawn kills a command still running at the gate's deadline", () => {
+    const script = join(dir, "sleep.mjs");
+    writeFileSync(script, "setTimeout(() => {}, 20_000);\n");
+    const lines: string[] = [];
+    const spawn = containerGateSpawn(REAL, (l) => lines.push(l), Date.now() + 1_500);
+    const t0 = Date.now();
+    expect(spawn(["pnpm", "exec", "tsx", script], { cwd: REAL }).exitCode).toBe(124);
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    expect(spawn.timedOut()).toBe(true);
+    // later commands are not started at all
+    expect(spawn(["pnpm", "exec", "tsx", script], { cwd: REAL }).exitCode).toBe(124);
+    expect(lines.join("")).toContain("budget");
+  });
+
+  it("runContainerGate: an unpacked tree over the cap is too_large, a spent gate budget timed_out (no verdict)", async () => {
+    const { tip, tree, tarball } = makeTip();
+    const work = join(dir, "w2");
+    mkdirSync(work);
+    const base = {
+      request: { tip, tree },
+      slug: NEW,
+      appRoot: REAL,
+      workParent: work,
+      eventTime: "2026-12-20T00:00:00Z",
+      log: () => {},
+    };
+    const big = await runContainerGate({
+      ...base,
+      writtenLineage: written(),
+      fetchImpl: serving(tarball),
+      limits: { treeMaxBytes: 1024 },
+    });
+    expect(big).toMatchObject({
+      verdict: null,
+      summary: { verdict: "error", reason: "too_large" },
+    });
+    const slow = await runContainerGate({
+      ...base,
+      writtenLineage: written(),
+      fetchImpl: serving(tarball),
+      limits: { gateTimeoutMs: 1 },
+    });
+    expect(slow).toMatchObject({
+      verdict: null,
+      summary: { verdict: "error", reason: "timed_out" },
+    });
+    expect(spawnSync("ls", [work], { encoding: "utf-8" }).stdout.trim()).toBe("");
   });
 });
