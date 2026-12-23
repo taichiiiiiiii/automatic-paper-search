@@ -434,10 +434,73 @@ export function mapGateCommand(
 }
 
 /**
+ * #886 re-review (low): the supervisor each gate command runs under. It
+ * starts the command DETACHED (its own process group) and, at the budget,
+ * kills the whole group (`kill(-pid)`), so the vitest/tsc workers a command
+ * forked die with it; once the command exits it kills the group too (no
+ * orphan outlives its command). It reports on fd 3: `timeout`, `exit` or
+ * `error:<message>`. argv: `<ms> <bin> <args…>`.
+ */
+export const GATE_GROUP_SUPERVISOR = `
+const { spawn } = require("node:child_process");
+const { writeSync } = require("node:fs");
+const [ms, bin, ...args] = process.argv.slice(1);
+const say = (s) => { try { writeSync(3, s); } catch {} };
+let timedOut = false;
+let child;
+const killGroup = () => { try { process.kill(-child.pid, "SIGKILL"); } catch {} };
+try {
+  child = spawn(bin, args, { detached: true, stdio: ["ignore", 2, 2] });
+} catch (e) { say("error:" + e.message); process.exit(127); }
+const timer = setTimeout(() => { timedOut = true; killGroup(); }, Number(ms));
+child.on("error", (e) => { clearTimeout(timer); say("error:" + e.message); process.exit(127); });
+child.on("exit", (code) => {
+  clearTimeout(timer);
+  killGroup();
+  say(timedOut ? "timeout" : "exit");
+  process.exit(timedOut ? 124 : code === null ? 1 : code);
+});
+`;
+
+/** Extra time the supervisor itself gets past the budget before spawnSync kills it. */
+const SUPERVISOR_GRACE_MS = 10_000;
+
+/**
+ * Runs `bin args` under `GATE_GROUP_SUPERVISOR` until `deadline`: the
+ * command's whole process group is killed at the deadline.
+ */
+export function runGroupKilled(
+  bin: string,
+  args: readonly string[],
+  opts: { cwd: string; env: NodeJS.ProcessEnv; deadline: number; nodePath?: string },
+): { exitCode: number; timedOut: boolean; error: string | null } {
+  const ms = remaining(opts.deadline);
+  const r = spawnSync(
+    opts.nodePath ?? process.execPath,
+    ["-e", GATE_GROUP_SUPERVISOR, "--", String(ms), bin, ...args],
+    {
+      cwd: opts.cwd,
+      stdio: ["ignore", 2, 2, "pipe"],
+      env: opts.env,
+      timeout: ms + SUPERVISOR_GRACE_MS,
+      killSignal: "SIGKILL",
+    },
+  );
+  const said = String(r.output?.[3] ?? "");
+  if (said === "timeout" || (r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
+    return { exitCode: 124, timedOut: true, error: null };
+  }
+  if (r.error) return { exitCode: 127, timedOut: false, error: r.error.message };
+  if (said.startsWith("error:")) return { exitCode: 127, timedOut: false, error: said.slice(6) };
+  return { exitCode: r.status ?? 1, timedOut: false, error: null };
+}
+
+/**
  * The gate's spawner in the Container (stdout → stderr; never a secret:
  * promote's env filter). #886 review: each command is killed at `deadline`
  * (the gate's own budget); `timedOut()` then says so, and the caller
- * reports no verdict.
+ * reports no verdict. #886 re-review: as a process group (the command's
+ * own children die with it).
  */
 export function containerGateSpawn(
   appRoot: string,
@@ -460,23 +523,23 @@ export function containerGateSpawn(
       write(`container-gate: refusing to run ${argv.slice(0, 4).join(" ")} (not a gate command)\n`);
       return { exitCode: 127 };
     }
-    const r = spawnSync(m.bin, m.args, {
+    const r = runGroupKilled(m.bin, m.args, {
       cwd: m.cwd,
-      stdio: ["ignore", 2, 2],
       env: promoteChildEnv(process.env),
-      timeout: remaining(deadline),
-      killSignal: "SIGKILL",
+      deadline,
     });
-    if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
+    if (r.timedOut) {
       timedOut = true;
-      write(`container-gate: ${argv.slice(0, 4).join(" ")} ran past the gate's budget (killed)\n`);
+      write(
+        `container-gate: ${argv.slice(0, 4).join(" ")} ran past the gate's budget (process group killed)\n`,
+      );
       return { exitCode: 124 };
     }
-    if (r.error) {
-      write(`container-gate: cannot start ${m.bin}: ${r.error.message}\n`);
+    if (r.error !== null) {
+      write(`container-gate: cannot start ${m.bin}: ${r.error}\n`);
       return { exitCode: 127 };
     }
-    return { exitCode: r.status ?? 1 };
+    return { exitCode: r.exitCode };
   }) as SpawnFn & { timedOut: () => boolean };
   spawn.timedOut = () => timedOut;
   return spawn;

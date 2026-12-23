@@ -37,6 +37,7 @@ import {
   RUN_GATE_TREE_ENV,
   restoreTipRepo,
   runContainerGate,
+  runGroupKilled,
   tarballUrl,
 } from "../../../src/lineage/theme/containerGate.js";
 import { childEnv } from "../../../src/lineage/theme/containerRunCli.js";
@@ -439,6 +440,58 @@ describe("#886 review: the restore and the gate have their own budgets", () => {
     // later commands are not started at all
     expect(spawn(["pnpm", "exec", "tsx", script], { cwd: REAL }).exitCode).toBe(124);
     expect(lines.join("")).toContain("budget");
+  });
+
+  it("containerGateSpawn kills the command's whole process group at the deadline (#886 re-review)", async () => {
+    // the command forks a worker (like vitest/tsc) and waits on it
+    const pidFile = join(dir, "grandchild.pid");
+    const script = join(dir, "fork.mjs");
+    writeFileSync(
+      script,
+      [
+        'import { spawn } from "node:child_process";',
+        'import { writeFileSync } from "node:fs";',
+        'const c = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });',
+        `writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));`,
+        "setTimeout(() => {}, 30_000);",
+        "",
+      ].join("\n"),
+    );
+    const lines: string[] = [];
+    const spawn = containerGateSpawn(REAL, (l) => lines.push(l), Date.now() + 4_000);
+    expect(spawn(["pnpm", "exec", "tsx", script], { cwd: REAL }).exitCode).toBe(124);
+    expect(spawn.timedOut()).toBe(true);
+    const pid = Number(readFileSync(pidFile, "utf-8"));
+    expect(pid).toBeGreaterThan(0);
+    const alive = (p: number) => {
+      try {
+        process.kill(p, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    // SIGKILL is immediate; allow the kernel a moment to reap
+    for (let i = 0; i < 20 && alive(pid); i += 1) await new Promise((r) => setTimeout(r, 100));
+    const survived = alive(pid);
+    if (survived) process.kill(pid, "SIGKILL");
+    expect(survived).toBe(false);
+    expect(lines.join("")).toContain("process group killed");
+  });
+
+  it("runGroupKilled passes the exit code through and reports a missing binary", () => {
+    const opts = { cwd: dir, env: process.env, deadline: Date.now() + 20_000 };
+    expect(runGroupKilled(process.execPath, ["-e", "process.exit(3)"], opts)).toEqual({
+      exitCode: 3,
+      timedOut: false,
+      error: null,
+    });
+    expect(runGroupKilled(process.execPath, ["-e", "process.exit(124)"], opts).timedOut).toBe(
+      false,
+    );
+    const missing = runGroupKilled(join(dir, "no-such-binary"), [], opts);
+    expect(missing.exitCode).toBe(127);
+    expect(missing.error).not.toBeNull();
   });
 
   it("runContainerGate: an unpacked tree over the cap is too_large, a spent gate budget timed_out (no verdict)", async () => {
