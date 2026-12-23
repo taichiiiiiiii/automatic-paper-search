@@ -163,8 +163,13 @@ describe("#849 snapshot-capture.yml", () => {
     const run = write.run as string;
     expect(run).toContain("replay-report.json");
     expect(run).toContain(".embedding_drift");
-    expect(run).toMatch(/runner_replay: \{[^}]*embedding_drift: drift \}/);
+    expect(run).toMatch(/runner_replay: \{[^}]*embedding_drift: drift, batch_sensitivity: sens \}/);
     expect(run).toContain("embedding drift |");
+    // #864: the batch sensitivity rides along (report only).
+    expect(run).toContain(".batch_sensitivity");
+    expect(run).toContain("batch sensitivity |");
+    // #864: the capture names its CPU (the frozen vectors depend on it).
+    expect(run).toMatch(/cpu: \(require\("os"\)\.cpus\(\)\[0\] \|\| \{\}\)\.model \|\| null/);
     // The replay step itself is unchanged: the drift never fails the job.
     const replay = step(REPLAY).run as string;
     expect(replay).not.toContain("embedding_drift");

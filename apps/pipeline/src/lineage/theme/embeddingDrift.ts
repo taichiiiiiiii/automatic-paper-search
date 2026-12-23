@@ -22,6 +22,15 @@
  * re-judged with its recomputed z; papers a different walk would have met
  * are not.
  *
+ * #864: the q8 model's numbers also depend on which texts share a model
+ * batch (the same text alone vs in a batch of 5 differed by 0.020 on a
+ * Mac). So the trace records the run's `embed` calls (text indices) and the
+ * recompute rebuilds exactly the model batches the capture ran
+ * ({@link runBatches}): `embedding_drift` then measures the CPU difference
+ * only. The batch effect itself is reported separately as
+ * {@link BatchSensitivity} (every text again, one per batch, on the same
+ * machine).
+ *
  * The trace holds paper titles and abstracts: it lives in the run's temp
  * directory only, is never uploaded, and the report carries numbers only.
  */
@@ -35,6 +44,7 @@ import {
   dot,
   meanVec,
   roundVec,
+  TOPIC_EMBEDDING_BATCH_SIZE,
   TOPIC_EMBEDDING_MODEL,
   type TopicEmbedder,
   type TopicGateTrace,
@@ -44,7 +54,9 @@ import { profileOutcome, type TopicGateDecision } from "./topicScope.js";
 /** Where the theme CLI writes the trace of an offline REPLAY (set by the
  * run wrappers only; `PAPERPILOT_OFFLINE_*` is never a behaviour flag). */
 export const EMBEDDING_TRACE_ENV = "PAPERPILOT_OFFLINE_EMBEDDING_TRACE";
-export const EMBEDDING_TRACE_SCHEMA = "paperpilot-embedding-trace-v1";
+/** v2 (#864): adds `calls` and `batch_size`. A trace is written and read
+ * within one run, so no v1 reader is kept. */
+export const EMBEDDING_TRACE_SCHEMA = "paperpilot-embedding-trace-v2";
 /** File name of the trace inside a wrapper's own temp directory. */
 export const EMBEDDING_TRACE_FILE = "embedding-trace.json";
 
@@ -75,6 +87,11 @@ export interface EmbeddingTrace {
   gates: EmbeddingTraceGate[];
   /** `g` = index into `gates` (the gate built most recently). */
   decisions: ({ g: number } & TopicGateDecision)[];
+  /** #864: every `embed` call of the run, in order: the indices into
+   * `texts` of the texts it was given (as passed). */
+  calls: number[][];
+  /** #864: the model batch size the run used ({@link TOPIC_EMBEDDING_BATCH_SIZE}). */
+  batch_size: number;
 }
 
 /** The numbers-only report (run summary `embedding_drift`). */
@@ -98,6 +115,28 @@ export interface EmbeddingDrift {
 }
 
 /**
+ * #864: the batch effect on this machine (numbers only, run summary
+ * `batch_sensitivity`; report only): every text of the trace embedded
+ * again ONE PER BATCH and compared with the same machine's recompute in the
+ * run's batches, so the CPU cancels out. `gate_changed` counts (gate,
+ * paper) pairs whose verdict differs between the two (as in
+ * {@link EmbeddingDrift}); it is how many of this run's decisions would
+ * move if the build embedded one text per batch (design 56 §6.2 option A).
+ */
+export interface BatchSensitivity {
+  /** Model batches the run used (as rebuilt by {@link runBatches}). */
+  batches: number;
+  /** Of those, how many held more than one text (the only ones that can
+   * differ from one-per-batch). */
+  multi: number;
+  max_abs_diff: number;
+  min_cosine: number;
+  gate_changed: number;
+  /** Time to embed every text alone, milliseconds. */
+  ms: number;
+}
+
+/**
  * Records what an offline replay's topic gate did with its embeddings.
  * Wraps the run's (cached) embedder: `trace` hands the gate hooks to
  * `buildTopicRelevance` / `TopicRelevance.ensure`, and `decision` is the
@@ -113,6 +152,7 @@ export class EmbeddingTraceRecorder implements TopicEmbedder {
   private readonly vectors: number[][] = [];
   private readonly gates: EmbeddingTraceGate[] = [];
   private readonly decisions: ({ g: number } & TopicGateDecision)[] = [];
+  private readonly calls: number[][] = [];
 
   constructor(private readonly inner: TopicEmbedder & Pick<CachedTopicEmbedder, "misses">) {
     this.model = inner.model;
@@ -144,14 +184,22 @@ export class EmbeddingTraceRecorder implements TopicEmbedder {
     return i;
   }
 
+  /** Observes only: `out` is returned untouched (same array, same order),
+   * so the gate sees exactly what the wrapped cache returned. */
   async embed(texts: readonly string[]): Promise<number[][]> {
     const out = await this.inner.embed(texts);
+    const call: number[] = [];
     texts.forEach((t, i) => {
-      if (this.index.has(t) || out[i] === undefined) return;
-      this.index.set(t, this.texts.length);
-      this.texts.push(t);
-      this.vectors.push([...(out[i] as number[])]);
+      if (!this.index.has(t)) {
+        if (out[i] === undefined) return;
+        this.index.set(t, this.texts.length);
+        this.texts.push(t);
+        this.vectors.push([...(out[i] as number[])]);
+      }
+      call.push(this.index.get(t) as number);
     });
+    // #864: the call's boundary (an empty call never reaches the model).
+    if (call.length > 0) this.calls.push(call);
     return out;
   }
 
@@ -172,6 +220,8 @@ export class EmbeddingTraceRecorder implements TopicEmbedder {
       vectors: this.vectors,
       gates: this.gates,
       decisions: this.decisions,
+      calls: this.calls,
+      batch_size: TOPIC_EMBEDDING_BATCH_SIZE,
     };
   }
 
@@ -247,7 +297,62 @@ export function readEmbeddingTrace(path: string): EmbeddingTrace {
     )
   )
     bad("bad decisions");
+  if (!isIndex(v.batch_size, 1_000_000) || v.batch_size < 1) bad("bad batch size");
+  if (
+    !Array.isArray(v.calls) ||
+    !v.calls.every((c) => Array.isArray(c) && c.length > 0 && c.every((i) => isIndex(i, n)))
+  )
+    bad("bad calls");
+  // Every text came from some call (the recorder adds texts only there).
+  const called = new Set((v.calls as number[][]).flat());
+  if (called.size !== n) bad("a text no call embedded");
   return v as EmbeddingTrace;
+}
+
+/**
+ * #864: the model batches the run's embedder ran, rebuilt from the
+ * recorded calls the way `CachedTopicEmbedder` + `createTransformersEmbedder`
+ * form them on an EMPTY cache: each call sends the texts no earlier call
+ * embedded (first occurrence, duplicates once, in call order) to the model,
+ * `batch_size` at a time. A snapshot capture starts from an empty lineage
+ * cache (snapshot-capture.yml keeps only the model), so these are the
+ * batches that computed the frozen vectors. Text indices. Pure.
+ */
+export function runBatches(trace: Pick<EmbeddingTrace, "calls" | "batch_size">): number[][] {
+  const seen = new Set<number>();
+  const out: number[][] = [];
+  for (const call of trace.calls) {
+    const missing: number[] = [];
+    for (const i of call)
+      if (!seen.has(i)) {
+        seen.add(i);
+        missing.push(i);
+      }
+    for (let k = 0; k < missing.length; k += trace.batch_size)
+      out.push(missing.slice(k, k + trace.batch_size));
+  }
+  return out;
+}
+
+/** Embeds `batches` (text indices) one model batch per `embed` call, so a
+ * batch never shares the model with another one; rounded like the cache. */
+async function embedInBatches(
+  embedder: TopicEmbedder,
+  texts: readonly string[],
+  batches: readonly (readonly number[])[],
+): Promise<number[][]> {
+  const out: number[][] = new Array(texts.length);
+  for (const b of batches) {
+    const vecs = await embedder.embed(b.map((i) => texts[i] as string));
+    if (vecs.length !== b.length)
+      throw new Error(`embedding drift: ${vecs.length} vectors for a batch of ${b.length}`);
+    b.forEach((i, k) => {
+      out[i] = roundVec(vecs[k] as number[]);
+    });
+  }
+  for (let i = 0; i < texts.length; i++)
+    if (out[i] === undefined) throw new Error("embedding drift: a text was not embedded");
+  return out;
 }
 
 /** z-scores of one gate from `vecs` (the same arithmetic as
@@ -279,6 +384,63 @@ function cosine(a: readonly number[], b: readonly number[]): number {
  * short enough for the 1 KiB run summary. */
 const sig = (x: number): number => Number(x.toPrecision(6));
 
+/** Largest per-component difference (2 for a length mismatch) and smallest
+ * cosine between `a[i]` and `b[i]`, six significant digits. */
+function compareVectors(
+  a: readonly (readonly number[])[],
+  b: readonly (readonly number[])[],
+): { maxAbsDiff: number; minCosine: number } {
+  let maxAbs = 0;
+  let minCos = 1;
+  a.forEach((x, i) => {
+    const y = b[i] as readonly number[];
+    if (y.length !== x.length) {
+      maxAbs = Number.POSITIVE_INFINITY;
+      minCos = -1;
+      return;
+    }
+    for (let k = 0; k < x.length; k++)
+      maxAbs = Math.max(maxAbs, Math.abs((x[k] as number) - (y[k] as number)));
+    minCos = Math.min(minCos, cosine(x, y));
+  });
+  return { maxAbsDiff: Number.isFinite(maxAbs) ? sig(maxAbs) : 2, minCosine: sig(minCos) };
+}
+
+/**
+ * #864: the batch effect between `batched` (this machine, the run's
+ * batches) and `single` (this machine, one text per batch). Pure.
+ */
+export function computeBatchSensitivity(
+  trace: EmbeddingTrace,
+  batched: readonly (readonly number[])[],
+  single: readonly (readonly number[])[],
+  ms = 0,
+): BatchSensitivity {
+  if (batched.length !== trace.texts.length || single.length !== trace.texts.length)
+    throw new Error("batch sensitivity: vector count differs from the trace");
+  const { maxAbsDiff, minCosine } = compareVectors(batched, single);
+  const zb = trace.gates.map((g) => gateZScores(g, batched));
+  const zs = trace.gates.map((g) => gateZScores(g, single));
+  const changed = new Set<string>();
+  // Counted like EmbeddingDrift.gate_changed: one per (gate, paper) pair.
+  for (const d of trace.decisions) {
+    const a = zb[d.g]?.get(d.id);
+    const b = zs[d.g]?.get(d.id);
+    const oa = a === undefined ? undefined : profileOutcome(d, a);
+    const ob = b === undefined ? undefined : profileOutcome(d, b);
+    if (oa !== ob) changed.add(`${d.g}\u0000${d.id}`);
+  }
+  const batches = runBatches(trace);
+  return {
+    batches: batches.length,
+    multi: batches.filter((b) => b.length > 1).length,
+    max_abs_diff: maxAbsDiff,
+    min_cosine: minCosine,
+    gate_changed: changed.size,
+    ms: Math.max(0, Math.round(ms)),
+  };
+}
+
 /**
  * The drift between the vectors a run used (`trace.vectors`) and `fresh`
  * (the same texts recomputed elsewhere, already rounded like the cache).
@@ -291,19 +453,7 @@ export function computeEmbeddingDrift(
 ): EmbeddingDrift {
   if (fresh.length !== trace.vectors.length)
     throw new Error(`embedding drift: ${fresh.length} vectors for ${trace.vectors.length} texts`);
-  let maxAbs = 0;
-  let minCos = 1;
-  trace.vectors.forEach((a, i) => {
-    const b = fresh[i] as readonly number[];
-    if (b.length !== a.length) {
-      maxAbs = Number.POSITIVE_INFINITY;
-      minCos = -1;
-      return;
-    }
-    for (let k = 0; k < a.length; k++)
-      maxAbs = Math.max(maxAbs, Math.abs((a[k] as number) - (b[k] as number)));
-    minCos = Math.min(minCos, cosine(a, b));
-  });
+  const { maxAbsDiff, minCosine } = compareVectors(trace.vectors, fresh);
   const fresher = trace.gates.map((g) => gateZScores(g, fresh));
   const papers = new Set<string>();
   const changed = new Set<string>();
@@ -322,8 +472,6 @@ export function computeEmbeddingDrift(
     // count it as judged differently.
     if (z === undefined || profileOutcome(d, z) !== profileOutcome(d, d.z)) changed.add(key);
   }
-  const maxAbsDiff = Number.isFinite(maxAbs) ? sig(maxAbs) : 2;
-  const minCosine = sig(minCos);
   return {
     vectors: trace.vectors.length,
     recomputed: trace.recomputed,
@@ -361,8 +509,59 @@ export async function measureEmbeddingDrift(
     throw new Error(
       `embedding drift: the trace is of ${trace.model}@${trace.revision}, this model is ${TOPIC_EMBEDDING_MODEL.repo}@${TOPIC_EMBEDDING_MODEL.revision}`,
     );
-  const fresh = (await embedder.embed(trace.texts)).map((v) => roundVec(v));
+  // #864: the run's own model batches, so only the CPU differs.
+  const fresh = await embedInBatches(embedder, trace.texts, runBatches(trace));
   return computeEmbeddingDrift(trace, fresh, now() - started);
+}
+
+/** The replay's two embedding reports (#860 drift, #864 batch effect). */
+export interface ReplayEmbeddingReport {
+  drift: EmbeddingDrift;
+  /** null when the one-per-batch pass failed (the drift still counts). */
+  sensitivity: BatchSensitivity | null;
+}
+
+/**
+ * {@link measureEmbeddingDrift} plus (#864) {@link BatchSensitivity}: the
+ * same texts again one per batch on this machine. Throws only when the
+ * drift cannot be measured.
+ */
+export async function measureReplayEmbeddings(
+  tracePath: string,
+  opts: {
+    modelCacheDir: string;
+    embedder?: TopicEmbedder;
+    now?: () => number;
+    log?: (line: string) => void;
+  },
+): Promise<ReplayEmbeddingReport> {
+  const now = opts.now ?? Date.now;
+  const started = now();
+  const trace = readEmbeddingTrace(tracePath);
+  const embedder =
+    opts.embedder ??
+    createTransformersEmbedder({ modelCacheDir: opts.modelCacheDir, allowRemoteModels: false });
+  if (trace.model !== embedder.model || trace.revision !== embedder.revision)
+    throw new Error(
+      `embedding drift: the trace is of ${trace.model}@${trace.revision}, this model is ${TOPIC_EMBEDDING_MODEL.repo}@${TOPIC_EMBEDDING_MODEL.revision}`,
+    );
+  const fresh = await embedInBatches(embedder, trace.texts, runBatches(trace));
+  const drift = computeEmbeddingDrift(trace, fresh, now() - started);
+  let sensitivity: BatchSensitivity | null = null;
+  try {
+    const t1 = now();
+    const single = await embedInBatches(
+      embedder,
+      trace.texts,
+      trace.texts.map((_, i) => [i]),
+    );
+    sensitivity = computeBatchSensitivity(trace, fresh, single, now() - t1);
+  } catch (e) {
+    (opts.log ?? (() => {}))(
+      `batch sensitivity: not measured (${String((e as Error)?.message ?? e).slice(0, 300)})`,
+    );
+  }
+  return { drift, sensitivity };
 }
 
 /** One stderr line for the logs. */
@@ -377,18 +576,33 @@ export function describeEmbeddingDrift(d: EmbeddingDrift): string {
   );
 }
 
+/** One stderr line for the logs (#864). */
+export function describeBatchSensitivity(s: BatchSensitivity): string {
+  return (
+    `batch sensitivity: every text alone vs the run's ${s.batches} batch(es) (${s.multi} with more than one text) on this machine in ${s.ms} ms; ` +
+    `max |diff| ${s.max_abs_diff}, min cosine ${s.min_cosine}; topic gate would judge ${s.gate_changed} paper(s) differently (report only)`
+  );
+}
+
 /** The model directory a replay reads (the repository's lineage cache;
  * the image bakes the model there). */
 export function replayModelCacheDir(repoRoot: string): string {
   return join(lineageCacheDir(layoutFor(repoRoot)), "models");
 }
 
+/** What {@link driftAfterReplay} returns: each part null when not measured. */
+export interface ReplayEmbeddingResult {
+  embeddingDrift: EmbeddingDrift | null;
+  batchSensitivity: BatchSensitivity | null;
+}
+
 /**
- * A run wrapper's step after an offline replay: measures the drift from the
- * trace the theme CLI wrote at `tracePath` (then deletes it — it holds
- * paper texts), logs one line (plus a `::warning::` beyond the thresholds)
- * and returns the report; `null` when there is no trace or the measurement
- * failed. Never throws: a replay's result never depends on it.
+ * A run wrapper's step after an offline replay: measures the drift (and,
+ * #864, the batch sensitivity) from the trace the theme CLI wrote at
+ * `tracePath` (then deletes it — it holds paper texts), logs one line each
+ * (plus a `::warning::` beyond the drift thresholds) and returns both;
+ * null parts when there is no trace or a measurement failed. Never throws:
+ * a replay's result never depends on it.
  */
 export async function driftAfterReplay(
   tracePath: string,
@@ -397,30 +611,33 @@ export async function driftAfterReplay(
     embedder?: TopicEmbedder;
     log?: (line: string) => void;
   },
-): Promise<EmbeddingDrift | null> {
+): Promise<ReplayEmbeddingResult> {
   const log = opts.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  const none: ReplayEmbeddingResult = { embeddingDrift: null, batchSensitivity: null };
   if (!existsSync(tracePath)) {
     log("embedding drift: the replay wrote no embedding trace; no drift report");
-    return null;
+    return none;
   }
   try {
-    const drift = await measureEmbeddingDrift(tracePath, {
+    const { drift, sensitivity } = await measureReplayEmbeddings(tracePath, {
       modelCacheDir: opts.modelCacheDir,
+      log,
       ...(opts.embedder ? { embedder: opts.embedder } : {}),
     });
     log(describeEmbeddingDrift(drift));
+    if (sensitivity !== null) log(describeBatchSensitivity(sensitivity));
     if (drift.warn)
       log(
         `::warning::embedding drift beyond ${EMBEDDING_DRIFT_WARN.maxAbsDiff} / ${EMBEDDING_DRIFT_WARN.minCosine}: max |diff| ${drift.max_abs_diff}, min cosine ${drift.min_cosine}, ${drift.gate_changed} gate decision(s) would differ (report only)`,
       );
-    return drift;
+    return { embeddingDrift: drift, batchSensitivity: sensitivity };
   } catch (e) {
     // A JSON SyntaxError's message can quote the input, and the trace holds
     // paper texts (abstracts): log only the error's name for it (#862).
     const why =
       e instanceof SyntaxError ? e.name : String((e as Error)?.message ?? e).slice(0, 300);
     log(`embedding drift: not measured (${why})`);
-    return null;
+    return none;
   } finally {
     rmSync(tracePath, { force: true });
   }

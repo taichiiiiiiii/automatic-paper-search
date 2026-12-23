@@ -45,6 +45,11 @@ export const TOPIC_EMBEDDING_MODEL = Object.freeze({
 /** #860: the vector length of {@link TOPIC_EMBEDDING_MODEL} (bge-small:
  * 384). A frozen vector of any other length is refused by a replay. */
 export const TOPIC_EMBEDDING_DIMS = 384;
+/** Texts per model batch (the default of {@link createTransformersEmbedder}).
+ * #864: the q8 model's vectors depend on which texts share a batch, so a
+ * replay's trace records this and the drift recompute rebuilds the run's
+ * batches with it. Changing it changes live vectors (design 56 §6.2). */
+export const TOPIC_EMBEDDING_BATCH_SIZE = 16;
 
 /**
  * #860: an observer of how the topic gate used the embeddings — set only by
@@ -433,7 +438,7 @@ export function createTransformersEmbedder(
     }
     return onMainThread(texts);
   };
-  const batch = options.batchSize ?? 16;
+  const batch = options.batchSize ?? TOPIC_EMBEDDING_BATCH_SIZE;
   return {
     model: repo,
     revision,
