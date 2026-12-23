@@ -324,10 +324,10 @@ jobs:
             let pub = null;
             try { pub = JSON.parse(fs.readFileSync(`${out}/parity-published.json`, "utf8")); } catch { pub = null; }
             const replay = JSON.parse(fs.readFileSync(`${out}/parity-replay.json`, "utf8"));
-            // #860: this runner's model vs the frozen vectors (report only).
+            // #860: the model of this runner vs the frozen vectors (report only; no apostrophes in this single-quoted script).
             let drift = null;
             try { drift = JSON.parse(fs.readFileSync(`${out}/replay-report.json`, "utf8")).embedding_drift ?? null; } catch { drift = null; }
-            // #864: one text per batch vs the run's batches (report only).
+            // #864: one text per batch vs the batches of the run (report only).
             let sens = null;
             try { sens = JSON.parse(fs.readFileSync(`${out}/replay-report.json`, "utf8")).batch_sensitivity ?? null; } catch { sens = null; }
             const lineageSha = crypto.createHash("sha256").update(fs.readFileSync(`${out}/capture/lineage.json`)).digest("hex");
