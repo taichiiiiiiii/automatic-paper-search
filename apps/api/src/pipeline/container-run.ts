@@ -165,11 +165,42 @@ export interface RunStore {
  * first awaits the intercept registration sees it and gets a 409 instead of
  * starting a second Container (`container.running` is still false then).
  * `stop` during a start is refused the same way (it would otherwise mark a
- * run ended and delete its ceiling alarm just before `start()` runs it).
- * worker.ts additionally runs `start` inside `blockConcurrencyWhile`.
+ * run ended and delete its ceiling alarm just before `start()` runs it),
+ * and so are the alarm and the record reconcile of /status.
+ *
+ * #901: this flag is THE serialisation of a start. worker.ts no longer runs
+ * `start` inside `blockConcurrencyWhile`: the first start after a deploy
+ * waited on the new image's first boot (`setInactivityTimeout` after
+ * `start()`) for more than blockConcurrencyWhile's 30 s, the runtime reset
+ * the Durable Object, the Container never came up and the operator got 503
+ * with the run record left open. Every runtime call of the start is bounded
+ * by {@link PIPELINE_START_STEP_TIMEOUT_MS} instead, so the flag cannot
+ * stay set forever.
  */
 export interface StartGate {
   starting: boolean;
+}
+
+/**
+ * #901: the longest one runtime call of a start may take (the intercept
+ * registration as a whole, then `setInactivityTimeout` after `start()`,
+ * which waits for a new image's first boot after a deploy: 14 s on
+ * 2026-12-23, over 30 s on 2026-12-24). Beyond it the start goes on (the
+ * call itself is not cancelled): failed intercepts mean 503 with nothing
+ * written; a late inactivity timeout is logged and re-applied by every
+ * /status, alarm and summary (#869), and the ceiling alarm bounds the run.
+ */
+export const PIPELINE_START_STEP_TIMEOUT_MS = 120_000;
+
+class StartStepTimeout extends Error {}
+
+/** Settles like `p`, or rejects with {@link StartStepTimeout} after `ms`. */
+function withStepTimeout<T>(p: Promise<T>, ms: number, step: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new StartStepTimeout(`${step} took over ${ms} ms`)), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** Registers the egress intercepts: one per allow-listed host (HTTPS and
@@ -236,6 +267,7 @@ export type StartResult =
           | "pacer_token_missing"
           | "image_missing"
           | "start_failed"
+          | "intercept_failed"
           | "shadow_check_failed"
           | "snapshot_check_failed";
       };
@@ -253,6 +285,8 @@ export async function startPipelineRun(
     /** #847: the shadow bucket (runId single-use check). #849: also the
      * snapshot's metadata (head). */
     bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head">>;
+    /** #901: default {@link PIPELINE_START_STEP_TIMEOUT_MS} (tests shorten it). */
+    stepTimeoutMs?: number;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
@@ -277,10 +311,22 @@ async function startLocked(
     now: () => number;
     log?: (line: string) => void;
     bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head">>;
+    stepTimeoutMs?: number;
   },
   spec: PipelineRunSpec,
 ): Promise<StartResult> {
   const { container, store, env } = deps;
+  const stepMs = deps.stepTimeoutMs ?? PIPELINE_START_STEP_TIMEOUT_MS;
+  // #901: how long each phase took (logged with the start line), so the
+  // next slow start names its slow phase.
+  const t0 = deps.now();
+  const phases: string[] = [];
+  let mark = t0;
+  const phase = (name: string) => {
+    const t = deps.now();
+    phases.push(`${name}=${t - mark}ms`);
+    mark = t;
+  };
   // #849: a snapshot replay needs neither the Pacer nor any key: it sends
   // nothing. A networked build fails closed without the Pacer as before.
   let built:
@@ -326,7 +372,21 @@ async function startLocked(
       : egressInterceptHosts(buildEgressPolicy(env.EGRESS_PACER_ORIGIN), {
           gate: spec.gate !== undefined,
         });
-  await registerEgressIntercepts(container, deps.entrypoints, hosts, spec.runId);
+  phase("checks");
+  try {
+    await withStepTimeout(
+      registerEgressIntercepts(container, deps.entrypoints, hosts, spec.runId),
+      stepMs,
+      "intercept registration",
+    );
+  } catch (error) {
+    // Nothing is written yet and no Container runs: the operator retries.
+    deps.log?.(
+      `pipeline: run ${spec.runId} not started: intercept registration failed (${error instanceof Error ? error.message : String(error)})`,
+    );
+    return { status: 503, body: { ok: false, error: "intercept_failed" } };
+  }
+  phase("intercepts");
   const startedAt = deps.now();
   // L2: the run record and the hard-ceiling alarm exist BEFORE the
   // Container does, so no Container ever runs without its ceiling (a
@@ -365,11 +425,12 @@ async function startLocked(
     else await store.put(previous);
     return { status: 503, body: { ok: false, error: "start_failed" } };
   }
+  phase("record+launch");
   // #819: from here on the Container RUNS, with its record and ceiling
-  // alarm already stored. A throw below must not escape: inside
-  // blockConcurrencyWhile it would reset the Durable Object and answer the
-  // operator 503 for a run that is in fact running (a retry would then get
-  // 409 already_running). Log it and answer 202; the alarm still bounds it.
+  // alarm already stored. A throw below must not escape: it would answer
+  // the operator 503 for a run that is in fact running (a retry would then
+  // get 409 already_running). Log it and answer 202; the alarm still bounds
+  // it.
   const record = async (outcome: "exited" | "failed", exitCode: number | null) => {
     const cur = await store.get();
     // L4: a run already ended by stop/alarm (endedAt set BEFORE destroy)
@@ -397,12 +458,19 @@ async function startLocked(
     afterStart("monitor", error);
   }
   try {
-    await container.setInactivityTimeout(PIPELINE_MAX_RUN_MS);
+    // #901: waits for the Container to come up (a new image's first boot
+    // after a deploy took over 30 s); bounded, never a reason to fail.
+    await withStepTimeout(
+      container.setInactivityTimeout(PIPELINE_MAX_RUN_MS),
+      stepMs,
+      "setInactivityTimeout",
+    );
   } catch (error) {
     afterStart("setInactivityTimeout", error);
   }
+  phase("timeout");
   deps.log?.(
-    `pipeline: started run ${spec.runId} lane=${spec.lane} (${hosts.length} egress hosts${snapshot !== undefined ? ", snapshot replay" : ""})`,
+    `pipeline: started run ${spec.runId} lane=${spec.lane} (${hosts.length} egress hosts${snapshot !== undefined ? ", snapshot replay" : ""}) in ${deps.now() - t0}ms: ${phases.join(" ")}`,
   );
   return { status: 202, body: { ok: true, runId: spec.runId, startedAt } };
 }

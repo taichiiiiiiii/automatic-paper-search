@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 2: deploy 直後の最初の start が blockConcurrencyWhile の 30 s を超えて 503 になる（Fixes #901）
+
+- pipeline の Durable Object の start を `blockConcurrencyWhile` の外で走らせる。前は start 全体（runId の R2 確認・intercept の登録・記録・alarm・`container.start()`・`setInactivityTimeout`）をその中で回していて、deploy 直後は `container.start()` の後の `setInactivityTimeout` が新しい image の初めての起動を待って 30 s を超え、DO が reset されて Container が起きず、記録だけが開いたまま 503 になった
+- 並びは今までどおり `StartGate` で守る（start の途中の 2 つ目の start・stop・alarm は断り、`/status` は記録を締めない）。intercept の登録と `setInactivityTimeout` は 120 s で打ち切る（intercept は何も書かずに 503 `intercept_failed`、`setInactivityTimeout` はログに残して 202）。start のログに段ごとの時間
+- 直す前に落ちるテスト（30 s の上限を持つ `blockConcurrencyWhile` と、45 s かかる初めての起動の模型）。公開データ・本番の Worker（`paperpilot-themes`）は変わらない。pipeline の Worker には次の `pipeline-deploy.yml` で入る
+
 ### Fixed — Container のゲートのコマンドに run 用の env を渡さない（Refs #895 #890）
 
 - Container のゲート（`containerGateSpawn`）は、G8 のデータテストを含む各コマンドに wrapper の env をそのまま渡していた。Container の env には run 用の global Pacer の URL と token、キーのプレースホルダ、feature スイッチ、`PAPERPILOT_RUN_*` があり、`citationDetailR274.test.ts` が Pacer に S2 の reserve を出して 5 s のタイムアウトを超え、gate-ss-202612232207 が G8 で fail した（GitHub と image の smoke にはこの env が無いので pass）。ゲートのコマンドの env から `PAPERPILOT_*` をすべて落とす（`gateCommandEnv`）。直す前に落ちるテスト、image の CI smoke も run と同じ形の env（プレースホルダのみ）で回す
