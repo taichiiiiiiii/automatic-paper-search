@@ -1,0 +1,32 @@
+/**
+ * #884: the Container gate's request and names, without the gate itself
+ * (`containerGate.ts` imports release/gate; the run wrapper loads that only
+ * for a run started with `gate`, so a plain run starts as fast as before).
+ */
+
+/** Set by the pipeline Durable Object for a start with `gate` (apps/api
+ * container-env.ts PIPELINE_GATE_TIP_ENV / _TREE_ENV; pinned equal by a test). */
+export const RUN_GATE_TIP_ENV = "PAPERPILOT_RUN_GATE_TIP";
+export const RUN_GATE_TREE_ENV = "PAPERPILOT_RUN_GATE_TREE";
+/** The public repository whose tarball is T's tree (apps/api egress policy pins the same path). */
+export const GATE_REPOSITORY = "taichiiiiiiii/automatic-paper-search";
+export const GATE_TARBALL_ORIGIN = "https://codeload.github.com/";
+/** develop's source tarball is ~105 MB (2026-12-23); the cap leaves room to grow. */
+export const GATE_TARBALL_MAX_BYTES = 768 * 1024 * 1024;
+export const GATE_TARBALL_TIMEOUT_MS = 10 * 60_000;
+/** One stdout line with the verdict summary. */
+export const RUN_GATE_LINE_PREFIX = "PAPERPILOT_RUN_GATE ";
+/** The verdict JSON's name in the run's R2 output tree. */
+export const RUN_OUTPUT_GATE_FILE = "gate.json";
+const SHA1_RE = /^[0-9a-f]{40}$/;
+
+/** The run's gate request from env, or null (no gate). */
+export function gateRequest(
+  env: Readonly<Record<string, string | undefined>>,
+): { tip: string; tree: string } | null {
+  const tip = env[RUN_GATE_TIP_ENV];
+  const tree = env[RUN_GATE_TREE_ENV];
+  if (typeof tip !== "string" || typeof tree !== "string") return null;
+  if (!SHA1_RE.test(tip) || !SHA1_RE.test(tree)) return null;
+  return { tip, tree };
+}

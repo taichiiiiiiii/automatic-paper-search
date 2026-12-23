@@ -153,8 +153,8 @@ describe("policy table", () => {
       ["lineage/llm/groq.ts", "https://api.groq.com/openai/v1/"],
       ["collect/signals/githubApi.ts", "https://api.github.com"],
       // #884: the Container gate's tarball of T (optIn: registered only with `gate`)
-      ["lineage/theme/containerGate.ts", "https://codeload.github.com/"],
-      ["lineage/theme/containerGate.ts", "taichiiiiiiii/automatic-paper-search"],
+      ["lineage/theme/containerGateEnv.ts", "https://codeload.github.com/"],
+      ["lineage/theme/containerGateEnv.ts", "taichiiiiiiii/automatic-paper-search"],
     ];
     for (const [file, needle] of pins) {
       expect(readFileSync(join(root, file), "utf8"), file).toContain(needle);

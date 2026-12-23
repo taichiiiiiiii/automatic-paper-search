@@ -73,13 +73,8 @@ import { isMain } from "../../shared/cli/isMain.js";
 import { OFFLINE_REPLAY_ENV } from "../shared/offlineReplay.js";
 import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotArchive.js";
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
-import {
-  type GateVerdictSummary,
-  gateRequest,
-  RUN_GATE_LINE_PREFIX,
-  RUN_OUTPUT_GATE_FILE,
-  runContainerGate,
-} from "./containerGate.js";
+import type { GateVerdictSummary } from "./containerGate.js";
+import { gateRequest, RUN_GATE_LINE_PREFIX, RUN_OUTPUT_GATE_FILE } from "./containerGateEnv.js";
 import {
   type BatchSensitivity,
   driftAfterReplay,
@@ -91,7 +86,7 @@ import {
 import { evaluateTheme, loadGuardContext } from "./publishGuard.js";
 
 /** #884: the gate verdict's name in the R2 output tree (pinned with the Worker's allow-list). */
-export { RUN_OUTPUT_GATE_FILE } from "./containerGate.js";
+export { RUN_OUTPUT_GATE_FILE } from "./containerGateEnv.js";
 
 import { sanitizeTheme, themeSlug } from "./slug.js";
 
@@ -680,6 +675,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   let gateFile: OutputFile | null = null;
   if (gate !== null) {
     const written = writtenPath(result);
+    // Loaded only here: release/gate is not needed by a run without `gate`.
+    const { runContainerGate } = await import("./containerGate.js");
     const g = await runContainerGate({
       request: gate,
       writtenLineage: written === null ? null : resolve(written),

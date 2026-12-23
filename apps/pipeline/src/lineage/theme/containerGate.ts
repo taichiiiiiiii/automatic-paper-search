@@ -57,21 +57,24 @@ import { basename, dirname, join, resolve } from "node:path";
 import type { GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
+import {
+  GATE_REPOSITORY,
+  GATE_TARBALL_MAX_BYTES,
+  GATE_TARBALL_ORIGIN,
+  GATE_TARBALL_TIMEOUT_MS,
+} from "./containerGateEnv.js";
 
-/** Set by the pipeline Durable Object for a start with `gate` (apps/api
- * container-env.ts PIPELINE_GATE_TIP_ENV / _TREE_ENV; pinned equal by a test). */
-export const RUN_GATE_TIP_ENV = "PAPERPILOT_RUN_GATE_TIP";
-export const RUN_GATE_TREE_ENV = "PAPERPILOT_RUN_GATE_TREE";
-/** The public repository whose tarball is T's tree (apps/api egress policy pins the same path). */
-export const GATE_REPOSITORY = "taichiiiiiiii/automatic-paper-search";
-export const GATE_TARBALL_ORIGIN = "https://codeload.github.com/";
-/** develop's source tarball is ~105 MB (2026-12-23); the cap leaves room to grow. */
-export const GATE_TARBALL_MAX_BYTES = 768 * 1024 * 1024;
-const GATE_TARBALL_TIMEOUT_MS = 10 * 60_000;
-/** One stdout line with the verdict summary. */
-export const RUN_GATE_LINE_PREFIX = "PAPERPILOT_RUN_GATE ";
-/** The verdict JSON's name in the run's R2 output tree. */
-export const RUN_OUTPUT_GATE_FILE = "gate.json";
+export {
+  GATE_REPOSITORY,
+  GATE_TARBALL_MAX_BYTES,
+  GATE_TARBALL_ORIGIN,
+  gateRequest,
+  RUN_GATE_LINE_PREFIX,
+  RUN_GATE_TIP_ENV,
+  RUN_GATE_TREE_ENV,
+  RUN_OUTPUT_GATE_FILE,
+} from "./containerGateEnv.js";
+
 /** The side files next to a written lineage that go into the candidate (P). */
 const CANDIDATE_SIDE_FILES = ["new-papers.json", "code-links.json", "feed.xml"] as const;
 
@@ -132,17 +135,6 @@ export class GateInputError extends Error {
   ) {
     super(message);
   }
-}
-
-/** The run's gate request from env, or null (no gate). */
-export function gateRequest(
-  env: Readonly<Record<string, string | undefined>>,
-): { tip: string; tree: string } | null {
-  const tip = env[RUN_GATE_TIP_ENV];
-  const tree = env[RUN_GATE_TREE_ENV];
-  if (typeof tip !== "string" || typeof tree !== "string") return null;
-  if (!SHA1_RE.test(tip) || !SHA1_RE.test(tree)) return null;
-  return { tip, tree };
 }
 
 export function tarballUrl(tip: string): string {
