@@ -272,7 +272,7 @@ describe("#860: the replay's embedding trace", () => {
     const other = Object.assign(new FakeModel(), { revision: "other" }) as TopicEmbedder;
     await expect(
       measureEmbeddingDrift(path, { modelCacheDir: tmp, embedder: other }),
-    ).rejects.toThrow(/trace is of/);
+    ).rejects.toThrow(/trace's model or revision is not/);
   });
 
   it("a malformed trace is refused", () => {

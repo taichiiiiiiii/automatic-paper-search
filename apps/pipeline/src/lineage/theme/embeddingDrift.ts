@@ -180,7 +180,7 @@ export class EmbeddingTraceRecorder implements TopicEmbedder {
 
   private at(text: string): number {
     const i = this.index.get(text);
-    if (i === undefined) throw new Error("trace: a text the embedder never returned");
+    if (i === undefined) throw new EmbeddingDriftError("trace: a text the embedder never returned");
     return i;
   }
 
@@ -238,11 +238,30 @@ const isRef = (r: unknown, max: number): boolean =>
   typeof (r as { id?: unknown }).id === "string" &&
   isIndex((r as { t?: unknown }).t, max);
 
+/**
+ * An error this module raises itself: its message is a fixed text plus
+ * numbers or pinned constants, never trace content. Only these messages
+ * reach the logs; any other error (a JSON SyntaxError quoting the input, an
+ * ONNX runtime message) is logged by its name only, because the trace holds
+ * paper texts (abstracts) (#862, #865 follow-up).
+ */
+export class EmbeddingDriftError extends Error {
+  override name = "EmbeddingDriftError";
+}
+
+/** What a log line may say about `e`: an {@link EmbeddingDriftError}'s
+ * message, else only the error's name. */
+export function loggableError(e: unknown): string {
+  if (e instanceof EmbeddingDriftError) return e.message.slice(0, 300);
+  if (e instanceof Error) return /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(e.name) ? e.name : "Error";
+  return "non-Error value";
+}
+
 /** Reads and checks a trace file; throws on anything malformed. */
 export function readEmbeddingTrace(path: string): EmbeddingTrace {
   const v = JSON.parse(readFileSync(path, "utf-8")) as Partial<EmbeddingTrace>;
   const bad = (why: string): never => {
-    throw new Error(`embedding trace: ${why}`);
+    throw new EmbeddingDriftError(`embedding trace: ${why}`);
   };
   if (v === null || typeof v !== "object" || v.schema !== EMBEDDING_TRACE_SCHEMA)
     bad("wrong schema");
@@ -345,13 +364,16 @@ async function embedInBatches(
   for (const b of batches) {
     const vecs = await embedder.embed(b.map((i) => texts[i] as string));
     if (vecs.length !== b.length)
-      throw new Error(`embedding drift: ${vecs.length} vectors for a batch of ${b.length}`);
+      throw new EmbeddingDriftError(
+        `embedding drift: ${vecs.length} vectors for a batch of ${b.length}`,
+      );
     b.forEach((i, k) => {
       out[i] = roundVec(vecs[k] as number[]);
     });
   }
   for (let i = 0; i < texts.length; i++)
-    if (out[i] === undefined) throw new Error("embedding drift: a text was not embedded");
+    if (out[i] === undefined)
+      throw new EmbeddingDriftError("embedding drift: a text was not embedded");
   return out;
 }
 
@@ -417,7 +439,7 @@ export function computeBatchSensitivity(
   ms = 0,
 ): BatchSensitivity {
   if (batched.length !== trace.texts.length || single.length !== trace.texts.length)
-    throw new Error("batch sensitivity: vector count differs from the trace");
+    throw new EmbeddingDriftError("batch sensitivity: vector count differs from the trace");
   const { maxAbsDiff, minCosine } = compareVectors(batched, single);
   const zb = trace.gates.map((g) => gateZScores(g, batched));
   const zs = trace.gates.map((g) => gateZScores(g, single));
@@ -452,7 +474,9 @@ export function computeEmbeddingDrift(
   ms = 0,
 ): EmbeddingDrift {
   if (fresh.length !== trace.vectors.length)
-    throw new Error(`embedding drift: ${fresh.length} vectors for ${trace.vectors.length} texts`);
+    throw new EmbeddingDriftError(
+      `embedding drift: ${fresh.length} vectors for ${trace.vectors.length} texts`,
+    );
   const { maxAbsDiff, minCosine } = compareVectors(trace.vectors, fresh);
   const fresher = trace.gates.map((g) => gateZScores(g, fresh));
   const papers = new Set<string>();
@@ -506,8 +530,8 @@ export async function measureEmbeddingDrift(
     opts.embedder ??
     createTransformersEmbedder({ modelCacheDir: opts.modelCacheDir, allowRemoteModels: false });
   if (trace.model !== embedder.model || trace.revision !== embedder.revision)
-    throw new Error(
-      `embedding drift: the trace is of ${trace.model}@${trace.revision}, this model is ${TOPIC_EMBEDDING_MODEL.repo}@${TOPIC_EMBEDDING_MODEL.revision}`,
+    throw new EmbeddingDriftError(
+      `embedding drift: the trace's model or revision is not ${TOPIC_EMBEDDING_MODEL.repo}@${TOPIC_EMBEDDING_MODEL.revision}`,
     );
   // #864: the run's own model batches, so only the CPU differs.
   const fresh = await embedInBatches(embedder, trace.texts, runBatches(trace));
@@ -542,8 +566,8 @@ export async function measureReplayEmbeddings(
     opts.embedder ??
     createTransformersEmbedder({ modelCacheDir: opts.modelCacheDir, allowRemoteModels: false });
   if (trace.model !== embedder.model || trace.revision !== embedder.revision)
-    throw new Error(
-      `embedding drift: the trace is of ${trace.model}@${trace.revision}, this model is ${TOPIC_EMBEDDING_MODEL.repo}@${TOPIC_EMBEDDING_MODEL.revision}`,
+    throw new EmbeddingDriftError(
+      `embedding drift: the trace's model or revision is not ${TOPIC_EMBEDDING_MODEL.repo}@${TOPIC_EMBEDDING_MODEL.revision}`,
     );
   const fresh = await embedInBatches(embedder, trace.texts, runBatches(trace));
   const drift = computeEmbeddingDrift(trace, fresh, now() - started);
@@ -557,9 +581,7 @@ export async function measureReplayEmbeddings(
     );
     sensitivity = computeBatchSensitivity(trace, fresh, single, now() - t1);
   } catch (e) {
-    (opts.log ?? (() => {}))(
-      `batch sensitivity: not measured (${String((e as Error)?.message ?? e).slice(0, 300)})`,
-    );
+    (opts.log ?? (() => {}))(`batch sensitivity: not measured (${loggableError(e)})`);
   }
   return { drift, sensitivity };
 }
@@ -632,11 +654,9 @@ export async function driftAfterReplay(
       );
     return { embeddingDrift: drift, batchSensitivity: sensitivity };
   } catch (e) {
-    // A JSON SyntaxError's message can quote the input, and the trace holds
-    // paper texts (abstracts): log only the error's name for it (#862).
-    const why =
-      e instanceof SyntaxError ? e.name : String((e as Error)?.message ?? e).slice(0, 300);
-    log(`embedding drift: not measured (${why})`);
+    // The trace holds paper texts (abstracts): only this module's own fixed
+    // messages are logged, anything else by its name (#862, #865 follow-up).
+    log(`embedding drift: not measured (${loggableError(e)})`);
     return none;
   } finally {
     rmSync(tracePath, { force: true });
