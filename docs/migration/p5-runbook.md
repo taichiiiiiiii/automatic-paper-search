@@ -869,11 +869,11 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を付けると、Container は書いたテーマを T の上でゲートに通し（#884）、判定が `pass` なら影のバケットに版を書く（#890）: `objects/sha256/<sha256>`（判定の木の配るファイル）と `releases/shadow/<時刻>-<版 ID>.json`（目録）。指し先・Publisher DO・ref・公開には触れない。G1〜G10 を全部流すには、監査していないテーマで回す（監査済みテーマは G3 で落ちて版を書かない）。
 
 1. 上の手順 1 と同じ確認。T は develop の先端（`git fetch && git rev-parse origin/develop`）、tree は `git rev-parse origin/develop^{tree}`。runId は毎回新しく。
-2. 本文の例（監査していない `speculative-decoding`）:
+2. 本文の例（監査していない `speculative-decoding`）。**引数は公開中の版の `meta.depth` に合わせる**（#892）: Container の CLI は公開中の版を読まない（`--match-published` は効かない）ので、depth 2 で公開中のテーマを depth 1 の quick の引数（`--depth 1 --seeds 5 --width 8`）で作ると、ノードが公開中の半分未満になり G3 の publish guard（縮小の拒否、`MIN_KEPT_NODE_SHARE` 0.5）で `fail`、版は書かれない（2026-12-23 の `gate-sd-202612231232`: 19 ノード / 114 辺 対 公開中 41 / 227）。`speculative-decoding` は depth 2 なので theme-on-demand の expand の段の引数 `--depth 2 --seeds 10 --width 12` を使う。depth 1 で公開中の監査していないテーマ（`semantic-segmentation`、36 / 215）なら下の quick の引数のままでよい:
    ```bash
    RUN=gate-sd-$(date +%Y%m%d%H%M); T=$(git rev-parse origin/develop); TREE=$(git rev-parse "$T^{tree}")
    jq -n --arg r "$RUN" --arg t "$T" --arg tr "$TREE" '{slot:"shadow-0",runId:$r,lane:"background",
-     args:["--theme","Speculative Decoding","--depth","1","--seeds","5","--width","8","--since-year","2018","--llm-strict","ambiguous","--primary-source","openalex"],
+     args:["--theme","Speculative Decoding","--depth","2","--seeds","10","--width","12","--since-year","2018","--llm-strict","ambiguous","--primary-source","openalex"],
      features:{arxiv_html:"on",arxiv_html_max_fetches:40,crossref_references:"on",dblp_venues:"on",s2_descendant_search:"off"},
      gate:{tip:$t,tree:$tr}}' > body.json
    ```
