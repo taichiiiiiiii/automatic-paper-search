@@ -104,6 +104,7 @@ import {
 } from "./identity.js";
 import type { OutsideReferenceTally } from "./influentialClassics.js";
 import { pruneLowImpactLeaves } from "./lowImpact.js";
+import { NearThresholdLog } from "./nearThreshold.js";
 import { publicationTypeOf } from "./node.js";
 import { suspectMergedRecords } from "./nodeIdentityGuard.js";
 import { fetchSubfieldsByIds } from "./openalexFetch.js";
@@ -437,6 +438,8 @@ export interface BuildThemeLineageDeps {
   /** R2-11: embedder for the topic gate (`topicEmbedding.ts`); omitted =
    * term-only rule (library callers and tests). */
   topicEmbedder?: TopicEmbedder | null;
+  /** #810: where near-threshold gate decisions go (default: stderr). */
+  nearThreshold?: NearThresholdLog;
   /**
    * R2-28: arXiv HTML citation contexts for pairs whose S2 contexts are
    * empty / missing (`arxivHtmlSource.ts`; needs `s2Citations`). Omitted /
@@ -510,6 +513,20 @@ function fullLogger(partial?: BuildThemeLineageDeps["logger"]): FullLogger {
 export async function buildThemeLineage(
   options: BuildThemeLineageOptions,
   deps: BuildThemeLineageDeps,
+): Promise<string> {
+  const nearThreshold = deps.nearThreshold ?? new NearThresholdLog();
+  try {
+    return await buildThemeLineageLogged(options, deps, nearThreshold);
+  } finally {
+    // #810: also after a refused build, whose decisions are already logged.
+    nearThreshold.summary();
+  }
+}
+
+async function buildThemeLineageLogged(
+  options: BuildThemeLineageOptions,
+  deps: BuildThemeLineageDeps,
+  nearThreshold: NearThresholdLog,
 ): Promise<string> {
   const {
     theme,
@@ -983,6 +1000,7 @@ export async function buildThemeLineage(
         llmStrict,
         currentYear: wallClockNow().getUTCFullYear(),
         topicScope,
+        nearThreshold,
         s2Relations,
         topicEmbedder: topicEmbedding ? (deps.topicEmbedder ?? null) : null,
         s2Expansion,
@@ -1067,6 +1085,7 @@ export async function buildThemeLineage(
       const classics = await addInfluentialClassics(nodes, edges, {
         tally: outsideReferences,
         scope: topicScope,
+        nearThreshold,
         relevance: bfsResult.relevance ?? null,
         maxSeedCite,
         admissions: bfsResult.admissions,
@@ -1183,12 +1202,20 @@ export async function buildThemeLineage(
   // the single citation that brought them in (known only after the
   // cross-node pass).
   if (topicScope.options.gate && topicScope.options.weakEntryCheck) {
+    const beforeWeak = [...nodes.keys()];
     const weak = confirmWeakAdmissions(nodes, edges, {
       seedIds: new Set(seedIds),
       admissions: bfsResult.admissions,
       scope: topicScope,
     });
     edges = weak.edges;
+    // #810: the same admissions the check above holds against z >= zHi.
+    for (const id of beforeWeak) {
+      const a = bfsResult.admissions.get(id);
+      if (seedIds.includes(id) || a === undefined || a.z === null) continue;
+      if (a.path === "support" || a.why === "support") continue;
+      nearThreshold.record("weak-entry", id, a.z, topicScope.options.zHi, nodes.has(id));
+    }
     for (const d of weak.dropped) {
       logger.warn(
         `topic gate: dropped weak-entry node ${d.id} (${d.rule}, z=${d.z === null ? "-" : d.z.toFixed(2)})`,

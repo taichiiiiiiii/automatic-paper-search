@@ -13,6 +13,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 重ねた取得・復元は CLI の起動から 10 秒後に始め、tar・git は `nice -n 10` で動かす（CLI のモデル読み込みと CPU を取り合わない）。ゲートが待ち始めたら（CLI が終わったら）残りの待ちは飛ばす。順番の実行とやり直しは今まで通り
 - テスト: `containerGateFollowups921.test.ts`（スイッチ、要約の 3 項目、tar・`git add` の途中で中止すると子が止まり結果が確定し作業ディレクトリが消える、遅延と中止、nice の値）と `gateOverlap921.test.ts`（start body の検査、env 名の一致、要約の検査、1 KiB）。通常の出力・公開データは変わらない
 
+### Added — 話題の門の境目に近い判定を stderr に出す（Refs #810）
+
+- 埋め込みの z がしきい値から ±0.05 以内の判定を 1 件 1 行で stderr に出す（`near-threshold: gate=… id=… z=… threshold=… verdict=admit|reject`、題名は出さない）。build の最後に `near-threshold: n=<件数>`。`lineage.json`・meta などの出力ファイルは変わらない
+
 ### Changed — Container ゲートの取得・復元を CLI と重ねて実行する（Refs #918）
 
 - ゲートのある Container の run で、T の tarball の取得と復元をテーマ CLI と同時に始め、CLI の後のゲートはその終わりを待つだけにした。判定・木の検査・egress の鍵（取得と復元の後、runGate の前）の順番は変わらない。CLI が lineage を書かなければ取得と復元を止める（`no_output`）。重ねた取得・復元が失敗（`fetch_failed`・`timed_out`）したら CLI の後に 1 回だけやり直す
