@@ -452,6 +452,24 @@ export function offlineRun(env: Readonly<Record<string, string | undefined>>): b
 }
 
 /**
+ * #868: the S2 reference-list read-ahead (#669) of this run — on unless
+ * `PAPERPILOT_S2_READAHEAD=off`, and never in an offline capture / replay.
+ * The read-ahead sends only inside idle windows of the walk measured on the
+ * clock (arXiv pacer waits, 429 backoff sleeps; `noteWalkIdle`,
+ * `S2_READ_AHEAD_MARGIN_MS`), and which queued papers it reaches before the
+ * walk takes them over depends on how long those windows really last. A
+ * replay answers at once and waits differently from the networked capture,
+ * so it sent read-ahead requests the capture never sent (mixture-of-experts
+ * and vision-transformer in snapshot `acc5-20261223`, many S2 429s = many
+ * backoff windows: exit 7). Without it the walk sends each list itself; the
+ * output is the same (a read-ahead answer only stands in for the walk's own
+ * request, #669), only slower.
+ */
+export function s2ReadAheadForRun(env: Readonly<Record<string, string | undefined>>): boolean {
+  return s2ReadAheadEnabled({ ...env }) && !offlineRun(env);
+}
+
+/**
  * R2-28: the opt-in evidence sources of {@link BuildThemeLineageDeps}
  * (arXiv HTML contexts, Crossref reference lists, DBLP venues) from the
  * environment. All default to off; each is bounded per run.
@@ -625,7 +643,8 @@ export function defaultDeps(
         : {
             cachePath: join(cacheDir, S2_REFERENCES_FILENAME),
             // #669: PAPERPILOT_S2_READAHEAD=off sends each list when the walk asks.
-            readAhead: s2ReadAheadEnabled(process.env),
+            // #868: never in an offline capture / replay (s2ReadAheadForRun).
+            readAhead: s2ReadAheadForRun(process.env),
             apiKey: env.s2ApiKey,
           },
     // R2-28: arXiv HTML contexts / Crossref lists / DBLP venues (opt-in).
