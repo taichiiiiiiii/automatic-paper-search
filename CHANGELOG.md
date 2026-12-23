@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — S2 の 429 が多い capture の再生が snapshot に無い要求で落ちていた（Fixes #868、Refs #758 #864）
+
+- S2 の参照リストの先読み（#669）は、歩きの「待ち」（arXiv の 15 秒の pacer の待ち・429 の後の待ち）の間だけ、時計で測った残りの時間に収まるときに送る。どの論文まで先読みが届くかは待ちが実際に何秒続いたかで決まり、ネットワークのある capture と、すぐ答えが返る再生とで変わる。S2 の 429 が多いほど待ちが多く、先読みが capture と違う要求を送る（snapshot `acc5-20261223` の mixture-of-experts は先読みの要求 23 本→17 本で `paper/search/match` の要求が、vision-transformer は先読みが capture では送らなかった `ARXIV:2102.04306/references` を送って exit 7。どちらも出力の lineage は同じだった）。#854 の arXiv の種ページの先読みと同じ種類。
+- オフラインの capture・再生（`PAPERPILOT_OFFLINE_CAPTURE` / `PAPERPILOT_OFFLINE_REPLAY`）では S2 の先読みをしない（`s2ReadAheadForRun`）。歩きが自分で各リストを取る。出力は同じ（#669 のテストが先読みのあり・なしで同じ lineage を固定している）。ふだんの生成（オフラインでない run）は今までどおり先読みする。公開データは変わらない。直した後は image を deploy して新しい `snapshot_id` で capture し直す（古い snapshot は先読みありで取ったもの）。
+
 ### Fixed — snapshot-capture の run.json の step が bash の文法の誤りで必ず落ちていた（Refs #864）
 
 - `snapshot-capture.yml` の「Write run.json」は単引用符で囲んだ `node -e '…'` の中に、JS のコメントのアポストロフィ（#860・#864 で足した「runner's」「run's」）があり、引用がそこで閉じて bash が step 全体を拒んでいた（run 51223343193 の flash-attention）。#861 の後の capture は run.json を書けず upload もされない。コメントからアポストロフィを外し、すべてのワークフローと setup-pnpm の bash の `run:` を `bash -n` で確かめるテストを足した。
