@@ -489,10 +489,12 @@ describe("startPipelineRun / stopPipelineRun", () => {
     expect(c.calls.at(-1)).toEqual(["destroy"]);
     expect(store.peek()).toMatchObject({ endedAt: 5_000, outcome: "timed_out" });
     // already ended → an alarm is not a timeout; #841: and not "exited"
-    // either — nobody saw the exit code.
+    // either — nobody saw the exit code. (#906: it was seen running, so
+    // `running: false` means it ended; without that evidence the stop
+    // destroys anyway, bootGrace906.test.ts.)
     const c2 = fakeContainer();
     const s2 = memoryStore();
-    await s2.put({ runId: "r", lane: "quick", startedAt: 1 });
+    await s2.put({ runId: "r", lane: "quick", startedAt: 1, runningSeenAt: 2 });
     await stopPipelineRun(
       { container: c2, gate: { starting: false }, store: s2, now: () => 9 },
       "timed_out",
@@ -668,7 +670,7 @@ describe("#819: #817 re-review follow-ups", () => {
     expect(s.alarms.at(-1)).toBe(Math.min(1 + PIPELINE_MAX_RUN_MS, 1_000 + 30_000));
   });
 
-  it("#904 review: a previous open record still within the boot grace refuses the start (409 starting)", async () => {
+  it("#904 review: a previous open record still within the boot grace refuses the start (#906: 409 booting)", async () => {
     const c = fakeContainer();
     const s = memoryStore();
     await s.put({ runId: "old", lane: "quick", startedAt: 1 });
@@ -676,7 +678,7 @@ describe("#819: #817 re-review follow-ups", () => {
       { container: c, entrypoints, store: s, env: FULL_ENV, gate: { starting: false }, now },
       SPEC,
     );
-    expect(r).toEqual({ status: 409, body: { ok: false, error: "starting" } });
+    expect(r).toMatchObject({ status: 409, body: { ok: false, error: "booting" } });
     expect(s.peek()).toEqual({ runId: "old", lane: "quick", startedAt: 1 });
   });
 

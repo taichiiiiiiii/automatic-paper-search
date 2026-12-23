@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 2: 起動中かもしれない Container を stop しても上限を保つ・409 `booting`・runId の使い切り（Refs #901, #906）
+
+- #904 の再レビューの追従。stop のとき記録が開いていて動いた証拠（`runningSeenAt`・要約）が無い（起動中かもしれない）と、前は `destroy()` を呼ばずに alarm を消していた（起動 200 s・121 s で 202・stop の模型で、後から起きた Container に上限が無い）。今は `destroy()` を必ず呼び、記録を `stopped` で締めて `stoppedUnconfirmedAt` を残し、alarm は消さずに min(上限, 今 + 30 s) にかけ直す。alarm は上限まで 30 s ごとに見て、起きてきた Container を destroy する。その記録の上で `container.start()` が投げた戻しも alarm を消さない
+- 起動猶予（360 s）による start の拒否を 409 `starting` から 409 `booting` + `retryAfter`（秒、`Retry-After` ヘッダも）に分ける。猶予を過ぎても、証拠が無く上限前の開いた記録があれば 409 `stop_required`（新しい start が起動中の Container の intercept を付け替えない）。オペレーターが stop すれば start できる
+- intercept の登録に入った試行は runId を使い切る（DO の storage に tombstone）。`intercept_failed`・`start_failed` の後に同じ runId で仕様を変えたやり直しは 409 `run_id_used`。打ち切った登録の遅れた intercept がやり直しに結び付かない
+- 直す前に落ちるテスト 8 件（`bootGrace906.test.ts`）。公開データ・本番の Worker（`paperpilot-themes`）は変わらない。pipeline の Worker には次の `pipeline-deploy.yml` で入る
+
 ### Fixed — 段階 2: deploy 直後の最初の start が blockConcurrencyWhile の 30 s を超えて 503 になる（Fixes #901）
 
 - pipeline の Durable Object の start を `blockConcurrencyWhile` の外で走らせる。前は start 全体（runId の R2 確認・intercept の登録・記録・alarm・`container.start()`・`setInactivityTimeout`）をその中で回していて、deploy 直後は `container.start()` の後の `setInactivityTimeout` が新しい image の初めての起動を待って 30 s を超え、DO が reset されて Container が起きず、記録だけが開いたまま 503 になった

@@ -170,6 +170,8 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
 }
 
 const RUN_KEY = "run";
+/** #906: storage key prefix of a consumed runId (tombstone). */
+const CONSUMED_RUN_PREFIX = "consumed-run:";
 
 interface PipelineExports {
   Egress: (options: { props: EgressRunProps }) => Fetcher;
@@ -221,6 +223,11 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       },
       setAlarm: (at) => storage.setAlarm(at),
       deleteAlarm: () => storage.deleteAlarm(),
+      // #906: runId tombstones (one small key per attempt that reached the
+      // intercept registration).
+      consumeRunId: (runId) => storage.put(`${CONSUMED_RUN_PREFIX}${runId}`, true),
+      runIdConsumed: async (runId) =>
+        (await storage.get<boolean>(`${CONSUMED_RUN_PREFIX}${runId}`)) === true,
     };
   }
 
@@ -397,7 +404,13 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   async stop() {
     return stopPipelineRun(
-      { container: this.container(), store: this.store(), gate: this.gate, now: Date.now },
+      {
+        container: this.container(),
+        store: this.store(),
+        gate: this.gate,
+        now: Date.now,
+        log: (line) => console.log(line),
+      },
       "stopped",
     );
   }
