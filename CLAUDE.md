@@ -82,7 +82,7 @@ automatic-paper-search/
 ├── legacy/redirect/   # 旧 GitHub Pages 用の転送サイト（legacy-redirects.yml が公開）
 ├── docs/              # design/（40〜45）、migration/（p5-runbook・safety-contracts）。配信はしない
 └── .github/
-    ├── workflows/     # Node の workflow 23 本（下の表。使い捨ての stage0-s2-probe・pacer-measure を含む）
+    ├── workflows/     # Node の workflow 24 本（下の表。使い捨ての stage0-s2-probe・pacer-measure を含む）
     └── actions/setup-pnpm/   # Node 24 + corepack + frozen install の共通 action（CI 用。ローカルは Node 22 以上）
 ```
 
@@ -387,7 +387,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 ## CI / GitHub Actions
 
-`.github/workflows/` の Node workflow は 23 本（使い捨ての `stage0-s2-probe`・`pacer-measure` を含む）。どれも `permissions: {}` を最上位に置き、ジョブに最小権限を付ける。action は commit SHA で固定し、`./.github/actions/setup-pnpm` で Node 24 と依存を入れる。dispatch 入力は `env:` 経由でだけシェルに渡し、全体一致の正規表現と改行の拒否で検査する。
+`.github/workflows/` の Node workflow は 24 本（使い捨ての `stage0-s2-probe`・`pacer-measure` を含む）。どれも `permissions: {}` を最上位に置き、ジョブに最小権限を付ける。action は commit SHA で固定し、`./.github/actions/setup-pnpm` で Node 24 と依存を入れる。dispatch 入力は `env:` 経由でだけシェルに渡し、全体一致の正規表現と改行の拒否で検査する。
 
 🔴 **トリガ表** — 名前から推測せず `on:` 節を確かめること。
 
@@ -408,6 +408,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `collect-weekly` / `collect-daily-watch` / `regen-themes` / `theme-on-demand` / `conference-on-demand` / `conference-lineage-regen` | | | | ✅ のみ | |
 | `pipeline-deploy` | | | | ✅ のみ（`develop` だけ） | design 56 段階 2。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy し、GitHub の secret から Worker の secret を写す。何も有効にしない |
 | `pacer-measure` | | | | ✅ のみ | design 56 段階 1 の使い捨ての測定。公開済みの 1 テーマを全体 Pacer の on/off で作り直し、S2・arXiv の送信間隔と出力を比べる（公開はしない） |
+| `snapshot-capture` | | | | ✅ のみ | design 56 段階 2 の受け入れ (1)（#849）。監査済みテーマを offline snapshot に固め、runner でネットワークなしに再生してバイト一致を確かめる。`upload=true` で pipeline Worker 経由で非公開の R2 に置く（公開はしない） |
 | `legacy-redirects` | | | | ✅（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
 
 - **GitHub の `schedule` を持つのは `lighthouse`・`prod-e2e` の 2 本。** 見張りの通知・新しい回の検知・テーマの新着フィード・作り直しの再試行（`regen-retry`、毎日）は Worker の cron が dispatch する（GitHub の schedule は遅れ、60 日使わないと止まるため）。カタログは自動では更新されない。更新は dispatch で明示的に回す。
@@ -424,18 +425,18 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 | 名前 | 使う workflow | 用途 | 登録 |
 |---|---|---|:--:|
-| `PAPERPILOT_GROQ_API_KEY` | regen-themes、theme-on-demand、collect-weekly、pacer-measure | Groq（家系図分類。テーマは `PAPERPILOT_LINEAGE_LLM=on` のときだけ読む） | ✅ |
-| `PAPERPILOT_S2_API_KEY` | regen-themes、theme-on-demand、collect-weekly、conference-lineage-regen、stage0-s2-probe、pacer-measure、pipeline-deploy | Semantic Scholar | ✅ |
-| `PAPERPILOT_OPENALEX_API_KEY` | regen-themes、theme-on-demand、theme-feeds、collect-weekly、collect-daily-watch、pacer-measure、pipeline-deploy | OpenAlex の API キー（無ければ鍵なしの共有枠） | ✅ |
+| `PAPERPILOT_GROQ_API_KEY` | regen-themes、theme-on-demand、collect-weekly、pacer-measure、snapshot-capture | Groq（家系図分類。テーマは `PAPERPILOT_LINEAGE_LLM=on` のときだけ読む） | ✅ |
+| `PAPERPILOT_S2_API_KEY` | regen-themes、theme-on-demand、collect-weekly、conference-lineage-regen、stage0-s2-probe、pacer-measure、snapshot-capture、pipeline-deploy | Semantic Scholar | ✅ |
+| `PAPERPILOT_OPENALEX_API_KEY` | regen-themes、theme-on-demand、theme-feeds、collect-weekly、collect-daily-watch、pacer-measure、snapshot-capture、pipeline-deploy | OpenAlex の API キー（無ければ鍵なしの共有枠） | ✅ |
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | pages-release、pages-rollback | environment `cloudflare-pages-deploy`（develop のみ）の secret | ✅ |
-| `PAPERPILOT_PACER_TOKEN` | theme-on-demand、regen-themes、collect-weekly、conference-lineage-regen、pacer-measure、pipeline-deploy | 全体 Pacer（design 56 段階 1）の認証トークン。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
-| `PAPERPILOT_PIPELINE_TOKEN` | pipeline-deploy | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy` だけが読み、Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ） | ✅ |
+| `PAPERPILOT_PACER_TOKEN` | theme-on-demand、regen-themes、collect-weekly、conference-lineage-regen、pacer-measure、snapshot-capture、pipeline-deploy | 全体 Pacer（design 56 段階 1）の認証トークン。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
+| `PAPERPILOT_PIPELINE_TOKEN` | pipeline-deploy、snapshot-capture | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy` が Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ）。`snapshot-capture` は snapshot を置くときに読む | ✅ |
 | `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | pipeline-deploy | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。無ければ deploy の前に止まる） | ✅ |
 | `PAPERPILOT_GEMINI_API_KEY` | regen-themes、theme-on-demand、pacer-measure | 予備の分類器（任意） | 未登録 |
 | `S2_API_KEY` | collect-weekly、conference-lineage-regen | 旧名の予備（`PAPERPILOT_S2_API_KEY` が空のとき。任意） | 未登録 |
 | `GROQ_API_KEY` | collect-weekly | 旧名の予備（`PAPERPILOT_GROQ_API_KEY` が空のとき。任意） | 未登録 |
 | `GEMINI_API_KEY` / `CLAUDE_API_KEY` | collect-weekly | 収集の Stage 4（任意） | 未登録 |
-| `OPENALEX_EMAIL` | collect-weekly、collect-daily-watch、conference-lineage-regen、regen-themes、theme-on-demand、pacer-measure | `PAPERPILOT_OPENALEX_EMAIL`（連絡先。OpenAlex には送らない。任意） | 未登録 |
+| `OPENALEX_EMAIL` | collect-weekly、collect-daily-watch、conference-lineage-regen、regen-themes、theme-on-demand、pacer-measure、snapshot-capture | `PAPERPILOT_OPENALEX_EMAIL`（連絡先。OpenAlex には送らない。任意） | 未登録 |
 | `GH_PAT` | collect-daily-watch | push 用 PAT（無ければ `github.token`。任意） | 未登録 |
 | `SLACK_WEBHOOK_URL` | collect-daily-watch | 通知と失敗通知（任意） | 未登録 |
 | `LHCI_GITHUB_APP_TOKEN` | lighthouse | 任意 | 未登録 |
@@ -585,4 +586,4 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 ---
 
-*最終更新: 2026-12-23（切替済みの状態に書き直し、workflow 23 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。前回 2026-10-07: P5 Tier C）*
+*最終更新: 2026-12-23（切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。前回 2026-10-07: P5 Tier C）*

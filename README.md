@@ -8,7 +8,7 @@ AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグ�
 
 **今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**です（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）。直近の新しい分野（Knowledge Distillation、2026-12-09、run 48398184430）の実測は run の開始から公開まで **約 690 秒**（run 全体は 15.9 分）で、まだ達成できていません。GitHub のまま取れる短縮と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 16 件（監査済み 4・未監査 12。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
 
-**運用の形**（GitHub Actions。workflow は 23 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
+**運用の形**（GitHub Actions。workflow は 24 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
 
 - **テーマ生成**（`theme-on-demand.yml`）— サイトのフォームから 1 テーマだけ作って公開する（まばらな結果には拡張版を作る upgrade run が続く）
 - **テーマの一括再生成**（`regen-themes.yml`）— 家系図の規則や形式を変えたときの保守用
@@ -205,6 +205,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `conference-lineage-regen.yml` | 手動 | 指定した学会の家系図を LLM なしで作り直し → promote → 公開 |
 | `pipeline-deploy.yml` | 手動のみ（`develop` だけで動く） | design 56 段階 2。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy し、GitHub の secret から Worker の secret を写す。何も有効にしない |
 | `pacer-measure.yml` | 手動のみ | design 56 段階 1 の使い捨ての測定。公開済みの 1 テーマを全体 Pacer の on/off で作り直し、Semantic Scholar・arXiv の送信間隔と出力を比べる（公開はしない。段階 1 の測定が済んだら削除） |
+| `snapshot-capture.yml` | 手動のみ | design 56 段階 2 の受け入れ (1)（#849）。監査済みテーマの外部 API の答えを固めて（offline snapshot）、runner でネットワークなしに再生し、出力がバイト単位で同じかを確かめる。`upload=true` のときは pipeline Worker を通して非公開の R2 に置く（公開はしない） |
 | `legacy-redirects.yml` | 手動（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
 | `stage0-s2-probe.yml` | 手動のみ（`apps/s2-probe/scripts/stage0-probe.mjs` から） | design 56 段階 0 の S2 送信元実験（GitHub runner 側）。使い捨てで、段階 0 が終わったら削除する |
 
@@ -223,7 +224,7 @@ GitHub の `schedule` を持つのは `lighthouse.yml`・`prod-e2e.yml` の 2 �
 | `PAPERPILOT_OPENALEX_API_KEY` | OpenAlex の無料 API キー（https://openalex.org/settings/api）。`Authorization: Bearer` で送る。1 日の予算がキーなし $0.10 から $1 に増える。テーマ家系図・週次/日次収集・新着フィードで使う。キーなしでも動くが、予算が尽きると OpenAlex をその実行中は止め、Semantic Scholar に切り替える（ログ行 `openalex budget: …`） | ✅ |
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Pages の公開・戻し（environment `cloudflare-pages-deploy` に置く） | ✅ |
 | `PAPERPILOT_PACER_TOKEN` | 全体 Pacer（design 56 段階 1）の認証トークン。本番の Worker の secret `PACER_TOKEN` と同じ値。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、`theme-on-demand`・`regen-themes`・`collect-weekly`・`conference-lineage-regen`・`pacer-measure` が Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy.yml` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
-| `PAPERPILOT_PIPELINE_TOKEN` | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy.yml` だけが読み、Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ） | ✅ |
+| `PAPERPILOT_PIPELINE_TOKEN` | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy.yml` が Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ）。`snapshot-capture.yml` も snapshot を置くときに読む | ✅ |
 | `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。`pipeline-deploy.yml`。無ければ deploy の前に止まる） | 未登録 |
 | `PAPERPILOT_GEMINI_API_KEY` | 家系図の予備の分類器（任意） | 未登録 |
 | `GEMINI_API_KEY` / `CLAUDE_API_KEY` | 週次収集の Stage 4（任意） | 未登録 |
@@ -264,7 +265,7 @@ automatic-paper-search/
 │   └── config/       # config.yaml、config.daily-watch.yaml、denylist・alias、.env.example、conference-copy/
 ├── legacy/redirect/  # 旧 GitHub Pages の転送サイト
 ├── docs/             # design/（設計書 40〜56）、migration/（移行の記録と運用）、audit/（監査の記録）、policy/
-└── .github/          # workflows/（23 本）、actions/setup-pnpm/
+└── .github/          # workflows/（24 本）、actions/setup-pnpm/
 ```
 
 ## 拡張ポイント
