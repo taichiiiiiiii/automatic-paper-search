@@ -515,7 +515,202 @@ describe("runGate: G5..G10 (not attributable, I6)", () => {
   });
 });
 
+describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
+  const FIXTURES = "data/config/lineage-audit-fixtures-v1.json";
+  const tipAsOf = () => JSON.parse(realFile(QUALITY).toString()).as_of as string;
+  const ingestGate = (spawn: SpawnFn, over: Partial<Parameters<typeof runGate>[0]> = {}) =>
+    runGate({
+      repo,
+      tip,
+      base: tip,
+      mode: "ingest",
+      spawn,
+      workDir: dir,
+      now: () => new Date("2026-12-20T00:01:00Z"),
+      log: () => {},
+      ...over,
+    });
+  const commit = (msg: string): string => {
+    g("add", "-A");
+    g("commit", "-qm", msg);
+    tip = g("rev-parse", "HEAD");
+    return tip;
+  };
+
+  it("no candidate: T with the aggregates rebuilt at T's as_of; nothing to commit", async () => {
+    const log: string[] = [];
+    const v = await ingestGate(scripted(log));
+    expect(v.failures).toEqual([]);
+    expect(v).toMatchObject({
+      mode: "ingest",
+      verdict: "pass",
+      cursor: tip,
+      event_time: tipAsOf(),
+      as_of: tipAsOf(),
+      changed: false,
+      removed: [],
+    });
+    expect(v.gates.map((x) => x.status)).toEqual(Array(10).fill("passed"));
+    expect(log).toContain(
+      `pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now ${tipAsOf()}`,
+    );
+    expect(g("worktree", "list").split("\n")).toHaveLength(1);
+  });
+
+  it("a human PR's deletions on T are not refused but recorded in removed (I8); publish refuses them", async () => {
+    const base = tip;
+    g("rm", "-q", feed(AUDITED), lineage(UNAUDITED), feed(UNAUDITED));
+    commit("human PR deletes a feed and a theme");
+    const v = await ingestGate(scripted([]), { base });
+    expect(v.failures).toEqual([]);
+    expect(v.verdict).toBe("pass");
+    expect(v.removed).toEqual([feed(AUDITED), lineage(UNAUDITED), feed(UNAUDITED)].sort());
+    expect(v.files).not.toHaveProperty([lineage(UNAUDITED)]);
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    const pub = await gate(scripted([]), { base });
+    expect(pub.mode).toBe("publish");
+    expect(failed(pub).map((f) => f[1])).toContain("G2");
+  });
+
+  it("G3 on what T changed since the base, attributed to the theme (I5)", async () => {
+    const base = tip;
+    const d = JSON.parse(realFile(lineage(UNAUDITED)).toString());
+    d.edges = [];
+    put(repo, lineage(UNAUDITED), JSON.stringify(d));
+    commit("regen blocks a theme");
+    const v = await ingestGate(scripted([]), { base });
+    expect(failed(v)).toEqual([[UNAUDITED, "G3"]]);
+  });
+
+  it("G4(a): an audited lineage.json changes only with its fixture entry; then G3 allows the re-audit", async () => {
+    const base = tip;
+    const bytes = Buffer.from(
+      `${JSON.stringify(JSON.parse(realFile(lineage(AUDITED)).toString()), null, 1)}\n`,
+    );
+    put(repo, lineage(AUDITED), bytes);
+    const changedTip = commit("audited lineage changes without a re-audit");
+    // G3 sees it first (base..T); on an ingest an audited theme is never attributed (I6)
+    let v = await ingestGate(scripted([]), { base });
+    expect(failed(v)).toEqual([[null, "G3"]]);
+    expect(v.failures[0]?.detail).toMatch(new RegExp(`audited theme ${AUDITED}`));
+    // G4(a) alone: base already has the change, cursor does not
+    v = await ingestGate(scripted([]), { base: changedTip, cursor: base });
+    expect(failed(v)).toEqual([[null, "G4"]]);
+    expect(v.failures[0]?.detail).toMatch(/re-audit PR/);
+    // the fixture entry changed in cursor..T (a re-audit PR) but still binds
+    // the old bytes: G3 lets the stale audit through (allowReaudit) and the
+    // real audit CLI (G4(b), scripted to fail here) decides — never attributed
+    const doc = JSON.parse(readFileSync(join(repo, FIXTURES), "utf-8"));
+    const entry = doc.collections.find(
+      (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
+    );
+    entry.reviewed_at = "2026-12-19T00:00:00+09:00";
+    put(repo, FIXTURES, `${JSON.stringify(doc, null, 2)}\n`);
+    commit("re-audit PR, sha not yet updated");
+    const audit: string[] = [];
+    v = await ingestGate(
+      scripted(audit, (cmd) => (cli(cmd) === "auditLineageQualityCli.ts" ? 1 : 0)),
+      { base },
+    );
+    expect(v.gates.find((x) => x.id === "G3")?.status).toBe("passed");
+    expect(failed(v)).toEqual([[null, "G4"]]);
+    expect(audit.some((c) => c.includes("auditLineageQualityCli"))).toBe(true);
+    // the human re-audit PR: the fixture entry follows the new bytes
+    entry.input_sha256 = createHash("sha256").update(bytes).digest("hex");
+    put(repo, FIXTURES, `${JSON.stringify(doc, null, 2)}\n`);
+    commit("re-audit");
+    v = await ingestGate(scripted([]), { base });
+    expect(v.failures).toEqual([]);
+    expect(v.verdict).toBe("pass");
+  });
+
+  it("G4(a): theme-feeds' side files of an audited theme pass", async () => {
+    const base = tip;
+    put(repo, feed(AUDITED), "<feed>weekly</feed>\n");
+    put(repo, `${THEMES_PREFIX}${AUDITED}/new-papers.json`, '{"papers":[]}\n');
+    commit("theme-feeds");
+    const v = await ingestGate(scripted([]), { base });
+    expect(v.failures).toEqual([]);
+    expect(v.verdict).toBe("pass");
+  });
+
+  it("G1 (ingest form): a served file on T that is executable is refused, with its theme", async () => {
+    const base = tip;
+    put(repo, feed(UNAUDITED), "<feed>x</feed>\n");
+    g("add", "-A");
+    g("update-index", "--chmod=+x", feed(UNAUDITED));
+    g("commit", "-qm", "exec bit");
+    tip = g("rev-parse", "HEAD");
+    const v = await ingestGate(scripted([]), { base });
+    expect(failed(v)).toEqual([[UNAUDITED, "G1"]]);
+    expect(v.failures[0]?.detail).toMatch(/mode 100755/);
+  });
+
+  it("refuses a candidate, an event time or a non-ancestor cursor; a tip without as_of is an input failure", async () => {
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    await expect(ingestGate(scripted([]), { candidateDir: candidate })).rejects.toBeInstanceOf(
+      GateUsageError,
+    );
+    await expect(ingestGate(scripted([]), { eventTime: EVENT })).rejects.toBeInstanceOf(
+      GateUsageError,
+    );
+    await expect(gate(scripted([]), { cursor: tip })).rejects.toBeInstanceOf(GateUsageError);
+    const base = tip;
+    g("rm", "-q", QUALITY);
+    commit("no quality table");
+    const log: string[] = [];
+    const v = await ingestGate(scripted(log), { base });
+    expect(failed(v)).toEqual([[null, "input"]]);
+    expect(log).toEqual([]);
+    g("checkout", "-q", "--orphan", "other");
+    g("commit", "-qm", "orphan", "--allow-empty");
+    const orphan = g("rev-parse", "HEAD");
+    await expect(ingestGate(scripted([]), { tip: base, base, cursor: orphan })).rejects.toThrow(
+      /cursor .* is not an ancestor/,
+    );
+  });
+
+  it("the publish verdict carries mode publish, no cursor and an empty removed", async () => {
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    const v = await gate(scripted([]));
+    expect(v).toMatchObject({ mode: "publish", cursor: null, removed: [], event_time: EVENT });
+  });
+});
+
 describe("gateCli", () => {
+  it("--mode ingest: no candidate flags; exits 0 with the ingest verdict", async () => {
+    expect(() =>
+      parseGateArgs(["--mode", "x", "--repo", "r", "--tip", "t", "--base", "b"]),
+    ).toThrow(/--mode must be/);
+    const ingestArgv = ["--mode", "ingest", "--repo", repo, "--tip", tip, "--base", tip];
+    expect(parseGateArgs(ingestArgv)).toMatchObject({ mode: "ingest", cursor: null });
+    expect(() => parseGateArgs([...ingestArgv, "--candidate", "c"])).toThrow(/takes no/);
+    expect(() => parseGateArgs([...ingestArgv, "--event-time", EVENT])).toThrow(/takes no/);
+    expect(() =>
+      parseGateArgs(["--repo", "r", "--tip", "t", "--base", "b", "--cursor", "c"]),
+    ).toThrow(/--cursor is for --mode ingest/);
+    const out = join(dir, "ingest.json");
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      expect(
+        await gateCliMain(
+          [...ingestArgv, "--cursor", tip, "--out", out, "--work-dir", dir],
+          scripted([]),
+        ),
+      ).toBe(0);
+      expect(JSON.parse(readFileSync(out, "utf-8"))).toMatchObject({
+        mode: "ingest",
+        verdict: "pass",
+        cursor: tip,
+        removed: [],
+      });
+    } finally {
+      write.mockRestore();
+      err.mockRestore();
+    }
+  });
+
   it("parses its flags and exits 0 / 1 / 2 with the verdict on stdout", async () => {
     expect(() => parseGateArgs(["--repo"])).toThrow(/needs a value/);
     expect(() => parseGateArgs(["--repo", "r"])).toThrow(/missing --tip/);

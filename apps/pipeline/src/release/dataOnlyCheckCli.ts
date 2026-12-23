@@ -103,8 +103,22 @@ export function checkServedChanges(opts: {
   base: string;
   changed: readonly string[];
   now?: () => Date;
+  /**
+   * design 57 §6.2 (#880, the gate's ingest form): `refuse` (default, the
+   * data-only check and the gate's publish form) fails a deleted theme or
+   * file in G2; `record` skips it — a deletion already on the tip came from
+   * a human PR and the gate records it in `removed` (I8).
+   */
+  deletions?: "refuse" | "record";
+  /**
+   * #880 (G4(a) ingest form): themes whose audit fixture entry changed in
+   * `cursor..T` (a human re-audit PR) run the publish guard with
+   * `allowReaudit: true`. Empty by default (the data-only check never does).
+   */
+  reaudited?: ReadonlySet<string>;
 }): ServedChangeFailure[] {
   const { repoRoot, base, changed } = opts;
+  const record = opts.deletions === "record";
   const problems: ServedChangeFailure[] = [];
   const g2 = (rel: string, detail: string) =>
     problems.push({ slug: servedThemeSlug(rel), gate: "G2", detail });
@@ -121,7 +135,7 @@ export function checkServedChanges(opts: {
     const rel = `data/published/themes/${slug}/lineage.json`;
     const path = join(repoRoot, rel);
     if (!existsSync(path)) {
-      g2(rel, `${rel}: a data-only release must not delete a theme`);
+      if (!record) g2(rel, `${rel}: a data-only release must not delete a theme`);
       continue;
     }
     const bytes = readFileSync(path);
@@ -140,7 +154,7 @@ export function checkServedChanges(opts: {
     const refusal = regressionRefusal(
       published,
       evaluateTheme(bytes, slug, guardCtx, { withAudit: true }),
-      { allowShrink: false, allowReaudit: false },
+      { allowShrink: false, allowReaudit: opts.reaudited?.has(slug) === true },
     );
     if (refusal !== null) {
       problems.push({ slug, gate: "G3", detail: `${rel}: publish guard: ${refusal}` });
@@ -150,7 +164,7 @@ export function checkServedChanges(opts: {
   for (const rel of changed) {
     const path = join(repoRoot, rel);
     if (!existsSync(path)) {
-      if (!rel.endsWith("/lineage.json")) g2(rel, `${rel}: deleted`);
+      if (!record && !rel.endsWith("/lineage.json")) g2(rel, `${rel}: deleted`);
       continue;
     }
     if (rel.endsWith(".json")) {

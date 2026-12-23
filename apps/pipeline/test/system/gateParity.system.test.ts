@@ -493,3 +493,140 @@ describe("design 57 PR5: the Container gate vs today's promote (data-only table)
     });
   }
 });
+
+/**
+ * #880 (design 57 §12 PR8b): the gate's ingest form on the real CLIs. There
+ * is no GitHub arm (today nothing ingests): the property is that a T whose
+ * aggregates the GitHub writers built correctly rebuilds to T's own bytes
+ * (`changed: false`, the version's `data_commit` = T, §5.2), that a human
+ * PR's deletions already on T are recorded in `removed` instead of refused
+ * (§6.2, I8), and that T's own regressions are caught with the theme (G3)
+ * or, for an audited theme, unattributed (I6).
+ */
+describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
+  let sb: Sandbox;
+  let base: string;
+  const spawnReal = (cwd: string, cmds: Command[]): void => {
+    const log: SpawnRecord[] = [];
+    const spawn = nodeTsxSpawn(log);
+    for (const cmd of cmds) {
+      const r = spawn(cmd, { cwd });
+      if (r.exitCode !== 0) throw new Error(`${cmd.join(" ")}: ${log.at(-1)?.output}`);
+    }
+  };
+  const aggregatesAt = (cwd: string): Command[] => [
+    ...refreshWithoutInstall("themes", cwd, T0),
+    ["pnpm", "exec", "tsx", "apps/pipeline/src/release/derived/searchIndexCli.ts"],
+  ];
+  const servedOf = (ref: string): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const p of sb
+      .git("ls-tree", "-r", "--name-only", ref, "--", "data/published")
+      .split("\n")
+      .filter((l) => l !== "" && isServedPath(l))
+      .sort()) {
+      const blob = spawnSync("git", ["show", `${ref}:${p}`], {
+        cwd: sb.root,
+        maxBuffer: 64 * 1024 * 1024,
+      }).stdout;
+      out[p] = createHash("sha256").update(blob).digest("hex");
+    }
+    return out;
+  };
+  const ingestAt = (tip: string) =>
+    runGate({
+      repo: sb.root,
+      tip,
+      base,
+      mode: "ingest",
+      spawn: sharedSpawn([]),
+      refreshCommands: (tree, asOf) => refreshWithoutInstall("themes", tree, asOf),
+      workDir: sb.path(".."),
+      log: () => {},
+    });
+  const fromBase = (change?: () => void): string => {
+    sb.git("checkout", "-q", "-f", "develop");
+    sb.git("reset", "-q", "--hard", base);
+    if (change) change();
+    return sb.git("rev-parse", "HEAD");
+  };
+
+  beforeAll(() => {
+    sb = createSandbox({
+      copyData: [dirOf(UNAUDITED), dirOf(AUDITED), "data/published/identity-aliases-v1.json"],
+      files: { "data/published/conferences.json": [] },
+    });
+    spawnReal(sb.root, aggregatesAt(sb.root));
+    sb.git("add", "-A");
+    sb.git("commit", "-q", "-m", "T");
+    base = sb.git("rev-parse", "HEAD");
+  });
+
+  afterAll(() => sb?.cleanup());
+
+  it("pass: T with correct aggregates rebuilds to T's own bytes (no commit, data_commit = T)", async () => {
+    const tip = fromBase();
+    const v = await ingestAt(tip);
+    expect(v.failures).toEqual([]);
+    expect(v).toMatchObject({ mode: "ingest", verdict: "pass", changed: false, removed: [] });
+    expect(v.as_of).toBe(T0);
+    expect(v.files).toEqual(servedOf(tip));
+  });
+
+  it("pass: a human PR that deleted a theme (aggregates rebuilt) is recorded in removed", async () => {
+    const tip = fromBase(() => {
+      sb.git("rm", "-q", "-r", dirOf(UNAUDITED));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "human PR: remove a theme");
+    });
+    const v = await ingestAt(tip);
+    expect(v.failures).toEqual([]);
+    expect(v.verdict).toBe("pass");
+    expect(v.changed).toBe(false);
+    expect(v.files).toEqual(servedOf(tip));
+    const gone = Object.keys(servedOf(base)).filter((p) => p.startsWith(`${dirOf(UNAUDITED)}/`));
+    expect(gone.length).toBeGreaterThan(0);
+    expect(v.removed).toEqual(gone);
+  });
+
+  it("pass: a theme-feeds commit to an audited theme's side files", async () => {
+    const tip = fromBase(() => {
+      writeFileSync(sb.path(feed(AUDITED)), "<feed>weekly</feed>\n");
+      writeFileSync(sb.path(newPapers(AUDITED)), `${JSON.stringify({ papers: [] })}\n`);
+      sb.git("add", feed(AUDITED), newPapers(AUDITED));
+      sb.git("commit", "-q", "-m", "chore(theme-feeds): new papers and code links");
+    });
+    const v = await ingestAt(tip);
+    expect(v.failures).toEqual([]);
+    expect(v.verdict).toBe("pass");
+    expect(v.removed).toEqual([]);
+  });
+
+  it("fail: a regen commit that the publication gate would block → G3 with the theme (I5)", async () => {
+    const tip = fromBase(() => {
+      const d = json(sb, lineage(UNAUDITED));
+      d.edges = [];
+      writeFileSync(sb.path(lineage(UNAUDITED)), JSON.stringify(d));
+      sb.git("add", lineage(UNAUDITED));
+      sb.git("commit", "-q", "-m", "data(themes): regen");
+    });
+    const v = await ingestAt(tip);
+    expect(v.failures.map((f) => [f.slug, f.gate])).toEqual([[UNAUDITED, "G3"]]);
+  });
+
+  it("fail: an audited theme's lineage changed without a re-audit → not attributable (I6)", async () => {
+    const tip = fromBase(() => {
+      writeFileSync(
+        sb.path(lineage(AUDITED)),
+        `${JSON.stringify(json(sb, lineage(AUDITED)), null, 1)}\n`,
+      );
+      sb.git("add", lineage(AUDITED));
+      sb.git("commit", "-q", "-m", "audited change");
+    });
+    const v = await ingestAt(tip);
+    expect(v.verdict).toBe("fail");
+    expect(v.failures.map((f) => [f.slug, f.gate])).toEqual([[null, "G3"]]);
+    expect(v.failures[0]?.detail).toContain(`audited theme ${AUDITED}`);
+  });
+});
