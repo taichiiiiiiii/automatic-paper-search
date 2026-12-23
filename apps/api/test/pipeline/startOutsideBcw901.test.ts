@@ -163,7 +163,7 @@ describe("start after a deploy (#901)", () => {
     expect(rt.alarm).toBe((rt.record()?.startedAt ?? 0) + PIPELINE_MAX_RUN_MS);
   });
 
-  it("while the slow start waits, a second start, stop and the alarm are refused and /status closes nothing", async () => {
+  it("while the slow start waits, a second start and stop are refused, the alarm re-arms and /status closes nothing", async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     const rt = fakeRuntime({ bootMs: 45_000 });
     const pipeline = await instance(rt);
@@ -175,7 +175,8 @@ describe("start after a deploy (#901)", () => {
       body: { error: "starting" },
     });
     await expect(pipeline.stop()).resolves.toMatchObject({ ok: false, error: "starting" });
-    await expect(pipeline.alarm()).rejects.toThrow(/during a start/);
+    // #904 review: the alarm re-arms (now + settle) instead of throwing.
+    await expect(pipeline.alarm()).resolves.toBeUndefined();
     const st = pipeline.status();
     await vi.advanceTimersByTimeAsync(100);
     await st;

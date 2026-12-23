@@ -10,6 +10,8 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - pipeline の Durable Object の start を `blockConcurrencyWhile` の外で走らせる。前は start 全体（runId の R2 確認・intercept の登録・記録・alarm・`container.start()`・`setInactivityTimeout`）をその中で回していて、deploy 直後は `container.start()` の後の `setInactivityTimeout` が新しい image の初めての起動を待って 30 s を超え、DO が reset されて Container が起きず、記録だけが開いたまま 503 になった
 - 並びは今までどおり `StartGate` で守る（start の途中の 2 つ目の start・stop・alarm は断り、`/status` は記録を締めない）。intercept の登録と `setInactivityTimeout` は 120 s で打ち切る（intercept は何も書かずに 503 `intercept_failed`、`setInactivityTimeout` はログに残して 202）。start のログに段ごとの時間
+- レビュー（#904）の指摘: start が 120 s で 202 を返した後もまだ起動中（`running: false`）の Container があると、やり直しの start が記録を上書きし、`container.start()` が投げた戻しで上限の alarm を消して前の run を `unknown` で締めていた（起動が 200 s かかる模型で、Container が上限なしで残る）。記録が開いていて、動いた証拠（`runningSeenAt`・要約）が無く、始めて 360 s（`PIPELINE_START_STEP_TIMEOUT_MS` の 3 倍）以内なら、新しい start は 409 `starting`。`container.start()` が投げたときに前の run が開いていれば、締めずにそのまま戻し、alarm を min(前の startedAt + 90 分, 今 + 30 s) にかけ直す
+- 同じく軽い指摘: 打ち切った intercept の登録は、遅れて返った呼び出しの後に続きを登録しない（AbortSignal を呼び出しごとに確かめる）。runId の R2 の list と snapshot の head も 120 s で打ち切る（503）。start の途中に来た alarm は投げずに 30 s 後にかけ直す
 - 直す前に落ちるテスト（30 s の上限を持つ `blockConcurrencyWhile` と、45 s かかる初めての起動の模型）。公開データ・本番の Worker（`paperpilot-themes`）は変わらない。pipeline の Worker には次の `pipeline-deploy.yml` で入る
 
 ### Fixed — image の埋め込みの検査を CPU の int8 の計算法ごとの参照で比べる（Fixes #902）

@@ -348,16 +348,18 @@ describe("#849 (1): the run record is finalised without monitor()", () => {
     expect(c2.calls.some(([k]) => k === "destroy")).toBe(true);
   });
 
-  it("alarm during a start is refused (the runtime retries it)", async () => {
+  it("alarm during a start re-arms after the settle interval (#904 review: no throw)", async () => {
     const c = lostMonitorContainer();
+    const store = memoryStore();
     expect(
       await pipelineAlarm({
         container: c,
-        store: memoryStore(),
+        store,
         gate: { starting: true },
         now: () => 1,
       }),
-    ).toEqual({ ok: false, error: "starting" });
+    ).toEqual({ ok: true, rescheduled: true });
+    expect(c.calls.some(([k]) => k === "destroy")).toBe(false);
   });
 });
 

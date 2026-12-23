@@ -407,16 +407,14 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     await this.keepAlive();
     // #849: before the ceiling a still-running Container re-arms the alarm
     // (PIPELINE_SETTLE_MS); an ended one has its record closed.
-    const r = await pipelineAlarm({
+    // #904 review: during a start it re-arms (now + PIPELINE_SETTLE_MS)
+    // and returns instead of throwing into the runtime's alarm retries.
+    await pipelineAlarm({
       container: this.container(),
       store: this.store(),
       gate: this.gate,
       now: Date.now,
     });
-    // A start in progress (#901: no longer under blockConcurrencyWhile,
-    // but the alarm is due 90 min after it): throwing makes the runtime
-    // retry the alarm rather than lose the ceiling.
-    if (!r.ok) throw new Error("pipeline alarm fired during a start; retrying");
   }
 }
 
