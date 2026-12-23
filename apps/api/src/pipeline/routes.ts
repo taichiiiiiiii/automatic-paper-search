@@ -42,10 +42,14 @@ export interface PipelineSlotBackend {
 }
 
 function reply(body: Record<string, unknown>, status: number): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-  });
+  const headers: Record<string, string> = {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  };
+  // #906: 409 `booting` carries the seconds until a retry may go through.
+  if (typeof body.retryAfter === "number" && Number.isInteger(body.retryAfter))
+    headers["retry-after"] = String(body.retryAfter);
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 export function pipelineEnabled(env: PipelineEnv): boolean {

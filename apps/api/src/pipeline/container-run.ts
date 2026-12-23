@@ -106,6 +106,11 @@ export interface PipelineRunRecord {
    * (evidence that a later `running: false` means it ended, not that it
    * has not come up yet). */
   runningSeenAt?: number;
+  /** #906: the stop found the run open with no evidence that its Container
+   * ever ran (it may still have been booting): destroy() was called anyway
+   * and the alarm keeps watching (destroys a Container that comes up after
+   * the stop) until the run's ceiling. */
+  stoppedUnconfirmedAt?: number;
 }
 
 /**
@@ -119,7 +124,7 @@ export interface PipelineRunRecord {
  */
 export async function runIdUsed(
   deps: {
-    store: Pick<RunStore, "get">;
+    store: Pick<RunStore, "get"> & Partial<Pick<RunStore, "runIdConsumed">>;
     bucket?: Pick<ShadowBucket, "list">;
     /** #904 review: bound of each R2 listing (default: unbounded). */
     stepTimeoutMs?: number;
@@ -128,6 +133,9 @@ export async function runIdUsed(
 ): Promise<"used" | "free" | "check_failed"> {
   const cur = await deps.store.get();
   if (cur !== null && cur.runId === runId) return "used";
+  // #906: an earlier attempt with this runId reached the intercept
+  // registration (tombstone): its late intercepts may still bind to it.
+  if ((await deps.store.runIdConsumed?.(runId)) === true) return "used";
   if (deps.bucket === undefined) return "free";
   const bucket = deps.bucket;
   try {
@@ -170,6 +178,11 @@ export interface RunStore {
   clear(): Promise<void>;
   setAlarm(at: number): Promise<void>;
   deleteAlarm(): Promise<void>;
+  /** #906: marks `runId` used by an attempt that reached the intercept
+   * registration, whether or not it started (tombstone; never removed). */
+  consumeRunId?(runId: string): Promise<void>;
+  /** #906: whether {@link consumeRunId} marked `runId`. */
+  runIdConsumed?(runId: string): Promise<boolean>;
 }
 
 /**
@@ -219,15 +232,80 @@ export const PIPELINE_START_STEP_TIMEOUT_MS = 120_000;
  */
 export const PIPELINE_START_BOOT_GRACE_MS = 3 * PIPELINE_START_STEP_TIMEOUT_MS;
 
-/** #904 review: whether `record` may still be a run whose Container is booting. */
-export function mayStillBeBooting(record: PipelineRunRecord | null, now: number): boolean {
+/**
+ * #906: an open run with no evidence that its Container ever ran (no
+ * `runningSeenAt`, no summary) before its ceiling. `running: false` cannot
+ * tell such a Container apart from one still booting (the runtime exposes
+ * no "exists" state), so a new start would re-bind its intercepts to the
+ * new run: refused (`stop_required`) until the operator stopped it.
+ */
+export function unconfirmedOpenRun(record: PipelineRunRecord | null, now: number): boolean {
   return (
     record !== null &&
     record.endedAt === undefined &&
     record.runningSeenAt === undefined &&
     record.summary === undefined &&
+    now < record.startedAt + PIPELINE_MAX_RUN_MS
+  );
+}
+
+/** #904 review: whether `record` may still be a run whose Container is booting. */
+export function mayStillBeBooting(record: PipelineRunRecord | null, now: number): boolean {
+  return (
+    unconfirmedOpenRun(record, now) &&
+    record !== null &&
     now < record.startedAt + PIPELINE_START_BOOT_GRACE_MS
   );
+}
+
+/** #906: a run stopped while unconfirmed whose alarm still watches for a
+ * Container coming up after the stop (until the run's ceiling). */
+export function bootWatched(record: PipelineRunRecord | null, now: number): boolean {
+  return (
+    record !== null &&
+    record.endedAt !== undefined &&
+    record.stoppedUnconfirmedAt !== undefined &&
+    now < record.startedAt + PIPELINE_MAX_RUN_MS
+  );
+}
+
+/** #907 review: how many runId tombstones a Durable Object keeps at most. */
+export const RUN_ID_TOMBSTONE_KEEP = 200;
+
+/**
+ * #907 review: a tombstone older than this is dropped. A late intercept of
+ * an abandoned attempt can only matter while a Container that carries it
+ * may live — at most until that attempt's ceiling — so the ceiling plus a
+ * margin (boot grace + 30 min) is enough; a reused runId whose run wrote
+ * outputs is still refused by the R2 listing (#847).
+ */
+export const RUN_ID_TOMBSTONE_TTL_MS =
+  PIPELINE_MAX_RUN_MS + PIPELINE_START_BOOT_GRACE_MS + 30 * 60_000;
+
+/**
+ * #907 review: the tombstone keys to delete — every one older than
+ * {@link RUN_ID_TOMBSTONE_TTL_MS} (or not a consumedAt time, e.g. the
+ * `true` an undeployed #906 build wrote), then all but the newest
+ * {@link RUN_ID_TOMBSTONE_KEEP}. Pure; the newest entry (the one just
+ * written) is never among them.
+ */
+export function tombstonesToPrune(
+  entries: Iterable<readonly [string, unknown]>,
+  now: number,
+  keep: number = RUN_ID_TOMBSTONE_KEEP,
+  ttlMs: number = RUN_ID_TOMBSTONE_TTL_MS,
+): string[] {
+  const prune: string[] = [];
+  const live: Array<[string, number]> = [];
+  for (const [key, value] of entries) {
+    if (typeof value === "number" && Number.isFinite(value) && now - value <= ttlMs)
+      live.push([key, value]);
+    else prune.push(key);
+  }
+  // Newest first; ties by key so the choice is deterministic.
+  live.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  for (const [key] of live.slice(Math.max(0, keep))) prune.push(key);
+  return prune;
 }
 
 class StartStepTimeout extends Error {}
@@ -308,8 +386,18 @@ export type StartResult =
       status: 409;
       body: {
         ok: false;
-        error: "already_running" | "starting" | "run_id_used" | "snapshot_missing";
+        error:
+          | "already_running"
+          | "starting"
+          | "run_id_used"
+          | "snapshot_missing"
+          | "stop_required";
       };
+    }
+  | {
+      // #906: the stored run may still be booting; retry after `retryAfter` s.
+      status: 409;
+      body: { ok: false; error: "booting"; retryAfter: number };
     }
   | { status: 422; body: { ok: false; error: "snapshot_invalid" } }
   | {
@@ -390,9 +478,36 @@ async function startLocked(
   // #904 review: the stored run may still be booting (202 after the
   // bounded setInactivityTimeout, `running: false`): a second start now
   // would overwrite its record and its start() throws against the booting
-  // Container. Refused like a start in progress; the operator retries.
-  if (mayStillBeBooting(await store.get(), deps.now()))
-    return { status: 409, body: { ok: false, error: "starting" } };
+  // Container. #906: refused as `booting` with the seconds left in the
+  // grace; after the grace, an open run with no evidence is still not
+  // re-bound (its Container may be booting yet): `stop_required` — the
+  // operator's stop destroys it and closes the record.
+  const prior = await store.get();
+  const checkedAt = deps.now();
+  if (prior !== null && mayStillBeBooting(prior, checkedAt)) {
+    const left = prior.startedAt + PIPELINE_START_BOOT_GRACE_MS - checkedAt;
+    return {
+      status: 409,
+      body: { ok: false, error: "booting", retryAfter: Math.max(1, Math.ceil(left / 1000)) },
+    };
+  }
+  if (unconfirmedOpenRun(prior, checkedAt))
+    return { status: 409, body: { ok: false, error: "stop_required" } };
+  // #907 review: a run stopped while unconfirmed may still be booting
+  // inside the grace (destroy() before the Container exists does not cancel
+  // its boot): a new start would re-bind that Container to the new run
+  // (its record, its later ceiling). Refused as `booting` like an open one.
+  if (
+    prior !== null &&
+    bootWatched(prior, checkedAt) &&
+    checkedAt < prior.startedAt + PIPELINE_START_BOOT_GRACE_MS
+  ) {
+    const left = prior.startedAt + PIPELINE_START_BOOT_GRACE_MS - checkedAt;
+    return {
+      status: 409,
+      body: { ok: false, error: "booting", retryAfter: Math.max(1, Math.ceil(left / 1000)) },
+    };
+  }
   if (spec.snapshot !== undefined) {
     const head = deps.bucket?.head;
     // #904 review: the head is bounded like every runtime call of a start.
@@ -436,6 +551,11 @@ async function startLocked(
           gate: spec.gate !== undefined,
         });
   phase("checks");
+  // #906: from here on this attempt may leave intercepts bound to its
+  // runId (a timed-out registration's in-flight call, a start() rollback):
+  // the runId is consumed, so a retry must use a fresh one and a late
+  // intercept can never bind to a retry with a different spec.
+  await store.consumeRunId?.(spec.runId);
   const abandon = new AbortController();
   try {
     await withStepTimeout(
@@ -490,6 +610,13 @@ async function startLocked(
       // end (#851) or at its ceiling. (#819 closed it as unknown and
       // deleted the alarm here: a Container that came up afterwards had no
       // ceiling.)
+      await store.put(previous);
+      await store.setAlarm(
+        Math.min(previous.startedAt + PIPELINE_MAX_RUN_MS, deps.now() + PIPELINE_SETTLE_MS),
+      );
+    } else if (bootWatched(previous, deps.now())) {
+      // #906: a run stopped while unconfirmed keeps its watch alarm (a
+      // throwing start() suggests its Container is still booting).
       await store.put(previous);
       await store.setAlarm(
         Math.min(previous.startedAt + PIPELINE_MAX_RUN_MS, deps.now() + PIPELINE_SETTLE_MS),
@@ -790,7 +917,15 @@ export async function pipelineAlarm(deps: {
   // run's); the earlier alarm only re-checks and re-arms with
   // min(ceiling, now + settle).
   if (deps.gate.starting) {
-    await deps.store.setAlarm(deps.now() + PIPELINE_SETTLE_MS);
+    // #907 audit: never later than the stored run's ceiling (the start may
+    // still answer 409/503 without writing its own alarm).
+    const at = deps.now() + PIPELINE_SETTLE_MS;
+    // Only a run that may still hold a Container (open, or boot-watched)
+    // bounds it; an ended one's past ceiling would make this a 1 s loop.
+    const held = await deps.store.get();
+    const bounds = held !== null && (held.endedAt === undefined || bootWatched(held, deps.now()));
+    const ceiling = bounds ? held.startedAt + PIPELINE_MAX_RUN_MS : Number.POSITIVE_INFINITY;
+    await deps.store.setAlarm(Math.min(at, Math.max(ceiling, deps.now() + 1_000)));
     return { ok: true, rescheduled: true };
   }
   const cur = await deps.store.get();
@@ -808,6 +943,14 @@ export async function pipelineAlarm(deps: {
       }
     }
   }
+  // #906: stopped while unconfirmed and nothing has come up yet: keep
+  // watching until the ceiling. One that came up is destroyed below.
+  if (bootWatched(cur, now) && cur !== null && !deps.container.running) {
+    await deps.store.setAlarm(
+      Math.min(cur.startedAt + PIPELINE_MAX_RUN_MS, now + PIPELINE_SETTLE_MS),
+    );
+    return { ok: true, rescheduled: true };
+  }
   // Not starting (checked above, no await since): stop cannot refuse.
   await stopPipelineRun(deps, "timed_out");
   return { ok: true, rescheduled: false };
@@ -815,7 +958,13 @@ export async function pipelineAlarm(deps: {
 
 /** Stops the Container (operator `stop`, or the hard-ceiling alarm). */
 export async function stopPipelineRun(
-  deps: { container: ContainerControl; store: RunStore; gate: StartGate; now: () => number },
+  deps: {
+    container: ContainerControl;
+    store: RunStore;
+    gate: StartGate;
+    now: () => number;
+    log?: (line: string) => void;
+  },
   outcome: "stopped" | "timed_out",
 ): Promise<{ ok: true; wasRunning: boolean } | { ok: false; error: "starting" }> {
   // L3: a start in progress has written its record and alarm but not yet
@@ -824,18 +973,77 @@ export async function stopPipelineRun(
   if (deps.gate.starting) return { ok: false, error: "starting" };
   const wasRunning = deps.container.running;
   const cur = await deps.store.get();
+  const now = deps.now();
+  // #906: open with no evidence its Container ever ran (it may still be
+  // booting — `running: false` cannot tell): destroy() anyway, and keep an
+  // alarm instead of deleting it, so a Container that comes up after the
+  // stop is still destroyed (before: no destroy(), alarm deleted, no
+  // ceiling for a boot that completed later).
+  const unconfirmed = !wasRunning && cur !== null && unconfirmedOpenRun(cur, now);
+  // #907 review M1: a SECOND stop of a run already stopped while
+  // unconfirmed finds `endedAt` set; it used to take the deleteAlarmIfRun
+  // path below and delete the 30 s watch alarm, so a Container finishing
+  // its boot afterwards had no ceiling. Idempotent now: destroy() again
+  // (best effort), keep the record as the first stop wrote it, re-arm the
+  // watch. Same for the N-th stop.
+  if (!wasRunning && cur !== null && bootWatched(cur, now)) {
+    await destroyBestEffort(deps, cur.runId, outcome);
+    await rearmWatchIfRun(deps, cur);
+    return { ok: true, wasRunning };
+  }
   // L4: the final outcome is written BEFORE destroy(): destroy() makes
   // monitor() reject, and that callback must find the run already ended
   // (timed_out / stopped) instead of recording "failed" first.
   if (cur && cur.endedAt === undefined) {
     // A Container that already ended (its exit was not recorded) is not a
     // timeout, nor a stop: #841 records what the summary knows (or unknown).
-    const end = wasRunning ? { outcome } : unobservedEnd(cur);
-    await deps.store.put({ ...cur, endedAt: deps.now(), ...end });
+    const end = wasRunning || unconfirmed ? { outcome } : unobservedEnd(cur);
+    await deps.store.put({
+      ...cur,
+      endedAt: now,
+      ...end,
+      ...(unconfirmed ? { stoppedUnconfirmedAt: now } : {}),
+    });
   }
   if (wasRunning) await deps.container.destroy(new Error(`pipeline run ${outcome}`));
+  else if (unconfirmed) await destroyBestEffort(deps, cur.runId, outcome);
+  if (unconfirmed) {
+    await rearmWatchIfRun(deps, cur);
+    return { ok: true, wasRunning };
+  }
   // #819: destroy() opens the input gate; a new start may have written its
   // own record and ceiling alarm meanwhile — never delete that one.
   await deleteAlarmIfRun(deps.store, cur?.runId);
   return { ok: true, wasRunning };
+}
+
+/** #906: destroy() of a run that may still be booting. A throw (nothing to
+ * destroy yet, or the runtime refused) is logged: the watch alarm destroys
+ * the Container once it comes up. */
+async function destroyBestEffort(
+  deps: { container: ContainerControl; log?: (line: string) => void },
+  runId: string,
+  outcome: "stopped" | "timed_out",
+): Promise<void> {
+  try {
+    await deps.container.destroy(new Error(`pipeline run ${outcome} while unconfirmed`));
+  } catch (error) {
+    deps.log?.(
+      `pipeline: destroy() of unconfirmed run ${runId} failed (${error instanceof Error ? error.message : String(error)}); the alarm keeps watching`,
+    );
+  }
+}
+
+/** #906: re-arms the boot watch of `run` at min(ceiling, now + settle) —
+ * only while the stored record is still that run (#819: destroy() opens
+ * the input gate; a new start may have written its own ceiling alarm). */
+async function rearmWatchIfRun(
+  deps: { store: RunStore; now: () => number },
+  run: PipelineRunRecord,
+): Promise<void> {
+  const after = await deps.store.get();
+  if (after !== null && after.runId === run.runId)
+    await deps.store.setAlarm(
+      Math.min(run.startedAt + PIPELINE_MAX_RUN_MS, deps.now() + PIPELINE_SETTLE_MS),
+    );
 }

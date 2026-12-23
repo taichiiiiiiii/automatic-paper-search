@@ -163,7 +163,8 @@ describe("#904 review: a retry while the first Container is still booting", () =
     // The operator sees running=false and retries with a fresh runId.
     const second = pipeline.start({ ...SPEC, runId: "retry-after-202" });
     await vi.advanceTimersByTimeAsync(1_000);
-    await expect(second).resolves.toMatchObject({ status: 409, body: { error: "starting" } });
+    // #906: a distinct 409 `booting` (with retryAfter), not `starting`.
+    await expect(second).resolves.toMatchObject({ status: 409, body: { error: "booting" } });
     // Before the fix: the retry overwrote the record, start() threw, the
     // rollback deleted the alarm and closed the first run as unknown.
     expect(rt.state.launches).toBe(1);
@@ -177,11 +178,13 @@ describe("#904 review: a retry while the first Container is still booting", () =
     expect(rt.alarm).toBeLessThanOrEqual(ceiling);
   });
 
-  it("an open record without evidence older than the boot grace no longer blocks a start", async () => {
+  it("an open record without evidence older than the ceiling no longer blocks a start", async () => {
+    // #906: past the boot grace but before the ceiling it is refused
+    // (`stop_required`, bootGrace906.test.ts); past the ceiling it is not.
     let t = 1_000_000;
     const rt = fakeRuntime({ bootMs: 1 });
     await rt.store.put({ runId: "lost", lane: "background", startedAt: t });
-    t += PIPELINE_START_BOOT_GRACE_MS + 1;
+    t += Math.max(PIPELINE_START_BOOT_GRACE_MS, PIPELINE_MAX_RUN_MS) + 1;
     vi.useFakeTimers({ now: t });
     const p = startPipelineRun(
       {
