@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 埋め込みのずれを CPU の差だけにし、batch の影響を別に報告（#864、Refs #860 #758）
+
+- 再生の trace（v2）に embed の呼び出しの区切り（文の番号）と batch の大きさを記録し、ずれの計算し直しは空の cache の capture と同じ batch（呼び出しごとに初めての文を 16 本ずつ）で埋め込む。q8 のモデルは同じ batch に入る他の文で数値が変わるので、これで `embedding_drift` は CPU の差だけを測る。
+- `batch_sensitivity`（同じ文を 1 本ずつ埋め込み直し、同じ機械の run の batch と比べた最大の差・最小のコサイン・判定が変わる数・batch の数・時間）を足した。再生の報告・`snapshot-capture.yml` の `run.json` と step summary・Container の run の要約と /status に出る（報告だけ）。`run.json` の `capture.cpu` に capture の CPU 名も残す。
+- ふだんの生成・公開データ・監査済みテーマは変わらない（記録は `PAPERPILOT_OFFLINE_EMBEDDING_TRACE` の再生だけ、batch は 16 のまま）。Mac での batch の影響と案 A（1 本ずつ）・D（fp32）の費用の実測を design 56 §6.2.1 に書いた。flash-attention の Container のずれ 0.0129 は再生の batch の違いでは説明できないことも分かった（§4.1 の #864 の訂正）。
+
 ### Changed — 埋め込みのずれの報告の後始末（#862、Refs #860）
 
 - `driftAfterReplay`: trace が JSON として読めないとき（SyntaxError）はエラーの名前だけをログに出す（解析のメッセージは trace の中身＝論文の文を引用しうる）。テストを足した。
