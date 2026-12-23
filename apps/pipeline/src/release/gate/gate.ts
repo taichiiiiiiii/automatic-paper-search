@@ -43,7 +43,8 @@
  *    are not refused but recorded in `removed` (§3.3, §6.2, I8). G1 checks
  *    the shape of the served paths T changed since the base; G4(a) is the
  *    ingest form over `cursor..T` (an audited theme's `lineage.json` changes
- *    only with its audit fixture entry, then G3 runs with `allowReaudit`).
+ *    only with a re-audit: its fixture entry changed in `cursor..T` and binds
+ *    T's bytes; then G3 runs with `allowReaudit`). base <= cursor <= T.
  *    A failure on an audited theme is never attributed in this form (slug
  *    null, I6, §10): putting an audited theme back to older bytes would
  *    disagree with the fixture's sha.
@@ -99,6 +100,7 @@ import {
   isAggregatePath,
   isServedPath,
   SERVED_MAX_FILE_BYTES,
+  THEMES_PREFIX,
   themeDirSlugOf,
   themeSlugOf,
 } from "../version/servedPaths.js";
@@ -166,7 +168,7 @@ export interface GateOptions {
   base: string;
   /** #880: `publish` (default) or `ingest` (no candidate, §5.2). */
   mode?: GateMode;
-  /** #880 (ingest only): the tip ingested last (default: `base`). Must be an ancestor of T. */
+  /** #880 (ingest only): the tip ingested last (default: `base`). base <= cursor <= T (#881). */
   cursor?: string;
   /** publish only. */
   candidateDir?: string;
@@ -220,10 +222,9 @@ export function isAuditBoundPath(path: string): boolean {
  *  - publish: `paths` = the candidate's files, `changed` = differs from T.
  *    A publish never changes them (promote reaches the same verdict through
  *    the publish guard, G3).
- *  - ingest (PR8 wires it): `paths` = the served paths `cursor..T` changed,
- *    `reaudited` = the slugs whose `lineage-audit-fixtures-v1.json` entry
- *    also changed in `cursor..T` (a human re-audit PR, then G3 runs with
- *    `allowReaudit: true`). Side files of audited themes (theme-feeds'
+ *  - ingest (#880): `paths` = the served paths `cursor..T` changed,
+ *    `reaudited` = `reauditedSlugs` (fixture entry changed in `cursor..T`
+ *    AND it binds T's `lineage.json`; then G3 runs with `allowReaudit: true`). Side files of audited themes (theme-feeds'
  *    weekly commit) are never findings.
  */
 export function auditedChangeFailures(
@@ -465,10 +466,15 @@ export function ingestShapeFailures(tree: string, changed: readonly string[]): G
 }
 
 /**
- * G4(a) ingest form (#880): the audited themes whose audit fixture entry
- * (`theme:<slug>` of `lineage-audit-fixtures-v1.json`) differs between
- * `cursor` and `tip` — a human re-audit PR. An entry absent at the cursor
- * counts as changed (a newly audited theme).
+ * G4(a) ingest form (#880): the audited themes re-audited in `cursor..tip`
+ * (a human re-audit PR). A slug counts only when BOTH hold:
+ *  - its audit fixture entry (`theme:<slug>` of
+ *    `lineage-audit-fixtures-v1.json`) differs between `cursor` and `tip`
+ *    (an entry absent at the cursor counts as changed: a newly audited theme);
+ *  - the tip's entry binds the tip's bytes: its `input_sha256` equals the
+ *    sha256 of the tip's `lineage.json` of that theme (#881 review: an entry
+ *    whose only change is `reviewed_at`, or a re-audit at A followed by an
+ *    unreviewed change at B with a stale cursor, binds other bytes).
  */
 export function reauditedSlugs(
   repo: string,
@@ -476,24 +482,72 @@ export function reauditedSlugs(
   tip: string,
   fixturesRel: string,
 ): Set<string> {
-  const entries = (sha: string): Map<string, string> => {
-    const out = new Map<string, string>();
+  const entries = (sha: string): Map<string, { text: string; input: unknown }> => {
+    const out = new Map<string, { text: string; input: unknown }>();
     const r = git(repo, ["show", `${sha}:${fixturesRel}`]);
     if (r.code !== 0) return out;
     const doc = JSON.parse(r.buf.toString("utf-8")) as {
-      collections?: Array<{ collection_id?: unknown }>;
+      collections?: Array<{ collection_id?: unknown; input_sha256?: unknown }>;
     };
     for (const c of doc.collections ?? []) {
       const id = c.collection_id;
       if (typeof id === "string" && id.startsWith("theme:")) {
-        out.set(id.slice("theme:".length), JSON.stringify(c));
+        out.set(id.slice("theme:".length), { text: JSON.stringify(c), input: c.input_sha256 });
       }
     }
     return out;
   };
   const before = entries(cursor);
   const out = new Set<string>();
-  for (const [slug, text] of entries(tip)) if (before.get(slug) !== text) out.add(slug);
+  for (const [slug, entry] of entries(tip)) {
+    if (before.get(slug)?.text === entry.text) continue;
+    const bytes = git(repo, ["show", `${tip}:${THEMES_PREFIX}${slug}/lineage.json`]);
+    if (bytes.code !== 0 || typeof entry.input !== "string") continue;
+    if (entry.input === sha256(bytes.buf)) out.add(slug);
+  }
+  return out;
+}
+
+interface QualityTierRow {
+  collection_id?: unknown;
+  publication_tier?: unknown;
+  audit?: { checks?: Array<{ name?: unknown; status?: unknown }> };
+}
+
+/**
+ * G4(b) (design 57 §6): every audited theme the audit fixture binds (and
+ * the tree serves) stays
+ * `publication_tier: "audited"` with its `golden_fixture` check passed in
+ * the rebuilt quality table. Not attributable to a candidate (slug null):
+ * the candidate never touches an audited theme (G4(a)), and on an ingest an
+ * audited theme's failure is I6 anyway.
+ */
+export function auditedTierFailures(qualityText: string, audited: Iterable<string>): GateFinding[] {
+  const doc = JSON.parse(qualityText) as { collections?: QualityTierRow[] };
+  const rows = new Map<string, QualityTierRow>();
+  for (const row of doc.collections ?? []) {
+    if (typeof row.collection_id === "string") rows.set(row.collection_id, row);
+  }
+  const out: GateFinding[] = [];
+  for (const slug of [...audited].sort()) {
+    const row = rows.get(`theme:${slug}`);
+    if (!row) {
+      out.push({
+        slug: null,
+        gate: "G4",
+        detail: `audited theme ${slug} has no row in the rebuilt quality table`,
+      });
+      continue;
+    }
+    const golden = row.audit?.checks?.find((c) => c.name === "golden_fixture");
+    if (row.publication_tier !== "audited" || golden?.status !== "passed") {
+      out.push({
+        slug: null,
+        gate: "G4",
+        detail: `audited theme ${slug}: publication_tier ${String(row.publication_tier)}, golden_fixture ${String(golden?.status ?? "missing")} (must stay audited / passed)`,
+      });
+    }
+  }
   return out;
 }
 
@@ -549,6 +603,13 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
   }
   if (cursor !== null && git(repo, ["merge-base", "--is-ancestor", cursor, tip]).code !== 0) {
     throw new GateUsageError(`cursor ${cursor} is not an ancestor of the tip ${tip}`);
+  }
+  // #881 review: base <= cursor <= T. A cursor behind the base would let
+  // cursor..T count a re-audit the readers' version already superseded.
+  if (cursor !== null && git(repo, ["merge-base", "--is-ancestor", base, cursor]).code !== 0) {
+    throw new GateUsageError(
+      `base ${base} is not an ancestor of (or equal to) the cursor ${cursor}`,
+    );
   }
 
   let asOf: string | null = null;
@@ -781,7 +842,9 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
     };
 
     // G4: (a) a publish never changes an audited theme's lineage.json; an
-    // ingest only with its fixture entry (re-audit, #880); (b) row 6.
+    // ingest only with a re-audit that binds T's bytes (#880, #881); (b) the
+    // rebuilt quality table keeps every audited theme audited + golden passed
+    // (in-process, #881), then row 6 (`auditLineageQualityCli`).
     // Only lineage.json: it is the one file the audit fixture binds
     // (`input_sha256`); theme-feeds commits the side files (feed.xml,
     // new-papers.json, code-links.json) of every theme weekly (#802).
@@ -797,7 +860,16 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
             return before.code !== 0 || !before.buf.equals(readFileSync(join(tree, path)));
           },
         });
-    if (!runAll("G4", g4a)) return verdict();
+    // (b) every fixture-bound audited theme stays audited in the rebuilt table (#881).
+    // Bound = a fixture entry AND a served lineage.json in the tree (a theme a
+    // human PR removed is not served; its deletion is in `removed`, I8).
+    const g4b = auditedTierFailures(
+      readFileSync(join(tree, QUALITY_MANIFEST_PATH), "utf-8"),
+      [...auditedSet].filter((slug) =>
+        existsSync(join(tree, `${THEMES_PREFIX}${slug}/lineage.json`)),
+      ),
+    );
+    if (!runAll("G4", [...g4a, ...g4b])) return verdict();
     if (!runAll("G6")) return verdict();
 
     // G7: the overlap rule of promote.ts (a candidate's) and every row of the rebuilt table.

@@ -27,11 +27,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   auditedChangeFailures,
   auditedThemeSlugs,
+  auditedTierFailures,
   candidateShape,
   GATE_VERDICT_SCHEMA,
   GateUsageError,
   type GateVerdict,
   isAuditBoundPath,
+  reauditedSlugs,
   runGate,
   timestampFailures,
 } from "../../../src/release/gate/gate.js";
@@ -444,7 +446,49 @@ describe("runGate: G5..G10 (not attributable, I6)", () => {
     );
   });
 
-  it("G4(b) / G6: the audit CLIs of the data-only table", async () => {
+  it("G4(b) in-process (#881): every served audited theme stays audited with golden_fixture passed", async () => {
+    const q = JSON.parse(realFile(QUALITY).toString());
+    const row = q.collections.find(
+      (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
+    );
+    expect(row.publication_tier).toBe("audited");
+    expect(auditedTierFailures(JSON.stringify(q), [AUDITED])).toEqual([]);
+    row.publication_tier = "reviewed";
+    expect(auditedTierFailures(JSON.stringify(q), [AUDITED])).toEqual([
+      expect.objectContaining({ slug: null, gate: "G4" }),
+    ]);
+    row.publication_tier = "audited";
+    row.audit.checks.find((c: { name: string }) => c.name === "golden_fixture").status = "failed";
+    expect(auditedTierFailures(JSON.stringify(q), [AUDITED])[0]?.detail).toMatch(
+      /golden_fixture failed/,
+    );
+    expect(auditedTierFailures(JSON.stringify({ collections: [] }), [AUDITED])[0]?.detail).toMatch(
+      /no row/,
+    );
+    // through the gate: a consistent rebuild that demotes the audited theme
+    // (golden_fixture failed → audit failed, tier blocked) fails G4, never attributed
+    const demoted = JSON.parse(realFile(QUALITY).toString());
+    const r = demoted.collections.find(
+      (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
+    );
+    r.audit.checks.find((c: { name: string }) => c.name === "golden_fixture").status = "failed";
+    r.audit_status = "failed";
+    r.publication_tier = "blocked";
+    const log: string[] = [];
+    const v = await gate(
+      scripted(log, (cmd, cwd) => {
+        if (cli(cmd) === "buildLineageQualityCli.ts")
+          put(cwd, QUALITY, `${JSON.stringify(demoted, null, 2)}\n`);
+        return 0;
+      }),
+    );
+    expect(failed(v), JSON.stringify(v.failures)).toEqual([[null, "G4"]]);
+    expect(v.failures[0]?.detail).toMatch(new RegExp(`audited theme ${AUDITED}`));
+    // the in-process check runs before row 6 (which then is not spawned)
+    expect(log.some((c) => c.includes("auditLineageQualityCli"))).toBe(false);
+  });
+
+  it("G4(b) row 6 / G6: the audit CLIs of the data-only table", async () => {
     let v = await gate(scripted([], (cmd) => (cli(cmd) === "auditLineageQualityCli.ts" ? 1 : 0)));
     expect(failed(v)).toEqual([[null, "G4"]]);
     v = await gate(scripted([], (cmd) => (cli(cmd) === "searchIndexCli.ts" ? 1 : 0)));
@@ -593,13 +637,13 @@ describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
     let v = await ingestGate(scripted([]), { base });
     expect(failed(v)).toEqual([[null, "G3"]]);
     expect(v.failures[0]?.detail).toMatch(new RegExp(`audited theme ${AUDITED}`));
-    // G4(a) alone: base already has the change, cursor does not
-    v = await ingestGate(scripted([]), { base: changedTip, cursor: base });
-    expect(failed(v)).toEqual([[null, "G4"]]);
-    expect(v.failures[0]?.detail).toMatch(/re-audit PR/);
-    // the fixture entry changed in cursor..T (a re-audit PR) but still binds
-    // the old bytes: G3 lets the stale audit through (allowReaudit) and the
-    // real audit CLI (G4(b), scripted to fail here) decides — never attributed
+    // #881: base <= cursor <= T — a cursor behind the base is a usage error
+    await expect(ingestGate(scripted([]), { base: changedTip, cursor: base })).rejects.toThrow(
+      /not an ancestor of \(or equal to\) the cursor/,
+    );
+    // #881: the fixture entry changed in cursor..T (reviewed_at only) but its
+    // input_sha256 still binds the old bytes: NOT a re-audit, so G3 refuses
+    // (never attributed on an ingest)
     const doc = JSON.parse(readFileSync(join(repo, FIXTURES), "utf-8"));
     const entry = doc.collections.find(
       (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
@@ -607,14 +651,10 @@ describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
     entry.reviewed_at = "2026-12-19T00:00:00+09:00";
     put(repo, FIXTURES, `${JSON.stringify(doc, null, 2)}\n`);
     commit("re-audit PR, sha not yet updated");
-    const audit: string[] = [];
-    v = await ingestGate(
-      scripted(audit, (cmd) => (cli(cmd) === "auditLineageQualityCli.ts" ? 1 : 0)),
-      { base },
-    );
-    expect(v.gates.find((x) => x.id === "G3")?.status).toBe("passed");
-    expect(failed(v)).toEqual([[null, "G4"]]);
-    expect(audit.some((c) => c.includes("auditLineageQualityCli"))).toBe(true);
+    v = await ingestGate(scripted([]), { base });
+    expect(failed(v)).toEqual([[null, "G3"]]);
+    expect(v.failures[0]?.detail).toMatch(new RegExp(`audited theme ${AUDITED}`));
+    expect(reauditedSlugs(repo, base, tip, FIXTURES).has(AUDITED)).toBe(false);
     // the human re-audit PR: the fixture entry follows the new bytes
     entry.input_sha256 = createHash("sha256").update(bytes).digest("hex");
     put(repo, FIXTURES, `${JSON.stringify(doc, null, 2)}\n`);

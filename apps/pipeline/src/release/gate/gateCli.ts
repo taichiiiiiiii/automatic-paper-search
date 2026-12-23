@@ -12,7 +12,8 @@
  *
  * `--mode ingest` (#880, design 57 §5.2): no candidate — T with the
  * aggregates rebuilt at T's as_of; deletions already on T go to `removed`;
- * G4(a) reads `cursor..T` (default cursor = base).
+ * G4(a) reads `cursor..T` (default cursor = base; base <= cursor <= T, a
+ * re-audit counts only when the fixture entry binds T's lineage.json, #881).
  *
  * Writes the verdict JSON (`paperpilot-gate-verdict-v1`, see `gate.ts`) to
  * `--out` (when given) and to stdout; every child command's output goes to

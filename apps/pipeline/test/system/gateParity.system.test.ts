@@ -533,11 +533,12 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
     }
     return out;
   };
-  const ingestAt = (tip: string) =>
+  const ingestAt = (tip: string, over: { base?: string; cursor?: string } = {}) =>
     runGate({
       repo: sb.root,
       tip,
       base,
+      ...over,
       mode: "ingest",
       spawn: sharedSpawn([]),
       refreshCommands: (tree, asOf) => refreshWithoutInstall("themes", tree, asOf),
@@ -563,6 +564,25 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
   });
 
   afterAll(() => sb?.cleanup());
+
+  const FIXTURES_REL = "data/config/lineage-audit-fixtures-v1.json";
+  const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+  /** Rewrite the audited theme's fixture entry; commits nothing. */
+  const editFixture = (edit: (entry: Record<string, unknown>) => void): void => {
+    const doc = json(sb, FIXTURES_REL);
+    const entry = doc.collections.find(
+      (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
+    );
+    edit(entry);
+    writeFileSync(sb.path(FIXTURES_REL), `${JSON.stringify(doc, null, 2)}\n`);
+  };
+  /** The audited theme's lineage, re-serialised (same content, new bytes). */
+  const reserialised = (indent: number): string =>
+    `${JSON.stringify(json(sb, lineage(AUDITED)), null, indent)}\n`;
+  const qualityRow = (ref: string) =>
+    JSON.parse(sb.git("show", `${ref}:data/published/lineage-quality-v1.json`)).collections.find(
+      (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
+    );
 
   it("pass: T with correct aggregates rebuilds to T's own bytes (no commit, data_commit = T)", async () => {
     const tip = fromBase();
@@ -628,5 +648,89 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
     expect(v.verdict).toBe("fail");
     expect(v.failures.map((f) => [f.slug, f.gate])).toEqual([[null, "G3"]]);
     expect(v.failures[0]?.detail).toContain(`audited theme ${AUDITED}`);
+  });
+
+  // #881 review PROBE1: the fixture entry changed in cursor..T but only its
+  // reviewed_at; input_sha256 still binds the old bytes → not a re-audit.
+  it("fail (PROBE1): audited lineage changed, fixture only reviewed_at bumped (input_sha256 stale)", async () => {
+    const tip = fromBase(() => {
+      writeFileSync(sb.path(lineage(AUDITED)), reserialised(1));
+      editFixture((e) => {
+        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+      });
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "audited change, reviewed_at only");
+    });
+    const v = await ingestAt(tip);
+    expect(v.verdict).toBe("fail");
+    expect(v.failures.length).toBeGreaterThan(0);
+    expect(v.failures.every((f) => f.slug === null)).toBe(true);
+    expect(v.failures[0]?.gate).toBe("G3");
+    expect(v.failures[0]?.detail).toContain(`audited theme ${AUDITED}`);
+  });
+
+  // #881 review PROBE2: a correct re-audit at A, then an unreviewed change at B.
+  it("fail (PROBE2): re-audit at A then an unreviewed change at B — stale cursor fails, a cursor behind the base is rejected", async () => {
+    let a = "";
+    const tip = fromBase(() => {
+      const bytes = reserialised(1);
+      writeFileSync(sb.path(lineage(AUDITED)), bytes);
+      editFixture((e) => {
+        e.input_sha256 = sha(bytes);
+        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+      });
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "A: human re-audit PR");
+      a = sb.git("rev-parse", "HEAD");
+      writeFileSync(sb.path(lineage(AUDITED)), reserialised(3));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "B: unreviewed change to the audited theme");
+    });
+    // stale cursor (before A): the fixture entry changed in cursor..T, but it binds A's bytes
+    // (G3's publish guard lets it by — the fixture no longer binds the base's
+    // bytes — so G4 refuses it: (a) not a re-audit of T's bytes, (b) demoted)
+    const v = await ingestAt(tip, { cursor: base });
+    expect(v.verdict).toBe("fail");
+    expect(v.failures.every((f) => f.slug === null)).toBe(true);
+    expect(v.failures[0]?.gate).toBe("G4");
+    expect(v.failures.map((f) => f.detail).join("\n")).toMatch(/re-audit PR/);
+    expect(v.failures.map((f) => f.detail).join("\n")).toMatch(/must stay audited/);
+    // readers already at A (base = A) with a cursor left behind it: refused (base <= cursor <= T)
+    await expect(ingestAt(tip, { base: a, cursor: base })).rejects.toThrow(
+      /not an ancestor of \(or equal to\) the cursor/,
+    );
+    // base = cursor = A: B alone is an audited change without a re-audit
+    const w = await ingestAt(tip, { base: a, cursor: a });
+    expect(w.verdict).toBe("fail");
+    expect(w.failures.every((f) => f.slug === null)).toBe(true);
+  });
+
+  it("pass: a correct re-audit (fixture input_sha256 = T's lineage sha256) keeps the theme audited", async () => {
+    const tip = fromBase(() => {
+      const bytes = reserialised(1);
+      writeFileSync(sb.path(lineage(AUDITED)), bytes);
+      editFixture((e) => {
+        e.input_sha256 = sha(bytes);
+        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+      });
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "human re-audit PR");
+    });
+    const v = await ingestAt(tip);
+    expect(v.failures).toEqual([]);
+    expect(v).toMatchObject({ mode: "ingest", verdict: "pass", changed: false, removed: [] });
+    expect(v.gates.find((g) => g.id === "G4")?.status).toBe("passed");
+    expect(v.files).toEqual(servedOf(tip));
+    // the rebuilt table (= T's bytes, changed: false) keeps it audited, golden passed
+    const row = qualityRow(tip);
+    expect(row.publication_tier).toBe("audited");
+    expect(
+      row.audit.checks.find((c: { name: string }) => c.name === "golden_fixture")?.status,
+    ).toBe("passed");
+    expect(row.input_sha256).toBe(sha(read(sb, lineage(AUDITED))));
   });
 });
