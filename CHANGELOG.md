@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — Publisher DO が仕事の形と判定の形を照らし、hold の解除の先端を次の版に結びつける（段階 3 PR8c の分割 2、Refs #884 #878 #875）
+
+- publish・rebuild の仕事は `gate.mode = "publish"`、ingest と `retry_rollback` の仕事は `"ingest"` の判定だけを受け取る。これらとロールバックの仕事は G1〜G10 を通った判定がいつも要る（無ければ 400 `gate_required`、通っていなければ 422 `gate_not_passed`、形が違えば 422 `gate_mode_must_be_publish` / `gate_mode_must_be_ingest`）。同じ確認を `ledger_created`・`prepare_commit`・`flip`・自動修復でもう一度する（判定の無い古い行は切り替わらない）。handback の仕事は今どおり判定なしでよい
+- `clear_rollback_hold` の `reverted_tip` をそのチャネルの次の版に結びつける（#878 (b)）。結びつきがある間、ロールバック以外の版はその先端から作ったものでなければ `register_version`・`ledger_created`・`prepare_commit`・`flip`・`done(unchanged)`・自動修復で拒み（409 `base_tip_not_reverted_tip`）、`reverted_tip_mismatch` で知らせる。その先端から作った版が切り替わるか `unchanged` で終われば結びつきは消える。develop が進んだら、オペレーターが今の先端を確かめて `rebind_reverted_tip` で結び直す。hold の削除と結びつきの書き込みは 1 つの transaction
+- 本番は何も変わらない（`PUBLISHER_ENABLED` は無い）。ゲートの CLI と gateParity は触っていない
+
 ### Fixed — ゲートの G4(b) と fixture の穴、削除の commit の記録（段階 3 PR8c の分割 1、Refs #884 #881 #875）
 
 - G4(b) は監査の fixture の監査済みテーマを全部見る。fixture に項目があるのに配っていないテーマ（監査済みテーマを消して fixture を残した。削除が `cursor..T` の外だと前は通った）を落とす。人の手の正しい削除は同じ PR で fixture の項目も消す
