@@ -47,6 +47,8 @@ describe("#849 snapshot-capture.yml", () => {
     expect(doc.permissions).toEqual({});
     expect(jobs.map(([id]) => id)).toEqual(["capture"]);
     expect(job.permissions).toEqual({ contents: "read" });
+    // #851: the token-bearing job runs only from develop.
+    expect(job.if).toBe("github.ref == 'refs/heads/develop'");
     expect(job.strategy["max-parallel"]).toBe(1);
     expect(job.strategy.matrix.theme).toEqual([
       "flash-attention",
@@ -155,5 +157,22 @@ describe("#849 snapshot-capture.yml", () => {
     expect(step(ARTIFACT).with.path).toBe("${{ runner.temp }}/out");
     expect(raw).toContain('--out "$RUNNER_TEMP/snapshot.tar.gz"');
     expect(raw).not.toMatch(/\$RUNNER_TEMP\/out\/snapshot/);
+  });
+  it("#860: the runner replay's embedding drift lands in run.json and the step summary (report only)", () => {
+    const write = steps.find((x) => String(x.name ?? "").startsWith("Write run.json")) as YamlDoc;
+    const run = write.run as string;
+    expect(run).toContain("replay-report.json");
+    expect(run).toContain(".embedding_drift");
+    expect(run).toMatch(/runner_replay: \{[^}]*embedding_drift: drift, batch_sensitivity: sens \}/);
+    expect(run).toContain("embedding drift |");
+    // #864: the batch sensitivity rides along (report only).
+    expect(run).toContain(".batch_sensitivity");
+    expect(run).toContain("batch sensitivity |");
+    // #864: the capture names its CPU (the frozen vectors depend on it).
+    expect(run).toMatch(/cpu: \(require\("os"\)\.cpus\(\)\[0\] \|\| \{\}\)\.model \|\| null/);
+    // The replay step itself is unchanged: the drift never fails the job.
+    const replay = step(REPLAY).run as string;
+    expect(replay).not.toContain("embedding_drift");
+    expect(replay).toContain("snapshotReplayCli.ts");
   });
 });

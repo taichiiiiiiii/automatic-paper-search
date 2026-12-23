@@ -26,7 +26,12 @@ run-name: "snapshot-capture: ${{ inputs.snapshot_id }} / now=${{ inputs.now }} /
 #     with no interface (`unshare --net`; a probe first proves nothing gets
 #     out), then the comparator with --require-identical: byte parity or the
 #     job fails. The capture is also compared with the published lineage
-#     (reference only: the live APIs have moved since the audit).
+#     (reference only: the live APIs have moved since the audit). #860: the
+#     replay report also carries `embedding_drift` — this runner's model
+#     recomputing every vector the replay's topic gate used (report only;
+#     the frozen vectors keep the replay byte-identical). #864: in the run's
+#     own model batches (CPU difference only), plus `batch_sensitivity`
+#     (the same texts one per batch on this runner; report only).
 #  5. upload=true: PUT the archive and run.json (args, features, sha256,
 #     restore time, verdicts, a ready start body) to the pipeline Worker
 #     (`/api/pipeline/snapshot`, bearer PAPERPILOT_PIPELINE_TOKEN — the
@@ -65,6 +70,10 @@ permissions: {}
 
 jobs:
   capture:
+    # #851: this job carries the S2 / OpenAlex / Groq / Pacer / pipeline
+    # tokens: it runs only from develop (a dispatch on another ref is
+    # skipped, so a branch can never make it run edited steps with them).
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -315,6 +324,12 @@ jobs:
             let pub = null;
             try { pub = JSON.parse(fs.readFileSync(`${out}/parity-published.json`, "utf8")); } catch { pub = null; }
             const replay = JSON.parse(fs.readFileSync(`${out}/parity-replay.json`, "utf8"));
+            // #860: the model of this runner vs the frozen vectors (report only; no apostrophes in this single-quoted script).
+            let drift = null;
+            try { drift = JSON.parse(fs.readFileSync(`${out}/replay-report.json`, "utf8")).embedding_drift ?? null; } catch { drift = null; }
+            // #864: one text per batch vs the batches of the run (report only).
+            let sens = null;
+            try { sens = JSON.parse(fs.readFileSync(`${out}/replay-report.json`, "utf8")).batch_sensitivity ?? null; } catch { sens = null; }
             const lineageSha = crypto.createHash("sha256").update(fs.readFileSync(`${out}/capture/lineage.json`)).digest("hex");
             const args = ["--theme", env.THEME_NAME, "--depth", "1", "--seeds", "5", "--width", "8",
               "--since-year", "2018", "--llm-strict", "ambiguous", "--primary-source", "openalex", "--now", env.NOW];
@@ -333,8 +348,11 @@ jobs:
                 exit_code: manifest.exit_code,
                 git_sha: manifest.run.git_sha,
                 lineage_sha256: lineageSha,
+                // #864: the q8 vectors differ between CPU families (ARM vs
+                // x64, and x64 runners of different models), so name it.
+                cpu: (require("os").cpus()[0] || {}).model || null,
               },
-              runner_replay: { verdict: replay.verdict, restore_ms: Number(env.RESTORE_MS) },
+              runner_replay: { verdict: replay.verdict, restore_ms: Number(env.RESTORE_MS), embedding_drift: drift, batch_sensitivity: sens },
               // "container" = this capture, "github" = the published file.
               published: pub === null ? null : {
                 verdict: pub.verdict,
@@ -348,8 +366,10 @@ jobs:
             };
             fs.writeFileSync(`${out}/run.json`, JSON.stringify(run, null, 2) + "\n");
             const vsPub = pub === null ? "no report" : `${pub.verdict} (nodes ${pub.lineage.nodes.container}/${pub.lineage.nodes.github}, common ${pub.lineage.nodes.common}; edges ${pub.lineage.edges.container}/${pub.lineage.edges.github}, common ${pub.lineage.edges.common})`;
-            const line = `| ${env.SLUG} | ${manifest.requests} | ${env.SHA256.slice(0, 12)}… (${env.BYTES} B) | ${replay.verdict} | ${env.RESTORE_MS} ms | ${vsPub} |`;
-            fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `| theme | requests | archive | runner replay | restore | vs published |\n|---|---|---|---|---|---|\n${line}\n`);
+            const vsDrift = drift === null ? "not measured" : `max |diff| ${drift.max_abs_diff}, min cos ${drift.min_cosine}, gate ${drift.gate_changed}/${drift.gate_papers}, recomputed ${drift.recomputed}${drift.warn ? " (warn)" : ""}`;
+            const vsSens = sens === null ? "not measured" : `max |diff| ${sens.max_abs_diff}, min cos ${sens.min_cosine}, gate ${sens.gate_changed}, batches ${sens.multi}/${sens.batches} multi`;
+            const line = `| ${env.SLUG} | ${manifest.requests} | ${env.SHA256.slice(0, 12)}… (${env.BYTES} B) | ${replay.verdict} | ${env.RESTORE_MS} ms | ${vsDrift} | ${vsSens} | ${vsPub} |`;
+            fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `| theme | requests | archive | runner replay | restore | embedding drift | batch sensitivity | vs published |\n|---|---|---|---|---|---|---|---|\n${line}\n`);
             console.log(line);
           ' "$out"
 

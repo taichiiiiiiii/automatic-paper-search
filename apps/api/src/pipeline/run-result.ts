@@ -59,11 +59,125 @@ export interface RunSummary {
    * host + sha256 check + unpack), milliseconds; absent for a networked
    * build, null when the restore failed. */
   restore?: number | null;
+  /** #860: a snapshot replay's embedding drift — the Container's model vs
+   * the frozen vectors (apps/pipeline embeddingDrift.ts); null when it was
+   * not measured. Report only. */
+  embedding_drift?: EmbeddingDriftSummary | null;
+  /** #864: the same texts one per batch vs the run's batches on the same
+   * machine (apps/pipeline embeddingDrift.ts BatchSensitivity); null when
+   * not measured. Report only. */
+  batch_sensitivity?: BatchSensitivitySummary | null;
+}
+
+/** #864: numbers only. */
+export interface BatchSensitivitySummary {
+  batches: number;
+  multi: number;
+  max_abs_diff: number;
+  min_cosine: number;
+  gate_changed: number;
+  ms: number;
+}
+
+const SENSITIVITY_KEYS = [
+  "batches",
+  "multi",
+  "max_abs_diff",
+  "min_cosine",
+  "gate_changed",
+  "ms",
+] as const;
+
+/** #860: numbers and one boolean only. */
+export interface EmbeddingDriftSummary {
+  vectors: number;
+  recomputed: number;
+  max_abs_diff: number;
+  min_cosine: number;
+  gate_papers: number;
+  gate_changed: number;
+  warn: boolean;
+  ms: number;
+}
+
+const DRIFT_KEYS = [
+  "vectors",
+  "recomputed",
+  "max_abs_diff",
+  "min_cosine",
+  "gate_papers",
+  "gate_changed",
+  "warn",
+  "ms",
+] as const;
+
+const finiteIn = (v: unknown, lo: number, hi: number): v is number =>
+  typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+
+/** #860: exactly the drift keys, each bounded; anything else is refused. */
+export function parseEmbeddingDrift(value: unknown): EmbeddingDriftSummary | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const keys = Object.keys(v);
+  if (keys.length !== DRIFT_KEYS.length || !DRIFT_KEYS.every((k) => Object.hasOwn(v, k)))
+    return null;
+  if (
+    !boundedInt(v.vectors, MAX_COUNT) ||
+    !boundedInt(v.recomputed, MAX_COUNT) ||
+    !boundedInt(v.gate_papers, MAX_COUNT) ||
+    !boundedInt(v.gate_changed, MAX_COUNT) ||
+    !boundedInt(v.ms, 2 * PIPELINE_MAX_RUN_MS) ||
+    !finiteIn(v.max_abs_diff, 0, 2) ||
+    !finiteIn(v.min_cosine, -1, 1) ||
+    typeof v.warn !== "boolean" ||
+    v.gate_changed > v.gate_papers
+  )
+    return null;
+  return {
+    vectors: v.vectors,
+    recomputed: v.recomputed,
+    max_abs_diff: v.max_abs_diff,
+    min_cosine: v.min_cosine,
+    gate_papers: v.gate_papers,
+    gate_changed: v.gate_changed,
+    warn: v.warn,
+    ms: v.ms,
+  };
+}
+
+/** #864: exactly the sensitivity keys, each bounded; anything else is refused. */
+export function parseBatchSensitivity(value: unknown): BatchSensitivitySummary | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const keys = Object.keys(v);
+  if (
+    keys.length !== SENSITIVITY_KEYS.length ||
+    !SENSITIVITY_KEYS.every((k) => Object.hasOwn(v, k))
+  )
+    return null;
+  if (
+    !boundedInt(v.batches, MAX_COUNT) ||
+    !boundedInt(v.multi, MAX_COUNT) ||
+    !boundedInt(v.gate_changed, MAX_COUNT) ||
+    !boundedInt(v.ms, 2 * PIPELINE_MAX_RUN_MS) ||
+    !finiteIn(v.max_abs_diff, 0, 2) ||
+    !finiteIn(v.min_cosine, -1, 1) ||
+    v.multi > v.batches
+  )
+    return null;
+  return {
+    batches: v.batches,
+    multi: v.multi,
+    max_abs_diff: v.max_abs_diff,
+    min_cosine: v.min_cosine,
+    gate_changed: v.gate_changed,
+    ms: v.ms,
+  };
 }
 
 const SUMMARY_KEYS = ["schema", "exitCode", "status", "nodes", "edges", "gate", "duration"];
 /** #849: optional keys (older wrappers send none). */
-const OPTIONAL_SUMMARY_KEYS = ["restore"];
+const OPTIONAL_SUMMARY_KEYS = ["restore", "embedding_drift", "batch_sensitivity"];
 /** A restore longer than this is not a plausible snapshot restore. */
 export const MAX_RESTORE_MS = 30 * 60_000;
 const MAX_COUNT = 1_000_000;
@@ -93,6 +207,16 @@ export function parseRunSummary(value: unknown): RunSummary | null {
   if (!boundedInt(v.duration, 2 * PIPELINE_MAX_RUN_MS)) return null;
   if (Object.hasOwn(v, "restore") && v.restore !== null && !boundedInt(v.restore, MAX_RESTORE_MS))
     return null;
+  let drift: EmbeddingDriftSummary | null | undefined;
+  if (Object.hasOwn(v, "embedding_drift")) {
+    drift = v.embedding_drift === null ? null : parseEmbeddingDrift(v.embedding_drift);
+    if (drift === null && v.embedding_drift !== null) return null;
+  }
+  let sensitivity: BatchSensitivitySummary | null | undefined;
+  if (Object.hasOwn(v, "batch_sensitivity")) {
+    sensitivity = v.batch_sensitivity === null ? null : parseBatchSensitivity(v.batch_sensitivity);
+    if (sensitivity === null && v.batch_sensitivity !== null) return null;
+  }
   const summary: RunSummary = {
     schema: RUN_SUMMARY_SCHEMA,
     exitCode: v.exitCode,
@@ -103,6 +227,8 @@ export function parseRunSummary(value: unknown): RunSummary | null {
     duration: v.duration,
   };
   if (Object.hasOwn(v, "restore")) summary.restore = v.restore as number | null;
+  if (drift !== undefined) summary.embedding_drift = drift;
+  if (sensitivity !== undefined) summary.batch_sensitivity = sensitivity;
   return summary;
 }
 

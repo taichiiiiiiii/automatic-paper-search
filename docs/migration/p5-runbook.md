@@ -815,7 +815,9 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
    ```
    各テーマのジョブが「runner の再生 = capture」（`--require-identical`）で緑なら runner 側は合格。step summary に「要求の数・archive の sha256・runner の再生の判定・復元の時間・公開中の lineage との比較」の表が出る。artifact `snapshot-capture-<theme>-<run>-1` に `run.json`（Container の start に渡す `args`・`features`・`snapshot` と、capture の `lineage.json` の sha256）・capture と再生の `lineage.json`・報告。snapshot そのもの（API の生の答え）は artifact に入れない。R2 の `snapshots/<theme>/<id>/` にだけある。
    - upload の step が 404 なら `PIPELINE_ENABLED` が off。409 `exists` なら同じ `snapshot_id` が既にある（新しい id で流し直す）。
-3. Container で再生（テーマごと。`run.json` の `start_body` の `runId` だけ新しくする）:
+   - このワークフローは秘密を使うので develop からだけ動く（#851: `--ref` が develop 以外ならジョブは skip）。
+   - **upload が終わったら（緑でも赤でも）すぐにスイッチを切る**（#851）: `printf 'y\n' | pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`、`/status` が 404 になるのを確かめる。Container の再生を続けて流すときは、3. の直前にもう一度 1. で入れる（使うあいだだけ on）。
+3. Container で再生（テーマごと。`run.json` の `start_body` の `runId` だけ新しくする。直前に 1. でスイッチを入れる。1 本ずつ）:
    ```bash
    U=https://paperpilot-pipeline.puuptdbkh082.workers.dev
    D=$(mktemp -d); gh run download <run id> -D "$D"
@@ -826,6 +828,7 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
    curl -s -X POST "$U/api/pipeline/status" -H @"$H" -H 'content-type: application/json' -d '{"slot":"shadow-0"}' | jq '{running, exitCode, run: {outcome: .run.outcome, endedAt: .run.endedAt, snapshot: .run.snapshot}, summary, r2}'
    ```
    start が 409 `snapshot_missing` なら upload されていない（R2 のキーは `snapshots/<theme>/<id>/snapshot.tar.gz`）。exitCode 2 で `summary.restore` が null なら復元の失敗（sha256 違いなど）。exitCode 2 で `restore` が数なら引数か features が capture と違う（`run.json` の `start_body` をそのまま使う）。exitCode 7 なら snapshot に無い要求（不具合として記録）。
+   #860: 再生の後の `summary.embedding_drift` は、Container のモデルで計算し直したベクトルと capture のベクトルのずれ（`max_abs_diff`・`min_cosine`）と、話題の門の判定が変わる論文の数（`gate_changed` / `gate_papers`）。報告だけで、合否には使わない（`warn: true` は 1e-3 / 0.9999 を超えたという印）。`null` は測れなかった（モデルが読めないなど）。runner 側の同じ数は `run.json` の `runner_replay.embedding_drift` と step summary。
 4. R2 から落として比べる（上の「影の生成を R2 に残し…」の 4. と同じ落とし方）:
    ```bash
    pnpm exec tsx apps/pipeline/src/parity/shadowParityCli.ts --container "$D/container" \
@@ -835,19 +838,31 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 5. 4 テーマ終わったら必ず: 両方の slot を stop、`printf 'y\n' | pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`、`/status` が 404、`wrangler containers instances` が 0、本番の `/api/health` が `accepting: true`。
 6. 4 テーマの判定・復元の時間（`summary.restore`）・CLI の時間・全体の時間を #758 と #849 にコメントし、下の表を更新する。
 
+### 埋め込みの参照ベクトルを作り直す（#860・#862）
+
+`apps/pipeline/src/lineage/theme/topicEmbeddingReference-v1.json` は、`container-image.yml` の検査（image のモデルで 5 つの決まった文を埋め込み、各成分の差 ≤ 1e-3・コサイン ≥ 0.9999 で比べる）の基準。GitHub の ubuntu runner で計算したもの（今の版は run 51187315311、Intel Xeon 8573C）。作り直すのは、話題の埋め込みのモデル・revision・dtype・`REFERENCE_TEXTS` を変えたとき、または runner の数値そのものが変わって検査が落ちたときだけ。Mac で `--write` しない（arm64 は差 5.6e-3 で許容の外）。
+
+1. Issue を立て、ブランチを切る。
+2. そのブランチだけの一時ジョブを `container-image.yml` に足す（#860 で使った `reference-bootstrap`。`git show 53c198d3:.github/workflows/container-image.yml` にある）。中身: checkout → `./.github/actions/setup-pnpm` → `bakeTopicModelCli.ts "$RUNNER_TEMP/models"` → `REFERENCE_GENERATED_ON="GitHub ubuntu-latest runner, <この run の URL>"` を env にして `embeddingReferenceCli.ts --write "$RUNNER_TEMP/ref/topicEmbeddingReference-v1.json" --model-dir "$RUNNER_TEMP/models"` → `lscpu | grep 'Model name'`（CPU 名をログに残す）→ `upload-artifact`（名前 `embedding-reference`）。秘密・ネットワークの外への書き込みは使わない。
+3. push して PR を出し、`gh run download <run id> -n embedding-reference` で落とす。ファイルを置き換え、`pnpm exec biome format --write apps/pipeline/src/lineage/theme/topicEmbeddingReference-v1.json` で整形する（整形しないと CI の biome で落ちる）。
+4. 一時ジョブを消して push する（マージの前に必ず。残すと develop で毎回動く）。同じ PR の `build` ジョブの「Embedding numbers match the runner reference」が新しい基準で緑なこと（別の CPU の runner で差 ~5e-8 が目安）を確かめる。drift set に関わるテストが落ちたら `driftSetCli.ts --write` をやり直す。
+5. PR の本文と Issue に、基準を作った run・CPU 名と、検査の run・CPU 名・差を書く。
+
 ### 段階 2 の完了の判定（design 56 §4.1 の受け入れ）
 
 「道具ができた」では完了にしない。次がすべて**測れて**記録されたときだけ完了:
 
 | 受け入れ | 何で測る | 今（2026-12-23） |
 |---|---|---|
-| (1) 必須: 凍結した snapshot（`PAPERPILOT_OFFLINE_CAPTURE` で取ったもの）からのオフライン再生で、GitHub の runner と Container の出力がバイト一致。監査済み 4 テーマは公開中の `lineage.json` とも比べる | 上の「オフライン再生の受け入れ（#849）」: 同じ tar を runner と Container で再生し、`shadowParityCli.ts --require-identical` で `identical`（`--now` で時計を固定するので `generated_at` も一致）。4 テーマぶん。公開中の `lineage.json` との比較は参考（上流が動いているので一致しない） | **未測定**。道は #849 でできた（runner の再生と Container の再生の両方をテストで通した）。merge と deploy の後に手順を流す |
+| (1) 必須: 凍結した snapshot（`PAPERPILOT_OFFLINE_CAPTURE` で取ったもの）からのオフライン再生で、GitHub の runner と Container の出力がバイト一致。監査済み 4 テーマの公開中の `lineage.json` との比較は参考（#858） | 上の「オフライン再生の受け入れ（#849）」: 同じ tar を runner と Container で再生し、`shadowParityCli.ts --require-identical` で `identical`（`--now` で時計を固定するので `generated_at` も一致）。4 テーマぶん。公開中の `lineage.json` との比較は参考（上流が動いているので一致しない） | **済み（2026-12-23）**: snapshot `acc3-20261223`（run 51176571244）で 4/4 テーマとも runner・Container が `identical`。公開中の版とは 4/4 とも違う（参考。段階は 4/4 とも `blocked`）。#857 の後の再生は capture の埋め込みのベクトルを使うので、Container の CPU での埋め込みの数値は別に確かめる（design 56 §4.1 の #858 の注） |
 | (2) ネットワークありの生成は参考 | 上の手順 1〜6（一致は求めない。差を分類して記録） | 影の run 2 本は数だけ（15/51 対 14/46）。この PR の後に比較 CLI で中身を記録する |
-| (3) 段ごとの時間（cold start・復元・生成） | `status` の `run.startedAt`・`run.endedAt`・`summary.duration`（CLI の実時間）・`summary.restore`（snapshot の取得＋確認＋展開、#849）、start の応答までの時間 | 2 本目: 全体 219 s・CLI 195 s。復元は #849 の手順で測る。#849 から `run.endedAt`・`outcome` は `/status`・要約・アラームのどれでも埋まる（前は monitor が失われると空のまま） |
+| (3) 段ごとの時間（cold start・復元・生成） | `status` の `run.startedAt`・`run.endedAt`・`summary.duration`（CLI の実時間）・`summary.restore`（snapshot の取得＋確認＋展開、#849）、start の応答までの時間 | 2 本目: 全体 219 s・CLI 195 s。復元は 4 テーマで 439〜610 ms、再生の CLI は 73〜309 s（#849 のコメント）。#849 から `run.endedAt`・`outcome` は `/status`・要約・アラームのどれでも埋まる（前は monitor が失われると空のまま） |
 | (4) Container の環境と image に秘密が無い | `container-image.yml` の検査、`pipeline.test.ts`（置き字だけ）、#845 の R2 に秘密の値を書かない検査 | テストで済み |
 | (5) outbound の検査（許可リスト外・`http:`・Host の偽装・鍵つき 3xx の拒否） | `apps/api/src/egress/` のテスト | テストで済み |
 
 (1) が `identical` になり、(2)・(3) が 1 本以上記録され、(4)・(5) のテストが緑なら、#758 に「段階 2 完了」と書いて design 56 §4.1 の表を更新する。
+
+**判定（2026-12-23、#858）: 段階 2 は完了**。(1) 4/4 `identical`、(2)・(3) 記録済み、(4)・(5) テスト緑。
 
 ## 実施記録
 

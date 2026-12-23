@@ -23,6 +23,10 @@ on:
       - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbeddingWorker.mjs"
+      # #860: the embedding-numbers smoke and its pinned runner reference.
+      - "apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts"
+      - "apps/pipeline/src/lineage/theme/topicEmbeddingReference-v1.json"
+      - "apps/pipeline/src/lineage/theme/embeddingDrift.ts"
       # #817 L1: the Container's start() command is built here; the smoke
       # below runs exactly that command inside the image.
       - "apps/api/src/pipeline/container-env.ts"
@@ -103,6 +107,17 @@ jobs:
             node --import tsx apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts \
             data/state/lineage-cache/models --offline
 
+      - name: Embedding numbers match the runner reference with no network (#860)
+        run: |
+          # Model load alone does not prove the numbers: embed fixed texts with
+          # the image's baked model and compare them with vectors pinned from a
+          # GitHub ubuntu runner (max |diff| <= 1e-3, cosine >= 0.9999).
+          set -euo pipefail
+          # The CPU matters for float results (#856): name it in the log.
+          lscpu | grep -m1 'Model name' || true
+          docker run --rm --network none --user node --entrypoint node "$IMAGE" \
+            --import tsx apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts --check
+
       - name: The exact Container start() command runs with no network as USER node (#817)
         run: |
           # container.start() replaces the image's ENTRYPOINT + CMD with
@@ -131,3 +146,4 @@ jobs:
           # #841: the wrapper reports the CLI's exit code in one summary line
           # (no result URL outside the Durable Object, so nothing is posted).
           grep -E '^[A-Z_]+ \{"schema":"pipeline-run-summary-v1","exitCode":2,' start.log
+

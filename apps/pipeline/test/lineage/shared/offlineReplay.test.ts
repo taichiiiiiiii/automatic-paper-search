@@ -26,6 +26,8 @@ import {
   failClosedEmbedder,
   findSecretHits,
   findSecretsInSnapshot,
+  freezeEmbeddings,
+  frozenEmbeddingProblem,
   isSecretParamName,
   OFFLINE_ALLOW_MISMATCH_ENV,
   OFFLINE_CAPTURE_ENV,
@@ -33,11 +35,17 @@ import {
   OFFLINE_REPLAY_ENV,
   OfflineReplayMissError,
   offlineModeFromEnv,
+  readFrozenEmbeddings,
   redactUrl,
   requestKey,
   resolveGitSha,
+  SNAPSHOT_EMBEDDINGS_FILE,
   startOfflineSession,
 } from "../../../src/lineage/shared/offlineReplay.js";
+import {
+  CachedTopicEmbedder,
+  embeddingCachePath,
+} from "../../../src/lineage/theme/topicEmbedding.js";
 
 const SECRET = "sk-live-0123456789abcdef";
 const EMAIL = "someone@example.org";
@@ -722,5 +730,150 @@ describe("#758 hardening", () => {
     expect(() => assertSnapshotComplete(snap)).toThrow(/incomplete/);
     cap?.finish(0, silent);
     expect(assertSnapshotComplete(snap).complete).toBe(true);
+  });
+});
+
+describe("#856: the capture's embedding vectors travel with the snapshot", () => {
+  const MODEL = "Xenova/bge-small-en-v1.5";
+  const REV = "ea104dacec62c0de699686887e3f920caeb4f3e3";
+  /** An embedder whose numbers depend on the "CPU" it runs on. */
+  const cpu = (bias: number) => ({
+    model: MODEL,
+    revision: REV,
+    queryPrefix: "",
+    calls: 0,
+    async embed(texts: readonly string[]) {
+      this.calls += 1;
+      // #860: the model's real shape (384 dims), or the replay refuses it.
+      return texts.map((t) =>
+        Array.from({ length: 384 }, (_, i) => (i === 0 ? t.length / 10 + bias : 0.5 - bias)),
+      );
+    },
+  });
+
+  it("a replay on another CPU uses the capture's vectors, not its own", async () => {
+    const snap = join(tmp, "snap");
+    globalThis.fetch = fakeNetwork().fetch;
+    const cap = startOfflineSession({ cacheDir, env: captureEnv(snap), log: silent });
+    // The capture's run computes two vectors on the runner's CPU.
+    const runner = cpu(0.01234);
+    const capEmb = new CachedTopicEmbedder(runner, join(cap?.deps.cacheDir ?? "", "embeddings"));
+    const captured = await capEmb.embed(["flash attention", "ring attention"]);
+    writeFileSync(join(cacheDir, "embeddings", "stray.json"), "{}");
+    expect(cap?.finish(0, silent)).toBe(0);
+    const frozen = JSON.parse(readFileSync(join(snap, SNAPSHOT_EMBEDDINGS_FILE), "utf8"));
+    // Only the run's own vectors (not the pre-run copy's v.json, not strays).
+    expect(Object.keys(frozen).sort()).toEqual(
+      ["flash attention", "ring attention"]
+        .map((x) => embeddingCachePath("", MODEL, REV, x).replace(/^\//, ""))
+        .sort(),
+    );
+
+    globalThis.fetch = (async () => {
+      throw new Error("network used during replay");
+    }) as typeof fetch;
+    const rep = startOfflineSession({ cacheDir, env: { [OFFLINE_REPLAY_ENV]: snap }, log: silent });
+    const container = cpu(-0.04321);
+    const repEmb = new CachedTopicEmbedder(container, join(rep?.deps.cacheDir ?? "", "embeddings"));
+    // Before #856 the replay recomputed these with its own CPU's numbers.
+    expect(await repEmb.embed(["flash attention", "ring attention"])).toEqual(captured);
+    expect(container.calls).toBe(0);
+    rep?.finish(0, silent);
+  });
+
+  it("a malformed embeddings file refuses the snapshot before anything changes", () => {
+    const snap = join(tmp, "snap");
+    globalThis.fetch = fakeNetwork().fetch;
+    startOfflineSession({ cacheDir, env: captureEnv(snap), log: silent })?.finish(0, silent);
+    const before = globalThis.fetch;
+    for (const bad of ["[1,2]", "{not json", JSON.stringify({ "../../evil.json": {} })]) {
+      writeFileSync(join(snap, SNAPSHOT_EMBEDDINGS_FILE), bad);
+      const env: NodeJS.ProcessEnv = { [OFFLINE_REPLAY_ENV]: snap, PAPERPILOT_S2_API_KEY: "k" };
+      expect(() => startOfflineSession({ cacheDir, env, log: silent })).toThrow(/embeddings/);
+      expect(env.PAPERPILOT_S2_API_KEY).toBe("k");
+      expect(globalThis.fetch).toBe(before);
+    }
+  });
+});
+
+describe("#860: frozen vectors are checked one by one; freezing compares content", () => {
+  const MODEL = "Xenova/bge-small-en-v1.5";
+  const REV = "ea104dacec62c0de699686887e3f920caeb4f3e3";
+  const name = (text: string) => embeddingCachePath("", MODEL, REV, text).replace(/^\//, "");
+  const vec = (x = 0.01) => Array.from({ length: 384 }, (_, i) => (i % 7) * x);
+  const good = () => ({ model: MODEL, revision: REV, vector: vec() });
+
+  it("frozenEmbeddingProblem: model, revision, file name, 384 finite numbers", () => {
+    expect(frozenEmbeddingProblem(name("a"), good())).toBeNull();
+    const bad: [string, unknown, RegExp][] = [
+      [name("a"), [1, 2], /not an object/],
+      [name("a"), { ...good(), model: "other/model" }, /model/],
+      [name("a"), { ...good(), revision: "0".repeat(40) }, /revision/],
+      [embeddingCachePath("", "other/model", REV, "a").replace(/^\//, ""), good(), /file name/],
+      [name("a"), { ...good(), vector: "1,2" }, /not an array/],
+      [name("a"), { ...good(), vector: [0.1, 0.2] }, /2 dimensions, want 384/],
+      [name("a"), { ...good(), vector: [...vec().slice(1), null] }, /finite/],
+      [name("a"), { ...good(), vector: [...vec().slice(1), "0.1"] }, /finite/],
+      ["v.json", good(), /file name/],
+    ];
+    for (const [n, v, why] of bad) expect(frozenEmbeddingProblem(n, v)).toMatch(why);
+  });
+
+  it("readFrozenEmbeddings refuses a snapshot with one bad vector (before #860 it was accepted)", () => {
+    const snap = join(tmp, "snap");
+    mkdirSync(snap, { recursive: true });
+    const ok = { [name("a")]: good(), [name("b")]: good() };
+    writeFileSync(join(snap, SNAPSHOT_EMBEDDINGS_FILE), JSON.stringify(ok));
+    expect(readFrozenEmbeddings(snap).size).toBe(2);
+    for (const broken of [
+      { ...good(), vector: [0.1, 0.2] },
+      { ...good(), vector: vec().map((x, i) => (i === 3 ? null : x)) },
+      { model: MODEL, vector: vec() },
+      {},
+    ]) {
+      writeFileSync(
+        join(snap, SNAPSHOT_EMBEDDINGS_FILE),
+        JSON.stringify({ ...ok, [name("c")]: broken }),
+      );
+      expect(() => readFrozenEmbeddings(snap)).toThrow(/is not a usable vector.*refused/);
+    }
+  });
+
+  it("a replay with a bad frozen vector is refused before anything changes", () => {
+    const snap = join(tmp, "snap");
+    globalThis.fetch = fakeNetwork().fetch;
+    startOfflineSession({ cacheDir, env: captureEnv(snap), log: silent })?.finish(0, silent);
+    writeFileSync(
+      join(snap, SNAPSHOT_EMBEDDINGS_FILE),
+      JSON.stringify({ [name("a")]: { ...good(), vector: [1, 2] } }),
+    );
+    const before = globalThis.fetch;
+    const env: NodeJS.ProcessEnv = { [OFFLINE_REPLAY_ENV]: snap, PAPERPILOT_S2_API_KEY: "k" };
+    expect(() => startOfflineSession({ cacheDir, env, log: silent })).toThrow(/usable vector/);
+    expect(env.PAPERPILOT_S2_API_KEY).toBe("k");
+    expect(globalThis.fetch).toBe(before);
+  });
+
+  it("freeze: an entry the run rewrote under the same name is frozen (content, not only name)", () => {
+    const snap = join(tmp, "snap");
+    mkdirSync(join(snap, "cache", "embeddings"), { recursive: true });
+    const run = join(tmp, "run-cache");
+    mkdirSync(join(run, "embeddings"), { recursive: true });
+    // Pre-run copy: "same" unchanged, "torn" torn; the run rewrote "torn".
+    const same = JSON.stringify(good());
+    writeFileSync(join(snap, "cache", "embeddings", name("same")), same);
+    writeFileSync(join(run, "embeddings", name("same")), same);
+    writeFileSync(join(snap, "cache", "embeddings", name("torn")), '{"model":');
+    writeFileSync(join(run, "embeddings", name("torn")), JSON.stringify(good()));
+    writeFileSync(join(run, "embeddings", name("new")), JSON.stringify(good()));
+    // Never frozen: a wrong-shaped vector (the replay would refuse it all).
+    writeFileSync(
+      join(run, "embeddings", name("short")),
+      JSON.stringify({ ...good(), vector: [1, 2] }),
+    );
+    expect(freezeEmbeddings(run, snap)).toBe(2);
+    const frozen = JSON.parse(readFileSync(join(snap, SNAPSHOT_EMBEDDINGS_FILE), "utf8"));
+    expect(Object.keys(frozen).sort()).toEqual([name("new"), name("torn")].sort());
+    expect(readFrozenEmbeddings(snap).size).toBe(2);
   });
 });

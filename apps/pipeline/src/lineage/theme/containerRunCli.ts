@@ -34,6 +34,16 @@
  * + unpack) is the summary's `restore` (ms). A restore that fails ends the
  * run with exit 2 (`restore: null`) and no CLI run.
  *
+ * #860: after a replay, the wrapper recomputes every vector the replay's
+ * topic gate used with the Container's own model (from the trace the CLI
+ * wrote at `PAPERPILOT_OFFLINE_EMBEDDING_TRACE` in the wrapper's temp
+ * directory) and adds `embedding_drift` (numbers only, report only; see
+ * `embeddingDrift.ts`) to the summary. The frozen vectors keep the replay
+ * byte-identical; this measures whether the Container's numbers would have
+ * matched the runner's in a live build. #864: the recompute uses the run's
+ * own model batches (CPU difference only) and the summary also carries
+ * `batch_sensitivity` (the same texts one per batch; report only).
+ *
  * The child never inherits the wrapper's own `PAPERPILOT_RUN_*` variables
  * (they are not behaviour flags of the build; a replay would otherwise see
  * them as a flag difference from the runner's capture).
@@ -55,6 +65,14 @@ import { isMain } from "../../shared/cli/isMain.js";
 import { OFFLINE_REPLAY_ENV } from "../shared/offlineReplay.js";
 import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotArchive.js";
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
+import {
+  type BatchSensitivity,
+  driftAfterReplay,
+  EMBEDDING_TRACE_ENV,
+  EMBEDDING_TRACE_FILE,
+  type EmbeddingDrift,
+  replayModelCacheDir,
+} from "./embeddingDrift.js";
 import { evaluateTheme, loadGuardContext } from "./publishGuard.js";
 import { sanitizeTheme, themeSlug } from "./slug.js";
 
@@ -67,6 +85,10 @@ export const THEME_CLI_PATH = join(HERE, "cli.ts");
  * PIPELINE_RESULT_URL_ENV; a test pins the two names equal). */
 export const RUN_RESULT_URL_ENV = "PAPERPILOT_RUN_RESULT_URL";
 export const RUN_SUMMARY_LINE_PREFIX = "PAPERPILOT_RUN_SUMMARY ";
+/** #860: one stdout line with the replay's embedding drift. */
+export const RUN_EMBEDDING_DRIFT_LINE_PREFIX = "PAPERPILOT_RUN_EMBEDDING_DRIFT ";
+/** #864: one stdout line with the replay's batch sensitivity. */
+export const RUN_BATCH_SENSITIVITY_LINE_PREFIX = "PAPERPILOT_RUN_BATCH_SENSITIVITY ";
 export const RUN_SUMMARY_SCHEMA = "pipeline-run-summary-v1";
 const POST_TIMEOUT_MS = 10_000;
 
@@ -91,6 +113,12 @@ export interface RunSummary {
   duration: number;
   /** #849: snapshot replay only — restore time in ms (null = failed). */
   restore?: number | null;
+  /** #860: snapshot replay only — this machine's model vs the frozen
+   * vectors (null = not measured). Report only. */
+  embedding_drift?: EmbeddingDrift | null;
+  /** #864: snapshot replay only — the same texts one per batch on this
+   * machine vs the run's batches (null = not measured). Report only. */
+  batch_sensitivity?: BatchSensitivity | null;
 }
 
 /** #849: set by the Durable Object for a snapshot replay (apps/api
@@ -104,10 +132,14 @@ export const RUN_ENV_PREFIX = "PAPERPILOT_RUN_";
 const SNAPSHOT_GET_TIMEOUT_MS = 5 * 60_000;
 
 /** The CLI's env: the wrapper's minus its own `PAPERPILOT_RUN_*` (and any
- * inherited offline switch), plus `PAPERPILOT_OFFLINE_REPLAY` for a replay. */
+ * inherited offline switch), plus `PAPERPILOT_OFFLINE_REPLAY` for a replay
+ * and (#860) `PAPERPILOT_OFFLINE_EMBEDDING_TRACE` when the wrapper wants the
+ * replay's embedding trace (never a behaviour flag: `PAPERPILOT_OFFLINE_*`
+ * is excluded from the run record). */
 export function childEnv(
   env: Readonly<Record<string, string | undefined>>,
   replayDir: string | null,
+  tracePath: string | null = null,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
@@ -115,7 +147,10 @@ export function childEnv(
       continue;
     out[k] = v;
   }
-  if (replayDir !== null) out[OFFLINE_REPLAY_ENV] = replayDir;
+  if (replayDir !== null) {
+    out[OFFLINE_REPLAY_ENV] = replayDir;
+    if (tracePath !== null) out[EMBEDDING_TRACE_ENV] = tracePath;
+  }
   return out;
 }
 
@@ -129,6 +164,11 @@ export function snapshotSha(env: Readonly<Record<string, string | undefined>>): 
  * #849: fetches the run's snapshot from the run-result host, verifies the
  * sha256 and unpacks it into a fresh directory under `parent`. Throws on any
  * failure (the caller ends the run with exit 2).
+ *
+ * #851: the body is read as a stream — hashed chunk by chunk and abandoned
+ * as soon as it passes `maxBytes` (a missing or lying content-length can
+ * no longer make the wrapper buffer an unbounded answer) — and the sha256
+ * is compared before anything is unpacked.
  */
 export async function restoreSnapshot(
   resultUrlText: string,
@@ -136,12 +176,13 @@ export async function restoreSnapshot(
   parent: string,
   fetchImpl: typeof fetch = fetch,
   now: () => number = Date.now,
+  maxBytes: number = SNAPSHOT_ARCHIVE_MAX_BYTES,
 ): Promise<{ dir: string; ms: number; files: number; bytes: number }> {
   const started = now();
   const url = new URL(RUN_SNAPSHOT_PATH, resultUrlText).toString();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SNAPSHOT_GET_TIMEOUT_MS);
-  let archive: Uint8Array;
+  let archive: Buffer;
   try {
     const res = await fetchImpl(url, {
       method: "GET",
@@ -152,12 +193,33 @@ export async function restoreSnapshot(
       await res.body?.cancel();
       throw new Error(`snapshot GET answered ${res.status}`);
     }
-    const declared = Number(res.headers.get("content-length") ?? "NaN");
-    if (Number.isFinite(declared) && declared > SNAPSHOT_ARCHIVE_MAX_BYTES) {
+    const lengthHeader = res.headers.get("content-length");
+    const declared = lengthHeader === null ? Number.NaN : Number(lengthHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
       await res.body?.cancel();
       throw new Error("snapshot larger than the cap");
     }
-    archive = new Uint8Array(await res.arrayBuffer());
+    if (res.body === null) throw new Error("snapshot GET had no body");
+    const hash = createHash("sha256");
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error("snapshot larger than the cap");
+      }
+      hash.update(value);
+      chunks.push(value);
+    }
+    if (Number.isFinite(declared) && declared !== total)
+      throw new Error(`snapshot body is ${total} bytes, content-length said ${declared}`);
+    const got = hash.digest("hex");
+    if (got !== sha256) throw new Error(`snapshot sha256 ${got} does not match ${sha256}`);
+    archive = Buffer.concat(chunks, total);
   } finally {
     clearTimeout(timer);
   }
@@ -210,6 +272,12 @@ export interface SummaryInputs {
   /** #849: snapshot replay restore time (ms), null = failed; absent = a
    * networked build (no `restore` key). */
   restoreMs?: number | null;
+  /** #860: the replay's embedding drift (null = not measured); absent = a
+   * networked build (no `embedding_drift` key). */
+  embeddingDrift?: EmbeddingDrift | null;
+  /** #864: the replay's batch sensitivity (null = not measured); absent =
+   * a networked build (no `batch_sensitivity` key). */
+  batchSensitivity?: BatchSensitivity | null;
   /** Parsed `--result-json` (null when the CLI wrote none). */
   result: ResultFile | null;
   /** Reads a file (null when missing/unreadable). */
@@ -245,6 +313,8 @@ export function buildRunSummary(inputs: SummaryInputs): RunSummary {
   };
   if (inputs.restoreMs !== undefined)
     summary.restore = inputs.restoreMs === null ? null : Math.max(0, Math.round(inputs.restoreMs));
+  if (inputs.embeddingDrift !== undefined) summary.embedding_drift = inputs.embeddingDrift;
+  if (inputs.batchSensitivity !== undefined) summary.batch_sensitivity = inputs.batchSensitivity;
   const path = writtenPath(result);
   if (path === null || typeof result?.theme !== "string") return summary;
   try {
@@ -546,16 +616,33 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
   }
   const started = Date.now();
+  const tracePath = replayDir !== null ? join(dir, EMBEDDING_TRACE_FILE) : null;
   const exitCode = restoreFailed
     ? 2
-    : await runChild(themeCliArgv(resultPath, argv), childEnv(process.env, replayDir));
+    : await runChild(themeCliArgv(resultPath, argv), childEnv(process.env, replayDir, tracePath));
+  const durationMs = Date.now() - started;
   if (replayDir !== null) rmSync(replayDir, { recursive: true, force: true });
+  // #860: the Container's own numbers for every vector the replay used.
+  const measured =
+    tracePath !== null
+      ? await driftAfterReplay(tracePath, { modelCacheDir: replayModelCacheDir(REPO_ROOT) })
+      : undefined;
+  const embeddingDrift = measured?.embeddingDrift;
+  const batchSensitivity = measured?.batchSensitivity;
+  if (measured !== undefined) {
+    process.stdout.write(`${RUN_EMBEDDING_DRIFT_LINE_PREFIX}${JSON.stringify(embeddingDrift)}\n`);
+    process.stdout.write(
+      `${RUN_BATCH_SENSITIVITY_LINE_PREFIX}${JSON.stringify(batchSensitivity)}\n`,
+    );
+  }
   const result = restoreFailed ? null : readResult(resultPath);
   const summary = buildRunSummary({
     exitCode,
-    durationMs: Date.now() - started,
+    durationMs,
     result,
     ...(restoreMs !== undefined ? { restoreMs } : {}),
+    ...(measured !== undefined ? { embeddingDrift: embeddingDrift ?? null } : {}),
+    ...(measured !== undefined ? { batchSensitivity: batchSensitivity ?? null } : {}),
   });
   process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (url !== null) {

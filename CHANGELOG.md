@@ -6,6 +6,53 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — snapshot-capture の run.json の step が bash の文法の誤りで必ず落ちていた（Refs #864）
+
+- `snapshot-capture.yml` の「Write run.json」は単引用符で囲んだ `node -e '…'` の中に、JS のコメントのアポストロフィ（#860・#864 で足した「runner's」「run's」）があり、引用がそこで閉じて bash が step 全体を拒んでいた（run 51223343193 の flash-attention）。#861 の後の capture は run.json を書けず upload もされない。コメントからアポストロフィを外し、すべてのワークフローと setup-pnpm の bash の `run:` を `bash -n` で確かめるテストを足した。
+
+### Changed — 埋め込みのずれの測定の失敗のログを固定の文だけに、flash-attention のずれの原因の見立て（#864 の後、Refs #864）
+
+- 埋め込みのずれ・batch の影響の測定が失敗したとき、ログに出すのはこのモジュールが自分で投げた固定の文（数字と固定の名前だけ）だけにし、ほかの失敗（JSON の読み込み・ONNX の実行など）は失敗の種類の名前だけを出す（trace には論文の要旨が入るため）。1 KiB の run の要約の最悪の大きさのテストを、Worker が受け付ける一番長い値（6 桁の小数の一番長い形、上限の数、`degraded_classification`・`unaudited`）で確かめる形にした。
+- design 56 §4.1: #860 の「batch の違いが原因」の文に取り消しの印をつけ、flash-attention の 0.0129 は (ii)（capture のジョブだけ別の x64 の CPU）の方が起こりやすいと書いた。ふだんの生成・公開データは変わらない。
+
+### Changed — 埋め込みのずれを CPU の差だけにし、batch の影響を別に報告（#864、Refs #860 #758）
+
+- 再生の trace（v2）に embed の呼び出しの区切り（文の番号）と batch の大きさを記録し、ずれの計算し直しは空の cache の capture と同じ batch（呼び出しごとに初めての文を 16 本ずつ）で埋め込む。q8 のモデルは同じ batch に入る他の文で数値が変わるので、これで `embedding_drift` は CPU の差だけを測る。
+- `batch_sensitivity`（同じ文を 1 本ずつ埋め込み直し、同じ機械の run の batch と比べた最大の差・最小のコサイン・判定が変わる数・batch の数・時間）を足した。再生の報告・`snapshot-capture.yml` の `run.json` と step summary・Container の run の要約と /status に出る（報告だけ）。`run.json` の `capture.cpu` に capture の CPU 名も残す。
+- ふだんの生成・公開データ・監査済みテーマは変わらない（記録は `PAPERPILOT_OFFLINE_EMBEDDING_TRACE` の再生だけ、batch は 16 のまま）。Mac での batch の影響と案 A（1 本ずつ）・D（fp32）の費用の実測を design 56 §6.2.1 に書いた。flash-attention の Container のずれ 0.0129 は再生の batch の違いでは説明できないことも分かった（§4.1 の #864 の訂正）。
+
+### Changed — 埋め込みのずれの報告の後始末（#862、Refs #860）
+
+- `driftAfterReplay`: trace が JSON として読めないとき（SyntaxError）はエラーの名前だけをログに出す（解析のメッセージは trace の中身＝論文の文を引用しうる）。テストを足した。
+- `computeEmbeddingDrift`: 「判定が変わる論文」は門ごと・論文ごとに 1 件の一次の数（同じ門で何度判定されても 1 件、1 回でも変われば変わった扱い）だと注に書いた。数え方は変えていない。
+- runbook に参照ベクトル `topicEmbeddingReference-v1.json` の作り直しの手順を書いた（runner だけで `--write`、ブランチだけの一時ジョブ、biome で整形、マージ前に一時ジョブを外す）。design 56 の CPU 名（EPYC 9V74 / 9V45）を run ごとに書き分けた。ふだんの生成・公開データ・監査済みテーマは変わらない。
+
+### Added — 埋め込みの数値のずれを測る（#860、Refs #856 #758）
+
+- #857 からオフライン再生は capture のベクトルを使うので、バイト一致は「Container が runner と同じ埋め込みを計算するか」を確かめなくなった。そこで数値そのものを測る。`container-image.yml` のネットワークなしの検査で、決まった 5 つの文を image のモデルで埋め込み、GitHub の runner で計算して固定したベクトルと比べる（各成分の差 ≤ 1e-3、コサイン ≥ 0.9999。超えたら失敗）。
+- Container の再生のあと、包みが再生の話題の門が使ったベクトルを全部 Container のモデルで計算し直し、要約（/status）に `embedding_drift`（最大の差・最小のコサイン・判定が変わる論文の数など）を入れる。報告だけで失敗にはしない（1e-3 / 0.9999 を超えたら警告）。`snapshot-capture.yml` の runner の再生も同じ報告を `run.json` と step summary に出す。再生がモデルで計算した本数もログに出す。Mac で flash-attention の snapshot を再生すると、最大の差 0.0121・判定が変わる論文 130 本中 1 本（出力はバイト一致のまま）。
+- `readFrozenEmbeddings` は凍結したベクトルを 1 本ずつ確かめ（ピンしたモデル・revision、ファイル名、有限の数 384 個）、1 本でもおかしければ snapshot を拒む。凍結は名前だけでなく中身でも判断する。ふだんの生成・公開データ・監査済みテーマは変わらない。
+
+### Changed — 段階 2 の受け入れ (1) の「公開中の版と一致」を参考に、段階 2 を完了に（#858、Refs #758 #849）
+
+- design 56 §4.1: 受け入れ (1) の必須は「同じ snapshot から GitHub の runner と Container の出力がバイト一致」だけにし、監査済み 4 テーマの公開中の `lineage.json` との比較は参考にした。公開中の版は 2026-10-11 のデータから作られ snapshot が無く、publish guard が監査済みテーマの作り直しを必ず止める（実測 4/4 が `blocked`）。runner と Container は snapshot `acc3-20261223`（run 51176571244）で 4/4 テーマ `identical`。段階 2 を完了にした（runbook の判定の表も）。
+- #855・#857 のマージ後の Opus レビューの結果（合格。ふだんの生成・公開データ・監査済みテーマ・強い関係の規則・公開の基準は変わらない）と提案を記録した。#857 の後のオフライン再生は埋め込みを計算しないので、Container の CPU での数値は許容つきの比較で別に確かめる（次の PR）。§6.2 の「埋め込みの数値」の行も直した。
+
+### Fixed — オフライン再生: 埋め込みのベクトルも snapshot に凍結する（#856、Refs #849 #758）
+
+- 話題の門の埋め込み（q8 モデル）の数値は CPU で少し違い、同じ snapshot でも runner と Container（と Mac）で境目の 1 本の採否が変わって `meta.completeness.expansions_attempted` が 13 と 12 になった（最後のノード・辺は同じ）。capture の終わりにその run で計算したベクトルを `embeddings.json` として snapshot に入れ、再生ではそれを再生用のキャッシュに戻してモデルを動かさない。壊れたファイルは何も変える前に拒む。ふだんの生成は変わらない。
+
+### Fixed — オフライン再生: capture・再生では arXiv の種ページを先読みしない（#854、Refs #849 #758）
+
+- 先読みがどこまで進むかは時間しだいで、Container の再生が capture に無い arXiv のページを求めて exit 7 で止まった（Flash Attention）。`PAPERPILOT_OFFLINE_CAPTURE` / `_REPLAY` のときは先読みを止め、要求の並びを本体の歩き方だけで決める。ふだんの生成は変わらない。
+
+### Fixed — 段階 2: #850 のレビューの続き（#851、Refs #849 #758）
+
+- `snapshot-capture.yml`: 秘密を使うジョブは develop からだけ動く（`if: github.ref == 'refs/heads/develop'`、テストで固定）。
+- 実行記録: 要約が無いとき、起動から 60 秒を過ぎて `running:false` と読めただけでは `unknown` で閉じない。前に `running:true` を見た記録（`runningSeenAt`）か、90 分の天井を過ぎたときだけ閉じる。アラームも証拠が無ければ閉じずに 30 秒後に見直す。
+- Container の snapshot 取得: 本文を流しながら sha256 を計算し、上限を超えたら読むのをやめる。content-length と実際の長さが違えば失敗。
+- runbook: snapshot の upload が終わったらすぐ `PIPELINE_ENABLED` を消す（Container の再生の直前にまた入れる）。
+
 ### Added — 段階 2: オフライン再生の snapshot を Container へ・実行記録の締め（#849、design 56 §4.1、Refs #718 #758）
 
 - 実行記録: `/status`・要約・アラームのどれからでも `endedAt`・`outcome` を書く。前は `monitor()` の後始末だけが書き、Durable Object の実体が入れ替わると `running:false` のまま空で残った（#758 の比較の記録）。要約の後はアラームを 30 秒後に早め、天井より前は動いている間かけ直す。締めても天井のアラームは消さない。

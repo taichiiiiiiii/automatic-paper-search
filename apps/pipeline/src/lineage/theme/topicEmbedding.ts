@@ -42,6 +42,32 @@ export const TOPIC_EMBEDDING_MODEL = Object.freeze({
   queryPrefix: "Represent this sentence for searching relevant passages: ",
 });
 
+/** #860: the vector length of {@link TOPIC_EMBEDDING_MODEL} (bge-small:
+ * 384). A frozen vector of any other length is refused by a replay. */
+export const TOPIC_EMBEDDING_DIMS = 384;
+/** Texts per model batch (the default of {@link createTransformersEmbedder}).
+ * #864: the q8 model's vectors depend on which texts share a batch, so a
+ * replay's trace records this and the drift recompute rebuilds the run's
+ * batches with it. Changing it changes live vectors (design 56 §6.2). */
+export const TOPIC_EMBEDDING_BATCH_SIZE = 16;
+
+/**
+ * #860: an observer of how the topic gate used the embeddings — set only by
+ * an offline replay that measures the embedding drift (`embeddingDrift.ts`).
+ * It is told which texts built the theme query and the z-score pool, and
+ * which later candidate was scored from which text, so the same z-scores
+ * can be recomputed from another CPU's vectors. Observation only: a throw
+ * from it is swallowed and nothing it returns is used.
+ */
+export interface TopicGateTrace {
+  pool(info: {
+    queryText: string;
+    centroidTexts: readonly string[];
+    papers: readonly { id: string; text: string }[];
+  }): void;
+  scored(id: string, text: string): void;
+}
+
 /** Embeds texts into L2-normalised vectors. */
 export interface TopicEmbedder {
   readonly model: string;
@@ -49,6 +75,17 @@ export interface TopicEmbedder {
   /** Prepended to the theme query text (not to papers). */
   readonly queryPrefix: string;
   embed(texts: readonly string[]): Promise<number[][]>;
+  /** #860: see {@link TopicGateTrace} (absent in every normal build). */
+  readonly trace?: TopicGateTrace;
+}
+
+/** Calls a trace hook; never lets it reach the build. */
+function observe(fn: () => void): void {
+  try {
+    fn();
+  } catch {
+    // observation only
+  }
 }
 
 export interface TopicGateMeta {
@@ -401,7 +438,7 @@ export function createTransformersEmbedder(
     }
     return onMainThread(texts);
   };
-  const batch = options.batchSize ?? 16;
+  const batch = options.batchSize ?? TOPIC_EMBEDDING_BATCH_SIZE;
   return {
     model: repo,
     revision,
@@ -459,10 +496,16 @@ export class TopicRelevance {
     const todo = papers.filter((p) => idOf(p) !== "" && !this.zs.has(idOf(p)));
     if (todo.length === 0) return;
     try {
-      const vecs = await this.embedder.embed(todo.map(paperEmbeddingText));
+      const texts = todo.map(paperEmbeddingText);
+      const vecs = await this.embedder.embed(texts);
       todo.forEach((p, i) => {
         this.set(idOf(p), vecs[i]!);
       });
+      const trace = this.embedder.trace;
+      if (trace !== undefined)
+        todo.forEach((p, i) => {
+          observe(() => trace.scored(idOf(p), texts[i]!));
+        });
     } catch (exc) {
       this.unscored += todo.length;
       this.logger?.warn?.(
@@ -510,6 +553,17 @@ export async function buildTopicRelevance(args: {
   if (!Number.isFinite(sd) || sd <= 1e-9) throw new Error("degenerate pool (zero variance)");
   const rel = new TopicRelevance(embedder, query, mu, sd, papers.length, args.logger);
   for (const [id, v] of vecById) rel.set(id, v);
+  const trace = embedder.trace;
+  if (trace !== undefined)
+    observe(() =>
+      trace.pool({
+        queryText: themeQueryText(scope, embedder.queryPrefix),
+        centroidTexts: (subject.length > 0 ? subject : seedVecs).map((x) =>
+          paperEmbeddingText(x.s),
+        ),
+        papers: papers.map((p) => ({ id: idOf(p), text: paperEmbeddingText(p) })),
+      }),
+    );
   return rel;
 }
 

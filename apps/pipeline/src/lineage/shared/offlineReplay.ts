@@ -77,6 +77,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { TOPIC_EMBEDDING_DIMS, TOPIC_EMBEDDING_MODEL } from "../theme/topicEmbedding.js";
 
 export const OFFLINE_CAPTURE_ENV = "PAPERPILOT_OFFLINE_CAPTURE";
 export const OFFLINE_REPLAY_ENV = "PAPERPILOT_OFFLINE_REPLAY";
@@ -572,6 +573,132 @@ export function failClosedEmbedder<
   };
 }
 
+/**
+ * #856: the topic-embedding vectors of a capture, frozen into the snapshot
+ * (`embeddings.json`: cache file name → its JSON). The model's float output
+ * differs between CPUs (the runner, a Mac and the Container gave different
+ * z-scores for the same texts), so a replay that recomputed them could
+ * admit a different borderline paper than the capture did. A replay puts
+ * them back into its private cache, where `CachedTopicEmbedder` finds them
+ * and the model is never run for those texts.
+ */
+export const SNAPSHOT_EMBEDDINGS_FILE = "embeddings.json";
+const EMBEDDINGS_DIR = "embeddings";
+/** `embeddingCachePath`'s file names (topicEmbedding.ts): nothing else is
+ * frozen, and nothing else is ever written back (no path from the archive). */
+const EMBEDDING_FILE_RE = /^emb_[A-Za-z0-9.-]{1,80}_[0-9a-f]{1,12}_[0-9a-f]{64}\.json$/;
+
+/**
+ * #860: what a frozen vector must look like — the shape
+ * `CachedTopicEmbedder` writes (`{model, revision, vector}`), for the pinned
+ * model ({@link TOPIC_EMBEDDING_MODEL}) and its revision, with a file name
+ * that names that model, and a vector of exactly
+ * {@link TOPIC_EMBEDDING_DIMS} finite numbers. Returns why `value` is not
+ * one, or `null`. A vector of the wrong shape would otherwise be skipped by
+ * the replay's cache read (`CachedTopicEmbedder.read`) and recomputed on the
+ * replaying CPU — the very difference #856 froze them against — or, for a
+ * finite-looking but wrong-length vector, silently change every z-score.
+ */
+export function frozenEmbeddingProblem(name: string, value: unknown): string | null {
+  if (!EMBEDDING_FILE_RE.test(name)) return "not an embedding file name";
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return "not an object";
+  const v = value as { model?: unknown; revision?: unknown; vector?: unknown };
+  const { repo, revision } = TOPIC_EMBEDDING_MODEL;
+  if (v.model !== repo) return `model is not ${repo}`;
+  if (v.revision !== revision) return `revision is not ${revision}`;
+  const prefix = `emb_${repo.replace(/[^A-Za-z0-9.-]+/g, "-")}_${revision.slice(0, 12)}_`;
+  if (!name.startsWith(prefix)) return "file name does not name the pinned model";
+  if (!Array.isArray(v.vector)) return "vector is not an array";
+  if (v.vector.length !== TOPIC_EMBEDDING_DIMS)
+    return `vector has ${v.vector.length} dimensions, want ${TOPIC_EMBEDDING_DIMS}`;
+  if (!v.vector.every((x) => typeof x === "number" && Number.isFinite(x)))
+    return "vector holds a value that is not a finite number";
+  return null;
+}
+
+/** Capture: writes the vectors this run added or changed in
+ * `cacheDir/embeddings` into `dir/embeddings.json`; returns how many.
+ * #860: decided by content as well as by name — an entry whose bytes differ
+ * from the snapshot's pre-run cache copy (a torn file the run rewrote, a
+ * vector recomputed under the same name) is frozen too, so the replay reads
+ * what the capture's run read. An entry of the wrong shape is never frozen
+ * (the replay would refuse the whole snapshot for it). */
+export function freezeEmbeddings(cacheDir: string, dir: string): number {
+  const from = join(cacheDir, EMBEDDINGS_DIR);
+  if (!existsSync(from)) return 0;
+  const before = join(dir, "cache", EMBEDDINGS_DIR);
+  const out: Record<string, unknown> = {};
+  for (const name of readdirSync(from).sort()) {
+    if (!EMBEDDING_FILE_RE.test(name)) continue;
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(join(from, name));
+    } catch {
+      continue;
+    }
+    const prior = join(before, name);
+    try {
+      if (existsSync(prior) && readFileSync(prior).equals(bytes)) continue;
+    } catch {
+      // an unreadable pre-run copy: freeze the run's entry
+    }
+    try {
+      const value = JSON.parse(bytes.toString("utf-8")) as unknown;
+      if (frozenEmbeddingProblem(name, value) === null) out[name] = value;
+    } catch {
+      // A torn / unreadable entry is not frozen: the replay recomputes it.
+    }
+  }
+  const n = Object.keys(out).length;
+  if (n > 0) writeFileSync(join(dir, SNAPSHOT_EMBEDDINGS_FILE), `${JSON.stringify(out)}\n`);
+  return n;
+}
+
+/** Replay: the frozen vectors of `dir` (empty when it has none). Throws on
+ * a malformed file or (#860) on any entry that is not a well-formed vector
+ * of the pinned model ({@link frozenEmbeddingProblem}): the snapshot is
+ * refused before anything is changed. */
+export function readFrozenEmbeddings(dir: string): ReadonlyMap<string, unknown> {
+  const path = join(dir, SNAPSHOT_EMBEDDINGS_FILE);
+  const out = new Map<string, unknown>();
+  if (!existsSync(path)) return out;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf-8"));
+  } catch (e) {
+    throw new Error(
+      `offline replay: ${SNAPSHOT_EMBEDDINGS_FILE} is not JSON (${(e as Error).message})`,
+    );
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    throw new Error(`offline replay: ${SNAPSHOT_EMBEDDINGS_FILE} is not an object`);
+  for (const [name, value] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!EMBEDDING_FILE_RE.test(name))
+      throw new Error(
+        `offline replay: ${SNAPSHOT_EMBEDDINGS_FILE} has an entry that is not an embedding (${JSON.stringify(name.slice(0, 80))})`,
+      );
+    const problem = frozenEmbeddingProblem(name, value);
+    if (problem !== null)
+      throw new Error(
+        `offline replay: ${SNAPSHOT_EMBEDDINGS_FILE} entry ${JSON.stringify(name.slice(0, 80))} is not a usable vector (${problem}); the snapshot is refused`,
+      );
+    out.set(name, value);
+  }
+  return out;
+}
+
+/** Replay: writes frozen vectors into `cacheDir/embeddings`; returns how many. */
+export function writeFrozenEmbeddings(
+  frozen: ReadonlyMap<string, unknown>,
+  cacheDir: string,
+): number {
+  if (frozen.size === 0) return 0;
+  const to = join(cacheDir, EMBEDDINGS_DIR);
+  mkdirSync(to, { recursive: true });
+  for (const [name, value] of frozen) writeFileSync(join(to, name), JSON.stringify(value));
+  return frozen.size;
+}
+
 function copyCache(from: string, to: string): void {
   mkdirSync(to, { recursive: true });
   if (!existsSync(from)) return;
@@ -695,6 +822,10 @@ function startCapture(
       if (finished) return code;
       finished = true;
       if (globalThis.fetch === (captureFetch as typeof fetch)) globalThis.fetch = realFetch;
+      // #856: freeze the run's embedding vectors (scanned for secrets below
+      // like every other file of the snapshot).
+      const frozen = freezeEmbeddings(opts.cacheDir, dir);
+      if (frozen > 0) out(`offline capture: froze ${frozen} embedding vector(s)`);
       const leaked = findSecretHits(dir, [
         ...(opts.credentialValues?.() ?? []),
         ...[...urlSecrets].map(([value, name]) => ({ name, value })),
@@ -742,6 +873,8 @@ function startReplay(
   const manifest = readManifest(dir);
   const indexPath = join(dir, "http", "index.jsonl");
   if (!existsSync(indexPath)) throw new Error(`offline replay: ${indexPath} not found`);
+  // #856: checked before anything (env, fetch) is changed.
+  const frozenEmbeddings = readFrozenEmbeddings(dir);
   const diff = compareRunRecords(manifest.run, runRecord(opts, env));
   const allowMismatch = (env[OFFLINE_ALLOW_MISMATCH_ENV] ?? "").trim() === "1";
   for (const w of diff.warn) log(`::warning::offline replay: ${w}`);
@@ -784,6 +917,10 @@ function startReplay(
   const work = mkdtempSync(join(tmpdir(), "pp-offline-replay-"));
   const cacheDir = join(work, "lineage-cache");
   copyCache(join(dir, "cache"), cacheDir);
+  // #856: the capture's embedding vectors (never recomputed on this CPU).
+  const restoredEmbeddings = writeFrozenEmbeddings(frozenEmbeddings, cacheDir);
+  if (restoredEmbeddings > 0)
+    log(`offline replay: ${restoredEmbeddings} frozen embedding vector(s) from the snapshot`);
 
   const realFetch = globalThis.fetch;
   const seqs = new Map<string, number>();

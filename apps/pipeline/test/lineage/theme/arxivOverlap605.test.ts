@@ -611,4 +611,24 @@ describe("theme CLI wiring (#605)", () => {
     );
     expect(off.arxivHtml?.prefetchSeeds).toBe(false);
   });
+
+  it("#854: no seed prefetch in an offline capture or replay (timing must not pick the requests)", () => {
+    for (const offline of ["PAPERPILOT_OFFLINE_CAPTURE", "PAPERPILOT_OFFLINE_REPLAY"]) {
+      const d = optInEvidenceDeps(
+        { PAPERPILOT_ARXIV_HTML: "on", [offline]: "/tmp/snap" },
+        "/tmp/c",
+        null,
+        () => {},
+      );
+      expect(d.arxivHtml?.prefetchSeeds).toBe(false);
+    }
+    // An empty value is not an offline run.
+    const blank = optInEvidenceDeps(
+      { PAPERPILOT_ARXIV_HTML: "on", PAPERPILOT_OFFLINE_REPLAY: " " },
+      "/tmp/c",
+      null,
+      () => {},
+    );
+    expect(blank.arxivHtml?.prefetchSeeds).toBe(true);
+  });
 });

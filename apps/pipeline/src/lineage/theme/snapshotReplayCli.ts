@@ -17,17 +17,32 @@
  * this whole command in a network namespace with no interface but loopback
  * (`unshare --net`), so nothing can leave the runner either way.
  *
+ * #860: afterwards the wrapper recomputes every vector the replay's topic
+ * gate used with this runner's model and adds `embedding_drift` to the
+ * report (the same numbers-only block the Container's run summary carries;
+ * report only, `embeddingDrift.ts`). #864: in the run's own model batches
+ * (CPU difference only), plus `batch_sensitivity` (the same texts one per
+ * batch on this runner).
+ *
  * Exit: the theme CLI's exit code; 2 for usage or a restore that failed
  * (sha256 mismatch, unsafe archive, …).
  */
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { CliUsageError, parseArgs } from "../../shared/cli/argparse.js";
 import { isMain } from "../../shared/cli/isMain.js";
 import { SnapshotArchiveError, unpackSnapshot } from "../shared/snapshotArchive.js";
 import { childEnv, childExitCode, themeCliArgv } from "./containerRunCli.js";
+import {
+  type BatchSensitivity,
+  driftAfterReplay,
+  EMBEDDING_TRACE_FILE,
+  type EmbeddingDrift,
+  replayModelCacheDir,
+} from "./embeddingDrift.js";
 
 export interface ReplayReport {
   schema: "snapshot-replay-report-v1";
@@ -37,7 +52,13 @@ export interface ReplayReport {
   files: number;
   bytes: number;
   exitCode: number;
+  /** #860: this runner's model vs the frozen vectors (null = not measured). */
+  embedding_drift: EmbeddingDrift | null;
+  /** #864: one text per batch vs the run's batches, this runner (null = not measured). */
+  batch_sensitivity: BatchSensitivity | null;
 }
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "..");
 
 /** Splits `[...own flags, "--", ...theme args]`. */
 export function splitArgv(argv: readonly string[]): { own: string[]; theme: string[] } {
@@ -96,7 +117,11 @@ export async function main(argv: readonly string[]): Promise<number> {
   // --result-json is appended LAST (the replay's report reads it); the
   // lineage goes wherever the theme args' --output says.
   const cliArgv = themeCliArgv(join(work, "result.json"), theme);
-  const exitCode = await runChild(cliArgv, childEnv(process.env, dir));
+  const tracePath = join(work, EMBEDDING_TRACE_FILE);
+  const exitCode = await runChild(cliArgv, childEnv(process.env, dir, tracePath));
+  const { embeddingDrift, batchSensitivity } = await driftAfterReplay(tracePath, {
+    modelCacheDir: replayModelCacheDir(REPO_ROOT),
+  });
   const report: ReplayReport = {
     schema: "snapshot-replay-report-v1",
     sha256,
@@ -104,6 +129,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     files: restored.files,
     bytes: restored.bytes,
     exitCode,
+    embedding_drift: embeddingDrift,
+    batch_sensitivity: batchSensitivity,
   };
   if (typeof own.report === "string") {
     let result: unknown = null;
