@@ -2078,6 +2078,22 @@ export function rollback(
   const from = pointer.version_id;
   const { epoch } = applyFlip(s, ctx, target, { rollbackTarget: true });
   const rollbackId = `r-${ctx.newId()}`;
+  // #886 re-review M-new: a standing binding (an earlier clear's checked tip)
+  // must not outlive this rollback. Its tip may be what this rollback names
+  // bad (e.g. Vp's own base tip), and once this rollback ends the binding
+  // would force the next build onto it. The new hold takes over; its own
+  // clear (or the job's end) decides the next build's tip.
+  const standing = pendingTipBinding(s, req.channel);
+  if (standing !== null) {
+    delete s.reverted_tips[req.channel];
+    alert(
+      s,
+      ctx.now,
+      "reverted_tip_dropped",
+      req.channel,
+      `${standing.rollback_id}: binding to ${standing.tip} dropped by ${rollbackId}`,
+    );
+  }
   s.holds[holdKey(req.channel, ROLLBACK_HOLD)] = {
     channel: req.channel,
     slug: ROLLBACK_HOLD,
@@ -2491,7 +2507,7 @@ export function clearRollbackHold(
     const bound = s.rollbacks[pending.rollback_id];
     // Fail closed: without the record its bad commits cannot be checked.
     if (!bound) return refuse(409, "unknown_rollback");
-    if (badCommitsOf(s, bound).has(tip)) return refuse(409, "reverted_tip_is_bad_commit");
+    if (badCommitsOfChannel(s, channel).has(tip)) return refuse(409, "reverted_tip_is_bad_commit");
     const was = pending.tip;
     s.reverted_tips[channel] = { rollback_id: pending.rollback_id, tip, since: ctx.now };
     alert(
@@ -2536,7 +2552,8 @@ export function clearRollbackHold(
     });
   }
   // #802: the "checked" tip cannot be a commit that carries a bad version's bytes.
-  if (badCommitsOf(s, r).has(tip)) {
+  // #886 re-review: every kept rollback record of the channel, not only `r`.
+  if (badCommitsOfChannel(s, channel).has(tip)) {
     return refuse(409, "reverted_tip_is_bad_commit");
   }
   delete s.holds[holdKey(channel, ROLLBACK_HOLD)];
@@ -2577,6 +2594,20 @@ function badCommitsOf(s: PublisherState, r: RollbackRecord): Set<string> {
     }
   }
   for (const e of Object.values(s.ledger)) if (ids.has(e.version_id)) out.add(e.commit_sha);
+  return out;
+}
+
+/**
+ * #886 re-review (defence in depth): the bad commits of every kept rollback
+ * record on the channel. A tip one rollback named bad is never a valid
+ * reverted tip for another rollback's clear or re-bind.
+ */
+function badCommitsOfChannel(s: PublisherState, channel: Channel): Set<string> {
+  const out = new Set<string>();
+  for (const r of Object.values(s.rollbacks)) {
+    if (r.channel !== channel) continue;
+    for (const sha of badCommitsOf(s, r)) out.add(sha);
+  }
   return out;
 }
 

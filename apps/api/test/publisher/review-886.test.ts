@@ -32,8 +32,14 @@ async function clear(w: World, rollbackId: string, tip: string) {
  * before planning (done(failed)) → stuck with empty held_slugs; a human PR
  * removes gamma (tip `human`). `old` = Vp's data commit (not a bad commit).
  */
-async function stuckThenHumanRevert(w: World) {
+async function stuckThenHumanRevert(w: World, opts: { earlier?: boolean } = {}) {
   await bootstrap(w);
+  if (opts.earlier) {
+    // a good version before Vp, so a later rollback has a target (V0 < Vp)
+    w.git.writeDevelop({ [themePath("alpha")]: "alpha-pre" }, "human");
+    await w.enqueueIngest();
+    expect(await w.runJob()).toMatch(/^ingest:flipped/);
+  }
   const vp = w.pointer().version_id!;
   const old = w.state().versions[vp]!.data_commit;
   await w.enqueuePublish("add", "gamma", "gamma-bad");
@@ -402,13 +408,19 @@ function rng(seed: number) {
   };
 }
 
-describe("#884 §3: DO sequence property — stuck → clear(old or current tip) → develop moves → rebind → ingest", () => {
+describe("#884 §3: DO sequence property — stuck → clear(old or current tip) → develop moves → rebind → rollback while bound → ingest", () => {
   it("after a clear, no non-rollback version flips unless built from the tip bound at that moment", async () => {
-    const counts = { staleRefused: 0, rebinds: 0, boundFlips: 0, unchanged: 0 };
+    const counts = {
+      staleRefused: 0,
+      rebinds: 0,
+      boundFlips: 0,
+      unchanged: 0,
+      rollbacksWhileBound: 0,
+    };
     for (let seed = 1; seed <= 60; seed += 1) {
       const rand = rng(seed);
       const w = new World();
-      const { old, human, rollbackId } = await stuckThenHumanRevert(w);
+      const { old, human, rollbackId } = await stuckThenHumanRevert(w, { earlier: seed % 2 === 0 });
       const extra = Math.floor(rand() * 3);
       for (let i = 0; i < extra; i += 1) {
         w.git.writeDevelop({ [themePath("alpha")]: `alpha-h${i}` }, "human");
@@ -426,6 +438,44 @@ describe("#884 §3: DO sequence property — stuck → clear(old or current tip)
         const x = rand();
         if (x < 0.25) {
           w.git.writeDevelop({ [themePath("beta")]: `beta-s${seed}-${step}` }, "human");
+        } else if (x < 0.55 && x >= 0.45 && bound !== null) {
+          // #886 re-review M-new: a rollback starts while the binding stands
+          const s0 = w.state();
+          const flipped = Object.values(s0.versions)
+            .filter((v) => v.channel === w.channel && v.flipped_at !== null)
+            .sort((a, b) => (b.flip_seq ?? 0) - (a.flip_seq ?? 0));
+          // never a version a rollback named bad (the gamma publish)
+          const named = new Set(Object.values(s0.rollbacks).flatMap((r) => r.bad_version_ids));
+          const target = flipped.find(
+            (v) => v.version_id !== w.pointer().version_id && !named.has(v.version_id),
+          );
+          if (target) {
+            const rb = await w.call("rollback", {
+              channel: w.channel,
+              to_version_id: target.version_id,
+            });
+            if (rb.status === 200) {
+              counts.rollbacksWhileBound += 1;
+              const s1 = w.state();
+              // the binding is dropped (with an alert) the moment the rollback starts …
+              expect(s1.reverted_tips[w.channel], `seed ${seed}`).toBeUndefined();
+              expect(
+                s1.alerts.some((a) => a.kind === "reverted_tip_dropped"),
+                `seed ${seed}`,
+              ).toBe(true);
+              const was = bound;
+              bound = null;
+              await w.drain();
+              // … stays dropped after the rollback ends, and the old rollback
+              // cannot re-bind its tip (nothing left to re-bind)
+              expect(w.state().reverted_tips[w.channel], `seed ${seed}`).toBeUndefined();
+              const again = await clear(w, rollbackId, was);
+              expect(again.status, `seed ${seed}`).not.toBe(200);
+              expect(w.state().reverted_tips[w.channel], `seed ${seed}`).toBeUndefined();
+            } else {
+              expect(w.state().reverted_tips[w.channel]?.tip, `seed ${seed}`).toBe(bound);
+            }
+          }
         } else if (x < 0.45 && bound !== null) {
           // the operator re-checks the current tip and clears again (re-binds)
           const tip = w.git.tip("develop");
@@ -466,5 +516,6 @@ describe("#884 §3: DO sequence property — stuck → clear(old or current tip)
     expect(counts.staleRefused).toBeGreaterThan(0);
     expect(counts.rebinds).toBeGreaterThan(0);
     expect(counts.boundFlips).toBeGreaterThan(0);
+    expect(counts.rollbacksWhileBound).toBeGreaterThan(0);
   });
 });
