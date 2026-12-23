@@ -12,6 +12,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - **見つけた誤り**: DO の側の S3 の「悪い版の後に develop で消えたパス」は、悪い版が**足した**パスを人の PR が消した場合（D-57-16 の外し方そのもの）も止めにしていた。`retry_rollback` の仕事がいつまでも stuck になり、held のロールバックが終われなかった。Vp にあるパスだけを止めにした（develop の計画で再現して確かめた）
 - DO: `done(stuck)`（ロールバックだけ、拒んだパスを記録に残す。I6 の止めは立てない）。ロールバックの仕事の版は `register_version` にゲートの判定の要約（`paperpilot-gate-verdict-v1` の mode・G1〜G10・tip・木）が要り、G1〜G10 がすべて passed で tip が版の基点と同じでなければ commit・切り替え・`done(held)` を拒む。`retry_rollback` の仕事は ingest の形の判定でなければ拒む
 - 監査済みのディレクトリに後から足された `lineage.json` 以外のファイルは監査の fixture に結びつけない（★、fixture の `input_sha256` は `lineage.json` だけ）。G1・G2 は今どおり。fixture が別のファイルの sha を持つようになったら落ちるテストを足した
+- **レビューで見つけた誤り（#877）**: revert の計画が stuck と held を同時に持つとき、`done(stuck)` が held のテーマを記録しなかったため、`clear_rollback_hold` が `confirm_ref_reverted` だけで通り、次の取り込みが悪い版の足したファイルをまた配れた。`done(stuck)` に `held_slugs`（必須、空でも可）を足し、記録に残して `reverted_tip` を要るようにした。held のテーマを持ったまま `done(unchanged)` で終わるロールバックは `rollback_unchanged_after_hold` で知らせる。性質のテスト（core 3000 件・DO の列 60 本）を強めた
 - 公開の基準・本番の公開・Pages・GitHub への書き込みは変わらない（Publisher DO は `PUBLISHER_ENABLED` が無いので無効のまま）
 
 ### Fixed — 問い合わせの無い間のあとで Container の run が SIGTERM を受けていた（Fixes #869、Refs #758）
