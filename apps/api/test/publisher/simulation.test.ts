@@ -787,7 +787,7 @@ describe("auto-repair and rollback (PUB-CF-3, §4.3, §7)", () => {
     const cleared = await w.call("clear_rollback_hold", {
       channel: "prod",
       rollback_id: rb.body.rollback_id,
-      confirm_ref_reverted: true,
+      reverted_tip: w.git.writeDevelop({}, "human"),
     });
     expect(cleared.status).toBe(200);
     await w.drain();

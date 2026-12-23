@@ -109,7 +109,7 @@ describe("#793 L1: a rollback record never stays `reverting`", () => {
         await w.call("clear_rollback_hold", {
           channel: "prod",
           rollback_id: rollbackId,
-          confirm_ref_reverted: true,
+          reverted_tip: w.git.writeDevelop({}, "human"),
         })
       ).status,
     ).toBe(200);
@@ -133,7 +133,11 @@ describe("#793 L1: a rollback record never stays `reverting`", () => {
   it("(c) the operator marks a pending rollback stuck; a running one is refused; clear_rollback_hold waits for it", async () => {
     const w = new World();
     const { rollbackId, itemId } = await rolledBack(w);
-    const clearBody = { channel: "prod", rollback_id: rollbackId, confirm_ref_reverted: true };
+    const clearBody = {
+      channel: "prod",
+      rollback_id: rollbackId,
+      reverted_tip: w.git.writeDevelop({}, "human"),
+    };
     const early = await w.call("clear_rollback_hold", clearBody);
     expect(early.status).toBe(409);
     expect(early.body.error).toBe("rollback_pending");
@@ -343,7 +347,7 @@ describe("#793 review: early refusals and alerts", () => {
     await w.call("clear_rollback_hold", {
       channel: "prod",
       rollback_id: rb.body.rollback_id,
-      confirm_ref_reverted: true,
+      reverted_tip: w.git.writeDevelop({}, "human"),
     });
     const moved = await w.call("prepare_commit", {
       lease_id: lease,
@@ -389,7 +393,7 @@ describe("#793 review: early refusals and alerts", () => {
     await w.call("clear_rollback_hold", {
       channel: "prod",
       rollback_id: rb.body.rollback_id,
-      confirm_ref_reverted: true,
+      reverted_tip: w.git.writeDevelop({}, "human"),
     });
     const back = await w.call("rollback", { channel: "prod", to_version_id: v1 });
     expect(back.status).toBe(422);
