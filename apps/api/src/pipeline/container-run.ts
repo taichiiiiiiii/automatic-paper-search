@@ -52,7 +52,8 @@ export interface ContainerControl {
 
 /** `ctx.exports.Egress({ props: { registeredHost } })` / `ctx.exports.EgressDeny`. */
 export interface EgressEntrypoints {
-  egressFor(host: string): Fetcher;
+  /** #895: `runId` binds the intercept to the run (its gate-phase lock). */
+  egressFor(host: string, runId?: string): Fetcher;
   deny: Fetcher;
   /** #841: `ctx.exports.RunResult({ props: { doId, runId } })`. */
   runResult?(runId: string): Fetcher;
@@ -98,6 +99,9 @@ export interface PipelineRunRecord {
   gate?: { tip: string; tree: string };
   /** #890: the shadow release version of a gated run (objects, draft, outcome). */
   release?: ReleaseRecord;
+  /** #895: when the wrapper entered the gate phase (gate-phase.ts): from
+   * then on every Egress intercept of this run refuses (Pacer and API hosts). */
+  gatePhaseAt?: number;
   /** #851: when /status or the alarm first saw the Container `running`
    * (evidence that a later `running: false` means it ended, not that it
    * has not come up yet). */
@@ -191,7 +195,7 @@ export async function registerEgressIntercepts(
   if (runId !== undefined && entrypoints.runResult !== undefined)
     await container.interceptOutboundHttp(PIPELINE_RESULT_HOST, entrypoints.runResult(runId));
   for (const host of hosts) {
-    const handler = entrypoints.egressFor(host);
+    const handler = entrypoints.egressFor(host, runId);
     await container.interceptOutboundHttps(host, handler);
     // HTTP goes to the same handler, which refuses it (https only): a key
     // can never leave in clear text.

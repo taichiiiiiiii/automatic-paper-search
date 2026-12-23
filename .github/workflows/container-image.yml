@@ -139,6 +139,9 @@ jobs:
           # switches; placeholder values only) — the gate's commands must
           # not inherit it (G8's citationDetailR274 tests otherwise reserve
           # S2 sends at the Pacer and time out, gate-ss-202612232207).
+          # #895: the full run env (Pacer run id, the egress reservation
+          # header switch, the run-result URL) and stderr in the log, which
+          # must carry no `global pacer` line.
           set -euo pipefail
           tip="$(git rev-parse HEAD)"
           tree="$(git rev-parse 'HEAD^{tree}')"
@@ -150,16 +153,24 @@ jobs:
           docker run --rm --network none --user node -v "$PWD/gate-smoke:/smoke" \
             -e PAPERPILOT_PACER_URL=https://pacer.invalid -e PAPERPILOT_PACER_TOKEN=placeholder \
             -e PAPERPILOT_PACER_LANE=background \
+            -e PAPERPILOT_PACER_RUN_ID=cf-gate-smoke -e PAPERPILOT_EGRESS_PACER_HEADER=1 \
+            -e PAPERPILOT_RUN_RESULT_URL=http://run-result.paperpilot.internal/v1/summary \
             -e PAPERPILOT_S2_API_KEY=placeholder -e PAPERPILOT_OPENALEX_API_KEY=placeholder \
             -e PAPERPILOT_GROQ_API_KEY=placeholder -e PAPERPILOT_ARXIV_HTML=1 \
             --entrypoint node "$IMAGE" --import tsx \
             apps/pipeline/src/lineage/theme/containerGateSmokeCli.ts \
             --tarball /smoke/T.tar.gz --tip "$tip" --tree "$tree" \
             --lineage /smoke/lineage.json --slug chain-of-thought-prompting \
-            --verdict-out /smoke/verdict.json | tee gate-smoke.log
+            --verdict-out /smoke/verdict.json 2>&1 | tee gate-smoke.log
           jq '{verdict, changed, tree, files_sha256, failures}' gate-smoke/verdict.json
           grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass"' gate-smoke.log
           grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9]' gate-smoke.log
+          # #895: the gate commands' output (stderr, merged above) must show no
+          # global Pacer client at all (#896 drops PAPERPILOT_* from their env).
+          if grep -n 'global pacer' gate-smoke.log; then
+            echo "::error::a gate command used the global Pacer (see the lines above)"
+            exit 1
+          fi
 
       - name: PID 1 reaps orphans behind the entrypoint (#892)
         run: |

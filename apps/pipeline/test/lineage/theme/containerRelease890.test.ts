@@ -160,6 +160,7 @@ describe("#889 / #890: the gate's phases and a passing verdict's shadow release"
     const work = join(dir, "w");
     mkdirSync(work);
     const r = await runContainerGate({
+      lockEgress: null,
       request: { tip, tree },
       writtenLineage: written(),
       slug: NEW,
@@ -220,6 +221,7 @@ describe("#889 / #890: the gate's phases and a passing verdict's shadow release"
       log: () => {},
     };
     const fail = await runContainerGate({
+      lockEgress: null,
       ...base,
       writtenLineage: written(),
       fetchImpl: serving(tarball),
@@ -229,6 +231,7 @@ describe("#889 / #890: the gate's phases and a passing verdict's shadow release"
     expect(fail.release).toBeNull();
     expect(fail.summary.gate_ms).not.toBeNull();
     const other = await runContainerGate({
+      lockEgress: null,
       ...base,
       request: { tip, tree: "f".repeat(40) },
       writtenLineage: written(),
@@ -244,6 +247,7 @@ describe("#889 / #890: the gate's phases and a passing verdict's shadow release"
     });
     expect(other.summary.unpacked_bytes).toBeGreaterThan(0);
     const fetchFailed = await runContainerGate({
+      lockEgress: null,
       ...base,
       writtenLineage: written(),
       fetchImpl: serving(tarball, 403),

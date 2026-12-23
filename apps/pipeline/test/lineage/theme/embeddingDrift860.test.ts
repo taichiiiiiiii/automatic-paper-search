@@ -300,7 +300,7 @@ describe("#860: the replay's embedding trace", () => {
       ],
       decisions: [{ g: 0, id: "a", z: 0.5, breakpoints: [0, 1], outcomes: [null, "x", "y"] }],
       calls: [[0, 1, 2]],
-      batch_size: 16,
+      batch_size: 1,
     };
     const path = join(tmp, "t.json");
     writeFileSync(path, JSON.stringify(good));
