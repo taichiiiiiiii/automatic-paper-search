@@ -281,10 +281,11 @@ describe("#795 retention", () => {
     expect(c.status).toBe(200);
     await w.pub.alarm();
     // #878 (b): kept until a build from the checked tip flipped (the binding names it)
-    expect(w.state().rollbacks[rollbackId]?.tip_binding?.bound_at).toBeNull();
+    expect(w.state().reverted_tips.prod?.rollback_id).toBe(rollbackId);
+    expect(w.state().rollbacks[rollbackId]?.state).toBe("stuck");
     await w.enqueueIngest();
     expect(await w.runJob()).toMatch(/^ingest:(flipped|unchanged)/);
-    expect(w.state().rollbacks[rollbackId]?.tip_binding?.bound_at).not.toBeNull();
+    expect(w.state().reverted_tips.prod).toBeUndefined();
     await w.pub.alarm();
     expect(w.state().rollbacks[rollbackId]).toBeUndefined();
   });

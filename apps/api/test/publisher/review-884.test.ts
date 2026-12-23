@@ -252,9 +252,9 @@ describe("#878 (b): clear_rollback_hold's reverted_tip binds the next build", ()
       reverted_tip: vpCommit,
     });
     expect(clear.status).toBe(200);
-    expect(w.state().rollbacks[rollbackId]!.tip_binding).toMatchObject({
-      reverted_tip: vpCommit,
-      bound_at: null,
+    expect(w.state().reverted_tips[w.channel]).toMatchObject({
+      rollback_id: rollbackId,
+      tip: vpCommit,
     });
     // ...but the next ingest builds from the develop tip, which still adds gamma-bad
     expect(w.git.tree(w.git.tip("develop")).get(themePath("gamma"))).toBe("gamma-bad");
@@ -281,7 +281,7 @@ describe("#878 (b): clear_rollback_hold's reverted_tip binds the next build", ()
     const out = await w.runJob();
     expect(out).toMatch(/^ingest:(flipped|flipped-no-commit|unchanged)$/);
     s = w.state();
-    expect(s.rollbacks[rollbackId]!.tip_binding?.bound_at).not.toBeNull();
+    expect(s.reverted_tips[w.channel]).toBeUndefined();
     expect(s.alerts.some((a) => a.kind === "reverted_tip_bound")).toBe(true);
     expect(w.servedNow()?.has(themePath("gamma"))).toBe(false);
     // used up: later builds from later tips run normally
