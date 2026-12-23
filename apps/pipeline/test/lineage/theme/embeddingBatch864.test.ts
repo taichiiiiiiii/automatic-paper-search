@@ -21,8 +21,10 @@ import {
   computeBatchSensitivity,
   driftAfterReplay,
   EMBEDDING_TRACE_SCHEMA,
+  EmbeddingDriftError,
   type EmbeddingTrace,
   EmbeddingTraceRecorder,
+  loggableError,
   measureEmbeddingDrift,
   readEmbeddingTrace,
   runBatches,
@@ -321,7 +323,7 @@ describe("#864: embedding_drift is the CPU difference only", () => {
     const batches = runBatches(recorder.toJSON()).length;
     model.embed = async (texts) => {
       n += 1;
-      if (n > batches) throw new Error("onnxruntime failed");
+      if (n > batches) throw new Error("onnxruntime failed on SECRET-ABSTRACT-TEXT");
       return texts.map((t) => unit(base(t)));
     };
     const lines: string[] = [];
@@ -332,7 +334,25 @@ describe("#864: embedding_drift is the CPU difference only", () => {
     });
     expect(r.embeddingDrift).toMatchObject({ max_abs_diff: 0 });
     expect(r.batchSensitivity).toBeNull();
-    expect(lines).toContain("batch sensitivity: not measured (onnxruntime failed)");
+    // #865 follow-up: a foreign error's message may quote a text; only its name is logged.
+    expect(lines).toContain("batch sensitivity: not measured (Error)");
+    expect(lines.join("\n")).not.toContain("SECRET-ABSTRACT-TEXT");
+  });
+});
+
+describe("#865 follow-up: what a failed measurement may log", () => {
+  it("logs this module's own fixed messages, and only the name of any other error", () => {
+    expect(loggableError(new EmbeddingDriftError("embedding trace: bad texts"))).toBe(
+      "embedding trace: bad texts",
+    );
+    expect(loggableError(new SyntaxError('Unexpected token in JSON: "SECRET-ABSTRACT"'))).toBe(
+      "SyntaxError",
+    );
+    expect(loggableError(new TypeError("SECRET-ABSTRACT"))).toBe("TypeError");
+    const odd = new Error("SECRET-ABSTRACT");
+    odd.name = "SECRET ABSTRACT TEXT";
+    expect(loggableError(odd)).toBe("Error");
+    expect(loggableError("SECRET-ABSTRACT")).toBe("non-Error value");
   });
 });
 

@@ -98,33 +98,48 @@ describe("#864: summary `batch_sensitivity`", () => {
     )) as {
       buildRunSummary: (i: Record<string, unknown>) => Record<string, unknown>;
     };
+    // Worst case (#865 follow-up): every field at the longest value the
+    // Worker's parser accepts. Floats carry 6 significant digits (the
+    // wrapper's rounding); pick the longest JSON form of such a number.
+    const sixDigits = (sign: number) =>
+      Array.from({ length: 30 }, (_, e) => Number((sign * 1.23457 * 10 ** -e).toPrecision(6)));
+    const longest = (xs: number[]) =>
+      xs.reduce((a, b) => (JSON.stringify(b).length > JSON.stringify(a).length ? b : a));
+    const maxDiff = longest(sixDigits(1).filter((x) => x <= 2));
+    const minCos = longest(sixDigits(-1).filter((x) => x >= -1));
+    expect(JSON.stringify(maxDiff).length).toBeGreaterThanOrEqual(13);
+    const maxCount = 1_000_000;
+    const maxMs = 2 * 90 * 60_000;
     const drift = {
-      vectors: 999_999,
-      recomputed: 999_999,
-      max_abs_diff: 0.000123457,
-      min_cosine: -0.999999,
-      gate_papers: 999_999,
-      gate_changed: 999_999,
-      warn: true,
-      ms: 5_399_999,
+      vectors: maxCount,
+      recomputed: maxCount,
+      max_abs_diff: maxDiff,
+      min_cosine: minCos,
+      gate_papers: maxCount,
+      gate_changed: maxCount,
+      warn: false,
+      ms: maxMs,
     };
     const sens = {
-      batches: 999_999,
-      multi: 999_999,
-      max_abs_diff: 0.000123457,
-      min_cosine: -0.999999,
-      gate_changed: 999_999,
-      ms: 5_399_999,
+      batches: maxCount,
+      multi: maxCount,
+      max_abs_diff: maxDiff,
+      min_cosine: minCos,
+      gate_changed: maxCount,
+      ms: maxMs,
     };
-    const summary = wrapper.buildRunSummary({
+    const built = wrapper.buildRunSummary({
       exitCode: 255,
-      durationMs: 5_399_999,
-      restoreMs: 1_799_999,
+      durationMs: maxMs,
+      restoreMs: 30 * 60_000,
       embeddingDrift: drift,
       batchSensitivity: sens,
-      result: { status: "regression_refused" },
+      result: { status: "degraded_classification" },
     });
-    expect(summary.batch_sensitivity).toEqual(sens);
+    expect(built.batch_sensitivity).toEqual(sens);
+    // buildRunSummary fills nodes/edges/gate only from a written lineage:
+    // set them to their longest accepted values here.
+    const summary = { ...built, nodes: maxCount, edges: maxCount, gate: "unaudited" };
     const body = JSON.stringify(summary);
     expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(1024);
     expect(parseRunSummary(JSON.parse(body))).not.toBeNull();
