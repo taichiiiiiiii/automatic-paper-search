@@ -32,6 +32,15 @@ export const GATE_RUN_TIMEOUT_MS = 30 * 60_000;
 export const RUN_GATE_LINE_PREFIX = "PAPERPILOT_RUN_GATE ";
 /** The verdict JSON's name in the run's R2 output tree. */
 export const RUN_OUTPUT_GATE_FILE = "gate.json";
+/**
+ * #890: a passing verdict's shadow release over the run-result host (apps/api
+ * run-release.ts PIPELINE_RELEASE_OBJECT_PREFIX / _DRAFT_PATH; pinned equal
+ * by a test): each served file's bytes, then the manifest's draft.
+ */
+export const RUN_RELEASE_OBJECT_PREFIX = "/v1/release/object/";
+export const RUN_RELEASE_DRAFT_PATH = "/v1/release/draft";
+/** One stdout line with the release upload's counts. */
+export const RUN_RELEASE_LINE_PREFIX = "PAPERPILOT_RUN_RELEASE ";
 const SHA1_RE = /^[0-9a-f]{40}$/;
 
 /** The run's gate request from env, or null (no gate). */

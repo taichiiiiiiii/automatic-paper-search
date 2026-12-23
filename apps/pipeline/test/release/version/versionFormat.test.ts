@@ -246,7 +246,16 @@ describe("manifest paperpilot-release-v1 (design 57 §3.3)", () => {
     ["bad gate", (m) => ({ ...m, gates: [{ id: "G1", result: "maybe", ms: 1 }] })],
     ["bad held theme", (m) => ({ ...m, held_themes: ["Foo"] })],
     ["ingest event_time ≠ tip", (m) => ({ ...m, kind: "ingest" })],
+    // #890: only a shadow version may lack the image (the Container's own).
+    ["prod without an image", (m) => ({ ...m, channel: "prod", image: null })],
+    ["image half null", (m) => ({ ...m, image: { code_sha: "c".repeat(40), digest: null } })],
   ];
+  it("#890: a shadow version written by the pipeline Container may carry image: null", () => {
+    const m = { ...manifestFor(files), image: null };
+    const v = validateManifest(m);
+    expect(v).toMatchObject({ ok: true });
+    expect(parseManifest(serializeManifest(m))).toMatchObject({ ok: true });
+  });
   for (const [name, mutate] of broken) {
     it(`rejects: ${name}`, () => {
       const v = validateManifest(mutate(manifestFor(files)));
