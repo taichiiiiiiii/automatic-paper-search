@@ -40,6 +40,55 @@ concurrency:
 permissions: {}
 
 jobs:
+  cpu-isa-probe:
+    # TEMPORARY (#902): branch-only probe, removed before merge.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+      - name: Probe
+        env:
+          REFERENCE_GENERATED_ON: "GitHub ubuntu-latest runner, ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} job ${{ matrix.n }}"
+        run: |
+          set -euo pipefail
+          lscpu | grep -m1 'Model name'
+          models="$RUNNER_TEMP/models"
+          out="$RUNNER_TEMP/probe"
+          mkdir -p "$out"
+          pip install --quiet onnx==1.17.0 numpy
+          python3 - "$RUNNER_TEMP/sat.onnx" <<'PY'
+          import sys, numpy as np, onnx
+          from onnx import helper, TensorProto, numpy_helper
+          b = numpy_helper.from_array(np.full((64, 16), 127, dtype=np.int8), name="B")
+          node = helper.make_node("MatMulInteger", ["A", "B"], ["Y"])
+          g = helper.make_graph([node], "sat", [helper.make_tensor_value_info("A", TensorProto.UINT8, [4, 64])],
+                                [helper.make_tensor_value_info("Y", TensorProto.INT32, [4, 16])], [b])
+          m = helper.make_model(g, opset_imports=[helper.make_opsetid("", 13)])
+          m.ir_version = 8
+          onnx.save(m, sys.argv[1])
+          PY
+          pnpm exec tsx apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts "$models"
+          pnpm exec tsx apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts --write "$out/reference.json" --model-dir "$models"
+          pnpm exec tsx apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts --check --model-dir "$models" || true
+          pnpm exec tsx apps/pipeline/src/lineage/theme/cpuIsaProbe.tmp.ts "$models" "$out/corpus.json" "$RUNNER_TEMP/sat.onnx" "$GITHUB_WORKSPACE"
+          gzip "$out/corpus.json"
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cpu-isa-probe-${{ matrix.n }}
+          path: ${{ runner.temp }}/probe
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
