@@ -93,18 +93,28 @@ describe("#795 clear_rollback_hold: rollback_id + explicit confirmation, recorde
     expect(cleared[0]!.detail).toContain(`reverted_tip=${reverted}`);
   });
 
-  it("confirm_ref_reverted: true is the other accepted confirmation (and is recorded)", async () => {
+  it("#878 (a): confirm_ref_reverted: true alone no longer clears (a checked tip is required)", async () => {
     const w = new World();
     const { rollbackId } = await rolledBack(w);
     await w.call("mark_rollback_stuck", { rollback_id: rollbackId, force: true });
-    const ok = await w.call("clear_rollback_hold", {
+    const bare = await w.call("clear_rollback_hold", {
       channel: "prod",
       rollback_id: rollbackId,
       confirm_ref_reverted: true,
     });
+    expect([bare.status, bare.body.error]).toEqual([409, "reverted_tip_required"]);
+    expect(w.state().alerts.some((x) => x.kind === "rollback_hold_cleared")).toBe(false);
+    // both together are accepted; the checked tip is what the alert records
+    const tip = w.git.writeDevelop({}, "human");
+    const ok = await w.call("clear_rollback_hold", {
+      channel: "prod",
+      rollback_id: rollbackId,
+      reverted_tip: tip,
+      confirm_ref_reverted: true,
+    });
     expect(ok.status).toBe(200);
     const a = w.state().alerts.find((x) => x.kind === "rollback_hold_cleared")!;
-    expect(a.detail).toContain(`${rollbackId} confirm_ref_reverted`);
+    expect(a.detail).toContain(`${rollbackId} reverted_tip=${tip}`);
   });
 
   it("a rollback that is not the stuck owner of the hold is refused", async () => {
@@ -129,13 +139,13 @@ describe("#795 clear_rollback_hold: rollback_id + explicit confirmation, recorde
     const wrong = await w.call("clear_rollback_hold", {
       channel: "prod",
       rollback_id: firstId,
-      confirm_ref_reverted: true,
+      reverted_tip: w.git.writeDevelop({}, "human"),
     });
     expect([wrong.status, wrong.body.error]).toEqual([409, "hold_of_another_rollback"]);
     const right = await w.call("clear_rollback_hold", {
       channel: "prod",
       rollback_id: secondId,
-      confirm_ref_reverted: true,
+      reverted_tip: w.git.writeDevelop({}, "human"),
     });
     expect(right.status).toBe(200);
   });
@@ -266,7 +276,7 @@ describe("#795 retention", () => {
     const c = await w.call("clear_rollback_hold", {
       channel: "prod",
       rollback_id: rollbackId,
-      confirm_ref_reverted: true,
+      reverted_tip: w.git.writeDevelop({}, "human"),
     });
     expect(c.status).toBe(200);
     await w.pub.alarm();

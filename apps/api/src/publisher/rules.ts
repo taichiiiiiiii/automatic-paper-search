@@ -1963,6 +1963,11 @@ function rollbackHeldOutcome(
   if (slugs === null) return refuse(400, "bad_held_slugs");
   const r = rollbackOf(s, item);
   if (!r || r.state !== "reverting") return refuse(409, "rollback_not_reverting");
+  // #878 (c): a slug-scoped rollback plans only its slug; another theme in
+  // held_slugs comes from a broken or stale runner.
+  if (r.slug !== null && slugs.some((x) => x !== r.slug)) {
+    return refuse(409, "held_slug_outside_rollback", { slug: r.slug });
+  }
   const pointer = pointerOf(s, item.channel);
   if (pointer.version_id !== r.to_version_id) {
     return refuse(409, "pointer_not_on_rollback_target", {
@@ -2049,6 +2054,10 @@ function rollbackStuckOutcome(
   if (held === null) return refuse(400, "bad_held_slugs");
   const r = rollbackOf(s, item);
   if (!r || r.state !== "reverting") return refuse(409, "rollback_not_reverting");
+  // #878 (c): as in `done(held)`, only the rollback's own slug can be held.
+  if (r.slug !== null && held.some((x) => x !== r.slug)) {
+    return refuse(409, "held_slug_outside_rollback", { slug: r.slug });
+  }
   const own = Object.values(s.versions).filter((v) => v.queue_item_id === item.item_id);
   if (own.some((v) => v.flipped_at !== null)) return refuse(409, "rollback_version_flipped");
   // A stuck plan commits nothing: a commit of this job means the Workflow
@@ -2246,6 +2255,8 @@ export interface ClearRollbackHoldRequest {
  * are still there they are published again. So (#795) the call names the
  * rollback and carries an explicit confirmation — the checked tip
  * (`reverted_tip`) or `confirm_ref_reverted: true` — and both go in the alert.
+ * #878 (a): the clear itself always needs `reverted_tip`; a bare
+ * `confirm_ref_reverted` is refused with 409 `reverted_tip_required`.
  */
 export function clearRollbackHold(
   s: PublisherState,
@@ -2281,9 +2292,14 @@ export function clearRollbackHold(
     return refuse(409, "rollback_held_use_retry", { held_slugs: r.held_slugs ?? [] });
   }
   if (r.state !== "stuck") return refuse(409, "rollback_not_stuck", { state: r.state });
-  // #805: a rollback that once held themes (files a bad version added) is
-  // cleared only against a checked tip, never a bare confirmation.
-  if ((r.held_slugs?.length ?? 0) > 0 && tip === undefined) {
+  // #805/#878 (a): cleared only against a checked tip, never a bare
+  // confirmation. A rollback that ended stuck without ever planning
+  // (done(failed), lease exhaustion, operator mark, orphan reconcile) has
+  // empty held_slugs although a bad version may have ADDED files; the next
+  // ingest rebuilds from the tip and would serve them again. Every bad
+  // version is a publish/ingest/rebuild that can add files, so always.
+  // (#878 (b): binding the clear to the next ingest's tip is PR8c's.)
+  if (tip === undefined) {
     return refuse(409, "reverted_tip_required", { held_slugs: r.held_slugs ?? [] });
   }
   const hold = s.holds[holdKey(channel, ROLLBACK_HOLD)]!;
@@ -2298,8 +2314,13 @@ export function clearRollbackHold(
     return refuse(409, "reverted_tip_is_bad_commit");
   }
   delete s.holds[holdKey(channel, ROLLBACK_HOLD)];
-  const how = tip !== undefined ? `reverted_tip=${tip}` : "confirm_ref_reverted";
-  alert(s, ctx.now, "rollback_hold_cleared", channel, `operator ${r.rollback_id} ${how}`);
+  alert(
+    s,
+    ctx.now,
+    "rollback_hold_cleared",
+    channel,
+    `operator ${r.rollback_id} reverted_tip=${tip}`,
+  );
   return ok({ rollback_id: r.rollback_id });
 }
 
