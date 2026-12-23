@@ -147,6 +147,31 @@ jobs:
           grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass"' gate-smoke.log
           grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9]' gate-smoke.log
 
+      - name: PID 1 reaps orphans behind the entrypoint (#892)
+        run: |
+          # Through the image ENTRYPOINT (as container.start() runs it) the
+          # entrypoint execs tini as PID 1. node then leaves an orphan
+          # (sh exits, its background sleep is re-parented to PID 1); after
+          # it ends no process may be a zombie. Without tini node is PID 1
+          # and the sleep stays in state Z (what #891 worked around).
+          set -euo pipefail
+          docker run --rm --network none --user node "$IMAGE" node -e '
+            const { execSync } = require("node:child_process");
+            const fs = require("node:fs");
+            execSync("sh -c \"sleep 1 & exit 0\"", { stdio: "ignore" });
+            setTimeout(() => {
+              const comm = fs.readFileSync("/proc/1/comm", "utf8").trim();
+              const zombies = fs.readdirSync("/proc").filter((p) => /^[0-9]+$/.test(p)).filter((p) => {
+                try {
+                  const st = fs.readFileSync("/proc/" + p + "/stat", "utf8");
+                  return st.slice(st.lastIndexOf(")") + 2)[0] === "Z";
+                } catch { return false; }
+              });
+              console.log(JSON.stringify({ pid1: comm, zombies }));
+              process.exit(comm === "tini" && zombies.length === 0 ? 0 : 1);
+            }, 2500);
+          '
+
       - name: The exact Container start() command runs with no network as USER node (#817)
         run: |
           # container.start() replaces the image's ENTRYPOINT + CMD with

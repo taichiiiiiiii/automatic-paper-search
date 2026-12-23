@@ -35,10 +35,14 @@ RUN corepack enable
 # #884: the Container gate restores T's tree from its source tarball into a
 # fresh git repository (git write-tree must equal the start body's tree) and
 # runs release/gate there, which needs git (worktree, ls-tree, diff).
+# #892: tini becomes PID 1 (the entrypoint execs it) so orphaned grandchildren
+# (a gate command killed by process group, a double fork) are reaped instead
+# of staying zombies, and signals reach the run wrapper.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git tini \
     && rm -rf /var/lib/apt/lists/* \
-    && git --version
+    && git --version \
+    && tini --version
 
 # Sources and workspace manifests (see .dockerignore for what stays out).
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json biome.json ./
