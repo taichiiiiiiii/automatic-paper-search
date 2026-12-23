@@ -95,6 +95,23 @@ describe("#914/#916 allow_left_out input (allow_incomplete = deprecated alias)",
     expect(probe("Beta Theme").stdout).not.toContain("deprecated");
   });
 
+  it("#916 review: a theme in both lists (or twice, or as name and slug) is listed once", () => {
+    const r = probe(
+      "Low-Rank Adaptation, Beta Theme,Beta Theme",
+      "low-rank-adaptation , Beta Theme",
+    );
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/n=2\nLow-Rank Adaptation\|Beta Theme\|$/);
+  });
+
+  it("#916 review: the deprecation warning only when allow_incomplete names a theme", () => {
+    for (const blank of [" ", " , ", ",,"])
+      expect(probe("Beta Theme", blank).stdout).not.toContain("deprecated");
+    expect(probe("Beta Theme", " , Beta Theme").stdout).toContain(
+      "::warning::allow_incomplete is a deprecated alias of allow_left_out",
+    );
+  });
+
   it("fails the step on an invalid entry or a newline", () => {
     const bad = probe("ok theme,$(touch x)");
     expect(bad.status).toBe(1);
@@ -215,6 +232,8 @@ esac
     expect(argv).toHaveLength(4);
     for (const a of argv) expect(a).not.toMatch(/--allow-(incomplete|left-out)/);
     expect(summary).not.toContain("Rebuilt with");
+    expect(summary).not.toContain("Listed in allow_left_out");
+    expect(r.stdout).not.toContain("is listed in allow_left_out");
   });
 
   it("passes --allow-left-out (never --allow-incomplete) only to the listed theme and reports unmatched entries", () => {
@@ -260,6 +279,16 @@ esac
     expect(output).toContain("succeeded=1\n");
     // Matched (it was attempted), so no "matched no regenerated theme".
     expect(r.stdout).not.toContain("matched no regenerated theme");
+    // #916 review: a listed theme that is still refused is an error and
+    // a summary line, not only the generic exit-4 warning.
+    expect(r.stdout).toMatch(
+      /::error::Epsilon Theme is listed in allow_left_out but its rebuild was refused \(exit 4;[^\n]*1 of 4 expansion/,
+    );
+    expect(r.stdout).not.toMatch(/::error::Beta Theme is listed/);
+    expect(summary).toContain(
+      "- Listed in allow_left_out but refused: Epsilon Theme — exit 4: 1 of 4 expansion(s) failed",
+    );
+    expect(summary).not.toMatch(/Listed in allow_left_out but refused: (Beta|Delta)/);
   });
 
   it("#916: messages are one line and clipped to 400 code points, never a cut UTF-8 sequence", () => {

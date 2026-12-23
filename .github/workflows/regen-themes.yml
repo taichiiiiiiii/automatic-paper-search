@@ -277,26 +277,41 @@ jobs:
             fi
           done
           allow_left_out=()
-          alo_all="${ALLOW_LEFT_OUT},${ALLOW_INCOMPLETE}"
-          IFS=',' read -ra alo_entries <<< "$alo_all"
-          for alo_raw in ${alo_entries[@]+"${alo_entries[@]}"}; do
-            alo="$(printf '%s' "$alo_raw" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
-            [ -n "$alo" ] || continue
-            if ! [[ "$alo" =~ $THEME_RE ]]; then
-              echo "::error::invalid allow_left_out entry: ${alo:0:80}"
-              exit 1
-            fi
-            if [[ "$alo" =~ ^[a-z0-9-]+$ ]] && [ -f "data/published/themes/$alo/lineage.json" ]; then
-              alo_name="$(jq -r '.meta.theme // empty' "data/published/themes/$alo/lineage.json" 2>/dev/null || true)"
-              if [ -n "$alo_name" ] && [[ "$alo_name" != *$'\n'* && "$alo_name" != *$'\r'* ]] && [[ "$alo_name" =~ $THEME_RE ]]; then
-                alo="$alo_name"
+          # #916 review: a theme named in both lists (or twice) is listed
+          # once; the deprecation warning only when allow_incomplete
+          # really named a theme (not just blanks/commas).
+          alo_alias_n=0
+          for alo_src in left_out alias; do
+            if [ "$alo_src" = left_out ]; then alo_in="$ALLOW_LEFT_OUT"; else alo_in="$ALLOW_INCOMPLETE"; fi
+            IFS=',' read -ra alo_entries <<< "$alo_in"
+            for alo_raw in ${alo_entries[@]+"${alo_entries[@]}"}; do
+              alo="$(printf '%s' "$alo_raw" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
+              [ -n "$alo" ] || continue
+              if ! [[ "$alo" =~ $THEME_RE ]]; then
+                echo "::error::invalid allow_left_out entry: ${alo:0:80}"
+                exit 1
               fi
-            fi
-            allow_left_out+=("$alo")
+              if [[ "$alo" =~ ^[a-z0-9-]+$ ]] && [ -f "data/published/themes/$alo/lineage.json" ]; then
+                alo_name="$(jq -r '.meta.theme // empty' "data/published/themes/$alo/lineage.json" 2>/dev/null || true)"
+                if [ -n "$alo_name" ] && [[ "$alo_name" != *$'\n'* && "$alo_name" != *$'\r'* ]] && [[ "$alo_name" =~ $THEME_RE ]]; then
+                  alo="$alo_name"
+                fi
+              fi
+              [ "$alo_src" = alias ] && alo_alias_n=$((alo_alias_n + 1))
+              alo_dup=0
+              for alo_seen in ${allow_left_out[@]+"${allow_left_out[@]}"}; do
+                [ "$alo_seen" = "$alo" ] && alo_dup=1
+              done
+              [ "$alo_dup" -eq 1 ] || allow_left_out+=("$alo")
+            done
           done
-          [ -z "$ALLOW_INCOMPLETE" ] || echo "::warning::allow_incomplete is a deprecated alias of allow_left_out (#916): its themes get --allow-left-out; the expansion gate still applies"
+          [ "$alo_alias_n" -eq 0 ] || echo "::warning::allow_incomplete is a deprecated alias of allow_left_out (#916): its themes get --allow-left-out; the expansion gate still applies"
           alo_used=()
           alo_rebuilt=()
+          # #916 review: listed themes whose rebuild still failed (e.g. the
+          # expansion gate, which --allow-left-out keeps).
+          alo_refused=()
+          alo_refused_msgs=()
           # allow-left-out-input: end
 
           # #916: the first 400 characters (code points, never a cut
@@ -375,6 +390,13 @@ jobs:
               fi
             else
               failed=$((failed + 1))
+              if [ ${#theme_flags[@]} -gt 0 ] && [ "$rc" -ne 8 ]; then
+                alo_msg="$(jq -r '.message // empty' "$results_dir/$attempted.json" 2>/dev/null || true)"
+                alo_msg="$(clip400 "$(printf '%s' "$alo_msg" | tr '\r\n' '  ')")"
+                alo_refused+=("$theme")
+                alo_refused_msgs+=("exit $rc: $alo_msg")
+                echo "::error::$theme is listed in allow_left_out but its rebuild was refused (exit $rc; --allow-left-out skips only the #618 left-out gate, the expansion and publish gates still apply); previous build retained: $alo_msg"
+              fi
               if [ "$rc" -eq 5 ]; then
                 degraded+=("$theme")
                 echo "::warning::regen degraded (evidence-classified rate below threshold) for $theme; previous build retained"
@@ -425,6 +447,9 @@ jobs:
             done
             for alo in ${alo_rebuilt[@]+"${alo_rebuilt[@]}"}; do
               echo "- Rebuilt with --allow-left-out (allow_left_out): $alo"
+            done
+            for ((i = 0; i < ${#alo_refused[@]}; i++)); do
+              echo "- Listed in allow_left_out but refused: ${alo_refused[$i]} — ${alo_refused_msgs[$i]}"
             done
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
