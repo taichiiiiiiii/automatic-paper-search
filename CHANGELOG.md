@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 埋め込みのずれの測定の失敗のログを固定の文だけに、flash-attention のずれの原因の見立て（#864 の後、Refs #864）
+
+- 埋め込みのずれ・batch の影響の測定が失敗したとき、ログに出すのはこのモジュールが自分で投げた固定の文（数字と固定の名前だけ）だけにし、ほかの失敗（JSON の読み込み・ONNX の実行など）は失敗の種類の名前だけを出す（trace には論文の要旨が入るため）。1 KiB の run の要約の最悪の大きさのテストを、Worker が受け付ける一番長い値（6 桁の小数の一番長い形、上限の数、`degraded_classification`・`unaudited`）で確かめる形にした。
+- design 56 §4.1: #860 の「batch の違いが原因」の文に取り消しの印をつけ、flash-attention の 0.0129 は (ii)（capture のジョブだけ別の x64 の CPU）の方が起こりやすいと書いた。ふだんの生成・公開データは変わらない。
+
 ### Changed — 埋め込みのずれを CPU の差だけにし、batch の影響を別に報告（#864、Refs #860 #758）
 
 - 再生の trace（v2）に embed の呼び出しの区切り（文の番号）と batch の大きさを記録し、ずれの計算し直しは空の cache の capture と同じ batch（呼び出しごとに初めての文を 16 本ずつ）で埋め込む。q8 のモデルは同じ batch に入る他の文で数値が変わるので、これで `embedding_drift` は CPU の差だけを測る。
