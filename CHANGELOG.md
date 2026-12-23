@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 3 PR8d の follow-up: 影の版の書き込みの競合、目録の意味の固定、import の隔離、PID 1 のゾンビ（Refs #892 #890）
+
+- 影の版の object を記録するとき、`git_blob`（WebCrypto の SHA-1）を run の記録を読む前に計算する。読みと書きの間にストレージでない await があると、Durable Object の input gate が開き、同じ run の別の object のアップロードが同じ記録を読んで、後の書き込みが先の行を消しうる（目録が `objects_missing` で書けない）。直す前に落ちるテスト
+- 影の目録は Publisher DO に登録しない観察で、`data_commit`（= T）は配るバイトの commit ではない（バイトは T に候補を足した判定の木、結びつきは `files_sha256` と判定の `tree`）ことをコメントとテストで固定。pipeline の Worker の binding は自分の DO・Pacer・影のバケットだけ
+- import の隔離のテストを `apps/api/src/pipeline/**` から推移的に辿る形にした（Publisher・GitHub・指し先のモジュールに届かない、ref の書き込みの文字が無い、外の package は Workers の runtime と core の served-paths・site だけ）
+- image に `tini` を入れ、entrypoint が PID 1 のときに exec する。孤児になった孫（プロセスグループで殺したゲートのコマンド、二重 fork）が回収され、ゾンビに残らない。image の CI で PID 1 が tini でゾンビが 0 なことを確かめる
+- 本番は変わらない（pipeline の Worker・image・影のバケットだけ）
+
 ### Added — 段階 3 PR8d: ゲートが pass の木を影の R2 に版として書く、ゲートの時間の内訳（Refs #890 #889 #875）
 
 - ゲートのある影の run で Container のゲートが `pass` のとき、影のバケット `paperpilot-pipeline-shadow` に `objects/sha256/<hex>`（判定の木の配るファイル）と `releases/shadow/<時刻>-<版 ID>.json`（`paperpilot-release-v1` の目録）を書く。どれも create-only（object は同じ中身なので「ある」で成功、目録のキーは run から決まる）。目録は object の後、要約が届いてから、判定の `tree`・`files_sha256` と下書きが一致し、すべての object がそろったときだけ。`/status` の `release` に結果（`written`・`exists`・`skipped` と理由）
