@@ -30,6 +30,7 @@ import {
   needsCommit,
   planRevert,
   rebuildServedTree,
+  revertDoneBody,
   revertHeldDetails,
   versionFiles,
 } from "../../../src/release/version/rebuild.js";
@@ -473,6 +474,50 @@ describe("rebuild from T (design 57 §5.2) and deletions/removed (I8)", () => {
     ]);
     expect(plan.outcome).toBe("stuck");
     expect(plan.unchanged).toBe(false);
+  });
+
+  it("#877: a stuck plan that also holds themes sends them with done(stuck)", () => {
+    // A human removed c (Vp has it) after the bad version: S3 refusal. g,
+    // which the bad version added, is still on the tip: held. Before #877
+    // done(stuck) named only the refusals, so the DO forgot g was held and a
+    // bare confirm_ref_reverted cleared the hold (the next ingest served g).
+    const c = `${T}/c/lineage.json`;
+    const g = `${T}/g/lineage.json`;
+    const vp = { [c]: "1" };
+    const plan = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, { [c]: "2", [g]: "bad" })],
+      tip: tipOf({ [g]: "bad" }),
+      audited: [],
+    });
+    expect(plan).toMatchObject({ outcome: "stuck", held: ["g"], wouldDelete: [g] });
+    expect(revertDoneBody(plan, SHA_A)).toEqual({
+      outcome: "stuck",
+      refused: [{ path: c, reason: "removed on develop after the bad version" }],
+      held_slugs: ["g"],
+    });
+    // the other outcomes map one to one
+    const held = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, { [c]: "1", [g]: "bad" })],
+      tip: tipOf({ [c]: "1", [g]: "bad" }),
+      audited: [],
+    });
+    expect(revertDoneBody(held, SHA_A)).toEqual({ outcome: "held", held_slugs: ["g"] });
+    const same = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, { [c]: "2" })],
+      tip: tipOf({ [c]: "1" }),
+      audited: [],
+    });
+    expect(revertDoneBody(same, SHA_A)).toEqual({ outcome: "unchanged", tip: SHA_A });
+    const revert = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, { [c]: "2" })],
+      tip: tipOf({ [c]: "2" }),
+      audited: [],
+    });
+    expect(revertDoneBody(revert, SHA_A)).toBeNull();
   });
 
   it("#876: an audited theme's side file (not bound to the fixture) is restored like any theme's", () => {

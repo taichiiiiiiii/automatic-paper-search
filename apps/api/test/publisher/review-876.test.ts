@@ -105,7 +105,12 @@ describe("#876 (1): one revert plan, the same end state on both sides", () => {
     const refused = [
       { path: themePath("beta"), reason: "removed on develop after the bad version" },
     ];
-    const d = await w.call("done", { lease_id: c.body.lease_id, outcome: "stuck", refused });
+    const d = await w.call("done", {
+      lease_id: c.body.lease_id,
+      outcome: "stuck",
+      refused,
+      held_slugs: [],
+    });
     expect([d.status, d.body.rollback]).toEqual([200, "stuck"]);
     const s = w.state();
     const r = s.rollbacks[rollbackId]!;
@@ -130,6 +135,7 @@ describe("#876 (1): one revert plan, the same end state on both sides", () => {
       lease_id: c.body.lease_id,
       outcome: "stuck",
       refused: [{ path: "x", reason: "y" }],
+      held_slugs: [],
     });
     expect([r.status, r.body.error]).toEqual([409, "stuck_is_for_rollback"]);
     await w.call("done", { lease_id: c.body.lease_id, outcome: "retry" });
@@ -142,6 +148,7 @@ describe("#876 (1): one revert plan, the same end state on both sides", () => {
         lease_id: c2.body.lease_id,
         outcome: "stuck",
         refused: bad,
+        held_slugs: [],
       });
       expect([x.status, x.body.error], JSON.stringify(bad)).toEqual([400, "bad_refused"]);
     }
@@ -156,6 +163,7 @@ describe("#876 (1): one revert plan, the same end state on both sides", () => {
       lease_id: lease,
       outcome: "stuck",
       refused: [{ path: themePath("beta"), reason: "r" }],
+      held_slugs: [],
     });
     expect([x.status, x.body.error]).toEqual([409, "stuck_after_commit"]);
   });

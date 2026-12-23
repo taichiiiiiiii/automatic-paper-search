@@ -21,10 +21,12 @@
 
 import {
   planRollbackRevert,
+  type RevertDoneRequest,
   type RevertOutcome,
   type RevertRefusal,
   type RevertVersionFiles,
   type RevertVersionKind,
+  revertDoneRequest,
   revertOutcome,
 } from "@paperpilot/core/rollback-plan";
 import { describeFiles, type ReleaseFileEntry, removedPaths } from "./manifest.js";
@@ -252,6 +254,30 @@ export function planRevert(input: PlanRevertInput): RevertPlanResult {
     outcome,
     unchanged: outcome === "unchanged",
   };
+}
+
+/**
+ * #877: the Publisher `done` body the rollback job sends for a plan that
+ * ends without a flip (null for `revert`: flip Vr, then `done(done)`).
+ * `stuck` carries `held` as `held_slugs` as well as the refusals — a stuck
+ * plan can also hold themes, and without them the DO would let a bare
+ * `confirm_ref_reverted` clear the hold (D-57-16, #805).
+ */
+export function revertDoneBody(
+  result: RevertPlanResult,
+  tipCommit: string,
+): RevertDoneRequest | null {
+  return revertDoneRequest(
+    {
+      restore: Object.fromEntries(result.restore.map((path) => [path, ""])),
+      would_delete: result.wouldDelete,
+      held_slugs: result.held,
+      conflicts: result.conflicts,
+      refuse: result.refuse,
+      requeue_slugs: result.requeueSlugs,
+    },
+    tipCommit,
+  );
 }
 
 /**

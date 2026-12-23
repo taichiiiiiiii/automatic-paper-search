@@ -1490,6 +1490,9 @@ export interface DoneRequest {
   /**
    * For `held` (rollback only, #802 D-57-16): the themes whose restore would
    * delete served paths a bad version added (`planRevert().held`).
+   * For `stuck` too (#877, required, may be empty): a stuck plan can ALSO
+   * hold themes; they are merged into the record's `held_slugs`, so
+   * `clear_rollback_hold` keeps requiring a checked `reverted_tip` (#805).
    */
   held_slugs?: string[];
   /**
@@ -1537,6 +1540,22 @@ export function done(
             pointer_version_id: pointer.version_id,
           });
         }
+        // #877 (review (a)): a rollback that held themes ends `unchanged`
+        // only on the Workflow's word that the tip equals Vp there (it has no
+        // version, so no verdict to check). Say so loudly: the operator
+        // checks that the human PR really removed the added files.
+        if (r && (r.held_slugs?.length ?? 0) > 0) {
+          alert(
+            s,
+            now,
+            "rollback_unchanged_after_hold",
+            item.channel,
+            clip(
+              `${r.rollback_id}: unchanged at ${req.tip} after holding ` +
+                `${(r.held_slugs ?? []).join(", ")} — check the tip no longer serves their added files`,
+            ),
+          );
+        }
         s.cursor[item.channel] = req.tip;
         finish(s, item, "done", "unchanged", now);
         finishRollback(s, ctx, item, item.channel, null);
@@ -1550,7 +1569,7 @@ export function done(
     case "held":
       return rollbackHeldOutcome(s, ctx, item, req.held_slugs);
     case "stuck":
-      return rollbackStuckOutcome(s, ctx, item, req.refused);
+      return rollbackStuckOutcome(s, ctx, item, req.refused, req.held_slugs);
     case "retry": {
       for (const v of Object.values(s.versions)) {
         if (v.queue_item_id === item.item_id && (v.state === "built" || v.state === "committing")) {
@@ -1917,6 +1936,22 @@ export function rollback(
  * `done(unchanged)` (or flips a no-commit version of the tip) once the tip
  * equals Vp on every path the bad versions changed.
  */
+/**
+ * #877: `held_slugs` of `done(held)` (non-empty) and `done(stuck)` (may be
+ * empty): slugs, bounded, deduplicated and sorted; null when malformed.
+ */
+function parseHeldSlugs(raw: unknown, allowEmpty: boolean): string[] | null {
+  if (
+    !Array.isArray(raw) ||
+    (!allowEmpty && raw.length === 0) ||
+    raw.length > PUBLISHER_LIMITS.maxHeldSlugs ||
+    !raw.every((x) => typeof x === "string" && SLUG_RE.test(x))
+  ) {
+    return null;
+  }
+  return [...new Set(raw as string[])].sort();
+}
+
 function rollbackHeldOutcome(
   s: PublisherState,
   ctx: RuleContext,
@@ -1924,15 +1959,8 @@ function rollbackHeldOutcome(
   rawSlugs: unknown,
 ): RuleResult {
   if (item.kind !== "rollback") return refuse(409, "held_is_for_rollback");
-  if (
-    !Array.isArray(rawSlugs) ||
-    rawSlugs.length === 0 ||
-    rawSlugs.length > PUBLISHER_LIMITS.maxHeldSlugs ||
-    !rawSlugs.every((x) => typeof x === "string" && SLUG_RE.test(x))
-  ) {
-    return refuse(400, "bad_held_slugs");
-  }
-  const slugs = [...new Set(rawSlugs as string[])].sort();
+  const slugs = parseHeldSlugs(rawSlugs, false);
+  if (slugs === null) return refuse(400, "bad_held_slugs");
   const r = rollbackOf(s, item);
   if (!r || r.state !== "reverting") return refuse(409, "rollback_not_reverting");
   const pointer = pointerOf(s, item.channel);
@@ -1996,6 +2024,7 @@ function rollbackStuckOutcome(
   ctx: RuleContext,
   item: QueueItem,
   rawRefused: unknown,
+  rawHeld: unknown,
 ): RuleResult {
   if (item.kind !== "rollback") return refuse(409, "stuck_is_for_rollback");
   if (
@@ -2012,6 +2041,12 @@ function rollbackStuckOutcome(
   ) {
     return refuse(400, "bad_refused");
   }
+  // #877: the plan's held themes (`planRevert().held`, possibly none) come
+  // with the refusals. Without them a stuck-and-held rollback could be
+  // cleared with a bare `confirm_ref_reverted` and the next ingest would
+  // serve the files the bad version added again (D-57-16, #805).
+  const held = parseHeldSlugs(rawHeld, true);
+  if (held === null) return refuse(400, "bad_held_slugs");
   const r = rollbackOf(s, item);
   if (!r || r.state !== "reverting") return refuse(409, "rollback_not_reverting");
   const own = Object.values(s.versions).filter((v) => v.queue_item_id === item.item_id);
@@ -2026,6 +2061,8 @@ function rollbackStuckOutcome(
     path: clip(x.path),
     reason: clip(x.reason),
   }));
+  const allHeld = [...new Set([...(r.held_slugs ?? []), ...held])].sort();
+  if (allHeld.length > 0) r.held_slugs = allHeld;
   finish(s, item, "failed", "stuck: revert refused", ctx.now);
   r.state = "stuck";
   alert(
@@ -2034,11 +2071,13 @@ function rollbackStuckOutcome(
     "rollback_stuck",
     r.channel,
     clip(
-      `${r.rollback_id} stays on ${r.to_version_id}; refused: ` +
+      `${r.rollback_id} stays on ${r.to_version_id}; ` +
+        (allHeld.length > 0 ? `held: ${allHeld.join(", ")}; ` : "") +
+        "refused: " +
         r.stuck_refusals.map((x) => `${x.path} (${x.reason})`).join(", "),
     ),
   );
-  return ok({ rollback: "stuck", refused: r.stuck_refusals.length });
+  return ok({ rollback: "stuck", refused: r.stuck_refusals.length, held_slugs: allHeld });
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   REVERT_REFUSAL,
   type RevertPlanInput,
   type RevertVersionFiles,
+  revertDoneRequest,
   revertOutcome,
 } from "../../src/rollback-plan/index.js";
 import { SERVED_REPO_PREFIX } from "../../src/served-paths/index.js";
@@ -84,6 +85,39 @@ describe("planRollbackRevert: the cases the two pre-#876 copies disagreed on", (
   });
 });
 
+describe("#877: a stuck plan keeps the themes it holds", () => {
+  it("refused paths AND an added file: stuck, with held_slugs in the done body", () => {
+    const plan = planRollbackRevert({
+      target: { [p("c")]: "c1" },
+      bad: [bad({ [p("c")]: "c1" }, { [p("c")]: "c2", [p("g")]: "g-bad" })],
+      // a human removed c on develop; g (added by the bad version) is still served
+      tip: { [p("g")]: "g-bad" },
+      audited_slugs: AUDITED,
+    });
+    expect(plan.refuse).toEqual([{ path: p("c"), reason: REVERT_REFUSAL.removedOnDevelop }]);
+    expect(plan.held_slugs).toEqual(["g"]);
+    expect(revertOutcome(plan)).toBe("stuck");
+    expect(revertDoneRequest(plan, "c".repeat(40))).toEqual({
+      outcome: "stuck",
+      refused: plan.refuse,
+      held_slugs: ["g"],
+    });
+  });
+
+  it("an audited lineage.json a bad version added is refused AND held", () => {
+    const fa = "flash-attention";
+    const plan = planRollbackRevert({
+      target: {},
+      bad: [bad({}, { [p(fa)]: "bad" })],
+      tip: { [p(fa)]: "bad" },
+      audited_slugs: AUDITED,
+    });
+    expect(plan.refuse).toEqual([{ path: p(fa), reason: REVERT_REFUSAL.auditedChanged }]);
+    expect(plan.held_slugs).toEqual([fa]);
+    expect(revertOutcome(plan)).toBe("stuck");
+  });
+});
+
 /** A small deterministic generator (no Math.random: reproducible failures). */
 function rng(seed: number) {
   let x = seed >>> 0 || 1;
@@ -95,7 +129,19 @@ function rng(seed: number) {
   };
 }
 
-function randomInput(seed: number): RevertPlanInput {
+interface Generated {
+  input: RevertPlanInput;
+  /** Paths some bad version added (absent from its parent). */
+  added: Set<string>;
+}
+
+/**
+ * #877 (review): a chain Vp → v0 … vn, each version randomly bad or later
+ * good; the tip is the LAST version's files plus a few random human edits
+ * (modify / remove / add), as on develop after the bad versions; a third of
+ * the rollbacks are one-theme (`slug`).
+ */
+function randomInput(seed: number): Generated {
   const r = rng(seed);
   const slugs = ["a", "b", "flash-attention"];
   const files = ["lineage.json", "feed.xml", "code-links.json"];
@@ -107,45 +153,123 @@ function randomInput(seed: number): RevertPlanInput {
     return m;
   };
   const target = pick();
-  const versions: RevertVersionFiles[] = [];
+  const badVersions: RevertVersionFiles[] = [];
+  const laterGood: RevertVersionFiles[] = [];
+  const added = new Set<string>();
   let parent = target;
-  const n = 1 + Math.floor(r() * 3);
+  const n = 1 + Math.floor(r() * 4);
   for (let i = 0; i < n; i += 1) {
-    const next = pick();
-    versions.push({
+    // each version edits a few paths of its parent
+    const next: Record<string, string> = { ...parent };
+    for (const path of paths) {
+      const x = r();
+      if (x < 0.15) delete next[path];
+      else if (x < 0.4) next[path] = String(Math.floor(r() * 4));
+    }
+    const v: RevertVersionFiles = {
       version_id: `v${i}`,
       kind: r() < 0.5 ? "publish" : "ingest",
       parent_files: parent,
       files: next,
-    });
+    };
+    // the first version is always bad (the rollback has something to revert)
+    if (i === 0 || r() < 0.7) {
+      badVersions.push(v);
+      for (const path of Object.keys(next)) if (!Object.hasOwn(parent, path)) added.add(path);
+    } else laterGood.push(v);
     parent = next;
   }
-  return { target, bad: versions, tip: pick(), audited_slugs: AUDITED };
+  const tip: Record<string, string> = { ...parent };
+  for (const path of paths) {
+    const x = r();
+    if (x < 0.1) delete tip[path];
+    else if (x < 0.2) tip[path] = `h${Math.floor(r() * 2)}`;
+  }
+  const slug = r() < 1 / 3 ? slugs[Math.floor(r() * slugs.length)]! : null;
+  return {
+    input: { target, bad: badVersions, later_good: laterGood, tip, slug, audited_slugs: AUDITED },
+    added,
+  };
 }
 
-describe("planRollbackRevert: invariants over 2,000 generated rollbacks", () => {
+const slugOf = (path: string) => path.split("/")[3]!;
+const isAggregate = (path: string) => path.endsWith("themes-manifest.json");
+
+describe("planRollbackRevert: invariants over 3,000 generated rollbacks", () => {
   it("never restores into a held theme, never restores a refused path, never deletes, restores only Vp bytes", () => {
-    for (let seed = 1; seed <= 2000; seed += 1) {
-      const input = randomInput(seed);
+    const seen = { stuckHeld: 0, slug: 0, conflicts: 0, held: 0, revert: 0, unchanged: 0 };
+    for (let seed = 1; seed <= 3000; seed += 1) {
+      const { input, added } = randomInput(seed);
       const plan = planRollbackRevert(input);
       const held = new Set(plan.held_slugs);
       const refused = new Set(plan.refuse.map((x) => x.path));
       for (const [path, sha] of Object.entries(plan.restore)) {
-        const slug = path.split("/")[3]!;
-        expect(held.has(slug), `seed ${seed}`).toBe(false);
+        expect(held.has(slugOf(path)), `seed ${seed}`).toBe(false);
         expect(refused.has(path), `seed ${seed}`).toBe(false);
         expect(input.target[path], `seed ${seed}`).toBe(sha);
         expect(input.tip[path], `seed ${seed}`).not.toBe(sha);
-        expect(path.endsWith("themes-manifest.json"), `seed ${seed}`).toBe(false);
+        expect(isAggregate(path), `seed ${seed}`).toBe(false);
       }
       for (const path of plan.would_delete) {
         expect(input.target[path], `seed ${seed}`).toBeUndefined();
         expect(input.tip[path], `seed ${seed}`).toBeDefined();
+        expect(held.has(slugOf(path)), `seed ${seed}`).toBe(true);
+      }
+      // #877: every path a bad version ADDED (absent from Vp) that the tip
+      // still serves holds its theme — whatever the outcome, stuck included —
+      // so the job's `done` names it and the hold cannot be cleared blind.
+      for (const path of added) {
+        if (isAggregate(path) || input.target[path] !== undefined) continue;
+        if (input.tip[path] === undefined) continue;
+        if (input.slug && slugOf(path) !== input.slug) continue;
+        expect(held.has(slugOf(path)), `seed ${seed} ${path}`).toBe(true);
+      }
+      // one-theme rollback: nothing outside the theme
+      if (input.slug) {
+        seen.slug += 1;
+        const named = [
+          ...Object.keys(plan.restore),
+          ...plan.would_delete,
+          ...plan.refuse.map((x) => x.path),
+          ...plan.conflicts.map((x) => x.path),
+        ];
+        for (const path of named) expect(slugOf(path), `seed ${seed}`).toBe(input.slug);
+        for (const s of [...plan.held_slugs, ...plan.requeue_slugs]) expect(s).toBe(input.slug);
+      }
+      // S1: a later good version's change is logged, and Vp's bytes still win
+      for (const c of plan.conflicts) {
+        seen.conflicts += 1;
+        const goodIds = (input.later_good ?? [])
+          .filter((v) => v.files[c.path] !== v.parent_files[c.path])
+          .map((v) => v.version_id);
+        expect(c.version_ids, `seed ${seed}`).toEqual(goodIds);
+        if (Object.hasOwn(plan.restore, c.path)) {
+          expect(plan.restore[c.path]).toBe(input.target[c.path]);
+        }
       }
       const outcome = revertOutcome(plan);
       if (plan.refuse.length > 0) expect(outcome).toBe("stuck");
       else if (plan.held_slugs.length > 0) expect(outcome).toBe("held");
       else expect(outcome).toBe(Object.keys(plan.restore).length === 0 ? "unchanged" : "revert");
+      const done = revertDoneRequest(plan, "c".repeat(40));
+      if (outcome === "stuck") {
+        // #877: a stuck plan keeps its held themes in the done body
+        expect(done).toEqual({
+          outcome: "stuck",
+          refused: plan.refuse,
+          held_slugs: plan.held_slugs,
+        });
+        if (plan.held_slugs.length > 0) seen.stuckHeld += 1;
+      } else if (outcome === "held") {
+        seen.held += 1;
+        expect(done).toEqual({ outcome: "held", held_slugs: plan.held_slugs });
+      } else if (outcome === "unchanged") {
+        seen.unchanged += 1;
+        expect(done).toEqual({ outcome: "unchanged", tip: "c".repeat(40) });
+      } else {
+        seen.revert += 1;
+        expect(done).toBeNull();
+      }
       // Applying the plan to the tip (restore, keep held themes) leaves the
       // non-held, non-refused paths the bad versions changed equal to Vp.
       if (outcome === "revert" || outcome === "unchanged") {
@@ -153,7 +277,10 @@ describe("planRollbackRevert: invariants over 2,000 generated rollbacks", () => 
         const changed = new Set(
           input.bad.flatMap((v) =>
             [...new Set([...Object.keys(v.files), ...Object.keys(v.parent_files)])].filter(
-              (k) => v.files[k] !== v.parent_files[k] && !k.endsWith("themes-manifest.json"),
+              (k) =>
+                v.files[k] !== v.parent_files[k] &&
+                !isAggregate(k) &&
+                (!input.slug || slugOf(k) === input.slug),
             ),
           ),
         );
@@ -162,5 +289,7 @@ describe("planRollbackRevert: invariants over 2,000 generated rollbacks", () => 
         }
       }
     }
+    // the generator reaches every case it is meant to check (not vacuous)
+    for (const [k, count] of Object.entries(seen)) expect(count, k).toBeGreaterThan(20);
   });
 });

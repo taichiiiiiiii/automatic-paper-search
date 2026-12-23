@@ -31,7 +31,9 @@
  *    versions to requeue after Vr.
  *
  * `revertOutcome` is the single rule for how the job ends:
- * stuck > held > unchanged > revert.
+ * stuck > held > unchanged > revert. A `stuck` plan can ALSO hold themes
+ * (#877): `done(stuck)` carries `held_slugs` as well as the refusals, so the
+ * Publisher keeps requiring a checked tip before the hold is cleared (#805).
  */
 
 import { isServedRepoPath, servedThemeSlug } from "../served-paths/index.js";
@@ -103,6 +105,30 @@ export const REVERT_REFUSAL = Object.freeze({
  */
 export type RevertOutcome = "stuck" | "held" | "unchanged" | "revert";
 
+/**
+ * #877: the Workflow's `done` body for a plan that ends the job without a
+ * flip (`revert` → null: the job flips Vr, then `done(done)`). `stuck`
+ * carries `held_slugs` too — a stuck plan that also holds themes must not
+ * let a bare `confirm_ref_reverted` clear the hold (D-57-16, #805).
+ */
+export type RevertDoneRequest =
+  | { outcome: "stuck"; refused: RevertRefusal[]; held_slugs: string[] }
+  | { outcome: "held"; held_slugs: string[] }
+  | { outcome: "unchanged"; tip: string };
+
+export function revertDoneRequest(plan: RevertPlan, tipCommit: string): RevertDoneRequest | null {
+  switch (revertOutcome(plan)) {
+    case "stuck":
+      return { outcome: "stuck", refused: [...plan.refuse], held_slugs: [...plan.held_slugs] };
+    case "held":
+      return { outcome: "held", held_slugs: [...plan.held_slugs] };
+    case "unchanged":
+      return { outcome: "unchanged", tip: tipCommit };
+    case "revert":
+      return null;
+  }
+}
+
 export function revertOutcome(plan: RevertPlan): RevertOutcome {
   if (plan.refuse.length > 0) return "stuck";
   if (plan.held_slugs.length > 0) return "held";
@@ -164,6 +190,10 @@ export function planRollbackRevert(input: RevertPlanInput): RevertPlan {
       // S3 / G4(a): an audited theme's lineage.json is bound to the fixture
       // sha (#802: only lineage.json; theme-feeds rewrites the side files).
       plan.refuse.push({ path: p, reason: REVERT_REFUSAL.auditedChanged });
+      // #877: a path Vp lacks that the tip serves is still a bad version's
+      // added file: hold its theme too, so a `stuck` plan carries it in
+      // `held_slugs` and clearing the hold needs a checked tip (#805).
+      if (targetSha === undefined && tipSha !== undefined) plan.would_delete.push(p);
       continue;
     }
     const last = versions[versions.length - 1]!;
