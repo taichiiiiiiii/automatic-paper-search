@@ -591,7 +591,8 @@ const EMBEDDINGS_DIR = "embeddings";
 /** `embeddingCachePath`'s file names (topicEmbedding.ts): nothing else is
  * frozen, and nothing else is ever written back (no path from the archive).
  * #870: the name carries the cache namespace (`_b1_`). */
-const EMBEDDING_FILE_RE = /^emb_[A-Za-z0-9.-]{1,80}_[0-9a-f]{1,12}_[a-z0-9]{1,8}_[0-9a-f]{64}\.json$/;
+const EMBEDDING_FILE_RE =
+  /^emb_[A-Za-z0-9.-]{1,80}_[0-9a-f]{1,12}_[a-z0-9]{1,8}_[0-9a-f]{64}\.json$/;
 /** #870: the pre-#870 name (vectors computed in batches of 16, no
  * namespace). A snapshot captured before #870 holds only these: they are
  * checked like the others but never restored, so the replay recomputes them
