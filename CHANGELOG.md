@@ -15,7 +15,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ### Added — 話題の門の境目に近い判定を stderr に出す（Refs #810）
 
-- 埋め込みの z がしきい値から ±0.05 以内の判定を 1 件 1 行で stderr に出す（`near-threshold: gate=… id=… z=… threshold=… verdict=admit|reject`、題名は出さない）。build の最後に `near-threshold: n=<件数>`。`lineage.json`・meta などの出力ファイルは変わらない
+- 埋め込みの z がしきい値から ±0.05 以内の判定を 1 件 1 行で stderr に出す（`topic-near-threshold: gate=… id=… z=… threshold=… verdict=admit|reject`、`weak-entry` は末尾に `check=exempt|checked`、題名は出さない）。build の最後に `topic-near-threshold: n=<件数>`（#923）。`lineage.json`・meta などの出力ファイルは変わらない
 
 ### Changed — Container ゲートの取得・復元を CLI と重ねて実行する（Refs #918）
 

@@ -480,7 +480,11 @@ describe("#895 (#896 contract): every Container env name starts with PAPERPILOT_
   }
   const specs: PipelineRunSpec[] = [];
   for (const lane of ["quick", "background"] as const)
-    for (const gate of [undefined, { tip: TIP, tree: TREE }])
+    for (const gate of [
+      undefined,
+      { tip: TIP, tree: TREE },
+      { tip: TIP, tree: TREE, overlap: false as const },
+    ])
       for (const features of featureSets()) {
         const spec: PipelineRunSpec = { runId: "r-1", lane, args: ["--theme", "X"] };
         if (Object.keys(features).length > 0) spec.features = features;
@@ -507,6 +511,7 @@ describe("#895 (#896 contract): every Container env name starts with PAPERPILOT_
       "PAPERPILOT_EGRESS_PACER_HEADER",
       "PAPERPILOT_RUN_GATE_TIP",
       "PAPERPILOT_RUN_GATE_TREE",
+      "PAPERPILOT_RUN_GATE_OVERLAP",
       "PAPERPILOT_S2_API_KEY",
       "PAPERPILOT_GITHUB_TOKEN",
       ...featureNames.map((f) => PIPELINE_FEATURES[f].env),

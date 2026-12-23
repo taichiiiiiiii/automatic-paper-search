@@ -188,8 +188,8 @@ export interface GateVerdictSummary {
   retried: boolean;
   /**
    * #921: how long the gate waited after the CLI for the overlapped
-   * preparation (its first attempt), ms; null on the sequential path or when
-   * the gate stopped before waiting (`no_output`). So
+   * preparation (its first attempt), ms; null on the sequential path, and on
+   * any stop before the wait (e.g. `no_output`). So
    * `ms ≈ wait_ms + (retried ? fetch_ms + restore_ms : 0) + gate_ms`, and
    * the overlap saved `fetch_ms + restore_ms - wait_ms` (when not retried).
    */

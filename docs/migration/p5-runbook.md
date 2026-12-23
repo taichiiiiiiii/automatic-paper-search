@@ -729,6 +729,8 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
    ```
 5. deploy は transaction ではない（Cloudflare の文書）: image の push の後で失敗すると、新しい Worker の版だけが有効になりうる。フラグが off なので外からは 404 のまま。直して workflow を出し直す。
 
+**pipeline を戻すときは Worker とコンテナイメージを一緒に戻す**（#921・#922 以降）。今のイメージのラッパーは `gate_verdict` に `overlap`・`retried`・`wait_ms` を付ける。#922 より前の Worker はこの知らないキーを持つ要約を弾く（`invalid_summary`）ので、Worker だけを戻す（`wrangler rollback`。イメージは新しいまま）と、ゲートのある run の要約が `/status` に残らない。戻すときは develop で該当の変更を revert して `pipeline-deploy.yml` を流し、両方を出し直す。
+
 ### 有効にする（☐ 承認）
 
 1. `cd apps/api && printf 1 | pnpm exec wrangler secret put PIPELINE_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`（`secret put` は image を build しない）。

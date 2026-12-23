@@ -161,9 +161,9 @@ describe("#810 NearThresholdLog", () => {
     log.record("descendant", "W1", threshold + 0.03, threshold, true); // asked again
     log.summary();
     expect(lines).toEqual([
-      `near-threshold: gate=descendant id=W1 z=${(threshold - 0.03).toFixed(4)} threshold=${threshold} verdict=reject`,
-      `near-threshold: gate=descendant id=W1 z=${(threshold + 0.03).toFixed(4)} threshold=${threshold} verdict=admit`,
-      "near-threshold: n=2",
+      `topic-near-threshold: gate=descendant id=W1 z=${(threshold - 0.03).toFixed(4)} threshold=${threshold.toFixed(2)} verdict=reject`,
+      `topic-near-threshold: gate=descendant id=W1 z=${(threshold + 0.03).toFixed(4)} threshold=${threshold.toFixed(2)} verdict=admit`,
+      "topic-near-threshold: n=2",
     ]);
   });
 });
@@ -181,13 +181,19 @@ describe("#810 buildThemeLineage", () => {
   it("lineage bytes are the same whether or not decisions are logged", async () => {
     const off = await build(-1);
     const all = await build(100);
-    expect(off.lines).toEqual(["near-threshold: n=0"]);
+    expect(off.lines).toEqual(["topic-near-threshold: n=0"]);
     expect(all.lines.length).toBeGreaterThan(1);
-    expect(all.lines.at(-1)).toBe(`near-threshold: n=${all.lines.length - 1}`);
+    expect(all.lines.at(-1)).toBe(`topic-near-threshold: n=${all.lines.length - 1}`);
     for (const l of all.lines.slice(0, -1))
       expect(l).toMatch(
-        /^near-threshold: gate=[a-z-]+ id=\S+ z=-?\d+\.\d{4} threshold=[\d.]+ verdict=(admit|reject)$/,
+        /^topic-near-threshold: gate=[a-z-]+ id=\S+ z=-?\d+\.\d{4} threshold=\d+\.\d{2} verdict=(admit|reject)( check=(exempt|checked))?$/,
       );
+    const weak = all.lines.filter((l) => l.includes("gate=weak-entry "));
+    expect(weak.length).toBeGreaterThan(0);
+    for (const l of weak) {
+      const z = Number(/ z=(\S+)/.exec(l)?.[1]);
+      expect(l.endsWith(z >= 1 ? " check=exempt" : " check=checked"), l).toBe(true);
+    }
     expect(all.bytes).toBe(off.bytes);
   });
 
@@ -195,6 +201,6 @@ describe("#810 buildThemeLineage", () => {
     const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const d = deps(tmp("near810-docs-"), []);
     await buildThemeLineage(OPTS, d);
-    expect(write).toHaveBeenCalledWith("near-threshold: n=0\n");
+    expect(write).toHaveBeenCalledWith("topic-near-threshold: n=0\n");
   });
 });
