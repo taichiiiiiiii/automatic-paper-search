@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — Container ゲートの取得・復元を CLI と重ねて実行する（Refs #918）
+
+- ゲートのある Container の run で、T の tarball の取得と復元をテーマ CLI と同時に始め、CLI の後のゲートはその終わりを待つだけにした。判定・木の検査・egress の鍵（取得と復元の後、runGate の前）の順番は変わらない。CLI が lineage を書かなければ取得と復元を止める（`no_output`）。重ねた取得・復元が失敗（`fetch_failed`・`timed_out`）したら CLI の後に 1 回だけやり直す
+- 復元の repo は圧縮なしの loose object（`core.looseCompression 0`、`gc.auto 0`）。object の ID は変わらない。Mac で復元 5.9 秒 → 4.1 秒。復元の tar・git は非同期
+- 要約の `gate_verdict.ms` は CLI の後にゲートがかけた時間になった（`fetch_ms`・`restore_ms`・`gate_ms` は各段の実時間のまま）。実測の数字からは、ゲートのある run が 1 回あたり約 45〜55 秒短くなる見込み（配備後に 1 回の run で確かめる）
+- テスト: `containerGateOverlap918.test.ts`（重ねた判定が順番の判定とバイト一致、鍵は取得と復元の後でゲートの前、失敗・タイムアウトのやり直しは 1 回、木の不一致はやり直さない、CLI が書かなければ取得を止める、ラッパーの開始は reject しない）。通常の出力・公開データは変わらない
+
 ### Fixed — regen-themes の人が通す入口を #618 の関門だけに狭める（Fixes #916）
 
 - `regen-themes` の入力を `allow_left_out` にし、書いたテーマに新しい CLI フラグ `--allow-left-out` を渡す。外すのは OpenAlex が外した公開論文の関門（#618）だけで、展開の失敗による縮小の関門は残す。前は `--allow-incomplete` を渡していたので、人が確かめて回した再実行がたまたま一時的な取得失敗で公開ノード・辺を失っても公開されえた。前の名前 `allow_incomplete` は同じ意味の別名（非推奨の警告つき）。CLI の `--allow-incomplete`（両方を外す）は手元での手動利用のために残す

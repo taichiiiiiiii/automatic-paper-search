@@ -34,9 +34,21 @@
  *    is refused (exit 127, the gate fails closed).
  *  - `node_modules` is excluded in the repository's `info/exclude` (the
  *    links would otherwise be untracked files, G5/G10).
+ *
+ * #918: fetching and restoring T depend on T only, never on the CLI's
+ * output, so the run wrapper starts them (`startTipPreparation`) when it
+ * starts the theme CLI and hands the running preparation to
+ * `runContainerGate`, which only waits for it after the CLI. The checks are
+ * the same ones in the same order (candidate → T's tree must equal the
+ * start body's tree → egress lock → runGate); the lock is still taken only
+ * after the preparation finished, so nothing of the gated tree runs with
+ * the egress open. An overlapped preparation that failed with
+ * `fetch_failed` / `timed_out` is retried once after the CLI (the old,
+ * sequential path), so overlapping is never worse than before; a CLI that
+ * wrote no lineage aborts it (`no_output`, as before).
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn as spawnChild, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -139,7 +151,11 @@ export interface GateVerdictSummary {
   changed: boolean | null;
   tree: string | null;
   files_sha256: string | null;
-  /** Wall time of fetch + restore + gate, ms. */
+  /**
+   * Wall time of the gate after the CLI, ms: fetch + restore + gate when they
+   * run in sequence; #918: with an overlapped preparation, the wait for it
+   * (0 when it finished during the CLI) + gate.
+   */
   ms: number;
   reason: GateErrorReason | null;
   /** #889: T's tarball size (bytes); null when it was not fetched. */
@@ -187,11 +203,19 @@ export async function downloadTarball(
   url: string,
   dest: string,
   fetchImpl: typeof fetch = fetch,
-  opts: { maxBytes?: number; timeoutMs?: number } = {},
+  opts: { maxBytes?: number; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<number> {
   const max = opts.maxBytes ?? GATE_TARBALL_MAX_BYTES;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? GATE_TARBALL_TIMEOUT_MS);
+  // #918: the caller can abandon the download (the CLI wrote nothing).
+  let cancelled = false;
+  const onCancel = () => {
+    cancelled = true;
+    controller.abort();
+  };
+  if (opts.signal?.aborted) onCancel();
+  else opts.signal?.addEventListener("abort", onCancel, { once: true });
   const fd = openSync(dest, "w", 0o600);
   try {
     const res = await fetchImpl(url, {
@@ -220,10 +244,11 @@ export async function downloadTarball(
     if (e instanceof GateInputError) throw e;
     throw new GateInputError(
       "fetch_failed",
-      `tarball GET failed (${controller.signal.aborted ? "timed out" : (e as Error).name})`,
+      `tarball GET failed (${cancelled ? "cancelled" : controller.signal.aborted ? "timed out" : (e as Error).name})`,
     );
   } finally {
     clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", onCancel);
     closeSync(fd);
   }
 }
@@ -244,27 +269,90 @@ function remaining(deadline: number, now: () => number = Date.now): number {
   return Math.max(1, deadline - now());
 }
 
+/** At most this much stdout / stderr of a restore command is kept. */
+const RESTORE_OUTPUT_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Runs one restore command until `deadline`. #918: asynchronous (the
+ * restore runs while the theme CLI does, and the wrapper's event loop must
+ * keep forwarding signals); killed at the deadline (`timed_out`) or when
+ * `signal` aborts (`fetch_failed`, the preparation was abandoned).
+ */
 function run(
   cmd: string,
   args: readonly string[],
   cwd: string,
   deadline: number,
-): { code: number; out: string; err: string } {
+  signal?: AbortSignal,
+): Promise<{ code: number; out: string; err: string }> {
   if (Date.now() >= deadline) {
-    throw new GateInputError("timed_out", `${cmd} ${args[0] ?? ""}: the restore budget is spent`);
+    return Promise.reject(
+      new GateInputError("timed_out", `${cmd} ${args[0] ?? ""}: the restore budget is spent`),
+    );
   }
-  const r = spawnSync(cmd, args as string[], {
-    cwd,
-    env: { ...process.env, ...GIT_ENV },
-    maxBuffer: 64 * 1024 * 1024,
-    encoding: "utf-8",
-    timeout: remaining(deadline),
-    killSignal: "SIGKILL",
+  if (signal?.aborted) {
+    return Promise.reject(new GateInputError("fetch_failed", `${cmd} ${args[0] ?? ""}: cancelled`));
+  }
+  return new Promise((done, reject) => {
+    const child = spawnChild(cmd, args as string[], {
+      cwd,
+      env: { ...process.env, ...GIT_ENV },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let kept = 0;
+    let overflow = false;
+    let timedOut = false;
+    let cancelled = false;
+    let settled = false;
+    const kill = () => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // already gone
+      }
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      kill();
+    }, remaining(deadline));
+    const onCancel = () => {
+      cancelled = true;
+      kill();
+    };
+    signal?.addEventListener("abort", onCancel, { once: true });
+    const keep = (into: Buffer[]) => (chunk: Buffer) => {
+      kept += chunk.byteLength;
+      if (kept > RESTORE_OUTPUT_MAX_BYTES) {
+        overflow = true;
+        kill();
+      } else into.push(chunk);
+    };
+    child.stdout?.on("data", keep(out));
+    child.stderr?.on("data", keep(err));
+    const finish = (code: number, spawnError: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onCancel);
+      if (timedOut) {
+        reject(
+          new GateInputError("timed_out", `${cmd} ${args[0] ?? ""} ran past the restore budget`),
+        );
+      } else if (cancelled) {
+        reject(new GateInputError("fetch_failed", `${cmd} ${args[0] ?? ""}: cancelled`));
+      } else {
+        done({
+          code: overflow || spawnError !== null ? 1 : code,
+          out: Buffer.concat(out).toString("utf-8").trim(),
+          err: spawnError ?? Buffer.concat(err).toString("utf-8").trim(),
+        });
+      }
+    };
+    child.on("error", (e) => finish(1, e.message));
+    child.on("close", (code) => finish(code ?? 1, null));
   });
-  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
-    throw new GateInputError("timed_out", `${cmd} ${args[0] ?? ""} ran past the restore budget`);
-  }
-  return { code: r.status ?? 1, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
 }
 
 /**
@@ -277,16 +365,19 @@ export async function checkUnpackedSize(
   tarball: string,
   maxBytes: number = GATE_TREE_MAX_BYTES,
   deadline: number = Date.now() + GATE_RESTORE_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<number> {
   return await new Promise<number>((resolveSize, reject) => {
     let total = 0;
     let settled = false;
     const src = createReadStream(tarball);
     const gunzip = createGunzip();
+    const onCancel = () => finish(new GateInputError("fetch_failed", "unpacking cancelled"));
     const finish = (err: Error | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onCancel);
       src.destroy();
       gunzip.destroy();
       if (err) reject(err);
@@ -307,6 +398,9 @@ export async function checkUnpackedSize(
       finish(new GateInputError("fetch_failed", `tarball is not gzip: ${e.message}`)),
     );
     src.on("error", (e) => finish(new GateInputError("fetch_failed", e.message)));
+    // #918: an abandoned preparation stops here too.
+    if (signal?.aborted) onCancel();
+    else signal?.addEventListener("abort", onCancel, { once: true });
     src.pipe(gunzip);
   });
 }
@@ -316,22 +410,32 @@ export async function checkUnpackedSize(
  * `expectedTree`, and commits it once (no parent). Returns the repository
  * and the commit S. The unpacked files are removed afterwards (the gate
  * works in its own worktree of S). #886 review: every step runs before
- * `deadline` (`timed_out`); call `checkUnpackedSize` first.
+ * `deadline` (`timed_out`); call `checkUnpackedSize` first. #918:
+ * asynchronous, and abandoned when `signal` aborts.
+ *
+ * #918: the repository writes its loose objects uncompressed
+ * (`core.looseCompression 0`, zlib level 0): `git add` of the ~350 MB tree
+ * spent most of its time compressing (Mac, develop's tarball: 4.1 s → 2.3 s),
+ * and the gate's worktree checkout no longer inflates. An object's id is the
+ * SHA-1 of its uncompressed content, so `write-tree` (and the tree check) is
+ * unchanged. `gc.auto 0`: no automatic repack during the gate.
  */
-export function restoreTipRepo(
+export async function restoreTipRepo(
   parent: string,
   tarball: string,
   expectedTree: string,
   tip: string,
   deadline: number = Date.now() + GATE_RESTORE_TIMEOUT_MS,
-): { repo: string; commit: string } {
+  signal?: AbortSignal,
+): Promise<{ repo: string; commit: string }> {
   const repo = join(parent, "repo");
   mkdirSync(repo, { recursive: true });
-  const untar = run(
+  const untar = await run(
     "tar",
     ["-xzf", tarball, "-C", repo, "--strip-components=1", "--no-same-owner"],
     parent,
     deadline,
+    signal,
   );
   if (untar.code !== 0) throw new GateInputError("fetch_failed", `tar: ${untar.err.slice(0, 200)}`);
   for (const args of [
@@ -340,23 +444,28 @@ export function restoreTipRepo(
     ["config", "core.fileMode", "true"],
     ["config", "core.symlinks", "true"],
     ["config", "commit.gpgsign", "false"],
+    ["config", "core.looseCompression", "0"],
+    ["config", "gc.auto", "0"],
     ["add", "-A", "-f", "."],
   ]) {
-    const r = run("git", args, repo, deadline);
+    const r = await run("git", args, repo, deadline, signal);
     if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.err}`);
   }
-  const tree = run("git", ["write-tree"], repo, deadline).out;
+  const tree = (await run("git", ["write-tree"], repo, deadline, signal)).out;
   if (tree !== expectedTree) {
     throw new GateInputError(
       "tree_mismatch",
       `the tarball's tree ${tree} is not the start body's tree ${expectedTree}`,
     );
   }
-  const commit = run(
-    "git",
-    ["commit-tree", tree, "-m", `paperpilot gate input: the tree of ${tip}`],
-    repo,
-    deadline,
+  const commit = (
+    await run(
+      "git",
+      ["commit-tree", tree, "-m", `paperpilot gate input: the tree of ${tip}`],
+      repo,
+      deadline,
+      signal,
+    )
   ).out;
   if (!SHA1_RE.test(commit)) throw new Error("git commit-tree gave no commit");
   // The links of linkWorkspaceDeps (worktrees read the common info/exclude).
@@ -365,7 +474,7 @@ export function restoreTipRepo(
   for (const name of readdirSync(repo)) {
     if (name !== ".git") rmSync(join(repo, name), { recursive: true, force: true });
   }
-  run("git", ["update-ref", "refs/heads/gate-input", commit], repo, deadline);
+  await run("git", ["update-ref", "refs/heads/gate-input", commit], repo, deadline, signal);
   return { repo, commit };
 }
 
@@ -759,6 +868,113 @@ export function buildReleaseBundle(
   };
 }
 
+/** #918: the result of fetching and restoring T (never a rejection). */
+export type TipPreparationOutcome =
+  | { ok: true; repo: string; commit: string; phases: GatePhases }
+  | { ok: false; error: unknown; phases: GatePhases };
+
+/**
+ * #918: a running fetch + restore of T, started before (or while) the theme
+ * CLI runs. `outcome` never rejects; `abort()` abandons the download, the
+ * size check and the restore commands (killed); `dir` is the preparation's
+ * own directory (the caller removes it after `outcome` settled).
+ */
+export interface TipPreparation {
+  readonly outcome: Promise<TipPreparationOutcome>;
+  readonly dir: string;
+  abort(): void;
+}
+
+export interface TipPreparationOptions {
+  request: { tip: string; tree: string };
+  /** Parent of the preparation's own temporary directory. */
+  workParent: string;
+  fetchImpl?: typeof fetch;
+  /** Budgets (defaults GATE_TARBALL_TIMEOUT_MS / GATE_TREE_MAX_BYTES / GATE_RESTORE_TIMEOUT_MS). */
+  limits?: { fetchTimeoutMs?: number; treeMaxBytes?: number; restoreTimeoutMs?: number };
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+/**
+ * #918: starts fetching T's tarball and restoring T (`downloadTarball` →
+ * `checkUnpackedSize` → `restoreTipRepo`, the same steps and budgets as
+ * before) and returns at once. Nothing of the gated tree runs here (tar and
+ * git only); the egress lock and runGate stay in `runContainerGate`.
+ */
+export function startTipPreparation(opts: TipPreparationOptions): TipPreparation {
+  const now = opts.now ?? Date.now;
+  const log = opts.log ?? ((line: string) => process.stderr.write(line));
+  const controller = new AbortController();
+  const phases: GatePhases = { ...NO_PHASES };
+  let dir: string;
+  try {
+    dir = mkdtempSync(join(opts.workParent, "paperpilot-tip-"));
+  } catch (e) {
+    return {
+      outcome: Promise.resolve({ ok: false, error: e, phases }),
+      dir: "",
+      abort: () => {},
+    };
+  }
+  const prepare = async (): Promise<TipPreparationOutcome> => {
+    try {
+      const tarball = join(dir, "tip.tar.gz");
+      const fetchStarted = now();
+      const bytes = await downloadTarball(tarballUrl(opts.request.tip), tarball, opts.fetchImpl, {
+        signal: controller.signal,
+        ...(opts.limits?.fetchTimeoutMs !== undefined
+          ? { timeoutMs: opts.limits.fetchTimeoutMs }
+          : {}),
+      });
+      phases.fetch_ms = now() - fetchStarted;
+      phases.tarball_bytes = bytes;
+      log(`container-gate: fetched the tree of ${opts.request.tip} (${bytes} bytes)\n`);
+      const restoreStarted = now();
+      const restoreDeadline =
+        Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
+      const unpacked = await checkUnpackedSize(
+        tarball,
+        opts.limits?.treeMaxBytes ?? GATE_TREE_MAX_BYTES,
+        restoreDeadline,
+        controller.signal,
+      );
+      phases.unpacked_bytes = unpacked;
+      log(`container-gate: the unpacked tree is ${unpacked} bytes\n`);
+      const { repo, commit } = await restoreTipRepo(
+        dir,
+        tarball,
+        opts.request.tree,
+        opts.request.tip,
+        restoreDeadline,
+        controller.signal,
+      );
+      phases.restore_ms = now() - restoreStarted;
+      rmSync(tarball, { force: true });
+      return { ok: true, repo, commit, phases: { ...phases } };
+    } catch (error) {
+      return { ok: false, error, phases: { ...phases } };
+    }
+  };
+  return { outcome: prepare(), dir, abort: () => controller.abort() };
+}
+
+/** #918: abandons a preparation, waits for it to stop, removes its directory. */
+async function discardPreparation(prep: TipPreparation): Promise<void> {
+  prep.abort();
+  await prep.outcome;
+  if (prep.dir !== "")
+    rmSync(prep.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
+/** #918: an overlapped preparation that failed like this is retried once after the CLI. */
+function retryableAfterOverlap(error: unknown): boolean {
+  return (
+    error instanceof GateInputError &&
+    (error.reason === "fetch_failed" || error.reason === "timed_out")
+  );
+}
+
 export interface ContainerGateOptions {
   request: { tip: string; tree: string };
   /** The lineage the theme CLI wrote (null = no `ok` output: nothing to gate). */
@@ -772,6 +988,13 @@ export interface ContainerGateOptions {
   eventTime?: string;
   fetchImpl?: typeof fetch;
   /**
+   * #918: T's fetch + restore, started by the wrapper together with the
+   * theme CLI (`startTipPreparation` with the same request). Absent / null =
+   * start it here, after the CLI (the sequential path). It is consumed:
+   * aborted when there is nothing to gate, and its directory is removed.
+   */
+  preparation?: TipPreparation | null;
+  /**
    * #895: locks the run's egress just before runGate (the wrapper: POST
    * RUN_GATE_PHASE_PATH to the run-result host; true = acknowledged). The
    * gated tree's own commands then cannot reach the Pacer or any API host.
@@ -782,7 +1005,13 @@ export interface ContainerGateOptions {
   lockEgress: (() => Promise<boolean>) | null;
   spawn?: SpawnFn;
   /** #886 review: budgets (defaults GATE_TREE_MAX_BYTES / _RESTORE_ / _RUN_TIMEOUT_MS). */
-  limits?: { treeMaxBytes?: number; restoreTimeoutMs?: number; gateTimeoutMs?: number };
+  limits?: {
+    treeMaxBytes?: number;
+    restoreTimeoutMs?: number;
+    gateTimeoutMs?: number;
+    /** #918: the tarball download (default GATE_TARBALL_TIMEOUT_MS). */
+    fetchTimeoutMs?: number;
+  };
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -790,6 +1019,8 @@ export interface ContainerGateOptions {
 /**
  * Fetch T, restore it, gate the written theme on it. Never throws: a
  * failure to produce a verdict is `verdict: "error"` with its reason.
+ * #918: with `preparation`, fetch + restore already ran alongside the CLI;
+ * this waits for them (same checks, same order).
  */
 export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   verdict: GateVerdict | null;
@@ -800,7 +1031,8 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((line: string) => process.stderr.write(line));
   const started = now();
-  const parent = mkdtempSync(join(opts.workParent, "paperpilot-gate-"));
+  let prep: TipPreparation | null = opts.preparation ?? null;
+  const overlapped = prep !== null;
   // #889: each phase as far as it got.
   const phases: GatePhases = { ...NO_PHASES };
   const fail = (reason: GateErrorReason, message: string) => {
@@ -811,35 +1043,38 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       release: null,
     };
   };
+  let parent: string | null = null;
   try {
+    parent = mkdtempSync(join(opts.workParent, "paperpilot-gate-"));
     if (opts.writtenLineage === null || opts.slug === null) {
       return fail("no_output", "the theme CLI wrote no lineage");
     }
     const candidate = gateCandidate(opts.writtenLineage, opts.slug, parent);
-    const tarball = join(parent, "tip.tar.gz");
-    const fetchStarted = now();
-    const bytes = await downloadTarball(tarballUrl(opts.request.tip), tarball, opts.fetchImpl);
-    phases.fetch_ms = now() - fetchStarted;
-    phases.tarball_bytes = bytes;
-    log(`container-gate: fetched the tree of ${opts.request.tip} (${bytes} bytes)\n`);
-    const restoreStarted = now();
-    const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
-    const unpacked = await checkUnpackedSize(
-      tarball,
-      opts.limits?.treeMaxBytes ?? GATE_TREE_MAX_BYTES,
-      restoreDeadline,
-    );
-    phases.unpacked_bytes = unpacked;
-    log(`container-gate: the unpacked tree is ${unpacked} bytes\n`);
-    const { repo, commit } = restoreTipRepo(
-      parent,
-      tarball,
-      opts.request.tree,
-      opts.request.tip,
-      restoreDeadline,
-    );
-    phases.restore_ms = now() - restoreStarted;
-    rmSync(tarball, { force: true });
+    const prepOpts: TipPreparationOptions = {
+      request: opts.request,
+      workParent: opts.workParent,
+      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      ...(opts.limits ? { limits: opts.limits } : {}),
+      now,
+      log,
+    };
+    if (prep === null) prep = startTipPreparation(prepOpts);
+    const waitStarted = now();
+    let outcome = await prep.outcome;
+    if (overlapped) {
+      log(`container-gate: waited ${Math.round(now() - waitStarted)} ms for T after the CLI\n`);
+      if (!outcome.ok && retryableAfterOverlap(outcome.error)) {
+        log(
+          `container-gate: the overlapped fetch/restore failed (${(outcome.error as Error).message}); retrying once\n`,
+        );
+        await discardPreparation(prep);
+        prep = startTipPreparation(prepOpts);
+        outcome = await prep.outcome;
+      }
+    }
+    Object.assign(phases, outcome.phases);
+    if (!outcome.ok) throw outcome.error;
+    const { repo, commit } = outcome;
     const spawn =
       opts.spawn ??
       containerGateSpawn(
@@ -903,6 +1138,9 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
     if (e instanceof GateUsageError) return fail("usage", e.message);
     return fail("crashed", (e as Error).message ?? String(e));
   } finally {
-    rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    // #918: a preparation never outlives the gate (aborted if still running).
+    if (prep !== null) await discardPreparation(prep);
+    if (parent !== null)
+      rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
