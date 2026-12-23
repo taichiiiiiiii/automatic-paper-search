@@ -348,6 +348,9 @@ jobs:
                 exit_code: manifest.exit_code,
                 git_sha: manifest.run.git_sha,
                 lineage_sha256: lineageSha,
+                // #864: the q8 vectors differ between CPU families (ARM vs
+                // x64, and x64 runners of different models), so name it.
+                cpu: (require("os").cpus()[0] || {}).model || null,
               },
               runner_replay: { verdict: replay.verdict, restore_ms: Number(env.RESTORE_MS), embedding_drift: drift, batch_sensitivity: sens },
               // "container" = this capture, "github" = the published file.
