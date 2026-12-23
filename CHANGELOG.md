@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 話題の門の境目に近い判定を stderr に出す（Refs #810）
+
+- 埋め込みの z がしきい値から ±0.05 以内の判定を 1 件 1 行で stderr に出す（`near-threshold: gate=… id=… z=… threshold=… verdict=admit|reject`、題名は出さない）。build の最後に `near-threshold: n=<件数>`。`lineage.json`・meta などの出力ファイルは変わらない
+
 ### Fixed — regen-themes の人が通す入口を #618 の関門だけに狭める（Fixes #916）
 
 - `regen-themes` の入力を `allow_left_out` にし、書いたテーマに新しい CLI フラグ `--allow-left-out` を渡す。外すのは OpenAlex が外した公開論文の関門（#618）だけで、展開の失敗による縮小の関門は残す。前は `--allow-incomplete` を渡していたので、人が確かめて回した再実行がたまたま一時的な取得失敗で公開ノード・辺を失っても公開されえた。前の名前 `allow_incomplete` は同じ意味の別名（非推奨の警告つき）。CLI の `--allow-incomplete`（両方を外す）は手元での手動利用のために残す
