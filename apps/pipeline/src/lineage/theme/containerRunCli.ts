@@ -51,6 +51,9 @@
  * CLI, uploads the verdict JSON as `gate.json` and adds `gate_verdict`
  * (numbers, fixed enums and hex ids only) to the summary. Report only:
  * nothing is committed or published, and the exit code stays the CLI's.
+ * #918: T's fetch + restore (they need T only) start together with the
+ * CLI and run alongside it (`beginTipPreparation`); the gate waits for them
+ * after the CLI. The egress lock and runGate still come after both.
  *
  * The child never inherits the wrapper's own `PAPERPILOT_RUN_*` variables
  * (they are not behaviour flags of the build; a replay would otherwise see
@@ -73,7 +76,7 @@ import { isMain } from "../../shared/cli/isMain.js";
 import { OFFLINE_REPLAY_ENV } from "../shared/offlineReplay.js";
 import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotArchive.js";
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
-import type { GateVerdictSummary, ReleaseBundle } from "./containerGate.js";
+import type { GateVerdictSummary, ReleaseBundle, TipPreparation } from "./containerGate.js";
 import {
   gateRequest,
   RUN_GATE_LINE_PREFIX,
@@ -696,6 +699,28 @@ function runChild(argv: string[], env: Record<string, string>): Promise<number> 
   });
 }
 
+/**
+ * #918: starts T's fetch + restore for a run with `gate` (null without
+ * one). Never rejects: when the gate module cannot be loaded or the start
+ * throws, the gate falls back to fetching after the CLI (null).
+ */
+export async function beginTipPreparation(
+  gate: { tip: string; tree: string } | null,
+  workParent: string,
+  load: () => Promise<Pick<typeof import("./containerGate.js"), "startTipPreparation">> = () =>
+    import("./containerGate.js"),
+  write: (line: string) => void = (line) => process.stderr.write(line),
+): Promise<TipPreparation | null> {
+  if (gate === null) return null;
+  try {
+    const { startTipPreparation } = await load();
+    return startTipPreparation({ request: gate, workParent });
+  } catch (e) {
+    write(`container-run: T's fetch could not start alongside the CLI: ${(e as Error).message}\n`);
+    return null;
+  }
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "paperpilot-run-"));
   const resultPath = join(dir, "result.json");
@@ -722,9 +747,14 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   const started = Date.now();
   const tracePath = replayDir !== null ? join(dir, EMBEDDING_TRACE_FILE) : null;
-  const exitCode = restoreFailed
-    ? 2
-    : await runChild(themeCliArgv(resultPath, argv), childEnv(process.env, replayDir, tracePath));
+  const child = restoreFailed
+    ? Promise.resolve(2)
+    : runChild(themeCliArgv(resultPath, argv), childEnv(process.env, replayDir, tracePath));
+  // #884: the Container gate on the written theme (a start with `gate` only).
+  const gate = gateRequest(process.env);
+  // #918: T's fetch + restore run while the CLI does (they need T only).
+  const preparation = beginTipPreparation(restoreFailed ? null : gate, dir);
+  const exitCode = await child;
   const durationMs = Date.now() - started;
   if (replayDir !== null) rmSync(replayDir, { recursive: true, force: true });
   // #860: the Container's own numbers for every vector the replay used.
@@ -749,8 +779,6 @@ export async function main(argv: readonly string[]): Promise<number> {
     ...(measured !== undefined ? { embeddingDrift: embeddingDrift ?? null } : {}),
     ...(measured !== undefined ? { batchSensitivity: batchSensitivity ?? null } : {}),
   });
-  // #884: the Container gate on the written theme (a start with `gate` only).
-  const gate = gateRequest(process.env);
   let gateFile: OutputFile | null = null;
   let release: ReleaseBundle | null = null;
   if (gate !== null) {
@@ -763,6 +791,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       slug: writtenSlug(result),
       appRoot: REPO_ROOT,
       workParent: dir,
+      // #918: started with the CLI; consumed (or aborted) by the gate.
+      preparation: await preparation,
       // #895: the egress refuses the Pacer and every API host from here on.
       lockEgress: gateEgressLock(url),
     });

@@ -258,12 +258,17 @@ describe("T's tree from the tarball", () => {
     });
   });
 
-  it("restoreTipRepo rebuilds T's exact tree (modes included) and commits it once; another tree is refused", () => {
+  it("restoreTipRepo rebuilds T's exact tree (modes included) and commits it once; another tree is refused", async () => {
     const { tip, tree, tarball } = makeTip();
     const parent = join(dir, "work");
     mkdirSync(parent);
     writeFileSync(join(parent, "t.tgz"), tarball);
-    const { repo: restored, commit } = restoreTipRepo(parent, join(parent, "t.tgz"), tree, tip);
+    const { repo: restored, commit } = await restoreTipRepo(
+      parent,
+      join(parent, "t.tgz"),
+      tree,
+      tip,
+    );
     const r = spawnSync("git", ["rev-parse", `${commit}^{tree}`], {
       cwd: restored,
       encoding: "utf-8",
@@ -278,9 +283,9 @@ describe("T's tree from the tarball", () => {
     const p2 = join(dir, "work2");
     mkdirSync(p2);
     writeFileSync(join(p2, "t.tgz"), tarball);
-    expect(() => restoreTipRepo(p2, join(p2, "t.tgz"), "f".repeat(40), tip)).toThrow(
-      expect.objectContaining({ reason: "tree_mismatch" }),
-    );
+    await expect(restoreTipRepo(p2, join(p2, "t.tgz"), "f".repeat(40), tip)).rejects.toMatchObject({
+      reason: "tree_mismatch",
+    });
   });
 });
 
@@ -483,14 +488,14 @@ describe("#886 review: the restore and the gate have their own budgets", () => {
     await expect(checkUnpackedSize(junk)).rejects.toMatchObject({ reason: "fetch_failed" });
   });
 
-  it("restoreTipRepo refuses to start a step past its deadline (timed_out)", () => {
+  it("restoreTipRepo refuses to start a step past its deadline (timed_out)", async () => {
     const { tip, tree, tarball } = makeTip();
     const tgz = join(dir, "t.tar.gz");
     writeFileSync(tgz, tarball);
     const parent = mkdtempSync(join(dir, "r-"));
-    expect(() => restoreTipRepo(parent, tgz, tree, tip, Date.now() - 1)).toThrow(
-      expect.objectContaining({ reason: "timed_out" }),
-    );
+    await expect(restoreTipRepo(parent, tgz, tree, tip, Date.now() - 1)).rejects.toMatchObject({
+      reason: "timed_out",
+    });
   });
 
   it("containerGateSpawn kills a command still running at the gate's deadline", () => {
