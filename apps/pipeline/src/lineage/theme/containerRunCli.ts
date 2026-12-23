@@ -44,6 +44,14 @@
  * own model batches (CPU difference only) and the summary also carries
  * `batch_sensitivity` (the same texts one per batch; report only).
  *
+ * #884 (design 57 §12 PR8c): when `PAPERPILOT_RUN_GATE_TIP` / `_TREE` are
+ * set (only the Durable Object sets them, for a start with `gate`), the
+ * wrapper runs the Container gate (`containerGate.ts`: `release/gate`'s
+ * publish form, the written theme as the candidate, base = T) after the
+ * CLI, uploads the verdict JSON as `gate.json` and adds `gate_verdict`
+ * (numbers, fixed enums and hex ids only) to the summary. Report only:
+ * nothing is committed or published, and the exit code stays the CLI's.
+ *
  * The child never inherits the wrapper's own `PAPERPILOT_RUN_*` variables
  * (they are not behaviour flags of the build; a replay would otherwise see
  * them as a flag difference from the runner's capture).
@@ -65,6 +73,8 @@ import { isMain } from "../../shared/cli/isMain.js";
 import { OFFLINE_REPLAY_ENV } from "../shared/offlineReplay.js";
 import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotArchive.js";
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
+import type { GateVerdictSummary } from "./containerGate.js";
+import { gateRequest, RUN_GATE_LINE_PREFIX, RUN_OUTPUT_GATE_FILE } from "./containerGateEnv.js";
 import {
   type BatchSensitivity,
   driftAfterReplay,
@@ -74,6 +84,10 @@ import {
   replayModelCacheDir,
 } from "./embeddingDrift.js";
 import { evaluateTheme, loadGuardContext } from "./publishGuard.js";
+
+/** #884: the gate verdict's name in the R2 output tree (pinned with the Worker's allow-list). */
+export { RUN_OUTPUT_GATE_FILE } from "./containerGateEnv.js";
+
 import { sanitizeTheme, themeSlug } from "./slug.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -119,6 +133,8 @@ export interface RunSummary {
   /** #864: snapshot replay only — the same texts one per batch on this
    * machine vs the run's batches (null = not measured). Report only. */
   batch_sensitivity?: BatchSensitivity | null;
+  /** #884: a run started with `gate` only — the Container gate's verdict. */
+  gate_verdict?: GateVerdictSummary;
 }
 
 /** #849: set by the Durable Object for a snapshot replay (apps/api
@@ -260,7 +276,7 @@ function readResult(path: string): ResultFile | null {
 }
 
 /** Where an `ok` run wrote its lineage (`message` = `wrote <path>`). */
-function writtenPath(result: ResultFile | null): string | null {
+export function writtenPath(result: ResultFile | null): string | null {
   if (result?.status !== "ok" || typeof result.message !== "string") return null;
   if (!result.message.startsWith("wrote ")) return null;
   return result.message.slice("wrote ".length);
@@ -368,6 +384,16 @@ export const RUN_OUTPUT_MAX_RUN_BYTES = 16 * 1024 * 1024;
 export interface OutputFile {
   name: string;
   bytes: Buffer;
+}
+
+/** #884: the theme slug of an `ok` run (null otherwise). */
+export function writtenSlug(result: ResultFile | null): string | null {
+  if (writtenPath(result) === null || typeof result?.theme !== "string") return null;
+  try {
+    return themeSlug(sanitizeTheme(result.theme));
+  } catch {
+    return null;
+  }
 }
 
 /** A regular file (never a symlink, device or directory) within the cap. */
@@ -644,11 +670,36 @@ export async function main(argv: readonly string[]): Promise<number> {
     ...(measured !== undefined ? { embeddingDrift: embeddingDrift ?? null } : {}),
     ...(measured !== undefined ? { batchSensitivity: batchSensitivity ?? null } : {}),
   });
+  // #884: the Container gate on the written theme (a start with `gate` only).
+  const gate = gateRequest(process.env);
+  let gateFile: OutputFile | null = null;
+  if (gate !== null) {
+    const written = writtenPath(result);
+    // Loaded only here: release/gate is not needed by a run without `gate`.
+    const { runContainerGate } = await import("./containerGate.js");
+    const g = await runContainerGate({
+      request: gate,
+      writtenLineage: written === null ? null : resolve(written),
+      slug: writtenSlug(result),
+      appRoot: REPO_ROOT,
+      workParent: dir,
+    });
+    summary.gate_verdict = g.summary;
+    process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);
+    if (g.verdict !== null) {
+      gateFile = {
+        name: RUN_OUTPUT_GATE_FILE,
+        bytes: Buffer.from(`${JSON.stringify(g.verdict, null, 2)}\n`, "utf-8"),
+      };
+    }
+  }
   process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (url !== null) {
     // #845: the output tree first (the run must still be running for the
     // Worker to accept it), then the summary (which writes the manifest).
-    const uploaded = await uploadOutputs(url, collectOutputs(resultPath, result));
+    const outputs = collectOutputs(resultPath, result);
+    if (gateFile !== null) outputs.push(gateFile);
+    const uploaded = await uploadOutputs(url, outputs);
     for (const u of uploaded)
       if (u.status !== 201)
         process.stderr.write(

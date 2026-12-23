@@ -152,6 +152,9 @@ describe("policy table", () => {
       ["lineage/theme/feed/hfPapers.ts", "https://huggingface.co/api/papers"],
       ["lineage/llm/groq.ts", "https://api.groq.com/openai/v1/"],
       ["collect/signals/githubApi.ts", "https://api.github.com"],
+      // #884: the Container gate's tarball of T (optIn: registered only with `gate`)
+      ["lineage/theme/containerGateEnv.ts", "https://codeload.github.com/"],
+      ["lineage/theme/containerGateEnv.ts", "taichiiiiiiii/automatic-paper-search"],
     ];
     for (const [file, needle] of pins) {
       expect(readFileSync(join(root, file), "utf8"), file).toContain(needle);
@@ -226,6 +229,86 @@ describe("acceptance (5a): non-allow-listed hosts are refused", () => {
     const { res } = await call("https://API.OpenAlex.org/works?search=x", {}, "api.openalex.org");
     expect(res.status).toBe(200);
     expect(sent[0]?.url).toBe("https://api.openalex.org/works?search=x");
+  });
+});
+
+describe("#884: codeload.github.com (the Container gate's tarball of T)", () => {
+  const TIP = "a".repeat(40);
+  it("is intercepted only for a run that gates", () => {
+    const policy = buildEgressPolicy(PACER_ORIGIN);
+    expect(egressInterceptHosts(policy)).not.toContain("codeload.github.com");
+    expect(egressInterceptHosts(policy, { gate: true })).toEqual(
+      [...egressInterceptHosts(policy), "codeload.github.com"].sort(),
+    );
+    const rule = policy.get("codeload.github.com");
+    expect(rule).toMatchObject({ methods: ["GET"], optIn: "gate" });
+    expect(rule?.key).toBeUndefined();
+    expect(rule?.pacer).toBeUndefined();
+  });
+
+  it("forwards GET of this repository's tar.gz only, keyless; other paths and methods are refused", async () => {
+    const { call, sent } = setup();
+    const ok = await call(
+      `https://codeload.github.com/taichiiiiiiii/automatic-paper-search/tar.gz/${TIP}`,
+      { headers: { authorization: "Bearer should-not-pass" } },
+    );
+    expect(ok.res.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.headers.authorization).toBeUndefined();
+    for (const [url, init] of [
+      [`https://codeload.github.com/someone/else/tar.gz/${TIP}`, {}],
+      [`https://codeload.github.com/taichiiiiiiii/automatic-paper-search/zip/${TIP}`, {}],
+      [
+        `https://codeload.github.com/taichiiiiiiii/automatic-paper-search/tar.gz/${TIP}`,
+        { method: "POST", body: "x" },
+      ],
+    ] as Array<[string, RequestInit]>) {
+      const r = await call(url, init);
+      expect(r.res.status, url).toBeGreaterThanOrEqual(400);
+    }
+    expect(sent).toHaveLength(1);
+  });
+
+  it("#886 review: dot segments, %2e%2e, encoded slashes, extra segments and case-variant owners are refused", async () => {
+    const { call, sent } = setup();
+    const repo = "/taichiiiiiiii/automatic-paper-search/tar.gz/";
+    for (const url of [
+      // dot segments resolved by URL parsing land outside the prefix
+      `https://codeload.github.com${repo}../../../someone/else/tar.gz/${TIP}`,
+      `https://codeload.github.com${repo}%2e%2e/%2E%2E/%2e%2e/someone/else/tar.gz/${TIP}`,
+      `https://codeload.github.com/taichiiiiiiii/automatic-paper-search/./tar.gz/../zip/${TIP}`,
+      // encoded slash / dot that URL parsing keeps: refused by the exact shape
+      `https://codeload.github.com${repo}..%2F..%2F..%2Fsomeone%2Felse%2Ftar.gz%2F${TIP}`,
+      `https://codeload.github.com${repo}${TIP}%2F..%2F..`,
+      `https://codeload.github.com${repo}${TIP}/extra`,
+      `https://codeload.github.com${repo}${TIP}/`,
+      `https://codeload.github.com${repo}${TIP.toUpperCase()}`,
+      `https://codeload.github.com${repo}main`,
+      // case variants of the owner / repo (GitHub matches them case-insensitively)
+      `https://codeload.github.com/Taichiiiiiiii/automatic-paper-search/tar.gz/${TIP}`,
+      `https://codeload.github.com/TAICHIIIIIIII/AUTOMATIC-PAPER-SEARCH/tar.gz/${TIP}`,
+      `https://codeload.github.com/taichiiiiiiii/Automatic-Paper-Search/tar.gz/${TIP}`,
+      `https://codeload.github.com/taichiiiiiiii/automatic-paper-search/TAR.GZ/${TIP}`,
+    ]) {
+      const r = await call(url);
+      expect([r.res.status, url]).toEqual([403, url]);
+    }
+    expect(sent).toHaveLength(0);
+    // the exact shape still passes
+    expect((await call(`https://codeload.github.com${repo}${TIP}`)).res.status).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("#886 re-review: a query string (even an empty `?`) is refused with query_not_allowed", async () => {
+    const { call, sent } = setup();
+    const exact = `https://codeload.github.com/taichiiiiiiii/automatic-paper-search/tar.gz/${TIP}`;
+    for (const url of [`${exact}?`, `${exact}?token=x`, `${exact}?ref=main`, `${exact}?a=1&b=2`]) {
+      const r = await call(url);
+      expect([r.res.status, url]).toEqual([403, url]);
+      expect(JSON.stringify(await r.res.json()), url).toContain("query_not_allowed");
+    }
+    expect(sent).toHaveLength(0);
+    expect((await call(`${exact}#frag`)).res.status).toBe(200);
   });
 });
 

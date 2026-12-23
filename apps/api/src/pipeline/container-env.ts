@@ -104,6 +104,35 @@ export interface PipelineRunSpec {
    * no egress host at all (every outbound request is denied) and no Pacer;
    * the wrapper fetches `<prefix>snapshot.tar.gz` over the run-result host. */
   snapshot?: string;
+  /** #884 (design 57 §12 PR8c): run the Container gate on the written theme
+   * against develop's tip `tip`, whose git tree id is `tree` (the operator's
+   * `git rev-parse <tip>^{tree}`; the wrapper refuses a tarball with another
+   * tree). Networked builds only (not with `snapshot`). */
+  gate?: PipelineGateRequest;
+}
+
+/** #884: `{tip, tree}`, both 40 hex. */
+export interface PipelineGateRequest {
+  tip: string;
+  tree: string;
+}
+
+/** #884: the wrapper's gate env (apps/pipeline containerGate.ts
+ * RUN_GATE_TIP_ENV / RUN_GATE_TREE_ENV; a test pins the names equal). */
+export const PIPELINE_GATE_TIP_ENV = "PAPERPILOT_RUN_GATE_TIP";
+export const PIPELINE_GATE_TREE_ENV = "PAPERPILOT_RUN_GATE_TREE";
+
+const GATE_SHA_RE = /^[0-9a-f]{40}$/;
+
+/** #884: exactly `{tip, tree}` of 40 lower-case hex each; null = refused. */
+export function parseGateRequest(value: unknown): PipelineGateRequest | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const keys = Object.keys(v).sort();
+  if (keys.length !== 2 || keys[0] !== "tip" || keys[1] !== "tree") return null;
+  if (typeof v.tip !== "string" || !GATE_SHA_RE.test(v.tip)) return null;
+  if (typeof v.tree !== "string" || !GATE_SHA_RE.test(v.tree)) return null;
+  return { tip: v.tip, tree: v.tree };
 }
 
 /** #849: `snapshots/<slug>/<id>/` — the only form a start's `snapshot` may
@@ -242,9 +271,15 @@ export function parseRunSpec(value: unknown): SpecResult {
   // #849: only the allow-listed `snapshots/<slug>/<id>/` form.
   if (v.snapshot !== undefined && !isSnapshotPrefix(v.snapshot))
     return { ok: false, error: "invalid_snapshot" };
+  // #884: the gate needs T's tarball (egress); a replay has no egress at all.
+  const gate = v.gate === undefined ? undefined : parseGateRequest(v.gate);
+  if (gate === null) return { ok: false, error: "invalid_gate" };
+  if (gate !== undefined && v.snapshot !== undefined)
+    return { ok: false, error: "gate_with_snapshot" };
   const spec: PipelineRunSpec = { runId: v.runId, lane, args: [...(v.args as string[])] };
   if (Object.keys(features).length > 0) spec.features = features;
   if (v.snapshot !== undefined) spec.snapshot = v.snapshot as string;
+  if (gate !== undefined) spec.gate = gate;
   return { ok: true, spec };
 }
 
@@ -303,6 +338,11 @@ export function pipelineContainerEnv(env: PipelineEnv, spec: PipelineRunSpec): C
     PAPERPILOT_PACER_RUN_ID: `cf-${spec.runId}`,
   };
   if (egressPacerEnabled(env)) out.PAPERPILOT_EGRESS_PACER_HEADER = "1";
+  // #884: the wrapper's own (PAPERPILOT_RUN_*: never passed to the theme CLI).
+  if (spec.gate !== undefined) {
+    out[PIPELINE_GATE_TIP_ENV] = spec.gate.tip;
+    out[PIPELINE_GATE_TREE_ENV] = spec.gate.tree;
+  }
   for (const [name, secret] of CONTAINER_KEY_PLACEHOLDERS) {
     if (secrets[secret] !== undefined) out[name] = EGRESS_KEY_PLACEHOLDER;
   }

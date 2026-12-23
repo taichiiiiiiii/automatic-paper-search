@@ -120,6 +120,8 @@ export function toRows(s: PublisherState): Rows {
   put("timing", s.timings);
   put("rollback", s.rollbacks);
   put("unattr", s.unattributable);
+  // #878 (b): one row per channel (`revtip:<channel>`), written with the hold's removal.
+  put("revtip", s.reverted_tips);
   for (const a of s.alerts) rows.set(`alert:${String(a.seq).padStart(12, "0")}`, a);
   return rows;
 }
@@ -138,6 +140,7 @@ export function fromRows(rows: Rows): PublisherState {
     timing: s.timings,
     rollback: s.rollbacks,
     unattr: s.unattributable,
+    revtip: s.reverted_tips,
   };
   const alerts: [string, PublisherState["alerts"][number]][] = [];
   for (const [key, value] of rows) {
@@ -443,6 +446,7 @@ export class Publisher {
           ...(r.held_slugs ? { held_slugs: r.held_slugs } : {}),
         })),
       unattributable: s.unattributable,
+      reverted_tips: s.reverted_tips,
       alerts: s.alerts.slice(-20),
     };
   }

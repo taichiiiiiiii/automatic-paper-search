@@ -537,6 +537,7 @@ describe("#845 the wrapper and the Worker agree", () => {
     RUN_OUTPUT_PATH_PREFIX: string;
     RUN_OUTPUT_SHA_HEADER: string;
     RUN_OUTPUT_SIDE_FILES: readonly string[];
+    RUN_OUTPUT_GATE_FILE: string;
     RUN_OUTPUT_MAX_FILE_BYTES: number;
     RUN_OUTPUT_MAX_RUN_BYTES: number;
     outputUrl(resultUrl: string, name: string): string;
@@ -554,9 +555,9 @@ describe("#845 the wrapper and the Worker agree", () => {
     expect(w.RUN_OUTPUT_SHA_HEADER).toBe(PIPELINE_OUTPUT_SHA_HEADER);
     expect(w.RUN_OUTPUT_MAX_FILE_BYTES).toBe(PIPELINE_OUTPUT_MAX_FILE_BYTES);
     expect(w.RUN_OUTPUT_MAX_RUN_BYTES).toBe(PIPELINE_OUTPUT_MAX_RUN_BYTES);
-    expect(["result.json", "lineage.json", ...w.RUN_OUTPUT_SIDE_FILES].sort()).toEqual(
-      [...PIPELINE_OUTPUT_FILES].sort(),
-    );
+    expect(
+      ["result.json", "lineage.json", ...w.RUN_OUTPUT_SIDE_FILES, w.RUN_OUTPUT_GATE_FILE].sort(),
+    ).toEqual([...PIPELINE_OUTPUT_FILES].sort());
     expect(w.outputUrl(`http://${PIPELINE_RESULT_HOST}/v1/summary`, "lineage.json")).toBe(
       urlOf("lineage.json"),
     );

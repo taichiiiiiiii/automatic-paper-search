@@ -22,6 +22,10 @@
 //                            (#762), so the model CDN hosts are NOT listed.
 //   api.groq.com             Groq LLM (lineage/llm/groq.ts, POST)
 //   api.github.com           GitHub REST (collect githubApi signals)
+//   codeload.github.com      #884: this repository's source tarball of T
+//                            (`/<repo>/tar.gz/<sha>`, GET, keyless) for the
+//                            Container gate; registered ONLY for a run
+//                            started with `gate` (`optIn: "gate"`)
 //   <Pacer Worker origin>    stage 1 global Pacer (POST /api/pacer/{reserve,
 //                            commit,cancel}; no query, no `consume`, #823)
 //
@@ -102,6 +106,15 @@ export interface EgressHostRule {
    * one exact path (#758 must-fix: a credential-looking parameter is
    * otherwise refused with 400, never silently dropped). */
   queryParamExemptions?: readonly EgressQueryParamExemption[];
+  /** #884: the host is intercepted only for a run that asks for it (a start
+   * with `gate`); every other run gets the catch-all deny for it. */
+  optIn?: "gate";
+  /** #884 (#886 review): the normalised path must match this whole (on top
+   * of `pathPrefixes`): one exact shape, so no encoded slash/dot or extra
+   * segment rides along after an allowed prefix. */
+  pathPattern?: RegExp;
+  /** #886 re-review: no query string at all (403 `query_not_allowed`). */
+  noQuery?: true;
 }
 
 export interface EgressQueryParamExemption {
@@ -171,6 +184,18 @@ export const STATIC_EGRESS_RULES: readonly EgressHostRule[] = [
       mode: "on-request",
     },
   },
+  {
+    // #884: T's tree for the Container gate (apps/pipeline containerGate.ts
+    // tarballUrl). Public repository, read-only, no key; registered only
+    // for a run started with `gate`.
+    host: "codeload.github.com",
+    source: "gate-tree",
+    methods: ["GET"],
+    pathPrefixes: ["/taichiiiiiiii/automatic-paper-search/tar.gz/"],
+    pathPattern: /^\/taichiiiiiiii\/automatic-paper-search\/tar\.gz\/[0-9a-f]{40}$/,
+    noQuery: true,
+    optIn: "gate",
+  },
 ];
 
 /** The Pacer Worker origin (`https://<worker>.workers.dev`, no path).
@@ -214,7 +239,14 @@ export function buildEgressPolicy(pacerOrigin?: string): ReadonlyMap<string, Egr
 }
 
 /** Hosts to register with `interceptOutboundHttps` / `interceptOutboundHttp`
- * (each with `props.registeredHost`), before the catch-all deny. */
-export function egressInterceptHosts(policy: ReadonlyMap<string, EgressHostRule>): string[] {
-  return [...policy.keys()].sort();
+ * (each with `props.registeredHost`), before the catch-all deny. #884: an
+ * `optIn` host only when the run asks for it. */
+export function egressInterceptHosts(
+  policy: ReadonlyMap<string, EgressHostRule>,
+  opts: { gate?: boolean } = {},
+): string[] {
+  return [...policy.values()]
+    .filter((r) => r.optIn === undefined || (r.optIn === "gate" && opts.gate === true))
+    .map((r) => r.host)
+    .sort();
 }

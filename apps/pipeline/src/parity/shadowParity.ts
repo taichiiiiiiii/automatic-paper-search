@@ -42,7 +42,13 @@ export const SHADOW_PARITY_SCHEMA = "shadow-parity-report-v1";
 export const SHADOW_SIDE_FILES = ["new-papers.json", "code-links.json", "feed.xml"] as const;
 /** The pipeline Worker's upload allow-list (apps/api run-output.ts
  * PIPELINE_OUTPUT_FILES; a test pins the two equal). */
-export const SHADOW_OUTPUT_FILES = ["lineage.json", "result.json", ...SHADOW_SIDE_FILES] as const;
+/** #884: `gate.json` (the Container gate's verdict) is listed, never compared. */
+export const SHADOW_OUTPUT_FILES = [
+  "lineage.json",
+  "result.json",
+  ...SHADOW_SIDE_FILES,
+  "gate.json",
+] as const;
 const GENERATED_AT = "/meta/generated_at";
 const LIST_LIMIT = 50;
 

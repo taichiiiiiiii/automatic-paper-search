@@ -33,6 +33,7 @@ export const PIPELINE_OUTPUT_SHA_HEADER = "x-paperpilot-sha256";
  * The only names an upload may carry (flat: no directory, no `..`). The
  * theme's directory files (`lineage.json` and the side files theme-feeds
  * writes next to it) and the CLI's `--result-json` as `result.json`.
+ * #884: the Container gate's verdict JSON as `gate.json` (a run with `gate`).
  * `manifest.json` is written by the Durable Object itself, never uploaded.
  */
 export const PIPELINE_OUTPUT_FILES = [
@@ -41,6 +42,7 @@ export const PIPELINE_OUTPUT_FILES = [
   "new-papers.json",
   "code-links.json",
   "feed.xml",
+  "gate.json",
 ] as const;
 export type PipelineOutputName = (typeof PIPELINE_OUTPUT_FILES)[number];
 export const PIPELINE_MANIFEST_NAME = "manifest.json";

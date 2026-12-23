@@ -6,7 +6,7 @@
 //     the files the bad version added again. The clear now always needs a
 //     checked `reverted_tip`.
 // (c) A slug-scoped rollback must refuse `held_slugs` outside its slug.
-// (b) — binding the clear to the next ingest's tip — is PR8c's.
+// (b) — binding the clear to the next build's tip — is #884's (review-884.test.ts).
 import { describe, expect, it } from "vitest";
 import { themePath, World } from "./harness.js";
 

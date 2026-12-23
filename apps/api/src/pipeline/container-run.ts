@@ -93,6 +93,8 @@ export interface PipelineRunRecord {
   manifestKey?: string;
   /** #849: the offline snapshot this run replays (no egress at all). */
   snapshot?: SnapshotRef;
+  /** #884: the Container gate the run was started with (T and its tree). */
+  gate?: { tip: string; tree: string };
   /** #851: when /status or the alarm first saw the Container `running`
    * (evidence that a later `running: false` means it ended, not that it
    * has not come up yet). */
@@ -314,8 +316,13 @@ async function startLocked(
     return { status: 503, body: { ok: false, error: "shadow_check_failed" } };
   // #849: a replay gets NO allow-listed host — only the run-result host and
   // the catch-all deny, so every other outbound request is refused.
+  // #884: T's tarball host only for a run that gates.
   const hosts =
-    snapshot !== undefined ? [] : egressInterceptHosts(buildEgressPolicy(env.EGRESS_PACER_ORIGIN));
+    snapshot !== undefined
+      ? []
+      : egressInterceptHosts(buildEgressPolicy(env.EGRESS_PACER_ORIGIN), {
+          gate: spec.gate !== undefined,
+        });
   await registerEgressIntercepts(container, deps.entrypoints, hosts, spec.runId);
   const startedAt = deps.now();
   // L2: the run record and the hard-ceiling alarm exist BEFORE the
@@ -330,6 +337,7 @@ async function startLocked(
     ...(spec.features !== undefined ? { features: spec.features } : {}),
     ...(spec.slot !== undefined ? { slot: spec.slot } : {}),
     ...(snapshot !== undefined ? { snapshot } : {}),
+    ...(spec.gate !== undefined ? { gate: spec.gate } : {}),
   });
   await store.setAlarm(startedAt + PIPELINE_MAX_RUN_MS);
   try {
@@ -447,6 +455,8 @@ export interface PipelineStatusSummary {
   embedding_drift?: RunSummary["embedding_drift"];
   /** #864: a snapshot replay's batch sensitivity (report only). */
   batch_sensitivity?: RunSummary["batch_sensitivity"];
+  /** #884: the Container gate's verdict (a run started with `gate`). */
+  gate_verdict?: RunSummary["gate_verdict"];
 }
 
 function endedByStop(run: PipelineRunRecord | null): boolean {
@@ -491,6 +501,7 @@ export async function pipelineStatus(deps: {
             ...(s.batch_sensitivity !== undefined
               ? { batch_sensitivity: s.batch_sensitivity }
               : {}),
+            ...(s.gate_verdict !== undefined ? { gate_verdict: s.gate_verdict } : {}),
           },
     r2: shadowStatus(run),
   };

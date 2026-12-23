@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import {
   isServedRepoPath,
   SERVED_EXACT_PATHS,
+  servedFilesDigestText,
   servedThemeSlug,
 } from "@paperpilot/core/served-paths";
 import { fromRows, Publisher } from "../../src/durable/publisher-object.js";
@@ -28,6 +29,10 @@ export const CONFIG_BREAK = "data/config/gate-switch.json";
 export const themePath = (slug: string, file = "lineage.json") =>
   `data/published/themes/${slug}/${file}`;
 
+/** #884: the default tree / files digest of `passedGate` (rule-level tests pass the same values back). */
+export const GATE_TREE = "e".repeat(40);
+export const GATE_FILES = "f".repeat(64);
+
 /** #876: the gate summary a Workflow passes with `register_version` (every gate passed). */
 export function passedGate(
   tip: string,
@@ -39,16 +44,46 @@ export function passedGate(
     mode,
     verdict: "pass",
     tip,
-    tree: "e".repeat(40),
+    tree: GATE_TREE,
+    files_sha256: GATE_FILES,
     gates: GATE_IDS.map((id) => ({ id, status: "passed" })),
     ...overrides,
   };
+}
+
+/**
+ * #884: a test's verdict with its placeholder tree / files digest replaced by
+ * the real binding (a verdict a test made unbound on purpose stays so).
+ */
+export function bindGate(gate: unknown, binding: { tree: string; files_sha256: string }): unknown {
+  if (typeof gate !== "object" || gate === null) return gate;
+  const g = { ...(gate as Record<string, unknown>) };
+  if (g.tree === GATE_TREE) g.tree = binding.tree;
+  if (g.files_sha256 === GATE_FILES) g.files_sha256 = binding.files_sha256;
+  return g;
+}
+
+/** #884: the gate form of a job kind (publish / rebuild = publish; ingest / rollback = ingest). */
+export function gateModeOf(kind: string): "publish" | "ingest" {
+  return kind === "publish" || kind === "rebuild" ? "publish" : "ingest";
 }
 
 export type Tree = Map<string, string>;
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const sha1 = (text: string) => createHash("sha1").update(text).digest("hex");
+
+/** #884: a stand-in git tree id of a fake tree (deterministic in its entries). */
+export function fakeTreeId(tree: Tree): string {
+  return sha1(JSON.stringify([...tree].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
+}
+
+/** #884: the gate's `files_sha256` of served files (what the DO computes from the manifest). */
+export function filesDigestOf(files: Tree): string {
+  const bySha: Record<string, string> = {};
+  for (const [p, v] of files) bySha[p] = sha256(v);
+  return sha256(servedFilesDigestText(bySha));
+}
 
 export class Clock {
   constructor(public now = Date.UTC(2026, 11, 21, 0, 0, 0)) {}
@@ -435,6 +470,16 @@ export class World {
     return `v-${stamp}Z-${this.vseq.toString(16).padStart(6, "0")}`;
   }
 
+  /**
+   * #884: the tree id and files digest a verdict for `base` + built `files`
+   * binds (the tree X gets = T's non-served paths + the built P).
+   */
+  gateBinding(base: string, files: Tree): { tree: string; files_sha256: string } {
+    const tree = new Map([...this.git.tree(base)].filter(([p]) => !isServedRepoPath(p)));
+    for (const [p, v] of files) tree.set(p, v);
+    return { tree: fakeTreeId(tree), files_sha256: filesDigestOf(files) };
+  }
+
   /** Writes objects + the manifest for a version (§5.1 step 9) and returns its key. */
   writeManifest(versionId: string, dataCommit: string, buildEpoch: number, files: Tree): string {
     const stamp = new Date(this.clock.now).toISOString().slice(0, 19).replace(/[-:]/g, "");
@@ -612,6 +657,9 @@ export class World {
         // D-57-9 ★a: stage 3 commits to cf/shadow every time; stage 4/5 only on a diff.
         const needsCommit =
           this.channel === "shadow" || !sameTree(files, servedOf(this.git.tree(base)));
+        // The tree the gates ran on = the tree X will have (T's non-served paths + the built P).
+        const gatedTree = new Map([...this.git.tree(base)].filter(([p]) => !isServedRepoPath(p)));
+        for (const [p, v] of files) gatedTree.set(p, v);
         const reg = await this.call("register_version", {
           lease_id: lease,
           version_id: vid,
@@ -619,7 +667,11 @@ export class World {
           will_commit: needsCommit,
           themes: changedThemes,
           // #876: the Container gate's verdict (a retried rollback gates in the ingest form).
-          gate: passedGate(base, kind === "publish" ? "publish" : "ingest"),
+          // #884: in the job's form, bound to the tree and the served bytes.
+          gate: passedGate(base, gateModeOf(kind), {
+            tree: fakeTreeId(gatedTree),
+            files_sha256: filesDigestOf(files),
+          }),
         });
         if (reg.status !== 200) return say(`register-${reg.body.error}`);
         if (opts.crash === "after_register") return say("crash-after-register");
@@ -634,6 +686,7 @@ export class World {
             version_id: vid,
             commit_sha: dataCommit,
             parent_shas: parents,
+            commit_tree: fakeTreeId(tree),
           });
           if (led.status !== 200) return say(`ledger-${led.body.error}`);
           if (opts.crash === "after_ledger") return say("crash-after-ledger");

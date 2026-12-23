@@ -23,6 +23,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { getRepoRoot } from "@paperpilot/core";
+import { servedFilesDigestText } from "@paperpilot/core/served-paths";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   auditedChangeFailures,
@@ -918,5 +919,20 @@ describe("gateCli", () => {
       write.mockRestore();
       err.mockRestore();
     }
+  });
+});
+
+describe("#884: files_sha256 binds the verdict to the served bytes", () => {
+  it("is the sha256 of servedFilesDigestText(files); null on failure", async () => {
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    const v = await gate(scripted([]));
+    expect(v.verdict).toBe("pass");
+    const want = createHash("sha256")
+      .update(servedFilesDigestText(v.files ?? {}))
+      .digest("hex");
+    expect(v.files_sha256).toBe(want);
+    const bad = await gate(scripted([], (c) => (cli(c) === "auditThemeSeedsCli.ts" ? 1 : 0)));
+    expect(bad.verdict).toBe("fail");
+    expect(bad.files_sha256).toBeNull();
   });
 });

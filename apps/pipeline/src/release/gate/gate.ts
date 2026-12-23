@@ -66,6 +66,7 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { auditFixtures, LAYOUT_MODE, layoutFor } from "@paperpilot/core/layout";
 import { isFilePermitted, validateAllowlistEntry } from "@paperpilot/core/paths";
+import { servedFilesDigestText } from "@paperpilot/core/served-paths";
 import { validateLineageArtifact } from "../../lineage/contract/v1.js";
 import { CandidateSymlinkError, walkCandidateFiles } from "../candidateWalk.js";
 import { selectGateDataTests } from "../dataOnly.js";
@@ -148,6 +149,13 @@ export interface GateVerdict {
   tree: string | null;
   /** sha256 of every served path of the gated tree, sorted by path. Null on failure. */
   files: Record<string, string> | null;
+  /**
+   * #884: sha256 of `servedFilesDigestText(files)` — what binds this verdict
+   * to a release: the Publisher DO compares it with the manifest's `files`
+   * at `prepare_commit` (and `tree` with the commit's tree at
+   * `ledger_created`). Null on failure.
+   */
+  files_sha256: string | null;
   /**
    * #880 (§3.3, I8): served paths the base has and the gated tree does not,
    * sorted. Only the ingest form can pass with any (a publish candidate
@@ -762,6 +770,7 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
     changed: null,
     tree: null,
     files: null,
+    files_sha256: null,
     removed: null,
     removed_by: null,
   });
@@ -1077,6 +1086,7 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
       changed: git(tree, ["diff", "--cached", "--quiet", tip]).code !== 0,
       tree: treeAfter,
       files,
+      files_sha256: sha256(Buffer.from(servedFilesDigestText(files), "utf-8")),
       removed,
       removed_by: removedByOf(repo, base, tip, removed),
     };

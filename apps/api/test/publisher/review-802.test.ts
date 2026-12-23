@@ -9,7 +9,15 @@
 import { isServedRepoPath, servedThemeSlug } from "@paperpilot/core/served-paths";
 import { describe, expect, it } from "vitest";
 import { PUBLISHER_LIMITS, type PublisherState } from "../../src/publisher/rules.js";
-import { containerBuild, passedGate, sameTree, servedOf, themePath, World } from "./harness.js";
+import {
+  containerBuild,
+  fakeTreeId,
+  passedGate,
+  sameTree,
+  servedOf,
+  themePath,
+  World,
+} from "./harness.js";
 
 const HOUR = 3_600_000;
 
@@ -64,7 +72,7 @@ async function partialRevertJob(
       base_tip: T,
       will_commit: true,
       themes: [...new Set(Object.keys(restore).map((p) => servedThemeSlug(p)!))],
-      gate: passedGate(T, "ingest"),
+      gate: passedGate(T, "ingest", w.gateBinding(T, built.files)),
     });
     expect(reg.status).toBe(200);
     const tree = new Map([...w.git.tree(T)].filter(([p]) => !isServedRepoPath(p)));
@@ -77,6 +85,7 @@ async function partialRevertJob(
           version_id: vid,
           commit_sha: commit,
           parent_shas: [T],
+          commit_tree: fakeTreeId(tree),
         })
       ).status,
     ).toBe(200);

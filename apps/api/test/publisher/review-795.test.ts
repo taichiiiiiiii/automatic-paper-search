@@ -265,7 +265,7 @@ describe("#795 alarm(): the next alarm is set first", () => {
 });
 
 describe("#795 retention", () => {
-  it("a stuck rollback record is kept while its channel's '*' hold stands, pruned after the hold is cleared", async () => {
+  it("a stuck rollback record is kept while its channel's '*' hold stands and its tip binding is unused (#878 (b)), pruned after", async () => {
     const w = new World();
     const { rollbackId } = await rolledBack(w);
     await w.call("mark_rollback_stuck", { rollback_id: rollbackId, force: true });
@@ -279,6 +279,13 @@ describe("#795 retention", () => {
       reverted_tip: w.git.writeDevelop({}, "human"),
     });
     expect(c.status).toBe(200);
+    await w.pub.alarm();
+    // #878 (b): kept until a build from the checked tip flipped (the binding names it)
+    expect(w.state().reverted_tips.prod?.rollback_id).toBe(rollbackId);
+    expect(w.state().rollbacks[rollbackId]?.state).toBe("stuck");
+    await w.enqueueIngest();
+    expect(await w.runJob()).toMatch(/^ingest:(flipped|unchanged)/);
+    expect(w.state().reverted_tips.prod).toBeUndefined();
     await w.pub.alarm();
     expect(w.state().rollbacks[rollbackId]).toBeUndefined();
   });
