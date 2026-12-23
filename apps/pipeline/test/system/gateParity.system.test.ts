@@ -104,6 +104,20 @@ interface Fixture {
 }
 
 const read = (sb: Sandbox, rel: string): Buffer => readFileSync(sb.path(rel));
+/**
+ * #884: G4(b) binds every audited theme of the audit fixture, so the sandbox
+ * fixture lists only the audited theme it serves (the real fixture's other
+ * audited themes are not copied). Same in both arms.
+ */
+const trimFixture = (sb: Sandbox): void => {
+  const rel = "data/config/lineage-audit-fixtures-v1.json";
+  const doc = JSON.parse(readFileSync(sb.path(rel), "utf-8"));
+  doc.collections = doc.collections.filter(
+    (c: { collection_id: string }) =>
+      !c.collection_id.startsWith("theme:") || c.collection_id === `theme:${AUDITED}`,
+  );
+  writeFileSync(sb.path(rel), `${JSON.stringify(doc, null, 2)}\n`);
+};
 const json = (sb: Sandbox, rel: string) => JSON.parse(read(sb, rel).toString("utf-8"));
 /** A brand-new theme: the unaudited theme's lineage under the new slug. */
 const newTheme = (sb: Sandbox): string => {
@@ -312,6 +326,7 @@ describe("design 57 PR5: the Container gate vs today's promote (data-only table)
       copyData: [dirOf(UNAUDITED), dirOf(AUDITED), "data/published/identity-aliases-v1.json"],
       files: { "data/published/conferences.json": [] },
     });
+    trimFixture(sb);
     // T: the aggregates and the search index of exactly these themes, as_of T0.
     const log: SpawnRecord[] = [];
     const spawn = nodeTsxSpawn(log);
@@ -557,6 +572,7 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
       copyData: [dirOf(UNAUDITED), dirOf(AUDITED), "data/published/identity-aliases-v1.json"],
       files: { "data/published/conferences.json": [] },
     });
+    trimFixture(sb);
     spawnReal(sb.root, aggregatesAt(sb.root));
     sb.git("add", "-A");
     sb.git("commit", "-q", "-m", "T");
@@ -732,5 +748,119 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
       row.audit.checks.find((c: { name: string }) => c.name === "golden_fixture")?.status,
     ).toBe("passed");
     expect(row.input_sha256).toBe(sha(read(sb, lineage(AUDITED))));
+  });
+
+  // #884 (#881 review): G4(b) binds every audited theme of the fixture.
+  it("#884 fail: an audited theme deleted with its fixture entry left behind (G4(b), also with cursor = T); pass once the PR removes the entry", async () => {
+    let deleted = "";
+    const tip = fromBase(() => {
+      sb.git("rm", "-q", "-r", dirOf(AUDITED));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "human PR: remove an audited theme, fixture left");
+      deleted = sb.git("rev-parse", "HEAD");
+    });
+    for (const cursor of [base, tip]) {
+      const v = await ingestAt(tip, { cursor });
+      expect(v.verdict).toBe("fail");
+      expect(v.failures.every((f) => f.slug === null)).toBe(true);
+      expect(v.failures.map((f) => f.detail).join("\n")).toMatch(
+        new RegExp(`audited theme ${AUDITED} is bound by the audit fixture but not served`),
+      );
+    }
+    // the correct human PR also removes the fixture entry (a second commit of the PR)
+    const fixed = (() => {
+      const doc = json(sb, FIXTURES_REL);
+      doc.collections = doc.collections.filter(
+        (c: { collection_id: string }) => c.collection_id !== `theme:${AUDITED}`,
+      );
+      writeFileSync(sb.path(FIXTURES_REL), `${JSON.stringify(doc, null, 2)}\n`);
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "human PR: remove its fixture entry");
+      return sb.git("rev-parse", "HEAD");
+    })();
+    for (const cursor of [base, fixed]) {
+      const w = await ingestAt(fixed, { cursor });
+      expect(w.failures).toEqual([]);
+      expect(w).toMatchObject({ verdict: "pass", changed: false });
+      const gone = Object.keys(servedOf(base)).filter((p) => p.startsWith(`${dirOf(AUDITED)}/`));
+      expect(gone.length).toBeGreaterThan(0);
+      expect(w.removed).toEqual(gone);
+      expect(w.removed_by?.map((r) => r.commit?.sha)).toEqual(gone.map(() => deleted));
+    }
+  });
+
+  it("#884: cursor == T — a clean T passes; an unreviewed audited change in base..T still fails", async () => {
+    const clean = fromBase(() => {
+      writeFileSync(sb.path(feed(UNAUDITED)), "<feed>weekly</feed>\n");
+      sb.git("add", feed(UNAUDITED));
+      sb.git("commit", "-q", "-m", "chore(theme-feeds): weekly");
+    });
+    const v = await ingestAt(clean, { cursor: clean });
+    expect(v.failures).toEqual([]);
+    expect(v).toMatchObject({ verdict: "pass", cursor: clean, changed: false, removed: [] });
+    // nothing in cursor..T, but G3 reads base..T and G4(b) the rebuilt table
+    const tip = fromBase(() => {
+      writeFileSync(sb.path(lineage(AUDITED)), reserialised(1));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "audited change without a re-audit");
+    });
+    const w = await ingestAt(tip, { cursor: tip });
+    expect(w.verdict).toBe("fail");
+    expect(w.failures.length).toBeGreaterThan(0);
+    expect(w.failures.every((f) => f.slug === null)).toBe(true);
+    expect(w.failures[0]?.detail).toContain(`audited theme ${AUDITED}`);
+  });
+
+  it("#884: a human PR merged with a merge commit that deletes a theme — removed_by names the PR's commit and the merge", async () => {
+    let prCommit = "";
+    const tip = fromBase(() => {
+      sb.git("checkout", "-q", "-b", "pr-remove-theme");
+      sb.git("rm", "-q", "-r", dirOf(UNAUDITED));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git(
+        "-c",
+        "user.name=pr-author",
+        "-c",
+        "user.email=pr-author@example.invalid",
+        "commit",
+        "-q",
+        "-m",
+        "human PR: remove a theme",
+      );
+      prCommit = sb.git("rev-parse", "HEAD");
+      sb.git("checkout", "-q", "develop");
+      sb.git(
+        "-c",
+        "user.name=maintainer",
+        "-c",
+        "user.email=maintainer@example.invalid",
+        "merge",
+        "-q",
+        "--no-ff",
+        "pr-remove-theme",
+        "-m",
+        "Merge pull request (remove a theme)",
+      );
+      sb.git("branch", "-q", "-D", "pr-remove-theme");
+    });
+    expect(sb.git("rev-list", "--parents", "-n", "1", tip).split(" ")).toHaveLength(3);
+    const v = await ingestAt(tip);
+    expect(v.failures).toEqual([]);
+    expect(v).toMatchObject({ verdict: "pass", changed: false });
+    expect(v.files).toEqual(servedOf(tip));
+    const gone = Object.keys(servedOf(base)).filter((p) => p.startsWith(`${dirOf(UNAUDITED)}/`));
+    expect(gone.length).toBeGreaterThan(0);
+    expect(v.removed).toEqual(gone);
+    expect(v.removed_by).toEqual(
+      gone.map((path) => ({
+        path,
+        commit: { sha: prCommit, author: "pr-author", author_email: "pr-author@example.invalid" },
+        landed: { sha: tip, author: "maintainer", author_email: "maintainer@example.invalid" },
+      })),
+    );
   });
 });

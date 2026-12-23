@@ -88,6 +88,17 @@ function put(root: string, rel: string, text: string | Buffer): void {
   writeFileSync(join(root, rel), text);
 }
 
+/** Keep only the given audited themes' `theme:` entries of the repo's audit fixture. */
+function trimFixtureTo(root: string, slugs: readonly string[]): void {
+  const rel = "data/config/lineage-audit-fixtures-v1.json";
+  const doc = JSON.parse(readFileSync(join(root, rel), "utf-8"));
+  doc.collections = doc.collections.filter(
+    (c: { collection_id: string }) =>
+      !c.collection_id.startsWith("theme:") || slugs.includes(c.collection_id.slice(6)),
+  );
+  writeFileSync(join(root, rel), `${JSON.stringify(doc, null, 2)}\n`);
+}
+
 function realFile(rel: string): Buffer {
   return readFileSync(join(REAL, rel));
 }
@@ -135,6 +146,9 @@ beforeEach(() => {
   mkdirSync(candidate);
   g("init", "-q", "--initial-branch=develop");
   cpSync(join(REAL, "data", "config"), join(repo, "data", "config"), { recursive: true });
+  // #884: G4(b) binds every audited theme of the fixture, so it lists only
+  // the audited theme this repo serves (the others are not copied).
+  trimFixtureTo(repo, [AUDITED]);
   for (const rel of [
     lineage(UNAUDITED),
     feed(UNAUDITED),
@@ -713,7 +727,117 @@ describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
   it("the publish verdict carries mode publish, no cursor and an empty removed", async () => {
     put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
     const v = await gate(scripted([]));
-    expect(v).toMatchObject({ mode: "publish", cursor: null, removed: [], event_time: EVENT });
+    expect(v).toMatchObject({
+      mode: "publish",
+      cursor: null,
+      removed: [],
+      removed_by: [],
+      event_time: EVENT,
+    });
+  });
+
+  // #884 §5 (#881 review): G4(b) binds every audited theme of the fixture.
+  const dropFixtureEntry = (slug: string): void => {
+    const doc = JSON.parse(readFileSync(join(repo, FIXTURES), "utf-8"));
+    doc.collections = doc.collections.filter(
+      (c: { collection_id: string }) => c.collection_id !== `theme:${slug}`,
+    );
+    put(repo, FIXTURES, `${JSON.stringify(doc, null, 2)}\n`);
+  };
+
+  it("#884 G4(b): deleting an audited theme while its fixture entry stays fails (not attributable)", async () => {
+    const base = tip;
+    g("rm", "-q", lineage(AUDITED), feed(AUDITED));
+    commit("human PR deletes an audited theme, fixture left behind");
+    // cursor = base: G4(a) sees the deletion in cursor..T, and G4(b) the missing theme
+    const v = await ingestGate(scripted([]), { base });
+    expect(v.verdict).toBe("fail");
+    expect(failedOf(v.failures)).toEqual([
+      [null, "G4"],
+      [null, "G4"],
+    ]);
+    // cursor = T (the deletion is not in cursor..T): G4(a) is silent, G4(b) still binds it
+    const c = await ingestGate(scripted([]), { base, cursor: tip });
+    expect(c.verdict).toBe("fail");
+    expect(failed(c)).toEqual([[null, "G4"]]);
+    expect(c.failures[0]?.detail).toMatch(
+      new RegExp(`audited theme ${AUDITED} .*not served.*fixture entry`),
+    );
+    // the correct human deletion also removes the fixture entry: passes, recorded in removed
+    dropFixtureEntry(AUDITED);
+    commit("human PR removes the fixture entry too");
+    for (const cursor of [base, tip]) {
+      const w = await ingestGate(scripted([]), { base, cursor });
+      expect(w.failures).toEqual([]);
+      expect(w.verdict).toBe("pass");
+      expect(w.removed).toEqual([feed(AUDITED), lineage(AUDITED)].sort());
+    }
+  });
+
+  it("#884: a fixture with two entries for the same theme fails G4 (publish and ingest)", async () => {
+    const doc = JSON.parse(readFileSync(join(repo, FIXTURES), "utf-8"));
+    const entry = doc.collections.find(
+      (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
+    );
+    doc.collections.push({ ...entry, input_sha256: "0".repeat(64) });
+    put(repo, FIXTURES, `${JSON.stringify(doc, null, 2)}\n`);
+    const base = tip;
+    commit("duplicate fixture entry");
+    const v = await ingestGate(scripted([]), { base });
+    expect(v.verdict).toBe("fail");
+    expect(failed(v)).toContainEqual([null, "G4"]);
+    expect(v.failures.map((f) => f.detail).join("\n")).toMatch(
+      new RegExp(`lists theme:${AUDITED} 2 times`),
+    );
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    const pub = await gate(scripted([]));
+    expect(pub.verdict).toBe("fail");
+    expect(failed(pub)).toContainEqual([null, "G4"]);
+    expect(auditedThemeSlugs(repo)).toEqual([...new Set(auditedThemeSlugs(repo))]);
+  });
+
+  it("#884: removed_by names the commit that deleted each removed path (and the first-parent commit that landed it)", async () => {
+    const base = tip;
+    const as = (name: string, email: string, ...args: string[]): string => {
+      const r = spawnSync("git", args, {
+        cwd: repo,
+        env: { ...GIT_ENV, GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email },
+        encoding: "utf-8",
+      });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    // a linear human commit deletes a feed
+    g("rm", "-q", feed(UNAUDITED));
+    as("Alice", "alice@example.com", "commit", "-qm", "human: delete a feed");
+    const linear = g("rev-parse", "HEAD");
+    // a side branch deletes a theme's lineage, merged with a merge commit
+    g("checkout", "-q", "-b", "side");
+    g("rm", "-q", lineage(UNAUDITED));
+    as("Bob", "bob@example.com", "commit", "-qm", "side: delete a theme");
+    const sideCommit = g("rev-parse", "HEAD");
+    g("checkout", "-q", "develop");
+    put(repo, feed(AUDITED), "<feed>weekly</feed>\n");
+    commit("theme-feeds meanwhile");
+    as("Carol", "carol@example.com", "merge", "-q", "--no-ff", "side", "-m", "Merge PR (side)");
+    tip = g("rev-parse", "HEAD");
+    const v = await ingestGate(scripted([]), { base });
+    expect(v.failures).toEqual([]);
+    expect(v.removed).toEqual([feed(UNAUDITED), lineage(UNAUDITED)].sort());
+    expect(v.removed_by).toEqual(
+      [
+        {
+          path: feed(UNAUDITED),
+          commit: { sha: linear, author: "Alice", author_email: "alice@example.com" },
+          landed: { sha: linear, author: "Alice", author_email: "alice@example.com" },
+        },
+        {
+          path: lineage(UNAUDITED),
+          commit: { sha: sideCommit, author: "Bob", author_email: "bob@example.com" },
+          landed: { sha: tip, author: "Carol", author_email: "carol@example.com" },
+        },
+      ].sort((a, b) => (a.path < b.path ? -1 : 1)),
+    );
   });
 });
 

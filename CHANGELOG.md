@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — ゲートの G4(b) と fixture の穴、削除の commit の記録（段階 3 PR8c の分割 1、Refs #884 #881 #875）
+
+- G4(b) は監査の fixture の監査済みテーマを全部見る。fixture に項目があるのに配っていないテーマ（監査済みテーマを消して fixture を残した。削除が `cursor..T` の外だと前は通った）を落とす。人の手の正しい削除は同じ PR で fixture の項目も消す
+- fixture に同じ `theme:<slug>` の項目が 2 つ以上あれば G4 で落とす（読み手はどれも後の項目が勝つ）
+- 判定の JSON に `removed_by` を足した: `removed` の各パスを消した commit（PR の commit）と T の first-parent の列でそれを入れた commit（merge）の SHA・作者
+- 今の GitHub の promote・publish の判定とバイトは変わらない（gateParity の publish の 13 組の表が直す前と一致）。ingest の 3 組を本物の CLI で足した（11 組）。本番は何も呼ばない
+
 ### Added — 段階 3 PR8b: ゲートの CLI の ingest の形（Refs #880 #875 #718 #782）
 
 - `gateCli.ts --mode ingest`（候補なし）: T の worktree で集計 3 つだけを T の `as_of` で作り直してゲートを流す（design 57 §5.2）。T にすでに入っている削除（人の PR）は拒まず判定の `removed` に記録し、G4(a) は `--cursor..T` で監査済みテーマの `lineage.json` が変わったら fixture の項目も変わったとき（再監査）だけ通す（その G3 は `allowReaudit`）。ingest では監査済みテーマの落ちを帰さない（`slug: null`、I6）
