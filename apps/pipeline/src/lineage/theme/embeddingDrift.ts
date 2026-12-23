@@ -31,6 +31,12 @@
  * {@link BatchSensitivity} (every text again, one per batch, on the same
  * machine).
  *
+ * #870 (owner decision ★A): the live embedder now runs one text per model
+ * batch, so a live trace's `batch_size` is 1, its rebuilt batches are single
+ * texts and `batch_sensitivity` is 0 by construction (a nonzero value would
+ * mean the model is not deterministic for one text). `embedding_drift` keeps
+ * watching the remaining CPU difference.
+ *
  * The trace holds paper titles and abstracts: it lives in the run's temp
  * directory only, is never uploaded, and the report carries numbers only.
  */
@@ -122,6 +128,8 @@ export interface EmbeddingDrift {
  * paper) pairs whose verdict differs between the two (as in
  * {@link EmbeddingDrift}); it is how many of this run's decisions would
  * move if the build embedded one text per batch (design 56 §6.2 option A).
+ * #870: option A is live, so every batch holds one text (`multi` 0) and
+ * the numbers are 0.
  */
 export interface BatchSensitivity {
   /** Model batches the run used (as rebuilt by {@link runBatches}). */

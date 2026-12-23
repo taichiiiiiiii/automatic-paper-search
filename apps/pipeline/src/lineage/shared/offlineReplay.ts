@@ -77,7 +77,11 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { TOPIC_EMBEDDING_DIMS, TOPIC_EMBEDDING_MODEL } from "../theme/topicEmbedding.js";
+import {
+  TOPIC_EMBEDDING_CACHE_NAMESPACE,
+  TOPIC_EMBEDDING_DIMS,
+  TOPIC_EMBEDDING_MODEL,
+} from "../theme/topicEmbedding.js";
 
 export const OFFLINE_CAPTURE_ENV = "PAPERPILOT_OFFLINE_CAPTURE";
 export const OFFLINE_REPLAY_ENV = "PAPERPILOT_OFFLINE_REPLAY";
@@ -585,8 +589,15 @@ export function failClosedEmbedder<
 export const SNAPSHOT_EMBEDDINGS_FILE = "embeddings.json";
 const EMBEDDINGS_DIR = "embeddings";
 /** `embeddingCachePath`'s file names (topicEmbedding.ts): nothing else is
- * frozen, and nothing else is ever written back (no path from the archive). */
-const EMBEDDING_FILE_RE = /^emb_[A-Za-z0-9.-]{1,80}_[0-9a-f]{1,12}_[0-9a-f]{64}\.json$/;
+ * frozen, and nothing else is ever written back (no path from the archive).
+ * #870: the name carries the cache namespace (`_b1_`). */
+const EMBEDDING_FILE_RE =
+  /^emb_[A-Za-z0-9.-]{1,80}_[0-9a-f]{1,12}_[a-z0-9]{1,8}_[0-9a-f]{64}\.json$/;
+/** #870: the pre-#870 name (vectors computed in batches of 16, no
+ * namespace). A snapshot captured before #870 holds only these: they are
+ * checked like the others but never restored, so the replay recomputes them
+ * one text at a time (its output can then differ from that capture's). */
+const LEGACY_EMBEDDING_FILE_RE = /^emb_[A-Za-z0-9.-]{1,80}_[0-9a-f]{1,12}_[0-9a-f]{64}\.json$/;
 
 /**
  * #860: what a frozen vector must look like — the shape
@@ -600,14 +611,18 @@ const EMBEDDING_FILE_RE = /^emb_[A-Za-z0-9.-]{1,80}_[0-9a-f]{1,12}_[0-9a-f]{64}\
  * finite-looking but wrong-length vector, silently change every z-score.
  */
 export function frozenEmbeddingProblem(name: string, value: unknown): string | null {
-  if (!EMBEDDING_FILE_RE.test(name)) return "not an embedding file name";
+  const legacy = isLegacyEmbeddingName(name);
+  if (!legacy && !EMBEDDING_FILE_RE.test(name)) return "not an embedding file name";
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "not an object";
-  const v = value as { model?: unknown; revision?: unknown; vector?: unknown };
+  const v = value as { model?: unknown; revision?: unknown; namespace?: unknown; vector?: unknown };
   const { repo, revision } = TOPIC_EMBEDDING_MODEL;
   if (v.model !== repo) return `model is not ${repo}`;
   if (v.revision !== revision) return `revision is not ${revision}`;
-  const prefix = `emb_${repo.replace(/[^A-Za-z0-9.-]+/g, "-")}_${revision.slice(0, 12)}_`;
+  const prefix = `emb_${repo.replace(/[^A-Za-z0-9.-]+/g, "-")}_${revision.slice(0, 12)}_${legacy ? "" : `${TOPIC_EMBEDDING_CACHE_NAMESPACE}_`}`;
   if (!name.startsWith(prefix)) return "file name does not name the pinned model";
+  // #870: a current entry names the namespace in its body too.
+  if (!legacy && v.namespace !== TOPIC_EMBEDDING_CACHE_NAMESPACE)
+    return `namespace is not ${TOPIC_EMBEDDING_CACHE_NAMESPACE}`;
   if (!Array.isArray(v.vector)) return "vector is not an array";
   if (v.vector.length !== TOPIC_EMBEDDING_DIMS)
     return `vector has ${v.vector.length} dimensions, want ${TOPIC_EMBEDDING_DIMS}`;
@@ -629,7 +644,8 @@ export function freezeEmbeddings(cacheDir: string, dir: string): number {
   const before = join(dir, "cache", EMBEDDINGS_DIR);
   const out: Record<string, unknown> = {};
   for (const name of readdirSync(from).sort()) {
-    if (!EMBEDDING_FILE_RE.test(name)) continue;
+    // #870: a pre-#870 (batch-of-16) entry is never frozen: no replay reads it.
+    if (!EMBEDDING_FILE_RE.test(name) || isLegacyEmbeddingName(name)) continue;
     let bytes: Buffer;
     try {
       bytes = readFileSync(join(from, name));
@@ -654,11 +670,21 @@ export function freezeEmbeddings(cacheDir: string, dir: string): number {
   return n;
 }
 
+/** #870: a pre-#870 file name (no cache namespace). */
+function isLegacyEmbeddingName(name: string): boolean {
+  return LEGACY_EMBEDDING_FILE_RE.test(name) && !EMBEDDING_FILE_RE.test(name);
+}
+
 /** Replay: the frozen vectors of `dir` (empty when it has none). Throws on
  * a malformed file or (#860) on any entry that is not a well-formed vector
  * of the pinned model ({@link frozenEmbeddingProblem}): the snapshot is
- * refused before anything is changed. */
-export function readFrozenEmbeddings(dir: string): ReadonlyMap<string, unknown> {
+ * refused before anything is changed. #870: pre-#870 entries (batches of
+ * 16) are checked the same way but left out of the result, counted in
+ * `stats.legacy`; the replay then recomputes those texts one at a time. */
+export function readFrozenEmbeddings(
+  dir: string,
+  stats?: { legacy: number },
+): ReadonlyMap<string, unknown> {
   const path = join(dir, SNAPSHOT_EMBEDDINGS_FILE);
   const out = new Map<string, unknown>();
   if (!existsSync(path)) return out;
@@ -673,7 +699,8 @@ export function readFrozenEmbeddings(dir: string): ReadonlyMap<string, unknown> 
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     throw new Error(`offline replay: ${SNAPSHOT_EMBEDDINGS_FILE} is not an object`);
   for (const [name, value] of Object.entries(parsed as Record<string, unknown>)) {
-    if (!EMBEDDING_FILE_RE.test(name))
+    const legacy = isLegacyEmbeddingName(name);
+    if (!legacy && !EMBEDDING_FILE_RE.test(name))
       throw new Error(
         `offline replay: ${SNAPSHOT_EMBEDDINGS_FILE} has an entry that is not an embedding (${JSON.stringify(name.slice(0, 80))})`,
       );
@@ -682,6 +709,10 @@ export function readFrozenEmbeddings(dir: string): ReadonlyMap<string, unknown> 
       throw new Error(
         `offline replay: ${SNAPSHOT_EMBEDDINGS_FILE} entry ${JSON.stringify(name.slice(0, 80))} is not a usable vector (${problem}); the snapshot is refused`,
       );
+    if (legacy) {
+      if (stats) stats.legacy += 1;
+      continue;
+    }
     out.set(name, value);
   }
   return out;
@@ -874,7 +905,8 @@ function startReplay(
   const indexPath = join(dir, "http", "index.jsonl");
   if (!existsSync(indexPath)) throw new Error(`offline replay: ${indexPath} not found`);
   // #856: checked before anything (env, fetch) is changed.
-  const frozenEmbeddings = readFrozenEmbeddings(dir);
+  const legacyEmbeddings = { legacy: 0 };
+  const frozenEmbeddings = readFrozenEmbeddings(dir, legacyEmbeddings);
   const diff = compareRunRecords(manifest.run, runRecord(opts, env));
   const allowMismatch = (env[OFFLINE_ALLOW_MISMATCH_ENV] ?? "").trim() === "1";
   for (const w of diff.warn) log(`::warning::offline replay: ${w}`);
@@ -921,6 +953,10 @@ function startReplay(
   const restoredEmbeddings = writeFrozenEmbeddings(frozenEmbeddings, cacheDir);
   if (restoredEmbeddings > 0)
     log(`offline replay: ${restoredEmbeddings} frozen embedding vector(s) from the snapshot`);
+  if (legacyEmbeddings.legacy > 0)
+    log(
+      `offline replay: ${legacyEmbeddings.legacy} frozen embedding vector(s) from before #870 (batches of 16) not used; this machine recomputes them one text at a time, so the output can differ from the capture's`,
+    );
 
   const realFetch = globalThis.fetch;
   const seqs = new Map<string, number>();

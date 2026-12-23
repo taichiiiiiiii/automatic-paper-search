@@ -146,7 +146,7 @@ const BFS_OPTS = {
 const REFS = { seed: [GCN, SRL, DEEPWALK, RESNET, ...FILLERS] };
 
 describe("vector cache", () => {
-  it("keys by model + revision + sha256(text)", () => {
+  it("keys by model + revision + namespace + sha256(text)", () => {
     const k = embeddingCacheKey("m", "r1", "text");
     expect(k).toMatch(/^[0-9a-f]{64}$/);
     expect(embeddingCacheKey("m", "r1", "text")).toBe(k);
@@ -154,7 +154,8 @@ describe("vector cache", () => {
     expect(embeddingCacheKey("m2", "r1", "text")).not.toBe(k);
     expect(embeddingCacheKey("m", "r1", "text ")).not.toBe(k);
     const path = embeddingCachePath("/c", "Xenova/bge-small-en-v1.5", "ea104dacec62c0de", "t");
-    expect(path).toMatch(/^\/c\/emb_Xenova-bge-small-en-v1\.5_ea104dacec62_[0-9a-f]{64}\.json$/);
+    // #870: the cache namespace (b1 = one text per model batch) in the name.
+    expect(path).toMatch(/^\/c\/emb_Xenova-bge-small-en-v1\.5_ea104dacec62_b1_[0-9a-f]{64}\.json$/);
   });
 
   it("embeds each text once, rounds to 4 decimals and reuses the disk cache", async () => {

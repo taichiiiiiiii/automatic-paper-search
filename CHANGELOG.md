@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 話題の門の埋め込みを 1 本ずつ計算する（#870、オーナー判断 ★A）
+
+- q8 の埋め込みモデルは同じ batch に入る他の文で数値が変わり、cache の状態や GitHub か Container かで境目の論文の採否が揺れていた（#864）。ふだんの生成・評価の道具とも 1 本ずつ計算する（`TOPIC_EMBEDDING_BATCH_SIZE` 16 → 1）。モデルは今の q8（34 MB）のまま
+- 埋め込みの cache に名前空間 `b1`（鍵・ファイル名・中身）、Actions cache の鍵も `topic-embedding-vectors-b1-…`。16 本ずつの古い値は読まない。#870 より前の snapshot の凍結ベクトルは使わず、再生がその機械で計算し直す
+- image の検査の参照ベクトルを v2（1 本ずつ、runner で計算）にし、v1 を消した
+- Mac で監査済み 4 テーマの snapshot `acc3-20261223` を前後で再生: graph-neural-network・vision-transformer は出力が同じ、flash-attention は `meta` の数 1 つ、mixture-of-experts はノード 1・辺 1 が外れる。時間は揺れの中（design 56 §6.2.1）
+- 公開データ・監査済みテーマは作り直していない（次の生成から。作り直すときは再監査）
+
 ### Fixed — 段階 3: ゲートの `removed_by.commit` の帰属と、監査 fixture の契約テスト（Refs #897 #884）
 
 - ゲートの判定の `removed_by.commit`（判定には使わない記録）を、削除を入れた commit（`landed`）が持ち込んだ範囲だけで探す。消す → 戻す → merge 自身で消す の順のとき、後で戻された古い削除を指していた。直す前に落ちるテスト

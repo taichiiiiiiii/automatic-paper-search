@@ -104,10 +104,12 @@ async function main(): Promise<void> {
   for (const model of MODELS) {
     const t0 = Date.now();
     const embed = await tf.pipeline("feature-extraction", model.repo, { dtype: "q8" });
+    // #870: one text per model batch, like the live topic gate (q8 vectors
+    // depend on the other texts of a batch).
     const run = async (texts: string[]): Promise<number[][]> => {
       const vecs: number[][] = [];
-      for (let i = 0; i < texts.length; i += 16) {
-        const r = await embed(texts.slice(i, i + 16), { pooling: "mean", normalize: true });
+      for (const t of texts) {
+        const r = await embed([t], { pooling: "mean", normalize: true });
         vecs.push(...r.tolist());
       }
       return vecs;
