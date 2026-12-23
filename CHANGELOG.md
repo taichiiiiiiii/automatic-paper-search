@@ -10,6 +10,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - Container のゲート（`containerGateSpawn`）は、G8 のデータテストを含む各コマンドに wrapper の env をそのまま渡していた。Container の env には run 用の global Pacer の URL と token、キーのプレースホルダ、feature スイッチ、`PAPERPILOT_RUN_*` があり、`citationDetailR274.test.ts` が Pacer に S2 の reserve を出して 5 s のタイムアウトを超え、gate-ss-202612232207 が G8 で fail した（GitHub と image の smoke にはこの env が無いので pass）。ゲートのコマンドの env から `PAPERPILOT_*` をすべて落とす（`gateCommandEnv`）。直す前に落ちるテスト、image の CI smoke も run と同じ形の env（プレースホルダのみ）で回す
 
+### Fixed — 段階 3: ゲートの `removed_by.commit` の帰属と、監査 fixture の契約テスト（Refs #897 #884）
+
+- ゲートの判定の `removed_by.commit`（判定には使わない記録）を、削除を入れた commit（`landed`）が持ち込んだ範囲だけで探す。消す → 戻す → merge 自身で消す の順のとき、後で戻された古い削除を指していた。直す前に落ちるテスト
+- 本物の監査 fixture に `theme:` の重複が無く、全部の監査済みテーマが配られていることの契約テスト（全件のテストで流れる。data-only の promote が流すテストは増えない）
+- design 57 に、publish の形のゲートが promote より厳しい意図した差（配っていない監査済みテーマがあると止まる）を書いた。公開の合否の基準と本番は変わらない
+
 ### Fixed — 段階 3 PR8d の follow-up: 影の版の書き込みの競合、目録の意味の固定、import の隔離、PID 1 のゾンビ（Refs #892 #890）
 
 - 影の版の object を記録するとき、`git_blob`（WebCrypto の SHA-1）を run の記録を読む前に計算する。読みと書きの間にストレージでない await があると、Durable Object の input gate が開き、同じ run の別の object のアップロードが同じ記録を読んで、後の書き込みが先の行を消しうる（目録が `objects_missing` で書けない）。直す前に落ちるテスト
