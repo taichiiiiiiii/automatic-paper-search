@@ -1015,25 +1015,21 @@ function isRetriedRollback(item: QueueItem): boolean {
 
 /**
  * #884 §4: the gate form each job kind must carry. publish and rebuild build
- * T + a candidate overlay (`publish`); ingest and a `retry_rollback` job
- * build T as it is (`ingest`). A first rollback job's form is not fixed
- * (null), a handback job needs no verdict at all.
+ * T + a candidate overlay (`publish`); ingest, a `retry_rollback` job and a
+ * handback job build T as it is (`ingest`; a handback version serves T's
+ * bytes too, so it is gated like an ingest — #887 review M2). A first
+ * rollback job's form is not fixed (null).
  */
 function expectedGateMode(item: QueueItem): "publish" | "ingest" | null {
   if (item.kind === "publish" || item.kind === "rebuild") return "publish";
-  if (item.kind === "ingest") return "ingest";
+  if (item.kind === "ingest" || item.kind === "handback") return "ingest";
   if (isRetriedRollback(item)) return "ingest";
   return null;
 }
 
-/** #884 §4: the job kinds whose versions always need a passed verdict. */
-function gateRequired(item: QueueItem): boolean {
-  return item.kind !== "handback";
-}
-
 /**
- * #876 (§12 PR8 (2)(3)) and #884 §4: a version of a publish, rebuild,
- * ingest or rollback job may only register, commit, flip or (rollback) end
+ * #876 (§12 PR8 (2)(3)) and #884 §4: a version of any job (publish,
+ * rebuild, ingest, handback, rollback) may only register, commit, flip or (rollback) end
  * `held` with a gate verdict that passed G1..G10 in the form of its job
  * kind. A rollback's verdict must also be for the version's own tip (it is
  * never rebased). Other kinds' verdicts may name an earlier tip: §5.4
@@ -1043,7 +1039,6 @@ function gateRequired(item: QueueItem): boolean {
  * is the Workflow's (PR8c binds it to the tree).
  */
 function gateProblem(item: QueueItem, v: VersionRow): string | null {
-  if (!gateRequired(item)) return null;
   const g = v.gate ?? null;
   if (g === null) return "gate_required";
   if (!g.passed) return "gate_not_passed";
@@ -1834,6 +1829,11 @@ export function repairConditions(s: PublisherState, v: VersionRow): string[] {
   if (v.publisher_commit === null || latest === null || latest.commit_sha !== v.publisher_commit) {
     reasons.push("3: not the newest Publisher commit on the channel ref");
   }
+  // #887 review H1: a rollback version flips only inside its own job (finishRollback
+  // runs there). A committed partial revert resolved on the ref after its
+  // record went stuck and the hold was cleared would otherwise be flipped
+  // here, outside the reverted-tip binding, serving a held theme again.
+  if (v.kind === "rollback") reasons.push("5: a rollback version flips only in its job");
   // #884 §3/§4 (outside the lease too): the bound tip and a passed verdict of the job's form.
   const b = revertedTipBroken(s, v.channel, v.kind, v.base_tip);
   if (b) reasons.push(`5: not built from reverted_tip ${b.tip} (${b.rollback_id})`);
@@ -2515,7 +2515,13 @@ function badCommitsOf(s: PublisherState, r: RollbackRecord): Set<string> {
     const v = s.versions[id];
     if (!v) continue;
     if (v.publisher_commit) out.add(v.publisher_commit);
-    if (r.bad_version_ids.includes(id)) out.add(v.data_commit);
+    if (r.bad_version_ids.includes(id)) {
+      out.add(v.data_commit);
+      // #887 review M1: a bad ingest/rebuild/handback served T's bytes, so T
+      // itself carries them (on shadow T is a develop commit, not data_commit).
+      // A bad publish's T does not: its bad bytes are the candidate overlay.
+      if (v.kind !== "publish") out.add(v.base_tip);
+    }
   }
   for (const e of Object.values(s.ledger)) if (ids.has(e.version_id)) out.add(e.commit_sha);
   return out;

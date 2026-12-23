@@ -14,7 +14,8 @@ type Json = Record<string, unknown>;
 
 async function bootstrap(w: World) {
   await w.enqueueIngest();
-  expect(await w.runJob()).toBe("ingest:flipped-no-commit");
+  // prod: no diff → no commit; shadow commits every time (D-57-9 ★a)
+  expect(await w.runJob()).toMatch(/^ingest:flipped/);
 }
 
 async function claimed(w: World): Promise<{ lease: string; kind: string; epoch: number }> {
@@ -88,9 +89,10 @@ describe("#884 §4: the DO takes only the gate form of the job kind", () => {
     expect([failed.status, failed.body.error]).toEqual([422, "gate_not_passed"]);
   });
 
-  it("a handback job still registers without a verdict", async () => {
-    const w = new World();
+  it("a handback job needs an ingest-form verdict too (#887 review M2: its version serves T)", async () => {
+    const w = new World({ channel: "shadow" });
     await bootstrap(w);
+    w.git.writeDevelop({ [themePath("gamma")]: "gamma-ungated" }, "human");
     await w.call("enqueue", {
       kind: "handback",
       channel: w.channel,
@@ -98,7 +100,12 @@ describe("#884 §4: the DO takes only the gate form of the job kind", () => {
     });
     const { lease, kind } = await claimed(w);
     expect(kind).toBe("handback");
-    expect((await register(w, lease, undefined)).status).toBe(200);
+    const none = await register(w, lease, undefined);
+    expect([none.status, none.body.error]).toEqual([400, "gate_required"]);
+    const T = w.git.tip("develop");
+    const pub = await register(w, lease, passedGate(T, "publish"));
+    expect([pub.status, pub.body.error]).toEqual([422, "gate_mode_must_be_ingest"]);
+    expect((await register(w, lease, passedGate(T, "ingest"))).status).toBe(200);
   });
 
   it("a stored row without a verdict (registered before #884) never flips", async () => {
@@ -299,6 +306,101 @@ describe("#884 §3 (#878 (b)): the reverted_tip is bound to the next build", () 
     await w.pub.alarm();
     expect(w.state().rollbacks[rollbackId]).toBeDefined();
   });
+});
+
+describe("#887 review: counterexamples found by the Opus review", () => {
+  it("H1: a rollback's partial revert resolved on the ref after the clear is never flipped by repair", async () => {
+    const w = new World();
+    await bootstrap(w);
+    const vp = w.pointer().version_id!;
+    await w.enqueuePublish("add", "gamma", "gamma-bad");
+    expect(await w.runJob()).toBe("publish:flipped");
+    const rb = await w.call("rollback", { channel: w.channel, to_version_id: vp });
+    const rid = rb.body.rollback_id as string;
+    const c = await w.call("claim");
+    const lease = c.body.lease_id as string;
+    const epoch = c.body.epoch as number;
+    const tc = w.git.tip("develop");
+    const vid = w.newVersionId();
+    // a partial revert that keeps gamma (held) but restores something else
+    const tree = new Map(w.git.tree(tc));
+    tree.set(themePath("alpha"), "alpha-partial");
+    expect(
+      (
+        await w.call("register_version", {
+          lease_id: lease,
+          version_id: vid,
+          base_tip: tc,
+          will_commit: true,
+          themes: ["alpha"],
+          gate: passedGate(tc, "ingest"),
+        })
+      ).status,
+    ).toBe(200);
+    const xr = w.git.commit([tc], tree, "publisher[bot]");
+    await w.call("ledger_created", {
+      lease_id: lease,
+      version_id: vid,
+      commit_sha: xr,
+      parent_shas: [tc],
+    });
+    const key = w.writeManifest(vid, xr, epoch, servedOf(tree));
+    expect(
+      (await w.call("prepare_commit", { lease_id: lease, version_id: vid, manifest_key: key }))
+        .status,
+    ).toBe(200);
+    w.git.refs.set("develop", xr); // the ref update lands, the answer is lost, the job dies
+    w.clock.advance(16 * 60_000);
+    expect((await w.call("mark_rollback_stuck", { rollback_id: rid, force: true })).status).toBe(
+      200,
+    );
+    const h = w.git.writeDevelop({ [themePath("gamma")]: null }, "human");
+    expect((await clear(w, rid, h)).status).toBe(200);
+    await w.enqueueIngest();
+    const c2 = await w.call("claim");
+    await w.call("ref_observed", {
+      lease_id: c2.body.lease_id,
+      channel: w.channel,
+      commits: { [xr]: true },
+    });
+    expect(w.state().versions[vid]!.state).toBe("committed");
+    w.clock.advance(6 * 60_000); // the ingest build is slow; the repair alarm runs meanwhile
+    await w.pub.alarm();
+    const s = w.state();
+    expect(s.pointer.prod?.version_id).toBe(vp);
+    expect(s.versions[vid]!.state).toBe("superseded");
+    expect(w.servedNow()?.has(themePath("gamma"))).toBe(false);
+    expect(s.reverted_tips.prod?.tip).toBe(h);
+  });
+
+  for (const channel of ["shadow", "prod"] as const) {
+    it(`M1 ${channel}: the tip a bad INGEST was built from is a bad commit for clear and rebind`, async () => {
+      const w = new World({ channel });
+      await bootstrap(w);
+      const vp = w.pointer().version_id!;
+      const tb = w.git.writeDevelop({ [themePath("gamma")]: "gamma-bad" }, "human");
+      await w.enqueueIngest();
+      expect(await w.runJob()).toMatch(/^ingest:flipped/);
+      const rb = await w.call("rollback", { channel: w.channel, to_version_id: vp });
+      const rid = rb.body.rollback_id as string;
+      const c = await w.call("claim");
+      await w.call("done", {
+        lease_id: c.body.lease_id,
+        outcome: "failed",
+        failure: { slug: null, gate: "revert" },
+      });
+      const cl = await clear(w, rid, tb);
+      expect([cl.status, cl.body.error]).toEqual([409, "reverted_tip_is_bad_commit"]);
+      const h = w.git.writeDevelop({ [themePath("gamma")]: null }, "human");
+      expect((await clear(w, rid, h)).status).toBe(200);
+      const re = await w.call("rebind_reverted_tip", {
+        channel: w.channel,
+        rollback_id: rid,
+        reverted_tip: tb,
+      });
+      expect([re.status, re.body.error]).toEqual([409, "reverted_tip_is_bad_commit"]);
+    });
+  }
 });
 
 /** A small deterministic generator (reproducible failures). */
