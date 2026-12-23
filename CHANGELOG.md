@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 段階 3 PR8a: ロールバックの revert の計画を 1 つに、ロールバックの版はゲートの判定を DO が確かめる（Refs #876 #875 #718 #782）
+
+- design 57 §12 の「PR8 で扱うこと」(1)〜(4) のうち App の要らない部分。pipeline の `planRevert` と Publisher DO の `planRollbackRevert` を `@paperpilot/core/rollback-plan` の 1 つの関数にし、仕事の終わり方（stuck ＞ held ＞ unchanged ＞ revert）も同じ関数（`revertOutcome`）で決める。pipeline の側に無かった S3 の止め（監査済みテーマの `lineage.json` が Vp の後に変わった・Vp にあり人が develop で消したパスを生き返らせない）が入った
+- **見つけた誤り**: DO の側の S3 の「悪い版の後に develop で消えたパス」は、悪い版が**足した**パスを人の PR が消した場合（D-57-16 の外し方そのもの）も止めにしていた。`retry_rollback` の仕事がいつまでも stuck になり、held のロールバックが終われなかった。Vp にあるパスだけを止めにした（develop の計画で再現して確かめた）
+- DO: `done(stuck)`（ロールバックだけ、拒んだパスを記録に残す。I6 の止めは立てない）。ロールバックの仕事の版は `register_version` にゲートの判定の要約（`paperpilot-gate-verdict-v1` の mode・G1〜G10・tip・木）が要り、G1〜G10 がすべて passed で tip が版の基点と同じでなければ commit・切り替え・`done(held)` を拒む。`retry_rollback` の仕事は ingest の形の判定でなければ拒む
+- 監査済みのディレクトリに後から足された `lineage.json` 以外のファイルは監査の fixture に結びつけない（★、fixture の `input_sha256` は `lineage.json` だけ）。G1・G2 は今どおり。fixture が別のファイルの sha を持つようになったら落ちるテストを足した
+- 公開の基準・本番の公開・Pages・GitHub への書き込みは変わらない（Publisher DO は `PUBLISHER_ENABLED` が無いので無効のまま）
+
 ### Fixed — 問い合わせの無い間のあとで Container の run が SIGTERM を受けていた（Fixes #869、Refs #758）
 
 - Container の「何分 DO に呼び出しが無くても止めない」時間（`setInactivityTimeout`）は Durable Object の**その instance だけ**の設定で、作り直された instance は持たない（Cloudflare の文書: 作り直された DO は timeout なしで始まる。Container が動いているなら constructor で設定し直す）。これまでは start した instance だけが設定していたため、誰も呼ばない間（140〜170 秒）にその instance が退避されると、次の `/status` で作られた新しい instance には timeout が無く、その呼び出しが終わって少しで Container が止められていた（exit 143、#869 の 2 本）。始めから 20 秒ごとに問い合わせた run は最初の instance が残り、最後まで動いていた。
