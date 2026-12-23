@@ -385,6 +385,36 @@ describe("auditedChangeFailures: G4(a) binds lineage.json only (#802)", () => {
       expect(isAuditBoundPath(lineage(slug))).toBe(true);
     }
   });
+
+  it("#876 (4): a file added later to an audited directory is not audit-bound (G1/G2 still apply)", () => {
+    // Decision (design 57 §12 PR8 (4), ★ do not bind): the fixture's
+    // `input_sha256` is lineage.json's hash, so a side file that appears
+    // later (theme-feeds adding e.g. a new projection) is checked like any
+    // theme's file by G1 (P only, 100644, size) and G2 (contract), never G4(a).
+    const later = `${THEMES_PREFIX}${AUDITED}/trending.json`;
+    expect(isAuditBoundPath(later)).toBe(false);
+    for (const mode of ["publish", "ingest"] as const) {
+      expect(auditedChangeFailures([later], audited, { mode, changed: () => true })).toEqual([]);
+    }
+    // ...but a non-served file added to an audited directory is G1, attributed to the theme.
+    put(candidate, `${THEMES_PREFIX}${AUDITED}/notes.md`, "x");
+    expect(failedOf(candidateShape(candidate, [`${THEMES_PREFIX}${AUDITED}`]).failures)).toEqual([
+      [AUDITED, "G1"],
+    ]);
+  });
+
+  it("#876 (4): the audit fixture hashes no theme file but lineage.json (widen G4(a) with it)", () => {
+    // If a fixture entry ever binds another file (a new `*_sha256` key), this
+    // fails: `isAuditBoundPath` and the revert plan's S3 rule must be widened
+    // in the same change, or that file could change without a re-audit.
+    const doc = JSON.parse(
+      readFileSync(join(REAL, "data", "config", "lineage-audit-fixtures-v1.json"), "utf-8"),
+    ) as { collections: Array<Record<string, unknown>> };
+    for (const c of doc.collections) {
+      const keys = Object.keys(c).filter((k) => /sha256/i.test(k));
+      expect(keys.sort(), String(c.collection_id)).toEqual(["draft_sha256", "input_sha256"]);
+    }
+  });
 });
 
 describe("runGate: G5..G10 (not attributable, I6)", () => {

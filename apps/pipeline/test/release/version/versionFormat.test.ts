@@ -30,6 +30,7 @@ import {
   needsCommit,
   planRevert,
   rebuildServedTree,
+  revertDoneBody,
   revertHeldDetails,
   versionFiles,
 } from "../../../src/release/version/rebuild.js";
@@ -354,35 +355,48 @@ describe("rebuild from T (design 57 §5.2) and deletions/removed (I8)", () => {
     expect(r.files.get(`${T}/foo/feed.xml`)).toEqual(tip.get(`${T}/foo/feed.xml`));
   });
 
+  const entry = (c: string) => ({
+    sha256: c.repeat(64),
+    size: 1,
+    git_blob: "b".repeat(40),
+    content_type: "application/json",
+  });
+  const files = (m: Record<string, string>) =>
+    Object.fromEntries(Object.entries(m).map(([p, c]) => [p, entry(c)]));
+  const tipOf = (m: Record<string, string>) =>
+    new Map(Object.entries(m).map(([p, c]) => [p, c.repeat(64)]));
+  const bad = (
+    parent: Record<string, string>,
+    after: Record<string, string>,
+    kind = "publish",
+  ) => ({
+    version_id: "v-20261221T000000Z-bbbbbb",
+    kind: kind as "publish" | "ingest",
+    parent_files: files(parent),
+    files: files(after),
+  });
+
   it("a rollback revert restores what it can and holds only the themes it would delete from (D-57-16, #802)", () => {
-    const entry = (c: string) => ({
-      sha256: c.repeat(64),
-      size: 1,
-      git_blob: "b".repeat(40),
-      content_type: "application/json",
-    });
-    const vp = {
-      [`${T}/foo/lineage.json`]: entry("a"),
-      [`${T}/baz/feed.xml`]: entry("c"),
+    const vp = { [`${T}/foo/lineage.json`]: "a", [`${T}/baz/feed.xml`]: "c" };
+    const after = {
+      [`${T}/foo/lineage.json`]: "d",
+      [`${T}/bar/lineage.json`]: "e",
+      [`${T}/bar/feed.xml`]: "f",
+      [`${T}/baz/feed.xml`]: "c",
     };
-    const changed = [
-      `${T}/foo/lineage.json`,
-      `${T}/bar/lineage.json`,
-      `${T}/bar/feed.xml`,
-      AGGREGATE_PATHS[0]!,
-      `${T}/gone/feed.xml`,
-    ];
-    const tipPaths = new Set([
-      `${T}/foo/lineage.json`,
-      `${T}/bar/lineage.json`,
-      `${T}/bar/feed.xml`,
-    ]);
-    const plan = planRevert(vp, changed, tipPaths);
+    const plan = planRevert({
+      vp: files(vp),
+      bad: [bad({ ...vp, [`${T}/gone/feed.xml`]: "9" }, after)],
+      tip: tipOf({ ...after, [AGGREGATE_PATHS[0]!]: "7" }),
+      audited: [],
+    });
     // bad versions {modify foo, add bar}: foo is restored now, bar is held.
     expect(plan.restore).toEqual([`${T}/foo/lineage.json`]);
     // gone/feed.xml is neither in Vp nor at the tip: nothing to restore or delete.
     expect(plan.wouldDelete).toEqual([`${T}/bar/feed.xml`, `${T}/bar/lineage.json`]);
     expect(plan.held).toEqual(["bar"]);
+    expect(plan.refuse).toEqual([]);
+    expect(plan.outcome).toBe("held");
     expect(plan.unchanged).toBe(false);
     const details = revertHeldDetails(plan.wouldDelete);
     expect(details).toHaveLength(1);
@@ -393,58 +407,128 @@ describe("rebuild from T (design 57 §5.2) and deletions/removed (I8)", () => {
   });
 
   it("a held theme is held whole: a bad version that added one file to a theme in Vp restores none of it", () => {
-    const entry = (c: string) => ({
-      sha256: c.repeat(64),
-      size: 1,
-      git_blob: "b".repeat(40),
-      content_type: "application/json",
+    const vp = { [`${T}/baz/feed.xml`]: "c" };
+    const after = { [`${T}/baz/feed.xml`]: "d", [`${T}/baz/new-papers.json`]: "e" };
+    const plan = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, after)],
+      tip: tipOf(after),
+      audited: [],
     });
-    const vp = { [`${T}/baz/feed.xml`]: entry("c") };
-    const plan = planRevert(
-      vp,
-      [`${T}/baz/feed.xml`, `${T}/baz/new-papers.json`],
-      new Set([`${T}/baz/feed.xml`, `${T}/baz/new-papers.json`]),
-    );
-    expect(plan).toEqual({
+    expect(plan).toMatchObject({
       restore: [],
       wouldDelete: [`${T}/baz/new-papers.json`],
       held: ["baz"],
+      refuse: [],
+      outcome: "held",
       unchanged: false,
     });
   });
 
   it("the retry after the human PR: the tip already serves Vp's bytes, so the plan is unchanged", () => {
-    const vp = {
-      [`${T}/foo/lineage.json`]: {
-        sha256: "a".repeat(64),
-        size: 1,
-        git_blob: "b".repeat(40),
-        content_type: "application/json",
-      },
-    };
-    const changed = [`${T}/foo/lineage.json`, `${T}/bar/lineage.json`];
+    const vp = { [`${T}/foo/lineage.json`]: "a" };
+    const after = { [`${T}/foo/lineage.json`]: "d", [`${T}/bar/lineage.json`]: "e" };
     // The partial revert committed foo = Vp; the human PR removed bar.
-    const tipPaths = new Set([`${T}/foo/lineage.json`]);
-    const plan = planRevert(
-      vp,
-      changed,
-      tipPaths,
-      new Map([[`${T}/foo/lineage.json`, "a".repeat(64)]]),
-    );
-    expect(plan).toEqual({ restore: [], wouldDelete: [], held: [], unchanged: true });
+    const plan = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, after)],
+      tip: tipOf({ [`${T}/foo/lineage.json`]: "a" }),
+      audited: [],
+    });
+    expect(plan).toMatchObject({ restore: [], wouldDelete: [], held: [], refuse: [] });
+    expect(plan.outcome).toBe("unchanged");
+    expect(plan.unchanged).toBe(true);
     // Before the human PR the retry restores nothing more and still holds bar.
-    const before = planRevert(
-      vp,
-      changed,
-      new Set([...tipPaths, `${T}/bar/lineage.json`]),
-      new Map([[`${T}/foo/lineage.json`, "a".repeat(64)]]),
-    );
-    expect(before).toEqual({
+    const before = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, after)],
+      tip: tipOf({ [`${T}/foo/lineage.json`]: "a", [`${T}/bar/lineage.json`]: "e" }),
+      audited: [],
+    });
+    expect(before).toMatchObject({
       restore: [],
       wouldDelete: [`${T}/bar/lineage.json`],
       held: ["bar"],
+      outcome: "held",
       unchanged: false,
     });
+  });
+
+  it("#876: the pipeline plan has the DO's S3 refusals (the job ends stuck, nothing restored)", () => {
+    // Before #876 the pipeline plan restored both paths: it resurrected c's
+    // lineage.json that a human removed after the bad version, and put an
+    // audited theme's re-audited lineage.json back to Vp's bytes.
+    const fa = `${T}/flash-attention/lineage.json`;
+    const c = `${T}/c/lineage.json`;
+    const vp = { [fa]: "1", [c]: "2" };
+    const plan = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, { [fa]: "3", [c]: "4" }, "ingest")],
+      tip: tipOf({ [fa]: "5" }),
+      audited: ["flash-attention"],
+    });
+    expect(plan.restore).toEqual([]);
+    expect(plan.refuse).toEqual([
+      { path: c, reason: "removed on develop after the bad version" },
+      { path: fa, reason: "audited theme changed since the target (re-audit)" },
+    ]);
+    expect(plan.outcome).toBe("stuck");
+    expect(plan.unchanged).toBe(false);
+  });
+
+  it("#877: a stuck plan that also holds themes sends them with done(stuck)", () => {
+    // A human removed c (Vp has it) after the bad version: S3 refusal. g,
+    // which the bad version added, is still on the tip: held. Before #877
+    // done(stuck) named only the refusals, so the DO forgot g was held and a
+    // bare confirm_ref_reverted cleared the hold (the next ingest served g).
+    const c = `${T}/c/lineage.json`;
+    const g = `${T}/g/lineage.json`;
+    const vp = { [c]: "1" };
+    const plan = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, { [c]: "2", [g]: "bad" })],
+      tip: tipOf({ [g]: "bad" }),
+      audited: [],
+    });
+    expect(plan).toMatchObject({ outcome: "stuck", held: ["g"], wouldDelete: [g] });
+    expect(revertDoneBody(plan, SHA_A)).toEqual({
+      outcome: "stuck",
+      refused: [{ path: c, reason: "removed on develop after the bad version" }],
+      held_slugs: ["g"],
+    });
+    // the other outcomes map one to one
+    const held = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, { [c]: "1", [g]: "bad" })],
+      tip: tipOf({ [c]: "1", [g]: "bad" }),
+      audited: [],
+    });
+    expect(revertDoneBody(held, SHA_A)).toEqual({ outcome: "held", held_slugs: ["g"] });
+    const same = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, { [c]: "2" })],
+      tip: tipOf({ [c]: "1" }),
+      audited: [],
+    });
+    expect(revertDoneBody(same, SHA_A)).toEqual({ outcome: "unchanged", tip: SHA_A });
+    const revert = planRevert({
+      vp: files(vp),
+      bad: [bad(vp, { [c]: "2" })],
+      tip: tipOf({ [c]: "2" }),
+      audited: [],
+    });
+    expect(revertDoneBody(revert, SHA_A)).toBeNull();
+  });
+
+  it("#876: an audited theme's side file (not bound to the fixture) is restored like any theme's", () => {
+    const feed = `${T}/flash-attention/feed.xml`;
+    const plan = planRevert({
+      vp: files({ [feed]: "1" }),
+      bad: [bad({ [feed]: "1" }, { [feed]: "2" })],
+      tip: tipOf({ [feed]: "3" }),
+      audited: ["flash-attention"],
+    });
+    expect(plan).toMatchObject({ restore: [feed], refuse: [], outcome: "revert" });
   });
 
   it("a candidate outside P or carrying an aggregate fails G1", () => {
