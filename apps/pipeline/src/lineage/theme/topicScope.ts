@@ -643,6 +643,22 @@ export class TopicScope {
     }
   }
 
+  /** #810: the z values at which {@link admits} (same paper and support)
+   * changes between admitting and rejecting. */
+  admitThresholds(paper: TopicPaperLike, support: number): number[] {
+    return this.flips((z) => this.decide(paper, support, z));
+  }
+
+  /** #810: {@link admitThresholds} for {@link admitsDescendant}. */
+  descendantThresholds(paper: TopicPaperLike): number[] {
+    return this.flips((z) => this.decideDescendant(paper, z));
+  }
+
+  private flips(decide: (z: number) => string | null): number[] {
+    const { breakpoints, outcomes } = gateProfile(this.zBreakpoints(), decide);
+    return breakpoints.filter((_, i) => (outcomes[i] === null) !== (outcomes[i + 1] === null));
+  }
+
   private decide(
     paper: TopicPaperLike,
     support: number,

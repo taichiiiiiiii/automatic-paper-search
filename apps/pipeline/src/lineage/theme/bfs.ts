@@ -38,6 +38,7 @@ import {
   requiredLineageRefs,
   selectClassicCandidates,
 } from "./influentialClassics.js";
+import type { NearThresholdGate, NearThresholdLog } from "./nearThreshold.js";
 import { toThemeNode } from "./node.js";
 import { classifyWithoutLlm } from "./noLlmRelation.js";
 import type { ThemePaper } from "./openalexWork.js";
@@ -176,7 +177,22 @@ function aboutTheme(scope: TopicScope, p: Paper | ThemeGraphNode): boolean {
   return scope.role(p) === "subject" || scope.abstractIsAboutTheme(p);
 }
 
+/** #810: reports `z` against each admit/reject threshold of one decision. */
+function noteNearThreshold(
+  log: NearThresholdLog | undefined,
+  gate: NearThresholdGate,
+  id: string,
+  z: number | null | undefined,
+  thresholds: () => number[],
+  admit: boolean,
+): void {
+  if (log === undefined || typeof z !== "number") return;
+  for (const t of thresholds()) log.record(gate, id, z, t, admit);
+}
+
 export interface RunBfsOptions {
+  /** #810: near-threshold gate decisions are reported here. */
+  nearThreshold?: NearThresholdLog;
   depth: number;
   width: number;
   maxSeedCite: number;
@@ -649,6 +665,14 @@ export async function runBfsAndDescendants(
     // Support is only granted in the deferred pass, so that a candidate's
     // edges are created exactly once, from every supporting anchor.
     const why = scope.admits(candidate, 0, relevance?.z(cid));
+    noteNearThreshold(
+      options.nearThreshold,
+      direction === "parent" ? "reference" : "citing",
+      cid,
+      relevance?.z(cid),
+      () => scope.admitThresholds(candidate, 0),
+      why !== null,
+    );
     if (why === null) return false;
     pending.delete(cid);
     titles.register(cid, candidate);
@@ -670,6 +694,14 @@ export async function runBfsAndDescendants(
     const cid = candidate.paperId;
     if (scope === null || nodes.has(cid)) return true;
     const why = scope.admitsDescendant(candidate, relevance?.z(cid));
+    noteNearThreshold(
+      options.nearThreshold,
+      "descendant",
+      cid,
+      relevance?.z(cid),
+      () => scope.descendantThresholds(candidate),
+      why !== null,
+    );
     if (why === null) {
       descendantsRejected += 1;
       return false;
@@ -853,7 +885,16 @@ export async function runBfsAndDescendants(
   if (scope !== null) {
     for (const [cid, entry] of pending) {
       if (nodes.has(cid)) continue;
-      if (scope.admits(entry.paper, entry.links.size, relevance?.z(cid)) === null) {
+      const why = scope.admits(entry.paper, entry.links.size, relevance?.z(cid));
+      noteNearThreshold(
+        options.nearThreshold,
+        "support",
+        cid,
+        relevance?.z(cid),
+        () => scope.admitThresholds(entry.paper, entry.links.size),
+        why !== null,
+      );
+      if (why === null) {
         topicRejected += 1;
         continue;
       }
@@ -1291,6 +1332,8 @@ function yearOf(node: ThemeGraphNode | undefined): number | null {
 }
 
 export interface AddInfluentialClassicsOptions {
+  /** #810: near-threshold gate decisions are reported here. */
+  nearThreshold?: NearThresholdLog;
   /** Filled by {@link addCrossNodeEdges} (`outsideReferences`). */
   tally: OutsideReferenceTally;
   scope: TopicScope;
@@ -1489,6 +1532,14 @@ export async function addInfluentialClassics(
       }
       const z = relevance?.z(id) ?? null;
       const why = scope.admits(paper, 0, z);
+      noteNearThreshold(
+        options.nearThreshold,
+        "influential-classic",
+        id,
+        z,
+        () => scope.admitThresholds(paper, 0),
+        why !== null,
+      );
       if (why === null) {
         options.logger?.info?.(
           `topic gate: influential classic candidate ${id} kept out by the gate (refs from lineage=${refs}, z=${z === null ? "-" : z.toFixed(2)})`,
