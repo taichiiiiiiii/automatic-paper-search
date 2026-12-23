@@ -51,6 +51,11 @@ on:
         required: false
         default: false
         type: boolean
+      allow_incomplete:
+        description: '#914: comma-separated themes (names or published slugs) rebuilt with --allow-incomplete; only after a human checked the exit-4 refusal (runbook)'
+        required: false
+        default: ""
+        type: string
 
 permissions: {}
 
@@ -74,6 +79,7 @@ jobs:
       succeeded: ${{ steps.regen.outputs.succeeded }}
       degraded: ${{ steps.regen.outputs.degraded }}
       refused: ${{ steps.regen.outputs.refused }}
+      left_out: ${{ steps.regen.outputs.left_out }}
       theme_dirs: ${{ steps.package.outputs.theme_dirs }}
     steps:
       - name: Checkout develop
@@ -199,6 +205,11 @@ jobs:
           THEMES_INPUT: ${{ inputs.themes }}
           ALLOW_SHRINK: ${{ inputs.allow_shrink }}
           ALLOW_REAUDIT: ${{ inputs.allow_reaudit }}
+          # #914: per-theme --allow-incomplete (default empty = none).
+          ALLOW_INCOMPLETE: ${{ inputs.allow_incomplete }}
+          # #914: start of the #618 left-out refusal message
+          # (completeness.ts LEFT_OUT_REFUSAL_PREFIX).
+          LEFT_OUT_PREFIX: "OpenAlex's batch answer left out"
           THEME_RE: '^[A-Za-z0-9][A-Za-z0-9 _-]{1,79}$'
           PENDING_FILE: data/state/lineage-cache/regen-pending.json
         run: |
@@ -243,6 +254,37 @@ jobs:
             exit 1
           fi
 
+          # allow-incomplete-input: begin
+          # #914: --allow-incomplete only for the listed themes (never for
+          # all). An entry naming a published slug means that theme's
+          # display name, as for `themes`. An invalid entry fails the step
+          # before anything is built.
+          if [[ "$ALLOW_INCOMPLETE" == *$'\n'* || "$ALLOW_INCOMPLETE" == *$'\r'* ]]; then
+            echo "::error::allow_incomplete must not contain newline/CR characters"
+            exit 1
+          fi
+          allow_incomplete=()
+          if [ -n "$ALLOW_INCOMPLETE" ]; then
+            IFS=',' read -ra ai_entries <<< "$ALLOW_INCOMPLETE"
+            for ai_raw in ${ai_entries[@]+"${ai_entries[@]}"}; do
+              ai="$(printf '%s' "$ai_raw" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
+              [ -n "$ai" ] || continue
+              if ! [[ "$ai" =~ $THEME_RE ]]; then
+                echo "::error::invalid allow_incomplete entry: ${ai:0:80}"
+                exit 1
+              fi
+              if [[ "$ai" =~ ^[a-z0-9-]+$ ]] && [ -f "data/published/themes/$ai/lineage.json" ]; then
+                ai_name="$(jq -r '.meta.theme // empty' "data/published/themes/$ai/lineage.json" 2>/dev/null || true)"
+                if [ -n "$ai_name" ] && [[ "$ai_name" != *$'\n'* && "$ai_name" != *$'\r'* ]] && [[ "$ai_name" =~ $THEME_RE ]]; then
+                  ai="$ai_name"
+                fi
+              fi
+              allow_incomplete+=("$ai")
+            done
+          fi
+          ai_used=()
+          # allow-incomplete-input: end
+
           # R2-37 overrides of the publish guard (both default off).
           guard_flags=()
           [ "$ALLOW_SHRINK" = "true" ] && guard_flags+=(--allow-shrink)
@@ -254,6 +296,11 @@ jobs:
           attempted=0
           degraded=()
           refused=()
+          # #914: exit 4 (incomplete build) themes, and those of them the
+          # #618 left-out gate refused.
+          incomplete=()
+          incomplete_msgs=()
+          left_out=()
           # #769: exit 8 = the global Pacer is misconfigured (401/403, an
           # outdated client, or no answer for 10 min). Every later theme
           # would fail the same way, so stop at once and fail the step:
@@ -268,6 +315,15 @@ jobs:
               continue
             fi
             attempted=$((attempted + 1))
+            theme_flags=()
+            for ai in ${allow_incomplete[@]+"${allow_incomplete[@]}"}; do
+              if [ "$ai" = "$theme" ]; then
+                theme_flags+=(--allow-incomplete)
+                ai_used+=("$ai")
+                echo "::warning::allow_incomplete: $theme is rebuilt with --allow-incomplete (no record of left-out ids is kept, design 41)"
+                break
+              fi
+            done
             echo "::group::regen $theme"
             rc=0
             # Same parameters as theme-on-demand.yml; --match-published
@@ -279,6 +335,7 @@ jobs:
                 --primary-source openalex \
                 --match-published \
                 "${guard_flags[@]}" \
+                ${theme_flags[@]+"${theme_flags[@]}"} \
                 --result-json "$results_dir/$attempted.json" || rc=$?
             echo "::endgroup::"
             if [ "$rc" -eq 0 ]; then
@@ -301,6 +358,20 @@ jobs:
               elif [ "$rc" -eq 6 ]; then
                 refused+=("$theme")
                 echo "::error::regen refused for $theme: the rebuild would hide or shrink the published theme; published files kept (see the ::error:: line above)"
+              elif [ "$rc" -eq 4 ]; then
+                # #914: say why (result JSON message) so a theme stuck on an
+                # OpenAlex merge is visible; the #618 refusal is an error.
+                msg="$(jq -r '.message // empty' "$results_dir/$attempted.json" 2>/dev/null || true)"
+                msg="$(printf '%s' "$msg" | tr '\r\n' '  ')"
+                msg="${msg:0:400}"
+                incomplete+=("$theme")
+                incomplete_msgs+=("$msg")
+                if [[ "$msg" == "$LEFT_OUT_PREFIX"* ]]; then
+                  left_out+=("$theme")
+                  echo "::error::regen refused for $theme: OpenAlex left out published works (#618, exit 4); previous build retained. A human checks them and reruns with allow_incomplete (runbook): $msg"
+                else
+                  echo "::warning::regen incomplete (exit 4) for $theme; previous build retained: $msg"
+                fi
               elif [ "$rc" -eq 8 ]; then
                 pacer_fatal=1
                 echo "::error::regen stopped at $theme: the global Pacer is misconfigured (exit 8, see the ::error:: line above); no theme of this run is published"
@@ -321,6 +392,15 @@ jobs:
               msg="$(jq -r --arg t "$t" 'select(.theme == $t) | .message' "$results_dir"/*.json 2>/dev/null | head -n 1)"
               echo "  - refused: $t — ${msg:0:400}"
             done
+            echo "- Incomplete (exit 4): ${#incomplete[@]} (OpenAlex left out published works, #618: ${#left_out[@]})"
+            for ((i = 0; i < ${#incomplete[@]}; i++)); do
+              tag="incomplete"
+              [[ "${incomplete_msgs[$i]}" == "$LEFT_OUT_PREFIX"* ]] && tag="left out (#618)"
+              echo "  - $tag: ${incomplete[$i]} — ${incomplete_msgs[$i]}"
+            done
+            for ai in ${ai_used[@]+"${ai_used[@]}"}; do
+              echo "- Rebuilt with --allow-incomplete (allow_incomplete): $ai"
+            done
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
           # Pending-retry state is recorded (and promoted below) even when
@@ -335,7 +415,14 @@ jobs:
             echo "succeeded=$succeeded"
             echo "degraded=${#degraded[@]}"
             echo "refused=${#refused[@]}"
+            echo "left_out=${#left_out[@]}"
           } >> "$GITHUB_OUTPUT"
+          # #914: an allow_incomplete entry no attempted theme matched.
+          for ai in ${allow_incomplete[@]+"${allow_incomplete[@]}"}; do
+            hit=0
+            for u in ${ai_used[@]+"${ai_used[@]}"}; do [ "$u" = "$ai" ] && hit=1; done
+            [ "$hit" -eq 1 ] || echo "::warning::allow_incomplete entry matched no regenerated theme: ${ai:0:80}"
+          done
           if [ "$succeeded" -eq 0 ]; then
             echo "::error::all theme regenerations failed (state is still promoted; the verdict job fails this run)"
           fi
@@ -546,6 +633,7 @@ jobs:
           SUCCEEDED: ${{ needs.generate.outputs.succeeded }}
           DEGRADED: ${{ needs.generate.outputs.degraded }}
           REFUSED: ${{ needs.generate.outputs.refused }}
+          LEFT_OUT: ${{ needs.generate.outputs.left_out }}
         run: |
           set -euo pipefail
           if [ "$GENERATE_RESULT" != success ] || [ "$PROMOTE_RESULT" != success ]; then
@@ -560,6 +648,13 @@ jobs:
           # even when the other themes were promoted.
           if [ "${REFUSED:-0}" != 0 ]; then
             echo "::error::${REFUSED} theme rebuild(s) refused by the publish guard (would hide or shrink a published theme); published files kept, see the generate job summary"
+            exit 1
+          fi
+          # #914: a theme the #618 left-out gate refused stays on its old
+          # build until a human checks it, so the run must not look green
+          # (the watchdog reads the conclusion).
+          if [ "${LEFT_OUT:-0}" != 0 ]; then
+            echo "::error::${LEFT_OUT} theme rebuild(s) refused because OpenAlex left out published works (#618, exit 4); published files kept. Check them and rerun with allow_incomplete (runbook), see the generate job summary"
             exit 1
           fi
           echo "regenerated ${SUCCEEDED} theme(s)"
