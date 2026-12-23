@@ -801,7 +801,7 @@ describe("#860: frozen vectors are checked one by one; freezing compares content
   const REV = "ea104dacec62c0de699686887e3f920caeb4f3e3";
   const name = (text: string) => embeddingCachePath("", MODEL, REV, text).replace(/^\//, "");
   const vec = (x = 0.01) => Array.from({ length: 384 }, (_, i) => (i % 7) * x);
-  const good = () => ({ model: MODEL, revision: REV, vector: vec() });
+  const good = () => ({ model: MODEL, revision: REV, namespace: "b1", vector: vec() });
 
   it("frozenEmbeddingProblem: model, revision, file name, 384 finite numbers", () => {
     expect(frozenEmbeddingProblem(name("a"), good())).toBeNull();
@@ -809,6 +809,9 @@ describe("#860: frozen vectors are checked one by one; freezing compares content
       [name("a"), [1, 2], /not an object/],
       [name("a"), { ...good(), model: "other/model" }, /model/],
       [name("a"), { ...good(), revision: "0".repeat(40) }, /revision/],
+      // #870: a current-name entry without (or with another) namespace.
+      [name("a"), { model: MODEL, revision: REV, vector: vec() }, /namespace is not b1/],
+      [name("a"), { ...good(), namespace: "b2" }, /namespace is not b1/],
       [embeddingCachePath("", "other/model", REV, "a").replace(/^\//, ""), good(), /file name/],
       [name("a"), { ...good(), vector: "1,2" }, /not an array/],
       [name("a"), { ...good(), vector: [0.1, 0.2] }, /2 dimensions, want 384/],

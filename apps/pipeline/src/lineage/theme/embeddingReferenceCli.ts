@@ -4,7 +4,9 @@
  *
  * A fixed set of texts was embedded on a GitHub ubuntu runner (the
  * machine that builds the published lineages) and the vectors are pinned in
- * `topicEmbeddingReference-v1.json` next to this file. `--check` embeds the
+ * `topicEmbeddingReference-v2.json` next to this file. v2 (#870): computed
+ * one text per model batch, as the live embedder now does (v1 held the
+ * five texts embedded in one batch, values up to ~0.02 away). `--check` embeds the
  * same texts with this machine's model (from a model cache dir, never
  * downloaded) and fails when any vector is further than the tolerance from
  * the reference: the largest per-component difference must be at most
@@ -28,6 +30,7 @@ import { replayModelCacheDir } from "./embeddingDrift.js";
 import {
   createTransformersEmbedder,
   dot,
+  TOPIC_EMBEDDING_BATCH_SIZE,
   TOPIC_EMBEDDING_DIMS,
   TOPIC_EMBEDDING_MODEL,
   type TopicEmbedder,
@@ -35,8 +38,10 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..", "..", "..", "..", "..");
-export const REFERENCE_FIXTURE = join(HERE, "topicEmbeddingReference-v1.json");
-export const REFERENCE_SCHEMA = "paperpilot-topic-embedding-reference-v1";
+export const REFERENCE_FIXTURE = join(HERE, "topicEmbeddingReference-v2.json");
+/** v2 (#870): adds `batch_size` (the model batch size the vectors were
+ * computed with; must be {@link TOPIC_EMBEDDING_BATCH_SIZE}). */
+export const REFERENCE_SCHEMA = "paperpilot-topic-embedding-reference-v2";
 /** Same as the replay drift's warn thresholds (embeddingDrift.ts). */
 export const REFERENCE_TOLERANCE = Object.freeze({ maxAbsDiff: 1e-3, minCosine: 0.9999 });
 /** Digits kept in the fixture (raw model output, not the cache's 4). */
@@ -58,6 +63,8 @@ export interface ReferenceFixture {
   model: string;
   revision: string;
   dtype: string;
+  /** #870: texts per model batch when the vectors were computed. */
+  batch_size: number;
   /** Where the vectors were computed (e.g. a workflow run URL). */
   generated_on: string;
   texts: string[];
@@ -80,6 +87,8 @@ export function parseReferenceFixture(v: unknown): ReferenceFixture {
   if (f.model !== TOPIC_EMBEDDING_MODEL.repo || f.revision !== TOPIC_EMBEDDING_MODEL.revision)
     bad("not the pinned model / revision");
   if (f.dtype !== TOPIC_EMBEDDING_MODEL.dtype) bad("not the pinned dtype");
+  if (f.batch_size !== TOPIC_EMBEDDING_BATCH_SIZE)
+    bad(`not computed ${TOPIC_EMBEDDING_BATCH_SIZE} text(s) per model batch`);
   if (typeof f.generated_on !== "string" || f.generated_on === "") bad("no generated_on");
   if (
     !Array.isArray(f.texts) ||
@@ -191,6 +200,7 @@ export async function main(
       model: TOPIC_EMBEDDING_MODEL.repo,
       revision: TOPIC_EMBEDDING_MODEL.revision,
       dtype: TOPIC_EMBEDDING_MODEL.dtype,
+      batch_size: TOPIC_EMBEDDING_BATCH_SIZE,
       generated_on: deps.generatedOn ?? (process.env.REFERENCE_GENERATED_ON || "unknown machine"),
       texts: [...REFERENCE_TEXTS],
       vectors: fresh.map(keep),

@@ -25,7 +25,7 @@ on:
       - "apps/pipeline/src/lineage/theme/topicEmbeddingWorker.mjs"
       # #860: the embedding-numbers smoke and its pinned runner reference.
       - "apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts"
-      - "apps/pipeline/src/lineage/theme/topicEmbeddingReference-v1.json"
+      - "apps/pipeline/src/lineage/theme/topicEmbeddingReference-v2.json"
       - "apps/pipeline/src/lineage/theme/embeddingDrift.ts"
       # #817 L1: the Container's start() command is built here; the smoke
       # below runs exactly that command inside the image.
@@ -40,6 +40,36 @@ concurrency:
 permissions: {}
 
 jobs:
+  # TEMPORARY (#870, branch only; removed before the merge): computes the v2
+  # reference (one text per model batch) on a GitHub runner.
+  reference-bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+      - name: Compute the reference on the runner
+        env:
+          REFERENCE_GENERATED_ON: "GitHub ubuntu-latest runner, ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          set -euo pipefail
+          models="$RUNNER_TEMP/models"
+          pnpm exec tsx apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts "$models"
+          mkdir -p "$RUNNER_TEMP/ref"
+          pnpm exec tsx apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts --write "$RUNNER_TEMP/ref/topicEmbeddingReference-v2.json" --model-dir "$models"
+          lscpu | grep -E 'Model name|Flags' | cut -c1-200 || true
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: embedding-reference
+          path: ${{ runner.temp }}/ref
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30

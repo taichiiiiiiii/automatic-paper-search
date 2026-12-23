@@ -15,6 +15,7 @@ import {
   REFERENCE_TOLERANCE,
 } from "../../../src/lineage/theme/embeddingReferenceCli.js";
 import {
+  TOPIC_EMBEDDING_BATCH_SIZE,
   TOPIC_EMBEDDING_DIMS,
   TOPIC_EMBEDDING_MODEL,
   type TopicEmbedder,
@@ -39,6 +40,9 @@ describe("#860: the pinned runner reference", () => {
     expect(fixture.model).toBe(TOPIC_EMBEDDING_MODEL.repo);
     expect(fixture.revision).toBe(TOPIC_EMBEDDING_MODEL.revision);
     expect(fixture.dtype).toBe(TOPIC_EMBEDDING_MODEL.dtype);
+    // #870: computed one text per model batch, like the live embedder.
+    expect(fixture.batch_size).toBe(1);
+    expect(fixture.batch_size).toBe(TOPIC_EMBEDDING_BATCH_SIZE);
     expect(fixture.generated_on).toMatch(/^GitHub ubuntu-latest runner, https:\/\/github\.com\//);
     expect(fixture.vectors).toHaveLength(REFERENCE_TEXTS.length);
     for (const v of fixture.vectors) {
@@ -59,6 +63,9 @@ describe("#860: the pinned runner reference", () => {
       { ...fixture, vectors: fixture.vectors.slice(1) },
       { ...fixture, vectors: fixture.vectors.map((v) => v.slice(1)) },
       { ...fixture, generated_on: "" },
+      // #870: a pre-#870 (v1) reference, or one computed in a batch of 5.
+      { ...fixture, schema: "paperpilot-topic-embedding-reference-v1" },
+      { ...fixture, batch_size: 5 },
     ];
     for (const b of bad) expect(() => parseReferenceFixture(b)).toThrow(/reference fixture/);
   });

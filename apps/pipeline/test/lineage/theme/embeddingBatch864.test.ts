@@ -6,6 +6,12 @@
  * CPU difference only, and the batch effect is reported on its own
  * (`batch_sensitivity`: the same texts one per batch). Report only: a
  * normal build embeds and judges exactly as before.
+ *
+ * #870: the live embedder now runs one text per batch
+ * (TOPIC_EMBEDDING_BATCH_SIZE = 1), so a live trace's batches are single
+ * texts and its batch_sensitivity is 0 (embeddingBatch870.test.ts). The
+ * batch effect below is modelled with {@link PRE_870_BATCH} = 16, the batch
+ * size before #870, to keep proving the tools still see one.
  */
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -72,8 +78,12 @@ class PlainModel implements TopicEmbedder {
   }
 }
 
+/** The live model batch size before #870. */
+const PRE_870_BATCH = 16;
+
 /** Like the q8 model: it runs `batch` texts at a time and each vector moves
- * with what else is in its batch (a shift derived from the batch's texts). */
+ * with what else is in its batch (a shift derived from the batch's texts).
+ * The default is the live batch size (#870: 1, so no batch effect). */
 class BatchyModel extends PlainModel {
   constructor(private readonly batch = TOPIC_EMBEDDING_BATCH_SIZE) {
     super();
@@ -155,7 +165,9 @@ describe("#864: the trace records the run's embed calls", () => {
     expect(trace.batch_size).toBe(TOPIC_EMBEDDING_BATCH_SIZE);
     // query + seed + 7 pool papers, then mpnn, then sage.
     expect(trace.calls).toEqual([[0, 1, 2, 3, 4, 5, 6, 7, 8], [9], [10]]);
-    expect(runBatches(trace)).toEqual(trace.calls);
+    // #870: one text per model batch.
+    expect(runBatches(trace)).toEqual(trace.calls.flat().map((i) => [i]));
+    expect(runBatches({ ...trace, batch_size: PRE_870_BATCH })).toEqual(trace.calls);
     expect(model.calls).toEqual([9, 1, 1]);
   });
 
@@ -172,7 +184,8 @@ describe("#864: the trace records the run's embed calls", () => {
     ]);
     // ... and rebuilt as the empty-cache capture's model ran them.
     expect(model.calls).toEqual([2, 2]);
-    expect(runBatches(trace)).toEqual([
+    expect(runBatches(trace)).toEqual([[0], [1], [2], [3]]);
+    expect(runBatches({ ...trace, batch_size: PRE_870_BATCH })).toEqual([
       [0, 1],
       [2, 3],
     ]);
@@ -228,7 +241,7 @@ describe("#864: embedding_drift is the CPU difference only", () => {
     // The #860 recompute (every text in one 16-batch) mixes in the batch
     // effect: the same model, a different grouping, a nonzero "drift".
     const trace = readEmbeddingTrace(path);
-    const grouped = await new BatchyModel().embed(trace.texts);
+    const grouped = await new BatchyModel(PRE_870_BATCH).embed(trace.texts);
     const diff = Math.max(
       ...grouped.flatMap((v, i) =>
         v.map((x, k) => Math.abs(Math.round(x * 1e4) / 1e4 - (trace.vectors[i]?.[k] as number))),
@@ -238,14 +251,18 @@ describe("#864: embedding_drift is the CPU difference only", () => {
   });
 
   it("batch_sensitivity: the batch effect on this machine, apart from the drift", async () => {
-    const recorder = new EmbeddingTraceRecorder(new CachedTopicEmbedder(new BatchyModel(), null));
+    // A pre-#870 run (16 per batch): the tool still measures the effect.
+    const recorder = new EmbeddingTraceRecorder(
+      new CachedTopicEmbedder(new BatchyModel(PRE_870_BATCH), null),
+    );
     await runGate(recorder);
     const path = join(tmp, "trace.json");
-    recorder.write(path);
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(path, JSON.stringify({ ...recorder.toJSON(), batch_size: PRE_870_BATCH }));
     const lines: string[] = [];
     const r = await driftAfterReplay(path, {
       modelCacheDir: tmp,
-      embedder: new BatchyModel(),
+      embedder: new BatchyModel(PRE_870_BATCH),
       log: (l) => lines.push(l),
     });
     expect(r.embeddingDrift).toMatchObject({ max_abs_diff: 0, gate_changed: 0 });
@@ -366,8 +383,8 @@ describe("#864: normal builds are unchanged", () => {
     expect(plain.some(([, , v]) => v === null)).toBe(true);
   });
 
-  it("the live embedder still runs 16 texts per model batch", async () => {
-    expect(TOPIC_EMBEDDING_BATCH_SIZE).toBe(16);
+  it("#870: the live embedder runs one text per model batch (was 16)", async () => {
+    expect(TOPIC_EMBEDDING_BATCH_SIZE).toBe(1);
     const seen: number[] = [];
     const embedder = createTransformersEmbedder({
       worker: false,
@@ -380,7 +397,7 @@ describe("#864: normal builds are unchanged", () => {
       }),
     });
     await embedder.embed(Array.from({ length: 37 }, (_, i) => `t${i}`));
-    expect(seen).toEqual([16, 16, 5]);
+    expect(seen).toEqual(Array.from({ length: 37 }, () => 1));
   });
 
   it("only the theme CLI's offline-replay branch builds a recorder (never a normal build)", () => {

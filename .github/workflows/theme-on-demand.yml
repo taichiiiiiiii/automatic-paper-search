@@ -119,9 +119,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/state/lineage-cache/embeddings
-          key: topic-embedding-vectors-ea104dacec62-${{ github.run_id }}-${{ github.run_attempt }}
+          key: topic-embedding-vectors-b1-ea104dacec62-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            topic-embedding-vectors-ea104dacec62-
+            topic-embedding-vectors-b1-ea104dacec62-
 
       # R2-51: without a Semantic Scholar key (AI2 stopped issuing keys to
       # free-mail / third-party-app requests in 2024) every run starts with an
@@ -527,7 +527,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/state/lineage-cache/embeddings
-          key: topic-embedding-vectors-ea104dacec62-${{ github.run_id }}-${{ github.run_attempt }}
+          key: topic-embedding-vectors-b1-ea104dacec62-${{ github.run_id }}-${{ github.run_attempt }}
 
   promote:
     needs: generate
