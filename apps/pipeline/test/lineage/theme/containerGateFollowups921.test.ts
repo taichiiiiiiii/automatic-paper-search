@@ -22,6 +22,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { getPriority, tmpdir } from "node:os";
@@ -443,6 +444,68 @@ describe("#921: the overlapped preparation is delayed and low priority", () => {
     expect(cancelled.ok).toBe(false);
     if (!cancelled.ok) expect(cancelled.error).toMatchObject({ reason: "fetch_failed" });
     rmSync(waiting.dir, { recursive: true, force: true });
+    expect(readdirSync(work)).toEqual([]);
+  });
+
+  it("hurry() during a 60 s start delay starts the fetch at once", async () => {
+    const { tip, tree, tarball } = makeTip();
+    const work = join(dir, "w");
+    mkdirSync(work);
+    const fetchImpl = codeload(tarball);
+    const prep = startTipPreparation({
+      request: { tip, tree },
+      workParent: work,
+      fetchImpl,
+      startDelayMs: 60_000,
+      log: () => {},
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(fetchImpl.at).toEqual([]);
+    const t0 = Date.now();
+    prep.hurry?.();
+    await until(() => fetchImpl.at.length === 1, 5_000);
+    expect((fetchImpl.at[0] as number) - t0).toBeLessThan(5_000);
+    expect((await prep.outcome).ok).toBe(true);
+    rmSync(prep.dir, { recursive: true, force: true });
+  });
+
+  it("without `nice` on PATH the low-priority attempt is fetch_failed and the retry runs without it", async () => {
+    const { tip, tree, tarball } = makeTip();
+    const work = join(dir, "w");
+    mkdirSync(work);
+    const input = written();
+    // only what the restore and the gate need (gzip: GNU tar's -z); no `nice`
+    const bin = join(dir, "no-nice");
+    mkdirSync(bin);
+    for (const cmd of ["tar", "git", "gzip"]) symlinkSync(which(cmd), join(bin, cmd));
+    savedPath = process.env.PATH;
+    process.env.PATH = bin;
+    const fetchImpl = codeload(tarball);
+    const prep = startTipPreparation({
+      request: { tip, tree },
+      workParent: work,
+      fetchImpl,
+      lowPriority: true,
+      log: () => {},
+    });
+    const first = await prep.outcome;
+    expect(first.ok).toBe(false);
+    if (!first.ok) expect(first.error).toMatchObject({ reason: "fetch_failed" });
+    const r = await runContainerGate({
+      request: { tip, tree },
+      writtenLineage: input,
+      slug: NEW,
+      appRoot: REAL,
+      workParent: work,
+      eventTime: EVENT_TIME,
+      fetchImpl,
+      preparation: prep,
+      lockEgress: null,
+      spawn: scripted,
+      log: () => {},
+    });
+    expect(r.summary).toMatchObject({ verdict: "pass", overlap: true, retried: true });
+    expect(fetchImpl.at).toHaveLength(2);
     expect(readdirSync(work)).toEqual([]);
   });
 

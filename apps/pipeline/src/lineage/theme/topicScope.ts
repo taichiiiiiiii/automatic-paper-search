@@ -627,7 +627,7 @@ export class TopicScope {
   }
 
   /** #860: the z values at which a verdict of this scope can change. */
-  private zBreakpoints(): number[] {
+  zBreakpoints(): number[] {
     return [this.options.zLo, this.options.zHi, this.options.zHi + ABSTRACTLESS_Z_MARGIN];
   }
 

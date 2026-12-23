@@ -28,17 +28,31 @@ export class NearThresholdLog {
     readonly band: number = NEAR_THRESHOLD_BAND,
   ) {}
 
-  record(gate: NearThresholdGate, id: string, z: number, threshold: number, admit: boolean): void {
-    if (!(Math.abs(z - threshold) <= this.band)) return;
+  /** True when `z` is within the band of any of `thresholds` (what {@link record} reports). */
+  isNear(z: number, thresholds: readonly number[]): boolean {
+    return thresholds.some((t) => Math.abs(z - t) <= this.band);
+  }
+
+  /** `check` (weak-entry only): whether the corroboration check applied. */
+  record(
+    gate: NearThresholdGate,
+    id: string,
+    z: number,
+    threshold: number,
+    admit: boolean,
+    check?: "exempt" | "checked",
+  ): void {
+    if (!this.isNear(z, [threshold])) return;
     const line =
-      `near-threshold: gate=${gate} id=${id} z=${z.toFixed(4)} ` +
-      `threshold=${threshold} verdict=${admit ? "admit" : "reject"}`;
+      `topic-near-threshold: gate=${gate} id=${id} z=${z.toFixed(4)} ` +
+      `threshold=${threshold.toFixed(2)} verdict=${admit ? "admit" : "reject"}` +
+      (check === undefined ? "" : ` check=${check}`);
     if (this.seen.has(line)) return;
     this.seen.add(line);
     this.write(line);
   }
 
   summary(): void {
-    this.write(`near-threshold: n=${this.seen.size}`);
+    this.write(`topic-near-threshold: n=${this.seen.size}`);
   }
 }

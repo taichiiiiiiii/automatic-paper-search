@@ -183,10 +183,13 @@ function noteNearThreshold(
   gate: NearThresholdGate,
   id: string,
   z: number | null | undefined,
+  scope: TopicScope,
   thresholds: () => number[],
   admit: boolean,
 ): void {
   if (log === undefined || typeof z !== "number") return;
+  // A verdict changes only at a breakpoint: skip re-deciding far from all of them.
+  if (!log.isNear(z, scope.zBreakpoints())) return;
   for (const t of thresholds()) log.record(gate, id, z, t, admit);
 }
 
@@ -670,6 +673,7 @@ export async function runBfsAndDescendants(
       direction === "parent" ? "reference" : "citing",
       cid,
       relevance?.z(cid),
+      scope,
       () => scope.admitThresholds(candidate, 0),
       why !== null,
     );
@@ -699,6 +703,7 @@ export async function runBfsAndDescendants(
       "descendant",
       cid,
       relevance?.z(cid),
+      scope,
       () => scope.descendantThresholds(candidate),
       why !== null,
     );
@@ -891,6 +896,7 @@ export async function runBfsAndDescendants(
         "support",
         cid,
         relevance?.z(cid),
+        scope,
         () => scope.admitThresholds(entry.paper, entry.links.size),
         why !== null,
       );
@@ -1537,6 +1543,7 @@ export async function addInfluentialClassics(
         "influential-classic",
         id,
         z,
+        scope,
         () => scope.admitThresholds(paper, 0),
         why !== null,
       );

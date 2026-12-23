@@ -1214,7 +1214,10 @@ async function buildThemeLineageLogged(
       const a = bfsResult.admissions.get(id);
       if (seedIds.includes(id) || a === undefined || a.z === null) continue;
       if (a.path === "support" || a.why === "support") continue;
-      nearThreshold.record("weak-entry", id, a.z, topicScope.options.zHi, nodes.has(id));
+      const { zHi } = topicScope.options;
+      // z >= zHi is exempt from the check (`confirmWeakAdmissions`).
+      const check = a.z >= zHi ? "exempt" : "checked";
+      nearThreshold.record("weak-entry", id, a.z, zHi, nodes.has(id), check);
     }
     for (const d of weak.dropped) {
       logger.warn(
