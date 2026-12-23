@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — OpenAlex の一括取得で抜けた ID を記録し、公開ノードが黙って消える作り直しを止める（Fixes #618）
+
+- `filter=openalex:W1|W2…` の一括取得は 200 のまま、一覧の既定の表示が外す work（統合された ID・expansion work・2026-11-19 からの pulled work）を返さない。前はこれを「そんな論文は無い」と同じに扱い、失敗として数えず、関係キャッシュにも完全として書き、完全性の関門（exit 4）も公開版と照らさなかった。公開済みのノードがこの形で消えても、そのまま公開されえた
+- 抜けた ID を `fetchRelated` が受け取り、関係キャッシュの項目に `left_out` として残し（抜けが無い項目のバイトは今までどおり）、取り直しのときもキャッシュから読んだときも完全性の台帳（`BuildCompleteness.leftOutIds`）に渡す。テーマの作り直しは新しい関門 `leftOutGateBlocks` で、抜けた ID の公開済みノード `openalex:<ID>`（またはそれに付いた公開済みの辺）が新しい結果に無ければ exit 4 で止める（DOI/arXiv が同じ別 ID のノードがある統合らしいもの、R2-76 の意図した除外は数えない。`--allow-incomplete` で通せる）
+- 返す論文・`meta.completeness`・抜けの無い作り直しの出力は変わらない。flash-attention の snapshot（抜け 6 回を含む）のオフライン再生で `lineage.json` が capture とバイト一致。直す前に落ちるテスト 7 件（`openalexMissingIds618.test.ts`）。公開データは変わらない
+
 ### Fixed — 段階 2: 起動中かもしれない Container を stop しても上限を保つ・409 `booting`・runId の使い切り（Refs #901, #906）
 
 - #904 の再レビューの追従。stop のとき記録が開いていて動いた証拠（`runningSeenAt`・要約）が無い（起動中かもしれない）と、前は `destroy()` を呼ばずに alarm を消していた（起動 200 s・121 s で 202・stop の模型で、後から起きた Container に上限が無い）。今は `destroy()` を必ず呼び、記録を `stopped` で締めて `stoppedUnconfirmedAt` を残し、alarm は消さずに min(上限, 今 + 30 s) にかけ直す。alarm は上限まで 30 s ごとに見て、起きてきた Container を destroy する。その記録の上で `container.start()` が投げた戻しも alarm を消さない
