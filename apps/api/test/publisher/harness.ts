@@ -618,8 +618,8 @@ export class World {
           base_tip: base,
           will_commit: needsCommit,
           themes: changedThemes,
-          // #876: the Container gate's verdict (a retried rollback gates in the ingest form).
-          gate: passedGate(base, kind === "publish" ? "publish" : "ingest"),
+          // #876 / #884 §4: the Container gate's verdict in the form of the job kind.
+          gate: passedGate(base, kind === "publish" || kind === "rebuild" ? "publish" : "ingest"),
         });
         if (reg.status !== 200) return say(`register-${reg.body.error}`);
         if (opts.crash === "after_register") return say("crash-after-register");

@@ -298,6 +298,22 @@ export interface PublisherState {
   rollbacks: Record<string, RollbackRecord>;
   /** I6: an unattributable gate failure blocks publish/rebuild on the channel (D-57-3 ★a). */
   unattributable: Record<string, { since: number; detail: string } | null>;
+  /**
+   * #884 §3 (#878 (b)): the tip `clear_rollback_hold` was told serves Vp's
+   * bytes, bound to the channel's next build. While it stands, every
+   * non-rollback version must be built from exactly this tip (refused and
+   * alerted otherwise); it is used up when such a version flips or a job
+   * ends `unchanged` at it. `rebind_reverted_tip` moves it to a newer
+   * checked tip. Absent on states stored before #884 (= no binding).
+   */
+  reverted_tips: Record<string, RevertedTipBinding>;
+}
+
+/** #884 §3: a cleared rollback's checked tip, waiting for the next build on the channel. */
+export interface RevertedTipBinding {
+  rollback_id: string;
+  tip: string;
+  since: number;
 }
 
 export interface RuleResult {
@@ -327,6 +343,7 @@ export function emptyPublisherState(): PublisherState {
     alerts: [],
     rollbacks: {},
     unattributable: {},
+    reverted_tips: {},
   };
 }
 
@@ -798,12 +815,15 @@ export function prune(s: PublisherState, now: number): number {
   // rollbacks
   // #795: a stuck record stays while its channel's rollback hold stands
   // (clear_rollback_hold names it, and the operator still needs it).
+  // #884 §3: a record named by a reverted-tip binding stays (rebind checks its bad commits).
+  const bound = new Set(Object.values(s.reverted_tips).map((b) => b.rollback_id));
   const doneRollbacks: [string, number][] = Object.values(s.rollbacks)
     .filter(
       (r) =>
         r.state !== "reverting" &&
         !isOpen(s.queue[r.queue_item_id]) &&
-        !((r.state === "stuck" || r.state === "held") && rollbackHeld(s, r.channel)),
+        !((r.state === "stuck" || r.state === "held") && rollbackHeld(s, r.channel)) &&
+        !bound.has(r.rollback_id),
     )
     .map((r) => [r.rollback_id, r.started_at]);
   for (const id of new Set([
@@ -935,6 +955,8 @@ export function claim(s: PublisherState, ctx: RuleContext): RuleResult {
       .filter((h) => !(item.kind === "rebuild" && h.slug === item.payload.slug))
       .map((h) => ({ slug: h.slug, version_id: h.version_id })),
     unresolved_commits: unresolvedCommits(s, item.channel),
+    // #884 §3: a non-rollback job must build from this tip (null = any tip).
+    reverted_tip: item.kind === "rollback" ? null : (s.reverted_tips[item.channel]?.tip ?? null),
   });
 }
 
@@ -992,20 +1014,81 @@ function isRetriedRollback(item: QueueItem): boolean {
 }
 
 /**
- * #876 (§12 PR8 (2)(3)): a rollback job's version may only commit, flip or
- * end `held` with a gate verdict that passed G1..G10 on the version's own
- * tip — and a `retry_rollback` job's verdict must be the ingest form (the
- * tip then carries the human PR's deletions, which the ingest form records
- * in `removed`; it is not a candidate overlay).
+ * #884 §4: the gate form each job kind must carry. publish and rebuild build
+ * T + a candidate overlay (`publish`); ingest and a `retry_rollback` job
+ * build T as it is (`ingest`). A first rollback job's form is not fixed
+ * (null), a handback job needs no verdict at all.
  */
-function rollbackGateProblem(item: QueueItem, v: VersionRow): string | null {
-  if (item.kind !== "rollback") return null;
+function expectedGateMode(item: QueueItem): "publish" | "ingest" | null {
+  if (item.kind === "publish" || item.kind === "rebuild") return "publish";
+  if (item.kind === "ingest") return "ingest";
+  if (isRetriedRollback(item)) return "ingest";
+  return null;
+}
+
+/** #884 §4: the job kinds whose versions always need a passed verdict. */
+function gateRequired(item: QueueItem): boolean {
+  return item.kind !== "handback";
+}
+
+/**
+ * #876 (§12 PR8 (2)(3)) and #884 §4: a version of a publish, rebuild,
+ * ingest or rollback job may only register, commit, flip or (rollback) end
+ * `held` with a gate verdict that passed G1..G10 in the form of its job
+ * kind. A rollback's verdict must also be for the version's own tip (it is
+ * never rebased). Other kinds' verdicts may name an earlier tip: §5.4
+ * re-applies the same tree change on T' without a gate rerun when T..T'
+ * changed no `data/published`/`data/config` path, and the DO cannot see
+ * that diff. The DO cannot recompute a verdict either, so its authenticity
+ * is the Workflow's (PR8c binds it to the tree).
+ */
+function gateProblem(item: QueueItem, v: VersionRow): string | null {
+  if (!gateRequired(item)) return null;
   const g = v.gate ?? null;
   if (g === null) return "gate_required";
   if (!g.passed) return "gate_not_passed";
-  if (g.tip !== v.base_tip) return "gate_tip_mismatch";
-  if (isRetriedRollback(item) && g.mode !== "ingest") return "gate_mode_must_be_ingest";
+  if (item.kind === "rollback" && g.tip !== v.base_tip) return "gate_tip_mismatch";
+  const mode = expectedGateMode(item);
+  if (mode !== null && g.mode !== mode) return `gate_mode_must_be_${mode}`;
   return null;
+}
+
+/**
+ * #884 §3: the binding a non-rollback version built from `baseTip` breaks
+ * (null = no binding on the channel, a rollback version, or built from it).
+ */
+function revertedTipBroken(
+  s: PublisherState,
+  channel: Channel,
+  kind: JobKind,
+  baseTip: string,
+): RevertedTipBinding | null {
+  if (kind === "rollback") return null;
+  const b = s.reverted_tips[channel];
+  return b !== undefined && b.tip !== baseTip ? b : null;
+}
+
+/** #884 §3: refuse a build that is not from the bound tip, and say so. */
+function refuseUnboundTip(
+  s: PublisherState,
+  ctx: RuleContext,
+  channel: Channel,
+  b: RevertedTipBinding,
+  baseTip: string,
+  where: string,
+): RuleResult {
+  alert(
+    s,
+    ctx.now,
+    "reverted_tip_mismatch",
+    channel,
+    `${where}: built from ${baseTip}, but ${b.rollback_id} cleared its hold at ` +
+      `reverted_tip=${b.tip}; check the current tip, then rebind_reverted_tip`,
+  );
+  return refuse(409, "base_tip_not_reverted_tip", {
+    reverted_tip: b.tip,
+    rollback_id: b.rollback_id,
+  });
 }
 
 /** §5.1 step 6–7: the Container built a version from tip T (state `built`, data_commit = T). */
@@ -1028,14 +1111,13 @@ export function registerVersion(
   if (themes.some((t) => !SLUG_RE.test(t))) return refuse(400, "bad_themes");
   const gate = req.gate === undefined ? null : parseGateSummary(req.gate);
   if (req.gate !== undefined && gate === null) return refuse(400, "bad_gate");
-  if (item.kind === "rollback") {
-    // #876: refuse before the Workflow creates a commit object it may not use.
-    const problem = rollbackGateProblem(item, {
-      base_tip: req.base_tip,
-      gate,
-    } as VersionRow);
-    if (problem) return refuse(problem === "gate_required" ? 400 : 422, problem);
-  }
+  // #876 / #884 §4: refuse before the Workflow creates a commit object it may not use.
+  const problem = gateProblem(item, { base_tip: req.base_tip, gate } as VersionRow);
+  if (problem) return refuse(problem === "gate_required" ? 400 : 422, problem);
+  // #884 §3: after a cleared rollback, only a build from the checked tip.
+  const unbound = revertedTipBroken(s, item.channel, item.kind, req.base_tip);
+  if (unbound)
+    return refuseUnboundTip(s, ctx, item.channel, unbound, req.base_tip, "register_version");
   s.versions[req.version_id] = {
     version_id: req.version_id,
     channel: item.channel,
@@ -1102,8 +1184,10 @@ export function ledgerCreated(
   if (v.state !== "built" || v.publisher_commit !== null) return refuse(409, "bad_version_state");
   if (!v.will_commit) return refuse(409, "registered_without_commit");
   if (v.manifest_key !== null) return refuse(409, "manifest_already_recorded");
-  const gateProblem = rollbackGateProblem(item, v);
-  if (gateProblem) return refuse(409, gateProblem);
+  const gp = gateProblem(item, v);
+  if (gp) return refuse(409, gp);
+  const unbound = revertedTipBroken(s, v.channel, item.kind, v.base_tip);
+  if (unbound) return refuseUnboundTip(s, ctx, v.channel, unbound, v.base_tip, "ledger_created");
   if (typeof req.commit_sha !== "string" || !SHA1_RE.test(req.commit_sha)) {
     return refuse(400, "bad_commit_sha");
   }
@@ -1209,8 +1293,10 @@ export function prepareCommit(
   }
   const blocked = prepareCommitBlocked(s, item, v);
   if (blocked) return blocked;
-  const gateProblem = rollbackGateProblem(item, v);
-  if (gateProblem) return refuse(409, gateProblem);
+  const gp = gateProblem(item, v);
+  if (gp) return refuse(409, gp);
+  const unbound = revertedTipBroken(s, v.channel, item.kind, v.base_tip);
+  if (unbound) return refuseUnboundTip(s, ctx, v.channel, unbound, v.base_tip, "prepare_commit");
   if (!check.ok) return refuse(422, "manifest_invalid", { reasons: check.reasons });
   v.manifest_key = req.manifest_key;
   if (v.publisher_commit !== null) v.state = "committing";
@@ -1407,6 +1493,24 @@ function advanceCursor(s: PublisherState, v: VersionRow): void {
   s.cursor[v.channel] = v.channel === "shadow" ? v.base_tip : v.publisher_commit;
 }
 
+/**
+ * #884 §3: a non-rollback build from the bound tip flipped (or ended
+ * `unchanged` at it): the binding is used up. Callers refused any other tip.
+ */
+function useUpRevertedTip(
+  s: PublisherState,
+  ctx: RuleContext,
+  channel: Channel,
+  kind: JobKind,
+  tip: string,
+  what: string,
+): void {
+  const b = s.reverted_tips[channel];
+  if (kind === "rollback" || b === undefined || b.tip !== tip) return;
+  delete s.reverted_tips[channel];
+  alert(s, ctx.now, "reverted_tip_bound", channel, `${b.rollback_id}: ${what} at ${tip}`);
+}
+
 /** The pointer write itself. Callers have already checked the CAS. */
 function applyFlip(
   s: PublisherState,
@@ -1426,6 +1530,7 @@ function applyFlip(
   if (v.committed_at === null && v.publisher_commit !== null) v.committed_at = ctx.now;
   // Going back to Vp neither moves the cursor back nor re-publishes requests (§7).
   if (opts.rollbackTarget) return { epoch: pointer.epoch, fixed: [] };
+  useUpRevertedTip(s, ctx, v.channel, v.kind, v.base_tip, `${v.version_id} flipped`);
   advanceCursor(s, v);
   const fixed = reconcileRequests(s, v, ctx.now);
   for (const requestId of fixed) {
@@ -1468,8 +1573,10 @@ export function flip(
     (v.state === "committed" || (v.state === "built" && v.publisher_commit === null));
   if (!flippable) return refuse(409, "not_flippable", { state: v.state });
   if (rollbackHeld(s, v.channel) && item.kind !== "rollback") return refuse(409, "rollback_hold");
-  const gateProblem = rollbackGateProblem(item, v);
-  if (gateProblem) return refuse(409, gateProblem);
+  const gp = gateProblem(item, v);
+  if (gp) return refuse(409, gp);
+  const unbound = revertedTipBroken(s, v.channel, item.kind, v.base_tip);
+  if (unbound) return refuseUnboundTip(s, ctx, v.channel, unbound, v.base_tip, "flip");
   if (req.expected_epoch !== pointer.epoch || v.build_epoch !== pointer.epoch) {
     return refuse(409, "epoch_mismatch", { epoch: pointer.epoch });
   }
@@ -1561,6 +1668,11 @@ export function done(
         finishRollback(s, ctx, item, item.channel, null);
         return ok({ cursor: req.tip, rollback: "unchanged" });
       }
+      // #884 §3: after a cleared rollback, `unchanged` only at the checked tip.
+      const unbound = revertedTipBroken(s, item.channel, item.kind, req.tip);
+      if (unbound)
+        return refuseUnboundTip(s, ctx, item.channel, unbound, req.tip, "done(unchanged)");
+      useUpRevertedTip(s, ctx, item.channel, item.kind, req.tip, `${item.kind} unchanged`);
       s.cursor[item.channel] = req.tip;
       s.unattributable[item.channel] = null;
       finish(s, item, "done", "unchanged", now);
@@ -1722,6 +1834,12 @@ export function repairConditions(s: PublisherState, v: VersionRow): string[] {
   if (v.publisher_commit === null || latest === null || latest.commit_sha !== v.publisher_commit) {
     reasons.push("3: not the newest Publisher commit on the channel ref");
   }
+  // #884 §3/§4 (outside the lease too): the bound tip and a passed verdict of the job's form.
+  const b = revertedTipBroken(s, v.channel, v.kind, v.base_tip);
+  if (b) reasons.push(`5: not built from reverted_tip ${b.tip} (${b.rollback_id})`);
+  const item = s.queue[v.queue_item_id];
+  const gp = gateProblem(item ?? ({ kind: v.kind, payload: {} } as unknown as QueueItem), v);
+  if (gp) reasons.push(`6: ${gp}`);
   return reasons;
 }
 
@@ -1982,7 +2100,7 @@ function rollbackHeldOutcome(
   // retry, in the ingest form) before the job may end `held`.
   for (const v of own) {
     if (v.state !== "committed") continue;
-    const problem = rollbackGateProblem(item, v);
+    const problem = gateProblem(item, v);
     if (problem) {
       return refuse(409, "partial_revert_ungated", { version_id: v.version_id, problem });
     }
@@ -2322,14 +2440,66 @@ export function clearRollbackHold(
     return refuse(409, "reverted_tip_is_bad_commit");
   }
   delete s.holds[holdKey(channel, ROLLBACK_HOLD)];
+  // #884 §3 (#878 (b)): the checked tip is bound to the channel's next build
+  // (same rule, so one storage transaction with the hold's removal).
+  s.reverted_tips[channel] = { rollback_id: r.rollback_id, tip, since: ctx.now };
   alert(
     s,
     ctx.now,
     "rollback_hold_cleared",
     channel,
-    `operator ${r.rollback_id} reverted_tip=${tip}`,
+    `operator ${r.rollback_id} reverted_tip=${tip} (bound to the next build)`,
   );
-  return ok({ rollback_id: r.rollback_id });
+  return ok({ rollback_id: r.rollback_id, reverted_tip: tip });
+}
+
+export interface RebindRevertedTipRequest {
+  channel: Channel;
+  /** The rollback whose clear stood the binding. */
+  rollback_id: string;
+  /** The newer tip the operator checked serves Vp's bytes on every path the bad versions changed. */
+  reverted_tip: string;
+}
+
+/**
+ * Operator (#884 §3): develop moved on after `clear_rollback_hold`, so the
+ * next build (from the new tip) is refused. The operator checks the new tip
+ * as for the clear (§7 step 5) and moves the binding to it. Refused when no
+ * binding stands, it belongs to another rollback, or the tip is a bad
+ * version's commit (#802).
+ */
+export function rebindRevertedTip(
+  s: PublisherState,
+  ctx: RuleContext,
+  req: RebindRevertedTipRequest,
+): RuleResult {
+  const channel = req.channel;
+  if (!channelAllowed(ctx, channel)) return refuse(400, "channel_not_allowed");
+  if (typeof req.rollback_id !== "string" || req.rollback_id === "")
+    return refuse(400, "rollback_id_required");
+  const tip = req.reverted_tip;
+  if (typeof tip !== "string" || !SHA1_RE.test(tip)) return refuse(400, "bad_reverted_tip");
+  const b = s.reverted_tips[channel];
+  if (b === undefined) return refuse(409, "no_reverted_tip_binding");
+  if (b.rollback_id !== req.rollback_id) {
+    return refuse(409, "binding_of_another_rollback", { rollback_id: b.rollback_id });
+  }
+  const r = s.rollbacks[b.rollback_id];
+  // Fail closed: without the record its bad commits cannot be checked.
+  if (!r) return refuse(409, "unknown_rollback");
+  if (badCommitsOf(s, r).has(tip)) return refuse(409, "reverted_tip_is_bad_commit");
+  if (b.tip === tip) return ok({ rollback_id: b.rollback_id, reverted_tip: tip, idempotent: true });
+  const was = b.tip;
+  b.tip = tip;
+  b.since = ctx.now;
+  alert(
+    s,
+    ctx.now,
+    "reverted_tip_rebound",
+    channel,
+    `operator ${b.rollback_id} reverted_tip ${was} -> ${tip}`,
+  );
+  return ok({ rollback_id: b.rollback_id, reverted_tip: tip });
 }
 
 /**

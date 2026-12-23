@@ -12,7 +12,7 @@ import {
   prune,
   type RequestRow,
 } from "../../src/publisher/rules.js";
-import { servedOf, themePath, World } from "./harness.js";
+import { passedGate, servedOf, themePath, World } from "./harness.js";
 
 const MIN = 60_000;
 const DAY = 24 * 3_600_000;
@@ -306,6 +306,7 @@ describe("#793 review: early refusals and alerts", () => {
           base_tip: base,
           will_commit: true,
           themes: [slug],
+          gate: passedGate(base, "publish"),
         })
       ).status,
     ).toBe(200);

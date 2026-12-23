@@ -279,6 +279,13 @@ describe("#795 retention", () => {
       reverted_tip: w.git.writeDevelop({}, "human"),
     });
     expect(c.status).toBe(200);
+    // #884 §3: the reverted-tip binding names the record, so it stays …
+    await w.pub.alarm();
+    expect(w.state().rollbacks[rollbackId]?.state).toBe("stuck");
+    // … until a build from the checked tip uses the binding up
+    await w.enqueueIngest();
+    expect(await w.runJob()).toMatch(/^ingest:flipped/);
+    expect(w.state().reverted_tips.prod).toBeUndefined();
     await w.pub.alarm();
     expect(w.state().rollbacks[rollbackId]).toBeUndefined();
   });

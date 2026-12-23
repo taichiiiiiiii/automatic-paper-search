@@ -57,9 +57,11 @@ import {
   pointerOf,
   prepareCommit,
   prepareCommitBlocked,
+  type RebindRevertedTipRequest,
   type RollbackRequest,
   type RuleContext,
   type RuleResult,
+  rebindRevertedTip,
   refObserved,
   refUpdated,
   registerVersion,
@@ -92,6 +94,7 @@ export const PUBLISHER_OPS = [
   "clear_rollback_hold",
   "mark_rollback_stuck",
   "retry_rollback",
+  "rebind_reverted_tip",
   "state",
 ] as const;
 export type PublisherOp = (typeof PUBLISHER_OPS)[number];
@@ -120,6 +123,7 @@ export function toRows(s: PublisherState): Rows {
   put("timing", s.timings);
   put("rollback", s.rollbacks);
   put("unattr", s.unattributable);
+  put("revtip", s.reverted_tips);
   for (const a of s.alerts) rows.set(`alert:${String(a.seq).padStart(12, "0")}`, a);
   return rows;
 }
@@ -138,6 +142,7 @@ export function fromRows(rows: Rows): PublisherState {
     timing: s.timings,
     rollback: s.rollbacks,
     unattr: s.unattributable,
+    revtip: s.reverted_tips,
   };
   const alerts: [string, PublisherState["alerts"][number]][] = [];
   for (const [key, value] of rows) {
@@ -386,6 +391,10 @@ export class Publisher {
         return this.apply((s) => markRollbackStuckOp(s, this.ctx(), body.rollback_id, body.force));
       case "retry_rollback":
         return this.apply((s) => retryRollbackOp(s, this.ctx(), body.rollback_id));
+      case "rebind_reverted_tip":
+        return this.apply((s) =>
+          rebindRevertedTip(s, this.ctx(), body as unknown as RebindRevertedTipRequest),
+        );
       default:
         return new Response("Not Found", { status: 404 });
     }
@@ -443,6 +452,7 @@ export class Publisher {
           ...(r.held_slugs ? { held_slugs: r.held_slugs } : {}),
         })),
       unattributable: s.unattributable,
+      reverted_tips: s.reverted_tips,
       alerts: s.alerts.slice(-20),
     };
   }

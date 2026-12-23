@@ -24,6 +24,7 @@ import {
   refUpdated,
   registerVersion,
 } from "../../src/publisher/rules.js";
+import { passedGate } from "./harness.js";
 
 const T0 = Date.UTC(2026, 11, 21);
 const SHA = (c: string) => c.repeat(40);
@@ -161,6 +162,7 @@ describe("§5.1 step order as a step function (ledger → manifest → ref → f
           base_tip: SHA("a"),
           will_commit: true,
           themes: ["gamma"],
+          gate: passedGate(SHA("a"), "publish"),
         });
       case "ledger":
         return ledgerCreated(s, c, lease, {
@@ -211,6 +213,7 @@ describe("§5.1 step order as a step function (ledger → manifest → ref → f
       version_id: vid(2),
       base_tip: SHA("a"),
       will_commit: false,
+      gate: passedGate(SHA("a"), "publish"),
     });
     expect(
       ledgerCreated(x.s, x.c, x.lease, {
@@ -256,7 +259,12 @@ describe("§5.1 step order as a step function (ledger → manifest → ref → f
     const c = ctxAt(T0, ["shadow"]);
     enqueue(s, c, { kind: "ingest", channel: "shadow" });
     const lease = claim(s, c).body.lease_id;
-    registerVersion(s, c, lease, { version_id: vid(1), base_tip: SHA("a"), will_commit: true });
+    registerVersion(s, c, lease, {
+      version_id: vid(1),
+      base_tip: SHA("a"),
+      will_commit: true,
+      gate: passedGate(SHA("a"), "ingest"),
+    });
     expect(
       ledgerCreated(s, c, lease, {
         version_id: vid(1),
@@ -428,6 +436,7 @@ describe("storage rows", () => {
       base_tip: SHA("a"),
       will_commit: true,
       themes: ["g"],
+      gate: passedGate(SHA("a"), "publish"),
     });
     ledgerCreated(s, c, lease, {
       version_id: vid(1),
@@ -438,6 +447,8 @@ describe("storage rows", () => {
     s.alerts.push({ seq: 99, at: T0, kind: "x", channel: "prod", detail: "d" });
     s.unattributable.prod = { since: T0, detail: "G5" };
     s.cursor.prod = SHA("a");
+    s.reverted_tips.prod = { rollback_id: "r-1", tip: SHA("c"), since: T0 };
+    expect(s.versions[vid(1)]).toBeDefined();
     expect(fromRows(toRows(s))).toEqual(s);
   });
 });
