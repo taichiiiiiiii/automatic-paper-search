@@ -19,6 +19,7 @@ import { parseArgs } from "node:util";
 import { getRepoRoot } from "@paperpilot/core";
 import { isMain } from "../../shared/cli/isMain.js";
 import { RUN_GATE_LINE_PREFIX, runContainerGate } from "./containerGate.js";
+import { RUN_RELEASE_LINE_PREFIX } from "./containerGateEnv.js";
 
 export async function main(argv: readonly string[]): Promise<number> {
   let values: Record<string, string | undefined>;
@@ -57,6 +58,13 @@ export async function main(argv: readonly string[]): Promise<number> {
     fetchImpl,
   });
   process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(r.summary)}\n`);
+  // #890: a passing verdict's release as read back from the gated tree's objects.
+  if (r.release !== null) {
+    const bytes = r.release.objects.reduce((n, o) => n + o.bytes.byteLength, 0);
+    process.stdout.write(
+      `${RUN_RELEASE_LINE_PREFIX}${JSON.stringify({ objects: r.release.objects.length, files: Object.keys(r.release.draft.files).length, inputs: Object.keys(r.release.draft.inputs).length, bytes })}\n`,
+    );
+  }
   if (r.verdict !== null) {
     for (const f of r.verdict.failures) {
       process.stdout.write(`  ${f.gate} ${f.slug ?? "-"}: ${f.detail}\n`);

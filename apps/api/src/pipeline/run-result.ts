@@ -29,6 +29,12 @@ import {
   parseOutputRequest,
   type StoreOutputResult,
 } from "./run-output.js";
+import {
+  type ParsedReleaseRequest,
+  PIPELINE_RELEASE_PATH_PREFIX,
+  parseReleaseRequest,
+  type StoreReleaseResult,
+} from "./run-release.js";
 
 export const RUN_SUMMARY_SCHEMA = "pipeline-run-summary-v1";
 
@@ -83,6 +89,16 @@ export interface GateVerdictSummary {
   files_sha256: string | null;
   ms: number;
   reason: (typeof GATE_ERROR_REASONS)[number] | null;
+  /** #889: T's tarball size (bytes); null when it was not fetched. */
+  tarball_bytes: number | null;
+  /** #889: the gunzipped tar stream (bytes); null when not counted. */
+  unpacked_bytes: number | null;
+  /** #889: the tarball download, ms; null when it did not finish. */
+  fetch_ms: number | null;
+  /** #889: size check + unpack + git add/write-tree/commit-tree, ms. */
+  restore_ms: number | null;
+  /** #889: release/gate itself, ms; null when it did not run to a verdict. */
+  gate_ms: number | null;
 }
 
 export const GATE_SUMMARY_IDS = [
@@ -118,7 +134,15 @@ const GATE_VERDICT_KEYS = [
   "files_sha256",
   "ms",
   "reason",
+  "tarball_bytes",
+  "unpacked_bytes",
+  "fetch_ms",
+  "restore_ms",
+  "gate_ms",
 ] as const;
+
+/** #889: byte counts above this are not plausible (caps: 768 MiB tarball, 2 GiB tree). */
+export const MAX_GATE_BYTES = 4 * 1024 * 1024 * 1024;
 
 const inList = (list: readonly unknown[], v: unknown): boolean => list.includes(v);
 
@@ -151,6 +175,21 @@ export function parseGateVerdictSummary(value: unknown): GateVerdictSummary | nu
   if (v.verdict === "pass" && (v.failures !== 0 || v.tree === null || v.files_sha256 === null))
     return null;
   if (v.verdict === "fail" && v.failures === 0) return null;
+  // #889: phase numbers, each a bounded integer or null.
+  for (const k of ["tarball_bytes", "unpacked_bytes"] as const)
+    if (v[k] !== null && !boundedInt(v[k], MAX_GATE_BYTES)) return null;
+  for (const k of ["fetch_ms", "restore_ms", "gate_ms"] as const)
+    if (v[k] !== null && !boundedInt(v[k], 2 * PIPELINE_MAX_RUN_MS)) return null;
+  // A verdict (pass or fail) went through every phase.
+  if (
+    v.verdict !== "error" &&
+    (v.tarball_bytes === null ||
+      v.unpacked_bytes === null ||
+      v.fetch_ms === null ||
+      v.restore_ms === null ||
+      v.gate_ms === null)
+  )
+    return null;
   return {
     verdict: v.verdict as GateVerdictSummary["verdict"],
     mode: "publish",
@@ -162,6 +201,11 @@ export function parseGateVerdictSummary(value: unknown): GateVerdictSummary | nu
     files_sha256: v.files_sha256 as string | null,
     ms: v.ms,
     reason: v.reason as GateVerdictSummary["reason"],
+    tarball_bytes: v.tarball_bytes as number | null,
+    unpacked_bytes: v.unpacked_bytes as number | null,
+    fetch_ms: v.fetch_ms as number | null,
+    restore_ms: v.restore_ms as number | null,
+    gate_ms: v.gate_ms as number | null,
   };
 }
 
@@ -278,7 +322,8 @@ const OPTIONAL_SUMMARY_KEYS = ["restore", "embedding_drift", "batch_sensitivity"
 export const MAX_RESTORE_MS = 30 * 60_000;
 const MAX_COUNT = 1_000_000;
 // #884: the gate verdict adds ~300 bytes (two hex ids) to a networked run's summary.
-const MAX_SUMMARY_BYTES = 2048;
+// #889: its five phase numbers keep it under 1 KiB (a test pins the worst case).
+export const MAX_SUMMARY_BYTES = 2048;
 
 function boundedInt(v: unknown, max: number): v is number {
   return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max;
@@ -376,12 +421,37 @@ const OUTPUT_ERROR_STATUS: Record<Exclude<StoreOutputResult, { ok: true }>["erro
   r2_failed: 502,
 };
 
+/** #890: the release half of the channel (run-release.ts). */
+export interface RunReleaseSink {
+  /** Worker secret values no stored object may contain. */
+  secrets: readonly string[];
+  deliver(
+    props: RunResultProps,
+    upload: Extract<ParsedReleaseRequest, { ok: true }>,
+  ): Promise<StoreReleaseResult>;
+}
+
+const RELEASE_ERROR_STATUS: Record<Exclude<StoreReleaseResult, { ok: true }>["error"], number> = {
+  stale_run: 409,
+  run_ended: 409,
+  summary_recorded: 409,
+  no_slot: 409,
+  no_gate: 409,
+  duplicate: 409,
+  tip_mismatch: 422,
+  too_many: 413,
+  too_large: 413,
+  no_bucket: 503,
+  r2_failed: 502,
+};
+
 /** One request through the run-result intercept. */
 export async function handleRunResult(
   request: Request,
   props: unknown,
   deliver: (props: RunResultProps, summary: RunSummary) => Promise<DeliverResult>,
   output?: RunOutputSink,
+  release?: RunReleaseSink,
 ): Promise<Response> {
   const p = (typeof props === "object" && props !== null ? props : {}) as Record<string, unknown>;
   if (typeof p.doId !== "string" || p.doId === "" || typeof p.runId !== "string" || p.runId === "")
@@ -404,6 +474,17 @@ export async function handleRunResult(
     );
     if (!stored.ok) return reply(OUTPUT_ERROR_STATUS[stored.error], stored.error);
     return new Response(JSON.stringify({ ok: true, key: stored.key, sha256: stored.sha256 }), {
+      status: 201,
+      headers: { "content-type": "application/json", "cache-control": "no-store" },
+    });
+  }
+  // #890: a release upload of this run (objects, then the draft).
+  if (release !== undefined && url.pathname.startsWith(PIPELINE_RELEASE_PATH_PREFIX)) {
+    const parsed = await parseReleaseRequest(request, url, release.secrets);
+    if (!parsed.ok) return reply(parsed.status, parsed.error);
+    const stored = await release.deliver({ doId: p.doId, runId: p.runId }, parsed);
+    if (!stored.ok) return reply(RELEASE_ERROR_STATUS[stored.error], stored.error);
+    return new Response(JSON.stringify(stored), {
       status: 201,
       headers: { "content-type": "application/json", "cache-control": "no-store" },
     });

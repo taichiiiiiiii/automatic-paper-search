@@ -37,6 +37,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   appendFileSync,
   closeSync,
@@ -138,7 +139,31 @@ export interface GateVerdictSummary {
   /** Wall time of fetch + restore + gate, ms. */
   ms: number;
   reason: GateErrorReason | null;
+  /** #889: T's tarball size (bytes); null when it was not fetched. */
+  tarball_bytes: number | null;
+  /** #889: the gunzipped tar stream (bytes); null when not counted. */
+  unpacked_bytes: number | null;
+  /** #889: the tarball download, ms; null when it did not finish. */
+  fetch_ms: number | null;
+  /** #889: size check + unpack + git add/write-tree/commit-tree, ms. */
+  restore_ms: number | null;
+  /** #889: release/gate itself, ms; null when it did not run to a verdict. */
+  gate_ms: number | null;
 }
+
+/** #889: the phases a gate went through (null = not reached / not finished). */
+export type GatePhases = Pick<
+  GateVerdictSummary,
+  "tarball_bytes" | "unpacked_bytes" | "fetch_ms" | "restore_ms" | "gate_ms"
+>;
+
+export const NO_PHASES: Readonly<GatePhases> = Object.freeze({
+  tarball_bytes: null,
+  unpacked_bytes: null,
+  fetch_ms: null,
+  restore_ms: null,
+  gate_ms: null,
+});
 
 export class GateInputError extends Error {
   constructor(
@@ -576,7 +601,9 @@ export function gateVerdictSummary(
   verdict: GateVerdict | null,
   ms: number,
   reason: GateErrorReason | null,
+  phases: Readonly<GatePhases> = NO_PHASES,
 ): GateVerdictSummary {
+  const int = (v: number | null) => (v === null ? null : Math.max(0, Math.round(v)));
   const first = verdict?.failures[0]?.gate ?? null;
   return {
     verdict: verdict === null ? "error" : verdict.verdict,
@@ -592,6 +619,122 @@ export function gateVerdictSummary(
     files_sha256: verdict?.files_sha256 ?? null,
     ms: Math.max(0, Math.round(ms)),
     reason: verdict === null ? (reason ?? "crashed") : null,
+    tarball_bytes: int(phases.tarball_bytes),
+    unpacked_bytes: int(phases.unpacked_bytes),
+    fetch_ms: int(phases.fetch_ms),
+    restore_ms: int(phases.restore_ms),
+    gate_ms: int(phases.gate_ms),
+  };
+}
+
+/**
+ * #890 (design 57 §12 PR8d): what the wrapper uploads for a shadow release
+ * version of a PASSING verdict: the bytes of every served path of the gated
+ * tree (by sha256) and the draft of the manifest (apps/api run-release.ts
+ * `parseReleaseDraft` accepts exactly these keys).
+ */
+export interface ReleaseBundle {
+  objects: Array<{ sha256: string; bytes: Buffer }>;
+  draft: {
+    schema: "pipeline-release-draft-v1";
+    tip: string;
+    tree: string;
+    files_sha256: string;
+    files: Record<string, string>;
+    inputs: Record<string, string>;
+    as_of: string;
+    as_of_inputs: { event_time: string; tip_as_of: string | null };
+    removed: string[];
+  };
+}
+
+function gitBytes(repo: string, args: readonly string[], deadline: number): Buffer {
+  if (Date.now() >= deadline) throw new GateInputError("timed_out", "the release budget is spent");
+  const r = spawnSync("git", args as string[], {
+    cwd: repo,
+    env: { ...process.env, ...GIT_ENV },
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: remaining(deadline),
+    killSignal: "SIGKILL",
+  });
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
+    throw new GateInputError("timed_out", `git ${args[0] ?? ""} ran past the release budget`);
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${String(r.stderr ?? "").trim()}`);
+  return r.stdout as Buffer;
+}
+
+/**
+ * #890: reads the release of a passing verdict back from the restored
+ * repository's object store (the gate staged the gated tree there; its
+ * worktree is gone but the objects stay): every served path of
+ * `verdict.files` must be a 100644 blob of `verdict.tree` whose bytes hash
+ * to the verdict's sha256 (git's blob id is checked too), and the
+ * `data/config/**` blobs of that tree are the manifest's `inputs`. Throws
+ * when the tree does not hold exactly what the verdict says.
+ */
+export function buildReleaseBundle(
+  repo: string,
+  verdict: GateVerdict,
+  tip: string,
+  deadline: number = Date.now() + GATE_RESTORE_TIMEOUT_MS,
+): ReleaseBundle {
+  if (
+    verdict.verdict !== "pass" ||
+    verdict.tree === null ||
+    verdict.files === null ||
+    verdict.files_sha256 === null ||
+    verdict.as_of === null ||
+    verdict.as_of_inputs === null ||
+    verdict.removed === null
+  )
+    throw new Error("only a passing verdict has a release");
+  const listing = gitBytes(repo, ["ls-tree", "-r", "-z", "--full-tree", verdict.tree], deadline)
+    .toString("utf-8")
+    .split("\0")
+    .filter((l) => l !== "");
+  const entries = new Map<string, { mode: string; type: string; sha: string }>();
+  for (const line of listing) {
+    const tab = line.indexOf("\t");
+    const [mode, type, sha] = line.slice(0, tab).split(" ");
+    entries.set(line.slice(tab + 1), { mode: mode!, type: type!, sha: sha! });
+  }
+  const objects = new Map<string, Buffer>();
+  for (const [path, sha256] of Object.entries(verdict.files)) {
+    const e = entries.get(path);
+    if (e === undefined || e.type !== "blob" || e.mode !== "100644")
+      throw new Error(`${path} is not a 100644 blob of the gated tree`);
+    const bytes = gitBytes(repo, ["cat-file", "blob", e.sha], deadline);
+    if (createHash("sha256").update(bytes).digest("hex") !== sha256)
+      throw new Error(`${path}: the gated tree's bytes are not the verdict's`);
+    const blob = createHash("sha1")
+      .update(`blob ${bytes.byteLength}\0`)
+      .update(bytes)
+      .digest("hex");
+    if (blob !== e.sha) throw new Error(`${path}: git blob id mismatch`);
+    objects.set(sha256, bytes);
+  }
+  const inputs: Record<string, string> = {};
+  for (const [path, e] of [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (path.startsWith("data/config/") && e.type === "blob") inputs[path] = e.sha;
+  }
+  const files: Record<string, string> = {};
+  for (const path of Object.keys(verdict.files).sort()) files[path] = verdict.files[path]!;
+  return {
+    objects: [...objects].map(([sha256, bytes]) => ({ sha256, bytes })),
+    draft: {
+      schema: "pipeline-release-draft-v1",
+      tip,
+      tree: verdict.tree,
+      files_sha256: verdict.files_sha256,
+      files,
+      inputs,
+      as_of: verdict.as_of,
+      as_of_inputs: {
+        event_time: verdict.as_of_inputs.event_time,
+        tip_as_of: verdict.as_of_inputs.tip_as_of,
+      },
+      removed: [...verdict.removed],
+    },
   };
 }
 
@@ -618,16 +761,25 @@ export interface ContainerGateOptions {
  * Fetch T, restore it, gate the written theme on it. Never throws: a
  * failure to produce a verdict is `verdict: "error"` with its reason.
  */
-export async function runContainerGate(
-  opts: ContainerGateOptions,
-): Promise<{ verdict: GateVerdict | null; summary: GateVerdictSummary }> {
+export async function runContainerGate(opts: ContainerGateOptions): Promise<{
+  verdict: GateVerdict | null;
+  summary: GateVerdictSummary;
+  /** #890: the shadow release of a passing verdict (null otherwise or when it could not be read). */
+  release: ReleaseBundle | null;
+}> {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((line: string) => process.stderr.write(line));
   const started = now();
   const parent = mkdtempSync(join(opts.workParent, "paperpilot-gate-"));
+  // #889: each phase as far as it got.
+  const phases: GatePhases = { ...NO_PHASES };
   const fail = (reason: GateErrorReason, message: string) => {
     log(`container-gate: no verdict (${reason}): ${message}\n`);
-    return { verdict: null, summary: gateVerdictSummary(null, now() - started, reason) };
+    return {
+      verdict: null,
+      summary: gateVerdictSummary(null, now() - started, reason, phases),
+      release: null,
+    };
   };
   try {
     if (opts.writtenLineage === null || opts.slug === null) {
@@ -635,14 +787,19 @@ export async function runContainerGate(
     }
     const candidate = gateCandidate(opts.writtenLineage, opts.slug, parent);
     const tarball = join(parent, "tip.tar.gz");
+    const fetchStarted = now();
     const bytes = await downloadTarball(tarballUrl(opts.request.tip), tarball, opts.fetchImpl);
+    phases.fetch_ms = now() - fetchStarted;
+    phases.tarball_bytes = bytes;
     log(`container-gate: fetched the tree of ${opts.request.tip} (${bytes} bytes)\n`);
+    const restoreStarted = now();
     const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
     const unpacked = await checkUnpackedSize(
       tarball,
       opts.limits?.treeMaxBytes ?? GATE_TREE_MAX_BYTES,
       restoreDeadline,
     );
+    phases.unpacked_bytes = unpacked;
     log(`container-gate: the unpacked tree is ${unpacked} bytes\n`);
     const { repo, commit } = restoreTipRepo(
       parent,
@@ -651,6 +808,7 @@ export async function runContainerGate(
       opts.request.tip,
       restoreDeadline,
     );
+    phases.restore_ms = now() - restoreStarted;
     rmSync(tarball, { force: true });
     const spawn =
       opts.spawn ??
@@ -661,6 +819,7 @@ export async function runContainerGate(
       );
     const eventTime =
       opts.eventTime ?? `${new Date(Math.floor(now() / 1000) * 1000).toISOString().slice(0, 19)}Z`;
+    const gateStarted = now();
     const verdict = await runGate({
       repo,
       tip: commit,
@@ -676,11 +835,26 @@ export async function runContainerGate(
     if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
       return fail("timed_out", "a gate command ran past the gate's budget");
     }
+    phases.gate_ms = now() - gateStarted;
     // S's tree is T's tree (checked above): the verdict is T's.
     const reported: GateVerdict = { ...verdict, tip: opts.request.tip, base: opts.request.tip };
+    // #890: a passing verdict's release, read from the gated tree's objects
+    // (report only: a failure to read it never changes the verdict).
+    let release: ReleaseBundle | null = null;
+    if (reported.verdict === "pass") {
+      try {
+        release = buildReleaseBundle(repo, reported, opts.request.tip);
+        log(
+          `container-gate: release of ${release.objects.length} objects (${Object.keys(release.draft.files).length} served paths)\n`,
+        );
+      } catch (e) {
+        log(`container-gate: no release: ${(e as Error).message}\n`);
+      }
+    }
     return {
       verdict: reported,
-      summary: gateVerdictSummary(reported, now() - started, null),
+      summary: gateVerdictSummary(reported, now() - started, null, phases),
+      release,
     };
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);

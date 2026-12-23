@@ -61,7 +61,12 @@ interface WrapperGate {
   GATE_ERROR_REASONS: readonly string[];
   GATE_TARBALL_ORIGIN: string;
   GATE_REPOSITORY: string;
-  gateVerdictSummary(verdict: unknown, ms: number, reason: string | null): GateVerdictSummary;
+  gateVerdictSummary(
+    verdict: unknown,
+    ms: number,
+    reason: string | null,
+    phases?: Record<string, number | null>,
+  ): GateVerdictSummary;
   tarballUrl(tip: string): string;
 }
 const wrapper = async () =>
@@ -136,6 +141,12 @@ const passSummary = (): GateVerdictSummary => ({
   files_sha256: FILES,
   ms: 61_000,
   reason: null,
+  // #889
+  tarball_bytes: 105_124_103,
+  unpacked_bytes: 353_157_120,
+  fetch_ms: 21_900,
+  restore_ms: 9_800,
+  gate_ms: 29_000,
 });
 
 describe("#884: the start body's gate", () => {
@@ -245,10 +256,23 @@ describe("#884: gate_verdict in the summary and /status", () => {
               { slug: null, gate: "G4", detail: "e" },
             ],
     });
+    // #889: a verdict went through every phase; an error as far as it got.
+    const phases = {
+      tarball_bytes: 105_124_103,
+      unpacked_bytes: 353_157_120,
+      fetch_ms: 21_900.4,
+      restore_ms: 9_800,
+      gate_ms: 51_000,
+    };
     for (const s of [
-      w.gateVerdictSummary(verdict("pass"), 1234.4, null),
-      w.gateVerdictSummary(verdict("fail"), 10, null),
-      w.gateVerdictSummary(null, 10, "tree_mismatch"),
+      w.gateVerdictSummary(verdict("pass"), 1234.4, null, phases),
+      w.gateVerdictSummary(verdict("fail"), 10, null, phases),
+      w.gateVerdictSummary(null, 10, "tree_mismatch", {
+        ...phases,
+        restore_ms: null,
+        gate_ms: null,
+      }),
+      w.gateVerdictSummary(null, 10, "fetch_failed"),
     ]) {
       expect(parseGateVerdictSummary(s), JSON.stringify(s)).toEqual(s);
     }

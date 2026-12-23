@@ -59,7 +59,12 @@ export interface ReleaseManifest {
   data_commit: string;
   publisher_commit: string | null;
   build_epoch: number;
-  image: { code_sha: string; digest: string };
+  /**
+   * #890: null only on the shadow channel — a shadow version written by the
+   * pipeline Container, whose deployed image knows neither its revision nor
+   * its digest (the deploy builds it without GIT_SHA). prod requires both.
+   */
+  image: { code_sha: string; digest: string } | null;
   inputs: Record<string, string>;
   as_of: string;
   as_of_inputs: { event_time: string; tip_as_of: string | null };
@@ -186,7 +191,7 @@ export function canonicalManifest(m: ReleaseManifest): ReleaseManifest {
     data_commit: m.data_commit,
     publisher_commit: m.publisher_commit,
     build_epoch: m.build_epoch,
-    image: { code_sha: m.image.code_sha, digest: m.image.digest },
+    image: m.image === null ? null : { code_sha: m.image.code_sha, digest: m.image.digest },
     inputs,
     as_of: m.as_of,
     as_of_inputs: { event_time: m.as_of_inputs.event_time, tip_as_of: m.as_of_inputs.tip_as_of },
@@ -293,7 +298,9 @@ export function validateManifest(value: unknown): ValidationResult {
     err("data_commit must be base_tip when the Publisher did not commit");
   }
   if (!Number.isSafeInteger(v.build_epoch) || (v.build_epoch as number) < 0) err("bad build_epoch");
-  if (
+  if (v.image === null) {
+    if (v.channel !== "shadow") err("image may be null only on the shadow channel");
+  } else if (
     !isRecord(v.image) ||
     typeof v.image.code_sha !== "string" ||
     !SHA1_RE.test(v.image.code_sha) ||

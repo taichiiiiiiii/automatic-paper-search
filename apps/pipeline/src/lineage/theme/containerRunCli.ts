@@ -73,8 +73,15 @@ import { isMain } from "../../shared/cli/isMain.js";
 import { OFFLINE_REPLAY_ENV } from "../shared/offlineReplay.js";
 import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotArchive.js";
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
-import type { GateVerdictSummary } from "./containerGate.js";
-import { gateRequest, RUN_GATE_LINE_PREFIX, RUN_OUTPUT_GATE_FILE } from "./containerGateEnv.js";
+import type { GateVerdictSummary, ReleaseBundle } from "./containerGate.js";
+import {
+  gateRequest,
+  RUN_GATE_LINE_PREFIX,
+  RUN_OUTPUT_GATE_FILE,
+  RUN_RELEASE_DRAFT_PATH,
+  RUN_RELEASE_LINE_PREFIX,
+  RUN_RELEASE_OBJECT_PREFIX,
+} from "./containerGateEnv.js";
 import {
   type BatchSensitivity,
   driftAfterReplay,
@@ -571,6 +578,46 @@ export async function uploadOutputs(
   return report;
 }
 
+/**
+ * #890: uploads a passing verdict's shadow release: every object first
+ * (`PUT /v1/release/object/<sha256>`, sequentially, with putOutput's
+ * retries), then the draft (`PUT /v1/release/draft`). The Worker writes the
+ * manifest only after the summary, and only when every object of the draft
+ * was stored — a failed object upload just means no version (report only).
+ * Prints one line with the counts.
+ */
+export async function uploadRelease(
+  resultUrlText: string,
+  release: ReleaseBundle,
+  fetchImpl: typeof fetch = fetch,
+  write: (line: string) => void = (line) => process.stdout.write(line),
+  putOpts: Parameters<typeof putOutput>[3] = {},
+): Promise<{ objects: number; stored: number; draft: number | null }> {
+  let stored = 0;
+  for (const o of release.objects) {
+    const r = await putOutput(
+      new URL(`${RUN_RELEASE_OBJECT_PREFIX}${o.sha256}`, resultUrlText).toString(),
+      { name: `object/${o.sha256.slice(0, 12)}`, bytes: o.bytes },
+      fetchImpl,
+      putOpts,
+    );
+    if (r.status === 201) stored += 1;
+    else
+      process.stderr.write(
+        `container-run: release object ${o.sha256.slice(0, 12)} not stored (status ${r.status ?? "none"}${r.error ? ` ${r.error}` : ""})\n`,
+      );
+  }
+  const draft = await putOutput(
+    new URL(RUN_RELEASE_DRAFT_PATH, resultUrlText).toString(),
+    { name: "release-draft", bytes: Buffer.from(JSON.stringify(release.draft), "utf-8") },
+    fetchImpl,
+    putOpts,
+  );
+  const line = { objects: release.objects.length, stored, draft: draft.status };
+  write(`${RUN_RELEASE_LINE_PREFIX}${JSON.stringify(line)}\n`);
+  return line;
+}
+
 export async function postSummary(
   url: string,
   summary: RunSummary,
@@ -673,6 +720,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   // #884: the Container gate on the written theme (a start with `gate` only).
   const gate = gateRequest(process.env);
   let gateFile: OutputFile | null = null;
+  let release: ReleaseBundle | null = null;
   if (gate !== null) {
     const written = writtenPath(result);
     // Loaded only here: release/gate is not needed by a run without `gate`.
@@ -685,6 +733,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       workParent: dir,
     });
     summary.gate_verdict = g.summary;
+    release = g.release;
     process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);
     if (g.verdict !== null) {
       gateFile = {
@@ -695,6 +744,9 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (url !== null) {
+    // #890: a passing verdict's release objects and draft first (the
+    // Worker writes the release manifest after the summary, from them).
+    if (release !== null) await uploadRelease(url, release);
     // #845: the output tree first (the run must still be running for the
     // Worker to accept it), then the summary (which writes the manifest).
     const outputs = collectOutputs(resultPath, result);

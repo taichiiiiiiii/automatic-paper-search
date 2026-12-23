@@ -17,6 +17,10 @@
 //    #845: the same intercept takes the run's output files (PUT
 //    /v1/output/<name>); the Durable Object writes them to the private R2
 //    bucket SHADOW_R2 under shadow/<slot>/<runId>/ (run-output.ts).
+//    #890: and a gated run's release version (PUT /v1/release/object/<sha>,
+//    /v1/release/draft): objects/sha256/* and, after the summary with a
+//    passing verdict, releases/shadow/*.json (run-release.ts). No pointer,
+//    no Publisher DO, no ref, no publication.
 //  - default fetch: /api/pipeline/{start,status,stop}, 404 unless
 //    PIPELINE_ENABLED is "1" (routes.ts).
 
@@ -46,6 +50,13 @@ import {
   recordRunOutput,
   type StoreOutputResult,
 } from "./run-output.js";
+import {
+  finalizeShadowRelease,
+  type ParsedReleaseRequest,
+  recordReleaseDraft,
+  recordReleaseObject,
+  type StoreReleaseResult,
+} from "./run-release.js";
 import {
   type DeliverResult,
   handleRunResult,
@@ -126,6 +137,11 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
         secrets,
         deliver: (props, name, bytes, sha256) =>
           this.stub(props).storeOutput(props.runId, name, bytes, sha256),
+      },
+      // #890: the gated run's release objects and draft.
+      {
+        secrets,
+        deliver: (props, upload) => this.stub(props).storeRelease(props.runId, upload),
       },
     );
   }
@@ -259,20 +275,48 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       // listed. Runs after the answer (waitUntil) so the wrapper's summary
       // POST never waits on R2. Observation only: a failure never changes
       // the answer.
-      const done = finalizeShadowManifest(
-        { store: this.store(), bucket: this.env.SHADOW_R2, inflight: this.inflight },
+      // #890: the release manifest first (after the in-flight object
+      // writes; only for a passing, bound, complete draft), then the run's
+      // own manifest. Observation only, like the manifest.
+      const done = finalizeShadowRelease(
+        {
+          store: this.store(),
+          bucket: this.env.SHADOW_R2,
+          inflight: this.inflight,
+          now: Date.now,
+        },
         runId,
-      ).then(
-        (m) => {
-          if (!m.drained)
-            console.log(`pipeline: run ${runId} manifest written with writes still in flight`);
-        },
-        (error: unknown) => {
-          console.log(
-            `pipeline: run ${runId} manifest not written (${error instanceof Error ? error.message : String(error)})`,
-          );
-        },
-      );
+      )
+        .then(
+          (r) => {
+            if (r !== null)
+              console.log(
+                `pipeline: run ${runId} release ${r.state ?? "pending"}${r.reason ? ` (${r.reason})` : ""}${r.key ? ` ${r.key}` : ""}`,
+              );
+          },
+          (error: unknown) => {
+            console.log(
+              `pipeline: run ${runId} release not written (${error instanceof Error ? error.message : String(error)})`,
+            );
+          },
+        )
+        .then(() =>
+          finalizeShadowManifest(
+            { store: this.store(), bucket: this.env.SHADOW_R2, inflight: this.inflight },
+            runId,
+          ),
+        )
+        .then(
+          (m) => {
+            if (!m.drained)
+              console.log(`pipeline: run ${runId} manifest written with writes still in flight`);
+          },
+          (error: unknown) => {
+            console.log(
+              `pipeline: run ${runId} manifest not written (${error instanceof Error ? error.message : String(error)})`,
+            );
+          },
+        );
       this.ctx.waitUntil(done);
     }
     return r;
@@ -292,6 +336,22 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
         name,
         bytes,
         sha256,
+      ),
+    );
+  }
+
+  /** #890: one release object or the draft of the running gated run (run-release.ts). */
+  async storeRelease(
+    runId: string,
+    upload: Extract<ParsedReleaseRequest, { ok: true }>,
+  ): Promise<StoreReleaseResult> {
+    if (upload.kind === "draft") return recordReleaseDraft(this.store(), runId, upload.draft);
+    return this.inflight.track(
+      recordReleaseObject(
+        { store: this.store(), bucket: this.env.SHADOW_R2 },
+        runId,
+        upload.sha256,
+        upload.bytes,
       ),
     );
   }
@@ -332,6 +392,10 @@ interface PipelineStub {
     bytes: Uint8Array,
     sha256: string,
   ): Promise<StoreOutputResult>;
+  storeRelease(
+    runId: string,
+    upload: Extract<ParsedReleaseRequest, { ok: true }>,
+  ): Promise<StoreReleaseResult>;
 }
 
 export default {

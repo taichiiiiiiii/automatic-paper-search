@@ -26,6 +26,7 @@ import {
   shadowPrefix,
   shadowStatus,
 } from "./run-output.js";
+import { type ReleaseRecord, type ReleaseStatus, releaseStatus } from "./run-release.js";
 import type { DeliverResult, RunSummary } from "./run-result.js";
 import { resolveSnapshot, type SnapshotBucket, type SnapshotRef } from "./run-snapshot.js";
 
@@ -95,6 +96,8 @@ export interface PipelineRunRecord {
   snapshot?: SnapshotRef;
   /** #884: the Container gate the run was started with (T and its tree). */
   gate?: { tip: string; tree: string };
+  /** #890: the shadow release version of a gated run (objects, draft, outcome). */
+  release?: ReleaseRecord;
   /** #851: when /status or the alarm first saw the Container `running`
    * (evidence that a later `running: false` means it ended, not that it
    * has not come up yet). */
@@ -474,6 +477,8 @@ export async function pipelineStatus(deps: {
   summary: PipelineStatusSummary | null;
   /** #845: where the run's output tree is in R2 (null: no slot recorded). */
   r2: ShadowStatus | null;
+  /** #890: the shadow release version (null: the run was started without `gate`). */
+  release: ReleaseStatus | null;
 }> {
   const run = await deps.store.get();
   const s = run?.summary;
@@ -504,6 +509,7 @@ export async function pipelineStatus(deps: {
             ...(s.gate_verdict !== undefined ? { gate_verdict: s.gate_verdict } : {}),
           },
     r2: shadowStatus(run),
+    release: releaseStatus(run),
   };
 }
 
