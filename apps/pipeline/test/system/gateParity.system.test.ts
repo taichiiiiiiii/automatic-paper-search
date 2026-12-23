@@ -815,29 +815,33 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
   });
 
   it("#884: a human PR merged with a merge commit that deletes a theme — removed_by names the PR's commit and the merge", async () => {
+    // By env, not `-c user.name`: a GIT_AUTHOR_* of the caller would win over the config.
+    const gitAs = (name: string, ...args: string[]): void => {
+      const email = `${name}@example.invalid`;
+      const r = spawnSync("git", args, {
+        cwd: sb.root,
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: name,
+          GIT_AUTHOR_EMAIL: email,
+          GIT_COMMITTER_NAME: name,
+          GIT_COMMITTER_EMAIL: email,
+        },
+        encoding: "utf8",
+      });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    };
     let prCommit = "";
     const tip = fromBase(() => {
       sb.git("checkout", "-q", "-b", "pr-remove-theme");
       sb.git("rm", "-q", "-r", dirOf(UNAUDITED));
       spawnReal(sb.root, aggregatesAt(sb.root));
       sb.git("add", "-A");
-      sb.git(
-        "-c",
-        "user.name=pr-author",
-        "-c",
-        "user.email=pr-author@example.invalid",
-        "commit",
-        "-q",
-        "-m",
-        "human PR: remove a theme",
-      );
+      gitAs("pr-author", "commit", "-q", "-m", "human PR: remove a theme");
       prCommit = sb.git("rev-parse", "HEAD");
       sb.git("checkout", "-q", "develop");
-      sb.git(
-        "-c",
-        "user.name=maintainer",
-        "-c",
-        "user.email=maintainer@example.invalid",
+      gitAs(
+        "maintainer",
         "merge",
         "-q",
         "--no-ff",
