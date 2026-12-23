@@ -28,19 +28,26 @@ export function readVersionedCache(path: string, version: string): unknown {
   return obj.data;
 }
 
-/** #618: a top-level key of a versioned cache file other than `data`
- * (`undefined` for a miss, a different `version`, or no such key). */
-export function readVersionedCacheKey(path: string, version: string, key: string): unknown {
+/** #618/#914: {@link readVersionedCache} plus other top-level keys of the
+ * same file, from ONE read and parse (`null` = any miss, as there; a key
+ * the file lacks is `undefined` in `extra`). */
+export function readVersionedCacheWithKeys(
+  path: string,
+  version: string,
+  keys: readonly string[],
+): { data: unknown; extra: Record<string, unknown> } | null {
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, "utf-8"));
   } catch {
-    return undefined;
+    return null;
   }
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
-  if (obj.schema_version !== version) return undefined;
-  return obj[key];
+  if (obj.schema_version !== version || !("data" in obj)) return null;
+  const extra: Record<string, unknown> = {};
+  for (const k of keys) extra[k] = obj[k];
+  return { data: obj.data, extra };
 }
 
 /** Like {@link readVersionedCache}, plus the optional `saved_at` stamp

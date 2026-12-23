@@ -611,6 +611,11 @@ export function expansionGateBlocks(
   return null;
 }
 
+/** #618/#914: every {@link leftOutGateBlocks} refusal starts with this, so
+ * regen-themes.yml can tell it from the other exit-4 refusals in the
+ * `--result-json` message (and raise it as an `::error::`). */
+export const LEFT_OUT_REFUSAL_PREFIX = "OpenAlex's batch answer left out";
+
 /** #618: published content that is gone because OpenAlex's batch answer
  * left the work out. `filter=openalex:W1|W2…` answers 200 without the works
  * its list view omits (merged ids, expansion works, pulled works since
@@ -679,10 +684,23 @@ export function leftOutGateBlocks(
   if (goneEdges.size > 0) {
     parts.push(dropped("edge(s)", new Set([...goneEdges].map((k) => k.replace("\u0000", " -> ")))));
   }
+  // #914: name what a human has to look at (the regen-themes summary shows
+  // this message). Titles are only shown, never matched (absolute rule 17).
+  const review = pubNodes
+    .filter((n) => {
+      const id = nodeId(n);
+      return id !== null && goneNodes.has(id);
+    })
+    .map((n) => `${nodeId(n)} "${nodeTitle(n).replace(/\s+/g, " ").slice(0, 80)}"`)
+    .sort()
+    .slice(0, 3);
   return (
-    `OpenAlex's batch answer left out ${completeness.leftOutIds.size} requested id(s) ` +
+    `${LEFT_OUT_REFUSAL_PREFIX} ${completeness.leftOutIds.size} requested id(s) ` +
     `(merged, expansion or pulled works its list view omits) and ${parts.join(" and ")}. ` +
     "Refusing to drop published content without a recorded failure (#618); check those " +
-    "works, or pass --allow-incomplete."
+    "works, or pass --allow-incomplete" +
+    (review.length > 0
+      ? ` (to review: ${review.join(", ")}${goneNodes.size > 3 ? ", ..." : ""}).`
+      : ".")
   );
 }
