@@ -38,7 +38,7 @@ import type { ThemePaper } from "../theme/openalexWork.js";
 import { s2CachedNeighbourOk, s2RelationEntryOk } from "../theme/payloadShape.js";
 import {
   readVersionedCache,
-  readVersionedCacheKey,
+  readVersionedCacheWithKeys,
   writeVersionedCache,
 } from "../theme/versionedCache.js";
 
@@ -134,8 +134,7 @@ export interface BuildCompletenessForExpansion {
  * only when non-empty: every other entry keeps its exact bytes. */
 export const RELATION_CACHE_LEFT_OUT_KEY = "left_out";
 
-function cachedLeftOut(path: string): string[] {
-  const v = readVersionedCacheKey(path, RELATION_CACHE_VERSION, RELATION_CACHE_LEFT_OUT_KEY);
+function leftOutIdsOf(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
@@ -152,10 +151,14 @@ export async function fetchRelated(
   completeness?: BuildCompletenessForExpansion | null,
 ): Promise<ThemePaper[]> {
   const cachePath = relationCachePath(deps.cacheDir, s2Id, kind);
-  const cached = readVersionedCache(cachePath, RELATION_CACHE_VERSION);
+  // #914: one read gives the data and the `left_out` kept beside it.
+  const entry = readVersionedCacheWithKeys(cachePath, RELATION_CACHE_VERSION, [
+    RELATION_CACHE_LEFT_OUT_KEY,
+  ]);
+  const cached = entry === null ? null : entry.data;
   if (Array.isArray(cached) && firstUnusable(cached, (p) => s2CachedNeighbourOk(p)) === null) {
     if (s2Id.startsWith("openalex:")) {
-      const leftOut = cachedLeftOut(cachePath);
+      const leftOut = leftOutIdsOf(entry?.extra[RELATION_CACHE_LEFT_OUT_KEY]);
       if (leftOut.length > 0) completeness?.idsLeftOut?.(leftOut);
     }
     return cached as ThemePaper[];
