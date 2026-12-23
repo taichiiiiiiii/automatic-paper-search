@@ -11,6 +11,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 - Container の「何分 DO に呼び出しが無くても止めない」時間（`setInactivityTimeout`）は Durable Object の**その instance だけ**の設定で、作り直された instance は持たない（Cloudflare の文書: 作り直された DO は timeout なしで始まる。Container が動いているなら constructor で設定し直す）。これまでは start した instance だけが設定していたため、誰も呼ばない間（140〜170 秒）にその instance が退避されると、次の `/status` で作られた新しい instance には timeout が無く、その呼び出しが終わって少しで Container が止められていた（exit 143、#869 の 2 本）。始めから 20 秒ごとに問い合わせた run は最初の instance が残り、最後まで動いていた。
 - `PipelineContainer` の constructor（Container が動いているとき、`blockConcurrencyWhile` の中で）と `status`・`alarm`・要約の受け取りの先頭で、同じ timeout（90 分）を設定し直す（`resumeInactivityTimeout`）。90 分の上限の alarm はそのまま。テスト（`inactivityTimeout869.test.ts`）は instance の作り直しを模した形で、直す前は落ちる。本番の Worker・公開データは変わらない（影の pipeline Worker だけ。deploy は `pipeline-deploy.yml`）。
 
+### Fixed — S2 の 429 が多い capture の再生が snapshot に無い要求で落ちていた（Fixes #868、Refs #758 #864）
+
+- S2 の参照リストの先読み（#669）は、歩きの「待ち」（arXiv の 15 秒の pacer の待ち・429 の後の待ち）の間だけ、時計で測った残りの時間に収まるときに送る。どの論文まで先読みが届くかは待ちが実際に何秒続いたかで決まり、ネットワークのある capture と、すぐ答えが返る再生とで変わる。S2 の 429 が多いほど待ちが多く、先読みが capture と違う要求を送る（snapshot `acc5-20261223` の mixture-of-experts は先読みの要求 23 本→17 本で `paper/search/match` の要求が、vision-transformer は先読みが capture では送らなかった `ARXIV:2102.04306/references` を送って exit 7。どちらも出力の lineage は同じだった）。#854 の arXiv の種ページの先読みと同じ種類。
+- オフラインの capture・再生（`PAPERPILOT_OFFLINE_CAPTURE` / `PAPERPILOT_OFFLINE_REPLAY`）では S2 の先読みをしない（`s2ReadAheadForRun`）。歩きが自分で各リストを取る。出力は同じ（#669 のテストが先読みのあり・なしで同じ lineage を固定している）。ふだんの生成（オフラインでない run）は今までどおり先読みする。公開データは変わらない。直した後は image を deploy して新しい `snapshot_id` で capture し直す（古い snapshot は先読みありで取ったもの）。
+
 ### Security — apps/api の hono を 4.13.28 に（Fixes #872）
 
 - `hono` を `^4.13.26` から `^4.13.28` に上げた（4.13.27・4.13.28 のセキュリティ修正: GHSA-mw99-gmf7-9h45〔HEAD の要求で streaming body を cancel しない、high〕、GHSA-fp85-3h2p-83r3、GHSA-4g8q-x826-x59j、GHSA-wc4m-2pcm-27j4、GHSA-35wx-x9pq-979x、GHSA-w7f3-43qv-6mx9、GHSA-j3r2-rrfw-mq2r ほか）。本番の設定（`wrangler.jsonc`）の `wrangler deploy --dry-run` で bundle が作れることを確かめた。公開データ・ふだんの生成は変わらない。
