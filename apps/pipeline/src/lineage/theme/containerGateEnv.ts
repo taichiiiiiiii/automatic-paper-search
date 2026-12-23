@@ -8,6 +8,23 @@
  * container-env.ts PIPELINE_GATE_TIP_ENV / _TREE_ENV; pinned equal by a test). */
 export const RUN_GATE_TIP_ENV = "PAPERPILOT_RUN_GATE_TIP";
 export const RUN_GATE_TREE_ENV = "PAPERPILOT_RUN_GATE_TREE";
+/**
+ * #921: the overlap switch (apps/api container-env.ts PIPELINE_GATE_OVERLAP_ENV;
+ * pinned equal by a test). The Durable Object sets it to
+ * {@link RUN_GATE_OVERLAP_OFF} for a start whose `gate` has `overlap: false`;
+ * the wrapper then fetches and restores T after the CLI (the sequential path,
+ * for parity runs and as a kill switch). Unset = overlapped (the default).
+ */
+export const RUN_GATE_OVERLAP_ENV = "PAPERPILOT_RUN_GATE_OVERLAP";
+export const RUN_GATE_OVERLAP_OFF = "off";
+/**
+ * #921: an overlapped preparation starts this long after the CLI was
+ * launched (the CLI loads its model first), and runs tar / git at
+ * {@link GATE_PREPARATION_NICE}. T's fetch + restore (~50 s) still ends long
+ * before a ~400 s CLI.
+ */
+export const GATE_PREPARATION_DELAY_MS = 10_000;
+export const GATE_PREPARATION_NICE = 10;
 /** The public repository whose tarball is T's tree (apps/api egress policy pins the same path). */
 export const GATE_REPOSITORY = "taichiiiiiiii/automatic-paper-search";
 export const GATE_TARBALL_ORIGIN = "https://codeload.github.com/";
@@ -49,6 +66,16 @@ export const RUN_GATE_PHASE_PATH = "/v1/phase/gate";
 /** One stdout line with the release upload's counts. */
 export const RUN_RELEASE_LINE_PREFIX = "PAPERPILOT_RUN_RELEASE ";
 const SHA1_RE = /^[0-9a-f]{40}$/;
+
+/**
+ * #921: whether T's fetch + restore overlap the CLI: unset or `on` = yes;
+ * anything else (`off`, a typo) = the sequential path (the older, known
+ * behaviour is the safe side of a kill switch).
+ */
+export function gateOverlapEnabled(env: Readonly<Record<string, string | undefined>>): boolean {
+  const v = env[RUN_GATE_OVERLAP_ENV];
+  return v === undefined || v === "on";
+}
 
 /** The run's gate request from env, or null (no gate). */
 export function gateRequest(

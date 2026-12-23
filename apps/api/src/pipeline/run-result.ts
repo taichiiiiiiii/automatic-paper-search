@@ -100,6 +100,15 @@ export interface GateVerdictSummary {
   restore_ms: number | null;
   /** #889: release/gate itself, ms; null when it did not run to a verdict. */
   gate_ms: number | null;
+  /**
+   * #921 (optional together: older wrappers send none of the three): T's
+   * fetch + restore overlapped the CLI; the overlapped attempt failed and
+   * ran once more after the CLI; the wait after the CLI for the overlapped
+   * attempt (ms; null on the sequential path or before any wait).
+   */
+  overlap?: boolean;
+  retried?: boolean;
+  wait_ms?: number | null;
 }
 
 export const GATE_SUMMARY_IDS = [
@@ -143,6 +152,8 @@ const GATE_VERDICT_KEYS = [
   "restore_ms",
   "gate_ms",
 ] as const;
+/** #921: all three or none (strict otherwise). */
+const GATE_VERDICT_SHAPE_KEYS = ["overlap", "retried", "wait_ms"] as const;
 
 /** #889: byte counts above this are not plausible (caps: 768 MiB tarball, 2 GiB tree). */
 export const MAX_GATE_BYTES = 4 * 1024 * 1024 * 1024;
@@ -154,11 +165,20 @@ export function parseGateVerdictSummary(value: unknown): GateVerdictSummary | nu
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   const keys = Object.keys(v);
+  const shaped = GATE_VERDICT_SHAPE_KEYS.filter((k) => Object.hasOwn(v, k)).length;
+  if (shaped !== 0 && shaped !== GATE_VERDICT_SHAPE_KEYS.length) return null;
   if (
-    keys.length !== GATE_VERDICT_KEYS.length ||
+    keys.length !== GATE_VERDICT_KEYS.length + shaped ||
     !GATE_VERDICT_KEYS.every((k) => Object.hasOwn(v, k))
   )
     return null;
+  // #921: the sequential path neither retried nor waited.
+  if (shaped !== 0) {
+    if (typeof v.overlap !== "boolean" || typeof v.retried !== "boolean") return null;
+    if (v.wait_ms !== null && !boundedInt(v.wait_ms, 2 * PIPELINE_MAX_RUN_MS)) return null;
+    if (!v.overlap && (v.retried || v.wait_ms !== null)) return null;
+    if (v.retried && v.wait_ms === null) return null;
+  }
   if (!inList(["pass", "fail", "error"], v.verdict) || v.mode !== "publish") return null;
   if (!boundedInt(v.failures, MAX_COUNT) || !boundedInt(v.attributed, MAX_COUNT)) return null;
   if (v.attributed > v.failures) return null;
@@ -209,6 +229,13 @@ export function parseGateVerdictSummary(value: unknown): GateVerdictSummary | nu
     fetch_ms: v.fetch_ms as number | null,
     restore_ms: v.restore_ms as number | null,
     gate_ms: v.gate_ms as number | null,
+    ...(shaped !== 0
+      ? {
+          overlap: v.overlap as boolean,
+          retried: v.retried as boolean,
+          wait_ms: v.wait_ms as number | null,
+        }
+      : {}),
   };
 }
 

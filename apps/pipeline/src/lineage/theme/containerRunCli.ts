@@ -78,6 +78,7 @@ import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotAr
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
 import type { GateVerdictSummary, ReleaseBundle, TipPreparation } from "./containerGate.js";
 import {
+  gateOverlapEnabled,
   gateRequest,
   RUN_GATE_LINE_PREFIX,
   RUN_GATE_PHASE_PATH,
@@ -703,18 +704,28 @@ function runChild(argv: string[], env: Record<string, string>): Promise<number> 
  * #918: starts T's fetch + restore for a run with `gate` (null without
  * one). Never rejects: when the gate module cannot be loaded or the start
  * throws, the gate falls back to fetching after the CLI (null).
+ * #921: null too when the start switched the overlap off
+ * (`PAPERPILOT_RUN_GATE_OVERLAP`, the sequential path); otherwise the
+ * preparation waits GATE_PREPARATION_DELAY_MS (the CLI loads its model) and
+ * runs tar / git at low priority.
  */
 export async function beginTipPreparation(
   gate: { tip: string; tree: string } | null,
   workParent: string,
-  load: () => Promise<Pick<typeof import("./containerGate.js"), "startTipPreparation">> = () =>
-    import("./containerGate.js"),
+  load: () => Promise<
+    Pick<typeof import("./containerGate.js"), "startTipPreparation" | "OVERLAPPED_PREPARATION">
+  > = () => import("./containerGate.js"),
   write: (line: string) => void = (line) => process.stderr.write(line),
+  env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<TipPreparation | null> {
   if (gate === null) return null;
+  if (!gateOverlapEnabled(env)) {
+    write("container-run: the overlap is off for this run: T is fetched after the CLI\n");
+    return null;
+  }
   try {
-    const { startTipPreparation } = await load();
-    return startTipPreparation({ request: gate, workParent });
+    const { startTipPreparation, OVERLAPPED_PREPARATION } = await load();
+    return startTipPreparation({ request: gate, workParent, ...OVERLAPPED_PREPARATION });
   } catch (e) {
     write(`container-run: T's fetch could not start alongside the CLI: ${(e as Error).message}\n`);
     return null;

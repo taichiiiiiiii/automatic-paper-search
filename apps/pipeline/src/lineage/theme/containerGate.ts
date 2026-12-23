@@ -73,6 +73,8 @@ import type { GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
 import {
+  GATE_PREPARATION_DELAY_MS,
+  GATE_PREPARATION_NICE,
   GATE_REPOSITORY,
   GATE_RESTORE_TIMEOUT_MS,
   GATE_RUN_TIMEOUT_MS,
@@ -83,14 +85,19 @@ import {
 } from "./containerGateEnv.js";
 
 export {
+  GATE_PREPARATION_DELAY_MS,
+  GATE_PREPARATION_NICE,
   GATE_REPOSITORY,
   GATE_RESTORE_TIMEOUT_MS,
   GATE_RUN_TIMEOUT_MS,
   GATE_TARBALL_MAX_BYTES,
   GATE_TARBALL_ORIGIN,
   GATE_TREE_MAX_BYTES,
+  gateOverlapEnabled,
   gateRequest,
   RUN_GATE_LINE_PREFIX,
+  RUN_GATE_OVERLAP_ENV,
+  RUN_GATE_OVERLAP_OFF,
   RUN_GATE_PHASE_PATH,
   RUN_GATE_TIP_ENV,
   RUN_GATE_TREE_ENV,
@@ -168,7 +175,35 @@ export interface GateVerdictSummary {
   restore_ms: number | null;
   /** #889: release/gate itself, ms; null when it did not run to a verdict. */
   gate_ms: number | null;
+  /**
+   * #921: T's fetch + restore ran alongside the CLI (false = the sequential
+   * path: the start's `overlap: false`, or no preparation could start).
+   */
+  overlap: boolean;
+  /**
+   * #921: the overlapped fetch/restore failed (`fetch_failed` / `timed_out`)
+   * and ran once more after the CLI; the phase numbers are that second
+   * attempt's, and `ms` includes it.
+   */
+  retried: boolean;
+  /**
+   * #921: how long the gate waited after the CLI for the overlapped
+   * preparation (its first attempt), ms; null on the sequential path or when
+   * the gate stopped before waiting (`no_output`). So
+   * `ms ≈ wait_ms + (retried ? fetch_ms + restore_ms : 0) + gate_ms`, and
+   * the overlap saved `fetch_ms + restore_ms - wait_ms` (when not retried).
+   */
+  wait_ms: number | null;
 }
+
+/** #921: how the gate's preparation ran (see GateVerdictSummary). */
+export type GateRunShape = Pick<GateVerdictSummary, "overlap" | "retried" | "wait_ms">;
+
+export const SEQUENTIAL_RUN: Readonly<GateRunShape> = Object.freeze({
+  overlap: false,
+  retried: false,
+  wait_ms: null,
+});
 
 /** #889: the phases a gate went through (null = not reached / not finished). */
 export type GatePhases = Pick<
@@ -276,7 +311,9 @@ const RESTORE_OUTPUT_MAX_BYTES = 64 * 1024 * 1024;
  * Runs one restore command until `deadline`. #918: asynchronous (the
  * restore runs while the theme CLI does, and the wrapper's event loop must
  * keep forwarding signals); killed at the deadline (`timed_out`) or when
- * `signal` aborts (`fetch_failed`, the preparation was abandoned).
+ * `signal` aborts (`fetch_failed`, the preparation was abandoned). #921:
+ * `nice` > 0 runs it as `nice -n <nice> <cmd>` (`nice` execs the command, so
+ * the killed pid is the command's own).
  */
 function run(
   cmd: string,
@@ -284,6 +321,7 @@ function run(
   cwd: string,
   deadline: number,
   signal?: AbortSignal,
+  nice = 0,
 ): Promise<{ code: number; out: string; err: string }> {
   if (Date.now() >= deadline) {
     return Promise.reject(
@@ -294,7 +332,8 @@ function run(
     return Promise.reject(new GateInputError("fetch_failed", `${cmd} ${args[0] ?? ""}: cancelled`));
   }
   return new Promise((done, reject) => {
-    const child = spawnChild(cmd, args as string[], {
+    const argv = nice > 0 ? ["-n", String(nice), cmd, ...args] : [...args];
+    const child = spawnChild(nice > 0 ? "nice" : cmd, argv, {
       cwd,
       env: { ...process.env, ...GIT_ENV },
       stdio: ["ignore", "pipe", "pipe"],
@@ -419,6 +458,9 @@ export async function checkUnpackedSize(
  * and the gate's worktree checkout no longer inflates. An object's id is the
  * SHA-1 of its uncompressed content, so `write-tree` (and the tree check) is
  * unchanged. `gc.auto 0`: no automatic repack during the gate.
+ *
+ * #921: `nice` > 0 runs every tar / git command at that niceness (the
+ * overlapped preparation, so it does not take CPU from the theme CLI).
  */
 export async function restoreTipRepo(
   parent: string,
@@ -427,6 +469,7 @@ export async function restoreTipRepo(
   tip: string,
   deadline: number = Date.now() + GATE_RESTORE_TIMEOUT_MS,
   signal?: AbortSignal,
+  nice = 0,
 ): Promise<{ repo: string; commit: string }> {
   const repo = join(parent, "repo");
   mkdirSync(repo, { recursive: true });
@@ -436,6 +479,7 @@ export async function restoreTipRepo(
     parent,
     deadline,
     signal,
+    nice,
   );
   if (untar.code !== 0) throw new GateInputError("fetch_failed", `tar: ${untar.err.slice(0, 200)}`);
   for (const args of [
@@ -448,10 +492,10 @@ export async function restoreTipRepo(
     ["config", "gc.auto", "0"],
     ["add", "-A", "-f", "."],
   ]) {
-    const r = await run("git", args, repo, deadline, signal);
+    const r = await run("git", args, repo, deadline, signal, nice);
     if (r.code !== 0) throw new Error(`git ${args.join(" ")}: ${r.err}`);
   }
-  const tree = (await run("git", ["write-tree"], repo, deadline, signal)).out;
+  const tree = (await run("git", ["write-tree"], repo, deadline, signal, nice)).out;
   if (tree !== expectedTree) {
     throw new GateInputError(
       "tree_mismatch",
@@ -465,6 +509,7 @@ export async function restoreTipRepo(
       repo,
       deadline,
       signal,
+      nice,
     )
   ).out;
   if (!SHA1_RE.test(commit)) throw new Error("git commit-tree gave no commit");
@@ -474,7 +519,7 @@ export async function restoreTipRepo(
   for (const name of readdirSync(repo)) {
     if (name !== ".git") rmSync(join(repo, name), { recursive: true, force: true });
   }
-  await run("git", ["update-ref", "refs/heads/gate-input", commit], repo, deadline, signal);
+  await run("git", ["update-ref", "refs/heads/gate-input", commit], repo, deadline, signal, nice);
   return { repo, commit };
 }
 
@@ -732,6 +777,7 @@ export function gateVerdictSummary(
   ms: number,
   reason: GateErrorReason | null,
   phases: Readonly<GatePhases> = NO_PHASES,
+  shape: Readonly<GateRunShape> = SEQUENTIAL_RUN,
 ): GateVerdictSummary {
   const int = (v: number | null) => (v === null ? null : Math.max(0, Math.round(v)));
   const first = verdict?.failures[0]?.gate ?? null;
@@ -754,6 +800,9 @@ export function gateVerdictSummary(
     fetch_ms: int(phases.fetch_ms),
     restore_ms: int(phases.restore_ms),
     gate_ms: int(phases.gate_ms),
+    overlap: shape.overlap,
+    retried: shape.overlap && shape.retried,
+    wait_ms: shape.overlap ? int(shape.wait_ms) : null,
   };
 }
 
@@ -883,6 +932,8 @@ export interface TipPreparation {
   readonly outcome: Promise<TipPreparationOutcome>;
   readonly dir: string;
   abort(): void;
+  /** #921: ends a pending start delay now (the gate is waiting: the CLI is done). */
+  hurry?(): void;
 }
 
 export interface TipPreparationOptions {
@@ -892,8 +943,51 @@ export interface TipPreparationOptions {
   fetchImpl?: typeof fetch;
   /** Budgets (defaults GATE_TARBALL_TIMEOUT_MS / GATE_TREE_MAX_BYTES / GATE_RESTORE_TIMEOUT_MS). */
   limits?: { fetchTimeoutMs?: number; treeMaxBytes?: number; restoreTimeoutMs?: number };
+  /**
+   * #921: wait this long before the fetch (the wrapper: GATE_PREPARATION_DELAY_MS
+   * after the CLI's launch, while it loads its model). `abort()` ends the wait.
+   */
+  startDelayMs?: number;
+  /** #921: run tar / git at GATE_PREPARATION_NICE (the wrapper's overlapped start). */
+  lowPriority?: boolean;
   now?: () => number;
   log?: (line: string) => void;
+}
+
+/** #921: the wrapper's overlapped start (delayed, low priority). */
+export const OVERLAPPED_PREPARATION: Readonly<
+  Pick<TipPreparationOptions, "startDelayMs" | "lowPriority">
+> = Object.freeze({ startDelayMs: GATE_PREPARATION_DELAY_MS, lowPriority: true });
+
+/**
+ * #921: resolves after `ms` or when `hurry` aborts, or rejects
+ * (`fetch_failed`, cancelled) when `signal` aborts.
+ */
+function abortableDelay(ms: number, signal: AbortSignal, hurry: AbortSignal): Promise<void> {
+  return new Promise((done, reject) => {
+    const cancelled = () => new GateInputError("fetch_failed", "cancelled before the fetch");
+    if (signal.aborted) {
+      reject(cancelled());
+      return;
+    }
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      hurry.removeEventListener("abort", onHurry);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(cancelled());
+    };
+    const onHurry = () => {
+      cleanup();
+      done();
+    };
+    const timer = setTimeout(onHurry, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (hurry.aborted) onHurry();
+    else hurry.addEventListener("abort", onHurry, { once: true });
+  });
 }
 
 /**
@@ -917,8 +1011,12 @@ export function startTipPreparation(opts: TipPreparationOptions): TipPreparation
       abort: () => {},
     };
   }
+  const nice = opts.lowPriority === true ? GATE_PREPARATION_NICE : 0;
+  const hurry = new AbortController();
+  const delayMs = opts.startDelayMs ?? 0;
   const prepare = async (): Promise<TipPreparationOutcome> => {
     try {
+      if (delayMs > 0) await abortableDelay(delayMs, controller.signal, hurry.signal);
       const tarball = join(dir, "tip.tar.gz");
       const fetchStarted = now();
       const bytes = await downloadTarball(tarballUrl(opts.request.tip), tarball, opts.fetchImpl, {
@@ -948,6 +1046,7 @@ export function startTipPreparation(opts: TipPreparationOptions): TipPreparation
         opts.request.tip,
         restoreDeadline,
         controller.signal,
+        nice,
       );
       phases.restore_ms = now() - restoreStarted;
       rmSync(tarball, { force: true });
@@ -956,7 +1055,12 @@ export function startTipPreparation(opts: TipPreparationOptions): TipPreparation
       return { ok: false, error, phases: { ...phases } };
     }
   };
-  return { outcome: prepare(), dir, abort: () => controller.abort() };
+  return {
+    outcome: prepare(),
+    dir,
+    abort: () => controller.abort(),
+    hurry: () => hurry.abort(),
+  };
 }
 
 /** #918: abandons a preparation, waits for it to stop, removes its directory. */
@@ -1035,11 +1139,13 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   const overlapped = prep !== null;
   // #889: each phase as far as it got.
   const phases: GatePhases = { ...NO_PHASES };
+  // #921: how the preparation ran (overlapped, retried, the wait after the CLI).
+  const shape: GateRunShape = { overlap: overlapped, retried: false, wait_ms: null };
   const fail = (reason: GateErrorReason, message: string) => {
     log(`container-gate: no verdict (${reason}): ${message}\n`);
     return {
       verdict: null,
-      summary: gateVerdictSummary(null, now() - started, reason, phases),
+      summary: gateVerdictSummary(null, now() - started, reason, phases, shape),
       release: null,
     };
   };
@@ -1059,15 +1165,20 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       log,
     };
     if (prep === null) prep = startTipPreparation(prepOpts);
+    // #921: the CLI is done: a delayed preparation starts now.
+    prep.hurry?.();
     const waitStarted = now();
     let outcome = await prep.outcome;
     if (overlapped) {
-      log(`container-gate: waited ${Math.round(now() - waitStarted)} ms for T after the CLI\n`);
+      shape.wait_ms = now() - waitStarted;
+      log(`container-gate: waited ${Math.round(shape.wait_ms)} ms for T after the CLI\n`);
       if (!outcome.ok && retryableAfterOverlap(outcome.error)) {
         log(
           `container-gate: the overlapped fetch/restore failed (${(outcome.error as Error).message}); retrying once\n`,
         );
+        shape.retried = true;
         await discardPreparation(prep);
+        // The retry is the sequential path (no delay, normal priority).
         prep = startTipPreparation(prepOpts);
         outcome = await prep.outcome;
       }
@@ -1130,7 +1241,7 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
     }
     return {
       verdict: reported,
-      summary: gateVerdictSummary(reported, now() - started, null, phases),
+      summary: gateVerdictSummary(reported, now() - started, null, phases, shape),
       release,
     };
   } catch (e) {
