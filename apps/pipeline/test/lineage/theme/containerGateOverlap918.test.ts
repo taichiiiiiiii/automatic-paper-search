@@ -229,7 +229,16 @@ describe("#918: T's fetch + restore overlap the theme CLI", () => {
     expect(ovLog.map(tmp)).toEqual(seqLog.map(tmp));
     expect(ovLog.length).toBeGreaterThan(3);
     const strip = (s: Record<string, unknown>) => {
-      const { ms: _ms, fetch_ms: _f, restore_ms: _r, gate_ms: _g, ...rest } = s;
+      // #921: and how the preparation ran (overlap / wait_ms)
+      const {
+        ms: _ms,
+        fetch_ms: _f,
+        restore_ms: _r,
+        gate_ms: _g,
+        overlap: _o,
+        wait_ms: _w,
+        ...rest
+      } = s;
       return rest;
     };
     expect(strip({ ...overlapped.summary })).toEqual(strip({ ...sequential.summary }));
@@ -475,11 +484,20 @@ describe("#918: T's fetch + restore overlap the theme CLI", () => {
           started.push(o);
           return fake;
         },
+        OVERLAPPED_PREPARATION: { startDelayMs: 7, lowPriority: true },
       }),
+      () => {},
+      {},
     );
     expect(got).toBe(fake);
+    // #921: the overlapped start is delayed and low priority
     expect(started).toEqual([
-      { request: { tip: "a".repeat(40), tree: "b".repeat(40) }, workParent: dir },
+      {
+        request: { tip: "a".repeat(40), tree: "b".repeat(40) },
+        workParent: dir,
+        startDelayMs: 7,
+        lowPriority: true,
+      },
     ]);
   });
 });

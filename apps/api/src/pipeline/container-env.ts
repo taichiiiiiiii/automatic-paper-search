@@ -115,24 +115,39 @@ export interface PipelineRunSpec {
 export interface PipelineGateRequest {
   tip: string;
   tree: string;
+  /**
+   * #921: `false` = fetch and restore T after the CLI (the sequential path:
+   * parity runs, kill switch). Absent = overlapped with the CLI (the
+   * default; a body's `overlap: true` is stored as absent).
+   */
+  overlap?: false;
 }
 
 /** #884: the wrapper's gate env (apps/pipeline containerGate.ts
  * RUN_GATE_TIP_ENV / RUN_GATE_TREE_ENV; a test pins the names equal). */
 export const PIPELINE_GATE_TIP_ENV = "PAPERPILOT_RUN_GATE_TIP";
 export const PIPELINE_GATE_TREE_ENV = "PAPERPILOT_RUN_GATE_TREE";
+/** #921: apps/pipeline containerGateEnv.ts RUN_GATE_OVERLAP_ENV / _OFF (pinned equal by a test). */
+export const PIPELINE_GATE_OVERLAP_ENV = "PAPERPILOT_RUN_GATE_OVERLAP";
+export const PIPELINE_GATE_OVERLAP_OFF = "off";
 
 const GATE_SHA_RE = /^[0-9a-f]{40}$/;
 
-/** #884: exactly `{tip, tree}` of 40 lower-case hex each; null = refused. */
+/**
+ * #884: exactly `{tip, tree}` of 40 lower-case hex each; #921: plus an
+ * optional boolean `overlap`. null = refused.
+ */
 export function parseGateRequest(value: unknown): PipelineGateRequest | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  const keys = Object.keys(v).sort();
+  const keys = Object.keys(v)
+    .filter((k) => k !== "overlap")
+    .sort();
   if (keys.length !== 2 || keys[0] !== "tip" || keys[1] !== "tree") return null;
   if (typeof v.tip !== "string" || !GATE_SHA_RE.test(v.tip)) return null;
   if (typeof v.tree !== "string" || !GATE_SHA_RE.test(v.tree)) return null;
-  return { tip: v.tip, tree: v.tree };
+  if (Object.hasOwn(v, "overlap") && typeof v.overlap !== "boolean") return null;
+  return { tip: v.tip, tree: v.tree, ...(v.overlap === false ? { overlap: false as const } : {}) };
 }
 
 /** #849: `snapshots/<slug>/<id>/` — the only form a start's `snapshot` may
@@ -342,6 +357,8 @@ export function pipelineContainerEnv(env: PipelineEnv, spec: PipelineRunSpec): C
   if (spec.gate !== undefined) {
     out[PIPELINE_GATE_TIP_ENV] = spec.gate.tip;
     out[PIPELINE_GATE_TREE_ENV] = spec.gate.tree;
+    // #921: only the sequential path is named (absent = overlapped).
+    if (spec.gate.overlap === false) out[PIPELINE_GATE_OVERLAP_ENV] = PIPELINE_GATE_OVERLAP_OFF;
   }
   for (const [name, secret] of CONTAINER_KEY_PLACEHOLDERS) {
     if (secrets[secret] !== undefined) out[name] = EGRESS_KEY_PLACEHOLDER;
