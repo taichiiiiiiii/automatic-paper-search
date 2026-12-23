@@ -110,7 +110,7 @@ describe("container-image.yml: embedding numbers (#860)", () => {
     expect(run).not.toContain("|| true\n          docker");
     for (const p of [
       "apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts",
-      "apps/pipeline/src/lineage/theme/topicEmbeddingReference-v2.json",
+      "apps/pipeline/src/lineage/theme/topicEmbeddingReference-v3.json",
       "apps/pipeline/src/lineage/theme/embeddingDrift.ts",
     ])
       expect(doc.on.pull_request.paths).toContain(p);
