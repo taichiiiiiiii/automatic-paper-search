@@ -12,132 +12,38 @@
  *   file (§8, I10): at every step exactly one writer, no bytes lost.
  */
 
-import { isServedRepoPath, servedThemeSlug } from "@paperpilot/core/served-paths";
-import { AUDITED_SLUGS, type JobKind } from "./rules.js";
+import {
+  planRollbackRevert as planSharedRevert,
+  type RevertPlan,
+  type RevertPlanInput,
+  type RevertVersionFiles,
+} from "@paperpilot/core/rollback-plan";
+import { AUDITED_SLUGS } from "./rules.js";
+
+export {
+  REVERT_REFUSAL,
+  type RevertOutcome,
+  revertOutcome,
+} from "@paperpilot/core/rollback-plan";
 
 /** path → sha256 of one version's served files (its manifest's `files`). */
 export type FileShas = Readonly<Record<string, string>>;
 
-export interface VersionFiles {
-  version_id: string;
-  kind: JobKind;
-  files: FileShas;
-  /** The files of the version it was built on (its parent version). */
-  parent_files: FileShas;
-}
+export type VersionFiles = RevertVersionFiles;
 
-export interface RollbackPlanInput {
-  /** Vp's files. */
-  target: FileShas;
-  /** The bad set in flip order (S1: default every version flipped after Vp). */
-  bad: readonly VersionFiles[];
-  /** Versions flipped after Vp that are NOT in the bad set (an explicit, narrower bad set). */
-  later_good?: readonly VersionFiles[];
-  /** The files of the tip T the revert is built on. */
-  tip: FileShas;
-  /** One-theme rollback: only this theme's directory. */
-  slug?: string | null;
+export type RollbackPlanInput = Omit<RevertPlanInput, "audited_slugs"> & {
   audited_slugs?: readonly string[];
-}
+};
 
-export interface RollbackPlan {
-  /** path → sha256 to put back (Vp's bytes). */
-  restore: Record<string, string>;
-  /**
-   * Paths a bad version added that Vp does not have and the tip still
-   * serves. Restoring them would DELETE them, which the Publisher never
-   * does (D-57-15): they are reported, never removed (#802).
-   */
-  would_delete: string[];
-  /**
-   * #802 D-57-16: the themes with a `would_delete` path. The whole theme is
-   * left as the tip has it (no entry in `restore`); the job reports
-   * `done(outcome: "held", held_slugs)` and a human PR removes the files.
-   */
-  held_slugs: string[];
-  /** S1: a later good version also changed the path; Vp's bytes still win, logged. */
-  conflicts: { path: string; version_ids: string[] }[];
-  /** S3: cannot be reverted simply → §7 step 3 (stay on Vp, keep the hold, alert). */
-  refuse: { path: string; reason: string }[];
-  /** S1: themes from reverted ingest/rebuild versions to requeue after Vr. */
-  requeue_slugs: string[];
-}
+export type RollbackPlan = RevertPlan;
 
-function changedPaths(v: VersionFiles): string[] {
-  const out = new Set<string>();
-  for (const p of new Set([...Object.keys(v.files), ...Object.keys(v.parent_files)])) {
-    if (v.files[p] !== v.parent_files[p]) out.add(p);
-  }
-  return [...out];
-}
-
-const sorted = (xs: Iterable<string>) => [...xs].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-
+/**
+ * #876: the DO side of the ONE revert plan (`@paperpilot/core/rollback-plan`,
+ * shared with the pipeline's `planRevert`), defaulting the audited themes to
+ * `AUDITED_SLUGS` (pinned to the audit fixture by a test).
+ */
 export function planRollbackRevert(input: RollbackPlanInput): RollbackPlan {
-  const audited = input.audited_slugs ?? AUDITED_SLUGS;
-  const slugFilter = input.slug ?? null;
-  const touching = new Map<string, VersionFiles[]>();
-  for (const v of input.bad) {
-    for (const p of changedPaths(v)) {
-      // Aggregates are rebuilt by the gate run (§5.2), never copied back.
-      const slug = isServedRepoPath(p) ? servedThemeSlug(p) : null;
-      if (slug === null) continue;
-      if (slugFilter !== null && slug !== slugFilter) continue;
-      const list = touching.get(p) ?? [];
-      list.push(v);
-      touching.set(p, list);
-    }
-  }
-  const goodTouch = new Map<string, string[]>();
-  for (const v of input.later_good ?? []) {
-    for (const p of changedPaths(v)) {
-      const list = goodTouch.get(p) ?? [];
-      list.push(v.version_id);
-      goodTouch.set(p, list);
-    }
-  }
-  const plan: RollbackPlan = {
-    restore: {},
-    would_delete: [],
-    held_slugs: [],
-    conflicts: [],
-    refuse: [],
-    requeue_slugs: [],
-  };
-  const requeue = new Set<string>();
-  for (const p of sorted(touching.keys())) {
-    const versions = touching.get(p)!;
-    const slug = servedThemeSlug(p)!;
-    const targetSha = input.target[p];
-    const tipSha = input.tip[p];
-    if (audited.includes(slug) && p.endsWith("/lineage.json") && tipSha !== targetSha) {
-      // S3 / G4(a): an audited theme's lineage.json is bound to the fixture
-      // sha (#802: only lineage.json; theme-feeds rewrites the side files).
-      plan.refuse.push({ path: p, reason: "audited theme changed since the target (re-audit)" });
-      continue;
-    }
-    const last = versions[versions.length - 1]!;
-    if (tipSha === undefined && last.files[p] !== undefined) {
-      // S3: the bad version left it, someone removed it on develop since — do not resurrect.
-      plan.refuse.push({ path: p, reason: "removed on develop after the bad version" });
-      continue;
-    }
-    const good = goodTouch.get(p);
-    if (good) plan.conflicts.push({ path: p, version_ids: good });
-    if (tipSha !== targetSha) {
-      if (targetSha === undefined) plan.would_delete.push(p);
-      else plan.restore[p] = targetSha;
-    }
-    if (versions.some((v) => v.kind === "ingest" || v.kind === "rebuild")) requeue.add(slug);
-  }
-  // #802 D-57-16: a theme with a would-be deletion is held whole.
-  const held = new Set(plan.would_delete.map((p) => servedThemeSlug(p)!));
-  for (const p of Object.keys(plan.restore)) {
-    if (held.has(servedThemeSlug(p)!)) delete plan.restore[p];
-  }
-  plan.held_slugs = sorted(held);
-  plan.requeue_slugs = sorted(requeue);
-  return plan;
+  return planSharedRevert({ ...input, audited_slugs: input.audited_slugs ?? AUDITED_SLUGS });
 }
 
 // ------------------------------------------------------------- I12 drift

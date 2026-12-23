@@ -19,6 +19,14 @@
  * with the rebuilt tree, like the data-only check.
  */
 
+import {
+  planRollbackRevert,
+  type RevertOutcome,
+  type RevertRefusal,
+  type RevertVersionFiles,
+  type RevertVersionKind,
+  revertOutcome,
+} from "@paperpilot/core/rollback-plan";
 import { describeFiles, type ReleaseFileEntry, removedPaths } from "./manifest.js";
 import {
   AGGREGATE_PATHS,
@@ -160,53 +168,90 @@ export function versionFiles(
   };
 }
 
+/** A version of the bad set (or a later good one) as its manifest describes it. */
+export interface RevertVersion {
+  version_id: string;
+  kind: RevertVersionKind;
+  files: Readonly<Record<string, ReleaseFileEntry>>;
+  /** The `files` of its parent version. */
+  parent_files: Readonly<Record<string, ReleaseFileEntry>>;
+}
+
+export interface PlanRevertInput {
+  /** Vp's `files`. */
+  vp: Readonly<Record<string, ReleaseFileEntry>>;
+  /** The bad versions in flip order (their manifests). */
+  bad: readonly RevertVersion[];
+  laterGood?: readonly RevertVersion[];
+  /** Served path → sha256 at the develop tip the revert is built on. */
+  tip: ReadonlyMap<string, string>;
+  /** One-theme rollback. */
+  slug?: string | null;
+  /** The audited themes (`auditedThemeSlugs(tree)` from T's audit fixture). */
+  audited: readonly string[];
+}
+
+export interface RevertPlanResult {
+  /** Paths to put back to Vp's bytes, sorted. */
+  restore: string[];
+  wouldDelete: string[];
+  held: string[];
+  /** #782 S3: §7 step 3 (stay on Vp, keep the hold, alert) — the job ends `stuck`. */
+  refuse: RevertRefusal[];
+  conflicts: { path: string; version_ids: string[] }[];
+  requeueSlugs: string[];
+  outcome: RevertOutcome;
+  /** `outcome === "unchanged"`: the tip already serves Vp's bytes where the bad versions changed. */
+  unchanged: boolean;
+}
+
+const shasOf = (files: Readonly<Record<string, ReleaseFileEntry>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(files).map(([path, e]) => [path, e.sha256]));
+
+const toShared = (v: RevertVersion): RevertVersionFiles => ({
+  version_id: v.version_id,
+  kind: v.kind,
+  files: shasOf(v.files),
+  parent_files: shasOf(v.parent_files),
+});
+
 /**
- * design 57 §7 step 2 with D-57-16 (#796, rewritten in #802): which paths a
- * rollback revert restores from Vp, and which themes it holds because
- * restoring them would DELETE a served path a bad version added (absent
- * from Vp, present at the tip).
- *
- * The Publisher never deletes a served path, not even in a revert
- * (D-57-15). So the revert is split:
- *  - `restore`: the paths of every theme with no would-be deletion, whose
- *    tip bytes differ from Vp (when `tipSha256` is given). The revert job
- *    commits these (ordinary gates, no deletion) — e.g. bad versions
- *    {modify A, add B}: A is restored now.
- *  - `held`: the slugs with at least one would-be deletion. The WHOLE theme
- *    is left as it is at the tip (restoring part of it would serve a mix of
- *    Vp's and the bad version's files) and named in the job's `held` outcome;
- *    a human PR (full validation) removes the added files on develop, and
- *    the operator's `retry_rollback` runs this plan again.
- *  - `unchanged`: nothing to restore and nothing held — the tip already
- *    serves Vp's bytes on every path the bad versions changed (the job ends
- *    `done(unchanged)`; e.g. the retry after the human PR).
- *
- * `changedByBad` = the P paths the bad versions themselves changed (their
- * `files` vs their parents' plus their `removed`); `tipPaths` = the served
- * paths at the develop tip the revert is built on; `tipSha256` = their
- * sha256 (optional: without it every Vp path counts as to-restore).
+ * design 57 §7 step 2 with D-57-16 (#796, rewritten in #802) and the S3
+ * refusals (#782): the Workflow side of the ONE revert plan
+ * (`@paperpilot/core/rollback-plan`, #876). The Publisher DO's
+ * `planRollbackRevert` calls the same function, so both sides end a job the
+ * same way (`revertOutcome`: stuck > held > unchanged > revert):
+ *  - `restore`: the paths of every theme with no would-be deletion whose tip
+ *    bytes differ from Vp (committed through the ordinary gates).
+ *  - `held`: the slugs with at least one would-be deletion (a bad version
+ *    added the path; the Publisher never deletes, D-57-15). The WHOLE theme
+ *    is left as it is at the tip; a human PR removes the added files and the
+ *    operator's `retry_rollback` runs this plan again.
+ *  - `refuse` (S3): an audited theme's `lineage.json` changed since Vp, or a
+ *    path the last bad version left was removed on develop since — nothing
+ *    is committed (`done(stuck)`).
+ *  - `unchanged`: nothing to restore, hold or refuse.
  */
-export function planRevert(
-  vpFiles: Readonly<Record<string, ReleaseFileEntry>>,
-  changedByBad: readonly string[],
-  tipPaths: ReadonlySet<string>,
-  tipSha256?: ReadonlyMap<string, string>,
-): { restore: string[]; wouldDelete: string[]; held: string[]; unchanged: boolean } {
-  const candidates: string[] = [];
-  const wouldDelete: string[] = [];
-  for (const path of sortedSet(changedByBad)) {
-    if (!isServedPath(path) || isAggregatePath(path)) continue; // aggregates are rebuilt
-    if (Object.hasOwn(vpFiles, path)) candidates.push(path);
-    else if (tipPaths.has(path)) wouldDelete.push(path);
-  }
-  const held = sortedSet(wouldDelete.map((path) => themeSlugOf(path) ?? path));
-  const heldSet = new Set(held);
-  const restore = candidates.filter((path) => {
-    if (heldSet.has(themeSlugOf(path) ?? path)) return false;
-    const tip = tipSha256?.get(path);
-    return !(tipPaths.has(path) && tip !== undefined && tip === vpFiles[path]!.sha256);
+export function planRevert(input: PlanRevertInput): RevertPlanResult {
+  const plan = planRollbackRevert({
+    target: shasOf(input.vp),
+    bad: input.bad.map(toShared),
+    later_good: (input.laterGood ?? []).map(toShared),
+    tip: Object.fromEntries([...input.tip].filter(([path]) => isServedPath(path))),
+    slug: input.slug ?? null,
+    audited_slugs: input.audited,
   });
-  return { restore, wouldDelete, held, unchanged: restore.length === 0 && held.length === 0 };
+  const outcome = revertOutcome(plan);
+  return {
+    restore: sortedSet(Object.keys(plan.restore)),
+    wouldDelete: plan.would_delete,
+    held: plan.held_slugs,
+    refuse: plan.refuse,
+    conflicts: plan.conflicts,
+    requeueSlugs: plan.requeue_slugs,
+    outcome,
+    unchanged: outcome === "unchanged",
+  };
 }
 
 /**
