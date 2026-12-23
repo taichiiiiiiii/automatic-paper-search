@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8b: ゲートの CLI の ingest の形（Refs #880 #875 #718 #782）
+
+- `gateCli.ts --mode ingest`（候補なし）: T の worktree で集計 3 つだけを T の `as_of` で作り直してゲートを流す（design 57 §5.2）。T にすでに入っている削除（人の PR）は拒まず判定の `removed` に記録し、G4(a) は `--cursor..T` で監査済みテーマの `lineage.json` が変わったら fixture の項目も変わったとき（再監査）だけ通す（その G3 は `allowReaudit`）。ingest では監査済みテーマの落ちを帰さない（`slug: null`、I6）
+- 判定の JSON に `mode`・`cursor`・`removed` を足した（Publisher DO の `parseGateSummary` が `mode` を要る）
+- 今の GitHub の promote・publish の判定とバイトは変わらない（gateParity の publish の 13 組がそのまま通る。ingest の 5 組を本物の CLI で足した）。本番は何も呼ばない
+- レビューの直し（#881）: 再監査は fixture の項目が `cursor..T` で変わり、かつ T の項目の `input_sha256` が T の `lineage.json` の sha256 と同じときだけ数える（`reviewed_at` だけの変更や、再監査の後の見ていない変更を通さない）。G4(b) をゲートの中で見る（作り直した品質表で、配っている監査済みテーマが `audited`・`golden_fixture` `passed` のまま）。基点 ≤ cursor ≤ T を要る。本物の CLI の組を 3 つ足した（PROBE1・PROBE2・正しい再監査）
 ### Fixed — ロールバックの hold の外し方の前からの穴（Refs #878 #876 #875）
 
 - `clear_rollback_hold` は確かめた先端 `reverted_tip` がいつも要る。計画まで進まずに stuck になったロールバック（`done(failed)`・リースの使い切り・オペレーターの印・孤立した記録）は `held_slugs` が空のままで、`confirm_ref_reverted: true` だけで外せ、次の取り込みが悪い版の足したファイルをまた配れた。今は 409 `reverted_tip_required`

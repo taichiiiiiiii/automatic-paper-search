@@ -493,3 +493,244 @@ describe("design 57 PR5: the Container gate vs today's promote (data-only table)
     });
   }
 });
+
+/**
+ * #880 (design 57 §12 PR8b): the gate's ingest form on the real CLIs. There
+ * is no GitHub arm (today nothing ingests): the property is that a T whose
+ * aggregates the GitHub writers built correctly rebuilds to T's own bytes
+ * (`changed: false`, the version's `data_commit` = T, §5.2), that a human
+ * PR's deletions already on T are recorded in `removed` instead of refused
+ * (§6.2, I8), and that T's own regressions are caught with the theme (G3)
+ * or, for an audited theme, unattributed (I6).
+ */
+describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
+  let sb: Sandbox;
+  let base: string;
+  const spawnReal = (cwd: string, cmds: Command[]): void => {
+    const log: SpawnRecord[] = [];
+    const spawn = nodeTsxSpawn(log);
+    for (const cmd of cmds) {
+      const r = spawn(cmd, { cwd });
+      if (r.exitCode !== 0) throw new Error(`${cmd.join(" ")}: ${log.at(-1)?.output}`);
+    }
+  };
+  const aggregatesAt = (cwd: string): Command[] => [
+    ...refreshWithoutInstall("themes", cwd, T0),
+    ["pnpm", "exec", "tsx", "apps/pipeline/src/release/derived/searchIndexCli.ts"],
+  ];
+  const servedOf = (ref: string): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const p of sb
+      .git("ls-tree", "-r", "--name-only", ref, "--", "data/published")
+      .split("\n")
+      .filter((l) => l !== "" && isServedPath(l))
+      .sort()) {
+      const blob = spawnSync("git", ["show", `${ref}:${p}`], {
+        cwd: sb.root,
+        maxBuffer: 64 * 1024 * 1024,
+      }).stdout;
+      out[p] = createHash("sha256").update(blob).digest("hex");
+    }
+    return out;
+  };
+  const ingestAt = (tip: string, over: { base?: string; cursor?: string } = {}) =>
+    runGate({
+      repo: sb.root,
+      tip,
+      base,
+      ...over,
+      mode: "ingest",
+      spawn: sharedSpawn([]),
+      refreshCommands: (tree, asOf) => refreshWithoutInstall("themes", tree, asOf),
+      workDir: sb.path(".."),
+      log: () => {},
+    });
+  const fromBase = (change?: () => void): string => {
+    sb.git("checkout", "-q", "-f", "develop");
+    sb.git("reset", "-q", "--hard", base);
+    if (change) change();
+    return sb.git("rev-parse", "HEAD");
+  };
+
+  beforeAll(() => {
+    sb = createSandbox({
+      copyData: [dirOf(UNAUDITED), dirOf(AUDITED), "data/published/identity-aliases-v1.json"],
+      files: { "data/published/conferences.json": [] },
+    });
+    spawnReal(sb.root, aggregatesAt(sb.root));
+    sb.git("add", "-A");
+    sb.git("commit", "-q", "-m", "T");
+    base = sb.git("rev-parse", "HEAD");
+  });
+
+  afterAll(() => sb?.cleanup());
+
+  const FIXTURES_REL = "data/config/lineage-audit-fixtures-v1.json";
+  const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+  /** Rewrite the audited theme's fixture entry; commits nothing. */
+  const editFixture = (edit: (entry: Record<string, unknown>) => void): void => {
+    const doc = json(sb, FIXTURES_REL);
+    const entry = doc.collections.find(
+      (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
+    );
+    edit(entry);
+    writeFileSync(sb.path(FIXTURES_REL), `${JSON.stringify(doc, null, 2)}\n`);
+  };
+  /** The audited theme's lineage, re-serialised (same content, new bytes). */
+  const reserialised = (indent: number): string =>
+    `${JSON.stringify(json(sb, lineage(AUDITED)), null, indent)}\n`;
+  const qualityRow = (ref: string) =>
+    JSON.parse(sb.git("show", `${ref}:data/published/lineage-quality-v1.json`)).collections.find(
+      (c: { collection_id: string }) => c.collection_id === `theme:${AUDITED}`,
+    );
+
+  it("pass: T with correct aggregates rebuilds to T's own bytes (no commit, data_commit = T)", async () => {
+    const tip = fromBase();
+    const v = await ingestAt(tip);
+    expect(v.failures).toEqual([]);
+    expect(v).toMatchObject({ mode: "ingest", verdict: "pass", changed: false, removed: [] });
+    expect(v.as_of).toBe(T0);
+    expect(v.files).toEqual(servedOf(tip));
+  });
+
+  it("pass: a human PR that deleted a theme (aggregates rebuilt) is recorded in removed", async () => {
+    const tip = fromBase(() => {
+      sb.git("rm", "-q", "-r", dirOf(UNAUDITED));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "human PR: remove a theme");
+    });
+    const v = await ingestAt(tip);
+    expect(v.failures).toEqual([]);
+    expect(v.verdict).toBe("pass");
+    expect(v.changed).toBe(false);
+    expect(v.files).toEqual(servedOf(tip));
+    const gone = Object.keys(servedOf(base)).filter((p) => p.startsWith(`${dirOf(UNAUDITED)}/`));
+    expect(gone.length).toBeGreaterThan(0);
+    expect(v.removed).toEqual(gone);
+  });
+
+  it("pass: a theme-feeds commit to an audited theme's side files", async () => {
+    const tip = fromBase(() => {
+      writeFileSync(sb.path(feed(AUDITED)), "<feed>weekly</feed>\n");
+      writeFileSync(sb.path(newPapers(AUDITED)), `${JSON.stringify({ papers: [] })}\n`);
+      sb.git("add", feed(AUDITED), newPapers(AUDITED));
+      sb.git("commit", "-q", "-m", "chore(theme-feeds): new papers and code links");
+    });
+    const v = await ingestAt(tip);
+    expect(v.failures).toEqual([]);
+    expect(v.verdict).toBe("pass");
+    expect(v.removed).toEqual([]);
+  });
+
+  it("fail: a regen commit that the publication gate would block → G3 with the theme (I5)", async () => {
+    const tip = fromBase(() => {
+      const d = json(sb, lineage(UNAUDITED));
+      d.edges = [];
+      writeFileSync(sb.path(lineage(UNAUDITED)), JSON.stringify(d));
+      sb.git("add", lineage(UNAUDITED));
+      sb.git("commit", "-q", "-m", "data(themes): regen");
+    });
+    const v = await ingestAt(tip);
+    expect(v.failures.map((f) => [f.slug, f.gate])).toEqual([[UNAUDITED, "G3"]]);
+  });
+
+  it("fail: an audited theme's lineage changed without a re-audit → not attributable (I6)", async () => {
+    const tip = fromBase(() => {
+      writeFileSync(
+        sb.path(lineage(AUDITED)),
+        `${JSON.stringify(json(sb, lineage(AUDITED)), null, 1)}\n`,
+      );
+      sb.git("add", lineage(AUDITED));
+      sb.git("commit", "-q", "-m", "audited change");
+    });
+    const v = await ingestAt(tip);
+    expect(v.verdict).toBe("fail");
+    expect(v.failures.map((f) => [f.slug, f.gate])).toEqual([[null, "G3"]]);
+    expect(v.failures[0]?.detail).toContain(`audited theme ${AUDITED}`);
+  });
+
+  // #881 review PROBE1: the fixture entry changed in cursor..T but only its
+  // reviewed_at; input_sha256 still binds the old bytes → not a re-audit.
+  it("fail (PROBE1): audited lineage changed, fixture only reviewed_at bumped (input_sha256 stale)", async () => {
+    const tip = fromBase(() => {
+      writeFileSync(sb.path(lineage(AUDITED)), reserialised(1));
+      editFixture((e) => {
+        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+      });
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "audited change, reviewed_at only");
+    });
+    const v = await ingestAt(tip);
+    expect(v.verdict).toBe("fail");
+    expect(v.failures.length).toBeGreaterThan(0);
+    expect(v.failures.every((f) => f.slug === null)).toBe(true);
+    expect(v.failures[0]?.gate).toBe("G3");
+    expect(v.failures[0]?.detail).toContain(`audited theme ${AUDITED}`);
+  });
+
+  // #881 review PROBE2: a correct re-audit at A, then an unreviewed change at B.
+  it("fail (PROBE2): re-audit at A then an unreviewed change at B — stale cursor fails, a cursor behind the base is rejected", async () => {
+    let a = "";
+    const tip = fromBase(() => {
+      const bytes = reserialised(1);
+      writeFileSync(sb.path(lineage(AUDITED)), bytes);
+      editFixture((e) => {
+        e.input_sha256 = sha(bytes);
+        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+      });
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "A: human re-audit PR");
+      a = sb.git("rev-parse", "HEAD");
+      writeFileSync(sb.path(lineage(AUDITED)), reserialised(3));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "B: unreviewed change to the audited theme");
+    });
+    // stale cursor (before A): the fixture entry changed in cursor..T, but it binds A's bytes
+    // (G3's publish guard lets it by — the fixture no longer binds the base's
+    // bytes — so G4 refuses it: (a) not a re-audit of T's bytes, (b) demoted)
+    const v = await ingestAt(tip, { cursor: base });
+    expect(v.verdict).toBe("fail");
+    expect(v.failures.every((f) => f.slug === null)).toBe(true);
+    expect(v.failures[0]?.gate).toBe("G4");
+    expect(v.failures.map((f) => f.detail).join("\n")).toMatch(/re-audit PR/);
+    expect(v.failures.map((f) => f.detail).join("\n")).toMatch(/must stay audited/);
+    // readers already at A (base = A) with a cursor left behind it: refused (base <= cursor <= T)
+    await expect(ingestAt(tip, { base: a, cursor: base })).rejects.toThrow(
+      /not an ancestor of \(or equal to\) the cursor/,
+    );
+    // base = cursor = A: B alone is an audited change without a re-audit
+    const w = await ingestAt(tip, { base: a, cursor: a });
+    expect(w.verdict).toBe("fail");
+    expect(w.failures.every((f) => f.slug === null)).toBe(true);
+  });
+
+  it("pass: a correct re-audit (fixture input_sha256 = T's lineage sha256) keeps the theme audited", async () => {
+    const tip = fromBase(() => {
+      const bytes = reserialised(1);
+      writeFileSync(sb.path(lineage(AUDITED)), bytes);
+      editFixture((e) => {
+        e.input_sha256 = sha(bytes);
+        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+      });
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "human re-audit PR");
+    });
+    const v = await ingestAt(tip);
+    expect(v.failures).toEqual([]);
+    expect(v).toMatchObject({ mode: "ingest", verdict: "pass", changed: false, removed: [] });
+    expect(v.gates.find((g) => g.id === "G4")?.status).toBe("passed");
+    expect(v.files).toEqual(servedOf(tip));
+    // the rebuilt table (= T's bytes, changed: false) keeps it audited, golden passed
+    const row = qualityRow(tip);
+    expect(row.publication_tier).toBe("audited");
+    expect(
+      row.audit.checks.find((c: { name: string }) => c.name === "golden_fixture")?.status,
+    ).toBe("passed");
+    expect(row.input_sha256).toBe(sha(read(sb, lineage(AUDITED))));
+  });
+});

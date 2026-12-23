@@ -6,6 +6,15 @@
  *     --candidate <dir> --allowed <path> [--allowed <path>...] \
  *     --event-time <YYYY-MM-DDTHH:MM:SSZ> [--out <verdict.json>] [--work-dir <dir>]
  *
+ *   tsx apps/pipeline/src/release/gate/gateCli.ts --mode ingest \
+ *     --repo <git checkout> --tip <T> --base <sha> [--cursor <sha>] \
+ *     [--out <verdict.json>] [--work-dir <dir>]
+ *
+ * `--mode ingest` (#880, design 57 §5.2): no candidate — T with the
+ * aggregates rebuilt at T's as_of; deletions already on T go to `removed`;
+ * G4(a) reads `cursor..T` (default cursor = base; base <= cursor <= T, a
+ * re-audit counts only when the fixture entry binds T's lineage.json, #881).
+ *
  * Writes the verdict JSON (`paperpilot-gate-verdict-v1`, see `gate.ts`) to
  * `--out` (when given) and to stdout; every child command's output goes to
  * stderr. Exit 0 = pass, 1 = a gate failed (the verdict says which, with the
@@ -20,32 +29,48 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isMain } from "../../shared/cli/isMain.js";
 import { promoteChildEnv, type SpawnFn } from "../promoteHooks.js";
-import { GateUsageError, runGate } from "./gate.js";
+import { type GateMode, GateUsageError, runGate } from "./gate.js";
 
 export interface GateCliArgs {
+  mode: GateMode;
   repo: string;
   tip: string;
   base: string;
-  candidate: string;
+  cursor: string | null;
+  candidate: string | null;
   allowed: string[];
-  eventTime: string;
+  eventTime: string | null;
   out: string | null;
   workDir: string | null;
 }
 
 const USAGE =
-  "usage: gateCli.ts --repo <dir> --tip <sha> --base <sha> --candidate <dir> " +
-  "--allowed <path>... --event-time <iso> [--out <file>] [--work-dir <dir>]";
+  "usage: gateCli.ts [--mode publish] --repo <dir> --tip <sha> --base <sha> --candidate <dir> " +
+  "--allowed <path>... --event-time <iso> [--out <file>] [--work-dir <dir>]\n" +
+  "       gateCli.ts --mode ingest --repo <dir> --tip <sha> --base <sha> [--cursor <sha>] " +
+  "[--out <file>] [--work-dir <dir>]";
 
 export function parseGateArgs(argv: readonly string[]): GateCliArgs {
-  const a: Partial<GateCliArgs> & { allowed: string[] } = { allowed: [], out: null, workDir: null };
+  const a: Partial<GateCliArgs> & { allowed: string[] } = {
+    allowed: [],
+    out: null,
+    workDir: null,
+    cursor: null,
+    candidate: null,
+    eventTime: null,
+  };
+  let mode: string | null = null;
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     const value = argv[i + 1];
     if (value === undefined || value.startsWith("--"))
       throw new GateUsageError(`${flag} needs a value`);
     i += 1;
-    if (flag === "--repo") a.repo = value;
+    if (flag === "--mode") {
+      if (mode !== null) throw new GateUsageError("--mode given twice");
+      mode = value;
+    } else if (flag === "--repo") a.repo = value;
+    else if (flag === "--cursor") a.cursor = value;
     else if (flag === "--tip") a.tip = value;
     else if (flag === "--base") a.base = value;
     else if (flag === "--candidate") a.candidate = value;
@@ -55,7 +80,23 @@ export function parseGateArgs(argv: readonly string[]): GateCliArgs {
     else if (flag === "--work-dir") a.workDir = value;
     else throw new GateUsageError(`unknown flag ${flag}`);
   }
-  for (const k of ["repo", "tip", "base", "candidate", "eventTime"] as const) {
+  if (mode !== null && mode !== "publish" && mode !== "ingest") {
+    throw new GateUsageError(`--mode must be publish or ingest, got ${mode}`);
+  }
+  a.mode = (mode ?? "publish") as GateMode;
+  for (const k of ["repo", "tip", "base"] as const) {
+    if (!a[k]) throw new GateUsageError(`missing --${k}`);
+  }
+  if (a.mode === "ingest") {
+    if (a.candidate !== null || a.allowed.length > 0 || a.eventTime !== null) {
+      throw new GateUsageError(
+        "--mode ingest takes no --candidate, --allowed or --event-time (T's as_of, §5.2)",
+      );
+    }
+    return a as GateCliArgs;
+  }
+  if (a.cursor !== null) throw new GateUsageError("--cursor is for --mode ingest");
+  for (const k of ["candidate", "eventTime"] as const) {
     if (!a[k]) throw new GateUsageError(`missing --${k === "eventTime" ? "event-time" : k}`);
   }
   if (a.allowed.length === 0) throw new GateUsageError("missing --allowed");
@@ -93,9 +134,13 @@ export async function main(
       repo: resolve(args.repo),
       tip: args.tip,
       base: args.base,
-      candidateDir: resolve(args.candidate),
-      allowedPaths: args.allowed,
-      eventTime: args.eventTime,
+      ...(args.mode === "ingest"
+        ? { mode: "ingest" as const, ...(args.cursor !== null ? { cursor: args.cursor } : {}) }
+        : {
+            candidateDir: resolve(args.candidate!),
+            allowedPaths: args.allowed,
+            eventTime: args.eventTime!,
+          }),
       spawn,
       workDir: args.workDir ?? undefined,
     });
