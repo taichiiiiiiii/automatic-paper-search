@@ -36,6 +36,7 @@ import {
   expansionGateBlocks,
   focusIds,
   IncompleteBuildError,
+  leftOutGateBlocks,
 } from "../fetch-state/completeness.js";
 import { FallbackProvider, type LabelledUsage, usageOf } from "../llm/fallback.js";
 import { fetchRelated } from "../shared/fetchRelated.js";
@@ -1609,6 +1610,17 @@ export async function buildThemeLineage(
         : {}),
     });
     if (blocked) throw new IncompleteBuildError(blocked);
+    // #618: a published node OpenAlex's batch answer left out is gone
+    // without a failed expansion, so the gate above never looked.
+    const leftOutBlocked = leftOutGateBlocks(completeness, {
+      publishedPath: outPath,
+      newNodes: orderedNodes,
+      newEdges: orderedEdges,
+      ...(excludeDatasetPapers
+        ? { isIntentionalExclusion: intentionalDatasetExclusion(excludedDatasetIds) }
+        : {}),
+    });
+    if (leftOutBlocked) throw new IncompleteBuildError(leftOutBlocked);
   }
 
   if (!allowEdgeless && orderedEdges.length === 0) {

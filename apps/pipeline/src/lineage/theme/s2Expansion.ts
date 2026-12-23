@@ -372,16 +372,22 @@ function rankAndCap(papers: ThemePaper[], limit: number): ThemePaper[] {
 class ScratchLedger implements BuildCompletenessForExpansion {
   attempted = 0;
   failed = 0;
+  /** #618: always forwarded (the gate judges what reached the build). */
+  readonly leftOut: string[] = [];
   expansionAttempted(): void {
     this.attempted += 1;
   }
   expansionFailed(): void {
     this.failed += 1;
   }
+  idsLeftOut(shortIds: readonly string[]): void {
+    this.leftOut.push(...shortIds);
+  }
   forward(to: BuildCompletenessForExpansion | null | undefined, recovered: boolean): void {
     if (!to) return;
     for (let i = 0; i < this.attempted; i++) to.expansionAttempted();
     if (!recovered) for (let i = 0; i < this.failed; i++) to.expansionFailed();
+    if (this.leftOut.length > 0) to.idsLeftOut?.(this.leftOut);
   }
 }
 

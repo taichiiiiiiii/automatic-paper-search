@@ -28,6 +28,21 @@ export function readVersionedCache(path: string, version: string): unknown {
   return obj.data;
 }
 
+/** #618: a top-level key of a versioned cache file other than `data`
+ * (`undefined` for a miss, a different `version`, or no such key). */
+export function readVersionedCacheKey(path: string, version: string, key: string): unknown {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf-8"));
+  } catch {
+    return undefined;
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (obj.schema_version !== version) return undefined;
+  return obj[key];
+}
+
 /** Like {@link readVersionedCache}, plus the optional `saved_at` stamp
  * (epoch ms; `null` for an entry written without one). `null` = any miss. */
 export function readVersionedCacheEntry(
@@ -48,15 +63,22 @@ export function readVersionedCacheEntry(
 }
 
 /** Atomically write `data` wrapped with `version`. `savedAt` (epoch ms)
- * adds a `saved_at` key for callers that expire entries (#533); without it
- * the bytes are exactly what they always were. */
+ * adds a `saved_at` key for callers that expire entries (#533); `extra`
+ * adds further top-level keys after it (#618: the relation cache's
+ * `left_out`). Without them the bytes are exactly what they always were. */
 export function writeVersionedCache(
   path: string,
   version: string,
   data: unknown,
   savedAt?: number,
+  extra?: Readonly<Record<string, unknown>>,
 ): void {
   const wrapped: Record<string, unknown> = { schema_version: version, data };
   if (savedAt !== undefined) wrapped.saved_at = savedAt;
+  if (extra) {
+    for (const [k, v] of Object.entries(extra)) {
+      if (k !== "schema_version" && k !== "data" && k !== "saved_at") wrapped[k] = v;
+    }
+  }
   atomicWriteText(path, pyJsonDumps(wrapped, { ensureAscii: false, indent: 2 }));
 }

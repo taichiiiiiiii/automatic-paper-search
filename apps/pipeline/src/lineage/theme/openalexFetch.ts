@@ -86,6 +86,11 @@ export interface OpenAlexDeps {
    * a logger without it (warn-only) gets no extra lines. */
   logger?: { warn: (msg: string) => void; info?: (msg: string) => void };
   email?: string | null;
+  /** #618: told the requested ids a readable 200 `filter=openalex:…` page
+   * left out (merged, expansion or pulled works OpenAlex's list view omits).
+   * `fetchRelated` records them with the relation so the theme build's
+   * gate can refuse a build that silently loses a published node this way. */
+  onLeftOut?: (shortIds: readonly string[]) => void;
 }
 
 interface HttpResponseLike {
@@ -362,8 +367,13 @@ class ByIdsTally {
     }
   }
 
+  /** Requested ids no readable page returned, in request order. */
+  missingIds(): string[] {
+    return [...this.requested].filter((id) => !this.returned.has(id));
+  }
+
   log(deps: OpenAlexDeps): void {
-    const missing = [...this.requested].filter((id) => !this.returned.has(id));
+    const missing = this.missingIds();
     const unrequested = [...this.returned].filter((id) => !this.requested.has(id));
     if (missing.length === 0 && unrequested.length === 0) return;
     deps.logger?.warn(
@@ -426,6 +436,8 @@ export async function fetchOpenAlexWorksByIds(
     tally.add(chunk, works as Record<string, unknown>[]);
   }
   tally.log(deps);
+  const leftOut = tally.missingIds();
+  if (leftOut.length > 0) deps.onLeftOut?.(leftOut);
   if (failedChunks > 0) {
     throw new OpenAlexTransientError(
       `openalex batch fetch lost ${failedChunks}/${chunks} chunk(s) (${cleaned.length} id(s) requested, ${results.length} resolved)`,

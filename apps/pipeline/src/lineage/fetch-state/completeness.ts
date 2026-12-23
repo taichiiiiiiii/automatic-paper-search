@@ -72,6 +72,10 @@ export class BuildCompleteness {
    * expansion failure they thin the artifact without misstating what it
    * is about, so they are recorded and gate only on shrinkage. */
   readonly supplementFailures: string[];
+  /** #618: OpenAlex short ids a readable 200 batch page left out during
+   * expansion. Never part of {@link asMeta} (the artifact's bytes do not
+   * change); read only by {@link leftOutGateBlocks}. */
+  readonly leftOutIds: Set<string> = new Set();
 
   constructor(init?: {
     subjectFailures?: readonly string[];
@@ -99,6 +103,10 @@ export class BuildCompleteness {
    * there too — the per-failure reason isn't tallied, only the count). */
   expansionFailed(_reason?: string | null): void {
     this.expansionsFailed += 1;
+  }
+
+  idsLeftOut(shortIds: readonly string[]): void {
+    for (const id of shortIds) this.leftOutIds.add(id);
   }
 
   supplementFailed(reason: string): void {
@@ -601,4 +609,80 @@ export function expansionGateBlocks(
     );
   }
   return null;
+}
+
+/** #618: published content that is gone because OpenAlex's batch answer
+ * left the work out. `filter=openalex:W1|W2…` answers 200 without the works
+ * its list view omits (merged ids, expansion works, pulled works since
+ * 2026-11-19), and that is not a failed expansion, so
+ * {@link expansionGateBlocks} never looks — a published node could vanish
+ * on a "complete" build. Returns a refusal when a published node
+ * `openalex:<left-out id>` (or a published edge touching one) is missing
+ * from the new build; `null` otherwise, and always `null` when nothing was
+ * left out or nothing is published yet. A missing node that shares a
+ * DOI/arXiv id with a new node under another id (a likely merge, #504) and
+ * R2-76's intentional exclusions are not counted. */
+export function leftOutGateBlocks(
+  completeness: Pick<BuildCompleteness, "leftOutIds">,
+  {
+    publishedPath,
+    newNodes,
+    newEdges,
+    isIntentionalExclusion,
+  }: Pick<ExpansionGateInput, "publishedPath" | "isIntentionalExclusion"> & {
+    newNodes: readonly unknown[];
+    newEdges: readonly unknown[];
+  },
+): string | null {
+  if (completeness.leftOutIds.size === 0) return null;
+  let graph: [unknown[], unknown[]] | null;
+  try {
+    graph = publishedGraph(publishedPath);
+  } catch (exc) {
+    // The publish guard owns an unreadable published artifact.
+    if (exc instanceof UnreadablePublishedArtifactError) return null;
+    throw exc;
+  }
+  if (graph === null) return null;
+  const [pubNodes, pubEdges] = graph;
+  const leftOut = new Set<string>();
+  for (const id of nodeIds(pubNodes)) {
+    if (id.startsWith("openalex:") && completeness.leftOutIds.has(id.slice("openalex:".length))) {
+      leftOut.add(id);
+    }
+  }
+  if (leftOut.size === 0) return null;
+  const intended = isIntentionalExclusion
+    ? intentionalLosses(pubNodes, pubEdges, isIntentionalExclusion)
+    : null;
+  const intendedNodes = new Set([...(intended?.nodes ?? []), ...(intended?.orphaned ?? [])]);
+  const newIds = nodeIds(newNodes);
+  const goneNodes = new Set([...leftOut].filter((id) => !newIds.has(id) && !intendedNodes.has(id)));
+  const merged = new Set(
+    mergedIdMatches(pubNodes, newNodes, goneNodes).likelyMerges.map(([o]) => o),
+  );
+  for (const id of merged) goneNodes.delete(id);
+  // An edge touching a left-out published node that the new build lacks
+  // (the node itself may have survived through another path).
+  const newEdgeKeys = edgeKeys(newEdges);
+  const goneEdges = new Set<string>();
+  for (const key of edgeKeys(pubEdges)) {
+    if (intended?.edges.has(key) || newEdgeKeys.has(key)) continue;
+    const ends = key.split("\u0000") as [string, string];
+    if (ends.some((id) => leftOut.has(id) && !merged.has(id) && !intendedNodes.has(id))) {
+      goneEdges.add(key);
+    }
+  }
+  if (goneNodes.size === 0 && goneEdges.size === 0) return null;
+  const parts: string[] = [];
+  if (goneNodes.size > 0) parts.push(dropped("node(s)", goneNodes));
+  if (goneEdges.size > 0) {
+    parts.push(dropped("edge(s)", new Set([...goneEdges].map((k) => k.replace("\u0000", " -> ")))));
+  }
+  return (
+    `OpenAlex's batch answer left out ${completeness.leftOutIds.size} requested id(s) ` +
+    `(merged, expansion or pulled works its list view omits) and ${parts.join(" and ")}. ` +
+    "Refusing to drop published content without a recorded failure (#618); check those " +
+    "works, or pass --allow-incomplete."
+  );
 }

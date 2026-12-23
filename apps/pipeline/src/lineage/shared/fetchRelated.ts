@@ -36,7 +36,11 @@ import {
 import type { OpenAlexPrefetcher } from "../theme/openalexPrefetch.js";
 import type { ThemePaper } from "../theme/openalexWork.js";
 import { s2CachedNeighbourOk, s2RelationEntryOk } from "../theme/payloadShape.js";
-import { readVersionedCache, writeVersionedCache } from "../theme/versionedCache.js";
+import {
+  readVersionedCache,
+  readVersionedCacheKey,
+  writeVersionedCache,
+} from "../theme/versionedCache.js";
 
 export const RELATION_CACHE_VERSION = "lineage-relation-cache-v1";
 /** Unauthenticated S2 quota is harsh; stay well under it. */
@@ -120,6 +124,19 @@ export async function s2Get(
 export interface BuildCompletenessForExpansion {
   expansionAttempted(): void;
   expansionFailed(reason?: string | null): void;
+  /** #618: OpenAlex short ids a readable batch page left out while
+   * expanding (fresh or from the relation cache's `left_out`). */
+  idsLeftOut?(shortIds: readonly string[]): void;
+}
+
+/** #618: the relation cache key that keeps the ids an OpenAlex batch page
+ * left out, so a cache hit tells the gate what a fresh fetch would. Written
+ * only when non-empty: every other entry keeps its exact bytes. */
+export const RELATION_CACHE_LEFT_OUT_KEY = "left_out";
+
+function cachedLeftOut(path: string): string[] {
+  const v = readVersionedCacheKey(path, RELATION_CACHE_VERSION, RELATION_CACHE_LEFT_OUT_KEY);
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
 /** `kind` is `"references"` or `"citations"`. Dispatches by paperId
@@ -137,6 +154,10 @@ export async function fetchRelated(
   const cachePath = relationCachePath(deps.cacheDir, s2Id, kind);
   const cached = readVersionedCache(cachePath, RELATION_CACHE_VERSION);
   if (Array.isArray(cached) && firstUnusable(cached, (p) => s2CachedNeighbourOk(p)) === null) {
+    if (s2Id.startsWith("openalex:")) {
+      const leftOut = cachedLeftOut(cachePath);
+      if (leftOut.length > 0) completeness?.idsLeftOut?.(leftOut);
+    }
     return cached as ThemePaper[];
   }
 
@@ -144,11 +165,29 @@ export async function fetchRelated(
 
   if (s2Id.startsWith("openalex:")) {
     const shortId = s2Id.slice("openalex:".length);
+    // #618: ids a readable batch page left out — recorded with the relation
+    // and handed to the ledger (the returned items are unchanged).
+    const leftOut: string[] = [];
+    const callDeps: FetchRelatedDeps = {
+      ...deps,
+      onLeftOut: (ids) => {
+        for (const id of ids) if (!leftOut.includes(id)) leftOut.push(id);
+        deps.onLeftOut?.(ids);
+      },
+    };
     try {
-      const items = await fetchRelatedViaOpenalex(shortId, kind, limit, deps);
-      writeVersionedCache(cachePath, RELATION_CACHE_VERSION, items);
+      const items = await fetchRelatedViaOpenalex(shortId, kind, limit, callDeps);
+      writeVersionedCache(
+        cachePath,
+        RELATION_CACHE_VERSION,
+        items,
+        undefined,
+        leftOut.length > 0 ? { [RELATION_CACHE_LEFT_OUT_KEY]: leftOut } : undefined,
+      );
+      if (leftOut.length > 0) completeness?.idsLeftOut?.(leftOut);
       return items;
     } catch (exc) {
+      if (leftOut.length > 0) completeness?.idsLeftOut?.(leftOut);
       if (exc instanceof OpenAlexTransientError) {
         deps.logger?.warn(
           `openalex ${kind} for ${shortId} incomplete (${exc.partial.length} usable); not caching: ${exc.message}`,
