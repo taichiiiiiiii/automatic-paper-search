@@ -298,6 +298,18 @@ describe("#884: codeload.github.com (the Container gate's tarball of T)", () => 
     expect((await call(`https://codeload.github.com${repo}${TIP}`)).res.status).toBe(200);
     expect(sent).toHaveLength(1);
   });
+
+  it("#886 re-review: a query string (even an empty `?`) is refused with query_not_allowed", async () => {
+    const { call, sent } = setup();
+    const exact = `https://codeload.github.com/taichiiiiiiii/automatic-paper-search/tar.gz/${TIP}`;
+    for (const url of [`${exact}?`, `${exact}?token=x`, `${exact}?ref=main`, `${exact}?a=1&b=2`]) {
+      const r = await call(url);
+      expect([r.res.status, url]).toEqual([403, url]);
+      expect(JSON.stringify(await r.res.json()), url).toContain("query_not_allowed");
+    }
+    expect(sent).toHaveLength(0);
+    expect((await call(`${exact}#frag`)).res.status).toBe(200);
+  });
 });
 
 describe("acceptance (5b): http: is refused for every host", () => {

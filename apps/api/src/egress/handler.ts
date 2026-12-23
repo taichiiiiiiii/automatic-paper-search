@@ -423,6 +423,11 @@ export function createEgressHandler(
     if (rule.pathPattern && !rule.pathPattern.test(url.pathname)) {
       return refuse("path_not_allowed", 403);
     }
+    // #886 re-review (low): a rule with one exact resource takes no query
+    // (`?` with an empty query included: nothing may ride along).
+    if (rule.noQuery && (url.search !== "" || url.href.includes("?"))) {
+      return refuse("query_not_allowed", 403);
+    }
     if (rule.pacerControl && (url.search !== "" || url.href.includes("?"))) {
       const decoded = [...url.searchParams].flat();
       return [url.search, ...decoded].some(mentionsConsumeText)

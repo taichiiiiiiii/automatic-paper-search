@@ -113,6 +113,8 @@ export interface EgressHostRule {
    * of `pathPrefixes`): one exact shape, so no encoded slash/dot or extra
    * segment rides along after an allowed prefix. */
   pathPattern?: RegExp;
+  /** #886 re-review: no query string at all (403 `query_not_allowed`). */
+  noQuery?: true;
 }
 
 export interface EgressQueryParamExemption {
@@ -191,6 +193,7 @@ export const STATIC_EGRESS_RULES: readonly EgressHostRule[] = [
     methods: ["GET"],
     pathPrefixes: ["/taichiiiiiiii/automatic-paper-search/tar.gz/"],
     pathPattern: /^\/taichiiiiiiii\/automatic-paper-search\/tar\.gz\/[0-9a-f]{40}$/,
+    noQuery: true,
     optIn: "gate",
   },
 ];
