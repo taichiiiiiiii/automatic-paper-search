@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -30,13 +31,16 @@ import {
   auditedThemeSlugs,
   auditedTierFailures,
   candidateShape,
+  duplicateFixtureFailures,
   GATE_VERDICT_SCHEMA,
   GateUsageError,
   type GateVerdict,
   isAuditBoundPath,
   reauditedSlugs,
+  removedByOf,
   runGate,
   timestampFailures,
+  unservedAuditedFailures,
 } from "../../../src/release/gate/gate.js";
 import { main as gateCliMain, parseGateArgs } from "../../../src/release/gate/gateCli.js";
 import {
@@ -401,6 +405,17 @@ describe("auditedChangeFailures: G4(a) binds lineage.json only (#802)", () => {
       expect(createHash("sha256").update(bytes).digest("hex"), slug).toBe(c.input_sha256);
       expect(isAuditBoundPath(lineage(slug))).toBe(true);
     }
+  });
+
+  it("#897: the repo's own audit fixture passes G4(b)'s fixture checks (one entry per theme, every theme served)", () => {
+    // promote and data-audit do not look at this state, but the gate refuses
+    // every publication while it holds: catch it in develop's CI instead.
+    expect(duplicateFixtureFailures(REAL)).toEqual([]);
+    const audited = auditedThemeSlugs(REAL);
+    expect(audited).not.toEqual([]);
+    expect(
+      unservedAuditedFailures(audited, (slug) => existsSync(join(REAL, lineage(slug)))),
+    ).toEqual([]);
   });
 
   it("#876 (4): a file added later to an audited directory is not audit-bound (G1/G2 still apply)", () => {
@@ -794,7 +809,7 @@ describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
     const pub = await gate(scripted([]));
     expect(pub.verdict).toBe("fail");
     expect(failed(pub)).toContainEqual([null, "G4"]);
-    expect(auditedThemeSlugs(repo)).toEqual([...new Set(auditedThemeSlugs(repo))]);
+    expect(auditedThemeSlugs(repo)).toEqual([AUDITED]);
   });
 
   it("#884: removed_by names the commit that deleted each removed path (and the first-parent commit that landed it)", async () => {
@@ -839,6 +854,99 @@ describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
         },
       ].sort((a, b) => (a.path < b.path ? -1 : 1)),
     );
+  });
+
+  describe("#897: removed_by.commit after an earlier deletion was reverted", () => {
+    const path = lineage(UNAUDITED);
+    const del = (message: string): string => {
+      g("rm", "-q", path);
+      return commit(message);
+    };
+    const restore = (): string => {
+      put(repo, path, realFile(path));
+      return commit("restore the theme");
+    };
+    /** Merges `side` into develop; `evil`: the merge commit itself drops the path. */
+    const merge = (evil: boolean): string => {
+      g("checkout", "-q", "develop");
+      g("merge", "-q", "--no-ff", "--no-commit", "side");
+      if (evil) g("rm", "-q", "-f", "--ignore-unmatch", path);
+      return commit("Merge side");
+    };
+    const shas = (base: string) =>
+      removedByOf(repo, base, tip, [path]).map((r) => [r.commit?.sha, r.landed?.sha]);
+
+    it("deleted and restored on develop, then dropped by a merge itself: the merge", () => {
+      const base = tip;
+      g("checkout", "-q", "-b", "side");
+      put(repo, feed(AUDITED), "<feed>side</feed>\n");
+      commit("side: unrelated");
+      g("checkout", "-q", "develop");
+      del("old deletion, reverted next");
+      restore();
+      const evil = merge(true);
+      expect(shas(base)).toEqual([[evil, evil]]);
+    });
+
+    it("deleted and restored on the merged branch, then dropped by the merge itself: the merge", () => {
+      const base = tip;
+      g("checkout", "-q", "-b", "side");
+      del("side: old deletion, reverted next");
+      restore();
+      put(repo, feed(AUDITED), "<feed>side</feed>\n");
+      commit("side: unrelated");
+      const evil = merge(true);
+      expect(shas(base)).toEqual([[evil, evil]]);
+    });
+
+    it("the merge takes the absence of a branch that forked while it was deleted: the merge", () => {
+      const base = tip;
+      del("old deletion, reverted next");
+      g("checkout", "-q", "-b", "side");
+      put(repo, feed(AUDITED), "<feed>side</feed>\n");
+      commit("side: unrelated");
+      g("checkout", "-q", "develop");
+      restore();
+      const evil = merge(true);
+      expect(shas(base)).toEqual([[evil, evil]]);
+    });
+
+    it("deleted and restored on develop, then deleted in a merged PR: the PR's commit", () => {
+      const base = tip;
+      del("old deletion, reverted next");
+      restore();
+      g("checkout", "-q", "-b", "side");
+      const pr = del("side: delete the theme");
+      g("checkout", "-q", "develop");
+      put(repo, feed(AUDITED), "<feed>meanwhile</feed>\n");
+      commit("theme-feeds meanwhile");
+      const landed = merge(false);
+      expect(shas(base)).toEqual([[pr, landed]]);
+    });
+
+    it("dropped by a merge inside the PR, after a reverted deletion there: that inner merge", () => {
+      const base = tip;
+      g("checkout", "-q", "-b", "inner");
+      put(repo, feed(AUDITED), "<feed>inner</feed>\n");
+      commit("inner: unrelated");
+      g("checkout", "-q", "develop");
+      g("checkout", "-q", "-b", "side");
+      del("side: old deletion, reverted next");
+      restore();
+      g("merge", "-q", "--no-ff", "--no-commit", "inner");
+      g("rm", "-q", "-f", path);
+      const innerMerge = commit("side: merge inner and drop the theme");
+      const landed = merge(false);
+      expect(shas(base)).toEqual([[innerMerge, landed]]);
+    });
+
+    it("deleted, restored and deleted again by plain commits: the last deletion", () => {
+      const base = tip;
+      del("old deletion, reverted next");
+      restore();
+      const last = del("delete again");
+      expect(shas(base)).toEqual([[last, last]]);
+    });
   });
 });
 

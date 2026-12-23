@@ -164,9 +164,9 @@ export interface GateVerdict {
   removed: string[] | null;
   /**
    * #884 (D-57-15, #881 review): for each path of `removed`, the commit that
-   * deleted it (`commit`: the history walk with git's default
-   * simplification, so a merged PR's own commit; a deletion made in a merge
-   * itself is that merge) and the commit of the tip's first-parent line that
+   * deleted it (`commit`: looked for in what `landed` brought in, so a merged
+   * PR's own commit; a deletion made in a merge itself is that merge, #897)
+   * and the commit of the tip's first-parent line that
    * landed it (`landed`: the merge or the same commit). Null where git finds
    * none (e.g. the first-parent line does not pass through the base). Lets a
    * reader check afterwards that only human PRs deleted (the GitHub App's
@@ -359,10 +359,23 @@ function commitRefs(out: string): CommitRef[] {
 }
 
 /**
- * #884: for each removed path, the newest commit in `base..tip` that deleted
- * it (see `GateVerdict.removed_by`). `--no-renames`: a rename counts as the
- * deletion of the old path. A deletion made in a merge commit itself (not
- * on any parent) is found by diffing merges against their first parent.
+ * #884: for each removed path, who deleted it (see `GateVerdict.removed_by`).
+ * Not used for the verdict.
+ *
+ * `landed`: the newest deletion on the tip's first-parent line (merges
+ * diffed against their first parent). `--no-renames`: a rename counts as the
+ * deletion of the old path.
+ *
+ * `commit`: the first commit of git's default history simplification over
+ * what `landed` brought in (`landed^1..landed`: the merged branch, or
+ * `landed` alone), so an older deletion that was reverted since is not named
+ * (#897). The path is absent at the end of that range, and the walk follows
+ * the one parent that lacks it too until a commit whose parents have it: the
+ * deletion, also when a merge commit itself made it. No `--diff-filter` or
+ * `--diff-merges` here: the former hides such a merge, the latter also shows
+ * the merges that only took a parent's deletion. Where the range has none (the
+ * merge took the absence of a branch that never deleted the path) it is
+ * `landed` itself.
  */
 export function removedByOf(
   repo: string,
@@ -370,38 +383,20 @@ export function removedByOf(
   tip: string,
   removed: readonly string[],
 ): RemovedBy[] {
-  const walk = (path: string, firstParent: boolean): CommitRef | null => {
-    const r = git(repo, [
-      "log",
-      ...(firstParent ? ["--first-parent"] : []),
+  const newest = (path: string, range: string, options: readonly string[]): CommitRef | null => {
+    const args = ["log", ...options, `--format=${NUL_FIELDS}`, "--no-patch", range, "--", path];
+    const r = git(repo, args);
+    return r.code === 0 ? (commitRefs(r.out)[0] ?? null) : null;
+  };
+  return [...removed].sort().map((path) => {
+    const landed = newest(path, `${base}..${tip}`, [
+      "--first-parent",
       "--diff-merges=first-parent",
       "--no-renames",
       "--diff-filter=D",
-      `--format=${NUL_FIELDS}`,
-      "--no-patch",
-      `${base}..${tip}`,
-      "--",
-      path,
     ]);
-    if (r.code !== 0) return null;
-    return commitRefs(r.out)[0] ?? null;
-  };
-  return [...removed].sort().map((path) => {
-    const landed = walk(path, true);
-    // default simplification follows the parent the path disappeared on
-    // (a merged PR's own commit); a deletion made in a merge falls back to it
-    const own = git(repo, [
-      "log",
-      "--no-renames",
-      "--diff-filter=D",
-      `--format=${NUL_FIELDS}`,
-      "--no-patch",
-      `${base}..${tip}`,
-      "--",
-      path,
-    ]);
-    const commit = (own.code === 0 ? commitRefs(own.out)[0] : undefined) ?? landed;
-    return { path, commit, landed };
+    const range = landed ? `${landed.sha}^1..${landed.sha}` : `${base}..${tip}`;
+    return { path, commit: newest(path, range, []) ?? landed, landed };
   });
 }
 
