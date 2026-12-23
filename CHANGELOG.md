@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Security — apps/api の hono を 4.13.28 に（Fixes #872）
+
+- `hono` を `^4.13.26` から `^4.13.28` に上げた（4.13.27・4.13.28 のセキュリティ修正: GHSA-mw99-gmf7-9h45〔HEAD の要求で streaming body を cancel しない、high〕、GHSA-fp85-3h2p-83r3、GHSA-4g8q-x826-x59j、GHSA-wc4m-2pcm-27j4、GHSA-35wx-x9pq-979x、GHSA-w7f3-43qv-6mx9、GHSA-j3r2-rrfw-mq2r ほか）。本番の設定（`wrangler.jsonc`）の `wrangler deploy --dry-run` で bundle が作れることを確かめた。公開データ・ふだんの生成は変わらない。
+
 ### Fixed — snapshot-capture の run.json の step が bash の文法の誤りで必ず落ちていた（Refs #864）
 
 - `snapshot-capture.yml` の「Write run.json」は単引用符で囲んだ `node -e '…'` の中に、JS のコメントのアポストロフィ（#860・#864 で足した「runner's」「run's」）があり、引用がそこで閉じて bash が step 全体を拒んでいた（run 51223343193 の flash-attention）。#861 の後の capture は run.json を書けず upload もされない。コメントからアポストロフィを外し、すべてのワークフローと setup-pnpm の bash の `run:` を `bash -n` で確かめるテストを足した。
