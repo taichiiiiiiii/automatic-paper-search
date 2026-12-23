@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 問い合わせの無い間のあとで Container の run が SIGTERM を受けていた（Fixes #869、Refs #758）
+
+- Container の「何分 DO に呼び出しが無くても止めない」時間（`setInactivityTimeout`）は Durable Object の**その instance だけ**の設定で、作り直された instance は持たない（Cloudflare の文書: 作り直された DO は timeout なしで始まる。Container が動いているなら constructor で設定し直す）。これまでは start した instance だけが設定していたため、誰も呼ばない間（140〜170 秒）にその instance が退避されると、次の `/status` で作られた新しい instance には timeout が無く、その呼び出しが終わって少しで Container が止められていた（exit 143、#869 の 2 本）。始めから 20 秒ごとに問い合わせた run は最初の instance が残り、最後まで動いていた。
+- `PipelineContainer` の constructor（Container が動いているとき、`blockConcurrencyWhile` の中で）と `status`・`alarm`・要約の受け取りの先頭で、同じ timeout（90 分）を設定し直す（`resumeInactivityTimeout`）。90 分の上限の alarm はそのまま。テスト（`inactivityTimeout869.test.ts`）は instance の作り直しを模した形で、直す前は落ちる。本番の Worker・公開データは変わらない（影の pipeline Worker だけ。deploy は `pipeline-deploy.yml`）。
+
 ### Fixed — snapshot-capture の run.json の step が bash の文法の誤りで必ず落ちていた（Refs #864）
 
 - `snapshot-capture.yml` の「Write run.json」は単引用符で囲んだ `node -e '…'` の中に、JS のコメントのアポストロフィ（#860・#864 で足した「runner's」「run's」）があり、引用がそこで閉じて bash が step 全体を拒んでいた（run 51223343193 の flash-attention）。#861 の後の capture は run.json を書けず upload もされない。コメントからアポストロフィを外し、すべてのワークフローと setup-pnpm の bash の `run:` を `bash -n` で確かめるテストを足した。

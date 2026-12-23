@@ -31,6 +31,7 @@ import {
   type RunStore,
   reconcileEndedRun,
   recordRunSummary,
+  resumeInactivityTimeout,
   type StartGate,
   settleAfterSummary,
   startPipelineRun,
@@ -144,6 +145,28 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
   /** #847: output writes in flight (the manifest waits for them). */
   private readonly inflight = new InflightOutputs();
 
+  constructor(ctx: DurableObjectState, env: PipelineEnv) {
+    super(ctx, env);
+    // #869: a restarted instance (eviction while nobody called it, a
+    // deploy, a runtime move) starts WITHOUT the inactivity timeout that
+    // the starting instance set, and the runtime then stops the running
+    // Container shortly after this instance goes idle (SIGTERM, exit 143).
+    // The documented remedy: set it again in the constructor when the
+    // container is already running, before any request runs.
+    const container = ctx.container as unknown as ContainerControl | undefined;
+    if (container?.running) {
+      void ctx.blockConcurrencyWhile(() => this.keepAlive());
+    }
+  }
+
+  /** #869: re-applies the inactivity timeout when the Container runs. */
+  private keepAlive(): Promise<boolean> {
+    return resumeInactivityTimeout({
+      container: this.container(),
+      log: (line) => console.log(line),
+    });
+  }
+
   private container(): ContainerControl {
     const c = this.ctx.container;
     if (!c) throw new TypeError("PipelineContainer has no container (wrangler containers entry)");
@@ -195,6 +218,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
   }
 
   async status() {
+    await this.keepAlive();
     // #849: a Container that ended unobserved gets its record closed here
     // (from the summary's exit code, else unknown) before it is reported.
     await reconcileEndedRun({
@@ -213,6 +237,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   /** #841: the wrapper's summary, via the RunResult intercept. */
   async recordSummary(runId: string, summary: RunSummary): Promise<DeliverResult> {
+    await this.keepAlive();
     const r = await recordRunSummary(this.store(), runId, summary);
     if (r.ok) {
       // #849: close the record now if the Container already ended, else
@@ -280,6 +305,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   /** The hard ceiling (PIPELINE_MAX_RUN_MS after start). */
   override async alarm(): Promise<void> {
+    await this.keepAlive();
     // #849: before the ceiling a still-running Container re-arms the alarm
     // (PIPELINE_SETTLE_MS); an ended one has its record closed.
     const r = await pipelineAlarm({
