@@ -260,7 +260,7 @@ describe("#802 clear_rollback_hold hardening (#797 review)", () => {
     const r = await w.call("clear_rollback_hold", {
       channel: "prod",
       rollback_id: rollbackId,
-      confirm_ref_reverted: true,
+      reverted_tip: w.git.writeDevelop({}, "human"),
     });
     expect([r.status, r.body.error]).toEqual([409, "hold_of_another_rollback"]);
     expect(r.body.hold_rollback_id).toBe("r-other");

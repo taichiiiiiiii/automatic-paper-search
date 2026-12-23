@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — ロールバックの hold の外し方の前からの穴（Refs #878 #876 #875）
+
+- `clear_rollback_hold` は確かめた先端 `reverted_tip` がいつも要る。計画まで進まずに stuck になったロールバック（`done(failed)`・リースの使い切り・オペレーターの印・孤立した記録）は `held_slugs` が空のままで、`confirm_ref_reverted: true` だけで外せ、次の取り込みが悪い版の足したファイルをまた配れた。今は 409 `reverted_tip_required`
+- slug を絞ったロールバックの `done(held)`・`done(stuck)` は、その slug 以外の `held_slugs` を 409 `held_slug_outside_rollback` で拒む
+- 古い `reverted_tip` を次の取り込みの先端に結びつけるのは PR8c（#878 (b)）。本番は変わらない（Publisher DO は `PUBLISHER_ENABLED` が無いので無効のまま）
+
 ### Changed — 段階 3 PR8a: ロールバックの revert の計画を 1 つに、ロールバックの版はゲートの判定を DO が確かめる（Refs #876 #875 #718 #782）
 
 - design 57 §12 の「PR8 で扱うこと」(1)〜(4) のうち App の要らない部分。pipeline の `planRevert` と Publisher DO の `planRollbackRevert` を `@paperpilot/core/rollback-plan` の 1 つの関数にし、仕事の終わり方（stuck ＞ held ＞ unchanged ＞ revert）も同じ関数（`revertOutcome`）で決める。pipeline の側に無かった S3 の止め（監査済みテーマの `lineage.json` が Vp の後に変わった・Vp にあり人が develop で消したパスを生き返らせない）が入った
