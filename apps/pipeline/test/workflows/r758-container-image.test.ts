@@ -161,4 +161,17 @@ describe("docker/pipeline/Dockerfile (#758)", () => {
     expect(entry).toContain("NODE_EXTRA_CA_CERTS");
     expect(entry).toContain("/etc/cloudflare/certs/cloudflare-containers-ca.crt");
   });
+
+  it("#892: tini is PID 1 behind the entrypoint (orphans are reaped), proven in the image", () => {
+    expect(dockerfile).toMatch(/apt-get install -y --no-install-recommends git tini/);
+    const entry = readFileSync(join(root, "docker/pipeline/entrypoint.sh"), "utf8");
+    expect(entry).toMatch(
+      /if \[ "\$\$" = 1 \] && \[ -x \/usr\/bin\/tini \]; then\n\s+exec \/usr\/bin\/tini -- "\$@"/,
+    );
+    // the CA export comes first, so the run wrapper still inherits it
+    expect(entry.indexOf("NODE_EXTRA_CA_CERTS=")).toBeLessThan(entry.indexOf("tini"));
+    const wf = readFileSync(join(root, ".github/workflows/container-image.yml"), "utf8");
+    expect(wf).toContain("PID 1 reaps orphans behind the entrypoint (#892)");
+    expect(wf).toMatch(/comm === "tini" && zombies\.length === 0/);
+  });
 });

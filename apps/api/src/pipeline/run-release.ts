@@ -479,6 +479,12 @@ export async function recordReleaseObject<R extends ReleaseRunRecord>(
 ): Promise<StoreReleaseResult> {
   const { store, bucket } = deps;
   if (bucket === undefined) return { ok: false, error: "no_bucket" };
+  // #892: everything that is not a storage call is awaited BEFORE the read.
+  // A Durable Object's input gate stays closed only across storage calls; a
+  // WebCrypto await between get() and put() lets another upload of the same
+  // run read the same record, and the later put() drops the earlier entry
+  // (the manifest then fails with objects_missing).
+  const git_blob = await gitBlobSha(bytes);
   const cur = await store.get();
   const closed = openRunCheck(cur, runId);
   if (closed !== null || cur === null) return { ok: false, error: closed ?? "stale_run" };
@@ -491,7 +497,6 @@ export async function recordReleaseObject<R extends ReleaseRunRecord>(
   const used = release.objects.reduce((n, o) => n + o.bytes, 0);
   if (used + bytes.byteLength > PIPELINE_RELEASE_MAX_RUN_BYTES)
     return { ok: false, error: "too_large" };
-  const git_blob = await gitBlobSha(bytes);
   const entry: ReleaseObjectEntry = { sha256, bytes: bytes.byteLength, git_blob, stored: false };
   await store.put({ ...cur, release: { ...release, objects: [...release.objects, entry] } });
   const update = async (fn: (objects: ReleaseObjectEntry[]) => ReleaseObjectEntry[]) => {
@@ -574,6 +579,19 @@ const sortedKeys = (o: Record<string, unknown>): string[] =>
  * verdict is `pass`; per-gate times are not measured, 0 — the total is the
  * summary's `gate_ms`), `files` sized and blob-identified from the stored
  * objects. Null when a file's object is not among `objects` (stored).
+ *
+ * #892: what this manifest is NOT.
+ *  - It is never registered with the Publisher DO, never pointed at and
+ *    never served: the gated tree's code ran in the same Container and can
+ *    forge the verdict (design 57 §12 PR8c (7)), so it is an observation.
+ *    The pipeline Worker has no binding or import that could register it
+ *    (release890/release892 tests).
+ *  - `data_commit` (= `base_tip` = T) is NOT the commit holding these
+ *    bytes. The bytes are the verdict's tree — T plus the candidate the run
+ *    wrote — and when the run changed a theme (`changed: true`) no commit
+ *    has that tree. They are bound by `files_sha256` and the verdict's
+ *    `tree`, never by `data_commit`; a reader that checks out `data_commit`
+ *    gets T's served files, not these.
  */
 export function buildShadowReleaseManifest(input: {
   runId: string;
