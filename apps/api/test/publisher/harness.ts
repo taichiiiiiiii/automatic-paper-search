@@ -12,7 +12,14 @@ import {
 } from "@paperpilot/core/served-paths";
 import { fromRows, Publisher } from "../../src/durable/publisher-object.js";
 import { checkVersionManifest, type ReleaseReader } from "../../src/publisher/manifest-check.js";
-import { CHANNEL_REF, type Channel, type PublisherState } from "../../src/publisher/rules.js";
+import {
+  CHANNEL_REF,
+  type Channel,
+  GATE_IDS,
+  GATE_VERDICT_SCHEMA,
+  type GateSummary,
+  type PublisherState,
+} from "../../src/publisher/rules.js";
 
 export const MANIFEST_PATH = "data/published/themes/themes-manifest.json";
 export const THEME_QUALITY_PATH = "data/published/themes/_quality.json";
@@ -20,6 +27,23 @@ export const TABLE_PATH = "data/published/lineage-quality-v1.json";
 export const CONFIG_BREAK = "data/config/gate-switch.json";
 export const themePath = (slug: string, file = "lineage.json") =>
   `data/published/themes/${slug}/${file}`;
+
+/** #876: the gate summary a Workflow passes with `register_version` (every gate passed). */
+export function passedGate(
+  tip: string,
+  mode: "publish" | "ingest",
+  overrides: Partial<GateSummary> = {},
+): GateSummary {
+  return {
+    schema: GATE_VERDICT_SCHEMA,
+    mode,
+    verdict: "pass",
+    tip,
+    tree: "e".repeat(40),
+    gates: GATE_IDS.map((id) => ({ id, status: "passed" })),
+    ...overrides,
+  };
+}
 
 export type Tree = Map<string, string>;
 
@@ -594,6 +618,8 @@ export class World {
           base_tip: base,
           will_commit: needsCommit,
           themes: changedThemes,
+          // #876: the Container gate's verdict (a retried rollback gates in the ingest form).
+          gate: passedGate(base, kind === "publish" ? "publish" : "ingest"),
         });
         if (reg.status !== 200) return say(`register-${reg.body.error}`);
         if (opts.crash === "after_register") return say("crash-after-register");

@@ -157,6 +157,53 @@ export interface VersionRow {
   flip_seq: number | null;
   /** State seq when built: ledger commits seen on the ref before it are in T's history (prod, §4.4). */
   built_seq: number;
+  /**
+   * #876: the Container gate's verdict for this version's tree, as the
+   * Workflow reported it at `register_version` (absent on rows stored
+   * before #876 and on versions registered without one).
+   */
+  gate?: GateRecord | null;
+}
+
+/** The gate ids of design 57 §6, in order (the verdict's `gates`). */
+export const GATE_IDS: readonly string[] = Object.freeze([
+  "G1",
+  "G2",
+  "G3",
+  "G4",
+  "G5",
+  "G6",
+  "G7",
+  "G8",
+  "G9",
+  "G10",
+]);
+
+/** The verdict JSON's schema name (`apps/pipeline/src/release/gate/gate.ts`). */
+export const GATE_VERDICT_SCHEMA = "paperpilot-gate-verdict-v1";
+
+/**
+ * #876: what the Workflow passes from the gate CLI's verdict JSON
+ * (`paperpilot-gate-verdict-v1`) with `register_version`. `mode` = the gate
+ * form (`publish`: T + a candidate overlay; `ingest`: T as it is, its
+ * deletions recorded in `removed`, G4(a) in the re-audit form).
+ */
+export interface GateSummary {
+  schema: string;
+  mode: "publish" | "ingest";
+  verdict: "pass" | "fail";
+  tip: string;
+  tree: string | null;
+  gates: Array<{ id: string; status: string }>;
+}
+
+/** The stored form of a version's gate verdict. */
+export interface GateRecord {
+  mode: "publish" | "ingest";
+  /** verdict `pass` AND every one of G1..G10 `passed`. */
+  passed: boolean;
+  tip: string;
+  tree: string | null;
 }
 
 export interface LedgerEntry {
@@ -228,6 +275,10 @@ export interface RollbackRecord {
   held_slugs?: string[];
   /** #802: the committed, never-flipped partial revert of a `held` outcome (superseded). */
   partial_version_ids?: string[];
+  /** #876: the paths the revert job refused (`done(stuck)`, #782 S3), clipped. */
+  stuck_refusals?: Array<{ path: string; reason: string }>;
+  /** #876: how many times `retry_rollback` re-queued the job (its job must gate in ingest mode). */
+  retries?: number;
   /** Requests whose published themes the rollback took back (§4.4). */
   request_ids: string[];
 }
@@ -902,6 +953,59 @@ export interface RegisterVersion {
   /** §5.1 step 7: the built P differs from T's, so a commit X follows. */
   will_commit: boolean;
   themes?: string[];
+  /**
+   * #876: the gate verdict of the built tree. Required for a rollback job
+   * (§12 PR8 (2)(3)): it must have passed G1..G10 on `base_tip`, and a
+   * `retry_rollback` job's verdict must be the ingest form.
+   */
+  gate?: GateSummary;
+}
+
+/** #876: parse the gate summary of `register_version` (null = malformed). */
+export function parseGateSummary(raw: unknown): GateRecord | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const g = raw as Record<string, unknown>;
+  if (g.schema !== GATE_VERDICT_SCHEMA) return null;
+  if (g.mode !== "publish" && g.mode !== "ingest") return null;
+  if (g.verdict !== "pass" && g.verdict !== "fail") return null;
+  if (typeof g.tip !== "string" || !SHA1_RE.test(g.tip)) return null;
+  if (g.tree !== null && (typeof g.tree !== "string" || !SHA1_RE.test(g.tree))) return null;
+  if (!Array.isArray(g.gates) || g.gates.length > 2 * GATE_IDS.length) return null;
+  const status = new Map<string, string>();
+  for (const x of g.gates as unknown[]) {
+    if (typeof x !== "object" || x === null) return null;
+    const { id, status: st } = x as Record<string, unknown>;
+    if (typeof id !== "string" || typeof st !== "string" || status.has(id)) return null;
+    status.set(id, st);
+  }
+  const passed =
+    g.verdict === "pass" &&
+    g.tree !== null &&
+    GATE_IDS.every((id) => status.get(id) === "passed") &&
+    status.size === GATE_IDS.length;
+  return { mode: g.mode, passed, tip: g.tip, tree: (g.tree as string | null) ?? null };
+}
+
+/** #876: the rollback job was re-queued by `retry_rollback` (its gate must be the ingest form). */
+function isRetriedRollback(item: QueueItem): boolean {
+  return item.kind === "rollback" && item.payload.retry === true;
+}
+
+/**
+ * #876 (§12 PR8 (2)(3)): a rollback job's version may only commit, flip or
+ * end `held` with a gate verdict that passed G1..G10 on the version's own
+ * tip — and a `retry_rollback` job's verdict must be the ingest form (the
+ * tip then carries the human PR's deletions, which the ingest form records
+ * in `removed`; it is not a candidate overlay).
+ */
+function rollbackGateProblem(item: QueueItem, v: VersionRow): string | null {
+  if (item.kind !== "rollback") return null;
+  const g = v.gate ?? null;
+  if (g === null) return "gate_required";
+  if (!g.passed) return "gate_not_passed";
+  if (g.tip !== v.base_tip) return "gate_tip_mismatch";
+  if (isRetriedRollback(item) && g.mode !== "ingest") return "gate_mode_must_be_ingest";
+  return null;
 }
 
 /** §5.1 step 6–7: the Container built a version from tip T (state `built`, data_commit = T). */
@@ -922,6 +1026,16 @@ export function registerVersion(
   if (typeof req.will_commit !== "boolean") return refuse(400, "will_commit_required");
   const themes = [...new Set(req.themes ?? [])].sort();
   if (themes.some((t) => !SLUG_RE.test(t))) return refuse(400, "bad_themes");
+  const gate = req.gate === undefined ? null : parseGateSummary(req.gate);
+  if (req.gate !== undefined && gate === null) return refuse(400, "bad_gate");
+  if (item.kind === "rollback") {
+    // #876: refuse before the Workflow creates a commit object it may not use.
+    const problem = rollbackGateProblem(item, {
+      base_tip: req.base_tip,
+      gate,
+    } as VersionRow);
+    if (problem) return refuse(problem === "gate_required" ? 400 : 422, problem);
+  }
   s.versions[req.version_id] = {
     version_id: req.version_id,
     channel: item.channel,
@@ -942,6 +1056,7 @@ export function registerVersion(
     flipped_at: null,
     flip_seq: null,
     built_seq: s.seq,
+    gate,
   };
   return ok({ build_epoch: item.claim_epoch });
 }
@@ -987,6 +1102,8 @@ export function ledgerCreated(
   if (v.state !== "built" || v.publisher_commit !== null) return refuse(409, "bad_version_state");
   if (!v.will_commit) return refuse(409, "registered_without_commit");
   if (v.manifest_key !== null) return refuse(409, "manifest_already_recorded");
+  const gateProblem = rollbackGateProblem(item, v);
+  if (gateProblem) return refuse(409, gateProblem);
   if (typeof req.commit_sha !== "string" || !SHA1_RE.test(req.commit_sha)) {
     return refuse(400, "bad_commit_sha");
   }
@@ -1092,6 +1209,8 @@ export function prepareCommit(
   }
   const blocked = prepareCommitBlocked(s, item, v);
   if (blocked) return blocked;
+  const gateProblem = rollbackGateProblem(item, v);
+  if (gateProblem) return refuse(409, gateProblem);
   if (!check.ok) return refuse(422, "manifest_invalid", { reasons: check.reasons });
   v.manifest_key = req.manifest_key;
   if (v.publisher_commit !== null) v.state = "committing";
@@ -1349,6 +1468,8 @@ export function flip(
     (v.state === "committed" || (v.state === "built" && v.publisher_commit === null));
   if (!flippable) return refuse(409, "not_flippable", { state: v.state });
   if (rollbackHeld(s, v.channel) && item.kind !== "rollback") return refuse(409, "rollback_hold");
+  const gateProblem = rollbackGateProblem(item, v);
+  if (gateProblem) return refuse(409, gateProblem);
   if (req.expected_epoch !== pointer.epoch || v.build_epoch !== pointer.epoch) {
     return refuse(409, "epoch_mismatch", { epoch: pointer.epoch });
   }
@@ -1363,7 +1484,7 @@ export function flip(
 // ------------------------------------------------------------------- done
 
 export interface DoneRequest {
-  outcome: "done" | "unchanged" | "retry" | "failed" | "held";
+  outcome: "done" | "unchanged" | "retry" | "failed" | "held" | "stuck";
   /** For `unchanged`: the tip whose P equals the pointer version (cursor = tip, I2(1)). */
   tip?: string;
   /**
@@ -1371,6 +1492,13 @@ export interface DoneRequest {
    * delete served paths a bad version added (`planRevert().held`).
    */
   held_slugs?: string[];
+  /**
+   * For `stuck` (rollback only, #876): the revert plan's S3 refusals
+   * (`planRevert().refuse` = `planRollbackRevert().refuse`, the one plan of
+   * `@paperpilot/core/rollback-plan`). §7 step 3: nothing is committed, the
+   * pointer stays on Vp with the hold, the operator is told.
+   */
+  refused?: Array<{ path: string; reason: string }>;
   /** For `failed` gate results: `{slug|null, gate, detail}` (§6). */
   failure?: { slug: string | null; gate: string; detail?: string };
 }
@@ -1421,6 +1549,8 @@ export function done(
     }
     case "held":
       return rollbackHeldOutcome(s, ctx, item, req.held_slugs);
+    case "stuck":
+      return rollbackStuckOutcome(s, ctx, item, req.refused);
     case "retry": {
       for (const v of Object.values(s.versions)) {
         if (v.queue_item_id === item.item_id && (v.state === "built" || v.state === "committing")) {
@@ -1815,6 +1945,15 @@ function rollbackHeldOutcome(
   if (own.some((v) => v.flipped_at !== null)) return refuse(409, "rollback_version_flipped");
   // A commit whose ref outcome is unknown must be resolved first (ref_observed / abandon).
   if (own.some((v) => v.state === "committing")) return refuse(409, "commit_unresolved");
+  // #876 (§12 PR8 (3)): the committed partial revert passed G1..G10 (and, on a
+  // retry, in the ingest form) before the job may end `held`.
+  for (const v of own) {
+    if (v.state !== "committed") continue;
+    const problem = rollbackGateProblem(item, v);
+    if (problem) {
+      return refuse(409, "partial_revert_ungated", { version_id: v.version_id, problem });
+    }
+  }
   const partial: string[] = [];
   for (const v of own) {
     if (v.state === "built") v.state = "abandoned";
@@ -1837,6 +1976,69 @@ function rollbackHeldOutcome(
       (partial.length > 0 ? `; partial revert committed in ${partial.join(", ")}` : ""),
   );
   return ok({ rollback: "held", held_slugs: slugs, partial_version_ids: partial });
+}
+
+/**
+ * #876 (§12 PR8 (1)): the revert plan refused paths (#782 S3: an audited
+ * theme's `lineage.json` changed since Vp, or a path Vp has that a human
+ * removed on develop after the bad version). The Workflow and the DO use the
+ * one plan (`@paperpilot/core/rollback-plan`), whose `revertOutcome` is
+ * `stuck` exactly then. §7 step 3: nothing is committed, the pointer stays
+ * on Vp, the '*' hold stays (ingest and publish stay stopped), the operator
+ * is told with the refused paths; `retry_rollback` or `clear_rollback_hold`
+ * (after the checks of §7 step 5) go on from there. Unlike `failed`, this
+ * never stands the channel's I6 unattributable block: the rollback hold
+ * already stops the queue, and nothing would clear the block after the
+ * rollback ends.
+ */
+function rollbackStuckOutcome(
+  s: PublisherState,
+  ctx: RuleContext,
+  item: QueueItem,
+  rawRefused: unknown,
+): RuleResult {
+  if (item.kind !== "rollback") return refuse(409, "stuck_is_for_rollback");
+  if (
+    !Array.isArray(rawRefused) ||
+    rawRefused.length === 0 ||
+    rawRefused.length > PUBLISHER_LIMITS.maxHeldSlugs ||
+    !rawRefused.every(
+      (x) =>
+        typeof x === "object" &&
+        x !== null &&
+        typeof (x as Record<string, unknown>).path === "string" &&
+        typeof (x as Record<string, unknown>).reason === "string",
+    )
+  ) {
+    return refuse(400, "bad_refused");
+  }
+  const r = rollbackOf(s, item);
+  if (!r || r.state !== "reverting") return refuse(409, "rollback_not_reverting");
+  const own = Object.values(s.versions).filter((v) => v.queue_item_id === item.item_id);
+  if (own.some((v) => v.flipped_at !== null)) return refuse(409, "rollback_version_flipped");
+  // A stuck plan commits nothing: a commit of this job means the Workflow
+  // did not follow the plan (or must resolve its ref outcome first).
+  if (own.some((v) => v.state === "committing" || v.state === "committed")) {
+    return refuse(409, "stuck_after_commit");
+  }
+  for (const v of own) if (v.state === "built") v.state = "abandoned";
+  r.stuck_refusals = (rawRefused as Array<{ path: string; reason: string }>).map((x) => ({
+    path: clip(x.path),
+    reason: clip(x.reason),
+  }));
+  finish(s, item, "failed", "stuck: revert refused", ctx.now);
+  r.state = "stuck";
+  alert(
+    s,
+    ctx.now,
+    "rollback_stuck",
+    r.channel,
+    clip(
+      `${r.rollback_id} stays on ${r.to_version_id}; refused: ` +
+        r.stuck_refusals.map((x) => `${x.path} (${x.reason})`).join(", "),
+    ),
+  );
+  return ok({ rollback: "stuck", refused: r.stuck_refusals.length });
 }
 
 /**
@@ -1874,12 +2076,15 @@ export function retryRollbackOp(
       to_version_id: r.to_version_id,
       bad_version_ids: r.bad_version_ids,
       slug: r.slug,
+      // #876 (§12 PR8 (2)): the retried job gates in the ingest form.
+      retry: true,
     },
     null,
   );
   const was = r.state;
   r.state = "reverting";
   r.queue_item_id = item.item_id;
+  r.retries = (r.retries ?? 0) + 1;
   alert(s, ctx.now, "rollback_retried", r.channel, `${r.rollback_id} (was ${was})`);
   return ok({ rollback_id: r.rollback_id, item_id: item.item_id });
 }
