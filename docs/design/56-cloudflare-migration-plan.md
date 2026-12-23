@@ -648,7 +648,7 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 |---|---|---|
 | Containers は 2026-04 GA の新しい製品。ホストの再起動で途中で止まりうる | run の失敗・遅れ | step の再試行、段ごとに R2 へ書き出して途中から続ける。予備の GitHub 経路を段階 6 まで残す |
 | image が大きく cold start が長い（未確認） | 5 分の予算を食う | 段階 2 で測る。依頼の受付と同時に起動。生成用と検査用で image を分けることも検討 |
-| 埋め込みの数値（CPU の違い・batch の組み方） | 境目の候補の採否 | §6.2.1（#864: batch の影響と案 A・D の実測）。同じ q8 ONNX と 4 桁の丸め・キャッシュ。違いは実在する（#856: 同じ snapshot で runner と Container の境目の 1 本の採否が違った）。オフライン再生は #857 から capture のベクトルを使うので、この違いはバイト一致では確かめない。#860 から、image の検査で決まった文のベクトルを runner の値と許容つきで比べ（超えたら失敗）、Container・runner の再生のあとで全部のベクトルを計算し直してずれと判定が変わる数を報告する（警告のみ。§4.1 の #860 の注） |
+| 埋め込みの数値（CPU の違い・batch の組み方） | 境目の候補の採否 | §6.2.1（#864: batch の影響と案 A・D の実測。#870: ★A を実施、1 本ずつの計算で batch の影響は 0、残りは CPU の系統の差）。同じ q8 ONNX と 4 桁の丸め・キャッシュ。違いは実在する（#856: 同じ snapshot で runner と Container の境目の 1 本の採否が違った）。オフライン再生は #857 から capture のベクトルを使うので、この違いはバイト一致では確かめない。#860 から、image の検査で決まった文のベクトルを runner の値と許容つきで比べ（超えたら失敗）、Container・runner の再生のあとで全部のベクトルを計算し直してずれと判定が変わる数を報告する（警告のみ。§4.1 の #860 の注） |
 | 配信の正本が 2 つ（R2 と git）、書き手が 2 つ（段階 4・5） | 食い違い・取りこぼし | commit-then-flip、git からの取り込み、10 分ごとの確認と毎日の突き合わせ（§2.4） |
 | 全体 Pacer が新しい分野を遅らせる | 5 分を超える | 予約制・優先レーン・background の割合の上限（§1.5）。段階 4 の受け入れに同時の依頼を含める |
 | 公開後の全検査の失敗が公開されたまま残る | 壊れた版が見え続ける | 今の D2 と同じ（警告・issue）。指し先の巻き戻しは数秒なので、自動で戻すかは D-56-14 で改めて決める |
@@ -661,11 +661,11 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 | 移行中の保守の重さ（2 系統） | 1 人保守の負担 | 段階を小さく、予備は期限つきで消す（§8）。止める規則（§4.2） |
 | Workflows・Containers の料金や上限の変更 | 費用・設計の前提 | 段階ごとに公式ページを取り直す |
 
-#### 6.2.1 埋め込みの batch の影響（#864、Refs #860 #758）
+#### 6.2.1 埋め込みの batch の影響（#864・#870、Refs #860 #758）
 
 **仕組み**: 話題の門の q8 モデルは 16 本ずつの batch で計算し、ベクトルは同じ batch に入る他の文で変わる（量子化の目盛りが batch 全体から決まるため、と考えられる）。ディスクの埋め込みの cache は文ごとに最初に計算した値を残し、次からは cache に無い文だけを batch にする。なので本番の生成でも、cache の状態が違えば同じ文が別の batch で計算され、境目の判定が変わりうる: GitHub（cache あり）と Container（毎回空から）、GitHub どうし（cache の中身が違う日）でも起きる。
 
-**#864 で入れたもの（報告だけ）**: 再生の trace（v2）に embed の呼び出しの区切り（文の番号）と batch の大きさを記録し、ずれの計算し直しは空の cache の capture と同じ batch（呼び出しごとに初めての文を 16 本ずつ）で埋め込む。`embedding_drift` は再生の区切りでの CPU の差になる。別に `batch_sensitivity`（同じ文を 1 本ずつ埋め込み直し、同じ機械の run の区切りと比べた最大の差・最小のコサイン・判定が変わる数、batch の数）を再生の報告・`run.json`・Container の要約と /status に出す。ふだんの生成は変わらない（記録は `PAPERPILOT_OFFLINE_EMBEDDING_TRACE` の再生だけ、batch は 16 のまま。テストで固定）。注: 今の 4 テーマは embed が 1 回なので、`embedding_drift` の数は #860 と同じになる（§4.1 の #864 の訂正）。
+**#864 で入れたもの（報告だけ）**: 再生の trace（v2）に embed の呼び出しの区切り（文の番号）と batch の大きさを記録し、ずれの計算し直しは空の cache の capture と同じ batch（呼び出しごとに初めての文を 16 本ずつ）で埋め込む。`embedding_drift` は再生の区切りでの CPU の差になる。別に `batch_sensitivity`（同じ文を 1 本ずつ埋め込み直し、同じ機械の run の区切りと比べた最大の差・最小のコサイン・判定が変わる数、batch の数）を再生の報告・`run.json`・Container の要約と /status に出す。ふだんの生成は変わらない（記録は `PAPERPILOT_OFFLINE_EMBEDDING_TRACE` の再生だけ、batch は 16 のまま。テストで固定。**#870 で 1 に変えた**、下）。注: 今の 4 テーマは embed が 1 回なので、`embedding_drift` の数は #860 と同じになる（§4.1 の #864 の訂正）。
 
 **実測（Mac arm64、2026-12-23、snapshot `acc3-20261223` の監査済み 4 テーマ、再生は 4/4 capture とバイト一致）**。判定の数は一次の数（記録した判定を新しい z で判定し直す。歩き方が変わって出会う論文は数えない）。同じ機械どうしで比べるので CPU の差は入らない。
 
@@ -690,6 +690,21 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 **公開データへの影響**: 公開中は 16 テーマ。測れたのは snapshot のある監査済み 4 テーマだけ（判定 578 件で A は 1 件、D は 2 件変わる）。監査済みテーマの判定が 1 つでも変われば系譜が変わりうるので再監査が要る。残り 12 テーマは snapshot が無く、判定に使った論文の要旨が手元に無いので数えていない（数えるにはテーマごとに `snapshot-capture.yml` を 1 回、外の API を使う）。`data/` は変えていない。
 
 **勧め**: 公開データが 1 回変わるので、実施は別の Issue で判断する（`needs-decision`）。その前に flash-attention を capture し直し（`capture.cpu` が残る）Container で再生して、§4.1 の (i)/(ii) を見分ける。(ii)（x64 の CPU の違い）なら A だけでは GitHub と Container は揃わないので D（fp32）を x64 で測ってから決める。(i) なら ★A（q8・1 本ずつ・cache の鍵を変える）が最も安い（+32〜61 % の時間、モデルは同じ、1 回の変化は 578 件中 1 件）。
+
+**#870 で実施（オーナー判断 ★A、2026-12-23）**: 話題の門の埋め込みを 1 本ずつ計算する（`TOPIC_EMBEDDING_BATCH_SIZE` 16 → 1、上書きの口は削除。評価用の `computeRelevanceEmbeddings.ts` も 1 本ずつ）。モデルは今の q8（34 MB）のまま。ディスクの埋め込みの cache に名前空間 `b1` を入れ（鍵の sha256・ファイル名 `emb_<model>_<rev12>_b1_<key>.json`・中身の `namespace`）、Actions cache の鍵も `topic-embedding-vectors-b1-…` にした。古い（16 本ずつの）値は読まない。#870 より前の snapshot の凍結ベクトル（名前に `b1` が無い）は形を確かめるが復元せず、再生はその機械で 1 本ずつ計算し直す（なので古い snapshot の再生は capture とバイト一致を約束しない。ログに出す）。image の検査の参照ベクトルは v2（`topicEmbeddingReference-v2.json`、`batch_size` 1、runner run 51343338663・Intel Xeon 6975P-C）。v1 は削除。PR #894 の image の検査（Intel Xeon 8573C）で差 5e-8。テスト（develop で 7/7 落ち、ブランチで 7/7 通る）: ふだんの embedder はモデルに 1 本ずつしか渡さない、同じ文のベクトルは隣の文・並べ順によらず同じ、cache の状態（空・一部温かい）で z が変わらない、batch の影響のある模型で `batch_sensitivity` が 0、名前空間の無い・古い名前のファイルは読まない、古い snapshot の凍結ベクトルは使わない。
+
+**#870 の実測（Mac arm64、2026-12-23、snapshot `acc3-20261223` の監査済み 4 テーマ、`snapshotReplayCli.ts` で前（develop `541c4497`）と後（このブランチ）を 1 テーマずつ、cache はモデルだけ・別名の表なし）**。前は capture の凍結ベクトル（runner の 16 本ずつ）を使い 4/4 capture とバイト一致。後は Mac が 1 本ずつ計算し直す。なので後と前の差は「1 本ずつ」と「Mac と runner の CPU の差」の合計（上の表では、1 本ずつだけで変わる判定は 1/578、Mac vs runner は 2/578）。後の `batch_sensitivity` は 4/4 とも batch 147〜187 個・2 本以上 0・差 0・判定 0（作りからして 0 になることを実際の run で確かめた）。後を 2 回ずつ流した 3 テーマは出力がバイト一致（決定的）。
+
+| | flash-attention | graph-neural-network | mixture-of-experts | vision-transformer |
+|---|---|---|---|---|
+| 時間（全体、前 → 後、1 回目 / 2 回目） | 163.8 / 167.8 s → 148.3 / 162.8 s | 325.2 s → 327.2 s | 144.8 / 147.6 s → 173.4 / 176.8 s（後は exit 7、下） | 81.2 / 84.8 s → 132.6 / 87.3 s（後の 1 回目は別の重い仕事と重なった） |
+| 話題の門で外した候補（前 → 後） | 128 → 129 | 112 → 112 | 150 → 152 | 132 → 132 |
+| 出力の違い（後 vs 前） | ノード 15・辺 51・強い辺 8 は同じ。`meta.completeness.expansions_attempted` 13 → 12 だけ | なし（identical） | ノード 18 → 17（`W2940744433` "Generating Long Sequences with Sparse Transformers" が外れる）、辺 45 → 44、強い辺 1 は同じ、段階は同じ `blocked` | なし（identical） |
+| 公開中の版との比較（前 / 後） | どちらも違う（共通ノード 4、上流が監査の後に動いた） | どちらも違う（共通 16） | どちらも違う（共通 6） | どちらも違う（共通 10） |
+
+時間: 1 本ずつの計算は 1 テーマ 147〜187 本で数秒（上の表の +32〜61 %）で、全体の 81〜327 s の中では揺れの中に入る。mixture-of-experts の後は、外す候補が変わって snapshot に無い要求（DBLP の SPARQL 2・S2 の `/paper/batch` 2）が出て exit 7（再生の決まりどおり、出力は使わない）。歩き方の判定（ノードの集合）はそこまでに決まっているので上の数に入れた。flash-attention の `expansions_attempted` 12 は、#758 の最初の対の Container 側（12 vs GitHub 13、原因不明だった）と同じ値。
+
+**監査済みテーマへの影響（作り直していない）**: 公開中の監査済み 4 テーマは、どれも次に作り直すと `lineage.json` が変わる（4/4 とも capture の時点で既に公開中の版と違う。上流の変化）。#870 だけで変わるのは mixture-of-experts（ノード 1・辺 1）と flash-attention（`meta` の数 1 つ。ノード・辺は同じ）。graph-neural-network と vision-transformer は #870 では変わらない（この snapshot・Mac で）。なので作り直すときは 4 テーマとも人の再監査が要り、#870 の変化の確認は mixture-of-experts（Sparse Transformers の扱い）と flash-attention が対象。runner（x64）での数は、マージ後に `snapshot-capture.yml` で新しい snapshot を取ると、そのまま `b1` の値で凍結される（CPU の差だけが `embedding_drift` に残る）。
 
 ---
 
