@@ -521,8 +521,26 @@ export function runGroupKilled(
 }
 
 /**
+ * #895: the env of a gate command in the Container: promote's child env
+ * minus every `PAPERPILOT_*` name. The wrapper's env is a RUN's env
+ * (apps/api container-env.ts: the global Pacer URL + token, key
+ * placeholders, feature switches, `PAPERPILOT_RUN_*`); the gate's data tests
+ * read those (`pacerFromEnv`, LLM keys) and then reserved S2 sends at the
+ * Pacer and ran past their timeouts (gate-ss-202612232207, G8). On GitHub
+ * the gate's commands run in steps that set none of them; this makes the
+ * Container match.
+ */
+export function gateCommandEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(promoteChildEnv(env))) {
+    if (!name.startsWith("PAPERPILOT_")) out[name] = value;
+  }
+  return out;
+}
+
+/**
  * The gate's spawner in the Container (stdout → stderr; never a secret:
- * promote's env filter). #886 review: each command is killed at `deadline`
+ * promote's env filter, and no `PAPERPILOT_*`: #895). #886 review: each command is killed at `deadline`
  * (the gate's own budget); `timedOut()` then says so, and the caller
  * reports no verdict. #886 re-review: as a process group (the command's
  * own children die with it).
@@ -550,7 +568,7 @@ export function containerGateSpawn(
     }
     const r = runGroupKilled(m.bin, m.args, {
       cwd: m.cwd,
-      env: promoteChildEnv(process.env),
+      env: gateCommandEnv(process.env),
       deadline,
     });
     if (r.timedOut) {

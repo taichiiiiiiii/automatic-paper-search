@@ -129,6 +129,11 @@ jobs:
           # fails only in the image, as #886's zombie check did, would fail
           # every gated Container run) and the passing verdict's shadow
           # release must be read back from the gated tree's objects.
+          # #895: with the env a gated run has (apps/api container-env.ts:
+          # the global Pacer URL + token, key placeholders, feature
+          # switches; placeholder values only) — the gate's commands must
+          # not inherit it (G8's citationDetailR274 tests otherwise reserve
+          # S2 sends at the Pacer and time out, gate-ss-202612232207).
           set -euo pipefail
           tip="$(git rev-parse HEAD)"
           tree="$(git rev-parse 'HEAD^{tree}')"
@@ -138,6 +143,10 @@ jobs:
           cp data/published/themes/chain-of-thought-prompting/feed.xml gate-smoke/feed.xml
           chmod -R a+rwX gate-smoke
           docker run --rm --network none --user node -v "$PWD/gate-smoke:/smoke" \
+            -e PAPERPILOT_PACER_URL=https://pacer.invalid -e PAPERPILOT_PACER_TOKEN=placeholder \
+            -e PAPERPILOT_PACER_LANE=background \
+            -e PAPERPILOT_S2_API_KEY=placeholder -e PAPERPILOT_OPENALEX_API_KEY=placeholder \
+            -e PAPERPILOT_GROQ_API_KEY=placeholder -e PAPERPILOT_ARXIV_HTML=1 \
             --entrypoint node "$IMAGE" --import tsx \
             apps/pipeline/src/lineage/theme/containerGateSmokeCli.ts \
             --tarball /smoke/T.tar.gz --tip "$tip" --tree "$tree" \

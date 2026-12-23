@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — Container のゲートのコマンドに run 用の env を渡さない（Refs #895 #890）
+
+- Container のゲート（`containerGateSpawn`）は、G8 のデータテストを含む各コマンドに wrapper の env をそのまま渡していた。Container の env には run 用の global Pacer の URL と token、キーのプレースホルダ、feature スイッチ、`PAPERPILOT_RUN_*` があり、`citationDetailR274.test.ts` が Pacer に S2 の reserve を出して 5 s のタイムアウトを超え、gate-ss-202612232207 が G8 で fail した（GitHub と image の smoke にはこの env が無いので pass）。ゲートのコマンドの env から `PAPERPILOT_*` をすべて落とす（`gateCommandEnv`）。直す前に落ちるテスト、image の CI smoke も run と同じ形の env（プレースホルダのみ）で回す
+
 ### Fixed — 話題の門の埋め込みを 1 本ずつ計算する（#870、オーナー判断 ★A）
 
 - q8 の埋め込みモデルは同じ batch に入る他の文で数値が変わり、cache の状態や GitHub か Container かで境目の論文の採否が揺れていた（#864）。ふだんの生成・評価の道具とも 1 本ずつ計算する（`TOPIC_EMBEDDING_BATCH_SIZE` 16 → 1）。モデルは今の q8（34 MB）のまま
