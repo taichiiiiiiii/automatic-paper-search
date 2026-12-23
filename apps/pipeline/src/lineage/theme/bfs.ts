@@ -1760,6 +1760,7 @@ async function crossNodeWalk(
           listFailed = true;
           completeness?.expansionFailed(reason);
         },
+        idsLeftOut: (ids: readonly string[]) => completeness?.idsLeftOut?.(ids),
       };
     }
     try {
