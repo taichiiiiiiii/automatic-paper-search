@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — #618 の続き: 止まったテーマの見える化・人が通す入口・テスト（Refs #914）
+
+- `regen-themes` は exit 4 のテーマを結果 JSON の理由つきで要約に出し、OpenAlex が外した公開論文による拒否（#618）は `::error::` にして `verdict` を失敗にする（統合待ちで止まったテーマが埋もれない）
+- `regen-themes` に `allow_incomplete` 入力（テーマ名か slug の一覧、既定は空）。書いたテーマだけに `--allow-incomplete` を渡す。手順は runbook
+- 拒否の理由に、人が確かめる公開ノードの ID と題名（最大 3 本）を足す。キャッシュに当たったときの関係キャッシュの読み込みを 1 回に
+- 既知の 2 件（graph-neural-network の GNN サーベイ、low-rank-adaptation の AdaMix）は識別子が一致する根拠が無いので一致扱いにせず、人が確かめる exit 4 として設計 41 に記録
+- 足りなかったテスト（`--allow-incomplete`、R2-76 の除外、arXiv だけの統合、題名が違うものは除外しない、S2 で取り戻したときと cross-node の転送、一時的な失敗でキャッシュしない）。通常の出力・公開データは変わらない
+
 ### Fixed — OpenAlex の一括取得で抜けた ID を記録し、公開ノードが黙って消える作り直しを止める（Fixes #618）
 
 - `filter=openalex:W1|W2…` の一括取得は 200 のまま、一覧の既定の表示が外す work（統合された ID・expansion work・2026-11-19 からの pulled work）を返さない。前はこれを「そんな論文は無い」と同じに扱い、失敗として数えず、関係キャッシュにも完全として書き、完全性の関門（exit 4）も公開版と照らさなかった。公開済みのノードがこの形で消えても、そのまま公開されえた
