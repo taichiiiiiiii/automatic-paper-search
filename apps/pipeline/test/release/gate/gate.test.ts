@@ -408,8 +408,9 @@ describe("auditedChangeFailures: G4(a) binds lineage.json only (#802)", () => {
   });
 
   it("#897: the repo's own audit fixture passes G4(b)'s fixture checks (one entry per theme, every theme served)", () => {
-    // promote and data-audit do not look at this state, but the gate refuses
-    // every publication while it holds: catch it in develop's CI instead.
+    // A data-only promote and data-audit do not look at this state, but the
+    // gate refuses every publication while it holds: the full test suite
+    // (develop's CI) names it first.
     expect(duplicateFixtureFailures(REAL)).toEqual([]);
     const audited = auditedThemeSlugs(REAL);
     expect(audited).not.toEqual([]);

@@ -376,6 +376,10 @@ function commitRefs(out: string): CommitRef[] {
  * the merges that only took a parent's deletion. Where the range has none (the
  * merge took the absence of a branch that never deleted the path) it is
  * `landed` itself.
+ *
+ * Known limit: when the merged branch had itself merged in a deletion that
+ * the first-parent line reverted later, and `landed` then drops the path by
+ * hand, `commit` is the branch's own sync merge. `landed` is right there too.
  */
 export function removedByOf(
   repo: string,
