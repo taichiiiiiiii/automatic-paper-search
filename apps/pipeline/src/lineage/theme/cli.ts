@@ -784,12 +784,20 @@ export function credentialValues(
  * options with the per-machine paths (`--output`, `--result-json`) dropped,
  * so a runner and a Container replaying the same build compare equal. */
 export function normalizeThemeArgv(argv: readonly string[]): unknown {
-  const { now, ...args } = parseArgs(argv);
+  const { now, allowLeftOut, ...args } = parseArgs(argv);
   // #849: `now` only when given, so snapshots captured before `--now`
-  // existed still compare equal to a replay without it.
-  return now == null
-    ? { ...args, output: null, resultJson: null }
-    : { ...args, output: null, resultJson: null, now };
+  // existed still compare equal to a replay without it. #916: the same for
+  // `allowLeftOut` — a key that is always present would refuse (argv
+  // differs, exit 2) every snapshot captured before `--allow-left-out`.
+  // A field added to ThemeCliArgs later must follow this rule too (pinned
+  // by allowLeftOutArgv916.test.ts against a pre-#916 manifest argv).
+  return {
+    ...args,
+    output: null,
+    resultJson: null,
+    ...(now == null ? {} : { now }),
+    ...(allowLeftOut ? { allowLeftOut: true } : {}),
+  };
 }
 
 /** #758: a replay that missed the snapshot overwrites `--result-json` with
