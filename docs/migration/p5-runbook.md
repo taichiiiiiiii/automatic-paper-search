@@ -864,6 +864,28 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 
 **判定（2026-12-23、#858）: 段階 2 は完了**。(1) 4/4 `identical`、(2)・(3) 記録済み、(4)・(5) テスト緑。
 
+### ゲートのある影の run と影の版（#884・#890）
+
+start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を付けると、Container は書いたテーマを T の上でゲートに通し（#884）、判定が `pass` なら影のバケットに版を書く（#890）: `objects/sha256/<sha256>`（判定の木の配るファイル）と `releases/shadow/<時刻>-<版 ID>.json`（目録）。指し先・Publisher DO・ref・公開には触れない。G1〜G10 を全部流すには、監査していないテーマで回す（監査済みテーマは G3 で落ちて版を書かない）。
+
+1. 上の手順 1 と同じ確認。T は develop の先端（`git fetch && git rev-parse origin/develop`）、tree は `git rev-parse origin/develop^{tree}`。runId は毎回新しく。
+2. 本文の例（監査していない `speculative-decoding`）:
+   ```bash
+   RUN=gate-sd-$(date +%Y%m%d%H%M); T=$(git rev-parse origin/develop); TREE=$(git rev-parse "$T^{tree}")
+   jq -n --arg r "$RUN" --arg t "$T" --arg tr "$TREE" '{slot:"shadow-0",runId:$r,lane:"background",
+     args:["--theme","Speculative Decoding","--depth","1","--seeds","5","--width","8","--since-year","2018","--llm-strict","ambiguous","--primary-source","openalex"],
+     features:{arxiv_html:"on",arxiv_html_max_fetches:40,crossref_references:"on",dblp_venues:"on",s2_descendant_search:"off"},
+     gate:{tip:$t,tree:$tr}}' > body.json
+   ```
+3. 終わったら `/status` を見る: `summary.gate_verdict` が `verdict: "pass"`・`failures: 0`・`tree`・`files_sha256` と、#889 の `tarball_bytes`・`unpacked_bytes`・`fetch_ms`・`restore_ms`・`gate_ms`（どれも数）。`release` が `state: "written"`・`key: "releases/shadow/<startedAt の時刻>-v-…json"`・`objects`（2026-12-23 の P は 67 ファイル。同じ中身が前の run で書かれていれば `existed` に数える）・`files_sha256` = `gate_verdict.files_sha256`。`fail`・`error` なら `release.state: "skipped"`（`gate_not_pass`）で目録は無い。`skipped` の理由が `objects_missing` なら Container のログの `PAPERPILOT_RUN_RELEASE` の `stored` を見る。
+4. 目録を落として確かめる（読むだけ）:
+   ```bash
+   cd apps/api && pnpm exec wrangler r2 object get "paperpilot-pipeline-shadow/<release.key>" --remote --file /tmp/release.json && cd ../..
+   pnpm exec tsx -e 'import {readFileSync} from "node:fs"; import {parseManifest} from "./apps/pipeline/src/release/version/manifest.ts"; console.log(parseManifest(readFileSync("/tmp/release.json")))'
+   ```
+   `ok: true`、`data_commit` = `base_tip` = T、`files` のパスと sha256 が R2 の `shadow/shadow-0/<runId>/gate.json` の `files` と同じ。object は `objects/sha256/<sha256>` で `wrangler r2 object get` できる。
+5. 後片付けは上と同じ（`PIPELINE_ENABLED` を消す、`/status` が 404、Container 0 台、本番の `/api/health` が `accepting:true`）。影のバケットの `objects/`・`releases/` は追記だけで消さない（版の記録）。
+
 ## 運用: 段階 3 の Publisher DO のロールバックの結びつき（#884・#886）
 
 Publisher DO は `PUBLISHER_ENABLED` が無いので今は無効。有効にした後の手順。

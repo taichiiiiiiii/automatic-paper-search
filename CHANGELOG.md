@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8d: ゲートが pass の木を影の R2 に版として書く、ゲートの時間の内訳（Refs #890 #889 #875）
+
+- ゲートのある影の run で Container のゲートが `pass` のとき、影のバケット `paperpilot-pipeline-shadow` に `objects/sha256/<hex>`（判定の木の配るファイル）と `releases/shadow/<時刻>-<版 ID>.json`（`paperpilot-release-v1` の目録）を書く。どれも create-only（object は同じ中身なので「ある」で成功、目録のキーは run から決まる）。目録は object の後、要約が届いてから、判定の `tree`・`files_sha256` と下書きが一致し、すべての object がそろったときだけ。`/status` の `release` に結果（`written`・`exists`・`skipped` と理由）
+- 目録は pipeline の `validateManifest` と Publisher DO の `checkVersionManifest` の両方を通る形（`data_commit` = `base_tip` = T、`build_epoch` 0、`image` は null。null を許すのは shadow のチャネルだけ）
+- #889: 要約の `gate_verdict` に `tarball_bytes`・`unpacked_bytes`・`fetch_ms`・`restore_ms`・`gate_ms`
+- 本番は変わらない（指し先・Publisher DO・ref・公開には触れない。`gate` の無い開始は今までどおり。pipeline の Worker と影のバケットだけ）
+
 ### Added — 段階 3 PR8c: Container の中のゲート、判定と木・目録の結びつけ（Refs #884 #875 #878 #881）
 
 - 影の生成の開始に `gate: {tip, tree}` を付けると、Container が書いたテーマを T（develop の先端）の上で publish の形のゲートに通し、要約を run の要約の `gate_verdict`・`/status` に、判定の JSON を R2 の `gate.json` に置く（報告だけ）。T の木は public な repo の source tarball から作り、`git write-tree` が `tree` と同じでなければ判定しない。egress はその run にだけ `codeload.github.com` のこの repo の `tar.gz/` を GET で開ける。image に git を足した
