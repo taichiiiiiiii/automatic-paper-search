@@ -463,12 +463,24 @@ describe("#886 review: the restore and the gate have their own budgets", () => {
     expect(spawn.timedOut()).toBe(true);
     const pid = Number(readFileSync(pidFile, "utf-8"));
     expect(pid).toBeGreaterThan(0);
+    // #890: a killed process whose parent never reaps it is a zombie and
+    // still answers kill(pid, 0). In the image (node is PID 1, no init) the
+    // orphaned grandchild is reparented to node and stays a zombie — dead,
+    // but the old check called it alive, so G8 failed this test in every
+    // gated Container run that reached G8. On Linux read the state.
     const alive = (p: number) => {
       try {
         process.kill(p, 0);
-        return true;
       } catch {
         return false;
+      }
+      try {
+        const stat = readFileSync(`/proc/${p}/stat`, "utf-8");
+        return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
+      } catch {
+        // no /proc (macOS: orphans are reaped by launchd) → kill(0) decides;
+        // with /proc, an unreadable entry means the process is gone.
+        return !existsSync("/proc");
       }
     };
     // SIGKILL is immediate; allow the kernel a moment to reap

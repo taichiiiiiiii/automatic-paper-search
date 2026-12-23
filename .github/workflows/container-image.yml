@@ -124,7 +124,11 @@ jobs:
           # tree: a local tarball stands in for codeload.github.com. It must
           # restore the exact tree (git write-tree), run release/gate's real
           # commands without pnpm (the image's install linked into the tree)
-          # and produce a verdict (pass or fail; "error" fails this step).
+          # and produce a verdict. #890: this commit's unchanged
+          # chain-of-thought-prompting must PASS G1-G10 (a G8 data test that
+          # fails only in the image, as #886's zombie check did, would fail
+          # every gated Container run) and the passing verdict's shadow
+          # release must be read back from the gated tree's objects.
           set -euo pipefail
           tip="$(git rev-parse HEAD)"
           tree="$(git rev-parse 'HEAD^{tree}')"
@@ -139,8 +143,9 @@ jobs:
             --tarball /smoke/T.tar.gz --tip "$tip" --tree "$tree" \
             --lineage /smoke/lineage.json --slug chain-of-thought-prompting \
             --verdict-out /smoke/verdict.json | tee gate-smoke.log
-          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"(pass|fail)"' gate-smoke.log
           jq '{verdict, changed, tree, files_sha256, failures}' gate-smoke/verdict.json
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass"' gate-smoke.log
+          grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9]' gate-smoke.log
 
       - name: The exact Container start() command runs with no network as USER node (#817)
         run: |
