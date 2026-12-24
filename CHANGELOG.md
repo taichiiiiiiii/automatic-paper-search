@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 本番の遅れの見張りの引き継ぎと部分比較を直した（Refs #932）
+
+- 読み取り失敗が続いても、開いている遅れの知らせを残す（回復した回に新しい問題として出さない）。引き継いだ知らせの文はキーの種類ごとに分けた。
+- ロールバック後の部分比較で、見えるいちばん古い commit の変更も数える。日時が壊れた commit は「確かめられなかった」にする。
+
 ### Changed — pipeline の Container image を Node 24 に（Refs #812）
 
 - `docker/pipeline/Dockerfile` の base image を `node:22-bookworm-slim` から `node:24-bookworm-slim`（digest 固定、multi-arch index）に上げた。Node 22 は 2027-04-30 で終了する。版の検査（`r758-container-image.test.ts`）は Node 24 の bookworm-slim を要求する。配備はまだで、次の `pipeline-deploy` で反映される。

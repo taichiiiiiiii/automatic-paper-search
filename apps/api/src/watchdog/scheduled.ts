@@ -104,6 +104,17 @@ export const EMPTY_STATE: WatchdogState = {
 export const LAG_UNVERIFIED_TICKS = 2;
 const PRODUCTION_LAG_KEY_PREFIX = "prod-lag:";
 
+/** The line for an open lag key this tick could not check again (#932). */
+function carriedLagMessage(key: string): string {
+  if (key === PRODUCTION_LAG_UNVERIFIED_KEY) {
+    return "【低優先】前回知らせた「本番の版を確かめられなかった」は、今回もまだ確かめられていない";
+  }
+  if (key.startsWith(`${PRODUCTION_LAG_KEY_PREFIX}rollback:`)) {
+    return "【低優先】前回知らせたロールバック後の未反映の変更は、今回は確かめられなかった（解消は未確認）";
+  }
+  return "【低優先】前回知らせた本番の遅れは、今回は確かめられなかった（解消は未確認）";
+}
+
 /** #704/#705: key prefix of the ephemeral low-priority follow-up problems. */
 export const FOLLOWUP_KEY_PREFIX = "followup:";
 
@@ -326,18 +337,20 @@ export async function runScheduled(
   const authFailed = github.problems.some((p) => p.key.startsWith("github:auth:"));
   let lagProblems = authFailed ? lag.filter((p) => p.key !== PRODUCTION_LAG_UNVERIFIED_KEY) : lag;
   // #930: one failed read (a single GitHub 5xx) neither opens nor closes the
-  // issue: below the threshold, keep whatever lag alert is already open.
+  // issue. #932: while the check cannot verify, the open lag keys stay (also
+  // from the threshold on, next to "could not verify"), so a recovery does
+  // not report the same lag as new.
   const lagStreak = lagProblems.some((p) => p.key === PRODUCTION_LAG_UNVERIFIED_KEY)
     ? (state.lag_unverified_streak ?? 0) + 1
     : 0;
-  if (lagStreak > 0 && lagStreak < LAG_UNVERIFIED_TICKS) {
-    lagProblems = state.alerted_fingerprint
+  if (lagStreak > 0) {
+    const verdict = lagStreak < LAG_UNVERIFIED_TICKS ? [] : lagProblems;
+    const carried = state.alerted_fingerprint
       .split("\n")
       .filter((key) => key.startsWith(PRODUCTION_LAG_KEY_PREFIX))
-      .map((key) => ({
-        key,
-        message: "【低優先】前回知らせた本番の遅れは、今回は確かめられなかった（解消は未確認）",
-      }));
+      .filter((key) => !verdict.some((p) => p.key === key))
+      .map((key) => ({ key, message: carriedLagMessage(key) }));
+    lagProblems = [...carried, ...verdict];
   }
   const problems: Problem[] = [
     ...health,
