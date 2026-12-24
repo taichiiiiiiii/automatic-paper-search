@@ -1,0 +1,357 @@
+// #925: the watchdog alerts when production lags develop's served-path
+// changes for longer than PRODUCTION_LAG_MINUTES. Fake GitHub API only.
+
+import { describe, expect, it } from "vitest";
+import type { Env } from "../../src/types.js";
+import {
+  checkProductionLag,
+  developCutoff,
+  isServedPath,
+  PRODUCTION_LAG_MAX_STATUS_READS,
+  PRODUCTION_LAG_MINUTES,
+  PRODUCTION_LAG_UNVERIFIED_KEY,
+  PRODUCTION_SERVED_PATHS,
+} from "../../src/watchdog/checks.js";
+import {
+  KV_KEY_WATCHDOG_STATE,
+  runScheduled,
+  type WatchdogKv,
+} from "../../src/watchdog/scheduled.js";
+import {
+  commit,
+  deployment,
+  type LagWorld,
+  lagResponse,
+  PROD_SHA,
+  SUCCESS,
+} from "./fakeProductionLag.js";
+
+const PAT = "github_pat_SECRET123";
+const env = {
+  GH_OWNER: "o",
+  GH_REPO: "r",
+  GH_REF: "develop",
+  GH_DISPATCH_PAT: PAT,
+} as unknown as Env;
+
+const NOW = new Date("2026-12-24T03:00:00Z");
+const OLD = "2026-12-24T01:00:00Z"; // 120 min before NOW (> N)
+const RECENT = "2026-12-24T02:30:00Z"; // 30 min before NOW (< N)
+const C1 = "1".repeat(40); // first develop commit after production
+const C2 = "2".repeat(40); // newer develop commit
+
+function fake(world: LagWorld) {
+  const calls: string[] = [];
+  const fn = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input);
+    calls.push(url);
+    expect((init?.headers as Record<string, string> | undefined)?.authorization).toBe(
+      `Bearer ${PAT}`,
+    );
+    return lagResponse(url, world) ?? new Response("unexpected", { status: 599 });
+  };
+  return { fn, calls };
+}
+
+/** develop: PROD ← C1 (landed `c1At`) ← C2 (landed RECENT). */
+function lagging(c1At: string, files: unknown[], over: Partial<LagWorld> = {}): LagWorld {
+  return {
+    deployments: [deployment(10, PROD_SHA)],
+    statuses: { 10: SUCCESS },
+    commits: [
+      commit(C2, RECENT, [C1]),
+      commit(C1, c1At, [PROD_SHA]),
+      commit(PROD_SHA, "2026-12-23T00:00:00Z", ["9".repeat(40)]),
+    ],
+    compare: {
+      [`${PROD_SHA}...${C1}`]: { status: "ahead", files },
+      [`${PROD_SHA}...${C2}`]: { status: "ahead", files },
+      [`${PROD_SHA}...${PROD_SHA}`]: { status: "identical", files: [] },
+    },
+    ...over,
+  };
+}
+
+const SERVED = [{ filename: "data/config/conference-copy/icml.json" }];
+const NOT_SERVED = [{ filename: "apps/api/src/index.ts" }, { filename: "docs/x.md" }];
+
+describe("#925 checkProductionLag", () => {
+  it("N is 60 minutes and the served-path match mirrors admit (exact or under p/)", () => {
+    expect(PRODUCTION_LAG_MINUTES).toBe(60);
+    // (Literal published-data paths stay out of this file: they would make it a
+    // "data test" for the release gate. The pipeline pin test covers them.)
+    expect(isServedPath(`${PRODUCTION_SERVED_PATHS[0]}/a.json`)).toBe(true);
+    expect(isServedPath("data/config/conference-copy/x.json")).toBe(true);
+    expect(isServedPath("package.json")).toBe(true);
+    expect(isServedPath("apps/web/app/page.tsx")).toBe(true);
+    expect(isServedPath("apps/webx/a.ts")).toBe(false);
+    expect(isServedPath("apps/api/package.json")).toBe(false);
+    expect(isServedPath(`${PRODUCTION_SERVED_PATHS[0]}x`)).toBe(false);
+    expect(isServedPath("data/config/x.json")).toBe(false);
+  });
+
+  it("alerts when a served-path change has been on develop longer than N and production lacks it", async () => {
+    const { fn, calls } = fake(lagging(OLD, [...NOT_SERVED, ...SERVED]));
+    const problems = await checkProductionLag(fn, env, NOW);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]!.key).toBe(`prod-lag:${PROD_SHA}`);
+    expect(problems[0]!.message).toContain("data/config/conference-copy/icml.json");
+    expect(problems[0]!.message).toContain("60 分以上");
+    // It compared production with the develop commit that was the tip N minutes ago.
+    expect(calls.filter((u) => u.includes("/compare/"))).toEqual([
+      `https://api.github.com/repos/o/r/compare/${PROD_SHA}...${C1}`,
+    ]);
+  });
+
+  it("a renamed-away served file (previous_filename) counts as a served change, like admit", async () => {
+    const { fn } = fake(
+      lagging(OLD, [
+        { filename: "old/x.json", previous_filename: "data/config/conference-copy/x.json" },
+      ]),
+    );
+    expect((await checkProductionLag(fn, env, NOW)).map((p) => p.key)).toEqual([
+      `prod-lag:${PROD_SHA}`,
+    ]);
+  });
+
+  it("no alert when the old lag touches only non-served paths", async () => {
+    const { fn } = fake(lagging(OLD, NOT_SERVED));
+    expect(await checkProductionLag(fn, env, NOW)).toEqual([]);
+  });
+
+  it("no alert while the served change is younger than N (production may still be releasing)", async () => {
+    const { fn, calls } = fake(lagging(RECENT, SERVED));
+    expect(await checkProductionLag(fn, env, NOW)).toEqual([]);
+    // The first-parent walk reached production before the cutoff: no compare needed.
+    expect(calls.some((u) => u.includes("/compare/"))).toBe(false);
+  });
+
+  it("suppressed after an intentional rollback (newest successful record is release_kind=rollback)", async () => {
+    const world = lagging(OLD, SERVED, {
+      deployments: [deployment(11, PROD_SHA, { kind: "rollback" }), deployment(10, PROD_SHA)],
+      statuses: { 11: SUCCESS, 10: SUCCESS },
+    });
+    const { fn, calls } = fake(world);
+    expect(await checkProductionLag(fn, env, NOW)).toEqual([]);
+    expect(calls.some((u) => u.includes("/compare/") || u.includes("/commits?"))).toBe(false);
+  });
+
+  it("a normal release after the rollback ends the suppression", async () => {
+    const world = lagging(OLD, SERVED, {
+      deployments: [deployment(12, PROD_SHA), deployment(11, PROD_SHA, { kind: "rollback" })],
+      statuses: { 12: SUCCESS, 11: SUCCESS },
+    });
+    expect((await checkProductionLag(fake(world).fn, env, NOW)).map((p) => p.key)).toEqual([
+      `prod-lag:${PROD_SHA}`,
+    ]);
+  });
+
+  it("ignores records not written by gh-record (another creator or environment)", async () => {
+    const world = lagging(OLD, SERVED, {
+      deployments: [
+        deployment(13, C2, { creator: "someone" }),
+        deployment(14, C2, { environment: "preview" }),
+        deployment(10, PROD_SHA),
+      ],
+      statuses: { 13: SUCCESS, 14: SUCCESS, 10: SUCCESS },
+    });
+    const { fn, calls } = fake(world);
+    expect((await checkProductionLag(fn, env, NOW)).map((p) => p.key)).toEqual([
+      `prod-lag:${PROD_SHA}`,
+    ]);
+    expect(calls.filter((u) => u.includes("/statuses"))).toHaveLength(1);
+  });
+
+  it("production already at or past the cutoff commit (compare identical/behind) → no alert", async () => {
+    for (const status of ["identical", "behind"]) {
+      const world = lagging(OLD, SERVED);
+      world.compare = { [`${PROD_SHA}...${C1}`]: { status, files: SERVED } };
+      expect(await checkProductionLag(fake(world).fn, env, NOW)).toEqual([]);
+    }
+  });
+
+  for (const [name, over] of [
+    ["deployments list error", { deployments: 500 }],
+    ["statuses error", { statuses: { 10: 502 } }],
+    ["commits error", { commits: 500 }],
+    ["compare error", { compare: 500 }],
+    ["no successful record", { statuses: { 10: [{ state: "failure" }] } }],
+    [
+      "diverged history",
+      { compare: { [`${PROD_SHA}...${C1}`]: { status: "diverged", files: [] } } },
+    ],
+  ] as Array<[string, Partial<LagWorld>]>) {
+    it(`${name} → one low-priority could-not-verify problem`, async () => {
+      const problems = await checkProductionLag(fake(lagging(OLD, SERVED, over)).fn, env, NOW);
+      expect(problems.map((p) => p.key)).toEqual([PRODUCTION_LAG_UNVERIFIED_KEY]);
+      expect(problems[0]!.message.startsWith("【低優先】")).toBe(true);
+    });
+  }
+
+  it("a truncated compare (300 files) with no served file listed → could-not-verify; with one → alert", async () => {
+    const many = Array.from({ length: 300 }, (_, i) => ({ filename: `docs/f${i}.md` }));
+    expect(
+      (await checkProductionLag(fake(lagging(OLD, many)).fn, env, NOW)).map((p) => p.key),
+    ).toEqual([PRODUCTION_LAG_UNVERIFIED_KEY]);
+    expect(
+      (await checkProductionLag(fake(lagging(OLD, [...many, ...SERVED])).fn, env, NOW)).map(
+        (p) => p.key,
+      ),
+    ).toEqual([`prod-lag:${PROD_SHA}`]);
+  });
+
+  it("bounds the GitHub reads per tick: 1 list, ≤3 statuses, 1 commits page, ≤1 compare — all to this repo", async () => {
+    const deps = Array.from({ length: 10 }, (_, i) => deployment(100 + i, PROD_SHA));
+    const statuses: Record<number, unknown[]> = {};
+    for (let i = 0; i < 10; i++) statuses[100 + i] = [{ state: "inactive" }];
+    const { fn, calls } = fake(lagging(OLD, SERVED, { deployments: deps, statuses }));
+    const problems = await checkProductionLag(fn, env, NOW);
+    expect(problems.map((p) => p.key)).toEqual([PRODUCTION_LAG_UNVERIFIED_KEY]);
+    expect(calls.filter((u) => u.includes("/statuses"))).toHaveLength(
+      PRODUCTION_LAG_MAX_STATUS_READS,
+    );
+
+    const ok = fake(lagging(OLD, SERVED));
+    await checkProductionLag(ok.fn, env, NOW);
+    expect(ok.calls.filter((u) => u.includes("/deployments?"))).toHaveLength(1);
+    expect(ok.calls.filter((u) => u.includes("/deployments?"))[0]).toContain("per_page=30");
+    expect(ok.calls.filter((u) => u.includes("/commits?"))).toHaveLength(1);
+    expect(ok.calls.filter((u) => u.includes("/compare/"))).toHaveLength(1);
+    expect(ok.calls.length).toBeLessThanOrEqual(1 + PRODUCTION_LAG_MAX_STATUS_READS + 2);
+    for (const u of [...calls, ...ok.calls]) {
+      expect(u.startsWith("https://api.github.com/repos/o/r/")).toBe(true);
+    }
+  });
+
+  it("never puts a non-hex sha from the response into a URL", async () => {
+    const evil = "../../../other/repo";
+    const { fn, calls } = fake({
+      deployments: [{ ...deployment(10, PROD_SHA), sha: evil, payload: { source_sha: evil } }],
+      statuses: { 10: SUCCESS },
+    });
+    expect((await checkProductionLag(fn, env, NOW)).map((p) => p.key)).toEqual([
+      PRODUCTION_LAG_UNVERIFIED_KEY,
+    ]);
+    expect(calls.every((u) => !u.includes("other/repo"))).toBe(true);
+  });
+});
+
+describe("#925 developCutoff (first-parent walk)", () => {
+  it("follows first parents only (a merged branch commit dated before the cutoff is not the cutoff)", () => {
+    const M = "3".repeat(40); // merge commit, landed RECENT
+    const B = "4".repeat(40); // branch commit, authored/committed OLD, merged at M
+    const commits = [
+      commit(M, RECENT, [C1, B]),
+      commit(B, OLD, [PROD_SHA]),
+      commit(C1, "2026-12-24T00:00:00Z", [PROD_SHA]),
+      commit(PROD_SHA, "2026-12-23T00:00:00Z", []),
+    ];
+    expect(developCutoff(commits, PROD_SHA, NOW.getTime() - 3_600_000)).toEqual({ sha: C1 });
+  });
+
+  it("null when one page does not reach the cutoff", () => {
+    const commits = [commit(C2, RECENT, [C1])];
+    expect(developCutoff(commits, PROD_SHA, NOW.getTime() - 3_600_000)).toBeNull();
+  });
+});
+
+describe("#925 runScheduled: dedupe like the other checks", () => {
+  function memKv(): WatchdogKv & { store: Record<string, string> } {
+    const store: Record<string, string> = {};
+    return {
+      store,
+      async get(k) {
+        return store[k] ?? null;
+      },
+      async put(k, v) {
+        store[k] = v;
+      },
+    };
+  }
+  const SITE = "https://site.test";
+  function scheduledFetch(world: LagWorld, calls: string[]) {
+    return async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input);
+      calls.push(url);
+      if (url.endsWith("/dispatches")) return new Response(null, { status: 204 });
+      const lag = lagResponse(url, world);
+      if (lag) return lag;
+      if (url.startsWith("https://api.github.com/"))
+        return Response.json({
+          workflow_runs: [{ id: 1, status: "completed", conclusion: "success" }],
+        });
+      if (url.startsWith("https://raw.githubusercontent.com/"))
+        return new Response("", { status: 404 });
+      if (url.endsWith("/lineage-quality-v1.json"))
+        return Response.json({
+          collections: [{ kind: "theme", availability: "ready", publication_tier: "unaudited" }],
+        });
+      return new Response("ok", { status: 200 });
+    };
+  }
+  const fullEnv = {
+    ...env,
+    DISPATCH_MODE: "live",
+    CONFIG_KV: { get: async (k: string) => (k === "accepting" ? "true" : null) },
+    QUOTA: {
+      idFromName: (name: string) => ({ name }),
+      get: () => ({ fetch: async () => Response.json({ request_id: null }) }),
+    },
+  } as unknown as Env;
+  const alerts = (calls: string[]) => calls.filter((u) => u.endsWith("/alert.yml/dispatches"));
+
+  async function tick(world: LagWorld, kv: ReturnType<typeof memKv>, at: Date) {
+    const calls: string[] = [];
+    const r = await runScheduled(fullEnv, at.getTime(), {
+      fetch: scheduledFetch(world, calls),
+      kv,
+      siteOrigin: SITE,
+      now: () => at,
+      log: () => undefined,
+    });
+    return { r, calls };
+  }
+
+  it("an unreadable ledger alerts ONCE as could-not-verify; the next tick is silent", async () => {
+    const kv = memKv();
+    const world = lagging(OLD, SERVED, { deployments: 500 });
+    const t1 = await tick(world, kv, NOW);
+    expect(t1.r.problems.map((p) => p.key)).toEqual([PRODUCTION_LAG_UNVERIFIED_KEY]);
+    expect(alerts(t1.calls)).toHaveLength(1);
+    const t2 = await tick(world, kv, new Date(NOW.getTime() + 86_400_000));
+    expect(t2.r.decision).toEqual({ action: "none" });
+    expect(alerts(t2.calls)).toHaveLength(0);
+    expect(JSON.parse(kv.store[KV_KEY_WATCHDOG_STATE]!).alerted_fingerprint).toBe(
+      PRODUCTION_LAG_UNVERIFIED_KEY,
+    );
+  });
+
+  it("a lag alert is sent once while production stays on the same version", async () => {
+    const kv = memKv();
+    const world = lagging(OLD, SERVED);
+    expect(alerts((await tick(world, kv, NOW)).calls)).toHaveLength(1);
+    expect(
+      alerts((await tick(world, kv, new Date(NOW.getTime() + 86_400_000))).calls),
+    ).toHaveLength(0);
+  });
+
+  it("a refused PAT is reported once by the workflows check, not again as could-not-verify", async () => {
+    const calls: string[] = [];
+    const base = scheduledFetch({}, calls);
+    const r = await runScheduled(fullEnv, NOW.getTime(), {
+      fetch: async (input) => {
+        const url = String(input);
+        if (url.startsWith("https://api.github.com/") && !url.endsWith("/dispatches"))
+          return new Response("{}", { status: 401 });
+        return base(input);
+      },
+      kv: memKv(),
+      siteOrigin: SITE,
+      now: () => NOW,
+      log: () => undefined,
+    });
+    const keys = r.problems.map((p) => p.key);
+    expect(keys).toContain("github:auth:401");
+    expect(keys).not.toContain(PRODUCTION_LAG_UNVERIFIED_KEY);
+  });
+});

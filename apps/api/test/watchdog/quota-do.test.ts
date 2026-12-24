@@ -11,6 +11,7 @@ import {
   QUOTA_DO_PROBLEM_KEY,
 } from "../../src/watchdog/checks.js";
 import { runScheduled, type WatchdogKv } from "../../src/watchdog/scheduled.js";
+import { lagResponse } from "./fakeProductionLag.js";
 
 const PAT = "github_pat_SECRET123";
 
@@ -136,6 +137,9 @@ describe("runScheduled includes the quota DO probe", () => {
   const okFetch = async (input: RequestInfo | URL): Promise<Response> => {
     const url = String(input);
     if (url.endsWith("/dispatches")) return new Response(null, { status: 204 });
+    // #925: the production-lag check sees production at the develop tip.
+    const lag = lagResponse(url);
+    if (lag) return lag;
     if (url.startsWith("https://api.github.com/"))
       return Response.json({
         workflow_runs: [{ id: 1, status: "completed", conclusion: "success" }],

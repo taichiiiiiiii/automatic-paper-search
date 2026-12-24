@@ -881,3 +881,218 @@ export async function checkQuotaDurableObject(
     if (timer !== undefined) clearTimeout(timer);
   }
 }
+
+// ---------------------------------------------------------------------------
+// #925 (#782 PR3a/PR3b carry-over): production lags develop. pages-release's
+// admit skips an older release as stale when develop already changed a
+// served path; the newer release then publishes — but if it fails (or never
+// runs), nothing is published and no single run is red. This check reads the
+// production ledger itself: the newest successful `gh-record` deployment in
+// `cloudflare-pages-production` must include every served-path change that
+// has been on develop for longer than PRODUCTION_LAG_MINUTES. Alert only —
+// publication rules are unchanged.
+// ---------------------------------------------------------------------------
+
+/**
+ * Paths whose change means production serves something else. EXACTLY
+ * pages-release.yml's `ADMIT_PATHS` (admit + freshness steps), matched the
+ * same way (`file == p` or `file` under `p/`). Pinned equal by
+ * apps/pipeline/test/workflows/i925-production-lag.test.ts.
+ */
+export const PRODUCTION_SERVED_PATHS: readonly string[] = [
+  "data/published",
+  "data/config/conference-copy",
+  "apps/web",
+  "packages/core",
+  "schemas",
+  "pnpm-lock.yaml",
+  "package.json",
+];
+
+/** A served-path change on develop older than this must be in production. */
+export const PRODUCTION_LAG_MINUTES = 60;
+export const PRODUCTION_ENVIRONMENT = "cloudflare-pages-production";
+/** The only actor that writes release records (apps/pipeline gh-record). */
+export const RELEASE_RECORD_CREATOR = "github-actions[bot]";
+/** pages-rollback-apply.yml's record job sets this `release_kind` (pinned). */
+export const ROLLBACK_RELEASE_KIND = "rollback";
+/** Per tick: at most this many deployment status reads (plus 1 list, 1 commits, 1 compare). */
+export const PRODUCTION_LAG_MAX_STATUS_READS = 3;
+/** One page of develop commits to find the commit that was the tip N minutes ago. */
+const LAG_COMMITS_PER_PAGE = 100;
+/** GitHub's compare API lists at most 300 files. */
+const COMPARE_FILES_CAP = 300;
+export const PRODUCTION_LAG_UNVERIFIED_KEY = "prod-lag:unverified";
+
+const SHA40_RE = /^[0-9a-f]{40}$/;
+
+export function isServedPath(file: string): boolean {
+  return PRODUCTION_SERVED_PATHS.some((p) => file === p || file.startsWith(`${p}/`));
+}
+
+interface DeploymentRecord {
+  id: number;
+  sha: string;
+  releaseKind: string;
+  createdAt: string;
+}
+
+/** Same shape test as apps/pipeline's isRecordedRelease (bot, env, sha = payload.source_sha). */
+function asReleaseRecord(d: unknown): DeploymentRecord | null {
+  if (!d || typeof d !== "object") return null;
+  const r = d as Record<string, unknown>;
+  if (typeof r.id !== "number") return null;
+  if ((r.creator as { login?: unknown } | null | undefined)?.login !== RELEASE_RECORD_CREATOR) {
+    return null;
+  }
+  if (r.environment !== PRODUCTION_ENVIRONMENT) return null;
+  const payload = r.payload as Record<string, unknown> | null | undefined;
+  if (!payload || typeof payload !== "object") return null;
+  const sha = payload.source_sha;
+  if (typeof sha !== "string" || !SHA40_RE.test(sha) || r.sha !== sha) return null;
+  const kind = payload.release_kind;
+  if (kind !== "normal" && kind !== ROLLBACK_RELEASE_KIND) return null;
+  return {
+    id: r.id,
+    sha,
+    releaseKind: kind,
+    createdAt: typeof r.created_at === "string" ? r.created_at : "?",
+  };
+}
+
+interface CommitItem {
+  sha?: unknown;
+  parents?: Array<{ sha?: unknown }>;
+  commit?: { committer?: { date?: unknown } };
+}
+
+/**
+ * The develop commit that was the tip PRODUCTION_LAG_MINUTES ago, walking
+ * develop's FIRST-PARENT chain (merge commits and the bot's direct pushes;
+ * their committer date ≈ when the change landed on develop). Returns
+ * `{ reached: true }` when the walk meets the production sha first (then
+ * production already holds everything older), null when one page is not
+ * enough or the data is malformed.
+ */
+export function developCutoff(
+  commits: unknown,
+  prodSha: string,
+  cutoffMs: number,
+): { sha: string } | { reached: true } | null {
+  if (!Array.isArray(commits) || commits.length === 0) return null;
+  const bySha = new Map<string, CommitItem>();
+  for (const c of commits as CommitItem[]) {
+    if (c && typeof c.sha === "string") bySha.set(c.sha, c);
+  }
+  let cur = commits[0] as CommitItem | undefined;
+  for (let i = 0; cur && i <= commits.length; i++) {
+    if (typeof cur.sha !== "string" || !SHA40_RE.test(cur.sha)) return null;
+    if (cur.sha === prodSha) return { reached: true };
+    const at = Date.parse(String(cur.commit?.committer?.date ?? ""));
+    if (!Number.isFinite(at)) return null;
+    if (at <= cutoffMs) return { sha: cur.sha };
+    const parent = cur.parents?.[0]?.sha;
+    if (typeof parent !== "string") return null; // root commit newer than the cutoff
+    cur = bySha.get(parent);
+  }
+  return null;
+}
+
+function unverified(why: string): Problem[] {
+  return [
+    {
+      key: PRODUCTION_LAG_UNVERIFIED_KEY,
+      message: `【低優先】本番が develop の配るファイルの変更に追いついているかを確かめられなかった（${why}）。次の見張りでもう一度確かめる`,
+    },
+  ];
+}
+
+/**
+ * #925. GitHub reads per tick, all to the configured repo's own API with the
+ * PAT: 1 deployments list (one page), ≤ PRODUCTION_LAG_MAX_STATUS_READS
+ * statuses, 1 commits list (one page), ≤ 1 compare. Outcomes:
+ *  - newest successful record is a rollback → [] (intentional; it stays
+ *    silent until the next normal release replaces it);
+ *  - a served-path change older than N minutes is missing → one problem
+ *    `prod-lag:<production sha>` (same production = same key, deduped);
+ *  - anything unreadable / ambiguous → one low-priority
+ *    PRODUCTION_LAG_UNVERIFIED_KEY problem (stable key, deduped).
+ */
+export async function checkProductionLag(
+  fetchImpl: FetchLike,
+  env: Pick<Env, "GH_OWNER" | "GH_REPO" | "GH_REF" | "GH_DISPATCH_PAT">,
+  now: Date = new Date(),
+  lagMinutes: number = PRODUCTION_LAG_MINUTES,
+): Promise<Problem[]> {
+  const base = `https://api.github.com/repos/${env.GH_OWNER}/${env.GH_REPO}`;
+  const list = await getGithubJson(
+    fetchImpl,
+    env,
+    `${base}/deployments?environment=${PRODUCTION_ENVIRONMENT}&per_page=30`,
+  );
+  if (!Array.isArray(list)) return unverified("本番の配備の記録を読めない");
+  let prod: DeploymentRecord | null = null;
+  let reads = 0;
+  for (const d of list) {
+    const rec = asReleaseRecord(d);
+    if (!rec) continue;
+    if (reads >= PRODUCTION_LAG_MAX_STATUS_READS) break;
+    reads++;
+    const st = await getGithubJson(
+      fetchImpl,
+      env,
+      `${base}/deployments/${rec.id}/statuses?per_page=1`,
+    );
+    if (!Array.isArray(st)) return unverified("本番の配備の状態を読めない");
+    const latest = st[0] as { state?: unknown; creator?: { login?: unknown } } | undefined;
+    if (latest?.state === "success" && latest.creator?.login === RELEASE_RECORD_CREATOR) {
+      prod = rec;
+      break;
+    }
+  }
+  if (!prod) return unverified("成功した本番の配備の記録が新しい方から見つからない");
+  // An intentional rollback keeps production on an older version on purpose.
+  if (prod.releaseKind === ROLLBACK_RELEASE_KIND) return [];
+
+  const commits = await getGithubJson(
+    fetchImpl,
+    env,
+    `${base}/commits?sha=${encodeURIComponent(env.GH_REF)}&per_page=${LAG_COMMITS_PER_PAGE}`,
+  );
+  const cutoff = developCutoff(commits, prod.sha, now.getTime() - lagMinutes * 60_000);
+  if (cutoff === null) return unverified(`${env.GH_REF} の履歴を読めない`);
+  if ("reached" in cutoff) return [];
+
+  const cmp = await getGithubJson(fetchImpl, env, `${base}/compare/${prod.sha}...${cutoff.sha}`);
+  if (!cmp || typeof cmp !== "object") return unverified("差分（compare）を読めない");
+  const c = cmp as { status?: unknown; files?: unknown };
+  if (c.status === "identical" || c.status === "behind") return [];
+  if (c.status !== "ahead") {
+    return unverified(`本番の版が ${env.GH_REF} の履歴の上にない（${String(c.status)}）`);
+  }
+  const files = Array.isArray(c.files) ? (c.files as Array<Record<string, unknown>>) : [];
+  const served = new Set<string>();
+  for (const f of files) {
+    for (const name of [f?.filename, f?.previous_filename]) {
+      if (typeof name === "string" && isServedPath(name)) served.add(name);
+    }
+  }
+  if (served.size > 0) {
+    const names = [...served].slice(0, 3).join(", ");
+    return [
+      {
+        key: `prod-lag:${prod.sha}`,
+        message:
+          `本番のサイトが ${env.GH_REF} より遅れている: 配るファイルの変更（${names}${served.size > 3 ? ` ほか ${served.size - 3} 件` : ""}）が ` +
+          `${env.GH_REF} に入ってから ${lagMinutes} 分以上たっても本番に出ていない（本番の版 ${prod.sha.slice(0, 7)}、${prod.createdAt} に記録）。` +
+          "release が失敗・取り消し・stale で飛ばされたままの可能性。Actions の pages-release の実行を確かめ、必要なら pages.yml を develop で再実行する",
+      },
+    ];
+  }
+  if (files.length >= COMPARE_FILES_CAP) {
+    return unverified(
+      `差分が ${COMPARE_FILES_CAP} ファイルの上限に達し、配るファイルの変更の有無を決められない`,
+    );
+  }
+  return [];
+}

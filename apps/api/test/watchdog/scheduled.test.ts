@@ -25,6 +25,7 @@ import {
   THEME_FEEDS_WORKFLOW_FILE,
   type WatchdogKv,
 } from "../../src/watchdog/scheduled.js";
+import { lagResponse } from "./fakeProductionLag.js";
 
 const SITE = "https://site.test";
 const PAT = "github_pat_SECRET123";
@@ -139,6 +140,9 @@ function mockFetch(s: Scenario = {}) {
       const exp = s.expiration === undefined ? "2027-01-07 00:00:00 UTC" : s.expiration;
       if (exp) headers["github-authentication-token-expiration"] = exp;
       if (s.ghStatus) return new Response("{}", { status: s.ghStatus, headers });
+      // #925: the production-lag check's endpoints (healthy: production = tip).
+      const lag = lagResponse(url);
+      if (lag) return lag;
       // #704: the follow-up failure report reads a failed marked run's jobs
       // and their check-run annotations (the exit-6 refusal signature).
       const jobsM = url.match(/\/actions\/runs\/(\d+)\/jobs/);
