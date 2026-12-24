@@ -24,12 +24,14 @@ import type { Env } from "../types.js";
 import {
   checkHealth,
   checkPages,
+  checkProductionLag,
   checkPublishedThemes,
   checkQuotaDurableObject,
   checkRegenPending,
   checkWorkflows,
   type FetchLike,
   githubHeaders,
+  PRODUCTION_LAG_UNVERIFIED_KEY,
   type Problem,
   patExpiryProblems,
   WATCHDOG_WORKFLOWS,
@@ -293,7 +295,7 @@ export async function runScheduled(
   }
   const state = parseState(rawState);
 
-  const [pages, health, quotaDo, themes, github, pending] = await Promise.all([
+  const [pages, health, quotaDo, themes, github, pending, lag] = await Promise.all([
     checkPages(deps.fetch, site),
     checkHealth(env),
     checkQuotaDurableObject(env),
@@ -302,7 +304,13 @@ export async function runScheduled(
     // the same clock as the rest of the scheduled run.
     checkWorkflows(deps.fetch, env, WATCHDOG_WORKFLOWS, now),
     checkRegenPending(deps.fetch, env),
+    // #925: production must not lag develop's served-path changes.
+    checkProductionLag(deps.fetch, env, now),
   ]);
+  // #925: when the PAT itself is refused, checkWorkflows already reports it
+  // once; the lag check's "could not verify" would only repeat that cause.
+  const authFailed = github.problems.some((p) => p.key.startsWith("github:auth:"));
+  const lagProblems = authFailed ? lag.filter((p) => p.key !== PRODUCTION_LAG_UNVERIFIED_KEY) : lag;
   const problems: Problem[] = [
     ...health,
     ...quotaDo,
@@ -311,6 +319,7 @@ export async function runScheduled(
     ...github.problems,
     ...patExpiryProblems(github.patExpiresAt, now),
     ...pending,
+    ...lagProblems,
   ];
 
   // Only the production (live) Worker dispatches anything; a preview /
