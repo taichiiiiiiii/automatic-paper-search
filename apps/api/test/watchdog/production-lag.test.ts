@@ -485,6 +485,71 @@ describe("#925 runScheduled: dedupe like the other checks", () => {
     expect(summary).not.toContain("🆕");
   });
 
+  /** One tick whose GitHub reads matched by `refused` answer 401. */
+  async function refusedTick(
+    world: LagWorld,
+    kv: ReturnType<typeof memKv>,
+    at: Date,
+    refused: (url: string) => boolean = () => true,
+  ) {
+    const base = scheduledFetch(world, []);
+    return runScheduled(fullEnv, at.getTime(), {
+      fetch: async (input) => {
+        const url = String(input);
+        if (
+          url.startsWith("https://api.github.com/") &&
+          !url.endsWith("/dispatches") &&
+          refused(url)
+        )
+          return new Response("{}", { status: 401 });
+        return base(input);
+      },
+      kv,
+      siteOrigin: SITE,
+      now: () => at,
+      log: () => undefined,
+    });
+  }
+
+  it("a refused-PAT tick keeps an open lag, and recovery does not report it as new (#937)", async () => {
+    const kv = memKv();
+    await tick(lagging(OLD, SERVED), kv, day(0));
+    const refused = await refusedTick(lagging(OLD, SERVED), kv, day(1));
+    expect(keys(refused)).toEqual(["github:auth:401", LAG]);
+    const back = await tick(lagging(OLD, SERVED), kv, day(2));
+    expect(keys(back.r)).toEqual([LAG]);
+    const { decision } = back.r;
+    if (decision.action !== "problem") throw new Error(decision.action);
+    const summary = buildSummary(refused.state.alerted_fingerprint, decision, day(2));
+    expect(summary).not.toContain("🆕");
+  });
+
+  it("a lag healed after a refused-PAT tick is resolved (#937)", async () => {
+    const kv = memKv();
+    await tick(lagging(OLD, SERVED), kv, day(0));
+    await refusedTick(lagging(OLD, SERVED), kv, day(1));
+    const healed = await tick(lagging(OLD, NOT_SERVED), kv, day(2));
+    expect(keys(healed.r)).toEqual([]);
+    expect(healed.r.decision).toEqual({ action: "resolved" });
+  });
+
+  it("a refused PAT does not keep a lag the lag check itself could verify as healed (#937)", async () => {
+    const kv = memKv();
+    await tick(lagging(OLD, SERVED), kv, day(0));
+    const r = await refusedTick(lagging(OLD, NOT_SERVED), kv, day(1), (url) =>
+      url.includes("/actions/workflows/"),
+    );
+    expect(keys(r)).toEqual(["github:auth:401"]);
+  });
+
+  it("a refused-PAT tick does not carry an open could-not-verify (#937)", async () => {
+    const kv = memKv();
+    await tick(BROKEN(), kv, day(0));
+    await tick(BROKEN(), kv, day(1));
+    const refused = await refusedTick(BROKEN(), kv, day(2));
+    expect(keys(refused)).toEqual(["github:auth:401"]);
+  });
+
   it("words the carried line by the key's type", async () => {
     const rollbackKey = `prod-lag:rollback:${PROD_SHA}`;
     const kv = memKv();

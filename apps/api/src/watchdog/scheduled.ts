@@ -336,6 +336,9 @@ export async function runScheduled(
   // once; the lag check's "could not verify" would only repeat that cause.
   const authFailed = github.problems.some((p) => p.key.startsWith("github:auth:"));
   let lagProblems = authFailed ? lag.filter((p) => p.key !== PRODUCTION_LAG_UNVERIFIED_KEY) : lag;
+  // #937: the dropped verdict still means "not checked": keep the open lag
+  // keys, or the recovery tick would report the same lag as new.
+  const lagHiddenByAuth = authFailed && lagProblems.length < lag.length;
   // #930: one failed read (a single GitHub 5xx) neither opens nor closes the
   // issue. #932: while the check cannot verify, the open lag keys stay (also
   // from the threshold on, next to "could not verify"), so a recovery does
@@ -343,11 +346,12 @@ export async function runScheduled(
   const lagStreak = lagProblems.some((p) => p.key === PRODUCTION_LAG_UNVERIFIED_KEY)
     ? (state.lag_unverified_streak ?? 0) + 1
     : 0;
-  if (lagStreak > 0) {
-    const verdict = lagStreak < LAG_UNVERIFIED_TICKS ? [] : lagProblems;
+  if (lagStreak > 0 || lagHiddenByAuth) {
+    const verdict = lagStreak > 0 && lagStreak < LAG_UNVERIFIED_TICKS ? [] : lagProblems;
     const carried = state.alerted_fingerprint
       .split("\n")
       .filter((key) => key.startsWith(PRODUCTION_LAG_KEY_PREFIX))
+      .filter((key) => !(lagHiddenByAuth && key === PRODUCTION_LAG_UNVERIFIED_KEY))
       .filter((key) => !verdict.some((p) => p.key === key))
       .map((key) => ({ key, message: carriedLagMessage(key) }));
     lagProblems = [...carried, ...verdict];
