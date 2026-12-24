@@ -132,7 +132,7 @@ describe("container-image.yml: embedding numbers (#860)", () => {
 
 describe("docker/pipeline/Dockerfile (#758)", () => {
   it("pins the base by digest, installs the frozen lockfile and drops root", () => {
-    expect(dockerfile).toMatch(/node:22-[a-z-]+@sha256:[0-9a-f]{64}/);
+    expect(dockerfile).toMatch(/^ARG NODE_IMAGE=node:24-bookworm-slim@sha256:[0-9a-f]{64}$/m);
     expect(dockerfile).toContain("pnpm install --frozen-lockfile");
     expect(dockerfile).toMatch(/^USER node$/m);
   });

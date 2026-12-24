@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — pipeline の Container image を Node 24 に（Refs #812）
+
+- `docker/pipeline/Dockerfile` の base image を `node:22-bookworm-slim` から `node:24-bookworm-slim`（digest 固定、multi-arch index）に上げた。Node 22 は 2027-04-30 で終了する。版の検査（`r758-container-image.test.ts`）は Node 24 の bookworm-slim を要求する。配備はまだで、次の `pipeline-deploy` で反映される。
+
 ### Changed — 本番の遅れの見張りの知らせ方を直した（Refs #930）
 
 - 「確かめられなかった」は 2 回の見張りで続いたときだけ知らせる。1 回の読み取り失敗では Issue を開きも閉じもしない。
