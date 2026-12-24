@@ -26,7 +26,7 @@ export const RELATION_LABELS: Record<Relation, string> = {
   supersedes: "置換",
   successor: "後継",
   extends: "拡張",
-  ablation: "アブレーション",
+  ablation: "成分分析",
   baseline_only: "ベースライン比較",
   contrasts: "対照",
 };

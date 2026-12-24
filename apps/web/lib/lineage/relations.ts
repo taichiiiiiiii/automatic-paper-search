@@ -30,7 +30,7 @@ export const RELATION_LABEL_JA: Record<Relation, string> = {
   supersedes: "置換",
   successor: "後継",
   extends: "拡張",
-  ablation: "分析",
+  ablation: "成分分析",
   // R2 UX P1-6: most baseline_only edges are S2 "background" citations
   // (design doc 41 D6), not performance baselines -- "比較" misled.
   baseline_only: "参照（背景）",

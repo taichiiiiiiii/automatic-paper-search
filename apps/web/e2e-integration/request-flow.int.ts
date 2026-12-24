@@ -27,12 +27,12 @@ async function openRequestForm(page: Page, origin = "") {
 }
 
 function themeInput(page: Page) {
-  return page.getByRole("textbox", { name: /テーマを自分で生成/ });
+  return page.getByRole("textbox", { name: /テーマを依頼する/ });
 }
 
 async function submit(page: Page, theme: string) {
   await themeInput(page).fill(theme);
-  await page.getByRole("button", { name: "生成する" }).click();
+  await page.getByRole("button", { name: "依頼する" }).click();
 }
 
 function formStatus(page: Page, kind: "ok" | "err") {
@@ -185,7 +185,7 @@ test.describe("theme request flow (form -> Worker -> GitHub dispatch)", () => {
     const theme = uniqueTheme();
     await openRequestForm(page);
     await themeInput(page).fill(theme);
-    const button = page.getByRole("button", { name: "生成する" });
+    const button = page.getByRole("button", { name: "依頼する" });
     await button.click();
     // Second activation while the first request is pending.
     await themeInput(page)
@@ -268,7 +268,7 @@ test.describe("theme request flow (form -> Worker -> GitHub dispatch)", () => {
       // The failed attempt released its in-flight claim: fixing GitHub
       // and resubmitting dispatches for real.
       await mockGithub.configure({ dispatchStatus: 204 });
-      await page.getByRole("button", { name: "生成する" }).click();
+      await page.getByRole("button", { name: "依頼する" }).click();
       await expect(page.getByText(`「${theme}」を生成中…`)).toBeVisible();
       calls = await mockGithub.calls();
       expect(calls.dispatches.map((d) => d.status)).toEqual([dispatchStatus, 204]);

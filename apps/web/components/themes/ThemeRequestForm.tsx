@@ -531,7 +531,7 @@ export function ThemeRequestForm({
       onSubmit={handleSubmit}
     >
       <label className="text-sm font-medium text-ink" htmlFor="theme-request-input">
-        <span aria-hidden="true">✨</span> テーマを自分で生成:
+        <span aria-hidden="true">✨</span> テーマを依頼する:
       </label>
       <div className="flex flex-wrap gap-2">
         <input
@@ -565,7 +565,7 @@ export function ThemeRequestForm({
           disabled={status.kind === "pending"}
           className="rounded-md bg-ink px-4 py-2 text-sm font-medium text-paper hover:bg-ink-muted disabled:cursor-not-allowed disabled:opacity-60"
         >
-          生成する
+          依頼する
         </button>
       </div>
       <span id="theme-request-hint" className="text-xs text-ink-subtle">

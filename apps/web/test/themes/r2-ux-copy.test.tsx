@@ -174,10 +174,10 @@ describe("theme request copy (R2 UX P2-10)", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<ThemeRequestForm onReady={() => {}} />);
     expect(screen.getByText(THEME_REQUEST_HINT)).toBeTruthy();
-    const input = screen.getByLabelText(/テーマを自分で生成/) as HTMLInputElement;
+    const input = screen.getByLabelText(/テーマを依頼する/) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "視覚トランスフォーマー" } });
     expect(input.validationMessage).toBe(THEME_INPUT_JAPANESE_MESSAGE);
-    fireEvent.click(screen.getByRole("button", { name: "生成する" }));
+    fireEvent.click(screen.getByRole("button", { name: "依頼する" }));
     expect(screen.getByText(/英語で入力してください/)).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "Vision Transformer" } });
@@ -222,7 +222,7 @@ describe("theme request public-input notice (R2-27, design 51 D2)", () => {
     render(<ThemeRequestForm onReady={() => {}} />);
     const notice = screen.getByText(THEME_REQUEST_PUBLIC_NOTICE, { exact: false });
     expect(notice.id).toBe("theme-request-public-notice");
-    const input = screen.getByLabelText(/テーマを自分で生成/);
+    const input = screen.getByLabelText(/テーマを依頼する/);
     expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(
       "theme-request-public-notice",
     );
