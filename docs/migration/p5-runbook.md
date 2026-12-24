@@ -691,6 +691,8 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 
 ## 運用: Pages のロールバック（`pages-rollback.yml`、#791）
 
+実行するのは `pages-rollback.yml` です。本番を切り替えるジョブ（`rollback` → `smoke` → `record`）は呼び出し専用の `pages-rollback-apply.yml` にあり、`paperpilot-pages-production` の列を 1 件として持ちます（`pages-release.yml` と順番に動く）。このファイルを直接実行することはできません。
+
 **ロールバックが効くのは次の release までです。** 取り消しで枠が空いて動き出す `pages` の run でも、後から来るどの release でも、成功すれば develop の今の内容が本番に出直ります（残した theme-on-demand の release も同じ）。
 
 1. **先に develop を直すか止める。** 悪い変更を revert するか、直せるまで merge と、データを push する workflow の実行を止めて（凍結）から、ロールバックする。

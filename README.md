@@ -8,7 +8,7 @@ AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグ�
 
 **今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**です（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）。直近の新しい分野（Knowledge Distillation、2026-12-09、run 48398184430）の実測は run の開始から公開まで **約 690 秒**（run 全体は 15.9 分）で、まだ達成できていません。GitHub のまま取れる短縮と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 16 件（監査済み 4・未監査 12。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
 
-**運用の形**（GitHub Actions。workflow は 24 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
+**運用の形**（GitHub Actions。workflow は 25 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
 
 - **テーマ生成**（`theme-on-demand.yml`）— サイトのフォームから 1 テーマだけ作って公開する（まばらな結果には拡張版を作る upgrade run が続く）
 - **テーマの一括再生成**（`regen-themes.yml`）— 家系図の規則や形式を変えたときの保守用
@@ -191,7 +191,8 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `container-image.yml` | パイプラインの image に触る PR（パス指定）、手動 | design 56 段階 2。GitHub の runner で `docker/pipeline/Dockerfile` を build し、秘密が入っていないこと・非 root で動くこと・ネットワークなしで CLI と埋め込みモデルが読めることを確かめる（image を push はしない） |
 | `pages.yml` | `develop` の公開対象の push、手動 | `pages-release.yml` を呼ぶ |
 | `pages-release.yml` | 呼び出し専用 | Cloudflare Pages への公開（validate → build → publish → record、data-only は `fast-publish`）と記録 |
-| `pages-rollback.yml` | 手動（`ROLLBACK` 確認） | 記録済みのデプロイに戻す |
+| `pages-rollback.yml` | 手動（`ROLLBACK` 確認） | 記録済みのデプロイに戻す（対象を確かめ、待ちの公開を取り消してから `pages-rollback-apply.yml` を呼ぶ） |
+| `pages-rollback-apply.yml` | 呼び出し専用（`pages-rollback.yml`） | ロールバック本体（切り替え → smoke → 記録）。`pages-release.yml` と同じ列で順番に動く |
 | `prod-e2e.yml` | 公開し得る workflow の完了後（`workflow_run`）、毎週月曜 03:40 UTC、手動 | 本番サイトをブラウザーで読み取りだけの smoke。失敗は `alert.yml` に知らせる |
 | `alert.yml` | Worker の cron が問題の集合が変わったときに dispatch、手動 | 見張り用の Issue を開く・コメントする・閉じる |
 | `collect-weekly.yml` | 手動 | 週次の深掘り収集 → 候補 → promote → 公開 |
@@ -265,7 +266,7 @@ automatic-paper-search/
 │   └── config/       # config.yaml、config.daily-watch.yaml、denylist・alias、.env.example、conference-copy/
 ├── legacy/redirect/  # 旧 GitHub Pages の転送サイト
 ├── docs/             # design/（設計書 40〜56）、migration/（移行の記録と運用）、audit/（監査の記録）、policy/
-└── .github/          # workflows/（24 本）、actions/setup-pnpm/
+└── .github/          # workflows/（25 本）、actions/setup-pnpm/
 ```
 
 ## 拡張ポイント
