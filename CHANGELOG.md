@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 本番が develop の配るファイルの変更に遅れたら watchdog が知らせる（Refs #925）
+
+- Worker の watchdog に `checkProductionLag` を追加。本番の配備の記録の最新の成功の版が、develop に 60 分より前に入った配るパス（`pages-release.yml` の `ADMIT_PATHS` と同じ一覧・同じ一致の規則）の変更を含まないと知らせる。60 分前の develop の先端は first-parent でたどって決める
+- 最新の記録がロールバックなら知らせない。読めない・判断できないときは【低優先】の「確かめられなかった」を 1 つ（同じキーで重複しない）。GitHub の呼び出しは 1 回で最大 6 回、URL はこのリポジトリの API だけ
+- テスト: `apps/api/test/watchdog/production-lag.test.ts`（偽の GitHub API）、`i925-production-lag.test.ts`（パスの一覧・ロールバックの印・記録の作り手の一致）。公開の基準・公開データは変わらない
+
 ### Changed — ロールバックの手順と、取り消し失敗の表示（Refs #791 #926）
 
 - runbook に「運用: Pages のロールバック」を追加（次の release までしか効かない・先に develop を revert か凍結・後で `pages.yml` を実行・読むだけの試し・訓練の確認表）
