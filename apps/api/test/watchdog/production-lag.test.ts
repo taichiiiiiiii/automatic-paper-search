@@ -12,7 +12,12 @@ import {
   PRODUCTION_LAG_UNVERIFIED_KEY,
   PRODUCTION_SERVED_PATHS,
 } from "../../src/watchdog/checks.js";
-import { runScheduled, type WatchdogKv } from "../../src/watchdog/scheduled.js";
+import {
+  buildSummary,
+  KV_KEY_WATCHDOG_STATE,
+  runScheduled,
+  type WatchdogKv,
+} from "../../src/watchdog/scheduled.js";
 import {
   commit,
   deployment,
@@ -177,16 +182,23 @@ describe("#925 checkProductionLag", () => {
   });
 
   it("a commits page that does not reach the rollback still notes a served change it can see", async () => {
-    const page = [
-      commit(C2, RECENT, [C1]),
-      commit(C1, OLD, [BAD]),
-      commit(BAD, OLD, ["6".repeat(40)]),
-    ];
+    const BASE = "6".repeat(40); // parent of the oldest commit on the page
+    const page = [commit(C2, RECENT, [C1]), commit(C1, OLD, [BAD]), commit(BAD, OLD, [BASE])];
+    const world = (files: unknown[]): LagWorld => ({
+      ...rolledBack(files, page),
+      compare: { [`${BASE}...${C1}`]: { status: "ahead", files } },
+    });
+    // The base is exclusive: the oldest visible commit's own changes count.
+    const seen = fake(world(SERVED));
+    await checkProductionLag(seen.fn, env, NOW);
+    expect(seen.calls.filter((u) => u.includes("/compare/"))).toEqual([
+      `https://api.github.com/repos/o/r/compare/${BASE}...${C1}`,
+    ]);
+    expect((await checkProductionLag(fake(world(SERVED)).fn, env, NOW)).map((p) => p.key)).toEqual([
+      `prod-lag:rollback:${PROD_SHA}`,
+    ]);
     expect(
-      (await checkProductionLag(fake(rolledBack(SERVED, page)).fn, env, NOW)).map((p) => p.key),
-    ).toEqual([`prod-lag:rollback:${PROD_SHA}`]);
-    expect(
-      (await checkProductionLag(fake(rolledBack(NOT_SERVED, page)).fn, env, NOW)).map((p) => p.key),
+      (await checkProductionLag(fake(world(NOT_SERVED)).fn, env, NOW)).map((p) => p.key),
     ).toEqual([PRODUCTION_LAG_UNVERIFIED_KEY]);
   });
 
@@ -195,6 +207,21 @@ describe("#925 checkProductionLag", () => {
     expect(problems[0]!.message).toContain("記録の手順が失敗");
     expect(problems[0]!.message).toContain("full-validation");
     expect(problems[0]!.message).toContain("gh-record");
+  });
+
+  it("a partial page with a malformed date or no parent → could-not-verify, no compare", async () => {
+    for (const oldest of [
+      commit(BAD, "not a date", ["6".repeat(40)]),
+      commit(BAD, OLD, []),
+      commit(BAD, OLD, ["../x"]),
+    ]) {
+      const page = [commit(C2, RECENT, [C1]), commit(C1, OLD, [BAD]), oldest];
+      const { fn, calls } = fake(rolledBack(SERVED, page));
+      expect((await checkProductionLag(fn, env, NOW)).map((p) => p.key)).toEqual([
+        PRODUCTION_LAG_UNVERIFIED_KEY,
+      ]);
+      expect(calls.some((u) => u.includes("/compare/"))).toBe(false);
+    }
   });
 
   it("a normal release after the rollback ends the suppression", async () => {
@@ -431,9 +458,99 @@ describe("#925 runScheduled: dedupe like the other checks", () => {
     };
     const first = await run(day(0));
     expect(first.problems.length).toBeGreaterThan(0);
+    expect(first.problems.filter((p) => p.key.startsWith("prod-lag:"))).toEqual([]);
     const second = await run(day(1));
     expect(second.problems.map((p) => p.key)).toContain(PRODUCTION_LAG_UNVERIFIED_KEY);
     expect(second.problems.length).toBeGreaterThan(1);
+  });
+
+  const LAG = `prod-lag:${PROD_SHA}`;
+  const UNVERIFIED = PRODUCTION_LAG_UNVERIFIED_KEY;
+  const keys = (r: { problems: Array<{ key: string }> }) => r.problems.map((p) => p.key).sort();
+
+  it("an open lag stays next to could-not-verify, and recovery does not report it as new", async () => {
+    const kv = memKv();
+    await tick(lagging(OLD, SERVED), kv, day(0));
+    await tick(BROKEN(), kv, day(1));
+    for (const n of [2, 3]) {
+      const t = await tick(BROKEN(), kv, day(n));
+      expect(keys(t.r)).toEqual([LAG, UNVERIFIED].sort());
+      expect(alerts(t.calls)).toHaveLength(n === 2 ? 1 : 0);
+    }
+    const back = await tick(lagging(OLD, SERVED), kv, day(4));
+    expect(keys(back.r)).toEqual([LAG]);
+    const { decision } = back.r;
+    if (decision.action !== "problem") throw new Error(decision.action);
+    const summary = buildSummary(`${LAG}\n${UNVERIFIED}`, decision, day(4));
+    expect(summary).not.toContain("🆕");
+  });
+
+  it("words the carried line by the key's type", async () => {
+    const rollbackKey = `prod-lag:rollback:${PROD_SHA}`;
+    const kv = memKv();
+    kv.store[KV_KEY_WATCHDOG_STATE] = JSON.stringify({
+      alerted_fingerprint: [LAG, rollbackKey, UNVERIFIED].sort().join("\n"),
+      alerted_at: day(-1).toISOString(),
+    });
+    const t = await tick(BROKEN(), kv, day(0));
+    const message = (key: string) => t.r.problems.find((p) => p.key === key)?.message;
+    expect(message(LAG)).toContain("本番の遅れ");
+    expect(message(rollbackKey)).toContain("ロールバック後");
+    expect(message(UNVERIFIED)).toContain("まだ確かめられていない");
+  });
+
+  it("legacy state (could-not-verify open, no streak) does not flap", async () => {
+    const kv = memKv();
+    kv.store[KV_KEY_WATCHDOG_STATE] = JSON.stringify({
+      alerted_fingerprint: UNVERIFIED,
+      alerted_at: day(-1).toISOString(),
+    });
+    for (const n of [0, 1]) {
+      const t = await tick(BROKEN(), kv, day(n));
+      expect(keys(t.r)).toEqual([UNVERIFIED]);
+      expect(alerts(t.calls)).toHaveLength(0);
+    }
+  });
+
+  it("a refused PAT resets the could-not-verify count", async () => {
+    const kv = memKv();
+    await tick(BROKEN(), kv, day(0));
+    const base = scheduledFetch({}, []);
+    const r = await runScheduled(fullEnv, day(1).getTime(), {
+      fetch: async (input) => {
+        const url = String(input);
+        if (url.startsWith("https://api.github.com/") && !url.endsWith("/dispatches"))
+          return new Response("{}", { status: 401 });
+        return base(input);
+      },
+      kv,
+      siteOrigin: SITE,
+      now: () => day(1),
+      log: () => undefined,
+    });
+    expect(r.state.lag_unverified_streak).toBeUndefined();
+    expect((await tick(BROKEN(), kv, day(2))).r.problems).toEqual([]);
+  });
+
+  it("a failed alert dispatch is retried while the count keeps advancing", async () => {
+    const kv = memKv();
+    await tick(BROKEN(), kv, day(0));
+    const base = scheduledFetch(BROKEN(), []);
+    const failed = await runScheduled(fullEnv, day(1).getTime(), {
+      fetch: async (input) =>
+        String(input).endsWith("/alert.yml/dispatches")
+          ? new Response("x", { status: 500 })
+          : base(input),
+      kv,
+      siteOrigin: SITE,
+      now: () => day(1),
+      log: () => undefined,
+    });
+    expect(failed.alertDispatched).toBe(false);
+    expect(failed.state.alerted_fingerprint).toBe("");
+    const next = await tick(BROKEN(), kv, day(2));
+    expect(next.r.state.lag_unverified_streak).toBe(3);
+    expect(alerts(next.calls)).toHaveLength(1);
   });
 
   it("a lag alert is sent once while production stays on the same version", async () => {

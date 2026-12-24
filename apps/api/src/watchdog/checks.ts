@@ -1000,22 +1000,27 @@ export function developCutoff(
   return null;
 }
 
-/** The oldest first-parent commit one page of commits shows, or null. */
-function oldestFirstParent(commits: unknown): string | null {
+/**
+ * The first parent of the oldest first-parent commit one page shows: the
+ * compare base (exclusive) that keeps that commit's own changes in the diff.
+ * null when there is none or a walked commit is malformed (sha or date).
+ */
+function parentOfOldestFirstParent(commits: unknown): string | null {
   if (!Array.isArray(commits)) return null;
   const bySha = new Map<string, CommitItem>();
   for (const c of commits as CommitItem[]) {
     if (c && typeof c.sha === "string") bySha.set(c.sha, c);
   }
   let cur = commits[0] as CommitItem | undefined;
-  let oldest: string | null = null;
+  let base: string | null = null;
   for (let i = 0; cur && i < commits.length; i++) {
     if (typeof cur.sha !== "string" || !SHA40_RE.test(cur.sha)) return null;
-    oldest = cur.sha;
+    if (!Number.isFinite(Date.parse(String(cur.commit?.committer?.date ?? "")))) return null;
     const parent = cur.parents?.[0]?.sha;
-    cur = typeof parent === "string" ? bySha.get(parent) : undefined;
+    base = typeof parent === "string" && SHA40_RE.test(parent) ? parent : null;
+    cur = base === null ? undefined : bySha.get(base);
   }
-  return oldest;
+  return base;
 }
 
 export function productionLagUnverified(why: string): Problem[] {
@@ -1100,9 +1105,9 @@ export async function checkProductionLag(
   if (rolledBack) {
     const atRollback = developCutoff(commits, prod.sha, rolledAt);
     if (atRollback === null) {
-      const oldest = oldestFirstParent(commits);
-      if (!oldest) return productionLagUnverified(`${env.GH_REF} の履歴を読めない`);
-      from = oldest;
+      const base = parentOfOldestFirstParent(commits);
+      if (!base) return productionLagUnverified(`${env.GH_REF} の履歴を読めない`);
+      from = base;
       partial = true;
     } else if (!("reached" in atRollback)) {
       from = atRollback.sha;
