@@ -12,11 +12,7 @@ import {
   PRODUCTION_LAG_UNVERIFIED_KEY,
   PRODUCTION_SERVED_PATHS,
 } from "../../src/watchdog/checks.js";
-import {
-  KV_KEY_WATCHDOG_STATE,
-  runScheduled,
-  type WatchdogKv,
-} from "../../src/watchdog/scheduled.js";
+import { runScheduled, type WatchdogKv } from "../../src/watchdog/scheduled.js";
 import {
   commit,
   deployment,
@@ -181,11 +177,13 @@ describe("#925 checkProductionLag", () => {
   });
 
   it("a commits page that does not reach the rollback still notes a served change it can see", async () => {
-    const page = [commit(C2, RECENT, [C1]), commit(C1, OLD, [BAD]), commit(BAD, OLD, [C2])];
+    const page = [
+      commit(C2, RECENT, [C1]),
+      commit(C1, OLD, [BAD]),
+      commit(BAD, OLD, ["6".repeat(40)]),
+    ];
     expect(
-      (await checkProductionLag(fake(rolledBack(SERVED, page.slice(0, 3))).fn, env, NOW)).map(
-        (p) => p.key,
-      ),
+      (await checkProductionLag(fake(rolledBack(SERVED, page)).fn, env, NOW)).map((p) => p.key),
     ).toEqual([`prod-lag:rollback:${PROD_SHA}`]);
     expect(
       (await checkProductionLag(fake(rolledBack(NOT_SERVED, page)).fn, env, NOW)).map((p) => p.key),

@@ -909,6 +909,8 @@ export const PRODUCTION_SERVED_PATHS: readonly string[] = [
   "package.json",
 ];
 
+/** A rollback keeps the lag check quiet for this long after its record (#930). */
+export const ROLLBACK_SUPPRESSION_HOURS = 24;
 /** A served-path change on develop older than this must be in production. */
 export const PRODUCTION_LAG_MINUTES = 60;
 export const PRODUCTION_ENVIRONMENT = "cloudflare-pages-production";
@@ -998,7 +1000,25 @@ export function developCutoff(
   return null;
 }
 
-function unverified(why: string): Problem[] {
+/** The oldest first-parent commit one page of commits shows, or null. */
+function oldestFirstParent(commits: unknown): string | null {
+  if (!Array.isArray(commits)) return null;
+  const bySha = new Map<string, CommitItem>();
+  for (const c of commits as CommitItem[]) {
+    if (c && typeof c.sha === "string") bySha.set(c.sha, c);
+  }
+  let cur = commits[0] as CommitItem | undefined;
+  let oldest: string | null = null;
+  for (let i = 0; cur && i < commits.length; i++) {
+    if (typeof cur.sha !== "string" || !SHA40_RE.test(cur.sha)) return null;
+    oldest = cur.sha;
+    const parent = cur.parents?.[0]?.sha;
+    cur = typeof parent === "string" ? bySha.get(parent) : undefined;
+  }
+  return oldest;
+}
+
+export function productionLagUnverified(why: string): Problem[] {
   return [
     {
       key: PRODUCTION_LAG_UNVERIFIED_KEY,
@@ -1011,8 +1031,9 @@ function unverified(why: string): Problem[] {
  * #925. GitHub reads per tick, all to the configured repo's own API with the
  * PAT: 1 deployments list (one page), ≤ PRODUCTION_LAG_MAX_STATUS_READS
  * statuses, 1 commits list (one page), ≤ 1 compare. Outcomes:
- *  - newest successful record is a rollback → [] (intentional; it stays
- *    silent until the next normal release replaces it);
+ *  - newest successful record is a rollback → [] for
+ *    ROLLBACK_SUPPRESSION_HOURS; after that, served changes landed after it
+ *    give one `prod-lag:rollback:<production sha>` note;
  *  - a served-path change older than N minutes is missing → one problem
  *    `prod-lag:<production sha>` (same production = same key, deduped);
  *  - anything unreadable / ambiguous → one low-priority
@@ -1030,7 +1051,7 @@ export async function checkProductionLag(
     env,
     `${base}/deployments?environment=${PRODUCTION_ENVIRONMENT}&per_page=30`,
   );
-  if (!Array.isArray(list)) return unverified("本番の配備の記録を読めない");
+  if (!Array.isArray(list)) return productionLagUnverified("本番の配備の記録を読めない");
   let prod: DeploymentRecord | null = null;
   let reads = 0;
   for (const d of list) {
@@ -1043,16 +1064,24 @@ export async function checkProductionLag(
       env,
       `${base}/deployments/${rec.id}/statuses?per_page=1`,
     );
-    if (!Array.isArray(st)) return unverified("本番の配備の状態を読めない");
+    if (!Array.isArray(st)) return productionLagUnverified("本番の配備の状態を読めない");
     const latest = st[0] as { state?: unknown; creator?: { login?: unknown } } | undefined;
     if (latest?.state === "success" && latest.creator?.login === RELEASE_RECORD_CREATOR) {
       prod = rec;
       break;
     }
   }
-  if (!prod) return unverified("成功した本番の配備の記録が新しい方から見つからない");
-  // An intentional rollback keeps production on an older version on purpose.
-  if (prod.releaseKind === ROLLBACK_RELEASE_KIND) return [];
+  if (!prod) return productionLagUnverified("成功した本番の配備の記録が新しい方から見つからない");
+  // An intentional rollback keeps production on an older version on purpose,
+  // but not forever (#930): after ROLLBACK_SUPPRESSION_HOURS, served changes
+  // that landed AFTER the rollback raise a low-priority note.
+  const rolledBack = prod.releaseKind === ROLLBACK_RELEASE_KIND;
+  const rolledAt = Date.parse(prod.createdAt);
+  if (rolledBack) {
+    if (!Number.isFinite(rolledAt))
+      return productionLagUnverified("ロールバックの記録の日時が読めない");
+    if (now.getTime() - rolledAt <= ROLLBACK_SUPPRESSION_HOURS * 3_600_000) return [];
+  }
 
   const commits = await getGithubJson(
     fetchImpl,
@@ -1060,15 +1089,35 @@ export async function checkProductionLag(
     `${base}/commits?sha=${encodeURIComponent(env.GH_REF)}&per_page=${LAG_COMMITS_PER_PAGE}`,
   );
   const cutoff = developCutoff(commits, prod.sha, now.getTime() - lagMinutes * 60_000);
-  if (cutoff === null) return unverified(`${env.GH_REF} の履歴を読めない`);
+  if (cutoff === null) return productionLagUnverified(`${env.GH_REF} の履歴を読めない`);
   if ("reached" in cutoff) return [];
 
-  const cmp = await getGithubJson(fetchImpl, env, `${base}/compare/${prod.sha}...${cutoff.sha}`);
-  if (!cmp || typeof cmp !== "object") return unverified("差分（compare）を読めない");
+  // Normal release: compare from production. Rollback: from the develop tip
+  // at the rollback, so the rolled-back changes themselves do not count.
+  let from = prod.sha;
+  // One page may not reach the rollback: then only the newer part is visible.
+  let partial = false;
+  if (rolledBack) {
+    const atRollback = developCutoff(commits, prod.sha, rolledAt);
+    if (atRollback === null) {
+      const oldest = oldestFirstParent(commits);
+      if (!oldest) return productionLagUnverified(`${env.GH_REF} の履歴を読めない`);
+      from = oldest;
+      partial = true;
+    } else if (!("reached" in atRollback)) {
+      from = atRollback.sha;
+    }
+    if (from === cutoff.sha && !partial) return [];
+  }
+
+  const cmp = await getGithubJson(fetchImpl, env, `${base}/compare/${from}...${cutoff.sha}`);
+  if (!cmp || typeof cmp !== "object") return productionLagUnverified("差分（compare）を読めない");
   const c = cmp as { status?: unknown; files?: unknown };
   if (c.status === "identical" || c.status === "behind") return [];
   if (c.status !== "ahead") {
-    return unverified(`本番の版が ${env.GH_REF} の履歴の上にない（${String(c.status)}）`);
+    return productionLagUnverified(
+      `本番の版が ${env.GH_REF} の履歴の上にない（${String(c.status)}）`,
+    );
   }
   const files = Array.isArray(c.files) ? (c.files as Array<Record<string, unknown>>) : [];
   const served = new Set<string>();
@@ -1079,18 +1128,32 @@ export async function checkProductionLag(
   }
   if (served.size > 0) {
     const names = [...served].slice(0, 3).join(", ");
+    const more = served.size > 3 ? ` ほか ${served.size - 3} 件` : "";
+    if (rolledBack) {
+      return [
+        {
+          key: `prod-lag:rollback:${prod.sha}`,
+          message:
+            `【低優先】ロールバックから ${ROLLBACK_SUPPRESSION_HOURS} 時間以上たち、その後に ${env.GH_REF} に入った配るファイルの変更（${names}${more}）が本番に出ていない` +
+            `（本番の版 ${prod.sha.slice(0, 7)}、${prod.createdAt} に記録）。意図どおりでなければ通常の release を実行する`,
+        },
+      ];
+    }
     return [
       {
         key: `prod-lag:${prod.sha}`,
         message:
-          `本番のサイトが ${env.GH_REF} より遅れている: 配るファイルの変更（${names}${served.size > 3 ? ` ほか ${served.size - 3} 件` : ""}）が ` +
+          `本番のサイトが ${env.GH_REF} より遅れている: 配るファイルの変更（${names}${more}）が ` +
           `${env.GH_REF} に入ってから ${lagMinutes} 分以上たっても本番に出ていない（本番の版 ${prod.sha.slice(0, 7)}、${prod.createdAt} に記録）。` +
-          "release が失敗・取り消し・stale で飛ばされたままの可能性。Actions の pages-release の実行を確かめ、必要なら pages.yml を develop で再実行する",
+          "release が失敗・取り消し・stale で飛ばされたままか、公開は成功したが記録の手順が失敗した可能性（full-validation と gh-record を確かめる）。Actions の pages-release の実行を確かめ、必要なら pages.yml を develop で再実行する",
       },
     ];
   }
+  if (partial) {
+    return productionLagUnverified("ロールバックの時点まで履歴を 1 ページでたどれない");
+  }
   if (files.length >= COMPARE_FILES_CAP) {
-    return unverified(
+    return productionLagUnverified(
       `差分が ${COMPARE_FILES_CAP} ファイルの上限に達し、配るファイルの変更の有無を決められない`,
     );
   }

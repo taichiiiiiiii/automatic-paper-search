@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 本番の遅れの見張りの知らせ方を直した（Refs #930）
+
+- 「確かめられなかった」は 2 回の見張りで続いたときだけ知らせる。1 回の読み取り失敗では Issue を開きも閉じもしない。
+- 検査が例外を投げても、他の検査の結果は残る。
+- ロールバックから 24 時間を過ぎ、その後の配るファイルの変更が本番に無ければ【低優先】で知らせる。
+- 遅れの知らせに「記録の手順の失敗」の可能性を足した。
+
 ### Changed — 本番が develop の配るファイルの変更に遅れたら watchdog が知らせる（Refs #925）
 
 - Worker の watchdog に `checkProductionLag` を追加。本番の配備の記録の最新の成功の版が、develop に 60 分より前に入った配るパス（`pages-release.yml` の `ADMIT_PATHS` と同じ一覧・同じ一致の規則）の変更を含まないと知らせる。60 分前の develop の先端は first-parent でたどって決める
