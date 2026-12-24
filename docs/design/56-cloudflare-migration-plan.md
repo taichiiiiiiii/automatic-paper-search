@@ -56,7 +56,7 @@
      ビルド時のページの再ビルド依頼
    │                         ▲
    ▼                         │ 外への HTTPS は outbound intercept の Worker（鍵の付与・ホストの検査）
- Container「pipeline」（今の CLI・onnxruntime-node・q8 ONNX・Node 22・検査用の dev 依存）
+ Container「pipeline」（今の CLI・onnxruntime-node・q8 ONNX・Node 24・検査用の dev 依存）
    R2 からキャッシュと現在のデータを復元 → 生成 → 候補とゲートの結果を R2 へ
                              │ 送る前に予約（送ってよい時刻を受け取る）
  Durable Object「Pacer」（全体で 1 つ）: 予約制。quick を優先、裏の仕事は割合に上限
@@ -92,7 +92,7 @@
 
 ### 1.3 Container の中身と動かし方
 
-- image: Node 22・pnpm の lockfile どおりの依存（**検査に要る dev 依存を含む**: vitest・biome・TypeScript・Next.js の build。公開前のデータのテストと公開後の全検査を同じ image で流すため）・`apps/pipeline`・`apps/web`・`packages/*`・q8 ONNX のモデル（約 34 MB）。image の大きさは **約 1.5 GB の見込み（未確認）**。base image は digest で固定。
+- image: Node 24・pnpm の lockfile どおりの依存（**検査に要る dev 依存を含む**: vitest・biome・TypeScript・Next.js の build。公開前のデータのテストと公開後の全検査を同じ image で流すため）・`apps/pipeline`・`apps/web`・`packages/*`・q8 ONNX のモデル（約 34 MB）。image の大きさは **約 1.5 GB の見込み（未確認）**。base image は digest で固定。
 - 形: `standard-1`（1/2 vCPU・4 GiB・ディスク 8 GB）から始める。生成は通信待ちが大半で、CPU を増やしても上流の待ちは縮まない。公開後の全検査（web build・全テスト）が遅ければ、その step だけ `standard-2` の別の Container にする。
 - 入力: R2 から (1) 現在の版の `data/published` 一式（publish guard と品質表の作り直しに要る）と (2) キャッシュを復元。**git の checkout はしない**（コードは image、データは R2）。
 - 出力: 候補・`--result-json`（G1 の打ち切りシグナルなど）・ゲートの結果を R2 に置き、Workflow に完了を知らせる。
