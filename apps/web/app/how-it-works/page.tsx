@@ -28,7 +28,7 @@ export const metadata: Metadata = buildMetadata({
   path: "/how-it-works/",
   title: "仕組み — 線の色が示す《関係》 | PaperPilot",
   description:
-    "PaperPilot の家系図で、色のついた線は論文どうしの「関係」を表します。置換・後継・拡張・成分分析・参照（背景）・対立の6種を、実際のエッジ色と意味で解説。関係の根拠と出典・ライセンスも案内します。",
+    "PaperPilot の家系図で、色のついた線は論文どうしの「関係」を表します。置換・後継・拡張・成分分析・参照（背景）・対立の6種を、実際の線の色と意味で解説。関係の根拠と出典・ライセンスも案内します。",
   ogImage: {
     path: "/assets/og-image.png",
     width: 1200,
@@ -93,7 +93,7 @@ const RELATIONS: readonly RelationSpecimen[] = [
     ja: "成分分析",
     en: "ablation",
     meaning:
-      "構成要素を抜き差しして、どこが効いているかを測る検証的な関係。多くは論文内で行われるため、論文間のエッジとしては稀。",
+      "構成要素を抜き差しして、どこが効いているかを測る検証的な関係。多くは論文内で行われるため、論文間の線としては稀。",
   },
   {
     rowStyle: styles.relRowBaseline,
@@ -158,7 +158,7 @@ export default function HowItWorksPage() {
           <em>関係</em>です。
         </h1>
         <p className={styles.heroLede}>
-          家系図のエッジは飾りではありません。
+          家系図の線は飾りではありません。
           <span className={styles.ledeStrong}>
             引用関係を分析して判定した、論文どうしの「関係の種類」
           </span>
@@ -244,7 +244,7 @@ export default function HowItWorksPage() {
         <p className={styles.howBody}>
           論文を <strong>arXiv・Semantic Scholar・OpenAlex</strong>{" "}
           から収集し、品質シグナルで絞り込んだうえで、
-          引用グラフ（どの論文がどれを引いているか）をたどります。各エッジの関係の種類は、主に
+          引用グラフ（どの論文がどれを引いているか）をたどります。各線の関係の種類は、主に
           <strong>
             Semantic Scholar が提供する引用文（本文で相手の論文に触れている 1
             文）と引用の意図（背景・手法の利用・結果の比較）、重要な引用かどうかの印
@@ -282,7 +282,7 @@ export default function HowItWorksPage() {
         <p className={styles.howBody} id="main-path">
           テーマの家系図では、<strong>本流（主経路）</strong>
           を太い線で示します。線を古い論文から新しい論文への向きにそろえ、流れの始まり（それより古い線がない論文）から終わり（それより新しい線がない論文）までの道のうち、その線を通る道の数（SPC:
-          search path count）を数えます。その数に関係の重み（置換・拡張は 3、後継は 2.5、分析は
+          search path count）を数えます。その数に関係の重み（置換・拡張は 3、後継は 2.5、成分分析は
           2、対立は 1.5、参照（背景）は 1）と確信度を掛け、合計がいちばん大きくなる 1
           本の道を本流とします。計算はブラウザーの中で行い、公開データは変えません。「本流だけ」に切り替えると、ほかの線を隠せます。
         </p>
@@ -290,7 +290,7 @@ export default function HowItWorksPage() {
         <p className={styles.howBody} id="paper-neighbors">
           論文を 1 本選ぶと、その系譜の中で<strong>土台</strong>
           （その論文が基にした論文）と<strong>発展</strong>
-          （その論文を基にした論文）を並べます。強い関係（置換・後継・拡張・分析・対立）を先に、強い関係を
+          （その論文を基にした論文）を並べます。強い関係（置換・後継・拡張・成分分析・対立）を先に、強い関係を
           3 段までたどった論文を次に、参照（背景）を最後に出し、各行から根拠を開けます。もう 1
           本選ぶと、系譜の線だけを使った<strong>2 本をつなぐ経路</strong>
           を出します（強い関係を優先し、参照（背景）は 2 本分に数えます）。表示は家系図と

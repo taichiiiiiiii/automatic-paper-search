@@ -1545,7 +1545,7 @@ export function LineageTree({
             rendered (even at 0 orphans) so the feature stays discoverable;
             it disables itself instead of vanishing. */}
         <label
-          title="孤立論文 = 他の論文との分類関係が見つからず、家系図のどのエッジにも乗らなかった論文"
+          title="孤立論文 = 他の論文との分類関係が見つからず、家系図のどの線にも乗らなかった論文"
           className={`inline-flex min-h-9 items-center gap-1 rounded-full border px-3 py-1 text-xs text-ink-muted ${
             orphanToggleDisabled
               ? "cursor-help border-rule opacity-65"

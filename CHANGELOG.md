@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 画面の呼び名をそろえた（Refs #521 U14）
+
+- ablation は「成分分析」、「エッジ」は「線」、テーマ依頼フォームの「生成する」は「依頼する」にした。
+
 ### Fixed — PAT が拒まれた回のあとに同じ本番の遅れを出し直さない（Refs #937）
 
 - 見張りで GitHub が認証を拒み、本番の版を確かめられなかった回も、開いている遅れの知らせを引き継ぐ。回復した回に同じ遅れが新しい問題（🆕）にならない。

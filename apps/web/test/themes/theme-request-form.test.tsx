@@ -87,8 +87,8 @@ describe("ThemeRequestForm: double-submit guard (M5)", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<ThemeRequestForm onReady={vi.fn()} />);
-    const input = screen.getByLabelText(/テーマを自分で生成/);
-    const button = screen.getByRole("button", { name: "生成する" });
+    const input = screen.getByLabelText(/テーマを依頼する/);
+    const button = screen.getByRole("button", { name: "依頼する" });
 
     fireEvent.change(input, { target: { value: "Flash Attention" } });
     fireEvent.click(button);
@@ -109,8 +109,8 @@ describe("ThemeRequestForm: double-submit guard (M5)", () => {
       vi.fn(() => new Promise<Response>(() => {})),
     );
     render(<ThemeRequestForm onReady={vi.fn()} />);
-    const input = screen.getByLabelText(/テーマを自分で生成/);
-    const button = screen.getByRole("button", { name: "生成する" });
+    const input = screen.getByLabelText(/テーマを依頼する/);
+    const button = screen.getByRole("button", { name: "依頼する" });
 
     fireEvent.change(input, { target: { value: "Flash Attention" } });
     fireEvent.click(button);
@@ -138,8 +138,8 @@ describe("ThemeRequestForm: per-run cancellation (M4)", () => {
     }));
 
     render(<ThemeRequestForm onReady={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText(/テーマを自分で生成/), { target: { value: "Theme A" } });
-    fireEvent.click(screen.getByRole("button", { name: "生成する" }));
+    fireEvent.change(screen.getByLabelText(/テーマを依頼する/), { target: { value: "Theme A" } });
+    fireEvent.click(screen.getByRole("button", { name: "依頼する" }));
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -186,8 +186,8 @@ describe("ThemeRequestForm: per-run cancellation (M4)", () => {
       .mockImplementation(async (slug: string) => (slug === "theme-a" ? "ready" : "pending"));
 
     render(<ThemeRequestForm onReady={onReady} />);
-    const input = screen.getByLabelText(/テーマを自分で生成/);
-    const button = screen.getByRole("button", { name: "生成する" });
+    const input = screen.getByLabelText(/テーマを依頼する/);
+    const button = screen.getByRole("button", { name: "依頼する" });
 
     // Start run A.
     fireEvent.change(input, { target: { value: "Theme A" } });
@@ -208,8 +208,8 @@ describe("ThemeRequestForm: per-run cancellation (M4)", () => {
     fireEvent.click(screen.getByRole("button", { name: "キャンセルして既存テーマを見る" }));
 
     fetchMock.mockResolvedValue(queuedResponse("theme-b", REQUEST_ID_B));
-    fireEvent.change(screen.getByLabelText(/テーマを自分で生成/), { target: { value: "Theme B" } });
-    fireEvent.click(screen.getByRole("button", { name: "生成する" }));
+    fireEvent.change(screen.getByLabelText(/テーマを依頼する/), { target: { value: "Theme B" } });
+    fireEvent.click(screen.getByRole("button", { name: "依頼する" }));
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -270,8 +270,8 @@ describe("ThemeRequestForm: per-run cancellation (M4)", () => {
     );
 
     render(<ThemeRequestForm onReady={onReady} />);
-    fireEvent.change(screen.getByLabelText(/テーマを自分で生成/), { target: { value: "Theme A" } });
-    fireEvent.click(screen.getByRole("button", { name: "生成する" }));
+    fireEvent.change(screen.getByLabelText(/テーマを依頼する/), { target: { value: "Theme A" } });
+    fireEvent.click(screen.getByRole("button", { name: "依頼する" }));
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -309,7 +309,7 @@ describe("ThemeRequestForm: per-run cancellation (M4)", () => {
     // never fire onReady.
     expect(onReady).not.toHaveBeenCalled();
     // Cancelling reverted the panel back to the plain form.
-    screen.getByRole("button", { name: "生成する" });
+    screen.getByRole("button", { name: "依頼する" });
   });
 
   it("unmounting the form stops the poll loop (no further manifest/quality polls)", async () => {
@@ -334,8 +334,8 @@ describe("ThemeRequestForm: per-run cancellation (M4)", () => {
       .mockResolvedValue("pending");
 
     const { unmount } = render(<ThemeRequestForm onReady={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText(/テーマを自分で生成/), { target: { value: "Theme A" } });
-    fireEvent.click(screen.getByRole("button", { name: "生成する" }));
+    fireEvent.change(screen.getByLabelText(/テーマを依頼する/), { target: { value: "Theme A" } });
+    fireEvent.click(screen.getByRole("button", { name: "依頼する" }));
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -424,8 +424,8 @@ describe("ThemeRequestForm: progress announcements (#665)", () => {
     });
 
     render(<ThemeRequestForm onReady={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText(/テーマを自分で生成/), { target: { value: "Theme A" } });
-    fireEvent.click(screen.getByRole("button", { name: "生成する" }));
+    fireEvent.change(screen.getByLabelText(/テーマを依頼する/), { target: { value: "Theme A" } });
+    fireEvent.click(screen.getByRole("button", { name: "依頼する" }));
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -520,13 +520,13 @@ describe("ThemesClient: onReady redirect target (M4 review2 MEDIUM-1: relative ?
     // (and its onReady prop) ever mounts.
     fireEvent.click(screen.getByRole("button", { name: /新しいテーマを依頼/ }));
     // The form mounts once /api/health says the Worker is accepting.
-    await screen.findByLabelText(/テーマを自分で生成/);
-    fireEvent.change(screen.getByLabelText(/テーマを自分で生成/), {
+    await screen.findByLabelText(/テーマを依頼する/);
+    fireEvent.change(screen.getByLabelText(/テーマを依頼する/), {
       target: { value: "New Theme" },
     });
 
     vi.useFakeTimers();
-    fireEvent.click(screen.getByRole("button", { name: "生成する" }));
+    fireEvent.click(screen.getByRole("button", { name: "依頼する" }));
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(800 + POLL_INTERVAL_MS);
@@ -588,7 +588,7 @@ describe("ThemesClient: theme request form visibility (design doc 41 D1)", () =>
     const accepting = vi.spyOn(dataThemes, "fetchThemeApiAccepting").mockResolvedValue(true);
     render(<ThemesClient />);
     expect(await screen.findByText("系譜は品質監査中です")).toBeTruthy();
-    expect(await screen.findByLabelText(/テーマを自分で生成/)).toBeTruthy();
+    expect(await screen.findByLabelText(/テーマを依頼する/)).toBeTruthy();
     expect(accepting).toHaveBeenCalled();
   });
 
@@ -597,7 +597,7 @@ describe("ThemesClient: theme request form visibility (design doc 41 D1)", () =>
     vi.spyOn(dataThemes, "fetchThemeApiAccepting").mockResolvedValue(false);
     render(<ThemesClient />);
     expect(await screen.findByText("現在、新しいテーマの受付を停止しています。")).toBeTruthy();
-    expect(screen.queryByLabelText(/テーマを自分で生成/)).toBeNull();
+    expect(screen.queryByLabelText(/テーマを依頼する/)).toBeNull();
   });
 
   it("publishes an unaudited theme with the 未監査（自動生成） badge and its explanation", async () => {
