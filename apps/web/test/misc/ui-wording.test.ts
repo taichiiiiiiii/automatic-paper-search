@@ -32,7 +32,7 @@ describe("UI wording (#521 U14)", () => {
   it.each([
     ["アブレーション", /アブレーション/],
     ["エッジ", /エッジ/],
-    ["分析 as a relation name", /・分析・/],
+    ["分析 as a relation name", /[・、]分析[は・]/],
     ["生成する as the request action", /生成する\s*<\/button>|自分で生成/],
   ])("shows no %s", (_word, pattern) => {
     expect(SOURCES.length).toBeGreaterThan(50);
