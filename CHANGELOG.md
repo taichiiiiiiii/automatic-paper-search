@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — ロールバックの手順と、取り消し失敗の表示（Refs #791 #926）
+
+- runbook に「運用: Pages のロールバック」を追加（次の release までしか効かない・先に develop を revert か凍結・後で `pages.yml` を実行・読むだけの試し・訓練の確認表）
+- `pages-rollback.yml` の `cancel_pending` が失敗したら run の要約にも書く
+- テスト: どの workflow も `checks: write` を与えない（watchdog が取り消しの注記を信じる前提）
+
 ### Changed — ロールバックの前に待ちの pages-release を取り消す・取り消しを watchdog が失敗と数えない（Refs #791）
 
 - `pages-rollback.yml` は concurrency を持たず、本番を変える `rollback`・`smoke`・`record` は新しい呼ばれる側 `pages-rollback-apply.yml`（`paperpilot-pages-production`・FIFO）で 1 つの枠として動く。新しいジョブ `cancel_pending`（`actions: write` だけ、best-effort）が、列で待っている `pages`・`collect-weekly`・`conference-on-demand`・`regen-themes`・`conference-lineage-regen`・`theme-feeds` の run（release のジョブがすべて未開始のものだけ）を取り消す。theme-on-demand と始まった release は取り消さない

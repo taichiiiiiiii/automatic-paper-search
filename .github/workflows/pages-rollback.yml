@@ -164,6 +164,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: pnpm exec tsx apps/pipeline/src/release/github/rollbackCancelCli.ts
 
+      - name: Note a failed cancel in the run summary
+        # The job is continue-on-error, so without this only a warning shows.
+        if: "!success()"
+        run: |
+          echo "- 待ちの release の取り消し（cancel_pending）が失敗した。ロールバックは続く。待ちの release が後で develop を出し直さないか確かめる。" >> "$GITHUB_STEP_SUMMARY"
+
   apply:
     needs: validate_target
     if: github.ref == 'refs/heads/develop'

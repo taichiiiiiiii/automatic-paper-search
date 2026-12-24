@@ -104,7 +104,12 @@ describe("#791: pages-rollback.yml / pages-rollback-apply.yml shape", () => {
     expect(c.environment).toBeUndefined();
     expect(JSON.stringify(c)).not.toMatch(/secrets\./);
     const runs = (c.steps as YamlDoc[]).filter((s) => typeof s.run === "string");
-    expect(runs.length).toBe(1);
+    expect(runs.length).toBe(2);
+    // A failed cancel is also written to the run summary (no inputs, no env).
+    expect(runs[1]!.if).toBe("!success()");
+    expect(runs[1]!.env).toBeUndefined();
+    expect(runs[1]!.run).toContain('>> "$GITHUB_STEP_SUMMARY"');
+    expect(runs[1]!.run).not.toContain("${{");
     expect(runs[0]!.run).toBe(
       "pnpm exec tsx apps/pipeline/src/release/github/rollbackCancelCli.ts",
     );
@@ -201,6 +206,23 @@ describe("#791: the Worker watchdog reads exactly what the cancel job writes", (
     const expected = CANCELLABLE_CALLERS.map((c) => c.file).filter((f) => watched.includes(f));
     expect(constList("ROLLBACK_CANCELLABLE_WORKFLOWS").sort()).toEqual(expected.sort());
     expect(watched).not.toContain("pages-rollback.yml");
+  });
+});
+
+describe("#791: check-run annotations are trusted as the cancel record", () => {
+  it("no workflow or job grants `checks: write` (nothing can add to another job's annotations)", () => {
+    for (const [file, doc] of readAllWorkflows()) {
+      const blocks: Array<[string, unknown]> = [
+        [file, doc.permissions],
+        ...jobsOf(doc).map(([id, j]): [string, unknown] => [`${file} / ${id}`, j.permissions]),
+      ];
+      // The top level must be explicit: otherwise the repo's default token applies.
+      expect(doc.permissions, file).toBeDefined();
+      for (const [where, p] of blocks) {
+        expect(p, where).not.toBe("write-all");
+        expect((p as { checks?: string } | undefined)?.checks, where).not.toBe("write");
+      }
+    }
   });
 });
 

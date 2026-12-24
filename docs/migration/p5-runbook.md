@@ -683,10 +683,40 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 ## 運用: リリース後のブラウザ検査（prod-e2e.yml）
 
 - `pages` / `pages-rollback` / `regen-themes` / `theme-feeds` / `theme-on-demand` / `conference-on-demand` / `collect-weekly` が develop で成功するたびに、`.github/workflows/prod-e2e.yml` が本番（`PUBLIC_ORIGIN`）に Playwright の `@prod`（読み取りだけ。Chromium のデスクトップ 1280px とモバイル 375px）を流す。毎週月曜 03:40 UTC は `@prod-crawl`（同じオリジンのリンクを深さ 2・最大 300 ページ、外部リンクは少数を HEAD）だけを流す。
-- 失敗すると `alert.yml` を `channel=prod-e2e` で dispatch し、ラベル `prod-e2e` の issue 1 つに書く（Worker の `watchdog` issue とは別）。次に通ったときに `resolved` で閉じる。自動のロールバックやリリースの停止はしない。レポートは artifact `prod-e2e-report`（14 日）。戻すかどうかは人が決め、戻すなら `pages-rollback.yml` を手で実行する。`pages-rollback.yml` は先に、列で待っている `pages-release`（theme-on-demand と始まったものを除く）を取り消してから戻す（#791、`cancel_pending` のジョブ。取り消した run は job の要約と注記に出る。promote の commit は develop に残り、次の配備に入る。watchdog はこの取り消しを失敗として知らせない）。
+- 失敗すると `alert.yml` を `channel=prod-e2e` で dispatch し、ラベル `prod-e2e` の issue 1 つに書く（Worker の `watchdog` issue とは別）。次に通ったときに `resolved` で閉じる。自動のロールバックやリリースの停止はしない。レポートは artifact `prod-e2e-report`（14 日）。戻すかどうかは人が決め、戻すなら `pages-rollback.yml` を手で実行する。`pages-rollback.yml` は先に、列で待っている `pages-release`（theme-on-demand と始まったものを除く）を取り消してから戻す（#791、`cancel_pending` のジョブ。取り消した run は job の要約と注記に出る。promote の commit は develop に残り、次の配備に入る。watchdog はこの取り消しを失敗として知らせない）。**戻るのは次の release まで**なので、手順は「運用: Pages のロールバック」を見る。
 - 手元から: `E2E_BASE_URL=https://paperpilot.pages.dev pnpm --filter @paperpilot/web e2e:prod`（ビルド不要）。リモートで動かすときはテーマ依頼の Worker への GET 以外の要求を止めるので、本番に依頼が送られることはない。
 - GITHUB_TOKEN で起動された run（`theme-on-demand` の upgrade ジョブが起こす拡張版、`regen-retry` が起こす `regen-themes`）は、完了しても workflow_run を起こさない。そのため `theme-on-demand.yml`・`regen-themes.yml` の `prod-e2e` ジョブが、bot が起動した run で release が成功したときだけ `prod-e2e.yml` を dispatch する（失敗しても公開の run は失敗にしない。#508）。
 - workflow_run は既定のブランチ（develop）にある workflow ファイルでしか動かない。merge するまでは `gh workflow run prod-e2e.yml --ref <branch>` でも smoke は develop 以外では `if:` で止まる。
+
+## 運用: Pages のロールバック（`pages-rollback.yml`、#791）
+
+**ロールバックが効くのは次の release までです。** 取り消しで枠が空いて動き出す `pages` の run でも、後から来るどの release でも、成功すれば develop の今の内容が本番に出直ります（残した theme-on-demand の release も同じ）。
+
+1. **先に develop を直すか止める。** 悪い変更を revert するか、直せるまで merge と、データを push する workflow の実行を止めて（凍結）から、ロールバックする。
+2. ロールバックする: `gh workflow run pages-rollback.yml --ref develop -f target_sha=<記録済みの成功したデプロイの sha> -f confirm=ROLLBACK`
+3. **develop が直ったら `pages.yml` を手で実行する**: `gh workflow run pages.yml --ref develop`。取り消した release のデータは、誰かが release を動かすまで公開されません。bot が `GITHUB_TOKEN` で行う push では `pages` の run が起きないので、待っていても出ません。revert の push で起きた `pages` の run も、待ちのままならロールバックが取り消します。
+
+### 取り消しの試し（読むだけ）
+
+`ROLLBACK_CANCEL_DRY_RUN=1` を付けると、`rollbackCancelCli.ts` は run と job を GET で読み、各 run を `would cancel` / `keep`（理由つき）で表示するだけで、何も取り消しません。訓練の前に、手元の develop の checkout で使います。
+
+```bash
+GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-search \
+  ROLLBACK_CANCEL_DRY_RUN=1 pnpm exec tsx apps/pipeline/src/release/github/rollbackCancelCli.ts
+```
+
+変数を付け忘れると本当に取り消すので、1 行目から 2 行目まで丸ごと実行します。
+
+### ロールバックの訓練の確認表（☐ 承認。本番が実際に戻る）
+
+- ☐ 事前: develop を凍結し、戻し先の sha を控え、上の試しを流す。
+- ☐ 順番: `validate_target` → `cancel_pending` と `apply` が並列（`apply` の中は `rollback` → `smoke` → `record`）。
+- ☐ 待ちだった呼ぶ側の run が取り消され、id が `cancel_pending` の notice（`pages-rollback-cancelled run_ids=…`）と要約に出る。
+- ☐ もう始まっていた release は取り消されず、最後まで動く（ロールバックはその後に動く）。
+- ☐ theme-on-demand の run は残っている（ロールバックの後に動くと develop の内容が出直ることも確かめる）。
+- ☐ `cancel_pending` が失敗した場合は要約にその旨が出る。ロールバックは続くので、待ちの release を手で確かめる。
+- ☐ watchdog: 取り消しの記録（notice）がある `pages` / `regen-themes` / `theme-feeds` の `cancelled` は知らせない。記録の無い `cancelled` は知らせる。
+- ☐ 後始末: 凍結を解き、`pages.yml` を実行して、本番が develop の内容に戻ったことを確かめる。取り消した run のデータが含まれることも確かめる。
 
 ## 運用: 削除・訂正の依頼
 
