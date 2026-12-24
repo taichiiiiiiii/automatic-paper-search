@@ -1,0 +1,164 @@
+name: pages-rollback-apply
+
+# #791 (design 57 §9.3): the production-mutating part of pages-rollback.yml
+# (its only caller), moved here so that rollback -> smoke -> record hold the
+# `paperpilot-pages-production` group as ONE queue entry, exactly like
+# pages-release.yml's jobs do, while the caller's `cancel_pending` job (no
+# concurrency) cancels the waiting releases ahead of it. Same rollback as
+# before: no rebuild, only re-pointing Cloudflare's production alias at an
+# artifact that already deployed successfully, then recording a new
+# `cloudflare-pages-production` GitHub Deployment for the rolled-back SHA.
+
+on:
+  workflow_call:
+    inputs:
+      target_sha:
+        description: Validated 40-hex develop ancestor (pages-rollback.yml validate_target)
+        required: true
+        type: string
+      cf_deployment_id:
+        description: Its recorded Cloudflare deployment id (pages-rollback.yml validate_target)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: paperpilot-pages-production
+  cancel-in-progress: false
+  # FIFO with pages-release.yml; without it a rollback and a pending
+  # release in the same group would cancel each other. The caller
+  # (pages-rollback.yml) must NOT take this group too (it would wait on
+  # itself).
+  queue: max
+
+env:
+  # Must equal packages/core/src/site/config.ts's PAGES_PROJECT_NAME /
+  # PAGES_PRODUCTION_BRANCH / PUBLIC_ORIGIN — same equality pages-release.yml
+  # pins (p5-plan.md §2 A7 assertion 11).
+  CF_PAGES_PROJECT: "paperpilot"
+  CF_PAGES_PRODUCTION_BRANCH: "production"
+  PUBLIC_ORIGIN: "https://paperpilot.pages.dev"
+
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    environment:
+      name: cloudflare-pages-deploy
+    outputs:
+      # cli.ts's cf-rollback subcommand writes the key `cf_deployment_id`
+      # (the NEW Cloudflare deployment id after rollback) to
+      # $GITHUB_OUTPUT itself — read that exact key here, renamed at this
+      # job-output boundary only so record's "new" vs the caller's validate_target
+      # "old" id read unambiguously at the call site.
+      new_cf_deployment_id: ${{ steps.rollback.outputs.cf_deployment_id }}
+    steps:
+      - name: Re-check the inputs
+        # Defence in depth: the caller already validated both values, but
+        # this file must not trust a workflow_call input's shape.
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+          DEPLOYMENT_ID: ${{ inputs.cf_deployment_id }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::target_sha must be 40 lowercase hex"; exit 1; }
+          [[ "$DEPLOYMENT_ID" =~ ^[A-Za-z0-9-]{1,64}$ ]] || { echo "::error::cf_deployment_id has an unexpected format"; exit 1; }
+
+      - name: Checkout release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Verify the Cloudflare deployment matches the target SHA
+        # M2 of the P5 tier-A review: GET the deployment and require its
+        # OWN recorded commit_hash to equal target_sha before any
+        # mutating rollback call — never trust the caller's validate_target id
+        # alone to already mean "safe to roll back to" (production would
+        # otherwise switch to a mismatched build before smoke runs).
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PROJECT: ${{ env.CF_PAGES_PROJECT }}
+          DEPLOYMENT_ID: ${{ inputs.cf_deployment_id }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts cf-verify-deployment "$DEPLOYMENT_ID" "$TARGET_SHA"
+
+      - name: Roll back to the known-good Cloudflare deployment
+        id: rollback
+        env:
+          # cli.ts's cf-rollback subcommand reads CF_API_TOKEN /
+          # CF_ACCOUNT_ID / CF_PROJECT (not the CLOUDFLARE_* names
+          # wrangler itself reads) and takes the deployment id as a
+          # POSITIONAL argument, not an env var — DEPLOYMENT_ID below is
+          # a plain shell variable for that, consumed only in `run:`.
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PROJECT: ${{ env.CF_PAGES_PROJECT }}
+          DEPLOYMENT_ID: ${{ inputs.cf_deployment_id }}
+        # (verify) POST .../deployments/{id}/rollback endpoint shape, per
+        # p5-plan.md §2 A4.
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts cf-rollback "$DEPLOYMENT_ID"
+
+  smoke:
+    needs: rollback
+    if: needs.rollback.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Smoke the rolled-back SHA
+        # No byte compare here: no fresh artifact was built for a
+        # rollback (p5-plan.md §4.4 step 3) — marker, 404 and redirect
+        # checks only.
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          pnpm exec tsx apps/pipeline/src/release/cli.ts validate smoke "$PUBLIC_ORIGIN" "$TARGET_SHA" \
+            --wait-marker 300 \
+            --expect-404 /__pp_smoke_missing__/ \
+            --expect-redirect /iclr-2026/lineage.html=/iclr-2026/lineage/
+
+  record:
+    needs: [rollback, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - name: Checkout release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Record the rollback deployment
+        env:
+          # cli.ts's gh-record subcommand reads GITHUB_TOKEN /
+          # GITHUB_REPOSITORY (the latter already a default env var the
+          # runner sets on every job).
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.target_sha }}
+          RELEASE_KIND: rollback
+          REQUEST_ID: rollback-${{ github.run_id }}-${{ github.run_attempt }}
+          CF_DEPLOYMENT_ID: ${{ needs.rollback.outputs.new_cf_deployment_id }}
+        run: pnpm exec tsx apps/pipeline/src/release/cli.ts gh-record

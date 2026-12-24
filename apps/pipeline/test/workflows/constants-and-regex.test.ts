@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { readWorkflow, type YamlDoc } from "./helpers.js";
 
 describe("assertion 11: workflow env constants equal @paperpilot/core/site exports", () => {
-  for (const file of ["pages-release.yml", "pages-rollback.yml"]) {
+  for (const file of ["pages-release.yml", "pages-rollback.yml", "pages-rollback-apply.yml"]) {
     it(`${file}`, () => {
       const doc = readWorkflow(file);
       expect(doc.env.CF_PAGES_PROJECT).toBe(PAGES_PROJECT_NAME);
