@@ -34,6 +34,7 @@ import {
   PRODUCTION_LAG_UNVERIFIED_KEY,
   type Problem,
   patExpiryProblems,
+  productionLagUnverified,
   WATCHDOG_WORKFLOWS,
 } from "./checks.js";
 
@@ -86,6 +87,8 @@ export interface WatchdogState {
   alerted_followups: string;
   /** Published-theme baseline for the drop check. */
   published_themes: number | null;
+  /** #930: consecutive ticks the lag check could not verify (absent = 0). */
+  lag_unverified_streak?: number;
   last_run_at: string | null;
 }
 
@@ -96,6 +99,10 @@ export const EMPTY_STATE: WatchdogState = {
   published_themes: null,
   last_run_at: null,
 };
+
+/** #930: a "could not verify production" result is reported from this many ticks in a row. */
+export const LAG_UNVERIFIED_TICKS = 2;
+const PRODUCTION_LAG_KEY_PREFIX = "prod-lag:";
 
 /** #704/#705: key prefix of the ephemeral low-priority follow-up problems. */
 export const FOLLOWUP_KEY_PREFIX = "followup:";
@@ -129,6 +136,9 @@ export function parseState(raw: string | null): WatchdogState {
           ? v.published_themes
           : null,
       last_run_at: typeof v.last_run_at === "string" ? v.last_run_at : null,
+      ...(typeof v.lag_unverified_streak === "number" && v.lag_unverified_streak > 0
+        ? { lag_unverified_streak: v.lag_unverified_streak }
+        : {}),
     };
   } catch {
     return { ...EMPTY_STATE };
@@ -305,12 +315,30 @@ export async function runScheduled(
     checkWorkflows(deps.fetch, env, WATCHDOG_WORKFLOWS, now),
     checkRegenPending(deps.fetch, env),
     // #925: production must not lag develop's served-path changes.
-    checkProductionLag(deps.fetch, env, now),
+    // #930: a throw must not drop the other checks' results.
+    checkProductionLag(deps.fetch, env, now).catch((error: unknown) => {
+      log(`watchdog: production lag check threw: ${String(error)}`);
+      return productionLagUnverified("検査が例外で止まった");
+    }),
   ]);
   // #925: when the PAT itself is refused, checkWorkflows already reports it
   // once; the lag check's "could not verify" would only repeat that cause.
   const authFailed = github.problems.some((p) => p.key.startsWith("github:auth:"));
-  const lagProblems = authFailed ? lag.filter((p) => p.key !== PRODUCTION_LAG_UNVERIFIED_KEY) : lag;
+  let lagProblems = authFailed ? lag.filter((p) => p.key !== PRODUCTION_LAG_UNVERIFIED_KEY) : lag;
+  // #930: one failed read (a single GitHub 5xx) neither opens nor closes the
+  // issue: below the threshold, keep whatever lag alert is already open.
+  const lagStreak = lagProblems.some((p) => p.key === PRODUCTION_LAG_UNVERIFIED_KEY)
+    ? (state.lag_unverified_streak ?? 0) + 1
+    : 0;
+  if (lagStreak > 0 && lagStreak < LAG_UNVERIFIED_TICKS) {
+    lagProblems = state.alerted_fingerprint
+      .split("\n")
+      .filter((key) => key.startsWith(PRODUCTION_LAG_KEY_PREFIX))
+      .map((key) => ({
+        key,
+        message: "【低優先】前回知らせた本番の遅れは、今回は確かめられなかった（解消は未確認）",
+      }));
+  }
   const problems: Problem[] = [
     ...health,
     ...quotaDo,
@@ -380,6 +408,8 @@ export async function runScheduled(
       themes.count !== null && themes.count >= 1 ? themes.count : state.published_themes,
     last_run_at: now.toISOString(),
   };
+  if (lagStreak > 0) next.lag_unverified_streak = lagStreak;
+  else delete next.lag_unverified_streak;
   // #705: prune notified follow-up keys that left the 24 h window even when
   // nothing is dispatched (silent age-out while a core alert is open or
   // another notified follow-up is still current). When the follow-up-only

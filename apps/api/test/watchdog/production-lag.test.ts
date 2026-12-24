@@ -12,11 +12,7 @@ import {
   PRODUCTION_LAG_UNVERIFIED_KEY,
   PRODUCTION_SERVED_PATHS,
 } from "../../src/watchdog/checks.js";
-import {
-  KV_KEY_WATCHDOG_STATE,
-  runScheduled,
-  type WatchdogKv,
-} from "../../src/watchdog/scheduled.js";
+import { runScheduled, type WatchdogKv } from "../../src/watchdog/scheduled.js";
 import {
   commit,
   deployment,
@@ -126,14 +122,79 @@ describe("#925 checkProductionLag", () => {
     expect(calls.some((u) => u.includes("/compare/"))).toBe(false);
   });
 
-  it("suppressed after an intentional rollback (newest successful record is release_kind=rollback)", async () => {
+  it("suppressed for 24 h after an intentional rollback (newest successful record is release_kind=rollback)", async () => {
     const world = lagging(OLD, SERVED, {
-      deployments: [deployment(11, PROD_SHA, { kind: "rollback" }), deployment(10, PROD_SHA)],
+      deployments: [
+        deployment(11, PROD_SHA, { kind: "rollback", createdAt: "2026-12-23T03:00:00Z" }),
+        deployment(10, PROD_SHA),
+      ],
       statuses: { 11: SUCCESS, 10: SUCCESS },
     });
     const { fn, calls } = fake(world);
     expect(await checkProductionLag(fn, env, NOW)).toEqual([]);
     expect(calls.some((u) => u.includes("/compare/") || u.includes("/commits?"))).toBe(false);
+  });
+
+  // Rolled back at ROLLED_AT (> 24 h before NOW). develop: PROD ← BAD (before
+  // the rollback) ← C1 (after it, older than N) ← C2 (RECENT).
+  const ROLLED_AT = "2026-12-23T00:00:00Z";
+  const BAD = "5".repeat(40);
+  function rolledBack(files: unknown[], commits?: unknown[]): LagWorld {
+    return {
+      deployments: [deployment(11, PROD_SHA, { kind: "rollback", createdAt: ROLLED_AT })],
+      statuses: { 11: SUCCESS },
+      commits: commits ?? [
+        commit(C2, RECENT, [C1]),
+        commit(C1, OLD, [BAD]),
+        commit(BAD, "2026-12-22T12:00:00Z", [PROD_SHA]),
+        commit(PROD_SHA, "2026-12-22T00:00:00Z", []),
+      ],
+      compare: { [`${BAD}...${C1}`]: { status: "ahead", files } },
+    };
+  }
+
+  it("24 h after a rollback, a served change landed AFTER it raises one low-priority note", async () => {
+    const { fn, calls } = fake(rolledBack(SERVED));
+    const problems = await checkProductionLag(fn, env, NOW);
+    expect(problems.map((p) => p.key)).toEqual([`prod-lag:rollback:${PROD_SHA}`]);
+    expect(problems[0]!.message.startsWith("【低優先】")).toBe(true);
+    // Only changes after the rollback are compared, not the rolled-back ones.
+    expect(calls.filter((u) => u.includes("/compare/"))).toEqual([
+      `https://api.github.com/repos/o/r/compare/${BAD}...${C1}`,
+    ]);
+  });
+
+  it("24 h after a rollback, no note without a served change after it", async () => {
+    expect(await checkProductionLag(fake(rolledBack(NOT_SERVED)).fn, env, NOW)).toEqual([]);
+    // Nothing landed after the rollback at all (the rolled-back commit is older).
+    const quiet = rolledBack(SERVED, [
+      commit(BAD, "2026-12-22T12:00:00Z", [PROD_SHA]),
+      commit(PROD_SHA, "2026-12-22T00:00:00Z", []),
+    ]);
+    const { fn, calls } = fake(quiet);
+    expect(await checkProductionLag(fn, env, NOW)).toEqual([]);
+    expect(calls.some((u) => u.includes("/compare/"))).toBe(false);
+  });
+
+  it("a commits page that does not reach the rollback still notes a served change it can see", async () => {
+    const page = [
+      commit(C2, RECENT, [C1]),
+      commit(C1, OLD, [BAD]),
+      commit(BAD, OLD, ["6".repeat(40)]),
+    ];
+    expect(
+      (await checkProductionLag(fake(rolledBack(SERVED, page)).fn, env, NOW)).map((p) => p.key),
+    ).toEqual([`prod-lag:rollback:${PROD_SHA}`]);
+    expect(
+      (await checkProductionLag(fake(rolledBack(NOT_SERVED, page)).fn, env, NOW)).map((p) => p.key),
+    ).toEqual([PRODUCTION_LAG_UNVERIFIED_KEY]);
+  });
+
+  it("the lag alert also names a failed record step after a successful deploy", async () => {
+    const problems = await checkProductionLag(fake(lagging(OLD, SERVED)).fn, env, NOW);
+    expect(problems[0]!.message).toContain("記録の手順が失敗");
+    expect(problems[0]!.message).toContain("full-validation");
+    expect(problems[0]!.message).toContain("gh-record");
   });
 
   it("a normal release after the rollback ends the suppression", async () => {
@@ -312,18 +373,67 @@ describe("#925 runScheduled: dedupe like the other checks", () => {
     return { r, calls };
   }
 
-  it("an unreadable ledger alerts ONCE as could-not-verify; the next tick is silent", async () => {
+  const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000);
+  const BROKEN = () => lagging(OLD, SERVED, { deployments: 500 });
+
+  it("could-not-verify alerts only on the 2nd consecutive tick, then stays silent", async () => {
     const kv = memKv();
-    const world = lagging(OLD, SERVED, { deployments: 500 });
-    const t1 = await tick(world, kv, NOW);
-    expect(t1.r.problems.map((p) => p.key)).toEqual([PRODUCTION_LAG_UNVERIFIED_KEY]);
-    expect(alerts(t1.calls)).toHaveLength(1);
-    const t2 = await tick(world, kv, new Date(NOW.getTime() + 86_400_000));
+    const t1 = await tick(BROKEN(), kv, day(0));
+    expect(t1.r.problems).toEqual([]);
+    expect(alerts(t1.calls)).toHaveLength(0);
+    const t2 = await tick(BROKEN(), kv, day(1));
+    expect(t2.r.problems.map((p) => p.key)).toEqual([PRODUCTION_LAG_UNVERIFIED_KEY]);
+    expect(alerts(t2.calls)).toHaveLength(1);
+    expect(alerts((await tick(BROKEN(), kv, day(2))).calls)).toHaveLength(0);
+  });
+
+  it("a good tick between two failed ones resets the count (no open/close)", async () => {
+    const kv = memKv();
+    const healthy = lagging(OLD, NOT_SERVED);
+    for (const [i, world] of [BROKEN(), healthy, BROKEN(), healthy].entries()) {
+      expect(alerts((await tick(world, kv, day(i))).calls)).toHaveLength(0);
+    }
+  });
+
+  it("one failed tick does not resolve (close) an open lag alert", async () => {
+    const kv = memKv();
+    await tick(lagging(OLD, SERVED), kv, day(0));
+    const t2 = await tick(BROKEN(), kv, day(1));
     expect(t2.r.decision).toEqual({ action: "none" });
-    expect(alerts(t2.calls)).toHaveLength(0);
-    expect(JSON.parse(kv.store[KV_KEY_WATCHDOG_STATE]!).alerted_fingerprint).toBe(
-      PRODUCTION_LAG_UNVERIFIED_KEY,
-    );
+    expect(t2.r.problems.map((p) => p.key)).toEqual([`prod-lag:${PROD_SHA}`]);
+    const t3 = await tick(lagging(OLD, SERVED), kv, day(2));
+    expect(t3.r.decision).toEqual({ action: "none" });
+  });
+
+  it("a throwing lag check becomes could-not-verify and keeps the other checks' problems", async () => {
+    const kv = memKv();
+    const run = async (at: Date) => {
+      const base = scheduledFetch(lagging(OLD, SERVED), []);
+      return runScheduled(fullEnv, at.getTime(), {
+        fetch: async (input) => {
+          const url = String(input);
+          if (url.includes("/deployments?")) {
+            const bomb = {
+              get id(): number {
+                throw new Error("boom");
+              },
+            };
+            return { ok: true, status: 200, json: async () => [bomb] } as unknown as Response;
+          }
+          if (url.endsWith("/lineage-quality-v1.json")) return new Response("x", { status: 500 });
+          return base(input);
+        },
+        kv,
+        siteOrigin: SITE,
+        now: () => at,
+        log: () => undefined,
+      });
+    };
+    const first = await run(day(0));
+    expect(first.problems.length).toBeGreaterThan(0);
+    const second = await run(day(1));
+    expect(second.problems.map((p) => p.key)).toContain(PRODUCTION_LAG_UNVERIFIED_KEY);
+    expect(second.problems.length).toBeGreaterThan(1);
   });
 
   it("a lag alert is sent once while production stays on the same version", async () => {
