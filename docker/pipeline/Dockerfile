@@ -1,6 +1,6 @@
 # PaperPilot pipeline image — design 56 §1.3 (Cloudflare stage 2, #758 PR2).
 #
-# The theme CLI and its checks exactly as the GitHub runner runs them: Node 22,
+# The theme CLI and its checks exactly as the GitHub runner runs them: Node 24,
 # the frozen pnpm lockfile (dev dependencies included: tsx runs the sources,
 # and the later stages run the data tests in the same image), and the pinned
 # q8 topic-embedding model baked in, so a Container never downloads a model.
@@ -17,7 +17,7 @@
 # BuildKit frontend image at build time; nothing here needs more than the
 # frontend built into the builder.
 
-ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 FROM ${NODE_IMAGE}
 
 ARG GIT_SHA=unknown
