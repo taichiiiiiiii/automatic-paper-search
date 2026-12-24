@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — ロールバックの前に待ちの pages-release を取り消す・取り消しを watchdog が失敗と数えない（Refs #791）
+
+- `pages-rollback.yml` は concurrency を持たず、本番を変える `rollback`・`smoke`・`record` は新しい呼ばれる側 `pages-rollback-apply.yml`（`paperpilot-pages-production`・FIFO）で 1 つの枠として動く。新しいジョブ `cancel_pending`（`actions: write` だけ、best-effort）が、列で待っている `pages`・`collect-weekly`・`conference-on-demand`・`regen-themes`・`conference-lineage-regen`・`theme-feeds` の run（release のジョブがすべて未開始のものだけ）を取り消す。theme-on-demand と始まった release は取り消さない
+- Worker の watchdog は、ロールバックが取り消したと注記に記録した run の `cancelled` を失敗として知らせない（取り消しの前に失敗した job があれば知らせる）
+- テスト: `rollbackCancel.test.ts`（偽の GitHub API: theme-on-demand・進行中・他の workflow・ページ送り）、`i791-rollback-cancel.test.ts`（workflow の形・権限・許可リストと workflow の一致・watchdog と定数の一致・regen-retry）、`apps/api/test/watchdog/rollback-cancel.test.ts`。公開の基準・公開データは変わらない
+
 ### Changed — 重ねた取得・復元の止めるスイッチ・やり直し表示・低優先度（Refs #921 #918）
 
 - start body の `gate` に `overlap: false` を付けると、T の取得・復元を CLI の後で順番に実行する（比較用の実行・止める手段）。省略時は重ねて実行。DO はラッパーにだけ `PAPERPILOT_RUN_GATE_OVERLAP=off` を渡す（未設定・`on` 以外は順番の実行）
