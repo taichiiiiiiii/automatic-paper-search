@@ -494,6 +494,14 @@ PR3 は大きいので 2 つに分けた: **PR3a（#788）= workflow の手直�
 - **ロールバックの待ちの取り消しを分けた理由（PR3c、#791）**: (1) `pages-rollback.yml` は workflow 全体に `paperpilot-pages-production` の concurrency を持つので、「最初の step で待ちを取り消す」は、前に並んだ release が全部終わるまで動かない（§9.3 の前提が今の形では成り立たない）。concurrency の無い前のジョブを足す形の変更が要る。(2) 取り消した run は `cancelled` になり、Worker の watchdog（`WATCHDOG_WORKFLOWS` に `pages.yml`・`regen-themes.yml`・`theme-feeds.yml`）が問題として知らせるので、S5 は Worker の変更になる。(3) §15 の「API で待ちを見分けられるか」は試験の workflow で確かめてから。§9.3 の見積もりのうち「取り消しが効かない場合（約 16 分）」が、PR3c までの見込み。
 - 公開の基準・監査済み 4 テーマのバイトは変えていない（workflow の起動と並び、regen と theme-feeds の push の形だけ）。
 
+### 9.6 PR3c（#791）で入れたもの（ロールバックの前の待ちの取り消しと S5）
+
+- **形**: `pages-rollback.yml` から workflow 全体の concurrency を外し、本番を変えるジョブ（`rollback`・`smoke`・`record`）を呼ばれる側の `pages-rollback-apply.yml`（workflow 全体に `paperpilot-pages-production`・取り消さない・`queue: max`）に移した。3 つのジョブは今どおり列の 1 つの枠で続けて動く（`pages-release.yml` と同じ形。ジョブごとの concurrency にすると、間に release が割り込める）。呼ぶ側は `validate_target` → `cancel_pending` と `apply`（並んで動く。`apply` は `cancel_pending` を待たない）。
+- **`cancel_pending`**: `validate_target` の後（confirm・target の誤りでは何も取り消さない）、develop だけ、`continue-on-error`、権限は `actions: write` だけ、秘密なし、入力は env だけ。選ぶ規則は `apps/pipeline/src/release/github/rollbackCancel.ts`: workflow は `pages`・`collect-weekly`・`conference-on-demand`・`regen-themes`・`conference-lineage-regen`・`theme-feeds` だけ（ファイル・`name`・event・run 名の形がすべて一致）、theme-on-demand はファイル・名前・run 名のどれかで当たれば取り消さない、develop で 24 時間以内に作られた終わっていない run、`release / …` のジョブが 1 つ以上あって**すべて `pending`**（試験 run 50582400211 で待ちはこの形）、ほかのジョブはすべて `completed`（regen-themes の `prod-e2e` だけは release の後なので未開始を許す）。どれかが合わない・読めないときは取り消さない（ロールバックは今と同じ速さのまま）。1 回で最大 20 本。取り消した run の id は 1 つの notice の注記 `pages-rollback-cancelled run_ids=<id>,…` に出し、job の要約に「ロールバックのために取り消した。promote の commit は develop に残り、次の配備に入る」と書く。
+- **S5（watchdog）**: `checks.ts` は、`pages.yml`・`regen-themes.yml`・`theme-feeds.yml`（watchdog が見る workflow のうち取り消しうるもの）の最新の run が `cancelled` のとき、その run の作成の 1 時間前から終わりまでに作られた `pages-rollback.yml` の run（最大 5 本） の `cancel_pending` の注記にその id があるかを確かめ、あれば失敗として知らせない。ただし取り消しの前に失敗していた job（regen の `verdict` など。run の結論からは見えなくなる）があれば知らせる。記録を読めないときは今どおり知らせ、「確かめられなかった」と書き添える。注記を読むのは本リポジトリの check-runs の API だけ（`isRepoCheckRunUrl`）。regen-retry は run の結論を読まず `regen-pending.json` だけを読むので、取り消された regen を失敗と数えない（テストで固定）。
+- **残り（ロールバックの実地の訓練で確かめる）**: 実際の呼び出し側（generate・promote の終わった regen など）で release のジョブが `pending` に見えること、`cancel_pending` の注記が check-runs の API で読めること、`apply` が列で待っている間に取り消しが効いて待ちが短くなること。
+- 持ち越し（#782 の提案「stale で飛ばしたとき、新しい方の release が N 分以内に成功したかを watchdog で確かめる」）は別の Issue（#925）で追う。
+
 ---
 
 ## 10. 失敗の型と扱い

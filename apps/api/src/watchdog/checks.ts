@@ -252,7 +252,7 @@ export function patExpiryProblems(expiresAt: Date | null, now: Date): Problem[] 
   ];
 }
 
-interface WorkflowRun {
+export interface WorkflowRun {
   id?: number;
   status?: string;
   conclusion?: string | null;
@@ -349,6 +349,187 @@ export function isRepoCheckRunUrl(url: string, env: Pick<Env, "GH_OWNER" | "GH_R
   return path.test(u.pathname);
 }
 
+// ---------------------------------------------------------------------------
+// #791 (design 57 §9.3, #782 S5): runs cancelled ON PURPOSE by a rollback
+// ---------------------------------------------------------------------------
+
+/**
+ * pages-rollback.yml's `cancel_pending` job cancels pages-release caller runs
+ * that were still waiting in the production queue
+ * (apps/pipeline/src/release/github/rollbackCancel.ts) and records their ids
+ * in ONE notice annotation: `<ROLLBACK_CANCEL_NOTICE_PREFIX> run_ids=1,2`.
+ * Both constants must equal rollbackCancel.ts's (pinned by
+ * apps/pipeline/test/workflows/i791-rollback-cancel.test.ts).
+ */
+export const ROLLBACK_CANCEL_NOTICE_PREFIX = "pages-rollback-cancelled";
+export const ROLLBACK_CANCEL_JOB_NAME = "cancel_pending";
+export const ROLLBACK_WORKFLOW_FILE = "pages-rollback.yml";
+/** The watched workflows a rollback may cancel (= WATCHDOG_WORKFLOWS ∩ rollbackCancel.ts's CANCELLABLE_CALLERS, pinned). */
+export const ROLLBACK_CANCELLABLE_WORKFLOWS: readonly string[] = [
+  "pages.yml",
+  "regen-themes.yml",
+  "theme-feeds.yml",
+];
+/** A rollback that cancelled a run was created at most this long before the run (validate ≤ 5 min + runner wait). */
+export const ROLLBACK_LOOKBACK_MS = 3_600_000;
+/** At most this many rollback runs are inspected for one cancelled run. */
+const ROLLBACK_MAX_INSPECTED = 5;
+
+const ROLLBACK_NOTICE_RE = new RegExp(
+  `^${ROLLBACK_CANCEL_NOTICE_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} run_ids=([0-9]+(?:,[0-9]+)*)$`,
+);
+
+/** Parses the cancel job's annotation message; null when it is not that annotation. */
+export function parseRollbackCancelNotice(message: unknown): number[] | null {
+  if (typeof message !== "string") return null;
+  const m = ROLLBACK_NOTICE_RE.exec(message.trim());
+  if (!m) return null;
+  return m[1]!.split(",").map((s) => Number(s));
+}
+
+async function getGithubJson(
+  fetchImpl: FetchLike,
+  env: Pick<Env, "GH_DISPATCH_PAT">,
+  url: string,
+): Promise<unknown | null> {
+  try {
+    const resp = await fetchImpl(url, {
+      headers: githubHeaders(env.GH_DISPATCH_PAT),
+      redirect: "manual",
+      signal: signal(),
+    });
+    if (!resp.ok) {
+      await resp.arrayBuffer().catch(() => undefined);
+      return null;
+    }
+    return (await resp.json()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * true = a pages-rollback.yml run's cancel job recorded this run id; false =
+ * no such record among the rollback runs around it; null = could not tell
+ * (a read failed and no record was found elsewhere). Only the configured
+ * repo's own check-runs API is read (isRepoCheckRunUrl).
+ */
+export async function isCancelledByRollback(
+  fetchImpl: FetchLike,
+  env: Pick<Env, "GH_OWNER" | "GH_REPO" | "GH_REF" | "GH_DISPATCH_PAT">,
+  run: WorkflowRun,
+): Promise<boolean | null> {
+  if (typeof run.id !== "number") return false;
+  const created = Date.parse(run.created_at ?? "");
+  const ended = Date.parse(run.updated_at ?? "");
+  if (!Number.isFinite(created) || !Number.isFinite(ended)) return false;
+  const since = new Date(created - ROLLBACK_LOOKBACK_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const base = `https://api.github.com/repos/${env.GH_OWNER}/${env.GH_REPO}`;
+  const list = await getGithubJson(
+    fetchImpl,
+    env,
+    `${base}/actions/workflows/${ROLLBACK_WORKFLOW_FILE}/runs?branch=${encodeURIComponent(env.GH_REF)}` +
+      `&event=workflow_dispatch&per_page=20&created=${encodeURIComponent(`>=${since}`)}`,
+  );
+  if (list === null) return null;
+  const rollbacks = ((list as { workflow_runs?: WorkflowRun[] }).workflow_runs ?? [])
+    .filter((r) => {
+      const t = Date.parse(r.created_at ?? "");
+      // The cancel happened after the rollback was created and at the
+      // latest when this run ended (its updated_at).
+      return (
+        typeof r.id === "number" &&
+        Number.isFinite(t) &&
+        t >= created - ROLLBACK_LOOKBACK_MS &&
+        t <= ended
+      );
+    })
+    .slice(0, ROLLBACK_MAX_INSPECTED);
+  let unknown = false;
+  for (const rb of rollbacks) {
+    const jobs = await getGithubJson(
+      fetchImpl,
+      env,
+      `${base}/actions/runs/${rb.id}/jobs?filter=all&per_page=100`,
+    );
+    if (jobs === null) {
+      unknown = true;
+      continue;
+    }
+    for (const j of (jobs as { jobs?: WorkflowJob[] }).jobs ?? []) {
+      if (j.name !== ROLLBACK_CANCEL_JOB_NAME || typeof j.check_run_url !== "string") continue;
+      if (!isRepoCheckRunUrl(j.check_run_url, env)) {
+        unknown = true;
+        continue;
+      }
+      const anns = await getGithubJson(
+        fetchImpl,
+        env,
+        `${j.check_run_url}/annotations?per_page=100`,
+      );
+      if (anns === null || !Array.isArray(anns)) {
+        unknown = true;
+        continue;
+      }
+      for (const a of anns as Array<{ message?: unknown }>) {
+        if (parseRollbackCancelNotice(a?.message)?.includes(run.id)) return true;
+      }
+    }
+  }
+  return unknown ? null : false;
+}
+
+/**
+ * #791 / S5: the latest run of a rollback-cancellable workflow ended
+ * `cancelled`. A rollback's intentional cancel is not a failure — the
+ * promote commit stays on develop and goes out with the next deploy — so it
+ * returns null, unless a job had ALREADY failed before the cancel (e.g.
+ * regen's `verdict`: the run's own conclusion no longer shows it). When the
+ * record cannot be found or read, the usual "cancelled" problem stands.
+ */
+async function cancelledRunProblem(
+  fetchImpl: FetchLike,
+  env: Pick<Env, "GH_OWNER" | "GH_REPO" | "GH_REF" | "GH_DISPATCH_PAT">,
+  wf: string,
+  run: WorkflowRun,
+  fallback: Problem,
+): Promise<Problem | null> {
+  const byRollback = await isCancelledByRollback(fetchImpl, env, run);
+  if (byRollback !== true) {
+    if (byRollback === null) {
+      return {
+        ...fallback,
+        message: `${fallback.message}（ロールバックによる取り消しかは、記録を読めず確かめられなかった）`,
+      };
+    }
+    return fallback;
+  }
+  const body = await getGithubJson(
+    fetchImpl,
+    env,
+    `https://api.github.com/repos/${env.GH_OWNER}/${env.GH_REPO}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+  );
+  if (body === null) {
+    return {
+      key: fallback.key,
+      message: `${wf} の最新の実行はロールバックのために取り消したが、取り消しの前の job の結果を読めない: ${run.html_url ?? "?"}（${run.created_at ?? "?"}）`,
+    };
+  }
+  const failed = ((body as { jobs?: WorkflowJob[] }).jobs ?? []).filter(
+    (j) =>
+      typeof j.conclusion === "string" &&
+      !OK_CONCLUSIONS.has(j.conclusion) &&
+      j.conclusion !== "cancelled",
+  );
+  if (failed.length === 0) return null;
+  return {
+    key: fallback.key,
+    message: `${wf} の最新の実行はロールバックのために取り消したが、その前に失敗した job がある（${failed
+      .map((j) => `${j.name ?? "?"}: ${j.conclusion}`)
+      .join(", ")}）: ${run.html_url ?? "?"}（${run.created_at ?? "?"}）`,
+  };
+}
+
 export interface GithubCheck {
   problems: Problem[];
   /** From the first authenticated response that carried the header. */
@@ -431,10 +612,16 @@ export async function checkWorkflows(
     if (run && run.status === "completed") {
       const conclusion = run.conclusion ?? "unknown";
       if (!OK_CONCLUSIONS.has(conclusion)) {
-        problems.push({
+        const problem: Problem = {
           key: `workflow:${wf}:${run.id ?? "?"}`,
           message: `${wf} の最新の実行（${env.GH_REF}）が ${conclusion}: ${run.html_url ?? "?"}（${run.created_at ?? "?"}）`,
-        });
+        };
+        // #791 / S5: a rollback's intentional cancel is not a failure.
+        const p =
+          conclusion === "cancelled" && ROLLBACK_CANCELLABLE_WORKFLOWS.includes(wf)
+            ? await cancelledRunProblem(fetchImpl, env, wf, run, problem)
+            : problem;
+        if (p) problems.push(p);
       }
     }
     // #704: marked follow-up runs that ended failed in the last 24 h are a

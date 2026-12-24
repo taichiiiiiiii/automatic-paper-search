@@ -17,6 +17,8 @@ import { describe, expect, it } from "vitest";
 import { jobsOf, readWorkflow, type YamlDoc } from "./helpers.js";
 
 const doc = readWorkflow("pages-rollback.yml");
+// #791: rollback / smoke / record live in the called pages-rollback-apply.yml.
+const applyDoc = readWorkflow("pages-rollback-apply.yml");
 
 function validateStep(): YamlDoc {
   const [, job] = jobsOf(doc).find(([id]) => id === "validate_target") as [string, YamlDoc];
@@ -49,7 +51,7 @@ describe("M2: pages-rollback.yml's validate step writes GITHUB_OUTPUT safely", (
 
 describe("M2: the rollback job verifies the Cloudflare deployment before rolling back", () => {
   it('a "cf-verify-deployment" step runs after Setup pnpm and before the rollback step', () => {
-    const [, rollbackJob] = jobsOf(doc).find(([id]) => id === "rollback") as [string, YamlDoc];
+    const [, rollbackJob] = jobsOf(applyDoc).find(([id]) => id === "rollback") as [string, YamlDoc];
     const steps: YamlDoc[] = rollbackJob.steps;
     const setupIdx = steps.findIndex(
       (s) => typeof s.uses === "string" && s.uses.includes("setup-pnpm"),
@@ -66,16 +68,28 @@ describe("M2: the rollback job verifies the Cloudflare deployment before rolling
   });
 
   it("the verify step passes the SAME deployment id and target SHA the rollback step itself uses", () => {
-    const [, rollbackJob] = jobsOf(doc).find(([id]) => id === "rollback") as [string, YamlDoc];
+    const [, rollbackJob] = jobsOf(applyDoc).find(([id]) => id === "rollback") as [string, YamlDoc];
     const steps: YamlDoc[] = rollbackJob.steps;
     const verifyStep = steps.find(
       (s) => typeof s.run === "string" && s.run.includes("cf-verify-deployment"),
     );
-    expect(verifyStep?.env?.DEPLOYMENT_ID).toBe(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression (YAML env value), not a JS template literal.
-      "${{ needs.validate_target.outputs.cf_deployment_id }}",
-    );
+    const rollbackStep = steps.find((s) => s.id === "rollback");
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression (YAML env value), not a JS template literal.
-    expect(verifyStep?.env?.TARGET_SHA).toBe("${{ needs.validate_target.outputs.target_sha }}");
+    expect(verifyStep?.env?.DEPLOYMENT_ID).toBe("${{ inputs.cf_deployment_id }}");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression (YAML env value), not a JS template literal.
+    expect(verifyStep?.env?.TARGET_SHA).toBe("${{ inputs.target_sha }}");
+    expect(rollbackStep?.env?.DEPLOYMENT_ID).toBe(verifyStep?.env?.DEPLOYMENT_ID);
+  });
+
+  it("#791: the caller passes exactly the validated outputs to pages-rollback-apply.yml", () => {
+    const [, apply] = jobsOf(doc).find(([id]) => id === "apply") as [string, YamlDoc];
+    expect(apply.uses).toBe("./.github/workflows/pages-rollback-apply.yml");
+    expect(apply.needs).toBe("validate_target");
+    expect(apply.with).toEqual({
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+      target_sha: "${{ needs.validate_target.outputs.target_sha }}",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+      cf_deployment_id: "${{ needs.validate_target.outputs.cf_deployment_id }}",
+    });
   });
 });

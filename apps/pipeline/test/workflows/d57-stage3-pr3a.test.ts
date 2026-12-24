@@ -237,7 +237,8 @@ describe("D-57-5 (ii)/(iii): pages.yml and per-caller concurrency", () => {
     const own = readWorkflow("pages-release.yml").concurrency.group;
     expect(own).toBe("paperpilot-pages-production");
     for (const [file, doc] of readAllWorkflows()) {
-      if (file === "pages-release.yml" || file === "pages-rollback.yml") continue;
+      // #791: pages-rollback-apply.yml (called only by pages-rollback.yml, which has no group) holds it like pages-release.yml.
+      if (file === "pages-release.yml" || file === "pages-rollback-apply.yml") continue;
       expect(doc.concurrency?.group, file).not.toBe(own);
       for (const [id, j] of jobsOf(doc)) {
         expect(j.concurrency?.group, `${file} / ${id}`).not.toBe(own);

@@ -29,6 +29,8 @@ export const EXPECTED_WORKFLOW_FILES = [
   "lighthouse.yml",
   "pages-release.yml",
   "pages-rollback.yml",
+  // #791: the production-mutating jobs of pages-rollback.yml (its only caller).
+  "pages-rollback-apply.yml",
   // THROWAWAY (#755, design 56 stage 1 PR3): no-publish Pacer measurement. Delete after stage 1.
   "pacer-measure.yml",
   "pages.yml",

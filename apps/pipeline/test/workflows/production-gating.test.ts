@@ -108,8 +108,12 @@ describe("assertion 8: pages.yml paths is a superset of pages-release.yml's admi
   });
 });
 
-describe("assertion 9: concurrency group paperpilot-pages-production on pages-release and pages-rollback", () => {
-  for (const file of ["pages-release.yml", "pages-rollback.yml"]) {
+describe("assertion 9: concurrency group paperpilot-pages-production on pages-release and pages-rollback-apply", () => {
+  // #791: the rollback's production-mutating jobs moved into
+  // pages-rollback-apply.yml (workflow-level group, like pages-release.yml);
+  // the caller pages-rollback.yml has no group so its cancel job can run
+  // while the rollback waits (pinned in i791-rollback-cancel.test.ts).
+  for (const file of ["pages-release.yml", "pages-rollback-apply.yml"]) {
     it(`${file}`, () => {
       const doc = docs.get(file);
       expect(doc.concurrency?.group).toBe("paperpilot-pages-production");
