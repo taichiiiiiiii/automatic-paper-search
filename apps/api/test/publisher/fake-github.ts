@@ -46,8 +46,14 @@ export interface Fault {
 const sha1 = (s: string) => createHash("sha1").update(s).digest("hex");
 
 export class FakeGitHub {
-  readonly owner = "owner";
-  readonly repo = "repo";
+  readonly owner: string;
+  readonly repo: string;
+
+  /** #951: the real repository name can be used to pin the token request body. */
+  constructor(opts: { owner?: string; repo?: string } = {}) {
+    this.owner = opts.owner ?? "owner";
+    this.repo = opts.repo ?? "repo";
+  }
   readonly blobs = new Map<string, string>();
   readonly trees = new Map<string, TreeEntry[]>();
   readonly commits = new Map<string, CommitObj>();
