@@ -356,7 +356,7 @@ describe("#968 PARITY: the tree chain's verdict = the verdict on the real histor
     expect(real.removed).toEqual([feed(UNAUDITED)]);
     expect(real.removed_by?.[0]?.commit?.sha).toBe(deleted);
     expect(chain.verdict?.removed_by).toEqual([
-      { path: feed(UNAUDITED), commit: null, landed: null, app: false },
+      { path: feed(UNAUDITED), commit: null, landed: null, app: null },
     ]);
   });
 
@@ -409,7 +409,7 @@ describe("#968 PARITY: the tree chain's verdict = the verdict on the real histor
       tip: SHA_A,
       base: SHA_C,
       cursor: SHA_C,
-      removed_by: [{ path: "p", commit: null, landed: null, app: false }],
+      removed_by: [{ path: "p", commit: null, landed: null, app: null }],
     });
   });
 });
