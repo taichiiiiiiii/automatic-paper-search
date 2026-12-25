@@ -35,7 +35,11 @@ describe("regen-themes.yml (R2-6)", () => {
   const regen = step(gen, "Regenerate requested themes");
 
   it("shares the regen-themes concurrency group without cancelling", () => {
-    expect(doc.concurrency).toEqual({ group: "regen-themes", "cancel-in-progress": false });
+    expect(doc.concurrency).toEqual({
+      group: "regen-themes",
+      "cancel-in-progress": false,
+      queue: "max",
+    });
   });
 
   it("captures each theme's exit code and result JSON instead of aborting on failure", () => {
@@ -138,7 +142,11 @@ describe("regen-retry.yml (R2-6)", () => {
   });
 
   it("shares regen-themes.yml's concurrency group", () => {
-    expect(doc.concurrency).toEqual({ group: "regen-themes", "cancel-in-progress": false });
+    expect(doc.concurrency).toEqual({
+      group: "regen-themes",
+      "cancel-in-progress": false,
+      queue: "max",
+    });
   });
 
   it("is develop-only with minimal permissions", () => {

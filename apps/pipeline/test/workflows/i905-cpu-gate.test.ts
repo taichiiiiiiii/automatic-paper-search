@@ -247,10 +247,20 @@ describe("#905: every generator job in a publishing workflow is gated", () => {
         const step = steps(jobOf(file, "cpu-retry"))[0];
         const bin = mkdtempSync(join(tmp, "bin-"));
         const log = join(bin, "gh.log");
-        writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > "${log}"\n`);
+        writeFileSync(
+          join(bin, "gh"),
+          `#!/usr/bin/env bash
+if [ "$1 $2" = "run list" ]; then
+  printf '%s\\n' "$@" > "${log}.list"
+  [ -n "\${FAKE_RUN_LIST:-}" ] && printf '%s' "$FAKE_RUN_LIST"
+  exit 0
+fi
+printf '%s\\n' "$@" > "${log}"
+`,
+        );
         chmodSync(join(bin, "gh"), 0o755);
         const inputs = Object.keys(inputsOf(file));
-        const run = (attempt: string) => {
+        const run = (attempt: string, extraEnv: Record<string, string> = {}) => {
           writeFileSync(log, "");
           const env: Record<string, string> = {
             PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
@@ -258,6 +268,14 @@ describe("#905: every generator job in a publishing workflow is gated", () => {
             GH_REPO_FULL: "o/r",
             REF_NAME: "develop",
             ATTEMPT: attempt,
+            GITHUB_RUN_ID: "100",
+            CPU_RETRY_POLL_SECONDS: "1",
+            CPU_RETRY_POLL_INTERVAL: "0",
+            FAKE_RUN_LIST: JSON.stringify([
+              { databaseId: 101, displayTitle: "t", createdAt: "2026-01-01T00:00:00Z" },
+              { databaseId: 100, displayTitle: "t", createdAt: "2026-01-01T00:00:00Z" },
+            ]),
+            ...extraEnv,
           };
           for (const [k, v] of Object.entries(step.env as Record<string, string>)) {
             if (!(k in env) && !String(v).includes("${{")) env[k] = String(v);
@@ -285,7 +303,75 @@ describe("#905: every generator job in a publishing workflow is gated", () => {
         expect(last.args).toEqual([""]);
         expect(last.out).toContain("giving up");
         expect(run("x;echo").status).toBe(1);
+        // C3: it polls `gh run list` for a newer run with the same title
+        expect(first.out).not.toContain("::warning::");
+        const listArgs = readFileSync(`${log}.list`, "utf8").split("\n");
+        expect(listArgs.slice(0, 2)).toEqual(["run", "list"]);
+        expect(listArgs[listArgs.indexOf("-w") + 1]).toBe(file);
+        expect(listArgs[listArgs.indexOf("-e") + 1]).toBe("workflow_dispatch");
+        expect(listArgs).toContain("displayTitle,databaseId,createdAt");
+        expect(listArgs[listArgs.indexOf("-L") + 1]).toBe("20");
+        // never seen (only older runs / another title): warn, but still succeed
+        const lost = run("1", {
+          FAKE_RUN_LIST: JSON.stringify([
+            { databaseId: 99, displayTitle: "t", createdAt: "x" },
+            { databaseId: 100, displayTitle: "t", createdAt: "x" },
+            { databaseId: 102, displayTitle: "other", createdAt: "x" },
+          ]),
+        });
+        expect(lost.status).toBe(0);
+        expect(lost.out).toContain("::warning::cpu-retry (#905)");
+        expect(run("1", { FAKE_RUN_LIST: "" }).out).toContain("::warning::");
       });
     });
   }
+
+  it("C1: every always()-conditioned cache save in a gated job skips a drift stop", () => {
+    // A drift stop leaves a stripped checkout behind (no pnpm install, no
+    // fetch); saving the upstream-fetch cache from it would publish that
+    // as the newest cache.
+    let saves = 0;
+    for (const [file, id] of Object.entries(GATED)) {
+      for (const s of steps(jobOf(file, id))) {
+        const uses = typeof s.uses === "string" ? s.uses : "";
+        const cond = typeof s.if === "string" ? s.if : "";
+        const alwaysStep = /\balways\(\)/.test(cond);
+        if (uses.startsWith("actions/cache/save@") && alwaysStep) {
+          saves++;
+          expect(cond, `${file}: ${s.name}`).toContain("steps.cpu_gate.outputs.drift != 'true'");
+        }
+        // the fingerprint step feeding the save is guarded the same way
+        if (alwaysStep && s.id === "cache_after")
+          expect(cond, `${file}: ${s.id}`).toContain("steps.cpu_gate.outputs.drift != 'true'");
+        // a combined actions/cache saves in its post step only on success,
+        // which a drift stop is not; it must never be made always().
+        if (uses.startsWith("actions/cache@")) expect(alwaysStep, `${file}: ${s.name}`).toBe(false);
+      }
+    }
+    expect(saves).toBeGreaterThanOrEqual(2);
+    const tod = steps(jobOf("theme-on-demand.yml", "generate")).find(
+      (x) => x.name === "Save upstream fetch cache",
+    );
+    expect(tod?.if).toBe(
+      "always() && steps.cpu_gate.outputs.drift != 'true' && (steps.cache_after.outputs.fetch == '' || steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch)",
+    );
+    const regen = steps(jobOf("regen-themes.yml", "generate")).find(
+      (x) => x.name === "Save upstream fetch cache",
+    );
+    expect(regen?.if).toBe("always() && steps.cpu_gate.outputs.drift != 'true'");
+  });
+
+  it("C2: the regen-themes concurrency group queues (queue: max), so a cpu-retry dispatch is not displaced", () => {
+    for (const f of ["regen-themes.yml", "regen-retry.yml"])
+      expect(readWorkflow(f).concurrency, f).toEqual({
+        group: "regen-themes",
+        "cancel-in-progress": false,
+        queue: "max",
+      });
+    expect(readWorkflow("theme-feeds.yml").concurrency).toEqual({
+      group: "theme-feeds",
+      "cancel-in-progress": false,
+      queue: "max",
+    });
+  });
 });

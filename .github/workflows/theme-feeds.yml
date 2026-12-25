@@ -33,6 +33,7 @@ permissions: {}
 concurrency:
   group: theme-feeds
   cancel-in-progress: false
+  queue: max
 
 jobs:
   feeds:
@@ -238,4 +239,22 @@ jobs:
           fi
           next=$((attempt + 1))
           gh workflow run theme-feeds.yml -R "$GH_REPO_FULL" --ref "$REF_NAME" -f days="${DAYS:-30}" -f cpu_attempt="$next"
+          # Confirm the new run exists (a lost dispatch would otherwise be silent).
+          # Warn only: the dispatch itself succeeded. Poll knobs are env-only.
+          seen=0
+          deadline=$((SECONDS + ${CPU_RETRY_POLL_SECONDS:-60}))
+          while :; do
+            list="$(gh run list -R "$GH_REPO_FULL" -w theme-feeds.yml -e workflow_dispatch --json displayTitle,databaseId,createdAt -L 20 2>/dev/null || true)"
+            if [ -n "$list" ]; then
+              me="${GITHUB_RUN_ID:-0}"
+              title="$(jq -r --argjson me "$me" '.[] | select(.databaseId == $me) | .displayTitle' <<<"$list" 2>/dev/null | head -n1 || true)"
+              seen="$(jq -r --argjson me "$me" --arg t "$title" '[.[] | select(.databaseId > $me and ($t == "" or .displayTitle == $t))] | length' <<<"$list" 2>/dev/null || echo 0)"
+            fi
+            if [ "${seen:-0}" -gt 0 ] 2>/dev/null; then break; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::warning::cpu-retry (#905): dispatched theme-feeds.yml but did not see the new run in 60 s; check the Actions list for a newer run with this name"
+              break
+            fi
+            sleep "${CPU_RETRY_POLL_INTERVAL:-5}"
+          done
           echo "::notice::cpu-retry (#905): re-dispatched theme-feeds.yml (attempt ${next} of ${MAX_ATTEMPTS})"
