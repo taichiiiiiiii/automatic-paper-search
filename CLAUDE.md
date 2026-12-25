@@ -380,7 +380,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 - **Groq の遮断器:** `lineage/llm/groq.ts` は使えない応答（200 以外・JSON でない本文・空の choices・空の content）が 3 回続くと遮断し、以後は API を呼ばずにヒューリスティックへ落ちる。成功で数え直す。
 - **プロンプトの質:** `lineage/llm/base.ts` の `CLASSIFY_SYSTEM_PROMPT` はテンプレ文の翻訳を禁じる。テンプレ的な根拠は分類結果として受け取らない。テンプレを足すときは両方を同時に直す。
 - **分類キャッシュ:** `data/state/lineage-cache/classifications.json` を全 builder で共有する。書く直前にディスクから読み直して合わせ、ロック（`apps/pipeline/src/shared/lock.ts`）と原子的な置き換えで書く。
-- **並列依頼:** concurrency group を使うのは `queue: max` 付きだけにする（`queue` の無い group は pending を 1 件しか持たず、古い依頼を落とす）。現状は 5 本: `pages-release`・`pages-rollback-apply`（同じ group で FIFO。既定の `single` だと古い待ちがキャンセルされるため）と、`collect-weekly`・`conference-on-demand`・`theme-on-demand`（`pages-release` を呼ぶジョブを `cancel-in-progress: false` + `queue: max` で直列化）。生成ジョブは書き込み権限を持たず、promote が最新 `develop` に対して許可パスと base SHA を検査して CAS で入れる。
+- **並列依頼:** concurrency group を使うのは `queue: max` 付きだけにする（`queue` の無い group は pending を 1 件しか持たず、古い依頼を落とす）。現状は 8 本: `pages-release`・`pages-rollback-apply`（同じ group で FIFO。既定の `single` だと古い待ちがキャンセルされるため）、`collect-weekly`・`conference-on-demand`・`theme-on-demand`（`pages-release` を呼ぶジョブを `cancel-in-progress: false` + `queue: max` で直列化）、`regen-themes`・`regen-retry`（同じ group `regen-themes` を共有）、`theme-feeds`（CPU gate の再 dispatch が押し出されないようにするため #945）。生成ジョブは書き込み権限を持たず、promote が最新 `develop` に対して許可パスと base SHA を検査して CAS で入れる。
 - **監査:** `auditThemeSeedsCli.ts`・`auditLineageQualityCli.ts`。`data-audit.yml` が該当パスの push/PR で走る。
 
 ---
@@ -418,6 +418,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 - `pages.yml`: `data/published/**`・`data/config/conference-copy/**`・`apps/web/**`・`packages/core/**`・`schemas/**`・lockfile・`apps/pipeline/src/release/**` などの push で、`source_sha: github.sha` を `pages-release.yml` に渡す。
 - 収集の 2 本は collector を `--fail-on-errors` で起動する（取得元・出力・状態ファイルの失敗、不完全なキーワード、有効な取得元なしで exit 1）。シグナルの劣化は失敗にせず run_history の `degraded_signals` に残す。daily-watch は失敗時もコミット step を走らせ、`data/inputs/daily`・`data/state/seen_ids.daily.json`・`data/state/run_history.daily.jsonl` を `release/cli.ts commit-push` で入れる（入れないと同じヒットを再通知する）。weekly は失敗時に `data/state/run_history.jsonl` を artifact に残す。
 - 生成系（weekly・regen-themes・theme-on-demand・conference-on-demand）の形は共通: 書き込み権限なしで候補を作る → `release/cli.ts package` → artifact → 別ジョブの `release/cli.ts promote <kind>` が最新 `develop` に CAS で入れる（promote 先ツリー自身のコードで共有出力を作り直して検査する）→ promote した exact SHA を `pages-release.yml` に渡す。
+- **CPU gate（#905 / #945）:** テーマを作る job（`theme-on-demand`・`regen-themes` の `generate`、`theme-feeds` の `feeds`）は checkout 直後に `.github/actions/cpu-gate` を走らせる。drift 側の CPU（int8 カーネルが `x64-maddubs`）なら生成の前に止まり、`cpu-retry` job が同じ入力と `cpu_attempt + 1` で最大 4 回まで dispatch し直す。`CPU_GATE_MODE=off` は止めず報告だけにする。**drift で止まった run は「失敗したジョブを再実行」しない**（二重に dispatch される。dispatch し直す）。
 - `.github/workflows/*.yml` を push するには PAT に `workflow` scope が要る。
 
 ### GitHub Secrets と environments
@@ -587,4 +588,4 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 ---
 
-*最終更新: 2026-12-24（workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
+*最終更新: 2026-12-26（`queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
