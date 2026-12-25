@@ -1027,6 +1027,16 @@ GitHub に残る書き手（`regen-themes`・`theme-feeds`・`collect-weekly`）
 
 **止める**: `gh variable delete PAPERPILOT_INGEST_SHADOW`（次の run から job が skip）。端点ごと止めるなら `yes | pnpm exec wrangler secret delete PUBLISHER_ENABLED`（404）か `PUBLISHER_INGEST_TOKEN` を消す（503）。どれも公開には影響しない。
 
+## 運用: 段階 3 の取り込みの仕事を Container のゲートで確かめる（#968、PR8e-3c-1）
+
+PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト」は GitHub の runner の申告。PR8e-3c-1 で、同じ commit を Container の中で ingest の形のゲートにかけられるようになった（**判定を Publisher に記録する route は PR8e-3c-2**。それまでは判定を見るだけ）。**今は動かない**: `PIPELINE_ENABLED` が無い（pipeline Worker の `/api/pipeline/*` は 404）。
+
+1. 前提: 上の「pipeline の影の run」の前提（`pipeline-deploy.yml` の dispatch で配備済み、`PIPELINE_ENABLED`、Bearer のヘッダーのファイル）。
+2. 取り込みの影の行（`/api/publisher/state` の `ingest_shadow` の新しい 10 行）から T（書き手の commit）を、Publisher の `cursor`（最後に取り込んだ develop の commit、T の祖先か T）を選ぶ。木: `gh api repos/taichiiiiiiii/automatic-paper-search/git/commits/<sha> --jq .tree.sha`（両方）。順の確かめ: `gh api repos/taichiiiiiiii/automatic-paper-search/compare/<cursor>...<T> --jq .status` が `ahead` か `identical`。
+3. 本文 `{"slot":"shadow-0","runId":"ingest-<短い名前>","lane":"background","args":[],"gate":{"mode":"ingest","tip":"<T>","tree":"<T の木>","cursor":"<cursor>","cursor_tree":"<cursor の木>"}}` で `POST /api/pipeline/start`（202）。`args` は空、`features` は書かない（書くと 400 `ingest_with_args`）。egress は codeload だけ。
+4. `/api/pipeline/status` の `summary.gate_verdict`（`mode: "ingest"`、`verdict`、`failures`、`changed`、`tree`、`files_sha256`、`reason`）と `release`（`pass` なら `state: "written"` と目録の key、`kind: ingest`）。`gate.json` は出力から読める。`changed: false` = 集計を作り直しても T と同じ（runner の申告の `match` と比べる）。
+5. **終わり**: 毎回 `PIPELINE_ENABLED` を削除し、`/api/pipeline/status` が 404、生きているインスタンスが 0、本番の `/api/health` が受け付けることを確かめる。
+
 ## 運用: OpenAlex が外した論文で作り直しが止まったとき（#618・#914）
 
 `regen-themes` の作り直しは、OpenAlex の一括取得が黙って外した論文（多くは別の番号に統合された論文）が公開中の家系図から消えるとき、exit 4 で止まる（公開中のファイルはそのまま）。そのときの見え方と、人が確かめて通す手順。

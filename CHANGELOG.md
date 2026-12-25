@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8e-3c-1: Container の ingest の形のゲート（Refs #968 #875）
+
+- `apps/api/src/pipeline/container-env.ts`・`container-run.ts`・`run-result.ts`・`run-release.ts`: pipeline の開始の本文の `gate` に ingest の形 `{mode: "ingest", tip, tree, cursor, cursor_tree}`（CLI の引数・`features` は持てない、egress は codeload だけ）。要約の `gate_verdict.mode` に `ingest`、版の `kind: ingest`、開始と形が違う判定は版を書かない（`mode_mismatch`）。`PIPELINE_ENABLED` の後ろだけ（今は 404）。
+- `apps/pipeline/src/lineage/theme/containerGate.ts`・`containerGateEnv.ts`・`containerRunCli.ts`: ingest の run は theme の CLI を流さず、cursor と T の tarball を取り、両方の木を照らし、木だけの鎖（cursor → T）で `release/gate --mode ingest`（base = cursor）を流す。判定は本物の commit で報告し、`removed_by` は空（D-57-18）。
+- gateParity に「鎖の判定 = 本物の履歴の判定」の組、`container-image.yml` に ingest の smoke。design 57 に D-57-18・D-57-19（起動は運用者の呼び出し）、runbook に手順。
+- Worker の側（取り込みの影の行への記録と `cf/shadow` への commit）は PR8e-3c-2。
+
 ### Added — 段階 3 PR8e-3b: 取り込み端点と GitHub の取り込みの影、一致の割合（Refs #964 #875、#963 の 1・2・5〜8）
 
 - `apps/api/src/routes/publisher-jobs.ts`・`publisher/ingest-shadow.ts`: `POST /api/publisher-jobs/ingest`（`PUBLISHER_ENABLED` が `1` のときだけ。今は 404）。D-56-16 の取り込みトークン（`PUBLISHER_INGEST_TOKEN`、入れ替えの間は `PUBLISHER_INGEST_TOKEN_PREVIOUS` も。両方を毎回一定時間で比べる。`PUBLISHER_TOKEN` と同じ値は 503）。Worker は App の読み取りの token で commit が develop から辿れることと配るファイルの blob の要約を自分で読み、Publisher DO に 1 行（`ishadow:*`、上限 300）と累計（`istats:*`）を記録する。`/api/publisher/state` の `ingest_shadow` に一致の割合。列にも GitHub にも書かない。

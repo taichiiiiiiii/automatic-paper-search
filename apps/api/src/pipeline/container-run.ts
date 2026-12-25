@@ -7,6 +7,7 @@
 
 import { buildEgressPolicy, egressInterceptHosts } from "../egress/index.js";
 import {
+  isIngestGate,
   PIPELINE_INSTANCE,
   PIPELINE_MAX_RUN_MS,
   PIPELINE_RESULT_HOST,
@@ -95,8 +96,18 @@ export interface PipelineRunRecord {
   manifestKey?: string;
   /** #849: the offline snapshot this run replays (no egress at all). */
   snapshot?: SnapshotRef;
-  /** #884: the Container gate the run was started with (T and its tree). */
-  gate?: { tip: string; tree: string };
+  /**
+   * #884: the Container gate the run was started with (T and its tree);
+   * #968: with `mode: "ingest"`, `cursor` and `cursor_tree` for the ingest form.
+   */
+  gate?: {
+    tip: string;
+    tree: string;
+    overlap?: false;
+    mode?: "ingest";
+    cursor?: string;
+    cursor_tree?: string;
+  };
   /** #890: the shadow release version of a gated run (objects, draft, outcome). */
   release?: ReleaseRecord;
   /** #895: when the wrapper entered the gate phase (gate-phase.ts): from
@@ -544,12 +555,16 @@ async function startLocked(
   // #849: a replay gets NO allow-listed host — only the run-result host and
   // the catch-all deny, so every other outbound request is refused.
   // #884: T's tarball host only for a run that gates.
+  // #968: an ingest run (no theme CLI) gets ONLY the gate's tarball host:
+  // no Pacer, no API host.
+  const policy = buildEgressPolicy(env.EGRESS_PACER_ORIGIN);
+  const cliHosts = new Set(egressInterceptHosts(policy));
   const hosts =
     snapshot !== undefined
       ? []
-      : egressInterceptHosts(buildEgressPolicy(env.EGRESS_PACER_ORIGIN), {
-          gate: spec.gate !== undefined,
-        });
+      : isIngestGate(spec.gate)
+        ? egressInterceptHosts(policy, { gate: true }).filter((h) => !cliHosts.has(h))
+        : egressInterceptHosts(policy, { gate: spec.gate !== undefined });
   phase("checks");
   // #906: from here on this attempt may leave intercepts bound to its
   // runId (a timed-out registration's in-flight call, a start() rollback):

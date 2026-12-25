@@ -294,7 +294,8 @@ describe("#884: gate_verdict in the summary and /status", () => {
       { ...ok, tree: null },
       { ...ok, tree: "Z".repeat(40) },
       { ...ok, files_sha256: "a".repeat(63) },
-      { ...ok, mode: "ingest" },
+      // #968: `ingest` is a form now (ingestGate968.test.ts); any other is refused
+      { ...ok, mode: "rollback" },
       { ...ok, first_failed: "G11" },
       { ...ok, verdict: "fail" },
       { ...ok, verdict: "error" },

@@ -137,6 +137,8 @@ export const RELEASE_SKIP_REASONS = [
   "objects_missing",
   "no_bucket",
   "r2_failed",
+  // #968: the summary's gate form is not the one the run was started with
+  "mode_mismatch",
 ] as const;
 export type ReleaseSkipReason = (typeof RELEASE_SKIP_REASONS)[number];
 
@@ -422,7 +424,8 @@ export interface ReleaseRunRecord {
   startedAt: number;
   endedAt?: number;
   summary?: RunSummary;
-  gate?: { tip: string; tree: string };
+  /** #968: `mode: "ingest"` = a run of the gate's ingest form (release kind `ingest`). */
+  gate?: { tip: string; tree: string; mode?: "ingest" };
   release?: ReleaseRecord;
 }
 
@@ -549,7 +552,8 @@ export interface ShadowReleaseManifest {
   channel: typeof PIPELINE_RELEASE_CHANNEL;
   version_id: string;
   parent_version_id: null;
-  kind: "publish";
+  /** #968: `ingest` for a run of the gate's ingest form (T as it is). */
+  kind: "publish" | "ingest";
   queue_item_id: string;
   request_id: string;
   base_tip: string;
@@ -573,7 +577,8 @@ const sortedKeys = (o: Record<string, unknown>): string[] =>
 
 /**
  * The `paperpilot-release-v1` manifest of a gated shadow run (pure):
- * kind `publish` (the Container gate's form), `data_commit` = `base_tip` =
+ * kind `publish` (the Container gate's form; #968: `ingest` for a run of
+ * the ingest form, whose `removed` may list T's own deletions), `data_commit` = `base_tip` =
  * T (nothing is committed), `publisher_commit` null, `build_epoch` 0 (the
  * shadow bucket has no pointer), no parent, `gates` = G1–G10 passed (the
  * verdict is `pass`; per-gate times are not measured, 0 — the total is the
@@ -595,6 +600,8 @@ const sortedKeys = (o: Record<string, unknown>): string[] =>
  */
 export function buildShadowReleaseManifest(input: {
   runId: string;
+  /** #968: the gate's form (default `publish`). */
+  kind?: "publish" | "ingest";
   versionId: string;
   draft: ReleaseDraft;
   objects: readonly ReleaseObjectEntry[];
@@ -621,7 +628,7 @@ export function buildShadowReleaseManifest(input: {
     channel: PIPELINE_RELEASE_CHANNEL,
     version_id: input.versionId,
     parent_version_id: null,
-    kind: "publish",
+    kind: input.kind ?? "publish",
     queue_item_id: id,
     request_id: id,
     base_tip: input.draft.tip,
@@ -679,6 +686,9 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
   const skip = (reason: ReleaseSkipReason) => finish({ ...release, state: "skipped", reason });
   const gv = rec.summary?.gate_verdict;
   if (gv === undefined) return skip("no_gate_verdict");
+  // #968: the verdict's form must be the start's (an ingest run's release is kind `ingest`).
+  const kind = rec.gate.mode === "ingest" ? "ingest" : "publish";
+  if (gv.mode !== kind) return skip("mode_mismatch");
   if (gv.verdict !== "pass" || gv.tree === null || gv.files_sha256 === null)
     return skip("gate_not_pass");
   const draft = release.draft;
@@ -690,6 +700,7 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
   const { versionId, key } = await releaseIdentity(rec.slot, runId, rec.startedAt);
   const manifest = buildShadowReleaseManifest({
     runId,
+    kind,
     versionId,
     draft,
     objects: release.objects,
