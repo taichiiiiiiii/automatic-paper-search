@@ -1,7 +1,7 @@
 // design 57 §5.1 steps 8–10・§5.3・§5.4・§5.6 (#951, stage 3 PR8e-1): one
 // version's commit to cf/shadow through the REAL Publisher DO (in-memory
 // storage, fake R2) and the fake GitHub. develop is never written.
-import { SERVED_EXACT_PATHS } from "@paperpilot/core/served-paths";
+import { SERVED_EXACT_PATHS, SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PublisherBackend } from "../../src/durable/publisher-object.js";
 import {
@@ -21,8 +21,8 @@ import { FakeGitHub } from "./fake-github.js";
 import { filesDigestOf, passedGate, type Tree, World } from "./harness.js";
 
 const REPO = { owner: "owner", repo: "repo" };
-const LINEAGE = "data/published/themes/alpha/lineage.json";
-const QUALITY = "data/published/themes/_quality.json";
+const LINEAGE = `${SERVED_REPO_PREFIX}themes/alpha/lineage.json`;
+const QUALITY = `${SERVED_REPO_PREFIX}themes/_quality.json`;
 const BOT = "paperpilot-publisher[bot]";
 
 let gh: FakeGitHub;
@@ -476,7 +476,10 @@ describe("#952 review lows", () => {
       publisher,
       client,
       request(lease, epoch, {
-        gate: passedGate(t, "ingest", { tree: treeAfter(t, CHANGES), files_sha256: "e".repeat(64) }),
+        gate: passedGate(t, "ingest", {
+          tree: treeAfter(t, CHANGES),
+          files_sha256: "e".repeat(64),
+        }),
       }),
     );
     expect(out).toMatchObject({

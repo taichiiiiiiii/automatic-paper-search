@@ -1,5 +1,6 @@
 // #805: hardening from the Opus reviews of #801 (stage 3 PR6) and #804.
 // Every case here fails on the pre-#805 `src`.
+import { SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   assertStage3Write,
@@ -21,7 +22,7 @@ import {
 import { FakeGitHub } from "./fake-github.js";
 
 const REPO = { owner: "owner", repo: "repo" };
-const LINEAGE = "data/published/themes/alpha/lineage.json";
+const LINEAGE = `${SERVED_REPO_PREFIX}themes/alpha/lineage.json`;
 const DEVELOP = "refs/heads/develop";
 const V = (n: number) => `v-20261221T01020${n}Z-3f9a1c`;
 
@@ -51,7 +52,7 @@ describe("#805 exact write allow-list (no suffix/regex match)", () => {
     ["POST", `${base}/git/refs?ref=refs/heads/cf/shadow`, { ref: STAGE3_REF }],
     ["POST", `${base}/git/trees?x=1`, {}],
     // other write endpoints (not ref paths at all: the old guard returned early)
-    ["PUT", `${base}/contents/data/published/themes/alpha/lineage.json`, {}],
+    ["PUT", `${base}/contents/${SERVED_REPO_PREFIX}themes/alpha/lineage.json`, {}],
     ["POST", `${base}/merges`, { base: "develop", head: "cf/shadow" }],
     ["POST", `${base}/git/tags`, {}],
     ["DELETE", `${base}/git/refs/heads/cf/shadow`],
@@ -243,7 +244,7 @@ describe("#805 daily check walks from the previous tips", () => {
     const prevShadow = gh.refs.get("heads/cf/shadow")!;
     const many: Record<string, string> = {};
     for (let i = 0; i < 300; i += 1) {
-      many[`data/published/themes/t${String(i).padStart(3, "0")}/lineage.json`] = "{}";
+      many[`${SERVED_REPO_PREFIX}themes/t${String(i).padStart(3, "0")}/lineage.json`] = "{}";
     }
     const big = gh.seedCommit([prevShadow, t], many, { login: gh.appLogin, base: t });
     gh.refs.set("heads/cf/shadow", big);
