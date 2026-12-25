@@ -14,6 +14,8 @@ import {
   commitVersionToShadow,
   observeUnresolvedOnShadow,
   PREPARE_RETRYABLE_ERRORS,
+  reapplyBackoffMs,
+  SHADOW_REAPPLY_BACKOFF_CAP_MS,
   SHADOW_REAPPLY_MAX,
   type ShadowCommitRequest,
 } from "../../src/publisher/shadow-commit.js";
@@ -110,6 +112,8 @@ function request(
       return world.writeManifest(vid, dataCommit, epoch, files);
     },
     manifestAt,
+    // #961: no real waits between re-applies in tests (the jitter has its own test).
+    sleep: async () => {},
     ...over,
   };
 }
@@ -517,5 +521,75 @@ describe("#952 review lows", () => {
     });
     expect((obs.body.commits as Record<string, string>)[x]).toBe("abandoned");
     expect(world.state().ledger[x]!.state).toBe("on_ref");
+  });
+});
+
+describe("#961 (#952 review note 4): lease across re-applies, jittered backoff", () => {
+  it("the lease is extended before every attempt: re-applies past the first lease's end still commit", async () => {
+    const s0 = gh.seedCommit([c0], { "data/state/seen_ids.json": "[1]" }, { login: BOT });
+    gh.refs.set("heads/cf/shadow", s0);
+    const { lease, epoch } = await claim();
+    let tip = s0;
+    let moves = 0;
+    const out = await commitVersionToShadow(
+      publisher,
+      client,
+      request(lease, epoch, {
+        between: (step) => {
+          if (step !== "prepared" || moves >= 2) return;
+          moves += 1;
+          // 8 minutes per attempt: two re-applies run past the claim's 15-minute lease.
+          world.clock.advance(8 * 60_000);
+          tip = gh.seedCommit([tip], { "data/state/seen_ids.json": `[${moves}]` }, { login: BOT });
+          gh.refs.set("heads/cf/shadow", tip);
+        },
+      }),
+    );
+    expect(out).toMatchObject({ ok: true, reapplies: 2 });
+    if (!out.ok) return;
+    expect(world.state().versions[out.version_id]!.state).toBe("committed");
+    assertDevelopUntouched();
+  });
+
+  it("a lease that is already gone stops before any DO row or GitHub write (extend_lease)", async () => {
+    const { lease, epoch } = await claim();
+    world.clock.advance(16 * 60_000);
+    const before = gh.requests.length;
+    const out = await commitVersionToShadow(publisher, client, request(lease, epoch));
+    expect(out).toMatchObject({ ok: false, step: "extend_lease", reason: "stale_lease" });
+    expect(gh.requests.length).toBe(before);
+    expect(Object.keys(world.state().versions)).toHaveLength(0);
+  });
+
+  it("waits a full-jitter backoff before each re-apply (none before the first attempt)", async () => {
+    const { lease, epoch } = await claim();
+    let tip = c0;
+    const waits: number[] = [];
+    const out = await commitVersionToShadow(
+      publisher,
+      client,
+      request(lease, epoch, {
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+        random: () => 0.999,
+        between: (step) => {
+          if (step !== "prepared") return;
+          tip = gh.seedCommit([tip], { "data/state/seen_ids.json": `[${tip}]` }, { login: BOT });
+          gh.refs.set("heads/cf/shadow", tip);
+        },
+      }),
+    );
+    expect(out).toMatchObject({ ok: false, reason: "reapply_exhausted" });
+    expect(waits).toEqual([499, 999, 1998, 3996, 7992]);
+    expect(reapplyBackoffMs(0, () => 0.5)).toBe(0);
+    expect(reapplyBackoffMs(1, () => 0)).toBe(0);
+    for (let n = 1; n <= 10; n += 1) {
+      for (const r of [0, 0.3, 0.999999, Number.NaN, 7, -1]) {
+        const ms = reapplyBackoffMs(n, () => r);
+        expect(ms).toBeGreaterThanOrEqual(0);
+        expect(ms).toBeLessThanOrEqual(SHADOW_REAPPLY_BACKOFF_CAP_MS);
+      }
+    }
   });
 });
