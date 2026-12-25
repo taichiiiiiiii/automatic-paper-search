@@ -392,6 +392,17 @@ export interface IngestShadowStats {
   received: number;
   measured: number;
   matched: number;
+  /**
+   * #966: per-source only (the `all` row never carries them; absent = default).
+   * `unmeasured_streak`: consecutive rows with `match` null; `last_error`: the
+   * latest unmeasured row's error code; `unmeasured_alerted`: the streak's one
+   * alert was raised; `open_mismatch`: the reasons already alerted since the
+   * last matching row.
+   */
+  unmeasured_streak?: number;
+  last_error?: string | null;
+  unmeasured_alerted?: boolean;
+  open_mismatch?: string[];
 }
 
 /** #958: the daily check's anchor and health (one row, `daily:check`). */

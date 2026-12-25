@@ -309,7 +309,7 @@ describe("POST /api/publisher-jobs/ingest: the ingest shadow record and the matc
     const dummy = parseIngestNotice(notice());
     // Fill through the DO's internal op directly (the route's GitHub reads are not the point here).
     for (let i = 0; i < MAX_INGEST_SHADOWS + 5; i += 1) {
-      clock += 1000;
+      clock += 200_000; // under the #966 cap of 20 rows an hour
       const r = await publisher("record_ingest_shadow", {
         notice: { ...dummy, run_id: String(i + 1) },
         publisher: {
@@ -339,6 +339,93 @@ describe("POST /api/publisher-jobs/ingest: the ingest shadow record and the matc
     );
     expect(PUBLISHER_OPS as readonly string[]).not.toContain("record_ingest_shadow");
     expect(PUBLISHER_INTERNAL_OPS as readonly string[]).toContain("record_ingest_shadow");
+  });
+});
+
+describe("#966: alert flood, rate cap, silent failures", () => {
+  const mismatch = (run_id: string) => {
+    const agg = allMatch();
+    agg[SERVED_EXACT_PATHS[1]!] = "mismatch";
+    return notice({ run_id, aggregates: agg });
+  };
+  const mismatchAlerts = () => state().alerts.filter((a) => a.kind === "ingest_shadow_mismatch");
+
+  it("one alert per (source, reason) until a matching row arrives", async () => {
+    for (const id of ["1", "2", "3"]) await post(mismatch(id));
+    expect(mismatchAlerts()).toHaveLength(1);
+    // A different reason is a new alert.
+    await post(notice({ run_id: "4", served_blobs_sha256: "f".repeat(64) }));
+    expect(mismatchAlerts()).toHaveLength(2);
+    await post(notice({ run_id: "5", served_blobs_sha256: "f".repeat(64) }));
+    expect(mismatchAlerts()).toHaveLength(2);
+    // Another source is independent.
+    await post({ ...mismatch("6"), source: "regen-themes" });
+    expect(mismatchAlerts()).toHaveLength(3);
+    // A matching row of the source re-arms it.
+    await post(notice({ run_id: "7" }));
+    await post(mismatch("8"));
+    expect(mismatchAlerts()).toHaveLength(4);
+  });
+
+  it("rebuild_match === false alerts even when match is null (the Worker's read failed)", async () => {
+    gh.faults.push({ method: "GET", path: /\/git\/trees\//, status: 502 });
+    const r = await post(mismatch("1"));
+    expect(r.body).toMatchObject({ match: null, rebuild_match: false });
+    expect(mismatchAlerts()).toHaveLength(1);
+  });
+
+  it("a source may post 20 new rows an hour; the 21st is 429, a duplicate is not counted, the next hour is open", async () => {
+    for (let i = 1; i <= 20; i += 1) {
+      clock += 1000;
+      expect((await post(notice({ run_id: String(i) }))).status).toBe(200);
+    }
+    clock += 1000;
+    expect(await post(notice({ run_id: "21" }))).toMatchObject({
+      status: 429,
+      body: { error: "ingest_shadow_rate_limited" },
+    });
+    expect(state().ingest_shadows["theme-feeds:21:1"]).toBeUndefined();
+    expect((await post(notice({ run_id: "20" }))).body).toMatchObject({ duplicate: true });
+    // Another source is not limited.
+    expect((await post({ ...notice({ run_id: "22" }), source: "regen-themes" })).status).toBe(200);
+    clock += 3_600_000;
+    expect((await post(notice({ run_id: "21" }))).status).toBe(200);
+  });
+
+  it("unmeasured count and last error per source; one alert after 3 in a row; a measured row resets", async () => {
+    const unmeasured = async (id: string) => {
+      gh.faults.push({ method: "GET", path: /\/git\/trees\//, status: 502 });
+      await post(notice({ run_id: id }));
+    };
+    const summary = async () =>
+      ((await (await publisher("state", {})).json()) as Record<string, any>).ingest_shadow;
+    const unmeasuredAlerts = () =>
+      state().alerts.filter((a) => a.kind === "ingest_shadow_unmeasured");
+    await unmeasured("1");
+    await unmeasured("2");
+    expect(unmeasuredAlerts()).toHaveLength(0);
+    await unmeasured("3");
+    expect(unmeasuredAlerts()).toHaveLength(1);
+    await unmeasured("4");
+    expect(unmeasuredAlerts()).toHaveLength(1);
+    let s = await summary();
+    expect(s.by_source["theme-feeds"]).toMatchObject({
+      received: 4,
+      measured: 0,
+      unmeasured: 4,
+      unmeasured_streak: 4,
+      last_error: "github_502",
+    });
+    expect(s.by_source["regen-themes"]).toMatchObject({ unmeasured: 0, last_error: null });
+    expect(s.unmeasured).toBe(4);
+    await post(notice({ run_id: "5" }));
+    s = await summary();
+    expect(s.by_source["theme-feeds"]).toMatchObject({ unmeasured: 4, unmeasured_streak: 0 });
+    // A new streak alerts again.
+    await unmeasured("6");
+    await unmeasured("7");
+    await unmeasured("8");
+    expect(unmeasuredAlerts()).toHaveLength(2);
   });
 });
 

@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 段階 3: 取り込みの影の残り 1〜5（Refs #966 #964 #965。項目 6 は未着手）
+
+- `rollbackCancel.ts`: `regen-themes`・`theme-feeds`・`collect-weekly` の `ingest-shadow` ジョブを「どの状態でもよい横のジョブ」（`sideJobs`）として扱う。実行中でも待ちの公開を取り消せる。
+- `ingest-shadow.ts`: `ingest_shadow_mismatch` を (source, reason) ごとに 1 件にまとめ、一致した行が来るまで増やさない。`rebuild_match === false` なら `match` が null でも知らせる。source ごとに 1 時間 20 件を超えると 429（`ingest_shadow_rate_limited`）。`ingestShadowSummary` に `unmeasured`・`unmeasured_streak`・`last_error` を出し、3 回続けて測れなければ `ingest_shadow_unmeasured` を 1 回知らせる。
+- 3 つの workflow の `ingest-shadow` ジョブの `setup-pnpm` に `timeout-minutes: 8`。
+- テスト: CLI の `servedBlobs` と Worker の `servedBlobsAt` を同じ git の木で比べる。
+
 ### Added — 段階 3 PR8e-3b: 取り込み端点と GitHub の取り込みの影、一致の割合（Refs #964 #875、#963 の 1・2・5〜8）
 
 - `apps/api/src/routes/publisher-jobs.ts`・`publisher/ingest-shadow.ts`: `POST /api/publisher-jobs/ingest`（`PUBLISHER_ENABLED` が `1` のときだけ。今は 404）。D-56-16 の取り込みトークン（`PUBLISHER_INGEST_TOKEN`、入れ替えの間は `PUBLISHER_INGEST_TOKEN_PREVIOUS` も。両方を毎回一定時間で比べる。`PUBLISHER_TOKEN` と同じ値は 503）。Worker は App の読み取りの token で commit が develop から辿れることと配るファイルの blob の要約を自分で読み、Publisher DO に 1 行（`ishadow:*`、上限 300）と累計（`istats:*`）を記録する。`/api/publisher/state` の `ingest_shadow` に一致の割合。列にも GitHub にも書かない。

@@ -285,7 +285,7 @@ async function handleIngest(deps: PublisherJobsDeps, request: Request, env: Env)
       const error = typeof body.error === "string" ? body.error : `http_${res.status}`;
       return reply(
         { ok: false, error },
-        res.status === 409 || res.status === 400 ? res.status : 503,
+        res.status === 409 || res.status === 400 || res.status === 429 ? res.status : 503,
       );
     }
     deps.log?.(
