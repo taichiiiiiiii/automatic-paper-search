@@ -862,8 +862,19 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
     expect(v.removed_by).toEqual(
       gone.map((path) => ({
         path,
-        commit: { sha: prCommit, author: "pr-author", author_email: "pr-author@example.invalid" },
-        landed: { sha: tip, author: "maintainer", author_email: "maintainer@example.invalid" },
+        commit: {
+          sha: prCommit,
+          author: "pr-author",
+          author_email: "pr-author@example.invalid",
+          app: false,
+        },
+        landed: {
+          sha: tip,
+          author: "maintainer",
+          author_email: "maintainer@example.invalid",
+          app: false,
+        },
+        app: false,
       })),
     );
   });

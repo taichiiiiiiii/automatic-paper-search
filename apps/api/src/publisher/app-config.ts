@@ -37,9 +37,12 @@ export const PUBLISHER_REPO: Readonly<RepoId> = Object.freeze({
   repo: "automatic-paper-search",
 });
 
-/** The App's slug; its commits are authored by `<slug>[bot]` (D-57-15: App commits are told apart by this name). */
-export const PUBLISHER_APP_SLUG = "paperpilot-publisher-taichiiiiiiii";
-export const PUBLISHER_APP_BOT_LOGIN = `${PUBLISHER_APP_SLUG}[bot]`;
+/**
+ * The App's slug; its commits are authored by `<slug>[bot]` (D-57-15: App
+ * commits are told apart by this name). #958: one constant in
+ * `@paperpilot/core/publisher-app`, shared with the gate's `removed_by`.
+ */
+export { PUBLISHER_APP_BOT_LOGIN, PUBLISHER_APP_SLUG } from "@paperpilot/core/publisher-app";
 
 /** Env names (runbook secrets table). */
 export const APP_ENV = Object.freeze({

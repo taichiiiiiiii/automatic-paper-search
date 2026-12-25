@@ -24,6 +24,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { getRepoRoot } from "@paperpilot/core";
+import { isPublisherAppIdentity, PUBLISHER_APP_BOT_LOGIN } from "@paperpilot/core/publisher-app";
 import { servedFilesDigestText } from "@paperpilot/core/served-paths";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -845,16 +846,68 @@ describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
       [
         {
           path: feed(UNAUDITED),
-          commit: { sha: linear, author: "Alice", author_email: "alice@example.com" },
-          landed: { sha: linear, author: "Alice", author_email: "alice@example.com" },
+          commit: { sha: linear, author: "Alice", author_email: "alice@example.com", app: false },
+          landed: { sha: linear, author: "Alice", author_email: "alice@example.com", app: false },
+          app: false,
         },
         {
           path: lineage(UNAUDITED),
-          commit: { sha: sideCommit, author: "Bob", author_email: "bob@example.com" },
-          landed: { sha: tip, author: "Carol", author_email: "carol@example.com" },
+          commit: { sha: sideCommit, author: "Bob", author_email: "bob@example.com", app: false },
+          landed: { sha: tip, author: "Carol", author_email: "carol@example.com", app: false },
+          app: false,
         },
       ].sort((a, b) => (a.path < b.path ? -1 : 1)),
     );
+  });
+
+  it("#958 (D-57-15): removed_by marks a deletion made by the Publisher App (author or committer)", async () => {
+    const base = tip;
+    const asIdentity = (env: Record<string, string>, ...args: string[]): void => {
+      const r = spawnSync("git", args, { cwd: repo, env: { ...GIT_ENV, ...env }, encoding: "utf-8" });
+      if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    };
+    // The App authors and commits (the Git Data API form).
+    g("rm", "-q", feed(UNAUDITED));
+    asIdentity(
+      {
+        GIT_AUTHOR_NAME: PUBLISHER_APP_BOT_LOGIN,
+        GIT_AUTHOR_EMAIL: `123+${PUBLISHER_APP_BOT_LOGIN}@users.noreply.github.com`,
+        GIT_COMMITTER_NAME: PUBLISHER_APP_BOT_LOGIN,
+        GIT_COMMITTER_EMAIL: `123+${PUBLISHER_APP_BOT_LOGIN}@users.noreply.github.com`,
+      },
+      "commit",
+      "-qm",
+      "app deletes a feed",
+    );
+    const byApp = g("rev-parse", "HEAD");
+    // A human author, committed by the App (only the committer is the bot's noreply address).
+    g("rm", "-q", lineage(UNAUDITED));
+    asIdentity(
+      {
+        GIT_AUTHOR_NAME: "Dave",
+        GIT_AUTHOR_EMAIL: "dave@example.com",
+        GIT_COMMITTER_NAME: "someone",
+        GIT_COMMITTER_EMAIL: `456+${PUBLISHER_APP_BOT_LOGIN}@users.noreply.github.com`,
+      },
+      "commit",
+      "-qm",
+      "committed by the app",
+    );
+    const committedByApp = g("rev-parse", "HEAD");
+    tip = committedByApp;
+    const v = await ingestGate(scripted([]), { base });
+    const by = new Map((v.removed_by ?? []).map((r) => [r.path, r]));
+    expect(by.get(feed(UNAUDITED))).toMatchObject({
+      app: true,
+      commit: { sha: byApp, author: PUBLISHER_APP_BOT_LOGIN, app: true },
+    });
+    expect(by.get(lineage(UNAUDITED))).toMatchObject({
+      app: true,
+      commit: { sha: committedByApp, author: "Dave", app: true },
+    });
+    // A look-alike name is not the App.
+    expect(isPublisherAppIdentity("paperpilot-publisher[bot]", "x@example.com")).toBe(false);
+    expect(isPublisherAppIdentity("human", `${PUBLISHER_APP_BOT_LOGIN}@users.noreply.github.com.evil`)).toBe(false);
   });
 
   describe("#897: removed_by.commit after an earlier deletion was reverted", () => {
