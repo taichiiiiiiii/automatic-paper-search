@@ -156,16 +156,22 @@ function bumpStats(
   key: string,
   before: boolean | null,
   after: boolean | null,
+  maskedBefore: boolean,
 ): void {
   const st: IngestShadowStats | undefined = s.ingest_stats[key];
   if (!st) return;
   const measured = (after !== null ? 1 : 0) - (before !== null ? 1 : 0);
   const matched = (after === true ? 1 : 0) - (before === true ? 1 : 0);
-  s.ingest_stats[key] = {
+  const next: IngestShadowStats = {
     ...st,
     measured: Math.max(0, st.measured + measured),
     matched: Math.max(0, st.matched + matched),
   };
+  // #966's `matched_masked` (a subset of `matched`) counted this row through
+  // the runner's masked match; the Container's verdict takes it out of there.
+  if (maskedBefore && typeof st.matched_masked === "number")
+    next.matched_masked = Math.max(0, st.matched_masked - 1);
+  s.ingest_stats[key] = next;
 }
 
 /**
@@ -182,6 +188,10 @@ export function applyVerdictToRow(
   if (row.commit !== v.tip) return false;
   if (row.container_verdict?.run_id === v.run_id) return false;
   const before = row.match;
+  const maskedBefore =
+    row.runner_report === undefined &&
+    before === true &&
+    Object.values(row.github.aggregates ?? {}).includes("match_masked");
   row.runner_report ??= {
     aggregates: row.github.aggregates,
     rebuild_match: row.rebuild_match,
@@ -204,8 +214,8 @@ export function applyVerdictToRow(
       : row.tree_match === null
         ? null
         : row.tree_match && v.rebuild_match;
-  bumpStats(s, "all", before, row.match);
-  bumpStats(s, row.source, before, row.match);
+  bumpStats(s, "all", before, row.match, maskedBefore);
+  bumpStats(s, row.source, before, row.match, maskedBefore);
   return true;
 }
 
