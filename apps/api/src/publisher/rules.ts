@@ -327,6 +327,41 @@ export interface PublisherState {
    * Absent on states stored before #884 (= no binding).
    */
   reverted_tips: Record<string, RevertedTipBinding>;
+  /**
+   * #958 (PR8e-2): the daily check's anchor (row `daily:check`): the develop
+   * and cf/shadow tips the last complete walk reached, the run's failure
+   * streak. Absent on states stored before #958 (= never run).
+   */
+  daily: Record<string, DailyCheckMeta>;
+  /**
+   * #958: the daily check's open findings, one row per stable key
+   * (`dfind:<key>`). They stay until an operator acknowledges them
+   * (`ack_daily_findings`): the walk moves past a commit the next day, so a
+   * finding that only lived for one run would read as "resolved".
+   */
+  daily_findings: Record<string, StoredDailyFinding>;
+}
+
+/** #958: the daily check's anchor and health (one row, `daily:check`). */
+export interface DailyCheckMeta {
+  /** The next run's `previous_tips` (daily-check.ts `CollectOptions`). */
+  tips: { develop: string; shadow: string | null } | null;
+  /** Consecutive runs that could not finish (GitHub, token); 0 after a finished run. */
+  fail_streak: number;
+  last_error: string | null;
+  last_run_at: number | null;
+  last_ok_at: number | null;
+}
+
+/** #958: an open daily-check finding (daily-check.ts `DailyFinding` + when it was seen). */
+export interface StoredDailyFinding {
+  key: string;
+  kind: string;
+  sha: string | null;
+  path: string | null;
+  message: string;
+  first_seen_at: number;
+  last_seen_at: number;
 }
 
 /** #878 (b) / #884: a cleared rollback's checked tip, waiting for the channel's next build. */
@@ -366,6 +401,8 @@ export function emptyPublisherState(): PublisherState {
     rollbacks: {},
     unattributable: {},
     reverted_tips: {},
+    daily: {},
+    daily_findings: {},
   };
 }
 

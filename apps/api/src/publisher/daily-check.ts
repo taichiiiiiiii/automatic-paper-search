@@ -67,7 +67,8 @@ export interface ShadowContinuity {
 
 export interface DailyCheckInput {
   app_commits: AppCommit[];
-  ledger: readonly Pick<LedgerEntry, "commit_sha" | "kind" | "ref" | "parent_shas">[];
+  ledger: readonly (Pick<LedgerEntry, "commit_sha" | "kind" | "ref" | "parent_shas"> &
+    Partial<Pick<LedgerEntry, "state">>)[];
   shadow: ShadowContinuity;
   /** #805: cf/shadow's first-parent commits since the previous run (tip first). */
   shadow_first_parent?: string[];
@@ -103,7 +104,8 @@ export type FindingKind =
   | "shadow_missing"
   | "unledgered_shadow_commit"
   | "diff_truncated"
-  | "walk_incomplete";
+  | "walk_incomplete"
+  | "abandoned_commit_on_ref";
 
 export interface DailyFinding {
   /** Stable de-dup key (same problem tomorrow = same key), as in watchdog/checks.ts. */
@@ -125,7 +127,9 @@ function finding(
   path: string | null,
   message: string,
 ): DailyFinding {
-  return { key: `publisher-daily:${kind}:${sha ?? "-"}:${path ?? "-"}`, kind, sha, path, message };
+  // #958: the key is stored in the DO and listed in the watchdog issue; keep it one line.
+  const keyPath = path === null ? "-" : path.replace(/[\r\n]/g, "?");
+  return { key: `publisher-daily:${kind}:${sha ?? "-"}:${keyPath}`, kind, sha, path, message };
 }
 
 /** The four checks over already-collected facts. Empty = healthy. */
@@ -171,6 +175,18 @@ export function evaluateDailyCheck(input: DailyCheckInput): DailyFinding[] {
       }
       if (JSON.stringify(entry.parent_shas) !== JSON.stringify(c.parents)) {
         out.push(finding("ledger_parents_mismatch", c.sha, null, `${where}: 親が台帳の記録と違う`));
+      }
+      // #958 (#952 review low 5): a job already found it NOT on the ref and the
+      // DO stopped asking; it landed afterwards (a late ref update).
+      if (entry.state === "not_on_ref") {
+        out.push(
+          finding(
+            "abandoned_commit_on_ref",
+            c.sha,
+            null,
+            `${where}: 取りやめた版の commit が後から ref に載った（台帳では ref に無いと確かめ済み。作り直しが要るか確かめる）`,
+          ),
+        );
       }
     }
     if (c.parents.length === 0 || c.parents.length > 2) {

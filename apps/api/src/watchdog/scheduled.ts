@@ -10,6 +10,12 @@
 //      is not re-sent (dedupe state in KV), except a weekly reminder while
 //      it persists; when everything is healthy again, a `resolved` dispatch
 //      comments and closes the issue.
+//   1b. #958 (design 57 §5.6・§5.7, stage 3 PR8e-2): with PUBLISHER_ENABLED
+//      = "1" only, the Publisher's daily check of the GitHub App's commits
+//      (publisher/daily-run.ts, a contents: read token). Its open findings
+//      join the watchdog's problems, so they reach the owner through the same
+//      alert.yml issue, deduped by key; they stay open until an operator
+//      acknowledges them in the DO.
 //   2. Scheduler (P1-4): on Mondays it dispatches `conference-watch.yml`
 //      (the R3 new-edition watcher) and `theme-feeds.yml`; every day it
 //      dispatches `regen-retry.yml` (#711). GitHub's own `schedule:` runs
@@ -20,6 +26,8 @@
 // log line (Workers Logs, `observability.enabled`).
 
 import { PUBLIC_ORIGIN } from "@paperpilot/core/site";
+import { type PublisherBackend, productionPublisherBackend } from "../durable/publisher-object.js";
+import { runPublisherDailyCheck } from "../publisher/daily-run.js";
 import type { Env } from "../types.js";
 import {
   checkHealth,
@@ -287,6 +295,43 @@ export interface ScheduledDeps {
   now?: () => Date;
   log?: (message: string) => void;
   siteOrigin?: string;
+  /** #958: the Publisher DO for the daily check (default: the PUBLISHER binding). */
+  publisher?: PublisherBackend | null;
+}
+
+/**
+ * #958: the Publisher's daily check, only while PUBLISHER_ENABLED is "1"
+ * (otherwise no DO and no GitHub call at all). Never throws.
+ */
+export async function checkPublisherDaily(
+  env: Env,
+  deps: Pick<ScheduledDeps, "fetch" | "publisher">,
+  now: Date,
+  log: (message: string) => void,
+): Promise<Problem[]> {
+  if (env.PUBLISHER_ENABLED !== "1") return [];
+  try {
+    const publisher =
+      deps.publisher !== undefined
+        ? deps.publisher
+        : env.PUBLISHER
+          ? productionPublisherBackend(env.PUBLISHER)
+          : null;
+    return await runPublisherDailyCheck(env, {
+      fetch: deps.fetch,
+      nowMs: now.getTime(),
+      publisher,
+      log,
+    });
+  } catch (error) {
+    log(`watchdog: publisher daily check threw: ${String(error)}`);
+    return [
+      {
+        key: "publisher-daily:threw",
+        message: "【Publisher の毎日の検査】検査が例外で止まった（Workers Logs を見る）",
+      },
+    ];
+  }
 }
 
 export interface ScheduledResult {
@@ -316,7 +361,7 @@ export async function runScheduled(
   }
   const state = parseState(rawState);
 
-  const [pages, health, quotaDo, themes, github, pending, lag] = await Promise.all([
+  const [pages, health, quotaDo, themes, github, pending, lag, publisherDaily] = await Promise.all([
     checkPages(deps.fetch, site),
     checkHealth(env),
     checkQuotaDurableObject(env),
@@ -331,6 +376,8 @@ export async function runScheduled(
       log(`watchdog: production lag check threw: ${String(error)}`);
       return productionLagUnverified("検査が例外で止まった");
     }),
+    // #958: off (no call) unless PUBLISHER_ENABLED is "1".
+    checkPublisherDaily(env, deps, now, log),
   ]);
   // #925: when the PAT itself is refused, checkWorkflows already reports it
   // once; the lag check's "could not verify" would only repeat that cause.
@@ -365,6 +412,7 @@ export async function runScheduled(
     ...patExpiryProblems(github.patExpiresAt, now),
     ...pending,
     ...lagProblems,
+    ...publisherDaily,
   ];
 
   // Only the production (live) Worker dispatches anything; a preview /

@@ -1,5 +1,6 @@
 // design 57 §5.7・§8・I11・I12 (#799): the daily check of the App's commits,
 // against a fake GitHub with a contents: read token.
+import { SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { beforeEach, describe, expect, it } from "vitest";
 import { GitHubReader, STAGE3_REF, Stage3CommitClient } from "../../src/publisher/commit-client.js";
 import {
@@ -13,7 +14,7 @@ import { HANDBACK_PATHS, type LedgerEntry } from "../../src/publisher/rules.js";
 import { FakeGitHub } from "./fake-github.js";
 
 const REPO = { owner: "owner", repo: "repo" };
-const LINEAGE = "data/published/themes/alpha/lineage.json";
+const LINEAGE = `${SERVED_REPO_PREFIX}themes/alpha/lineage.json`;
 const DEVELOP = "refs/heads/develop";
 const V = (n: number) => `v-20261221T01020${n}Z-3f9a1c`;
 const sha = (c: string) => c.repeat(40);
@@ -45,6 +46,27 @@ const kinds = (input: DailyCheckInput) =>
     .sort();
 
 describe("evaluateDailyCheck (pure)", () => {
+  it("#958: a ledger commit the DO settled as not on the ref, found on a ref, is reported", () => {
+    const c = appCommit({});
+    const settled = { ...led(c.sha, STAGE3_REF, c.parents), state: "not_on_ref" as const };
+    expect(kinds({ app_commits: [c], ledger: [settled], shadow: noShadow })).toEqual([
+      "abandoned_commit_on_ref",
+    ]);
+    const onRef = { ...led(c.sha, STAGE3_REF, c.parents), state: "on_ref" as const };
+    expect(kinds({ app_commits: [c], ledger: [onRef], shadow: noShadow })).toEqual([]);
+  });
+
+  it("#958: a finding key stays on one line even for a path with a line break", () => {
+    const c = appCommit({ files: [{ path: "apps/x\ny.ts", status: "added", mode: "100644" }] });
+    const [f] = evaluateDailyCheck({
+      app_commits: [c],
+      ledger: [led(c.sha, STAGE3_REF, c.parents)],
+      shadow: noShadow,
+    });
+    expect(f!.key).toBe(`publisher-daily:path_outside_p:${c.sha}:apps/x?y.ts`);
+    expect(f!.path).toBe("apps/x\ny.ts");
+  });
+
   it("a ledger commit on cf/shadow that changes only P (mode 100644) is healthy", () => {
     const c = appCommit({});
     expect(
@@ -81,12 +103,12 @@ describe("evaluateDailyCheck (pure)", () => {
         { path: "apps/web/app/page.tsx", status: "modified", mode: "100644" },
         { path: LINEAGE, status: "modified", mode: "100755" },
         {
-          path: "data/published/themes/beta/lineage.json",
+          path: `${SERVED_REPO_PREFIX}themes/beta/lineage.json`,
           status: "renamed",
           mode: "100644",
           previous_path: "docs/x.json",
         },
-        { path: "data/published/themes/gone/lineage.json", status: "removed", mode: null },
+        { path: `${SERVED_REPO_PREFIX}themes/gone/lineage.json`, status: "removed", mode: null },
       ],
     });
     const f = evaluateDailyCheck({
