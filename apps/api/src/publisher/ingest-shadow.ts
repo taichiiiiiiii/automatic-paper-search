@@ -137,6 +137,8 @@ export function parseIngestNotice(raw: unknown): IngestNotice {
     if (keys.join("\n") !== [...SERVED_EXACT_PATHS].sort().join("\n")) no("bad_aggregates");
     for (const k of keys) {
       if (!(VERDICTS as readonly unknown[]).includes(a[k])) no("bad_aggregates");
+      // #971 4: only `themes/_quality.json` (generated_at) has a masked comparison.
+      if (a[k] === "match_masked" && !k.endsWith("/themes/_quality.json")) no("bad_aggregates");
     }
     aggregates = Object.fromEntries(keys.map((k) => [k, a[k] as AggregateVerdict]));
   }
@@ -295,6 +297,15 @@ export function recordIngestShadow(
     if (!same) return refuse(409, "ingest_shadow_conflict");
     return ok({ recorded: false, duplicate: true, record: prev });
   }
+  // #971 1: the route skipped the Worker's reads because the key was stored (or the source
+  // capped) at precheck time; the row is gone / the window moved since. Storing it would
+  // count an unmeasured row the Worker never tried to measure: refuse, store and bump nothing.
+  if (
+    p.error === "precheck_skipped" &&
+    recentRows(s, n.source, ctx.now) < INGEST_SOURCE_HOURLY_CAP
+  ) {
+    return refuse(409, "ingest_precheck_stale");
+  }
   if (recentRows(s, n.source, ctx.now) >= INGEST_SOURCE_HOURLY_CAP) {
     // #966: counted per source (and in all); one alert per source per hour window.
     for (const k of [INGEST_STATS_ALL, n.source]) {
@@ -365,7 +376,7 @@ export function recordIngestShadow(
         m.tree_match === false ? "served blobs differ" : null,
         m.rebuild_match === false
           ? `aggregates: ${Object.entries(n.aggregates ?? {})
-              .filter(([, v]) => v !== "match")
+              .filter(([, v]) => v !== "match" && v !== "match_masked")
               .map(([k, v]) => `${k.split("/").pop()}=${v}`)
               .join(",")}`
           : null,

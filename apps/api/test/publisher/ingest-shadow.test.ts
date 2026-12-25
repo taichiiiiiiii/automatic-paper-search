@@ -12,7 +12,7 @@ import {
   SERVED_REPO_PREFIX,
   servedFilesDigestText,
 } from "@paperpilot/core/served-paths";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fromRows, Publisher, type PublisherBackend } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO } from "../../src/publisher/app-config.js";
 import {
@@ -564,5 +564,66 @@ describe("ingestMatch (pure)", () => {
       aggregates: { ...allMatch(), [SERVED_EXACT_PATHS[0]!]: "missing" as const },
     };
     expect(ingestMatch(missing, side()).match).toBe(false);
+  });
+});
+
+describe("#971 lows: stale precheck, read-only precheck, alert text, match_masked keys", () => {
+  const skipped = {
+    on_develop: null,
+    served_blobs_sha256: null,
+    served_files: null,
+    error: "precheck_skipped",
+  };
+  const record = (n: unknown, side: unknown) =>
+    publisher("record_ingest_shadow", { notice: n, publisher: side });
+  const quality = () => SERVED_EXACT_PATHS.find((p) => p.endsWith("themes/_quality.json"))!;
+
+  it("1: a precheck_skipped row with no stored row under the cap is 409 ingest_precheck_stale: nothing stored or counted", async () => {
+    const before = JSON.stringify([...storage.data]);
+    const r = await record(notice({ run_id: "77" }), skipped);
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ ok: false, error: "ingest_precheck_stale" });
+    expect(JSON.stringify([...storage.data])).toBe(before);
+    const s = state();
+    expect(Object.keys(s.ingest_shadows ?? {})).toHaveLength(0);
+    expect(s.ingest_stats?.all?.received ?? 0).toBe(0);
+  });
+
+  it("1: a real duplicate with a precheck_skipped side is still `duplicate`", async () => {
+    expect((await post(notice({ run_id: "1" }))).status).toBe(200);
+    const dup = await record(notice({ run_id: "1" }), skipped);
+    expect(dup.status).toBe(200);
+    expect(await dup.json()).toMatchObject({ recorded: false, duplicate: true });
+  });
+
+  it("2: precheck_ingest_shadow never persists", async () => {
+    const spy = vi.spyOn(pub as unknown as { persist: () => Promise<void> }, "persist");
+    const r = await publisher("precheck_ingest_shadow", { notice: notice({ run_id: "9" }) });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ skip: null });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("3: the mismatch alert lists the aggregates that mismatch, not a match_masked one", async () => {
+    const agg = allMatch();
+    agg[quality()] = "match_masked";
+    agg[SERVED_EXACT_PATHS.find((p) => !p.endsWith("_quality.json"))!] = "mismatch";
+    await post(notice({ run_id: "1", aggregates: agg }));
+    const a = state().alerts.filter((x) => x.kind === "ingest_shadow_mismatch");
+    expect(a).toHaveLength(1);
+    expect(a[0]!.detail).not.toContain("match_masked");
+    expect(JSON.stringify(a[0])).toContain("=mismatch");
+  });
+
+  it("4: match_masked is accepted for themes/_quality.json only; any other key is 400 bad_aggregates", async () => {
+    expect(() =>
+      parseIngestNotice(notice({ aggregates: { ...allMatch(), [quality()]: "match_masked" } })),
+    ).not.toThrow();
+    const other = SERVED_EXACT_PATHS.find((p) => !p.endsWith("_quality.json"))!;
+    const bad = notice({ run_id: "5", aggregates: { ...allMatch(), [other]: "match_masked" } });
+    expect(() => parseIngestNotice(bad)).toThrow(/bad_aggregates/);
+    const r = await post(bad);
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({ error: "bad_aggregates" });
   });
 });
