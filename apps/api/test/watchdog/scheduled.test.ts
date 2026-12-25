@@ -699,6 +699,36 @@ describe("#704: follow-up selection and separate failure report", () => {
     expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
   });
 
+  // #905: a follow-up whose generate job stopped on a drift-side CPU was
+  // re-dispatched by its cpu-retry job (which succeeded): expected, silent.
+  const DRIFT_STOP = [
+    {
+      message:
+        "cpu-drift-side (#905): AMD EPYC 7763 64-Core Processor runs the int8 kernel x64-maddubs, not x64-vnni; stopped before generating (attempt 1). The cpu-retry job re-dispatches this run on another runner.",
+    },
+    { message: "Process completed with exit code 1." },
+  ];
+  it("#905: a follow-up stopped on a drift-side CPU (re-dispatched) is not reported", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "expand", "failure", RECENT), visitorOk] },
+      jobs: { "900": [generateJob("failure"), { name: "cpu-retry", conclusion: "success" }] },
+      annotations: { "555": DRIFT_STOP },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems).toEqual([]);
+  });
+
+  it("#905: when the CPU retries ran out (cpu-retry failed) the follow-up is reported", async () => {
+    const { fn } = mockFetch({
+      runs: { "theme-on-demand.yml": [marked(900, "expand", "failure", RECENT), visitorOk] },
+      jobs: { "900": [generateJob("failure"), { name: "cpu-retry", conclusion: "failure" }] },
+      annotations: { "555": DRIFT_STOP },
+    });
+    const r = await checkWorkflows(fn, env, ["theme-on-demand.yml"], NOW);
+    expect(r.problems.map((p) => p.key)).toEqual(["followup:theme-on-demand.yml:900"]);
+    expect(r.problems[0]!.message).toContain("cpu-retry");
+  });
+
   // #705 review: annotations are only read while the exit-6 hypothesis is
   // still possible (every failed job is a generate job). A failed
   // non-generate job makes the run reportable regardless, so no annotation

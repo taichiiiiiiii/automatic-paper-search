@@ -318,6 +318,19 @@ export const PUBLISH_GUARD_REFUSAL_SIGNATURE = "refusing to replace the";
 export const RUNNER_EXIT6_ANNOTATION = "Process completed with exit code 6.";
 
 /**
+ * #905 (owner decision ★D): a theme workflow stops its generate job on a
+ * drift-side CPU (int8 kernel other than x64-vnni) before generating
+ * anything, with this signature in an `::error::` annotation, and its
+ * cpu-retry job re-dispatches the run on another runner. Such a stop is
+ * expected, like the exit-6 refusal: a follow-up run whose only failed job
+ * is a generate job carrying it is not reported. When the retries run out
+ * the cpu-retry job fails too, so the run is reported as usual. Pinned
+ * equal to the workflows' step text by
+ * apps/pipeline/test/workflows/i905-cpu-gate.test.ts.
+ */
+export const CPU_DRIFT_SIGNATURE = "cpu-drift-side (#905)";
+
+/**
  * #705 (defence in depth): the dispatch PAT is only ever sent to the
  * configured repo's check-runs API. `check_run_url` comes from the GitHub
  * response; a URL pointing anywhere else (another owner/repo, another
@@ -744,7 +757,9 @@ async function followUpFailureProblem(
         (a) =>
           typeof a?.message === "string" &&
           (a.message.includes(PUBLISH_GUARD_REFUSAL_SIGNATURE) ||
-            a.message.includes(RUNNER_EXIT6_ANNOTATION)),
+            a.message.includes(RUNNER_EXIT6_ANNOTATION) ||
+            // #905: the expected drift-side CPU stop (re-dispatched).
+            a.message.includes(CPU_DRIFT_SIGNATURE)),
       );
       if (!refused) {
         allExpected = false;
