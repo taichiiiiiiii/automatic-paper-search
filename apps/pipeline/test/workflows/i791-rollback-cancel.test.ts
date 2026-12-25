@@ -188,6 +188,10 @@ describe("#791: rollbackCancel.ts's allow-list matches the workflow files", () =
         .filter(([, j]) => (Array.isArray(j.needs) ? j.needs : [j.needs]).includes("release"))
         .map(([id]) => id);
       expect([...c.postReleaseJobs].sort()).toEqual(needsRelease.sort());
+      // #966: side jobs = the observe-only `ingest-shadow` job, when the file has one.
+      const hasShadow = jobsOf(doc).some(([id]) => id === "ingest-shadow");
+      expect([...c.sideJobs]).toEqual(hasShadow ? ["ingest-shadow"] : []);
+      for (const s of c.sideJobs) expect(needsRelease, s).not.toContain(s);
       // None of them carries its own `name:` (the API name is the job id).
       for (const [, j] of jobsOf(doc)) expect(j.name).toBeUndefined();
     });

@@ -22,8 +22,10 @@
  *     `pending` (waiting for the queue: not queued for a runner, not running,
  *     not finished — a release that holds the queue is never touched);
  *   - every other job is `completed`, except the caller's named post-release
- *     jobs (which need the release and so cannot have started); a job that is
- *     still running (e.g. regen's `verdict`) makes the run untouchable.
+ *     jobs (which need the release and so cannot have started), and the
+ *     caller's observe-only side jobs (`ingest-shadow`, #966: any status); a
+ *     job that is still running (e.g. regen's `verdict`) makes the run
+ *     untouchable.
  * Anything unexpected (a missing field, an unknown job name, a jobs list that
  * cannot be read) means "do not cancel": a missed cancel only makes the
  * rollback wait as long as it does today.
@@ -67,6 +69,12 @@ export interface CancellableCaller {
   title: "name" | "prefix" | "any-for-push";
   /** Jobs that `needs: release` (cannot have started while the release waits). */
   postReleaseJobs: readonly string[];
+  /**
+   * #966: side jobs (observe-only, never part of the release: `ingest-shadow`)
+   * that may be in ANY status — a running one does not make the run
+   * untouchable (it neither holds the queue nor blocks the cancel).
+   */
+  sideJobs: readonly string[];
 }
 
 export const CANCELLABLE_CALLERS: readonly CancellableCaller[] = [
@@ -76,6 +84,7 @@ export const CANCELLABLE_CALLERS: readonly CancellableCaller[] = [
     events: ["push", "workflow_dispatch"],
     title: "any-for-push",
     postReleaseJobs: [],
+    sideJobs: [],
   },
   {
     file: "collect-weekly.yml",
@@ -83,6 +92,7 @@ export const CANCELLABLE_CALLERS: readonly CancellableCaller[] = [
     events: ["workflow_dispatch"],
     title: "name",
     postReleaseJobs: [],
+    sideJobs: ["ingest-shadow"],
   },
   {
     file: "conference-on-demand.yml",
@@ -90,6 +100,7 @@ export const CANCELLABLE_CALLERS: readonly CancellableCaller[] = [
     events: ["workflow_dispatch"],
     title: "prefix",
     postReleaseJobs: [],
+    sideJobs: [],
   },
   {
     file: "regen-themes.yml",
@@ -97,6 +108,7 @@ export const CANCELLABLE_CALLERS: readonly CancellableCaller[] = [
     events: ["workflow_dispatch"],
     title: "name",
     postReleaseJobs: ["prod-e2e"],
+    sideJobs: ["ingest-shadow"],
   },
   {
     file: "conference-lineage-regen.yml",
@@ -104,6 +116,7 @@ export const CANCELLABLE_CALLERS: readonly CancellableCaller[] = [
     events: ["workflow_dispatch"],
     title: "name",
     postReleaseJobs: [],
+    sideJobs: [],
   },
   {
     file: "theme-feeds.yml",
@@ -111,6 +124,7 @@ export const CANCELLABLE_CALLERS: readonly CancellableCaller[] = [
     events: ["workflow_dispatch"],
     title: "name",
     postReleaseJobs: [],
+    sideJobs: ["ingest-shadow"],
   },
 ];
 
@@ -184,6 +198,7 @@ export function jobsRejection(caller: CancellableCaller, jobs: readonly ApiJob[]
     if (release.includes(j)) continue;
     if (typeof j.name !== "string" || typeof j.status !== "string") return "unreadable job";
     if (j.status === "completed") continue;
+    if (caller.sideJobs.includes(j.name)) continue;
     if (caller.postReleaseJobs.includes(j.name) && NOT_STARTED_POST_RELEASE.has(j.status)) continue;
     return `job ${j.name} is ${j.status}`;
   }

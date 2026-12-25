@@ -237,6 +237,22 @@ describe("#791 selector: what is cancelled", () => {
     expect(jobsRejection(feeds, jobs)).toBe("job prod-e2e is pending");
   });
 
+  it("#966: ingest-shadow is a side job in any status, only for the writers that have it", () => {
+    const regen = CANCELLABLE_CALLERS.find((c) => c.file === "regen-themes.yml")!;
+    const pages = CANCELLABLE_CALLERS.find((c) => c.file === "pages.yml")!;
+    for (const status of ["pending", "queued", "in_progress", "completed"]) {
+      const jobs = [...waitingRelease, { name: "ingest-shadow", status }];
+      expect(jobsRejection(regen, jobs), status).toBeNull();
+    }
+    expect(
+      jobsRejection(pages, [...waitingRelease, { name: "ingest-shadow", status: "in_progress" }]),
+    ).toBe("job ingest-shadow is in_progress");
+    // A running non-side job still blocks.
+    expect(
+      jobsRejection(regen, [...waitingRelease, { name: "verdict", status: "in_progress" }]),
+    ).toBe("job verdict is in_progress");
+  });
+
   it("run-level filter: branch, event, path, name, run name, status, id", () => {
     const c = (f: string) => CANCELLABLE_CALLERS.find((x) => x.file === f)!;
     const ok = run("collect-weekly.yml");

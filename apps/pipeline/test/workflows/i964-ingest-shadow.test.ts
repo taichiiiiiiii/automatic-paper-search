@@ -17,6 +17,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { CANCELLABLE_CALLERS, jobsRejection } from "../../src/release/github/rollbackCancel.js";
 import { readWorkflow, readWorkflowRawText, type YamlDoc } from "./helpers.js";
 
 const WRITERS: ReadonlyArray<{ file: string; source: string; needs: string }> = [
@@ -25,6 +26,7 @@ const WRITERS: ReadonlyArray<{ file: string; source: string; needs: string }> = 
   { file: "collect-weekly.yml", source: "collect-weekly", needs: "promote" },
 ];
 const JOB = "ingest-shadow";
+const releaseJob = { name: "release / fast-publish", status: "pending" };
 
 /**
  * A tiny evaluator for the only `if` form the job may have:
@@ -99,6 +101,9 @@ describe("#964 the ingest-shadow job (observe-only, default off)", () => {
           ref: `\${{ needs.${needs}.outputs.source_sha }}`,
           "persist-credentials": false,
         });
+        // #966: a hung setup-pnpm download must not hold the job for the default 6 hours.
+        const setup = steps.find((s) => String(s.uses).endsWith("/setup-pnpm"));
+        expect(setup?.["timeout-minutes"]).toBe(8);
         const post = steps.find((s) => /Post the ingest shadow/.test(String(s.name)));
         expect(post["continue-on-error"]).toBe(true);
         expect(post["timeout-minutes"]).toBeLessThanOrEqual(5);
@@ -156,4 +161,23 @@ describe("#964 the ingest-shadow job (observe-only, default off)", () => {
       });
     });
   }
+
+  it("#966: rollbackCancel treats ingest-shadow as a side job (any status) for exactly these writers", () => {
+    for (const { file } of WRITERS) {
+      const c = CANCELLABLE_CALLERS.find((x) => x.file === file);
+      expect(c?.sideJobs, file).toEqual([JOB]);
+      expect(
+        jobsRejection(c!, [
+          releaseJob,
+          ...["pending", "queued", "in_progress", "completed"].flatMap((status) => [
+            { name: JOB, status },
+          ]),
+        ]),
+        file,
+      ).toBeNull();
+    }
+    for (const c of CANCELLABLE_CALLERS) {
+      if (!WRITERS.some((w) => w.file === c.file)) expect(c.sideJobs, c.file).toEqual([]);
+    }
+  });
 });

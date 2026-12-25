@@ -47,6 +47,11 @@ export const INGEST_SOURCES = INGEST_SHADOW_SOURCES;
 export type IngestSource = (typeof INGEST_SOURCES)[number];
 /** Bound on stored rows (the oldest go first; the cumulative counts stay). */
 export const MAX_INGEST_SHADOWS = 300;
+/** #966: one source may post at most this many new rows per hour (more: 429). */
+export const INGEST_SOURCE_HOURLY_CAP = 20;
+const HOUR_MS = 3_600_000;
+/** #966: this many unmeasured rows in a row (per source) raise one alert. */
+export const INGEST_UNMEASURED_ALERT_STREAK = 3;
 /** The stats row of all sources together. */
 export const INGEST_STATS_ALL = "all";
 
@@ -204,6 +209,7 @@ const refuse = (status: number, error: string): RuleResult => ({
 function bump(s: PublisherState, key: string, measured: boolean, matched: boolean): void {
   const st: IngestShadowStats = s.ingest_stats[key] ?? { received: 0, measured: 0, matched: 0 };
   s.ingest_stats[key] = {
+    ...st,
     received: st.received + 1,
     measured: st.measured + (measured ? 1 : 0),
     matched: st.matched + (matched ? 1 : 0),
@@ -248,6 +254,11 @@ export function recordIngestShadow(
     if (!same) return refuse(409, "ingest_shadow_conflict");
     return ok({ recorded: false, duplicate: true, record: prev });
   }
+  const hourAgo = ctx.now - HOUR_MS;
+  const recent = Object.values(s.ingest_shadows).filter(
+    (r) => r.source === n.source && r.received_at > hourAgo,
+  ).length;
+  if (recent >= INGEST_SOURCE_HOURLY_CAP) return refuse(429, "ingest_shadow_rate_limited");
   const m = ingestMatch(n, p);
   const record: IngestShadowRecord = {
     key,
@@ -275,26 +286,59 @@ export function recordIngestShadow(
     rows.sort((a, b) => a.received_at - b.received_at || (a.key < b.key ? -1 : 1));
     for (const r of rows.slice(0, rows.length - MAX_INGEST_SHADOWS)) delete s.ingest_shadows[r.key];
   }
-  if (m.match === false) {
-    const why = [
-      p.on_develop === false ? "commit not on develop" : null,
-      m.tree_match === false ? "served blobs differ" : null,
-      m.rebuild_match === false
-        ? `aggregates: ${Object.entries(n.aggregates ?? {})
-            .filter(([, v]) => v !== "match")
-            .map(([k, v]) => `${k.split("/").pop()}=${v}`)
-            .join(",")}`
-        : null,
-    ]
-      .filter((x) => x !== null)
-      .join("; ");
-    alert(
-      s,
-      ctx.now,
-      "ingest_shadow_mismatch",
-      "shadow",
-      `${n.source} run ${n.run_id}/${n.run_attempt} ${n.commit.slice(0, 12)}: ${why}`,
-    );
+  const st = s.ingest_stats[n.source]!;
+  // #966: one alert per (source, reason) until a matching row arrives.
+  if (m.match === true) {
+    delete st.open_mismatch;
+  } else if (m.match === false || m.rebuild_match === false) {
+    const reasons = [
+      p.on_develop === false ? "commit_not_on_develop" : null,
+      m.tree_match === false ? "served_blobs_differ" : null,
+      m.rebuild_match === false ? "aggregates_mismatch" : null,
+    ].filter((x): x is string => x !== null);
+    const open = new Set(st.open_mismatch ?? []);
+    if (reasons.some((r) => !open.has(r))) {
+      for (const r of reasons) open.add(r);
+      st.open_mismatch = [...open].sort();
+      const why = [
+        p.on_develop === false ? "commit not on develop" : null,
+        m.tree_match === false ? "served blobs differ" : null,
+        m.rebuild_match === false
+          ? `aggregates: ${Object.entries(n.aggregates ?? {})
+              .filter(([, v]) => v !== "match")
+              .map(([k, v]) => `${k.split("/").pop()}=${v}`)
+              .join(",")}`
+          : null,
+      ]
+        .filter((x) => x !== null)
+        .join("; ");
+      alert(
+        s,
+        ctx.now,
+        "ingest_shadow_mismatch",
+        "shadow",
+        `${n.source} run ${n.run_id}/${n.run_attempt} ${n.commit.slice(0, 12)}: ${why} (further alerts for these reasons wait for a matching row)`,
+      );
+    }
+  }
+  // #966: silent failures — consecutive unmeasured rows, one alert per streak.
+  if (m.match === null) {
+    const error = p.error ?? n.error;
+    st.last_error = error;
+    st.unmeasured_streak = (st.unmeasured_streak ?? 0) + 1;
+    if (st.unmeasured_streak >= INGEST_UNMEASURED_ALERT_STREAK && !st.unmeasured_alerted) {
+      st.unmeasured_alerted = true;
+      alert(
+        s,
+        ctx.now,
+        "ingest_shadow_unmeasured",
+        "shadow",
+        `${n.source}: ${st.unmeasured_streak} unmeasured ingest shadows in a row (last error ${error ?? "none"})`,
+      );
+    }
+  } else {
+    delete st.unmeasured_streak;
+    delete st.unmeasured_alerted;
   }
   return ok({
     recorded: true,
@@ -328,10 +372,22 @@ export function ingestShadowSummary(s: PublisherState): Record<string, unknown> 
   return {
     ...all,
     match_rate: rate(all),
+    unmeasured: all.received - all.measured,
     by_source: Object.fromEntries(
       INGEST_SOURCES.map((src) => {
         const st = stats[src] ?? { received: 0, measured: 0, matched: 0 };
-        return [src, { ...st, match_rate: rate(st) }];
+        return [
+          src,
+          {
+            received: st.received,
+            measured: st.measured,
+            matched: st.matched,
+            match_rate: rate(st),
+            unmeasured: st.received - st.measured,
+            unmeasured_streak: st.unmeasured_streak ?? 0,
+            last_error: st.last_error ?? null,
+          },
+        ];
       }),
     ),
     recent,
