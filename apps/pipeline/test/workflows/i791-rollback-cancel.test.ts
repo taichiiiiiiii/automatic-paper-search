@@ -230,6 +230,9 @@ describe("#791 S5: regen-retry never treats a cancelled regen as a failure", () 
   it("regen-retry.yml reads only regen-pending.json (no run list / conclusion)", () => {
     const raw = readWorkflowRawText("regen-retry.yml");
     expect(raw).toContain("regen-pending.json");
-    expect(raw).not.toMatch(/conclusion|gh run |actions\/runs|run list/);
+    expect(raw).not.toMatch(/conclusion|actions\/runs/);
+    // #948: the only run listing allowed is the queued / in_progress check.
+    for (const m of raw.matchAll(/gh run [^\n]*/g))
+      expect(m[0]).toMatch(/-s "\$st"|-s (queued|in_progress|pending|waiting|requested)/);
   });
 });
