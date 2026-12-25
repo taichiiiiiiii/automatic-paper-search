@@ -560,6 +560,8 @@ export async function runIngestVerdict(
     release: same ? release : null,
     pointerVersionId:
       typeof claimed.body.pointer_version_id === "string" ? claimed.body.pointer_version_id : null,
+    pointerCommit:
+      typeof claimed.body.pointer_commit === "string" ? claimed.body.pointer_commit : null,
     holds: Array.isArray(claimed.body.holds)
       ? (claimed.body.holds as Array<{ slug?: unknown }>).map((h) => String(h.slug))
       : [],
@@ -590,6 +592,7 @@ async function runClaimed(
     input: ShadowBuildInput;
     release: IngestRunRelease | null;
     pointerVersionId: string | null;
+    pointerCommit: string | null;
     holds: string[];
     unresolved: string[];
   },
@@ -683,7 +686,11 @@ async function runClaimed(
         const atShadow = shadowTip === null ? null : await servedBlobsAt(client, shadowTip);
         const next = servedOf(rel.files);
         const changed = atShadow === null ? [...next.keys()].sort() : diffPaths(atShadow, next);
-        if (changed.length === 0) {
+        // #973: `unchanged` only when cf/shadow's tip IS the commit the pointer serves. A tip
+        // ahead of the pointer (a commit whose record never ran: X) serves the right bytes but
+        // is not flipped; the DO would refuse `unchanged` (1c) forever, so commit over it
+        // (possibly an empty change list: X' [X, T]) and let record flip it.
+        if (changed.length === 0 && shadowTip === job.pointerCommit) {
           return {
             kind: "unchanged",
             version_id: null,

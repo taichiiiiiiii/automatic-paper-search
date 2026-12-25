@@ -1194,6 +1194,10 @@ export function claim(s: PublisherState, ctx: RuleContext): RuleResult {
     lease_until: item.lease_until,
     epoch: pointer.epoch,
     pointer_version_id: pointer.version_id,
+    // #973: the Publisher commit the pointer serves (null: no pointer / commit-less version).
+    pointer_commit:
+      (pointer.version_id === null ? undefined : s.versions[pointer.version_id])
+        ?.publisher_commit ?? null,
     cursor: s.cursor[item.channel] ?? null,
     // A rebuild of S is S's retry: S itself is built from the tip, the other holds stay.
     holds: themeHolds(s, item.channel)
