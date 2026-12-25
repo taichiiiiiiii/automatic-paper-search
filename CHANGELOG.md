@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8e-3a: theme-build の影の配線（Container の版 → Publisher DO → cf/shadow）（Refs #961 #875、Fixes #960）
+
+- `apps/api/src/publisher/shadow-build.ts`・`routes/publisher-jobs.ts`: `POST /api/publisher-jobs/shadow-build`（`PUBLISHER_ENABLED` が `1`、Bearer の後だけ。今は 404）で、Container のゲートが `pass` で影のバケットに書いた版を照らし直し（目録・`gate.json`・object）、T が develop から辿れることを確かめ、変わったファイルだけを `cf/shadow` に commit して影のチャネルで切り替える。develop と本番には触れない。
+- Publisher DO の目録の読み手を R2 の binding `RELEASES_BUCKET`（影のバケット）から作る。`wrangler.jsonc` に `vars` の `GITHUB_APP_ID`・`GITHUB_APP_INSTALLATION_ID` と R2 の binding を足した。
+- #952 のレビューの 4: App の JWT の時刻は token を作るその場で読む。乗せ直しを含む試しの前ごとに lease を延ばし、乗せ直しの前にゆらぎつきの待ち。
+- #960: `anchor_reset` の知らせのキーに時刻を入れる、片方の枝だけ止まっているときにもう片方を動かす再開を断る、止まっているかは最新の検査の `walk_incomplete` で決める。
+
 ### Added — 段階 3 PR8e-2: Publisher の毎日の検査の前回の先端と知らせ、removed_by の App の印（Refs #958 #875）
 
 - `apps/api/src/publisher/daily-state.ts`・`daily-run.ts`: 毎日の検査の前回の先端（develop・`cf/shadow`）と開いている知らせを Publisher DO に保存し、Worker の毎日の Cron が `PUBLISHER_ENABLED` が `1` のときだけ `contents: read` の token で検査を回す。知らせは watchdog の `alert.yml` の issue に載り、オペレーターが `ack_daily_findings` で閉じるまで残る。今は `PUBLISHER_ENABLED` が無いので動かない。

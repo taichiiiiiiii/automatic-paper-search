@@ -26,9 +26,9 @@
 // to a few thousand rows; stage 4 (prod traffic) should switch to dirty-row
 // tracking if the measured DO CPU time says so (design 57 §12 PR4 note).
 //
-// R2 and GitHub are never called here: the manifest reader is injected
-// (none is bound until PR8, so condition 4 fails closed and the repair
-// never flips). Only src/routes/publisher.ts calls this object, after the
+// GitHub is never called here; R2 only through the manifest reader (#961:
+// built from the RELEASES_BUCKET binding; without it condition 4 fails
+// closed and the repair never flips). Only src/routes/publisher.ts calls this object, after the
 // PUBLISHER_ENABLED flag and the bearer check.
 
 import {
@@ -39,7 +39,11 @@ import {
   recordDailyCheck,
   resetDailyAnchor,
 } from "../publisher/daily-state.js";
-import { checkVersionManifest, type ReleaseReader } from "../publisher/manifest-check.js";
+import {
+  checkVersionManifest,
+  type ReleaseReader,
+  releaseReaderFromBucket,
+} from "../publisher/manifest-check.js";
 import {
   abandonVersion,
   applyRepair,
@@ -182,14 +186,18 @@ export function fromRows(rows: Rows): PublisherState {
 }
 
 interface PublisherEnv {
-  /** Not bound before PR8; the manifest check fails closed without it. */
+  /**
+   * #961: the private release bucket (stage 3: the shadow bucket). Without
+   * it (or in tests without an injected reader) the manifest check fails
+   * closed: nothing is prepared, repaired or rolled back onto.
+   */
   RELEASES_BUCKET?: unknown;
 }
 
 export interface PublisherDeps {
   now?: () => number;
   newId?: () => string;
-  /** Injected R2 reader (tests: a fake bucket; production: none until PR8). */
+  /** Injected R2 reader (tests: a fake bucket). Default: the env's RELEASES_BUCKET (#961). */
   reader?: ReleaseReader | null;
   channels?: readonly Channel[];
 }
@@ -207,12 +215,13 @@ export class Publisher {
   private persisted: Map<string, string> = new Map();
   private readonly ready: Promise<void>;
 
-  constructor(state: DurableObjectState, _env?: PublisherEnv, deps: PublisherDeps = {}) {
+  constructor(state: DurableObjectState, env?: PublisherEnv, deps: PublisherDeps = {}) {
     this.doState = state;
     this.storage = state.storage;
     this.now = deps.now ?? Date.now;
     this.newId = deps.newId ?? (() => crypto.randomUUID().replace(/-/g, "").slice(0, 16));
-    this.reader = deps.reader ?? null;
+    this.reader =
+      deps.reader !== undefined ? deps.reader : releaseReaderFromBucket(env?.RELEASES_BUCKET);
     this.channels = deps.channels ?? STAGE3_CHANNELS;
     this.ready = state.blockConcurrencyWhile(async () => {
       await this.reload();

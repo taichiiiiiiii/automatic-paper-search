@@ -302,7 +302,15 @@ describe("DO ops of the daily check", () => {
     path,
     message: "stuck",
   });
-  const AR = (d: string) => `publisher-daily:anchor_reset:${d}:-`;
+  /** #960 (N1): the reset's key ends with its time; the first open one for develop `d`. */
+  const AR = (d: string) =>
+    Object.keys(world.state().daily_findings).find((k) =>
+      k.startsWith(`publisher-daily:anchor_reset:${d}:`),
+    )!;
+  const ARS = (d: string) =>
+    Object.keys(world.state().daily_findings)
+      .filter((k) => k.startsWith(`publisher-daily:anchor_reset:${d}:`))
+      .sort();
 
   it("reset_daily_anchor: tips format + reason, audit row, clears the fail streak", async () => {
     await run();
@@ -396,6 +404,95 @@ describe("DO ops of the daily check", () => {
     expect((await world.call("ack_daily_findings", { keys: [follow], reason: "x" })).status).toBe(
       409,
     );
+  });
+
+  /** A daily run's result recorded directly (no GitHub): `findings` seen at the current clock. */
+  const recordRun = async (
+    tips: { develop: string; shadow: string | null },
+    findings: unknown[],
+  ) => {
+    world.clock.advance(86_400_000);
+    const r = await world.call("record_daily_check", {
+      expected_tips: daily()?.tips ?? null,
+      tips,
+      findings,
+    });
+    expect(r.status).toBe(200);
+  };
+
+  it("#960 N1: a second reset at the same develop is a new finding, not closable before a run reported it", async () => {
+    const B = "b".repeat(40);
+    const C = "c".repeat(40);
+    await recordRun({ develop: t, shadow: null }, [stuck()]);
+    world.clock.advance(1_000);
+    expect(
+      (await world.call("reset_daily_anchor", { tips: { develop: B, shadow: null }, reason: "r1" }))
+        .status,
+    ).toBe(200);
+    const [first] = ARS(B);
+    // A daily run reports it; the cf/shadow walk is stuck in that run.
+    await recordRun({ develop: B, shadow: null }, [stuck("refs/heads/cf/shadow")]);
+    world.clock.advance(1_000);
+    // Same develop tip, only the cf/shadow anchor moves.
+    expect(
+      (await world.call("reset_daily_anchor", { tips: { develop: B, shadow: C }, reason: "r2" }))
+        .status,
+    ).toBe(200);
+    const keys = ARS(B);
+    expect(keys).toHaveLength(2);
+    const second = keys.find((k) => k !== first)!;
+    const f2 = world.state().daily_findings[second]!;
+    expect(f2.first_seen_at).toBe(world.clock.now);
+    expect(f2.message).toContain("c".repeat(12));
+    // The first was reported by a run: closable. The second was not: 409.
+    expect(
+      (await world.call("ack_daily_findings", { keys: [second], reason: "x" })).body,
+    ).toMatchObject({ error: "not_yet_reported" });
+    expect((await world.call("ack_daily_findings", { keys: [first], reason: "x" })).status).toBe(
+      200,
+    );
+    expect(world.state().daily_findings[second]).toBeDefined();
+  });
+
+  it("#960 (2): with only develop stuck, a reset that also moves cf/shadow is refused", async () => {
+    await recordRun({ develop: t, shadow: null }, [stuck()]);
+    const before = daily()!.tips;
+    const both = await world.call("reset_daily_anchor", {
+      tips: { develop: "b".repeat(40), shadow: "c".repeat(40) },
+      reason: "both",
+    });
+    expect(both).toMatchObject({ status: 409, body: { error: "reset_moves_healthy_ref" } });
+    expect(daily()!.tips).toEqual(before);
+    // Only cf/shadow stuck: moving develop too is refused, moving cf/shadow alone is not.
+    await recordRun({ develop: t, shadow: null }, [stuck("refs/heads/cf/shadow")]);
+    expect(
+      (
+        await world.call("reset_daily_anchor", {
+          tips: { develop: "b".repeat(40), shadow: "c".repeat(40) },
+          reason: "both",
+        })
+      ).body,
+    ).toMatchObject({ error: "reset_moves_healthy_ref" });
+    expect(
+      (
+        await world.call("reset_daily_anchor", {
+          tips: { develop: t, shadow: "c".repeat(40) },
+          reason: "shadow",
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("#960 (3): a walk_incomplete the latest run no longer reported licenses no reset", async () => {
+    await recordRun({ develop: t, shadow: null }, [stuck()]);
+    // The next run finished the walk (no walk_incomplete); the old finding stays open (sticky).
+    await recordRun({ develop: t, shadow: null }, []);
+    expect(world.state().daily_findings[stuck().key]).toBeDefined();
+    const r = await world.call("reset_daily_anchor", {
+      tips: { develop: "b".repeat(40), shadow: null },
+      reason: "late",
+    });
+    expect(r).toMatchObject({ status: 409, body: { error: "reset_not_needed" } });
   });
 
   it("L4: reset to shadow:null is refused when the previous shadow is set", async () => {

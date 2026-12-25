@@ -44,6 +44,29 @@ import { type JobKind, parseGateSummary } from "./rules.js";
 /** D-57-8: re-applies of the same tree on a moved cf/shadow tip. */
 export const SHADOW_REAPPLY_MAX = 5;
 
+/**
+ * #961 (#952 review note 4): the wait before re-apply n (n ≥ 1) is "full
+ * jitter" — a uniform draw in [0, min(cap, base · 2^(n−1))) — so two shadow
+ * jobs that raced on cf/shadow do not race again in lockstep. Worst case over
+ * the 5 re-applies: 0.5 + 1 + 2 + 4 + 8 = 15.5 s, far inside the 15-minute
+ * lease, which is extended before every attempt anyway.
+ */
+export const SHADOW_REAPPLY_BACKOFF_BASE_MS = 500;
+export const SHADOW_REAPPLY_BACKOFF_CAP_MS = 8_000;
+
+export function reapplyBackoffMs(reapply: number, random: () => number): number {
+  if (reapply < 1) return 0;
+  const ceiling = Math.min(
+    SHADOW_REAPPLY_BACKOFF_CAP_MS,
+    SHADOW_REAPPLY_BACKOFF_BASE_MS * 2 ** (reapply - 1),
+  );
+  const r = random();
+  const u = Number.isFinite(r) ? Math.min(Math.max(r, 0), 1) : 0.5;
+  return Math.floor(u * ceiling);
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export interface ShadowCommitRequest {
   lease_id: string;
   kind: JobKind;
@@ -66,6 +89,10 @@ export interface ShadowCommitRequest {
   writeManifest: (versionId: string, dataCommit: string) => Promise<string>;
   /** Test seam: runs between steps (e.g. to move cf/shadow under the job). */
   between?: (step: ShadowCommitStep, versionId: string) => Promise<void> | void;
+  /** #961: the wait before a re-apply (default: setTimeout). */
+  sleep?: (ms: number) => Promise<void>;
+  /** #961: the jitter source in [0, 1) (default: Math.random). */
+  random?: () => number;
 }
 
 /**
@@ -106,6 +133,7 @@ export type ShadowCommitOutcome =
       ok: false;
       /** Which step stopped the job. */
       step:
+        | "extend_lease"
         | "register_version"
         | "create_commit"
         | "ledger_created"
@@ -197,7 +225,17 @@ export async function commitVersionToShadow(
     if (req.between) await req.between(step, vid);
   };
 
+  const sleep = req.sleep ?? defaultSleep;
+  const random = req.random ?? Math.random;
   for (let attempt = 0; attempt <= SHADOW_REAPPLY_MAX; attempt += 1) {
+    // #961 (#952 review note 4): a jittered wait before each re-apply, then
+    // the lease is extended before EVERY attempt (up to 1 + 5 = 6), so a job
+    // that re-applies on a busy cf/shadow never runs past its lease — a
+    // stale lease would be fenced by the DO anyway, but only after the commit
+    // object exists.
+    if (attempt > 0) await sleep(reapplyBackoffMs(attempt, random));
+    const ext = await call(publisher, "extend", { lease_id: req.lease_id });
+    if (ext.status !== 200) return stop("extend_lease", errorOf(ext), false, null);
     const vid = req.newVersionId();
     const reg = await call(publisher, "register_version", {
       lease_id: req.lease_id,

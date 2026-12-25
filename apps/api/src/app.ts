@@ -20,6 +20,7 @@ import type { QuotaBackend } from "./lib/quota.js";
 import { createHealthHandler } from "./routes/health.js";
 import { createPacerHandler } from "./routes/pacer.js";
 import { createPublisherHandler } from "./routes/publisher.js";
+import { createPublisherJobsHandler } from "./routes/publisher-jobs.js";
 import { createThemeStatusHandler, createThemesPostHandler } from "./routes/themes.js";
 import type { Env } from "./types.js";
 
@@ -47,6 +48,12 @@ export function createApp(deps: AppDeps) {
   const handleHealth = createHealthHandler();
   const handlePacer = createPacerHandler({ pacer: deps.pacer });
   const handlePublisher = createPublisherHandler({ publisher: deps.publisher });
+  const handlePublisherJob = createPublisherJobsHandler({
+    publisher: deps.publisher,
+    fetch: deps.fetch,
+    ...(deps.now ? { now: deps.now } : {}),
+    ...(deps.log ? { log: deps.log } : {}),
+  });
 
   app.post("/api/themes", (c) => handlePost(c.req.raw, c.env));
   app.get("/api/themes/status", (c) => handleStatus(c.req.raw, c.env));
@@ -56,6 +63,10 @@ export function createApp(deps: AppDeps) {
   // #790: stage 3 Publisher DO; 404 unless PUBLISHER_ENABLED == "1".
   app.post("/api/publisher/:op", (c) => handlePublisher(c.req.raw, c.env, c.req.param("op")));
   app.get("/api/publisher/:op", (c) => handlePublisher(c.req.raw, c.env, c.req.param("op")));
+  // #961: the theme-build shadow job (cf/shadow only); 404 unless PUBLISHER_ENABLED == "1".
+  app.post("/api/publisher-jobs/:job", (c) =>
+    handlePublisherJob(c.req.raw, c.env, c.req.param("job")),
+  );
   // API-21/entrypoint.js: Paper Slide namespace near-misses must never
   // inherit the generic theme CORS preflight (there is no adapter wired in
   // this phase at all, so every /api/paper-slides* path is a plain 404,

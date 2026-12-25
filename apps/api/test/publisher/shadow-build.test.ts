@@ -1,0 +1,544 @@
+// design 57 §5.1・§5.6・§12 PR8c (7) (#961, stage 3 PR8e-3a): the theme-build
+// shadow job end to end — a gated pipeline run's release in a fake private
+// bucket, the REAL Publisher DO (in-memory storage) reading that bucket
+// through its RELEASES_BUCKET env binding, the fake GitHub with a
+// contents: write App token. cf/shadow is the only ref ever written.
+//
+// Paths are built from SERVED_REPO_PREFIX (this test reads no repo file, so
+// it stays out of the gate's data-only test selection, G8).
+import { createHash, generateKeyPairSync } from "node:crypto";
+import {
+  SERVED_EXACT_PATHS,
+  SERVED_REPO_PREFIX,
+  servedFilesDigestText,
+} from "@paperpilot/core/served-paths";
+import { beforeEach, describe, expect, it } from "vitest";
+import { fromRows, Publisher, type PublisherBackend } from "../../src/durable/publisher-object.js";
+import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
+import { GATE_IDS, GATE_VERDICT_SCHEMA, type PublisherState } from "../../src/publisher/rules.js";
+import {
+  type ReleaseBucket,
+  runShadowBuild,
+  type ShadowBuildDeps,
+} from "../../src/publisher/shadow-build.js";
+import { createPublisherJobsHandler } from "../../src/routes/publisher-jobs.js";
+import type { Env } from "../../src/types.js";
+import { FakeGitHub } from "./fake-github.js";
+import { memoryState } from "./harness.js";
+
+const KEY = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+}).privateKey;
+const APP_ENV = {
+  PUBLISHER_ENABLED: "1",
+  GITHUB_APP_PRIVATE_KEY: KEY,
+  GITHUB_APP_ID: "6393265",
+  GITHUB_APP_INSTALLATION_ID: "197390234",
+};
+const BOT = "paperpilot-publisher-taichiiiiiiii[bot]";
+const ALPHA = `${SERVED_REPO_PREFIX}themes/alpha/lineage.json`;
+const BETA = `${SERVED_REPO_PREFIX}themes/beta/lineage.json`;
+const BETA_FEED = `${SERVED_REPO_PREFIX}themes/beta/feed.xml`;
+const CONF = `${SERVED_REPO_PREFIX}cvpr-2026/lineage.json`;
+const SLOT = "shadow-0";
+const RUN = "fa-run-1";
+const PIPE_VID = "v-20261226T000000Z-abc123";
+const PIPE_KEY = `releases/shadow/20261226T000000Z-${PIPE_VID}.json`;
+const EVENT = "2026-12-26T00:00:00Z";
+
+const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+const gitBlob = (s: string) =>
+  createHash("sha1")
+    .update(`blob ${Buffer.byteLength(s, "utf8")}\0`)
+    .update(s, "utf8")
+    .digest("hex");
+
+/** A fake private R2 bucket: get / head / put with create-only `onlyIf`. */
+class FakeBucket implements ReleaseBucket {
+  data = new Map<string, Uint8Array>();
+  puts: string[] = [];
+  set(key: string, text: string) {
+    this.data.set(key, new TextEncoder().encode(text));
+  }
+  async get(key: string) {
+    const b = this.data.get(key);
+    if (!b) return null;
+    return {
+      text: async () => new TextDecoder().decode(b),
+      arrayBuffer: async () => b.slice().buffer as ArrayBuffer,
+    };
+  }
+  async head(key: string) {
+    return this.data.has(key) ? { key } : null;
+  }
+  async put(key: string, value: string, options?: { onlyIf?: Headers }) {
+    if (options?.onlyIf?.get("if-none-match") === "*" && this.data.has(key)) return null;
+    this.puts.push(key);
+    this.set(key, value);
+    return { key };
+  }
+  text(key: string): string | null {
+    const b = this.data.get(key);
+    return b ? new TextDecoder().decode(b) : null;
+  }
+}
+
+let gh: FakeGitHub;
+let bucket: FakeBucket;
+let storage: ReturnType<typeof memoryState>;
+let pub: Publisher;
+let publisher: PublisherBackend;
+let clock: number;
+let c0: string;
+let T: string;
+/** The gated tree's served files (T + the candidate + rebuilt aggregates). */
+let gated: Map<string, string>;
+let gateTree: string;
+
+const state = (): PublisherState => fromRows(new Map(storage.data));
+const repoWrites = () =>
+  gh.requests.filter((r) => r.method !== "GET" && r.path.startsWith("/repos/"));
+const refWrites = () => repoWrites().filter((r) => /\/git\/refs/.test(r.path));
+const shadowTip = () => gh.refs.get("heads/cf/shadow");
+
+function deps(over: Partial<ShadowBuildDeps> = {}): ShadowBuildDeps {
+  return {
+    publisher,
+    bucket,
+    config: publisherAppConfig(APP_ENV)!,
+    fetch: gh.fetch,
+    now: () => clock,
+    sleep: async () => {},
+    ...over,
+  };
+}
+
+const input = (over: Record<string, unknown> = {}) => ({
+  slot: SLOT,
+  run_id: RUN,
+  manifest_key: PIPE_KEY,
+  ...over,
+});
+
+/** The git tree id X gets: T's tree with `files` applied (what the gate's `tree` is). */
+function treeWith(tip: string, files: Map<string, string>): string {
+  const flat = gh.flat(gh.commits.get(tip)!.tree);
+  for (const [p, c] of files) flat.set(p, { mode: "100644", sha: gh.putBlob(c) });
+  return gh.build(flat);
+}
+
+/** Writes the pipeline run's release (objects, manifest, gate.json) for `tip` + `files`. */
+function writeRunRelease(
+  tip: string,
+  files: Map<string, string>,
+  opts: { verdict?: Record<string, unknown>; manifest?: Record<string, unknown> } = {},
+) {
+  const entries: Record<string, unknown> = {};
+  const bySha: Record<string, string> = {};
+  for (const [p, c] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const s = sha256(c);
+    bucket.set(`objects/sha256/${s}`, c);
+    entries[p] = {
+      sha256: s,
+      size: Buffer.byteLength(c, "utf8"),
+      git_blob: gitBlob(c),
+      content_type: p.endsWith(".xml") ? "application/xml" : "application/json",
+    };
+    bySha[p] = s;
+  }
+  const id = `shadow-run-${RUN}`;
+  bucket.set(
+    PIPE_KEY,
+    JSON.stringify({
+      schema: "paperpilot-release-v1",
+      channel: "shadow",
+      version_id: PIPE_VID,
+      parent_version_id: null,
+      kind: "publish",
+      queue_item_id: id,
+      request_id: id,
+      base_tip: tip,
+      data_commit: tip,
+      publisher_commit: null,
+      build_epoch: 0,
+      image: null,
+      inputs: {},
+      as_of: EVENT,
+      as_of_inputs: { event_time: EVENT, tip_as_of: null },
+      files: entries,
+      removed: [],
+      gates: GATE_IDS.map((g) => ({ id: g, result: "passed", ms: 0 })),
+      held_themes: [],
+      created_at: EVENT,
+      ...opts.manifest,
+    }),
+  );
+  bucket.set(
+    `shadow/${SLOT}/${RUN}/gate.json`,
+    JSON.stringify({
+      schema: GATE_VERDICT_SCHEMA,
+      mode: "publish",
+      verdict: "pass",
+      tip,
+      base: tip,
+      tree: treeWith(tip, files),
+      files_sha256: sha256(servedFilesDigestText(bySha)),
+      gates: GATE_IDS.map((g) => ({ id: g, status: "passed" })),
+      findings: [],
+      ...opts.verdict,
+    }),
+  );
+}
+
+beforeEach(() => {
+  clock = Date.UTC(2026, 11, 26, 1, 0, 0);
+  gh = new FakeGitHub({ owner: PUBLISHER_REPO.owner, repo: PUBLISHER_REPO.repo });
+  gh.appLogin = BOT;
+  const base: Record<string, string> = {
+    "apps/web/app/page.tsx": "page",
+    "data/config/gate.json": "{}",
+    [ALPHA]: '{"theme":"alpha"}\n',
+    [CONF]: '{"conf":1}\n',
+  };
+  for (const p of SERVED_EXACT_PATHS) base[p] = `{"agg":"${p}","n":1}\n`;
+  c0 = gh.seedCommit([], base);
+  T = gh.seedCommit([c0], { "README.md": "readme" });
+  gh.refs.set("heads/develop", T);
+  bucket = new FakeBucket();
+  storage = memoryState();
+  // The real DO, its manifest reader built from the env binding (#961).
+  pub = new Publisher(
+    storage.state,
+    { RELEASES_BUCKET: bucket },
+    {
+      now: () => clock,
+      channels: ["shadow"],
+    },
+  );
+  publisher = (op, body) =>
+    pub.fetch(
+      new Request(`https://publisher.internal/${op}`, {
+        method: op === "state" ? "GET" : "POST",
+        headers: { "content-type": "application/json" },
+        ...(op === "state" ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+  gated = new Map();
+  for (const p of [ALPHA, ...SERVED_EXACT_PATHS]) gated.set(p, gh.fileAt(T, p)!);
+  gated.set(BETA, '{"theme":"beta"}\n');
+  gated.set(BETA_FEED, "<feed/>\n");
+  gated.set(SERVED_EXACT_PATHS[0]!, '{"agg":"manifest","n":2}\n');
+  gateTree = treeWith(T, gated);
+  writeRunRelease(T, gated);
+});
+
+describe("runShadowBuild: a gated run's release → Publisher DO → cf/shadow", () => {
+  it("commits only the changed served files on [T^1, T], the tree is the verdict's, the version flips", async () => {
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: true, state: "flipped", reapplies: 0, themes: ["beta"] });
+    if (!out.ok) return;
+    expect(out.changed.sort()).toEqual([BETA_FEED, BETA, SERVED_EXACT_PATHS[0]!].sort());
+    // The commit: cf/shadow created, parents [T^1, T], tree = the gated tree, by the App.
+    const x = gh.commits.get(out.commit_sha!)!;
+    expect(shadowTip()).toBe(out.commit_sha);
+    expect(x.parents).toEqual([c0, T]);
+    expect(x.tree).toBe(gateTree);
+    expect(x.login).toBe(BOT);
+    expect(x.message).toBe(`data(publisher): publish beta (${out.version_id})`);
+    // Only the changed files were sent (base_tree = T's tree).
+    const treePost = repoWrites().find((r) => r.path.endsWith("/git/trees"))!;
+    expect((treePost.body as { tree: { path: string }[] }).tree.map((i) => i.path).sort()).toEqual(
+      out.changed.sort(),
+    );
+    // develop untouched; the only ref write is cf/shadow.
+    expect(gh.refs.get("heads/develop")).toBe(T);
+    expect(refWrites().map((r) => (r.body as { ref?: string }).ref ?? r.path)).toEqual([
+      "refs/heads/cf/shadow",
+    ]);
+    // The DO: flipped shadow version, ledger on_ref, request published, item done.
+    const s = state();
+    const v = s.versions[out.version_id!]!;
+    expect(v).toMatchObject({ state: "flipped", channel: "shadow", kind: "publish", base_tip: T });
+    expect(v.publisher_commit).toBe(out.commit_sha);
+    expect(s.pointer.shadow).toMatchObject({ version_id: out.version_id });
+    expect(s.ledger[out.commit_sha!]).toMatchObject({
+      state: "on_ref",
+      ref: "refs/heads/cf/shadow",
+    });
+    expect(s.requests[`shadow-run-${RUN}`]!.status).toBe("published");
+    expect(Object.values(s.queue).map((i) => i.state)).toEqual(["done"]);
+    expect(s.cursor.shadow).toBe(T);
+    // The Publisher's manifest: its own key, data_commit = X, read by the DO (prepare_commit passed).
+    const key = bucket.puts.find((k) => k.includes(out.version_id!))!;
+    const m = JSON.parse(bucket.text(key)!);
+    expect(m).toMatchObject({
+      version_id: out.version_id,
+      data_commit: out.commit_sha,
+      publisher_commit: out.commit_sha,
+      build_epoch: 0,
+      channel: "shadow",
+      base_tip: T,
+    });
+    expect(v.manifest_key).toBe(key);
+    // The pipeline's manifest is never overwritten.
+    expect(bucket.puts).toEqual([key]);
+    // One contents: write token, revoked afterwards.
+    const grants = gh.requests.filter((r) => r.path.endsWith("/access_tokens"));
+    expect(grants).toHaveLength(1);
+    expect(grants[0]!.body).toEqual({
+      repositories: [PUBLISHER_REPO.repo],
+      permissions: { contents: "write" },
+    });
+    expect([...gh.tokens.values()].every((t) => t.revoked)).toBe(true);
+  });
+
+  it("§12 PR8c (7)(a): a T that develop cannot reach is refused before any write (no cf/shadow, no DO version)", async () => {
+    // A side commit (e.g. a PR branch) with the same served bytes as T.
+    const side = gh.seedCommit([c0], { "apps/web/app/page.tsx": "evil" });
+    writeRunRelease(side, gated);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "tip_not_on_develop",
+      item_outcome: "failed",
+    });
+    expect(repoWrites()).toHaveLength(0);
+    expect(shadowTip()).toBeUndefined();
+    const s = state();
+    expect(Object.keys(s.versions)).toHaveLength(0);
+    expect(s.requests[`shadow-run-${RUN}`]!.status).toBe("failed");
+    expect([...gh.tokens.values()].every((t) => t.revoked)).toBe(true);
+  });
+
+  it("an older T that develop has moved past is accepted (ancestor of develop)", async () => {
+    const later = gh.seedCommit([T], { "README.md": "later" });
+    gh.refs.set("heads/develop", later);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: true, state: "flipped" });
+    if (out.ok) expect(gh.commits.get(out.commit_sha!)!.parents).toEqual([c0, T]);
+    expect(gh.refs.get("heads/develop")).toBe(later);
+  });
+
+  it("an existing cf/shadow: parents [cf/shadow tip, T], a fast-forward PATCH with force: false", async () => {
+    const s0 = gh.seedCommit([c0], { "data/state/seen_ids.json": "[1]" }, { login: BOT });
+    gh.refs.set("heads/cf/shadow", s0);
+    const out = await runShadowBuild(deps(), input());
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(gh.commits.get(out.commit_sha!)!.parents).toEqual([s0, T]);
+    const w = refWrites();
+    expect(w.map((r) => [r.method, r.path, (r.body as { force?: unknown }).force])).toEqual([
+      [
+        "PATCH",
+        `/repos/${PUBLISHER_REPO.owner}/${PUBLISHER_REPO.repo}/git/refs/heads/cf/shadow`,
+        false,
+      ],
+    ]);
+  });
+
+  it("the verdict must bind the release: files digest, tip, passed gates — else nothing is queued or written", async () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ files_sha256: "0".repeat(64) }, "verdict_files_mismatch"],
+      [{ tip: c0 }, "verdict_tip_mismatch"],
+      [{ verdict: "fail" }, "verdict_not_passed"],
+      [
+        { gates: GATE_IDS.map((g) => ({ id: g, status: g === "G8" ? "failed" : "passed" })) },
+        "verdict_not_passed",
+      ],
+      [{ mode: "ingest" }, "verdict_invalid"],
+      [{ tree: null }, "verdict_not_passed"],
+    ];
+    for (const [verdict, error] of cases) {
+      writeRunRelease(T, gated, { verdict });
+      const out = await runShadowBuild(deps(), input());
+      expect(out, error).toMatchObject({ ok: false, stage: "release", error });
+    }
+    expect(gh.requests).toHaveLength(0);
+    expect(Object.keys(state().queue)).toHaveLength(0);
+  });
+
+  it("the manifest must be this run's pipeline shadow form", async () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ request_id: "shadow-run-other" }, "manifest_invalid"],
+      [{ data_commit: c0 }, "manifest_invalid"],
+      [{ publisher_commit: T }, "manifest_invalid"],
+      [{ removed: [ALPHA] }, "manifest_invalid"],
+      [{ kind: "ingest" }, "manifest_invalid"],
+      [{ channel: "prod" }, "manifest_invalid"],
+      [{ version_id: "v-20261226T000000Z-ffffff" }, "manifest_invalid"],
+    ];
+    for (const [manifest, error] of cases) {
+      writeRunRelease(T, gated, { manifest });
+      const out = await runShadowBuild(deps(), input());
+      expect(out, JSON.stringify(manifest)).toMatchObject({ ok: false, stage: "release", error });
+    }
+    for (const bad of [
+      input({ slot: "shadow-9" }),
+      input({ run_id: "../x" }),
+      input({ manifest_key: "releases/prod/20261226T000000Z-v-20261226T000000Z-abc123.json" }),
+      { ...input(), extra: 1 },
+    ]) {
+      expect((await runShadowBuild(deps(), bad)).ok).toBe(false);
+    }
+    expect(gh.requests).toHaveLength(0);
+    expect(Object.keys(state().queue)).toHaveLength(0);
+  });
+
+  it("an object whose bytes are not its name is refused before any GitHub write", async () => {
+    const s = sha256(gated.get(BETA)!);
+    bucket.set(`objects/sha256/${s}`, '{"theme":"tampered"}\n');
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "object_mismatch",
+      item_outcome: "failed",
+    });
+    expect(repoWrites()).toHaveLength(0);
+  });
+
+  it("a release that drops one of T's served files (a deletion) is refused", async () => {
+    const less = new Map(gated);
+    less.delete(ALPHA);
+    writeRunRelease(T, less);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: false, error: "release_drops_file" });
+    expect(repoWrites()).toHaveLength(0);
+  });
+
+  it("a verdict tree that is not the committed tree: the DO refuses the ledger row, cf/shadow is never written", async () => {
+    writeRunRelease(T, gated, { verdict: { tree: "d".repeat(40) } });
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "gate_tree_mismatch",
+      item_outcome: "failed",
+    });
+    expect(refWrites()).toHaveLength(0);
+    expect(shadowTip()).toBeUndefined();
+    expect(Object.values(state().versions).map((v) => v.state)).toEqual(["abandoned"]);
+  });
+
+  it("a truncated tree listing is refused (never a partial diff)", async () => {
+    gh.truncateTrees = true;
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: false, error: "tree_truncated" });
+    expect(repoWrites()).toHaveLength(0);
+  });
+
+  it("the same run again: already published, nothing new written", async () => {
+    expect((await runShadowBuild(deps(), input())).ok).toBe(true);
+    const n = repoWrites().length;
+    const again = await runShadowBuild(deps(), input());
+    expect(again).toMatchObject({ ok: true, state: "already_published" });
+    expect(repoWrites()).toHaveLength(n);
+  });
+
+  it("a GitHub 5xx on the commit gives the item back (retry), no ref write", async () => {
+    gh.faults.push({ method: "POST", path: /\/git\/commits$/, status: 502 });
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "github_502",
+      item_outcome: "retry",
+    });
+    expect(refWrites()).toHaveLength(0);
+    const item = Object.values(state().queue)[0]!;
+    expect(item.state).toBe("pending");
+    // The retry succeeds from the queue.
+    clock += 60_000;
+    const out2 = await runShadowBuild(deps(), input());
+    expect(out2).toMatchObject({ ok: true, state: "flipped" });
+  });
+
+  it("the App JWT's time is the clock read right before the token request (#952 note 4)", async () => {
+    const reads: number[] = [];
+    let t = clock;
+    let readsAtMint = -1;
+    let jwt = "";
+    const out = await runShadowBuild(
+      deps({
+        now: () => {
+          t += 10 * 60_000; // every read is 10 minutes later
+          reads.push(t);
+          return t;
+        },
+        fetch: async (url, init) => {
+          if (String(url).endsWith("/access_tokens")) {
+            readsAtMint = reads.length;
+            jwt = new Headers(init?.headers).get("authorization")!.slice("Bearer ".length);
+          }
+          return gh.fetch(url, init);
+        },
+      }),
+      input(),
+    );
+    expect(out.ok).toBe(true);
+    const iat = JSON.parse(Buffer.from(jwt.split(".")[1]!, "base64url").toString()).iat;
+    expect(readsAtMint).toBeGreaterThan(0);
+    expect(iat).toBe(Math.floor(reads[readsAtMint - 1]! / 1000) - 60);
+  });
+});
+
+describe("POST /api/publisher-jobs/shadow-build", () => {
+  const handler = () =>
+    createPublisherJobsHandler({
+      publisher: () => publisher,
+      fetch: gh.fetch,
+      now: () => clock,
+      sleep: async () => {},
+    });
+  const env = (over: Record<string, unknown> = {}) =>
+    ({ ...APP_ENV, PUBLISHER_TOKEN: "tok", RELEASES_BUCKET: bucket, ...over }) as unknown as Env;
+  const req = (body: unknown, auth = "Bearer tok", method = "POST") =>
+    new Request("https://api.test/api/publisher-jobs/shadow-build", {
+      method,
+      headers: { authorization: auth, "content-type": "application/json" },
+      ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+    });
+
+  it("off, unknown job or GET: the plain 404; no DO, no GitHub", async () => {
+    for (const flag of [undefined, "", "0", "true"]) {
+      const r = await handler()(req(input()), env({ PUBLISHER_ENABLED: flag }), "shadow-build");
+      expect(r.status).toBe(404);
+    }
+    expect((await handler()(req(input()), env(), "ingest")).status).toBe(404);
+    expect((await handler()(req(null, "Bearer tok", "GET"), env(), "shadow-build")).status).toBe(
+      404,
+    );
+    expect(gh.requests).toHaveLength(0);
+    expect(storage.data.size).toBe(0);
+  });
+
+  it("fails closed: no token 503, bad bearer 401, no bucket 503, App settings missing 503 (names only)", async () => {
+    const h = handler();
+    expect(
+      (await h(req(input()), env({ PUBLISHER_TOKEN: undefined }), "shadow-build")).status,
+    ).toBe(503);
+    expect((await h(req(input(), "Bearer nope"), env(), "shadow-build")).status).toBe(401);
+    expect((await h(req(input(), ""), env(), "shadow-build")).status).toBe(401);
+    const nb = await h(req(input()), env({ RELEASES_BUCKET: undefined }), "shadow-build");
+    expect(nb.status).toBe(503);
+    expect(await nb.json()).toMatchObject({ error: "releases_unbound" });
+    const nk = await h(req(input()), env({ GITHUB_APP_PRIVATE_KEY: undefined }), "shadow-build");
+    expect(nk.status).toBe(503);
+    const body = await nk.text();
+    expect(body).toContain("GITHUB_APP_PRIVATE_KEY");
+    expect(body).not.toContain("BEGIN");
+    expect(gh.requests).toHaveLength(0);
+  });
+
+  it("a bad body is 400; a good one runs the job (200) and answers its outcome", async () => {
+    const h = handler();
+    expect((await h(req({ slot: SLOT }), env(), "shadow-build")).status).toBe(400);
+    const r = await h(req(input()), env(), "shadow-build");
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ ok: true, state: "flipped", themes: ["beta"] });
+    expect(gh.refs.get("heads/develop")).toBe(T);
+  });
+});

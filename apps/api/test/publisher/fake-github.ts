@@ -71,6 +71,8 @@ export class FakeGitHub {
   /** What the next token grant returns instead of the asked permissions (simulate an over-grant). */
   grantOverride: Record<string, unknown> | null = null;
   appLogin = "paperpilot-publisher[bot]";
+  /** #961: answer recursive tree listings with `truncated: true`. */
+  truncateTrees = false;
   private clock = Date.UTC(2026, 11, 20, 0, 0, 0);
   private tokenSeq = 0;
 
@@ -81,8 +83,12 @@ export class FakeGitHub {
 
   // ------------------------------------------------------------ git model
 
+  /** #961: the real `git hash-object` id (the release manifest's `git_blob` is compared with it). */
   putBlob(content: string): string {
-    const sha = sha1(`blob\0${content}`);
+    const sha = createHash("sha1")
+      .update(`blob ${Buffer.byteLength(content, "utf8")}\0`)
+      .update(content, "utf8")
+      .digest("hex");
     this.blobs.set(sha, content);
     return sha;
   }
@@ -283,6 +289,18 @@ export class FakeGitHub {
     if (m) {
       const t = this.trees.get(m[1]!);
       if (!t) return json(404, { message: "Not Found" });
+      if (url.searchParams.get("recursive") === "1") {
+        // #961: GitHub's recursive listing (trees and blobs, full paths).
+        const items: Record<string, string>[] = [];
+        const walk = (sha: string, prefix: string) => {
+          for (const e of this.trees.get(sha) ?? []) {
+            items.push({ path: `${prefix}${e.name}`, mode: e.mode, type: e.type, sha: e.sha });
+            if (e.type === "tree") walk(e.sha, `${prefix}${e.name}/`);
+          }
+        };
+        walk(m[1]!, "");
+        return json(200, { sha: m[1], tree: items, truncated: this.truncateTrees });
+      }
       return json(200, {
         sha: m[1],
         tree: t.map((e) => ({ path: e.name, mode: e.mode, type: e.type, sha: e.sha })),

@@ -97,11 +97,21 @@ describe("apps/api/wrangler.jsonc (production, p5-plan.md §2 A6)", () => {
     }
   });
 
-  it("leaves the Publisher disabled and unbound to R2 (#790)", () => {
+  it("leaves the Publisher disabled (#790); binds only the private release bucket (#961)", () => {
     const vars = production.vars as Record<string, string>;
     expect(vars.PUBLISHER_ENABLED).toBeUndefined();
     expect(vars.PUBLISHER_TOKEN).toBeUndefined();
-    expect(production.r2_buckets).toBeUndefined();
+    // #961: the DO's manifest reader + the shadow-build job; stage 3 = the shadow bucket.
+    expect(production.r2_buckets).toEqual([
+      { binding: "RELEASES_BUCKET", bucket_name: "paperpilot-pipeline-shadow" },
+    ]);
+    expect(preview.r2_buckets).toBeUndefined();
+  });
+
+  it("carries the GitHub App's public ids as vars (#961: dashboard vars are wiped by Workers Builds)", () => {
+    const vars = production.vars as Record<string, string>;
+    expect(vars.GITHUB_APP_ID).toBe("6393265");
+    expect(vars.GITHUB_APP_INSTALLATION_ID).toBe("197390234");
   });
 
   it("never carries the GitHub App private key as a var (#951: Worker secret only)", () => {

@@ -129,10 +129,12 @@ describe("#845 wrangler config: the R2 binding is only in the pipeline Worker", 
     expect(PIPELINE_SHADOW_BUCKET).toBe("paperpilot-pipeline-shadow");
   });
 
-  it("production wrangler.jsonc (Workers Builds) has neither the binding nor the bucket", () => {
+  it("production wrangler.jsonc (Workers Builds) never binds SHADOW_R2; the bucket only as RELEASES_BUCKET (#961)", () => {
     const text = readFileSync(join(apiRoot, "wrangler.jsonc"), "utf8");
     expect(text).not.toContain("SHADOW_R2");
-    expect(text).not.toContain(PIPELINE_SHADOW_BUCKET);
+    expect(readJsonc("wrangler.jsonc").r2_buckets).toEqual([
+      { binding: "RELEASES_BUCKET", bucket_name: PIPELINE_SHADOW_BUCKET },
+    ]);
     // nor the preview config
     expect(readFileSync(join(apiRoot, "wrangler.preview.jsonc"), "utf8")).not.toContain(
       PIPELINE_SHADOW_BUCKET,

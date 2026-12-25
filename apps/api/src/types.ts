@@ -46,4 +46,9 @@ export interface Env {
   GITHUB_APP_PRIVATE_KEY?: string;
   GITHUB_APP_ID?: string;
   GITHUB_APP_INSTALLATION_ID?: string;
+  // #961 (stage 3 PR8e-3a): the private release bucket the Publisher DO reads
+  // manifests from and the shadow-build job writes the Publisher's manifests
+  // to (stage 3: `paperpilot-pipeline-shadow`, wrangler.jsonc). Unbound =
+  // the manifest check fails closed and the job answers 503.
+  RELEASES_BUCKET?: unknown;
 }
