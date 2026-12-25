@@ -41,6 +41,13 @@ export interface Fault {
   body?: unknown;
   headers?: Record<string, string>;
   times?: number;
+  /**
+   * #958: apply the request first (the write lands), then answer with this
+   * fault instead of the real answer (a lost or garbled answer).
+   */
+  apply?: boolean;
+  /** #958: send this text as the body (e.g. not JSON) instead of `body`. */
+  raw?: string;
 }
 
 const sha1 = (s: string) => createHash("sha1").update(s).digest("hex");
@@ -195,6 +202,10 @@ export class FakeGitHub {
     if (fault) {
       fault.times = (fault.times ?? 1) - 1;
       if (fault.times <= 0) this.faults = this.faults.filter((f) => f !== fault);
+      if (fault.apply) this.route(method, url, body, headers.get("authorization"));
+      if (fault.raw !== undefined) {
+        return new Response(fault.raw, { status: fault.status, headers: fault.headers ?? {} });
+      }
       return json(fault.status, fault.body ?? { message: "injected" }, fault.headers);
     }
     return this.route(method, url, body, headers.get("authorization"));

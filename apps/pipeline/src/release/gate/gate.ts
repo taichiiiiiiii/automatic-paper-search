@@ -66,6 +66,7 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { auditFixtures, LAYOUT_MODE, layoutFor } from "@paperpilot/core/layout";
 import { isFilePermitted, validateAllowlistEntry } from "@paperpilot/core/paths";
+import { isPublisherAppIdentity } from "@paperpilot/core/publisher-app";
 import { servedFilesDigestText } from "@paperpilot/core/served-paths";
 import { validateLineageArtifact } from "../../lineage/contract/v1.js";
 import { CandidateSymlinkError, walkCandidateFiles } from "../candidateWalk.js";
@@ -169,8 +170,10 @@ export interface GateVerdict {
    * and the commit of the tip's first-parent line that
    * landed it (`landed`: the merge or the same commit). Null where git finds
    * none (e.g. the first-parent line does not pass through the base). Lets a
-   * reader check afterwards that only human PRs deleted (the GitHub App's
-   * name is told apart in PR8e). Sorted by path; null on failure.
+   * reader check afterwards that only human PRs deleted: `app` is true when
+   * either commit was made by the Publisher's GitHub App (#958, D-57-15:
+   * the App never deletes, so `app: true` is a finding for the reader).
+   * Sorted by path; null on failure.
    */
   removed_by: RemovedBy[] | null;
 }
@@ -180,12 +183,23 @@ export interface RemovedBy {
   path: string;
   commit: CommitRef | null;
   landed: CommitRef | null;
+  /**
+   * #958 (D-57-15): `commit` or `landed` is the Publisher App's (see `CommitRef.app`).
+   * S3 (#959): information for the reader ONLY. It must never gate anything (an allow, a
+   * skip, a lower bar): a commit carrying the App's name is not trusted for that.
+   */
+  app: boolean;
 }
 
 export interface CommitRef {
   sha: string;
   author: string;
   author_email: string;
+  /**
+   * #958 (D-57-15): the author or the committer is the Publisher's GitHub
+   * App bot (`@paperpilot/core/publisher-app`, by name or noreply address).
+   */
+  app: boolean;
 }
 
 export interface GateOptions {
@@ -345,14 +359,18 @@ export function unservedAuditedFailures(
     }));
 }
 
-const NUL_FIELDS = "%H%x00%an%x00%ae";
+// sha, author name/email, committer name/email (#958: the App is told apart by either).
+const NUL_FIELDS = "%H%x00%an%x00%ae%x00%cn%x00%ce";
 
 function commitRefs(out: string): CommitRef[] {
   const refs: CommitRef[] = [];
   for (const line of out.split("\n")) {
-    const [sha, author, email] = line.split("\u0000");
+    const [sha, author, email, committer, committerEmail] = line.split("\u0000");
     if (sha !== undefined && SHA_RE.test(sha) && author !== undefined && email !== undefined) {
-      refs.push({ sha, author, author_email: email });
+      const app =
+        isPublisherAppIdentity(author, email) ||
+        isPublisherAppIdentity(committer ?? null, committerEmail ?? null);
+      refs.push({ sha, author, author_email: email, app });
     }
   }
   return refs;
@@ -400,7 +418,8 @@ export function removedByOf(
       "--diff-filter=D",
     ]);
     const range = landed ? `${landed.sha}^1..${landed.sha}` : `${base}..${tip}`;
-    return { path, commit: newest(path, range, []) ?? landed, landed };
+    const commit = newest(path, range, []) ?? landed;
+    return { path, commit, landed, app: commit?.app === true || landed?.app === true };
   });
 }
 

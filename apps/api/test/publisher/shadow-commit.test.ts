@@ -1,7 +1,7 @@
 // design 57 §5.1 steps 8–10・§5.3・§5.4・§5.6 (#951, stage 3 PR8e-1): one
 // version's commit to cf/shadow through the REAL Publisher DO (in-memory
 // storage, fake R2) and the fake GitHub. develop is never written.
-import { SERVED_EXACT_PATHS } from "@paperpilot/core/served-paths";
+import { SERVED_EXACT_PATHS, SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PublisherBackend } from "../../src/durable/publisher-object.js";
 import {
@@ -13,6 +13,7 @@ import { createInstallationToken } from "../../src/publisher/github-app.js";
 import {
   commitVersionToShadow,
   observeUnresolvedOnShadow,
+  PREPARE_RETRYABLE_ERRORS,
   SHADOW_REAPPLY_MAX,
   type ShadowCommitRequest,
 } from "../../src/publisher/shadow-commit.js";
@@ -20,8 +21,8 @@ import { FakeGitHub } from "./fake-github.js";
 import { filesDigestOf, passedGate, type Tree, World } from "./harness.js";
 
 const REPO = { owner: "owner", repo: "repo" };
-const LINEAGE = "data/published/themes/alpha/lineage.json";
-const QUALITY = "data/published/themes/_quality.json";
+const LINEAGE = `${SERVED_REPO_PREFIX}themes/alpha/lineage.json`;
+const QUALITY = `${SERVED_REPO_PREFIX}themes/_quality.json`;
 const BOT = "paperpilot-publisher[bot]";
 
 let gh: FakeGitHub;
@@ -349,7 +350,8 @@ describe("commitVersionToShadow: ledger → manifest → ref, on cf/shadow only"
     const next = await claim();
     const obs = await observeUnresolvedOnShadow(publisher, client, next.lease, next.unresolved);
     expect(obs?.status).toBe(200);
-    expect(world.state().ledger[x]!.state).toBe("created");
+    // #958 (#952 review low 5): settled as not on the ref (no repeated compare).
+    expect(world.state().ledger[x]!.state).toBe("not_on_ref");
     expect(gh.refs.has("heads/cf/shadow")).toBe(false);
   });
 
@@ -380,5 +382,140 @@ describe("commitVersionToShadow: ledger → manifest → ref, on cf/shadow only"
     ).rejects.toThrow(/allow-list/);
     expect(gh.writes().filter((w) => w.path.startsWith("/repos/"))).toHaveLength(0);
     expect(Object.keys(world.state().versions)).toHaveLength(0);
+  });
+});
+
+// #958: the #952 review's low findings (1, 2, 3, 5, 6).
+describe("#952 review lows", () => {
+  const repoWrites = () => gh.writes().filter((w) => w.path.startsWith("/repos/"));
+
+  it("low 1: a verdict made at another commit than base_tip (T^1 = c0) is refused before any write", async () => {
+    const { lease, epoch } = await claim();
+    const base = request(lease, epoch);
+    const out = await commitVersionToShadow(publisher, client, {
+      ...base,
+      gate: passedGate(c0, "ingest", {
+        tree: treeAfter(t, CHANGES),
+        files_sha256: filesDigestOf(servedAfter(t, CHANGES)),
+      }),
+    });
+    expect(out).toMatchObject({
+      ok: false,
+      step: "register_version",
+      reason: "gate_tip_mismatch",
+      retryable: false,
+      version_id: null,
+    });
+    expect(repoWrites()).toHaveLength(0);
+    expect(Object.keys(world.state().versions)).toHaveLength(0);
+    expect(Object.keys(world.state().ledger)).toHaveLength(0);
+    expect(base.manifestAt).toHaveLength(0);
+    assertDevelopUntouched();
+  });
+
+  it("low 2: writeManifest throws → abandoned as manifest_failed, retryable, no ref write", async () => {
+    const { lease, epoch } = await claim();
+    const out = await commitVersionToShadow(
+      publisher,
+      client,
+      request(lease, epoch, {
+        writeManifest: async () => {
+          throw new Error("R2 put failed");
+        },
+      }),
+    );
+    expect(out).toMatchObject({
+      ok: false,
+      step: "write_manifest",
+      reason: "manifest_failed",
+      retryable: true,
+    });
+    if (out.ok) return;
+    expect(world.state().versions[out.version_id!]!.state).toBe("abandoned");
+    expect(refWrites()).toHaveLength(0);
+    expect(gh.refs.has("heads/cf/shadow")).toBe(false);
+    // The item can be handed back.
+    expect((await world.call("done", { lease_id: lease, outcome: "retry" })).status).toBe(200);
+  });
+
+  it("low 3: the ref moved but the 2xx answer is not JSON → ref_update_unknown (abandoned, retryable)", async () => {
+    const { lease, epoch } = await claim();
+    gh.faults = [{ method: "POST", path: /\/git\/refs$/, status: 201, raw: "<html>", apply: true }];
+    const out = await commitVersionToShadow(publisher, client, request(lease, epoch));
+    expect(out).toMatchObject({ ok: false, reason: "ref_update_unknown", retryable: true });
+    if (out.ok) return;
+    const v = world.state().versions[out.version_id!]!;
+    expect(v.state).toBe("abandoned");
+    // It did land: the next claim's ref_observed finds it (S6) and queues a rebuild.
+    expect(gh.refs.get("heads/cf/shadow")).toBe(v.publisher_commit);
+    assertDevelopUntouched();
+  });
+
+  it("low 3: a 200 answer naming another sha is not taken as success", async () => {
+    const s0 = gh.seedCommit([c0], { "data/state/seen_ids.json": "[1]" }, { login: BOT });
+    gh.refs.set("heads/cf/shadow", s0);
+    const { lease, epoch } = await claim();
+    gh.faults = [
+      {
+        method: "PATCH",
+        path: /\/git\/refs\/heads\/cf\/shadow$/,
+        status: 200,
+        body: { ref: STAGE3_REF, object: { sha: "0".repeat(40) } },
+      },
+    ];
+    const out = await commitVersionToShadow(publisher, client, request(lease, epoch));
+    expect(out).toMatchObject({ ok: false, reason: "ref_update_unknown", retryable: true });
+    if (out.ok) return;
+    expect(world.state().versions[out.version_id!]!.state).toBe("abandoned");
+    expect(gh.refs.get("heads/cf/shadow")).toBe(s0);
+  });
+
+  it("low 6: prepare_commit refused for gate_files_mismatch is not retryable", async () => {
+    const { lease, epoch } = await claim();
+    const out = await commitVersionToShadow(
+      publisher,
+      client,
+      request(lease, epoch, {
+        gate: passedGate(t, "ingest", {
+          tree: treeAfter(t, CHANGES),
+          files_sha256: "e".repeat(64),
+        }),
+      }),
+    );
+    expect(out).toMatchObject({
+      ok: false,
+      step: "prepare_commit",
+      reason: "gate_files_mismatch",
+      retryable: false,
+    });
+    expect(refWrites()).toHaveLength(0);
+    expect(PREPARE_RETRYABLE_ERRORS.has("gate_files_mismatch")).toBe(false);
+    for (const code of ["stale_lease", "rollback_hold", "epoch_mismatch", "version_changed"]) {
+      expect(PREPARE_RETRYABLE_ERRORS.has(code)).toBe(true);
+    }
+  });
+
+  it("low 5: an abandoned commit found not on cf/shadow is handed out by claim only once", async () => {
+    const { lease, epoch } = await claim();
+    gh.faults = [{ method: "POST", path: /\/git\/refs$/, status: 502 }];
+    const out = await commitVersionToShadow(publisher, client, request(lease, epoch));
+    const x = world.state().versions[out.ok ? "" : out.version_id!]!.publisher_commit!;
+    await world.call("done", { lease_id: lease, outcome: "retry" });
+    const second = await claim();
+    expect(second.unresolved).toEqual([x]);
+    await observeUnresolvedOnShadow(publisher, client, second.lease, second.unresolved);
+    expect(world.state().ledger[x]!.state).toBe("not_on_ref");
+    await world.call("done", { lease_id: second.lease, outcome: "retry" });
+    const third = await claim();
+    expect(third.unresolved).toEqual([]);
+    // A later `true` (it landed after all) still marks it on the ref.
+    gh.refs.set("heads/cf/shadow", x);
+    const obs = await world.call("ref_observed", {
+      lease_id: third.lease,
+      channel: "shadow",
+      commits: { [x]: true },
+    });
+    expect((obs.body.commits as Record<string, string>)[x]).toBe("abandoned");
+    expect(world.state().ledger[x]!.state).toBe("on_ref");
   });
 });

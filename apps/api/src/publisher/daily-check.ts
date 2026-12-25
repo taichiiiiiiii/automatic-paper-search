@@ -67,7 +67,8 @@ export interface ShadowContinuity {
 
 export interface DailyCheckInput {
   app_commits: AppCommit[];
-  ledger: readonly Pick<LedgerEntry, "commit_sha" | "kind" | "ref" | "parent_shas">[];
+  ledger: readonly (Pick<LedgerEntry, "commit_sha" | "kind" | "ref" | "parent_shas"> &
+    Partial<Pick<LedgerEntry, "state">>)[];
   shadow: ShadowContinuity;
   /** #805: cf/shadow's first-parent commits since the previous run (tip first). */
   shadow_first_parent?: string[];
@@ -103,7 +104,12 @@ export type FindingKind =
   | "shadow_missing"
   | "unledgered_shadow_commit"
   | "diff_truncated"
-  | "walk_incomplete";
+  | "walk_incomplete"
+  | "abandoned_commit_on_ref"
+  // Added by daily-run.ts / daily-state.ts, never by evaluateDailyCheck.
+  | "findings_truncated"
+  | "anchor_reset"
+  | "findings_invalid";
 
 export interface DailyFinding {
   /** Stable de-dup key (same problem tomorrow = same key), as in watchdog/checks.ts. */
@@ -119,13 +125,46 @@ const HANDBACK_SET = new Set(Object.values(HANDBACK_PATHS));
 const short = (sha: string) => sha.slice(0, 12);
 const branchOf = (ref: string) => ref.replace(/^refs\/heads\//, "");
 
+/** FNV-1a (32 bit) as 8 hex digits: a short, stable tag of a long path (not a security hash). */
+function hash8(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+const PATH_KEEP = 900;
+/**
+ * A path longer than `max` becomes its first 900 characters + "…" + the hash of
+ * the whole path (so two long paths with one prefix keep different keys, and the
+ * result is always within what the DO accepts: 1000 characters).
+ */
+function clipPath(path: string, max: number): string {
+  if (path.length <= max) return path;
+  // L3: never cut between the two halves of a surrogate pair.
+  const hi = path.charCodeAt(PATH_KEEP - 1);
+  const cut = hi >= 0xd800 && hi <= 0xdbff ? PATH_KEEP - 1 : PATH_KEEP;
+  return `${path.slice(0, cut)}…${hash8(path)}`;
+}
+
 function finding(
   kind: FindingKind,
   sha: string | null,
   path: string | null,
   message: string,
 ): DailyFinding {
-  return { key: `publisher-daily:${kind}:${sha ?? "-"}:${path ?? "-"}`, kind, sha, path, message };
+  // #958: the key is stored in the DO and listed in the watchdog issue; keep it one line
+  // and bounded (a path of any length must not make the DO refuse the whole run: M1).
+  const keyPath = path === null ? "-" : clipPath(path.replace(/[\r\n]/g, "?"), PATH_KEEP);
+  return {
+    key: `publisher-daily:${kind}:${sha ?? "-"}:${keyPath}`,
+    kind,
+    sha,
+    path: path === null ? null : clipPath(path, 1000),
+    message,
+  };
 }
 
 /** The four checks over already-collected facts. Empty = healthy. */
@@ -171,6 +210,18 @@ export function evaluateDailyCheck(input: DailyCheckInput): DailyFinding[] {
       }
       if (JSON.stringify(entry.parent_shas) !== JSON.stringify(c.parents)) {
         out.push(finding("ledger_parents_mismatch", c.sha, null, `${where}: 親が台帳の記録と違う`));
+      }
+      // #958 (#952 review low 5): a job already found it NOT on the ref and the
+      // DO stopped asking; it landed afterwards (a late ref update).
+      if (entry.state === "not_on_ref") {
+        out.push(
+          finding(
+            "abandoned_commit_on_ref",
+            c.sha,
+            null,
+            `${where}: 取りやめた版の commit が後から ref に載った（台帳では ref に無いと確かめ済み。作り直しが要るか確かめる）`,
+          ),
+        );
       }
     }
     if (c.parents.length === 0 || c.parents.length > 2) {

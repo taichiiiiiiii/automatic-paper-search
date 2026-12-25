@@ -1,5 +1,6 @@
 // #808: pre-PR8 hardening from the Opus review of #806. Every case here
 // fails on the pre-#808 `src`.
+import { SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   assertStage3Write,
@@ -22,7 +23,7 @@ import {
 import { FakeGitHub } from "./fake-github.js";
 
 const REPO = { owner: "owner", repo: "repo" };
-const LINEAGE = "data/published/themes/alpha/lineage.json";
+const LINEAGE = `${SERVED_REPO_PREFIX}themes/alpha/lineage.json`;
 const DEVELOP = "refs/heads/develop";
 const V = (n: number) => `v-20261221T01020${n}Z-3f9a1c`;
 

@@ -223,7 +223,13 @@ export interface LedgerEntry {
   version_id: string;
   ref: string;
   kind: LedgerKind;
-  state: "created" | "on_ref";
+  /**
+   * `not_on_ref` (#958, #952 review low 5): a job looked the commit up on
+   * the ref and did not find it, and its version is abandoned (never
+   * flipped). `claim` no longer hands it out (no repeated compare); if it
+   * still lands later, the daily check reports it (`abandoned_commit_on_ref`).
+   */
+  state: "created" | "on_ref" | "not_on_ref";
   request_id: string | null;
   created_at: number;
 }
@@ -321,6 +327,41 @@ export interface PublisherState {
    * Absent on states stored before #884 (= no binding).
    */
   reverted_tips: Record<string, RevertedTipBinding>;
+  /**
+   * #958 (PR8e-2): the daily check's anchor (row `daily:check`): the develop
+   * and cf/shadow tips the last complete walk reached, the run's failure
+   * streak. Absent on states stored before #958 (= never run).
+   */
+  daily: Record<string, DailyCheckMeta>;
+  /**
+   * #958: the daily check's open findings, one row per stable key
+   * (`dfind:<key>`). They stay until an operator acknowledges them
+   * (`ack_daily_findings`): the walk moves past a commit the next day, so a
+   * finding that only lived for one run would read as "resolved".
+   */
+  daily_findings: Record<string, StoredDailyFinding>;
+}
+
+/** #958: the daily check's anchor and health (one row, `daily:check`). */
+export interface DailyCheckMeta {
+  /** The next run's `previous_tips` (daily-check.ts `CollectOptions`). */
+  tips: { develop: string; shadow: string | null } | null;
+  /** Consecutive runs that could not finish (GitHub, token); 0 after a finished run. */
+  fail_streak: number;
+  last_error: string | null;
+  last_run_at: number | null;
+  last_ok_at: number | null;
+}
+
+/** #958: an open daily-check finding (daily-check.ts `DailyFinding` + when it was seen). */
+export interface StoredDailyFinding {
+  key: string;
+  kind: string;
+  sha: string | null;
+  path: string | null;
+  message: string;
+  first_seen_at: number;
+  last_seen_at: number;
 }
 
 /** #878 (b) / #884: a cleared rollback's checked tip, waiting for the channel's next build. */
@@ -360,6 +401,8 @@ export function emptyPublisherState(): PublisherState {
     rollbacks: {},
     unattributable: {},
     reverted_tips: {},
+    daily: {},
+    daily_findings: {},
   };
 }
 
@@ -1493,6 +1536,10 @@ export function refObserved(
     } else {
       result[sha] = v?.state ?? "unknown";
     }
+    // #958 (#952 review low 5): an abandoned version's commit that is not on
+    // the ref is settled; claim stops handing it out. A late landing is the
+    // daily check's `abandoned_commit_on_ref`; a later `true` still marks it.
+    if (entry.state === "created" && v?.state === "abandoned") entry.state = "not_on_ref";
   }
   return ok({ commits: result });
 }

@@ -31,6 +31,14 @@
 // never flips). Only src/routes/publisher.ts calls this object, after the
 // PUBLISHER_ENABLED flag and the bearer check.
 
+import {
+  ackDailyFindings,
+  dailyCheckInput,
+  dailySummary,
+  type RecordDailyCheckRequest,
+  recordDailyCheck,
+  resetDailyAnchor,
+} from "../publisher/daily-state.js";
 import { checkVersionManifest, type ReleaseReader } from "../publisher/manifest-check.js";
 import {
   abandonVersion,
@@ -92,9 +100,21 @@ export const PUBLISHER_OPS = [
   "clear_rollback_hold",
   "mark_rollback_stuck",
   "retry_rollback",
+  // #958: the operator closes daily-check findings (they are sticky until then).
+  "ack_daily_findings",
+  // #958: the operator sets the anchor by hand when a walk can never finish (reason required, audited).
+  "reset_daily_anchor",
   "state",
 ] as const;
 export type PublisherOp = (typeof PUBLISHER_OPS)[number];
+/**
+ * #958 (PR8e-2): ops only the Worker's own `scheduled()` calls (the daily
+ * check). Never in PUBLISHER_OPS, so `/api/publisher/:op` answers 404 for
+ * them: the Workflow's bearer token cannot move the daily check's anchor.
+ */
+export const PUBLISHER_INTERNAL_OPS = ["daily_check_input", "record_daily_check"] as const;
+export type PublisherInternalOp = (typeof PUBLISHER_INTERNAL_OPS)[number];
+const ALL_OPS: readonly string[] = [...PUBLISHER_OPS, ...PUBLISHER_INTERNAL_OPS];
 
 const MAX_ALERT_ROWS = 1000;
 
@@ -122,6 +142,9 @@ export function toRows(s: PublisherState): Rows {
   put("unattr", s.unattributable);
   // #878 (b): one row per channel (`revtip:<channel>`), written with the hold's removal.
   put("revtip", s.reverted_tips);
+  // #958: the daily check's anchor (`daily:check`) and open findings (`dfind:<key>`).
+  put("daily", s.daily);
+  put("dfind", s.daily_findings);
   for (const a of s.alerts) rows.set(`alert:${String(a.seq).padStart(12, "0")}`, a);
   return rows;
 }
@@ -141,6 +164,8 @@ export function fromRows(rows: Rows): PublisherState {
     rollback: s.rollbacks,
     unattr: s.unattributable,
     revtip: s.reverted_tips,
+    daily: s.daily,
+    dfind: s.daily_findings,
   };
   const alerts: [string, PublisherState["alerts"][number]][] = [];
   for (const [key, value] of rows) {
@@ -301,8 +326,8 @@ export class Publisher {
   }
 
   async fetch(request: Request): Promise<Response> {
-    const op = new URL(request.url).pathname.slice(1) as PublisherOp;
-    if (!PUBLISHER_OPS.includes(op)) return new Response("Not Found", { status: 404 });
+    const op = new URL(request.url).pathname.slice(1) as PublisherOp | PublisherInternalOp;
+    if (!ALL_OPS.includes(op)) return new Response("Not Found", { status: 404 });
     await this.ready;
     if (this.poisoned) return poisonedResponse();
     if (op === "state") return Response.json(this.summary());
@@ -389,6 +414,16 @@ export class Publisher {
         return this.apply((s) => markRollbackStuckOp(s, this.ctx(), body.rollback_id, body.force));
       case "retry_rollback":
         return this.apply((s) => retryRollbackOp(s, this.ctx(), body.rollback_id));
+      case "ack_daily_findings":
+        return this.apply((s) => ackDailyFindings(s, this.ctx(), body));
+      case "reset_daily_anchor":
+        return this.apply((s) => resetDailyAnchor(s, this.ctx(), body));
+      case "daily_check_input":
+        return this.apply((s) => dailyCheckInput(s));
+      case "record_daily_check":
+        return this.apply((s) =>
+          recordDailyCheck(s, this.ctx(), body as unknown as RecordDailyCheckRequest),
+        );
       default:
         return new Response("Not Found", { status: 404 });
     }
@@ -447,6 +482,7 @@ export class Publisher {
         })),
       unattributable: s.unattributable,
       reverted_tips: s.reverted_tips,
+      daily_check: dailySummary(s),
       alerts: s.alerts.slice(-20),
     };
   }
@@ -456,7 +492,10 @@ function poisonedResponse(): Response {
   return Response.json({ ok: false, error: "storage_poisoned" }, { status: 503 });
 }
 
-export type PublisherBackend = (op: PublisherOp, body: unknown) => Promise<Response>;
+export type PublisherBackend = (
+  op: PublisherOp | PublisherInternalOp,
+  body: unknown,
+) => Promise<Response>;
 
 export function productionPublisherBackend(namespace: DurableObjectNamespace): PublisherBackend {
   const stub = namespace.get(namespace.idFromName(PUBLISHER_INSTANCE_NAME));

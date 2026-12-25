@@ -4,6 +4,7 @@
 // Every I1–I12 row that belongs to PR4 and the auto-repair/rollback cases
 // (1)–(8) are here; I2's real-CLI half is PR2's, I9 is workflow tests (PR3).
 
+import { SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { describe, expect, it } from "vitest";
 import { checkVersionManifest } from "../../src/publisher/manifest-check.js";
 import {
@@ -426,7 +427,7 @@ describe("I8 (e) deletions and renames", () => {
     expect(after.get(themePath("beta-renamed"))).toBe("beta-1");
     expect(diffPaths(before, after)).toContain(themePath("beta"));
     const p = w.pointer();
-    w.git.writeDevelop({ "data/published/cvpr-2026/lineage.json": "conf-2" });
+    w.git.writeDevelop({ [`${SERVED_REPO_PREFIX}cvpr-2026/lineage.json`]: "conf-2" });
     await w.enqueueIngest();
     expect(await w.runJob()).toBe("ingest:unchanged");
     expect(w.pointer()).toEqual(p);
