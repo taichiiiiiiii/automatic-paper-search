@@ -229,11 +229,24 @@ jobs:
           DAYS: ${{ inputs.days }}
         run: |
           set -euo pipefail
-          # #948: "Re-run failed jobs" on a drift-stopped run re-runs this job too and
-          # would dispatch a second request; the stopped run is never re-run.
+          # #948: "Re-run failed jobs" on a run re-runs this job too. If an earlier
+          # attempt's cpu-retry already dispatched (conclusion success), a second
+          # dispatch would duplicate the request: skip. If none did (attempt 1 failed
+          # for another reason and this attempt hit a drift CPU), dispatch as usual.
+          # Unreadable history: stop loudly instead of guessing (no duplicate, no silence).
           if [ "${RUN_ATTEMPT:-1}" -gt 1 ] 2>/dev/null; then
-            echo "::notice::cpu-retry (#905): this is re-run attempt ${RUN_ATTEMPT} of a drift-stopped run; not re-dispatching (dispatch the workflow again instead)"
-            exit 0
+            prev_ok=0
+            for ((a = 1; a < RUN_ATTEMPT; a++)); do
+              if ! n="$(gh api "repos/$GH_REPO_FULL/actions/runs/$GITHUB_RUN_ID/attempts/$a/jobs" --paginate --jq '[.jobs[]|select((.name=="cpu-retry" or (.name|endswith(" / cpu-retry"))) and .conclusion=="success")]|length' 2>/dev/null)" || ! [[ "$n" =~ ^[0-9]+$ ]]; then
+                echo "::error::cpu-retry (#948): cannot read previous attempt; not re-dispatching, dispatch the workflow again"
+                exit 1
+              fi
+              prev_ok=$((prev_ok + n))
+            done
+            if [ "$prev_ok" -ge 1 ]; then
+              echo "::notice::cpu-retry (#948): an earlier attempt of this run already re-dispatched; not re-dispatching again (run attempt ${RUN_ATTEMPT})"
+              exit 0
+            fi
           fi
           attempt="${ATTEMPT:-1}"
           if ! [[ "$attempt" =~ ^[1-9][0-9]?$ ]]; then

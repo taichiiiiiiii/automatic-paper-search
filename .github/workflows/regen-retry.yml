@@ -68,11 +68,11 @@ jobs:
           THEMES: ${{ steps.pending.outputs.themes }}
         run: |
           set -euo pipefail
-          # #948: skip when a regen-themes run is already queued or running (it
+          # #948: skip when a regen-themes run is already queued, pending, waiting or running (it
           # would regenerate the same pending themes). Fail-safe: if the list
           # cannot be read, dispatch as before and warn.
           active=0
-          for st in queued in_progress; do
+          for st in queued in_progress pending waiting requested; do
             if out="$(gh run list -R "$GITHUB_REPOSITORY" -w regen-themes.yml -s "$st" --json databaseId -q 'length' 2>/dev/null)" && [[ "$out" =~ ^[0-9]+$ ]]; then
               active=$((active + out))
             else
@@ -82,7 +82,7 @@ jobs:
           if [ "$active" -gt 0 ]; then
             echo "::notice::regen-retry (#948): a regen-themes run is already queued or in progress; not dispatching for: $THEMES"
             echo "### Regen retry" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Skipped: a regen-themes run is already queued or in progress ($THEMES stays pending)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Skipped: a regen-themes run is already queued or in progress ($THEMES stays pending and is retried tomorrow)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           gh workflow run regen-themes.yml -R "$GITHUB_REPOSITORY" --ref develop -f themes="$THEMES"

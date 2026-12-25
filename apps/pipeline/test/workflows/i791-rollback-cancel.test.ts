@@ -233,6 +233,6 @@ describe("#791 S5: regen-retry never treats a cancelled regen as a failure", () 
     expect(raw).not.toMatch(/conclusion|actions\/runs/);
     // #948: the only run listing allowed is the queued / in_progress check.
     for (const m of raw.matchAll(/gh run [^\n]*/g))
-      expect(m[0]).toMatch(/-s "\$st"|-s (queued|in_progress)/);
+      expect(m[0]).toMatch(/-s "\$st"|-s (queued|in_progress|pending|waiting|requested)/);
   });
 });

@@ -79,12 +79,79 @@ describe("#948 cpu-retry", () => {
         expect(r.out).toContain("did not see the new run in 2 s");
         expect(r.out).not.toContain("in 60 s");
       });
-      it("does not re-dispatch on a re-run (run_attempt > 1), with a notice", () => {
-        const r = run({ RUN_ATTEMPT: "2", CPU_RETRY_POLL_SECONDS: "1" });
+      // fake gh: `gh api .../attempts/N/jobs` answers per GH_API_MODE
+      const reRun = (mode: string) => {
+        const { bin, log } = fakeGh(
+          `if [ "$1 $2" = "run list" ]; then exit 0; fi\n` +
+            `if [ "$1" = "api" ]; then printf 'api %s\\n' "$2" >> @LOG@; case "${mode}" in ok1) echo 1;; ok0) echo 0;; err) exit 1;; bad) echo oops;; esac; exit 0; fi\n` +
+            `printf '%s\\n' "$@" >> @LOG@`,
+        );
+        const e: Record<string, string> = {
+          PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+          GH_TOKEN: "x",
+          GH_REPO_FULL: "o/r",
+          REF_NAME: "develop",
+          ATTEMPT: "1",
+          MAX_ATTEMPTS: "4",
+          GITHUB_RUN_ID: "100",
+          RUN_ATTEMPT: "2",
+          CPU_RETRY_POLL_SECONDS: "1",
+          CPU_RETRY_POLL_INTERVAL: "0",
+        };
+        for (const [k, v] of Object.entries(env)) {
+          if (k in e) continue;
+          const m = /^\$\{\{ inputs\.([a-z_]+) \}\}$/.exec(String(v));
+          if (m) e[k] = `v-${m[1]}`;
+          else if (!String(v).includes("${{")) e[k] = String(v);
+        }
+        const r = spawnSync("bash", ["-c", String(step.run)], { env: e, encoding: "utf8" });
+        return { status: r.status, out: r.stdout, called: readFileSync(log, "utf8") };
+      };
+      it("re-run: an earlier attempt's cpu-retry succeeded -> notice, no dispatch", () => {
+        const r = reRun("ok1");
         expect(r.status).toBe(0);
-        expect(r.called).toBe("");
-        expect(r.out).toContain("::notice::cpu-retry");
-        expect(r.out).toContain("re-run");
+        expect(r.called).toContain("api repos/o/r/actions/runs/100/attempts/1/jobs");
+        expect(r.called).not.toContain("cpu_attempt");
+        expect(r.out).toContain("::notice::cpu-retry (#948)");
+      });
+      it("re-run: no earlier cpu-retry success -> dispatches cpu_attempt+1", () => {
+        const r = reRun("ok0");
+        expect(r.status).toBe(0);
+        expect(r.called).toContain("cpu_attempt=2");
+      });
+      it("re-run: previous attempt unreadable -> error, exit 1, no dispatch", () => {
+        const r = reRun("err");
+        expect(r.status).toBe(1);
+        expect(r.out).toContain("::error::cpu-retry (#948): cannot read previous attempt");
+        expect(r.called).not.toContain("cpu_attempt");
+      });
+      it("re-run: non-numeric answer -> same as unreadable", () => {
+        const r = reRun("bad");
+        expect(r.status).toBe(1);
+        expect(r.out).toContain("::error::cpu-retry (#948): cannot read previous attempt");
+        expect(r.called).not.toContain("cpu_attempt");
+      });
+      it("re-run attempt 3 checks attempts 1 and 2", () => {
+        const { bin, log } = fakeGh(
+          `if [ "$1 $2" = "run list" ]; then exit 0; fi\nif [ "$1" = "api" ]; then printf 'api %s\\n' "$2" >> @LOG@; case "$2" in */attempts/1/jobs) echo 1;; *) echo 0;; esac; exit 0; fi\nprintf '%s\\n' "$@" >> @LOG@`,
+        );
+        const e: Record<string, string> = {
+          PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+          GH_REPO_FULL: "o/r", REF_NAME: "develop", ATTEMPT: "1", MAX_ATTEMPTS: "4",
+          GITHUB_RUN_ID: "100", RUN_ATTEMPT: "3",
+        };
+        for (const [k, v] of Object.entries(env)) {
+          if (k in e) continue;
+          const m = /^\$\{\{ inputs\.([a-z_]+) \}\}$/.exec(String(v));
+          if (m) e[k] = `v-${m[1]}`;
+          else if (!String(v).includes("${{")) e[k] = String(v);
+        }
+        const r = spawnSync("bash", ["-c", String(step.run)], { env: e, encoding: "utf8" });
+        const called = readFileSync(log, "utf8");
+        expect(r.status).toBe(0);
+        expect(called).toContain("attempts/1/jobs");
+        expect(called).toContain("attempts/2/jobs");
+        expect(called).not.toContain("cpu_attempt");
       });
       it("still dispatches on the first run attempt", () => {
         const r = run({ RUN_ATTEMPT: "1", CPU_RETRY_POLL_SECONDS: "1" });
@@ -132,6 +199,12 @@ describe("#948 regen-retry skips while regen-themes is active", () => {
   it("skips when a run is in progress", () => {
     const r = run(byState("0", "2"));
     expect(r.called).toBe("");
+  });
+  it("skips when a run is pending / waiting / requested", () => {
+    for (const st of ["pending", "waiting", "requested"]) {
+      const r = run(`for a in "$@"; do if [ "$p" = "-s" ] && [ "$a" = ${st} ]; then echo 1; exit 0; fi; p=$a; done; echo 0`);
+      expect(r.called, st).toBe("");
+    }
   });
   it("fail-safe: if the list fails, dispatches anyway and warns", () => {
     const r = run("exit 1");
