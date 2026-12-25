@@ -81,7 +81,8 @@ export interface RunSummary {
 /** #884: apps/pipeline containerGate.ts GateVerdictSummary (a test pins the keys). */
 export interface GateVerdictSummary {
   verdict: "pass" | "fail" | "error";
-  mode: "publish";
+  /** #968: `ingest` for a run started with `gate.mode: "ingest"`. */
+  mode: "publish" | "ingest";
   failures: number;
   attributed: number;
   first_failed: (typeof GATE_SUMMARY_IDS)[number] | null;
@@ -179,7 +180,8 @@ export function parseGateVerdictSummary(value: unknown): GateVerdictSummary | nu
     if (!v.overlap && (v.retried || v.wait_ms !== null)) return null;
     if (v.retried && v.wait_ms === null) return null;
   }
-  if (!inList(["pass", "fail", "error"], v.verdict) || v.mode !== "publish") return null;
+  if (!inList(["pass", "fail", "error"], v.verdict) || !inList(["publish", "ingest"], v.mode))
+    return null;
   if (!boundedInt(v.failures, MAX_COUNT) || !boundedInt(v.attributed, MAX_COUNT)) return null;
   if (v.attributed > v.failures) return null;
   if (v.first_failed !== null && !inList(GATE_SUMMARY_IDS, v.first_failed)) return null;
@@ -215,7 +217,7 @@ export function parseGateVerdictSummary(value: unknown): GateVerdictSummary | nu
     return null;
   return {
     verdict: v.verdict as GateVerdictSummary["verdict"],
-    mode: "publish",
+    mode: v.mode as GateVerdictSummary["mode"],
     failures: v.failures,
     attributed: v.attributed,
     first_failed: v.first_failed as GateVerdictSummary["first_failed"],

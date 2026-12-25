@@ -9,6 +9,11 @@
  *     --tarball <T.tar.gz> --tip <sha> --tree <tree> --lineage <file> --slug <slug> \
  *     [--event-time <ISO>] [--verdict-out <file>]
  *
+ * #968: the ingest form (no lineage; T gated as it is, base = the cursor):
+ *
+ *   ... containerGateSmokeCli.ts --mode ingest --tarball <T.tar.gz> --tip <sha> --tree <tree> \
+ *     --cursor-tarball <C.tar.gz> --cursor <sha> --cursor-tree <tree> [--verdict-out <file>]
+ *
  * Prints the summary line; exit 0 when the gate produced a verdict (pass or
  * fail), 1 when it did not (`verdict: "error"`), 2 on usage.
  */
@@ -18,7 +23,12 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { getRepoRoot } from "@paperpilot/core";
 import { isMain } from "../../shared/cli/isMain.js";
-import { RUN_GATE_LINE_PREFIX, runContainerGate } from "./containerGate.js";
+import {
+  RUN_GATE_LINE_PREFIX,
+  runContainerGate,
+  runContainerIngestGate,
+  tarballUrl,
+} from "./containerGate.js";
 import { RUN_RELEASE_LINE_PREFIX } from "./containerGateEnv.js";
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -34,6 +44,11 @@ export async function main(argv: readonly string[]): Promise<number> {
         slug: { type: "string" },
         "event-time": { type: "string" },
         "verdict-out": { type: "string" },
+        // #968
+        mode: { type: "string" },
+        "cursor-tarball": { type: "string" },
+        cursor: { type: "string" },
+        "cursor-tree": { type: "string" },
       },
       strict: true,
     }).values as Record<string, string | undefined>;
@@ -42,23 +57,54 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 2;
   }
   const { tarball, tip, tree, lineage, slug } = values;
-  if (!tarball || !tip || !tree || !lineage || !slug) {
-    process.stderr.write("usage: --tarball --tip --tree --lineage --slug are required\n");
+  const ingest = values.mode === "ingest";
+  if (values.mode !== undefined && !ingest) {
+    process.stderr.write("usage: --mode is ingest or absent\n");
+    return 2;
+  }
+  if (
+    !tarball ||
+    !tip ||
+    !tree ||
+    (ingest
+      ? !values["cursor-tarball"] || !values.cursor || !values["cursor-tree"] || lineage || slug
+      : !lineage || !slug)
+  ) {
+    process.stderr.write(
+      "usage: --tarball --tip --tree with --lineage --slug, or --mode ingest with --cursor-tarball --cursor --cursor-tree\n",
+    );
     return 2;
   }
   const bytes = readFileSync(resolve(tarball));
-  const fetchImpl = (async () => new Response(bytes, { status: 200 })) as unknown as typeof fetch;
-  const r = await runContainerGate({
-    // #895: `--network none`, no run-result host: nothing to lock.
-    lockEgress: null,
-    request: { tip, tree },
-    writtenLineage: resolve(lineage),
-    slug,
-    appRoot: getRepoRoot(),
-    workParent: tmpdir(),
-    ...(values["event-time"] ? { eventTime: values["event-time"] } : {}),
-    fetchImpl,
-  });
+  // #968: the tarball by its codeload URL (T, and the cursor for the ingest form).
+  const bodies = new Map<string, Buffer>([[tarballUrl(tip), bytes]]);
+  if (ingest)
+    bodies.set(tarballUrl(values.cursor!), readFileSync(resolve(values["cursor-tarball"]!)));
+  const fetchImpl = (async (url: string | URL | Request) => {
+    const body = bodies.get(String(url));
+    return body === undefined
+      ? new Response(null, { status: 404 })
+      : new Response(new Uint8Array(body), { status: 200 });
+  }) as unknown as typeof fetch;
+  const r = ingest
+    ? await runContainerIngestGate({
+        lockEgress: null,
+        request: { tip, tree, cursor: values.cursor!, cursorTree: values["cursor-tree"]! },
+        appRoot: getRepoRoot(),
+        workParent: tmpdir(),
+        fetchImpl,
+      })
+    : await runContainerGate({
+        // #895: `--network none`, no run-result host: nothing to lock.
+        lockEgress: null,
+        request: { tip, tree },
+        writtenLineage: resolve(lineage!),
+        slug: slug!,
+        appRoot: getRepoRoot(),
+        workParent: tmpdir(),
+        ...(values["event-time"] ? { eventTime: values["event-time"] } : {}),
+        fetchImpl,
+      });
   process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(r.summary)}\n`);
   // #890: a passing verdict's release as read back from the gated tree's objects.
   if (r.release !== null) {

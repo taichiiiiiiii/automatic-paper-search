@@ -30,6 +30,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { commitTreeChain, reportIngestVerdict } from "../../src/lineage/theme/containerGate.js";
 import { type GateVerdict, runGate } from "../../src/release/gate/gate.js";
 import { createGitAdapter } from "../../src/release/git/gitAdapter.js";
 import { type PromoteResult, promote } from "../../src/release/promote.js";
@@ -877,5 +878,100 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
         app: false,
       })),
     );
+  });
+
+  /**
+   * #968 (design 57 §12 PR8e-3c): the Container has no history, only the
+   * cursor's and T's trees (two tarballs), and gates a chain of tree-only
+   * commits (cursor tree → T tree) with base = cursor. With the real CLIs,
+   * the chain's verdict reported for the real commits must be the verdict on
+   * the real history, except `removed_by` (who deleted: blanked).
+   */
+  const byChain = async (tip: string, cursor: string): Promise<GateVerdict> => {
+    const treeOf = (sha: string) => sb.git("rev-parse", `${sha}^{tree}`);
+    const chain =
+      cursor === tip
+        ? commitTreeChain(sb.root, [treeOf(tip)], ["tip"])
+        : commitTreeChain(sb.root, [treeOf(cursor), treeOf(tip)], ["cursor", "tip"]);
+    const v = await runGate({
+      repo: sb.root,
+      tip: chain[chain.length - 1]!,
+      base: chain[0]!,
+      cursor: chain[0]!,
+      mode: "ingest",
+      spawn: sharedSpawn([]),
+      refreshCommands: (tree, asOf) => refreshWithoutInstall("themes", tree, asOf),
+      workDir: sb.path(".."),
+      log: () => {},
+    });
+    return reportIngestVerdict(v, { tip, cursor });
+  };
+  const sansRemovedBy = ({ removed_by: _r, ...rest }: GateVerdict) => rest;
+
+  it("#968 chain = history: a theme deleted by a merged PR (removed equal, removed_by blanked)", async () => {
+    const tip = fromBase(() => {
+      sb.git("checkout", "-q", "-b", "pr-968");
+      sb.git("rm", "-q", "-r", dirOf(UNAUDITED));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "human PR: remove a theme");
+      sb.git("checkout", "-q", "develop");
+      sb.git("merge", "-q", "--no-ff", "pr-968", "-m", "Merge pull request (remove a theme)");
+      sb.git("branch", "-q", "-D", "pr-968");
+    });
+    const real = await ingestAt(tip);
+    const chain = await byChain(tip, base);
+    expect(real.failures).toEqual([]);
+    expect(real.removed?.length).toBeGreaterThan(0);
+    expect(sansRemovedBy(chain)).toEqual(sansRemovedBy(real));
+    expect(chain.removed_by).toEqual(
+      real.removed!.map((path) => ({ path, commit: null, landed: null, app: false })),
+    );
+  });
+
+  it("#968 chain = history: a correct re-audit passes, a stale cursor over an unreviewed change fails the same way", async () => {
+    let a = "";
+    const tip = fromBase(() => {
+      const bytes = reserialised(1);
+      writeFileSync(sb.path(lineage(AUDITED)), bytes);
+      editFixture((e) => {
+        e.input_sha256 = sha(bytes);
+        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+      });
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "A: human re-audit PR");
+      a = sb.git("rev-parse", "HEAD");
+      writeFileSync(sb.path(lineage(AUDITED)), reserialised(3));
+      spawnReal(sb.root, aggregatesAt(sb.root));
+      sb.git("add", "-A");
+      sb.git("commit", "-q", "-m", "B: unreviewed change to the audited theme");
+    });
+    const realA = await ingestAt(a);
+    expect(realA).toMatchObject({ verdict: "pass", changed: false });
+    expect(sansRemovedBy(await byChain(a, base))).toEqual(sansRemovedBy(realA));
+    const realB = await ingestAt(tip, { cursor: base });
+    expect(realB.verdict).toBe("fail");
+    expect(sansRemovedBy(await byChain(tip, base))).toEqual(sansRemovedBy(realB));
+    // cursor = A (base = cursor in the Container): B alone, unreviewed → fails too
+    const realAB = await ingestAt(tip, { base: a, cursor: a });
+    expect(realAB.verdict).toBe("fail");
+    expect(sansRemovedBy(await byChain(tip, a))).toEqual(sansRemovedBy(realAB));
+  });
+
+  it("#968 chain = history: a regen the publication gate would block (G3, the theme) and cursor == T", async () => {
+    const tip = fromBase(() => {
+      const d = json(sb, lineage(UNAUDITED));
+      d.edges = [];
+      writeFileSync(sb.path(lineage(UNAUDITED)), JSON.stringify(d));
+      sb.git("add", lineage(UNAUDITED));
+      sb.git("commit", "-q", "-m", "data(themes): regen");
+    });
+    const real = await ingestAt(tip);
+    expect(real.failures.map((f) => [f.slug, f.gate])).toEqual([[UNAUDITED, "G3"]]);
+    expect(sansRemovedBy(await byChain(tip, base))).toEqual(sansRemovedBy(real));
+    const same = await ingestAt(base, { cursor: base });
+    expect(same).toMatchObject({ verdict: "pass", changed: false });
+    expect(sansRemovedBy(await byChain(base, base))).toEqual(sansRemovedBy(same));
   });
 });

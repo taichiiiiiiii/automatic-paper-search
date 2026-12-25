@@ -121,6 +121,15 @@ export interface PipelineGateRequest {
    * default; a body's `overlap: true` is stored as absent).
    */
   overlap?: false;
+  /**
+   * #968 (design 57 §12 PR8e-3c): `"ingest"` = no theme CLI; the wrapper
+   * gates T itself in the ingest form with base = `cursor` (the Publisher's
+   * last ingested develop commit, an ancestor of T or T), whose tree is
+   * `cursor_tree`. Absent = the publish form on the written theme.
+   */
+  mode?: "ingest";
+  cursor?: string;
+  cursor_tree?: string;
 }
 
 /** #884: the wrapper's gate env (apps/pipeline containerGate.ts
@@ -130,24 +139,50 @@ export const PIPELINE_GATE_TREE_ENV = "PAPERPILOT_RUN_GATE_TREE";
 /** #921: apps/pipeline containerGateEnv.ts RUN_GATE_OVERLAP_ENV / _OFF (pinned equal by a test). */
 export const PIPELINE_GATE_OVERLAP_ENV = "PAPERPILOT_RUN_GATE_OVERLAP";
 export const PIPELINE_GATE_OVERLAP_OFF = "off";
+/** #968: apps/pipeline containerGateEnv.ts RUN_GATE_MODE_ENV / _CURSOR_ENV / _CURSOR_TREE_ENV (pinned equal by a test). */
+export const PIPELINE_GATE_MODE_ENV = "PAPERPILOT_RUN_GATE_MODE";
+export const PIPELINE_GATE_MODE_INGEST = "ingest";
+export const PIPELINE_GATE_CURSOR_ENV = "PAPERPILOT_RUN_GATE_CURSOR";
+export const PIPELINE_GATE_CURSOR_TREE_ENV = "PAPERPILOT_RUN_GATE_CURSOR_TREE";
 
 const GATE_SHA_RE = /^[0-9a-f]{40}$/;
 
 /**
  * #884: exactly `{tip, tree}` of 40 lower-case hex each; #921: plus an
- * optional boolean `overlap`. null = refused.
+ * optional boolean `overlap`. #968: or the ingest form, exactly
+ * `{mode: "ingest", tip, tree, cursor, cursor_tree}` (no `overlap`: no CLI
+ * to overlap with; cursor == tip needs the same tree). null = refused.
  */
 export function parseGateRequest(value: unknown): PipelineGateRequest | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
+  const sha = (x: unknown): x is string => typeof x === "string" && GATE_SHA_RE.test(x);
+  if (Object.hasOwn(v, "mode")) {
+    const keys = Object.keys(v).sort().join(",");
+    if (keys !== "cursor,cursor_tree,mode,tip,tree" || v.mode !== PIPELINE_GATE_MODE_INGEST)
+      return null;
+    if (!sha(v.tip) || !sha(v.tree) || !sha(v.cursor) || !sha(v.cursor_tree)) return null;
+    if (v.cursor === v.tip && v.cursor_tree !== v.tree) return null;
+    return {
+      mode: "ingest",
+      tip: v.tip,
+      tree: v.tree,
+      cursor: v.cursor,
+      cursor_tree: v.cursor_tree,
+    };
+  }
   const keys = Object.keys(v)
     .filter((k) => k !== "overlap")
     .sort();
   if (keys.length !== 2 || keys[0] !== "tip" || keys[1] !== "tree") return null;
-  if (typeof v.tip !== "string" || !GATE_SHA_RE.test(v.tip)) return null;
-  if (typeof v.tree !== "string" || !GATE_SHA_RE.test(v.tree)) return null;
+  if (!sha(v.tip) || !sha(v.tree)) return null;
   if (Object.hasOwn(v, "overlap") && typeof v.overlap !== "boolean") return null;
   return { tip: v.tip, tree: v.tree, ...(v.overlap === false ? { overlap: false as const } : {}) };
+}
+
+/** #968: the start runs the ingest gate (no theme CLI). */
+export function isIngestGate(gate: PipelineGateRequest | undefined): boolean {
+  return gate?.mode === PIPELINE_GATE_MODE_INGEST;
 }
 
 /** #849: `snapshots/<slug>/<id>/` — the only form a start's `snapshot` may
@@ -291,6 +326,9 @@ export function parseRunSpec(value: unknown): SpecResult {
   if (gate === null) return { ok: false, error: "invalid_gate" };
   if (gate !== undefined && v.snapshot !== undefined)
     return { ok: false, error: "gate_with_snapshot" };
+  // #968: an ingest run has no theme CLI, so no CLI arguments or switches.
+  if (isIngestGate(gate) && ((v.args as unknown[]).length > 0 || Object.keys(features).length > 0))
+    return { ok: false, error: "ingest_with_args" };
   const spec: PipelineRunSpec = { runId: v.runId, lane, args: [...(v.args as string[])] };
   if (Object.keys(features).length > 0) spec.features = features;
   if (v.snapshot !== undefined) spec.snapshot = v.snapshot as string;
@@ -359,6 +397,12 @@ export function pipelineContainerEnv(env: PipelineEnv, spec: PipelineRunSpec): C
     out[PIPELINE_GATE_TREE_ENV] = spec.gate.tree;
     // #921: only the sequential path is named (absent = overlapped).
     if (spec.gate.overlap === false) out[PIPELINE_GATE_OVERLAP_ENV] = PIPELINE_GATE_OVERLAP_OFF;
+    // #968: the ingest form (the wrapper runs no theme CLI).
+    if (isIngestGate(spec.gate)) {
+      out[PIPELINE_GATE_MODE_ENV] = PIPELINE_GATE_MODE_INGEST;
+      out[PIPELINE_GATE_CURSOR_ENV] = spec.gate.cursor!;
+      out[PIPELINE_GATE_CURSOR_TREE_ENV] = spec.gate.cursor_tree!;
+    }
   }
   for (const [name, secret] of CONTAINER_KEY_PLACEHOLDERS) {
     if (secrets[secret] !== undefined) out[name] = EGRESS_KEY_PLACEHOLDER;

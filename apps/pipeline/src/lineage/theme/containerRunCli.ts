@@ -55,6 +55,15 @@
  * CLI and run alongside it (`beginTipPreparation`); the gate waits for them
  * after the CLI. The egress lock and runGate still come after both.
  *
+ * #968 (design 57 §12 PR8e-3c): when `PAPERPILOT_RUN_GATE_MODE` is `ingest`
+ * (only the Durable Object sets it, for a start whose `gate` has `mode:
+ * "ingest"`), the wrapper runs NO theme CLI: it gates T itself in the
+ * ingest form (`containerGate.ts` `runContainerIngestGate`: the cursor's and
+ * T's trees as a tree chain, base = cursor), uploads `gate.json` and a
+ * passing verdict's release, and posts the summary with `gate_verdict`
+ * only. The exit code is 0 when the gate produced a verdict (pass or fail)
+ * and 2 when it did not.
+ *
  * The child never inherits the wrapper's own `PAPERPILOT_RUN_*` variables
  * (they are not behaviour flags of the build; a replay would otherwise see
  * them as a flag difference from the runner's capture).
@@ -80,6 +89,7 @@ import type { GateVerdictSummary, ReleaseBundle, TipPreparation } from "./contai
 import {
   gateOverlapEnabled,
   gateRequest,
+  ingestGateRequest,
   RUN_GATE_LINE_PREFIX,
   RUN_GATE_PHASE_PATH,
   RUN_OUTPUT_GATE_FILE,
@@ -732,8 +742,103 @@ export async function beginTipPreparation(
   }
 }
 
+/**
+ * #968: an ingest run (no theme CLI): the ingest gate, its outputs and the
+ * summary. `request` "invalid" = the env named the ingest mode with bad ids
+ * (no gate, `usage`).
+ */
+export async function runIngest(
+  request: Exclude<ReturnType<typeof ingestGateRequest>, null>,
+  deps: {
+    url: string | null;
+    workParent: string;
+    appRoot?: string;
+    fetchImpl?: typeof fetch;
+    write?: (line: string) => void;
+    /** Tests: the gate itself (default: containerGate.ts runContainerIngestGate). */
+    gate?: (
+      opts: Parameters<typeof import("./containerGate.js").runContainerIngestGate>[0],
+    ) => ReturnType<typeof import("./containerGate.js").runContainerIngestGate>;
+  },
+): Promise<number> {
+  const write = deps.write ?? ((line: string) => process.stdout.write(line));
+  const started = Date.now();
+  const containerGate = await import("./containerGate.js");
+  const g =
+    request === "invalid"
+      ? {
+          verdict: null,
+          summary: containerGate.gateVerdictSummary(
+            null,
+            0,
+            "usage",
+            undefined,
+            undefined,
+            "ingest",
+          ),
+          release: null,
+        }
+      : await (deps.gate ?? containerGate.runContainerIngestGate)({
+          request,
+          appRoot: deps.appRoot ?? REPO_ROOT,
+          workParent: deps.workParent,
+          // #895: the egress refuses the Pacer and every API host once T is restored.
+          lockEgress: gateEgressLock(deps.url),
+          ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+        });
+  const exitCode = g.verdict === null ? 2 : 0;
+  const summary: RunSummary = {
+    schema: RUN_SUMMARY_SCHEMA,
+    exitCode,
+    status: null,
+    nodes: null,
+    edges: null,
+    gate: null,
+    duration: Math.max(0, Math.round(Date.now() - started)),
+    gate_verdict: g.summary,
+  };
+  write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);
+  write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
+  if (deps.url !== null) {
+    if (g.release !== null) await uploadRelease(deps.url, g.release, deps.fetchImpl, write);
+    if (g.verdict !== null) {
+      const uploaded = await uploadOutputs(
+        deps.url,
+        [
+          {
+            name: RUN_OUTPUT_GATE_FILE,
+            bytes: Buffer.from(`${JSON.stringify(g.verdict, null, 2)}\n`, "utf-8"),
+          },
+        ],
+        deps.fetchImpl,
+        write,
+      );
+      for (const u of uploaded)
+        if (u.status !== 201)
+          process.stderr.write(
+            `container-run: output ${u.name} not stored (status ${u.status ?? "none"})\n`,
+          );
+    }
+    const status = await postSummary(deps.url, summary, deps.fetchImpl);
+    if (status !== 204)
+      process.stderr.write(
+        `container-run: run summary not recorded (status ${status ?? "none"})\n`,
+      );
+  }
+  return exitCode;
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "paperpilot-run-"));
+  // #968: an ingest run gates T itself; no theme CLI runs (its args are ignored).
+  const ingest = ingestGateRequest(process.env);
+  if (ingest !== null) {
+    try {
+      return await runIngest(ingest, { url: resultUrl(process.env), workParent: dir });
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }
   const resultPath = join(dir, "result.json");
   const url = resultUrl(process.env);
   // #849: a snapshot replay restores the archive first.

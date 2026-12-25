@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8e-3c-1: Container の ingest の形のゲート（Refs #968 #875）
+
+- `apps/api/src/pipeline/container-env.ts`・`container-run.ts`・`run-result.ts`・`run-release.ts`: pipeline の開始の本文の `gate` に ingest の形 `{mode: "ingest", tip, tree, cursor, cursor_tree}`（CLI の引数・`features` は持てない、egress は codeload だけ）。要約の `gate_verdict.mode` に `ingest`、版の `kind: ingest`、開始と形が違う判定は版を書かない（`mode_mismatch`）。`PIPELINE_ENABLED` の後ろだけ（今は 404）。
+- `apps/pipeline/src/lineage/theme/containerGate.ts`・`containerGateEnv.ts`・`containerRunCli.ts`: ingest の run は theme の CLI を流さず、cursor と T の tarball を取り、両方の木を照らし、木だけの鎖（cursor → T）で `release/gate --mode ingest`（base = cursor）を流す。判定は本物の commit で報告し、`removed_by` は空（D-57-18）。
+- gateParity に「鎖の判定 = 本物の履歴の判定」の組、`container-image.yml` に ingest の smoke。design 57 に D-57-18・D-57-19（起動は運用者の呼び出し）、runbook に手順。
+- Worker の側（取り込みの影の行への記録と `cf/shadow` への commit）は PR8e-3c-2。
+
 ### Changed — 段階 3: 取り込みの影の残り 1〜5（Refs #966 #964 #965。項目 6 は未着手）
 
 - `rollbackCancel.ts`: `regen-themes`・`theme-feeds`・`collect-weekly` の `ingest-shadow` ジョブを「どの状態でもよい横のジョブ」（`sideJobs`）として扱う。実行中でも待ちの公開を取り消せる。

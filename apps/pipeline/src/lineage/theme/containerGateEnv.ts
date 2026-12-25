@@ -87,3 +87,46 @@ export function gateRequest(
   if (!SHA1_RE.test(tip) || !SHA1_RE.test(tree)) return null;
   return { tip, tree };
 }
+
+/**
+ * #968 (design 57 §12 PR8e-3c): the ingest form of the Container gate. Set
+ * by the pipeline Durable Object only (apps/api container-env.ts
+ * PIPELINE_GATE_MODE_ENV / _CURSOR_ENV / _CURSOR_TREE_ENV; pinned equal by a
+ * test), for a start whose `gate` has `mode: "ingest"`. The wrapper then
+ * runs NO theme CLI: it fetches the cursor's and T's tarballs, checks both
+ * trees, and gates T in the ingest form with base = cursor.
+ */
+export const RUN_GATE_MODE_ENV = "PAPERPILOT_RUN_GATE_MODE";
+export const RUN_GATE_MODE_INGEST = "ingest";
+export const RUN_GATE_CURSOR_ENV = "PAPERPILOT_RUN_GATE_CURSOR";
+export const RUN_GATE_CURSOR_TREE_ENV = "PAPERPILOT_RUN_GATE_CURSOR_TREE";
+
+/** #968: T, its tree, and the Publisher's cursor (base = cursor <= T) with its tree. */
+export interface IngestGateRequest {
+  tip: string;
+  tree: string;
+  cursor: string;
+  cursorTree: string;
+}
+
+/**
+ * #968: the run's ingest request from env. `null` = not an ingest run (no
+ * mode set). An ingest mode with a missing or malformed tip / tree / cursor
+ * is `"invalid"`: the wrapper reports `usage` and gates nothing (it never
+ * falls back to a theme build).
+ */
+export function ingestGateRequest(
+  env: Readonly<Record<string, string | undefined>>,
+): IngestGateRequest | "invalid" | null {
+  const mode = env[RUN_GATE_MODE_ENV];
+  if (mode === undefined) return null;
+  if (mode !== RUN_GATE_MODE_INGEST) return "invalid";
+  const base = gateRequest(env);
+  const cursor = env[RUN_GATE_CURSOR_ENV];
+  const cursorTree = env[RUN_GATE_CURSOR_TREE_ENV];
+  if (base === null || typeof cursor !== "string" || typeof cursorTree !== "string")
+    return "invalid";
+  if (!SHA1_RE.test(cursor) || !SHA1_RE.test(cursorTree)) return "invalid";
+  if (cursor === base.tip && cursorTree !== base.tree) return "invalid";
+  return { tip: base.tip, tree: base.tree, cursor, cursorTree };
+}

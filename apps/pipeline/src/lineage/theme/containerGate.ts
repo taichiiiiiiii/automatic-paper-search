@@ -69,7 +69,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { createGunzip } from "node:zlib";
-import type { GateVerdict } from "../../release/gate/gate.js";
+import type { GateMode, GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
 import {
@@ -82,6 +82,7 @@ import {
   GATE_TARBALL_ORIGIN,
   GATE_TARBALL_TIMEOUT_MS,
   GATE_TREE_MAX_BYTES,
+  type IngestGateRequest,
 } from "./containerGateEnv.js";
 
 export {
@@ -95,7 +96,13 @@ export {
   GATE_TREE_MAX_BYTES,
   gateOverlapEnabled,
   gateRequest,
+  type IngestGateRequest,
+  ingestGateRequest,
+  RUN_GATE_CURSOR_ENV,
+  RUN_GATE_CURSOR_TREE_ENV,
   RUN_GATE_LINE_PREFIX,
+  RUN_GATE_MODE_ENV,
+  RUN_GATE_MODE_INGEST,
   RUN_GATE_OVERLAP_ENV,
   RUN_GATE_OVERLAP_OFF,
   RUN_GATE_PHASE_PATH,
@@ -148,7 +155,8 @@ export const GATE_SUMMARY_IDS = [
  */
 export interface GateVerdictSummary {
   verdict: "pass" | "fail" | "error";
-  mode: "publish";
+  /** #968: the gate's form (`ingest`: T as it is, base = the Publisher's cursor). */
+  mode: GateMode;
   /** Number of failures (0 on pass / error). */
   failures: number;
   /** How many of them name a theme (I5). */
@@ -470,8 +478,17 @@ export async function restoreTipRepo(
   deadline: number = Date.now() + GATE_RESTORE_TIMEOUT_MS,
   signal?: AbortSignal,
   nice = 0,
+  /**
+   * #968: unpack into the repository an earlier call made under the same
+   * `parent` (its objects stay; the index is replaced by this tree). The
+   * ingest gate restores the cursor's tree and then T's into one repository.
+   */
+  reuse = false,
 ): Promise<{ repo: string; commit: string }> {
   const repo = join(parent, "repo");
+  if (reuse !== existsSync(join(repo, ".git"))) {
+    throw new Error(reuse ? "no repository to reuse" : "the repository already exists");
+  }
   mkdirSync(repo, { recursive: true });
   const untar = await run(
     "tar",
@@ -483,13 +500,17 @@ export async function restoreTipRepo(
   );
   if (untar.code !== 0) throw new GateInputError("fetch_failed", `tar: ${untar.err.slice(0, 200)}`);
   for (const args of [
-    ["init", "-q"],
-    ["config", "core.autocrlf", "false"],
-    ["config", "core.fileMode", "true"],
-    ["config", "core.symlinks", "true"],
-    ["config", "commit.gpgsign", "false"],
-    ["config", "core.looseCompression", "0"],
-    ["config", "gc.auto", "0"],
+    ...(reuse
+      ? []
+      : [
+          ["init", "-q"],
+          ["config", "core.autocrlf", "false"],
+          ["config", "core.fileMode", "true"],
+          ["config", "core.symlinks", "true"],
+          ["config", "commit.gpgsign", "false"],
+          ["config", "core.looseCompression", "0"],
+          ["config", "gc.auto", "0"],
+        ]),
     ["add", "-A", "-f", "."],
   ]) {
     const r = await run("git", args, repo, deadline, signal, nice);
@@ -514,7 +535,7 @@ export async function restoreTipRepo(
   ).out;
   if (!SHA1_RE.test(commit)) throw new Error("git commit-tree gave no commit");
   // The links of linkWorkspaceDeps (worktrees read the common info/exclude).
-  appendFileSync(join(repo, ".git", "info", "exclude"), "\nnode_modules\n");
+  if (!reuse) appendFileSync(join(repo, ".git", "info", "exclude"), "\nnode_modules\n");
   // Free the disk: only the objects are needed from here on.
   for (const name of readdirSync(repo)) {
     if (name !== ".git") rmSync(join(repo, name), { recursive: true, force: true });
@@ -778,12 +799,14 @@ export function gateVerdictSummary(
   reason: GateErrorReason | null,
   phases: Readonly<GatePhases> = NO_PHASES,
   shape: Readonly<GateRunShape> = SEQUENTIAL_RUN,
+  /** #968: the form the run asked for (a verdict's own `mode` wins). */
+  mode: GateMode = "publish",
 ): GateVerdictSummary {
   const int = (v: number | null) => (v === null ? null : Math.max(0, Math.round(v)));
   const first = verdict?.failures[0]?.gate ?? null;
   return {
     verdict: verdict === null ? "error" : verdict.verdict,
-    mode: "publish",
+    mode: verdict?.mode ?? mode,
     failures: verdict?.failures.length ?? 0,
     attributed: verdict?.failures.filter((f) => f.slug !== null).length ?? 0,
     first_failed:
@@ -1251,6 +1274,234 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   } finally {
     // #918: a preparation never outlives the gate (aborted if still running).
     if (prep !== null) await discardPreparation(prep);
+    if (parent !== null)
+      rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
+// ------------------------------------------------------------ #968: ingest
+
+/**
+ * #968 (design 57 §12 PR8e-3c): commits `trees` (oldest first: the cursor's,
+ * then T's) as a linear chain of tree-only commits in `repo` (fixed
+ * metadata, so the same trees always give the same commits). Equal adjacent
+ * trees still get their own commit, except that a one-tree chain (cursor ==
+ * T) is a single commit used as base, cursor and tip.
+ *
+ * Why a chain is enough: the ingest form reads history only through the
+ * TREES of base, cursor and T — `merge-base --is-ancestor` (true by
+ * construction here; the Worker checks the real order on GitHub before it
+ * uses the verdict), the served diffs `base..T` / `cursor..T`, the fixture
+ * entry at the cursor and at T. The one exception is `removed_by` (who
+ * deleted a path: record only, never a gate input), which a tarball cannot
+ * know; `reportIngestVerdict` blanks it. gateParity pins "chain verdict =
+ * real-history verdict" on the ingest pairs.
+ */
+export function commitTreeChain(
+  repo: string,
+  trees: readonly string[],
+  labels: readonly string[],
+  deadline: number = Date.now() + GATE_RESTORE_TIMEOUT_MS,
+): string[] {
+  if (trees.length === 0 || trees.length !== labels.length) throw new Error("bad tree chain");
+  const commits: string[] = [];
+  for (let i = 0; i < trees.length; i += 1) {
+    const tree = trees[i]!;
+    if (!SHA1_RE.test(tree)) throw new Error("bad tree id");
+    const args = ["commit-tree", tree, "-m", `paperpilot ingest gate input: ${labels[i]}`];
+    if (i > 0) args.push("-p", commits[i - 1]!);
+    const out = gitBytes(repo, args, deadline).toString("utf-8").trim();
+    if (!SHA1_RE.test(out)) throw new Error("git commit-tree gave no commit");
+    commits.push(out);
+  }
+  return commits;
+}
+
+/**
+ * #968: the verdict of a tree chain, reported for the real commits: `tip` =
+ * T, `base` = `cursor` = the Publisher's cursor (stage 3: base = cursor), and
+ * `removed_by` without commits (the chain's commits are not the repository's
+ * history). Everything else — gates, failures, files, tree, removed — is the
+ * chain's verdict unchanged.
+ */
+export function reportIngestVerdict(
+  verdict: GateVerdict,
+  req: Pick<IngestGateRequest, "tip" | "cursor">,
+): GateVerdict {
+  return {
+    ...verdict,
+    tip: req.tip,
+    base: req.cursor,
+    cursor: req.cursor,
+    removed_by:
+      verdict.removed_by === null
+        ? null
+        : verdict.removed_by.map((r) => ({ path: r.path, commit: null, landed: null, app: false })),
+  };
+}
+
+export interface ContainerIngestGateOptions {
+  request: IngestGateRequest;
+  appRoot: string;
+  workParent: string;
+  fetchImpl?: typeof fetch;
+  /** #895: as for the publish form (null only without any Container egress). */
+  lockEgress: (() => Promise<boolean>) | null;
+  spawn?: SpawnFn;
+  limits?: ContainerGateOptions["limits"];
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+/**
+ * #968: the ingest form of the Container gate (no theme CLI ran): fetch and
+ * restore the cursor's tree and T's tree into one repository (each checked
+ * against the start body's tree id, #884), commit them as a tree chain, lock
+ * the egress, and run `release/gate` in the ingest form with base = cursor
+ * = the chain's first commit and tip = its last. Never throws: no verdict is
+ * `verdict: "error"` with its reason. A passing verdict's release (the
+ * rebuilt tree's served bytes) is read back like the publish form's.
+ */
+export async function runContainerIngestGate(opts: ContainerIngestGateOptions): Promise<{
+  verdict: GateVerdict | null;
+  summary: GateVerdictSummary;
+  release: ReleaseBundle | null;
+}> {
+  const now = opts.now ?? Date.now;
+  const log = opts.log ?? ((line: string) => process.stderr.write(line));
+  const started = now();
+  const phases: GatePhases = { ...NO_PHASES };
+  const fail = (reason: GateErrorReason, message: string) => {
+    log(`container-gate: no ingest verdict (${reason}): ${message}\n`);
+    return {
+      verdict: null,
+      summary: gateVerdictSummary(null, now() - started, reason, phases, SEQUENTIAL_RUN, "ingest"),
+      release: null,
+    };
+  };
+  const req = opts.request;
+  const same = req.cursor === req.tip;
+  if (same && req.cursorTree !== req.tree) return fail("usage", "cursor == tip with another tree");
+  let parent: string | null = null;
+  try {
+    parent = mkdtempSync(join(opts.workParent, "paperpilot-ingest-"));
+    const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
+    const add = (k: keyof GatePhases, v: number) => {
+      phases[k] = (phases[k] ?? 0) + v;
+    };
+    // The cursor first (its tree is the chain's base), then T into the same repository.
+    const steps = same
+      ? [{ sha: req.tip, tree: req.tree }]
+      : [
+          { sha: req.cursor, tree: req.cursorTree },
+          { sha: req.tip, tree: req.tree },
+        ];
+    let repo = "";
+    for (const [i, step] of steps.entries()) {
+      const tarball = join(parent, `${i}.tar.gz`);
+      const fetchStarted = now();
+      const bytes = await downloadTarball(tarballUrl(step.sha), tarball, opts.fetchImpl, {
+        ...(opts.limits?.fetchTimeoutMs !== undefined
+          ? { timeoutMs: opts.limits.fetchTimeoutMs }
+          : {}),
+      });
+      add("fetch_ms", now() - fetchStarted);
+      add("tarball_bytes", bytes);
+      log(`container-gate: fetched the tree of ${step.sha} (${bytes} bytes)\n`);
+      const restoreStarted = now();
+      add(
+        "unpacked_bytes",
+        await checkUnpackedSize(
+          tarball,
+          opts.limits?.treeMaxBytes ?? GATE_TREE_MAX_BYTES,
+          restoreDeadline,
+        ),
+      );
+      repo = (
+        await restoreTipRepo(
+          parent,
+          tarball,
+          step.tree,
+          step.sha,
+          restoreDeadline,
+          undefined,
+          0,
+          i > 0,
+        )
+      ).repo;
+      rmSync(tarball, { force: true });
+      add("restore_ms", now() - restoreStarted);
+    }
+    const chain = commitTreeChain(
+      repo,
+      steps.map((s) => s.tree),
+      steps.map((s, i) => `${i === steps.length - 1 ? "tip" : "cursor"} ${s.sha}`),
+      restoreDeadline,
+    );
+    const base = chain[0]!;
+    const tip = chain[chain.length - 1]!;
+    const spawn =
+      opts.spawn ??
+      containerGateSpawn(
+        opts.appRoot,
+        undefined,
+        Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
+      );
+    // #895: both trees are restored; lock the egress before T's code runs.
+    if (opts.lockEgress !== null) {
+      let locked = false;
+      try {
+        locked = await opts.lockEgress();
+      } catch {
+        locked = false;
+      }
+      if (!locked) return fail("egress_lock_failed", "the run-result host did not lock the egress");
+      log("container-gate: egress locked for the gate phase\n");
+    }
+    const gateStarted = now();
+    const verdict = await runGate({
+      repo,
+      tip,
+      base,
+      cursor: base,
+      mode: "ingest",
+      spawn,
+      workDir: parent,
+      log: (line) => log(`${line}\n`),
+    });
+    if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
+      return fail("timed_out", "a gate command ran past the gate's budget");
+    }
+    phases.gate_ms = now() - gateStarted;
+    const reported = reportIngestVerdict(verdict, req);
+    let release: ReleaseBundle | null = null;
+    if (reported.verdict === "pass") {
+      try {
+        release = buildReleaseBundle(repo, reported, req.tip);
+        log(
+          `container-gate: ingest release of ${release.objects.length} objects (${Object.keys(release.draft.files).length} served paths)\n`,
+        );
+      } catch (e) {
+        log(`container-gate: no release: ${(e as Error).message}\n`);
+      }
+    }
+    return {
+      verdict: reported,
+      summary: gateVerdictSummary(
+        reported,
+        now() - started,
+        null,
+        phases,
+        SEQUENTIAL_RUN,
+        "ingest",
+      ),
+      release,
+    };
+  } catch (e) {
+    if (e instanceof GateInputError) return fail(e.reason, e.message);
+    if (e instanceof GateUsageError) return fail("usage", e.message);
+    return fail("crashed", (e as Error).message ?? String(e));
+  } finally {
     if (parent !== null)
       rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }

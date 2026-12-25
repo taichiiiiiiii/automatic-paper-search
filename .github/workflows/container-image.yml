@@ -20,6 +20,10 @@ on:
       - "packages/core/**"
       - "apps/pipeline/src/lineage/theme/cli.ts"
       - "apps/pipeline/src/lineage/theme/containerRunCli.ts"
+      # #968: the Container gate (publish and ingest forms) and its image smoke.
+      - "apps/pipeline/src/lineage/theme/containerGate.ts"
+      - "apps/pipeline/src/lineage/theme/containerGateEnv.ts"
+      - "apps/pipeline/src/lineage/theme/containerGateSmokeCli.ts"
       - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbeddingWorker.mjs"
@@ -53,6 +57,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          # #968: the ingest smoke gates HEAD with its first parent as the cursor.
+          fetch-depth: 2
 
       - name: Build (not pushed)
         env:
@@ -168,6 +174,42 @@ jobs:
           # #895: the gate commands' output (stderr, merged above) must show no
           # global Pacer client at all (#896 drops PAPERPILOT_* from their env).
           if grep -n 'global pacer' gate-smoke.log; then
+            echo "::error::a gate command used the global Pacer (see the lines above)"
+            exit 1
+          fi
+
+      - name: The Container gate's ingest form runs in the image with no network as USER node (#968)
+        run: |
+          # The ingest form (design 57 §12 PR8e-3c): no theme CLI; T = this
+          # commit, the cursor = its first parent, each restored from its own
+          # local tarball (codeload stands in), both trees checked, gated as
+          # a tree chain with base = cursor. This commit changes no data, so
+          # the verdict must PASS G1-G10 in the ingest form and its release
+          # must be read back from the objects of the gated tree.
+          set -euo pipefail
+          tip="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          cursor="$(git rev-parse 'HEAD^1')"
+          cursor_tree="$(git rev-parse 'HEAD^1^{tree}')"
+          mkdir -p ingest-smoke
+          git archive --format=tar.gz --prefix="automatic-paper-search-${tip}/" "$tip" > ingest-smoke/T.tar.gz
+          git archive --format=tar.gz --prefix="automatic-paper-search-${cursor}/" "$cursor" > ingest-smoke/C.tar.gz
+          chmod -R a+rwX ingest-smoke
+          docker run --rm --network none --user node -v "$PWD/ingest-smoke:/smoke" \
+            -e PAPERPILOT_PACER_URL=https://pacer.invalid -e PAPERPILOT_PACER_TOKEN=placeholder \
+            -e PAPERPILOT_PACER_RUN_ID=cf-ingest-smoke \
+            -e PAPERPILOT_RUN_RESULT_URL=http://run-result.paperpilot.internal/v1/summary \
+            -e PAPERPILOT_S2_API_KEY=placeholder \
+            --entrypoint node "$IMAGE" --import tsx \
+            apps/pipeline/src/lineage/theme/containerGateSmokeCli.ts \
+            --mode ingest --tarball /smoke/T.tar.gz --tip "$tip" --tree "$tree" \
+            --cursor-tarball /smoke/C.tar.gz --cursor "$cursor" --cursor-tree "$cursor_tree" \
+            --verdict-out /smoke/verdict.json 2>&1 | tee ingest-smoke.log
+          jq '{mode, verdict, tip, base, cursor, changed, tree, files_sha256, removed, failures}' ingest-smoke/verdict.json
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass","mode":"ingest"' ingest-smoke.log
+          grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9]' ingest-smoke.log
+          test "$(jq -r '.tip + " " + .base + " " + .cursor' ingest-smoke/verdict.json)" = "$tip $cursor $cursor"
+          if grep -n 'global pacer' ingest-smoke.log; then
             echo "::error::a gate command used the global Pacer (see the lines above)"
             exit 1
           fi
