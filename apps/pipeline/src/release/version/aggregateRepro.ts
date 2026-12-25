@@ -58,7 +58,12 @@ export const RESTORE_EXCLUDES: readonly string[] = [
   "data/published/identity-aliases-v1.json",
 ];
 
-export type FileVerdict = "match" | "mismatch" | "missing";
+/**
+ * `match_masked` (#966 item 6, only `_quality.json`, only when the caller pins
+ * it to the committed `generated_at`): the bytes differ in `generated_at`
+ * alone (that stamp did not round-trip) — counted apart from `match`.
+ */
+export type FileVerdict = "match" | "match_masked" | "mismatch" | "missing";
 
 /**
  * Whose code rebuilds the aggregates: `own` = the commit's own aggregate
@@ -128,10 +133,15 @@ function idOf(v: unknown): string | null {
 }
 
 /** Rebuild the three aggregates inside `root` (a restored tree) at `asOf`. */
-export function rebuildAggregates(root: string, asOf: string): Record<string, Buffer> {
+export function rebuildAggregates(
+  root: string,
+  asOf: string,
+  /** `_quality.json`'s `now` (default: `asOf`); #966 item 6 passes the committed `generated_at`. */
+  qualityNow: string = asOf,
+): Record<string, Buffer> {
   const themesDir = join(root, THEMES_PREFIX);
   writeManifest(themesDir);
-  writeThemeQuality({ themesDir, now: parseTime(asOf) });
+  writeThemeQuality({ themesDir, now: parseTime(qualityNow) });
   const read = (rel: string) => JSON.parse(readFileSync(join(root, rel), "utf8"));
   const manifest = buildManifest({
     docsRoot: join(root, "data/published"),
@@ -146,9 +156,31 @@ export function rebuildAggregates(root: string, asOf: string): Record<string, Bu
   };
 }
 
+/** The committed `_quality.json`'s own `generated_at`, when it is a parseable ISO time. */
+export function committedGeneratedAt(bytes: Buffer | null | undefined): string | null {
+  if (!bytes) return null;
+  try {
+    const v = (JSON.parse(bytes.toString("utf8")) as Record<string, unknown>).generated_at;
+    if (typeof v !== "string") return null;
+    parseTime(v);
+    return v;
+  } catch {
+    return null;
+  }
+}
+
 function maskGeneratedAt(bytes: Buffer): unknown {
   const doc = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
   return { ...doc, generated_at: "<masked>" };
+}
+
+/** Equal once `generated_at` is masked on both sides (unparseable = not equal). */
+function maskedEqual(a: Buffer, b: Buffer): boolean {
+  try {
+    return JSON.stringify(maskGeneratedAt(a)) === JSON.stringify(maskGeneratedAt(b));
+  } catch {
+    return false;
+  }
 }
 
 export interface MeasureOptions {
@@ -164,6 +196,14 @@ export interface MeasureOptions {
   /** `own` mode: the checkout whose node_modules the restored code borrows. */
   nodeModulesFrom?: string;
   tmp?: string;
+  /**
+   * #966 item 6 (the ingest shadow): rebuild `_quality.json` with the committed
+   * file's own `generated_at` as `now` and compare byte-exact; if that stamp
+   * does not round-trip (a Python-era microsecond value, or no/unparseable
+   * stamp) and only `generated_at` differs, the verdict is `match_masked`.
+   * Off: `_quality.json` is pinned to `as_of` (what `regen-themes` writes).
+   */
+  pinQualityToCommitted?: boolean;
 }
 
 /** The aggregate CLIs, repo-relative (stable since the P5 cutover). */
@@ -195,7 +235,12 @@ export function linkNodeModules(from: string, dir: string): void {
 }
 
 /** Rebuild the aggregates in `dir` by running the commit's own CLIs there. */
-function rebuildWithOwnCode(dir: string, asOf: string, from: string): Record<string, Buffer> {
+function rebuildWithOwnCode(
+  dir: string,
+  asOf: string,
+  from: string,
+  qualityNow: string = asOf,
+): Record<string, Buffer> {
   const tsx = join(realpathSync(join(from, "node_modules")), ".bin", "tsx");
   const run = (cli: string, args: string[]) =>
     execFileSync(tsx, [join(dir, cli), ...args], {
@@ -206,7 +251,7 @@ function rebuildWithOwnCode(dir: string, asOf: string, from: string): Record<str
   run(MANIFEST_CLI, ["--themes-dir", join(dir, THEMES_PREFIX)]);
   // Before PR2 the CLI has no --now (wall clock): only the masked comparison counts then.
   const supportsNow = readFileSync(join(dir, THEME_QUALITY_CLI), "utf8").includes("--now");
-  run(THEME_QUALITY_CLI, supportsNow ? ["--now", asOf] : []);
+  run(THEME_QUALITY_CLI, supportsNow ? ["--now", qualityNow] : []);
   run(LINEAGE_QUALITY_CLI, ["--as-of", asOf]);
   return Object.fromEntries(AGGREGATE_PATHS.map((p) => [p, readFileSync(join(dir, p))]));
 }
@@ -283,12 +328,16 @@ export function measureCommit(options: MeasureOptions): CommitRepro {
       result.error = "commit has no readable lineage-quality-v1.json as_of";
       return result;
     }
+    const qualityNow =
+      options.pinQualityToCommitted === true
+        ? (committedGeneratedAt(before[THEME_QUALITY_PATH]) ?? asOf)
+        : asOf;
     let rebuilt: Record<string, Buffer>;
     if (code === "own") {
       linkNodeModules(options.nodeModulesFrom ?? repo, dir);
-      rebuilt = rebuildWithOwnCode(dir, asOf, options.nodeModulesFrom ?? repo);
+      rebuilt = rebuildWithOwnCode(dir, asOf, options.nodeModulesFrom ?? repo, qualityNow);
     } else {
-      rebuilt = rebuildAggregates(dir, asOf);
+      rebuilt = rebuildAggregates(dir, asOf, qualityNow);
     }
     const diffs: Record<string, string[]> = {};
     for (const p of AGGREGATE_PATHS) {
@@ -302,6 +351,10 @@ export function measureCommit(options: MeasureOptions): CommitRepro {
         result.files[p] = "match";
         continue;
       }
+      if (p === THEME_QUALITY_PATH && options.pinQualityToCommitted === true && maskedEqual(a, b)) {
+        result.files[p] = "match_masked";
+        continue;
+      }
       result.files[p] = "mismatch";
       try {
         diffs[p] = jsonDiffPaths(JSON.parse(a.toString("utf8")), JSON.parse(b.toString("utf8")));
@@ -312,10 +365,9 @@ export function measureCommit(options: MeasureOptions): CommitRepro {
     }
     const q0 = before[THEME_QUALITY_PATH];
     if (q0) {
-      const same =
-        JSON.stringify(maskGeneratedAt(q0)) ===
-        JSON.stringify(maskGeneratedAt(rebuilt[THEME_QUALITY_PATH] as Buffer));
-      result.theme_quality_masked = same ? "match" : "mismatch";
+      result.theme_quality_masked = maskedEqual(q0, rebuilt[THEME_QUALITY_PATH] as Buffer)
+        ? "match"
+        : "mismatch";
     }
     if (Object.keys(diffs).length > 0) result.diffs = diffs;
     return result;

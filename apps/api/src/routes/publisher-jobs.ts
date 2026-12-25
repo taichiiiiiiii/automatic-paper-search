@@ -257,12 +257,28 @@ async function handleIngest(deps: PublisherJobsDeps, request: Request, env: Env)
   }
   const now = deps.now ?? Date.now;
   let side: IngestPublisherSide;
+  // #966: a duplicate / conflicting key or a source over its hourly cap is answered by the
+  // DO without the Worker's own GitHub reads (they would be wasted on a refused row).
+  let skip: unknown = null;
+  try {
+    const pre = await publisher("precheck_ingest_shadow", { notice });
+    if (pre.status === 200) skip = ((await pre.json()) as { skip?: unknown }).skip ?? null;
+  } catch {
+    skip = null; // the record below answers (or fails) on its own
+  }
   try {
     const config = publisherAppConfig(env);
     side =
-      config === null
-        ? { on_develop: null, served_blobs_sha256: null, served_files: null, error: "app_config" }
-        : await measureIngestCommit(config, { fetch: deps.fetch, now }, notice.commit);
+      skip === "duplicate" || skip === "rate_limited"
+        ? {
+            on_develop: null,
+            served_blobs_sha256: null,
+            served_files: null,
+            error: "precheck_skipped",
+          }
+        : config === null
+          ? { on_develop: null, served_blobs_sha256: null, served_files: null, error: "app_config" }
+          : await measureIngestCommit(config, { fetch: deps.fetch, now }, notice.commit);
   } catch (err) {
     side = {
       on_develop: null,
@@ -301,7 +317,7 @@ async function handleIngest(deps: PublisherJobsDeps, request: Request, env: Env)
         ...pick("match"),
         ...pick("tree_match"),
         ...pick("rebuild_match"),
-        ...(side.error ? { publisher_error: side.error } : {}),
+        ...(side.error && side.error !== "precheck_skipped" ? { publisher_error: side.error } : {}),
       },
       200,
     );

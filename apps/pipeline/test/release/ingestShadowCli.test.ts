@@ -94,6 +94,35 @@ describe("#964 ingestShadowCli: the notice", () => {
     });
   });
 
+  it("#966 6: asks for _quality.json pinned to its committed stamp; match_masked rides along and the served digest does not depend on it", () => {
+    let asked: Record<string, unknown> | undefined;
+    const run = (verdict: "match" | "match_masked" | "mismatch") =>
+      buildIngestNotice({
+        repo,
+        commit,
+        source: "regen-themes",
+        runId: "9",
+        runAttempt: 1,
+        measure: (o) => {
+          asked = o;
+          return {
+            ...matched(o),
+            files: Object.fromEntries(
+              SERVED_EXACT_PATHS.map((p) => [p, p.endsWith("_quality.json") ? verdict : "match"]),
+            ),
+          } as CommitRepro;
+        },
+      });
+    const exact = run("match");
+    const masked = run("match_masked");
+    const wrong = run("mismatch");
+    expect(asked).toMatchObject({ code: "current", pinQualityToCommitted: true });
+    expect(Object.values(masked.aggregates ?? {})).toContain("match_masked");
+    expect(Object.values(wrong.aggregates ?? {})).toContain("mismatch");
+    expect(masked.served_blobs_sha256).toBe(exact.served_blobs_sha256);
+    expect(wrong.served_blobs_sha256).toBe(exact.served_blobs_sha256);
+  });
+
   it("a failed rebuild is a short code, never the free-text error (no paths, no output)", () => {
     const n = buildIngestNotice({
       repo,
