@@ -643,9 +643,9 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 
 | 秘密 | 置き場所 | 期限 | 更新のしかた |
 |---|---|---|---|
-| `GH_DISPATCH_PAT`（fine-grained、対象 `automatic-paper-search` のみ、Actions: Read and write） | Worker `paperpilot-themes` の secret | 2027-01-07 失効。2026-12-24 に通知を予約済み（Hermes cron）。R1-6 の Worker の見張りをデプロイした後は、GitHub の応答ヘッダ `github-authentication-token-expiration` で毎日確かめ、14 日前と 3 日前に `watchdog` issue で知らせる | 新しい PAT を作り、`apps/api` で `pnpm exec wrangler secret put GH_DISPATCH_PAT`。`/api/health` の `pat_configured` が `true` を確認。古い PAT は GitHub で失効させる |
+| `GH_DISPATCH_PAT`（fine-grained、対象 `automatic-paper-search` のみ、Actions: Read and write） | Worker `paperpilot-themes` の secret | 2027-01-07 失効。Worker の見張り（R1-6）が GitHub の応答ヘッダ `github-authentication-token-expiration` で毎日確かめ、残り 14 日未満と 3 日未満で `watchdog` issue に知らせる（2026-12-25 に #941） | 新しい PAT を作り、`apps/api` で `pnpm exec wrangler secret put GH_DISPATCH_PAT`。`/api/health` の `pat_configured` が `true` を確認。古い PAT は GitHub で失効させる |
 | `CLOUDFLARE_API_TOKEN`（Account: Cloudflare Pages Edit、このアカウントのみ） | GitHub environment `cloudflare-pages-deploy` | 期限なし | Cloudflare で作り直し、`gh secret set CLOUDFLARE_API_TOKEN --env cloudflare-pages-deploy`。次の `pages` の deploy が緑を確認 |
-| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`（Account: Containers Edit・Workers Scripts Edit、このアカウントのみ。#819） | GitHub environment `cloudflare-pipeline-deploy` | 作るときに決める（未作成） | Cloudflare で作り直し、`gh secret set CLOUDFLARE_PIPELINE_DEPLOY_TOKEN --env cloudflare-pipeline-deploy`。次の `pipeline-deploy` の run が緑を確認 |
+| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`（Account: Containers Edit・Workers Scripts Edit、このアカウントのみ。#819） | GitHub environment `cloudflare-pipeline-deploy` | 2026-12-23（JST）登録、90 日。失効は 2027-03-22 ごろ（作成日起点の推定。正確な日付は Cloudflare のトークン一覧で確認）。Worker の見張りはこのトークンの期限を知らせない（確かめるのは `GH_DISPATCH_PAT` だけ） | Cloudflare で作り直し、`gh secret set CLOUDFLARE_PIPELINE_DEPLOY_TOKEN --env cloudflare-pipeline-deploy`。次の `pipeline-deploy` の run が緑を確認 |
 | `CLOUDFLARE_ACCOUNT_ID` | 同上 | なし | 変わらない |
 | `PAPERPILOT_GROQ_API_KEY` | リポジトリの secret | 提供元の設定による。系譜は 2026-10-11 から LLM なしが既定（R2-24）なので、学会・深掘りの系譜でだけ使う | `gh secret set` |
 | `PAPERPILOT_OPENALEX_API_KEY`（無料キー、1 日 $1 分＝キーなしの 10 倍、2026-12-16 からアカウントごとの固定時刻に補充。`X-RateLimit-Reset` で残り秒数を確認） | リポジトリの secret（2026-10-11 登録） | 期限なし（openalex.org の Settings → API key。「Rotate」で作り直すと旧キーは無効） | openalex.org で Copy → `pbpaste` で受けて `printf %s "$T" \| gh secret set PAPERPILOT_OPENALEX_API_KEY`。応答ヘッダの `x-ratelimit-limit-usd: 1` で効いていることを確かめる |
@@ -744,6 +744,8 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
    - #845 で設定に R2 の binding（既にある非公開バケット `paperpilot-pipeline-shadow`、名前つき）が入った。名前のある binding の deploy は R2 の API を呼ばない見込みだが未確認。deploy が R2 の権限で 403 を返したら、Account → **Workers R2 Storage → Read** だけを足す（バケットは作らない・消さない）
 3. ☐ GitHub の environment `cloudflare-pipeline-deploy`（Settings → Environments。Deployment branches は `develop` だけ）に、環境の secret `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` として 2. のトークンを入れる（`pbpaste | gh secret set CLOUDFLARE_PIPELINE_DEPLOY_TOKEN --env cloudflare-pipeline-deploy`。値は表示しない）。
 4. リポジトリの secret `PAPERPILOT_S2_API_KEY`・`PAPERPILOT_OPENALEX_API_KEY`・`PAPERPILOT_PACER_TOKEN`（`paperpilot-themes` の `PACER_TOKEN` と同じ値）・`PAPERPILOT_PIPELINE_TOKEN` があること（`gh secret list` で名前だけ確かめる）。
+
+完了の確認: `pipeline-deploy` の run 51467949726 が 2026-12-24（JST）に成功している。
 
 ### deploy（☐ 承認。毎回）
 
