@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8e-2: Publisher の毎日の検査の前回の先端と知らせ、removed_by の App の印（Refs #958 #875）
+
+- `apps/api/src/publisher/daily-state.ts`・`daily-run.ts`: 毎日の検査の前回の先端（develop・`cf/shadow`）と開いている知らせを Publisher DO に保存し、Worker の毎日の Cron が `PUBLISHER_ENABLED` が `1` のときだけ `contents: read` の token で検査を回す。知らせは watchdog の `alert.yml` の issue に載り、オペレーターが `ack_daily_findings` で閉じるまで残る。今は `PUBLISHER_ENABLED` が無いので動かない。
+- ゲートの `removed_by` の各項目に `app`（消した commit か入れた commit が Publisher の App の bot）を足した（D-57-15）。App の名前は `@paperpilot/core/publisher-app` の 1 つの定数。
+- #952 のレビューの low の直し: `commitVersionToShadow` は判定の `tip` が `base_tip` と違えば何も書かずに拒む、目録の書き込みの失敗・ref の答えの読めない失敗は版を取りやめて再試行できる止まり方、`prepare_commit` の拒みは lease・状態の符号だけ再試行、ref に無いと分かった取りやめた版の commit は `claim` で渡し直さない。
+
 ### Added — 段階 3 PR8e-1: GitHub App の設定と cf/shadow への commit の手順（Refs #951 #875）
 
 - `apps/api/src/publisher/app-config.ts`: Worker の secret `GITHUB_APP_PRIVATE_KEY`（PKCS#8 だけ。GitHub の PKCS#1 は `openssl pkcs8 -topk8 -nocrypt` で直す案内つきで拒む）と `GITHUB_APP_ID`・`GITHUB_APP_INSTALLATION_ID` を、`PUBLISHER_ENABLED` が `1` のときだけ読む。仕事ごとに `contents: write`（`cf/shadow` への commit）か `contents: read`（毎日の検査）だけの token を、このリポジトリだけに絞って作る。

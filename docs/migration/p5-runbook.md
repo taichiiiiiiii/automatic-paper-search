@@ -959,6 +959,16 @@ Publisher DO は `PUBLISHER_ENABLED` が無いので今は無効。有効にし�
 - Container のゲート（#884）のコマンドは別のプロセスグループで起こし、時間切れで `kill(-pid)` するが、T のコードが `setsid()` や二重 fork で抜けると届かない。これは時間の上限で、判定を守るものではない。PID namespace か cgroup で閉じ込めるまで Container の判定を DO に渡さない（design 57 §12 PR8c (7) (b)）。
 - これから作る runner は `claim` の `reverted_tip` を守る（null でなければその先端から作る。作れなければ版を登録せずに `retry` で返す）。design 57 §12 の #886 の再レビューの直し (6)。
 
+## 運用: 段階 3 の Publisher の毎日の検査（#958）
+
+`PUBLISHER_ENABLED` が無いので今は動かない。有効にした後の見え方と手順。
+
+- **いつ・何を**: Worker の毎日の Cron（watchdog と同じ 00:30 UTC）が、`PUBLISHER_ENABLED` が `1` のときだけ、App の `contents: read` だけの token（仕事の後に取り消す）で develop と `cf/shadow` を前回の先端から読む。App の commit（author か committer が `paperpilot-publisher-taichiiiiiiii[bot]`）が台帳に無い・配るパス（P）の外を変えた・mode が 100644 でない・`handback` の例外の外、`cf/shadow` が前日の先端を含まない（force-push）・消えた、develop が前回の先端を含まない、取りやめた版の commit が後から ref に載った、などを見る。GitHub には何も書かない。
+- **前回の先端**: Publisher DO の行 `daily:check` に保存する（読むのは DO の中だけの操作で、`/api/publisher/:op` からは呼べない。Workflow の token で先端を進めて範囲を飛ばせないように）。最初の回は develop の今の先端から始め、`cf/shadow` の線は全部読む。最初の回より前の develop の App の commit は見ない（develop は ruleset で守られ、`PUBLISHER_ENABLED` は最初の影の commit より前に入れる）。
+- **知らせの送り先**: watchdog と同じ `alert.yml` の `watchdog` issue 1 つ（同じ知らせの組は送り直さない、7 日ごとの再通知）。本文の行は「【Publisher の毎日の検査】」で始まる。
+- **知らせは消えない**: commit ごとの知らせは DO の行 `dfind:<key>` に残り、次の日に読む範囲が進んでも出続ける（勝手に「解消」と言わない）。確かめた後でオペレーターが閉じる: `POST /api/publisher/ack_daily_findings`（Bearer `PUBLISHER_TOKEN`、本文 `{"keys": ["publisher-daily:…"]}`）。開いている key は `GET /api/publisher/state` の `daily_check.open_findings`。200 件を超えると古いものから外し、`findings_dropped` で知らせる。
+- **検査が回らなかったとき**（GitHub の 5xx、token の拒み）: 先端は進めず、2 日続いたら `check_failed` で知らせる（理由は `github_502` のような短い符号だけ）。App の設定が足りないときは `app_config`（変数の名前だけ）。
+
 ## 運用: OpenAlex が外した論文で作り直しが止まったとき（#618・#914）
 
 `regen-themes` の作り直しは、OpenAlex の一括取得が黙って外した論文（多くは別の番号に統合された論文）が公開中の家系図から消えるとき、exit 4 で止まる（公開中のファイルはそのまま）。そのときの見え方と、人が確かめて通す手順。
