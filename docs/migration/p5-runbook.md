@@ -903,10 +903,11 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 - 赤い run に `cpu-drift-side (#905)` があり、`cpu-retry` が緑なら、想定どおり。続きは次の run（同じ run 名）を見る。何もしなくてよい。
 - **ずれる側で止まった run は、再実行（Re-run）しない。** 同じ run の再実行は、同じ入力でもう一度 runner を引き直すだけで、`cpu-retry` が出した次の run と二重になる（regen-themes と regen-retry の同じ並びの枠で順番待ちになるだけで、無駄に 1 本増える）。必ず「同じ run 名で一番新しい run」を追う。止まった run は上書きされず残るので、赤いままでよい。
 - `cpu-retry` が `::warning::cpu-retry (#905): dispatched ... did not see the new run in 60 s` を出したら、dispatch は通っているが 60 秒では新しい run が一覧に出なかった。Actions の一覧に同じ名前でより新しい run があるかを見る。無ければ手で dispatch し直す。
-- 待ち時間: 止まるのは生成の前（数秒）だが、1 回引き直すごとに runner の起動と順番待ち（数十秒〜）が足りる。最大 4 回で、ふつうは数分。ページの待ち受け（`POLL_TIMEOUT_MINUTES` = 50 分、`apps/web/lib/themes-request.ts`）には十分収まるが、引き直しは run の入れ替えなので、Worker は「同じ request id の一番新しい run」を追う（途中で止まった run を失敗と見ない）。50 分に近づくほど混んでいるときは、先に順番待ちの長さを疑う。
+- 待ち時間: 止まるのは生成の前（数秒）だが、1 回引き直すごとに runner の起動と順番待ち（数十秒〜）がかかる。最大 4 回で、ふつうは数分。ページの待ち受け（`POLL_TIMEOUT_MINUTES` = 50 分、`apps/web/lib/themes-request.ts`）には十分収まるが、引き直しは run の入れ替えなので、Worker は「同じ request id の一番新しい run」を追う（途中で止まった run を失敗と見ない）。50 分に近づくほど混んでいるときは、先に順番待ちの長さを疑う。
 - `cpu-retry` も赤（「giving up」）なら、4 回ともずれる側に当たった。何も公開していない。時間を置いて dispatch し直す。続くなら runner の CPU の割合が変わった可能性があるので、`cpu_gate` の段のログ（CPU 名と計算法）を数件集める。
 - 急いで生成を通す必要があり、ずれる側の runner でもよいと判断したときだけ、repo variable `CPU_GATE_MODE` を `off` にする（`gh variable set CPU_GATE_MODE -b off -R taichiiiiiiii/automatic-paper-search`。報告だけになり、境目の判定が約 1 % 変わりうる）。戻すときは `gh variable delete CPU_GATE_MODE`。
 - 手元（Mac）の生成と Container は止めない。
+- 未決: 過去の違う側の値がベクトルのキャッシュに混ざっている件は #946、Container 側の起動時チェックは #947。
 
 ### 段階 2 の完了の判定（design 56 §4.1 の受け入れ）
 
