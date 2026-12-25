@@ -10,6 +10,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - `apps/api/src/publisher/daily-state.ts`・`daily-run.ts`: 毎日の検査の前回の先端（develop・`cf/shadow`）と開いている知らせを Publisher DO に保存し、Worker の毎日の Cron が `PUBLISHER_ENABLED` が `1` のときだけ `contents: read` の token で検査を回す。知らせは watchdog の `alert.yml` の issue に載り、オペレーターが `ack_daily_findings` で閉じるまで残る。今は `PUBLISHER_ENABLED` が無いので動かない。
 - #959 の Opus レビューの直し: (M1) 毎日の検査が 400 件超の知らせ・1000 文字超のパスで run ごと拒まれて先端が止まる問題を直した（長いパスは 900 文字 + hash に切る、200 件超は `findings_truncated`、形が合わない知らせは捨てて `findings_invalid`。run は拒まない）。(S1) `ack_daily_findings` は `reason` 必須・`alerts` に記録・`findings_acked` の知らせを 1 つ残す。先端が止まったときの `reset_daily_anchor`（Bearer、`reason` 必須、記録つき）を足した。(S3) `removed_by.app` は何の判断にも使わない旨のコメント。`findings_dropped` の件数の計算を直した。
+- #959 の Opus 再レビューの直し: (M2) `reset_daily_anchor` は止まった先端（開いている `walk_incomplete` か失敗の連続）のときだけ通し、`anchor_reset` の知らせを残して、毎日の検査が 1 回報告するまで閉じられないようにした。(L1) 200 件で切るとき ref 全体の知らせを必ず残す。(L2) `findings_truncated` に歩いた範囲。(L3) `clipPath` がサロゲートペアを割らない。(L4) shadow を null に戻す reset は拒む。
 - ゲートの `removed_by` の各項目に `app`（消した commit か入れた commit が Publisher の App の bot）を足した（D-57-15）。App の名前は `@paperpilot/core/publisher-app` の 1 つの定数。
 - #952 のレビューの low の直し: `commitVersionToShadow` は判定の `tip` が `base_tip` と違えば何も書かずに拒む、目録の書き込みの失敗・ref の答えの読めない失敗は版を取りやめて再試行できる止まり方、`prepare_commit` の拒みは lease・状態の符号だけ再試行、ref に無いと分かった取りやめた版の commit は `claim` で渡し直さない。
 

@@ -108,6 +108,7 @@ export type FindingKind =
   | "abandoned_commit_on_ref"
   // Added by daily-run.ts / daily-state.ts, never by evaluateDailyCheck.
   | "findings_truncated"
+  | "anchor_reset"
   | "findings_invalid";
 
 export interface DailyFinding {
@@ -141,7 +142,11 @@ const PATH_KEEP = 900;
  * result is always within what the DO accepts: 1000 characters).
  */
 function clipPath(path: string, max: number): string {
-  return path.length > max ? `${path.slice(0, PATH_KEEP)}…${hash8(path)}` : path;
+  if (path.length <= max) return path;
+  // L3: never cut between the two halves of a surrogate pair.
+  const hi = path.charCodeAt(PATH_KEEP - 1);
+  const cut = hi >= 0xd800 && hi <= 0xdbff ? PATH_KEEP - 1 : PATH_KEEP;
+  return `${path.slice(0, cut)}…${hash8(path)}`;
 }
 
 function finding(

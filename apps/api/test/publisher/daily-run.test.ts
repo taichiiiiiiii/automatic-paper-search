@@ -7,7 +7,8 @@ import { SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PublisherBackend } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_APP_BOT_LOGIN, PUBLISHER_REPO } from "../../src/publisher/app-config.js";
-import { runPublisherDailyCheck } from "../../src/publisher/daily-run.js";
+import { type DailyFinding, evaluateDailyCheck } from "../../src/publisher/daily-check.js";
+import { capFindings, runPublisherDailyCheck } from "../../src/publisher/daily-run.js";
 import { DAILY_FAIL_ALERT_STREAK } from "../../src/publisher/daily-state.js";
 import { createPublisherHandler } from "../../src/routes/publisher.js";
 import type { Env } from "../../src/types.js";
@@ -46,6 +47,7 @@ const repoWrites = () =>
 const keysOf = (ps: { key: string }[]) => ps.map((p) => p.key).sort();
 const run = async (env: Record<string, string | undefined> = ON) => {
   now += 86_400_000;
+  world.clock.advance(86_400_000);
   return runPublisherDailyCheck(env, { fetch: gh.fetch, nowMs: now, publisher, log: () => {} });
 };
 const daily = () => world.state().daily.check;
@@ -293,10 +295,24 @@ describe("DO ops of the daily check", () => {
     expect(acksOf()).toHaveLength(2);
   });
 
-  it("reset_daily_anchor: tips format + reason, audit row, clears the fail streak; internal state untouched otherwise", async () => {
+  const stuck = (path = "refs/heads/develop") => ({
+    key: `publisher-daily:walk_incomplete:-:${path}`,
+    kind: "walk_incomplete",
+    sha: null,
+    path,
+    message: "stuck",
+  });
+  const AR = (d: string) => `publisher-daily:anchor_reset:${d}:-`;
+
+  it("reset_daily_anchor: tips format + reason, audit row, clears the fail streak", async () => {
     await run();
     const before = daily()!;
-    const good = { develop: "b".repeat(40), shadow: "c".repeat(40) };
+    await world.call("record_daily_check", {
+      expected_tips: before.tips,
+      tips: before.tips,
+      findings: [stuck()],
+    });
+    const good = { develop: "b".repeat(40), shadow: null };
     for (const body of [
       { tips: good },
       { tips: good, reason: " " },
@@ -318,6 +334,118 @@ describe("DO ops of the daily check", () => {
     expect(a).toHaveLength(1);
     expect(a[0]!.detail).toContain("too_many_commits: skipped by hand");
     expect(a[0]!.detail).toContain(good.develop);
+  });
+
+  it("M2: reset with no stuck walk and no fail streak is 409 reset_not_needed", async () => {
+    await run();
+    const before = daily()!;
+    expect(daily()!.fail_streak).toBe(0);
+    const r = await world.call("reset_daily_anchor", {
+      tips: { develop: "b".repeat(40), shadow: null },
+      reason: "skip",
+    });
+    expect(r).toMatchObject({ status: 409, body: { error: "reset_not_needed" } });
+    expect(daily()!.tips).toEqual(before.tips);
+    expect(world.state().alerts.filter((x: any) => x.kind === "daily_anchor_reset")).toHaveLength(
+      0,
+    );
+    // A walk_incomplete for the shadow ref does not license moving develop.
+    await world.call("record_daily_check", {
+      expected_tips: before.tips,
+      tips: before.tips,
+      findings: [stuck("refs/heads/cf/shadow")],
+    });
+    expect(
+      (
+        await world.call("reset_daily_anchor", {
+          tips: { develop: "b".repeat(40), shadow: null },
+          reason: "skip",
+        })
+      ).status,
+    ).toBe(409);
+  });
+
+  it("M2: a valid reset leaves a visible anchor_reset finding; ack is refused until a run reported it", async () => {
+    await run();
+    await world.call("record_daily_check", {
+      expected_tips: daily()!.tips,
+      tips: daily()!.tips,
+      findings: [stuck()],
+    });
+    const good = { develop: "b".repeat(40), shadow: null };
+    expect((await world.call("reset_daily_anchor", { tips: good, reason: "stuck" })).status).toBe(
+      200,
+    );
+    expect(Object.keys(world.state().daily_findings)).toContain(AR(good.develop));
+    const msg = world.state().daily_findings[AR(good.develop)]!.message;
+    expect(msg).toContain("b".repeat(12));
+    expect(msg).toContain("確かめていない");
+    // (b) not reported yet → refused, finding stays
+    const early = await world.call("ack_daily_findings", {
+      keys: [AR(good.develop)],
+      reason: "ok",
+    });
+    expect(early).toMatchObject({ status: 409, body: { error: "not_yet_reported" } });
+    expect(world.state().daily_findings[AR(good.develop)]).toBeDefined();
+    // the next run's result carries it
+    expect(keysOf(await run())).toContain(AR(good.develop));
+    // (c) after a run it can be closed; the follow-up needs a later run too
+    const ok = await world.call("ack_daily_findings", { keys: [AR(good.develop)], reason: "seen" });
+    expect(ok.status).toBe(200);
+    const follow = "publisher-daily:findings_acked:-:-";
+    expect((await world.call("ack_daily_findings", { keys: [follow], reason: "x" })).status).toBe(
+      409,
+    );
+  });
+
+  it("L4: reset to shadow:null is refused when the previous shadow is set", async () => {
+    await run();
+    const tips = { develop: t, shadow: c0 };
+    await world.call("record_daily_check", {
+      expected_tips: daily()!.tips,
+      tips,
+      findings: [stuck()],
+    });
+    const r = await world.call("reset_daily_anchor", {
+      tips: { develop: "b".repeat(40), shadow: null },
+      reason: "x",
+    });
+    expect(r).toMatchObject({ status: 400, body: { error: "bad_tips" } });
+    expect(daily()!.tips).toEqual(tips);
+  });
+
+  it("L1/L2: ref-level findings survive the cap; the truncation message names the range", async () => {
+    const mk = (n: number): DailyFinding[] =>
+      Array.from({ length: n }, (_, i) => ({
+        key: `publisher-daily:path_outside_p:${"a".repeat(40)}:f${i}`,
+        kind: "path_outside_p",
+        sha: "a".repeat(40),
+        path: `f${i}`,
+        message: "m",
+      }));
+    const sr: DailyFinding = {
+      key: `publisher-daily:shadow_rewritten:${"d".repeat(40)}:-`,
+      kind: "shadow_rewritten",
+      sha: "d".repeat(40),
+      path: null,
+      message: "rewritten",
+    };
+    const out = capFindings([...mk(250), sr], "develop aaa→bbb");
+    expect(out).toHaveLength(200);
+    expect(out.map((f) => f.key)).toContain(sr.key);
+    expect(out[199]!.message).toContain("develop aaa→bbb");
+  });
+
+  it("L3: clipPath does not cut a surrogate pair", () => {
+    const path = `${"a".repeat(899)}😀${"b".repeat(200)}`;
+    const key = evaluateDailyCheck({
+      ledger: [],
+      app_commits: [],
+      shadow: { previous_tip: null, current_tip: null, contains_previous: null },
+      walk_problems: [{ ref: path, reason: "too_many_commits" }],
+    })[0]!.path!;
+    const head = key.split("…")[0]!;
+    expect(head).toBe("a".repeat(899));
   });
 
   it("record_daily_check is compare-and-set on the anchor (a racing run cannot move it back)", async () => {

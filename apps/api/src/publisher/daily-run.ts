@@ -31,7 +31,12 @@ import {
   withPublisherJobToken,
 } from "./app-config.js";
 import { DEVELOP_REF, GitHubReader } from "./commit-client.js";
-import { collectDailyCheckInput, type DailyCheckInput, evaluateDailyCheck } from "./daily-check.js";
+import {
+  collectDailyCheckInput,
+  type DailyCheckInput,
+  type DailyFinding,
+  evaluateDailyCheck,
+} from "./daily-check.js";
 import { DAILY_FINDING_KEY_PREFIX, MAX_DAILY_FINDINGS } from "./daily-state.js";
 import { type FetchLike, GitHubApiError, TokenScopeError } from "./github-app.js";
 
@@ -129,7 +134,7 @@ export async function runPublisherDailyCheck(
 
   let record: Record<string, unknown>;
   try {
-    const { collected, findings } = await withPublisherJobToken(
+    const { collected, findings, previous } = await withPublisherJobToken(
       config,
       "daily_check",
       { fetch: deps.fetch, nowMs: deps.nowMs },
@@ -147,24 +152,17 @@ export async function runPublisherDailyCheck(
           app_bot_login: PUBLISHER_APP_BOT_LOGIN,
           ledger,
         });
-        return { collected: c, findings: evaluateDailyCheck(c) };
+        return { collected: c, findings: evaluateDailyCheck(c), previous };
       },
     );
     // M1: the DO stores at most MAX_DAILY_FINDINGS; a bigger run is cut here and says so
     // (the anchor still advances: the commits were read, the report is what is shortened).
-    const sent =
-      findings.length > MAX_DAILY_FINDINGS
-        ? [
-            ...findings.slice(0, MAX_DAILY_FINDINGS - 1),
-            {
-              key: `${DAILY_FINDING_KEY_PREFIX}findings_truncated:-:-`,
-              kind: "findings_truncated" as const,
-              sha: null,
-              path: null,
-              message: `今回の検査の知らせが ${findings.length} 件あり、先頭の ${MAX_DAILY_FINDINGS - 1} 件だけを残した（残りは commit を直接確かめる）`,
-            },
-          ]
-        : findings;
+    const nextTips = collected.tips ?? previous;
+    const sh = (v: string | null) => (v === null ? "なし" : v.slice(0, 12));
+    const range = `develop ${sh(previous.develop)}→${sh(nextTips.develop)}、cf/shadow ${sh(
+      previous.shadow,
+    )}→${sh(nextTips.shadow)}`;
+    const sent = capFindings(findings, range);
     record = { expected_tips: expected, tips: collected.tips, findings: sent };
     log(`publisher daily: ${findings.length} finding(s); tips=${JSON.stringify(collected.tips)}`);
   } catch (err) {
@@ -186,4 +184,34 @@ export async function runPublisherDailyCheck(
     ];
   }
   return problemsOf(saved.body);
+}
+
+/** Ref-level findings are never cut by the cap (L1): they say the check itself is unsound. */
+const REF_LEVEL_KINDS = new Set([
+  "walk_incomplete",
+  "develop_rewritten",
+  "shadow_missing",
+  "shadow_rewritten",
+  "anchor_reset",
+  "abandoned_commit_on_ref",
+]);
+const isRefLevel = (f: DailyFinding) => f.sha === null || REF_LEVEL_KINDS.has(f.kind);
+
+export function capFindings(findings: DailyFinding[], range: string): DailyFinding[] {
+  if (findings.length <= MAX_DAILY_FINDINGS) return findings;
+  // Stable: ref-level first, then per-path / per-commit in their original order.
+  const sorted = [
+    ...findings.filter((f) => isRefLevel(f)),
+    ...findings.filter((f) => !isRefLevel(f)),
+  ];
+  return [
+    ...sorted.slice(0, MAX_DAILY_FINDINGS - 1),
+    {
+      key: `${DAILY_FINDING_KEY_PREFIX}findings_truncated:-:-`,
+      kind: "findings_truncated" as const,
+      sha: null,
+      path: null,
+      message: `今回の検査の知らせが ${findings.length} 件あり、先頭の ${MAX_DAILY_FINDINGS - 1} 件だけを残した（歩いた範囲: ${range}。残りは commit を直接確かめる）`,
+    },
+  ];
 }

@@ -28,6 +28,7 @@
 import type { DailyFinding } from "./daily-check.js";
 import {
   alert,
+  CHANNEL_REF,
   type DailyCheckMeta,
   type LedgerEntry,
   type PublisherState,
@@ -44,6 +45,8 @@ export const MAX_DAILY_FINDINGS = 200;
 export const DAILY_FAIL_ALERT_STREAK = 2;
 export const DAILY_FINDING_KEY_PREFIX = "publisher-daily:";
 // daily-check.ts `finding()`: `publisher-daily:<kind>:<sha or ->:<path or ->` (a path may hold any character but a line break).
+const DEVELOP_REF = "refs/heads/develop";
+const STAGE3_REF = CHANNEL_REF.shadow;
 const KEY_RE = /^publisher-daily:[a-z_]{1,40}:(?:[0-9a-f]{40}|-):[^\r\n]{1,1000}$/;
 const FINDING_KINDS_RE = /^[a-z_]{1,40}$/;
 const ERROR_RE = /^[a-z0-9_]{1,64}$/;
@@ -264,6 +267,19 @@ export function ackDailyFindings(
   }
   const reason = reasonOf(req.reason);
   if (reason === null) return refuse(400, "reason_required");
+  // M2: a reset's own finding (and the follow-up of an ack) must be reported by a daily run
+  // at least once before anyone can close it: no silent reset-then-ack inside one window.
+  const lastRun = metaOf(s).last_run_at;
+  for (const k of keys as string[]) {
+    const f = s.daily_findings[k];
+    if (
+      f &&
+      (f.kind === "anchor_reset" || k === ACKED_KEY) &&
+      (lastRun === null || f.first_seen_at >= lastRun)
+    ) {
+      return refuse(409, "not_yet_reported");
+    }
+  }
   const acked: string[] = [];
   const unknown: string[] = [];
   for (const k of keys as string[]) {
@@ -311,6 +327,35 @@ export function resetDailyAnchor(
   const reason = reasonOf(req.reason);
   if (reason === null) return refuse(400, "reason_required");
   const m = metaOf(s);
+  // L4: the shadow anchor never goes back to null once seen.
+  if (m.tips !== null && m.tips.shadow !== null && next.shadow === null) {
+    return refuse(400, "bad_tips");
+  }
+  // M2: only for a stuck anchor: an open walk_incomplete finding for a ref whose tip this
+  // changes, or a fail streak that is already alerted. Otherwise it is a silent skip.
+  const stuckWalk = Object.values(s.daily_findings).some(
+    (f) =>
+      f.kind === "walk_incomplete" &&
+      ((f.path === DEVELOP_REF && m.tips !== null && next.develop !== m.tips.develop) ||
+        (f.path === STAGE3_REF && next.shadow !== (m.tips?.shadow ?? null))),
+  );
+  if (!stuckWalk && m.fail_streak < DAILY_FAIL_ALERT_STREAK) {
+    return refuse(409, "reset_not_needed");
+  }
+  const sh = (v: string | null) => (v === null ? "なし" : v.slice(0, 12));
+  const key = `${DAILY_FINDING_KEY_PREFIX}anchor_reset:${next.develop}:-`;
+  const prevF = s.daily_findings[key];
+  s.daily_findings[key] = {
+    key,
+    kind: "anchor_reset",
+    sha: next.develop,
+    path: null,
+    message: `オペレーターが検査の起点を手で動かした（develop ${sh(m.tips?.develop ?? null)} → ${sh(
+      next.develop,
+    )}、cf/shadow ${sh(m.tips?.shadow ?? null)} → ${sh(next.shadow)}。理由: ${reason}）。この間の commit は確かめていない`,
+    first_seen_at: prevF?.first_seen_at ?? ctx.now,
+    last_seen_at: ctx.now,
+  };
   alert(
     s,
     ctx.now,
