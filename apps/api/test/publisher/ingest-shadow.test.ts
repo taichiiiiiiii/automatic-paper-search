@@ -1,0 +1,378 @@
+// design 57 §5.6 (#964, stage 3 PR8e-3b): the ingest endpoint end to end —
+// the route with the ingest token(s), the REAL Publisher DO (in-memory
+// storage), the fake GitHub with a contents: read App token. Nothing is
+// queued and nothing is written to GitHub; one row per writer run attempt.
+//
+// Paths are built from SERVED_REPO_PREFIX (this test reads no repo file, so
+// it stays out of the gate's data-only test selection, G8).
+import { createHash, generateKeyPairSync } from "node:crypto";
+import {
+  isServedRepoPath,
+  SERVED_EXACT_PATHS,
+  SERVED_REPO_PREFIX,
+  servedFilesDigestText,
+} from "@paperpilot/core/served-paths";
+import { beforeEach, describe, expect, it } from "vitest";
+import { fromRows, Publisher, type PublisherBackend } from "../../src/durable/publisher-object.js";
+import { PUBLISHER_REPO } from "../../src/publisher/app-config.js";
+import {
+  INGEST_SHADOW_SCHEMA,
+  ingestMatch,
+  MAX_INGEST_SHADOWS,
+  parseIngestNotice,
+} from "../../src/publisher/ingest-shadow.js";
+import type { PublisherState } from "../../src/publisher/rules.js";
+import { createPublisherJobsHandler, ingestTokenMatches } from "../../src/routes/publisher-jobs.js";
+import type { Env } from "../../src/types.js";
+import { FakeGitHub } from "./fake-github.js";
+import { memoryState } from "./harness.js";
+
+const KEY = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+}).privateKey;
+const NEW = "ingest-new-0123456789abcdef";
+const OLD = "ingest-old-0123456789abcdef";
+const OP = "operator-token-0123456789";
+const ALPHA = `${SERVED_REPO_PREFIX}themes/alpha/lineage.json`;
+const ALPHA_FEED = `${SERVED_REPO_PREFIX}themes/alpha/feed.xml`;
+const CONF = `${SERVED_REPO_PREFIX}cvpr-2026/lineage.json`;
+
+let gh: FakeGitHub;
+let storage: ReturnType<typeof memoryState>;
+let pub: Publisher;
+let publisher: PublisherBackend;
+let clock: number;
+let c0: string;
+let T: string;
+
+const state = (): PublisherState => fromRows(new Map(storage.data));
+const env = (over: Record<string, unknown> = {}) =>
+  ({
+    PUBLISHER_ENABLED: "1",
+    GITHUB_APP_PRIVATE_KEY: KEY,
+    GITHUB_APP_ID: "6393265",
+    GITHUB_APP_INSTALLATION_ID: "197390234",
+    PUBLISHER_TOKEN: OP,
+    PUBLISHER_INGEST_TOKEN: NEW,
+    ...over,
+  }) as unknown as Env;
+const handler = () =>
+  createPublisherJobsHandler({ publisher: () => publisher, fetch: gh.fetch, now: () => clock });
+const req = (body: unknown, token: string | null = NEW) =>
+  new Request("https://api.test/api/publisher-jobs/ingest", {
+    method: "POST",
+    headers: {
+      ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+const post = async (body: unknown, e = env(), token: string | null = NEW) => {
+  const r = await handler()(req(body, token), e, "ingest");
+  return { status: r.status, body: (await r.json().catch(() => null)) as Record<string, unknown> };
+};
+
+/** The writer's digest of `commit` (what ingestShadowCli.ts computes with git ls-tree). */
+function writerDigest(commit: string): { sha: string; n: number } {
+  const flat = gh.flat(gh.commits.get(commit)!.tree);
+  const byPath: Record<string, string> = {};
+  for (const [p, e] of flat) {
+    if (isServedRepoPath(p)) byPath[p] = e.sha;
+  }
+  return {
+    sha: createHash("sha256").update(servedFilesDigestText(byPath), "utf8").digest("hex"),
+    n: Object.keys(byPath).length,
+  };
+}
+
+const allMatch = (): Record<string, "match" | "mismatch" | "missing"> =>
+  Object.fromEntries(SERVED_EXACT_PATHS.map((p) => [p, "match" as const]));
+function notice(over: Record<string, unknown> = {}, commit = T) {
+  const d = writerDigest(commit);
+  return {
+    schema: INGEST_SHADOW_SCHEMA,
+    source: "theme-feeds",
+    run_id: "4242",
+    run_attempt: 1,
+    commit,
+    served_blobs_sha256: d.sha,
+    served_files: d.n,
+    as_of: "2026-12-26T00:00:00Z",
+    aggregates: allMatch(),
+    error: null,
+    ...over,
+  };
+}
+
+const githubWrites = () =>
+  gh.requests.filter(
+    (r) => r.method !== "GET" && r.path.startsWith("/repos/") && !r.path.endsWith("/access_tokens"),
+  );
+
+beforeEach(() => {
+  clock = Date.UTC(2026, 11, 26, 1, 0, 0);
+  gh = new FakeGitHub({ owner: PUBLISHER_REPO.owner, repo: PUBLISHER_REPO.repo });
+  const base: Record<string, string> = {
+    "apps/web/app/page.tsx": "page",
+    [ALPHA]: '{"theme":"alpha"}\n',
+    [CONF]: '{"conf":1}\n',
+  };
+  for (const p of SERVED_EXACT_PATHS) base[p] = `{"agg":"${p}"}\n`;
+  c0 = gh.seedCommit([], base);
+  T = gh.seedCommit([c0], { [ALPHA_FEED]: "<feed/>\n" });
+  gh.refs.set("heads/develop", T);
+  storage = memoryState();
+  pub = new Publisher(storage.state, {}, { now: () => clock, channels: ["shadow"] });
+  publisher = (op, body) =>
+    pub.fetch(
+      new Request(`https://publisher.internal/${op}`, {
+        method: op === "state" ? "GET" : "POST",
+        headers: { "content-type": "application/json" },
+        ...(op === "state" ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+});
+
+describe("POST /api/publisher-jobs/ingest: auth (D-56-16, its own token, rotation)", () => {
+  it("off: the plain 404, no DO, no GitHub", async () => {
+    for (const flag of [undefined, "", "0", "true"]) {
+      const r = await handler()(req(notice()), env({ PUBLISHER_ENABLED: flag }), "ingest");
+      expect(r.status).toBe(404);
+    }
+    expect(gh.requests).toHaveLength(0);
+    expect(storage.data.size).toBe(0);
+  });
+
+  it("no ingest token configured: 503; the operator's PUBLISHER_TOKEN is not an ingest token", async () => {
+    expect(
+      (await post(notice(), env({ PUBLISHER_INGEST_TOKEN: undefined }), OP)).body,
+    ).toMatchObject({ error: "ingest_not_configured" });
+    // OP against a configured ingest token: refused.
+    expect((await post(notice(), env(), OP)).status).toBe(401);
+    // An ingest token equal to PUBLISHER_TOKEN is a misconfiguration (least privilege).
+    const same = await post(notice(), env({ PUBLISHER_INGEST_TOKEN: OP }), OP);
+    expect(same).toMatchObject({
+      status: 503,
+      body: { error: "ingest_token_reuses_publisher_token" },
+    });
+    const samePrev = await post(notice(), env({ PUBLISHER_INGEST_TOKEN_PREVIOUS: OP }), NEW);
+    expect(samePrev.status).toBe(503);
+    expect(gh.requests).toHaveLength(0);
+    expect(storage.data.size).toBe(0);
+  });
+
+  it("rotation: the new and the old token are both accepted; anything else 401", async () => {
+    const e = env({ PUBLISHER_INGEST_TOKEN_PREVIOUS: OLD });
+    expect((await post(notice({ run_id: "1" }), e, NEW)).status).toBe(200);
+    expect((await post(notice({ run_id: "2" }), e, OLD)).status).toBe(200);
+    for (const bad of [null, "", "x", `${NEW}x`, NEW.slice(0, -1), OLD.toUpperCase()]) {
+      expect((await post(notice({ run_id: "3" }), e, bad)).status, String(bad)).toBe(401);
+    }
+    // After the rotation (old removed), the old token is refused.
+    expect((await post(notice({ run_id: "4" }), env(), OLD)).status).toBe(401);
+    expect(Object.keys(state().ingest_shadows).sort()).toEqual([
+      "theme-feeds:1:1",
+      "theme-feeds:2:1",
+    ]);
+  });
+
+  it("the comparison checks every configured token, always (no short cut on the first hit)", async () => {
+    // Behavioural check of the helper: both orders and both hits give the same answer.
+    expect(await ingestTokenMatches(NEW, [NEW, OLD])).toBe(true);
+    expect(await ingestTokenMatches(OLD, [NEW, OLD])).toBe(true);
+    expect(await ingestTokenMatches("nope", [NEW, OLD])).toBe(false);
+    expect(await ingestTokenMatches(NEW, [])).toBe(false);
+  });
+});
+
+describe("POST /api/publisher-jobs/ingest: the ingest shadow record and the match rate", () => {
+  it("a matching commit: recorded, match=true, no queue item, no GitHub write, a read token revoked", async () => {
+    const r = await post(notice());
+    expect(r).toMatchObject({
+      status: 200,
+      body: { ok: true, recorded: true, match: true, tree_match: true, rebuild_match: true },
+    });
+    const s = state();
+    expect(Object.keys(s.queue)).toHaveLength(0);
+    expect(Object.keys(s.versions)).toHaveLength(0);
+    const row = s.ingest_shadows["theme-feeds:4242:1"]!;
+    expect(row).toMatchObject({
+      commit: T,
+      received_at: clock,
+      publisher: { on_develop: true, error: null },
+      match: true,
+    });
+    expect(row.publisher.served_blobs_sha256).toBe(writerDigest(T).sha);
+    expect(githubWrites()).toHaveLength(0);
+    const grants = gh.requests.filter((x) => x.path.endsWith("/access_tokens"));
+    expect(grants.map((g) => g.body)).toEqual([
+      { repositories: [PUBLISHER_REPO.repo], permissions: { contents: "read" } },
+    ]);
+    expect([...gh.tokens.values()].every((t) => t.revoked)).toBe(true);
+    // The state summary carries the rate.
+    const st = (await (await publisher("state", {})).json()) as Record<string, any>;
+    expect(st.ingest_shadow).toMatchObject({
+      received: 1,
+      measured: 1,
+      matched: 1,
+      match_rate: 1,
+      by_source: { "theme-feeds": { received: 1, match_rate: 1 }, "regen-themes": { received: 0 } },
+    });
+  });
+
+  it("an aggregate that rebuilt differently: match=false, alerted; the rate counts it", async () => {
+    await post(notice({ run_id: "1" }));
+    const agg = allMatch();
+    agg[SERVED_EXACT_PATHS[1]!] = "mismatch";
+    const r = await post(notice({ run_id: "2", aggregates: agg }));
+    expect(r.body).toMatchObject({
+      recorded: true,
+      match: false,
+      rebuild_match: false,
+      tree_match: true,
+    });
+    const s = state();
+    expect(s.ingest_stats.all).toEqual({ received: 2, measured: 2, matched: 1 });
+    expect(s.alerts.map((a) => a.kind)).toContain("ingest_shadow_mismatch");
+  });
+
+  it("the writer's digest differs from what the Worker reads (bytes it did not publish): match=false", async () => {
+    const r = await post(notice({ served_blobs_sha256: "f".repeat(64) }));
+    expect(r.body).toMatchObject({ match: false, tree_match: false, rebuild_match: true });
+  });
+
+  it("a commit develop cannot reach (a PR branch): match=false, never measured as a pass", async () => {
+    const side = gh.seedCommit([c0], { [ALPHA_FEED]: "<feed>side</feed>\n" });
+    const r = await post(notice({}, side));
+    expect(r.body).toMatchObject({ recorded: true, match: false });
+    expect(state().ingest_shadows["theme-feeds:4242:1"]!.publisher.on_develop).toBe(false);
+  });
+
+  it("a GitHub 5xx on the Worker's read: recorded unmeasured (match null), the rate excludes it", async () => {
+    gh.faults.push({ method: "GET", path: /\/git\/trees\//, status: 502 });
+    const r = await post(notice());
+    expect(r.body).toMatchObject({ recorded: true, match: null, publisher_error: "github_502" });
+    expect(state().ingest_stats.all).toEqual({ received: 1, measured: 0, matched: 0 });
+    const st = (await (await publisher("state", {})).json()) as Record<string, any>;
+    expect(st.ingest_shadow.match_rate).toBeNull();
+  });
+
+  it("App settings missing: recorded unmeasured with the code only (no key material)", async () => {
+    const r = await post(notice(), env({ GITHUB_APP_PRIVATE_KEY: undefined }));
+    expect(r.status).toBe(200);
+    expect(r.body.match).toBeNull();
+    expect(String(r.body.publisher_error)).toMatch(/^[a-z_]+$/);
+    expect(JSON.stringify(r.body)).not.toContain("BEGIN");
+    expect(gh.requests).toHaveLength(0);
+  });
+
+  it("a failed rebuild on the writer: rebuild_match null, match null", async () => {
+    const r = await post(notice({ aggregates: null, error: "rebuild_failed" }));
+    expect(r.body).toMatchObject({ match: null, rebuild_match: null, tree_match: true });
+  });
+
+  it("the same run attempt twice: one row (duplicate); a different notice under the same key: 409", async () => {
+    expect((await post(notice())).body).toMatchObject({ recorded: true });
+    expect((await post(notice())).body).toMatchObject({ recorded: false, duplicate: true });
+    const c = await post(notice({ served_files: 99 }));
+    expect(c).toMatchObject({ status: 409, body: { error: "ingest_shadow_conflict" } });
+    expect(state().ingest_stats.all!.received).toBe(1);
+    // A re-run (attempt 2) is its own row.
+    expect((await post(notice({ run_attempt: 2 }))).body).toMatchObject({ recorded: true });
+  });
+
+  it("bad bodies are 400 with a code; nothing recorded, no GitHub", async () => {
+    const cases: Array<[unknown, string]> = [
+      [{ ...notice(), extra: 1 }, "invalid_body"],
+      [notice({ schema: "v0" }), "bad_schema"],
+      [notice({ source: "theme-on-demand" }), "bad_source"],
+      [notice({ commit: "HEAD" }), "bad_commit"],
+      [notice({ run_id: "1e3" }), "bad_run_id"],
+      [notice({ run_attempt: 0 }), "bad_run_attempt"],
+      [notice({ served_blobs_sha256: "x" }), "bad_served_blobs_sha256"],
+      [notice({ aggregates: { [ALPHA]: "match" } }), "bad_aggregates"],
+      [notice({ error: "Command failed: /home/x" }), "bad_error"],
+      [notice({ error: "rebuild_failed" }), "bad_aggregates"],
+      [notice({ as_of: "yesterday" }), "bad_as_of"],
+    ];
+    for (const [body, error] of cases) {
+      expect(await post(body), error).toMatchObject({ status: 400, body: { error } });
+    }
+    expect(gh.requests).toHaveLength(0);
+    expect(storage.data.size).toBe(0);
+  });
+
+  it("rows are bounded (oldest dropped), the cumulative counts are not", async () => {
+    const s0 = state();
+    const dummy = parseIngestNotice(notice());
+    // Fill through the DO's internal op directly (the route's GitHub reads are not the point here).
+    for (let i = 0; i < MAX_INGEST_SHADOWS + 5; i += 1) {
+      clock += 1000;
+      const r = await publisher("record_ingest_shadow", {
+        notice: { ...dummy, run_id: String(i + 1) },
+        publisher: {
+          on_develop: true,
+          served_blobs_sha256: dummy.served_blobs_sha256,
+          served_files: 1,
+          error: null,
+        },
+      });
+      expect(r.status).toBe(200);
+    }
+    const s = state();
+    expect(Object.keys(s0.ingest_shadows)).toHaveLength(0);
+    expect(Object.keys(s.ingest_shadows)).toHaveLength(MAX_INGEST_SHADOWS);
+    expect(s.ingest_shadows["theme-feeds:1:1"]).toBeUndefined();
+    expect(s.ingest_shadows[`theme-feeds:${MAX_INGEST_SHADOWS + 5}:1`]).toBeDefined();
+    expect(s.ingest_stats.all).toEqual({
+      received: MAX_INGEST_SHADOWS + 5,
+      measured: MAX_INGEST_SHADOWS + 5,
+      matched: MAX_INGEST_SHADOWS + 5,
+    });
+  });
+
+  it("the operator route cannot write rows: record_ingest_shadow is internal", async () => {
+    const { PUBLISHER_OPS, PUBLISHER_INTERNAL_OPS } = await import(
+      "../../src/durable/publisher-object.js"
+    );
+    expect(PUBLISHER_OPS as readonly string[]).not.toContain("record_ingest_shadow");
+    expect(PUBLISHER_INTERNAL_OPS as readonly string[]).toContain("record_ingest_shadow");
+  });
+});
+
+describe("ingestMatch (pure)", () => {
+  const n = parseIngestNotice({
+    schema: INGEST_SHADOW_SCHEMA,
+    source: "regen-themes",
+    run_id: "1",
+    run_attempt: 1,
+    commit: "a".repeat(40),
+    served_blobs_sha256: "b".repeat(64),
+    served_files: 3,
+    as_of: null,
+    aggregates: allMatch(),
+    error: null,
+  });
+  const side = (over: Record<string, unknown> = {}) => ({
+    on_develop: true,
+    served_blobs_sha256: "b".repeat(64),
+    served_files: 3,
+    error: null,
+    ...over,
+  });
+  it("match only when on develop, the digests agree and every aggregate matched", () => {
+    expect(ingestMatch(n, side())).toEqual({ tree_match: true, rebuild_match: true, match: true });
+    expect(ingestMatch(n, side({ on_develop: false })).match).toBe(false);
+    expect(ingestMatch(n, side({ served_blobs_sha256: "c".repeat(64) })).match).toBe(false);
+    expect(
+      ingestMatch(n, side({ on_develop: null, served_blobs_sha256: null, error: "github_502" })),
+    ).toEqual({ tree_match: null, rebuild_match: true, match: null });
+    const missing = {
+      ...n,
+      aggregates: { ...allMatch(), [SERVED_EXACT_PATHS[0]!]: "missing" as const },
+    };
+    expect(ingestMatch(missing, side()).match).toBe(false);
+  });
+});

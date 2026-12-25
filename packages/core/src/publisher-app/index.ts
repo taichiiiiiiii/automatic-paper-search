@@ -27,3 +27,14 @@ export function isPublisherAppIdentity(name: string | null, email: string | null
   const plus = /^[0-9]+\+/.exec(email);
   return (plus ? email.slice(plus[0].length) : email).toLowerCase() === BOT_NOREPLY.toLowerCase();
 }
+
+/**
+ * #964 (design 57 §5.6, stage 3 PR8e-3b): the ingest-shadow notice a GitHub
+ * writer posts to the Publisher (apps/pipeline `ingestShadowCli.ts` →
+ * apps/api `POST /api/publisher-jobs/ingest`). Shared so both sides agree.
+ */
+export const INGEST_SHADOW_SCHEMA = "paperpilot-ingest-shadow-v1";
+/** The writers that post ingest shadows (one per workflow file). */
+export const INGEST_SHADOW_SOURCES = ["regen-themes", "theme-feeds", "collect-weekly"] as const;
+/** The Worker route of the notice. */
+export const INGEST_SHADOW_ROUTE = "/api/publisher-jobs/ingest";

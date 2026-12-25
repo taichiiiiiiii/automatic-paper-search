@@ -14,18 +14,47 @@
 // The job runs inline (a handful of GitHub and R2 calls, seconds) and the
 // answer is its outcome. Nothing here writes develop: the commit client's
 // only ref is cf/shadow.
+//
+// POST /api/publisher-jobs/ingest (#964, PR8e-3b, D-56-16 ★a) — a GitHub
+// writer's ingest shadow (src/publisher/ingest-shadow.ts). Its own token,
+// never PUBLISHER_TOKEN (the ingest token can record a notice, nothing
+// else): PUBLISHER_INGEST_TOKEN, and during a 90-day rotation the old one
+// in PUBLISHER_INGEST_TOKEN_PREVIOUS; both are compared every time
+// (constant time, no short cut). An ingest token equal to PUBLISHER_TOKEN is
+// a misconfiguration (503). The Worker reads the commit itself with the
+// App's `contents: read` token and records one row through the DO's
+// internal `record_ingest_shadow`. No queue item, no GitHub write.
 
+import { servedFilesDigestText } from "@paperpilot/core/served-paths";
 import type { PublisherBackend } from "../durable/publisher-object.js";
 import { contentTypeAllowed, readBoundedBody } from "../lib/bounded-body.js";
-import { AppConfigError, publisherAppConfig } from "../publisher/app-config.js";
-import type { FetchLike } from "../publisher/github-app.js";
-import { type ReleaseBucket, runShadowBuild } from "../publisher/shadow-build.js";
+import {
+  AppConfigError,
+  type PublisherAppConfig,
+  publisherAppConfig,
+  withPublisherJobToken,
+} from "../publisher/app-config.js";
+import { GitHubReader } from "../publisher/commit-client.js";
+import { type FetchLike, GitHubApiError, TokenScopeError } from "../publisher/github-app.js";
+import {
+  type IngestNotice,
+  IngestNoticeRefusal,
+  type IngestPublisherSide,
+  parseIngestNotice,
+} from "../publisher/ingest-shadow.js";
+import {
+  type ReleaseBucket,
+  runShadowBuild,
+  ShadowBuildRefusal,
+  servedBlobsAt,
+  tipOnDevelop,
+} from "../publisher/shadow-build.js";
 import type { Env } from "../types.js";
 import { tokenMatches } from "./pacer.js";
 import { bearer, publisherEnabled, reply } from "./publisher.js";
 
 const MAX_BODY_BYTES = 4 * 1024;
-export const PUBLISHER_JOBS = ["shadow-build"] as const;
+export const PUBLISHER_JOBS = ["shadow-build", "ingest"] as const;
 
 export interface PublisherJobsDeps {
   publisher?: (env: Env) => PublisherBackend;
@@ -61,6 +90,7 @@ export function createPublisherJobsHandler(
     ) {
       return new Response("Not Found", { status: 404 });
     }
+    if (job === "ingest") return handleIngest(deps, request, env);
     const expected = env.PUBLISHER_TOKEN;
     if (typeof expected !== "string" || expected.length === 0) {
       return reply({ ok: false, error: "publisher_not_configured" }, 503);
@@ -119,4 +149,163 @@ export function createPublisherJobsHandler(
       return reply({ ok: false, error: "publisher_unavailable" }, 503);
     }
   };
+}
+
+// ------------------------------------------------------------ ingest (#964)
+
+const MAX_INGEST_BODY_BYTES = 4 * 1024;
+
+/** The configured ingest tokens (the current one, and the old one during a rotation). */
+export function ingestTokens(env: Env): string[] {
+  return [env.PUBLISHER_INGEST_TOKEN, env.PUBLISHER_INGEST_TOKEN_PREVIOUS].filter(
+    (t): t is string => typeof t === "string" && t.length > 0,
+  );
+}
+
+/** Constant time over every configured token: each one is compared, always. */
+export async function ingestTokenMatches(given: string, tokens: readonly string[]) {
+  const hits = await Promise.all(tokens.map((t) => tokenMatches(given, t)));
+  return hits.reduce((a, b) => a || b, false);
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const d = new Uint8Array(
+    await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(text) as unknown as BufferSource,
+    ),
+  );
+  return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function readErrorCode(err: unknown): string {
+  if (err instanceof ShadowBuildRefusal) return err.code;
+  if (err instanceof GitHubApiError) return `github_${err.status}`;
+  if (err instanceof TokenScopeError) return "token_scope";
+  if (err instanceof AppConfigError) return err.code;
+  return "unexpected";
+}
+
+/**
+ * The Worker's own read of the writer's commit (App token `contents: read`,
+ * revoked afterwards): reachable from develop, and the served blobs digest
+ * (`servedFilesDigestText` over {path: git blob id}, the same text the
+ * writer hashed). Never throws: a failure is the side's `error`.
+ */
+export async function measureIngestCommit(
+  config: PublisherAppConfig,
+  deps: { fetch: FetchLike; now: () => number },
+  commit: string,
+): Promise<IngestPublisherSide> {
+  try {
+    return await withPublisherJobToken(
+      config,
+      "daily_check",
+      { fetch: deps.fetch, nowMs: deps.now() },
+      async (token) => {
+        const reader = new GitHubReader(deps.fetch, token, config.repo);
+        if (!(await tipOnDevelop(reader, commit))) {
+          return { on_develop: false, served_blobs_sha256: null, served_files: null, error: null };
+        }
+        const blobs = await servedBlobsAt(reader, commit);
+        const byPath = Object.fromEntries([...blobs].map(([path, b]) => [path, b.sha]));
+        return {
+          on_develop: true,
+          served_blobs_sha256: await sha256Hex(servedFilesDigestText(byPath)),
+          served_files: blobs.size,
+          error: null,
+        };
+      },
+    );
+  } catch (err) {
+    return {
+      on_develop: null,
+      served_blobs_sha256: null,
+      served_files: null,
+      error: readErrorCode(err),
+    };
+  }
+}
+
+async function handleIngest(deps: PublisherJobsDeps, request: Request, env: Env) {
+  const tokens = ingestTokens(env);
+  if (tokens.length === 0) return reply({ ok: false, error: "ingest_not_configured" }, 503);
+  if (typeof env.PUBLISHER_TOKEN === "string" && tokens.includes(env.PUBLISHER_TOKEN)) {
+    // Least privilege: the writers' token must not also open the operator routes.
+    return reply({ ok: false, error: "ingest_token_reuses_publisher_token" }, 503);
+  }
+  const given = bearer(request);
+  if (given === null || !(await ingestTokenMatches(given, tokens))) {
+    return reply({ ok: false, error: "unauthorized" }, 401);
+  }
+  let publisher: PublisherBackend;
+  try {
+    if (!deps.publisher) throw new TypeError("no publisher backend");
+    publisher = deps.publisher(env);
+  } catch {
+    return reply({ ok: false, error: "publisher_unavailable" }, 503);
+  }
+  if (!contentTypeAllowed(request)) return reply({ ok: false, error: "invalid_content_type" }, 415);
+  const read = await readBoundedBody(request, MAX_INGEST_BODY_BYTES);
+  if (!read.ok) return reply({ ok: false, error: "invalid_body" }, read.status);
+  let notice: IngestNotice;
+  try {
+    notice = parseIngestNotice(JSON.parse(read.text));
+  } catch (err) {
+    const code = err instanceof IngestNoticeRefusal ? err.code : "invalid_body";
+    return reply({ ok: false, error: code }, 400);
+  }
+  const now = deps.now ?? Date.now;
+  let side: IngestPublisherSide;
+  try {
+    const config = publisherAppConfig(env);
+    side =
+      config === null
+        ? { on_develop: null, served_blobs_sha256: null, served_files: null, error: "app_config" }
+        : await measureIngestCommit(config, { fetch: deps.fetch, now }, notice.commit);
+  } catch (err) {
+    side = {
+      on_develop: null,
+      served_blobs_sha256: null,
+      served_files: null,
+      error: err instanceof AppConfigError ? err.code : "app_config_invalid",
+    };
+  }
+  try {
+    const res = await publisher("record_ingest_shadow", { notice, publisher: side });
+    let body: Record<string, unknown> = {};
+    try {
+      const parsed = (await res.json()) as unknown;
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
+        body = parsed as Record<string, unknown>;
+    } catch {
+      body = {};
+    }
+    if (res.status !== 200) {
+      const error = typeof body.error === "string" ? body.error : `http_${res.status}`;
+      return reply(
+        { ok: false, error },
+        res.status === 409 || res.status === 400 ? res.status : 503,
+      );
+    }
+    deps.log?.(
+      `publisher ingest: ${notice.source} ${notice.run_id}/${notice.run_attempt} ${notice.commit.slice(0, 12)} match=${String(body.match ?? null)}`,
+    );
+    const pick = (k: string) => (k in body ? { [k]: body[k] } : {});
+    return reply(
+      {
+        ok: true,
+        ...pick("recorded"),
+        ...pick("duplicate"),
+        ...pick("key"),
+        ...pick("match"),
+        ...pick("tree_match"),
+        ...pick("rebuild_match"),
+        ...(side.error ? { publisher_error: side.error } : {}),
+      },
+      200,
+    );
+  } catch {
+    return reply({ ok: false, error: "publisher_unavailable" }, 503);
+  }
 }
