@@ -367,7 +367,7 @@ export class Stage3CommitClient extends GitHubReader {
           message,
         );
       }
-      return { ok: true, ref: STAGE3_REF, sha };
+      return refAnswer("POST", body, sha);
     }
     const { status, body } = await this.write(
       "PATCH",
@@ -386,6 +386,20 @@ export class Stage3CommitClient extends GitHubReader {
         message,
       );
     }
-    return { ok: true, ref: STAGE3_REF, sha };
+    return refAnswer("PATCH", body, sha);
   }
+}
+
+/**
+ * #958 (#952 review low 3): a 2xx ref answer must name the sha that was
+ * sent (`object.sha`). Anything else is not GitHub's refusal, so the caller
+ * treats it like a lost answer (`ref_update_unknown`, S6) — the ref may or
+ * may not have moved.
+ */
+function refAnswer(method: string, body: unknown, sha: string): RefUpdate {
+  const got = (body as { object?: { sha?: unknown } } | null)?.object?.sha;
+  if (got !== sha) {
+    throw new TypeError(`${method} ${STAGE3_REF}: the answer does not name the commit sent`);
+  }
+  return { ok: true, ref: STAGE3_REF, sha };
 }

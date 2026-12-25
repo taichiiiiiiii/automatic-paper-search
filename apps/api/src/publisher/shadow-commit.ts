@@ -39,7 +39,7 @@ import {
   type Stage3CommitClient,
 } from "./commit-client.js";
 import { GitHubApiError } from "./github-app.js";
-import type { JobKind } from "./rules.js";
+import { type JobKind, parseGateSummary } from "./rules.js";
 
 /** D-57-8: re-applies of the same tree on a moved cf/shadow tip. */
 export const SHADOW_REAPPLY_MAX = 5;
@@ -68,6 +68,22 @@ export interface ShadowCommitRequest {
   between?: (step: ShadowCommitStep, versionId: string) => Promise<void> | void;
 }
 
+/**
+ * #958 (#952 review low 6): the `prepare_commit` refusals after which the
+ * job may hand the item back (`done(retry)`): the lease or the channel state
+ * moved under the job. Everything else (a manifest that does not match the
+ * gate, a bad version state, a missing ledger row) is a defect of this
+ * build; retrying the same bytes cannot fix it.
+ */
+export const PREPARE_RETRYABLE_ERRORS: ReadonlySet<string> = new Set([
+  "stale_lease",
+  "rollback_hold",
+  "epoch_mismatch",
+  "version_changed",
+  "tip_not_reverted_tip",
+  "storage_error",
+]);
+
 export type ShadowCommitStep =
   | "registered"
   | "commit_created"
@@ -93,13 +109,16 @@ export type ShadowCommitOutcome =
         | "register_version"
         | "create_commit"
         | "ledger_created"
+        | "write_manifest"
         | "prepare_commit"
         | "ref_update";
       /**
-       * DO error code, `reapply_exhausted`, `ref_missing` (cf/shadow vanished
-       * under the job: never silently re-created) or `ref_update_unknown`
-       * (the answer was lost; the version is abandoned and the next claim
-       * resolves the commit, S6).
+       * DO error code, `gate_tip_mismatch` (the verdict was not made at
+       * `base_tip`: nothing written), `manifest_failed` (writing the manifest
+       * threw; abandoned, retryable), `reapply_exhausted`, `ref_missing`
+       * (cf/shadow vanished under the job: never silently re-created) or
+       * `ref_update_unknown` (the answer was lost or unreadable; the version
+       * is abandoned and the next claim resolves the commit, S6).
        */
       reason: string;
       /** The caller may hand the item back with `done(retry)`. */
@@ -140,6 +159,23 @@ export async function commitVersionToShadow(
   const problems = allowListProblems(req.kind, req.changes);
   if (problems.length > 0) throw new AllowListError(problems);
   const abandoned: string[] = [];
+  // #958 (#952 review low 1): the verdict must be about T itself. The DO
+  // checks the tip only for rollbacks, so a verdict made at another commit
+  // (e.g. T's parent) would bind this tree to gates that never saw T.
+  // Refused before any DO row or GitHub object exists.
+  if (req.kind !== "handback") {
+    const g = parseGateSummary(req.gate);
+    if (g !== null && g.tip !== req.base_tip) {
+      return {
+        ok: false,
+        step: "register_version",
+        reason: "gate_tip_mismatch",
+        retryable: false,
+        abandoned: [],
+        version_id: null,
+      };
+    }
+  }
   const stop = (
     step: Extract<ShadowCommitOutcome, { ok: false }>["step"],
     reason: string,
@@ -206,7 +242,16 @@ export async function commitVersionToShadow(
     }
     await hook("ledger_created", vid);
 
-    const manifestKey = await req.writeManifest(vid, built.commit_sha);
+    let manifestKey: string;
+    try {
+      manifestKey = await req.writeManifest(vid, built.commit_sha);
+    } catch {
+      // #958 (#952 review low 2): no manifest → no prepare_commit → no ref
+      // update (N1). X is in the ledger but never reaches the ref; the
+      // version is given up and the item may be handed back.
+      await abandon(vid, "manifest_failed");
+      return stop("write_manifest", "manifest_failed", true, vid);
+    }
     await hook("manifest_written", vid);
     const prep = await call(publisher, "prepare_commit", {
       lease_id: req.lease_id,
@@ -216,7 +261,8 @@ export async function commitVersionToShadow(
     if (prep.status !== 200) {
       // N1: no ref update without a recorded, verified manifest.
       await abandon(vid, "prepare_refused");
-      return stop("prepare_commit", errorOf(prep), prep.status === 409, vid);
+      const code = errorOf(prep);
+      return stop("prepare_commit", code, PREPARE_RETRYABLE_ERRORS.has(code), vid);
     }
     await hook("prepared", vid);
 
@@ -224,17 +270,18 @@ export async function commitVersionToShadow(
     try {
       update = await client.updateRef(built);
     } catch (err) {
-      if (err instanceof GitHubApiError && err.retryable) {
-        // S6: the update may have landed. Give V up; the next claim's
-        // ref_observed finds X on the ref (→ rebuild) or not (stays abandoned).
+      // S6: the update may have landed. Give V up; the next claim's
+      // ref_observed finds X on the ref (→ rebuild) or not (stays abandoned).
+      // #958 (#952 review low 3): that includes every failure that is not
+      // GitHub's own refusal — an unreadable 200/201 body, an answer for
+      // another sha, a runtime error after the request was sent.
+      if (!(err instanceof GitHubApiError) || err.retryable) {
         await abandon(vid, "ref_update_unknown");
         return stop("ref_update", "ref_update_unknown", true, vid);
       }
+      // GitHub answered and refused (4xx): the ref did not move.
       await abandon(vid, "ref_update_failed");
-      if (err instanceof GitHubApiError) {
-        return stop("ref_update", `github_${err.status}`, false, vid);
-      }
-      throw err;
+      return stop("ref_update", `github_${err.status}`, false, vid);
     }
     if (update.ok) {
       const done = await call(publisher, "ref_updated", {

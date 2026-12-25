@@ -223,7 +223,13 @@ export interface LedgerEntry {
   version_id: string;
   ref: string;
   kind: LedgerKind;
-  state: "created" | "on_ref";
+  /**
+   * `not_on_ref` (#958, #952 review low 5): a job looked the commit up on
+   * the ref and did not find it, and its version is abandoned (never
+   * flipped). `claim` no longer hands it out (no repeated compare); if it
+   * still lands later, the daily check reports it (`abandoned_commit_on_ref`).
+   */
+  state: "created" | "on_ref" | "not_on_ref";
   request_id: string | null;
   created_at: number;
 }
@@ -1493,6 +1499,10 @@ export function refObserved(
     } else {
       result[sha] = v?.state ?? "unknown";
     }
+    // #958 (#952 review low 5): an abandoned version's commit that is not on
+    // the ref is settled; claim stops handing it out. A late landing is the
+    // daily check's `abandoned_commit_on_ref`; a later `true` still marks it.
+    if (entry.state === "created" && v?.state === "abandoned") entry.state = "not_on_ref";
   }
   return ok({ commits: result });
 }
