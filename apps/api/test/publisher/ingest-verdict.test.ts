@@ -28,6 +28,7 @@ import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-conf
 import { MAX_REMOVED_BY_LOOKUPS, runIngestVerdict } from "../../src/publisher/ingest-verdict.js";
 import { recordIngestVerdict } from "../../src/publisher/ingest-verdict-state.js";
 import {
+  applyRepair,
   claim,
   emptyPublisherState,
   enqueue,
@@ -740,5 +741,154 @@ describe("POST /api/publisher-jobs/ingest-verdict", () => {
     expect(await ok.json()).toMatchObject({ ok: true, state: "committed", cursor: T });
     const bad = await handler()(req({ slot: SLOT }, "Bearer tok"), env(), "ingest-verdict");
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run ingest items", () => {
+  const ctx = (now: () => number) => ({
+    get now() {
+      return now();
+    },
+    newId: (() => {
+      let n = 0;
+      return () => `id${++n}`;
+    })(),
+    channels: ["shadow" as const],
+  });
+  const payload = { slot: SLOT, run_id: "r1", manifest_key: "releases/shadow/x.json" };
+  const vid = "v-20261226T000000Z-abcdef";
+  const X = "e".repeat(40);
+  const FILES = "a".repeat(64);
+  const verdict = () => ({
+    ...payload,
+    tip: T,
+    cursor: C,
+    tree: gh.commits.get(T)!.tree,
+    files_sha256: FILES,
+    aggregate_changes: [],
+    rebuild_match: true,
+    removed: [],
+    removed_count: 0,
+    removed_by: [],
+    removed_by_known: true,
+  });
+  /** The job got as far as `refUpdated` (cf/shadow moved to X) and stopped before record. */
+  function committedNotRecorded() {
+    let now = 1_000_000;
+    const s = emptyPublisherState();
+    s.cursor.shadow = C;
+    const c = ctx(() => now);
+    enqueue(s, c, { kind: "ingest", channel: "shadow", payload });
+    const claimed = claim(s, c).body;
+    const lease = claimed.lease_id as string;
+    const tree = gh.commits.get(T)!.tree;
+    const gate = {
+      schema: GATE_VERDICT_SCHEMA,
+      mode: "ingest" as const,
+      verdict: "pass" as const,
+      tip: T,
+      tree,
+      files_sha256: FILES,
+      gates: GATE_IDS.map((id) => ({ id, status: "passed" })),
+    };
+    registerVersion(s, c, lease, { version_id: vid, base_tip: T, will_commit: true, gate });
+    ledgerCreated(s, c, lease, {
+      version_id: vid,
+      commit_sha: X,
+      parent_shas: [S, T],
+      commit_tree: tree,
+    });
+    prepareCommit(
+      s,
+      c,
+      lease,
+      { version_id: vid, manifest_key: `releases/shadow/20261226T000000Z-${vid}.json` },
+      { ok: true, reasons: [], files_sha256: FILES },
+    );
+    refUpdated(s, c, lease, { version_id: vid });
+    return {
+      s,
+      c,
+      lease,
+      tree,
+      epoch: claimed.epoch as number,
+      advance: (ms: number) => (now += ms),
+    };
+  }
+
+  it("1b: commit, then record never ran: +5 min the repair supersedes (rebuild alert), the cursor stays", () => {
+    const k = committedNotRecorded();
+    expect(k.s.versions[vid]!.state).toBe("committed");
+    k.advance(5 * 60_000 + 1);
+    const r = applyRepair(k.s, k.c, vid, { ok: true, reasons: [], files_sha256: FILES });
+    expect(r.body).toMatchObject({ action: "superseded" });
+    expect(String((r.body.reasons as string[]).join(";"))).toContain("flips only in its job");
+    expect(k.s.versions[vid]!.state).toBe("superseded");
+    expect(k.s.cursor.shadow).toBe(C);
+    expect(
+      Object.values(k.s.queue).some((i) => i.kind === "rebuild" && i.state === "pending"),
+    ).toBe(true);
+  });
+
+  it("1c: `unchanged` is refused (409, retryable) while a shadow version is committed but not flipped", () => {
+    const k = committedNotRecorded();
+    const before = JSON.stringify(k.s);
+    const r = recordIngestVerdict(k.s, k.c, {
+      lease_id: k.lease,
+      outcome: "unchanged",
+      verdict: verdict(),
+    });
+    expect(r).toMatchObject({ status: 409, body: { error: "shadow_ref_ahead_of_pointer" } });
+    expect(JSON.stringify(k.s)).toBe(before);
+    expect(k.s.cursor.shadow).toBe(C);
+  });
+
+  it("1c: also refused when the pointer is not on the newest live Publisher commit; accepted once it is", () => {
+    const k = committedNotRecorded();
+    k.s.versions[vid]!.state = "flipped"; // flipped elsewhere, the pointer still names nothing
+    const r1 = recordIngestVerdict(k.s, k.c, {
+      lease_id: k.lease,
+      outcome: "unchanged",
+      verdict: verdict(),
+    });
+    expect(r1).toMatchObject({ status: 409, body: { error: "shadow_ref_ahead_of_pointer" } });
+    k.s.pointer.shadow = { version_id: vid, epoch: k.epoch };
+    const r2 = recordIngestVerdict(k.s, k.c, {
+      lease_id: k.lease,
+      outcome: "unchanged",
+      verdict: verdict(),
+    });
+    expect(r2.status).toBe(200);
+    expect(k.s.cursor.shadow).toBe(T);
+  });
+
+  it("1c: the job hands the item back (retry) on shadow_ref_ahead_of_pointer", async () => {
+    const src = (await import("node:fs")).readFileSync(
+      new URL("../../src/publisher/ingest-verdict.ts", import.meta.url),
+      "utf8",
+    );
+    expect(src).toMatch(/RECORD_RETRYABLE = new Set\([^)]*"shadow_ref_ahead_of_pointer"/s);
+  });
+
+  it("3: a run payload and a plain {} ingest item never merge, either way; equal forms still merge", () => {
+    const c = ctx(() => 1);
+    const a = emptyPublisherState();
+    expect(enqueue(a, c, { kind: "ingest", channel: "shadow", payload: {} }).status).toBe(200);
+    const before = JSON.stringify(a);
+    expect(enqueue(a, c, { kind: "ingest", channel: "shadow", payload })).toMatchObject({
+      status: 409,
+      body: { error: "plain_ingest_pending" },
+    });
+    expect(JSON.stringify(a)).toBe(before);
+    expect(enqueue(a, c, { kind: "ingest", channel: "shadow", payload: {} }).body).toMatchObject({
+      merged: true,
+    });
+    const b = emptyPublisherState();
+    expect(enqueue(b, c, { kind: "ingest", channel: "shadow", payload }).status).toBe(200);
+    expect(enqueue(b, c, { kind: "ingest", channel: "shadow", payload: {} })).toMatchObject({
+      status: 409,
+      body: { error: "plain_ingest_pending" },
+    });
+    expect(Object.keys(b.queue)).toHaveLength(1);
   });
 });

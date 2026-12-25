@@ -786,7 +786,14 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
         return ok({ item_id: null, merged: true, status: "applied", verdict: recorded });
       }
       const pending = pendingOf(s, req.channel, "ingest")[0];
-      if (pending) return ok({ item_id: pending.item_id, merged: true });
+      if (pending) {
+        // #973 3: a plain `{}` ingest and a Container run are different jobs; merging
+        // either way would drop the run (or hand the plain job a run's verdict).
+        if ((containerIngestPayload(pending.payload) === null) !== (run === null)) {
+          return refuse(409, "plain_ingest_pending");
+        }
+        return ok({ item_id: pending.item_id, merged: true });
+      }
       const item = addItem(s, ctx, "ingest", req.channel, run ?? {}, null);
       return ok({ item_id: item.item_id, merged: false });
     }
@@ -1774,7 +1781,7 @@ export function abandonVersion(
 // ------------------------------------------------------------------- flip
 
 /** Latest Publisher commit that might be on the channel ref (on_ref, or created and still unresolved). */
-function latestLiveLedger(s: PublisherState, channel: Channel): LedgerEntry | null {
+export function latestLiveLedger(s: PublisherState, channel: Channel): LedgerEntry | null {
   let best: LedgerEntry | null = null;
   for (const e of Object.values(s.ledger)) {
     if (e.ref !== CHANNEL_REF[channel]) continue;
@@ -2170,6 +2177,13 @@ export function repairConditions(s: PublisherState, v: VersionRow): string[] {
   const b = tipBindingProblem(s, v.channel, v.kind, v.base_tip);
   if (b) reasons.push(`5: not built from reverted_tip ${b.tip} (${b.rollback_id})`);
   const item = s.queue[v.queue_item_id] ?? ({ kind: v.kind, payload: {} } as unknown as QueueItem);
+  // #973 1b: a Container ingest version flips only inside its job
+  // (record_ingest_verdict moves the cursor and stores the verdict with it);
+  // a repair flip after a stop between the ref update and the record would
+  // move the cursor without a verdict. Superseded + a rebuild alert instead.
+  if (v.kind === "ingest" && containerVerdictJob(item)) {
+    reasons.push("7: a Container ingest version flips only in its job");
+  }
   const gp = gateProblem(item, v);
   if (gp) reasons.push(`6: ${gp}`);
   return reasons;

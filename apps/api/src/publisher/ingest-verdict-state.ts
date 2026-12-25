@@ -32,8 +32,10 @@ import {
   type IngestContainerVerdict,
   type IngestShadowRecord,
   type IngestShadowStats,
+  latestLiveLedger,
   leasedItem,
   type PublisherState,
+  pointerOf,
   type RuleContext,
   type RuleResult,
 } from "./rules.js";
@@ -290,6 +292,21 @@ function recordOn(
     versionId = ver.version_id;
     commitSha = ver.publisher_commit;
   } else if (req.outcome === "unchanged") {
+    // #973 1c: "unchanged" was measured against the ref's tip; it must hold against the
+    // version the pointer serves. A shadow version committed but not flipped, or a pointer
+    // that is not on the newest live Publisher commit, means the ref is ahead of the pointer.
+    const ptr = pointerOf(s, item.channel);
+    const pv = ptr.version_id === null ? undefined : s.versions[ptr.version_id];
+    const newest = latestLiveLedger(s, item.channel);
+    const unflipped = Object.values(s.versions).some(
+      (x) => x.channel === item.channel && x.state === "committed",
+    );
+    if (
+      unflipped ||
+      (newest !== null && (pv === undefined || pv.publisher_commit !== newest.commit_sha))
+    ) {
+      return refuse(409, "shadow_ref_ahead_of_pointer");
+    }
     const d = done(s, ctx, req.lease_id, { outcome: "unchanged", tip: v.tip });
     if (d.status !== 200) return d;
   } else {

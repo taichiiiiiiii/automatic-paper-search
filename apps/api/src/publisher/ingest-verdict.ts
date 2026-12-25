@@ -423,6 +423,7 @@ const RECORD_RETRYABLE = new Set([
   "epoch_mismatch",
   "rollback_hold",
   "stale_lease",
+  "shadow_ref_ahead_of_pointer",
   "storage_error",
   "tip_not_reverted_tip",
 ]);
