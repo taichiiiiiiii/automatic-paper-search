@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8e-3c-2: 取り込みの判定を Worker が読み直して記録する運用者の route（Refs #968 #875）
+
+- `apps/api/src/publisher/ingest-verdict.ts`・`ingest-verdict-state.ts`・`routes/publisher-jobs.ts`: `POST /api/publisher-jobs/ingest-verdict`（`PUBLISHER_ENABLED` がちょうど `1`、Bearer = `PUBLISHER_TOKEN`。off なら 404）。終わった pipeline の ingest の run の目録と `gate.json` を影のバケットから読み直し、`gate.json` の cursor = base = Publisher DO に保存した cursor（完全一致、`cursor` = T は DO の cursor が T のときだけ）、compare `cursor...T` と `T...develop` が `ahead`・`identical`、T の P = 目録の P（集計 3 つ以外は T の blob）、`removed` = GitHub の P(cursor) − P(T) を確かめる。`cf/shadow` と差があれば `commitVersionToShadow`（kind `ingest`）、DO の内部の操作 `record_ingest_verdict` が 1 つの取引で cursor を照らし直して切り替え（または `done(unchanged)`）、cursor を T に進め、取り込みの影の行に `container_verdict` を書く（書き手の申告は `runner_report` に残す）。同じ run の 2 回目は `already_applied`。
+- `removed_by` は GitHub から取り直す（20 件まで）か「不明」（`removed_by_known: false`、`app: null`）。Container の鎖の `removed_by[].app` も false でなく null（D-57-15 の行を直した）。
+- `commit-client.ts`: ingest に限り T の木をそのまま commit できる（変更 0 件、`/git/trees` を呼ばない）。`container_verdict_unprotected` の歯止めは変えていない。
+- runbook の手順 2 に「T が develop 上か」、手順 5 に route の呼び方。`container-image.yml` の ingest の smoke が cursor..T の変わったパスを出す。drift set を更新。
+
 ### Added — 段階 3 PR8e-3c-1: Container の ingest の形のゲート（Refs #968 #875）
 
 - `apps/api/src/pipeline/container-env.ts`・`container-run.ts`・`run-result.ts`・`run-release.ts`: pipeline の開始の本文の `gate` に ingest の形 `{mode: "ingest", tip, tree, cursor, cursor_tree}`（CLI の引数・`features` は持てない、egress は codeload だけ）。要約の `gate_verdict.mode` に `ingest`、版の `kind: ingest`、開始と形が違う判定は版を書かない（`mode_mismatch`）。`PIPELINE_ENABLED` の後ろだけ（今は 404）。

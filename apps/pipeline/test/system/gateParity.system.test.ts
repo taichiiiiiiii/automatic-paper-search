@@ -925,7 +925,7 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
     expect(real.removed?.length).toBeGreaterThan(0);
     expect(sansRemovedBy(chain)).toEqual(sansRemovedBy(real));
     expect(chain.removed_by).toEqual(
-      real.removed!.map((path) => ({ path, commit: null, landed: null, app: false })),
+      real.removed!.map((path) => ({ path, commit: null, landed: null, app: null })),
     );
   });
 

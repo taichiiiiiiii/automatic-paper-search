@@ -206,6 +206,12 @@ jobs:
             --cursor-tarball /smoke/C.tar.gz --cursor "$cursor" --cursor-tree "$cursor_tree" \
             --verdict-out /smoke/verdict.json 2>&1 | tee ingest-smoke.log
           jq '{mode, verdict, tip, base, cursor, changed, tree, files_sha256, removed, failures}' ingest-smoke/verdict.json
+          # #968 (PR8e-3c-2 low): which paths the ingest covers (served paths first).
+          # (via a file: `git diff | head` would die of SIGPIPE under pipefail)
+          git diff --name-only "$cursor" "$tip" > ingest-smoke/changed.txt
+          echo "changed paths cursor..T: $(wc -l < ingest-smoke/changed.txt) (served ones first, then the first 100)"
+          grep '^data/published/' ingest-smoke/changed.txt || echo "(no served path changed)"
+          sed -n '1,100p' ingest-smoke/changed.txt
           grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass","mode":"ingest"' ingest-smoke.log
           grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9]' ingest-smoke.log
           test "$(jq -r '.tip + " " + .base + " " + .cursor' ingest-smoke/verdict.json)" = "$tip $cursor $cursor"

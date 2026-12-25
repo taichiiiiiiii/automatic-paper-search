@@ -15,6 +15,13 @@
 // answer is its outcome. Nothing here writes develop: the commit client's
 // only ref is cf/shadow.
 //
+// POST /api/publisher-jobs/ingest-verdict (#968, PR8e-3c-2, D-57-19 ★a) — the
+// same gates and body as shadow-build, for a finished pipeline run of the
+// Container gate's ingest form (src/publisher/ingest-verdict.ts): the
+// verdict is re-read and bound to the Publisher DO's own ingest cursor, then
+// recorded onto the ingest-shadow rows of T and, on a served diff, committed
+// to cf/shadow (the cursor moves to T only after that succeeded).
+//
 // POST /api/publisher-jobs/ingest (#964, PR8e-3b, D-56-16 ★a) — a GitHub
 // writer's ingest shadow (src/publisher/ingest-shadow.ts). Its own token,
 // never PUBLISHER_TOKEN (the ingest token can record a notice, nothing
@@ -42,6 +49,7 @@ import {
   type IngestPublisherSide,
   parseIngestNotice,
 } from "../publisher/ingest-shadow.js";
+import { runIngestVerdict } from "../publisher/ingest-verdict.js";
 import {
   type ReleaseBucket,
   runShadowBuild,
@@ -54,7 +62,7 @@ import { tokenMatches } from "./pacer.js";
 import { bearer, publisherEnabled, reply } from "./publisher.js";
 
 const MAX_BODY_BYTES = 4 * 1024;
-export const PUBLISHER_JOBS = ["shadow-build", "ingest"] as const;
+export const PUBLISHER_JOBS = ["shadow-build", "ingest", "ingest-verdict"] as const;
 
 export interface PublisherJobsDeps {
   publisher?: (env: Env) => PublisherBackend;
@@ -129,19 +137,21 @@ export function createPublisherJobsHandler(
     }
     const now = deps.now ?? Date.now;
     try {
-      const out = await runShadowBuild(
-        {
-          publisher,
-          bucket,
-          config,
-          fetch: deps.fetch,
-          now,
-          ...(deps.sleep ? { sleep: deps.sleep } : {}),
-          ...(deps.random ? { random: deps.random } : {}),
-          ...(deps.log ? { log: deps.log } : {}),
-        },
-        body,
-      );
+      const jobDeps = {
+        publisher,
+        bucket,
+        config,
+        fetch: deps.fetch,
+        now,
+        ...(deps.sleep ? { sleep: deps.sleep } : {}),
+        ...(deps.random ? { random: deps.random } : {}),
+        ...(deps.log ? { log: deps.log } : {}),
+      };
+      // #968: the same gates; the ingest-verdict job takes the same body shape.
+      const out =
+        job === "ingest-verdict"
+          ? await runIngestVerdict(jobDeps, body)
+          : await runShadowBuild(jobDeps, body);
       if (out.ok) return reply({ ...out }, 200);
       const status = out.stage === "input" ? 400 : out.stage === "release" ? 422 : 409;
       return reply({ ...out }, status);

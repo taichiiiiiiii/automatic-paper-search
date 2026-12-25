@@ -1336,7 +1336,8 @@ export function reportIngestVerdict(
     removed_by:
       verdict.removed_by === null
         ? null
-        : verdict.removed_by.map((r) => ({ path: r.path, commit: null, landed: null, app: false })),
+        : // #968: who deleted is unknown here (null), not "not the App" (false).
+          verdict.removed_by.map((r) => ({ path: r.path, commit: null, landed: null, app: null })),
   };
 }
 

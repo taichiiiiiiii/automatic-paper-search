@@ -187,8 +187,10 @@ export interface RemovedBy {
    * #958 (D-57-15): `commit` or `landed` is the Publisher App's (see `CommitRef.app`).
    * S3 (#959): information for the reader ONLY. It must never gate anything (an allow, a
    * skip, a lower bar): a commit carrying the App's name is not trusted for that.
+   * #968: null = unknown (nobody looked the commits up, e.g. the Container's
+   * tree chain) — never `false` for a deletion whose author was not read.
    */
-  app: boolean;
+  app: boolean | null;
 }
 
 export interface CommitRef {

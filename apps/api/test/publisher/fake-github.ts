@@ -356,21 +356,47 @@ export class FakeGitHub {
     }
     if (rest === "/commits" && method === "GET") {
       const branch = url.searchParams.get("sha") ?? "develop";
-      const tip = this.refs.get(`heads/${branch}`);
+      // #968: `sha` may also be a commit id, and `path` keeps the commits that
+      // changed it (GitHub's default history simplification: a commit is kept
+      // when its entry differs from EVERY parent's; a root commit that has it).
+      const tip = /^[0-9a-f]{40}$/.test(branch)
+        ? this.commits.has(branch)
+          ? branch
+          : undefined
+        : this.refs.get(`heads/${branch}`);
       if (!tip) return json(404, { message: "No commit found for SHA" });
+      const pathFilter = url.searchParams.get("path");
+      const entry = (sha: string) =>
+        pathFilter === null
+          ? undefined
+          : this.flat(this.commits.get(sha)!.tree).get(pathFilter)?.sha;
+      const touches = (c: CommitObj) =>
+        pathFilter === null ||
+        (c.parents.length === 0
+          ? entry(c.sha) !== undefined
+          : c.parents.every((par) => entry(par) !== entry(c.sha)));
       const since = url.searchParams.get("since");
       const per = Number(url.searchParams.get("per_page") ?? "30");
       const page = Number(url.searchParams.get("page") ?? "1");
       const all = [...this.ancestors(tip)]
         .map((s) => this.commits.get(s)!)
         .filter((c) => since === null || c.date >= since)
+        .filter(touches)
         .sort((a, b) => (a.date < b.date ? 1 : -1));
       const items = all.slice((page - 1) * per, page * per).map((c) => ({
         sha: c.sha,
         parents: c.parents.map((sha) => ({ sha })),
         author: { login: c.login },
         committer: { login: c.login === "human" ? "web-flow" : c.login },
-        commit: { committer: { date: c.date } },
+        commit: {
+          author: {
+            name: c.login,
+            email: c.login.endsWith("[bot]")
+              ? `1+${c.login}@users.noreply.github.com`
+              : `${c.login}@example.com`,
+          },
+          committer: { date: c.date },
+        },
       }));
       return json(200, items);
     }

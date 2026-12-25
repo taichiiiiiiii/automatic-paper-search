@@ -348,6 +348,50 @@ export interface PublisherState {
   ingest_shadows: Record<string, IngestShadowRecord>;
   /** #964: cumulative counts (`istats:all`, `istats:<source>`); they survive the row bound. */
   ingest_stats: Record<string, IngestShadowStats>;
+  /**
+   * #968 (PR8e-3c-2): the Container ingest verdicts the operator route
+   * accepted (`iverdict:<run_id>`, bounded; src/publisher/ingest-verdict-state.ts).
+   * Absent on states stored before #968 (= none).
+   */
+  ingest_verdicts: Record<string, IngestContainerVerdict>;
+}
+
+/**
+ * #968 (design 57 §12 PR8e-3c-2): one Container ingest verdict, re-read
+ * and re-checked by the Worker (src/publisher/ingest-verdict.ts) and
+ * recorded atomically with the job's end (`record_ingest_verdict`). It
+ * replaces the runner's self-reported rebuild half of the ingest-shadow
+ * rows whose commit is `tip` (the runner's report stays in `runner_report`).
+ */
+export interface IngestContainerVerdict {
+  run_id: string;
+  slot: string;
+  manifest_key: string;
+  /** T (the develop commit gated) and the cursor (= base) it was gated from. */
+  tip: string;
+  cursor: string;
+  tree: string;
+  files_sha256: string;
+  /** The aggregates the Container rebuilt to other bytes than T's (empty = rebuild match). */
+  aggregate_changes: string[];
+  rebuild_match: boolean;
+  /** Served paths cursor has and T does not (clipped), with their total count. */
+  removed: string[];
+  removed_count: number;
+  /** #968 (D-57-15): re-fetched from GitHub (bounded); `known: false` = not looked up. */
+  removed_by: Array<{
+    path: string;
+    commit: { sha: string; author: string; author_email: string; app: boolean } | null;
+    landed: null;
+    /** null = unknown (never `false` for a deletion nobody looked up). */
+    app: boolean | null;
+  }>;
+  removed_by_known: boolean;
+  /** `committed` = a cf/shadow commit flipped; `unchanged` = cf/shadow already serves T's P. */
+  outcome: "committed" | "unchanged";
+  version_id: string | null;
+  commit_sha: string | null;
+  recorded_at: number;
 }
 
 /** #964: the three aggregates' rebuild verdict a GitHub writer reported (aggregateRepro.ts `FileVerdict`). */
@@ -390,6 +434,27 @@ export interface IngestShadowRecord {
   tree_match: boolean | null;
   rebuild_match: boolean | null;
   match: boolean | null;
+  /**
+   * #968 (PR8e-3c-2): the runner's self-report, kept visible once a
+   * Container verdict replaced the rebuild half (`rebuild_match` and `match`
+   * are then the Container's). Absent = no Container verdict yet.
+   */
+  runner_report?: {
+    aggregates: Record<string, AggregateVerdict> | null;
+    rebuild_match: boolean | null;
+    match: boolean | null;
+  };
+  /** #968: the Container verdict for this commit (`ingest_verdicts`, reduced). */
+  container_verdict?: {
+    run_id: string;
+    cursor: string;
+    rebuild_match: boolean;
+    aggregate_changes: string[];
+    outcome: "committed" | "unchanged";
+    version_id: string | null;
+    commit_sha: string | null;
+    recorded_at: number;
+  };
 }
 
 /** #964: cumulative ingest-shadow counts (received ≥ measured ≥ matched). */
@@ -485,6 +550,7 @@ export function emptyPublisherState(): PublisherState {
     daily_findings: {},
     ingest_shadows: {},
     ingest_stats: {},
+    ingest_verdicts: {},
   };
 }
 
@@ -653,6 +719,28 @@ function addItem(
 }
 
 /**
+ * #968: `{slot, run_id, manifest_key}` of a Container ingest run (strings,
+ * bounded; the job re-validates them), null for the plain ingest payload
+ * `{}`, "bad" for anything else that names a run.
+ */
+export function containerIngestPayload(
+  payload: Record<string, unknown>,
+): { slot: string; run_id: string; manifest_key: string } | null | "bad" {
+  const keys = Object.keys(payload);
+  if (keys.length === 0) return null;
+  if (keys.sort().join(",") !== "manifest_key,run_id,slot") return "bad";
+  const { slot, run_id, manifest_key } = payload;
+  const str = (v: unknown, re: RegExp): v is string => typeof v === "string" && re.test(v);
+  if (
+    !str(slot, /^[a-z0-9-]{1,32}$/) ||
+    !str(run_id, /^[A-Za-z0-9_-]{1,48}$/) ||
+    !str(manifest_key, /^releases\/shadow\/[A-Za-z0-9._-]{1,128}\.json$/)
+  )
+    return "bad";
+  return { slot, run_id, manifest_key };
+}
+
+/**
  * A rebuild of the channel tip (optionally for one slug). Merged with an
  * equal pending rebuild, so the repair and the I4/I5 requeues can call it
  * freely.
@@ -688,9 +776,18 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
     case "rollback":
       return refuse(400, "use_rollback_operation");
     case "ingest": {
+      // #968 (PR8e-3c-2): an operator's Container ingest run names its
+      // release ({slot, run_id, manifest_key}); any other payload is dropped.
+      const run = containerIngestPayload(payload);
+      if (run === "bad") return refuse(400, "bad_ingest_payload");
+      const recorded = run ? (s.ingest_verdicts ?? {})[run.run_id] : undefined;
+      if (recorded) {
+        // Idempotent: this run's verdict was accepted already (the cursor moved past it).
+        return ok({ item_id: null, merged: true, status: "applied", verdict: recorded });
+      }
       const pending = pendingOf(s, req.channel, "ingest")[0];
       if (pending) return ok({ item_id: pending.item_id, merged: true });
-      const item = addItem(s, ctx, "ingest", req.channel, {}, null);
+      const item = addItem(s, ctx, "ingest", req.channel, run ?? {}, null);
       return ok({ item_id: item.item_id, merged: false });
     }
     case "rebuild": {

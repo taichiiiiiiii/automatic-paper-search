@@ -1,0 +1,744 @@
+// design 57 §5.6・§12 PR8e-3c-2 (#968, stage 3): the ingest-verdict job end to
+// end — a finished pipeline run of the Container gate's INGEST form in a fake
+// private bucket, the REAL Publisher DO (in-memory storage, reading that
+// bucket through its RELEASES_BUCKET binding), the fake GitHub with a
+// contents: write App token. The cursor is the DO's: counterexamples for the
+// binding (a newer but valid cursor, cursor = T, an unrelated cursor, T not
+// on develop) all leave it where it was and write nothing to GitHub.
+//
+// Paths are built from SERVED_REPO_PREFIX (this test reads no repo file, so
+// it stays out of the gate's data-only test selection, G8).
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { INGEST_SHADOW_SCHEMA } from "@paperpilot/core/publisher-app";
+import {
+  isServedRepoPath,
+  SERVED_EXACT_PATHS,
+  SERVED_REPO_PREFIX,
+  servedFilesDigestText,
+} from "@paperpilot/core/served-paths";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  fromRows,
+  PUBLISHER_INTERNAL_OPS,
+  PUBLISHER_OPS,
+  Publisher,
+  type PublisherBackend,
+} from "../../src/durable/publisher-object.js";
+import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
+import { MAX_REMOVED_BY_LOOKUPS, runIngestVerdict } from "../../src/publisher/ingest-verdict.js";
+import { recordIngestVerdict } from "../../src/publisher/ingest-verdict-state.js";
+import {
+  claim,
+  emptyPublisherState,
+  enqueue,
+  GATE_IDS,
+  GATE_VERDICT_SCHEMA,
+  ledgerCreated,
+  type PublisherState,
+  prepareCommit,
+  refUpdated,
+  registerVersion,
+} from "../../src/publisher/rules.js";
+import type { ReleaseBucket } from "../../src/publisher/shadow-build.js";
+import { createPublisherJobsHandler } from "../../src/routes/publisher-jobs.js";
+import type { Env } from "../../src/types.js";
+import { FakeGitHub } from "./fake-github.js";
+import { memoryState } from "./harness.js";
+
+const KEY = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+}).privateKey;
+const APP_ENV = {
+  PUBLISHER_ENABLED: "1",
+  GITHUB_APP_PRIVATE_KEY: KEY,
+  GITHUB_APP_ID: "6393265",
+  GITHUB_APP_INSTALLATION_ID: "197390234",
+};
+const BOT = "paperpilot-publisher-taichiiiiiiii[bot]";
+const ALPHA = `${SERVED_REPO_PREFIX}themes/alpha/lineage.json`;
+const BETA = `${SERVED_REPO_PREFIX}themes/beta/lineage.json`;
+const BETA_FEED = `${SERVED_REPO_PREFIX}themes/beta/feed.xml`;
+const SLOT = "shadow-0";
+const EVENT = "2026-12-26T00:00:00Z";
+
+const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+const gitBlob = (s: string) =>
+  createHash("sha1")
+    .update(`blob ${Buffer.byteLength(s, "utf8")}\0`)
+    .update(s, "utf8")
+    .digest("hex");
+
+class FakeBucket implements ReleaseBucket {
+  data = new Map<string, Uint8Array>();
+  set(key: string, text: string) {
+    this.data.set(key, new TextEncoder().encode(text));
+  }
+  async get(key: string) {
+    const b = this.data.get(key);
+    if (!b) return null;
+    return {
+      text: async () => new TextDecoder().decode(b),
+      arrayBuffer: async () => b.slice().buffer as ArrayBuffer,
+    };
+  }
+  async head(key: string) {
+    return this.data.has(key) ? { key } : null;
+  }
+  async put(key: string, value: string, options?: { onlyIf?: Headers }) {
+    if (options?.onlyIf?.get("if-none-match") === "*" && this.data.has(key)) return null;
+    this.set(key, value);
+    return { key };
+  }
+}
+
+let gh: FakeGitHub;
+let bucket: FakeBucket;
+let storage: ReturnType<typeof memoryState>;
+let pub: Publisher;
+let publisher: PublisherBackend;
+let clock: number;
+let c0: string;
+/** cursor (the DO's), an intermediate develop commit, and T (a human PR deleted beta). */
+let C: string;
+let C2: string;
+let T: string;
+/** cf/shadow: a theme-build shadow commit on C. */
+let S: string;
+
+const state = (): PublisherState => fromRows(new Map(storage.data));
+const repoWrites = () =>
+  gh.requests.filter((r) => r.method !== "GET" && r.path.startsWith("/repos/"));
+const shadowTip = () => gh.refs.get("heads/cf/shadow");
+
+/** The REAL DO over fresh storage whose stored ingest cursor is `cursor`. */
+function boot(cursor: string | null) {
+  storage = memoryState();
+  if (cursor !== null) storage.data.set("cursor:shadow", cursor);
+  pub = new Publisher(
+    storage.state,
+    { RELEASES_BUCKET: bucket },
+    { now: () => clock, channels: ["shadow"] },
+  );
+  publisher = (op, body) =>
+    pub.fetch(
+      new Request(`https://publisher.internal/${op}`, {
+        method: op === "state" ? "GET" : "POST",
+        headers: { "content-type": "application/json" },
+        ...(op === "state" ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+}
+
+const deps = () => ({
+  publisher,
+  bucket,
+  config: publisherAppConfig(APP_ENV)!,
+  fetch: gh.fetch,
+  now: () => clock,
+  sleep: async () => {},
+});
+
+/** P of a commit: path → content. */
+function servedAt(commit: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [p] of gh.flat(gh.commits.get(commit)!.tree)) {
+    if (isServedRepoPath(p)) out.set(p, gh.fileAt(commit, p)!);
+  }
+  return out;
+}
+
+function treeWith(tip: string, files: Map<string, string>): string {
+  const flat = gh.flat(gh.commits.get(tip)!.tree);
+  for (const [p, c] of files) flat.set(p, { mode: "100644", sha: gh.putBlob(c) });
+  return gh.build(flat);
+}
+
+interface Run {
+  run: string;
+  key: string;
+}
+
+let runSeq = 0;
+/** Writes a finished ingest run's release (objects, manifest, gate.json) for `tip` gated from `cursor`. */
+function writeIngestRun(
+  tip: string,
+  cursor: string,
+  opts: {
+    files?: Map<string, string>;
+    removed?: string[];
+    verdict?: Record<string, unknown>;
+    manifest?: Record<string, unknown>;
+  } = {},
+): Run {
+  runSeq += 1;
+  const run = `ingest-run-${runSeq}`;
+  const vid = `v-20261226T0000${String(runSeq).padStart(2, "0")}Z-abc123`;
+  const key = `releases/shadow/20261226T0000${String(runSeq).padStart(2, "0")}Z-${vid}.json`;
+  const files = opts.files ?? servedAt(tip);
+  const atCursor = servedAt(cursor);
+  const removed = opts.removed ?? [...atCursor.keys()].filter((p) => !files.has(p)).sort();
+  const entries: Record<string, unknown> = {};
+  const bySha: Record<string, string> = {};
+  for (const [p, c] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const s = sha256(c);
+    bucket.set(`objects/sha256/${s}`, c);
+    entries[p] = {
+      sha256: s,
+      size: Buffer.byteLength(c, "utf8"),
+      git_blob: gitBlob(c),
+      content_type: p.endsWith(".xml") ? "application/xml" : "application/json",
+    };
+    bySha[p] = s;
+  }
+  const id = `shadow-run-${run}`;
+  bucket.set(
+    key,
+    JSON.stringify({
+      schema: "paperpilot-release-v1",
+      channel: "shadow",
+      version_id: vid,
+      parent_version_id: null,
+      kind: "ingest",
+      queue_item_id: id,
+      request_id: id,
+      base_tip: tip,
+      data_commit: tip,
+      publisher_commit: null,
+      build_epoch: 0,
+      image: null,
+      inputs: {},
+      as_of: EVENT,
+      as_of_inputs: { event_time: EVENT, tip_as_of: EVENT },
+      files: entries,
+      removed,
+      gates: GATE_IDS.map((g) => ({ id: g, result: "passed", ms: 0 })),
+      held_themes: [],
+      created_at: EVENT,
+      ...opts.manifest,
+    }),
+  );
+  bucket.set(
+    `shadow/${SLOT}/${run}/gate.json`,
+    JSON.stringify({
+      schema: GATE_VERDICT_SCHEMA,
+      mode: "ingest",
+      verdict: "pass",
+      tip,
+      base: cursor,
+      cursor,
+      tree: treeWith(tip, files),
+      files_sha256: sha256(servedFilesDigestText(bySha)),
+      gates: GATE_IDS.map((g) => ({ id: g, status: "passed" })),
+      failures: [],
+      removed,
+      removed_by: removed.map((path) => ({ path, commit: null, landed: null, app: null })),
+      ...opts.verdict,
+    }),
+  );
+  return { run, key };
+}
+
+const input = (r: Run) => ({ slot: SLOT, run_id: r.run, manifest_key: r.key });
+
+/** A GitHub writer's ingest-shadow row for `commit` (the runner reports one aggregate mismatch). */
+async function writerRow(commit: string, runId = "4242") {
+  const blobs = Object.fromEntries(
+    [...gh.flat(gh.commits.get(commit)!.tree)]
+      .filter(([p]) => isServedRepoPath(p))
+      .map(([p, e]) => [p, e.sha]),
+  );
+  const digest = sha256(servedFilesDigestText(blobs));
+  const aggregates = Object.fromEntries(SERVED_EXACT_PATHS.map((p) => [p, "match"]));
+  aggregates[SERVED_EXACT_PATHS[1]!] = "mismatch";
+  const r = await publisher("record_ingest_shadow", {
+    notice: {
+      schema: INGEST_SHADOW_SCHEMA,
+      source: "theme-feeds",
+      run_id: runId,
+      run_attempt: 1,
+      commit,
+      served_blobs_sha256: digest,
+      served_files: Object.keys(blobs).length,
+      as_of: EVENT,
+      aggregates,
+      error: null,
+    },
+    publisher: {
+      on_develop: true,
+      served_blobs_sha256: digest,
+      served_files: Object.keys(blobs).length,
+      error: null,
+    },
+  });
+  expect(r.status).toBe(200);
+}
+
+beforeEach(() => {
+  clock = Date.UTC(2026, 11, 26, 1, 0, 0);
+  runSeq = 0;
+  gh = new FakeGitHub({ owner: PUBLISHER_REPO.owner, repo: PUBLISHER_REPO.repo });
+  gh.appLogin = BOT;
+  const base: Record<string, string> = {
+    "apps/web/app/page.tsx": "page",
+    [ALPHA]: '{"theme":"alpha"}\n',
+    [BETA]: '{"theme":"beta"}\n',
+    [BETA_FEED]: "<feed/>\n",
+  };
+  for (const p of SERVED_EXACT_PATHS) base[p] = `{"agg":"${p}","n":1}\n`;
+  c0 = gh.seedCommit([], base);
+  C = gh.seedCommit([c0], { "README.md": "c" });
+  C2 = gh.seedCommit([C], { [ALPHA]: '{"theme":"alpha","v":2}\n' });
+  T = gh.seedCommit([C2], { [BETA]: null, [BETA_FEED]: null }, { login: "alice" });
+  gh.refs.set("heads/develop", T);
+  S = gh.seedCommit([c0, C], { [ALPHA]: '{"theme":"alpha","build":1}\n' }, { base: C, login: BOT });
+  gh.refs.set("heads/cf/shadow", S);
+  bucket = new FakeBucket();
+  boot(C);
+});
+
+describe("runIngestVerdict: the happy path records, commits and advances the cursor", () => {
+  it("commits T's tree on [cf/shadow, T], flips, moves the DO cursor to T, writes the verdict onto T's rows", async () => {
+    await writerRow(T);
+    const before = state().ingest_stats;
+    const r = writeIngestRun(T, C);
+    const out = await runIngestVerdict(deps(), input(r));
+    expect(out).toMatchObject({
+      ok: true,
+      state: "committed",
+      tip: T,
+      cursor: T,
+      run_id: r.run,
+      rows: 1,
+      aggregate_changes: [],
+      removed: [BETA_FEED, BETA].sort(),
+      removed_by_known: true,
+    });
+    if (!out.ok) return;
+    // The served diff vs cf/shadow: alpha (the theme build's bytes go back to develop's) and beta's deletion.
+    expect(out.changed).toEqual([ALPHA, BETA_FEED, BETA].sort());
+    const x = gh.commits.get(out.commit_sha!)!;
+    expect(shadowTip()).toBe(out.commit_sha);
+    expect(x.parents).toEqual([S, T]);
+    expect(x.tree).toBe(gh.commits.get(T)!.tree);
+    expect(x.message).toBe(`data(publisher): ingest ingest (${out.version_id})`);
+    // No tree POST: T's tree is committed as it is; develop never written.
+    expect(repoWrites().some((w) => w.path.endsWith("/git/trees"))).toBe(false);
+    expect(repoWrites().every((w) => !/heads\/develop/.test(w.path))).toBe(true);
+    expect(gh.refs.get("heads/develop")).toBe(T);
+    const s = state();
+    expect(s.cursor.shadow).toBe(T);
+    expect(s.versions[out.version_id!]).toMatchObject({ kind: "ingest", state: "flipped" });
+    expect(s.pointer.shadow!.version_id).toBe(out.version_id);
+    const item = Object.values(s.queue)[0]!;
+    expect(item).toMatchObject({ kind: "ingest", state: "done", outcome: "done" });
+    // The row: the runner's report kept, the rebuild half replaced by the Container's.
+    const row = s.ingest_shadows["theme-feeds:4242:1"]!;
+    expect(row.runner_report).toMatchObject({ rebuild_match: false, match: false });
+    expect(row.runner_report!.aggregates![SERVED_EXACT_PATHS[1]!]).toBe("mismatch");
+    expect(row.github.aggregates![SERVED_EXACT_PATHS[1]!]).toBe("mismatch");
+    expect(row.container_verdict).toMatchObject({
+      run_id: r.run,
+      cursor: C,
+      rebuild_match: true,
+      outcome: "committed",
+      commit_sha: out.commit_sha,
+    });
+    expect(row.rebuild_match).toBe(true);
+    expect(row.match).toBe(true);
+    // The counts moved by the row's change (measured stays, matched +1).
+    expect(s.ingest_stats.all).toEqual({ ...before.all, matched: before.all!.matched + 1 });
+    // D-57-15: removed_by re-fetched from GitHub (the human PR's commit, not the App).
+    const v = s.ingest_verdicts[r.run]!;
+    expect(v.removed_by).toEqual(
+      [BETA_FEED, BETA].sort().map((path) => ({
+        path,
+        commit: { sha: T, author: "alice", author_email: "alice@example.com", app: false },
+        landed: null,
+        app: false,
+      })),
+    );
+    expect(v.removed_by_known).toBe(true);
+    // The Publisher's manifest: this version, data_commit = X, created once.
+    const vrow = s.versions[out.version_id!]!;
+    const man = JSON.parse(await (await bucket.get(vrow.manifest_key!))!.text());
+    expect(man).toMatchObject({ kind: "ingest", data_commit: out.commit_sha, removed: v.removed });
+  });
+
+  it("a rebuilt aggregate is committed on T (only the aggregates may differ from T's blobs)", async () => {
+    const files = servedAt(T);
+    files.set(SERVED_EXACT_PATHS[0]!, '{"agg":"rebuilt"}\n');
+    const r = writeIngestRun(T, C, { files });
+    const out = await runIngestVerdict(deps(), input(r));
+    expect(out).toMatchObject({
+      ok: true,
+      state: "committed",
+      aggregate_changes: [SERVED_EXACT_PATHS[0]],
+    });
+    if (!out.ok) return;
+    expect(gh.fileAt(out.commit_sha!, SERVED_EXACT_PATHS[0]!)).toBe('{"agg":"rebuilt"}\n');
+    expect(state().ingest_verdicts[r.run]!.rebuild_match).toBe(false);
+  });
+
+  it("cf/shadow already serves T's P: no commit, done(unchanged), the cursor moves to T", async () => {
+    const S2 = gh.seedCommit([S, T], {}, { base: T, login: BOT });
+    gh.refs.set("heads/cf/shadow", S2);
+    const r = writeIngestRun(T, C);
+    const out = await runIngestVerdict(deps(), input(r));
+    expect(out).toMatchObject({ ok: true, state: "unchanged", commit_sha: null, changed: [] });
+    expect(repoWrites()).toHaveLength(0);
+    expect(shadowTip()).toBe(S2);
+    const s = state();
+    expect(s.cursor.shadow).toBe(T);
+    expect(Object.values(s.queue)[0]).toMatchObject({ state: "done", outcome: "unchanged" });
+  });
+
+  it("idempotent: the same run again answers already_applied, writes nothing, keeps the cursor", async () => {
+    const r = writeIngestRun(T, C);
+    const first = await runIngestVerdict(deps(), input(r));
+    expect(first).toMatchObject({ ok: true, state: "committed" });
+    const writes = repoWrites().length;
+    const tip = shadowTip();
+    const again = await runIngestVerdict(deps(), input(r));
+    expect(again).toMatchObject({ ok: true, state: "already_applied", tip: T, run_id: r.run });
+    expect(repoWrites()).toHaveLength(writes);
+    expect(shadowTip()).toBe(tip);
+    const s = state();
+    expect(s.cursor.shadow).toBe(T);
+    expect(Object.values(s.queue)).toHaveLength(1);
+    // The same run id with another manifest key is not "applied" silently.
+    const other = await runIngestVerdict(deps(), {
+      ...input(r),
+      manifest_key: writeIngestRun(T, T).key,
+    });
+    expect(other).toMatchObject({ ok: false });
+  });
+
+  it("a writer's row that arrives after the verdict picks it up", async () => {
+    const r = writeIngestRun(T, C);
+    expect(await runIngestVerdict(deps(), input(r))).toMatchObject({ ok: true });
+    await writerRow(T, "5151");
+    const row = state().ingest_shadows["theme-feeds:5151:1"]!;
+    expect(row.container_verdict?.run_id).toBe(r.run);
+    expect(row.runner_report?.rebuild_match).toBe(false);
+    expect(row.match).toBe(true);
+  });
+});
+
+describe("the cursor binding: counterexamples leave the cursor and GitHub untouched", () => {
+  const refusedWithoutWrites = async (r: Run, error: string, cursor: string) => {
+    const out = await runIngestVerdict(deps(), input(r));
+    expect(out).toMatchObject({ ok: false, stage: "job", error, item_outcome: "failed" });
+    expect(repoWrites()).toHaveLength(0);
+    expect(shadowTip()).toBe(S);
+    const s = state();
+    expect(s.cursor.shadow).toBe(cursor);
+    expect(Object.keys(s.ingest_verdicts ?? {})).toHaveLength(0);
+    expect(Object.values(s.queue)[0]).toMatchObject({ kind: "ingest", state: "failed" });
+    return out;
+  };
+
+  it("a newer but valid cursor (C ≤ C2 ≤ T) is refused: gate.json's cursor must be the DO's", async () => {
+    const out = await refusedWithoutWrites(writeIngestRun(T, C2), "cursor_mismatch", C);
+    if (!out.ok) expect(out.detail).toContain(C.slice(0, 12));
+  });
+
+  it("cursor = T is refused while the DO's cursor is elsewhere", async () => {
+    await refusedWithoutWrites(writeIngestRun(T, T, { removed: [] }), "cursor_mismatch", C);
+  });
+
+  it("cursor = T is accepted when the DO's cursor is T", async () => {
+    boot(T);
+    const out = await runIngestVerdict(deps(), input(writeIngestRun(T, T, { removed: [] })));
+    expect(out).toMatchObject({ ok: true, state: "committed", removed: [] });
+    expect(state().cursor.shadow).toBe(T);
+  });
+
+  it("an unrelated cursor (not an ancestor of T) is refused even when the DO holds it", async () => {
+    const U = gh.seedCommit([c0], { "README.md": "side" });
+    boot(U);
+    await refusedWithoutWrites(writeIngestRun(T, U), "cursor_not_ancestor", U);
+  });
+
+  it("T not on develop is refused (compare T...develop is not ahead/identical)", async () => {
+    const side = gh.seedCommit([C], { [ALPHA]: '{"theme":"alpha","pr":1}\n' });
+    await refusedWithoutWrites(writeIngestRun(side, C), "tip_not_on_develop", C);
+  });
+
+  it("no stored cursor: refused (the first cursor comes from a flipped shadow version)", async () => {
+    boot(null);
+    const out = await runIngestVerdict(deps(), input(writeIngestRun(T, C)));
+    expect(out).toMatchObject({ ok: false, error: "cursor_unset", item_outcome: "failed" });
+    expect(repoWrites()).toHaveLength(0);
+    expect(state().cursor.shadow ?? null).toBeNull();
+  });
+
+  it("a release file that is not T's blob (other than the aggregates) is refused", async () => {
+    const files = servedAt(T);
+    files.set(ALPHA, '{"theme":"alpha","forged":1}\n');
+    await refusedWithoutWrites(writeIngestRun(T, C, { files }), "release_not_tip", C);
+  });
+
+  it("a removed list that is not P(cursor) − P(T) on GitHub is refused", async () => {
+    await refusedWithoutWrites(writeIngestRun(T, C, { removed: [BETA] }), "removed_mismatch", C);
+  });
+
+  it("a failed ref update leaves the cursor (and the queue item) behind", async () => {
+    gh.faults.push({
+      method: "PATCH",
+      path: /git\/refs\/heads\/cf\/shadow/,
+      status: 422,
+      times: 1,
+    });
+    const out = await runIngestVerdict(deps(), input(writeIngestRun(T, C)));
+    expect(out).toMatchObject({ ok: false, stage: "job" });
+    const s = state();
+    expect(s.cursor.shadow).toBe(C);
+    expect(shadowTip()).toBe(S);
+    expect(Object.keys(s.ingest_verdicts ?? {})).toHaveLength(0);
+  });
+});
+
+describe("release re-checks before the claim (nothing written)", () => {
+  it("a publish-form run, a verdict whose base is not its cursor, a digest mismatch, a missing object", async () => {
+    const cases: Array<[Run, string]> = [
+      [writeIngestRun(T, C, { manifest: { kind: "publish" } }), "not_an_ingest_run"],
+      [writeIngestRun(T, C, { verdict: { base: C2 } }), "verdict_base_not_cursor"],
+      [
+        writeIngestRun(T, C, { verdict: { files_sha256: "0".repeat(64) } }),
+        "verdict_files_mismatch",
+      ],
+      [writeIngestRun(T, C, { verdict: { mode: "publish" } }), "verdict_invalid"],
+      [writeIngestRun(T, C, { verdict: { removed: [] } }), "verdict_removed_mismatch"],
+    ];
+    for (const [r, error] of cases) {
+      const out = await runIngestVerdict(deps(), input(r));
+      expect(out).toMatchObject({ ok: false, stage: "release", error });
+    }
+    expect(storage.data.get("cursor:shadow")).toBe(C);
+    expect(Object.keys(state().queue)).toHaveLength(0);
+    expect(gh.requests).toHaveLength(0);
+  });
+});
+
+describe("D-57-15 removed_by: re-fetched (bounded) or unknown", () => {
+  it("a failed lookup records commit null, app null and removed_by_known false (never app false)", async () => {
+    gh.faults.push({ method: "GET", path: /\/commits\?/, status: 500, times: 10 });
+    const r = writeIngestRun(T, C);
+    const out = await runIngestVerdict(deps(), input(r));
+    expect(out).toMatchObject({ ok: true, removed_by_known: false });
+    const v = state().ingest_verdicts[r.run]!;
+    expect(v.removed_by.every((e) => e.commit === null && e.app === null)).toBe(true);
+  });
+
+  it("the App's own deletion is marked app: true (information only)", async () => {
+    const T2 = gh.seedCommit([T], { [ALPHA]: null }, { login: BOT });
+    gh.refs.set("heads/develop", T2);
+    const r = writeIngestRun(T2, C);
+    const out = await runIngestVerdict(deps(), input(r));
+    expect(out).toMatchObject({ ok: true });
+    const v = state().ingest_verdicts[r.run]!;
+    expect(v.removed_by.find((e) => e.path === ALPHA)).toMatchObject({ app: true });
+    expect(MAX_REMOVED_BY_LOOKUPS).toBeGreaterThan(0);
+  });
+});
+
+describe("DO rules: the binding is the DO's, atomic, and the tripwire stays", () => {
+  const ctx = (channels: Array<"shadow" | "prod"> = ["shadow"]) => ({
+    now: clock,
+    newId: (() => {
+      let n = 0;
+      return () => `id${++n}`;
+    })(),
+    channels,
+  });
+  const payload = { slot: SLOT, run_id: "r1", manifest_key: "releases/shadow/x.json" };
+  const verdict = (cursor: string) => ({
+    ...payload,
+    tip: T,
+    cursor,
+    tree: gh.commits.get(T)!.tree,
+    files_sha256: "a".repeat(64),
+    aggregate_changes: [],
+    rebuild_match: true,
+    removed: [],
+    removed_count: 0,
+    removed_by: [],
+    removed_by_known: true,
+  });
+
+  it("record_ingest_verdict refuses a cursor other than the stored one and changes nothing", () => {
+    const s = emptyPublisherState();
+    s.cursor.shadow = C;
+    const c = ctx();
+    expect(enqueue(s, c, { kind: "ingest", channel: "shadow", payload }).status).toBe(200);
+    const lease = claim(s, c).body.lease_id as string;
+    const before = JSON.stringify(s);
+    for (const cur of [C2, T]) {
+      const r = recordIngestVerdict(s, c, {
+        lease_id: lease,
+        outcome: "unchanged",
+        verdict: verdict(cur),
+      });
+      expect(r.body).toMatchObject({ ok: false, error: "cursor_mismatch", cursor: C });
+      expect(JSON.stringify(s)).toBe(before);
+    }
+    // A committed outcome without a version of this job is refused the same way (nothing flips).
+    const r = recordIngestVerdict(s, c, {
+      lease_id: lease,
+      outcome: "committed",
+      version_id: "v-20261226T000000Z-abcdef",
+      expected_epoch: 0,
+      verdict: verdict(C),
+    });
+    expect(r.body).toMatchObject({ ok: false, error: "unknown_version" });
+    expect(JSON.stringify(s)).toBe(before);
+    // The stored cursor: accepted, cursor = T.
+    const ok = recordIngestVerdict(s, c, {
+      lease_id: lease,
+      outcome: "unchanged",
+      verdict: verdict(C),
+    });
+    expect(ok.status).toBe(200);
+    expect(s.cursor.shadow).toBe(T);
+    expect(s.ingest_verdicts.r1).toMatchObject({ outcome: "unchanged", cursor: C, tip: T });
+  });
+
+  it("all or nothing: a flip that does not move the cursor to T leaves no trace", () => {
+    const s = emptyPublisherState();
+    s.cursor.shadow = C;
+    const c = ctx();
+    enqueue(s, c, { kind: "ingest", channel: "shadow", payload });
+    const claimed = claim(s, c).body;
+    const lease = claimed.lease_id as string;
+    const vid = "v-20261226T000000Z-abcdef";
+    const tree = gh.commits.get(T)!.tree;
+    const gate = {
+      schema: GATE_VERDICT_SCHEMA,
+      mode: "ingest" as const,
+      verdict: "pass" as const,
+      tip: T,
+      tree,
+      files_sha256: "a".repeat(64),
+      gates: GATE_IDS.map((id) => ({ id, status: "passed" })),
+    };
+    expect(
+      registerVersion(s, c, lease, { version_id: vid, base_tip: T, will_commit: true, gate })
+        .status,
+    ).toBe(200);
+    const X = "e".repeat(40);
+    expect(
+      ledgerCreated(s, c, lease, {
+        version_id: vid,
+        commit_sha: X,
+        parent_shas: [S, T],
+        commit_tree: tree,
+      }).status,
+    ).toBe(200);
+    expect(
+      prepareCommit(
+        s,
+        c,
+        lease,
+        { version_id: vid, manifest_key: `releases/shadow/20261226T000000Z-${vid}.json` },
+        { ok: true, reasons: [], files_sha256: "a".repeat(64) },
+      ).status,
+    ).toBe(200);
+    expect(refUpdated(s, c, lease, { version_id: vid }).status).toBe(200);
+    // A ledger row whose second parent is not T: the flip would not advance the cursor.
+    s.ledger[X]!.parent_shas = [S, C2];
+    const before = JSON.stringify(s);
+    const r = recordIngestVerdict(s, c, {
+      lease_id: lease,
+      outcome: "committed",
+      version_id: vid,
+      expected_epoch: claimed.epoch as number,
+      verdict: { ...verdict(C), files_sha256: "a".repeat(64), tree },
+    });
+    expect(r.body).toMatchObject({ ok: false, error: "cursor_not_advanced" });
+    expect(JSON.stringify(s)).toBe(before);
+    expect(s.versions[vid]!.state).toBe("committed");
+  });
+
+  it("record_ingest_verdict is internal: the operator bearer's /api/publisher/:op cannot reach it", () => {
+    expect(PUBLISHER_OPS as readonly string[]).not.toContain("record_ingest_verdict");
+    expect(PUBLISHER_INTERNAL_OPS as readonly string[]).toContain("record_ingest_verdict");
+  });
+
+  it("container_verdict_unprotected: a Container ingest run is still refused on a non-shadow channel", () => {
+    const s = emptyPublisherState();
+    const c = ctx(["shadow", "prod"]);
+    expect(enqueue(s, c, { kind: "ingest", channel: "prod", payload }).status).toBe(200);
+    const lease = claim(s, c).body.lease_id as string;
+    const r = registerVersion(s, c, lease, {
+      version_id: "v-20261226T000000Z-abcdef",
+      base_tip: T,
+      will_commit: true,
+      gate: {
+        schema: GATE_VERDICT_SCHEMA,
+        mode: "ingest",
+        verdict: "pass",
+        tip: T,
+        tree: gh.commits.get(T)!.tree,
+        files_sha256: "a".repeat(64),
+        gates: GATE_IDS.map((id) => ({ id, status: "passed" })),
+      },
+    });
+    expect(r).toMatchObject({ status: 409, body: { error: "container_verdict_unprotected" } });
+  });
+
+  it("an ingest payload that names a run must have exactly the run's three keys", () => {
+    const s = emptyPublisherState();
+    const c = ctx();
+    expect(
+      enqueue(s, c, { kind: "ingest", channel: "shadow", payload: { ...payload, cursor: C } })
+        .status,
+    ).toBe(400);
+    expect(enqueue(s, c, { kind: "ingest", channel: "shadow", payload: {} }).status).toBe(200);
+  });
+});
+
+describe("POST /api/publisher-jobs/ingest-verdict", () => {
+  const handler = () =>
+    createPublisherJobsHandler({
+      publisher: () => publisher,
+      fetch: gh.fetch,
+      now: () => clock,
+      sleep: async () => {},
+    });
+  const env = (over: Record<string, unknown> = {}) =>
+    ({ ...APP_ENV, PUBLISHER_TOKEN: "tok", RELEASES_BUCKET: bucket, ...over }) as unknown as Env;
+  const req = (body: unknown, auth: string) =>
+    new Request("https://api.test/api/publisher-jobs/ingest-verdict", {
+      method: "POST",
+      headers: { authorization: auth, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it("404 unless PUBLISHER_ENABLED is exactly 1; 401 without the PUBLISHER_TOKEN bearer", async () => {
+    const r = writeIngestRun(T, C);
+    for (const flag of [undefined, "", "0", "true"]) {
+      const res = await handler()(
+        req(input(r), "Bearer tok"),
+        env({ PUBLISHER_ENABLED: flag }),
+        "ingest-verdict",
+      );
+      expect(res.status).toBe(404);
+    }
+    expect((await handler()(req(input(r), "Bearer nope"), env(), "ingest-verdict")).status).toBe(
+      401,
+    );
+    expect(gh.requests).toHaveLength(0);
+    expect(storage.data.get("cursor:shadow")).toBe(C);
+  });
+
+  it("the bearer path runs the job (200) and a bad body is 400", async () => {
+    const r = writeIngestRun(T, C);
+    const ok = await handler()(req(input(r), "Bearer tok"), env(), "ingest-verdict");
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ ok: true, state: "committed", cursor: T });
+    const bad = await handler()(req({ slot: SLOT }, "Bearer tok"), env(), "ingest-verdict");
+    expect(bad.status).toBe(400);
+  });
+});
