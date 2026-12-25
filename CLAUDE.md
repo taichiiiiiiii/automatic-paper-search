@@ -82,7 +82,7 @@ automatic-paper-search/
 ├── legacy/redirect/   # 旧 GitHub Pages 用の転送サイト（legacy-redirects.yml が公開）
 ├── docs/              # design/（40〜45）、migration/（p5-runbook・safety-contracts）。配信はしない
 └── .github/
-    ├── workflows/     # Node の workflow 24 本（下の表。使い捨ての stage0-s2-probe・pacer-measure を含む）
+    ├── workflows/     # Node の workflow 25 本（下の表。使い捨ての stage0-s2-probe・pacer-measure を含む）
     └── actions/setup-pnpm/   # Node 24 + corepack + frozen install の共通 action（CI 用。ローカルは Node 22 以上）
 ```
 
@@ -380,14 +380,14 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 - **Groq の遮断器:** `lineage/llm/groq.ts` は使えない応答（200 以外・JSON でない本文・空の choices・空の content）が 3 回続くと遮断し、以後は API を呼ばずにヒューリスティックへ落ちる。成功で数え直す。
 - **プロンプトの質:** `lineage/llm/base.ts` の `CLASSIFY_SYSTEM_PROMPT` はテンプレ文の翻訳を禁じる。テンプレ的な根拠は分類結果として受け取らない。テンプレを足すときは両方を同時に直す。
 - **分類キャッシュ:** `data/state/lineage-cache/classifications.json` を全 builder で共有する。書く直前にディスクから読み直して合わせ、ロック（`apps/pipeline/src/shared/lock.ts`）と原子的な置き換えで書く。
-- **並列依頼:** concurrency group を使うのは `queue: max` 付きだけにする（`queue` の無い group は pending を 1 件しか持たず、古い依頼を落とす）。現状は 5 本: `pages-release`・`pages-rollback`（同じ group で FIFO。既定の `single` だと古い待ちがキャンセルされるため）と、`collect-weekly`・`conference-on-demand`・`theme-on-demand`（`pages-release` を呼ぶジョブを `cancel-in-progress: false` + `queue: max` で直列化）。生成ジョブは書き込み権限を持たず、promote が最新 `develop` に対して許可パスと base SHA を検査して CAS で入れる。
+- **並列依頼:** concurrency group を使うのは `queue: max` 付きだけにする（`queue` の無い group は pending を 1 件しか持たず、古い依頼を落とす）。現状は 5 本: `pages-release`・`pages-rollback-apply`（同じ group で FIFO。既定の `single` だと古い待ちがキャンセルされるため）と、`collect-weekly`・`conference-on-demand`・`theme-on-demand`（`pages-release` を呼ぶジョブを `cancel-in-progress: false` + `queue: max` で直列化）。生成ジョブは書き込み権限を持たず、promote が最新 `develop` に対して許可パスと base SHA を検査して CAS で入れる。
 - **監査:** `auditThemeSeedsCli.ts`・`auditLineageQualityCli.ts`。`data-audit.yml` が該当パスの push/PR で走る。
 
 ---
 
 ## CI / GitHub Actions
 
-`.github/workflows/` の Node workflow は 24 本（使い捨ての `stage0-s2-probe`・`pacer-measure` を含む）。どれも `permissions: {}` を最上位に置き、ジョブに最小権限を付ける。action は commit SHA で固定し、`./.github/actions/setup-pnpm` で Node 24 と依存を入れる。dispatch 入力は `env:` 経由でだけシェルに渡し、全体一致の正規表現と改行の拒否で検査する。
+`.github/workflows/` の Node workflow は 25 本（使い捨ての `stage0-s2-probe`・`pacer-measure` を含む）。どれも `permissions: {}` を最上位に置き、ジョブに最小権限を付ける。action は commit SHA で固定し、`./.github/actions/setup-pnpm` で Node 24 と依存を入れる。dispatch 入力は `env:` 経由でだけシェルに渡し、全体一致の正規表現と改行の拒否で検査する。
 
 🔴 **トリガ表** — 名前から推測せず `on:` 節を確かめること。
 
@@ -397,7 +397,8 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `data-audit` | ✅ `develop`/`main`（paths） | ✅（paths） | | ✅ | |
 | `pages` | ✅ `develop`（paths） | | | | `pages-release` を呼ぶ |
 | `pages-release` | | | | | `workflow_call` のみ（reusable） |
-| `pages-rollback` | | | | ✅（`ROLLBACK` 確認） | |
+| `pages-rollback` | | | | ✅（`ROLLBACK` 確認） | `pages-rollback-apply` を呼ぶ |
+| `pages-rollback-apply` | | | | | `workflow_call` のみ（`pages-rollback` が呼ぶ。`paperpilot-pages-production` group を持つ） |
 | `e2e` | ✅ `develop`（paths） | ✅ `develop`（paths） | | ✅ | Playwright 3 エンジン |
 | `lighthouse` | ✅ `develop`（paths） | ✅（paths） | ✅ `0 2 * * 1` | ✅ | |
 | `container-image` | | ✅（paths） | | ✅ | design 56 段階 2。`docker/pipeline/Dockerfile` を build し、秘密が入っていないこと・非 root で動くこと・ネットワークなしで CLI と埋め込みモデルが読めることを確かめる（image は push しない） |
@@ -428,7 +429,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `PAPERPILOT_GROQ_API_KEY` | regen-themes、theme-on-demand、collect-weekly、pacer-measure、snapshot-capture | Groq（家系図分類。テーマは `PAPERPILOT_LINEAGE_LLM=on` のときだけ読む） | ✅ |
 | `PAPERPILOT_S2_API_KEY` | regen-themes、theme-on-demand、collect-weekly、conference-lineage-regen、stage0-s2-probe、pacer-measure、snapshot-capture、pipeline-deploy | Semantic Scholar | ✅ |
 | `PAPERPILOT_OPENALEX_API_KEY` | regen-themes、theme-on-demand、theme-feeds、collect-weekly、collect-daily-watch、pacer-measure、snapshot-capture、pipeline-deploy | OpenAlex の API キー（無ければ鍵なしの共有枠） | ✅ |
-| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | pages-release、pages-rollback | environment `cloudflare-pages-deploy`（develop のみ）の secret | ✅ |
+| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | pages-release、pages-rollback-apply | environment `cloudflare-pages-deploy`（develop のみ）の secret | ✅ |
 | `PAPERPILOT_PACER_TOKEN` | theme-on-demand、regen-themes、collect-weekly、conference-lineage-regen、pacer-measure、snapshot-capture、pipeline-deploy | 全体 Pacer（design 56 段階 1）の認証トークン。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
 | `PAPERPILOT_PIPELINE_TOKEN` | pipeline-deploy、snapshot-capture | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy` が Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ）。`snapshot-capture` は snapshot を置くときに読む | ✅ |
 | `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | pipeline-deploy | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。無ければ deploy の前に止まる） | ✅ |
@@ -467,7 +468,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 smoke が失敗すると、壊れたデプロイが記録なしで残る。attested の `full-validation` が deploy のあとに赤になったときも同じで、サイトは出たまま run が赤になり、`upgrade`・`prod-e2e` は走らない（運用者は原因を見て、直すか、失敗した job の再実行か `pages-rollback.yml`）。運用者はすぐ `pages-rollback.yml` で最後に記録された SHA に戻す（自動ロールバックはしない）。
 
-**`pages-rollback.yml`**（dispatch、`confirm=ROLLBACK`）: 対象 SHA が develop の祖先で `cloudflare-pages-production` に成功記録があるか確かめる → `cf-verify-deployment` → `cf-rollback`（environment `cloudflare-pages-deploy`）→ smoke（marker・404・転送・ヘッダ。バイト比較はしない）→ `release_kind: rollback` で記録。作り直し（rebuild）はしない。データとブランチは戻さない。P5 以後に Cloudflare に出した SHA だけが対象。
+**`pages-rollback.yml`**（dispatch、`confirm=ROLLBACK`）: 対象 SHA が develop の祖先で `cloudflare-pages-production` に成功記録があるか確かめる → 待ちの公開を取り消し、`pages-rollback-apply.yml` を呼ぶ → `cf-verify-deployment` → `cf-rollback`（environment `cloudflare-pages-deploy`）→ smoke（marker・404・転送・ヘッダ。バイト比較はしない）→ `release_kind: rollback` で記録。作り直し（rebuild）はしない。データとブランチは戻さない。P5 以後に Cloudflare に出した SHA だけが対象。
 
 ---
 
@@ -586,4 +587,4 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 ---
 
-*最終更新: 2026-12-23（切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。前回 2026-10-07: P5 Tier C）*
+*最終更新: 2026-12-24（workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
