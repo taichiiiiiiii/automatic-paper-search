@@ -81,6 +81,21 @@ beforeAll(() => {
   // 4. A commit that touches no aggregate is not a data commit.
   writeFileSync(join(repo, "README.md"), "x\n");
   commitAll("no-aggregate");
+  // 5. #966 item 6 (off develop's first-parent line, so listDataCommits is unaffected):
+  // a stamp with microseconds a JS Date cannot hold, and a real content difference.
+  g("checkout", "-q", "-b", "pin", shas.pinned as string);
+  // Text edits keep the writer's own number formatting (0.0), unlike JSON.stringify.
+  const stamp = (text: string, at: string) =>
+    text.replace(/"generated_at": "[^"]*"/, `"generated_at": "${at}"`);
+  const pinned = readFileSync(join(repo, THEME_QUALITY_PATH), "utf8");
+  writeFileSync(join(repo, THEME_QUALITY_PATH), stamp(pinned, "2026-12-01T00:00:37.123000+00:00")); // what pyIsoformat writes
+  commitAll("ms-stamp");
+  const micro = stamp(pinned, "2026-12-01T00:00:37.123456+00:00");
+  writeFileSync(join(repo, THEME_QUALITY_PATH), micro);
+  commitAll("micro-stamp");
+  writeFileSync(join(repo, THEME_QUALITY_PATH), micro.replace(/"node_count": (\d+)/, (_m, n) => `"node_count": ${Number(n) + 1}`));
+  commitAll("micro-and-content");
+  g("checkout", "-q", "develop");
 });
 
 afterAll(() => {
@@ -118,6 +133,40 @@ describe("aggregate reproducibility (current code)", () => {
     expect(r.theme_quality_masked).toBe("match");
     expect(r.diffs?.[THEME_QUALITY_PATH]).toEqual(["$.generated_at"]);
     expect(r.files[MANIFEST_PATH]).toBe("match");
+  });
+
+  describe("#966 item 6: _quality.json pinned to its own generated_at", () => {
+    const pin = (name: string) =>
+      measureCommit({
+        repo,
+        sha: shas[name] as string,
+        pr2: shas.pinned as string,
+        pinQualityToCommitted: true,
+      });
+
+    it("a stamp that round-trips (ms precision, not as_of) is a byte-exact match", () => {
+      const r = pin("ms-stamp");
+      expect(r.files[THEME_QUALITY_PATH]).toBe("match");
+      expect(r.diffs?.[THEME_QUALITY_PATH]).toBeUndefined();
+    });
+
+    it("without the option the same commit is still a mismatch (default unchanged)", () => {
+      expect(measureCommit({ repo, sha: shas["ms-stamp"] as string }).files[THEME_QUALITY_PATH]).toBe(
+        "mismatch",
+      );
+    });
+
+    it("a generated_at-only difference that cannot round-trip is match_masked, not match", () => {
+      const r = pin("micro-stamp");
+      expect(r.files[THEME_QUALITY_PATH]).toBe("match_masked");
+      expect(r.files[MANIFEST_PATH]).toBe("match");
+    });
+
+    it("any other field differing is a mismatch, even with a stamp that differs too", () => {
+      const r = pin("micro-and-content");
+      expect(r.files[THEME_QUALITY_PATH]).toBe("mismatch");
+      expect(r.diffs?.[THEME_QUALITY_PATH]?.some((d) => d.includes("node_count"))).toBe(true);
+    });
   });
 
   it("a manifest out of step with its tree is a mismatch, with the differing path", () => {
