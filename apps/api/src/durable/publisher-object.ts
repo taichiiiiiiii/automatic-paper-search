@@ -40,7 +40,11 @@ import {
   recordDailyCheck,
   resetDailyAnchor,
 } from "../publisher/daily-state.js";
-import { ingestShadowSummary, recordIngestShadow } from "../publisher/ingest-shadow.js";
+import {
+  ingestShadowSummary,
+  precheckIngestShadow,
+  recordIngestShadow,
+} from "../publisher/ingest-shadow.js";
 import {
   ingestVerdictSummary,
   type RecordIngestVerdictRequest,
@@ -128,6 +132,8 @@ export const PUBLISHER_INTERNAL_OPS = [
   "record_daily_check",
   // #964 (PR8e-3b): only the ingest route calls it, after its own GitHub reads.
   "record_ingest_shadow",
+  // #966: the route's cheap read-only check (duplicate / over the cap) before its GitHub reads.
+  "precheck_ingest_shadow",
   // #968 (PR8e-3c-2): only the ingest-verdict job calls it, holding the ingest item's lease.
   "record_ingest_verdict",
 ] as const;
@@ -457,6 +463,8 @@ export class Publisher {
         );
       case "record_ingest_shadow":
         return this.apply((s) => recordIngestShadow(s, this.ctx(), body));
+      case "precheck_ingest_shadow":
+        return this.apply((s) => precheckIngestShadow(s, this.ctx(), body));
       case "record_ingest_verdict":
         return this.apply((s) =>
           recordIngestVerdict(s, this.ctx(), body as unknown as RecordIngestVerdictRequest),

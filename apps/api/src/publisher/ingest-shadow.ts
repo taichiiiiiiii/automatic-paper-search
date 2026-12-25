@@ -61,7 +61,7 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
 const RUN_ID_RE = /^[0-9]{1,20}$/;
 const CODE_RE = /^[a-z0-9_]{1,64}$/;
 const AS_OF_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(?:Z|[+-][0-9]{2}:[0-9]{2})$/;
-const VERDICTS: readonly AggregateVerdict[] = ["match", "mismatch", "missing"];
+const VERDICTS: readonly AggregateVerdict[] = ["match", "match_masked", "mismatch", "missing"];
 const NOTICE_KEYS = [
   "aggregates",
   "as_of",
@@ -188,7 +188,9 @@ export function ingestMatch(
   p: IngestPublisherSide,
 ): Pick<IngestShadowRecord, "tree_match" | "rebuild_match" | "match"> {
   const rebuild_match =
-    n.aggregates === null ? null : Object.values(n.aggregates).every((v) => v === "match");
+    n.aggregates === null
+      ? null
+      : Object.values(n.aggregates).every((v) => v === "match" || v === "match_masked");
   if (p.on_develop === false) return { tree_match: null, rebuild_match, match: false };
   const tree_match =
     p.on_develop === true && p.served_blobs_sha256 !== null
@@ -207,14 +209,52 @@ const refuse = (status: number, error: string): RuleResult => ({
   body: { ok: false, error },
 });
 
-function bump(s: PublisherState, key: string, measured: boolean, matched: boolean): void {
+function bump(
+  s: PublisherState,
+  key: string,
+  measured: boolean,
+  matched: boolean,
+  masked: boolean,
+): void {
   const st: IngestShadowStats = s.ingest_stats[key] ?? { received: 0, measured: 0, matched: 0 };
   s.ingest_stats[key] = {
     ...st,
     received: st.received + 1,
     measured: st.measured + (measured ? 1 : 0),
     matched: st.matched + (matched ? 1 : 0),
+    ...(matched && masked ? { matched_masked: (st.matched_masked ?? 0) + 1 } : {}),
   };
+}
+
+/** New rows of `source` in the last hour (the cap's window). */
+function recentRows(s: PublisherState, source: string, now: number): number {
+  return Object.values(s.ingest_shadows ?? {}).filter(
+    (r) => r.source === source && r.received_at > now - HOUR_MS,
+  ).length;
+}
+
+/**
+ * #966 (low): `precheck_ingest_shadow` (internal, read-only). The route asks
+ * BEFORE it spends GitHub reads on `measureIngestCommit`: a key already
+ * stored (a duplicate, or a conflict) or a source over its hourly cap is
+ * answered by `record_ingest_shadow` without the Worker's side measured.
+ */
+export function precheckIngestShadow(
+  s: PublisherState,
+  ctx: RuleContext,
+  body: Record<string, unknown>,
+): RuleResult {
+  let n: IngestNotice;
+  try {
+    n = parseIngestNotice(body.notice);
+  } catch (err) {
+    return refuse(400, err instanceof IngestNoticeRefusal ? err.code : "invalid_body");
+  }
+  if (s.ingest_shadows?.[ingestShadowKey(n)]) return ok({ skip: "duplicate" });
+  if (recentRows(s, n.source, ctx.now) >= INGEST_SOURCE_HOURLY_CAP) {
+    return ok({ skip: "rate_limited" });
+  }
+  return ok({ skip: null });
 }
 
 /**
@@ -255,11 +295,25 @@ export function recordIngestShadow(
     if (!same) return refuse(409, "ingest_shadow_conflict");
     return ok({ recorded: false, duplicate: true, record: prev });
   }
-  const hourAgo = ctx.now - HOUR_MS;
-  const recent = Object.values(s.ingest_shadows).filter(
-    (r) => r.source === n.source && r.received_at > hourAgo,
-  ).length;
-  if (recent >= INGEST_SOURCE_HOURLY_CAP) return refuse(429, "ingest_shadow_rate_limited");
+  if (recentRows(s, n.source, ctx.now) >= INGEST_SOURCE_HOURLY_CAP) {
+    // #966: counted per source (and in all); one alert per source per hour window.
+    for (const k of [INGEST_STATS_ALL, n.source]) {
+      const cur: IngestShadowStats = s.ingest_stats[k] ?? { received: 0, measured: 0, matched: 0 };
+      s.ingest_stats[k] = { ...cur, rate_limited: (cur.rate_limited ?? 0) + 1 };
+    }
+    const lim = s.ingest_stats[n.source]!;
+    if (lim.rate_limit_alert_at === undefined || ctx.now - lim.rate_limit_alert_at >= HOUR_MS) {
+      lim.rate_limit_alert_at = ctx.now;
+      alert(
+        s,
+        ctx.now,
+        "ingest_shadow_rate_limited",
+        "shadow",
+        `${n.source}: over ${INGEST_SOURCE_HOURLY_CAP} new ingest shadows an hour (${lim.rate_limited} refused so far; further alerts wait for the next hour)`,
+      );
+    }
+    return refuse(429, "ingest_shadow_rate_limited");
+  }
   const m = ingestMatch(n, p);
   const record: IngestShadowRecord = {
     key,
@@ -280,8 +334,9 @@ export function recordIngestShadow(
   };
   s.ingest_shadows[key] = record;
   const measured = m.match !== null;
-  bump(s, INGEST_STATS_ALL, measured, m.match === true);
-  bump(s, n.source, measured, m.match === true);
+  const masked = Object.values(n.aggregates ?? {}).includes("match_masked");
+  bump(s, INGEST_STATS_ALL, measured, m.match === true, masked);
+  bump(s, n.source, measured, m.match === true, masked);
   const rows = Object.values(s.ingest_shadows);
   if (rows.length > MAX_INGEST_SHADOWS) {
     rows.sort((a, b) => a.received_at - b.received_at || (a.key < b.key ? -1 : 1));
@@ -291,7 +346,11 @@ export function recordIngestShadow(
   // #966: one alert per (source, reason) until a matching row arrives.
   if (m.match === true) {
     delete st.open_mismatch;
+    delete st.first_mismatch_commit;
+    delete st.latest_mismatch_commit;
   } else if (m.match === false || m.rebuild_match === false) {
+    st.first_mismatch_commit ??= n.commit;
+    st.latest_mismatch_commit = n.commit;
     const reasons = [
       p.on_develop === false ? "commit_not_on_develop" : null,
       m.tree_match === false ? "served_blobs_differ" : null,
@@ -375,6 +434,8 @@ export function ingestShadowSummary(s: PublisherState): Record<string, unknown> 
   return {
     ...all,
     match_rate: rate(all),
+    matched_masked: all.matched_masked ?? 0,
+    rate_limited: all.rate_limited ?? 0,
     unmeasured: all.received - all.measured,
     by_source: Object.fromEntries(
       INGEST_SOURCES.map((src) => {
@@ -387,6 +448,11 @@ export function ingestShadowSummary(s: PublisherState): Record<string, unknown> 
             matched: st.matched,
             match_rate: rate(st),
             unmeasured: st.received - st.measured,
+            matched_masked: st.matched_masked ?? 0,
+            rate_limited: st.rate_limited ?? 0,
+            open_mismatch: st.open_mismatch ?? [],
+            first_mismatch_commit: st.open_mismatch ? (st.first_mismatch_commit ?? null) : null,
+            latest_mismatch_commit: st.open_mismatch ? (st.latest_mismatch_commit ?? null) : null,
             unmeasured_streak: st.unmeasured_streak ?? 0,
             last_error: st.last_error ?? null,
           },

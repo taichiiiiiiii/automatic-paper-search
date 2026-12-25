@@ -31,7 +31,7 @@ import {
 import { isServedRepoPath, servedFilesDigestText } from "@paperpilot/core/served-paths";
 import { CliUsageError, parseArgs as parseFlags } from "../shared/cli/argparse.js";
 import { isMain } from "../shared/cli/isMain.js";
-import { type CommitRepro, measureCommit } from "./version/aggregateRepro.js";
+import { type CommitRepro, type FileVerdict, measureCommit } from "./version/aggregateRepro.js";
 
 /** The production Worker (fixed: the token is never sent anywhere else). */
 export const INGEST_ENDPOINT = `https://paperpilot-themes.puuptdbkh082.workers.dev${INGEST_SHADOW_ROUTE}`;
@@ -39,6 +39,14 @@ export const INGEST_TIMEOUT_MS = 30_000;
 
 const SHA1_RE = /^[0-9a-f]{40}$/;
 const RUN_ID_RE = /^[0-9]{1,20}$/;
+
+/** #966 item 6: `_quality.json` is rebuilt at its own committed `generated_at`. */
+export type MeasureFn = (o: {
+  repo: string;
+  sha: string;
+  code: "current";
+  pinQualityToCommitted: true;
+}) => CommitRepro;
 
 export type IngestSource = (typeof INGEST_SHADOW_SOURCES)[number];
 
@@ -51,7 +59,7 @@ export interface IngestNotice {
   served_blobs_sha256: string;
   served_files: number;
   as_of: string | null;
-  aggregates: Record<string, "match" | "mismatch" | "missing"> | null;
+  aggregates: Record<string, FileVerdict> | null;
   error: string | null;
 }
 
@@ -84,12 +92,12 @@ export function buildIngestNotice(options: {
   source: IngestSource;
   runId: string;
   runAttempt: number;
-  measure?: (o: { repo: string; sha: string; code: "current" }) => CommitRepro;
+  measure?: MeasureFn;
 }): IngestNotice {
   const { repo, commit } = options;
   const blobs = servedBlobs(repo, commit);
   const measure = options.measure ?? ((o) => measureCommit(o));
-  const r = measure({ repo, sha: commit, code: "current" });
+  const r = measure({ repo, sha: commit, code: "current", pinQualityToCommitted: true });
   const failed = r.error !== undefined || Object.keys(r.files).length === 0;
   return {
     schema: INGEST_SHADOW_SCHEMA,
@@ -151,7 +159,7 @@ export async function runIngestShadowCli(
   deps: {
     repo?: string;
     fetch?: FetchLike;
-    measure?: (o: { repo: string; sha: string; code: "current" }) => CommitRepro;
+    measure?: MeasureFn;
     write?: (line: string) => void;
   } = {},
 ): Promise<number> {

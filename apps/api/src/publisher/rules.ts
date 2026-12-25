@@ -395,7 +395,12 @@ export interface IngestContainerVerdict {
 }
 
 /** #964: the three aggregates' rebuild verdict a GitHub writer reported (aggregateRepro.ts `FileVerdict`). */
-export type AggregateVerdict = "match" | "mismatch" | "missing";
+/**
+ * `match_masked` (#966 item 6, `_quality.json` only): the bytes differ in
+ * `generated_at` alone; counted as a rebuild match but apart from `match`
+ * (`IngestShadowStats.matched_masked`).
+ */
+export type AggregateVerdict = "match" | "match_masked" | "mismatch" | "missing";
 
 /**
  * #964 (design 57 §5.6): one ingest shadow. `github` is what the writer
@@ -468,6 +473,18 @@ export interface IngestShadowStats {
   last_error?: string | null;
   unmeasured_alerted?: boolean;
   open_mismatch?: string[];
+  /**
+   * #966 (low): rows that matched only through a `match_masked` aggregate
+   * (a subset of `matched`); `rate_limited`: rows refused with 429 (also on
+   * `all`); `rate_limit_alert_at`: when the window's one alert was raised;
+   * `first_mismatch_commit` / `latest_mismatch_commit`: the first and the
+   * latest mismatching commit while `open_mismatch` is set.
+   */
+  matched_masked?: number;
+  rate_limited?: number;
+  rate_limit_alert_at?: number;
+  first_mismatch_commit?: string;
+  latest_mismatch_commit?: string;
 }
 
 /** #958: the daily check's anchor and health (one row, `daily:check`). */
