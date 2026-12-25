@@ -1,0 +1,105 @@
+# #905 (owner decision ★D): before a published theme is generated, check
+# which int8 kernel onnxruntime will run the q8 topic-embedding model with
+# on THIS runner, and report whether it is the canonical one.
+#
+# Why (#902 / PR #903, runner sample run 51377072864, 12 jobs): onnxruntime's
+# MatMulInteger takes a different path per CPU. With AVX512-VNNI, AVX-VNNI or
+# AMX-INT8 the int8 products are summed exactly (`x64-vnni`); with AVX2 only
+# (also AVX-512 without VNNI) VPMADDUBSW saturates each pair sum to int16
+# (`x64-maddubs`). The class matched the CPU flags 12/12 (not the model name:
+# an EPYC 9V74 with AVX-512 masked by the hypervisor saturated). Within a
+# class the vectors are identical; between classes ~1 % of topic-gate
+# decisions flip (754/73,216; 12/817 on published nodes).
+#
+# Canonical = x64-vnni: the published data's reference (topicEmbeddingReference
+# v2 = v3 `x64-vnni`, Xeon 6975P-C), 9/12 sampled runners, and the Cloudflare
+# Container (#864: 0 difference against a Xeon capture). The other side is
+# the "drift side": the workflow stops before any API call and re-dispatches
+# itself, so it lands on another runner (bounded; see the cpu-retry jobs).
+#
+# This action only DETECTS: its step always exits 0 and writes `kernel`, `cpu`
+# and `drift` (true/false) to $GITHUB_OUTPUT; the workflow's next step stops
+# the job when drift=true. Same classification as int8KernelClass()
+# (apps/pipeline/src/lineage/theme/embeddingReferenceCli.ts), pinned equal by
+# apps/pipeline/test/workflows/i905-cpu-gate.test.ts. Plain bash (a composite
+# action, no .github/scripts/*.sh: injection-and-permissions assertion 10)
+# so it runs before pnpm install (a drift runner costs seconds, not the install).
+#
+# Input `mode` (the workflows pass vars.CPU_GATE_MODE): enforce (default,
+# also when empty) | off (kill switch: report only, never drift=true; e.g.
+# if every runner turned drift-side). Any other value is treated as
+# enforce, with a warning. Env CPU_GATE_CPUINFO / CPU_GATE_ARCH override
+# /proc/cpuinfo and `uname -m` (tests only).
+name: cpu-gate
+description: "#905: report whether this runner's CPU runs the canonical int8 kernel (x64-vnni) for the q8 topic-embedding model"
+inputs:
+  mode:
+    description: "enforce (default; also when empty) or off (report only, never drift)"
+    required: false
+    default: ""
+outputs:
+  kernel:
+    description: "x64-vnni, x64-maddubs or unknown"
+    value: ${{ steps.detect.outputs.kernel }}
+  cpu:
+    description: "CPU model name (or the architecture)"
+    value: ${{ steps.detect.outputs.cpu }}
+  drift:
+    description: "true when this runner is not on the canonical side and mode is enforce"
+    value: ${{ steps.detect.outputs.drift }}
+runs:
+  using: composite
+  steps:
+    - name: Detect the int8 kernel class
+      id: detect
+      shell: bash
+      env:
+        CPU_GATE_MODE: ${{ inputs.mode }}
+      run: |
+        set -euo pipefail
+
+        CANONICAL="x64-vnni"
+        cpuinfo="${CPU_GATE_CPUINFO:-/proc/cpuinfo}"
+        arch="${CPU_GATE_ARCH:-$(uname -m)}"
+        out="${GITHUB_OUTPUT:-/dev/null}"
+        mode="${CPU_GATE_MODE:-enforce}"
+        case "$mode" in
+          enforce | off) ;;
+          *)
+            echo "::warning::cpu-gate (#905): CPU_GATE_MODE must be enforce or off; treating '${mode:0:20}' as enforce"
+            mode=enforce
+            ;;
+        esac
+
+        kernel="unknown"
+        cpu="$arch"
+        if [ "$arch" = "x86_64" ] && [ -r "$cpuinfo" ]; then
+          line="$(grep -m1 -E '^flags[[:space:]]*:' "$cpuinfo" || true)"
+          flags=" ${line#*:} "
+          flags="${flags//$'\t'/ }"
+          case "$flags" in
+            *" avx512_vnni "* | *" avx_vnni "* | *" amx_int8 "*) kernel="x64-vnni" ;;
+            *" avx2 "*) kernel="x64-maddubs" ;;
+          esac
+          name="$(grep -m1 -E '^model name[[:space:]]*:' "$cpuinfo" || true)"
+          name="${name#*:}"
+          name="$(echo "$name" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')"
+          [ -n "$name" ] && cpu="$name"
+        fi
+
+        drift=false
+        if [ "$kernel" = "$CANONICAL" ]; then
+          echo "cpu-gate (#905): ${cpu} -> int8 kernel ${kernel} (canonical); generating here"
+        elif [ "$mode" = "off" ]; then
+          echo "::warning::cpu-gate (#905): ${cpu} -> int8 kernel ${kernel}, not the canonical ${CANONICAL}; CPU_GATE_MODE=off, so generating anyway (about 1 % of topic decisions may differ)"
+        else
+          drift=true
+          echo "cpu-gate (#905): ${cpu} -> int8 kernel ${kernel}, not the canonical ${CANONICAL}: drift side"
+        fi
+
+        {
+          echo "kernel=${kernel}"
+          echo "cpu=${cpu//[$'\r\n']/ }"
+          echo "drift=${drift}"
+        } >> "$out"
+        exit 0

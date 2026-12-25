@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 生成は CPU の計算法がずれない側の runner だけで行う（Refs #905）
+
+- `theme-on-demand`・`regen-themes`・`theme-feeds` は、生成の前に runner の CPU の flags で int8 の計算法を確かめ、`x64-vnni`（公開データ・Container と同じ側）でなければ止める。同じ run の `cpu-retry` が同じ入力で workflow を dispatch し直す（最大 4 回、`cpu_attempt`）。モデル・公開データ・判定の規則は変えない。
+- 見張りは、追従の run がずれる側で止まっただけのときは報告しない（`CPU_DRIFT_SIGNATURE`）。repo variable `CPU_GATE_MODE=off` で報告だけにできる。
+
 ### Changed — 画面の呼び名をそろえた（Refs #521 U14）
 
 - ablation は「成分分析」、「エッジ」は「線」、テーマ依頼フォームの「生成する」は「依頼する」にした。

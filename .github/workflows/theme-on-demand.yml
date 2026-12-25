@@ -28,6 +28,11 @@ on:
         required: false
         default: false
         type: boolean
+      cpu_attempt:
+        description: "#905: attempt number of the CPU gate's automatic re-dispatch (set by this workflow's cpu-retry job; leave 1)"
+        required: false
+        default: "1"
+        type: string
 
 permissions: {}
 
@@ -46,6 +51,8 @@ jobs:
     permissions:
       contents: read
     outputs:
+      # #905: the CPU gate stopped this job on a drift-side CPU (cpu-retry).
+      cpu_drift: ${{ steps.cpu_gate.outputs.drift }}
       as_of: ${{ steps.candidate.outputs.as_of }}
       base_sha: ${{ steps.candidate.outputs.base_sha }}
       candidate_name: ${{ steps.candidate.outputs.candidate_name }}
@@ -94,6 +101,30 @@ jobs:
           persist-credentials: false
           # #570: a depth-1 fetch took 21-30 s on the runner, a full one 5-6 s.
           fetch-depth: 0
+
+      # #905 (owner decision ★D): the q8 topic-embedding model's int8 matmul
+      # runs a different onnxruntime kernel on VNNI and non-VNNI CPUs, and
+      # about 1 % of topic decisions differ between them (#902). Publish only
+      # from the canonical side (x64-vnni, the side the published data and
+      # the Cloudflare Container are on): detect it before pnpm install and
+      # any API call; on the drift side stop here and let the cpu-retry job
+      # re-dispatch this run (another runner). vars.CPU_GATE_MODE=off is the
+      # kill switch (report only). See .github/actions/cpu-gate.
+      - name: CPU gate (#905)
+        id: cpu_gate
+        uses: ./.github/actions/cpu-gate
+        with:
+          mode: ${{ vars.CPU_GATE_MODE }}
+
+      - name: Stop on a drift-side CPU (#905)
+        if: steps.cpu_gate.outputs.drift == 'true'
+        env:
+          KERNEL: ${{ steps.cpu_gate.outputs.kernel }}
+          CPU_NAME: ${{ steps.cpu_gate.outputs.cpu }}
+          ATTEMPT: ${{ inputs.cpu_attempt }}
+        run: |
+          echo "::error title=CPU drift side (#905)::cpu-drift-side (#905): ${CPU_NAME:0:80} runs the int8 kernel ${KERNEL}, not x64-vnni; stopped before generating (attempt ${ATTEMPT:-1}). The cpu-retry job re-dispatches this run on another runner."
+          exit 1
 
       - name: Setup pnpm
         uses: ./.github/actions/setup-pnpm
@@ -462,7 +493,7 @@ jobs:
 
       - name: Fingerprint the caches to save
         id: cache_after
-        if: always()
+        if: always() && steps.cpu_gate.outputs.drift != 'true'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -506,7 +537,7 @@ jobs:
       # empty one after the build saves too, so both fingerprints failing
       # can never compare equal and skip the save).
       - name: Save upstream fetch cache
-        if: always() && (steps.cache_after.outputs.fetch == '' || steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch)
+        if: always() && steps.cpu_gate.outputs.drift != 'true' && (steps.cache_after.outputs.fetch == '' || steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -767,3 +798,64 @@ jobs:
         run: |
           set -euo pipefail
           gh workflow run prod-e2e.yml -R "$GITHUB_REPOSITORY" --ref develop
+
+  # #905 (owner decision ★D): `generate` stopped on a drift-side CPU (see the
+  # CPU gate step). Runners cannot be chosen, so dispatch this workflow again
+  # with the same inputs (cpu_attempt + 1): it lands on another runner (25 %
+  # of the sampled runners were drift-side, so 4 attempts all miss with
+  # ~0.4 %). The new run is created while this one is still running, so it is
+  # the newest run of the workflow: the Worker's run-status (newest run with
+  # the request id) and the watchdog (newest run) follow it, and a follow-up
+  # run's drift stop is excused by the watchdog (CPU_DRIFT_SIGNATURE). A
+  # dispatch made with GITHUB_TOKEN does start a workflow_dispatch run. After
+  # the last attempt the run fails visibly instead of publishing.
+  cpu-retry:
+    needs: generate
+    if: always() && needs.generate.result == 'failure' && needs.generate.outputs.cpu_drift == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Re-dispatch on another runner (#905)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO_FULL: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          ATTEMPT: ${{ inputs.cpu_attempt }}
+          MAX_ATTEMPTS: "4"
+          THEME_INPUT: ${{ inputs.theme }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          EXPAND: ${{ inputs.expand }}
+        run: |
+          set -euo pipefail
+          attempt="${ATTEMPT:-1}"
+          if ! [[ "$attempt" =~ ^[1-9][0-9]?$ ]]; then
+            echo "::error::cpu-retry (#905): cpu_attempt must be a number 1-99, got '${attempt:0:20}'; not re-dispatching"
+            exit 1
+          fi
+          if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+            echo "::error title=CPU drift side (#905)::cpu-retry (#905): attempt ${attempt} of ${MAX_ATTEMPTS} also landed on a drift-side CPU; giving up (nothing was generated or published). Dispatch the workflow again later."
+            exit 1
+          fi
+          next=$((attempt + 1))
+          gh workflow run theme-on-demand.yml -R "$GH_REPO_FULL" --ref "$REF_NAME" -f theme="$THEME_INPUT" -f request_id="$REQUEST_ID" -f expand="$EXPAND" -f cpu_attempt="$next"
+          # Confirm the new run exists (a lost dispatch would otherwise be silent).
+          # Warn only: the dispatch itself succeeded. Poll knobs are env-only.
+          seen=0
+          deadline=$((SECONDS + ${CPU_RETRY_POLL_SECONDS:-60}))
+          while :; do
+            list="$(gh run list -R "$GH_REPO_FULL" -w theme-on-demand.yml -e workflow_dispatch --json displayTitle,databaseId,createdAt -L 20 2>/dev/null || true)"
+            if [ -n "$list" ]; then
+              me="${GITHUB_RUN_ID:-0}"
+              title="$(jq -r --argjson me "$me" '.[] | select(.databaseId == $me) | .displayTitle' <<<"$list" 2>/dev/null | head -n1 || true)"
+              seen="$(jq -r --argjson me "$me" --arg t "$title" '[.[] | select(.databaseId > $me and ($t == "" or .displayTitle == $t))] | length' <<<"$list" 2>/dev/null || echo 0)"
+            fi
+            if [ "${seen:-0}" -gt 0 ] 2>/dev/null; then break; fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::warning::cpu-retry (#905): dispatched theme-on-demand.yml but did not see the new run in 60 s; check the Actions list for a newer run with this name"
+              break
+            fi
+            sleep "${CPU_RETRY_POLL_INTERVAL:-5}"
+          done
+          echo "::notice::cpu-retry (#905): re-dispatched theme-on-demand.yml (attempt ${next} of ${MAX_ATTEMPTS})"

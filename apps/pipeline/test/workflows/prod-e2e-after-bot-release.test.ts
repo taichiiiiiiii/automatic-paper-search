@@ -53,7 +53,12 @@ describe.each(CALLERS)("%s dispatches prod-e2e after a bot-started release", (fi
       .map(([id]) => id)
       .sort();
     // #603: theme-on-demand's post-publish-alert dispatches alert.yml.
-    const before = file === "theme-on-demand.yml" ? ["post-publish-alert", "upgrade"] : [];
+    // #905: cpu-retry re-dispatches the run after a drift-side CPU stop
+    // (pinned by i905-cpu-gate.test.ts).
+    const before =
+      file === "theme-on-demand.yml"
+        ? ["cpu-retry", "post-publish-alert", "upgrade"]
+        : ["cpu-retry"];
     expect(writers).toEqual([...before, JOB].sort());
     expect(readWorkflowRawText(file).match(/actions: write/g)).toHaveLength(before.length + 1);
   });
