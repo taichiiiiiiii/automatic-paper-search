@@ -362,6 +362,13 @@ export class Publisher {
     return Response.json(result.body, { status: result.status });
   }
 
+  /** Like `apply` for a rule that never writes the state: no `persist()`. */
+  private readOnly(rule: (s: PublisherState) => RuleResult): Response {
+    if (this.poisoned) return poisonedResponse();
+    const result = rule(this.state);
+    return Response.json(result.body, { status: result.status });
+  }
+
   async fetch(request: Request): Promise<Response> {
     const op = new URL(request.url).pathname.slice(1) as PublisherOp | PublisherInternalOp;
     if (!ALL_OPS.includes(op)) return new Response("Not Found", { status: 404 });
@@ -464,7 +471,8 @@ export class Publisher {
       case "record_ingest_shadow":
         return this.apply((s) => recordIngestShadow(s, this.ctx(), body));
       case "precheck_ingest_shadow":
-        return this.apply((s) => precheckIngestShadow(s, this.ctx(), body));
+        // #971 2: read-only, so nothing to persist.
+        return this.readOnly((s) => precheckIngestShadow(s, this.ctx(), body));
       case "record_ingest_verdict":
         return this.apply((s) =>
           recordIngestVerdict(s, this.ctx(), body as unknown as RecordIngestVerdictRequest),
