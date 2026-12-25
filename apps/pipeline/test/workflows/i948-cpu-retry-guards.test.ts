@@ -137,8 +137,12 @@ describe("#948 cpu-retry", () => {
         );
         const e: Record<string, string> = {
           PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-          GH_REPO_FULL: "o/r", REF_NAME: "develop", ATTEMPT: "1", MAX_ATTEMPTS: "4",
-          GITHUB_RUN_ID: "100", RUN_ATTEMPT: "3",
+          GH_REPO_FULL: "o/r",
+          REF_NAME: "develop",
+          ATTEMPT: "1",
+          MAX_ATTEMPTS: "4",
+          GITHUB_RUN_ID: "100",
+          RUN_ATTEMPT: "3",
         };
         for (const [k, v] of Object.entries(env)) {
           if (k in e) continue;
@@ -202,7 +206,9 @@ describe("#948 regen-retry skips while regen-themes is active", () => {
   });
   it("skips when a run is pending / waiting / requested", () => {
     for (const st of ["pending", "waiting", "requested"]) {
-      const r = run(`for a in "$@"; do if [ "$p" = "-s" ] && [ "$a" = ${st} ]; then echo 1; exit 0; fi; p=$a; done; echo 0`);
+      const r = run(
+        `for a in "$@"; do if [ "$p" = "-s" ] && [ "$a" = ${st} ]; then echo 1; exit 0; fi; p=$a; done; echo 0`,
+      );
       expect(r.called, st).toBe("");
     }
   });
