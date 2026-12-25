@@ -32,7 +32,7 @@ import {
 } from "./app-config.js";
 import { DEVELOP_REF, GitHubReader } from "./commit-client.js";
 import { collectDailyCheckInput, type DailyCheckInput, evaluateDailyCheck } from "./daily-check.js";
-import { DAILY_FINDING_KEY_PREFIX } from "./daily-state.js";
+import { DAILY_FINDING_KEY_PREFIX, MAX_DAILY_FINDINGS } from "./daily-state.js";
 import { type FetchLike, GitHubApiError, TokenScopeError } from "./github-app.js";
 
 export interface DailyRunProblem {
@@ -150,7 +150,22 @@ export async function runPublisherDailyCheck(
         return { collected: c, findings: evaluateDailyCheck(c) };
       },
     );
-    record = { expected_tips: expected, tips: collected.tips, findings };
+    // M1: the DO stores at most MAX_DAILY_FINDINGS; a bigger run is cut here and says so
+    // (the anchor still advances: the commits were read, the report is what is shortened).
+    const sent =
+      findings.length > MAX_DAILY_FINDINGS
+        ? [
+            ...findings.slice(0, MAX_DAILY_FINDINGS - 1),
+            {
+              key: `${DAILY_FINDING_KEY_PREFIX}findings_truncated:-:-`,
+              kind: "findings_truncated" as const,
+              sha: null,
+              path: null,
+              message: `今回の検査の知らせが ${findings.length} 件あり、先頭の ${MAX_DAILY_FINDINGS - 1} 件だけを残した（残りは commit を直接確かめる）`,
+            },
+          ]
+        : findings;
+    record = { expected_tips: expected, tips: collected.tips, findings: sent };
     log(`publisher daily: ${findings.length} finding(s); tips=${JSON.stringify(collected.tips)}`);
   } catch (err) {
     const code = errorCode(err);

@@ -105,7 +105,10 @@ export type FindingKind =
   | "unledgered_shadow_commit"
   | "diff_truncated"
   | "walk_incomplete"
-  | "abandoned_commit_on_ref";
+  | "abandoned_commit_on_ref"
+  // Added by daily-run.ts / daily-state.ts, never by evaluateDailyCheck.
+  | "findings_truncated"
+  | "findings_invalid";
 
 export interface DailyFinding {
   /** Stable de-dup key (same problem tomorrow = same key), as in watchdog/checks.ts. */
@@ -121,15 +124,42 @@ const HANDBACK_SET = new Set(Object.values(HANDBACK_PATHS));
 const short = (sha: string) => sha.slice(0, 12);
 const branchOf = (ref: string) => ref.replace(/^refs\/heads\//, "");
 
+/** FNV-1a (32 bit) as 8 hex digits: a short, stable tag of a long path (not a security hash). */
+function hash8(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+const PATH_KEEP = 900;
+/**
+ * A path longer than `max` becomes its first 900 characters + "…" + the hash of
+ * the whole path (so two long paths with one prefix keep different keys, and the
+ * result is always within what the DO accepts: 1000 characters).
+ */
+function clipPath(path: string, max: number): string {
+  return path.length > max ? `${path.slice(0, PATH_KEEP)}…${hash8(path)}` : path;
+}
+
 function finding(
   kind: FindingKind,
   sha: string | null,
   path: string | null,
   message: string,
 ): DailyFinding {
-  // #958: the key is stored in the DO and listed in the watchdog issue; keep it one line.
-  const keyPath = path === null ? "-" : path.replace(/[\r\n]/g, "?");
-  return { key: `publisher-daily:${kind}:${sha ?? "-"}:${keyPath}`, kind, sha, path, message };
+  // #958: the key is stored in the DO and listed in the watchdog issue; keep it one line
+  // and bounded (a path of any length must not make the DO refuse the whole run: M1).
+  const keyPath = path === null ? "-" : clipPath(path.replace(/[\r\n]/g, "?"), PATH_KEEP);
+  return {
+    key: `publisher-daily:${kind}:${sha ?? "-"}:${keyPath}`,
+    kind,
+    sha,
+    path: path === null ? null : clipPath(path, 1000),
+    message,
+  };
 }
 
 /** The four checks over already-collected facts. Empty = healthy. */

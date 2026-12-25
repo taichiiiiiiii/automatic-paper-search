@@ -26,13 +26,14 @@
  */
 
 import type { DailyFinding } from "./daily-check.js";
-import type {
-  DailyCheckMeta,
-  LedgerEntry,
-  PublisherState,
-  RuleContext,
-  RuleResult,
-  StoredDailyFinding,
+import {
+  alert,
+  type DailyCheckMeta,
+  type LedgerEntry,
+  type PublisherState,
+  type RuleContext,
+  type RuleResult,
+  type StoredDailyFinding,
 } from "./rules.js";
 
 const ROW = "check";
@@ -173,14 +174,24 @@ export function recordDailyCheck(
   if (m.tips !== null && m.tips.shadow !== null && next.shadow === null) {
     return refuse(400, "bad_tips");
   }
-  if (!Array.isArray(req.findings) || req.findings.length > 2 * MAX_DAILY_FINDINGS) {
-    return refuse(400, "bad_findings");
-  }
+  // M1: a finding the DO cannot take is skipped and counted, never a reason to refuse
+  // the run (a refused run freezes the anchor forever and the same run fails every day).
+  const rawFindings = Array.isArray(req.findings) ? req.findings : [];
+  let invalid = Array.isArray(req.findings) ? 0 : 1;
   const findings: DailyFinding[] = [];
-  for (const raw of req.findings) {
-    const f = findingOf(raw);
-    if (f === null) return refuse(400, "bad_findings");
-    findings.push(f);
+  rawFindings.forEach((raw, i) => {
+    const f = i < 2 * MAX_DAILY_FINDINGS ? findingOf(raw) : null;
+    if (f === null) invalid++;
+    else findings.push(f);
+  });
+  if (invalid > 0) {
+    findings.push({
+      key: `${DAILY_FINDING_KEY_PREFIX}findings_invalid:-:-`,
+      kind: "findings_invalid",
+      sha: null,
+      path: null,
+      message: `検査の知らせのうち ${invalid} 件は形が合わず保存できなかった（今回の run の分。commit を直接確かめる）`,
+    });
   }
   for (const f of findings) {
     const prev = s.daily_findings[f.key];
@@ -196,9 +207,12 @@ export function recordDailyCheck(
   );
   const overflowKey = `${DAILY_FINDING_KEY_PREFIX}findings_dropped:-:-`;
   if (open.length > MAX_DAILY_FINDINGS) {
+    // After the drop: MAX rows including the overflow row. The overflow row itself is never
+    // dropped and not counted in `drop`; when it already exists it needs no extra room.
+    const room = s.daily_findings[overflowKey] ? 0 : 1;
     const drop = open
       .filter((f) => f.key !== overflowKey)
-      .slice(0, open.length - MAX_DAILY_FINDINGS + 1);
+      .slice(0, open.length - MAX_DAILY_FINDINGS + room);
     for (const f of drop) delete s.daily_findings[f.key];
     const prev = s.daily_findings[overflowKey];
     s.daily_findings[overflowKey] = {
@@ -206,7 +220,7 @@ export function recordDailyCheck(
       kind: "findings_dropped",
       sha: null,
       path: null,
-      message: `未確認の知らせが ${MAX_DAILY_FINDINGS} 件を超えたので古いものから ${drop.length} 件を外した（DO の state で残りを確かめる）`,
+      message: `未確認の知らせが ${MAX_DAILY_FINDINGS} 件を超えたので古いものから今回 ${drop.length} 件を外した（DO の state で残りを確かめる）`,
       first_seen_at: prev?.first_seen_at ?? ctx.now,
       last_seen_at: ctx.now,
     };
@@ -221,11 +235,25 @@ export function recordDailyCheck(
   return ok({ problems: dailyProblems(s), stored: findings.length });
 }
 
-/** `ack_daily_findings` (operator): close open findings by key; unknown keys are listed. */
+const ACKED_KEY = `${DAILY_FINDING_KEY_PREFIX}findings_acked:-:-`;
+const REASON_MAX = 300;
+const reasonOf = (raw: unknown): string | null => {
+  if (typeof raw !== "string") return null;
+  const r = raw.replace(/[\r\n]+/g, " ").trim();
+  return r.length === 0 ? null : r.slice(0, REASON_MAX);
+};
+
+/**
+ * `ack_daily_findings` (operator): close open findings by key; unknown keys are
+ * listed. A non-empty `reason` is required; the close is written to the audit
+ * rows (`alerts`: keys, time, reason) and leaves one follow-up problem
+ * (`findings_acked`, one key: a second ack updates it, it does not add another)
+ * so that closing is visible in the watchdog issue until someone acks that too.
+ */
 export function ackDailyFindings(
   s: PublisherState,
-  _ctx: RuleContext,
-  req: { keys?: unknown },
+  ctx: RuleContext,
+  req: { keys?: unknown; reason?: unknown },
 ): RuleResult {
   const keys = req.keys;
   if (!Array.isArray(keys) || keys.length === 0 || keys.length > MAX_DAILY_FINDINGS + 1) {
@@ -234,6 +262,8 @@ export function ackDailyFindings(
   if (keys.some((k) => typeof k !== "string" || !k.startsWith(DAILY_FINDING_KEY_PREFIX))) {
     return refuse(400, "bad_keys");
   }
+  const reason = reasonOf(req.reason);
+  if (reason === null) return refuse(400, "reason_required");
   const acked: string[] = [];
   const unknown: string[] = [];
   for (const k of keys as string[]) {
@@ -244,7 +274,52 @@ export function ackDailyFindings(
       unknown.push(k);
     }
   }
+  const real = acked.filter((k) => k !== ACKED_KEY);
+  if (acked.length > 0) {
+    alert(s, ctx.now, "daily_findings_acked", null, `${reason} :: ${acked.join(" ")}`);
+  }
+  if (real.length > 0) {
+    const prev = s.daily_findings[ACKED_KEY];
+    s.daily_findings[ACKED_KEY] = {
+      key: ACKED_KEY,
+      kind: "findings_acked",
+      sha: null,
+      path: null,
+      message: `オペレーターが ${real.length} 件の知らせを確認済みにして閉じた（理由: ${reason}。記録は DO の alerts の daily_findings_acked）`,
+      first_seen_at: prev?.first_seen_at ?? ctx.now,
+      last_seen_at: ctx.now,
+    };
+  }
   return ok({ acked, unknown });
+}
+
+/**
+ * `reset_daily_anchor` (operator, bearer): set the anchor by hand when a ref's walk
+ * can never finish (`too_many_commits` keeps the anchor and the same finding
+ * every day). Only the FORMAT of the tips is checked here (40 hex; the DO has no
+ * GitHub access): the operator confirms they exist and are reachable first
+ * (runbook). Commits before the new tips are NOT checked afterwards: the reason
+ * is required and the reset is written to the audit rows.
+ */
+export function resetDailyAnchor(
+  s: PublisherState,
+  ctx: RuleContext,
+  req: { tips?: unknown; reason?: unknown },
+): RuleResult {
+  const next = tipsOf(req.tips);
+  if (next === undefined || next === null) return refuse(400, "bad_tips");
+  const reason = reasonOf(req.reason);
+  if (reason === null) return refuse(400, "reason_required");
+  const m = metaOf(s);
+  alert(
+    s,
+    ctx.now,
+    "daily_anchor_reset",
+    null,
+    `${JSON.stringify(m.tips)} -> ${JSON.stringify(next)} :: ${reason}`,
+  );
+  s.daily[ROW] = { ...m, tips: next, fail_streak: 0, last_error: null };
+  return ok({ tips: next, previous: m.tips });
 }
 
 /** For the DO `state` summary. */

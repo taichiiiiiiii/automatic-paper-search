@@ -37,6 +37,7 @@ import {
   dailySummary,
   type RecordDailyCheckRequest,
   recordDailyCheck,
+  resetDailyAnchor,
 } from "../publisher/daily-state.js";
 import { checkVersionManifest, type ReleaseReader } from "../publisher/manifest-check.js";
 import {
@@ -101,6 +102,8 @@ export const PUBLISHER_OPS = [
   "retry_rollback",
   // #958: the operator closes daily-check findings (they are sticky until then).
   "ack_daily_findings",
+  // #958: the operator sets the anchor by hand when a walk can never finish (reason required, audited).
+  "reset_daily_anchor",
   "state",
 ] as const;
 export type PublisherOp = (typeof PUBLISHER_OPS)[number];
@@ -413,6 +416,8 @@ export class Publisher {
         return this.apply((s) => retryRollbackOp(s, this.ctx(), body.rollback_id));
       case "ack_daily_findings":
         return this.apply((s) => ackDailyFindings(s, this.ctx(), body));
+      case "reset_daily_anchor":
+        return this.apply((s) => resetDailyAnchor(s, this.ctx(), body));
       case "daily_check_input":
         return this.apply((s) => dailyCheckInput(s));
       case "record_daily_check":

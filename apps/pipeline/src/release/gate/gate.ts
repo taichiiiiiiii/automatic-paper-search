@@ -183,7 +183,11 @@ export interface RemovedBy {
   path: string;
   commit: CommitRef | null;
   landed: CommitRef | null;
-  /** #958 (D-57-15): `commit` or `landed` is the Publisher App's (see `CommitRef.app`). */
+  /**
+   * #958 (D-57-15): `commit` or `landed` is the Publisher App's (see `CommitRef.app`).
+   * S3 (#959): information for the reader ONLY. It must never gate anything (an allow, a
+   * skip, a lower bar): a commit carrying the App's name is not trusted for that.
+   */
   app: boolean;
 }
 

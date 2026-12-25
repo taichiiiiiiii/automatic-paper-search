@@ -114,9 +114,11 @@ describe("runPublisherDailyCheck: anchor tips in the DO, contents: read only", (
     expect(world.state().daily_findings[first[0]!.key]!.first_seen_at).toBe(seen);
     const ack = await world.call("ack_daily_findings", {
       keys: [first[0]!.key, "publisher-daily:x"],
+      reason: "checked the commit by hand: expected",
     });
     expect(ack.body).toMatchObject({ acked: [first[0]!.key], unknown: ["publisher-daily:x"] });
-    expect(await run()).toEqual([]);
+    // S1: closing is visible: one follow-up problem, not silence.
+    expect(keysOf(await run())).toEqual(["publisher-daily:findings_acked:-:-"]);
   });
 
   it("the next day: an App commit on develop (committer = the bot) and a rewritten cf/shadow", async () => {
@@ -124,7 +126,7 @@ describe("runPublisherDailyCheck: anchor tips in the DO, contents: read only", (
     gh.refs.set(SHADOW, s1);
     await run();
     const ack = Object.keys(world.state().daily_findings);
-    await world.call("ack_daily_findings", { keys: ack });
+    await world.call("ack_daily_findings", { keys: ack, reason: "test" });
     // develop gets an App commit; cf/shadow is force-pushed to a line without s1.
     const d = gh.seedCommit([t], { "apps/api/src/evil.ts": "x" }, { login: BOT });
     gh.refs.set("heads/develop", d);
@@ -167,6 +169,157 @@ describe("runPublisherDailyCheck: anchor tips in the DO, contents: read only", (
 });
 
 describe("DO ops of the daily check", () => {
+  const acksOf = () => world.state().alerts.filter((a: any) => a.kind === "daily_findings_acked");
+
+  it("M1: two App commits with 250 disallowed files each: the run records, the anchor advances, the report is truncated", async () => {
+    const files = (tag: string) =>
+      Object.fromEntries(
+        Array.from({ length: 250 }, (_, i) => [`apps/api/src/${tag}${i}.ts`, "x"]),
+      );
+    const a = gh.seedCommit([t], files("a"), { login: BOT });
+    const b = gh.seedCommit([a], files("b"), { login: BOT });
+    gh.refs.set("heads/develop", b);
+    await run(); // first run: anchors at b's... develop tip, nothing to walk
+    const a2 = gh.seedCommit([b], files("c"), { login: BOT });
+    const b2 = gh.seedCommit([a2], files("d"), { login: BOT });
+    gh.refs.set("heads/develop", b2);
+    const problems = await run();
+    expect(daily()!.tips!.develop).toBe(b2);
+    expect(daily()!.fail_streak).toBe(0);
+    const stored = Object.keys(world.state().daily_findings);
+    expect(stored).toContain("publisher-daily:findings_truncated:-:-");
+    expect(stored.length).toBeLessThanOrEqual(200);
+    expect(keysOf(problems)).toContain("publisher-daily:findings_truncated:-:-");
+  });
+
+  it("M1: a 1500-character path is stored with a clipped key and the anchor advances", async () => {
+    const long = `apps/api/src/${"p".repeat(1500)}.ts`;
+    const long2 = `apps/api/src/${"p".repeat(1500)}.js`;
+    await run();
+    const d = gh.seedCommit([t], { [long]: "x", [long2]: "y" }, { login: BOT });
+    gh.refs.set("heads/develop", d);
+    const problems = await run();
+    expect(daily()!.tips!.develop).toBe(d);
+    const keys = keysOf(problems).filter((k) => k.startsWith("publisher-daily:path_outside_p:"));
+    expect(keys).toHaveLength(2); // same prefix, different hash: not merged
+    for (const k of keys) {
+      const path = k.split(":").slice(3).join(":");
+      expect(path).toMatch(/^apps\/api\/src\/p+…[0-9a-f]{8}$/);
+      expect(path.length).toBeLessThanOrEqual(1000);
+    }
+    const f = world.state().daily_findings[keys[0]!]!;
+    expect(f.path!.length).toBeLessThanOrEqual(1000);
+  });
+
+  it("cap arithmetic: the overflow row is not counted in the dropped number and costs no extra row", async () => {
+    await run();
+    const mk = (n: number, tag: string) =>
+      Array.from({ length: n }, (_, i) => ({
+        key: `publisher-daily:walk_incomplete:-:${tag}${i}`,
+        kind: "walk_incomplete",
+        sha: null,
+        path: `${tag}${i}`,
+        message: "m",
+      }));
+    const rec = (findings: unknown[]) =>
+      world.call("record_daily_check", {
+        expected_tips: daily()!.tips,
+        tips: daily()!.tips,
+        findings,
+      });
+    expect((await rec(mk(200, "a"))).status).toBe(200);
+    expect(Object.keys(world.state().daily_findings)).toHaveLength(200);
+    await rec(mk(5, "b")); // 205 -> drop 6 (5 + 1 for the overflow row) -> 200 rows
+    const dropped = "publisher-daily:findings_dropped:-:-";
+    let st = world.state().daily_findings;
+    expect(Object.keys(st)).toHaveLength(200);
+    expect(st[dropped]!.message).toContain("今回 6 件");
+    await rec(mk(3, "c")); // overflow row exists: 203 -> drop exactly 3
+    st = world.state().daily_findings;
+    expect(Object.keys(st)).toHaveLength(200);
+    expect(st[dropped]!.message).toContain("今回 3 件");
+  });
+
+  it("M1: a malformed finding is skipped and counted, the run is not refused; bad tips still are", async () => {
+    await run();
+    const ok = {
+      key: "publisher-daily:walk_incomplete:-:-",
+      kind: "walk_incomplete",
+      sha: null,
+      path: null,
+      message: "m",
+    };
+    const next = { develop: "a".repeat(40), shadow: null };
+    const r = await world.call("record_daily_check", {
+      expected_tips: daily()!.tips,
+      tips: next,
+      findings: [ok, { key: "nope" }, 7, { ...ok, path: "x".repeat(2000) }],
+    });
+    expect(r.status).toBe(200);
+    expect(daily()!.tips).toEqual(next);
+    expect(Object.keys(world.state().daily_findings).sort()).toEqual([
+      "publisher-daily:findings_invalid:-:-",
+      ok.key,
+    ]);
+    for (const bad of [
+      { expected_tips: next, tips: null, findings: [] },
+      { expected_tips: "x", tips: next, findings: [] },
+      { expected_tips: next, error: "Bad Code!" },
+    ]) {
+      expect((await world.call("record_daily_check", bad)).status).toBe(400);
+    }
+  });
+
+  it("S1: ack needs a reason, writes an audit row, leaves one deduped follow-up problem", async () => {
+    const x = appOnShadow("x");
+    gh.refs.set(SHADOW, x);
+    const [f] = await run();
+    for (const reason of [undefined, "", "   ", 5]) {
+      const r = await world.call("ack_daily_findings", { keys: [f!.key], reason });
+      expect(r.status).toBe(400);
+    }
+    expect(world.state().daily_findings[f!.key]).toBeDefined();
+    expect(acksOf()).toHaveLength(0);
+    await world.call("ack_daily_findings", { keys: [f!.key], reason: "expected: my test commit" });
+    expect(acksOf()).toHaveLength(1);
+    expect(acksOf()[0]!.detail).toContain("expected: my test commit");
+    expect(acksOf()[0]!.detail).toContain(f!.key);
+    const follow = "publisher-daily:findings_acked:-:-";
+    expect(keysOf(await run())).toEqual([follow]);
+    expect(world.state().daily_findings[follow]!.message).toContain("1 件");
+    // Closing the follow-up itself leaves no further follow-up (audit row only).
+    await world.call("ack_daily_findings", { keys: [follow], reason: "seen" });
+    expect(await run()).toEqual([]);
+    expect(acksOf()).toHaveLength(2);
+  });
+
+  it("reset_daily_anchor: tips format + reason, audit row, clears the fail streak; internal state untouched otherwise", async () => {
+    await run();
+    const before = daily()!;
+    const good = { develop: "b".repeat(40), shadow: "c".repeat(40) };
+    for (const body of [
+      { tips: good },
+      { tips: good, reason: " " },
+      { tips: { develop: "xyz", shadow: null }, reason: "r" },
+      { tips: { develop: good.develop }, reason: "r" },
+      { tips: null, reason: "r" },
+    ]) {
+      expect((await world.call("reset_daily_anchor", body)).status).toBe(400);
+    }
+    expect(daily()!.tips).toEqual(before.tips);
+    const r = await world.call("reset_daily_anchor", {
+      tips: good,
+      reason: "too_many_commits: skipped by hand",
+    });
+    expect(r.status).toBe(200);
+    expect(daily()!.tips).toEqual(good);
+    expect(daily()!.fail_streak).toBe(0);
+    const a = world.state().alerts.filter((x: any) => x.kind === "daily_anchor_reset");
+    expect(a).toHaveLength(1);
+    expect(a[0]!.detail).toContain("too_many_commits: skipped by hand");
+    expect(a[0]!.detail).toContain(good.develop);
+  });
+
   it("record_daily_check is compare-and-set on the anchor (a racing run cannot move it back)", async () => {
     const tips = { develop: t, shadow: null };
     const a = await world.call("record_daily_check", { expected_tips: null, tips, findings: [] });
@@ -217,7 +370,7 @@ describe("DO ops of the daily check", () => {
       new Request("https://api.test/api/publisher/ack_daily_findings", {
         method: "POST",
         headers: { authorization: "Bearer tok", "content-type": "application/json" },
-        body: JSON.stringify({ keys: ["publisher-daily:none:-:-"] }),
+        body: JSON.stringify({ keys: ["publisher-daily:none:-:-"], reason: "test" }),
       }),
       env,
       "ack_daily_findings",
