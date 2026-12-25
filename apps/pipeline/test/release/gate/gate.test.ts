@@ -863,7 +863,11 @@ describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
   it("#958 (D-57-15): removed_by marks a deletion made by the Publisher App (author or committer)", async () => {
     const base = tip;
     const asIdentity = (env: Record<string, string>, ...args: string[]): void => {
-      const r = spawnSync("git", args, { cwd: repo, env: { ...GIT_ENV, ...env }, encoding: "utf-8" });
+      const r = spawnSync("git", args, {
+        cwd: repo,
+        env: { ...GIT_ENV, ...env },
+        encoding: "utf-8",
+      });
       if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
     };
     // The App authors and commits (the Git Data API form).
@@ -907,7 +911,9 @@ describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
     });
     // A look-alike name is not the App.
     expect(isPublisherAppIdentity("paperpilot-publisher[bot]", "x@example.com")).toBe(false);
-    expect(isPublisherAppIdentity("human", `${PUBLISHER_APP_BOT_LOGIN}@users.noreply.github.com.evil`)).toBe(false);
+    expect(
+      isPublisherAppIdentity("human", `${PUBLISHER_APP_BOT_LOGIN}@users.noreply.github.com.evil`),
+    ).toBe(false);
   });
 
   describe("#897: removed_by.commit after an earlier deletion was reverted", () => {
