@@ -25,6 +25,7 @@ import {
   type PublisherBackend,
 } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
+import { evaluateDailyCheck } from "../../src/publisher/daily-check.js";
 import { MAX_REMOVED_BY_LOOKUPS, runIngestVerdict } from "../../src/publisher/ingest-verdict.js";
 import { recordIngestVerdict } from "../../src/publisher/ingest-verdict-state.js";
 import {
@@ -39,6 +40,7 @@ import {
   prepareCommit,
   refUpdated,
   registerVersion,
+  tick,
 } from "../../src/publisher/rules.js";
 import type { ReleaseBucket } from "../../src/publisher/shadow-build.js";
 import { createPublisherJobsHandler } from "../../src/routes/publisher-jobs.js";
@@ -382,20 +384,28 @@ describe("runIngestVerdict: the happy path records, commits and advances the cur
     expect(state().ingest_verdicts[r.run]!.rebuild_match).toBe(false);
   });
 
-  it("cf/shadow's tip is the pointer's commit and serves T's P: no commit, done(unchanged), the cursor moves to T", async () => {
-    // A first run commits + flips X (pointer = X, cf/shadow = X); the DO cursor is put back to C.
+  it("cf/shadow's tip is the pointer's commit and a later release leaves P alone: no commit, done(unchanged), the cursor moves to T2", async () => {
+    // A first run commits + flips X' (pointer = cf/shadow's tip, cursor T); the cursor is NOT put back.
     const first = await runIngestVerdict(deps(), input(writeIngestRun(T, C)));
-    expect(first).toMatchObject({ ok: true, state: "committed" });
+    expect(first).toMatchObject({ ok: true, state: "committed", cursor: T });
     const X = shadowTip();
-    boot(C, true); // a fresh DO instance over the same storage, its cursor put back to C
+    // A later develop commit T2 that does not touch P: the next release is gated from T.
+    const T2 = gh.seedCommit([T], { "README.md": "t2" });
+    gh.refs.set("heads/develop", T2);
     const writes = repoWrites().length;
-    const r = writeIngestRun(T, C);
+    const r = writeIngestRun(T2, T);
     const out = await runIngestVerdict(deps(), input(r));
-    expect(out).toMatchObject({ ok: true, state: "unchanged", commit_sha: null, changed: [] });
+    expect(out).toMatchObject({
+      ok: true,
+      state: "unchanged",
+      commit_sha: null,
+      changed: [],
+      tip: T2,
+    });
     expect(repoWrites()).toHaveLength(writes);
     expect(shadowTip()).toBe(X);
     const s = state();
-    expect(s.cursor.shadow).toBe(T);
+    expect(s.cursor.shadow).toBe(T2);
     expect(Object.values(s.queue).find((i) => i.payload.run_id === r.run)).toMatchObject({
       state: "done",
       outcome: "unchanged",
@@ -870,7 +880,7 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
   });
 
   /** The Worker dies on `record_ingest_verdict` (after cf/shadow moved to X); the lease then expires. */
-  async function strandedAtX() {
+  async function strandedAtX(waitMin = 60) {
     let dropped = 0;
     const real = publisher;
     const flaky: PublisherBackend = (op, body) => {
@@ -890,7 +900,7 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     const s = state();
     expect(Object.values(s.versions)).toMatchObject([{ state: "committed", publisher_commit: X }]);
     expect(s.cursor.shadow).toBe(C);
-    clock += 60 * 60_000; // the lease expires
+    clock += waitMin * 60_000; // the lease expires
     return { r, X };
   }
 
@@ -909,6 +919,121 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     expect(s.versions[out.version_id!]).toMatchObject({ state: "flipped", publisher_commit: x2 });
     expect(s.pointer.shadow!.version_id).toBe(out.version_id);
     expect(s.ingest_verdicts[r.run]).toMatchObject({ outcome: "committed", commit_sha: x2 });
+  });
+
+  it("#973 (a): a theme that matches stranded X but differs from the pointer is still held (theme_held, nothing written)", async () => {
+    const { r, X } = await strandedAtX();
+    // alpha is held; X (T's tree) already serves alpha's bytes, so the diff vs cf/shadow has none.
+    const hold = {
+      channel: "shadow",
+      slug: "alpha",
+      reason: "gate",
+      version_id: null,
+      created_at: clock,
+    };
+    storage.data.set("hold:shadow|alpha", hold);
+    boot(null, true);
+    const writes = repoWrites().length;
+    const out = await runIngestVerdict(deps(), input(r));
+    expect(out).toMatchObject({ ok: false, error: "theme_held", detail: "alpha" });
+    expect(repoWrites()).toHaveLength(writes);
+    expect(shadowTip()).toBe(X);
+    const s = state();
+    expect(s.cursor.shadow).toBe(C);
+    expect(s.pointer.shadow!.version_id).toBeNull();
+    expect(Object.values(s.versions)).toHaveLength(1);
+  });
+
+  it("#973 (b)+(d): production order: repair supersedes X, the first re-run defers the rebuild, the second commits X' [X, T], flips; the daily check finds nothing", async () => {
+    const { r, X } = await strandedAtX(16); // lease (15 min) over, ingest not yet starved (30 min)
+    await pub.alarm(); // lease expiry + the repair of the stuck commit (+5 min)
+    const afterRepair = state();
+    expect(Object.values(afterRepair.versions)).toMatchObject([
+      { state: "superseded", publisher_commit: X },
+    ]);
+    expect(
+      Object.values(afterRepair.queue).some((i) => i.kind === "rebuild" && i.state === "pending"),
+    ).toBe(true);
+    // 1st re-run: the rebuild item is claimed first; this job has no stage-3 handler for it.
+    const writes = repoWrites().length;
+    const first = await runIngestVerdict(deps(), input(r));
+    expect(first).toMatchObject({ ok: false, error: "no_stage3_handler" });
+    expect(repoWrites()).toHaveLength(writes);
+    expect(state().cursor.shadow).toBe(C);
+    // 2nd re-run (inside the defer's 60 s wait): the rebuild is not claimable, the run's own item commits X' [X, T] and flips.
+    const second = await runIngestVerdict(deps(), input(r));
+    expect(second).toMatchObject({ ok: true, state: "committed", cursor: T });
+    if (!second.ok) return;
+    const x2 = second.commit_sha!;
+    expect(gh.commits.get(x2)!.parents).toEqual([X, T]);
+    const s = state();
+    expect(s.cursor.shadow).toBe(T);
+    expect(s.pointer.shadow!.version_id).toBe(second.version_id);
+    const input2 = {
+      app_commits: [X, x2].map((sha) => ({
+        sha,
+        ref: "refs/heads/cf/shadow",
+        parents: gh.commits.get(sha)!.parents,
+        by_app: true,
+        files: [],
+      })),
+      ledger: Object.values(s.ledger),
+      shadow: { previous_tip: null, current_tip: x2, contains_previous: null },
+    };
+    expect(evaluateDailyCheck(input2)).toEqual([]);
+  });
+
+  it("#973 (d): flipping X' [X, T] settles X's committed version as superseded, with no rebuild", async () => {
+    const k = committedNotRecorded();
+    const lease = k.lease;
+    // X's version is `committed`; the next job's commit X' has first parent X.
+    const vid2 = "v-20261226T000100Z-abcdef";
+    const X2 = "f".repeat(40);
+    const tree = k.tree;
+    const gate = {
+      schema: GATE_VERDICT_SCHEMA,
+      mode: "ingest" as const,
+      verdict: "pass" as const,
+      tip: T,
+      tree,
+      files_sha256: FILES,
+      gates: GATE_IDS.map((id) => ({ id, status: "passed" })),
+    };
+    // The first job's lease ends, a second job claims the item again.
+    k.advance(60 * 60_000);
+    tick(k.s, k.c);
+    const c2 = claim(k.s, k.c).body;
+    const lease2 = c2.lease_id as string;
+    registerVersion(k.s, k.c, lease2, { version_id: vid2, base_tip: T, will_commit: true, gate });
+    ledgerCreated(k.s, k.c, lease2, {
+      version_id: vid2,
+      commit_sha: X2,
+      parent_shas: [X, T],
+      commit_tree: tree,
+    });
+    prepareCommit(
+      k.s,
+      k.c,
+      lease2,
+      { version_id: vid2, manifest_key: `releases/shadow/20261226T000100Z-${vid2}.json` },
+      { ok: true, reasons: [], files_sha256: FILES },
+    );
+    refUpdated(k.s, k.c, lease2, { version_id: vid2 });
+    expect(lease).not.toBe(lease2);
+    const rebuildsBefore = Object.values(k.s.queue).filter((i) => i.kind === "rebuild").length;
+    const rec = recordIngestVerdict(k.s, k.c, {
+      lease_id: lease2,
+      outcome: "committed",
+      version_id: vid2,
+      expected_epoch: c2.epoch as number,
+      verdict: verdict(),
+    });
+    expect(rec.body).toMatchObject({ ok: true });
+    expect(k.s.versions[vid2]!.state).toBe("flipped");
+    expect(k.s.versions[vid]!.state).toBe("superseded");
+    expect(Object.values(k.s.queue).filter((i) => i.kind === "rebuild")).toHaveLength(
+      rebuildsBefore,
+    );
   });
 
   it("#973 1c backstop: after the real repair supersedes X (pointer behind), the DO refuses `unchanged` and writes nothing", () => {

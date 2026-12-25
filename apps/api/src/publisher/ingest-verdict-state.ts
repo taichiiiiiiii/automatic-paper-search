@@ -287,6 +287,23 @@ function recordOn(
       // advanceCursor refused (the ledger parent is not T): never end `done` then.
       return refuse(409, "cursor_not_advanced");
     }
+    // #973 (d): this commit was built on a stranded one (X' [X, T]); the flip serves X's bytes
+    // too, so X's committed-but-never-flipped version is settled, with no rebuild (it is
+    // not a refusal: the flipped commit replaces it).
+    const parent = ver.publisher_commit === null ? undefined : s.ledger[ver.publisher_commit];
+    const first = parent?.parent_shas[0];
+    if (first !== undefined) {
+      for (const old of Object.values(s.versions)) {
+        if (
+          old.version_id !== ver.version_id &&
+          old.channel === ver.channel &&
+          old.state === "committed" &&
+          old.publisher_commit === first
+        ) {
+          old.state = "superseded";
+        }
+      }
+    }
     const d = done(s, ctx, req.lease_id, { outcome: "done" });
     if (d.status !== 200) return d;
     versionId = ver.version_id;

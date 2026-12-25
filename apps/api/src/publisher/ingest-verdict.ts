@@ -701,8 +701,18 @@ async function runClaimed(
             removed_by,
           };
         }
+        // #973: a stranded tip X also serves bytes the pointer does not; a theme that matches X
+        // but differs from the pointer is still a theme this commit flips, so the themes (held
+        // check, version.themes) come from the union of both diffs (all paths when no pointer).
+        let themePaths = changed;
+        if (shadowTip !== job.pointerCommit) {
+          const atPointer =
+            job.pointerCommit === null ? null : await servedBlobsAt(client, job.pointerCommit);
+          const vsPointer = atPointer === null ? [...next.keys()] : diffPaths(atPointer, next);
+          themePaths = [...new Set([...changed, ...vsPointer])];
+        }
         const themes = [
-          ...new Set(changed.map((p) => servedThemeSlug(p)).filter((s) => s !== null)),
+          ...new Set(themePaths.map((p) => servedThemeSlug(p)).filter((s) => s !== null)),
         ].sort() as string[];
         const held = themes.filter((s) => job.holds.includes(s));
         if (held.length > 0) throw new ShadowBuildRefusal("theme_held", held.join(","));
