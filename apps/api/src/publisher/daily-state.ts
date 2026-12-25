@@ -333,18 +333,33 @@ export function resetDailyAnchor(
   }
   // M2: only for a stuck anchor: an open walk_incomplete finding for a ref whose tip this
   // changes, or a fail streak that is already alerted. Otherwise it is a silent skip.
-  const stuckWalk = Object.values(s.daily_findings).some(
-    (f) =>
-      f.kind === "walk_incomplete" &&
-      ((f.path === DEVELOP_REF && m.tips !== null && next.develop !== m.tips.develop) ||
-        (f.path === STAGE3_REF && next.shadow !== (m.tips?.shadow ?? null))),
-  );
-  if (!stuckWalk && m.fail_streak < DAILY_FAIL_ALERT_STREAK) {
+  // #960 (3): "stuck" = the LATEST run still reported the walk_incomplete
+  // (`last_seen_at === last_run_at`); a sticky one from an older run whose walk
+  // has since finished licenses nothing.
+  const stuckOn = (ref: string) =>
+    m.last_run_at !== null &&
+    Object.values(s.daily_findings).some(
+      (f) => f.kind === "walk_incomplete" && f.path === ref && f.last_seen_at === m.last_run_at,
+    );
+  const developMoves = m.tips !== null && next.develop !== m.tips.develop;
+  const shadowMoves = next.shadow !== (m.tips?.shadow ?? null);
+  const stuckDevelop = stuckOn(DEVELOP_REF);
+  const stuckShadow = stuckOn(STAGE3_REF);
+  const streak = m.fail_streak >= DAILY_FAIL_ALERT_STREAK;
+  const stuckWalk = (developMoves && stuckDevelop) || (shadowMoves && stuckShadow);
+  if (!stuckWalk && !streak) {
     return refuse(409, "reset_not_needed");
   }
+  // #960 (2): when only one ref is stuck (and no failing streak), the reset may
+  // move that ref only — moving the healthy one would skip commits nobody checked.
+  if (!streak && ((developMoves && !stuckDevelop) || (shadowMoves && !stuckShadow))) {
+    return refuse(409, "reset_moves_healthy_ref");
+  }
   const sh = (v: string | null) => (v === null ? "なし" : v.slice(0, 12));
-  const key = `${DAILY_FINDING_KEY_PREFIX}anchor_reset:${next.develop}:-`;
-  const prevF = s.daily_findings[key];
+  // #960 (N1): the key carries the reset's time, so a second reset at the same
+  // develop tip is a NEW finding (new fingerprint, first_seen_at = now) that
+  // cannot be acked before a daily run reported it (M2 below in ack).
+  const key = `${DAILY_FINDING_KEY_PREFIX}anchor_reset:${next.develop}:${ctx.now}`;
   s.daily_findings[key] = {
     key,
     kind: "anchor_reset",
@@ -353,7 +368,7 @@ export function resetDailyAnchor(
     message: `オペレーターが検査の起点を手で動かした（develop ${sh(m.tips?.develop ?? null)} → ${sh(
       next.develop,
     )}、cf/shadow ${sh(m.tips?.shadow ?? null)} → ${sh(next.shadow)}。理由: ${reason}）。この間の commit は確かめていない`,
-    first_seen_at: prevF?.first_seen_at ?? ctx.now,
+    first_seen_at: ctx.now,
     last_seen_at: ctx.now,
   };
   alert(
