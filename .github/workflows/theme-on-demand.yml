@@ -823,12 +823,19 @@ jobs:
           GH_REPO_FULL: ${{ github.repository }}
           REF_NAME: ${{ github.ref_name }}
           ATTEMPT: ${{ inputs.cpu_attempt }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           MAX_ATTEMPTS: "4"
           THEME_INPUT: ${{ inputs.theme }}
           REQUEST_ID: ${{ inputs.request_id }}
           EXPAND: ${{ inputs.expand }}
         run: |
           set -euo pipefail
+          # #948: "Re-run failed jobs" on a drift-stopped run re-runs this job too and
+          # would dispatch a second request; the stopped run is never re-run.
+          if [ "${RUN_ATTEMPT:-1}" -gt 1 ] 2>/dev/null; then
+            echo "::notice::cpu-retry (#905): this is re-run attempt ${RUN_ATTEMPT} of a drift-stopped run; not re-dispatching (dispatch the workflow again instead)"
+            exit 0
+          fi
           attempt="${ATTEMPT:-1}"
           if ! [[ "$attempt" =~ ^[1-9][0-9]?$ ]]; then
             echo "::error::cpu-retry (#905): cpu_attempt must be a number 1-99, got '${attempt:0:20}'; not re-dispatching"
@@ -853,7 +860,7 @@ jobs:
             fi
             if [ "${seen:-0}" -gt 0 ] 2>/dev/null; then break; fi
             if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::warning::cpu-retry (#905): dispatched theme-on-demand.yml but did not see the new run in 60 s; check the Actions list for a newer run with this name"
+              echo "::warning::cpu-retry (#905): dispatched theme-on-demand.yml but did not see the new run in ${CPU_RETRY_POLL_SECONDS:-60} s; check the Actions list for a newer run with this name"
               break
             fi
             sleep "${CPU_RETRY_POLL_INTERVAL:-5}"
