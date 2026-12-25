@@ -896,6 +896,15 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 4. 一時ジョブを消して push する（マージの前に必ず。残すと develop で毎回動く）。同じ PR の `build` ジョブの「Embedding numbers match the runner reference」が新しい基準で緑なこと（同じ組で差 ~5e-8、もう一方の組との差は報告の行に出る）を確かめる。drift set に関わるテストが落ちたら `driftSetCli.ts --write` をやり直す。
 5. PR の本文と Issue に、基準を作った run・CPU 名・組と、検査の run・CPU 名・組・差を書く。
 
+### 生成の前の CPU の確かめ（#905）
+
+`theme-on-demand`・`regen-themes`・`theme-feeds` は、checkout の直後に `./.github/actions/cpu-gate` で runner の int8 の計算法を確かめる。`x64-vnni` でなければ「Stop on a drift-side CPU (#905)」で止まり（注釈 `cpu-drift-side (#905)`）、同じ run の `cpu-retry` が同じ入力で workflow を dispatch し直す（`cpu_attempt` が 1 増える。最大 4 回）。
+
+- 赤い run に `cpu-drift-side (#905)` があり、`cpu-retry` が緑なら、想定どおり。続きは次の run（同じ run 名）を見る。何もしなくてよい。
+- `cpu-retry` も赤（「giving up」）なら、4 回ともずれる側に当たった。何も公開していない。時間を置いて dispatch し直す。続くなら runner の CPU の割合が変わった可能性があるので、`cpu_gate` の段のログ（CPU 名と計算法）を数件集める。
+- 急いで生成を通す必要があり、ずれる側の runner でもよいと判断したときだけ、repo variable `CPU_GATE_MODE` を `off` にする（`gh variable set CPU_GATE_MODE -b off -R taichiiiiiiii/automatic-paper-search`。報告だけになり、境目の判定が約 1 % 変わりうる）。戻すときは `gh variable delete CPU_GATE_MODE`。
+- 手元（Mac）の生成と Container は止めない。
+
 ### 段階 2 の完了の判定（design 56 §4.1 の受け入れ）
 
 「道具ができた」では完了にしない。次がすべて**測れて**記録されたときだけ完了:

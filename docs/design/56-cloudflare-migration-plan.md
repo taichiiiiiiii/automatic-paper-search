@@ -718,6 +718,20 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 - **判定への影響（測った、門の形の近似）**: 16 テーマの問い（`meta.keywords`）で、z ＝（コサイン − 平均）/ 標準偏差 を 0 と 1 の境（`z_lo`・`z_hi`）で 3 つに分けると、母集団を 4,576 本にしたとき 73,216 判定のうち **754（1.0 %）**、母集団を各テーマの公開ノードにしたとき 817 判定のうち **12（1.5 %）** が計算法で入れ替わる（|z の差| の最大 0.36、中央値 0.007〜0.014）。同じ計算法の中では 0。これは実際の門（seed の重心と問いの混ぜ方、役割ごとの境）の近似だが、#864 で測った EPYC 7763 の capture と Container の差（1/130 の判定）と同じ向き。つまり **GitHub の生成は、runner が飽和側に当たると境目の論文の採否が約 1 % 変わりうる**。公開の基準に関わるので、どう直すか（そのまま記録だけ / 量子化をやり直したモデル（U8U8 か reduce_range）/ fp32）は #870 のオーナー判断に足した。Container は 4/4 の比較で VNNI 側の capture と差 0 だったので `x64-vnni` 側と見られる。
 - **image の検査（この PR）**: 許容は広げない（3.7e-3 を通す許容は 4,576 本で 0.0123 になる差と 1 % の判定の入れ替わりを見逃す）。代わりに参照を計算法ごとに持つ（`topicEmbeddingReference-v3.json`、`x64-vnni` = v2 と同じベクトル、`x64-maddubs` = EPYC 7763 で計算）。`embeddingReferenceCli.ts --check` は `/proc/cpuinfo` の flags でこの機械の計算法を決め、その参照と 1e-3・0.9999 で比べる（同じ計算法の差は 5e-8 なので、モデル・onnxruntime・image が変われば今までどおり落ちる）。もう一方の参照との差は報告だけ。参照の無い計算法・x64 でない CPU は落ちる（黙って通さない）。ブランチだけの一時ジョブで 10 本の runner に新しい検査を流し、両方の計算法で通ることを確かめた（PR に記録）。
 
+**#905: 生成はずれない側の runner だけで（オーナー判断 ★D、2026-12-25）**。公開する生成（`theme-on-demand`・`regen-themes`・`theme-feeds`）は、生成の前にその runner の計算法を確かめ、`x64-vnni` でなければ止めてやり直す。モデル・公開データ・判定の規則は変えない。
+
+| 決めたこと | 内容 | 理由 |
+|---|---|---|
+| 正とする側 | `x64-vnni` | 公開データの基準（参照 v2 ＝ v3 の `x64-vnni`、Xeon 6975P-C）、測った runner の 9/12、Container（#864 で Xeon の取得と差 0）がこちら |
+| 確かめ方 | `/proc/cpuinfo` の flags（`avx512_vnni`・`avx_vnni`・`amx_int8` があれば `x64-vnni`）。`int8KernelClass()` と同じ分け方（テストで一致を固定） | onnxruntime は CPU の flags で計算法を選ぶので、flags と計算法は 12/12 で一致した。checkout の直後・pnpm install と外部 API の前に 1 秒で分かる。埋め込みで確かめる案はモデルと install が要り（落ちるまで約 1 分）、数値そのものの検査は image の検査（`embeddingReferenceCli.ts --check`）が既にしている |
+| やり直し方 | ずれる側なら `generate`（`feeds`）を止め、同じ run の `cpu-retry` job が同じ入力と `cpu_attempt + 1` で workflow を dispatch し直す。最大 4 回（4 回とも外れるのは約 0.4 %）。4 回目も外れたら run は失敗（公開しない） | runner は選べない。新しい run は元の run がまだ動いている間にできるので、Worker の進み具合（request id の一番新しい run）と見張り（一番新しい run）は新しい run を追う。同じ run の再実行（rerun）は、run が終わってからしかできず、その間ページに「失敗」が出る |
+| 見張り | 追従の run（expand・arxiv-rebuild）がずれる側で止まっただけなら報告しない（`CPU_DRIFT_SIGNATURE`）。`cpu-retry` まで失敗したら報告する | 想定どおりの停止で、やり直しが別の run で続くため |
+| 止める場所に入れないもの | `collect-weekly`・`conference-*`（話題の埋め込みを使わない）、`snapshot-capture`・`pacer-measure`（公開しない） | テストで「生成の CLI を動かす workflow ＝ 止める 3 つ＋公開しない 2 つ」と固定 |
+| 手元・Container | Mac の手元の生成は止めない（止めるのは workflow の段だけ）。Container も止めない | Container はずれない側と見られる（直接の flags は未確認。次の Container の run で確かめる） |
+| 切り替え | repo variable `CPU_GATE_MODE=off` で報告だけにする | runner がみなずれる側になったときに生成を止めないため |
+
+遅れ: ずれる側に当たった回だけ、runner の起動・checkout・dispatch で約 1 分増える（25 % の回）。埋め込みの計算の保存（cache）には、これまでにずれる側で作ったベクトルが混じっている可能性がある（今回は消していない。消すと次の生成で数値が揃う代わりに作り直しの時間がかかる）。
+
 ---
 
 ## 7. 決めること（D-56-*）
