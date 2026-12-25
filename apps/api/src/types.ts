@@ -39,4 +39,11 @@ export interface Env {
   PUBLISHER_ENABLED?: string;
   // Bearer secret (owner only). Unset = 503 even when enabled.
   PUBLISHER_TOKEN?: string;
+  // Stage 3 GitHub App (design 57 §5.7, #951; src/publisher/app-config.ts).
+  // Read only when PUBLISHER_ENABLED is "1". The private key is a Worker
+  // secret only (PKCS#8 PEM, converted once with
+  // `openssl pkcs8 -topk8 -nocrypt`); never a var, a GitHub secret or R2.
+  GITHUB_APP_PRIVATE_KEY?: string;
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_INSTALLATION_ID?: string;
 }

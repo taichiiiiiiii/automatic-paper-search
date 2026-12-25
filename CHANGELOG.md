@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8e-1: GitHub App の設定と cf/shadow への commit の手順（Refs #951 #875）
+
+- `apps/api/src/publisher/app-config.ts`: Worker の secret `GITHUB_APP_PRIVATE_KEY`（PKCS#8 だけ。GitHub の PKCS#1 は `openssl pkcs8 -topk8 -nocrypt` で直す案内つきで拒む）と `GITHUB_APP_ID`・`GITHUB_APP_INSTALLATION_ID` を、`PUBLISHER_ENABLED` が `1` のときだけ読む。仕事ごとに `contents: write`（`cf/shadow` への commit）か `contents: read`（毎日の検査）だけの token を、このリポジトリだけに絞って作る。
+- `apps/api/src/publisher/shadow-commit.ts`: Publisher DO の台帳を通して 1 つの版を `cf/shadow` に commit する（台帳 → 目録 → ref、`force: false`）。`cf/shadow` が動いたら同じ木を新しい版 ID で乗せ直す（最大 5 回）。develop は書かない。どこにも配線していない（本番の動きは変わらない）。
+
 ### Fixed — 生成は CPU の計算法がずれない側の runner だけで行う（Refs #905）
 
 - `theme-on-demand`・`regen-themes`・`theme-feeds` は、生成の前に runner の CPU の flags で int8 の計算法を確かめ、`x64-vnni`（公開データ・Container と同じ側）でなければ止める。同じ run の `cpu-retry` が同じ入力で workflow を dispatch し直す（最大 4 回、`cpu_attempt`）。モデル・公開データ・判定の規則は変えない。

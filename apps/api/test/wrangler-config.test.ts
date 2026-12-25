@@ -104,6 +104,13 @@ describe("apps/api/wrangler.jsonc (production, p5-plan.md §2 A6)", () => {
     expect(production.r2_buckets).toBeUndefined();
   });
 
+  it("never carries the GitHub App private key as a var (#951: Worker secret only)", () => {
+    for (const config of [production, preview]) {
+      const vars = (config.vars ?? {}) as Record<string, string>;
+      expect(vars.GITHUB_APP_PRIVATE_KEY).toBeUndefined();
+    }
+  });
+
   it("leaves the Pacer disabled: no PACER_ENABLED / PACER_TOKEN in vars (#742)", () => {
     const vars = production.vars as Record<string, string>;
     expect(vars.PACER_ENABLED).toBeUndefined();
