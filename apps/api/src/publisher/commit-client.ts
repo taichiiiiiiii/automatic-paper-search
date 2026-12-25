@@ -105,7 +105,10 @@ const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
  */
 export function allowListProblems(kind: JobKind, changes: readonly FileChange[]): string[] {
   const problems: string[] = [];
-  if (changes.length === 0) problems.push("no changes (§5.1 step 7: do not commit)");
+  // #968 (PR8e-3c-2): an ingest commits T's own tree (the diff is against
+  // cf/shadow, not T), so it may change nothing relative to T.
+  if (changes.length === 0 && kind !== "ingest")
+    problems.push("no changes (§5.1 step 7: do not commit)");
   const seen = new Set<string>();
   for (const c of changes) {
     if (typeof c.path !== "string" || !safeRepoPath(c.path)) {
@@ -321,8 +324,12 @@ export class Stage3CommitClient extends GitHubReader {
         tree.push({ ...item, content: c.content });
       }
     }
-    const treeRes = await this.write("POST", "/git/trees", { base_tree: base.tree, tree });
-    const treeSha = asSha((treeRes.body as { sha?: unknown }).sha, "tree sha");
+    // #968: an ingest with no change relative to T commits T's tree as it is.
+    let treeSha = base.tree;
+    if (tree.length > 0) {
+      const treeRes = await this.write("POST", "/git/trees", { base_tree: base.tree, tree });
+      treeSha = asSha((treeRes.body as { sha?: unknown }).sha, "tree sha");
+    }
     const parents: [string, string] = [first, base.sha];
     const commitRes = await this.write("POST", "/git/commits", {
       message,

@@ -31,6 +31,7 @@
 
 import { INGEST_SHADOW_SCHEMA, INGEST_SHADOW_SOURCES } from "@paperpilot/core/publisher-app";
 import { SERVED_EXACT_PATHS } from "@paperpilot/core/served-paths";
+import { applyStoredVerdicts } from "./ingest-verdict-state.js";
 import {
   type AggregateVerdict,
   alert,
@@ -340,6 +341,8 @@ export function recordIngestShadow(
     delete st.unmeasured_streak;
     delete st.unmeasured_alerted;
   }
+  // #968: a Container verdict already accepted for this commit replaces the rebuild half.
+  applyStoredVerdicts(s, record);
   return ok({
     recorded: true,
     duplicate: false,

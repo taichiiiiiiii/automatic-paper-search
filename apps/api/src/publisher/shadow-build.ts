@@ -392,7 +392,7 @@ export async function tipOnDevelop(client: GitHubReader, tip: string): Promise<b
  */
 export async function changedFiles(
   bucket: ReleaseBucket,
-  release: ShadowRunRelease,
+  release: Pick<ShadowRunRelease, "files">,
   atTip: Map<string, { mode: string; sha: string }>,
 ): Promise<FileChange[]> {
   for (const path of atTip.keys()) {
@@ -766,10 +766,11 @@ async function runClaimed(
  * `build_epoch` = the claim's epoch, the parent = the pointer at the claim,
  * this queue item / request), written create-only under its own key and
  * read back byte for byte. The objects are the run's (content-addressed).
+ * #968: the ingest-verdict job writes its version's manifest the same way.
  */
-async function writePublisherManifest(
-  deps: ShadowBuildDeps,
-  rel: ShadowRunRelease,
+export async function writePublisherManifest(
+  deps: Pick<ShadowBuildDeps, "bucket" | "now">,
+  rel: Pick<ShadowRunRelease, "manifest">,
   v: {
     versionId: string;
     dataCommit: string;

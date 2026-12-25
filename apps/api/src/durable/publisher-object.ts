@@ -42,6 +42,11 @@ import {
 } from "../publisher/daily-state.js";
 import { ingestShadowSummary, recordIngestShadow } from "../publisher/ingest-shadow.js";
 import {
+  ingestVerdictSummary,
+  type RecordIngestVerdictRequest,
+  recordIngestVerdict,
+} from "../publisher/ingest-verdict-state.js";
+import {
   checkVersionManifest,
   type ReleaseReader,
   releaseReaderFromBucket,
@@ -123,6 +128,8 @@ export const PUBLISHER_INTERNAL_OPS = [
   "record_daily_check",
   // #964 (PR8e-3b): only the ingest route calls it, after its own GitHub reads.
   "record_ingest_shadow",
+  // #968 (PR8e-3c-2): only the ingest-verdict job calls it, holding the ingest item's lease.
+  "record_ingest_verdict",
 ] as const;
 export type PublisherInternalOp = (typeof PUBLISHER_INTERNAL_OPS)[number];
 const ALL_OPS: readonly string[] = [...PUBLISHER_OPS, ...PUBLISHER_INTERNAL_OPS];
@@ -159,6 +166,8 @@ export function toRows(s: PublisherState): Rows {
   // #964: the ingest shadows (`ishadow:<source>:<run>:<attempt>`) and their counts (`istats:<key>`).
   put("ishadow", s.ingest_shadows ?? {});
   put("istats", s.ingest_stats ?? {});
+  // #968: the accepted Container ingest verdicts (`iverdict:<run_id>`).
+  put("iverdict", s.ingest_verdicts ?? {});
   for (const a of s.alerts) rows.set(`alert:${String(a.seq).padStart(12, "0")}`, a);
   return rows;
 }
@@ -182,6 +191,7 @@ export function fromRows(rows: Rows): PublisherState {
     dfind: s.daily_findings,
     ishadow: s.ingest_shadows,
     istats: s.ingest_stats,
+    iverdict: s.ingest_verdicts,
   };
   const alerts: [string, PublisherState["alerts"][number]][] = [];
   for (const [key, value] of rows) {
@@ -447,6 +457,10 @@ export class Publisher {
         );
       case "record_ingest_shadow":
         return this.apply((s) => recordIngestShadow(s, this.ctx(), body));
+      case "record_ingest_verdict":
+        return this.apply((s) =>
+          recordIngestVerdict(s, this.ctx(), body as unknown as RecordIngestVerdictRequest),
+        );
       default:
         return new Response("Not Found", { status: 404 });
     }
@@ -507,6 +521,7 @@ export class Publisher {
       reverted_tips: s.reverted_tips,
       daily_check: dailySummary(s),
       ingest_shadow: ingestShadowSummary(s),
+      ingest_verdicts: ingestVerdictSummary(s),
       alerts: s.alerts.slice(-20),
     };
   }
