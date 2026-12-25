@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8e-3b: 取り込み端点と GitHub の取り込みの影、一致の割合（Refs #964 #875、#963 の 1・2・5〜8）
+
+- `apps/api/src/routes/publisher-jobs.ts`・`publisher/ingest-shadow.ts`: `POST /api/publisher-jobs/ingest`（`PUBLISHER_ENABLED` が `1` のときだけ。今は 404）。D-56-16 の取り込みトークン（`PUBLISHER_INGEST_TOKEN`、入れ替えの間は `PUBLISHER_INGEST_TOKEN_PREVIOUS` も。両方を毎回一定時間で比べる。`PUBLISHER_TOKEN` と同じ値は 503）。Worker は App の読み取りの token で commit が develop から辿れることと配るファイルの blob の要約を自分で読み、Publisher DO に 1 行（`ishadow:*`、上限 300）と累計（`istats:*`）を記録する。`/api/publisher/state` の `ingest_shadow` に一致の割合。列にも GitHub にも書かない。
+- `regen-themes`・`theme-feeds`・`collect-weekly`: 別の job `ingest-shadow`（変数 `PAPERPILOT_INGEST_SHADOW` がちょうど `on` のときだけ。既定は off、`continue-on-error`、`contents: read`、token は env だけ）が `apps/pipeline/src/release/ingestShadowCli.ts` で通知を送る。公開の job は変わらず、この job を待たない。
+- #963: `register_version` が Container の判定の仕事を影以外のチャネルで断る（段階 4 の仕掛け線）、(b′) の書き方、同じ run ID で slot・目録が違う item は release を読み直す、影の仕事の答えに `request_id`、`MAX_FILES` を 256 に下げ `release_too_large`、runbook（長い `--max-time`、`cf/shadow` は GitHub 上で読める）。
+
 ### Added — 段階 3 PR8e-3a: theme-build の影の配線（Container の版 → Publisher DO → cf/shadow）（Refs #961 #875、Fixes #960）
 
 - `apps/api/src/publisher/shadow-build.ts`・`routes/publisher-jobs.ts`: `POST /api/publisher-jobs/shadow-build`（`PUBLISHER_ENABLED` が `1`、Bearer の後だけ。今は 404）で、Container のゲートが `pass` で影のバケットに書いた版を照らし直し（目録・`gate.json`・object）、T が develop から辿れることを確かめ、変わったファイルだけを `cf/shadow` に commit して影のチャネルで切り替える。develop と本番には触れない。
