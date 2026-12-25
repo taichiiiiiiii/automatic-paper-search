@@ -154,8 +154,12 @@ function maskGeneratedAt(bytes: Buffer): unknown {
 export interface MeasureOptions {
   repo: string;
   sha: string;
-  /** PR2 merge commit: commits containing it pin `_quality.json` to as_of. */
-  pr2: string;
+  /**
+   * PR2 merge commit: commits containing it pin `_quality.json` to as_of.
+   * Omitted (#964, the ingest shadow of a fresh develop commit): the commit
+   * is after PR2.
+   */
+  pr2?: string;
   code?: CodeMode;
   /** `own` mode: the checkout whose node_modules the restored code borrows. */
   nodeModulesFrom?: string;
@@ -213,12 +217,17 @@ export function measureCommit(options: MeasureOptions): CommitRepro {
   const gitText = (...args: string[]) =>
     execFileSync("git", args, { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim();
   const [date = "", subject = ""] = gitText("log", "-1", "--format=%cI%x00%s", sha).split("\0");
-  let afterPr2 = false;
-  try {
-    execFileSync("git", ["merge-base", "--is-ancestor", pr2, sha], { cwd: repo, stdio: "ignore" });
-    afterPr2 = true;
-  } catch {
-    afterPr2 = false;
+  let afterPr2 = pr2 === undefined;
+  if (pr2 !== undefined) {
+    try {
+      execFileSync("git", ["merge-base", "--is-ancestor", pr2, sha], {
+        cwd: repo,
+        stdio: "ignore",
+      });
+      afterPr2 = true;
+    } catch {
+      afterPr2 = false;
+    }
   }
   const code = options.code ?? "current";
   const result: CommitRepro = {

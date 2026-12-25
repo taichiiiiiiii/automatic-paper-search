@@ -15,8 +15,14 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import { fromRows, Publisher, type PublisherBackend } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
-import { GATE_IDS, GATE_VERDICT_SCHEMA, type PublisherState } from "../../src/publisher/rules.js";
 import {
+  CONTAINER_OUTPUT_PROTECTED,
+  GATE_IDS,
+  GATE_VERDICT_SCHEMA,
+  type PublisherState,
+} from "../../src/publisher/rules.js";
+import {
+  MAX_FILES,
   type ReleaseBucket,
   runShadowBuild,
   type ShadowBuildDeps,
@@ -507,7 +513,9 @@ describe("POST /api/publisher-jobs/shadow-build", () => {
       const r = await handler()(req(input()), env({ PUBLISHER_ENABLED: flag }), "shadow-build");
       expect(r.status).toBe(404);
     }
-    expect((await handler()(req(input()), env(), "ingest")).status).toBe(404);
+    expect((await handler()(req(input()), env(), "nope")).status).toBe(404);
+    // #964: the ingest job does not take PUBLISHER_TOKEN (its own token; none configured here).
+    expect((await handler()(req(input()), env(), "ingest")).status).toBe(503);
     expect((await handler()(req(null, "Bearer tok", "GET"), env(), "shadow-build")).status).toBe(
       404,
     );
@@ -540,5 +548,135 @@ describe("POST /api/publisher-jobs/shadow-build", () => {
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ ok: true, state: "flipped", themes: ["beta"] });
     expect(gh.refs.get("heads/develop")).toBe(T);
+  });
+});
+
+describe("#963 follow-ups of the theme-build shadow", () => {
+  it("6: every outcome names its request (input error null; release refusal, success, retry the run's)", async () => {
+    const bad = await runShadowBuild(deps(), { ...input(), extra: 1 });
+    expect(bad).toMatchObject({ ok: false, stage: "input", request_id: null });
+    writeRunRelease(T, gated, { verdict: { tip: c0 } });
+    const refused = await runShadowBuild(deps(), input());
+    expect(refused).toMatchObject({ stage: "release", request_id: `shadow-run-${RUN}` });
+    writeRunRelease(T, gated);
+    gh.faults.push({ method: "POST", path: /\/git\/commits$/, status: 502 });
+    const retry = await runShadowBuild(deps(), input());
+    expect(retry).toMatchObject({ item_outcome: "retry", request_id: `shadow-run-${RUN}` });
+    clock += 60_000;
+    const done = await runShadowBuild(deps(), input());
+    expect(done).toMatchObject({ ok: true, state: "flipped", request_id: `shadow-run-${RUN}` });
+    const again = await runShadowBuild(deps(), input());
+    expect(again).toMatchObject({ state: "already_published", request_id: `shadow-run-${RUN}` });
+  });
+
+  it("6: an older pending item claimed first: the answer names THAT item's request", async () => {
+    // An older item of another run is pending (its release is gone: it fails), then ours is enqueued.
+    await publisher("enqueue", {
+      kind: "publish",
+      channel: "shadow",
+      request_id: "shadow-run-old-run",
+      payload: { slot: SLOT, run_id: "old-run", manifest_key: PIPE_KEY, event_time: EVENT },
+    });
+    clock += 1000;
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: false, request_id: "shadow-run-old-run" });
+  });
+
+  it("5: the same run id but another slot / manifest key: the item's release is loaded again", async () => {
+    // A pending item for the same run id on the OTHER slot whose verdict is missing there.
+    await publisher("enqueue", {
+      kind: "publish",
+      channel: "shadow",
+      request_id: `shadow-run-${RUN}`,
+      payload: { slot: "shadow-1", run_id: RUN, manifest_key: PIPE_KEY, event_time: EVENT },
+    });
+    const out = await runShadowBuild(deps(), input());
+    // Before #963 5 the slot-0 release was reused and the slot-1 item was committed with it.
+    expect(out).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "verdict_missing",
+      item_outcome: "failed",
+    });
+    expect(shadowTip()).toBeUndefined();
+    expect(repoWrites()).toHaveLength(0);
+  });
+
+  it("7: a release over MAX_FILES is refused early (release_too_large), nothing queued or read from GitHub", async () => {
+    const big = new Map(gated);
+    for (let i = 0; i < MAX_FILES; i += 1)
+      big.set(`${SERVED_REPO_PREFIX}themes/t${i}/feed.xml`, `<f${i}/>\n`);
+    writeRunRelease(T, big);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: false, stage: "release", error: "release_too_large" });
+    expect(gh.requests).toHaveLength(0);
+    expect(Object.keys(state().queue)).toHaveLength(0);
+    expect(MAX_FILES).toBe(256);
+  });
+});
+
+describe("#963 1: the stage-4 tripwire in register_version", () => {
+  const gate = (tip: string) => ({
+    schema: GATE_VERDICT_SCHEMA,
+    mode: "publish",
+    verdict: "pass",
+    tip,
+    tree: "e".repeat(40),
+    files_sha256: "f".repeat(64),
+    gates: GATE_IDS.map((g) => ({ id: g, status: "passed" })),
+  });
+  const twoChannels = () => {
+    const st = memoryState();
+    const p = new Publisher(st.state, {}, { now: () => clock, channels: ["shadow", "prod"] });
+    return (op: string, body: unknown) =>
+      p.fetch(
+        new Request(`https://publisher.internal/${op}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+  };
+  async function registerOn(
+    channel: "prod" | "shadow",
+    requestId: string,
+    payload: Record<string, unknown>,
+  ) {
+    const call = twoChannels();
+    const e = await call("enqueue", { kind: "publish", channel, request_id: requestId, payload });
+    expect(e.status).toBe(200);
+    const c = (await (await call("claim", {})).json()) as Record<string, unknown>;
+    const r = await call("register_version", {
+      lease_id: c.lease_id,
+      version_id: "v-20261226T010000Z-aaaaaa",
+      base_tip: T,
+      will_commit: true,
+      themes: ["beta"],
+      gate: gate(T),
+    });
+    return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+  }
+
+  it("a Container verdict job on prod is refused (409), without a version row", async () => {
+    expect(CONTAINER_OUTPUT_PROTECTED).toBe(false);
+    const byRequest = await registerOn("prod", `shadow-run-${RUN}`, { event_time: EVENT });
+    expect(byRequest).toMatchObject({
+      status: 409,
+      body: { error: "container_verdict_unprotected" },
+    });
+    const byPayload = await registerOn("prod", "req-1", {
+      manifest_key: PIPE_KEY,
+      event_time: EVENT,
+    });
+    expect(byPayload.body.error).toBe("container_verdict_unprotected");
+  });
+
+  it("the same job on shadow, and a non-Container job on prod, register as before", async () => {
+    expect((await registerOn("shadow", `shadow-run-${RUN}`, { event_time: EVENT })).status).toBe(
+      200,
+    );
+    expect((await registerOn("prod", "req-2", { event_time: EVENT, run_id: "123" })).status).toBe(
+      200,
+    );
   });
 });

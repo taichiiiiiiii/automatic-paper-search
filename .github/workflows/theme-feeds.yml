@@ -200,6 +200,46 @@ jobs:
       release_kind: normal
       request_id: feeds-${{ github.run_id }}-${{ github.run_attempt }}
 
+  # #964 (design 57 §5.6, stage 3 PR8e-3b): the ingest shadow. Observe-only:
+  # off unless the repo variable PAPERPILOT_INGEST_SHADOW is exactly `on`. It
+  # runs after the commit reached develop and nothing needs it (the release
+  # and every other job are unchanged), continue-on-error keeps it out of the
+  # run's conclusion (the Worker's run-status and the watchdog read that). A
+  # read-only checkout of the pushed commit; the ingest token reaches only
+  # the step that posts, as env.
+  ingest-shadow:
+    needs: feeds
+    if: vars.PAPERPILOT_INGEST_SHADOW == 'on' && needs.feeds.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the pushed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.feeds.outputs.source_sha }}
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Post the ingest shadow to the Publisher
+        timeout-minutes: 5
+        continue-on-error: true
+        env:
+          PAPERPILOT_INGEST_TOKEN: ${{ secrets.PAPERPILOT_INGEST_TOKEN }}
+          INGEST_COMMIT: ${{ needs.feeds.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$INGEST_COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::the pushed commit is not a 40-hex sha"
+            exit 1
+          }
+          pnpm exec tsx apps/pipeline/src/release/ingestShadowCli.ts \
+            --source theme-feeds --commit "$INGEST_COMMIT"
+
   # #905 (owner decision ★D): `feeds` stopped on a drift-side CPU (see the
   # CPU gate step). Runners cannot be chosen, so dispatch this workflow again
   # with the same inputs (cpu_attempt + 1): it lands on another runner (25 %

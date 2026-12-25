@@ -39,6 +39,13 @@ export interface Env {
   PUBLISHER_ENABLED?: string;
   // Bearer secret (owner only). Unset = 503 even when enabled.
   PUBLISHER_TOKEN?: string;
+  // #964 (PR8e-3b, D-56-16): the GitHub writers' ingest token (Worker
+  // secret; the same value as the GitHub secret PAPERPILOT_INGEST_TOKEN).
+  // Rotated every 90 days: during a rotation the old value stays in
+  // PUBLISHER_INGEST_TOKEN_PREVIOUS until every writer uses the new one.
+  // Unset = /api/publisher-jobs/ingest answers 503 even when enabled.
+  PUBLISHER_INGEST_TOKEN?: string;
+  PUBLISHER_INGEST_TOKEN_PREVIOUS?: string;
   // Stage 3 GitHub App (design 57 §5.7, #951; src/publisher/app-config.ts).
   // Read only when PUBLISHER_ENABLED is "1". The private key is a Worker
   // secret only (PKCS#8 PEM, converted once with

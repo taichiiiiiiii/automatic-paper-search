@@ -26,12 +26,16 @@
  * from the Container, where the gated tree's own code ran (§12 PR8c (7)).
  * For the SHADOW channel the job accepts them once (a) T is reachable from
  * develop — so the code that ran is develop's reviewed code, the same trust
- * the GitHub promote has today — and (b′) every byte is re-checked here
- * (object sha256 and git blob id, the manifest's `files` digest = the
+ * the GitHub promote has today — and (b′) the release is consistent with
+ * itself (object sha256 and git blob id, the manifest's `files` digest = the
  * verdict's `files_sha256`, and the DO's `ledger_created` refuses a commit
- * whose tree is not the verdict's `tree`). The output protection (b) of
- * PR8c (7) is still required before any Container verdict decides a PROD
- * version (stage 4).
+ * whose tree is not the verdict's `tree`). (b′) catches a damaged or mixed-up
+ * R2 object, manifest or verdict (another run's, a half-written one); it
+ * does NOT catch a Container that lies, because the Container writes all
+ * three (#963 2). That is why the output protection (b) of PR8c (7) is still
+ * required before any Container verdict decides a PROD version (stage 4),
+ * and why the DO's `register_version` refuses such a job on any channel but
+ * shadow (#963 1, rules.ts `CONTAINER_OUTPUT_PROTECTED`).
  */
 
 import {
@@ -42,16 +46,26 @@ import {
 } from "@paperpilot/core/served-paths";
 import type { PublisherBackend } from "../durable/publisher-object.js";
 import { AppConfigError, type PublisherAppConfig, withPublisherJobToken } from "./app-config.js";
-import { DEVELOP_REF, type FileChange, Stage3CommitClient } from "./commit-client.js";
+import {
+  DEVELOP_REF,
+  type FileChange,
+  type GitHubReader,
+  Stage3CommitClient,
+} from "./commit-client.js";
 import { type FetchLike, GitHubApiError, TokenScopeError } from "./github-app.js";
 import { filesDigest, RELEASE_OBJECT_PREFIX } from "./manifest-check.js";
-import { GATE_IDS, GATE_VERDICT_SCHEMA, parseGateSummary } from "./rules.js";
+import {
+  CONTAINER_RUN_REQUEST_PREFIX,
+  GATE_IDS,
+  GATE_VERDICT_SCHEMA,
+  parseGateSummary,
+} from "./rules.js";
 import { commitVersionToShadow, observeUnresolvedOnShadow } from "./shadow-commit.js";
 
 /** The pipeline's slots (src/pipeline/container-env.ts PIPELINE_SLOTS). */
 export const SHADOW_BUILD_SLOTS = ["shadow-0", "shadow-1"] as const;
 /** A pipeline run's request / queue item id in its manifest (run-release.ts). */
-export const SHADOW_RUN_ID_PREFIX = "shadow-run-";
+export const SHADOW_RUN_ID_PREFIX = CONTAINER_RUN_REQUEST_PREFIX;
 
 const RUN_ID_RE = /^[A-Za-z0-9_-]{1,48}$/;
 const SHA1_RE = /^[0-9a-f]{40}$/;
@@ -62,7 +76,14 @@ const SHADOW_MANIFEST_KEY_RE =
 /** A manifest is small (P is ~70 files); a verdict carries findings too. */
 const MAX_MANIFEST_BYTES = 512 * 1024;
 const MAX_VERDICT_BYTES = 512 * 1024;
-const MAX_FILES = 1024;
+/**
+ * #963 7: the files one job may handle. Each file costs up to one R2 head,
+ * one R2 get and one GitHub blob POST, inside one Worker invocation (a few
+ * hundred subrequests at most). P holds 64 files (16 themes, 2026-12-26);
+ * 256 leaves room for ~60 themes. A bigger release is refused early with
+ * `release_too_large` (nothing queued) instead of failing mid-job.
+ */
+export const MAX_FILES = 256;
 const DEVELOP_BRANCH = DEVELOP_REF.slice("refs/heads/".length);
 
 // ------------------------------------------------------------ R2 access
@@ -220,7 +241,9 @@ export async function loadShadowRunRelease(
     bad("as_of_inputs.event_time");
   if (!isRecord(m.files)) bad("files");
   const rawFiles = Object.entries(m.files as Record<string, unknown>);
-  if (rawFiles.length === 0 || rawFiles.length > MAX_FILES) bad("files count");
+  if (rawFiles.length === 0) bad("files count");
+  if (rawFiles.length > MAX_FILES)
+    throw new ShadowBuildRefusal("release_too_large", `${rawFiles.length} files > ${MAX_FILES}`);
   const files: Record<string, ReleaseFile> = {};
   const bySha: Record<string, string> = {};
   for (const [path, e] of rawFiles) {
@@ -300,7 +323,7 @@ interface TreeItem {
   sha: string;
 }
 
-async function treeItems(client: Stage3CommitClient, sha: string, recursive: boolean) {
+async function treeItems(client: GitHubReader, sha: string, recursive: boolean) {
   const { body } = await client.get(`/git/trees/${sha}${recursive ? "?recursive=1" : ""}`);
   const b = body as { tree?: unknown; truncated?: unknown };
   if (b.truncated === true) throw new ShadowBuildRefusal("tree_truncated", sha);
@@ -315,11 +338,7 @@ async function treeItems(client: Stage3CommitClient, sha: string, recursive: boo
   );
 }
 
-async function subtree(
-  client: Stage3CommitClient,
-  sha: string,
-  name: string,
-): Promise<string | null> {
+async function subtree(client: GitHubReader, sha: string, name: string): Promise<string | null> {
   const e = (await treeItems(client, sha, false)).find((i) => i.path === name && i.type === "tree");
   return e ? e.sha : null;
 }
@@ -330,7 +349,7 @@ async function subtree(
  * listing refuses (never a silent partial diff).
  */
 export async function servedBlobsAt(
-  client: Stage3CommitClient,
+  client: GitHubReader,
   tip: string,
 ): Promise<Map<string, { mode: string; sha: string }>> {
   const out = new Map<string, { mode: string; sha: string }>();
@@ -355,7 +374,7 @@ export async function servedBlobsAt(
 }
 
 /** §12 PR8c (7)(a): T is develop's tip or one of its ancestors. */
-export async function tipOnDevelop(client: Stage3CommitClient, tip: string): Promise<boolean> {
+export async function tipOnDevelop(client: GitHubReader, tip: string): Promise<boolean> {
   const head = await client.branchTip(DEVELOP_BRANCH);
   if (head === null) return false;
   if (head === tip) return true;
@@ -422,7 +441,13 @@ export interface ShadowBuildDeps {
   log?: (message: string) => void;
 }
 
-export type ShadowBuildOutcome =
+/**
+ * #963 6: every outcome names the request it is about (`shadow-run-<runId>`):
+ * the claimed item's when one was claimed — an older pending item runs first
+ * (FIFO), so it can differ from the one in the call — else the call's (null
+ * when the body did not parse).
+ */
+export type ShadowBuildOutcome = (
   | {
       ok: true;
       state: "flipped" | "already_published";
@@ -440,7 +465,11 @@ export type ShadowBuildOutcome =
       detail?: string;
       /** The queue item's end (`retry` / `failed` / `deferred`), when one was claimed. */
       item_outcome?: string;
-    };
+    }
+) & { request_id: string | null };
+
+type Unnamed<T> = T extends unknown ? Omit<T, "request_id"> : never;
+type JobOutcome = Unnamed<ShadowBuildOutcome>;
 
 interface DoAnswer {
   status: number;
@@ -523,34 +552,38 @@ export async function runShadowBuild(
   try {
     input = parseShadowBuildInput(rawInput);
   } catch (err) {
-    return { ok: false, stage: "input", error: codeOf(err).code };
+    return { ok: false, stage: "input", error: codeOf(err).code, request_id: null };
   }
+  const requestId = `${SHADOW_RUN_ID_PREFIX}${input.run_id}`;
+  const named = (o: JobOutcome, id: string | null = requestId): ShadowBuildOutcome => ({
+    ...o,
+    request_id: id,
+  });
   let release: ShadowRunRelease;
   try {
     release = await loadShadowRunRelease(deps.bucket, input);
   } catch (err) {
     const c = codeOf(err);
-    return {
+    return named({
       ok: false,
       stage: "release",
       error: c.code,
       ...(c.detail ? { detail: c.detail } : {}),
-    };
+    });
   }
-  const requestId = `${SHADOW_RUN_ID_PREFIX}${input.run_id}`;
   const enq = await call(deps.publisher, "enqueue", {
     kind: "publish",
     channel: "shadow",
     request_id: requestId,
     payload: { ...input, event_time: release.event_time },
   });
-  if (enq.status !== 200) return { ok: false, stage: "enqueue", error: errorOf(enq) };
+  if (enq.status !== 200) return named({ ok: false, stage: "enqueue", error: errorOf(enq) });
   if (enq.body.merged === true && enq.body.status === "failed") {
     // A request id is used once (§4.2): a failed run is not retried under the same id.
-    return { ok: false, stage: "enqueue", error: "request_already_failed" };
+    return named({ ok: false, stage: "enqueue", error: "request_already_failed" });
   }
   if (enq.body.merged === true && enq.body.status === "published") {
-    return {
+    return named({
       ok: true,
       state: "already_published",
       version_id: null,
@@ -558,16 +591,16 @@ export async function runShadowBuild(
       reapplies: 0,
       changed: [],
       themes: [],
-    };
+    });
   }
   const claimed = await call(deps.publisher, "claim", {});
-  if (claimed.status !== 200) return { ok: false, stage: "claim", error: errorOf(claimed) };
+  if (claimed.status !== 200) return named({ ok: false, stage: "claim", error: errorOf(claimed) });
   if (!isRecord(claimed.body.item)) {
-    return {
+    return named({
       ok: false,
       stage: "claim",
       error: typeof claimed.body.reason === "string" ? claimed.body.reason : "no_item",
-    };
+    });
   }
   const item = claimed.body.item as unknown as ClaimedItem;
   const lease = claimed.body.lease_id as string;
@@ -576,19 +609,28 @@ export async function runShadowBuild(
   if (itemInput === null) {
     const d = await call(deps.publisher, "defer", { lease_id: lease, reason: "no_stage3_handler" });
     log(`publisher shadow-build: deferred ${item.kind} ${item.item_id} (no stage-3 handler)`);
-    return {
-      ok: false,
-      stage: "job",
-      error: "no_stage3_handler",
-      item_outcome: `defer_${d.status}`,
-    };
+    return named(
+      {
+        ok: false,
+        stage: "job",
+        error: "no_stage3_handler",
+        item_outcome: `defer_${d.status}`,
+      },
+      item.request_id,
+    );
   }
-  return runClaimed(deps, {
+  // #963 5: the release just loaded is reused only for exactly this item's
+  // slot, run and manifest key (same run id with another slot or key = load it).
+  const same =
+    itemInput.run_id === input.run_id &&
+    itemInput.slot === input.slot &&
+    itemInput.manifest_key === input.manifest_key;
+  const out = await runClaimed(deps, {
     item,
     lease,
     epoch,
     input: itemInput,
-    release: itemInput.run_id === input.run_id ? release : null,
+    release: same ? release : null,
     pointerVersionId:
       typeof claimed.body.pointer_version_id === "string" ? claimed.body.pointer_version_id : null,
     holds: Array.isArray(claimed.body.holds)
@@ -598,6 +640,7 @@ export async function runShadowBuild(
       ? (claimed.body.unresolved_commits as string[])
       : [],
   });
+  return named(out, item.request_id);
 }
 
 async function runClaimed(
@@ -612,14 +655,14 @@ async function runClaimed(
     holds: string[];
     unresolved: string[];
   },
-): Promise<ShadowBuildOutcome> {
+): Promise<JobOutcome> {
   const { publisher } = deps;
   const log = deps.log ?? (() => {});
   const end = async (
     outcome: "retry" | "failed",
     error: string,
     detail = "",
-  ): Promise<ShadowBuildOutcome> => {
+  ): Promise<JobOutcome> => {
     const d = await call(publisher, "done", { lease_id: job.lease, outcome });
     log(`publisher shadow-build: ${job.item.item_id} ${outcome} (${error})`);
     return {

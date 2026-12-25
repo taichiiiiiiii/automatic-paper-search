@@ -57,6 +57,11 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
   // local run reads it.
   PAPERPILOT_PIPELINE_TOKEN:
     "GitHub secret copied into the pipeline Worker by pipeline-deploy.yml (#819)",
+  // #964: the ingest shadow's repo variable (on/off switch of a workflow
+  // job, never read by a CLI) and the GitHub secret the ingest-shadow step
+  // passes to ingestShadowCli.ts (a credential, not a local setting).
+  PAPERPILOT_INGEST_SHADOW: "repo variable gating the ingest-shadow job (#964)",
+  PAPERPILOT_INGEST_TOKEN: "GitHub secret of the ingest-shadow step only (#964)",
   // #849: snapshot-capture.yml sets them for one CLI run each (a fresh
   // directory per run); a `.env` value would turn every local build into a
   // capture / replay.

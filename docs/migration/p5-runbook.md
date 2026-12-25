@@ -652,6 +652,7 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 | `PAPERPILOT_S2_API_KEY`（Semantic Scholar） | リポジトリの secret（2026-11-23 登録） | 期限の明示なし。約 60 日使われないと提供元が自動で削除する（[s2-folks の API_RELEASE_NOTES.md](https://github.com/allenai/s2-folks/blob/main/API_RELEASE_NOTES.md)、2024 年 10・11 月の Breaking change）。使う workflow（`collect-weekly`・`conference-lineage-regen`・`regen-themes`・`theme-on-demand`）がすべて 60 日止まると失効し得る | 再申請 → `gh secret set PAPERPILOT_S2_API_KEY`。次の run の系譜を作る step（`theme-on-demand`・`regen-themes`・`conference-lineage-regen`、`collect-weekly` の「Regenerate eligible conference lineages」）の `s2 citations summary: … key=yes` ログで効いていることを確かめる |
 | 段階 2 の Worker `paperpilot-pipeline` の secret（#816。Worker は deploy 済み。2026-12-26 に `wrangler secret list` で名前を確認。deploy と `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY`・`PACER_TOKEN`・`PIPELINE_TOKEN`・`EGRESS_PACER_ORIGIN` の登録は `pipeline-deploy.yml`、#819。手順は「運用: 段階 2 の pipeline Worker」）: **登録済み** = `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY`・`PACER_TOKEN`（`paperpilot-themes` と同じ値）・`PIPELINE_TOKEN`・`EGRESS_PACER_ORIGIN`（鍵ではなく URL）。**未登録（任意）** = `EGRESS_GROQ_API_KEY`・`EGRESS_GITHUB_TOKEN`。**フラグ** `PIPELINE_ENABLED`・`EGRESS_PACER_ENABLED` も secret に置く。確認の時点ではどちらも無い（端点は 404）。`PIPELINE_ENABLED` は使うあいだだけ入れる（#851） | Worker `paperpilot-pipeline` | 元の鍵と同じ | `cd apps/api && pnpm exec wrangler secret put <名前> -c wrangler.pipeline.jsonc`。止めるときは `wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc`（端点が 404 になる）。動いている Container は `POST /api/pipeline/stop` か 90 分の上限で止まる。**`EGRESS_PACER_ENABLED` は動いている Container の run が 0 本のときだけ入れる・外す**（`/api/pipeline/status` を両方の slot で `running: false` と確かめてから。env は start のときに決まる）。本番の Pacer の kill switch（`PACER_ENABLED` を消す）を入れると、`EGRESS_PACER_ENABLED=1` の Container の S2・arXiv の要求は 428 で送られない（fail closed）ので、その run は `stop` で止める。design 56 §4.1 の PR4・§5.5・§5.6 |
 | 段階 3 の GitHub App `paperpilot-publisher-taichiiiiiiii`（#951。権限は `contents: write`・`metadata: read` だけ、インストールはこのリポジトリだけ）: **秘密鍵** `GITHUB_APP_PRIVATE_KEY`（Worker の secret だけ。GitHub の secret・R2・var・ログには置かない）、**数字** `GITHUB_APP_ID`・`GITHUB_APP_INSTALLATION_ID`（秘密ではない）。**未登録**（2026-12-26）。コードは `PUBLISHER_ENABLED` がちょうど `1` のときだけ読む（`apps/api/src/publisher/app-config.ts`） | Worker `paperpilot-themes` | 鍵に期限は無い（GitHub の App の設定で作り直すか消すまで有効）。仕事ごとの installation token は 1 時間で切れ、仕事の終わりに取り消す | **登録（オーナーの手元で、鍵は表示しない）**: GitHub の鍵は PKCS#1（PEM のラベル `RSA PRIVATE KEY`）。Worker の WebCrypto は PKCS#8 しか読まず、コードも env では PKCS#8 だけを受けるので、登録のときに 1 回だけ変換して標準入力で渡す: `cd apps/api && openssl pkcs8 -topk8 -nocrypt -in <鍵のファイル> \| pnpm exec wrangler secret put GITHUB_APP_PRIVATE_KEY`（変換した鍵をファイルに残さない）。数字の 2 つは #961 から `wrangler.jsonc` の `vars`（`GITHUB_APP_ID` = 6393265、`GITHUB_APP_INSTALLATION_ID` = 197390234）にあり、登録は要らない（ダッシュボードの変数は Workers Builds の次の deploy で消えるので使わない）。確かめ: `wrangler secret list` に名前が出ること（値は出ない）。**作り直し**: App の設定で新しい鍵を作る → 上と同じに `secret put` → 古い鍵を App の設定で消す。**止める**: `wrangler secret delete GITHUB_APP_PRIVATE_KEY`（以後どの仕事も token を作れない）か、App のインストールを外す |
+| 段階 3 の取り込みトークン（#964、D-56-16）: Worker の secret `PUBLISHER_INGEST_TOKEN`（入れ替えの間だけ旧い値を `PUBLISHER_INGEST_TOKEN_PREVIOUS`）と、同じ値の GitHub の secret `PAPERPILOT_INGEST_TOKEN`（`ingest-shadow` の job の投稿の step の env だけ）。`PUBLISHER_TOKEN` と同じ値にしない。**未登録**（2026-12-26） | Worker `paperpilot-themes`＋リポジトリの secret | 90 日ごとに入れ替える（期限の仕組みは無い。手で入れ替える） | 「運用: 段階 3 の取り込みの影（#964）」の手順（作成・入れ替え・止め方） |
 
 - 失効すると: PAT はテーマ依頼の受付が `401`（Worker は 502 を返す）。Cloudflare のトークンは `pages` の deploy が失敗する（公開中のサイトはそのまま）。
 - 見張り: Hermes の cron「PaperPilot 本番の見張り」（`~/.hermes/scripts/paperpilot_watchdog.sh`）が観察期間中は毎朝、`/api/health`・主要ページ・旧サイトの転送・`pages`/`tests`/`data-audit`/`theme-on-demand` の最新の結果を確かめ、問題があるときだけ知らせる。
@@ -983,17 +984,48 @@ Publisher DO は `PUBLISHER_ENABLED` が無いので今は無効。有効にし�
 2. **Preview Builds が off**: ダッシュボードの Workers & Pages → `paperpilot-themes` → Settings → Build で「Enable non-production branch builds（Preview Builds）」が off（`cf/shadow` への push で Cloudflare の build が始まらないこと。ダッシュボードだけの設定、design 57 §5.6）。Pages のプロジェクト `paperpilot` は Actions からの直接アップロードなので、Git の枝の build は無いことも同じ画面で確かめる。
 3. App `paperpilot-publisher-taichiiiiiiii` がこのリポジトリにだけインストールされ（installation 197390234）、権限が `contents: write`・`metadata: read` だけであること。App ID 6393265 と installation ID は `wrangler.jsonc` の `vars` にある（登録は要らない）。
 4. **秘密鍵**（鍵は表示しない、変換した鍵をファイルに残さない）: `cd apps/api && openssl pkcs8 -topk8 -nocrypt -in <鍵の PEM> | pnpm exec wrangler secret put GITHUB_APP_PRIVATE_KEY`。
-5. **`PUBLISHER_TOKEN`**（Bearer。まだ無ければ）: `umask 077; openssl rand -hex 32 > <手元の chmod 600 のファイル>` → `pnpm exec wrangler secret put PUBLISHER_TOKEN < <そのファイル>`。Bearer のヘッダーは `printf 'Authorization: Bearer %s\n' "$(cat <そのファイル>)" > <ヘッダーのファイル>`（chmod 600）にして `curl -H @<ヘッダーのファイル>` で渡す（コマンドの行に値を出さない）。取り込み端点のトークン（D-56-16、90 日ごと・新旧 2 本）は PR8e-3b で足す。
+5. **`PUBLISHER_TOKEN`**（Bearer。まだ無ければ）: `umask 077; openssl rand -hex 32 > <手元の chmod 600 のファイル>` → `pnpm exec wrangler secret put PUBLISHER_TOKEN < <そのファイル>`。Bearer のヘッダーは `printf 'Authorization: Bearer %s\n' "$(cat <そのファイル>)" > <ヘッダーのファイル>`（chmod 600）にして `curl -H @<ヘッダーのファイル>` で渡す（コマンドの行に値を出さない）。取り込み端点のトークン（D-56-16、90 日ごと・新旧 2 本）は下の「運用: 段階 3 の取り込みの影（#964）」。
 6. 確かめ: `pnpm exec wrangler secret list` に `GITHUB_APP_PRIVATE_KEY`・`PUBLISHER_TOKEN` の名前が出る（値は出ない）。
 
 **1 回の影の実行**
 
 1. pipeline の gated の影の run を回す（上の gated の影の run（#884・#890）の手順、start の本文に `"gate":{"tip":"<T>","tree":"<T の tree>"}`。T は develop の commit。監査していないテーマで回す）。`/status` の `release.state` が `written` になり、`release.key`（`releases/shadow/…json`）が出るまで待つ。終わったら `PIPELINE_ENABLED` を消す（今までどおり）。
 2. `printf 1 | pnpm exec wrangler secret put PUBLISHER_ENABLED`。
-3. `curl -sS -X POST -H @<ヘッダーのファイル> -H 'content-type: application/json' https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/shadow-build -d '{"slot":"shadow-0","run_id":"<runId>","manifest_key":"<release.key>"}'`。
-4. 答え: `{"ok":true,"state":"flipped","version_id":…,"commit_sha":…,"themes":[…]}`。拒まれたら `error` を見る: `verdict_*`・`manifest_*`・`object_*`（版と判定が合わない。何も書いていない）、`tip_not_on_develop`（T が develop に無い。何も書いていない）、`gate_tree_mismatch`（X の木が判定の木と違う。ref は書いていない）、`github_5xx`（列に戻った。少し待って同じ呼び出しで再開する）、`request_already_failed`（その run ID は使い直さない。新しい run で）。
+3. `curl -sS --max-time 300 -X POST -H @<ヘッダーのファイル> -H 'content-type: application/json' https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/shadow-build -d '{"slot":"shadow-0","run_id":"<runId>","manifest_key":"<release.key>"}'`。
+   仕事は呼び出しの中で走る（GitHub と R2 の数十回の呼び出し、乗せ直しの待ちを含めて最大 1〜2 分）。**途中で止めない**（Ctrl-C や短い `--max-time` で切ると、Worker の側で仕事が途中で終わり、lease の期限まで item が残る。そのときは数分待って同じ呼び出しをもう一度。答えの `request_id` でどの run の仕事だったかがわかる、#963）。
+4. 答え: `{"ok":true,"state":"flipped","version_id":…,"commit_sha":…,"themes":[…],"request_id":"shadow-run-<runId>"}`。前の run の item が先に処理されたときは、`request_id` がその run になる（もう一度呼ぶと今の run の番）。`release_too_large`（P が 256 ファイルを超えた。列に入れていない、#963 の 7）。拒まれたら `error` を見る: `verdict_*`・`manifest_*`・`object_*`（版と判定が合わない。何も書いていない）、`tip_not_on_develop`（T が develop に無い。何も書いていない）、`gate_tree_mismatch`（X の木が判定の木と違う。ref は書いていない）、`github_5xx`（列に戻った。少し待って同じ呼び出しで再開する）、`request_already_failed`（その run ID は使い直さない。新しい run で）。
 5. 確かめ: `git ls-remote origin refs/heads/cf/shadow` が `commit_sha`、`git ls-remote origin refs/heads/develop` が変わっていない、`GET /api/publisher/state` の `pointer.shadow.version_id` が `version_id`、Workers Builds に `cf/shadow` の build が無い。翌日の毎日の検査（#958）で `cf/shadow` の App の commit が台帳にあり、知らせが出ないこと。
 6. **止める**: `yes | pnpm exec wrangler secret delete PUBLISHER_ENABLED` → `/api/publisher-jobs/shadow-build` が 404、`/api/health` が受け付け中であることを確かめる。鍵を外すなら `wrangler secret delete GITHUB_APP_PRIVATE_KEY`（以後 token を作れない）。
+7. **`cf/shadow` は公開リポジトリの枝**: 配られない（Pages にも Worker にも出ない）が、GitHub 上では誰でも読める（`https://github.com/taichiiiiiiii/automatic-paper-search/tree/cf/shadow`）。中身は develop にすでにある公開データと同じ種類のものだけ（P のファイル）で、秘密は入らない。
+
+## 運用: 段階 3 の取り込みの影（#964、PR8e-3b）
+
+GitHub に残る書き手（`regen-themes`・`theme-feeds`・`collect-weekly`）が develop に入れた commit を、Publisher が「取り込みの影」として記録し、一致の割合（集計を作り直しても差分なし＝Publisher なら commit しない割合）を数える。**今は動かない**: リポジトリの変数 `PAPERPILOT_INGEST_SHADOW` が無い（job は skip）、`PUBLISHER_ENABLED` も無い（端点は 404）。公開の経路（promote・release）は変数が on でも off でも変わらない（別の job で、誰もそれを待たない。失敗しても run は緑のまま）。
+
+**前提（1 回だけ、オーナー）**: 上の theme-build の影の前提 1〜6（deploy の確認・App の秘密鍵・`PUBLISHER_TOKEN`）が済んでいること。取り込みでは App の token を `contents: read` でだけ作る。
+
+1. **取り込みトークン**（`PUBLISHER_TOKEN` とは別の値。同じ値だと端点は 503 `ingest_token_reuses_publisher_token`）: `umask 077; openssl rand -hex 32 > <手元の chmod 600 のファイル>`。
+2. Worker に: `cd apps/api && pnpm exec wrangler secret put PUBLISHER_INGEST_TOKEN < <そのファイル>`。
+3. GitHub に（同じ値、標準入力で）: `gh secret set PAPERPILOT_INGEST_TOKEN -R taichiiiiiiii/automatic-paper-search < <そのファイル>`。
+4. 確かめ: `wrangler secret list` に `PUBLISHER_INGEST_TOKEN`、`gh secret list` に `PAPERPILOT_INGEST_TOKEN` の名前が出る（値は出ない）。
+
+**始める**
+
+1. `printf 1 | pnpm exec wrangler secret put PUBLISHER_ENABLED`（theme-build の影と共通）。
+2. `gh variable set PAPERPILOT_INGEST_SHADOW --body on -R taichiiiiiiii/automatic-paper-search`（ちょうど `on` のときだけ動く。`ON`・`true` では動かない）。
+3. 次に 3 つの書き手のどれかが develop に commit すると、その run に job `ingest-shadow` が出る（数分。setup-pnpm と集計の作り直し 1 回）。ログの最後の行が `ingest shadow: HTTP 200 ok=true recorded=true match=…`。
+4. 見る: `curl -sS --max-time 30 -H @<PUBLISHER_TOKEN のヘッダーのファイル> https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher/state` の `ingest_shadow`（`received`・`measured`・`matched`・`match_rate`、`by_source`、新しい 10 行）。一致しない行は `alerts` に `ingest_shadow_mismatch`（どの集計か）。`match: null` は測れなかった行（`error` に `github_5xx`・`app_config`・`rebuild_failed` など）で、割合に入らない。
+5. 2026-12-26 の手元の実測では develop の `themes/_quality.json` の `generated_at` が `as_of` と違う（12-11 の regen が壁時計の時刻を入れた）ので、次に regen が `_quality.json` を書き直すまでは `match: false`（`_quality.json=mismatch`）になる見込み。
+
+**取り込みトークンの入れ替え（90 日ごと、D-56-16）**
+
+1. 新しい値を作る（上の 1）。
+2. Worker: 今の値を旧い方へ — 手元の今の値のファイルで `pnpm exec wrangler secret put PUBLISHER_INGEST_TOKEN_PREVIOUS < <今の値のファイル>`、続けて `pnpm exec wrangler secret put PUBLISHER_INGEST_TOKEN < <新しい値のファイル>`（この間は新旧どちらも通る）。
+3. GitHub: `gh secret set PAPERPILOT_INGEST_TOKEN < <新しい値のファイル>`。
+4. 次の書き手の run が `HTTP 200` で通ったら（または 1 週間後）、`yes | pnpm exec wrangler secret delete PUBLISHER_INGEST_TOKEN_PREVIOUS`。古い値のファイルを消す。
+5. 期限の表（上の秘密の表）の日付を直す。
+
+**止める**: `gh variable delete PAPERPILOT_INGEST_SHADOW`（次の run から job が skip）。端点ごと止めるなら `yes | pnpm exec wrangler secret delete PUBLISHER_ENABLED`（404）か `PUBLISHER_INGEST_TOKEN` を消す（503）。どれも公開には影響しない。
 
 ## 運用: OpenAlex が外した論文で作り直しが止まったとき（#618・#914）
 

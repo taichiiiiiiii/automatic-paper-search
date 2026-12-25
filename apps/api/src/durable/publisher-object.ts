@@ -29,7 +29,8 @@
 // GitHub is never called here; R2 only through the manifest reader (#961:
 // built from the RELEASES_BUCKET binding; without it condition 4 fails
 // closed and the repair never flips). Only src/routes/publisher.ts calls this object, after the
-// PUBLISHER_ENABLED flag and the bearer check.
+// PUBLISHER_ENABLED flag and the bearer check (#964: the ingest route, with
+// the ingest token, reaches only the internal `record_ingest_shadow`).
 
 import {
   ackDailyFindings,
@@ -39,6 +40,7 @@ import {
   recordDailyCheck,
   resetDailyAnchor,
 } from "../publisher/daily-state.js";
+import { ingestShadowSummary, recordIngestShadow } from "../publisher/ingest-shadow.js";
 import {
   checkVersionManifest,
   type ReleaseReader,
@@ -116,7 +118,12 @@ export type PublisherOp = (typeof PUBLISHER_OPS)[number];
  * check). Never in PUBLISHER_OPS, so `/api/publisher/:op` answers 404 for
  * them: the Workflow's bearer token cannot move the daily check's anchor.
  */
-export const PUBLISHER_INTERNAL_OPS = ["daily_check_input", "record_daily_check"] as const;
+export const PUBLISHER_INTERNAL_OPS = [
+  "daily_check_input",
+  "record_daily_check",
+  // #964 (PR8e-3b): only the ingest route calls it, after its own GitHub reads.
+  "record_ingest_shadow",
+] as const;
 export type PublisherInternalOp = (typeof PUBLISHER_INTERNAL_OPS)[number];
 const ALL_OPS: readonly string[] = [...PUBLISHER_OPS, ...PUBLISHER_INTERNAL_OPS];
 
@@ -149,6 +156,9 @@ export function toRows(s: PublisherState): Rows {
   // #958: the daily check's anchor (`daily:check`) and open findings (`dfind:<key>`).
   put("daily", s.daily);
   put("dfind", s.daily_findings);
+  // #964: the ingest shadows (`ishadow:<source>:<run>:<attempt>`) and their counts (`istats:<key>`).
+  put("ishadow", s.ingest_shadows ?? {});
+  put("istats", s.ingest_stats ?? {});
   for (const a of s.alerts) rows.set(`alert:${String(a.seq).padStart(12, "0")}`, a);
   return rows;
 }
@@ -170,6 +180,8 @@ export function fromRows(rows: Rows): PublisherState {
     revtip: s.reverted_tips,
     daily: s.daily,
     dfind: s.daily_findings,
+    ishadow: s.ingest_shadows,
+    istats: s.ingest_stats,
   };
   const alerts: [string, PublisherState["alerts"][number]][] = [];
   for (const [key, value] of rows) {
@@ -433,6 +445,8 @@ export class Publisher {
         return this.apply((s) =>
           recordDailyCheck(s, this.ctx(), body as unknown as RecordDailyCheckRequest),
         );
+      case "record_ingest_shadow":
+        return this.apply((s) => recordIngestShadow(s, this.ctx(), body));
       default:
         return new Response("Not Found", { status: 404 });
     }
@@ -492,6 +506,7 @@ export class Publisher {
       unattributable: s.unattributable,
       reverted_tips: s.reverted_tips,
       daily_check: dailySummary(s),
+      ingest_shadow: ingestShadowSummary(s),
       alerts: s.alerts.slice(-20),
     };
   }

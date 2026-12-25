@@ -340,6 +340,58 @@ export interface PublisherState {
    * finding that only lived for one run would read as "resolved".
    */
   daily_findings: Record<string, StoredDailyFinding>;
+  /**
+   * #964 (PR8e-3b): the ingest shadows — one row per GitHub writer run that
+   * posted its develop commit to the ingest endpoint (`ishadow:<key>`,
+   * bounded; src/publisher/ingest-shadow.ts). Absent before #964 (= none).
+   */
+  ingest_shadows: Record<string, IngestShadowRecord>;
+  /** #964: cumulative counts (`istats:all`, `istats:<source>`); they survive the row bound. */
+  ingest_stats: Record<string, IngestShadowStats>;
+}
+
+/** #964: the three aggregates' rebuild verdict a GitHub writer reported (aggregateRepro.ts `FileVerdict`). */
+export type AggregateVerdict = "match" | "mismatch" | "missing";
+
+/**
+ * #964 (design 57 §5.6): one ingest shadow. `github` is what the writer
+ * reported (its served blobs digest and the aggregates rebuilt from its
+ * commit by the Publisher's code); `publisher` is what the Worker read
+ * itself from GitHub with the App's read token. `match` is the ingest-shadow
+ * match (§5.6: no diff = no commit, `data_commit` = T): the commit is on
+ * develop, the Worker's digest equals the writer's, and every aggregate
+ * rebuilt to the same bytes. Null when a side could not be measured.
+ */
+export interface IngestShadowRecord {
+  key: string;
+  source: string;
+  run_id: string;
+  run_attempt: number;
+  commit: string;
+  received_at: number;
+  github: {
+    served_blobs_sha256: string;
+    served_files: number;
+    as_of: string | null;
+    aggregates: Record<string, AggregateVerdict> | null;
+    error: string | null;
+  };
+  publisher: {
+    on_develop: boolean | null;
+    served_blobs_sha256: string | null;
+    served_files: number | null;
+    error: string | null;
+  };
+  tree_match: boolean | null;
+  rebuild_match: boolean | null;
+  match: boolean | null;
+}
+
+/** #964: cumulative ingest-shadow counts (received ≥ measured ≥ matched). */
+export interface IngestShadowStats {
+  received: number;
+  measured: number;
+  matched: number;
 }
 
 /** #958: the daily check's anchor and health (one row, `daily:check`). */
@@ -403,6 +455,8 @@ export function emptyPublisherState(): PublisherState {
     reverted_tips: {},
     daily: {},
     daily_findings: {},
+    ingest_shadows: {},
+    ingest_stats: {},
   };
 }
 
@@ -1194,6 +1248,33 @@ function useTipBinding(
 }
 
 /** §5.1 step 6–7: the Container built a version from tip T (state `built`, data_commit = T). */
+/**
+ * #963 1 (D-57-17 ★a, design 57 §12 PR8c (7)(b)): the stage-4 tripwire. A
+ * verdict made in the pipeline Container is not protected from the gated
+ * tree's own code yet (same process tree, same uid, same filesystem), so it
+ * may decide a SHADOW version only. This constant becomes `true` only in the
+ * PR that ships the output protection (PID namespace / cgroup, another uid,
+ * a read-only output place) — with its own review; flipping it alone is the
+ * tripwire's whole point to make visible.
+ */
+export const CONTAINER_OUTPUT_PROTECTED = false as boolean;
+/** A pipeline run's request / queue item id in its manifest (src/pipeline/run-release.ts). */
+export const CONTAINER_RUN_REQUEST_PREFIX = "shadow-run-";
+
+/**
+ * #963 1: a job that carries a Container verdict: the shadow-build request
+ * id, or a payload naming a pipeline run's release (`manifest_key`; a
+ * GitHub run id alone is not one — stage-4 ingest jobs may carry that).
+ */
+export function containerVerdictJob(item: Pick<QueueItem, "request_id" | "payload">): boolean {
+  if (
+    typeof item.request_id === "string" &&
+    item.request_id.startsWith(CONTAINER_RUN_REQUEST_PREFIX)
+  )
+    return true;
+  return Object.hasOwn(item.payload ?? {}, "manifest_key");
+}
+
 export function registerVersion(
   s: PublisherState,
   ctx: RuleContext,
@@ -1213,6 +1294,11 @@ export function registerVersion(
   if (themes.some((t) => !SLUG_RE.test(t))) return refuse(400, "bad_themes");
   const gate = req.gate === undefined ? null : parseGateSummary(req.gate);
   if (req.gate !== undefined && gate === null) return refuse(400, "bad_gate");
+  // #963 1 (D-57-17): a Container verdict decides only shadow versions until
+  // the stage-4 output protection exists. No version row = nothing to flip or repair.
+  if (item.channel !== "shadow" && containerVerdictJob(item) && !CONTAINER_OUTPUT_PROTECTED) {
+    return refuse(409, "container_verdict_unprotected");
+  }
   // #876/#884: refuse before the Workflow creates a commit object it may not use.
   const problem = gateProblem(item, { base_tip: req.base_tip, gate });
   if (problem) return refuse(problem === "gate_required" ? 400 : 422, problem);
