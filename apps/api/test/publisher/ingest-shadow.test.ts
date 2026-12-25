@@ -87,7 +87,7 @@ function writerDigest(commit: string): { sha: string; n: number } {
   };
 }
 
-const allMatch = (): Record<string, "match" | "mismatch" | "missing"> =>
+const allMatch = (): Record<string, "match" | "match_masked" | "mismatch" | "missing"> =>
   Object.fromEntries(SERVED_EXACT_PATHS.map((p) => [p, "match" as const]));
 function notice(over: Record<string, unknown> = {}, commit = T) {
   const d = writerDigest(commit);
@@ -426,6 +426,109 @@ describe("#966: alert flood, rate cap, silent failures", () => {
     await unmeasured("7");
     await unmeasured("8");
     expect(unmeasuredAlerts()).toHaveLength(2);
+  });
+});
+
+describe("#966 (low): pre-check before GitHub, rate_limited stats + alert, mismatch commits, match_masked", () => {
+  const rateAlerts = () => state().alerts.filter((a) => a.kind === "ingest_shadow_rate_limited");
+  const summary = async () =>
+    ((await (await publisher("state", {})).json()) as Record<string, any>).ingest_shadow;
+  const fill = async () => {
+    for (let i = 1; i <= 20; i += 1) {
+      clock += 1000;
+      await post(notice({ run_id: String(i) }));
+    }
+  };
+
+  it("a duplicate and an over-cap source are answered without any GitHub read", async () => {
+    await fill();
+    let before = gh.requests.length;
+    expect((await post(notice({ run_id: "20" }))).body).toMatchObject({ duplicate: true });
+    expect(gh.requests.length).toBe(before);
+    // A conflicting notice under a stored key is still 409, still without GitHub.
+    expect((await post(notice({ run_id: "20", served_files: 99 }))).status).toBe(409);
+    clock += 1000;
+    before = gh.requests.length;
+    expect((await post(notice({ run_id: "21" }))).status).toBe(429);
+    expect(gh.requests.length).toBe(before);
+    // A new row of an open source still reads GitHub.
+    expect((await post({ ...notice({ run_id: "22" }), source: "regen-themes" })).status).toBe(200);
+    expect(gh.requests.length).toBeGreaterThan(before);
+  });
+
+  it("429s are counted per source; one alert per window, a new one the next hour", async () => {
+    await fill();
+    for (const id of ["21", "22", "23"]) {
+      clock += 1000;
+      await post(notice({ run_id: id }));
+    }
+    expect(rateAlerts()).toHaveLength(1);
+    let s = await summary();
+    expect(s.by_source["theme-feeds"]).toMatchObject({ rate_limited: 3, received: 20 });
+    expect(s.by_source["regen-themes"]).toMatchObject({ rate_limited: 0 });
+    expect(s.rate_limited).toBe(3);
+    clock += 3_600_000;
+    await fill2();
+    s = await summary();
+    expect(s.by_source["theme-feeds"].rate_limited).toBe(4);
+    expect(rateAlerts()).toHaveLength(2);
+  });
+
+  async function fill2() {
+    // 20 fresh rows in the new hour, then the 21st is refused (a new window's alert).
+    for (let i = 101; i <= 120; i += 1) {
+      clock += 1000;
+      await post(notice({ run_id: String(i) }));
+    }
+    clock += 1000;
+    expect((await post(notice({ run_id: "121" }))).status).toBe(429);
+  }
+
+  it("by_source shows the first and the latest mismatching commit while open, none after a match", async () => {
+    const bad = (commit: string, run_id: string) => {
+      const agg = allMatch();
+      agg[SERVED_EXACT_PATHS[1]!] = "mismatch";
+      return notice({ run_id, aggregates: agg }, commit);
+    };
+    await post(bad(c0, "1"));
+    await post(bad(T, "2"));
+    let s = await summary();
+    expect(s.by_source["theme-feeds"]).toMatchObject({
+      open_mismatch: ["aggregates_mismatch"],
+      first_mismatch_commit: c0,
+      latest_mismatch_commit: T,
+    });
+    expect(s.by_source["regen-themes"]).toMatchObject({
+      first_mismatch_commit: null,
+      latest_mismatch_commit: null,
+    });
+    await post(notice({ run_id: "3" }));
+    s = await summary();
+    expect(s.by_source["theme-feeds"]).toMatchObject({
+      open_mismatch: [],
+      first_mismatch_commit: null,
+      latest_mismatch_commit: null,
+    });
+  });
+
+  it("match_masked is a rebuild match but counted apart; mismatch next to it is not", async () => {
+    const quality = SERVED_EXACT_PATHS.find((p) => p.endsWith("_quality.json"))!;
+    const masked = { ...allMatch(), [quality]: "match_masked" as const };
+    expect((await post(notice({ run_id: "1", aggregates: masked }))).body).toMatchObject({
+      match: true,
+      rebuild_match: true,
+    });
+    await post(notice({ run_id: "2" }));
+    const s = await summary();
+    expect(s.by_source["theme-feeds"]).toMatchObject({ matched: 2, matched_masked: 1 });
+    expect(s.matched_masked).toBe(1);
+    const wrong = { ...masked, [SERVED_EXACT_PATHS[0]!]: "mismatch" as const };
+    expect((await post(notice({ run_id: "3", aggregates: wrong }))).body).toMatchObject({
+      match: false,
+    });
+    expect(
+      parseIngestNotice(notice({ run_id: "4", aggregates: masked })).aggregates?.[quality],
+    ).toBe("match_masked");
   });
 });
 

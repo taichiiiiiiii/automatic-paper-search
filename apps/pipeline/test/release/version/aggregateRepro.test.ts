@@ -93,7 +93,10 @@ beforeAll(() => {
   const micro = stamp(pinned, "2026-12-01T00:00:37.123456+00:00");
   writeFileSync(join(repo, THEME_QUALITY_PATH), micro);
   commitAll("micro-stamp");
-  writeFileSync(join(repo, THEME_QUALITY_PATH), micro.replace(/"node_count": (\d+)/, (_m, n) => `"node_count": ${Number(n) + 1}`));
+  writeFileSync(
+    join(repo, THEME_QUALITY_PATH),
+    micro.replace(/"node_count": (\d+)/, (_m, n) => `"node_count": ${Number(n) + 1}`),
+  );
   commitAll("micro-and-content");
   g("checkout", "-q", "develop");
 });
@@ -151,9 +154,9 @@ describe("aggregate reproducibility (current code)", () => {
     });
 
     it("without the option the same commit is still a mismatch (default unchanged)", () => {
-      expect(measureCommit({ repo, sha: shas["ms-stamp"] as string }).files[THEME_QUALITY_PATH]).toBe(
-        "mismatch",
-      );
+      expect(
+        measureCommit({ repo, sha: shas["ms-stamp"] as string }).files[THEME_QUALITY_PATH],
+      ).toBe("mismatch");
     });
 
     it("a generated_at-only difference that cannot round-trip is match_masked, not match", () => {

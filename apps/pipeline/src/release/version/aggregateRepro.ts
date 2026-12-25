@@ -351,11 +351,7 @@ export function measureCommit(options: MeasureOptions): CommitRepro {
         result.files[p] = "match";
         continue;
       }
-      if (
-        p === THEME_QUALITY_PATH &&
-        options.pinQualityToCommitted === true &&
-        maskedEqual(a, b)
-      ) {
+      if (p === THEME_QUALITY_PATH && options.pinQualityToCommitted === true && maskedEqual(a, b)) {
         result.files[p] = "match_masked";
         continue;
       }

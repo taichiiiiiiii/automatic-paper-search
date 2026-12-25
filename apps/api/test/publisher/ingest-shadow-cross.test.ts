@@ -35,7 +35,7 @@ const git = (...args: string[]) =>
 const sha256 = (t: string) => createHash("sha256").update(t, "utf8").digest("hex");
 
 /** A GitHubReader that answers the two calls servedBlobsAt makes, from real git. */
-function gitReader(): GitHubReader {
+function gitReader(truncated = false): GitHubReader {
   return {
     async commit(sha: string) {
       const tree = git("rev-parse", `${sha}^{tree}`).trim();
@@ -53,7 +53,7 @@ function gitReader(): GitHubReader {
           const [mode, type, sha] = e.slice(0, tab).split(" ");
           return { path: e.slice(tab + 1), mode, type, sha };
         });
-      return { status: 200, body: { tree: rows, truncated: false } };
+      return { status: 200, body: { tree: rows, truncated } };
     },
   } as unknown as GitHubReader;
 }
@@ -122,5 +122,12 @@ describe("#966 5: the CLI and the Worker digest the same git tree identically", 
     );
     expect(cli).not.toBe(before);
     expect(worker).toBe(cli);
+  });
+
+  it("a truncated tree listing is refused (fail-closed, never a partial digest)", async () => {
+    await expect(servedBlobsAt(gitReader(true), commit)).rejects.toMatchObject({
+      name: "ShadowBuildRefusal",
+      code: "tree_truncated",
+    });
   });
 });
