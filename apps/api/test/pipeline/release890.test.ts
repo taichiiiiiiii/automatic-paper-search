@@ -229,7 +229,7 @@ const pipelineManifest = async () =>
   };
 
 describe("#890: bindings stay in the pipeline config; no pointer / Publisher / ref path", () => {
-  it("SHADOW_R2 is bound only in wrangler.pipeline.jsonc; the production Worker has no R2", () => {
+  it("SHADOW_R2 is bound only in wrangler.pipeline.jsonc; the production Worker binds the bucket only as RELEASES_BUCKET (#961)", () => {
     const prod = parseJsonc(readFileSync(join(apiRoot, "wrangler.jsonc"), "utf8")) as Record<
       string,
       unknown
@@ -238,7 +238,11 @@ describe("#890: bindings stay in the pipeline config; no pointer / Publisher / r
       readFileSync(join(apiRoot, "wrangler.pipeline.jsonc"), "utf8"),
     ) as Record<string, unknown>;
     expect(JSON.stringify(prod)).not.toContain("SHADOW_R2");
-    expect(JSON.stringify(prod)).not.toContain("paperpilot-pipeline-shadow");
+    // #961: the Publisher side (DO manifest reader + shadow-build job) reads the
+    // same private bucket; the pipeline Worker still cannot reach the Publisher.
+    expect(prod.r2_buckets).toEqual([
+      { binding: "RELEASES_BUCKET", bucket_name: "paperpilot-pipeline-shadow" },
+    ]);
     expect(pipe.r2_buckets).toEqual([
       { binding: "SHADOW_R2", bucket_name: "paperpilot-pipeline-shadow" },
     ]);

@@ -19,14 +19,14 @@ import { tokenMatches } from "./pacer.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
 
-function reply(body: Record<string, unknown>, status: number): Response {
+export function reply(body: Record<string, unknown>, status: number): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });
 }
 
-function bearer(request: Request): string | null {
+export function bearer(request: Request): string | null {
   const header = request.headers.get("authorization");
   const match = header === null ? null : /^Bearer ([\x21-\x7e]{1,512})$/.exec(header);
   return match ? match[1]! : null;

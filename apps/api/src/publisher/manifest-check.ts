@@ -4,9 +4,10 @@
  * agrees with the DO's `versions` row, and every object it names exists —
  * otherwise a flip would make the Function 404 every path.
  *
- * R2 is reached only through the injected `ReleaseReader` (the real R2
- * binding arrives with PR8; until then the DO is given no reader and this
- * check fails closed, so nothing is ever repaired or rolled back onto).
+ * R2 is reached only through the injected `ReleaseReader` (#961: built from
+ * the Worker's `RELEASES_BUCKET` binding by `releaseReaderFromBucket`;
+ * without a binding the DO has no reader and this check fails closed, so
+ * nothing is ever repaired or rolled back onto).
  * The Workflow additionally runs the full validator of
  * apps/pipeline/src/release/version/manifest.ts on its read-back (§5.1
  * step 9); this subset is what the DO itself can re-check cheaply.
@@ -27,6 +28,41 @@ export interface ReleaseReader {
 }
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
+
+/** Key prefix of the content-addressed objects (design 57 §3.2). */
+export const RELEASE_OBJECT_PREFIX = "objects/sha256/";
+
+/**
+ * The Publisher DO's manifest reader (§4.3 condition 4) over the R2 binding
+ * `RELEASES_BUCKET` (stage 3: the private shadow bucket). Null without one:
+ * the check fails closed, as before #961.
+ */
+export function releaseReaderFromBucket(bucket: unknown): ReleaseReader | null {
+  if (
+    typeof bucket !== "object" ||
+    bucket === null ||
+    typeof (bucket as ReleaseReaderBucket).get !== "function" ||
+    typeof (bucket as ReleaseReaderBucket).head !== "function"
+  )
+    return null;
+  const b = bucket as ReleaseReaderBucket;
+  return {
+    getText: async (key) => {
+      const o = await b.get(key);
+      return o === null ? null : o.text();
+    },
+    hasObject: async (sha) => {
+      if (!SHA256_RE.test(sha)) return false;
+      return (await b.head(`${RELEASE_OBJECT_PREFIX}${sha}`)) !== null;
+    },
+  };
+}
+
+/** The read side of an R2 bucket binding the reader needs. */
+export interface ReleaseReaderBucket {
+  get(key: string): Promise<{ text(): Promise<string> } | null>;
+  head(key: string): Promise<unknown | null>;
+}
 
 /**
  * #884: sha256 (hex) of `servedFilesDigestText(files)` with WebCrypto — the
