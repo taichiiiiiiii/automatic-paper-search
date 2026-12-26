@@ -562,6 +562,14 @@ export class World {
       return `${kind}:${s}`;
     };
     const ref = this.refName();
+    // #973 5 (D-57-20): a shadow job proves its tip descends from the claimed
+    // cursor (the real jobs compare on GitHub) — without the proof the DO
+    // never moves the shadow cursor.
+    const claimCursor = (c.body.cursor ?? null) as string | null;
+    const cursorProof = (tip: string): Json =>
+      this.channel === "shadow" && (claimCursor === null || this.git.isAncestor(claimCursor, tip))
+        ? { cursor_from: claimCursor }
+        : {};
     // I11 / S6: resolve commits whose ref outcome is unknown.
     const unresolved = c.body.unresolved_commits as string[];
     if (unresolved.length > 0) {
@@ -647,7 +655,12 @@ export class World {
         sameTree(files, pointerFiles) &&
         kind !== "publish"
       ) {
-        await this.call("done", { lease_id: lease, outcome: "unchanged", tip: T });
+        await this.call("done", {
+          lease_id: lease,
+          outcome: "unchanged",
+          tip: T,
+          ...cursorProof(T),
+        });
         return say("unchanged");
       }
       let base = T;
@@ -666,6 +679,7 @@ export class World {
           base_tip: base,
           will_commit: needsCommit,
           themes: changedThemes,
+          ...cursorProof(base),
           // #876: the Container gate's verdict (a retried rollback gates in the ingest form).
           // #884: in the job's form, bound to the tree and the served bytes.
           gate: passedGate(base, gateModeOf(kind), {

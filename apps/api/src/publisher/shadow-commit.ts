@@ -79,6 +79,14 @@ export interface ShadowCommitRequest {
   themes: readonly string[];
   /** The job's gate verdict summary (rules.ts `parseGateSummary` form), bound to the tree. */
   gate: unknown;
+  /**
+   * #973 5 (D-57-20): the DO cursor (from the claim) that the job checked
+   * `base_tip` to descend from on GitHub; null = no cursor yet. Omitted =
+   * no proof (the flip then never moves the shadow cursor).
+   */
+  cursor_from?: string | null;
+  /** #973 6 (D-57-21): aggregate paths whose committed bytes are not GitHub's at `base_tip`. */
+  aggregates_unverified?: readonly string[];
   /** A fresh version id per attempt (X and every X′ get their own). */
   newVersionId: () => string;
   /**
@@ -244,6 +252,10 @@ export async function commitVersionToShadow(
       will_commit: true, // D-57-9 ★a: stage 3 commits every time
       themes: [...req.themes],
       gate: req.gate,
+      ...(req.cursor_from !== undefined ? { cursor_from: req.cursor_from } : {}),
+      ...(req.aggregates_unverified !== undefined
+        ? { aggregates_unverified: [...req.aggregates_unverified] }
+        : {}),
     });
     if (reg.status !== 200) return stop("register_version", errorOf(reg), false, vid);
     await hook("registered", vid);

@@ -52,6 +52,7 @@ import { filesDigest, RELEASE_OBJECT_PREFIX } from "./manifest-check.js";
 import { GATE_IDS, GATE_VERDICT_SCHEMA, parseGateSummary } from "./rules.js";
 import {
   changedFiles,
+  isAncestorOn,
   MAX_FILES,
   parseShadowBuildInput,
   type ReleaseBucket,
@@ -248,18 +249,8 @@ export async function loadIngestRunRelease(
 
 // ------------------------------------------------------------ GitHub reads
 
-/** §12 PR8e-3c-2: `ancestor` is `descendant` or one of its ancestors (compare ahead | identical). */
-export async function isAncestorOn(
-  client: GitHubReader,
-  ancestor: string,
-  descendant: string,
-): Promise<boolean> {
-  if (ancestor === descendant) return true;
-  const { status, body } = await client.get(`/compare/${ancestor}...${descendant}`, [404]);
-  if (status === 404) return false;
-  const s = (body as { status?: unknown }).status;
-  return s === "ahead" || s === "identical";
-}
+// #973 5: moved to shadow-build.ts (the theme-build shadow checks cursor ≤ T too).
+export { isAncestorOn };
 
 type RemovedBy = Array<{
   path: string;
@@ -724,6 +715,10 @@ async function runClaimed(
           changes,
           themes,
           gate: rel.gate,
+          // #973 5/6 (D-57-20/21): cursor ≤ T was checked above; the rebuilt aggregates
+          // are the Container's word only.
+          cursor_from: cursor,
+          aggregates_unverified: aggregate_changes,
           newVersionId,
           writeManifest: (vid, dataCommit) => {
             if (!VERSION_ID_RE.test(vid)) throw new TypeError("bad version id");

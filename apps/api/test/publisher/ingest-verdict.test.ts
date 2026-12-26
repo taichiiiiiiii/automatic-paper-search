@@ -384,6 +384,12 @@ describe("runIngestVerdict: the happy path records, commits and advances the cur
     if (!out.ok) return;
     expect(gh.fileAt(out.commit_sha!, SERVED_EXACT_PATHS[0]!)).toBe('{"agg":"rebuilt"}\n');
     expect(state().ingest_verdicts[r.run]!.rebuild_match).toBe(false);
+    // #973 5/6 (D-57-20/21): the version keeps the cursor proof and names the
+    // aggregate that only the Container vouches for (refused off shadow).
+    expect(state().versions[out.version_id!]).toMatchObject({
+      cursor_from: C,
+      aggregates_unverified: [SERVED_EXACT_PATHS[0]],
+    });
   });
 
   it("cf/shadow's tip is the pointer's commit and a later release leaves P alone: no commit, done(unchanged), the cursor moves to T2", async () => {
@@ -695,6 +701,8 @@ describe("DO rules: the binding is the DO's, atomic, and the tripwire stays", ()
       version_id: "v-20261226T000000Z-abcdef",
       base_tip: T,
       will_commit: true,
+      // #973 6: even with every aggregate GitHub's own bytes, the tripwire refuses.
+      aggregates_unverified: [],
       gate: {
         schema: GATE_VERDICT_SCHEMA,
         mode: "ingest",
@@ -810,7 +818,13 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
       files_sha256: FILES,
       gates: GATE_IDS.map((id) => ({ id, status: "passed" })),
     };
-    registerVersion(s, c, lease, { version_id: vid, base_tip: T, will_commit: true, gate });
+    registerVersion(s, c, lease, {
+      version_id: vid,
+      base_tip: T,
+      will_commit: true,
+      gate,
+      cursor_from: C, // #973 5: the job compared C...T on GitHub
+    });
     ledgerCreated(s, c, lease, {
       version_id: vid,
       commit_sha: X,
@@ -1097,7 +1111,13 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     tick(k.s, k.c);
     const c2 = claim(k.s, k.c).body;
     const lease2 = c2.lease_id as string;
-    registerVersion(k.s, k.c, lease2, { version_id: vid2, base_tip: T, will_commit: true, gate });
+    registerVersion(k.s, k.c, lease2, {
+      version_id: vid2,
+      base_tip: T,
+      will_commit: true,
+      gate,
+      cursor_from: C,
+    });
     ledgerCreated(k.s, k.c, lease2, {
       version_id: vid2,
       commit_sha: X2,

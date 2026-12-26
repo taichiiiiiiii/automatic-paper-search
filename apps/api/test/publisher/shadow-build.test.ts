@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { fromRows, Publisher, type PublisherBackend } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
 import {
+  aggregateTrustProblem,
   CONTAINER_OUTPUT_PROTECTED,
   GATE_IDS,
   GATE_VERDICT_SCHEMA,
@@ -641,6 +642,7 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
     channel: "prod" | "shadow",
     requestId: string,
     payload: Record<string, unknown>,
+    extra: Record<string, unknown> = {},
   ) {
     const call = twoChannels();
     const e = await call("enqueue", { kind: "publish", channel, request_id: requestId, payload });
@@ -653,22 +655,97 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
       will_commit: true,
       themes: ["beta"],
       gate: gate(T),
+      ...extra,
     });
     return { status: r.status, body: (await r.json()) as Record<string, unknown> };
   }
 
   it("a Container verdict job on prod is refused (409), without a version row", async () => {
     expect(CONTAINER_OUTPUT_PROTECTED).toBe(false);
-    const byRequest = await registerOn("prod", `shadow-run-${RUN}`, { event_time: EVENT });
+    // #973 6: even with every aggregate GitHub's own bytes, the tripwire still refuses.
+    const verified = { aggregates_unverified: [] };
+    const byRequest = await registerOn(
+      "prod",
+      `shadow-run-${RUN}`,
+      { event_time: EVENT },
+      verified,
+    );
     expect(byRequest).toMatchObject({
       status: 409,
       body: { error: "container_verdict_unprotected" },
     });
-    const byPayload = await registerOn("prod", "req-1", {
-      manifest_key: PIPE_KEY,
-      event_time: EVENT,
-    });
+    const byPayload = await registerOn(
+      "prod",
+      "req-1",
+      { manifest_key: PIPE_KEY, event_time: EVENT },
+      verified,
+    );
     expect(byPayload.body.error).toBe("container_verdict_unprotected");
+  });
+
+  it("#973 6 (D-57-21): a Container aggregate that is not GitHub's bytes is refused off shadow, before the tripwire", async () => {
+    // The lying aggregate: the release's _quality.json differs from T's blob.
+    const lying = await registerOn(
+      "prod",
+      `shadow-run-${RUN}`,
+      { event_time: EVENT },
+      { aggregates_unverified: [SERVED_EXACT_PATHS[1]!] },
+    );
+    expect(lying).toMatchObject({ status: 409, body: { error: "aggregate_unverified" } });
+    // No report at all = not verified.
+    const silent = await registerOn("prod", "req-1", { manifest_key: PIPE_KEY, event_time: EVENT });
+    expect(silent).toMatchObject({ status: 409, body: { error: "aggregate_trust_required" } });
+    // A path that is not an aggregate is a bad report (400), never a pass.
+    const bad = await registerOn(
+      "prod",
+      `shadow-run-${RUN}`,
+      { event_time: EVENT },
+      { aggregates_unverified: [`${SERVED_REPO_PREFIX}themes/beta/lineage.json`] },
+    );
+    expect(bad).toMatchObject({ status: 400, body: { error: "bad_aggregates_unverified" } });
+  });
+
+  it("#973 6: aggregateTrustProblem holds whatever the tripwire says, and never refuses shadow", () => {
+    const run = { request_id: `shadow-run-${RUN}`, payload: {} };
+    const agg = [SERVED_EXACT_PATHS[2]!];
+    expect(aggregateTrustProblem(run, "prod", agg)).toBe("aggregate_unverified");
+    expect(aggregateTrustProblem(run, "prod", undefined)).toBe("aggregate_trust_required");
+    expect(aggregateTrustProblem(run, "prod", [])).toBeNull();
+    expect(aggregateTrustProblem(run, "shadow", agg)).toBeNull();
+    // Not a Container verdict job: out of scope (no change for other producers).
+    expect(aggregateTrustProblem({ request_id: "req-2", payload: {} }, "prod", agg)).toBeNull();
+  });
+
+  it("#973 6: on shadow the unverified aggregates are recorded on the version row (not refused)", async () => {
+    const st = memoryState();
+    const p = new Publisher(st.state, {}, { now: () => clock, channels: ["shadow", "prod"] });
+    const call = (op: string, body: unknown) =>
+      p.fetch(
+        new Request(`https://publisher.internal/${op}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    await call("enqueue", {
+      kind: "publish",
+      channel: "shadow",
+      request_id: `shadow-run-${RUN}`,
+      payload: { event_time: EVENT },
+    });
+    const c = (await (await call("claim", {})).json()) as Record<string, unknown>;
+    const r = await call("register_version", {
+      lease_id: c.lease_id,
+      version_id: "v-20261226T010000Z-aaaaaa",
+      base_tip: T,
+      will_commit: true,
+      themes: ["beta"],
+      gate: gate(T),
+      aggregates_unverified: [SERVED_EXACT_PATHS[1]!, SERVED_EXACT_PATHS[1]!],
+    });
+    expect(r.status).toBe(200);
+    const v = fromRows(new Map(st.data)).versions["v-20261226T010000Z-aaaaaa"]!;
+    expect(v.aggregates_unverified).toEqual([SERVED_EXACT_PATHS[1]]);
   });
 
   it("the same job on shadow, and a non-Container job on prod, register as before", async () => {
@@ -678,5 +755,68 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
     expect((await registerOn("prod", "req-2", { event_time: EVENT, run_id: "123" })).status).toBe(
       200,
     );
+  });
+});
+
+describe("#973 5/6: the theme-build shadow keeps the cursor forward and records Container aggregates", () => {
+  /** The DO with its shadow cursor at `cursor` (as a flip or unchanged left it). */
+  function withCursor(cursor: string) {
+    storage.data.set("cursor:shadow", cursor);
+    pub = new Publisher(
+      storage.state,
+      { RELEASES_BUCKET: bucket },
+      { now: () => clock, channels: ["shadow"] },
+    );
+  }
+
+  it("counterexample: a run gated on T while the cursor is already past it is refused (cursor_regress), nothing written", async () => {
+    const later = gh.seedCommit([T], { "README.md": "later" });
+    gh.refs.set("heads/develop", later);
+    withCursor(later);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: false, stage: "job", error: "cursor_regress" });
+    expect(refWrites()).toEqual([]);
+    expect(repoWrites().filter((r) => !r.path.endsWith("/access_tokens"))).toEqual([]);
+    expect(shadowTip()).toBeUndefined();
+    const s = state();
+    expect(s.cursor.shadow).toBe(later);
+    expect(Object.keys(s.versions)).toEqual([]);
+  });
+
+  it("a cursor beside T (not on T's history) is refused the same way", async () => {
+    const beside = gh.seedCommit([c0], { "README.md": "beside" });
+    withCursor(beside);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: false, error: "cursor_regress" });
+    expect(state().cursor.shadow).toBe(beside);
+  });
+
+  it("a cursor behind T moves forward to T; the version records its proof and its Container aggregates", async () => {
+    withCursor(c0);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: true, state: "flipped" });
+    if (!out.ok) return;
+    // The release rebuilt themes-manifest.json (not T's blob): the Container's word only.
+    expect(out.aggregates_unverified).toEqual([SERVED_EXACT_PATHS[0]]);
+    const s = state();
+    expect(s.cursor.shadow).toBe(T);
+    expect(s.versions[out.version_id!]).toMatchObject({
+      cursor_from: c0,
+      aggregates_unverified: [SERVED_EXACT_PATHS[0]],
+    });
+  });
+
+  it("an aggregate the release claims unchanged is committed as GitHub's T bytes and counts as verified", async () => {
+    // Only the theme changes; every aggregate is T's own blob.
+    const only = new Map(gated);
+    only.set(SERVED_EXACT_PATHS[0]!, gh.fileAt(T, SERVED_EXACT_PATHS[0]!)!);
+    writeRunRelease(T, only);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: true, aggregates_unverified: [] });
+    if (!out.ok) return;
+    expect(gh.fileAt(out.commit_sha!, SERVED_EXACT_PATHS[0]!)).toBe(
+      gh.fileAt(T, SERVED_EXACT_PATHS[0]!),
+    );
+    expect(state().versions[out.version_id!]!.aggregates_unverified).toEqual([]);
   });
 });
