@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 段階 4 の前: Container の仕事の印と、証を Worker の中だけにした（Refs #986）
+
+- Publisher DO は Container の仕事かどうかを、enqueue の時に DO が付ける印（`container`。`true` は内部の op `enqueue_container` だけ）で決める。request id や `manifest_key` の見分け方は #986 より前の行だけに使う。公開の `enqueue` は Container の仕事に見える item を 400 で断る。
+- `cursor_from`・`aggregates_unverified` は Worker の仕事が計算して内部の op `register_version_internal` で渡す。公開の `register_version`・`done` はこの欄を 400 `internal_proof_field` で断り、Container の仕事の登録を 409 で断る。
+- 登録の `cursor_moved` をやり直せる扱いにした。取り残しの鎖の途中の、ref で見つかった `abandoned` の ingest の版も片付けの対象にした。
+- 影だけの変更で、公開の基準・配るファイル・本番の経路は変えていない。
+
 ### Changed — 1 論文ビュー（Focus View）の関係の呼び名を他の画面にそろえた（Refs #521 U14）
 
 - `/lineage/`（Focus View）の関係タイプと線・関係一覧の名前を、学会・テーマの家系図と同じ表にそろえた（baseline_only は「参照（背景）」、contrasts は「対立」）。判定の意味・データ・公開基準は変えていない。Focus View の表が共有の表と同じであることを試験で固定した。
