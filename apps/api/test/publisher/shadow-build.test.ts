@@ -76,6 +76,7 @@ class FakeBucket implements ReleaseBucket {
     if (!b) return null;
     return {
       customMetadata: this.meta.get(key),
+      size: b.byteLength,
       text: async () => new TextDecoder().decode(b),
       arrayBuffer: async () => b.slice().buffer as ArrayBuffer,
     };
@@ -543,6 +544,29 @@ describe("POST /api/publisher-jobs/shadow-build", () => {
     expect(body).toContain("GITHUB_APP_PRIVATE_KEY");
     expect(body).not.toContain("BEGIN");
     expect(gh.requests).toHaveLength(0);
+  });
+
+  it("#997 3: an oversized gate.json is refused by its size, before the body is read", async () => {
+    const gateKey = `shadow/${SLOT}/${RUN}/gate.json`;
+    const real = bucket.get.bind(bucket);
+    let read = false;
+    bucket.get = async (key: string) => {
+      const o = await real(key);
+      if (o === null || key !== gateKey) return o;
+      return {
+        ...o,
+        size: 600 * 1024,
+        text: async () => {
+          read = true;
+          return o.text();
+        },
+      };
+    };
+    gh.requests.length = 0;
+    const r = await handler()(req(input()), env(), "shadow-build");
+    expect(await r.json()).toMatchObject({ ok: false, error: "too_large" });
+    expect(read).toBe(false);
+    expect(repoWrites()).toEqual([]);
   });
 
   it("#992 Opus FAIL: a replay run's release is refused (409 replay_release) before any GitHub write or DO row", async () => {

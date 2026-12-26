@@ -26,6 +26,7 @@ import {
 } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
 import {
+  MAX_REPLAY_GAP_SEEN,
   MAX_REPLAY_SEEN,
   recordReplay,
   recordReplayGap,
@@ -106,6 +107,7 @@ class FakeBucket implements ReleaseBucket {
     if (!b) return null;
     return {
       customMetadata: this.meta.get(key),
+      size: b.byteLength,
       text: async () => new TextDecoder().decode(b),
       arrayBuffer: async () => b.slice().buffer as ArrayBuffer,
     };
@@ -719,6 +721,69 @@ describe("#992 Opus FAIL: only a run STARTED as P's replay is P's replay", () =>
     const body = (await sum.json()) as { replay: { gaps: number; streak: number } };
     expect(body.replay).toMatchObject({ gaps: 1, streak: 0 });
     expect((await publisher("record_replay_gap", { code: "not_a_replay" })).status).toBe(400);
+  });
+});
+
+describe("#997 low fixes", () => {
+  it("3: an oversized gate.json is refused by its size before the body is read", async () => {
+    const r = writeReplayRun(T);
+    const gateKey = `shadow/${SLOT}/${r.run}/gate.json`;
+    const real = bucket.get.bind(bucket);
+    let read = false;
+    bucket.get = async (key: string) => {
+      const o = await real(key);
+      if (o === null || key !== gateKey) return o;
+      return {
+        ...o,
+        size: 600 * 1024,
+        text: async () => {
+          read = true;
+          return o.text();
+        },
+      };
+    };
+    expect(await runReplayVerdict(deps(), input(r))).toMatchObject({
+      ok: false,
+      error: "too_large",
+    });
+    expect(read).toBe(false);
+  });
+
+  it("2: already_applied for an evicted row is unknown (null / evicted), not a pass", async () => {
+    // the DO answers a seen-set hit whose row the bound evicted with `record: null`
+    const evicting: typeof publisher = async (op, body) =>
+      op === "record_replay"
+        ? new Response(
+            JSON.stringify({ ok: true, recorded: false, already_applied: true, record: null }),
+          )
+        : publisher(op, body);
+    const again = await runReplayVerdict(
+      { ...deps(), publisher: evicting },
+      input(writeReplayRun(T)),
+    );
+    expect(again).toMatchObject({
+      ok: true,
+      state: "already_applied",
+      evicted: true,
+      match: null,
+      match_exact: null,
+      verdict: null,
+    });
+  });
+
+  it("4: gaps are counted once per (P, run); a repeated call adds nothing, a new run does", () => {
+    const s = emptyPublisherState();
+    const c = { now: clock, newId: () => "id" } as never;
+    const gap = (run_id: string, promoted = P) =>
+      recordReplayGap(s, c, { code: "verdict_missing", promoted, run_id });
+    for (let i = 0; i < 5; i += 1) expect(gap("nope").status).toBe(200);
+    expect(replaySummary(s)).toMatchObject({ gaps: 1 });
+    gap("other");
+    gap("nope", "c".repeat(40));
+    expect(replaySummary(s)).toMatchObject({ gaps: 3 });
+    expect(replaySummary(s)).not.toHaveProperty("gap_seen");
+    for (let i = 0; i < MAX_REPLAY_GAP_SEEN + 5; i += 1) gap(`r${i}`);
+    expect(s.replay_stats.all!.gap_seen).toHaveLength(MAX_REPLAY_GAP_SEEN);
   });
 });
 

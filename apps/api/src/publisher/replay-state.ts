@@ -37,6 +37,8 @@ export const MAX_REPLAY_PATHS = 20;
 export const REPLAY_STATS_ALL = "all";
 /** Bound on the compact seen-P set (16-hex prefixes, ≈ 19 bytes each). */
 export const MAX_REPLAY_SEEN = 2000;
+/** #997: bound on the (P, run) keys a gap was already counted for. */
+export const MAX_REPLAY_GAP_SEEN = 200;
 /** Refusals of the replay-verdict job that are a gap (a replay with no usable verdict). */
 const GAP_CODES = new Set([
   "verdict_missing",
@@ -214,6 +216,7 @@ const emptyStats = (): ReplayStats => ({
   best_streak_exact: 0,
   gaps: 0,
   seen: [],
+  gap_seen: [],
 });
 
 const seenKey = (p: string) => p.slice(0, 16);
@@ -311,6 +314,16 @@ export function recordReplayGap(
     return refuse(400, "bad_replay_gap");
   s.replay_stats ??= {};
   const st = { ...emptyStats(), ...(s.replay_stats[REPLAY_STATS_ALL] ?? {}) };
+  // #997: one gap per (P, run): repeating a call (or a made-up run_id again and again)
+  // for the same pair must not grow the counter. Without a run_id it counts every call.
+  if (typeof body.run_id === "string" && body.run_id.length > 0 && body.run_id.length <= 128) {
+    const key = `${typeof body.promoted === "string" ? body.promoted.slice(0, 16) : ""}:${body.run_id}`;
+    const gs = [...(st.gap_seen ?? [])];
+    if (gs.includes(key)) return ok({ gaps: st.gaps ?? 0, duplicate: true });
+    gs.push(key);
+    if (gs.length > MAX_REPLAY_GAP_SEEN) gs.splice(0, gs.length - MAX_REPLAY_GAP_SEEN);
+    st.gap_seen = gs;
+  }
   st.gaps = Math.min((st.gaps ?? 0) + 1, 1_000_000);
   s.replay_stats[REPLAY_STATS_ALL] = st;
   return ok({ gaps: st.gaps });
@@ -322,7 +335,11 @@ export function recordReplayGap(
  * (ingest-shadow rows of that source) that no replay has recorded yet.
  */
 export function replaySummary(s: PublisherState): Record<string, unknown> {
-  const { seen, ...st } = {
+  const {
+    seen,
+    gap_seen: _gapSeen,
+    ...st
+  } = {
     ...emptyStats(),
     ...((s.replay_stats ?? {})[REPLAY_STATS_ALL] ?? {}),
   };
