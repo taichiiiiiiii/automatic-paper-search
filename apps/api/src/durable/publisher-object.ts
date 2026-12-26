@@ -69,6 +69,7 @@ import {
   defer,
   done,
   donePublic,
+  drillSkipFlip,
   type EnqueueRequest,
   emptyPublisherState,
   enqueue,
@@ -94,7 +95,9 @@ import {
   repairCandidates,
   retryRollbackOp,
   rollback,
+  rollbackPlanInput,
   rollbackRequestProblem,
+  rollbackRunPrecheck,
   themeHolds,
   tick,
 } from "../publisher/rules.js";
@@ -157,6 +160,13 @@ export const PUBLISHER_INTERNAL_OPS = [
   // `done` refuses the field. For stage 4's Workflow; no stage-3 caller (ingest-verdict
   // ends `unchanged` inside record_ingest_verdict).
   "done_internal",
+  // #999: the stage-3 rollback job (rollback-run.ts): a read-only check before its claim,
+  // the lease-bound read of the rows it plans the revert from (both write nothing).
+  "rollback_run_precheck",
+  "rollback_plan_input",
+  // #999 (A3 drill): only the theme-build shadow job calls it, when the operator asked for
+  // `drill: "skip_flip"`; shadow only. Never in PUBLISHER_OPS (the public op answers 404).
+  "drill_skip_flip",
 ] as const;
 export type PublisherInternalOp = (typeof PUBLISHER_INTERNAL_OPS)[number];
 const ALL_OPS: readonly string[] = [...PUBLISHER_OPS, ...PUBLISHER_INTERNAL_OPS];
@@ -526,6 +536,12 @@ export class Publisher {
         return this.apply((s) => recordReplay(s, this.ctx(), body));
       case "record_replay_gap":
         return this.apply((s) => recordReplayGap(s, this.ctx(), body));
+      case "rollback_run_precheck":
+        return this.readOnly((s) => rollbackRunPrecheck(s, this.ctx(), body));
+      case "rollback_plan_input":
+        return this.readOnly((s) => rollbackPlanInput(s, this.ctx(), lease, body));
+      case "drill_skip_flip":
+        return this.apply((s) => drillSkipFlip(s, this.ctx(), lease, body));
       default:
         return new Response("Not Found", { status: 404 });
     }

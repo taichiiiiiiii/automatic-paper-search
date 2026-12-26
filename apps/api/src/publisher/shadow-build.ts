@@ -181,6 +181,25 @@ export function parseShadowBuildInput(raw: unknown): ShadowBuildInput {
   return { slot: r.slot, run_id: r.run_id, manifest_key: r.manifest_key };
 }
 
+/**
+ * #999 (D-57-26 ★a): the shadow-only drills a theme-build shadow call may ask
+ * for. `skip_flip` = stage-3 acceptance A3 ("commit succeeded, flip failed"
+ * → the repair alarm flips). Only this route takes the key; every other
+ * job's body is parsed with exact keys and refuses it.
+ */
+export const SHADOW_BUILD_DRILLS = ["skip_flip"] as const;
+export type ShadowBuildDrill = (typeof SHADOW_BUILD_DRILLS)[number];
+
+/** #999: the optional `drill` key (absent = null; any other value = `bad_drill`). */
+export function splitDrill(raw: unknown): { drill: ShadowBuildDrill | null; rest: unknown } {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw) || !Object.hasOwn(raw, "drill"))
+    return { drill: null, rest: raw };
+  const { drill, ...rest } = raw as Record<string, unknown>;
+  if (typeof drill !== "string" || !(SHADOW_BUILD_DRILLS as readonly string[]).includes(drill))
+    throw new ShadowBuildRefusal("bad_drill");
+  return { drill: drill as ShadowBuildDrill, rest };
+}
+
 // ------------------------------------------------------------ the run's release
 
 export interface ReleaseFile {
@@ -514,6 +533,8 @@ export type ShadowBuildOutcome = (
       themes: string[];
       /** #973 6 (D-57-21): aggregate paths committed from the release, not GitHub's T. */
       aggregates_unverified: string[];
+      /** #999: `drill: "skip_flip"` was asked for but the DO refused it (the job flipped normally). */
+      drill_refused?: string;
     }
   | {
       ok: false;
@@ -523,6 +544,14 @@ export type ShadowBuildOutcome = (
       detail?: string;
       /** The queue item's end (`retry` / `failed` / `deferred`), when one was claimed. */
       item_outcome?: string;
+      /**
+       * #999 (A3 drill, error `drill_skip_flip`): the version committed on
+       * cf/shadow and left unflipped on purpose, and when the repair alarm may
+       * flip it (committed_at + 5 min; the alarm runs every 5 min).
+       */
+      version_id?: string;
+      commit_sha?: string;
+      repair_after?: number;
     }
 ) & { request_id: string | null };
 
@@ -610,7 +639,9 @@ export async function runShadowBuild(
 ): Promise<ShadowBuildOutcome> {
   const log = deps.log ?? (() => {});
   let input: ShadowBuildInput;
+  let drill: ShadowBuildDrill | null;
   try {
+    ({ drill, rest: rawInput } = splitDrill(rawInput));
     input = parseShadowBuildInput(rawInput);
   } catch (err) {
     return { ok: false, stage: "input", error: codeOf(err).code, request_id: null };
@@ -631,6 +662,15 @@ export async function runShadowBuild(
       error: c.code,
       ...(c.detail ? { detail: c.detail } : {}),
     });
+  }
+  // #999: a drill runs only on a quiet queue, so the item claimed below is this
+  // run's and nothing else moves the pointer while the repair alarm is awaited.
+  if (drill !== null) {
+    const st = await call(deps.publisher, "state", {});
+    const queue = st.status === 200 && Array.isArray(st.body.queue) ? st.body.queue : null;
+    if (queue === null)
+      return named({ ok: false, stage: "enqueue", error: "drill_state_unreadable" });
+    if (queue.length > 0) return named({ ok: false, stage: "enqueue", error: "drill_queue_busy" });
   }
   // #986 1: marked as a Container job by the op itself (internal, never the public enqueue).
   const enq = await call(deps.publisher, "enqueue_container", {
@@ -688,10 +728,19 @@ export async function runShadowBuild(
     itemInput.run_id === input.run_id &&
     itemInput.slot === input.slot &&
     itemInput.manifest_key === input.manifest_key;
+  if (drill !== null && !same) {
+    // #999: never drill on another run's item (a race after the quiet-queue check).
+    const d = await call(deps.publisher, "defer", { lease_id: lease, reason: "drill_race" });
+    return named(
+      { ok: false, stage: "job", error: "drill_race", item_outcome: `defer_${d.status}` },
+      item.request_id,
+    );
+  }
   const out = await runClaimed(deps, {
     item,
     lease,
     epoch,
+    drill,
     input: itemInput,
     release: same ? release : null,
     pointerVersionId:
@@ -713,6 +762,8 @@ async function runClaimed(
     item: ClaimedItem;
     lease: string;
     epoch: number;
+    /** #999: the operator's shadow-only drill for this run (null = a normal job). */
+    drill: ShadowBuildDrill | null;
     input: ShadowBuildInput;
     release: ShadowRunRelease | null;
     pointerVersionId: string | null;
@@ -813,6 +864,31 @@ async function runClaimed(
     );
     const { out, changes, themes, aggregatesUnverified } = result;
     if (!out.ok) return end(out.retryable ? "retry" : "failed", out.reason);
+    let drillRefused: string | null = null;
+    if (job.drill === "skip_flip") {
+      // #999 (A3): "commit succeeded, flip failed" on purpose. The DO ends the
+      // item `failed` with a `drill_skip_flip` alert; the repair alarm flips V.
+      const dr = await call(publisher, "drill_skip_flip", {
+        lease_id: job.lease,
+        version_id: out.version_id,
+      });
+      if (dr.status === 200) {
+        log(`publisher shadow-build: drill skip_flip ${out.version_id} (${out.commit_sha})`);
+        return {
+          ok: false,
+          stage: "job",
+          error: "drill_skip_flip",
+          item_outcome: "failed",
+          version_id: out.version_id,
+          commit_sha: out.commit_sha,
+          ...(typeof dr.body.repair_after === "number"
+            ? { repair_after: dr.body.repair_after }
+            : {}),
+        };
+      }
+      // Refused: never strand the committed version — flip it as a normal job.
+      drillRefused = errorOf(dr);
+    }
     const f = await call(publisher, "flip", {
       lease_id: job.lease,
       version_id: out.version_id,
@@ -833,6 +909,7 @@ async function runClaimed(
       changed: changes.map((c) => c.path),
       themes,
       aggregates_unverified: aggregatesUnverified,
+      ...(drillRefused !== null ? { drill_refused: drillRefused } : {}),
     };
   } catch (err) {
     const c = codeOf(err);

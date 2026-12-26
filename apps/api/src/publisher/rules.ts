@@ -3494,3 +3494,167 @@ export function themesOfPaths(paths: Iterable<string>): string[] {
   }
   return [...out].sort();
 }
+
+// ---------------------------------------- #999 stage-3 rollback job + drill
+
+/** #999: the version fields the stage-3 rollback job plans the revert from. */
+export interface RollbackJobVersionRow {
+  version_id: string;
+  kind: JobKind;
+  state: VersionState;
+  manifest_key: string | null;
+  publisher_commit: string | null;
+  base_tip: string;
+  flip_seq: number | null;
+}
+
+function rollbackJobRow(v: VersionRow): RollbackJobVersionRow {
+  return {
+    version_id: v.version_id,
+    kind: v.kind,
+    state: v.state,
+    manifest_key: v.manifest_key,
+    publisher_commit: v.publisher_commit,
+    base_tip: v.base_tip,
+    flip_seq: v.flip_seq,
+  };
+}
+
+/** #999: the stage-3 rollback job runs on the shadow channel only (prod stays closed). */
+export const ROLLBACK_JOB_CHANNEL: Channel = "shadow";
+/** #999: at most this many extra version rows per `rollback_plan_input` call. */
+export const ROLLBACK_PLAN_MAX_VERSIONS = 64;
+
+/**
+ * #999 (internal, read-only): before the stage-3 rollback job claims
+ * anything, is the named rollback one it may run — on shadow, still
+ * `reverting`, its own item pending (not leased by another call)? The
+ * answer also carries the DO's shadow cursor, which the job binds the
+ * ingest-form verdict to before the claim. Refusals write nothing.
+ */
+export function rollbackRunPrecheck(
+  s: PublisherState,
+  ctx: RuleContext,
+  req: { rollback_id?: unknown },
+): RuleResult {
+  const id = req.rollback_id;
+  if (typeof id !== "string" || id.length === 0 || id.length > 64)
+    return refuse(400, "bad_rollback_id");
+  const r = s.rollbacks[id];
+  if (!r) return refuse(404, "unknown_rollback");
+  if (r.channel !== ROLLBACK_JOB_CHANNEL) return refuse(409, "rollback_job_shadow_only");
+  if (r.state !== "reverting") return refuse(409, "rollback_not_reverting", { state: r.state });
+  const item = s.queue[r.queue_item_id];
+  if (!item || item.kind !== "rollback" || rollbackOf(s, item) !== r)
+    return refuse(409, "rollback_item_missing");
+  if (item.state === "leased" && item.lease_until !== null && item.lease_until > ctx.now)
+    return refuse(409, "rollback_running");
+  if (item.state !== "pending" && item.state !== "leased")
+    return refuse(409, "rollback_item_missing", { item_state: item.state });
+  return ok({
+    rollback_id: r.rollback_id,
+    to_version_id: r.to_version_id,
+    item_id: item.item_id,
+    attempts: item.attempts,
+    retry: item.payload.retry === true,
+    cursor: s.cursor[r.channel] ?? null,
+  });
+}
+
+/**
+ * #999 (internal, read-only, lease-bound): what the leased stage-3 rollback
+ * job needs to plan the revert (design 57 §7 step 2): the record, Vp's row,
+ * the bad versions' rows in the record's (flip) order, and — for the bad
+ * versions' parents named by their manifests — the rows asked for in
+ * `version_ids` (same channel only; null when unknown).
+ */
+export function rollbackPlanInput(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: { version_ids?: unknown },
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (item.kind !== "rollback") return refuse(409, "not_a_rollback_job");
+  if (item.channel !== ROLLBACK_JOB_CHANNEL) return refuse(409, "rollback_job_shadow_only");
+  const r = rollbackOf(s, item);
+  if (!r || r.state !== "reverting" || r.queue_item_id !== item.item_id)
+    return refuse(409, "rollback_not_reverting", { state: r?.state ?? null });
+  if (pointerOf(s, item.channel).version_id !== r.to_version_id) {
+    return refuse(409, "pointer_not_on_rollback_target", {
+      pointer_version_id: pointerOf(s, item.channel).version_id,
+    });
+  }
+  const raw = req.version_ids ?? [];
+  if (
+    !Array.isArray(raw) ||
+    raw.length > ROLLBACK_PLAN_MAX_VERSIONS ||
+    !raw.every((x) => typeof x === "string" && VERSION_ID_RE.test(x))
+  )
+    return refuse(400, "bad_version_ids");
+  const rowOf = (id: string): RollbackJobVersionRow | null => {
+    const v = s.versions[id];
+    return v && v.channel === item.channel ? rollbackJobRow(v) : null;
+  };
+  return ok({
+    rollback: {
+      rollback_id: r.rollback_id,
+      to_version_id: r.to_version_id,
+      bad_version_ids: [...r.bad_version_ids],
+      slug: r.slug,
+      retry: item.payload.retry === true,
+    },
+    target: rowOf(r.to_version_id),
+    bad: r.bad_version_ids.map((id) => ({ version_id: id, row: rowOf(id) })),
+    versions: Object.fromEntries((raw as string[]).map((id) => [id, rowOf(id)])),
+  });
+}
+
+/**
+ * #999 (D-57-26 ★a, stage-3 acceptance A3): the shadow-only drill "commit
+ * succeeded, flip failed". Internal op, called only by the theme-build
+ * shadow job (`shadow-build.ts`) when the operator asked for
+ * `drill: "skip_flip"` behind PUBLISHER_TOKEN. The leased theme-build item's
+ * own version is committed on cf/shadow (ref updated, `committed`); instead
+ * of the flip the item ends `failed` — exactly the state a job that died
+ * between `ref_updated` and `flip` leaves after its lease. Nothing is
+ * flipped here: the §4.3 repair alarm must flip the version (5–10 min), and
+ * §4.4 then marks the request published again (`request_published_after_failure`).
+ * A visible `drill_skip_flip` alert names the version. Refused off shadow,
+ * for any other job kind (a rollback or Container ingest version is never
+ * repaired: conditions 5 and 7), and for a version that is not committed.
+ */
+export function drillSkipFlip(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: { version_id?: unknown },
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (item.channel !== "shadow") return refuse(409, "drill_shadow_only");
+  if (item.kind !== "publish" || !containerVerdictJob(item))
+    return refuse(409, "drill_theme_build_only");
+  const v = ownVersion(s, item, req.version_id);
+  if (isResult(v)) return v;
+  if (v.channel !== "shadow") return refuse(409, "drill_shadow_only");
+  if (v.state !== "committed" || v.publisher_commit === null || v.flipped_at !== null)
+    return refuse(409, "drill_not_committed", { state: v.state });
+  alert(
+    s,
+    ctx.now,
+    "drill_skip_flip",
+    "shadow",
+    `${item.request_id ?? item.item_id}: ${v.version_id} committed as ${v.publisher_commit}; ` +
+      "flip skipped on purpose (drill) — the repair alarm should flip it within 5–10 min",
+  );
+  finish(s, item, "failed", "drill: skip_flip", ctx.now);
+  setRequestStatus(s, item.request_id, "failed", ctx.now);
+  return ok({
+    version_id: v.version_id,
+    commit_sha: v.publisher_commit,
+    committed_at: v.committed_at,
+    repair_after: (v.committed_at ?? ctx.now) + PUBLISHER_LIMITS.repairGraceMs,
+  });
+}

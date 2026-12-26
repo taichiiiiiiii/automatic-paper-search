@@ -29,6 +29,20 @@
 // `replay:<P>` row with the match counts and streaks (stage 3 A1). Nothing
 // is queued or committed.
 //
+// POST /api/publisher-jobs/rollback-run (#999, design 57 §7, D-57-25 ★a) — the
+// same gates, body `{channel: "shadow", rollback_id, slot, run_id,
+// manifest_key}`: runs the pending rollback item of the shadow channel
+// (src/publisher/rollback-run.ts) with a finished ingest-form run on develop's
+// T: revert plan → Vr = T's tree committed on cf/shadow → flip → the `*` hold
+// clears; or an explicit stuck / held / unchanged end. Any other channel is
+// refused before anything is read (400 `channel_not_shadow`).
+//
+// The theme-build shadow takes one optional extra key (#999, D-57-26 ★a):
+// `drill: "skip_flip"` (stage-3 acceptance A3) commits the run's version on
+// cf/shadow and skips the flip on purpose (the item ends `failed`, alert
+// `drill_skip_flip`) so the repair alarm's flip can be watched live. Only on a
+// quiet queue; no other job's body accepts the key.
+//
 // POST /api/publisher-jobs/ingest (#964, PR8e-3b, D-56-16 ★a) — a GitHub
 // writer's ingest shadow (src/publisher/ingest-shadow.ts). Its own token,
 // never PUBLISHER_TOKEN (the ingest token can record a notice, nothing
@@ -58,6 +72,7 @@ import {
 } from "../publisher/ingest-shadow.js";
 import { runIngestVerdict } from "../publisher/ingest-verdict.js";
 import { runReplayVerdict } from "../publisher/replay-verdict.js";
+import { runRollbackRun } from "../publisher/rollback-run.js";
 import {
   type ReleaseBucket,
   runShadowBuild,
@@ -75,6 +90,7 @@ export const PUBLISHER_JOBS = [
   "ingest",
   "ingest-verdict",
   "replay-verdict",
+  "rollback-run",
 ] as const;
 
 export interface PublisherJobsDeps {
@@ -166,7 +182,9 @@ export function createPublisherJobsHandler(
           ? await runIngestVerdict(jobDeps, body)
           : job === "replay-verdict"
             ? await runReplayVerdict(jobDeps, body)
-            : await runShadowBuild(jobDeps, body);
+            : job === "rollback-run"
+              ? await runRollbackRun(jobDeps, body)
+              : await runShadowBuild(jobDeps, body);
       if (out.ok) return reply({ ...out }, 200);
       const status =
         out.stage === "input"

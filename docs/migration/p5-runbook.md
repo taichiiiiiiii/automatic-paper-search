@@ -1100,6 +1100,73 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 9. **終わり**: 毎回 `PIPELINE_ENABLED` を削除し、`/api/pipeline/status` が 404、生きているインスタンスが 0、本番の `/api/health` が受け付けることを確かめる。replay の run の版を `shadow-build` に渡さない（#994 のレビューから、run の記録の `promoted`・`promoted_tree` を目録の `replay` と `gate.json` の R2 customMetadata に付ける。付いた release は `shadow-build` が 409 `replay_release` で断り、`cf/shadow` にも DO にも何も書かない。逆に `replay-verdict` は P の組が付いた run だけを P の再生として受け、theme build の run や別の P' の再生は `not_a_replay` で何も記録しない）。
    - スモーク（`containerGateSmokeCli.ts --mode replay`）は P の tarball の配るファイルと門を通した木の違うパスを `PAPERPILOT_REPLAY_DIFF`（と `  differs: <path>` の行）に出す。
 
+## 運用: 段階 3 の A3・A4・A5 の練習 — 影のロールバックの仕事・自動修復・毎日の検査（#999）
+
+影（`cf/shadow`）の上だけの練習。develop・本番の指し先・公開には触れない（prod のチャネルは入力・DO・commit の client の 3 か所で断る）。design 57 D-57-25・26・27。前提は上の「theme-build の影」「取り込みの仕事を Container のゲートで確かめる」と同じ（#999 の PR がマージされ Workers Builds の deploy が済んだこと、`PUBLISHER_ENABLED=1`、Bearer のヘッダーのファイル、pipeline の `PIPELINE_ENABLED` は練習の間だけ）。**A3 → A5 の順に続けて行う**（A3 で切り替わった theme build の版 Vb が、A5 で戻す悪い版になる）。A4 は別の日でもよい。
+
+**0. 始める前（静かな列）**
+
+1. `GET /api/publisher/state`: `queue` が空、`rollback_hold` が `false`、`rollbacks` が空。`pointer.shadow.version_id` を **Vp0** として、`cursor.shadow` を控える。
+2. 練習の間は、ほかの `shadow-build`・`ingest-verdict` を呼ばない（指し先の epoch が動くと A3 の修復の条件 2 が外れる）。GitHub の書き手の取り込みの知らせ（`ingest-shadow` の行）は列に入らないので気にしない。
+
+**A3: 「commit は成功、切り替えは失敗」→ 自動修復が切り替える（D-57-26）**
+
+1. pipeline の gated の影の run（theme build、監査していないテーマ、T = develop の先端）を上の手順で回し、`release.key` を得る。
+2. `curl -sS --max-time 300 -X POST -H @<ヘッダーのファイル> -H 'content-type: application/json' https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/shadow-build -d '{"slot":"shadow-0","run_id":"<runId>","manifest_key":"<release.key>","drill":"skip_flip"}'`
+3. 答え（成功とは言わない）: `{"ok":false,"stage":"job","error":"drill_skip_flip","item_outcome":"failed","version_id":"<Vb>","commit_sha":"<X>","repair_after":<ms>}`。`git ls-remote origin refs/heads/cf/shadow` が X、`state` の `pointer.shadow.version_id` はまだ Vp0、`alerts` に `drill_skip_flip`。
+   - `drill_queue_busy`（列に item がある。何も書いていない）→ 0 に戻る。`bad_drill`（値の誤り）。ほかの仕事（`ingest-verdict`・`replay-verdict`・`rollback-run`）の本文に `drill` を入れると 400 `invalid_body`。
+   - DO が練習を断ったとき（`drill_refused` の付いた `ok: true, state: "flipped"`）は普通に切り替わっている。練習にならないので理由を見て run を作り直す。
+4. 1 分ごとに `state` を見る。`repair_after`（commit から 5 分）の後の最初の alarm（5 分ごと）で `pointer.shadow.version_id` が **Vb** になる（合格: `repair_after` から 5 分以内、つまり commit から 10 分以内）。`alerts` に `request_published_after_failure`（依頼 `shadow-run-<runId>` が published に戻った）。`queue` に待ちの item が残らない。
+   - 10 分を過ぎても Vp0 のまま: `alerts` と版の `state` を見る。`superseded`（修復の条件が外れた。理由は修復の答えに出るが DO の中だけ）なら rebuild の item が積まれている（段階 3 では仕事が無く、約 30 分で `code_drift_timeout`）。#999 に記録して A5 には進まない。
+
+**A5: 影のロールバック（指し先が 1 分以内に戻る、Vr が `cf/shadow` に入る。D-57-25）**
+
+1. 時刻を控えて `curl … -X POST https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher/rollback -d '{"channel":"shadow","to_version_id":"<Vp0>"}'`。答えの `rollback_id` を控える。すぐ `state`: `pointer.shadow.version_id` = Vp0、`rollback_hold: true`、`rollbacks` に `reverting`。**合格: 呼んでから指し先が Vp0 になるまで 1 分以内**（答えが返った時点で戻っている）。
+2. `state` の `cursor.shadow`（今の DO の cursor）と develop の先端 T で、上の「取り込みの仕事を Container のゲートで確かめる」の手順 3〜4 のとおり ingest の形の run を回す（`gate: {"mode":"ingest","tip":"<T>","tree":…,"cursor":"<cursor.shadow>","cursor_tree":…}`）。`release.key` を得る。
+3. `curl -sS --max-time 300 -X POST -H @<ヘッダーのファイル> -H 'content-type: application/json' https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/rollback-run -d '{"channel":"shadow","rollback_id":"<rollback_id>","slot":"shadow-0","run_id":"<runId>","manifest_key":"<release.key>"}'`（途中で止めない）。
+4. 答え（合格）: `{"ok":true,"state":"reverted","version_id":"<Vr>","commit_sha":"<Vr の commit>","tip":"<T>","changed":[…Vb が変えたパス…]}`。確かめ: `git ls-remote origin refs/heads/cf/shadow` が Vr の commit、その親が `[X, T]`（`gh api repos/taichiiiiiiii/automatic-paper-search/commits/<sha> --jq '[.parents[].sha]'`）、木が T の木と同じ、`state` の `pointer.shadow.version_id` = Vr、`rollback_hold: false`、`rollbacks` が空（記録は `done`）。develop は動いていない。
+5. ほかの答え（どれも記録は「進行中」のまま残らない）:
+   - `rollback_stuck`（`item_outcome: "stuck"`、`refused`）: Vp0 のまま、`*` の hold も残る。理由が `stage 3: restoring bytes T does not serve…`（develop が Vb の後で同じテーマを変えた）なら段階 3 では戻せない。§7 の 5 の手順（先端の配るパスが正しいことを確かめ、`clear_rollback_hold` に `rollback_id` と `reverted_tip`）で外す。`removed on develop…` / `audited theme changed…` は §7 の S3。`the revert plan's input could not be read` は版の行か目録が無い（#999 に記録）。
+   - `rollback_held`（`held_slugs`）: 悪い版が足したファイルを develop がまだ配る。人の PR で消してから `retry_rollback` → 新しい ingest の run で `rollback-run` をもう一度。
+   - `state: "unchanged"`: `cf/shadow` がすでに Vp0 の commit で T を配っていた（Vr なし、hold は外れた）。
+   - 呼ぶ前の拒み（何も書いていない）: `channel_not_shadow`・`invalid_body`（400）、`unknown_rollback`・`rollback_not_reverting`・`rollback_running`（ほかの呼び出しが lease を持つ。15 分待つ）・`cursor_mismatch`（run の cursor が DO の cursor と違う。今の `cursor.shadow` で run を作り直す）（409）。
+   - `item_outcome: "retry"`（GitHub の 5xx、lease を失った、`cursor_moved`）: 同じ本文でもう一度呼ぶ。3 回使い切ると記録は `stuck`。`item_outcome: "failed"`（`tip_not_on_develop` など）: 記録は `stuck`（Vp0・hold・知らせ）。原因を直して `retry_rollback` → 新しい run。
+6. 終わり: `PIPELINE_ENABLED` を削除、`/api/pipeline/status` が 404、本番の `/api/health` が受け付け、サイトが 200。
+
+**A4: 毎日の検査が `cf/shadow` の `apps/**` を触る App の commit を見つける（D-57-27）**
+
+コードには入れない人工の commit。オーナーの手元で、App の鍵（PKCS#1 の PEM、表示しない）から作る。token は使った後に取り消し、ヘッダーのファイルは消す。
+
+1. JWT（10 分）と installation token（`contents: write` だけ）:
+   ```sh
+   umask 077; PEM=<鍵の PEM>; now=$(date +%s)
+   b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+   h=$(printf '{"alg":"RS256","typ":"JWT"}' | b64)
+   p=$(printf '{"iat":%d,"exp":%d,"iss":"6393265"}' $((now-60)) $((now+540)) | b64)
+   s=$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$PEM" | b64)
+   printf 'Authorization: Bearer %s.%s.%s\n' "$h" "$p" "$s" > jwt.hdr
+   curl -sS -X POST -H @jwt.hdr -H 'Accept: application/vnd.github+json' \
+     https://api.github.com/app/installations/197390234/access_tokens \
+     -d '{"repositories":["automatic-paper-search"],"permissions":{"contents":"write"}}' \
+     | python3 -c 'import json,sys; print("Authorization: Bearer " + json.load(sys.stdin)["token"])' > tok.hdr
+   rm jwt.hdr
+   ```
+   （Python の urllib はこの Mac で証明書の確かめに落ちるので、GitHub への呼び出しは curl で。）
+2. `cf/shadow` の先端の上に 1 つのファイルを足す 1 親の commit（`force: false`）:
+   ```sh
+   R=https://api.github.com/repos/taichiiiiiiii/automatic-paper-search
+   tip=$(curl -sS -H @tok.hdr $R/git/ref/heads/cf/shadow | python3 -c 'import json,sys; print(json.load(sys.stdin)["object"]["sha"])')
+   base=$(curl -sS -H @tok.hdr $R/git/commits/$tip | python3 -c 'import json,sys; print(json.load(sys.stdin)["tree"]["sha"])')
+   tree=$(curl -sS -X POST -H @tok.hdr $R/git/trees -d "{\"base_tree\":\"$base\",\"tree\":[{\"path\":\"apps/drill/a4-$(date -u +%Y%m%d).txt\",\"mode\":\"100644\",\"type\":\"blob\",\"content\":\"A4 drill (#999): not a Publisher commit\\n\"}]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+   c=$(curl -sS -X POST -H @tok.hdr $R/git/commits -d "{\"message\":\"drill(A4): App commit outside the ledger touching apps/** (#999)\",\"tree\":\"$tree\",\"parents\":[\"$tip\"]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+   curl -sS -X PATCH -H @tok.hdr $R/git/refs/heads/cf/shadow -d "{\"sha\":\"$c\",\"force\":false}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["object"]["sha"])'
+   curl -sS -X DELETE -H @tok.hdr https://api.github.com/installation/token -o /dev/null -w '%{http_code}\n'   # 204
+   rm tok.hdr; echo "$c"
+   ```
+   作った commit の SHA を #999 に記録する。`cf/shadow` は配られない（Pages・Worker に出ない）。
+3. 翌朝 00:30 UTC（09:30 JST）の毎日の検査の後: watchdog の issue に「【Publisher の毎日の検査】」の行、`GET /api/publisher/state` の `daily_check.open_findings` に、その commit の知らせ（P の外のパス `apps/drill/…`、台帳に無い App の commit、`cf/shadow` の first-parent の台帳に無い commit）が出る。**合格: その commit の SHA の知らせが出ること**。出なければ #999 に記録（検査の穴）。
+4. 片付け: ファイルは次の影の commit（取り込み・theme build・ロールバックの Vr。どれも T の木から作る）で `cf/shadow` の先端から消える。commit は `cf/shadow` の歴史に残る（force-push しない。force-push は検査の別の知らせになる）。知らせを確かめたら `POST /api/publisher/ack_daily_findings` に `{"keys":[…その commit の key…],"reason":"A4 drill (#999): 人工の commit <sha> を検査が見つけたことを確認"}`。次の回に出る `findings_acked` の知らせも同じ手順で閉じる。
+
 ## 運用: OpenAlex が外した論文で作り直しが止まったとき（#618・#914）
 
 `regen-themes` の作り直しは、OpenAlex の一括取得が黙って外した論文（多くは別の番号に統合された論文）が公開中の家系図から消えるとき、exit 4 で止まる（公開中のファイルはそのまま）。そのときの見え方と、人が確かめて通す手順。
