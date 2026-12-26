@@ -533,10 +533,13 @@ interface ClaimedItem {
   kind: string;
   request_id: string | null;
   payload: Record<string, unknown>;
+  /** #988 3: the DO's mark; absent on an older Worker/DO pair (treated as a Container job). */
+  container?: boolean;
 }
 
 /** The payload a shadow-build item carries (validated again after the claim). */
 function payloadInput(item: ClaimedItem): ShadowBuildInput | null {
+  if (item.container === false) return null;
   if (item.kind !== "publish") return null;
   try {
     const p = item.payload;

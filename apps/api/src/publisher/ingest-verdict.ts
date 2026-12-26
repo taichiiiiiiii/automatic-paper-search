@@ -423,9 +423,12 @@ interface ClaimedItem {
   item_id: string;
   kind: string;
   payload: Record<string, unknown>;
+  /** #988 3: the DO's mark; absent = treated as a Container job (older DO). */
+  container?: boolean;
 }
 
 function payloadInput(item: ClaimedItem): ShadowBuildInput | null {
+  if (item.container === false) return null;
   if (item.kind !== "ingest") return null;
   try {
     return parseShadowBuildInput({
