@@ -26,7 +26,7 @@ import {
   repairConditions,
   type VersionRow,
 } from "../../src/publisher/rules.js";
-import { GATE_FILES, passedGate } from "./harness.js";
+import { GATE_FILES, passedGate, prodFresh } from "./harness.js";
 
 const T0 = Date.UTC(2026, 11, 26);
 const SHA = (c: string) => c.repeat(40);
@@ -169,6 +169,7 @@ describe("#973 5 (D-57-20): the shadow cursor never moves back", () => {
       base_tip: LATER,
       will_commit: false,
       gate: passedGate(LATER, "ingest"),
+      ...prodFresh(j.s, LATER), // #963 3 (D-57-23): prod's own proof
     });
     expect(r.status).toBe(200);
     expect(

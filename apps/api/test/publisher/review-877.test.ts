@@ -71,7 +71,7 @@ async function runRollbackJob(w: World): Promise<string> {
       for (const [p, v] of Object.entries(plan.restore)) tipTree.set(p, v);
       const built = containerBuild({ tip: tipTree, held: new Map(), eventTime: null });
       const vid = w.newVersionId();
-      const reg = await w.call("register_version", {
+      const reg = await w.registerAsJob({
         lease_id: lease,
         version_id: vid,
         base_tip: T,

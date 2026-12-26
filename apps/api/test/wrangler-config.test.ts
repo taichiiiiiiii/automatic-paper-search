@@ -104,6 +104,8 @@ describe("apps/api/wrangler.jsonc (production, p5-plan.md §2 A6)", () => {
     // #961: the DO's manifest reader + the shadow-build job; stage 3 = the shadow bucket.
     expect(production.r2_buckets).toEqual([
       { binding: "RELEASES_BUCKET", bucket_name: "paperpilot-pipeline-shadow" },
+      // #963 4: the prod channel's own private bucket (never in the pipeline config).
+      { binding: "PROD_RELEASES_BUCKET", bucket_name: "paperpilot-releases-prod" },
     ]);
     expect(preview.r2_buckets).toBeUndefined();
   });

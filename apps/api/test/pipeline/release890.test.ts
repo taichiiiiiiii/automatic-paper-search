@@ -242,6 +242,8 @@ describe("#890: bindings stay in the pipeline config; no pointer / Publisher / r
     // same private bucket; the pipeline Worker still cannot reach the Publisher.
     expect(prod.r2_buckets).toEqual([
       { binding: "RELEASES_BUCKET", bucket_name: "paperpilot-pipeline-shadow" },
+      // #963 4: the prod channel's own private bucket (never in the pipeline config).
+      { binding: "PROD_RELEASES_BUCKET", bucket_name: "paperpilot-releases-prod" },
     ]);
     expect(pipe.r2_buckets).toEqual([
       { binding: "SHADOW_R2", bucket_name: "paperpilot-pipeline-shadow" },

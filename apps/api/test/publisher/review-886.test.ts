@@ -67,7 +67,7 @@ async function registerIngest(w: World, base: string) {
   const tree = new Map(w.git.tree(base));
   const files = servedOf(tree);
   const vid = w.newVersionId();
-  const reg = await w.call("register_version", {
+  const reg = await w.registerAsJob({
     lease_id: lease,
     version_id: vid,
     base_tip: base,
@@ -97,7 +97,7 @@ describe("#886 review H1: repair never flips what the lease would refuse", () =>
     const tree = new Map(w.git.tree(tc));
     tree.set(themePath("alpha"), "alpha-partial");
     const binding = w.gateBinding(tc, servedOf(tree));
-    const reg = await w.call("register_version", {
+    const reg = await w.registerAsJob({
       lease_id: lease,
       version_id: vid,
       base_tip: tc,

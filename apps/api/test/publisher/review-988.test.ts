@@ -18,7 +18,7 @@ import {
   refUpdated,
   registerVersion,
 } from "../../src/publisher/rules.js";
-import { GATE_FILES, passedGate } from "./harness.js";
+import { GATE_FILES, passedGate, prodFresh } from "./harness.js";
 
 const T0 = Date.UTC(2026, 11, 26);
 const SHA = (c: string) => c.repeat(40);
@@ -67,6 +67,7 @@ describe("#988 1: a failed theme build under an ingest flip", () => {
         themes: ["beta"],
         gate,
         ...proofs,
+        ...(channel === "prod" ? prodFresh(s, T) : {}),
       }).status,
     ).toBe(200);
     ledgerCreated(s, c, l1, {
@@ -97,6 +98,7 @@ describe("#988 1: a failed theme build under an ingest flip", () => {
         will_commit: channel === "shadow",
         gate: passedGate(T, "ingest", { files_sha256: GATE_FILES }),
         ...(channel === "shadow" ? { cursor_from: SHA("1"), aggregates_unverified: [] } : {}),
+        ...(channel === "prod" ? prodFresh(s, T) : {}),
       }).status,
     ).toBe(200);
     if (channel === "shadow") {

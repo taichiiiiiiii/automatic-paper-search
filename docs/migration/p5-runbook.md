@@ -1056,6 +1056,14 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 10. **影の cursor は前にしか進まない（#973 の 5、D-57-20）**: theme build の影（`shadow-build`）が `cursor_regress` で `failed` になったら、その run は `/api/publisher/state` の `cursor.shadow` より古い（または横の）develop の commit で作られている。何も書かれていない。今の develop の先端で run を作り直して渡す。`cursor_moved` は、仕事が claim してから登録するまでに cursor が動いたとき（何も書いていない）。#986 から item は列に戻る（`item_outcome: "retry"`）ので、**同じ本文でもう一度呼ぶ**。次の呼び出しは新しい cursor で T を比べ直し、T がその子孫なら commit、古ければ `cursor_regress` で `failed` になる（そのときは上のとおり今の develop の先端で run を作り直す）。#986 より前の Worker では `cursor_moved` で run が `failed` になり、もう一度呼ぶと `request_already_failed` だった（そのときも run を作り直す）。アラートの `cursor_not_advanced` は、flip したのに cursor を動かさなかった（証が無い・古い）ことの知らせで、公開には影響しない。次の取り込みは今の cursor から比べ直す。
 11. **Container の仕事の印と証（#986、D-57-22）**: Container の仕事は Worker の route（`shadow-build`・`ingest-verdict`）だけが列に入れ、その版を登録する。運用者が `PUBLISHER_TOKEN` で `/api/publisher/enqueue` に `shadow-run-` の request id や run を名指す ingest を送ると 400 `container_job_internal_only`、`/api/publisher/register_version`（と `done`）に `cursor_from`・`aggregates_unverified` を書くと 400 `internal_proof_field`、Container の仕事を登録しようとすると 409 `container_job_internal_only`（どれも何も書かない）。手で通す道は無い: route を呼び直す。#986 の配備より前に入った `shadow-run-` の item は印が無くても Container の仕事として扱われ、同じ route で続きを処理できる。
 
+## 運用: 本番用の releases バケット（#963 の 4、D-57-23）
+
+- バケット `paperpilot-releases-prod`（2026-12-26 に `wrangler r2 bucket create` で作成）。**非公開**: r2.dev の URL は無効、独自ドメインなし。公開にしない（配るのは段階 4 の Pages Function だけで、Worker の binding で読む）。
+- binding は本番の Worker（`apps/api/wrangler.jsonc`）の `PROD_RELEASES_BUCKET` だけ。`wrangler.pipeline.jsonc` には絶対に足さない（pipeline の Worker と Container が prod の版を書けなくするため。`test/publisher/review-963-prod.test.ts` が固定）。影は今までどおり `RELEASES_BUCKET` = `paperpilot-pipeline-shadow`。
+- 段階 3 の間は空のまま（prod のチャネルは開けていない）。確かめ: `cd apps/api && pnpm exec wrangler r2 bucket dev-url get paperpilot-releases-prod`（「disabled」）、`pnpm exec wrangler r2 bucket domain list paperpilot-releases-prod`（なし）。
+- この binding を足した PR の merge は Workers Builds で本番の Worker を deploy し直す。merge の後に `pnpm exec wrangler deployments list` で merge より新しい版があること（binding が拒まれると古い版が残り、後の deploy も止まる）と `/api/health` を確かめる。
+- prod の T の鮮度（D-57-23）: prod の版は T が指し先の版の `base_tip` の子孫で、develop の先端から 50 commit・2 時間以内のときだけ。断りの符号は `prod_freshness_required`・`pointer_moved`・`tip_too_far_behind`・`tip_too_old`（409）、`bad_prod_freshness`・`prod_freshness_not_prod`（400）。修復で古くなった版は `superseded` と rebuild になる（今の先端から作り直す）。
+
 ## 運用: OpenAlex が外した論文で作り直しが止まったとき（#618・#914）
 
 `regen-themes` の作り直しは、OpenAlex の一括取得が黙って外した論文（多くは別の番号に統合された論文）が公開中の家系図から消えるとき、exit 4 で止まる（公開中のファイルはそのまま）。そのときの見え方と、人が確かめて通す手順。
