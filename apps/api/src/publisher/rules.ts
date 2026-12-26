@@ -753,8 +753,44 @@ export function enqueueRebuild(
   reason: string,
 ): QueueItem {
   const existing = pendingOf(s, channel, "rebuild").find((i) => (i.payload.slug ?? null) === slug);
-  if (existing) return existing;
+  if (existing) {
+    // #973: every asker is remembered, so settling one reason never drops another's rebuild.
+    const also = Array.isArray(existing.payload.also) ? (existing.payload.also as unknown[]) : [];
+    if (existing.payload.reason !== reason && !also.includes(reason)) {
+      // Bounded: the last slot is a reason nothing settles.
+      if (also.length < MAX_MERGED_REASONS)
+        existing.payload.also = [...also, also.length < MAX_MERGED_REASONS - 1 ? reason : "more"];
+    }
+    return existing;
+  }
   return addItem(s, ctx, "rebuild", channel, { slug, reason }, null);
+}
+
+/** Bound on the extra reasons one merged rebuild item keeps. */
+const MAX_MERGED_REASONS = 20;
+
+const repairRefusedReason = (versionId: string): string => `repair refused ${versionId}`;
+
+/**
+ * #973: a flip put these stranded versions' successor before the readers, so
+ * the channel rebuild their refused repair queued has nothing left to do:
+ * end it `done` / `settled_by_flip` (left pending, it would be claimed ahead
+ * of the next ingest and end in a `code_drift_timeout` alert). An item
+ * anything else also asked for (an operator, another version) stays.
+ */
+export function settleRepairRebuilds(
+  s: PublisherState,
+  now: number,
+  channel: Channel,
+  versionIds: readonly string[],
+): void {
+  const settled = new Set<unknown>(versionIds.map(repairRefusedReason));
+  for (const item of pendingOf(s, channel, "rebuild")) {
+    const { slug, reason, also } = item.payload;
+    if ((slug ?? null) !== null) continue;
+    const reasons = [reason, ...(Array.isArray(also) ? (also as unknown[]) : [])];
+    if (reasons.every((r) => settled.has(r))) finish(s, item, "done", "settled_by_flip", now);
+  }
 }
 
 /**
@@ -2219,7 +2255,7 @@ export function applyRepair(
   }
   if (reasons.length > 0) {
     v.state = "superseded";
-    const rebuild = enqueueRebuild(s, ctx, v.channel, null, `repair refused ${v.version_id}`);
+    const rebuild = enqueueRebuild(s, ctx, v.channel, null, repairRefusedReason(v.version_id));
     return ok({ action: "superseded", reasons, rebuild_item_id: rebuild.item_id });
   }
   const { epoch } = applyFlip(s, ctx, v);

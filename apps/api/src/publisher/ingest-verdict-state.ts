@@ -38,6 +38,8 @@ import {
   pointerOf,
   type RuleContext,
   type RuleResult,
+  settleRepairRebuilds,
+  type VersionRow,
 } from "./rules.js";
 
 /** Bound on stored verdicts (the oldest go first). */
@@ -243,6 +245,41 @@ export function recordIngestVerdict(
   return r;
 }
 
+/**
+ * #973 (d): `flipped` was built on a stranded commit (X' [X, T]) and serves
+ * T's whole P, so X's committed-but-never-flipped version is settled with no
+ * rebuild (it is not a refusal: the flipped commit replaces it), and so is
+ * the rebuild its refused repair queued when the repair came first. A run
+ * stranded more than once leaves a chain; it is walked through the ingest
+ * versions that never flipped.
+ */
+function settleStranded(s: PublisherState, ctx: RuleContext, flipped: VersionRow): void {
+  const parentOf = (sha: string | null): string | undefined =>
+    sha === null ? undefined : s.ledger[sha]?.parent_shas[0];
+  const settled: string[] = [];
+  const seen = new Set<string>();
+  let sha = parentOf(flipped.publisher_commit);
+  while (sha !== undefined && !seen.has(sha)) {
+    seen.add(sha);
+    let stranded = false;
+    for (const old of Object.values(s.versions)) {
+      if (
+        old.version_id === flipped.version_id ||
+        old.channel !== flipped.channel ||
+        old.publisher_commit !== sha
+      )
+        continue;
+      if (old.state === "committed") old.state = "superseded";
+      if (old.kind === "ingest" && old.state === "superseded" && old.flipped_at === null) {
+        settled.push(old.version_id);
+        stranded = true;
+      }
+    }
+    sha = stranded ? parentOf(sha) : undefined;
+  }
+  if (settled.length > 0) settleRepairRebuilds(s, ctx.now, flipped.channel, settled);
+}
+
 function recordOn(
   s: PublisherState,
   ctx: RuleContext,
@@ -287,23 +324,7 @@ function recordOn(
       // advanceCursor refused (the ledger parent is not T): never end `done` then.
       return refuse(409, "cursor_not_advanced");
     }
-    // #973 (d): this commit was built on a stranded one (X' [X, T]); the flip serves X's bytes
-    // too, so X's committed-but-never-flipped version is settled, with no rebuild (it is
-    // not a refusal: the flipped commit replaces it).
-    const parent = ver.publisher_commit === null ? undefined : s.ledger[ver.publisher_commit];
-    const first = parent?.parent_shas[0];
-    if (first !== undefined) {
-      for (const old of Object.values(s.versions)) {
-        if (
-          old.version_id !== ver.version_id &&
-          old.channel === ver.channel &&
-          old.state === "committed" &&
-          old.publisher_commit === first
-        ) {
-          old.state = "superseded";
-        }
-      }
-    }
+    settleStranded(s, ctx, ver);
     const d = done(s, ctx, req.lease_id, { outcome: "done" });
     if (d.status !== 200) return d;
     versionId = ver.version_id;

@@ -983,6 +983,97 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     expect(evaluateDailyCheck(input2)).toEqual([]);
   });
 
+  /** Repair supersedes stranded X (+ its rebuild), `between` runs, then the two re-runs flip X'. */
+  async function repairedThenFlipped(between: () => Promise<void> = async () => {}) {
+    const { r, X } = await strandedAtX(16);
+    await pub.alarm();
+    const xVersion = Object.values(state().versions)[0]!.version_id;
+    const queued = rebuilds();
+    expect(queued).toMatchObject([
+      { state: "pending", payload: { slug: null, reason: `repair refused ${xVersion}` } },
+    ]);
+    await between();
+    expect(await runIngestVerdict(deps(), input(r))).toMatchObject({ error: "no_stage3_handler" });
+    const out = await runIngestVerdict(deps(), input(r));
+    expect(out).toMatchObject({ ok: true, state: "committed", cursor: T });
+    return { X, xVersion, repairItem: queued[0]!.item_id };
+  }
+  /** The re-run commits X2 [X, T] and the Worker dies on the record again; the repair refuses X2. */
+  async function strandedAtX2(r: ReturnType<typeof writeIngestRun>, X: string) {
+    const real = publisher;
+    const flaky: PublisherBackend = (op, body) => {
+      if (op === "record_ingest_verdict") throw new Error("the Worker died");
+      return real(op, body);
+    };
+    await runIngestVerdict({ ...deps(), publisher: flaky }, input(r)).catch(() => null);
+    expect(gh.commits.get(shadowTip()!)!.parents).toEqual([X, T]);
+    const x2 = Object.values(state().versions).find((v) => v.publisher_commit === shadowTip())!;
+    expect(x2.state).toBe("committed");
+    clock += 16 * 60_000;
+    await pub.alarm();
+    expect(state().versions[x2.version_id]!.state).toBe("superseded");
+    return x2.version_id;
+  }
+  const rebuilds = () => Object.values(state().queue).filter((i) => i.kind === "rebuild");
+  const operatorRebuild = async (slug: string | null) => {
+    const res = await publisher("enqueue", {
+      kind: "rebuild",
+      channel: "shadow",
+      payload: { slug },
+    });
+    expect(res.status).toBe(200);
+    return (await res.json()) as { item_id: string; merged: boolean };
+  };
+
+  it("#973: the flip of X' closes the rebuild X's repair queued; the next release T2 passes on its first call, no code_drift_timeout", async () => {
+    const { repairItem } = await repairedThenFlipped();
+    expect(rebuilds()).toMatchObject([
+      { item_id: repairItem, state: "done", outcome: "settled_by_flip", lease_id: null },
+    ]);
+    expect(rebuilds()[0]!.finished_at).toBe(clock);
+    // Past the defer's wait and the 30 min drift limit: a leftover rebuild would be claimed first.
+    clock += 40 * 60_000;
+    await pub.alarm();
+    const T2 = gh.seedCommit([T], { "README.md": "t2" });
+    gh.refs.set("heads/develop", T2);
+    const out = await runIngestVerdict(deps(), input(writeIngestRun(T2, T)));
+    expect(out).toMatchObject({ ok: true, state: "unchanged", tip: T2 });
+    const s = state();
+    expect(s.cursor.shadow).toBe(T2);
+    expect(s.alerts.filter((a) => a.kind === "code_drift_timeout")).toEqual([]);
+    expect(Object.values(s.queue).filter((i) => i.state !== "done")).toEqual([]);
+  });
+
+  it("#973: stranded twice (X, then X2 on X): the flip closes the one rebuild both repairs asked for", async () => {
+    const { r, X } = await strandedAtX(16);
+    await pub.alarm();
+    expect(await runIngestVerdict(deps(), input(r))).toMatchObject({ error: "no_stage3_handler" });
+    const again = await strandedAtX2(r, X);
+    const [item] = rebuilds();
+    expect(rebuilds()).toHaveLength(1);
+    expect(item!.payload.also).toEqual([`repair refused ${again}`]);
+    // The run's item has waited over 30 min by now: the starvation guard claims it first.
+    expect(await runIngestVerdict(deps(), input(r))).toMatchObject({ ok: true, cursor: T });
+    expect(rebuilds()).toMatchObject([{ state: "done", outcome: "settled_by_flip" }]);
+  });
+
+  it("#973: an operator's rebuild stays pending: its own item (slug) and one merged into the repair's item", async () => {
+    let own = "";
+    const { repairItem } = await repairedThenFlipped(async () => {
+      own = (await operatorRebuild("beta")).item_id;
+      expect(await operatorRebuild(null)).toMatchObject({ merged: true });
+      // The slug item would be claimed (and deferred) first too; it is not what this test times.
+      storage.data.set(`queue:${own}`, {
+        ...(storage.data.get(`queue:${own}`) as object),
+        not_before: clock + 60_000,
+      });
+      boot(null, true);
+    });
+    const byId = state().queue;
+    expect(byId[own]).toMatchObject({ state: "pending" });
+    expect(byId[repairItem]).toMatchObject({ state: "pending", payload: { also: ["operator"] } });
+  });
+
   it("#973 (d): flipping X' [X, T] settles X's committed version as superseded, with no rebuild", async () => {
     const k = committedNotRecorded();
     const lease = k.lease;
