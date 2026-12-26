@@ -29,17 +29,17 @@ describe("RunTimingCollector", () => {
   });
 
   it("sums phases across build attempts and probes; the tail is `rest`", () => {
-    const t = new RunTimingCollector(clock(0, 100, 250, 300, 370, 1000));
+    const t = new RunTimingCollector(clock(0, 100, 250, 300, 370, 450, 1000));
     t.start(); // 0
     t.mark("seeds"); // 100
     t.mark("ancestors"); // 250
-    t.start(); // no-op for the second attempt
-    t.mark("seeds"); // 300
-    t.mark("ancestors"); // 370
+    t.start(); // 300: the second attempt closes 50 ms as `rest`
+    t.mark("seeds"); // 370
+    t.mark("ancestors"); // 450
     t.addProbe(() => ({ s2_429: 2, s2_requests: 10 }));
     t.addProbe(() => ({ s2_429: 1 }));
     expect(t.snapshot()).toEqual({
-      phases_ms: { seeds: 150, ancestors: 220, rest: 630 },
+      phases_ms: { seeds: 170, ancestors: 230, rest: 600 },
       s2_429: 3,
       s2_requests: 10,
     });

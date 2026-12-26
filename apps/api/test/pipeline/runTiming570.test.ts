@@ -58,7 +58,56 @@ describe("parseRunSummary timing (#570)", () => {
         gate_stages_ms: all(GATE_STAGES, big),
       },
     };
-    // ~900 bytes stay free for gate_verdict / drift / sensitivity (#884, #889)
-    expect(JSON.stringify(summary).length).toBeLessThan(MAX_SUMMARY_BYTES - 900);
+    expect(JSON.stringify(summary).length).toBeLessThan(MAX_SUMMARY_BYTES);
+    // ...and with every other optional block at its largest at once
+    const ms = 10_800_000;
+    const bytes = 4 * 1024 * 1024 * 1024;
+    const full = {
+      ...summary,
+      exitCode: 255,
+      status: "degraded_classification",
+      duration: ms,
+      restore: 1_800_000,
+      embedding_drift: {
+        vectors: 1_000_000,
+        recomputed: 1_000_000,
+        max_abs_diff: 0.12345678901234568,
+        min_cosine: -0.12345678901234568,
+        gate_papers: 1_000_000,
+        gate_changed: 1_000_000,
+        warn: false,
+        ms,
+      },
+      batch_sensitivity: {
+        batches: 1_000_000,
+        multi: 1_000_000,
+        max_abs_diff: 0.12345678901234568,
+        min_cosine: -0.12345678901234568,
+        gate_changed: 1_000_000,
+        ms,
+      },
+      gate_verdict: {
+        verdict: "pass",
+        mode: "publish",
+        failures: 0,
+        attributed: 0,
+        first_failed: null,
+        changed: false,
+        tree: "a".repeat(40),
+        files_sha256: "b".repeat(64),
+        ms,
+        reason: null,
+        tarball_bytes: bytes,
+        unpacked_bytes: bytes,
+        fetch_ms: ms,
+        restore_ms: ms,
+        gate_ms: ms,
+        overlap: true,
+        retried: false,
+        wait_ms: ms,
+      },
+    };
+    expect(parseRunSummary(full)).toEqual(full);
+    expect(JSON.stringify(full).length).toBeLessThan(MAX_SUMMARY_BYTES);
   });
 });

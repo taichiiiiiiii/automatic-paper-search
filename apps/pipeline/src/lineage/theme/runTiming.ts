@@ -28,9 +28,11 @@ export class RunTimingCollector {
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
-  /** The first build's start; later calls keep the running clock. */
+  /** A build's start. A later attempt first closes what the previous one
+   * left open as `rest`, so it is not counted to the new attempt's seeds. */
   start(): void {
-    this.last ??= this.now();
+    if (this.last === null) this.last = this.now();
+    else this.mark("rest");
   }
 
   /** The time since the previous mark belongs to `phase`. */
