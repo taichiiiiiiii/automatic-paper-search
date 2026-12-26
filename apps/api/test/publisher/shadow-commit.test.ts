@@ -106,6 +106,9 @@ function request(
       tree: treeAfter(t, changes),
       files_sha256: filesDigestOf(files),
     }),
+    // #986 5: the internal register needs both proofs (the cursor is unset here).
+    cursor_from: null,
+    aggregates_unverified: [],
     newVersionId: () => world.newVersionId(),
     writeManifest: async (vid, dataCommit) => {
       manifestAt.push(gh.requests.length);
@@ -155,7 +158,17 @@ beforeEach(async () => {
     scope: "write",
   });
   client = new Stage3CommitClient(gh.fetch, token, REPO);
-  expect((await world.enqueueIngest()).status).toBe(200);
+  // #986 1: commitVersionToShadow registers through the internal op, which takes only a
+  // job the DO marked as a Container job.
+  expect(
+    (
+      await world.call("enqueue_container", {
+        kind: "ingest",
+        channel: "shadow",
+        payload: { slot: "shadow-0", run_id: "r1", manifest_key: "releases/shadow/r1.json" },
+      })
+    ).status,
+  ).toBe(200);
 });
 
 describe("commitVersionToShadow: ledger → manifest → ref, on cf/shadow only", () => {
@@ -591,5 +604,45 @@ describe("#961 (#952 review note 4): lease across re-applies, jittered backoff",
         expect(ms).toBeLessThanOrEqual(SHADOW_REAPPLY_BACKOFF_CAP_MS);
       }
     }
+  });
+});
+
+describe("#986 4/5: the register step is the internal op; `cursor_moved` is retryable", () => {
+  it("a proof about another cursor than the DO's: cursor_moved, retryable, nothing written to GitHub", async () => {
+    const { lease, epoch } = await claim();
+    const writesBefore = gh.writes().length; // the installation token of beforeEach
+    const out = await commitVersionToShadow(
+      publisher,
+      client,
+      request(lease, epoch, { cursor_from: "a".repeat(40) }),
+    );
+    // Before #986 retryable was false: the job ended `failed` and a second call was
+    // `request_already_failed`, although nothing had been written.
+    expect(out).toMatchObject({
+      ok: false,
+      step: "register_version",
+      reason: "cursor_moved",
+      retryable: true,
+      version_id: expect.any(String),
+    });
+    expect(gh.writes()).toHaveLength(writesBefore);
+    // Any other register refusal stays final (e.g. a bad aggregate report).
+    const bad = await commitVersionToShadow(
+      publisher,
+      client,
+      request(lease, epoch, { aggregates_unverified: ["not/an/aggregate.json"] }),
+    );
+    expect(bad).toMatchObject({ reason: "bad_aggregates_unverified", retryable: false });
+  });
+
+  it("an unmarked job cannot go through it: the public register refuses the proofs", async () => {
+    const r = await world.call("register_version", {
+      lease_id: "x",
+      version_id: "v-20261226T000000Z-000001",
+      base_tip: t,
+      will_commit: true,
+      cursor_from: null,
+    });
+    expect(r).toMatchObject({ status: 400, body: { error: "internal_proof_field" } });
   });
 });

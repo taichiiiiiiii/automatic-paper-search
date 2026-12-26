@@ -62,6 +62,8 @@ const APP_ENV = {
   GITHUB_APP_INSTALLATION_ID: "197390234",
 };
 const BOT = "paperpilot-publisher-taichiiiiiiii[bot]";
+/** #986 1: what the internal `enqueue_container` op passes (the job is marked). */
+const MARKED = { container: true } as const;
 const ALPHA = `${SERVED_REPO_PREFIX}themes/alpha/lineage.json`;
 const BETA = `${SERVED_REPO_PREFIX}themes/beta/lineage.json`;
 const BETA_FEED = `${SERVED_REPO_PREFIX}themes/beta/feed.xml`;
@@ -598,7 +600,7 @@ describe("DO rules: the binding is the DO's, atomic, and the tripwire stays", ()
     const s = emptyPublisherState();
     s.cursor.shadow = C;
     const c = ctx();
-    expect(enqueue(s, c, { kind: "ingest", channel: "shadow", payload }).status).toBe(200);
+    expect(enqueue(s, c, { kind: "ingest", channel: "shadow", payload }, MARKED).status).toBe(200);
     const lease = claim(s, c).body.lease_id as string;
     const before = JSON.stringify(s);
     for (const cur of [C2, T]) {
@@ -635,7 +637,7 @@ describe("DO rules: the binding is the DO's, atomic, and the tripwire stays", ()
     const s = emptyPublisherState();
     s.cursor.shadow = C;
     const c = ctx();
-    enqueue(s, c, { kind: "ingest", channel: "shadow", payload });
+    enqueue(s, c, { kind: "ingest", channel: "shadow", payload }, MARKED);
     const claimed = claim(s, c).body;
     const lease = claimed.lease_id as string;
     const vid = "v-20261226T000000Z-abcdef";
@@ -695,7 +697,7 @@ describe("DO rules: the binding is the DO's, atomic, and the tripwire stays", ()
   it("container_verdict_unprotected: a Container ingest run is still refused on a non-shadow channel", () => {
     const s = emptyPublisherState();
     const c = ctx(["shadow", "prod"]);
-    expect(enqueue(s, c, { kind: "ingest", channel: "prod", payload }).status).toBe(200);
+    expect(enqueue(s, c, { kind: "ingest", channel: "prod", payload }, MARKED).status).toBe(200);
     const lease = claim(s, c).body.lease_id as string;
     const r = registerVersion(s, c, lease, {
       version_id: "v-20261226T000000Z-abcdef",
@@ -720,8 +722,12 @@ describe("DO rules: the binding is the DO's, atomic, and the tripwire stays", ()
     const s = emptyPublisherState();
     const c = ctx();
     expect(
-      enqueue(s, c, { kind: "ingest", channel: "shadow", payload: { ...payload, cursor: C } })
-        .status,
+      enqueue(
+        s,
+        c,
+        { kind: "ingest", channel: "shadow", payload: { ...payload, cursor: C } },
+        MARKED,
+      ).status,
     ).toBe(400);
     expect(enqueue(s, c, { kind: "ingest", channel: "shadow", payload: {} }).status).toBe(200);
   });
@@ -805,7 +811,7 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     const s = emptyPublisherState();
     s.cursor.shadow = C;
     const c = ctx(() => now);
-    enqueue(s, c, { kind: "ingest", channel: "shadow", payload });
+    enqueue(s, c, { kind: "ingest", channel: "shadow", payload }, MARKED);
     const claimed = claim(s, c).body;
     const lease = claimed.lease_id as string;
     const tree = gh.commits.get(T)!.tree;
@@ -1233,20 +1239,52 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     expect(k.stateOf("x0")).toBe("committed");
   });
 
-  it("#973: a repair's rebuild that an abandoned commit found on the ref also asked for stays pending", () => {
-    const k = onChain([{ id: "x1" }, { id: "gone", state: "abandoned" }]);
+  /** x1 → gone (abandoned, found on the ref: S6) → y; both committed ones refused by repair. */
+  function abandonedMidChain(kind: "ingest" | "publish") {
+    const k = onChain([{ id: "x1" }, { id: "gone", state: "abandoned", kind }, { id: "y" }]);
     expect(k.repair("x1").body).toMatchObject({ action: "superseded" });
     const seen = refObserved(k.s, k.c, k.lease, {
       channel: "shadow",
       commits: { [shaOf(1)]: true },
     });
     expect(seen.body).toMatchObject({ commits: { [shaOf(1)]: "abandoned" } });
-    expect(k.record().status).toBe(200);
+    expect(k.repair("y").body).toMatchObject({ action: "superseded" });
     expect(k.rebuilds()).toMatchObject([
       {
         state: "pending",
-        payload: { reason: "repair refused x1", also: ["abandoned gone found on ref"] },
+        payload: {
+          reason: "repair refused x1",
+          also: ["abandoned gone found on ref", "repair refused y"],
+        },
       },
+    ]);
+    return k;
+  }
+
+  it("#986 2: an abandoned INGEST found on the ref mid-chain is a link: the flip settles its rebuild and the repair rebuilds below it", () => {
+    // Before #986 the walk stopped at `gone`: the rebuild stayed pending (y's reason and
+    // gone's S6 reason), was claimed ahead of the next job and ended in a timeout alert.
+    const k = abandonedMidChain("ingest");
+    expect(k.record().status).toBe(200);
+    expect(k.stateOf(vid)).toBe("flipped");
+    expect(k.stateOf("gone")).toBe("abandoned");
+    expect(k.rebuilds()).toMatchObject([{ state: "done", outcome: "settled_by_flip" }]);
+  });
+
+  it("#986 2: an abandoned version of another kind (a theme build's bytes) still stops the walk and keeps its rebuild", () => {
+    const k = abandonedMidChain("publish");
+    expect(k.record().status).toBe(200);
+    expect(k.rebuilds()).toMatchObject([{ state: "pending" }]);
+  });
+
+  it("#986 2: an abandoned ingest whose commit is NOT known on the ref stops the walk", () => {
+    const k = onChain([{ id: "x1" }, { id: "gone", state: "abandoned" }, { id: "y" }]);
+    k.s.ledger[shaOf(1)]!.state = "not_on_ref";
+    expect(k.repair("x1").body).toMatchObject({ action: "superseded" });
+    expect(k.repair("y").body).toMatchObject({ action: "superseded" });
+    expect(k.record().status).toBe(200);
+    expect(k.rebuilds()).toMatchObject([
+      { state: "pending", payload: { reason: "repair refused x1", also: ["repair refused y"] } },
     ]);
   });
 
@@ -1334,7 +1372,7 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     const a = emptyPublisherState();
     expect(enqueue(a, c, { kind: "ingest", channel: "shadow", payload: {} }).status).toBe(200);
     const before = JSON.stringify(a);
-    expect(enqueue(a, c, { kind: "ingest", channel: "shadow", payload })).toMatchObject({
+    expect(enqueue(a, c, { kind: "ingest", channel: "shadow", payload }, MARKED)).toMatchObject({
       status: 409,
       body: { error: "plain_ingest_pending" },
     });
@@ -1343,7 +1381,7 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
       merged: true,
     });
     const b = emptyPublisherState();
-    expect(enqueue(b, c, { kind: "ingest", channel: "shadow", payload }).status).toBe(200);
+    expect(enqueue(b, c, { kind: "ingest", channel: "shadow", payload }, MARKED).status).toBe(200);
     expect(enqueue(b, c, { kind: "ingest", channel: "shadow", payload: {} })).toMatchObject({
       status: 409,
       body: { error: "plain_ingest_pending" },
