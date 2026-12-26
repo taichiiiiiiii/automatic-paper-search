@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 段階 4 の前: 本番用の releases バケットと prod の T の鮮度（Fixes #963）
+
+- 本番の Worker に非公開の R2 バケット `paperpilot-releases-prod`（binding `PROD_RELEASES_BUCKET`）を足した。pipeline の Worker には入れない（テストで固定）。Publisher DO は prod の版の目録をこのバケットからだけ読み、影は今までどおり `paperpilot-pipeline-shadow`。段階 3 は prod のチャネルを開けていないので、今日の動きは変わらない。
+- prod の版は、T が指し先の版の `base_tip` の子孫で develop の先端から 50 commit・2 時間以内のときだけ作れる（design 57 D-57-23）。仕事が GitHub で確かめた証（`prod_freshness`）を内部の op で渡し、DO が登録・commit・flip・修復で確かめる。影は変えていない。
+
 ### Changed — 段階 4 の前: Container の仕事の印と、証を Worker の中だけにした（Refs #986）
 
 - Publisher DO は Container の仕事かどうかを、enqueue の時に DO が付ける印（`container`。`true` は内部の op `enqueue_container` だけ）で決める。request id や `manifest_key` の見分け方は #986 より前の行だけに使う。公開の `enqueue` は Container の仕事に見える item を 400 で断る。
