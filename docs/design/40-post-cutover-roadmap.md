@@ -4,7 +4,7 @@
 - 前提: 39 番（移行の設計、2026-10-10 に削除）の移行（P0〜P5）は 2026-10-09 に完了。手順と記録は [`p5-runbook.md`](../migration/p5-runbook.md)
 - この文書の役割: 切替後に何を、どの順で、どの条件で進めるかを決める。39 は移行の設計として残し、以後の計画はここで管理する
 
-## 1. 現状（2026-10-29、develop の公開データから集計）
+## 1. 現状（2026-12-26、develop の公開データから集計）
 
 ### 1.1 構成
 
@@ -17,26 +17,26 @@
 旧 https://taichiiiiiiii.github.io/automatic-paper-search/ ── 転送 ──> 新サイトの同じパス
 ```
 
-- コード: pnpm workspace（`apps/web`・`apps/api`・`apps/pipeline`・`packages/core`）。Python は無し（`.codex/` の補助スクリプトのみ）
-- データ: `data/{published,state,inputs,config}`（約 217 MB、git 管理）
-- 公開: Node 版の 6 段リリース（validate → build → admit → deploy → smoke → record）。戻しは `pages-rollback.yml`
+- コード: pnpm workspace（`apps/web`・`apps/api`・`apps/pipeline`・`packages/core`）。Python は無し（tracked な `*.py` は 0 件。`.codex/` は 2026-10-11 に削除。2026-12-26 確認）
+- データ: `data/{published,state,inputs,config}`（git 管理の 1,070 ファイル、約 330 MB。2026-12-26 確認）
+- 公開: Node 版の 3 段 + 記録（validate → build → publish → record。#602 で 6 段から整理し、publish は admit・deploy・smoke を 1 ジョブに）。テーマのデータだけの変更は `fast-publish` 1 ジョブで出す（#603）。戻しは `pages-rollback.yml`
 
 ### 1.2 数字
 
 | 項目 | 値 |
 |---|---|
-| 学会カタログ | 13 学会、40,851 本。データの日付は 2026-06-28〜2026-10-11（`conferences.json`、2026-12-02 確認） |
-| テーマ | 10、合計 444 論文（公開 manifest。Low-Rank Adaptation を 2026-10-29 04:46 UTC、Chain-of-Thought Prompting を同日 06:07 UTC に再生成） |
-| 系譜の品質状態（`lineage-quality-v1.json`） | 会議 13（`ready` 10・`unavailable` 3）、テーマ 10（すべて `ready`、監査済み 4・未監査 6）。未監査も「未監査（自動生成）」と明示して表示する D1 の混合方針 |
-| 定期実行 | 無し。`collect-weekly`・`collect-daily-watch` の cron は 2026-06-04 に意図的に止めた（#245）。今の定期実行は `lighthouse`（週 1）だけ |
-| 秘密 | Worker: `GH_DISPATCH_PAT`（2027-01-07 失効）。GitHub: `PAPERPILOT_GROQ_API_KEY`、environment `cloudflare-pages-deploy` に Cloudflare の 2 つ。S2・OpenAlex・Gemini・Claude・Slack の鍵は未設定（コードは任意扱い） |
+| 学会カタログ | 13 学会、40,851 本。データの日付は 2026-06-28〜2026-10-11（`conferences.json`、2026-12-26 確認） |
+| テーマ | 16、合計 817 論文（公開 manifest `themes-manifest.json` の `paper_count` の合計。2026-10-29 時点は 10・444 論文）（2026-12-26 確認） |
+| 系譜の品質状態（`lineage-quality-v1.json`、`as_of` 2026-12-11） | 会議 13（`ready` 10・`unavailable` 3。公開 tier は `blocked` 7 = 監査 `failed` 4 + `unavailable` 3、`unaudited` 6）、テーマ 16（すべて `ready`、監査済み 4・未監査 12）。未監査も「未監査（自動生成）」と明示して表示する D1 の混合方針（2026-12-26 確認） |
+| 定期実行 | GitHub の `schedule` は `lighthouse`（週 1）・`prod-e2e`（週 1）の 2 本だけ（workflow 25 本。2026-12-26 確認）。Worker `paperpilot-themes` の cron（1 日 1 回、09:30 JST）が `regen-retry`（毎日）、月曜に `conference-watch`・`theme-feeds`、問題の集合が変わったときに `alert` を dispatch する（#711）。`collect-weekly`・`collect-daily-watch` の cron は 2026-06-04 に止めたまま（#245）で、dispatch のみ |
+| 秘密 | Worker: `GH_DISPATCH_PAT`（2026-12-26 に作り直し、2027-03-26 失効。runbook「運用: 秘密と期限」）。GitHub（2026-12-26 確認、`gh secret list` で名前だけ）: リポジトリに `PAPERPILOT_GROQ_API_KEY`・`PAPERPILOT_S2_API_KEY`・`PAPERPILOT_OPENALEX_API_KEY`・`PAPERPILOT_PACER_TOKEN`・`PAPERPILOT_PIPELINE_TOKEN`・`PAPERPILOT_INGEST_TOKEN`、environment `cloudflare-pages-deploy` に Cloudflare の 2 つ、environment `cloudflare-pipeline-deploy` に `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`。Gemini・Claude・Slack の鍵は未登録のまま（コードは任意扱い） |
 
 ### 1.3 いま利用者から見えるもの / 見えないもの
 
-- 見える（公開データと web の選別規則上）: 横断検索、学会別の一覧と論文詳細、仕組みのページ、テーマ系譜 10 件（監査済み 4・未監査 6 のバッジ付き）、テーマ依頼フォーム
-- 会議系譜は品質表に `ready` の行があるが、トップの棚は種類ごとの対応条件でさらに絞る。今回、production の実表示までは確認していない
+- 見える（公開データと web の選別規則上）: 横断検索、学会別の一覧と論文詳細、仕組みのページ、テーマ系譜 16 件（品質表ですべて `ready`。監査済み 4・未監査 12 のバッジ付き）、テーマ依頼フォーム
+- 会議系譜は品質表に `ready` の行があるが、トップの棚は種類ごとの対応条件でさらに絞る。2026-10-29 の時点で production の実表示までは確認していない
 
-**残る中心課題は、未監査の 6 テーマを人手監査するか、監査対象として採用しない判断を記録することと、本番表示を実ブラウザーで確かめること。**
+**残る中心課題は、未監査の 12 テーマ（2026-10-29 時点は 6）を人手監査するか、監査対象として採用しない判断を記録すること（R2-3、§5 の 2）。家系図（テーマ系譜）の本番表示は design 41 の本番レビュー 1・2 周目（#463、R2-62・63）で確認済み。**
 
 ## 2. 設計方針
 
@@ -95,8 +95,8 @@
 |---|---|---|
 | R2-1 | 初期の失敗原因を監査項目ごとに洗い出す | 済み（2026-10-10 の途中経過。以後は新規テーマごとに品質表を確認） |
 | R2-2 | 機械的に直せる失敗を修正し、生成・公開前ゲートを整える | 初期修正済み。R2-35〜52 の継続的な生成品質・回復性改善は [41](41-lineage-publication-and-reliability.md) を参照 |
-| R2-3 | 人手監査のパイロットを行い、関係を根拠付きで fixture に記録する | 済み（監査済みテーマ 4 件）。追加 5 テーマは未監査で、監査対象にするか要判断 |
-| R2-4 | 系譜ページとテーマ投稿フォームが本番で表示・動作することを確認 | web・データ上は利用可能。本番での実ブラウザー確認は未実施 |
+| R2-3 | 人手監査のパイロットを行い、関係を根拠付きで fixture に記録する | 済み（監査済みテーマ 4 件）。未監査は 12 テーマ（2026-12-26。10-29 時点は 6）で、監査対象にするか要判断 |
+| R2-4 | 系譜ページとテーマ投稿フォームが本番で表示・動作することを確認 | 済み。本番レビュー 1・2 周目（#463、[41](41-lineage-publication-and-reliability.md) の R2-62・63）で家系図の表示を確認。投稿フォームは本番の Worker が受け付け中（`GET /api/health` の `accepting: true`、2026-12-26 確認） |
 | R2-5 | 監査の手間を減らす: 機械分類の較正（`automated-calibrated-v1` の実測）を検討 | 方針の決定 |
 
 #### R2 の初期調査（2026-10-10、当時の状態）
@@ -112,6 +112,14 @@
 - 残しておく注意: 不完全な取得で作り直したとき（`--allow-incomplete` なし）、前回あった孤立ノードが消えることで「縮んだ」と判定され、公開が止まることがある。安全側に止まるだけなので、今は直さない
 
 - **R2-2c 1 件目（2026-10-10、run 37963889302）**: `Graph Neural Network` を新しい生成で作り直し、本番まで通った。11 ノード・17 edge で、テーマ外は 1 件（ResNet のサーベイ）だけになった。root は GNN のサーベイ。ただし **Groq が `401`（鍵が無効）** で、LLM の分類は 1 件も使えていない。edge はすべて `citation_heuristic`（0.4）。鍵（`PAPERPILOT_GROQ_API_KEY`、2026-05-09 登録）の作り直しが、残り 3 テーマの作り直しと人手監査の前提になる
+
+#### 現在の進捗（2026-12-26）
+
+- `lineage-quality-v1.json`（`as_of` 2026-12-11）は会議 13 件（`ready` 10・`unavailable` 3。公開 tier は `blocked` 7・`unaudited` 6）、テーマ 16 件（すべて `ready`。監査済み 4・未監査 12）。監査済みの 4 件は 10-29 と同じ（Flash Attention・Graph Neural Network・Mixture of Experts・Vision Transformer）。公開 manifest は計 817 論文（10-29 は 10 テーマ・444 論文）。
+- R2 の経過（関係の質・作り直しの揺れ・速さ）は [41](41-lineage-publication-and-reliability.md) の作業表と #443 の一覧に記録。依頼の流れの速さは [56](56-cloudflare-migration-plan.md)（Cloudflare への移行）で進め、段階 2（Container での影の生成）まで完了（2026-12-23、#858）、段階 3 以降は [57](57-cloudflare-stage3-ingest-gate-release.md) の手順で作業中。テーマの生成と公開はまだ GitHub Actions の経路（切替は段階 4）。
+- 定期実行は GitHub の `schedule` が `lighthouse`・`prod-e2e` の 2 本。Worker の cron（1 日 1 回）が `regen-retry`（毎日）、月曜に `conference-watch`（R3 の新しい回の検知）・`theme-feeds`（R4-3）、問題の集合が変わったときに `alert` を dispatch する（#711）。カタログの自動更新は無い（R3 の残り）。
+- 秘密は S2・OpenAlex・Groq の鍵と Pacer・pipeline・ingest のトークンが登録済み。`GH_DISPATCH_PAT` は 2026-12-26 に作り直し（2027-03-26 失効）。
+- R2-4（本番での表示・動作の確認）は本番レビュー 1・2 周目（#463、41 の R2-62・63）で済み。未監査テーマの扱い（R2-3、§5 の 2）は未決のまま。§5 の 1（鮮度）も未決で `collect-weekly` は dispatch のみ。この文書の §5 は変えていない。
 
 #### 現在の進捗（2026-10-29）
 
