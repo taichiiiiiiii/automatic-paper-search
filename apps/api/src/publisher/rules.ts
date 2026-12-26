@@ -17,7 +17,11 @@
  * here calls R2 or GitHub.
  */
 
-import { isServedRepoPath, servedThemeSlug } from "@paperpilot/core/served-paths";
+import {
+  isServedRepoPath,
+  SERVED_EXACT_PATHS,
+  servedThemeSlug,
+} from "@paperpilot/core/served-paths";
 
 // ------------------------------------------------------------------ types
 
@@ -164,6 +168,20 @@ export interface VersionRow {
    * before #876 and on versions registered without one).
    */
   gate?: GateRecord | null;
+  /**
+   * #973 5 (D-57-20 ★): the shadow cursor the job proved `base_tip` to be at
+   * or after (GitHub compare `cursor...T` ahead | identical; null = the
+   * channel had no cursor yet), checked equal to the DO's cursor at
+   * `register_version`. Absent = no proof: a flip of this version never moves
+   * the shadow cursor (rows stored before #973 5, raw callers).
+   */
+  cursor_from?: string | null;
+  /**
+   * #973 6 (D-57-21 ★): the aggregate paths (SERVED_EXACT_PATHS) whose bytes
+   * in this version are NOT GitHub's bytes at `base_tip` — only the Container
+   * says they are right. Absent = not reported.
+   */
+  aggregates_unverified?: string[];
 }
 
 /** The gate ids of design 57 §6, in order (the verdict's `gates`). */
@@ -1266,6 +1284,14 @@ export interface RegisterVersion {
    * `retry_rollback` job's verdict must be the ingest form.
    */
   gate?: GateSummary;
+  /**
+   * #973 5 (D-57-20): the DO cursor the caller proved `base_tip` to descend
+   * from on GitHub (null = no cursor yet). Must equal the stored cursor of
+   * the channel (shadow); without it the flip never moves the shadow cursor.
+   */
+  cursor_from?: string | null;
+  /** #973 6 (D-57-21): aggregate paths whose bytes are not GitHub's at `base_tip`. */
+  aggregates_unverified?: string[];
 }
 
 /** #876: parse the gate summary of `register_version` (null = malformed). */
@@ -1447,6 +1473,48 @@ export function containerVerdictJob(item: Pick<QueueItem, "request_id" | "payloa
   return Object.hasOwn(item.payload ?? {}, "manifest_key");
 }
 
+/**
+ * #973 6 (D-57-21 ★): a Container verdict may decide a non-shadow version
+ * only when every aggregate it serves is GitHub's own bytes at T (the job
+ * compared them; none came from the Container alone). Independent of
+ * `CONTAINER_OUTPUT_PROTECTED`: lifting that tripwire alone does not open
+ * Container-made aggregates. Shadow records them (the drill expects
+ * `_quality.json` to differ) and is never refused here.
+ */
+export function aggregateTrustProblem(
+  item: Pick<QueueItem, "request_id" | "payload">,
+  channel: Channel,
+  unverified: readonly string[] | undefined,
+): string | null {
+  if (channel === "shadow" || !containerVerdictJob(item)) return null;
+  if (unverified === undefined) return "aggregate_trust_required";
+  return unverified.length > 0 ? "aggregate_unverified" : null;
+}
+
+/** #973 5/6: the optional proofs of `register_version` (400 on a bad shape). */
+function parseVersionProofs(
+  req: RegisterVersion,
+): { cursorFrom: string | null | undefined; aggregates: string[] | undefined } | RuleResult {
+  let cursorFrom: string | null | undefined;
+  if (Object.hasOwn(req, "cursor_from") && req.cursor_from !== undefined) {
+    const c = req.cursor_from;
+    if (c !== null && (typeof c !== "string" || !SHA1_RE.test(c)))
+      return refuse(400, "bad_cursor_from");
+    cursorFrom = c;
+  }
+  let aggregates: string[] | undefined;
+  if (req.aggregates_unverified !== undefined) {
+    const a: unknown = req.aggregates_unverified;
+    if (
+      !Array.isArray(a) ||
+      a.some((p) => typeof p !== "string" || !SERVED_EXACT_PATHS.includes(p))
+    )
+      return refuse(400, "bad_aggregates_unverified");
+    aggregates = [...new Set(a as string[])].sort();
+  }
+  return { cursorFrom, aggregates };
+}
+
 export function registerVersion(
   s: PublisherState,
   ctx: RuleContext,
@@ -1466,6 +1534,11 @@ export function registerVersion(
   if (themes.some((t) => !SLUG_RE.test(t))) return refuse(400, "bad_themes");
   const gate = req.gate === undefined ? null : parseGateSummary(req.gate);
   if (req.gate !== undefined && gate === null) return refuse(400, "bad_gate");
+  const proofs = parseVersionProofs(req);
+  if (isResult(proofs)) return proofs;
+  // #973 6 (D-57-21): before the tripwire, so it holds whatever the tripwire says.
+  const ap = aggregateTrustProblem(item, item.channel, proofs.aggregates);
+  if (ap) return refuse(409, ap, { aggregates_unverified: proofs.aggregates ?? null });
   // #963 1 (D-57-17): a Container verdict decides only shadow versions until
   // the stage-4 output protection exists. No version row = nothing to flip or repair.
   if (item.channel !== "shadow" && containerVerdictJob(item) && !CONTAINER_OUTPUT_PROTECTED) {
@@ -1477,6 +1550,15 @@ export function registerVersion(
   // #878 (b): after a cleared rollback hold, only the checked tip builds next.
   const unbound = tipBindingRefusal(s, ctx.now, item, req.base_tip, "register_version");
   if (unbound) return unbound;
+  // #973 5 (D-57-20): the proof is about the cursor the DO holds now.
+  const stored = s.cursor[item.channel] ?? null;
+  if (
+    item.channel === "shadow" &&
+    proofs.cursorFrom !== undefined &&
+    proofs.cursorFrom !== stored
+  ) {
+    return refuse(409, "cursor_moved", { cursor: stored });
+  }
   s.versions[req.version_id] = {
     version_id: req.version_id,
     channel: item.channel,
@@ -1498,6 +1580,8 @@ export function registerVersion(
     flip_seq: null,
     built_seq: s.seq,
     gate,
+    ...(proofs.cursorFrom !== undefined ? { cursor_from: proofs.cursorFrom } : {}),
+    ...(proofs.aggregates !== undefined ? { aggregates_unverified: proofs.aggregates } : {}),
   };
   return ok({ build_epoch: item.claim_epoch });
 }
@@ -1869,9 +1953,42 @@ function reconcileRequests(s: PublisherState, v: VersionRow, now: number): strin
   return fixed;
 }
 
+/**
+ * #973 5 (D-57-20 ★): the shadow cursor only moves forward. A move to `to`
+ * needs the job's proof (`from` = the cursor it compared `to` against on
+ * GitHub) for exactly the cursor stored now; otherwise the cursor stays and
+ * the operator is told (`cursor_not_advanced`). Moving to the stored value
+ * itself is no move and needs no proof.
+ */
+function shadowCursorMoveAllowed(
+  s: PublisherState,
+  now: number,
+  from: string | null | undefined,
+  to: string,
+  what: string,
+): boolean {
+  const stored = s.cursor.shadow ?? null;
+  if (to === stored || (from !== undefined && from === stored)) return true;
+  alert(
+    s,
+    now,
+    "cursor_not_advanced",
+    "shadow",
+    from === undefined
+      ? `${what}: no cursor proof for ${to}; the cursor stays at ${stored}`
+      : `${what}: proved from ${from}, but the cursor is ${stored}; it stays`,
+  );
+  return false;
+}
+
 /** §5.4: the cursor moves to what this version was rebuilt from (stage 3: T on develop). */
-function advanceCursor(s: PublisherState, v: VersionRow): void {
+function advanceCursor(s: PublisherState, now: number, v: VersionRow): void {
   if (v.kind === "handback") return;
+  if (
+    v.channel === "shadow" &&
+    !shadowCursorMoveAllowed(s, now, v.cursor_from, v.base_tip, v.version_id)
+  )
+    return;
   if (v.publisher_commit === null) {
     s.cursor[v.channel] = v.base_tip;
     return;
@@ -1904,7 +2021,7 @@ function applyFlip(
   if (opts.rollbackTarget) return { epoch: pointer.epoch, fixed: [] };
   // #884 (#886 review L1): here, so a repair flip uses the binding up too.
   useTipBinding(s, ctx.now, v.channel, v.kind, v.base_tip);
-  advanceCursor(s, v);
+  advanceCursor(s, ctx.now, v);
   const fixed = reconcileRequests(s, v, ctx.now);
   for (const requestId of fixed) {
     alert(
@@ -1948,6 +2065,8 @@ export function flip(
   if (rollbackHeld(s, v.channel) && item.kind !== "rollback") return refuse(409, "rollback_hold");
   const gp = gateProblem(item, v);
   if (gp) return refuse(409, gp);
+  const ap = aggregateTrustProblem(item, v.channel, v.aggregates_unverified);
+  if (ap) return refuse(409, ap);
   // #878 (b): the binding may have been set after this version registered.
   const unbound = tipBindingRefusal(s, ctx.now, item, v.base_tip, "flip");
   if (unbound) return unbound;
@@ -1968,6 +2087,12 @@ export interface DoneRequest {
   outcome: "done" | "unchanged" | "retry" | "failed" | "held" | "stuck";
   /** For `unchanged`: the tip whose P equals the pointer version (cursor = tip, I2(1)). */
   tip?: string;
+  /**
+   * For `unchanged` on shadow (#973 5, D-57-20): the DO cursor the caller
+   * proved `tip` to descend from on GitHub. A different cursor is refused
+   * (409 `cursor_moved`); without it the cursor stays (alert).
+   */
+  cursor_from?: string | null;
   /**
    * For `held` (rollback only, #802 D-57-16): the themes whose restore would
    * delete served paths a bad version added (`planRevert().held`).
@@ -2007,6 +2132,24 @@ export function done(
     }
     case "unchanged": {
       if (typeof req.tip !== "string" || !SHA1_RE.test(req.tip)) return refuse(400, "bad_tip");
+      const from = req.cursor_from;
+      if (from !== undefined && from !== null && (typeof from !== "string" || !SHA1_RE.test(from)))
+        return refuse(400, "bad_cursor_from");
+      if (
+        item.channel === "shadow" &&
+        from !== undefined &&
+        from !== (s.cursor[item.channel] ?? null)
+      ) {
+        return refuse(409, "cursor_moved", { cursor: s.cursor[item.channel] ?? null });
+      }
+      const tip = req.tip;
+      const moveCursor = (): void => {
+        if (
+          item.channel !== "shadow" ||
+          shadowCursorMoveAllowed(s, now, from, tip, `${item.kind} ${item.item_id} unchanged`)
+        )
+          s.cursor[item.channel] = tip;
+      };
       if (item.kind === "publish") return refuse(409, "publish_must_flip");
       if (rollbackHeld(s, item.channel) && item.kind !== "rollback")
         return refuse(409, "rollback_hold");
@@ -2037,19 +2180,19 @@ export function done(
             ),
           );
         }
-        s.cursor[item.channel] = req.tip;
+        moveCursor();
         finish(s, item, "done", "unchanged", now);
         finishRollback(s, ctx, item, item.channel, null);
-        return ok({ cursor: req.tip, rollback: "unchanged" });
+        return ok({ cursor: s.cursor[item.channel] ?? null, rollback: "unchanged" });
       }
       // #878 (b): unchanged at another tip than the checked one is refused too.
       const unbound = tipBindingRefusal(s, now, item, req.tip, "done(unchanged)");
       if (unbound) return unbound;
       useTipBinding(s, now, item.channel, item.kind, req.tip);
-      s.cursor[item.channel] = req.tip;
+      moveCursor();
       s.unattributable[item.channel] = null;
       finish(s, item, "done", "unchanged", now);
-      return ok({ cursor: req.tip });
+      return ok({ cursor: s.cursor[item.channel] ?? null });
     }
     case "held":
       return rollbackHeldOutcome(s, ctx, item, req.held_slugs);
@@ -2226,6 +2369,13 @@ export function repairConditions(s: PublisherState, v: VersionRow): string[] {
   }
   const gp = gateProblem(item, v);
   if (gp) reasons.push(`6: ${gp}`);
+  // #973 6 (D-57-21): outside the lease too.
+  const ap = aggregateTrustProblem(
+    { request_id: v.request_id, payload: item.payload ?? {} },
+    v.channel,
+    v.aggregates_unverified,
+  );
+  if (ap) reasons.push(`8: ${ap}`);
   return reasons;
 }
 

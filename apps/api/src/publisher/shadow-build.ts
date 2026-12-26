@@ -384,6 +384,19 @@ export async function tipOnDevelop(client: GitHubReader, tip: string): Promise<b
   return s === "ahead" || s === "identical";
 }
 
+/** §12 PR8e-3c-2: `ancestor` is `descendant` or one of its ancestors (compare ahead | identical). */
+export async function isAncestorOn(
+  client: GitHubReader,
+  ancestor: string,
+  descendant: string,
+): Promise<boolean> {
+  if (ancestor === descendant) return true;
+  const { status, body } = await client.get(`/compare/${ancestor}...${descendant}`, [404]);
+  if (status === 404) return false;
+  const s = (body as { status?: unknown }).status;
+  return s === "ahead" || s === "identical";
+}
+
 /**
  * The changed served files: every file of the release whose blob id or mode
  * differs from T's (its bytes read back from R2 and re-checked: sha256,
@@ -456,6 +469,8 @@ export type ShadowBuildOutcome = (
       reapplies: number;
       changed: string[];
       themes: string[];
+      /** #973 6 (D-57-21): aggregate paths committed from the release, not GitHub's T. */
+      aggregates_unverified: string[];
     }
   | {
       ok: false;
@@ -591,6 +606,7 @@ export async function runShadowBuild(
       reapplies: 0,
       changed: [],
       themes: [],
+      aggregates_unverified: [],
     });
   }
   const claimed = await call(deps.publisher, "claim", {});
@@ -639,6 +655,7 @@ export async function runShadowBuild(
     unresolved: Array.isArray(claimed.body.unresolved_commits)
       ? (claimed.body.unresolved_commits as string[])
       : [],
+    cursor: typeof claimed.body.cursor === "string" ? claimed.body.cursor : null,
   });
   return named(out, item.request_id);
 }
@@ -654,6 +671,8 @@ async function runClaimed(
     pointerVersionId: string | null;
     holds: string[];
     unresolved: string[];
+    /** #973 5: the DO's shadow cursor at the claim (null = none yet). */
+    cursor: string | null;
   },
 ): Promise<JobOutcome> {
   const { publisher } = deps;
@@ -701,8 +720,19 @@ async function runClaimed(
           await observeUnresolvedOnShadow(publisher, client, job.lease, job.unresolved);
         }
         if (!(await tipOnDevelop(client, T))) throw new ShadowBuildRefusal("tip_not_on_develop", T);
+        // #973 5 (D-57-20 ★): the shadow cursor never moves back. A run gated on a
+        // T older than (or beside) the cursor is refused before anything is
+        // written; the DO checks the proof against its cursor again.
+        if (job.cursor !== null && !(await isAncestorOn(client, job.cursor, T)))
+          throw new ShadowBuildRefusal("cursor_regress", job.cursor);
         const changes = await changedFiles(deps.bucket, rel, await servedBlobsAt(client, T));
         if (changes.length === 0) throw new ShadowBuildRefusal("no_changes");
+        // #973 6 (D-57-21 ★): the aggregates this commit takes from the release
+        // (not T's blob) are the Container's word only; recorded, refused off shadow.
+        const aggregatesUnverified = changes
+          .map((c) => c.path)
+          .filter((p) => (SERVED_EXACT_PATHS as readonly string[]).includes(p))
+          .sort();
         const themes = [
           ...new Set(changes.map((c) => servedThemeSlug(c.path)).filter((s) => s !== null)),
         ].sort() as string[];
@@ -716,6 +746,8 @@ async function runClaimed(
           changes,
           themes,
           gate: rel.gate,
+          cursor_from: job.cursor,
+          aggregates_unverified: aggregatesUnverified,
           newVersionId,
           writeManifest: (vid, dataCommit) =>
             writePublisherManifest(deps, rel, {
@@ -729,10 +761,10 @@ async function runClaimed(
           ...(deps.sleep ? { sleep: deps.sleep } : {}),
           ...(deps.random ? { random: deps.random } : {}),
         });
-        return { out, changes, themes };
+        return { out, changes, themes, aggregatesUnverified };
       },
     );
-    const { out, changes, themes } = result;
+    const { out, changes, themes, aggregatesUnverified } = result;
     if (!out.ok) return end(out.retryable ? "retry" : "failed", out.reason);
     const f = await call(publisher, "flip", {
       lease_id: job.lease,
@@ -753,6 +785,7 @@ async function runClaimed(
       reapplies: out.reapplies,
       changed: changes.map((c) => c.path),
       themes,
+      aggregates_unverified: aggregatesUnverified,
     };
   } catch (err) {
     const c = codeOf(err);

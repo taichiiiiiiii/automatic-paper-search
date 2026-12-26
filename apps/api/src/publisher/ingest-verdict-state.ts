@@ -349,7 +349,12 @@ function recordOn(
     ) {
       return refuse(409, "shadow_ref_ahead_of_pointer");
     }
-    const d = done(s, ctx, req.lease_id, { outcome: "unchanged", tip: v.tip });
+    // #973 5: v.cursor equals the stored cursor (checked above); the job compared it with T.
+    const d = done(s, ctx, req.lease_id, {
+      outcome: "unchanged",
+      tip: v.tip,
+      cursor_from: v.cursor,
+    });
     if (d.status !== 200) return d;
   } else {
     return refuse(400, "bad_outcome");
