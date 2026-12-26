@@ -491,7 +491,8 @@ export async function runIngestVerdict(
       ...(c.detail ? { detail: c.detail } : {}),
     });
   }
-  const enq = await call(deps.publisher, "enqueue", {
+  // #986 1: marked as a Container job by the op itself (internal, never the public enqueue).
+  const enq = await call(deps.publisher, "enqueue_container", {
     kind: "ingest",
     channel: "shadow",
     payload: { ...input },

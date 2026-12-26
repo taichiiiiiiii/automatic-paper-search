@@ -27,6 +27,7 @@
  */
 
 import {
+  containerVerdictJob,
   done,
   flip,
   type IngestContainerVerdict,
@@ -254,11 +255,21 @@ export function recordIngestVerdict(
  * versions that never flipped. Past the first step only ingest versions are
  * settled: a committed version of another kind stays for the repair, which
  * supersedes it with a rebuild.
+ *
+ * #986 2: an abandoned ingest version whose commit is on the ref (S6: the
+ * ref update landed, the answer was lost, `ref_observed` found it and queued
+ * a rebuild) is a link of the chain too. `flipped` serves T's whole P over
+ * it exactly as over a stranded committed ingest, so the rebuild its finding
+ * asked for is settled with the others and the walk goes on below it
+ * (before, the walk stopped there and the repair rebuilds of the versions
+ * below stayed pending). An abandoned version of another kind (a theme
+ * build's bytes) still stops the walk and keeps its rebuild.
  */
 function settleStranded(s: PublisherState, ctx: RuleContext, flipped: VersionRow): void {
   const parentOf = (sha: string | null): string | undefined =>
     sha === null ? undefined : s.ledger[sha]?.parent_shas[0];
   const settled: string[] = [];
+  const abandonedOnRef: string[] = [];
   const seen = new Set<string>();
   let sha = parentOf(flipped.publisher_commit);
   let first = true;
@@ -276,12 +287,21 @@ function settleStranded(s: PublisherState, ctx: RuleContext, flipped: VersionRow
       if (old.kind === "ingest" && old.state === "superseded" && old.flipped_at === null) {
         settled.push(old.version_id);
         stranded = true;
+      } else if (
+        old.kind === "ingest" &&
+        old.state === "abandoned" &&
+        old.flipped_at === null &&
+        s.ledger[sha]?.state === "on_ref"
+      ) {
+        abandonedOnRef.push(old.version_id);
+        stranded = true;
       }
     }
     sha = stranded ? parentOf(sha) : undefined;
     first = false;
   }
-  if (settled.length > 0) settleRepairRebuilds(s, ctx.now, flipped.channel, settled);
+  if (settled.length > 0 || abandonedOnRef.length > 0)
+    settleRepairRebuilds(s, ctx.now, flipped.channel, settled, abandonedOnRef);
 }
 
 function recordOn(
@@ -292,6 +312,8 @@ function recordOn(
   const item = leasedItem(s, req.lease_id, ctx.now);
   if (!item) return refuse(409, "stale_lease");
   if (item.kind !== "ingest" || item.channel !== "shadow") return refuse(409, "not_an_ingest_job");
+  // #986 1: a verdict is recorded only for a job the DO marked as a Container job.
+  if (!containerVerdictJob(item)) return refuse(409, "not_a_container_job");
   const v = parseIngestVerdictInput(req.verdict);
   if (v === null) return refuse(400, "bad_verdict");
   // The verdict is about this item's run (its payload, set at enqueue).
