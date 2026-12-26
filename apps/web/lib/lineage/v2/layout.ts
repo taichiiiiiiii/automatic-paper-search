@@ -19,12 +19,15 @@
 import type { Relation } from "./constants";
 import type { FixtureCollection, LineageV2Claim, LineageV2Node, Release } from "./types";
 
-/** Japanese relation labels for this viewer. The Focus View shows the
- * same six relation kinds (lineage-artifact-v2 keeps today's kind names,
- * design 41 D6) as the conference and theme viewers, so every value is
- * the same as `lib/lineage/relations.ts`'s `RELATION_LABEL_JA` -- one
- * name per relation on every screen (#521 U14; pinned by
- * test/misc/ui-wording.test.ts). */
+/** Japanese relation labels for this viewer. The Focus View reads the
+ * same closed set of six relation kinds as the conference and theme
+ * viewers (`schemas/lineage-artifact-v2.schema.json` `claim.relation`:
+ * supersedes / successor / extends, and the comparison family ablation /
+ * baseline_only / contrasts), so every value equals
+ * `lib/lineage/relations.ts`'s `RELATION_LABEL_JA` -- one name per
+ * relation on every screen (#521 U14; pinned by
+ * test/misc/ui-wording.test.ts). Revisit when design 41 D6 moves v2 to
+ * its own five relation kinds. */
 export const RELATION_LABELS: Record<Relation, string> = {
   supersedes: "置換",
   successor: "後継",
