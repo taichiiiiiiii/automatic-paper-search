@@ -45,7 +45,12 @@ import {
 } from "@paperpilot/core/served-paths";
 import type { PublisherBackend } from "../durable/publisher-object.js";
 import { AppConfigError, type PublisherAppConfig, withPublisherJobToken } from "./app-config.js";
-import { type GitHubReader, STAGE3_REF, Stage3CommitClient } from "./commit-client.js";
+import {
+  type FileChange,
+  type GitHubReader,
+  STAGE3_REF,
+  Stage3CommitClient,
+} from "./commit-client.js";
 import { type FetchLike, GitHubApiError, TokenScopeError } from "./github-app.js";
 import { MAX_VERDICT_REMOVED } from "./ingest-verdict-state.js";
 import { filesDigest, RELEASE_OBJECT_PREFIX } from "./manifest-check.js";
@@ -325,6 +330,60 @@ export async function removedByFromGitHub(
   return { entries, known };
 }
 
+/**
+ * #999: the GitHub half of the ingest form's checks, shared by the
+ * ingest-verdict job and the stage-3 rollback job (`rollback-run.ts`, whose
+ * revert version Vr is T's tree as the ingest form gated it). In order:
+ * T on develop (compare T...develop ahead | identical), cursor ≤ T
+ * (compare cursor...T), every served file of the release is T's own blob
+ * except the three aggregates (which the gate rebuilds), the changed
+ * objects re-read (sha256, blob id, size, UTF-8; a dropped file refuses), a
+ * release with no change has T's tree as the verdict's, and `removed` =
+ * P(cursor) − P(T) read on GitHub. Throws ShadowBuildRefusal on any miss.
+ */
+export async function ingestReleaseOnGitHub(
+  client: GitHubReader,
+  bucket: ReleaseBucket,
+  rel: Pick<IngestRunRelease, "tip" | "files" | "tree" | "removed">,
+  cursor: string,
+): Promise<{
+  atT: Map<string, { mode: string; sha: string }>;
+  aggregate_changes: string[];
+  changes: FileChange[];
+  removed: string[];
+}> {
+  const T = rel.tip;
+  // T on develop: compare(T...develop) ahead | identical.
+  if (!(await tipOnDevelop(client, T))) throw new ShadowBuildRefusal("tip_not_on_develop", T);
+  // cursor ≤ T: compare(cursor...T) ahead | identical.
+  if (!(await isAncestorOn(client, cursor, T)))
+    throw new ShadowBuildRefusal("cursor_not_ancestor", cursor);
+  const atT = await servedBlobsAt(client, T);
+  // The ingest form gates T as it is: every served file is T's own
+  // blob, except the three aggregates, which the gate rebuilds.
+  for (const p of Object.keys(rel.files)) {
+    if (!atT.has(p)) throw new ShadowBuildRefusal("release_adds_file", p);
+  }
+  const aggregate_changes: string[] = [];
+  for (const [p, f] of Object.entries(rel.files)) {
+    const t = atT.get(p)!;
+    if (t.sha === f.git_blob && t.mode === SERVED_FILE_MODE) continue;
+    if (!(SERVED_EXACT_PATHS as readonly string[]).includes(p))
+      throw new ShadowBuildRefusal("release_not_tip", p);
+    aggregate_changes.push(p);
+  }
+  aggregate_changes.sort();
+  // Re-reads the changed objects (sha256, blob id, size, UTF-8); refuses a dropped file.
+  const changes = await changedFiles(bucket, rel, atT);
+  if (changes.length === 0 && (await client.commit(T)).tree !== rel.tree)
+    throw new ShadowBuildRefusal("gate_tree_not_tip");
+  // removed = P(cursor) − P(T), read on GitHub (the verdict's list must be exactly it).
+  const atCursor = cursor === T ? atT : await servedBlobsAt(client, cursor);
+  const removed = [...atCursor.keys()].filter((p) => !atT.has(p)).sort();
+  if (!sameList(removed, rel.removed)) throw new ShadowBuildRefusal("removed_mismatch");
+  return { atT, aggregate_changes, changes, removed };
+}
+
 // ------------------------------------------------------------ the job
 
 export interface IngestVerdictDeps {
@@ -444,13 +503,15 @@ function payloadInput(item: ClaimedItem): ShadowBuildInput | null {
 }
 
 /** Serve map of a release: what cf/shadow would serve after the job. */
-function servedOf(files: Record<string, ReleaseFile>): Map<string, { mode: string; sha: string }> {
+export function servedOf(
+  files: Record<string, ReleaseFile>,
+): Map<string, { mode: string; sha: string }> {
   return new Map(
     Object.entries(files).map(([p, f]) => [p, { mode: SERVED_FILE_MODE, sha: f.git_blob }]),
   );
 }
 
-function diffPaths(
+export function diffPaths(
   a: Map<string, { mode: string; sha: string }>,
   b: Map<string, { mode: string; sha: string }>,
 ): string[] {
@@ -658,34 +719,12 @@ async function runClaimed(
         if (job.unresolved.length > 0) {
           await observeUnresolvedOnShadow(publisher, client, job.lease, job.unresolved);
         }
-        // T on develop: compare(T...develop) ahead | identical.
-        if (!(await tipOnDevelop(client, T))) throw new ShadowBuildRefusal("tip_not_on_develop", T);
-        // cursor ≤ T: compare(cursor...T) ahead | identical.
-        if (!(await isAncestorOn(client, cursor, T)))
-          throw new ShadowBuildRefusal("cursor_not_ancestor", cursor);
-        const atT = await servedBlobsAt(client, T);
-        // The ingest form gates T as it is: every served file is T's own
-        // blob, except the three aggregates, which the gate rebuilds.
-        for (const p of Object.keys(rel.files)) {
-          if (!atT.has(p)) throw new ShadowBuildRefusal("release_adds_file", p);
-        }
-        const aggregate_changes: string[] = [];
-        for (const [p, f] of Object.entries(rel.files)) {
-          const t = atT.get(p)!;
-          if (t.sha === f.git_blob && t.mode === SERVED_FILE_MODE) continue;
-          if (!(SERVED_EXACT_PATHS as readonly string[]).includes(p))
-            throw new ShadowBuildRefusal("release_not_tip", p);
-          aggregate_changes.push(p);
-        }
-        aggregate_changes.sort();
-        // Re-reads the changed objects (sha256, blob id, size, UTF-8); refuses a dropped file.
-        const changes = await changedFiles(deps.bucket, rel, atT);
-        if (changes.length === 0 && (await client.commit(T)).tree !== rel.tree)
-          throw new ShadowBuildRefusal("gate_tree_not_tip");
-        // removed = P(cursor) − P(T), read on GitHub (the verdict's list must be exactly it).
-        const atCursor = cursor === T ? atT : await servedBlobsAt(client, cursor);
-        const removed = [...atCursor.keys()].filter((p) => !atT.has(p)).sort();
-        if (!sameList(removed, rel.removed)) throw new ShadowBuildRefusal("removed_mismatch");
+        const { aggregate_changes, changes, removed } = await ingestReleaseOnGitHub(
+          client,
+          deps.bucket,
+          rel,
+          cursor,
+        );
         const removed_by = await removedByFromGitHub(client, T, removed);
         // The served diff against what cf/shadow serves now.
         const shadowTip = await client.branchTip(SHADOW_BRANCH);
