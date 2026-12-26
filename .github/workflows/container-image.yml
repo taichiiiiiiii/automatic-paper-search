@@ -220,6 +220,49 @@ jobs:
             exit 1
           fi
 
+      - name: The Container gate's replay form runs in the image with no network as USER node (#992)
+        env:
+          # The last theme-on-demand promote commit P (2026-12-10, "Knowledge
+          # Distillation"): 4 theme files + the 3 aggregates over P^.
+          REPLAY_P: 1d5c821974910477788c417548ba8c438ff707d5
+        run: |
+          # The replay form (design 57 §5.6, D-57-23): no theme CLI; T = P^ and
+          # GitHub's P, each from its own local tarball (codeload stands in),
+          # both trees checked; the candidate = P^..P's theme files (P's bytes),
+          # gated in the publish form on T with P's quality as_of. P is old
+          # data under today's gate code, so the smoke needs A VERDICT (pass
+          # or fail, printed), not a pass; whether it reproduces P is what the
+          # Worker's replay-verdict job measures.
+          set -euo pipefail
+          git fetch -q --no-tags --depth=2 origin "$REPLAY_P"
+          p="$REPLAY_P"
+          p_tree="$(git rev-parse "$p^{tree}")"
+          t="$(git rev-parse "$p^1")"
+          t_tree="$(git rev-parse "$p^1^{tree}")"
+          mkdir -p replay-smoke
+          git archive --format=tar.gz --prefix="automatic-paper-search-${t}/" "$t" > replay-smoke/T.tar.gz
+          git archive --format=tar.gz --prefix="automatic-paper-search-${p}/" "$p" > replay-smoke/P.tar.gz
+          chmod -R a+rwX replay-smoke
+          docker run --rm --network none --user node -v "$PWD/replay-smoke:/smoke" \
+            -e PAPERPILOT_PACER_URL=https://pacer.invalid -e PAPERPILOT_PACER_TOKEN=placeholder \
+            -e PAPERPILOT_PACER_RUN_ID=cf-replay-smoke \
+            -e PAPERPILOT_RUN_RESULT_URL=http://run-result.paperpilot.internal/v1/summary \
+            -e PAPERPILOT_S2_API_KEY=placeholder \
+            --entrypoint node "$IMAGE" --import tsx \
+            apps/pipeline/src/lineage/theme/containerGateSmokeCli.ts \
+            --mode replay --tarball /smoke/T.tar.gz --tip "$t" --tree "$t_tree" \
+            --promoted-tarball /smoke/P.tar.gz --promoted "$p" --promoted-tree "$p_tree" \
+            --verdict-out /smoke/verdict.json 2>&1 | tee replay-smoke.log
+          jq '{mode, verdict, tip, base, event_time, as_of, changed, tree, failures}' replay-smoke/verdict.json
+          grep -E '^PAPERPILOT_RUN_REPLAY \{"promoted":"'"$p"'","base":"'"$t"'","theme_files":4,"aggregates":3,"event_time":"[0-9T:Z-]{20}"' replay-smoke.log
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"(pass|fail)","mode":"publish"' replay-smoke.log
+          test "$(jq -r '.tip + " " + .base + " " + .mode' replay-smoke/verdict.json)" = "$t $t publish"
+          echo "replay verdict: $(jq -r .verdict replay-smoke/verdict.json); gated tree == P's tree: $(test "$(jq -r .tree replay-smoke/verdict.json)" = "$p_tree" && echo yes || echo no)"
+          if grep -n 'global pacer' replay-smoke.log; then
+            echo "::error::a gate command used the global Pacer (see the lines above)"
+            exit 1
+          fi
+
       - name: PID 1 reaps orphans behind the entrypoint (#892)
         run: |
           # Through the image ENTRYPOINT (as container.start() runs it) the

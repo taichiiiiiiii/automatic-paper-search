@@ -424,8 +424,11 @@ export interface ReleaseRunRecord {
   startedAt: number;
   endedAt?: number;
   summary?: RunSummary;
-  /** #968: `mode: "ingest"` = a run of the gate's ingest form (release kind `ingest`). */
-  gate?: { tip: string; tree: string; mode?: "ingest" };
+  /**
+   * #968: `mode: "ingest"` = a run of the gate's ingest form (release kind
+   * `ingest`). #992: `replay` is the publish form on T (release kind `publish`).
+   */
+  gate?: { tip: string; tree: string; mode?: "ingest" | "replay" };
   release?: ReleaseRecord;
 }
 

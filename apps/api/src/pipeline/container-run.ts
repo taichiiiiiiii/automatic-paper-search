@@ -7,7 +7,7 @@
 
 import { buildEgressPolicy, egressInterceptHosts } from "../egress/index.js";
 import {
-  isIngestGate,
+  isNoCliGate,
   PIPELINE_INSTANCE,
   PIPELINE_MAX_RUN_MS,
   PIPELINE_RESULT_HOST,
@@ -104,9 +104,12 @@ export interface PipelineRunRecord {
     tip: string;
     tree: string;
     overlap?: false;
-    mode?: "ingest";
+    mode?: "ingest" | "replay";
     cursor?: string;
     cursor_tree?: string;
+    /** #992: the replay form's promote commit P and its tree. */
+    promoted?: string;
+    promoted_tree?: string;
   };
   /** #890: the shadow release version of a gated run (objects, draft, outcome). */
   release?: ReleaseRecord;
@@ -556,13 +559,13 @@ async function startLocked(
   // the catch-all deny, so every other outbound request is refused.
   // #884: T's tarball host only for a run that gates.
   // #968: an ingest run (no theme CLI) gets ONLY the gate's tarball host:
-  // no Pacer, no API host.
+  // no Pacer, no API host. #992: so does a replay run.
   const policy = buildEgressPolicy(env.EGRESS_PACER_ORIGIN);
   const cliHosts = new Set(egressInterceptHosts(policy));
   const hosts =
     snapshot !== undefined
       ? []
-      : isIngestGate(spec.gate)
+      : isNoCliGate(spec.gate)
         ? egressInterceptHosts(policy, { gate: true }).filter((h) => !cliHosts.has(h))
         : egressInterceptHosts(policy, { gate: spec.gate !== undefined });
   phase("checks");

@@ -139,6 +139,8 @@ export const GATE_ERROR_REASONS = [
   "timed_out",
   // #895: the wrapper could not lock the run's egress (gate not run)
   "egress_lock_failed",
+  // #992: a replay whose P^..P is not a theme promote (gate not run)
+  "not_a_promote",
 ] as const;
 const GATE_VERDICT_KEYS = [
   "verdict",
