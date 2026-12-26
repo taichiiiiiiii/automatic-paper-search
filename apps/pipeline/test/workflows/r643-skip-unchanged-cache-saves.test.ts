@@ -52,13 +52,15 @@ describe("theme-on-demand generate: cache saves only when changed (#643)", () =>
     expect(at("Save topic-embedding vectors")).toBeGreaterThan(
       at("Fingerprint the caches to save"),
     );
-    expect(after.if).toBe("always() && steps.cpu_gate.outputs.drift != 'true'");
+    expect(after.if).toBe(
+      "always() && steps.cpu_gate.outputs.drift != 'true' && steps.rerun_guard.outcome == 'success'",
+    );
     expect(before.if).toBeUndefined();
   });
 
   it("saves the fetch cache even after a failure, unless unchanged", () => {
     expect(fetchSave.if).toBe(
-      "always() && steps.cpu_gate.outputs.drift != 'true' && (steps.cache_after.outputs.fetch == '' || steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch)",
+      "always() && steps.cpu_gate.outputs.drift != 'true' && steps.rerun_guard.outcome == 'success' && (steps.cache_after.outputs.fetch == '' || steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch)",
     );
   });
 
@@ -262,6 +264,7 @@ describe("cache fingerprints: large caches and failures (#652)", () => {
       const js = cond
         .replace(/\b(always|success)\(\)/g, "true")
         .replace(/steps\.cpu_gate\.outputs\.drift/g, JSON.stringify("false"))
+        .replace(/steps\.rerun_guard\.outcome/g, JSON.stringify("success"))
         .replace(/steps\.cache_before\.outputs\.(fetch|vectors)/g, JSON.stringify(b))
         .replace(/steps\.cache_after\.outputs\.(fetch|vectors)/g, JSON.stringify(a))
         .replaceAll("==", "===")

@@ -238,5 +238,11 @@ describe("#791 S5: regen-retry never treats a cancelled regen as a failure", () 
     // #948: the only run listing allowed is the queued / in_progress check.
     for (const m of raw.matchAll(/gh run [^\n]*/g))
       expect(m[0]).toMatch(/-s "\$st"|-s (queued|in_progress|pending|waiting|requested)/);
+    // #957: exactly the five not-yet-finished states, in this order (adding
+    // `completed` / `success` would block every retry; dropping one would let
+    // a duplicate through).
+    expect(raw.match(/for st in [^\n]*/g)).toEqual([
+      "for st in queued in_progress pending waiting requested; do",
+    ]);
   });
 });

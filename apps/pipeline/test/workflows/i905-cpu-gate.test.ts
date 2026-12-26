@@ -353,12 +353,14 @@ printf '%s\\n' "$@" > "${log}"
       (x) => x.name === "Save upstream fetch cache",
     );
     expect(tod?.if).toBe(
-      "always() && steps.cpu_gate.outputs.drift != 'true' && (steps.cache_after.outputs.fetch == '' || steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch)",
+      "always() && steps.cpu_gate.outputs.drift != 'true' && steps.rerun_guard.outcome == 'success' && (steps.cache_after.outputs.fetch == '' || steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch)",
     );
     const regen = steps(jobOf("regen-themes.yml", "generate")).find(
       (x) => x.name === "Save upstream fetch cache",
     );
-    expect(regen?.if).toBe("always() && steps.cpu_gate.outputs.drift != 'true'");
+    expect(regen?.if).toBe(
+      "always() && steps.cpu_gate.outputs.drift != 'true' && steps.rerun_guard.outcome == 'success'",
+    );
   });
 
   it("C2: the regen-themes concurrency group queues (queue: max), so a cpu-retry dispatch is not displaced", () => {

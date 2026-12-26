@@ -133,7 +133,7 @@ describe("#948 cpu-retry", () => {
       });
       it("re-run attempt 3 checks attempts 1 and 2", () => {
         const { bin, log } = fakeGh(
-          `if [ "$1 $2" = "run list" ]; then exit 0; fi\nif [ "$1" = "api" ]; then printf 'api %s\\n' "$2" >> @LOG@; case "$2" in */attempts/1/jobs) echo 1;; *) echo 0;; esac; exit 0; fi\nprintf '%s\\n' "$@" >> @LOG@`,
+          `if [ "$1 $2" = "run list" ]; then exit 0; fi\nif [ "$1" = "api" ]; then printf 'api %s\\n' "$2" >> @LOG@; case "$2" in */attempts/1/jobs*) echo 1;; *) echo 0;; esac; exit 0; fi\nprintf '%s\\n' "$@" >> @LOG@`,
         );
         const e: Record<string, string> = {
           PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,

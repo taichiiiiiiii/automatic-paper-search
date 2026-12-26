@@ -53,7 +53,9 @@ describe("regen-themes.yml upstream fetch cache (#519 option b)", () => {
 
   it("saves even when the build failed, and never caches the classifier cache, models or embeddings", () => {
     // #905 C1: not after a drift-side CPU stop (stripped checkout)
-    expect(save.if).toBe("always() && steps.cpu_gate.outputs.drift != 'true'");
+    expect(save.if).toBe(
+      "always() && steps.cpu_gate.outputs.drift != 'true' && steps.rerun_guard.outcome == 'success'",
+    );
     expect(String(save.uses)).toMatch(/^actions\/cache\/save@[0-9a-f]{40}/);
     expect(String(restore.uses)).toMatch(/^actions\/cache\/restore@[0-9a-f]{40}/);
     const paths = String(save.with.path);
