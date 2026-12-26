@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3: 影のロールバックの仕事と、自動修復・毎日の検査の練習（Refs #999 #875、design 57 D-57-25〜27）
+
+- 運用者の仕事 `POST /api/publisher-jobs/rollback-run`（`PUBLISHER_TOKEN`、`PUBLISHER_ENABLED=1` の間だけ）: 影のチャネルの待っているロールバックを、develop の先端 T の ingest の形の判定で最後まで進める。悪い影の版が変えたパスで T が戻し先と同じなら、T の木を `cf/shadow` に commit して切り替え、取り込みの止め（`*` の hold）を外す。それ以外は止まった（stuck）・保留（held）・変更なし（unchanged）のどれかで必ず終わり、記録が「進行中」のまま残らない。prod のチャネルは断る。
+- theme build の影に影だけの練習の印 `drill: "skip_flip"`: commit の後で切り替えをわざと飛ばし（知らせ `drill_skip_flip`）、5〜10 分で自動修復が切り替えることを確かめられる。ほかの仕事・公開の op では断る。
+- runbook に A3・A4・A5 の練習の手順（A4 はオーナーの手元で `cf/shadow` に `apps/**` を触る App の commit を作り、翌朝の検査で見つけて閉じる）。本番の公開の経路・公開データ・公開の基準は変えていない。
+
 ### Fixed — 再生の run を theme build と見分ける印（#992、PR #994 のレビュー、design 57 D-57-24）
 
 - 再生（`gate.mode: "replay"`）の run の release は kind `publish` で theme build と同じ形だったので、`shadow-build` が再生の release を `cf/shadow` に commit する、`replay-verdict` が T = P^ の theme build や別の P′ の再生を P の再生として記録する（以後 `already_applied` のまま）という取り違えがあった。run の記録の `promoted`・`promoted_tree` を、再生の run の目録（`replay`）と `gate.json` の R2 customMetadata に付け、`shadow-build` は印のある release を 409 `replay_release` で断り（GitHub にも DO にも書かない）、`replay-verdict` は印が P と P の tree に一致する run だけを受ける（違えば `not_a_replay`、何も記録しない）。
