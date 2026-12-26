@@ -134,6 +134,8 @@ describe("#845 wrangler config: the R2 binding is only in the pipeline Worker", 
     expect(text).not.toContain("SHADOW_R2");
     expect(readJsonc("wrangler.jsonc").r2_buckets).toEqual([
       { binding: "RELEASES_BUCKET", bucket_name: PIPELINE_SHADOW_BUCKET },
+      // #963 4: the prod channel's own private bucket (never in the pipeline config).
+      { binding: "PROD_RELEASES_BUCKET", bucket_name: "paperpilot-releases-prod" },
     ]);
     // nor the preview config
     expect(readFileSync(join(apiRoot, "wrangler.preview.jsonc"), "utf8")).not.toContain(
