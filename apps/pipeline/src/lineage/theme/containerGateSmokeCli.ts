@@ -45,13 +45,14 @@ export function servedShasOfTarball(tarball: string): Map<string, string> {
   const dir = mkdtempSync(join(tmpdir(), "replay-p-"));
   const out = new Map<string, string>();
   try {
-    execFileSync(
-      "tar",
-      ["-xzf", tarball, "--strip-components=1", "-C", dir, "--include=*/data/published/*"],
-      {
-        stdio: "ignore",
-      },
-    );
+    // GNU tar (the image) needs --wildcards for a member pattern; bsdtar (macOS) globs by default.
+    const base = ["-xzf", tarball, "--strip-components=1", "-C", dir];
+    const pattern = "*/data/published/*";
+    try {
+      execFileSync("tar", [...base, "--wildcards", pattern], { stdio: "ignore" });
+    } catch {
+      execFileSync("tar", [...base, pattern], { stdio: "ignore" });
+    }
     const walk = (rel: string): void => {
       for (const name of readdirSync(join(dir, rel))) {
         const r = rel === "" ? name : `${rel}/${name}`;
