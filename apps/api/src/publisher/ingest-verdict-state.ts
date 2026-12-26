@@ -251,7 +251,9 @@ export function recordIngestVerdict(
  * rebuild (it is not a refusal: the flipped commit replaces it), and so is
  * the rebuild its refused repair queued when the repair came first. A run
  * stranded more than once leaves a chain; it is walked through the ingest
- * versions that never flipped.
+ * versions that never flipped. Past the first step only ingest versions are
+ * settled: a committed version of another kind stays for the repair, which
+ * supersedes it with a rebuild.
  */
 function settleStranded(s: PublisherState, ctx: RuleContext, flipped: VersionRow): void {
   const parentOf = (sha: string | null): string | undefined =>
@@ -259,6 +261,7 @@ function settleStranded(s: PublisherState, ctx: RuleContext, flipped: VersionRow
   const settled: string[] = [];
   const seen = new Set<string>();
   let sha = parentOf(flipped.publisher_commit);
+  let first = true;
   while (sha !== undefined && !seen.has(sha)) {
     seen.add(sha);
     let stranded = false;
@@ -269,13 +272,14 @@ function settleStranded(s: PublisherState, ctx: RuleContext, flipped: VersionRow
         old.publisher_commit !== sha
       )
         continue;
-      if (old.state === "committed") old.state = "superseded";
+      if (old.state === "committed" && (first || old.kind === "ingest")) old.state = "superseded";
       if (old.kind === "ingest" && old.state === "superseded" && old.flipped_at === null) {
         settled.push(old.version_id);
         stranded = true;
       }
     }
     sha = stranded ? parentOf(sha) : undefined;
+    first = false;
   }
   if (settled.length > 0) settleRepairRebuilds(s, ctx.now, flipped.channel, settled);
 }
