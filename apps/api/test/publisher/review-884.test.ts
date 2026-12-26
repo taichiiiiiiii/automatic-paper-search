@@ -65,7 +65,7 @@ describe("#884: the verdict's form must be the job's", () => {
     const { lease } = await claimJob(w);
     const { T, binding } = buildPublish(w, "gamma", "gamma-1");
     const reg = (gate: unknown) =>
-      w.call("register_version", {
+      w.registerAsJob({
         lease_id: lease,
         version_id: w.newVersionId(),
         base_tip: T,
@@ -98,7 +98,7 @@ describe("#884: the verdict's form must be the job's", () => {
     await w2.enqueueIngest();
     const j = await claimJob(w2);
     const T2 = w2.git.tip("develop");
-    const r2 = await w2.call("register_version", {
+    const r2 = await w2.registerAsJob({
       lease_id: j.lease,
       version_id: w2.newVersionId(),
       base_tip: T2,
@@ -118,7 +118,7 @@ describe("#884: verdict ↔ output binding (tree at ledger_created, files at pre
     const vid = w.newVersionId();
     expect(
       (
-        await w.call("register_version", {
+        await w.registerAsJob({
           lease_id: lease,
           version_id: vid,
           base_tip: T,
@@ -189,7 +189,7 @@ describe("#884: verdict ↔ output binding (tree at ledger_created, files at pre
     const vid = w.newVersionId();
     expect(
       (
-        await w.call("register_version", {
+        await w.registerAsJob({
           lease_id: lease,
           version_id: vid,
           base_tip: T2,

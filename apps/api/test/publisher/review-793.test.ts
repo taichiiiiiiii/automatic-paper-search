@@ -300,7 +300,7 @@ describe("#793 review: early refusals and alerts", () => {
     const base = w.git.tip("develop");
     expect(
       (
-        await w.call("register_version", {
+        await w.registerAsJob({
           lease_id: lease,
           version_id: vid,
           base_tip: base,
