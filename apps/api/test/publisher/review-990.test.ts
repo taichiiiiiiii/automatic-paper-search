@@ -56,20 +56,22 @@ function shadowJob(
     commit: string;
     parent: string;
     cursor_from: string;
-    outcome: "failed" | "flip";
+    outcome: "failed" | "flip" | "fail_then_flip";
+    channel?: "shadow" | "prod";
   },
 ) {
+  const channel = job.channel ?? "shadow";
   const c = ctxAt(T0 + step * 60_000);
   enqueue(
     s,
     c,
     {
       kind: job.kind,
-      channel: "shadow",
+      channel,
       ...(job.request_id ? { request_id: job.request_id } : {}),
       payload: job.kind === "publish" ? { event_time: EVENT } : run(`r${job.version}`),
     },
-    MARKED,
+    channel === "shadow" ? MARKED : undefined,
   );
   const cl = claim(s, c);
   const l = cl.body.lease_id as string;
@@ -87,21 +89,26 @@ function shadowJob(
   ledgerCreated(s, c, l, {
     version_id: vid(job.version),
     commit_sha: job.commit,
-    parent_shas: [job.parent, T],
+    parent_shas: channel === "shadow" ? [job.parent, T] : [T],
     commit_tree: SHA("e"),
   });
-  prepareCommit(
+  const pc = prepareCommit(
     s,
     c,
     l,
     {
       version_id: vid(job.version),
-      manifest_key: `releases/shadow/20261226T00${String(step).padStart(2, "0")}00Z-${vid(job.version)}.json`,
+      manifest_key: `releases/${channel}/20261226T00${String(step).padStart(2, "0")}00Z-${vid(job.version)}.json`,
     },
     { ok: true, reasons: [], files_sha256: GATE_FILES },
   );
+  expect(pc.status, JSON.stringify(pc.body)).toBe(200);
   const ru = refUpdated(s, c, l, { version_id: vid(job.version) });
   expect(ru.status, JSON.stringify(ru.body)).toBe(200);
+  if (job.outcome === "fail_then_flip") {
+    // The request is marked failed (e.g. a blocked-publish path) while its own version is still live.
+    s.requests[job.request_id!]!.status = "failed";
+  }
   if (job.outcome === "failed") {
     const d = done(s, c, l, { outcome: "failed" });
     expect(d.status, JSON.stringify(d.body)).toBe(200);
@@ -109,7 +116,7 @@ function shadowJob(
   }
   const f = flip(s, c, l, {
     version_id: vid(job.version),
-    expected_epoch: pointerOf(s, "shadow").epoch,
+    expected_epoch: pointerOf(s, channel).epoch,
   });
   expect(f.status, JSON.stringify(f.body)).toBe(200);
   expect(done(s, c, l, { outcome: "done" }).status).toBe(200);
@@ -177,6 +184,56 @@ describe("#990 2: a later shadow publish flip does not publish a failed request"
     expect(s.requests[rid]!.status).toBe("failed");
     expect(alertsOf(s, "request_published_after_failure")).toEqual([]);
     expect(alertsOf(s, "request_commit_superseded_by_ingest")).toHaveLength(1);
+  });
+});
+
+describe("#990 lows: own-version flip and prod are unaffected by the shadow-only rule", () => {
+  it("a failed shadow request's own version, flipped later, becomes published with no superseded alert", () => {
+    const s = emptyPublisherState();
+    s.cursor.shadow = SHA("1");
+    const rid = "shadow-run-own";
+    shadowJob(s, 0, {
+      kind: "publish",
+      request_id: rid,
+      version: 1,
+      commit: SHA("e"),
+      parent: SHA("5"),
+      cursor_from: SHA("1"),
+      outcome: "fail_then_flip",
+    });
+    expect(s.requests[rid]!.status).toBe("published");
+    expect(alertsOf(s, "request_commit_superseded_by_ingest")).toEqual([]);
+    expect(s.requests[rid]!.superseded_alerted).toBeUndefined();
+  });
+
+  it("a failed prod request and a later prod flip still publishes it; superseded_alerted stays undefined", () => {
+    const s = emptyPublisherState();
+    s.cursor.prod = SHA("1");
+    const rid = "prod-run-p";
+    shadowJob(s, 0, {
+      kind: "publish",
+      channel: "prod",
+      request_id: rid,
+      version: 1,
+      commit: SHA("e"),
+      parent: SHA("5"),
+      cursor_from: SHA("1"),
+      outcome: "failed",
+    });
+    expect(s.requests[rid]!.status).toBe("failed");
+    shadowJob(s, 1, {
+      kind: "publish",
+      channel: "prod",
+      request_id: "prod-run-q",
+      version: 2,
+      commit: SHA("f"),
+      parent: SHA("e"),
+      cursor_from: SHA("1"),
+      outcome: "flip",
+    });
+    expect(s.requests[rid]!.status).toBe("published");
+    expect(s.requests[rid]!.superseded_alerted).toBeUndefined();
+    expect(alertsOf(s, "request_commit_superseded_by_ingest")).toEqual([]);
   });
 });
 

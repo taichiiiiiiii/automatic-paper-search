@@ -1428,3 +1428,54 @@ describe("#990 4: claim says container:false", () => {
     expect(Object.values(state().queue).map((i) => i.state)).toEqual(["pending"]);
   });
 });
+
+describe("#990 3: ingest_run_pending names pending_run_id to the operator", () => {
+  const pendA = async () => {
+    const a = writeIngestRun(T, C);
+    const enq = await publisher("enqueue_container", {
+      kind: "ingest",
+      channel: "shadow",
+      payload: { ...input(a) },
+    });
+    expect(enq.status).toBe(200);
+    return a;
+  };
+
+  it("runIngestVerdict(B) while A is pending: enqueue stage, pending_run_id = A", async () => {
+    const a = await pendA();
+    const b = writeIngestRun(T, C);
+    const out = await runIngestVerdict(deps(), input(b));
+    expect(out).toMatchObject({
+      ok: false,
+      stage: "enqueue",
+      error: "ingest_run_pending",
+      pending_run_id: a.run,
+    });
+  });
+
+  it("the route's 409 body carries pending_run_id", async () => {
+    const a = await pendA();
+    const b = writeIngestRun(T, C);
+    const res = await createPublisherJobsHandler({
+      publisher: () => publisher,
+      fetch: gh.fetch,
+      now: () => clock,
+      sleep: async () => {},
+    })(
+      new Request("https://api.test/api/publisher-jobs/ingest-verdict", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json" },
+        body: JSON.stringify(input(b)),
+      }),
+      {
+        ...APP_ENV,
+        PUBLISHER_ENABLED: "1",
+        PUBLISHER_TOKEN: "tok",
+        RELEASES_BUCKET: bucket,
+      } as unknown as Env,
+      "ingest-verdict",
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "ingest_run_pending", pending_run_id: a.run });
+  });
+});
