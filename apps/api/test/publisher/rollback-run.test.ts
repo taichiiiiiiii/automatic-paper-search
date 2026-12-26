@@ -39,6 +39,7 @@ import {
   GATE_VERDICT_SCHEMA,
   type PublisherState,
   type QueueItem,
+  ROLLBACK_JOB_CHANNEL,
   type RollbackRecord,
   rollbackPlanInput,
   rollbackRunPrecheck,
@@ -857,5 +858,215 @@ describe("shadow-build drill skip_flip (A3: commit succeeded, flip failed → th
     const bad = await handler(req("tok"), env, "rollback-run");
     expect(bad.status).toBe(400);
     expect(await bad.json()).toMatchObject({ error: "invalid_body" });
+  });
+});
+
+// ------------------------------------------------------------ #1001 lows
+
+/** A backend that answers `stop` ops itself (a Worker that died / a DO refusal) and passes the rest on. */
+function intercept(
+  fake: (opName: string, body: Record<string, unknown>) => Response | undefined,
+  seen: Array<{ op: string; body: Record<string, unknown> }> = [],
+): PublisherBackend {
+  const inner = publisher;
+  return async (name, body) => {
+    seen.push({ op: name, body: body as Record<string, unknown> });
+    return fake(name, body as Record<string, unknown>) ?? inner(name, body as never);
+  };
+}
+
+describe("#1001 1: a stop between flip and done leaves no rollback item behind", () => {
+  it("flip ok, done never called → the item is already done; no lease expiry, no pending item, the next claim skips it", async () => {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const stopped = intercept((name) => {
+      if (name === "done") throw new Error("worker stopped before done");
+      return undefined;
+    });
+    await expect(
+      runRollbackRun({ ...deps(), publisher: stopped }, rbInput(rb, writeRun("ingest", C, C))),
+    ).rejects.toThrow("worker stopped");
+    let s = state();
+    const itemId = s.rollbacks[rb]!.queue_item_id;
+    expect(s.rollbacks[rb]!.state).toBe("done");
+    expect(s.queue[itemId]).toMatchObject({ state: "done", outcome: "done" });
+    clock += 31 * MIN; // the lease would have run out
+    const next = await op("claim", {}); // the claim ticks first: expired leases are reclaimed
+    s = state();
+    expect(s.queue[itemId]).toMatchObject({ state: "done", outcome: "done" });
+    expect((next.body.item as { kind?: string } | null | undefined)?.kind).not.toBe("rollback");
+    expect(
+      Object.values(state().queue).some((i) => i.kind === "rollback" && i.state === "pending"),
+    ).toBe(false);
+  });
+
+  it("done(done) after the flip is ok (idempotent) for the same lease; another lease is still stale", async () => {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const seen: Array<{ op: string; body: Record<string, unknown> }> = [];
+    const out = await runRollbackRun(
+      { ...deps(), publisher: intercept(() => undefined, seen) },
+      rbInput(rb, writeRun("ingest", C, C)),
+    );
+    expect(out).toMatchObject({ ok: true, state: "reverted" });
+    const lease = seen.find((x) => x.op === "flip")!.body.lease_id;
+    expect(await op("done", { lease_id: lease, outcome: "done" })).toMatchObject({ status: 200 });
+    expect((await op("done", { lease_id: "l-other", outcome: "done" })).status).toBe(409);
+    expect((await op("done", { lease_id: lease, outcome: "retry" })).status).toBe(409);
+  });
+});
+
+describe("#1001 2: a refused done(stuck|held) leaves the plan's refusals / held themes behind", () => {
+  it("DO answers 409 stuck_after_commit → done(failed) carries refused + held; the record and the alert keep them", async () => {
+    const h = await shadowHistory(
+      new Map([...servedAt(C), [BETA, '{"theme":"beta","build":1}\n']]),
+    );
+    const rb = await startRollback(h.vp);
+    const T2 = gh.seedCommit([C], { [BETA]: null });
+    gh.refs.set("heads/develop", T2);
+    const seen: Array<{ op: string; body: Record<string, unknown> }> = [];
+    const refusing = intercept(
+      (name, body) =>
+        name === "done" && body.outcome === "stuck"
+          ? new Response(JSON.stringify({ error: "stuck_after_commit" }), { status: 409 })
+          : undefined,
+      seen,
+    );
+    const out = await runRollbackRun(
+      { ...deps(), publisher: refusing },
+      rbInput(rb, writeRun("ingest", T2, C)),
+    );
+    expect(out).toMatchObject({
+      ok: false,
+      error: "stuck_stuck_after_commit",
+      item_outcome: "failed",
+    });
+    const failed = seen.find((x) => x.op === "done" && x.body.outcome === "failed")!;
+    expect(failed.body.refused).toEqual([
+      { path: BETA, reason: "removed on develop after the bad version" },
+    ]);
+    expect(failed.body.held_slugs).toEqual([]);
+    const s = state();
+    expect(s.rollbacks[rb]!.state).toBe("stuck");
+    expect(s.rollbacks[rb]!.stuck_refusals).toEqual([
+      { path: BETA, reason: "removed on develop after the bad version" },
+    ]);
+    expect(s.alerts.find((a) => a.kind === "job_failed")!.detail).toContain(BETA);
+  });
+
+  it("a refused done(held) keeps the held themes on the record and the alert", async () => {
+    const vp = await runIngestVerdict(deps(), runInput(writeRun("ingest", C, c0)));
+    if (!vp.ok) throw new Error("vp");
+    const T1 = gh.seedCommit([C], { [GAMMA]: '{"theme":"gamma"}\n' });
+    gh.refs.set("heads/develop", T1);
+    await runIngestVerdict(deps(), runInput(writeRun("ingest", T1, C)));
+    const rb = await startRollback(vp.version_id!);
+    const refusing = intercept((name, body) =>
+      name === "done" && body.outcome === "held"
+        ? new Response(JSON.stringify({ error: "rollback_version_flipped" }), { status: 409 })
+        : undefined,
+    );
+    const out = await runRollbackRun(
+      { ...deps(), publisher: refusing },
+      rbInput(rb, writeRun("ingest", T1, T1)),
+    );
+    expect(out).toMatchObject({ ok: false, held_slugs: ["gamma"] });
+    const s = state();
+    expect(s.rollbacks[rb]).toMatchObject({ state: "stuck", held_slugs: ["gamma"] });
+    expect(s.alerts.find((a) => a.kind === "job_failed")!.detail).toContain("held: gamma");
+  });
+});
+
+describe("#1001 3: stage-4 guards", () => {
+  it("ROLLBACK_JOB_CHANNEL is shadow (D-57-21 aggregate trust, D-57-22 verdict binding come first for prod)", () => {
+    expect(ROLLBACK_JOB_CHANNEL).toBe("shadow");
+  });
+
+  it("the rollback job's Vr row carries container: true", async () => {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const out = await runRollbackRun(deps(), rbInput(rb, writeRun("ingest", C, C)));
+    if (!out.ok) throw new Error("run");
+    const s = state();
+    expect(s.versions[out.version_id!]!.container).toBe(true);
+  });
+});
+
+describe("#1001 4: the cursor's move is reported", () => {
+  it("an unmoved cursor reports no removed paths", async () => {
+    // The cursor already is C = T: nothing was dropped.
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const out = await runRollbackRun(deps(), rbInput(rb, writeRun("ingest", C, C)));
+    expect(out).toMatchObject({ ok: true, state: "reverted", removed: [], removed_count: 0 });
+  });
+
+  it("a verdict that removed paths names them (and their count) in the answer", async () => {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    // Develop moved on: T4 no longer serves BETA (no bad version touched it). The DO cursor is C.
+    const T4 = gh.seedCommit([C], { [BETA]: null });
+    gh.refs.set("heads/develop", T4);
+    const out = await runRollbackRun(deps(), rbInput(rb, writeRun("ingest", T4, C)));
+    expect(out).toMatchObject({ ok: true, state: "reverted", removed: [BETA], removed_count: 1 });
+    expect(state().cursor.shadow).toBe(T4);
+  });
+});
+
+describe("#1001 5: a narrowed rollback still serves T's whole tree (D-57-25)", () => {
+  it("slug-scoped rollback: Vr = T's tree on every path, not only the slug's directory", async () => {
+    const h = await shadowHistory(
+      new Map([
+        ...servedAt(C),
+        [ALPHA, '{"theme":"alpha","build":1}\n'],
+        [BETA, '{"theme":"beta","build":1}\n'],
+      ]),
+    );
+    const r = await op("rollback", { channel: "shadow", to_version_id: h.vp, slug: "alpha" });
+    expect(r.status).toBe(200);
+    const rb = r.body.rollback_id as string;
+    const out = await runRollbackRun(deps(), rbInput(rb, writeRun("ingest", C, C)));
+    expect(out).toMatchObject({ ok: true, state: "reverted" });
+    if (!out.ok) return;
+    expect(gh.commits.get(out.commit_sha!)!.tree).toBe(gh.commits.get(C)!.tree);
+    expect(out.changed).toEqual([ALPHA, BETA].sort());
+    const s = state();
+    expect(s.rollbacks[rb]).toMatchObject({ slug: "alpha", state: "done" });
+    expect(s.holds["shadow|*"]).toBeUndefined();
+  });
+
+  it("bad_version_ids narrowed to one of two bad versions: Vr = T's tree, the other version's paths are served as T too", async () => {
+    const h = await shadowHistory();
+    const vc = await runShadowBuild(
+      deps(),
+      runInput(
+        writeRun(
+          "publish",
+          C,
+          C,
+          new Map([
+            ...servedAt(C),
+            [ALPHA, '{"theme":"alpha","build":1}\n'],
+            [BETA, '{"theme":"beta","build":2}\n'],
+          ]),
+        ),
+      ),
+    );
+    if (!vc.ok) throw new Error("vc");
+    const r = await op("rollback", {
+      channel: "shadow",
+      to_version_id: h.vp,
+      bad_version_ids: [vc.version_id],
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.bad_version_ids).toEqual([vc.version_id]);
+    const rb = r.body.rollback_id as string;
+    const out = await runRollbackRun(deps(), rbInput(rb, writeRun("ingest", C, C)));
+    expect(out).toMatchObject({ ok: true, state: "reverted" });
+    if (!out.ok) return;
+    expect(gh.commits.get(out.commit_sha!)!.tree).toBe(gh.commits.get(C)!.tree);
+    // ALPHA came from the (not named) first build, BETA from the named one: both end as T serves them.
+    expect(out.changed).toEqual([ALPHA, BETA].sort());
+    expect(state().rollbacks[rb]).toMatchObject({ state: "done" });
   });
 });

@@ -142,6 +142,13 @@ export type RollbackRunOutcome = (
       aggregate_changes: string[];
       /** S1: other later versions also changed these paths (logged, Vp still wins). */
       conflicts: number;
+      /**
+       * #1001 4: the cursor moved cursor → T; the served paths it had and T
+       * does not (the ingest verdict's `removed`, clipped to MAX_REPORTED_REMOVED)
+       * with their total. Empty when the cursor already was T.
+       */
+      removed: string[];
+      removed_count: number;
     }
   | {
       ok: false;
@@ -156,6 +163,19 @@ export type RollbackRunOutcome = (
       held_slugs?: string[];
     }
 ) & { rollback_id: string | null };
+
+/** #1001 4: at most this many removed paths ride in the answer. */
+export const MAX_REPORTED_REMOVED = 50;
+
+/** #1001 4: what the cursor's move cursor → T dropped (answer only; the verdict gated it). */
+function removedNote(
+  removed: readonly string[],
+  from: string,
+  to: string,
+): { removed: string[]; removed_count: number } {
+  if (from === to) return { removed: [], removed_count: 0 };
+  return { removed: removed.slice(0, MAX_REPORTED_REMOVED), removed_count: removed.length };
+}
 
 type Unnamed<T> = T extends unknown ? Omit<T, "rollback_id"> : never;
 type JobOutcome = Unnamed<RollbackRunOutcome>;
@@ -470,9 +490,16 @@ async function runClaimed(
     outcome: "retry" | "failed",
     error: string,
     detail = "",
+    plan?: { refused: Array<{ path: string; reason: string }>; held: string[] },
   ): Promise<JobOutcome> => {
     // `failed` on a rollback item = the DO marks the record stuck (Vp, hold kept, alert).
-    const d = await call(publisher, "done", { lease_id: job.lease, outcome });
+    // #1001 2: a refused stuck|held hands its plan to the failed end (record + alert).
+    const max = PUBLISHER_LIMITS.maxHeldSlugs;
+    const d = await call(publisher, "done", {
+      lease_id: job.lease,
+      outcome,
+      ...(plan ? { refused: plan.refused.slice(0, max), held_slugs: plan.held.slice(0, max) } : {}),
+    });
     log(`publisher rollback-run: ${job.item.item_id} ${outcome} (${error})`);
     return {
       ok: false,
@@ -480,6 +507,7 @@ async function runClaimed(
       error,
       ...(detail ? { detail } : {}),
       item_outcome: d.status === 200 ? outcome : `${outcome}_${errorOf(d)}`,
+      ...(plan ? { refused: plan.refused, held_slugs: plan.held } : {}),
     };
   };
   // The cursor moved between the precheck and the claim: nothing written, run again.
@@ -619,7 +647,11 @@ async function runClaimed(
         refused: planned.refused.slice(0, max),
         held_slugs: planned.held.slice(0, max),
       });
-      if (d.status !== 200) return end("failed", `stuck_${errorOf(d)}`);
+      if (d.status !== 200)
+        return end("failed", `stuck_${errorOf(d)}`, "", {
+          refused: planned.refused,
+          held: planned.held,
+        });
       log(`publisher rollback-run: ${job.item.item_id} stuck (${planned.refused.length} refused)`);
       return {
         ok: false,
@@ -636,7 +668,8 @@ async function runClaimed(
         outcome: "held",
         held_slugs: planned.held,
       });
-      if (d.status !== 200) return end("failed", `held_${errorOf(d)}`);
+      if (d.status !== 200)
+        return end("failed", `held_${errorOf(d)}`, "", { refused: [], held: planned.held });
       return {
         ok: false,
         stage: "job",
@@ -667,6 +700,7 @@ async function runClaimed(
         changed: [],
         aggregate_changes: [],
         conflicts: planned.plan.conflicts.length,
+        ...removedNote(rel.removed, cursor, T),
       };
     }
     case "committed": {
@@ -694,6 +728,7 @@ async function runClaimed(
         changed: planned.changed,
         aggregate_changes: planned.aggregate_changes,
         conflicts: planned.plan.conflicts.length,
+        ...removedNote(rel.removed, cursor, T),
       };
     }
   }

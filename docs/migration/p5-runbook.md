@@ -1131,6 +1131,9 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
    - `state: "unchanged"`: `cf/shadow` がすでに Vp0 の commit で T を配っていた（Vr なし、hold は外れた）。
    - 呼ぶ前の拒み（何も書いていない）: `channel_not_shadow`・`invalid_body`（400）、`unknown_rollback`・`rollback_not_reverting`・`rollback_running`（ほかの呼び出しが lease を持つ。15 分待つ）・`cursor_mismatch`（run の cursor が DO の cursor と違う。今の `cursor.shadow` で run を作り直す）（409）。
    - `item_outcome: "retry"`（GitHub の 5xx、lease を失った、`cursor_moved`）: 同じ本文でもう一度呼ぶ。3 回使い切ると記録は `stuck`。`item_outcome: "failed"`（`tip_not_on_develop` など）: 記録は `stuck`（Vp0・hold・知らせ）。原因を直して `retry_rollback` → 新しい run。
+   - 絞ったロールバック（#1001 5、D-57-25）: `rollback` の本文に `slug`（1 テーマ）や `bad_version_ids`（悪い版の一部）を入れても、Vr は**常に T の木全体**（絞った範囲だけを戻すのではない）。計画（拒み・held・restore）だけが絞った範囲を見る。答えの `changed` には、絞った範囲の外のパスも出ることがある。
+   - 答えの `removed` / `removed_count`（#1001 4）: cursor が T へ動いたとき、cursor にあって T に無い配るパス（50 件まで）と総数。意図しない削除がないかここで見る。cursor がすでに T なら空。
+   - flip の直後に Worker が止まっても、flip がロールバックの item も終える（#1001 1）ので、約 30 分の defer は起きない。`done` を同じ lease で呼び直しても ok。`stuck` / `held` を DO が 409（`stuck_after_commit` / `rollback_version_flipped`）で断ったときは、`done(failed)` に拒みと止めたテーマを載せ、記録（`stuck_refusals` / `held_slugs`）と `job_failed` の知らせに残る。Vr の版の行には `container: true` の印が付く（段階 4 の守り、#1001 3）。
 6. 終わり: `PIPELINE_ENABLED` を削除、`/api/pipeline/status` が 404、本番の `/api/health` が受け付け、サイトが 200。
 
 **A4: 毎日の検査が `cf/shadow` の `apps/**` を触る App の commit を見つける（D-57-27）**

@@ -1792,6 +1792,7 @@ export function registerVersion(
   ctx: RuleContext,
   leaseId: unknown,
   req: RegisterVersion,
+  opts: { container?: boolean } = {},
 ): RuleResult {
   const item = leasedItem(s, leaseId, ctx.now);
   if (!item) return staleLease();
@@ -1865,7 +1866,7 @@ export function registerVersion(
     ...(proofs.cursorFrom !== undefined ? { cursor_from: proofs.cursorFrom } : {}),
     ...(proofs.aggregates !== undefined ? { aggregates_unverified: proofs.aggregates } : {}),
     ...(freshness !== undefined ? { prod_freshness: freshness } : {}),
-    container: containerVerdictJob(item),
+    container: opts.container === true || containerVerdictJob(item),
   };
   return ok({ build_epoch: item.claim_epoch });
 }
@@ -1910,7 +1911,10 @@ export function registerVersionInternal(
     return refuse(400, "cursor_from_required");
   if (containerVerdictJob(item) && req.aggregates_unverified === undefined)
     return refuse(400, "aggregates_unverified_required");
-  return registerVersion(s, ctx, leaseId, req);
+  // #1001 3 (stage-4 guard): the stage-3 rollback job's Vr is built from the
+  // Container's ingest release (D-57-21 aggregate trust, D-57-22 verdict
+  // binding), so its row carries the Container mark like an ingest's.
+  return registerVersion(s, ctx, leaseId, req, { container: item.kind === "rollback" });
 }
 
 function hasProofField(req: object): boolean {
@@ -2456,7 +2460,16 @@ export function flip(
   if (item.kind === "rebuild" && typeof item.payload.slug === "string") {
     delete s.holds[holdKey(v.channel, item.payload.slug)];
   }
-  if (item.kind === "rollback") finishRollback(s, ctx, item, v.channel, v.version_id);
+  if (item.kind === "rollback") {
+    finishRollback(s, ctx, item, v.channel, v.version_id);
+    // #1001 1: the item ends with the record, in this same step. A Worker that
+    // stops between flip and done would otherwise leave the item to its lease
+    // (pending again, ~30 min of defers). The lease id stays on the finished
+    // row so the job's `done(done)` that follows is answered ok (idempotent).
+    const lease = item.lease_id;
+    finish(s, item, "done", "done", ctx.now);
+    item.lease_id = lease;
+  }
   return ok({ epoch });
 }
 
@@ -2478,6 +2491,9 @@ export interface DoneRequest {
    * For `stuck` too (#877, required, may be empty): a stuck plan can ALSO
    * hold themes; they are merged into the record's `held_slugs`, so
    * `clear_rollback_hold` keeps requiring a checked `reverted_tip` (#805).
+   * #1001 2: `refused` / `held_slugs` also ride on `failed` of a rollback item
+   * (the DO answered 409 `stuck_after_commit` / `rollback_version_flipped`):
+   * recorded and named in the alert, never gating.
    */
   held_slugs?: string[];
   /**
@@ -2519,7 +2535,11 @@ export function done(
   req: DoneRequest,
 ): RuleResult {
   const item = leasedItem(s, leaseId, ctx.now);
-  if (!item) return staleLease();
+  if (!item) {
+    // #1001 1: `flip` already ended this rollback item; its `done(done)` is a no-op.
+    if (req.outcome === "done" && finishedByFlip(s, leaseId)) return ok({ idempotent: true });
+    return staleLease();
+  }
   const { now } = ctx;
   switch (req.outcome) {
     case "done": {
@@ -2631,7 +2651,10 @@ export function done(
           now,
           "job_failed",
           item.channel,
-          `${item.kind} ${item.item_id}${f ? ` ${f.gate} ${f.slug}` : ""}`,
+          clip(
+            `${item.kind} ${item.item_id}${f ? ` ${f.gate} ${f.slug}` : ""}` +
+              (item.kind === "rollback" ? rollbackStopNote(s, item, req) : ""),
+          ),
         );
       }
       if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", now);
@@ -2642,6 +2665,52 @@ export function done(
     default:
       return refuse(400, "bad_outcome");
   }
+}
+
+/** #1001 1: the rollback item `flip` finished, found by the lease it held. */
+function finishedByFlip(s: PublisherState, leaseId: unknown): boolean {
+  if (typeof leaseId !== "string" || leaseId === "") return false;
+  return Object.values(s.queue).some(
+    (i) =>
+      i.kind === "rollback" &&
+      i.state === "done" &&
+      i.outcome === "done" &&
+      i.lease_id === leaseId &&
+      Object.values(s.versions).some((v) => v.queue_item_id === i.item_id && v.flipped_at !== null),
+  );
+}
+
+/**
+ * #1001 2: a rollback job that ends `failed` after the DO refused its
+ * `done(stuck|held)` (409 `stuck_after_commit` / `rollback_version_flipped`)
+ * says what the plan refused and which themes it would have held. Kept on the
+ * record (held themes keep `clear_rollback_hold` asking for a checked tip) and
+ * named in the alert; best effort, a malformed list is ignored.
+ */
+function rollbackStopNote(s: PublisherState, item: QueueItem, req: DoneRequest): string {
+  const r = rollbackOf(s, item);
+  const max = PUBLISHER_LIMITS.maxHeldSlugs;
+  const refused = Array.isArray(req.refused)
+    ? req.refused
+        .filter(
+          (x) =>
+            typeof x === "object" &&
+            x !== null &&
+            typeof x.path === "string" &&
+            typeof x.reason === "string",
+        )
+        .slice(0, max)
+        .map((x) => ({ path: clip(x.path), reason: clip(x.reason) }))
+    : [];
+  const held = req.held_slugs === undefined ? [] : (parseHeldSlugs(req.held_slugs, true) ?? []);
+  if (r && refused.length > 0) r.stuck_refusals = refused;
+  if (r && held.length > 0) r.held_slugs = [...new Set([...(r.held_slugs ?? []), ...held])].sort();
+  return (
+    (held.length > 0 ? `; held: ${held.join(", ")}` : "") +
+    (refused.length > 0
+      ? `; refused: ${refused.map((x) => `${x.path} (${x.reason})`).join(", ")}`
+      : "")
+  );
 }
 
 /** §5.5: the image does not cover T yet — wait (not an attempt), at most 30 min, then fail + alert. */
@@ -3520,7 +3589,12 @@ function rollbackJobRow(v: VersionRow): RollbackJobVersionRow {
   };
 }
 
-/** #999: the stage-3 rollback job runs on the shadow channel only (prod stays closed). */
+/**
+ * #999: the stage-3 rollback job runs on the shadow channel only (prod stays
+ * closed). #1001 3: pinned by a contract test — moving it to prod needs the
+ * stage-4 work of D-57-21 (Container aggregates are not trusted for prod) and
+ * D-57-22 (a Container verdict is bound to the DO cursor and T) first.
+ */
 export const ROLLBACK_JOB_CHANNEL: Channel = "shadow";
 /** #999: at most this many extra version rows per `rollback_plan_input` call. */
 export const ROLLBACK_PLAN_MAX_VERSIONS = 64;
