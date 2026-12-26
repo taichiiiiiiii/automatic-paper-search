@@ -423,7 +423,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 ### GitHub Secrets と environments
 
-「登録」は `gh secret list`・`gh api repos/<repo>/environments/<env>/secrets` で確かめる（下は 2026-12-23 時点）。未登録のものは workflow が参照するだけの任意の secret（空なら使わない）。
+「登録」は `gh secret list`・`gh api repos/<repo>/environments/<env>/secrets` で確かめる（下は 2026-12-26 時点）。未登録のものは workflow が参照するだけの任意の secret（空なら使わない）。
 
 | 名前 | 使う workflow | 用途 | 登録 |
 |---|---|---|:--:|
@@ -434,6 +434,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `PAPERPILOT_PACER_TOKEN` | theme-on-demand、regen-themes、collect-weekly、conference-lineage-regen、pacer-measure、snapshot-capture、pipeline-deploy | 全体 Pacer（design 56 段階 1）の認証トークン。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
 | `PAPERPILOT_PIPELINE_TOKEN` | pipeline-deploy、snapshot-capture | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy` が Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ）。`snapshot-capture` は snapshot を置くときに読む | ✅ |
 | `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | pipeline-deploy | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。無ければ deploy の前に止まる） | ✅ |
+| `PAPERPILOT_INGEST_TOKEN` | regen-themes、theme-feeds、collect-weekly | 段階 3 の取り込みの影（#964）の bearer。Worker `paperpilot-themes` の secret `PUBLISHER_INGEST_TOKEN` と同じ値で、`ingest-shadow` の job の投稿の step の env にだけ渡す。job は変数 `PAPERPILOT_INGEST_SHADOW` がちょうど `on` のときだけ動く（今は無いので skip） | ✅ |
 | `PAPERPILOT_GEMINI_API_KEY` | regen-themes、theme-on-demand、pacer-measure | 予備の分類器（任意） | 未登録 |
 | `S2_API_KEY` | collect-weekly、conference-lineage-regen | 旧名の予備（`PAPERPILOT_S2_API_KEY` が空のとき。任意） | 未登録 |
 | `GROQ_API_KEY` | collect-weekly | 旧名の予備（`PAPERPILOT_GROQ_API_KEY` が空のとき。任意） | 未登録 |
@@ -447,8 +448,19 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 - `cloudflare-pages-production`: secret なし。どのジョブも `environment:` に書かない。`record` ジョブが REST API で書く「正常に出た SHA の台帳」。ジョブに `environment:` を書くと smoke の前に成功扱いの Deployment ができてしまうので、名前を分けている。
 - `cloudflare-pipeline-deploy`: `pipeline-deploy` の deploy のジョブだけが使う（`develop` だけ）。secret `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`（2026-12-23 登録。Containers Edit・Workers Scripts Edit、90 日。無ければ deploy の前に止まる）。
 - `github-pages`: `legacy-redirects.yml` だけが使う。
-- リポジトリの変数（secret ではない。`gh variable list` で名前一覧を見る）: `PAPERPILOT_PACER_URL`（全体 Pacer の Worker の origin。`https`。`PAPERPILOT_PACER_TOKEN` と両方あるときだけ全体 Pacer が有効）・`PAPERPILOT_ARXIV_HTML`・`PAPERPILOT_CROSSREF_REFERENCES`・`PAPERPILOT_DBLP_VENUES`（登録済み）。未登録の `PAPERPILOT_ARXIV_HTML_MAX_FETCHES`・`PAPERPILOT_GROQ_RPM`・`PAPERPILOT_LINEAGE_LLM`・`PAPERPILOT_S2_DESCENDANT_SEARCH` は workflow が参照するだけの任意の変数（空なら CLI の既定値。`PAPERPILOT_LINEAGE_LLM` は既定で `off`）。
-- Worker の secret `GH_DISPATCH_PAT`（fine-grained、このリポジトリのみ、Actions: Read & write）は Cloudflare 側に置く。
+- リポジトリの変数（secret ではない。`gh variable list` で名前一覧を見る）: `PAPERPILOT_PACER_URL`（全体 Pacer の Worker の origin。`https`。`PAPERPILOT_PACER_TOKEN` と両方あるときだけ全体 Pacer が有効）・`PAPERPILOT_ARXIV_HTML`・`PAPERPILOT_CROSSREF_REFERENCES`・`PAPERPILOT_DBLP_VENUES`（登録済み）。`PAPERPILOT_INGEST_SHADOW` は段階 3 の取り込みの影のスイッチ（ちょうど `on` のときだけ `regen-themes`・`theme-feeds`・`collect-weekly` の `ingest-shadow` job が動く。未登録＝off）。未登録の `PAPERPILOT_ARXIV_HTML_MAX_FETCHES`・`PAPERPILOT_GROQ_RPM`・`PAPERPILOT_LINEAGE_LLM`・`PAPERPILOT_S2_DESCENDANT_SEARCH` は workflow が参照するだけの任意の変数（空なら CLI の既定値。`PAPERPILOT_LINEAGE_LLM` は既定で `off`）。
+- Worker `paperpilot-themes` の secret（Cloudflare 側。`wrangler secret list --name paperpilot-themes` で名前だけ確かめる。2026-12-26 時点）:
+
+| 名前 | 用途 | 登録 |
+|---|---|:--:|
+| `GH_DISPATCH_PAT` | テーマ依頼の dispatch（fine-grained、このリポジトリのみ、Actions: Read & write） | ✅ |
+| `PACER_TOKEN` / `PACER_ENABLED` | 全体 Pacer の認証とスイッチ（`PAPERPILOT_PACER_TOKEN` と同じ値） | ✅ |
+| `GITHUB_APP_PRIVATE_KEY` | 段階 3 の Publisher の GitHub App `paperpilot-publisher-taichiiiiiiii` の秘密鍵（PKCS#8 に変換して入れる）。App ID・installation ID は `wrangler.jsonc` の `vars`（`GITHUB_APP_ID`・`GITHUB_APP_INSTALLATION_ID`、秘密ではない） | ✅ |
+| `PUBLISHER_TOKEN` | `/api/publisher/*`・`/api/publisher-jobs/*` のオペレーターの bearer | ✅ |
+| `PUBLISHER_INGEST_TOKEN` | 取り込みの影の端点の bearer（GitHub の `PAPERPILOT_INGEST_TOKEN` と同じ値。`PUBLISHER_TOKEN` と同じ値にしない）。入れ替えの間だけ旧い値を `PUBLISHER_INGEST_TOKEN_PREVIOUS` に置く | ✅（`_PREVIOUS` は入れ替えの間だけ） |
+| `PUBLISHER_ENABLED` | Publisher のスイッチ（ちょうど `1` のときだけ有効。無ければ Publisher の route は 404） | 未設定（無効） |
+
+  2026-12-26 に `paperpilot-themes` から `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY` を外した（Container の鍵は `paperpilot-pipeline` にだけ置く）。手順・期限は `docs/migration/p5-runbook.md` の「運用: 秘密と期限」。
 
 ---
 
@@ -588,4 +600,4 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 ---
 
-*最終更新: 2026-12-26（`queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
+*最終更新: 2026-12-26（Secrets の表に段階 3 の Publisher の secret・取り込みトークン・`PAPERPILOT_INGEST_SHADOW` を反映。同日: `queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
