@@ -34,7 +34,20 @@ export function isPublisherAppIdentity(name: string | null, email: string | null
  * apps/api `POST /api/publisher-jobs/ingest`). Shared so both sides agree.
  */
 export const INGEST_SHADOW_SCHEMA = "paperpilot-ingest-shadow-v1";
-/** The writers that post ingest shadows (one per workflow file). */
-export const INGEST_SHADOW_SOURCES = ["regen-themes", "theme-feeds", "collect-weekly"] as const;
+/**
+ * The writers that post ingest shadows (one per workflow file). #992: the
+ * promote commits P of theme-on-demand and the conference promotes post the
+ * same notice (repo variable `PAPERPILOT_REPLAY_SHADOW`), so every P is
+ * listed; theme-on-demand's P is then replayed through the Container gate
+ * (apps/api `replay-verdict`).
+ */
+export const INGEST_SHADOW_SOURCES = [
+  "regen-themes",
+  "theme-feeds",
+  "collect-weekly",
+  "theme-on-demand",
+  "conference-on-demand",
+  "conference-lineage-regen",
+] as const;
 /** The Worker route of the notice. */
 export const INGEST_SHADOW_ROUTE = "/api/publisher-jobs/ingest";

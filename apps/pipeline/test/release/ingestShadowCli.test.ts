@@ -206,7 +206,7 @@ describe("#964 ingestShadowCli: posting", () => {
     ).toBe(1);
     expect(n).toBe(3);
     const ok = async () => Response.json({ ok: true });
-    expect(await run(["--source", "theme-on-demand", "--commit", commit], env, ok)).toBe(2);
+    expect(await run(["--source", "conference-watch", "--commit", commit], env, ok)).toBe(2);
     expect(await run(["--source", "regen-themes", "--commit", "HEAD"], env, ok)).toBe(2);
     expect(await run(argv, { ...env, GITHUB_RUN_ID: "" }, ok)).toBe(2);
     expect(await run(argv, { ...env, PAPERPILOT_INGEST_TOKEN: "" }, ok)).toBe(1);

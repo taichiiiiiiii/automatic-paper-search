@@ -223,6 +223,45 @@ jobs:
             "$RUNNER_TEMP/candidate" "$msg" \
             "data/published/$CONF" "data/inputs/$CONF" "data/config/conference-copy/$CONF.json"
 
+  # #992 (design 57 §5.6, D-57-23): observe-only. Lists this run's promote
+  # commit P with the Publisher (the ingest-shadow notice of conference-on-demand), so
+  # every P can be replayed through the Container gate and counted (stage 3
+  # acceptance A1). Off unless the repo variable PAPERPILOT_REPLAY_SHADOW is
+  # exactly `on`; nothing needs this job and its failure never fails the run.
+  ingest-shadow:
+    needs: promote
+    if: vars.PAPERPILOT_REPLAY_SHADOW == 'on' && needs.promote.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the pushed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.promote.outputs.source_sha }}
+          persist-credentials: false
+
+      - name: Setup pnpm
+        timeout-minutes: 8
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Post the ingest shadow to the Publisher
+        timeout-minutes: 5
+        continue-on-error: true
+        env:
+          PAPERPILOT_INGEST_TOKEN: ${{ secrets.PAPERPILOT_INGEST_TOKEN }}
+          INGEST_COMMIT: ${{ needs.promote.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$INGEST_COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::the pushed commit is not a 40-hex sha"
+            exit 1
+          }
+          pnpm exec tsx apps/pipeline/src/release/ingestShadowCli.ts \
+            --source conference-on-demand --commit "$INGEST_COMMIT"
+
   release:
     needs: promote
     if: needs.promote.outputs.changed == 'true'
