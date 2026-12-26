@@ -396,6 +396,77 @@ export interface PublisherState {
    * Absent on states stored before #968 (= none).
    */
   ingest_verdicts: Record<string, IngestContainerVerdict>;
+  /**
+   * #992 (design 57 §5.6, D-57-24): the replays of GitHub's promote commits P
+   * through the Container gate, one row per P (`replay:<P>`, bounded;
+   * src/publisher/replay-state.ts). Absent on states stored before #992.
+   */
+  replays: Record<string, ReplayRecord>;
+  /** #992: cumulative counts and the match streaks (`rstats:all`); they survive the row bound. */
+  replay_stats: Record<string, ReplayStats>;
+}
+
+/**
+ * #992: one replay of a promote commit P, compared by the Worker
+ * (src/publisher/replay-verdict.ts) with P on GitHub. Hex ids, fixed codes
+ * and bounded path lists only.
+ */
+export interface ReplayRecord {
+  promoted: string;
+  /** P's single parent = the verdict's T. */
+  base: string;
+  slot: string;
+  run_id: string;
+  recorded_at: number;
+  /** The Container gate's verdict on P^..P (GitHub's promote passed, or P would not exist). */
+  verdict: "pass" | "fail";
+  first_failed: string | null;
+  /** The theme slugs P^..P changed. */
+  slugs: string[];
+  /** The gated tree is P's tree (every byte, served or not). Null without a passing verdict. */
+  tree_match: boolean | null;
+  /** Served paths compared (P's ∪ the release's); 0 without a release. */
+  compared: number;
+  /** Served paths whose bytes differ (or exist on one side only), sorted, ≤ 20. */
+  differing: string[];
+  differing_count: number;
+  /** `themes/_quality.json` differs from P's only in `generated_at` (#970's `match_masked`). */
+  masked: string[];
+  /** Per changed slug: P's publication tier and the replay's (null = no row / no release). */
+  tiers: Record<string, { github: string | null; container: string | null }>;
+  tier_match: boolean | null;
+  /** The verdict's as_of = P's quality-table as_of. */
+  as_of_match: boolean | null;
+  /** verdict pass ∧ bytes equal (masked allowed) ∧ tiers equal ∧ as_of equal. */
+  match: boolean;
+  /** match with nothing masked (every served byte equal). */
+  match_exact: boolean;
+}
+
+/** #992: the cumulative replay counts (`rstats:all`). */
+export interface ReplayStats {
+  replayed: number;
+  matched: number;
+  matched_exact: number;
+  matched_masked: number;
+  mismatched: number;
+  /** Consecutive matches (masked ones included), in recording order. */
+  streak: number;
+  /** Consecutive exact matches (a masked match ends it). */
+  streak_exact: number;
+  best_streak: number;
+  best_streak_exact: number;
+  /**
+   * #992: refused replay attempts that left no verdict to count (the run produced no
+   * usable gate.json / release; see `record_replay_gap`). A streak next to a non-zero
+   * `gaps` may not be a run of consecutive Ps. `not_a_replay` records nothing, here too.
+   */
+  gaps?: number;
+  /**
+   * #992: 16-hex prefixes of every P ever recorded (newest last, ≤ MAX_REPLAY_SEEN), so a
+   * P whose row was evicted by the row bound is not counted again.
+   */
+  seen?: string[];
 }
 
 /**
@@ -593,6 +664,8 @@ export function emptyPublisherState(): PublisherState {
     ingest_shadows: {},
     ingest_stats: {},
     ingest_verdicts: {},
+    replays: {},
+    replay_stats: {},
   };
 }
 

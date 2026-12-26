@@ -90,9 +90,12 @@ const DEVELOP_BRANCH = DEVELOP_REF.slice("refs/heads/".length);
 
 /** The subset of an R2 bucket binding this module and the DO's reader use. */
 export interface ReleaseBucket {
-  get(
-    key: string,
-  ): Promise<{ text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> } | null>;
+  get(key: string): Promise<{
+    text(): Promise<string>;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    /** #992: set by the pipeline DO on a replay run's `gate.json` (never by the Container). */
+    customMetadata?: Record<string, string>;
+  } | null>;
   head(key: string): Promise<unknown | null>;
   put(
     key: string,
@@ -135,6 +138,19 @@ export interface ShadowBuildInput {
   run_id: string;
   /** The pipeline run's manifest key (`/status` → `release.key`). */
   manifest_key: string;
+}
+
+/**
+ * #992: the (promoted, promoted_tree) pair on a gate.json object's customMetadata.
+ * Null: no marker. A half marker counts as one (it is never a plain build).
+ */
+export function replayMarkerOf(
+  meta: Record<string, string> | undefined,
+): { promoted: string | null; promoted_tree: string | null } | null {
+  const p = meta?.replay_promoted;
+  const t = meta?.replay_promoted_tree;
+  if (p === undefined && t === undefined) return null;
+  return { promoted: p ?? null, promoted_tree: t ?? null };
 }
 
 /** A refusal with a short, secret-free code (the route's `error`). */
@@ -207,6 +223,13 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 export async function loadShadowRunRelease(
   bucket: ReleaseBucket,
   input: ShadowBuildInput,
+  /**
+   * #992: only replay-verdict passes this. Without it any release carrying the
+   * replay marker (manifest `replay` or `gate.json` metadata) is refused
+   * (`replay_release`): a replay run is never a theme build. With it the marker
+   * must be exactly this pair (else `not_a_replay`).
+   */
+  replay?: { promoted: string; promoted_tree: string },
 ): Promise<ShadowRunRelease> {
   const text = await readCapped(bucket, input.manifest_key, MAX_MANIFEST_BYTES);
   if (text === null) throw new ShadowBuildRefusal("manifest_missing");
@@ -226,6 +249,13 @@ export async function loadShadowRunRelease(
   if (m.channel !== "shadow") bad("channel");
   if (m.version_id !== keyVersion) bad("version_id differs from the key");
   if (m.kind !== "publish") bad("kind");
+  if (replay === undefined) {
+    if (Object.hasOwn(m, "replay")) throw new ShadowBuildRefusal("replay_release", "manifest");
+  } else {
+    const r = m.replay;
+    if (!isRecord(r) || r.promoted !== replay.promoted || r.promoted_tree !== replay.promoted_tree)
+      throw new ShadowBuildRefusal("not_a_replay", "manifest");
+  }
   if (m.queue_item_id !== runRef || m.request_id !== runRef) bad("not this run's release");
   if (typeof m.base_tip !== "string" || !SHA1_RE.test(m.base_tip)) bad("base_tip");
   if (m.data_commit !== m.base_tip) bad("data_commit is not base_tip");
@@ -272,12 +302,21 @@ export async function loadShadowRunRelease(
   for (const agg of SERVED_EXACT_PATHS) if (!Object.hasOwn(files, agg)) bad(`files lacks ${agg}`);
   const tip = m.base_tip as string;
 
-  const vText = await readCapped(
-    bucket,
-    `shadow/${input.slot}/${input.run_id}/gate.json`,
-    MAX_VERDICT_BYTES,
-  );
-  if (vText === null) throw new ShadowBuildRefusal("verdict_missing");
+  const vObj = await bucket.get(`shadow/${input.slot}/${input.run_id}/gate.json`);
+  if (vObj === null) throw new ShadowBuildRefusal("verdict_missing");
+  // #992: the marker the pipeline DO put on this run's gate.json.
+  const marker = replayMarkerOf(vObj.customMetadata);
+  if (replay === undefined) {
+    if (marker !== null) throw new ShadowBuildRefusal("replay_release", "gate.json");
+  } else if (
+    marker === null ||
+    marker.promoted !== replay.promoted ||
+    marker.promoted_tree !== replay.promoted_tree
+  )
+    throw new ShadowBuildRefusal("not_a_replay", "gate.json");
+  const vText = await vObj.text();
+  if (new TextEncoder().encode(vText).byteLength > MAX_VERDICT_BYTES)
+    throw new ShadowBuildRefusal("too_large");
   let v: unknown;
   try {
     v = JSON.parse(vText);

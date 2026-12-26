@@ -57,6 +57,7 @@ import {
   releaseBucketOf,
   releaseReaderFromBucket,
 } from "../publisher/manifest-check.js";
+import { recordReplay, recordReplayGap, replaySummary } from "../publisher/replay-state.js";
 import {
   abandonVersion,
   applyRepair,
@@ -140,6 +141,10 @@ export const PUBLISHER_INTERNAL_OPS = [
   "precheck_ingest_shadow",
   // #968 (PR8e-3c-2): only the ingest-verdict job calls it, holding the ingest item's lease.
   "record_ingest_verdict",
+  // #992: only the replay-verdict job calls it, after its own R2 and GitHub reads.
+  "record_replay",
+  // #992: a refused replay with no usable verdict (a counter next to the streak).
+  "record_replay_gap",
   // #986 1: the Worker's Container jobs (shadow-build, ingest-verdict; stage 4's
   // Workflow) enqueue MARKED items; the public `enqueue` stores every item unmarked
   // and refuses Container-shaped ones (`container_job_internal_only`).
@@ -190,6 +195,9 @@ export function toRows(s: PublisherState): Rows {
   put("istats", s.ingest_stats ?? {});
   // #968: the accepted Container ingest verdicts (`iverdict:<run_id>`).
   put("iverdict", s.ingest_verdicts ?? {});
+  // #992: the replays of promote commits (`replay:<P>`) and their counts (`rstats:all`).
+  put("replay", s.replays ?? {});
+  put("rstats", s.replay_stats ?? {});
   for (const a of s.alerts) rows.set(`alert:${String(a.seq).padStart(12, "0")}`, a);
   return rows;
 }
@@ -214,6 +222,8 @@ export function fromRows(rows: Rows): PublisherState {
     ishadow: s.ingest_shadows,
     istats: s.ingest_stats,
     iverdict: s.ingest_verdicts,
+    replay: s.replays,
+    rstats: s.replay_stats,
   };
   const alerts: [string, PublisherState["alerts"][number]][] = [];
   for (const [key, value] of rows) {
@@ -512,6 +522,10 @@ export class Publisher {
         return this.apply((s) =>
           recordIngestVerdict(s, this.ctx(), body as unknown as RecordIngestVerdictRequest),
         );
+      case "record_replay":
+        return this.apply((s) => recordReplay(s, this.ctx(), body));
+      case "record_replay_gap":
+        return this.apply((s) => recordReplayGap(s, this.ctx(), body));
       default:
         return new Response("Not Found", { status: 404 });
     }
@@ -573,6 +587,7 @@ export class Publisher {
       daily_check: dailySummary(s),
       ingest_shadow: ingestShadowSummary(s),
       ingest_verdicts: ingestVerdictSummary(s),
+      replay: replaySummary(s),
       alerts: s.alerts.slice(-20),
     };
   }

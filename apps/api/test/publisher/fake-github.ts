@@ -307,6 +307,19 @@ export class FakeGitHub {
         truncated: false,
       });
     }
+    // #992: a blob's bytes (GitHub answers base64, line-wrapped).
+    m = method === "GET" ? /^\/git\/blobs\/([0-9a-f]{40})$/.exec(rest) : null;
+    if (m) {
+      const content = this.blobs.get(m[1]!);
+      if (content === undefined) return json(404, { message: "Not Found" });
+      const b64 = Buffer.from(content, "utf-8").toString("base64");
+      return json(200, {
+        sha: m[1],
+        size: Buffer.byteLength(content, "utf-8"),
+        encoding: "base64",
+        content: (b64.match(/.{1,60}/g) ?? []).join("\n"),
+      });
+    }
     if (rest === "/git/blobs" && method === "POST") {
       if (body.encoding !== "base64") return json(422, { message: "bad encoding" });
       return json(201, {

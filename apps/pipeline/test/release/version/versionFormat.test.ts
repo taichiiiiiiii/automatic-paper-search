@@ -256,6 +256,27 @@ describe("manifest paperpilot-release-v1 (design 57 §3.3)", () => {
     expect(v).toMatchObject({ ok: true });
     expect(parseManifest(serializeManifest(m))).toMatchObject({ ok: true });
   });
+  it("#992: the optional replay marker is only a shadow publish's pair of two 40-hex ids", () => {
+    const pair = { promoted: "a".repeat(40), promoted_tree: "b".repeat(40) };
+    const shadow = { ...manifestFor(files), channel: "shadow" as const, image: null };
+    const m = { ...shadow, replay: pair };
+    expect(validateManifest(m)).toMatchObject({ ok: true });
+    expect(parseManifest(serializeManifest(m))).toMatchObject({ ok: true });
+    expect(JSON.parse(serializeManifest(m)).replay).toEqual(pair);
+    expect(Object.hasOwn(JSON.parse(serializeManifest(shadow)), "replay")).toBe(false);
+    for (const bad of [
+      { ...m, replay: { ...pair, promoted: "x" } },
+      { ...m, replay: { promoted: pair.promoted } },
+      { ...m, replay: { ...pair, extra: 1 } },
+      { ...m, replay: null },
+      {
+        ...m,
+        channel: "prod" as const,
+        image: { code_sha: "c".repeat(40), digest: "d".repeat(64) },
+      },
+    ])
+      expect(validateManifest(bad).ok, JSON.stringify(bad.replay)).toBe(false);
+  });
   for (const [name, mutate] of broken) {
     it(`rejects: ${name}`, () => {
       const v = validateManifest(mutate(manifestFor(files)));

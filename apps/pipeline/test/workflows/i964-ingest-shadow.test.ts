@@ -20,10 +20,44 @@ import { describe, expect, it } from "vitest";
 import { CANCELLABLE_CALLERS, jobsRejection } from "../../src/release/github/rollbackCancel.js";
 import { readWorkflow, readWorkflowRawText, type YamlDoc } from "./helpers.js";
 
-const WRITERS: ReadonlyArray<{ file: string; source: string; needs: string }> = [
-  { file: "regen-themes.yml", source: "regen-themes", needs: "promote" },
-  { file: "theme-feeds.yml", source: "theme-feeds", needs: "feeds" },
-  { file: "collect-weekly.yml", source: "collect-weekly", needs: "promote" },
+const WRITERS: ReadonlyArray<{ file: string; source: string; needs: string; variable: string }> = [
+  {
+    file: "regen-themes.yml",
+    source: "regen-themes",
+    needs: "promote",
+    variable: "PAPERPILOT_INGEST_SHADOW",
+  },
+  {
+    file: "theme-feeds.yml",
+    source: "theme-feeds",
+    needs: "feeds",
+    variable: "PAPERPILOT_INGEST_SHADOW",
+  },
+  {
+    file: "collect-weekly.yml",
+    source: "collect-weekly",
+    needs: "promote",
+    variable: "PAPERPILOT_INGEST_SHADOW",
+  },
+  // #992: the promote commits P (theme-on-demand, conference promotes), behind their own variable.
+  {
+    file: "theme-on-demand.yml",
+    source: "theme-on-demand",
+    needs: "promote",
+    variable: "PAPERPILOT_REPLAY_SHADOW",
+  },
+  {
+    file: "conference-on-demand.yml",
+    source: "conference-on-demand",
+    needs: "promote",
+    variable: "PAPERPILOT_REPLAY_SHADOW",
+  },
+  {
+    file: "conference-lineage-regen.yml",
+    source: "conference-lineage-regen",
+    needs: "promote",
+    variable: "PAPERPILOT_REPLAY_SHADOW",
+  },
 ];
 const JOB = "ingest-shadow";
 const releaseJob = { name: "release / fast-publish", status: "pending" };
@@ -49,7 +83,7 @@ const needsOf = (j: YamlDoc): string[] =>
   j.needs === undefined ? [] : Array.isArray(j.needs) ? j.needs : [j.needs];
 
 describe("#964 the ingest-shadow job (observe-only, default off)", () => {
-  for (const { file, source, needs } of WRITERS) {
+  for (const { file, source, needs, variable } of WRITERS) {
     describe(file, () => {
       const all = jobs(file);
       const job = all[JOB];
@@ -58,19 +92,20 @@ describe("#964 the ingest-shadow job (observe-only, default off)", () => {
         expect(job, `${file} has no ${JOB} job`).toBeDefined();
         expect(needsOf(job)).toEqual([needs]);
         const cond = String(job.if);
-        expect(cond.startsWith("vars.PAPERPILOT_INGEST_SHADOW == 'on' &&")).toBe(true);
+        expect(cond.startsWith(`vars.${variable} == 'on' &&`)).toBe(true);
         const changed = `needs.${needs}.outputs.changed`;
+        const other =
+          variable === "PAPERPILOT_INGEST_SHADOW"
+            ? "PAPERPILOT_REPLAY_SHADOW"
+            : "PAPERPILOT_INGEST_SHADOW";
         for (const v of [undefined, "", "off", "ON", "true", "1"]) {
-          expect(evalIf(cond, { "vars.PAPERPILOT_INGEST_SHADOW": v, [changed]: "true" }), v).toBe(
-            false,
-          );
+          expect(
+            evalIf(cond, { [`vars.${variable}`]: v, [`vars.${other}`]: "on", [changed]: "true" }),
+            v,
+          ).toBe(false);
         }
-        expect(evalIf(cond, { "vars.PAPERPILOT_INGEST_SHADOW": "on", [changed]: "true" })).toBe(
-          true,
-        );
-        expect(evalIf(cond, { "vars.PAPERPILOT_INGEST_SHADOW": "on", [changed]: "false" })).toBe(
-          false,
-        );
+        expect(evalIf(cond, { [`vars.${variable}`]: "on", [changed]: "true" })).toBe(true);
+        expect(evalIf(cond, { [`vars.${variable}`]: "on", [changed]: "false" })).toBe(false);
       });
 
       it("the publish path does not depend on it: no job needs it, no other job mentions the ingest names", () => {
@@ -163,7 +198,10 @@ describe("#964 the ingest-shadow job (observe-only, default off)", () => {
   }
 
   it("#966: rollbackCancel treats ingest-shadow as a side job (any status) for exactly these writers", () => {
+    // theme-on-demand is never a cancel target (a visitor's request, rollbackCancel.ts).
+    expect(CANCELLABLE_CALLERS.some((x) => x.file === "theme-on-demand.yml")).toBe(false);
     for (const { file } of WRITERS) {
+      if (file === "theme-on-demand.yml") continue;
       const c = CANCELLABLE_CALLERS.find((x) => x.file === file);
       expect(c?.sideJobs, file).toEqual([JOB]);
       expect(
