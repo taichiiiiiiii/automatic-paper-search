@@ -65,6 +65,7 @@ import {
   type DoneRequest,
   defer,
   done,
+  donePublic,
   type EnqueueRequest,
   emptyPublisherState,
   enqueue,
@@ -85,7 +86,8 @@ import {
   type RuleResult,
   refObserved,
   refUpdated,
-  registerVersion,
+  registerVersionInternal,
+  registerVersionPublic,
   repairCandidates,
   retryRollbackOp,
   rollback,
@@ -136,6 +138,18 @@ export const PUBLISHER_INTERNAL_OPS = [
   "precheck_ingest_shadow",
   // #968 (PR8e-3c-2): only the ingest-verdict job calls it, holding the ingest item's lease.
   "record_ingest_verdict",
+  // #986 1: the Worker's Container jobs (shadow-build, ingest-verdict; stage 4's
+  // Workflow) enqueue MARKED items; the public `enqueue` stores every item unmarked
+  // and refuses Container-shaped ones (`container_job_internal_only`).
+  "enqueue_container",
+  // #986 5 (D-57-20/21): a version with the proofs the Worker's own job computed
+  // (`cursor_from`, `aggregates_unverified`). The public `register_version` refuses both
+  // fields and every Container job, so a PUBLISHER_TOKEN caller can never set them.
+  "register_version_internal",
+  // #986 5: `done` with the job's cursor proof (`unchanged` + `cursor_from`); the public
+  // `done` refuses the field. For stage 4's Workflow; no stage-3 caller (ingest-verdict
+  // ends `unchanged` inside record_ingest_verdict).
+  "done_internal",
 ] as const;
 export type PublisherInternalOp = (typeof PUBLISHER_INTERNAL_OPS)[number];
 const ALL_OPS: readonly string[] = [...PUBLISHER_OPS, ...PUBLISHER_INTERNAL_OPS];
@@ -389,12 +403,18 @@ export class Publisher {
     switch (op) {
       case "enqueue":
         return this.apply((s) => enqueue(s, this.ctx(), body as unknown as EnqueueRequest));
+      case "enqueue_container":
+        return this.apply((s) =>
+          enqueue(s, this.ctx(), body as unknown as EnqueueRequest, { container: true }),
+        );
       case "claim":
         return this.apply((s) => claim(s, this.ctx()));
       case "extend":
         return this.apply((s) => extendLease(s, this.ctx(), lease));
       case "register_version":
-        return this.apply((s) => registerVersion(s, this.ctx(), lease, body as never));
+        return this.apply((s) => registerVersionPublic(s, this.ctx(), lease, body as never));
+      case "register_version_internal":
+        return this.apply((s) => registerVersionInternal(s, this.ctx(), lease, body as never));
       case "ledger_created":
         return this.apply((s) => ledgerCreated(s, this.ctx(), lease, body as never));
       case "prepare_commit": {
@@ -426,6 +446,8 @@ export class Publisher {
       case "flip":
         return this.apply((s) => flip(s, this.ctx(), lease, body as never));
       case "done":
+        return this.apply((s) => donePublic(s, this.ctx(), lease, body as unknown as DoneRequest));
+      case "done_internal":
         return this.apply((s) => done(s, this.ctx(), lease, body as unknown as DoneRequest));
       case "defer":
         return this.apply((s) => defer(s, this.ctx(), lease, body.reason));

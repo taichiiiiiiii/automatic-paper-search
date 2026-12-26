@@ -572,7 +572,7 @@ describe("#963 follow-ups of the theme-build shadow", () => {
 
   it("6: an older pending item claimed first: the answer names THAT item's request", async () => {
     // An older item of another run is pending (its release is gone: it fails), then ours is enqueued.
-    await publisher("enqueue", {
+    await publisher("enqueue_container", {
       kind: "publish",
       channel: "shadow",
       request_id: "shadow-run-old-run",
@@ -585,7 +585,7 @@ describe("#963 follow-ups of the theme-build shadow", () => {
 
   it("5: the same run id but another slot / manifest key: the item's release is loaded again", async () => {
     // A pending item for the same run id on the OTHER slot whose verdict is missing there.
-    await publisher("enqueue", {
+    await publisher("enqueue_container", {
       kind: "publish",
       channel: "shadow",
       request_id: `shadow-run-${RUN}`,
@@ -638,23 +638,34 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
         }),
       );
   };
+  /**
+   * #986: a Container job is enqueued marked (`enqueue_container`) and registered through
+   * `register_version_internal` with the Worker's proofs (cursor unset here: null).
+   */
   async function registerOn(
     channel: "prod" | "shadow",
     requestId: string,
     payload: Record<string, unknown>,
     extra: Record<string, unknown> = {},
+    how: { container: boolean } = { container: true },
   ) {
     const call = twoChannels();
-    const e = await call("enqueue", { kind: "publish", channel, request_id: requestId, payload });
+    const e = await call(how.container ? "enqueue_container" : "enqueue", {
+      kind: "publish",
+      channel,
+      request_id: requestId,
+      payload,
+    });
     expect(e.status).toBe(200);
     const c = (await (await call("claim", {})).json()) as Record<string, unknown>;
-    const r = await call("register_version", {
+    const r = await call(how.container ? "register_version_internal" : "register_version", {
       lease_id: c.lease_id,
       version_id: "v-20261226T010000Z-aaaaaa",
       base_tip: T,
       will_commit: true,
       themes: ["beta"],
       gate: gate(T),
+      ...(how.container ? { cursor_from: null } : {}),
       ...extra,
     });
     return { status: r.status, body: (await r.json()) as Record<string, unknown> };
@@ -681,6 +692,13 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
       verified,
     );
     expect(byPayload.body.error).toBe("container_verdict_unprotected");
+    // #986 1: a marked job with neither a `shadow-run-` id nor a `manifest_key` (stage 4's
+    // Workflow may name its jobs anyhow). Before #986 the heuristic missed it: 200 on prod.
+    const unnamed = await registerOn("prod", "stage4-r1", { event_time: EVENT }, verified);
+    expect(unnamed).toMatchObject({
+      status: 409,
+      body: { error: "container_verdict_unprotected" },
+    });
   });
 
   it("#973 6 (D-57-21): a Container aggregate that is not GitHub's bytes is refused off shadow, before the tripwire", async () => {
@@ -692,9 +710,12 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
       { aggregates_unverified: [SERVED_EXACT_PATHS[1]!] },
     );
     expect(lying).toMatchObject({ status: 409, body: { error: "aggregate_unverified" } });
-    // No report at all = not verified.
+    // No report at all = not verified (#986 5: the internal op needs the report: 400).
     const silent = await registerOn("prod", "req-1", { manifest_key: PIPE_KEY, event_time: EVENT });
-    expect(silent).toMatchObject({ status: 409, body: { error: "aggregate_trust_required" } });
+    expect(silent).toMatchObject({
+      status: 400,
+      body: { error: "aggregates_unverified_required" },
+    });
     // A path that is not an aggregate is a bad report (400), never a pass.
     const bad = await registerOn(
       "prod",
@@ -727,20 +748,21 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
           body: JSON.stringify(body),
         }),
       );
-    await call("enqueue", {
+    await call("enqueue_container", {
       kind: "publish",
       channel: "shadow",
       request_id: `shadow-run-${RUN}`,
       payload: { event_time: EVENT },
     });
     const c = (await (await call("claim", {})).json()) as Record<string, unknown>;
-    const r = await call("register_version", {
+    const r = await call("register_version_internal", {
       lease_id: c.lease_id,
       version_id: "v-20261226T010000Z-aaaaaa",
       base_tip: T,
       will_commit: true,
       themes: ["beta"],
       gate: gate(T),
+      cursor_from: null,
       aggregates_unverified: [SERVED_EXACT_PATHS[1]!, SERVED_EXACT_PATHS[1]!],
     });
     expect(r.status).toBe(200);
@@ -749,12 +771,31 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
   });
 
   it("the same job on shadow, and a non-Container job on prod, register as before", async () => {
-    expect((await registerOn("shadow", `shadow-run-${RUN}`, { event_time: EVENT })).status).toBe(
-      200,
-    );
-    expect((await registerOn("prod", "req-2", { event_time: EVENT, run_id: "123" })).status).toBe(
-      200,
-    );
+    expect(
+      (
+        await registerOn(
+          "shadow",
+          `shadow-run-${RUN}`,
+          { event_time: EVENT },
+          {
+            aggregates_unverified: [],
+          },
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await registerOn(
+          "prod",
+          "req-2",
+          { event_time: EVENT, run_id: "123" },
+          {},
+          {
+            container: false,
+          },
+        )
+      ).status,
+    ).toBe(200);
   });
 });
 

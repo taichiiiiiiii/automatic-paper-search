@@ -186,11 +186,16 @@ describe("#973 6 (D-57-21): Container aggregates must be GitHub's bytes off shad
   function containerOnProd(extra: Record<string, unknown>) {
     const s = emptyPublisherState();
     const c = ctxAt(T0, ["shadow", "prod"]);
-    enqueue(s, c, {
-      kind: "ingest",
-      channel: "prod",
-      payload: { slot: "shadow-0", run_id: "r1", manifest_key: "releases/shadow/x.json" },
-    });
+    enqueue(
+      s,
+      c,
+      {
+        kind: "ingest",
+        channel: "prod",
+        payload: { slot: "shadow-0", run_id: "r1", manifest_key: "releases/shadow/x.json" },
+      },
+      { container: true }, // #986 1: what `enqueue_container` passes
+    );
     const lease = claim(s, c).body.lease_id as string;
     return registerVersion(s, c, lease, {
       version_id: vid(1),

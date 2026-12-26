@@ -135,6 +135,15 @@ export interface QueueItem {
   request_id: string | null;
   finished_at: number | null;
   outcome: string | null;
+  /**
+   * #986 1: the job carries a Container verdict. Set by the DO at enqueue,
+   * true only through the internal op `enqueue_container` (the Worker's own
+   * shadow-build / ingest-verdict jobs, the stage-4 Workflow); the public
+   * `enqueue` always stores false. Absent only on rows stored before #986:
+   * those are judged by the old request id / payload heuristic
+   * (`containerVerdictJob`).
+   */
+  container?: boolean;
 }
 
 export interface VersionRow {
@@ -173,7 +182,8 @@ export interface VersionRow {
    * or after (GitHub compare `cursor...T` ahead | identical; null = the
    * channel had no cursor yet), checked equal to the DO's cursor at
    * `register_version`. Absent = no proof: a flip of this version never moves
-   * the shadow cursor (rows stored before #973 5, raw callers).
+   * the shadow cursor (rows stored before #973 5, public callers: since #986
+   * only the internal `register_version_internal` takes the field).
    */
   cursor_from?: string | null;
   /**
@@ -182,6 +192,12 @@ export interface VersionRow {
    * says they are right. Absent = not reported.
    */
   aggregates_unverified?: string[];
+  /**
+   * #986 1: the queue item's mark, copied at register, so the out-of-lease
+   * repair judges the version by it even after the item row is pruned.
+   * Absent on rows stored before #986.
+   */
+  container?: boolean;
 }
 
 /** The gate ids of design 57 §6, in order (the verdict's `gates`). */
@@ -712,6 +728,7 @@ function addItem(
   channel: Channel,
   payload: Record<string, unknown>,
   requestId: string | null,
+  container = false,
 ): QueueItem {
   const item: QueueItem = {
     item_id: `q-${ctx.newId()}`,
@@ -731,6 +748,7 @@ function addItem(
     request_id: requestId,
     finished_at: null,
     outcome: null,
+    container,
   };
   s.queue[item.item_id] = item;
   return item;
@@ -788,6 +806,8 @@ export function enqueueRebuild(
 const MAX_MERGED_REASONS = 20;
 
 const repairRefusedReason = (versionId: string): string => `repair refused ${versionId}`;
+/** S6: the rebuild `ref_observed` queues for an abandoned version found on the ref. */
+const abandonedOnRefReason = (versionId: string): string => `abandoned ${versionId} found on ref`;
 
 /**
  * #973: a flip put these stranded versions' successor before the readers, so
@@ -801,8 +821,13 @@ export function settleRepairRebuilds(
   now: number,
   channel: Channel,
   versionIds: readonly string[],
+  abandonedOnRef: readonly string[] = [],
 ): void {
-  const settled = new Set<unknown>(versionIds.map(repairRefusedReason));
+  // #986 2: an abandoned ingest the flip's chain went through settles its S6 reason too.
+  const settled = new Set<unknown>([
+    ...versionIds.map(repairRefusedReason),
+    ...abandonedOnRef.map(abandonedOnRefReason),
+  ]);
   for (const item of pendingOf(s, channel, "rebuild")) {
     const { slug, reason, also } = item.payload;
     if ((slug ?? null) !== null) continue;
@@ -816,7 +841,12 @@ export function settleRepairRebuilds(
  * pending per channel), rebuild (merged per slug). Rollback has its own
  * operation; handback only with a path from the fixed table (§8).
  */
-export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest): RuleResult {
+export function enqueue(
+  s: PublisherState,
+  ctx: RuleContext,
+  req: EnqueueRequest,
+  opts: { container?: boolean } = {},
+): RuleResult {
   if (!channelAllowed(ctx, req.channel)) return refuse(400, "channel_not_allowed");
   if (!JOB_KINDS.includes(req.kind)) return refuse(400, "bad_kind");
   const payload = req.payload ?? {};
@@ -826,6 +856,17 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
   if (JSON.stringify(payload).length > PUBLISHER_LIMITS.maxPayloadJsonChars) {
     return refuse(413, "payload_too_large");
   }
+  // #986 1: the mark comes from the op, never from the body.
+  const container = opts.container === true;
+  if (container && req.kind !== "publish" && req.kind !== "ingest") {
+    return refuse(400, "not_a_container_kind");
+  }
+  // #986 1: a job shaped like a Container job (a pipeline run's request id,
+  // a payload naming a run's release) is enqueued only marked, so the mark
+  // and every older heuristic agree on every new row.
+  if (!container && looksLikeContainerJob(req.kind, req.request_id, payload)) {
+    return refuse(400, "container_job_internal_only");
+  }
   switch (req.kind) {
     case "rollback":
       return refuse(400, "use_rollback_operation");
@@ -834,6 +875,8 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
       // release ({slot, run_id, manifest_key}); any other payload is dropped.
       const run = containerIngestPayload(payload);
       if (run === "bad") return refuse(400, "bad_ingest_payload");
+      // #986 1: a marked ingest names its run (record_ingest_verdict binds to it).
+      if (container && run === null) return refuse(400, "bad_ingest_payload");
       const recorded = run ? (s.ingest_verdicts ?? {})[run.run_id] : undefined;
       if (recorded) {
         // Idempotent: this run's verdict was accepted already (the cursor moved past it).
@@ -843,12 +886,15 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
       if (pending) {
         // #973 3: a plain `{}` ingest and a Container run are different jobs; merging
         // either way would drop the run (or hand the plain job a run's verdict).
-        if ((containerIngestPayload(pending.payload) === null) !== (run === null)) {
+        if (
+          (containerIngestPayload(pending.payload) === null) !== (run === null) ||
+          containerVerdictJob(pending) !== container
+        ) {
           return refuse(409, "plain_ingest_pending");
         }
         return ok({ item_id: pending.item_id, merged: true });
       }
-      const item = addItem(s, ctx, "ingest", req.channel, run ?? {}, null);
+      const item = addItem(s, ctx, "ingest", req.channel, run ?? {}, null, container);
       return ok({ item_id: item.item_id, merged: false });
     }
     case "rebuild": {
@@ -881,6 +927,10 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
       if (!REQUEST_ID_RE.test(requestId)) return refuse(400, "bad_request_id");
       if (s.requests[requestId]) {
         const existing = Object.values(s.queue).find((i) => i.request_id === requestId);
+        // #986 1: one request id is one kind of job (never re-marked by a second enqueue).
+        if (existing && containerVerdictJob(existing) !== container) {
+          return refuse(409, "request_id_kind_mismatch");
+        }
         return ok({
           item_id: existing?.item_id ?? null,
           merged: true,
@@ -902,7 +952,7 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
         alert(s, ctx.now, "future_event_time", req.channel, `${requestId} ${eventTime}`);
         return refuse(422, "event_time_in_future");
       }
-      const item = addItem(s, ctx, "publish", req.channel, payload, requestId);
+      const item = addItem(s, ctx, "publish", req.channel, payload, requestId, container);
       s.requests[requestId] = {
         request_id: requestId,
         status: "accepted",
@@ -1459,18 +1509,56 @@ export const CONTAINER_OUTPUT_PROTECTED = false as boolean;
 /** A pipeline run's request / queue item id in its manifest (src/pipeline/run-release.ts). */
 export const CONTAINER_RUN_REQUEST_PREFIX = "shadow-run-";
 
-/**
- * #963 1: a job that carries a Container verdict: the shadow-build request
- * id, or a payload naming a pipeline run's release (`manifest_key`; a
- * GitHub run id alone is not one — stage-4 ingest jobs may carry that).
- */
-export function containerVerdictJob(item: Pick<QueueItem, "request_id" | "payload">): boolean {
-  if (
-    typeof item.request_id === "string" &&
-    item.request_id.startsWith(CONTAINER_RUN_REQUEST_PREFIX)
-  )
+/** The pre-#986 heuristic: a pipeline run's request id, or a payload naming its release. */
+function legacyContainerHeuristic(
+  requestId: string | null | undefined,
+  payload: Record<string, unknown> | undefined,
+): boolean {
+  if (typeof requestId === "string" && requestId.startsWith(CONTAINER_RUN_REQUEST_PREFIX))
     return true;
-  return Object.hasOwn(item.payload ?? {}, "manifest_key");
+  return Object.hasOwn(payload ?? {}, "manifest_key");
+}
+
+/**
+ * #986 1: what the public `enqueue` refuses (`container_job_internal_only`):
+ * any job the old heuristic would call a Container job, or an ingest whose
+ * payload names a run.
+ */
+function looksLikeContainerJob(
+  kind: JobKind,
+  requestId: string | null | undefined,
+  payload: Record<string, unknown>,
+): boolean {
+  if (kind === "ingest") {
+    const run = containerIngestPayload(payload);
+    return run !== null && run !== "bad";
+  }
+  return legacyContainerHeuristic(requestId, payload);
+}
+
+/**
+ * #963 1 / #986 1: a job that carries a Container verdict. Judged by the
+ * mark the DO stored at enqueue (`container`, set only by the internal op
+ * `enqueue_container`). A row stored before #986 has no mark and keeps the
+ * old heuristic (the shadow-build request id, or a payload naming a pipeline
+ * run's release): the live `shadow-run-` items stay Container jobs.
+ */
+export function containerVerdictJob(
+  item: Pick<QueueItem, "request_id" | "payload"> & { container?: boolean },
+): boolean {
+  if (typeof item.container === "boolean") return item.container;
+  return legacyContainerHeuristic(item.request_id, item.payload);
+}
+
+/**
+ * #986 1: a version's job mark: the version's own copy, else its queue item,
+ * else (item pruned, row stored before #986) the old heuristic on its request id.
+ */
+export function containerVersion(s: PublisherState, v: VersionRow): boolean {
+  if (typeof v.container === "boolean") return v.container;
+  const item = s.queue[v.queue_item_id];
+  if (item) return containerVerdictJob(item);
+  return legacyContainerHeuristic(v.request_id, undefined);
 }
 
 /**
@@ -1482,7 +1570,7 @@ export function containerVerdictJob(item: Pick<QueueItem, "request_id" | "payloa
  * `_quality.json` to differ) and is never refused here.
  */
 export function aggregateTrustProblem(
-  item: Pick<QueueItem, "request_id" | "payload">,
+  item: Pick<QueueItem, "request_id" | "payload"> & { container?: boolean },
   channel: Channel,
   unverified: readonly string[] | undefined,
 ): string | null {
@@ -1582,8 +1670,56 @@ export function registerVersion(
     gate,
     ...(proofs.cursorFrom !== undefined ? { cursor_from: proofs.cursorFrom } : {}),
     ...(proofs.aggregates !== undefined ? { aggregates_unverified: proofs.aggregates } : {}),
+    container: containerVerdictJob(item),
   };
   return ok({ build_epoch: item.claim_epoch });
+}
+
+/**
+ * #986 5 (D-57-20/21): the public `register_version` (`/api/publisher/:op`,
+ * a PUBLISHER_TOKEN caller). The proofs (`cursor_from`,
+ * `aggregates_unverified`) are the Worker's own computation, so a caller can
+ * never send them here (400 `internal_proof_field`), and a Container job is
+ * registered only through the internal `register_container_version` (409
+ * `container_job_internal_only`): its proofs cannot be forged or left out.
+ */
+export function registerVersionPublic(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: RegisterVersion,
+): RuleResult {
+  if (hasProofField(req)) return refuse(400, "internal_proof_field");
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (containerVerdictJob(item)) return refuse(409, "container_job_internal_only");
+  return registerVersion(s, ctx, leaseId, req);
+}
+
+/**
+ * #986 5: the internal op only the Worker's own jobs call (shadow-build and
+ * ingest-verdict via shadow-commit; stage 4's Workflow), after computing the
+ * proofs themselves: `cursor_from` = the DO cursor of the claim they
+ * compared T against on GitHub (required), `aggregates_unverified` = the
+ * aggregates they found differing from T's blob (required for a Container job).
+ */
+export function registerVersionInternal(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: RegisterVersion,
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (!Object.hasOwn(req, "cursor_from") || req.cursor_from === undefined)
+    return refuse(400, "cursor_from_required");
+  if (containerVerdictJob(item) && req.aggregates_unverified === undefined)
+    return refuse(400, "aggregates_unverified_required");
+  return registerVersion(s, ctx, leaseId, req);
+}
+
+function hasProofField(req: object): boolean {
+  return Object.hasOwn(req, "cursor_from") || Object.hasOwn(req, "aggregates_unverified");
 }
 
 function ownVersion(
@@ -1793,7 +1929,7 @@ function markOnRef(
     // up. X is on the ref (so it is the Publisher's commit, I11) but V is
     // never flipped: a rebuild from the ref tip publishes its bytes after
     // the gates, with a fresh manifest.
-    enqueueRebuild(s, ctx, v.channel, null, `abandoned ${v.version_id} found on ref`);
+    enqueueRebuild(s, ctx, v.channel, null, abandonedOnRefReason(v.version_id));
     return "abandoned";
   }
   if (v.state === "built") {
@@ -2112,6 +2248,27 @@ export interface DoneRequest {
   failure?: { slug: string | null; gate: string; detail?: string };
 }
 
+/**
+ * #986 5: the public `done`. `cursor_from` is an internal proof (passed by
+ * `record_ingest_verdict` from the run's verdict it bound to the DO cursor,
+ * or by the Worker's own job through the internal `done_internal`), so a
+ * caller cannot send it (400 `internal_proof_field`); a Container job ends
+ * `unchanged` only through `record_ingest_verdict`.
+ */
+export function donePublic(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: DoneRequest,
+): RuleResult {
+  if (typeof req === "object" && req !== null && hasProofField(req))
+    return refuse(400, "internal_proof_field");
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (item && req?.outcome === "unchanged" && containerVerdictJob(item))
+    return refuse(409, "container_job_internal_only");
+  return done(s, ctx, leaseId, req);
+}
+
 export function done(
   s: PublisherState,
   ctx: RuleContext,
@@ -2364,14 +2521,15 @@ export function repairConditions(s: PublisherState, v: VersionRow): string[] {
   // (record_ingest_verdict moves the cursor and stores the verdict with it);
   // a repair flip after a stop between the ref update and the record would
   // move the cursor without a verdict. Superseded + a rebuild alert instead.
-  if (v.kind === "ingest" && containerVerdictJob(item)) {
+  const container = containerVersion(s, v);
+  if (v.kind === "ingest" && container) {
     reasons.push("7: a Container ingest version flips only in its job");
   }
   const gp = gateProblem(item, v);
   if (gp) reasons.push(`6: ${gp}`);
   // #973 6 (D-57-21): outside the lease too.
   const ap = aggregateTrustProblem(
-    { request_id: v.request_id, payload: item.payload ?? {} },
+    { request_id: v.request_id, payload: item.payload ?? {}, container },
     v.channel,
     v.aggregates_unverified,
   );

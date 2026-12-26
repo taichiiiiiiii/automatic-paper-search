@@ -2,7 +2,7 @@
  * design 57 §5.1 steps 8–10, §5.3, §5.4, §5.6 (#951, stage 3 PR8e-1): one
  * version's commit to `cf/shadow`, driven through the Publisher DO's ledger.
  *
- *   register_version (will_commit: true, the job's gate verdict)
+ *   register_version_internal (will_commit: true, the job's gate verdict and proofs, #986)
  *   → commit object X on T            (commit-client.ts createCommit)
  *   → ledger_created {X, parents, tree} (BEFORE the manifest and the ref)
  *   → manifest to R2, read back       (caller's `writeManifest`)
@@ -83,10 +83,12 @@ export interface ShadowCommitRequest {
    * #973 5 (D-57-20): the DO cursor (from the claim) that the job checked
    * `base_tip` to descend from on GitHub; null = no cursor yet. Omitted =
    * no proof (the flip then never moves the shadow cursor).
+   * #986 5: required — the version is registered through the internal
+   * `register_version_internal`, which refuses a call without it.
    */
-  cursor_from?: string | null;
-  /** #973 6 (D-57-21): aggregate paths whose committed bytes are not GitHub's at `base_tip`. */
-  aggregates_unverified?: readonly string[];
+  cursor_from: string | null;
+  /** #973 6 (D-57-21): aggregate paths whose committed bytes are not GitHub's at `base_tip` (#986 5: required). */
+  aggregates_unverified: readonly string[];
   /** A fresh version id per attempt (X and every X′ get their own). */
   newVersionId: () => string;
   /**
@@ -245,19 +247,28 @@ export async function commitVersionToShadow(
     const ext = await call(publisher, "extend", { lease_id: req.lease_id });
     if (ext.status !== 200) return stop("extend_lease", errorOf(ext), false, null);
     const vid = req.newVersionId();
-    const reg = await call(publisher, "register_version", {
+    // #986 5: the internal op — the proofs below are this Worker's own
+    // computation (the claim's cursor it compared T against on GitHub, the
+    // aggregates it found differing from T's blob), never a caller's field.
+    const reg = await call(publisher, "register_version_internal", {
       lease_id: req.lease_id,
       version_id: vid,
       base_tip: req.base_tip,
       will_commit: true, // D-57-9 ★a: stage 3 commits every time
       themes: [...req.themes],
       gate: req.gate,
-      ...(req.cursor_from !== undefined ? { cursor_from: req.cursor_from } : {}),
-      ...(req.aggregates_unverified !== undefined
-        ? { aggregates_unverified: [...req.aggregates_unverified] }
-        : {}),
+      cursor_from: req.cursor_from,
+      aggregates_unverified: [...req.aggregates_unverified],
     });
-    if (reg.status !== 200) return stop("register_version", errorOf(reg), false, vid);
+    if (reg.status !== 200) {
+      // #986 4: `cursor_moved` = the cursor moved between the claim and this
+      // register (nothing was written). Retryable: the item goes back to the
+      // queue and the next call compares T with the NEW cursor (it commits, or
+      // fails `cursor_regress` when T is now behind it). Not retryable before,
+      // so the run failed and a second call answered `request_already_failed`.
+      const reason = errorOf(reg);
+      return stop("register_version", reason, reason === "cursor_moved", vid);
+    }
     await hook("registered", vid);
 
     let built: BuiltCommit;

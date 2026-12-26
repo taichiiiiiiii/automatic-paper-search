@@ -570,6 +570,11 @@ export class World {
       this.channel === "shadow" && (claimCursor === null || this.git.isAncestor(claimCursor, tip))
         ? { cursor_from: claimCursor }
         : {};
+    // #986 5: the proof is the job's own computation, so it goes through the
+    // internal ops (this World is the Worker-internal Workflow); the public
+    // `register_version` / `done` refuse the field.
+    const proved = (op: "register_version" | "done", proof: Json) =>
+      Object.hasOwn(proof, "cursor_from") ? (`${op}_internal` as const) : op;
     // I11 / S6: resolve commits whose ref outcome is unknown.
     const unresolved = c.body.unresolved_commits as string[];
     if (unresolved.length > 0) {
@@ -655,7 +660,7 @@ export class World {
         sameTree(files, pointerFiles) &&
         kind !== "publish"
       ) {
-        await this.call("done", {
+        await this.call(proved("done", cursorProof(T)), {
           lease_id: lease,
           outcome: "unchanged",
           tip: T,
@@ -673,7 +678,7 @@ export class World {
         // The tree the gates ran on = the tree X will have (T's non-served paths + the built P).
         const gatedTree = new Map([...this.git.tree(base)].filter(([p]) => !isServedRepoPath(p)));
         for (const [p, v] of files) gatedTree.set(p, v);
-        const reg = await this.call("register_version", {
+        const reg = await this.call(proved("register_version", cursorProof(base)), {
           lease_id: lease,
           version_id: vid,
           base_tip: base,
