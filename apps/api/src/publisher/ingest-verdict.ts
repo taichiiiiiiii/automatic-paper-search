@@ -362,6 +362,8 @@ export type IngestVerdictOutcome = (
       error: string;
       detail?: string;
       item_outcome?: string;
+      /** #990: the run that holds the ingest slot (409 `ingest_run_pending`). */
+      pending_run_id?: string;
     }
 ) & { run_id: string | null };
 
@@ -500,7 +502,16 @@ export async function runIngestVerdict(
     channel: "shadow",
     payload: { ...input },
   });
-  if (enq.status !== 200) return named({ ok: false, stage: "enqueue", error: errorOf(enq) });
+  if (enq.status !== 200) {
+    return named({
+      ok: false,
+      stage: "enqueue",
+      error: errorOf(enq),
+      ...(typeof enq.body.pending_run_id === "string"
+        ? { pending_run_id: enq.body.pending_run_id }
+        : {}),
+    });
+  }
   if (enq.body.status === "applied" && isRecord(enq.body.verdict)) {
     const v = enq.body.verdict;
     if (v.slot !== input.slot || v.manifest_key !== input.manifest_key)

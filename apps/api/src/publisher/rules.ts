@@ -286,6 +286,8 @@ export interface RequestRow {
   failed_at: number | null;
   published_at: number | null;
   published_version_id: string | null;
+  /** #990 1: `request_commit_superseded_by_ingest` was raised for this request (once). */
+  superseded_alerted?: boolean;
 }
 
 export interface TimingRow {
@@ -889,13 +891,15 @@ export function enqueue(
         // #988 2: two runs with different run ids are different jobs: merging would
         // drop the second run silently.
         const pendingRun = containerIngestPayload(pending.payload);
-        if (
-          run !== null &&
-          pendingRun !== null &&
-          pendingRun !== "bad" &&
-          pendingRun.run_id !== run.run_id
-        ) {
-          return refuse(409, "ingest_run_pending");
+        if (run !== null && pendingRun !== null && pendingRun !== "bad") {
+          if (pendingRun.run_id !== run.run_id) {
+            // #990 3: name the run that is waiting (the operator finishes it first).
+            return refuse(409, "ingest_run_pending", { pending_run_id: pendingRun.run_id });
+          }
+          // #990 3: one run id is one release; another slot / manifest is not a retry.
+          if (pendingRun.slot !== run.slot || pendingRun.manifest_key !== run.manifest_key) {
+            return refuse(409, "run_id_reused", { pending_run_id: pendingRun.run_id });
+          }
         }
         if (
           (containerIngestPayload(pending.payload) === null) !== (run === null) ||
@@ -2086,10 +2090,14 @@ function reconcileRequests(
     if (e.ref !== CHANNEL_REF[v.channel] || e.state !== "on_ref" || e.request_id === null) continue;
     if (upTo === null || e.seq > upTo) continue;
     const r = s.requests[e.request_id];
-    if (r && r.status === "failed" && v.channel === "shadow" && v.kind === "ingest") {
-      // #988 1: on cf/shadow an ingest flip X' serves T's tree, not a failed theme
-      // build's X under it: that request's content is not out, so it stays failed.
-      superseded.push(e.request_id);
+    if (r && r.status === "failed" && v.channel === "shadow" && e.request_id !== v.request_id) {
+      // #988 1 / #990 2: on cf/shadow a flip serves its own tree, not a failed build's X
+      // under it: only the request's own version publishes it; any other flip (an
+      // ingest X', a later publish Y whose seq covers X) leaves it failed. Alert once.
+      if (!r.superseded_alerted) {
+        r.superseded_alerted = true;
+        superseded.push(e.request_id);
+      }
       continue;
     }
     if (r && r.status !== "published") {
