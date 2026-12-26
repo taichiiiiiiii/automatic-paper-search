@@ -136,6 +136,9 @@ export interface ReplayRun {
 export async function loadReplayRun(bucket: ReleaseBucket, input: ReplayInput): Promise<ReplayRun> {
   const o = await bucket.get(`shadow/${input.slot}/${input.run_id}/gate.json`);
   if (o === null) throw new ShadowBuildRefusal("verdict_missing");
+  // #997: the size first, so an oversized object is never read into memory.
+  if (typeof o.size === "number" && o.size > MAX_VERDICT_BYTES)
+    throw new ShadowBuildRefusal("too_large");
   const text = await o.text();
   if (new TextEncoder().encode(text).byteLength > MAX_VERDICT_BYTES)
     throw new ShadowBuildRefusal("too_large");
@@ -403,9 +406,11 @@ export type ReplayVerdictOutcome =
       state: "recorded" | "already_applied";
       promoted: string;
       run_id: string;
-      match: boolean;
-      match_exact: boolean;
-      verdict: "pass" | "fail";
+      /** #997: true when the row was evicted by the bound; the result fields are then null (unknown). */
+      evicted?: boolean;
+      match: boolean | null;
+      match_exact: boolean | null;
+      verdict: "pass" | "fail" | null;
       differing: string[];
       masked: string[];
       tier_match: boolean | null;
@@ -552,7 +557,11 @@ export async function runReplayVerdict(
     // A replay with no usable verdict is a gap in the streak (best effort; never a row).
     if (stage === "release") {
       try {
-        await deps.publisher("record_replay_gap", { code });
+        await deps.publisher("record_replay_gap", {
+          code,
+          promoted: input.promoted,
+          run_id: input.run_id,
+        });
       } catch {
         // a counter only
       }
@@ -632,7 +641,27 @@ export async function runReplayVerdict(
     };
   }
   if (body.already_applied === true) {
-    const prev = isRecord(body.record) ? body.record : {};
+    if (!isRecord(body.record)) {
+      // The row was evicted by the bound: what it said is unknown, not a pass.
+      return {
+        ok: true,
+        state: "already_applied",
+        evicted: true,
+        promoted: input.promoted,
+        run_id: input.run_id,
+        match: null,
+        match_exact: null,
+        verdict: null,
+        differing: [],
+        masked: [],
+        tier_match: null,
+        tree_match: null,
+        as_of_match: null,
+        streak: null,
+        streak_exact: null,
+      };
+    }
+    const prev = body.record;
     deps.log?.(`publisher replay: ${input.promoted.slice(0, 12)} already recorded`);
     return {
       ok: true,

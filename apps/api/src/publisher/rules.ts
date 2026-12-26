@@ -467,6 +467,8 @@ export interface ReplayStats {
    * P whose row was evicted by the row bound is not counted again.
    */
   seen?: string[];
+  /** #997: `<P 16-hex>:<run_id>` keys a gap was counted for (≤ MAX_REPLAY_GAP_SEEN). */
+  gap_seen?: string[];
 }
 
 /**

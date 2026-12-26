@@ -48,10 +48,18 @@ export function servedShasOfTarball(tarball: string): Map<string, string> {
     // GNU tar (the image) needs --wildcards for a member pattern; bsdtar (macOS) globs by default.
     const base = ["-xzf", tarball, "--strip-components=1", "-C", dir];
     const pattern = "*/data/published/*";
+    const opts = { stdio: ["ignore", "ignore", "pipe"] as ["ignore", "ignore", "pipe"] };
     try {
-      execFileSync("tar", [...base, "--wildcards", pattern], { stdio: "ignore" });
+      execFileSync("tar", [...base, "--wildcards", pattern], opts);
     } catch {
-      execFileSync("tar", [...base, pattern], { stdio: "ignore" });
+      try {
+        execFileSync("tar", [...base, pattern], opts);
+      } catch (err) {
+        // #997: keep the second attempt's stderr (the first is the expected bsdtar-style miss).
+        const e = (err as { stderr?: Buffer | string }).stderr;
+        const text = e === undefined ? "" : String(e).trim().slice(0, 500);
+        throw new Error(`tar extract failed${text ? `: ${text}` : ""}`, { cause: err });
+      }
     }
     const walk = (rel: string): void => {
       for (const name of readdirSync(join(dir, rel))) {

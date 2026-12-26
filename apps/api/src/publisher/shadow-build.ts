@@ -92,6 +92,8 @@ const DEVELOP_BRANCH = DEVELOP_REF.slice("refs/heads/".length);
 export interface ReleaseBucket {
   get(key: string): Promise<{
     text(): Promise<string>;
+    /** R2 object size; checked before the body is read (#997). */
+    size?: number;
     arrayBuffer(): Promise<ArrayBuffer>;
     /** #992: set by the pipeline DO on a replay run's `gate.json` (never by the Container). */
     customMetadata?: Record<string, string>;
@@ -314,6 +316,8 @@ export async function loadShadowRunRelease(
     marker.promoted_tree !== replay.promoted_tree
   )
     throw new ShadowBuildRefusal("not_a_replay", "gate.json");
+  if (typeof vObj.size === "number" && vObj.size > MAX_VERDICT_BYTES)
+    throw new ShadowBuildRefusal("too_large");
   const vText = await vObj.text();
   if (new TextEncoder().encode(vText).byteLength > MAX_VERDICT_BYTES)
     throw new ShadowBuildRefusal("too_large");
