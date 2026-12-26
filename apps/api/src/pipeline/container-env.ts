@@ -131,7 +131,7 @@ export interface PipelineGateRequest {
   cursor?: string;
   cursor_tree?: string;
   /**
-   * #992 (design 57 §5.6, D-57-23): with `mode: "replay"`, GitHub's promote
+   * #992 (design 57 §5.6, D-57-24): with `mode: "replay"`, GitHub's promote
    * commit P and its tree. No theme CLI; the wrapper gates P^..P's theme files
    * (P's bytes) in the publish form on T = `tip` (= P^, the caller checks
    * that on GitHub), with P's quality `as_of` as the event time.

@@ -1,5 +1,5 @@
 /**
- * #992 (design 57 §5.6, D-57-23): the Container gate's REPLAY form — GitHub's
+ * #992 (design 57 §5.6, D-57-24): the Container gate's REPLAY form — GitHub's
  * promote commit P gated again on T = P^.
  *
  *  - the wrapper's env request (`replayGateRequest`): the replay mode with

@@ -456,8 +456,11 @@ export class FakeGitHub {
         committer: { login: c.login === "human" ? "web-flow" : c.login },
         commit: { committer: { date: c.date } },
       }));
+      const bc = this.commits.get(base)!;
       return json(200, {
         status,
+        // #963 3: GitHub's compare names the base commit with its committer date.
+        base_commit: { sha: base, commit: { committer: { date: bc.date } } },
         total_commits: all.length,
         commits,
         files: files.slice(0, 300),

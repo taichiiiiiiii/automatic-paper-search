@@ -27,7 +27,7 @@
  *     as_of                        the verdict's = P's quality table's
  *   record_replay                  `replay:<P>`; counts and streaks (A1)
  *
- * D-57-23 ★a: nothing is committed (no cf/shadow commit, no queue item, no
+ * D-57-24 ★a: nothing is committed (no cf/shadow commit, no queue item, no
  * version, no cursor move): the job only measures. A refusal records nothing;
  * a second replay of the same P answers `already_applied`.
  *

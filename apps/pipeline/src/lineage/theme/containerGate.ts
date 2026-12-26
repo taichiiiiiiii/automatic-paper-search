@@ -1649,7 +1649,7 @@ export interface ContainerReplayGateOptions {
 }
 
 /**
- * #992 (design 57 §5.6, D-57-23): replays GitHub's promote commit P through
+ * #992 (design 57 §5.6, D-57-24): replays GitHub's promote commit P through
  * the Container gate. No theme CLI ran: fetch and restore T = P^ and then P
  * into one repository (each tree checked against the start body's, #884),
  * take the theme files P^..P added or changed — P's own bytes — as the

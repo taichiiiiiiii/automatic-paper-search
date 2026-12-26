@@ -134,7 +134,7 @@ export function ingestGateRequest(
 }
 
 /**
- * #992 (design 57 §5.6, D-57-23): the REPLAY form of the Container gate. Set
+ * #992 (design 57 §5.6, D-57-24): the REPLAY form of the Container gate. Set
  * by the pipeline Durable Object only (apps/api container-env.ts
  * PIPELINE_GATE_MODE_ENV = `replay`, PIPELINE_GATE_PROMOTED_ENV /
  * _PROMOTED_TREE_ENV; pinned equal by a test), for a start whose `gate` has

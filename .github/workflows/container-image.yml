@@ -226,7 +226,7 @@ jobs:
           # Distillation"): 4 theme files + the 3 aggregates over P^.
           REPLAY_P: 1d5c821974910477788c417548ba8c438ff707d5
         run: |
-          # The replay form (design 57 §5.6, D-57-23): no theme CLI; T = P^ and
+          # The replay form (design 57 §5.6, D-57-24): no theme CLI; T = P^ and
           # GitHub's P, each from its own local tarball (codeload stands in),
           # both trees checked; the candidate = P^..P's theme files (P's bytes),
           # gated in the publish form on T with P's quality as_of. P is old

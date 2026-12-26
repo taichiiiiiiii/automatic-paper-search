@@ -19,7 +19,7 @@ import {
   refUpdated,
   registerVersion,
 } from "../../src/publisher/rules.js";
-import { GATE_FILES, passedGate } from "./harness.js";
+import { GATE_FILES, passedGate, prodFresh } from "./harness.js";
 
 const T0 = Date.UTC(2026, 11, 26);
 const SHA = (c: string) => c.repeat(40);
@@ -84,6 +84,7 @@ function shadowJob(
     gate: passedGate(T, job.kind, { files_sha256: GATE_FILES }),
     cursor_from: job.cursor_from,
     aggregates_unverified: [],
+    ...(channel === "prod" ? prodFresh(s, T) : {}),
   });
   expect(rv.status, JSON.stringify(rv.body)).toBe(200);
   ledgerCreated(s, c, l, {

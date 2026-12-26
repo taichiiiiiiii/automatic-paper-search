@@ -24,7 +24,7 @@ import {
   refUpdated,
   registerVersion,
 } from "../../src/publisher/rules.js";
-import { GATE_FILES, GATE_TREE, passedGate } from "./harness.js";
+import { GATE_FILES, GATE_TREE, passedGate, prodFresh } from "./harness.js";
 
 const T0 = Date.UTC(2026, 11, 21);
 const SHA = (c: string) => c.repeat(40);
@@ -164,6 +164,7 @@ describe("§5.1 step order as a step function (ledger → manifest → ref → f
           will_commit: true,
           themes: ["gamma"],
           gate: passedGate(SHA("a"), "publish"),
+          ...prodFresh(s, SHA("a")),
         });
       case "ledger":
         return ledgerCreated(s, c, lease, {
@@ -216,6 +217,7 @@ describe("§5.1 step order as a step function (ledger → manifest → ref → f
       base_tip: SHA("a"),
       will_commit: false,
       gate: passedGate(SHA("a"), "publish"),
+      ...prodFresh(x.s, SHA("a")),
     });
     expect(
       ledgerCreated(x.s, x.c, x.lease, {
@@ -443,6 +445,7 @@ describe("storage rows", () => {
         will_commit: true,
         themes: ["g"],
         gate: passedGate(SHA("a"), "publish"),
+        ...prodFresh(s, SHA("a")),
       }).status,
     ).toBe(200);
     expect(

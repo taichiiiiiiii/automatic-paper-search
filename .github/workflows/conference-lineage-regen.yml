@@ -213,7 +213,7 @@ jobs:
           pnpm exec tsx apps/pipeline/src/release/cli.ts promote conference \
             "$CANDIDATE_DIR" "$msg" "${allowed[@]}"
 
-  # #992 (design 57 §5.6, D-57-23): observe-only. Lists this run's promote
+  # #992 (design 57 §5.6, D-57-24): observe-only. Lists this run's promote
   # commit P with the Publisher (the ingest-shadow notice of conference-lineage-regen), so
   # every P can be replayed through the Container gate and counted (stage 3
   # acceptance A1). Off unless the repo variable PAPERPILOT_REPLAY_SHADOW is

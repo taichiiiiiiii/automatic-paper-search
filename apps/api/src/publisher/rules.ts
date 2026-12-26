@@ -198,6 +198,12 @@ export interface VersionRow {
    * Absent on rows stored before #986.
    */
   container?: boolean;
+  /**
+   * #963 3 (D-57-23 ★): prod only — the freshness proof the Worker's own job
+   * computed on GitHub at register (`checked_at` = the DO's clock then).
+   * Absent = no proof: a prod version without it never commits or flips.
+   */
+  prod_freshness?: ProdFreshnessRecord;
 }
 
 /** The gate ids of design 57 §6, in order (the verdict's `gates`). */
@@ -391,7 +397,7 @@ export interface PublisherState {
    */
   ingest_verdicts: Record<string, IngestContainerVerdict>;
   /**
-   * #992 (design 57 §5.6, D-57-23): the replays of GitHub's promote commits P
+   * #992 (design 57 §5.6, D-57-24): the replays of GitHub's promote commits P
    * through the Container gate, one row per P (`replay:<P>`, bounded;
    * src/publisher/replay-state.ts). Absent on states stored before #992.
    */
@@ -1382,6 +1388,9 @@ export function claim(s: PublisherState, ctx: RuleContext): RuleResult {
       (pointer.version_id === null ? undefined : s.versions[pointer.version_id])
         ?.publisher_commit ?? null,
     cursor: s.cursor[item.channel] ?? null,
+    // #963 3 (D-57-23): a prod job proves T descends from this (null: no pointer version).
+    pointer_base_tip:
+      (pointer.version_id === null ? undefined : s.versions[pointer.version_id])?.base_tip ?? null,
     // A rebuild of S is S's retry: S itself is built from the tip, the other holds stay.
     holds: themeHolds(s, item.channel)
       .filter((h) => !(item.kind === "rebuild" && h.slug === item.payload.slug))
@@ -1421,6 +1430,89 @@ export interface RegisterVersion {
   cursor_from?: string | null;
   /** #973 6 (D-57-21): aggregate paths whose bytes are not GitHub's at `base_tip`. */
   aggregates_unverified?: string[];
+  /** #963 3 (D-57-23): prod only (required there); internal op only, like the proofs above. */
+  prod_freshness?: ProdFreshnessProof;
+}
+
+/**
+ * #963 3 (D-57-23 ★): how old T (`base_tip`) may be on the prod channel.
+ * "Reachable from develop" alone also admits an old ancestor — one built by
+ * code from before a gate fix. So a prod version must be built from a T that
+ * descends from the base_tip of the version the prod pointer serves, and
+ * that is at most `maxBehindCommits` commits and `maxBehindMs` behind the
+ * develop tip. The time is develop's own history span (committer date of the
+ * tip minus T's, as GitHub reports them) plus the time since the check, so it
+ * keeps counting until the flip — the out-of-lease repair re-checks it too.
+ * Shadow is unchanged (D-57-20's forward-only cursor).
+ */
+export const PROD_FRESHNESS_LIMITS = Object.freeze({
+  maxBehindCommits: 50,
+  maxBehindMs: 2 * 60 * 60_000,
+});
+
+/**
+ * #963 3: what the job proved on GitHub before `register_version_internal`
+ * (prod; `prod-freshness.ts` `proveProdFreshness`). `pointer_base` = the
+ * pointer version's `base_tip` it compared T against (`compare
+ * pointer_base...T` = ahead | identical; null = no pointer version yet);
+ * `develop_tip` + `behind_by` = `compare T...develop` (`total_commits`; 0 =
+ * T is the tip); `behind_ms` = the tip's committer date minus T's (0 when
+ * `behind_by` is 0; never negative).
+ */
+export interface ProdFreshnessProof {
+  pointer_base: string | null;
+  develop_tip: string;
+  behind_by: number;
+  behind_ms: number;
+}
+
+export interface ProdFreshnessRecord extends ProdFreshnessProof {
+  checked_at: number;
+}
+
+/** #963 3: the proof's shape (null = malformed). */
+export function parseProdFreshness(raw: unknown, baseTip: string): ProdFreshnessProof | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const f = raw as Record<string, unknown>;
+  const pb = f.pointer_base;
+  if (pb !== null && (typeof pb !== "string" || !SHA1_RE.test(pb))) return null;
+  if (typeof f.develop_tip !== "string" || !SHA1_RE.test(f.develop_tip)) return null;
+  const n = f.behind_by;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return null;
+  const ms = f.behind_ms;
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return null;
+  // T is the tip exactly when nothing is behind it.
+  if ((n === 0) !== (f.develop_tip === baseTip)) return null;
+  if (n === 0 && ms !== 0) return null;
+  return {
+    pointer_base: pb as string | null,
+    develop_tip: f.develop_tip,
+    behind_by: n,
+    behind_ms: ms,
+  };
+}
+
+/**
+ * #963 3 (D-57-23): why a prod version may not commit / flip now (null =
+ * fresh enough). Run at register, ledger, flip and the out-of-lease repair.
+ * Never for shadow, and never for a rollback's flip back to an older
+ * version (that path is applyFlip `rollbackTarget`, not a new build).
+ */
+export function prodFreshnessProblem(
+  s: PublisherState,
+  v: { channel: Channel; prod_freshness?: ProdFreshnessRecord },
+  now: number,
+): string | null {
+  if (v.channel !== "prod") return null;
+  const f = v.prod_freshness;
+  if (f === undefined) return "prod_freshness_required";
+  const p = pointerOf(s, "prod");
+  const served = p.version_id === null ? undefined : s.versions[p.version_id];
+  if (f.pointer_base !== (served?.base_tip ?? null)) return "pointer_moved";
+  if (f.behind_by > PROD_FRESHNESS_LIMITS.maxBehindCommits) return "tip_too_far_behind";
+  const since = Math.max(0, now - f.checked_at);
+  if (f.behind_ms + since > PROD_FRESHNESS_LIMITS.maxBehindMs) return "tip_too_old";
+  return null;
 }
 
 /** #876: parse the gate summary of `register_version` (null = malformed). */
@@ -1726,6 +1818,16 @@ export function registerVersion(
   ) {
     return refuse(409, "cursor_moved", { cursor: stored });
   }
+  // #963 3 (D-57-23): prod builds only from a fresh T; shadow never takes the proof.
+  let freshness: ProdFreshnessRecord | undefined;
+  if (req.prod_freshness !== undefined) {
+    if (item.channel !== "prod") return refuse(400, "prod_freshness_not_prod");
+    const f = parseProdFreshness(req.prod_freshness, req.base_tip);
+    if (f === null) return refuse(400, "bad_prod_freshness");
+    freshness = { ...f, checked_at: ctx.now };
+  }
+  const fp = prodFreshnessProblem(s, { channel: item.channel, prod_freshness: freshness }, ctx.now);
+  if (fp) return refuse(409, fp, prodFreshnessDetail(s, freshness));
   s.versions[req.version_id] = {
     version_id: req.version_id,
     channel: item.channel,
@@ -1749,6 +1851,7 @@ export function registerVersion(
     gate,
     ...(proofs.cursorFrom !== undefined ? { cursor_from: proofs.cursorFrom } : {}),
     ...(proofs.aggregates !== undefined ? { aggregates_unverified: proofs.aggregates } : {}),
+    ...(freshness !== undefined ? { prod_freshness: freshness } : {}),
     container: containerVerdictJob(item),
   };
   return ok({ build_epoch: item.claim_epoch });
@@ -1798,7 +1901,25 @@ export function registerVersionInternal(
 }
 
 function hasProofField(req: object): boolean {
-  return Object.hasOwn(req, "cursor_from") || Object.hasOwn(req, "aggregates_unverified");
+  return (
+    Object.hasOwn(req, "cursor_from") ||
+    Object.hasOwn(req, "aggregates_unverified") ||
+    Object.hasOwn(req, "prod_freshness")
+  );
+}
+
+/** #963 3: what an operator needs to see on a freshness refusal (passed through to the job's answer). */
+function prodFreshnessDetail(
+  s: PublisherState,
+  f: ProdFreshnessRecord | undefined,
+): Record<string, unknown> {
+  const p = pointerOf(s, "prod");
+  const served = p.version_id === null ? undefined : s.versions[p.version_id];
+  return {
+    pointer_base: served?.base_tip ?? null,
+    behind_by: f?.behind_by ?? null,
+    limits: { ...PROD_FRESHNESS_LIMITS },
+  };
 }
 
 function ownVersion(
@@ -1853,6 +1974,9 @@ export function ledgerCreated(
   // #884 (#886 review L2): the binding may have been set or moved after register.
   const unbound = tipBindingRefusal(s, ctx.now, item, v.base_tip, "ledger_created");
   if (unbound) return unbound;
+  // #963 3 (D-57-23): no commit on develop from a T that went stale since register.
+  const fresh = prodFreshnessProblem(s, v, ctx.now);
+  if (fresh) return refuse(409, fresh, prodFreshnessDetail(s, v.prod_freshness));
   if (typeof req.commit_sha !== "string" || !SHA1_RE.test(req.commit_sha)) {
     return refuse(400, "bad_commit_sha");
   }
@@ -2306,6 +2430,9 @@ export function flip(
   if (gp) return refuse(409, gp);
   const ap = aggregateTrustProblem(item, v.channel, v.aggregates_unverified);
   if (ap) return refuse(409, ap);
+  // #963 3 (D-57-23): the age keeps counting until the flip (the repair re-checks it too).
+  const fresh = prodFreshnessProblem(s, v, ctx.now);
+  if (fresh) return refuse(409, fresh, prodFreshnessDetail(s, v.prod_freshness));
   // #878 (b): the binding may have been set after this version registered.
   const unbound = tipBindingRefusal(s, ctx.now, item, v.base_tip, "flip");
   if (unbound) return unbound;
@@ -2599,7 +2726,12 @@ export function repairCandidates(s: PublisherState, now: number): VersionRow[] {
 }
 
 /** Conditions 1–3 of §4.3, read from the state as it is NOW (call after the async read, S4). */
-export function repairConditions(s: PublisherState, v: VersionRow): string[] {
+export function repairConditions(
+  s: PublisherState,
+  v: VersionRow,
+  /** #963 3: the repair's clock. Omitted (tests) = fail closed on any prod age. */
+  now: number = Number.POSITIVE_INFINITY,
+): string[] {
   const reasons: string[] = [];
   if (rollbackHeld(s, v.channel)) reasons.push("1: rollback hold");
   for (const slug of v.themes) {
@@ -2637,6 +2769,9 @@ export function repairConditions(s: PublisherState, v: VersionRow): string[] {
     v.aggregates_unverified,
   );
   if (ap) reasons.push(`8: ${ap}`);
+  // #963 3 (D-57-23): outside the lease too (superseded + rebuild from the tip).
+  const fresh = prodFreshnessProblem(s, v, now);
+  if (fresh) reasons.push(`9: ${fresh}`);
   return reasons;
 }
 
@@ -2658,7 +2793,7 @@ export function applyRepair(
   if (v.committed_at === null || ctx.now - v.committed_at < PUBLISHER_LIMITS.repairGraceMs) {
     return ok({ action: "skipped", state: v.state });
   }
-  const reasons = repairConditions(s, v);
+  const reasons = repairConditions(s, v, ctx.now);
   if (!manifest.ok) reasons.push(...manifest.reasons.map((r) => `4: ${r}`));
   // #884: the manifest still serves exactly the bytes the verdict passed.
   else if (v.kind !== "handback" && manifest.files_sha256 !== v.gate?.files_sha256) {

@@ -223,7 +223,7 @@ jobs:
             "$RUNNER_TEMP/candidate" "$msg" \
             "data/published/$CONF" "data/inputs/$CONF" "data/config/conference-copy/$CONF.json"
 
-  # #992 (design 57 §5.6, D-57-23): observe-only. Lists this run's promote
+  # #992 (design 57 §5.6, D-57-24): observe-only. Lists this run's promote
   # commit P with the Publisher (the ingest-shadow notice of conference-on-demand), so
   # every P can be replayed through the Container gate and counted (stage 3
   # acceptance A1). Off unless the repo variable PAPERPILOT_REPLAY_SHADOW is

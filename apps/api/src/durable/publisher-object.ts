@@ -26,9 +26,10 @@
 // to a few thousand rows; stage 4 (prod traffic) should switch to dirty-row
 // tracking if the measured DO CPU time says so (design 57 §12 PR4 note).
 //
-// GitHub is never called here; R2 only through the manifest reader (#961:
-// built from the RELEASES_BUCKET binding; without it condition 4 fails
-// closed and the repair never flips). Only src/routes/publisher.ts calls this object, after the
+// GitHub is never called here; R2 only through the manifest readers (#961:
+// built from the channel's binding — shadow RELEASES_BUCKET, #963 4 prod
+// PROD_RELEASES_BUCKET; without it condition 4 fails closed and the repair
+// never flips). Only src/routes/publisher.ts calls this object, after the
 // PUBLISHER_ENABLED flag and the bearer check (#964: the ingest route, with
 // the ingest token, reaches only the internal `record_ingest_shadow`).
 
@@ -53,6 +54,7 @@ import {
 import {
   checkVersionManifest,
   type ReleaseReader,
+  releaseBucketOf,
   releaseReaderFromBucket,
 } from "../publisher/manifest-check.js";
 import { recordReplay, replaySummary } from "../publisher/replay-state.js";
@@ -242,12 +244,18 @@ interface PublisherEnv {
    * closed: nothing is prepared, repaired or rolled back onto.
    */
   RELEASES_BUCKET?: unknown;
+  /** #963 4: the prod channel's own private bucket (prod versions only; never the shadow one). */
+  PROD_RELEASES_BUCKET?: unknown;
 }
 
 export interface PublisherDeps {
   now?: () => number;
   newId?: () => string;
-  /** Injected R2 reader (tests: a fake bucket). Default: the env's RELEASES_BUCKET (#961). */
+  /**
+   * Injected R2 reader for every channel (tests: a fake bucket). Default: the
+   * channel's own binding (#961 shadow: RELEASES_BUCKET; #963 4 prod:
+   * PROD_RELEASES_BUCKET).
+   */
   reader?: ReleaseReader | null;
   channels?: readonly Channel[];
 }
@@ -259,7 +267,7 @@ export class Publisher {
   private poisoned = false;
   private readonly now: () => number;
   private readonly newId: () => string;
-  private readonly reader: ReleaseReader | null;
+  private readonly readers: Readonly<Record<Channel, ReleaseReader | null>>;
   private readonly channels: readonly Channel[];
   private state: PublisherState = emptyPublisherState();
   private persisted: Map<string, string> = new Map();
@@ -270,8 +278,13 @@ export class Publisher {
     this.storage = state.storage;
     this.now = deps.now ?? Date.now;
     this.newId = deps.newId ?? (() => crypto.randomUUID().replace(/-/g, "").slice(0, 16));
-    this.reader =
-      deps.reader !== undefined ? deps.reader : releaseReaderFromBucket(env?.RELEASES_BUCKET);
+    this.readers =
+      deps.reader !== undefined
+        ? { shadow: deps.reader, prod: deps.reader }
+        : {
+            shadow: releaseReaderFromBucket(releaseBucketOf(env, "shadow")),
+            prod: releaseReaderFromBucket(releaseBucketOf(env, "prod")),
+          };
     this.channels = deps.channels ?? STAGE3_CHANNELS;
     this.ready = state.blockConcurrencyWhile(async () => {
       await this.reload();
@@ -439,7 +452,7 @@ export class Publisher {
         const observed = observedOf(v);
         const check = await checkVersionManifest(
           { ...v, manifest_key: typeof body.manifest_key === "string" ? body.manifest_key : null },
-          this.reader,
+          this.readers[v.channel],
         );
         return this.apply((s) =>
           prepareCommit(s, this.ctx(), lease, body as never, check, observed),
@@ -476,7 +489,7 @@ export class Publisher {
           target: target ? observedOf(target) : null,
         };
         const check = target
-          ? await checkVersionManifest(target, this.reader)
+          ? await checkVersionManifest(target, this.readers[target.channel])
           : { ok: false, reasons: ["unknown target version"] };
         return this.apply((s) => rollback(s, this.ctx(), req, observed, check));
       }
@@ -530,7 +543,7 @@ export class Publisher {
     await this.ready;
     const results: RuleResult[] = [];
     for (const v of repairCandidates(this.state, this.now())) {
-      const check = await checkVersionManifest(v, this.reader);
+      const check = await checkVersionManifest(v, this.readers[v.channel]);
       if (this.poisoned) break;
       const result = applyRepair(this.state, this.ctx(), v.version_id, check);
       await this.persist();

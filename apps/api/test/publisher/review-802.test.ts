@@ -66,7 +66,7 @@ async function partialRevertJob(
     for (const [p, v] of Object.entries(restore)) tip.set(p, v);
     const built = containerBuild({ tip, held: new Map(), eventTime: null });
     const vid = w.newVersionId();
-    const reg = await w.call("register_version", {
+    const reg = await w.registerAsJob({
       lease_id: lease,
       version_id: vid,
       base_tip: T,

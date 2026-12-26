@@ -64,7 +64,7 @@
  * only. The exit code is 0 when the gate produced a verdict (pass or fail)
  * and 2 when it did not.
  *
- * #992 (design 57 §5.6, D-57-23): when `PAPERPILOT_RUN_GATE_MODE` is
+ * #992 (design 57 §5.6, D-57-24): when `PAPERPILOT_RUN_GATE_MODE` is
  * `replay` (a start whose `gate` has `mode: "replay"`), the wrapper runs NO
  * theme CLI either: it replays GitHub's promote commit P through the gate
  * (`containerGate.ts` `runContainerReplayGate`: candidate = P^..P's theme

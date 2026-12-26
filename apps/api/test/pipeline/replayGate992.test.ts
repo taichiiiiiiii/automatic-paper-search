@@ -1,4 +1,4 @@
-// #992 (design 57 §5.6, D-57-23): the Container gate's REPLAY form, as the
+// #992 (design 57 §5.6, D-57-24): the Container gate's REPLAY form, as the
 // pipeline Worker sees it.
 //  - the start body's `gate` {mode: "replay", tip, tree, promoted, promoted_tree}
 //    (strict; no CLI args or switches: a replay run has no theme CLI) → the

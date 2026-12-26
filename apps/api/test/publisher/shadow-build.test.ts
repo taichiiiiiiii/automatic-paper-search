@@ -658,14 +658,20 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
     });
     expect(e.status).toBe(200);
     const c = (await (await call("claim", {})).json()) as Record<string, unknown>;
-    const r = await call(how.container ? "register_version_internal" : "register_version", {
+    // #963 3 (D-57-23): a prod job always registers through the internal op with its proofs.
+    const internal = how.container || channel === "prod";
+    const r = await call(internal ? "register_version_internal" : "register_version", {
       lease_id: c.lease_id,
       version_id: "v-20261226T010000Z-aaaaaa",
       base_tip: T,
       will_commit: true,
       themes: ["beta"],
       gate: gate(T),
-      ...(how.container ? { cursor_from: null } : {}),
+      ...(internal ? { cursor_from: null } : {}),
+      // empty DO state: no prod pointer version yet (pointer_base null)
+      ...(channel === "prod" && !how.container
+        ? { prod_freshness: { pointer_base: null, develop_tip: T, behind_by: 0, behind_ms: 0 } }
+        : {}),
       ...extra,
     });
     return { status: r.status, body: (await r.json()) as Record<string, unknown> };

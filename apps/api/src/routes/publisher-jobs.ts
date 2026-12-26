@@ -22,7 +22,7 @@
 // recorded onto the ingest-shadow rows of T and, on a served diff, committed
 // to cf/shadow (the cursor moves to T only after that succeeded).
 //
-// POST /api/publisher-jobs/replay-verdict (#992, design 57 §5.6, D-57-23 ★a) —
+// POST /api/publisher-jobs/replay-verdict (#992, design 57 §5.6, D-57-24 ★a) —
 // the same gates, body `{slot, run_id, promoted, manifest_key?}`: a finished
 // pipeline run of the Container gate's REPLAY form is compared with GitHub's
 // promote commit P (src/publisher/replay-verdict.ts) and recorded as one
