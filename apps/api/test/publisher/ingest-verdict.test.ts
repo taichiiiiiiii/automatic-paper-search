@@ -1184,7 +1184,11 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     expect(k.stateOf("x0")).toBe("committed");
     expect(k.rebuilds()).toEqual([]);
     // Not stranded for good: the repair settles it the normal way, never by a flip.
-    expect(k.repair("p").body).toMatchObject({ action: "superseded" });
+    const repaired = k.repair("p").body;
+    expect(repaired).toMatchObject({ action: "superseded" });
+    expect((repaired.reasons as string[]).map((r) => r.slice(0, 2))).toEqual(
+      expect.arrayContaining(["2:", "3:"]),
+    );
     expect(k.rebuilds()).toMatchObject([
       { state: "pending", payload: { reason: "repair refused p" } },
     ]);
