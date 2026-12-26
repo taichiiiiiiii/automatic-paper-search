@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 1 論文ビュー（Focus View）の関係の呼び名を他の画面にそろえた（Refs #521 U14）
+
+- `/lineage/`（Focus View）の関係タイプと線・関係一覧の名前を、学会・テーマの家系図と同じ表にそろえた（baseline_only は「参照（背景）」、contrasts は「対立」）。判定の意味・データ・公開基準は変えていない。Focus View の表が共有の表と同じであることを試験で固定した。
+
 ### Added — 段階 3 PR8e-3c-2: 取り込みの判定を Worker が読み直して記録する運用者の route（Refs #968 #875）
 
 - `apps/api/src/publisher/ingest-verdict.ts`・`ingest-verdict-state.ts`・`routes/publisher-jobs.ts`: `POST /api/publisher-jobs/ingest-verdict`（`PUBLISHER_ENABLED` がちょうど `1`、Bearer = `PUBLISHER_TOKEN`。off なら 404）。終わった pipeline の ingest の run の目録と `gate.json` を影のバケットから読み直し、`gate.json` の cursor = base = Publisher DO に保存した cursor（完全一致、`cursor` = T は DO の cursor が T のときだけ）、compare `cursor...T` と `T...develop` が `ahead`・`identical`、T の P = 目録の P（集計 3 つ以外は T の blob）、`removed` = GitHub の P(cursor) − P(T) を確かめる。`cf/shadow` と差があれば `commitVersionToShadow`（kind `ingest`）、DO の内部の操作 `record_ingest_verdict` が 1 つの取引で cursor を照らし直して切り替え（または `done(unchanged)`）、cursor を T に進め、取り込みの影の行に `container_verdict` を書く（書き手の申告は `runner_report` に残す）。同じ run の 2 回目は `already_applied`。
