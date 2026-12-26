@@ -338,6 +338,8 @@ describe("runContainerGate", () => {
       tree: r.verdict?.tree,
       files_sha256: r.verdict?.files_sha256,
     });
+    // #570: a time for every gate stage
+    expect(Object.keys(r.stages_ms ?? {})).toHaveLength(10);
     expect(log.some((l) => l.includes("buildLineageQualityCli.ts"))).toBe(true);
     // the temporary directories are gone
     expect(spawnSync("ls", [work], { encoding: "utf-8" }).stdout.trim()).toBe("");

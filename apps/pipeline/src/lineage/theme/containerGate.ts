@@ -69,6 +69,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { createGunzip } from "node:zlib";
+import type { GateStages } from "@paperpilot/core/run-timing";
 import type { GateMode, GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
@@ -1154,6 +1155,8 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   summary: GateVerdictSummary;
   /** #890: the shadow release of a passing verdict (null otherwise or when it could not be read). */
   release: ReleaseBundle | null;
+  /** #570: ms per gate stage as far as the gate got (report only). */
+  stages_ms?: GateStages;
 }> {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((line: string) => process.stderr.write(line));
@@ -1162,6 +1165,10 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   const overlapped = prep !== null;
   // #889: each phase as far as it got.
   const phases: GatePhases = { ...NO_PHASES };
+  const stages: GateStages = {};
+  const onStage = (id: keyof GateStages, ms: number) => {
+    stages[id] = (stages[id] ?? 0) + ms;
+  };
   // #921: how the preparation ran (overlapped, retried, the wait after the CLI).
   const shape: GateRunShape = { overlap: overlapped, retried: false, wait_ms: null };
   const fail = (reason: GateErrorReason, message: string) => {
@@ -1170,6 +1177,7 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       verdict: null,
       summary: gateVerdictSummary(null, now() - started, reason, phases, shape),
       release: null,
+      stages_ms: stages,
     };
   };
   let parent: string | null = null;
@@ -1241,6 +1249,7 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       spawn,
       workDir: parent,
       log: (line) => log(`${line}\n`),
+      onStage,
     });
     // #886 review: a command killed at the budget is no verdict (not a gate failure).
     if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
@@ -1266,6 +1275,7 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       verdict: reported,
       summary: gateVerdictSummary(reported, now() - started, null, phases, shape),
       release,
+      stages_ms: stages,
     };
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
@@ -1367,17 +1377,24 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
   verdict: GateVerdict | null;
   summary: GateVerdictSummary;
   release: ReleaseBundle | null;
+  /** #570: ms per gate stage as far as the gate got (report only). */
+  stages_ms?: GateStages;
 }> {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((line: string) => process.stderr.write(line));
   const started = now();
   const phases: GatePhases = { ...NO_PHASES };
+  const stages: GateStages = {};
+  const onStage = (id: keyof GateStages, ms: number) => {
+    stages[id] = (stages[id] ?? 0) + ms;
+  };
   const fail = (reason: GateErrorReason, message: string) => {
     log(`container-gate: no ingest verdict (${reason}): ${message}\n`);
     return {
       verdict: null,
       summary: gateVerdictSummary(null, now() - started, reason, phases, SEQUENTIAL_RUN, "ingest"),
       release: null,
+      stages_ms: stages,
     };
   };
   const req = opts.request;
@@ -1469,6 +1486,7 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
       spawn,
       workDir: parent,
       log: (line) => log(`${line}\n`),
+      onStage,
     });
     if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
       return fail("timed_out", "a gate command ran past the gate's budget");
@@ -1497,6 +1515,7 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
         "ingest",
       ),
       release,
+      stages_ms: stages,
     };
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);

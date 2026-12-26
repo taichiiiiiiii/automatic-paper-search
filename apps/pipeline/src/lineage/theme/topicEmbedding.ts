@@ -29,6 +29,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { Worker } from "node:worker_threads";
 import type { ThemePaper } from "./openalexWork.js";
 import type { TopicScope } from "./topicScope.js";
@@ -191,6 +192,8 @@ export function embeddingCachePath(
 export class CachedTopicEmbedder implements TopicEmbedder {
   hits = 0;
   misses = 0;
+  /** #570: ms spent in the model (inner) calls. Log / summary only. */
+  modelMs = 0;
   readonly model: string;
   readonly revision: string;
   readonly queryPrefix: string;
@@ -252,7 +255,13 @@ export class CachedTopicEmbedder implements TopicEmbedder {
     this.hits += texts.length - texts.filter((_, i) => out[i] === null).length;
     if (missing.length > 0) {
       this.misses += missing.length;
-      const fresh = await this.inner.embed(missing);
+      const startedAt = performance.now();
+      let fresh: number[][];
+      try {
+        fresh = await this.inner.embed(missing);
+      } finally {
+        this.modelMs += performance.now() - startedAt;
+      }
       if (fresh.length !== missing.length) {
         throw new Error(`embedder returned ${fresh.length} vectors for ${missing.length} texts`);
       }

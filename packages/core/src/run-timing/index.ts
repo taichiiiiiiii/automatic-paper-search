@@ -1,0 +1,112 @@
+/**
+ * #570: where a pipeline run's time went, for its run summary. Numbers only,
+ * under fixed names: the parsers copy known keys and drop everything else, so
+ * no string (URL, key, header value) can ride along. Observation only: no
+ * gate, exit code or published byte depends on it.
+ *
+ * One definition for the writer (apps/pipeline theme CLI + Container wrapper)
+ * and the reader (apps/api run-result.ts).
+ */
+
+/** The theme CLI's stages, wall ms between marks (`rest` = after the last). */
+export const CLI_PHASES = [
+  "seeds",
+  "ancestors",
+  "descendants",
+  "cross_node",
+  "influential_classics",
+  "rest",
+] as const;
+export type CliPhase = (typeof CLI_PHASES)[number];
+
+/**
+ * Counts and ms. The `*_ms` counters of one API are summed over its requests
+ * (parallel ones add up), so they can exceed the wall time of the phases.
+ * S2 counts cover the citation walk, its read-ahead (`s2_readahead_429`,
+ * answers never used) and the abstract fallback; not the citation-count pass.
+ */
+export const CLI_TIMING_COUNTERS = [
+  "s2_requests",
+  "s2_429",
+  "s2_readahead_429",
+  "s2_pace_wait_ms",
+  "s2_backoff_429_ms",
+  "s2_backoff_other_ms",
+  "s2_http_ms",
+  "s2_fallback_429",
+  "s2_fallback_wait_ms",
+  "arxiv_pages",
+  "arxiv_http_ms",
+  "arxiv_blocked_ms",
+  "arxiv_pacer_wait_ms",
+  "openalex_calls",
+  "openalex_429",
+  "openalex_ms",
+  "embedding_texts",
+  "embedding_ms",
+] as const;
+export type CliTimingCounter = (typeof CLI_TIMING_COUNTERS)[number];
+
+export type CliTiming = { phases_ms?: Partial<Record<CliPhase, number>> } & Partial<
+  Record<CliTimingCounter, number>
+>;
+
+export const GATE_STAGES = ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10"] as const;
+export type GateStage = (typeof GATE_STAGES)[number];
+export type GateStages = Partial<Record<GateStage, number>>;
+
+export interface RunTiming {
+  cli?: CliTiming;
+  gate_stages_ms?: GateStages;
+}
+
+/** Larger than any run in ms or any request count: not a measurement. */
+const MAX_VALUE = 1_000_000_000;
+
+function object(v: unknown): Record<string, unknown> | null {
+  return typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : null;
+}
+
+function numbers<K extends string>(
+  value: unknown,
+  keys: readonly K[],
+): Partial<Record<K, number>> | null {
+  const v = object(value);
+  if (v === null) return null;
+  const out: Partial<Record<K, number>> = {};
+  let n = 0;
+  for (const k of keys) {
+    const x = Object.hasOwn(v, k) ? v[k] : undefined;
+    if (typeof x !== "number" || !Number.isFinite(x) || x < 0 || x > MAX_VALUE) continue;
+    out[k] = Math.round(x);
+    n += 1;
+  }
+  return n > 0 ? out : null;
+}
+
+export function parseGateStages(value: unknown): GateStages | null {
+  return numbers(value, GATE_STAGES);
+}
+
+export function parseCliTiming(value: unknown): CliTiming | null {
+  const v = object(value);
+  if (v === null) return null;
+  const phases = numbers(v.phases_ms, CLI_PHASES);
+  const counters = numbers(v, CLI_TIMING_COUNTERS);
+  if (phases === null && counters === null) return null;
+  return { ...(phases !== null ? { phases_ms: phases } : {}), ...counters };
+}
+
+export function parseRunTiming(value: unknown): RunTiming | null {
+  const v = object(value);
+  if (v === null) return null;
+  const cli = parseCliTiming(v.cli);
+  const gate = parseGateStages(v.gate_stages_ms);
+  if (cli === null && gate === null) return null;
+  return {
+    ...(cli !== null ? { cli } : {}),
+    ...(gate !== null ? { gate_stages_ms: gate } : {}),
+  };
+}
