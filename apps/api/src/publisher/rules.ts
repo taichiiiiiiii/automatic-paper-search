@@ -886,6 +886,17 @@ export function enqueue(
       if (pending) {
         // #973 3: a plain `{}` ingest and a Container run are different jobs; merging
         // either way would drop the run (or hand the plain job a run's verdict).
+        // #988 2: two runs with different run ids are different jobs: merging would
+        // drop the second run silently.
+        const pendingRun = containerIngestPayload(pending.payload);
+        if (
+          run !== null &&
+          pendingRun !== null &&
+          pendingRun !== "bad" &&
+          pendingRun.run_id !== run.run_id
+        ) {
+          return refuse(409, "ingest_run_pending");
+        }
         if (
           (containerIngestPayload(pending.payload) === null) !== (run === null) ||
           containerVerdictJob(pending) !== container
@@ -1293,6 +1304,8 @@ export function claim(s: PublisherState, ctx: RuleContext): RuleResult {
       payload: item.payload,
       request_id: item.request_id,
       attempts: item.attempts,
+      // #988 3: the DO's judgement; a Worker job runs only when this is not `false`.
+      container: containerVerdictJob(item),
     },
     lease_id: item.lease_id,
     lease_until: item.lease_until,
@@ -1680,7 +1693,7 @@ export function registerVersion(
  * a PUBLISHER_TOKEN caller). The proofs (`cursor_from`,
  * `aggregates_unverified`) are the Worker's own computation, so a caller can
  * never send them here (400 `internal_proof_field`), and a Container job is
- * registered only through the internal `register_container_version` (409
+ * registered only through the internal `register_version_internal` (409
  * `container_job_internal_only`): its proofs cannot be forged or left out.
  */
 export function registerVersionPublic(
@@ -2052,7 +2065,11 @@ export function latestLiveLedger(s: PublisherState, channel: Channel): LedgerEnt
   return best;
 }
 
-function reconcileRequests(s: PublisherState, v: VersionRow, now: number): string[] {
+function reconcileRequests(
+  s: PublisherState,
+  v: VersionRow,
+  now: number,
+): { fixed: string[]; superseded: string[] } {
   // §4.4: requests whose ledger commits are in the flipped version's history.
   // A commit-less prod version's data_commit is the develop tip T: every
   // ledger commit seen on develop before it was built is in T's history.
@@ -2064,10 +2081,17 @@ function reconcileRequests(s: PublisherState, v: VersionRow, now: number): strin
         ? v.built_seq
         : null;
   const fixed: string[] = [];
+  const superseded: string[] = [];
   for (const e of Object.values(s.ledger)) {
     if (e.ref !== CHANNEL_REF[v.channel] || e.state !== "on_ref" || e.request_id === null) continue;
     if (upTo === null || e.seq > upTo) continue;
     const r = s.requests[e.request_id];
+    if (r && r.status === "failed" && v.channel === "shadow" && v.kind === "ingest") {
+      // #988 1: on cf/shadow an ingest flip X' serves T's tree, not a failed theme
+      // build's X under it: that request's content is not out, so it stays failed.
+      superseded.push(e.request_id);
+      continue;
+    }
     if (r && r.status !== "published") {
       const wasFailed = r.status === "failed";
       r.status = "published";
@@ -2086,7 +2110,7 @@ function reconcileRequests(s: PublisherState, v: VersionRow, now: number): strin
     const t = s.timings[v.request_id];
     if (t && t.flipped_at === null) t.flipped_at = now;
   }
-  return fixed;
+  return { fixed, superseded };
 }
 
 /**
@@ -2158,7 +2182,16 @@ function applyFlip(
   // #884 (#886 review L1): here, so a repair flip uses the binding up too.
   useTipBinding(s, ctx.now, v.channel, v.kind, v.base_tip);
   advanceCursor(s, ctx.now, v);
-  const fixed = reconcileRequests(s, v, ctx.now);
+  const { fixed, superseded } = reconcileRequests(s, v, ctx.now);
+  for (const requestId of superseded) {
+    alert(
+      s,
+      ctx.now,
+      "request_commit_superseded_by_ingest",
+      v.channel,
+      `${requestId} in ${v.version_id}`,
+    );
+  }
   for (const requestId of fixed) {
     alert(
       s,
