@@ -1389,3 +1389,42 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     expect(Object.keys(b.queue)).toHaveLength(1);
   });
 });
+
+/** #990 4: the DO says `container:false` for the claimed item → defer, read nothing. */
+function claimMarkedPlain(): { afterClaim: () => { gh: number; r2: number } } {
+  let claimedAt: { gh: number; r2: number } | null = null;
+  let r2 = 0;
+  const realGet = bucket.get.bind(bucket);
+  bucket.get = async (key: string) => {
+    r2 += 1;
+    return realGet(key);
+  };
+  const real = publisher;
+  publisher = async (op, body) => {
+    const res = await real(op, body);
+    if (op !== "claim") return res;
+    const j = (await res.json()) as { item?: { container?: boolean } | null };
+    if (j.item) j.item.container = false;
+    claimedAt = { gh: gh.requests.length, r2 };
+    return new Response(JSON.stringify(j), { status: res.status });
+  };
+  return {
+    afterClaim: () => ({
+      gh: gh.requests.length - claimedAt!.gh,
+      r2: r2 - claimedAt!.r2,
+    }),
+  };
+}
+
+describe("#990 4: claim says container:false", () => {
+  it("defers with no_stage3_handler and reads neither GitHub nor R2 after the claim", async () => {
+    const r = writeIngestRun(T, C);
+    const probe = claimMarkedPlain();
+    const out = await runIngestVerdict(deps(), input(r));
+    expect(out).toMatchObject({ ok: false, stage: "job", error: "no_stage3_handler" });
+    expect(probe.afterClaim()).toEqual({ gh: 0, r2: 0 });
+    expect(repoWrites()).toEqual([]);
+    expect(shadowTip()).toBe(S);
+    expect(Object.values(state().queue).map((i) => i.state)).toEqual(["pending"]);
+  });
+});
