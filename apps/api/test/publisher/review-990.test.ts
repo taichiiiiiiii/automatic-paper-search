@@ -12,9 +12,9 @@ import {
   enqueue,
   flip,
   ledgerCreated,
+  type PublisherState,
   pointerOf,
   prepareCommit,
-  type PublisherState,
   type RuleContext,
   refUpdated,
   registerVersion,
@@ -75,13 +75,13 @@ function shadowJob(
   const l = cl.body.lease_id as string;
   expect(l, JSON.stringify([cl.body, Object.values(s.queue)])).toBeTruthy();
   const rv = registerVersion(s, c, l, {
-      version_id: vid(job.version),
-      base_tip: T,
-      will_commit: true,
-      ...(job.kind === "publish" ? { themes: ["beta"] } : {}),
-      gate: passedGate(T, job.kind, { files_sha256: GATE_FILES }),
-      cursor_from: job.cursor_from,
-      aggregates_unverified: [],
+    version_id: vid(job.version),
+    base_tip: T,
+    will_commit: true,
+    ...(job.kind === "publish" ? { themes: ["beta"] } : {}),
+    gate: passedGate(T, job.kind, { files_sha256: GATE_FILES }),
+    cursor_from: job.cursor_from,
+    aggregates_unverified: [],
   });
   expect(rv.status, JSON.stringify(rv.body)).toBe(200);
   ledgerCreated(s, c, l, {
@@ -184,7 +184,9 @@ describe("#990 3: ingest run conflicts", () => {
   it("409 ingest_run_pending names pending_run_id", () => {
     const s = emptyPublisherState();
     const c = ctxAt(T0);
-    expect(enqueue(s, c, { kind: "ingest", channel: "shadow", payload: run("rA") }, MARKED).status).toBe(200);
+    expect(
+      enqueue(s, c, { kind: "ingest", channel: "shadow", payload: run("rA") }, MARKED).status,
+    ).toBe(200);
     expect(
       enqueue(s, c, { kind: "ingest", channel: "shadow", payload: run("rB") }, MARKED),
     ).toMatchObject({ status: 409, body: { error: "ingest_run_pending", pending_run_id: "rA" } });
