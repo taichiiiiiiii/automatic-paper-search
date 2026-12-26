@@ -64,6 +64,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
+import { performance } from "node:perf_hooks";
 import { auditFixtures, LAYOUT_MODE, layoutFor } from "@paperpilot/core/layout";
 import { isFilePermitted, validateAllowlistEntry } from "@paperpilot/core/paths";
 import { isPublisherAppIdentity } from "@paperpilot/core/publisher-app";
@@ -229,6 +230,10 @@ export interface GateOptions {
   workDir?: string;
   now?: () => Date;
   log?: (line: string) => void;
+  /** #570: called as each gate finishes with the ms since the previous one
+   * (setup counts to the next gate; G3's in-process check to G2). Report
+   * only: the verdict is unchanged. */
+  onStage?: (id: PublisherGateId, ms: number) => void;
   /** Overrides the refresh table (tests drop `pnpm install`, like the promote harness). */
   refreshCommands?: (tree: string, asOf: string) => Command[];
 }
@@ -804,7 +809,11 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
           detail: `audited theme ${f.slug} (not attributable on ingest, I6): ${f.detail}`,
         }
       : f;
+  let stageStarted = performance.now();
   const mark = (id: PublisherGateId, found: readonly GateFinding[]): boolean => {
+    const at = performance.now();
+    options.onStage?.(id, at - stageStarted);
+    stageStarted = at;
     failures.push(...found.map(attribute));
     const g = gates.find((x) => x.id === id);
     if (g) g.status = found.length > 0 ? "failed" : "passed";

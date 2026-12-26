@@ -1,0 +1,73 @@
+/**
+ * #570: collects where a theme build's time went, for the CLI's
+ * `--result-json` (`timing`) and from there the Container run summary
+ * (`@paperpilot/core/run-timing`). Observation only: nothing reads it to
+ * decide, and it never touches the published lineage.
+ *
+ * build.ts marks its stages and registers probes over the counters its
+ * sources already keep; the values are read when the CLI writes the result,
+ * so a failed build still reports what it got to. A second build attempt
+ * (auto-expand) adds to the same totals.
+ */
+import { performance } from "node:perf_hooks";
+import {
+  CLI_PHASES,
+  CLI_TIMING_COUNTERS,
+  type CliPhase,
+  type CliTiming,
+  type CliTimingCounter,
+  parseCliTiming,
+} from "@paperpilot/core/run-timing";
+
+export type TimingProbe = () => Partial<Record<CliTimingCounter, number>>;
+
+export class RunTimingCollector {
+  private last: number | null = null;
+  private readonly phases: Partial<Record<CliPhase, number>> = {};
+  private readonly probes: TimingProbe[] = [];
+
+  constructor(private readonly now: () => number = () => performance.now()) {}
+
+  /** The first build's start; later calls keep the running clock. */
+  start(): void {
+    this.last ??= this.now();
+  }
+
+  /** The time since the previous mark belongs to `phase`. */
+  mark(phase: CliPhase): void {
+    if (this.last === null) return;
+    const at = this.now();
+    this.phases[phase] = (this.phases[phase] ?? 0) + (at - this.last);
+    this.last = at;
+  }
+
+  addProbe(probe: TimingProbe): void {
+    this.probes.push(probe);
+  }
+
+  /** Null when no build started. Does not end the running stage. */
+  snapshot(): CliTiming | null {
+    if (this.last === null) return null;
+    const phases = { ...this.phases };
+    phases.rest = (phases.rest ?? 0) + (this.now() - this.last);
+    const totals: Partial<Record<CliTimingCounter, number>> = {};
+    for (const probe of this.probes) {
+      let values: ReturnType<TimingProbe>;
+      try {
+        values = probe();
+      } catch {
+        continue;
+      }
+      for (const k of CLI_TIMING_COUNTERS) {
+        const v = values[k];
+        if (v !== undefined) totals[k] = (totals[k] ?? 0) + v;
+      }
+    }
+    return parseCliTiming({
+      ...totals,
+      phases_ms: Object.fromEntries(
+        CLI_PHASES.filter((p) => phases[p] !== undefined).map((p) => [p, phases[p]]),
+      ),
+    });
+  }
+}

@@ -81,6 +81,12 @@ import { constants as osConstants, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { auditFixtures, layoutFor, qualityPolicy } from "@paperpilot/core/layout";
+import {
+  type GateStages,
+  parseCliTiming,
+  parseGateStages,
+  type RunTiming,
+} from "@paperpilot/core/run-timing";
 import { isMain } from "../../shared/cli/isMain.js";
 import { OFFLINE_REPLAY_ENV } from "../shared/offlineReplay.js";
 import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotArchive.js";
@@ -157,6 +163,9 @@ export interface RunSummary {
   batch_sensitivity?: BatchSensitivity | null;
   /** #884: a run started with `gate` only — the Container gate's verdict. */
   gate_verdict?: GateVerdictSummary;
+  /** #570: where the time went (the CLI's stages / waits, the gate's
+   * G1..G10), numbers only. Report only. */
+  timing?: RunTiming;
 }
 
 /** #849: set by the Durable Object for a snapshot replay (apps/api
@@ -286,6 +295,7 @@ interface ResultFile {
   theme?: unknown;
   status?: unknown;
   message?: unknown;
+  timing?: unknown;
 }
 
 function readResult(path: string): ResultFile | null {
@@ -353,6 +363,8 @@ export function buildRunSummary(inputs: SummaryInputs): RunSummary {
     summary.restore = inputs.restoreMs === null ? null : Math.max(0, Math.round(inputs.restoreMs));
   if (inputs.embeddingDrift !== undefined) summary.embedding_drift = inputs.embeddingDrift;
   if (inputs.batchSensitivity !== undefined) summary.batch_sensitivity = inputs.batchSensitivity;
+  const cli = parseCliTiming(result?.timing);
+  if (cli !== null) summary.timing = { cli };
   const path = writtenPath(result);
   if (path === null || typeof result?.theme !== "string") return summary;
   try {
@@ -664,6 +676,12 @@ export function gateEgressLock(resultUrlText: string | null): () => Promise<bool
   return resultUrlText === null ? async () => false : () => postGatePhase(resultUrlText);
 }
 
+/** #570: adds the gate's stage times to the summary (numbers only). */
+export function addGateStages(summary: RunSummary, stages: GateStages | undefined): void {
+  const gate_stages_ms = parseGateStages(stages);
+  if (gate_stages_ms !== null) summary.timing = { ...summary.timing, gate_stages_ms };
+}
+
 export async function postSummary(
   url: string,
   summary: RunSummary,
@@ -797,6 +815,7 @@ export async function runIngest(
     duration: Math.max(0, Math.round(Date.now() - started)),
     gate_verdict: g.summary,
   };
+  addGateStages(summary, g.stages_ms);
   write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);
   write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (deps.url !== null) {
@@ -913,6 +932,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       lockEgress: gateEgressLock(url),
     });
     summary.gate_verdict = g.summary;
+    addGateStages(summary, g.stages_ms);
     release = g.release;
     process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);
     if (g.verdict !== null) {
