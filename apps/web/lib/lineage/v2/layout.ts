@@ -12,7 +12,9 @@
  * imperatively building `<svg>` nodes the way the original does. Kept
  * byte-identical in behaviour to the JS -- test/lineage/focus/
  * layout.test.ts ports the pure-geometry subset of
- * test_lineage_focus_app.mjs's cases against this module.
+ * test_lineage_focus_app.mjs's cases against this module. The one
+ * deliberate exception is the wording of two `RELATION_LABELS` values
+ * (see the note above that table).
  */
 import type { Relation } from "./constants";
 import type { FixtureCollection, LineageV2Claim, LineageV2Node, Release } from "./types";

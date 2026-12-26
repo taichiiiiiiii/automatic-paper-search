@@ -49,7 +49,8 @@ describe("UI wording (#521 U14)", () => {
     ["分析 as a relation name", /[・、]分析[は・]/],
     ["生成する as the request action", /生成する\s*<\/button>|自分で生成/],
     ["ベースライン比較", /ベースライン比較/],
-    ["対照 as a relation name", /対照/],
+    // Label use only: 対照的・対照群・対照実験 (ordinary words) stay allowed.
+    ["対照 as a relation name", /対照(?![的群実区])/],
   ])("shows no %s", (_word, pattern) => {
     expect(SOURCES.length).toBeGreaterThan(50);
     expect(SOURCES.filter((file) => pattern.test(code(join(WEB, file))))).toEqual([]);
