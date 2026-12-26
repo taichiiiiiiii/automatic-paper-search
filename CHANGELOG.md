@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 再生の run を theme build と見分ける印（#992、PR #994 のレビュー、design 57 D-57-24）
+
+- 再生（`gate.mode: "replay"`）の run の release は kind `publish` で theme build と同じ形だったので、`shadow-build` が再生の release を `cf/shadow` に commit する、`replay-verdict` が T = P^ の theme build や別の P′ の再生を P の再生として記録する（以後 `already_applied` のまま）という取り違えがあった。run の記録の `promoted`・`promoted_tree` を、再生の run の目録（`replay`）と `gate.json` の R2 customMetadata に付け、`shadow-build` は印のある release を 409 `replay_release` で断り（GitHub にも DO にも書かない）、`replay-verdict` は印が P と P の tree に一致する run だけを受ける（違えば `not_a_replay`、何も記録しない）。
+- `classifyReplayDiff`・`promoteSlugs` は元の mode も比べる（100755→100644 の変更は promote ではない）。state の `replay` に `gaps`（使える判定が無く断った回数）を足し、行の上限で外れた P を数え直さない接頭辞の集合を持つ。スモークは P の木と門を通した木で違う配るパスを出す。runbook に theme-on-demand の知らせが取り込みの影と同じ 300 行の上限を共有することを書いた。公開データ・本番の経路は変わらない。
+
 ### Changed — 段階 4 の前: 本番用の releases バケットと prod の T の鮮度（Fixes #963）
 
 - 本番の Worker に非公開の R2 バケット `paperpilot-releases-prod`（binding `PROD_RELEASES_BUCKET`）を足した。pipeline の Worker には入れない（テストで固定）。Publisher DO は prod の版の目録をこのバケットからだけ読み、影は今までどおり `paperpilot-pipeline-shadow`。段階 3 は prod のチャネルを開けていないので、今日の動きは変わらない。

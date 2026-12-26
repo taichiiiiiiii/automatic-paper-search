@@ -22,11 +22,14 @@
  * Prints the summary line; exit 0 when the gate produced a verdict (pass or
  * fail), 1 when it did not (`verdict: "error"`), 2 on usage.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { getRepoRoot } from "@paperpilot/core";
+import { isServedRepoPath } from "@paperpilot/core/served-paths";
 import { isMain } from "../../shared/cli/isMain.js";
 import {
   RUN_GATE_LINE_PREFIX,
@@ -36,6 +39,47 @@ import {
   tarballUrl,
 } from "./containerGate.js";
 import { RUN_RELEASE_LINE_PREFIX } from "./containerGateEnv.js";
+
+/** #992: served repo path → sha256 of every served file in a GitHub-style tarball (`<dir>/…`). */
+export function servedShasOfTarball(tarball: string): Map<string, string> {
+  const dir = mkdtempSync(join(tmpdir(), "replay-p-"));
+  const out = new Map<string, string>();
+  try {
+    execFileSync(
+      "tar",
+      ["-xzf", tarball, "--strip-components=1", "-C", dir, "--include=*/data/published/*"],
+      {
+        stdio: "ignore",
+      },
+    );
+    const walk = (rel: string): void => {
+      for (const name of readdirSync(join(dir, rel))) {
+        const r = rel === "" ? name : `${rel}/${name}`;
+        if (statSync(join(dir, r)).isDirectory()) walk(r);
+        else if (isServedRepoPath(r))
+          out.set(
+            r,
+            createHash("sha256")
+              .update(readFileSync(join(dir, r)))
+              .digest("hex"),
+          );
+      }
+    };
+    walk("data");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return out;
+}
+
+/** #992: the served paths whose bytes differ (or exist on one side only), sorted. */
+export function differingServedPaths(
+  p: ReadonlyMap<string, string>,
+  gated: Readonly<Record<string, string>>,
+): string[] {
+  const all = new Set([...p.keys(), ...Object.keys(gated)]);
+  return [...all].filter((x) => p.get(x) !== gated[x]).sort();
+}
 
 export async function main(argv: readonly string[]): Promise<number> {
   let values: Record<string, string | undefined>;
@@ -157,6 +201,17 @@ export async function main(argv: readonly string[]): Promise<number> {
   // #890: a passing verdict's release as read back from the gated tree's objects.
   if (r.release !== null) {
     const bytes = r.release.objects.reduce((n, o) => n + o.bytes.byteLength, 0);
+    if (replay) {
+      // Which served paths differ between P's tree and the gated tree (the A1 evidence).
+      const differing = differingServedPaths(
+        servedShasOfTarball(resolve(values["promoted-tarball"]!)),
+        r.release.draft.files,
+      );
+      process.stdout.write(
+        `PAPERPILOT_REPLAY_DIFF ${JSON.stringify({ count: differing.length, paths: differing.slice(0, 50) })}\n`,
+      );
+      for (const path of differing) process.stdout.write(`  differs: ${path}\n`);
+    }
     process.stdout.write(
       `${RUN_RELEASE_LINE_PREFIX}${JSON.stringify({ objects: r.release.objects.length, files: Object.keys(r.release.draft.files).length, inputs: Object.keys(r.release.draft.inputs).length, bytes })}\n`,
     );

@@ -168,7 +168,14 @@ export function createPublisherJobsHandler(
             ? await runReplayVerdict(jobDeps, body)
             : await runShadowBuild(jobDeps, body);
       if (out.ok) return reply({ ...out }, 200);
-      const status = out.stage === "input" ? 400 : out.stage === "release" ? 422 : 409;
+      const status =
+        out.stage === "input"
+          ? 400
+          : out.stage === "release"
+            ? out.error === "replay_release"
+              ? 409
+              : 422
+            : 409;
       return reply({ ...out }, status);
     } catch {
       return reply({ ok: false, error: "publisher_unavailable" }, 503);

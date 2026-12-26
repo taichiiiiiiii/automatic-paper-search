@@ -126,6 +126,8 @@ export async function checkVersionManifest(
   if (m.channel !== row.channel) reasons.push("channel differs from the DO row");
   if (m.data_commit !== row.data_commit) reasons.push("data_commit differs from the DO row");
   if (m.build_epoch !== row.build_epoch) reasons.push("build_epoch differs from the DO row");
+  // #992: a replay run's release is a measurement, never a version.
+  if (Object.hasOwn(m, "replay")) reasons.push("a replay release is never registered");
   const shas = new Set<string>();
   const byPath: Record<string, string> = {};
   if (!isRecord(m.files) || Object.keys(m.files).length === 0)

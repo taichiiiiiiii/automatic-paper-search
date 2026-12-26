@@ -210,8 +210,37 @@ describe("#992: the wrapper's replay request", () => {
   });
 });
 
+describe("#992: the smoke's differing served paths", () => {
+  it("lists paths whose sha differs or that exist on one side only, sorted", async () => {
+    const { differingServedPaths } = await import(
+      "../../../src/lineage/theme/containerGateSmokeCli.js"
+    );
+    const p = new Map([
+      ["data/published/themes/a/lineage.json", "1"],
+      ["data/published/themes/b/lineage.json", "2"],
+      ["data/published/themes/only-p.json", "3"],
+    ]);
+    expect(
+      differingServedPaths(p, {
+        "data/published/themes/a/lineage.json": "1",
+        "data/published/themes/b/lineage.json": "X",
+        "data/published/themes/only-gated.json": "4",
+      }),
+    ).toEqual([
+      "data/published/themes/b/lineage.json",
+      "data/published/themes/only-gated.json",
+      "data/published/themes/only-p.json",
+    ]);
+  });
+});
+
 describe("#992: classifyReplayDiff", () => {
-  const e = (path: string, status = "M", mode = "100644") => ({ status, path, mode });
+  const e = (path: string, status = "M", mode = "100644", oldMode = "100644") => ({
+    status,
+    path,
+    mode,
+    oldMode,
+  });
   it("theme files and the aggregates; the allow-list is the changed theme dirs", () => {
     expect(
       classifyReplayDiff([
@@ -233,6 +262,7 @@ describe("#992: classifyReplayDiff", () => {
       [e(lineage(UNAUDITED), "D", "000000")],
       [e(lineage(UNAUDITED), "T")],
       [e(lineage(UNAUDITED), "M", "100755")],
+      [e(lineage(UNAUDITED), "M", "100644", "100755")], // 100755 → 100644 is not a promote
       [e(lineage(UNAUDITED)), e("apps/web/app/page.tsx")],
       [e(lineage(UNAUDITED)), e(`${THEMES}/${UNAUDITED}/notes.md`)],
       [e(lineage(UNAUDITED)), e(`${SERVED_REPO_PREFIX}aaai-2026/lineage.json`)],

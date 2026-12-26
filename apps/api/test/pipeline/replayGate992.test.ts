@@ -31,7 +31,12 @@ import {
   recordRunSummary,
   startPipelineRun,
 } from "../../src/pipeline/container-run.js";
-import { InflightOutputs, type ShadowBucket, sha256Hex } from "../../src/pipeline/run-output.js";
+import {
+  InflightOutputs,
+  recordRunOutput,
+  type ShadowBucket,
+  sha256Hex,
+} from "../../src/pipeline/run-output.js";
 import {
   finalizeShadowRelease,
   type ReleaseDraft,
@@ -378,6 +383,56 @@ describe("#992: a replay run's verdict summary and release", () => {
       "apps/pipeline/src/release/version/manifest.ts",
     );
     expect(pm.parseManifest(text)).toMatchObject({ ok: true });
+  });
+
+  it("#992 Opus FAIL: the replay's manifest carries the START body's (promoted, promoted_tree); a theme build's does not", async () => {
+    const { out, bucket } = await release(REPLAY as PipelineRunRecord["gate"], verdictOf());
+    const m = JSON.parse(bucket.text(out!.key!)!) as Record<string, unknown>;
+    expect(m.replay).toEqual({ promoted: P, promoted_tree: P_TREE });
+    expect(m.kind).toBe("publish"); // the kind alone cannot tell it apart: the marker does
+    // a plain publish-form run (a theme build's gate) has no marker
+    const plain = await release({ tip: TIP, tree: TREE }, verdictOf());
+    expect(plain.out).toMatchObject({ state: "written" });
+    expect(Object.hasOwn(JSON.parse(plain.bucket.text(plain.out!.key!)!), "replay")).toBe(false);
+    // a replay start without the pair writes nothing
+    const half = await release(
+      { mode: "replay", tip: TIP, tree: TREE } as PipelineRunRecord["gate"],
+      verdictOf(),
+    );
+    expect(half.out).toMatchObject({ state: "skipped", reason: "replay_marker_missing" });
+  });
+
+  it("#992 Opus FAIL: the DO puts the pair on a replay run's gate.json as R2 customMetadata (from the record, never the upload)", async () => {
+    const put = async (gate: PipelineRunRecord["gate"], body: string) => {
+      const store = memoryStore(record(gate));
+      const seen: Array<Record<string, string> | undefined> = [];
+      const bucket: ShadowBucket = {
+        async put(_k, _v, o) {
+          seen.push(o?.customMetadata);
+          return {};
+        },
+        list: async () => ({ objects: [] }),
+      };
+      const bytes = enc(body);
+      const r = await recordRunOutput(
+        { store, bucket },
+        "replay-992",
+        "gate.json",
+        bytes,
+        await sha256Hex(bytes),
+      );
+      expect(r).toMatchObject({ ok: true });
+      return seen[0];
+    };
+    // even a gate.json whose body claims another pair is marked with the record's pair
+    const claimed = JSON.stringify({ promoted: "f".repeat(40), promoted_tree: "e".repeat(40) });
+    expect(await put(REPLAY as PipelineRunRecord["gate"], claimed)).toMatchObject({
+      replay_promoted: P,
+      replay_promoted_tree: P_TREE,
+    });
+    const plain = await put({ tip: TIP, tree: TREE }, claimed);
+    expect(plain).not.toHaveProperty("replay_promoted");
+    expect(plain).not.toHaveProperty("replay_promoted_tree");
   });
 
   it("an ingest-form verdict on a replay start writes no release (mode_mismatch)", async () => {

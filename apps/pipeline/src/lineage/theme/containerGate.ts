@@ -1564,7 +1564,7 @@ export interface ReplayCandidate {
  * candidate never deletes, design 57 §5.6).
  */
 export function classifyReplayDiff(
-  entries: ReadonlyArray<{ status: string; path: string; mode: string }>,
+  entries: ReadonlyArray<{ status: string; path: string; mode: string; oldMode: string }>,
 ): ReplayCandidate {
   const no = (why: string): never => {
     throw new GateInputError("not_a_promote", why);
@@ -1576,6 +1576,9 @@ export function classifyReplayDiff(
     if (e.status !== "A" && e.status !== "M")
       no(`P^..P has a ${e.status} entry (${e.path.slice(0, 200)})`);
     if (e.mode !== "100644") no(`P^..P has mode ${e.mode} (${e.path.slice(0, 200)})`);
+    // The OLD mode too: a 100755 → 100644 change is a mode change, not a promote.
+    if (e.status === "M" && e.oldMode !== "100644")
+      no(`P^..P changes the mode ${e.oldMode} → ${e.mode} (${e.path.slice(0, 200)})`);
     if (SERVED_EXACT_PATHS.includes(e.path)) {
       aggregates.push(e.path);
       continue;
@@ -1599,7 +1602,7 @@ function diffTreeEntries(
   a: string,
   b: string,
   deadline: number,
-): Array<{ status: string; path: string; mode: string }> {
+): Array<{ status: string; path: string; mode: string; oldMode: string }> {
   const parts = gitBytes(
     repo,
     ["diff-tree", "-r", "-z", "--no-renames", "--no-commit-id", "--raw", a, b],
@@ -1607,14 +1610,14 @@ function diffTreeEntries(
   )
     .toString("utf-8")
     .split("\0");
-  const out: Array<{ status: string; path: string; mode: string }> = [];
+  const out: Array<{ status: string; path: string; mode: string; oldMode: string }> = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const head = parts[i]!;
     const path = parts[i + 1]!;
     // ":<old mode> <new mode> <old sha> <new sha> <status>"
     const m = /^:([0-7]{6}) ([0-7]{6}) [0-9a-f]{40} [0-9a-f]{40} ([A-Z])[0-9]*$/.exec(head);
     if (m === null) throw new GateInputError("not_a_promote", "unreadable diff-tree line");
-    out.push({ status: m[3]!, path, mode: m[2]! });
+    out.push({ status: m[3]!, path, mode: m[2]!, oldMode: m[1]! });
   }
   return out;
 }

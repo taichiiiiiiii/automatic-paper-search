@@ -1093,8 +1093,12 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
    ```
    答え: `state: "recorded"`（`match`・`match_exact`・`differing`（違う配るパス、20 件まで）・`masked`（`themes/_quality.json` が `generated_at` だけ違う）・`tier_match`・`tree_match`・`as_of_match`・`streak`・`streak_exact`）/ `already_applied`（その P はもう記録済み。何も数えない）。断り（`ok: false`、何も記録しない）: `stage: input`（本文）、`stage: release`（`verdict_missing`・`not_a_replay`・`manifest_key_required`・`release_without_pass`・`verdict_unchanged`・目録の食い違い）、`stage: github`（`promoted_not_on_develop`・`promoted_not_single_parent`・`base_not_parent`（run の T が P の親でない）・`not_a_promote`・`github_<status>`）。
 7. **数を見る**: `GET /api/publisher/state` の `replay`: `replayed`・`matched`・`matched_exact`・`matched_masked`・`mismatched`・`streak`（masked を含む連続一致）・`streak_exact`（全バイト一致の連続）・`best_streak*`・`recent`・`pending`。不一致ならアラート `replay_mismatch`（連続は 0 に戻る）。A1 は `streak` が 10（masked を数えるかはオーナーの判断、#875 の D1。数えないなら `streak_exact`）。
+   - `gaps`: `streak` の隣に出る。replay-verdict が「使える判定が無い」と断った回数（`verdict_missing`・`verdict_invalid`・`release_without_pass`・目録や object の食い違いなど）。`gaps` が 0 でないときの `streak` は、連続した P の並びとは限らない（断った P を数え直してから 10 を判断する）。`not_a_replay` は何も記録しない（`gaps` にも数えない）。
+   - 内部の 16 桁の接頭辞の集合（`seen_count`、2000 件まで）が、行の上限（300 行）で外れた P を数え直さないために残る。外れた P を再生しても `already_applied`。
+   - 注意: `pending` は取り込みの影の行 `ingest_shadows` から作る。theme-on-demand の知らせ（`PAPERPILOT_REPLAY_SHADOW=on`）は取り込みの影と**同じ 300 行の上限**を共有するので、古い P から外れる。外れる前に再生するか、手で P を選ぶ（手順 1）。
 8. **見込み**: 古い P（`1d5c8219` など）は P の時より新しい image のコードで流れるので、ゲートや集計の作り方が変わっていれば不一致になることがある（そのときは `differing` を #875 に書き、A1 は新しい P で数える）。`_quality.json` の `generated_at` は今の promote が壁時計の時刻を書くので、`masked` になる見込み。
-9. **終わり**: 毎回 `PIPELINE_ENABLED` を削除し、`/api/pipeline/status` が 404、生きているインスタンスが 0、本番の `/api/health` が受け付けることを確かめる。replay の run の版を `shadow-build` に渡さない（ふつうの theme build として `cf/shadow` に入ってしまう。影だけで公開には触れないが、数が混ざる）。
+9. **終わり**: 毎回 `PIPELINE_ENABLED` を削除し、`/api/pipeline/status` が 404、生きているインスタンスが 0、本番の `/api/health` が受け付けることを確かめる。replay の run の版を `shadow-build` に渡さない（#994 のレビューから、run の記録の `promoted`・`promoted_tree` を目録の `replay` と `gate.json` の R2 customMetadata に付ける。付いた release は `shadow-build` が 409 `replay_release` で断り、`cf/shadow` にも DO にも何も書かない。逆に `replay-verdict` は P の組が付いた run だけを P の再生として受け、theme build の run や別の P' の再生は `not_a_replay` で何も記録しない）。
+   - スモーク（`containerGateSmokeCli.ts --mode replay`）は P の tarball の配るファイルと門を通した木の違うパスを `PAPERPILOT_REPLAY_DIFF`（と `  differs: <path>` の行）に出す。
 
 ## 運用: OpenAlex が外した論文で作り直しが止まったとき（#618・#914）
 

@@ -53,6 +53,7 @@ import {
   loadShadowRunRelease,
   type ReleaseBucket,
   type ReleaseFile,
+  replayMarkerOf,
   SHADOW_BUILD_SLOTS,
   ShadowBuildRefusal,
   servedBlobsAt,
@@ -122,6 +123,8 @@ export interface ReplayRun {
   as_of: string | null;
   /** A passing verdict's release files (null on `fail`). */
   files: Record<string, ReleaseFile> | null;
+  /** #992: P's tree as the run's start body named it (checked against GitHub's P). */
+  promoted_tree: string;
 }
 
 /**
@@ -146,6 +149,12 @@ export async function loadReplayRun(bucket: ReleaseBucket, input: ReplayInput): 
   if (parsed === null || !isRecord(v))
     throw new ShadowBuildRefusal("verdict_invalid", "not a gate verdict");
   if (parsed.mode !== "publish") throw new ShadowBuildRefusal("not_a_replay", "mode");
+  // #992: only a run STARTED as a replay of THIS P is its replay (the pair is the pipeline
+  // DO's, on the object's metadata; a theme-build run or a replay of P' has none / another).
+  const marker = replayMarkerOf(o.customMetadata);
+  if (marker === null || marker.promoted !== input.promoted || marker.promoted_tree === null)
+    throw new ShadowBuildRefusal("not_a_replay", "marker");
+  const pair = { promoted: input.promoted, promoted_tree: marker.promoted_tree };
   // The publish form on T: base = tip.
   if (v.base !== parsed.tip) throw new ShadowBuildRefusal("verdict_invalid", "base is not tip");
   const asOf = typeof v.as_of === "string" ? v.as_of : null;
@@ -162,16 +171,17 @@ export async function loadReplayRun(bucket: ReleaseBucket, input: ReplayInput): 
       tree: null,
       as_of: asOf,
       files: null,
+      promoted_tree: pair.promoted_tree,
     };
   }
   if (!parsed.passed) throw new ShadowBuildRefusal("verdict_invalid", "pass without G1..G10");
   if (v.changed !== true) throw new ShadowBuildRefusal("verdict_unchanged");
   if (input.manifest_key === null) throw new ShadowBuildRefusal("manifest_key_required");
-  const release = await loadShadowRunRelease(bucket, {
-    slot: input.slot,
-    run_id: input.run_id,
-    manifest_key: input.manifest_key,
-  });
+  const release = await loadShadowRunRelease(
+    bucket,
+    { slot: input.slot, run_id: input.run_id, manifest_key: input.manifest_key },
+    pair,
+  );
   if (release.base_tip !== parsed.tip) throw new ShadowBuildRefusal("verdict_tip_mismatch");
   return {
     tip: parsed.tip,
@@ -180,6 +190,7 @@ export async function loadReplayRun(bucket: ReleaseBucket, input: ReplayInput): 
     tree: parsed.tree,
     as_of: asOf,
     files: release.files,
+    promoted_tree: pair.promoted_tree,
   };
 }
 
@@ -267,6 +278,12 @@ export async function promoteSlugs(
     if (y.type === "tree") continue;
     const x = before.get(path);
     if (x !== undefined && x.sha === y.sha && x.mode === y.mode) continue;
+    // The OLD entry too: a 100755 → 100644 (or tree → blob) change is not a promote.
+    if (x !== undefined && (x.type !== "blob" || x.mode !== SERVED_FILE_MODE))
+      throw new ShadowBuildRefusal(
+        "not_a_promote",
+        `mode of data/published/themes/${path}`.slice(0, 200),
+      );
     const full = `data/published/themes/${path}`;
     if (y.type !== "blob" || y.mode !== SERVED_FILE_MODE || !isServedRepoPath(full))
       throw new ShadowBuildRefusal("not_a_promote", full.slice(0, 200));
@@ -438,6 +455,8 @@ async function measure(
   const pc = await client.commit(P);
   if (pc.parents.length !== 1) throw new ShadowBuildRefusal("promoted_not_single_parent");
   if (pc.parents[0] !== run.tip) throw new ShadowBuildRefusal("base_not_parent");
+  // #992: the run was started for THIS P's tree (not another commit's).
+  if (run.promoted_tree !== pc.tree) throw new ShadowBuildRefusal("not_a_replay", "tree");
   const tc = await client.commit(run.tip);
   const slugs = await promoteSlugs(client, tc, pc);
   const atP = await servedBlobsAt(client, P);
@@ -525,8 +544,19 @@ export async function runReplayVerdict(
   } catch (err) {
     return { ok: false, stage: "input", error: codeOf(err).code, run_id: null };
   }
-  const fail = (stage: "release" | "github" | "record", err: unknown): ReplayVerdictOutcome => {
+  const fail = async (
+    stage: "release" | "github" | "record",
+    err: unknown,
+  ): Promise<ReplayVerdictOutcome> => {
     const { code, detail } = codeOf(err);
+    // A replay with no usable verdict is a gap in the streak (best effort; never a row).
+    if (stage === "release") {
+      try {
+        await deps.publisher("record_replay_gap", { code });
+      } catch {
+        // a counter only
+      }
+    }
     return {
       ok: false,
       stage,

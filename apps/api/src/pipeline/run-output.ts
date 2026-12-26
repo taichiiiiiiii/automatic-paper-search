@@ -216,6 +216,8 @@ export interface OutputRecord {
   slot?: PipelineSlot;
   endedAt?: number;
   outputs?: ShadowObject[];
+  /** #992: the start body's gate (trusted: the DO's own record, never the Container's). */
+  gate?: { mode?: string; promoted?: string; promoted_tree?: string };
   /** #847: once the summary is recorded the manifest is being written; no
    * later upload may land outside it. */
   summary?: unknown;
@@ -255,6 +257,22 @@ const contentTypeOf = (name: PipelineOutputName): string =>
  * the R2 write (the Durable Object's input gate opens during it), marked
  * stored after, and removed again if the write fails or the key exists.
  */
+/** #992: R2 customMetadata names of a replay run's (promoted, promoted_tree). */
+export const REPLAY_PROMOTED_META = "replay_promoted";
+export const REPLAY_PROMOTED_TREE_META = "replay_promoted_tree";
+
+/** #992: the marker of a replay run (from its start body); empty for any other run. */
+export function replayMarkerMetadata(
+  gate: { mode?: string; promoted?: string; promoted_tree?: string } | undefined,
+): Record<string, string> {
+  if (gate?.mode !== "replay") return {};
+  if (typeof gate.promoted !== "string" || typeof gate.promoted_tree !== "string") return {};
+  return {
+    [REPLAY_PROMOTED_META]: gate.promoted,
+    [REPLAY_PROMOTED_TREE_META]: gate.promoted_tree,
+  };
+}
+
 export async function recordRunOutput<R extends OutputRecord>(
   deps: { store: OutputStore<R>; bucket: ShadowBucket | undefined },
   runId: string,
@@ -286,7 +304,12 @@ export async function recordRunOutput<R extends OutputRecord>(
     const written = await bucket.put(key, bytes, {
       sha256,
       httpMetadata: { contentType: contentTypeOf(name) },
-      customMetadata: { runId, sha256 },
+      customMetadata: {
+        runId,
+        sha256,
+        // #992: the replay marker, from the run record (never the upload).
+        ...(name === "gate.json" ? replayMarkerMetadata(cur.gate) : {}),
+      },
       onlyIf: createOnly(),
     });
     if (written === null) {

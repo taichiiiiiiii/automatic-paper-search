@@ -57,7 +57,7 @@ import {
   releaseBucketOf,
   releaseReaderFromBucket,
 } from "../publisher/manifest-check.js";
-import { recordReplay, replaySummary } from "../publisher/replay-state.js";
+import { recordReplay, recordReplayGap, replaySummary } from "../publisher/replay-state.js";
 import {
   abandonVersion,
   applyRepair,
@@ -143,6 +143,8 @@ export const PUBLISHER_INTERNAL_OPS = [
   "record_ingest_verdict",
   // #992: only the replay-verdict job calls it, after its own R2 and GitHub reads.
   "record_replay",
+  // #992: a refused replay with no usable verdict (a counter next to the streak).
+  "record_replay_gap",
   // #986 1: the Worker's Container jobs (shadow-build, ingest-verdict; stage 4's
   // Workflow) enqueue MARKED items; the public `enqueue` stores every item unmarked
   // and refuses Container-shaped ones (`container_job_internal_only`).
@@ -522,6 +524,8 @@ export class Publisher {
         );
       case "record_replay":
         return this.apply((s) => recordReplay(s, this.ctx(), body));
+      case "record_replay_gap":
+        return this.apply((s) => recordReplayGap(s, this.ctx(), body));
       default:
         return new Response("Not Found", { status: 404 });
     }

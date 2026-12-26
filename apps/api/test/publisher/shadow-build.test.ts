@@ -66,13 +66,16 @@ const gitBlob = (s: string) =>
 class FakeBucket implements ReleaseBucket {
   data = new Map<string, Uint8Array>();
   puts: string[] = [];
-  set(key: string, text: string) {
+  meta = new Map<string, Record<string, string>>();
+  set(key: string, text: string, meta?: Record<string, string>) {
     this.data.set(key, new TextEncoder().encode(text));
+    if (meta) this.meta.set(key, meta);
   }
   async get(key: string) {
     const b = this.data.get(key);
     if (!b) return null;
     return {
+      customMetadata: this.meta.get(key),
       text: async () => new TextDecoder().decode(b),
       arrayBuffer: async () => b.slice().buffer as ArrayBuffer,
     };
@@ -540,6 +543,46 @@ describe("POST /api/publisher-jobs/shadow-build", () => {
     expect(body).toContain("GITHUB_APP_PRIVATE_KEY");
     expect(body).not.toContain("BEGIN");
     expect(gh.requests).toHaveLength(0);
+  });
+
+  it("#992 Opus FAIL: a replay run's release is refused (409 replay_release) before any GitHub write or DO row", async () => {
+    const PROMOTED = "a".repeat(40);
+    const PTREE = "b".repeat(40);
+    const gateKey = `shadow/${SLOT}/${RUN}/gate.json`;
+    const manifest = bucket.text(PIPE_KEY)!;
+    const gate = bucket.text(gateKey)!;
+    const cases: Record<string, () => void> = {
+      "marker on the manifest": () =>
+        bucket.set(
+          PIPE_KEY,
+          JSON.stringify({
+            ...JSON.parse(manifest),
+            replay: { promoted: PROMOTED, promoted_tree: PTREE },
+          }),
+        ),
+      "marker on gate.json": () =>
+        bucket.set(gateKey, gate, { replay_promoted: PROMOTED, replay_promoted_tree: PTREE }),
+      "half a marker on gate.json": () => bucket.set(gateKey, gate, { replay_promoted: PROMOTED }),
+      "an empty replay key in the manifest": () =>
+        bucket.set(PIPE_KEY, JSON.stringify({ ...JSON.parse(manifest), replay: null })),
+    };
+    for (const [name, mark] of Object.entries(cases)) {
+      bucket.set(PIPE_KEY, manifest);
+      bucket.set(gateKey, gate);
+      bucket.meta.delete(gateKey);
+      mark();
+      gh.requests.length = 0;
+      const r = await handler()(req(input()), env(), "shadow-build");
+      expect(r.status, name).toBe(409);
+      expect(await r.json(), name).toMatchObject({ ok: false, error: "replay_release" });
+      expect(repoWrites(), name).toEqual([]);
+      expect(storage.data.size, name).toBe(0);
+    }
+    // the unmarked release still builds
+    bucket.set(PIPE_KEY, manifest);
+    bucket.set(gateKey, gate);
+    bucket.meta.delete(gateKey);
+    expect((await handler()(req(input()), env(), "shadow-build")).status).toBe(200);
   });
 
   it("a bad body is 400; a good one runs the job (200) and answers its outcome", async () => {

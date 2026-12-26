@@ -456,6 +456,17 @@ export interface ReplayStats {
   streak_exact: number;
   best_streak: number;
   best_streak_exact: number;
+  /**
+   * #992: refused replay attempts that left no verdict to count (the run produced no
+   * usable gate.json / release; see `record_replay_gap`). A streak next to a non-zero
+   * `gaps` may not be a run of consecutive Ps. `not_a_replay` records nothing, here too.
+   */
+  gaps?: number;
+  /**
+   * #992: 16-hex prefixes of every P ever recorded (newest last, ≤ MAX_REPLAY_SEEN), so a
+   * P whose row was evicted by the row bound is not counted again.
+   */
+  seen?: string[];
 }
 
 /**

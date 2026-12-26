@@ -139,6 +139,8 @@ export const RELEASE_SKIP_REASONS = [
   "r2_failed",
   // #968: the summary's gate form is not the one the run was started with
   "mode_mismatch",
+  // #992: a replay run whose start body lacks the (promoted, promoted_tree) pair
+  "replay_marker_missing",
 ] as const;
 export type ReleaseSkipReason = (typeof RELEASE_SKIP_REASONS)[number];
 
@@ -428,7 +430,14 @@ export interface ReleaseRunRecord {
    * #968: `mode: "ingest"` = a run of the gate's ingest form (release kind
    * `ingest`). #992: `replay` is the publish form on T (release kind `publish`).
    */
-  gate?: { tip: string; tree: string; mode?: "ingest" | "replay" };
+  gate?: {
+    tip: string;
+    tree: string;
+    mode?: "ingest" | "replay";
+    /** #992: the replay form's promote commit P and its tree (the trusted start body). */
+    promoted?: string;
+    promoted_tree?: string;
+  };
   release?: ReleaseRecord;
 }
 
@@ -573,6 +582,12 @@ export interface ShadowReleaseManifest {
   gates: Array<{ id: string; result: "passed"; ms: number }>;
   held_themes: string[];
   created_at: string;
+  /**
+   * #992: present ONLY on a replay run's release (the run record's pair, never the
+   * Container's word). shadow-build refuses any manifest that has it;
+   * replay-verdict requires it (and the same pair on `gate.json`).
+   */
+  replay?: { promoted: string; promoted_tree: string };
 }
 
 const sortedKeys = (o: Record<string, unknown>): string[] =>
@@ -605,6 +620,8 @@ export function buildShadowReleaseManifest(input: {
   runId: string;
   /** #968: the gate's form (default `publish`). */
   kind?: "publish" | "ingest";
+  /** #992: a replay run's marker (from the run record). */
+  replay?: { promoted: string; promoted_tree: string };
   versionId: string;
   draft: ReleaseDraft;
   objects: readonly ReleaseObjectEntry[];
@@ -650,6 +667,7 @@ export function buildShadowReleaseManifest(input: {
     gates: RELEASE_GATE_IDS.map((g) => ({ id: g, result: "passed" as const, ms: 0 })),
     held_themes: [],
     created_at: new Date(input.createdAt).toISOString(),
+    ...(input.replay !== undefined ? { replay: { ...input.replay } } : {}),
   };
 }
 
@@ -692,6 +710,13 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
   // #968: the verdict's form must be the start's (an ingest run's release is kind `ingest`).
   const kind = rec.gate.mode === "ingest" ? "ingest" : "publish";
   if (gv.mode !== kind) return skip("mode_mismatch");
+  // #992: a replay run's release carries the start body's pair (never the Container's).
+  let replay: { promoted: string; promoted_tree: string } | undefined;
+  if (rec.gate.mode === "replay") {
+    if (typeof rec.gate.promoted !== "string" || typeof rec.gate.promoted_tree !== "string")
+      return skip("replay_marker_missing");
+    replay = { promoted: rec.gate.promoted, promoted_tree: rec.gate.promoted_tree };
+  }
   if (gv.verdict !== "pass" || gv.tree === null || gv.files_sha256 === null)
     return skip("gate_not_pass");
   const draft = release.draft;
@@ -704,6 +729,7 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
   const manifest = buildShadowReleaseManifest({
     runId,
     kind,
+    ...(replay !== undefined ? { replay } : {}),
     versionId,
     draft,
     objects: release.objects,
@@ -714,7 +740,13 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
   try {
     written = await deps.bucket.put(key, serializeShadowRelease(manifest), {
       httpMetadata: { contentType: "application/json" },
-      customMetadata: { runId, files_sha256: digest },
+      customMetadata: {
+        runId,
+        files_sha256: digest,
+        ...(replay !== undefined
+          ? { replay_promoted: replay.promoted, replay_promoted_tree: replay.promoted_tree }
+          : {}),
+      },
       onlyIf: createOnly(),
     });
   } catch {

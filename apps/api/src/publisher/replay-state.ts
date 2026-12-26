@@ -35,6 +35,23 @@ export const MAX_REPLAYS = 300;
 /** Bound on the differing paths a row keeps. */
 export const MAX_REPLAY_PATHS = 20;
 export const REPLAY_STATS_ALL = "all";
+/** Bound on the compact seen-P set (16-hex prefixes, ≈ 19 bytes each). */
+export const MAX_REPLAY_SEEN = 2000;
+/** Refusals of the replay-verdict job that are a gap (a replay with no usable verdict). */
+const GAP_CODES = new Set([
+  "verdict_missing",
+  "verdict_invalid",
+  "release_without_pass",
+  "manifest_key_required",
+  "verdict_unchanged",
+  "verdict_not_passed",
+  "verdict_tip_mismatch",
+  "verdict_files_mismatch",
+  "manifest_missing",
+  "manifest_invalid",
+  "object_missing",
+  "object_mismatch",
+]);
 const QUALITY_PATH = "data/published/themes/_quality.json";
 
 const SHA1_RE = /^[0-9a-f]{40}$/;
@@ -195,7 +212,11 @@ const emptyStats = (): ReplayStats => ({
   streak_exact: 0,
   best_streak: 0,
   best_streak_exact: 0,
+  gaps: 0,
+  seen: [],
 });
+
+const seenKey = (p: string) => p.slice(0, 16);
 
 /**
  * `record_replay` (internal op: only the replay-verdict job calls it, after
@@ -215,8 +236,14 @@ export function recordReplay(
   s.replay_stats ??= {};
   const prev = s.replays[rec.promoted];
   if (prev) return ok({ recorded: false, already_applied: true, record: prev });
-  s.replays[rec.promoted] = rec;
   const st = { ...emptyStats(), ...(s.replay_stats[REPLAY_STATS_ALL] ?? {}) };
+  st.seen = [...(st.seen ?? [])];
+  // A P whose row the bound evicted is still counted once.
+  if (st.seen.includes(seenKey(rec.promoted)))
+    return ok({ recorded: false, already_applied: true, record: null });
+  s.replays[rec.promoted] = rec;
+  st.seen.push(seenKey(rec.promoted));
+  if (st.seen.length > MAX_REPLAY_SEEN) st.seen.splice(0, st.seen.length - MAX_REPLAY_SEEN);
   st.replayed += 1;
   if (rec.match) {
     st.matched += 1;
@@ -270,12 +297,35 @@ export function recordReplay(
 }
 
 /**
+ * `record_replay_gap` (internal op: the replay-verdict job, after it refused a
+ * replay for want of a usable verdict). Only a fixed set of codes counts;
+ * `not_a_replay` (a run that is not P's replay) and the input / GitHub-side
+ * refusals record nothing. A bounded counter: it never writes a row or an alert.
+ */
+export function recordReplayGap(
+  s: PublisherState,
+  _ctx: RuleContext,
+  body: Record<string, unknown>,
+): RuleResult {
+  if (typeof body.code !== "string" || !GAP_CODES.has(body.code))
+    return refuse(400, "bad_replay_gap");
+  s.replay_stats ??= {};
+  const st = { ...emptyStats(), ...(s.replay_stats[REPLAY_STATS_ALL] ?? {}) };
+  st.gaps = Math.min((st.gaps ?? 0) + 1, 1_000_000);
+  s.replay_stats[REPLAY_STATS_ALL] = st;
+  return ok({ gaps: st.gaps });
+}
+
+/**
  * `/api/publisher/state` → `replay`: the counts, the streaks (A1), the
  * newest rows, and the promote commits a theme-on-demand run listed
  * (ingest-shadow rows of that source) that no replay has recorded yet.
  */
 export function replaySummary(s: PublisherState): Record<string, unknown> {
-  const st = { ...emptyStats(), ...((s.replay_stats ?? {})[REPLAY_STATS_ALL] ?? {}) };
+  const { seen, ...st } = {
+    ...emptyStats(),
+    ...((s.replay_stats ?? {})[REPLAY_STATS_ALL] ?? {}),
+  };
   const replays = s.replays ?? {};
   const rows = Object.values(replays).sort(
     (a, b) => b.recorded_at - a.recorded_at || (a.promoted < b.promoted ? 1 : -1),
@@ -283,9 +333,13 @@ export function replaySummary(s: PublisherState): Record<string, unknown> {
   const listed = Object.values(s.ingest_shadows ?? {})
     .filter((r) => r.source === "theme-on-demand")
     .sort((a, b) => a.received_at - b.received_at);
-  const pending = [...new Set(listed.map((r) => r.commit))].filter((c) => !replays[c]);
+  const pending = [...new Set(listed.map((r) => r.commit))].filter(
+    (c) => !replays[c] && !(seen ?? []).includes(seenKey(c)),
+  );
   return {
     ...st,
+    seen_count: (seen ?? []).length,
+    // pending = listed Ps with no row; a P the row bound evicted is not pending.
     pending_count: pending.length,
     pending: pending.slice(-10),
     recent: rows.slice(0, 10).map((r) => ({

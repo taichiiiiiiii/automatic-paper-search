@@ -25,7 +25,12 @@ import {
   type PublisherBackend,
 } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
-import { recordReplay } from "../../src/publisher/replay-state.js";
+import {
+  MAX_REPLAY_SEEN,
+  recordReplay,
+  recordReplayGap,
+  replaySummary,
+} from "../../src/publisher/replay-state.js";
 import {
   equalExceptGeneratedAt,
   REPLAY_QUALITY_PATH,
@@ -91,13 +96,16 @@ const quality = (generatedAt: string, ratio = "0.0") =>
 
 class FakeBucket implements ReleaseBucket {
   data = new Map<string, Uint8Array>();
-  set(key: string, text: string) {
+  meta = new Map<string, Record<string, string>>();
+  set(key: string, text: string, meta?: Record<string, string>) {
     this.data.set(key, new TextEncoder().encode(text));
+    if (meta) this.meta.set(key, meta);
   }
   async get(key: string) {
     const b = this.data.get(key);
     if (!b) return null;
     return {
+      customMetadata: this.meta.get(key),
       text: async () => new TextDecoder().decode(b),
       arrayBuffer: async () => b.slice().buffer as ArrayBuffer,
     };
@@ -176,8 +184,16 @@ function writeReplayRun(
     files?: Map<string, string>;
     verdict?: Record<string, unknown>;
     fail?: boolean;
+    /** The pair the pipeline DO marks the run with (default: P and P's tree; null: a theme build). */
+    marker?: { promoted: string; tree: string } | null;
   } = {},
 ): Run {
+  const marker =
+    opts.marker === undefined ? { promoted: P, tree: gh.commits.get(P)!.tree } : opts.marker;
+  const meta =
+    marker === null
+      ? undefined
+      : { replay_promoted: marker.promoted, replay_promoted_tree: marker.tree };
   runSeq += 1;
   const run = `replay-run-${runSeq}`;
   const vid = `v-20261226T1000${String(runSeq).padStart(2, "0")}Z-abc123`;
@@ -201,6 +217,7 @@ function writeReplayRun(
         removed: null,
         ...opts.verdict,
       }),
+      meta,
     );
     return { run, key: null };
   }
@@ -242,6 +259,9 @@ function writeReplayRun(
       gates: GATE_IDS.map((g) => ({ id: g, result: "passed", ms: 0 })),
       held_themes: [],
       created_at: AS_OF_P,
+      ...(marker !== null
+        ? { replay: { promoted: marker.promoted, promoted_tree: marker.tree } }
+        : {}),
     }),
   );
   bucket.set(
@@ -262,9 +282,14 @@ function writeReplayRun(
       removed: [],
       ...opts.verdict,
     }),
+    meta,
   );
   return { run, key };
 }
+
+/** A replay run of `p` (its marker is p's pair), gated on `tip`. */
+const replayOf = (tip: string, p: string) =>
+  writeReplayRun(tip, { marker: { promoted: p, tree: gh.commits.get(p)!.tree } });
 
 const input = (r: Run, promoted = P) => ({
   slot: SLOT,
@@ -520,13 +545,13 @@ describe("runReplayVerdict: refusals record nothing", () => {
   const nothingRecorded = () => {
     const s = state();
     expect(Object.keys(s.replays ?? {})).toEqual([]);
-    expect(s.replay_stats?.all).toBeUndefined();
+    expect(s.replay_stats?.all?.replayed ?? 0).toBe(0);
     expect(repoWrites()).toEqual([]);
   };
 
   it("P not reachable from develop", async () => {
     const side = gh.seedCommit([T], { [ALPHA]: '{"theme":"alpha","v":9}\n' });
-    const out = await runReplayVerdict(deps(), input(writeReplayRun(T), side));
+    const out = await runReplayVerdict(deps(), input(replayOf(T, side), side));
     expect(out).toMatchObject({ ok: false, stage: "github", error: "promoted_not_on_develop" });
     nothingRecorded();
   });
@@ -544,9 +569,22 @@ describe("runReplayVerdict: refusals record nothing", () => {
   it("P is a merge (two parents)", async () => {
     const M = gh.seedCommit([T, c0], { [ALPHA]: '{"theme":"alpha","v":2}\n' });
     gh.refs.set("heads/develop", M);
-    const out = await runReplayVerdict(deps(), input(writeReplayRun(T), M));
+    const out = await runReplayVerdict(deps(), input(replayOf(T, M), M));
     expect(out).toMatchObject({ ok: false, error: "promoted_not_single_parent" });
     nothingRecorded();
+  });
+
+  it("a file whose OLD mode was 100755 (100755 → 100644, same or new bytes) is not a promote", async () => {
+    const T2 = gh.seedCommit([c0], {
+      [ALPHA]: { content: '{"theme":"alpha","v":1}\n', mode: "100755" },
+    });
+    for (const content of ['{"theme":"alpha","v":1}\n', '{"theme":"alpha","v":2}\n']) {
+      const X = gh.seedCommit([T2], { [ALPHA]: content });
+      gh.refs.set("heads/develop", X);
+      const out = await runReplayVerdict(deps(), input(replayOf(T2, X), X));
+      expect(out, content).toMatchObject({ ok: false, error: "not_a_promote" });
+      nothingRecorded();
+    }
   });
 
   it("P is not a theme promote: code, a non-served path in a theme dir, a deletion, no theme file", async () => {
@@ -560,7 +598,7 @@ describe("runReplayVerdict: refusals record nothing", () => {
     for (const changes of cases) {
       const X = gh.seedCommit([T], changes);
       gh.refs.set("heads/develop", X);
-      const out = await runReplayVerdict(deps(), input(writeReplayRun(T), X));
+      const out = await runReplayVerdict(deps(), input(replayOf(T, X), X));
       expect(out, JSON.stringify(changes)).toMatchObject({ ok: false, error: "not_a_promote" });
       nothingRecorded();
     }
@@ -609,6 +647,78 @@ describe("runReplayVerdict: refusals record nothing", () => {
       await runReplayVerdict(deps(), { slot: SLOT, run_id: "no-such-run", promoted: P }),
     ).toMatchObject({ ok: false, error: "verdict_missing" });
     nothingRecorded();
+  });
+});
+
+describe("#992 Opus FAIL: only a run STARTED as P's replay is P's replay", () => {
+  const nothing = () => {
+    expect(Object.keys(state().replays ?? {})).toEqual([]);
+    expect(state().replay_stats?.all?.replayed ?? 0).toBe(0);
+    expect(repoWrites()).toEqual([]);
+  };
+
+  it("a theme-build run on T = P^ (no marker) is not_a_replay: nothing recorded, so P can still be replayed", async () => {
+    const build = writeReplayRun(T, { marker: null });
+    const out = await runReplayVerdict(deps(), input(build));
+    expect(out).toMatchObject({ ok: false, stage: "release", error: "not_a_replay" });
+    nothing();
+    // a failing theme-build verdict neither
+    const failed = await runReplayVerdict(
+      deps(),
+      input(writeReplayRun(T, { marker: null, fail: true })),
+    );
+    expect(failed).toMatchObject({ ok: false, error: "not_a_replay" });
+    nothing();
+    // the real replay is still recorded afterwards (no already_applied forever)
+    const real = await runReplayVerdict(deps(), input(writeReplayRun(T)));
+    expect(real).toMatchObject({ ok: true, state: "recorded", match: true });
+  });
+
+  it("a replay of P' submitted as P is not_a_replay (pass and fail)", async () => {
+    const other = "b".repeat(40);
+    const otherTree = "c".repeat(40);
+    for (const fail of [false, true]) {
+      const r = writeReplayRun(T, { marker: { promoted: other, tree: otherTree }, fail });
+      const out = await runReplayVerdict(deps(), input(r));
+      expect(out).toMatchObject({ ok: false, stage: "release", error: "not_a_replay" });
+    }
+    nothing();
+  });
+
+  it("P's own commit with another tree in the marker is not_a_replay", async () => {
+    const r = writeReplayRun(T, { marker: { promoted: P, tree: "d".repeat(40) } });
+    expect(await runReplayVerdict(deps(), input(r))).toMatchObject({
+      ok: false,
+      error: "not_a_replay",
+    });
+    nothing();
+  });
+
+  it("the manifest must carry the same pair as gate.json (a pass without it, or with another, is refused)", async () => {
+    const r = writeReplayRun(T);
+    const m = JSON.parse(new TextDecoder().decode(bucket.data.get(r.key!)!)) as Record<
+      string,
+      unknown
+    >;
+    delete m.replay;
+    bucket.set(r.key!, JSON.stringify(m));
+    expect(await runReplayVerdict(deps(), input(r))).toMatchObject({ error: "not_a_replay" });
+    m.replay = { promoted: P, promoted_tree: "e".repeat(40) };
+    bucket.set(r.key!, JSON.stringify(m));
+    expect(await runReplayVerdict(deps(), input(r))).toMatchObject({ error: "not_a_replay" });
+    nothing();
+  });
+
+  it("an unusable verdict is counted as a gap next to the streak; not_a_replay is not", async () => {
+    await runReplayVerdict(deps(), input(writeReplayRun(T, { marker: null })));
+    expect(state().replay_stats?.all?.gaps ?? 0).toBe(0);
+    const noObj = { slot: SLOT, run_id: "nope", promoted: P };
+    expect(await runReplayVerdict(deps(), noObj)).toMatchObject({ error: "verdict_missing" });
+    expect(state().replay_stats?.all?.gaps).toBe(1);
+    const sum = await publisher("state", {});
+    const body = (await sum.json()) as { replay: { gaps: number; streak: number } };
+    expect(body.replay).toMatchObject({ gaps: 1, streak: 0 });
+    expect((await publisher("record_replay_gap", { code: "not_a_replay" })).status).toBe(400);
   });
 });
 
@@ -692,11 +802,30 @@ describe("the DO's record_replay", () => {
     expect((PUBLISHER_INTERNAL_OPS as readonly string[]).includes("record_replay")).toBe(true);
   });
 
+  it("a P whose row the bound evicted is not counted again (compact seen set); gaps never touch the streak", () => {
+    const s = emptyPublisherState();
+    const rec = (p: string) => recordReplay(s, ctx(), { record: { ...good(), promoted: p } });
+    const p = "1".repeat(40);
+    expect(rec(p).body).toMatchObject({ recorded: true, streak: 1 });
+    delete s.replays[p]; // what the row bound does
+    expect(rec(p).body).toMatchObject({ recorded: false, already_applied: true });
+    expect(s.replay_stats.all).toMatchObject({ replayed: 1, streak: 1 });
+    expect(s.replays[p]).toBeUndefined();
+    expect(replaySummary(s)).toMatchObject({ seen_count: 1, gaps: 0, streak: 1 });
+    expect(replaySummary(s)).not.toHaveProperty("seen");
+    expect(recordReplayGap(s, ctx(), { code: "verdict_missing" }).status).toBe(200);
+    expect(recordReplayGap(s, ctx(), { code: "not_a_replay" }).status).toBe(400);
+    expect(replaySummary(s)).toMatchObject({ gaps: 1, streak: 1 });
+    // the seen set is bounded
+    for (let i = 0; i < MAX_REPLAY_SEEN + 5; i += 1) rec(`${i}`.padStart(8, "0").padEnd(40, "b"));
+    expect(s.replay_stats.all!.seen).toHaveLength(MAX_REPLAY_SEEN);
+  });
+
   it("the streaks: masked matches continue `streak` and end `streak_exact`", () => {
     const s = emptyPublisherState();
     const rec = (i: number, over: Record<string, unknown> = {}) =>
       recordReplay(s, ctx(), {
-        record: { ...good(), promoted: `${i}`.padStart(40, "a"), ...over },
+        record: { ...good(), promoted: `${i}`.padEnd(40, "a"), ...over },
       });
     rec(1);
     rec(2, { masked: [REPLAY_QUALITY_PATH], match_exact: false });
@@ -797,7 +926,7 @@ describe("the route POST /api/publisher-jobs/replay-verdict", () => {
     expect(bad.status).toBe(400);
     const side = gh.seedCommit([T], { [ALPHA]: "x" });
     const refused = await handler()(
-      req(input(writeReplayRun(T), side), "tok"),
+      req(input(replayOf(T, side), side), "tok"),
       env(),
       "replay-verdict",
     );
