@@ -16,7 +16,7 @@ import {
   SERVED_REPO_PREFIX,
   servedFilesDigestText,
 } from "@paperpilot/core/served-paths";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fromRows,
   PUBLISHER_INTERNAL_OPS,
@@ -38,6 +38,8 @@ import {
   ledgerCreated,
   type PublisherState,
   prepareCommit,
+  type RuleContext,
+  refObserved,
   refUpdated,
   registerVersion,
   tick,
@@ -1125,6 +1127,154 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     expect(Object.values(k.s.queue).filter((i) => i.kind === "rebuild")).toHaveLength(
       rebuildsBefore,
     );
+  });
+
+  /**
+   * The leased job's commit X lies on `rows` (nearest first): X → rows[0] → rows[1] → … → S.
+   * Every row was committed 16 min ago; `X` is the newest ledger commit.
+   */
+  type ChainRow = { id: string; kind?: "ingest" | "publish"; state?: string; flipped?: boolean };
+  const shaOf = (i: number) => (i + 1).toString(16).padStart(40, "0");
+  function onChain(rows: ChainRow[]) {
+    const k = committedNotRecorded();
+    const at = k.c.now - 16 * 60_000;
+    k.s.ledger[X]!.parent_shas = [shaOf(0), T];
+    rows.forEach((row, i) => {
+      k.s.versions[row.id] = {
+        ...structuredClone(k.s.versions[vid]!),
+        version_id: row.id,
+        kind: row.kind ?? "ingest",
+        state: (row.state ?? "committed") as PublisherState["versions"][string]["state"],
+        publisher_commit: shaOf(i),
+        data_commit: shaOf(i),
+        committed_at: at,
+        flipped_at: row.flipped ? at : null,
+      };
+      k.s.ledger[shaOf(i)] = {
+        ...structuredClone(k.s.ledger[X]!),
+        commit_sha: shaOf(i),
+        seq: -1 - i,
+        version_id: row.id,
+        parent_shas: [i + 1 < rows.length ? shaOf(i + 1) : S, T],
+      };
+    });
+    const manifest = { ok: true, reasons: [], files_sha256: FILES };
+    return {
+      ...k,
+      stateOf: (id: string) => k.s.versions[id]!.state,
+      repair: (id: string) => applyRepair(k.s, k.c, id, manifest),
+      rebuilds: () => Object.values(k.s.queue).filter((i) => i.kind === "rebuild"),
+      record: (c: RuleContext = k.c) =>
+        recordIngestVerdict(k.s, c, {
+          lease_id: k.lease,
+          outcome: "committed",
+          version_id: vid,
+          expected_epoch: k.epoch,
+          verdict: verdict(),
+        }),
+    };
+  }
+
+  it("#973: from the chain's second step on, a committed version that is not `ingest` is left to the repair (superseded with a rebuild), and the chain stops there", () => {
+    const k = onChain([{ id: "x1" }, { id: "p", kind: "publish" }, { id: "x0" }]);
+    expect(k.record().status).toBe(200);
+    expect(k.stateOf(vid)).toBe("flipped");
+    expect(k.stateOf("x1")).toBe("superseded");
+    expect(k.stateOf("p")).toBe("committed");
+    expect(k.stateOf("x0")).toBe("committed");
+    expect(k.rebuilds()).toEqual([]);
+    // Not stranded for good: the repair settles it the normal way, never by a flip.
+    expect(k.repair("p").body).toMatchObject({ action: "superseded" });
+    expect(k.rebuilds()).toMatchObject([
+      { state: "pending", payload: { reason: "repair refused p" } },
+    ]);
+    expect(k.s.pointer.shadow!.version_id).toBe(vid);
+  });
+
+  it("#973: the chain's first step still settles any kind (the flipped commit replaces it) but goes no further than a version that is not `ingest`", () => {
+    const k = onChain([{ id: "p", kind: "publish" }, { id: "x0" }]);
+    expect(k.record().status).toBe(200);
+    expect(k.stateOf("p")).toBe("superseded");
+    expect(k.stateOf("x0")).toBe("committed");
+    expect(k.rebuilds()).toEqual([]);
+  });
+
+  it("#973: the chain stops at a version that was flipped once", () => {
+    const k = onChain([{ id: "x1" }, { id: "f", state: "flipped", flipped: true }, { id: "x0" }]);
+    k.s.pointer.shadow = { version_id: "f", epoch: k.epoch };
+    expect(k.record().status).toBe(200);
+    expect(k.stateOf("x1")).toBe("superseded");
+    // The flip itself superseded the pointer's version; what lies below it is not touched.
+    expect(k.stateOf("f")).toBe("superseded");
+    expect(k.stateOf("x0")).toBe("committed");
+  });
+
+  it("#973: a repair's rebuild that an abandoned commit found on the ref also asked for stays pending", () => {
+    const k = onChain([{ id: "x1" }, { id: "gone", state: "abandoned" }]);
+    expect(k.repair("x1").body).toMatchObject({ action: "superseded" });
+    const seen = refObserved(k.s, k.c, k.lease, {
+      channel: "shadow",
+      commits: { [shaOf(1)]: true },
+    });
+    expect(seen.body).toMatchObject({ commits: { [shaOf(1)]: "abandoned" } });
+    expect(k.record().status).toBe(200);
+    expect(k.rebuilds()).toMatchObject([
+      {
+        state: "pending",
+        payload: { reason: "repair refused x1", also: ["abandoned gone found on ref"] },
+      },
+    ]);
+  });
+
+  it.each([
+    { n: 20, last: "repair refused x19", state: "done" },
+    { n: 21, last: "more", state: "pending" },
+    { n: 25, last: "more", state: "pending" },
+  ])(
+    "#973: `also` is bounded at 20: $n stranded versions leave the rebuild $state",
+    ({ n, last, state }) => {
+      const ids = Array.from({ length: n }, (_, i) => `x${i}`);
+      const k = onChain(ids.map((id) => ({ id })));
+      for (const id of ids) expect(k.repair(id).body).toMatchObject({ action: "superseded" });
+      const [item] = k.rebuilds();
+      expect(k.rebuilds()).toHaveLength(1);
+      const also = item!.payload.also as string[];
+      expect(also).toHaveLength(Math.min(n - 1, 20));
+      expect(also.at(-1)).toBe(last);
+      // "more" stands for reasons that were not kept: nothing settles it.
+      expect(k.record().status).toBe(200);
+      expect(k.rebuilds()).toMatchObject([{ state }]);
+    },
+  );
+
+  it("#973: `done` refused after the flip and the settling: the state does not change", () => {
+    const k = onChain([{ id: "x1" }, { id: "x0" }]);
+    expect(k.repair("x0").body).toMatchObject({ action: "superseded" });
+    const before = JSON.stringify(k.s);
+    // The lease runs out between the settling and `done`, seen on the copy the steps run on.
+    let copy: PublisherState | undefined;
+    const clone = structuredClone;
+    const spy = vi.spyOn(globalThis, "structuredClone").mockImplementation((v) => {
+      const out = clone(v);
+      if (v === (k.s as unknown)) copy = out as unknown as PublisherState;
+      return out;
+    });
+    try {
+      const rec = k.record({
+        ...k.c,
+        get now() {
+          return copy?.versions.x1?.state === "superseded" ? k.c.now + 60 * 60_000 : k.c.now;
+        },
+      });
+      expect(rec).toMatchObject({ status: 409, body: { error: "stale_lease" } });
+    } finally {
+      spy.mockRestore();
+    }
+    // Every step before `done` did run, on the copy only.
+    expect(copy!.versions[vid]!.state).toBe("flipped");
+    expect(copy!.cursor.shadow).toBe(T);
+    expect(Object.values(copy!.queue).find((i) => i.kind === "rebuild")!.state).toBe("done");
+    expect(JSON.stringify(k.s)).toBe(before);
   });
 
   it("#973 1c backstop: after the real repair supersedes X (pointer behind), the DO refuses `unchanged` and writes nothing", () => {
