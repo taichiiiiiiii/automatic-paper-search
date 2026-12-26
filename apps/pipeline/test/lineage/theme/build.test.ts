@@ -26,6 +26,7 @@ import {
 } from "../../../src/lineage/theme/build.js";
 import { DegradedClassificationError } from "../../../src/lineage/theme/classificationGate.js";
 import { makeEdge } from "../../../src/lineage/theme/edges.js";
+import { RunTimingCollector } from "../../../src/lineage/theme/runTiming.js";
 import { sanitizeTheme, themeLineagePath, themeSlug } from "../../../src/lineage/theme/slug.js";
 
 function jsonResp(status: number, body: unknown): HttpResponseLike {
@@ -118,6 +119,25 @@ describe("buildThemeLineage", () => {
       expansions_failed: 0,
       supplement_failures: [],
     });
+  });
+
+  it("#570: a real build marks its stages and registers the S2 counters", async () => {
+    const seed = s2Paper("p1", { title: "Normal Theme" });
+    const timing = new RunTimingCollector();
+    await buildThemeLineage(
+      { theme: "Normal Theme", depth: 1, seedsCount: 3, width: 4, sinceYear: null },
+      {
+        ...depsFor(emptyFetchImpl([seed])),
+        s2Citations: { cachePath: join(cacheDir, "s2_references.json") },
+        timing,
+      },
+    );
+    const t = timing.snapshot();
+    expect(Object.keys(t?.phases_ms ?? {})).toEqual(
+      expect.arrayContaining(["seeds", "ancestors", "descendants", "rest"]),
+    );
+    expect(t).toHaveProperty("s2_429", 0);
+    expect(t).toHaveProperty("s2_fallback_429", 0);
   });
 
   it("records a complete=true completeness block on a normal build", async () => {

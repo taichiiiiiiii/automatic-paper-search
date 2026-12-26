@@ -34,6 +34,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import {
   auditFixtures,
@@ -44,8 +45,9 @@ import {
   lineageCacheDir,
   qualityPolicy,
 } from "@paperpilot/core/layout";
+import type { CliTiming } from "@paperpilot/core/run-timing";
 import { loadEnv, parseDotenv } from "../../collect/config/env.js";
-import { installOpenAlexGate } from "../../collect/http/openalexGate.js";
+import { installOpenAlexGate, isOpenAlexUrl } from "../../collect/http/openalexGate.js";
 import type { FetchInit, HttpResponseLike } from "../../collect/http/requestWithRetry.js";
 import { atomicWriteText } from "../../collect/state/atomic.js";
 import { CliUsageError, parseArgs as parseFlags } from "../../shared/cli/argparse.js";
@@ -90,6 +92,7 @@ import {
   RegressionRefusedError,
   regressionRefusal,
 } from "./publishGuard.js";
+import { RunTimingCollector } from "./runTiming.js";
 import { s2AbstractPrefetchEnabled } from "./s2AbstractFallback.js";
 import { S2_COUNT_FILENAME, S2_COUNT_RETRY, type S2CountRetryOptions } from "./s2CitationCounts.js";
 import { S2_REFERENCES_FILENAME, s2ReadAheadEnabled } from "./s2Citations.js";
@@ -319,6 +322,8 @@ export interface ThemeRunResult {
   /** Pair lookups skipped to the budget across attempts (null when off). */
   arxiv_html_budget_skips: number | null;
   message: string;
+  /** #570: where the run's time went (numbers only); absent when no build ran. */
+  timing?: CliTiming;
 }
 
 function writeResult(path: string | null, result: ThemeRunResult): void {
@@ -607,8 +612,44 @@ export function defaultDeps(
     apiKey: env.openalexApiKey,
   });
   prefetch?.attachGate(gate);
+  // #570: how long the run waited on OpenAlex (send to response headers,
+  // summed over requests) and on the embedding model.
+  let openalexMs = 0;
+  const timedFetchImpl: typeof fetchImpl = async (url, init) => {
+    if (!isOpenAlexUrl(url)) return fetchImpl(url, init);
+    const startedAt = performance.now();
+    try {
+      return await fetchImpl(url, init);
+    } finally {
+      openalexMs += performance.now() - startedAt;
+    }
+  };
+  const topicEmbedder = new CachedTopicEmbedder(
+    ((inner) =>
+      // #758: in a replay an unreadable model fails the run (exit 7)
+      // instead of quietly switching the topic gate to the term rule.
+      offline?.onModelUnavailable ? failClosedEmbedder(inner, offline.onModelUnavailable) : inner)(
+      createTransformersEmbedder({
+        modelCacheDir: offline?.modelCacheDir ?? join(cacheDir, "models"),
+        ...(offline !== null && !offline.allowRemoteModels ? { allowRemoteModels: false } : {}),
+        // #776: the model runs in a worker thread; say so if it falls
+        // back to the main thread.
+        logger: { warn: (msg) => process.stderr.write(`${msg}\n`) },
+      }),
+    ),
+    join(cacheDir, "embeddings"),
+  );
   return {
-    fetchImpl,
+    fetchImpl: timedFetchImpl,
+    timingProbes: [
+      () => ({
+        openalex_calls: gate.stats.calls,
+        openalex_429: gate.stats.status429,
+        openalex_ms: openalexMs,
+        embedding_texts: topicEmbedder.misses,
+        embedding_ms: topicEmbedder.modelMs,
+      }),
+    ],
     openalexPrefetch: prefetch,
     // #644: the topic-gate pool's S2 abstract fallback in one batch ahead.
     // PAPERPILOT_S2_ABSTRACT_PREFETCH=off asks per list, as before.
@@ -628,7 +669,7 @@ export function defaultDeps(
     githubToken: env.githubToken,
     classificationCachePath:
       offline !== null ? join(cacheDir, "classifications.json") : classificationsCache(layout),
-    githubApiDeps: { fetchImpl },
+    githubApiDeps: { fetchImpl: timedFetchImpl },
     // R2-36: publish max(OpenAlex, Semantic Scholar) citation counts.
     // PAPERPILOT_S2_CITATION_COUNTS=off keeps OpenAlex counts only.
     s2CitationCounts:
@@ -661,23 +702,7 @@ export function defaultDeps(
     // R2-11: vectors and model files live under the (git-ignored) lineage
     // cache; CI keeps both in the Actions cache (regen-themes.yml,
     // theme-on-demand.yml).
-    topicEmbedder: new CachedTopicEmbedder(
-      ((inner) =>
-        // #758: in a replay an unreadable model fails the run (exit 7)
-        // instead of quietly switching the topic gate to the term rule.
-        offline?.onModelUnavailable
-          ? failClosedEmbedder(inner, offline.onModelUnavailable)
-          : inner)(
-        createTransformersEmbedder({
-          modelCacheDir: offline?.modelCacheDir ?? join(cacheDir, "models"),
-          ...(offline !== null && !offline.allowRemoteModels ? { allowRemoteModels: false } : {}),
-          // #776: the model runs in a worker thread; say so if it falls
-          // back to the main thread.
-          logger: { warn: (msg) => process.stderr.write(`${msg}\n`) },
-        }),
-      ),
-      join(cacheDir, "embeddings"),
-    ),
+    topicEmbedder,
     buildProvider: () =>
       buildProvider(
         {
@@ -1003,6 +1028,7 @@ async function runThemeCliOnline(
     degraded?: DegradedClassificationError,
   ): number => {
     const arxivOff = arxivAttempts.length === 0;
+    const cliTiming = timing.snapshot();
     writeResult(args.resultJson, {
       schema_version: "theme-run-result-v1",
       theme: args.theme,
@@ -1020,6 +1046,7 @@ async function runThemeCliOnline(
         ? null
         : arxivAttempts.reduce((a, s) => a + s.budgetSkips, 0),
       message: message.slice(0, 500),
+      ...(cliTiming !== null ? { timing: cliTiming } : {}),
     });
     return exitCode;
   };
@@ -1033,7 +1060,7 @@ async function runThemeCliOnline(
   const baseDeps = options.deps ?? defaultDeps();
   // #702 (#605 D6a): collect each attempt's arXiv stats without mutating the
   // caller's deps; preserve any onStats the caller already set.
-  const deps: BuildThemeLineageDeps =
+  const attemptDeps: BuildThemeLineageDeps =
     baseDeps.arxivHtml == null
       ? baseDeps
       : {
@@ -1047,6 +1074,10 @@ async function runThemeCliOnline(
           },
         };
   const build = options.buildFn ?? buildThemeLineage;
+  // #570: one collector for every build attempt of this run.
+  const timing = new RunTimingCollector();
+  for (const probe of baseDeps.timingProbes ?? []) timing.addProbe(probe);
+  const deps: BuildThemeLineageDeps = { ...attemptDeps, timing };
 
   // R2-37: what is published for this theme now, and the guard that keeps
   // a rebuild from replacing it with a blocked or much smaller graph.

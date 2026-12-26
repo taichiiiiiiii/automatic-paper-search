@@ -25,6 +25,7 @@
 
 import { codepointCompare, pyFloat, pyIsoformat, pyJsonDumps } from "@paperpilot/core";
 import { CITATION_DETAIL_VERSION } from "@paperpilot/core/citation-function";
+import type { CliPhase } from "@paperpilot/core/run-timing";
 import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 import type { LLMProvider } from "../../collect/llm/provider.js";
 import type { GitHubApiDeps } from "../../collect/signals/githubApi.js";
@@ -117,6 +118,7 @@ import {
   type DblpYearEntry,
   mergeSuspects,
 } from "./recordChronology.js";
+import type { RunTimingCollector, TimingProbe } from "./runTiming.js";
 import {
   fallbackRateLimitTelemetryLine,
   newFallbackRateLimitTelemetry,
@@ -438,6 +440,11 @@ export interface BuildThemeLineageDeps {
   /** R2-11: embedder for the topic gate (`topicEmbedding.ts`); omitted =
    * term-only rule (library callers and tests). */
   topicEmbedder?: TopicEmbedder | null;
+  /** #570: where the build's time goes (stages + source counters), for the
+   * CLI's result JSON. Observation only. */
+  timing?: RunTimingCollector | null;
+  /** #570: counters kept outside the build (OpenAlex gate, embedder). */
+  timingProbes?: readonly TimingProbe[];
   /** #810: where near-threshold gate decisions go (default: stderr). */
   nearThreshold?: NearThresholdLog;
   /**
@@ -555,6 +562,7 @@ async function buildThemeLineageLogged(
   const sanitised = sanitizeTheme(theme);
   const slug = themeSlug(sanitised);
   const wallClockNow = deps.wallClockNow ?? (() => new Date());
+  deps.timing?.start();
   const logger = fullLogger(deps.logger);
   resetCitationDetailStats();
 
@@ -748,6 +756,26 @@ async function buildThemeLineageLogged(
           batchSize: contextBatchSize,
           arxivHtml,
         };
+  // #570: read when the CLI writes the result, also after a failed build.
+  if (s2Source !== null) {
+    deps.timing?.addProbe(() => ({
+      s2_requests: s2Source.stats.requests,
+      s2_429: s2Source.stats.rateLimited,
+      s2_readahead_429: s2Source.readAheadStats.wasted429,
+      s2_pace_wait_ms: s2Source.time.paceWaitMs,
+      s2_backoff_429_ms: s2Source.time.backoff429Ms,
+      s2_backoff_other_ms: s2Source.time.backoffOtherMs,
+      s2_http_ms: s2Source.time.httpMs,
+    }));
+  }
+  if (arxivHtml !== null) {
+    deps.timing?.addProbe(() => ({
+      arxiv_pages: arxivHtml.stats.fetches,
+      arxiv_http_ms: arxivHtml.time.httpMs,
+      arxiv_blocked_ms: arxivHtml.time.demandBlockedMs,
+      arxiv_pacer_wait_ms: arxivHtml.time.demandPacerWaitMs,
+    }));
+  }
   // R2-14: the same S2 reference lists fill in expansion where OpenAlex
   // has (almost) no references / citing papers.
   const s2Expansion =
@@ -919,6 +947,10 @@ async function buildThemeLineageLogged(
   const abstractTried = new Set<string>();
   // #612: the fallback's own 429s (the citation source's line cannot see them).
   const abstractTelemetry = newFallbackRateLimitTelemetry();
+  deps.timing?.addProbe(() => ({
+    s2_fallback_429: abstractTelemetry.count,
+    s2_fallback_wait_ms: abstractTelemetry.waitedMs,
+  }));
   const abstractPrefetchStore = deps.s2AbstractPrefetch === true ? new S2AbstractPrefetch() : null;
   const abstractFallback =
     s2Source !== null && s2AbstractKey
@@ -975,6 +1007,7 @@ async function buildThemeLineageLogged(
   // Actions timestamps give the times; `s2 time` / `arxiv html time` at
   // the end give the waits). Log only.
   const phaseMark = (phase: string, nodeCount: number, edgeCount: number): void => {
+    deps.timing?.mark(phase.replaceAll("-", "_") as CliPhase);
     const parts = [`phase: ${phase} done (nodes=${nodeCount} edges=${edgeCount})`];
     if (s2Source !== null) {
       const st = s2Source.stats;
@@ -985,6 +1018,7 @@ async function buildThemeLineageLogged(
   };
   let bfsResult: Awaited<ReturnType<typeof runBfsAndDescendants>>;
   let bfsDone = false;
+  deps.timing?.mark("seeds");
   try {
     bfsResult = await runBfsAndDescendants(
       seeds,
@@ -1101,6 +1135,7 @@ async function buildThemeLineageLogged(
         arxivMaxFetches: deps.influentialClassicsArxivMaxFetches ?? 0,
         crossNode: { deps: netDeps, completeness, crossref },
       });
+      deps.timing?.mark("influential_classics");
       if (classics.admitted.length > 0) {
         const w = classics.walk;
         logger.warn(

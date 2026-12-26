@@ -174,6 +174,19 @@ afterEach(() => {
 });
 
 describe("runGate: a passing candidate", () => {
+  it("#570: reports each stage's ms once, G1..G10; the verdict carries none of it", async () => {
+    put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
+    put(candidate, feed(NEW), realFile(feed(UNAUDITED)));
+    const stages: Array<[string, number]> = [];
+    const v = await gate(scripted([]), { onStage: (id, ms) => stages.push([id, ms]) });
+    expect(v.verdict).toBe("pass");
+    expect(stages.map(([id]) => id).sort()).toEqual(
+      ["G1", "G10", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9"].sort(),
+    );
+    for (const [, ms] of stages) expect(ms).toBeGreaterThanOrEqual(0);
+    expect(Object.keys(v)).not.toContain("stages_ms");
+  });
+
   it("runs G1..G10 in order, defers the web build and bundle, and hashes every served path", async () => {
     put(candidate, lineage(NEW), realFile(lineage(UNAUDITED)));
     put(candidate, feed(NEW), realFile(feed(UNAUDITED)));

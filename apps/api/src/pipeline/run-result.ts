@@ -17,6 +17,7 @@
 // #758). The wrapper still prints the same summary as one stdout line for
 // the dashboard's Container logs.
 
+import { parseRunTiming, type RunTiming } from "@paperpilot/core/run-timing";
 import { contentTypeAllowed, readBoundedBody } from "../lib/bounded-body.js";
 import {
   PIPELINE_MAX_RUN_MS,
@@ -76,6 +77,9 @@ export interface RunSummary {
   batch_sensitivity?: BatchSensitivitySummary | null;
   /** #884: the Container gate's verdict (a run started with `gate`). */
   gate_verdict?: GateVerdictSummary;
+  /** #570: where the run's time went (`@paperpilot/core/run-timing`), numbers
+   * under fixed names only. Report only. */
+  timing?: RunTiming;
 }
 
 /** #884: apps/pipeline containerGate.ts GateVerdictSummary (a test pins the keys). */
@@ -349,7 +353,13 @@ export function parseBatchSensitivity(value: unknown): BatchSensitivitySummary |
 
 const SUMMARY_KEYS = ["schema", "exitCode", "status", "nodes", "edges", "gate", "duration"];
 /** #849: optional keys (older wrappers send none). */
-const OPTIONAL_SUMMARY_KEYS = ["restore", "embedding_drift", "batch_sensitivity", "gate_verdict"];
+const OPTIONAL_SUMMARY_KEYS = [
+  "restore",
+  "embedding_drift",
+  "batch_sensitivity",
+  "gate_verdict",
+  "timing",
+];
 /** A restore longer than this is not a plausible snapshot restore. */
 export const MAX_RESTORE_MS = 30 * 60_000;
 const MAX_COUNT = 1_000_000;
@@ -410,6 +420,12 @@ export function parseRunSummary(value: unknown): RunSummary | null {
   if (drift !== undefined) summary.embedding_drift = drift;
   if (sensitivity !== undefined) summary.batch_sensitivity = sensitivity;
   if (gateVerdict !== undefined) summary.gate_verdict = gateVerdict;
+  // #570: observation only, so unlike the keys above a bad value does not
+  // refuse the run's summary: only known numeric fields are copied.
+  if (Object.hasOwn(v, "timing")) {
+    const timing = parseRunTiming(v.timing);
+    if (timing !== null) summary.timing = timing;
+  }
   return summary;
 }
 
