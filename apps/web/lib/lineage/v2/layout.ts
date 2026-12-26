@@ -12,23 +12,29 @@
  * imperatively building `<svg>` nodes the way the original does. Kept
  * byte-identical in behaviour to the JS -- test/lineage/focus/
  * layout.test.ts ports the pure-geometry subset of
- * test_lineage_focus_app.mjs's cases against this module.
+ * test_lineage_focus_app.mjs's cases against this module. The one
+ * deliberate exception is the wording of two `RELATION_LABELS` values
+ * (see the note above that table).
  */
 import type { Relation } from "./constants";
 import type { FixtureCollection, LineageV2Claim, LineageV2Node, Release } from "./types";
 
-/** Japanese relation labels as THIS viewer displays them -- distinct
- * from `lib/lineage/relations.ts`'s `RELATION_LABEL_JA` (that module is
- * shared by the v1 conference/deep/theme viewers and uses different
- * Japanese wording for `ablation`/`baseline_only`/`contrasts`; reusing
- * it here would silently change this page's copy). */
+/** Japanese relation labels for this viewer. The Focus View reads the
+ * same closed set of six relation kinds as the conference and theme
+ * viewers (`schemas/lineage-artifact-v2.schema.json` `claim.relation`:
+ * supersedes / successor / extends, and the comparison family ablation /
+ * baseline_only / contrasts), so every value equals
+ * `lib/lineage/relations.ts`'s `RELATION_LABEL_JA` -- one name per
+ * relation on every screen (#521 U14; pinned by
+ * test/misc/ui-wording.test.ts). Revisit when design 41 D6 moves v2 to
+ * its own five relation kinds. */
 export const RELATION_LABELS: Record<Relation, string> = {
   supersedes: "置換",
   successor: "後継",
   extends: "拡張",
   ablation: "成分分析",
-  baseline_only: "ベースライン比較",
-  contrasts: "対照",
+  baseline_only: "参照（背景）",
+  contrasts: "対立",
 };
 
 export const EXCLUSION_LABELS: Record<string, string> = {

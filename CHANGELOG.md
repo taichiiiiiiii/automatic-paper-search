@@ -6,6 +6,33 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3: 影のロールバックの仕事と、自動修復・毎日の検査の練習（Refs #999 #875、design 57 D-57-25〜27）
+
+- 運用者の仕事 `POST /api/publisher-jobs/rollback-run`（`PUBLISHER_TOKEN`、`PUBLISHER_ENABLED=1` の間だけ）: 影のチャネルの待っているロールバックを、develop の先端 T の ingest の形の判定で最後まで進める。悪い影の版が変えたパスで T が戻し先と同じなら、T の木を `cf/shadow` に commit して切り替え、取り込みの止め（`*` の hold）を外す。それ以外は止まった（stuck）・保留（held）・変更なし（unchanged）のどれかで必ず終わり、記録が「進行中」のまま残らない。prod のチャネルは断る。
+- theme build の影に影だけの練習の印 `drill: "skip_flip"`: commit の後で切り替えをわざと飛ばし（知らせ `drill_skip_flip`）、5〜10 分で自動修復が切り替えることを確かめられる。ほかの仕事・公開の op では断る。
+- runbook に A3・A4・A5 の練習の手順（A4 はオーナーの手元で `cf/shadow` に `apps/**` を触る App の commit を作り、翌朝の検査で見つけて閉じる）。本番の公開の経路・公開データ・公開の基準は変えていない。
+
+### Fixed — 再生の run を theme build と見分ける印（#992、PR #994 のレビュー、design 57 D-57-24）
+
+- 再生（`gate.mode: "replay"`）の run の release は kind `publish` で theme build と同じ形だったので、`shadow-build` が再生の release を `cf/shadow` に commit する、`replay-verdict` が T = P^ の theme build や別の P′ の再生を P の再生として記録する（以後 `already_applied` のまま）という取り違えがあった。run の記録の `promoted`・`promoted_tree` を、再生の run の目録（`replay`）と `gate.json` の R2 customMetadata に付け、`shadow-build` は印のある release を 409 `replay_release` で断り（GitHub にも DO にも書かない）、`replay-verdict` は印が P と P の tree に一致する run だけを受ける（違えば `not_a_replay`、何も記録しない）。
+- `classifyReplayDiff`・`promoteSlugs` は元の mode も比べる（100755→100644 の変更は promote ではない）。state の `replay` に `gaps`（使える判定が無く断った回数）を足し、行の上限で外れた P を数え直さない接頭辞の集合を持つ。スモークは P の木と門を通した木で違う配るパスを出す。runbook に theme-on-demand の知らせが取り込みの影と同じ 300 行の上限を共有することを書いた。公開データ・本番の経路は変わらない。
+
+### Changed — 段階 4 の前: 本番用の releases バケットと prod の T の鮮度（Fixes #963）
+
+- 本番の Worker に非公開の R2 バケット `paperpilot-releases-prod`（binding `PROD_RELEASES_BUCKET`）を足した。pipeline の Worker には入れない（テストで固定）。Publisher DO は prod の版の目録をこのバケットからだけ読み、影は今までどおり `paperpilot-pipeline-shadow`。段階 3 は prod のチャネルを開けていないので、今日の動きは変わらない。
+- prod の版は、T が指し先の版の `base_tip` の子孫で develop の先端から 50 commit・2 時間以内のときだけ作れる（design 57 D-57-23）。仕事が GitHub で確かめた証（`prod_freshness`）を内部の op で渡し、DO が登録・commit・flip・修復で確かめる。影は変えていない。
+
+### Changed — 段階 4 の前: Container の仕事の印と、証を Worker の中だけにした（Refs #986）
+
+- Publisher DO は Container の仕事かどうかを、enqueue の時に DO が付ける印（`container`。`true` は内部の op `enqueue_container` だけ）で決める。request id や `manifest_key` の見分け方は #986 より前の行だけに使う。公開の `enqueue` は Container の仕事に見える item を 400 で断る。
+- `cursor_from`・`aggregates_unverified` は Worker の仕事が計算して内部の op `register_version_internal` で渡す。公開の `register_version`・`done` はこの欄を 400 `internal_proof_field` で断り、Container の仕事の登録を 409 で断る。
+- 登録の `cursor_moved` をやり直せる扱いにした。取り残しの鎖の途中の、ref で見つかった `abandoned` の ingest の版も片付けの対象にした。
+- 影だけの変更で、公開の基準・配るファイル・本番の経路は変えていない。
+
+### Changed — 1 論文ビュー（Focus View）の関係の呼び名を他の画面にそろえた（Refs #521 U14）
+
+- `/lineage/`（Focus View）の関係タイプと線・関係一覧の名前を、学会・テーマの家系図と同じ表にそろえた（baseline_only は「参照（背景）」、contrasts は「対立」）。判定の意味・データ・公開基準は変えていない。Focus View の表が共有の表と同じであることを試験で固定した。
+
 ### Added — 段階 3 PR8e-3c-2: 取り込みの判定を Worker が読み直して記録する運用者の route（Refs #968 #875）
 
 - `apps/api/src/publisher/ingest-verdict.ts`・`ingest-verdict-state.ts`・`routes/publisher-jobs.ts`: `POST /api/publisher-jobs/ingest-verdict`（`PUBLISHER_ENABLED` がちょうど `1`、Bearer = `PUBLISHER_TOKEN`。off なら 404）。終わった pipeline の ingest の run の目録と `gate.json` を影のバケットから読み直し、`gate.json` の cursor = base = Publisher DO に保存した cursor（完全一致、`cursor` = T は DO の cursor が T のときだけ）、compare `cursor...T` と `T...develop` が `ahead`・`identical`、T の P = 目録の P（集計 3 つ以外は T の blob）、`removed` = GitHub の P(cursor) − P(T) を確かめる。`cf/shadow` と差があれば `commitVersionToShadow`（kind `ingest`）、DO の内部の操作 `record_ingest_verdict` が 1 つの取引で cursor を照らし直して切り替え（または `done(unchanged)`）、cursor を T に進め、取り込みの影の行に `container_verdict` を書く（書き手の申告は `runner_report` に残す）。同じ run の 2 回目は `already_applied`。

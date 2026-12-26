@@ -58,4 +58,9 @@ export interface Env {
   // to (stage 3: `paperpilot-pipeline-shadow`, wrangler.jsonc). Unbound =
   // the manifest check fails closed and the job answers 503.
   RELEASES_BUCKET?: unknown;
+  // #963 4: the prod channel's own private release bucket
+  // (`paperpilot-releases-prod`, wrangler.jsonc only — the pipeline Worker
+  // never binds it). Read only for prod-channel versions, which stage 3
+  // never has.
+  PROD_RELEASES_BUCKET?: unknown;
 }

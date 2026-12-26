@@ -654,7 +654,7 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 | 段階 3 の GitHub App `paperpilot-publisher-taichiiiiiiii`（#951。権限は `contents: write`・`metadata: read` だけ、インストールはこのリポジトリだけ）: **秘密鍵** `GITHUB_APP_PRIVATE_KEY`（Worker の secret だけ。GitHub の secret・R2・var・ログには置かない）、**数字** `GITHUB_APP_ID`・`GITHUB_APP_INSTALLATION_ID`（秘密ではない）。**登録済み**（2026-12-26。`wrangler secret list --name paperpilot-themes` で名前を確認。値は見ない）。コードは `PUBLISHER_ENABLED` がちょうど `1` のときだけ読む（`apps/api/src/publisher/app-config.ts`） | Worker `paperpilot-themes` | 鍵に期限は無い（GitHub の App の設定で作り直すか消すまで有効）。仕事ごとの installation token は 1 時間で切れ、仕事の終わりに取り消す | **登録（オーナーの手元で、鍵は表示しない）**: GitHub の鍵は PKCS#1（PEM のラベル `RSA PRIVATE KEY`）。Worker の WebCrypto は PKCS#8 しか読まず、コードも env では PKCS#8 だけを受けるので、登録のときに 1 回だけ変換して標準入力で渡す: `cd apps/api && openssl pkcs8 -topk8 -nocrypt -in <鍵のファイル> \| pnpm exec wrangler secret put GITHUB_APP_PRIVATE_KEY`（変換した鍵をファイルに残さない）。数字の 2 つは #961 から `wrangler.jsonc` の `vars`（`GITHUB_APP_ID` = 6393265、`GITHUB_APP_INSTALLATION_ID` = 197390234）にあり、登録は要らない（ダッシュボードの変数は Workers Builds の次の deploy で消えるので使わない）。確かめ: `wrangler secret list` に名前が出ること（値は出ない）。**作り直し**: App の設定で新しい鍵を作る → 上と同じに `secret put` → 古い鍵を App の設定で消す。**止める**: `wrangler secret delete GITHUB_APP_PRIVATE_KEY`（以後どの仕事も token を作れない）か、App のインストールを外す |
 | 段階 3 の取り込みトークン（#964、D-56-16）: Worker の secret `PUBLISHER_INGEST_TOKEN`（入れ替えの間だけ旧い値を `PUBLISHER_INGEST_TOKEN_PREVIOUS`）と、同じ値の GitHub の secret `PAPERPILOT_INGEST_TOKEN`（`ingest-shadow` の job の投稿の step の env だけ）。`PUBLISHER_TOKEN` と同じ値にしない。**登録済み**（2026-12-26。Worker の `PUBLISHER_INGEST_TOKEN` と GitHub の `PAPERPILOT_INGEST_TOKEN`。`PUBLISHER_INGEST_TOKEN_PREVIOUS` は入れ替えの間だけなので今は無い） | Worker `paperpilot-themes`＋リポジトリの secret | 90 日ごとに入れ替える（期限の仕組みは無い。手で入れ替える） | 「運用: 段階 3 の取り込みの影（#964）」の手順（作成・入れ替え・止め方） |
 | 段階 3 の `PUBLISHER_TOKEN`（`/api/publisher/*`・`/api/publisher-jobs/*` のオペレーターの bearer。`PUBLISHER_INGEST_TOKEN` と同じ値にしない）: **登録済み**（2026-12-26） | Worker `paperpilot-themes` | 期限の仕組みは無い（漏れた疑いがあれば入れ替える） | 「運用: 段階 3 の theme-build の影（#961）」の前提 5 と同じに作って `wrangler secret put PUBLISHER_TOKEN`。値は chmod 600 のファイルにだけ置く |
-| 段階 3 のスイッチ: Worker の `PUBLISHER_ENABLED`（ちょうど `1` で有効）とリポジトリの変数 `PAPERPILOT_INGEST_SHADOW`（ちょうど `on` で `ingest-shadow` の job が動く）。**どちらも未設定**（2026-12-26。Publisher の route は 404、job は skip） | Worker `paperpilot-themes`（secret）＋リポジトリの変数 | なし（スイッチ） | 入れる・外す手順は「運用: 段階 3 の取り込みの影（#964）」 |
+| 段階 3 のスイッチ: Worker の `PUBLISHER_ENABLED`（ちょうど `1` で有効）とリポジトリの変数 `PAPERPILOT_INGEST_SHADOW`（ちょうど `on` で `ingest-shadow` の job が動く）。**どちらも設定済みで動いている**（2026-12-26: `PUBLISHER_ENABLED=1` を 10:25:46Z に、`PAPERPILOT_INGEST_SHADOW=on` を 10:43:57Z に。Publisher の route は Bearer で守られて応答し、`ingest-shadow` の job は動く。訓練の結果は「運用: 段階 3 の theme-build の影」の記録） | Worker `paperpilot-themes`（secret）＋リポジトリの変数 | なし（スイッチ） | **止め方**: Publisher を止めるなら `cd apps/api && yes \| pnpm exec wrangler secret delete PUBLISHER_ENABLED`（`/api/publisher*` が 404。DO の 5 分ごとの alarm は止まらない）。取り込みの影だけ止めるなら `gh variable delete PAPERPILOT_INGEST_SHADOW -R taichiiiiiiii/automatic-paper-search`（次の run から job は skip）。どちらも公開には影響しない。入れ直す手順は「運用: 段階 3 の取り込みの影（#964）」 |
 
 - 片付け（2026-12-26）: 本番 Worker `paperpilot-themes` から `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY` を外した（Container の鍵は `paperpilot-pipeline` にだけ置く）。段階 0 の使い捨て Worker `paperpilot-s2-probe` を削除した（`wrangler secret list --name paperpilot-s2-probe` が `not found`）。
 - 失効すると: PAT はテーマ依頼の受付が `401`（Worker は 502 を返す）。Cloudflare のトークンは `pages` の deploy が失敗する（公開中のサイトはそのまま）。
@@ -954,7 +954,7 @@ start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を�
 
 ## 運用: 段階 3 の Publisher DO のロールバックの結びつき（#884・#886）
 
-Publisher DO は `PUBLISHER_ENABLED` が無いので今は無効。有効にした後の手順。
+Publisher DO は `PUBLISHER_ENABLED=1`（2026-12-26）で有効になっている。有効な間の手順。
 
 - `clear_rollback_hold` は、確かめた先端 `reverted_tip` を channel の次の作り直しの先端に結びつける（channel ごとに 1 つ）。結びつきがある間、ほかの先端から作った版は 409 `tip_not_reverted_tip` で拒まれ、先端ごとに 1 回 `reverted_tip_unbound` で知らせる。
 - **develop が先に進んで結びつきが立ったままのとき**: 今の develop の先端の配るパスが Vp と同じバイトかを確かめ、結びつきが名指す `rollback_id`（知らせの本文、または `state` の `reverted_tips[<channel>].rollback_id`）と新しい `reverted_tip` で `clear_rollback_hold` をもう一度呼ぶ（`reverted_tip_rebound` が出れば結び直しは済み）。その channel のどのロールバックの記録が悪いと名指した commit でも 409 `reverted_tip_is_bad_commit` で拒まれる。
@@ -965,7 +965,7 @@ Publisher DO は `PUBLISHER_ENABLED` が無いので今は無効。有効にし�
 
 ## 運用: 段階 3 の Publisher の毎日の検査（#958）
 
-`PUBLISHER_ENABLED` が無いので今は動かない。有効にした後の見え方と手順。
+`PUBLISHER_ENABLED=1`（2026-12-26）なので毎日 00:30 UTC に動いている。見え方と手順。
 
 - **いつ・何を**: Worker の毎日の Cron（watchdog と同じ 00:30 UTC）が、`PUBLISHER_ENABLED` が `1` のときだけ、App の `contents: read` だけの token（仕事の後に取り消す）で develop と `cf/shadow` を前回の先端から読む。App の commit（author か committer が `paperpilot-publisher-taichiiiiiiii[bot]`）が台帳に無い・配るパス（P）の外を変えた・mode が 100644 でない・`handback` の例外の外、`cf/shadow` が前日の先端を含まない（force-push）・消えた、develop が前回の先端を含まない、取りやめた版の commit が後から ref に載った、などを見る。GitHub には何も書かない。
 - **前回の先端**: Publisher DO の行 `daily:check` に保存する（読むのは DO の中だけの操作で、`/api/publisher/:op` からは呼べない。Workflow の token で先端を進めて範囲を飛ばせないように）。最初の回は develop の今の先端から始め、`cf/shadow` の線は全部読む。最初の回より前の develop の App の commit は見ない（develop は ruleset で守られ、`PUBLISHER_ENABLED` は最初の影の commit より前に入れる）。
@@ -979,7 +979,7 @@ Publisher DO は `PUBLISHER_ENABLED` が無いので今は無効。有効にし�
 
 ## 運用: 段階 3 の theme-build の影（#961、PR8e-3a）
 
-`PUBLISHER_ENABLED` が無いので今は動かない（`/api/publisher-jobs/*` は 404）。Container のゲートが `pass` で影のバケットに書いた版を、Publisher DO を通して `cf/shadow` に commit する手順。develop・本番の指し先・公開には触れない。
+`PUBLISHER_ENABLED=1`（2026-12-26 10:25:46Z）なので `/api/publisher-jobs/*` は Bearer で応答する（外してあれば 404）。Container のゲートが `pass` で影のバケットに書いた版を、Publisher DO を通して `cf/shadow` に commit する手順。develop・本番の指し先・公開には触れない。2026-12-26 に 1 回通った（下の「訓練の記録」）。
 
 **前提（1 回だけ、オーナー）**
 
@@ -993,17 +993,25 @@ Publisher DO は `PUBLISHER_ENABLED` が無いので今は無効。有効にし�
 **1 回の影の実行**
 
 1. pipeline の gated の影の run を回す（上の gated の影の run（#884・#890）の手順、start の本文に `"gate":{"tip":"<T>","tree":"<T の tree>"}`。T は develop の commit。監査していないテーマで回す）。`/status` の `release.state` が `written` になり、`release.key`（`releases/shadow/…json`）が出るまで待つ。終わったら `PIPELINE_ENABLED` を消す（今までどおり）。
-2. `printf 1 | pnpm exec wrangler secret put PUBLISHER_ENABLED`。
+2. `printf 1 | pnpm exec wrangler secret put PUBLISHER_ENABLED`（既に `1` なら不要。`GET /api/publisher/state` が 404 のときだけ入れる）。
 3. `curl -sS --max-time 300 -X POST -H @<ヘッダーのファイル> -H 'content-type: application/json' https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/shadow-build -d '{"slot":"shadow-0","run_id":"<runId>","manifest_key":"<release.key>"}'`。
    仕事は呼び出しの中で走る（GitHub と R2 の数十回の呼び出し、乗せ直しの待ちを含めて最大 1〜2 分）。**途中で止めない**（Ctrl-C や短い `--max-time` で切ると、Worker の側で仕事が途中で終わり、lease の期限まで item が残る。そのときは数分待って同じ呼び出しをもう一度。答えの `request_id` でどの run の仕事だったかがわかる、#963）。
 4. 答え: `{"ok":true,"state":"flipped","version_id":…,"commit_sha":…,"themes":[…],"request_id":"shadow-run-<runId>"}`。前の run の item が先に処理されたときは、`request_id` がその run になる（もう一度呼ぶと今の run の番）。`release_too_large`（P が 256 ファイルを超えた。列に入れていない、#963 の 7）。拒まれたら `error` を見る: `verdict_*`・`manifest_*`・`object_*`（版と判定が合わない。何も書いていない）、`tip_not_on_develop`（T が develop に無い。何も書いていない）、`gate_tree_mismatch`（X の木が判定の木と違う。ref は書いていない）、`github_5xx`（列に戻った。少し待って同じ呼び出しで再開する）、`request_already_failed`（その run ID は使い直さない。新しい run で）。
 5. 確かめ: `git ls-remote origin refs/heads/cf/shadow` が `commit_sha`、`git ls-remote origin refs/heads/develop` が変わっていない、`GET /api/publisher/state` の `pointer.shadow.version_id` が `version_id`、Workers Builds に `cf/shadow` の build が無い。翌日の毎日の検査（#958）で `cf/shadow` の App の commit が台帳にあり、知らせが出ないこと。
-6. **止める**: `yes | pnpm exec wrangler secret delete PUBLISHER_ENABLED` → `/api/publisher-jobs/shadow-build` が 404、`/api/health` が受け付け中であることを確かめる。鍵を外すなら `wrangler secret delete GITHUB_APP_PRIVATE_KEY`（以後 token を作れない）。
+6. **止めるとき**（2026-12-26 からは入れっぱなし。外すときだけ）: `yes | pnpm exec wrangler secret delete PUBLISHER_ENABLED` → `/api/publisher-jobs/shadow-build` が 404、`/api/health` が受け付け中であることを確かめる。鍵を外すなら `wrangler secret delete GITHUB_APP_PRIVATE_KEY`（以後 token を作れない）。DO の 5 分ごとの alarm は止まらない（design 57 §12 PR4 (10)）。
 7. **`cf/shadow` は公開リポジトリの枝**: 配られない（Pages にも Worker にも出ない）が、GitHub 上では誰でも読める（`https://github.com/taichiiiiiiii/automatic-paper-search/tree/cf/shadow`）。中身は develop にすでにある公開データと同じ種類のものだけ（P のファイル）で、秘密は入らない。
+
+**訓練の記録（2026-12-26 の段階 3 の訓練）**
+
+- 10:25:46Z に `PUBLISHER_ENABLED=1`。theme-build の影（上の手順 1〜5）: 版 `v-20261226T103851Z-3961ea`（テーマ `semantic-segmentation`）が `cf/shadow` に commit `e90d472a` として入った。
+- 10:43:57Z にリポジトリの変数 `PAPERPILOT_INGEST_SHADOW=on`。取り込みの影の `ingest-shadow` job は以後の書き手の run で動く。
+- 取り込みの仕事（下の #968 の手順 3〜5）: ingest の形のゲートの判定を `ingest-verdict` に渡し、`cf/shadow` に commit `b92d1247`、`cursor.shadow` = `ca6d098e`（当時の develop の先端）。
+- `cf/shadow` への push は Workers Builds も GitHub の run も起こさなかった（前提 2 のとおり。`cf/shadow` は配られない）。
+- 訓練の後は `PIPELINE_ENABLED` を削除（今までどおり無い。訓練のときだけ入れる）。`PUBLISHER_ENABLED` は入れたまま。
 
 ## 運用: 段階 3 の取り込みの影（#964、PR8e-3b）
 
-GitHub に残る書き手（`regen-themes`・`theme-feeds`・`collect-weekly`）が develop に入れた commit を、Publisher が「取り込みの影」として記録し、一致の割合（集計を作り直しても差分なし＝Publisher なら commit しない割合）を数える。**今は動かない**: リポジトリの変数 `PAPERPILOT_INGEST_SHADOW` が無い（job は skip）、`PUBLISHER_ENABLED` も無い（端点は 404）。公開の経路（promote・release）は変数が on でも off でも変わらない（別の job で、誰もそれを待たない。失敗しても run は緑のまま）。
+GitHub に残る書き手（`regen-themes`・`theme-feeds`・`collect-weekly`）が develop に入れた commit を、Publisher が「取り込みの影」として記録し、一致の割合（集計を作り直しても差分なし＝Publisher なら commit しない割合）を数える。**2026-12-26 10:43:57Z から動いている**（リポジトリの変数 `PAPERPILOT_INGEST_SHADOW=on`、Worker の `PUBLISHER_ENABLED=1`。`ingest-shadow` の job が走り、端点は取り込みトークンで応答する。消し方は下の「止める」）。公開の経路（promote・release）は変数が on でも off でも変わらない（別の job で、誰もそれを待たない。失敗しても run は緑のまま）。
 
 **前提（1 回だけ、オーナー）**: 上の theme-build の影の前提 1〜6（deploy の確認・App の秘密鍵・`PUBLISHER_TOKEN`）が済んでいること。取り込みでは App の token を `contents: read` でだけ作る。
 
@@ -1012,9 +1020,9 @@ GitHub に残る書き手（`regen-themes`・`theme-feeds`・`collect-weekly`）
 3. GitHub に（同じ値、標準入力で）: `gh secret set PAPERPILOT_INGEST_TOKEN -R taichiiiiiiii/automatic-paper-search < <そのファイル>`。
 4. 確かめ: `wrangler secret list` に `PUBLISHER_INGEST_TOKEN`、`gh secret list` に `PAPERPILOT_INGEST_TOKEN` の名前が出る（値は出ない）。
 
-**始める**
+**始める**（済み。2026-12-26）
 
-1. `printf 1 | pnpm exec wrangler secret put PUBLISHER_ENABLED`（theme-build の影と共通）。
+1. `printf 1 | pnpm exec wrangler secret put PUBLISHER_ENABLED`（theme-build の影と共通。既に `1` なら不要）。
 2. `gh variable set PAPERPILOT_INGEST_SHADOW --body on -R taichiiiiiiii/automatic-paper-search`（ちょうど `on` のときだけ動く。`ON`・`true` では動かない）。
 3. 次に 3 つの書き手のどれかが develop に commit すると、その run に job `ingest-shadow` が出る（数分。setup-pnpm と集計の作り直し 1 回）。ログの最後の行が `ingest shadow: HTTP 200 ok=true recorded=true match=…`。
 4. 見る: `curl -sS --max-time 30 -H @<PUBLISHER_TOKEN のヘッダーのファイル> https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher/state` の `ingest_shadow`（`received`・`measured`・`matched`・`match_rate`、`by_source`、新しい 10 行）。一致しない行は `alerts` に `ingest_shadow_mismatch`（どの集計か）。`match: null` は測れなかった行（`error` に `github_5xx`・`app_config`・`rebuild_failed` など）で、割合に入らない。
@@ -1032,17 +1040,135 @@ GitHub に残る書き手（`regen-themes`・`theme-feeds`・`collect-weekly`）
 
 ## 運用: 段階 3 の取り込みの仕事を Container のゲートで確かめる（#968、PR8e-3c-1）
 
-PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト」は GitHub の runner の申告。PR8e-3c-1 で、同じ commit を Container の中で ingest の形のゲートにかけられるようになり、PR8e-3c-2 で、その判定を本番 Worker の運用者の route（`POST /api/publisher-jobs/ingest-verdict`）が読み直して Publisher に記録し、差があれば `cf/shadow` に commit する（手順 5〜6）。**今は動かない**: `PIPELINE_ENABLED` が無い（pipeline Worker の `/api/pipeline/*` は 404）、`PUBLISHER_ENABLED` も無い（本番 Worker の `/api/publisher*` は 404）。
+PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト」は GitHub の runner の申告。PR8e-3c-1 で、同じ commit を Container の中で ingest の形のゲートにかけられるようになり、PR8e-3c-2 で、その判定を本番 Worker の運用者の route（`POST /api/publisher-jobs/ingest-verdict`）が読み直して Publisher に記録し、差があれば `cf/shadow` に commit する（手順 5〜6）。**訓練の間だけ動く**: `PIPELINE_ENABLED` は普段は無い（pipeline Worker の `/api/pipeline/*` は 404。訓練のときだけ入れる）、`PUBLISHER_ENABLED` は 2026-12-26 から `1`（本番 Worker の `/api/publisher*` は Bearer で応答する）。
 
 1. 前提: 上の「pipeline の影の run」の前提（`pipeline-deploy.yml` の dispatch で配備済み、`PIPELINE_ENABLED`、Bearer のヘッダーのファイル）。
 2. 取り込みの影の行（`/api/publisher/state` の `ingest_shadow` の新しい 10 行）から T（書き手の commit）を選ぶ。cursor は自分で選ばない: **`/api/publisher/state` の `cursor.shadow`（Publisher DO に保存した cursor）をそのまま使う**（PR8e-3c-2 の route は、これと違う cursor の判定をすべて断る。`null` なら先に影の theme build を 1 回通す）。木: `gh api repos/taichiiiiiiii/automatic-paper-search/git/commits/<sha> --jq .tree.sha`（両方）。順の確かめ: `gh api repos/taichiiiiiiii/automatic-paper-search/compare/<cursor>...<T> --jq .status` が `ahead` か `identical`、**T が develop 上にあること**: `gh api repos/taichiiiiiiii/automatic-paper-search/compare/<T>...develop --jq .status` が `ahead` か `identical`（`behind`・`diverged` なら PR の枝などの commit。route も `tip_not_on_develop` で断る）。
 3. 本文 `{"slot":"shadow-0","runId":"ingest-<短い名前>","lane":"background","args":[],"gate":{"mode":"ingest","tip":"<T>","tree":"<T の木>","cursor":"<cursor>","cursor_tree":"<cursor の木>"}}` で `POST /api/pipeline/start`（202）。`args` は空、`features` は書かない（書くと 400 `ingest_with_args`）。egress は codeload だけ。
 4. `/api/pipeline/status` の `summary.gate_verdict`（`mode: "ingest"`、`verdict`、`failures`、`changed`、`tree`、`files_sha256`、`reason`）と `release`（`pass` なら `state: "written"` と目録の key、`kind: ingest`）。`gate.json` は出力から読める。`changed: false` = 集計を作り直しても T と同じ（runner の申告の `match` と比べる）。
 5. **判定を Publisher に渡す（PR8e-3c-2）**: 本番 Worker で `PUBLISHER_ENABLED=1`（と `PUBLISHER_TOKEN`、App の秘密鍵）がある間だけ。`curl -sS --max-time 120 -H @<PUBLISHER_TOKEN の Bearer のヘッダーのファイル> -H 'content-type: application/json' -d '{"slot":"shadow-0","run_id":"<runId>","manifest_key":"<release.key>"}' https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/ingest-verdict`。答え: `state` = `committed`（`cf/shadow` に commit、`commit_sha`・`changed` = cf/shadow との差のパス）/ `unchanged`（cf/shadow が既に T の P を配っている）/ `already_applied`（同じ run の 2 回目）、`cursor` = T、`aggregate_changes`（Container が T と違うバイトに作り直した集計）、`removed`・`removed_by_known`、`rows`（判定を書いた取り込みの影の行の数）。断り（`ok: false`）: `stage: release`（目録・判定の食い違い。何も書かない）、`stage: job` の `cursor_mismatch`・`cursor_unset`・`cursor_not_ancestor`・`tip_not_on_develop`・`release_not_tip`・`removed_mismatch`（仕事は `failed`、cursor はそのまま）。`/api/publisher/state` で `cursor.shadow` = T、`ingest_verdicts.recent`、`ingest_shadow` の T の行の `container_verdict`・`runner_report`（`GET /api/publisher/state` の行は数だけ。行の中身は DO の行 `ishadow:*`）。
-6. **終わり**: 毎回 `PIPELINE_ENABLED` を削除し、`/api/pipeline/status` が 404、生きているインスタンスが 0、本番の `/api/health` が受け付けることを確かめる。手順 5 のために入れた `PUBLISHER_ENABLED` も消す（`yes | pnpm exec wrangler secret delete PUBLISHER_ENABLED`、`/api/publisher/state` が 404）。DO の 5 分ごとの alarm は止まらない（design 57 §12 PR4 (10)）。
-7. **ingest の release にも上限がある・集計の信頼（#973 の 4）**: ingest の release も theme build と同じ `MAX_FILES = 256`（P 全部）に縛られる。超えると `release_too_large` で列に入れる前に断られる（P は 2026-12-26 に 64 ファイル＝16 テーマで、約 60 テーマまで）。また集計 3 ファイル（`themes-manifest.json`・`themes/_quality.json`・`lineage-quality-v1.json`）は Container が作り直した値をそのまま信じている（D-57-17）。GitHub 側の値との比較か出力の守り（(7)(b)）で閉じるのは段階 4 の前（#973 の 5・6）。それまで `cf/shadow` は配られず、公開の基準には触れない。
+6. **終わり**: 毎回 `PIPELINE_ENABLED` を削除し、`/api/pipeline/status` が 404、生きているインスタンスが 0、本番の `/api/health` が受け付けることを確かめる。`PUBLISHER_ENABLED` は 2026-12-26 から入れっぱなし（外すときだけ `yes | pnpm exec wrangler secret delete PUBLISHER_ENABLED`、`/api/publisher/state` が 404）。DO の 5 分ごとの alarm は止まらない（design 57 §12 PR4 (10)）。
+7. **ingest の release にも上限がある・集計の信頼（#973 の 4）**: ingest の release も theme build と同じ `MAX_FILES = 256`（P 全部）に縛られる。超えると `release_too_large` で列に入れる前に断られる（P は 2026-12-26 に 64 ファイル＝16 テーマで、約 60 テーマまで）。また集計 3 ファイル（`themes-manifest.json`・`themes/_quality.json`・`lineage-quality-v1.json`）は Container が作り直した値をそのまま信じている（D-57-17）。GitHub 側の値との比較か出力の守り（(7)(b)）で閉じるのは段階 4 の前（#973 の 5・6）。それまで `cf/shadow` は配られず、公開の基準には触れない。#973 の 6（D-57-21）から、T の blob と違う集計は版の行の `aggregates_unverified`（theme build の答えの `aggregates_unverified`、ingest の答えの `aggregate_changes`）に出る。影では断らない（`_quality.json` が出るのは今は想定どおり）。影以外のチャネルでは、その版は断られる。
 8. **中身の無い待ちの item（#973 の 3）と、取り残された commit X（#973 / #974 の再レビュー）**: `{}`（中身の無い）の ingest の item が待っている間に Container の run を入れると 409 `plain_ingest_pending`（逆も同じ）。先に待っている item を処理してから入れ直す。中身の無い `{}` の item は、およそ 30 分の `code_drift_timeout` まで待つ。待っている間に修復が積んだ rebuild の item が先に claim を取ることがあり（`no_stage3_handler` で defer される）、それも timeout まで続く。`cf/shadow` が commit X まで進んだのに record が走らなかった場合（Worker が record の前に止まる）は、lease が切れて同じ run を呼び直すと、仕事は X の上に `[X, T]` の新しい commit X' を積み（変更ファイルが 0 件でもよい）、record で flip し、cursor は T に進む。`unchanged` にするのは、`cf/shadow` の先頭が指し先（pointer）の commit と同じで、かつ差が無いときだけ。修復や flip を待つ必要は無い。ただし再実行はふつう 2 回要る: 修復が X を superseded にして rebuild の item を積んでいると、1 回目はその rebuild を先に claim して `no_stage3_handler` で defer し（約 1 分の待ち）、2 回目で run の item が X' を積んで flip する。1 回目が `no_stage3_handler` で終わっても失敗ではない。X' の flip では、X の committed のままの版は rebuild 無しで superseded にする。修復が X のために積んだ rebuild（理由が `repair refused <X の版>` だけのもの）も同時に閉じる（`done` / `settled_by_flip`）。運用者やほかの理由でも頼まれた rebuild は待ちに残る。DO 側の `unchanged` の 409 `shadow_ref_ahead_of_pointer` は、その保険として残している。
+   - **409 `ingest_run_pending`（#990 の 3）**: 別の run id の ingest がすでに待っているとき、新しい run は入らず、409 の本文の `pending_run_id` が待っている run を指す。運用は、その待っている run を先に済ませ（`ingest-verdict` を呼び直して flip まで進めるか、およそ 30 分の `code_drift_timeout` を待つ）、そのあとで B（新しい run）をやり直す。同じ run id で slot か manifest_key が違うものは 409 `run_id_reused`（別の release を同じ id で入れ直さない。新しい run id で入れる）。同じ run id・同じ slot・同じ manifest_key の再依頼は、これまでどおり待っている item に合流する。
+   - **注意（#990 の low）**: `ingest_run_pending` が出るのは A が **pending（まだ claim されていない）あいだだけ**で、A が claimed（実行中）になると出ない。また、アラート `request_commit_superseded_by_ingest` は ingest の flip に限らず、失敗した shadow request の version 以外の **ほかの shadow flip すべて**（後続の publish など）でも、request ごとに 1 回出る。
 9. **`PUBLISHER_ENABLED` を入れる前に、古い待ちの rebuild が無いことを確かめる（#973）**: PR #976（2026-12-26 マージ）より前に保存された待ちの rebuild には、まとめられた依頼の理由（`payload.also`）が無い。そのまま残っていると、運用者やほかの理由でも頼まれた rebuild が X' の flip で一緒に閉じられることがある。#976 より前に `PUBLISHER_ENABLED` を一度も入れていなければ、待ちの item は無い（この確かめは要らない）。入れたことがあるときは、外している間 `/api/publisher/state` は 404 で中を読めないので、入れた直後、**`shadow-build`・`ingest-verdict` を呼ぶ前に** `GET /api/publisher/state` の `queue` に `kind: "rebuild"` が無いことを見る。`queue` には理由も入れた時刻も出ず、修復は外している間も rebuild を積むので、古いものか新しいものかは区別できない。どちらでも、あれば影の run を始めず、`PUBLISHER_ENABLED` を外して #973 に書き、片付け方を決めてから入れ直す。
+10. **影の cursor は前にしか進まない（#973 の 5、D-57-20）**: theme build の影（`shadow-build`）が `cursor_regress` で `failed` になったら、その run は `/api/publisher/state` の `cursor.shadow` より古い（または横の）develop の commit で作られている。何も書かれていない。今の develop の先端で run を作り直して渡す。`cursor_moved` は、仕事が claim してから登録するまでに cursor が動いたとき（何も書いていない）。#986 から item は列に戻る（`item_outcome: "retry"`）ので、**同じ本文でもう一度呼ぶ**。次の呼び出しは新しい cursor で T を比べ直し、T がその子孫なら commit、古ければ `cursor_regress` で `failed` になる（そのときは上のとおり今の develop の先端で run を作り直す）。#986 より前の Worker では `cursor_moved` で run が `failed` になり、もう一度呼ぶと `request_already_failed` だった（そのときも run を作り直す）。アラートの `cursor_not_advanced` は、flip したのに cursor を動かさなかった（証が無い・古い）ことの知らせで、公開には影響しない。次の取り込みは今の cursor から比べ直す。
+11. **Container の仕事の印と証（#986、D-57-22）**: Container の仕事は Worker の route（`shadow-build`・`ingest-verdict`）だけが列に入れ、その版を登録する。運用者が `PUBLISHER_TOKEN` で `/api/publisher/enqueue` に `shadow-run-` の request id や run を名指す ingest を送ると 400 `container_job_internal_only`、`/api/publisher/register_version`（と `done`）に `cursor_from`・`aggregates_unverified` を書くと 400 `internal_proof_field`、Container の仕事を登録しようとすると 409 `container_job_internal_only`（どれも何も書かない）。手で通す道は無い: route を呼び直す。#986 の配備より前に入った `shadow-run-` の item は印が無くても Container の仕事として扱われ、同じ route で続きを処理できる。
+
+## 運用: 本番用の releases バケット（#963 の 4、D-57-23）
+
+- バケット `paperpilot-releases-prod`（2026-12-26 に `wrangler r2 bucket create` で作成）。**非公開**: r2.dev の URL は無効、独自ドメインなし。公開にしない（配るのは段階 4 の Pages Function だけで、Worker の binding で読む）。
+- binding は本番の Worker（`apps/api/wrangler.jsonc`）の `PROD_RELEASES_BUCKET` だけ。`wrangler.pipeline.jsonc` には絶対に足さない（pipeline の Worker と Container が prod の版を書けなくするため。`test/publisher/review-963-prod.test.ts` が固定）。影は今までどおり `RELEASES_BUCKET` = `paperpilot-pipeline-shadow`。
+- 段階 3 の間は空のまま（prod のチャネルは開けていない）。確かめ: `cd apps/api && pnpm exec wrangler r2 bucket dev-url get paperpilot-releases-prod`（「disabled」）、`pnpm exec wrangler r2 bucket domain list paperpilot-releases-prod`（なし）。
+- この binding を足した PR の merge は Workers Builds で本番の Worker を deploy し直す。merge の後に `pnpm exec wrangler deployments list` で merge より新しい版があること（binding が拒まれると古い版が残り、後の deploy も止まる）と `/api/health` を確かめる。
+- prod の T の鮮度（D-57-23）: prod の版は T が指し先の版の `base_tip` の子孫で、develop の先端から 50 commit・2 時間以内のときだけ。断りの符号は `prod_freshness_required`・`pointer_moved`・`tip_too_far_behind`・`tip_too_old`（409）、`bad_prod_freshness`・`prod_freshness_not_prod`（400）。修復で古くなった版は `superseded` と rebuild になる（今の先端から作り直す）。
+## 運用: 段階 3 の A1 を数える — GitHub の promote commit P を Container のゲートで再生する（#992）
+
+段階 3 の受け入れ A1（「GitHub の P と同じ候補で、同じ判定・同じバイトが 10 回続けて」）の数え方。Container は theme の CLI を動かさず、GitHub の P^..P のテーマのファイルを P のバイトのまま T = P^ の上でゲートに通す（design 57 §5.6「P の再生」、D-57-24）。本番 Worker の運用者の route `POST /api/publisher-jobs/replay-verdict` がその判定と版を P と比べ、P ごとに 1 行と連続一致を Publisher DO に記録する。**列・版・cursor・`cf/shadow`・公開には何も書かない。** 訓練の間だけ: `PIPELINE_ENABLED` は普段は無い。
+
+1. **P を選ぶ**: `PAPERPILOT_REPLAY_SHADOW=on`（repo の変数。見るだけの job `ingest-shadow` が theme-on-demand・会議の promote の後に P を Publisher に知らせる）なら `/api/publisher/state` の `replay.pending`（まだ再生していない theme-on-demand の P）から。変数が off のときや古い P は手で: `gh api 'repos/taichiiiiiiii/automatic-paper-search/commits?sha=develop&per_page=100' --jq '.[] | select(.commit.message | startswith("data(themes): on-demand generation of")) | .sha'`。最初の 1 回は `1d5c821974910477788c417548ba8c438ff707d5`（2026-12-10、Knowledge Distillation）。
+2. **T と木**（P の親は 1 つ。2 つなら再生しない）:
+   ```bash
+   P=1d5c821974910477788c417548ba8c438ff707d5
+   T=$(gh api repos/taichiiiiiiii/automatic-paper-search/commits/$P --jq '.parents | if length == 1 then .[0].sha else error("not one parent") end')
+   P_TREE=$(gh api repos/taichiiiiiiii/automatic-paper-search/git/commits/$P --jq .tree.sha)
+   T_TREE=$(gh api repos/taichiiiiiiii/automatic-paper-search/git/commits/$T --jq .tree.sha)
+   gh api repos/taichiiiiiiii/automatic-paper-search/compare/$P...develop --jq .status   # ahead か identical
+   ```
+3. **前提**: 上の「pipeline の影の run」の前提（`pipeline-deploy.yml` の dispatch で、この PR の後の image が配備済み、`PIPELINE_ENABLED` を入れる、Bearer のヘッダーのファイル）。
+4. **run を始める**（`args` は空、`features` は書かない。書くと 400 `replay_with_args`。egress は codeload だけ）:
+   ```bash
+   RUN=replay-$(date +%Y%m%d%H%M)
+   jq -n --arg r "$RUN" --arg t "$T" --arg tt "$T_TREE" --arg p "$P" --arg pt "$P_TREE" \
+     '{slot:"shadow-0",runId:$r,lane:"background",args:[],gate:{mode:"replay",tip:$t,tree:$tt,promoted:$p,promoted_tree:$pt}}' > body.json
+   ```
+   で `POST /api/pipeline/start`（202）。
+5. **終わったら `/api/pipeline/status`**: `summary.gate_verdict` が `mode: "publish"`・`verdict`（`pass`・`fail`）・`tree`。`reason: "not_a_promote"` = P^..P がテーマの promote の形でない（削除・テーマの外のパス。再生しない P）。`release` は `pass` なら `state: "written"` と `key`（kind `publish`、`base_tip` = T）。Container のログの `PAPERPILOT_RUN_REPLAY` の行（`theme_files`・`aggregates`・`event_time` = P の品質表の `as_of`・`tree_is_p`）。
+6. **比べて記録する**（`pass` なら `manifest_key` に `release.key`、`fail` なら書かない）:
+   ```bash
+   curl -sS --max-time 120 -H @<PUBLISHER_TOKEN の Bearer のヘッダーのファイル> -H 'content-type: application/json' \
+     -d "$(jq -n --arg r "$RUN" --arg p "$P" --arg k "<release.key>" '{slot:"shadow-0",run_id:$r,promoted:$p,manifest_key:$k}')" \
+     https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/replay-verdict
+   ```
+   答え: `state: "recorded"`（`match`・`match_exact`・`differing`（違う配るパス、20 件まで）・`masked`（`themes/_quality.json` が `generated_at` だけ違う）・`tier_match`・`tree_match`・`as_of_match`・`streak`・`streak_exact`）/ `already_applied`（その P はもう記録済み。何も数えない）。断り（`ok: false`、何も記録しない）: `stage: input`（本文）、`stage: release`（`verdict_missing`・`not_a_replay`・`manifest_key_required`・`release_without_pass`・`verdict_unchanged`・目録の食い違い）、`stage: github`（`promoted_not_on_develop`・`promoted_not_single_parent`・`base_not_parent`（run の T が P の親でない）・`not_a_promote`・`github_<status>`）。
+7. **数を見る**: `GET /api/publisher/state` の `replay`: `replayed`・`matched`・`matched_exact`・`matched_masked`・`mismatched`・`streak`（masked を含む連続一致）・`streak_exact`（全バイト一致の連続）・`best_streak*`・`recent`・`pending`。不一致ならアラート `replay_mismatch`（連続は 0 に戻る）。A1 は `streak` が 10（masked を数えるかはオーナーの判断、#875 の D1。数えないなら `streak_exact`）。
+   - `gaps`: `streak` の隣に出る。replay-verdict が「使える判定が無い」と断った回数（`verdict_missing`・`verdict_invalid`・`release_without_pass`・目録や object の食い違いなど）。`gaps` が 0 でないときの `streak` は、連続した P の並びとは限らない（断った P を数え直してから 10 を判断する）。`not_a_replay` は何も記録しない（`gaps` にも数えない）。
+   - 内部の 16 桁の接頭辞の集合（`seen_count`、2000 件まで）が、行の上限（300 行）で外れた P を数え直さないために残る。外れた P を再生しても `already_applied`。
+   - 注意: `pending` は取り込みの影の行 `ingest_shadows` から作る。theme-on-demand の知らせ（`PAPERPILOT_REPLAY_SHADOW=on`）は取り込みの影と**同じ 300 行の上限**を共有するので、古い P から外れる。外れる前に再生するか、手で P を選ぶ（手順 1）。
+8. **見込み**: 古い P（`1d5c8219` など）は P の時より新しい image のコードで流れるので、ゲートや集計の作り方が変わっていれば不一致になることがある（そのときは `differing` を #875 に書き、A1 は新しい P で数える）。`_quality.json` の `generated_at` は今の promote が壁時計の時刻を書くので、`masked` になる見込み。
+9. **終わり**: 毎回 `PIPELINE_ENABLED` を削除し、`/api/pipeline/status` が 404、生きているインスタンスが 0、本番の `/api/health` が受け付けることを確かめる。replay の run の版を `shadow-build` に渡さない（#994 のレビューから、run の記録の `promoted`・`promoted_tree` を目録の `replay` と `gate.json` の R2 customMetadata に付ける。付いた release は `shadow-build` が 409 `replay_release` で断り、`cf/shadow` にも DO にも何も書かない。逆に `replay-verdict` は P の組が付いた run だけを P の再生として受け、theme build の run や別の P' の再生は `not_a_replay` で何も記録しない）。
+   - スモーク（`containerGateSmokeCli.ts --mode replay`）は P の tarball の配るファイルと門を通した木の違うパスを `PAPERPILOT_REPLAY_DIFF`（と `  differs: <path>` の行）に出す。
+
+## 運用: 段階 3 の A3・A4・A5 の練習 — 影のロールバックの仕事・自動修復・毎日の検査（#999）
+
+影（`cf/shadow`）の上だけの練習。develop・本番の指し先・公開には触れない（prod のチャネルは入力・DO・commit の client の 3 か所で断る）。design 57 D-57-25・26・27。前提は上の「theme-build の影」「取り込みの仕事を Container のゲートで確かめる」と同じ（#999 の PR がマージされ Workers Builds の deploy が済んだこと、`PUBLISHER_ENABLED=1`、Bearer のヘッダーのファイル、pipeline の `PIPELINE_ENABLED` は練習の間だけ）。**A3 → A5 の順に続けて行う**（A3 で切り替わった theme build の版 Vb が、A5 で戻す悪い版になる）。A4 は別の日でもよい。
+
+**0. 始める前（静かな列）**
+
+1. `GET /api/publisher/state`: `queue` が空、`rollback_hold` が `false`、`rollbacks` が空。`pointer.shadow.version_id` を **Vp0** として、`cursor.shadow` を控える。
+2. 練習の間は、ほかの `shadow-build`・`ingest-verdict` を呼ばない（指し先の epoch が動くと A3 の修復の条件 2 が外れる）。GitHub の書き手の取り込みの知らせ（`ingest-shadow` の行）は列に入らないので気にしない。
+
+**A3: 「commit は成功、切り替えは失敗」→ 自動修復が切り替える（D-57-26）**
+
+1. pipeline の gated の影の run（theme build、監査していないテーマ、T = develop の先端）を上の手順で回し、`release.key` を得る。
+2. `curl -sS --max-time 300 -X POST -H @<ヘッダーのファイル> -H 'content-type: application/json' https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/shadow-build -d '{"slot":"shadow-0","run_id":"<runId>","manifest_key":"<release.key>","drill":"skip_flip"}'`
+3. 答え（成功とは言わない）: `{"ok":false,"stage":"job","error":"drill_skip_flip","item_outcome":"failed","version_id":"<Vb>","commit_sha":"<X>","repair_after":<ms>}`。`git ls-remote origin refs/heads/cf/shadow` が X、`state` の `pointer.shadow.version_id` はまだ Vp0、`alerts` に `drill_skip_flip`。
+   - `drill_queue_busy`（列に item がある。何も書いていない）→ 0 に戻る。`bad_drill`（値の誤り）。ほかの仕事（`ingest-verdict`・`replay-verdict`・`rollback-run`）の本文に `drill` を入れると 400 `invalid_body`。
+   - DO が練習を断ったとき（`drill_refused` の付いた `ok: true, state: "flipped"`）は普通に切り替わっている。練習にならないので理由を見て run を作り直す。
+4. 1 分ごとに `state` を見る。`repair_after`（commit から 5 分）の後の最初の alarm（5 分ごと）で `pointer.shadow.version_id` が **Vb** になる（合格: `repair_after` から 5 分以内、つまり commit から 10 分以内）。`alerts` に `request_published_after_failure`（依頼 `shadow-run-<runId>` が published に戻った）。`queue` に待ちの item が残らない。
+   - 10 分を過ぎても Vp0 のまま: `alerts` と版の `state` を見る。`superseded`（修復の条件が外れた。理由は修復の答えに出るが DO の中だけ）なら rebuild の item が積まれている（段階 3 では仕事が無く、約 30 分で `code_drift_timeout`）。#999 に記録して A5 には進まない。
+
+**A5: 影のロールバック（指し先が 1 分以内に戻る、Vr が `cf/shadow` に入る。D-57-25）**
+
+1. 時刻を控えて `curl … -X POST https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher/rollback -d '{"channel":"shadow","to_version_id":"<Vp0>"}'`。答えの `rollback_id` を控える。すぐ `state`: `pointer.shadow.version_id` = Vp0、`rollback_hold: true`、`rollbacks` に `reverting`。**合格: 呼んでから指し先が Vp0 になるまで 1 分以内**（答えが返った時点で戻っている）。
+2. `state` の `cursor.shadow`（今の DO の cursor）と develop の先端 T で、上の「取り込みの仕事を Container のゲートで確かめる」の手順 3〜4 のとおり ingest の形の run を回す（`gate: {"mode":"ingest","tip":"<T>","tree":…,"cursor":"<cursor.shadow>","cursor_tree":…}`）。`release.key` を得る。
+3. `curl -sS --max-time 300 -X POST -H @<ヘッダーのファイル> -H 'content-type: application/json' https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/rollback-run -d '{"channel":"shadow","rollback_id":"<rollback_id>","slot":"shadow-0","run_id":"<runId>","manifest_key":"<release.key>"}'`（途中で止めない）。
+4. 答え（合格）: `{"ok":true,"state":"reverted","version_id":"<Vr>","commit_sha":"<Vr の commit>","tip":"<T>","changed":[…Vb が変えたパス…]}`。確かめ: `git ls-remote origin refs/heads/cf/shadow` が Vr の commit、その親が `[X, T]`（`gh api repos/taichiiiiiiii/automatic-paper-search/commits/<sha> --jq '[.parents[].sha]'`）、木が T の木と同じ、`state` の `pointer.shadow.version_id` = Vr、`rollback_hold: false`、`rollbacks` が空（記録は `done`）。develop は動いていない。
+5. ほかの答え（どれも記録は「進行中」のまま残らない）:
+   - `rollback_stuck`（`item_outcome: "stuck"`、`refused`）: Vp0 のまま、`*` の hold も残る。理由が `stage 3: restoring bytes T does not serve…`（develop が Vb の後で同じテーマを変えた）なら段階 3 では戻せない。§7 の 5 の手順（先端の配るパスが正しいことを確かめ、`clear_rollback_hold` に `rollback_id` と `reverted_tip`）で外す。`removed on develop…` / `audited theme changed…` は §7 の S3。`the revert plan's input could not be read` は版の行か目録が無い（#999 に記録）。
+   - `rollback_held`（`held_slugs`）: 悪い版が足したファイルを develop がまだ配る。人の PR で消してから `retry_rollback` → 新しい ingest の run で `rollback-run` をもう一度。
+   - `state: "unchanged"`: `cf/shadow` がすでに Vp0 の commit で T を配っていた（Vr なし、hold は外れた）。
+   - 呼ぶ前の拒み（何も書いていない）: `channel_not_shadow`・`invalid_body`（400）、`unknown_rollback`・`rollback_not_reverting`・`rollback_running`（ほかの呼び出しが lease を持つ。15 分待つ）・`cursor_mismatch`（run の cursor が DO の cursor と違う。今の `cursor.shadow` で run を作り直す）（409）。
+   - `item_outcome: "retry"`（GitHub の 5xx、lease を失った、`cursor_moved`）: 同じ本文でもう一度呼ぶ。3 回使い切ると記録は `stuck`。`item_outcome: "failed"`（`tip_not_on_develop` など）: 記録は `stuck`（Vp0・hold・知らせ）。原因を直して `retry_rollback` → 新しい run。
+   - 絞ったロールバック（#1001 5、D-57-25）: `rollback` の本文に `slug`（1 テーマ）や `bad_version_ids`（悪い版の一部）を入れても、Vr は**常に T の木全体**（絞った範囲だけを戻すのではない）。計画（拒み・held・restore）だけが絞った範囲を見る。答えの `changed` には、絞った範囲の外のパスも出ることがある。
+   - 答えの `removed` / `removed_count`（#1001 4）: cursor が T へ動いたとき、cursor にあって T に無い配るパス（50 件まで）と総数。意図しない削除がないかここで見る。cursor がすでに T なら空。
+   - flip の直後に Worker が止まっても、flip がロールバックの item も終える（#1001 1）ので、約 30 分の defer は起きない。`done` を同じ lease で呼び直しても ok。`stuck` / `held` を DO が 409（`stuck_after_commit` / `rollback_version_flipped`）で断ったときは、`done(failed)` に拒みと止めたテーマを載せ、記録（`stuck_refusals` / `held_slugs`）と `job_failed` の知らせに残る。Vr の版の行には `container: true` の印が付く（段階 4 の守り、#1001 3）。
+6. 終わり: `PIPELINE_ENABLED` を削除、`/api/pipeline/status` が 404、本番の `/api/health` が受け付け、サイトが 200。
+
+**A4: 毎日の検査が `cf/shadow` の `apps/**` を触る App の commit を見つける（D-57-27）**
+
+コードには入れない人工の commit。オーナーの手元で、App の鍵（PKCS#1 の PEM、表示しない）から作る。token は使った後に取り消し、ヘッダーのファイルは消す。
+
+1. JWT（10 分）と installation token（`contents: write` だけ）:
+   ```sh
+   umask 077; PEM=<鍵の PEM>; now=$(date +%s)
+   b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+   h=$(printf '{"alg":"RS256","typ":"JWT"}' | b64)
+   p=$(printf '{"iat":%d,"exp":%d,"iss":"6393265"}' $((now-60)) $((now+540)) | b64)
+   s=$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$PEM" | b64)
+   printf 'Authorization: Bearer %s.%s.%s\n' "$h" "$p" "$s" > jwt.hdr
+   curl -sS -X POST -H @jwt.hdr -H 'Accept: application/vnd.github+json' \
+     https://api.github.com/app/installations/197390234/access_tokens \
+     -d '{"repositories":["automatic-paper-search"],"permissions":{"contents":"write"}}' \
+     | python3 -c 'import json,sys; print("Authorization: Bearer " + json.load(sys.stdin)["token"])' > tok.hdr
+   rm jwt.hdr
+   ```
+   （Python の urllib はこの Mac で証明書の確かめに落ちるので、GitHub への呼び出しは curl で。）
+2. `cf/shadow` の先端の上に 1 つのファイルを足す 1 親の commit（`force: false`）:
+   ```sh
+   R=https://api.github.com/repos/taichiiiiiiii/automatic-paper-search
+   tip=$(curl -sS -H @tok.hdr $R/git/ref/heads/cf/shadow | python3 -c 'import json,sys; print(json.load(sys.stdin)["object"]["sha"])')
+   base=$(curl -sS -H @tok.hdr $R/git/commits/$tip | python3 -c 'import json,sys; print(json.load(sys.stdin)["tree"]["sha"])')
+   tree=$(curl -sS -X POST -H @tok.hdr $R/git/trees -d "{\"base_tree\":\"$base\",\"tree\":[{\"path\":\"apps/drill/a4-$(date -u +%Y%m%d).txt\",\"mode\":\"100644\",\"type\":\"blob\",\"content\":\"A4 drill (#999): not a Publisher commit\\n\"}]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+   c=$(curl -sS -X POST -H @tok.hdr $R/git/commits -d "{\"message\":\"drill(A4): App commit outside the ledger touching apps/** (#999)\",\"tree\":\"$tree\",\"parents\":[\"$tip\"]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+   curl -sS -X PATCH -H @tok.hdr $R/git/refs/heads/cf/shadow -d "{\"sha\":\"$c\",\"force\":false}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["object"]["sha"])'
+   curl -sS -X DELETE -H @tok.hdr https://api.github.com/installation/token -o /dev/null -w '%{http_code}\n'   # 204
+   rm tok.hdr; echo "$c"
+   ```
+   作った commit の SHA を #999 に記録する。`cf/shadow` は配られない（Pages・Worker に出ない）。
+3. 翌朝 00:30 UTC（09:30 JST）の毎日の検査の後: watchdog の issue に「【Publisher の毎日の検査】」の行、`GET /api/publisher/state` の `daily_check.open_findings` に、その commit の知らせ（P の外のパス `apps/drill/…`、台帳に無い App の commit、`cf/shadow` の first-parent の台帳に無い commit）が出る。**合格: その commit の SHA の知らせが出ること**。出なければ #999 に記録（検査の穴）。
+4. 片付け: ファイルは次の影の commit（取り込み・theme build・ロールバックの Vr。どれも T の木から作る）で `cf/shadow` の先端から消える。commit は `cf/shadow` の歴史に残る（force-push しない。force-push は検査の別の知らせになる）。知らせを確かめたら `POST /api/publisher/ack_daily_findings` に `{"keys":[…その commit の key…],"reason":"A4 drill (#999): 人工の commit <sha> を検査が見つけたことを確認"}`。次の回に出る `findings_acked` の知らせも同じ手順で閉じる。
 
 ## 運用: OpenAlex が外した論文で作り直しが止まったとき（#618・#914）
 

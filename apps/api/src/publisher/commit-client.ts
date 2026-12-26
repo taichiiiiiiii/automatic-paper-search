@@ -106,8 +106,9 @@ const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
 export function allowListProblems(kind: JobKind, changes: readonly FileChange[]): string[] {
   const problems: string[] = [];
   // #968 (PR8e-3c-2): an ingest commits T's own tree (the diff is against
-  // cf/shadow, not T), so it may change nothing relative to T.
-  if (changes.length === 0 && kind !== "ingest")
+  // cf/shadow, not T), so it may change nothing relative to T. #999: so does
+  // the stage-3 rollback's Vr (T's tree as the ingest form gated it).
+  if (changes.length === 0 && kind !== "ingest" && kind !== "rollback")
     problems.push("no changes (§5.1 step 7: do not commit)");
   const seen = new Set<string>();
   for (const c of changes) {

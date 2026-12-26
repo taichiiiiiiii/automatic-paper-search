@@ -63,6 +63,33 @@ export function bindGate(gate: unknown, binding: { tree: string; files_sha256: s
   return g;
 }
 
+/**
+ * #963 3 (D-57-23): rule-level tests — the prod freshness proof of a T that
+ * is the develop tip, against the state's prod pointer version.
+ */
+export function prodFresh(
+  s: PublisherState,
+  tip: string,
+): {
+  prod_freshness: {
+    pointer_base: string | null;
+    develop_tip: string;
+    behind_by: number;
+    behind_ms: number;
+  };
+} {
+  const p = s.pointer.prod;
+  const served = p?.version_id ? s.versions[p.version_id] : undefined;
+  return {
+    prod_freshness: {
+      pointer_base: served?.base_tip ?? null,
+      develop_tip: tip,
+      behind_by: 0,
+      behind_ms: 0,
+    },
+  };
+}
+
 /** #884: the gate form of a job kind (publish / rebuild = publish; ingest / rollback = ingest). */
 export function gateModeOf(kind: string): "publish" | "ingest" {
   return kind === "publish" || kind === "rebuild" ? "publish" : "ingest";
@@ -195,18 +222,48 @@ export interface Commit {
   parents: string[];
   tree: Tree;
   author: string;
+  /** #963 3: the committer time (ms) on the World's clock, when the git has one. */
+  at?: number;
 }
 
 export class FakeGit {
   commits = new Map<string, Commit>();
   refs = new Map<string, string>();
   private n = 0;
+  /** #963 3: the clock commits are stamped with (the World's). */
+  now: (() => number) | null = null;
 
   commit(parents: string[], tree: Tree, author: string): string {
     this.n += 1;
     const sha = sha1(`commit ${this.n}`);
-    this.commits.set(sha, { parents, tree: new Map(tree), author });
+    const at = this.now?.();
+    this.commits.set(sha, {
+      parents,
+      tree: new Map(tree),
+      author,
+      ...(at === undefined ? {} : { at }),
+    });
     return sha;
+  }
+  /**
+   * #963 3: GitHub's `compare base...head` as the prod job reads it — the
+   * first-parent commits after `base` up to `head` (oldest first), or null
+   * when `base` is not on that chain.
+   */
+  commitsAfter(base: string, head: string): string[] | null {
+    const out: string[] = [];
+    let x: string | undefined = head;
+    while (x !== undefined && x !== base) {
+      out.unshift(x);
+      x = this.commits.get(x)?.parents[0];
+    }
+    return x === base ? out : null;
+  }
+  /** #963 3: committer time of `head` minus `base`'s (≥ 0; 0 without a clock). */
+  spanMs(base: string, head: string): number {
+    const a = this.commits.get(base)?.at ?? 0;
+    const b = this.commits.get(head)?.at ?? 0;
+    return Math.max(0, b - a);
   }
   tip(ref: string): string {
     const sha = this.refs.get(ref);
@@ -401,6 +458,7 @@ export class World {
 
   constructor(opts: WorldOptions = {}) {
     this.clock = opts.clock ?? new Clock();
+    this.git.now = () => this.clock.now;
     this.storage = memoryState({ sync: opts.syncStorage ?? true });
     this.channel = opts.channel ?? "prod";
     const tree: Tree = new Map();
@@ -454,6 +512,38 @@ export class World {
       }),
     );
     return { status: res.status, body: (await res.json()) as Json };
+  }
+
+  /**
+   * #963 3: `register_version` as the Worker's own job sends it on this
+   * channel. Prod: the internal op with the proofs the job computes on GitHub
+   * (here from the fake git): `cursor_from` = the DO's prod cursor, and the
+   * D-57-23 freshness of `base_tip` against the pointer version and develop.
+   */
+  async registerAsJob(body: Json) {
+    if (this.channel !== "prod") return this.call("register_version", body);
+    return this.call("register_version_internal", {
+      ...body,
+      ...this.prodProofs(body.base_tip as string),
+    });
+  }
+
+  /** #963 3: the prod job's proofs for tip T (see `registerAsJob`). */
+  prodProofs(tip: string): Json {
+    const s = this.state();
+    const p = s.pointer.prod;
+    const served = p?.version_id ? s.versions[p.version_id] : undefined;
+    const head = this.git.tip("develop");
+    const after = this.git.commitsAfter(tip, head) ?? [];
+    return {
+      cursor_from: s.cursor.prod ?? null,
+      prod_freshness: {
+        pointer_base: served?.base_tip ?? null,
+        develop_tip: head,
+        behind_by: after.length,
+        behind_ms: this.git.spanMs(tip, head),
+      },
+    };
   }
 
   state(): PublisherState {
@@ -562,6 +652,42 @@ export class World {
       return `${kind}:${s}`;
     };
     const ref = this.refName();
+    // #973 5 (D-57-20): a shadow job proves its tip descends from the claimed
+    // cursor (the real jobs compare on GitHub) — without the proof the DO
+    // never moves the shadow cursor.
+    const claimCursor = (c.body.cursor ?? null) as string | null;
+    // #963 3: a prod job goes through the internal op too, which takes the
+    // cursor proof as well (the prod cursor is the Publisher commit on develop).
+    const cursorProof = (tip: string): Json =>
+      claimCursor === null || this.git.isAncestor(claimCursor, tip)
+        ? { cursor_from: claimCursor }
+        : {};
+    // #986 5: the proof is the job's own computation, so it goes through the
+    // internal ops (this World is the Worker-internal Workflow); the public
+    // `register_version` / `done` refuse the field.
+    const proved = (op: "register_version" | "done", proof: Json) =>
+      Object.hasOwn(proof, "cursor_from") || Object.hasOwn(proof, "prod_freshness")
+        ? (`${op}_internal` as const)
+        : op;
+    // #963 3 (D-57-23): a prod job proves T is fresh (the real job compares on
+    // GitHub): T descends from the pointer version's base_tip, and how far
+    // behind the develop tip it is.
+    const pointerBase = (c.body.pointer_base_tip ?? null) as string | null;
+    const freshnessProof = (tip: string): Json => {
+      if (this.channel !== "prod") return {};
+      if (pointerBase !== null && !this.git.isAncestor(pointerBase, tip)) return {};
+      const head = this.git.tip("develop");
+      const after = this.git.commitsAfter(tip, head);
+      if (after === null) return {};
+      return {
+        prod_freshness: {
+          pointer_base: pointerBase,
+          develop_tip: head,
+          behind_by: after.length,
+          behind_ms: this.git.spanMs(tip, head),
+        },
+      };
+    };
     // I11 / S6: resolve commits whose ref outcome is unknown.
     const unresolved = c.body.unresolved_commits as string[];
     if (unresolved.length > 0) {
@@ -647,7 +773,12 @@ export class World {
         sameTree(files, pointerFiles) &&
         kind !== "publish"
       ) {
-        await this.call("done", { lease_id: lease, outcome: "unchanged", tip: T });
+        await this.call(proved("done", cursorProof(T)), {
+          lease_id: lease,
+          outcome: "unchanged",
+          tip: T,
+          ...cursorProof(T),
+        });
         return say("unchanged");
       }
       let base = T;
@@ -660,12 +791,14 @@ export class World {
         // The tree the gates ran on = the tree X will have (T's non-served paths + the built P).
         const gatedTree = new Map([...this.git.tree(base)].filter(([p]) => !isServedRepoPath(p)));
         for (const [p, v] of files) gatedTree.set(p, v);
-        const reg = await this.call("register_version", {
+        const proofs = { ...cursorProof(base), ...freshnessProof(base) };
+        const reg = await this.call(proved("register_version", proofs), {
           lease_id: lease,
           version_id: vid,
           base_tip: base,
           will_commit: needsCommit,
           themes: changedThemes,
+          ...proofs,
           // #876: the Container gate's verdict (a retried rollback gates in the ingest form).
           // #884: in the job's form, bound to the tree and the served bytes.
           gate: passedGate(base, gateModeOf(kind), {

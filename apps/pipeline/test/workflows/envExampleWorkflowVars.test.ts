@@ -36,6 +36,8 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
   // #884: not an env var — the prefix of the Container gate's stdout line
   // (containerGate.ts RUN_GATE_LINE_PREFIX), which container-image.yml greps.
   PAPERPILOT_RUN_GATE: "containerGate.ts: stdout line prefix grepped by container-image.yml (#884)",
+  PAPERPILOT_RUN_REPLAY:
+    "containerRunCli.ts: replay stdout line prefix grepped by container-image.yml (#992)",
   PAPERPILOT_RUN_RELEASE:
     "containerGateSmokeCli.ts: stdout line prefix grepped by container-image.yml (#890)",
   // `release/cli.ts package` (snapshot mode, PUB-20): `1` copies the included
@@ -61,6 +63,7 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
   // job, never read by a CLI) and the GitHub secret the ingest-shadow step
   // passes to ingestShadowCli.ts (a credential, not a local setting).
   PAPERPILOT_INGEST_SHADOW: "repo variable gating the ingest-shadow job (#964)",
+  PAPERPILOT_REPLAY_SHADOW: "repo variable gating the P notice of the promote workflows (#992)",
   PAPERPILOT_INGEST_TOKEN: "GitHub secret of the ingest-shadow step only (#964)",
   // #849: snapshot-capture.yml sets them for one CLI run each (a fresh
   // directory per run); a `.env` value would turn every local build into a

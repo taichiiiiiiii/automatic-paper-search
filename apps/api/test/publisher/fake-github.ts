@@ -307,6 +307,19 @@ export class FakeGitHub {
         truncated: false,
       });
     }
+    // #992: a blob's bytes (GitHub answers base64, line-wrapped).
+    m = method === "GET" ? /^\/git\/blobs\/([0-9a-f]{40})$/.exec(rest) : null;
+    if (m) {
+      const content = this.blobs.get(m[1]!);
+      if (content === undefined) return json(404, { message: "Not Found" });
+      const b64 = Buffer.from(content, "utf-8").toString("base64");
+      return json(200, {
+        sha: m[1],
+        size: Buffer.byteLength(content, "utf-8"),
+        encoding: "base64",
+        content: (b64.match(/.{1,60}/g) ?? []).join("\n"),
+      });
+    }
     if (rest === "/git/blobs" && method === "POST") {
       if (body.encoding !== "base64") return json(422, { message: "bad encoding" });
       return json(201, {
@@ -443,8 +456,11 @@ export class FakeGitHub {
         committer: { login: c.login === "human" ? "web-flow" : c.login },
         commit: { committer: { date: c.date } },
       }));
+      const bc = this.commits.get(base)!;
       return json(200, {
         status,
+        // #963 3: GitHub's compare names the base commit with its committer date.
+        base_commit: { sha: base, commit: { committer: { date: bc.date } } },
         total_commits: all.length,
         commits,
         files: files.slice(0, 300),

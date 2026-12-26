@@ -287,7 +287,7 @@ describe("POST /api/publisher-jobs/ingest: the ingest shadow record and the matc
     const cases: Array<[unknown, string]> = [
       [{ ...notice(), extra: 1 }, "invalid_body"],
       [notice({ schema: "v0" }), "bad_schema"],
-      [notice({ source: "theme-on-demand" }), "bad_source"],
+      [notice({ source: "conference-watch" }), "bad_source"],
       [notice({ commit: "HEAD" }), "bad_commit"],
       [notice({ run_id: "1e3" }), "bad_run_id"],
       [notice({ run_attempt: 0 }), "bad_run_attempt"],

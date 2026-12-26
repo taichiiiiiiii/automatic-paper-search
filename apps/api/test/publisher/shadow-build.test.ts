@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { fromRows, Publisher, type PublisherBackend } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
 import {
+  aggregateTrustProblem,
   CONTAINER_OUTPUT_PROTECTED,
   GATE_IDS,
   GATE_VERDICT_SCHEMA,
@@ -65,13 +66,17 @@ const gitBlob = (s: string) =>
 class FakeBucket implements ReleaseBucket {
   data = new Map<string, Uint8Array>();
   puts: string[] = [];
-  set(key: string, text: string) {
+  meta = new Map<string, Record<string, string>>();
+  set(key: string, text: string, meta?: Record<string, string>) {
     this.data.set(key, new TextEncoder().encode(text));
+    if (meta) this.meta.set(key, meta);
   }
   async get(key: string) {
     const b = this.data.get(key);
     if (!b) return null;
     return {
+      customMetadata: this.meta.get(key),
+      size: b.byteLength,
       text: async () => new TextDecoder().decode(b),
       arrayBuffer: async () => b.slice().buffer as ArrayBuffer,
     };
@@ -541,6 +546,69 @@ describe("POST /api/publisher-jobs/shadow-build", () => {
     expect(gh.requests).toHaveLength(0);
   });
 
+  it("#997 3: an oversized gate.json is refused by its size, before the body is read", async () => {
+    const gateKey = `shadow/${SLOT}/${RUN}/gate.json`;
+    const real = bucket.get.bind(bucket);
+    let read = false;
+    bucket.get = async (key: string) => {
+      const o = await real(key);
+      if (o === null || key !== gateKey) return o;
+      return {
+        ...o,
+        size: 600 * 1024,
+        text: async () => {
+          read = true;
+          return o.text();
+        },
+      };
+    };
+    gh.requests.length = 0;
+    const r = await handler()(req(input()), env(), "shadow-build");
+    expect(await r.json()).toMatchObject({ ok: false, error: "too_large" });
+    expect(read).toBe(false);
+    expect(repoWrites()).toEqual([]);
+  });
+
+  it("#992 Opus FAIL: a replay run's release is refused (409 replay_release) before any GitHub write or DO row", async () => {
+    const PROMOTED = "a".repeat(40);
+    const PTREE = "b".repeat(40);
+    const gateKey = `shadow/${SLOT}/${RUN}/gate.json`;
+    const manifest = bucket.text(PIPE_KEY)!;
+    const gate = bucket.text(gateKey)!;
+    const cases: Record<string, () => void> = {
+      "marker on the manifest": () =>
+        bucket.set(
+          PIPE_KEY,
+          JSON.stringify({
+            ...JSON.parse(manifest),
+            replay: { promoted: PROMOTED, promoted_tree: PTREE },
+          }),
+        ),
+      "marker on gate.json": () =>
+        bucket.set(gateKey, gate, { replay_promoted: PROMOTED, replay_promoted_tree: PTREE }),
+      "half a marker on gate.json": () => bucket.set(gateKey, gate, { replay_promoted: PROMOTED }),
+      "an empty replay key in the manifest": () =>
+        bucket.set(PIPE_KEY, JSON.stringify({ ...JSON.parse(manifest), replay: null })),
+    };
+    for (const [name, mark] of Object.entries(cases)) {
+      bucket.set(PIPE_KEY, manifest);
+      bucket.set(gateKey, gate);
+      bucket.meta.delete(gateKey);
+      mark();
+      gh.requests.length = 0;
+      const r = await handler()(req(input()), env(), "shadow-build");
+      expect(r.status, name).toBe(409);
+      expect(await r.json(), name).toMatchObject({ ok: false, error: "replay_release" });
+      expect(repoWrites(), name).toEqual([]);
+      expect(storage.data.size, name).toBe(0);
+    }
+    // the unmarked release still builds
+    bucket.set(PIPE_KEY, manifest);
+    bucket.set(gateKey, gate);
+    bucket.meta.delete(gateKey);
+    expect((await handler()(req(input()), env(), "shadow-build")).status).toBe(200);
+  });
+
   it("a bad body is 400; a good one runs the job (200) and answers its outcome", async () => {
     const h = handler();
     expect((await h(req({ slot: SLOT }), env(), "shadow-build")).status).toBe(400);
@@ -571,7 +639,7 @@ describe("#963 follow-ups of the theme-build shadow", () => {
 
   it("6: an older pending item claimed first: the answer names THAT item's request", async () => {
     // An older item of another run is pending (its release is gone: it fails), then ours is enqueued.
-    await publisher("enqueue", {
+    await publisher("enqueue_container", {
       kind: "publish",
       channel: "shadow",
       request_id: "shadow-run-old-run",
@@ -584,7 +652,7 @@ describe("#963 follow-ups of the theme-build shadow", () => {
 
   it("5: the same run id but another slot / manifest key: the item's release is loaded again", async () => {
     // A pending item for the same run id on the OTHER slot whose verdict is missing there.
-    await publisher("enqueue", {
+    await publisher("enqueue_container", {
       kind: "publish",
       channel: "shadow",
       request_id: `shadow-run-${RUN}`,
@@ -637,46 +705,269 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
         }),
       );
   };
+  /**
+   * #986: a Container job is enqueued marked (`enqueue_container`) and registered through
+   * `register_version_internal` with the Worker's proofs (cursor unset here: null).
+   */
   async function registerOn(
     channel: "prod" | "shadow",
     requestId: string,
     payload: Record<string, unknown>,
+    extra: Record<string, unknown> = {},
+    how: { container: boolean } = { container: true },
   ) {
     const call = twoChannels();
-    const e = await call("enqueue", { kind: "publish", channel, request_id: requestId, payload });
+    const e = await call(how.container ? "enqueue_container" : "enqueue", {
+      kind: "publish",
+      channel,
+      request_id: requestId,
+      payload,
+    });
     expect(e.status).toBe(200);
     const c = (await (await call("claim", {})).json()) as Record<string, unknown>;
-    const r = await call("register_version", {
+    // #963 3 (D-57-23): a prod job always registers through the internal op with its proofs.
+    const internal = how.container || channel === "prod";
+    const r = await call(internal ? "register_version_internal" : "register_version", {
       lease_id: c.lease_id,
       version_id: "v-20261226T010000Z-aaaaaa",
       base_tip: T,
       will_commit: true,
       themes: ["beta"],
       gate: gate(T),
+      ...(internal ? { cursor_from: null } : {}),
+      // empty DO state: no prod pointer version yet (pointer_base null)
+      ...(channel === "prod" && !how.container
+        ? { prod_freshness: { pointer_base: null, develop_tip: T, behind_by: 0, behind_ms: 0 } }
+        : {}),
+      ...extra,
     });
     return { status: r.status, body: (await r.json()) as Record<string, unknown> };
   }
 
   it("a Container verdict job on prod is refused (409), without a version row", async () => {
     expect(CONTAINER_OUTPUT_PROTECTED).toBe(false);
-    const byRequest = await registerOn("prod", `shadow-run-${RUN}`, { event_time: EVENT });
+    // #973 6: even with every aggregate GitHub's own bytes, the tripwire still refuses.
+    const verified = { aggregates_unverified: [] };
+    const byRequest = await registerOn(
+      "prod",
+      `shadow-run-${RUN}`,
+      { event_time: EVENT },
+      verified,
+    );
     expect(byRequest).toMatchObject({
       status: 409,
       body: { error: "container_verdict_unprotected" },
     });
-    const byPayload = await registerOn("prod", "req-1", {
-      manifest_key: PIPE_KEY,
-      event_time: EVENT,
-    });
+    const byPayload = await registerOn(
+      "prod",
+      "req-1",
+      { manifest_key: PIPE_KEY, event_time: EVENT },
+      verified,
+    );
     expect(byPayload.body.error).toBe("container_verdict_unprotected");
+    // #986 1: a marked job with neither a `shadow-run-` id nor a `manifest_key` (stage 4's
+    // Workflow may name its jobs anyhow). Before #986 the heuristic missed it: 200 on prod.
+    const unnamed = await registerOn("prod", "stage4-r1", { event_time: EVENT }, verified);
+    expect(unnamed).toMatchObject({
+      status: 409,
+      body: { error: "container_verdict_unprotected" },
+    });
+  });
+
+  it("#973 6 (D-57-21): a Container aggregate that is not GitHub's bytes is refused off shadow, before the tripwire", async () => {
+    // The lying aggregate: the release's _quality.json differs from T's blob.
+    const lying = await registerOn(
+      "prod",
+      `shadow-run-${RUN}`,
+      { event_time: EVENT },
+      { aggregates_unverified: [SERVED_EXACT_PATHS[1]!] },
+    );
+    expect(lying).toMatchObject({ status: 409, body: { error: "aggregate_unverified" } });
+    // No report at all = not verified (#986 5: the internal op needs the report: 400).
+    const silent = await registerOn("prod", "req-1", { manifest_key: PIPE_KEY, event_time: EVENT });
+    expect(silent).toMatchObject({
+      status: 400,
+      body: { error: "aggregates_unverified_required" },
+    });
+    // A path that is not an aggregate is a bad report (400), never a pass.
+    const bad = await registerOn(
+      "prod",
+      `shadow-run-${RUN}`,
+      { event_time: EVENT },
+      { aggregates_unverified: [`${SERVED_REPO_PREFIX}themes/beta/lineage.json`] },
+    );
+    expect(bad).toMatchObject({ status: 400, body: { error: "bad_aggregates_unverified" } });
+  });
+
+  it("#973 6: aggregateTrustProblem holds whatever the tripwire says, and never refuses shadow", () => {
+    const run = { request_id: `shadow-run-${RUN}`, payload: {} };
+    const agg = [SERVED_EXACT_PATHS[2]!];
+    expect(aggregateTrustProblem(run, "prod", agg)).toBe("aggregate_unverified");
+    expect(aggregateTrustProblem(run, "prod", undefined)).toBe("aggregate_trust_required");
+    expect(aggregateTrustProblem(run, "prod", [])).toBeNull();
+    expect(aggregateTrustProblem(run, "shadow", agg)).toBeNull();
+    // Not a Container verdict job: out of scope (no change for other producers).
+    expect(aggregateTrustProblem({ request_id: "req-2", payload: {} }, "prod", agg)).toBeNull();
+  });
+
+  it("#973 6: on shadow the unverified aggregates are recorded on the version row (not refused)", async () => {
+    const st = memoryState();
+    const p = new Publisher(st.state, {}, { now: () => clock, channels: ["shadow", "prod"] });
+    const call = (op: string, body: unknown) =>
+      p.fetch(
+        new Request(`https://publisher.internal/${op}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    await call("enqueue_container", {
+      kind: "publish",
+      channel: "shadow",
+      request_id: `shadow-run-${RUN}`,
+      payload: { event_time: EVENT },
+    });
+    const c = (await (await call("claim", {})).json()) as Record<string, unknown>;
+    const r = await call("register_version_internal", {
+      lease_id: c.lease_id,
+      version_id: "v-20261226T010000Z-aaaaaa",
+      base_tip: T,
+      will_commit: true,
+      themes: ["beta"],
+      gate: gate(T),
+      cursor_from: null,
+      aggregates_unverified: [SERVED_EXACT_PATHS[1]!, SERVED_EXACT_PATHS[1]!],
+    });
+    expect(r.status).toBe(200);
+    const v = fromRows(new Map(st.data)).versions["v-20261226T010000Z-aaaaaa"]!;
+    expect(v.aggregates_unverified).toEqual([SERVED_EXACT_PATHS[1]]);
   });
 
   it("the same job on shadow, and a non-Container job on prod, register as before", async () => {
-    expect((await registerOn("shadow", `shadow-run-${RUN}`, { event_time: EVENT })).status).toBe(
-      200,
+    expect(
+      (
+        await registerOn(
+          "shadow",
+          `shadow-run-${RUN}`,
+          { event_time: EVENT },
+          {
+            aggregates_unverified: [],
+          },
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await registerOn(
+          "prod",
+          "req-2",
+          { event_time: EVENT, run_id: "123" },
+          {},
+          {
+            container: false,
+          },
+        )
+      ).status,
+    ).toBe(200);
+  });
+});
+
+describe("#973 5/6: the theme-build shadow keeps the cursor forward and records Container aggregates", () => {
+  /** The DO with its shadow cursor at `cursor` (as a flip or unchanged left it). */
+  function withCursor(cursor: string) {
+    storage.data.set("cursor:shadow", cursor);
+    pub = new Publisher(
+      storage.state,
+      { RELEASES_BUCKET: bucket },
+      { now: () => clock, channels: ["shadow"] },
     );
-    expect((await registerOn("prod", "req-2", { event_time: EVENT, run_id: "123" })).status).toBe(
-      200,
+  }
+
+  it("counterexample: a run gated on T while the cursor is already past it is refused (cursor_regress), nothing written", async () => {
+    const later = gh.seedCommit([T], { "README.md": "later" });
+    gh.refs.set("heads/develop", later);
+    withCursor(later);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: false, stage: "job", error: "cursor_regress" });
+    expect(refWrites()).toEqual([]);
+    expect(repoWrites().filter((r) => !r.path.endsWith("/access_tokens"))).toEqual([]);
+    expect(shadowTip()).toBeUndefined();
+    const s = state();
+    expect(s.cursor.shadow).toBe(later);
+    expect(Object.keys(s.versions)).toEqual([]);
+  });
+
+  it("a cursor beside T (not on T's history) is refused the same way", async () => {
+    const beside = gh.seedCommit([c0], { "README.md": "beside" });
+    withCursor(beside);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: false, error: "cursor_regress" });
+    expect(state().cursor.shadow).toBe(beside);
+  });
+
+  it("a cursor behind T moves forward to T; the version records its proof and its Container aggregates", async () => {
+    withCursor(c0);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: true, state: "flipped" });
+    if (!out.ok) return;
+    // The release rebuilt themes-manifest.json (not T's blob): the Container's word only.
+    expect(out.aggregates_unverified).toEqual([SERVED_EXACT_PATHS[0]]);
+    const s = state();
+    expect(s.cursor.shadow).toBe(T);
+    expect(s.versions[out.version_id!]).toMatchObject({
+      cursor_from: c0,
+      aggregates_unverified: [SERVED_EXACT_PATHS[0]],
+    });
+  });
+
+  it("an aggregate the release claims unchanged is committed as GitHub's T bytes and counts as verified", async () => {
+    // Only the theme changes; every aggregate is T's own blob.
+    const only = new Map(gated);
+    only.set(SERVED_EXACT_PATHS[0]!, gh.fileAt(T, SERVED_EXACT_PATHS[0]!)!);
+    writeRunRelease(T, only);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: true, aggregates_unverified: [] });
+    if (!out.ok) return;
+    expect(gh.fileAt(out.commit_sha!, SERVED_EXACT_PATHS[0]!)).toBe(
+      gh.fileAt(T, SERVED_EXACT_PATHS[0]!),
     );
+    expect(state().versions[out.version_id!]!.aggregates_unverified).toEqual([]);
+  });
+});
+
+/** #990 4: the DO says `container:false` for the claimed item → defer, read nothing. */
+function claimMarkedPlain(): { afterClaim: () => { gh: number; r2: number } } {
+  let claimedAt: { gh: number; r2: number } | null = null;
+  let r2 = 0;
+  const realGet = bucket.get.bind(bucket);
+  bucket.get = async (key: string) => {
+    r2 += 1;
+    return realGet(key);
+  };
+  const real = publisher;
+  publisher = async (op, body) => {
+    const res = await real(op, body);
+    if (op !== "claim") return res;
+    const j = (await res.json()) as { item?: { container?: boolean } | null };
+    if (j.item) j.item.container = false;
+    claimedAt = { gh: gh.requests.length, r2 };
+    return new Response(JSON.stringify(j), { status: res.status });
+  };
+  return {
+    afterClaim: () => ({
+      gh: gh.requests.length - claimedAt!.gh,
+      r2: r2 - claimedAt!.r2,
+    }),
+  };
+}
+
+describe("#990 4: claim says container:false", () => {
+  it("defers with no_stage3_handler and reads neither GitHub nor R2 after the claim", async () => {
+    const probe = claimMarkedPlain();
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({ ok: false, stage: "job", error: "no_stage3_handler" });
+    expect(probe.afterClaim()).toEqual({ gh: 0, r2: 0 });
+    expect(repoWrites()).toEqual([]);
+    expect(Object.values(state().queue).map((i) => i.state)).toEqual(["pending"]);
   });
 });

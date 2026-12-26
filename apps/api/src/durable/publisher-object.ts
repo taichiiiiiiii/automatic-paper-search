@@ -26,9 +26,10 @@
 // to a few thousand rows; stage 4 (prod traffic) should switch to dirty-row
 // tracking if the measured DO CPU time says so (design 57 §12 PR4 note).
 //
-// GitHub is never called here; R2 only through the manifest reader (#961:
-// built from the RELEASES_BUCKET binding; without it condition 4 fails
-// closed and the repair never flips). Only src/routes/publisher.ts calls this object, after the
+// GitHub is never called here; R2 only through the manifest readers (#961:
+// built from the channel's binding — shadow RELEASES_BUCKET, #963 4 prod
+// PROD_RELEASES_BUCKET; without it condition 4 fails closed and the repair
+// never flips). Only src/routes/publisher.ts calls this object, after the
 // PUBLISHER_ENABLED flag and the bearer check (#964: the ingest route, with
 // the ingest token, reaches only the internal `record_ingest_shadow`).
 
@@ -53,8 +54,10 @@ import {
 import {
   checkVersionManifest,
   type ReleaseReader,
+  releaseBucketOf,
   releaseReaderFromBucket,
 } from "../publisher/manifest-check.js";
+import { recordReplay, recordReplayGap, replaySummary } from "../publisher/replay-state.js";
 import {
   abandonVersion,
   applyRepair,
@@ -65,6 +68,8 @@ import {
   type DoneRequest,
   defer,
   done,
+  donePublic,
+  drillSkipFlip,
   type EnqueueRequest,
   emptyPublisherState,
   enqueue,
@@ -85,11 +90,14 @@ import {
   type RuleResult,
   refObserved,
   refUpdated,
-  registerVersion,
+  registerVersionInternal,
+  registerVersionPublic,
   repairCandidates,
   retryRollbackOp,
   rollback,
+  rollbackPlanInput,
   rollbackRequestProblem,
+  rollbackRunPrecheck,
   themeHolds,
   tick,
 } from "../publisher/rules.js";
@@ -136,6 +144,29 @@ export const PUBLISHER_INTERNAL_OPS = [
   "precheck_ingest_shadow",
   // #968 (PR8e-3c-2): only the ingest-verdict job calls it, holding the ingest item's lease.
   "record_ingest_verdict",
+  // #992: only the replay-verdict job calls it, after its own R2 and GitHub reads.
+  "record_replay",
+  // #992: a refused replay with no usable verdict (a counter next to the streak).
+  "record_replay_gap",
+  // #986 1: the Worker's Container jobs (shadow-build, ingest-verdict; stage 4's
+  // Workflow) enqueue MARKED items; the public `enqueue` stores every item unmarked
+  // and refuses Container-shaped ones (`container_job_internal_only`).
+  "enqueue_container",
+  // #986 5 (D-57-20/21): a version with the proofs the Worker's own job computed
+  // (`cursor_from`, `aggregates_unverified`). The public `register_version` refuses both
+  // fields and every Container job, so a PUBLISHER_TOKEN caller can never set them.
+  "register_version_internal",
+  // #986 5: `done` with the job's cursor proof (`unchanged` + `cursor_from`); the public
+  // `done` refuses the field. For stage 4's Workflow; no stage-3 caller (ingest-verdict
+  // ends `unchanged` inside record_ingest_verdict).
+  "done_internal",
+  // #999: the stage-3 rollback job (rollback-run.ts): a read-only check before its claim,
+  // the lease-bound read of the rows it plans the revert from (both write nothing).
+  "rollback_run_precheck",
+  "rollback_plan_input",
+  // #999 (A3 drill): only the theme-build shadow job calls it, when the operator asked for
+  // `drill: "skip_flip"`; shadow only. Never in PUBLISHER_OPS (the public op answers 404).
+  "drill_skip_flip",
 ] as const;
 export type PublisherInternalOp = (typeof PUBLISHER_INTERNAL_OPS)[number];
 const ALL_OPS: readonly string[] = [...PUBLISHER_OPS, ...PUBLISHER_INTERNAL_OPS];
@@ -174,6 +205,9 @@ export function toRows(s: PublisherState): Rows {
   put("istats", s.ingest_stats ?? {});
   // #968: the accepted Container ingest verdicts (`iverdict:<run_id>`).
   put("iverdict", s.ingest_verdicts ?? {});
+  // #992: the replays of promote commits (`replay:<P>`) and their counts (`rstats:all`).
+  put("replay", s.replays ?? {});
+  put("rstats", s.replay_stats ?? {});
   for (const a of s.alerts) rows.set(`alert:${String(a.seq).padStart(12, "0")}`, a);
   return rows;
 }
@@ -198,6 +232,8 @@ export function fromRows(rows: Rows): PublisherState {
     ishadow: s.ingest_shadows,
     istats: s.ingest_stats,
     iverdict: s.ingest_verdicts,
+    replay: s.replays,
+    rstats: s.replay_stats,
   };
   const alerts: [string, PublisherState["alerts"][number]][] = [];
   for (const [key, value] of rows) {
@@ -220,12 +256,18 @@ interface PublisherEnv {
    * closed: nothing is prepared, repaired or rolled back onto.
    */
   RELEASES_BUCKET?: unknown;
+  /** #963 4: the prod channel's own private bucket (prod versions only; never the shadow one). */
+  PROD_RELEASES_BUCKET?: unknown;
 }
 
 export interface PublisherDeps {
   now?: () => number;
   newId?: () => string;
-  /** Injected R2 reader (tests: a fake bucket). Default: the env's RELEASES_BUCKET (#961). */
+  /**
+   * Injected R2 reader for every channel (tests: a fake bucket). Default: the
+   * channel's own binding (#961 shadow: RELEASES_BUCKET; #963 4 prod:
+   * PROD_RELEASES_BUCKET).
+   */
   reader?: ReleaseReader | null;
   channels?: readonly Channel[];
 }
@@ -237,7 +279,7 @@ export class Publisher {
   private poisoned = false;
   private readonly now: () => number;
   private readonly newId: () => string;
-  private readonly reader: ReleaseReader | null;
+  private readonly readers: Readonly<Record<Channel, ReleaseReader | null>>;
   private readonly channels: readonly Channel[];
   private state: PublisherState = emptyPublisherState();
   private persisted: Map<string, string> = new Map();
@@ -248,8 +290,13 @@ export class Publisher {
     this.storage = state.storage;
     this.now = deps.now ?? Date.now;
     this.newId = deps.newId ?? (() => crypto.randomUUID().replace(/-/g, "").slice(0, 16));
-    this.reader =
-      deps.reader !== undefined ? deps.reader : releaseReaderFromBucket(env?.RELEASES_BUCKET);
+    this.readers =
+      deps.reader !== undefined
+        ? { shadow: deps.reader, prod: deps.reader }
+        : {
+            shadow: releaseReaderFromBucket(releaseBucketOf(env, "shadow")),
+            prod: releaseReaderFromBucket(releaseBucketOf(env, "prod")),
+          };
     this.channels = deps.channels ?? STAGE3_CHANNELS;
     this.ready = state.blockConcurrencyWhile(async () => {
       await this.reload();
@@ -389,12 +436,18 @@ export class Publisher {
     switch (op) {
       case "enqueue":
         return this.apply((s) => enqueue(s, this.ctx(), body as unknown as EnqueueRequest));
+      case "enqueue_container":
+        return this.apply((s) =>
+          enqueue(s, this.ctx(), body as unknown as EnqueueRequest, { container: true }),
+        );
       case "claim":
         return this.apply((s) => claim(s, this.ctx()));
       case "extend":
         return this.apply((s) => extendLease(s, this.ctx(), lease));
       case "register_version":
-        return this.apply((s) => registerVersion(s, this.ctx(), lease, body as never));
+        return this.apply((s) => registerVersionPublic(s, this.ctx(), lease, body as never));
+      case "register_version_internal":
+        return this.apply((s) => registerVersionInternal(s, this.ctx(), lease, body as never));
       case "ledger_created":
         return this.apply((s) => ledgerCreated(s, this.ctx(), lease, body as never));
       case "prepare_commit": {
@@ -411,7 +464,7 @@ export class Publisher {
         const observed = observedOf(v);
         const check = await checkVersionManifest(
           { ...v, manifest_key: typeof body.manifest_key === "string" ? body.manifest_key : null },
-          this.reader,
+          this.readers[v.channel],
         );
         return this.apply((s) =>
           prepareCommit(s, this.ctx(), lease, body as never, check, observed),
@@ -426,6 +479,8 @@ export class Publisher {
       case "flip":
         return this.apply((s) => flip(s, this.ctx(), lease, body as never));
       case "done":
+        return this.apply((s) => donePublic(s, this.ctx(), lease, body as unknown as DoneRequest));
+      case "done_internal":
         return this.apply((s) => done(s, this.ctx(), lease, body as unknown as DoneRequest));
       case "defer":
         return this.apply((s) => defer(s, this.ctx(), lease, body.reason));
@@ -446,7 +501,7 @@ export class Publisher {
           target: target ? observedOf(target) : null,
         };
         const check = target
-          ? await checkVersionManifest(target, this.reader)
+          ? await checkVersionManifest(target, this.readers[target.channel])
           : { ok: false, reasons: ["unknown target version"] };
         return this.apply((s) => rollback(s, this.ctx(), req, observed, check));
       }
@@ -477,6 +532,16 @@ export class Publisher {
         return this.apply((s) =>
           recordIngestVerdict(s, this.ctx(), body as unknown as RecordIngestVerdictRequest),
         );
+      case "record_replay":
+        return this.apply((s) => recordReplay(s, this.ctx(), body));
+      case "record_replay_gap":
+        return this.apply((s) => recordReplayGap(s, this.ctx(), body));
+      case "rollback_run_precheck":
+        return this.readOnly((s) => rollbackRunPrecheck(s, this.ctx(), body));
+      case "rollback_plan_input":
+        return this.readOnly((s) => rollbackPlanInput(s, this.ctx(), lease, body));
+      case "drill_skip_flip":
+        return this.apply((s) => drillSkipFlip(s, this.ctx(), lease, body));
       default:
         return new Response("Not Found", { status: 404 });
     }
@@ -498,7 +563,7 @@ export class Publisher {
     await this.ready;
     const results: RuleResult[] = [];
     for (const v of repairCandidates(this.state, this.now())) {
-      const check = await checkVersionManifest(v, this.reader);
+      const check = await checkVersionManifest(v, this.readers[v.channel]);
       if (this.poisoned) break;
       const result = applyRepair(this.state, this.ctx(), v.version_id, check);
       await this.persist();
@@ -538,6 +603,7 @@ export class Publisher {
       daily_check: dailySummary(s),
       ingest_shadow: ingestShadowSummary(s),
       ingest_verdicts: ingestVerdictSummary(s),
+      replay: replaySummary(s),
       alerts: s.alerts.slice(-20),
     };
   }

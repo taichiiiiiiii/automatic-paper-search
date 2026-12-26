@@ -22,6 +22,27 @@
 // recorded onto the ingest-shadow rows of T and, on a served diff, committed
 // to cf/shadow (the cursor moves to T only after that succeeded).
 //
+// POST /api/publisher-jobs/replay-verdict (#992, design 57 §5.6, D-57-24 ★a) —
+// the same gates, body `{slot, run_id, promoted, manifest_key?}`: a finished
+// pipeline run of the Container gate's REPLAY form is compared with GitHub's
+// promote commit P (src/publisher/replay-verdict.ts) and recorded as one
+// `replay:<P>` row with the match counts and streaks (stage 3 A1). Nothing
+// is queued or committed.
+//
+// POST /api/publisher-jobs/rollback-run (#999, design 57 §7, D-57-25 ★a) — the
+// same gates, body `{channel: "shadow", rollback_id, slot, run_id,
+// manifest_key}`: runs the pending rollback item of the shadow channel
+// (src/publisher/rollback-run.ts) with a finished ingest-form run on develop's
+// T: revert plan → Vr = T's tree committed on cf/shadow → flip → the `*` hold
+// clears; or an explicit stuck / held / unchanged end. Any other channel is
+// refused before anything is read (400 `channel_not_shadow`).
+//
+// The theme-build shadow takes one optional extra key (#999, D-57-26 ★a):
+// `drill: "skip_flip"` (stage-3 acceptance A3) commits the run's version on
+// cf/shadow and skips the flip on purpose (the item ends `failed`, alert
+// `drill_skip_flip`) so the repair alarm's flip can be watched live. Only on a
+// quiet queue; no other job's body accepts the key.
+//
 // POST /api/publisher-jobs/ingest (#964, PR8e-3b, D-56-16 ★a) — a GitHub
 // writer's ingest shadow (src/publisher/ingest-shadow.ts). Its own token,
 // never PUBLISHER_TOKEN (the ingest token can record a notice, nothing
@@ -50,6 +71,8 @@ import {
   parseIngestNotice,
 } from "../publisher/ingest-shadow.js";
 import { runIngestVerdict } from "../publisher/ingest-verdict.js";
+import { runReplayVerdict } from "../publisher/replay-verdict.js";
+import { runRollbackRun } from "../publisher/rollback-run.js";
 import {
   type ReleaseBucket,
   runShadowBuild,
@@ -62,7 +85,13 @@ import { tokenMatches } from "./pacer.js";
 import { bearer, publisherEnabled, reply } from "./publisher.js";
 
 const MAX_BODY_BYTES = 4 * 1024;
-export const PUBLISHER_JOBS = ["shadow-build", "ingest", "ingest-verdict"] as const;
+export const PUBLISHER_JOBS = [
+  "shadow-build",
+  "ingest",
+  "ingest-verdict",
+  "replay-verdict",
+  "rollback-run",
+] as const;
 
 export interface PublisherJobsDeps {
   publisher?: (env: Env) => PublisherBackend;
@@ -151,9 +180,20 @@ export function createPublisherJobsHandler(
       const out =
         job === "ingest-verdict"
           ? await runIngestVerdict(jobDeps, body)
-          : await runShadowBuild(jobDeps, body);
+          : job === "replay-verdict"
+            ? await runReplayVerdict(jobDeps, body)
+            : job === "rollback-run"
+              ? await runRollbackRun(jobDeps, body)
+              : await runShadowBuild(jobDeps, body);
       if (out.ok) return reply({ ...out }, 200);
-      const status = out.stage === "input" ? 400 : out.stage === "release" ? 422 : 409;
+      const status =
+        out.stage === "input"
+          ? 400
+          : out.stage === "release"
+            ? out.error === "replay_release"
+              ? 409
+              : 422
+            : 409;
       return reply({ ...out }, status);
     } catch {
       return reply({ ok: false, error: "publisher_unavailable" }, 503);

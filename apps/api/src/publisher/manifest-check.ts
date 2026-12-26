@@ -18,7 +18,7 @@ import {
   SERVED_EXACT_PATHS,
   servedFilesDigestText,
 } from "@paperpilot/core/served-paths";
-import { type ManifestCheck, type VersionRow, validManifestKey } from "./rules.js";
+import { type Channel, type ManifestCheck, type VersionRow, validManifestKey } from "./rules.js";
 
 export interface ReleaseReader {
   /** Bytes of `releases/...json`, or null when the key does not exist. */
@@ -56,6 +56,25 @@ export function releaseReaderFromBucket(bucket: unknown): ReleaseReader | null {
       return (await b.head(`${RELEASE_OBJECT_PREFIX}${sha}`)) !== null;
     },
   };
+}
+
+/**
+ * #963 4: the env binding of each channel's private release bucket. The
+ * shadow channel keeps the pipeline's shadow bucket (stage 3); the prod
+ * channel has its own bucket that only the production Worker binds
+ * (wrangler.jsonc), so neither the pipeline Worker nor its Container can put
+ * or delete a prod release. Never fall back from one channel to the other.
+ */
+export const RELEASE_BUCKET_BINDING: Readonly<
+  Record<Channel, "RELEASES_BUCKET" | "PROD_RELEASES_BUCKET">
+> = Object.freeze({ shadow: "RELEASES_BUCKET", prod: "PROD_RELEASES_BUCKET" });
+
+/** #963 4: the channel's release bucket binding from the env (undefined when unbound). */
+export function releaseBucketOf(
+  env: Partial<Record<"RELEASES_BUCKET" | "PROD_RELEASES_BUCKET", unknown>> | undefined,
+  channel: Channel,
+): unknown {
+  return env?.[RELEASE_BUCKET_BINDING[channel]];
 }
 
 /** The read side of an R2 bucket binding the reader needs. */
@@ -107,6 +126,8 @@ export async function checkVersionManifest(
   if (m.channel !== row.channel) reasons.push("channel differs from the DO row");
   if (m.data_commit !== row.data_commit) reasons.push("data_commit differs from the DO row");
   if (m.build_epoch !== row.build_epoch) reasons.push("build_epoch differs from the DO row");
+  // #992: a replay run's release is a measurement, never a version.
+  if (Object.hasOwn(m, "replay")) reasons.push("a replay release is never registered");
   const shas = new Set<string>();
   const byPath: Record<string, string> = {};
   if (!isRecord(m.files) || Object.keys(m.files).length === 0)

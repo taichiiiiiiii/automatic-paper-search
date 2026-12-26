@@ -74,6 +74,12 @@ export interface ReleaseManifest {
   held_themes: string[];
   /** Optional; never part of the served bytes (§3.3). */
   created_at?: string;
+  /**
+   * #992: present ONLY on a shadow replay run's release (GitHub's promote commit P and
+   * its tree, from the pipeline DO's run record). shadow-build and the Publisher refuse
+   * any manifest that has it; replay-verdict requires it.
+   */
+  replay?: { promoted: string; promoted_tree: string };
 }
 
 // ---------------------------------------------------------------- keys / ids
@@ -200,6 +206,9 @@ export function canonicalManifest(m: ReleaseManifest): ReleaseManifest {
     gates: m.gates.map((g) => ({ id: g.id, result: g.result, ms: g.ms })),
     held_themes: [...m.held_themes],
     ...(m.created_at !== undefined ? { created_at: m.created_at } : {}),
+    ...(m.replay !== undefined
+      ? { replay: { promoted: m.replay.promoted, promoted_tree: m.replay.promoted_tree } }
+      : {}),
   };
 }
 
@@ -234,8 +243,9 @@ const TOP_KEYS = new Set([
   "gates",
   "held_themes",
   "created_at",
+  "replay",
 ]);
-const OPTIONAL_KEYS = new Set(["created_at"]);
+const OPTIONAL_KEYS = new Set(["created_at", "replay"]);
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -418,6 +428,19 @@ export function validateManifest(value: unknown): ValidationResult {
     (typeof v.created_at !== "string" || !ISO_LOOSE_RE.test(v.created_at))
   ) {
     err("bad created_at");
+  }
+  if (v.replay !== undefined) {
+    const r = v.replay;
+    if (
+      !isRecord(r) ||
+      Object.keys(r).length !== 2 ||
+      typeof r.promoted !== "string" ||
+      !/^[0-9a-f]{40}$/.test(r.promoted) ||
+      typeof r.promoted_tree !== "string" ||
+      !/^[0-9a-f]{40}$/.test(r.promoted_tree)
+    )
+      err("bad replay");
+    else if (v.channel !== "shadow" || v.kind !== "publish") err("replay only on a shadow publish");
   }
   return errors.length === 0
     ? { ok: true, manifest: v as unknown as ReleaseManifest }

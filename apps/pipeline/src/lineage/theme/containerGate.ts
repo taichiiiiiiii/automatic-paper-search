@@ -70,6 +70,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { createGunzip } from "node:zlib";
 import type { GateStages } from "@paperpilot/core/run-timing";
+import { SERVED_EXACT_PATHS, servedThemeSlug } from "@paperpilot/core/served-paths";
 import type { GateMode, GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
@@ -84,6 +85,7 @@ import {
   GATE_TARBALL_TIMEOUT_MS,
   GATE_TREE_MAX_BYTES,
   type IngestGateRequest,
+  type ReplayGateRequest,
 } from "./containerGateEnv.js";
 
 export {
@@ -99,17 +101,22 @@ export {
   gateRequest,
   type IngestGateRequest,
   ingestGateRequest,
+  type ReplayGateRequest,
   RUN_GATE_CURSOR_ENV,
   RUN_GATE_CURSOR_TREE_ENV,
   RUN_GATE_LINE_PREFIX,
   RUN_GATE_MODE_ENV,
   RUN_GATE_MODE_INGEST,
+  RUN_GATE_MODE_REPLAY,
   RUN_GATE_OVERLAP_ENV,
   RUN_GATE_OVERLAP_OFF,
   RUN_GATE_PHASE_PATH,
+  RUN_GATE_PROMOTED_ENV,
+  RUN_GATE_PROMOTED_TREE_ENV,
   RUN_GATE_TIP_ENV,
   RUN_GATE_TREE_ENV,
   RUN_OUTPUT_GATE_FILE,
+  replayGateRequest,
 } from "./containerGateEnv.js";
 
 /** The side files next to a written lineage that go into the candidate (P). */
@@ -132,6 +139,9 @@ export const GATE_ERROR_REASONS = [
   "timed_out",
   // #895: the run's egress was not locked before the gate (gate not run)
   "egress_lock_failed",
+  // #992: P^..P is not a theme promote (a path outside the theme dirs and the
+  // three aggregates, a deletion, no theme file, no readable as_of in P)
+  "not_a_promote",
 ] as const;
 export type GateErrorReason = (typeof GATE_ERROR_REASONS)[number];
 
@@ -1515,6 +1525,307 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
         "ingest",
       ),
       release,
+      stages_ms: stages,
+    };
+  } catch (e) {
+    if (e instanceof GateInputError) return fail(e.reason, e.message);
+    if (e instanceof GateUsageError) return fail("usage", e.message);
+    return fail("crashed", (e as Error).message ?? String(e));
+  } finally {
+    if (parent !== null)
+      rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
+// ------------------------------------------------------------ #992: replay
+
+/** #992: P's quality table (its `as_of` is the replay's event time). */
+export const REPLAY_QUALITY_PATH = "data/published/lineage-quality-v1.json";
+/** #992: same shape as release/gate's (`--event-time`, whole seconds, UTC). */
+const REPLAY_AS_OF_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
+
+/** #992: what P^..P changed, as the replay's candidate sees it. */
+export interface ReplayCandidate {
+  /** Theme-directory files P added or changed (repo paths, sorted). */
+  themeFiles: string[];
+  /** The aggregates P changed (rebuilt by the gate, never in the candidate). */
+  aggregates: string[];
+  /** `data/published/themes/<slug>` of every changed theme (sorted). */
+  allowed: string[];
+}
+
+/**
+ * #992: classifies `git diff-tree base promoted` as a theme promote: every
+ * changed path is an added / modified 100644 file in a theme directory or one
+ * of the three aggregates; at least one theme file changed. Anything else (a
+ * deletion, a rename, a type change, a path outside the served set such as
+ * code or a conference's data, a non-regular mode) is `not_a_promote`: what
+ * the promote's data-only table publishes is exactly this shape (PUB-18: a
+ * candidate never deletes, design 57 §5.6).
+ */
+export function classifyReplayDiff(
+  entries: ReadonlyArray<{ status: string; path: string; mode: string; oldMode: string }>,
+): ReplayCandidate {
+  const no = (why: string): never => {
+    throw new GateInputError("not_a_promote", why);
+  };
+  const themeFiles: string[] = [];
+  const aggregates: string[] = [];
+  const slugs = new Set<string>();
+  for (const e of entries) {
+    if (e.status !== "A" && e.status !== "M")
+      no(`P^..P has a ${e.status} entry (${e.path.slice(0, 200)})`);
+    if (e.mode !== "100644") no(`P^..P has mode ${e.mode} (${e.path.slice(0, 200)})`);
+    // The OLD mode too: a 100755 → 100644 change is a mode change, not a promote.
+    if (e.status === "M" && e.oldMode !== "100644")
+      no(`P^..P changes the mode ${e.oldMode} → ${e.mode} (${e.path.slice(0, 200)})`);
+    if (SERVED_EXACT_PATHS.includes(e.path)) {
+      aggregates.push(e.path);
+      continue;
+    }
+    const slug = servedThemeSlug(e.path);
+    if (slug === null) no(`P^..P changes a path outside the theme dirs: ${e.path.slice(0, 200)}`);
+    themeFiles.push(e.path);
+    slugs.add(slug!);
+  }
+  if (themeFiles.length === 0) no("P^..P changes no theme file");
+  return {
+    themeFiles: themeFiles.sort(),
+    aggregates: aggregates.sort(),
+    allowed: [...slugs].sort().map((s) => `data/published/themes/${s}`),
+  };
+}
+
+/** #992: `git diff-tree -r -z --no-renames --raw a b` → status, path, new mode. */
+function diffTreeEntries(
+  repo: string,
+  a: string,
+  b: string,
+  deadline: number,
+): Array<{ status: string; path: string; mode: string; oldMode: string }> {
+  const parts = gitBytes(
+    repo,
+    ["diff-tree", "-r", "-z", "--no-renames", "--no-commit-id", "--raw", a, b],
+    deadline,
+  )
+    .toString("utf-8")
+    .split("\0");
+  const out: Array<{ status: string; path: string; mode: string; oldMode: string }> = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const head = parts[i]!;
+    const path = parts[i + 1]!;
+    // ":<old mode> <new mode> <old sha> <new sha> <status>"
+    const m = /^:([0-7]{6}) ([0-7]{6}) [0-9a-f]{40} [0-9a-f]{40} ([A-Z])[0-9]*$/.exec(head);
+    if (m === null) throw new GateInputError("not_a_promote", "unreadable diff-tree line");
+    out.push({ status: m[3]!, path, mode: m[2]!, oldMode: m[1]! });
+  }
+  return out;
+}
+
+/** #992: P's quality-table `as_of` (whole seconds, UTC), or `not_a_promote`. */
+export function replayEventTime(qualityBytes: Buffer | null): string {
+  let asOf: unknown;
+  try {
+    asOf =
+      qualityBytes === null
+        ? undefined
+        : (JSON.parse(qualityBytes.toString("utf-8")) as Record<string, unknown>).as_of;
+  } catch {
+    asOf = undefined;
+  }
+  if (typeof asOf !== "string" || !REPLAY_AS_OF_RE.test(asOf))
+    throw new GateInputError("not_a_promote", `P has no readable ${REPLAY_QUALITY_PATH} as_of`);
+  return asOf;
+}
+
+export interface ContainerReplayGateOptions {
+  request: ReplayGateRequest;
+  appRoot: string;
+  workParent: string;
+  fetchImpl?: typeof fetch;
+  /** #895: as for the publish form (null only without any Container egress). */
+  lockEgress: (() => Promise<boolean>) | null;
+  spawn?: SpawnFn;
+  limits?: ContainerGateOptions["limits"];
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+/**
+ * #992 (design 57 §5.6, D-57-24): replays GitHub's promote commit P through
+ * the Container gate. No theme CLI ran: fetch and restore T = P^ and then P
+ * into one repository (each tree checked against the start body's, #884),
+ * take the theme files P^..P added or changed — P's own bytes — as the
+ * candidate (`classifyReplayDiff`), lock the egress, and run `release/gate`
+ * in the publish form on T (tip = base = T's tree, like `runContainerGate`)
+ * with event time = P's quality-table `as_of`. The verdict and a passing
+ * verdict's release are T's, exactly as for a theme build on T; the Worker
+ * (apps/api `replay-verdict`) compares them with P on GitHub. Never throws.
+ */
+export async function runContainerReplayGate(opts: ContainerReplayGateOptions): Promise<{
+  verdict: GateVerdict | null;
+  summary: GateVerdictSummary;
+  release: ReleaseBundle | null;
+  /** The candidate taken from P (null when the replay stopped before it). */
+  candidate: ReplayCandidate | null;
+  /** The event time read from P (null when not read). */
+  eventTime: string | null;
+  stages_ms?: GateStages;
+}> {
+  const now = opts.now ?? Date.now;
+  const log = opts.log ?? ((line: string) => process.stderr.write(line));
+  const started = now();
+  const phases: GatePhases = { ...NO_PHASES };
+  const stages: GateStages = {};
+  const onStage = (id: keyof GateStages, ms: number) => {
+    stages[id] = (stages[id] ?? 0) + ms;
+  };
+  let candidate: ReplayCandidate | null = null;
+  let eventTime: string | null = null;
+  const fail = (reason: GateErrorReason, message: string) => {
+    log(`container-gate: no replay verdict (${reason}): ${message}\n`);
+    return {
+      verdict: null,
+      summary: gateVerdictSummary(null, now() - started, reason, phases, SEQUENTIAL_RUN),
+      release: null,
+      candidate,
+      eventTime,
+      stages_ms: stages,
+    };
+  };
+  const req = opts.request;
+  if (req.promoted === req.tip || req.promotedTree === req.tree)
+    return fail("usage", "the promote commit is its own base");
+  let parent: string | null = null;
+  try {
+    parent = mkdtempSync(join(opts.workParent, "paperpilot-replay-"));
+    const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
+    const add = (k: keyof GatePhases, v: number) => {
+      phases[k] = (phases[k] ?? 0) + v;
+    };
+    // T first (the gate's base; its code runs the gate), then P into the same repository.
+    const restored: string[] = [];
+    for (const [i, step] of [
+      { sha: req.tip, tree: req.tree },
+      { sha: req.promoted, tree: req.promotedTree },
+    ].entries()) {
+      const tarball = join(parent, `${i}.tar.gz`);
+      const fetchStarted = now();
+      const bytes = await downloadTarball(tarballUrl(step.sha), tarball, opts.fetchImpl, {
+        ...(opts.limits?.fetchTimeoutMs !== undefined
+          ? { timeoutMs: opts.limits.fetchTimeoutMs }
+          : {}),
+      });
+      add("fetch_ms", now() - fetchStarted);
+      add("tarball_bytes", bytes);
+      log(`container-gate: fetched the tree of ${step.sha} (${bytes} bytes)\n`);
+      const restoreStarted = now();
+      add(
+        "unpacked_bytes",
+        await checkUnpackedSize(
+          tarball,
+          opts.limits?.treeMaxBytes ?? GATE_TREE_MAX_BYTES,
+          restoreDeadline,
+        ),
+      );
+      const r = await restoreTipRepo(
+        parent,
+        tarball,
+        step.tree,
+        step.sha,
+        restoreDeadline,
+        undefined,
+        0,
+        i > 0,
+      );
+      restored.push(r.commit);
+      rmSync(tarball, { force: true });
+      add("restore_ms", now() - restoreStarted);
+    }
+    const repo = join(parent, "repo");
+    const [base, promoted] = restored as [string, string];
+    // The candidate: P's bytes of every theme file P^..P added or changed.
+    candidate = classifyReplayDiff(diffTreeEntries(repo, base, promoted, restoreDeadline));
+    const candidateDir = join(parent, "candidate");
+    for (const path of candidate.themeFiles) {
+      const dest = join(candidateDir, path);
+      mkdirSync(dirname(dest), { recursive: true });
+      const fd = openSync(dest, "w", 0o600);
+      try {
+        writeSync(fd, gitBytes(repo, ["cat-file", "blob", `${promoted}:${path}`], restoreDeadline));
+      } finally {
+        closeSync(fd);
+      }
+    }
+    let quality: Buffer | null = null;
+    try {
+      quality = gitBytes(
+        repo,
+        ["cat-file", "blob", `${promoted}:${REPLAY_QUALITY_PATH}`],
+        restoreDeadline,
+      );
+    } catch (e) {
+      if (e instanceof GateInputError) throw e;
+      quality = null;
+    }
+    eventTime = replayEventTime(quality);
+    log(
+      `container-gate: replay of ${req.promoted} on ${req.tip}: ${candidate.themeFiles.length} theme file(s) in ${candidate.allowed.join(", ")}, ${candidate.aggregates.length} aggregate(s) rebuilt, event time ${eventTime}\n`,
+    );
+    const spawn =
+      opts.spawn ??
+      containerGateSpawn(
+        opts.appRoot,
+        undefined,
+        Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
+      );
+    // #895: T and P are restored; lock the egress before T's code runs.
+    if (opts.lockEgress !== null) {
+      let locked = false;
+      try {
+        locked = await opts.lockEgress();
+      } catch {
+        locked = false;
+      }
+      if (!locked) return fail("egress_lock_failed", "the run-result host did not lock the egress");
+      log("container-gate: egress locked for the gate phase\n");
+    }
+    const gateStarted = now();
+    const verdict = await runGate({
+      repo,
+      tip: base,
+      base,
+      candidateDir,
+      allowedPaths: candidate.allowed,
+      eventTime,
+      spawn,
+      workDir: parent,
+      log: (line) => log(`${line}\n`),
+      onStage,
+    });
+    if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
+      return fail("timed_out", "a gate command ran past the gate's budget");
+    }
+    phases.gate_ms = now() - gateStarted;
+    // The base commit's tree is T's tree (checked above): the verdict is T's.
+    const reported: GateVerdict = { ...verdict, tip: req.tip, base: req.tip };
+    let release: ReleaseBundle | null = null;
+    if (reported.verdict === "pass") {
+      try {
+        release = buildReleaseBundle(repo, reported, req.tip);
+        log(
+          `container-gate: replay release of ${release.objects.length} objects (${Object.keys(release.draft.files).length} served paths); gated tree ${reported.tree === req.promotedTree ? "==" : "!="} P's tree\n`,
+        );
+      } catch (e) {
+        log(`container-gate: no release: ${(e as Error).message}\n`);
+      }
+    }
+    return {
+      verdict: reported,
+      summary: gateVerdictSummary(reported, now() - started, null, phases, SEQUENTIAL_RUN),
+      release,
+      candidate,
+      eventTime,
       stages_ms: stages,
     };
   } catch (e) {

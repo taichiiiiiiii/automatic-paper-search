@@ -100,7 +100,8 @@ export const CANCELLABLE_CALLERS: readonly CancellableCaller[] = [
     events: ["workflow_dispatch"],
     title: "prefix",
     postReleaseJobs: [],
-    sideJobs: [],
+    // #992: the observe-only P notice (PAPERPILOT_REPLAY_SHADOW).
+    sideJobs: ["ingest-shadow"],
   },
   {
     file: "regen-themes.yml",
@@ -116,7 +117,8 @@ export const CANCELLABLE_CALLERS: readonly CancellableCaller[] = [
     events: ["workflow_dispatch"],
     title: "name",
     postReleaseJobs: [],
-    sideJobs: [],
+    // #992: the observe-only P notice (PAPERPILOT_REPLAY_SHADOW).
+    sideJobs: ["ingest-shadow"],
   },
   {
     file: "theme-feeds.yml",

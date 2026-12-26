@@ -90,9 +90,14 @@ const DEVELOP_BRANCH = DEVELOP_REF.slice("refs/heads/".length);
 
 /** The subset of an R2 bucket binding this module and the DO's reader use. */
 export interface ReleaseBucket {
-  get(
-    key: string,
-  ): Promise<{ text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> } | null>;
+  get(key: string): Promise<{
+    text(): Promise<string>;
+    /** R2 object size; checked before the body is read (#997). */
+    size?: number;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    /** #992: set by the pipeline DO on a replay run's `gate.json` (never by the Container). */
+    customMetadata?: Record<string, string>;
+  } | null>;
   head(key: string): Promise<unknown | null>;
   put(
     key: string,
@@ -137,6 +142,19 @@ export interface ShadowBuildInput {
   manifest_key: string;
 }
 
+/**
+ * #992: the (promoted, promoted_tree) pair on a gate.json object's customMetadata.
+ * Null: no marker. A half marker counts as one (it is never a plain build).
+ */
+export function replayMarkerOf(
+  meta: Record<string, string> | undefined,
+): { promoted: string | null; promoted_tree: string | null } | null {
+  const p = meta?.replay_promoted;
+  const t = meta?.replay_promoted_tree;
+  if (p === undefined && t === undefined) return null;
+  return { promoted: p ?? null, promoted_tree: t ?? null };
+}
+
 /** A refusal with a short, secret-free code (the route's `error`). */
 export class ShadowBuildRefusal extends Error {
   constructor(
@@ -161,6 +179,25 @@ export function parseShadowBuildInput(raw: unknown): ShadowBuildInput {
   if (typeof r.manifest_key !== "string" || !SHADOW_MANIFEST_KEY_RE.test(r.manifest_key))
     throw new ShadowBuildRefusal("bad_manifest_key");
   return { slot: r.slot, run_id: r.run_id, manifest_key: r.manifest_key };
+}
+
+/**
+ * #999 (D-57-26 ★a): the shadow-only drills a theme-build shadow call may ask
+ * for. `skip_flip` = stage-3 acceptance A3 ("commit succeeded, flip failed"
+ * → the repair alarm flips). Only this route takes the key; every other
+ * job's body is parsed with exact keys and refuses it.
+ */
+export const SHADOW_BUILD_DRILLS = ["skip_flip"] as const;
+export type ShadowBuildDrill = (typeof SHADOW_BUILD_DRILLS)[number];
+
+/** #999: the optional `drill` key (absent = null; any other value = `bad_drill`). */
+export function splitDrill(raw: unknown): { drill: ShadowBuildDrill | null; rest: unknown } {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw) || !Object.hasOwn(raw, "drill"))
+    return { drill: null, rest: raw };
+  const { drill, ...rest } = raw as Record<string, unknown>;
+  if (typeof drill !== "string" || !(SHADOW_BUILD_DRILLS as readonly string[]).includes(drill))
+    throw new ShadowBuildRefusal("bad_drill");
+  return { drill: drill as ShadowBuildDrill, rest };
 }
 
 // ------------------------------------------------------------ the run's release
@@ -207,6 +244,13 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 export async function loadShadowRunRelease(
   bucket: ReleaseBucket,
   input: ShadowBuildInput,
+  /**
+   * #992: only replay-verdict passes this. Without it any release carrying the
+   * replay marker (manifest `replay` or `gate.json` metadata) is refused
+   * (`replay_release`): a replay run is never a theme build. With it the marker
+   * must be exactly this pair (else `not_a_replay`).
+   */
+  replay?: { promoted: string; promoted_tree: string },
 ): Promise<ShadowRunRelease> {
   const text = await readCapped(bucket, input.manifest_key, MAX_MANIFEST_BYTES);
   if (text === null) throw new ShadowBuildRefusal("manifest_missing");
@@ -226,6 +270,13 @@ export async function loadShadowRunRelease(
   if (m.channel !== "shadow") bad("channel");
   if (m.version_id !== keyVersion) bad("version_id differs from the key");
   if (m.kind !== "publish") bad("kind");
+  if (replay === undefined) {
+    if (Object.hasOwn(m, "replay")) throw new ShadowBuildRefusal("replay_release", "manifest");
+  } else {
+    const r = m.replay;
+    if (!isRecord(r) || r.promoted !== replay.promoted || r.promoted_tree !== replay.promoted_tree)
+      throw new ShadowBuildRefusal("not_a_replay", "manifest");
+  }
   if (m.queue_item_id !== runRef || m.request_id !== runRef) bad("not this run's release");
   if (typeof m.base_tip !== "string" || !SHA1_RE.test(m.base_tip)) bad("base_tip");
   if (m.data_commit !== m.base_tip) bad("data_commit is not base_tip");
@@ -272,12 +323,23 @@ export async function loadShadowRunRelease(
   for (const agg of SERVED_EXACT_PATHS) if (!Object.hasOwn(files, agg)) bad(`files lacks ${agg}`);
   const tip = m.base_tip as string;
 
-  const vText = await readCapped(
-    bucket,
-    `shadow/${input.slot}/${input.run_id}/gate.json`,
-    MAX_VERDICT_BYTES,
-  );
-  if (vText === null) throw new ShadowBuildRefusal("verdict_missing");
+  const vObj = await bucket.get(`shadow/${input.slot}/${input.run_id}/gate.json`);
+  if (vObj === null) throw new ShadowBuildRefusal("verdict_missing");
+  // #992: the marker the pipeline DO put on this run's gate.json.
+  const marker = replayMarkerOf(vObj.customMetadata);
+  if (replay === undefined) {
+    if (marker !== null) throw new ShadowBuildRefusal("replay_release", "gate.json");
+  } else if (
+    marker === null ||
+    marker.promoted !== replay.promoted ||
+    marker.promoted_tree !== replay.promoted_tree
+  )
+    throw new ShadowBuildRefusal("not_a_replay", "gate.json");
+  if (typeof vObj.size === "number" && vObj.size > MAX_VERDICT_BYTES)
+    throw new ShadowBuildRefusal("too_large");
+  const vText = await vObj.text();
+  if (new TextEncoder().encode(vText).byteLength > MAX_VERDICT_BYTES)
+    throw new ShadowBuildRefusal("too_large");
   let v: unknown;
   try {
     v = JSON.parse(vText);
@@ -384,6 +446,19 @@ export async function tipOnDevelop(client: GitHubReader, tip: string): Promise<b
   return s === "ahead" || s === "identical";
 }
 
+/** §12 PR8e-3c-2: `ancestor` is `descendant` or one of its ancestors (compare ahead | identical). */
+export async function isAncestorOn(
+  client: GitHubReader,
+  ancestor: string,
+  descendant: string,
+): Promise<boolean> {
+  if (ancestor === descendant) return true;
+  const { status, body } = await client.get(`/compare/${ancestor}...${descendant}`, [404]);
+  if (status === 404) return false;
+  const s = (body as { status?: unknown }).status;
+  return s === "ahead" || s === "identical";
+}
+
 /**
  * The changed served files: every file of the release whose blob id or mode
  * differs from T's (its bytes read back from R2 and re-checked: sha256,
@@ -456,6 +531,10 @@ export type ShadowBuildOutcome = (
       reapplies: number;
       changed: string[];
       themes: string[];
+      /** #973 6 (D-57-21): aggregate paths committed from the release, not GitHub's T. */
+      aggregates_unverified: string[];
+      /** #999: `drill: "skip_flip"` was asked for but the DO refused it (the job flipped normally). */
+      drill_refused?: string;
     }
   | {
       ok: false;
@@ -465,6 +544,14 @@ export type ShadowBuildOutcome = (
       detail?: string;
       /** The queue item's end (`retry` / `failed` / `deferred`), when one was claimed. */
       item_outcome?: string;
+      /**
+       * #999 (A3 drill, error `drill_skip_flip`): the version committed on
+       * cf/shadow and left unflipped on purpose, and when the repair alarm may
+       * flip it (committed_at + 5 min; the alarm runs every 5 min).
+       */
+      version_id?: string;
+      commit_sha?: string;
+      repair_after?: number;
     }
 ) & { request_id: string | null };
 
@@ -518,10 +605,13 @@ interface ClaimedItem {
   kind: string;
   request_id: string | null;
   payload: Record<string, unknown>;
+  /** #988 3: the DO's mark; absent on an older Worker/DO pair (treated as a Container job). */
+  container?: boolean;
 }
 
 /** The payload a shadow-build item carries (validated again after the claim). */
 function payloadInput(item: ClaimedItem): ShadowBuildInput | null {
+  if (item.container === false) return null;
   if (item.kind !== "publish") return null;
   try {
     const p = item.payload;
@@ -549,7 +639,9 @@ export async function runShadowBuild(
 ): Promise<ShadowBuildOutcome> {
   const log = deps.log ?? (() => {});
   let input: ShadowBuildInput;
+  let drill: ShadowBuildDrill | null;
   try {
+    ({ drill, rest: rawInput } = splitDrill(rawInput));
     input = parseShadowBuildInput(rawInput);
   } catch (err) {
     return { ok: false, stage: "input", error: codeOf(err).code, request_id: null };
@@ -571,7 +663,17 @@ export async function runShadowBuild(
       ...(c.detail ? { detail: c.detail } : {}),
     });
   }
-  const enq = await call(deps.publisher, "enqueue", {
+  // #999: a drill runs only on a quiet queue, so the item claimed below is this
+  // run's and nothing else moves the pointer while the repair alarm is awaited.
+  if (drill !== null) {
+    const st = await call(deps.publisher, "state", {});
+    const queue = st.status === 200 && Array.isArray(st.body.queue) ? st.body.queue : null;
+    if (queue === null)
+      return named({ ok: false, stage: "enqueue", error: "drill_state_unreadable" });
+    if (queue.length > 0) return named({ ok: false, stage: "enqueue", error: "drill_queue_busy" });
+  }
+  // #986 1: marked as a Container job by the op itself (internal, never the public enqueue).
+  const enq = await call(deps.publisher, "enqueue_container", {
     kind: "publish",
     channel: "shadow",
     request_id: requestId,
@@ -591,6 +693,7 @@ export async function runShadowBuild(
       reapplies: 0,
       changed: [],
       themes: [],
+      aggregates_unverified: [],
     });
   }
   const claimed = await call(deps.publisher, "claim", {});
@@ -625,10 +728,19 @@ export async function runShadowBuild(
     itemInput.run_id === input.run_id &&
     itemInput.slot === input.slot &&
     itemInput.manifest_key === input.manifest_key;
+  if (drill !== null && !same) {
+    // #999: never drill on another run's item (a race after the quiet-queue check).
+    const d = await call(deps.publisher, "defer", { lease_id: lease, reason: "drill_race" });
+    return named(
+      { ok: false, stage: "job", error: "drill_race", item_outcome: `defer_${d.status}` },
+      item.request_id,
+    );
+  }
   const out = await runClaimed(deps, {
     item,
     lease,
     epoch,
+    drill,
     input: itemInput,
     release: same ? release : null,
     pointerVersionId:
@@ -639,6 +751,7 @@ export async function runShadowBuild(
     unresolved: Array.isArray(claimed.body.unresolved_commits)
       ? (claimed.body.unresolved_commits as string[])
       : [],
+    cursor: typeof claimed.body.cursor === "string" ? claimed.body.cursor : null,
   });
   return named(out, item.request_id);
 }
@@ -649,11 +762,15 @@ async function runClaimed(
     item: ClaimedItem;
     lease: string;
     epoch: number;
+    /** #999: the operator's shadow-only drill for this run (null = a normal job). */
+    drill: ShadowBuildDrill | null;
     input: ShadowBuildInput;
     release: ShadowRunRelease | null;
     pointerVersionId: string | null;
     holds: string[];
     unresolved: string[];
+    /** #973 5: the DO's shadow cursor at the claim (null = none yet). */
+    cursor: string | null;
   },
 ): Promise<JobOutcome> {
   const { publisher } = deps;
@@ -701,8 +818,19 @@ async function runClaimed(
           await observeUnresolvedOnShadow(publisher, client, job.lease, job.unresolved);
         }
         if (!(await tipOnDevelop(client, T))) throw new ShadowBuildRefusal("tip_not_on_develop", T);
+        // #973 5 (D-57-20 ★): the shadow cursor never moves back. A run gated on a
+        // T older than (or beside) the cursor is refused before anything is
+        // written; the DO checks the proof against its cursor again.
+        if (job.cursor !== null && !(await isAncestorOn(client, job.cursor, T)))
+          throw new ShadowBuildRefusal("cursor_regress", job.cursor);
         const changes = await changedFiles(deps.bucket, rel, await servedBlobsAt(client, T));
         if (changes.length === 0) throw new ShadowBuildRefusal("no_changes");
+        // #973 6 (D-57-21 ★): the aggregates this commit takes from the release
+        // (not T's blob) are the Container's word only; recorded, refused off shadow.
+        const aggregatesUnverified = changes
+          .map((c) => c.path)
+          .filter((p) => (SERVED_EXACT_PATHS as readonly string[]).includes(p))
+          .sort();
         const themes = [
           ...new Set(changes.map((c) => servedThemeSlug(c.path)).filter((s) => s !== null)),
         ].sort() as string[];
@@ -716,6 +844,8 @@ async function runClaimed(
           changes,
           themes,
           gate: rel.gate,
+          cursor_from: job.cursor,
+          aggregates_unverified: aggregatesUnverified,
           newVersionId,
           writeManifest: (vid, dataCommit) =>
             writePublisherManifest(deps, rel, {
@@ -729,11 +859,36 @@ async function runClaimed(
           ...(deps.sleep ? { sleep: deps.sleep } : {}),
           ...(deps.random ? { random: deps.random } : {}),
         });
-        return { out, changes, themes };
+        return { out, changes, themes, aggregatesUnverified };
       },
     );
-    const { out, changes, themes } = result;
+    const { out, changes, themes, aggregatesUnverified } = result;
     if (!out.ok) return end(out.retryable ? "retry" : "failed", out.reason);
+    let drillRefused: string | null = null;
+    if (job.drill === "skip_flip") {
+      // #999 (A3): "commit succeeded, flip failed" on purpose. The DO ends the
+      // item `failed` with a `drill_skip_flip` alert; the repair alarm flips V.
+      const dr = await call(publisher, "drill_skip_flip", {
+        lease_id: job.lease,
+        version_id: out.version_id,
+      });
+      if (dr.status === 200) {
+        log(`publisher shadow-build: drill skip_flip ${out.version_id} (${out.commit_sha})`);
+        return {
+          ok: false,
+          stage: "job",
+          error: "drill_skip_flip",
+          item_outcome: "failed",
+          version_id: out.version_id,
+          commit_sha: out.commit_sha,
+          ...(typeof dr.body.repair_after === "number"
+            ? { repair_after: dr.body.repair_after }
+            : {}),
+        };
+      }
+      // Refused: never strand the committed version — flip it as a normal job.
+      drillRefused = errorOf(dr);
+    }
     const f = await call(publisher, "flip", {
       lease_id: job.lease,
       version_id: out.version_id,
@@ -753,6 +908,8 @@ async function runClaimed(
       reapplies: out.reapplies,
       changed: changes.map((c) => c.path),
       themes,
+      aggregates_unverified: aggregatesUnverified,
+      ...(drillRefused !== null ? { drill_refused: drillRefused } : {}),
     };
   } catch (err) {
     const c = codeOf(err);

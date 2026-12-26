@@ -17,7 +17,11 @@
  * here calls R2 or GitHub.
  */
 
-import { isServedRepoPath, servedThemeSlug } from "@paperpilot/core/served-paths";
+import {
+  isServedRepoPath,
+  SERVED_EXACT_PATHS,
+  servedThemeSlug,
+} from "@paperpilot/core/served-paths";
 
 // ------------------------------------------------------------------ types
 
@@ -131,6 +135,15 @@ export interface QueueItem {
   request_id: string | null;
   finished_at: number | null;
   outcome: string | null;
+  /**
+   * #986 1: the job carries a Container verdict. Set by the DO at enqueue,
+   * true only through the internal op `enqueue_container` (the Worker's own
+   * shadow-build / ingest-verdict jobs, the stage-4 Workflow); the public
+   * `enqueue` always stores false. Absent only on rows stored before #986:
+   * those are judged by the old request id / payload heuristic
+   * (`containerVerdictJob`).
+   */
+  container?: boolean;
 }
 
 export interface VersionRow {
@@ -164,6 +177,33 @@ export interface VersionRow {
    * before #876 and on versions registered without one).
    */
   gate?: GateRecord | null;
+  /**
+   * #973 5 (D-57-20 ★): the shadow cursor the job proved `base_tip` to be at
+   * or after (GitHub compare `cursor...T` ahead | identical; null = the
+   * channel had no cursor yet), checked equal to the DO's cursor at
+   * `register_version`. Absent = no proof: a flip of this version never moves
+   * the shadow cursor (rows stored before #973 5, public callers: since #986
+   * only the internal `register_version_internal` takes the field).
+   */
+  cursor_from?: string | null;
+  /**
+   * #973 6 (D-57-21 ★): the aggregate paths (SERVED_EXACT_PATHS) whose bytes
+   * in this version are NOT GitHub's bytes at `base_tip` — only the Container
+   * says they are right. Absent = not reported.
+   */
+  aggregates_unverified?: string[];
+  /**
+   * #986 1: the queue item's mark, copied at register, so the out-of-lease
+   * repair judges the version by it even after the item row is pruned.
+   * Absent on rows stored before #986.
+   */
+  container?: boolean;
+  /**
+   * #963 3 (D-57-23 ★): prod only — the freshness proof the Worker's own job
+   * computed on GitHub at register (`checked_at` = the DO's clock then).
+   * Absent = no proof: a prod version without it never commits or flips.
+   */
+  prod_freshness?: ProdFreshnessRecord;
 }
 
 /** The gate ids of design 57 §6, in order (the verdict's `gates`). */
@@ -252,6 +292,8 @@ export interface RequestRow {
   failed_at: number | null;
   published_at: number | null;
   published_version_id: string | null;
+  /** #990 1: `request_commit_superseded_by_ingest` was raised for this request (once). */
+  superseded_alerted?: boolean;
 }
 
 export interface TimingRow {
@@ -354,6 +396,79 @@ export interface PublisherState {
    * Absent on states stored before #968 (= none).
    */
   ingest_verdicts: Record<string, IngestContainerVerdict>;
+  /**
+   * #992 (design 57 §5.6, D-57-24): the replays of GitHub's promote commits P
+   * through the Container gate, one row per P (`replay:<P>`, bounded;
+   * src/publisher/replay-state.ts). Absent on states stored before #992.
+   */
+  replays: Record<string, ReplayRecord>;
+  /** #992: cumulative counts and the match streaks (`rstats:all`); they survive the row bound. */
+  replay_stats: Record<string, ReplayStats>;
+}
+
+/**
+ * #992: one replay of a promote commit P, compared by the Worker
+ * (src/publisher/replay-verdict.ts) with P on GitHub. Hex ids, fixed codes
+ * and bounded path lists only.
+ */
+export interface ReplayRecord {
+  promoted: string;
+  /** P's single parent = the verdict's T. */
+  base: string;
+  slot: string;
+  run_id: string;
+  recorded_at: number;
+  /** The Container gate's verdict on P^..P (GitHub's promote passed, or P would not exist). */
+  verdict: "pass" | "fail";
+  first_failed: string | null;
+  /** The theme slugs P^..P changed. */
+  slugs: string[];
+  /** The gated tree is P's tree (every byte, served or not). Null without a passing verdict. */
+  tree_match: boolean | null;
+  /** Served paths compared (P's ∪ the release's); 0 without a release. */
+  compared: number;
+  /** Served paths whose bytes differ (or exist on one side only), sorted, ≤ 20. */
+  differing: string[];
+  differing_count: number;
+  /** `themes/_quality.json` differs from P's only in `generated_at` (#970's `match_masked`). */
+  masked: string[];
+  /** Per changed slug: P's publication tier and the replay's (null = no row / no release). */
+  tiers: Record<string, { github: string | null; container: string | null }>;
+  tier_match: boolean | null;
+  /** The verdict's as_of = P's quality-table as_of. */
+  as_of_match: boolean | null;
+  /** verdict pass ∧ bytes equal (masked allowed) ∧ tiers equal ∧ as_of equal. */
+  match: boolean;
+  /** match with nothing masked (every served byte equal). */
+  match_exact: boolean;
+}
+
+/** #992: the cumulative replay counts (`rstats:all`). */
+export interface ReplayStats {
+  replayed: number;
+  matched: number;
+  matched_exact: number;
+  matched_masked: number;
+  mismatched: number;
+  /** Consecutive matches (masked ones included), in recording order. */
+  streak: number;
+  /** Consecutive exact matches (a masked match ends it). */
+  streak_exact: number;
+  best_streak: number;
+  best_streak_exact: number;
+  /**
+   * #992: refused replay attempts that left no verdict to count (the run produced no
+   * usable gate.json / release; see `record_replay_gap`). A streak next to a non-zero
+   * `gaps` may not be a run of consecutive Ps. `not_a_replay` records nothing, here too.
+   */
+  gaps?: number;
+  /**
+   * #992: 16-hex prefixes of every P ever recorded (newest last, ≤ MAX_REPLAY_SEEN), so a
+   * P whose row was evicted by the row bound is not counted again.
+   */
+  seen?: string[];
+  /** #997: `<P 16-hex>:<run_id>` keys a gap was counted for (≤ MAX_REPLAY_GAP_SEEN). */
+  gap_seen?: string[];
 }
 
 /**
@@ -551,6 +666,8 @@ export function emptyPublisherState(): PublisherState {
     ingest_shadows: {},
     ingest_stats: {},
     ingest_verdicts: {},
+    replays: {},
+    replay_stats: {},
   };
 }
 
@@ -694,6 +811,7 @@ function addItem(
   channel: Channel,
   payload: Record<string, unknown>,
   requestId: string | null,
+  container = false,
 ): QueueItem {
   const item: QueueItem = {
     item_id: `q-${ctx.newId()}`,
@@ -713,6 +831,7 @@ function addItem(
     request_id: requestId,
     finished_at: null,
     outcome: null,
+    container,
   };
   s.queue[item.item_id] = item;
   return item;
@@ -770,6 +889,8 @@ export function enqueueRebuild(
 const MAX_MERGED_REASONS = 20;
 
 const repairRefusedReason = (versionId: string): string => `repair refused ${versionId}`;
+/** S6: the rebuild `ref_observed` queues for an abandoned version found on the ref. */
+const abandonedOnRefReason = (versionId: string): string => `abandoned ${versionId} found on ref`;
 
 /**
  * #973: a flip put these stranded versions' successor before the readers, so
@@ -783,8 +904,13 @@ export function settleRepairRebuilds(
   now: number,
   channel: Channel,
   versionIds: readonly string[],
+  abandonedOnRef: readonly string[] = [],
 ): void {
-  const settled = new Set<unknown>(versionIds.map(repairRefusedReason));
+  // #986 2: an abandoned ingest the flip's chain went through settles its S6 reason too.
+  const settled = new Set<unknown>([
+    ...versionIds.map(repairRefusedReason),
+    ...abandonedOnRef.map(abandonedOnRefReason),
+  ]);
   for (const item of pendingOf(s, channel, "rebuild")) {
     const { slug, reason, also } = item.payload;
     if ((slug ?? null) !== null) continue;
@@ -798,7 +924,12 @@ export function settleRepairRebuilds(
  * pending per channel), rebuild (merged per slug). Rollback has its own
  * operation; handback only with a path from the fixed table (§8).
  */
-export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest): RuleResult {
+export function enqueue(
+  s: PublisherState,
+  ctx: RuleContext,
+  req: EnqueueRequest,
+  opts: { container?: boolean } = {},
+): RuleResult {
   if (!channelAllowed(ctx, req.channel)) return refuse(400, "channel_not_allowed");
   if (!JOB_KINDS.includes(req.kind)) return refuse(400, "bad_kind");
   const payload = req.payload ?? {};
@@ -808,6 +939,17 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
   if (JSON.stringify(payload).length > PUBLISHER_LIMITS.maxPayloadJsonChars) {
     return refuse(413, "payload_too_large");
   }
+  // #986 1: the mark comes from the op, never from the body.
+  const container = opts.container === true;
+  if (container && req.kind !== "publish" && req.kind !== "ingest") {
+    return refuse(400, "not_a_container_kind");
+  }
+  // #986 1: a job shaped like a Container job (a pipeline run's request id,
+  // a payload naming a run's release) is enqueued only marked, so the mark
+  // and every older heuristic agree on every new row.
+  if (!container && looksLikeContainerJob(req.kind, req.request_id, payload)) {
+    return refuse(400, "container_job_internal_only");
+  }
   switch (req.kind) {
     case "rollback":
       return refuse(400, "use_rollback_operation");
@@ -816,6 +958,8 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
       // release ({slot, run_id, manifest_key}); any other payload is dropped.
       const run = containerIngestPayload(payload);
       if (run === "bad") return refuse(400, "bad_ingest_payload");
+      // #986 1: a marked ingest names its run (record_ingest_verdict binds to it).
+      if (container && run === null) return refuse(400, "bad_ingest_payload");
       const recorded = run ? (s.ingest_verdicts ?? {})[run.run_id] : undefined;
       if (recorded) {
         // Idempotent: this run's verdict was accepted already (the cursor moved past it).
@@ -825,12 +969,28 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
       if (pending) {
         // #973 3: a plain `{}` ingest and a Container run are different jobs; merging
         // either way would drop the run (or hand the plain job a run's verdict).
-        if ((containerIngestPayload(pending.payload) === null) !== (run === null)) {
+        // #988 2: two runs with different run ids are different jobs: merging would
+        // drop the second run silently.
+        const pendingRun = containerIngestPayload(pending.payload);
+        if (run !== null && pendingRun !== null && pendingRun !== "bad") {
+          if (pendingRun.run_id !== run.run_id) {
+            // #990 3: name the run that is waiting (the operator finishes it first).
+            return refuse(409, "ingest_run_pending", { pending_run_id: pendingRun.run_id });
+          }
+          // #990 3: one run id is one release; another slot / manifest is not a retry.
+          if (pendingRun.slot !== run.slot || pendingRun.manifest_key !== run.manifest_key) {
+            return refuse(409, "run_id_reused", { pending_run_id: pendingRun.run_id });
+          }
+        }
+        if (
+          (containerIngestPayload(pending.payload) === null) !== (run === null) ||
+          containerVerdictJob(pending) !== container
+        ) {
           return refuse(409, "plain_ingest_pending");
         }
         return ok({ item_id: pending.item_id, merged: true });
       }
-      const item = addItem(s, ctx, "ingest", req.channel, run ?? {}, null);
+      const item = addItem(s, ctx, "ingest", req.channel, run ?? {}, null, container);
       return ok({ item_id: item.item_id, merged: false });
     }
     case "rebuild": {
@@ -863,6 +1023,10 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
       if (!REQUEST_ID_RE.test(requestId)) return refuse(400, "bad_request_id");
       if (s.requests[requestId]) {
         const existing = Object.values(s.queue).find((i) => i.request_id === requestId);
+        // #986 1: one request id is one kind of job (never re-marked by a second enqueue).
+        if (existing && containerVerdictJob(existing) !== container) {
+          return refuse(409, "request_id_kind_mismatch");
+        }
         return ok({
           item_id: existing?.item_id ?? null,
           merged: true,
@@ -884,7 +1048,7 @@ export function enqueue(s: PublisherState, ctx: RuleContext, req: EnqueueRequest
         alert(s, ctx.now, "future_event_time", req.channel, `${requestId} ${eventTime}`);
         return refuse(422, "event_time_in_future");
       }
-      const item = addItem(s, ctx, "publish", req.channel, payload, requestId);
+      const item = addItem(s, ctx, "publish", req.channel, payload, requestId, container);
       s.requests[requestId] = {
         request_id: requestId,
         status: "accepted",
@@ -1225,6 +1389,8 @@ export function claim(s: PublisherState, ctx: RuleContext): RuleResult {
       payload: item.payload,
       request_id: item.request_id,
       attempts: item.attempts,
+      // #988 3: the DO's judgement; a Worker job runs only when this is not `false`.
+      container: containerVerdictJob(item),
     },
     lease_id: item.lease_id,
     lease_until: item.lease_until,
@@ -1235,6 +1401,9 @@ export function claim(s: PublisherState, ctx: RuleContext): RuleResult {
       (pointer.version_id === null ? undefined : s.versions[pointer.version_id])
         ?.publisher_commit ?? null,
     cursor: s.cursor[item.channel] ?? null,
+    // #963 3 (D-57-23): a prod job proves T descends from this (null: no pointer version).
+    pointer_base_tip:
+      (pointer.version_id === null ? undefined : s.versions[pointer.version_id])?.base_tip ?? null,
     // A rebuild of S is S's retry: S itself is built from the tip, the other holds stay.
     holds: themeHolds(s, item.channel)
       .filter((h) => !(item.kind === "rebuild" && h.slug === item.payload.slug))
@@ -1266,6 +1435,97 @@ export interface RegisterVersion {
    * `retry_rollback` job's verdict must be the ingest form.
    */
   gate?: GateSummary;
+  /**
+   * #973 5 (D-57-20): the DO cursor the caller proved `base_tip` to descend
+   * from on GitHub (null = no cursor yet). Must equal the stored cursor of
+   * the channel (shadow); without it the flip never moves the shadow cursor.
+   */
+  cursor_from?: string | null;
+  /** #973 6 (D-57-21): aggregate paths whose bytes are not GitHub's at `base_tip`. */
+  aggregates_unverified?: string[];
+  /** #963 3 (D-57-23): prod only (required there); internal op only, like the proofs above. */
+  prod_freshness?: ProdFreshnessProof;
+}
+
+/**
+ * #963 3 (D-57-23 ★): how old T (`base_tip`) may be on the prod channel.
+ * "Reachable from develop" alone also admits an old ancestor — one built by
+ * code from before a gate fix. So a prod version must be built from a T that
+ * descends from the base_tip of the version the prod pointer serves, and
+ * that is at most `maxBehindCommits` commits and `maxBehindMs` behind the
+ * develop tip. The time is develop's own history span (committer date of the
+ * tip minus T's, as GitHub reports them) plus the time since the check, so it
+ * keeps counting until the flip — the out-of-lease repair re-checks it too.
+ * Shadow is unchanged (D-57-20's forward-only cursor).
+ */
+export const PROD_FRESHNESS_LIMITS = Object.freeze({
+  maxBehindCommits: 50,
+  maxBehindMs: 2 * 60 * 60_000,
+});
+
+/**
+ * #963 3: what the job proved on GitHub before `register_version_internal`
+ * (prod; `prod-freshness.ts` `proveProdFreshness`). `pointer_base` = the
+ * pointer version's `base_tip` it compared T against (`compare
+ * pointer_base...T` = ahead | identical; null = no pointer version yet);
+ * `develop_tip` + `behind_by` = `compare T...develop` (`total_commits`; 0 =
+ * T is the tip); `behind_ms` = the tip's committer date minus T's (0 when
+ * `behind_by` is 0; never negative).
+ */
+export interface ProdFreshnessProof {
+  pointer_base: string | null;
+  develop_tip: string;
+  behind_by: number;
+  behind_ms: number;
+}
+
+export interface ProdFreshnessRecord extends ProdFreshnessProof {
+  checked_at: number;
+}
+
+/** #963 3: the proof's shape (null = malformed). */
+export function parseProdFreshness(raw: unknown, baseTip: string): ProdFreshnessProof | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const f = raw as Record<string, unknown>;
+  const pb = f.pointer_base;
+  if (pb !== null && (typeof pb !== "string" || !SHA1_RE.test(pb))) return null;
+  if (typeof f.develop_tip !== "string" || !SHA1_RE.test(f.develop_tip)) return null;
+  const n = f.behind_by;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return null;
+  const ms = f.behind_ms;
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return null;
+  // T is the tip exactly when nothing is behind it.
+  if ((n === 0) !== (f.develop_tip === baseTip)) return null;
+  if (n === 0 && ms !== 0) return null;
+  return {
+    pointer_base: pb as string | null,
+    develop_tip: f.develop_tip,
+    behind_by: n,
+    behind_ms: ms,
+  };
+}
+
+/**
+ * #963 3 (D-57-23): why a prod version may not commit / flip now (null =
+ * fresh enough). Run at register, ledger, flip and the out-of-lease repair.
+ * Never for shadow, and never for a rollback's flip back to an older
+ * version (that path is applyFlip `rollbackTarget`, not a new build).
+ */
+export function prodFreshnessProblem(
+  s: PublisherState,
+  v: { channel: Channel; prod_freshness?: ProdFreshnessRecord },
+  now: number,
+): string | null {
+  if (v.channel !== "prod") return null;
+  const f = v.prod_freshness;
+  if (f === undefined) return "prod_freshness_required";
+  const p = pointerOf(s, "prod");
+  const served = p.version_id === null ? undefined : s.versions[p.version_id];
+  if (f.pointer_base !== (served?.base_tip ?? null)) return "pointer_moved";
+  if (f.behind_by > PROD_FRESHNESS_LIMITS.maxBehindCommits) return "tip_too_far_behind";
+  const since = Math.max(0, now - f.checked_at);
+  if (f.behind_ms + since > PROD_FRESHNESS_LIMITS.maxBehindMs) return "tip_too_old";
+  return null;
 }
 
 /** #876: parse the gate summary of `register_version` (null = malformed). */
@@ -1433,18 +1693,98 @@ export const CONTAINER_OUTPUT_PROTECTED = false as boolean;
 /** A pipeline run's request / queue item id in its manifest (src/pipeline/run-release.ts). */
 export const CONTAINER_RUN_REQUEST_PREFIX = "shadow-run-";
 
-/**
- * #963 1: a job that carries a Container verdict: the shadow-build request
- * id, or a payload naming a pipeline run's release (`manifest_key`; a
- * GitHub run id alone is not one — stage-4 ingest jobs may carry that).
- */
-export function containerVerdictJob(item: Pick<QueueItem, "request_id" | "payload">): boolean {
-  if (
-    typeof item.request_id === "string" &&
-    item.request_id.startsWith(CONTAINER_RUN_REQUEST_PREFIX)
-  )
+/** The pre-#986 heuristic: a pipeline run's request id, or a payload naming its release. */
+function legacyContainerHeuristic(
+  requestId: string | null | undefined,
+  payload: Record<string, unknown> | undefined,
+): boolean {
+  if (typeof requestId === "string" && requestId.startsWith(CONTAINER_RUN_REQUEST_PREFIX))
     return true;
-  return Object.hasOwn(item.payload ?? {}, "manifest_key");
+  return Object.hasOwn(payload ?? {}, "manifest_key");
+}
+
+/**
+ * #986 1: what the public `enqueue` refuses (`container_job_internal_only`):
+ * any job the old heuristic would call a Container job, or an ingest whose
+ * payload names a run.
+ */
+function looksLikeContainerJob(
+  kind: JobKind,
+  requestId: string | null | undefined,
+  payload: Record<string, unknown>,
+): boolean {
+  if (kind === "ingest") {
+    const run = containerIngestPayload(payload);
+    return run !== null && run !== "bad";
+  }
+  return legacyContainerHeuristic(requestId, payload);
+}
+
+/**
+ * #963 1 / #986 1: a job that carries a Container verdict. Judged by the
+ * mark the DO stored at enqueue (`container`, set only by the internal op
+ * `enqueue_container`). A row stored before #986 has no mark and keeps the
+ * old heuristic (the shadow-build request id, or a payload naming a pipeline
+ * run's release): the live `shadow-run-` items stay Container jobs.
+ */
+export function containerVerdictJob(
+  item: Pick<QueueItem, "request_id" | "payload"> & { container?: boolean },
+): boolean {
+  if (typeof item.container === "boolean") return item.container;
+  return legacyContainerHeuristic(item.request_id, item.payload);
+}
+
+/**
+ * #986 1: a version's job mark: the version's own copy, else its queue item,
+ * else (item pruned, row stored before #986) the old heuristic on its request id.
+ */
+export function containerVersion(s: PublisherState, v: VersionRow): boolean {
+  if (typeof v.container === "boolean") return v.container;
+  const item = s.queue[v.queue_item_id];
+  if (item) return containerVerdictJob(item);
+  return legacyContainerHeuristic(v.request_id, undefined);
+}
+
+/**
+ * #973 6 (D-57-21 ★): a Container verdict may decide a non-shadow version
+ * only when every aggregate it serves is GitHub's own bytes at T (the job
+ * compared them; none came from the Container alone). Independent of
+ * `CONTAINER_OUTPUT_PROTECTED`: lifting that tripwire alone does not open
+ * Container-made aggregates. Shadow records them (the drill expects
+ * `_quality.json` to differ) and is never refused here.
+ */
+export function aggregateTrustProblem(
+  item: Pick<QueueItem, "request_id" | "payload"> & { container?: boolean },
+  channel: Channel,
+  unverified: readonly string[] | undefined,
+): string | null {
+  if (channel === "shadow" || !containerVerdictJob(item)) return null;
+  if (unverified === undefined) return "aggregate_trust_required";
+  return unverified.length > 0 ? "aggregate_unverified" : null;
+}
+
+/** #973 5/6: the optional proofs of `register_version` (400 on a bad shape). */
+function parseVersionProofs(
+  req: RegisterVersion,
+): { cursorFrom: string | null | undefined; aggregates: string[] | undefined } | RuleResult {
+  let cursorFrom: string | null | undefined;
+  if (Object.hasOwn(req, "cursor_from") && req.cursor_from !== undefined) {
+    const c = req.cursor_from;
+    if (c !== null && (typeof c !== "string" || !SHA1_RE.test(c)))
+      return refuse(400, "bad_cursor_from");
+    cursorFrom = c;
+  }
+  let aggregates: string[] | undefined;
+  if (req.aggregates_unverified !== undefined) {
+    const a: unknown = req.aggregates_unverified;
+    if (
+      !Array.isArray(a) ||
+      a.some((p) => typeof p !== "string" || !SERVED_EXACT_PATHS.includes(p))
+    )
+      return refuse(400, "bad_aggregates_unverified");
+    aggregates = [...new Set(a as string[])].sort();
+  }
+  return { cursorFrom, aggregates };
 }
 
 export function registerVersion(
@@ -1452,6 +1792,7 @@ export function registerVersion(
   ctx: RuleContext,
   leaseId: unknown,
   req: RegisterVersion,
+  opts: { container?: boolean } = {},
 ): RuleResult {
   const item = leasedItem(s, leaseId, ctx.now);
   if (!item) return staleLease();
@@ -1466,6 +1807,11 @@ export function registerVersion(
   if (themes.some((t) => !SLUG_RE.test(t))) return refuse(400, "bad_themes");
   const gate = req.gate === undefined ? null : parseGateSummary(req.gate);
   if (req.gate !== undefined && gate === null) return refuse(400, "bad_gate");
+  const proofs = parseVersionProofs(req);
+  if (isResult(proofs)) return proofs;
+  // #973 6 (D-57-21): before the tripwire, so it holds whatever the tripwire says.
+  const ap = aggregateTrustProblem(item, item.channel, proofs.aggregates);
+  if (ap) return refuse(409, ap, { aggregates_unverified: proofs.aggregates ?? null });
   // #963 1 (D-57-17): a Container verdict decides only shadow versions until
   // the stage-4 output protection exists. No version row = nothing to flip or repair.
   if (item.channel !== "shadow" && containerVerdictJob(item) && !CONTAINER_OUTPUT_PROTECTED) {
@@ -1477,6 +1823,25 @@ export function registerVersion(
   // #878 (b): after a cleared rollback hold, only the checked tip builds next.
   const unbound = tipBindingRefusal(s, ctx.now, item, req.base_tip, "register_version");
   if (unbound) return unbound;
+  // #973 5 (D-57-20): the proof is about the cursor the DO holds now.
+  const stored = s.cursor[item.channel] ?? null;
+  if (
+    item.channel === "shadow" &&
+    proofs.cursorFrom !== undefined &&
+    proofs.cursorFrom !== stored
+  ) {
+    return refuse(409, "cursor_moved", { cursor: stored });
+  }
+  // #963 3 (D-57-23): prod builds only from a fresh T; shadow never takes the proof.
+  let freshness: ProdFreshnessRecord | undefined;
+  if (req.prod_freshness !== undefined) {
+    if (item.channel !== "prod") return refuse(400, "prod_freshness_not_prod");
+    const f = parseProdFreshness(req.prod_freshness, req.base_tip);
+    if (f === null) return refuse(400, "bad_prod_freshness");
+    freshness = { ...f, checked_at: ctx.now };
+  }
+  const fp = prodFreshnessProblem(s, { channel: item.channel, prod_freshness: freshness }, ctx.now);
+  if (fp) return refuse(409, fp, prodFreshnessDetail(s, freshness));
   s.versions[req.version_id] = {
     version_id: req.version_id,
     channel: item.channel,
@@ -1498,8 +1863,80 @@ export function registerVersion(
     flip_seq: null,
     built_seq: s.seq,
     gate,
+    ...(proofs.cursorFrom !== undefined ? { cursor_from: proofs.cursorFrom } : {}),
+    ...(proofs.aggregates !== undefined ? { aggregates_unverified: proofs.aggregates } : {}),
+    ...(freshness !== undefined ? { prod_freshness: freshness } : {}),
+    container: opts.container === true || containerVerdictJob(item),
   };
   return ok({ build_epoch: item.claim_epoch });
+}
+
+/**
+ * #986 5 (D-57-20/21): the public `register_version` (`/api/publisher/:op`,
+ * a PUBLISHER_TOKEN caller). The proofs (`cursor_from`,
+ * `aggregates_unverified`) are the Worker's own computation, so a caller can
+ * never send them here (400 `internal_proof_field`), and a Container job is
+ * registered only through the internal `register_version_internal` (409
+ * `container_job_internal_only`): its proofs cannot be forged or left out.
+ */
+export function registerVersionPublic(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: RegisterVersion,
+): RuleResult {
+  if (hasProofField(req)) return refuse(400, "internal_proof_field");
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (containerVerdictJob(item)) return refuse(409, "container_job_internal_only");
+  return registerVersion(s, ctx, leaseId, req);
+}
+
+/**
+ * #986 5: the internal op only the Worker's own jobs call (shadow-build and
+ * ingest-verdict via shadow-commit; stage 4's Workflow), after computing the
+ * proofs themselves: `cursor_from` = the DO cursor of the claim they
+ * compared T against on GitHub (required), `aggregates_unverified` = the
+ * aggregates they found differing from T's blob (required for a Container job).
+ */
+export function registerVersionInternal(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: RegisterVersion,
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (!Object.hasOwn(req, "cursor_from") || req.cursor_from === undefined)
+    return refuse(400, "cursor_from_required");
+  if (containerVerdictJob(item) && req.aggregates_unverified === undefined)
+    return refuse(400, "aggregates_unverified_required");
+  // #1001 3 (stage-4 guard): the stage-3 rollback job's Vr is built from the
+  // Container's ingest release (D-57-21 aggregate trust, D-57-22 verdict
+  // binding), so its row carries the Container mark like an ingest's.
+  return registerVersion(s, ctx, leaseId, req, { container: item.kind === "rollback" });
+}
+
+function hasProofField(req: object): boolean {
+  return (
+    Object.hasOwn(req, "cursor_from") ||
+    Object.hasOwn(req, "aggregates_unverified") ||
+    Object.hasOwn(req, "prod_freshness")
+  );
+}
+
+/** #963 3: what an operator needs to see on a freshness refusal (passed through to the job's answer). */
+function prodFreshnessDetail(
+  s: PublisherState,
+  f: ProdFreshnessRecord | undefined,
+): Record<string, unknown> {
+  const p = pointerOf(s, "prod");
+  const served = p.version_id === null ? undefined : s.versions[p.version_id];
+  return {
+    pointer_base: served?.base_tip ?? null,
+    behind_by: f?.behind_by ?? null,
+    limits: { ...PROD_FRESHNESS_LIMITS },
+  };
 }
 
 function ownVersion(
@@ -1554,6 +1991,9 @@ export function ledgerCreated(
   // #884 (#886 review L2): the binding may have been set or moved after register.
   const unbound = tipBindingRefusal(s, ctx.now, item, v.base_tip, "ledger_created");
   if (unbound) return unbound;
+  // #963 3 (D-57-23): no commit on develop from a T that went stale since register.
+  const fresh = prodFreshnessProblem(s, v, ctx.now);
+  if (fresh) return refuse(409, fresh, prodFreshnessDetail(s, v.prod_freshness));
   if (typeof req.commit_sha !== "string" || !SHA1_RE.test(req.commit_sha)) {
     return refuse(400, "bad_commit_sha");
   }
@@ -1709,7 +2149,7 @@ function markOnRef(
     // up. X is on the ref (so it is the Publisher's commit, I11) but V is
     // never flipped: a rebuild from the ref tip publishes its bytes after
     // the gates, with a fresh manifest.
-    enqueueRebuild(s, ctx, v.channel, null, `abandoned ${v.version_id} found on ref`);
+    enqueueRebuild(s, ctx, v.channel, null, abandonedOnRefReason(v.version_id));
     return "abandoned";
   }
   if (v.state === "built") {
@@ -1832,7 +2272,11 @@ export function latestLiveLedger(s: PublisherState, channel: Channel): LedgerEnt
   return best;
 }
 
-function reconcileRequests(s: PublisherState, v: VersionRow, now: number): string[] {
+function reconcileRequests(
+  s: PublisherState,
+  v: VersionRow,
+  now: number,
+): { fixed: string[]; superseded: string[] } {
   // §4.4: requests whose ledger commits are in the flipped version's history.
   // A commit-less prod version's data_commit is the develop tip T: every
   // ledger commit seen on develop before it was built is in T's history.
@@ -1844,10 +2288,21 @@ function reconcileRequests(s: PublisherState, v: VersionRow, now: number): strin
         ? v.built_seq
         : null;
   const fixed: string[] = [];
+  const superseded: string[] = [];
   for (const e of Object.values(s.ledger)) {
     if (e.ref !== CHANNEL_REF[v.channel] || e.state !== "on_ref" || e.request_id === null) continue;
     if (upTo === null || e.seq > upTo) continue;
     const r = s.requests[e.request_id];
+    if (r && r.status === "failed" && v.channel === "shadow" && e.request_id !== v.request_id) {
+      // #988 1 / #990 2: on cf/shadow a flip serves its own tree, not a failed build's X
+      // under it: only the request's own version publishes it; any other flip (an
+      // ingest X', a later publish Y whose seq covers X) leaves it failed. Alert once.
+      if (!r.superseded_alerted) {
+        r.superseded_alerted = true;
+        superseded.push(e.request_id);
+      }
+      continue;
+    }
     if (r && r.status !== "published") {
       const wasFailed = r.status === "failed";
       r.status = "published";
@@ -1866,12 +2321,45 @@ function reconcileRequests(s: PublisherState, v: VersionRow, now: number): strin
     const t = s.timings[v.request_id];
     if (t && t.flipped_at === null) t.flipped_at = now;
   }
-  return fixed;
+  return { fixed, superseded };
+}
+
+/**
+ * #973 5 (D-57-20 ★): the shadow cursor only moves forward. A move to `to`
+ * needs the job's proof (`from` = the cursor it compared `to` against on
+ * GitHub) for exactly the cursor stored now; otherwise the cursor stays and
+ * the operator is told (`cursor_not_advanced`). Moving to the stored value
+ * itself is no move and needs no proof.
+ */
+function shadowCursorMoveAllowed(
+  s: PublisherState,
+  now: number,
+  from: string | null | undefined,
+  to: string,
+  what: string,
+): boolean {
+  const stored = s.cursor.shadow ?? null;
+  if (to === stored || (from !== undefined && from === stored)) return true;
+  alert(
+    s,
+    now,
+    "cursor_not_advanced",
+    "shadow",
+    from === undefined
+      ? `${what}: no cursor proof for ${to}; the cursor stays at ${stored}`
+      : `${what}: proved from ${from}, but the cursor is ${stored}; it stays`,
+  );
+  return false;
 }
 
 /** §5.4: the cursor moves to what this version was rebuilt from (stage 3: T on develop). */
-function advanceCursor(s: PublisherState, v: VersionRow): void {
+function advanceCursor(s: PublisherState, now: number, v: VersionRow): void {
   if (v.kind === "handback") return;
+  if (
+    v.channel === "shadow" &&
+    !shadowCursorMoveAllowed(s, now, v.cursor_from, v.base_tip, v.version_id)
+  )
+    return;
   if (v.publisher_commit === null) {
     s.cursor[v.channel] = v.base_tip;
     return;
@@ -1904,8 +2392,17 @@ function applyFlip(
   if (opts.rollbackTarget) return { epoch: pointer.epoch, fixed: [] };
   // #884 (#886 review L1): here, so a repair flip uses the binding up too.
   useTipBinding(s, ctx.now, v.channel, v.kind, v.base_tip);
-  advanceCursor(s, v);
-  const fixed = reconcileRequests(s, v, ctx.now);
+  advanceCursor(s, ctx.now, v);
+  const { fixed, superseded } = reconcileRequests(s, v, ctx.now);
+  for (const requestId of superseded) {
+    alert(
+      s,
+      ctx.now,
+      "request_commit_superseded_by_ingest",
+      v.channel,
+      `${requestId} in ${v.version_id}`,
+    );
+  }
   for (const requestId of fixed) {
     alert(
       s,
@@ -1948,6 +2445,11 @@ export function flip(
   if (rollbackHeld(s, v.channel) && item.kind !== "rollback") return refuse(409, "rollback_hold");
   const gp = gateProblem(item, v);
   if (gp) return refuse(409, gp);
+  const ap = aggregateTrustProblem(item, v.channel, v.aggregates_unverified);
+  if (ap) return refuse(409, ap);
+  // #963 3 (D-57-23): the age keeps counting until the flip (the repair re-checks it too).
+  const fresh = prodFreshnessProblem(s, v, ctx.now);
+  if (fresh) return refuse(409, fresh, prodFreshnessDetail(s, v.prod_freshness));
   // #878 (b): the binding may have been set after this version registered.
   const unbound = tipBindingRefusal(s, ctx.now, item, v.base_tip, "flip");
   if (unbound) return unbound;
@@ -1958,7 +2460,16 @@ export function flip(
   if (item.kind === "rebuild" && typeof item.payload.slug === "string") {
     delete s.holds[holdKey(v.channel, item.payload.slug)];
   }
-  if (item.kind === "rollback") finishRollback(s, ctx, item, v.channel, v.version_id);
+  if (item.kind === "rollback") {
+    finishRollback(s, ctx, item, v.channel, v.version_id);
+    // #1001 1: the item ends with the record, in this same step. A Worker that
+    // stops between flip and done would otherwise leave the item to its lease
+    // (pending again, ~30 min of defers). The lease id stays on the finished
+    // row so the job's `done(done)` that follows is answered ok (idempotent).
+    const lease = item.lease_id;
+    finish(s, item, "done", "done", ctx.now);
+    item.lease_id = lease;
+  }
   return ok({ epoch });
 }
 
@@ -1969,11 +2480,20 @@ export interface DoneRequest {
   /** For `unchanged`: the tip whose P equals the pointer version (cursor = tip, I2(1)). */
   tip?: string;
   /**
+   * For `unchanged` on shadow (#973 5, D-57-20): the DO cursor the caller
+   * proved `tip` to descend from on GitHub. A different cursor is refused
+   * (409 `cursor_moved`); without it the cursor stays (alert).
+   */
+  cursor_from?: string | null;
+  /**
    * For `held` (rollback only, #802 D-57-16): the themes whose restore would
    * delete served paths a bad version added (`planRevert().held`).
    * For `stuck` too (#877, required, may be empty): a stuck plan can ALSO
    * hold themes; they are merged into the record's `held_slugs`, so
    * `clear_rollback_hold` keeps requiring a checked `reverted_tip` (#805).
+   * #1001 2: `refused` / `held_slugs` also ride on `failed` of a rollback item
+   * (the DO answered 409 `stuck_after_commit` / `rollback_version_flipped`):
+   * recorded and named in the alert, never gating.
    */
   held_slugs?: string[];
   /**
@@ -1987,6 +2507,27 @@ export interface DoneRequest {
   failure?: { slug: string | null; gate: string; detail?: string };
 }
 
+/**
+ * #986 5: the public `done`. `cursor_from` is an internal proof (passed by
+ * `record_ingest_verdict` from the run's verdict it bound to the DO cursor,
+ * or by the Worker's own job through the internal `done_internal`), so a
+ * caller cannot send it (400 `internal_proof_field`); a Container job ends
+ * `unchanged` only through `record_ingest_verdict`.
+ */
+export function donePublic(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: DoneRequest,
+): RuleResult {
+  if (typeof req === "object" && req !== null && hasProofField(req))
+    return refuse(400, "internal_proof_field");
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (item && req?.outcome === "unchanged" && containerVerdictJob(item))
+    return refuse(409, "container_job_internal_only");
+  return done(s, ctx, leaseId, req);
+}
+
 export function done(
   s: PublisherState,
   ctx: RuleContext,
@@ -1994,7 +2535,11 @@ export function done(
   req: DoneRequest,
 ): RuleResult {
   const item = leasedItem(s, leaseId, ctx.now);
-  if (!item) return staleLease();
+  if (!item) {
+    // #1001 1: `flip` already ended this rollback item; its `done(done)` is a no-op.
+    if (req.outcome === "done" && finishedByFlip(s, leaseId)) return ok({ idempotent: true });
+    return staleLease();
+  }
   const { now } = ctx;
   switch (req.outcome) {
     case "done": {
@@ -2007,6 +2552,24 @@ export function done(
     }
     case "unchanged": {
       if (typeof req.tip !== "string" || !SHA1_RE.test(req.tip)) return refuse(400, "bad_tip");
+      const from = req.cursor_from;
+      if (from !== undefined && from !== null && (typeof from !== "string" || !SHA1_RE.test(from)))
+        return refuse(400, "bad_cursor_from");
+      if (
+        item.channel === "shadow" &&
+        from !== undefined &&
+        from !== (s.cursor[item.channel] ?? null)
+      ) {
+        return refuse(409, "cursor_moved", { cursor: s.cursor[item.channel] ?? null });
+      }
+      const tip = req.tip;
+      const moveCursor = (): void => {
+        if (
+          item.channel !== "shadow" ||
+          shadowCursorMoveAllowed(s, now, from, tip, `${item.kind} ${item.item_id} unchanged`)
+        )
+          s.cursor[item.channel] = tip;
+      };
       if (item.kind === "publish") return refuse(409, "publish_must_flip");
       if (rollbackHeld(s, item.channel) && item.kind !== "rollback")
         return refuse(409, "rollback_hold");
@@ -2037,19 +2600,19 @@ export function done(
             ),
           );
         }
-        s.cursor[item.channel] = req.tip;
+        moveCursor();
         finish(s, item, "done", "unchanged", now);
         finishRollback(s, ctx, item, item.channel, null);
-        return ok({ cursor: req.tip, rollback: "unchanged" });
+        return ok({ cursor: s.cursor[item.channel] ?? null, rollback: "unchanged" });
       }
       // #878 (b): unchanged at another tip than the checked one is refused too.
       const unbound = tipBindingRefusal(s, now, item, req.tip, "done(unchanged)");
       if (unbound) return unbound;
       useTipBinding(s, now, item.channel, item.kind, req.tip);
-      s.cursor[item.channel] = req.tip;
+      moveCursor();
       s.unattributable[item.channel] = null;
       finish(s, item, "done", "unchanged", now);
-      return ok({ cursor: req.tip });
+      return ok({ cursor: s.cursor[item.channel] ?? null });
     }
     case "held":
       return rollbackHeldOutcome(s, ctx, item, req.held_slugs);
@@ -2088,7 +2651,10 @@ export function done(
           now,
           "job_failed",
           item.channel,
-          `${item.kind} ${item.item_id}${f ? ` ${f.gate} ${f.slug}` : ""}`,
+          clip(
+            `${item.kind} ${item.item_id}${f ? ` ${f.gate} ${f.slug}` : ""}` +
+              (item.kind === "rollback" ? rollbackStopNote(s, item, req) : ""),
+          ),
         );
       }
       if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", now);
@@ -2099,6 +2665,52 @@ export function done(
     default:
       return refuse(400, "bad_outcome");
   }
+}
+
+/** #1001 1: the rollback item `flip` finished, found by the lease it held. */
+function finishedByFlip(s: PublisherState, leaseId: unknown): boolean {
+  if (typeof leaseId !== "string" || leaseId === "") return false;
+  return Object.values(s.queue).some(
+    (i) =>
+      i.kind === "rollback" &&
+      i.state === "done" &&
+      i.outcome === "done" &&
+      i.lease_id === leaseId &&
+      Object.values(s.versions).some((v) => v.queue_item_id === i.item_id && v.flipped_at !== null),
+  );
+}
+
+/**
+ * #1001 2: a rollback job that ends `failed` after the DO refused its
+ * `done(stuck|held)` (409 `stuck_after_commit` / `rollback_version_flipped`)
+ * says what the plan refused and which themes it would have held. Kept on the
+ * record (held themes keep `clear_rollback_hold` asking for a checked tip) and
+ * named in the alert; best effort, a malformed list is ignored.
+ */
+function rollbackStopNote(s: PublisherState, item: QueueItem, req: DoneRequest): string {
+  const r = rollbackOf(s, item);
+  const max = PUBLISHER_LIMITS.maxHeldSlugs;
+  const refused = Array.isArray(req.refused)
+    ? req.refused
+        .filter(
+          (x) =>
+            typeof x === "object" &&
+            x !== null &&
+            typeof x.path === "string" &&
+            typeof x.reason === "string",
+        )
+        .slice(0, max)
+        .map((x) => ({ path: clip(x.path), reason: clip(x.reason) }))
+    : [];
+  const held = req.held_slugs === undefined ? [] : (parseHeldSlugs(req.held_slugs, true) ?? []);
+  if (r && refused.length > 0) r.stuck_refusals = refused;
+  if (r && held.length > 0) r.held_slugs = [...new Set([...(r.held_slugs ?? []), ...held])].sort();
+  return (
+    (held.length > 0 ? `; held: ${held.join(", ")}` : "") +
+    (refused.length > 0
+      ? `; refused: ${refused.map((x) => `${x.path} (${x.reason})`).join(", ")}`
+      : "")
+  );
 }
 
 /** §5.5: the image does not cover T yet — wait (not an attempt), at most 30 min, then fail + alert. */
@@ -2196,7 +2808,12 @@ export function repairCandidates(s: PublisherState, now: number): VersionRow[] {
 }
 
 /** Conditions 1–3 of §4.3, read from the state as it is NOW (call after the async read, S4). */
-export function repairConditions(s: PublisherState, v: VersionRow): string[] {
+export function repairConditions(
+  s: PublisherState,
+  v: VersionRow,
+  /** #963 3: the repair's clock. Omitted (tests) = fail closed on any prod age. */
+  now: number = Number.POSITIVE_INFINITY,
+): string[] {
   const reasons: string[] = [];
   if (rollbackHeld(s, v.channel)) reasons.push("1: rollback hold");
   for (const slug of v.themes) {
@@ -2221,11 +2838,22 @@ export function repairConditions(s: PublisherState, v: VersionRow): string[] {
   // (record_ingest_verdict moves the cursor and stores the verdict with it);
   // a repair flip after a stop between the ref update and the record would
   // move the cursor without a verdict. Superseded + a rebuild alert instead.
-  if (v.kind === "ingest" && containerVerdictJob(item)) {
+  const container = containerVersion(s, v);
+  if (v.kind === "ingest" && container) {
     reasons.push("7: a Container ingest version flips only in its job");
   }
   const gp = gateProblem(item, v);
   if (gp) reasons.push(`6: ${gp}`);
+  // #973 6 (D-57-21): outside the lease too.
+  const ap = aggregateTrustProblem(
+    { request_id: v.request_id, payload: item.payload ?? {}, container },
+    v.channel,
+    v.aggregates_unverified,
+  );
+  if (ap) reasons.push(`8: ${ap}`);
+  // #963 3 (D-57-23): outside the lease too (superseded + rebuild from the tip).
+  const fresh = prodFreshnessProblem(s, v, now);
+  if (fresh) reasons.push(`9: ${fresh}`);
   return reasons;
 }
 
@@ -2247,7 +2875,7 @@ export function applyRepair(
   if (v.committed_at === null || ctx.now - v.committed_at < PUBLISHER_LIMITS.repairGraceMs) {
     return ok({ action: "skipped", state: v.state });
   }
-  const reasons = repairConditions(s, v);
+  const reasons = repairConditions(s, v, ctx.now);
   if (!manifest.ok) reasons.push(...manifest.reasons.map((r) => `4: ${r}`));
   // #884: the manifest still serves exactly the bytes the verdict passed.
   else if (v.kind !== "handback" && manifest.files_sha256 !== v.gate?.files_sha256) {
@@ -2934,4 +3562,173 @@ export function themesOfPaths(paths: Iterable<string>): string[] {
     if (slug !== null) out.add(slug);
   }
   return [...out].sort();
+}
+
+// ---------------------------------------- #999 stage-3 rollback job + drill
+
+/** #999: the version fields the stage-3 rollback job plans the revert from. */
+export interface RollbackJobVersionRow {
+  version_id: string;
+  kind: JobKind;
+  state: VersionState;
+  manifest_key: string | null;
+  publisher_commit: string | null;
+  base_tip: string;
+  flip_seq: number | null;
+}
+
+function rollbackJobRow(v: VersionRow): RollbackJobVersionRow {
+  return {
+    version_id: v.version_id,
+    kind: v.kind,
+    state: v.state,
+    manifest_key: v.manifest_key,
+    publisher_commit: v.publisher_commit,
+    base_tip: v.base_tip,
+    flip_seq: v.flip_seq,
+  };
+}
+
+/**
+ * #999: the stage-3 rollback job runs on the shadow channel only (prod stays
+ * closed). #1001 3: pinned by a contract test — moving it to prod needs the
+ * stage-4 work of D-57-21 (Container aggregates are not trusted for prod) and
+ * D-57-22 (a Container verdict is bound to the DO cursor and T) first.
+ */
+export const ROLLBACK_JOB_CHANNEL: Channel = "shadow";
+/** #999: at most this many extra version rows per `rollback_plan_input` call. */
+export const ROLLBACK_PLAN_MAX_VERSIONS = 64;
+
+/**
+ * #999 (internal, read-only): before the stage-3 rollback job claims
+ * anything, is the named rollback one it may run — on shadow, still
+ * `reverting`, its own item pending (not leased by another call)? The
+ * answer also carries the DO's shadow cursor, which the job binds the
+ * ingest-form verdict to before the claim. Refusals write nothing.
+ */
+export function rollbackRunPrecheck(
+  s: PublisherState,
+  ctx: RuleContext,
+  req: { rollback_id?: unknown },
+): RuleResult {
+  const id = req.rollback_id;
+  if (typeof id !== "string" || id.length === 0 || id.length > 64)
+    return refuse(400, "bad_rollback_id");
+  const r = s.rollbacks[id];
+  if (!r) return refuse(404, "unknown_rollback");
+  if (r.channel !== ROLLBACK_JOB_CHANNEL) return refuse(409, "rollback_job_shadow_only");
+  if (r.state !== "reverting") return refuse(409, "rollback_not_reverting", { state: r.state });
+  const item = s.queue[r.queue_item_id];
+  if (!item || item.kind !== "rollback" || rollbackOf(s, item) !== r)
+    return refuse(409, "rollback_item_missing");
+  if (item.state === "leased" && item.lease_until !== null && item.lease_until > ctx.now)
+    return refuse(409, "rollback_running");
+  if (item.state !== "pending" && item.state !== "leased")
+    return refuse(409, "rollback_item_missing", { item_state: item.state });
+  return ok({
+    rollback_id: r.rollback_id,
+    to_version_id: r.to_version_id,
+    item_id: item.item_id,
+    attempts: item.attempts,
+    retry: item.payload.retry === true,
+    cursor: s.cursor[r.channel] ?? null,
+  });
+}
+
+/**
+ * #999 (internal, read-only, lease-bound): what the leased stage-3 rollback
+ * job needs to plan the revert (design 57 §7 step 2): the record, Vp's row,
+ * the bad versions' rows in the record's (flip) order, and — for the bad
+ * versions' parents named by their manifests — the rows asked for in
+ * `version_ids` (same channel only; null when unknown).
+ */
+export function rollbackPlanInput(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: { version_ids?: unknown },
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (item.kind !== "rollback") return refuse(409, "not_a_rollback_job");
+  if (item.channel !== ROLLBACK_JOB_CHANNEL) return refuse(409, "rollback_job_shadow_only");
+  const r = rollbackOf(s, item);
+  if (!r || r.state !== "reverting" || r.queue_item_id !== item.item_id)
+    return refuse(409, "rollback_not_reverting", { state: r?.state ?? null });
+  if (pointerOf(s, item.channel).version_id !== r.to_version_id) {
+    return refuse(409, "pointer_not_on_rollback_target", {
+      pointer_version_id: pointerOf(s, item.channel).version_id,
+    });
+  }
+  const raw = req.version_ids ?? [];
+  if (
+    !Array.isArray(raw) ||
+    raw.length > ROLLBACK_PLAN_MAX_VERSIONS ||
+    !raw.every((x) => typeof x === "string" && VERSION_ID_RE.test(x))
+  )
+    return refuse(400, "bad_version_ids");
+  const rowOf = (id: string): RollbackJobVersionRow | null => {
+    const v = s.versions[id];
+    return v && v.channel === item.channel ? rollbackJobRow(v) : null;
+  };
+  return ok({
+    rollback: {
+      rollback_id: r.rollback_id,
+      to_version_id: r.to_version_id,
+      bad_version_ids: [...r.bad_version_ids],
+      slug: r.slug,
+      retry: item.payload.retry === true,
+    },
+    target: rowOf(r.to_version_id),
+    bad: r.bad_version_ids.map((id) => ({ version_id: id, row: rowOf(id) })),
+    versions: Object.fromEntries((raw as string[]).map((id) => [id, rowOf(id)])),
+  });
+}
+
+/**
+ * #999 (D-57-26 ★a, stage-3 acceptance A3): the shadow-only drill "commit
+ * succeeded, flip failed". Internal op, called only by the theme-build
+ * shadow job (`shadow-build.ts`) when the operator asked for
+ * `drill: "skip_flip"` behind PUBLISHER_TOKEN. The leased theme-build item's
+ * own version is committed on cf/shadow (ref updated, `committed`); instead
+ * of the flip the item ends `failed` — exactly the state a job that died
+ * between `ref_updated` and `flip` leaves after its lease. Nothing is
+ * flipped here: the §4.3 repair alarm must flip the version (5–10 min), and
+ * §4.4 then marks the request published again (`request_published_after_failure`).
+ * A visible `drill_skip_flip` alert names the version. Refused off shadow,
+ * for any other job kind (a rollback or Container ingest version is never
+ * repaired: conditions 5 and 7), and for a version that is not committed.
+ */
+export function drillSkipFlip(
+  s: PublisherState,
+  ctx: RuleContext,
+  leaseId: unknown,
+  req: { version_id?: unknown },
+): RuleResult {
+  const item = leasedItem(s, leaseId, ctx.now);
+  if (!item) return staleLease();
+  if (item.channel !== "shadow") return refuse(409, "drill_shadow_only");
+  if (item.kind !== "publish" || !containerVerdictJob(item))
+    return refuse(409, "drill_theme_build_only");
+  const v = ownVersion(s, item, req.version_id);
+  if (isResult(v)) return v;
+  if (v.channel !== "shadow") return refuse(409, "drill_shadow_only");
+  if (v.state !== "committed" || v.publisher_commit === null || v.flipped_at !== null)
+    return refuse(409, "drill_not_committed", { state: v.state });
+  alert(
+    s,
+    ctx.now,
+    "drill_skip_flip",
+    "shadow",
+    `${item.request_id ?? item.item_id}: ${v.version_id} committed as ${v.publisher_commit}; ` +
+      "flip skipped on purpose (drill) — the repair alarm should flip it within 5–10 min",
+  );
+  finish(s, item, "failed", "drill: skip_flip", ctx.now);
+  setRequestStatus(s, item.request_id, "failed", ctx.now);
+  return ok({
+    version_id: v.version_id,
+    commit_sha: v.publisher_commit,
+    committed_at: v.committed_at,
+    repair_after: (v.committed_at ?? ctx.now) + PUBLISHER_LIMITS.repairGraceMs,
+  });
 }

@@ -62,6 +62,8 @@ const APP_ENV = {
   GITHUB_APP_INSTALLATION_ID: "197390234",
 };
 const BOT = "paperpilot-publisher-taichiiiiiiii[bot]";
+/** #986 1: what the internal `enqueue_container` op passes (the job is marked). */
+const MARKED = { container: true } as const;
 const ALPHA = `${SERVED_REPO_PREFIX}themes/alpha/lineage.json`;
 const BETA = `${SERVED_REPO_PREFIX}themes/beta/lineage.json`;
 const BETA_FEED = `${SERVED_REPO_PREFIX}themes/beta/feed.xml`;
@@ -384,6 +386,12 @@ describe("runIngestVerdict: the happy path records, commits and advances the cur
     if (!out.ok) return;
     expect(gh.fileAt(out.commit_sha!, SERVED_EXACT_PATHS[0]!)).toBe('{"agg":"rebuilt"}\n');
     expect(state().ingest_verdicts[r.run]!.rebuild_match).toBe(false);
+    // #973 5/6 (D-57-20/21): the version keeps the cursor proof and names the
+    // aggregate that only the Container vouches for (refused off shadow).
+    expect(state().versions[out.version_id!]).toMatchObject({
+      cursor_from: C,
+      aggregates_unverified: [SERVED_EXACT_PATHS[0]],
+    });
   });
 
   it("cf/shadow's tip is the pointer's commit and a later release leaves P alone: no commit, done(unchanged), the cursor moves to T2", async () => {
@@ -592,7 +600,7 @@ describe("DO rules: the binding is the DO's, atomic, and the tripwire stays", ()
     const s = emptyPublisherState();
     s.cursor.shadow = C;
     const c = ctx();
-    expect(enqueue(s, c, { kind: "ingest", channel: "shadow", payload }).status).toBe(200);
+    expect(enqueue(s, c, { kind: "ingest", channel: "shadow", payload }, MARKED).status).toBe(200);
     const lease = claim(s, c).body.lease_id as string;
     const before = JSON.stringify(s);
     for (const cur of [C2, T]) {
@@ -629,7 +637,7 @@ describe("DO rules: the binding is the DO's, atomic, and the tripwire stays", ()
     const s = emptyPublisherState();
     s.cursor.shadow = C;
     const c = ctx();
-    enqueue(s, c, { kind: "ingest", channel: "shadow", payload });
+    enqueue(s, c, { kind: "ingest", channel: "shadow", payload }, MARKED);
     const claimed = claim(s, c).body;
     const lease = claimed.lease_id as string;
     const vid = "v-20261226T000000Z-abcdef";
@@ -689,12 +697,14 @@ describe("DO rules: the binding is the DO's, atomic, and the tripwire stays", ()
   it("container_verdict_unprotected: a Container ingest run is still refused on a non-shadow channel", () => {
     const s = emptyPublisherState();
     const c = ctx(["shadow", "prod"]);
-    expect(enqueue(s, c, { kind: "ingest", channel: "prod", payload }).status).toBe(200);
+    expect(enqueue(s, c, { kind: "ingest", channel: "prod", payload }, MARKED).status).toBe(200);
     const lease = claim(s, c).body.lease_id as string;
     const r = registerVersion(s, c, lease, {
       version_id: "v-20261226T000000Z-abcdef",
       base_tip: T,
       will_commit: true,
+      // #973 6: even with every aggregate GitHub's own bytes, the tripwire refuses.
+      aggregates_unverified: [],
       gate: {
         schema: GATE_VERDICT_SCHEMA,
         mode: "ingest",
@@ -712,8 +722,12 @@ describe("DO rules: the binding is the DO's, atomic, and the tripwire stays", ()
     const s = emptyPublisherState();
     const c = ctx();
     expect(
-      enqueue(s, c, { kind: "ingest", channel: "shadow", payload: { ...payload, cursor: C } })
-        .status,
+      enqueue(
+        s,
+        c,
+        { kind: "ingest", channel: "shadow", payload: { ...payload, cursor: C } },
+        MARKED,
+      ).status,
     ).toBe(400);
     expect(enqueue(s, c, { kind: "ingest", channel: "shadow", payload: {} }).status).toBe(200);
   });
@@ -797,7 +811,7 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     const s = emptyPublisherState();
     s.cursor.shadow = C;
     const c = ctx(() => now);
-    enqueue(s, c, { kind: "ingest", channel: "shadow", payload });
+    enqueue(s, c, { kind: "ingest", channel: "shadow", payload }, MARKED);
     const claimed = claim(s, c).body;
     const lease = claimed.lease_id as string;
     const tree = gh.commits.get(T)!.tree;
@@ -810,7 +824,13 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
       files_sha256: FILES,
       gates: GATE_IDS.map((id) => ({ id, status: "passed" })),
     };
-    registerVersion(s, c, lease, { version_id: vid, base_tip: T, will_commit: true, gate });
+    registerVersion(s, c, lease, {
+      version_id: vid,
+      base_tip: T,
+      will_commit: true,
+      gate,
+      cursor_from: C, // #973 5: the job compared C...T on GitHub
+    });
     ledgerCreated(s, c, lease, {
       version_id: vid,
       commit_sha: X,
@@ -1097,7 +1117,13 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     tick(k.s, k.c);
     const c2 = claim(k.s, k.c).body;
     const lease2 = c2.lease_id as string;
-    registerVersion(k.s, k.c, lease2, { version_id: vid2, base_tip: T, will_commit: true, gate });
+    registerVersion(k.s, k.c, lease2, {
+      version_id: vid2,
+      base_tip: T,
+      will_commit: true,
+      gate,
+      cursor_from: C,
+    });
     ledgerCreated(k.s, k.c, lease2, {
       version_id: vid2,
       commit_sha: X2,
@@ -1213,20 +1239,52 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     expect(k.stateOf("x0")).toBe("committed");
   });
 
-  it("#973: a repair's rebuild that an abandoned commit found on the ref also asked for stays pending", () => {
-    const k = onChain([{ id: "x1" }, { id: "gone", state: "abandoned" }]);
+  /** x1 → gone (abandoned, found on the ref: S6) → y; both committed ones refused by repair. */
+  function abandonedMidChain(kind: "ingest" | "publish") {
+    const k = onChain([{ id: "x1" }, { id: "gone", state: "abandoned", kind }, { id: "y" }]);
     expect(k.repair("x1").body).toMatchObject({ action: "superseded" });
     const seen = refObserved(k.s, k.c, k.lease, {
       channel: "shadow",
       commits: { [shaOf(1)]: true },
     });
     expect(seen.body).toMatchObject({ commits: { [shaOf(1)]: "abandoned" } });
-    expect(k.record().status).toBe(200);
+    expect(k.repair("y").body).toMatchObject({ action: "superseded" });
     expect(k.rebuilds()).toMatchObject([
       {
         state: "pending",
-        payload: { reason: "repair refused x1", also: ["abandoned gone found on ref"] },
+        payload: {
+          reason: "repair refused x1",
+          also: ["abandoned gone found on ref", "repair refused y"],
+        },
       },
+    ]);
+    return k;
+  }
+
+  it("#986 2: an abandoned INGEST found on the ref mid-chain is a link: the flip settles its rebuild and the repair rebuilds below it", () => {
+    // Before #986 the walk stopped at `gone`: the rebuild stayed pending (y's reason and
+    // gone's S6 reason), was claimed ahead of the next job and ended in a timeout alert.
+    const k = abandonedMidChain("ingest");
+    expect(k.record().status).toBe(200);
+    expect(k.stateOf(vid)).toBe("flipped");
+    expect(k.stateOf("gone")).toBe("abandoned");
+    expect(k.rebuilds()).toMatchObject([{ state: "done", outcome: "settled_by_flip" }]);
+  });
+
+  it("#986 2: an abandoned version of another kind (a theme build's bytes) still stops the walk and keeps its rebuild", () => {
+    const k = abandonedMidChain("publish");
+    expect(k.record().status).toBe(200);
+    expect(k.rebuilds()).toMatchObject([{ state: "pending" }]);
+  });
+
+  it("#986 2: an abandoned ingest whose commit is NOT known on the ref stops the walk", () => {
+    const k = onChain([{ id: "x1" }, { id: "gone", state: "abandoned" }, { id: "y" }]);
+    k.s.ledger[shaOf(1)]!.state = "not_on_ref";
+    expect(k.repair("x1").body).toMatchObject({ action: "superseded" });
+    expect(k.repair("y").body).toMatchObject({ action: "superseded" });
+    expect(k.record().status).toBe(200);
+    expect(k.rebuilds()).toMatchObject([
+      { state: "pending", payload: { reason: "repair refused x1", also: ["repair refused y"] } },
     ]);
   });
 
@@ -1314,7 +1372,7 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
     const a = emptyPublisherState();
     expect(enqueue(a, c, { kind: "ingest", channel: "shadow", payload: {} }).status).toBe(200);
     const before = JSON.stringify(a);
-    expect(enqueue(a, c, { kind: "ingest", channel: "shadow", payload })).toMatchObject({
+    expect(enqueue(a, c, { kind: "ingest", channel: "shadow", payload }, MARKED)).toMatchObject({
       status: 409,
       body: { error: "plain_ingest_pending" },
     });
@@ -1323,11 +1381,101 @@ describe("#973 1b/1c/3: repair, `unchanged` against the pointer, plain vs run in
       merged: true,
     });
     const b = emptyPublisherState();
-    expect(enqueue(b, c, { kind: "ingest", channel: "shadow", payload }).status).toBe(200);
+    expect(enqueue(b, c, { kind: "ingest", channel: "shadow", payload }, MARKED).status).toBe(200);
     expect(enqueue(b, c, { kind: "ingest", channel: "shadow", payload: {} })).toMatchObject({
       status: 409,
       body: { error: "plain_ingest_pending" },
     });
     expect(Object.keys(b.queue)).toHaveLength(1);
+  });
+});
+
+/** #990 4: the DO says `container:false` for the claimed item → defer, read nothing. */
+function claimMarkedPlain(): { afterClaim: () => { gh: number; r2: number } } {
+  let claimedAt: { gh: number; r2: number } | null = null;
+  let r2 = 0;
+  const realGet = bucket.get.bind(bucket);
+  bucket.get = async (key: string) => {
+    r2 += 1;
+    return realGet(key);
+  };
+  const real = publisher;
+  publisher = async (op, body) => {
+    const res = await real(op, body);
+    if (op !== "claim") return res;
+    const j = (await res.json()) as { item?: { container?: boolean } | null };
+    if (j.item) j.item.container = false;
+    claimedAt = { gh: gh.requests.length, r2 };
+    return new Response(JSON.stringify(j), { status: res.status });
+  };
+  return {
+    afterClaim: () => ({
+      gh: gh.requests.length - claimedAt!.gh,
+      r2: r2 - claimedAt!.r2,
+    }),
+  };
+}
+
+describe("#990 4: claim says container:false", () => {
+  it("defers with no_stage3_handler and reads neither GitHub nor R2 after the claim", async () => {
+    const r = writeIngestRun(T, C);
+    const probe = claimMarkedPlain();
+    const out = await runIngestVerdict(deps(), input(r));
+    expect(out).toMatchObject({ ok: false, stage: "job", error: "no_stage3_handler" });
+    expect(probe.afterClaim()).toEqual({ gh: 0, r2: 0 });
+    expect(repoWrites()).toEqual([]);
+    expect(shadowTip()).toBe(S);
+    expect(Object.values(state().queue).map((i) => i.state)).toEqual(["pending"]);
+  });
+});
+
+describe("#990 3: ingest_run_pending names pending_run_id to the operator", () => {
+  const pendA = async () => {
+    const a = writeIngestRun(T, C);
+    const enq = await publisher("enqueue_container", {
+      kind: "ingest",
+      channel: "shadow",
+      payload: { ...input(a) },
+    });
+    expect(enq.status).toBe(200);
+    return a;
+  };
+
+  it("runIngestVerdict(B) while A is pending: enqueue stage, pending_run_id = A", async () => {
+    const a = await pendA();
+    const b = writeIngestRun(T, C);
+    const out = await runIngestVerdict(deps(), input(b));
+    expect(out).toMatchObject({
+      ok: false,
+      stage: "enqueue",
+      error: "ingest_run_pending",
+      pending_run_id: a.run,
+    });
+  });
+
+  it("the route's 409 body carries pending_run_id", async () => {
+    const a = await pendA();
+    const b = writeIngestRun(T, C);
+    const res = await createPublisherJobsHandler({
+      publisher: () => publisher,
+      fetch: gh.fetch,
+      now: () => clock,
+      sleep: async () => {},
+    })(
+      new Request("https://api.test/api/publisher-jobs/ingest-verdict", {
+        method: "POST",
+        headers: { authorization: "Bearer tok", "content-type": "application/json" },
+        body: JSON.stringify(input(b)),
+      }),
+      {
+        ...APP_ENV,
+        PUBLISHER_ENABLED: "1",
+        PUBLISHER_TOKEN: "tok",
+        RELEASES_BUCKET: bucket,
+      } as unknown as Env,
+      "ingest-verdict",
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "ingest_run_pending", pending_run_id: a.run });
   });
 });

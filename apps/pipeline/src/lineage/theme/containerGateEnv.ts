@@ -120,6 +120,8 @@ export function ingestGateRequest(
 ): IngestGateRequest | "invalid" | null {
   const mode = env[RUN_GATE_MODE_ENV];
   if (mode === undefined) return null;
+  // #992: the replay form is its own request (replayGateRequest).
+  if (mode === RUN_GATE_MODE_REPLAY) return null;
   if (mode !== RUN_GATE_MODE_INGEST) return "invalid";
   const base = gateRequest(env);
   const cursor = env[RUN_GATE_CURSOR_ENV];
@@ -129,4 +131,47 @@ export function ingestGateRequest(
   if (!SHA1_RE.test(cursor) || !SHA1_RE.test(cursorTree)) return "invalid";
   if (cursor === base.tip && cursorTree !== base.tree) return "invalid";
   return { tip: base.tip, tree: base.tree, cursor, cursorTree };
+}
+
+/**
+ * #992 (design 57 §5.6, D-57-24): the REPLAY form of the Container gate. Set
+ * by the pipeline Durable Object only (apps/api container-env.ts
+ * PIPELINE_GATE_MODE_ENV = `replay`, PIPELINE_GATE_PROMOTED_ENV /
+ * _PROMOTED_TREE_ENV; pinned equal by a test), for a start whose `gate` has
+ * `mode: "replay"`. The wrapper runs NO theme CLI: it fetches T = P^ (the
+ * gate's `tip`) and GitHub's promote commit P (`promoted`), checks both trees,
+ * takes P^..P's theme-directory files (P's bytes) as the candidate and gates
+ * it in the publish form on T, with P's quality-table `as_of` as the event
+ * time. The verdict is T's (tip = base = P^), like any publish-form run.
+ */
+export const RUN_GATE_MODE_REPLAY = "replay";
+export const RUN_GATE_PROMOTED_ENV = "PAPERPILOT_RUN_GATE_PROMOTED";
+export const RUN_GATE_PROMOTED_TREE_ENV = "PAPERPILOT_RUN_GATE_PROMOTED_TREE";
+
+/** #992: T = P^ (the publish form's base) with its tree, and GitHub's promote commit P with its tree. */
+export interface ReplayGateRequest {
+  tip: string;
+  tree: string;
+  promoted: string;
+  promotedTree: string;
+}
+
+/**
+ * #992: the run's replay request from env. `null` = not a replay run. A
+ * replay mode with a missing or malformed id, or P = T, is `"invalid"`: the
+ * wrapper reports `usage` and gates nothing (it never falls back to a theme
+ * build).
+ */
+export function replayGateRequest(
+  env: Readonly<Record<string, string | undefined>>,
+): ReplayGateRequest | "invalid" | null {
+  if (env[RUN_GATE_MODE_ENV] !== RUN_GATE_MODE_REPLAY) return null;
+  const base = gateRequest(env);
+  const promoted = env[RUN_GATE_PROMOTED_ENV];
+  const promotedTree = env[RUN_GATE_PROMOTED_TREE_ENV];
+  if (base === null || typeof promoted !== "string" || typeof promotedTree !== "string")
+    return "invalid";
+  if (!SHA1_RE.test(promoted) || !SHA1_RE.test(promotedTree)) return "invalid";
+  if (promoted === base.tip || promotedTree === base.tree) return "invalid";
+  return { tip: base.tip, tree: base.tree, promoted, promotedTree };
 }
