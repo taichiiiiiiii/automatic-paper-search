@@ -1056,6 +1056,39 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 10. **影の cursor は前にしか進まない（#973 の 5、D-57-20）**: theme build の影（`shadow-build`）が `cursor_regress` で `failed` になったら、その run は `/api/publisher/state` の `cursor.shadow` より古い（または横の）develop の commit で作られている。何も書かれていない。今の develop の先端で run を作り直して渡す。`cursor_moved` は、仕事が claim してから登録するまでに cursor が動いたとき（何も書いていない）。#986 から item は列に戻る（`item_outcome: "retry"`）ので、**同じ本文でもう一度呼ぶ**。次の呼び出しは新しい cursor で T を比べ直し、T がその子孫なら commit、古ければ `cursor_regress` で `failed` になる（そのときは上のとおり今の develop の先端で run を作り直す）。#986 より前の Worker では `cursor_moved` で run が `failed` になり、もう一度呼ぶと `request_already_failed` だった（そのときも run を作り直す）。アラートの `cursor_not_advanced` は、flip したのに cursor を動かさなかった（証が無い・古い）ことの知らせで、公開には影響しない。次の取り込みは今の cursor から比べ直す。
 11. **Container の仕事の印と証（#986、D-57-22）**: Container の仕事は Worker の route（`shadow-build`・`ingest-verdict`）だけが列に入れ、その版を登録する。運用者が `PUBLISHER_TOKEN` で `/api/publisher/enqueue` に `shadow-run-` の request id や run を名指す ingest を送ると 400 `container_job_internal_only`、`/api/publisher/register_version`（と `done`）に `cursor_from`・`aggregates_unverified` を書くと 400 `internal_proof_field`、Container の仕事を登録しようとすると 409 `container_job_internal_only`（どれも何も書かない）。手で通す道は無い: route を呼び直す。#986 の配備より前に入った `shadow-run-` の item は印が無くても Container の仕事として扱われ、同じ route で続きを処理できる。
 
+## 運用: 段階 3 の A1 を数える — GitHub の promote commit P を Container のゲートで再生する（#992）
+
+段階 3 の受け入れ A1（「GitHub の P と同じ候補で、同じ判定・同じバイトが 10 回続けて」）の数え方。Container は theme の CLI を動かさず、GitHub の P^..P のテーマのファイルを P のバイトのまま T = P^ の上でゲートに通す（design 57 §5.6「P の再生」、D-57-23）。本番 Worker の運用者の route `POST /api/publisher-jobs/replay-verdict` がその判定と版を P と比べ、P ごとに 1 行と連続一致を Publisher DO に記録する。**列・版・cursor・`cf/shadow`・公開には何も書かない。** 訓練の間だけ: `PIPELINE_ENABLED` は普段は無い。
+
+1. **P を選ぶ**: `PAPERPILOT_REPLAY_SHADOW=on`（repo の変数。見るだけの job `ingest-shadow` が theme-on-demand・会議の promote の後に P を Publisher に知らせる）なら `/api/publisher/state` の `replay.pending`（まだ再生していない theme-on-demand の P）から。変数が off のときや古い P は手で: `gh api 'repos/taichiiiiiiii/automatic-paper-search/commits?sha=develop&per_page=100' --jq '.[] | select(.commit.message | startswith("data(themes): on-demand generation of")) | .sha'`。最初の 1 回は `1d5c821974910477788c417548ba8c438ff707d5`（2026-12-10、Knowledge Distillation）。
+2. **T と木**（P の親は 1 つ。2 つなら再生しない）:
+   ```bash
+   P=1d5c821974910477788c417548ba8c438ff707d5
+   T=$(gh api repos/taichiiiiiiii/automatic-paper-search/commits/$P --jq '.parents | if length == 1 then .[0].sha else error("not one parent") end')
+   P_TREE=$(gh api repos/taichiiiiiiii/automatic-paper-search/git/commits/$P --jq .tree.sha)
+   T_TREE=$(gh api repos/taichiiiiiiii/automatic-paper-search/git/commits/$T --jq .tree.sha)
+   gh api repos/taichiiiiiiii/automatic-paper-search/compare/$P...develop --jq .status   # ahead か identical
+   ```
+3. **前提**: 上の「pipeline の影の run」の前提（`pipeline-deploy.yml` の dispatch で、この PR の後の image が配備済み、`PIPELINE_ENABLED` を入れる、Bearer のヘッダーのファイル）。
+4. **run を始める**（`args` は空、`features` は書かない。書くと 400 `replay_with_args`。egress は codeload だけ）:
+   ```bash
+   RUN=replay-$(date +%Y%m%d%H%M)
+   jq -n --arg r "$RUN" --arg t "$T" --arg tt "$T_TREE" --arg p "$P" --arg pt "$P_TREE" \
+     '{slot:"shadow-0",runId:$r,lane:"background",args:[],gate:{mode:"replay",tip:$t,tree:$tt,promoted:$p,promoted_tree:$pt}}' > body.json
+   ```
+   で `POST /api/pipeline/start`（202）。
+5. **終わったら `/api/pipeline/status`**: `summary.gate_verdict` が `mode: "publish"`・`verdict`（`pass`・`fail`）・`tree`。`reason: "not_a_promote"` = P^..P がテーマの promote の形でない（削除・テーマの外のパス。再生しない P）。`release` は `pass` なら `state: "written"` と `key`（kind `publish`、`base_tip` = T）。Container のログの `PAPERPILOT_RUN_REPLAY` の行（`theme_files`・`aggregates`・`event_time` = P の品質表の `as_of`・`tree_is_p`）。
+6. **比べて記録する**（`pass` なら `manifest_key` に `release.key`、`fail` なら書かない）:
+   ```bash
+   curl -sS --max-time 120 -H @<PUBLISHER_TOKEN の Bearer のヘッダーのファイル> -H 'content-type: application/json' \
+     -d "$(jq -n --arg r "$RUN" --arg p "$P" --arg k "<release.key>" '{slot:"shadow-0",run_id:$r,promoted:$p,manifest_key:$k}')" \
+     https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/replay-verdict
+   ```
+   答え: `state: "recorded"`（`match`・`match_exact`・`differing`（違う配るパス、20 件まで）・`masked`（`themes/_quality.json` が `generated_at` だけ違う）・`tier_match`・`tree_match`・`as_of_match`・`streak`・`streak_exact`）/ `already_applied`（その P はもう記録済み。何も数えない）。断り（`ok: false`、何も記録しない）: `stage: input`（本文）、`stage: release`（`verdict_missing`・`not_a_replay`・`manifest_key_required`・`release_without_pass`・`verdict_unchanged`・目録の食い違い）、`stage: github`（`promoted_not_on_develop`・`promoted_not_single_parent`・`base_not_parent`（run の T が P の親でない）・`not_a_promote`・`github_<status>`）。
+7. **数を見る**: `GET /api/publisher/state` の `replay`: `replayed`・`matched`・`matched_exact`・`matched_masked`・`mismatched`・`streak`（masked を含む連続一致）・`streak_exact`（全バイト一致の連続）・`best_streak*`・`recent`・`pending`。不一致ならアラート `replay_mismatch`（連続は 0 に戻る）。A1 は `streak` が 10（masked を数えるかはオーナーの判断、#875 の D1。数えないなら `streak_exact`）。
+8. **見込み**: 古い P（`1d5c8219` など）は P の時より新しい image のコードで流れるので、ゲートや集計の作り方が変わっていれば不一致になることがある（そのときは `differing` を #875 に書き、A1 は新しい P で数える）。`_quality.json` の `generated_at` は今の promote が壁時計の時刻を書くので、`masked` になる見込み。
+9. **終わり**: 毎回 `PIPELINE_ENABLED` を削除し、`/api/pipeline/status` が 404、生きているインスタンスが 0、本番の `/api/health` が受け付けることを確かめる。replay の run の版を `shadow-build` に渡さない（ふつうの theme build として `cf/shadow` に入ってしまう。影だけで公開には触れないが、数が混ざる）。
+
 ## 運用: OpenAlex が外した論文で作り直しが止まったとき（#618・#914）
 
 `regen-themes` の作り直しは、OpenAlex の一括取得が黙って外した論文（多くは別の番号に統合された論文）が公開中の家系図から消えるとき、exit 4 で止まる（公開中のファイルはそのまま）。そのときの見え方と、人が確かめて通す手順。
