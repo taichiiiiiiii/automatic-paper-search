@@ -1,0 +1,54 @@
+# #957 (follow-up of #905 / #948): stop a re-run whose run was already
+# re-dispatched by its own cpu-retry job.
+#
+# When the CPU gate stops a theme job, the run's cpu-retry job dispatches the
+# workflow again: the work continues in that newer run. If somebody then
+# presses "Re-run failed jobs" on the stopped run and the re-run lands on a
+# canonical CPU, it would generate the same themes a second time next to the
+# newer run. This action fails the job in that case, before pnpm install, any
+# cache restore and any API call.
+#
+# The decision is the earlier attempts' own outcome (a cpu-retry job with
+# conclusion `success`), never the attempt number alone: a re-run after any
+# other failure generates as usual. It fails (never "succeeds without doing
+# anything"), so no later job and no watchdog can read it as a generated
+# theme; the messages do not carry the watchdog's CPU_DRIFT_SIGNATURE. If the
+# earlier attempts cannot be read it fails loudly too instead of guessing.
+#
+# The caller job needs `actions: read`. Steps with always() after it must also
+# require `steps.rerun_guard.outcome == 'success'`: after a stop nothing was
+# restored, and saving that state would replace the shared caches. Same job
+# query as the cpu-retry jobs; pinned by
+# apps/pipeline/test/workflows/i957-cpu-rerun-guard.test.ts.
+name: cpu-rerun-guard
+description: "#957: fail a re-run whose earlier attempt's cpu-retry job already re-dispatched the workflow"
+runs:
+  using: composite
+  steps:
+    - name: Check the earlier attempts' cpu-retry
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO_FULL: ${{ github.repository }}
+        RUN_ATTEMPT: ${{ github.run_attempt }}
+      run: |
+        set -euo pipefail
+        if ! [[ "${RUN_ATTEMPT:-}" =~ ^[1-9][0-9]*$ ]]; then
+          echo "::error::cpu-rerun-guard (#957): run attempt is not a number; not generating, dispatch the workflow again"
+          exit 1
+        fi
+        # One count per page of the job list (--paginate applies --jq per page).
+        counts_re=$'^[0-9]+(\n[0-9]+)*$'
+        for ((a = 1; a < RUN_ATTEMPT; a++)); do
+          if ! counts="$(gh api "repos/$GH_REPO_FULL/actions/runs/$GITHUB_RUN_ID/attempts/$a/jobs?per_page=100" --paginate --jq '[.jobs[]|select((.name=="cpu-retry" or (.name|endswith(" / cpu-retry"))) and .conclusion=="success")]|length')" || ! [[ "$counts" =~ $counts_re ]]; then
+            echo "::error::cpu-rerun-guard (#957): cannot read the jobs of attempt $a; not generating (an earlier attempt may already have re-dispatched). Re-run later, or dispatch the workflow again if no newer run with this name exists"
+            exit 1
+          fi
+          while read -r n; do
+            if [ "$n" -gt 0 ]; then
+              echo "::error title=Already re-dispatched (#957)::cpu-rerun-guard (#957): attempt $a of this run already re-dispatched the workflow (cpu-retry); nothing generated here. Follow the newest run with this name; if that one failed, dispatch the workflow again instead of re-running this one"
+              exit 1
+            fi
+          done <<<"$counts"
+        done
+        echo "cpu-rerun-guard (#957): run attempt ${RUN_ATTEMPT}, no earlier re-dispatch; generating here"

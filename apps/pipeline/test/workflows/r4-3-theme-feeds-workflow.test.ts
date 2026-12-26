@@ -39,7 +39,7 @@ describe("theme-feeds.yml (R4-3)", () => {
     expect(Object.keys(doc.on)).toEqual(["workflow_dispatch"]);
     expect(job.if).toBe("github.ref == 'refs/heads/develop'");
     expect(doc.permissions).toEqual({});
-    expect(job.permissions).toEqual({ contents: "write" });
+    expect(job.permissions).toEqual({ contents: "write", actions: "read" }); // #957: the re-run guard
   });
 
   it("restores the topic-embedding caches before the CLI and keeps the gate on", () => {

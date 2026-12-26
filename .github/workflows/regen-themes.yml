@@ -82,6 +82,8 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
+      # #957: cpu-rerun-guard reads the earlier attempts' jobs.
+      actions: read
     outputs:
       # #905: the CPU gate stopped this job on a drift-side CPU (cpu-retry).
       cpu_drift: ${{ steps.cpu_gate.outputs.drift }}
@@ -124,6 +126,14 @@ jobs:
         run: |
           echo "::error title=CPU drift side (#905)::cpu-drift-side (#905): ${CPU_NAME:0:80} runs the int8 kernel ${KERNEL}, not x64-vnni; stopped before generating (attempt ${ATTEMPT:-1}). The cpu-retry job re-dispatches this run on another runner."
           exit 1
+
+      # #957: "Re-run failed jobs" on a run whose cpu-retry already dispatched
+      # a newer run would generate the same themes twice: fail here, before
+      # any restore or API call. Later always() steps must require this
+      # step's outcome (nothing was restored after a stop).
+      - name: Stop when an earlier attempt already re-dispatched (#957)
+        id: rerun_guard
+        uses: ./.github/actions/cpu-rerun-guard
 
       - name: Setup pnpm
         uses: ./.github/actions/setup-pnpm
@@ -614,7 +624,7 @@ jobs:
       # the build failed. The git-tracked files in it are the up-to-date
       # checked-out versions plus this run's fetches.
       - name: Save upstream fetch cache
-        if: always() && steps.cpu_gate.outputs.drift != 'true'
+        if: always() && steps.cpu_gate.outputs.drift != 'true' && steps.rerun_guard.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -847,12 +857,14 @@ jobs:
           # Unreadable history: stop loudly instead of guessing (no duplicate, no silence).
           if [ "${RUN_ATTEMPT:-1}" -gt 1 ] 2>/dev/null; then
             prev_ok=0
+            # #957: one count per page of the job list (--paginate applies --jq per page).
+            counts_re=$'^[0-9]+(\n[0-9]+)*$'
             for ((a = 1; a < RUN_ATTEMPT; a++)); do
-              if ! n="$(gh api "repos/$GH_REPO_FULL/actions/runs/$GITHUB_RUN_ID/attempts/$a/jobs" --paginate --jq '[.jobs[]|select((.name=="cpu-retry" or (.name|endswith(" / cpu-retry"))) and .conclusion=="success")]|length' 2>/dev/null)" || ! [[ "$n" =~ ^[0-9]+$ ]]; then
+              if ! counts="$(gh api "repos/$GH_REPO_FULL/actions/runs/$GITHUB_RUN_ID/attempts/$a/jobs?per_page=100" --paginate --jq '[.jobs[]|select((.name=="cpu-retry" or (.name|endswith(" / cpu-retry"))) and .conclusion=="success")]|length' 2>/dev/null)" || ! [[ "$counts" =~ $counts_re ]]; then
                 echo "::error::cpu-retry (#948): cannot read previous attempt; not re-dispatching, dispatch the workflow again"
                 exit 1
               fi
-              prev_ok=$((prev_ok + n))
+              while read -r n; do prev_ok=$((prev_ok + n)); done <<<"$counts"
             done
             if [ "$prev_ok" -ge 1 ]; then
               echo "::notice::cpu-retry (#948): an earlier attempt of this run already re-dispatched; not re-dispatching again (run attempt ${RUN_ATTEMPT})"
