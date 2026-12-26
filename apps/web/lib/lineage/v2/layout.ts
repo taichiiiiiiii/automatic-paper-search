@@ -17,18 +17,19 @@
 import type { Relation } from "./constants";
 import type { FixtureCollection, LineageV2Claim, LineageV2Node, Release } from "./types";
 
-/** Japanese relation labels as THIS viewer displays them -- distinct
- * from `lib/lineage/relations.ts`'s `RELATION_LABEL_JA` (that module is
- * shared by the v1 conference/deep/theme viewers and uses different
- * Japanese wording for `ablation`/`baseline_only`/`contrasts`; reusing
- * it here would silently change this page's copy). */
+/** Japanese relation labels for this viewer. The Focus View shows the
+ * same six relation kinds (lineage-artifact-v2 keeps today's kind names,
+ * design 41 D6) as the conference and theme viewers, so every value is
+ * the same as `lib/lineage/relations.ts`'s `RELATION_LABEL_JA` -- one
+ * name per relation on every screen (#521 U14; pinned by
+ * test/misc/ui-wording.test.ts). */
 export const RELATION_LABELS: Record<Relation, string> = {
   supersedes: "置換",
   successor: "後継",
   extends: "拡張",
   ablation: "成分分析",
-  baseline_only: "ベースライン比較",
-  contrasts: "対照",
+  baseline_only: "参照（背景）",
+  contrasts: "対立",
 };
 
 export const EXCLUSION_LABELS: Record<string, string> = {
