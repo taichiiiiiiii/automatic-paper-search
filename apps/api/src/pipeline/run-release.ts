@@ -801,7 +801,7 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
   }
   // #1044: a verify run's release carries the DO's marker (never the Container's).
   const verifying = rec.gate.mode === "verify";
-  // MUTATION M4: a verify record without the DO's marker
+  if (verifying && rec.verify === undefined) return skip("verify_marker_missing");
   // The gate's own verdict comes first (#1015 1): a theme build whose gate
   // FAILED is `gate_not_pass` whatever its Container — the kernel refusal below
   // is for a PASSING build whose embeddings may not be published.
