@@ -7,6 +7,8 @@
 
 import { buildEgressPolicy, egressInterceptHosts } from "../egress/index.js";
 import {
+  isCandidateGate,
+  isCandidateVerifyGate,
   isNoCliGate,
   PIPELINE_INSTANCE,
   PIPELINE_MAX_RUN_MS,
@@ -21,6 +23,7 @@ import {
   pipelineEntrypoint,
   pipelineReplayEnv,
 } from "./container-env.js";
+import { type CandidateRecord, type CandidateStatus, candidateStatus } from "./run-candidate.js";
 import type { PipelineInt8Kernel } from "./run-kernel.js";
 import {
   type ShadowBucket,
@@ -32,7 +35,12 @@ import {
 import { type ReleaseRecord, type ReleaseStatus, releaseStatus } from "./run-release.js";
 import type { DeliverResult, RunSummary } from "./run-result.js";
 import { resolveSnapshot, type SnapshotBucket, type SnapshotRef } from "./run-snapshot.js";
-import { resolveVerifySource, type VerifyMarker, type VerifySourceError } from "./run-verify.js";
+import {
+  resolveVerifyCandidate,
+  resolveVerifySource,
+  type VerifyMarker,
+  type VerifySourceError,
+} from "./run-verify.js";
 import {
   PIPELINE_VERIFY_PREFETCH_MAX_RUN_MS,
   runCeiling,
@@ -120,7 +128,7 @@ export interface PipelineRunRecord {
     tip: string;
     tree: string;
     overlap?: false;
-    mode?: "ingest" | "replay" | "verify";
+    mode?: "ingest" | "replay" | "verify" | "candidate";
     cursor?: string;
     cursor_tree?: string;
     /** #992: the replay form's promote commit P and its tree. */
@@ -132,11 +140,18 @@ export interface PipelineRunRecord {
     verify_manifest?: string;
     /** #1044 (prefetch): V started together with A; `verify_manifest` is absent. */
     prefetch?: true;
+    /** #1052: V gates A's ungated candidate (A was started `mode: "candidate"`). */
+    verify_source?: "candidate";
     /** #1027: the start body's `code: "image"` (absent = the tree form). */
     code?: "image";
   };
   /** #890: the shadow release version of a gated run (objects, draft, outcome). */
   release?: ReleaseRecord;
+  /**
+   * #1052: a candidate-mode run's UNGATED candidate (objects, draft, outcome):
+   * the DO writes `candidates/shadow/*.json` after the summary; never a release.
+   */
+  candidate?: CandidateRecord;
   /**
    * #1044: a verify run's marker — A and the exact release bytes of A's this
    * run re-checks, resolved by the DO from R2 at the start (run-verify.ts).
@@ -488,7 +503,9 @@ export type StartResult =
           | "verify_source_release_skipped"
           | "verify_source_mismatch"
           | "verify_prefetch_slot"
-          | "verify_self";
+          | "verify_self"
+          | "verify_source_candidate_skipped"
+          | "verify_source_kernel";
       };
     }
   | {
@@ -663,9 +680,13 @@ async function startLocked(
   if (spec.gate?.mode === "verify" && !prefetch) {
     const get = deps.bucket?.get;
     let resolved: Awaited<ReturnType<typeof resolveVerifySource>>;
+    // #1052: a candidate source has its own resolver (A never gated).
+    const resolver = isCandidateVerifyGate(spec.gate)
+      ? resolveVerifyCandidate
+      : resolveVerifySource;
     try {
       resolved = await withStepTimeout(
-        resolveVerifySource(
+        resolver(
           get === undefined ? undefined : { get: (key) => get.call(deps.bucket, key) },
           spec.gate,
         ),
@@ -690,7 +711,10 @@ async function startLocked(
       ? []
       : isNoCliGate(spec.gate)
         ? egressInterceptHosts(policy, { gate: true }).filter((h) => !cliHosts.has(h))
-        : egressInterceptHosts(policy, { gate: spec.gate !== undefined });
+        : // #1052: a candidate-mode A never fetches T (no gate host).
+          egressInterceptHosts(policy, {
+            gate: spec.gate !== undefined && !isCandidateGate(spec.gate),
+          });
   phase("checks");
   // #906: from here on this attempt may leave intercepts bound to its
   // runId (a timed-out registration's in-flight call, a start() rollback):
@@ -912,6 +936,8 @@ export async function pipelineStatus(deps: {
   r2: ShadowStatus | null;
   /** #890: the shadow release version (null: the run was started without `gate`). */
   release: ReleaseStatus | null;
+  /** #1052: present ONLY for a candidate-mode run: its ungated candidate (never a release). */
+  candidate?: CandidateStatus;
 }> {
   const run = await deps.store.get();
   const s = run?.summary;
@@ -943,6 +969,7 @@ export async function pipelineStatus(deps: {
           },
     r2: shadowStatus(run),
     release: releaseStatus(run),
+    ...(candidateStatus(run) !== null ? { candidate: candidateStatus(run)! } : {}),
   };
 }
 

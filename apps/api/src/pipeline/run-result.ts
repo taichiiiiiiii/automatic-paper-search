@@ -26,6 +26,13 @@ import {
 } from "./container-env.js";
 import { type GatePhaseResult, PIPELINE_GATE_PHASE_PATH } from "./gate-phase.js";
 import {
+  candidateErrorStatus,
+  type ParsedCandidateRequest,
+  PIPELINE_CANDIDATE_PATH_PREFIX,
+  parseCandidateRequest,
+  type StoreCandidateResult,
+} from "./run-candidate.js";
+import {
   IMAGE_CODE_DIGEST_RE,
   type ImageCodeReportResult,
   imageCodeOfPath,
@@ -505,6 +512,7 @@ const OUTPUT_ERROR_STATUS: Record<Exclude<StoreOutputResult, { ok: true }>["erro
   too_large: 413,
   no_bucket: 503,
   r2_failed: 502,
+  not_gated: 409,
 };
 
 /** #890: the release half of the channel (run-release.ts). */
@@ -546,6 +554,15 @@ export interface RunCodeSink {
   report(props: RunResultProps, digest: string): Promise<ImageCodeReportResult>;
 }
 
+/** #1052: the ungated-candidate half of the channel (run-candidate.ts). */
+export interface RunCandidateSink {
+  secrets: readonly string[];
+  deliver(
+    props: RunResultProps,
+    upload: Extract<ParsedCandidateRequest, { ok: true }>,
+  ): Promise<StoreCandidateResult>;
+}
+
 /** One request through the run-result intercept. */
 export async function handleRunResult(
   request: Request,
@@ -556,6 +573,7 @@ export async function handleRunResult(
   phase?: RunGatePhaseSink,
   kernel?: RunKernelSink,
   code?: RunCodeSink,
+  candidate?: RunCandidateSink,
 ): Promise<Response> {
   const p = (typeof props === "object" && props !== null ? props : {}) as Record<string, unknown>;
   if (typeof p.doId !== "string" || p.doId === "" || typeof p.runId !== "string" || p.runId === "")
@@ -588,6 +606,17 @@ export async function handleRunResult(
     if (!parsed.ok) return reply(parsed.status, parsed.error);
     const stored = await release.deliver({ doId: p.doId, runId: p.runId }, parsed);
     if (!stored.ok) return reply(RELEASE_ERROR_STATUS[stored.error], stored.error);
+    return new Response(JSON.stringify(stored), {
+      status: 201,
+      headers: { "content-type": "application/json", "cache-control": "no-store" },
+    });
+  }
+  // #1052: a candidate-mode run's ungated candidate (objects, then the draft).
+  if (candidate !== undefined && url.pathname.startsWith(PIPELINE_CANDIDATE_PATH_PREFIX)) {
+    const parsed = await parseCandidateRequest(request, url, candidate.secrets);
+    if (!parsed.ok) return reply(parsed.status, parsed.error);
+    const stored = await candidate.deliver({ doId: p.doId, runId: p.runId }, parsed);
+    if (!stored.ok) return reply(candidateErrorStatus(stored.error), stored.error);
     return new Response(JSON.stringify(stored), {
       status: 201,
       headers: { "content-type": "application/json", "cache-control": "no-store" },

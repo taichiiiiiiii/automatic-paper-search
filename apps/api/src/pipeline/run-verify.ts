@@ -41,6 +41,16 @@ import {
   type PipelineSlot,
   parseStoredFeatures,
 } from "./container-env.js";
+import {
+  CANDIDATE_EVENT_SKEW_MS,
+  CANDIDATE_KIND,
+  CANDIDATE_OBJECT_PREFIX,
+  CANDIDATE_SCHEMA,
+  type CandidateSkipReason,
+  candidateFilesDigest,
+  candidateFilesOf,
+  candidateIdentity,
+} from "./run-candidate.js";
 import { PIPELINE_MANIFEST_NAME, sha256Hex, shadowPrefix } from "./run-output.js";
 import {
   PIPELINE_RELEASE_MAX_OBJECT_BYTES,
@@ -75,6 +85,8 @@ export const VERIFY_SLOT_META = "verify_slot";
 export const VERIFY_MANIFEST_META = "verify_manifest";
 export const VERIFY_MANIFEST_SHA_META = "verify_manifest_sha256";
 export const VERIFY_SHADOW_ONLY_META = "verify_shadow_only";
+/** #1052: `candidate` when V gated A's ungated candidate (absent otherwise). */
+export const VERIFY_SOURCE_META = "verify_source";
 export const VERIFY_META_KEYS = [
   VERIFY_RUN_META,
   VERIFY_SLOT_META,
@@ -99,8 +111,13 @@ export interface VerifyMarker {
   /** A's release manifest key and the sha256 of its bytes at V's start. */
   manifest_key: string;
   manifest_sha256: string;
-  /** A's verdict (from A's DO-written run manifest): its tree and files digest. */
-  tree: string;
+  /**
+   * A's verdict (from A's DO-written run manifest): its tree and files digest.
+   * #1052: for a candidate source (`source: "candidate"`) A has no verdict:
+   * `tree` is absent and `files_sha256` is the digest of the candidate's
+   * theme files (the DO's candidate manifest, recomputed at V's resolve).
+   */
+  tree?: string;
   files_sha256: string;
   /** A's feature switches (run manifest), so a prod-side check can refuse them. */
   features: PipelineFeatures;
@@ -112,6 +129,12 @@ export interface VerifyMarker {
   shadow_only: string[];
   /** A's int8 kernel class from its release (absent when A's release has none). */
   int8_kernel?: string;
+  /**
+   * #1052: present ONLY when V gates A's UNGATED candidate (`verify_source:
+   * "candidate"`): `manifest_key` is then a `candidates/shadow/` key, A never
+   * gated, and V's verdict is the only one. Absent = a #1044 release source.
+   */
+  source?: "candidate";
 }
 
 export type VerifySourceError =
@@ -120,11 +143,20 @@ export type VerifySourceError =
   | "verify_source_release_skipped"
   | "verify_source_mismatch"
   | "verify_source_invalid"
-  | "verify_check_failed";
+  | "verify_check_failed"
+  // #1052: A's DO skipped A's candidate (its run manifest names why: `reason`)
+  | "verify_source_candidate_skipped"
+  // #1052: A's candidate was not built on an x64-vnni Container (#947)
+  | "verify_source_kernel";
 
 export type ResolveVerifyResult =
   | { ok: true; marker: VerifyMarker }
-  | { ok: false; error: VerifySourceError };
+  | {
+      ok: false;
+      error: VerifySourceError;
+      /** #1052: A's DO's skip reason (`verify_source_candidate_skipped` only). */
+      reason?: CandidateSkipReason;
+    };
 
 /** The subset of R2 the verify path reads. */
 export interface VerifyBucket {
@@ -296,6 +328,164 @@ export async function resolveVerifySource(
   return { ok: true, marker };
 }
 
+const CANDIDATE_SKIP_SET: ReadonlySet<string> = new Set([
+  "no_summary",
+  "run_failed",
+  "gate_verdict_present",
+  "int8_kernel_unrecorded",
+  "int8_kernel_unknown",
+  "int8_kernel_not_vnni",
+  "no_draft",
+  "event_time_out_of_range",
+  "objects_missing",
+  "no_bucket",
+  "r2_failed",
+]);
+
+/**
+ * #1052 (design 57 §19.7.4): start (or wait step) of a verify run whose source
+ * is A's UNGATED candidate. Reads only DO-written objects and re-derives every
+ * check of A WITHOUT any verdict of A's (A never gated):
+ *  - exit code + summary: A's run manifest has a summary with exit 0 and NO
+ *    gate verdict (`verify_source_not_passed` / `verify_source_invalid`);
+ *  - theme-build kind: A's run manifest carries the DO's `candidate` part (A
+ *    was started `mode: "candidate"`) and the candidate manifest is
+ *    `paperpilot-candidate-v1` / `ungated_candidate` / `gated: false` for
+ *    exactly this run, slot, start and key (`verify_source_invalid` /
+ *    `verify_source_mismatch`); a skipped candidate is
+ *    `verify_source_candidate_skipped` with A's DO's reason;
+ *  - base tip + tree: the candidate's `base_tip` / `base_tree` are V's T;
+ *  - files digest: recomputed from the candidate's files and equal to both
+ *    the manifest's and the run manifest's `files_sha256`;
+ *  - no removals: `removed` is `[]` and the files are 1–4 files of one theme
+ *    directory (lineage.json among them; never an aggregate);
+ *  - kernel: `int8_kernel` is `x64-vnni` (`verify_source_kernel`);
+ *  - event time: within A's run (started_at − skew .. created_at);
+ *  - shadow-only features: from A's stored features, into the marker.
+ */
+export async function resolveVerifyCandidate(
+  bucket: VerifyBucket | undefined,
+  gate: {
+    tip: string;
+    tree: string;
+    verify_run?: string;
+    verify_slot?: string;
+    verify_manifest?: string;
+  },
+): Promise<ResolveVerifyResult> {
+  const run = gate.verify_run;
+  const slot = gate.verify_slot;
+  const key = gate.verify_manifest;
+  if (bucket === undefined || run === undefined || key === undefined || !isPipelineSlot(slot))
+    return { ok: false, error: "verify_check_failed" };
+  let runBytes: Uint8Array | null;
+  let candBytes: Uint8Array | null;
+  try {
+    runBytes = await readObjectBytes(
+      bucket,
+      `${shadowPrefix(slot, run)}${PIPELINE_MANIFEST_NAME}`,
+      VERIFY_RUN_MANIFEST_MAX_BYTES,
+    );
+    if (runBytes === null) return { ok: false, error: "verify_source_missing" };
+    candBytes = await readObjectBytes(bucket, key, VERIFY_RELEASE_MANIFEST_MAX_BYTES);
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof VerifyTooLarge ? "verify_source_invalid" : "verify_check_failed",
+    };
+  }
+  const rm = parseJson(runBytes);
+  if (!isRecord(rm) || rm.schema !== "pipeline-shadow-manifest-v1")
+    return { ok: false, error: "verify_source_invalid" };
+  if (rm.slot !== slot || rm.runId !== run) return { ok: false, error: "verify_source_mismatch" };
+  if (Object.hasOwn(rm, "verify")) return { ok: false, error: "verify_source_invalid" };
+  const startedAt = rm.startedAt;
+  if (typeof startedAt !== "number" || !Number.isInteger(startedAt) || startedAt <= 0)
+    return { ok: false, error: "verify_source_invalid" };
+  const features = parseStoredFeatures(rm.features);
+  if (features === null) return { ok: false, error: "verify_source_invalid" };
+  const s = rm.summary;
+  // Exit code and summary: re-derived without any verdict (A never gated).
+  if (!isRecord(s) || s.exitCode !== 0) return { ok: false, error: "verify_source_not_passed" };
+  if (Object.hasOwn(s, "gate_verdict")) return { ok: false, error: "verify_source_invalid" };
+  // Theme-build kind: only a candidate-mode run's manifest has the DO's part.
+  const part = rm.candidate;
+  if (!isRecord(part)) return { ok: false, error: "verify_source_invalid" };
+  const ident = await candidateIdentity(slot, run, startedAt);
+  if (ident.key !== key) return { ok: false, error: "verify_source_mismatch" };
+  if (part.state === "skipped") {
+    const reason =
+      typeof part.reason === "string" && CANDIDATE_SKIP_SET.has(part.reason)
+        ? (part.reason as CandidateSkipReason)
+        : undefined;
+    return {
+      ok: false,
+      error: "verify_source_candidate_skipped",
+      ...(reason !== undefined ? { reason } : {}),
+    };
+  }
+  if (part.state !== "written" && part.state !== "exists")
+    return { ok: false, error: "verify_source_candidate_skipped" };
+  if (part.key !== key) return { ok: false, error: "verify_source_mismatch" };
+  if (candBytes === null) return { ok: false, error: "verify_source_missing" };
+  const m = parseJson(candBytes);
+  if (
+    !isRecord(m) ||
+    m.schema !== CANDIDATE_SCHEMA ||
+    m.kind !== CANDIDATE_KIND ||
+    m.gated !== false ||
+    m.channel !== "shadow"
+  )
+    return { ok: false, error: "verify_source_invalid" };
+  if (
+    m.candidate_id !== ident.candidateId ||
+    m.run !== run ||
+    m.slot !== slot ||
+    m.started_at !== startedAt
+  )
+    return { ok: false, error: "verify_source_mismatch" };
+  // Base tip and tree: V's T.
+  if (m.base_tip !== gate.tip || m.base_tree !== gate.tree)
+    return { ok: false, error: "verify_source_mismatch" };
+  // No removals; one theme directory's files only.
+  if (!Array.isArray(m.removed) || m.removed.length !== 0)
+    return { ok: false, error: "verify_source_invalid" };
+  const files = candidateFilesOf(m);
+  if (files === null) return { ok: false, error: "verify_source_invalid" };
+  // Kernel (#947): the CLI computed embeddings in A.
+  if (m.int8_kernel !== "x64-vnni") return { ok: false, error: "verify_source_kernel" };
+  // Event time within A's run (the DO checked it at the draft; checked again).
+  const ev = typeof m.event_time === "string" ? Date.parse(m.event_time) : Number.NaN;
+  const created = typeof m.created_at === "string" ? Date.parse(m.created_at) : Number.NaN;
+  if (
+    typeof m.event_time !== "string" ||
+    !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/.test(m.event_time) ||
+    !Number.isFinite(ev) ||
+    !Number.isFinite(created) ||
+    ev < startedAt - CANDIDATE_EVENT_SKEW_MS ||
+    ev > created + CANDIDATE_EVENT_SKEW_MS
+  )
+    return { ok: false, error: "verify_source_invalid" };
+  // Files digest: recomputed, equal to the manifest's and the run manifest's.
+  const digest = await candidateFilesDigest(
+    Object.fromEntries(Object.entries(files).map(([p, f]) => [p, f.sha256])),
+  );
+  if (digest !== m.files_sha256 || digest !== part.files_sha256)
+    return { ok: false, error: "verify_source_mismatch" };
+  const marker: VerifyMarker = {
+    run,
+    slot,
+    manifest_key: key,
+    manifest_sha256: await sha256Hex(candBytes),
+    files_sha256: digest,
+    features,
+    shadow_only: shadowOnlyFeaturesOf(features),
+    int8_kernel: "x64-vnni",
+    source: "candidate",
+  };
+  return { ok: true, marker };
+}
+
 /** V's gate.json / release-manifest metadata (empty for any run that is not V). */
 export function verifyMarkerMetadata(marker: VerifyMarker | undefined): Record<string, string> {
   if (marker === undefined) return {};
@@ -305,6 +495,8 @@ export function verifyMarkerMetadata(marker: VerifyMarker | undefined): Record<s
     [VERIFY_MANIFEST_META]: marker.manifest_key,
     [VERIFY_MANIFEST_SHA_META]: marker.manifest_sha256,
     [VERIFY_SHADOW_ONLY_META]: JSON.stringify(marker.shadow_only),
+    // #1052: only when V gated A's ungated candidate (absent for #1044 sources).
+    ...(marker.source === "candidate" ? { [VERIFY_SOURCE_META]: "candidate" } : {}),
   };
 }
 
@@ -330,7 +522,10 @@ export type VerifyWaitEndError =
   | "verify_source_invalid"
   | "verify_source_replaced"
   | "verify_prefetch_stale_source"
-  | "verify_wait_timeout";
+  | "verify_wait_timeout"
+  // #1052 (candidate source)
+  | "verify_source_candidate_skipped"
+  | "verify_source_kernel";
 
 /**
  * The DO's answer to the run-result host: A's release of `runId`, only while
@@ -374,6 +569,8 @@ const LOOKUP_STATUS: Record<Exclude<VerifyLookup, { ok: true }>["error"], number
   verify_source_replaced: 409,
   verify_prefetch_stale_source: 409,
   verify_wait_timeout: 409,
+  verify_source_candidate_skipped: 409,
+  verify_source_kernel: 409,
 };
 
 function json(body: Record<string, unknown>, status: number): Response {
@@ -459,7 +656,10 @@ export async function serveVerifySource(
     });
   if (objectSha === null) return send(manifest, marker.manifest_sha256, "application/json");
   const m = parseJson(manifest);
-  const files = isRecord(m) ? releaseFilesOf(m) : null;
+  // #1052: a candidate source names its files (and keeps its objects) apart
+  // from every release: candidates/objects/sha256/.
+  const candidate = marker.source === "candidate";
+  const files = isRecord(m) ? (candidate ? candidateFilesOf(m) : releaseFilesOf(m)) : null;
   if (files === null) return json({ ok: false, error: "verify_source_changed" }, 409);
   const entry = Object.values(files).find((f) => f.sha256 === objectSha);
   if (entry === undefined) return json({ ok: false, error: "not_in_source" }, 404);
@@ -467,7 +667,7 @@ export async function serveVerifySource(
   try {
     bytes = await readObjectBytes(
       bucket,
-      `${RELEASE_OBJECT_PREFIX}${objectSha}`,
+      `${candidate ? CANDIDATE_OBJECT_PREFIX : RELEASE_OBJECT_PREFIX}${objectSha}`,
       VERIFY_OBJECT_MAX_BYTES,
     );
   } catch {
@@ -496,7 +696,7 @@ export async function checkVerifyCandidate(
   marker: VerifyMarker,
   vFiles: Readonly<Record<string, string>>,
 ): Promise<
-  | { ok: true; aggregates_match: boolean }
+  | { ok: true; aggregates_match: boolean | null }
   | { ok: false; error: VerifyCandidateRefusal | "r2_failed" }
 > {
   if (bucket === undefined) return { ok: false, error: "r2_failed" };
@@ -509,6 +709,16 @@ export async function checkVerifyCandidate(
   if (bytes === null || (await sha256Hex(bytes)) !== marker.manifest_sha256)
     return { ok: false, error: "verify_source_changed" };
   const m = parseJson(bytes);
+  // #1052: a candidate source: every candidate file must be in V's gated
+  // tree with the candidate's sha256 (V gated exactly A's ungated bytes). A
+  // has no aggregates of its own, so there is nothing to compare: null.
+  if (marker.source === "candidate") {
+    const cFiles = isRecord(m) ? candidateFilesOf(m) : null;
+    if (cFiles === null) return { ok: false, error: "verify_source_changed" };
+    for (const [p, f] of Object.entries(cFiles))
+      if (vFiles[p] !== f.sha256) return { ok: false, error: "candidate_mismatch" };
+    return { ok: true, aggregates_match: null };
+  }
   const aFiles = isRecord(m) ? releaseFilesOf(m) : null;
   if (aFiles === null) return { ok: false, error: "verify_source_changed" };
   const aPaths = Object.keys(aFiles).sort();

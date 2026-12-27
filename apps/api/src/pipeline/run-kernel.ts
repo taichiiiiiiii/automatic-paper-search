@@ -83,6 +83,10 @@ export async function recordRunKernel(
   const r = cur.release;
   if (r !== undefined && (r.objects.length > 0 || r.draft !== undefined))
     return { ok: false, error: "release_started" };
+  // #1052: the same for a candidate-mode run's ungated candidate.
+  const c = cur.candidate;
+  if (c !== undefined && (c.objects.length > 0 || c.draft !== undefined))
+    return { ok: false, error: "release_started" };
   await store.put({ ...cur, int8Kernel: kernel, int8KernelAt: now() });
   return { ok: true, kernel };
 }

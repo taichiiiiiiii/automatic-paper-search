@@ -51,6 +51,13 @@ import {
   recordGatePhase,
 } from "./gate-phase.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "./routes.js";
+import {
+  finalizeCandidate,
+  type ParsedCandidateRequest,
+  recordCandidateDraft,
+  recordCandidateObject,
+  type StoreCandidateResult,
+} from "./run-candidate.js";
 import { type ImageCodeReportResult, recordRunImageCode } from "./run-code.js";
 import { type KernelReportResult, type PipelineInt8Kernel, recordRunKernel } from "./run-kernel.js";
 import {
@@ -204,6 +211,11 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
       { report: (props, kernel) => this.stub(props).recordKernel(props.runId, kernel) },
       // #1027 (review M1): an image-form wrapper's record digest (before the gate phase).
       { report: (props, digest) => this.stub(props).recordImageCode(props.runId, digest) },
+      // #1052: a candidate-mode run's ungated candidate (objects, then the draft).
+      {
+        secrets,
+        deliver: (props, upload) => this.stub(props).storeCandidate(props.runId, upload),
+      },
     );
   }
 }
@@ -416,15 +428,36 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       // #890: the release manifest first (after the in-flight object
       // writes; only for a passing, bound, complete draft), then the run's
       // own manifest. Observation only, like the manifest.
-      const done = finalizeShadowRelease(
-        {
-          store: this.store(),
-          bucket: this.env.SHADOW_R2,
-          inflight: this.inflight,
-          now: Date.now,
-        },
+      // #1052: a candidate-mode run's ungated candidate before both (its run
+      // manifest names the outcome); a no-op (null) for every other run.
+      const done = finalizeCandidate(
+        { store: this.store(), bucket: this.env.SHADOW_R2, inflight: this.inflight, now: Date.now },
         runId,
       )
+        .then(
+          (c) => {
+            if (c !== null)
+              console.log(
+                `pipeline: run ${runId} ungated candidate ${c.state ?? "pending"}${c.reason ? ` (${c.reason})` : ""}${c.key ? ` ${c.key}` : ""}`,
+              );
+          },
+          (error: unknown) => {
+            console.log(
+              `pipeline: run ${runId} candidate not written (${error instanceof Error ? error.message : String(error)})`,
+            );
+          },
+        )
+        .then(() =>
+          finalizeShadowRelease(
+            {
+              store: this.store(),
+              bucket: this.env.SHADOW_R2,
+              inflight: this.inflight,
+              now: Date.now,
+            },
+            runId,
+          ),
+        )
         .then(
           (r) => {
             if (r !== null)
@@ -524,6 +557,23 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     );
   }
 
+  /** #1052: one candidate object or the draft of the running candidate-mode run (run-candidate.ts). */
+  async storeCandidate(
+    runId: string,
+    upload: Extract<ParsedCandidateRequest, { ok: true }>,
+  ): Promise<StoreCandidateResult> {
+    if (upload.kind === "draft")
+      return recordCandidateDraft(this.store(), runId, upload.draft, Date.now);
+    return this.inflight.track(
+      recordCandidateObject(
+        { store: this.store(), bucket: this.env.SHADOW_R2 },
+        runId,
+        upload.sha256,
+        upload.bytes,
+      ),
+    );
+  }
+
   async stop() {
     return stopPipelineRun(
       {
@@ -577,6 +627,10 @@ interface PipelineStub {
     runId: string,
     upload: Extract<ParsedReleaseRequest, { ok: true }>,
   ): Promise<StoreReleaseResult>;
+  storeCandidate(
+    runId: string,
+    upload: Extract<ParsedCandidateRequest, { ok: true }>,
+  ): Promise<StoreCandidateResult>;
 }
 
 export default {
