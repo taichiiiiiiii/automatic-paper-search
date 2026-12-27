@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8f-1: Pages Function が読む指し先の読み口と、channel を設定で選ぶ形（Fixes #1012、design 57 D-57-30）
+
+- 本番 Worker に名前つき entrypoint `PublisherPointer` を足した。service binding からだけ呼べ（インターネットの URL は無い）、`PUBLISHER_ENABLED=1` の間だけ `GET /pointer?channel=shadow` に `{version_id, manifest_key}` だけを返す（ほかの channel は 400、指し先なしは 404、DO の誤りは 503、どれも `no-store`）。Publisher DO には読むだけの内部の op `pointer_read` を足した。
+- Pages Function の channel をコードの固定から設定 `PP_THEME_FUNCTION` に変えた。`shadow` だけが R2 から配り、`prod`（段階 4 まで閉じたまま）・空・ほかの値は素通し。入口のどこで throw しても静的なファイルに落ちる。preview 用の Pages の設定が本番の deploy の作業ディレクトリに入らないことをテストで固定した。
+- 配備はしていない（preview は PR8f-2）。本番の Pages に Function は入らず、公開データ・公開の経路・公開の基準は変わらない。
 ### Added — Container の起動時の int8 の計算方式の確かめと、ずれる側の版の拒否（Refs #947 #905 #902、design 57 D-57-28）
 
 - pipeline の Container の wrapper が、起動の最初に自分の CPU の int8 の計算方式（`x64-vnni`・`x64-maddubs`・`unknown`）を `localKernel()` で確かめ、子のプロセスを作る前に pipeline の Durable Object に報告する。記録はゲートの段より前の 1 回だけで、ゲートが動かす T のコードは後から足すことも変えることもできない。
