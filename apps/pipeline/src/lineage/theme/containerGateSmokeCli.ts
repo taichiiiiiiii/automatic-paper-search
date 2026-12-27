@@ -23,13 +23,13 @@
  * (`containerGateCode.ts`; default `--code tree`, today's form).
  *
  * #1044: the verify form (image code only). The source release stands in for
- * a theme build A: T's served files with `<slug>`'s lineage.json re-serialized
- * (other bytes, same content), served from a local stub of the run-result
- * host; `--tamper` serves that object with one byte changed (expects
+ * a theme build A: the served files of a theme promote P (`--source-tarball`,
+ * T = P^) at P's quality as_of, served from a local stub of the run-result
+ * host; `--tamper` serves every object with one byte added (expects
  * `candidate_mismatch`, no verdict):
  *
  *   ... containerGateSmokeCli.ts --mode verify --code image --tarball <T.tar.gz> --tip <sha> \
- *     --tree <tree> --slug <slug> [--tamper] [--verdict-out <file>]
+ *     --tree <tree> --source-tarball <P.tar.gz> [--tamper] [--verdict-out <file>]
  *
  * Prints the summary line; exit 0 when the gate produced a verdict (pass or
  * fail), 1 when it did not (`verdict: "error"`), 2 on usage.
@@ -45,6 +45,7 @@ import { isServedRepoPath } from "@paperpilot/core/served-paths";
 import { isMain } from "../../shared/cli/isMain.js";
 import {
   RUN_GATE_LINE_PREFIX,
+  replayEventTime,
   runContainerGate,
   runContainerIngestGate,
   runContainerReplayGate,
@@ -136,6 +137,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         code: { type: "string" },
         // #1044
         tamper: { type: "boolean" },
+        "source-tarball": { type: "string" },
       },
       strict: true,
     }).values as Record<string, string | undefined>;
@@ -269,12 +271,15 @@ export async function main(argv: readonly string[]): Promise<number> {
   return r.verdict === null ? 1 : 0;
 }
 
-/** #1044: a past event time (the gate refuses one after now). */
-const SMOKE_EVENT_TIME = "2026-12-01T00:00:00Z";
 const SMOKE_RESULT_URL = "http://run-result.paperpilot.internal/v1/summary";
+const SMOKE_QUALITY_PATH = "data/published/lineage-quality-v1.json";
 
 /** #1044: a source release (paperpilot-release-v1 shape) of `files` on `tip`. */
-export function smokeSourceRelease(tip: string, files: ReadonlyMap<string, Buffer>): Buffer {
+export function smokeSourceRelease(
+  tip: string,
+  files: ReadonlyMap<string, Buffer>,
+  eventTime: string,
+): Buffer {
   const entries: Record<
     string,
     { sha256: string; size: number; git_blob: string; content_type: string }
@@ -302,52 +307,49 @@ export function smokeSourceRelease(tip: string, files: ReadonlyMap<string, Buffe
     build_epoch: 0,
     image: null,
     inputs: {},
-    as_of: SMOKE_EVENT_TIME,
-    as_of_inputs: { event_time: SMOKE_EVENT_TIME, tip_as_of: null },
+    as_of: eventTime,
+    as_of_inputs: { event_time: eventTime, tip_as_of: null },
     files: entries,
     removed: [],
     gates: [],
     held_themes: [],
-    created_at: "2026-12-01T00:00:00.000Z",
+    created_at: eventTime.replace("Z", ".000Z"),
   };
   return Buffer.from(`${JSON.stringify(m, null, 2)}\n`, "utf-8");
 }
 
-/** #1044: the verify form against a local stub of the run-result host. */
+/**
+ * #1044: the verify form against a local stub of the run-result host. The
+ * source release stands in for theme build A: the served files of
+ * `--source-tarball` (a real theme promote P whose parent is T) at P's
+ * quality as_of — the same candidate and event time as the replay smoke, so
+ * the two verdicts can be compared.
+ */
 async function verifySmoke(values: Record<string, string | boolean | undefined>): Promise<number> {
-  const { tarball, tip, tree, slug } = values as Record<string, string | undefined>;
+  const { tarball, tip, tree } = values as Record<string, string | undefined>;
+  const source = values["source-tarball"];
   const code = values.code ?? "image";
   if (
     !tarball ||
     !tip ||
     !tree ||
-    !slug ||
+    typeof source !== "string" ||
     (code !== "image" && code !== "tree") ||
-    values.lineage
+    values.lineage ||
+    values.slug
   ) {
     process.stderr.write(
-      "usage: --mode verify [--code image|tree] --tarball --tip --tree --slug [--tamper]\n",
+      "usage: --mode verify [--code image|tree] --tarball <T> --tip --tree --source-tarball <P> [--tamper]\n",
     );
     return 2;
   }
   const tBytes = readFileSync(resolve(tarball));
-  const files = servedFilesOfTarball(resolve(tarball));
-  const target = `data/published/themes/${slug}/lineage.json`;
-  const original = files.get(target);
-  if (original === undefined) {
-    process.stderr.write(`no ${target} in T\n`);
-    return 2;
-  }
-  // Other bytes, same content: the source's candidate is this one file.
-  const changed = Buffer.from(
-    `${JSON.stringify(JSON.parse(original.toString("utf-8")), null, 1)}\n`,
-  );
-  files.set(target, changed);
-  const manifest = smokeSourceRelease(tip, files);
-  const bySha = new Map<string, Buffer>();
-  for (const bytes of files.values())
-    bySha.set(createHash("sha256").update(bytes).digest("hex"), bytes);
+  const files = servedFilesOfTarball(resolve(source));
+  const eventTime = replayEventTime(files.get(SMOKE_QUALITY_PATH) ?? null);
+  const manifest = smokeSourceRelease(tip, files, eventTime);
   const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+  const bySha = new Map<string, Buffer>();
+  for (const bytes of files.values()) bySha.set(sha(bytes), bytes);
   const fetchImpl = (async (input: string | URL | Request) => {
     const url = String(input);
     if (url === tarballUrl(tip)) return new Response(new Uint8Array(tBytes), { status: 200 });
@@ -389,12 +391,15 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
     })}\n`,
   );
   process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(r.summary)}\n`);
-  if (r.release !== null) {
-    const bytes = r.release.objects.reduce((n, o) => n + o.bytes.byteLength, 0);
+  if (r.release !== null && r.candidate !== null) {
+    const release = r.release;
+    const bytes = release.objects.reduce((n, o) => n + o.bytes.byteLength, 0);
     // The candidate the gate read must be the source's bytes, in the release too.
-    const same = r.release.draft.files[target] === sha(changed);
+    const same = r.candidate.themeFiles.every(
+      (path) => release.draft.files[path] === sha(files.get(path)!),
+    );
     process.stdout.write(
-      `${RUN_RELEASE_LINE_PREFIX}${JSON.stringify({ objects: r.release.objects.length, files: Object.keys(r.release.draft.files).length, inputs: Object.keys(r.release.draft.inputs).length, bytes, candidate_is_source: same })}\n`,
+      `${RUN_RELEASE_LINE_PREFIX}${JSON.stringify({ objects: release.objects.length, files: Object.keys(release.draft.files).length, inputs: Object.keys(release.draft.inputs).length, bytes, candidate_is_source: same })}\n`,
     );
   }
   if (r.verdict !== null) {
