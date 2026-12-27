@@ -272,9 +272,17 @@ export const GATE_TREE_DATA_DIRS: readonly string[] = ["data", "schemas"];
  */
 export function rerootArgv(argv: Command, tree: string, exec: string): Command {
   const prefix = `${tree}${sep}`;
+  /** `tree` as a whole path component somewhere after the start of `a`. */
+  const embedded = (a: string): boolean => {
+    for (let i = a.indexOf(tree, 1); i !== -1; i = a.indexOf(tree, i + 1)) {
+      const next = a[i + tree.length];
+      if (next === undefined || next === sep) return true;
+    }
+    return false;
+  };
   return argv.map((a) => {
     if (a !== tree && !a.startsWith(prefix)) {
-      if (a.includes(tree))
+      if (embedded(a))
         throw new GateUsageError(
           `a gate command's argument embeds the gated tree's path (${a.slice(0, 200)})`,
         );

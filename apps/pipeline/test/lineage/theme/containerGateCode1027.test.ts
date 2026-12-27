@@ -790,6 +790,8 @@ describe("#1027 review gaps: the record, the drift check, the data shape and rer
       `${t}/schemas`,
       `${t}/data/`,
     ]);
+    // a sibling that merely shares the prefix is not T (passed on as it is)
+    expect(rerootArgv([`--x=${t}x/y`, `${t}x`], t, e)).toEqual([`--x=${t}x/y`, `${t}x`]);
     for (const a of [`--root=${t}/apps/x.ts`, `--outputFile.json=${t}/r.json`, `x${t}`]) {
       expect(() => rerootArgv(["node", a], t, e), a).toThrow(GateUsageError);
       expect(() => rerootArgv(["node", a], t, e), a).toThrow(/embeds the gated tree's path/);

@@ -69,7 +69,15 @@ import {
 } from "../../src/pipeline/run-result.js";
 
 vi.mock("cloudflare:workers", () => {
-  class DurableObject {}
+  // ctx / env as the runtime's base class sets them (worker.ts's DO reads this.ctx)
+  class DurableObject {
+    ctx: unknown;
+    env: unknown;
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx;
+      this.env = env;
+    }
+  }
   class WorkerEntrypoint {}
   return { DurableObject, WorkerEntrypoint };
 });
@@ -757,7 +765,10 @@ describe("#1027 review M1: an image-form release only with the wrapper's confirm
         [{ ...REPLAY, code: "image" }, verdictOf()],
       ] as const) {
         const { out, bucket, store } = await release(gate as PipelineRunRecord["gate"], gv, opts);
-        expect(out, `${what} ${(gate as { mode?: string }).mode ?? "publish"}`).toMatchObject({
+        expect(
+          out,
+          `${what} ${(gate as unknown as { mode?: string }).mode ?? "publish"}`,
+        ).toMatchObject({
           state: "skipped",
           reason: "gate_code_unconfirmed",
         });
