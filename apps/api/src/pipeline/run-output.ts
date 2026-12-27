@@ -20,6 +20,7 @@
 
 import { PIPELINE_RESULT_HOST, type PipelineSlot } from "./container-env.js";
 import { type VerifyMarker, verifyMarkerMetadata } from "./run-verify.js";
+import type { VerifyWaitRecord } from "./run-verify-wait.js";
 
 /** The private bucket (created by the operator; never public). */
 export const PIPELINE_SHADOW_BUCKET = "paperpilot-pipeline-shadow";
@@ -221,6 +222,8 @@ export interface OutputRecord {
   gate?: { mode?: string; promoted?: string; promoted_tree?: string; code?: string };
   /** #1044: a verify run's marker (the DO's own record, run-verify.ts). */
   verify?: VerifyMarker;
+  /** #1044 (prefetch): a prefetch V's wait (the DO's own record, run-verify-wait.ts). */
+  verifyWait?: VerifyWaitRecord;
   /** #847: once the summary is recorded the manifest is being written; no
    * later upload may land outside it. */
   summary?: unknown;
@@ -419,6 +422,9 @@ export interface ShadowManifest {
   /** #1044: present ONLY for a verify run (its record's marker): a later
    * verify start refuses a source whose run manifest carries it. */
   verify?: VerifyMarker;
+  /** #1044 (prefetch): present ONLY for a prefetch verify run: its wait as
+   * the DO recorded it (when A was seen, summarized, resolved; why it ended). */
+  verify_wait?: VerifyWaitRecord;
 }
 
 export function buildShadowManifest(
@@ -444,6 +450,7 @@ export function buildShadowManifest(
     notStored: (record.outputs ?? []).filter((o) => !o.stored).map((o) => o.name),
     ...(record.gate?.code === "image" ? { gate_code_requested: "image" as const } : {}),
     ...(record.verify !== undefined ? { verify: structuredClone(record.verify) } : {}),
+    ...(record.verifyWait !== undefined ? { verify_wait: structuredClone(record.verifyWait) } : {}),
   };
 }
 

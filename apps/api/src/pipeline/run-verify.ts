@@ -140,7 +140,7 @@ export async function readObjectBytes(
   bucket: VerifyBucket,
   key: string,
   max: number,
-): Promise<Uint8Array | null> {
+): Promise<Uint8Array<ArrayBuffer> | null> {
   const o = await bucket.get(key);
   if (o === null) return null;
   if (!Number.isInteger(o.size) || o.size < 0 || o.size > max) {
@@ -315,7 +315,21 @@ export type VerifyLookup =
   | {
       ok: false;
       error: "stale_run" | "run_ended" | "summary_recorded" | "gate_phase_started" | "not_verify";
-    };
+    }
+  /** #1044 (prefetch): A's release is not resolved yet (manifest: 202, retry after `retryAfterMs`). */
+  | { ok: false; error: "verify_waiting"; retryAfterMs: number }
+  /** #1044 (prefetch): the DO ended the wait (run-verify-wait.ts VerifyWaitError); no release follows. */
+  | { ok: false; error: VerifyWaitEndError };
+
+/** run-verify-wait.ts VerifyWaitError (repeated here: that module imports this one). */
+export type VerifyWaitEndError =
+  | "verify_source_missing"
+  | "verify_source_not_passed"
+  | "verify_source_release_skipped"
+  | "verify_source_mismatch"
+  | "verify_source_invalid"
+  | "verify_source_replaced"
+  | "verify_wait_timeout";
 
 /**
  * The DO's answer to the run-result host: A's release of `runId`, only while
@@ -349,6 +363,15 @@ const LOOKUP_STATUS: Record<Exclude<VerifyLookup, { ok: true }>["error"], number
   summary_recorded: 409,
   gate_phase_started: 409,
   not_verify: 404,
+  // #1044 (prefetch): the manifest answers 202 while waiting; an object 409.
+  verify_waiting: 409,
+  verify_source_missing: 409,
+  verify_source_not_passed: 409,
+  verify_source_release_skipped: 409,
+  verify_source_mismatch: 409,
+  verify_source_invalid: 422,
+  verify_source_replaced: 409,
+  verify_wait_timeout: 409,
 };
 
 function json(body: Record<string, unknown>, status: number): Response {
@@ -389,10 +412,27 @@ export async function serveVerifySource(
   }
   if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
   const found = await lookup();
-  if (!found.ok) return json({ ok: false, error: found.error }, LOOKUP_STATUS[found.error]);
+  if (!found.ok) {
+    // #1044 (prefetch): the wrapper polls the manifest until A's release exists.
+    if (found.error === "verify_waiting" && objectSha === null) {
+      const seconds = Math.max(1, Math.ceil(found.retryAfterMs / 1000));
+      return new Response(
+        JSON.stringify({ ok: false, error: "verify_waiting", retryAfter: seconds }),
+        {
+          status: 202,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+            "retry-after": String(seconds),
+          },
+        },
+      );
+    }
+    return json({ ok: false, error: found.error }, LOOKUP_STATUS[found.error]);
+  }
   if (bucket === undefined) return json({ ok: false, error: "no_bucket" }, 503);
   const marker = found.marker;
-  let manifest: Uint8Array | null;
+  let manifest: Uint8Array<ArrayBuffer> | null;
   try {
     manifest = await readObjectBytes(
       bucket,
@@ -404,8 +444,9 @@ export async function serveVerifySource(
   }
   if (manifest === null || (await sha256Hex(manifest)) !== marker.manifest_sha256)
     return json({ ok: false, error: "verify_source_changed" }, 409);
-  const send = (bytes: Uint8Array, sha: string, type: string) =>
-    new Response(new Uint8Array(bytes), {
+  // #1045 review (low): the bytes read from R2 are served as they are (no copy).
+  const send = (bytes: Uint8Array<ArrayBuffer>, sha: string, type: string) =>
+    new Response(bytes, {
       status: 200,
       headers: {
         "content-type": type,
@@ -420,7 +461,7 @@ export async function serveVerifySource(
   if (files === null) return json({ ok: false, error: "verify_source_changed" }, 409);
   const entry = Object.values(files).find((f) => f.sha256 === objectSha);
   if (entry === undefined) return json({ ok: false, error: "not_in_source" }, 404);
-  let bytes: Uint8Array | null;
+  let bytes: Uint8Array<ArrayBuffer> | null;
   try {
     bytes = await readObjectBytes(
       bucket,
