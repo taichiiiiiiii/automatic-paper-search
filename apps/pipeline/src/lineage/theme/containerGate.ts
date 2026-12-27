@@ -81,7 +81,9 @@ import { SERVED_EXACT_PATHS, servedThemeSlug } from "@paperpilot/core/served-pat
 import type { GateMode, GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
-import { GateCodeError, imageCodeExecRoot } from "./containerGateCode.js";
+// #1027 S4: containerGateCode.ts (and the TypeScript scanner it loads) is
+// imported only by the image form (execRootFor); the tree form never loads it.
+import type { GateCodeReason } from "./containerGateCode.js";
 import {
   GATE_PREPARATION_DELAY_MS,
   GATE_PREPARATION_NICE,
@@ -1134,16 +1136,29 @@ function retryableAfterOverlap(error: unknown): boolean {
 /**
  * #1027: release/gate's `execRoot` for the run's code form (undefined = the
  * tree form). `invalid` (an env value other than `image`) is `usage`: never
- * a silent fall back to the tree form.
+ * a silent fall back to the tree form. containerGateCode.ts is loaded here
+ * only (S4: the tree form does not load it).
  */
-function execRootFor(
+async function execRootFor(
   code: GateCodeRequest | undefined,
   appRoot: string,
   log: (line: string) => void,
-): ((tree: string) => string) | undefined {
+): Promise<((tree: string) => string) | undefined> {
   if (code === undefined || code === "tree") return undefined;
-  if (code === "image") return imageCodeExecRoot(appRoot, (line) => log(`${line}\n`));
+  if (code === "image") {
+    const { imageCodeExecRoot } = await import("./containerGateCode.js");
+    return imageCodeExecRoot(appRoot, (line) => log(`${line}\n`));
+  }
   throw new GateInputError("usage", "the gate's code form is neither tree nor image");
+}
+
+/** #1027: the image form's refusal (containerGateCode.ts GateCodeError), or null. */
+function gateCodeRefusalOf(e: unknown): { reason: GateCodeReason; message: string } | null {
+  if (!(e instanceof Error) || e.name !== "GateCodeError") return null;
+  const reason = (e as Error & { reason?: unknown }).reason;
+  return reason === "code_drift" || reason === "unsafe_tree"
+    ? { reason, message: e.message }
+    : null;
 }
 
 export interface ContainerGateOptions {
@@ -1233,7 +1248,7 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-gate-"));
     // #1027: an unknown code form is no verdict before the gate restores or runs anything.
-    const execRoot = execRootFor(opts.code, opts.appRoot, log);
+    const execRoot = await execRootFor(opts.code, opts.appRoot, log);
     if (opts.writtenLineage === null || opts.slug === null) {
       return fail("no_output", "the theme CLI wrote no lineage");
     }
@@ -1332,7 +1347,8 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
     // #1027: the image form refused T (nothing of T ran).
-    if (e instanceof GateCodeError) return fail(e.reason, e.message);
+    const refused = gateCodeRefusalOf(e);
+    if (refused !== null) return fail(refused.reason, refused.message);
     if (e instanceof GateUsageError) return fail("usage", e.message);
     return fail("crashed", (e as Error).message ?? String(e));
   } finally {
@@ -1459,7 +1475,7 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
   let parent: string | null = null;
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-ingest-"));
-    const execRoot = execRootFor(opts.code, opts.appRoot, log);
+    const execRoot = await execRootFor(opts.code, opts.appRoot, log);
     const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
     const add = (k: keyof GatePhases, v: number) => {
       phases[k] = (phases[k] ?? 0) + v;
@@ -1578,7 +1594,8 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
     // #1027: the image form refused T (nothing of T ran).
-    if (e instanceof GateCodeError) return fail(e.reason, e.message);
+    const refused = gateCodeRefusalOf(e);
+    if (refused !== null) return fail(refused.reason, refused.message);
     if (e instanceof GateUsageError) return fail("usage", e.message);
     return fail("crashed", (e as Error).message ?? String(e));
   } finally {
@@ -1751,7 +1768,7 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
   let parent: string | null = null;
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-replay-"));
-    const execRoot = execRootFor(opts.code, opts.appRoot, log);
+    const execRoot = await execRootFor(opts.code, opts.appRoot, log);
     const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
     const add = (k: keyof GatePhases, v: number) => {
       phases[k] = (phases[k] ?? 0) + v;
@@ -1885,7 +1902,8 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
     // #1027: the image form refused T (nothing of T ran).
-    if (e instanceof GateCodeError) return fail(e.reason, e.message);
+    const refused = gateCodeRefusalOf(e);
+    if (refused !== null) return fail(refused.reason, refused.message);
     if (e instanceof GateUsageError) return fail("usage", e.message);
     return fail("crashed", (e as Error).message ?? String(e));
   } finally {

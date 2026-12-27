@@ -181,16 +181,20 @@ describe("#947: main() reports first and guards the theme build's upload", () =>
       expect(i, needle).toBeGreaterThan(0);
       return i;
     };
-    const report = at("await reportKernelAtStartup(resultUrl(process.env))");
+    const report = at("await reportKernelAtStartup(url)");
+    // #1027 (review M1): the image-code report follows it, still before anything runs
+    const code = at("await prepareGateCode(env, url, { appRoot })");
+    expect(at("const url = resultUrl(env)")).toBeLessThan(report);
+    expect(report).toBeLessThan(code);
     for (const later of [
       "mkdtempSync(",
-      "ingestGateRequest(process.env)",
-      "replayGateRequest(process.env)",
-      "runChild(",
+      "ingestGateRequest(env)",
+      "replayGateRequest(env)",
+      "runChild)(",
       "beginTipPreparation(",
-      "runContainerGate(",
+      ").runContainerGate",
     ])
-      expect(report, later).toBeLessThan(at(later));
+      expect(code, later).toBeLessThan(at(later));
   });
 
   it("the theme build's release goes through the kernel guard only (no direct uploadRelease in main)", () => {

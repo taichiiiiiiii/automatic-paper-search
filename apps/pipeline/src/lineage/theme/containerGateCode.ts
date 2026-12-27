@@ -78,6 +78,7 @@ export class GateCodeError extends Error {
     message: string,
   ) {
     super(message);
+    this.name = "GateCodeError";
   }
 }
 
@@ -132,9 +133,22 @@ const isStringArray = (v: unknown): v is string[] =>
 
 /** The image's record under `appRoot`; any problem is `code_drift` (no verdict). */
 export function readImageCodeRecord(appRoot: string): ImageCodeRecord {
+  return readImageCode(appRoot).record;
+}
+
+/**
+ * #1027 (review M1): the image's record and the sha256 of its file's bytes
+ * (the digest the wrapper confirms to the pipeline DO and the release
+ * manifest names, `gate_code_record`), read once; any problem is
+ * `code_drift`.
+ */
+export function readImageCode(appRoot: string): { record: ImageCodeRecord; sha256: string } {
   let doc: unknown;
+  let digest: string;
   try {
-    doc = JSON.parse(readFileSync(join(appRoot, IMAGE_CODE_FILE), "utf-8"));
+    const bytes = readFileSync(join(appRoot, IMAGE_CODE_FILE));
+    digest = sha256Of(bytes);
+    doc = JSON.parse(bytes.toString("utf-8"));
   } catch (e) {
     throw new GateCodeError(
       "code_drift",
@@ -168,7 +182,7 @@ export function readImageCodeRecord(appRoot: string): ImageCodeRecord {
     const v = (s as Record<string, unknown>)[f];
     if (typeof v !== "string" || !SHA256_RE.test(v)) bad(`sha256 of ${f}`);
   }
-  return doc as ImageCodeRecord;
+  return { record: doc as ImageCodeRecord, sha256: digest };
 }
 
 function named(paths: readonly string[]): string {
@@ -303,7 +317,7 @@ export function imageCodeExecRoot(
   log: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
 ): (tree: string) => string {
   return (tree) => {
-    const image = readImageCodeRecord(appRoot);
+    const { record: image, sha256: recordSha256 } = readImageCode(appRoot);
     const unsafe = unsafeTreeProblems(tree);
     if (unsafe.length > 0) throw new GateCodeError("unsafe_tree", unsafe.join("; "));
     const drift = codeDriftProblems(image, tree);
@@ -319,6 +333,8 @@ export function imageCodeExecRoot(
       `${RUN_IMAGE_CODE_LINE_PREFIX}${JSON.stringify({
         code: "image",
         revision: image.revision,
+        // #1027 S4: the digest this wrapper confirmed at startup (run-code.ts)
+        record_sha256: recordSha256,
         files: image.drift_set.files.length,
         entry_points: image.drift_set.entry_points.length,
       })}`,

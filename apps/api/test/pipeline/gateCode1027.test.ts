@@ -8,7 +8,12 @@
 //  - the form is recorded by the DO from the START BODY and carried into the
 //    shadow release manifest, its R2 metadata and gate.json's metadata —
 //    never from the Container's summary or an upload;
-//  - `code_drift` / `unsafe_tree` are known no-verdict reasons: no release.
+//  - `code_drift` / `unsafe_tree` are known no-verdict reasons: no release;
+//  - review M1: the start body only ASKS for the image form. A release says
+//    `gate_code: image` (+ `gate_code_record`) only when the wrapper confirmed
+//    it (POST /v1/code/<sha256> before the gate phase, recorded once by the
+//    DO, run-code.ts) and its summary names the same digest; otherwise
+//    `gate_code_unconfirmed` (an old image, a lost report, another wrapper).
 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,6 +22,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   PIPELINE_GATE_CODE_ENV,
   PIPELINE_GATE_CODE_IMAGE,
+  PIPELINE_RESULT_HOST,
   type PipelineEnv,
   type PipelineRunSpec,
   parseRunSpec,
@@ -29,7 +35,14 @@ import {
   recordRunSummary,
   startPipelineRun,
 } from "../../src/pipeline/container-run.js";
+import { recordGatePhase } from "../../src/pipeline/gate-phase.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "../../src/pipeline/routes.js";
+import {
+  imageCodeOfPath,
+  imageCodeRefusal,
+  PIPELINE_CODE_PATH_PREFIX,
+  recordRunImageCode,
+} from "../../src/pipeline/run-code.js";
 import {
   buildShadowManifest,
   GATE_CODE_META,
@@ -48,7 +61,9 @@ import {
 import {
   GATE_ERROR_REASONS,
   type GateVerdictSummary,
+  handleRunResult,
   parseGateVerdictSummary,
+  parseRunSummary,
   RUN_SUMMARY_SCHEMA,
   type RunSummary,
 } from "../../src/pipeline/run-result.js";
@@ -346,6 +361,9 @@ async function draftOf(): Promise<ReleaseDraft> {
   };
 }
 
+/** #1027 (review M1): the image record digest a confirming wrapper reports. */
+const DIGEST = "9f".repeat(32);
+
 const record = (gate: PipelineRunRecord["gate"]): PipelineRunRecord => ({
   runId: RUN,
   lane: "background",
@@ -355,8 +373,21 @@ const record = (gate: PipelineRunRecord["gate"]): PipelineRunRecord => ({
   int8Kernel: "x64-vnni",
 });
 
-async function release(gate: PipelineRunRecord["gate"], gv: GateVerdictSummary) {
+/**
+ * One gated run to its release. `confirm` (default: on for an image-form
+ * gate) = the wrapper reported DIGEST before the gate phase and its summary
+ * names `summaryCode` (default DIGEST; null = no `image_code` key).
+ */
+async function release(
+  gate: PipelineRunRecord["gate"],
+  gv: GateVerdictSummary,
+  opts: { confirm?: boolean; summaryCode?: string | null } = {},
+) {
+  const confirm = opts.confirm ?? gate?.code === "image";
+  const summaryCode = opts.summaryCode === undefined ? DIGEST : opts.summaryCode;
   const store = memoryStore(record(gate));
+  if (confirm)
+    expect(await recordRunImageCode(store, RUN, DIGEST, () => 5)).toMatchObject({ ok: true });
   const bucket = fakeBucket();
   for (const b of Object.values(BYTES)) {
     const r = await recordReleaseObject({ store, bucket }, RUN, await sha256Hex(b), b);
@@ -365,7 +396,11 @@ async function release(gate: PipelineRunRecord["gate"], gv: GateVerdictSummary) 
   const draft = await draftOf();
   expect(await recordReleaseDraft(store, RUN, draft)).toEqual({ ok: true });
   const withVerdict = gv.verdict === "pass" ? { ...gv, files_sha256: draft.files_sha256 } : gv;
-  expect(await recordRunSummary(store, RUN, summaryOf(withVerdict))).toEqual({ ok: true });
+  const summary: RunSummary = {
+    ...summaryOf(withVerdict),
+    ...(gate?.code === "image" && summaryCode !== null ? { image_code: summaryCode } : {}),
+  };
+  expect(await recordRunSummary(store, RUN, summary)).toEqual({ ok: true });
   const out = await finalizeShadowRelease(
     {
       store,
@@ -383,7 +418,12 @@ describe("#1027: the form in the release manifest (from the record, never the Co
     const { out, bucket } = await release({ ...PUBLISH, code: "image" }, verdictOf());
     expect(out).toMatchObject({ state: "written" });
     const text = bucket.text(out!.key!)!;
-    expect(JSON.parse(text)).toMatchObject({ gate_code: "image", kind: "publish", base_tip: TIP });
+    expect(JSON.parse(text)).toMatchObject({
+      gate_code: "image",
+      gate_code_record: DIGEST,
+      kind: "publish",
+      base_tip: TIP,
+    });
     expect(bucket.meta(out!.key!)).toMatchObject({ [GATE_CODE_META]: "image" });
     const pm = await pipelineModule<{
       parseManifest(t: string): { ok: boolean; errors?: string[] };
@@ -487,5 +527,300 @@ describe("#1027: the form in the release manifest (from the record, never the Co
         reason,
       ).toBe(false);
     }
+  });
+});
+
+// ------------------------------------------------------------------ review M1
+
+describe("#1027 review M1: the wrapper confirms the image form; the record takes it once", () => {
+  const open = (extra: Partial<PipelineRunRecord> = {}) =>
+    memoryStore({ ...record({ ...PUBLISH, code: "image" }), ...extra });
+
+  it("the path is the wrapper's; a digest is 64 lower-case hex", async () => {
+    const w = await pipelineModule<{ RUN_CODE_PATH_PREFIX: string }>(
+      "apps/pipeline/src/lineage/theme/containerGateEnv.ts",
+    );
+    expect(PIPELINE_CODE_PATH_PREFIX).toBe(w.RUN_CODE_PATH_PREFIX);
+    expect(imageCodeOfPath(`${PIPELINE_CODE_PATH_PREFIX}${DIGEST}`)).toBe(DIGEST);
+    for (const bad of [
+      DIGEST.toUpperCase(),
+      DIGEST.slice(1),
+      `${DIGEST}0`,
+      `${DIGEST}/x`,
+      "",
+      "image",
+    ])
+      expect(imageCodeOfPath(`${PIPELINE_CODE_PATH_PREFIX}${bad}`), bad).toBeNull();
+    expect(imageCodeOfPath(`/v1/kernel/${DIGEST}`)).toBeNull();
+  });
+
+  it("records the first digest with its time; the same again is ok, another is refused (the first stays)", async () => {
+    const store = open();
+    expect(await recordRunImageCode(store, RUN, DIGEST, () => 42)).toEqual({
+      ok: true,
+      imageCode: DIGEST,
+    });
+    expect(store.peek()).toMatchObject({ imageCode: DIGEST, imageCodeAt: 42 });
+    expect(await recordRunImageCode(store, RUN, DIGEST, () => 43)).toEqual({
+      ok: true,
+      imageCode: DIGEST,
+    });
+    expect(store.peek()?.imageCodeAt).toBe(42);
+    expect(await recordRunImageCode(store, RUN, "0".repeat(64), () => 44)).toEqual({
+      ok: false,
+      error: "code_recorded",
+    });
+    expect(store.peek()?.imageCode).toBe(DIGEST);
+  });
+
+  it("refused for a tree-form run, another run, an ended run, after the summary, the gate phase or a release upload", async () => {
+    const cases: Array<[string, ReturnType<typeof memoryStore>, string]> = [
+      ["not_image", memoryStore(record(PUBLISH)), RUN],
+      ["stale_run", open(), "other-run"],
+      ["stale_run", memoryStore(null), RUN],
+      ["run_ended", open({ endedAt: 9 }), RUN],
+      ["summary_recorded", open({ summary: summaryOf(verdictOf()) }), RUN],
+      ["gate_phase_started", open({ gatePhaseAt: 9 }), RUN],
+      [
+        "release_started",
+        open({
+          release: {
+            objects: [
+              { sha256: "1".repeat(64), bytes: 1, git_blob: "2".repeat(40), existed: false },
+            ],
+          },
+        } as never),
+        RUN,
+      ],
+    ];
+    for (const [error, store, runId] of cases) {
+      const before = structuredClone(store.peek());
+      expect(await recordRunImageCode(store, runId, DIGEST, () => 1), error).toEqual({
+        ok: false,
+        error,
+      });
+      expect(store.peek(), error).toEqual(before);
+    }
+    // the gated tree's commands run only after the gate-phase lock: too late
+    const store = open();
+    expect((await recordGatePhase(store, RUN, () => 3)).ok).toBe(true);
+    expect(await recordRunImageCode(store, RUN, DIGEST, () => 4)).toEqual({
+      ok: false,
+      error: "gate_phase_started",
+    });
+    expect(store.peek()?.imageCode).toBeUndefined();
+  });
+
+  it("imageCodeRefusal: the tree form needs nothing; the image form needs the record's digest named by the summary", () => {
+    const img = { gate: { code: "image" } };
+    expect(imageCodeRefusal({})).toBeNull();
+    expect(imageCodeRefusal({ gate: {}, summary: { image_code: DIGEST } })).toBeNull();
+    expect(imageCodeRefusal(img)).toBe("gate_code_unconfirmed");
+    expect(imageCodeRefusal({ ...img, imageCode: DIGEST })).toBe("gate_code_unconfirmed");
+    expect(imageCodeRefusal({ ...img, summary: { image_code: DIGEST } })).toBe(
+      "gate_code_unconfirmed",
+    );
+    expect(
+      imageCodeRefusal({ ...img, imageCode: DIGEST, summary: { image_code: "0".repeat(64) } }),
+    ).toBe("gate_code_unconfirmed");
+    expect(imageCodeRefusal({ ...img, imageCode: "x", summary: { image_code: "x" } })).toBe(
+      "gate_code_unconfirmed",
+    );
+    expect(
+      imageCodeRefusal({ ...img, imageCode: DIGEST, summary: { image_code: DIGEST } }),
+    ).toBeNull();
+  });
+
+  it("the summary's image_code is optional, 64-hex only; a tree-form summary is parsed as before", () => {
+    const base = summaryOf(verdictOf());
+    expect(parseRunSummary(base)).toEqual(base);
+    expect(parseRunSummary(base)).not.toHaveProperty("image_code");
+    expect(parseRunSummary({ ...base, image_code: DIGEST })).toEqual({
+      ...base,
+      image_code: DIGEST,
+    });
+    for (const bad of [DIGEST.toUpperCase(), "", null, 1, DIGEST.slice(2), [DIGEST]])
+      expect(parseRunSummary({ ...base, image_code: bad }), JSON.stringify(bad)).toBeNull();
+  });
+});
+
+describe("#1027 review M1: the run-result host and worker.ts take the report", () => {
+  const PROPS = { doId: "do-1", runId: RUN };
+  const url = (d: string, q = "") =>
+    `http://${PIPELINE_RESULT_HOST}${PIPELINE_CODE_PATH_PREFIX}${d}${q}`;
+  const call = (req: Request, seen: unknown[], props: unknown = PROPS) =>
+    handleRunResult(
+      req,
+      props,
+      async () => ({ ok: true }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        report: async (p, digest) => {
+          seen.push([p, digest]);
+          return { ok: true, imageCode: digest };
+        },
+      },
+    );
+
+  it("POST /v1/code/<sha256> → 204; a refusal is 409 with the reason", async () => {
+    const seen: unknown[] = [];
+    expect((await call(new Request(url(DIGEST), { method: "POST" }), seen)).status).toBe(204);
+    expect(seen).toEqual([[PROPS, DIGEST]]);
+    const refused = await handleRunResult(
+      new Request(url(DIGEST), { method: "POST" }),
+      PROPS,
+      async () => ({ ok: true }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { report: async () => ({ ok: false, error: "not_image" }) },
+    );
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ ok: false, error: "not_image" });
+  });
+
+  it("a bad digest or a query is 404, GET is 405, unregistered props are 403 — none records", async () => {
+    const seen: unknown[] = [];
+    expect((await call(new Request(url("ab"), { method: "POST" }), seen)).status).toBe(404);
+    expect((await call(new Request(url(DIGEST, "?x=1"), { method: "POST" }), seen)).status).toBe(
+      404,
+    );
+    expect((await call(new Request(url(DIGEST)), seen)).status).toBe(405);
+    expect((await call(new Request(url(DIGEST), { method: "POST" }), seen, {})).status).toBe(403);
+    expect(seen).toEqual([]);
+  });
+
+  it("an old Worker (no code sink) answers 404: the wrapper's report is lost, never recorded", async () => {
+    const res = await handleRunResult(
+      new Request(url(DIGEST), { method: "POST" }),
+      PROPS,
+      async () => ({ ok: true }),
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it("RunResult hands the report to the DO named by its props; the DO stores it in the run record", async () => {
+    const { PipelineContainer, RunResult } = await import("../../src/pipeline/worker.js");
+    const storage = new Map<string, unknown>([["run", record({ ...PUBLISH, code: "image" })]]);
+    const ctx = {
+      container: { running: false },
+      id: { toString: () => "do-1" },
+      storage: {
+        get: async (k: string) => storage.get(k),
+        put: async (k: string, v: unknown) => {
+          storage.set(k, v);
+        },
+      },
+      blockConcurrencyWhile: <T>(fn: () => Promise<T>) => fn(),
+      waitUntil: () => {},
+    };
+    const dobj = new PipelineContainer(ctx as never, {} as never);
+    const rr = new (RunResult as unknown as new () => unknown)() as {
+      env: unknown;
+      ctx: unknown;
+      fetch(r: Request): Promise<Response>;
+    };
+    rr.env = { PIPELINE: { idFromString: (id: string) => id, get: () => dobj } };
+    rr.ctx = { props: PROPS };
+    expect((await rr.fetch(new Request(url(DIGEST), { method: "POST" }))).status).toBe(204);
+    expect(storage.get("run")).toMatchObject({ runId: RUN, imageCode: DIGEST });
+    const other = await rr.fetch(new Request(url("0".repeat(64)), { method: "POST" }));
+    expect(other.status).toBe(409);
+    expect((storage.get("run") as PipelineRunRecord).imageCode).toBe(DIGEST);
+  });
+});
+
+describe("#1027 review M1: an image-form release only with the wrapper's confirmation", () => {
+  const releases = (bucket: ReturnType<typeof fakeBucket>) =>
+    bucket.keys().filter((k) => k.startsWith("releases/"));
+
+  it("old image (no report), lost report, a summary naming none / another digest: gate_code_unconfirmed, no release", async () => {
+    for (const [what, opts] of [
+      [
+        "no report (an image before #1027 ran the tree form)",
+        { confirm: false, summaryCode: null },
+      ],
+      ["report lost, the summary still names it", { confirm: false }],
+      ["reported, the summary names none (a second wrapper)", { confirm: true, summaryCode: null }],
+      [
+        "reported, the summary names another record",
+        { confirm: true, summaryCode: "0".repeat(64) },
+      ],
+    ] as const) {
+      for (const [gate, gv] of [
+        [{ ...PUBLISH, code: "image" }, verdictOf()],
+        [{ ...INGEST, code: "image" }, verdictOf({ mode: "ingest" })],
+        [{ ...REPLAY, code: "image" }, verdictOf()],
+      ] as const) {
+        const { out, bucket, store } = await release(gate as PipelineRunRecord["gate"], gv, opts);
+        expect(out, `${what} ${(gate as { mode?: string }).mode ?? "publish"}`).toMatchObject({
+          state: "skipped",
+          reason: "gate_code_unconfirmed",
+        });
+        expect(releases(bucket), what).toEqual([]);
+        // terminal: nothing stuck, finalizing again changes nothing
+        expect(store.peek()?.release).toMatchObject({ state: "skipped" });
+        const again = await finalizeShadowRelease(
+          { store, bucket, inflight: new InflightOutputs(), now: () => 0 },
+          RUN,
+        );
+        expect(again).toMatchObject({ state: "skipped", reason: "gate_code_unconfirmed" });
+        expect(releases(bucket)).toEqual([]);
+      }
+    }
+  });
+
+  it("the gate's own verdict still comes first: a failing image-form run is gate_not_pass", async () => {
+    const fail = verdictOf({ verdict: "fail", first_failed: "G5", failures: 1, attributed: 1 });
+    const { out } = await release({ ...PUBLISH, code: "image" }, fail, { confirm: false });
+    expect(out).toMatchObject({ state: "skipped", reason: "gate_not_pass" });
+  });
+
+  it("confirmed: every form's manifest carries gate_code and the record digest", async () => {
+    for (const [gate, gv, kind] of [
+      [{ ...PUBLISH, code: "image" }, verdictOf(), "publish"],
+      [{ ...INGEST, code: "image" }, verdictOf({ mode: "ingest" }), "ingest"],
+      [{ ...REPLAY, code: "image" }, verdictOf(), "publish"],
+    ] as const) {
+      const { out, bucket } = await release(gate as PipelineRunRecord["gate"], gv);
+      expect(out, kind).toMatchObject({ state: "written" });
+      expect(JSON.parse(bucket.text(out!.key!)!)).toMatchObject({
+        kind,
+        gate_code: "image",
+        gate_code_record: DIGEST,
+      });
+    }
+  });
+
+  it("the tree form is unchanged: no report needed, no gate_code keys", async () => {
+    const { out, bucket } = await release(PUBLISH, verdictOf());
+    expect(out).toMatchObject({ state: "written" });
+    expect(bucket.text(out!.key!)).not.toContain("gate_code");
+  });
+
+  it("the validator: gate_code only `image`, always with a 64-hex gate_code_record, never the record alone", async () => {
+    const { out, bucket } = await release({ ...PUBLISH, code: "image" }, verdictOf());
+    const m = JSON.parse(bucket.text(out!.key!)!) as Record<string, unknown>;
+    const pm = await pipelineModule<{
+      parseManifest(t: string): { ok: boolean; errors?: string[] };
+    }>("apps/pipeline/src/release/version/manifest.ts");
+    const parse = (v: Record<string, unknown>) => pm.parseManifest(JSON.stringify(v));
+    expect(parse(m)).toMatchObject({ ok: true });
+    for (const code of ["tree", "IMAGE", "", 1, null, true, ["image"]])
+      expect(parse({ ...m, gate_code: code }), JSON.stringify(code)).toMatchObject({ ok: false });
+    const { gate_code_record: _r, ...noRecord } = m;
+    expect(parse(noRecord)).toMatchObject({ ok: false });
+    const { gate_code: _c, ...recordOnly } = m;
+    expect(parse(recordOnly)).toMatchObject({ ok: false });
+    const { gate_code: _c2, gate_code_record: _r2, ...tree } = m;
+    expect(parse(tree)).toMatchObject({ ok: true });
+    for (const bad of [DIGEST.toUpperCase(), "ab", 1, null])
+      expect(parse({ ...m, gate_code_record: bad }), JSON.stringify(bad)).toMatchObject({
+        ok: false,
+      });
   });
 });

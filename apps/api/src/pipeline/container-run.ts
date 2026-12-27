@@ -126,6 +126,14 @@ export interface PipelineRunRecord {
    */
   int8Kernel?: PipelineInt8Kernel;
   int8KernelAt?: number;
+  /**
+   * #1027 (review M1): the sha256 of the image's code record, reported by a
+   * wrapper that runs the gate's image form (run-code.ts), before the gate
+   * phase. An image-form run's release needs it (and the summary's equal
+   * `image_code`); absent = not confirmed (`gate_code_unconfirmed`).
+   */
+  imageCode?: string;
+  imageCodeAt?: number;
   /** #851: when /status or the alarm first saw the Container `running`
    * (evidence that a later `running: false` means it ended, not that it
    * has not come up yet). */

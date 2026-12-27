@@ -122,6 +122,7 @@ import {
   gateOverlapEnabled,
   gateRequest,
   ingestGateRequest,
+  RUN_CODE_PATH_PREFIX,
   RUN_GATE_LINE_PREFIX,
   RUN_GATE_PHASE_PATH,
   RUN_KERNEL_PATH_PREFIX,
@@ -195,6 +196,9 @@ export interface RunSummary {
   /** #570: where the time went (the CLI's stages / waits, the gate's
    * G1..G10), numbers only. Report only. */
   timing?: RunTiming;
+  /** #1027 (review M1): an image-form wrapper only — the sha256 of the image
+   * code record it confirmed at startup (prepareGateCode). */
+  image_code?: string;
 }
 
 /** #849: set by the Durable Object for a snapshot replay (apps/api
@@ -895,6 +899,8 @@ export async function runIngest(
     write?: (line: string) => void;
     /** #1027: the start body's code form (default: the tree form). */
     code?: GateCodeRequest;
+    /** #1027 (review M1): the record digest this wrapper confirmed (image form only). */
+    imageCode?: string | null;
     /** Tests: the gate itself (default: containerGate.ts runContainerIngestGate). */
     gate?: (
       opts: Parameters<typeof import("./containerGate.js").runContainerIngestGate>[0],
@@ -938,6 +944,7 @@ export async function runIngest(
     duration: Math.max(0, Math.round(Date.now() - started)),
     gate_verdict: g.summary,
   };
+  if (deps.imageCode !== undefined && deps.imageCode !== null) summary.image_code = deps.imageCode;
   addGateStages(summary, g.stages_ms);
   write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);
   write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
@@ -989,6 +996,8 @@ export async function runReplay(
     write?: (line: string) => void;
     /** #1027: the start body's code form (default: the tree form). */
     code?: GateCodeRequest;
+    /** #1027 (review M1): the record digest this wrapper confirmed (image form only). */
+    imageCode?: string | null;
     /** Tests: the gate itself (default: containerGate.ts runContainerReplayGate). */
     gate?: (
       opts: Parameters<typeof import("./containerGate.js").runContainerReplayGate>[0],
@@ -1027,6 +1036,7 @@ export async function runReplay(
     duration: Math.max(0, Math.round(Date.now() - started)),
     gate_verdict: g.summary,
   };
+  if (deps.imageCode !== undefined && deps.imageCode !== null) summary.image_code = deps.imageCode;
   addGateStages(summary, "stages_ms" in g ? g.stages_ms : undefined);
   write(
     `${RUN_REPLAY_LINE_PREFIX}${JSON.stringify({
@@ -1072,34 +1082,133 @@ export async function runReplay(
   return exitCode;
 }
 
-export async function main(argv: readonly string[]): Promise<number> {
+/** #1027 (review M1): the code report path prefix (containerGateEnv.ts, pinned with the Worker's run-code.ts). */
+export { RUN_CODE_PATH_PREFIX } from "./containerGateEnv.js";
+/** #1027: one stdout line of an image-form wrapper (the record digest it confirms). */
+export const RUN_GATE_CODE_LINE_PREFIX = "PAPERPILOT_RUN_GATE_CODE ";
+
+/**
+ * #1027 (review M1): the gate's code form for this wrapper. `code` is the ONE
+ * value the gate runs with — main passes it to runContainerGate / runIngest /
+ * runReplay unchanged — and only when it is `image` does this wrapper confirm
+ * the form: it reads its image's code record (`containerGateCode.ts`, loaded
+ * for the image form only) and POSTs `/v1/code/<sha256 of the record file>`
+ * (no body) before it spawns anything or fetches T, and `imageCode` (the
+ * same digest) goes in its summary. The pipeline DO writes a `gate_code:
+ * image` release only with both (run-code.ts). No record: no report and no
+ * digest (the gate itself refuses, `code_drift`); a failed report is said on
+ * stderr and the run goes on (its release is then `gate_code_unconfirmed`).
+ * The tree form (and `invalid`) reports nothing and prints nothing.
+ */
+export async function prepareGateCode(
+  env: Readonly<Record<string, string | undefined>>,
+  resultUrlText: string | null,
+  deps: {
+    appRoot?: string;
+    /** Tests: the record reader (default: containerGateCode.ts readImageCode). */
+    read?: (appRoot: string) => { sha256: string };
+    fetchImpl?: typeof fetch;
+    write?: (line: string) => void;
+    warn?: (line: string) => void;
+  } = {},
+): Promise<{ code: GateCodeRequest; imageCode: string | null }> {
+  const code = gateCodeRequest(env);
+  if (code !== "image") return { code, imageCode: null };
+  const write = deps.write ?? ((line: string) => process.stdout.write(line));
+  const warn = deps.warn ?? ((line: string) => process.stderr.write(line));
+  let digest: string;
+  try {
+    const read = deps.read ?? (await import("./containerGateCode.js")).readImageCode;
+    digest = read(deps.appRoot ?? REPO_ROOT).sha256;
+    if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error("bad digest");
+  } catch (e) {
+    warn(
+      `container-run: the image form has no valid code record (${String((e as Error).message ?? e).slice(0, 200)}): nothing is confirmed, the gate refuses (code_drift)\n`,
+    );
+    return { code, imageCode: null };
+  }
+  write(`${RUN_GATE_CODE_LINE_PREFIX}${JSON.stringify({ code, record_sha256: digest })}\n`);
+  if (resultUrlText !== null) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
+    let status: number | null = null;
+    try {
+      const res = await (deps.fetchImpl ?? fetch)(
+        new URL(`${RUN_CODE_PATH_PREFIX}${digest}`, resultUrlText).toString(),
+        { method: "POST", redirect: "manual", signal: controller.signal },
+      );
+      await res.body?.cancel();
+      status = res.status;
+    } catch {
+      status = null;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (status !== 204)
+      warn(`container-run: image code report not recorded (status ${status ?? "none"})\n`);
+  }
+  return { code, imageCode: digest };
+}
+
+/** #1027 U1: what main runs (tests replace the gates, the CLI and T's preparation). */
+export interface MainDeps {
+  env?: Readonly<Record<string, string | undefined>>;
+  appRoot?: string;
+  ingest?: typeof runIngest;
+  replay?: typeof runReplay;
+  gate?: (
+    opts: Parameters<typeof import("./containerGate.js").runContainerGate>[0],
+  ) => ReturnType<typeof import("./containerGate.js").runContainerGate>;
+  child?: (argv: string[], env: Record<string, string>) => Promise<number>;
+  prepare?: (
+    gate: { tip: string; tree: string } | null,
+    workParent: string,
+  ) => Promise<TipPreparation | null>;
+}
+
+export async function main(argv: readonly string[], deps: MainDeps = {}): Promise<number> {
+  const env = deps.env ?? process.env;
+  const appRoot = deps.appRoot ?? REPO_ROOT;
+  const url = resultUrl(env);
   // #947: before any child process, restore or gate (run-kernel.ts records it).
-  const { kernel } = await reportKernelAtStartup(resultUrl(process.env));
+  const { kernel } = await reportKernelAtStartup(url);
+  // #1027 (review M1): the gate's code form — the one value every gate below
+  // runs with, confirmed to the DO (image form only) before anything runs.
+  const { code, imageCode } = await prepareGateCode(env, url, { appRoot });
   const dir = mkdtempSync(join(tmpdir(), "paperpilot-run-"));
-  // #1027: the gate's code form, from the pipeline DO's start record (env).
-  const code = gateCodeRequest(process.env);
   // #968: an ingest run gates T itself; no theme CLI runs (its args are ignored).
-  const ingest = ingestGateRequest(process.env);
+  const ingest = ingestGateRequest(env);
   if (ingest !== null) {
     try {
-      return await runIngest(ingest, { url: resultUrl(process.env), workParent: dir, code });
+      return await (deps.ingest ?? runIngest)(ingest, {
+        url,
+        workParent: dir,
+        appRoot,
+        code,
+        imageCode,
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }
   // #992: a replay run gates GitHub's P on T = P^; no theme CLI runs either.
-  const replay = replayGateRequest(process.env);
+  const replay = replayGateRequest(env);
   if (replay !== null) {
     try {
-      return await runReplay(replay, { url: resultUrl(process.env), workParent: dir, code });
+      return await (deps.replay ?? runReplay)(replay, {
+        url,
+        workParent: dir,
+        appRoot,
+        code,
+        imageCode,
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   }
   const resultPath = join(dir, "result.json");
-  const url = resultUrl(process.env);
   // #849: a snapshot replay restores the archive first.
-  const sha = snapshotSha(process.env);
+  const sha = snapshotSha(env);
   let replayDir: string | null = null;
   let restoreMs: number | null | undefined;
   let restoreFailed = false;
@@ -1122,18 +1231,22 @@ export async function main(argv: readonly string[]): Promise<number> {
   const tracePath = replayDir !== null ? join(dir, EMBEDDING_TRACE_FILE) : null;
   const child = restoreFailed
     ? Promise.resolve(2)
-    : runChild(themeCliArgv(resultPath, argv), childEnv(process.env, replayDir, tracePath));
+    : (deps.child ?? runChild)(themeCliArgv(resultPath, argv), childEnv(env, replayDir, tracePath));
   // #884: the Container gate on the written theme (a start with `gate` only).
-  const gate = gateRequest(process.env);
+  const gate = gateRequest(env);
   // #918: T's fetch + restore run while the CLI does (they need T only).
-  const preparation = beginTipPreparation(restoreFailed ? null : gate, dir);
+  const preparation = (
+    deps.prepare ??
+    ((g: { tip: string; tree: string } | null, w: string) =>
+      beginTipPreparation(g, w, undefined, undefined, env))
+  )(restoreFailed ? null : gate, dir);
   const exitCode = await child;
   const durationMs = Date.now() - started;
   if (replayDir !== null) rmSync(replayDir, { recursive: true, force: true });
   // #860: the Container's own numbers for every vector the replay used.
   const measured =
     tracePath !== null
-      ? await driftAfterReplay(tracePath, { modelCacheDir: replayModelCacheDir(REPO_ROOT) })
+      ? await driftAfterReplay(tracePath, { modelCacheDir: replayModelCacheDir(appRoot) })
       : undefined;
   const embeddingDrift = measured?.embeddingDrift;
   const batchSensitivity = measured?.batchSensitivity;
@@ -1157,12 +1270,12 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (gate !== null) {
     const written = writtenPath(result);
     // Loaded only here: release/gate is not needed by a run without `gate`.
-    const { runContainerGate } = await import("./containerGate.js");
-    const g = await runContainerGate({
+    const gateFn = deps.gate ?? (await import("./containerGate.js")).runContainerGate;
+    const g = await gateFn({
       request: gate,
       writtenLineage: written === null ? null : resolve(written),
       slug: writtenSlug(result),
-      appRoot: REPO_ROOT,
+      appRoot,
       workParent: dir,
       // #918: started with the CLI; consumed (or aborted) by the gate.
       preparation: await preparation,
@@ -1182,6 +1295,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       };
     }
   }
+  // #1027 (review M1): the digest this wrapper confirmed (image form only).
+  if (imageCode !== null) summary.image_code = imageCode;
   process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (url !== null) {
     // #890: a passing verdict's release objects and draft first (the

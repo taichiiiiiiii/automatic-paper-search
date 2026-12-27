@@ -257,25 +257,34 @@ export interface GateOptions {
   execRoot?: (tree: string) => string;
 }
 
+export class GateUsageError extends Error {}
+
 /** #1027: the parts of the gated tree the image form reads (as data, through links). */
 export const GATE_TREE_DATA_DIRS: readonly string[] = ["data", "schemas"];
 
 /**
  * #1027: a command's argv for the image form: a path into the gated worktree
  * `tree` is re-rooted at `exec`, except under {@link GATE_TREE_DATA_DIRS}
- * (the same files either way: `exec` links them).
+ * (the same files either way: `exec` links them). An argument that holds the
+ * worktree's path anywhere but at its start (`--opt=<tree>/x`) cannot be
+ * re-rooted safely and is a usage error (no verdict), never passed on: it
+ * would point a command of the image's code at T's code.
  */
 export function rerootArgv(argv: Command, tree: string, exec: string): Command {
   const prefix = `${tree}${sep}`;
   return argv.map((a) => {
-    if (a !== tree && !a.startsWith(prefix)) return a;
+    if (a !== tree && !a.startsWith(prefix)) {
+      if (a.includes(tree))
+        throw new GateUsageError(
+          `a gate command's argument embeds the gated tree's path (${a.slice(0, 200)})`,
+        );
+      return a;
+    }
     const rel = a === tree ? "" : a.slice(prefix.length);
     if (GATE_TREE_DATA_DIRS.some((d) => rel === d || rel.startsWith(`${d}${sep}`))) return a;
     return rel === "" ? exec : join(exec, rel);
   });
 }
-
-export class GateUsageError extends Error {}
 
 function git(
   cwd: string,
