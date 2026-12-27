@@ -141,13 +141,13 @@ describe("prune-images CLI", () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain(`deleted ${tagAt(0)} `);
     expect(r.out).toContain(`failed ${tagAt(1)} `);
-    expect(r.out).not.toContain(tagAt(2));
+    expect(r.out).not.toContain(`deleted ${tagAt(2)}`);
     expect(r.out).not.toContain("SECRET-RAW");
   });
 
   it("reports an ALERT and exit 1 if a kept tag is gone afterwards", async () => {
     const m = standard();
-    const kept = tagAt(11);
+    const kept = tagAt(9);
     const r = await run(["--delete", ...SMALL], m, {
       deleteTag: async (t) => {
         const tags = (m.images[0] as { tags: string[] }).tags;

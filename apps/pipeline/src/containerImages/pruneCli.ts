@@ -35,6 +35,7 @@ import {
   type PruneOptions,
   type PrunePlan,
   type PruneSources,
+  validateOptions,
 } from "./prunePlan.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
@@ -172,6 +173,11 @@ export async function main(
     keepVersions: args["keep-versions"] as number,
     maxDelete: args["max-delete"] as number,
   };
+  const badOption = validateOptions(opts);
+  if (badOption) {
+    io.err(`prune-images: ${badOption}\n`);
+    return 2;
+  }
   const doDelete = args.delete === true;
 
   const plan = await buildPlan(prune, opts);
@@ -189,6 +195,10 @@ export async function main(
   // Everything is read again right before the first deletion: a deploy, a new
   // instance or a new version in between changes the decision and ends the run.
   const again = await buildPlan(prune, opts);
+  if (!again.ok) {
+    io.out(formatPlan(again, true));
+    return 1;
+  }
   if (!sameDecision(plan, again)) {
     io.out("refused: the state changed while planning; nothing was deleted\n");
     return 1;
