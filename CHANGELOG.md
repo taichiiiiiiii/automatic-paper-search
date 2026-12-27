@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — pipeline の古い Container image を安全に消す手順（既定は一覧だけ。Refs #1049）
+
+- `apps/pipeline/src/containerImages/pruneCli.ts` と手動の `pipeline-prune-images.yml`。`wrangler deploy` が積む `wrangler-<base36>` の tag を、registry の上限（アカウント 50 GB）に届く前に消すための入口。既定は dry run（残す・消すを名前と digest だけで出す）で、`--delete`（workflow では `delete` 入力）のときだけ消す。
+- 必ず残す: 今配っている版の image、新しい 10 版（戻し用）が指す image、新しい 5 tag、同じ digest を指す tag。Container の instance が `inactive` 以外なら何も消さない。一覧が読めない・形が違う・digest が合わないときも何も消さない。1 回に消すのは最大 5 本（既定、上限 20）、古い順。消す直前にもう一度読んで同じ判断のときだけ進み、1 本でも失敗したら止まる。
+- workflow は `pipeline-deploy.yml` と同じ concurrency group（deploy と重ならない）・environment・token。権限は増やさない。schedule も `pipeline-deploy.yml` からの呼び出しも無い。
+- 測定（2026-12-28）: 22 tag、layer の重複を除いて約 8.7 GB（tag ごとの合計 10.3 GB）。新しい tag 1 本は約 405 MB 増える。
+
 ### Added — descendants の組を最初から S2 の先読みに渡すスイッチ（既定 off）と、時間の要約の欄（Refs #1037）
 
 - `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS=on` のとき、topic gate の pool（種の被引用の一覧）から descendants の段が見る子を先に予想し（数え・ログ・畳み込みの記録を変えない純粋な計算）、ancestors の walk の前に S2 の参考文献一覧の先読み（#669）へ優先度 2 で渡す。先読みは答えをためるだけで、同じ答えなら `lineage.json`・キャッシュ・数え・警告はバイト一致（off・先読みだけ・早めの先読みで比べるテスト）。既定は off、先読みが動くときだけ、offline の記録・再生では必ず off。

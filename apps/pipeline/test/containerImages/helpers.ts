@@ -1,0 +1,60 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { PruneOptions, PruneSources } from "../../src/containerImages/prunePlan.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+export interface Measured {
+  images: Array<{ name: string; tags: string[] }>;
+  versions: Array<{ id: string; number: number }>;
+  deployment: { versions: Array<{ version_id: string; percentage: number }> };
+  views: Record<string, unknown>;
+  apps: Array<{ id: string; name: string }>;
+  instances: Array<Record<string, unknown>>;
+  tagDigests: Record<string, string>;
+}
+
+/** Answers of the real account on 2026-12-28 (read-only measurement, scrubbed). */
+export function measured(): Measured {
+  return JSON.parse(readFileSync(join(here, "fixtures", "measured-20261228.json"), "utf8"));
+}
+
+export const OPTS: PruneOptions = { keepTags: 5, keepVersions: 10, maxDelete: 5 };
+
+export interface Calls {
+  names: string[];
+}
+
+/** A fake registry/wrangler made of the measured answers; `over` replaces single sources. */
+export function sourcesOf(
+  m: Measured,
+  over: Partial<PruneSources> = {},
+  calls: Calls = { names: [] },
+): PruneSources {
+  const rec = <T>(name: string, v: () => T): Promise<T> => {
+    calls.names.push(name);
+    return Promise.resolve(v());
+  };
+  return {
+    listImages: () => rec("listImages", () => m.images),
+    tagDigest: (t) =>
+      rec("tagDigest", () => {
+        const d = m.tagDigests[t];
+        if (d === undefined) throw new Error("no such tag");
+        return d;
+      }),
+    listVersions: () => rec("listVersions", () => m.versions),
+    liveDeployment: () => rec("liveDeployment", () => m.deployment),
+    viewVersion: (id) => rec("viewVersion", () => m.views[id]),
+    listApps: () => rec("listApps", () => m.apps),
+    listInstances: () => rec("listInstances", () => m.instances),
+    ...over,
+  };
+}
+
+export const REPO = "paperpilot-pipeline-pipelinecontainer-base";
+export const ACCT = "855c20d8575913dd1e55d5c5231df797";
+export const hex = (c: string): string => `sha256:${c.repeat(64)}`;
+export const imageRef = (digest: string, repo = REPO): string =>
+  `registry.cloudflare.com/${ACCT}/${repo}@${digest}`;

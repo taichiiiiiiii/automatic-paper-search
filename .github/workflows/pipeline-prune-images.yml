@@ -1,0 +1,99 @@
+name: pipeline-prune-images
+run-name: "pipeline-prune-images: ${{ inputs.delete && 'DELETE' || 'dry run' }} / max ${{ inputs.max_delete }}"
+
+# #1049 (design 57 §19.6, before the automatic deploy of #1043 is switched
+# on): remove old pipeline Container images from the Cloudflare managed
+# registry. `wrangler deploy` pushes a `wrangler-<base36 ms>` tag per deploy
+# and never removes one; the account limit is 50 GB.
+#
+# Dry run by default: it prints what would be kept and deleted (tag names and
+# digests only). Deletion needs the `delete` input. Rules and limits:
+# apps/pipeline/src/containerImages/prunePlan.ts (keeps the live version's
+# digest, the digests of the newest 10 Worker versions, the newest 5 tags and
+# every digest an instance could use; any instance that is not inactive, or any
+# unreadable list, means nothing is deleted; at most `max_delete` tags per run).
+#
+# Dispatch only: no schedule, and pipeline-deploy.yml does not call it. It
+# shares pipeline-deploy's concurrency group, so it never runs at the same
+# time as a deploy (a deploy pushes a new image and moves the live version),
+# and uses the same environment and the same token without widening it
+# (Account: Containers Edit + Workers Scripts Edit; wrangler mints the pull
+# and push registry credential from the first, and versions are read with the
+# second). Nothing here writes a secret or a variable.
+
+on:
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: "Really delete (off = dry run: only list what would be kept and deleted)"
+        type: boolean
+        default: false
+      max_delete:
+        description: "Most tags to delete in this run (1-20), oldest first"
+        type: string
+        default: "5"
+
+concurrency:
+  group: pipeline-deploy
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Only develop's code runs (a dispatch on another ref skips).
+    if: github.ref == 'refs/heads/develop'
+    environment:
+      name: cloudflare-pipeline-deploy
+    permissions:
+      contents: read
+    env:
+      # Not a secret (Cloudflare account ids are identifiers).
+      CLOUDFLARE_ACCOUNT_ID: 855c20d8575913dd1e55d5c5231df797
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check the inputs and the token (fail closed)
+        env:
+          MAX_DELETE: ${{ inputs.max_delete }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$MAX_DELETE" | grep -Eq '^[0-9]{1,2}$'; then
+            echo "::error::max_delete must be 1 to 20"
+            exit 1
+          fi
+          if [ "$MAX_DELETE" -lt 1 ] || [ "$MAX_DELETE" -gt 20 ]; then
+            echo "::error::max_delete must be 1 to 20"
+            exit 1
+          fi
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::environment secret CLOUDFLARE_PIPELINE_DEPLOY_TOKEN is not set"
+            exit 1
+          fi
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: List the images to keep and delete (deletes only when delete is on)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+          DELETE: ${{ inputs.delete }}
+          MAX_DELETE: ${{ inputs.max_delete }}
+        run: |
+          set -euo pipefail
+          args=(--max-delete "$MAX_DELETE")
+          if [ "$DELETE" = "true" ]; then
+            args+=(--delete)
+          fi
+          # Names and digests only; the same text goes to the job summary.
+          {
+            echo '```'
+            pnpm exec tsx apps/pipeline/src/containerImages/pruneCli.ts "${args[@]}" | tee /dev/stderr
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

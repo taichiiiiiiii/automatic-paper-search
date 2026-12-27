@@ -40,6 +40,9 @@ export const EXPECTED_WORKFLOW_FILES = [
   // #819 (design 56 stage 2): dispatch-only deploy of the pipeline Worker
   // paperpilot-pipeline (never paperpilot-themes); never turns it on.
   "pipeline-deploy.yml",
+  // #1049: dispatch-only (dry run by default) prune of old pipeline Container
+  // images; shares pipeline-deploy's concurrency group.
+  "pipeline-prune-images.yml",
   "prod-e2e.yml",
   "regen-retry.yml",
   "regen-themes.yml",

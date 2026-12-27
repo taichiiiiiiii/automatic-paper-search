@@ -1,0 +1,378 @@
+{
+ "_note": "Shapes measured read-only with wrangler 4.147.0 on 2026-12-28 (JST); author fields dropped.",
+ "images": [
+  {
+   "name": "paperpilot-pipeline-pipelinecontainer-base",
+   "tags": [
+    "wrangler-mxyuhvn4",
+    "wrangler-mxyyk0d3",
+    "wrangler-mxz0gnek",
+    "wrangler-mxz1jstp",
+    "wrangler-mxz5r8om",
+    "wrangler-mxz6qdd7",
+    "wrangler-mxz826uz",
+    "wrangler-mxzbpso5",
+    "wrangler-mxzhbyky",
+    "wrangler-mxzn8l7w",
+    "wrangler-my00g7uv",
+    "wrangler-my03z3vj",
+    "wrangler-my0aahzu",
+    "wrangler-my0hlsay",
+    "wrangler-my0qekpm",
+    "wrangler-my0sjh82",
+    "wrangler-my2gnt2z",
+    "wrangler-my49ypao",
+    "wrangler-my4kabhz",
+    "wrangler-my5k1jwa",
+    "wrangler-my5tl3ju",
+    "wrangler-my5x2sfn"
+   ]
+  }
+ ],
+ "versions": [
+  {
+   "id": "6010485e-9712-41e1-acfe-7e1c12da92d9",
+   "number": 74,
+   "metadata": {
+    "created_on": "2026-12-27T07:59:39.60826Z",
+    "source": "wrangler"
+   },
+   "annotations": {
+    "workers/triggered_by": "secret"
+   }
+  },
+  {
+   "id": "c140f323-ef09-496e-a609-fd6c3f69dbb4",
+   "number": 75,
+   "metadata": {
+    "created_on": "2026-12-27T08:03:07.706087Z",
+    "source": "wrangler"
+   },
+   "annotations": {
+    "workers/triggered_by": "secret"
+   }
+  },
+  {
+   "id": "ac9ef79b-cc2e-42b6-a18c-49efa4c6d7e9",
+   "number": 76,
+   "metadata": {
+    "created_on": "2026-12-27T10:47:58.667152Z",
+    "source": "wrangler"
+   },
+   "annotations": {
+    "workers/triggered_by": "secret"
+   }
+  },
+  {
+   "id": "124875ac-2bfe-4739-a4ae-9538fc8e3c1b",
+   "number": 77,
+   "metadata": {
+    "created_on": "2026-12-27T11:06:28.672312Z",
+    "source": "wrangler"
+   },
+   "annotations": {
+    "workers/triggered_by": "secret"
+   }
+  },
+  {
+   "id": "c06b9395-6ca4-4255-9f0d-81d801d8cb04",
+   "number": 78,
+   "metadata": {
+    "created_on": "2026-12-27T12:26:05.734055Z",
+    "source": "wrangler"
+   },
+   "annotations": {
+    "workers/triggered_by": "upload"
+   }
+  },
+  {
+   "id": "62334a47-cb59-46f2-8b61-c051d111e54c",
+   "number": 79,
+   "metadata": {
+    "created_on": "2026-12-27T12:29:25.461869Z",
+    "source": "wrangler"
+   },
+   "annotations": {
+    "workers/triggered_by": "secret"
+   }
+  },
+  {
+   "id": "0bc622fd-f1b0-48ba-978c-3d50336d97df",
+   "number": 80,
+   "metadata": {
+    "created_on": "2026-12-27T12:53:25.325472Z",
+    "source": "wrangler"
+   },
+   "annotations": {
+    "workers/triggered_by": "secret"
+   }
+  },
+  {
+   "id": "b56cd605-8246-4939-9eba-846ac9d4b789",
+   "number": 81,
+   "metadata": {
+    "created_on": "2026-12-27T14:03:51.306074Z",
+    "source": "wrangler"
+   },
+   "annotations": {
+    "workers/triggered_by": "upload"
+   }
+  },
+  {
+   "id": "fa96525a-d488-4c3b-a8ce-f95cd1af9a64",
+   "number": 82,
+   "metadata": {
+    "created_on": "2026-12-27T14:06:14.099365Z",
+    "source": "wrangler"
+   },
+   "annotations": {
+    "workers/triggered_by": "secret"
+   }
+  },
+  {
+   "id": "40b311fc-e11d-4c29-b52d-f191dbdc019e",
+   "number": 83,
+   "metadata": {
+    "created_on": "2026-12-27T14:57:03.90171Z",
+    "source": "wrangler"
+   },
+   "annotations": {
+    "workers/triggered_by": "secret"
+   }
+  }
+ ],
+ "deployment": {
+  "id": "33dfe2f5-2c80-43bf-8041-d63d5b7d2ff5",
+  "source": "wrangler",
+  "strategy": "percentage",
+  "versions": [
+   {
+    "version_id": "40b311fc-e11d-4c29-b52d-f191dbdc019e",
+    "percentage": 100
+   }
+  ],
+  "created_on": "2026-12-27T14:57:03.90171Z"
+ },
+ "views": {
+  "6010485e-9712-41e1-acfe-7e1c12da92d9": {
+   "id": "6010485e-9712-41e1-acfe-7e1c12da92d9",
+   "number": 74,
+   "resources": {
+    "script_runtime": {
+     "containers": [
+      {
+       "class_name": "PipelineContainer",
+       "name": "paperpilot-pipeline-pipelinecontainer",
+       "images": {
+        "base": "registry.cloudflare.com/855c20d8575913dd1e55d5c5231df797/paperpilot-pipeline-pipelinecontainer-base@sha256:794e0d9af7ce1ab691a5a75b0a0f9ed09df714710e040de21d3e04d06b24c7fc"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "c140f323-ef09-496e-a609-fd6c3f69dbb4": {
+   "id": "c140f323-ef09-496e-a609-fd6c3f69dbb4",
+   "number": 75,
+   "resources": {
+    "script_runtime": {
+     "containers": [
+      {
+       "class_name": "PipelineContainer",
+       "name": "paperpilot-pipeline-pipelinecontainer",
+       "images": {
+        "base": "registry.cloudflare.com/855c20d8575913dd1e55d5c5231df797/paperpilot-pipeline-pipelinecontainer-base@sha256:794e0d9af7ce1ab691a5a75b0a0f9ed09df714710e040de21d3e04d06b24c7fc"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "ac9ef79b-cc2e-42b6-a18c-49efa4c6d7e9": {
+   "id": "ac9ef79b-cc2e-42b6-a18c-49efa4c6d7e9",
+   "number": 76,
+   "resources": {
+    "script_runtime": {
+     "containers": [
+      {
+       "class_name": "PipelineContainer",
+       "name": "paperpilot-pipeline-pipelinecontainer",
+       "images": {
+        "base": "registry.cloudflare.com/855c20d8575913dd1e55d5c5231df797/paperpilot-pipeline-pipelinecontainer-base@sha256:794e0d9af7ce1ab691a5a75b0a0f9ed09df714710e040de21d3e04d06b24c7fc"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "124875ac-2bfe-4739-a4ae-9538fc8e3c1b": {
+   "id": "124875ac-2bfe-4739-a4ae-9538fc8e3c1b",
+   "number": 77,
+   "resources": {
+    "script_runtime": {
+     "containers": [
+      {
+       "class_name": "PipelineContainer",
+       "name": "paperpilot-pipeline-pipelinecontainer",
+       "images": {
+        "base": "registry.cloudflare.com/855c20d8575913dd1e55d5c5231df797/paperpilot-pipeline-pipelinecontainer-base@sha256:794e0d9af7ce1ab691a5a75b0a0f9ed09df714710e040de21d3e04d06b24c7fc"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "c06b9395-6ca4-4255-9f0d-81d801d8cb04": {
+   "id": "c06b9395-6ca4-4255-9f0d-81d801d8cb04",
+   "number": 78,
+   "resources": {
+    "script_runtime": {
+     "containers": [
+      {
+       "class_name": "PipelineContainer",
+       "name": "paperpilot-pipeline-pipelinecontainer",
+       "images": {
+        "base": "registry.cloudflare.com/855c20d8575913dd1e55d5c5231df797/paperpilot-pipeline-pipelinecontainer-base@sha256:f12e1acdbf67c0fe0a9586daf2ce91253078f5bab9c4db72c69e0566a0b79af9"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "62334a47-cb59-46f2-8b61-c051d111e54c": {
+   "id": "62334a47-cb59-46f2-8b61-c051d111e54c",
+   "number": 79,
+   "resources": {
+    "script_runtime": {
+     "containers": [
+      {
+       "class_name": "PipelineContainer",
+       "name": "paperpilot-pipeline-pipelinecontainer",
+       "images": {
+        "base": "registry.cloudflare.com/855c20d8575913dd1e55d5c5231df797/paperpilot-pipeline-pipelinecontainer-base@sha256:f12e1acdbf67c0fe0a9586daf2ce91253078f5bab9c4db72c69e0566a0b79af9"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "0bc622fd-f1b0-48ba-978c-3d50336d97df": {
+   "id": "0bc622fd-f1b0-48ba-978c-3d50336d97df",
+   "number": 80,
+   "resources": {
+    "script_runtime": {
+     "containers": [
+      {
+       "class_name": "PipelineContainer",
+       "name": "paperpilot-pipeline-pipelinecontainer",
+       "images": {
+        "base": "registry.cloudflare.com/855c20d8575913dd1e55d5c5231df797/paperpilot-pipeline-pipelinecontainer-base@sha256:f12e1acdbf67c0fe0a9586daf2ce91253078f5bab9c4db72c69e0566a0b79af9"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "b56cd605-8246-4939-9eba-846ac9d4b789": {
+   "id": "b56cd605-8246-4939-9eba-846ac9d4b789",
+   "number": 81,
+   "resources": {
+    "script_runtime": {
+     "containers": [
+      {
+       "class_name": "PipelineContainer",
+       "name": "paperpilot-pipeline-pipelinecontainer",
+       "images": {
+        "base": "registry.cloudflare.com/855c20d8575913dd1e55d5c5231df797/paperpilot-pipeline-pipelinecontainer-base@sha256:e9299aa643aa25f9e9a12ddb0417f5b21ee38d0ffbc17cc66c3b32cccfa39613"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "fa96525a-d488-4c3b-a8ce-f95cd1af9a64": {
+   "id": "fa96525a-d488-4c3b-a8ce-f95cd1af9a64",
+   "number": 82,
+   "resources": {
+    "script_runtime": {
+     "containers": [
+      {
+       "class_name": "PipelineContainer",
+       "name": "paperpilot-pipeline-pipelinecontainer",
+       "images": {
+        "base": "registry.cloudflare.com/855c20d8575913dd1e55d5c5231df797/paperpilot-pipeline-pipelinecontainer-base@sha256:e9299aa643aa25f9e9a12ddb0417f5b21ee38d0ffbc17cc66c3b32cccfa39613"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "40b311fc-e11d-4c29-b52d-f191dbdc019e": {
+   "id": "40b311fc-e11d-4c29-b52d-f191dbdc019e",
+   "number": 83,
+   "resources": {
+    "script_runtime": {
+     "containers": [
+      {
+       "class_name": "PipelineContainer",
+       "name": "paperpilot-pipeline-pipelinecontainer",
+       "images": {
+        "base": "registry.cloudflare.com/855c20d8575913dd1e55d5c5231df797/paperpilot-pipeline-pipelinecontainer-base@sha256:e9299aa643aa25f9e9a12ddb0417f5b21ee38d0ffbc17cc66c3b32cccfa39613"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "apps": [
+  {
+   "id": "a8306bb0e4874b9180ead25a9fe46de2",
+   "name": "paperpilot-pipeline-pipelinecontainer",
+   "state": "ready",
+   "instances": 0,
+   "image": "",
+   "version": 1,
+   "updated_at": "2026-12-22T15:17:23.584Z",
+   "created_at": "2026-12-22T15:17:23.584Z"
+  }
+ ],
+ "instances": [
+  {
+   "name": "shadow-0",
+   "state": "inactive",
+   "version": null,
+   "location": null
+  },
+  {
+   "name": "shadow-1",
+   "state": "inactive",
+   "version": null,
+   "location": null
+  }
+ ],
+ "tagDigests": {
+  "wrangler-mxyuhvn4": "sha256:ca412c4ff7046b2fd2022bb0e8f01ec69f073e18adeeef220b9ac9c39e21a591",
+  "wrangler-mxyyk0d3": "sha256:6a95d63a35526c0bcecb9cf5a663b817c45dccecfa178fefc0b1b9e658c9ef9b",
+  "wrangler-mxz0gnek": "sha256:3b9232986e35c954038bacaf39c2f27bea6a354b2c15ea1c73461453aff67780",
+  "wrangler-mxz1jstp": "sha256:adba4e2bb86deb160c64fdf23494c318e98f89e5f18648aa74f495711180d886",
+  "wrangler-mxz5r8om": "sha256:99e915fd8aafd7afe34e79da9cbc79f23b4300502cf8234e408a05bf93fcd0f9",
+  "wrangler-mxz6qdd7": "sha256:ff571cdc5a957a132f7fc470fc64ed5ecd4e276200f1bedd27a273068fd5c71c",
+  "wrangler-mxz826uz": "sha256:cf8cdbd3e067caea370b67170b6079f726ecfb5d98ed28df859db58c48c9e453",
+  "wrangler-mxzbpso5": "sha256:9bb126f3f88517148229775d55cf5446d68658a0b0b585d1950797128c9716f2",
+  "wrangler-mxzhbyky": "sha256:a51d7ffbc450e3fffebb7def5fca01273e9e409b2e694672a56a6bb54b0642bf",
+  "wrangler-mxzn8l7w": "sha256:31b7033afa9185493a2571c2746b76d710a8e7e130f0637eec0f2597049c935e",
+  "wrangler-my00g7uv": "sha256:55d000a237c12c2fb9de8020bbb38257c42ed0548d763bdd7050625d40ba3244",
+  "wrangler-my03z3vj": "sha256:4b61f60f47bb49e8eac22e0e54b0ff4c8839e9e4f003c84e7f34aa3d8199781e",
+  "wrangler-my0aahzu": "sha256:faa1d3abe6cf4b7ff503411682f369f65fdaa6216a073ca7b2022c613dc1bc18",
+  "wrangler-my0hlsay": "sha256:4a11d72ac20dfc7a97ca1fa7d8158a706140b71d733599d402bf92c388fb9dbc",
+  "wrangler-my0qekpm": "sha256:b8962a5c31eaae01b24e645d35ea186dbd4ac67af91dca61b7af7872de8f5f2e",
+  "wrangler-my0sjh82": "sha256:68d4afd73fbf8c8b134cc16cb62daf23f90eb80b4249e99b1e12ea4dd4af1164",
+  "wrangler-my2gnt2z": "sha256:ef6c8a8844ec87d6c88e825c6a2e88903ca413f278133b2e6a7cf26d0a764fb8",
+  "wrangler-my49ypao": "sha256:4dfc98616674e22576c437a0bf437e3b74c61a31d6b212c22cf0b7590af31f15",
+  "wrangler-my4kabhz": "sha256:f3f35afcb8dfe381a243dbb167d27fa687246ff22b38a200693d77a9dd3987cd",
+  "wrangler-my5k1jwa": "sha256:794e0d9af7ce1ab691a5a75b0a0f9ed09df714710e040de21d3e04d06b24c7fc",
+  "wrangler-my5tl3ju": "sha256:f12e1acdbf67c0fe0a9586daf2ce91253078f5bab9c4db72c69e0566a0b79af9",
+  "wrangler-my5x2sfn": "sha256:e9299aa643aa25f9e9a12ddb0417f5b21ee38d0ffbc17cc66c3b32cccfa39613"
+ }
+}

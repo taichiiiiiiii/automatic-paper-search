@@ -773,6 +773,17 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 
 **pipeline を戻すときは Worker とコンテナイメージを一緒に戻す**（#921・#922 以降）。今のイメージのラッパーは `gate_verdict` に `overlap`・`retried`・`wait_ms` を付ける。#922 より前の Worker はこの知らないキーを持つ要約を弾く（`invalid_summary`）ので、Worker だけを戻す（`wrangler rollback`。イメージは新しいまま）と、ゲートのある run の要約が `/status` に残らない。戻すときは develop で該当の変更を revert して `pipeline-deploy.yml` を流し、両方を出し直す。
 
+### 古い image を消す（#1049。☐ 承認。deploy を自動にする前に）
+
+`wrangler deploy` は deploy のたびに `wrangler-<base36 ms>` の tag を積み、古い tag を消さない。アカウントの image の上限は 50 GB。測定（2026-12-28、`wrangler containers images list` と registry の manifest）: 22 tag、layer の重複を除くと約 8.7 GB（tag ごとの合計は 10.3 GB）、新しい tag 1 本あたり約 405 MB の増加（共有の下の層は約 80 MB）。上限までは約 100 tag で、deploy が 1 日 7 本なら 2 週間ほど。
+
+- 動かし方: `gh workflow run pipeline-prune-images.yml --ref develop`（既定は dry run。残す・消す・先送りの名前と digest が job のログと summary に出る）。消すのは、その一覧を見てから `-f delete=true`（`-f max_delete=5` が既定、1〜20）。`pipeline-deploy` が走っている間は同じ concurrency group で待つ。
+- 残す: 今配っている版の image、新しい 10 版（戻し用。Cloudflare の文書どおり、消した image の版へ戻すとエラーになる）の image、新しい 5 tag、残す digest と同じ digest の tag。`wrangler containers instances` に `inactive` 以外の行（running・stopped・failed など）があれば何も消さない（instance から image は読めず、durable_object の Container は deploy で入れ替わらないため）。一覧が読めない・tag が `wrangler-<base36>` でない・digest が sha256 でない・今の版の digest が tag に無いときも何も消さない。
+- 権限: 新しいものは要らない。一覧と消去は wrangler が registry の資格（pull・push、5〜10 分）を `POST /accounts/<id>/containers/registries/registry.cloudflare.com/credentials` で作って行う（deploy の push と同じ呼び出し）。token は deploy と同じ（Account: Containers Edit + Workers Scripts Edit）。
+- 消し方（wrangler 4.147 の実装）: tag を指定する。`HEAD /v2/<account>/<repo>/manifests/<tag>` で digest を得て `DELETE …/manifests/<tag>`、続けて `PUT /v2/gc/layers` で使われない layer を回収する。どの版・instance が使っているかを registry が見て断るかは文書にも実装にも無く、確かめていない（断られるとは考えず、上の「残す」で自分で守る）。
+- 失敗したら: 消した tag が足りなくなったら、その版へ戻せない。戻すときは develop で `pipeline-deploy.yml` を流し直して image を作り直す。
+- deploy の自動化（#1043）につなぐとき（この PR ではつながない）: `pipeline-deploy.yml` の最後に、deploy の成功の後だけ動く別の job を足し、`pipeline-prune-images.yml` を `workflow_call` で呼ぶ（`delete: true`、`max_delete: 5`）。同じ concurrency group を呼び出し側が持つと自分で自分を待つので、呼ばれる側の group は外すか、呼び出し側の group を別名にする。先に dry run を何度か手で流し、一覧が毎回「古い 5 本だけ」になることを確かめてから。
+
 ### 有効にする（☐ 承認）
 
 1. `cd apps/api && printf 1 | pnpm exec wrangler secret put PIPELINE_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`（`secret put` は image を build しない）。
