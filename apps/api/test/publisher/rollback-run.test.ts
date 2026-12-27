@@ -1424,9 +1424,13 @@ describe("#1024 2: the rollback job cuts its plan's held themes the way the DO d
       { ...deps(), publisher: intercept(() => undefined, seen) },
       rbInput(rb, writeRun("ingest", T1, T1)),
     );
-    expect(out).toMatchObject({ ok: false, error: "rollback_stuck", item_outcome: "stuck" });
     // the answer names the whole plan; what the job SENDS the DO is cut
-    expect(out.held_slugs).toEqual(all);
+    expect(out).toMatchObject({
+      ok: false,
+      error: "rollback_stuck",
+      item_outcome: "stuck",
+      held_slugs: all,
+    });
     const stuck = seen.find((x) => x.op === "done" && x.body.outcome === "stuck")!;
     expect(stuck.body.held_slugs).toEqual(all.slice(1));
     expect(state().rollbacks[rb]).toMatchObject({ state: "stuck", held_slugs: all.slice(1) });
