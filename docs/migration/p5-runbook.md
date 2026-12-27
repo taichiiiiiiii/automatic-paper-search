@@ -1135,8 +1135,22 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 
 前提（☐ 承認）: この PR の merge の後に `pipeline-deploy.yml` で Worker と image の両方を新しくする（古い Worker は `mode: "verify"` を 400 `invalid_gate` で断る。古い image は判定なしで版を書かない）。上の「有効にする」の後で。
 
+順序と禁止事項（#1045 のレビュー）:
+
+- **本番の Worker（`paperpilot-themes`、Publisher の仕事の口）を先に**: この PR を含む版が本番で動いている（`apps/api` の merge の Workers Builds の deploy が済み、`wrangler deployments list` に merge 後の版がある）ことを確かめてから、pipeline の Worker と image を新しくし、V を 1 つでも作る。本番の Worker が古いと、V の版を `shadow-build` が theme build として `cf/shadow` に commit し cursor を動かす。
+- **本番の Worker を、この PR より前の版に戻さない**: V の版が R2 に残っている間は（目録に `verify` がある版の有無は R2 の `releases/shadow/` で確かめる）、rollback でこの PR より前の版にしない。古い版は V を断らない。
+- **V の run を `shadow-build`・`ingest-verdict`（`replay-verdict`・`rollback-run` も）に渡さない**: この PR 以降はどれも 409 `verify_release` で断り、何も書かない。V の版は PR-e まで読み手が無い。
+- #1046（pipeline の自動 deploy）が先に merge されていて `PAPERPILOT_PIPELINE_AUTO_DEPLOY` が on なら、この PR の merge が pipeline の Worker と image も自動で deploy する。この PR の修正（保存された `features` の読み方）が入るまで off のままにする。
+- 練習の終わりに必ず `PIPELINE_ENABLED` を消す（下の 6）。
+
 1. 両方の slot が `running: false`、ほかの run が動いていないことを確かめる。
-2. A: 上の「ゲートのある影の run と影の版（#884・#890）」の手順で、`gate` に `"code":"image"` を付けた theme build を `shadow-0` で回す。`/status` の `release.state` が `written`、`release.key` を控える（`AKEY`）。`summary.gate_verdict.verdict` が `pass` でなければ V は断られる（409 `verify_source_not_passed`）。
+2. A: 上の「ゲートのある影の run と影の版（#884・#890）」の手順で、`gate` に `"code":"image"` を付けた theme build を `shadow-0` で回す。T（`gate.tip`）は **image を作った commit**（image の形は image の閉包だけを通すので、別の T は `code_drift` で版なしになる）。start の本文の `runId` を `ARUN`、`/status` の `release.key` を `AKEY` として控える（`release.state` が `written`。V の本文が `ARUN` と `AKEY` の両方を使う）:
+   ```bash
+   ARUN=<A の runId>            # A の start の本文の runId
+   AKEY=<A の release.key>      # A の /status（slot shadow-0）の release.key
+   T=<image を作った commit>   TREE=<その木>
+   ```
+   `summary.gate_verdict.verdict` が `pass` でなければ V は断られる（409 `verify_source_not_passed`）。ゲートは pass なのに版が `skipped` なら 409 `verify_source_release_skipped`（`/status` の `release.reason` を見て A をやり直す）。
 3. V（A と同じ T、別の slot、新しい runId）:
    ```bash
    V=verify-$(date +%Y%m%d%H%M)
@@ -1144,8 +1158,8 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
      gate:{mode:"verify",tip:$t,tree:$tr,code:"image",verify_run:$a,verify_slot:"shadow-0",verify_manifest:$k}}' > body.json
    curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @body.json
    ```
-   202 でなければ、答えの `error`（`verify_source_missing`・`_not_passed`・`_mismatch`・`_invalid`・`verify_check_failed`、design 57 §19.7.2 の表）を見る。何も書かれていない。
-4. 終わったら `/status`（本文 `{"slot":"shadow-1"}`）: `summary.gate_verdict` が `mode: "publish"`・`verdict: "pass"`、`summary.image_code` がある、`release.state: "written"`。Container のログに `PAPERPILOT_RUN_VERIFY {"base":"<T>","theme_files":<数>,...}`。目録を落として（読むだけ、上の手順 4 と同じ）`verify.run` = A、`verify.manifest_key` = `AKEY`、`gate_code: "image"`、`verify.aggregates_match` を見る（`false` は V の集計が A と違うという意味。PR-f の 10 組の一致で数える）。A と V の目録の theme ファイルの `sha256` が同じこと。
+   202 でなければ、答えの `error`（`verify_source_missing`・`_not_passed`・`_release_skipped`・`_mismatch`・`_invalid`・`verify_check_failed`、design 57 §19.7.2 の表）を見る。何も書かれていない。
+4. 終わったら `/status`（本文 `{"slot":"shadow-1"}`）: `summary.gate_verdict` が `mode: "publish"`・`verdict: "pass"`、`summary.image_code` がある、`release.state: "written"`。Container のログに `PAPERPILOT_RUN_VERIFY {"base":"<T>","theme_files":<数>,...}`。目録を落として（読むだけ、上の手順 4 と同じ）`verify.run` = A、`verify.manifest_key` = `AKEY`、`gate_code: "image"`、`verify.aggregates_match` を見る（`false` は V の集計が A と違うという意味。PR-f の 10 組の一致で数える。`/status` の `release.verify` と `release.aggregates_match` にも同じものが出る。`aggregates_match: false` の扱いは PR-e の前に決める、design 57 §19.7.2）。A と V の目録の theme ファイルの `sha256` が同じこと。
 5. V が落ちた・断られたら、新しい runId で 3 をやり直す（A の版は残る）。
 6. 後片付けは上と同じ（両方の slot を stop、`PIPELINE_ENABLED` を消す、`/status` が 404、Container 0 台、本番の `/api/health` が `accepting:true`）。結果は #1044 に日本語で書く。
 
