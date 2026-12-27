@@ -5,14 +5,24 @@
  * (`CITATION_FUNCTION_TIERS`) — the same table the pipeline uses to decide
  * which functions it writes at all.
  *
- * Today `parseArtifact` still drops `citation` (no surface draws functions
- * yet); this module is the one place the display PR plugs in, so a function
- * the table hides can never be shown by accident.
+ * This module is the one gate for the tree line, its tooltip, the evidence
+ * panel and the reading-guide legend (all through `edge-style.ts`), so a
+ * function the table hides can never be shown by accident on one of them.
+ * The filters, counts and CSV/BibTeX exports read `relation`, not `citation`,
+ * and are not affected by anything here.
  *
  * Wording: design 41 R2-78 「表示の推奨と日本語の言い方」. A hedged function
  * says 「（推定）」 and is drawn dashed. The tier read here is the DISPLAY
  * tier (`displayOverride` included): `mentions` and `follows_setup` are
  * written to the data but drawn as the plain 「引用」.
+ *
+ * #1008 (owner decision on #684): a label that rests on no citation sentence
+ * (`basis: "none"` — no quoted context identifies the cited paper; the
+ * function comes from the citing paper being a survey or from no cue at
+ * all) is the plain 「引用」 whatever its function. In the published data that
+ * is 618 edges, of which the 47 `surveyed` ones would else say 「概説で紹介」.
+ * Display only: the file, its exports and `relation` keep the function as
+ * written. Every other basis, and a missing one, reads as before.
  */
 import {
   CITATION_FUNCTION_TIERS,
@@ -45,13 +55,17 @@ const KNOWN: ReadonlySet<string> = new Set(CITATION_FUNCTIONS);
 
 /**
  * The display of a raw `citation` value from a lineage file, or `null` when
- * the UI must show the plain 「引用」 it shows today (no object, an unknown
- * function, or a function the tier table hides).
+ * the UI must show the plain 「引用」 (no object, an unknown function, a
+ * function the tier table hides, or — #1008 — `basis: "none"`).
  */
 export function citationFunctionDisplay(citation: unknown): CitationFunctionDisplay | null {
   if (typeof citation !== "object" || citation === null) return null;
-  const fn = (citation as { function?: unknown }).function;
+  const c = citation as { function?: unknown; basis?: unknown };
+  const fn = c.function;
   if (typeof fn !== "string" || !KNOWN.has(fn)) return null;
+  // #1008: no citation sentence behind the label → the plain 「引用」,
+  // whatever the function (the exact string only; any other basis is not read).
+  if (c.basis === "none") return null;
   const tier = citationFunctionTier(fn);
   if (tier === "hide") return null;
   const f = fn as CitationFunction;

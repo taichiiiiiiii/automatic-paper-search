@@ -238,6 +238,38 @@ describe("citation function tiers in the edge style (R2-79)", () => {
     ).toEqual(["surveyed", "contrasts", "compares"]);
   });
 
+  it("#1008: a basis-none function gets no look and no legend row", () => {
+    const none = { function: "surveyed", basis: "none", rule: "citing_survey" };
+    expect(citationLook("baseline_only", citationFunctionDisplay(none))).toBeNull();
+    // the published shape: 47 surveyed edges whose only ground is a survey
+    expect(citationLegendKinds([{ relation: "baseline_only", citation: none }])).toEqual([]);
+    expect(
+      citationLegendKinds([
+        { relation: "baseline_only", citation: none },
+        {
+          relation: "baseline_only",
+          citation: { ...none, function: "compares", rule: "context_no_cue" },
+        },
+      ]),
+    ).toEqual([]);
+    // one surveyed edge with a sentence behind it keeps the row (the 5 published themes)
+    expect(
+      citationLegendKinds([
+        { relation: "baseline_only", citation: none },
+        {
+          relation: "baseline_only",
+          citation: { function: "compares", basis: "sentence", rule: "x" },
+        },
+      ]),
+    ).toEqual(["compares"]);
+    expect(
+      citationLegendKinds([
+        { relation: "baseline_only", citation: none },
+        { relation: "baseline_only", citation: { ...none, basis: "sentence" } },
+      ]),
+    ).toEqual(["surveyed"]);
+  });
+
   it("the legend order covers every function the display table does not hide", () => {
     const visible = CITATION_FUNCTIONS.filter((f) => citationFunctionTier(f) !== "hide");
     expect([...visible].sort()).toEqual([...CITATION_LEGEND_ORDER].sort());
