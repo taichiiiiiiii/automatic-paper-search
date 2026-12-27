@@ -70,7 +70,8 @@ describe("#793 L1: a rollback record never stays `reverting`", () => {
     const pub = w.pub as unknown as { state: PublisherState };
     const bad = w.state().rollbacks[rollbackId]!.bad_version_ids[0]!;
     pub.state.pointer.prod!.version_id = bad;
-    const d = await w.call("done", {
+    // #1013: prod `unchanged` goes through the job's internal op (with the cursor proof).
+    const d = await w.doneAsJob({
       lease_id: c.body.lease_id,
       outcome: "unchanged",
       tip: w.git.tip("develop"),
