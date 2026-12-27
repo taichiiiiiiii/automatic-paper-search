@@ -20,6 +20,7 @@ import {
   pipelineEntrypoint,
   pipelineReplayEnv,
 } from "./container-env.js";
+import type { PipelineInt8Kernel } from "./run-kernel.js";
 import {
   type ShadowBucket,
   type ShadowObject,
@@ -116,6 +117,13 @@ export interface PipelineRunRecord {
   /** #895: when the wrapper entered the gate phase (gate-phase.ts): from
    * then on every Egress intercept of this run refuses (Pacer and API hosts). */
   gatePhaseAt?: number;
+  /**
+   * #947: the int8 kernel class the wrapper reported at startup (run-kernel.ts),
+   * before the gate phase; absent when no report arrived (a theme build's
+   * release is then refused `int8_kernel_unrecorded`).
+   */
+  int8Kernel?: PipelineInt8Kernel;
+  int8KernelAt?: number;
   /** #851: when /status or the alarm first saw the Container `running`
    * (evidence that a later `running: false` means it ended, not that it
    * has not come up yet). */

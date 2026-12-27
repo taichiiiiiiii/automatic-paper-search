@@ -73,6 +73,21 @@
  * `PAPERPILOT_RUN_REPLAY {…}` line (counts and hex only) and posts the
  * summary. Exit 0 with a verdict (pass or fail), 2 without.
  *
+ * #947 (design 57 D-57-28): the FIRST thing the wrapper does, before any
+ * child process or restore, is to classify this machine's int8 kernel with
+ * `localKernel()` (embeddingReferenceCli.ts, /proc/cpuinfo flags), print one
+ * `PAPERPILOT_RUN_KERNEL {"kernel","cpu"}` line and report the class to the
+ * run-result host (`POST /v1/kernel/<class>`, no body; the Durable Object
+ * records it in the run record before the gate phase, run-kernel.ts). A
+ * theme build (a start with `gate`, neither ingest nor replay) computes
+ * topic embeddings, and #902 showed that ~1 % of the topic-gate decisions
+ * flip between `x64-vnni` and `x64-maddubs`; so when the class is not
+ * `x64-vnni` (`unknown` included) its release is NOT uploaded and the
+ * wrapper says so (`PAPERPILOT_RUN_RELEASE_REFUSED {"reason"}` + stderr).
+ * The CLI, the outputs, the gate and the summary still run (observation);
+ * the exit code stays the CLI's. Ingest and replay runs compute no
+ * embeddings (they gate GitHub's bytes) and only record the class.
+ *
  * The child never inherits the wrapper's own `PAPERPILOT_RUN_*` variables
  * (they are not behaviour flags of the build; a replay would otherwise see
  * them as a flag difference from the runner's capture).
@@ -107,6 +122,7 @@ import {
   ingestGateRequest,
   RUN_GATE_LINE_PREFIX,
   RUN_GATE_PHASE_PATH,
+  RUN_KERNEL_PATH_PREFIX,
   RUN_OUTPUT_GATE_FILE,
   RUN_RELEASE_DRAFT_PATH,
   RUN_RELEASE_LINE_PREFIX,
@@ -121,6 +137,7 @@ import {
   type EmbeddingDrift,
   replayModelCacheDir,
 } from "./embeddingDrift.js";
+import { localKernel } from "./embeddingReferenceCli.js";
 import { evaluateTheme, loadGuardContext } from "./publishGuard.js";
 
 /** #884: the gate verdict's name in the R2 output tree (pinned with the Worker's allow-list). */
@@ -655,6 +672,97 @@ export async function uploadRelease(
   return line;
 }
 
+/** #947: the kernel report path prefix (containerGateEnv.ts, pinned with the Worker's run-kernel.ts). */
+export { RUN_KERNEL_PATH_PREFIX } from "./containerGateEnv.js";
+export const RUN_KERNEL_LINE_PREFIX = "PAPERPILOT_RUN_KERNEL ";
+export const RUN_RELEASE_REFUSED_LINE_PREFIX = "PAPERPILOT_RUN_RELEASE_REFUSED ";
+/** #947: the int8 kernel class a run reports (`unknown` = localKernel() answered null). */
+export type RunInt8Kernel = "x64-vnni" | "x64-maddubs" | "unknown";
+
+/**
+ * #947: this machine's class at startup: prints one line, then (with a
+ * result URL) POSTs `/v1/kernel/<class>` and waits for the answer, so the
+ * report is in the run record before any child process exists. A failed
+ * report is said on stderr; the run goes on (the Worker then refuses a theme
+ * build's release as `int8_kernel_unrecorded`).
+ */
+export async function reportKernelAtStartup(
+  resultUrlText: string | null,
+  deps: {
+    kernel?: () => { kernel: string | null; cpu: string };
+    fetchImpl?: typeof fetch;
+    write?: (line: string) => void;
+    warn?: (line: string) => void;
+  } = {},
+): Promise<{ kernel: RunInt8Kernel; reported: boolean | null }> {
+  const write = deps.write ?? ((line: string) => process.stdout.write(line));
+  const warn = deps.warn ?? ((line: string) => process.stderr.write(line));
+  let found: { kernel: string | null; cpu: string };
+  try {
+    found = (deps.kernel ?? localKernel)();
+  } catch {
+    found = { kernel: null, cpu: process.arch };
+  }
+  const kernel: RunInt8Kernel =
+    found.kernel === "x64-vnni" || found.kernel === "x64-maddubs" ? found.kernel : "unknown";
+  write(`${RUN_KERNEL_LINE_PREFIX}${JSON.stringify({ kernel, cpu: found.cpu.slice(0, 120) })}\n`);
+  if (resultUrlText === null) return { kernel, reported: null };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
+  let status: number | null = null;
+  try {
+    const res = await (deps.fetchImpl ?? fetch)(
+      new URL(`${RUN_KERNEL_PATH_PREFIX}${kernel}`, resultUrlText).toString(),
+      { method: "POST", redirect: "manual", signal: controller.signal },
+    );
+    await res.body?.cancel();
+    status = res.status;
+  } catch {
+    status = null;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (status !== 204)
+    warn(`container-run: int8 kernel report not recorded (status ${status ?? "none"})\n`);
+  return { kernel, reported: status === 204 };
+}
+
+/** #947: why a theme build's release may not be uploaded on this kernel (null = it may). */
+export function releaseKernelRefusal(
+  kernel: RunInt8Kernel,
+): "int8_kernel_unknown" | "int8_kernel_not_vnni" | null {
+  if (kernel === "x64-vnni") return null;
+  return kernel === "unknown" ? "int8_kernel_unknown" : "int8_kernel_not_vnni";
+}
+
+/**
+ * #947: a theme build's release upload, refused (never uploaded, said on
+ * stdout and stderr) unless the startup kernel is `x64-vnni`.
+ */
+export async function uploadThemeBuildRelease(
+  resultUrlText: string,
+  release: ReleaseBundle,
+  kernel: RunInt8Kernel,
+  deps: {
+    fetchImpl?: typeof fetch;
+    write?: (line: string) => void;
+    warn?: (line: string) => void;
+  } = {},
+): Promise<"uploaded" | "int8_kernel_unknown" | "int8_kernel_not_vnni"> {
+  const write = deps.write ?? ((line: string) => process.stdout.write(line));
+  const warn = deps.warn ?? ((line: string) => process.stderr.write(line));
+  const refused = releaseKernelRefusal(kernel);
+  if (refused !== null) {
+    write(`${RUN_RELEASE_REFUSED_LINE_PREFIX}${JSON.stringify({ reason: refused, kernel })}\n`);
+    warn(
+      `container-run: release refused: int8 kernel ${kernel} is not x64-vnni (#947); nothing is uploaded\n`,
+    );
+    return refused;
+  }
+  await uploadRelease(resultUrlText, release, deps.fetchImpl, write);
+  return "uploaded";
+}
+
 /**
  * #895: asks the run-result host to lock the run's egress for the gate
  * phase (POST RUN_GATE_PHASE_PATH, no body). true only for 204; any other
@@ -957,6 +1065,8 @@ export async function runReplay(
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
+  // #947: before any child process, restore or gate (run-kernel.ts records it).
+  const { kernel } = await reportKernelAtStartup(resultUrl(process.env));
   const dir = mkdtempSync(join(tmpdir(), "paperpilot-run-"));
   // #968: an ingest run gates T itself; no theme CLI runs (its args are ignored).
   const ingest = ingestGateRequest(process.env);
@@ -1064,7 +1174,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   if (url !== null) {
     // #890: a passing verdict's release objects and draft first (the
     // Worker writes the release manifest after the summary, from them).
-    if (release !== null) await uploadRelease(url, release);
+    // #947: only on an x64-vnni Container (a theme build computed embeddings).
+    if (release !== null) await uploadThemeBuildRelease(url, release, kernel);
     // #845: the output tree first (the run must still be running for the
     // Worker to accept it), then the summary (which writes the manifest).
     const outputs = collectOutputs(resultPath, result);

@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — Container の起動時の int8 の計算方式の確かめと、ずれる側の版の拒否（Refs #947 #905 #902、design 57 D-57-28）
+
+- pipeline の Container の wrapper が、起動の最初に自分の CPU の int8 の計算方式（`x64-vnni`・`x64-maddubs`・`unknown`）を `localKernel()` で確かめ、子のプロセスを作る前に pipeline の Durable Object に報告する。記録はゲートの段より前の 1 回だけで、ゲートが動かす T のコードは後から足すことも変えることもできない。
+- テーマを作る run（埋め込みを Container で計算する）は、`x64-vnni` 以外（分からないときも）では版を作らず、理由（`int8_kernel_not_vnni`・`int8_kernel_unknown`・`int8_kernel_unrecorded`）を `/status` に出す。版の目録に `int8_kernel` を記録する。取り込み（ingest）と P の再生（replay）は埋め込みを計算しないので止めない。
+- Publisher: `shadow-build` は `x64-vnni` でない（#947 より前の目録も）テーマの版を、列にも GitHub にも書く前に断る。DO の目録の確かめは、prod の publish・rebuild の版に `x64-vnni` を求め（欄の無い古い目録も断る）、影の古い目録は今までどおり読める。スイッチ・公開データ・公開の基準は変えていない。
+
 ### Added — 段階 3: 影のロールバックの仕事と、自動修復・毎日の検査の練習（Refs #999 #875、design 57 D-57-25〜27）
 
 - 運用者の仕事 `POST /api/publisher-jobs/rollback-run`（`PUBLISHER_TOKEN`、`PUBLISHER_ENABLED=1` の間だけ）: 影のチャネルの待っているロールバックを、develop の先端 T の ingest の形の判定で最後まで進める。悪い影の版が変えたパスで T が戻し先と同じなら、T の木を `cf/shadow` に commit して切り替え、取り込みの止め（`*` の hold）を外す。それ以外は止まった（stuck）・保留（held）・変更なし（unchanged）のどれかで必ず終わり、記録が「進行中」のまま残らない。prod のチャネルは断る。

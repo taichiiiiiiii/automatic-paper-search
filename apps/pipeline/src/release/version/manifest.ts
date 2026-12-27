@@ -80,7 +80,18 @@ export interface ReleaseManifest {
    * any manifest that has it; replay-verdict requires it.
    */
   replay?: { promoted: string; promoted_tree: string };
+  /**
+   * #947 (design 57 D-57-28): the int8 kernel class of the machine that built
+   * the version (the pipeline DO's record of the Container's startup report).
+   * A publish/rebuild version on prod needs `x64-vnni`; shadow manifests
+   * written before #947 lack it.
+   */
+  int8_kernel?: ReleaseInt8Kernel;
 }
+
+/** #947: the int8 kernel classes (#902) plus `unknown`. */
+export const RELEASE_INT8_KERNELS = ["x64-vnni", "x64-maddubs", "unknown"] as const;
+export type ReleaseInt8Kernel = (typeof RELEASE_INT8_KERNELS)[number];
 
 // ---------------------------------------------------------------- keys / ids
 
@@ -209,6 +220,7 @@ export function canonicalManifest(m: ReleaseManifest): ReleaseManifest {
     ...(m.replay !== undefined
       ? { replay: { promoted: m.replay.promoted, promoted_tree: m.replay.promoted_tree } }
       : {}),
+    ...(m.int8_kernel !== undefined ? { int8_kernel: m.int8_kernel } : {}),
   };
 }
 
@@ -244,8 +256,9 @@ const TOP_KEYS = new Set([
   "held_themes",
   "created_at",
   "replay",
+  "int8_kernel",
 ]);
-const OPTIONAL_KEYS = new Set(["created_at", "replay"]);
+const OPTIONAL_KEYS = new Set(["created_at", "replay", "int8_kernel"]);
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -442,6 +455,18 @@ export function validateManifest(value: unknown): ValidationResult {
       err("bad replay");
     else if (v.channel !== "shadow" || v.kind !== "publish") err("replay only on a shadow publish");
   }
+  // #947: a computed (publish/rebuild) prod version comes from an x64-vnni build only.
+  if (
+    v.int8_kernel !== undefined &&
+    !(RELEASE_INT8_KERNELS as readonly unknown[]).includes(v.int8_kernel)
+  )
+    err("bad int8_kernel");
+  else if (
+    v.channel === "prod" &&
+    (v.kind === "publish" || v.kind === "rebuild") &&
+    v.int8_kernel !== "x64-vnni"
+  )
+    err("a prod publish/rebuild version needs int8_kernel x64-vnni");
   return errors.length === 0
     ? { ok: true, manifest: v as unknown as ReleaseManifest }
     : { ok: false, errors };

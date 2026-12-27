@@ -336,16 +336,24 @@ async function ingestDraft(): Promise<ReleaseDraft> {
   };
 }
 
-const record = (gate: PipelineRunRecord["gate"]): PipelineRunRecord => ({
+const record = (
+  gate: PipelineRunRecord["gate"],
+  int8Kernel?: PipelineRunRecord["int8Kernel"],
+): PipelineRunRecord => ({
   runId: "ingest-968",
   lane: "background",
   startedAt: Date.parse("2026-12-26T10:00:00Z"),
   slot: "shadow-0",
   gate,
+  ...(int8Kernel !== undefined ? { int8Kernel } : {}),
 });
 
-async function release(gate: PipelineRunRecord["gate"], gv: GateVerdictSummary) {
-  const store = memoryStore(record(gate));
+async function release(
+  gate: PipelineRunRecord["gate"],
+  gv: GateVerdictSummary,
+  int8Kernel?: PipelineRunRecord["int8Kernel"],
+) {
+  const store = memoryStore(record(gate, int8Kernel));
   const bucket = fakeBucket();
   for (const b of Object.values(BYTES)) {
     const r = await recordReleaseObject({ store, bucket }, "ingest-968", await sha256Hex(b), b);
@@ -396,6 +404,30 @@ describe("#968: an ingest run's verdict summary and release", () => {
       ).href
     )) as { parseManifest(t: string): { ok: boolean; errors?: string[] } };
     expect(pm.parseManifest(text)).toMatchObject({ ok: true });
+  });
+
+  it("#947: an ingest computes no embeddings: written on any kernel (none = unknown), the class recorded", async () => {
+    for (const [k, inManifest] of [
+      ["x64-maddubs", "x64-maddubs"],
+      ["unknown", "unknown"],
+      [undefined, "unknown"],
+      ["x64-vnni", "x64-vnni"],
+    ] as const) {
+      const { out, bucket } = await release(
+        INGEST as PipelineRunRecord["gate"],
+        ingestVerdict(),
+        k,
+      );
+      expect(out, String(k)).toMatchObject({ state: "written" });
+      const text = bucket.text(out!.key!)!;
+      expect(JSON.parse(text).int8_kernel).toBe(inManifest);
+      const pm = (await import(
+        /* @vite-ignore */ pathToFileURL(
+          join(repoRoot, "apps/pipeline/src/release/version/manifest.ts"),
+        ).href
+      )) as { parseManifest(t: string): { ok: boolean; errors?: string[] } };
+      expect(pm.parseManifest(text)).toMatchObject({ ok: true });
+    }
   });
 
   it("a verdict whose form is not the start's writes no release (mode_mismatch), both ways", async () => {
