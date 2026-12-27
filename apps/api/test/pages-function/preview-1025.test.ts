@@ -665,6 +665,12 @@ describe("#1025 cf-shadow-preview.yml", () => {
     expect(idx(/--expect-preview none/)).toBeLessThan(del);
   });
 
+  it("calls no workflow itself (it holds the production group, so a call into pages-release would deadlock)", () => {
+    const text = readFileSync(join(WORKFLOWS, PREVIEW_WORKFLOW), "utf-8");
+    expect(text).not.toMatch(/\.github\/workflows\/|gh workflow run/);
+    expect(job.uses).toBeUndefined();
+  });
+
   it("no other workflow calls, dispatches or needs it", () => {
     for (const f of allWorkflows()) {
       if (f === PREVIEW_WORKFLOW) continue;
