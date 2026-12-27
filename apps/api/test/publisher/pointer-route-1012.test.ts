@@ -11,7 +11,7 @@ import {
   PUBLISHER_OPS,
   pointerRead,
 } from "../../src/durable/publisher-object.js";
-import { emptyPublisherState } from "../../src/publisher/rules.js";
+import { emptyPublisherState, type VersionRow } from "../../src/publisher/rules.js";
 import {
   createPublisherPointerHandler,
   POINTER_READ_CHANNELS,
@@ -284,17 +284,16 @@ describe("#1012 the DO op pointer_read", () => {
       status: 503,
       body: { ok: false, error: "pointer_incomplete" },
     });
-    s.versions["v-20261227T000000Z-abcdef"] = {
+    const row = {
       version_id: "v-20261227T000000Z-abcdef",
       channel: "shadow",
       manifest_key: null,
-    } as never;
+    } as unknown as VersionRow;
+    s.versions[row.version_id] = row;
     expect(pointerRead(s, ["shadow"], { channel: "shadow" }).status).toBe(503);
-    s.versions["v-20261227T000000Z-abcdef"]!.manifest_key =
-      "releases/shadow/20261227T000000Z-v-20261227T000000Z-000000.json";
+    row.manifest_key = "releases/shadow/20261227T000000Z-v-20261227T000000Z-000000.json";
     expect(pointerRead(s, ["shadow"], { channel: "shadow" }).status).toBe(503);
-    s.versions["v-20261227T000000Z-abcdef"]!.manifest_key =
-      "releases/shadow/20261227T000000Z-v-20261227T000000Z-abcdef.json";
+    row.manifest_key = "releases/shadow/20261227T000000Z-v-20261227T000000Z-abcdef.json";
     expect(pointerRead(s, ["shadow"], { channel: "shadow" })).toEqual({
       status: 200,
       body: {
@@ -304,7 +303,7 @@ describe("#1012 the DO op pointer_read", () => {
       },
     });
     // A version of another channel under this channel's pointer is refused.
-    s.versions["v-20261227T000000Z-abcdef"]!.channel = "prod";
+    row.channel = "prod";
     expect(pointerRead(s, ["shadow"], { channel: "shadow" }).status).toBe(503);
     // No row is created for a channel without a pointer.
     const empty = emptyPublisherState();
