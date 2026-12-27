@@ -2377,9 +2377,33 @@ function advanceCursor(s: PublisherState, now: number, v: VersionRow): void {
   // repair, applyFlip) comes here. No/stale proof: the flip stands, the
   // cursor stays, `prod_cursor_not_advanced` (the next job compares from it).
   const to = prodCursorTarget(s, v);
-  if (to === null) return;
+  if (to === null) {
+    // #1018 3: no target (no ledger row for X, or X's parent [0] is not T).
+    // The flip stands and the cursor stays — but never silently: one alert
+    // per flip (this runs once per applyFlip; a repeated flip is an
+    // idempotent no-op that never gets here). Forward path: the cursor is
+    // unchanged, so the next ingest compares from it; on an empty cursor the
+    // pointer is flipped now, so `done_internal(unchanged, cursor_from: null)`
+    // with a freshness proof or a new version's flip (`cursor_from: null`) seeds it.
+    alert(
+      s,
+      now,
+      "prod_cursor_not_advanced",
+      v.channel,
+      `${v.version_id}: ${prodNoTargetWhy(s, v)}; the cursor stays at ${s.cursor[v.channel] ?? null}`,
+    );
+    return;
+  }
   if (!cursorMoveAllowed(s, v.channel, now, v.cursor_from, to, v.version_id)) return;
   s.cursor[v.channel] = to;
+}
+
+function prodNoTargetWhy(s: PublisherState, v: VersionRow): string {
+  const x = v.publisher_commit;
+  if (x === null) return "no cursor target";
+  return s.ledger[x]
+    ? `commit ${x} is not built on ${v.base_tip}`
+    : `commit ${x} has no ledger row`;
 }
 
 /** §5.4: where a prod version moves the cursor (null = nowhere: X is not on T). */
@@ -2510,6 +2534,12 @@ export interface DoneRequest {
    */
   cursor_from?: string | null;
   /**
+   * #1018 1: prod `unchanged` with `cursor_from: null` (the first cursor):
+   * the freshness proof of D-57-23 for `tip`, required and judged by
+   * `prodFreshnessProblem`. Internal op only (`hasProofField`).
+   */
+  prod_freshness?: ProdFreshnessProof;
+  /**
    * For `held` (rollback only, #802 D-57-16): the themes whose restore would
    * delete served paths a bad version added (`planRevert().held`).
    * For `stuck` too (#877, required, may be empty): a stuck plan can ALSO
@@ -2597,6 +2627,39 @@ export function done(
       }
       if (from !== undefined && from !== stored) {
         return refuse(409, "cursor_moved", { cursor: stored });
+      }
+      // #1018 (D-57-29): the first prod cursor (`from === null`; `stored` is
+      // null here) must not rest on the job's word alone.
+      //  2. the pointer version must exist and be flipped (a pointer id alone
+      //     is not a served version) -> 409 `unchanged_pointer_not_flipped`.
+      //     Forward: the job builds and flips a version (`cursor_from: null`
+      //     seeds the cursor, D-57-29); a handback-first pointer whose version
+      //     is not flipped is first served by that flip or by a repair.
+      //  1. a fresh-enough T (D-57-23 `prod_freshness`, judged like register /
+      //     flip) -> 400 `bad_prod_freshness` / 409 `prod_freshness_required`,
+      //     `pointer_moved`, `tip_too_far_behind`, `tip_too_old`. Nothing is
+      //     written; forward: `done(retry)` (public), the next claim re-proves.
+      if (item.channel !== "shadow" && from === null) {
+        const pid = s.pointer[item.channel]?.version_id ?? null;
+        const pv = pid === null ? undefined : s.versions[pid];
+        if (pv?.state !== "flipped") {
+          return refuse(409, "unchanged_pointer_not_flipped", {
+            pointer_version_id: pid,
+            state: pv?.state ?? null,
+          });
+        }
+        let freshness: ProdFreshnessRecord | undefined;
+        if (req.prod_freshness !== undefined) {
+          const f = parseProdFreshness(req.prod_freshness, req.tip);
+          if (f === null) return refuse(400, "bad_prod_freshness");
+          freshness = { ...f, checked_at: now };
+        }
+        const fp = prodFreshnessProblem(
+          s,
+          { channel: item.channel, prod_freshness: freshness },
+          now,
+        );
+        if (fp) return refuse(409, fp, prodFreshnessDetail(s, freshness));
       }
       const tip = req.tip;
       const moveCursor = (): void => {

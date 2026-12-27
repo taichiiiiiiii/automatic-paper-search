@@ -537,10 +537,13 @@ export class World {
    */
   async doneAsJob(body: Json) {
     if (this.channel === "shadow" || body.outcome !== "unchanged") return this.call("done", body);
-    return this.call("done_internal", {
-      ...body,
-      cursor_from: this.state().cursor[this.channel] ?? null,
-    });
+    const cursor = this.state().cursor[this.channel] ?? null;
+    // #1018 1: the first prod cursor (no cursor yet) also carries the freshness proof.
+    const fresh =
+      cursor === null && typeof body.tip === "string"
+        ? { prod_freshness: this.prodProofs(body.tip).prod_freshness }
+        : {};
+    return this.call("done_internal", { ...body, cursor_from: cursor, ...fresh });
   }
 
   /** #963 3: the prod job's proofs for tip T (see `registerAsJob`). */

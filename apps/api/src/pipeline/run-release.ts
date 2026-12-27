@@ -603,13 +603,14 @@ export interface ShadowReleaseManifest {
   replay?: { promoted: string; promoted_tree: string };
   /**
    * #947 (D-57-28): the int8 kernel class of the Container, from the run
-   * record (the wrapper's startup report, never the draft or the verdict);
-   * `unknown` when the run recorded none. A publish (theme build) release is
-   * written only for `x64-vnni`; ingest and replay releases carry whatever
-   * was recorded (they compute no embeddings). Absent on releases written
-   * before #947.
+   * record (the wrapper's startup report, never the draft or the verdict).
+   * A publish (theme build) release is written only for `x64-vnni`; ingest
+   * and replay releases carry whatever was recorded (they compute no
+   * embeddings). Absent on releases written before #947, and — #1015 2 — on
+   * a run that reported nothing: `unknown` is the Container's own "cannot
+   * classify this CPU" report, so "no report" must not read the same.
    */
-  int8_kernel: PipelineInt8Kernel;
+  int8_kernel?: PipelineInt8Kernel;
   /**
    * #1027 (design 57 §19.6 PR-a, D-57-31): present ONLY when the run was
    * started with `gate.code: "image"` (the run record's start body, never the
@@ -651,7 +652,7 @@ export function buildShadowReleaseManifest(input: {
   kind?: "publish" | "ingest";
   /** #992: a replay run's marker (from the run record). */
   replay?: { promoted: string; promoted_tree: string };
-  /** #947: the run record's kernel class (default `unknown`). */
+  /** #947: the run record's kernel class (absent = no report: the key is left out, #1015 2). */
   int8Kernel?: PipelineInt8Kernel;
   /** #1027: the run record's code form (`image` only; absent = tree). */
   gateCode?: "image";
@@ -701,7 +702,7 @@ export function buildShadowReleaseManifest(input: {
     held_themes: [],
     created_at: new Date(input.createdAt).toISOString(),
     ...(input.replay !== undefined ? { replay: { ...input.replay } } : {}),
-    int8_kernel: input.int8Kernel ?? "unknown",
+    ...(input.int8Kernel !== undefined ? { int8_kernel: input.int8Kernel } : {}),
     ...(input.gateCode === "image" ? { gate_code: "image" as const } : {}),
   };
 }
@@ -752,6 +753,11 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
       return skip("replay_marker_missing");
     replay = { promoted: rec.gate.promoted, promoted_tree: rec.gate.promoted_tree };
   }
+  // The gate's own verdict comes first (#1015 1): a theme build whose gate
+  // FAILED is `gate_not_pass` whatever its Container — the kernel refusal below
+  // is for a PASSING build whose embeddings may not be published.
+  if (gv.verdict !== "pass" || gv.tree === null || gv.files_sha256 === null)
+    return skip("gate_not_pass");
   // #947 (D-57-28): only a theme build computes embeddings in the Container
   // (ingest and replay runs gate GitHub's bytes); its release needs the
   // x64-vnni report the run record took before the gate phase.
@@ -759,8 +765,6 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
     const refused: KernelRefusal | null = kernelRefusal(rec);
     if (refused !== null) return skip(refused);
   }
-  if (gv.verdict !== "pass" || gv.tree === null || gv.files_sha256 === null)
-    return skip("gate_not_pass");
   const draft = release.draft;
   if (draft === undefined) return skip("no_draft");
   if (draft.tree !== gv.tree) return skip("tree_mismatch");

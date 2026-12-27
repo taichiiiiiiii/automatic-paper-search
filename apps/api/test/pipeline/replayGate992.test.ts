@@ -411,17 +411,14 @@ describe("#992: a replay run's verdict summary and release", () => {
     expect(half.out).toMatchObject({ state: "skipped", reason: "replay_marker_missing" });
   });
 
-  it("#947: a replay computes no embeddings: its release is written on any kernel (or none), and records it", async () => {
-    for (const [k, inManifest] of [
-      ["x64-maddubs", "x64-maddubs"],
-      ["unknown", "unknown"],
-      [null, "unknown"],
-      ["x64-vnni", "x64-vnni"],
-    ] as const) {
+  it("#947: a replay computes no embeddings: its release is written on any kernel (or none), and records it; #1015 2: no report = no key", async () => {
+    for (const k of ["x64-maddubs", "unknown", null, "x64-vnni"] as const) {
       const { out, bucket } = await release(REPLAY as PipelineRunRecord["gate"], verdictOf(), k);
       expect(out, String(k)).toMatchObject({ state: "written" });
       const m = JSON.parse(bucket.text(out!.key!)!) as Record<string, unknown>;
-      expect(m.int8_kernel).toBe(inManifest);
+      // #1015 2: `unknown` is a report of its own; a run that reported nothing has no key.
+      if (k === null) expect(Object.hasOwn(m, "int8_kernel"), String(k)).toBe(false);
+      else expect(m.int8_kernel, String(k)).toBe(k);
       expect(m.replay).toEqual({ promoted: P, promoted_tree: P_TREE });
     }
     // the same publish form without the replay marker is a theme build: refused off x64-vnni
