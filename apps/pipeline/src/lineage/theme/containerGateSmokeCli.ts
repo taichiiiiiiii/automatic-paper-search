@@ -26,10 +26,13 @@
  * a theme build A: T's served files with `<slug>`'s lineage.json regenerated
  * (same graph, another `meta.generated_at`), served from a local stub of the
  * run-result host; `--tamper` serves every object with one byte added
- * (expects `candidate_mismatch`, no verdict):
+ * (expects `candidate_mismatch`, no verdict); `--aggregates-differ` also moves
+ * the source's `themes/_quality.json` (an aggregate: A's differs from T's; the
+ * gate rebuilds the aggregates, so the verdict is the same and the release
+ * does not hold the source's aggregate bytes):
  *
  *   ... containerGateSmokeCli.ts --mode verify --code image --tarball <T.tar.gz> --tip <sha> \
- *     --tree <tree> --slug <slug> [--tamper] [--verdict-out <file>]
+ *     --tree <tree> --slug <slug> [--tamper] [--aggregates-differ] [--verdict-out <file>]
  *
  * Prints the summary line; exit 0 when the gate produced a verdict (pass or
  * fail), 1 when it did not (`verdict: "error"`), 2 on usage.
@@ -136,6 +139,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         code: { type: "string" },
         // #1044
         tamper: { type: "boolean" },
+        "aggregates-differ": { type: "boolean" },
       },
       strict: true,
     }).values as Record<string, string | undefined>;
@@ -317,6 +321,8 @@ export function smokeSourceRelease(
 
 /** #1044: the source's event time (in the past: the gate refuses one after now). */
 export const SMOKE_EVENT_TIME = "2026-12-01T00:00:00Z";
+/** #1044: the aggregate `--aggregates-differ` moves in the source. */
+export const SMOKE_AGGREGATE = "data/published/themes/_quality.json";
 /** #1044: the source's `<slug>` lineage.json regenerated at this time (same graph). */
 export const SMOKE_GENERATED_AT = "2026-11-30T00:00:00.000000Z";
 
@@ -354,6 +360,15 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
   const doc = JSON.parse(original.toString("utf-8")) as { meta: Record<string, unknown> };
   doc.meta.generated_at = SMOKE_GENERATED_AT;
   files.set(target, Buffer.from(`${JSON.stringify(doc, null, 2)}\n`, "utf-8"));
+  if (values["aggregates-differ"] === true) {
+    // A's aggregate is not T's (a later event time wrote it): same JSON, other bytes.
+    const aggBytes = files.get(SMOKE_AGGREGATE);
+    if (aggBytes === undefined) {
+      process.stderr.write(`no ${SMOKE_AGGREGATE} in T\n`);
+      return 2;
+    }
+    files.set(SMOKE_AGGREGATE, Buffer.concat([aggBytes, Buffer.from("\n")]));
+  }
   const manifest = smokeSourceRelease(tip, files, SMOKE_EVENT_TIME);
   const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
   const bySha = new Map<string, Buffer>();
@@ -406,8 +421,12 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
     const same = r.candidate.themeFiles.every(
       (path) => release.draft.files[path] === sha(files.get(path)!),
     );
+    // The aggregates are the gate's own rebuild, never the source's bytes.
+    const aggregatesFromSource = r.candidate.aggregates.some(
+      (path) => release.draft.files[path] === sha(files.get(path)!),
+    );
     process.stdout.write(
-      `${RUN_RELEASE_LINE_PREFIX}${JSON.stringify({ objects: release.objects.length, files: Object.keys(release.draft.files).length, inputs: Object.keys(release.draft.inputs).length, bytes, candidate_is_source: same })}\n`,
+      `${RUN_RELEASE_LINE_PREFIX}${JSON.stringify({ objects: release.objects.length, files: Object.keys(release.draft.files).length, inputs: Object.keys(release.draft.inputs).length, bytes, aggregates_from_source: aggregatesFromSource, candidate_is_source: same })}\n`,
     );
   }
   if (r.verdict !== null) {

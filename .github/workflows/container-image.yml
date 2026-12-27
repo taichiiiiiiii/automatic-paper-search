@@ -462,7 +462,9 @@ jobs:
           # is that one file (aggregates rebuilt, not taken), G1-G10 PASS and
           # the release holds the source's bytes; (2) an object whose bytes
           # differ from the source's name gives NO verdict (candidate_mismatch)
-          # and no release; (3) the verify form refuses the tree form (usage).
+          # and no release; (3) the verify form refuses the tree form (usage);
+          # (4) a source whose aggregate differs from T's still passes, with
+          # that aggregate rebuilt by the gate (never the source's bytes).
           set -euo pipefail
           tip="$(git rev-parse HEAD)"
           tree="$(git rev-parse 'HEAD^{tree}')"
@@ -506,6 +508,12 @@ jobs:
             echo "::error::the verify form gave a verdict with the tree form"
             exit 1
           fi
+          echo "== (4) the source's aggregate differs from T's (rebuilt, never taken)"
+          vsmoke image --aggregates-differ aggdiff
+          grep -E '^PAPERPILOT_RUN_VERIFY \{"base":"'"$tip"'","theme_files":1,"aggregates":1,"event_time":"2026-12-01T00:00:00Z"\}' verify-smoke/aggdiff.log
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass","mode":"publish","failures":0' verify-smoke/aggdiff.log
+          grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9].*"aggregates_from_source":false,"candidate_is_source":true\}' verify-smoke/aggdiff.log
+          test "$(jq -r '.tip + " " + .mode' verify-smoke/aggdiff.json)" = "$tip publish"
       - name: PID 1 reaps orphans behind the entrypoint (#892)
         run: |
           # Through the image ENTRYPOINT (as container.start() runs it) the
