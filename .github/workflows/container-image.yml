@@ -287,6 +287,13 @@ jobs:
           #      drift set):
           #      the image form gives NO verdict (code_drift, naming the file),
           #      runs nothing of T (no marker) and writes no release (CX1/CX9).
+          #  (4) T + a DATA defect (another theme's lineage loses its nodes):
+          #      both forms fail, at the same gate (the image form judges T's
+          #      data, it does not hide a defect) (#1027 review S1).
+          #  (5) As user node, the image's code, its record and its
+          #      node_modules are not writable (#1027 review S2), and the
+          #      record digest the image form logs is the record file's
+          #      sha256 (#1027 review S4).
           set -euo pipefail
           tip="$(git rev-parse HEAD)"
           tree="$(git rev-parse 'HEAD^{tree}')"
@@ -314,6 +321,19 @@ jobs:
           }
           plant setup apps/web/test/setup/jsdom-scroll.ts
           plant cli apps/pipeline/src/lineage/theme/computeThemeQuality.ts
+          # data defect: another published theme's lineage with its nodes replaced (no code changed)
+          other="$(for d in data/published/themes/*/; do d="$(basename "$d")"; \
+            if [ "$d" != "$slug" ] && [ -f "data/published/themes/$d/lineage.json" ]; then echo "$d"; fi; done | head -1)"
+          test -n "$other"
+          wt="$RUNNER_TEMP/plant-data"
+          git worktree add -q --detach "$wt" "$tip"
+          jq -c '.nodes = "not a node list"' "$wt/data/published/themes/$other/lineage.json" > "$wt/defect.json"
+          mv "$wt/defect.json" "$wt/data/published/themes/$other/lineage.json"
+          git -C "$wt" -c user.name=ci -c user.email=ci@example.invalid commit -q -am "ci: data defect"
+          d_sha="$(git -C "$wt" rev-parse HEAD)"
+          git -C "$wt" archive --format=tar.gz --prefix="automatic-paper-search-${d_sha}/" "$d_sha" > code-smoke/data.tar.gz
+          echo "$d_sha $(git -C "$wt" rev-parse 'HEAD^{tree}')" > code-smoke/data.ids
+          git worktree remove --force "$wt"
           chmod -R a+rwX code-smoke
           # gate <code> <tarball> <tip> <tree> <out>: one smoke run (no network, USER node)
           gate() {
@@ -333,7 +353,7 @@ jobs:
           gate image T.tar.gz "$tip" "$tree" t-image
           grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass"' code-smoke/t-tree.log
           grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass"' code-smoke/t-image.log
-          grep -E '^PAPERPILOT_RUN_IMAGE_CODE \{"code":"image","revision":"'"$GIT_SHA"'","files":[1-9]' code-smoke/t-image.log
+          grep -E '^PAPERPILOT_RUN_IMAGE_CODE \{"code":"image","revision":"'"$GIT_SHA"'","record_sha256":"[0-9a-f]{64}","files":[1-9]' code-smoke/t-image.log
           grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9]' code-smoke/t-image.log
           test "$(field t-image .tree)" = "$(field t-tree .tree)"
           test "$(field t-image .files_sha256)" = "$(field t-tree .files_sha256)"
@@ -362,6 +382,39 @@ jobs:
             echo "::error::the image form ran T's planted CLI, or gave a verdict / release on a drifted T"
             exit 1
           fi
+          echo "== (4) T + a data defect in $other: both forms fail at the same gate"
+          read -r d_tip d_tree < code-smoke/data.ids
+          gate tree data.tar.gz "$d_tip" "$d_tree" data-tree
+          gate image data.tar.gz "$d_tip" "$d_tree" data-image
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"fail"' code-smoke/data-tree.log
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"fail"' code-smoke/data-image.log
+          ff_tree="$(grep -E '^PAPERPILOT_RUN_GATE ' code-smoke/data-tree.log | sed 's/^PAPERPILOT_RUN_GATE //' | jq -r .first_failed)"
+          ff_image="$(grep -E '^PAPERPILOT_RUN_GATE ' code-smoke/data-image.log | sed 's/^PAPERPILOT_RUN_GATE //' | jq -r .first_failed)"
+          echo "first failed: tree $ff_tree, image $ff_image"
+          test "$ff_tree" != null
+          test "$ff_tree" = "$ff_image"
+          test "$(jq -c .gates code-smoke/data-image.json)" = "$(jq -c .gates code-smoke/data-tree.json)"
+          if grep -q '^PAPERPILOT_RUN_RELEASE ' code-smoke/data-image.log; then
+            echo "::error::a failing image-form gate wrote a release"
+            exit 1
+          fi
+          echo "== (5) as user node: the image's code, record and node_modules are read-only"
+          docker run --rm --network none --user node --entrypoint sh "$IMAGE" -c '
+            set -u
+            bad=0
+            for p in /app /app/.paperpilot-image-code.json /app/node_modules /app/apps \
+              /app/apps/pipeline/src/lineage/theme/containerGateCode.ts /app/package.json; do
+              if [ -w "$p" ]; then echo "writable by node: $p"; bad=1; fi
+            done
+            for d in /app /app/node_modules /app/apps/pipeline/src; do
+              if touch "$d/.node-write-probe" 2>/dev/null; then echo "node created a file in $d"; bad=1; fi
+            done
+            if printf x >> /app/.paperpilot-image-code.json 2>/dev/null; then echo "node appended to the record"; bad=1; fi
+            stat -c "%U %a %n" /app /app/.paperpilot-image-code.json /app/node_modules
+            exit "$bad"'
+          rec_sha="$(docker run --rm --network none --entrypoint sha256sum "$IMAGE" /app/.paperpilot-image-code.json | cut -d" " -f1)"
+          grep -E '^PAPERPILOT_RUN_IMAGE_CODE ' code-smoke/t-image.log | grep -F "\"record_sha256\":\"$rec_sha\""
+          echo "record digest $rec_sha"
           if grep -n 'global pacer' code-smoke/*.log; then
             echo "::error::a gate command used the global Pacer (see the lines above)"
             exit 1
