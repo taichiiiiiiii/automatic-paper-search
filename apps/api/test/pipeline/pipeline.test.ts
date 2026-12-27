@@ -22,6 +22,7 @@ import {
   namesReservedArg,
   PIPELINE_FEATURES,
   PIPELINE_IMAGE_ENTRYPOINT,
+  PIPELINE_INSTANCE,
   PIPELINE_INSTANCES,
   PIPELINE_MAX_RUN_MS,
   PIPELINE_RESULT_HOST,
@@ -39,7 +40,9 @@ import {
 import {
   type ContainerControl,
   deleteAlarmIfRun,
+  MONITOR_NOTE_MAX,
   monitorExitCode,
+  monitorRejectionNote,
   type PipelineRunRecord,
   pipelineStatus,
   type RunStore,
@@ -417,7 +420,7 @@ describe("startPipelineRun / stopPipelineRun", () => {
     const options = c.calls[startAt]?.[1] as Record<string, unknown>;
     expect(options.enableInternet).toBe(false);
     expect(options.image).toBe("registry.cloudflare.com/x@sha256:1");
-    expect(options.instance).toBe("standard-1");
+    expect(options.instance).toBe("standard-3");
     expect((options.entrypoint as string[])[0]).toBe(PIPELINE_IMAGE_ENTRYPOINT);
     expect(JSON.stringify(options)).not.toMatch(/secret-/);
     expect(c.calls.slice(startAt + 1)).toEqual([["inactivity", PIPELINE_MAX_RUN_MS]]);
@@ -1507,16 +1510,29 @@ describe("#1033: the instance size of a run", () => {
       });
   });
 
-  it("omitted: start() gets standard-1 and the stored record is byte-identical to before", async () => {
+  it("the default is standard-3 (#1036)", () => {
+    expect(PIPELINE_INSTANCE).toBe("standard-3");
+  });
+
+  it("omitted: start() gets standard-3 and the stored record is byte-identical to before", async () => {
     const { r, store, options } = await start(SPEC);
     expect(r.status).toBe(202);
-    expect(options.instance).toBe("standard-1");
+    expect(options.instance).toBe("standard-3");
     expect(JSON.stringify(store.peek())).toBe(
       JSON.stringify({ runId: "shadow-1", lane: "background", startedAt: 1_000 }),
     );
   });
 
-  it("standard-3: start() gets it, the record and /status show the value passed", async () => {
+  it("an explicit standard-1 still gets standard-1, and the record and /status show it", async () => {
+    const { r, c, store, options } = await start({ ...SPEC, instance: "standard-1" });
+    expect(r.status).toBe(202);
+    expect(options.instance).toBe("standard-1");
+    expect(store.peek()?.instance).toBe("standard-1");
+    const status = await pipelineStatus({ container: c, store });
+    expect(status.run?.instance).toBe("standard-1");
+  });
+
+  it("standard-3 named: start() gets it, the record and /status show the value passed", async () => {
     const { r, c, store, options } = await start({ ...SPEC, instance: "standard-3" });
     expect(r.status).toBe(202);
     expect(options.instance).toBe("standard-3");
@@ -1583,5 +1599,74 @@ describe("#1033: the instance size of a run", () => {
     const a = pipelineContainerEnv(FULL_ENV, SPEC);
     const b = pipelineContainerEnv(FULL_ENV, { ...SPEC, instance: "standard-3" });
     expect(b).toEqual(a);
+  });
+});
+
+describe("#1036: why a Container that never ran ended", () => {
+  const boot = async (end: (c: ReturnType<typeof fakeContainer>) => void) => {
+    const c = fakeContainer();
+    const store = memoryStore();
+    const lines: string[] = [];
+    await startPipelineRun(
+      {
+        container: c,
+        gate: { starting: false },
+        entrypoints,
+        store,
+        env: FULL_ENV,
+        now: () => 1_000,
+        log: (l) => lines.push(l),
+      },
+      SPEC,
+    );
+    end(c);
+    await new Promise((r) => setTimeout(r, 0));
+    return { c, store, lines };
+  };
+  const reasonLines = (lines: string[]) =>
+    lines.filter((l) => l.includes("ended without an exit code"));
+
+  it("logs the rejection message (run id, no stack) and keeps the record failed / null", async () => {
+    const { store, lines } = await boot((c) =>
+      c.fail(new Error("instance type standard-3 is not available")),
+    );
+    expect(reasonLines(lines)).toEqual([
+      "pipeline: run shadow-1 container ended without an exit code: instance type standard-3 is not available",
+    ]);
+    expect(store.peek()?.outcome).toBe("failed");
+    expect(store.peek()?.exitCode).toBeNull();
+  });
+
+  it("logs nothing for a normal exit or a non-zero exit code", async () => {
+    expect(reasonLines((await boot((c) => c.exit())).lines)).toEqual([]);
+    const failed = await boot((c) => c.fail(Object.assign(new Error("exit 6"), { exitCode: 6 })));
+    expect(reasonLines(failed.lines)).toEqual([]);
+  });
+
+  it("logs nothing when stop/alarm already ended the run (destroy rejects monitor too)", async () => {
+    const { c, store, lines } = await boot(() => {});
+    const cur = store.peek();
+    if (!cur) throw new Error("no record");
+    await store.put({ ...cur, endedAt: 2_000, outcome: "stopped", exitCode: null });
+    await c.destroy(new Error("stopped by operator"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reasonLines(lines)).toEqual([]);
+  });
+
+  it("monitorRejectionNote: at most 200 chars, one line, message only, no token-like runs", () => {
+    expect(MONITOR_NOTE_MAX).toBe(200);
+    const long = monitorRejectionNote(new Error("x".repeat(500)));
+    expect(long.length).toBeLessThanOrEqual(200);
+    expect(monitorRejectionNote(new Error("a\nb\r\n\tc\u0000d"))).toBe("a b c d");
+    const secret = "sk_live_" + "A1b2C3d4".repeat(6);
+    const note = monitorRejectionNote(new Error(`failed with Bearer ${secret} and key ${secret}`));
+    expect(note).not.toContain(secret);
+    expect(note).not.toContain("A1b2C3d4");
+    expect(
+      monitorRejectionNote(Object.assign(new Error("m"), { stack: "at /secret/path.ts:1" })),
+    ).toBe("m");
+    expect(monitorRejectionNote("plain")).toBe("plain");
+    expect(monitorRejectionNote({ message: "obj" })).toBe("non-error rejection");
+    expect(monitorRejectionNote(undefined)).toBe("non-error rejection");
   });
 });
