@@ -1368,7 +1368,7 @@ describe("#1003 3/4: what a failed rollback item leaves on the record", () => {
       reverted_tip: c0,
     });
     expect(checked.status).toBe(200);
-    expect(checked.body).toEqual({ rollback_id: rb, reverted_tip: c0 });
+    expect(checked.body).toMatchObject({ ok: true, rollback_id: rb, reverted_tip: c0 });
     const s = state();
     expect(s.holds["shadow|*"]).toBeUndefined();
     expect(s.reverted_tips.shadow).toMatchObject({ rollback_id: rb, tip: c0 });
