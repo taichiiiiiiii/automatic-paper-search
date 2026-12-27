@@ -24,7 +24,6 @@ import {
   type RuleContext,
   refUpdated,
   registerVersion,
-  registerVersionInternal,
   registerVersionPublic,
   repairConditions,
   rollback,
@@ -391,10 +390,9 @@ describe("#1054: a prod Container publish registers only with a verify run's pro
     ).toMatchObject({ status: 409, body: { error: "verify_provenance_not_publish" } });
   });
 
-  it("D-57-25 (2): the row mark of a rollback's Vr counts like the item's (fails before #1054)", () => {
-    // An unmarked prod item registered with the rollback's mark (registerVersionInternal
-    // passes `container: true` for every rollback item): before #1054 the tripwire looked
-    // at the item only and this registered.
+  it("the op's mark counts like the item's for a publish job (fails before #1054)", () => {
+    // An unmarked prod publish item registered with the op's mark: before #1054
+    // the tripwire looked at the item only and this registered.
     const j = job({ container: false, payload: {} });
     const r = registerVersion(
       j.s,
@@ -536,21 +534,6 @@ describe("#1054 (#1011, D-57-37): a prod rollback that ends unchanged with no cu
     expect(s.alerts.filter((a) => a.kind === "prod_cursor_not_advanced")).toHaveLength(1);
     expect(s.pointer.prod?.version_id).toBe(vid(1));
     expect(Object.keys(s.holds)).not.toContain("prod|*");
-  });
-
-  it("a prod rollback's Vr (a Container ingest form) never registers (D-57-25 (2))", () => {
-    const { s, c, lease } = rolledBack();
-    const r = registerVersionInternal(s, c, lease, {
-      version_id: vid(3),
-      base_tip: T,
-      will_commit: true,
-      gate: passedGate(T, "ingest"),
-      cursor_from: null,
-      aggregates_unverified: [],
-      ...prodFresh(s, T),
-    });
-    expect(r).toMatchObject({ status: 409, body: { error: "container_verdict_unprotected" } });
-    expect(s.versions[vid(3)]).toBeUndefined();
   });
 
   it("shadow is unchanged: a shadow rollback unchanged with no cursor still sets it", () => {

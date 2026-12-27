@@ -2111,12 +2111,20 @@ export function registerVersion(
   if (req.gate !== undefined && gate === null) return refuse(400, "bad_gate");
   const proofs = parseVersionProofs(req);
   if (isResult(proofs)) return proofs;
-  // #1054 (D-57-25 (2)): a rollback's Vr is built from a Container ingest
-  // release; its row is marked (registerVersionInternal) and it meets the
-  // same rules as any Container job off shadow.
+  // The row's mark (#1003 2: a rollback's Vr is marked too).
   const container = opts.container === true || containerVerdictJob(item);
+  // #1054 (D-57-38): what the rules below judge. A rollback's Vr is not judged
+  // by them yet, exactly as before #1054 (the item is unmarked): no prod
+  // rollback can start (STAGE3_CHANNELS, the rollback-run input and the
+  // commit client refuse prod) and the prod rollback job, with its own
+  // rule (D-57-25 (2)), is a later PR. Before prod opens, that PR must exist.
+  const decides = container && item.kind !== "rollback";
   // #973 6 (D-57-21): before the provenance rule, so it holds whatever that rule says.
-  const ap = aggregateTrustProblem({ ...item, container }, item.channel, proofs.aggregates);
+  const ap = aggregateTrustProblem(
+    { ...item, container: decides },
+    item.channel,
+    proofs.aggregates,
+  );
   if (ap) return refuse(409, ap, { aggregates_unverified: proofs.aggregates ?? null });
   // #1054 (D-57-32/37): replaces the #963 1 tripwire. Off shadow, a
   // Container verdict decides a version only with a verify run's provenance
@@ -2125,12 +2133,12 @@ export function registerVersion(
   let provenance: VerifyProvenanceProof | undefined;
   if (req.verify_provenance !== undefined) {
     if (item.channel === "shadow") return refuse(400, "verify_provenance_not_prod");
-    if (!container) return refuse(400, "verify_provenance_not_container");
+    if (!decides) return refuse(400, "verify_provenance_not_container");
     const parsed = parseVerifyProvenance(req.verify_provenance);
     if (parsed === null) return refuse(400, "bad_verify_provenance");
     provenance = parsed;
   }
-  if (item.channel !== "shadow" && container) {
+  if (item.channel !== "shadow" && decides) {
     if (provenance === undefined) return refuse(409, "container_verdict_unprotected");
     if (item.kind !== "publish") return refuse(409, "verify_provenance_not_publish");
     const rid = item.request_id;
@@ -2253,10 +2261,11 @@ export function registerVersionInternal(
   // #1001 3 (stage-4 guard): the stage-3 rollback job's Vr is built from the
   // Container's ingest release (D-57-21 aggregate trust, D-57-22 verdict
   // binding), so its row carries the Container mark like an ingest's.
-  // #1003 2 / #1054 (D-57-25 (2)): registerVersion, flip and the repair
-  // judge by this mark as well as the item's, so off shadow Vr meets the
-  // aggregate rule and the provenance rule (a Container ingest has no verify
-  // form: a prod Vr is refused, `container_verdict_unprotected`).
+  // #1003 2: on Vr the mark is information only. registerVersion and flip
+  // judge by the ITEM, and a rollback item is not marked. #1054 (D-57-38):
+  // the provenance rule replaced the tripwire for Container publish jobs;
+  // the prod rollback job (a later PR, before prod opens) must bring Vr
+  // under the aggregate rule and its own provenance rule (D-57-25 (2)).
   return registerVersion(s, ctx, leaseId, req, { container: item.kind === "rollback" });
 }
 
@@ -2835,8 +2844,8 @@ export function flip(
   if (rollbackHeld(s, v.channel) && item.kind !== "rollback") return refuse(409, "rollback_hold");
   const gp = gateProblem(item, v);
   if (gp) return refuse(409, gp);
-  // #1054: the item's mark or the version's (a rollback's Vr carries it on the row).
-  const container = containerVerdictJob(item) || containerVersion(s, v);
+  // #1054: the item's mark or the version's; a rollback's Vr not yet (D-57-38).
+  const container = (containerVerdictJob(item) || containerVersion(s, v)) && v.kind !== "rollback";
   const ap = aggregateTrustProblem({ ...item, container }, v.channel, v.aggregates_unverified);
   if (ap) return refuse(409, ap);
   // #1054 (D-57-32/37): the provenance rule at the flip too (the repair re-checks it).
@@ -3337,8 +3346,8 @@ export function repairConditions(
     v.aggregates_unverified,
   );
   if (ap) reasons.push(`8: ${ap}`);
-  // #1054 (D-57-32/37): outside the lease too.
-  const pp = prodContainerProblem(v.channel, container, v);
+  // #1054 (D-57-32/37): outside the lease too (a rollback's Vr not yet, D-57-38).
+  const pp = prodContainerProblem(v.channel, container && v.kind !== "rollback", v);
   if (pp) reasons.push(`10: ${pp}`);
   // #963 3 (D-57-23): outside the lease too (superseded + rebuild from the tip).
   const fresh = prodFreshnessProblem(s, v, now);

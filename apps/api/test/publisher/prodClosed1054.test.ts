@@ -173,7 +173,11 @@ describe("#1054: prod stays closed", () => {
   it("no production module sends the proof: its builder has no caller in src", () => {
     const users = srcFiles(SRC)
       .filter((p) => !p.endsWith("prod-provenance.ts"))
-      .filter((p) => /prod-provenance|proveVerifyProvenance/.test(readFileSync(p, "utf8")));
+      .filter((p) =>
+        /from "[./]*(publisher\/)?prod-provenance\.js"|proveVerifyProvenance\(/.test(
+          readFileSync(p, "utf8"),
+        ),
+      );
     expect(users).toEqual([]);
     const senders = srcFiles(SRC)
       .filter((p) => !p.endsWith("prod-provenance.ts") && !p.endsWith("rules.ts"))
