@@ -14,6 +14,8 @@ import { onRequest } from "../../src/pages-function/entry.js";
 import { buildRoutesJson, ROUTES_LIMITS, routeMatches } from "../../src/pages-function/routes.js";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+/** #1025: the only workflow that deploys something other than production. */
+const PREVIEW_WORKFLOW = "cf-shadow-preview.yml";
 const workflow = (name: string) => readFileSync(join(ROOT, ".github/workflows", name), "utf-8");
 
 describe("production builds and deploys carry no Function (until PR8)", () => {
@@ -21,6 +23,10 @@ describe("production builds and deploys carry no Function (until PR8)", () => {
     const deploys: string[] = [];
     for (const f of readdirSync(join(ROOT, ".github/workflows"))) {
       if (!/\.ya?ml$/.test(f)) continue;
+      // #1025: the cf-shadow preview is the one deploy that is not production
+      // (pinned on its own in preview-1025.test.ts: preview branch only, from
+      // a directory outside the repo).
+      if (f === PREVIEW_WORKFLOW) continue;
       for (const line of workflow(f).split("\n")) {
         if (/wrangler\s+pages\s+deploy/.test(line) && !line.trim().startsWith("#"))
           deploys.push(`${f}: ${line.trim()}`);
