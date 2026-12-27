@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8f-1: Pages Function が読む指し先の読み口と、channel を設定で選ぶ形（Fixes #1012、design 57 D-57-29）
+
+- 本番 Worker に名前つき entrypoint `PublisherPointer` を足した。service binding からだけ呼べ（インターネットの URL は無い）、`PUBLISHER_ENABLED=1` の間だけ `GET /pointer?channel=shadow` に `{version_id, manifest_key}` だけを返す（ほかの channel は 400、指し先なしは 404、DO の誤りは 503、どれも `no-store`）。Publisher DO には読むだけの内部の op `pointer_read` を足した。
+- Pages Function の channel をコードの固定から設定 `PP_THEME_FUNCTION` に変えた。`shadow` だけが R2 から配り、`prod`（段階 4 まで閉じたまま）・空・ほかの値は素通し。入口のどこで throw しても静的なファイルに落ちる。preview 用の Pages の設定が本番の deploy の作業ディレクトリに入らないことをテストで固定した。
+- 配備はしていない（preview は PR8f-2）。本番の Pages に Function は入らず、公開データ・公開の経路・公開の基準は変わらない。
+
 ### Added — 段階 3: 影のロールバックの仕事と、自動修復・毎日の検査の練習（Refs #999 #875、design 57 D-57-25〜27）
 
 - 運用者の仕事 `POST /api/publisher-jobs/rollback-run`（`PUBLISHER_TOKEN`、`PUBLISHER_ENABLED=1` の間だけ）: 影のチャネルの待っているロールバックを、develop の先端 T の ingest の形の判定で最後まで進める。悪い影の版が変えたパスで T が戻し先と同じなら、T の木を `cf/shadow` に commit して切り替え、取り込みの止め（`*` の hold）を外す。それ以外は止まった（stuck）・保留（held）・変更なし（unchanged）のどれかで必ず終わり、記録が「進行中」のまま残らない。prod のチャネルは断る。
