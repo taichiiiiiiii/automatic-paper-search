@@ -460,7 +460,9 @@ describe("#1027: the form in the release manifest (from the record, never the Co
     expect(buildShadowManifest({ ...base, gate: { ...PUBLISH, code: "image" } })).toMatchObject({
       gate_code: "image",
     });
-    expect(buildShadowManifest({ ...base, gate: PUBLISH })).not.toHaveProperty("gate_code");
+    // the record's gate as stored (no `code`: the tree form)
+    const tree = PUBLISH as unknown as { code?: string };
+    expect(buildShadowManifest({ ...base, gate: tree })).not.toHaveProperty("gate_code");
     expect(buildShadowManifest(base)).not.toHaveProperty("gate_code");
   });
 
