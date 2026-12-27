@@ -849,3 +849,23 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 - CX11: Cloudflare のアカウントの token を持つ者が V に shell で入る → 本節では守れない（image を替えられるのと同じ強さ）。PR-g で入口を減らす。
 
 **オーナーだけが決めること**: 推奨の道には無い（公開の基準・公開データ・支払いの上限に触れない。費用は 1 件 約 $0.008 の見込みで design 56 §5.2 の見込みの中）。オーナーが選べること: (1) 危険 (i) を無視して固定の形だけで prod を開ける（PR-d〜f が要らなくなるが、D-57-21 を満たさない）。(2) Container の数が倍になる分は #1011 §5 の 3（同時数）の判断に入る。
+
+### 19.7 PR-a の実装と確かめ（#1027、PR #1029）
+
+- **形の名乗りは wrapper の確認から（レビュー M1）**: 始めの本文の `gate.code: "image"` は「頼んだ形」でしかない。#1027 より前の image（Container の段階的な入れ替え・一部の巻き戻し）は `PAPERPILOT_RUN_GATE_CODE` を知らず、木の形（T のコード）でゲートを回す。そこで wrapper は、自分がゲートに渡す値（`prepareGateCode` の `code`、publish・ingest・replay の 3 つに同じ値）が `image` で、image の記録（`/app/.paperpilot-image-code.json`）が読めたときだけ、CLI を起こす前・T を取る前（#947 の kernel の報告の直後）に `POST /v1/code/<記録ファイルの sha256>` を送り、summary にも同じ digest（`image_code`）を入れる。DO（`run-code.ts`）は kernel の報告と同じ条件（開いている image の形の run、ゲートの段の前、release の upload の前、summary の前、1 回だけ。同じ値は ok、違う値は `code_recorded`、木の形の run は `not_image`）で記録に `imageCode` を残す。`finalizeShadowRelease` は `gate_not_pass` を先に見たあと、image の形で「記録の digest が無い」か「summary の `image_code` が記録と違う・無い」なら `gate_code_unconfirmed` で版を書かない。書く版の目録には `gate_code: "image"` と `gate_code_record`（digest）が必ず対で入る（`validateManifest` は片方だけ・`image` 以外・64 桁の hex 以外を断る）。`gate.json` の metadata と run の manifest の `gate_code` は「頼んだ形」のまま（確認済みの名乗りは版の目録だけ）。
+- **故障の道（どれも fail closed、止まったままにならない）**:
+
+| 場面 | 起きること | 結果 |
+|---|---|---|
+| 古い image（#1027 より前） | 報告なし・summary に `image_code` なし、ゲートは木の形 | `gate_code_unconfirmed`、版なし。run は普通に終わる |
+| 報告が DO に届かない（通信の失敗） | 記録に digest なし | `gate_code_unconfirmed` |
+| 報告は記録されたが答えが失われた | wrapper は stderr に書いて続ける。記録と summary の digest が一致 | 版あり（名乗りは正しい：その wrapper は image の形で回した） |
+| 記録が無い・壊れた image | 報告しない。ゲートが `code_drift` | `gate_not_pass` |
+| 同じ run で別の image の wrapper が後から動く（DO は 1 つの記録に 1 回しか起動しないので通常は起きない） | 2 回目の報告は `code_recorded`／`gate_phase_started` で断られる。古い image なら summary に `image_code` が無い、別の新しい image なら digest が違う | `gate_code_unconfirmed` |
+| 古い DO（`/v1/code` を知らない）＋新しい image | 古い DO は `gate.code` を `invalid_gate` で断るので image の形の run は始まらない。途中で DO だけ巻き戻ると `/v1/code` は 404、`image_code` の入った summary は `invalid_summary`（strict）で記録されない | 版なし（`no_gate_verdict`）。run は終了・alarm で閉じる |
+| 新しい DO＋木の形の run | 何も報告しない。記録・env・目録・要求はバイト単位で今と同じ | 今のまま |
+
+- **他に足したもの（レビューの S1〜S4）**: `rerootArgv` は引数の途中に worktree のパスを含むもの（`--opt=<tree>/x`）を付け替えずに `usage` で止める（S3）。image の形のログ行に記録の digest（`record_sha256`）を出す（S4）。`containerGateCode.ts`（TypeScript の走査を読む）は image の形でだけ動的に読み込む（木の形は読まない。ずれの集合は `import()` も辿るので変わらない）。container-image の smoke に (4) T のデータの欠陥（別のテーマの `nodes` を壊す）で両方の形が同じゲートで落ちること（S1）、(5) user `node` から `/app`・記録・`node_modules`・コードが書けないことと、ログの digest が記録ファイルの sha256 と同じこと（S2・S4）を足した。
+- **試験の穴を埋めたもの**: main が 3 つの形すべてに同じ `code` を渡し、報告が kernel の直後・CLI と T の準備とゲートの前に 1 回だけ出る（U1）／replay の形も写しの上で動き、木の形と同じ判定・バイト／gitlink／ディレクトリのリンク越しのファイル／`external_packages`・`entry_points` だけの違い／記録の壊れた欄／`rerootArgv` の `data`・`schemas` そのもの／`validateManifest` の `gate_code` の他の値。
+- **守りを外す mutation（使い捨ての枝で CI 実行、結果は PR #1029 のコメント）**: §19.6 の 3 つ（写しに T のコードを混ぜる・G8 の選び出しを T の木で作る・ずれの確かめを外す）、U1（main が ingest に `code` を渡さない）、replay の形（`execRoot` を渡さない）、M1 の拒否（`gate_code_unconfirmed` の判定を外す）。どれも対応する試験が落ちることを確かめた。
+- **まだ確かめていないこと**: 本物の Container（Cloudflare）での image の形と所要時間（§19.5 の L1、PR-c）。
