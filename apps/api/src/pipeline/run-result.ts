@@ -26,6 +26,12 @@ import {
 } from "./container-env.js";
 import { type GatePhaseResult, PIPELINE_GATE_PHASE_PATH } from "./gate-phase.js";
 import {
+  type KernelReportResult,
+  kernelOfPath,
+  PIPELINE_KERNEL_PATH_PREFIX,
+  type PipelineInt8Kernel,
+} from "./run-kernel.js";
+import {
   PIPELINE_OUTPUT_PATH_PREFIX,
   type PipelineOutputName,
   parseOutputRequest,
@@ -500,6 +506,11 @@ export interface RunGatePhaseSink {
   lock(props: RunResultProps): Promise<GatePhaseResult>;
 }
 
+/** #947: the kernel half of the channel (run-kernel.ts). */
+export interface RunKernelSink {
+  report(props: RunResultProps, kernel: PipelineInt8Kernel): Promise<KernelReportResult>;
+}
+
 /** One request through the run-result intercept. */
 export async function handleRunResult(
   request: Request,
@@ -508,6 +519,7 @@ export async function handleRunResult(
   output?: RunOutputSink,
   release?: RunReleaseSink,
   phase?: RunGatePhaseSink,
+  kernel?: RunKernelSink,
 ): Promise<Response> {
   const p = (typeof props === "object" && props !== null ? props : {}) as Record<string, unknown>;
   if (typeof p.doId !== "string" || p.doId === "" || typeof p.runId !== "string" || p.runId === "")
@@ -554,6 +566,22 @@ export async function handleRunResult(
     await request.body?.cancel();
     const locked = await phase.lock({ doId: p.doId, runId: p.runId });
     return locked.ok ? reply(204) : reply(409, locked.error);
+  }
+  // #947: the wrapper's startup report of its int8 kernel class (POST
+  // /v1/kernel/<class>, no query, no body); recorded once, before the gate phase.
+  if (kernel !== undefined && url.pathname.startsWith(PIPELINE_KERNEL_PATH_PREFIX)) {
+    const k = kernelOfPath(url.pathname);
+    if (
+      k === null ||
+      url.protocol !== "http:" ||
+      url.hostname !== PIPELINE_RESULT_HOST ||
+      url.search !== ""
+    )
+      return reply(404, "not_found");
+    if (request.method !== "POST") return reply(405, "method_not_allowed");
+    await request.body?.cancel();
+    const recorded = await kernel.report({ doId: p.doId, runId: p.runId }, k);
+    return recorded.ok ? reply(204) : reply(409, recorded.error);
   }
   // The intercept matched the hostname; the URL comes from the Host header.
   if (

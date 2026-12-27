@@ -373,6 +373,15 @@ describe("runIngestVerdict: the happy path records, commits and advances the cur
     expect(man).toMatchObject({ kind: "ingest", data_commit: out.commit_sha, removed: v.removed });
   });
 
+  for (const int8_kernel of ["x64-maddubs", "unknown", undefined]) {
+    it(`#947: an ingest computes no embeddings: int8_kernel ${int8_kernel ?? "(none)"} never refuses it`, async () => {
+      await writerRow(T);
+      const r = writeIngestRun(T, C, { manifest: { int8_kernel } });
+      const out = await runIngestVerdict(deps(), input(r));
+      expect(out).toMatchObject({ ok: true, state: "committed", tip: T, cursor: T });
+    });
+  }
+
   it("a rebuilt aggregate is committed on T (only the aggregates may differ from T's blobs)", async () => {
     const files = servedAt(T);
     files.set(SERVED_EXACT_PATHS[0]!, '{"agg":"rebuilt"}\n');

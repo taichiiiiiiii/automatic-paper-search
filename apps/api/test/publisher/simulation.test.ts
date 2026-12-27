@@ -665,6 +665,7 @@ describe("auto-repair and rollback (PUB-CF-3, §4.3, §7)", () => {
     const v = {
       version_id: "v-20261221T000000Z-000001",
       channel: "prod" as const,
+      kind: "publish" as const,
       data_commit: "a".repeat(40),
       build_epoch: 1,
       manifest_key: "releases/prod/20261221T000000Z-v-20261221T000000Z-000001.json",

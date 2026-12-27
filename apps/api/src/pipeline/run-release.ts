@@ -44,6 +44,7 @@ import {
   servedFilesDigestText,
 } from "@paperpilot/core/served-paths";
 import { PIPELINE_RESULT_HOST, type PipelineSlot } from "./container-env.js";
+import { type KernelRefusal, kernelRefusal, type PipelineInt8Kernel } from "./run-kernel.js";
 import {
   containsSecret,
   createOnly,
@@ -141,6 +142,13 @@ export const RELEASE_SKIP_REASONS = [
   "mode_mismatch",
   // #992: a replay run whose start body lacks the (promoted, promoted_tree) pair
   "replay_marker_missing",
+  // #947 (D-57-28): a theme build whose Container did not report x64-vnni
+  // before its gate phase (run-kernel.ts); its embeddings were computed on
+  // another int8 kernel (or one nobody recorded), so its output never becomes
+  // a release
+  "int8_kernel_unrecorded",
+  "int8_kernel_unknown",
+  "int8_kernel_not_vnni",
 ] as const;
 export type ReleaseSkipReason = (typeof RELEASE_SKIP_REASONS)[number];
 
@@ -439,6 +447,8 @@ export interface ReleaseRunRecord {
     promoted_tree?: string;
   };
   release?: ReleaseRecord;
+  /** #947: the wrapper's startup report, stored before the gate phase (run-kernel.ts). */
+  int8Kernel?: PipelineInt8Kernel;
 }
 
 export interface ReleaseStore<R extends ReleaseRunRecord> {
@@ -588,6 +598,15 @@ export interface ShadowReleaseManifest {
    * replay-verdict requires it (and the same pair on `gate.json`).
    */
   replay?: { promoted: string; promoted_tree: string };
+  /**
+   * #947 (D-57-28): the int8 kernel class of the Container, from the run
+   * record (the wrapper's startup report, never the draft or the verdict);
+   * `unknown` when the run recorded none. A publish (theme build) release is
+   * written only for `x64-vnni`; ingest and replay releases carry whatever
+   * was recorded (they compute no embeddings). Absent on releases written
+   * before #947.
+   */
+  int8_kernel: PipelineInt8Kernel;
 }
 
 const sortedKeys = (o: Record<string, unknown>): string[] =>
@@ -622,6 +641,8 @@ export function buildShadowReleaseManifest(input: {
   kind?: "publish" | "ingest";
   /** #992: a replay run's marker (from the run record). */
   replay?: { promoted: string; promoted_tree: string };
+  /** #947: the run record's kernel class (default `unknown`). */
+  int8Kernel?: PipelineInt8Kernel;
   versionId: string;
   draft: ReleaseDraft;
   objects: readonly ReleaseObjectEntry[];
@@ -668,6 +689,7 @@ export function buildShadowReleaseManifest(input: {
     held_themes: [],
     created_at: new Date(input.createdAt).toISOString(),
     ...(input.replay !== undefined ? { replay: { ...input.replay } } : {}),
+    int8_kernel: input.int8Kernel ?? "unknown",
   };
 }
 
@@ -717,6 +739,13 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
       return skip("replay_marker_missing");
     replay = { promoted: rec.gate.promoted, promoted_tree: rec.gate.promoted_tree };
   }
+  // #947 (D-57-28): only a theme build computes embeddings in the Container
+  // (ingest and replay runs gate GitHub's bytes); its release needs the
+  // x64-vnni report the run record took before the gate phase.
+  if (kind === "publish" && replay === undefined) {
+    const refused: KernelRefusal | null = kernelRefusal(rec);
+    if (refused !== null) return skip(refused);
+  }
   if (gv.verdict !== "pass" || gv.tree === null || gv.files_sha256 === null)
     return skip("gate_not_pass");
   const draft = release.draft;
@@ -730,6 +759,7 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
     runId,
     kind,
     ...(replay !== undefined ? { replay } : {}),
+    ...(rec.int8Kernel !== undefined ? { int8Kernel: rec.int8Kernel } : {}),
     versionId,
     draft,
     objects: release.objects,

@@ -570,6 +570,9 @@ export class World {
     return { tree: fakeTreeId(tree), files_sha256: filesDigestOf(files) };
   }
 
+  /** #947: the `int8_kernel` the next manifests carry (tests of the refusal change it). */
+  int8Kernel: string | undefined = "x64-vnni";
+
   /** Writes objects + the manifest for a version (§5.1 step 9) and returns its key. */
   writeManifest(versionId: string, dataCommit: string, buildEpoch: number, files: Tree): string {
     const stamp = new Date(this.clock.now).toISOString().slice(0, 19).replace(/[-:]/g, "");
@@ -589,6 +592,8 @@ export class World {
         data_commit: dataCommit,
         build_epoch: buildEpoch,
         files: entries,
+        // #947: a computed (publish/rebuild) version needs an x64-vnni build.
+        int8_kernel: this.int8Kernel,
       }),
     );
     this.versionFiles.set(versionId, new Map(files));
