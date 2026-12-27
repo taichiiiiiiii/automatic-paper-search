@@ -42,6 +42,8 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
     "containerRunCli.ts: replay stdout line prefix grepped by container-image.yml (#992)",
   PAPERPILOT_RUN_RELEASE:
     "containerGateSmokeCli.ts: stdout line prefix grepped by container-image.yml (#890)",
+  PAPERPILOT_RUN_IMAGE_CODE:
+    "containerGateCode.ts: the image code form's stderr line prefix grepped by container-image.yml (#1027)",
   // `release/cli.ts package` (snapshot mode, PUB-20): `1` copies the included
   // paths verbatim even when unchanged. The "Package exact ... candidate"
   // step of each generator workflow's generate job sets it, so a

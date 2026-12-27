@@ -31,6 +31,10 @@
  * tree), exactly like `promoteHooks.ts`. In the Container that is T's code;
  * §5.5 (D-57-4) makes it equal to the image's code by refusing to run while
  * the drift set (`driftSet.ts`) differs between the image's `code_sha` and T.
+ * #1027 (§19.6 PR-a): with `execRoot` (the Container's `gate.code: "image"`)
+ * they run from a copy of the image's code that reads only T's
+ * `data/` and `schemas/` instead; the gated tree, its hashes and the
+ * verdict are the same worktree's either way.
  *
  * Candidate deletions: a candidate is an overlay, so it cannot delete
  * anything (§6.2, D-57-15). The G2 deletion check compares the base with the
@@ -236,9 +240,59 @@ export interface GateOptions {
   onStage?: (id: PublisherGateId, ms: number) => void;
   /** Overrides the refresh table (tests drop `pnpm install`, like the promote harness). */
   refreshCommands?: (tree: string, asOf: string) => Command[];
+  /**
+   * #1027 (design 57 §19.6 PR-a, D-57-31): where the commands run. Absent =
+   * today's form: every command runs in the gated worktree (T's own code)
+   * and the G8 tests and the data-only table are read from it. Set (the
+   * Container's `gate.code: "image"`): called ONCE with the gated worktree
+   * right after it is checked out — before the candidate overlay and before
+   * any command — and returns the directory every command then runs in (a
+   * copy of the image's code whose {@link GATE_TREE_DATA_DIRS} are the
+   * worktree's); the G8 selection and the data-only table come from that
+   * directory, never from the worktree, and argv paths into the worktree
+   * outside those dirs are re-rooted there ({@link rerootArgv}). Everything
+   * the gate stages, hashes and reports is still the worktree's. A throw is
+   * the caller's (no verdict); nothing has run then.
+   */
+  execRoot?: (tree: string) => string;
 }
 
 export class GateUsageError extends Error {}
+
+/** #1027: the parts of the gated tree the image form reads (as data, through links). */
+export const GATE_TREE_DATA_DIRS: readonly string[] = ["data", "schemas"];
+
+/**
+ * #1027: a command's argv for the image form: a path into the gated worktree
+ * `tree` is re-rooted at `exec`, except under {@link GATE_TREE_DATA_DIRS}
+ * (the same files either way: `exec` links them). An argument that holds the
+ * worktree's path anywhere but at its start (`--opt=<tree>/x`) cannot be
+ * re-rooted safely and is a usage error (no verdict), never passed on: it
+ * would point a command of the image's code at T's code.
+ */
+export function rerootArgv(argv: Command, tree: string, exec: string): Command {
+  const prefix = `${tree}${sep}`;
+  /** `tree` as a whole path component somewhere after the start of `a`. */
+  const embedded = (a: string): boolean => {
+    for (let i = a.indexOf(tree, 1); i !== -1; i = a.indexOf(tree, i + 1)) {
+      const next = a[i + tree.length];
+      if (next === undefined || next === sep) return true;
+    }
+    return false;
+  };
+  return argv.map((a) => {
+    if (a !== tree && !a.startsWith(prefix)) {
+      if (embedded(a))
+        throw new GateUsageError(
+          `a gate command's argument embeds the gated tree's path (${a.slice(0, 200)})`,
+        );
+      return a;
+    }
+    const rel = a === tree ? "" : a.slice(prefix.length);
+    if (GATE_TREE_DATA_DIRS.some((d) => rel === d || rel.startsWith(`${d}${sep}`))) return a;
+    return rel === "" ? exec : join(exec, rel);
+  });
+}
 
 function git(
   cwd: string,
@@ -880,13 +934,18 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
   const tree = join(parent, "tree");
   try {
     gitOrThrow(repo, ["worktree", "add", "--detach", tree, tip]);
+    // #1027: the image form's code (T as checked out, no candidate yet); default: T itself.
+    const exec = options.execRoot === undefined ? tree : options.execRoot(tree);
     if (candidateDir !== null) {
       cpSync(candidateDir, tree, { recursive: true, dereference: false, preserveTimestamps: true });
     }
     auditedSet = new Set(auditedThemeSlugs(tree));
 
     const run = (cmd: Command, gate: PublisherGateId): GateFinding | null => {
-      const r = spawn(cmd, { cwd: tree });
+      const r =
+        exec === tree
+          ? spawn(cmd, { cwd: tree })
+          : spawn(rerootArgv(cmd, tree, exec), { cwd: exec });
       return r.exitCode === 0
         ? null
         : { slug: null, gate, detail: `\`${cmd.join(" ")}\` exited ${r.exitCode}` };
@@ -982,7 +1041,8 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
       return verdict();
 
     // The rest of the data-only table, by the §6.1 mapping.
-    const table = validateDataOnlyCommandsFor(tree, base);
+    // #1027: from the code the commands run (the image form: the image's tests).
+    const table = validateDataOnlyCommandsFor(exec, base);
     const spawned = new Map<PublisherGateId, Command[]>();
     for (const cmd of table) {
       const m = mappingRowOf(cmd);
@@ -1061,7 +1121,7 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
     if (!mark("G7", g7)) return verdict();
 
     // G8 / G9: the published-data half of the test selection, and its no-skip gate.
-    const selected = selectGateDataTests(tree);
+    const selected = selectGateDataTests(exec);
     const g8: GateFinding[] = [];
     for (const { pkg, files } of selected) {
       const f = run(dataOnlyTestCommand(pkg, files), "G8");

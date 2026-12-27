@@ -111,6 +111,8 @@ export interface PipelineRunRecord {
     /** #992: the replay form's promote commit P and its tree. */
     promoted?: string;
     promoted_tree?: string;
+    /** #1027: the start body's `code: "image"` (absent = the tree form). */
+    code?: "image";
   };
   /** #890: the shadow release version of a gated run (objects, draft, outcome). */
   release?: ReleaseRecord;
@@ -124,6 +126,14 @@ export interface PipelineRunRecord {
    */
   int8Kernel?: PipelineInt8Kernel;
   int8KernelAt?: number;
+  /**
+   * #1027 (review M1): the sha256 of the image's code record, reported by a
+   * wrapper that runs the gate's image form (run-code.ts), before the gate
+   * phase. An image-form run's release needs it (and the summary's equal
+   * `image_code`); absent = not confirmed (`gate_code_unconfirmed`).
+   */
+  imageCode?: string;
+  imageCodeAt?: number;
   /** #851: when /status or the alarm first saw the Container `running`
    * (evidence that a later `running: false` means it ended, not that it
    * has not come up yet). */

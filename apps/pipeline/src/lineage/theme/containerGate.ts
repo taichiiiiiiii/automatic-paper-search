@@ -35,6 +35,13 @@
  *  - `node_modules` is excluded in the repository's `info/exclude` (the
  *    links would otherwise be untracked files, G5/G10).
  *
+ * #1027 (design 57 §19.6 PR-a, D-57-31): the start body's `gate.code:
+ * "image"` (env RUN_GATE_CODE_ENV, from the pipeline DO) runs the same
+ * commands from a copy of the IMAGE's code instead, with only T's `data/`
+ * and `schemas/` linked in (`containerGateCode.ts`); T's code is only read
+ * (its drift set against the image's record) and never run. Any difference
+ * is no verdict (`code_drift` / `unsafe_tree`). Absent = the form above.
+ *
  * #918: fetching and restoring T depend on T only, never on the CLI's
  * output, so the run wrapper starts them (`startTipPreparation`) when it
  * starts the theme CLI and hands the running preparation to
@@ -74,6 +81,9 @@ import { SERVED_EXACT_PATHS, servedThemeSlug } from "@paperpilot/core/served-pat
 import type { GateMode, GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
+// #1027 S4: containerGateCode.ts (and the TypeScript scanner it loads) is
+// imported only by the image form (execRootFor); the tree form never loads it.
+import type { GateCodeReason } from "./containerGateCode.js";
 import {
   GATE_PREPARATION_DELAY_MS,
   GATE_PREPARATION_NICE,
@@ -84,6 +94,7 @@ import {
   GATE_TARBALL_ORIGIN,
   GATE_TARBALL_TIMEOUT_MS,
   GATE_TREE_MAX_BYTES,
+  type GateCodeRequest,
   type IngestGateRequest,
   type ReplayGateRequest,
 } from "./containerGateEnv.js";
@@ -97,11 +108,15 @@ export {
   GATE_TARBALL_MAX_BYTES,
   GATE_TARBALL_ORIGIN,
   GATE_TREE_MAX_BYTES,
+  type GateCodeRequest,
+  gateCodeRequest,
   gateOverlapEnabled,
   gateRequest,
   type IngestGateRequest,
   ingestGateRequest,
   type ReplayGateRequest,
+  RUN_GATE_CODE_ENV,
+  RUN_GATE_CODE_IMAGE,
   RUN_GATE_CURSOR_ENV,
   RUN_GATE_CURSOR_TREE_ENV,
   RUN_GATE_LINE_PREFIX,
@@ -142,6 +157,11 @@ export const GATE_ERROR_REASONS = [
   // #992: P^..P is not a theme promote (a path outside the theme dirs and the
   // three aggregates, a deletion, no theme file, no readable as_of in P)
   "not_a_promote",
+  // #1027: the image form: T's gate code (its drift set) is not the image's,
+  // or the image has no valid record of its own code (nothing ran)
+  "code_drift",
+  // #1027: the image form: T's data/ or schemas/ is not plain files (nothing ran)
+  "unsafe_tree",
 ] as const;
 export type GateErrorReason = (typeof GATE_ERROR_REASONS)[number];
 
@@ -1113,6 +1133,34 @@ function retryableAfterOverlap(error: unknown): boolean {
   );
 }
 
+/**
+ * #1027: release/gate's `execRoot` for the run's code form (undefined = the
+ * tree form). `invalid` (an env value other than `image`) is `usage`: never
+ * a silent fall back to the tree form. containerGateCode.ts is loaded here
+ * only (S4: the tree form does not load it).
+ */
+async function execRootFor(
+  code: GateCodeRequest | undefined,
+  appRoot: string,
+  log: (line: string) => void,
+): Promise<((tree: string) => string) | undefined> {
+  if (code === undefined || code === "tree") return undefined;
+  if (code === "image") {
+    const { imageCodeExecRoot } = await import("./containerGateCode.js");
+    return imageCodeExecRoot(appRoot, (line) => log(`${line}\n`));
+  }
+  throw new GateInputError("usage", "the gate's code form is neither tree nor image");
+}
+
+/** #1027: the image form's refusal (containerGateCode.ts GateCodeError), or null. */
+function gateCodeRefusalOf(e: unknown): { reason: GateCodeReason; message: string } | null {
+  if (!(e instanceof Error) || e.name !== "GateCodeError") return null;
+  const reason = (e as Error & { reason?: unknown }).reason;
+  return reason === "code_drift" || reason === "unsafe_tree"
+    ? { reason, message: e.message }
+    : null;
+}
+
 export interface ContainerGateOptions {
   request: { tip: string; tree: string };
   /** The lineage the theme CLI wrote (null = no `ok` output: nothing to gate). */
@@ -1142,6 +1190,12 @@ export interface ContainerGateOptions {
    */
   lockEgress: (() => Promise<boolean>) | null;
   spawn?: SpawnFn;
+  /**
+   * #1027: the start body's code form (the wrapper's `gateCodeRequest`).
+   * Absent / `tree` = today's form; `image` = the commands run the image's
+   * code on T's data (`containerGateCode.ts`); `invalid` = no verdict (`usage`).
+   */
+  code?: GateCodeRequest;
   /** #886 review: budgets (defaults GATE_TREE_MAX_BYTES / _RESTORE_ / _RUN_TIMEOUT_MS). */
   limits?: {
     treeMaxBytes?: number;
@@ -1193,6 +1247,8 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   let parent: string | null = null;
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-gate-"));
+    // #1027: an unknown code form is no verdict before the gate restores or runs anything.
+    const execRoot = await execRootFor(opts.code, opts.appRoot, log);
     if (opts.writtenLineage === null || opts.slug === null) {
       return fail("no_output", "the theme CLI wrote no lineage");
     }
@@ -1260,6 +1316,7 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       workDir: parent,
       log: (line) => log(`${line}\n`),
       onStage,
+      ...(execRoot !== undefined ? { execRoot } : {}),
     });
     // #886 review: a command killed at the budget is no verdict (not a gate failure).
     if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
@@ -1289,6 +1346,9 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
     };
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
+    // #1027: the image form refused T (nothing of T ran).
+    const refused = gateCodeRefusalOf(e);
+    if (refused !== null) return fail(refused.reason, refused.message);
     if (e instanceof GateUsageError) return fail("usage", e.message);
     return fail("crashed", (e as Error).message ?? String(e));
   } finally {
@@ -1369,6 +1429,8 @@ export interface ContainerIngestGateOptions {
   /** #895: as for the publish form (null only without any Container egress). */
   lockEgress: (() => Promise<boolean>) | null;
   spawn?: SpawnFn;
+  /** #1027: as for the publish form. */
+  code?: GateCodeRequest;
   limits?: ContainerGateOptions["limits"];
   now?: () => number;
   log?: (line: string) => void;
@@ -1413,6 +1475,7 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
   let parent: string | null = null;
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-ingest-"));
+    const execRoot = await execRootFor(opts.code, opts.appRoot, log);
     const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
     const add = (k: keyof GatePhases, v: number) => {
       phases[k] = (phases[k] ?? 0) + v;
@@ -1497,6 +1560,7 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
       workDir: parent,
       log: (line) => log(`${line}\n`),
       onStage,
+      ...(execRoot !== undefined ? { execRoot } : {}),
     });
     if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
       return fail("timed_out", "a gate command ran past the gate's budget");
@@ -1529,6 +1593,9 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
     };
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
+    // #1027: the image form refused T (nothing of T ran).
+    const refused = gateCodeRefusalOf(e);
+    if (refused !== null) return fail(refused.reason, refused.message);
     if (e instanceof GateUsageError) return fail("usage", e.message);
     return fail("crashed", (e as Error).message ?? String(e));
   } finally {
@@ -1646,6 +1713,8 @@ export interface ContainerReplayGateOptions {
   /** #895: as for the publish form (null only without any Container egress). */
   lockEgress: (() => Promise<boolean>) | null;
   spawn?: SpawnFn;
+  /** #1027: as for the publish form. */
+  code?: GateCodeRequest;
   limits?: ContainerGateOptions["limits"];
   now?: () => number;
   log?: (line: string) => void;
@@ -1699,6 +1768,7 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
   let parent: string | null = null;
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-replay-"));
+    const execRoot = await execRootFor(opts.code, opts.appRoot, log);
     const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
     const add = (k: keyof GatePhases, v: number) => {
       phases[k] = (phases[k] ?? 0) + v;
@@ -1802,6 +1872,7 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
       workDir: parent,
       log: (line) => log(`${line}\n`),
       onStage,
+      ...(execRoot !== undefined ? { execRoot } : {}),
     });
     if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
       return fail("timed_out", "a gate command ran past the gate's budget");
@@ -1830,6 +1901,9 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
     };
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
+    // #1027: the image form refused T (nothing of T ran).
+    const refused = gateCodeRefusalOf(e);
+    if (refused !== null) return fail(refused.reason, refused.message);
     if (e instanceof GateUsageError) return fail("usage", e.message);
     return fail("crashed", (e as Error).message ?? String(e));
   } finally {

@@ -44,10 +44,12 @@ import {
   servedFilesDigestText,
 } from "@paperpilot/core/served-paths";
 import { PIPELINE_RESULT_HOST, type PipelineSlot } from "./container-env.js";
+import { imageCodeRefusal } from "./run-code.js";
 import { type KernelRefusal, kernelRefusal, type PipelineInt8Kernel } from "./run-kernel.js";
 import {
   containsSecret,
   createOnly,
+  gateCodeMetadata,
   type InflightOutputs,
   PIPELINE_MANIFEST_DRAIN_MS,
   PIPELINE_OUTPUT_SHA_HEADER,
@@ -149,6 +151,11 @@ export const RELEASE_SKIP_REASONS = [
   "int8_kernel_unrecorded",
   "int8_kernel_unknown",
   "int8_kernel_not_vnni",
+  // #1027 (review M1): a run started with `gate.code: "image"` whose wrapper
+  // never confirmed that it ran the image form (no record digest before the
+  // gate phase, or a summary naming another or none — an image built before
+  // #1027 gates with T's code whatever the start asked; run-code.ts)
+  "gate_code_unconfirmed",
 ] as const;
 export type ReleaseSkipReason = (typeof RELEASE_SKIP_REASONS)[number];
 
@@ -445,10 +452,14 @@ export interface ReleaseRunRecord {
     /** #992: the replay form's promote commit P and its tree (the trusted start body). */
     promoted?: string;
     promoted_tree?: string;
+    /** #1027: the start body's `code: "image"` (the trusted record; absent = the tree form). */
+    code?: "image";
   };
   release?: ReleaseRecord;
   /** #947: the wrapper's startup report, stored before the gate phase (run-kernel.ts). */
   int8Kernel?: PipelineInt8Kernel;
+  /** #1027 (review M1): the image-form wrapper's record digest (run-code.ts). */
+  imageCode?: string;
 }
 
 export interface ReleaseStore<R extends ReleaseRunRecord> {
@@ -608,6 +619,19 @@ export interface ShadowReleaseManifest {
    * classify this CPU" report, so "no report" must not read the same.
    */
   int8_kernel?: PipelineInt8Kernel;
+  /**
+   * #1027 (design 57 §19.6 PR-a, D-57-31): present ONLY when the run was
+   * started with `gate.code: "image"` (the run record's start body, never the
+   * Container's word): the verdict and these bytes come from the image's
+   * code on T's data. Absent = the tree form (every release before #1027).
+   */
+  gate_code?: "image";
+  /**
+   * #1027 (review M1): with `gate_code` only — the sha256 of the image's code
+   * record the wrapper confirmed before the gate phase (run-code.ts), equal
+   * to its summary's `image_code`.
+   */
+  gate_code_record?: string;
 }
 
 const sortedKeys = (o: Record<string, unknown>): string[] =>
@@ -644,6 +668,9 @@ export function buildShadowReleaseManifest(input: {
   replay?: { promoted: string; promoted_tree: string };
   /** #947: the run record's kernel class (absent = no report: the key is left out, #1015 2). */
   int8Kernel?: PipelineInt8Kernel;
+  /** #1027: the run record's code form (`image` only; absent = tree) and
+   * the record digest the wrapper confirmed (required with `image`). */
+  gateCode?: { code: "image"; record: string };
   versionId: string;
   draft: ReleaseDraft;
   objects: readonly ReleaseObjectEntry[];
@@ -691,6 +718,9 @@ export function buildShadowReleaseManifest(input: {
     created_at: new Date(input.createdAt).toISOString(),
     ...(input.replay !== undefined ? { replay: { ...input.replay } } : {}),
     ...(input.int8Kernel !== undefined ? { int8_kernel: input.int8Kernel } : {}),
+    ...(input.gateCode !== undefined
+      ? { gate_code: "image" as const, gate_code_record: input.gateCode.record }
+      : {}),
   };
 }
 
@@ -752,6 +782,10 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
     const refused: KernelRefusal | null = kernelRefusal(rec);
     if (refused !== null) return skip(refused);
   }
+  // #1027 (review M1): `gate.code: "image"` is only what the start ASKED; the
+  // release says `gate_code: image` only when the wrapper confirmed it ran
+  // that form (run-code.ts) — any form, any kind.
+  if (imageCodeRefusal(rec) !== null) return skip("gate_code_unconfirmed");
   const draft = release.draft;
   if (draft === undefined) return skip("no_draft");
   if (draft.tree !== gv.tree) return skip("tree_mismatch");
@@ -764,6 +798,11 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
     kind,
     ...(replay !== undefined ? { replay } : {}),
     ...(rec.int8Kernel !== undefined ? { int8Kernel: rec.int8Kernel } : {}),
+    // #1027: the start body's code form (the record's, never the Container's),
+    // confirmed above by the wrapper's record digest.
+    ...(rec.gate.code === "image" && rec.imageCode !== undefined
+      ? { gateCode: { code: "image" as const, record: rec.imageCode } }
+      : {}),
     versionId,
     draft,
     objects: release.objects,
@@ -780,6 +819,7 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
         ...(replay !== undefined
           ? { replay_promoted: replay.promoted, replay_promoted_tree: replay.promoted_tree }
           : {}),
+        ...gateCodeMetadata(rec.gate),
       },
       onlyIf: createOnly(),
     });

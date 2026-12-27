@@ -19,6 +19,9 @@
  *   ... containerGateSmokeCli.ts --mode replay --tarball <T.tar.gz> --tip <sha> --tree <tree> \
  *     --promoted-tarball <P.tar.gz> --promoted <sha> --promoted-tree <tree> [--verdict-out <file>]
  *
+ * #1027: `--code image` runs any form with the image's code on T's data
+ * (`containerGateCode.ts`; default `--code tree`, today's form).
+ *
  * Prints the summary line; exit 0 when the gate produced a verdict (pass or
  * fail), 1 when it did not (`verdict: "error"`), 2 on usage.
  */
@@ -112,6 +115,8 @@ export async function main(argv: readonly string[]): Promise<number> {
         "promoted-tarball": { type: "string" },
         promoted: { type: "string" },
         "promoted-tree": { type: "string" },
+        // #1027
+        code: { type: "string" },
       },
       strict: true,
     }).values as Record<string, string | undefined>;
@@ -145,6 +150,11 @@ export async function main(argv: readonly string[]): Promise<number> {
     );
     return 2;
   }
+  const code = values.code ?? "tree";
+  if (code !== "tree" && code !== "image") {
+    process.stderr.write("usage: --code is tree or image\n");
+    return 2;
+  }
   const bytes = readFileSync(resolve(tarball));
   // #968: the tarball by its codeload URL (T, and the cursor for the ingest form).
   const bodies = new Map<string, Buffer>([[tarballUrl(tip), bytes]]);
@@ -170,6 +180,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         appRoot: getRepoRoot(),
         workParent: tmpdir(),
         fetchImpl,
+        code,
       })
     : null;
   const r =
@@ -181,6 +192,7 @@ export async function main(argv: readonly string[]): Promise<number> {
           appRoot: getRepoRoot(),
           workParent: tmpdir(),
           fetchImpl,
+          code,
         })
       : await runContainerGate({
           // #895: `--network none`, no run-result host: nothing to lock.
@@ -192,6 +204,7 @@ export async function main(argv: readonly string[]): Promise<number> {
           workParent: tmpdir(),
           ...(values["event-time"] ? { eventTime: values["event-time"] } : {}),
           fetchImpl,
+          code,
         }));
   if (replayed !== null) {
     process.stdout.write(
