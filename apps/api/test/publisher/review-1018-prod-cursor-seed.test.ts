@@ -7,13 +7,12 @@
 //  3. A prod flip with no cursor target (no ledger row / parent [0] is not T)
 //     never leaves the cursor silently still: one `prod_cursor_not_advanced`
 //     per flip (a repeated flip adds none).
-// Shadow is unchanged; prod stays closed (STAGE3_CHANNELS, CONTAINER_OUTPUT_PROTECTED).
+// Shadow is unchanged; prod stays closed (STAGE3_CHANNELS, the #1054 provenance rule).
 
 import { describe, expect, it } from "vitest";
 import { STAGE3_CHANNELS } from "../../src/durable/publisher-object.js";
 import {
   applyRepair,
-  CONTAINER_OUTPUT_PROTECTED,
   claim,
   done,
   donePublic,
@@ -315,8 +314,8 @@ describe("#1018 3: a prod flip with no cursor target is never silent", () => {
 });
 
 describe("#1018: prod stays closed", () => {
-  it("STAGE3_CHANNELS = shadow, the output tripwire false", () => {
+  it("STAGE3_CHANNELS = shadow (the #1054 provenance rule replaced the tripwire)", () => {
     expect(STAGE3_CHANNELS).toEqual(["shadow"]);
-    expect(CONTAINER_OUTPUT_PROTECTED).toBe(false);
+    // #1054: the tripwire constant is gone; the provenance rule refuses below.
   });
 });

@@ -19,7 +19,6 @@ import { loadIngestRunRelease } from "../../src/publisher/ingest-verdict.js";
 import { runRollbackRun } from "../../src/publisher/rollback-run.js";
 import {
   aggregateTrustProblem,
-  CONTAINER_OUTPUT_PROTECTED,
   GATE_IDS,
   GATE_VERDICT_SCHEMA,
   type PublisherState,
@@ -877,7 +876,7 @@ describe("#963 1: the stage-4 tripwire in register_version", () => {
   }
 
   it("a Container verdict job on prod is refused (409), without a version row", async () => {
-    expect(CONTAINER_OUTPUT_PROTECTED).toBe(false);
+    // #1054: the tripwire constant is gone; the provenance rule refuses below.
     // #973 6: even with every aggregate GitHub's own bytes, the tripwire still refuses.
     const verified = { aggregates_unverified: [] };
     const byRequest = await registerOn(

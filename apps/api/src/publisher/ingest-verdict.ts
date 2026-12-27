@@ -31,7 +31,8 @@
  * Trust (D-57-17 ★a): as for the theme-build shadow, the verdict comes
  * from the Container and decides only the SHADOW channel; the DO's
  * `register_version` keeps refusing a Container verdict on any other
- * channel (`container_verdict_unprotected`, #963 1). The Worker's own reads
+ * channel (`container_verdict_unprotected`, #963 1; since #1054 an ingest
+ * has no verify form, so the provenance rule keeps it shadow only). The Worker's own reads
  * here are stronger than (b′) for the ingest form: every served file of the
  * release but the three aggregates must be T's own git blob on GitHub.
  */

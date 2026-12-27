@@ -32,10 +32,10 @@
  * whose tree is not the verdict's `tree`). (b′) catches a damaged or mixed-up
  * R2 object, manifest or verdict (another run's, a half-written one); it
  * does NOT catch a Container that lies, because the Container writes all
- * three (#963 2). That is why the output protection (b) of PR8c (7) is still
- * required before any Container verdict decides a PROD version (stage 4),
- * and why the DO's `register_version` refuses such a job on any channel but
- * shadow (#963 1, rules.ts `CONTAINER_OUTPUT_PROTECTED`).
+ * three (#963 2). That is why this job's releases never decide a PROD
+ * version: off shadow the DO's `register_version` takes a Container verdict
+ * only with a verify run's provenance (#1054, rules.ts
+ * `verifyProvenanceProblem`, design 57 D-57-31/32), which this job never sends.
  */
 
 import {
