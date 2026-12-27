@@ -100,6 +100,7 @@ import {
   rollbackRunPrecheck,
   themeHolds,
   tick,
+  validManifestKey,
 } from "../publisher/rules.js";
 
 export const PUBLISHER_INSTANCE_NAME = "publisher";
@@ -167,6 +168,9 @@ export const PUBLISHER_INTERNAL_OPS = [
   // #999 (A3 drill): only the theme-build shadow job calls it, when the operator asked for
   // `drill: "skip_flip"`; shadow only. Never in PUBLISHER_OPS (the public op answers 404).
   "drill_skip_flip",
+  // #1012 (PR8f-1, D-57-30): only the `PublisherPointer` entrypoint (the Pages Function's
+  // service binding) calls it; read-only, answers `{version_id, manifest_key}` only.
+  "pointer_read",
 ] as const;
 export type PublisherInternalOp = (typeof PUBLISHER_INTERNAL_OPS)[number];
 const ALL_OPS: readonly string[] = [...PUBLISHER_OPS, ...PUBLISHER_INTERNAL_OPS];
@@ -542,6 +546,9 @@ export class Publisher {
         return this.readOnly((s) => rollbackPlanInput(s, this.ctx(), lease, body));
       case "drill_skip_flip":
         return this.apply((s) => drillSkipFlip(s, this.ctx(), lease, body));
+      case "pointer_read":
+        // #1012: read-only, so nothing to persist.
+        return this.readOnly((s) => pointerRead(s, this.channels, body));
       default:
         return new Response("Not Found", { status: 404 });
     }
@@ -607,6 +614,46 @@ export class Publisher {
       alerts: s.alerts.slice(-20),
     };
   }
+}
+
+/**
+ * #1012 (PR8f-1, D-57-30, design 57 §3.5): the pointer read for the Pages
+ * Function. Read-only (never `pointerOf`, which creates a row), and the answer
+ * is exactly `{ok, version_id, manifest_key}`: no epoch, cursor, queue,
+ * ledger, hold or alert ever leaves through it.
+ * - `channel` must be one of the DO's channels (stage 3: `shadow` only), and
+ *   the body must have no other key: 400 `bad_channel` otherwise.
+ * - No pointer version yet: 404 `no_pointer`.
+ * - A pointer whose version row is missing or has no valid manifest key
+ *   (`releases/<channel>/<stamp>-<version>.json`): 503 `pointer_incomplete`
+ *   (fail closed: the Function answers 503 for P, never a guess).
+ * Lives here, not in src/publisher/, so the gate's drift set is unchanged.
+ */
+export function pointerRead(
+  s: PublisherState,
+  channels: readonly Channel[],
+  body: Record<string, unknown>,
+): RuleResult {
+  const keys = Object.keys(body);
+  const channel = body.channel;
+  if (
+    keys.length !== 1 ||
+    keys[0] !== "channel" ||
+    typeof channel !== "string" ||
+    !(channels as readonly string[]).includes(channel)
+  ) {
+    return { status: 400, body: { ok: false, error: "bad_channel" } };
+  }
+  const p = Object.hasOwn(s.pointer, channel) ? s.pointer[channel] : undefined;
+  if (!p || p.version_id === null) return { status: 404, body: { ok: false, error: "no_pointer" } };
+  const v = Object.hasOwn(s.versions, p.version_id) ? s.versions[p.version_id] : undefined;
+  if (!v || v.channel !== channel || !validManifestKey(v.manifest_key, v)) {
+    return { status: 503, body: { ok: false, error: "pointer_incomplete" } };
+  }
+  return {
+    status: 200,
+    body: { ok: true, version_id: v.version_id, manifest_key: v.manifest_key as string },
+  };
 }
 
 function poisonedResponse(): Response {
