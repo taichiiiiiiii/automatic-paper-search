@@ -109,7 +109,7 @@ async function runRollbackJob(w: World): Promise<string> {
     }
   }
   const body = revertDoneRequest(plan, T) as RevertDoneRequest;
-  const d = await w.call("done", { lease_id: lease, ...body });
+  const d = await w.doneAsJob({ lease_id: lease, ...body }); // #1013: prod unchanged = internal op
   expect(d.status, JSON.stringify(d.body)).toBe(200);
   return outcome;
 }

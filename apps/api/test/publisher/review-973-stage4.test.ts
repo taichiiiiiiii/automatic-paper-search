@@ -162,24 +162,32 @@ describe("#973 5 (D-57-20): the shadow cursor never moves back", () => {
     expect(notAdvanced(d.s)).toEqual([]);
   });
 
-  it("prod is unchanged by #973 5 (its cursor rule is §5.4's, no proof needed)", () => {
-    const j = claimed(NEW, "prod");
-    const r = registerVersion(j.s, j.c, j.lease, {
-      version_id: vid(1),
-      base_tip: LATER,
-      will_commit: false,
-      gate: passedGate(LATER, "ingest"),
-      ...prodFresh(j.s, LATER), // #963 3 (D-57-23): prod's own proof
-    });
-    expect(r.status).toBe(200);
-    expect(
-      prepareCommit(j.s, j.c, j.lease, { version_id: vid(1), manifest_key: mkey(1, "prod") }, OK)
-        .status,
-    ).toBe(200);
-    expect(flip(j.s, j.c, j.lease, { version_id: vid(1), expected_epoch: j.epoch }).status).toBe(
-      200,
-    );
-    expect(j.s.cursor.prod).toBe(LATER);
+  it("#1013: prod now takes the same proof (was: moved without one); details in review-1013", () => {
+    const run = (proof: Record<string, unknown>) => {
+      const j = claimed(NEW, "prod");
+      const r = registerVersion(j.s, j.c, j.lease, {
+        version_id: vid(1),
+        base_tip: LATER,
+        will_commit: false,
+        gate: passedGate(LATER, "ingest"),
+        ...prodFresh(j.s, LATER), // #963 3 (D-57-23): prod's own proof
+        ...proof,
+      });
+      expect(r.status).toBe(200);
+      expect(
+        prepareCommit(j.s, j.c, j.lease, { version_id: vid(1), manifest_key: mkey(1, "prod") }, OK)
+          .status,
+      ).toBe(200);
+      expect(flip(j.s, j.c, j.lease, { version_id: vid(1), expected_epoch: j.epoch }).status).toBe(
+        200,
+      );
+      return j.s;
+    };
+    const unproved = run({});
+    expect(unproved.cursor.prod).toBe(NEW);
+    expect(unproved.alerts.filter((a) => a.kind === "prod_cursor_not_advanced")).toHaveLength(1);
+    expect(notAdvanced(unproved)).toEqual([]); // the shadow alert name is not reused
+    expect(run({ cursor_from: NEW }).cursor.prod).toBe(LATER);
   });
 });
 

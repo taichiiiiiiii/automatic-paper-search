@@ -171,7 +171,8 @@ describe("#802 D-57-16: restore what does not delete, hold only the added themes
       [...w.versionFiles.get(vp)!].filter(([p]) => servedThemeSlug(p) !== null),
     );
     expect(sameTree(tipThemes, vpThemes)).toBe(true);
-    const u = await w.call("done", { lease_id: c.body.lease_id, outcome: "unchanged", tip: human });
+    // #1013: prod `unchanged` only through the job's internal op (with the cursor proof).
+    const u = await w.doneAsJob({ lease_id: c.body.lease_id, outcome: "unchanged", tip: human });
     expect(u.body.rollback).toBe("unchanged");
     const s = w.state();
     expect(s.rollbacks[rollbackId]!.state).toBe("done");
