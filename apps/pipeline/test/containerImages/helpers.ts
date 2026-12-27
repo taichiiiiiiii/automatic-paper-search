@@ -55,6 +55,8 @@ export function sourcesOf(
 
 export const REPO = "paperpilot-pipeline-pipelinecontainer-base";
 export const ACCT = "855c20d8575913dd1e55d5c5231df797";
-export const hex = (c: string): string => `sha256:${c.repeat(64)}`;
+/** A valid sha256 digest string derived from one character (every character gives another digest). */
+export const hex = (c: string): string =>
+  `sha256:${c.charCodeAt(0).toString(16).padStart(2, "0").repeat(32)}`;
 export const imageRef = (digest: string, repo = REPO): string =>
   `registry.cloudflare.com/${ACCT}/${repo}@${digest}`;
