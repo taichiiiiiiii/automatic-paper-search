@@ -34,6 +34,7 @@ const stepNamed = (part: string): YamlDoc => {
   return s;
 };
 const rel = relLayout("p5");
+const text = readFileSync(join(root, ".github/workflows/pipeline-deploy.yml"), "utf8");
 
 const scratch = mkdtempSync(join(tmpdir(), "pp-1043-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -268,6 +269,11 @@ describe("kill switch and concurrency (#1043)", () => {
       "github.ref == 'refs/heads/develop' && (github.event_name == 'workflow_dispatch' || vars.PAPERPILOT_PIPELINE_AUTO_DEPLOY == 'on')",
     );
     expect(truthy(evaluate(ifExpr, pushCtx("on")))).toBe(true);
+    // GitHub's `==` ignores case, so these turn it on too (documented in the
+    // runbook; the kill switch is "anything that is not on, in any case").
+    for (const on of ["ON", "On", "oN"]) {
+      expect(truthy(evaluate(ifExpr, pushCtx(on))), on).toBe(true);
+    }
     for (const off of ["", "off", "true", "1", "no"]) {
       expect(truthy(evaluate(ifExpr, pushCtx(off))), off).toBe(false);
       expect(truthy(evaluate(ifExpr, dispatchCtx(off))), off).toBe(true);
@@ -346,6 +352,7 @@ describe("develop's tip is what gets deployed and stamped (#1043)", () => {
       "Verify the deployed version",
       "Put the Worker secrets",
       "prove the pipeline is off",
+      "Fail when a run started during the deploy",
     ].map((n) => steps.indexOf(stepNamed(n)));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
@@ -387,17 +394,32 @@ const APP_ID = "a8306bb0e4874b9180ead25a9fe46de2";
 const APP = "paperpilot-pipeline-pipelinecontainer";
 const appsJson = (names: string[]) =>
   JSON.stringify(names.map((name, k) => ({ id: k === 0 ? APP_ID : `other${k}`, name })));
-const slots = (...states: string[]) =>
-  JSON.stringify(states.map((state, k) => ({ id: `do${k}`, name: `shadow-${k}`, state })));
+type Row = Record<string, unknown>;
+const rowsOf = (...states: unknown[]): Row[] =>
+  states.map((state, k) => ({ id: `do${k}`, name: `shadow-${k}`, state }));
+/** One page of `wrangler containers instances --json --per-page 100`. */
+const page = (rows: Row[], next: string | null = null) =>
+  JSON.stringify({
+    instances: rows,
+    result_info: { per_page: 100, page_token: null, next_page_token: next },
+  });
+const slots = (...states: unknown[]) => page(rowsOf(...states));
+const names = (...n: string[]) => JSON.stringify(n.map((name) => ({ name, type: "secret_text" })));
 
 /**
  * A fake pnpm: `containers list` prints $APPS (or fails when $FAIL_LIST),
  * `containers instances` prints the next file of $INST_DIR (then
- * last.json), `deployments status` / `versions view` print $DEP / $VER.
- * Every call is logged to $LOG.
+ * last.json), `secret list` prints the next file of $SEC_DIR (then last.json;
+ * fails when $FAIL_SEC), `deployments status` prints $DEP — or, for the
+ * first-deploy probe, Cloudflare's "Worker does not exist" error
+ * ($WORKER_MISSING) or another error ($WORKER_ERR) — and `versions view`
+ * prints $VER. Every call is logged to $LOG.
  */
 function fakeCloudflare(dir: string): string {
   const bin = join(dir, "bin");
+  const seq = (d: string) =>
+    `n=$(cat "${d}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "${d}/n"
+    f="${d}/$n.json"; [ -f "$f" ] || f="${d}/last.json"; cat "$f"`;
   shim(
     bin,
     "pnpm",
@@ -406,10 +428,16 @@ case "$*" in
   *"containers list"*) [ -n "\${FAIL_LIST:-}" ] && exit 1; printf '%s' "$APPS" ;;
   *"containers instances"*)
     [ -n "\${FAIL_INST:-}" ] && exit 1
-    n=$(cat "$INST_DIR/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$INST_DIR/n"
-    f="$INST_DIR/$n.json"; [ -f "$f" ] || f="$INST_DIR/last.json"
-    cat "$f" ;;
-  *"deployments status"*) cat "$DEP" ;;
+    ${seq("$INST_DIR")} ;;
+  *"secret list"*)
+    [ -n "\${FAIL_SEC:-}" ] && exit 1
+    ${seq("$SEC_DIR")} ;;
+  *"deployments status"*)
+    if [ -n "\${WORKER_MISSING:-}" ]; then
+      echo "✘ [ERROR] This Worker does not exist on your account. [code: 10007]"; exit 1
+    fi
+    if [ -n "\${WORKER_ERR:-}" ]; then echo "✘ [ERROR] boom [code: 10000]"; exit 1; fi
+    cat "$DEP" ;;
   *"versions view"*) cat "$VER" ;;
   *) echo "unexpected pnpm $*" >&2; exit 9 ;;
 esac`,
@@ -417,14 +445,33 @@ esac`,
   shim(bin, "sleep", `echo "sleep $*" >> "$LOG"`);
   return bin;
 }
+const seqDir = (dir: string, name: string, bodies: string[]): string => {
+  const d = join(dir, name);
+  mkdirSync(d);
+  bodies.forEach((body, k) => {
+    writeFileSync(join(d, `${k + 1}.json`), body);
+  });
+  if (bodies.length > 0) writeFileSync(join(d, "last.json"), bodies.at(-1) as string);
+  else writeFileSync(join(d, "last.json"), "[]");
+  return d;
+};
+/** The shared reader block (read_to / read_instances / busy_of), as text. */
+const sharedReader = (run: string): string => {
+  const a = run.indexOf("# --- shared reader");
+  const b = run.indexOf("# --- end shared reader ---");
+  expect(a).toBeGreaterThanOrEqual(0);
+  expect(b).toBeGreaterThan(a);
+  return run.slice(a, b);
+};
 
-describe("the wait for live Container runs before the deploy (#1043)", () => {
+describe("the wait for live Container runs and sessions before the deploy (#1043)", () => {
   const wait = stepNamed("Wait until no pipeline Container");
 
   it("reads the platform's instance list with the deploy token only, in apps/api", () => {
     expect(wait["working-directory"]).toBe("apps/api");
     expect(wait.env).toEqual({
       CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}",
+      EVENT_NAME: "${{ github.event_name }}",
       IDLE_WAIT_SECONDS: "6000",
       IDLE_POLL_SECONDS: "30",
     });
@@ -433,22 +480,37 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
     expect(String(wait.run)).not.toMatch(/pipeline\/(status|stop|start)|PIPELINE_TOKEN/);
   });
 
+  it("decides idle by exact set membership, never by jq `inside` (substring) matching", () => {
+    expect(text).not.toMatch(/\binside\s*\(/);
+    expect(String(wait.run)).toContain('IN("inactive", "stopped", "failed")');
+    expect(String(stepNamed("Verify the deployed version").run)).toContain(
+      'IN("inactive", "stopped", "failed")',
+    );
+  });
+
+  it("uses the same reader (retry, pages, idle test) in the wait and the verify step", () => {
+    const a = sharedReader(String(wait.run));
+    expect(a).toContain("--per-page 100");
+    expect(a).toContain("--page-token");
+    expect(sharedReader(String(stepNamed("Verify the deployed version").run))).toBe(a);
+  });
+
   const runWait = (o: {
     apps: string;
     instances: string[];
+    secrets?: string[];
+    event?: string;
     budget?: string;
     failList?: boolean;
     failInstances?: boolean;
+    failSecrets?: boolean;
+    workerMissing?: boolean;
+    workerError?: boolean;
   }) => {
     const dir = freshDir("wait");
     const bin = fakeCloudflare(dir);
-    const inst = join(dir, "inst");
-    mkdirSync(inst);
-    o.instances.forEach((body, k) => {
-      writeFileSync(join(inst, `${k + 1}.json`), body);
-    });
-    if (o.instances.length > 0)
-      writeFileSync(join(inst, "last.json"), o.instances.at(-1) as string);
+    const inst = seqDir(dir, "inst", o.instances);
+    const sec = seqDir(dir, "sec", o.secrets ?? [names("EGRESS_S2_API_KEY", "PIPELINE_TOKEN")]);
     const log = join(dir, "log");
     writeFileSync(log, "");
     const r = spawnSync("bash", ["-c", String(wait.run)], {
@@ -458,11 +520,17 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
         LOG: log,
         APPS: o.apps,
         INST_DIR: inst,
+        SEC_DIR: sec,
         PIPELINE_APP: APP,
+        PIPELINE_WORKER: "paperpilot-pipeline",
+        EVENT_NAME: o.event ?? "push",
         IDLE_WAIT_SECONDS: o.budget ?? "6000",
         IDLE_POLL_SECONDS: "30",
         ...(o.failList ? { FAIL_LIST: "1" } : {}),
         ...(o.failInstances ? { FAIL_INST: "1" } : {}),
+        ...(o.failSecrets ? { FAIL_SEC: "1" } : {}),
+        ...(o.workerMissing ? { WORKER_MISSING: "1" } : {}),
+        ...(o.workerError ? { WORKER_ERR: "1" } : {}),
       },
       encoding: "utf8",
       timeout: STEP_TIMEOUT_MS,
@@ -470,8 +538,12 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
     const calls = readFileSync(log, "utf8").trim().split("\n").filter(Boolean);
     return { r, calls, out: r.stdout + r.stderr };
   };
+  const sleeps = (calls: string[]) => calls.filter((c) => c.startsWith("sleep"));
+  const INST = `exec wrangler containers instances ${APP_ID} -c wrangler.pipeline.jsonc --json --per-page 100`;
+  const SECRETS =
+    "exec wrangler secret list -c wrangler.pipeline.jsonc --name paperpilot-pipeline --format json";
 
-  it("goes on at once when every slot is inactive, stopped or failed", () => {
+  it("goes on at once when every slot is inactive, stopped or failed (push: names read once)", () => {
     const { r, calls } = runWait({
       apps: appsJson([APP]),
       instances: [slots("inactive", "stopped", "failed")],
@@ -479,7 +551,8 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(calls).toEqual([
       "exec wrangler containers list -c wrangler.pipeline.jsonc --json",
-      `exec wrangler containers instances ${APP_ID} -c wrangler.pipeline.jsonc --json`,
+      INST,
+      SECRETS,
     ]);
   });
 
@@ -489,20 +562,81 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
       instances: [
         slots("running", "inactive"),
         slots("provisioning", "inactive"),
-        JSON.stringify([{ id: "x", name: "shadow-0" }]),
+        page([{ id: "x", name: "shadow-0" }]),
         slots("stopping", "inactive"),
-        JSON.stringify({ instances: JSON.parse(slots("stopped", "inactive")) }),
+        slots("stopped", "inactive"),
       ],
     });
     expect(r.status, out).toBe(0);
-    expect(calls.filter((c) => c.startsWith("sleep"))).toEqual([
-      "sleep 30",
-      "sleep 30",
-      "sleep 30",
-      "sleep 30",
-    ]);
+    expect(sleeps(calls)).toEqual(["sleep 30", "sleep 30", "sleep 30", "sleep 30"]);
     expect(out).toContain("shadow-0=running");
     expect(out).toContain("shadow-0=unknown");
+  });
+
+  it("counts 'active', 'stop', an empty and a non-string state as busy (no substring match)", () => {
+    for (const state of ["active", "stop", "", "INACTIVE", " failed", "stopped,failed", 5, null]) {
+      const { r, out } = runWait({
+        apps: appsJson([APP]),
+        instances: [slots(state, "inactive")],
+        budget: "0",
+      });
+      expect(r.status, String(state)).not.toBe(0);
+      expect(out, String(state)).toContain("still not clear");
+    }
+    // and the three idle names, exactly, are idle.
+    for (const state of ["inactive", "stopped", "failed"]) {
+      expect(runWait({ apps: appsJson([APP]), instances: [slots(state)] }).r.status, state).toBe(0);
+    }
+  });
+
+  it("reads every page: a run on a later page makes it wait; a clean last page goes on", () => {
+    const { r, calls, out } = runWait({
+      apps: appsJson([APP]),
+      instances: [
+        page(rowsOf("inactive"), "tok-1"),
+        page(rowsOf("inactive"), "tok-2"),
+        page([{ id: "z", name: "shadow-9", state: "running" }], null),
+        // the next poll: three clean pages
+        page(rowsOf("inactive"), "tok-3"),
+        page(rowsOf("stopped"), "tok-4"),
+        page(rowsOf("failed"), null),
+      ],
+    });
+    expect(r.status, out).toBe(0);
+    expect(out).toContain("shadow-9=running");
+    expect(calls.filter((c) => c.startsWith(INST))).toEqual([
+      INST,
+      `${INST} --page-token tok-1`,
+      `${INST} --page-token tok-2`,
+      INST,
+      `${INST} --page-token tok-3`,
+      `${INST} --page-token tok-4`,
+    ]);
+    expect(sleeps(calls)).toEqual(["sleep 30"]);
+  });
+
+  it("fails closed when the list cannot be read to its end", () => {
+    // a plain array (the unpaged shape has no next-page marker), a missing
+    // marker, a marker that is not a string, a repeated token
+    for (const body of [
+      JSON.stringify(rowsOf("inactive")),
+      JSON.stringify({ instances: rowsOf("inactive") }),
+      JSON.stringify({ instances: rowsOf("inactive"), result_info: {} }),
+      JSON.stringify({ instances: rowsOf("inactive"), result_info: { next_page_token: 7 } }),
+      JSON.stringify({ instances: ["inactive"], result_info: { next_page_token: null } }),
+    ]) {
+      const { r, out } = runWait({ apps: appsJson([APP]), instances: [body] });
+      expect(r.status, body).not.toBe(0);
+      expect(out, body).toContain("not a page of instances");
+    }
+    const loop = runWait({ apps: appsJson([APP]), instances: [page(rowsOf("inactive"), "same")] });
+    expect(loop.r.status).not.toBe(0);
+    expect(loop.out).toContain("repeats a page token");
+    // more pages than any real list has
+    const endless = Array.from({ length: 55 }, (_, k) => page(rowsOf("inactive"), `t${k}`));
+    const many = runWait({ apps: appsJson([APP]), instances: endless });
+    expect(many.r.status).not.toBe(0);
+    expect(many.out).toContain("more than 50 pages");
   });
 
   it("fails without deploying when a run outlives the budget", () => {
@@ -512,21 +646,18 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
       budget: "0",
     });
     expect(r.status).not.toBe(0);
-    expect(out).toContain("still runs");
+    expect(out).toContain("still not clear");
+    expect(out).toContain("shadow-0=running");
   });
 
   it("fails closed when Cloudflare cannot be read or the answer is not the expected JSON", () => {
     expect(runWait({ apps: appsJson([APP]), instances: [], failList: true }).r.status).not.toBe(0);
     expect(runWait({ apps: "not json", instances: [slots("inactive")] }).r.status).not.toBe(0);
+    expect(runWait({ apps: "{}", instances: [slots("inactive")] }).r.status).not.toBe(0);
     expect(runWait({ apps: appsJson([APP]), instances: ["<html>"] }).r.status).not.toBe(0);
-    // The instance list itself cannot be read, or is no list: never "idle".
     const unreadable = runWait({ apps: appsJson([APP]), instances: [], failInstances: true });
     expect(unreadable.r.status).not.toBe(0);
-    expect(unreadable.calls.filter((c) => c.startsWith("sleep"))).toEqual([
-      "sleep 10",
-      "sleep 10",
-      "sleep 10",
-    ]);
+    expect(sleeps(unreadable.calls)).toEqual(["sleep 10", "sleep 10", "sleep 10"]);
     for (const body of ["", "{}", "null", '{"instances": null}', '"x"']) {
       expect(runWait({ apps: appsJson([APP]), instances: [body] }).r.status, body).not.toBe(0);
     }
@@ -535,10 +666,148 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
     ).not.toBe(0);
   });
 
-  it("goes on when the Container application does not exist yet (first deploy)", () => {
-    const { r, calls } = runWait({ apps: appsJson(["someone-else"]), instances: [] });
-    expect(r.status, r.stderr).toBe(0);
-    expect(calls).toEqual(["exec wrangler containers list -c wrangler.pipeline.jsonc --json"]);
+  describe("no Container application in the list", () => {
+    it("is an error unless the Worker itself is shown not to exist (first deploy)", () => {
+      const first = runWait({
+        apps: appsJson(["someone-else"]),
+        instances: [],
+        workerMissing: true,
+      });
+      expect(first.r.status, first.out).toBe(0);
+      expect(first.out).toContain("first deploy");
+      expect(first.calls).toEqual([
+        "exec wrangler containers list -c wrangler.pipeline.jsonc --json",
+        "exec wrangler deployments status -c wrangler.pipeline.jsonc --name paperpilot-pipeline --json",
+      ]);
+      // an empty account list, Worker missing: also a first deploy
+      expect(runWait({ apps: "[]", instances: [], workerMissing: true }).r.status).toBe(0);
+    });
+
+    it("fails when the Worker exists (the list is one page), or the probe is unclear", () => {
+      for (const o of [{}, { workerError: true }]) {
+        const { r, out } = runWait({ apps: appsJson(["someone-else"]), instances: [], ...o });
+        expect(r.status, JSON.stringify(o)).not.toBe(0);
+        expect(out).toContain("not deploying");
+      }
+      expect(runWait({ apps: "[]", instances: [] }).r.status).not.toBe(0);
+    });
+  });
+
+  describe("an operator's measuring session (PIPELINE_ENABLED)", () => {
+    const on = names("EGRESS_S2_API_KEY", "PIPELINE_ENABLED", "PIPELINE_TOKEN");
+    const off = names("EGRESS_S2_API_KEY", "PIPELINE_TOKEN");
+
+    it("a push waits, in the same budget, until PIPELINE_ENABLED is gone", () => {
+      const { r, calls, out } = runWait({
+        apps: appsJson([APP]),
+        instances: [slots("inactive")],
+        secrets: [on, on, off],
+      });
+      expect(r.status, out).toBe(0);
+      expect(sleeps(calls)).toEqual(["sleep 30", "sleep 30"]);
+      expect(out).toContain("session: PIPELINE_ENABLED is set");
+      expect(calls.filter((c) => c === SECRETS)).toHaveLength(3);
+    });
+
+    it("waits for the session and for a Container together, and fails after one budget", () => {
+      const both = runWait({
+        apps: appsJson([APP]),
+        instances: [slots("running"), slots("inactive"), slots("inactive")],
+        secrets: [off, on, off],
+      });
+      expect(both.r.status, both.out).toBe(0);
+      expect(sleeps(both.calls)).toEqual(["sleep 30", "sleep 30"]);
+      const over = runWait({
+        apps: appsJson([APP]),
+        instances: [slots("inactive")],
+        secrets: [on],
+        budget: "0",
+      });
+      expect(over.r.status).not.toBe(0);
+      expect(over.out).toContain("still not clear");
+      expect(over.out).toContain("session: PIPELINE_ENABLED is set");
+    });
+
+    it("matches the secret name exactly (a longer or shorter name is no session)", () => {
+      const other = names("PIPELINE_ENABLED_X", "XPIPELINE_ENABLED", "pipeline_enabled");
+      const { r, out } = runWait({
+        apps: appsJson([APP]),
+        instances: [slots("inactive")],
+        secrets: [other],
+      });
+      expect(r.status, out).toBe(0);
+    });
+
+    it("an unreadable secret list fails a push closed, without waiting for a session to end", () => {
+      for (const o of [
+        { failSecrets: true },
+        { secrets: ["not json"] },
+        { secrets: ["{}"] },
+        { secrets: [JSON.stringify([{ type: "secret_text" }])] },
+      ]) {
+        const { r, out } = runWait({
+          apps: appsJson([APP]),
+          instances: [slots("inactive")],
+          ...o,
+        });
+        expect(r.status, JSON.stringify(o)).not.toBe(0);
+        expect(out).toContain("operator session cannot be ruled out");
+      }
+    });
+
+    it("anything but a manual dispatch is guarded (fail closed on an unexpected event)", () => {
+      expect(
+        runWait({
+          apps: appsJson([APP]),
+          instances: [slots("inactive")],
+          secrets: [on],
+          event: "",
+          budget: "0",
+        }).r.status,
+      ).not.toBe(0);
+    });
+
+    it("a manual dispatch deploys during a session, with a printed note", () => {
+      const { r, calls, out } = runWait({
+        apps: appsJson([APP]),
+        instances: [slots("inactive")],
+        secrets: [on],
+        event: "workflow_dispatch",
+      });
+      expect(r.status, out).toBe(0);
+      expect(out).toContain("PIPELINE_ENABLED is set");
+      expect(out).toContain("this manual dispatch deploys anyway");
+      expect(calls.filter((c) => c === SECRETS)).toHaveLength(1);
+      expect(sleeps(calls)).toEqual([]);
+      // without a session: no note; an unreadable list does not stop a dispatch
+      const quiet = runWait({
+        apps: appsJson([APP]),
+        instances: [slots("inactive")],
+        secrets: [off],
+        event: "workflow_dispatch",
+      });
+      expect(quiet.r.status).toBe(0);
+      expect(quiet.out).not.toContain("this manual dispatch deploys anyway");
+      const blind = runWait({
+        apps: appsJson([APP]),
+        instances: [slots("inactive")],
+        event: "workflow_dispatch",
+        failSecrets: true,
+      });
+      expect(blind.r.status).toBe(0);
+      expect(blind.out).toContain("could not be read; this manual dispatch goes on");
+    });
+
+    it("a dispatch still waits for a running Container", () => {
+      const { r, out } = runWait({
+        apps: appsJson([APP]),
+        instances: [slots("running")],
+        event: "workflow_dispatch",
+        budget: "0",
+      });
+      expect(r.status).not.toBe(0);
+      expect(out).toContain("shadow-0=running");
+    });
   });
 });
 
@@ -567,25 +836,33 @@ describe("the check of the live version after the deploy (#1043)", () => {
       },
     });
 
-  const runVerify = (o: { log: string; dep: string; ver: string; instances?: string }) => {
+  const runVerify = (o: {
+    log: string;
+    dep: string;
+    ver: string;
+    instances?: string[];
+    apps?: string;
+    failList?: boolean;
+    failInstances?: boolean;
+  }) => {
     const dir = freshDir("verify");
     const bin = fakeCloudflare(dir);
-    const inst = join(dir, "inst");
-    mkdirSync(inst);
-    writeFileSync(join(inst, "last.json"), o.instances ?? slots("inactive", "inactive"));
+    const inst = seqDir(dir, "inst", o.instances ?? [slots("inactive", "inactive")]);
     writeFileSync(join(dir, "deploy.log"), o.log);
     writeFileSync(join(dir, "dep.json"), o.dep);
     writeFileSync(join(dir, "ver.json"), o.ver);
     const log = join(dir, "log");
     const summary = join(dir, "summary.md");
+    const output = join(dir, "output.txt");
     writeFileSync(log, "");
     writeFileSync(summary, "");
+    writeFileSync(output, "");
     const r = spawnSync("bash", ["-c", String(verify.run)], {
       env: {
         PATH: `${bin}:${process.env.PATH}`,
         RUNNER_TEMP: dir,
         LOG: log,
-        APPS: appsJson([APP]),
+        APPS: o.apps ?? appsJson([APP]),
         INST_DIR: inst,
         DEP: join(dir, "dep.json"),
         VER: join(dir, "ver.json"),
@@ -594,6 +871,9 @@ describe("the check of the live version after the deploy (#1043)", () => {
         PIPELINE_APP: APP,
         PIPELINE_WORKER: "paperpilot-pipeline",
         GITHUB_STEP_SUMMARY: summary,
+        GITHUB_OUTPUT: output,
+        ...(o.failList ? { FAIL_LIST: "1" } : {}),
+        ...(o.failInstances ? { FAIL_INST: "1" } : {}),
       },
       encoding: "utf8",
       timeout: STEP_TIMEOUT_MS,
@@ -603,6 +883,7 @@ describe("the check of the live version after the deploy (#1043)", () => {
       out: r.stdout + r.stderr,
       calls: readFileSync(log, "utf8"),
       summary: readFileSync(summary, "utf8"),
+      output: readFileSync(output, "utf8"),
     };
   };
   const good = {
@@ -612,7 +893,7 @@ describe("the check of the live version after the deploy (#1043)", () => {
   };
 
   it("passes when the live deployment is 100% of this version, with this commit and image", () => {
-    const { r, out, calls, summary } = runVerify(good);
+    const { r, out, calls, summary, output } = runVerify(good);
     expect(r.status, out).toBe(0);
     expect(out).toContain(`live: version ${VID} = develop ${SHA}`);
     expect(calls).toContain(
@@ -623,6 +904,7 @@ describe("the check of the live version after the deploy (#1043)", () => {
     );
     expect(summary).toContain(SHA);
     expect(out).not.toContain("::warning::");
+    expect(output).toBe("late=\n");
   });
 
   it("fails on another live version, a split deployment, a wrong message or another image", () => {
@@ -643,16 +925,83 @@ describe("the check of the live version after the deploy (#1043)", () => {
       { ...good, log: okLog.replace(`Current Version ID: ${VID}`, "") },
       { ...good, log: okLog.replace(IMAGE, "registry.cloudflare.com/x/y@sha256:1") },
     ]) {
-      expect(runVerify(bad).r.status).not.toBe(0);
+      const run = runVerify(bad);
+      expect(run.r.status).not.toBe(0);
+      // a wrong version never gets as far as the late-run check
+      expect(run.output).toBe("");
     }
   });
 
-  it("warns (does not fail) when a Container ran during the deploy", () => {
-    const { r, out } = runVerify({ ...good, instances: slots("running", "inactive") });
+  it("a Container that ran during the deploy is recorded, not blocking here (the sync still runs)", () => {
+    const { r, out, summary, output } = runVerify({
+      ...good,
+      instances: [slots("running", "inactive")],
+    });
     expect(r.status, out).toBe(0);
     expect(out).toContain(
       "::warning::a pipeline Container ran during the deploy (shadow-0=running)",
     );
+    expect(output).toContain("late=a pipeline Container ran during the deploy (shadow-0=running)");
+    expect(output.trim().split("\n")).toHaveLength(1);
+    expect(summary).toContain("ran during the deploy");
+  });
+
+  it("finds it on a later page and with substring-like states ('active', 'stop', '')", () => {
+    const paged = runVerify({
+      ...good,
+      instances: [
+        page(rowsOf("inactive"), "t1"),
+        page([{ id: "q", name: "late-1", state: "running" }]),
+      ],
+    });
+    expect(paged.output).toContain("late-1=running");
+    for (const state of ["active", "stop", ""]) {
+      const run = runVerify({ ...good, instances: [slots(state, "inactive")] });
+      expect(run.r.status, state).toBe(0);
+      expect(run.output, state).toContain(`shadow-0=${state}`);
+    }
+  });
+
+  it("an unreadable list after the deploy is recorded too (never read as idle)", () => {
+    for (const o of [
+      { failList: true },
+      { apps: "not json" },
+      { apps: appsJson(["someone-else"]) },
+      { apps: appsJson([APP, APP]) },
+      { failInstances: true },
+      { instances: ["<html>"] },
+      { instances: [JSON.stringify(rowsOf("inactive"))] },
+      { instances: [page(rowsOf("inactive"), "same")] },
+    ]) {
+      const run = runVerify({ ...good, ...o });
+      expect(run.r.status, JSON.stringify(o)).toBe(0);
+      expect(run.output, JSON.stringify(o)).toMatch(/^late=the Container .+ after the deploy\n$/);
+    }
+  });
+});
+
+describe("the last step fails the job for a late finding (#1043)", () => {
+  const last = steps.at(-1) as YamlDoc;
+
+  it("is the last step, runs unless cancelled, and only with a recorded finding", () => {
+    expect(String(last.name)).toContain("Fail when a run started during the deploy");
+    expect(last.if).toBe("${{ !cancelled() && steps.verify.outputs.late != '' }}");
+    expect(stepNamed("Verify the deployed version").id).toBe("verify");
+    expect(last.env).toEqual({ LATE: "${{ steps.verify.outputs.late }}" });
+    expect(last.env).not.toHaveProperty("CLOUDFLARE_API_TOKEN");
+  });
+
+  it("exits non-zero and names the finding", () => {
+    const r = spawnSync("bash", ["-c", String(last.run)], {
+      env: {
+        PATH: process.env.PATH ?? "",
+        LATE: "a pipeline Container ran during the deploy (x=running)",
+      },
+      encoding: "utf8",
+      timeout: STEP_TIMEOUT_MS,
+    });
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).toContain("x=running");
   });
 });
 
@@ -677,16 +1026,47 @@ describe("the report job (#1043)", () => {
     }
   });
 
-  const runReport = (result: string, open: string) => {
+  const TITLE = "PaperPilot pipeline の配備: 失敗";
+  const HOUR = 3_600_000;
+  const ago = (hours: number) =>
+    new Date(Date.now() - hours * HOUR).toISOString().replace(/\.\d+Z$/, "Z");
+  type Issue = {
+    number: number;
+    title?: string;
+    login?: string;
+    createdAgoH?: number;
+    comments?: { login: string; agoH: number }[];
+  };
+  const runReport = (result: string, issues: Issue[]) => {
     const dir = freshDir("report");
     const bin = join(dir, "bin");
     const log = join(dir, "gh.log");
     writeFileSync(log, "");
+    const list = issues.map((i) => ({
+      number: i.number,
+      title: i.title ?? TITLE,
+      author: { login: i.login ?? "github-actions", is_bot: true },
+      createdAt: ago(i.createdAgoH ?? 48),
+    }));
+    writeFileSync(join(dir, "list.json"), JSON.stringify(list));
+    for (const i of issues) {
+      writeFileSync(
+        join(dir, `view-${i.number}.json`),
+        JSON.stringify({
+          createdAt: ago(i.createdAgoH ?? 48),
+          comments: (i.comments ?? []).map((c) => ({
+            author: { login: c.login },
+            createdAt: ago(c.agoH),
+          })),
+        }),
+      );
+    }
     shim(
       bin,
       "gh",
       `echo "$*" >> "${log}"
-if [ "$1 $2" = "issue list" ]; then printf '%s' "${open}"; fi`,
+if [ "$1 $2" = "issue list" ]; then cat "${dir}/list.json"; fi
+if [ "$1 $2" = "issue view" ]; then cat "${dir}/view-$3.json"; fi`,
     );
     const step = (report.steps as YamlDoc[])[0];
     const r = spawnSync("bash", ["-c", String(step.run)], {
@@ -698,6 +1078,7 @@ if [ "$1 $2" = "issue list" ]; then printf '%s' "${open}"; fi`,
         OWNER: "owner",
         DEPLOY_SHA: "a".repeat(40),
         RUN_URL: "https://example.invalid/run/1",
+        COMMENT_COOLDOWN_SECONDS: "21600",
       },
       encoding: "utf8",
       timeout: STEP_TIMEOUT_MS,
@@ -709,32 +1090,127 @@ if [ "$1 $2" = "issue list" ]; then printf '%s' "${open}"; fi`,
         return "";
       }
     })();
-    return { r, calls: readFileSync(log, "utf8").trim().split("\n"), body };
+    const calls = readFileSync(log, "utf8").trim().split("\n");
+    const did = (prefix: string) => calls.some((c) => c.startsWith(prefix));
+    return { r, calls, body, did };
   };
 
-  it("a failure opens one labelled issue, or comments on the open one, @mentioning the owner", () => {
-    const fresh = runReport("failure", "");
+  it("a first failure opens one labelled issue with the exact title and @mentions the owner", () => {
+    const fresh = runReport("failure", []);
     expect(fresh.r.status, fresh.r.stderr).toBe(0);
-    expect(fresh.calls.some((c) => c.startsWith("label create pipeline-deploy"))).toBe(true);
-    expect(
-      fresh.calls.some(
-        (c) => c.startsWith("issue create") && c.includes("--label pipeline-deploy"),
-      ),
-    ).toBe(true);
+    expect(fresh.did("label create pipeline-deploy")).toBe(true);
+    expect(fresh.did(`issue create --title ${TITLE} --label pipeline-deploy --body-file `)).toBe(
+      true,
+    );
     expect(fresh.body).toContain("@owner");
     expect(fresh.body).toContain("https://example.invalid/run/1");
-    const again = runReport("cancelled", "12");
-    expect(again.r.status).toBe(0);
-    expect(again.calls.some((c) => c.startsWith("issue comment 12"))).toBe(true);
-    expect(again.calls.some((c) => c.startsWith("issue create"))).toBe(false);
   });
 
-  it("a success closes the open issue, and does nothing when none is open", () => {
-    const closing = runReport("success", "12");
+  it("a repeated failure comments without mentioning the owner, at most once per 6 h", () => {
+    for (const result of ["failure", "cancelled"]) {
+      const old = runReport(result, [{ number: 12, createdAgoH: 30 }]);
+      expect(old.r.status, old.r.stderr).toBe(0);
+      expect(old.did("issue comment 12")).toBe(true);
+      expect(old.did("issue create")).toBe(false);
+      expect(old.body).not.toContain("@");
+      expect(old.body).toContain("https://example.invalid/run/1");
+    }
+    // the issue itself is recent
+    const fresh = runReport("failure", [{ number: 12, createdAgoH: 1 }]);
+    expect(fresh.r.status).toBe(0);
+    expect(fresh.did("issue comment")).toBe(false);
+    expect(fresh.did("issue create")).toBe(false);
+    // the bot's last comment is recent, or old
+    const recent = runReport("failure", [
+      {
+        number: 12,
+        createdAgoH: 40,
+        comments: [
+          { login: "github-actions", agoH: 8 },
+          { login: "github-actions", agoH: 2 },
+        ],
+      },
+    ]);
+    expect(recent.did("issue comment")).toBe(false);
+    const stale = runReport("failure", [
+      { number: 12, createdAgoH: 40, comments: [{ login: "github-actions", agoH: 7 }] },
+    ]);
+    expect(stale.did("issue comment 12")).toBe(true);
+    // a person's comment does not start the quiet period
+    const human = runReport("failure", [
+      { number: 12, createdAgoH: 40, comments: [{ login: "someone", agoH: 1 }] },
+    ]);
+    expect(human.did("issue comment 12")).toBe(true);
+  });
+
+  it("only touches an open issue created by github-actions with exactly this title", () => {
+    const notOurs: Issue[] = [
+      { number: 5, login: "someone" },
+      { number: 6, login: "github-actions-fake" },
+      { number: 7, title: `${TITLE} (memo)` },
+      { number: 8, title: "別の issue" },
+    ];
+    const failure = runReport("failure", notOurs);
+    expect(failure.r.status, failure.r.stderr).toBe(0);
+    expect(failure.did("issue comment")).toBe(false);
+    expect(failure.did("issue create")).toBe(true);
+    expect(failure.body).toContain("@owner");
+    const success = runReport("success", notOurs);
+    expect(success.r.status).toBe(0);
+    expect(success.did("issue comment")).toBe(false);
+    expect(success.did("issue close")).toBe(false);
+    // newer gh prints the bot as app/github-actions; the oldest of ours wins
+    const ours = runReport("failure", [
+      { number: 30, login: "app/github-actions", createdAgoH: 30 },
+      { number: 20, login: "github-actions", createdAgoH: 40 },
+      { number: 10, login: "someone", createdAgoH: 50 },
+    ]);
+    expect(ours.did("issue comment 20 ")).toBe(true);
+    expect(ours.did("issue comment 30")).toBe(false);
+    expect(ours.did("issue comment 10")).toBe(false);
+    expect(
+      runReport("failure", [{ number: 30, login: "app/github-actions", createdAgoH: 30 }]).did(
+        "issue comment 30",
+      ),
+    ).toBe(true);
+  });
+
+  it("a success closes our open issue, and does nothing when none is open", () => {
+    const closing = runReport("success", [{ number: 12 }]);
     expect(closing.r.status).toBe(0);
-    expect(closing.calls.some((c) => c.startsWith("issue close 12"))).toBe(true);
-    const quiet = runReport("success", "");
+    expect(closing.did("issue close 12")).toBe(true);
+    const quiet = runReport("success", []);
     expect(quiet.r.status).toBe(0);
     expect(quiet.calls.filter((c) => !c.startsWith("issue list"))).toEqual([]);
+  });
+});
+
+describe("the runbook states the operating rules of the auto deploy (#1043)", () => {
+  const runbook = readFileSync(join(root, "docs/migration/p5-runbook.md"), "utf8");
+  const section = runbook.slice(
+    runbook.indexOf("### 自動の配備"),
+    runbook.indexOf("### 有効にする（☐ 承認）"),
+  );
+
+  it("says the variable comparison ignores case, and to turn it off before a rollback", () => {
+    expect(section).toContain("大文字小文字を区別しない");
+    expect(runbook).toMatch(/`wrangler rollback`[^\n]*の前に[^\n]*止める[^\n]*\n?[^\n]*--body off/);
+  });
+
+  it("lists what is required before turning it on", () => {
+    const list = section.slice(section.indexOf("変数を on にする前に要ること"));
+    expect(list).toContain("#1049");
+    expect(list).toContain("`sync_secrets=false`");
+    expect(list).toContain("`containers instances`");
+    expect(list).toContain("水抜き");
+    expect(list).toContain("prod のチャネル");
+  });
+
+  it("notes the wider-than-needed paths as a follow-up, and the session and pagination rules", () => {
+    expect(section).toContain("`apps/**`");
+    expect(section).toContain("別の PR");
+    expect(section).toContain("--page-token");
+    expect(section).toContain("`PIPELINE_ENABLED`");
+    expect(section).toContain("開くときだけ");
   });
 });

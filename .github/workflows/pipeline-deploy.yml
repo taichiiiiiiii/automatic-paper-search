@@ -20,12 +20,17 @@ name: pipeline-deploy
 # the image or the pipeline Worker is built from also deploys, so the image's
 # code (and its drift set) follows develop instead of waiting for a manual
 # dispatch. Off until the repo variable PAPERPILOT_PIPELINE_AUTO_DEPLOY is
-# exactly `on` (anything else = kill switch; the manual dispatch always
-# works). A push never copies secrets (sync_secrets is a dispatch input only).
+# `on` (GitHub's `==` ignores case, so `ON` also turns it on; anything else
+# = kill switch; the manual dispatch always works). A push never copies
+# secrets (sync_secrets is a dispatch input only).
 # Before the deploy the job waits until no pipeline Container runs (a deploy
-# resets the Durable Object of a live run; docs in p5-runbook「自動の配備」),
-# after it the job checks that the live Worker version carries this commit
-# and the image this run built. Runbook: docs/migration/p5-runbook.md.
+# resets the Durable Object of a live run; docs in p5-runbook「自動の配備」)
+# and, on a push, until PIPELINE_ENABLED is absent (an operator's measuring
+# session is not split); a manual dispatch only prints a note about the
+# session. After the deploy the job checks that the live Worker version
+# carries this commit and the image this run built, and fails (after the
+# secrets sync) when a run started during the build. Runbook:
+# docs/migration/p5-runbook.md.
 
 on:
   # = docker/pipeline/Dockerfile's COPY sources (the image) — apps/** holds
@@ -71,8 +76,8 @@ permissions: {}
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # #1043: up to IDLE_WAIT_SECONDS (100 min) for a live Container run to
-    # end, then ~3.2 min of deploy (runs 52107931634 / 52119449650) + checks.
+    # #1043: up to IDLE_WAIT_SECONDS (100 min) for a live Container run (and,
+    # on a push, an operator session) to end, then ~3.2 min of deploy (runs 52107931634 / 52119449650) + checks.
     timeout-minutes: 125
     # Only develop's code is deployed (a dispatch on another ref skips). A
     # push deploys only while PAPERPILOT_PIPELINE_AUTO_DEPLOY is exactly `on`.
@@ -181,19 +186,26 @@ jobs:
       # waits until no Container of this application runs. The signal is the
       # platform's own instance list (names and states only), readable with
       # the deploy token and independent of PIPELINE_ENABLED (/status answers
-      # 404 without it). After IDLE_WAIT_SECONDS (the 90-min run ceiling +
-      # 10 min) the job fails loudly instead of deploying; the report job
-      # tells the owner and the next push or a dispatch deploys.
-      - name: Wait until no pipeline Container is running
+      # 404 without it). The list is paginated: every page is read, and a
+      # list that cannot be read to its end is never "idle" (fail closed).
+      # A push run also waits for an operator's measuring session to end
+      # (PIPELINE_ENABLED absent from `wrangler secret list`, names only), so
+      # a session is not split by a deploy; a manual dispatch does not wait
+      # for it (an explicit act) and prints a note. Both waits share one
+      # budget: after IDLE_WAIT_SECONDS (the 90-min run ceiling + 10 min) the
+      # job fails loudly instead of deploying; the report job tells the owner
+      # and the next push or a dispatch deploys.
+      - name: Wait until no pipeline Container is running and no session is on
         working-directory: apps/api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
           IDLE_WAIT_SECONDS: "6000"
           IDLE_POLL_SECONDS: "30"
         run: |
           set -euo pipefail
-          # Each Cloudflare read is tried 3 times; then the step fails
-          # closed (no deploy).
+          # --- shared reader (kept identical in the wait and verify steps) ---
+          # Each Cloudflare read is tried 3 times; then it fails closed.
           read_to() {
             local out="$1"
             shift
@@ -204,42 +216,141 @@ jobs:
               echo "attempt $attempt failed: $2 $3 $4"
               sleep 10
             done
-            echo "::error::could not read the Container state ($2 $3 $4); not deploying"
+            echo "::error::could not read the Container state ($2 $3 $4)"
             return 1
           }
-          read_to "$RUNNER_TEMP/apps.json" pnpm exec wrangler containers list -c wrangler.pipeline.jsonc --json
+          # Every row of the application's instance list into one JSON array
+          # ($2). wrangler's `--per-page` form prints {instances, result_info};
+          # a follow-up page is asked with `--page-token`. A page without that
+          # shape, a repeated token or more than 50 pages is an error: a list
+          # that is not read to its end must never look idle.
+          read_instances() {
+            local app="$1" out="$2" token="" pages=0 seen=" "
+            : > "$RUNNER_TEMP/instance-rows.ndjson"
+            while :; do
+              pages=$((pages + 1))
+              if [ "$pages" -gt 50 ]; then
+                echo "::error::the Container instance list has more than 50 pages"
+                return 1
+              fi
+              if [ -n "$token" ]; then
+                read_to "$RUNNER_TEMP/instance-page.json" pnpm exec wrangler containers instances "$app" -c wrangler.pipeline.jsonc --json --per-page 100 --page-token "$token" || return 1
+              else
+                read_to "$RUNNER_TEMP/instance-page.json" pnpm exec wrangler containers instances "$app" -c wrangler.pipeline.jsonc --json --per-page 100 || return 1
+              fi
+              if ! jq -e '(.instances | type == "array" and all(.[]; type == "object"))
+                  and (.result_info | type == "object" and has("next_page_token")
+                       and (.next_page_token == null or (.next_page_token | type == "string")))' \
+                "$RUNNER_TEMP/instance-page.json" > /dev/null 2>&1; then
+                echo "::error::the Container instance list is not a page of instances"
+                return 1
+              fi
+              jq -c '.instances[]' "$RUNNER_TEMP/instance-page.json" >> "$RUNNER_TEMP/instance-rows.ndjson"
+              token="$(jq -r '.result_info.next_page_token // ""' "$RUNNER_TEMP/instance-page.json")"
+              if [ -z "$token" ]; then
+                break
+              fi
+              case "$seen" in
+                *" $token "*)
+                  echo "::error::the Container instance list repeats a page token"
+                  return 1
+                  ;;
+              esac
+              seen="$seen$token "
+            done
+            jq -s '.' "$RUNNER_TEMP/instance-rows.ndjson" > "$out"
+          }
+          # Idle = no instance (inactive) or one that has ended. A state is idle
+          # only when it IS one of the three names (set membership, not a
+          # substring test); anything else, unknown or empty included, counts
+          # as a live run.
+          busy_of() {
+            jq -r '[.[] | select((.state // "unknown") | IN("inactive", "stopped", "failed") | not)
+                    | "\(.name // .id)=\(.state // "unknown")"] | join(" ")' "$1"
+          }
+          # --- end shared reader ---
+          # Prints on / off (PIPELINE_ENABLED among the Worker secret names);
+          # returns 1 when the names cannot be read.
+          session_state() {
+            local f="$RUNNER_TEMP/secret-list.json"
+            for attempt in 1 2 3; do
+              if pnpm exec wrangler secret list -c wrangler.pipeline.jsonc --name "$PIPELINE_WORKER" --format json > "$f" 2> /dev/null \
+                && jq -e 'type == "array" and all(.[]; (.name | type) == "string")' "$f" > /dev/null 2>&1; then
+                if jq -e 'any(.[]; .name == "PIPELINE_ENABLED")' "$f" > /dev/null; then
+                  echo on
+                else
+                  echo off
+                fi
+                return 0
+              fi
+              sleep 10
+            done
+            return 1
+          }
+          read_to "$RUNNER_TEMP/apps.json" pnpm exec wrangler containers list -c wrangler.pipeline.jsonc --json || exit 1
+          if ! jq -e 'type == "array" and all(.[]; type == "object")' "$RUNNER_TEMP/apps.json" > /dev/null; then
+            echo "::error::the Container application list is not a list; not deploying"
+            exit 1
+          fi
           count="$(jq --arg n "$PIPELINE_APP" '[.[] | select(.name == $n)] | length' "$RUNNER_TEMP/apps.json")"
           if [ "$count" = "0" ]; then
-            echo "no Container application $PIPELINE_APP yet: nothing can be running"
-            exit 0
+            # `containers list --json` prints only its first page, so "not in
+            # the list" is not proof. A first deploy is clear only when the
+            # Worker itself does not exist (Cloudflare error code 10007).
+            rc=0
+            pnpm exec wrangler deployments status -c wrangler.pipeline.jsonc --name "$PIPELINE_WORKER" --json > "$RUNNER_TEMP/worker-probe.txt" 2>&1 || rc=$?
+            if [ "$rc" != "0" ] && grep -q 'code: 10007' "$RUNNER_TEMP/worker-probe.txt"; then
+              echo "first deploy: the Worker $PIPELINE_WORKER does not exist yet, nothing can be running"
+              exit 0
+            fi
+            echo "::error::no Container application $PIPELINE_APP in the list, but the Worker is not shown to be missing (the list is one page); not deploying"
+            exit 1
           fi
           if [ "$count" != "1" ]; then
             echo "::error::$count Container applications are named $PIPELINE_APP"
             exit 1
           fi
           app="$(jq -r --arg n "$PIPELINE_APP" '.[] | select(.name == $n) | .id' "$RUNNER_TEMP/apps.json")"
+          # A push waits for an operator's session; anything that is not a
+          # manual dispatch is treated as a push (fail closed).
+          guard=1
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            guard=0
+            if state="$(session_state)"; then
+              if [ "$state" = "on" ]; then
+                echo "::notice::PIPELINE_ENABLED is set (an operator session may be running); this manual dispatch deploys anyway, once no Container runs"
+              fi
+            else
+              echo "::notice::the Worker secret names could not be read; this manual dispatch goes on"
+            fi
+          fi
           deadline=$((SECONDS + IDLE_WAIT_SECONDS))
           while :; do
-            read_to "$RUNNER_TEMP/instances.json" pnpm exec wrangler containers instances "$app" -c wrangler.pipeline.jsonc --json
-            if ! jq -e '(if type == "array" then . else .instances end) | type == "array"' "$RUNNER_TEMP/instances.json" > /dev/null; then
-              echo "::error::the Container instance list is not a list; not deploying"
-              exit 1
+            read_instances "$app" "$RUNNER_TEMP/instances.json" || exit 1
+            busy="$(busy_of "$RUNNER_TEMP/instances.json")"
+            session=""
+            if [ "$guard" = "1" ]; then
+              if ! state="$(session_state)"; then
+                echo "::error::the Worker secret names could not be read, so an operator session cannot be ruled out; not deploying"
+                exit 1
+              fi
+              if [ "$state" = "on" ]; then
+                session="PIPELINE_ENABLED is set"
+              fi
             fi
-            # Idle = no instance (inactive) or one that has ended. Anything
-            # else, unknown states included, counts as a live run.
-            busy="$(jq -r '(if type == "array" then . else .instances end)
-              | [.[] | select([.state // "unknown"] | inside(["inactive", "stopped", "failed"]) | not)
-                 | "\(.name // .id)=\(.state // "unknown")"]
-              | join(" ")' "$RUNNER_TEMP/instances.json")"
-            if [ -z "$busy" ]; then
-              echo "no pipeline Container is running"
+            if [ -z "$busy" ] && [ -z "$session" ]; then
+              if [ "$guard" = "1" ]; then
+                echo "no pipeline Container is running and no operator session is on"
+              else
+                echo "no pipeline Container is running"
+              fi
               exit 0
             fi
             if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::a pipeline Container still runs after ${IDLE_WAIT_SECONDS}s ($busy); not deploying"
+              echo "::error::still not clear after ${IDLE_WAIT_SECONDS}s (containers: ${busy:-none}; session: ${session:-none}); not deploying"
               exit 1
             fi
-            echo "waiting for the live run(s) to end: $busy"
+            echo "waiting (containers: ${busy:-none}; session: ${session:-none})"
             sleep "$IDLE_POLL_SECONDS"
           done
 
@@ -260,13 +371,88 @@ jobs:
       # image digest this run built (from the stamped config, so the image's
       # code record and OCI label carry the same commit). Runs before any
       # secret put, which would create a newer version without a message.
+      #
+      # What blocks and what does not: a WRONG version (not live at 100%, the
+      # wrong message or image) stops the job here, so no secret put lands on
+      # top of the wrong code. A Container found running after the deploy, or
+      # an instance list that cannot be read then, says nothing about the
+      # deployed version: the deploy itself is right. It is recorded in the
+      # step output `late`, the explicitly requested secrets sync and the
+      # off-proof still run, and the LAST step fails the job so the report job
+      # shows it (a blocked sync would leave a fresh Worker without secrets).
       - name: Verify the deployed version and image
+        id: verify
         working-directory: apps/api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
           DEPLOY_SHA: ${{ steps.tip.outputs.sha }}
         run: |
           set -euo pipefail
+          # --- shared reader (kept identical in the wait and verify steps) ---
+          # Each Cloudflare read is tried 3 times; then it fails closed.
+          read_to() {
+            local out="$1"
+            shift
+            for attempt in 1 2 3; do
+              if "$@" > "$out"; then
+                return 0
+              fi
+              echo "attempt $attempt failed: $2 $3 $4"
+              sleep 10
+            done
+            echo "::error::could not read the Container state ($2 $3 $4)"
+            return 1
+          }
+          # Every row of the application's instance list into one JSON array
+          # ($2). wrangler's `--per-page` form prints {instances, result_info};
+          # a follow-up page is asked with `--page-token`. A page without that
+          # shape, a repeated token or more than 50 pages is an error: a list
+          # that is not read to its end must never look idle.
+          read_instances() {
+            local app="$1" out="$2" token="" pages=0 seen=" "
+            : > "$RUNNER_TEMP/instance-rows.ndjson"
+            while :; do
+              pages=$((pages + 1))
+              if [ "$pages" -gt 50 ]; then
+                echo "::error::the Container instance list has more than 50 pages"
+                return 1
+              fi
+              if [ -n "$token" ]; then
+                read_to "$RUNNER_TEMP/instance-page.json" pnpm exec wrangler containers instances "$app" -c wrangler.pipeline.jsonc --json --per-page 100 --page-token "$token" || return 1
+              else
+                read_to "$RUNNER_TEMP/instance-page.json" pnpm exec wrangler containers instances "$app" -c wrangler.pipeline.jsonc --json --per-page 100 || return 1
+              fi
+              if ! jq -e '(.instances | type == "array" and all(.[]; type == "object"))
+                  and (.result_info | type == "object" and has("next_page_token")
+                       and (.next_page_token == null or (.next_page_token | type == "string")))' \
+                "$RUNNER_TEMP/instance-page.json" > /dev/null 2>&1; then
+                echo "::error::the Container instance list is not a page of instances"
+                return 1
+              fi
+              jq -c '.instances[]' "$RUNNER_TEMP/instance-page.json" >> "$RUNNER_TEMP/instance-rows.ndjson"
+              token="$(jq -r '.result_info.next_page_token // ""' "$RUNNER_TEMP/instance-page.json")"
+              if [ -z "$token" ]; then
+                break
+              fi
+              case "$seen" in
+                *" $token "*)
+                  echo "::error::the Container instance list repeats a page token"
+                  return 1
+                  ;;
+              esac
+              seen="$seen$token "
+            done
+            jq -s '.' "$RUNNER_TEMP/instance-rows.ndjson" > "$out"
+          }
+          # Idle = no instance (inactive) or one that has ended. A state is idle
+          # only when it IS one of the three names (set membership, not a
+          # substring test); anything else, unknown or empty included, counts
+          # as a live run.
+          busy_of() {
+            jq -r '[.[] | select((.state // "unknown") | IN("inactive", "stopped", "failed") | not)
+                    | "\(.name // .id)=\(.state // "unknown")"] | join(" ")' "$1"
+          }
+          # --- end shared reader ---
           log="$RUNNER_TEMP/deploy.log"
           vid="$(grep -oE 'Current Version ID: [0-9a-f-]{36}' "$log" | tail -n 1 | sed 's/^Current Version ID: //' || true)"
           image="$(grep -oE "registry\.cloudflare\.com/$CLOUDFLARE_ACCOUNT_ID/$PIPELINE_APP-base@sha256:[0-9a-f]{64}" "$log" | tail -n 1 || true)"
@@ -289,24 +475,38 @@ jobs:
             exit 1
           fi
           echo "live: version $vid = develop $DEPLOY_SHA, image ${image##*@}"
-          # A run started during the deploy (after the wait) may have been
-          # reset: say so instead of staying silent.
-          app="$(pnpm exec wrangler containers list -c wrangler.pipeline.jsonc --json | jq -r --arg n "$PIPELINE_APP" '.[] | select(.name == $n) | .id' || true)"
-          if [ -n "$app" ]; then
-            busy="$(pnpm exec wrangler containers instances "$app" -c wrangler.pipeline.jsonc --json \
-              | jq -r '(if type == "array" then . else .instances end)
-                | [.[] | select([.state // "unknown"] | inside(["inactive", "stopped", "failed"]) | not)
-                   | "\(.name // .id)=\(.state // "unknown")"]
-                | join(" ")' || echo "unreadable")"
-            if [ -n "$busy" ]; then
-              echo "::warning::a pipeline Container ran during the deploy ($busy): read the /status of that run"
+          # A run started during the build (after the wait) may have been
+          # reset, and an unreadable list proves nothing: both are recorded
+          # (not blocking here, see above) and fail the job in the last step.
+          late=""
+          if ! read_to "$RUNNER_TEMP/apps-after.json" pnpm exec wrangler containers list -c wrangler.pipeline.jsonc --json \
+            || ! jq -e 'type == "array" and all(.[]; type == "object")' "$RUNNER_TEMP/apps-after.json" > /dev/null 2>&1; then
+            late="the Container application list could not be read after the deploy"
+          elif [ "$(jq --arg n "$PIPELINE_APP" '[.[] | select(.name == $n)] | length' "$RUNNER_TEMP/apps-after.json")" != "1" ]; then
+            late="the Container application $PIPELINE_APP is not listed exactly once after the deploy"
+          else
+            app="$(jq -r --arg n "$PIPELINE_APP" '.[] | select(.name == $n) | .id' "$RUNNER_TEMP/apps-after.json")"
+            if ! read_instances "$app" "$RUNNER_TEMP/instances-after.json"; then
+              late="the Container instance list could not be read after the deploy"
+            else
+              busy="$(busy_of "$RUNNER_TEMP/instances-after.json")"
+              if [ -n "$busy" ]; then
+                late="a pipeline Container ran during the deploy ($busy): read the /status of that run"
+              fi
             fi
           fi
+          if [ -n "$late" ]; then
+            echo "::warning::$late"
+          fi
+          echo "late=$late" >> "$GITHUB_OUTPUT"
           {
             echo "### pipeline-deploy"
             echo "- develop: \`$DEPLOY_SHA\`"
             echo "- Worker version: \`$vid\` (100%)"
             echo "- image: \`${image##*@}\`"
+            if [ -n "$late" ]; then
+              echo "- **$late**"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Put the Worker secrets (stdin only)
@@ -378,11 +578,27 @@ jobs:
           echo "::error::/api/pipeline/status did not answer $expected from the Worker"
           exit 1
 
-  # #1043: a failed (or timed-out / cancelled) deploy opens or comments on
-  # one open `pipeline-deploy` issue that @mentions the owner (GitHub then
-  # e-mails); the next successful deploy closes it. Same shape as alert.yml:
-  # issues: write only, no checkout, no secrets. A pending run replaced by a
-  # newer push never starts, so it never reports.
+      # #1043: the deploy itself is right (the version check passed), but a
+      # run started during the build, or a list that could not be read after
+      # it, must not pass silently: fail the job here, after the secrets sync
+      # and the off-proof, so the report job opens the issue.
+      - name: Fail when a run started during the deploy or the list was unreadable
+        if: ${{ !cancelled() && steps.verify.outputs.late != '' }}
+        env:
+          LATE: ${{ steps.verify.outputs.late }}
+        run: |
+          echo "::error::the version is deployed and checked, but: $LATE"
+          exit 1
+
+  # #1043: a failed (or timed-out / cancelled) deploy opens ONE open
+  # `pipeline-deploy` issue; the next successful deploy closes it. Quiet by
+  # design: the owner is @mentioned only when the issue is created (GitHub
+  # then e-mails), a repeated failure adds a comment at most once per 6 h,
+  # and only an open issue created by github-actions with exactly this title
+  # is ever commented on or closed (a human's issue with the label is left
+  # alone). Same shape as alert.yml: issues: write only, no checkout, no
+  # secrets. A pending run replaced by a newer push never starts, so it never
+  # reports.
   report:
     needs: deploy
     if: always() && github.ref == 'refs/heads/develop' && (needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled' || needs.deploy.result == 'success')
@@ -400,10 +616,16 @@ jobs:
           EVENT: ${{ github.event_name }}
           DEPLOY_SHA: ${{ needs.deploy.outputs.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMENT_COOLDOWN_SECONDS: "21600"
         run: |
           set -euo pipefail
           label=pipeline-deploy
-          num="$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')"
+          title="PaperPilot pipeline の配備: 失敗"
+          # Ours = open, labelled, created by the Actions bot (the login is
+          # `github-actions`, shown as `app/github-actions` by newer gh) and
+          # titled exactly like this; the oldest one wins.
+          gh issue list --label "$label" --state open --limit 100 --json number,title,author,createdAt > "$RUNNER_TEMP/issues.json"
+          num="$(jq -r --arg t "$title" '[.[] | select(.title == $t and ((.author.login // "") | ltrimstr("app/")) == "github-actions")] | sort_by(.number) | .[0].number // empty' "$RUNNER_TEMP/issues.json")"
           body="$RUNNER_TEMP/pipeline-deploy-body.md"
           if [ "$RESULT" = "success" ]; then
             if [ -n "$num" ]; then
@@ -414,14 +636,23 @@ jobs:
             exit 0
           fi
           {
-            printf 'pipeline の配備（pipeline-deploy.yml、%s）が `%s` で終わりました。pipeline の Worker と image が develop の先端になっていないか、なったことを確かめられていません。\n\n' "$EVENT" "$RESULT"
+            printf 'pipeline の配備（pipeline-deploy.yml、%s）が `%s` で終わりました。pipeline の Worker と image が develop の先端になっていないか、なったことを確かめられていません（配った後に動いていた run が見つかったときも、ここに来ます）。\n\n' "$EVENT" "$RESULT"
             printf -- '- 実行: %s\n' "$RUN_URL"
-            printf -- '- 直し方: 実行のログを読み、直してから `gh workflow run pipeline-deploy.yml --ref develop -f sync_secrets=false`（runbook「自動の配備」）。HuggingFace の Gateway timeout なら `gh run rerun <id> --failed`\n\n'
-            printf -- '---\n@%s — pipeline-deploy.yml の report のジョブからの通知\n' "$OWNER"
+            printf -- '- 直し方: 実行のログを読み、直してから `gh workflow run pipeline-deploy.yml --ref develop -f sync_secrets=false`（runbook「自動の配備」）。HuggingFace の Gateway timeout なら `gh run rerun <id> --failed`\n'
           } > "$body"
           if [ -n "$num" ]; then
+            # Repeated failures: at most one comment per cooldown, counted
+            # from the issue or the bot's last comment on it.
+            gh issue view "$num" --json createdAt,comments > "$RUNNER_TEMP/issue.json"
+            age="$(jq -r '[.createdAt] + [.comments[] | select(((.author.login // "") | ltrimstr("app/")) == "github-actions") | .createdAt] | map(fromdateiso8601) | max | (now - .) | floor' "$RUNNER_TEMP/issue.json")"
+            if [ "$age" -lt "$COMMENT_COOLDOWN_SECONDS" ]; then
+              echo "the issue #$num was last written ${age}s ago (under ${COMMENT_COOLDOWN_SECONDS}s); not commenting again"
+              exit 0
+            fi
             gh issue comment "$num" --body-file "$body"
           else
+            # Only the first report of a failure @mentions the owner.
+            printf '\n---\n@%s — pipeline-deploy.yml の report のジョブからの通知（同じ失敗の続きは、6 時間に 1 回までこの issue に書き足し、呼びません）\n' "$OWNER" >> "$body"
             gh label create "$label" --color B60205 --description "PaperPilot pipeline Worker/image deploy (pipeline-deploy.yml)" --force
-            gh issue create --title "PaperPilot pipeline の配備: 失敗" --label "$label" --body-file "$body"
+            gh issue create --title "$title" --label "$label" --body-file "$body"
           fi

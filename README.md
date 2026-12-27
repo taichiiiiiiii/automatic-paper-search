@@ -205,7 +205,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `conference-on-demand.yml` | 手動 | 新しい学会カタログ → promote → 公開 |
 | `conference-watch.yml` | Worker の cron が月曜に dispatch、手動 | OpenReview で新しい回を検知し、承認待ちの Issue を開く（公開はしない） |
 | `conference-lineage-regen.yml` | 手動 | 指定した学会の家系図を LLM なしで作り直し → promote → 公開 |
-| `pipeline-deploy.yml` | 手動、と `develop` への push（image か pipeline Worker の元を変えたものだけ。repo の変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` が `on` のときだけ） | design 56 段階 2・design 57 §19.6 PR-b（#1043）。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy する。動いている Container があれば終わるまで待ち、配った後に版と commit・image を確かめ、失敗は issue で知らせる。secret を写すのは手動のときだけ。何も有効にしない |
+| `pipeline-deploy.yml` | 手動、と `develop` への push（image か pipeline Worker の元を変えたものだけ。repo の変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` が `on` のときだけ） | design 56 段階 2・design 57 §19.6 PR-b（#1043）。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy する。動いている Container（push では運用者の測定の窓も）が終わるまで待ち、配った後に版と commit・image を確かめ、失敗は issue で知らせる。secret を写すのは手動のときだけ。何も有効にしない |
 | `pacer-measure.yml` | 手動のみ | design 56 段階 1 の使い捨ての測定。公開済みの 1 テーマを全体 Pacer の on/off で作り直し、Semantic Scholar・arXiv の送信間隔と出力を比べる（公開はしない。段階 1 の測定が済んだら削除） |
 | `snapshot-capture.yml` | 手動のみ | design 56 段階 2 の受け入れ (1)（#849）。監査済みテーマの外部 API の答えを固めて（offline snapshot）、runner でネットワークなしに再生し、出力がバイト単位で同じかを確かめる。`upload=true` のときは pipeline Worker を通して非公開の R2 に置く（公開はしない） |
 | `legacy-redirects.yml` | 手動（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
