@@ -51,6 +51,7 @@ import {
   recordGatePhase,
 } from "./gate-phase.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "./routes.js";
+import { type KernelReportResult, type PipelineInt8Kernel, recordRunKernel } from "./run-kernel.js";
 import {
   finalizeShadowManifest,
   InflightOutputs,
@@ -166,6 +167,8 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
       },
       // #895: the gate-phase lock (the wrapper, just before runGate).
       { lock: (props) => this.stub(props).lockGatePhase(props.runId) },
+      // #947: the wrapper's startup int8 kernel report (before the gate phase).
+      { report: (props, kernel) => this.stub(props).recordKernel(props.runId, kernel) },
     );
   }
 }
@@ -385,6 +388,15 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     return r;
   }
 
+  /** #947: the wrapper's int8 kernel class (run-result /v1/kernel/<class>). */
+  async recordKernel(runId: string, kernel: PipelineInt8Kernel): Promise<KernelReportResult> {
+    const r = await recordRunKernel(this.store(), runId, kernel, Date.now);
+    console.log(
+      `pipeline: run ${runId} int8 kernel ${kernel}: ${r.ok ? "recorded" : `refused ${r.error}`}`,
+    );
+    return r;
+  }
+
   /** #845: one output file of the running run → R2 (run-output.ts). */
   async storeOutput(
     runId: string,
@@ -456,6 +468,7 @@ interface PipelineStub {
   recordSummary(runId: string, summary: RunSummary): Promise<DeliverResult>;
   egressPhase(runId: string): Promise<EgressPhase>;
   lockGatePhase(runId: string): Promise<GatePhaseResult>;
+  recordKernel(runId: string, kernel: PipelineInt8Kernel): Promise<KernelReportResult>;
   storeOutput(
     runId: string,
     name: PipelineOutputName,

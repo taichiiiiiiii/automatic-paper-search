@@ -97,8 +97,50 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+/**
+ * #947 (design 57 D-57-28): the int8 kernel classes a release manifest may
+ * name (pipeline run-kernel.ts; `unknown` = the Container could not classify
+ * its CPU or reported nothing).
+ */
+export const MANIFEST_INT8_KERNELS = ["x64-vnni", "x64-maddubs", "unknown"] as const;
+/** The only class whose computed embeddings may be published (#905 ★D). */
+export const PUBLISHABLE_INT8_KERNEL = "x64-vnni";
+
+/** Job kinds whose version carries embeddings computed by its build. */
+export const EMBEDDING_KINDS: ReadonlySet<string> = new Set(["publish", "rebuild"]);
+
+export type Int8KernelProblem =
+  | "int8_kernel_unrecorded"
+  | "int8_kernel_unknown"
+  | "int8_kernel_not_vnni"
+  | "int8_kernel_invalid";
+
+/**
+ * #947: why a version that carries computed embeddings may not be published
+ * for its manifest's `int8_kernel` (null = it may). `absent` says what a
+ * manifest written before #947 (no `int8_kernel` key) gets: `accept` keeps
+ * the shadow history readable (repair, rollback onto, re-check of versions
+ * registered earlier), `refuse` is production and every new commit
+ * (`int8_kernel_unrecorded`).
+ */
+export function int8KernelProblem(
+  m: Record<string, unknown>,
+  absent: "accept" | "refuse",
+): Int8KernelProblem | null {
+  if (!Object.hasOwn(m, "int8_kernel"))
+    return absent === "accept" ? null : "int8_kernel_unrecorded";
+  const k = m.int8_kernel;
+  if (typeof k !== "string" || !(MANIFEST_INT8_KERNELS as readonly string[]).includes(k))
+    return "int8_kernel_invalid";
+  if (k === PUBLISHABLE_INT8_KERNEL) return null;
+  return k === "unknown" ? "int8_kernel_unknown" : "int8_kernel_not_vnni";
+}
+
 export async function checkVersionManifest(
-  row: Pick<VersionRow, "version_id" | "channel" | "data_commit" | "build_epoch" | "manifest_key">,
+  row: Pick<
+    VersionRow,
+    "version_id" | "channel" | "kind" | "data_commit" | "build_epoch" | "manifest_key"
+  >,
   reader: ReleaseReader | null,
 ): Promise<ManifestCheck> {
   if (reader === null) return { ok: false, reasons: ["no release reader (R2 is not bound)"] };
@@ -128,6 +170,15 @@ export async function checkVersionManifest(
   if (m.build_epoch !== row.build_epoch) reasons.push("build_epoch differs from the DO row");
   // #992: a replay run's release is a measurement, never a version.
   if (Object.hasOwn(m, "replay")) reasons.push("a replay release is never registered");
+  // #947 (D-57-28): a version whose build computed embeddings needs an
+  // x64-vnni Container; prod also refuses a manifest from before the field
+  // (shadow keeps reading its history). Other kinds compute none: only the
+  // field's shape is checked.
+  if (EMBEDDING_KINDS.has(row.kind)) {
+    const k = int8KernelProblem(m, row.channel === "prod" ? "refuse" : "accept");
+    if (k !== null) reasons.push(k);
+  } else if (int8KernelProblem(m, "accept") === "int8_kernel_invalid")
+    reasons.push("int8_kernel_invalid");
   const shas = new Set<string>();
   const byPath: Record<string, string> = {};
   if (!isRecord(m.files) || Object.keys(m.files).length === 0)

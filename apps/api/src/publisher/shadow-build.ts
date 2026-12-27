@@ -53,7 +53,7 @@ import {
   Stage3CommitClient,
 } from "./commit-client.js";
 import { type FetchLike, GitHubApiError, TokenScopeError } from "./github-app.js";
-import { filesDigest, RELEASE_OBJECT_PREFIX } from "./manifest-check.js";
+import { filesDigest, int8KernelProblem, RELEASE_OBJECT_PREFIX } from "./manifest-check.js";
 import {
   CONTAINER_RUN_REQUEST_PREFIX,
   GATE_IDS,
@@ -276,6 +276,13 @@ export async function loadShadowRunRelease(
     const r = m.replay;
     if (!isRecord(r) || r.promoted !== replay.promoted || r.promoted_tree !== replay.promoted_tree)
       throw new ShadowBuildRefusal("not_a_replay", "manifest");
+  }
+  // #947 (D-57-28): a theme build's embeddings were computed in the Container;
+  // only an x64-vnni run is ever committed (replay-verdict passes `replay`:
+  // a replay computes none and is never committed).
+  if (replay === undefined) {
+    const k = int8KernelProblem(m, "refuse");
+    if (k !== null) throw new ShadowBuildRefusal(k);
   }
   if (m.queue_item_id !== runRef || m.request_id !== runRef) bad("not this run's release");
   if (typeof m.base_tip !== "string" || !SHA1_RE.test(m.base_tip)) bad("base_tip");

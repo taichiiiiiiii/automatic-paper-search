@@ -21,6 +21,8 @@ import { describe, expect, it, vi } from "vitest";
 import { parseManifestFiles } from "../../src/pages-function/serve.js";
 import { PIPELINE_RESULT_HOST } from "../../src/pipeline/container-env.js";
 import { type PipelineRunRecord, pipelineStatus } from "../../src/pipeline/container-run.js";
+import { recordGatePhase } from "../../src/pipeline/gate-phase.js";
+import { recordRunKernel } from "../../src/pipeline/run-kernel.js";
 import {
   InflightOutputs,
   PIPELINE_OUTPUT_SHA_HEADER,
@@ -184,6 +186,8 @@ const gatedRecord = (over: Partial<PipelineRunRecord> = {}): PipelineRunRecord =
   startedAt: Date.parse("2026-12-23T10:00:00Z"),
   slot: "shadow-0",
   gate: { tip: TIP, tree: START_TREE },
+  // #947: the wrapper's startup report (a theme build's release needs x64-vnni).
+  int8Kernel: "x64-vnni",
   ...over,
 });
 
@@ -545,6 +549,7 @@ describe("#890: the manifest after the summary — only for a bound, complete pa
       {
         version_id: versionId,
         channel: "shadow",
+        kind: "publish",
         data_commit: TIP,
         build_epoch: 0,
         manifest_key: key,
@@ -825,5 +830,97 @@ describe("#889: the gate verdict's phase numbers", () => {
     expect(new TextEncoder().encode(JSON.stringify(summary)).byteLength).toBeLessThan(
       MAX_SUMMARY_BYTES,
     );
+  });
+});
+
+describe("#947 (D-57-28): a theme build's release only from an x64-vnni Container", () => {
+  async function passingRun(over: Partial<PipelineRunRecord>) {
+    const bucket = fakeBucket();
+    const store = memoryStore(gatedRecord(over));
+    await uploadAll(store, bucket);
+    const draft = await draftOf();
+    expect(await recordReleaseDraft(store, "gate-sd-1", draft)).toEqual({ ok: true });
+    await store.put({
+      ...store.peek()!,
+      summary: summaryOf(gateVerdict({ files_sha256: draft.files_sha256 })),
+    });
+    return { bucket, store };
+  }
+  const manifests = (bucket: ReturnType<typeof fakeBucket>) =>
+    bucket.puts.filter((k) => k.startsWith("releases/"));
+
+  it("x64-vnni: written, and the manifest carries the record's class (both validators accept it)", async () => {
+    const { bucket, store } = await passingRun({ int8Kernel: "x64-vnni" });
+    const r = await finalize(store, bucket);
+    expect(r).toMatchObject({ state: "written" });
+    const text = bucket.text(r!.key!)!;
+    expect(JSON.parse(text).int8_kernel).toBe("x64-vnni");
+    expect((await pipelineManifest()).parseManifest(text)).toMatchObject({ ok: true });
+  });
+
+  it("x64-maddubs, unknown and no report: skipped with the reason, no manifest, /status says why", async () => {
+    for (const [over, reason] of [
+      [{ int8Kernel: "x64-maddubs" }, "int8_kernel_not_vnni"],
+      [{ int8Kernel: "unknown" }, "int8_kernel_unknown"],
+      [{ int8Kernel: undefined }, "int8_kernel_unrecorded"],
+    ] as const) {
+      const { bucket, store } = await passingRun(over);
+      const r = await finalize(store, bucket);
+      expect(r, reason).toMatchObject({ state: "skipped", reason });
+      expect(manifests(bucket), reason).toEqual([]);
+      const st = await pipelineStatus({ container: { running: false }, store });
+      expect(st.release, reason).toMatchObject({ state: "skipped", reason, key: null });
+    }
+  });
+
+  it("the class comes from the record, never the draft or the verdict: a draft claiming x64-vnni changes nothing", async () => {
+    const { bucket, store } = await passingRun({ int8Kernel: "x64-maddubs" });
+    const rec = store.peek()!;
+    await store.put({
+      ...rec,
+      release: {
+        ...rec.release!,
+        draft: { ...rec.release!.draft!, int8_kernel: "x64-vnni" } as never,
+      },
+    });
+    expect(await finalize(store, bucket)).toMatchObject({
+      state: "skipped",
+      reason: "int8_kernel_not_vnni",
+    });
+    expect(manifests(bucket)).toEqual([]);
+  });
+
+  it("the gated tree's own commands cannot supply the class: after the gate-phase lock a report is refused and the release is skipped", async () => {
+    const bucket = fakeBucket();
+    const store = memoryStore(gatedRecord({ int8Kernel: undefined }));
+    // the wrapper's report never arrived; the gate phase starts
+    expect((await recordGatePhase(store, "gate-sd-1", () => 5)).ok).toBe(true);
+    // code in T posts the report itself
+    expect(await recordRunKernel(store, "gate-sd-1", "x64-vnni", () => 6)).toEqual({
+      ok: false,
+      error: "gate_phase_started",
+    });
+    await uploadAll(store, bucket);
+    const draft = await draftOf();
+    expect(await recordReleaseDraft(store, "gate-sd-1", draft)).toEqual({ ok: true });
+    await store.put({
+      ...store.peek()!,
+      summary: summaryOf(gateVerdict({ files_sha256: draft.files_sha256 })),
+    });
+    expect(await finalize(store, bucket)).toMatchObject({
+      state: "skipped",
+      reason: "int8_kernel_unrecorded",
+    });
+    expect(manifests(bucket)).toEqual([]);
+  });
+
+  it("the refusal is checked before the verdict: a failing gate on maddubs still says the kernel", async () => {
+    const bucket = fakeBucket();
+    const store = memoryStore(gatedRecord({ int8Kernel: "x64-maddubs" }));
+    await store.put({ ...store.peek()!, summary: summaryOf(gateVerdict({ verdict: "fail" })) });
+    expect(await finalize(store, bucket)).toMatchObject({
+      state: "skipped",
+      reason: "int8_kernel_not_vnni",
+    });
   });
 });

@@ -188,6 +188,8 @@ function writeReplayRun(
     fail?: boolean;
     /** The pair the pipeline DO marks the run with (default: P and P's tree; null: a theme build). */
     marker?: { promoted: string; tree: string } | null;
+    /** #947: the manifest's int8_kernel (default: none, a pre-#947 release). */
+    int8Kernel?: string;
   } = {},
 ): Run {
   const marker =
@@ -264,6 +266,7 @@ function writeReplayRun(
       ...(marker !== null
         ? { replay: { promoted: marker.promoted, promoted_tree: marker.tree } }
         : {}),
+      ...(opts.int8Kernel !== undefined ? { int8_kernel: opts.int8Kernel } : {}),
     }),
   );
   bucket.set(
@@ -381,6 +384,14 @@ describe("runReplayVerdict: a replay that reproduces P is a match", () => {
       best_streak: 1,
     });
   });
+
+  for (const int8Kernel of ["x64-maddubs", "unknown", undefined]) {
+    it(`#947: a replay computes no embeddings: int8_kernel ${int8Kernel ?? "(none)"} never refuses it`, async () => {
+      const r = writeReplayRun(T, int8Kernel === undefined ? {} : { int8Kernel });
+      const out = await runReplayVerdict(deps(), input(r));
+      expect(out).toMatchObject({ ok: true, state: "recorded", match: true });
+    });
+  }
 
   it("_quality.json differing only in generated_at is a masked match, counted apart (#970)", async () => {
     const r = writeReplayRun(T, {

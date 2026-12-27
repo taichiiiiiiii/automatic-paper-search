@@ -319,16 +319,25 @@ async function replayDraft(): Promise<ReleaseDraft> {
   };
 }
 
-const record = (gate: PipelineRunRecord["gate"]): PipelineRunRecord => ({
+const record = (
+  gate: PipelineRunRecord["gate"],
+  // #947: a theme build's release needs the x64-vnni startup report (null = none recorded).
+  int8Kernel: PipelineRunRecord["int8Kernel"] | null = "x64-vnni",
+): PipelineRunRecord => ({
   runId: "replay-992",
   lane: "background",
   startedAt: Date.parse("2026-12-26T10:00:00Z"),
   slot: "shadow-0",
   gate,
+  ...(int8Kernel !== null ? { int8Kernel } : {}),
 });
 
-async function release(gate: PipelineRunRecord["gate"], gv: GateVerdictSummary) {
-  const store = memoryStore(record(gate));
+async function release(
+  gate: PipelineRunRecord["gate"],
+  gv: GateVerdictSummary,
+  int8Kernel: PipelineRunRecord["int8Kernel"] | null = "x64-vnni",
+) {
+  const store = memoryStore(record(gate, int8Kernel));
   const bucket = fakeBucket();
   for (const b of Object.values(BYTES)) {
     const r = await recordReleaseObject({ store, bucket }, "replay-992", await sha256Hex(b), b);
@@ -400,6 +409,32 @@ describe("#992: a replay run's verdict summary and release", () => {
       verdictOf(),
     );
     expect(half.out).toMatchObject({ state: "skipped", reason: "replay_marker_missing" });
+  });
+
+  it("#947: a replay computes no embeddings: its release is written on any kernel (or none), and records it", async () => {
+    for (const [k, inManifest] of [
+      ["x64-maddubs", "x64-maddubs"],
+      ["unknown", "unknown"],
+      [null, "unknown"],
+      ["x64-vnni", "x64-vnni"],
+    ] as const) {
+      const { out, bucket } = await release(REPLAY as PipelineRunRecord["gate"], verdictOf(), k);
+      expect(out, String(k)).toMatchObject({ state: "written" });
+      const m = JSON.parse(bucket.text(out!.key!)!) as Record<string, unknown>;
+      expect(m.int8_kernel).toBe(inManifest);
+      expect(m.replay).toEqual({ promoted: P, promoted_tree: P_TREE });
+    }
+    // the same publish form without the replay marker is a theme build: refused off x64-vnni
+    for (const [k, reason] of [
+      ["x64-maddubs", "int8_kernel_not_vnni"],
+      ["unknown", "int8_kernel_unknown"],
+      [null, "int8_kernel_unrecorded"],
+    ] as const) {
+      const plain = await release({ tip: TIP, tree: TREE }, verdictOf(), k);
+      expect(plain.out, String(k)).toMatchObject({ state: "skipped", reason });
+      // no manifest was written: only the run's objects are in the bucket
+      expect(plain.bucket.keys().filter((key) => key.startsWith("releases/"))).toEqual([]);
+    }
   });
 
   it("#992 Opus FAIL: the DO puts the pair on a replay run's gate.json as R2 customMetadata (from the record, never the upload)", async () => {

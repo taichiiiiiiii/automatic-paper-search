@@ -11,6 +11,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 本番 Worker に名前つき entrypoint `PublisherPointer` を足した。service binding からだけ呼べ（インターネットの URL は無い）、`PUBLISHER_ENABLED=1` の間だけ `GET /pointer?channel=shadow` に `{version_id, manifest_key}` だけを返す（ほかの channel は 400、指し先なしは 404、DO の誤りは 503、どれも `no-store`）。Publisher DO には読むだけの内部の op `pointer_read` を足した。
 - Pages Function の channel をコードの固定から設定 `PP_THEME_FUNCTION` に変えた。`shadow` だけが R2 から配り、`prod`（段階 4 まで閉じたまま）・空・ほかの値は素通し。入口のどこで throw しても静的なファイルに落ちる。preview 用の Pages の設定が本番の deploy の作業ディレクトリに入らないことをテストで固定した。
 - 配備はしていない（preview は PR8f-2）。本番の Pages に Function は入らず、公開データ・公開の経路・公開の基準は変わらない。
+### Added — Container の起動時の int8 の計算方式の確かめと、ずれる側の版の拒否（Refs #947 #905 #902、design 57 D-57-28）
+
+- pipeline の Container の wrapper が、起動の最初に自分の CPU の int8 の計算方式（`x64-vnni`・`x64-maddubs`・`unknown`）を `localKernel()` で確かめ、子のプロセスを作る前に pipeline の Durable Object に報告する。記録はゲートの段より前の 1 回だけで、ゲートが動かす T のコードは後から足すことも変えることもできない。
+- テーマを作る run（埋め込みを Container で計算する）は、`x64-vnni` 以外（分からないときも）では版を作らず、理由（`int8_kernel_not_vnni`・`int8_kernel_unknown`・`int8_kernel_unrecorded`）を `/status` に出す。版の目録に `int8_kernel` を記録する。取り込み（ingest）と P の再生（replay）は埋め込みを計算しないので止めない。
+- Publisher: `shadow-build` は `x64-vnni` でない（#947 より前の目録も）テーマの版を、列にも GitHub にも書く前に断る。DO の目録の確かめは、prod の publish・rebuild の版に `x64-vnni` を求め（欄の無い古い目録も断る）、影の古い目録は今までどおり読める。スイッチ・公開データ・公開の基準は変えていない。
 
 ### Added — 段階 3: 影のロールバックの仕事と、自動修復・毎日の検査の練習（Refs #999 #875、design 57 D-57-25〜27）
 
