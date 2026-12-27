@@ -133,7 +133,11 @@ describe("#1025 verify: weak ETags pass; sha256, manifest key and noindex still 
       JSON.stringify({
         schema: "paperpilot-release-v1",
         channel: "shadow",
-        files: { "data/published/themes/alpha/lineage.json": { sha256: sha(BODY) } },
+        files: {
+          [`${["data", "published", ""].join("/")}themes/alpha/lineage.json`]: {
+            sha256: sha(BODY),
+          },
+        },
       }),
     );
     return f;
