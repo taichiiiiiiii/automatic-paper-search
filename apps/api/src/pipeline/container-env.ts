@@ -71,8 +71,13 @@ export const PIPELINE_RESULT_URL_ENV = "PAPERPILOT_RUN_RESULT_URL";
 export const PIPELINE_SLOTS = ["shadow-0", "shadow-1"] as const;
 export type PipelineSlot = (typeof PIPELINE_SLOTS)[number];
 
-/** Instance type of a run (design 56 §1.3: standard-1 first). */
-export const PIPELINE_INSTANCE = "standard-1" as const;
+/**
+ * Instance type of a run whose start body omits `instance`. design 56 §1.3
+ * began with standard-1; #1036 made it standard-3 after the same-input A/B
+ * (#1033: gate time 156 s -> 75 s, G8 101 s -> 47 s). A body that names
+ * `standard-1` still gets it.
+ */
+export const PIPELINE_INSTANCE = "standard-3" as const;
 
 /**
  * #1033: the instance sizes a start body may ask for (`instance`), passed to
@@ -109,7 +114,8 @@ export interface PipelineRunSpec {
    * at the CLI default (off). */
   features?: PipelineFeatures;
   /** #1033: the instance size the body asked for. Absent = the default
-   * ({@link PIPELINE_INSTANCE}); only a body that names it sets it. */
+   * ({@link PIPELINE_INSTANCE}, standard-3 since #1036); only a body that
+   * names it sets it. */
   instance?: PipelineInstance;
   /** #845: the slot (Durable Object name) the route started it on — set by
    * the route from the validated body `slot`, never by parseRunSpec; names

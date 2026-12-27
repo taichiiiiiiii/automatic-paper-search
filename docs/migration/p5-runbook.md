@@ -932,6 +932,9 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 
 ### ゲートのある影の run と影の版（#884・#890）
 
+- **Container の大きさ（#1036）**: start の本文の `instance` を省くと **`standard-3`**（2 vCPU・8 GiB・16 GB）。`"instance":"standard-1"` を入れれば 1/2 vCPU・4 GiB・8 GB。`/status` の `run.instance` は**頼んだ大きさ**で、本文が名指しした run にだけ出る（省いた run は出ない = そのときの既定）。起動できずに終わった run は `/status` では理由なしの `failed`（`exitCode` null）だが、Worker のログに `container ended without an exit code: <理由>`（最大 200 文字）が出る。
+- **image の記録の revision（#1036）**: `pipeline-deploy.yml` は deploy する commit の sha（40 桁の 16 進以外は止める）を wrangler の `build_vars` で Dockerfile の `GIT_SHA` に渡す。image の記録（`/app/.paperpilot-image-code.json`）の `revision` はその sha になり（今までは `unknown`）、`gate_code_record` の digest は **commit ごとに変わる**（記録に revision が入るため）。`code_drift` の判定はファイルの sha256 だけを見て revision を見ないので、判定は変わらない。配った直後は、`/status` の `imageCode` と開始時の `PAPERPILOT_RUN_IMAGE_CODE` 行の `revision` が配った commit かを確かめる。
+
 start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を付けると、Container は書いたテーマを T の上でゲートに通し（#884）、判定が `pass` なら影のバケットに版を書く（#890）: `objects/sha256/<sha256>`（判定の木の配るファイル）と `releases/shadow/<時刻>-<版 ID>.json`（目録）。指し先・Publisher DO・ref・公開には触れない。G1〜G10 を全部流すには、監査していないテーマで回す（監査済みテーマは G3 で落ちて版を書かない）。
 
 1. 上の手順 1 と同じ確認。T は develop の先端（`git fetch && git rev-parse origin/develop`）、tree は `git rev-parse origin/develop^{tree}`。runId は毎回新しく。

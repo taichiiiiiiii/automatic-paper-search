@@ -67,7 +67,10 @@ RUN pnpm exec tsx apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts data/stat
 # (release/gate driftSet.ts). The Container gate's image form (start body
 # `gate.code: "image"`) runs the gate commands from a copy of THIS code and
 # refuses (`code_drift`) a tree T whose drift set differs from the record.
-# Root-owned like the code. A deploy that passes no GIT_SHA records `unknown`.
+# Root-owned like the code. A build that passes no GIT_SHA records `unknown`;
+# pipeline-deploy.yml passes the deployed commit (#1036, wrangler build_vars).
+# The revision is NOT part of the drift check (the file hashes are), but it is
+# in the record, so the record's digest now differs per commit.
 RUN pnpm exec tsx apps/pipeline/src/lineage/theme/imageCodeCli.ts --revision "${GIT_SHA}" \
     && test -s /app/.paperpilot-image-code.json
 
