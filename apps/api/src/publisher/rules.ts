@@ -1912,10 +1912,16 @@ export function registerVersionInternal(
   // #1001 3 (stage-4 guard): the stage-3 rollback job's Vr is built from the
   // Container's ingest release (D-57-21 aggregate trust, D-57-22 verdict
   // binding), so its row carries the Container mark like an ingest's.
-  // #1003 2: on Vr the mark is information only. registerVersion and flip
-  // judge by the ITEM (`containerVerdictJob`), and a rollback item is not
-  // marked; stage 4 must pass it to `aggregateTrustProblem` and the
-  // `container_verdict_unprotected` tripwire before a prod rollback job exists.
+  // #1003 2 / #1024 3: registerVersion and flip judge by the ITEM
+  // (`containerVerdictJob`), not by this mark, and a rollback item is not
+  // marked. The mark is not information only, though: the repair rule
+  // (`repairConditions`, §4.3) reads the version's mark (`containerVersion`:
+  // reason 7 for a marked ingest, `aggregateTrustProblem` for a marked
+  // version's aggregates). Vr is kept from a repair flip by the rollback hold
+  // (reason 1, `rollbackHeld`, D-57-25) and by its kind (reason 5: a rollback
+  // version flips only in its job). Stage 4 must still pass a prod rollback
+  // job to `aggregateTrustProblem` and the `container_verdict_unprotected`
+  // tripwire before one exists.
   return registerVersion(s, ctx, leaseId, req, { container: item.kind === "rollback" });
 }
 
@@ -3228,16 +3234,21 @@ function parseHeldSlugs(raw: unknown, allowEmpty: boolean): string[] | null {
 }
 
 /**
- * #1024 2 (step 1, no behaviour change yet): the one cut for a rollback's
- * held themes on both sides — the DO (`mergeHeldSlugs`) and the rollback
- * job, which cuts its plan before the DO refuses a longer list with 400.
- * Step 2 turns it into "the newest stay".
+ * #1024 2: the newest `max` held themes of `slugs`, in insertion order (the
+ * record's older themes first, the latest job's last), so a list near the
+ * limit drops its OLDEST themes — never the ones the latest job just held,
+ * which the sorted-first cut of #1003 3 did. `max` ≤ 0 keeps nothing
+ * (`slice(-0)` would keep everything). The one cut for both sides: the DO
+ * (`mergeHeldSlugs`) and the rollback job, which cuts its plan before the DO
+ * refuses a longer list with 400. Within one job's list core's `planRevert`
+ * has already sorted the slugs, so "last" is the highest name there; across
+ * jobs the record's entries come first.
  */
 export function keepNewestHeld(
   slugs: readonly string[],
   max: number = PUBLISHER_LIMITS.maxHeldSlugs,
 ): string[] {
-  return [...slugs].sort().slice(0, max);
+  return max <= 0 ? [] : slugs.slice(-max);
 }
 
 /**
