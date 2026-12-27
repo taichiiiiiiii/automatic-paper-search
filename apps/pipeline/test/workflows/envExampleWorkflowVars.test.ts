@@ -40,6 +40,8 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
     "containerRunCli.ts: stdout line prefix of the startup int8 kernel report, grepped by container-image.yml (#947)",
   PAPERPILOT_RUN_REPLAY:
     "containerRunCli.ts: replay stdout line prefix grepped by container-image.yml (#992)",
+  PAPERPILOT_RUN_VERIFY:
+    "containerGateEnv.ts: verify stdout line prefix grepped by container-image.yml (#1044)",
   PAPERPILOT_RUN_RELEASE:
     "containerGateSmokeCli.ts: stdout line prefix grepped by container-image.yml (#890)",
   PAPERPILOT_RUN_IMAGE_CODE:

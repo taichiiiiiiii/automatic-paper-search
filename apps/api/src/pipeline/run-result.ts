@@ -161,6 +161,14 @@ export const GATE_ERROR_REASONS = [
   "code_drift",
   // #1027: the image form refused T: its data/ or schemas/ is not plain files
   "unsafe_tree",
+  // #1044: a verify run: A's release is not a theme candidate on T (a deletion,
+  // a path outside the theme dirs and the aggregates, no changed theme file)
+  "not_a_candidate",
+  // #1044: a verify run: a candidate object's bytes are not the ones A's
+  // release names (sha256 / git blob / size), or the Worker refused to serve it
+  "candidate_mismatch",
+  // #1044: a verify run: A's release could not be read through the run-result host
+  "verify_source_failed",
 ] as const;
 const GATE_VERDICT_KEYS = [
   "verdict",

@@ -22,6 +22,15 @@
  * #1027: `--code image` runs any form with the image's code on T's data
  * (`containerGateCode.ts`; default `--code tree`, today's form).
  *
+ * #1044: the verify form (image code only). The source release stands in for
+ * a theme build A: T's served files with `<slug>`'s lineage.json re-serialized
+ * (other bytes, same content), served from a local stub of the run-result
+ * host; `--tamper` serves that object with one byte changed (expects
+ * `candidate_mismatch`, no verdict):
+ *
+ *   ... containerGateSmokeCli.ts --mode verify --code image --tarball <T.tar.gz> --tip <sha> \
+ *     --tree <tree> --slug <slug> [--tamper] [--verdict-out <file>]
+ *
  * Prints the summary line; exit 0 when the gate produced a verdict (pass or
  * fail), 1 when it did not (`verdict: "error"`), 2 on usage.
  */
@@ -39,14 +48,28 @@ import {
   runContainerGate,
   runContainerIngestGate,
   runContainerReplayGate,
+  runContainerVerifyGate,
   tarballUrl,
 } from "./containerGate.js";
-import { RUN_RELEASE_LINE_PREFIX } from "./containerGateEnv.js";
+import {
+  RUN_RELEASE_LINE_PREFIX,
+  RUN_VERIFY_LINE_PREFIX,
+  RUN_VERIFY_MANIFEST_PATH,
+  RUN_VERIFY_OBJECT_PREFIX,
+} from "./containerGateEnv.js";
 
 /** #992: served repo path → sha256 of every served file in a GitHub-style tarball (`<dir>/…`). */
 export function servedShasOfTarball(tarball: string): Map<string, string> {
-  const dir = mkdtempSync(join(tmpdir(), "replay-p-"));
   const out = new Map<string, string>();
+  for (const [path, bytes] of servedFilesOfTarball(tarball))
+    out.set(path, createHash("sha256").update(bytes).digest("hex"));
+  return out;
+}
+
+/** #1044: served repo path → bytes of every served file in a GitHub-style tarball. */
+export function servedFilesOfTarball(tarball: string): Map<string, Buffer> {
+  const dir = mkdtempSync(join(tmpdir(), "replay-p-"));
+  const out = new Map<string, Buffer>();
   try {
     // GNU tar (the image) needs --wildcards for a member pattern; bsdtar (macOS) globs by default.
     const base = ["-xzf", tarball, "--strip-components=1", "-C", dir];
@@ -68,13 +91,7 @@ export function servedShasOfTarball(tarball: string): Map<string, string> {
       for (const name of readdirSync(join(dir, rel))) {
         const r = rel === "" ? name : `${rel}/${name}`;
         if (statSync(join(dir, r)).isDirectory()) walk(r);
-        else if (isServedRepoPath(r))
-          out.set(
-            r,
-            createHash("sha256")
-              .update(readFileSync(join(dir, r)))
-              .digest("hex"),
-          );
+        else if (isServedRepoPath(r)) out.set(r, readFileSync(join(dir, r)));
       }
     };
     walk("data");
@@ -117,6 +134,8 @@ export async function main(argv: readonly string[]): Promise<number> {
         "promoted-tree": { type: "string" },
         // #1027
         code: { type: "string" },
+        // #1044
+        tamper: { type: "boolean" },
       },
       strict: true,
     }).values as Record<string, string | undefined>;
@@ -127,8 +146,9 @@ export async function main(argv: readonly string[]): Promise<number> {
   const { tarball, tip, tree, lineage, slug } = values;
   const ingest = values.mode === "ingest";
   const replay = values.mode === "replay";
+  if (values.mode === "verify") return verifySmoke(values);
   if (values.mode !== undefined && !ingest && !replay) {
-    process.stderr.write("usage: --mode is ingest, replay or absent\n");
+    process.stderr.write("usage: --mode is ingest, replay, verify or absent\n");
     return 2;
   }
   if (
@@ -245,6 +265,141 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (values["verdict-out"]) {
       writeFileSync(values["verdict-out"], `${JSON.stringify(r.verdict, null, 2)}\n`);
     }
+  }
+  return r.verdict === null ? 1 : 0;
+}
+
+const SMOKE_RESULT_URL = "http://run-result.paperpilot.internal/v1/summary";
+
+/** #1044: a source release (paperpilot-release-v1 shape) of `files` on `tip`. */
+export function smokeSourceRelease(tip: string, files: ReadonlyMap<string, Buffer>): Buffer {
+  const entries: Record<
+    string,
+    { sha256: string; size: number; git_blob: string; content_type: string }
+  > = {};
+  for (const path of [...files.keys()].sort()) {
+    const bytes = files.get(path)!;
+    entries[path] = {
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      size: bytes.byteLength,
+      git_blob: createHash("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex"),
+      content_type: path.endsWith(".xml") ? "application/xml" : "application/json",
+    };
+  }
+  const m = {
+    schema: "paperpilot-release-v1",
+    channel: "shadow",
+    version_id: "v-20260101T000000Z-000000",
+    parent_version_id: null,
+    kind: "publish",
+    queue_item_id: "shadow-run-verify-smoke-a",
+    request_id: "shadow-run-verify-smoke-a",
+    base_tip: tip,
+    data_commit: tip,
+    publisher_commit: null,
+    build_epoch: 0,
+    image: null,
+    inputs: {},
+    as_of: "2026-12-28T00:00:00Z",
+    as_of_inputs: { event_time: "2026-12-28T00:00:00Z", tip_as_of: null },
+    files: entries,
+    removed: [],
+    gates: [],
+    held_themes: [],
+    created_at: "2026-12-28T00:00:00.000Z",
+  };
+  return Buffer.from(`${JSON.stringify(m, null, 2)}\n`, "utf-8");
+}
+
+/** #1044: the verify form against a local stub of the run-result host. */
+async function verifySmoke(values: Record<string, string | boolean | undefined>): Promise<number> {
+  const { tarball, tip, tree, slug } = values as Record<string, string | undefined>;
+  const code = values.code ?? "image";
+  if (
+    !tarball ||
+    !tip ||
+    !tree ||
+    !slug ||
+    (code !== "image" && code !== "tree") ||
+    values.lineage
+  ) {
+    process.stderr.write(
+      "usage: --mode verify [--code image|tree] --tarball --tip --tree --slug [--tamper]\n",
+    );
+    return 2;
+  }
+  const tBytes = readFileSync(resolve(tarball));
+  const files = servedFilesOfTarball(resolve(tarball));
+  const target = `data/published/themes/${slug}/lineage.json`;
+  const original = files.get(target);
+  if (original === undefined) {
+    process.stderr.write(`no ${target} in T\n`);
+    return 2;
+  }
+  // Other bytes, same content: the source's candidate is this one file.
+  const changed = Buffer.from(
+    `${JSON.stringify(JSON.parse(original.toString("utf-8")), null, 1)}\n`,
+  );
+  files.set(target, changed);
+  const manifest = smokeSourceRelease(tip, files);
+  const bySha = new Map<string, Buffer>();
+  for (const bytes of files.values())
+    bySha.set(createHash("sha256").update(bytes).digest("hex"), bytes);
+  const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+  const fetchImpl = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url === tarballUrl(tip)) return new Response(new Uint8Array(tBytes), { status: 200 });
+    const u = new URL(url);
+    if (u.hostname !== "run-result.paperpilot.internal") return new Response(null, { status: 404 });
+    if (u.pathname === RUN_VERIFY_MANIFEST_PATH)
+      return new Response(new Uint8Array(manifest), {
+        status: 200,
+        headers: { "x-paperpilot-sha256": sha(manifest) },
+      });
+    if (u.pathname.startsWith(RUN_VERIFY_OBJECT_PREFIX)) {
+      const name = u.pathname.slice(RUN_VERIFY_OBJECT_PREFIX.length);
+      let bytes = bySha.get(name);
+      if (bytes === undefined) return new Response(null, { status: 404 });
+      if (values.tamper === true) bytes = Buffer.concat([bytes, Buffer.from(" ")]);
+      return new Response(new Uint8Array(bytes), {
+        status: 200,
+        headers: { "x-paperpilot-sha256": name },
+      });
+    }
+    return new Response(null, { status: 404 });
+  }) as unknown as typeof fetch;
+  const r = await runContainerVerifyGate({
+    lockEgress: null,
+    request: { tip, tree },
+    resultUrl: SMOKE_RESULT_URL,
+    appRoot: getRepoRoot(),
+    workParent: tmpdir(),
+    fetchImpl,
+    // The tree form is passed through on purpose: the verify gate itself refuses it.
+    code,
+  });
+  process.stdout.write(
+    `${RUN_VERIFY_LINE_PREFIX}${JSON.stringify({
+      base: tip,
+      theme_files: r.candidate?.themeFiles.length ?? null,
+      aggregates: r.candidate?.aggregates.length ?? null,
+      event_time: r.eventTime,
+    })}\n`,
+  );
+  process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(r.summary)}\n`);
+  if (r.release !== null) {
+    const bytes = r.release.objects.reduce((n, o) => n + o.bytes.byteLength, 0);
+    // The candidate the gate read must be the source's bytes, in the release too.
+    const same = r.release.draft.files[target] === sha(changed);
+    process.stdout.write(
+      `${RUN_RELEASE_LINE_PREFIX}${JSON.stringify({ objects: r.release.objects.length, files: Object.keys(r.release.draft.files).length, inputs: Object.keys(r.release.draft.inputs).length, bytes, candidate_is_source: same })}\n`,
+    );
+  }
+  if (r.verdict !== null) {
+    for (const f of r.verdict.failures)
+      process.stdout.write(`  ${f.gate} ${f.slug ?? "-"}: ${f.detail}\n`);
+    if (typeof values["verdict-out"] === "string")
+      writeFileSync(values["verdict-out"], `${JSON.stringify(r.verdict, null, 2)}\n`);
   }
   return r.verdict === null ? 1 : 0;
 }
