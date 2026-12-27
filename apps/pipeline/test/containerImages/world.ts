@@ -24,7 +24,7 @@ export function world(spec: WorldSpec): Measured {
   const idOf = (n: number): string => `ver-${n}`;
   const views: Record<string, unknown> = {};
   for (const n of nums) {
-    const l = spec.versions[n];
+    const l = spec.versions[n] ?? null;
     views[idOf(n)] = {
       resources: {
         script_runtime:
