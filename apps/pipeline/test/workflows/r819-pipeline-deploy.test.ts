@@ -77,12 +77,18 @@ describe("pipeline-deploy.yml (#819)", () => {
     expect(deploy["working-directory"]).toBe("apps/api");
     expect(deploy.run).toContain("pnpm exec wrangler deploy -c wrangler.pipeline.jsonc");
     // Every wrangler call names the pipeline config.
-    const calls = runs
+    const stampName = "Stamp the deployed commit";
+    const calls = steps
+      .filter((x) => !String(x.name ?? "").includes(stampName))
+      .map((x) => String(x.run ?? ""))
+      .join("\n")
       .split("\n")
       .filter((l) => /\bwrangler\b/.test(l) && !l.trim().startsWith("#"));
     expect(calls.length).toBeGreaterThanOrEqual(3);
     for (const l of calls) expect(l).toContain("-c wrangler.pipeline.jsonc");
     expect(runs).not.toMatch(/wrangler\.jsonc/);
+    // #1036: the stamp step only edits the pipeline config, never calls wrangler.
+    expect(String(stepNamed(stampName).run)).not.toMatch(/\bpnpm\b|\bwrangler (deploy|secret)/);
     expect(runs).not.toMatch(/--dry-run|versions upload|secret delete|secret bulk/);
     expect(job.env.PIPELINE_WORKER).toBe("paperpilot-pipeline");
     // paperpilot-themes appears only as the Pacer origin VALUE.
@@ -236,5 +242,96 @@ describe("pipeline-deploy.yml (#819)", () => {
     // Operator-enabled earlier: the run does not flip it, and expects 401.
     const on = run([...WORKER_SECRETS, "PIPELINE_ENABLED"], "401", "{}");
     expect(on.status, on.stdout + on.stderr).toBe(0);
+  });
+});
+
+/**
+ * #1036: the image's code record said `revision: "unknown"` because the
+ * deploy passed no GIT_SHA to the Dockerfile. wrangler 4.147 turns
+ * `containers[].images.<name>.build_vars` into `--build-arg` (a JSON config
+ * has no env substitution), so the step rewrites the runner's copy of the
+ * pipeline config. The drift check compares file hashes, not the revision.
+ */
+describe("pipeline-deploy.yml stamps the deployed commit into the image build (#1036)", () => {
+  const SHA = "0123456789abcdef0123456789abcdef01234567";
+  const stamp = stepNamed("Stamp the deployed commit");
+  const realConfig = readFileSync(join(root, "apps/api/wrangler.pipeline.jsonc"), "utf8");
+  const stripComments = (t: string) => t.replace(/^\s*\/\/.*$/gm, "");
+
+  const runStamp = (gitSha: string) => {
+    const dir = mkdtempSync(join(scratch, "stamp-"));
+    writeFileSync(join(dir, "wrangler.pipeline.jsonc"), realConfig);
+    const r = spawnSync("bash", ["-c", String(stamp.run)], {
+      cwd: dir,
+      env: { PATH: process.env.PATH ?? "", GIT_SHA: gitSha },
+      encoding: "utf8",
+    });
+    return { r, out: readFileSync(join(dir, "wrangler.pipeline.jsonc"), "utf8") };
+  };
+
+  it("runs in apps/api with github.sha, after setup and before the deploy", () => {
+    expect(stamp["working-directory"]).toBe("apps/api");
+    expect(stamp.env).toEqual({ GIT_SHA: "${{ github.sha }}" });
+    const idx = (part: string) => steps.indexOf(stepNamed(part));
+    expect(idx("Setup pnpm")).toBeLessThan(idx("Stamp the deployed commit"));
+    expect(idx("Stamp the deployed commit")).toBeLessThan(idx("Deploy paperpilot-pipeline"));
+  });
+
+  it("adds build_vars.GIT_SHA = the sha to images.base and changes nothing else", () => {
+    const { r, out } = runStamp(SHA);
+    expect(r.status, r.stderr).toBe(0);
+    const before = JSON.parse(stripComments(realConfig));
+    const after = JSON.parse(stripComments(out));
+    expect(before.containers[0].images.base.build_vars).toBeUndefined();
+    expect(after.containers[0].images.base.build_vars).toEqual({ GIT_SHA: SHA });
+    delete after.containers[0].images.base.build_vars;
+    expect(after).toEqual(before);
+    expect(out.match(/build_vars/g)).toHaveLength(1);
+  });
+
+  it("refuses anything but 40 lowercase hex and leaves the config as it was", () => {
+    for (const bad of [
+      "",
+      "unknown",
+      SHA.slice(1),
+      `${SHA}0`,
+      SHA.toUpperCase(),
+      `${SHA.slice(1)}g`,
+    ]) {
+      const { r, out } = runStamp(bad);
+      expect(r.status, JSON.stringify(bad)).not.toBe(0);
+      expect(out).toBe(realConfig);
+    }
+  });
+
+  it("fails when the anchor line is missing (config reshaped) instead of silently not stamping", () => {
+    const dir = mkdtempSync(join(scratch, "stamp-"));
+    writeFileSync(
+      join(dir, "wrangler.pipeline.jsonc"),
+      realConfig.replace('"build_context": "../.."', '"build_context": "../../x"'),
+    );
+    const r = spawnSync("bash", ["-c", String(stamp.run)], {
+      cwd: dir,
+      env: { PATH: process.env.PATH ?? "", GIT_SHA: SHA },
+      encoding: "utf8",
+    });
+    expect(r.status).not.toBe(0);
+  });
+
+  it("the checked-in config carries no sha, and the Dockerfile takes GIT_SHA into the code record", () => {
+    expect(realConfig).not.toMatch(/build_vars|GIT_SHA/);
+    const docker = readFileSync(join(root, "docker/pipeline/Dockerfile"), "utf8");
+    expect(docker).toMatch(/^ARG GIT_SHA=unknown$/m);
+    expect(docker).toContain('imageCodeCli.ts --revision "${GIT_SHA}"');
+  });
+
+  it("the image code's drift check does not read the revision", () => {
+    const src = readFileSync(
+      join(root, "apps/pipeline/src/lineage/theme/containerGateCode.ts"),
+      "utf8",
+    );
+    const fn = /function codeDriftProblems[\s\S]*?\n}\n/.exec(src)?.[0] ?? "";
+    expect(fn.length).toBeGreaterThan(100);
+    expect(fn).not.toMatch(/revision/);
   });
 });

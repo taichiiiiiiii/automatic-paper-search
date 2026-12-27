@@ -84,6 +84,34 @@ jobs:
       - name: Setup pnpm
         uses: ./.github/actions/setup-pnpm
 
+      # #1036: the image's code record (and its OCI revision label) carried
+      # `unknown` because nothing reached the Dockerfile's `ARG GIT_SHA`.
+      # wrangler's durable_object `containers[].images.<name>.build_vars`
+      # becomes `docker build --build-arg KEY=VALUE` (wrangler 4.147; a
+      # JSON config has no env substitution), so the runner's copy of
+      # wrangler.pipeline.jsonc gets `build_vars: { GIT_SHA }` right after
+      # `build_context`. The checked-in file is untouched (this edit is on
+      # the throwaway checkout) and every later `-c wrangler.pipeline.jsonc`
+      # call reads the same stamped file. The deployed sha is github.sha
+      # (develop's tip at dispatch = what was checked out).
+      - name: Stamp the deployed commit into the image build
+        working-directory: apps/api
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$GIT_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::github.sha is not 40 lowercase hex characters"
+            exit 1
+          fi
+          line='"build_context": "../.."'
+          test "$(grep -cF "$line" wrangler.pipeline.jsonc)" = "1"
+          sed "s|$line|$line, \"build_vars\": { \"GIT_SHA\": \"$GIT_SHA\" }|" wrangler.pipeline.jsonc > wrangler.pipeline.jsonc.new
+          mv wrangler.pipeline.jsonc.new wrangler.pipeline.jsonc
+          test "$(grep -c '"build_vars"' wrangler.pipeline.jsonc)" = "1"
+          grep -F "\"GIT_SHA\": \"$GIT_SHA\"" wrangler.pipeline.jsonc > /dev/null
+          echo "image build revision: $GIT_SHA"
+
       - name: Deploy paperpilot-pipeline (builds and pushes the image)
         working-directory: apps/api
         env:

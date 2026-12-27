@@ -93,7 +93,7 @@
 ### 1.3 Container の中身と動かし方
 
 - image: Node 24・pnpm の lockfile どおりの依存（**検査に要る dev 依存を含む**: vitest・biome・TypeScript・Next.js の build。公開前のデータのテストと公開後の全検査を同じ image で流すため）・`apps/pipeline`・`apps/web`・`packages/*`・q8 ONNX のモデル（約 34 MB）。image の大きさは **約 1.5 GB の見込み（未確認）**。base image は digest で固定。
-- 形: `standard-1`（1/2 vCPU・4 GiB・ディスク 8 GB）から始める。生成は通信待ちが大半で、CPU を増やしても上流の待ちは縮まない。公開後の全検査（web build・全テスト）が遅ければ、その step だけ `standard-2` の別の Container にする。
+- 形: `standard-1`（1/2 vCPU・4 GiB・ディスク 8 GB）から始める。生成は通信待ちが大半で、CPU を増やしても上流の待ちは縮まない。公開後の全検査（web build・全テスト）が遅ければ、その step だけ `standard-2` の別の Container にする。**（#1036 で既定を `standard-3`（2 vCPU・8 GiB・16 GB）に変えた。同じ入力の A/B（#1033）で関門の時間が約 157 秒 → 約 75 秒。本文で `standard-1` を指せば元の大きさ。）**
 - 入力: R2 から (1) 現在の版の `data/published` 一式（publish guard と品質表の作り直しに要る）と (2) キャッシュを復元。**git の checkout はしない**（コードは image、データは R2）。
 - 出力: 候補・`--result-json`（G1 の打ち切りシグナルなど）・ゲートの結果を R2 に置き、Workflow に完了を知らせる。
 - Container はいつでも止まりうる（ホストの再起動。公式 FAQ）。Workflow の step の再試行で起動し直し、キャッシュは段ごとに R2 へ書き出して途中から続けられるようにする。
@@ -464,8 +464,8 @@ warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅を�
     - **#763 の推奨（オフライン再生）**: (a) capture でも埋め込みモデルが使えなければ snapshot を未完了にして exit 7、manifest に `model_unavailable`（理由）を残す（規則だけに落ちた出力は比べる基準にならない）。(b) 動きのフラグに `.env` だけで設定した `PAPERPILOT_*` も記録する（env が優先、`loadEnv` と同じ）。(c) snapshot に鍵の値が見つかったときのエラーに、env の**名前**（URL から知った値は `query parameter <名前>`）を出す（値は出さない）。(d) **snapshot を上げる処理（Actions の artifact・R2 など）は必ず `manifest.json` の `complete: true` を確かめる**（`assertSnapshotComplete(dir)`。未完了は鍵が見つかった・capture が途中で落ちた・モデルが使えなかったのどれか）。今は snapshot を上げる処理は無い。PR4 以降で作るときにこれを呼ぶ。
   - **PR4 = egress の配線と Container の設定（#816、ブランチ `feat/816-egress-wiring`、2026-12-20。Workers Paid の後）。マージしても本番は何も変わらない**:
     - **別の Worker `paperpilot-pipeline`（`apps/api/wrangler.pipeline.jsonc`、入口 `src/pipeline/worker.ts`）**。本番の `wrangler.jsonc`（`paperpilot-themes`、develop へのマージで Workers Builds が deploy）には Container も新しいクラスも足さない。理由（2026-12-20 に公式の文書と wrangler 4.147.0 で確かめた）: (a) `containers` の image に Dockerfile を指すと **`wrangler deploy` のたびに Docker で image を build して Cloudflare の registry へ push する**（Image Management「Push images during deploy」）。本番の設定に置くと develop のマージのたびに約 1.5 GB の build と Container の application の作成・rollout が Workers Builds で走り、build が落ちると本番の Worker の deploy まで止まる。(b) 同じファイルの `env` に置く案は、`triggers`（cron）などの継承できる項目が引き継がれ、本番のファイルに置くこと自体が事故の元なので、別のファイルにした（`-c` で明示したときだけ読まれる。`wrangler.preview.jsonc` と同じやり方）。(c) Container は動いている間だけ課金（start から sleep・停止まで）。この Worker は認証つきの start でしか Container を起こさないので、deploy した後も止まっている間の費用は registry の image の保存だけ。テスト（`test/pipeline/pipeline.test.ts`）で、本番の設定に `containers`・`PIPELINE`・`EGRESS_*` が無いこと、本番の入口が `src/pipeline/` を import しないことを固定し、本番の bundle（`wrangler deploy --dry-run`）が変更の前とバイト一致することも確かめた。
-    - **scheduling policy は `durable_object`**（`default` は非推奨になった。`durable_object` は public beta）。`images.base` = `../../docker/pipeline/Dockerfile`（build context はリポジトリの root、`container-image.yml` と同じ）。この policy には `max_instances` が無いので、**§4.1 の天井 2 は Durable Object の名前 `shadow-0`・`shadow-1`（`PIPELINE_SLOTS`）で守る**（routes はほかの名前を受けない）。Container の形は `standard-1`（§1.3）。
-    - **Container の大きさ（#1033）**: 既定は `standard-1`（定数 `PIPELINE_INSTANCE`）。start の本文の任意項目 `instance` は `standard-1`・`standard-3` だけを受け、`ctx.container.start({ instance })` にそのまま渡す（この policy は start ごとに大きさを取り、省くと `lite` なので、既定でも明示して渡す）。ほかの値は 400 `invalid_instance` で何も始めない。DO の run の記録と `/status` の `run.instance` は、本文が名指しした run にだけ載る（省いた run の記録は従来とバイト単位で同じ）。`max_instances` は無いので、同時に動く数の上限は slot 2 のまま（standard-3 でも 2 × 2 vCPU・8 GiB・16 GB で、アカウントの上限より桁違いに小さい）。
+    - **scheduling policy は `durable_object`**（`default` は非推奨になった。`durable_object` は public beta）。`images.base` = `../../docker/pipeline/Dockerfile`（build context はリポジトリの root、`container-image.yml` と同じ）。この policy には `max_instances` が無いので、**§4.1 の天井 2 は Durable Object の名前 `shadow-0`・`shadow-1`（`PIPELINE_SLOTS`）で守る**（routes はほかの名前を受けない）。Container の形は、既定 `standard-3`（#1036。当初は `standard-1`、§1.3）。
+    - **Container の大きさ（#1033、既定は #1036 で変更）**: 既定は **`standard-3`**（定数 `PIPELINE_INSTANCE`。#1033 までは `standard-1`。同じ入力の A/B で関門 約 157 秒 → 約 75 秒、G8 約 101 秒 → 約 47 秒）。本文で `standard-1` を名指しすれば今までと同じ大きさ。start の本文の任意項目 `instance` は `standard-1`・`standard-3` だけを受け、`ctx.container.start({ instance })` にそのまま渡す（この policy は start ごとに大きさを取り、省くと `lite` なので、既定でも明示して渡す）。ほかの値は 400 `invalid_instance` で何も始めない。DO の run の記録と `/status` の `run.instance` は、本文が名指しした run にだけ載る（省いた run の記録は従来とバイト単位で同じ。**省いた run は「そのときの既定」＝今は `standard-3`**。#1036 の前に省いた run の記録が残っていれば `standard-1` だった）。`run.instance` は**頼んだ大きさ**で、アカウントが断った大きさなら start 自体が失敗するので、動いた証拠ではない。Container が起動できずに終わった run（`monitor()` の拒みに終了コードが無い）は、理由の 1 行（最大 200 文字・鍵や長い token 状の並びは `[redacted]`・stack なし）を Worker のログに出す（#1036）。`/status` は従来どおり `failed`・`exitCode` null。`max_instances` は無いので、同時に動く数の上限は slot 2 のまま（standard-3 でも 2 × 2 vCPU・8 GiB・16 GB で、アカウントの上限より桁違いに小さい）。
     - **Pacer**: 本番の Pacer DO を **cross-script binding**（`script_name: "paperpilot-themes"`）で参照し、egress の `commit`＋`consume` を同じ台帳で行う（GitHub の run と Container が 1 つの台帳）。本番の側には何も足さない。
     - **intercept の登録**（`registerEgressIntercepts`、`start()` の前）: 許可リストの各ホストに HTTPS と HTTP の両方を `Egress({ props: { registeredHost: host } })` で登録し、**その後で** `*`（HTTPS）と全 HTTP を `EgressDeny`（403）に。公式の優先順位（ホスト名の登録は `*` より前でないと届かない）。`enableInternet: false`。登録の順・props・`*` が最後であることをテストで固定。
     - **CA**: `start({ entrypoint })` は image の ENTRYPOINT と CMD を置き換えるので、コマンドの先頭を必ず image の `/usr/local/bin/paperpilot-entrypoint` にする（`NODE_EXTRA_CA_CERTS` を設定してから残りを exec。§4.1 の「PR3・PR4 への注意」(a)）。続きは **`node --import tsx apps/pipeline/src/lineage/theme/cli.ts <引数>`**（image の既定の `CMD` と同じ。#817 の Opus レビュー L1 で `pnpm exec tsx` から直した: image の `pnpm` は corepack の shim で、build のときに取ってきた pnpm は root のキャッシュにあって消してあるので、USER node・`enableInternet: false` の Container では shim が pnpm をダウンロードしようとして CLI が始まる前に落ちる）。Dockerfile の ENTRYPOINT・`CMD` と一致し、pnpm・npx・corepack を通らないことをテストで固定。`container-image.yml` は `pipelineEntrypoint()` を image の中でソースから組み立て、その通りのコマンドを `--network none --user node` で走らせ、CLI まで届く（引数なしで exit 2・`--theme` を求める）ことを確かめる（このコマンドや egress のモジュールを変える PR でも走る）。走らせられるのはテーマの CLI だけ（引数は 64 個・各 512 文字まで、制御文字なし）。
@@ -543,7 +543,7 @@ warm は生成が 89 s（47544092117）。§3.2 の Cloudflare の列の幅を�
 
 ### 5.2 月額の見積もり
 
-前提（推定）: 新しい分野の依頼 60 回。**各依頼に裏の rebuild が 1 本つく**ので Container の run は 2 本（quick 8 分＋裏 20 分）。定期の仕事 30 回（各 10 分）。各 run の終わりに眠るまで 2 分（`setInactivityTimeout`）。Container は `standard-1`（4 GiB・ディスク 8 GB）、CPU の実使用率 30 %。
+前提（推定）: 新しい分野の依頼 60 回。**各依頼に裏の rebuild が 1 本つく**ので Container の run は 2 本（quick 8 分＋裏 20 分）。定期の仕事 30 回（各 10 分）。各 run の終わりに眠るまで 2 分（`setInactivityTimeout`）。Container は `standard-1`（4 GiB・ディスク 8 GB）、CPU の実使用率 30 %（見積もりの前提。#1036 から既定は `standard-3`、1 件あたりの増え方は #1033 の実測で 1 円未満）。
 
 | 項目 | 量 | 費用 |
 |---|---|---|
@@ -783,7 +783,7 @@ runbook の秘密の表（期限つき）も同じ PR で直す。
 
 ## 9. 確かめていないこと
 
-- Container の cold start（約 1.5 GB の image）と R2 からの復元の時間。`standard-1` で生成と公開後の全検査の CPU が足りるか。
+- Container の cold start（約 1.5 GB の image）と R2 からの復元の時間。`standard-1` で生成と公開後の全検査の CPU が足りるか（#1033 で足りないと分かり、#1036 で既定を `standard-3` にした）。
 - outbound intercept を通したときの S2・arXiv・OpenAlex の応答時間と 429 の率（段階 0 は Worker から、段階 2 で Container から測る）。
 - CLI にキャッシュだけで動かす切り替えがあるか（無ければ段階 2 で足す）。
 - コードの配備で known-good を記録すれば、コードのマージの後の最初の依頼も data-only になるか（§3.2 の「GitHub のまま最適化」の前提）。

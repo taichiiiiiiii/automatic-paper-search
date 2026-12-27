@@ -88,8 +88,11 @@ export interface PipelineRunRecord {
   exitCode?: number | null;
   /** #841: the feature switches the run was started with (on/off, ints). */
   features?: PipelineFeatures;
-  /** #1033: the instance size passed to `container.start()`. Written only
-   * when the start body named one (absent = the default, as before). */
+  /** #1033: the instance size REQUESTED of `container.start()` (a size the
+   * account refuses fails the start, so this is what was asked for, not a
+   * proof it ran). Written only when the start body named one; absent = the
+   * default at that time ({@link PIPELINE_INSTANCE}: standard-3 since #1036,
+   * standard-1 before). */
   instance?: PipelineInstance;
   /** #841: the wrapper's summary (run-result channel), at most once. */
   summary?: RunSummary;
@@ -205,6 +208,31 @@ export function monitorExitCode(error: unknown): number | null {
   if (typeof error !== "object" || error === null) return null;
   const code = (error as { exitCode?: unknown }).exitCode;
   return typeof code === "number" && Number.isInteger(code) ? code : null;
+}
+
+/**
+ * #1036: the one log line for a monitor() rejection that carries no exit code
+ * (the Container never ran its main process: a refused size, an image that
+ * did not boot). Message only (never the stack), control characters and long
+ * token-like runs removed, at most {@link MONITOR_NOTE_MAX} characters. The
+ * record stays `failed` with a null exitCode; this is the only trace of why.
+ */
+export const MONITOR_NOTE_MAX = 200;
+export function monitorRejectionNote(error: unknown): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "non-error rejection";
+  const clean = raw
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\b(bearer|basic)\s+\S+/gi, "$1 [redacted]")
+    .replace(/[A-Za-z0-9+/_=-]{32,}/g, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+  return clean.slice(0, MONITOR_NOTE_MAX);
 }
 
 export interface RunStore {
@@ -694,7 +722,20 @@ async function startLocked(
       .then(
         // Resolves only on exit code 0 (Durable Object Container API).
         () => record("exited", 0),
-        (error: unknown) => record("failed", monitorExitCode(error)),
+        async (error: unknown) => {
+          const code = monitorExitCode(error);
+          // #1036: no exit code = the Container did not run to an exit
+          // (e.g. a refused size or a failed boot); say why in the log. A run
+          // already ended by stop/alarm is skipped: destroy() rejects too.
+          if (code === null) {
+            const cur = await store.get();
+            if (cur && cur.runId === spec.runId && cur.endedAt === undefined)
+              deps.log?.(
+                `pipeline: run ${spec.runId} container ended without an exit code: ${monitorRejectionNote(error)}`,
+              );
+          }
+          await record("failed", code);
+        },
       )
       .catch((error: unknown) => afterStart("exit record", error));
   } catch (error) {
