@@ -1824,12 +1824,10 @@ export function registerVersion(
   const unbound = tipBindingRefusal(s, ctx.now, item, req.base_tip, "register_version");
   if (unbound) return unbound;
   // #973 5 (D-57-20): the proof is about the cursor the DO holds now.
+  // #1013: on prod too (the internal op requires the proof; a stale one is
+  // 409 `cursor_moved`, nothing written — the job retries from a new claim).
   const stored = s.cursor[item.channel] ?? null;
-  if (
-    item.channel === "shadow" &&
-    proofs.cursorFrom !== undefined &&
-    proofs.cursorFrom !== stored
-  ) {
+  if (proofs.cursorFrom !== undefined && proofs.cursorFrom !== stored) {
     return refuse(409, "cursor_moved", { cursor: stored });
   }
   // #963 3 (D-57-23): prod builds only from a fresh T; shadow never takes the proof.
@@ -2329,26 +2327,29 @@ function reconcileRequests(
 }
 
 /**
- * #973 5 (D-57-20 ★): the shadow cursor only moves forward. A move to `to`
+ * #973 5 (D-57-20 ★): the cursor only moves forward. A move to `to`
  * needs the job's proof (`from` = the cursor it compared `to` against on
  * GitHub) for exactly the cursor stored now; otherwise the cursor stays and
- * the operator is told (`cursor_not_advanced`). Moving to the stored value
- * itself is no move and needs no proof.
+ * the operator is told (`cursor_not_advanced`; prod: `prod_cursor_not_advanced`,
+ * #1013). Moving to the stored value itself is no move and needs no proof.
+ * `from === null` proves "no cursor yet": it matches only an unset cursor
+ * (the first move seeds it; prod seeds only by a flip, D-57-29).
  */
-function shadowCursorMoveAllowed(
+function cursorMoveAllowed(
   s: PublisherState,
+  channel: Channel,
   now: number,
   from: string | null | undefined,
   to: string,
   what: string,
 ): boolean {
-  const stored = s.cursor.shadow ?? null;
+  const stored = s.cursor[channel] ?? null;
   if (to === stored || (from !== undefined && from === stored)) return true;
   alert(
     s,
     now,
-    "cursor_not_advanced",
-    "shadow",
+    channel === "shadow" ? "cursor_not_advanced" : "prod_cursor_not_advanced",
+    channel,
     from === undefined
       ? `${what}: no cursor proof for ${to}; the cursor stays at ${stored}`
       : `${what}: proved from ${from}, but the cursor is ${stored}; it stays`,
@@ -2359,20 +2360,34 @@ function shadowCursorMoveAllowed(
 /** §5.4: the cursor moves to what this version was rebuilt from (stage 3: T on develop). */
 function advanceCursor(s: PublisherState, now: number, v: VersionRow): void {
   if (v.kind === "handback") return;
-  if (
-    v.channel === "shadow" &&
-    !shadowCursorMoveAllowed(s, now, v.cursor_from, v.base_tip, v.version_id)
-  )
-    return;
-  if (v.publisher_commit === null) {
-    s.cursor[v.channel] = v.base_tip;
+  if (v.channel === "shadow") {
+    if (!cursorMoveAllowed(s, "shadow", now, v.cursor_from, v.base_tip, v.version_id)) return;
+    if (v.publisher_commit === null) {
+      s.cursor.shadow = v.base_tip;
+      return;
+    }
+    const e = s.ledger[v.publisher_commit];
+    if (!e || e.parent_shas[1] !== v.base_tip) return;
+    s.cursor.shadow = v.base_tip;
     return;
   }
+  // #1013 (D-57-20 on prod): the prod cursor (X on develop, or T for a
+  // no-commit version) moves only with the version's proof for the cursor
+  // stored now. The one place: every flip (in the job, the out-of-lease
+  // repair, applyFlip) comes here. No/stale proof: the flip stands, the
+  // cursor stays, `prod_cursor_not_advanced` (the next job compares from it).
+  const to = prodCursorTarget(s, v);
+  if (to === null) return;
+  if (!cursorMoveAllowed(s, v.channel, now, v.cursor_from, to, v.version_id)) return;
+  s.cursor[v.channel] = to;
+}
+
+/** §5.4: where a prod version moves the cursor (null = nowhere: X is not on T). */
+function prodCursorTarget(s: PublisherState, v: VersionRow): string | null {
+  if (v.publisher_commit === null) return v.base_tip;
   const e = s.ledger[v.publisher_commit];
-  if (!e) return;
-  const tipParent = v.channel === "shadow" ? e.parent_shas[1] : e.parent_shas[0];
-  if (tipParent !== v.base_tip) return;
-  s.cursor[v.channel] = v.channel === "shadow" ? v.base_tip : v.publisher_commit;
+  if (!e || e.parent_shas[0] !== v.base_tip) return null;
+  return v.publisher_commit;
 }
 
 /** The pointer write itself. Callers have already checked the CAS. */
@@ -2534,6 +2549,11 @@ export function donePublic(
   const item = leasedItem(s, leaseId, ctx.now);
   if (item && req?.outcome === "unchanged" && containerVerdictJob(item))
     return refuse(409, "container_job_internal_only");
+  // #1013: off shadow, `unchanged` moves the cursor, so only the Worker's job
+  // ends it, with its proof, through `done_internal`. Nothing is written; the
+  // item stays leased (retry / failed stay public; the lease expires anyway).
+  if (item && req?.outcome === "unchanged" && item.channel !== "shadow")
+    return refuse(409, "unchanged_internal_only");
   return done(s, ctx, leaseId, req);
 }
 
@@ -2564,18 +2584,31 @@ export function done(
       const from = req.cursor_from;
       if (from !== undefined && from !== null && (typeof from !== "string" || !SHA1_RE.test(from)))
         return refuse(400, "bad_cursor_from");
-      if (
-        item.channel === "shadow" &&
-        from !== undefined &&
-        from !== (s.cursor[item.channel] ?? null)
-      ) {
-        return refuse(409, "cursor_moved", { cursor: s.cursor[item.channel] ?? null });
+      const stored = s.cursor[item.channel] ?? null;
+      // #1013 (D-57-20 on prod, D-57-29): off shadow the proof is required
+      // (the only caller is `done_internal`), and the first cursor is never
+      // seeded by `unchanged` on an empty channel: with no pointer version
+      // there is nothing the tip can equal, so the job builds and flips.
+      if (item.channel !== "shadow") {
+        if (from === undefined) return refuse(400, "cursor_from_required");
+        // read-only (`pointerOf` would create the row; a refusal writes nothing)
+        if (stored === null && (s.pointer[item.channel]?.version_id ?? null) === null)
+          return refuse(409, "unchanged_without_pointer");
+      }
+      if (from !== undefined && from !== stored) {
+        return refuse(409, "cursor_moved", { cursor: stored });
       }
       const tip = req.tip;
       const moveCursor = (): void => {
         if (
-          item.channel !== "shadow" ||
-          shadowCursorMoveAllowed(s, now, from, tip, `${item.kind} ${item.item_id} unchanged`)
+          cursorMoveAllowed(
+            s,
+            item.channel,
+            now,
+            from,
+            tip,
+            `${item.kind} ${item.item_id} unchanged`,
+          )
         )
           s.cursor[item.channel] = tip;
       };
