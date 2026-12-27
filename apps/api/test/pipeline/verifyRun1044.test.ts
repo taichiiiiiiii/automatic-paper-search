@@ -531,7 +531,10 @@ describe("#1044: the start resolves A from R2 (refusals write nothing)", () => {
     ] as const) {
       const bucket = fakeBucket();
       const a = await gatedRun(bucket, aRecord(), A_BYTES, opts as never);
-      expect(a.out?.state, why).not.toBe("written");
+      // exit 1 with a passing gate still writes A's release: the run
+      // manifest's exit code is what refuses it; the others write none.
+      if (why === "exit 1") expect(a.out?.state, why).toBe("written");
+      else expect(a.out?.state, why).not.toBe("written");
       const { versionId, key } = await (
         await import("../../src/pipeline/run-release.js")
       ).releaseIdentity("shadow-0", A_RUN, A_STARTED);

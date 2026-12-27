@@ -1129,6 +1129,26 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 9. **終わり**: 毎回 `PIPELINE_ENABLED` を削除し、`/api/pipeline/status` が 404、生きているインスタンスが 0、本番の `/api/health` が受け付けることを確かめる。replay の run の版を `shadow-build` に渡さない（#994 のレビューから、run の記録の `promoted`・`promoted_tree` を目録の `replay` と `gate.json` の R2 customMetadata に付ける。付いた release は `shadow-build` が 409 `replay_release` で断り、`cf/shadow` にも DO にも何も書かない。逆に `replay-verdict` は P の組が付いた run だけを P の再生として受け、theme build の run や別の P' の再生は `not_a_replay` で何も記録しない）。
    - スモーク（`containerGateSmokeCli.ts --mode replay`）は P の tarball の配るファイルと門を通した木の違うパスを `PAPERPILOT_REPLAY_DIFF`（と `  differs: <path>` の行）に出す。
 
+## 運用: 段階 4 の準備 — 生成とは別の Container で版を確かめる verify の run（#1044、PR-d の前半）
+
+影だけ。Publisher・指し先・公開には触れない。V は A の版が R2 にできてから起動する（同時起動の `verify.prefetch` は後半の PR）。費用は 1 件 約 $0.008。
+
+前提（☐ 承認）: この PR の merge の後に `pipeline-deploy.yml` で Worker と image の両方を新しくする（古い Worker は `mode: "verify"` を 400 `invalid_gate` で断る。古い image は判定なしで版を書かない）。上の「有効にする」の後で。
+
+1. 両方の slot が `running: false`、ほかの run が動いていないことを確かめる。
+2. A: 上の「ゲートのある影の run と影の版（#884・#890）」の手順で、`gate` に `"code":"image"` を付けた theme build を `shadow-0` で回す。`/status` の `release.state` が `written`、`release.key` を控える（`AKEY`）。`summary.gate_verdict.verdict` が `pass` でなければ V は断られる（409 `verify_source_not_passed`）。
+3. V（A と同じ T、別の slot、新しい runId）:
+   ```bash
+   V=verify-$(date +%Y%m%d%H%M)
+   jq -n --arg r "$V" --arg a "$ARUN" --arg k "$AKEY" --arg t "$T" --arg tr "$TREE" '{slot:"shadow-1",runId:$r,lane:"background",args:[],
+     gate:{mode:"verify",tip:$t,tree:$tr,code:"image",verify_run:$a,verify_slot:"shadow-0",verify_manifest:$k}}' > body.json
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @body.json
+   ```
+   202 でなければ、答えの `error`（`verify_source_missing`・`_not_passed`・`_mismatch`・`_invalid`・`verify_check_failed`、design 57 §19.7.2 の表）を見る。何も書かれていない。
+4. 終わったら `/status`（本文 `{"slot":"shadow-1"}`）: `summary.gate_verdict` が `mode: "publish"`・`verdict: "pass"`、`summary.image_code` がある、`release.state: "written"`。Container のログに `PAPERPILOT_RUN_VERIFY {"base":"<T>","theme_files":<数>,...}`。目録を落として（読むだけ、上の手順 4 と同じ）`verify.run` = A、`verify.manifest_key` = `AKEY`、`gate_code: "image"`、`verify.aggregates_match` を見る（`false` は V の集計が A と違うという意味。PR-f の 10 組の一致で数える）。A と V の目録の theme ファイルの `sha256` が同じこと。
+5. V が落ちた・断られたら、新しい runId で 3 をやり直す（A の版は残る）。
+6. 後片付けは上と同じ（両方の slot を stop、`PIPELINE_ENABLED` を消す、`/status` が 404、Container 0 台、本番の `/api/health` が `accepting:true`）。結果は #1044 に日本語で書く。
+
 ## 運用: 段階 3 の A3・A4・A5 の練習 — 影のロールバックの仕事・自動修復・毎日の検査（#999）
 
 影（`cf/shadow`）の上だけの練習。develop・本番の指し先・公開には触れない（prod のチャネルは入力・DO・commit の client の 3 か所で断る）。design 57 D-57-25・26・27。前提は上の「theme-build の影」「取り込みの仕事を Container のゲートで確かめる」と同じ（#999 の PR がマージされ Workers Builds の deploy が済んだこと、`PUBLISHER_ENABLED=1`、Bearer のヘッダーのファイル、pipeline の `PIPELINE_ENABLED` は練習の間だけ）。**A3 → A5 の順に続けて行う**（A3 で切り替わった theme build の版 Vb が、A5 で戻す悪い版になる）。A4 は別の日でもよい。

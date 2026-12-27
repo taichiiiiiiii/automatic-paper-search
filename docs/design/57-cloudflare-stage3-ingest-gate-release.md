@@ -886,3 +886,38 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 | 報告のやり直し | 木の形は報告しない |
 | smoke | 追加の step のみ |
 
+#### 19.7.2 PR-d の前半: verify の run（#1044、prefetch なし）
+
+PR-d は 2 つに分けた。前半（この項）は V の run だけで、V は A の版が R2 にできてから起動する。後半（`verify.prefetch`）は下の「後半」。影だけで、Publisher の受け入れ（PR-e）・ゲートの中身・公開の基準は変えない。
+
+- **start の本文（V）**: `{"runId":"<V>","lane":"background","args":[],"slot":"<A と別の slot>","gate":{"mode":"verify","tip":"<T>","tree":"<T の木>","code":"image","verify_run":"<A の runId>","verify_slot":"<A の slot>","verify_manifest":"<A の /status の release.key>"}}`。鍵はちょうどこれだけ（`overlap`・`promoted`・`cursor` などは 400 `invalid_gate`）。`code` が `image` でなければ 400 `verify_needs_image`、`args`・`features` があれば 400 `verify_with_args`、`verify_run` が V 自身なら 400 `verify_self`。A の start の本文は今と同じ（A は何も知らない）。
+- **組を記録するのは DO**: V の start で DO が R2 だけから A を解く（`run-verify.ts` の `resolveVerifySource`）。A の run の目録（`shadow/<slot>/<A>/manifest.json`、DO が A の終わりに書いたもの）が `exitCode` 0・`gate_verdict` が publish の `pass`、`verify_manifest` が A の `slot`・runId・`startedAt` から決まる key（`releaseIdentity`）と同じ、版の目録の `queue_item_id`・`request_id`・`base_tip` = T・`files` の digest = A の判定の `files_sha256`、`replay`・`verify` の印が無く `removed` が空、のときだけ受ける。印（`VerifyMarker`: A の runId・slot・目録の key と sha256・判定の木と `files_sha256`・A の `features` と、そのうち影だけの機能で on のもの `shadow_only`・A の `int8_kernel`）は V の記録に置き、Container の env には mode と T だけを渡す（A の名前は Container に出ない）。
+- **断り**（何も書かない、Container は起動しない）: A の run の目録が無い（A が無い・まだ終わっていない・`verify_slot` が違う）= 409 `verify_source_missing`、A が失敗・中止・時間切れ・ゲートが pass でない・版が書かれなかった = 409 `verify_source_not_passed`、key・T・files が A のものでない = 409 `verify_source_mismatch`、A が theme build でない（replay・ingest・verify の版、削除あり、形が違う、大きすぎる）= 422 `verify_source_invalid`、R2 が読めない = 503 `verify_check_failed`。
+- **候補は Worker から**: Container は `GET /v1/verify/manifest` と `GET /v1/verify/object/<sha256>`（run-result の口）で読む。Worker は DO の記録の印を読み、R2 の A の目録が start の時の sha256 と同じか（違えば 409 `verify_source_changed`）、object が A の目録の名指すものか（無ければ 404 `not_in_source`）、R2 のバイトが名前の sha256・大きさと同じか（違えば 409 `object_corrupt`）を照らしてから渡す。V のゲートの段（`gatePhaseAt`）や summary の後は渡さない。Container 側も各 object の sha256・git blob・大きさを A の目録と照らし、違えば判定なし（`candidate_mismatch`）。
+- **V の中身**（`runContainerVerifyGate`）: 目録 → T（codeload）→ 候補 = A の目録の theme ファイルのうち T と blob が違うもの（`classifyReplayDiff` と同じ規則。削除・theme の外・変化なしは `not_a_candidate`）→ object → egress の鍵 → 固定の形（image のコードだけ）で publish の形のゲートを T の上で、A の event time で。集計 3 つは V のゲートが作り直す（A のものを使わない）。V の egress は codeload だけ。
+- **V の版**: DO が V の判定の木の theme ファイルを A の目録とバイト単位で比べ（違う・余分があれば `candidate_mismatch`、A の目録が変わっていれば `verify_source_changed`、記録に印が無ければ `verify_marker_missing`、どれも版なし）、通れば目録に `verify`（印 + `aggregates_match` = V の集計が A のものと同じか）、R2 の metadata に `verify_run`・`verify_slot`・`verify_manifest`・`verify_manifest_sha256`・`verify_shadow_only` を付ける。gate.json の metadata と V の run の目録の `verify` も記録からだけ書く（Container の summary は `verify` の鍵があれば丸ごと断る）。`gate_code_unconfirmed` などの image の形の規則は今のまま（V は確かめた `gate_code: image` が無ければ版を書かない）。int8 の計算方式は V では見ない（V は埋め込みを作らない。A の値は印に残る）。
+- **後の読み手**: `shadow-build`（`replay-verdict` の読み込みも同じ関数）は目録の `verify`、gate.json の `verify_*`（1 つだけでも）で 409 `verify_release`、`ingest-verdict`（ロールバックの仕事の入力も同じ）も同じ、Publisher DO の目録の確かめは `verify` のある目録を登録しない。V の run の目録に `verify` があるので、V を A として名指す start も断る。prod 側で V の版をどう数えるか（`shadow_only` の機能を使った A の版を断る、を含む）は PR-e。
+- **slot**: 今の slot は 2 つ。V は A と同じ slot でも別の slot でもよい（A が終わっていれば A の DO の記録は要らない。A の印は R2 の A の目録から読む）。A がまだ動いている slot への start は今と同じく 409。後半の prefetch では V は A と別の slot。
+- **やり直し（CX10）**: V が落ちた・断られたら、同じ A に新しい runId の V' を start する（A の版は R2 に残る。A の slot が別の run に使われた後でもよい、テスト）。
+- **大きさ**: A の run の目録は 64 KiB、版の目録は 1 MiB、object は 8 MiB まで（越えれば断る）。印の `features` は A の記録の検査済みの値、`int8_kernel` は 32 文字まで。summary の上限は今のまま。
+- **古い・新しい組み合わせ（閉じる側）**: 古い Worker は `mode: "verify"` を 400 `invalid_gate` で断る。新しい Worker と古い image: 古い包みは verify の mode を知らず ingest の解析で `usage`（判定なし）か、#1027 より前の image は `gate_code_unconfirmed`、閉包が違えば `code_drift`。どれも版なし（CX9、テスト）。新しい image と古い Worker は verify の env が来ない。
+- **既存の形**: publish・ingest・replay の env・記録・目録・要求は変えない（verify の鍵は verify の run にだけ付く。テストで env に `verify` の名前が無いことを固定）。
+
+**状態と失敗の表**:
+
+| 場面 | 結果 |
+|---|---|
+| A が無い・終わっていない・slot が違う | start 409 `verify_source_missing` |
+| A が失敗・中止・時間切れ・ゲート fail・版なし | start 409 `verify_source_not_passed` |
+| key・T・files が A のものでない | start 409 `verify_source_mismatch` |
+| A が replay・ingest・verify の版、削除あり、形が違う | start 422 `verify_source_invalid` |
+| R2 が読めない | start 503 `verify_check_failed` |
+| V の start の後に A の目録が変わった | 口が 409、Container は判定なし（`verify_source_failed`）、DO は `verify_source_changed` |
+| object が A のものでない・壊れている | 判定なし `candidate_mismatch`、版なし |
+| 候補が theme の変化でない | 判定なし `not_a_candidate` |
+| image が古い・閉包が違う・記録が確かめられない | 判定なし、または版なし（`usage`・`code_drift`・`gate_code_unconfirmed`） |
+| V が落ちた | 版なし。同じ A に V' を start |
+| V のゲートが fail | 判定（fail）は残る。版なし（`gate_not_pass`） |
+
+**後半（別の PR）: `verify.prefetch`**: V を A と同時に（別の slot で）起動し、T を先に取って戻し、A の版の目録ができるまで待つ。start の本文は `gate` に `prefetch: true`。DO は start で A の slot・runId だけを記録し（A の目録はまだ無い）、Container は T を戻した後に `GET /v1/verify/manifest` を待ちの答え（202）が終わるまで聞く。待ちの上限は A の lane の時間の上限 + 5 分。待つ間、Worker は A の slot の DO を読み、A が失敗・中止・断り・版を書かずに終わったら、または上限を過ぎたら V を止める（`verify_source_not_passed`・`verify_wait_timeout`、版なし）。A の版ができたら上の前半の解き方（`resolveVerifySource`）をそのまま使う。prefetch は start の本文で切れる（無ければ前半の形）。A の slot の DO を別の slot から読む道（`ctx.exports` の RPC）とその失敗の扱いを確かめる必要があり、この PR の大きさを越えるので分けた。
+
