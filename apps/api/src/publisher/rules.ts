@@ -1706,7 +1706,9 @@ function useTipBinding(
  * the evidence. Without the proof the refusal is the tripwire's old one
  * (409 `container_verdict_unprotected`): a version with no marker, or half
  * of one, never registers. Only `publish` jobs carry it: a Container ingest
- * or rollback (Vr, D-57-25 (2)) has no verify form and stays refused on prod.
+ * has no verify form and stays refused on prod. A rollback's Vr is outside
+ * this rule as before #1054 (D-57-38): the prod rollback job that brings it
+ * under its own rule (D-57-25 (2)) is a later PR, needed before prod opens.
  * Shadow never takes the proof (400) and is unchanged. The prod channel
  * itself stays closed by STAGE3_CHANNELS (publisher-object.ts), the commit
  * client's ref guard and the job inputs; this rule is what holds once they open.
