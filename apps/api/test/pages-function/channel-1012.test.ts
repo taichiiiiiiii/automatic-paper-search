@@ -153,7 +153,7 @@ describe("#1012 the channel comes from PP_THEME_FUNCTION", () => {
   });
 });
 
-describe("#1012 any throw in the entry falls back to the static files", () => {
+describe("#1012 a throw before serving is on falls back to the static files", () => {
   it("a throwing setting getter", async () => {
     const { onRequest } = await freshEntry();
     const p = probe(rel, "shadow");
@@ -180,16 +180,28 @@ describe("#1012 any throw in the entry falls back to the static files", () => {
     expect(p.nexts).toBe(1);
   });
 
-  it("a binding whose getter throws", async () => {
-    const { onRequest } = await freshEntry();
-    const p = probe(rel, "shadow");
-    Object.defineProperty(p.env, "RELEASES", {
-      get() {
-        throw new Error("no binding");
-      },
-    });
-    const res = await onRequest(p.ctx(LINEAGE));
-    expect(await res.text()).toBe("static");
+  it("a binding whose getter throws: 503 for P (#1025), the static files outside P", async () => {
+    for (const [path, want] of [
+      [LINEAGE, 503],
+      ["themes/index.txt", 200],
+    ] as const) {
+      const { onRequest } = await freshEntry();
+      const p = probe(rel, "shadow");
+      Object.defineProperty(p.env, "RELEASES", {
+        get() {
+          throw new Error("no binding");
+        },
+      });
+      const res = await onRequest(p.ctx(path));
+      expect(res.status, path).toBe(want);
+      if (want === 503) {
+        expect(res.headers.get("cache-control")).toBe("no-store");
+        expect(p.nexts).toBe(0);
+      } else {
+        expect(await res.text()).toBe("static");
+        expect(p.nexts).toBe(1);
+      }
+    }
   });
 });
 

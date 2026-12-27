@@ -182,6 +182,15 @@ export class ThemeDataServer {
 
   constructor(private readonly deps: ThemeDataDeps) {}
 
+  /**
+   * #1025: the manifest key of the version this isolate answers P from (null
+   * before the first good pointer read). Only the preview's diagnostic header
+   * reads it (entry.ts `PP_PREVIEW`); the answers themselves do not change.
+   */
+  get servingManifestKey(): string | null {
+    return this.current?.version.manifest_key ?? null;
+  }
+
   private async loadVersion(): Promise<void> {
     this.stats.pointerReads += 1;
     const p = await this.deps.pointer();
