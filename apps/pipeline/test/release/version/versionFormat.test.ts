@@ -277,6 +277,45 @@ describe("manifest paperpilot-release-v1 (design 57 §3.3)", () => {
     ])
       expect(validateManifest(bad).ok, JSON.stringify(bad.replay)).toBe(false);
   });
+  it("#947: int8_kernel is optional on shadow, one of three classes, and a prod publish/rebuild needs x64-vnni", () => {
+    const prod = {
+      ...manifestFor(files),
+      channel: "prod" as const,
+    };
+    const shadow = { ...manifestFor(files), image: null };
+    // shadow history (no field) and any class on shadow stay valid
+    expect(validateManifest(shadow)).toMatchObject({ ok: true });
+    for (const k of ["x64-vnni", "x64-maddubs", "unknown"] as const)
+      expect(validateManifest({ ...shadow, int8_kernel: k }), k).toMatchObject({ ok: true });
+    // prod publish / rebuild: only x64-vnni (a rebuild's other rules aside)
+    const kernelErrors = (v: ReturnType<typeof validateManifest>) =>
+      v.ok ? [] : v.errors.filter((e) => e.includes("int8_kernel"));
+    expect(validateManifest({ ...prod, int8_kernel: "x64-vnni" })).toMatchObject({ ok: true });
+    for (const kind of ["publish", "rebuild"] as const) {
+      expect(kernelErrors(validateManifest({ ...prod, kind, int8_kernel: "x64-vnni" }))).toEqual(
+        [],
+      );
+      for (const bad of [{}, { int8_kernel: "x64-maddubs" }, { int8_kernel: "unknown" }]) {
+        const v = validateManifest({ ...prod, kind, ...bad });
+        expect(kernelErrors(v), `${kind} ${JSON.stringify(bad)}`).toEqual([
+          "a prod publish/rebuild version needs int8_kernel x64-vnni",
+        ]);
+      }
+    }
+    // a prod ingest / rollback computes none: no kernel needed
+    for (const kind of ["ingest", "rollback"] as const)
+      expect(kernelErrors(validateManifest({ ...prod, kind })), kind).toEqual([]);
+    // a malformed value is refused everywhere
+    for (const bad of ["X64-VNNI", "", null, 1, ["x64-vnni"]])
+      expect(validateManifest({ ...shadow, int8_kernel: bad as never }).ok, String(bad)).toBe(
+        false,
+      );
+    // canonical bytes keep it (and leave it out when absent)
+    const m = { ...prod, int8_kernel: "x64-vnni" as const };
+    expect(JSON.parse(serializeManifest(m)).int8_kernel).toBe("x64-vnni");
+    expect(parseManifest(serializeManifest(m))).toMatchObject({ ok: true });
+    expect(Object.hasOwn(JSON.parse(serializeManifest(shadow)), "int8_kernel")).toBe(false);
+  });
   for (const [name, mutate] of broken) {
     it(`rejects: ${name}`, () => {
       const v = validateManifest(mutate(manifestFor(files)));

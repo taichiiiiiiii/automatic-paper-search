@@ -228,6 +228,8 @@ function writeRun(
       gates: GATE_IDS.map((g) => ({ id: g, result: "passed", ms: 0 })),
       held_themes: [],
       created_at: EVENT,
+      // #947: the pipeline DO's record of the Container's startup report.
+      int8_kernel: "x64-vnni",
     }),
   );
   bucket.set(

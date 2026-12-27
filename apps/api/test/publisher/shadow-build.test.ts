@@ -183,6 +183,8 @@ function writeRunRelease(
       gates: GATE_IDS.map((g) => ({ id: g, result: "passed", ms: 0 })),
       held_themes: [],
       created_at: EVENT,
+      // #947: the pipeline DO's record of the Container's startup report.
+      int8_kernel: "x64-vnni",
       ...opts.manifest,
     }),
   );
@@ -369,6 +371,68 @@ describe("runShadowBuild: a gated run's release → Publisher DO → cf/shadow",
     }
     expect(gh.requests).toHaveLength(0);
     expect(Object.keys(state().queue)).toHaveLength(0);
+  });
+
+  it("#947: a theme build's release from a non-x64-vnni Container (or none recorded) is refused before anything is queued or written", async () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ int8_kernel: "x64-maddubs" }, "int8_kernel_not_vnni"],
+      [{ int8_kernel: "unknown" }, "int8_kernel_unknown"],
+      // a release written before #947 (no field) is never committed now
+      [{ int8_kernel: undefined }, "int8_kernel_unrecorded"],
+      [{ int8_kernel: "avx512_vnni" }, "int8_kernel_invalid"],
+      [{ int8_kernel: ["x64-vnni"] }, "int8_kernel_invalid"],
+    ];
+    for (const [manifest, error] of cases) {
+      writeRunRelease(T, gated, { manifest });
+      const out = await runShadowBuild(deps(), input());
+      expect(out, JSON.stringify(manifest)).toMatchObject({ ok: false, stage: "release", error });
+      expect(gh.requests, error).toHaveLength(0);
+      expect(Object.keys(state().queue), error).toHaveLength(0);
+      expect(shadowTip()).toBeUndefined();
+    }
+    // the same release from an x64-vnni Container goes through
+    writeRunRelease(T, gated, { manifest: { int8_kernel: "x64-vnni" } });
+    expect(await runShadowBuild(deps(), input())).toMatchObject({ ok: true, state: "flipped" });
+  });
+
+  it("#947: an item queued before the field existed, claimed later, ends failed (not stuck)", async () => {
+    // The old run's release: a pre-#947 manifest (no int8_kernel) under its own key.
+    writeRunRelease(T, gated, { manifest: { int8_kernel: undefined } });
+    const oldVid = "v-20261226T000000Z-0dd947";
+    const oldKey = `releases/shadow/20261226T000000Z-${oldVid}.json`;
+    const m = JSON.parse(bucket.text(PIPE_KEY)!) as Record<string, unknown>;
+    bucket.set(
+      oldKey,
+      JSON.stringify({
+        ...m,
+        version_id: oldVid,
+        queue_item_id: "shadow-run-old-run",
+        request_id: "shadow-run-old-run",
+      }),
+    );
+    bucket.set(`shadow/${SLOT}/old-run/gate.json`, bucket.text(`shadow/${SLOT}/${RUN}/gate.json`)!);
+    await publisher("enqueue_container", {
+      kind: "publish",
+      channel: "shadow",
+      request_id: "shadow-run-old-run",
+      payload: { slot: SLOT, run_id: "old-run", manifest_key: oldKey, event_time: EVENT },
+    });
+    // Ours is from an x64-vnni Container: it is queued, but the older item is claimed first.
+    writeRunRelease(T, gated);
+    const out = await runShadowBuild(deps(), input());
+    expect(out).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "int8_kernel_unrecorded",
+      item_outcome: "failed",
+      request_id: "shadow-run-old-run",
+    });
+    const old = Object.values(state().queue).find((q) => q.request_id === "shadow-run-old-run")!;
+    expect(old.state).toBe("failed");
+    expect(shadowTip()).toBeUndefined();
+    expect(repoWrites()).toHaveLength(0);
+    // ours is still pending and goes through on the next call
+    expect(await runShadowBuild(deps(), input())).toMatchObject({ ok: true, state: "flipped" });
   });
 
   it("the manifest must be this run's pipeline shadow form", async () => {
