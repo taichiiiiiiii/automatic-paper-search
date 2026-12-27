@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 段階 3 PR8f-2: 影の版を本番とは別の URL（Pages の preview `cf-shadow`）で見る workflow（Refs #1025、design 57 D-57-33）
+
+- 手動の dispatch だけの workflow `cf-shadow-preview.yml`（`deploy`・`stop`・`cleanup`、develop から `confirm: cf-shadow` のときだけ）。preview の束（built site から配るパス P のファイルを除いたもの、P から作った `_routes.json`、Function、Pages の設定）を repo の外の一時ディレクトリで作り、`--branch=cf-shadow` で配る。binding（影のバケット `RELEASES`、本番 Worker の entrypoint `PublisherPointer` への service binding）と `PP_THEME_FUNCTION=shadow` は設定の `env.preview` にだけ置く。
+- 本番が変わらないことの証: 配る前に Pages の project を読み（binding の名前だけ）、本番の枝が `production` で Git の接続が無いときだけ進む。終わりに（失敗しても）本番の設定の指紋（本番の設定・本番の配備の ID・枝・ドメイン）と本番の URL の応答（ヘッダーと本文の sha256）を前と比べ、違えば失敗にする。本番の Pages の配備と同じ concurrency の列に入るので、その間に本番のリリースは入らない。
+- Function（#1017 のレビューの残り）: 配る channel が開いているとき、P の要求で予期しない throw は 503（`no-store`）。P の外だけ静的なファイルへ。指し先の 404 は本文が `no_pointer` のときだけ「指し先なし」、ほかの 404 は読み失敗。preview だけの設定 `PP_PREVIEW=1` で全ての答えに `x-robots-tag: noindex`、R2 から配った P には目録のキー `x-pp-manifest-key`。preview の `robots.txt` は全部 Disallow。
+- CI（`tests`）に本番 Worker の `wrangler deploy --dry-run`（`PublisherPointer` があり、Function のコードが無いこと）。`pointer_read` のテストに DO の alarm が動かないことを足した。
+- この PR では配備も dispatch もしていない。本番の Pages・公開データ・公開の基準は変わらない。
+
 ### Added — 段階 3 PR8f-1: Pages Function が読む指し先の読み口と、channel を設定で選ぶ形（Fixes #1012、design 57 D-57-30）
 
 - 本番 Worker に名前つき entrypoint `PublisherPointer` を足した。service binding からだけ呼べ（インターネットの URL は無い）、`PUBLISHER_ENABLED=1` の間だけ `GET /pointer?channel=shadow` に `{version_id, manifest_key}` だけを返す（ほかの channel は 400、指し先なしは 404、DO の誤りは 503、どれも `no-store`）。Publisher DO には読むだけの内部の op `pointer_read` を足した。
