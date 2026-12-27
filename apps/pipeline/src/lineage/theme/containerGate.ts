@@ -1143,11 +1143,13 @@ async function execRootFor(
   code: GateCodeRequest | undefined,
   appRoot: string,
   log: (line: string) => void,
+  imageCode?: string | null,
 ): Promise<((tree: string) => string) | undefined> {
   if (code === undefined || code === "tree") return undefined;
   if (code === "image") {
     const { imageCodeExecRoot } = await import("./containerGateCode.js");
-    return imageCodeExecRoot(appRoot, (line) => log(`${line}\n`));
+    // #1032: the startup digest the wrapper confirmed (null/absent = none to compare).
+    return imageCodeExecRoot(appRoot, (line) => log(`${line}\n`), imageCode ?? undefined);
   }
   throw new GateInputError("usage", "the gate's code form is neither tree nor image");
 }
@@ -1196,6 +1198,8 @@ export interface ContainerGateOptions {
    * code on T's data (`containerGateCode.ts`); `invalid` = no verdict (`usage`).
    */
   code?: GateCodeRequest;
+  /** #1032: the record digest the wrapper confirmed at startup; the gate refuses (`code_drift`) a re-read record that differs. */
+  imageCode?: string | null;
   /** #886 review: budgets (defaults GATE_TREE_MAX_BYTES / _RESTORE_ / _RUN_TIMEOUT_MS). */
   limits?: {
     treeMaxBytes?: number;
@@ -1248,7 +1252,7 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-gate-"));
     // #1027: an unknown code form is no verdict before the gate restores or runs anything.
-    const execRoot = await execRootFor(opts.code, opts.appRoot, log);
+    const execRoot = await execRootFor(opts.code, opts.appRoot, log, opts.imageCode);
     if (opts.writtenLineage === null || opts.slug === null) {
       return fail("no_output", "the theme CLI wrote no lineage");
     }
@@ -1431,6 +1435,8 @@ export interface ContainerIngestGateOptions {
   spawn?: SpawnFn;
   /** #1027: as for the publish form. */
   code?: GateCodeRequest;
+  /** #1032: the record digest the wrapper confirmed at startup; the gate refuses (`code_drift`) a re-read record that differs. */
+  imageCode?: string | null;
   limits?: ContainerGateOptions["limits"];
   now?: () => number;
   log?: (line: string) => void;
@@ -1475,7 +1481,7 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
   let parent: string | null = null;
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-ingest-"));
-    const execRoot = await execRootFor(opts.code, opts.appRoot, log);
+    const execRoot = await execRootFor(opts.code, opts.appRoot, log, opts.imageCode);
     const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
     const add = (k: keyof GatePhases, v: number) => {
       phases[k] = (phases[k] ?? 0) + v;
@@ -1715,6 +1721,8 @@ export interface ContainerReplayGateOptions {
   spawn?: SpawnFn;
   /** #1027: as for the publish form. */
   code?: GateCodeRequest;
+  /** #1032: the record digest the wrapper confirmed at startup; the gate refuses (`code_drift`) a re-read record that differs. */
+  imageCode?: string | null;
   limits?: ContainerGateOptions["limits"];
   now?: () => number;
   log?: (line: string) => void;
@@ -1768,7 +1776,7 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
   let parent: string | null = null;
   try {
     parent = mkdtempSync(join(opts.workParent, "paperpilot-replay-"));
-    const execRoot = await execRootFor(opts.code, opts.appRoot, log);
+    const execRoot = await execRootFor(opts.code, opts.appRoot, log, opts.imageCode);
     const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
     const add = (k: keyof GatePhases, v: number) => {
       phases[k] = (phases[k] ?? 0) + v;

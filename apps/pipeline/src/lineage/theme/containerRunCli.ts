@@ -931,6 +931,7 @@ export async function runIngest(
           // #895: the egress refuses the Pacer and every API host once T is restored.
           lockEgress: gateEgressLock(deps.url),
           ...(deps.code !== undefined ? { code: deps.code } : {}),
+          ...(deps.code === "image" && deps.imageCode ? { imageCode: deps.imageCode } : {}),
           ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
         });
   const exitCode = g.verdict === null ? 2 : 0;
@@ -1023,6 +1024,7 @@ export async function runReplay(
           // #895: the egress refuses the Pacer and every API host once T and P are restored.
           lockEgress: gateEgressLock(deps.url),
           ...(deps.code !== undefined ? { code: deps.code } : {}),
+          ...(deps.code === "image" && deps.imageCode ? { imageCode: deps.imageCode } : {}),
           ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
         });
   const exitCode = g.verdict === null ? 2 : 0;
@@ -1097,7 +1099,9 @@ export const RUN_GATE_CODE_LINE_PREFIX = "PAPERPILOT_RUN_GATE_CODE ";
  * same digest) goes in its summary. The pipeline DO writes a `gate_code:
  * image` release only with both (run-code.ts). No record: no report and no
  * digest (the gate itself refuses, `code_drift`); a failed report is said on
- * stderr and the run goes on (its release is then `gate_code_unconfirmed`).
+ * stderr and the run goes on (its release is then `gate_code_unconfirmed`);
+ * the POST is retried once with the same digest after a network failure or a
+ * 5xx (#1032), never after a 4xx.
  * The tree form (and `invalid`) reports nothing and prints nothing.
  */
 export async function prepareGateCode(
@@ -1129,20 +1133,29 @@ export async function prepareGateCode(
   }
   write(`${RUN_GATE_CODE_LINE_PREFIX}${JSON.stringify({ code, record_sha256: digest })}\n`);
   if (resultUrlText !== null) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
+    const target = new URL(`${RUN_CODE_PATH_PREFIX}${digest}`, resultUrlText).toString();
+    // #1032: ONE retry with the same digest, only after a network failure (no
+    // answer) or a 5xx; a 4xx is the DO's refusal and is final. The DO answers
+    // the same digest twice with ok (run-code.ts), so a lost answer is safe.
     let status: number | null = null;
-    try {
-      const res = await (deps.fetchImpl ?? fetch)(
-        new URL(`${RUN_CODE_PATH_PREFIX}${digest}`, resultUrlText).toString(),
-        { method: "POST", redirect: "manual", signal: controller.signal },
-      );
-      await res.body?.cancel();
-      status = res.status;
-    } catch {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
       status = null;
-    } finally {
-      clearTimeout(timer);
+      try {
+        const res = await (deps.fetchImpl ?? fetch)(target, {
+          method: "POST",
+          redirect: "manual",
+          signal: controller.signal,
+        });
+        await res.body?.cancel();
+        status = res.status;
+      } catch {
+        status = null;
+      } finally {
+        clearTimeout(timer);
+      }
+      if (status !== null && status < 500) break;
     }
     if (status !== 204)
       warn(`container-run: image code report not recorded (status ${status ?? "none"})\n`);
@@ -1283,6 +1296,7 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
       lockEgress: gateEgressLock(url),
       // #1027: the start body's code form (default: the tree form).
       code,
+      ...(code === "image" && imageCode !== null ? { imageCode } : {}),
     });
     summary.gate_verdict = g.summary;
     addGateStages(summary, g.stages_ms);

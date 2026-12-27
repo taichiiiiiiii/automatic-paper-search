@@ -311,13 +311,25 @@ export function execCopyProblems(image: ImageCodeRecord, exec: string): string[]
  * overlay and before any command). Checks, in order: the image's record,
  * T's data shape, T's drift set against the record, the copy against the
  * record — any problem is a `GateCodeError` (no verdict; nothing ran).
+ *
+ * #1032: `startupRecord` (the digest the wrapper confirmed at startup,
+ * `image_code`) is compared with the sha256 of the record read here, first of
+ * all: a different digest means the record changed between the report and the
+ * gate, so the gate would label a release with a record nobody confirmed —
+ * `code_drift`, no verdict. Absent = no startup digest to compare.
  */
 export function imageCodeExecRoot(
   appRoot: string,
   log: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
+  startupRecord?: string,
 ): (tree: string) => string {
   return (tree) => {
     const { record: image, sha256: recordSha256 } = readImageCode(appRoot);
+    if (startupRecord !== undefined && recordSha256 !== startupRecord)
+      throw new GateCodeError(
+        "code_drift",
+        `the image's ${IMAGE_CODE_FILE} changed after the wrapper confirmed it (startup ${startupRecord}, now ${recordSha256})`,
+      );
     const unsafe = unsafeTreeProblems(tree);
     if (unsafe.length > 0) throw new GateCodeError("unsafe_tree", unsafe.join("; "));
     const drift = codeDriftProblems(image, tree);

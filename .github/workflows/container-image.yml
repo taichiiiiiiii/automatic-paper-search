@@ -28,6 +28,8 @@ on:
       # gate / drift set they run (the image smoke below runs all three).
       - "apps/pipeline/src/lineage/theme/containerGateCode.ts"
       - "apps/pipeline/src/lineage/theme/imageCodeCli.ts"
+      # #1032: the wrapper's image-form entry smoke (a local stub result host).
+      - "apps/pipeline/src/lineage/theme/containerRunCodeSmokeCli.ts"
       - "apps/pipeline/src/release/gate/**"
       - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
@@ -425,6 +427,26 @@ jobs:
             echo "::error::a gate command used the global Pacer (see the lines above)"
             exit 1
           fi
+
+      - name: The wrapper's image form reports its code record before T's fetch (#1032)
+        run: |
+          # The REAL containerRunCli main with PAPERPILOT_RUN_GATE_CODE=image
+          # and the image's own record, against a stub result host on the
+          # container's loopback (no network, no secrets, USER node): the
+          # host must hold `POST /v1/code/<sha256 of the record file>` before
+          # T's first fetch and before the gate, the summary must name the
+          # same digest (`image_code`), and the gate must be given the image
+          # form and that digest. The theme CLI, T's fetch and the gate are
+          # stood in (they need the network).
+          set -euo pipefail
+          docker run --rm --network none --user node --entrypoint node "$IMAGE" --import tsx \
+            apps/pipeline/src/lineage/theme/containerRunCodeSmokeCli.ts 2>&1 | tee run-code-smoke.log
+          line="$(grep -E '^PAPERPILOT_RUN_CODE_SMOKE ' run-code-smoke.log | sed 's/^PAPERPILOT_RUN_CODE_SMOKE //')"
+          test -n "$line"
+          test "$(echo "$line" | jq -r .ok)" = true
+          rec_sha="$(docker run --rm --network none --entrypoint sha256sum "$IMAGE" /app/.paperpilot-image-code.json | cut -d" " -f1)"
+          test "$(echo "$line" | jq -r .record_sha256)" = "$rec_sha"
+          echo "$line" | jq -e --arg d "$rec_sha" '.requests | index("POST /v1/code/" + $d) != null and index("POST /v1/code/" + $d) < index("POST /v1/summary")'
 
       - name: PID 1 reaps orphans behind the entrypoint (#892)
         run: |
