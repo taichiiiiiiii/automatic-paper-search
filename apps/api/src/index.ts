@@ -17,7 +17,7 @@ import { runScheduled, type WatchdogKv } from "./watchdog/scheduled.js";
 export { Pacer } from "./durable/pacer-object.js";
 export { Publisher } from "./durable/publisher-object.js";
 export { QuotaCounter } from "./durable/quota-object.js";
-// #1012 (PR8f-1, D-57-29): the Pages Function's pointer read, reachable only
+// #1012 (PR8f-1, D-57-30): the Pages Function's pointer read, reachable only
 // through a service binding with `entrypoint: "PublisherPointer"` (not a URL).
 export { PublisherPointer } from "./pointer-entrypoint.js";
 

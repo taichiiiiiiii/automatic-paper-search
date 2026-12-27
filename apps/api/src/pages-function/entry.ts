@@ -21,7 +21,7 @@
  * here so this package needs no new types):
  * - `RELEASES`: the private R2 bucket (`releases/...json`, `objects/sha256/<hex>`)
  * - `PUBLISHER_POINTER`: the service binding to the production Worker's
- *   `PublisherPointer` entrypoint (D-57-29): `GET /pointer?channel=<c>`
+ *   `PublisherPointer` entrypoint (D-57-30): `GET /pointer?channel=<c>`
  *   answers `{version_id, manifest_key}` (routes/publisher-pointer.ts)
  */
 
@@ -58,7 +58,7 @@ export interface PagesContextLike {
 
 /**
  * #1012: the channels the Function may serve. Stage 4 adds "prod" here (with
- * its fast serving switch, D-57-29); until then `PP_THEME_FUNCTION=prod` is
+ * its fast serving switch, D-57-30); until then `PP_THEME_FUNCTION=prod` is
  * pass-through like any other value.
  */
 export const SERVING_CHANNELS: readonly FunctionChannel[] = Object.freeze(["shadow"]);

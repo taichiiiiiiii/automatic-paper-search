@@ -325,7 +325,7 @@ describe("#878 (b): clear_rollback_hold's reverted_tip binds the next build", ()
     // an ingest that claims "unchanged" at the (unchecked) develop tip
     await w.enqueueIngest();
     const j = await claimJob(w);
-    const u = await w.call("done", {
+    const u = await w.doneAsJob({
       lease_id: j.lease,
       outcome: "unchanged",
       tip: w.git.tip("develop"),

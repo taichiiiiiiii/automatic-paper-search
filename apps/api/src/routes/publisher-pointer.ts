@@ -1,4 +1,4 @@
-// design 57 §3.5・§12 PR8f-1 (#1012, D-57-29): the Publisher pointer read
+// design 57 §3.5・§12 PR8f-1 (#1012, D-57-30): the Publisher pointer read
 // for the Pages Function (`PUBLISHER_POINTER` in pages-function/entry.ts).
 //
 // NOT on the public route table (app.ts): it is served only by the

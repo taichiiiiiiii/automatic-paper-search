@@ -528,6 +528,21 @@ export class World {
     });
   }
 
+  /**
+   * #1013: `done` as the Worker's own job sends it. Off shadow an `unchanged`
+   * goes through the internal `done_internal` with the cursor proof (the DO's
+   * cursor now = what a job that just compared on GitHub would send); the
+   * public `done` refuses it (409 `unchanged_internal_only`). Other outcomes
+   * and shadow stay on the public op.
+   */
+  async doneAsJob(body: Json) {
+    if (this.channel === "shadow" || body.outcome !== "unchanged") return this.call("done", body);
+    return this.call("done_internal", {
+      ...body,
+      cursor_from: this.state().cursor[this.channel] ?? null,
+    });
+  }
+
   /** #963 3: the prod job's proofs for tip T (see `registerAsJob`). */
   prodProofs(tip: string): Json {
     const s = this.state();
@@ -778,12 +793,14 @@ export class World {
         sameTree(files, pointerFiles) &&
         kind !== "publish"
       ) {
-        await this.call(proved("done", cursorProof(T)), {
+        const u = await this.call(proved("done", cursorProof(T)), {
           lease_id: lease,
           outcome: "unchanged",
           tip: T,
           ...cursorProof(T),
         });
+        // #1013: off shadow a refused `unchanged` (no proof → public op) is not hidden.
+        if (u.status !== 200) return say(`unchanged-refused:${u.body.error}`);
         return say("unchanged");
       }
       let base = T;

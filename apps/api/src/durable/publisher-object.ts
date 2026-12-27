@@ -168,7 +168,7 @@ export const PUBLISHER_INTERNAL_OPS = [
   // #999 (A3 drill): only the theme-build shadow job calls it, when the operator asked for
   // `drill: "skip_flip"`; shadow only. Never in PUBLISHER_OPS (the public op answers 404).
   "drill_skip_flip",
-  // #1012 (PR8f-1, D-57-29): only the `PublisherPointer` entrypoint (the Pages Function's
+  // #1012 (PR8f-1, D-57-30): only the `PublisherPointer` entrypoint (the Pages Function's
   // service binding) calls it; read-only, answers `{version_id, manifest_key}` only.
   "pointer_read",
 ] as const;
@@ -617,7 +617,7 @@ export class Publisher {
 }
 
 /**
- * #1012 (PR8f-1, D-57-29, design 57 §3.5): the pointer read for the Pages
+ * #1012 (PR8f-1, D-57-30, design 57 §3.5): the pointer read for the Pages
  * Function. Read-only (never `pointerOf`, which creates a row), and the answer
  * is exactly `{ok, version_id, manifest_key}`: no epoch, cursor, queue,
  * ledger, hold or alert ever leaves through it.

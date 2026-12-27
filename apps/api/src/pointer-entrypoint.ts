@@ -1,4 +1,4 @@
-// design 57 §3.5・§12 PR8f-1 (#1012, D-57-29): the named entrypoint the Pages
+// design 57 §3.5・§12 PR8f-1 (#1012, D-57-30): the named entrypoint the Pages
 // Function's `PUBLISHER_POINTER` service binding targets
 // (`{binding, service: "paperpilot-themes", entrypoint: "PublisherPointer"}`,
 // wired in PR8f-2 for the `cf-shadow` preview only). A named entrypoint is
