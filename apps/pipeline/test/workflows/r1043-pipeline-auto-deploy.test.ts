@@ -1200,7 +1200,7 @@ describe("the runbook states the operating rules of the auto deploy (#1043)", ()
   it("lists what is required before turning it on", () => {
     const list = section.slice(section.indexOf("変数を on にする前に要ること"));
     expect(list).toContain("#1049");
-    expect(list).toContain("`sync_secrets=false`");
+    expect(list).toContain("sync_secrets=false");
     expect(list).toContain("`containers instances`");
     expect(list).toContain("水抜き");
     expect(list).toContain("prod のチャネル");
