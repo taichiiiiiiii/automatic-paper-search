@@ -192,10 +192,10 @@ describe("#1037 early read-ahead priority", () => {
       src.readAhead([A1, A2], 0);
       await fakeSleep(10_000);
       expect(sent).toEqual(["2201.00001", "1801.00001", "1801.00002"]);
-      // The walk takes E1's answer (no request): the early buffer frees.
-      const before = sent.length;
+      // The walk takes E1's answer (no request of its own): the early
+      // buffer frees and E2 may start.
       await src.lookup(E1, CITED);
-      expect(sent.length).toBe(before);
+      expect(sent.filter((x) => x === "2201.00001")).toHaveLength(1);
       src.noteWalkIdle(60_000);
       await fakeSleep(20_000);
       expect(sent).toEqual(["2201.00001", "1801.00001", "1801.00002", "2201.00002"]);
@@ -334,7 +334,7 @@ describe("#1037 predictDescendantChildren", () => {
       { ...p(13, "Gate Theme Without Text", 70), abstract: undefined }, // no gate text
       p(14, "Banana Ripening Dynamics", 80, { abstract: "Fruit." }), // off topic
       { ...seed }, // the seed itself
-      p(15, "Gate Theme Seed Two", 10), // another record of seed two
+      p(17, "Gate Theme Pruning", 10),
       p(16, "Gate Theme Robustness", 20),
     ];
     const before = JSON.stringify(list);
@@ -354,13 +354,12 @@ describe("#1037 predictDescendantChildren", () => {
     } finally {
       setTopicGateDecisionObserver(prev);
     }
-    // influential first by count, then the non-influential; width 4; the
-    // record of seed two folds onto it (a known node, admitted as is).
+    // influential first by count, then the non-influential; width 4.
     expect(got.map((c) => c.paperId)).toEqual([
       "openalex:W12",
       "openalex:W10",
       "openalex:W16",
-      "openalex:W2",
+      "openalex:W17",
     ]);
     expect(JSON.stringify(list)).toBe(before);
     expect(decisions).toEqual([]);

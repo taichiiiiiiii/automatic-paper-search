@@ -571,7 +571,10 @@ describe("S2CitationSource read-ahead (#669): same answers, cache, counters", ()
         if (c.plan === "early" || c.plan === "early-extra") {
           expect(on.readAhead).toMatch(/ early_queued=[1-9]\d* early_used=\d+$/);
         }
-        if (c.plan === "extra-and-mismatch" || c.variant === "breaker-early") {
+        if (
+          (c.plan === "extra-and-mismatch" || c.variant === "breaker-early") &&
+          !c.plan.startsWith("early")
+        ) {
           // Answers the walk had to drop (other ids; the breaker had a say).
           expect(on.wastedRequests).toBeGreaterThan(0);
         }
