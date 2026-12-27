@@ -64,6 +64,14 @@ export const VERIFY_POST_WAIT_MS = 45 * 60_000;
 export const PIPELINE_VERIFY_PREFETCH_MAX_RUN_MS = VERIFY_WAIT_MAX_MS + VERIFY_POST_WAIT_MS;
 /** After the DO ended the wait, a Container still running this long is destroyed by the alarm. */
 export const VERIFY_END_GRACE_MS = 60_000;
+/**
+ * A prefetch V is refused when A's own end lies this long before V's start: V
+ * starts together with A, so a successful A cannot end before V began. An A
+ * that did is an old run of the same runId's slot, not the build being verified.
+ */
+export const VERIFY_STALE_SOURCE_MS = 10 * 60_000;
+/** The R2 reads of one wait step (A's run manifest, the resolver's reads) are bounded together by this. */
+export const VERIFY_RESOLVE_TIMEOUT_MS = 30_000;
 /** One peek of A's Durable Object (a failed or slow one is retried at the next poll). */
 export const VERIFY_PEEK_TIMEOUT_MS = 10_000;
 
@@ -81,8 +89,21 @@ export interface VerifyWaitRecord {
   source_seen_at?: number;
   /** A's startedAt (A's record), once seen. */
   source_started_at?: number;
-  /** First peek that saw A's summary recorded (≤ one poll after A's summary). */
+  /**
+   * First peek that saw A's summary recorded (or its run manifest, which
+   * implies it). Stamped before the manifest branch, so it exists even when
+   * the first peek to see A's summary already sees the manifest too. First
+   * seen wins: a concurrent step cannot move or lose it.
+   */
   source_summary_seen_at?: number;
+  /**
+   * The last peek of A that saw NO summary (A's record, open). A's real
+   * summary lies in (source_summary_unseen_at, source_summary_seen_at]: the
+   * bracket of L2's start. Absent when the first peek of A already saw the
+   * summary (A finished before V's restore ended: L2 then only has an upper
+   * bound).
+   */
+  source_summary_unseen_at?: number;
   /** A's release resolved (the marker is in the record from here on). */
   resolved_at?: number;
   /** The DO ended the wait (`error` says why). */
@@ -152,6 +173,8 @@ export interface VerifyPeek {
     theme_build: boolean;
     ended: boolean;
     summary: boolean;
+    /** When A ended (A's record), else null. */
+    ended_at: number | null;
     /** A's run manifest is written (its release step finished before it). */
     manifest: boolean;
   };
@@ -189,6 +212,7 @@ export function peekVerifySource(
         record.snapshot === undefined,
       ended: record.endedAt !== undefined,
       summary: record.summary !== undefined,
+      ended_at: record.endedAt ?? null,
       manifest: record.manifestKey !== undefined,
     },
     consumed_at,
@@ -231,9 +255,17 @@ export function decideVerifyWait(input: {
     const seen = { ...wait, ...patch };
     if (!run.theme_build) return { kind: "end", error: "verify_source_invalid", patch };
     if (run.tip !== input.tip) return { kind: "end", error: "verify_source_mismatch", patch };
+    // A finished long before V started: not the build V was started with.
+    if (typeof run.ended_at === "number" && run.ended_at + VERIFY_STALE_SOURCE_MS < vStartedAt)
+      return { kind: "end", error: "verify_prefetch_stale_source", patch };
+    // L2's start: stamped before any branch below (a manifest implies a summary).
+    if (run.summary || run.manifest) {
+      if (wait.source_summary_seen_at === undefined) patch.source_summary_seen_at = now;
+    } else if (wait.source_summary_seen_at === undefined) {
+      patch.source_summary_unseen_at = now;
+    }
     if (run.manifest) return { kind: "resolve", startedAt: run.startedAt, final: true, patch };
     if (run.summary) {
-      if (wait.source_summary_seen_at === undefined) patch.source_summary_seen_at = now;
       const since = wait.source_summary_seen_at ?? now;
       if (now >= since + VERIFY_FINALIZE_MS)
         return { kind: "resolve", startedAt: run.startedAt, final: true, patch };
@@ -355,6 +387,8 @@ export async function advanceVerifyWait<R extends VerifyWaitRunRecord>(
     now: () => number;
     log?: (line: string) => void;
     peekTimeoutMs?: number;
+    /** All R2 reads of one step together (default {@link VERIFY_RESOLVE_TIMEOUT_MS}). */
+    resolveTimeoutMs?: number;
   },
   runId: string,
 ): Promise<VerifyWaitAnswer> {
@@ -388,20 +422,27 @@ export async function advanceVerifyWait<R extends VerifyWaitRunRecord>(
     let resolved: Awaited<ReturnType<typeof resolveVerifySource>>;
     try {
       const bucket = deps.bucket;
-      const startedAt =
-        step.startedAt ?? (bucket === undefined ? null : await sourceStartedAt(bucket, slot, run));
-      resolved =
-        startedAt === null
-          ? {
-              ok: false,
-              error: bucket === undefined ? "verify_check_failed" : "verify_source_missing",
-            }
-          : await resolveVerifySource(bucket, {
-              tip: gate.tip,
-              verify_run: run,
-              verify_slot: slot,
-              verify_manifest: (await releaseIdentity(slot, run, startedAt)).key,
-            });
+      // A hung R2 read must not hold the step (and the wrapper's poll): it is
+      // a `verify_check_failed` (the wait goes on) like a failed one.
+      resolved = await bounded(
+        (async (): Promise<Awaited<ReturnType<typeof resolveVerifySource>>> => {
+          const startedAt =
+            step.startedAt ??
+            (bucket === undefined ? null : await sourceStartedAt(bucket, slot, run));
+          return startedAt === null
+            ? {
+                ok: false,
+                error: bucket === undefined ? "verify_check_failed" : "verify_source_missing",
+              }
+            : await resolveVerifySource(bucket, {
+                tip: gate.tip,
+                verify_run: run,
+                verify_slot: slot,
+                verify_manifest: (await releaseIdentity(slot, run, startedAt)).key,
+              });
+        })(),
+        deps.resolveTimeoutMs ?? VERIFY_RESOLVE_TIMEOUT_MS,
+      );
     } catch {
       resolved = { ok: false, error: "verify_check_failed" };
     }
@@ -430,6 +471,24 @@ export async function advanceVerifyWait<R extends VerifyWaitRunRecord>(
   }
   const base = (after as R).verifyWait!;
   const nextWait: VerifyWaitRecord = { ...base, ...step.patch };
+  // First seen wins: a concurrent step that stamped these first (its `now` may
+  // be later than ours, or we peeked before it) is never moved or lost.
+  for (const k of ["source_seen_at", "source_started_at", "source_summary_seen_at"] as const)
+    if (base[k] !== undefined) nextWait[k] = base[k];
+  // The bracket's lower end: a step that peeked before A's summary cannot add
+  // one after another step saw the summary, and only moves it forward.
+  if (base.source_summary_seen_at !== undefined) {
+    if (base.source_summary_unseen_at === undefined) delete nextWait.source_summary_unseen_at;
+    else nextWait.source_summary_unseen_at = base.source_summary_unseen_at;
+  } else if (
+    base.source_summary_unseen_at !== undefined &&
+    step.patch.source_summary_unseen_at !== undefined
+  ) {
+    nextWait.source_summary_unseen_at = Math.max(
+      base.source_summary_unseen_at,
+      step.patch.source_summary_unseen_at,
+    );
+  }
   if (marker !== undefined) {
     nextWait.resolved_at = now;
     const next = { ...(after as R), verify: marker, verifyWait: nextWait };

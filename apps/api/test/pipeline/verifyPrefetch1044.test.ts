@@ -75,6 +75,8 @@ import {
   VERIFY_FINALIZE_MS,
   VERIFY_POLL_MS,
   VERIFY_POST_WAIT_MS,
+  VERIFY_RESOLVE_TIMEOUT_MS,
+  VERIFY_STALE_SOURCE_MS,
   VERIFY_START_WINDOW_MS,
   VERIFY_WAIT_GRACE_MS,
   VERIFY_WAIT_MAX_MS,
@@ -893,8 +895,10 @@ describe("#1044 prefetch: the wait (every end state)", () => {
     const bucket = fakeBucket();
     const a = slotA(aRecord(T0));
     a.store.consumed.set(A_RUN, T0);
-    await finishA(bucket, a);
     const { store: v } = await startV(bucket, T0);
+    // A still runs at V's first peek, then finishes: the bracket of L2's start
+    expect((await stepper(v, a, bucket)(T0 + 100_000)).state).toBe("waiting");
+    await finishA(bucket, a);
     await stepper(v, a, bucket)(T0 + 400_000);
     expect(await recordRunImageCode(v, V_RUN, CODE, () => 1)).toMatchObject({ ok: true });
     for (const b of Object.values(A_BYTES))
@@ -920,7 +924,13 @@ describe("#1044 prefetch: the wait (every end state)", () => {
     await finalizeShadowManifest(deps, V_RUN);
     const rm = JSON.parse(bucket.text(`shadow/shadow-1/${V_RUN}/manifest.json`)!);
     expect(rm.verify.run).toBe(A_RUN);
-    expect(rm.verify_wait).toMatchObject({ resolved_at: T0 + 400_000, summary_at: T0 + 450_000 });
+    expect(rm.verify_wait).toMatchObject({
+      resolved_at: T0 + 400_000,
+      summary_at: T0 + 450_000,
+      source_seen_at: T0 + 100_000,
+      source_summary_unseen_at: T0 + 100_000,
+      source_summary_seen_at: T0 + 400_000,
+    });
   });
 });
 
@@ -1082,6 +1092,7 @@ describe("#1044 prefetch: worker.ts (DO-to-DO peek, verifySourceFor, alarm)", ()
         theme_build: true,
         ended: true,
         summary: true,
+        ended_at: T0 + 300_000,
         manifest: true,
       },
       consumed_at: T0,
@@ -1115,5 +1126,226 @@ describe("#1044 prefetch: worker.ts (DO-to-DO peek, verifySourceFor, alarm)", ()
       ok: false,
       error: "verify_source_not_passed",
     });
+  });
+});
+
+// ------------------------------------------------------------ review fixes (M1, L-b, L-d, L-e, L-f)
+
+describe("#1044 prefetch review: L2's time fields, small guards", () => {
+  it("M1: A finishing between two peeks: the second stamps source_summary_seen_at (manifest branch too), the first left the unseen bracket", async () => {
+    const bucket = fakeBucket();
+    const a = slotA(aRecord(T0));
+    a.store.consumed.set(A_RUN, T0);
+    const { store: v } = await startV(bucket, T0);
+    const step = stepper(v, a, bucket);
+    expect((await step(T0 + 10_000)).state).toBe("waiting");
+    expect((await step(T0 + 15_000)).state).toBe("waiting");
+    expect(v.peek()!.verifyWait).toMatchObject({
+      source_seen_at: T0 + 10_000,
+      source_summary_unseen_at: T0 + 15_000,
+    });
+    expect(v.peek()!.verifyWait!.source_summary_seen_at).toBeUndefined();
+    await finishA(bucket, a); // summary AND manifest written at once
+    expect((await step(T0 + 20_000)).state).toBe("not_waiting");
+    const w = v.peek()!.verifyWait!;
+    expect(w.source_summary_seen_at).toBe(T0 + 20_000);
+    expect(w.source_summary_unseen_at).toBe(T0 + 15_000);
+    expect(w.resolved_at).toBe(T0 + 20_000);
+  });
+
+  it("M1: A finished before V's restore ended: the first peek stamps seen (no unseen); a summary without a manifest stamps it too", async () => {
+    const bucket = fakeBucket();
+    const a = slotA(aRecord(T0));
+    a.store.consumed.set(A_RUN, T0);
+    await finishA(bucket, a);
+    const { store: v } = await startV(bucket, T0 + 1_000);
+    expect((await stepper(v, a, bucket)(T0 + 50_000)).state).toBe("not_waiting");
+    const w = v.peek()!.verifyWait!;
+    expect(w).toMatchObject({ source_seen_at: T0 + 50_000, source_summary_seen_at: T0 + 50_000 });
+    expect(Object.hasOwn(w, "source_summary_unseen_at")).toBe(false);
+    // summary only (manifest not yet): the field exists and the unseen bracket stops
+    const b2 = fakeBucket();
+    const a2 = slotA(aRecord(T0));
+    a2.store.consumed.set(A_RUN, T0);
+    const { store: v2 } = await startV(b2, T0);
+    const step2 = stepper(v2, a2, b2);
+    await step2(T0 + 5_000);
+    await a2.store.put(aRecord(T0, { summary: summaryOf(verdictOf()) }));
+    await step2(T0 + 10_000);
+    await step2(T0 + 12_000);
+    expect(v2.peek()!.verifyWait).toMatchObject({
+      source_summary_unseen_at: T0 + 5_000,
+      source_summary_seen_at: T0 + 10_000,
+    });
+  });
+
+  it("M1: a poll and the alarm racing: the first-seen fields are neither moved nor lost by the slower step", async () => {
+    const bucket = fakeBucket();
+    const { store: v } = await startV(bucket, T0);
+    const open = peekVerifySource(aRecord(T0), A_RUN, T0);
+    const done = peekVerifySource(aRecord(T0, { summary: summaryOf(verdictOf()) }), A_RUN, T0);
+    let release!: () => void;
+    const hold = new Promise<void>((r) => {
+      release = r;
+    });
+    let n = 0;
+    const peek = async (): Promise<VerifyPeek> => {
+      n++;
+      if (n === 1) {
+        await hold; // the alarm's peek was taken before A's summary, and lands last
+        return open;
+      }
+      return done;
+    };
+    const mk = (now: number) =>
+      advanceVerifyWait(
+        { store: v, peek: peek as never, bucket: bucket as never, now: () => now },
+        V_RUN,
+      );
+    const slow = mk(T0 + 300_000);
+    expect((await mk(T0 + 200_000)).state).toBe("waiting");
+    release();
+    expect((await slow).state).toBe("waiting");
+    const w = v.peek()!.verifyWait!;
+    expect(w.source_seen_at).toBe(T0 + 200_000);
+    expect(w.source_summary_seen_at).toBe(T0 + 200_000);
+    expect(Object.hasOwn(w, "source_summary_unseen_at")).toBe(false);
+    expect(w.polls).toBe(2);
+    // and the other way round: a late slow step with an unseen stamp moves the bracket only forward
+    const { store: v2 } = await startV(fakeBucket(), T0);
+    let release2!: () => void;
+    const hold2 = new Promise<void>((r) => {
+      release2 = r;
+    });
+    let m = 0;
+    const peek2 = async (): Promise<VerifyPeek> => {
+      m++;
+      if (m === 1) await hold2;
+      return open;
+    };
+    const mk2 = (now: number) =>
+      advanceVerifyWait(
+        { store: v2, peek: peek2 as never, bucket: bucket as never, now: () => now },
+        V_RUN,
+      );
+    const slow2 = mk2(T0 + 100_000);
+    await mk2(T0 + 150_000);
+    release2();
+    await slow2;
+    expect(v2.peek()!.verifyWait).toMatchObject({
+      source_seen_at: T0 + 150_000,
+      source_summary_unseen_at: T0 + 150_000,
+    });
+  });
+
+  it("L-b: a start that begins during the alarm's wait step is re-armed, not stopped (even at the ceiling)", async () => {
+    const bucket = fakeBucket();
+    const { store: v } = await startV(bucket, T0);
+    const c = container(true);
+    const gate = { starting: false };
+    const at = T0 + PIPELINE_VERIFY_PREFETCH_MAX_RUN_MS + 1_000; // past the ceiling: only the re-check keeps it open
+    const r = await pipelineAlarm({
+      container: c,
+      store: v,
+      gate,
+      now: () => at,
+      advanceVerify: async () => {
+        gate.starting = true; // another start began while the step awaited A and R2
+      },
+    });
+    expect(r).toEqual({ ok: true, rescheduled: true });
+    expect(c.destroyed).toEqual([]);
+    expect(v.peek()!.endedAt).toBeUndefined();
+    const last = v.alarms.at(-1)!;
+    expect(last).toBeGreaterThan(at);
+    expect(last).toBeLessThanOrEqual(at + PIPELINE_SETTLE_MS);
+  });
+
+  it("L-d: a prefetch V refuses an A that ended long before V started (verify_prefetch_stale_source); one just inside the bound is not stale", async () => {
+    const bucket = fakeBucket();
+    const vAt = T0 + 3 * 60 * 60_000;
+    const a = slotA(
+      aRecord(T0, {
+        summary: summaryOf(verdictOf()),
+        endedAt: T0 + 60_000,
+        outcome: "exited",
+        exitCode: 0,
+      }),
+    );
+    a.store.consumed.set(A_RUN, T0);
+    const { store: v } = await startV(bucket, vAt);
+    expect(await stepper(v, a, bucket)(vAt + 10_000)).toEqual({
+      state: "ended",
+      error: "verify_prefetch_stale_source",
+    });
+    expect(v.peek()!.verify).toBeUndefined();
+    // control: A ended within the bound before V's start is a normal A
+    const b2 = fakeBucket();
+    const a2 = slotA(
+      aRecord(T0, {
+        summary: summaryOf(verdictOf()),
+        endedAt: T0 + 60_000,
+        outcome: "exited",
+        exitCode: 0,
+      }),
+    );
+    a2.store.consumed.set(A_RUN, T0);
+    const { store: v2 } = await startV(b2, T0 + 60_000 + VERIFY_STALE_SOURCE_MS);
+    expect((await stepper(v2, a2, b2)(T0 + 70_000 + VERIFY_STALE_SOURCE_MS)).state).not.toBe(
+      "ended",
+    );
+  });
+
+  it("L-e: the start refuses a prefetch V whose runId is its verify_run (even past the parser)", async () => {
+    const bucket = fakeBucket();
+    const c = container(false);
+    const store = memoryStore();
+    const spec = {
+      ...specOf({ ...BODY, gate: PREFETCH() }),
+      runId: A_RUN,
+      slot: "shadow-1" as const,
+    };
+    const r = await startPipelineRun(
+      {
+        container: c,
+        entrypoints,
+        store,
+        env: ENV,
+        gate: { starting: false },
+        now: () => T0,
+        bucket,
+      },
+      spec,
+    );
+    expect(r).toEqual({ status: 409, body: { ok: false, error: "verify_self" } });
+    expect(store.peek()).toBeNull();
+    expect(store.consumed.size).toBe(0);
+    expect(c.running).toBe(false);
+  });
+
+  it("L-f: an R2 read that never answers holds a wait step only VERIFY_RESOLVE_TIMEOUT_MS; the wait goes on and a later step resolves", async () => {
+    expect(VERIFY_RESOLVE_TIMEOUT_MS).toBeLessThan(VERIFY_POLL_MS * 10);
+    const real = fakeBucket();
+    const a = slotA(aRecord(T0));
+    a.store.consumed.set(A_RUN, T0);
+    await finishA(real, a);
+    const { store: v } = await startV(real, T0);
+    const hung = { get: () => new Promise(() => {}), head: () => new Promise(() => {}) };
+    const t = Date.now();
+    const r = await advanceVerifyWait(
+      {
+        store: v,
+        peek: a.peek as never,
+        bucket: hung as never,
+        now: () => T0 + 400_000,
+        resolveTimeoutMs: 20,
+      },
+      V_RUN,
+    );
+    expect(r.state).toBe("waiting");
+    expect(Date.now() - t).toBeLessThan(5_000);
+    expect(v.peek()!.verify).toBeUndefined();
+    expect((await stepper(v, a, real)(T0 + 405_000)).state).toBe("not_waiting");
+    expect(v.peek()!.verify?.run).toBe(A_RUN);
   });
 });

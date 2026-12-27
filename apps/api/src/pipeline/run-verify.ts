@@ -329,6 +329,7 @@ export type VerifyWaitEndError =
   | "verify_source_mismatch"
   | "verify_source_invalid"
   | "verify_source_replaced"
+  | "verify_prefetch_stale_source"
   | "verify_wait_timeout";
 
 /**
@@ -371,6 +372,7 @@ const LOOKUP_STATUS: Record<Exclude<VerifyLookup, { ok: true }>["error"], number
   verify_source_mismatch: 409,
   verify_source_invalid: 422,
   verify_source_replaced: 409,
+  verify_prefetch_stale_source: 409,
   verify_wait_timeout: 409,
 };
 

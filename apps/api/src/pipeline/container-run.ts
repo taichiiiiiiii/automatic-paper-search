@@ -487,7 +487,8 @@ export type StartResult =
           | "verify_source_not_passed"
           | "verify_source_release_skipped"
           | "verify_source_mismatch"
-          | "verify_prefetch_slot";
+          | "verify_prefetch_slot"
+          | "verify_self";
       };
     }
   | {
@@ -656,6 +657,9 @@ async function startLocked(
   const prefetch = spec.gate?.mode === "verify" && spec.gate.prefetch === true;
   if (prefetch && (spec.slot === undefined || spec.slot === spec.gate!.verify_slot))
     return { status: 409, body: { ok: false, error: "verify_prefetch_slot" } };
+  // #1044 review L-e: parseRunSpec refuses it too; a V can never wait for itself.
+  if (prefetch && spec.gate!.verify_run === spec.runId)
+    return { status: 409, body: { ok: false, error: "verify_self" } };
   if (spec.gate?.mode === "verify" && !prefetch) {
     const get = deps.bucket?.get;
     let resolved: Awaited<ReturnType<typeof resolveVerifySource>>;
@@ -816,6 +820,11 @@ async function startLocked(
   try {
     // #901: waits for the Container to come up (a new image's first boot
     // after a deploy took over 30 s); bounded, never a reason to fail.
+    // #1044 review L-g: a prefetch V's ceiling is longer than PIPELINE_MAX_RUN_MS
+    // (runCeiling), but this idle timeout stays PIPELINE_MAX_RUN_MS on purpose:
+    // a waiting V's object is polled every VERIFY_POLL_MS and its alarm fires
+    // every PIPELINE_SETTLE_MS, so it is never idle for that long; the ceiling
+    // alarm, not this timeout, bounds the run.
     await withStepTimeout(
       container.setInactivityTimeout(PIPELINE_MAX_RUN_MS),
       stepMs,
@@ -1079,7 +1088,7 @@ export async function pipelineAlarm(deps: {
   // writes its own ceiling alarm (or its rollback re-arms the previous
   // run's); the earlier alarm only re-checks and re-arms with
   // min(ceiling, now + settle).
-  if (deps.gate.starting) {
+  const rearmWhileStarting = async (): Promise<{ ok: true; rescheduled: true }> => {
     // #907 audit: never later than the stored run's ceiling (the start may
     // still answer 409/503 without writing its own alarm).
     const at = deps.now() + PIPELINE_SETTLE_MS;
@@ -1090,17 +1099,24 @@ export async function pipelineAlarm(deps: {
     const ceiling = bounds ? runCeiling(held) : Number.POSITIVE_INFINITY;
     await deps.store.setAlarm(Math.min(at, Math.max(ceiling, deps.now() + 1_000)));
     return { ok: true, rescheduled: true };
-  }
+  };
+  if (deps.gate.starting) return rearmWhileStarting();
   // #1044 (prefetch): a waiting V peeks A at every alarm too, so its wait
   // ends even when its wrapper stopped polling.
   const before = deps.advanceVerify === undefined ? null : await deps.store.get();
+  let stepped = false;
   if (deps.advanceVerify !== undefined && verifyWaiting(before)) {
+    stepped = true;
     try {
       await deps.advanceVerify(before!.runId);
     } catch {
       // the next alarm or poll retries; the ceiling still applies
     }
   }
+  // #1044 review L-b: the wait step awaited, so a start may have begun since
+  // the check above: look again after the settle time instead of stopping a
+  // run that is being replaced (stop would answer `starting`).
+  if (stepped && deps.gate.starting) return rearmWhileStarting();
   const cur = await deps.store.get();
   const now = deps.now();
   // #1044 (prefetch): the DO ended the wait (A failed, stopped, refused, gave
@@ -1129,7 +1145,8 @@ export async function pipelineAlarm(deps: {
     await deps.store.setAlarm(Math.min(runCeiling(cur), now + PIPELINE_SETTLE_MS));
     return { ok: true, rescheduled: true };
   }
-  // Not starting (checked above, no await since): stop cannot refuse.
+  // Not starting: checked above (and again after the wait step, the only
+  // await that reaches outside this object's storage): stop cannot refuse.
   await stopPipelineRun(deps, "timed_out");
   return { ok: true, rescheduled: false };
 }
