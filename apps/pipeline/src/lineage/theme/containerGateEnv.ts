@@ -63,6 +63,9 @@ export const RUN_RELEASE_DRAFT_PATH = "/v1/release/draft";
  * refuses the Pacer and every API host. 204 = locked.
  */
 export const RUN_GATE_PHASE_PATH = "/v1/phase/gate";
+/** #947: the wrapper's startup int8 kernel report (`POST <prefix><class>`, no
+ * body), pinned equal to the Worker's run-kernel.ts PIPELINE_KERNEL_PATH_PREFIX. */
+export const RUN_KERNEL_PATH_PREFIX = "/v1/kernel/";
 /** One stdout line with the release upload's counts. */
 export const RUN_RELEASE_LINE_PREFIX = "PAPERPILOT_RUN_RELEASE ";
 const SHA1_RE = /^[0-9a-f]{40}$/;

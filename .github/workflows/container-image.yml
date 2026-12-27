@@ -316,4 +316,12 @@ jobs:
           # #841: the wrapper reports the CLI's exit code in one summary line
           # (no result URL outside the Durable Object, so nothing is posted).
           grep -E '^[A-Z_]+ \{"schema":"pipeline-run-summary-v1","exitCode":2,' start.log
+          # #947: the wrapper classifies its int8 kernel first (localKernel()),
+          # and the class must be the one this runner's CPU flags give.
+          flags="$(grep -m1 '^flags' /proc/cpuinfo || true)"
+          if grep -qwE 'avx512_vnni|avx_vnni|amx_int8' <<<"$flags"; then expected=x64-vnni
+          elif grep -qw avx2 <<<"$flags"; then expected=x64-maddubs
+          else expected=unknown; fi
+          echo "runner int8 kernel: $expected"
+          grep -E "^PAPERPILOT_RUN_KERNEL \{\"kernel\":\"${expected}\"," start.log
 
