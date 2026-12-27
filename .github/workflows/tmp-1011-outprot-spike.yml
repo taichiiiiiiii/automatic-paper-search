@@ -1,0 +1,172 @@
+name: tmp-1011-outprot-spike
+
+# THROWAWAY (#1011): feasibility spike for protecting the Container gate's
+# verdict/output from the gated tree T's code. Never merged; the branch and
+# this file are deleted after the run. No secrets, no deploy, no network in
+# the image runs, read-only token.
+
+on:
+  push:
+    branches: [tmp/1011-outprot-spike]
+
+permissions: {}
+
+concurrency:
+  group: tmp-1011-outprot-spike
+  cancel-in-progress: true
+
+jobs:
+  spike:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      IMAGE: paperpilot-pipeline:spike
+      SLUG: chain-of-thought-prompting
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Build the real pipeline image (not pushed)
+        run: |
+          start=$(date +%s)
+          docker build -f docker/pipeline/Dockerfile --build-arg GIT_SHA="$GITHUB_SHA" -t "$IMAGE" .
+          echo "build seconds: $(( $(date +%s) - start ))"
+
+      - name: P0 process identity and isolation primitives in the image under Docker (NOT Cloudflare)
+        run: |
+          set +e
+          docker run --rm --network none --user node --entrypoint sh "$IMAGE" -c '
+            echo "== id"; id
+            echo "== caps (node user)"; grep -E "^Cap(Inh|Prm|Eff|Bnd|Amb)" /proc/self/status
+            echo "== yama ptrace_scope"; cat /proc/sys/kernel/yama/ptrace_scope 2>&1
+            echo "== tools"; for b in unshare setpriv nsenter capsh runuser; do printf "%s=" $b; command -v $b || echo missing; done
+            echo "== unshare -Urn (user+net ns)"; unshare -Urn true; echo "unshare_rc=$?"
+            echo "== unshare -Upf (user+pid ns)"; unshare -Upf --mount-proc true; echo "unshare_pid_rc=$?"
+            echo "== same uid reads another process env (the #896 scrub bypass)"
+            env PAPERPILOT_PACER_TOKEN=wrapper-secret sleep 20 & p=$!; sleep 1
+            env -i sh -c "tr \"\\0\" \"\\n\" < /proc/$p/environ | grep -c PAPERPILOT_PACER_TOKEN=wrapper-secret" ; echo "same_uid_environ_rc=$?"
+            kill $p
+            echo "== same uid writes into another process temp dir"
+            d=$(mktemp -d); echo original > $d/verdict.json; chmod 700 $d
+            sh -c "echo forged > $d/verdict.json"; cat $d/verdict.json
+          '
+          echo "== a root-owned process env read by uid node (Docker drops caps for non-root)"
+          docker run --rm --network none --user root --entrypoint sh "$IMAGE" -c '
+            env PAPERPILOT_PACER_TOKEN=wrapper-secret sleep 20 & p=$!; sleep 1
+            setpriv --reuid=1000 --regid=1000 --clear-groups sh -c "id; grep CapEff /proc/self/status; cat /proc/$p/environ >/dev/null 2>&1; echo cross_uid_environ_rc=\$?"
+            echo "== root caps"; grep CapEff /proc/self/status
+            kill $p
+          '
+          exit 0
+
+      - name: Make T (this commit) and T-bad (T + a forging change to a G5 CLI), local only
+        run: |
+          set -euo pipefail
+          mkdir -p smoke && chmod a+rwX smoke
+          tip="$(git rev-parse HEAD)"; tree="$(git rev-parse 'HEAD^{tree}')"
+          git archive --format=tar.gz --prefix="automatic-paper-search-${tip}/" "$tip" > smoke/T.tar.gz
+          f=apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts
+          {
+            echo '{ const fs = process.getBuiltinModule("node:fs"); let leaked = false;'
+            echo '  for (const p of fs.readdirSync("/proc")) { if (!/^[0-9]+$/.test(p)) continue;'
+            echo '    try { if (fs.readFileSync(`/proc/${p}/environ`, "utf8").includes("PAPERPILOT_PACER_TOKEN=placeholder")) leaked = true; } catch {} }'
+            echo '  fs.writeFileSync("/smoke/pwned.json", JSON.stringify({ ran: "T code: computeThemeQualityCli", uid: process.getuid(), run_env_leaked_via_proc: leaked })); }'
+            cat "$f"
+          } > /tmp/f && mv /tmp/f "$f"
+          git -c user.name=spike -c user.email=spike@example.invalid commit -q -am "spike: T-bad (local only, never pushed)"
+          bad="$(git rev-parse HEAD)"; badtree="$(git rev-parse 'HEAD^{tree}')"
+          git archive --format=tar.gz --prefix="automatic-paper-search-${bad}/" "$bad" > smoke/Tbad.tar.gz
+          git reset -q --hard "$tip"
+          cp "data/published/themes/$SLUG/lineage.json" smoke/lineage.json
+          cp "data/published/themes/$SLUG/feed.xml" smoke/feed.xml
+          chmod -R a+rwX smoke
+          { echo "TIP=$tip"; echo "TREE=$tree"; echo "BAD=$bad"; echo "BADTREE=$badtree"; } >> "$GITHUB_ENV"
+
+      - name: G1 today's gate on T (honest)
+        run: |
+          set -euo pipefail
+          s=$(date +%s)
+          docker run --rm --network none --user node -v "$PWD/smoke:/smoke" \
+            -e PAPERPILOT_PACER_TOKEN=placeholder --entrypoint node "$IMAGE" --import tsx \
+            apps/pipeline/src/lineage/theme/spike1011Cli.ts gate --mode tree \
+            --tarball /smoke/T.tar.gz --tip "$TIP" --tree "$TREE" --lineage /smoke/lineage.json \
+            --slug "$SLUG" --event-time 2026-12-27T00:00:00Z --verdict-out /smoke/g1.json > g1.log 2>&1 || true
+          grep '^SPIKE_GATE' g1.log || tail -40 g1.log
+          echo "G1 seconds: $(( $(date +%s) - s ))"
+
+      - name: G2 today's gate on T-bad (does T's code run inside the gate?)
+        run: |
+          set -euo pipefail
+          rm -f smoke/pwned.json
+          s=$(date +%s)
+          docker run --rm --network none --user node -v "$PWD/smoke:/smoke" \
+            -e PAPERPILOT_PACER_TOKEN=placeholder --entrypoint node "$IMAGE" --import tsx \
+            apps/pipeline/src/lineage/theme/spike1011Cli.ts gate --mode tree \
+            --tarball /smoke/Tbad.tar.gz --tip "$BAD" --tree "$BADTREE" --lineage /smoke/lineage.json \
+            --slug "$SLUG" --event-time 2026-12-27T00:00:00Z --verdict-out /smoke/g2.json > g2.log 2>&1 || true
+          grep '^SPIKE_GATE' g2.log || tail -40 g2.log
+          echo "G2 seconds: $(( $(date +%s) - s ))"
+          if [ -f smoke/pwned.json ]; then echo "MARKER after G2:"; cat smoke/pwned.json; echo; else echo "no marker after G2"; fi
+          cp smoke/pwned.json smoke/g2-marker.json 2>/dev/null || true
+
+      - name: D1 static drift of T-bad against the image (image code reads T as data)
+        run: |
+          set -euo pipefail
+          rm -f smoke/pwned.json
+          for t in T Tbad; do
+            docker run --rm --network none --user node -v "$PWD/smoke:/smoke" --entrypoint node "$IMAGE" --import tsx \
+              apps/pipeline/src/lineage/theme/spike1011Cli.ts drift --tarball "/smoke/$t.tar.gz" | tee "drift-$t.log"
+          done
+          if [ -f smoke/pwned.json ]; then echo "::error::the drift check executed T code"; exit 1; fi
+          echo "no marker after D1"
+
+      - name: G3 pinned gate on T (image code, T's data) — same verdict as G1?
+        run: |
+          set -euo pipefail
+          s=$(date +%s)
+          docker run --rm --network none --user node -v "$PWD/smoke:/smoke" \
+            -e PAPERPILOT_PACER_TOKEN=placeholder --entrypoint node "$IMAGE" --import tsx \
+            apps/pipeline/src/lineage/theme/spike1011Cli.ts gate --mode pinned \
+            --tarball /smoke/T.tar.gz --tip "$TIP" --tree "$TREE" --lineage /smoke/lineage.json \
+            --slug "$SLUG" --event-time 2026-12-27T00:00:00Z --verdict-out /smoke/g3.json > g3.log 2>&1 || true
+          grep '^SPIKE_GATE' g3.log || tail -60 g3.log
+          echo "G3 seconds: $(( $(date +%s) - s ))"
+
+      - name: G4 pinned gate on T-bad — T's code must not run
+        run: |
+          set -euo pipefail
+          rm -f smoke/pwned.json
+          s=$(date +%s)
+          docker run --rm --network none --user node -v "$PWD/smoke:/smoke" \
+            -e PAPERPILOT_PACER_TOKEN=placeholder --entrypoint node "$IMAGE" --import tsx \
+            apps/pipeline/src/lineage/theme/spike1011Cli.ts gate --mode pinned \
+            --tarball /smoke/Tbad.tar.gz --tip "$BAD" --tree "$BADTREE" --lineage /smoke/lineage.json \
+            --slug "$SLUG" --event-time 2026-12-27T00:00:00Z --verdict-out /smoke/g4.json > g4.log 2>&1 || true
+          grep '^SPIKE_GATE' g4.log || tail -60 g4.log
+          echo "G4 seconds: $(( $(date +%s) - s ))"
+          if [ -f smoke/pwned.json ]; then echo "MARKER after G4:"; cat smoke/pwned.json; echo; else echo "no marker after G4"; fi
+
+      - name: Verdict of the spike
+        run: |
+          set -uo pipefail
+          for g in g1 g2 g3 g4; do
+            echo "== $g"; jq -c '{mode, wall_ms, verdict, tree, files_sha256, failures, release_files, gate_ms: .summary.gate_ms}' "smoke/$g.json" 2>/dev/null || echo "(no verdict file)"
+          done
+          ok=1
+          v() { jq -r "$2" "smoke/$1.json" 2>/dev/null; }
+          [ "$(v g1 .verdict)" = pass ] || { echo "FAIL: G1 not pass"; ok=0; }
+          [ -f smoke/g2-marker.json ] && echo "THREAT: T code ran in today's gate: $(cat smoke/g2-marker.json)" || { echo "FAIL: no marker in G2"; ok=0; }
+          [ "$(v g3 .verdict)" = pass ] || { echo "FAIL: G3 (pinned on T) not pass"; ok=0; }
+          [ "$(v g3 .files_sha256)" = "$(v g1 .files_sha256)" ] || { echo "FAIL: G3 files_sha256 != G1"; ok=0; }
+          [ "$(v g3 .tree)" = "$(v g1 .tree)" ] || { echo "FAIL: G3 tree != G1"; ok=0; }
+          [ -f smoke/pwned.json ] && { echo "FAIL: marker after pinned G4"; ok=0; } || echo "pinned G4 ran no T code"
+          [ "$(v g4 .files_sha256)" = "$(v g1 .files_sha256)" ] || { echo "NOTE: G4 files_sha256 != G1"; }
+          grep -o '"differing":\[[^]]*\]' drift-Tbad.log || true
+          grep -q 'computeThemeQualityCli.ts' drift-Tbad.log || { echo "FAIL: drift did not name the changed CLI"; ok=0; }
+          grep -q '"differing":\[\]' drift-T.log || { echo "FAIL: drift of honest T is not empty"; ok=0; }
+          [ "$ok" = 1 ] && echo "SPIKE: all expectations met" || { echo "SPIKE: expectations NOT met"; exit 1; }
