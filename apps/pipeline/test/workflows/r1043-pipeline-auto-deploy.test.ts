@@ -38,6 +38,8 @@ const rel = relLayout("p5");
 const scratch = mkdtempSync(join(tmpdir(), "pp-1043-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 let seq = 0;
+/** A step that loops forever (a removed guard) is killed and fails the test. */
+const STEP_TIMEOUT_MS = 20_000;
 const freshDir = (name: string): string => {
   seq += 1;
   const d = join(scratch, `${name}-${seq}`);
@@ -373,6 +375,7 @@ describe("develop's tip is what gets deployed and stamped (#1043)", () => {
       cwd: repo,
       env: { PATH: process.env.PATH ?? "", GITHUB_OUTPUT: out, EVENT_SHA: "e".repeat(40) },
       encoding: "utf8",
+      timeout: STEP_TIMEOUT_MS,
     });
     expect(r.status, r.stderr).toBe(0);
     expect(readFileSync(out, "utf8")).toBe(`sha=${head}\n`);
@@ -459,6 +462,7 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
         ...(o.failList ? { FAIL_LIST: "1" } : {}),
       },
       encoding: "utf8",
+      timeout: STEP_TIMEOUT_MS,
     });
     const calls = readFileSync(log, "utf8").trim().split("\n").filter(Boolean);
     return { r, calls, out: r.stdout + r.stderr };
@@ -578,6 +582,7 @@ describe("the check of the live version after the deploy (#1043)", () => {
         GITHUB_STEP_SUMMARY: summary,
       },
       encoding: "utf8",
+      timeout: STEP_TIMEOUT_MS,
     });
     return {
       r,
@@ -680,6 +685,7 @@ if [ "$1 $2" = "issue list" ]; then printf '%s' "${open}"; fi`,
         RUN_URL: "https://example.invalid/run/1",
       },
       encoding: "utf8",
+      timeout: STEP_TIMEOUT_MS,
     });
     const body = (() => {
       try {
