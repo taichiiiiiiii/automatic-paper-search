@@ -138,6 +138,15 @@ export interface PipelineGateRequest {
    */
   promoted?: string;
   promoted_tree?: string;
+  /**
+   * #1027 (design 57 §19.6 PR-a, D-57-31): `"image"` = the gate's commands
+   * run from a copy of the IMAGE's code with only T's `data/` and `schemas/`
+   * (T's code is read, never run; any drift = no verdict). Any of the three
+   * forms may carry it. Absent = `"tree"` (today's form; a body's
+   * `code: "tree"` is stored as absent, so the default record, env and
+   * outputs are unchanged).
+   */
+  code?: "image";
 }
 
 /** #884: the wrapper's gate env (apps/pipeline containerGate.ts
@@ -156,8 +165,29 @@ export const PIPELINE_GATE_CURSOR_TREE_ENV = "PAPERPILOT_RUN_GATE_CURSOR_TREE";
 export const PIPELINE_GATE_MODE_REPLAY = "replay";
 export const PIPELINE_GATE_PROMOTED_ENV = "PAPERPILOT_RUN_GATE_PROMOTED";
 export const PIPELINE_GATE_PROMOTED_TREE_ENV = "PAPERPILOT_RUN_GATE_PROMOTED_TREE";
+/** #1027: apps/pipeline containerGateEnv.ts RUN_GATE_CODE_ENV / _IMAGE (pinned equal by a test). */
+export const PIPELINE_GATE_CODE_ENV = "PAPERPILOT_RUN_GATE_CODE";
+export const PIPELINE_GATE_CODE_IMAGE = "image";
 
 const GATE_SHA_RE = /^[0-9a-f]{40}$/;
+
+/**
+ * #1027: the optional `code` of any gate form — exactly `"tree"` or
+ * `"image"` (anything else, a non-string included, is refused: 400
+ * invalid_gate) — then the form itself without it. `"tree"` is the default
+ * and stored as absent.
+ */
+export function parseGateRequest(value: unknown): PipelineGateRequest | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  if (!Object.hasOwn(v, "code")) return parseGateForm(v);
+  if (v.code !== "tree" && v.code !== PIPELINE_GATE_CODE_IMAGE) return null;
+  // fromEntries defines own properties (a `__proto__` key stays a key the form refuses).
+  const rest = Object.fromEntries(Object.entries(v).filter(([k]) => k !== "code"));
+  const form = parseGateForm(rest);
+  if (form === null) return null;
+  return v.code === PIPELINE_GATE_CODE_IMAGE ? { ...form, code: PIPELINE_GATE_CODE_IMAGE } : form;
+}
 
 /**
  * #884: exactly `{tip, tree}` of 40 lower-case hex each; #921: plus an
@@ -165,9 +195,9 @@ const GATE_SHA_RE = /^[0-9a-f]{40}$/;
  * `{mode: "ingest", tip, tree, cursor, cursor_tree}` (no `overlap`: no CLI
  * to overlap with; cursor == tip needs the same tree). #992: or the replay
  * form, exactly `{mode: "replay", tip, tree, promoted, promoted_tree}` (P ≠ T
- * and P's tree ≠ T's). null = refused.
+ * and P's tree ≠ T's). null = refused. #1027: without `code` (see parseGateRequest).
  */
-export function parseGateRequest(value: unknown): PipelineGateRequest | null {
+function parseGateForm(value: unknown): PipelineGateRequest | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   const sha = (x: unknown): x is string => typeof x === "string" && GATE_SHA_RE.test(x);
@@ -448,6 +478,9 @@ export function pipelineContainerEnv(env: PipelineEnv, spec: PipelineRunSpec): C
       out[PIPELINE_GATE_PROMOTED_ENV] = spec.gate.promoted!;
       out[PIPELINE_GATE_PROMOTED_TREE_ENV] = spec.gate.promoted_tree!;
     }
+    // #1027: only the image form is named (absent = the tree form).
+    if (spec.gate.code === PIPELINE_GATE_CODE_IMAGE)
+      out[PIPELINE_GATE_CODE_ENV] = PIPELINE_GATE_CODE_IMAGE;
   }
   for (const [name, secret] of CONTAINER_KEY_PLACEHOLDERS) {
     if (secrets[secret] !== undefined) out[name] = EGRESS_KEY_PLACEHOLDER;

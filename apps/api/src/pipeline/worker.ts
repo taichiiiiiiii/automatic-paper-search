@@ -51,6 +51,7 @@ import {
   recordGatePhase,
 } from "./gate-phase.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "./routes.js";
+import { type ImageCodeReportResult, recordRunImageCode } from "./run-code.js";
 import { type KernelReportResult, type PipelineInt8Kernel, recordRunKernel } from "./run-kernel.js";
 import {
   finalizeShadowManifest,
@@ -169,6 +170,8 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
       { lock: (props) => this.stub(props).lockGatePhase(props.runId) },
       // #947: the wrapper's startup int8 kernel report (before the gate phase).
       { report: (props, kernel) => this.stub(props).recordKernel(props.runId, kernel) },
+      // #1027 (review M1): an image-form wrapper's record digest (before the gate phase).
+      { report: (props, digest) => this.stub(props).recordImageCode(props.runId, digest) },
     );
   }
 }
@@ -397,6 +400,15 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     return r;
   }
 
+  /** #1027 (review M1): the image-form wrapper's record digest (run-result /v1/code/<sha256>). */
+  async recordImageCode(runId: string, digest: string): Promise<ImageCodeReportResult> {
+    const r = await recordRunImageCode(this.store(), runId, digest, Date.now);
+    console.log(
+      `pipeline: run ${runId} image code ${digest.slice(0, 12)}: ${r.ok ? "recorded" : `refused ${r.error}`}`,
+    );
+    return r;
+  }
+
   /** #845: one output file of the running run → R2 (run-output.ts). */
   async storeOutput(
     runId: string,
@@ -469,6 +481,7 @@ interface PipelineStub {
   egressPhase(runId: string): Promise<EgressPhase>;
   lockGatePhase(runId: string): Promise<GatePhaseResult>;
   recordKernel(runId: string, kernel: PipelineInt8Kernel): Promise<KernelReportResult>;
+  recordImageCode(runId: string, digest: string): Promise<ImageCodeReportResult>;
   storeOutput(
     runId: string,
     name: PipelineOutputName,

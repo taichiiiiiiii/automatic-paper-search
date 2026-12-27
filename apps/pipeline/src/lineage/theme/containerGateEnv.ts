@@ -66,6 +66,9 @@ export const RUN_GATE_PHASE_PATH = "/v1/phase/gate";
 /** #947: the wrapper's startup int8 kernel report (`POST <prefix><class>`, no
  * body), pinned equal to the Worker's run-kernel.ts PIPELINE_KERNEL_PATH_PREFIX. */
 export const RUN_KERNEL_PATH_PREFIX = "/v1/kernel/";
+/** #1027 (review M1): an image-form wrapper's record digest (`POST <prefix><sha256>`,
+ * no body), pinned equal to the Worker's run-code.ts PIPELINE_CODE_PATH_PREFIX. */
+export const RUN_CODE_PATH_PREFIX = "/v1/code/";
 /** One stdout line with the release upload's counts. */
 export const RUN_RELEASE_LINE_PREFIX = "PAPERPILOT_RUN_RELEASE ";
 const SHA1_RE = /^[0-9a-f]{40}$/;
@@ -78,6 +81,34 @@ const SHA1_RE = /^[0-9a-f]{40}$/;
 export function gateOverlapEnabled(env: Readonly<Record<string, string | undefined>>): boolean {
   const v = env[RUN_GATE_OVERLAP_ENV];
   return v === undefined || v === "on";
+}
+
+/**
+ * #1027 (design 57 §19.6 PR-a, D-57-31): the gate's code form. Set by the
+ * pipeline Durable Object only (apps/api container-env.ts
+ * PIPELINE_GATE_CODE_ENV / _IMAGE; pinned equal by a test), to
+ * {@link RUN_GATE_CODE_IMAGE} for a start whose `gate` has `code: "image"`:
+ * every gate command then runs from a copy of the IMAGE's code with only T's
+ * `data/` and `schemas/` (containerGateCode.ts). Unset = `tree` (today's
+ * form: the commands run T's own code).
+ */
+export const RUN_GATE_CODE_ENV = "PAPERPILOT_RUN_GATE_CODE";
+export const RUN_GATE_CODE_IMAGE = "image";
+
+/** #1027: the form a run asked for; `invalid` = any other value (no verdict, `usage`). */
+export type GateCodeRequest = "tree" | "image" | "invalid";
+
+/**
+ * #1027: unset = `tree`; exactly `image` = `image`; anything else is
+ * `invalid` — never a silent fall back to the tree form (the image form is
+ * the protected one, so a typo must not run T's code).
+ */
+export function gateCodeRequest(
+  env: Readonly<Record<string, string | undefined>>,
+): GateCodeRequest {
+  const v = env[RUN_GATE_CODE_ENV];
+  if (v === undefined) return "tree";
+  return v === RUN_GATE_CODE_IMAGE ? "image" : "invalid";
 }
 
 /** The run's gate request from env, or null (no gate). */

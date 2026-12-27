@@ -217,7 +217,7 @@ export interface OutputRecord {
   endedAt?: number;
   outputs?: ShadowObject[];
   /** #992: the start body's gate (trusted: the DO's own record, never the Container's). */
-  gate?: { mode?: string; promoted?: string; promoted_tree?: string };
+  gate?: { mode?: string; promoted?: string; promoted_tree?: string; code?: string };
   /** #847: once the summary is recorded the manifest is being written; no
    * later upload may land outside it. */
   summary?: unknown;
@@ -273,6 +273,22 @@ export function replayMarkerMetadata(
   };
 }
 
+/** #1027: R2 customMetadata name of a run's code form (only `image` is ever written). */
+export const GATE_CODE_META = "gate_code";
+
+/**
+ * #1027 (design 57 §19.6 PR-a): the code-form marker of a run started with
+ * `gate.code: "image"` (from its start body, i.e. the DO's record — never
+ * from an upload or the Container's summary); empty for any other run, so a
+ * tree-form run's objects are written exactly as before. It says what the
+ * start ASKED for: only a release manifest's `gate_code` (+
+ * `gate_code_record`) says the wrapper confirmed it ran that form (review
+ * M1, run-code.ts).
+ */
+export function gateCodeMetadata(gate: { code?: string } | undefined): Record<string, string> {
+  return gate?.code === "image" ? { [GATE_CODE_META]: "image" } : {};
+}
+
 export async function recordRunOutput<R extends OutputRecord>(
   deps: { store: OutputStore<R>; bucket: ShadowBucket | undefined },
   runId: string,
@@ -309,6 +325,8 @@ export async function recordRunOutput<R extends OutputRecord>(
         sha256,
         // #992: the replay marker, from the run record (never the upload).
         ...(name === "gate.json" ? replayMarkerMetadata(cur.gate) : {}),
+        // #1027: the code form, from the run record (never the upload).
+        ...(name === "gate.json" ? gateCodeMetadata(cur.gate) : {}),
       },
       onlyIf: createOnly(),
     });
@@ -368,6 +386,9 @@ export interface ShadowManifest {
   /** #847: names still reserved but not stored when the manifest was
    * written (a write that outlived the wait). Never in `files`. */
   notStored: string[];
+  /** #1027: present ONLY for a run started with `gate.code: "image"` (its
+   * record: the form ASKED for; the release manifest is the confirmed label). */
+  gate_code?: "image";
 }
 
 export function buildShadowManifest(
@@ -391,6 +412,7 @@ export function buildShadowManifest(
       .filter((o) => o.stored)
       .map((o) => ({ name: o.name, key: o.key, sha256: o.sha256, bytes: o.bytes })),
     notStored: (record.outputs ?? []).filter((o) => !o.stored).map((o) => o.name),
+    ...(record.gate?.code === "image" ? { gate_code: "image" as const } : {}),
   };
 }
 

@@ -87,6 +87,18 @@ export interface ReleaseManifest {
    * written before #947 lack it.
    */
   int8_kernel?: ReleaseInt8Kernel;
+  /**
+   * #1027 (design 57 §19.6 PR-a, D-57-31): `image` = the Container gate ran
+   * the image's own code on T's data (the pipeline DO's record of the start
+   * body, never the Container's word). Absent = the tree form.
+   */
+  gate_code?: "image";
+  /**
+   * #1027 (review M1): with `gate_code` only (and always with it) — the
+   * sha256 of the image's code record the wrapper confirmed to the pipeline
+   * DO before the gate phase.
+   */
+  gate_code_record?: string;
 }
 
 /** #947: the int8 kernel classes (#902) plus `unknown`. */
@@ -221,6 +233,8 @@ export function canonicalManifest(m: ReleaseManifest): ReleaseManifest {
       ? { replay: { promoted: m.replay.promoted, promoted_tree: m.replay.promoted_tree } }
       : {}),
     ...(m.int8_kernel !== undefined ? { int8_kernel: m.int8_kernel } : {}),
+    ...(m.gate_code !== undefined ? { gate_code: m.gate_code } : {}),
+    ...(m.gate_code_record !== undefined ? { gate_code_record: m.gate_code_record } : {}),
   };
 }
 
@@ -257,8 +271,16 @@ const TOP_KEYS = new Set([
   "created_at",
   "replay",
   "int8_kernel",
+  "gate_code",
+  "gate_code_record",
 ]);
-const OPTIONAL_KEYS = new Set(["created_at", "replay", "int8_kernel"]);
+const OPTIONAL_KEYS = new Set([
+  "created_at",
+  "replay",
+  "int8_kernel",
+  "gate_code",
+  "gate_code_record",
+]);
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -467,6 +489,16 @@ export function validateManifest(value: unknown): ValidationResult {
     v.int8_kernel !== "x64-vnni"
   )
     err("a prod publish/rebuild version needs int8_kernel x64-vnni");
+  // #1027: the code form is written only as `image` (absent = the tree form).
+  if (v.gate_code !== undefined && v.gate_code !== "image") err("bad gate_code");
+  // #1027 (review M1): the confirmed record digest goes with `image`, never alone.
+  if (
+    v.gate_code_record !== undefined &&
+    (typeof v.gate_code_record !== "string" || !/^[0-9a-f]{64}$/.test(v.gate_code_record))
+  )
+    err("bad gate_code_record");
+  if ((v.gate_code === undefined) !== (v.gate_code_record === undefined))
+    err("gate_code and gate_code_record go together");
   return errors.length === 0
     ? { ok: true, manifest: v as unknown as ReleaseManifest }
     : { ok: false, errors };

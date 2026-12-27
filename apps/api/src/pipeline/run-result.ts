@@ -26,6 +26,12 @@ import {
 } from "./container-env.js";
 import { type GatePhaseResult, PIPELINE_GATE_PHASE_PATH } from "./gate-phase.js";
 import {
+  IMAGE_CODE_DIGEST_RE,
+  type ImageCodeReportResult,
+  imageCodeOfPath,
+  PIPELINE_CODE_PATH_PREFIX,
+} from "./run-code.js";
+import {
   type KernelReportResult,
   kernelOfPath,
   PIPELINE_KERNEL_PATH_PREFIX,
@@ -86,6 +92,9 @@ export interface RunSummary {
   /** #570: where the run's time went (`@paperpilot/core/run-timing`), numbers
    * under fixed names only. Report only. */
   timing?: RunTiming;
+  /** #1027 (review M1): an image-form wrapper's record digest (run-code.ts);
+   * a release of an image-form run needs it equal to the run record's. */
+  image_code?: string;
 }
 
 /** #884: apps/pipeline containerGate.ts GateVerdictSummary (a test pins the keys). */
@@ -147,6 +156,11 @@ export const GATE_ERROR_REASONS = [
   "egress_lock_failed",
   // #992: a replay whose P^..P is not a theme promote (gate not run)
   "not_a_promote",
+  // #1027: the image form refused T: its gate code is not the image's (or the
+  // image has no valid record of its own code); nothing of T ran
+  "code_drift",
+  // #1027: the image form refused T: its data/ or schemas/ is not plain files
+  "unsafe_tree",
 ] as const;
 const GATE_VERDICT_KEYS = [
   "verdict",
@@ -367,6 +381,8 @@ const OPTIONAL_SUMMARY_KEYS = [
   "batch_sensitivity",
   "gate_verdict",
   "timing",
+  // #1027: an image-form wrapper only (absent from every tree-form summary)
+  "image_code",
 ];
 /** A restore longer than this is not a plausible snapshot restore. */
 export const MAX_RESTORE_MS = 30 * 60_000;
@@ -399,6 +415,11 @@ export function parseRunSummary(value: unknown): RunSummary | null {
   if (!boundedInt(v.duration, 2 * PIPELINE_MAX_RUN_MS)) return null;
   if (Object.hasOwn(v, "restore") && v.restore !== null && !boundedInt(v.restore, MAX_RESTORE_MS))
     return null;
+  if (
+    Object.hasOwn(v, "image_code") &&
+    (typeof v.image_code !== "string" || !IMAGE_CODE_DIGEST_RE.test(v.image_code))
+  )
+    return null;
   let drift: EmbeddingDriftSummary | null | undefined;
   if (Object.hasOwn(v, "embedding_drift")) {
     drift = v.embedding_drift === null ? null : parseEmbeddingDrift(v.embedding_drift);
@@ -428,6 +449,7 @@ export function parseRunSummary(value: unknown): RunSummary | null {
   if (drift !== undefined) summary.embedding_drift = drift;
   if (sensitivity !== undefined) summary.batch_sensitivity = sensitivity;
   if (gateVerdict !== undefined) summary.gate_verdict = gateVerdict;
+  if (Object.hasOwn(v, "image_code")) summary.image_code = v.image_code as string;
   // #570: observation only, so unlike the keys above a bad value does not
   // refuse the run's summary: only known numeric fields are copied.
   if (Object.hasOwn(v, "timing")) {
@@ -511,6 +533,11 @@ export interface RunKernelSink {
   report(props: RunResultProps, kernel: PipelineInt8Kernel): Promise<KernelReportResult>;
 }
 
+/** #1027: the image-code half of the channel (run-code.ts). */
+export interface RunCodeSink {
+  report(props: RunResultProps, digest: string): Promise<ImageCodeReportResult>;
+}
+
 /** One request through the run-result intercept. */
 export async function handleRunResult(
   request: Request,
@@ -520,6 +547,7 @@ export async function handleRunResult(
   release?: RunReleaseSink,
   phase?: RunGatePhaseSink,
   kernel?: RunKernelSink,
+  code?: RunCodeSink,
 ): Promise<Response> {
   const p = (typeof props === "object" && props !== null ? props : {}) as Record<string, unknown>;
   if (typeof p.doId !== "string" || p.doId === "" || typeof p.runId !== "string" || p.runId === "")
@@ -581,6 +609,22 @@ export async function handleRunResult(
     if (request.method !== "POST") return reply(405, "method_not_allowed");
     await request.body?.cancel();
     const recorded = await kernel.report({ doId: p.doId, runId: p.runId }, k);
+    return recorded.ok ? reply(204) : reply(409, recorded.error);
+  }
+  // #1027 (review M1): an image-form wrapper's confirmation (POST
+  // /v1/code/<sha256>, no query, no body); recorded once, before the gate phase.
+  if (code !== undefined && url.pathname.startsWith(PIPELINE_CODE_PATH_PREFIX)) {
+    const d = imageCodeOfPath(url.pathname);
+    if (
+      d === null ||
+      url.protocol !== "http:" ||
+      url.hostname !== PIPELINE_RESULT_HOST ||
+      url.search !== ""
+    )
+      return reply(404, "not_found");
+    if (request.method !== "POST") return reply(405, "method_not_allowed");
+    await request.body?.cancel();
+    const recorded = await code.report({ doId: p.doId, runId: p.runId }, d);
     return recorded.ok ? reply(204) : reply(409, recorded.error);
   }
   // The intercept matched the hostname; the URL comes from the Host header.

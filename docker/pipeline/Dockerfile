@@ -62,6 +62,15 @@ RUN pnpm install --frozen-lockfile \
 RUN pnpm exec tsx apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts data/state/lineage-cache/models \
     && pnpm exec tsx apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts data/state/lineage-cache/models --offline
 
+# #1027 (design 57 §19.6 PR-a, D-57-31): the image's record of its own gate
+# code — this build's revision and the sha256 of every file of its drift set
+# (release/gate driftSet.ts). The Container gate's image form (start body
+# `gate.code: "image"`) runs the gate commands from a copy of THIS code and
+# refuses (`code_drift`) a tree T whose drift set differs from the record.
+# Root-owned like the code. A deploy that passes no GIT_SHA records `unknown`.
+RUN pnpm exec tsx apps/pipeline/src/lineage/theme/imageCodeCli.ts --revision "${GIT_SHA}" \
+    && test -s /app/.paperpilot-image-code.json
+
 # Code stays root-owned (read-only to the run); only data/ is writable.
 RUN mkdir -p data/published data/state/lineage-cache \
     && chown -R node:node data
