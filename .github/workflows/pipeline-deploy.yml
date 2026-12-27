@@ -221,6 +221,10 @@ jobs:
           deadline=$((SECONDS + IDLE_WAIT_SECONDS))
           while :; do
             read_to "$RUNNER_TEMP/instances.json" pnpm exec wrangler containers instances "$app" -c wrangler.pipeline.jsonc --json
+            if ! jq -e '(if type == "array" then . else .instances end) | type == "array"' "$RUNNER_TEMP/instances.json" > /dev/null; then
+              echo "::error::the Container instance list is not a list; not deploying"
+              exit 1
+            fi
             # Idle = no instance (inactive) or one that has ended. Anything
             # else, unknown states included, counts as a live run.
             busy="$(jq -r '(if type == "array" then . else .instances end)

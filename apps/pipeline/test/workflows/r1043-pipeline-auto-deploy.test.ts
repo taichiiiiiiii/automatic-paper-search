@@ -405,6 +405,7 @@ function fakeCloudflare(dir: string): string {
 case "$*" in
   *"containers list"*) [ -n "\${FAIL_LIST:-}" ] && exit 1; printf '%s' "$APPS" ;;
   *"containers instances"*)
+    [ -n "\${FAIL_INST:-}" ] && exit 1
     n=$(cat "$INST_DIR/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$INST_DIR/n"
     f="$INST_DIR/$n.json"; [ -f "$f" ] || f="$INST_DIR/last.json"
     cat "$f" ;;
@@ -437,6 +438,7 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
     instances: string[];
     budget?: string;
     failList?: boolean;
+    failInstances?: boolean;
   }) => {
     const dir = freshDir("wait");
     const bin = fakeCloudflare(dir);
@@ -460,6 +462,7 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
         IDLE_WAIT_SECONDS: o.budget ?? "6000",
         IDLE_POLL_SECONDS: "30",
         ...(o.failList ? { FAIL_LIST: "1" } : {}),
+        ...(o.failInstances ? { FAIL_INST: "1" } : {}),
       },
       encoding: "utf8",
       timeout: STEP_TIMEOUT_MS,
@@ -516,6 +519,17 @@ describe("the wait for live Container runs before the deploy (#1043)", () => {
     expect(runWait({ apps: appsJson([APP]), instances: [], failList: true }).r.status).not.toBe(0);
     expect(runWait({ apps: "not json", instances: [slots("inactive")] }).r.status).not.toBe(0);
     expect(runWait({ apps: appsJson([APP]), instances: ["<html>"] }).r.status).not.toBe(0);
+    // The instance list itself cannot be read, or is no list: never "idle".
+    const unreadable = runWait({ apps: appsJson([APP]), instances: [], failInstances: true });
+    expect(unreadable.r.status).not.toBe(0);
+    expect(unreadable.calls.filter((c) => c.startsWith("sleep"))).toEqual([
+      "sleep 10",
+      "sleep 10",
+      "sleep 10",
+    ]);
+    for (const body of ["", "{}", "null", '{"instances": null}', '"x"']) {
+      expect(runWait({ apps: appsJson([APP]), instances: [body] }).r.status, body).not.toBe(0);
+    }
     expect(
       runWait({ apps: appsJson([APP, APP]), instances: [slots("inactive")] }).r.status,
     ).not.toBe(0);
@@ -622,6 +636,7 @@ describe("the check of the live version after the deploy (#1043)", () => {
           { version_id: other, percentage: 50 },
         ]),
       },
+      { ...good, dep: dep([{ version_id: VID, percentage: 99 }]) },
       { ...good, ver: ver(undefined, IMAGE) },
       { ...good, ver: ver("f".repeat(40), IMAGE) },
       { ...good, ver: ver(SHA, IMAGE.replace(DIGEST, "d".repeat(64))) },
