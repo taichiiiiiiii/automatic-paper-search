@@ -81,6 +81,19 @@ function claimed(cursor: string | null, s: PublisherState = emptyPublisherState(
 }
 type Job = ReturnType<typeof claimed>;
 
+/** A flipped prod version row (what a pointer must name before a first cursor is accepted). */
+function servedVersion(baseTip: string, state = "flipped"): PublisherState["versions"][string] {
+  return {
+    version_id: vid(9),
+    channel: "prod",
+    kind: "ingest",
+    state,
+    base_tip: baseTip,
+    data_commit: baseTip,
+    publisher_commit: null,
+  } as unknown as PublisherState["versions"][string];
+}
+
 const notAdvanced = (s: PublisherState) =>
   s.alerts.filter((a) => a.kind === "prod_cursor_not_advanced");
 
@@ -286,9 +299,16 @@ describe("#1013 2: prod done(unchanged) is internal-only and needs the proof", (
     ).toMatchObject({ status: 409, body: { error: "unchanged_without_pointer" } });
     expect(j.s.cursor.prod ?? null).toBeNull();
     // a pointer version whose flip left no cursor (e.g. a handback): the internal op seeds it
+    // (#1018: the pointer version must be flipped and the proof comes with a freshness proof)
+    j.s.versions[vid(9)] = servedVersion(OLD);
     j.s.pointer.prod = { version_id: vid(9), epoch: 1 };
     expect(
-      done(j.s, j.c, j.lease, { outcome: "unchanged", tip: LATER, cursor_from: null }).status,
+      done(j.s, j.c, j.lease, {
+        outcome: "unchanged",
+        tip: LATER,
+        cursor_from: null,
+        ...prodFresh(j.s, LATER),
+      }).status,
     ).toBe(200);
     expect(j.s.cursor.prod).toBe(LATER);
   });
