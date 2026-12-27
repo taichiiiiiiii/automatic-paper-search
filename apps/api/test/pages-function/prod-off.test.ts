@@ -28,7 +28,7 @@ describe("production builds and deploys carry no Function (until PR8)", () => {
       // a directory outside the repo).
       if (f === PREVIEW_WORKFLOW) continue;
       for (const line of workflow(f).split("\n")) {
-        if (/wrangler\s+pages\s+deploy/.test(line) && !line.trim().startsWith("#"))
+        if (/wrangler["']?\s+pages\s+deploy/.test(line) && !line.trim().startsWith("#"))
           deploys.push(`${f}: ${line.trim()}`);
       }
     }

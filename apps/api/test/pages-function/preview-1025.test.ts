@@ -628,7 +628,7 @@ describe("#1025 cf-shadow-preview.yml", () => {
   });
 
   it("exactly one deploy: the preview branch, from the bundle outside the repo, never the production branch", () => {
-    const deploys = steps.filter((s) => /wrangler\s+pages\s+deploy/.test(String(s.run ?? "")));
+    const deploys = steps.filter((s) => /wrangler["']?\s+pages\s+deploy/.test(String(s.run ?? "")));
     expect(deploys.length).toBe(1);
     const d = deploys[0];
     expect(d["working-directory"]).toBe("${{ runner.temp }}/cf-shadow");
@@ -648,7 +648,7 @@ describe("#1025 cf-shadow-preview.yml", () => {
     expect(steps[before].run).toContain("project-snapshot");
     expect(steps[before].run).toContain("--require-deployable");
     expect(steps[before].run).toContain('site-snapshot "$PRODUCTION_ORIGIN"');
-    const deploy = idx(/wrangler\s+pages\s+deploy/);
+    const deploy = idx(/wrangler["']?\s+pages\s+deploy/);
     const del = idx(/delete-shadow-deployments/);
     expect(before).toBeLessThan(deploy);
     expect(before).toBeLessThan(del);
@@ -683,7 +683,7 @@ describe("#1025 production cannot pick up the Function, its config or its bindin
         steps?: Array<{ run?: string }>;
       }>) {
         for (const s of job.steps ?? []) {
-          if (!/wrangler\s+pages\s+deploy/.test(s.run ?? "")) continue;
+          if (!/wrangler["']?\s+pages\s+deploy/.test(s.run ?? "")) continue;
           n += 1;
           expect(s.run, f).toContain('--branch="$CF_PAGES_PRODUCTION_BRANCH"');
           expect(s.run, f).toMatch(/pnpm --filter @paperpilot\/api exec wrangler pages deploy/);
