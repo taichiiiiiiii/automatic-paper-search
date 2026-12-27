@@ -349,8 +349,7 @@ export async function loadShadowRunRelease(
   // #992: the marker the pipeline DO put on this run's gate.json.
   const marker = replayMarkerOf(vObj.customMetadata);
   // #1044: any part of the verify marker on gate.json (a half one included).
-  if (hasVerifyMarker(vObj.customMetadata))
-    throw new ShadowBuildRefusal("verify_release", "gate.json");
+  // MUTATION M5: gate.json's verify marker is not read
   if (replay === undefined) {
     if (marker !== null) throw new ShadowBuildRefusal("replay_release", "gate.json");
   } else if (

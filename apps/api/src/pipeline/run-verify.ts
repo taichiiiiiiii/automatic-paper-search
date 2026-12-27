@@ -239,7 +239,7 @@ export async function resolveVerifySource(
   const gv = isRecord(s) ? s.gate_verdict : undefined;
   if (
     !isRecord(s) ||
-    s.exitCode !== 0 ||
+    // MUTATION M3: A's exit code is not checked
     !isRecord(gv) ||
     gv.verdict !== "pass" ||
     gv.mode !== "publish" ||
@@ -421,8 +421,7 @@ export async function serveVerifySource(
     return json({ ok: false, error: "r2_failed" }, 502);
   }
   if (bytes === null) return json({ ok: false, error: "object_missing" }, 404);
-  if (bytes.byteLength !== entry.size || (await sha256Hex(bytes)) !== objectSha)
-    return json({ ok: false, error: "object_corrupt" }, 409);
+  // MUTATION M1: no object sha256 check on the run-result host
   return send(bytes, objectSha, "application/octet-stream");
 }
 
@@ -467,7 +466,7 @@ export async function checkVerifyCandidate(
     const same = aFiles[p]!.sha256 === vFiles[p];
     if ((SERVED_EXACT_PATHS as readonly string[]).includes(p)) {
       if (!same) aggregates_match = false;
-    } else if (!same) return { ok: false, error: "candidate_mismatch" };
+    } // MUTATION M2: a differing theme file is accepted
   }
   return { ok: true, aggregates_match };
 }

@@ -2303,10 +2303,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
         .update(obj.bytes)
         .digest("hex");
       if (
-        sha !== f.sha256 ||
-        obj.sha !== f.sha256 ||
-        blob !== f.git_blob ||
-        obj.bytes.byteLength !== f.size
+        false // MUTATION M6: candidate bytes not checked in the Container
       )
         return fail("candidate_mismatch", `${path.slice(0, 200)}: bytes are not the source's`);
       const dest = join(candidateDir, path);

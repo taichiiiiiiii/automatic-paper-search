@@ -248,6 +248,6 @@ export function verifyGateRequest(
 ): VerifyGateRequest | "invalid" | null {
   if (env[RUN_GATE_MODE_ENV] !== RUN_GATE_MODE_VERIFY) return null;
   const base = gateRequest(env);
-  if (base === null || gateCodeRequest(env) !== "image") return "invalid";
+  if (base === null) return "invalid"; // MUTATION M7: the tree form is accepted
   return { tip: base.tip, tree: base.tree };
 }
