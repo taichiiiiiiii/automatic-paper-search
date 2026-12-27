@@ -9,8 +9,8 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Added — pipeline の古い Container image を安全に消す手順（既定は一覧だけ。Refs #1049）
 
 - `apps/pipeline/src/containerImages/pruneCli.ts` と手動の `pipeline-prune-images.yml`。`wrangler deploy` が積む `wrangler-<base36>` の tag を、registry の上限（アカウント 50 GB）に届く前に消すための入口。既定は dry run（残す・消すを名前と digest だけで出す）で、`--delete`（workflow では `delete` 入力）のときだけ消す。
-- 必ず残す: 今配っている版の image、新しい 10 版（戻し用）が指す image、新しい 5 tag、同じ digest を指す tag。Container の instance が `inactive` 以外なら何も消さない。一覧が読めない・形が違う・digest が合わないときも何も消さない。1 回に消すのは最大 5 本（既定、上限 20）、古い順。消す直前にもう一度読んで同じ判断のときだけ進み、1 本でも失敗したら止まる。
-- workflow は `pipeline-deploy.yml` と同じ concurrency group（deploy と重ならない）・environment・token。権限は増やさない。schedule も `pipeline-deploy.yml` からの呼び出しも無い。
+- 必ず残す: 今配っている版の image、新しい 10 版（戻し用）が指す image、新しい 5 tag、同じ digest を指す tag。Container の instance が `inactive` 以外なら何も消さない。一覧が読めない・形が違う・digest が合わないときも何も消さない。1 回に消すのは最大 5 本（既定、上限 20）で、同じ digest の tag は 1 回に 1 本、古い順。消す前にもう一度読んで同じ判断のときだけ進み、1 本ごとの直前にも deploy の run・instance・今の版と戻し用の版の digest を読み直す。1 本でも失敗・拒否したら止まり、その後も残す tag が消えていないかを確かめる（消えていれば ALERT、exit 1）。instance の一覧は最後のページまで読む。戻し用の版の image が tag に無いときも消さない。`--keep-versions` は 5〜10。
+- workflow は自分専用の concurrency group `pipeline-prune-images`（`pipeline-deploy` と共有すると、待っている deploy を prune の dispatch が取り消すため）。代わりに CLI が GitHub API で `pipeline-deploy.yml` の run（in_progress・queued・waiting・requested・pending）を読み、1 本でもあれば・読めなければ何も消さない（最初と、1 本消す直前ごと。job の権限は `contents: read` と `actions: read`）。environment と Cloudflare token は deploy と同じで、権限は増やさない。schedule も `pipeline-deploy.yml` からの呼び出しも無い。
 - 測定（2026-12-28）: 22 tag、layer の重複を除いて約 8.7 GB（tag ごとの合計 10.3 GB）。新しい tag 1 本は約 405 MB 増える。
 
 ### Added — descendants の組を最初から S2 の先読みに渡すスイッチ（既定 off）と、時間の要約の欄（Refs #1037）

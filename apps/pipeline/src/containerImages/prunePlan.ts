@@ -19,11 +19,21 @@
  *  - ANY Container instance that is not `inactive` (or a state this code does
  *    not know) means NOTHING is deleted: an instance's image cannot be read
  *    from the instance list, and a durable_object Container keeps running the
- *    image it started with across deploys.
+ *    image it started with across deploys. The instance list is read to its
+ *    end (pages of 100, `next_page_token`); an incomplete or malformed listing
+ *    refuses.
+ *  - ANY pipeline-deploy run that is in_progress, queued, waiting, requested or
+ *    pending (GitHub API) means NOTHING is deleted, and so does a failed read
+ *    of that list. This is read first, and again right before each deletion
+ *    (guardDeletion), because the prune workflow has its own concurrency group
+ *    and so can overlap a deploy.
+ *  - A rollback or live version whose image digest is not in the tag list
+ *    refuses (the list may be partial, or that version is already broken).
  *  - Any unreadable, partial or unexpected answer (bad JSON shape, a tag that
  *    is not `wrangler-<base36>`, a digest that is not sha256:64hex, the live
  *    digest missing from the tag list, ...) means NOTHING is deleted.
- *  - At most `maxDelete` tags per run, oldest first; the rest wait.
+ *  - At most `maxDelete` tags per run, oldest first, and one tag per digest per
+ *    run (the other tags of that digest wait for the next run).
  */
 
 export const IMAGE_REPO = "paperpilot-pipeline-pipelinecontainer-base";
@@ -37,6 +47,17 @@ export const DEFAULT_MAX_DELETE = 5;
 export const MIN_KEEP_TAGS = 3;
 export const MIN_KEEP_VERSIONS = 5;
 export const MAX_DELETE_CEILING = 20;
+/** wrangler lists at most this many versions, so a larger window has no effect. */
+export const MAX_KEEP_VERSIONS = 10;
+/** Statuses of a pipeline-deploy run that may still push an image or move the live version. */
+export const DEPLOY_BUSY_STATUSES = [
+  "in_progress",
+  "queued",
+  "waiting",
+  "requested",
+  "pending",
+] as const;
+const MAX_INSTANCE_PAGES = 20;
 
 const TAG_RE = /^wrangler-([0-9a-z]{4,12})$/;
 const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
@@ -66,7 +87,9 @@ export interface PruneSources {
   /** `wrangler containers list --json` */
   listApps(): Promise<unknown>;
   /** `wrangler containers instances <appId> --json` */
-  listInstances(appId: string): Promise<unknown>;
+  listInstances(appId: string, pageToken?: string): Promise<unknown>;
+  /** GitHub API: runs of pipeline-deploy.yml in one status (the response body). */
+  deployRuns(status: string): Promise<unknown>;
 }
 
 export interface PruneOptions {
@@ -84,6 +107,10 @@ export interface TagRef {
   tag: string;
   digest: string;
 }
+export interface DeferredTag extends TagRef {
+  /** `cap`: over the per-run cap; `same-digest`: another tag of this digest is deleted this run. */
+  why: "cap" | "same-digest";
+}
 
 export type PrunePlan =
   | {
@@ -95,8 +122,8 @@ export type PrunePlan =
       keep: KeptTag[];
       /** Deletable AND within the cap: what `--delete` would remove, oldest first. */
       delete: TagRef[];
-      /** Deletable but over the cap: they wait for the next run. */
-      deferred: TagRef[];
+      /** Deletable but over the cap, or sharing a digest with a tag deleted this run: they wait. */
+      deferred: DeferredTag[];
     }
   | { ok: false; reason: string };
 
@@ -118,8 +145,12 @@ export function tagTimeMs(tag: string): number {
 export function validateOptions(o: PruneOptions): string | null {
   if (!Number.isInteger(o.keepTags) || o.keepTags < MIN_KEEP_TAGS)
     return `--keep-tags must be an integer >= ${MIN_KEEP_TAGS}`;
-  if (!Number.isInteger(o.keepVersions) || o.keepVersions < MIN_KEEP_VERSIONS)
-    return `--keep-versions must be an integer >= ${MIN_KEEP_VERSIONS}`;
+  if (
+    !Number.isInteger(o.keepVersions) ||
+    o.keepVersions < MIN_KEEP_VERSIONS ||
+    o.keepVersions > MAX_KEEP_VERSIONS
+  )
+    return `--keep-versions must be an integer from ${MIN_KEEP_VERSIONS} to ${MAX_KEEP_VERSIONS}`;
   if (!Number.isInteger(o.maxDelete) || o.maxDelete < 1 || o.maxDelete > MAX_DELETE_CEILING)
     return `--max-delete must be an integer from 1 to ${MAX_DELETE_CEILING}`;
   return null;
@@ -199,6 +230,27 @@ async function readLiveIds(src: PruneSources): Promise<string[]> {
   return ids;
 }
 
+/** Every page of the instance list: an unfinished, repeated or malformed listing refuses. */
+async function readInstanceRows(src: PruneSources, appId: string): Promise<unknown[]> {
+  const rows: unknown[] = [];
+  const seen = new Set<string>();
+  let token: string | undefined;
+  for (let page = 0; page < MAX_INSTANCE_PAGES; page++) {
+    const p = await src.listInstances(appId, token);
+    if (!isRecord(p) || !Array.isArray(p.instances) || !isRecord(p.result_info))
+      return refuse("instance list page is malformed");
+    rows.push(...p.instances);
+    const next = p.result_info.next_page_token;
+    if (next === null) return rows;
+    if (typeof next !== "string" || next === "")
+      return refuse("instance list page token is malformed");
+    if (seen.has(next)) return refuse("instance list repeats a page token");
+    seen.add(next);
+    token = next;
+  }
+  return refuse("instance list has too many pages");
+}
+
 async function checkInstances(src: PruneSources): Promise<void> {
   const apps = await src.listApps();
   if (!Array.isArray(apps)) return refuse("container list is not an array");
@@ -206,8 +258,7 @@ async function checkInstances(src: PruneSources): Promise<void> {
   if (mine.length !== 1) return refuse("container application not found exactly once");
   const id = (mine[0] as Record<string, unknown>).id;
   if (typeof id !== "string" || id === "") return refuse("container application has no id");
-  const rows = await src.listInstances(id);
-  if (!Array.isArray(rows)) return refuse("instance list is not an array");
+  const rows = await readInstanceRows(src, id);
   for (const r of rows) {
     if (!isRecord(r) || typeof r.state !== "string") return refuse("instance row has no state");
     if (r.state === IDLE_STATE) continue;
@@ -216,13 +267,90 @@ async function checkInstances(src: PruneSources): Promise<void> {
   }
 }
 
+/** No pipeline-deploy run may be active or waiting; an unreadable answer refuses too. */
+async function checkDeployIdle(src: PruneSources): Promise<void> {
+  for (const status of DEPLOY_BUSY_STATUSES) {
+    let body: unknown;
+    try {
+      body = await src.deployRuns(status);
+    } catch {
+      return refuse(`the pipeline-deploy runs (${status}) could not be read`);
+    }
+    if (
+      !isRecord(body) ||
+      !Number.isInteger(body.total_count) ||
+      (body.total_count as number) < 0 ||
+      !Array.isArray(body.workflow_runs) ||
+      body.workflow_runs.length > (body.total_count as number)
+    )
+      return refuse("the pipeline-deploy run list is malformed");
+    if ((body.total_count as number) > 0 || body.workflow_runs.length > 0)
+      return refuse(`a pipeline-deploy run is ${status}`);
+  }
+}
+
+interface Protection {
+  liveIds: string[];
+  live: VersionRow[];
+  rollback: VersionRow[];
+  protectedBy: Map<string, Set<string>>;
+  liveDigests: string[];
+  rollbackDigests: Array<{ number: number; digest: string }>;
+}
+
+/** The live version(s) and the newest `keepVersions` versions with the digests they name. */
+async function readProtection(src: PruneSources, opts: PruneOptions): Promise<Protection> {
+  const versions = await readVersions(src);
+  const liveIds = await readLiveIds(src);
+  for (const id of liveIds) {
+    if (!versions.some((v) => v.id === id)) return refuse("a live version is not in the list");
+  }
+  const live = versions.filter((v) => liveIds.includes(v.id));
+  const rollback = versions.slice(0, opts.keepVersions);
+  const toRead = new Map<string, VersionRow>();
+  for (const v of [...live, ...rollback]) toRead.set(v.id, v);
+
+  const protectedBy = new Map<string, Set<string>>();
+  const protect = (digest: string, why: string) => {
+    const s = protectedBy.get(digest) ?? new Set<string>();
+    s.add(why);
+    protectedBy.set(digest, s);
+  };
+  const liveDigests: string[] = [];
+  const rollbackDigests: Array<{ number: number; digest: string }> = [];
+  for (const v of toRead.values()) {
+    let view: unknown;
+    try {
+      view = await src.viewVersion(v.id);
+    } catch {
+      return refuse("a version could not be read");
+    }
+    const ds = digestsOfVersion(view);
+    const isLive = liveIds.includes(v.id);
+    if (isLive && ds.length === 0) return refuse("a live version names no image");
+    for (const d of ds) {
+      if (isLive) {
+        liveDigests.push(d);
+        protect(d, "live");
+      }
+      if (rollback.some((r) => r.id === v.id)) {
+        rollbackDigests.push({ number: v.number, digest: d });
+        protect(d, `version ${v.number}`);
+      }
+    }
+  }
+  return { liveIds, live, rollback, protectedBy, liveDigests, rollbackDigests };
+}
+
 /** Reads every list and decides. Never throws: any failure is `{ ok: false }`. */
 export async function buildPlan(src: PruneSources, opts: PruneOptions): Promise<PrunePlan> {
   try {
     const bad = validateOptions(opts);
     if (bad) return refuse(bad);
 
-    // 1. Containers first: a busy instance ends the run before anything else is read.
+    // 1. A deploy first (it pushes images and moves the live version), then the
+    //    containers: a busy deploy or instance ends the run before anything else is read.
+    await checkDeployIdle(src);
     await checkInstances(src);
 
     // 2. Tags and their digests.
@@ -240,45 +368,27 @@ export async function buildPlan(src: PruneSources, opts: PruneOptions): Promise<
     }
 
     // 3. Worker versions: live + newest N.
-    const versions = await readVersions(src);
-    const liveIds = await readLiveIds(src);
-    for (const id of liveIds) {
-      if (!versions.some((v) => v.id === id)) return refuse("a live version is not in the list");
-    }
-    const live = versions.filter((v) => liveIds.includes(v.id));
-    const rollback = versions.slice(0, opts.keepVersions);
-    const toRead = new Map<string, VersionRow>();
-    for (const v of [...live, ...rollback]) toRead.set(v.id, v);
-
-    const protectedBy = new Map<string, Set<string>>();
+    const { live, rollback, protectedBy, liveDigests, rollbackDigests } = await readProtection(
+      src,
+      opts,
+    );
     const protect = (digest: string, why: string) => {
       const s = protectedBy.get(digest) ?? new Set<string>();
       s.add(why);
       protectedBy.set(digest, s);
     };
-    const liveDigests: string[] = [];
-    for (const v of toRead.values()) {
-      let view: unknown;
-      try {
-        view = await src.viewVersion(v.id);
-      } catch {
-        return refuse("a version could not be read");
-      }
-      const ds = digestsOfVersion(view);
-      const isLive = liveIds.includes(v.id);
-      if (isLive && ds.length === 0) return refuse("a live version names no image");
-      for (const d of ds) {
-        if (isLive) {
-          liveDigests.push(d);
-          protect(d, "live");
-        }
-        if (rollback.some((r) => r.id === v.id)) protect(d, `version ${v.number}`);
-      }
-    }
-    // A live digest absent from the tag list means the list is partial or is not this repository.
+    // A digest absent from the tag list means the list is partial, is not this
+    // repository, or that version's image is already gone. Nothing proves the
+    // last case harmless, so the run refuses (see the runbook).
     const known = new Set(digestOf.values());
     for (const d of liveDigests) {
       if (!known.has(d)) return refuse("the live image digest is not in the tag list");
+    }
+    for (const r of rollbackDigests) {
+      if (!known.has(r.digest))
+        return refuse(
+          `version ${r.number} names an image that is not in the tag list (${r.digest}); a rollback to it may already be broken or the tag list is partial`,
+        );
     }
 
     // 4. Newest tags: protected by digest, like everything else.
@@ -297,8 +407,20 @@ export async function buildPlan(src: PruneSources, opts: PruneOptions): Promise<
     }
     // Oldest first.
     deletable.sort((a, b) => tagTimeMs(a.tag) - tagTimeMs(b.tag));
-    const del = deletable.slice(0, opts.maxDelete);
-    const deferred = deletable.slice(opts.maxDelete);
+    // At most maxDelete tags, and one tag per digest: the registry may remove
+    // the whole manifest with the first tag, so the others of that digest wait
+    // for the next run (when they are gone, or still listed and then retried).
+    const del: TagRef[] = [];
+    const deferred: DeferredTag[] = [];
+    const chosen = new Set<string>();
+    for (const d of deletable) {
+      if (chosen.has(d.digest)) deferred.push({ ...d, why: "same-digest" });
+      else if (del.length >= opts.maxDelete) deferred.push({ ...d, why: "cap" });
+      else {
+        del.push(d);
+        chosen.add(d.digest);
+      }
+    }
 
     // Belt and braces: no deletion may name a protected digest or a kept tag.
     for (const d of [...del, ...deferred]) {
@@ -320,6 +442,44 @@ export async function buildPlan(src: PruneSources, opts: PruneOptions): Promise<
   }
 }
 
+/** The tag names the registry lists now (for the check after a run). Refuses on any bad answer. */
+export async function readTagNames(src: PruneSources): Promise<string[] | { reason: string }> {
+  try {
+    return await readTags(src);
+  } catch (e) {
+    return { reason: e instanceof Refuse ? e.message : "unreadable answer" };
+  }
+}
+
+/**
+ * Right before ONE deletion: no deploy active, no instance busy, the live and
+ * rollback versions still do not name this digest, and the tag still has the
+ * digest that was planned. Never throws: any failure is `{ ok: false }`.
+ */
+export async function guardDeletion(
+  src: PruneSources,
+  opts: PruneOptions,
+  target: TagRef,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  try {
+    await checkDeployIdle(src);
+    await checkInstances(src);
+    const { protectedBy } = await readProtection(src, opts);
+    if (protectedBy.has(target.digest)) return refuse("the image is protected by a version now");
+    let d: unknown;
+    try {
+      d = await src.tagDigest(target.tag);
+    } catch {
+      return refuse("the tag digest could not be read");
+    }
+    if (d !== target.digest) return refuse("the tag no longer has the planned digest");
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof Refuse) return { ok: false, reason: e.message };
+    return { ok: false, reason: "unreadable answer" };
+  }
+}
+
 /** Names and digests only. */
 export function formatPlan(p: PrunePlan, willDelete: boolean): string {
   if (!p.ok) return `refused: ${p.reason}\nnothing will be deleted\n`;
@@ -333,8 +493,13 @@ export function formatPlan(p: PrunePlan, willDelete: boolean): string {
   lines.push(`${willDelete ? "DELETE" : "WOULD DELETE"} ${p.delete.length}`);
   for (const d of p.delete) lines.push(`  delete ${d.tag} ${d.digest}`);
   if (p.deferred.length > 0) {
-    lines.push(`DEFERRED (over the per-run cap) ${p.deferred.length}`);
-    for (const d of p.deferred) lines.push(`  later  ${d.tag} ${d.digest}`);
+    lines.push(
+      `DEFERRED (over the per-run cap, or one tag per image per run) ${p.deferred.length}`,
+    );
+    for (const d of p.deferred)
+      lines.push(
+        `  later  ${d.tag} ${d.digest}${d.why === "same-digest" ? " (same image as a tag deleted this run)" : ""}`,
+      );
   }
   return `${lines.join("\n")}\n`;
 }

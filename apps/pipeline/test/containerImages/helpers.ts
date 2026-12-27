@@ -13,7 +13,17 @@ export interface Measured {
   apps: Array<{ id: string; name: string }>;
   instances: Array<Record<string, unknown>>;
   tagDigests: Record<string, string>;
+  /** GitHub answers for pipeline-deploy runs by status; absent = none (total_count 0). */
+  deploy?: Record<string, unknown>;
+  /** Instance pages after the first (page token -> page); absent = one page. */
+  instancePages?: Record<string, unknown>;
 }
+
+/** One page of `wrangler containers instances --json --per-page 100`. */
+export const instancePage = (instances: unknown, next: string | null = null): unknown => ({
+  instances,
+  result_info: { per_page: 100, page_token: null, next_page_token: next },
+});
 
 /** Answers of the real account on 2026-12-28 (read-only measurement, scrubbed). */
 export function measured(): Measured {
@@ -48,7 +58,14 @@ export function sourcesOf(
     liveDeployment: () => rec("liveDeployment", () => m.deployment),
     viewVersion: (id) => rec("viewVersion", () => m.views[id]),
     listApps: () => rec("listApps", () => m.apps),
-    listInstances: () => rec("listInstances", () => m.instances),
+    listInstances: (_id, token) =>
+      rec("listInstances", () =>
+        token === undefined
+          ? instancePage(m.instances, m.instancePages ? "p2" : null)
+          : (m.instancePages ?? {})[token],
+      ),
+    deployRuns: (status) =>
+      rec("deployRuns", () => m.deploy?.[status] ?? { total_count: 0, workflow_runs: [] }),
     ...over,
   };
 }

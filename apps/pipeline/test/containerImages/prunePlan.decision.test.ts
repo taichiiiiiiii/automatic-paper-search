@@ -5,12 +5,24 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPlan,
+  DEPLOY_BUSY_STATUSES,
+  guardDeletion,
   type PruneOptions,
   type PrunePlan,
+  readTagNames,
   tagTimeMs,
   validateOptions,
 } from "../../src/containerImages/prunePlan.js";
-import { type Calls, hex, imageRef, type Measured, measured, OPTS, sourcesOf } from "./helpers.js";
+import {
+  type Calls,
+  hex,
+  imageRef,
+  instancePage,
+  type Measured,
+  measured,
+  OPTS,
+  sourcesOf,
+} from "./helpers.js";
 import { standard, tagAt, world } from "./world.js";
 
 async function plan(m: Measured, opts: PruneOptions = OPTS, over = {}): Promise<PrunePlan> {
@@ -140,14 +152,18 @@ describe("instances (guard: any instance that is not inactive stops the run)", (
     m.instances = [{ name: "x" }];
     expect(await refused(m)).toMatch(/no state/);
     m.instances = { rows: [] } as unknown as Measured["instances"];
-    expect(await refused(m)).toMatch(/not an array/);
+    expect(await refused(m)).toMatch(/instance list page is malformed/);
   });
   it("reads nothing else once a busy instance is seen", async () => {
     const calls: Calls = { names: [] };
     const m = standard({ instances: ["running"] });
     const p = await buildPlan(sourcesOf(m, {}, calls), OPTS);
     expect(p.ok).toBe(false);
-    expect(calls.names).toEqual(["listApps", "listInstances"]);
+    expect(calls.names).toEqual([
+      ...DEPLOY_BUSY_STATUSES.map(() => "deployRuns"),
+      "listApps",
+      "listInstances",
+    ]);
   });
   it("allows all-inactive and an empty instance list", async () => {
     ok(await plan(standard({ instances: ["inactive", "inactive", "inactive"] })));
@@ -167,6 +183,216 @@ describe("instances (guard: any instance that is not inactive stops the run)", (
   });
 });
 
+describe("instance list is read to its end (guard: pagination)", () => {
+  it("follows next_page_token and finds a busy instance on a later page", async () => {
+    const m = standard();
+    m.instancePages = { p2: instancePage([{ name: "late", state: "running" }], null) };
+    expect(await refused(m)).toBe("an instance is running");
+  });
+  it("accepts several all-inactive pages", async () => {
+    const m = standard();
+    m.instancePages = {
+      p2: instancePage([{ name: "x", state: "inactive" }], "p3"),
+      p3: instancePage([], null),
+    };
+    ok(await plan(m));
+  });
+  it("refuses a repeated token, an endless listing, a bad token and a malformed page", async () => {
+    const m = standard();
+    m.instancePages = { p2: instancePage([], "p2") };
+    expect(await refused(m)).toMatch(/repeats a page token/);
+    const calls: Calls = { names: [] };
+    const endless = await buildPlan(
+      sourcesOf(
+        standard(),
+        { listInstances: async (_id, t) => instancePage([], `t${t ?? ""}x`) },
+        calls,
+      ),
+      OPTS,
+    );
+    expect(endless.ok).toBe(false);
+    expect(endless.ok ? "" : endless.reason).toMatch(/too many pages/);
+    m.instancePages = { p2: instancePage([], "") };
+    expect(await refused(m)).toMatch(/page token is malformed/);
+    m.instancePages = { p2: instancePage([], undefined as unknown as null) };
+    expect(await refused(m)).toMatch(/page token is malformed/);
+    m.instancePages = { p2: { instances: [] } };
+    expect(await refused(m)).toMatch(/page is malformed/);
+    m.instancePages = { p2: "nope" };
+    expect(await refused(m)).toMatch(/page is malformed/);
+  });
+  it("a page that throws refuses (an incomplete listing is never accepted)", async () => {
+    const m = standard();
+    m.instancePages = { p2: instancePage([], null) };
+    const p = await plan(m, OPTS, {
+      listInstances: async (_id: string, t?: string) => {
+        if (t !== undefined) throw new Error("net");
+        return instancePage([], "p2");
+      },
+    });
+    expect(p.ok).toBe(false);
+  });
+});
+
+describe("a pipeline-deploy run stops the prune (guard: deploy busy)", () => {
+  for (const status of DEPLOY_BUSY_STATUSES) {
+    it(`refuses when a run is ${status}, before reading anything else`, async () => {
+      const m = standard();
+      m.deploy = { [status]: { total_count: 1, workflow_runs: [{ id: 1 }] } };
+      const calls: Calls = { names: [] };
+      const p = await buildPlan(sourcesOf(m, {}, calls), OPTS);
+      expect(p.ok).toBe(false);
+      expect(p.ok ? "" : p.reason).toBe(`a pipeline-deploy run is ${status}`);
+      expect(calls.names.every((n) => n === "deployRuns")).toBe(true);
+    });
+  }
+  it("asks for exactly in_progress, queued, waiting, requested and pending", () => {
+    expect([...DEPLOY_BUSY_STATUSES].sort()).toEqual(
+      ["in_progress", "pending", "queued", "requested", "waiting"].sort(),
+    );
+  });
+  it("refuses when one status cannot be read, whichever it is", async () => {
+    for (const bad of DEPLOY_BUSY_STATUSES) {
+      const p = await plan(standard(), OPTS, {
+        deployRuns: async (st: string) => {
+          if (st === bad) throw new Error("403 SECRET-TEXT");
+          return { total_count: 0, workflow_runs: [] };
+        },
+      });
+      expect(p.ok).toBe(false);
+      expect(JSON.stringify(p)).not.toContain("SECRET-TEXT");
+    }
+  });
+  it("refuses a malformed answer (no count, negative, runs listed with count 0, not an object)", async () => {
+    for (const body of [
+      {},
+      "x",
+      null,
+      [],
+      { total_count: "0", workflow_runs: [] },
+      { total_count: -1, workflow_runs: [] },
+      { total_count: 0 },
+      { total_count: 0, workflow_runs: [{ id: 1 }] },
+      { total_count: 0.5, workflow_runs: [] },
+    ]) {
+      const p = await plan(standard(), OPTS, { deployRuns: async () => body });
+      expect(p.ok, JSON.stringify(body)).toBe(false);
+    }
+  });
+  it("allows the plan when every status has no run", async () => {
+    ok(await plan(standard()));
+  });
+});
+
+describe("guardDeletion: re-checked right before each deletion (guard: per-deletion)", () => {
+  const target = { tag: tagAt(0), digest: hex("a") };
+  const g = (m: Measured, over = {}, opts: PruneOptions = OPTS) =>
+    guardDeletion(sourcesOf(m, over), opts, target);
+  it("passes for an unprotected tag with its planned digest", async () => {
+    expect(await g(standard())).toEqual({ ok: true });
+  });
+  it("refuses a deploy run that started after the plan", async () => {
+    const m = standard();
+    m.deploy = { queued: { total_count: 1, workflow_runs: [{ id: 1 }] } };
+    expect(await g(m)).toEqual({ ok: false, reason: "a pipeline-deploy run is queued" });
+  });
+  it("refuses a busy instance that appeared after the plan", async () => {
+    expect(await g(standard({ instances: ["running"] }))).toMatchObject({ ok: false });
+  });
+  it("refuses when the live version now names the digest", async () => {
+    const m = standard();
+    m.views["ver-10"] = {
+      resources: { script_runtime: { containers: [{ images: { base: imageRef(hex("a")) } }] } },
+    };
+    expect(await g(m)).toEqual({ ok: false, reason: "the image is protected by a version now" });
+  });
+  it("refuses when a rollback version now names the digest", async () => {
+    const m = standard();
+    m.views["ver-9"] = {
+      resources: { script_runtime: { containers: [{ images: { base: imageRef(hex("a")) } }] } },
+    };
+    expect(await g(m)).toMatchObject({ ok: false });
+  });
+  it("refuses when the tag's digest changed or cannot be read", async () => {
+    expect(await g(standard(), { tagDigest: async () => hex("z") })).toMatchObject({ ok: false });
+    expect(
+      await g(standard(), {
+        tagDigest: async () => {
+          throw new Error("x");
+        },
+      }),
+    ).toMatchObject({ ok: false });
+  });
+  it("refuses when the live/rollback reads fail", async () => {
+    for (const name of ["listVersions", "liveDeployment", "viewVersion", "deployRuns"]) {
+      const r = await g(standard(), { [name]: () => Promise.reject(new Error("net")) });
+      expect(r.ok, name).toBe(false);
+    }
+  });
+});
+
+describe("rollback version whose image is not in the tag list (guard: rollback digest)", () => {
+  it("refuses, naming the version and the digest", async () => {
+    const m = standard();
+    // version 5 (inside the window of 10) names a digest that no tag has
+    m.views["ver-5"] = {
+      resources: { script_runtime: { containers: [{ images: { base: imageRef(hex("9")) } }] } },
+    };
+    const r = await refused(m);
+    expect(r).toMatch(/^version 5 names an image that is not in the tag list \(sha256:/);
+  });
+  it("does not refuse when that version is outside the rollback window", async () => {
+    const m = standard();
+    m.views["ver-1"] = {
+      resources: { script_runtime: { containers: [{ images: { base: imageRef(hex("9")) } }] } },
+    };
+    ok(await plan(m, { keepTags: 3, keepVersions: 5, maxDelete: 20 }));
+  });
+  it("does not block the measured account today (all ten versions are in the tag list)", async () => {
+    ok(await plan(measured()));
+  });
+});
+
+describe("one tag per digest per run (guard: one tag per image)", () => {
+  it("deletes the oldest tag of a shared digest and defers the others", async () => {
+    // tags 0, 1, 2 share digest 'a'; tag 3 has 'd'; versions and the newest 3 tags hold g, h, i
+    const m = world({
+      tags: { 0: "a", 1: "a", 2: "a", 3: "d", 4: "g", 5: "h", 6: "i" },
+      versions: { 1: "g", 2: "h", 3: "i", 4: "i", 5: "i" },
+      live: 5,
+    });
+    const p = ok(await plan(m, { keepTags: 3, keepVersions: 5, maxDelete: 20 }));
+    expect(tagsOf(p.delete)).toEqual([tagAt(0), tagAt(3)]);
+    expect(p.deferred.map((d) => [d.tag, d.why])).toEqual([
+      [tagAt(1), "same-digest"],
+      [tagAt(2), "same-digest"],
+    ]);
+  });
+  it("counts a shared digest once against the cap", async () => {
+    const m = world({
+      tags: { 0: "a", 1: "a", 2: "b", 3: "c", 4: "g", 5: "h", 6: "i" },
+      versions: { 1: "g", 2: "h", 3: "i", 4: "i", 5: "i" },
+      live: 5,
+    });
+    const p = ok(await plan(m, { keepTags: 3, keepVersions: 5, maxDelete: 2 }));
+    expect(tagsOf(p.delete)).toEqual([tagAt(0), tagAt(2)]);
+    expect(p.deferred.map((d) => [d.tag, d.why])).toEqual([
+      [tagAt(1), "same-digest"],
+      [tagAt(3), "cap"],
+    ]);
+  });
+});
+
+describe("readTagNames", () => {
+  it("returns the listed tags or a reason", async () => {
+    const m = standard();
+    const t = await readTagNames(sourcesOf(m));
+    expect(Array.isArray(t) && t.length).toBe(12);
+    const bad = await readTagNames(sourcesOf(m, { listImages: async () => ({}) }));
+    expect(Array.isArray(bad)).toBe(false);
+  });
+});
+
 describe("unreadable, partial or unexpected input means nothing is deleted", () => {
   const boom = () => Promise.reject(new Error("boom with SECRET-TEXT"));
   const sources = [
@@ -177,6 +403,7 @@ describe("unreadable, partial or unexpected input means nothing is deleted", () 
     "viewVersion",
     "listApps",
     "listInstances",
+    "deployRuns",
   ] as const;
   for (const name of sources) {
     it(`${name} throws -> refused, and the reason does not carry the error text`, async () => {
@@ -321,6 +548,10 @@ describe("option limits (guard: floors and ceiling)", () => {
     expect(validateOptions({ ...OPTS, keepTags: 2 })).toMatch(/keep-tags/);
     expect(validateOptions({ ...OPTS, keepTags: 0 })).toMatch(/keep-tags/);
     expect(validateOptions({ ...OPTS, keepVersions: 4 })).toMatch(/keep-versions/);
+    // wrangler lists at most 10 versions, so more has no effect: reject it
+    expect(validateOptions({ ...OPTS, keepVersions: 11 })).toMatch(/keep-versions/);
+    expect(validateOptions({ ...OPTS, keepVersions: 100 })).toMatch(/keep-versions/);
+    expect(validateOptions({ ...OPTS, keepVersions: 10 })).toBeNull();
     expect(validateOptions({ ...OPTS, maxDelete: 0 })).toMatch(/max-delete/);
     expect(validateOptions({ ...OPTS, maxDelete: 21 })).toMatch(/max-delete/);
     expect(validateOptions({ ...OPTS, maxDelete: 1.5 })).toMatch(/max-delete/);

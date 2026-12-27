@@ -206,7 +206,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `conference-watch.yml` | Worker の cron が月曜に dispatch、手動 | OpenReview で新しい回を検知し、承認待ちの Issue を開く（公開はしない） |
 | `conference-lineage-regen.yml` | 手動 | 指定した学会の家系図を LLM なしで作り直し → promote → 公開 |
 | `pipeline-deploy.yml` | 手動のみ（`develop` だけで動く） | design 56 段階 2。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy し、GitHub の secret から Worker の secret を写す。何も有効にしない |
-| `pipeline-prune-images.yml` | 手動のみ（`develop` だけで動く） | #1049。pipeline の古い Container image を registry から消す。既定は一覧だけ（dry run）で、`delete` を入れたときだけ消す。`pipeline-deploy.yml` と同じ concurrency・environment・token（権限は増やさない）。何を残すかは `apps/pipeline/src/containerImages/prunePlan.ts` |
+| `pipeline-prune-images.yml` | 手動のみ（`develop` だけで動く） | #1049。pipeline の古い Container image を registry から消す。既定は一覧だけ（dry run）で、`delete` を入れたときだけ消す。`pipeline-deploy.yml` と同じ environment・Cloudflare token（権限は増やさない。GitHub の `actions: read` だけ足し、deploy の run が動いている・待っている間は何も消さない。concurrency group は deploy と別）。何を残すかは `apps/pipeline/src/containerImages/prunePlan.ts` |
 | `pacer-measure.yml` | 手動のみ | design 56 段階 1 の使い捨ての測定。公開済みの 1 テーマを全体 Pacer の on/off で作り直し、Semantic Scholar・arXiv の送信間隔と出力を比べる（公開はしない。段階 1 の測定が済んだら削除） |
 | `snapshot-capture.yml` | 手動のみ | design 56 段階 2 の受け入れ (1)（#849）。監査済みテーマの外部 API の答えを固めて（offline snapshot）、runner でネットワークなしに再生し、出力がバイト単位で同じかを確かめる。`upload=true` のときは pipeline Worker を通して非公開の R2 に置く（公開はしない） |
 | `legacy-redirects.yml` | 手動（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |

@@ -7,11 +7,18 @@
  *
  * Without `--delete` it only prints what would be kept and deleted. With
  * `--delete` it reads everything a second time, requires the same decision,
- * then deletes at most `--max-delete` tags, oldest first, one at a time, and
- * stops at the first failure. Decision rules: prunePlan.ts.
+ * then deletes at most `--max-delete` tags (one per image), oldest first, one
+ * at a time. Right before EACH deletion it checks again that no pipeline-deploy
+ * run is active, no instance is busy and the live/rollback digests do not name
+ * the image. It stops at the first failure or refusal, and after any deletion
+ * attempt it still checks that every kept tag is listed (ALERT if not).
+ * Decision rules: prunePlan.ts.
  *
  * Env: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID (the pipeline deploy token:
- * Containers Edit + Workers Scripts Edit; nothing wider is needed).
+ * Containers Edit + Workers Scripts Edit; nothing wider is needed),
+ * GITHUB_TOKEN + GITHUB_REPOSITORY (read access to Actions runs: the workflow
+ * grants `actions: read`; locally `GITHUB_TOKEN="$(gh auth token)"`). Without
+ * them the deploy-run read fails and the run refuses.
  *
  * Output: names and digests only. Raw wrangler / registry answers and the
  * registry credential are never printed.
@@ -29,12 +36,15 @@ import {
   DEFAULT_KEEP_TAGS,
   DEFAULT_KEEP_VERSIONS,
   DEFAULT_MAX_DELETE,
+  DEPLOY_BUSY_STATUSES,
   formatPlan,
+  guardDeletion,
   IMAGE_REPO,
   PIPELINE_WORKER,
   type PruneOptions,
   type PrunePlan,
   type PruneSources,
+  readTagNames,
   validateOptions,
 } from "./prunePlan.js";
 
@@ -43,6 +53,10 @@ const API_DIR = resolve(REPO_ROOT, "apps", "api");
 const WRANGLER_CONFIG = "wrangler.pipeline.jsonc";
 const REGISTRY = "registry.cloudflare.com";
 const API_BASE = "https://api.cloudflare.com/client/v4";
+const GITHUB_API = "https://api.github.com";
+const DEPLOY_WORKFLOW = "pipeline-deploy.yml";
+/** What wrangler prints (stderr, exit 0) when the tag is gone but the layer GC request failed. */
+const GC_WARNING_RE = /garbage-collection request failed/;
 
 const SPEC = {
   "keep-tags": { type: "int" as const, default: DEFAULT_KEEP_TAGS },
@@ -53,11 +67,15 @@ const SPEC = {
 
 /** The side effects of a run, injectable for tests. */
 export interface PruneIo extends PruneSources {
-  /** `wrangler containers images delete <repo>:<tag>`; throws on any failure. */
-  deleteTag(tag: string): Promise<void>;
+  /**
+   * `wrangler containers images delete <repo>:<tag>`; throws on any failure.
+   * `gcWarning`: wrangler deleted the tag but reported that the layer
+   * garbage collection did not complete.
+   */
+  deleteTag(tag: string): Promise<{ gcWarning: boolean } | undefined>;
 }
 
-function wrangler(args: string[]): Promise<string> {
+function wranglerBoth(args: string[]): Promise<{ stdout: string; stderr: string }> {
   return new Promise((ok, fail) => {
     execFile(
       "pnpm",
@@ -68,13 +86,17 @@ function wrangler(args: string[]): Promise<string> {
         maxBuffer: 16 * 1024 * 1024,
         env: { ...process.env, WRANGLER_SEND_METRICS: "false", NO_COLOR: "1" },
       },
-      (err, stdout) => {
+      (err, stdout, stderr) => {
         // The error text can carry the raw answer: only a fixed message escapes.
         if (err) fail(new Error("wrangler call failed"));
-        else ok(stdout);
+        else ok({ stdout, stderr });
       },
     );
   });
+}
+
+async function wrangler(args: string[]): Promise<string> {
+  return (await wranglerBoth(args)).stdout;
 }
 
 async function wranglerJson(args: string[]): Promise<unknown> {
@@ -131,9 +153,41 @@ export function realIo(env: NodeJS.ProcessEnv = process.env): PruneIo {
     viewVersion: (id) =>
       wranglerJson(["versions", "view", id, "--name", PIPELINE_WORKER, "--json", ...cfg]),
     listApps: () => wranglerJson(["containers", "list", "--json", ...cfg]),
-    listInstances: (appId) => wranglerJson(["containers", "instances", appId, "--json", ...cfg]),
+    // --per-page makes wrangler print { instances, result_info: { next_page_token } }.
+    listInstances: (appId, pageToken) =>
+      wranglerJson([
+        "containers",
+        "instances",
+        appId,
+        "--json",
+        "--per-page",
+        "100",
+        ...(pageToken === undefined ? [] : ["--page-token", pageToken]),
+        ...cfg,
+      ]),
+    async deployRuns(status) {
+      const repo = env.GITHUB_REPOSITORY ?? "";
+      const ghToken = env.GITHUB_TOKEN ?? "";
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || ghToken === "")
+        throw new Error("github credentials missing");
+      if (!(DEPLOY_BUSY_STATUSES as readonly string[]).includes(status))
+        throw new Error("unknown status");
+      const r = await fetch(
+        `${GITHUB_API}/repos/${repo}/actions/workflows/${DEPLOY_WORKFLOW}/runs?status=${status}&per_page=1`,
+        {
+          headers: {
+            Authorization: `Bearer ${ghToken}`,
+            Accept: "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+          },
+          signal: AbortSignal.timeout(30_000),
+        },
+      );
+      if (!r.ok) throw new Error("github runs request failed");
+      return (await r.json()) as unknown;
+    },
     async deleteTag(tag) {
-      await wrangler([
+      const { stdout, stderr } = await wranglerBoth([
         "containers",
         "images",
         "delete",
@@ -141,6 +195,7 @@ export function realIo(env: NodeJS.ProcessEnv = process.env): PruneIo {
         "--skip-confirmation",
         ...cfg,
       ]);
+      return { gcWarning: GC_WARNING_RE.test(`${stdout}\n${stderr}`) };
     },
   };
 }
@@ -205,32 +260,47 @@ export async function main(
   }
 
   let done = 0;
+  let stopped = false;
   for (const d of plan.delete) {
+    // Right before this deletion: no deploy, no busy instance, live/rollback digests do not name it.
+    const g = await guardDeletion(prune, opts, d);
+    if (!g.ok) {
+      io.out(
+        `refused before ${d.tag} ${d.digest}: ${g.reason}; stopped after ${done} deletion(s)\n`,
+      );
+      stopped = true;
+      break;
+    }
+    let res: { gcWarning: boolean } | undefined;
     try {
-      await prune.deleteTag(d.tag);
+      res = await prune.deleteTag(d.tag);
     } catch {
       io.out(`failed ${d.tag} ${d.digest}; stopped after ${done} deletion(s)\n`);
-      return 1;
+      stopped = true;
+      break;
     }
     done++;
     io.out(`deleted ${d.tag} ${d.digest}\n`);
+    if (res?.gcWarning)
+      io.out(
+        `gc warning ${d.tag}: wrangler could not finish the layer garbage collection; the tag is deleted, the layers are collected later\n`,
+      );
   }
 
-  // The kept tags must still be there.
-  const after = await buildPlan(prune, opts);
-  if (!after.ok) {
-    io.out(`deleted ${done}; the follow-up check refused: ${after.reason}\n`);
+  // The kept tags must still be there: also after a failed or refused deletion.
+  const now = await readTagNames(prune);
+  if (!Array.isArray(now)) {
+    io.out(`deleted ${done}; the follow-up check could not read the tag list: ${now.reason}\n`);
     return 1;
   }
-  const kept = new Set(after.keep.map((k) => k.tag));
-  const missing = plan.keep.filter((k) => !kept.has(k.tag));
+  const present = new Set(now);
+  const missing = plan.keep.filter((k) => !present.has(k.tag));
   if (missing.length > 0) {
     io.out(`ALERT: kept tag(s) missing after the run: ${missing.map((m) => m.tag).join(", ")}\n`);
     return 1;
   }
-  io.out(
-    `deleted ${done}; ${after.keep.length + after.delete.length + after.deferred.length} tag(s) remain\n`,
-  );
+  if (stopped) return 1;
+  io.out(`deleted ${done}; ${now.length} tag(s) remain\n`);
   return 0;
 }
 

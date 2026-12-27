@@ -1,11 +1,13 @@
 /**
  * #1049: pipeline-prune-images.yml removes old pipeline Container images.
  * Pinned here: dispatch only (no schedule, no caller), dry run by default,
- * deletion only when the `delete` input is true, the SAME concurrency group
- * as pipeline-deploy.yml (never overlaps a deploy, never cancels one), the
- * same environment and the same single token (no other secret, no widened
- * permission), develop only, pinned actions, inputs only through env, and no
- * secret or variable write. The two run steps are executed with a fake pnpm.
+ * deletion only when the `delete` input is true, its OWN concurrency group
+ * (sharing pipeline-deploy's would let a prune dispatch cancel a PENDING
+ * deploy: GitHub keeps one pending run per group), the same environment and
+ * the same single Cloudflare token (no other secret), read-only job
+ * permissions (`actions: read` only to list pipeline-deploy runs, handed to
+ * the CLI step alone as github.token), develop only, pinned actions, inputs
+ * only through env, and no secret or variable write. The two run steps are executed with a fake pnpm.
  */
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -59,10 +61,15 @@ describe("pipeline-prune-images.yml (#1049)", () => {
     expect(Object.keys(doc.on.workflow_dispatch.inputs).sort()).toEqual(["delete", "max_delete"]);
   });
 
-  it("shares pipeline-deploy's concurrency group and never cancels a running deploy", () => {
-    expect(doc.concurrency).toEqual({ group: "pipeline-deploy", "cancel-in-progress": false });
-    // pipeline-deploy.yml keeps this group name for dispatch runs; if it is renamed this must follow.
+  it("has its own concurrency group, never pipeline-deploy's, and never cancels a run", () => {
+    expect(doc.concurrency).toEqual({
+      group: "pipeline-prune-images",
+      "cancel-in-progress": false,
+    });
+    // A shared group would let a prune dispatch cancel a pending deploy.
+    expect(doc.concurrency.group).not.toContain("pipeline-deploy");
     expect(JSON.stringify(deployDoc.concurrency.group)).toContain("pipeline-deploy");
+    expect(JSON.stringify(deployDoc.concurrency.group)).not.toContain("pipeline-prune-images");
     expect(deployDoc.concurrency["cancel-in-progress"]).toBe(false);
   });
 
@@ -72,7 +79,9 @@ describe("pipeline-prune-images.yml (#1049)", () => {
     expect(job.environment).toEqual({ name: "cloudflare-pipeline-deploy" });
     expect(job.environment).toEqual((deployDoc.jobs.deploy as YamlDoc).environment);
     expect(doc.permissions).toEqual({});
-    expect(job.permissions).toEqual({ contents: "read" });
+    // actions: read lets the CLI list pipeline-deploy runs (the busy check); nothing writes.
+    expect(job.permissions).toEqual({ contents: "read", actions: "read" });
+    expect(text).not.toMatch(/:\s*write\b/);
     expect(job["timeout-minutes"]).toBeGreaterThan(0);
   });
 
@@ -80,7 +89,7 @@ describe("pipeline-prune-images.yml (#1049)", () => {
     const secrets = [...text.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]);
     expect(new Set(secrets)).toEqual(new Set(["CLOUDFLARE_PIPELINE_DEPLOY_TOKEN"]));
     expect(text).not.toMatch(/\bvars\./);
-    expect(text).not.toMatch(/GITHUB_TOKEN|gh (secret|variable|api)|secret (put|delete|bulk)/);
+    expect(text).not.toMatch(/gh (secret|variable|api)|secret (put|delete|bulk)/);
     expect(JSON.stringify(job.env)).not.toContain("secrets.");
     expect(job.permissions).not.toHaveProperty("id-token");
   });
@@ -171,6 +180,14 @@ describe("pipeline-prune-images.yml (#1049)", () => {
 
   it("a missing token fails before anything runs", () => {
     expect(runStep(checkStep(), { MAX_DELETE: "5", CLOUDFLARE_API_TOKEN: "" }).status).not.toBe(0);
+  });
+
+  it("the GitHub token (actions: read) reaches only the CLI step, as github.token", () => {
+    const withGh = steps.filter((s) => JSON.stringify(s).includes("github.token"));
+    expect(withGh.map((s) => s.name)).toEqual([stepNamed("List the images").name]);
+    expect(stepNamed("List the images").env.GITHUB_TOKEN).toBe("${{ github.token }}");
+    expect(text.match(/GITHUB_TOKEN/g)).toHaveLength(1);
+    expect(text).not.toContain("secrets.GITHUB_TOKEN");
   });
 
   it("the token reaches only the CLI step and the check step, as CLOUDFLARE_API_TOKEN", () => {

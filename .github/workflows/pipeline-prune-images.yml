@@ -10,16 +10,21 @@ run-name: "pipeline-prune-images: ${{ inputs.delete && 'DELETE' || 'dry run' }} 
 # digests only). Deletion needs the `delete` input. Rules and limits:
 # apps/pipeline/src/containerImages/prunePlan.ts (keeps the live version's
 # digest, the digests of the newest 10 Worker versions, the newest 5 tags and
-# every digest an instance could use; any instance that is not inactive, or any
-# unreadable list, means nothing is deleted; at most `max_delete` tags per run).
+# every digest an instance could use; any instance that is not inactive, any
+# pipeline-deploy run that is active or waiting, or any unreadable list, means
+# nothing is deleted; at most `max_delete` tags per run, one per image).
 #
-# Dispatch only: no schedule, and pipeline-deploy.yml does not call it. It
-# shares pipeline-deploy's concurrency group, so it never runs at the same
-# time as a deploy (a deploy pushes a new image and moves the live version),
-# and uses the same environment and the same token without widening it
-# (Account: Containers Edit + Workers Scripts Edit; wrangler mints the pull
-# and push registry credential from the first, and versions are read with the
-# second). Nothing here writes a secret or a variable.
+# Dispatch only: no schedule, and pipeline-deploy.yml does not call it.
+# It has its OWN concurrency group, never pipeline-deploy's: GitHub keeps one
+# pending run per group and cancels the older pending one, so a prune sharing
+# the deploy group could cancel a pending deploy of develop's newest commit.
+# Instead the CLI reads the pipeline-deploy runs through the GitHub API
+# (in_progress, queued, waiting, requested, pending; `actions: read`) first,
+# and again right before every single deletion, and refuses when one exists
+# or when the read fails. It uses the same environment and the same Cloudflare
+# token without widening it (Account: Containers Edit + Workers Scripts Edit;
+# wrangler mints the pull and push registry credential from the first, and
+# versions are read with the second). Nothing here writes a secret or a variable.
 
 on:
   workflow_dispatch:
@@ -34,7 +39,7 @@ on:
         default: "5"
 
 concurrency:
-  group: pipeline-deploy
+  group: pipeline-prune-images
   cancel-in-progress: false
 
 permissions: {}
@@ -49,6 +54,7 @@ jobs:
       name: cloudflare-pipeline-deploy
     permissions:
       contents: read
+      actions: read # list pipeline-deploy runs (read-only)
     env:
       # Not a secret (Cloudflare account ids are identifiers).
       CLOUDFLARE_ACCOUNT_ID: 855c20d8575913dd1e55d5c5231df797
@@ -83,6 +89,8 @@ jobs:
       - name: List the images to keep and delete (deletes only when delete is on)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+          # Read-only (actions: read): lists pipeline-deploy runs; GITHUB_REPOSITORY is set by the runner.
+          GITHUB_TOKEN: ${{ github.token }}
           DELETE: ${{ inputs.delete }}
           MAX_DELETE: ${{ inputs.max_delete }}
         run: |
