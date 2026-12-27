@@ -8,7 +8,7 @@ AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグ�
 
 **今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**です（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）。直近の新しい分野（Knowledge Distillation、2026-12-09、run 48398184430）の実測は run の開始から公開まで **約 690 秒**（run 全体は 15.9 分）で、まだ達成できていません。GitHub のまま取れる短縮と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 16 件（監査済み 4・未監査 12。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
 
-**運用の形**（GitHub Actions。workflow は 25 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
+**運用の形**（GitHub Actions。workflow は 26 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
 
 - **テーマ生成**（`theme-on-demand.yml`）— サイトのフォームから 1 テーマだけ作って公開する（まばらな結果には拡張版を作る upgrade run が続く）
 - **テーマの一括再生成**（`regen-themes.yml`）— 家系図の規則や形式を変えたときの保守用
@@ -184,7 +184,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 
 | workflow | 起動 | 内容 |
 |---|---|---|
-| `tests.yml` | PR、`develop`/`main` への push、手動 | Python が残っていないか、Biome、typecheck、web build、全テスト、bundle 検証 |
+| `tests.yml` | PR、`develop`/`main` への push、手動 | Python が残っていないか、Biome、typecheck、本番 Worker の `wrangler deploy --dry-run`（`PublisherPointer` の entrypoint があり、Pages の Function のコードが無いこと。#1025）、web build、全テスト、bundle 検証 |
 | `data-audit.yml` | 家系図 JSON・監査コードの push/PR（パス指定）、手動 | テーマ seed と家系図の品質監査 |
 | `e2e.yml` | `apps/web`・`apps/api`・`packages/core`・`data/published` などの push/PR（`develop`）、手動 | Playwright（Chromium・WebKit・Firefox）と依頼フォームの結合テスト |
 | `lighthouse.yml` | `apps/web` などの push/PR、毎週月曜 02:00 UTC、手動 | Lighthouse CI（デスクトップ・モバイル）。明確な後退は失敗させる |
@@ -193,6 +193,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `pages-release.yml` | 呼び出し専用 | Cloudflare Pages への公開（validate → build → publish → record、data-only は `fast-publish`）と記録 |
 | `pages-rollback.yml` | 手動（`ROLLBACK` 確認） | 記録済みのデプロイに戻す（対象を確かめ、待ちの公開を取り消してから `pages-rollback-apply.yml` を呼ぶ） |
 | `pages-rollback-apply.yml` | 呼び出し専用（`pages-rollback.yml`） | ロールバック本体（切り替え → smoke → 記録）。`pages-release.yml` と同じ列で順番に動く |
+| `cf-shadow-preview.yml` | 手動のみ（`develop` から。`confirm: cf-shadow`） | 段階 3 の影の版を Pages の preview `cf-shadow`（`https://cf-shadow.paperpilot.pages.dev`）で見る（#1025）。`deploy`・`stop`・`cleanup` の 3 つ。本番の Pages と同じ列で順番に動き、本番の設定と応答が前後で同じことを確かめて終わる。終わりは `cleanup` |
 | `prod-e2e.yml` | 公開し得る workflow の完了後（`workflow_run`）、毎週月曜 03:40 UTC、手動 | 本番サイトをブラウザーで読み取りだけの smoke。失敗は `alert.yml` に知らせる |
 | `alert.yml` | Worker の cron が問題の集合が変わったときに dispatch、手動 | 見張り用の Issue を開く・コメントする・閉じる |
 | `collect-weekly.yml` | 手動 | 週次の深掘り収集 → 候補 → promote → 公開 |
@@ -223,7 +224,7 @@ GitHub の `schedule` を持つのは `lighthouse.yml`・`prod-e2e.yml` の 2 �
 | `PAPERPILOT_GROQ_API_KEY` | Groq（家系図の関係分類。テーマは `PAPERPILOT_LINEAGE_LLM=on` のときだけ読む。`collect-weekly` は旧名 `GROQ_API_KEY` も予備として読む） | ✅ |
 | `PAPERPILOT_S2_API_KEY` | Semantic Scholar（`collect-weekly`・`conference-lineage-regen` は旧名 `S2_API_KEY` も予備として読む） | ✅ |
 | `PAPERPILOT_OPENALEX_API_KEY` | OpenAlex の無料 API キー（https://openalex.org/settings/api）。`Authorization: Bearer` で送る。1 日の予算がキーなし $0.10 から $1 に増える。テーマ家系図・週次/日次収集・新着フィードで使う。キーなしでも動くが、予算が尽きると OpenAlex をその実行中は止め、Semantic Scholar に切り替える（ログ行 `openalex budget: …`） | ✅ |
-| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Pages の公開・戻し（environment `cloudflare-pages-deploy` に置く） | ✅ |
+| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Pages の公開・戻し・影の preview `cf-shadow`（`cf-shadow-preview`）（environment `cloudflare-pages-deploy` に置く） | ✅ |
 | `PAPERPILOT_PACER_TOKEN` | 全体 Pacer（design 56 段階 1）の認証トークン。本番の Worker の secret `PACER_TOKEN` と同じ値。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、`theme-on-demand`・`regen-themes`・`collect-weekly`・`conference-lineage-regen`・`pacer-measure` が Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy.yml` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
 | `PAPERPILOT_PIPELINE_TOKEN` | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy.yml` が Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ）。`snapshot-capture.yml` も snapshot を置くときに読む | ✅ |
 | `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。`pipeline-deploy.yml`。無ければ deploy の前に止まる） | 未登録 |
@@ -266,7 +267,7 @@ automatic-paper-search/
 │   └── config/       # config.yaml、config.daily-watch.yaml、denylist・alias、.env.example、conference-copy/
 ├── legacy/redirect/  # 旧 GitHub Pages の転送サイト
 ├── docs/             # design/（設計書 40〜56）、migration/（移行の記録と運用）、audit/（監査の記録）、policy/
-└── .github/          # workflows/（25 本）、actions/setup-pnpm/
+└── .github/          # workflows/（26 本）、actions/setup-pnpm/
 ```
 
 ## 拡張ポイント
