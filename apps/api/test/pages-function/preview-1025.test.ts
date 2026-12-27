@@ -98,6 +98,14 @@ function probe(rel: FakeRelease, env: Partial<FunctionEnv> = {}): Probe {
   return p;
 }
 
+function headerList(h: Headers): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  h.forEach((v, k) => {
+    out.push([k, v]);
+  });
+  return out;
+}
+
 let rel: FakeRelease;
 beforeEach(() => {
   rel = new FakeRelease();
@@ -252,7 +260,7 @@ describe("#1025 PP_PREVIEW=1 marks the preview's answers (production never sets 
     for (const v of [undefined, "", "0", "true", "yes", " 1", "1 "]) {
       const { entry } = await fresh();
       const res = await entry.onRequest(probe(rel, { PP_PREVIEW: v }).ctx(LINEAGE));
-      expect([...res.headers.entries()], String(v)).toEqual([...base.headers.entries()]);
+      expect(headerList(res.headers), String(v)).toEqual(headerList(base.headers));
       expect(res.headers.get("x-robots-tag")).toBeNull();
     }
   });

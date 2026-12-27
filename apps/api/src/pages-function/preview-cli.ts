@@ -55,8 +55,10 @@ const ENTRY = fileURLToPath(new URL("./entry.ts", import.meta.url));
 const sha256Hex = (b: string | Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 function fail(message: string): never {
-  console.error(`::error::${message.replace(/[\r\n]+/g, " ")}`);
+  const line = message.replace(/[\r\n]+/g, " ");
+  console.error(`::error::${line}`);
   process.exit(1);
+  throw new Error(line);
 }
 
 // ------------------------------------------------------------------ bundle
@@ -222,8 +224,12 @@ async function probe(
     signal: AbortSignal.timeout(30_000),
   });
   const body = new Uint8Array(await res.arrayBuffer());
+  const pairs: Array<[string, string]> = [];
+  res.headers.forEach((v, k) => {
+    pairs.push([k, v]);
+  });
   const headers: Record<string, string> = {};
-  for (const [k, v] of [...res.headers.entries()].sort()) {
+  for (const [k, v] of pairs.sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))) {
     if (!VOLATILE_HEADERS.includes(k)) headers[k] = v;
   }
   return { a: { status: res.status, headers, body_sha256: sha256Hex(body) }, body };
