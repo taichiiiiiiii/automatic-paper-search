@@ -289,6 +289,10 @@ export class ArxivHtmlContextSource {
     requests: 0,
   };
 
+  /** #1037: when the last arxiv.org request (demand or prefetch) was sent,
+   * on `monotonicNow` (`null` = none yet). Timing only. */
+  lastRequestAt: number | null = null;
+
   constructor(cachePath: string | null, deps: ArxivHtmlDeps) {
     this.cachePath = cachePath;
     this.deps = deps;
@@ -354,6 +358,7 @@ export class ArxivHtmlContextSource {
     const clock = this.deps.monotonicNow ?? Date.now;
     const sentAt = clock();
     this.time.requests += 1;
+    this.lastRequestAt = sentAt;
     try {
       return await this.send(id);
     } finally {

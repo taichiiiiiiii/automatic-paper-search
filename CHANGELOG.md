@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — descendants の組を最初から S2 の先読みに渡すスイッチ（既定 off）と、時間の要約の欄（Refs #1037）
+
+- `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS=on` のとき、topic gate の pool（種の被引用の一覧）から descendants の段が見る子を先に予想し（数え・ログ・畳み込みの記録を変えない純粋な計算）、ancestors の walk の前に S2 の参考文献一覧の先読み（#669）へ優先度 2 で渡す。先読みは答えをためるだけで、同じ答えなら `lineage.json`・キャッシュ・数え・警告はバイト一致（off・先読みだけ・早めの先読みで比べるテスト）。既定は off、先読みが動くときだけ、offline の記録・再生では必ず off。
+- 優先度: walk 自身の S2 の要求が常に先（lane）。早めの仕事は、いま走る段（優先度 0/1）の仕事が始められる間は始めず、最初の送信の前ならその後に来た仕事に順番を譲る。早めの答えは別の入れ物（最大 6 件）にためるので、いま走る段の入れ物を減らさない。早めの仕事が 1 件あきらめたら、それは捨てて（walk が自分で取る）以後の早めの仕事は始めない。S2・OpenAlex・arXiv の間隔・同時数・やり直しの回数・共有の Pacer は変えない。
+- 余分な要求: 予想が外れた子（ancestors の walk が畳み込みや取り込みを変えたとき）の一覧だけ。早めの答えの入れ物の上限で、使われない早めの答えは最大 6 件 ＋ 閉じるときに走っていた 1 件、それぞれ多くは 1 要求（429 のやり直しは `read_ahead_429` に数える）。
+- 時間の要約（`timing.cli`）に `arxiv_last_request_ms`・`s2_readahead_used`・`s2_readahead_missed`・`s2_readahead_unused`・`s2_readahead_extra`・`s2_readahead_early_used` を足した。古い Worker は読み捨て、古い image は送らない。要約が 2 KiB を超えるときは、包みが新しい欄から外して送る（要約が丸ごと断られないように）。
+- 影の Container の start の本文の `features` に、影だけのキー `s2_readahead_early`（`on`/`off`）を足した。GitHub の workflow はこのスイッチを持たない。A/B の手順は runbook の「早めの S2 先読みの A/B（#1037）」。
+
 ### Fixed — 段階 3 PR8f-2 の実地の確認で見つかった preview の確認の直し（Refs #1025、design 57 D-57-33）
 
 - `smoke`・`verify` が、圧縮した応答の弱い ETag `W/"<sha256>"` も強い形と同じに受ける（復号した本文の sha256・目録の key・noindex は引き続き必須、ほかは失敗）。

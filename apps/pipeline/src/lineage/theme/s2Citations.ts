@@ -478,6 +478,10 @@ class TransientS2Error extends Error {}
  * breaker is open) or the read-ahead was closed. Never reaches the walk. */
 class ReadAheadAbort extends Error {}
 
+/** #1037: an early job that has not sent yet steps back into the queue
+ * because a job of the running passes (priority 0/1) may start. */
+class ReadAheadYield extends Error {}
+
 /** #669: how one request sequence treats shared state: the walk applies
  * each change at once; the read-ahead records them (and how many requests
  * it sent / whether it gave up) for the moment the walk takes the answer. */
@@ -512,6 +516,13 @@ interface ReadAheadJob {
   state: "queued" | "running" | "done";
   /** The walk is waiting for this job: it no longer needs an idle window. */
   urgent?: boolean;
+  /** #1037: queued as an early descendant job
+   * ({@link S2_READ_AHEAD_PRIORITY_EARLY}); kept when a later call raises
+   * its priority (for `earlyUsed`). */
+  queuedEarly?: boolean;
+  /** #1037: started while still at the early priority: its answer is held
+   * in the early buffer (`bufferedEarly`), never in the passes' buffer. */
+  startedEarly?: boolean;
   /** The timer of the backoff sleep this job is in (if any). Unref'd while
    * nobody waits for the job; ref'd once the walk does, or Node would
    * drain the event loop and exit 0 mid-build (run 47642802294). */
@@ -543,6 +554,11 @@ export interface S2ReadAheadStats {
   /** 429 answers to those unused requests (`read_ahead_429`): S2's 429s =
    * `stats.rateLimited` + this. */
   wasted429: number;
+  /** #1037: jobs queued at {@link S2_READ_AHEAD_PRIORITY_EARLY} (the
+   * descendants' pairs handed over before the ancestors walk) and how many
+   * of them the walk used. Zero unless the early switch is on. */
+  earlyQueued: number;
+  earlyUsed: number;
 }
 
 /** #669: what `fetchCiting` reads from a citing paper. Two records with the
@@ -550,6 +566,37 @@ export interface S2ReadAheadStats {
 function citingSignature(citing: PaperLike): string {
   return JSON.stringify([lookupIdsOf(citing), str(citing.title)]);
 }
+
+/** #1037: `true` only when `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS` is
+ * `on`/`1`/`true`/`yes` (default OFF). The CLI also requires the read-ahead
+ * itself and never turns it on in an offline capture / replay
+ * (`s2EarlyDescendantsForRun`). */
+export const S2_READ_AHEAD_EARLY_ENV = "PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS";
+export function s2ReadAheadEarlyEnabled(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  const v = (env[S2_READ_AHEAD_EARLY_ENV] ?? "").trim().toLowerCase();
+  return v === "on" || v === "1" || v === "true" || v === "yes";
+}
+
+/**
+ * #1037: read-ahead priorities. The walk's own S2 requests always go first
+ * (the lane, {@link S2Lane}); among read-ahead jobs a lower number starts
+ * first and a job never jumps a queued job of a lower number:
+ *  - 0: the pass now running (the ancestors walk's citing papers, then each
+ *    seed's descendants when that seed's turn comes);
+ *  - 1: a later pass (cross-node);
+ *  - 2 (`EARLY`): the descendants' pairs handed over at the start, before
+ *    the ancestors walk ran. Held in a buffer of their own (at most
+ *    `maxBuffered` answers), so they never take room from priorities 0/1;
+ *    the first early job that gives up is dropped (the walk asks for it
+ *    itself) and no further early job starts, so an early job can never
+ *    hold up the read-ahead with a give-up waiting to be taken.
+ * A running job is not interrupted by a lower-number job (one send at a
+ * time, as before); the walk never waits for an early job unless it asks
+ * for that very paper.
+ */
+export const S2_READ_AHEAD_PRIORITY_EARLY = 2;
 
 /** #669: `false` when `PAPERPILOT_S2_READAHEAD` is `off`/`0`/`false`/`no`. */
 export function s2ReadAheadEnabled(env: Record<string, string | undefined> = process.env): boolean {
@@ -595,7 +642,12 @@ export class S2CitationSource {
     closed: boolean;
     running: boolean;
     seq: number;
+    /** Answers of priority 0/1 jobs waiting to be taken. */
     buffered: number;
+    /** #1037: answers of early jobs waiting to be taken. */
+    bufferedEarly: number;
+    /** #1037: an early job gave up: no further early job starts. */
+    earlyStopped: boolean;
     giveUpPending: boolean;
     wake: (() => void) | null;
     maxBuffered: number;
@@ -612,6 +664,8 @@ export class S2CitationSource {
     requests: 0,
     wastedRequests: 0,
     wasted429: 0,
+    earlyQueued: 0,
+    earlyUsed: 0,
   };
   /** #669: the walk is known not to send to S2 before this (monotonic ms). */
   private walkIdleUntil = Number.NEGATIVE_INFINITY;
@@ -1011,6 +1065,8 @@ export class S2CitationSource {
       running: false,
       seq: 0,
       buffered: 0,
+      bufferedEarly: 0,
+      earlyStopped: false,
       giveUpPending: false,
       wake: null,
       maxBuffered: opts.maxBuffered ?? S2_READ_AHEAD_MAX_BUFFERED,
@@ -1021,7 +1077,8 @@ export class S2CitationSource {
   /**
    * #669: queue citing papers whose reference lists the walk will (most
    * likely) ask for, in the order it will ask. `priority` 0 = the pass now
-   * running, 1 = a later pass. Skipped: no graph id, already fetched or
+   * running, 1 = a later pass, {@link S2_READ_AHEAD_PRIORITY_EARLY} = the
+   * descendants' pairs handed over early (#1037). Skipped: no graph id, already fetched or
    * queued this run, or a cache entry the walk would read instead (a fresh
    * entry — the walk may need no request for it).
    */
@@ -1029,18 +1086,23 @@ export class S2CitationSource {
     const ra = this.ra;
     if (ra === null || ra.closed) return 0;
     let queued = 0;
+    let raised = false;
     for (const citing of citings) {
       const ck = graphIdOf(citing);
       if (ck === null || this.memo.has(ck)) continue;
       const known = ra.jobs.get(ck);
       if (known !== undefined) {
         // Now wanted sooner (a later pass became the current one).
-        if (known.state === "queued" && priority < known.priority) known.priority = priority;
+        if (known.state === "queued" && priority < known.priority) {
+          known.priority = priority;
+          raised = true;
+        }
         continue;
       }
       const entry = this.entries[ck];
       if (entry && this.fresh(entry)) continue;
       if (lookupIdsOf(citing).length === 0 && str(citing.title) === null) continue;
+      const early = priority >= S2_READ_AHEAD_PRIORITY_EARLY;
       ra.jobs.set(ck, {
         ck,
         citing,
@@ -1048,9 +1110,21 @@ export class S2CitationSource {
         priority,
         seq: ra.seq++,
         state: "queued",
+        ...(early ? { queuedEarly: true } : {}),
       });
       this.readAheadStats.queued += 1;
+      if (early) this.readAheadStats.earlyQueued += 1;
       queued += 1;
+    }
+    // #1037: an early job waiting for its first send re-checks whether it
+    // must step back for this pass's job (only an early job can be waiting
+    // then: with the switch off this never runs).
+    if (
+      (queued > 0 || raised) &&
+      priority < S2_READ_AHEAD_PRIORITY_EARLY &&
+      this.earlyJobWaiting()
+    ) {
+      this.wakeIdleWaiters();
     }
     if (queued > 0) this.kickReadAhead();
     return queued;
@@ -1120,11 +1194,14 @@ export class S2CitationSource {
   readAheadSummary(): string | null {
     if (this.ra === null) return null;
     const s = this.readAheadStats;
-    return (
+    const line =
       `s2 read-ahead: queued=${s.queued} used=${s.used} wasted=${s.wasted} preempted=${s.preempted} ` +
       `aborted=${s.aborted} dropped=${s.dropped} requests=${s.requests} ` +
-      `wasted_requests=${s.wastedRequests} read_ahead_429=${s.wasted429}`
-    );
+      `wasted_requests=${s.wastedRequests} read_ahead_429=${s.wasted429}`;
+    // #1037: only when early jobs were queued (the line is unchanged otherwise).
+    return s.earlyQueued > 0
+      ? `${line} early_queued=${s.earlyQueued} early_used=${s.earlyUsed}`
+      : line;
   }
 
   private kickReadAhead(): void {
@@ -1143,12 +1220,43 @@ export class S2CitationSource {
 
   /** #669: the read-ahead may start `job` (S2 healthy, no give-up waiting
    * to be taken, room in the buffer: a later pass's job only while at most
-   * `maxBuffered` answers wait, the current pass's up to twice that). */
+   * `maxBuffered` answers wait, the current pass's up to twice that).
+   * #1037: an early job counts only the early buffer (at most `maxBuffered`
+   * early answers wait) and never starts after an early give-up. */
   private readAheadMayStart(job: ReadAheadJob): boolean {
     const ra = this.ra;
     if (ra === null || ra.closed || ra.giveUpPending) return false;
     if (this.breakerOpenUntil !== null || this.consecutiveGiveUps !== 0) return false;
+    if (job.priority >= S2_READ_AHEAD_PRIORITY_EARLY) {
+      return !ra.earlyStopped && ra.bufferedEarly < ra.maxBuffered;
+    }
     return ra.buffered < (job.priority === 0 ? 2 * ra.maxBuffered : ra.maxBuffered);
+  }
+
+  /** #669: the read-ahead is on (started; also after close). */
+  get readAheadActive(): boolean {
+    return this.ra !== null;
+  }
+
+  /** #1037: an early job is running (started at the early priority). */
+  private earlyJobWaiting(): boolean {
+    const ra = this.ra;
+    if (ra === null) return false;
+    for (const job of ra.jobs.values())
+      if (job.state === "running" && job.startedEarly) return true;
+    return false;
+  }
+
+  /** #1037: an early job that has sent nothing yet steps back for a job of
+   * the running passes (priority 0/1) that may start now. Never once it
+   * sent (its answer then costs requests) or while the walk waits for it. */
+  private readAheadMustYield(mode: S2Mode): boolean {
+    const job = mode.job;
+    if (job?.startedEarly !== true || job.urgent === true || (mode.requests ?? 0) > 0) return false;
+    const next = this.nextReadAheadJob();
+    return (
+      next !== null && next.priority < S2_READ_AHEAD_PRIORITY_EARLY && this.readAheadMayStart(next)
+    );
   }
 
   /** #669: a running read-ahead job stops before its next send. */
@@ -1188,6 +1296,7 @@ export class S2CitationSource {
         continue;
       }
       job.state = "running";
+      if (job.priority >= S2_READ_AHEAD_PRIORITY_EARLY) job.startedEarly = true;
       const effects: Array<() => void> = [];
       const mode: S2Mode = { effect: (fx) => effects.push(fx), readAhead: true, job };
       job.result = (async () => {
@@ -1195,7 +1304,17 @@ export class S2CitationSource {
         try {
           const got = await this.fetchCiting(job.citing, mode);
           value = { got, effects, mode };
-        } catch {
+        } catch (exc) {
+          // #1037: stepped back before its first send: queued again as it
+          // was (nothing sent, nothing recorded). Not when the walk began
+          // to wait for it meanwhile: then it ends below like an abort.
+          if (exc instanceof ReadAheadYield && job.urgent !== true && !ra.closed) {
+            job.state = "queued";
+            job.startedEarly = false;
+            job.sleepTimer = null;
+            job.result = undefined;
+            return null;
+          }
           // ReadAheadAbort, or anything unexpected: the walk fetches it
           // itself and meets the same error there.
           value = null;
@@ -1203,6 +1322,14 @@ export class S2CitationSource {
         // Book-keeping before any awaiter (the loop or the walk) resumes.
         this.readAheadStats.requests += mode.requests ?? 0;
         job.state = "done";
+        if (value !== null && job.startedEarly === true && mode.gaveUp === true) {
+          // #1037: an early job gave up. Its answer is dropped (the walk asks
+          // for the paper itself, as without read-ahead) and no further early
+          // job starts: a give-up held until the descendants pass takes it
+          // would stop every read-ahead job of the ancestors walk meanwhile.
+          ra.earlyStopped = true;
+          value = null;
+        }
         job.value = value;
         if (value === null) {
           // Stopped mid-retry (breaker, close): what it sent is wasted.
@@ -1212,6 +1339,8 @@ export class S2CitationSource {
           // Closed while running: never taken.
           this.readAheadStats.wasted += 1;
           this.wasteReadAhead(mode);
+        } else if (job.startedEarly === true) {
+          ra.bufferedEarly += 1;
         } else {
           ra.buffered += 1;
           if (mode.gaveUp) ra.giveUpPending = true;
@@ -1240,8 +1369,9 @@ export class S2CitationSource {
         const done = (await job.result) ?? null;
         ra.jobs.delete(ck);
         if (done !== null) {
-          ra.buffered -= 1;
-          if (done.mode.gaveUp) ra.giveUpPending = false;
+          if (job.startedEarly === true) ra.bufferedEarly -= 1;
+          else ra.buffered -= 1;
+          if (done.mode.gaveUp && job.startedEarly !== true) ra.giveUpPending = false;
           // The walk would send its own requests when the paper differs
           // (other ids or title) or when the breaker has a say (open or
           // due for its probe): then it must, and this answer is dropped.
@@ -1251,6 +1381,7 @@ export class S2CitationSource {
           if (job.signature === citingSignature(citing) && this.breakerOpenUntil === null) {
             for (const fx of done.effects) fx();
             this.readAheadStats.used += 1;
+            if (job.queuedEarly === true) this.readAheadStats.earlyUsed += 1;
             this.kickReadAhead();
             return done.got;
           }
@@ -1569,7 +1700,14 @@ export class S2CitationSource {
     mode: S2Mode,
   ): Promise<Attempt> {
     let release = await this.lane.acquire(mode.readAhead ? LANE_READ_AHEAD : LANE_WALK);
-    while (mode.readAhead && !this.readAheadMustAbort() && !this.readAheadSendFits(mode)) {
+    while (mode.readAhead && !this.readAheadMustAbort()) {
+      // #1037: an early job steps back (before its first send) for a job
+      // of the running passes.
+      if (this.readAheadMustYield(mode)) {
+        release();
+        throw new ReadAheadYield();
+      }
+      if (this.readAheadSendFits(mode)) break;
       // Not inside an idle window of the walk: wait for the next one.
       release();
       await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
