@@ -74,6 +74,20 @@ export type PipelineSlot = (typeof PIPELINE_SLOTS)[number];
 /** Instance type of a run (design 56 §1.3: standard-1 first). */
 export const PIPELINE_INSTANCE = "standard-1" as const;
 
+/**
+ * #1033: the instance sizes a start body may ask for (`instance`), passed to
+ * `ctx.container.start({ instance })` (the `durable_object` policy takes the
+ * size per start; omitted there means `lite`, so the default is always passed
+ * explicitly). An allow-list, never a free `vcpu`/`memoryMib`/`diskMb`:
+ * standard-3 = 2 vCPU / 8 GiB / 16 GB against standard-1's 1/2 / 4 GiB / 8 GB.
+ */
+export const PIPELINE_INSTANCES = ["standard-1", "standard-3"] as const;
+export type PipelineInstance = (typeof PIPELINE_INSTANCES)[number];
+
+export function isPipelineInstance(value: unknown): value is PipelineInstance {
+  return typeof value === "string" && (PIPELINE_INSTANCES as readonly string[]).includes(value);
+}
+
 /** Hard ceiling of one run: an alarm destroys the Container this long after
  * start, and the inactivity timeout is the same (the Container must outlive
  * the Durable Object request that started it). theme-on-demand's build
@@ -94,6 +108,9 @@ export interface PipelineRunSpec {
   /** #841: validated evidence switches (PIPELINE_FEATURES); absent = all
    * at the CLI default (off). */
   features?: PipelineFeatures;
+  /** #1033: the instance size the body asked for. Absent = the default
+   * ({@link PIPELINE_INSTANCE}); only a body that names it sets it. */
+  instance?: PipelineInstance;
   /** #845: the slot (Durable Object name) the route started it on — set by
    * the route from the validated body `slot`, never by parseRunSpec; names
    * the run's R2 prefix `shadow/<slot>/<runId>/`. */
@@ -382,6 +399,9 @@ export function parseRunSpec(value: unknown): SpecResult {
       return { ok: false, error: "invalid_args" };
     if (namesReservedArg(a)) return { ok: false, error: "invalid_args" };
   }
+  // #1033: allow-listed names only; `null` or any other type is refused too.
+  if (v.instance !== undefined && !isPipelineInstance(v.instance))
+    return { ok: false, error: "invalid_instance" };
   const features = parseFeatures(v.features);
   if (features === null) return { ok: false, error: "invalid_features" };
   // #849: only the allow-listed `snapshots/<slug>/<id>/` form.
@@ -400,6 +420,7 @@ export function parseRunSpec(value: unknown): SpecResult {
     return { ok: false, error: "replay_with_args" };
   const spec: PipelineRunSpec = { runId: v.runId, lane, args: [...(v.args as string[])] };
   if (Object.keys(features).length > 0) spec.features = features;
+  if (v.instance !== undefined) spec.instance = v.instance;
   if (v.snapshot !== undefined) spec.snapshot = v.snapshot as string;
   if (gate !== undefined) spec.gate = gate;
   return { ok: true, spec };

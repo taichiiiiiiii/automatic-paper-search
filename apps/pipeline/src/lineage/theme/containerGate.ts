@@ -74,6 +74,7 @@ import {
   symlinkSync,
   writeSync,
 } from "node:fs";
+import { availableParallelism } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createGunzip } from "node:zlib";
 import type { GateStages } from "@paperpilot/core/run-timing";
@@ -636,6 +637,49 @@ export function linkWorkspaceDeps(appRoot: string, tree: string): void {
       }
     }
   }
+}
+
+/**
+ * #1033: one log line naming the compute the gate phase sees, to compare
+ * Container instance sizes (standard-1 vs standard-3). `cpus` is what node
+ * reports (`os.availableParallelism`), `cpu.max` the cgroup quota as the
+ * kernel wrote it (v2 `cpu.max`, v1 `cfs_quota_us cfs_period_us`; `n/a` when
+ * unreadable), `vitest_workers` the worker count vitest 4 uses for the gated
+ * tree's `vitest run` (no `maxWorkers` is configured anywhere; its rule is
+ * `max(cpus - 1, 1)`, or the `VITEST_MAX_WORKERS` env when set). Numbers
+ * only, no env dump, and it never throws: a failed read prints `n/a`.
+ */
+export function gateComputeLine(
+  read: (path: string) => string = (p) => readFileSync(p, "utf-8"),
+  cpusOf: () => number = availableParallelism,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  let cpus: number | null = null;
+  try {
+    const n = cpusOf();
+    if (Number.isInteger(n) && n > 0) cpus = n;
+  } catch {
+    cpus = null;
+  }
+  const readOne = (path: string): string | null => {
+    try {
+      const text = read(path).trim();
+      return /^[0-9a-z ]{1,40}$/.test(text) ? text : null;
+    } catch {
+      return null;
+    }
+  };
+  let cpuMax = readOne("/sys/fs/cgroup/cpu.max");
+  if (cpuMax === null) {
+    const quota = readOne("/sys/fs/cgroup/cpu/cpu.cfs_quota_us");
+    const period = readOne("/sys/fs/cgroup/cpu/cpu.cfs_period_us");
+    cpuMax = quota !== null && period !== null ? `${quota} ${period}` : null;
+  }
+  const fromEnv = /^[1-9][0-9]{0,3}$/.test(env.VITEST_MAX_WORKERS ?? "")
+    ? Number(env.VITEST_MAX_WORKERS)
+    : null;
+  const workers = fromEnv ?? (cpus === null ? null : Math.max(cpus - 1, 1));
+  return `container-gate: compute cpus=${cpus ?? "n/a"} cpu.max=${cpuMax ?? "n/a"} vitest_workers=${workers ?? "n/a"}\n`;
 }
 
 /** How the Container runs one gate command (see the module comment); null = refused. */
@@ -1308,6 +1352,8 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       if (!locked) return fail("egress_lock_failed", "the run-result host did not lock the egress");
       log("container-gate: egress locked for the gate phase\n");
     }
+    // #1033: the compute this gate phase runs on (stderr only; no record).
+    log(gateComputeLine());
     const gateStarted = now();
     const verdict = await runGate({
       repo,
@@ -1555,6 +1601,8 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
       if (!locked) return fail("egress_lock_failed", "the run-result host did not lock the egress");
       log("container-gate: egress locked for the gate phase\n");
     }
+    // #1033: the compute this gate phase runs on (stderr only; no record).
+    log(gateComputeLine());
     const gateStarted = now();
     const verdict = await runGate({
       repo,
@@ -1868,6 +1916,8 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
       if (!locked) return fail("egress_lock_failed", "the run-result host did not lock the egress");
       log("container-gate: egress locked for the gate phase\n");
     }
+    // #1033: the compute this gate phase runs on (stderr only; no record).
+    log(gateComputeLine());
     const gateStarted = now();
     const verdict = await runGate({
       repo,

@@ -186,6 +186,44 @@ export function productionView(project: PagesProjectLike): Record<string, unknow
   }) as Record<string, unknown>;
 }
 
+/** Stable (key-sorted) JSON, for comparing two views. */
+export function stableJson(v: unknown): string {
+  return JSON.stringify(sorted(v));
+}
+
+/**
+ * #1025 (live run 2026-12-27): the FIRST deploy from a Pages config file sets
+ * the project-level `build_config.destination_dir` from empty to the config's
+ * `pages_build_output_dir` (`out`). That one transition is expected (the field
+ * is unused: production releases pass the directory explicitly and the project
+ * has no Git source). Returns the note to print when `before` -> `after` is
+ * exactly that and nothing else differs; null for no difference or any other
+ * difference (the caller fails on it).
+ */
+export const FIRST_CONFIG_DEPLOY_NOTE =
+  'build_config.destination_dir: "" -> "out" (the first config-file deploy; unused, production releases pass the directory explicitly)';
+
+export function expectedFirstConfigDeploy(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): string | null {
+  const a = before.build_config;
+  const b = after.build_config;
+  const isObj = (x: unknown): x is Record<string, unknown> =>
+    x !== null && typeof x === "object" && !Array.isArray(x);
+  if (!isObj(a) || !isObj(b)) return null;
+  const emptyBefore =
+    a.destination_dir === "" || a.destination_dir === null || !("destination_dir" in a);
+  if (!emptyBefore || b.destination_dir !== "out") return null;
+  if (stableJson({ ...a, destination_dir: "out" }) !== stableJson(b)) return null;
+  const rest = (v: Record<string, unknown>) => {
+    const { build_config: _ignored, ...others } = v;
+    return stableJson(others);
+  };
+  if (rest(before) !== rest(after)) return null;
+  return FIRST_CONFIG_DEPLOY_NOTE;
+}
+
 /** sha256 of the stable JSON of {@link productionView}. */
 export function productionFingerprint(project: PagesProjectLike): string {
   return sha256Hex(JSON.stringify(productionView(project)));
@@ -287,6 +325,46 @@ export function manifestUrls(text: string): Array<{ url: string; sha256: string 
     out.push({ url: `/${url}`, sha256: sha });
   }
   return out.sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+}
+
+/**
+ * #1025: the preview's ETag for a P answer is the strong `"<sha256>"`; behind
+ * Cloudflare's compression the edge weakens it to `W/"<sha256>"` (live run
+ * 2026-12-27). Both are accepted, nothing else (not another hash, not a
+ * missing or unquoted value, not a list).
+ */
+export function etagIsSha256(etag: string | null | undefined, sha256: string): boolean {
+  return etag === `"${sha256}"` || etag === `W/"${sha256}"`;
+}
+
+/**
+ * Theme slugs of two `themes-manifest.json` bodies (arrays of `{slug}`):
+ * present only in the shadow manifest / only in production. Throws on a body
+ * that is not such an array.
+ */
+export function themeSlugDiff(
+  shadowText: string,
+  productionText: string,
+): { shadowOnly: string[]; productionOnly: string[] } {
+  const slugs = (text: string, label: string): Set<string> => {
+    const list = JSON.parse(text) as unknown;
+    if (!Array.isArray(list)) throw new Error(`${label} themes-manifest is not an array`);
+    const out = new Set<string>();
+    for (const t of list) {
+      const slug = (t as { slug?: unknown } | null)?.slug;
+      if (typeof slug !== "string" || !/^[a-z0-9-]{1,64}$/.test(slug)) {
+        throw new Error(`${label} themes-manifest has an entry without a valid slug`);
+      }
+      out.add(slug);
+    }
+    return out;
+  };
+  const sh = slugs(shadowText, "shadow");
+  const pr = slugs(productionText, "production");
+  return {
+    shadowOnly: [...sh].filter((x) => !pr.has(x)).sort(),
+    productionOnly: [...pr].filter((x) => !sh.has(x)).sort(),
+  };
 }
 
 /** Headers that differ per request or per edge, left out of the before/after comparison. */
