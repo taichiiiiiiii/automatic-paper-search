@@ -28,6 +28,7 @@ import {
   PIPELINE_RESULT_PATH,
   PIPELINE_RESULT_URL_ENV,
   PIPELINE_RUN_WRAPPER,
+  PIPELINE_SHADOW_ONLY_FEATURES,
   PIPELINE_SLOTS,
   PIPELINE_THEME_CLI,
   type PipelineEnv,
@@ -978,7 +979,10 @@ describe("#841: features — the only env a start may set", () => {
   const onDemand = readFileSync(join(repoRoot, ".github/workflows/theme-on-demand.yml"), "utf8");
 
   it("maps to exactly the five evidence switches the theme CLI reads and GitHub builds set", () => {
-    const envs = Object.values(PIPELINE_FEATURES).map((f) => f.env);
+    // #1037: the shadow-only switches are pinned in readAheadEarly1037.test.ts.
+    const envs = Object.entries(PIPELINE_FEATURES)
+      .filter(([k]) => !(PIPELINE_SHADOW_ONLY_FEATURES as readonly string[]).includes(k))
+      .map(([, f]) => f.env);
     expect(envs).toEqual([
       "PAPERPILOT_ARXIV_HTML",
       "PAPERPILOT_ARXIV_HTML_MAX_FETCHES",

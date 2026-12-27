@@ -33,6 +33,7 @@ import { type BuildThemeLineageDeps, buildThemeLineage } from "../../../src/line
 import {
   type PairLookup,
   S2_KEYED_INTERVAL_MS,
+  S2_READ_AHEAD_PRIORITY_EARLY,
   S2CitationSource,
   s2ReadAheadEnabled,
 } from "../../../src/lineage/theme/s2Citations.js";
@@ -363,7 +364,17 @@ interface SourceRun {
   elapsedMs: number;
 }
 
-type ReadAheadPlan = "none" | "all" | "later-then-now" | "extra-and-mismatch" | "tail-first";
+type ReadAheadPlan =
+  | "none"
+  | "all"
+  | "later-then-now"
+  | "extra-and-mismatch"
+  | "tail-first"
+  // #1037: everything handed over early (priority 2) before the walk, the
+  // walk raising papers to priority 0 as it reaches them ("early"), plus a
+  // record with other ids and papers never looked up ("early-extra").
+  | "early"
+  | "early-extra";
 type Variant = "base" | "breaker" | "breaker-early";
 
 async function runSource(opts: {
@@ -429,9 +440,26 @@ async function runSource(opts: {
       src.readAhead(walkOrder.slice(9), 0);
       src.readAhead(walkOrder, 1);
     }
+    const EARLY = S2_READ_AHEAD_PRIORITY_EARLY;
+    if (opts.plan === "early") src.readAhead(walkOrder, EARLY);
+    if (opts.plan === "early-extra") {
+      src.readAhead(
+        [
+          { ...citing(13), arxiv_id: "2101.00001" },
+          citing(90, { arxiv_id: "2101.00002" }),
+          ...walkOrder.slice(4),
+          citing(91, { arxiv_id: "2101.00001" }),
+        ],
+        EARLY,
+      );
+    }
     const results: Array<PairLookup | string | null> = [];
     for (const [i, c] of walkOrder.entries()) {
       if (opts.plan === "later-then-now" && i === 3) src.readAhead(walkOrder.slice(3), 0);
+      // #1037: the pass now running asks for its next papers (priority 0),
+      // raising the early jobs among them.
+      if ((opts.plan === "early" || opts.plan === "early-extra") && i % 3 === 0)
+        src.readAhead(walkOrder.slice(i, i + 2), 0);
       const rec = c;
       for (const cited of [X1, X2]) results.push(await src.lookup(rec, cited));
       if (i % 3 === 0) results.push(await src.arxivIdOf(rec));
@@ -504,6 +532,12 @@ describe("S2CitationSource read-ahead (#669): same answers, cache, counters", ()
     { variant: "breaker", plan: "all" },
     { variant: "breaker", plan: "extra-and-mismatch", maxBuffered: 2 },
     { variant: "breaker-early", plan: "tail-first" },
+    // #1037
+    { variant: "base", plan: "early" },
+    { variant: "base", plan: "early", maxBuffered: 1 },
+    { variant: "base", plan: "early-extra", slow: true },
+    { variant: "breaker", plan: "early" },
+    { variant: "breaker-early", plan: "early-extra", maxBuffered: 2 },
   ];
   for (const c of cases) {
     it(`${c.variant} world, plan ${c.plan}${c.maxBuffered ? `, buffer ${c.maxBuffered}` : ""}${c.slow ? ", slow S2" : ""}`, async () => {
@@ -533,6 +567,9 @@ describe("S2CitationSource read-ahead (#669): same answers, cache, counters", ()
           expect(on.wastedRequests).toBe(0);
           expect(on.wasted429).toBe(0);
           expect(on.elapsedMs).toBeLessThan(off.elapsedMs);
+        }
+        if (c.plan === "early" || c.plan === "early-extra") {
+          expect(on.readAhead).toMatch(/ early_queued=[1-9]\d* early_used=\d+$/);
         }
         if (c.plan === "extra-and-mismatch" || c.variant === "breaker-early") {
           // Answers the walk had to drop (other ids; the breaker had a say).

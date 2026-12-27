@@ -20,6 +20,32 @@ export const CLI_PHASES = [
 export type CliPhase = (typeof CLI_PHASES)[number];
 
 /**
+ * #1037: added after the first Container images (an older Worker's parser
+ * drops them, it copies known keys only; an older image sends none):
+ *  - `arxiv_last_request_ms`: when the last arxiv.org request was sent, ms
+ *    since the first build's start (the origin of `phases_ms`); with
+ *    several builds (auto-expand) the latest, not a sum;
+ *  - the S2 reference-list read-ahead (#669), only when it ran: `used`
+ *    (hits: the walk took its answer), `missed` (the walk reached a queued
+ *    job first and asked itself), `unused` (answers fetched but never used:
+ *    wasted or aborted), `extra` (requests of those unused answers = what
+ *    the read-ahead added to S2's load), `early_used` (hits of the jobs
+ *    queued early for the descendants pass).
+ * The wrapper drops them first when a summary would exceed the body cap.
+ */
+export const CLI_TIMING_FIELDS_1037 = [
+  "arxiv_last_request_ms",
+  "s2_readahead_used",
+  "s2_readahead_missed",
+  "s2_readahead_unused",
+  "s2_readahead_extra",
+  "s2_readahead_early_used",
+] as const;
+
+/** #1037: counters that are a moment, combined by max (not summed). */
+export const CLI_TIMING_LATEST = ["arxiv_last_request_ms"] as const;
+
+/**
  * Counts and ms. The `*_ms` counters of one API are summed over its requests
  * (parallel ones add up), so they can exceed the wall time of the phases.
  * S2 counts cover the citation walk, its read-ahead (`s2_readahead_429`,
@@ -44,6 +70,7 @@ export const CLI_TIMING_COUNTERS = [
   "openalex_ms",
   "embedding_texts",
   "embedding_ms",
+  ...CLI_TIMING_FIELDS_1037,
 ] as const;
 export type CliTimingCounter = (typeof CLI_TIMING_COUNTERS)[number];
 

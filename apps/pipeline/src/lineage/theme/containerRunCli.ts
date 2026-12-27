@@ -106,6 +106,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { auditFixtures, layoutFor, qualityPolicy } from "@paperpilot/core/layout";
 import {
+  CLI_TIMING_FIELDS_1037,
+  type CliTiming,
   type GateStages,
   parseCliTiming,
   parseGateStages,
@@ -806,6 +808,39 @@ export function addGateStages(summary: RunSummary, stages: GateStages | undefine
   if (gate_stages_ms !== null) summary.timing = { ...summary.timing, gate_stages_ms };
 }
 
+/** #1037: the Worker's summary body cap (apps/api run-result.ts
+ * `MAX_SUMMARY_BYTES`; a test pins them equal). A larger body is refused
+ * whole (413/400), so the run would have no summary at all. */
+export const RUN_SUMMARY_MAX_BYTES = 2048;
+
+/**
+ * #1037: the summary as posted — unchanged when it fits
+ * {@link RUN_SUMMARY_MAX_BYTES}; otherwise the observation-only parts go
+ * first, newest first: the #1037 timing fields, then the CLI timing, then
+ * all timing. Every other key (exit code, status, gate verdict, image code)
+ * is never dropped. Does not change `summary`.
+ */
+export function fitRunSummary(
+  summary: RunSummary,
+  maxBytes: number = RUN_SUMMARY_MAX_BYTES,
+): RunSummary {
+  const fits = (s: RunSummary) => Buffer.byteLength(JSON.stringify(s), "utf8") <= maxBytes;
+  if (fits(summary) || summary.timing === undefined) return summary;
+  const { timing, ...rest } = summary;
+  const cli = timing.cli;
+  if (cli !== undefined) {
+    const trimmed: CliTiming = { ...cli };
+    for (const k of CLI_TIMING_FIELDS_1037) delete trimmed[k];
+    const s1: RunSummary = { ...rest, timing: { ...timing, cli: trimmed } };
+    if (fits(s1)) return s1;
+  }
+  if (timing.gate_stages_ms !== undefined) {
+    const s2: RunSummary = { ...rest, timing: { gate_stages_ms: timing.gate_stages_ms } };
+    if (fits(s2)) return s2;
+  }
+  return rest;
+}
+
 export async function postSummary(
   url: string,
   summary: RunSummary,
@@ -817,7 +852,7 @@ export async function postSummary(
     const res = await fetchImpl(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(summary),
+      body: JSON.stringify(fitRunSummary(summary)),
       redirect: "manual",
       signal: controller.signal,
     });

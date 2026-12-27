@@ -795,7 +795,7 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
      - **起動が 360 s を超えた Container**: 確かめられないまま止めた run（`stoppedUnconfirmedAt`）の Container が、start から 360 s（`PIPELINE_START_BOOT_GRACE_MS`）を過ぎてもまだ起動中だと、次の start は通り、その intercept を新しい runId に付け替えうる（Durable Object からは起動中の Container が見えない）。模型では、新しい start の `container.start()` が失敗して 503 `start_failed` になり、記録は古い run のまま、付け替えた intercept の runId は保存中の run ではないので外への通信は全部断られ（`gate_phase_locked`）、古い run の見張りの alarm（上限まで 30 s ごと）が起きた Container を destroy する。理屈の上では、その start の途中、新しい記録を書いた後で `container.start()` の前に Durable Object がリセットされると、新しい記録が開いたまま残り、遅れて起きた古い Container が新しい run の名前で外へ通信し要約を送りうる（上限は新しい run の 90 分）。模型の乱数の並び（200 通り）では一度も起きなかった（その間に追い出しが入る隙が無い）。これまで測った起動はどれも 360 s よりずっと短い（2026-12-24 の deploy 直後の最初の start で、`running: true` を見たのは start から 30 s）。避けるには: 止めた run のあとの start は、start から 360 s 待つだけでなく、`wrangler containers instances` で古い instance が無いこと（inactive）を確かめてからにする。
      - **捨てた intercept 登録の遅れて着く 1 回**: intercept の登録が 120 s を超えて捨てられた試み（503 `intercept_failed`）の、送りかけていた 1 回分の呼び出しが後から着くと、次の run のそのホストだけが古い runId に結びつき、断られる（鍵や通信は漏れない。そのホストが使えないだけ）。`intercept_failed` の後の run で、あるホストだけ 403 `gate_phase_locked` が続くなら、その run を止めて新しい runId で start し直す。遅れて着いたのが `run-result.paperpilot.internal` の分だと、次の run の要約と出力（R2 への PUT）が `stale_run` で断られる。403 は出ず、要約が無いので run の終わりが `unknown` になりうる。
      - **stop が 5xx（`destroy()` の失敗）**: 記録は `stopped` で閉じるが、Container は動いたまま残りうる。もう一度 `stop` を送る（2 回目の stop は destroy をやり直す）。送らなくても、上限（start から 90 分）の alarm が destroy する。alarm の中の destroy が失敗したときは、Cloudflare が 2 s から倍々に 6 回まで（合わせて 126 s）やり直す。6 回とも失敗すると alarm は残らず、自動では止まらない。`POST /api/pipeline/status` と `cd apps/api && pnpm exec wrangler containers instances <APPLICATION_ID>`（`<APPLICATION_ID>` は必須。`pnpm exec wrangler containers list` で調べる）を確かめ、instance が残っていればもう一度 `stop` を送る。
-   - **GitHub のビルドと比べるとき（#841）**: `features` に GitHub の run と同じスイッチを入れる（リポジトリ変数 `gh variable list` の値に合わせる）。例: `"features":{"arxiv_html":"on","arxiv_html_max_fetches":40,"crossref_references":"on","dblp_venues":"on","s2_descendant_search":"on"}`。キーはこの 5 つだけ、値は `"on"`/`"off"` と 1〜120 の整数（JSON の数）だけ。ほかは 400 `invalid_features`。省くと CLI の既定（off）。
+   - **GitHub のビルドと比べるとき（#841）**: `features` に GitHub の run と同じスイッチを入れる（リポジトリ変数 `gh variable list` の値に合わせる）。例: `"features":{"arxiv_html":"on","arxiv_html_max_fetches":40,"crossref_references":"on","dblp_venues":"on","s2_descendant_search":"on"}`。GitHub に合わせるキーはこの 5 つだけ（ほかに影だけのキー `s2_readahead_early`、#1037）、値は `"on"`/`"off"` と 1〜120 の整数（JSON の数）だけ。ほかは 400 `invalid_features`。省くと CLI の既定（off）。
 4. `EGRESS_PACER_ENABLED`（Container の S2・arXiv を本番の全体 Pacer に通す）は、両方の slot で `running: false` のときだけ入れる・外す（env は start のときに決まる）。本番の `PACER_ENABLED` が `1` であることが前提。`printf 1 | pnpm exec wrangler secret put EGRESS_PACER_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。
 
 ### 状態を見る・止める（kill switch）
@@ -951,6 +951,32 @@ start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を�
    ```
    `ok: true`、`data_commit` = `base_tip` = T、`files` のパスと sha256 が R2 の `shadow/shadow-0/<runId>/gate.json` の `files` と同じ。object は `objects/sha256/<sha256>` で `wrangler r2 object get` できる。
 5. 後片付けは上と同じ（`PIPELINE_ENABLED` を消す、`/status` が 404、Container 0 台、本番の `/api/health` が `accepting:true`）。影のバケットの `objects/`・`releases/` は追記だけで消さない（版の記録）。
+
+### 早めの S2 先読みの A/B（#1037）
+
+descendants の組を最初から S2 の先読みに渡すスイッチ `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS`（既定 off）を、影の run だけで on にして時間を比べる。先読みは答えをためるだけなので、同じ答えなら出力は on/off で同じ（`s2ReadAheadEarly1037.test.ts`）。offline の再生（snapshot）では CLI が必ず off にする。
+
+- **on にする道**: start の本文の `features` に `"s2_readahead_early":"on"`（影だけのキー。`PIPELINE_SHADOW_ONLY_FEATURES`）。GitHub の workflow はこの env もキーも持たない（テストで固定）ので、本番の theme-on-demand・regen-themes は off のまま。
+- **前提**: この PR の merge の後に `pipeline-deploy.yml` で Worker と image の両方を新しくする。古い Worker は未知の feature を 400 `invalid_features` で断る（on にできないだけ）。古い Worker は `timing.cli` の新しい欄を読み捨てる（要約そのものは受ける）。古い image は新しい欄を送らない。
+- **新しい `timing.cli` の欄**: `arxiv_last_request_ms`（最後の arXiv の要求を送った時刻。build の始まりから、`phases_ms` と同じ起点）、`s2_readahead_used`（当たり）・`s2_readahead_missed`（walk が先に着いて自分で取った）・`s2_readahead_unused`（取ったが使われなかった）・`s2_readahead_extra`（使われなかった答えの要求数 = 先読みが S2 に足した要求）・`s2_readahead_early_used`（早めに渡した分の当たり）。要約が 2 KiB を超えるときは、包みがまずこの 6 つを外して送る。
+
+手順（☐ 承認。merge と deploy の後、上の「有効にする」の後で）:
+
+1. 両方の slot が `running: false`、`pacer-measure`・`theme-on-demand`・`regen-themes` の run が動いていないことを確かめる。deploy の直後の最初の start は数えない（起動が 13〜18 s 長い）。
+2. 同じ slot・同じ分野・同じ引数で A（off）と B（on）を交互に 3 組以上（A B A B A B）。gate は付けない（CLI の時間だけを比べる。gate の G1–G10 は ±20 s ゆれる）。新しい分野の形（theme-on-demand の quick と同じ）:
+   ```bash
+   RUN=ra1037-$1-$(date +%Y%m%d%H%M%S)   # $1 = a または b
+   EARLY=$([ "$1" = b ] && echo '"s2_readahead_early":"on",' || echo '')
+   cat > body.json <<JSON
+   {"slot":"shadow-0","runId":"$RUN","lane":"quick",
+    "args":["--theme","Prompt Tuning","--depth","1","--seeds","5","--width","8","--since-year","2018","--llm-strict","ambiguous","--primary-source","openalex","--auto-expand","--defer-sparse-expansion","--match-published"],
+    "features":{${EARLY}"arxiv_html":"on","arxiv_html_max_fetches":10,"crossref_references":"on","dblp_venues":"on","s2_descendant_search":"off"}}
+   JSON
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @body.json
+   ```
+3. 終わるたびに `/status` の JSON を全部保存する（次の start で上書きされる）。比べる数: `summary.duration`（CLI の壁時計）、`duration − timing.cli.arxiv_last_request_ms`（最後の arXiv のページの後に残る時間。#1037 の見積もりの的）、`phases_ms.descendants`、`s2_429`、`s2_readahead_early_used`、`s2_readahead_extra`。B の `s2_readahead_extra` が A より増えた分が、早めの先読みが S2 に足した要求。
+4. 判定: 組ごとの差の中央値で見る（S2 の 429 の回り方で 1 本ごとに数十秒ゆれる。1 組では決めない）。`nodes`/`edges` と `lineage.json` は A どうしでも S2 の答えのゆれで変わりうるので、違いは `shadowParityCli.ts` で A/A と同じ種類かを見る。
+5. 後片付けは上と同じ（両方の slot を stop、`PIPELINE_ENABLED` を消す、`/status` が 404、Container 0 台、本番の `/api/health` が `accepting:true`）。結果は #1037 に日本語で書く。既定を on にするかは、その数を見てから別の PR で決める。
 
 ## 運用: 段階 3 の Publisher DO のロールバックの結びつき（#884・#886）
 

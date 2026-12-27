@@ -736,6 +736,15 @@ export class TopicScope {
     return why;
   }
 
+  /** #1037: {@link admitsDescendant}'s verdict without telling the decision
+   * observer (a prediction for the S2 read-ahead, not a gate decision). */
+  predictsDescendant(
+    paper: TopicPaperLike,
+    relevance?: number | null,
+  ): "topic" | "provisional" | null {
+    return this.decideDescendant(paper, relevance);
+  }
+
   private decideDescendant(
     paper: TopicPaperLike,
     relevance?: number | null,

@@ -434,6 +434,12 @@ export interface BuildThemeLineageDeps {
      * only. The CLI enables it (`PAPERPILOT_S2_READAHEAD=off` disables);
      * omitted = off. */
     readAhead?: boolean;
+    /** #1037: also hand every seed's predicted descendant pairs to the
+     * read-ahead before the ancestors walk (`RunBfsOptions.s2EarlyDescendants`).
+     * Needs `readAhead`. The CLI sets it from
+     * `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS` (default off, never
+     * offline); omitted = off. */
+    earlyDescendants?: boolean;
     /** Defaults to `fetchImpl` / `sleep` above. */
     fetchImpl?: FetchLike;
   } | null;
@@ -758,23 +764,46 @@ async function buildThemeLineageLogged(
         };
   // #570: read when the CLI writes the result, also after a failed build.
   if (s2Source !== null) {
-    deps.timing?.addProbe(() => ({
-      s2_requests: s2Source.stats.requests,
-      s2_429: s2Source.stats.rateLimited,
-      s2_readahead_429: s2Source.readAheadStats.wasted429,
-      s2_pace_wait_ms: s2Source.time.paceWaitMs,
-      s2_backoff_429_ms: s2Source.time.backoff429Ms,
-      s2_backoff_other_ms: s2Source.time.backoffOtherMs,
-      s2_http_ms: s2Source.time.httpMs,
-    }));
+    deps.timing?.addProbe(() => {
+      const ra = s2Source.readAheadStats;
+      return {
+        s2_requests: s2Source.stats.requests,
+        s2_429: s2Source.stats.rateLimited,
+        s2_readahead_429: ra.wasted429,
+        s2_pace_wait_ms: s2Source.time.paceWaitMs,
+        s2_backoff_429_ms: s2Source.time.backoff429Ms,
+        s2_backoff_other_ms: s2Source.time.backoffOtherMs,
+        s2_http_ms: s2Source.time.httpMs,
+        // #1037: hit / miss / unused of the read-ahead (only when it ran).
+        ...(s2Source.readAheadActive
+          ? {
+              s2_readahead_used: ra.used,
+              s2_readahead_missed: ra.preempted,
+              s2_readahead_unused: ra.wasted + ra.aborted,
+              s2_readahead_extra: ra.wastedRequests,
+              s2_readahead_early_used: ra.earlyUsed,
+            }
+          : {}),
+      };
+    });
   }
   if (arxivHtml !== null) {
-    deps.timing?.addProbe(() => ({
-      arxiv_pages: arxivHtml.stats.fetches,
-      arxiv_http_ms: arxivHtml.time.httpMs,
-      arxiv_blocked_ms: arxivHtml.time.demandBlockedMs,
-      arxiv_pacer_wait_ms: arxivHtml.time.demandPacerWaitMs,
-    }));
+    const arxivClock = deps.monotonicNow ?? Date.now;
+    deps.timing?.addProbe((elapsedMs) => {
+      const last = arxivHtml.lastRequestAt;
+      return {
+        arxiv_pages: arxivHtml.stats.fetches,
+        arxiv_http_ms: arxivHtml.time.httpMs,
+        arxiv_blocked_ms: arxivHtml.time.demandBlockedMs,
+        arxiv_pacer_wait_ms: arxivHtml.time.demandPacerWaitMs,
+        // #1037: when the last arXiv request was sent, ms since the first
+        // build's start (the origin of `phases_ms`); read on this source's
+        // clock as "how long ago", so the two clocks need not agree.
+        ...(last !== null && elapsedMs !== undefined
+          ? { arxiv_last_request_ms: Math.max(0, elapsedMs - (arxivClock() - last)) }
+          : {}),
+      };
+    });
   }
   // R2-14: the same S2 reference lists fill in expansion where OpenAlex
   // has (almost) no references / citing papers.
@@ -1042,6 +1071,9 @@ async function buildThemeLineageLogged(
         abstractFallback,
         abstractPrefetch,
         onPhase: phaseMark,
+        // #1037: off unless the CLI switch is on (and the read-ahead runs).
+        s2EarlyDescendants:
+          deps.s2Citations?.readAhead === true && deps.s2Citations.earlyDescendants === true,
       },
       netDeps,
       completeness,

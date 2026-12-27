@@ -95,7 +95,11 @@ import {
 import { RunTimingCollector } from "./runTiming.js";
 import { s2AbstractPrefetchEnabled } from "./s2AbstractFallback.js";
 import { S2_COUNT_FILENAME, S2_COUNT_RETRY, type S2CountRetryOptions } from "./s2CitationCounts.js";
-import { S2_REFERENCES_FILENAME, s2ReadAheadEnabled } from "./s2Citations.js";
+import {
+  S2_REFERENCES_FILENAME,
+  s2ReadAheadEarlyEnabled,
+  s2ReadAheadEnabled,
+} from "./s2Citations.js";
 import { DEFAULT_DESCENDANT_CANDIDATES } from "./s2Expansion.js";
 import { sanitizeTheme, themeLineagePath, themeSlug } from "./slug.js";
 import { CachedTopicEmbedder, createTransformersEmbedder } from "./topicEmbedding.js";
@@ -480,6 +484,20 @@ export function s2ReadAheadForRun(env: Readonly<Record<string, string | undefine
 }
 
 /**
+ * #1037: hand the descendants' pairs to the S2 read-ahead before the
+ * ancestors walk — only with `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS=on`
+ * (default off; no workflow sets it, a shadow Container run sets it with
+ * the start body feature `s2_readahead_early`), only while the read-ahead
+ * itself runs, and never in an offline capture / replay (same reason as
+ * {@link s2ReadAheadForRun}: which requests it sends depends on the clock).
+ */
+export function s2EarlyDescendantsForRun(
+  env: Readonly<Record<string, string | undefined>>,
+): boolean {
+  return s2ReadAheadForRun(env) && s2ReadAheadEarlyEnabled(env);
+}
+
+/**
  * R2-28: the opt-in evidence sources of {@link BuildThemeLineageDeps}
  * (arXiv HTML contexts, Crossref reference lists, DBLP venues) from the
  * environment. All default to off; each is bounded per run.
@@ -691,6 +709,8 @@ export function defaultDeps(
             // #669: PAPERPILOT_S2_READAHEAD=off sends each list when the walk asks.
             // #868: never in an offline capture / replay (s2ReadAheadForRun).
             readAhead: s2ReadAheadForRun(process.env),
+            // #1037: default off; never offline (s2EarlyDescendantsForRun).
+            earlyDescendants: s2EarlyDescendantsForRun(process.env),
             apiKey: env.s2ApiKey,
           },
     // R2-28: arXiv HTML contexts / Crossref lists / DBLP venues (opt-in).

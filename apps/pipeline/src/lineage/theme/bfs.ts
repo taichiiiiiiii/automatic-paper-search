@@ -44,6 +44,7 @@ import { classifyWithoutLlm } from "./noLlmRelation.js";
 import type { ThemePaper } from "./openalexWork.js";
 import { guardRelation } from "./relationGuard.js";
 import { hasGateText } from "./s2AbstractFallback.js";
+import { S2_READ_AHEAD_PRIORITY_EARLY } from "./s2Citations.js";
 import type { S2Expansion } from "./s2Expansion.js";
 import {
   deriveS2Relation,
@@ -237,6 +238,12 @@ export interface RunBfsOptions {
   /** #668: told when a pass ends (log marks for the run's time table).
    * Must not change anything. `null`/omitted = no marks. */
   onPhase?: ((phase: "ancestors" | "descendants", nodes: number, edges: number) => void) | null;
+  /** #1037: hand every seed's predicted descendant pairs to the S2
+   * read-ahead right after the topic-gate pool is scored (before the
+   * ancestors walk) instead of when each seed's descendants turn comes
+   * ({@link predictDescendantChildren}). Only buffers answers: nothing
+   * the walk decides reads it. `false`/omitted = off (the CLI default). */
+  s2EarlyDescendants?: boolean;
 }
 
 /** Counts LLM calls / unusable answers around a provider. */
@@ -505,6 +512,9 @@ export async function runBfsAndDescendants(
   const descWidth = Math.max(Math.floor(width / 2), 4);
   let relevance: Awaited<ReturnType<typeof prepareTopicGate>>["relevance"] = null;
   let topicGate: TopicGateMeta | null = null;
+  /** #1037: each seed's pool citations list (the descendants pass reads
+   * the same `related(seed, "citations", descWidth * 4)` list later). */
+  const poolCitations: { seed: Paper; list: Paper[] }[] = [];
   if (scope?.options.gate) {
     const embedder = options.topicEmbedder ?? null;
     const pool: Paper[] = [];
@@ -549,6 +559,11 @@ export async function runBfsAndDescendants(
       if (abstractFallback !== null && abstractPrefetch !== null) {
         await abstractPrefetch(lists.flatMap((got) => (got ?? []).filter((p) => !hasGateText(p))));
       }
+      poolLists.forEach(({ seed, kind }, i) => {
+        const got = lists[i];
+        if (kind === "citations" && got !== undefined && got !== null)
+          poolCitations.push({ seed, list: got });
+      });
       for (const got of lists) {
         if (got === null) continue;
         try {
@@ -570,6 +585,29 @@ export async function runBfsAndDescendants(
       `topic gate: method=${topicGate.method} pool=${topicGate.pool_size}` +
         (topicGate.fallback_reason ? ` (fallback: ${topicGate.fallback_reason})` : ""),
     );
+  }
+
+  // #1037: the descendants pass's citing papers, predicted from the pool
+  // lists now (pure: no counter, log, fold record or request), handed to
+  // the S2 read-ahead at the early priority so their reference lists can
+  // be fetched in the ancestors walk's arXiv waits. A wrong guess costs
+  // only an unused read-ahead answer (counted, never cached); the pass
+  // itself still asks for exactly what it asked for before.
+  if (options.s2EarlyDescendants === true && s2 !== null && poolCitations.length > 0) {
+    const early: Paper[] = [];
+    for (const { seed, list } of poolCitations) {
+      early.push(
+        ...predictDescendantChildren(seed, list, {
+          maxSeedCite,
+          descWidth,
+          scope,
+          relevance,
+          nodes,
+          titles,
+        }),
+      );
+    }
+    readAhead(early as unknown as Record<string, unknown>[], S2_READ_AHEAD_PRIORITY_EARLY);
   }
 
   let classifyAttempted = 0;
@@ -1315,6 +1353,68 @@ function nodeAsPaper(id: string, node: ThemeGraphNode | undefined): Paper {
 
 /** #669: the records the cross-node pass looks each node up with, in its
  * order (an OpenAlex node as stored; an S2-id node as `nodeAsPaper`). */
+/**
+ * #1037: the citing papers the descendants pass will most likely look up
+ * for `seed`, in its order, from the seed's pool citations list — the
+ * pass's own steps (gate text, off-topic filter, fold onto a known node,
+ * repeats, list-local title fold, the descendant gate, influential first by
+ * the larger citation count, `descWidth`) with the state known before the
+ * ancestors walk (`nodes` = the seeds). Pure: it records nothing (no fold
+ * count, no near-threshold note, no gate observer, no pending entry). It
+ * can differ from the pass where the walk changes that state (a child
+ * folded onto or equal to an ancestor node): such a guess is only an
+ * unused read-ahead answer.
+ */
+export function predictDescendantChildren(
+  seed: Paper,
+  list: readonly Paper[],
+  ctx: {
+    maxSeedCite: number;
+    descWidth: number;
+    scope: TopicScope | null;
+    relevance: Pick<TopicRelevance, "z"> | null;
+    nodes: ReadonlyMap<string, unknown>;
+    titles: TitleIdentity;
+  },
+): Paper[] {
+  const sid = seed.paperId;
+  const { nodes, titles, scope, relevance } = ctx;
+  let all = list.filter((c) => hasGateText(c));
+  all = filterOffTopicRefs(all, { maxSeedCite: ctx.maxSeedCite });
+  const seen = new Set<string>();
+  const canon: Paper[] = [];
+  for (const p of all) {
+    let paper = p;
+    if (p.paperId && !nodes.has(p.paperId)) {
+      const hit = titles.resolveWithRule(p)?.id ?? null;
+      if (hit !== null && nodes.has(hit)) paper = { ...p, paperId: hit };
+    }
+    if (!paper.paperId || paper.paperId === sid || seen.has(paper.paperId)) continue;
+    seen.add(paper.paperId);
+    canon.push(paper);
+  }
+  const local = new TitleIdentity();
+  const kept: Paper[] = [];
+  for (const c of canon) {
+    if (!nodes.has(c.paperId) && local.resolveWithRule(c) !== null) continue;
+    const admitted =
+      scope === null ||
+      nodes.has(c.paperId) ||
+      scope.predictsDescendant(c, relevance?.z(c.paperId)) !== null;
+    if (!admitted) continue;
+    local.register(c.paperId, c);
+    kept.push(c);
+  }
+  const influential = kept.filter((c) => c._is_influential !== false);
+  const nonInfluential = kept.filter((c) => c._is_influential === false);
+  return [
+    ...sortByCitationDesc(influential, bestCitationCount),
+    ...sortByCitationDesc(nonInfluential, bestCitationCount),
+  ]
+    .slice(0, ctx.descWidth)
+    .filter((c) => c.paperId && c.paperId !== sid);
+}
+
 function crossNodeCitingRecords(
   nodes: ReadonlyMap<string, ThemeGraphNode>,
   ids: readonly string[] = [...nodes.keys()],
