@@ -269,6 +269,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   return r.verdict === null ? 1 : 0;
 }
 
+/** #1044: a past event time (the gate refuses one after now). */
+const SMOKE_EVENT_TIME = "2026-12-01T00:00:00Z";
 const SMOKE_RESULT_URL = "http://run-result.paperpilot.internal/v1/summary";
 
 /** #1044: a source release (paperpilot-release-v1 shape) of `files` on `tip`. */
@@ -300,13 +302,13 @@ export function smokeSourceRelease(tip: string, files: ReadonlyMap<string, Buffe
     build_epoch: 0,
     image: null,
     inputs: {},
-    as_of: "2026-12-28T00:00:00Z",
-    as_of_inputs: { event_time: "2026-12-28T00:00:00Z", tip_as_of: null },
+    as_of: SMOKE_EVENT_TIME,
+    as_of_inputs: { event_time: SMOKE_EVENT_TIME, tip_as_of: null },
     files: entries,
     removed: [],
     gates: [],
     held_themes: [],
-    created_at: "2026-12-28T00:00:00.000Z",
+    created_at: "2026-12-01T00:00:00.000Z",
   };
   return Buffer.from(`${JSON.stringify(m, null, 2)}\n`, "utf-8");
 }

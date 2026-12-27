@@ -481,11 +481,10 @@ jobs:
           }
           echo "== (1) the source's candidate on T"
           vsmoke image "" ok
-          grep -E '^PAPERPILOT_RUN_VERIFY \{"base":"'"$tip"'","theme_files":1,"aggregates":0,"event_time":"2026-12-28T00:00:00Z"\}' verify-smoke/ok.log
-          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"(pass|fail)","mode":"publish"' verify-smoke/ok.log
-          if grep -q '^PAPERPILOT_RUN_GATE {"verdict":"pass"' verify-smoke/ok.log; then
-            grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9].*"candidate_is_source":true\}' verify-smoke/ok.log
-          fi
+          grep -E '^PAPERPILOT_RUN_VERIFY \{"base":"'"$tip"'","theme_files":1,"aggregates":0,"event_time":"2026-12-01T00:00:00Z"\}' verify-smoke/ok.log
+          # the same content in other bytes: the gate passes and the release holds the source's bytes
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass","mode":"publish","failures":0' verify-smoke/ok.log
+          grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9].*"candidate_is_source":true\}' verify-smoke/ok.log
           test "$(jq -r '.tip + " " + .base + " " + .mode' verify-smoke/ok.json)" = "$tip $tip publish"
           echo "verify verdict: $(jq -r .verdict verify-smoke/ok.json)"
           echo "== (2) a tampered object"

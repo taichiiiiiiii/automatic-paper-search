@@ -74,7 +74,8 @@ const AGGREGATES = [
 const lineage = (slug: string) => `${THEMES_PREFIX}${slug}/lineage.json`;
 const feed = (slug: string) => `${THEMES_PREFIX}${slug}/feed.xml`;
 const RESULT_URL = "http://run-result.paperpilot.internal/v1/summary";
-const EVENT = "2026-12-28T01:02:03Z";
+// A past event time (the gate refuses one after now).
+const EVENT = "2026-12-20T01:02:03Z";
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
 const GIT_ENV = {
@@ -347,7 +348,7 @@ describe("#1044: the source release and its candidate", () => {
       ["verify", release(SHA_A, files, { verify: {} })],
       ["ingest", release(SHA_A, files, { kind: "ingest" })],
       ["removed", release(SHA_A, files, { removed: [feed(UNAUDITED)] })],
-      ["event", release(SHA_A, files, { as_of_inputs: { event_time: "2026-12-28T01:02:03.5Z" } })],
+      ["event", release(SHA_A, files, { as_of_inputs: { event_time: "2026-12-20T01:02:03.5Z" } })],
       ["outside", release(SHA_A, new Map([...files, ["apps/web/x.ts", Buffer.from("x")]]))],
       ["no aggregate", release(SHA_A, new Map([[lineage(UNAUDITED), Buffer.from("{}")]]))],
       ["not json", Buffer.from("{")],
