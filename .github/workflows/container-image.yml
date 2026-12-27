@@ -430,8 +430,8 @@ jobs:
 
       - name: The wrapper's image form reports its code record before T's fetch (#1032)
         run: |
-          # The REAL containerRunCli main with PAPERPILOT_RUN_GATE_CODE=image
-          # and the image's own record, against a stub result host on the
+          # The REAL containerRunCli main in its image code form
+          # and with the image's own record, against a stub result host on the
           # container's loopback (no network, no secrets, USER node): the
           # host must hold `POST /v1/code/<sha256 of the record file>` before
           # T's first fetch and before the gate, the summary must name the

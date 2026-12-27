@@ -954,7 +954,10 @@ describe("#1032: the record the gate re-reads is the one the wrapper confirmed a
     const t = makeTip();
     const plain = await gate(t, a, undefined, "tree");
     const stray = await gate(t, a, "f".repeat(64), "tree");
-    expect(stray.r.summary).toEqual(plain.r.summary);
-    expect(stray.r.summary).toMatchObject({ verdict: "pass" });
+    // (the summary also holds wall-clock fields, so compare what the gate decided)
+    expect(stray.r.summary).toMatchObject({ verdict: "pass", reason: null });
+    expect(stray.r.summary.files_sha256).toBe(plain.r.summary.files_sha256);
+    expect(stray.r.verdict?.gates).toEqual(plain.r.verdict?.gates);
+    expect(stray.calls.length).toBe(plain.calls.length);
   });
 });
