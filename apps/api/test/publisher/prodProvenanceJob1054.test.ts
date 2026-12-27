@@ -520,6 +520,16 @@ describe("#1054 CX7: another run's candidate or bytes that are not A's", () => {
     expect(await refused(w.prove())).toBe("object_corrupt");
   });
 
+  it("a changed file whose git blob id is not its bytes'", async () => {
+    const w = await world({
+      release: (m) => {
+        const files = m.files as Record<string, { git_blob: string }>;
+        files[theme("alpha")]!.git_blob = "0".repeat(40);
+      },
+    });
+    expect(await refused(w.prove())).toBe("object_corrupt");
+  });
+
   it("release form: A's theme file differs from V's", async () => {
     const w = await world({ form: "release", aAggregates: { [theme("alpha")]: lineage(9, 9) } });
     w.bucket.set(`objects/sha256/${sha256(lineage(9, 9))}`, lineage(9, 9));

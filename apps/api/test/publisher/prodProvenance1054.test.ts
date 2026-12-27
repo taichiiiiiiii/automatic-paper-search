@@ -274,6 +274,12 @@ describe("#1054: a prod Container publish registers only with a verify run's pro
       status: 409,
       body: { error: "verify_request_expired" },
     });
+    // a verdict dated past the 30 minutes is refused even if the DO's clock is earlier
+    const ahead = job();
+    expect(reg(ahead, {}, proof({ verdict_at: vLate }))).toMatchObject({
+      status: 409,
+      body: { error: "verify_request_expired" },
+    });
     // the request accepted earlier than A's start counts from the request
     const k = job();
     k.s.timings["req-1"]!.accepted_at = T0 - 40 * MIN;
