@@ -100,7 +100,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 /**
  * #947 (design 57 D-57-28): the int8 kernel classes a release manifest may
  * name (pipeline run-kernel.ts; `unknown` = the Container could not classify
- * its CPU or reported nothing).
+ * its CPU). A run that reported nothing writes no key at all (#1015 2);
+ * manifests written between #947 and #1015 carry `unknown` for that case too.
  */
 export const MANIFEST_INT8_KERNELS = ["x64-vnni", "x64-maddubs", "unknown"] as const;
 /** The only class whose computed embeddings may be published (#905 ★D). */
