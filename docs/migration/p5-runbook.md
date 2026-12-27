@@ -1179,7 +1179,7 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 
 **仕組み（なぜ本番が変わらないか）**: 束は repo の外（runner の一時ディレクトリ）で作り、そこから `wrangler pages deploy ./out --branch=cf-shadow` する。binding（`RELEASES` = 影のバケット、`PUBLISHER_POINTER` = 本番 Worker の entrypoint `PublisherPointer`）と `PP_THEME_FUNCTION=shadow`・`PP_PREVIEW=1` は Pages の設定の `env.preview` にだけあり、wrangler は枝が本番の枝（`production`）でないので preview の設定を使う。Pages の preview の設定は全 preview で共通だが、ほかの preview を作る workflow は無く（本番の deploy はすべて `--branch="$CF_PAGES_PRODUCTION_BRANCH"`）、Function の無い配備では binding は何もしない。workflow は配る前に project を読み（名前だけ。値は出さない）、本番の枝・Git の接続を確かめ、終わりに（失敗しても）本番の設定の指紋と本番の URL 10 個の応答（ヘッダーと本文の sha256）を前と比べる。違えば run は赤（下の「本番が変わったとき」）。
 
-本番の基準（2026-12-27 に読んだ値、名前だけ）: 本番の枝 `production`、Git の接続なし（Direct Upload）、`deployment_configs.production` = binding なし・変数なし・`compatibility_date` 2026-10-04・flags なし・`fail_open` true・`usage_model` standard。preview の配備は 0 件。
+本番の基準（2026-12-27 に読んだ値、名前だけ）: 本番の枝 `production`、Git の接続なし（Direct Upload）、`deployment_configs.production` = binding なし・変数なし・`compatibility_date` 2026-10-04・flags なし・`fail_open` true・`usage_model` standard。**project 共通の `build_config.destination_dir` は、最初の設定ファイルの配備（2026-12-27 の実地の run）で空から `out` に変わった（以前の版の「preview の配備は本番の設定を変えない」はこの欄については誤りだった）。以後の基準は `out`。本番の公開は `wrangler pages deploy <ディレクトリ>` と置き場所を明示し（テストで固定）、Git の接続も無いので、この欄は使われない。** workflow の比べは、この「空 → `out`」の 1 つだけを予期した変更として表示して通し（「one expected change only」）、ほかの `build_config`・本番の違いは失敗にする。preview の配備は今は 0 件（実地の `cleanup` の後）。
 
 **前提**
 
@@ -1194,7 +1194,7 @@ gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --
 gh run list -w cf-shadow-preview.yml -L 1   # run id を控え、緑まで待つ（10 分前後）
 ```
 
-job のログで確かめる: 「production fingerprint: <sha>」が前後で同じ、「production settings unchanged」「production answers unchanged on 10 URL(s)」、「P is served from R2: releases/shadow/…」、「preview binding names」に `r2_buckets: [RELEASES]`・`services: [PUBLISHER_POINTER]`、「production binding names: {}」。
+job のログで確かめる: 「production fingerprint: <sha>」が前後で同じ、「production settings unchanged」（最初の設定ファイルの配備だけは「one expected change only — build_config.destination_dir」。それ以外の変更はここで赤）、「theme slugs only in the shadow manifest (0)」（影だけにある theme の slug があれば赤。許すときは dispatch に `-f allow_shadow_only_themes=true`。配った後に preview 自身の目録で比べるので、赤のときは preview が残る。`stop`/`cleanup` を流す）「production answers unchanged on 10 URL(s)」、「P is served from R2: releases/shadow/…」、「preview binding names」に `r2_buckets: [RELEASES]`・`services: [PUBLISHER_POINTER]`、「production binding names: {}」。
 
 **確かめる（手元、読むだけ）**: 返るバイトが R2 の目録の sha256 と一致すること。
 
@@ -1207,9 +1207,9 @@ jq -r .version_id "$TMPDIR/shadow-manifest.json"   # = Vs（state の pointer.sh
 pnpm exec tsx apps/api/src/pages-function/preview-cli.ts verify "$O" "$TMPDIR/shadow-manifest.json"
 ```
 
-`verify` は目録の全ファイルを preview から取り、本文の sha256 = 目録の sha256・ETag = `"<sha256>"`・`x-robots-tag: noindex`・全部の答えが同じ目録のキー、を確かめる（違えば最初の 50 件を出して exit 1）。続けて、検索に載らないこと: `curl -sI "$O/" | grep -i x-robots-tag`、`curl -sI "$O/themes/" | grep -i x-robots-tag`（どちらも `noindex`）、`curl -sS "$O/robots.txt"`（`Disallow: /`）。ブラウザで `$O/themes/?theme=<slug>` を開き、テーマが表示されることも見る（P のファイルは preview の静的なコピーに無いので、表示されれば Function が R2 から配っている）。本番の応答を自分でも比べるなら、dispatch の前と後に `pnpm exec tsx apps/api/src/pages-function/preview-cli.ts site-snapshot https://paperpilot.pages.dev <file>` を取り、`site-compare <前> <後>`。
+`verify` は目録の全ファイルを preview から取り、本文（復号した後）の sha256 = 目録の sha256・ETag = `"<sha256>"` または圧縮した応答の弱い形 `W/"<sha256>"`・`x-robots-tag: noindex`・全部の答えが同じ目録のキー、を確かめる（違えば最初の 50 件を出して exit 1）。続けて、検索に載らないこと: `curl -sI "$O/" | grep -i x-robots-tag`、`curl -sI "$O/themes/" | grep -i x-robots-tag`（どちらも `noindex`）、`curl -sS "$O/robots.txt"`（`Disallow: /`）。ブラウザで `$O/themes/?theme=<slug>` を開き、テーマが表示されることも見る（P のファイルは preview の静的なコピーに無いので、表示されれば Function が R2 から配っている）。本番の応答を自分でも比べるなら、dispatch の前と後に `pnpm exec tsx apps/api/src/pages-function/preview-cli.ts site-snapshot https://paperpilot.pages.dev <file>` を取り、`site-compare <前> <後>`。
 
-**止める（stop）**: preview の URL を答えなくする。
+**止める（stop）**: preview の URL を答えなくする。**一時の停止であって、終わりの状態ではない。** 確かめ終わったら必ず下の `cleanup` まで行う（`stop` だけだと preview の設定に binding が残る）。
 
 ```bash
 gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --ref develop -f action=stop -f confirm=cf-shadow
@@ -1217,13 +1217,13 @@ gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --
 
 `cf-shadow` の枝の preview の配備を全部消す（本番の配備・ほかの枝は選ばない）。preview の設定の binding は残る（Function の無い配備には効かない）。workflow を待てないとき: ダッシュボードの Pages → `paperpilot` → Deployments で `cf-shadow` の配備を消す。最後の手段として `yes | pnpm exec wrangler secret delete PUBLISHER_ENABLED`（apps/api で）なら、指し先の読みが素の 404 になり、preview の P は 60 秒以内に 503 になる（Publisher 全体が止まるので、ふつうは使わない）。
 
-**片付け（cleanup）**: 確かめ終わったら。
+**片付け（cleanup）**: 確かめ終わったら**必ず**（これが終わりの状態）。
 
 ```bash
 gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --ref develop -f action=cleanup -f confirm=cf-shadow
 ```
 
-同じ Function を binding なし・素通しの設定でもう一度配り、preview の設定に `RELEASES`・`PUBLISHER_POINTER` が残っていないことを確かめてから、`cf-shadow` の配備を全部消す。「the preview settings still carry a shadow binding」で赤なら、preview の設定の binding が設定ファイルの配備で消えなかった（未確認の点）。そのときはオーナーがダッシュボードの Pages → `paperpilot` → Settings → Bindings（Preview）で 2 つを消し、もう一度 `cleanup` を流す。
+同じ Function を binding なし・素通しの設定でもう一度配り、preview の設定に `RELEASES`・`PUBLISHER_POINTER` が残っていないことを確かめてから、`cf-shadow` の配備を全部消す。実地で確認済み: inert の配備で `RELEASES`・`PUBLISHER_POINTER` は preview の設定から消える（通常の変数 `PP_PREVIEW`・`PP_THEME_FUNCTION` は残るが、Function の無い配備では何もしない）。「the preview settings still carry a shadow binding」で赤なら、binding が消えなかったので、そのときはオーナーがダッシュボードの Pages → `paperpilot` → Settings → Bindings（Preview）で 2 つを消し、もう一度 `cleanup` を流す。
 
 **本番が変わったとき（最後の step が赤）**: 流し直さない。ログの「PRODUCTION Pages settings changed (<欄>)」か「differs: <URL>」を読む。本番の配備が変わった（`canonical_deployment_id`）なら「運用: Pages のロールバック」で直前の良い配備に戻す。本番の設定の欄が変わったなら、上の本番の基準の値にダッシュボードで戻す（オーナー）。どちらも Issue にして、preview は `stop` で止める。
 
@@ -1264,3 +1264,4 @@ gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --
 | 2026-10-09 | 切替 7〜9 | workflow を enable、`accepting=true`。新サイトのページ上から POST した 1 件目（run `37947503311`）は promote で失敗: `buildLineageQuality.parity.test.ts` が `as_of` を `2026-08-30` に固定していて、promote が現在時刻で作り直すと必ず落ちる。commit 済みファイル自身の `as_of` を読むように直し（`c849d09`）、promote の拒否メッセージに未追跡ファイル名を出すようにした（`843efa3`）。手元で失敗 run の candidate を使って promote を再現し、全テストが通ることを確認（最後の未追跡ファイルは macOS の NFD/NFC の差で、Linux では起きない）。2 件目（run `37949729347`）が generate → promote → release（deploy・smoke・record）まで緑。`edc1b81` で `graph-neural-network` が manifest に入り、Cloudflare に出た（品質監査前なので画面には出ない） |
 | 2026-10-09 | 切替 10 | `legacy-redirects.yml` を dispatch（run `37951053999`、緑）。旧 URL（`/`、`?q=`、`?theme=`、`#…`、存在しないページ）がすべて `https://paperpilot.pages.dev` の同じパスに着地。☐ Search Console への sitemap 登録はユーザー作業 |
 
+| 2026-12-27 | 段階 3 PR8f-2 の preview の実地（#1025、run 52094107812 と直後の `cleanup`） | 表示は合格（service binding の `entrypoint`・Pages Edit のトークンでの R2/service の binding・目録 `releases/shadow/20261226T173412Z-v-20261226T173410Z-45ca19.json` の 67 ファイルの sha256・ETag・noindex・key が不一致 0、ブラウザの表示、`/`・`/themes/`・`robots.txt` の noindex）。run は赤 2 件: ① 圧縮した応答の ETag が弱い形 `W/"<sha256>"` で、確認側が強い形だけを受けていた（配ったバイトは正しい。直し済み）② project 共通の `build_config.destination_dir` が空から `out` に変わった（本番の設定・配備・枝・本番の 10 URL の応答は同じ。本番の公開は置き場所を明示し Git の接続も無いので使われない欄。予期した変更として扱う直し済み）。続けて `cleanup` が成功（2026-12-27T10:25〜10:26Z）: 配備 2 件を削除、本番の設定は変わらず（指紋 8f977922…）、本番の 10 URL の応答も変わらず、`RELEASES`・`PUBLISHER_POINTER` の binding が preview の設定から消えた（変数 `PP_PREVIEW`・`PP_THEME_FUNCTION` は残る。無害）、preview の URL は 404。inert の配備で binding が消えることを確認した |

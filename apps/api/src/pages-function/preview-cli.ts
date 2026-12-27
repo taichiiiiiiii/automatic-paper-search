@@ -13,14 +13,19 @@
  *       (env CF_API_TOKEN, CF_ACCOUNT_ID) Read the Pages project, write the
  *       production fingerprint and print it with binding NAMES only.
  *   project-compare <before> <after>
- *       Exit 1 unless the production fingerprint is unchanged.
+ *       Exit 1 unless the production fingerprint is unchanged, or differs only
+ *       by build_config.destination_dir "" -> "out" (printed as expected).
  *   site-snapshot <origin> <file>     /   site-compare <before> <after>
  *       Status, non-volatile headers and body sha256 of the production probes.
  *   smoke <preview origin>
- *       After a shadow deploy: P comes from R2 (ETag = sha256 of the body,
+ *       After a shadow deploy: P comes from R2 (ETag = sha256 of the decoded body, strong or W/ weak,
  *       `x-pp-manifest-key`), and the preview is noindex.
  *   delete-shadow-deployments         (env CF_API_TOKEN, CF_ACCOUNT_ID)
  *       Delete every preview deployment of the `cf-shadow` branch.
+ *   theme-diff <preview origin> <production origin> [--allow-shadow-only]
+ *       Print theme slugs only in the shadow manifest / only in production
+ *       (from the preview's own themes-manifest.json, after the deploy); exit 1
+ *       on shadow-only slugs unless allowed.
  *   verify <preview origin> <manifest file>
  *       Every file of the R2 manifest: the preview's bytes have its sha256.
  *
@@ -34,6 +39,8 @@ import { fileURLToPath } from "node:url";
 import {
   bindingNames,
   droppedFromPreview,
+  etagIsSha256,
+  expectedFirstConfigDeploy,
   functionModuleSource,
   manifestUrls,
   type PagesProjectLike,
@@ -47,6 +54,7 @@ import {
   productionView,
   SHADOW_PREVIEW,
   shadowPreviewDeployments,
+  themeSlugDiff,
   VOLATILE_HEADERS,
 } from "./preview.js";
 import { buildRoutesJson } from "./routes.js";
@@ -175,11 +183,19 @@ async function projectSnapshot(file: string, flags: string[]): Promise<void> {
   }
 }
 
-function projectCompare(beforeFile: string, afterFile: string): void {
+export function projectCompare(beforeFile: string, afterFile: string): void {
   const a = JSON.parse(readFileSync(beforeFile, "utf-8")) as ProjectSnapshot;
   const b = JSON.parse(readFileSync(afterFile, "utf-8")) as ProjectSnapshot;
   if (a.fingerprint === b.fingerprint) {
     console.log(`production settings unchanged: ${a.fingerprint}`);
+    return;
+  }
+  // The one expected difference (#1025): the first config-file deploy fills
+  // build_config.destination_dir. Anything else, alone or with it, fails.
+  const note = expectedFirstConfigDeploy(a.view, b.view);
+  if (note !== null) {
+    console.log(`production settings: one expected change only — ${note}`);
+    console.log(`production fingerprint: ${a.fingerprint} -> ${b.fingerprint}`);
     return;
   }
   const keys = [...new Set([...Object.keys(a.view), ...Object.keys(b.view)])].filter(
@@ -266,7 +282,7 @@ function siteCompare(beforeFile: string, afterFile: string): void {
 
 const NOINDEX_RE = /(^|,)\s*noindex\s*(,|$)/i;
 
-async function smoke(origin: string): Promise<void> {
+export async function smoke(origin: string): Promise<void> {
   const deadline = Date.now() + 180_000;
   let last = "";
   for (;;) {
@@ -278,8 +294,8 @@ async function smoke(origin: string): Promise<void> {
     const etag = a.headers.etag ?? "";
     last = `status ${a.status}, manifest key ${key === "" ? "none" : "set"}`;
     if (a.status === 200 && /^releases\/shadow\//.test(key)) {
-      if (etag !== `"${sha256Hex(body)}"`)
-        fail("the R2 answer's ETag is not the sha256 of its bytes");
+      if (!etagIsSha256(etag, sha256Hex(body)))
+        fail("the R2 answer's ETag is not the sha256 of its (decoded) bytes");
       if (!NOINDEX_RE.test(a.headers["x-robots-tag"] ?? "")) fail("P answer is not noindex");
       console.log(`P is served from R2: ${key}`);
       break;
@@ -298,7 +314,46 @@ async function smoke(origin: string): Promise<void> {
   console.log("preview noindex: /, /themes/, P and robots.txt");
 }
 
-async function verify(origin: string, manifestFile: string): Promise<void> {
+/**
+ * Theme slugs only in the shadow manifest / only in production. The workflow
+ * cannot read the shadow manifest before the deploy (the pointer is behind a
+ * service binding and the token has no R2 read), so this runs right after the
+ * deploy, from the preview's own `themes-manifest.json` (the answer must come
+ * from R2: `x-pp-manifest-key`). Shadow-only slugs fail unless allowed.
+ */
+export async function themeDiff(
+  previewOrigin: string,
+  productionOrigin: string,
+  allowShadowOnly: boolean,
+): Promise<void> {
+  const path = "/themes/themes-manifest.json";
+  const sh = await probe(previewOrigin, path);
+  if (sh.a.status !== 200 || !/^releases\/shadow\//.test(sh.a.headers["x-pp-manifest-key"] ?? ""))
+    fail(`the preview's themes-manifest.json did not come from R2 (HTTP ${sh.a.status})`);
+  const pr = await probe(productionOrigin, path);
+  if (pr.a.status !== 200) fail(`production themes-manifest.json answered ${pr.a.status}`);
+  let diff: ReturnType<typeof themeSlugDiff>;
+  try {
+    diff = themeSlugDiff(new TextDecoder().decode(sh.body), new TextDecoder().decode(pr.body));
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+  console.log(
+    `theme slugs only in the shadow manifest (${diff.shadowOnly.length}): ${diff.shadowOnly.join(" ") || "-"}`,
+  );
+  console.log(
+    `theme slugs only in production (${diff.productionOnly.length}): ${diff.productionOnly.join(" ") || "-"}`,
+  );
+  if (diff.shadowOnly.length > 0) {
+    if (!allowShadowOnly)
+      fail(
+        `${diff.shadowOnly.length} theme slug(s) exist only in the shadow manifest: stop the preview, or dispatch again with allow_shadow_only_themes`,
+      );
+    console.log("shadow-only theme slugs allowed by the dispatch input");
+  }
+}
+
+export async function verify(origin: string, manifestFile: string): Promise<void> {
   const text = readFileSync(manifestFile, "utf-8");
   const files = manifestUrls(text);
   const problems: string[] = [];
@@ -308,9 +363,12 @@ async function verify(origin: string, manifestFile: string): Promise<void> {
     const got = sha256Hex(body);
     if (a.status !== 200) problems.push(`${f.url}: HTTP ${a.status}`);
     else if (got !== f.sha256) problems.push(`${f.url}: sha256 ${got} != manifest ${f.sha256}`);
-    else if (a.headers.etag !== `"${f.sha256}"`) problems.push(`${f.url}: ETag ${a.headers.etag}`);
+    else if (!etagIsSha256(a.headers.etag, f.sha256))
+      problems.push(`${f.url}: ETag ${a.headers.etag}`);
     if (!NOINDEX_RE.test(a.headers["x-robots-tag"] ?? "")) problems.push(`${f.url}: not noindex`);
-    keys.add(a.headers["x-pp-manifest-key"] ?? "(none)");
+    const key = a.headers["x-pp-manifest-key"] ?? "";
+    if (!/^releases\/shadow\//.test(key)) problems.push(`${f.url}: no R2 manifest key`);
+    keys.add(key || "(none)");
   }
   console.log(`checked ${files.length} file(s); manifest keys seen: ${[...keys].join(" ")}`);
   if (keys.size !== 1)
@@ -353,6 +411,9 @@ async function main(argv: string[]): Promise<void> {
       return smoke(a ?? SHADOW_PREVIEW.origin);
     case "delete-shadow-deployments":
       return deleteShadowDeployments();
+    case "theme-diff":
+      if (!a || !b) fail("theme-diff <preview origin> <production origin> [--allow-shadow-only]");
+      return themeDiff(a, b, c === "--allow-shadow-only");
     case "verify":
       if (!a || !b) fail("verify <preview origin> <manifest file>");
       return verify(a, b);

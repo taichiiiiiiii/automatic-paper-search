@@ -44,6 +44,7 @@ import {
   nonCanonicalServedPath,
   type ObjectBody,
   type PointerView,
+  type ServedMark,
   ThemeDataServer,
 } from "./serve.js";
 
@@ -128,15 +129,6 @@ async function isNoPointer(res: Response): Promise<boolean> {
   }
 }
 
-/** True when the request path is exactly a P URL (the server answers it from R2). */
-function isExactlyServed(request: Request): boolean {
-  try {
-    return servedRepoPathForUrl(new URL(request.url).pathname) !== null;
-  } catch {
-    return false;
-  }
-}
-
 /** #1025: true for P and for any spelling the server would treat as a disguised P path (#805). */
 function isServedRequest(request: Request): boolean {
   try {
@@ -206,10 +198,11 @@ async function answer(context: PagesContextLike): Promise<Answer> {
   // A missing binding: the deployment is not wired for serving (pass-through).
   if (s === null) return passThrough();
   try {
-    const response = await s.handle(context.request);
-    // Only P is answered from R2; the server hands everything else to the assets.
-    const fromR2 = isExactlyServed(context.request);
-    return { response, manifestKey: fromR2 ? s.servingManifestKey : null };
+    // The manifest key is read by handle() together with the answer (not from
+    // the server afterwards: a pointer switch in between would mislabel it).
+    const served: ServedMark = { manifestKey: null };
+    const response = await s.handle(context.request, served);
+    return { response, manifestKey: served.manifestKey };
   } catch {
     // #1025: the server's deliberate 503s are answers, not throws. An
     // unexpected throw for P must not fall back to the static copy (§3.3,
