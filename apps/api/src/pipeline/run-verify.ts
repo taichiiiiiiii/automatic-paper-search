@@ -395,7 +395,7 @@ export async function serveVerifySource(
   if (manifest === null || (await sha256Hex(manifest)) !== marker.manifest_sha256)
     return json({ ok: false, error: "verify_source_changed" }, 409);
   const send = (bytes: Uint8Array, sha: string, type: string) =>
-    new Response(bytes, {
+    new Response(new Uint8Array(bytes), {
       status: 200,
       headers: {
         "content-type": type,

@@ -202,7 +202,7 @@ function fakeBucket() {
       if (o === undefined) return null;
       return {
         size: o.bytes.byteLength,
-        body: new Response(o.bytes).body!,
+        body: new Response(new Uint8Array(o.bytes)).body!,
         customMetadata: o.meta,
         text: async () => new TextDecoder().decode(o.bytes),
         arrayBuffer: async () => o.bytes.slice().buffer,
