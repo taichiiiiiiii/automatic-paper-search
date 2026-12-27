@@ -262,6 +262,31 @@ describe("#1012 the DO op pointer_read", () => {
     expect(PUBLISHER_OPS as readonly string[]).not.toContain("pointer_read");
   });
 
+  it("#1025: reads never move the DO alarm (no setAlarm, same alarm time) nor its storage", async () => {
+    for (const w of [new World({ channel: "shadow" }), await flipped()]) {
+      await w.pub.fetch(new Request("https://publisher.internal/state"));
+      const storage = w.storage.state.storage as unknown as {
+        setAlarm: (at: number) => Promise<void>;
+      };
+      const alarmBefore = w.storage.alarmAt();
+      expect(alarmBefore).not.toBeNull();
+      const setAlarm = vi.spyOn(storage, "setAlarm");
+      const before = JSON.stringify([...w.storage.data]);
+      const { backend } = backendOf(w);
+      const handle = createPublisherPointerHandler({ publisher: () => backend });
+      for (let i = 0; i < 5; i += 1) {
+        w.clock.advance(60_000);
+        const res = await handle(get(URL_SHADOW), envOf());
+        expect([200, 404]).toContain(res.status);
+        const direct = await w.call("pointer_read", { channel: "shadow" });
+        expect([200, 404]).toContain(direct.status);
+      }
+      expect(setAlarm).not.toHaveBeenCalled();
+      expect(w.storage.alarmAt()).toBe(alarmBefore);
+      expect(JSON.stringify([...w.storage.data])).toBe(before);
+    }
+  });
+
   it("refuses a body with any other key or a channel the DO does not run", async () => {
     const w = await flipped();
     for (const body of [

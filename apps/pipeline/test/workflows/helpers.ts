@@ -15,6 +15,9 @@ import { parse } from "yaml";
 /** The exact staged workflow file names (p5-plan.md §2 A7, + R2-6 regen-retry.yml, + R1-6 alert.yml / conference-watch.yml, + UX-4 e2e.yml, + prod-e2e.yml), sorted. */
 export const EXPECTED_WORKFLOW_FILES = [
   "alert.yml",
+  // #1025 (design 57 PR8f-2): dispatch-only deploy of the cf-shadow Pages
+  // preview (the Function + shadow bindings, preview settings only).
+  "cf-shadow-preview.yml",
   "collect-daily-watch.yml",
   "collect-weekly.yml",
   // R2-32: dispatch-only LLM-free conference lineage regeneration.

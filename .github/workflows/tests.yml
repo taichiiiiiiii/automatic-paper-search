@@ -64,6 +64,28 @@ jobs:
       - name: Typecheck
         run: pnpm -r --if-present typecheck
 
+      - name: Production Worker bundle (wrangler deploy --dry-run)
+        # #1025 (the #1017 review): the production Worker paperpilot-themes
+        # (apps/api/wrangler.jsonc, what Workers Builds deploys on a develop
+        # merge) still bundles, exports the PublisherPointer entrypoint and
+        # carries none of the Pages Function. --dry-run builds locally and
+        # uploads nothing (no credentials in this job).
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/worker-dry-run"
+          pnpm --filter @paperpilot/api exec wrangler deploy --dry-run --outdir "$out"
+          bundle="$out/index.js"
+          test -s "$bundle"
+          grep -q 'PublisherPointer' "$bundle"
+          for marker in ThemeDataServer PP_THEME_FUNCTION x-pp-manifest-key; do
+            if grep -q "$marker" "$bundle"; then
+              echo "::error::the production Worker bundle contains $marker (Pages Function code)"
+              exit 1
+            fi
+          done
+
       - name: Build web
         # Before the tests (H2/M5 of the P5 tier-A review, moved up from
         # after "Test"): apps/web's own contract tests (CSP, paper-links
