@@ -1343,6 +1343,24 @@ describe("#1003 3/4: what a failed rollback item leaves on the record", () => {
     expect(d.body.held_slugs).toEqual(newest());
   });
 
+  it("#1024 2 (review): this job's themes survive the cut even when the record already named them", async () => {
+    const { rb, lease } = await retriedWithHeld();
+    // the record holds a000..a199; this job holds 5 of those again plus 5 new
+    const again = [...slugs("a", 5), ...slugs("b", 5)];
+    const d = await op("done", {
+      lease_id: lease,
+      outcome: "stuck",
+      refused: [{ path: ALPHA, reason: "second" }],
+      held_slugs: again,
+    });
+    expect(d.status).toBe(200);
+    const kept = state().rollbacks[rb]!.held_slugs!;
+    expect(kept).toHaveLength(max);
+    // every theme this job holds is still named, at the tail; a005..a009 dropped instead
+    expect(kept.slice(-again.length)).toEqual(again);
+    expect(kept).toEqual([...slugs("a", max).slice(10), ...again]);
+  });
+
   it("#1024 2: the cut list still clears — clear_rollback_hold needs the checked tip only, not a named slug", async () => {
     const { rb, lease } = await retriedWithHeld();
     const d = await op("done", {

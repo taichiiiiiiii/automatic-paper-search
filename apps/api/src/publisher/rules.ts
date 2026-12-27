@@ -3234,15 +3234,15 @@ function parseHeldSlugs(raw: unknown, allowEmpty: boolean): string[] | null {
 }
 
 /**
- * #1024 2: the newest `max` held themes of `slugs`, in insertion order (the
- * record's older themes first, the latest job's last), so a list near the
- * limit drops its OLDEST themes — never the ones the latest job just held,
- * which the sorted-first cut of #1003 3 did. `max` ≤ 0 keeps nothing
- * (`slice(-0)` would keep everything). The one cut for both sides: the DO
- * (`mergeHeldSlugs`) and the rollback job, which cuts its plan before the DO
- * refuses a longer list with 400. Within one job's list core's `planRevert`
- * has already sorted the slugs, so "last" is the highest name there; across
- * jobs the record's entries come first.
+ * #1024 2: the newest `max` held themes of `slugs` — the last `max` entries,
+ * in the order given (the record's older themes first, the latest job's
+ * last), so a list near the limit drops its OLDEST entries, which the
+ * sorted-first cut of #1003 3 did from wherever the names sorted. `max` ≤ 0
+ * keeps nothing (`slice(-0)` would keep everything). The one cut for both
+ * sides: the DO (`mergeHeldSlugs`) and the rollback job, which cuts its plan
+ * before the DO refuses a longer list with 400. Within one job's list core's
+ * `planRevert` has already sorted the slugs, so "last" is the highest name
+ * there; across jobs the record's entries come first.
  */
 export function keepNewestHeld(
   slugs: readonly string[],
@@ -3253,11 +3253,14 @@ export function keepNewestHeld(
 
 /**
  * The record's held themes plus this job's `held`, at most `maxHeldSlugs`
- * (#1003 3), cut by `keepNewestHeld` (#1024 2). The list only informs:
+ * (#1003 3), cut by `keepNewestHeld` (#1024 2). This job's themes go last —
+ * their older copies are dropped from the record first — so they survive the
+ * cut even when the record already named them. The list only informs:
  * `clear_rollback_hold` asks for a checked tip whatever it says.
  */
 function mergeHeldSlugs(r: RollbackRecord, held: readonly string[]): string[] {
-  return keepNewestHeld([...new Set([...(r.held_slugs ?? []), ...held])]);
+  const mine = new Set(held);
+  return keepNewestHeld([...(r.held_slugs ?? []).filter((x) => !mine.has(x)), ...held]);
 }
 
 function rollbackHeldOutcome(
