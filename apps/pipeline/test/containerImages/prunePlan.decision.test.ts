@@ -214,7 +214,7 @@ describe("instance list is read to its end (guard: pagination)", () => {
     expect(endless.ok ? "" : endless.reason).toMatch(/too many pages/);
     m.instancePages = { p2: instancePage([], "") };
     expect(await refused(m)).toMatch(/page token is malformed/);
-    m.instancePages = { p2: instancePage([], undefined as unknown as null) };
+    m.instancePages = { p2: { instances: [], result_info: { per_page: 100 } } };
     expect(await refused(m)).toMatch(/page token is malformed/);
     m.instancePages = { p2: { instances: [] } };
     expect(await refused(m)).toMatch(/page is malformed/);
