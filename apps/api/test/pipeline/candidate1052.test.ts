@@ -14,6 +14,7 @@
 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { describe, expect, it, vi } from "vitest";
 import {
   PIPELINE_CANDIDATE_KEY_RE,
@@ -88,6 +89,8 @@ import {
 } from "../../src/pipeline/run-verify-wait.js";
 import { loadShadowRunRelease } from "../../src/publisher/shadow-build.js";
 
+const PUB = SERVED_REPO_PREFIX;
+
 vi.setConfig({ testTimeout: 60_000 });
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -109,7 +112,7 @@ const A_STARTED = Date.parse("2026-12-20T01:00:00Z");
 const EVENT = "2026-12-20T01:10:00Z";
 const enc = (s: string) => new TextEncoder().encode(s);
 const SLUG = "speculative-decoding";
-const DIR = `data/published/themes/${SLUG}`;
+const DIR = `${PUB}themes/${SLUG}`;
 const LINEAGE = `${DIR}/lineage.json`;
 const FEED = `${DIR}/feed.xml`;
 const A_FILES: Record<string, Uint8Array> = {
@@ -119,9 +122,9 @@ const A_FILES: Record<string, Uint8Array> = {
 /** What V's gate writes: T + A's candidate + the aggregates V rebuilt. */
 const V_BYTES: Record<string, Uint8Array> = {
   ...A_FILES,
-  "data/published/lineage-quality-v1.json": enc('{"rows":[]}\n'),
-  "data/published/themes/themes-manifest.json": enc('{"themes":["speculative-decoding"]}\n'),
-  "data/published/themes/_quality.json": enc('{"generated_at":"2026-12-20T01:12:00Z"}\n'),
+  [`${PUB}lineage-quality-v1.json`]: enc('{"rows":[]}\n'),
+  [`${PUB}themes/themes-manifest.json`]: enc('{"themes":["speculative-decoding"]}\n'),
+  [`${PUB}themes/_quality.json`]: enc('{"generated_at":"2026-12-20T01:12:00Z"}\n'),
 };
 
 // ------------------------------------------------------------ fakes
@@ -642,8 +645,8 @@ describe("#1052: the DO's candidate (uploads refused, every end state)", () => {
     const s = files[LINEAGE]!;
     for (const bad of [
       draftOf({ [FEED]: s }),
-      draftOf({ ...files, "data/published/themes/_quality.json": s }),
-      draftOf({ ...files, "data/published/themes/other/lineage.json": s }),
+      draftOf({ ...files, [`${PUB}themes/_quality.json`]: s }),
+      draftOf({ ...files, [`${PUB}themes/other/lineage.json`]: s }),
       draftOf({ ...files, [`${DIR}/extra.json`]: s }),
       draftOf(files, { slug: "other" }),
       draftOf(files, { event_time: "2026-12-20T01:10:00.000Z" }),
@@ -988,7 +991,7 @@ describe("#1052: V's start re-derives every check of A without A's verdict", () 
       error: "verify_source_invalid",
     });
     expect(
-      await withCand((m) => (m.files["data/published/themes/_quality.json"] = m.files[LINEAGE])),
+      await withCand((m) => (m.files[`${PUB}themes/_quality.json`] = m.files[LINEAGE])),
     ).toMatchObject({ error: "verify_source_invalid" });
     expect(await withCand((m) => (m.int8_kernel = "x64-maddubs"))).toMatchObject({
       error: "verify_source_kernel",

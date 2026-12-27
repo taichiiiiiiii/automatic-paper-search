@@ -1475,10 +1475,10 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
   const appRoot = deps.appRoot ?? REPO_ROOT;
   const url = resultUrl(env);
   // #947: before any child process, restore or gate (run-kernel.ts records it).
-  const { kernel } = await reportKernelAtStartup(
-    url,
-    deps.kernel !== undefined ? { kernel: deps.kernel } : {},
-  );
+  const { kernel } =
+    deps.kernel === undefined
+      ? await reportKernelAtStartup(url)
+      : await reportKernelAtStartup(url, { kernel: deps.kernel });
   // #1027 (review M1): the gate's code form — the one value every gate below
   // runs with, confirmed to the DO (image form only) before anything runs.
   const { code, imageCode } = await prepareGateCode(env, url, { appRoot });

@@ -16,10 +16,12 @@
  *
  * Published paths are built from strings (this file reads no published data).
  */
+
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   gateVerdictSummary,
@@ -50,13 +52,15 @@ import {
   uploadCandidate,
 } from "../../../src/lineage/theme/containerRunCli.js";
 
+const PUB = SERVED_REPO_PREFIX;
+
 vi.setConfig({ testTimeout: 60_000 });
 
 const URL_ = "http://run-result.paperpilot.internal/v1/summary";
 const A = "a1".repeat(20);
 const B = "b2".repeat(20);
 const SLUG = "speculative-decoding";
-const DIR = `data/published/themes/${SLUG}`;
+const DIR = `${PUB}themes/${SLUG}`;
 const CAND_ENV = {
   [RUN_GATE_TIP_ENV]: A,
   [RUN_GATE_TREE_ENV]: B,
@@ -287,11 +291,11 @@ describe("#1052: V reads only an ungated candidate of T", () => {
       { removed: [`${DIR}/code-links.json`] },
       { event_time: "2026-12-20T01:10:00.000Z" },
       { slug: "Bad" },
-      { files: { ...files(), "data/published/themes/_quality.json": files()[`${DIR}/feed.xml`] } },
+      { files: { ...files(), [`${PUB}themes/_quality.json`]: files()[`${DIR}/feed.xml`] } },
       {
         files: {
           ...files(),
-          "data/published/themes/other/lineage.json": files()[`${DIR}/feed.xml`],
+          [`${PUB}themes/other/lineage.json`]: files()[`${DIR}/feed.xml`],
         },
       },
       { files: { [`${DIR}/feed.xml`]: files()[`${DIR}/feed.xml`] } },

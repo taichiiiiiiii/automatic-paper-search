@@ -12,6 +12,7 @@
 // once more with the readers checked out from develop (the readers the
 // deployed production Worker runs): they need no change to refuse it.
 
+import { SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { describe, expect, it, vi } from "vitest";
 import { manifestKeyMatches, parseManifestFiles } from "../../src/pages-function/serve.js";
 import {
@@ -31,6 +32,8 @@ import { validManifestKey } from "../../src/publisher/rules.js";
 import { loadShadowRunRelease, parseShadowBuildInput } from "../../src/publisher/shadow-build.js";
 import { createPublisherPointerHandler } from "../../src/routes/publisher-pointer.js";
 
+const PUB = SERVED_REPO_PREFIX;
+
 vi.mock("cloudflare:workers", () => {
   class WorkerEntrypoint {
     ctx: unknown;
@@ -49,7 +52,7 @@ const TREE = "b2".repeat(20);
 const RUN = "theme-a-1052";
 const STARTED = Date.parse("2026-12-20T01:00:00Z");
 const enc = (s: string) => new TextEncoder().encode(s);
-const DIR = "data/published/themes/speculative-decoding";
+const DIR = `${PUB}themes/speculative-decoding`;
 const BYTES: Record<string, Uint8Array> = {
   [`${DIR}/lineage.json`]: enc('{"nodes":[1],"edges":[]}\n'),
   [`${DIR}/feed.xml`]: enc("<feed/>\n"),
