@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 段階 3 PR8f-2 の実地の確認で見つかった preview の確認の直し（Refs #1025、design 57 D-57-33）
+
+- `smoke`・`verify` が、圧縮した応答の弱い ETag `W/"<sha256>"` も強い形と同じに受ける（復号した本文の sha256・目録の key・noindex は引き続き必須、ほかは失敗）。
+- 本番の設定の比べで、最初の設定ファイルの配備が project 共通の `build_config.destination_dir` を空から `out` にする変更だけを、予期した変更として表示して通す（ほかの `build_config`・本番の違いは失敗のまま）。D-57-33 と runbook の「本番の設定を変えない」はこの欄について誤りだったので直した。本番の `pages deploy` がすべて場所を明示することをテストで固定。
+- 配った後に、影の目録だけ・本番だけの theme の slug を出し、影だけにあれば失敗（`allow_shadow_only_themes` で許す）。
+- `ThemeDataServer.handle()` が、答えを作った版の目録の key を答えと一緒に返す（版が切り替わる間の取り違えを無くす）。
+- runbook: `stop` は一時の停止で終わりは `cleanup`、実地の結果を実施記録に追記。
+
 ### Added — 段階 3 PR8f-2: 影の版を本番とは別の URL（Pages の preview `cf-shadow`）で見る workflow（Refs #1025、design 57 D-57-33）
 
 - 手動の dispatch だけの workflow `cf-shadow-preview.yml`（`deploy`・`stop`・`cleanup`、develop から `confirm: cf-shadow` のときだけ）。preview の束（built site から配るパス P のファイルを除いたもの、P から作った `_routes.json`、Function、Pages の設定）を repo の外の一時ディレクトリで作り、`--branch=cf-shadow` で配る。binding（影のバケット `RELEASES`、本番 Worker の entrypoint `PublisherPointer` への service binding）と `PP_THEME_FUNCTION=shadow` は設定の `env.preview` にだけ置く。

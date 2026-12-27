@@ -12,7 +12,8 @@ name: cf-shadow-preview
 #             a Pages config whose bindings sit under `env.preview` only) and
 #             `wrangler pages deploy --branch=cf-shadow` FROM THAT DIRECTORY.
 #   stop    : delete the `cf-shadow` preview deployments (the URL stops
-#             answering). The preview settings keep the bindings.
+#             answering). The preview settings keep the bindings. A TEMPORARY
+#             pause: the required end state is `cleanup`.
 #   cleanup : deploy the same Function with an inert config (no bindings,
 #             pass-through), check the preview settings carry no shadow
 #             binding any more, then delete every `cf-shadow` deployment.
@@ -30,7 +31,10 @@ name: cf-shadow-preview
 #   run refuses unless the production branch is `production` and the project
 #   has no Git source; after (always): the production settings fingerprint
 #   and the production URLs' answers (headers + body sha256) are compared
-#   with the ones read before, and any difference fails the run.
+#   with the ones read before, and any difference fails the run. The only
+#   difference let through (and printed) is the first config-file deploy
+#   setting build_config.destination_dir from empty to "out" (unused:
+#   production releases pass the directory explicitly).
 #
 # It shares the production Pages concurrency group (same queue as
 # pages-release / pages-rollback-apply), so no production release or
@@ -51,6 +55,11 @@ on:
         description: "Type cf-shadow to confirm"
         required: true
         type: string
+      allow_shadow_only_themes:
+        description: "deploy only: do not fail when the shadow manifest has theme slugs production lacks"
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -136,6 +145,20 @@ jobs:
       - name: Smoke the preview (P from R2, noindex)
         if: env.PREVIEW_ACTION == 'deploy'
         run: pnpm exec tsx "$PREVIEW_CLI" smoke "$PREVIEW_ORIGIN"
+
+      # The shadow manifest cannot be read BEFORE the deploy (the pointer is
+      # behind a service binding, and the token has no R2 read), so this runs
+      # right after it, from the preview's own themes-manifest.json. A failure
+      # leaves the (noindex) preview up: run `stop` or `cleanup`.
+      - name: Theme slugs only in the shadow manifest or only in production
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          ALLOW_SHADOW_ONLY: ${{ inputs.allow_shadow_only_themes }}
+        run: |
+          set -euo pipefail
+          allow=""
+          if [ "$ALLOW_SHADOW_ONLY" = "true" ]; then allow="--allow-shadow-only"; fi
+          pnpm exec tsx "$PREVIEW_CLI" theme-diff "$PREVIEW_ORIGIN" "$PRODUCTION_ORIGIN" $allow
 
       - name: Check the preview settings carry the shadow bindings
         if: env.PREVIEW_ACTION == 'deploy'

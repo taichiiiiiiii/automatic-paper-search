@@ -170,6 +170,15 @@ function etagMatches(header: string | null, etag: string): boolean {
   return header.split(",").some((t) => t.trim().replace(/^W\//, "") === etag);
 }
 
+/**
+ * #1025: filled in by {@link ThemeDataServer.handle} with the manifest key of
+ * the version that produced THIS answer (set only for a 200/304 answered from
+ * R2). Only the preview's diagnostic header reads it (entry.ts `PP_PREVIEW`).
+ */
+export interface ServedMark {
+  manifestKey: string | null;
+}
+
 export class ThemeDataServer {
   private current: { version: VersionView; fetchedAt: number } | null = null;
   private lastRefreshAt = Number.NEGATIVE_INFINITY;
@@ -181,15 +190,6 @@ export class ThemeDataServer {
   readonly stats = { pointerReads: 0, manifestReads: 0, objectReads: 0, refreshOnMiss: 0 };
 
   constructor(private readonly deps: ThemeDataDeps) {}
-
-  /**
-   * #1025: the manifest key of the version this isolate answers P from (null
-   * before the first good pointer read). Only the preview's diagnostic header
-   * reads it (entry.ts `PP_PREVIEW`); the answers themselves do not change.
-   */
-  get servingManifestKey(): string | null {
-    return this.current?.version.manifest_key ?? null;
-  }
 
   private async loadVersion(): Promise<void> {
     this.stats.pointerReads += 1;
@@ -267,7 +267,7 @@ export class ThemeDataServer {
     }
   }
 
-  async handle(request: Request): Promise<Response> {
+  async handle(request: Request, served?: ServedMark): Promise<Response> {
     const url = new URL(request.url);
     const repoPath = servedRepoPathForUrl(url.pathname);
     if (repoPath === null) {
@@ -299,10 +299,18 @@ export class ThemeDataServer {
       }
     }
     const etag = `"${sha}"`;
+    // The key of the very version `sha` came from: this call's own view, so a
+    // pointer switch while the object is read cannot change it.
+    const key = v.manifest_key;
+    const markServed = () => {
+      if (served) served.manifestKey = key;
+    };
     if (etagMatches(request.headers.get("if-none-match"), etag)) {
+      markServed();
       return new Response(null, { status: 304, headers: notModifiedHeaders(etag) });
     }
     if (request.method === "HEAD") {
+      markServed();
       return new Response(null, { status: 200, headers: okHeaders(url.pathname, etag) });
     }
     this.stats.objectReads += 1;
@@ -310,6 +318,7 @@ export class ThemeDataServer {
     if (body === null) {
       return new Response("theme data unavailable", { status: 503, headers: unavailableHeaders() });
     }
+    markServed();
     return new Response(body, { status: 200, headers: okHeaders(url.pathname, etag) });
   }
 }

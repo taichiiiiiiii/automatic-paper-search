@@ -606,7 +606,11 @@ describe("#1025 cf-shadow-preview.yml", () => {
 
   it("manual dispatch from develop only, with a confirm word; the production Pages environment and queue", () => {
     expect(Object.keys(doc.on)).toEqual(["workflow_dispatch"]);
-    expect(Object.keys(doc.on.workflow_dispatch.inputs).sort()).toEqual(["action", "confirm"]);
+    expect(Object.keys(doc.on.workflow_dispatch.inputs).sort()).toEqual([
+      "action",
+      "allow_shadow_only_themes",
+      "confirm",
+    ]);
     expect(doc.on.workflow_dispatch.inputs.action.options).toEqual(["deploy", "stop", "cleanup"]);
     expect(doc.permissions).toEqual({});
     expect(Object.keys(doc.jobs)).toEqual(["preview"]);
