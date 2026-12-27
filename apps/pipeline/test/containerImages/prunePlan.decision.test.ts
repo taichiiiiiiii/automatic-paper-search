@@ -263,7 +263,7 @@ describe("unreadable, partial or unexpected input means nothing is deleted", () 
       ],
     };
     const p = ok(await plan(m, { keepTags: 3, keepVersions: 5, maxDelete: 20 }));
-    expect(p.liveVersions.sort()).toEqual([4, 10]);
+    expect([...p.liveVersions].sort((a, b) => a - b)).toEqual([4, 10]);
     expect(tagsOf(p.keep)).toContain(tagAt(5)); // v4 -> 'f' -> tag 5
   });
 
