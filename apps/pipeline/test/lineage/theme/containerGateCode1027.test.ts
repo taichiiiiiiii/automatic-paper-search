@@ -10,6 +10,7 @@
  * published data), so it stays out of the gate's drift set.
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -32,6 +33,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import {
   runContainerGate,
   runContainerIngestGate,
+  runContainerReplayGate,
+  tarballUrl,
 } from "../../../src/lineage/theme/containerGate.js";
 import {
   buildImageCodeRecord,
@@ -43,6 +46,7 @@ import {
   imageCodeExecRoot,
   makeImageExecRoot,
   RUN_IMAGE_CODE_LINE_PREFIX,
+  readImageCode,
   readImageCodeRecord,
   serializeImageCodeRecord,
   unsafeTreeProblems,
@@ -53,7 +57,7 @@ import {
   RUN_GATE_CODE_IMAGE,
 } from "../../../src/lineage/theme/containerGateEnv.js";
 import { computeDriftSet, type DriftSet } from "../../../src/release/gate/driftSet.js";
-import { rerootArgv } from "../../../src/release/gate/gate.js";
+import { GateUsageError, rerootArgv } from "../../../src/release/gate/gate.js";
 import type { Command, SpawnFn } from "../../../src/release/promoteHooks.js";
 import { PUBLISHED_PREFIX, THEMES_PREFIX } from "../../../src/release/version/servedPaths.js";
 
@@ -495,6 +499,8 @@ describe("#1027: the copy of the image's code", () => {
     expect(JSON.parse(lines[0]!.slice(RUN_IMAGE_CODE_LINE_PREFIX.length))).toMatchObject({
       code: "image",
       revision: "b".repeat(40),
+      // #1027 S4: the record digest the wrapper confirmed
+      record_sha256: readImageCode(b).sha256,
     });
   });
 });
@@ -685,5 +691,168 @@ describe("#1027: runContainerGate with code: image", () => {
     expect(r.release).toBeNull();
     expect(calls).toEqual([]);
     expect(readdirSync(work)).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------------------ review gaps (C)
+
+describe("#1027 review gaps: the record, the drift check, the data shape and rerootArgv", () => {
+  const tOf = (mutate: (root: string) => void = () => {}) => {
+    const t = join(dir, `plain-${n++}`);
+    fillTree(t);
+    mutate(t);
+    return t;
+  };
+
+  it("bad record fields are code_drift: entry_points, external_packages, files, sha256, the record's shape", () => {
+    const a = makeImage();
+    const good = readFileSync(join(a, IMAGE_CODE_FILE), "utf-8");
+    const doc = JSON.parse(good);
+    const mutations: Array<[string, (d: typeof doc) => unknown]> = [
+      ["entry_points not a list", (d) => (d.drift_set.entry_points = "x")],
+      ["entry_points not strings", (d) => (d.drift_set.entry_points = [1])],
+      ["external_packages missing", (d) => delete d.drift_set.external_packages],
+      ["external_packages not strings", (d) => (d.drift_set.external_packages = [null])],
+      ["files not strings", (d) => (d.drift_set.files = [1])],
+      ["drift_set null", (d) => (d.drift_set = null)],
+      ["sha256 a list", (d) => (d.sha256 = [])],
+      ["sha256 null", (d) => (d.sha256 = null)],
+      ["revision missing", (d) => delete d.revision],
+      ["a list", (d) => d.drift_set.files],
+    ];
+    for (const [what, mut] of mutations) {
+      const d = structuredClone(doc);
+      const replaced = mut(d);
+      writeFileSync(join(a, IMAGE_CODE_FILE), JSON.stringify(what === "a list" ? replaced : d));
+      let caught: unknown = null;
+      try {
+        readImageCode(a);
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught, what).toBeInstanceOf(GateCodeError);
+      expect((caught as GateCodeError).reason, what).toBe("code_drift");
+    }
+    // the digest is the sha256 of the record file's bytes as read
+    writeFileSync(join(a, IMAGE_CODE_FILE), good);
+    expect(readImageCode(a).sha256).toBe(
+      createHash("sha256")
+        .update(readFileSync(join(a, IMAGE_CODE_FILE)))
+        .digest("hex"),
+    );
+  });
+
+  it("an external_packages or entry_points difference alone is named (same files, same bytes)", () => {
+    const image = readImageCodeRecord(makeImage());
+    const t = tOf();
+    expect(codeDriftProblems(image, t)).toEqual([]);
+    const ext = structuredClone(image);
+    ext.drift_set.external_packages = [...ext.drift_set.external_packages, "left-pad"].sort();
+    expect(codeDriftProblems(ext, t).join("\n")).toMatch(/external packages differ/);
+    const ep = structuredClone(image);
+    ep.drift_set.entry_points = ep.drift_set.entry_points.slice(1);
+    expect(codeDriftProblems(ep, t).join("\n")).toMatch(/entry points differ/);
+  });
+
+  it("a drift-set file reached through a symlinked DIRECTORY (same bytes) is a difference", () => {
+    const image = readImageCodeRecord(makeImage());
+    const p = codeDriftProblems(
+      image,
+      tOf((t) => {
+        const d = join(t, dirname(G5_CLI));
+        const elsewhere = join(dir, `elsewhere-dir-${n++}`);
+        cpSync(d, elsewhere, { recursive: true });
+        rmSync(d, { recursive: true });
+        symlinkSync(elsewhere, d);
+        expect(lstatSync(join(t, G5_CLI)).isFile()).toBe(true);
+      }),
+    );
+    expect(p.join("\n")).toContain(G5_CLI);
+  });
+
+  it("CX5: a gitlink (submodule entry) in data/ is refused", () => {
+    const r = join(dir, `gitlink-${n++}`);
+    mkdirSync(r);
+    git(r, "init", "-q");
+    put(r, "data/config/a.json", "{}\n");
+    put(r, "schemas/a.schema.json", "{}\n");
+    git(r, "add", "-A");
+    git(r, "update-index", "--add", "--cacheinfo", `160000,${"a".repeat(40)},data/config/sub`);
+    git(r, "commit", "-qm", "x");
+    expect(unsafeTreeProblems(r).join()).toMatch(/data\/config\/sub \(160000\)/);
+  });
+
+  it("rerootArgv: exactly T's data or schemas stays; a path embedded in an argument is a usage error", () => {
+    const t = "/w/p/tree";
+    const e = "/w/p/exec";
+    expect(rerootArgv([`${t}/data`, `${t}/schemas`, `${t}/data/`], t, e)).toEqual([
+      `${t}/data`,
+      `${t}/schemas`,
+      `${t}/data/`,
+    ]);
+    for (const a of [`--root=${t}/apps/x.ts`, `--outputFile.json=${t}/r.json`, `x${t}`]) {
+      expect(() => rerootArgv(["node", a], t, e), a).toThrow(GateUsageError);
+      expect(() => rerootArgv(["node", a], t, e), a).toThrow(/embeds the gated tree's path/);
+    }
+  });
+});
+
+describe("#1027 review gaps: the replay form runs in the copy too", () => {
+  it("replay with code image: every command in the copy, the same verdict and bytes as the tree form", async () => {
+    const a = makeImage();
+    const t = makeTip();
+    // P: a theme promote on T (one feed changed + the quality table's as_of)
+    put(t.repo, feed(UNAUDITED), "<feed>promoted 1027</feed>\n");
+    git(t.repo, "add", "-A");
+    git(t.repo, "commit", "-qm", "P");
+    const promoted = git(t.repo, "rev-parse", "HEAD");
+    const promotedTree = git(t.repo, "rev-parse", "HEAD^{tree}");
+    const archive = (sha: string) =>
+      spawnSync(
+        "git",
+        ["archive", "--format=tar.gz", `--prefix=automatic-paper-search-${sha}/`, sha],
+        { cwd: t.repo, env: GIT_ENV, maxBuffer: 512 * 1024 * 1024 },
+      ).stdout;
+    const bodies = new Map([
+      [tarballUrl(t.tip), archive(t.tip)],
+      [tarballUrl(promoted), archive(promoted)],
+    ]);
+    const fetchImpl = (async (url: string | URL | Request) => {
+      const b = bodies.get(String(url));
+      return new Response(b === undefined ? null : new Uint8Array(b), {
+        status: b === undefined ? 404 : 200,
+      });
+    }) as typeof fetch;
+    const run = async (code: "image" | "invalid" | undefined) => {
+      const calls: Call[] = [];
+      const work = join(dir, `w-${n++}`);
+      mkdirSync(work);
+      const r = await runContainerReplayGate({
+        request: { tip: t.tip, tree: t.tree, promoted, promotedTree },
+        appRoot: a,
+        workParent: work,
+        fetchImpl,
+        lockEgress: null,
+        spawn: recording(calls),
+        ...(code !== undefined ? { code } : {}),
+        log: () => {},
+      });
+      expect(readdirSync(work)).toEqual([]);
+      return { r, calls };
+    };
+    const tree = await run(undefined);
+    const image = await run("image");
+    expect(tree.r.verdict, JSON.stringify(tree.r.summary)).not.toBeNull();
+    expect(image.r.summary.verdict).toBe(tree.r.summary.verdict);
+    expect(image.r.summary.files_sha256).toBe(tree.r.summary.files_sha256);
+    expect(image.r.verdict?.tree).toBe(tree.r.verdict?.tree);
+    expect(tree.calls.length).toBeGreaterThan(0);
+    expect(new Set(tree.calls.map((c) => basename(c.cwd)))).toEqual(new Set(["tree"]));
+    expect(image.calls.length).toBe(tree.calls.length);
+    expect(new Set(image.calls.map((c) => basename(c.cwd)))).toEqual(new Set(["exec"]));
+    // an invalid form is usage before anything is fetched or run
+    const invalid = await run("invalid");
+    expect(invalid.r.summary).toMatchObject({ verdict: "error", reason: "usage" });
+    expect(invalid.calls).toEqual([]);
   });
 });
