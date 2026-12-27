@@ -23,13 +23,13 @@
  * (`containerGateCode.ts`; default `--code tree`, today's form).
  *
  * #1044: the verify form (image code only). The source release stands in for
- * a theme build A: the served files of a theme promote P (`--source-tarball`,
- * T = P^) at P's quality as_of, served from a local stub of the run-result
- * host; `--tamper` serves every object with one byte added (expects
- * `candidate_mismatch`, no verdict):
+ * a theme build A: T's served files with `<slug>`'s lineage.json regenerated
+ * (same graph, another `meta.generated_at`), served from a local stub of the
+ * run-result host; `--tamper` serves every object with one byte added
+ * (expects `candidate_mismatch`, no verdict):
  *
  *   ... containerGateSmokeCli.ts --mode verify --code image --tarball <T.tar.gz> --tip <sha> \
- *     --tree <tree> --source-tarball <P.tar.gz> [--tamper] [--verdict-out <file>]
+ *     --tree <tree> --slug <slug> [--tamper] [--verdict-out <file>]
  *
  * Prints the summary line; exit 0 when the gate produced a verdict (pass or
  * fail), 1 when it did not (`verdict: "error"`), 2 on usage.
@@ -45,7 +45,6 @@ import { isServedRepoPath } from "@paperpilot/core/served-paths";
 import { isMain } from "../../shared/cli/isMain.js";
 import {
   RUN_GATE_LINE_PREFIX,
-  replayEventTime,
   runContainerGate,
   runContainerIngestGate,
   runContainerReplayGate,
@@ -137,7 +136,6 @@ export async function main(argv: readonly string[]): Promise<number> {
         code: { type: "string" },
         // #1044
         tamper: { type: "boolean" },
-        "source-tarball": { type: "string" },
       },
       strict: true,
     }).values as Record<string, string | undefined>;
@@ -272,7 +270,6 @@ export async function main(argv: readonly string[]): Promise<number> {
 }
 
 const SMOKE_RESULT_URL = "http://run-result.paperpilot.internal/v1/summary";
-const SMOKE_QUALITY_PATH = "data/published/lineage-quality-v1.json";
 
 /** #1044: a source release (paperpilot-release-v1 shape) of `files` on `tip`. */
 export function smokeSourceRelease(
@@ -318,35 +315,46 @@ export function smokeSourceRelease(
   return Buffer.from(`${JSON.stringify(m, null, 2)}\n`, "utf-8");
 }
 
+/** #1044: the source's event time (in the past: the gate refuses one after now). */
+export const SMOKE_EVENT_TIME = "2026-12-01T00:00:00Z";
+/** #1044: the source's `<slug>` lineage.json regenerated at this time (same graph). */
+export const SMOKE_GENERATED_AT = "2026-11-30T00:00:00.000000Z";
+
 /**
  * #1044: the verify form against a local stub of the run-result host. The
- * source release stands in for theme build A: the served files of
- * `--source-tarball` (a real theme promote P whose parent is T) at P's
- * quality as_of — the same candidate and event time as the replay smoke, so
- * the two verdicts can be compared.
+ * source release stands in for theme build A on T (the image's own commit:
+ * the image form refuses any other closure): T's served files with
+ * `<slug>`'s lineage.json regenerated (same graph, `meta.generated_at`
+ * moved, canonical JSON), at {@link SMOKE_EVENT_TIME}.
  */
 async function verifySmoke(values: Record<string, string | boolean | undefined>): Promise<number> {
-  const { tarball, tip, tree } = values as Record<string, string | undefined>;
-  const source = values["source-tarball"];
+  const { tarball, tip, tree, slug } = values as Record<string, string | undefined>;
   const code = values.code ?? "image";
   if (
     !tarball ||
     !tip ||
     !tree ||
-    typeof source !== "string" ||
+    !slug ||
     (code !== "image" && code !== "tree") ||
-    values.lineage ||
-    values.slug
+    values.lineage
   ) {
     process.stderr.write(
-      "usage: --mode verify [--code image|tree] --tarball <T> --tip --tree --source-tarball <P> [--tamper]\n",
+      "usage: --mode verify [--code image|tree] --tarball <T> --tip --tree --slug <slug> [--tamper]\n",
     );
     return 2;
   }
   const tBytes = readFileSync(resolve(tarball));
-  const files = servedFilesOfTarball(resolve(source));
-  const eventTime = replayEventTime(files.get(SMOKE_QUALITY_PATH) ?? null);
-  const manifest = smokeSourceRelease(tip, files, eventTime);
+  const files = servedFilesOfTarball(resolve(tarball));
+  const target = `data/published/themes/${slug}/lineage.json`;
+  const original = files.get(target);
+  if (original === undefined) {
+    process.stderr.write(`no ${target} in T\n`);
+    return 2;
+  }
+  const doc = JSON.parse(original.toString("utf-8")) as { meta: Record<string, unknown> };
+  doc.meta.generated_at = SMOKE_GENERATED_AT;
+  files.set(target, Buffer.from(`${JSON.stringify(doc, null, 2)}\n`, "utf-8"));
+  const manifest = smokeSourceRelease(tip, files, SMOKE_EVENT_TIME);
   const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
   const bySha = new Map<string, Buffer>();
   for (const bytes of files.values()) bySha.set(sha(bytes), bytes);
