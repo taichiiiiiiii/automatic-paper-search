@@ -14,6 +14,7 @@ import {
   SERVED_EXACT_PATHS,
   SERVED_REPO_PREFIX,
   servedFilesDigestText,
+  servedThemeSlug,
 } from "@paperpilot/core/served-paths";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -1312,7 +1313,13 @@ describe("#1003 3/4: what a failed rollback item leaves on the record", () => {
     return { rb, lease: again.body.lease_id };
   }
 
-  it("done(failed): the merged held_slugs are cut at maxHeldSlugs", async () => {
+  // #1024 2: the cut keeps the NEWEST maxHeldSlugs in insertion order (the
+  // record's older themes first, this job's last), so the 5 oldest of the
+  // record drop and this job's 5 stay. Sorted-first (the old way) dropped
+  // every theme whose name sorted after the record's — the latest job's.
+  const newest = () => [...slugs("a", max).slice(5), ...slugs("b", 5)];
+
+  it("done(failed): the merged held_slugs keep the newest maxHeldSlugs (oldest 5 drop, this job's 5 stay)", async () => {
     const { rb, lease } = await retriedWithHeld();
     const d = await op("done", {
       lease_id: lease,
@@ -1320,7 +1327,7 @@ describe("#1003 3/4: what a failed rollback item leaves on the record", () => {
       held_slugs: slugs("b", 5),
     });
     expect(d.status).toBe(200);
-    expect(state().rollbacks[rb]!.held_slugs).toEqual(slugs("a", max));
+    expect(state().rollbacks[rb]!.held_slugs).toEqual(newest());
   });
 
   it("done(stuck): the merged held_slugs are cut the same way", async () => {
@@ -1332,7 +1339,39 @@ describe("#1003 3/4: what a failed rollback item leaves on the record", () => {
       held_slugs: slugs("b", 5),
     });
     expect(d.status).toBe(200);
-    expect(state().rollbacks[rb]!.held_slugs).toEqual(slugs("a", max));
+    expect(state().rollbacks[rb]!.held_slugs).toEqual(newest());
+    expect(d.body.held_slugs).toEqual(newest());
+  });
+
+  it("#1024 2: the cut list still clears — clear_rollback_hold needs the checked tip only, not a named slug", async () => {
+    const { rb, lease } = await retriedWithHeld();
+    const d = await op("done", {
+      lease_id: lease,
+      outcome: "stuck",
+      refused: [{ path: ALPHA, reason: "second" }],
+      held_slugs: slugs("b", 5),
+    });
+    expect(d.status).toBe(200);
+    const kept = state().rollbacks[rb]!.held_slugs!;
+    expect(kept).toHaveLength(max);
+    expect(kept).not.toContain(slugs("a", 1)[0]); // the oldest theme is no longer named
+    // the clear is bound to the checked tip whatever the list says (#805/#878 (a))
+    const bare = await op("clear_rollback_hold", {
+      channel: "shadow",
+      rollback_id: rb,
+      confirm_ref_reverted: true,
+    });
+    expect([bare.status, bare.body.error]).toEqual([409, "reverted_tip_required"]);
+    const checked = await op("clear_rollback_hold", {
+      channel: "shadow",
+      rollback_id: rb,
+      reverted_tip: c0,
+    });
+    expect(checked.status).toBe(200);
+    expect(checked.body).toEqual({ rollback_id: rb, reverted_tip: c0 });
+    const s = state();
+    expect(s.holds["shadow|*"]).toBeUndefined();
+    expect(s.reverted_tips.shadow).toMatchObject({ rollback_id: rb, tip: c0 });
   });
 
   it("done(failed): the record keeps refused + held and the one job_failed alert names both", async () => {
@@ -1354,5 +1393,68 @@ describe("#1003 3/4: what a failed rollback item leaves on the record", () => {
     const failed = s.alerts.filter((a) => a.kind === "job_failed");
     expect(failed).toHaveLength(1);
     expect(failed[0]!.detail).toContain(`; held: gamma; refused: ${ALPHA} (why)`);
+  });
+});
+
+describe("#1024 2: the rollback job cuts its plan's held themes the way the DO does (the last maxHeldSlugs stay)", () => {
+  const max = PUBLISHER_LIMITS.maxHeldSlugs;
+  /** Vp = an ingest of C; a bad ingest of T1 = C + 201 added themes − beta (S3 refusal). */
+  async function manyHeldHistory() {
+    const vp = await runIngestVerdict(deps(), runInput(writeRun("ingest", C, c0)));
+    if (!vp.ok) throw new Error("vp");
+    const added: Record<string, string> = {};
+    for (let i = 0; i <= max; i++) {
+      const slug = `t${String(i).padStart(3, "0")}`;
+      added[`${SERVED_REPO_PREFIX}themes/${slug}/lineage.json`] = `{"theme":"${slug}"}\n`;
+    }
+    const T1 = gh.seedCommit([C], { ...added, [BETA]: null });
+    gh.refs.set("heads/develop", T1);
+    await runIngestVerdict(deps(), runInput(writeRun("ingest", T1, C)));
+    const rb = await startRollback(vp.version_id!);
+    // the plan sorts its held themes (core `planRevert`), so "last" = the highest name
+    const all = Object.keys(added).map((p) => servedThemeSlug(p)!);
+    expect(all).toHaveLength(max + 1);
+    return { rb, T1, all };
+  }
+
+  it("done(stuck) carries the plan's last maxHeldSlugs themes; the record keeps them, the first drops", async () => {
+    const { rb, T1, all } = await manyHeldHistory();
+    const seen: Array<{ op: string; body: Record<string, unknown> }> = [];
+    const out = await runRollbackRun(
+      { ...deps(), publisher: intercept(() => undefined, seen) },
+      rbInput(rb, writeRun("ingest", T1, T1)),
+    );
+    expect(out).toMatchObject({ ok: false, error: "rollback_stuck", item_outcome: "stuck" });
+    // the answer names the whole plan; what the job SENDS the DO is cut
+    expect(out.held_slugs).toEqual(all);
+    const stuck = seen.find((x) => x.op === "done" && x.body.outcome === "stuck")!;
+    expect(stuck.body.held_slugs).toEqual(all.slice(1));
+    expect(state().rollbacks[rb]).toMatchObject({ state: "stuck", held_slugs: all.slice(1) });
+    expectSettled(rb);
+  });
+
+  it("a refused done(stuck) → done(failed) carries the same last maxHeldSlugs themes", async () => {
+    const { rb, T1, all } = await manyHeldHistory();
+    const seen: Array<{ op: string; body: Record<string, unknown> }> = [];
+    const refusing = intercept(
+      (name, body) =>
+        name === "done" && body.outcome === "stuck"
+          ? new Response(JSON.stringify({ error: "stuck_after_commit" }), { status: 409 })
+          : undefined,
+      seen,
+    );
+    const out = await runRollbackRun(
+      { ...deps(), publisher: refusing },
+      rbInput(rb, writeRun("ingest", T1, T1)),
+    );
+    expect(out).toMatchObject({
+      ok: false,
+      error: "stuck_stuck_after_commit",
+      item_outcome: "failed",
+    });
+    const failed = seen.find((x) => x.op === "done" && x.body.outcome === "failed")!;
+    expect(failed.body.held_slugs).toEqual(all.slice(1));
+    expect(state().rollbacks[rb]).toMatchObject({ state: "stuck", held_slugs: all.slice(1) });
+    expectSettled(rb);
   });
 });
