@@ -1277,7 +1277,7 @@ describe("#1003 1: the flip was applied but its answer was lost", () => {
   });
 });
 
-describe("#1003 2: the container mark on Vr is information only", () => {
+describe("#1003 2: registerVersion and flip judge by the item, not by Vr's container mark", () => {
   it("Vr's row says container: true while its item (what registerVersion and flip judge by) does not", async () => {
     const h = await shadowHistory();
     const rb = await startRollback(h.vp);
