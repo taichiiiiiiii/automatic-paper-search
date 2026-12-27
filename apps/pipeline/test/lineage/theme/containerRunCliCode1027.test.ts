@@ -22,6 +22,7 @@ import {
   IMAGE_CODE_SCHEMA,
 } from "../../../src/lineage/theme/containerGateCode.js";
 import {
+  ingestGateRequest,
   RUN_CODE_PATH_PREFIX,
   RUN_GATE_CODE_ENV,
   RUN_GATE_CURSOR_ENV,
@@ -32,6 +33,7 @@ import {
   RUN_GATE_TIP_ENV,
   RUN_GATE_TREE_ENV,
   RUN_KERNEL_PATH_PREFIX,
+  replayGateRequest,
 } from "../../../src/lineage/theme/containerGateEnv.js";
 import {
   type MainDeps,
@@ -39,6 +41,8 @@ import {
   prepareGateCode,
   RUN_GATE_CODE_LINE_PREFIX,
   RUN_RESULT_URL_ENV,
+  runIngest,
+  runReplay,
 } from "../../../src/lineage/theme/containerRunCli.js";
 import { DRIFT_SET_SCHEMA } from "../../../src/release/gate/driftSet.js";
 
@@ -305,5 +309,133 @@ describe("#1027 S4: containerGateCode.ts is loaded by the image form only", () =
     await g.runContainerGate({ ...base, code: "image" });
     expect(loaded).toBe(1);
     vi.doUnmock("../../../src/lineage/theme/containerGateCode.js");
+  });
+});
+
+describe("#1032: main hands the startup digest to the gate (image form only)", () => {
+  for (const form of ["publish", "ingest", "replay"] as const) {
+    it(`${form}: the gate's options carry imageCode in the image form and nothing in the tree form`, async () => {
+      const { root, digest } = imageRoot();
+      const opts: Array<Record<string, unknown>> = [];
+      const record = (o: unknown) => {
+        opts.push(o as Record<string, unknown>);
+        return {
+          verdict: null,
+          summary: gateVerdictSummary(null, 0, "no_output"),
+          release: null,
+        } as never;
+      };
+      const deps = (): MainDeps => ({
+        ingest: async (_r, d) => (record(d), 0),
+        replay: async (_r, d) => (record(d), 0),
+        gate: async (o) => record(o),
+        child: async () => 0,
+        prepare: async () => null,
+      });
+      const base = { ...FORMS[form], [RUN_RESULT_URL_ENV]: URL_ };
+      await main([], { ...deps(), env: { ...base, [RUN_GATE_CODE_ENV]: "image" }, appRoot: root });
+      expect(opts[0]).toMatchObject({ code: "image", imageCode: digest });
+      await main([], { ...deps(), env: base, appRoot: root });
+      expect(opts[1]).toMatchObject({ code: "tree" });
+      // tree form: publish has no imageCode key at all (ingest / replay pass null as before)
+      if (form === "publish") expect(Object.hasOwn(opts[1]!, "imageCode")).toBe(false);
+      else expect(opts[1]!.imageCode).toBeNull();
+    });
+  }
+});
+
+describe("#1032: runIngest / runReplay hand the startup digest to their gate", () => {
+  const verdictless = {
+    verdict: null,
+    summary: gateVerdictSummary(null, 0, "no_output"),
+    release: null,
+  };
+  it("image: imageCode reaches the gate's options; tree: no such key (unchanged request)", async () => {
+    const { root, digest } = imageRoot();
+    const ingest = ingestGateRequest({ ...FORMS.ingest, [RUN_GATE_CODE_ENV]: "image" });
+    const replay = replayGateRequest({ ...FORMS.replay, [RUN_GATE_CODE_ENV]: "image" });
+    expect(ingest).not.toBeNull();
+    expect(replay).not.toBeNull();
+    const seen: Array<Record<string, unknown>> = [];
+    const gate = async (o: unknown) => {
+      seen.push(o as Record<string, unknown>);
+      return verdictless as never;
+    };
+    const base = { url: null, workParent: dir, appRoot: root, gate };
+    await runIngest(ingest as never, { ...base, code: "image", imageCode: digest });
+    await runReplay(replay as never, { ...base, code: "image", imageCode: digest });
+    expect(seen.map((o) => [o.code, o.imageCode])).toEqual([
+      ["image", digest],
+      ["image", digest],
+    ]);
+    seen.length = 0;
+    await runIngest(ingest as never, { ...base, code: "tree", imageCode: null });
+    await runReplay(replay as never, { ...base, code: "tree", imageCode: digest });
+    await runIngest(ingest as never, base);
+    expect(seen).toHaveLength(3);
+    for (const o of seen) expect(Object.hasOwn(o, "imageCode")).toBe(false);
+  });
+});
+
+describe("#1032: the code report is retried once (same digest) after a network failure or a 5xx", () => {
+  const run = async (answers: Array<number | "throw">, resultUrl: string | null = URL_) => {
+    const { root, digest } = imageRoot();
+    const calls: string[] = [];
+    const warned: string[] = [];
+    let i = 0;
+    const r = await prepareGateCode({ [RUN_GATE_CODE_ENV]: "image" }, resultUrl, {
+      appRoot: root,
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        calls.push(`${init?.method} ${new URL(String(url)).pathname}`);
+        const a = answers[Math.min(i++, answers.length - 1)]!;
+        if (a === "throw") throw new Error("reset");
+        return new Response(null, { status: a });
+      }) as typeof fetch,
+      write: () => {},
+      warn: (l) => warned.push(l),
+    });
+    return { r, calls, warned, digest };
+  };
+
+  it("a network error then 204: two POSTs of the same digest, no warning", async () => {
+    const { r, calls, warned, digest } = await run(["throw", 204]);
+    expect(calls).toEqual([
+      `POST ${RUN_CODE_PATH_PREFIX}${digest}`,
+      `POST ${RUN_CODE_PATH_PREFIX}${digest}`,
+    ]);
+    expect(warned).toEqual([]);
+    expect(r).toEqual({ code: "image", imageCode: digest });
+  });
+
+  it("a 5xx then 204: retried once", async () => {
+    const { calls, warned } = await run([503, 204]);
+    expect(calls).toHaveLength(2);
+    expect(warned).toEqual([]);
+  });
+
+  it("at most one retry: two failures are said on stderr and the digest still goes on (fail closed at the DO)", async () => {
+    for (const answers of [
+      ["throw", "throw"],
+      [500, 502],
+      [503, 503, 204],
+    ] as const) {
+      const { r, calls, warned, digest } = await run([...answers]);
+      expect(calls, answers.join()).toHaveLength(2);
+      expect(warned.join(), answers.join()).toMatch(/image code report not recorded/);
+      expect(r.imageCode).toBe(digest);
+    }
+  });
+
+  it("no retry after a 4xx (the DO refused), nor after a 204", async () => {
+    for (const status of [400, 404, 409, 413]) {
+      const { calls, warned } = await run([status, 204]);
+      expect(calls, String(status)).toHaveLength(1);
+      expect(warned.join(), String(status)).toContain(`status ${status}`);
+    }
+    expect((await run([204, 204])).calls).toHaveLength(1);
+  });
+
+  it("without a result host nothing is posted; the tree form never posts", async () => {
+    expect((await run([204], null)).calls).toEqual([]);
   });
 });

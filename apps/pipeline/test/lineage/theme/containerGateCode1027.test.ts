@@ -858,3 +858,106 @@ describe("#1027 review gaps: the replay form runs in the copy too", () => {
     expect(invalid.calls).toEqual([]);
   });
 });
+
+// ---------------------------------------------------- #1032: the startup digest
+
+describe("#1032: the record the gate re-reads is the one the wrapper confirmed at startup", () => {
+  const worktree = (repo: string): string => {
+    const tree = join(dir, `p-${n++}`, "tree");
+    mkdirSync(dirname(tree));
+    git(repo, "worktree", "add", "-q", "--detach", tree, "HEAD");
+    return tree;
+  };
+  const written = (): string => {
+    const app = join(dir, `app-data-${n++}`);
+    put(app, lineage(NEW), readFileSync(join(REAL, lineage(UNAUDITED))));
+    put(app, feed(NEW), readFileSync(join(REAL, feed(UNAUDITED))));
+    return join(app, lineage(NEW));
+  };
+  const gate = async (
+    t: ReturnType<typeof makeTip>,
+    appRoot: string,
+    imageCode: string | null | undefined,
+    code: "tree" | "image" = "image",
+  ) => {
+    const work = join(dir, `w-${n++}`);
+    mkdirSync(work);
+    const calls: Call[] = [];
+    const r = await runContainerGate({
+      lockEgress: null,
+      request: { tip: t.tip, tree: t.tree },
+      writtenLineage: written(),
+      slug: NEW,
+      appRoot,
+      workParent: work,
+      eventTime: "2026-12-20T00:00:00Z",
+      fetchImpl: serving(t.tarball),
+      spawn: recording(calls),
+      code,
+      ...(imageCode !== undefined ? { imageCode } : {}),
+      log: () => {},
+    });
+    return { r, calls, work };
+  };
+
+  it("imageCodeExecRoot: a record whose sha256 differs from the startup digest is code_drift, before anything else", () => {
+    const a = makeImage();
+    const { repo } = makeTip();
+    const startup = readImageCode(a).sha256;
+    // the record is rewritten (same schema, another revision) after the report
+    writeFileSync(
+      join(a, IMAGE_CODE_FILE),
+      serializeImageCodeRecord(buildImageCodeRecord(a, "c".repeat(40))),
+    );
+    let caught: unknown;
+    try {
+      imageCodeExecRoot(a, () => {}, startup)(worktree(repo));
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(GateCodeError);
+    expect((caught as GateCodeError).reason).toBe("code_drift");
+    expect((caught as GateCodeError).message).toContain(startup);
+    // the same digest passes; no digest = no comparison (today's call)
+    const now = readImageCode(a).sha256;
+    const lines: string[] = [];
+    expect(basename(imageCodeExecRoot(a, (l) => lines.push(l), now)(worktree(repo)))).toBe("exec");
+    expect(JSON.parse(lines[0]!.slice(RUN_IMAGE_CODE_LINE_PREFIX.length))).toMatchObject({
+      record_sha256: now,
+    });
+    expect(basename(imageCodeExecRoot(a, () => {})(worktree(repo)))).toBe("exec");
+  });
+
+  it("runContainerGate: a record changed after the startup report gives no verdict and runs nothing", async () => {
+    const a = makeImage();
+    const t = makeTip();
+    const startup = readImageCode(a).sha256;
+    const ok = await gate(t, a, startup);
+    expect(ok.r.summary).toMatchObject({ verdict: "pass", reason: null });
+    expect(ok.r.release).not.toBeNull();
+    writeFileSync(
+      join(a, IMAGE_CODE_FILE),
+      serializeImageCodeRecord(buildImageCodeRecord(a, "d".repeat(40))),
+    );
+    const drift = await gate(t, a, startup);
+    expect(drift.r.summary).toMatchObject({ verdict: "error", reason: "code_drift" });
+    expect(drift.r.verdict).toBeNull();
+    expect(drift.r.release).toBeNull();
+    expect(drift.calls).toEqual([]);
+    expect(readdirSync(drift.work)).toEqual([]);
+    // without a startup digest (none confirmed) the gate reads the record as before
+    expect((await gate(t, a, null)).r.summary).toMatchObject({ verdict: "pass" });
+  });
+
+  it("the tree form never compares: a stray digest changes nothing", async () => {
+    const a = makeImage();
+    const t = makeTip();
+    const plain = await gate(t, a, undefined, "tree");
+    const stray = await gate(t, a, "f".repeat(64), "tree");
+    // (the summary also holds wall-clock fields, so compare what the gate decided)
+    expect(stray.r.summary).toMatchObject({ verdict: "pass", reason: null });
+    expect(stray.r.summary.files_sha256).toBe(plain.r.summary.files_sha256);
+    expect(stray.r.verdict?.gates).toEqual(plain.r.verdict?.gates);
+    expect(stray.calls.length).toBe(plain.calls.length);
+  });
+});

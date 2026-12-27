@@ -871,3 +871,18 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 - **試験の穴を埋めたもの**: main が 3 つの形すべてに同じ `code` を渡し、報告が kernel の直後・CLI と T の準備とゲートの前に 1 回だけ出る（U1）／replay の形も写しの上で動き、木の形と同じ判定・バイト／gitlink／ディレクトリのリンク越しのファイル／`external_packages`・`entry_points` だけの違い／記録の壊れた欄／`rerootArgv` の `data`・`schemas` そのもの／`validateManifest` の `gate_code` の他の値。
 - **守りを外す mutation（使い捨ての枝で CI 実行、結果は PR #1029 のコメント）**: §19.6 の 3 つ（写しに T のコードを混ぜる・G8 の選び出しを T の木で作る・ずれの確かめを外す）、U1（main が ingest に `code` を渡さない）、replay の形（`execRoot` を渡さない）、M1 の拒否（`gate_code_unconfirmed` の判定を外す）。どれも対応する試験が落ちることを確かめた。
 - **まだ確かめていないこと**: 本物の Container（Cloudflare）での image の形と所要時間（§19.5 の L1、PR-c）。
+
+#### 19.7.1 最初の配備の前に片付けたもの（#1032、#1029 の再レビューの残り）
+
+- **「頼んだだけ」と「確かめた」の名前を分ける**: gate.json の R2 metadata と run の `manifest.json`（ShadowManifest）の印は、始めの本文の `gate.code: "image"` だけから書くので、古い image（形を知らず木の形で回す）の run にも付く。名前を `gate_code_requested` に変えた（R2 に残るので最初の配備の前に）。**確かめた印は release の目録の `gate_code` と `gate_code_record` だけ**（`gate_code_unconfirmed` の判定を通ったものにだけ付く。release の object の metadata の `gate_code` も同じ判定の後に書く）。読み手は repo の中に無い（コード・workflow・scripts を検索済み）。木の形の run には今まで通りどちらの名前も付かない。
+- **関門が使った記録と、始めに報告した記録を照らす**: wrapper が始めに報告した digest（`image_code`）を gate の 3 つの形（publish・ingest・replay）の `execRoot` の準備に渡し、読み直した記録の sha256 が違えば `code_drift`（判定なし・何も動かさない・release なし）で止める。報告から関門の間に記録が書き換わっても、報告していない記録の名で release が付かない。始めに記録が読めなかった run（digest なし）は比べず、今まで通り関門が自分で読む（その run は `gate_code_unconfirmed`）。木の形は digest を渡さない。
+- **報告を 1 回だけやり直す**: `POST /v1/code/<digest>` が通信の失敗（答えなし・時間切れ）か 5xx のとき、同じ digest で 1 回だけ送り直す。4xx（DO の断り: `code_recorded` など）はやり直さない。DO は同じ digest の 2 回目に ok を返すので（run-code.ts）、答えが失われた場合も安全。2 回とも失敗したら今まで通り stderr に書いて続け、release は `gate_code_unconfirmed`（fail closed）。
+- **smoke に本物の入口を足す**: `containerRunCodeSmokeCli.ts` が本物の `containerRunCli` の `main` を `PAPERPILOT_RUN_GATE_CODE=image`・image 自身の記録・Container の loopback の stub の受け口で動かし、(a) `POST /v1/code/<記録ファイルの sha256>` が T の取得（`prepare`）と関門より前に受け口に届く、(b) 受け口が受けた summary の `image_code` が同じ、(c) 関門に image の形と同じ digest が渡る、を確かめる（CLI・T の取得・関門だけ差し替え。通信も秘密も要らない）。container-image.yml の step が `--network none` の USER `node` で動かし、`docker run sha256sum` の記録の digest と照らす。
+
+| 項目 | 既定の木の形への影響 |
+|---|---|
+| 印の名前 | 付かない（今と同じバイト） |
+| 記録の照合 | gate の要求に `imageCode` を足すのは image の形で digest がある時だけ |
+| 報告のやり直し | 木の形は報告しない |
+| smoke | 追加の step のみ |
+

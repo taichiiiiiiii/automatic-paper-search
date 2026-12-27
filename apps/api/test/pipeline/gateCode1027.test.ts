@@ -46,6 +46,7 @@ import {
 import {
   buildShadowManifest,
   GATE_CODE_META,
+  GATE_CODE_REQUESTED_META,
   InflightOutputs,
   recordRunOutput,
   type ShadowBucket,
@@ -491,10 +492,13 @@ describe("#1027: the form in the release manifest (from the record, never the Co
       return seen[0];
     };
     const claimed = JSON.stringify({ gate_code: "image", code: "image" });
+    expect(await put(PUBLISH, claimed)).not.toHaveProperty(GATE_CODE_REQUESTED_META);
     expect(await put(PUBLISH, claimed)).not.toHaveProperty(GATE_CODE_META);
-    expect(await put({ ...PUBLISH, code: "image" }, "{}")).toMatchObject({
-      [GATE_CODE_META]: "image",
-    });
+    // #1032: gate.json carries the REQUEST only (`gate_code_requested`), never `gate_code`
+    const asked = await put({ ...PUBLISH, code: "image" }, "{}");
+    expect(asked).toMatchObject({ [GATE_CODE_REQUESTED_META]: "image" });
+    expect(asked).not.toHaveProperty(GATE_CODE_META);
+    expect(GATE_CODE_REQUESTED_META).toBe("gate_code_requested");
   });
 
   it("the run's shadow manifest names the image form only when the record does", () => {
@@ -505,13 +509,16 @@ describe("#1027: the form in the release manifest (from the record, never the Co
       slot: "shadow-0" as const,
       outputs: [],
     };
-    expect(buildShadowManifest({ ...base, gate: { ...PUBLISH, code: "image" } })).toMatchObject({
-      gate_code: "image",
-    });
+    // #1032: a request-only name (an older image runs the tree form), never `gate_code`
+    const asked = buildShadowManifest({ ...base, gate: { ...PUBLISH, code: "image" } });
+    expect(asked).toMatchObject({ gate_code_requested: "image" });
+    expect(asked).not.toHaveProperty("gate_code");
     // the record's gate as stored (no `code`: the tree form)
     const tree = PUBLISH as unknown as { code?: string };
-    expect(buildShadowManifest({ ...base, gate: tree })).not.toHaveProperty("gate_code");
-    expect(buildShadowManifest(base)).not.toHaveProperty("gate_code");
+    for (const m of [buildShadowManifest({ ...base, gate: tree }), buildShadowManifest(base)]) {
+      expect(m).not.toHaveProperty("gate_code");
+      expect(m).not.toHaveProperty("gate_code_requested");
+    }
   });
 
   it("code_drift and unsafe_tree are known no-verdict reasons (pinned to the wrapper's list): no release", async () => {
