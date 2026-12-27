@@ -14,6 +14,7 @@ import {
   PIPELINE_SLOTS,
   type PipelineEnv,
   type PipelineFeatures,
+  type PipelineInstance,
   type PipelineRunSpec,
   type PipelineSlot,
   pipelineContainerEnv,
@@ -41,7 +42,7 @@ export interface ContainerControl {
     enableInternet: boolean;
     entrypoint: string[];
     env: Record<string, string>;
-    instance: typeof PIPELINE_INSTANCE;
+    instance: PipelineInstance;
     labels: Record<string, string>;
   }): void;
   monitor(): Promise<void>;
@@ -87,6 +88,9 @@ export interface PipelineRunRecord {
   exitCode?: number | null;
   /** #841: the feature switches the run was started with (on/off, ints). */
   features?: PipelineFeatures;
+  /** #1033: the instance size passed to `container.start()`. Written only
+   * when the start body named one (absent = the default, as before). */
+  instance?: PipelineInstance;
   /** #841: the wrapper's summary (run-result channel), at most once. */
   summary?: RunSummary;
   /** #845: the slot it runs on (names its R2 prefix). */
@@ -620,6 +624,7 @@ async function startLocked(
     lane: spec.lane,
     startedAt,
     ...(spec.features !== undefined ? { features: spec.features } : {}),
+    ...(spec.instance !== undefined ? { instance: spec.instance } : {}),
     ...(spec.slot !== undefined ? { slot: spec.slot } : {}),
     ...(snapshot !== undefined ? { snapshot } : {}),
     ...(spec.gate !== undefined ? { gate: spec.gate } : {}),
@@ -631,7 +636,7 @@ async function startLocked(
       enableInternet: false,
       entrypoint: pipelineEntrypoint(spec),
       env: built.env,
-      instance: PIPELINE_INSTANCE,
+      instance: spec.instance ?? PIPELINE_INSTANCE,
       labels: { run: spec.runId.slice(0, 64), lane: spec.lane },
     });
   } catch {
