@@ -22,6 +22,7 @@ import {
   namesReservedArg,
   PIPELINE_FEATURES,
   PIPELINE_IMAGE_ENTRYPOINT,
+  PIPELINE_INSTANCES,
   PIPELINE_MAX_RUN_MS,
   PIPELINE_RESULT_HOST,
   PIPELINE_RESULT_PATH,
@@ -1454,5 +1455,133 @@ describe("#841: exit code and the run summary", () => {
     // the default fetch handler (the only routed surface) never reaches it
     const routes = readFileSync(join(apiRoot, "src/pipeline/routes.ts"), "utf8");
     expect(routes).not.toMatch(/RunResult|recordSummary|run-result/);
+  });
+});
+
+describe("#1033: the instance size of a run", () => {
+  const start = async (spec: PipelineRunSpec) => {
+    const c = fakeContainer();
+    const store = memoryStore();
+    const r = await startPipelineRun(
+      {
+        container: c,
+        gate: { starting: false },
+        entrypoints,
+        store,
+        env: FULL_ENV,
+        now: () => 1_000,
+      },
+      spec,
+    );
+    const options = c.calls.find((x) => x[0] === "start")?.[1] as Record<string, unknown>;
+    return { r, c, store, options };
+  };
+
+  it("allow-lists exactly standard-1 and standard-3", () => {
+    expect([...PIPELINE_INSTANCES]).toEqual(["standard-1", "standard-3"]);
+  });
+
+  it("parseRunSpec: omitted = no field; the two names are kept; anything else is invalid_instance", () => {
+    const body = { runId: "i-1", lane: "quick", args: [] };
+    const plain = parseRunSpec(body);
+    expect(plain.ok && "instance" in plain.spec).toBe(false);
+    for (const name of PIPELINE_INSTANCES) {
+      const r = parseRunSpec({ ...body, instance: name });
+      expect(r.ok && r.spec.instance).toBe(name);
+    }
+    for (const bad of [
+      "lite",
+      "standard-2",
+      "standard-4",
+      "Standard-3",
+      "",
+      null,
+      3,
+      true,
+      ["standard-3"],
+      { vcpu: 2, memoryMib: 8192, diskMb: 16000 },
+    ])
+      expect(parseRunSpec({ ...body, instance: bad }), JSON.stringify(bad)).toEqual({
+        ok: false,
+        error: "invalid_instance",
+      });
+  });
+
+  it("omitted: start() gets standard-1 and the stored record is byte-identical to before", async () => {
+    const { r, store, options } = await start(SPEC);
+    expect(r.status).toBe(202);
+    expect(options.instance).toBe("standard-1");
+    expect(JSON.stringify(store.peek())).toBe(
+      JSON.stringify({ runId: "shadow-1", lane: "background", startedAt: 1_000 }),
+    );
+  });
+
+  it("standard-3: start() gets it, the record and /status show the value passed", async () => {
+    const { r, c, store, options } = await start({ ...SPEC, instance: "standard-3" });
+    expect(r.status).toBe(202);
+    expect(options.instance).toBe("standard-3");
+    expect(store.peek()?.instance).toBe("standard-3");
+    const status = await pipelineStatus({ container: c, store });
+    expect(status.run?.instance).toBe("standard-3");
+    // nothing else of the request changes with the size
+    const base = await start(SPEC);
+    const { instance: _i, ...rest } = options;
+    const { instance: _j, ...baseRest } = base.options;
+    expect(rest).toEqual(baseRest);
+  });
+
+  it("a start() that throws rolls back and leaves no instance in the record", async () => {
+    const c = fakeContainer();
+    c.onStart = () => {
+      throw new Error("boom");
+    };
+    const store = memoryStore();
+    const r = await startPipelineRun(
+      {
+        container: c,
+        gate: { starting: false },
+        entrypoints,
+        store,
+        env: FULL_ENV,
+        now: () => 1_000,
+      },
+      { ...SPEC, instance: "standard-3" },
+    );
+    expect(r.status).toBe(503);
+    expect(store.peek()).toBeNull();
+  });
+
+  it("the route answers 400 invalid_instance and starts nothing", async () => {
+    const seen: string[] = [];
+    const make = (): PipelineSlotBackend => ({
+      start: async () => {
+        seen.push("start");
+        return { status: 202, body: { ok: true } };
+      },
+      status: async () => ({ ok: true }),
+      stop: async () => ({ ok: true }),
+    });
+    const post = (body: unknown) =>
+      handlePipelineRequest(
+        new Request("https://paperpilot-pipeline.example.workers.dev/api/pipeline/start", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: "Bearer t-1033" },
+          body: JSON.stringify(body),
+        }),
+        { PIPELINE_ENABLED: "1", PIPELINE_TOKEN: "t-1033" },
+        make,
+      );
+    const bad = await post({ slot: "shadow-0", ...SPEC, instance: "standard-4" });
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ ok: false, error: "invalid_instance" });
+    expect(seen).toEqual([]);
+    expect((await post({ slot: "shadow-0", ...SPEC, instance: "standard-3" })).status).toBe(202);
+    expect(seen).toEqual(["start"]);
+  });
+
+  it("the size never reaches the Container env", () => {
+    const a = pipelineContainerEnv(FULL_ENV, SPEC);
+    const b = pipelineContainerEnv(FULL_ENV, { ...SPEC, instance: "standard-3" });
+    expect(b).toEqual(a);
   });
 });
