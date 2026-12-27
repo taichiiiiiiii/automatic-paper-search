@@ -342,7 +342,8 @@ describe("#1037 predictDescendantChildren", () => {
     const prev = setTopicGateDecisionObserver((d) => decisions.push(d));
     let got: { paperId: string }[];
     try {
-      got = predictDescendantChildren(seed, list, {
+      type Args = Parameters<typeof predictDescendantChildren>;
+      got = predictDescendantChildren(seed as unknown as Args[0], list as unknown as Args[1], {
         maxSeedCite: 500,
         descWidth: 4,
         scope,
