@@ -469,6 +469,7 @@ export type StartResult =
           | "stop_required"
           | "verify_source_missing"
           | "verify_source_not_passed"
+          | "verify_source_release_skipped"
           | "verify_source_mismatch";
       };
     }

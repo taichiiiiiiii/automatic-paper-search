@@ -181,6 +181,8 @@ export interface ReleaseRecord {
   key?: string;
   version_id?: string;
   files_sha256?: string;
+  /** #1044: a verify run's release only: whether V's rebuilt aggregates equal A's. */
+  aggregates_match?: boolean;
 }
 
 // ------------------------------------------------------------ git / ids
@@ -879,6 +881,7 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
     key,
     version_id: versionId,
     files_sha256: digest,
+    ...(verify !== undefined ? { aggregates_match: verify.aggregates_match } : {}),
   });
 }
 
@@ -894,6 +897,13 @@ export interface ReleaseStatus {
   existed: number;
   bytes: number;
   draft: boolean;
+  /**
+   * #1044: a verify run only (absent for every other form): A and the exact
+   * release it re-checks (the DO's marker), and whether V's rebuilt aggregates
+   * equal A's (null until V's release is written or found).
+   */
+  verify?: VerifyMarker;
+  aggregates_match?: boolean | null;
 }
 
 export function releaseStatus(record: ReleaseRunRecord | null): ReleaseStatus | null {
@@ -910,5 +920,8 @@ export function releaseStatus(record: ReleaseRunRecord | null): ReleaseStatus | 
     existed: stored.filter((o) => o.existed === true).length,
     bytes: stored.reduce((n, o) => n + o.bytes, 0),
     draft: r.draft !== undefined,
+    ...(record.gate.mode === "verify" && record.verify !== undefined
+      ? { verify: record.verify, aggregates_match: r.aggregates_match ?? null }
+      : {}),
   };
 }

@@ -28,12 +28,15 @@ import {
   PIPELINE_GATE_MODE_VERIFY,
   type PipelineEnv,
   type PipelineRunSpec,
+  parseFeatures,
   parseRunSpec,
+  parseStoredFeatures,
   pipelineContainerEnv,
 } from "../../src/pipeline/container-env.js";
 import {
   type ContainerControl,
   type PipelineRunRecord,
+  pipelineStatus,
   type RunStore,
   recordRunSummary,
   startPipelineRun,
@@ -48,10 +51,12 @@ import {
 } from "../../src/pipeline/run-output.js";
 import {
   finalizeShadowRelease,
+  PIPELINE_RELEASE_MAX_OBJECT_BYTES,
   type ReleaseDraft,
   recordReleaseDraft,
   recordReleaseObject,
   releaseFilesDigest,
+  releaseStatus,
 } from "../../src/pipeline/run-release.js";
 import {
   type GateVerdictSummary,
@@ -64,6 +69,7 @@ import {
   PIPELINE_VERIFY_MANIFEST_PATH,
   PIPELINE_VERIFY_OBJECT_PREFIX,
   serveVerifySource,
+  VERIFY_OBJECT_MAX_BYTES,
   verifySourceForRun,
 } from "../../src/pipeline/run-verify.js";
 import { checkVersionManifest } from "../../src/publisher/manifest-check.js";
@@ -318,6 +324,43 @@ async function themeBuildA(bucket: Bucket, features?: Record<string, string>) {
   return { key: r.out!.key!, draft: r.draft };
 }
 
+/**
+ * Theme build A started through the REAL start (parseRunSpec: the body's int
+ * features are JSON numbers; startPipelineRun stores the parsed all-string
+ * form in the run record and so in A's run manifest), then the DO's own code
+ * paths. The hand-written string records above never went through the parser.
+ */
+async function themeBuildAStarted(bucket: Bucket, features: Record<string, unknown>) {
+  const c = container();
+  const store = memoryStore();
+  const started = await startPipelineRun(
+    {
+      container: c,
+      entrypoints,
+      store,
+      env: ENV,
+      gate: { starting: false },
+      now: () => A_STARTED,
+      bucket,
+    },
+    {
+      ...specOf({
+        runId: A_RUN,
+        lane: "quick",
+        args: [],
+        features,
+        gate: { tip: TIP, tree: TREE, code: "image" },
+      }),
+      slot: "shadow-0",
+    },
+  );
+  expect(started.status).toBe(202);
+  const rec = { ...store.peek()!, int8Kernel: "x64-vnni" as const };
+  const r = await gatedRun(bucket, rec, A_BYTES);
+  expect(r.out).toMatchObject({ state: "written" });
+  return { key: r.out!.key!, draft: r.draft };
+}
+
 const VERIFY = (key: string, over: Record<string, unknown> = {}) => ({
   mode: "verify",
   tip: TIP,
@@ -490,6 +533,100 @@ describe("#1044: the start resolves A from R2 (refusals write nothing)", () => {
     expect(v2.store.peek()!.verify!.shadow_only).toEqual([]);
   });
 
+  it("review M1: an A started through parseRunSpec with an int feature is accepted (the stored form is all strings)", async () => {
+    const bucket = fakeBucket();
+    const { key } = await themeBuildAStarted(bucket, {
+      arxiv_html: "on",
+      arxiv_html_max_fetches: 40,
+      crossref_references: "on",
+      dblp_venues: "on",
+      s2_descendant_search: "off",
+    });
+    // what A's DO stored: every value a string
+    const rm = JSON.parse(bucket.text(`shadow/shadow-0/${A_RUN}/manifest.json`)!);
+    expect(rm.features).toEqual({
+      arxiv_html: "on",
+      arxiv_html_max_fetches: "40",
+      crossref_references: "on",
+      dblp_venues: "on",
+      s2_descendant_search: "off",
+    });
+    const { r, store } = await startV(bucket, VERIFY(key));
+    expect(r.status).toBe(202);
+    expect(store.peek()!.verify).toMatchObject({
+      features: rm.features,
+      shadow_only: [],
+    });
+    // a shadow-only switch A ran with is recorded in shadow_only
+    const b2 = fakeBucket();
+    const a2 = await themeBuildAStarted(b2, {
+      arxiv_html_max_fetches: 120,
+      s2_readahead_early: "on",
+    });
+    const v2 = await startV(b2, VERIFY(a2.key));
+    expect(v2.r.status).toBe(202);
+    expect(v2.store.peek()!.verify).toMatchObject({
+      features: { arxiv_html_max_fetches: "120", s2_readahead_early: "on" },
+      shadow_only: ["s2_readahead_early"],
+    });
+    // the same bytes as a start BODY are the other form: the two parsers differ on purpose
+    expect(parseFeatures(rm.features)).toBeNull();
+    expect(parseStoredFeatures(rm.features)).toEqual(rm.features);
+  });
+
+  it("parseStoredFeatures: only the stored all-string form; the start body's form and anything out of bounds is refused", () => {
+    expect(parseStoredFeatures(undefined)).toEqual({});
+    expect(parseStoredFeatures({})).toEqual({});
+    const stored = { arxiv_html: "off", arxiv_html_max_fetches: "1", s2_readahead_early: "on" };
+    expect(parseStoredFeatures(stored)).toEqual(stored);
+    expect(parseStoredFeatures({ arxiv_html_max_fetches: "120" })).toEqual({
+      arxiv_html_max_fetches: "120",
+    });
+    for (const bad of [
+      null,
+      "on",
+      [],
+      new Map(),
+      Object.create(null),
+      { __proto__x: "on" },
+      { toString: "on" },
+      { unknown_feature: "on" },
+      { arxiv_html: "yes" },
+      { arxiv_html: true },
+      { arxiv_html: 1 },
+      { arxiv_html_max_fetches: 40 },
+      { arxiv_html_max_fetches: "0" },
+      { arxiv_html_max_fetches: "040" },
+      { arxiv_html_max_fetches: "121" },
+      { arxiv_html_max_fetches: "10000" },
+      { arxiv_html_max_fetches: "1e2" },
+      { arxiv_html_max_fetches: "4.0" },
+      { arxiv_html_max_fetches: " 4" },
+      { arxiv_html_max_fetches: "" },
+    ])
+      expect(parseStoredFeatures(bad), JSON.stringify(bad)).toBeNull();
+  });
+
+  it("review M1: A's stored features that are not a valid stored form are verify_source_invalid", async () => {
+    for (const features of [
+      { arxiv_html_max_fetches: 40 },
+      { arxiv_html_max_fetches: "121" },
+      { arxiv_html: "maybe" },
+      { not_a_feature: "on" },
+    ]) {
+      const bucket = fakeBucket();
+      const { key } = await themeBuildA(bucket);
+      const mk = `shadow/shadow-0/${A_RUN}/manifest.json`;
+      bucket.set(mk, enc(JSON.stringify({ ...JSON.parse(bucket.text(mk)!), features })));
+      const { r, store } = await startV(bucket, VERIFY(key));
+      expect(r, JSON.stringify(features)).toEqual({
+        status: 422,
+        body: { ok: false, error: "verify_source_invalid" },
+      });
+      expect(store.peek()).toBeNull();
+    }
+  });
+
   const refused = async (
     bucket: Bucket,
     gate: Record<string, unknown>,
@@ -523,23 +660,31 @@ describe("#1044: the start resolves A from R2 (refusals write nothing)", () => {
     );
   });
 
-  it("A failed, gate not passed, or its release refused: verify_source_not_passed", async () => {
-    for (const [why, opts] of [
-      ["exit 1", { summary: { exitCode: 1 } }],
-      ["gate fail", { verdict: { verdict: "fail", failures: 1, first_failed: "G3" } }],
-      ["release refused (gate_code_unconfirmed)", { summary: { image_code: "d".repeat(64) } }],
+  it("A failed or its gate did not pass: verify_source_not_passed; A passed but its release was skipped: verify_source_release_skipped", async () => {
+    for (const [why, opts, error] of [
+      ["exit 1", { summary: { exitCode: 1 } }, "verify_source_not_passed"],
+      [
+        "gate fail",
+        { verdict: { verdict: "fail", failures: 1, first_failed: "G3" } },
+        "verify_source_not_passed",
+      ],
+      [
+        "release skipped (gate_code_unconfirmed)",
+        { summary: { image_code: "d".repeat(64) } },
+        "verify_source_release_skipped",
+      ],
     ] as const) {
       const bucket = fakeBucket();
       const a = await gatedRun(bucket, aRecord(), A_BYTES, opts as never);
       // exit 1 with a passing gate still writes A's release: the run
       // manifest's exit code is what refuses it; the others write none.
       if (why === "exit 1") expect(a.out?.state, why).toBe("written");
-      else expect(a.out?.state, why).not.toBe("written");
+      else expect(a.out?.state, why).toBe("skipped");
       const { versionId, key } = await (
         await import("../../src/pipeline/run-release.js")
       ).releaseIdentity("shadow-0", A_RUN, A_STARTED);
       expect(versionId).toBeTruthy();
-      await refused(bucket, VERIFY(key), 409, "verify_source_not_passed");
+      await refused(bucket, VERIFY(key), 409, error);
     }
   });
 
@@ -669,6 +814,30 @@ describe("#1044: the run-result host serves only A's pinned release (CX7)", () =
       error: "not_verify",
     });
   });
+
+  it("an object up to the release's own cap (20 MiB) is served; the Worker's and the wrapper's caps are the release's", async () => {
+    expect(VERIFY_OBJECT_MAX_BYTES).toBe(PIPELINE_RELEASE_MAX_OBJECT_BYTES);
+    expect(VERIFY_OBJECT_MAX_BYTES).toBe(20 * 1024 * 1024);
+    const g = await pipelineModule<{ VERIFY_OBJECT_MAX_BYTES: number }>(
+      "apps/pipeline/src/lineage/theme/containerGate.ts",
+    );
+    expect(g.VERIFY_OBJECT_MAX_BYTES).toBe(VERIFY_OBJECT_MAX_BYTES);
+    // a valid A whose theme file is 12 MiB (over the old 8 MiB cap)
+    const big = new Uint8Array(12 * 1024 * 1024).fill(97);
+    const bucket = fakeBucket();
+    const a = await gatedRun(bucket, aRecord(), { ...A_BYTES, [THEME]: big });
+    expect(a.out).toMatchObject({ state: "written" });
+    const { store } = await startV(bucket, VERIFY(a.out!.key!));
+    const sha = await sha256Hex(big);
+    const r = await serveVerifySource(
+      req(`${PIPELINE_VERIFY_OBJECT_PREFIX}${sha}`),
+      new URL(`http://run-result.paperpilot.internal${PIPELINE_VERIFY_OBJECT_PREFIX}${sha}`),
+      async () => verifySourceForRun(await store.get(), V_RUN),
+      bucket,
+    );
+    expect(r.status).toBe(200);
+    expect((await r.arrayBuffer()).byteLength).toBe(big.byteLength);
+  });
 });
 
 // ------------------------------------------------------------ V's release
@@ -709,6 +878,59 @@ describe("#1044: V's release carries the DO's marker, only for A's candidate", (
     // V's own run manifest carries the marker (so V is never an A)
     const rm = JSON.parse(bucket.text(`shadow/shadow-1/${V_RUN}/manifest.json`)!);
     expect(rm.verify).toEqual(store.peek()!.verify);
+  });
+
+  it("/status shows verify and aggregates_match for a verify run only; every other form's release status is unchanged", async () => {
+    const bucket = fakeBucket();
+    const a = await gatedRun(bucket, aRecord(), A_BYTES);
+    const plain = (await pipelineStatus({ container: { running: false }, store: a.store }))
+      .release!;
+    expect(Object.keys(plain)).toEqual([
+      "state",
+      "reason",
+      "key",
+      "version_id",
+      "files_sha256",
+      "objects",
+      "existed",
+      "bytes",
+      "draft",
+    ]);
+    expect(plain).toMatchObject({ state: "written", key: a.out!.key });
+    // V before its release: the marker is there, the comparison is not
+    const started = await startV(bucket, VERIFY(a.out!.key!));
+    const pending = releaseStatus(started.store.peek()!)!;
+    expect(pending).toMatchObject({ state: "pending", aggregates_match: null });
+    expect(pending.verify).toEqual(started.store.peek()!.verify);
+    // V with A's aggregates, and with aggregates V rebuilt differently
+    const same = await verifyRun(bucket, a.out!.key!);
+    const sameStatus = (await pipelineStatus({ container: { running: false }, store: same.store }))
+      .release!;
+    expect(sameStatus).toMatchObject({ state: "written", aggregates_match: true });
+    expect(sameStatus.verify).toMatchObject({
+      run: A_RUN,
+      slot: "shadow-0",
+      manifest_key: a.out!.key,
+    });
+    const diff = await verifyRun(
+      bucket,
+      a.out!.key!,
+      { ...A_BYTES, [AGG_Q]: enc('{"generated_at":"2026-12-28T01:10:00Z"}\n') },
+      {},
+      "verify-v-agg",
+    );
+    expect(
+      (await pipelineStatus({ container: { running: false }, store: diff.store })).release,
+    ).toMatchObject({ state: "written", aggregates_match: false });
+    // the other gate forms never carry the two keys
+    for (const gate of [
+      { tip: TIP, tree: TREE, mode: "ingest" as const },
+      { tip: TIP, tree: TREE, mode: "replay" as const, promoted: TIP, promoted_tree: TREE },
+    ]) {
+      const st = releaseStatus({ ...aRecord(), gate })!;
+      expect(Object.keys(st)).not.toContain("verify");
+      expect(Object.keys(st)).not.toContain("aggregates_match");
+    }
   });
 
   it("aggregates V rebuilt differently are V's (aggregates_match false); a theme file that differs is candidate_mismatch (CX7)", async () => {

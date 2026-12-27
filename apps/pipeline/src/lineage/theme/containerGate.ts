@@ -81,6 +81,7 @@ import type { GateStages } from "@paperpilot/core/run-timing";
 import {
   isServedRepoPath,
   SERVED_EXACT_PATHS,
+  SERVED_MAX_FILE_BYTES,
   servedThemeSlug,
 } from "@paperpilot/core/served-paths";
 import type { GateMode, GateVerdict } from "../../release/gate/gate.js";
@@ -2015,8 +2016,8 @@ const VERIFY_EVENT_TIME_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9
 export const VERIFY_FETCH_TIMEOUT_MS = 60_000;
 /** #1044: the source manifest's cap (apps/api run-verify.ts VERIFY_RELEASE_MANIFEST_MAX_BYTES). */
 export const VERIFY_MANIFEST_MAX_BYTES = 1024 * 1024;
-/** #1044: one object's cap (apps/api run-verify.ts VERIFY_OBJECT_MAX_BYTES). */
-export const VERIFY_OBJECT_MAX_BYTES = 8 * 1024 * 1024;
+/** #1044: one object's cap = the release's (apps/api run-verify.ts VERIFY_OBJECT_MAX_BYTES, pinned equal by a test). */
+export const VERIFY_OBJECT_MAX_BYTES = SERVED_MAX_FILE_BYTES;
 
 /**
  * #1044: the source release manifest as the verify gate needs it — a plain

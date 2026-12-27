@@ -396,6 +396,35 @@ export function parseFeatures(value: unknown): PipelineFeatures | null {
   return out;
 }
 
+/**
+ * Validates the STORED form of `features` (the run record and the run
+ * manifest of a started run): parseFeatures' output, where every value is a
+ * string (`on`/`off` or a decimal integer within the rule's bounds). A
+ * start body's JSON numbers are NOT this form (parseFeatures); a stored
+ * `"40"` fails parseFeatures and a body's `40` fails this. Values are returned
+ * unchanged; null = refused. #1044 review M1.
+ */
+export function parseStoredFeatures(value: unknown): PipelineFeatures | null {
+  if (value === undefined) return {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  if (Object.getPrototypeOf(value) !== Object.prototype) return null;
+  const out: PipelineFeatures = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!Object.hasOwn(PIPELINE_FEATURES, key)) return null;
+    const rule = PIPELINE_FEATURES[key as PipelineFeatureName];
+    if (typeof raw !== "string") return null;
+    if (rule.kind === "switch") {
+      if (raw !== "on" && raw !== "off") return null;
+    } else {
+      if (!/^[1-9][0-9]{0,3}$/.test(raw)) return null;
+      const n = Number(raw);
+      if (n < rule.min || n > rule.max) return null;
+    }
+    out[key as PipelineFeatureName] = raw;
+  }
+  return out;
+}
+
 /** The env the features set (feature name → its one env name). */
 export function featureEnv(features: PipelineFeatures | undefined): Record<string, string> {
   const out: Record<string, string> = {};

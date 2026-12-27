@@ -39,10 +39,11 @@ import {
   PIPELINE_SHADOW_ONLY_FEATURES,
   type PipelineFeatures,
   type PipelineSlot,
-  parseFeatures,
+  parseStoredFeatures,
 } from "./container-env.js";
 import { PIPELINE_MANIFEST_NAME, sha256Hex, shadowPrefix } from "./run-output.js";
 import {
+  PIPELINE_RELEASE_MAX_OBJECT_BYTES,
   PIPELINE_RELEASE_MAX_OBJECTS,
   RELEASE_OBJECT_PREFIX,
   RELEASE_SCHEMA,
@@ -60,8 +61,13 @@ export const PIPELINE_VERIFY_SHA_HEADER = "x-paperpilot-sha256";
 export const VERIFY_RUN_MANIFEST_MAX_BYTES = 64 * 1024;
 /** A's release manifest: 1024 files × ~250 bytes at most. */
 export const VERIFY_RELEASE_MANIFEST_MAX_BYTES = 1024 * 1024;
-/** One object (run-release.ts PIPELINE_RELEASE_MAX_OBJECT_BYTES = SERVED_MAX_FILE_BYTES). */
-export const VERIFY_OBJECT_MAX_BYTES = 8 * 1024 * 1024;
+/**
+ * One object: the release's own cap (SERVED_MAX_FILE_BYTES, 20 MiB), so no
+ * object a release may hold is unservable (an 8 MiB cap here once made a
+ * valid A with a larger file fail V's gate). The wrapper's cap
+ * (apps/pipeline containerGate.ts VERIFY_OBJECT_MAX_BYTES) is pinned equal.
+ */
+export const VERIFY_OBJECT_MAX_BYTES = PIPELINE_RELEASE_MAX_OBJECT_BYTES;
 
 /** R2 customMetadata names of the marker on V's gate.json and release manifest. */
 export const VERIFY_RUN_META = "verify_run";
@@ -111,6 +117,7 @@ export interface VerifyMarker {
 export type VerifySourceError =
   | "verify_source_missing"
   | "verify_source_not_passed"
+  | "verify_source_release_skipped"
   | "verify_source_mismatch"
   | "verify_source_invalid"
   | "verify_check_failed";
@@ -192,7 +199,10 @@ export function shadowOnlyFeaturesOf(features: PipelineFeatures): string[] {
  *  - `verify_source_missing`: A's run manifest does not exist (A never ran,
  *    is still running, or ended without a summary — stopped, timed out).
  *  - `verify_source_not_passed`: A ended without exit 0 + a passing
- *    publish-form verdict, or its release was never written (skipped).
+ *    publish-form verdict (the gate failed, or the run failed / was stopped).
+ *  - `verify_source_release_skipped`: A passed its gate but no release exists
+ *    at the key (A's release step was skipped, e.g. an unconfirmed image form
+ *    or a kernel refusal; or it is not written yet).
  *  - `verify_source_mismatch`: the named key is not A's, A gated another T,
  *    or the release's files are not A's verdict's.
  *  - `verify_source_invalid`: an object is malformed or too large, or the
@@ -233,7 +243,7 @@ export async function resolveVerifySource(
   const startedAt = rm.startedAt;
   if (typeof startedAt !== "number" || !Number.isInteger(startedAt) || startedAt <= 0)
     return { ok: false, error: "verify_source_invalid" };
-  const features = parseFeatures(rm.features);
+  const features = parseStoredFeatures(rm.features);
   if (features === null) return { ok: false, error: "verify_source_invalid" };
   const s = rm.summary;
   const gv = isRecord(s) ? s.gate_verdict : undefined;
@@ -251,7 +261,7 @@ export async function resolveVerifySource(
     return { ok: false, error: "verify_source_not_passed" };
   const ident = await releaseIdentity(slot, run, startedAt);
   if (ident.key !== key) return { ok: false, error: "verify_source_mismatch" };
-  if (relBytes === null) return { ok: false, error: "verify_source_not_passed" };
+  if (relBytes === null) return { ok: false, error: "verify_source_release_skipped" };
   const m = parseJson(relBytes);
   if (!isRecord(m) || m.schema !== RELEASE_SCHEMA || m.channel !== "shadow")
     return { ok: false, error: "verify_source_invalid" };
