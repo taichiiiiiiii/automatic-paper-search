@@ -91,9 +91,15 @@ jobs:
           if [ "$DELETE" = "true" ]; then
             args+=(--delete)
           fi
-          # Names and digests only; the same text goes to the job summary.
+          # Names and digests only; the same text goes to the job summary,
+          # also when the CLI refuses (the reason is the useful part).
+          out="$(mktemp)"
+          status=0
+          pnpm exec tsx apps/pipeline/src/containerImages/pruneCli.ts "${args[@]}" > "$out" || status=$?
+          cat "$out"
           {
             echo '```'
-            pnpm exec tsx apps/pipeline/src/containerImages/pruneCli.ts "${args[@]}" | tee /dev/stderr
+            cat "$out"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

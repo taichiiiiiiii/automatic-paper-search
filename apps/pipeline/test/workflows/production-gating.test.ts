@@ -22,6 +22,8 @@ function jobsReferencingCloudflareSecrets(doc: YamlDoc): Array<[string, YamlDoc]
 // (Containers + Workers permissions, separate from the Pages token).
 const CLOUDFLARE_ENVIRONMENT_BY_FILE: Record<string, string> = {
   "pipeline-deploy.yml": "cloudflare-pipeline-deploy",
+  // #1049: the image prune uses the same token, so the same environment.
+  "pipeline-prune-images.yml": "cloudflare-pipeline-deploy",
 };
 
 describe("assertion 4: CLOUDFLARE_* only in jobs with environment: cloudflare-pages-deploy, gated on develop", () => {
