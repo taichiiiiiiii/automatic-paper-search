@@ -1118,6 +1118,7 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
    - DO が練習を断ったとき（`drill_refused` の付いた `ok: true, state: "flipped"`）は普通に切り替わっている。練習にならないので理由を見て run を作り直す。
 4. 1 分ごとに `state` を見る。`repair_after`（commit から 5 分）の後の最初の alarm（5 分ごと）で `pointer.shadow.version_id` が **Vb** になる（合格: `repair_after` から 5 分以内、つまり commit から 10 分以内）。`alerts` に `request_published_after_failure`（依頼 `shadow-run-<runId>` が published に戻った）。`queue` に待ちの item が残らない。
    - 10 分を過ぎても Vp0 のまま: `alerts` と版の `state` を見る。`superseded`（修復の条件が外れた。理由は修復の答えに出るが DO の中だけ）なら rebuild の item が積まれている（段階 3 では仕事が無く、約 30 分で `code_drift_timeout`）。#999 に記録して A5 には進まない。
+   - **2026-12-27 の結果**: 合格（`repair_after` から 4 分 20 秒、commit から 9 分 20 秒。#999 の 2026-12-26 17:36Z のコメント）。
 
 **A5: 影のロールバック（指し先が 1 分以内に戻る、Vr が `cf/shadow` に入る。D-57-25）**
 
@@ -1125,6 +1126,7 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 2. `state` の `cursor.shadow`（今の DO の cursor）と develop の先端 T で、上の「取り込みの仕事を Container のゲートで確かめる」の手順 3〜4 のとおり ingest の形の run を回す（`gate: {"mode":"ingest","tip":"<T>","tree":…,"cursor":"<cursor.shadow>","cursor_tree":…}`）。`release.key` を得る。
 3. `curl -sS --max-time 300 -X POST -H @<ヘッダーのファイル> -H 'content-type: application/json' https://paperpilot-themes.puuptdbkh082.workers.dev/api/publisher-jobs/rollback-run -d '{"channel":"shadow","rollback_id":"<rollback_id>","slot":"shadow-0","run_id":"<runId>","manifest_key":"<release.key>"}'`（途中で止めない）。
 4. 答え（合格）: `{"ok":true,"state":"reverted","version_id":"<Vr>","commit_sha":"<Vr の commit>","tip":"<T>","changed":[…Vb が変えたパス…]}`。確かめ: `git ls-remote origin refs/heads/cf/shadow` が Vr の commit、その親が `[X, T]`（`gh api repos/taichiiiiiiii/automatic-paper-search/commits/<sha> --jq '[.parents[].sha]'`）、木が T の木と同じ、`state` の `pointer.shadow.version_id` = Vr、`rollback_hold: false`、`rollbacks` が空（記録は `done`）。develop は動いていない。
+   - **2026-12-27 の結果**: 合格（呼んでから約 1.5 秒で指し先が戻り、`rollback-run` は 14 秒で `reverted`。Vr の commit `41b1ab8e`）。**木についての既知の差**: Vr の木は T の木と `themes/_quality.json` の `generated_at` の 1 行だけ違うことがある（D-57-21。答えの `aggregate_changes` に出る。次の regen が `_quality.json` を書き直すまで出る）。上の「木が T の木と同じ」はこの 1 行を除いて成り立つ。
 5. ほかの答え（どれも記録は「進行中」のまま残らない）:
    - `rollback_stuck`（`item_outcome: "stuck"`、`refused`）: Vp0 のまま、`*` の hold も残る。理由が `stage 3: restoring bytes T does not serve…`（develop が Vb の後で同じテーマを変えた）なら段階 3 では戻せない。§7 の 5 の手順（先端の配るパスが正しいことを確かめ、`clear_rollback_hold` に `rollback_id` と `reverted_tip`）で外す。`removed on develop…` / `audited theme changed…` は §7 の S3。`the revert plan's input could not be read` は版の行か目録が無い（#999 に記録）。
    - `rollback_held`（`held_slugs`）: 悪い版が足したファイルを develop がまだ配る。人の PR で消してから `retry_rollback` → 新しい ingest の run で `rollback-run` をもう一度。
@@ -1168,6 +1170,7 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
    ```
    作った commit の SHA を #999 に記録する。`cf/shadow` は配られない（Pages・Worker に出ない）。
 3. 翌朝 00:30 UTC（09:30 JST）の毎日の検査の後: watchdog の issue に「【Publisher の毎日の検査】」の行、`GET /api/publisher/state` の `daily_check.open_findings` に、その commit の知らせ（P の外のパス `apps/drill/…`、台帳に無い App の commit、`cf/shadow` の first-parent の台帳に無い commit）が出る。**合格: その commit の SHA の知らせが出ること**。出なければ #999 に記録（検査の穴）。
+   - **2026-12-27 の結果**: 手順 1 は合格（App の commit `7f805adc` が毎日の検査の issue #1004 に 2 行として出た。#999 のコメントの確かめ方 1〜5 のうち）。手順 2〜5（`/api/publisher/state` の `daily_check` の確認と `ack_daily_findings`）は未了（`PUBLISHER_TOKEN` が要る）。
 4. 片付け: ファイルは次の影の commit（取り込み・theme build・ロールバックの Vr。どれも T の木から作る）で `cf/shadow` の先端から消える。commit は `cf/shadow` の歴史に残る（force-push しない。force-push は検査の別の知らせになる）。知らせを確かめたら `POST /api/publisher/ack_daily_findings` に `{"keys":[…その commit の key…],"reason":"A4 drill (#999): 人工の commit <sha> を検査が見つけたことを確認"}`。次の回に出る `findings_acked` の知らせも同じ手順で閉じる。
 
 ## 運用: OpenAlex が外した論文で作り直しが止まったとき（#618・#914）
