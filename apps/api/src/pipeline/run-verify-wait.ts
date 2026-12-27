@@ -475,6 +475,9 @@ export async function advanceVerifyWait<R extends VerifyWaitRunRecord>(
   // be later than ours, or we peeked before it) is never moved or lost.
   for (const k of ["source_seen_at", "source_started_at", "source_summary_seen_at"] as const)
     if (base[k] !== undefined) nextWait[k] = base[k];
+  // The counters add up across concurrent steps (each read the same base).
+  nextWait.polls = base.polls + 1;
+  if (step.patch.peek_failures !== undefined) nextWait.peek_failures = base.peek_failures + 1;
   // The bracket's lower end: a step that peeked before A's summary cannot add
   // one after another step saw the summary, and only moves it forward.
   if (base.source_summary_seen_at !== undefined) {
