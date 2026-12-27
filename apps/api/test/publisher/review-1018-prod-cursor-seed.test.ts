@@ -278,7 +278,8 @@ describe("#1018 3: a prod flip with no cursor target is never silent", () => {
   it("the out-of-lease repair flip alerts once too", () => {
     const j = claimed(emptyPublisherState(), NEW);
     committed(j);
-    delete j.s.ledger[X];
+    // the repair needs the ledger row (a missing one supersedes), so the parent is what differs
+    j.s.ledger[X]!.parent_shas = [OLD];
     const later = { ...j.c, now: T0 + PUBLISHER_LIMITS.repairGraceMs + 60_000 };
     const r = applyRepair(j.s, later, vid(1), OK);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
