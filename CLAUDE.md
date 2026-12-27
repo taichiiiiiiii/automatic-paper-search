@@ -423,7 +423,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 ### GitHub Secrets と environments
 
-「登録」は `gh secret list`・`gh api repos/<repo>/environments/<env>/secrets` で確かめる（下は 2026-12-26 時点）。未登録のものは workflow が参照するだけの任意の secret（空なら使わない）。
+「登録」は `gh secret list`・`gh api repos/<repo>/environments/<env>/secrets` で確かめる（下は 2026-12-27 時点）。未登録のものは workflow が参照するだけの任意の secret（空なら使わない）。
 
 | 名前 | 使う workflow | 用途 | 登録 |
 |---|---|---|:--:|
@@ -449,7 +449,8 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 - `cloudflare-pipeline-deploy`: `pipeline-deploy` の deploy のジョブだけが使う（`develop` だけ）。secret `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`（2026-12-23 登録。Containers Edit・Workers Scripts Edit、90 日。無ければ deploy の前に止まる）。
 - `github-pages`: `legacy-redirects.yml` だけが使う。
 - リポジトリの変数（secret ではない。`gh variable list` で名前一覧を見る）: `PAPERPILOT_PACER_URL`（全体 Pacer の Worker の origin。`https`。`PAPERPILOT_PACER_TOKEN` と両方あるときだけ全体 Pacer が有効）・`PAPERPILOT_ARXIV_HTML`・`PAPERPILOT_CROSSREF_REFERENCES`・`PAPERPILOT_DBLP_VENUES`（登録済み）。`PAPERPILOT_INGEST_SHADOW` は段階 3 の取り込みの影のスイッチ（ちょうど `on` のときだけ `regen-themes`・`theme-feeds`・`collect-weekly` の `ingest-shadow` job が動く）。**`on` を設定済み**（2026-12-26 10:43:57Z。`gh variable list` で `on` を確認。消せば job は skip）。未登録の `PAPERPILOT_ARXIV_HTML_MAX_FETCHES`・`PAPERPILOT_GROQ_RPM`・`PAPERPILOT_LINEAGE_LLM`・`PAPERPILOT_S2_DESCENDANT_SEARCH` は workflow が参照するだけの任意の変数（空なら CLI の既定値。`PAPERPILOT_LINEAGE_LLM` は既定で `off`）。
-- Worker `paperpilot-themes` の secret（Cloudflare 側。`wrangler secret list --name paperpilot-themes` で名前だけ確かめる。2026-12-26 時点）:
+- `PAPERPILOT_REPLAY_SHADOW` は段階 3 の P の再生（GitHub の promote commit P を Container のゲートの再生の形 `gate.mode: "replay"` で掛け直して比べ、受け入れ A1 を数える。#992・#994、design 57 D-57-24 ★a）のスイッチで、取り込みの影の `PAPERPILOT_INGEST_SHADOW` とは別。ちょうど `on` のときだけ、`theme-on-demand`・`conference-on-demand`・`conference-lineage-regen` の promote の後に、見るだけの job `ingest-shadow`（`continue-on-error`。promote・release・公開は待たない）が P を Publisher に知らせる。テーマの P は `GET /api/publisher/state` の `replay.pending` に出て、再生の run と運用者の `replay-verdict`（下の API の節）で比べる（会議の P は再生しない。取り込みの影の行として数える）。**`on` を設定済み**（2026-12-26 15:23:39Z。`gh variable list` で `on` を確認。消せば job は skip）。
+- Worker `paperpilot-themes` の secret（Cloudflare 側。`wrangler secret list --name paperpilot-themes` で名前だけ確かめる。2026-12-27 時点）:
 
 | 名前 | 用途 | 登録 |
 |---|---|:--:|
@@ -502,6 +503,8 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 - **KV の操作（承認が要る）:** `wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f <key> <value> --remote`。wrangler 4 は既定でローカルに書く場合があるので `--remote` を付け、`wrangler kv key get --remote` で読み戻し、`/api/health` で確かめる。各段の値と記録は `docs/migration/p5-runbook.md`。
 - **見張り（Worker の cron、1 日 1 回 09:30 JST）は枠の Durable Object にも届くか確かめる**（#546、`watchdog/checks.ts` の `checkQuotaDurableObject`）。送るのは読むだけの `/inflight/peek` だけ。`/consume`（書き込み）だけの障害は見逃し得る。
 - D1 はまだ使っていない（P6 の項目）。
+- **段階 3 の Publisher の運用者の仕事**（`PUBLISHER_ENABLED` がちょうど `1` の間だけ。Bearer = `PUBLISHER_TOKEN`。それ以外は 404。鍵が未設定なら 503、Bearer が違えば 401）: `POST /api/publisher-jobs/shadow-build`（theme build の影の run の版を DO に渡して `cf/shadow` に commit し、影の channel を切り替える）・`ingest-verdict`（取り込みの形の run を DO に渡して `cf/shadow` に commit し、cursor を T に進める。変わらなければ commit しない）・`replay-verdict`（P の再生の run の判定と版を GitHub の P と比べて、P ごとに 1 行を DO に記録する。何も commit しない）・`rollback-run`（影のロールバックの項目を最後まで実行する）。どれも develop には書かない（commit は `cf/shadow` だけ）。同じ route の `ingest` は Workflow 側の取り込みの影（Bearer = `PAPERPILOT_INGEST_TOKEN`）で、運用者の仕事ではない。`GET /api/publisher/state` は同じ Bearer で保護される（読むだけ）。
+  手順は `docs/migration/p5-runbook.md` の「運用: 段階 3 の theme-build の影」「運用: 段階 3 の取り込みの仕事を Container のゲートで確かめる」「運用: 段階 3 の A1 を数える」「運用: 段階 3 の A3・A4・A5 の練習」。
 
 ---
 
@@ -600,4 +603,4 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 ---
 
-*最終更新: 2026-12-26（Secrets の表に段階 3 の Publisher の secret・取り込みトークン・`PAPERPILOT_INGEST_SHADOW` を反映。同日: `PUBLISHER_ENABLED=1`・`PAPERPILOT_INGEST_SHADOW=on` を「設定済み」に直す。同日: `queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
+*最終更新: 2026-12-27（リポジトリの変数 `PAPERPILOT_REPLAY_SHADOW` と段階 3 の Publisher の運用者の仕事 4 つを追加。前回 2026-12-26: Secrets の表に段階 3 の Publisher の secret・取り込みトークン・`PAPERPILOT_INGEST_SHADOW` を反映。同日: `PUBLISHER_ENABLED=1`・`PAPERPILOT_INGEST_SHADOW=on` を「設定済み」に直す。同日: `queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
