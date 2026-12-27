@@ -3228,13 +3228,25 @@ function parseHeldSlugs(raw: unknown, allowEmpty: boolean): string[] | null {
 }
 
 /**
- * The record's held themes plus `held`, at most `maxHeldSlugs` (#1003 3). The
- * list only informs: `clear_rollback_hold` asks for a checked tip whatever it says.
+ * #1024 2 (step 1, no behaviour change yet): the one cut for a rollback's
+ * held themes on both sides — the DO (`mergeHeldSlugs`) and the rollback
+ * job, which cuts its plan before the DO refuses a longer list with 400.
+ * Step 2 turns it into "the newest stay".
+ */
+export function keepNewestHeld(
+  slugs: readonly string[],
+  max: number = PUBLISHER_LIMITS.maxHeldSlugs,
+): string[] {
+  return [...slugs].sort().slice(0, max);
+}
+
+/**
+ * The record's held themes plus this job's `held`, at most `maxHeldSlugs`
+ * (#1003 3), cut by `keepNewestHeld` (#1024 2). The list only informs:
+ * `clear_rollback_hold` asks for a checked tip whatever it says.
  */
 function mergeHeldSlugs(r: RollbackRecord, held: readonly string[]): string[] {
-  return [...new Set([...(r.held_slugs ?? []), ...held])]
-    .sort()
-    .slice(0, PUBLISHER_LIMITS.maxHeldSlugs);
+  return keepNewestHeld([...new Set([...(r.held_slugs ?? []), ...held])]);
 }
 
 function rollbackHeldOutcome(
