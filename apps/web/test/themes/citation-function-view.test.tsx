@@ -18,12 +18,15 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(u
 
 type Fn = string | undefined;
 
+/** `basis` of the test citation: the default is a real S2 intent; #1008
+ * passes `"none"` (no citation sentence identifies the cited paper). */
 function edge(
   src: string,
   dst: string,
   relation: string,
   fn?: Fn,
   extra: Partial<LineageEdge> = {},
+  basis: string = "s2_intent",
 ): LineageEdge {
   return {
     src,
@@ -31,7 +34,7 @@ function edge(
     relation,
     confidence: 0.7,
     rationale: `${dst} cites ${src}`,
-    ...(fn ? { citation: { function: fn, basis: "s2_intent", rule: "test_rule" } } : {}),
+    ...(fn ? { citation: { function: fn, basis, rule: "test_rule" } } : {}),
     ...extra,
     provenance: {
       producer: { name: "test", version: "1" },
@@ -58,21 +61,21 @@ const NODES: LineageNode[] = [
 
 /** A theme exercising every drawing branch: strong relations, plain
  * citations, the S2 influential mark and a not-downward (same-year) edge. */
-function artifact(fns: Record<string, Fn> = {}): LineageArtifact {
+function artifact(fns: Record<string, Fn> = {}, basis: string = "s2_intent"): LineageArtifact {
   const f = (k: string) => fns[k];
   return {
     schema_version: ARTIFACT_VERSION,
     root: null,
     nodes: NODES,
     edges: [
-      edge("a", "b", "extends", f("ab")),
-      edge("a", "c", "baseline_only", f("ac")),
-      edge("a", "d", "baseline_only", f("ad"), { s2_signal: "influential_methodology" }),
-      edge("b", "e", "contrasts", f("be")),
-      edge("c", "d", "baseline_only", f("cd")),
-      edge("c", "e", "baseline_only", f("ce")),
-      edge("d", "f", "baseline_only", f("df")),
-      edge("e", "f", "baseline_only", f("ef")),
+      edge("a", "b", "extends", f("ab"), {}, basis),
+      edge("a", "c", "baseline_only", f("ac"), {}, basis),
+      edge("a", "d", "baseline_only", f("ad"), { s2_signal: "influential_methodology" }, basis),
+      edge("b", "e", "contrasts", f("be"), {}, basis),
+      edge("c", "d", "baseline_only", f("cd"), {}, basis),
+      edge("c", "e", "baseline_only", f("ce"), {}, basis),
+      edge("d", "f", "baseline_only", f("df"), {}, basis),
+      edge("e", "f", "baseline_only", f("ef"), {}, basis),
     ],
     clusters: [],
     meta: { generated_at: "2026-10-11T00:00:00Z" },
@@ -108,6 +111,25 @@ function drawingOf(view: LineageArtifact): { edges: string[]; guide: string } {
   const guide = document.querySelector("[data-reading-guide]")?.innerHTML ?? "";
   unmount();
   return { edges, guide };
+}
+
+/** The drawn edge `src -> dst` (found by its accessible name). */
+function group(src: string, dst: string): Element {
+  const g = [...document.querySelectorAll("svg g")].find((el) =>
+    el
+      .querySelector(":scope > line[role=button]")
+      ?.getAttribute("aria-label")
+      ?.includes(`${dst} cites ${src}`),
+  );
+  if (!g) throw new Error(`edge ${src}->${dst} not drawn`);
+  return g;
+}
+
+/** The edge's accessible name (the hit-area line's aria-label). */
+function edgeName(src: string, dst: string): string {
+  return (
+    group(src, dst).querySelector(":scope > line[role=button]")?.getAttribute("aria-label") ?? ""
+  );
 }
 
 beforeEach(() => {
@@ -151,6 +173,102 @@ describe("hidden functions change nothing (R2-79)", () => {
   });
 });
 
+describe("#1008: a basis-none edge is the plain citation on every surface", () => {
+  // The functions R2-79 names, each on its relation, but with no citation
+  // sentence behind the label (`basis: "none"`, #684: 47 published `surveyed`
+  // edges whose only ground is that the citing paper is a survey).
+  const NONE = artifact(
+    { ab: "builds_on", ac: "surveyed", ad: "compares", be: "contrasts" },
+    "none",
+  );
+  const BACKED = artifact(
+    { ab: "builds_on", ac: "surveyed", ad: "compares", be: "contrasts" },
+    "sentence",
+  );
+
+  /** The theme with every edge from `src` re-based to `"none"`. */
+  function withBasisNone(view: LineageArtifact, src: string): LineageArtifact {
+    return {
+      ...view,
+      edges: view.edges.map(
+        (e): LineageEdge =>
+          e.citation && e.src === src ? { ...e, citation: { ...e.citation, basis: "none" } } : e,
+      ),
+    };
+  }
+
+  it("draws surveyed / compares exactly like a theme without citation (line, name, guide)", () => {
+    url.search = "main=off";
+    const plain = drawingOf(artifact());
+    expect(drawingOf(artifact({ ac: "surveyed", ad: "compares", cd: "mentions" }, "none"))).toEqual(
+      plain,
+    );
+    expect(drawingOf(NONE).guide).toBe(plain.guide);
+  });
+
+  it("keeps a strong relation's colour but names no function (builds_on, contrasts)", () => {
+    render(<LineageTree artifact={NONE} slug="t" themeName="T" />);
+    expect(group("a", "b").querySelector(":scope > line")?.getAttribute("class")).toContain(
+      "--rel-extends",
+    );
+    expect(group("b", "e").querySelector(":scope > line")?.getAttribute("class")).toContain(
+      "--rel-contrasts",
+    );
+    for (const [s, d] of [
+      ["a", "b"],
+      ["b", "e"],
+      ["a", "c"],
+      ["a", "d"],
+    ] as const) {
+      expect(edgeName(s, d), `${s}-${d}`).not.toContain("引用の働き");
+      expect(group(s, d).getAttribute("data-citation-look"), `${s}-${d}`).toBeNull();
+    }
+    // the relation's own name stays
+    expect(edgeName("a", "c")).toContain("参照（背景）");
+    expect(edgeName("a", "b")).toContain("拡張");
+  });
+
+  it("names no function in the hover tooltip", () => {
+    render(<LineageTree artifact={NONE} slug="t" themeName="T" />);
+    for (const [s, d] of [
+      ["a", "c"],
+      ["a", "d"],
+      ["a", "b"],
+    ] as const) {
+      fireEvent.pointerEnter(group(s, d), { pointerType: "mouse" });
+      expect(screen.getByRole("tooltip"), `${s}-${d}`).toBeTruthy();
+      expect(document.querySelector("[data-tooltip-citation]"), `${s}-${d}`).toBeNull();
+      fireEvent.pointerLeave(group(s, d), { pointerType: "mouse" });
+    }
+  });
+
+  it("lists no citation legend row unless a shown function has a basis", () => {
+    const { unmount } = render(<LineageTree artifact={NONE} slug="t" themeName="T" />);
+    expect(document.querySelector("[data-citation-legend]")).toBeNull();
+    unmount();
+    // one surveyed edge with a sentence keeps the row (each published theme has both)
+    render(
+      <LineageTree
+        artifact={withBasisNone(artifact({ ac: "surveyed", ce: "surveyed" }), "c")}
+        slug="t"
+        themeName="T"
+      />,
+    );
+    expect(
+      [...document.querySelectorAll("[data-citation-kind]")].map((li) =>
+        li.getAttribute("data-citation-kind"),
+      ),
+    ).toEqual(["surveyed"]);
+  });
+
+  it("reads a sentence basis exactly like an S2 intent (today's display, unchanged)", () => {
+    url.search = "main=off";
+    expect(drawingOf(BACKED)).toEqual(
+      drawingOf(artifact({ ab: "builds_on", ac: "surveyed", ad: "compares", be: "contrasts" })),
+    );
+  });
+});
+
 describe("shown functions on the tree (R2-79)", () => {
   const THEME = artifact({
     ab: "builds_on",
@@ -159,17 +277,6 @@ describe("shown functions on the tree (R2-79)", () => {
     be: "contrasts",
     cd: "mentions",
   });
-
-  function group(src: string, dst: string): Element {
-    const g = [...document.querySelectorAll("svg g")].find((el) =>
-      el
-        .querySelector(":scope > line[role=button]")
-        ?.getAttribute("aria-label")
-        ?.includes(`${dst} cites ${src}`),
-    );
-    if (!g) throw new Error(`edge ${src}->${dst} not drawn`);
-    return g;
-  }
 
   it("gives surveyed a teal dotted line and compares a light long-dashed line", () => {
     render(<LineageTree artifact={THEME} slug="t" themeName="T" />);
@@ -347,6 +454,29 @@ describe("evidence panel (R2-79)", () => {
       );
       expect(document.querySelector("[data-evidence-citation-function]"), fn).toBeNull();
       expect(screen.getByTestId("edge-evidence-panel").textContent).not.toContain("引用の働き");
+      unmount();
+    }
+  });
+
+  it("#1008: does not name a basis-none function; the edge reads as before R2-79", () => {
+    for (const [relation, fn] of [
+      ["baseline_only", "surveyed"],
+      ["baseline_only", "compares"],
+      ["extends", "builds_on"],
+      ["contrasts", "contrasts"],
+      ["baseline_only", "mentions"],
+    ] as const) {
+      const { unmount } = render(
+        <EdgeEvidencePanel
+          edge={edge("a", "c", relation, fn, {}, "none")}
+          nodeById={BY_ID}
+          onClose={() => {}}
+        />,
+      );
+      expect(document.querySelector("[data-evidence-citation-function]"), fn).toBeNull();
+      const text = screen.getByTestId("edge-evidence-panel").textContent ?? "";
+      expect(text, fn).not.toContain("引用の働き");
+      expect(text, fn).not.toContain("自動推定");
       unmount();
     }
   });
