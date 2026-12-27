@@ -237,7 +237,36 @@ function defaultVersionId(now: () => number): () => string {
 }
 
 /** The DO refusals of the flip after which the item may be handed back. */
-const FLIP_RETRYABLE = new Set(["epoch_mismatch", "stale_lease", "storage_error"]);
+const FLIP_RETRYABLE = new Set(["epoch_mismatch", "stale_lease"]);
+
+/** #1003 1: how often one flip is sent while no answer comes back. */
+export const FLIP_ATTEMPTS = 3;
+const FLIP_RESEND_MS = 200;
+
+/**
+ * #1003 1: the flip, sent again when its answer was lost (the call threw, or
+ * a 5xx: the DO may or may not have applied it). The DO answers the same
+ * flip again with ok, so a repeat either applies it or confirms it. A
+ * refusal (4xx) is an answer and is never repeated.
+ */
+async function flipUntilAnswered(
+  deps: RollbackRunDeps,
+  body: { lease_id: string; version_id: string; expected_epoch: number },
+): Promise<DoAnswer> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let last: DoAnswer = { status: 503, body: {} };
+  for (let attempt = 0; attempt < FLIP_ATTEMPTS; attempt += 1) {
+    if (attempt > 0) await sleep(FLIP_RESEND_MS * attempt);
+    try {
+      last = await call(deps.publisher, "flip", body);
+      if (last.status < 500) return last;
+    } catch {
+      last = { status: 503, body: {} };
+    }
+  }
+  // Still unknown: the caller hands the item back, never `failed` on a guess.
+  return { ...last, body: { error: "no_answer", ...last.body } };
+}
 
 interface ClaimedItem {
   item_id: string;
@@ -704,7 +733,7 @@ async function runClaimed(
       };
     }
     case "committed": {
-      const f = await call(publisher, "flip", {
+      const f = await flipUntilAnswered(deps, {
         lease_id: job.lease,
         version_id: planned.version_id,
         expected_epoch: job.epoch,
@@ -713,7 +742,10 @@ async function runClaimed(
         // Vr stays committed and is never repaired (a rollback version flips only in its
         // job, condition 5); a retry builds Vr' from the then-tip.
         const code = errorOf(f);
-        return end(FLIP_RETRYABLE.has(code) ? "retry" : "failed", `flip_${code}`);
+        return end(
+          f.status >= 500 || FLIP_RETRYABLE.has(code) ? "retry" : "failed",
+          `flip_${code}`,
+        );
       }
       const d = await call(publisher, "done", { lease_id: job.lease, outcome: "done" });
       if (d.status !== 200) return { ok: false, stage: "job", error: `done_${errorOf(d)}` };

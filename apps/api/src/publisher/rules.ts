@@ -1914,6 +1914,10 @@ export function registerVersionInternal(
   // #1001 3 (stage-4 guard): the stage-3 rollback job's Vr is built from the
   // Container's ingest release (D-57-21 aggregate trust, D-57-22 verdict
   // binding), so its row carries the Container mark like an ingest's.
+  // #1003 2: on Vr the mark is information only. registerVersion and flip
+  // judge by the ITEM (`containerVerdictJob`), and a rollback item is not
+  // marked; stage 4 must pass it to `aggregateTrustProblem` and the
+  // `container_verdict_unprotected` tripwire before a prod rollback job exists.
   return registerVersion(s, ctx, leaseId, req, { container: item.kind === "rollback" });
 }
 
@@ -2431,7 +2435,12 @@ export function flip(
   req: { version_id: string; expected_epoch: number },
 ): RuleResult {
   const item = leasedItem(s, leaseId, ctx.now);
-  if (!item) return staleLease();
+  if (!item) {
+    // #1003 1: this very flip already ended its rollback item but the answer
+    // was lost; the repeat gets the same answer and writes nothing.
+    const epoch = repeatedRollbackFlip(s, leaseId, req);
+    return epoch === null ? staleLease() : ok({ epoch, idempotent: true });
+  }
   const v = ownVersion(s, item, req.version_id);
   if (isResult(v)) return v;
   const pointer = pointerOf(s, v.channel);
@@ -2646,15 +2655,14 @@ export function done(
           );
         }
       } else {
+        // Records the plan on the rollback; the alert below only names it.
+        const stopNote = item.kind === "rollback" ? rollbackStopNote(s, item, req) : "";
         alert(
           s,
           now,
           "job_failed",
           item.channel,
-          clip(
-            `${item.kind} ${item.item_id}${f ? ` ${f.gate} ${f.slug}` : ""}` +
-              (item.kind === "rollback" ? rollbackStopNote(s, item, req) : ""),
-          ),
+          clip(`${item.kind} ${item.item_id}${f ? ` ${f.gate} ${f.slug}` : ""}${stopNote}`),
         );
       }
       if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", now);
@@ -2668,9 +2676,9 @@ export function done(
 }
 
 /** #1001 1: the rollback item `flip` finished, found by the lease it held. */
-function finishedByFlip(s: PublisherState, leaseId: unknown): boolean {
-  if (typeof leaseId !== "string" || leaseId === "") return false;
-  return Object.values(s.queue).some(
+function finishedByFlip(s: PublisherState, leaseId: unknown): QueueItem | undefined {
+  if (typeof leaseId !== "string" || leaseId === "") return undefined;
+  return Object.values(s.queue).find(
     (i) =>
       i.kind === "rollback" &&
       i.state === "done" &&
@@ -2678,6 +2686,25 @@ function finishedByFlip(s: PublisherState, leaseId: unknown): boolean {
       i.lease_id === leaseId &&
       Object.values(s.versions).some((v) => v.queue_item_id === i.item_id && v.flipped_at !== null),
   );
+}
+
+/**
+ * #1003 1: the epoch a rollback's flip moved the pointer to, when `req` is
+ * that same flip again (same lease, version and expected epoch, and the
+ * record is done with this version); null for anything else.
+ */
+function repeatedRollbackFlip(
+  s: PublisherState,
+  leaseId: unknown,
+  req: { version_id: string; expected_epoch: number },
+): number | null {
+  const item = finishedByFlip(s, leaseId);
+  if (!item) return null;
+  const v = ownVersion(s, item, req.version_id);
+  if (isResult(v) || v.flipped_at === null || req.expected_epoch !== v.build_epoch) return null;
+  const r = rollbackOf(s, item);
+  if (r?.state !== "done" || r.revert_version_id !== v.version_id) return null;
+  return v.build_epoch + 1;
 }
 
 /**
@@ -2704,7 +2731,7 @@ function rollbackStopNote(s: PublisherState, item: QueueItem, req: DoneRequest):
     : [];
   const held = req.held_slugs === undefined ? [] : (parseHeldSlugs(req.held_slugs, true) ?? []);
   if (r && refused.length > 0) r.stuck_refusals = refused;
-  if (r && held.length > 0) r.held_slugs = [...new Set([...(r.held_slugs ?? []), ...held])].sort();
+  if (r && held.length > 0) r.held_slugs = mergeHeldSlugs(r, held);
   return (
     (held.length > 0 ? `; held: ${held.join(", ")}` : "") +
     (refused.length > 0
@@ -3104,6 +3131,16 @@ function parseHeldSlugs(raw: unknown, allowEmpty: boolean): string[] | null {
   return [...new Set(raw as string[])].sort();
 }
 
+/**
+ * The record's held themes plus `held`, at most `maxHeldSlugs` (#1003 3). The
+ * list only informs: `clear_rollback_hold` asks for a checked tip whatever it says.
+ */
+function mergeHeldSlugs(r: RollbackRecord, held: readonly string[]): string[] {
+  return [...new Set([...(r.held_slugs ?? []), ...held])]
+    .sort()
+    .slice(0, PUBLISHER_LIMITS.maxHeldSlugs);
+}
+
 function rollbackHeldOutcome(
   s: PublisherState,
   ctx: RuleContext,
@@ -3222,7 +3259,7 @@ function rollbackStuckOutcome(
     path: clip(x.path),
     reason: clip(x.reason),
   }));
-  const allHeld = [...new Set([...(r.held_slugs ?? []), ...held])].sort();
+  const allHeld = mergeHeldSlugs(r, held);
   if (allHeld.length > 0) r.held_slugs = allHeld;
   finish(s, item, "failed", "stuck: revert refused", ctx.now);
   r.state = "stuck";

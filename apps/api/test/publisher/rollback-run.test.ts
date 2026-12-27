@@ -33,10 +33,12 @@ import {
   runRollbackRun,
 } from "../../src/publisher/rollback-run.js";
 import {
+  containerVerdictJob,
   drillSkipFlip,
   emptyPublisherState,
   GATE_IDS,
   GATE_VERDICT_SCHEMA,
+  PUBLISHER_LIMITS,
   type PublisherState,
   type QueueItem,
   ROLLBACK_JOB_CHANNEL,
@@ -1068,5 +1070,238 @@ describe("#1001 5: a narrowed rollback still serves T's whole tree (D-57-25)", (
     // ALPHA came from the (not named) first build, BETA from the named one: both end as T serves them.
     expect(out.changed).toEqual([ALPHA, BETA].sort());
     expect(state().rollbacks[rb]).toMatchObject({ state: "done" });
+  });
+});
+
+// ------------------------------------------------------------ #1003 lows
+
+describe("#1003 1: the flip was applied but its answer was lost", () => {
+  /** Passes every op on; the first `times` flips reach the DO (when `applied`) but answer `lost()`. */
+  function losingFlip(opts: { times: number; applied: boolean; lost: () => Response }) {
+    const seen: Array<{ op: string; body: Record<string, unknown> }> = [];
+    const inner = publisher;
+    let left = opts.times;
+    const backend: PublisherBackend = async (name, body) => {
+      seen.push({ op: name, body: body as Record<string, unknown> });
+      if (name === "flip" && left > 0) {
+        left -= 1;
+        if (opts.applied) await inner(name, body);
+        return opts.lost();
+      }
+      return inner(name, body);
+    };
+    return { backend, seen, count: (n: string) => seen.filter((x) => x.op === n).length };
+  }
+  const throws = (): Response => {
+    throw new Error("network connection lost");
+  };
+  const bare502 = () => new Response("bad gateway", { status: 502 });
+
+  for (const [name, lost] of [
+    ["the call throws", throws],
+    ["a bare 502", bare502],
+  ] as const) {
+    it(`${name}: the same flip again is answered ok, the job says reverted, flipped once`, async () => {
+      const h = await shadowHistory();
+      const rb = await startRollback(h.vp);
+      const epoch = state().pointer.shadow!.epoch;
+      const l = losingFlip({ times: 1, applied: true, lost });
+      const out = await runRollbackRun(
+        { ...deps(), publisher: l.backend },
+        rbInput(rb, writeRun("ingest", C, C)),
+      );
+      expect(out).toMatchObject({ ok: true, state: "reverted" });
+      if (!out.ok) return;
+      expect(l.count("flip")).toBe(2);
+      const s = state();
+      expect(s.rollbacks[rb]).toMatchObject({ state: "done", revert_version_id: out.version_id });
+      expect(s.pointer.shadow).toEqual({ version_id: out.version_id, epoch: epoch + 1 });
+      expect(s.holds["shadow|*"]).toBeUndefined();
+      expectSettled(rb);
+    });
+  }
+
+  it("the flip never reached the DO: the second one applies it", async () => {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const l = losingFlip({ times: 1, applied: false, lost: bare502 });
+    const out = await runRollbackRun(
+      { ...deps(), publisher: l.backend },
+      rbInput(rb, writeRun("ingest", C, C)),
+    );
+    expect(out).toMatchObject({ ok: true, state: "reverted" });
+    expect(l.count("flip")).toBe(2);
+    expect(state().rollbacks[rb]!.state).toBe("done");
+    expectSettled(rb);
+  });
+
+  it("no flip ever answers: the item goes back (never stuck on a guess); the next call lands Vr' on top", async () => {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const r = writeRun("ingest", C, C);
+    const l = losingFlip({ times: 99, applied: false, lost: throws });
+    const first = await runRollbackRun({ ...deps(), publisher: l.backend }, rbInput(rb, r));
+    expect(first).toMatchObject({ ok: false, error: "flip_no_answer", item_outcome: "retry" });
+    expect(l.count("flip")).toBe(3);
+    const X = shadowTip(); // the ref serves Vr, the DO never recorded the flip
+    expect(X).not.toBe(h.vbCommit);
+    expect(state().rollbacks[rb]!.state).toBe("reverting");
+    expect(state().holds["shadow|*"]).toBeDefined();
+    expectSettled(rb);
+    const second = await runRollbackRun(deps(), rbInput(rb, r));
+    expect(second).toMatchObject({ ok: true, state: "reverted" });
+    if (!second.ok) return;
+    expect(gh.commits.get(second.commit_sha!)!.parents[0]).toBe(X);
+    expect(state().rollbacks[rb]).toMatchObject({
+      state: "done",
+      revert_version_id: second.version_id,
+    });
+    expectSettled(rb);
+  });
+
+  it("a refusal with an answer is not repeated (409 epoch_mismatch → one flip, retry)", async () => {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const l = losingFlip({
+      times: 99,
+      applied: false,
+      lost: () => Response.json({ error: "epoch_mismatch" }, { status: 409 }),
+    });
+    const out = await runRollbackRun(
+      { ...deps(), publisher: l.backend },
+      rbInput(rb, writeRun("ingest", C, C)),
+    );
+    expect(out).toMatchObject({ ok: false, error: "flip_epoch_mismatch", item_outcome: "retry" });
+    expect(l.count("flip")).toBe(1);
+  });
+
+  it("the DO repeats ok only for the same lease, version and epoch, and writes nothing", async () => {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const l = losingFlip({ times: 0, applied: true, lost: bare502 });
+    const out = await runRollbackRun(
+      { ...deps(), publisher: l.backend },
+      rbInput(rb, writeRun("ingest", C, C)),
+    );
+    expect(out).toMatchObject({ ok: true, state: "reverted" });
+    const same = l.seen.find((x) => x.op === "flip")!.body;
+    const before = JSON.stringify([...storage.data]);
+    expect(await op("flip", same)).toEqual({
+      status: 200,
+      body: expect.objectContaining({
+        epoch: (same.expected_epoch as number) + 1,
+        idempotent: true,
+      }),
+    });
+    for (const other of [
+      { lease_id: "l-other" },
+      { lease_id: null },
+      { version_id: h.vp },
+      { version_id: h.vb },
+      { version_id: "v-20261227T000000Z-ffffff" },
+      { expected_epoch: (same.expected_epoch as number) + 1 },
+    ]) {
+      expect(await op("flip", { ...same, ...other }), JSON.stringify(other)).toMatchObject({
+        status: 409,
+        body: { error: "stale_lease" },
+      });
+    }
+    expect(JSON.stringify([...storage.data])).toBe(before);
+  });
+
+  it("a theme build's lease gets no such answer after its done (rollback items only)", async () => {
+    await runIngestVerdict(deps(), runInput(writeRun("ingest", C, c0)));
+    const l = losingFlip({ times: 0, applied: true, lost: bare502 });
+    const files = new Map([...servedAt(C), [ALPHA, '{"theme":"alpha","build":1}\n']]);
+    const vb = await runShadowBuild(
+      { ...deps(), publisher: l.backend },
+      runInput(writeRun("publish", C, C, files)),
+    );
+    expect(vb).toMatchObject({ ok: true, state: "flipped" });
+    expect(await op("flip", l.seen.find((x) => x.op === "flip")!.body)).toMatchObject({
+      status: 409,
+      body: { error: "stale_lease" },
+    });
+  });
+});
+
+describe("#1003 2: the container mark on Vr is information only", () => {
+  it("Vr's row says container: true while its item (what registerVersion and flip judge by) does not", async () => {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const out = await runRollbackRun(deps(), rbInput(rb, writeRun("ingest", C, C)));
+    if (!out.ok) throw new Error("run");
+    const s = state();
+    const vr = s.versions[out.version_id!]!;
+    expect(vr.container).toBe(true);
+    expect(containerVerdictJob(s.queue[vr.queue_item_id]!)).toBe(false);
+  });
+});
+
+describe("#1003 3/4: what a failed rollback item leaves on the record", () => {
+  const slugs = (prefix: string, n: number) =>
+    Array.from({ length: n }, (_, i) => `${prefix}${String(i).padStart(3, "0")}`);
+  const max = PUBLISHER_LIMITS.maxHeldSlugs;
+
+  /** A stopped rollback that already held `max` themes, retried and claimed again. */
+  async function retriedWithHeld() {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const first = await op("claim", {});
+    const stuck = await op("done", {
+      lease_id: first.body.lease_id,
+      outcome: "stuck",
+      refused: [{ path: ALPHA, reason: "first" }],
+      held_slugs: slugs("a", max),
+    });
+    expect(stuck.status).toBe(200);
+    expect((await op("retry_rollback", { rollback_id: rb })).status).toBe(200);
+    const again = await op("claim", {});
+    expect(again.body.item).toMatchObject({ kind: "rollback" });
+    return { rb, lease: again.body.lease_id };
+  }
+
+  it("done(failed): the merged held_slugs are cut at maxHeldSlugs", async () => {
+    const { rb, lease } = await retriedWithHeld();
+    const d = await op("done", {
+      lease_id: lease,
+      outcome: "failed",
+      held_slugs: slugs("b", 5),
+    });
+    expect(d.status).toBe(200);
+    expect(state().rollbacks[rb]!.held_slugs).toEqual(slugs("a", max));
+  });
+
+  it("done(stuck): the merged held_slugs are cut the same way", async () => {
+    const { rb, lease } = await retriedWithHeld();
+    const d = await op("done", {
+      lease_id: lease,
+      outcome: "stuck",
+      refused: [{ path: ALPHA, reason: "second" }],
+      held_slugs: slugs("b", 5),
+    });
+    expect(d.status).toBe(200);
+    expect(state().rollbacks[rb]!.held_slugs).toEqual(slugs("a", max));
+  });
+
+  it("done(failed): the record keeps refused + held and the one job_failed alert names both", async () => {
+    const h = await shadowHistory();
+    const rb = await startRollback(h.vp);
+    const c = await op("claim", {});
+    await op("done", {
+      lease_id: c.body.lease_id,
+      outcome: "failed",
+      refused: [{ path: ALPHA, reason: "why" }],
+      held_slugs: ["gamma"],
+    });
+    const s = state();
+    expect(s.rollbacks[rb]).toMatchObject({
+      state: "stuck",
+      stuck_refusals: [{ path: ALPHA, reason: "why" }],
+      held_slugs: ["gamma"],
+    });
+    const failed = s.alerts.filter((a) => a.kind === "job_failed");
+    expect(failed).toHaveLength(1);
+    expect(failed[0]!.detail).toContain(`; held: gamma; refused: ${ALPHA} (why)`);
   });
 });
