@@ -914,13 +914,23 @@ describe("#947 (D-57-28): a theme build's release only from an x64-vnni Containe
     expect(manifests(bucket)).toEqual([]);
   });
 
-  it("the refusal is checked before the verdict: a failing gate on maddubs still says the kernel", async () => {
-    const bucket = fakeBucket();
-    const store = memoryStore(gatedRecord({ int8Kernel: "x64-maddubs" }));
-    await store.put({ ...store.peek()!, summary: summaryOf(gateVerdict({ verdict: "fail" })) });
-    expect(await finalize(store, bucket)).toMatchObject({
-      state: "skipped",
-      reason: "int8_kernel_not_vnni",
-    });
+  it("#1015 1: the verdict comes first — a failing gate says gate_not_pass, whatever the kernel", async () => {
+    // Before #1015 the kernel refusal came first, so a build whose gate FAILED on a
+    // non-vnni (or unreported) Container read as a kernel problem: the gate's own
+    // verdict is the primary reason, the kernel refusal is for a passing build.
+    for (const over of [
+      { int8Kernel: "x64-maddubs" },
+      { int8Kernel: "unknown" },
+      { int8Kernel: undefined },
+    ] as Partial<PipelineRunRecord>[]) {
+      const bucket = fakeBucket();
+      const store = memoryStore(gatedRecord(over));
+      await store.put({ ...store.peek()!, summary: summaryOf(gateVerdict({ verdict: "fail" })) });
+      expect(await finalize(store, bucket), String(over.int8Kernel)).toMatchObject({
+        state: "skipped",
+        reason: "gate_not_pass",
+      });
+      expect(manifests(bucket), String(over.int8Kernel)).toEqual([]);
+    }
   });
 });

@@ -406,13 +406,8 @@ describe("#968: an ingest run's verdict summary and release", () => {
     expect(pm.parseManifest(text)).toMatchObject({ ok: true });
   });
 
-  it("#947: an ingest computes no embeddings: written on any kernel (none = unknown), the class recorded", async () => {
-    for (const [k, inManifest] of [
-      ["x64-maddubs", "x64-maddubs"],
-      ["unknown", "unknown"],
-      [undefined, "unknown"],
-      ["x64-vnni", "x64-vnni"],
-    ] as const) {
+  it("#947: an ingest computes no embeddings: written on any kernel, the recorded class in the manifest; #1015 2: no report = no key", async () => {
+    for (const k of ["x64-maddubs", "unknown", undefined, "x64-vnni"] as const) {
       const { out, bucket } = await release(
         INGEST as PipelineRunRecord["gate"],
         ingestVerdict(),
@@ -420,7 +415,11 @@ describe("#968: an ingest run's verdict summary and release", () => {
       );
       expect(out, String(k)).toMatchObject({ state: "written" });
       const text = bucket.text(out!.key!)!;
-      expect(JSON.parse(text).int8_kernel).toBe(inManifest);
+      const m = JSON.parse(text) as Record<string, unknown>;
+      // #1015 2: `unknown` is the Container's own "I could not classify this CPU"
+      // report; a run that reported nothing must not read the same — no key.
+      if (k === undefined) expect(Object.hasOwn(m, "int8_kernel"), String(k)).toBe(false);
+      else expect(m.int8_kernel, String(k)).toBe(k);
       const pm = (await import(
         /* @vite-ignore */ pathToFileURL(
           join(repoRoot, "apps/pipeline/src/release/version/manifest.ts"),

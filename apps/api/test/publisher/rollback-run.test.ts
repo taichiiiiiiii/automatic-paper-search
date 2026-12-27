@@ -183,6 +183,8 @@ function writeRun(
   tip: string,
   cursor: string,
   files: Map<string, string> = servedAt(tip),
+  /** #947: the run record's kernel class; `null` = a release from before the field existed (no key). */
+  int8Kernel: string | null = "x64-vnni",
 ): Run {
   runSeq += 1;
   const n = String(runSeq).padStart(2, "0");
@@ -229,7 +231,7 @@ function writeRun(
       held_themes: [],
       created_at: EVENT,
       // #947: the pipeline DO's record of the Container's startup report.
-      int8_kernel: "x64-vnni",
+      ...(int8Kernel !== null ? { int8_kernel: int8Kernel } : {}),
     }),
   );
   bucket.set(
@@ -261,8 +263,15 @@ const rbInput = (rollbackId: string, r: Run) => ({
 });
 
 /** The shadow channel's history: Vp = an ingest of C, Vb = a theme build of C that changed alpha. */
-async function shadowHistory(themeFiles?: Map<string, string>) {
-  const vp = await runIngestVerdict(deps(), runInput(writeRun("ingest", C, c0)));
+async function shadowHistory(
+  themeFiles?: Map<string, string>,
+  /** #947: Vp's run record class (`null` = Vp's release predates the field). */
+  vpKernel: string | null = "x64-vnni",
+) {
+  const vp = await runIngestVerdict(
+    deps(),
+    runInput(writeRun("ingest", C, c0, undefined, vpKernel)),
+  );
   expect(vp).toMatchObject({ ok: true, state: "committed" });
   const files = themeFiles ?? new Map([...servedAt(C), [ALPHA, '{"theme":"alpha","build":1}\n']]);
   const vb = await runShadowBuild(deps(), runInput(writeRun("publish", C, C, files)));
@@ -281,6 +290,19 @@ async function startRollback(to: string) {
   expect(r.status).toBe(200);
   return r.body.rollback_id as string;
 }
+
+/** #1015 4: a registered version's manifest as #947's deploy left the older ones — no `int8_kernel` key. */
+async function dropKernelField(versionId: string) {
+  const key = state().versions[versionId]!.manifest_key!;
+  const m = JSON.parse(await (await bucket.get(key))!.text()) as Record<string, unknown>;
+  delete m.int8_kernel;
+  bucket.set(key, `${JSON.stringify(m, null, 2)}\n`);
+}
+
+const manifestOf = async (versionId: string) =>
+  JSON.parse(
+    await (await bucket.get(state().versions[versionId]!.manifest_key!))!.text(),
+  ) as Record<string, unknown>;
 
 /** The record never stays `reverting` without a live item (pending / leased). */
 function expectSettled(rollbackId: string) {
@@ -357,6 +379,33 @@ describe("rollback-run: the A5 path (pointer back at once, Vr on cf/shadow, hold
     expect(s.holds["shadow|*"]).toBeUndefined();
     expect(s.pointer.shadow!.version_id).toBe(h.vp);
     expect(s.alerts.some((a) => a.kind === "rollback_unchanged")).toBe(true);
+    expectSettled(rb);
+  });
+
+  it("#1015 4: the target is a shadow version from before #947 (no int8_kernel): rollback and the job read it, A5 runs, nothing is refused for the kernel", async () => {
+    // A history written on 2026-12-26, before the field existed: neither Vp's nor
+    // Vb's manifest carries `int8_kernel`. #947 refuses a NEW publish/rebuild
+    // version without the record (int8-kernel947.test.ts); the shadow history
+    // stays readable (`int8KernelProblem(m, "accept")`), so a rollback onto it
+    // is not a kernel refusal.
+    const h = await shadowHistory(undefined, null);
+    await dropKernelField(h.vb);
+    for (const v of [h.vp, h.vb])
+      expect(Object.hasOwn(await manifestOf(v), "int8_kernel"), v).toBe(false);
+    const rb = await startRollback(h.vp);
+    expect(state().pointer.shadow!.version_id).toBe(h.vp);
+    expect(state().holds["shadow|*"]).toBeDefined();
+    const out = await runRollbackRun(deps(), rbInput(rb, writeRun("ingest", C, C)));
+    expect(out).toMatchObject({ ok: true, state: "reverted", tip: C, rollback_id: rb });
+    if (!out.ok) return;
+    expect(shadowTip()).toBe(out.commit_sha);
+    expect(gh.commits.get(out.commit_sha!)!.parents).toEqual([h.vbCommit, C]);
+    const s = state();
+    expect(s.pointer.shadow!.version_id).toBe(out.version_id);
+    expect(s.holds["shadow|*"]).toBeUndefined();
+    expect(s.rollbacks[rb]).toMatchObject({ state: "done", revert_version_id: out.version_id });
+    expect(s.cursor.shadow).toBe(C);
+    expect(JSON.stringify(s.alerts)).not.toContain("int8_kernel");
     expectSettled(rb);
   });
 });
