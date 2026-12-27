@@ -736,7 +736,7 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 
 ## 運用: 段階 2 の pipeline Worker（`paperpilot-pipeline`、#816・#819）
 
-本番の Worker `paperpilot-themes`（`apps/api/wrangler.jsonc`、develop への merge で Workers Builds が出す）とは別の Worker です。設定は `apps/api/wrangler.pipeline.jsonc` だけにあり、deploy は GitHub の `pipeline-deploy.yml`（手動実行だけ）で行います。この設定の `wrangler deploy`（`--dry-run` も）は image を Docker で build するので、手元の Mac では実行しない。下の手順の ☐ はオーナーの承認が要る操作です。
+本番の Worker `paperpilot-themes`（`apps/api/wrangler.jsonc`、develop への merge で Workers Builds が出す）とは別の Worker です。設定は `apps/api/wrangler.pipeline.jsonc` だけにあり、deploy は GitHub の `pipeline-deploy.yml`（手動実行と、repo の変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` が `on` のときの develop への push。下の「自動の配備」）で行います。この設定の `wrangler deploy`（`--dry-run` も）は image を Docker で build するので、手元の Mac では実行しない。下の手順の ☐ はオーナーの承認が要る操作です。
 
 ### 前提（一度だけ）
 
@@ -758,7 +758,10 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 2. `gh workflow run pipeline-deploy.yml --ref develop`（`-f sync_secrets=false` で secret を写さず deploy だけ）。
 3. `gh run watch <id>` で緑を待つ。workflow がすること:
    - secret の名前が空でないことを先に確かめる（無ければ何も deploy しない）
-   - `wrangler deploy -c wrangler.pipeline.jsonc`（runner の Docker で image を build して Cloudflare の registry に push。初回は数分）
+   - develop の先端（job が始まった時点）を checkout し、その sha を image の `GIT_SHA` に入れる（#1036・#1043）
+   - pipeline の Container が 1 つも動いていないのを待つ（下の「自動の配備」。最大 100 分、過ぎたら deploy せずに失敗）
+   - `wrangler deploy -c wrangler.pipeline.jsonc --message <sha>`（runner の Docker で image を build して Cloudflare の registry に push。初回は数分）
+   - 有効な版が 100% この run の版で、その版の message が sha、image がこの run の作った digest であることを確かめる（#1043）
    - `sync_secrets` が true なら、`EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY`・`PACER_TOKEN`・`PIPELINE_TOKEN` を GitHub の secret から、`EGRESS_PACER_ORIGIN` を `https://paperpilot-themes.puuptdbkh082.workers.dev` として、標準入力だけで `wrangler secret put` する
    - **`PIPELINE_ENABLED`・`EGRESS_PACER_ENABLED` は書かない**（オフのまま。前にオーナーが入れていれば、そのまま残る）
    - secret の名前だけを一覧し、`GET /api/pipeline/status` が Worker 自身の 404（本文 `Not Found`）であることを確かめる（`PIPELINE_ENABLED` が既にあれば 401 を期待）
@@ -771,7 +774,22 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
    ```
 5. deploy は transaction ではない（Cloudflare の文書）: image の push の後で失敗すると、新しい Worker の版だけが有効になりうる。フラグが off なので外からは 404 のまま。直して workflow を出し直す。
 
-**pipeline を戻すときは Worker とコンテナイメージを一緒に戻す**（#921・#922 以降）。今のイメージのラッパーは `gate_verdict` に `overlap`・`retried`・`wait_ms` を付ける。#922 より前の Worker はこの知らないキーを持つ要約を弾く（`invalid_summary`）ので、Worker だけを戻す（`wrangler rollback`。イメージは新しいまま）と、ゲートのある run の要約が `/status` に残らない。戻すときは develop で該当の変更を revert して `pipeline-deploy.yml` を流し、両方を出し直す。
+**pipeline を戻すときは Worker とコンテナイメージを一緒に戻す**（#921・#922 以降）。今のイメージのラッパーは `gate_verdict` に `overlap`・`retried`・`wait_ms` を付ける。#922 より前の Worker はこの知らないキーを持つ要約を弾く（`invalid_summary`）ので、Worker だけを戻す（`wrangler rollback`。イメージは新しいまま）と、ゲートのある run の要約が `/status` に残らない。戻すときは develop で該当の変更を revert して `pipeline-deploy.yml` を流し、両方を出し直す（自動の配備が on なら、revert の merge で配られる）。
+
+### 自動の配備（develop への push、#1043・design 57 §19.6 PR-b・D-57-4）
+
+image の形の関門（`gate.code: "image"`）は、develop のずれの集合が image と 1 バイトでも違うと `code_drift` で止まる。そこで develop への push で image と Worker を配る。
+
+- **いつ動くか**: develop への push のうち、`docker/pipeline/Dockerfile` の COPY の元（ルートの `package.json`・`pnpm-lock.yaml`・`pnpm-workspace.yaml`・`tsconfig.base.json`・`biome.json`、`packages/**`・`apps/**`（Worker の `apps/api` を含む）・`schemas/**`・`data/config/**`）と、配備を動かすもの（`docker/pipeline/**`・`.dockerignore`・この workflow・`.github/actions/setup-pnpm/**`）を変えたものだけ。公開データ・state・docs だけの push（bot のデータの commit はすべてこれ）では動かない。一覧は `r1043-pipeline-auto-deploy.test.ts` が Dockerfile・ずれの集合・追跡しているファイルと突き合わせて固定する。
+- **止め方（kill switch）**: repo の変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` が `on` のときだけ push で配る（無い・ほかの値なら job は skip。GitHub の比較は大文字小文字を区別しない）。入れる: `gh variable set PAPERPILOT_PIPELINE_AUTO_DEPLOY --body on`、止める: `gh variable set PAPERPILOT_PIPELINE_AUTO_DEPLOY --body off`。手動の dispatch は変数に関係なく動く。
+- **続けて push されたとき**: concurrency の group は 1 つで、動いている配備は取り消さない（`cancel-in-progress: false`）。GitHub は待っている run を group に 1 つだけ残し、新しい push の run で置き換えるので、最後に動くのは最新の run。各 run は job が始まった時点の develop の先端を配るので、最後の配備は必ず最新の develop（古い run の再実行でも古い版には戻らない）。変数が off の push の run は別の group に入るので、待っている手動の dispatch を置き換えない。逆に、待っている dispatch（`sync_secrets=true`）は、後から来た on の push の run に置き換えられることがある。そのときは secret を写す dispatch をもう一度流す。
+- **秘密**: push では写さない（`sync_secrets` は dispatch の入力だけ）。`PIPELINE_ENABLED`・`EGRESS_PACER_ENABLED` には触れない。
+- **動いている run を壊さないこと**: `durable_object` の scheduling policy では、deploy は動いている Container を置き換えない（Cloudflare の文書: アプリ全体の rollout に加わらず、動いている instance は起動時の image のまま。SIGTERM→15 分→SIGKILL の置き換えは `default` policy の rollout の話）。ただし新しい Worker の版で、その Container を持つ Durable Object がリセットされる（既定の deferred: 動き続けていれば最長 300 秒後。メモリの状態は消え、そのとき途中の呼び出しは「reset because its code was updated」で失敗する）。#871 で inactivity timeout は constructor で張り直すが、書きかけの出力（`InflightOutputs`）や途中の egress の確かめは失われうる。だから配る前に、Cloudflare の instance の一覧（`wrangler containers instances <app id> --json`、名前と状態だけ。deploy の token で読め、`PIPELINE_ENABLED` に関係しない。`/status` は `PIPELINE_ENABLED` が無いと 404 なので使えない）で、どの slot も `inactive`・`stopped`・`failed` になるまで 30 秒ごとに待つ。最大 6000 秒（run の上限 90 分＋10 分）。過ぎたら deploy せずに失敗し、report の job が知らせる（次の push か dispatch で配る）。待ちと deploy の間（build の約 2 分）に始めた run は守れないので、配備の後にもう一度一覧を読み、動いていれば警告を出す（その run の `/status` を確かめる）。
+- **配った後の確かめ**: deploy の出力の `Current Version ID` と image の digest を読み、`wrangler deployments status --json` が 100% その版、`wrangler versions view <版> --json` の `workers/message` が配った sha、`containers[].images.base` がその digest であることを確かめる（secret の put は新しい版を作るので、その前に確かめる）。image の中の記録の revision は、次の image の形の run の `/status` の `imageCode`（と開始時の `PAPERPILOT_RUN_IMAGE_CODE` 行）で確かめる（「image の記録の revision（#1036）」の項）。
+- **知らせ**: deploy の job が失敗（時間切れ・取り消しも）したら、report の job が label `pipeline-deploy` の issue を 1 つ開くか、開いているものに書き足す（オーナーを @ で呼ぶので GitHub がメールする）。次に成功したら閉じる。置き換えられて始まらなかった run は知らせない。本番の Worker の見張り（`apps/api/src/watchdog`）はこの workflow をまだ見ていない（本番 Worker の変更になるので別の PR）。
+- **時間（D-57-4 の 30 分）**: 手動の配備の実測は 2 回（2026-12-27、run 52107931634 と 52119449650）で、run の作成から終わりまで 3 分 5 秒と 3 分 13 秒（deploy の step が 2 分 16 秒・2 分 18 秒。52119449650 では image の build と push が約 1 分 22 秒、Cloudflare の準備が約 53 秒）。push から配り終わるまでは、待ちなしで約 3.5 分、ほかの配備の途中に push したとき最大で約 7 分（動いているもの＋自分）。動いている Container の待ちは別（影の run は運用者の窓の中だけ）。HuggingFace の Gateway timeout（Dockerfile の step 12）は自動では再実行しないので、知らせを見て `gh run rerun <id> --failed`。
+- **費用**: 公開 repo の GitHub の runner は無料。Cloudflare の Containers は instance が動いている間だけ課金され、配備では instance を起こさない。image の保存は 1 アカウント 50 GB まで（Cloudflare の上限）で、wrangler は古い tag を消さない。2026-12-28 の時点で registry の tag は 22 個（12-22 から）。push の条件に当たる develop の push は過去 30 日で 204 回（1 日の最大 33 回）なので、image の掃除（古い tag の削除）を別に用意するまで、変数を on にしたら tag の数を見ておく（`wrangler containers images list`）。
+- **この PR の merge のとき**: 変数がまだ無いので、merge の push で workflow は始まるが job は skip（何も配らない・secret も使わない）。
 
 ### 有効にする（☐ 承認）
 

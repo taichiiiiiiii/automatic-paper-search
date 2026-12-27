@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — develop への push で pipeline の image と Worker を配る（既定 off、Refs #1043）
+
+- `pipeline-deploy.yml` が develop への push でも動く。対象は image か pipeline Worker の元を変えた push だけ（`docker/pipeline/Dockerfile` の COPY の元と、配備を動かすファイル。公開データ・state・docs だけの push では動かない）。一覧はテストで Dockerfile・ゲートのずれの集合・追跡しているファイルと突き合わせて固定する。
+- repo の変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` が `on` のときだけ push で配る（無ければ skip。この変更の merge も配らない）。手動の dispatch はそのまま。push では secret を写さない。
+- 配る前に、pipeline の Container が動いていないのを Cloudflare の instance の一覧で待つ（最大 100 分。新しい版は動いている run の Durable Object をリセットするため）。配った後に、有効な版がこの run の版で、message が配った commit、image がこの run の digest であることを確かめる。失敗は label `pipeline-deploy` の issue で知らせ、次の成功で閉じる。
+- 動いている配備は取り消さず、続けて push されたら最新の run だけが待ち、各 run は始まった時点の develop の先端を配る（最後の配備は必ず最新の develop）。
+
 ### Added — descendants の組を最初から S2 の先読みに渡すスイッチ（既定 off）と、時間の要約の欄（Refs #1037）
 
 - `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS=on` のとき、topic gate の pool（種の被引用の一覧）から descendants の段が見る子を先に予想し（数え・ログ・畳み込みの記録を変えない純粋な計算）、ancestors の walk の前に S2 の参考文献一覧の先読み（#669）へ優先度 2 で渡す。先読みは答えをためるだけで、同じ答えなら `lineage.json`・キャッシュ・数え・警告はバイト一致（off・先読みだけ・早めの先読みで比べるテスト）。既定は off、先読みが動くときだけ、offline の記録・再生では必ず off。

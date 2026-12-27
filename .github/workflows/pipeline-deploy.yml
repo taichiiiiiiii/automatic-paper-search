@@ -16,10 +16,39 @@ name: pipeline-deploy
 # written here (the routes answer a plain 404 without PIPELINE_ENABLED = "1").
 # Turning on is an operator step (docs/migration/p5-runbook.md, 段階 2).
 #
-# Dispatch only (no push / schedule): a deploy builds ~1.5 GB of image and is
-# an owner decision each time. Runbook: docs/migration/p5-runbook.md.
+# #1043 (design 57 §19.6 PR-b, D-57-4): a push to develop that changes what
+# the image or the pipeline Worker is built from also deploys, so the image's
+# code (and its drift set) follows develop instead of waiting for a manual
+# dispatch. Off until the repo variable PAPERPILOT_PIPELINE_AUTO_DEPLOY is
+# exactly `on` (anything else = kill switch; the manual dispatch always
+# works). A push never copies secrets (sync_secrets is a dispatch input only).
+# Before the deploy the job waits until no pipeline Container runs (a deploy
+# resets the Durable Object of a live run; docs in p5-runbook「自動の配備」),
+# after it the job checks that the live Worker version carries this commit
+# and the image this run built. Runbook: docs/migration/p5-runbook.md.
 
 on:
+  # = docker/pipeline/Dockerfile's COPY sources (the image) — apps/** holds
+  # the Worker (apps/api) too — plus what drives this deploy. Data-only and
+  # docs-only pushes (the bot data commits write data/published and
+  # data/state only) never match. r1043-pipeline-auto-deploy.test.ts pins the
+  # list against the Dockerfile, the drift set and the tracked tree.
+  push:
+    branches: [develop]
+    paths:
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+      - "biome.json"
+      - "packages/**"
+      - "apps/**"
+      - "schemas/**"
+      - "data/config/**"
+      - "docker/pipeline/**"
+      - ".dockerignore"
+      - ".github/workflows/pipeline-deploy.yml"
+      - ".github/actions/setup-pnpm/**"
   workflow_dispatch:
     inputs:
       sync_secrets:
@@ -27,8 +56,14 @@ on:
         type: boolean
         default: true
 
+# One deploy at a time and never cancelled mid-way. GitHub keeps at most one
+# PENDING run per group and replaces it with the newer one, so a burst of
+# pushes ends with the newest run, and each run deploys develop's tip at its
+# start (Checkout below): the last deploy is always the latest develop.
+# A push run with the switch off gets its own group, so it never replaces a
+# pending manual dispatch.
 concurrency:
-  group: pipeline-deploy
+  group: ${{ (github.event_name == 'workflow_dispatch' || vars.PAPERPILOT_PIPELINE_AUTO_DEPLOY == 'on') && 'pipeline-deploy' || format('pipeline-deploy-off-{0}', github.run_id) }}
   cancel-in-progress: false
 
 permissions: {}
@@ -36,9 +71,12 @@ permissions: {}
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    # Only develop's code is deployed (a dispatch on another ref skips).
-    if: github.ref == 'refs/heads/develop'
+    # #1043: up to IDLE_WAIT_SECONDS (100 min) for a live Container run to
+    # end, then ~3.2 min of deploy (runs 52107931634 / 52119449650) + checks.
+    timeout-minutes: 125
+    # Only develop's code is deployed (a dispatch on another ref skips). A
+    # push deploys only while PAPERPILOT_PIPELINE_AUTO_DEPLOY is exactly `on`.
+    if: github.ref == 'refs/heads/develop' && (github.event_name == 'workflow_dispatch' || vars.PAPERPILOT_PIPELINE_AUTO_DEPLOY == 'on')
     environment:
       name: cloudflare-pipeline-deploy
     permissions:
@@ -49,15 +87,37 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: 855c20d8575913dd1e55d5c5231df797
       PIPELINE_WORKER: paperpilot-pipeline
       PIPELINE_URL: https://paperpilot-pipeline.puuptdbkh082.workers.dev
+      # The Container application of this Worker (`wrangler containers list`).
+      PIPELINE_APP: paperpilot-pipeline-pipelinecontainer
+    outputs:
+      sha: ${{ steps.tip.outputs.sha }}
     steps:
+      # #1043: develop's tip when the job starts, not the commit that queued
+      # the run: a run that waited behind another deploy (or a re-run of an
+      # old run) still deploys the newest develop, never an older one.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: develop
           persist-credentials: false
+
+      - name: Resolve the deployed commit
+        id: tip
+        env:
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::the checked-out develop is not a 40-hex commit"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "deploying develop $sha (the run was queued by $EVENT_SHA)"
 
       - name: Check the source secrets before deploying (fail closed)
         env:
-          SYNC_SECRETS: ${{ inputs.sync_secrets }}
+          SYNC_SECRETS: ${{ github.event_name == 'workflow_dispatch' && inputs.sync_secrets }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
           SRC_EGRESS_S2_API_KEY: ${{ secrets.PAPERPILOT_S2_API_KEY }}
           SRC_EGRESS_OPENALEX_API_KEY: ${{ secrets.PAPERPILOT_OPENALEX_API_KEY }}
@@ -92,12 +152,12 @@ jobs:
       # wrangler.pipeline.jsonc gets `build_vars: { GIT_SHA }` right after
       # `build_context`. The checked-in file is untouched (this edit is on
       # the throwaway checkout) and every later `-c wrangler.pipeline.jsonc`
-      # call reads the same stamped file. The deployed sha is github.sha
-      # (develop's tip at dispatch = what was checked out).
+      # call reads the same stamped file. The deployed sha is what Checkout
+      # took (develop's tip when the job started, #1043).
       - name: Stamp the deployed commit into the image build
         working-directory: apps/api
         env:
-          GIT_SHA: ${{ github.sha }}
+          GIT_SHA: ${{ steps.tip.outputs.sha }}
         run: |
           set -euo pipefail
           if ! printf '%s' "$GIT_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
@@ -112,16 +172,141 @@ jobs:
           grep -F "\"GIT_SHA\": \"$GIT_SHA\"" wrangler.pipeline.jsonc > /dev/null
           echo "image build revision: $GIT_SHA"
 
+      # #1043: the `durable_object` scheduling policy never replaces a running
+      # Container on a deploy (Cloudflare docs: no application-wide rollout;
+      # a running instance keeps its startup image), but the new Worker
+      # version resets the Durable Object that owns it (deferred code update,
+      # at most 300 s while it stays active; in-memory state lost, in-flight
+      # calls fail with "reset because its code was updated"). So a deploy
+      # waits until no Container of this application runs. The signal is the
+      # platform's own instance list (names and states only), readable with
+      # the deploy token and independent of PIPELINE_ENABLED (/status answers
+      # 404 without it). After IDLE_WAIT_SECONDS (the 90-min run ceiling +
+      # 10 min) the job fails loudly instead of deploying; the report job
+      # tells the owner and the next push or a dispatch deploys.
+      - name: Wait until no pipeline Container is running
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+          IDLE_WAIT_SECONDS: "6000"
+          IDLE_POLL_SECONDS: "30"
+        run: |
+          set -euo pipefail
+          # Each Cloudflare read is tried 3 times; then the step fails
+          # closed (no deploy).
+          read_to() {
+            local out="$1"
+            shift
+            for attempt in 1 2 3; do
+              if "$@" > "$out"; then
+                return 0
+              fi
+              echo "attempt $attempt failed: $2 $3 $4"
+              sleep 10
+            done
+            echo "::error::could not read the Container state ($2 $3 $4); not deploying"
+            return 1
+          }
+          read_to "$RUNNER_TEMP/apps.json" pnpm exec wrangler containers list -c wrangler.pipeline.jsonc --json
+          count="$(jq --arg n "$PIPELINE_APP" '[.[] | select(.name == $n)] | length' "$RUNNER_TEMP/apps.json")"
+          if [ "$count" = "0" ]; then
+            echo "no Container application $PIPELINE_APP yet: nothing can be running"
+            exit 0
+          fi
+          if [ "$count" != "1" ]; then
+            echo "::error::$count Container applications are named $PIPELINE_APP"
+            exit 1
+          fi
+          app="$(jq -r --arg n "$PIPELINE_APP" '.[] | select(.name == $n) | .id' "$RUNNER_TEMP/apps.json")"
+          deadline=$((SECONDS + IDLE_WAIT_SECONDS))
+          while :; do
+            read_to "$RUNNER_TEMP/instances.json" pnpm exec wrangler containers instances "$app" -c wrangler.pipeline.jsonc --json
+            # Idle = no instance (inactive) or one that has ended. Anything
+            # else, unknown states included, counts as a live run.
+            busy="$(jq -r '(if type == "array" then . else .instances end)
+              | [.[] | select([.state // "unknown"] | inside(["inactive", "stopped", "failed"]) | not)
+                 | "\(.name // .id)=\(.state // "unknown")"]
+              | join(" ")' "$RUNNER_TEMP/instances.json")"
+            if [ -z "$busy" ]; then
+              echo "no pipeline Container is running"
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::a pipeline Container still runs after ${IDLE_WAIT_SECONDS}s ($busy); not deploying"
+              exit 1
+            fi
+            echo "waiting for the live run(s) to end: $busy"
+            sleep "$IDLE_POLL_SECONDS"
+          done
+
       - name: Deploy paperpilot-pipeline (builds and pushes the image)
         working-directory: apps/api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+          DEPLOY_SHA: ${{ steps.tip.outputs.sha }}
         run: |
           set -euo pipefail
-          pnpm exec wrangler deploy -c wrangler.pipeline.jsonc
+          # #1043: the version message carries the commit; the log is read
+          # back by the next step (version id, image digest).
+          pnpm exec wrangler deploy -c wrangler.pipeline.jsonc --message "$DEPLOY_SHA" 2>&1 \
+            | tee "$RUNNER_TEMP/deploy.log"
+
+      # #1043: the live deployment is exactly the version this run uploaded,
+      # its message is the deployed commit, and its image map points at the
+      # image digest this run built (from the stamped config, so the image's
+      # code record and OCI label carry the same commit). Runs before any
+      # secret put, which would create a newer version without a message.
+      - name: Verify the deployed version and image
+        working-directory: apps/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
+          DEPLOY_SHA: ${{ steps.tip.outputs.sha }}
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/deploy.log"
+          vid="$(grep -oE 'Current Version ID: [0-9a-f-]{36}' "$log" | tail -n 1 | sed 's/^Current Version ID: //' || true)"
+          image="$(grep -oE "registry\.cloudflare\.com/$CLOUDFLARE_ACCOUNT_ID/$PIPELINE_APP-base@sha256:[0-9a-f]{64}" "$log" | tail -n 1 || true)"
+          if [ -z "$vid" ] || [ -z "$image" ]; then
+            echo "::error::the deploy log names no version id or no image digest"
+            exit 1
+          fi
+          pnpm exec wrangler deployments status -c wrangler.pipeline.jsonc --name "$PIPELINE_WORKER" --json > "$RUNNER_TEMP/deployment.json"
+          if ! jq -e --arg v "$vid" '(.versions | length) == 1 and .versions[0].version_id == $v and .versions[0].percentage == 100' "$RUNNER_TEMP/deployment.json" > /dev/null; then
+            echo "::error::the live deployment is not 100% of version $vid"
+            exit 1
+          fi
+          pnpm exec wrangler versions view "$vid" -c wrangler.pipeline.jsonc --name "$PIPELINE_WORKER" --json > "$RUNNER_TEMP/version.json"
+          if ! jq -e --arg s "$DEPLOY_SHA" '.annotations["workers/message"] == $s' "$RUNNER_TEMP/version.json" > /dev/null; then
+            echo "::error::version $vid does not carry the deployed commit $DEPLOY_SHA"
+            exit 1
+          fi
+          if ! jq -e --arg i "$image" '[.resources.script_runtime.containers[]? | select(.class_name == "PipelineContainer") | .images.base] == [$i]' "$RUNNER_TEMP/version.json" > /dev/null; then
+            echo "::error::version $vid does not start the image this run built ($image)"
+            exit 1
+          fi
+          echo "live: version $vid = develop $DEPLOY_SHA, image ${image##*@}"
+          # A run started during the deploy (after the wait) may have been
+          # reset: say so instead of staying silent.
+          app="$(pnpm exec wrangler containers list -c wrangler.pipeline.jsonc --json | jq -r --arg n "$PIPELINE_APP" '.[] | select(.name == $n) | .id' || true)"
+          if [ -n "$app" ]; then
+            busy="$(pnpm exec wrangler containers instances "$app" -c wrangler.pipeline.jsonc --json \
+              | jq -r '(if type == "array" then . else .instances end)
+                | [.[] | select([.state // "unknown"] | inside(["inactive", "stopped", "failed"]) | not)
+                   | "\(.name // .id)=\(.state // "unknown")"]
+                | join(" ")' || echo "unreadable")"
+            if [ -n "$busy" ]; then
+              echo "::warning::a pipeline Container ran during the deploy ($busy): read the /status of that run"
+            fi
+          fi
+          {
+            echo "### pipeline-deploy"
+            echo "- develop: \`$DEPLOY_SHA\`"
+            echo "- Worker version: \`$vid\` (100%)"
+            echo "- image: \`${image##*@}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Put the Worker secrets (stdin only)
-        if: inputs.sync_secrets
+        if: github.event_name == 'workflow_dispatch' && inputs.sync_secrets
         working-directory: apps/api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
@@ -147,7 +332,7 @@ jobs:
         working-directory: apps/api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PIPELINE_DEPLOY_TOKEN }}
-          SYNC_SECRETS: ${{ inputs.sync_secrets }}
+          SYNC_SECRETS: ${{ github.event_name == 'workflow_dispatch' && inputs.sync_secrets }}
         run: |
           set -euo pipefail
           # `secret list` returns names only (Cloudflare never returns values).
@@ -188,3 +373,51 @@ jobs:
           done
           echo "::error::/api/pipeline/status did not answer $expected from the Worker"
           exit 1
+
+  # #1043: a failed (or timed-out / cancelled) deploy opens or comments on
+  # one open `pipeline-deploy` issue that @mentions the owner (GitHub then
+  # e-mails); the next successful deploy closes it. Same shape as alert.yml:
+  # issues: write only, no checkout, no secrets. A pending run replaced by a
+  # newer push never starts, so it never reports.
+  report:
+    needs: deploy
+    if: always() && github.ref == 'refs/heads/develop' && (needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled' || needs.deploy.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, comment on, or close the pipeline-deploy issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RESULT: ${{ needs.deploy.result }}
+          EVENT: ${{ github.event_name }}
+          DEPLOY_SHA: ${{ needs.deploy.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          label=pipeline-deploy
+          num="$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')"
+          body="$RUNNER_TEMP/pipeline-deploy-body.md"
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$num" ]; then
+              printf 'pipeline の配備が成功しました（develop `%s`）。実行: %s\n' "${DEPLOY_SHA:-?}" "$RUN_URL" > "$body"
+              gh issue comment "$num" --body-file "$body"
+              gh issue close "$num" --reason completed
+            fi
+            exit 0
+          fi
+          {
+            printf 'pipeline の配備（pipeline-deploy.yml、%s）が `%s` で終わりました。pipeline の Worker と image が develop の先端になっていないか、なったことを確かめられていません。\n\n' "$EVENT" "$RESULT"
+            printf -- '- 実行: %s\n' "$RUN_URL"
+            printf -- '- 直し方: 実行のログを読み、直してから `gh workflow run pipeline-deploy.yml --ref develop -f sync_secrets=false`（runbook「自動の配備」）。HuggingFace の Gateway timeout なら `gh run rerun <id> --failed`\n\n'
+            printf -- '---\n@%s — pipeline-deploy.yml の report のジョブからの通知\n' "$OWNER"
+          } > "$body"
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file "$body"
+          else
+            gh label create "$label" --color B60205 --description "PaperPilot pipeline Worker/image deploy (pipeline-deploy.yml)" --force
+            gh issue create --title "PaperPilot pipeline の配備: 失敗" --label "$label" --body-file "$body"
+          fi
