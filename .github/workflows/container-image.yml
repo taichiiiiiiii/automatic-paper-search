@@ -322,8 +322,14 @@ jobs:
           plant setup apps/web/test/setup/jsdom-scroll.ts
           plant cli apps/pipeline/src/lineage/theme/computeThemeQuality.ts
           # data defect: another published theme's lineage with its nodes replaced (no code changed)
-          other="$(for d in data/published/themes/*/; do d="$(basename "$d")"; \
-            if [ "$d" != "$slug" ] && [ -f "data/published/themes/$d/lineage.json" ]; then echo "$d"; fi; done | head -1)"
+          other=""
+          for d in data/published/themes/*/; do
+            d="$(basename "$d")"
+            if [ "$d" != "$slug" ] && [ -f "data/published/themes/$d/lineage.json" ]; then
+              other="$d"
+              break
+            fi
+          done
           test -n "$other"
           wt="$RUNNER_TEMP/plant-data"
           git worktree add -q --detach "$wt" "$tip"
