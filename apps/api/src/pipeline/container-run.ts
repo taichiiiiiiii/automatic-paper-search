@@ -111,6 +111,8 @@ export interface PipelineRunRecord {
     /** #992: the replay form's promote commit P and its tree. */
     promoted?: string;
     promoted_tree?: string;
+    /** #1027: the start body's `code: "image"` (absent = the tree form). */
+    code?: "image";
   };
   /** #890: the shadow release version of a gated run (objects, draft, outcome). */
   release?: ReleaseRecord;

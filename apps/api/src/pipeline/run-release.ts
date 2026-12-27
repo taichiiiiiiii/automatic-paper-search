@@ -48,6 +48,7 @@ import { type KernelRefusal, kernelRefusal, type PipelineInt8Kernel } from "./ru
 import {
   containsSecret,
   createOnly,
+  gateCodeMetadata,
   type InflightOutputs,
   PIPELINE_MANIFEST_DRAIN_MS,
   PIPELINE_OUTPUT_SHA_HEADER,
@@ -445,6 +446,8 @@ export interface ReleaseRunRecord {
     /** #992: the replay form's promote commit P and its tree (the trusted start body). */
     promoted?: string;
     promoted_tree?: string;
+    /** #1027: the start body's `code: "image"` (the trusted record; absent = the tree form). */
+    code?: "image";
   };
   release?: ReleaseRecord;
   /** #947: the wrapper's startup report, stored before the gate phase (run-kernel.ts). */
@@ -607,6 +610,13 @@ export interface ShadowReleaseManifest {
    * before #947.
    */
   int8_kernel: PipelineInt8Kernel;
+  /**
+   * #1027 (design 57 §19.6 PR-a, D-57-31): present ONLY when the run was
+   * started with `gate.code: "image"` (the run record's start body, never the
+   * Container's word): the verdict and these bytes come from the image's
+   * code on T's data. Absent = the tree form (every release before #1027).
+   */
+  gate_code?: "image";
 }
 
 const sortedKeys = (o: Record<string, unknown>): string[] =>
@@ -643,6 +653,8 @@ export function buildShadowReleaseManifest(input: {
   replay?: { promoted: string; promoted_tree: string };
   /** #947: the run record's kernel class (default `unknown`). */
   int8Kernel?: PipelineInt8Kernel;
+  /** #1027: the run record's code form (`image` only; absent = tree). */
+  gateCode?: "image";
   versionId: string;
   draft: ReleaseDraft;
   objects: readonly ReleaseObjectEntry[];
@@ -690,6 +702,7 @@ export function buildShadowReleaseManifest(input: {
     created_at: new Date(input.createdAt).toISOString(),
     ...(input.replay !== undefined ? { replay: { ...input.replay } } : {}),
     int8_kernel: input.int8Kernel ?? "unknown",
+    ...(input.gateCode === "image" ? { gate_code: "image" as const } : {}),
   };
 }
 
@@ -760,6 +773,8 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
     kind,
     ...(replay !== undefined ? { replay } : {}),
     ...(rec.int8Kernel !== undefined ? { int8Kernel: rec.int8Kernel } : {}),
+    // #1027: the start body's code form (the record's, never the Container's).
+    ...(rec.gate.code === "image" ? { gateCode: "image" as const } : {}),
     versionId,
     draft,
     objects: release.objects,
@@ -776,6 +791,7 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
         ...(replay !== undefined
           ? { replay_promoted: replay.promoted, replay_promoted_tree: replay.promoted_tree }
           : {}),
+        ...gateCodeMetadata(rec.gate),
       },
       onlyIf: createOnly(),
     });

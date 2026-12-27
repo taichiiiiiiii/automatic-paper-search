@@ -117,6 +117,8 @@ import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotAr
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
 import type { GateVerdictSummary, ReleaseBundle, TipPreparation } from "./containerGate.js";
 import {
+  type GateCodeRequest,
+  gateCodeRequest,
   gateOverlapEnabled,
   gateRequest,
   ingestGateRequest,
@@ -891,6 +893,8 @@ export async function runIngest(
     appRoot?: string;
     fetchImpl?: typeof fetch;
     write?: (line: string) => void;
+    /** #1027: the start body's code form (default: the tree form). */
+    code?: GateCodeRequest;
     /** Tests: the gate itself (default: containerGate.ts runContainerIngestGate). */
     gate?: (
       opts: Parameters<typeof import("./containerGate.js").runContainerIngestGate>[0],
@@ -920,6 +924,7 @@ export async function runIngest(
           workParent: deps.workParent,
           // #895: the egress refuses the Pacer and every API host once T is restored.
           lockEgress: gateEgressLock(deps.url),
+          ...(deps.code !== undefined ? { code: deps.code } : {}),
           ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
         });
   const exitCode = g.verdict === null ? 2 : 0;
@@ -982,6 +987,8 @@ export async function runReplay(
     appRoot?: string;
     fetchImpl?: typeof fetch;
     write?: (line: string) => void;
+    /** #1027: the start body's code form (default: the tree form). */
+    code?: GateCodeRequest;
     /** Tests: the gate itself (default: containerGate.ts runContainerReplayGate). */
     gate?: (
       opts: Parameters<typeof import("./containerGate.js").runContainerReplayGate>[0],
@@ -1006,6 +1013,7 @@ export async function runReplay(
           workParent: deps.workParent,
           // #895: the egress refuses the Pacer and every API host once T and P are restored.
           lockEgress: gateEgressLock(deps.url),
+          ...(deps.code !== undefined ? { code: deps.code } : {}),
           ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
         });
   const exitCode = g.verdict === null ? 2 : 0;
@@ -1068,11 +1076,13 @@ export async function main(argv: readonly string[]): Promise<number> {
   // #947: before any child process, restore or gate (run-kernel.ts records it).
   const { kernel } = await reportKernelAtStartup(resultUrl(process.env));
   const dir = mkdtempSync(join(tmpdir(), "paperpilot-run-"));
+  // #1027: the gate's code form, from the pipeline DO's start record (env).
+  const code = gateCodeRequest(process.env);
   // #968: an ingest run gates T itself; no theme CLI runs (its args are ignored).
   const ingest = ingestGateRequest(process.env);
   if (ingest !== null) {
     try {
-      return await runIngest(ingest, { url: resultUrl(process.env), workParent: dir });
+      return await runIngest(ingest, { url: resultUrl(process.env), workParent: dir, code });
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
@@ -1081,7 +1091,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const replay = replayGateRequest(process.env);
   if (replay !== null) {
     try {
-      return await runReplay(replay, { url: resultUrl(process.env), workParent: dir });
+      return await runReplay(replay, { url: resultUrl(process.env), workParent: dir, code });
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
@@ -1158,6 +1168,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       preparation: await preparation,
       // #895: the egress refuses the Pacer and every API host from here on.
       lockEgress: gateEgressLock(url),
+      // #1027: the start body's code form (default: the tree form).
+      code,
     });
     summary.gate_verdict = g.summary;
     addGateStages(summary, g.stages_ms);

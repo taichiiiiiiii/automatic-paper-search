@@ -147,6 +147,11 @@ export const GATE_ERROR_REASONS = [
   "egress_lock_failed",
   // #992: a replay whose P^..P is not a theme promote (gate not run)
   "not_a_promote",
+  // #1027: the image form refused T: its gate code is not the image's (or the
+  // image has no valid record of its own code); nothing of T ran
+  "code_drift",
+  // #1027: the image form refused T: its data/ or schemas/ is not plain files
+  "unsafe_tree",
 ] as const;
 const GATE_VERDICT_KEYS = [
   "verdict",

@@ -24,6 +24,11 @@ on:
       - "apps/pipeline/src/lineage/theme/containerGate.ts"
       - "apps/pipeline/src/lineage/theme/containerGateEnv.ts"
       - "apps/pipeline/src/lineage/theme/containerGateSmokeCli.ts"
+      # #1027: the gate's image code form, the image's code record and the
+      # gate / drift set they run (the image smoke below runs all three).
+      - "apps/pipeline/src/lineage/theme/containerGateCode.ts"
+      - "apps/pipeline/src/lineage/theme/imageCodeCli.ts"
+      - "apps/pipeline/src/release/gate/**"
       - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbeddingWorker.mjs"
@@ -47,7 +52,7 @@ permissions: {}
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -259,6 +264,104 @@ jobs:
           test "$(jq -r '.tip + " " + .base + " " + .mode' replay-smoke/verdict.json)" = "$t $t publish"
           echo "replay verdict: $(jq -r .verdict replay-smoke/verdict.json); gated tree == P's tree: $(test "$(jq -r .tree replay-smoke/verdict.json)" = "$p_tree" && echo yes || echo no)"
           if grep -n 'global pacer' replay-smoke.log; then
+            echo "::error::a gate command used the global Pacer (see the lines above)"
+            exit 1
+          fi
+
+      - name: The Container gate's image form runs only the image's code (#1027)
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          # design 57 §19.6 PR-a (D-57-31): `--code image` runs every gate
+          # command from a copy of the IMAGE's code with only T's data/ and
+          # schemas/ linked in. Same event time for every run, so the
+          # aggregates' bytes can be compared.
+          #  (1) T = this commit: both forms pass with the same tree,
+          #      files_sha256 and gates; the image form names the image's own
+          #      code record (revision = this build) and writes a release.
+          #  (2) T + a marker writer planted in a G8 vitest setup file
+          #      (apps/web, outside the drift set): the tree form runs it (the
+          #      plant is live), the image form does not and still passes with
+          #      the same files_sha256 (CX1/CX3 without a drift refusal).
+          #  (3) T + a marker writer planted in a G5 CLI (in the drift set):
+          #      the image form gives NO verdict (code_drift, naming the file),
+          #      runs nothing of T (no marker) and writes no release (CX1/CX9).
+          set -euo pipefail
+          tip="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          slug=chain-of-thought-prompting
+          et="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          mkdir -p code-smoke
+          git archive --format=tar.gz --prefix="automatic-paper-search-${tip}/" "$tip" > code-smoke/T.tar.gz
+          cp "data/published/themes/$slug/lineage.json" code-smoke/lineage.json
+          cp "data/published/themes/$slug/feed.xml" code-smoke/feed.xml
+          # plant <name> <file>: T + a marker writer at the top of <file> (local only, never pushed)
+          plant() {
+            local wt="$RUNNER_TEMP/plant-$1" sha
+            git worktree add -q --detach "$wt" "$tip"
+            {
+              echo '{ const fs = process.getBuiltinModule("node:fs");'
+              echo "  fs.writeFileSync(\"/smoke/marker-$1.json\", JSON.stringify({ ran: \"T code: $2\", uid: process.getuid() })); }"
+              cat "$wt/$2"
+            } > "$wt/$2.planted"
+            mv "$wt/$2.planted" "$wt/$2"
+            git -C "$wt" -c user.name=ci -c user.email=ci@example.invalid commit -q -am "ci: planted $1"
+            sha="$(git -C "$wt" rev-parse HEAD)"
+            git -C "$wt" archive --format=tar.gz --prefix="automatic-paper-search-${sha}/" "$sha" > "code-smoke/$1.tar.gz"
+            echo "$sha $(git -C "$wt" rev-parse 'HEAD^{tree}')" > "code-smoke/$1.ids"
+            git worktree remove --force "$wt"
+          }
+          plant setup apps/web/test/setup/jsdom-scroll.ts
+          plant cli apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts
+          chmod -R a+rwX code-smoke
+          # gate <code> <tarball> <tip> <tree> <out>: one smoke run (no network, USER node)
+          gate() {
+            docker run --rm --network none --user node -v "$PWD/code-smoke:/smoke" \
+              -e PAPERPILOT_PACER_URL=https://pacer.invalid -e PAPERPILOT_PACER_TOKEN=placeholder \
+              -e PAPERPILOT_RUN_RESULT_URL=http://run-result.paperpilot.internal/v1/summary \
+              --entrypoint node "$IMAGE" --import tsx \
+              apps/pipeline/src/lineage/theme/containerGateSmokeCli.ts --code "$1" \
+              --tarball "/smoke/$2" --tip "$3" --tree "$4" \
+              --lineage /smoke/lineage.json --slug "$slug" --event-time "$et" \
+              --verdict-out "/smoke/$5.json" > "code-smoke/$5.log" 2>&1 || true
+            grep -E '^PAPERPILOT_RUN_[A-Z_]+ ' "code-smoke/$5.log" || tail -40 "code-smoke/$5.log"
+          }
+          field() { jq -r "$2" "code-smoke/$1.json"; }
+          echo "== (1) T, tree form vs image form"
+          gate tree T.tar.gz "$tip" "$tree" t-tree
+          gate image T.tar.gz "$tip" "$tree" t-image
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass"' code-smoke/t-tree.log
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass"' code-smoke/t-image.log
+          grep -E '^PAPERPILOT_RUN_IMAGE_CODE \{"code":"image","revision":"'"$GIT_SHA"'","files":[1-9]' code-smoke/t-image.log
+          grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9]' code-smoke/t-image.log
+          test "$(field t-image .tree)" = "$(field t-tree .tree)"
+          test "$(field t-image .files_sha256)" = "$(field t-tree .files_sha256)"
+          test "$(jq -c .gates code-smoke/t-image.json)" = "$(jq -c .gates code-smoke/t-tree.json)"
+          echo "same tree $(field t-image .tree) and files_sha256 $(field t-image .files_sha256)"
+          echo "== (2) T + a planted G8 setup file"
+          read -r s_tip s_tree < code-smoke/setup.ids
+          gate tree setup.tar.gz "$s_tip" "$s_tree" setup-tree
+          test -f code-smoke/marker-setup.json
+          echo "the tree form ran T's code: $(cat code-smoke/marker-setup.json)"
+          rm -f code-smoke/marker-setup.json
+          gate image setup.tar.gz "$s_tip" "$s_tree" setup-image
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass"' code-smoke/setup-image.log
+          if [ -f code-smoke/marker-setup.json ]; then
+            echo "::error::the image form ran T's planted setup file"
+            exit 1
+          fi
+          test "$(field setup-image .files_sha256)" = "$(field t-tree .files_sha256)"
+          echo "== (3) T + a planted G5 CLI"
+          read -r c_tip c_tree < code-smoke/cli.ids
+          gate image cli.tar.gz "$c_tip" "$c_tree" cli-image
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"error",.*"reason":"code_drift"' code-smoke/cli-image.log
+          grep -E 'code_drift.*computeThemeQualityCli\.ts' code-smoke/cli-image.log
+          if [ -f code-smoke/marker-cli.json ] || [ -f code-smoke/cli-image.json ] \
+            || grep -q '^PAPERPILOT_RUN_RELEASE ' code-smoke/cli-image.log; then
+            echo "::error::the image form ran T's planted CLI, or gave a verdict / release on a drifted T"
+            exit 1
+          fi
+          if grep -n 'global pacer' code-smoke/*.log; then
             echo "::error::a gate command used the global Pacer (see the lines above)"
             exit 1
           fi
