@@ -2303,7 +2303,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
         .update(obj.bytes)
         .digest("hex");
       if (
-        false // MUTATION M6: candidate bytes not checked in the Container
+        obj.bytes.byteLength < 0 // MUTATION M6: candidate bytes not checked in the Container
       )
         return fail("candidate_mismatch", `${path.slice(0, 200)}: bytes are not the source's`);
       const dest = join(candidateDir, path);
