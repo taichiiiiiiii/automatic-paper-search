@@ -283,7 +283,8 @@ jobs:
           #      (apps/web, outside the drift set): the tree form runs it (the
           #      plant is live), the image form does not and still passes with
           #      the same files_sha256 (CX1/CX3 without a drift refusal).
-          #  (3) T + a marker writer planted in a G5 CLI (in the drift set):
+          #  (3) T + a marker writer planted in a module a G5 CLI imports (in the
+          #      drift set):
           #      the image form gives NO verdict (code_drift, naming the file),
           #      runs nothing of T (no marker) and writes no release (CX1/CX9).
           set -euo pipefail
@@ -312,7 +313,7 @@ jobs:
             git worktree remove --force "$wt"
           }
           plant setup apps/web/test/setup/jsdom-scroll.ts
-          plant cli apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts
+          plant cli apps/pipeline/src/lineage/theme/computeThemeQuality.ts
           chmod -R a+rwX code-smoke
           # gate <code> <tarball> <tip> <tree> <out>: one smoke run (no network, USER node)
           gate() {
@@ -351,11 +352,11 @@ jobs:
             exit 1
           fi
           test "$(field setup-image .files_sha256)" = "$(field t-tree .files_sha256)"
-          echo "== (3) T + a planted G5 CLI"
+          echo "== (3) T + a planted module of a G5 CLI"
           read -r c_tip c_tree < code-smoke/cli.ids
           gate image cli.tar.gz "$c_tip" "$c_tree" cli-image
           grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"error",.*"reason":"code_drift"' code-smoke/cli-image.log
-          grep -E 'code_drift.*computeThemeQualityCli\.ts' code-smoke/cli-image.log
+          grep -E 'code_drift.*computeThemeQuality\.ts' code-smoke/cli-image.log
           if [ -f code-smoke/marker-cli.json ] || [ -f code-smoke/cli-image.json ] \
             || grep -q '^PAPERPILOT_RUN_RELEASE ' code-smoke/cli-image.log; then
             echo "::error::the image form ran T's planted CLI, or gave a verdict / release on a drifted T"
