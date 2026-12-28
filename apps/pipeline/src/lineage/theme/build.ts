@@ -1125,6 +1125,7 @@ async function buildThemeLineageLogged(
         crossref,
         outsideReferences,
         stats: crossStats,
+        versionMerges: bfsResult.versionMerges,
       },
       netDeps,
       completeness,
@@ -1165,6 +1166,7 @@ async function buildThemeLineageLogged(
         tallyFailures: crossStats?.failed ?? 0,
         datasetNodeIds,
         arxivMaxFetches: deps.influentialClassicsArxivMaxFetches ?? 0,
+        versionMerges: bfsResult.versionMerges,
         crossNode: { deps: netDeps, completeness, crossref },
       });
       deps.timing?.mark("influential_classics");
