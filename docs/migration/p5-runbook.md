@@ -1192,6 +1192,24 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 6. 失敗の練習（任意、どれも版なし・slot が空くこと）: A を `stop` する → V が 409 `verify_source_not_passed` で 30〜60 s のうちに終わる。V だけ起こして A を起こさない → 5 分で `verify_source_missing`。
 7. 後片付けは上の 6 と同じ。結果（両方の `/status` の数、時間、印）は #1044（と #1011）に日本語で書く。続けて影で 10 組の一致を数える（PR-f）。
 
+### L2': ゲートを V へ移した形（#1052、design 57 §19.7.4・D-57-36）と 3 つの形の比べ
+
+前提（☐ 承認）: #1045・#1051・#1052 が merge 済み、本番 Worker と `pipeline-deploy.yml`（Worker と image）がその後のもの、`PAPERPILOT_PIPELINE_AUTO_DEPLOY` は無いか off。T・テーマ・`args`・`features` は上の L2 と同じにし、**3 つの形を同じ T・同じテーマで続けて**流す（間に配備をしない。配備の直後の 1 回目は数えない）。
+
+1. **(1) A だけ**: 上の `a.json`（`gate:{tip,tree,code:"image"}`、V なし）だけを起こす。時間 = A の `/status` の `run.summary` が入った時刻 − `run.startedAt`（依頼の始め → A の判定）。A の `summary.gate_verdict.ms` も書く。
+2. **(2) 今の二重**: 上の L2 の 2（`a.json` + `v.json`）。時間 = V の `run.verifyWait.summary_at − ` A の `run.startedAt`。
+3. **(3) 移した形**: A を `gate:{mode:"candidate",tip:$t,tree:$tr}`（`code` は付けない）、V を `gate:{mode:"verify",prefetch:true,verify_source:"candidate",tip:$t,tree:$tr,code:"image",verify_run:$a,verify_slot:"shadow-0"}` で、ほぼ同時に起こす。
+   ```bash
+   jq '.gate = {mode:"candidate", tip:.gate.tip, tree:.gate.tree} | .runId = "'"$ARUN"'c"' a.json > a-cand.json
+   jq '.gate.verify_source = "candidate" | .gate.verify_run = "'"$ARUN"'c" | .runId = "'"$VRUN"'c"' v.json > v-cand.json
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @a-cand.json
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @v-cand.json
+   ```
+   合格: A の `/status` は `release: null`、`candidate.state: "written"`・`gated: false`・`key` が `candidates/shadow/` で始まる、`summary` に `gate_verdict` が無い。A の run の目録に `gate.json` が無い。V は `summary.gate_verdict` が `mode: "publish"`・`verdict: "pass"`、`release.state: "written"`、`release.verify.source: "candidate"`、`release.verify.manifest_key` = A の `candidate.key`、`aggregates_match: null`。`releases/shadow/` に A の版が**無い**（`wrangler r2 object get` で A の runId の鍵が無いこと。読むだけ）。時間 = V の `run.verifyWait.summary_at − ` A の `run.startedAt`。
+4. 記録する数（合格の線ではない）: (1)・(2)・(3) の時間と差 (2) − (1)、(3) − (1)。見込みは (2) − (1) = 55〜90 s、(3) − (1) = 5〜15 s（未実測）。あわせて (3) の `source_summary_seen_at − ` A の要約、`resolved_at − source_summary_seen_at`（候補が V に届くまで）、V の `gate_verdict.ms`。
+5. 失敗とやり直しの練習（任意）: (3) の A を `stop` → V が `verify_source_not_passed`、版なし。V だけのやり直し: (3) の V が終わった後、同じ `a-cand.json` の候補に `verify_manifest` = A の `candidate.key`（`prefetch` なし）で V' を新しい runId で起こし、判定・`files_sha256` が V と同じこと（A は起こし直さない）。
+6. 後片付けは上と同じ。結果は #1052 に日本語で書く。
+
 ## 運用: 段階 3 の A3・A4・A5 の練習 — 影のロールバックの仕事・自動修復・毎日の検査（#999）
 
 影（`cf/shadow`）の上だけの練習。develop・本番の指し先・公開には触れない（prod のチャネルは入力・DO・commit の client の 3 か所で断る）。design 57 D-57-25・26・27。前提は上の「theme-build の影」「取り込みの仕事を Container のゲートで確かめる」と同じ（#999 の PR がマージされ Workers Builds の deploy が済んだこと、`PUBLISHER_ENABLED=1`、Bearer のヘッダーのファイル、pipeline の `PIPELINE_ENABLED` は練習の間だけ）。**A3 → A5 の順に続けて行う**（A3 で切り替わった theme build の版 Vb が、A5 で戻す悪い版になる）。A4 は別の日でもよい。

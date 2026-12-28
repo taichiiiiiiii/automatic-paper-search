@@ -158,6 +158,8 @@ export function ingestGateRequest(
   if (mode === RUN_GATE_MODE_REPLAY) return null;
   // #1044: so is the verify form (verifyGateRequest).
   if (mode === RUN_GATE_MODE_VERIFY) return null;
+  // #1052: and the candidate form (candidateGateRequest: a theme build, no gate).
+  if (mode === RUN_GATE_MODE_CANDIDATE) return null;
   if (mode !== RUN_GATE_MODE_INGEST) return "invalid";
   const base = gateRequest(env);
   const cursor = env[RUN_GATE_CURSOR_ENV];
@@ -241,12 +243,26 @@ export const RUN_VERIFY_LINE_PREFIX = "PAPERPILOT_RUN_VERIFY ";
 export const RUN_GATE_VERIFY_PREFETCH_ENV = "PAPERPILOT_RUN_GATE_VERIFY_PREFETCH";
 export const RUN_GATE_VERIFY_PREFETCH_ON = "on";
 
+/**
+ * #1052 (design 57 §19.7.4): set by the DO (apps/api container-env.ts
+ * PIPELINE_GATE_VERIFY_SOURCE_ENV = `candidate`, pinned equal by a test) when
+ * V gates A's UNGATED candidate (`paperpilot-candidate-v1`) instead of
+ * re-checking A's release: the candidate is A's theme files exactly as A's
+ * own gate would have taken them (one theme directory, its 1–4 files), the
+ * allowed path is that directory, and V's verdict is the only one. Any other
+ * value = a release source (the #1044 forms).
+ */
+export const RUN_GATE_VERIFY_SOURCE_ENV = "PAPERPILOT_RUN_GATE_VERIFY_SOURCE";
+export const RUN_GATE_VERIFY_SOURCE_CANDIDATE = "candidate";
+
 /** #1044: T and its tree (the source run is the DO's, never named here). */
 export interface VerifyGateRequest {
   tip: string;
   tree: string;
   /** #1044 (prefetch): T first, then wait for the source (absent = the first half). */
   prefetch?: true;
+  /** #1052: the source is A's ungated candidate (absent = A's release). */
+  source?: "candidate";
 }
 
 /**
@@ -261,7 +277,41 @@ export function verifyGateRequest(
   if (env[RUN_GATE_MODE_ENV] !== RUN_GATE_MODE_VERIFY) return null;
   const base = gateRequest(env);
   if (base === null || gateCodeRequest(env) !== "image") return "invalid";
-  return env[RUN_GATE_VERIFY_PREFETCH_ENV] === RUN_GATE_VERIFY_PREFETCH_ON
-    ? { tip: base.tip, tree: base.tree, prefetch: true }
-    : { tip: base.tip, tree: base.tree };
+  const req: VerifyGateRequest =
+    env[RUN_GATE_VERIFY_PREFETCH_ENV] === RUN_GATE_VERIFY_PREFETCH_ON
+      ? { tip: base.tip, tree: base.tree, prefetch: true }
+      : { tip: base.tip, tree: base.tree };
+  // #1052: only the exact value names the candidate source.
+  if (env[RUN_GATE_VERIFY_SOURCE_ENV] === RUN_GATE_VERIFY_SOURCE_CANDIDATE)
+    req.source = "candidate";
+  return req;
+}
+
+/**
+ * #1052 (design 57 §19.7.4, D-57-36): the CANDIDATE form of a theme build A
+ * that is paired with a verify run V. Set by the DO only (apps/api
+ * container-env.ts PIPELINE_GATE_MODE_ENV = `candidate`, pinned equal by a
+ * test). The wrapper runs the theme CLI as usual but never fetches T, never
+ * gates and never uploads a release or gate.json: it uploads the theme files
+ * the CLI wrote ({@link RUN_CANDIDATE_OBJECT_PREFIX}) and a draft
+ * ({@link RUN_CANDIDATE_DRAFT_PATH}) with T and the CLI's end as the event
+ * time. The DO writes the ungated candidate; only V gates it.
+ */
+export const RUN_GATE_MODE_CANDIDATE = "candidate";
+/** #1052: apps/api run-candidate.ts PIPELINE_CANDIDATE_OBJECT_PREFIX / _DRAFT_PATH (pinned equal by a test). */
+export const RUN_CANDIDATE_OBJECT_PREFIX = "/v1/candidate/object/";
+export const RUN_CANDIDATE_DRAFT_PATH = "/v1/candidate/draft";
+/** One stdout line with the candidate upload's counts. */
+export const RUN_CANDIDATE_LINE_PREFIX = "PAPERPILOT_RUN_CANDIDATE ";
+
+/**
+ * #1052: the run's candidate request from env. `null` = not a candidate run.
+ * A candidate mode with a missing or malformed T is `"invalid"`: the CLI
+ * still runs, but no candidate is uploaded (and nothing is ever gated).
+ */
+export function candidateGateRequest(
+  env: Readonly<Record<string, string | undefined>>,
+): { tip: string; tree: string } | "invalid" | null {
+  if (env[RUN_GATE_MODE_ENV] !== RUN_GATE_MODE_CANDIDATE) return null;
+  return gateRequest(env) ?? "invalid";
 }

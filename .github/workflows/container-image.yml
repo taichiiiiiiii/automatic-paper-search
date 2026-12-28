@@ -35,6 +35,8 @@ on:
       - "apps/api/src/pipeline/run-verify.ts"
       # #1044 (prefetch): the wait's Worker side (unit-tested; its Container side runs above).
       - "apps/api/src/pipeline/run-verify-wait.ts"
+      # #1052: the ungated candidate's Worker side (unit-tested; its Container side runs above).
+      - "apps/api/src/pipeline/run-candidate.ts"
       - "apps/pipeline/src/release/gate/**"
       - "apps/pipeline/src/lineage/theme/bakeTopicModelCli.ts"
       - "apps/pipeline/src/lineage/theme/topicEmbedding.ts"
@@ -540,6 +542,64 @@ jobs:
             echo "::error::an ended wait gave a verdict or a release"
             exit 1
           fi
+      - name: The paired path gates A's ungated candidate in V only (#1052)
+        run: |
+          # design 57 §19.7.4 (D-57-36): A (paired with V) gates nothing and
+          # leaves an UNGATED candidate; V gates it. The candidate here is
+          # built by the wrapper's own buildCandidateBundle from a written
+          # lineage (the theme CLI's output) and served in the DO's
+          # paperpilot-candidate-v1 shape by a local stub. (7) V's verdict on
+          # the candidate is the same verdict and release as the #1044 form's
+          # (1) on the same bytes: the gate moved, its input and criteria did
+          # not; (8) the paired (prefetch) order: T first, the wait, then the
+          # candidate, same verdict; (9) a release served to a candidate V and
+          # (10) a candidate served to a release V: not_a_candidate, no
+          # verdict, no release (the kinds never stand in for each other).
+          set -euo pipefail
+          tip="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          mkdir -p cand-smoke
+          git archive --format=tar.gz --prefix="automatic-paper-search-${tip}/" "$tip" > cand-smoke/T.tar.gz
+          chmod -R a+rwX cand-smoke
+          csmoke() {
+            docker run --rm --network none --user node -v "$PWD/cand-smoke:/smoke" \
+              -e PAPERPILOT_PACER_URL=https://pacer.invalid -e PAPERPILOT_PACER_TOKEN=placeholder \
+              -e PAPERPILOT_PACER_LANE=background \
+              -e PAPERPILOT_PACER_RUN_ID=cf-verify-smoke -e PAPERPILOT_EGRESS_PACER_HEADER=1 \
+              -e PAPERPILOT_RUN_RESULT_URL=http://run-result.paperpilot.internal/v1/summary \
+              -e PAPERPILOT_S2_API_KEY=placeholder -e PAPERPILOT_OPENALEX_API_KEY=placeholder \
+              --entrypoint node "$IMAGE" --import tsx \
+              apps/pipeline/src/lineage/theme/containerGateSmokeCli.ts --mode verify --code image \
+              --tarball /smoke/T.tar.gz --tip "$tip" --tree "$tree" --slug chain-of-thought-prompting $1 \
+              --verdict-out "/smoke/$2.json" > "cand-smoke/$2.log" 2>&1 || true
+            grep -E '^(PAPERPILOT_RUN_[A-Z_]+ |  G[0-9]+ )' "cand-smoke/$2.log" || tail -40 "cand-smoke/$2.log"
+          }
+          rel() { grep -E '^PAPERPILOT_RUN_RELEASE ' "cand-smoke/$1.log" | sed 's/^PAPERPILOT_RUN_RELEASE //' | jq -c '{objects, files, bytes, files_sha256}'; }
+          echo "== (0) the #1044 form on the same bytes (the reference)"
+          csmoke "" ref
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass","mode":"publish","failures":0' cand-smoke/ref.log
+          echo "== (7) V gates A's ungated candidate"
+          csmoke --candidate cand
+          grep -E '^PAPERPILOT_RUN_VERIFY \{"base":"'"$tip"'","theme_files":1,"aggregates":0,"event_time":"2026-12-01T00:00:00Z"\}' cand-smoke/cand.log
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass","mode":"publish","failures":0' cand-smoke/cand.log
+          grep -E '^PAPERPILOT_RUN_RELEASE \{"objects":[1-9].*"candidate_is_source":true\}' cand-smoke/cand.log
+          test "$(jq -r '.tip + " " + .base + " " + .mode + " " + .event_time' cand-smoke/cand.json)" = "$tip $tip publish 2026-12-01T00:00:00Z"
+          test "$(jq -r '.tree + " " + .files_sha256' cand-smoke/cand.json)" = "$(jq -r '.tree + " " + .files_sha256' cand-smoke/ref.json)"
+          test "$(rel cand)" = "$(rel ref)"
+          echo "== (8) the paired order: T first, the wait, then the candidate"
+          csmoke "--candidate --prefetch" paired
+          grep -E '^PAPERPILOT_VERIFY_REQUESTS \["GET T","GET manifest","GET manifest","GET manifest","GET object"\]$' cand-smoke/paired.log
+          grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"pass","mode":"publish","failures":0' cand-smoke/paired.log
+          test "$(rel paired)" = "$(rel ref)"
+          for c in "--candidate --wrong-kind:wrong-cand" "--wrong-kind:wrong-rel"; do
+            echo "== (9/10) the other kind: ${c%%:*}"
+            csmoke "${c%%:*}" "${c##*:}"
+            grep -E '^PAPERPILOT_RUN_GATE \{"verdict":"error",.*"reason":"not_a_candidate"' "cand-smoke/${c##*:}.log"
+            if [ -f "cand-smoke/${c##*:}.json" ] || grep -q '^PAPERPILOT_RUN_RELEASE ' "cand-smoke/${c##*:}.log"; then
+              echo "::error::the other kind gave a verdict or a release"
+              exit 1
+            fi
+          done
       - name: PID 1 reaps orphans behind the entrypoint (#892)
         run: |
           # Through the image ENTRYPOINT (as container.start() runs it) the

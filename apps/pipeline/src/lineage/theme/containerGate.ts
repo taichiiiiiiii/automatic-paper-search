@@ -2009,6 +2009,8 @@ export interface VerifySource {
   base_tip: string;
   event_time: string;
   files: Record<string, VerifySourceFile>;
+  /** #1052: a candidate source's theme (its one directory); absent for a release source. */
+  slug?: string;
 }
 
 const VERIFY_SHA256_RE = /^[0-9a-f]{64}$/;
@@ -2073,6 +2075,72 @@ export function parseVerifySource(bytes: Buffer, tip: string): VerifySource {
   }
   for (const agg of SERVED_EXACT_PATHS) if (!Object.hasOwn(files, agg)) no(`lacks ${agg}`);
   return { base_tip: tip, event_time: event as string, files };
+}
+
+/** #1052: the candidate's file names (containerGate.ts gateCandidate: the lineage + CANDIDATE_SIDE_FILES). */
+const VERIFY_CANDIDATE_NAMES: readonly string[] = ["lineage.json", ...CANDIDATE_SIDE_FILES];
+
+/**
+ * #1052 (design 57 §19.7.4): A's UNGATED candidate manifest as V's gate needs
+ * it — `paperpilot-candidate-v1`, `ungated_candidate`, `gated: false`, on
+ * `tip` AND T's `tree`, nothing removed, a whole-second event time, and 1–4
+ * files of ONE theme directory (`lineage.json` among them, the other names
+ * the side files `gateCandidate` copies; never an aggregate). Anything else —
+ * a release manifest included — is `not_a_candidate`.
+ */
+export function parseVerifyCandidateSource(bytes: Buffer, tip: string, tree: string): VerifySource {
+  const no = (why: string): never => {
+    throw new GateInputError("not_a_candidate", why);
+  };
+  let m: unknown;
+  try {
+    m = JSON.parse(bytes.toString("utf-8"));
+  } catch {
+    return no("the source candidate is not JSON");
+  }
+  if (typeof m !== "object" || m === null || Array.isArray(m)) return no("not an object");
+  const r = m as Record<string, unknown>;
+  if (r.schema !== "paperpilot-candidate-v1" || r.channel !== "shadow")
+    no("not a shadow candidate");
+  if (r.kind !== "ungated_candidate" || r.gated !== false) no("not an ungated candidate");
+  if (r.base_tip !== tip || r.base_tree !== tree) no("the candidate was built for another T");
+  if (!Array.isArray(r.removed) || r.removed.length !== 0) no("the candidate removes paths");
+  const slug = r.slug;
+  if (typeof slug !== "string" || !THEME_SLUG_RE.test(slug)) no("no theme slug");
+  const event = r.event_time;
+  if (typeof event !== "string" || !VERIFY_EVENT_TIME_RE.test(event)) no("no event time");
+  if (typeof r.files !== "object" || r.files === null || Array.isArray(r.files)) no("no files");
+  const dir = `data/published/themes/${slug as string}/`;
+  const files: Record<string, VerifySourceFile> = {};
+  let lineage = false;
+  for (const [path, e] of Object.entries(r.files as Record<string, unknown>)) {
+    const f = e as Record<string, unknown> | null;
+    const name = path.startsWith(dir) ? path.slice(dir.length) : null;
+    if (
+      name === null ||
+      !VERIFY_CANDIDATE_NAMES.includes(name) ||
+      !isServedRepoPath(path) ||
+      typeof f !== "object" ||
+      f === null ||
+      typeof f.sha256 !== "string" ||
+      !VERIFY_SHA256_RE.test(f.sha256) ||
+      typeof f.git_blob !== "string" ||
+      !VERIFY_SHA1_RE.test(f.git_blob) ||
+      typeof f.size !== "number" ||
+      !Number.isInteger(f.size) ||
+      f.size < 0 ||
+      f.size > VERIFY_OBJECT_MAX_BYTES
+    )
+      no(`bad file entry ${path.slice(0, 200)}`);
+    if (name === "lineage.json") lineage = true;
+    files[path] = {
+      sha256: f!.sha256 as string,
+      git_blob: f!.git_blob as string,
+      size: f!.size as number,
+    };
+  }
+  if (!lineage) no("the candidate has no lineage.json");
+  return { base_tip: tip, event_time: event as string, files, slug: slug as string };
 }
 
 /**
@@ -2403,7 +2471,10 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
           "verify_source_failed",
           "source manifest: sha256 differs from the header",
         );
-      return parseVerifySource(got.bytes, req.tip);
+      // #1052: a candidate source has its own manifest kind (never a release).
+      return req.source === "candidate"
+        ? parseVerifyCandidateSource(got.bytes, req.tip, req.tree)
+        : parseVerifySource(got.bytes, req.tip);
     };
     let source: VerifySource | null = null;
     if (req.prefetch !== true) {
@@ -2451,14 +2522,25 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       readDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
     }
     // 3. The candidate: the source's theme files that differ from T's.
-    try {
-      candidate = classifyReplayDiff(
-        verifyDiffEntries(servedEntriesOf(repo, commit, readDeadline), source),
-      );
-    } catch (e) {
-      if (e instanceof GateInputError && e.reason === "not_a_promote")
-        throw new GateInputError("not_a_candidate", e.message.replace(/P\^\.\.P/g, "T..source"));
-      throw e;
+    // #1052: for A's ungated candidate, exactly what A's own gate would have
+    // taken (gateCandidate: every file of the one theme directory, changed or
+    // not; allowed = that directory) — the gate moved, its input did not.
+    if (req.source === "candidate") {
+      candidate = {
+        themeFiles: Object.keys(source.files).sort(),
+        aggregates: [],
+        allowed: [`data/published/themes/${source.slug!}`],
+      };
+    } else {
+      try {
+        candidate = classifyReplayDiff(
+          verifyDiffEntries(servedEntriesOf(repo, commit, readDeadline), source),
+        );
+      } catch (e) {
+        if (e instanceof GateInputError && e.reason === "not_a_promote")
+          throw new GateInputError("not_a_candidate", e.message.replace(/P\^\.\.P/g, "T..source"));
+        throw e;
+      }
     }
     // 4. Its bytes, each checked against the source's sha256, git blob and size.
     const candidateDir = join(parent, "candidate");

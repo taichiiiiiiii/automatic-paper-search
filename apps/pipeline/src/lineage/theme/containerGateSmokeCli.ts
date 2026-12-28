@@ -40,6 +40,15 @@
  * first manifest GET). `--source-ends` answers 202 once, then 409
  * `verify_source_not_passed` (the DO ended the wait): no verdict, no release.
  *
+ * #1052 (paired path): `--candidate` makes the source A's UNGATED candidate
+ * instead of a release: the wrapper's own `buildCandidateBundle` reads
+ * `<slug>`'s regenerated lineage from a written file (the CLI's output), the
+ * stub serves it as `paperpilot-candidate-v1` (the DO's manifest shape), and
+ * V gates it on T with the image's code — the only verdict. With
+ * `--prefetch` it is the paired order. `--wrong-kind` serves the OTHER kind
+ * than the request names (a release to a candidate V, a candidate to a release
+ * V): `not_a_candidate`, no verdict, no release.
+ *
  * Prints the summary line; exit 0 when the gate produced a verdict (pass or
  * fail), 1 when it did not (`verdict: "error"`), 2 on usage.
  */
@@ -66,6 +75,7 @@ import {
   RUN_VERIFY_MANIFEST_PATH,
   RUN_VERIFY_OBJECT_PREFIX,
 } from "./containerGateEnv.js";
+import { buildCandidateBundle } from "./containerRunCli.js";
 
 /** #992: served repo path → sha256 of every served file in a GitHub-style tarball (`<dir>/…`). */
 export function servedShasOfTarball(tarball: string): Map<string, string> {
@@ -149,6 +159,9 @@ export async function main(argv: readonly string[]): Promise<number> {
         // #1044 (prefetch)
         prefetch: { type: "boolean" },
         "source-ends": { type: "boolean" },
+        // #1052: the paired path (A's ungated candidate)
+        candidate: { type: "boolean" },
+        "wrong-kind": { type: "boolean" },
       },
       strict: true,
     }).values as Record<string, string | undefined>;
@@ -328,6 +341,58 @@ export function smokeSourceRelease(
   return Buffer.from(`${JSON.stringify(m, null, 2)}\n`, "utf-8");
 }
 
+/**
+ * #1052: A's ungated candidate (apps/api run-candidate.ts CandidateManifest
+ * shape; a unit test pins the keys equal) of the wrapper's bundle on T.
+ */
+export function smokeCandidateManifest(
+  tip: string,
+  tree: string,
+  slug: string,
+  bundle: {
+    objects: Array<{ sha256: string; bytes: Buffer }>;
+    draft: { files: Record<string, string>; event_time: string };
+  },
+): Buffer {
+  const bySha = new Map(bundle.objects.map((o) => [o.sha256, o.bytes]));
+  const files: Record<string, { sha256: string; size: number; git_blob: string }> = {};
+  for (const path of Object.keys(bundle.draft.files).sort()) {
+    const sha256 = bundle.draft.files[path]!;
+    const bytes = bySha.get(sha256)!;
+    files[path] = {
+      sha256,
+      size: bytes.byteLength,
+      git_blob: createHash("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex"),
+    };
+  }
+  const digestText = Object.keys(bundle.draft.files)
+    .sort()
+    .map((p) => `${bundle.draft.files[p]} ${p}\n`)
+    .join("");
+  const m = {
+    schema: "paperpilot-candidate-v1",
+    kind: "ungated_candidate",
+    gated: false,
+    channel: "shadow",
+    candidate_id: "c-20261201T000000Z-000000",
+    run: "verify-smoke-a",
+    slot: "shadow-0",
+    lane: "quick",
+    started_at: Date.parse("2026-11-30T23:50:00Z"),
+    base_tip: tip,
+    base_tree: tree,
+    slug,
+    event_time: bundle.draft.event_time,
+    files,
+    files_sha256: createHash("sha256").update(digestText).digest("hex"),
+    removed: [],
+    int8_kernel: "x64-vnni",
+    features: {},
+    created_at: "2026-12-01T00:00:05.000Z",
+  };
+  return Buffer.from(`${JSON.stringify(m, null, 2)}\n`, "utf-8");
+}
+
 /** #1044: the source's event time (in the past: the gate refuses one after now). */
 export const SMOKE_EVENT_TIME = "2026-12-01T00:00:00Z";
 /** #1044: the aggregate `--aggregates-differ` moves in the source. */
@@ -385,10 +450,30 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
     agg[SMOKE_AGGREGATE_MARK] = "from-the-source";
     files.set(SMOKE_AGGREGATE, Buffer.from(`${JSON.stringify(agg, null, 2)}\n`, "utf-8"));
   }
-  const manifest = smokeSourceRelease(tip, files, SMOKE_EVENT_TIME);
+  const releaseManifest = smokeSourceRelease(tip, files, SMOKE_EVENT_TIME);
   const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
   const bySha = new Map<string, Buffer>();
   for (const bytes of files.values()) bySha.set(sha(bytes), bytes);
+  // #1052: A's ungated candidate, built by the wrapper's own builder from a
+  // written lineage file (what the theme CLI leaves), at the smoke's event time.
+  const candidate = values.candidate === true;
+  let candidateManifest: Buffer | null = null;
+  if (candidate || values["wrong-kind"] === true) {
+    const out = mkdtempSync(join(tmpdir(), "cand-a-"));
+    const written = join(out, "lineage.json");
+    writeFileSync(written, files.get(target)!);
+    const bundle = buildCandidateBundle(written, slug, tip, SMOKE_EVENT_TIME);
+    rmSync(out, { recursive: true, force: true });
+    if (bundle === null) {
+      process.stderr.write("the wrapper built no candidate\n");
+      return 2;
+    }
+    for (const o of bundle.objects) bySha.set(o.sha256, o.bytes);
+    candidateManifest = smokeCandidateManifest(tip, tree, slug, bundle);
+  }
+  // --wrong-kind: the other kind than the request names.
+  const wrong = values["wrong-kind"] === true;
+  const manifest = candidate !== wrong ? (candidateManifest ?? releaseManifest) : releaseManifest;
   const prefetch = values.prefetch === true || values["source-ends"] === true;
   const requests: string[] = [];
   let manifestGets = 0;
@@ -431,7 +516,12 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
   }) as unknown as typeof fetch;
   const r = await runContainerVerifyGate({
     lockEgress: null,
-    request: prefetch ? { tip, tree, prefetch: true } : { tip, tree },
+    request: {
+      tip,
+      tree,
+      ...(prefetch ? { prefetch: true as const } : {}),
+      ...(candidate ? { source: "candidate" as const } : {}),
+    },
     limits: { verifyPollMs: 1_000, verifyWaitMaxMs: 60_000 },
     resultUrl: SMOKE_RESULT_URL,
     appRoot: getRepoRoot(),

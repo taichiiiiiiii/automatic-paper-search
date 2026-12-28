@@ -25,10 +25,12 @@
 // Pure (no `cloudflare:workers` import) so it is unit-tested in Node.
 
 import { isPipelineSlot, PIPELINE_MAX_RUN_MS, type PipelineSlot } from "./container-env.js";
+import { type CandidateSkipReason, candidateIdentity } from "./run-candidate.js";
 import { PIPELINE_MANIFEST_NAME, shadowPrefix } from "./run-output.js";
 import { releaseIdentity } from "./run-release.js";
 import {
   readObjectBytes,
+  resolveVerifyCandidate,
   resolveVerifySource,
   VERIFY_RUN_MANIFEST_MAX_BYTES,
   type VerifyBucket,
@@ -62,6 +64,20 @@ export const VERIFY_WAIT_MAX_MS =
 export const VERIFY_POST_WAIT_MS = 45 * 60_000;
 /** The ceiling of a prefetch V (instead of PIPELINE_MAX_RUN_MS): the longest wait + its work. */
 export const PIPELINE_VERIFY_PREFETCH_MAX_RUN_MS = VERIFY_WAIT_MAX_MS + VERIFY_POST_WAIT_MS;
+/**
+ * #1052 (D-57-3): a paired candidate A serves a request, and a request that
+ * is not visible 30 min after it started is failed and reported (D-57-3 ★a).
+ * So a V that gates A's ungated candidate waits until A's start + 30 min at
+ * most — not until A's own 90-min ceiling: past it the request has failed,
+ * and a verdict would only be an observation. A's own ceiling is unchanged.
+ */
+export const VERIFY_CANDIDATE_REQUEST_MS = 30 * 60_000;
+/** #1052: the longest wait of a candidate V from its start (A appears late, then the request bound). */
+export const VERIFY_CANDIDATE_WAIT_MAX_MS =
+  VERIFY_APPEAR_MS + VERIFY_START_WINDOW_MS + VERIFY_CANDIDATE_REQUEST_MS;
+/** #1052: a candidate V's ceiling (84 min: below every other form's 90). */
+export const PIPELINE_VERIFY_CANDIDATE_MAX_RUN_MS =
+  VERIFY_CANDIDATE_WAIT_MAX_MS + VERIFY_POST_WAIT_MS;
 /** After the DO ended the wait, a Container still running this long is destroyed by the alarm. */
 export const VERIFY_END_GRACE_MS = 60_000;
 /**
@@ -109,6 +125,12 @@ export interface VerifyWaitRecord {
   /** The DO ended the wait (`error` says why). */
   ended_at?: number;
   error?: VerifyWaitError;
+  /**
+   * #1052: with `error: "verify_source_candidate_skipped"`, why A's DO wrote
+   * no candidate (A's run manifest): what A's own gate would have been the
+   * first to show is now visible from V.
+   */
+  source_reason?: CandidateSkipReason;
   /** V's own summary arrived (L2: summary_at − source_summary_seen_at). */
   summary_at?: number;
 }
@@ -122,13 +144,21 @@ export interface VerifyWaitRunRecord {
   gatePhaseAt?: number;
   gate?: {
     tip: string;
+    /** #1052: T's tree (a candidate's `base_tree` must be it). */
+    tree?: string;
     mode?: string;
     prefetch?: true;
     verify_run?: string;
     verify_slot?: PipelineSlot;
+    verify_source?: "candidate";
   };
   verify?: VerifyMarker;
   verifyWait?: VerifyWaitRecord;
+}
+
+/** #1052: a verify record whose source is A's ungated candidate. */
+export function isCandidateSourceRecord(r: Pick<VerifyWaitRunRecord, "gate"> | null): boolean {
+  return r?.gate?.mode === "verify" && r.gate.verify_source === "candidate";
 }
 
 /** A prefetch verify record (the start body's `gate.prefetch: true`). */
@@ -147,15 +177,31 @@ export function runCeiling(
   r: Pick<VerifyWaitRunRecord, "startedAt" | "gate"> & { verifyWait?: VerifyWaitRecord },
 ): number {
   if (!isPrefetchRecord(r)) return r.startedAt + PIPELINE_MAX_RUN_MS;
-  const longest = r.startedAt + PIPELINE_VERIFY_PREFETCH_MAX_RUN_MS;
+  const longest =
+    r.startedAt +
+    (isCandidateSourceRecord(r)
+      ? PIPELINE_VERIFY_CANDIDATE_MAX_RUN_MS
+      : PIPELINE_VERIFY_PREFETCH_MAX_RUN_MS);
   const resolved = r.verifyWait?.resolved_at;
   return resolved === undefined ? longest : Math.min(longest, resolved + VERIFY_POST_WAIT_MS);
 }
 
-/** The wait's deadline: A's ceiling + the grace once A is seen, never past V's longest wait. */
-export function verifyWaitDeadline(vStartedAt: number, wait: VerifyWaitRecord): number {
-  const longest = vStartedAt + VERIFY_WAIT_MAX_MS;
+/**
+ * The wait's deadline: A's ceiling + the grace once A is seen, never past V's
+ * longest wait. #1052: for a candidate source, A's start + the 30-min request
+ * bound (D-57-3), never past V's start + VERIFY_CANDIDATE_WAIT_MAX_MS.
+ */
+export function verifyWaitDeadline(
+  vStartedAt: number,
+  wait: VerifyWaitRecord,
+  candidate = false,
+): number {
   const a = wait.source_started_at;
+  if (candidate) {
+    const longest = vStartedAt + VERIFY_CANDIDATE_WAIT_MAX_MS;
+    return a === undefined ? longest : Math.min(longest, a + VERIFY_CANDIDATE_REQUEST_MS);
+  }
+  const longest = vStartedAt + VERIFY_WAIT_MAX_MS;
   return a === undefined
     ? longest
     : Math.min(longest, a + PIPELINE_MAX_RUN_MS + VERIFY_WAIT_GRACE_MS);
@@ -171,6 +217,12 @@ export interface VerifyPeek {
     tip: string | null;
     /** A theme build that gates (no mode, no snapshot): the only kind with a usable release. */
     theme_build: boolean;
+    /**
+     * #1052: present (true) ONLY for a candidate-mode theme build
+     * (`gate.mode: "candidate"`, no snapshot); absent otherwise, so every
+     * other run's answer is the #1044 one byte for byte.
+     */
+    candidate?: true;
     ended: boolean;
     summary: boolean;
     /** When A ended (A's record), else null. */
@@ -210,6 +262,9 @@ export function peekVerifySource(
         record.gate !== undefined &&
         record.gate.mode === undefined &&
         record.snapshot === undefined,
+      ...(record.gate?.mode === "candidate" && record.snapshot === undefined
+        ? { candidate: true as const }
+        : {}),
       ended: record.endedAt !== undefined,
       summary: record.summary !== undefined,
       ended_at: record.endedAt ?? null,
@@ -238,10 +293,13 @@ export function decideVerifyWait(input: {
   tip: string;
   wait: VerifyWaitRecord;
   peek: VerifyPeek | null;
+  /** #1052: V gates A's ungated candidate (A must be a candidate-mode build). */
+  candidate?: boolean;
 }): VerifyWaitStep {
   const { now, vStartedAt, wait, peek } = input;
+  const candidate = input.candidate === true;
   const patch: Partial<VerifyWaitRecord> = { polls: wait.polls + 1 };
-  const timedOut = (w: VerifyWaitRecord) => now >= verifyWaitDeadline(vStartedAt, w);
+  const timedOut = (w: VerifyWaitRecord) => now >= verifyWaitDeadline(vStartedAt, w, candidate);
   if (peek === null) {
     patch.peek_failures = wait.peek_failures + 1;
     return timedOut(wait)
@@ -253,7 +311,9 @@ export function decideVerifyWait(input: {
     if (wait.source_seen_at === undefined) patch.source_seen_at = now;
     patch.source_started_at = run.startedAt;
     const seen = { ...wait, ...patch };
-    if (!run.theme_build) return { kind: "end", error: "verify_source_invalid", patch };
+    // #1052: a candidate V needs a candidate-mode A; a release V a gating one.
+    if (candidate ? run.candidate !== true : !run.theme_build)
+      return { kind: "end", error: "verify_source_invalid", patch };
     if (run.tip !== input.tip) return { kind: "end", error: "verify_source_mismatch", patch };
     // A finished long before V started: not the build V was started with.
     if (typeof run.ended_at === "number" && run.ended_at + VERIFY_STALE_SOURCE_MS < vStartedAt)
@@ -415,9 +475,18 @@ export async function advanceVerifyWait<R extends VerifyWaitRunRecord>(
   }
   const now = deps.now();
   const wait = rec.verifyWait!;
-  const step = decideVerifyWait({ now, vStartedAt: rec.startedAt, tip: gate.tip, wait, peek });
+  const candidate = isCandidateSourceRecord(rec);
+  const step = decideVerifyWait({
+    now,
+    vStartedAt: rec.startedAt,
+    tip: gate.tip,
+    wait,
+    peek,
+    ...(candidate ? { candidate: true } : {}),
+  });
   let marker: VerifyMarker | undefined;
   let error: VerifyWaitError | undefined = step.kind === "end" ? step.error : undefined;
+  let sourceReason: CandidateSkipReason | undefined;
   if (step.kind === "resolve") {
     let resolved: Awaited<ReturnType<typeof resolveVerifySource>>;
     try {
@@ -429,17 +498,26 @@ export async function advanceVerifyWait<R extends VerifyWaitRunRecord>(
           const startedAt =
             step.startedAt ??
             (bucket === undefined ? null : await sourceStartedAt(bucket, slot, run));
-          return startedAt === null
-            ? {
-                ok: false,
-                error: bucket === undefined ? "verify_check_failed" : "verify_source_missing",
-              }
-            : await resolveVerifySource(bucket, {
-                tip: gate.tip,
-                verify_run: run,
-                verify_slot: slot,
-                verify_manifest: (await releaseIdentity(slot, run, startedAt)).key,
-              });
+          if (startedAt === null)
+            return {
+              ok: false,
+              error: bucket === undefined ? "verify_check_failed" : "verify_source_missing",
+            };
+          // #1052: a candidate source: A's ungated candidate key, its own resolver.
+          if (candidate)
+            return await resolveVerifyCandidate(bucket, {
+              tip: gate.tip,
+              tree: gate.tree ?? "",
+              verify_run: run,
+              verify_slot: slot,
+              verify_manifest: (await candidateIdentity(slot, run, startedAt)).key,
+            });
+          return await resolveVerifySource(bucket, {
+            tip: gate.tip,
+            verify_run: run,
+            verify_slot: slot,
+            verify_manifest: (await releaseIdentity(slot, run, startedAt)).key,
+          });
         })(),
         deps.resolveTimeoutMs ?? VERIFY_RESOLVE_TIMEOUT_MS,
       );
@@ -448,12 +526,15 @@ export async function advanceVerifyWait<R extends VerifyWaitRunRecord>(
     }
     if (resolved.ok) marker = resolved.marker;
     else if (resolved.error === "verify_check_failed") error = undefined;
-    else if (resolved.error === "verify_source_missing" && !step.final) error = undefined;
+    else if (resolved.error === "verify_source_candidate_skipped") {
+      error = resolved.error;
+      sourceReason = resolved.reason;
+    } else if (resolved.error === "verify_source_missing" && !step.final) error = undefined;
     else error = resolved.error as VerifyWaitError;
     if (
       !resolved.ok &&
       error === undefined &&
-      now >= verifyWaitDeadline(rec.startedAt, { ...wait, ...step.patch })
+      now >= verifyWaitDeadline(rec.startedAt, { ...wait, ...step.patch }, candidate)
     )
       error = "verify_wait_timeout";
   }
@@ -505,6 +586,7 @@ export async function advanceVerifyWait<R extends VerifyWaitRunRecord>(
   if (error !== undefined) {
     nextWait.ended_at = now;
     nextWait.error = error;
+    if (sourceReason !== undefined) nextWait.source_reason = sourceReason;
     await deps.store.put({ ...(after as R), verifyWait: nextWait });
     // The wrapper's next poll gets the refusal and exits; if it does not,
     // the alarm destroys the Container after VERIFY_END_GRACE_MS.

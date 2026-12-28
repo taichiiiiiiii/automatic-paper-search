@@ -119,11 +119,15 @@ import { SNAPSHOT_ARCHIVE_MAX_BYTES, unpackSnapshot } from "../shared/snapshotAr
 import { DEFAULT_MIN_CLASSIFIED_RATE } from "./classificationGate.js";
 import type { GateVerdictSummary, ReleaseBundle, TipPreparation } from "./containerGate.js";
 import {
+  candidateGateRequest,
   type GateCodeRequest,
   gateCodeRequest,
   gateOverlapEnabled,
   gateRequest,
   ingestGateRequest,
+  RUN_CANDIDATE_DRAFT_PATH,
+  RUN_CANDIDATE_LINE_PREFIX,
+  RUN_CANDIDATE_OBJECT_PREFIX,
   RUN_CODE_PATH_PREFIX,
   RUN_GATE_LINE_PREFIX,
   RUN_GATE_PHASE_PATH,
@@ -1229,6 +1233,144 @@ export async function runVerify(
   return exitCode;
 }
 
+// ------------------------------------------------------------ #1052: candidate
+
+/** #1052: the candidate's file names (apps/api run-candidate.ts CANDIDATE_FILE_NAMES, pinned equal by a test). */
+export const CANDIDATE_FILE_NAMES = [
+  "lineage.json",
+  "new-papers.json",
+  "code-links.json",
+  "feed.xml",
+] as const;
+/** #1052: one candidate file's cap (the served-file cap, 20 MiB). */
+export const CANDIDATE_MAX_FILE_BYTES = 20 * 1024 * 1024;
+const CANDIDATE_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+
+/** #1052: what a candidate-mode wrapper uploads (apps/api run-candidate.ts parseCandidateDraft). */
+export interface CandidateBundle {
+  objects: Array<{ sha256: string; bytes: Buffer }>;
+  draft: {
+    schema: "pipeline-candidate-draft-v1";
+    tip: string;
+    slug: string;
+    event_time: string;
+    files: Record<string, string>;
+  };
+}
+
+/** #1052: whole-second UTC ISO of `ms` (the gate's own event-time form). */
+export function candidateEventTime(ms: number): string {
+  return `${new Date(Math.floor(ms / 1000) * 1000).toISOString().slice(0, 19)}Z`;
+}
+
+/**
+ * #1052: the ungated candidate of a written lineage — exactly the files the
+ * publish-form gate would have taken (containerGate.ts `gateCandidate`): the
+ * lineage as `data/published/themes/<slug>/lineage.json` and each side file
+ * next to it that is a regular file. Null (said on stderr) when there is no
+ * lineage, the slug is malformed or a file is too large: no candidate.
+ */
+export function buildCandidateBundle(
+  writtenLineage: string | null,
+  slug: string | null,
+  tip: string,
+  eventTime: string,
+  warn: (line: string) => void = (line) => process.stderr.write(line),
+): CandidateBundle | null {
+  if (writtenLineage === null || slug === null || !CANDIDATE_SLUG_RE.test(slug)) {
+    warn("container-run: no candidate: the theme CLI wrote no lineage\n");
+    return null;
+  }
+  const dir = `data/published/themes/${slug}`;
+  const read = (path: string): Buffer | null => {
+    try {
+      const st = lstatSync(path);
+      if (!st.isFile() || st.size > CANDIDATE_MAX_FILE_BYTES) return null;
+      return readFileSync(path);
+    } catch {
+      return null;
+    }
+  };
+  const lineage = read(writtenLineage);
+  if (lineage === null) {
+    warn("container-run: no candidate: the written lineage is not a readable file\n");
+    return null;
+  }
+  const byPath = new Map<string, Buffer>([[`${dir}/lineage.json`, lineage]]);
+  const from = dirname(resolve(writtenLineage));
+  for (const name of CANDIDATE_FILE_NAMES) {
+    if (name === "lineage.json" || name === basename(writtenLineage)) continue;
+    const p = join(from, name);
+    if (!existsSync(p)) continue;
+    const bytes = read(p);
+    if (bytes === null) {
+      warn(`container-run: no candidate: ${name} is not a readable file within the cap\n`);
+      return null;
+    }
+    byPath.set(`${dir}/${name}`, bytes);
+  }
+  const files: Record<string, string> = {};
+  const objects = new Map<string, Buffer>();
+  for (const path of [...byPath.keys()].sort()) {
+    const bytes = byPath.get(path)!;
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    files[path] = sha256;
+    objects.set(sha256, bytes);
+  }
+  return {
+    objects: [...objects].map(([sha256, bytes]) => ({ sha256, bytes })),
+    draft: { schema: "pipeline-candidate-draft-v1", tip, slug, event_time: eventTime, files },
+  };
+}
+
+/**
+ * #1052: uploads the ungated candidate (every object, then the draft) —
+ * only on an x64-vnni Container (#947: the CLI computed embeddings; the DO
+ * refuses any other kernel too). Prints one line with the counts.
+ */
+export async function uploadCandidate(
+  resultUrlText: string,
+  bundle: CandidateBundle,
+  kernel: RunInt8Kernel | null,
+  fetchImpl: typeof fetch = fetch,
+  write: (line: string) => void = (line) => process.stdout.write(line),
+  putOpts: Parameters<typeof putOutput>[3] = {},
+): Promise<{ objects: number; stored: number; draft: number | null; refused?: string }> {
+  if (kernel !== "x64-vnni") {
+    const line = {
+      objects: bundle.objects.length,
+      stored: 0,
+      draft: null,
+      refused: `int8_kernel_${kernel ?? "unreported"}`,
+    };
+    write(`${RUN_CANDIDATE_LINE_PREFIX}${JSON.stringify(line)}\n`);
+    return line;
+  }
+  let stored = 0;
+  for (const o of bundle.objects) {
+    const r = await putOutput(
+      new URL(`${RUN_CANDIDATE_OBJECT_PREFIX}${o.sha256}`, resultUrlText).toString(),
+      { name: `candidate/${o.sha256.slice(0, 12)}`, bytes: o.bytes },
+      fetchImpl,
+      putOpts,
+    );
+    if (r.status === 201) stored++;
+    else
+      process.stderr.write(
+        `container-run: candidate object ${o.sha256.slice(0, 12)} not stored (status ${r.status ?? "none"}${r.error ? ` ${r.error}` : ""})\n`,
+      );
+  }
+  const draft = await putOutput(
+    new URL(RUN_CANDIDATE_DRAFT_PATH, resultUrlText).toString(),
+    { name: "candidate-draft", bytes: Buffer.from(JSON.stringify(bundle.draft), "utf-8") },
+    fetchImpl,
+    putOpts,
+  );
+  const line = { objects: bundle.objects.length, stored, draft: draft.status };
+  write(`${RUN_CANDIDATE_LINE_PREFIX}${JSON.stringify(line)}\n`);
+  return line;
+}
+
 /** #1027 (review M1): the code report path prefix (containerGateEnv.ts, pinned with the Worker's run-code.ts). */
 export { RUN_CODE_PATH_PREFIX } from "./containerGateEnv.js";
 /** #1027: one stdout line of an image-form wrapper (the record digest it confirms). */
@@ -1324,6 +1466,8 @@ export interface MainDeps {
     gate: { tip: string; tree: string } | null,
     workParent: string,
   ) => Promise<TipPreparation | null>;
+  /** #1052 (tests): this machine's int8 kernel (default: localKernel()). */
+  kernel?: () => { kernel: string | null; cpu: string };
 }
 
 export async function main(argv: readonly string[], deps: MainDeps = {}): Promise<number> {
@@ -1331,7 +1475,10 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
   const appRoot = deps.appRoot ?? REPO_ROOT;
   const url = resultUrl(env);
   // #947: before any child process, restore or gate (run-kernel.ts records it).
-  const { kernel } = await reportKernelAtStartup(url);
+  const { kernel } =
+    deps.kernel === undefined
+      ? await reportKernelAtStartup(url)
+      : await reportKernelAtStartup(url, { kernel: deps.kernel });
   // #1027 (review M1): the gate's code form — the one value every gate below
   // runs with, confirmed to the DO (image form only) before anything runs.
   const { code, imageCode } = await prepareGateCode(env, url, { appRoot });
@@ -1407,8 +1554,11 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
   const child = restoreFailed
     ? Promise.resolve(2)
     : (deps.child ?? runChild)(themeCliArgv(resultPath, argv), childEnv(env, replayDir, tracePath));
+  // #1052: a candidate-mode A (paired with V) never gates: no T, no gate, no
+  // release, no gate.json — its paired V's verdict is the only one.
+  const candidateReq = candidateGateRequest(env);
   // #884: the Container gate on the written theme (a start with `gate` only).
-  const gate = gateRequest(env);
+  const gate = candidateReq !== null ? null : gateRequest(env);
   // #918: T's fetch + restore run while the CLI does (they need T only).
   const preparation = (
     deps.prepare ??
@@ -1417,6 +1567,8 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
   )(restoreFailed ? null : gate, dir);
   const exitCode = await child;
   const durationMs = Date.now() - started;
+  // #1052: the candidate's event time = the CLI's end (whole seconds).
+  const candidateEvent = candidateEventTime(Date.now());
   if (replayDir !== null) rmSync(replayDir, { recursive: true, force: true });
   // #860: the Container's own numbers for every vector the replay used.
   const measured =
@@ -1471,10 +1623,25 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
       };
     }
   }
+  // #1052: the ungated candidate of a candidate-mode run (exit 0 only).
+  let candidate: CandidateBundle | null = null;
+  if (candidateReq !== null && candidateReq !== "invalid" && exitCode === 0 && !restoreFailed) {
+    const written = writtenPath(result);
+    candidate = buildCandidateBundle(
+      written === null ? null : resolve(written),
+      writtenSlug(result),
+      candidateReq.tip,
+      candidateEvent,
+    );
+  } else if (candidateReq === "invalid")
+    process.stderr.write("container-run: candidate mode with a malformed T: no candidate\n");
   // #1027 (review M1): the digest this wrapper confirmed (image form only).
   if (imageCode !== null) summary.image_code = imageCode;
   process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (url !== null) {
+    // #1052: the candidate's objects and draft before the summary (the DO
+    // writes the ungated candidate after it, from them).
+    if (candidate !== null) await uploadCandidate(url, candidate, kernel);
     // #890: a passing verdict's release objects and draft first (the
     // Worker writes the release manifest after the summary, from them).
     // #947: only on an x64-vnni Container (a theme build computed embeddings).
