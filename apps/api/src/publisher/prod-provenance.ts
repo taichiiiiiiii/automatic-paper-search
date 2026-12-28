@@ -28,9 +28,8 @@
  * job sends `aggregates_unverified: []` only together with it (D-57-32: V's
  * aggregates are the ones served).
  *
- * Stage 3 has no prod job (STAGE3_CHANNELS = shadow). #1058: its only caller
- * is the stage-4 prod publish job (prod-publish.ts), which no route, queue
- * handler or alarm calls while prod is closed. Nothing here writes to R2 or
+ * Its callers are the stage-4 prod publish job (prod-publish.ts, #1058) and
+ * the same route's dry run (prod-publish-call.ts, #1073). Nothing here writes to R2 or
  * GitHub, and nothing imports it from the DO (the gate's drift set is unchanged).
  */
 

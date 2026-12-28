@@ -1,12 +1,11 @@
-// #1058 (design 57 §19.7.5): the stage-4 prod publish job end to end, with
-// prod still closed. V's DO-written release in a fake private shadow bucket,
+// #1058 (design 57 §19.7.5): the stage-4 prod publish job end to end. V's DO-written release in a fake private shadow bucket,
 // the REAL Publisher DO (in-memory storage) reading a fake prod bucket, the
 // fake GitHub with a contents: write App token.
 //
-// The prod channel is opened ONLY by test-only injection: the DO's
-// `channels` dep and the job's `channels` dep. Production code passes
-// neither (prodClosed1054.test.ts pins that nothing in src reaches the job;
-// the first describe below pins the defaults).
+// Both `channels` deps (the DO's and the job's) are given here, open or
+// closed. Production code passes neither: its defaults (#1082: open for this
+// job only) are pinned in prodScope1082.test.ts, and run through the operator
+// route in prodPublishRoute1073.test.ts.
 //
 // Paths are built from SERVED_REPO_PREFIX / SERVED_EXACT_PATHS (this test
 // reads no repo file, so it stays out of the gate's data-only selection).
@@ -462,13 +461,12 @@ beforeEach(() => {
   newDo();
 });
 
-describe("#1058: closed by today's constants (production defaults)", () => {
-  it("the job without the test-only channels answers prod_channel_closed and touches nothing", async () => {
+describe("#1058/#1082: prod closed again (the shadow-only list)", () => {
+  it("the job answers prod_channel_closed and touches nothing", async () => {
     seedWorld();
     expect(STAGE3_CHANNELS).toEqual(["shadow"]);
     const before = gh.requests.length;
-    const { channels: _open, ...closed } = deps();
-    const out = await runProdPublish(closed, input());
+    const out = await runProdPublish(deps({ channels: STAGE3_CHANNELS }), input());
     expect(out).toMatchObject({ ok: false, stage: "closed", error: "prod_channel_closed" });
     expect(ops).toEqual([]);
     expect(gh.requests.length).toBe(before);
@@ -477,7 +475,7 @@ describe("#1058: closed by today's constants (production defaults)", () => {
     expect(state().queue).toEqual({});
   });
 
-  it("with the job opened but the DO at its default, the DO refuses the prod item", async () => {
+  it("with the job open but the DO closed, the DO refuses the prod item", async () => {
     seedWorld();
     newDo(STAGE3_CHANNELS);
     const out = await runProdPublish(deps(), input());
@@ -967,7 +965,7 @@ describe("#1065: the job claims its own request's item", () => {
     expect(ops).not.toContain("defer");
   });
 
-  it("claim_request: closed at the DO's default; prod publish targets only; nothing else changes", async () => {
+  it("claim_request: a closed DO refuses; prod publish targets only; nothing else changes", async () => {
     seedWorld();
     newDo(STAGE3_CHANNELS);
     const rows = new Map(storage.data);

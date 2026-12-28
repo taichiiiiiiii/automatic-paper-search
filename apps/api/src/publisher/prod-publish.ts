@@ -30,15 +30,16 @@
  * The DO re-checks the proof at register, prepare_commit (with the request's
  * 30 minutes), flip and the out-of-lease repair.
  *
- * CLOSED. `deps.channels` is a test-only injection: the default is the DO's
- * `STAGE3_CHANNELS` (shadow only), so with production code the job answers
- * `prod_channel_closed` before any DO, R2 or GitHub call. Its one caller in
- * src is the operator route's `apply: true` (#1073, prod-publish-call.ts),
- * which passes no channels; the DO itself refuses every prod write op
- * (STAGE3_CHANNELS), and the develop client throws unless given the prod
- * channel (prod-commit.ts). The tests pin all three (prodClosed1054.test.ts,
- * prodPublish1058.test.ts), and CI runs the built Worker bundle against them
- * (apps/api/test/bundle/prod-closed.mjs).
+ * OPEN for the operator only (#1082, design 57 §19.8.11). The default
+ * channels are `PROD_PUBLISH_CHANNELS`; `deps.channels` is a test-only
+ * injection. The one caller in src is the operator route's `apply: true`
+ * (#1073, prod-publish-call.ts), which passes no channels. The DO accepts prod
+ * in this job's three channel-checked ops only (`enqueue_container` and
+ * `claim_request` of a publish, `ref_observed` under its lease); the develop
+ * client throws unless given the prod channel (prod-commit.ts). With prod
+ * closed again the job answers `prod_channel_closed` before any DO, R2 or
+ * GitHub call. Pinned in prodScope1082.test.ts and prodPublish1058.test.ts,
+ * and CI runs the built Worker bundle (apps/api/test/bundle/prod-scope.mjs).
  *
  * Every refusal after the enqueue ends the item `failed` through the DO, which
  * fails the request and raises one `job_failed` alert naming the code
@@ -52,11 +53,11 @@
  * `ref_observed` settles it); `driveProdPublish` below re-runs the job after
  * a hand-back or a wait, until it ends or the request's time is over. Nothing
  * in src calls the driver (the operator route runs the job once per call;
- * prodClosed1054.test.ts and the CI bundle check pin it).
+ * prodScope1082.test.ts and the CI bundle check pin it).
  */
 
 import { servedThemeSlug } from "@paperpilot/core/served-paths";
-import { type PublisherBackend, STAGE3_CHANNELS } from "../durable/publisher-object.js";
+import { PROD_PUBLISH_CHANNELS, type PublisherBackend } from "../durable/publisher-object.js";
 import { AppConfigError, type PublisherAppConfig, withPublisherJobToken } from "./app-config.js";
 import { AllowListError, type GitHubReader } from "./commit-client.js";
 import { type FetchLike, GitHubApiError, TokenScopeError } from "./github-app.js";
@@ -170,9 +171,9 @@ export interface ProdPublishDeps {
   fetch: FetchLike;
   now: () => number;
   /**
-   * TEST ONLY. The channels the job may write (default: the DO's
-   * STAGE3_CHANNELS = shadow, i.e. closed). Never read from the env, a secret
-   * or a request; opening prod changes the default in a reviewed PR.
+   * TEST ONLY. The channels the job may write (default:
+   * PROD_PUBLISH_CHANNELS). Never read from the env, a secret or a request;
+   * closing prod again reverts the default in a PR.
    */
   channels?: readonly Channel[];
   newVersionId?: () => string;
@@ -312,9 +313,9 @@ export async function runProdPublish(
     return { ok: false, stage: "input", error: codeOf(err).code, request_id: null };
   }
   const named = (o: JobOutcome): ProdPublishOutcome => ({ ...o, request_id: input.request_id });
-  const channels = deps.channels ?? STAGE3_CHANNELS;
+  const channels = deps.channels ?? PROD_PUBLISH_CHANNELS;
   if (!channels.includes("prod")) {
-    // Closed (today's state): no DO, R2 or GitHub call. Nothing to tell: no
+    // Closed again: no DO, R2 or GitHub call. Nothing to tell: no
     // request was recorded and nothing changed.
     log(`publisher prod-publish: ${input.request_id} refused, the prod channel is closed`);
     return named({ ok: false, stage: "closed", error: "prod_channel_closed" });
@@ -497,9 +498,8 @@ export function prodRequestStanding(o: ProdPublishOutcome, recorded = false): Pr
  * result is the LAST run's outcome: `ok: true` only when that run flipped.
  *
  * UNREACHABLE today: nothing in src calls it (pinned in
- * prodClosed1054.test.ts; the CI bundle check refuses its log text in the
- * production Worker), and with production defaults its first run answers
- * `prod_channel_closed` before any DO, R2 or GitHub call, which ends it.
+ * prodScope1082.test.ts; the CI bundle check refuses its log text in the
+ * production Worker): the operator route runs the job once per call.
  */
 export async function driveProdPublish(
   deps: ProdPublishDeps,

@@ -1,12 +1,13 @@
 // #1073: runs the production Worker bundle (what Workers Builds deploys on a
 // develop merge, built by the CI step "Production Worker bundle") and checks
-// that the prod publish job in it cannot write while the prod channel is
-// closed. It replaces the old check "none of the job's literals are in the
-// bundle": since #1073 the operator route brings the job into the bundle, so
-// the pin is on what the bundle DOES, through its own entry (`default.fetch`)
-// and its own `Publisher` class, with every outside call counted.
+// that prod is open in it for the operator's publish job only (#1082, before:
+// prod-closed.mjs). The pin is on what the bundle DOES, through its own entry
+// (`default.fetch`) and its own `Publisher` class, with every outside call
+// counted: `apply: true` with the operator's token reaches the job (which ends
+// here on V's missing records), nothing else does, and the DO refuses prod in
+// every other op.
 //
-//   node apps/api/test/bundle/prod-closed.mjs <wrangler --outdir>
+//   node apps/api/test/bundle/prod-scope.mjs <wrangler --outdir>
 //
 // No network and no credentials: the App key is generated here, `fetch`, the
 // R2 buckets and the DO's storage are fakes.
@@ -19,13 +20,13 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const outdir = process.argv[2];
-if (!outdir) throw new Error("usage: node prod-closed.mjs <wrangler outdir>");
+if (!outdir) throw new Error("usage: node prod-scope.mjs <wrangler outdir>");
 const source = readFileSync(join(outdir, "index.js"), "utf8");
 // Not vacuous: the job and its develop client really are in this bundle.
 for (const marker of ["prod_publish_other_item", "the prod commit client", "prod_channel_closed"])
   assert.ok(source.includes(marker), `the bundle lacks '${marker}': this check tests nothing`);
 
-const dir = mkdtempSync(join(tmpdir(), "prod-closed-"));
+const dir = mkdtempSync(join(tmpdir(), "prod-scope-"));
 const stub = "export class WorkerEntrypoint {}\nexport class DurableObject {}\n";
 writeFileSync(join(dir, "workers.mjs"), stub);
 writeFileSync(
@@ -84,7 +85,8 @@ const storage = {
 const buckets = { RELEASES_BUCKET: bucket("shadow-r2"), PROD_RELEASES_BUCKET: bucket("prod-r2") };
 const publisher = new bundle.Publisher(
   { storage, blockConcurrencyWhile: (fn) => fn(), abort: () => {} },
-  buckets,
+  // No setting widens the scope: the lists are code constants.
+  { ...buckets, STAGE3_CHANNELS: "shadow,prod", PROD_OPEN: "1", channels: ["shadow", "prod"] },
 );
 const env = {
   ...buckets,
@@ -138,36 +140,17 @@ async function post(payload, { over = {}, token = "operator", headers = {}, quer
 // ------------------------------------------------------------ the route
 
 for (const token of ["operator", "wrong"]) {
-  assert.equal((await post(body, { over: { PUBLISHER_ENABLED: undefined }, token })).status, 404);
-  assert.deepEqual(calls, []);
+  for (const payload of [body, { ...body, apply: true }]) {
+    const off = await post(payload, { over: { PUBLISHER_ENABLED: undefined }, token });
+    assert.equal(off.status, 404);
+    assert.deepEqual(calls, []);
+  }
 }
 for (const token of ["ingest", "wrong"]) {
   assert.equal((await post({ ...body, apply: true }, { token })).status, 401);
   assert.deepEqual(calls, []);
 }
 
-// `apply` is refused before any outside call, whatever the env, headers or query say.
-const OPEN = "shadow,prod";
-for (const opts of [
-  {},
-  { over: { STAGE3_CHANNELS: OPEN, PUBLISHER_CHANNELS: OPEN, PROD_OPEN: "1", channels: ["prod"] } },
-  { headers: { "x-channels": OPEN, "x-prod-open": "1" }, query: "?channels=prod&channel=prod" },
-]) {
-  const r = await post({ ...body, apply: true }, opts);
-  assert.equal(r.status, 409);
-  assert.deepEqual(r.json, {
-    ok: false,
-    stage: "closed",
-    error: "prod_channel_closed",
-    request_id: "req-1",
-  });
-  assert.deepEqual(calls, []);
-  // The audit lines of `apply` reach the Worker's log, with ids and codes only.
-  assert.deepEqual(logged, [
-    "publisher prod-publish apply: req-1 theme=alpha run=v-run-1 start",
-    "publisher prod-publish apply: req-1 theme=alpha run=v-run-1 not published stage=closed error=prod_channel_closed",
-  ]);
-}
 // The body cannot name channels either.
 for (const extra of [{ channels: ["shadow", "prod"] }, { channel: "prod" }, { apply: "true" }]) {
   assert.equal((await post({ ...body, apply: true, ...extra })).status, 400);
@@ -200,6 +183,33 @@ const mints = calls.filter((c) => c.path.endsWith("/access_tokens"));
 assert.equal(mints.length, 1);
 assert.deepEqual(JSON.parse(mints[0].body).permissions, { contents: "read" });
 
+// `apply` runs the job: the DO records and leases this one request, V's records
+// are missing, the item goes back. No repository or prod bucket write.
+const applied = await post({ ...body, apply: true });
+assert.equal(applied.status, 409);
+assert.equal(applied.json.stage, "job");
+assert.equal(applied.json.error, "manifest_missing");
+assert.equal(applied.json.item_outcome, "retry");
+assert.deepEqual(
+  calls.filter((c) => c.to === "do").map((c) => c.method),
+  ["enqueue_container", "claim_request", "done"],
+);
+assert.deepEqual(
+  calls.filter((c) => c.path.startsWith("/repos/") || c.to === "prod-r2" || c.method === "put"),
+  [],
+);
+const writeMints = calls.filter((c) => c.path.endsWith("/access_tokens"));
+assert.equal(writeMints.length, 1);
+assert.deepEqual(JSON.parse(writeMints[0].body).permissions, { contents: "write" });
+// The audit lines of `apply` reach the Worker's log, with ids and codes only.
+assert.deepEqual(
+  logged.filter((l) => l.startsWith("publisher prod-publish apply: ")),
+  [
+    "publisher prod-publish apply: req-1 theme=alpha run=v-run-1 start",
+    "publisher prod-publish apply: req-1 theme=alpha run=v-run-1 not published stage=job error=manifest_missing item=retry",
+  ],
+);
+
 // ------------------------------------------------------------ the DO itself
 
 async function op(name, payload) {
@@ -212,35 +222,36 @@ async function op(name, payload) {
   );
   return res.status;
 }
-// The dry run's one DO op answers while prod is closed, and writes nothing.
+// The rows now hold the one prod request `apply` made. Nothing below adds to
+// it, takes it or changes it.
+const tables = /^(queue|version|pointer|cursor|ledger|hold|request|rollback):/;
+const kept = () => JSON.stringify([...rows].filter(([k]) => tables.test(k)));
+const before = kept();
+assert.equal([...rows.keys()].filter((k) => k.startsWith("queue:")).length, 1);
 assert.equal(
   await op("prod_publish_inspect", { request_id: "req-1", verify_run: "v", source_run: "a" }),
   200,
 );
-assert.deepEqual([...rows.keys()], []);
 const publish = {
   channel: "prod",
   kind: "publish",
-  request_id: "req-1",
-  payload: { slug: "alpha", event_time: new Date().toISOString() },
+  request_id: "req-2",
+  payload: { slug: "beta", event_time: new Date().toISOString() },
 };
 assert.equal(await op("enqueue", publish), 400);
-assert.equal(await op("enqueue_container", publish), 400);
+for (const kind of ["ingest", "rebuild", "rollback", "handback"]) {
+  assert.equal(await op("enqueue", { channel: "prod", kind }), 400);
+  assert.equal(await op("enqueue_container", { channel: "prod", kind }), 400);
+}
 assert.equal(await op("claim", { channel: "prod" }), 400);
-assert.equal(
-  await op("claim_request", { channel: "prod", kind: "publish", request_id: "req-1" }),
-  400,
-);
 assert.equal(
   await op("claim_request", { channel: "prod", kind: "rollback", rollback_id: "r-1" }),
   400,
 );
 assert.equal(await op("rollback", { channel: "prod", to_version_id: VERSION }), 400);
+assert.equal(await op("clear_rollback_hold", { channel: "prod", rollback_id: "r-1" }), 400);
 assert.equal(await op("prod_rollback_inspect", { to_version_id: VERSION }), 409);
+assert.equal(await op("pointer_read", { channel: "prod" }), 400);
 await publisher.alarm();
-const tables = /^(queue|version|pointer|cursor|ledger|hold|request|rollback):/;
-assert.deepEqual(
-  [...rows.keys()].filter((k) => tables.test(k)),
-  [],
-);
-print("prod-closed: the bundled prod publish job refuses every write");
+assert.equal(kept(), before);
+print("prod-scope: the bundled Worker opens prod for the operator's publish job only");

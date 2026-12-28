@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 本番の公開を、運用者の公開の仕事にだけ開く（merge が開ける操作。Refs #1082）
+
+- `POST /api/publisher-jobs/prod-publish` の `apply: true` が、develop にまだ無いテーマを 1 件公開できる。既定は今まで通り確かめだけ。Publisher の DO が prod を受けるのは、この仕事の 3 つの操作（公開の依頼の記録・その依頼の受け取り・その lease での commit の確かめ）だけ。
+- 本番のロールバック・取り込み・作り直し・指し先の公開の読み・Pages Function は断ったまま。影の答えと記録は同じ。
+- 閉じるのは 1 手（この PR の revert か `PUBLISHER_ENABLED` を外す）。途中の依頼がどう終わるかを runbook の表とテストに書いた。
+- runbook: 通し練習 A で分かった 5 つの直し。design 57 §19.8.11、D-57-45。
+
 ### Changed — 練習 A・B の前の runbook の守り（文書だけ。Refs #1067 #1077 #1079）
 
 - 本番を変える命令と消す命令は、変数が空・承認の後の手打ちが無い・枝が違うときに動かない。練習 B は起動を 1 行に分け、marker を 5 分見て決め、記録のやり直しに条件を付けた。

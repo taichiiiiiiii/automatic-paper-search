@@ -97,11 +97,11 @@ jobs:
             echo "::error::the production Worker bundle contains the prod publish driver"
             exit 1
           fi
-          # #1073: the prod publish job IS in the bundle now (the operator
-          # route). Run the bundle: while prod is closed `apply` is refused
-          # before any DO, R2 or GitHub call, the dry run only reads, and the
-          # bundled DO refuses every prod op.
-          node apps/api/test/bundle/prod-closed.mjs "$out"
+          # #1073/#1082: the prod publish job is in the bundle (the operator
+          # route) and open. Run the bundle: only `apply: true` with the
+          # operator's token reaches the job, the dry run only reads, and the
+          # bundled DO refuses prod in every op but that job's.
+          node apps/api/test/bundle/prod-scope.mjs "$out"
 
       - name: Build web
         # Before the tests (H2/M5 of the P5 tier-A review, moved up from

@@ -683,6 +683,7 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 | D-57-42 | #1070 の形と時期（§19.8） | ★ a. 案 A を段階 5 の前に作る / b. 今作る / c. 作らず人の PR だけ | **★ a を採用**（2026-12-28） | a |
 | D-57-43 | prod の rebuild の Container の形（§19.8） | ★ a. ingest の形＋ingest 用の証 / b. verify の形を広げて兼ねる | **★ a を採用**（2026-12-28） | a |
 | D-57-44 | 自動の公開を起こす所（§19.8） | ★ a. Workflows / b. 別の DO の alarm / c. Queues | **★ a を採用**（2026-12-28） | a |
+| D-57-45 | prod の channel をどう開けるか（#1082、§19.8.11） | ★ a. 公開の仕事だけの一覧 `PROD_PUBLISH_CHANNELS` を足し、DO ではその仕事の 3 つの op だけがそれを見る / b. `STAGE3_CHANNELS` に prod を足す | **★ a**（オーナーの承認で merge する） | b は 1 語で済むが、同じ定数が prod のロールバック・全体の `claim`・取り込み・rebuild・指し先の読みも開く。ロールバックを始めると `*` の hold が立ち、進める仕事の入口が無い。a は開く範囲がコードで読め、閉じるのは PR の revert だけ |
 
 ---
 
@@ -1057,7 +1058,7 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 | `not_fast_forward`（develop が T の後に動いた） | develop の ref | なし（ref は動かない）。新しい build が要る |
 | V の記録がまだ（`manifest_missing` など） | 証 | なし。item を返す（retry、3 回まで） |
 
-**本番を開けるときに変える場所**（この一覧の外は変えなくてよい。どれも review する PR で、env・secret・依頼では開かない）:
+**本番を開けるときに変える場所**（この一覧の外は変えなくてよい。どれも review する PR で、env・secret・依頼では開かない。**最初の公開の段の実際の開け方は §19.8.11**: 1・2 は公開の仕事だけの別の定数にし、4 は閉じたまま）:
 
 1. `apps/api/src/durable/publisher-object.ts` の `STAGE3_CHANNELS`（DO が prod の op を受ける）。
 2. `apps/api/src/publisher/prod-publish.ts` の `deps.channels` の既定（今は `STAGE3_CHANNELS`）。`prod-commit.ts` はこの値を受け取るだけ。
@@ -1453,3 +1454,46 @@ tip_rebase_proof {
 | 知らせを書く途中 | — | DO の 1 つの transaction なので、状態と知らせは一緒に残るか一緒に消える |
 
 **残り**: rebuild の仕事・ロールバックの入口と知らせ・Workflows・#1070 は作っていない。§19.7.5 の「変える場所」の 1・2・5・6 は開ける PR で行う（4 はこの段では閉じたまま、3 は §19.8.9 で済み、7 は §19.8.6 の順に読み替える）。
+
+#### 19.8.11 本番の公開を、運用者の公開の仕事にだけ開く（#1082、D-57-45。オーナーの承認で merge する）
+
+**この PR を merge することが、本番を開ける操作**。merge の後も、運用者が `apply: true` を送るまで何も公開されない。
+
+**開け方**: `STAGE3_CHANNELS`（影だけ）は変えない。公開の仕事だけの定数 `PROD_PUBLISH_CHANNELS`（`publisher-object.ts`）を足し、仕事とその route の呼び出し、DO の 3 つの op だけが読む。env・secret・依頼の本文では開かない。
+
+| channel を見る所 | 前 | 後 |
+|---|---|---|
+| 公開の仕事 `runProdPublish`・route の `apply: true` | 断る（`prod_channel_closed`） | **開く** |
+| develop の client（`ProdCommitClient`・`assertProdWrite`） | 作れない | **公開の仕事からだけ**作れる（ロールバックの仕事からは作れないまま） |
+| DO `enqueue_container` | 400 | **`kind: "publish"` だけ開く**。取り込み・rebuild・rollback は 400 |
+| DO `claim_request` | 400 | **`kind: "publish"` だけ開く**。`rollback` は 400 |
+| DO `ref_observed` | 400 | **prod の公開の item の lease のときだけ開く**。影の lease で prod を名指すと 400（channel は本文の値なので、lease を見ないと影の仕事が prod の commit の行方を決められる） |
+| DO `enqueue`（公開の op）・`claim`（channel あり） | 400 | 400 |
+| DO `claim`（channel なし） | prod の item は渡さない | 同じ（prod の item が先頭の間は `channel_not_allowed` で空。影の仕事は `shadow` を名指すので待たされない） |
+| DO `rollback`・`clear_rollback_hold`・`mark_rollback_stuck`・`retry_rollback` | 400 | 400 |
+| DO `prod_rollback_inspect`（記録・計画） | 409 | 409 |
+| DO `pointer_read`・Worker の `PublisherPointer`（`POINTER_READ_CHANNELS`）・Pages Function（`SERVING_CHANNELS`） | 400・素通し | 同じ |
+| ロールバックの仕事 `runProdRollback`（route なし） | `prod_channel_closed` | 同じ |
+| DO `state` の `holds` | 影だけ | 同じ |
+| DO `prod_publish_inspect`（読むだけ） | 答える | 同じ |
+
+**channel を見ない所**（前から同じ。prod の行ができると働く）: lease で縛る op（登録・ledger・`prepare_commit`・`ref_updated`・`flip`・`done`・`defer`・`abandon`・`extend`・`exclude_theme`）は item の channel に従う。prod の lease は `claim_request` だけが渡す。5 分ごとの alarm は、期限切れの依頼を失敗にし、`committed` の版を修復で切り替える。毎日の検査は develop の App の commit を台帳と照合する。
+
+**影**: 同じ手順の答えと DO の行が、閉じている DO と 1 バイトも違わないことをテストで比べる。
+
+**固定するテスト**: `prodScope1082.test.ts`（`prodClosed1054.test.ts` の後継。開いた 3 つ以外の固定は全部残し、DO の全部の op を「channel を名指すか」で分けた一覧に、新しい op が載っていなければ落ちる）、`prodPublishRoute1073.test.ts`（本番の定数のまま route から公開 1 回・閉じ直し）、`test/bundle/prod-scope.mjs`（ビルドした束を動かす）。
+
+**閉じる**: revert か `PUBLISHER_ENABLED` を外す（1 手）。途中の依頼の行方の表は runbook「公開の入口を閉じる」。lease の後の op は channel を見ないので、始まった 1 件は途中で断られない。閉じている間に行方が決まらないのは「develop を更新したが DO がまだ知らない」だけで、知らせが出て人が決める。
+
+**読むだけの確かめ（2026-12-28）**
+
+| 確かめたこと | 結果 |
+|---|---|
+| develop の規則 | ruleset は `deletion`・`non_fast_forward` だけ、branch protection は無し。必須のレビュー・検査・更新の制限は無いので、App の fast-forward を断る規則は無い |
+| App の権限 | `contents: write`・`metadata: read`。App は `cf/shadow` を同じ API（ref の PATCH）で進めた記録がある（2026-12-26）。**develop への書き込みは最初の 1 件で初めて動く** |
+| 本番のバケット | 動いている Worker の版に `PROD_RELEASES_BUCKET` → `paperpilot-releases-prod` がある。**書き込みは最初の 1 件で初めて動く** |
+| `pages.yml` が起きるか | `push`・develop・`data/published/**`。GitHub の docs は、`GITHUB_TOKEN` の出来事は workflow を起こさず、App の installation token なら起こせると書く（[Triggering a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)）。App の `cf/shadow` の更新は GitHub の記録で `push`。`pages.yml` の配備の environment は develop の枝だけを求め、だれが起こしたかは見ない。同じ push で `data-audit`・`e2e` も起きる（`GITHUB_TOKEN` の bot の commit では起きなかった） |
+| 修復の alarm | 今 prod の行は 0 件。修復が切り替えるのは公開の仕事が作り、証・鮮度・目録・台帳の条件を全部満たす版だけ。断ると rebuild の item が 1 つ残る（実行する仕事はまだ無い） |
+| 毎日の検査・見張り | 正しい公開では新しい行は出ない（台帳にあり、親は T、パスは P の中、mode は 100644）。出うる行は `prod_request_failed`・`prod_commit_unresolved`・`prod_commit_superseded`・`ref_before_manifest`・`abandoned_commit_on_ref` |
+
+**merge の前の条件**: 練習 B の合格、オーナーの承認、最初のテーマの決定。merge の後は、ゲートのずれの集合のファイル（`publisher-object.ts`・`rules.ts`）が変わるので、`pipeline-deploy.yml` の成功を待ってから手順を始める。

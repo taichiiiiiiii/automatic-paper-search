@@ -2,10 +2,12 @@
 // job, through the real app, with the REAL Publisher DO (in-memory storage)
 // and counted fakes for GitHub and both R2 buckets.
 //
-//  - closed (production constants): the dry run answers from V's records and
-//    writes nothing anywhere; `apply: true` is refused before any call;
-//  - open (test-only `channels`, given to the call, never through the route):
-//    one run per call, a second call, a crash and a wait;
+//  - production constants (#1082: open for this job), through the route: the
+//    dry run answers from V's records and writes nothing anywhere; only
+//    `apply: true` writes, one run per call;
+//  - closed again (the shadow-only list given to the call and the DO, or
+//    PUBLISHER_ENABLED off), before a request and in the middle of one;
+//  - a second call, a crash and a wait;
 //  - only themes develop lacks: at T, right before the develop update, again
 //    on a retry, and closed when the look fails;
 //  - the shadow jobs' claim takes shadow items only;
@@ -23,6 +25,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.js";
 import {
   fromRows,
+  PROD_PUBLISH_CHANNELS,
   Publisher,
   type PublisherBackend,
   STAGE3_CHANNELS,
@@ -339,7 +342,7 @@ const env = (over: Record<string, unknown> = {}) =>
     ...over,
   }) as unknown as Env;
 
-/** Through the real app, as in production (the route has no way to pass channels). */
+/** Through the real app, as in production: the job's own channels (the route passes none). */
 async function post(
   payload: unknown,
   opts: { env?: Record<string, unknown>; token?: string; method?: string } = {},
@@ -383,7 +386,7 @@ function noSecrets(raw: string) {
   }
 }
 
-/** The call with prod opened by the test-only dependency. */
+/** The call with the channels given (default: open). */
 async function openCall(payload: unknown, over: Partial<ProdPublishCallDeps> = {}) {
   const out = await runProdPublishCall(
     {
@@ -462,14 +465,14 @@ describe("#1073: the route's gates (production constants)", () => {
   });
 });
 
-describe("#1073: prod closed (production constants)", () => {
+describe("#1082: closed again, before a request", () => {
   it("apply: true is refused before any DO, R2 or GitHub call", async () => {
     seed();
     expect(STAGE3_CHANNELS).toEqual(["shadow"]);
-    for (const e of [{}, { PROD_RELEASES_BUCKET: undefined }, { STAGE3_CHANNELS: "shadow,prod" }]) {
-      const r = await post(body({ apply: true }), { env: e });
-      expect(r.status).toBe(409);
-      expect(r.json).toEqual({
+    newDo(STAGE3_CHANNELS);
+    for (const prodBucket of [prod, null]) {
+      const r = await openCall(body({ apply: true }), { channels: STAGE3_CHANNELS, prodBucket });
+      expect(r).toEqual({
         ok: false,
         stage: "closed",
         error: "prod_channel_closed",
@@ -478,6 +481,53 @@ describe("#1073: prod closed (production constants)", () => {
     }
     expect(outsideCalls()).toBe(0);
     expect(storage.data.size).toBe(0);
+    // The dry run still answers, and says so.
+    expect(await openCall(body(), { channels: STAGE3_CHANNELS })).toMatchObject({
+      stage: "dry_run",
+      error: "dry_run",
+      channel: "closed",
+    });
+  });
+});
+
+describe("#1082: through the route with the production constants (open)", () => {
+  it("apply: true publishes once: one fast-forward of develop, prod's pointer, nothing of shadow's", async () => {
+    seed();
+    expect(PROD_PUBLISH_CHANNELS).toEqual(["shadow", "prod"]);
+    const r = await post(body({ apply: true }));
+    expect(r.json).toMatchObject({
+      ok: true,
+      state: "flipped",
+      themes: ["alpha"],
+      changed: [ALPHA, SERVED_EXACT_PATHS[0]!],
+    });
+    expect(r.status).toBe(200);
+    // develop moved by that one commit on T, never forced; no other ref was written.
+    expect(develop()).toBe(r.json.commit_sha);
+    expect(gh.commits.get(develop()!)!.parents).toEqual([T]);
+    expect(refWrites().map((w) => [w.method, w.path.split("/git/")[1], w.body])).toEqual([
+      ["PATCH", "refs/heads/develop", { sha: r.json.commit_sha, force: false }],
+    ]);
+    // The DO: prod's pointer and cursor; shadow has neither.
+    expect(state().pointer.prod?.version_id).toBe(r.json.version_id);
+    expect(state().cursor).toEqual({ prod: r.json.commit_sha });
+    expect(Object.keys(state().pointer)).toEqual(["prod"]);
+    expect(state().requests["req-1"]?.status).toBe("published");
+    expect(shadow.calls).not.toContain("put");
+    expect([...gh.tokens.values()].every((t) => t.revoked)).toBe(true);
+    // The same body again: no second publication.
+    const again = await post(body({ apply: true }));
+    expect([again.status, again.json.error]).toEqual([409, "already_published"]);
+    expect(refWrites()).toHaveLength(1);
+  });
+
+  it("without the prod bucket apply is 503 before any call; the switch off is the plain 404", async () => {
+    seed();
+    const off = await post(body({ apply: true }), { env: { PUBLISHER_ENABLED: undefined } });
+    expect(off.status).toBe(404);
+    const unbound = await post(body({ apply: true }), { env: { PROD_RELEASES_BUCKET: undefined } });
+    expect([unbound.status, unbound.json.error]).toEqual([503, "prod_releases_unbound"]);
+    expect(outsideCalls()).toBe(0);
   });
 
   it("the default (and apply: false) checks everything and writes nothing", async () => {
@@ -496,7 +546,7 @@ describe("#1073: prod closed (production constants)", () => {
         stage: "dry_run",
         error: "dry_run",
         request_id: "req-1",
-        channel: "closed",
+        channel: "open",
         plan: {
           theme: "alpha",
           base_tip: T,
@@ -744,7 +794,7 @@ describe("#1073: prod_publish_inspect reads only", () => {
   });
 });
 
-describe("#1073: apply on an open channel (test-only) runs the job once", () => {
+describe("#1073: apply on an open channel runs the job once", () => {
   beforeEach(() => newDo(OPEN));
 
   it("publishes; the second call of the same body writes nothing and is not a success", async () => {
@@ -798,6 +848,120 @@ describe("#1073: apply on an open channel (test-only) runs the job once", () => 
       error: "prod_releases_unbound",
     });
     expect(outsideCalls()).toBe(0);
+  });
+});
+
+// Closing is one step, either of two: the PR reverted (the shadow-only list for
+// the job and the DO), or PUBLISHER_ENABLED off (the route is gone; the DO keeps
+// its constants). The DO's alarm runs in both, so a request that was under way
+// ends by the same rules.
+describe.each([
+  ["the PR reverted", STAGE3_CHANNELS],
+  ["PUBLISHER_ENABLED off", undefined],
+] as const)("#1082: closed in the middle of a request: %s", (_name, channels) => {
+  const close = () => newDo(channels);
+  /** What the operator meets after closing: refused, and no op, bucket or GitHub call. */
+  async function refused() {
+    const before = [outsideCalls(), rows()];
+    if (channels) {
+      const out = await openCall(body({ apply: true }), { channels });
+      expect(out).toMatchObject({ stage: "closed", error: "prod_channel_closed" });
+    } else {
+      const r = await post(body({ apply: true }), { env: { PUBLISHER_ENABLED: undefined } });
+      expect(r.status).toBe(404);
+    }
+    expect([outsideCalls(), rows()]).toEqual(before);
+  }
+  async function alarms(minutes: number) {
+    for (let i = 0; i < minutes; i += 5) {
+      clock += 5 * MIN;
+      await pub.alarm();
+    }
+  }
+  const item = () => Object.values(state().queue).find((i) => i.channel === "prod");
+  const version = () => Object.values(state().versions).find((v) => v.channel === "prod");
+  const told = () => Object.keys(state().daily_findings);
+  async function stopAt(op: string) {
+    seed();
+    crashAt = op;
+    await openCall(body({ apply: true })).catch(() => null);
+    expect(ops).toContain(op);
+    close();
+    await refused();
+  }
+
+  it.each(["claim_request", "register_version_internal", "prepare_commit"])(
+    "stopped at %s: develop never moved; the request fails by itself and is told once",
+    async (op) => {
+      await stopAt(op);
+      expect(develop()).toBe(T);
+      expect(state().requests["req-1"]?.status).not.toBe("failed");
+      await alarms(65);
+      expect(state().requests["req-1"]?.status).toBe("failed");
+      expect(item()).toMatchObject({ state: "failed", outcome: "request_expired" });
+      expect(told()).toEqual(["publisher-daily:prod_request_failed:-:req-1"]);
+      expect(state().pointer.prod?.version_id ?? null).toBeNull();
+      expect(refWrites()).toEqual([]);
+      await refused();
+    },
+  );
+
+  it("stopped after develop moved, before the DO heard of it: kept and told; opened again, it ends published", async () => {
+    await stopAt("ref_updated");
+    const X = develop()!;
+    expect(X).not.toBe(T);
+    await alarms(60);
+    // Nothing looks at develop while closed: neither failed nor published.
+    expect(version()).toMatchObject({ state: "committing", publisher_commit: X });
+    expect(item()?.state).toBe("pending");
+    expect(state().requests["req-1"]?.status).not.toBe("failed");
+    expect(told()).toEqual([`publisher-daily:prod_commit_unresolved:${X}:-`]);
+    // Opened again within two hours: the same body settles it, the repair publishes it.
+    newDo();
+    expect((await post(body({ apply: true }))).json).toMatchObject({
+      error: "prod_version_in_flight",
+      item_outcome: "deferred",
+    });
+    await alarms(10);
+    expect(state().requests["req-1"]?.status).toBe("published");
+    expect(state().pointer.prod?.version_id).toBe(version()!.version_id);
+    expect(develop()).toBe(X);
+    expect(refWrites()).toHaveLength(1);
+  });
+
+  it("stopped before the flip: the repair publishes it although prod is closed", async () => {
+    await stopAt("flip");
+    const X = develop()!;
+    expect(version()?.state).toBe("committed");
+    await alarms(20);
+    expect(version()).toMatchObject({ state: "flipped", publisher_commit: X });
+    expect(state().requests["req-1"]?.status).toBe("published");
+    expect(item()).toMatchObject({ state: "done" });
+    expect(told()).toEqual([]);
+    expect(refWrites()).toHaveLength(1);
+  });
+
+  it("stopped after the flip: published already; the item closes without an alert", async () => {
+    await stopAt("done");
+    expect(state().requests["req-1"]?.status).toBe("published");
+    await alarms(20);
+    expect(item()).toMatchObject({ state: "done" });
+    expect(told()).toEqual([]);
+  });
+
+  it("closed while the job runs: a claimed job ends its one publication, the next is refused", async () => {
+    seed();
+    let closed = false;
+    const out = await openCall(body({ apply: true }), {
+      between: async () => {
+        if (!closed) close();
+        closed = true;
+      },
+    });
+    expect(closed).toBe(true);
+    expect(out).toMatchObject({ ok: true, state: "flipped" });
+    expect(refWrites()).toHaveLength(1);
+    await refused();
   });
 });
 
@@ -1010,12 +1174,21 @@ describe("#1067 before the drill: every apply leaves its audit lines", () => {
     logs.push(m);
   };
 
-  it("closed, through the route: a start and an end; the dry run and a bad body: none", async () => {
+  it("through the route: a start and an end; the dry run and a bad body: none", async () => {
     seed();
     await post(body());
     await post(body({ apply: true, request_id: "a/b" }));
     expect(lines()).toEqual([]);
-    await post(body({ apply: true }));
+    const r = await post(body({ apply: true }));
+    expect(lines()).toEqual([
+      `${WHAT} start`,
+      `${WHAT} published version=${String(r.json.version_id)} commit=${String(r.json.commit_sha)}`,
+    ]);
+  });
+
+  it("closed again: a start and an end", async () => {
+    seed();
+    await openCall(body({ apply: true }), { audit, channels: STAGE3_CHANNELS });
     expect(lines()).toEqual([
       `${WHAT} start`,
       `${WHAT} not published stage=closed error=prod_channel_closed`,

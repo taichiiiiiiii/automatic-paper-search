@@ -7,14 +7,14 @@
  *   commit X with ONE parent, T           (the DO's ledger rule for prod)
  *   ref update of refs/heads/develop, `force: false`, never a ref creation
  *
- * CLOSED while prod is closed. Constructing the client throws
+ * Constructing the client throws
  * (`ProdClosedError`) unless the channels it is given include `prod`, and
  * every write re-checks the same (`assertProdWrite`). The channels are a
  * constructor argument, never read from the env, a secret or a request: the
- * only caller is the prod publish job (prod-publish.ts), whose default is the
- * DO's `STAGE3_CHANNELS` (shadow only) and which no route, queue handler or
- * alarm calls (prodClosed1054.test.ts / prodPublish1058.test.ts pin both).
- * Opening prod is a reviewed code change (design 57 §19.7.5 list).
+ * publish job (prod-publish.ts) gives PROD_PUBLISH_CHANNELS (open for the
+ * operator route only, #1082), the rollback job (prod-rollback.ts, no caller)
+ * STAGE3_CHANNELS, so it can construct none (prodScope1082.test.ts /
+ * prodPublish1058.test.ts / prodRollback1067.test.ts).
  *
  * Allowed writes (exact equality against the repository's API base):
  *   POST  <base>/git/blobs | /git/trees | /git/commits   (objects only)

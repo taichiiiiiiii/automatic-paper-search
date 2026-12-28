@@ -9,8 +9,7 @@
 //   T is on develop, how far behind its tip               compare(T...develop)  ahead | identical, total_commits
 //   how long develop has moved on since T                 committer date of the tip minus T's
 //
-// Stage 3 has no prod job (STAGE3_CHANNELS = shadow): this is the piece the
-// stage-4 Workflow calls before it registers a prod version. Nothing here
+// The prod jobs call it before they register a prod version. Nothing here
 // writes to GitHub.
 
 import { DEVELOP_REF, type GitHubReader } from "./commit-client.js";
