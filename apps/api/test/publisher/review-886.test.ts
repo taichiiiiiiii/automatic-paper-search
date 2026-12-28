@@ -294,7 +294,7 @@ describe("#886 review L1/L2 and the per-channel binding", () => {
     // a stale tip: every build is refused, so the binding stands …
     expect((await clear(w, rollbackId, old)).status).toBe(200);
     // … when a second rollback (to an earlier version) goes stuck on the channel
-    const rb2 = await w.call("rollback", { channel: w.channel, to_version_id: v0 });
+    const rb2 = await w.rollbackNamingAll(v0);
     expect(rb2.status, JSON.stringify(rb2.body)).toBe(200);
     const r2 = rb2.body.rollback_id as string;
     const c = await w.call("claim");
@@ -452,10 +452,7 @@ describe("#884 §3: DO sequence property — stuck → clear(old or current tip)
             (v) => v.version_id !== w.pointer().version_id && !named.has(v.version_id),
           );
           if (target) {
-            const rb = await w.call("rollback", {
-              channel: w.channel,
-              to_version_id: target.version_id,
-            });
+            const rb = await w.rollbackNamingAll(target.version_id);
             if (rb.status === 200) {
               counts.rollbacksWhileBound += 1;
               const s1 = w.state();

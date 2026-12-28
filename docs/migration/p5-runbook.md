@@ -737,9 +737,26 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 | GitHub が公開した版（最初の Cloudflare の公開より前） | `pages-rollback.yml`（上の手順） | Pages の配る中身だけ。develop は動かない（先に develop を直すか止める） |
 | Cloudflare が公開した版（Publisher DO が記録した prod の版） | prod のロールバックの仕事（`prod-rollback.ts`、prod を開くまで呼べない） | 指し先がすぐその版に戻り、仕事が develop に前向きの commit Vr を足す（develop の履歴は書き換えない） |
 
-- prod のロールバックの仕事は、戻す先の版の**公開されていたバイトそのもの**を develop に戻します。悪い版の後に**別のテーマ**が公開された、bot が配るファイルを変えた、という場合は何も書かずに止まって（`stuck`）知らせます（後から来たものを巻き戻さない）。そのときは、直したテーマを新しく公開するか、Pages のロールバックを使う。
+- prod のロールバックの仕事は、戻す先の版の**公開されていたバイトそのもの**を develop に戻します。悪い版の後に**別のテーマ**が公開された、bot が配るファイルを変えた、という場合は develop に何も書かずに止まって（`stuck`）知らせます（後から来たものを巻き戻さない）。出口は下の表。
+- **指し先は先に動く**: `rollback` が答えた時点で、読み手は Vp を見ます。Vp より後の版は、悪いと名指していない良い版（別テーマの公開）も**その時から読み手に見えなくなります**。仕事が `stuck`・`held` で止まっても同じです。同時に `*` の hold が立ち、prod の公開は出口を終えるまで全部止まります。
+- **先に計画を読む**: 仕事に `{"channel":"prod","to_version_id":"<Vp>"}`（`rollback_id` の代わり）を渡すと、指し先が動く前に計画だけを答えます（`stage: "dry_run"`、何も書かない。cursor・新しさ・object のバイトの確かめを含む）。`plan.hidden_from_readers` が読み手から見えなくなる版とテーマ、`plan.outcome` が `revert`・`unchanged`・`held`・`stuck` の見込み、`plan.to_commit` が Vp の develop の commit です。
+- **悪い版の名指し**: Vp の後に 2 つ以上の版が出ているときは、`bad_version_ids` を付けないと 409 `bad_version_ids_required` で断ります（何も変わらない。答えの `versions` に版とテーマ）。良い版を一覧から外して始めると、仕事はそのテーマを巻き戻さず、版の id を挙げて `stuck` で止まります。全部を Vp に戻してよいときだけ全部を名指します。
+- **取り下げたものに注意**: 削除・訂正の依頼で消した内容を含む、消す前の版を Vp に選ぶと、その内容がすぐまた配られます。取り下げより後の版を選んでください。
 - 始められるのは運用者だけ。既定は確かめだけ（`apply` なし: 何をするかを答えるだけで、何も書かない。答えは成功と読めない `ok: false, stage: "dry_run"`）。書くのは `apply: true` のときだけ。
-- 両方の道を同時に使わない。Cloudflare の版を戻している間（`rollbacks` に `reverting` がある間）に `pages-rollback.yml` を流すと、どちらが配っているか分からなくなる。
+- **`*` の hold が立っている間（`GET /api/publisher/state` の `rollback_hold: true`。`reverting`・`stuck`・`held` のどれでも）は `pages-rollback.yml` を流さない。** Pages のロールバックは DO の記録も hold も外さないので、止まった状態の出口にはなりません。どちらが配っているかも分からなくなります。
+- hold の間は「直したテーマを新しく公開する」ことはできません（公開の依頼は渡されずに待つ）。先に下の出口を終えます。
+
+**止まったときの出口**（hold が立ったままでも動くものだけ。どれも PR 1 つと CI の時間がかかります。各行のテストは `apps/api/test/publisher/prodRollback1067.test.ts`）
+
+| 状態 | 出口 | 結果 | テスト |
+|---|---|---|---|
+| `stuck`（A: 全部 Vp に戻してよい） | 1. 人の PR で、develop の配るファイル全部を Vp と同じバイトにする（元は `plan.to_commit`）。2. `retry_rollback` に `rollback_id`。3. 仕事を `apply: true` でもう一度 → `unchanged` | hold が外れ、公開が再開する。**後から来た良い変更も消える**ので、要るものは作り直す | `exit A (stuck)` |
+| `stuck`（B: 後の良い変更を残す） | 1. 人の PR で、悪いテーマと集計だけを直す。2. `clear_rollback_hold` に `rollback_id` と `reverted_tip`（直した後の develop の先端）。3. **ちょうどその先端から作った**次の prod の版が出る | 読み手は 3 が終わるまで Vp のまま。3 の後、残した良い変更がまた見える。その前に develop が進んだら 409 `tip_not_reverted_tip` なので、新しい先端を確かめて 2 をやり直す | `exit B (stuck)` |
+| `held`（悪い版が足したファイルが残る） | 1. 人の PR で `held_slugs` のテーマの、Vp に無いファイルを消す。2. `retry_rollback`。3. 仕事をもう一度 → `reverted`（か `unchanged`） | hold が外れ、公開が再開する。`clear_rollback_hold` は 409 `rollback_held_use_retry` | `exit C (held)` |
+| `reverting` のまま進まない（Vp の目録・記録した値が壊れ、仕事が `stage: "evidence"` で断る） | `mark_rollback_stuck` に `rollback_id` と `force: true`、そのあと B | B と同じ | `exit D` |
+
+- `item_outcome: "retry"`・`"deferred"` は止まったのではありません。同じ本文でもう一度呼びます（`target_not_ready` は 60 秒ほど待つ）。develop が途中で動いたとき（`not_fast_forward`）もこれで、新しい先端で計画し直します。3 回で終わらなければ `stuck` になり、知らせが 1 回出ます。
+- **まだ無いもの（prod を開く前に要る）**: ロールバックの仕事を呼ぶ入口（route）と、prod の rebuild の仕事。B の 3 は、rebuild の仕事が無い間は、**新しいテーマの公開の依頼**が通ったときだけ起きます。B・A の「公開の再開」のテストは DO の操作を順に呼んで確かめたもので、本物の公開の仕事（`prod-publish.ts`）と Container を通した練習はしていません。hold の間に待った依頼は 30 分の決まり（D-57-37）で出せなくなることがあり、その場合は頼み直します。
 
 ## 運用: 削除・訂正の依頼
 

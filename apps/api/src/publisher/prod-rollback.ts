@@ -25,8 +25,16 @@
  *   develop only fast-forwards (Vr on [T], `force: false`).
  *
  * Operator-only, and a dry run unless `apply: true`: the dry run reads the DO
- * (`prod_rollback_inspect`), the prod bucket and GitHub with a read token and
- * answers what it would do — `ok: false, stage: "dry_run"`, never a success.
+ * (`prod_rollback_inspect`), the prod bucket and GitHub with a read token,
+ * runs the checks apply runs before its first write (cursor, freshness, the
+ * objects' bytes) and answers what it would do — `ok: false, stage:
+ * "dry_run"`, never a success. With `to_version_id` instead of `rollback_id`
+ * it plans a rollback NOT started yet (the readers have not moved); that form
+ * never applies.
+ *
+ * develop moved between the read and the update (`not_fast_forward`): the
+ * item is handed back (`retry`) and the next call plans on the new tip, at
+ * most `maxAttempts` times, then the record is `stuck` with one alert.
  *
  * CLOSED. `deps.channels` is a test-only injection: the default is the DO's
  * `STAGE3_CHANNELS` (shadow only), so with production code the job answers
@@ -48,6 +56,7 @@ import { ProdFreshnessRefusal, proveProdFreshness } from "./prod-freshness.js";
 import {
   AUDITED_SLUGS,
   type Channel,
+  keepNewestHeld,
   PROD_ROLLBACK_EVIDENCE_SCHEMA,
   type ProdRollbackEvidence,
   PUBLISHER_LIMITS,
@@ -75,16 +84,29 @@ export const PROD_ROLLBACK_MAX_REPORTED = 50;
 export const PROD_ROLLBACK_REFUSAL = Object.freeze({
   outsideTheme:
     "prod rollback: develop changed this path after the bad version outside the rolled-back theme (a later publish or a bot commit); Vp's bytes would rewind it",
+  /** Followed by the version id. */
+  keptVersion:
+    "prod rollback: a later version that bad_version_ids left out changed this theme; Vp's bytes would rewind",
+  aggregateChanged:
+    "prod rollback: develop's aggregate is neither Vp's nor the newest bad version's (someone changed it since); Vp's bytes would rewind it",
   removedOnDevelop: "prod rollback: Vp serves this path and develop removed it since",
   auditedChanged: "prod rollback: an audited theme's lineage.json never changes",
 });
 
-export interface ProdRollbackInput {
-  channel: "prod";
-  rollback_id: string;
-  /** Default false: the dry run (reads only, answers what it would do). */
-  apply: boolean;
-}
+export type ProdRollbackInput =
+  | {
+      channel: "prod";
+      rollback_id: string;
+      /** Default false: the dry run (reads only, answers what it would do). */
+      apply: boolean;
+    }
+  | {
+      channel: "prod";
+      rollback_id: null;
+      apply: false;
+      /** The plan of a rollback not started yet, named as `rollback` takes it. */
+      preview: { to_version_id: string; bad_version_ids?: string[]; slug?: string };
+    };
 
 export class ProdRollbackRefusal extends Error {
   constructor(
@@ -100,11 +122,36 @@ export function parseProdRollbackInput(raw: unknown): ProdRollbackInput {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw))
     throw new ProdRollbackRefusal("invalid_body");
   const r = raw as Record<string, unknown>;
+  const preview = r.to_version_id !== undefined;
+  const keys = preview
+    ? ["channel", "to_version_id", "bad_version_ids", "slug", "apply"]
+    : ["channel", "rollback_id", "apply"];
   for (const k of Object.keys(r)) {
-    if (k !== "channel" && k !== "rollback_id" && k !== "apply")
-      throw new ProdRollbackRefusal("invalid_body", k.slice(0, 40));
+    if (!keys.includes(k)) throw new ProdRollbackRefusal("invalid_body", k.slice(0, 40));
   }
   if (r.channel !== "prod") throw new ProdRollbackRefusal("channel_not_prod");
+  if (preview) {
+    // A rollback starts only with the DO's `rollback`; this form only reads.
+    if (r.apply !== undefined && r.apply !== false)
+      throw new ProdRollbackRefusal("preview_never_applies");
+    if (typeof r.to_version_id !== "string")
+      throw new ProdRollbackRefusal("invalid_body", "to_version_id");
+    const bad = r.bad_version_ids;
+    if (bad !== undefined && !(Array.isArray(bad) && bad.every((x) => typeof x === "string")))
+      throw new ProdRollbackRefusal("invalid_body", "bad_version_ids");
+    if (r.slug !== undefined && typeof r.slug !== "string")
+      throw new ProdRollbackRefusal("invalid_body", "slug");
+    return {
+      channel: "prod",
+      rollback_id: null,
+      apply: false,
+      preview: {
+        to_version_id: r.to_version_id,
+        ...(bad !== undefined ? { bad_version_ids: bad as string[] } : {}),
+        ...(r.slug !== undefined ? { slug: r.slug as string } : {}),
+      },
+    };
+  }
   if (typeof r.rollback_id !== "string" || !ROLLBACK_ID_RE.test(r.rollback_id))
     throw new ProdRollbackRefusal("invalid_body", "rollback_id");
   if (r.apply !== undefined && typeof r.apply !== "boolean")
@@ -132,6 +179,13 @@ export interface ProdRollbackPlan {
   outcome: "stuck" | "held" | "unchanged" | "revert";
   tip: string;
   to_version_id: string;
+  /** The develop commit that carries Vp's bytes (what a person restores from). */
+  to_commit: string | null;
+  /**
+   * Every version flipped after Vp. Readers lose ALL of them the moment
+   * `rollback` moves the pointer to Vp, the ones not named bad too.
+   */
+  hidden_from_readers: Array<{ version_id: string; themes: string[]; bad: boolean }>;
   themes: string[];
   restore: string[];
   aggregates: string[];
@@ -142,7 +196,10 @@ export interface ProdRollbackPlan {
 export type ProdRollbackOutcome = (
   | {
       ok: true;
-      /** `reverted`: Vr is on develop and flipped; `unchanged`: develop already served Vp's bytes (record ended). */
+      /**
+       * `reverted`: Vr is on develop and flipped; `unchanged`: develop already served Vp's bytes
+       * (record ended; `version_id` = this record's Vr when an earlier, stopped call landed it).
+       */
       state: "reverted" | "unchanged";
       tip: string;
       to_version_id: string;
@@ -157,6 +214,8 @@ export type ProdRollbackOutcome = (
       stage: "input" | "closed" | "precheck" | "evidence" | "dry_run" | "claim" | "job";
       error: string;
       detail?: string;
+      /** The DO's refusal as it came (e.g. `bad_version_ids_required` with its `versions`). */
+      refusal?: Record<string, unknown>;
       item_outcome?: string;
       plan?: ProdRollbackPlan;
       version_id?: string;
@@ -233,12 +292,16 @@ interface Row {
 }
 
 interface Inspected {
-  rollbackId: string;
+  /** Null: the preview of a rollback not started yet. */
+  rollbackId: string | null;
   toVersionId: string;
   slug: string | null;
-  itemId: string;
+  itemId: string | null;
   target: Row | null;
+  /** In flip order (the newest last). */
   bad: Array<Row | null>;
+  /** Flipped after Vp and not named bad: never rewound. */
+  kept: Array<Row | null>;
   own: Row[];
   pointerVersionId: string | null;
   cursor: string | null;
@@ -259,18 +322,22 @@ function rowOf(raw: unknown): Row | null {
   };
 }
 
-function parseInspect(body: Record<string, unknown>): Inspected | null {
+function parseInspect(body: Record<string, unknown>, preview: boolean): Inspected | null {
   const r = body.rollback;
-  if (!isRecord(r) || typeof r.rollback_id !== "string" || typeof r.to_version_id !== "string")
-    return null;
-  if (typeof body.item_id !== "string") return null;
+  if (!isRecord(r) || typeof r.to_version_id !== "string") return null;
+  const named = typeof r.rollback_id === "string" && typeof body.item_id === "string";
+  if (preview ? r.rollback_id !== null || body.item_id !== null : !named) return null;
+  // Fail closed: without the kept versions the plan could rewind one.
+  if (!Array.isArray(body.bad) || !Array.isArray(body.kept)) return null;
+  const rows = (xs: unknown[]) => xs.map((b) => (isRecord(b) ? rowOf(b.row) : null));
   return {
-    rollbackId: r.rollback_id,
+    rollbackId: r.rollback_id as string | null,
     toVersionId: r.to_version_id,
     slug: typeof r.slug === "string" ? r.slug : null,
-    itemId: body.item_id,
+    itemId: body.item_id as string | null,
     target: rowOf(body.target),
-    bad: Array.isArray(body.bad) ? body.bad.map((b) => (isRecord(b) ? rowOf(b.row) : null)) : [],
+    bad: rows(body.bad),
+    kept: rows(body.kept),
     own: Array.isArray(body.own_versions)
       ? body.own_versions.map(rowOf).filter((x): x is Row => x !== null)
       : [],
@@ -284,7 +351,8 @@ function parseInspect(body: Record<string, unknown>): Inspected | null {
 interface Published {
   manifest: Record<string, unknown>;
   files: Record<string, ReleaseFile>;
-  evidence: Omit<ProdRollbackEvidence, "base_tip">;
+  /** Without the record's id and T: those are the job's. */
+  evidence: Omit<ProdRollbackEvidence, "base_tip" | "rollback_id">;
 }
 
 /**
@@ -294,11 +362,7 @@ interface Published {
  * else — a version prod never served, a GitHub-era version with no DO row,
  * a missing or changed manifest — refuses (`target_*`): nothing is guessed.
  */
-export async function readPublished(
-  bucket: ReleaseBucket,
-  rollbackId: string,
-  target: Row | null,
-): Promise<Published> {
+export async function readPublished(bucket: ReleaseBucket, target: Row | null): Promise<Published> {
   if (target === null) throw new ProdRollbackRefusal("target_missing");
   const pinned = target.published_files_sha256;
   if (pinned === null || !SHA256_RE.test(pinned) || target.manifest_key === null)
@@ -344,7 +408,6 @@ export async function readPublished(
     files,
     evidence: {
       schema: PROD_ROLLBACK_EVIDENCE_SCHEMA,
-      rollback_id: rollbackId,
       to_version_id: target.version_id,
       to_manifest_key: target.manifest_key,
       to_files_sha256: pinned,
@@ -357,6 +420,9 @@ export async function readPublished(
  * theme(s) (the record's slug, else the bad versions' themes) and the
  * aggregates go back to Vp's bytes; a file Vp lacks in such a theme holds
  * the theme; anything else refuses. Vr's served files then equal Vp's.
+ * A theme a kept later version changed is never rewound, also when a bad
+ * version changed it too; an aggregate goes back only from the newest bad
+ * version's bytes (`badAggregates`: that commit's blobs).
  */
 export function planProdRollback(input: {
   tip: string;
@@ -365,9 +431,16 @@ export function planProdRollback(input: {
   atTip: ReadonlyMap<string, { mode: string; sha: string }>;
   themes: readonly string[];
   audited?: readonly string[];
+  /** path → blob id of the aggregates at the newest bad version's commit. */
+  badAggregates: ReadonlyMap<string, string>;
+  bad?: ReadonlyArray<Pick<Row, "version_id" | "themes">>;
+  kept?: ReadonlyArray<Pick<Row, "version_id" | "themes">>;
+  toCommit?: string | null;
 }): ProdRollbackPlan {
   const audited = input.audited ?? AUDITED_SLUGS;
   const themes = new Set(input.themes);
+  const keptBy = new Map<string, string>();
+  for (const v of input.kept ?? []) for (const slug of v.themes) keptBy.set(slug, v.version_id);
   const restore: string[] = [];
   const aggregates: string[] = [];
   const held = new Set<string>();
@@ -379,8 +452,14 @@ export function planProdRollback(input: {
     if (want && have && have.sha === want.git_blob && have.mode === SERVED_FILE_MODE) continue;
     const slug = servedThemeSlug(p);
     if (slug === null) {
-      if (want) aggregates.push(p);
-      else refused.push({ path: p, reason: PROD_ROLLBACK_REFUSAL.outsideTheme });
+      if (want && have?.mode === SERVED_FILE_MODE && input.badAggregates.get(p) === have.sha)
+        aggregates.push(p);
+      else refused.push({ path: p, reason: PROD_ROLLBACK_REFUSAL.aggregateChanged });
+      continue;
+    }
+    const keeper = keptBy.get(slug);
+    if (keeper !== undefined) {
+      refused.push({ path: p, reason: `${PROD_ROLLBACK_REFUSAL.keptVersion} ${keeper}` });
       continue;
     }
     if (!themes.has(slug)) {
@@ -407,6 +486,11 @@ export function planProdRollback(input: {
     outcome,
     tip: input.tip,
     to_version_id: input.toVersionId,
+    to_commit: input.toCommit ?? null,
+    hidden_from_readers: [
+      ...(input.bad ?? []).map((v) => ({ v, bad: true })),
+      ...(input.kept ?? []).map((v) => ({ v, bad: false })),
+    ].map(({ v, bad }) => ({ version_id: v.version_id, themes: [...v.themes], bad })),
     themes: [...themes].sort(),
     restore,
     aggregates,
@@ -420,11 +504,83 @@ function rolledBackThemes(ins: Inspected): string[] {
   return [...new Set(ins.bad.flatMap((b) => b?.themes ?? []))].sort();
 }
 
+const present = (rows: ReadonlyArray<Row | null>): Row[] =>
+  rows.filter((r): r is Row => r !== null);
+
+/**
+ * T now, and the plan on it — the same reads and refusals for the dry run
+ * and the job, so "would revert" is what apply finds. D-57-20/37: develop
+ * never goes behind the DO's cursor (null = no cursor yet).
+ */
+async function planAtTip(
+  client: GitHubReader,
+  ins: Inspected,
+  pub: Published,
+): Promise<{
+  plan: ProdRollbackPlan;
+  tip: string;
+  atTip: Map<string, { mode: string; sha: string }>;
+}> {
+  const tip = await client.branchTip("develop");
+  if (tip === null) throw new ProdRollbackRefusal("develop_missing");
+  if (ins.cursor !== null && !(await isAncestorOn(client, ins.cursor, tip)))
+    throw new ProdRollbackRefusal("cursor_regress", ins.cursor);
+  const atTip = await servedBlobsAt(client, tip);
+  // The newest bad version's aggregates, from its commit on develop.
+  const newest = ins.bad[ins.bad.length - 1] ?? null;
+  const badAggregates = new Map<string, string>();
+  if (newest !== null) {
+    const commit = newest.publisher_commit ?? newest.base_tip;
+    const blobs = commit === tip ? atTip : await servedBlobsAt(client, commit);
+    for (const [p, b] of blobs) if (servedThemeSlug(p) === null) badAggregates.set(p, b.sha);
+  }
+  const plan = planProdRollback({
+    tip,
+    toVersionId: ins.toVersionId,
+    toCommit: ins.target?.publisher_commit ?? null,
+    target: pub.files,
+    atTip,
+    themes: rolledBackThemes(ins),
+    badAggregates,
+    bad: present(ins.bad),
+    kept: present(ins.kept),
+  });
+  return { plan, tip, atTip };
+}
+
+/**
+ * What a revert needs besides the plan: T's freshness (D-57-23, against Vp —
+ * what prod serves once `rollback` ran) and Vp's changed files, re-hashed
+ * from the prod bucket.
+ */
+async function proveRevert(
+  deps: Pick<ProdRollbackDeps, "prodBucket">,
+  client: GitHubReader,
+  ins: Inspected,
+  pub: Published,
+  at: { tip: string; atTip: Map<string, { mode: string; sha: string }> },
+) {
+  const freshness = await proveProdFreshness(client, {
+    pointerBase: ins.target?.base_tip ?? null,
+    tip: at.tip,
+  });
+  const wanted = new Map([...at.atTip].filter(([p]) => Object.hasOwn(pub.files, p)));
+  const changes = await changedFiles(deps.prodBucket, { files: pub.files }, wanted);
+  return { freshness, changes };
+}
+
 /** Vr's manifest: Vp's, with Vr's identity and where it came from; create-only, read back. */
 async function writeRollbackManifest(
   deps: Pick<ProdRollbackDeps, "prodBucket" | "now">,
   pub: Published,
-  v: { versionId: string; dataCommit: string; epoch: number; queueItemId: string },
+  v: {
+    versionId: string;
+    rollbackId: string;
+    baseTip: string;
+    dataCommit: string;
+    epoch: number;
+    queueItemId: string;
+  },
 ): Promise<string> {
   const created = deps.now();
   const {
@@ -436,6 +592,8 @@ async function writeRollbackManifest(
   const manifest = {
     ...base,
     channel: "prod",
+    kind: "rollback",
+    base_tip: v.baseTip,
     version_id: v.versionId,
     parent_version_id: pub.evidence.to_version_id,
     queue_item_id: v.queueItemId,
@@ -445,7 +603,7 @@ async function writeRollbackManifest(
     build_epoch: v.epoch,
     created_at: new Date(created).toISOString(),
     // #1067: which published version Vr serves (read by no rule; the DO holds the pin).
-    rollback: { ...pub.evidence },
+    rollback: { ...pub.evidence, rollback_id: v.rollbackId },
   };
   const text = `${JSON.stringify(manifest, null, 2)}\n`;
   const key = `releases/prod/${stamp(created)}-${v.versionId}.json`;
@@ -498,15 +656,25 @@ export async function runProdRollback(
   if (!channels.includes("prod"))
     return named({ ok: false, stage: "closed", error: "prod_channel_closed" });
   const log = deps.log ?? (() => {});
-  const pre = await call(deps.publisher, "prod_rollback_inspect", {
-    rollback_id: input.rollback_id,
-  });
-  if (pre.status !== 200) return named({ ok: false, stage: "precheck", error: errorOf(pre) });
-  const ins = parseInspect(pre.body);
+  const pre = await call(
+    deps.publisher,
+    "prod_rollback_inspect",
+    input.rollback_id === null ? input.preview : { rollback_id: input.rollback_id },
+  );
+  if (pre.status !== 200) {
+    const { ok: _ok, error: _error, ...refusal } = pre.body;
+    return named({
+      ok: false,
+      stage: "precheck",
+      error: errorOf(pre),
+      ...(Object.keys(refusal).length > 0 ? { refusal } : {}),
+    });
+  }
+  const ins = parseInspect(pre.body, input.rollback_id === null);
   if (ins === null) return named({ ok: false, stage: "precheck", error: "bad_inspect_answer" });
   let pub: Published;
   try {
-    pub = await readPublished(deps.prodBucket, ins.rollbackId, ins.target);
+    pub = await readPublished(deps.prodBucket, ins.target);
   } catch (err) {
     const c = codeOf(err);
     return named({
@@ -516,28 +684,31 @@ export async function runProdRollback(
       ...(c.detail ? { detail: c.detail } : {}),
     });
   }
-  if (!input.apply) {
+  if (!input.apply || input.rollback_id === null) {
     // The dry run: a read token, GitHub reads only, no DO write.
+    const seen: { plan?: ProdRollbackPlan } = {};
     try {
-      const plan = await withPublisherJobToken(
+      const waiting = ins.own.find((v) => v.state === "committing");
+      if (waiting) throw new ProdRollbackRefusal("rollback_version_in_flight", waiting.version_id);
+      await withPublisherJobToken(
         deps.config,
         "daily_check",
         { fetch: deps.fetch, nowMs: deps.now() },
         async (token) => {
           const reader = new GitHubReader(deps.fetch, token, deps.config.repo);
-          const T = await reader.branchTip("develop");
-          if (T === null) throw new ProdRollbackRefusal("develop_missing");
-          return planProdRollback({
-            tip: T,
-            toVersionId: ins.toVersionId,
-            target: pub.files,
-            atTip: await servedBlobsAt(reader, T),
-            themes: rolledBackThemes(ins),
-          });
+          const at = await planAtTip(reader, ins, pub);
+          seen.plan = clip(at.plan);
+          // The checks apply runs before its first write: "would revert" means they pass.
+          if (at.plan.outcome === "revert") await proveRevert(deps, reader, ins, pub, at);
+          log(`publisher prod-rollback-job: dry run would ${at.plan.outcome}`);
         },
       );
-      log(`publisher prod-rollback-job: dry run ${ins.rollbackId} would ${plan.outcome}`);
-      return named({ ok: false, stage: "dry_run", error: "dry_run", plan: clip(plan) });
+      return named({
+        ok: false,
+        stage: "dry_run",
+        error: "dry_run",
+        ...seen,
+      });
     } catch (err) {
       const c = codeOf(err);
       return named({
@@ -545,10 +716,17 @@ export async function runProdRollback(
         stage: "dry_run",
         error: c.code,
         ...(c.detail ? { detail: c.detail } : {}),
+        ...seen,
       });
     }
   }
-  const claimed = await call(deps.publisher, "claim", {});
+  const rollbackId = input.rollback_id;
+  // Its own item only (L2 of the #1069 review): another item is never leased or deferred.
+  const claimed = await call(deps.publisher, "claim_request", {
+    channel: "prod",
+    kind: "rollback",
+    rollback_id: rollbackId,
+  });
   if (claimed.status !== 200) return named({ ok: false, stage: "claim", error: errorOf(claimed) });
   if (!isRecord(claimed.body.item)) {
     return named({
@@ -565,6 +743,7 @@ export async function runProdRollback(
   };
   const lease = claimed.body.lease_id as string;
   if (item.item_id !== ins.itemId || item.kind !== "rollback" || item.channel !== "prod") {
+    // Unreachable with `claim_request`; kept as a fence: give it back untouched.
     const d = await call(deps.publisher, "defer", { lease_id: lease, reason: "not_this_rollback" });
     return named({
       ok: false,
@@ -582,7 +761,7 @@ export async function runProdRollback(
       unresolved: Array.isArray(claimed.body.unresolved_commits)
         ? (claimed.body.unresolved_commits as string[])
         : [],
-      rollbackId: ins.rollbackId,
+      rollbackId,
     }),
   );
 }
@@ -595,6 +774,7 @@ function clip(plan: ProdRollbackPlan): ProdRollbackPlan {
     aggregates: plan.aggregates.slice(0, n),
     held_slugs: plan.held_slugs.slice(0, n),
     refused: plan.refused.slice(0, n),
+    hidden_from_readers: plan.hidden_from_readers.slice(0, n),
   };
 }
 
@@ -606,20 +786,35 @@ async function runClaimed(
 ): Promise<JobOutcome> {
   const { publisher } = deps;
   const log = deps.log ?? (() => {});
-  /** The item's end. `failed`: the DO marks the record stuck (Vp stays, the hold stays) with one alert. */
+  const max = PUBLISHER_LIMITS.maxHeldSlugs;
+  /**
+   * The item's end. `failed`: the DO marks the record stuck (Vp stays, the
+   * hold stays) with one alert, which names what the plan refused (or, with
+   * no plan, the error). `retry` past the last attempt ends the same way.
+   */
   const end = async (
     outcome: "retry" | "failed",
     error: string,
     detail = "",
+    plan?: ProdRollbackPlan,
   ): Promise<JobOutcome> => {
-    const d = await call(publisher, "done", { lease_id: job.lease, outcome });
+    const told =
+      outcome === "retry"
+        ? {}
+        : plan
+          ? { refused: plan.refused.slice(0, max), held_slugs: keepNewestHeld(plan.held_slugs) }
+          : { refused: [{ path: "*", reason: detail ? `${error}: ${detail}` : error }] };
+    const d = await call(publisher, "done", { lease_id: job.lease, outcome, ...told });
     log(`publisher prod-rollback-job: ${job.itemId} ${outcome} (${error})`);
+    const last = outcome === "retry" && d.body.state === "failed";
     return {
       ok: false,
       stage: "job",
       error,
       ...(detail ? { detail } : {}),
-      item_outcome: d.status === 200 ? outcome : `${outcome}_${errorOf(d)}`,
+      item_outcome:
+        d.status !== 200 ? `${outcome}_${errorOf(d)}` : last ? "retries_exhausted" : outcome,
+      ...(plan ? { plan: clip(plan) } : {}),
     };
   };
   const defer = async (error: string, detail = ""): Promise<JobOutcome> => {
@@ -653,7 +848,7 @@ async function runClaimed(
           lease_id: job.lease,
         });
         if (again.status !== 200) return end("retry", `inspect_${errorOf(again)}`);
-        const ins = parseInspect(again.body);
+        const ins = parseInspect(again.body, false);
         if (ins === null) return end("retry", "bad_inspect_answer");
         if (ins.toVersionId !== pub.evidence.to_version_id)
           return end("failed", "rollback_target_changed");
@@ -664,28 +859,17 @@ async function runClaimed(
         // the flip): a flip is its own lease's only (repair condition 5), so
         // this lease plans on develop as it is — which then serves Vp's bytes:
         // `unchanged` closes the record (no second commit).
-        const T = await client.branchTip("develop");
-        if (T === null) throw new ProdRollbackRefusal("develop_missing");
-        // D-57-20/37: develop never goes behind the DO's cursor; null = no cursor yet.
-        if (ins.cursor !== null && !(await isAncestorOn(client, ins.cursor, T)))
-          throw new ProdRollbackRefusal("cursor_regress", ins.cursor);
-        const atTip = await servedBlobsAt(client, T);
-        const plan = planProdRollback({
-          tip: T,
-          toVersionId: ins.toVersionId,
-          target: pub.files,
-          atTip,
-          themes: rolledBackThemes(ins),
-        });
-        const max = PUBLISHER_LIMITS.maxHeldSlugs;
+        const at = await planAtTip(client, ins, pub);
+        const { plan, tip: T } = at;
         if (plan.outcome === "stuck") {
           const d = await call(publisher, "done", {
             lease_id: job.lease,
             outcome: "stuck",
             refused: plan.refused.slice(0, max),
-            held_slugs: plan.held_slugs.slice(0, max),
+            held_slugs: keepNewestHeld(plan.held_slugs),
           });
-          if (d.status !== 200) return end("failed", `stuck_${errorOf(d)}`);
+          // 409 `stuck_after_commit`: this record's Vr landed and develop changed after it.
+          if (d.status !== 200) return end("failed", `stuck_${errorOf(d)}`, "", plan);
           return {
             ok: false,
             stage: "job",
@@ -698,9 +882,9 @@ async function runClaimed(
           const d = await call(publisher, "done", {
             lease_id: job.lease,
             outcome: "held",
-            held_slugs: plan.held_slugs.slice(0, max),
+            held_slugs: keepNewestHeld(plan.held_slugs),
           });
-          if (d.status !== 200) return end("failed", `held_${errorOf(d)}`);
+          if (d.status !== 200) return end("failed", `held_${errorOf(d)}`, "", plan);
           return {
             ok: false,
             stage: "job",
@@ -727,21 +911,21 @@ async function runClaimed(
             state: "unchanged",
             tip: T,
             to_version_id: ins.toVersionId,
-            version_id: null,
+            version_id:
+              typeof d.body.revert_version_id === "string" ? d.body.revert_version_id : null,
             commit_sha: null,
             changed: [],
             themes: plan.themes,
           };
         }
         // D-57-23: T is fresh against the version prod serves now (= Vp after `rollback`).
-        const freshness = await proveProdFreshness(client, {
-          pointerBase: ins.target?.base_tip ?? null,
-          tip: T,
-        });
         // Vr: T + Vp's bytes on the rolled-back theme(s) and the aggregates (re-hashed from the prod bucket).
-        const wanted = new Map([...atTip].filter(([p]) => Object.hasOwn(pub.files, p)));
-        const changes = await changedFiles(deps.prodBucket, { files: pub.files }, wanted);
-        const evidence: ProdRollbackEvidence = { ...pub.evidence, base_tip: T };
+        const { freshness, changes } = await proveRevert(deps, client, ins, pub, at);
+        const evidence: ProdRollbackEvidence = {
+          ...pub.evidence,
+          rollback_id: job.rollbackId,
+          base_tip: T,
+        };
         const out = await commitVersionWith(
           publisher,
           client,
@@ -749,7 +933,8 @@ async function runClaimed(
             lease_id: job.lease,
             kind: "rollback",
             base_tip: T,
-            label: plan.themes.join(",") || "aggregates",
+            // One slug or a fixed word: the commit message takes no list.
+            label: plan.themes.length === 1 ? plan.themes[0]! : "rollback",
             changes,
             themes: plan.themes,
             gate: undefined,
@@ -762,6 +947,8 @@ async function runClaimed(
             writeManifest: (vid, dataCommit) =>
               writeRollbackManifest(deps, pub, {
                 versionId: vid,
+                rollbackId: job.rollbackId,
+                baseTip: T,
                 dataCommit,
                 epoch: job.epoch,
                 queueItemId: job.itemId,
@@ -772,7 +959,9 @@ async function runClaimed(
         if (!out.ok) {
           if (out.reason === "ref_update_unknown" || out.reason === "prod_version_in_flight")
             return defer(out.reason, out.version_id ?? "");
-          return end(out.retryable ? "retry" : "failed", out.reason);
+          // develop moved between the read and the update: the next call plans on the new T.
+          const retry = out.retryable || out.reason === "not_fast_forward";
+          return end(retry ? "retry" : "failed", out.reason);
         }
         return flipAndEnd(
           out.version_id,

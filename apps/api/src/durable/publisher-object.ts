@@ -87,6 +87,7 @@ import {
   prepareCommit,
   prepareCommitBlocked,
   prodRollbackInspect,
+  prodRollbackPreview,
   type RollbackRequest,
   type RuleContext,
   type RuleResult,
@@ -178,7 +179,8 @@ export const PUBLISHER_INTERNAL_OPS = [
   // answers 400 `channel_not_allowed` and touches nothing.
   "claim_request",
   // #1067: only the stage-4 prod rollback job (prod-rollback.ts, unreachable from src) calls
-  // it: a read of one prod rollback record and its rows; writes nothing. Prod only, so with
+  // it: a read of one prod rollback record and its rows, or (by `to_version_id`) of what a
+  // rollback not started yet would do; writes nothing. Prod only, so with
   // STAGE3_CHANNELS = shadow it answers 409 `channel_not_allowed`.
   "prod_rollback_inspect",
 ] as const;
@@ -556,8 +558,21 @@ export class Publisher {
         return this.readOnly((s) => rollbackRunPrecheck(s, this.ctx(), body));
       case "rollback_plan_input":
         return this.readOnly((s) => rollbackPlanInput(s, this.ctx(), lease, body));
-      case "prod_rollback_inspect":
-        return this.readOnly((s) => prodRollbackInspect(s, this.ctx(), body));
+      case "prod_rollback_inspect": {
+        // By record, or (#1069 review) by `to_version_id` before a rollback starts.
+        if (body.to_version_id === undefined)
+          return this.readOnly((s) => prodRollbackInspect(s, this.ctx(), body));
+        if (body.rollback_id !== undefined || body.lease_id !== undefined)
+          return Response.json({ ok: false, error: "bad_rollback_id" }, { status: 400 });
+        const target =
+          typeof body.to_version_id === "string" && this.channels.includes("prod")
+            ? this.state.versions[body.to_version_id]
+            : undefined;
+        const check = target
+          ? await checkVersionManifest(target, this.readers[target.channel])
+          : { ok: false, reasons: ["unknown target version"] };
+        return this.readOnly((s) => prodRollbackPreview(s, this.ctx(), body, check));
+      }
       case "drill_skip_flip":
         return this.apply((s) => drillSkipFlip(s, this.ctx(), lease, body));
       case "pointer_read":

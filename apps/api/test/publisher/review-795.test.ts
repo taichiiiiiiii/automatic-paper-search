@@ -132,7 +132,7 @@ describe("#795 clear_rollback_hold: rollback_id + explicit confirmation, recorde
     const v0 = Object.values(w.state().versions).find(
       (v) => v.flip_seq !== null && v.request_id === null,
     )!.version_id;
-    const second = await w.call("rollback", { channel: "prod", to_version_id: v0 });
+    const second = await w.rollbackNamingAll(v0);
     expect(second.status).toBe(200);
     const secondId = second.body.rollback_id as string;
     await w.call("mark_rollback_stuck", { rollback_id: secondId, force: true });

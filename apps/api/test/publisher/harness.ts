@@ -574,6 +574,20 @@ export class World {
     return this.call("done_internal", { ...body, cursor_from: cursor, ...fresh });
   }
 
+  /**
+   * #1067 (the #1069 review M2): the operator's `rollback` naming EVERY later
+   * version bad. Prod refuses to guess that when there is more than one
+   * (409 `bad_version_ids_required`): the operator sends the list it answered.
+   * Shadow keeps the default, so its request is the plain one.
+   */
+  async rollbackNamingAll(to: string, extra: Json = {}) {
+    const req = { channel: this.channel, to_version_id: to, ...extra };
+    const first = await this.call("rollback", req);
+    if (first.body.error !== "bad_version_ids_required") return first;
+    const versions = first.body.versions as { version_id: string }[];
+    return this.call("rollback", { ...req, bad_version_ids: versions.map((v) => v.version_id) });
+  }
+
   /** #963 3: the prod job's proofs for tip T (see `registerAsJob`). */
   prodProofs(tip: string): Json {
     const s = this.state();

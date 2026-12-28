@@ -36,7 +36,7 @@ async function modifyAndAdd(w: World) {
   expect(await w.runJob()).toBe("publish:flipped");
   await w.enqueuePublish("add", "gamma", "gamma-bad");
   expect(await w.runJob()).toBe("publish:flipped");
-  const rb = await w.call("rollback", { channel: w.channel, to_version_id: vp });
+  const rb = await w.rollbackNamingAll(vp);
   expect(rb.status).toBe(200);
   expect(rb.body.bad_version_ids).toHaveLength(2);
   return { vp, rollbackId: rb.body.rollback_id as string };

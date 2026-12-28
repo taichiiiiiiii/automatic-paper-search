@@ -52,7 +52,7 @@ describe("#886 re-review M-new: a binding never survives a later rollback", () =
       const w = new World({ channel });
       const { v0, a1, r1 } = await boundUnderR1(w);
       // V1 is found bad too: roll back to V0 (R2 names V1, so a1 is bad).
-      const rb2 = await w.call("rollback", { channel: w.channel, to_version_id: v0 });
+      const rb2 = await w.rollbackNamingAll(v0);
       expect(rb2.status, JSON.stringify(rb2.body)).toBe(200);
       const r2 = rb2.body.rollback_id as string;
       let s = w.state();
@@ -107,7 +107,7 @@ describe("#886 re-review: clear/re-bind check every kept rollback record of the 
   async function storedPreFix() {
     const w = new World();
     const { v0, a1, r1 } = await boundUnderR1(w);
-    const rb2 = await w.call("rollback", { channel: w.channel, to_version_id: v0 });
+    const rb2 = await w.rollbackNamingAll(v0);
     const r2 = rb2.body.rollback_id as string;
     for (let i = 0; i < 4; i += 1) await w.runJob();
     const s = w.state();

@@ -153,7 +153,7 @@ async function modifyAndAdd(w: World) {
   expect(await w.runJob()).toBe("publish:flipped");
   await w.enqueuePublish("add", "gamma", "gamma-bad");
   expect(await w.runJob()).toBe("publish:flipped");
-  const rb = await w.call("rollback", { channel: w.channel, to_version_id: vp });
+  const rb = await w.rollbackNamingAll(vp);
   expect(rb.status).toBe(200);
   return { vp, rollbackId: rb.body.rollback_id as string };
 }
@@ -288,90 +288,97 @@ function rng(seed: number) {
 }
 
 describe("#877 (b): DO sequence property — rollback → done(*) → clear/retry → ingest", () => {
-  it("never serves a path a bad version added while the develop tip still has it", async () => {
-    const outcomes = new Map<string, number>();
-    const clears = { bareRefused: 0, cleared: 0 };
-    for (let seed = 1; seed <= 60; seed += 1) {
-      const rand = rng(seed);
-      const w = new World();
-      await bootstrap(w);
-      const vp = w.pointer().version_id!;
-      const vpFiles = w.versionFiles.get(vp)!;
-      // 1–3 bad publishes: modify alpha/beta or add a new theme
-      const n = 1 + Math.floor(rand() * 3);
-      for (let i = 0; i < n; i += 1) {
-        const x = rand();
-        const slug = x < 0.3 ? "alpha" : x < 0.55 ? "beta" : `new${i}`;
-        await w.enqueuePublish(`p${i}`, slug, `${slug}-bad${i}`);
-        expect(await w.runJob()).toBe("publish:flipped");
-      }
-      const added = new Set<string>();
-      for (const id of Object.keys(w.state().versions)) {
-        for (const p of w.versionFiles.get(id)?.keys() ?? []) {
-          if (!isAggregate(p) && !vpFiles.has(p)) added.add(p);
-        }
-      }
-      const rb = await w.call("rollback", { channel: w.channel, to_version_id: vp });
-      expect(rb.status).toBe(200);
-      const rollbackId = rb.body.rollback_id as string;
-      // random human edits on develop before the job runs
-      if (rand() < 0.4) w.git.writeDevelop({ [themePath("beta")]: null }, "human");
-      if (rand() < 0.3 && added.size > 0) {
-        w.git.writeDevelop({ [[...added][0]!]: null }, "human");
-      }
-      const check = () => {
-        const served = w.servedNow();
-        const tip = w.git.tree(w.git.tip("develop"));
-        for (const p of added) {
-          if (tip.has(p)) expect(served?.has(p), `seed ${seed} ${p}`).toBe(false);
-        }
-      };
-      for (let step = 0; step < 6; step += 1) {
-        const s = w.state();
-        const r = s.rollbacks[rollbackId]!;
-        const queued = Object.values(s.queue).some(
-          (q) => q.kind === "rollback" && (q.state === "pending" || q.state === "leased"),
-        );
-        if (queued) {
-          const o = await runRollbackJob(w);
-          outcomes.set(o, (outcomes.get(o) ?? 0) + 1);
-        } else if ((r.state === "held" || r.state === "stuck") && s.holds[`${w.channel}|*`]) {
+  // #1067 (the #1069 review): both channels. On shadow GitHub publishes the
+  // bad theme to develop first and the job commits partial reverts; a prod Vr
+  // is Vp whole, so partial commits exist only there.
+  for (const channel of ["prod", "shadow"] as const)
+    it(`[${channel}] never serves a path a bad version added while the develop tip still has it`, async () => {
+      const outcomes = new Map<string, number>();
+      const clears = { bareRefused: 0, cleared: 0 };
+      for (let seed = 1; seed <= 60; seed += 1) {
+        const rand = rng(seed);
+        const w = new World({ channel });
+        await bootstrap(w);
+        const vp = w.pointer().version_id!;
+        const vpFiles = w.versionFiles.get(vp)!;
+        // 1–3 bad publishes: modify alpha/beta or add a new theme
+        const n = 1 + Math.floor(rand() * 3);
+        for (let i = 0; i < n; i += 1) {
           const x = rand();
-          if (x < 0.35) {
-            // the blind clear: allowed only when nothing was held
-            const c = await w.call("clear_rollback_hold", {
-              channel: w.channel,
-              rollback_id: rollbackId,
-              confirm_ref_reverted: true,
-            });
-            if ((r.held_slugs?.length ?? 0) > 0) {
-              expect(c.status, `seed ${seed}`).toBe(409);
-              clears.bareRefused += 1;
-            } else if (c.status === 200) clears.cleared += 1;
-          } else {
-            // the human PR removes what the bad versions added, then retry
-            const tip = w.git.tree(w.git.tip("develop"));
-            const rm: Record<string, null> = {};
-            for (const p of added) if (tip.has(p) && rand() < 0.8) rm[p] = null;
-            if (Object.keys(rm).length > 0) w.git.writeDevelop(rm, "human");
-            if (r.state === "stuck" && rand() < 0.5) {
-              // the refusal's cause is fixed by restoring beta's Vp bytes
-              const beta = vpFiles.get(themePath("beta"));
-              if (beta !== undefined) w.git.writeDevelop({ [themePath("beta")]: beta }, "human");
-            }
-            expect((await w.call("retry_rollback", { rollback_id: rollbackId })).status).toBe(200);
-          }
-        } else {
-          await w.enqueueIngest();
-          await w.runJob();
+          const slug = x < 0.3 ? "alpha" : x < 0.55 ? "beta" : `new${i}`;
+          if (channel === "shadow") w.git.writeDevelop({ [themePath(slug)]: `${slug}-bad${i}` });
+          await w.enqueuePublish(`p${i}`, slug, `${slug}-bad${i}`);
+          expect(await w.runJob()).toBe("publish:flipped");
         }
-        check();
-        await w.assertInvariants();
+        const added = new Set<string>();
+        for (const id of Object.keys(w.state().versions)) {
+          for (const p of w.versionFiles.get(id)?.keys() ?? []) {
+            if (!isAggregate(p) && !vpFiles.has(p)) added.add(p);
+          }
+        }
+        const rb = await w.rollbackNamingAll(vp);
+        expect(rb.status).toBe(200);
+        const rollbackId = rb.body.rollback_id as string;
+        // random human edits on develop before the job runs
+        if (rand() < 0.4) w.git.writeDevelop({ [themePath("beta")]: null }, "human");
+        if (rand() < 0.3 && added.size > 0) {
+          w.git.writeDevelop({ [[...added][0]!]: null }, "human");
+        }
+        const check = () => {
+          const served = w.servedNow();
+          const tip = w.git.tree(w.git.tip("develop"));
+          for (const p of added) {
+            if (tip.has(p)) expect(served?.has(p), `seed ${seed} ${p}`).toBe(false);
+          }
+        };
+        for (let step = 0; step < 6; step += 1) {
+          const s = w.state();
+          const r = s.rollbacks[rollbackId]!;
+          const queued = Object.values(s.queue).some(
+            (q) => q.kind === "rollback" && (q.state === "pending" || q.state === "leased"),
+          );
+          if (queued) {
+            const o = await runRollbackJob(w);
+            outcomes.set(o, (outcomes.get(o) ?? 0) + 1);
+          } else if ((r.state === "held" || r.state === "stuck") && s.holds[`${w.channel}|*`]) {
+            const x = rand();
+            if (x < 0.35) {
+              // the blind clear: allowed only when nothing was held
+              const c = await w.call("clear_rollback_hold", {
+                channel: w.channel,
+                rollback_id: rollbackId,
+                confirm_ref_reverted: true,
+              });
+              if ((r.held_slugs?.length ?? 0) > 0) {
+                expect(c.status, `seed ${seed}`).toBe(409);
+                clears.bareRefused += 1;
+              } else if (c.status === 200) clears.cleared += 1;
+            } else {
+              // the human PR removes what the bad versions added, then retry
+              const tip = w.git.tree(w.git.tip("develop"));
+              const rm: Record<string, null> = {};
+              for (const p of added) if (tip.has(p) && rand() < 0.8) rm[p] = null;
+              if (Object.keys(rm).length > 0) w.git.writeDevelop(rm, "human");
+              if (r.state === "stuck" && rand() < 0.5) {
+                // the refusal's cause is fixed by restoring beta's Vp bytes
+                const beta = vpFiles.get(themePath("beta"));
+                if (beta !== undefined) w.git.writeDevelop({ [themePath("beta")]: beta }, "human");
+              }
+              expect((await w.call("retry_rollback", { rollback_id: rollbackId })).status).toBe(
+                200,
+              );
+            }
+          } else {
+            await w.enqueueIngest();
+            await w.runJob();
+          }
+          check();
+          await w.assertInvariants();
+        }
       }
-    }
-    for (const o of ["stuck", "held", "unchanged", "revert"]) {
-      expect(outcomes.get(o) ?? 0, o).toBeGreaterThan(0);
-    }
-    expect(clears.bareRefused).toBeGreaterThan(0);
-  });
+      for (const o of ["stuck", "held", "unchanged", "revert"]) {
+        expect(outcomes.get(o) ?? 0, o).toBeGreaterThan(0);
+      }
+      expect(clears.bareRefused).toBeGreaterThan(0);
+    });
 });
