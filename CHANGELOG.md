@@ -85,6 +85,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - pipeline の Container の wrapper が、起動の最初に自分の CPU の int8 の計算方式（`x64-vnni`・`x64-maddubs`・`unknown`）を `localKernel()` で確かめ、子のプロセスを作る前に pipeline の Durable Object に報告する。記録はゲートの段より前の 1 回だけで、ゲートが動かす T のコードは後から足すことも変えることもできない。
 - テーマを作る run（埋め込みを Container で計算する）は、`x64-vnni` 以外（分からないときも）では版を作らず、理由（`int8_kernel_not_vnni`・`int8_kernel_unknown`・`int8_kernel_unrecorded`）を `/status` に出す。版の目録に `int8_kernel` を記録する。取り込み（ingest）と P の再生（replay）は埋め込みを計算しないので止めない。
 - Publisher: `shadow-build` は `x64-vnni` でない（#947 より前の目録も）テーマの版を、列にも GitHub にも書く前に断る。DO の目録の確かめは、prod の publish・rebuild の版に `x64-vnni` を求め（欄の無い古い目録も断る）、影の古い目録は今までどおり読める。スイッチ・公開データ・公開の基準は変えていない。
+- 上の「版を作らない」に当たる機械のテーマの run（`gate` つき。組の候補の形も）は、計算方式の報告の直後に終わる（終了コード 9。復元・生成・T の取得・ゲート・上流の API への要求は 0）。ローカルの実行と、取り込み・再生・確かめ直しの run は止めない。版を断る条件は変えない（Refs #1015）
 
 ### Added — 段階 3: 影のロールバックの仕事と、自動修復・毎日の検査の練習（Refs #999 #875、design 57 D-57-25〜27）
 
