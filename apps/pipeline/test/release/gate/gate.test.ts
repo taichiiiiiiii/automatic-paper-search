@@ -1109,6 +1109,8 @@ describe("gateCli", () => {
       "--work-dir",
       dir,
     ];
+    vi.useFakeTimers({ toFake: ["Date"] }); // the CLI takes no clock: it reads Date
+    vi.setSystemTime(NOW_MS);
     const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
@@ -1126,6 +1128,7 @@ describe("gateCli", () => {
         2,
       );
     } finally {
+      vi.useRealTimers();
       write.mockRestore();
       err.mockRestore();
     }
