@@ -737,9 +737,9 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 | GitHub が公開した版（最初の Cloudflare の公開より前） | `pages-rollback.yml`（上の手順） | Pages の配る中身だけ。develop は動かない（先に develop を直すか止める） |
 | Cloudflare が公開した版（Publisher DO が記録した prod の版） | prod のロールバックの仕事（`prod-rollback.ts`、prod を開くまで呼べない） | 指し先がすぐその版に戻り、仕事が develop に前向きの commit Vr を足す（develop の履歴は書き換えない） |
 
-- prod のロールバックの仕事は、戻す先の版の**公開されていたバイトそのもの**を develop に戻します。悪い版の後に**別のテーマ**が公開された、bot が配るファイルを変えた、という場合は develop に何も書かずに止まって（`stuck`）知らせます（後から来たものを巻き戻さない）。出口は下の表。
+- prod のロールバックの仕事は、戻す先の版の**公開されていたバイトそのもの**を develop に戻します。悪い版の後に**別のテーマ**が公開された、bot や人が配るファイルを変えた（**戻すテーマ自身を後から直した場合も**）、という場合は develop に何も書かずに止まって（`stuck`）知らせます（後から来たものを巻き戻さない）。出口は下の表。
 - **指し先は先に動く**: `rollback` が答えた時点で、読み手は Vp を見ます。Vp より後の版は、悪いと名指していない良い版（別テーマの公開）も**その時から読み手に見えなくなります**。仕事が `stuck`・`held` で止まっても同じです。同時に `*` の hold が立ち、prod の公開は出口を終えるまで全部止まります。
-- **先に計画を読む**: 仕事に `{"channel":"prod","to_version_id":"<Vp>"}`（`rollback_id` の代わり）を渡すと、指し先が動く前に計画だけを答えます（`stage: "dry_run"`、何も書かない。cursor・新しさ・object のバイトの確かめを含む）。`plan.hidden_from_readers` が読み手から見えなくなる版とテーマ、`plan.outcome` が `revert`・`unchanged`・`held`・`stuck` の見込み、`plan.to_commit` が Vp の develop の commit です。
+- **先に計画を読む**: 仕事に `{"channel":"prod","to_version_id":"<Vp>"}`（`rollback_id` の代わり）を渡すと、指し先が動く前に計画だけを答えます（`stage: "dry_run"`、何も書かない。cursor・新しさ・object のバイトの確かめを含む）。`plan.hidden_from_readers` が読み手から見えなくなる版とテーマ、`plan.outcome` が `revert`・`unchanged`・`held`・`stuck` の見込み、`plan.to_commit` が Vp の develop の commit です。`plan.pointer_version_id` を、始めるときに `rollback` の `expected_pointer_version_id` に入れると、計画の後に新しい版が出ていたら 409 `pointer_version_moved` で断ります（何も変わらない。計画を読み直す。答えの `pointer_version_id` が戻す先の版なら、前の `rollback` がもう通っています）。
 - **悪い版の名指し**: Vp の後に 2 つ以上の版が出ているときは、`bad_version_ids` を付けないと 409 `bad_version_ids_required` で断ります（何も変わらない。答えの `versions` に版とテーマ）。良い版を一覧から外して始めると、仕事はそのテーマを巻き戻さず、版の id を挙げて `stuck` で止まります。全部を Vp に戻してよいときだけ全部を名指します。
 - **取り下げたものに注意**: 削除・訂正の依頼で消した内容を含む、消す前の版を Vp に選ぶと、その内容がすぐまた配られます。取り下げより後の版を選んでください。
 - 始められるのは運用者だけ。既定は確かめだけ（`apply` なし: 何をするかを答えるだけで、何も書かない。答えは成功と読めない `ok: false, stage: "dry_run"`）。書くのは `apply: true` のときだけ。
@@ -755,7 +755,7 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 | `held`（悪い版が足したファイルが残る） | 1. 人の PR で `held_slugs` のテーマの、Vp に無いファイルを消す。2. `retry_rollback`。3. 仕事をもう一度 → `reverted`（か `unchanged`） | hold が外れ、公開が再開する。`clear_rollback_hold` は 409 `rollback_held_use_retry` | `exit C (held)` |
 | `reverting` のまま進まない（Vp の目録・記録した値が壊れ、仕事が `stage: "evidence"` で断る） | `mark_rollback_stuck` に `rollback_id` と `force: true`、そのあと B | B と同じ | `exit D` |
 
-- `item_outcome: "retry"`・`"deferred"` は止まったのではありません。同じ本文でもう一度呼びます（`target_not_ready` は 60 秒ほど待つ）。develop が途中で動いたとき（`not_fast_forward`）もこれで、新しい先端で計画し直します。`retry` は 3 回、`deferred` は最初の待ちから 30 分で終わらなければ `stuck` になり、知らせが 1 回出ます。
+- `item_outcome: "retry"`・`"deferred"` は止まったのではありません。同じ本文でもう一度呼びます（`target_not_ready` は 60 秒ほど待つ）。develop が途中で動いたとき（`not_fast_forward`）もこれで、新しい先端で計画し直します。`retry` は 3 回、`deferred` は最初の待ちから 30 分で終わらなければ `stuck` になり、知らせが 1 回出ます（その回の答えは `retries_exhausted`・`waits_exhausted`）。
 - **まだ無いもの（prod を開く前に要る）**: ロールバックの仕事を呼ぶ入口（route）と、prod の rebuild の仕事。B の 3 は、rebuild の仕事が無い間は、**新しいテーマの公開の依頼**が通ったときだけ起きます。B・A の「公開の再開」のテストは DO の操作を順に呼んで確かめたもので、本物の公開の仕事（`prod-publish.ts`）と Container を通した練習はしていません。hold の間に待った依頼は 30 分の決まり（D-57-37）で出せなくなることがあり、その場合は頼み直します。
 
 ## 運用: 削除・訂正の依頼
@@ -1076,6 +1076,7 @@ Publisher DO は `PUBLISHER_ENABLED=1`（2026-12-26）で有効になってい�
 - **いつ・何を**: Worker の毎日の Cron（watchdog と同じ 00:30 UTC）が、`PUBLISHER_ENABLED` が `1` のときだけ、App の `contents: read` だけの token（仕事の後に取り消す）で develop と `cf/shadow` を前回の先端から読む。App の commit（author か committer が `paperpilot-publisher-taichiiiiiiii[bot]`）が台帳に無い・配るパス（P）の外を変えた・mode が 100644 でない・`handback` の例外の外、`cf/shadow` が前日の先端を含まない（force-push）・消えた、develop が前回の先端を含まない、取りやめた版の commit が後から ref に載った、などを見る。GitHub には何も書かない。
 - **前回の先端**: Publisher DO の行 `daily:check` に保存する（読むのは DO の中だけの操作で、`/api/publisher/:op` からは呼べない。Workflow の token で先端を進めて範囲を飛ばせないように）。最初の回は develop の今の先端から始め、`cf/shadow` の線は全部読む。最初の回より前の develop の App の commit は見ない（develop は ruleset で守られ、`PUBLISHER_ENABLED` は最初の影の commit より前に入れる）。
 - **知らせの送り先**: watchdog と同じ `alert.yml` の `watchdog` issue 1 つ（同じ知らせの組は送り直さない、7 日ごとの再通知）。本文の行は「【Publisher の毎日の検査】」で始まる。
+- **本番に公開する仕事の知らせ（#1067、prod を開いた後だけ）**: `abandoned_commit_on_ref`（捨てた版の commit が後から develop に載った。作り直しが要る。作り直しの仕事はまだ無い）と `prod_commit_unresolved`（commit が develop に載ったか 45 分たっても確かめられていない）も、同じ Issue に 1 回ずつ出る。後者は DO の `alerts` には 6 時間ごとに残るが、Issue には繰り返し書かない。`prod_commit_unresolved` は後で片付いても自動では閉じない。key の commit が develop の履歴にあるか（`gh api repos/taichiiiiiiii/automatic-paper-search/compare/<sha>...develop` の `status` が `ahead` か `identical`）を確かめてから ack する。
 - **知らせは消えない**: commit ごとの知らせは DO の行 `dfind:<key>` に残り、次の日に読む範囲が進んでも出続ける（勝手に「解消」と言わない）。開いている key は `GET /api/publisher/state` の `daily_check.open_findings`。
 - **閉じる（ack）**: 確かめた後でオペレーターが閉じる: `POST /api/publisher/ack_daily_findings`（Bearer `PUBLISHER_TOKEN`、本文 `{"keys": ["publisher-daily:…"], "reason": "確かめた内容"}`）。`reason` は必須（空・空白だけは 400 `reason_required`）。閉じた記録は DO の `alerts`（kind `daily_findings_acked`: 理由・key・時刻）に残り、さらに知らせ `publisher-daily:findings_acked:-:-`（「N 件を確認済みにして閉じた」）が 1 つ開く。この知らせは 1 つの key で、2 回目以降の ack は上書きする（重複して増えない）。見たら同じ手順でこの key も閉じる（これを閉じても新しい知らせは出ない）。
 - **知らせが多いとき**: 1 回の検査の知らせが 200 件を超えると、先頭の 199 件と `publisher-daily:findings_truncated:-:-`（総数つき）だけを DO に送る（先端は進む。残りは commit を直接確かめる）。形が合わない知らせは捨てて数え、`publisher-daily:findings_invalid:-:-` で知らせる（run は拒まない）。パスが 900 文字を超えると key は先頭 900 文字 + `…` + 全体の 8 桁の hash。DO に開いている知らせが 200 件を超えると、古いものから外して `findings_dropped` で知らせる。この数は「今回外した件数」で、`findings_dropped` 自身は数えず、すでにあるときは余分に外さない（行は常に 200 以下）。

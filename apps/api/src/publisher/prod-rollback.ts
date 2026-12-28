@@ -17,7 +17,9 @@
  *   is asked anything.
  *
  *   Only the rolled-back theme(s) and the aggregates may differ between T
- *   (develop's tip) and Vp. A difference anywhere else — a later publish of
+ *   (develop's tip) and Vp, and only with the bad version's own bytes: a file
+ *   someone changed since is never overwritten (N1 of the #1069 re-review). A
+ *   difference anywhere else — a later publish of
  *   another theme, a bot commit — means "Vp's bytes" would rewind it: the job
  *   stops `stuck` (one alert, nothing written, Vp stays served by the pointer).
  *   A file the bad version added that Vp lacks holds its theme (D-57-16: a
@@ -89,6 +91,9 @@ export const PROD_ROLLBACK_REFUSAL = Object.freeze({
     "prod rollback: a later version that bad_version_ids left out changed this theme; Vp's bytes would rewind",
   aggregateChanged:
     "prod rollback: develop's aggregate is neither Vp's nor the newest bad version's (someone changed it since); Vp's bytes would rewind it",
+  /** N1 of the #1069 re-review. */
+  themeChanged:
+    "prod rollback: develop's file of the rolled-back theme is neither Vp's nor the bad version's (someone changed it since); Vp's bytes would overwrite it",
   removedOnDevelop: "prod rollback: Vp serves this path and develop removed it since",
   auditedChanged: "prod rollback: an audited theme's lineage.json never changes",
 });
@@ -186,6 +191,12 @@ export interface ProdRollbackPlan {
    * `rollback` moves the pointer to Vp, the ones not named bad too.
    */
   hidden_from_readers: Array<{ version_id: string; themes: string[]; bad: boolean }>;
+  /**
+   * The version the prod pointer was on when this plan was read. Pass it to
+   * `rollback` as `expected_pointer_version_id`: a version published since
+   * then answers 409 `pointer_version_moved` instead of being hidden unseen.
+   */
+  pointer_version_id: string | null;
   themes: string[];
   restore: string[];
   aggregates: string[];
@@ -421,8 +432,8 @@ export async function readPublished(bucket: ReleaseBucket, target: Row | null): 
  * aggregates go back to Vp's bytes; a file Vp lacks in such a theme holds
  * the theme; anything else refuses. Vr's served files then equal Vp's.
  * A theme a kept later version changed is never rewound, also when a bad
- * version changed it too; an aggregate goes back only from the newest bad
- * version's bytes (`badAggregates`: that commit's blobs).
+ * version changed it too. A file goes back only from the bad version's bytes
+ * (`badBytes`); any other bytes are someone's later change and refuse.
  */
 export function planProdRollback(input: {
   tip: string;
@@ -431,8 +442,13 @@ export function planProdRollback(input: {
   atTip: ReadonlyMap<string, { mode: string; sha: string }>;
   themes: readonly string[];
   audited?: readonly string[];
-  /** path → blob id of the aggregates at the newest bad version's commit. */
-  badAggregates: ReadonlyMap<string, string>;
+  /**
+   * path → blob id as the bad versions left it: the aggregates at the newest
+   * bad version's commit, a theme's files at the commit of the newest bad
+   * version that changed that theme.
+   */
+  badBytes: ReadonlyMap<string, string>;
+  pointerVersionId?: string | null;
   bad?: ReadonlyArray<Pick<Row, "version_id" | "themes">>;
   kept?: ReadonlyArray<Pick<Row, "version_id" | "themes">>;
   toCommit?: string | null;
@@ -452,7 +468,7 @@ export function planProdRollback(input: {
     if (want && have && have.sha === want.git_blob && have.mode === SERVED_FILE_MODE) continue;
     const slug = servedThemeSlug(p);
     if (slug === null) {
-      if (want && have?.mode === SERVED_FILE_MODE && input.badAggregates.get(p) === have.sha)
+      if (want && have?.mode === SERVED_FILE_MODE && input.badBytes.get(p) === have.sha)
         aggregates.push(p);
       else refused.push({ path: p, reason: PROD_ROLLBACK_REFUSAL.aggregateChanged });
       continue;
@@ -472,6 +488,8 @@ export function planProdRollback(input: {
     }
     if (!want) held.add(slug);
     else if (!have) refused.push({ path: p, reason: PROD_ROLLBACK_REFUSAL.removedOnDevelop });
+    else if (have.mode !== SERVED_FILE_MODE || input.badBytes.get(p) !== have.sha)
+      refused.push({ path: p, reason: PROD_ROLLBACK_REFUSAL.themeChanged });
     else restore.push(p);
   }
   const outcome =
@@ -491,6 +509,7 @@ export function planProdRollback(input: {
       ...(input.bad ?? []).map((v) => ({ v, bad: true })),
       ...(input.kept ?? []).map((v) => ({ v, bad: false })),
     ].map(({ v, bad }) => ({ version_id: v.version_id, themes: [...v.themes], bad })),
+    pointer_version_id: input.pointerVersionId ?? null,
     themes: [...themes].sort(),
     restore,
     aggregates,
@@ -526,23 +545,34 @@ async function planAtTip(
   if (ins.cursor !== null && !(await isAncestorOn(client, ins.cursor, tip)))
     throw new ProdRollbackRefusal("cursor_regress", ins.cursor);
   const atTip = await servedBlobsAt(client, tip);
-  // The newest bad version's aggregates, from its commit on develop.
+  // What the bad versions left, from their commits on develop: the aggregates
+  // of the newest one, each theme's files of the newest one that changed it
+  // (a change between two bad versions is someone else's, too).
+  const themes = rolledBackThemes(ins);
+  const bad = present(ins.bad);
   const newest = ins.bad[ins.bad.length - 1] ?? null;
-  const badAggregates = new Map<string, string>();
-  if (newest !== null) {
-    const commit = newest.publisher_commit ?? newest.base_tip;
-    const blobs = commit === tip ? atTip : await servedBlobsAt(client, commit);
-    for (const [p, b] of blobs) if (servedThemeSlug(p) === null) badAggregates.set(p, b.sha);
-  }
+  const badBytes = new Map<string, string>();
+  const read = new Map([[tip, atTip]]);
+  const copyFrom = async (v: Row | null, wanted: string | null) => {
+    if (v === null) return;
+    const commit = v.publisher_commit ?? v.base_tip;
+    const blobs = read.get(commit) ?? (await servedBlobsAt(client, commit));
+    read.set(commit, blobs);
+    for (const [p, b] of blobs) if (servedThemeSlug(p) === wanted) badBytes.set(p, b.sha);
+  };
+  await copyFrom(newest, null);
+  for (const slug of themes)
+    await copyFrom(bad.filter((v) => v.themes.includes(slug)).pop() ?? newest, slug);
   const plan = planProdRollback({
     tip,
     toVersionId: ins.toVersionId,
     toCommit: ins.target?.publisher_commit ?? null,
     target: pub.files,
     atTip,
-    themes: rolledBackThemes(ins),
-    badAggregates,
-    bad: present(ins.bad),
+    themes,
+    badBytes,
+    pointerVersionId: ins.pointerVersionId,
+    bad,
     kept: present(ins.kept),
   });
   return { plan, tip, atTip };
@@ -819,12 +849,15 @@ async function runClaimed(
   };
   const defer = async (error: string, detail = ""): Promise<JobOutcome> => {
     const d = await call(publisher, "defer", { lease_id: job.lease, reason: error });
+    // #1067: the 30 minutes of waits are over (the record is `stuck`): never "deferred".
+    const last = d.body.state === "failed";
     return {
       ok: false,
       stage: "job",
       error,
       ...(detail ? { detail } : {}),
-      item_outcome: d.status === 200 ? "deferred" : `deferred_${errorOf(d)}`,
+      item_outcome:
+        d.status !== 200 ? `deferred_${errorOf(d)}` : last ? "waits_exhausted" : "deferred",
     };
   };
   const newVersionId = deps.newVersionId ?? defaultVersionId(deps.now);

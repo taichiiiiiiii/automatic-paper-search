@@ -215,7 +215,8 @@ export interface VersionRow {
   /**
    * #1065: prod only — when the tick told that this version stayed
    * `committing` past the request's 30 minutes plus one lease
-   * (`prod_commit_unresolved`, once per version). Absent = not told.
+   * (`prod_commit_unresolved`). #1067: the LAST time it told — repeated every
+   * `rollbackHoldAlertMs` while it stands. Absent = not told.
    */
   unresolved_alerted_at?: number;
   /**
@@ -229,7 +230,8 @@ export interface VersionRow {
   committing_at?: number;
   /**
    * #1067: prod only — when a later look found this ABANDONED version's
-   * commit on develop after all (`prod_abandoned_commit_landed`, once).
+   * commit on develop after all (`prod_abandoned_commit_landed`, once), or
+   * the daily check reported it first (`abandoned_commit_on_ref`).
    */
   landed_alerted_at?: number;
   /**
@@ -307,6 +309,12 @@ export interface LedgerEntry {
   state: "created" | "on_ref" | "not_on_ref";
   request_id: string | null;
   created_at: number;
+  /**
+   * #1067 (the #1068 review): prod only — when the row became `not_on_ref`
+   * (given up); `PROD_LANDING_WATCH_MS` counts from here. Absent on shadow
+   * rows and on rows stored before it (then `created_at` counts).
+   */
+  not_on_ref_at?: number;
 }
 
 export interface Hold {
@@ -774,6 +782,33 @@ export function alert(
   s.alerts.push({ seq: nextSeq(s), at: now, kind, channel, detail: clip(detail) });
 }
 
+/**
+ * #1067 (the #1068 review): puts one PROD event into the daily check's open
+ * findings, which is how it reaches the watchdog issue (the DO's `alerts`
+ * rows never leave the DO). Same key shape as daily-check.ts `finding()`:
+ * one key per event and commit, so the issue names it as new once; it stays
+ * open until an operator acknowledges it (`ack_daily_findings`). Never called
+ * for shadow.
+ */
+function tellWatchdog(
+  s: PublisherState,
+  now: number,
+  kind: string,
+  sha: string,
+  message: string,
+): void {
+  const key = `publisher-daily:${kind}:${sha}:-`;
+  s.daily_findings[key] = {
+    key,
+    kind,
+    sha,
+    path: null,
+    message,
+    first_seen_at: s.daily_findings[key]?.first_seen_at ?? now,
+    last_seen_at: now,
+  };
+}
+
 function utcDay(now: number): string {
   return new Date(now).toISOString().slice(0, 10);
 }
@@ -1129,6 +1164,17 @@ function backToPending(s: PublisherState, item: QueueItem, now: number, outcome:
   item.lease_id = null;
   item.lease_until = null;
   item.claim_epoch = null;
+  // #1067 (the #1068 review): while a version of this prod request is, or may
+  // be, on develop, a run that stopped is a wait, not an attempt (as in
+  // `defer`): the request never fails by the count. Forward: the repair
+  // (committed) or the next claim's `ref_observed` (committing); a committing
+  // one that stays is told by `prod_commit_unresolved`.
+  if (prodItemInFlight(s, item)) {
+    item.attempts = Math.max(0, item.attempts - 1);
+    item.state = "pending";
+    item.outcome = outcome;
+    return;
+  }
   if (item.attempts >= PUBLISHER_LIMITS.maxAttempts) {
     finish(s, item, "failed", `${outcome}: attempts exhausted`, now);
     // #1067 (the #1069 review L5): a prod rollback tells its end once (`rollback_stuck`).
@@ -1255,9 +1301,13 @@ function settleProdRequests(s: PublisherState, now: number): void {
  * #1065 (the #1060 review): the backstop for a prod version left
  * `committing` (its develop update may have landed: the PATCH went out, then
  * the lease ran out or the DO call failed, and no later prod job claimed to
- * run `ref_observed`). The tick cannot read GitHub, so it TELLS: one
- * `prod_commit_unresolved` alert per version (`unresolved_alerted_at`), once
- * the version is older than the request's 30 minutes plus one lease — no job
+ * run `ref_observed`). The tick cannot read GitHub, so it TELLS: a
+ * `prod_commit_unresolved` alert (`unresolved_alerted_at`) once the version is
+ * older than the request's 30 minutes plus one lease, repeated every
+ * `rollbackHoldAlertMs` while it stands (#1067, the #1068 review: it is the
+ * only backstop when no claim comes). The repeat is a DO `alerts` row only:
+ * the watchdog issue gets ONE finding per version, at the first alert, and a
+ * repeat never reopens it once acknowledged. No job
  * can still be inside that commit then (register → ref update is one
  * attempt inside one 15-minute lease). Nothing changes state here: the
  * forward path is the next prod claim's `ref_observed` (the driver re-runs
@@ -1267,16 +1317,27 @@ function settleProdRequests(s: PublisherState, now: number): void {
 function announceUnresolvedProdCommits(s: PublisherState, now: number): void {
   for (const v of Object.values(s.versions)) {
     if (v.channel !== "prod" || v.state !== "committing") continue;
-    if (v.unresolved_alerted_at !== undefined || !containerVersion(s, v)) continue;
+    if (!containerVersion(s, v)) continue;
     if (now - v.created_at < PROD_REQUEST_STRAND_MS) continue;
+    const last = v.unresolved_alerted_at;
+    if (last !== undefined && now - last < PUBLISHER_LIMITS.rollbackHoldAlertMs) continue;
     v.unresolved_alerted_at = now;
     alert(
       s,
       now,
       "prod_commit_unresolved",
       "prod",
-      `${v.version_id} (${v.request_id ?? "-"}): ${v.publisher_commit ?? "-"} may be on develop; no job has looked`,
+      `${v.version_id} (${v.request_id ?? "-"}): ${v.publisher_commit ?? "-"} may be on develop; no job has settled it`,
     );
+    const sha = v.publisher_commit;
+    if (sha !== null && last === undefined)
+      tellWatchdog(
+        s,
+        now,
+        "prod_commit_unresolved",
+        sha,
+        `develop の ${sha.slice(0, 12)}: 本番に公開する版 ${v.version_id} の commit が develop に載ったか、45 分たっても確かめられていない（知らせた時点。develop の履歴にこの commit があるかを確かめる）`,
+      );
   }
 }
 
@@ -1291,6 +1352,17 @@ function versionInFlight(
       v.channel === channel &&
       v.request_id === requestId &&
       (v.state === "committing" || v.state === "committed"),
+  );
+}
+
+/** #1067: a marked prod publish item whose request has a version in flight (`versionInFlight`). */
+function prodItemInFlight(s: PublisherState, item: QueueItem): boolean {
+  return (
+    item.channel === "prod" &&
+    item.kind === "publish" &&
+    item.request_id !== null &&
+    containerVerdictJob(item) &&
+    versionInFlight(s, "prod", item.request_id) !== undefined
   );
 }
 
@@ -2021,11 +2093,12 @@ export const PROD_REQUEST_STRAND_MS = VERIFY_REQUEST_MAX_MS + PUBLISHER_LIMITS.l
  */
 export const PROD_ABANDON_MIN_AGE_MS = 5 * 60_000;
 /**
- * #1067: for this long after its ledger row was written, a prod commit
- * already found NOT on develop (its version abandoned) is still handed to
+ * #1067: for this long after it was found NOT on develop and given up (its
+ * version abandoned, `not_on_ref_at`), a prod commit is still handed to
  * every prod claim to look up again; a late landing is told once
- * (`prod_abandoned_commit_landed`). The daily check keeps reporting it
- * afterwards (`abandoned_commit_on_ref`).
+ * (`prod_abandoned_commit_landed`, and the watchdog finding
+ * `abandoned_commit_on_ref`). Afterwards the daily check finds it (same
+ * finding key, so the issue names it once either way).
  */
 export const PROD_LANDING_WATCH_MS = 24 * 3_600_000;
 
@@ -2931,7 +3004,16 @@ function markOnRef(
         ctx.now,
         "prod_abandoned_commit_landed",
         "prod",
-        `${sha} of ${v.version_id} (${v.request_id ?? "-"}) is on develop after it was given up; a rebuild is queued`,
+        `${sha} of ${v.version_id} (${v.request_id ?? "-"}) is on develop after it was given up; it needs a rebuild (no prod rebuild job runs the queued item yet)`,
+      );
+      // The ledger row is `on_ref` now, so the daily check will not report it:
+      // the same finding is opened here, under the daily check's own key.
+      tellWatchdog(
+        s,
+        ctx.now,
+        "abandoned_commit_on_ref",
+        sha,
+        `develop の ${sha.slice(0, 12)}: 取りやめた版 ${v.version_id} の commit が後から develop に載った（作り直しが要る。本番の作り直しの仕事はまだ無いので自動では進まない）`,
       );
     }
     return "abandoned";
@@ -2968,7 +3050,7 @@ export function refUpdated(
  * Ledger commits of the channel whose ref outcome is not known yet (claim
  * hands them to the job). #1067 (the #1066 review): on prod, with `now`, also
  * an abandoned version's commit already found NOT on develop, for
- * `PROD_LANDING_WATCH_MS` after its ledger row — a late landing is then
+ * `PROD_LANDING_WATCH_MS` after it was given up — a late landing is then
  * found and told (`markOnRef`). Shadow is unchanged.
  */
 export function unresolvedCommits(s: PublisherState, channel: Channel, now?: number): string[] {
@@ -2983,7 +3065,7 @@ export function unresolvedCommits(s: PublisherState, channel: Channel, now?: num
         now !== undefined &&
         e.state === "not_on_ref" &&
         v.state === "abandoned" &&
-        now - e.created_at < PROD_LANDING_WATCH_MS
+        now - (e.not_on_ref_at ?? e.created_at) < PROD_LANDING_WATCH_MS
       );
     })
     .sort((a, b) => a.seq - b.seq)
@@ -3045,7 +3127,11 @@ export function refObserved(
     // #958 (#952 review low 5): an abandoned version's commit that is not on
     // the ref is settled; claim stops handing it out. A late landing is the
     // daily check's `abandoned_commit_on_ref`; a later `true` still marks it.
-    if (entry.state === "created" && v?.state === "abandoned") entry.state = "not_on_ref";
+    if (entry.state === "created" && v?.state === "abandoned") {
+      entry.state = "not_on_ref";
+      // #1067 (the #1068 review): the landing watch counts from here (prod only).
+      if (req.channel === "prod") entry.not_on_ref_at = ctx.now;
+    }
   }
   return ok({ commits: result });
 }
@@ -3694,13 +3780,10 @@ export function defer(
   // 30 minutes of waits — the repair flips a committed version, the next
   // claim's `ref_observed` settles a committing one, and the tick tells a
   // committing one that stays (`prod_commit_unresolved`).
-  const inFlight =
-    item.channel === "prod" &&
-    item.kind === "publish" &&
-    item.request_id !== null &&
-    containerVerdictJob(item) &&
-    versionInFlight(s, "prod", item.request_id) !== undefined;
-  if (!inFlight && ctx.now - item.deferred_since >= PUBLISHER_LIMITS.codeDriftMaxMs) {
+  if (
+    !prodItemInFlight(s, item) &&
+    ctx.now - item.deferred_since >= PUBLISHER_LIMITS.codeDriftMaxMs
+  ) {
     finish(s, item, "failed", `deferred too long: ${reason}`, ctx.now);
     // #1067 (the #1069 review L5): one alert for a prod rollback.
     if (prodRollbackReverting(s, item)) {
@@ -3887,6 +3970,13 @@ export interface RollbackRequest {
   bad_version_ids?: string[];
   /** One-theme rollback (§7): only that theme's directory is reverted. */
   slug?: string | null;
+  /**
+   * #1067 (the #1069 review), optional: the version the caller saw the pointer
+   * on (the plan's `pointer_version_id`). Another one now = 409
+   * `pointer_version_moved`, nothing written: a version published since the
+   * plan is not hidden from readers unseen. Forward: read the plan again.
+   */
+  expected_pointer_version_id?: string;
 }
 
 /** Pointer epoch (S4) and target fields (#795) the caller used before its async manifest read. */
@@ -3909,6 +3999,11 @@ export function rollbackRequestProblem(req: RollbackRequest): string | null {
       return "bad_version_ids";
     }
   }
+  if (
+    req.expected_pointer_version_id !== undefined &&
+    typeof req.expected_pointer_version_id !== "string"
+  )
+    return "bad_expected_pointer_version_id";
   return null;
 }
 
@@ -4043,6 +4138,9 @@ export function rollback(
   const pointer = pointerOf(s, req.channel);
   if (pointer.epoch !== observed.epoch)
     return refuse(409, "pointer_moved", { epoch: pointer.epoch });
+  const seen = req.expected_pointer_version_id;
+  if (seen !== undefined && seen !== pointer.version_id)
+    return refuse(409, "pointer_version_moved", { pointer_version_id: pointer.version_id });
   const current = s.versions[req.to_version_id];
   if (current && versionChanged(current, observed.target)) return refuse(409, "target_changed");
   const chosen = rollbackChoice(s, req, manifest);

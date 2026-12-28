@@ -13,6 +13,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 影の仕事の `claim` は影の item だけを取る（要求の本文が `{}` から `{"channel": "shadow"}` に変わる。影の答え・順番・記録・知らせは同じ）。
 - CI の束の確かめは、ビルドした Worker を動かして、閉じている間は公開の仕事が何も書けないことを見る（design 57 §19.8.9）。
 
+### Fixed — 本番を開ける前に直すと決めた残り（公開とロールバックの仕事。本番は閉じたまま。Refs #1067）
+
+- 公開の仕事: develop に載ったかもしれない版がある間は、App の token が取れない・DO の答えが無い・lease 切れが続くときも、失敗にせず待つ（前は 3 回で `job_failed`）。
+- 捨てた commit が後から develop に載った知らせと、片付かない commit の知らせ（`prod_commit_unresolved`）が、見張りの Issue に 1 回ずつ届く。後者は DO の中では 6 時間ごとに繰り返すが、Issue には繰り返さない。見張る 24 時間は捨てた時から数える。
+- `driveProdPublish` の `request`: 途中の 5xx を「記録なし」、待ちの上限での失敗を「待ち」、切り替えの後を「未完」と言わない。答えが一度も無いときは `unknown`。
+- ロールバックの仕事: 戻すテーマのファイルを人や bot が後から直していたら、上書きせず `stuck` で止まる。`rollback` に `expected_pointer_version_id`（任意）を渡すと、計画の後に指し先が動いていたら 409 `pointer_version_moved`。
+- 影の動き・要求・記録・知らせは変えていない（design 57 §19.7.9）。
+
 ### Added — 本番を前の公開版に戻す仕事と Vr の規則（本番は閉じたまま。Refs #1067）
 
 - 段階 4 の prod のロールバックの仕事（`apps/api/src/publisher/prod-rollback.ts`）。影のロールバックの仕事と同じ状態の機械で、develop へは fast-forward の commit だけ。既定は確かめだけ（dry run）。src のどこからも呼ばれず、DO も prod を断る（`prodClosed1054.test.ts` と CI の束の確かめ `prod-rollback-job`）。

@@ -1635,11 +1635,154 @@ describe("#1067: the DO's Vr rule (D-57-40)", () => {
       ]),
       themes: ["alpha"],
       audited: [],
-      badAggregates: new Map([[QUALITY, gitBlob("q2")]]),
+      badBytes: new Map([
+        [QUALITY, gitBlob("q2")],
+        [theme("alpha"), gitBlob("a2")],
+      ]),
     });
     expect(plan.outcome).toBe("stuck");
     expect(plan.refused).toEqual([
       { path: theme("alpha", "x.json"), reason: PROD_ROLLBACK_REFUSAL.removedOnDevelop },
     ]);
+  });
+});
+
+// ---------------------------------------------------------------- #1067, before prod opens
+
+describe("#1067 before prod (N1): a later change to the rolled-back theme is never overwritten", () => {
+  const LATER = '{"nodes":[1,2,3,4,5],"edges":[1]}\n';
+  const later = (parent: string) =>
+    gh.seedCommit([parent], { [theme("alpha")]: LATER }, { login: "human" });
+
+  it("a person changed alpha after the bad version: stuck, one alert, develop untouched; exit A ends it", async () => {
+    const { rollbackId, vp } = await seed();
+    const moved = later(P2);
+    gh.refs.set("heads/develop", moved);
+    const nAlerts = alerts().length;
+    const dry = await runProdRollback(deps(), { channel: "prod", rollback_id: rollbackId });
+    const out = await apply(rollbackId);
+    for (const o of [dry, out]) {
+      if (o.ok) throw new Error("ok");
+      expect(o.plan).toMatchObject({
+        outcome: "stuck",
+        refused: [{ path: theme("alpha"), reason: PROD_ROLLBACK_REFUSAL.themeChanged }],
+      });
+    }
+    expect(out).toMatchObject({ error: "rollback_stuck", item_outcome: "stuck" });
+    expect(develop()).toBe(moved);
+    expect(refWrites()).toEqual([]);
+    expect(
+      alerts()
+        .slice(nAlerts)
+        .map((a) => a.kind),
+    ).toEqual(["rollback_stuck"]);
+    // the forward path (exit A): a person puts Vp's bytes back, then the retry closes the record
+    gh.refs.set("heads/develop", gh.seedCommit([moved], vp, { login: "human" }));
+    expect((await op("retry_rollback", { rollback_id: rollbackId })).status).toBe(200);
+    expect(await apply(rollbackId)).toMatchObject({ ok: true, state: "unchanged" });
+    expect(prodHold()).toBeUndefined();
+  });
+
+  it("only the file mode changed since: stuck too", async () => {
+    const { rollbackId, vb } = await seed();
+    const content = vb[theme("alpha")]!;
+    const moved = gh.seedCommit(
+      [P2],
+      { [theme("alpha")]: { content, mode: "100755" } },
+      { login: "human" },
+    );
+    gh.refs.set("heads/develop", moved);
+    const out = await apply(rollbackId);
+    if (out.ok) throw new Error("ok");
+    expect(out.plan?.refused).toEqual([
+      { path: theme("alpha"), reason: PROD_ROLLBACK_REFUSAL.themeChanged },
+    ]);
+    expect(develop()).toBe(moved);
+  });
+
+  it("changed between two bad versions (Vb alpha, a person's alpha, Vg beta, both named): stuck", async () => {
+    const { vb } = seedVersions();
+    const human = later(P2);
+    const vg = {
+      ...vb,
+      [theme("alpha")]: LATER,
+      [theme("beta")]: '{"nodes":[1,2,3],"edges":[1,2]}\n',
+      [QUALITY]: '{"generated_at":"2026-12-28T02:30:00Z"}\n',
+    };
+    const tip = gh.seedCommit([human], vg, { login: "publisher[bot]" });
+    editState((s) => {
+      publishedVersion(s, {
+        id: VG,
+        commit: tip,
+        base: human,
+        files: vg,
+        seq: 3,
+        themes: ["beta"],
+      });
+      s.versions[VB]!.state = "superseded";
+      s.pointer.prod = { version_id: VG, epoch: 3 };
+      s.cursor.prod = tip;
+    });
+    gh.refs.set("heads/develop", tip);
+    const r = await op("rollback", {
+      channel: "prod",
+      to_version_id: VP,
+      bad_version_ids: [VB, VG],
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const out = await apply(r.body.rollback_id as string);
+    expect(out).toMatchObject({ ok: false, error: "rollback_stuck" });
+    if (out.ok) throw new Error("ok");
+    expect(out.plan?.refused).toEqual([
+      { path: theme("alpha"), reason: PROD_ROLLBACK_REFUSAL.themeChanged },
+    ]);
+    expect(develop()).toBe(tip);
+  });
+});
+
+describe("#1067 before prod: `rollback` with the pointer the plan was read on", () => {
+  it("the plan names it; the same pointer passes, another one is 409 and writes nothing", async () => {
+    seedVersions();
+    const plan = await runProdRollback(deps(), { channel: "prod", to_version_id: VP });
+    if (plan.ok) throw new Error("ok");
+    expect(plan.plan?.pointer_version_id).toBe(VB);
+    const ask = (expected_pointer_version_id: unknown) =>
+      op("rollback", { channel: "prod", to_version_id: VP, expected_pointer_version_id });
+    const before = snapshot();
+    const moved = await ask(VG);
+    expect([moved.status, moved.body.error, moved.body.pointer_version_id]).toEqual([
+      409,
+      "pointer_version_moved",
+      VB,
+    ]);
+    for (const bad of [null, 7]) {
+      const r = await ask(bad);
+      expect([r.status, r.body.error]).toEqual([400, "bad_expected_pointer_version_id"]);
+    }
+    expect(snapshot()).toBe(before);
+    expect(state().pointer.prod?.version_id).toBe(VB);
+    // forward: the plan read again names the pointer as it is now
+    expect((await ask(plan.plan!.pointer_version_id)).status).toBe(200);
+    expect(state().pointer.prod?.version_id).toBe(VP);
+  });
+});
+
+describe("#1067 before prod: a wait that ended the rollback is not called a wait", () => {
+  it("the 30 minutes of waits are over: the record is stuck, `waits_exhausted`", async () => {
+    const { rollbackId } = await seed();
+    gh.faults.push({
+      method: "PATCH",
+      path: /\/git\/refs\/heads\/develop$/,
+      status: 502,
+    });
+    expect(await apply(rollbackId)).toMatchObject({ item_outcome: "deferred" });
+    clock += 31 * MIN;
+    gh.faults.push({ method: "GET", path: /\/git\/ref\/heads\/develop$/, status: 503 });
+    expect(await apply(rollbackId)).toMatchObject({
+      error: "ref_look_failed",
+      item_outcome: "waits_exhausted",
+    });
+    expect(state().rollbacks[rollbackId]?.state).toBe("stuck");
+    expect(alerts("rollback_stuck")).toHaveLength(1);
   });
 });
