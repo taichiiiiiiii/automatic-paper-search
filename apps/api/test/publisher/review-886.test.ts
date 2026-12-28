@@ -81,7 +81,8 @@ async function registerIngest(w: World, base: string) {
 
 describe("#886 review H1: repair never flips what the lease would refuse", () => {
   it("H1: a rollback's partial revert resolved on the ref after the clear is never flipped by repair", async () => {
-    const w = new World();
+    // #1067 (D-57-40): a partial Vr exists only on shadow (a prod Vr serves a published version).
+    const w = new World({ channel: "shadow" });
     await bootstrap(w);
     const vp = w.pointer().version_id!;
     await w.enqueuePublish("add", "gamma", "gamma-bad");
@@ -106,12 +107,13 @@ describe("#886 review H1: repair never flips what the lease would refuse", () =>
       gate: passedGate(tc, "ingest", binding),
     });
     expect(reg.status, JSON.stringify(reg.body)).toBe(200);
-    const xr = w.git.commit([tc], tree, "publisher[bot]");
+    const parents = [w.git.tip("cf/shadow"), tc];
+    const xr = w.git.commit(parents, tree, "publisher[bot]");
     const led = await w.call("ledger_created", {
       lease_id: lease,
       version_id: vid,
       commit_sha: xr,
-      parent_shas: [tc],
+      parent_shas: parents,
       commit_tree: fakeTreeId(tree),
     });
     expect(led.status, JSON.stringify(led.body)).toBe(200);
@@ -122,7 +124,7 @@ describe("#886 review H1: repair never flips what the lease would refuse", () =>
       manifest_key: key,
     });
     expect(prep.status, JSON.stringify(prep.body)).toBe(200);
-    w.git.refs.set("develop", xr); // the ref update lands, the answer is lost, the job dies
+    w.git.refs.set("cf/shadow", xr); // the ref update lands, the answer is lost, the job dies
     w.clock.advance(16 * 60_000);
     expect((await w.call("mark_rollback_stuck", { rollback_id: rid, force: true })).status).toBe(
       200,
@@ -140,10 +142,10 @@ describe("#886 review H1: repair never flips what the lease would refuse", () =>
     w.clock.advance(6 * 60_000); // the ingest build is slow; the repair alarm runs meanwhile
     await w.pub.alarm();
     const s = w.state();
-    expect(s.pointer.prod?.version_id).toBe(vp);
+    expect(s.pointer[w.channel]?.version_id).toBe(vp);
     expect(s.versions[vid]!.state).toBe("superseded");
     expect(w.servedNow()?.has(themePath("gamma"))).toBe(false);
-    expect(s.reverted_tips.prod?.tip).toBe(h);
+    expect(s.reverted_tips[w.channel]?.tip).toBe(h);
   });
 
   it("repair refuses a committed version not built from the bound tip (bound after it committed)", async () => {

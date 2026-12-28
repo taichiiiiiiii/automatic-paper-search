@@ -19,7 +19,9 @@ import {
   GATE_IDS,
   GATE_VERDICT_SCHEMA,
   type GateSummary,
+  PROD_ROLLBACK_EVIDENCE_SCHEMA,
   type PublisherState,
+  publishedFilesDigest,
 } from "../../src/publisher/rules.js";
 
 export const MANIFEST_PATH = "data/published/themes/themes-manifest.json";
@@ -522,10 +524,36 @@ export class World {
    */
   async registerAsJob(body: Json) {
     if (this.channel !== "prod") return this.call("register_version", body);
+    const evidence = this.rollbackEvidence(body.lease_id as string, body.base_tip as string);
     return this.call("register_version_internal", {
       ...body,
       ...this.prodProofs(body.base_tip as string),
+      ...(evidence ? { rollback_evidence: evidence } : {}),
     });
+  }
+
+  /**
+   * #1067 (D-57-40): what the prod rollback job sends with a Vr — the
+   * published version it returns to, by the digest the DO pinned on it (read
+   * here from the DO's own rows, as the job reads them). Undefined off prod
+   * or for another item: a shadow Vr is gated as before.
+   */
+  rollbackEvidence(lease: string, baseTip: string): Json | undefined {
+    if (this.channel === "shadow") return undefined;
+    const s = this.state();
+    const item = Object.values(s.queue).find((i) => i.lease_id === lease);
+    if (!item || item.kind !== "rollback") return undefined;
+    const r = s.rollbacks[item.payload.rollback_id as string];
+    const t = r ? s.versions[r.to_version_id] : undefined;
+    if (!r || !t) return undefined;
+    return {
+      schema: PROD_ROLLBACK_EVIDENCE_SCHEMA,
+      rollback_id: r.rollback_id,
+      to_version_id: t.version_id,
+      to_manifest_key: t.manifest_key,
+      to_files_sha256: publishedFilesDigest(t),
+      base_tip: baseTip,
+    };
   }
 
   /**
@@ -781,7 +809,12 @@ export class World {
         rebuilds -= 1; // excluding a theme is not a rebuild attempt (bounded by the slug count)
         continue;
       }
-      const files = built.files;
+      // #1067 (D-57-40): a prod Vr serves exactly the version it returns to
+      // (the pointer, after `rollback`), as the prod rollback job builds it.
+      const files =
+        this.channel !== "shadow" && kind === "rollback" && pointerFiles
+          ? new Map(pointerFiles)
+          : built.files;
       const tipServed = servedOf(tipTree);
       const changedThemes = [
         ...new Set(
@@ -816,7 +849,12 @@ export class World {
         // The tree the gates ran on = the tree X will have (T's non-served paths + the built P).
         const gatedTree = new Map([...this.git.tree(base)].filter(([p]) => !isServedRepoPath(p)));
         for (const [p, v] of files) gatedTree.set(p, v);
-        const proofs = { ...cursorProof(base), ...freshnessProof(base) };
+        const evidence = this.rollbackEvidence(lease, base);
+        const proofs = {
+          ...cursorProof(base),
+          ...freshnessProof(base),
+          ...(evidence ? { rollback_evidence: evidence } : {}),
+        };
         const reg = await this.call(proved("register_version", proofs), {
           lease_id: lease,
           version_id: vid,

@@ -15,13 +15,23 @@ import {
 } from "@paperpilot/core/rollback-plan";
 import { isServedRepoPath, servedThemeSlug } from "@paperpilot/core/served-paths";
 import { describe, expect, it } from "vitest";
-import { containerBuild, fakeTreeId, passedGate, servedOf, themePath, World } from "./harness.js";
+import {
+  containerBuild,
+  fakeTreeId,
+  passedGate,
+  sameTree,
+  servedOf,
+  themePath,
+  World,
+} from "./harness.js";
 
 const isAggregate = (p: string) => servedThemeSlug(p) === null;
 
 async function bootstrap(w: World) {
   await w.enqueueIngest();
-  expect(await w.runJob()).toBe("ingest:flipped-no-commit");
+  expect(await w.runJob()).toBe(
+    w.channel === "shadow" ? "ingest:flipped" : "ingest:flipped-no-commit",
+  );
 }
 
 /** The bad set as the Workflow reads it: every version flipped after Vp, each with its parent. */
@@ -65,11 +75,31 @@ async function runRollbackJob(w: World): Promise<string> {
   const { r, T, target, bad, tip } = planInputs(w, item!.payload.rollback_id);
   const plan = planRollbackRevert({ target, bad, tip, slug: r.slug, audited_slugs: [] });
   const outcome = revertOutcome(plan);
-  if (outcome === "held" || outcome === "revert") {
+  // #1067 (D-57-40): on prod a Vr serves exactly Vp, so a held rollback ends
+  // without a commit (the theme waits for the human PR); shadow commits the
+  // partial revert as before.
+  if (outcome === "revert" || (outcome === "held" && w.channel === "shadow")) {
     if (Object.keys(plan.restore).length > 0) {
       const tipTree = new Map(w.git.tree(T));
       for (const [p, v] of Object.entries(plan.restore)) tipTree.set(p, v);
       const built = containerBuild({ tip: tipTree, held: new Map(), eventTime: null });
+      // #1067 (D-57-40): the prod job commits only a Vr serving exactly Vp
+      // (Vp's own bytes); a difference outside the restore stops it.
+      if (w.channel !== "shadow") {
+        const after: Record<string, string> = { ...tip, ...plan.restore };
+        const paths = new Set([...Object.keys(after), ...Object.keys(target)]);
+        if ([...paths].some((p) => !isAggregate(p) && after[p] !== target[p])) {
+          const d = await w.call("done", {
+            lease_id: lease,
+            outcome: "stuck",
+            refused: [{ path: "*", reason: "prod rollback: develop differs from Vp" }],
+            held_slugs: plan.held_slugs,
+          });
+          expect(d.status, JSON.stringify(d.body)).toBe(200);
+          return "stuck";
+        }
+      }
+      const files = w.channel !== "shadow" ? w.versionFiles.get(r.to_version_id)! : built.files;
       const vid = w.newVersionId();
       const reg = await w.registerAsJob({
         lease_id: lease,
@@ -77,28 +107,29 @@ async function runRollbackJob(w: World): Promise<string> {
         base_tip: T,
         will_commit: true,
         themes: [...new Set(Object.keys(plan.restore).map((p) => servedThemeSlug(p)!))],
-        gate: passedGate(T, "ingest", w.gateBinding(T, built.files)),
+        gate: passedGate(T, "ingest", w.gateBinding(T, files)),
       });
       expect(reg.status, JSON.stringify(reg.body)).toBe(200);
       const tree = new Map([...w.git.tree(T)].filter(([p]) => !isServedRepoPath(p)));
-      for (const [p, v] of built.files) tree.set(p, v);
-      const commit = w.git.commit([T], tree, "publisher[bot]");
+      for (const [p, v] of files) tree.set(p, v);
+      const parents = w.channel === "shadow" ? [w.git.tip("cf/shadow"), T] : [T];
+      const commit = w.git.commit(parents, tree, "publisher[bot]");
       const led = await w.call("ledger_created", {
         lease_id: lease,
         version_id: vid,
         commit_sha: commit,
-        parent_shas: [T],
+        parent_shas: parents,
         commit_tree: fakeTreeId(tree),
       });
       expect(led.status).toBe(200);
-      const key = w.writeManifest(vid, commit, epoch, built.files);
+      const key = w.writeManifest(vid, commit, epoch, files);
       const prep = await w.call("prepare_commit", {
         lease_id: lease,
         version_id: vid,
         manifest_key: key,
       });
       expect(prep.status).toBe(200);
-      w.git.refs.set("develop", commit);
+      w.git.refs.set(w.channel === "shadow" ? "cf/shadow" : "develop", commit);
       expect((await w.call("ref_updated", { lease_id: lease, version_id: vid })).status).toBe(200);
       if (outcome === "revert") {
         const f = await w.call("flip", { lease_id: lease, version_id: vid, expected_epoch: epoch });
@@ -219,7 +250,9 @@ describe("#877 (a): done(unchanged) after a hold alerts", () => {
     const w = new World();
     const { rollbackId } = await modifyAndAdd(w);
     expect(await runRollbackJob(w)).toBe("held");
-    w.git.writeDevelop({ [themePath("gamma")]: null }, "human");
+    // #1067: the held prod rollback committed nothing, so the human PR puts
+    // beta back too (develop = Vp again).
+    w.git.writeDevelop({ [themePath("gamma")]: null, [themePath("beta")]: "beta-1" }, "human");
     expect((await w.call("retry_rollback", { rollback_id: rollbackId })).status).toBe(200);
     expect(await runRollbackJob(w)).toBe("unchanged");
     const s = w.state();

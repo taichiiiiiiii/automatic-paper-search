@@ -15,7 +15,9 @@ const memory = (w: World) => (w.pub as unknown as { state: PublisherState }).sta
 
 async function bootstrap(w: World) {
   await w.enqueueIngest();
-  expect(await w.runJob()).toBe("ingest:flipped-no-commit");
+  expect(await w.runJob()).toBe(
+    w.channel === "shadow" ? "ingest:flipped" : "ingest:flipped-no-commit",
+  );
 }
 
 /** Vp, then bad versions {modify beta, add gamma}, then rollback(Vp). */
@@ -57,14 +59,15 @@ async function commitPartialRevert(
   if (reg.status !== 200) return { lease, vid, reg, commit: null };
   const tree = new Map([...w.git.tree(T)].filter(([p]) => !isServedRepoPath(p)));
   for (const [p, v] of built.files) tree.set(p, v);
-  const commit = w.git.commit([T], tree, "publisher[bot]");
+  const parents = w.channel === "shadow" ? [w.git.tip("cf/shadow"), T] : [T];
+  const commit = w.git.commit(parents, tree, "publisher[bot]");
   expect(
     (
       await w.call("ledger_created", {
         lease_id: lease,
         version_id: vid,
         commit_sha: commit,
-        parent_shas: [T],
+        parent_shas: parents,
         commit_tree: fakeTreeId(tree),
       })
     ).status,
@@ -74,7 +77,7 @@ async function commitPartialRevert(
     (await w.call("prepare_commit", { lease_id: lease, version_id: vid, manifest_key: key }))
       .status,
   ).toBe(200);
-  w.git.refs.set("develop", commit);
+  w.git.refs.set(w.channel === "shadow" ? "cf/shadow" : "develop", commit);
   expect((await w.call("ref_updated", { lease_id: lease, version_id: vid })).status).toBe(200);
   return { lease, vid, reg, commit };
 }
@@ -155,7 +158,8 @@ describe("#876 (1): one revert plan, the same end state on both sides", () => {
     }
     await w2.call("done", { lease_id: c2.body.lease_id, outcome: "retry" });
 
-    const w3 = new World();
+    // #1067 (D-57-40): a committed partial Vr exists only on shadow.
+    const w3 = new World({ channel: "shadow" });
     await modifyAndAdd(w3);
     const { lease } = await commitPartialRevert(w3, { [themePath("beta")]: "beta-1" }, (t) =>
       passedGate(t, "ingest"),
@@ -170,6 +174,9 @@ describe("#876 (1): one revert plan, the same end state on both sides", () => {
   });
 });
 
+// #1067 (D-57-40): on prod a Vr serves exactly a published version (its
+// evidence, no Container verdict), so a partial or gate-bound Vr exists only
+// on shadow. The shared rules below keep their meaning there.
 describe("#876 (2)(3): a rollback job's version needs a passed gate verdict", () => {
   it("register_version of a rollback job refuses a missing, failed or other-tip verdict", async () => {
     const cases: Array<[(t: string) => unknown, number, string]> = [
@@ -187,7 +194,7 @@ describe("#876 (2)(3): a rollback job's version needs a passed gate verdict", ()
       [(t) => ({ ...passedGate(t, "ingest"), schema: "other" }), 400, "bad_gate"],
     ];
     for (const [gate, status, error] of cases) {
-      const w = new World();
+      const w = new World({ channel: "shadow" });
       await modifyAndAdd(w);
       const { reg } = await commitPartialRevert(w, { [themePath("beta")]: "beta-1" }, gate);
       expect([reg.status, reg.body.error], error).toEqual([status, error]);
@@ -195,7 +202,7 @@ describe("#876 (2)(3): a rollback job's version needs a passed gate verdict", ()
   });
 
   it("retry_rollback's job must gate in the ingest form (the first run may use either)", async () => {
-    const w = new World();
+    const w = new World({ channel: "shadow" });
     const { rollbackId } = await modifyAndAdd(w);
     // first run: a publish-form verdict (T + the restore overlay) is accepted
     const first = await commitPartialRevert(w, { [themePath("beta")]: "beta-1" }, (t) =>
@@ -222,7 +229,7 @@ describe("#876 (2)(3): a rollback job's version needs a passed gate verdict", ()
   });
 
   it("done(held) refuses a committed partial revert without a G1..G10-passed verdict", async () => {
-    const w = new World();
+    const w = new World({ channel: "shadow" });
     const { rollbackId } = await modifyAndAdd(w);
     const { lease, vid } = await commitPartialRevert(w, { [themePath("beta")]: "beta-1" }, (t) =>
       passedGate(t, "ingest"),
@@ -239,7 +246,7 @@ describe("#876 (2)(3): a rollback job's version needs a passed gate verdict", ()
   });
 
   it("flip of a rollback job's version re-checks the verdict", async () => {
-    const w = new World();
+    const w = new World({ channel: "shadow" });
     await bootstrap(w);
     const vp = w.pointer().version_id!;
     await w.enqueuePublish("modify", "beta", "beta-bad");

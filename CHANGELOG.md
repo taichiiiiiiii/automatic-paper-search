@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 本番を前の公開版に戻す仕事と Vr の規則（本番は閉じたまま。Refs #1067）
+
+- 段階 4 の prod のロールバックの仕事（`apps/api/src/publisher/prod-rollback.ts`）。影のロールバックの仕事と同じ状態の機械で、develop へは fast-forward の commit だけ。既定は確かめだけ（dry run）。src のどこからも呼ばれず、DO も prod を断る（`prodClosed1054.test.ts` と CI の束の確かめ `prod-rollback-job`）。
+- Vr の規則（design 57 D-57-40）: prod の Vr は、戻す先の公開済みの版のバイトそのもの（DO が固定した `files_sha256`）でなければ登録・commit・切り替えできない（`rollback_evidence_required`・`rollback_bytes_not_target` など）。Container の判定は使わない。集計もその版のもの。戻すテーマの外に違いがあれば止まって知らせる。
+- 内部の op `prod_rollback_inspect`（読むだけ）。影の動き・要求・記録・知らせは変えていない。この規則で落ちた prod の形のロールバックのテスト 16 本のうち、部分の revert と gate を見る 9 本は影の世界に移し、7 本は試験の道具を本物の仕事に合わせて prod のまま残した。
+- runbook: 本番を戻すとき `pages-rollback.yml` と prod のロールバックの仕事のどちらを使うか。
+
 ### Fixed — 本番に公開する仕事の待ち・やり直しの残り（#1066 のレビューの low、本番は閉じたまま。Refs #1067）
 
 - 同じ依頼の commit 中・commit 済みの版があるとき、仕事が新しく作り直すのは、その回の develop の確かめ（`ref_observed`）が「develop に無い」と決めたときだけ。確かめが失敗した（GitHub の 5xx・答えが無い・断られた）ときは待つ（`defer`）。前は確かめの失敗を `retry` にし、3 回で依頼を失敗にした。

@@ -728,6 +728,19 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 - ☐ watchdog: 取り消しの記録（notice）がある `pages` / `regen-themes` / `theme-feeds` の `cancelled` は知らせない。記録の無い `cancelled` は知らせる。
 - ☐ 後始末: 凍結を解き、`pages.yml` を実行して、本番が develop の内容に戻ったことを確かめる。取り消した run のデータが含まれることも確かめる。
 
+### 本番のロールバックはどちらを使うか（#1067、design 57 §19.7.8）
+
+段階 4（Cloudflare から本番に公開する）が始まると、本番を戻す道が 2 つになります。**今は本番は Cloudflare では閉じたまま**なので、使えるのは今まで通り `pages-rollback.yml` だけです。
+
+| 戻したい版 | 使う道 | 何が戻るか |
+|---|---|---|
+| GitHub が公開した版（最初の Cloudflare の公開より前） | `pages-rollback.yml`（上の手順） | Pages の配る中身だけ。develop は動かない（先に develop を直すか止める） |
+| Cloudflare が公開した版（Publisher DO が記録した prod の版） | prod のロールバックの仕事（`prod-rollback.ts`、prod を開くまで呼べない） | 指し先がすぐその版に戻り、仕事が develop に前向きの commit Vr を足す（develop の履歴は書き換えない） |
+
+- prod のロールバックの仕事は、戻す先の版の**公開されていたバイトそのもの**を develop に戻します。悪い版の後に**別のテーマ**が公開された、bot が配るファイルを変えた、という場合は何も書かずに止まって（`stuck`）知らせます（後から来たものを巻き戻さない）。そのときは、直したテーマを新しく公開するか、Pages のロールバックを使う。
+- 始められるのは運用者だけ。既定は確かめだけ（`apply` なし: 何をするかを答えるだけで、何も書かない。答えは成功と読めない `ok: false, stage: "dry_run"`）。書くのは `apply: true` のときだけ。
+- 両方の道を同時に使わない。Cloudflare の版を戻している間（`rollbacks` に `reverting` がある間）に `pages-rollback.yml` を流すと、どちらが配っているか分からなくなる。
+
 ## 運用: 削除・訂正の依頼
 
 - 窓口は GitHub の非公開の報告（[Report a vulnerability](https://github.com/taichiiiiiiii/automatic-paper-search/security/advisories/new)、リポジトリ設定で有効化済み）。公開の Issue は誤りの報告用（design 51 D2＝A、2026-10-11）。

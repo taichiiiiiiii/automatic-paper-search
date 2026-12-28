@@ -86,6 +86,7 @@ import {
   pointerOf,
   prepareCommit,
   prepareCommitBlocked,
+  prodRollbackInspect,
   type RollbackRequest,
   type RuleContext,
   type RuleResult,
@@ -176,6 +177,10 @@ export const PUBLISHER_INTERNAL_OPS = [
   // it: the claim of ITS request's prod item. Prod only, so with STAGE3_CHANNELS = shadow it
   // answers 400 `channel_not_allowed` and touches nothing.
   "claim_request",
+  // #1067: only the stage-4 prod rollback job (prod-rollback.ts, unreachable from src) calls
+  // it: a read of one prod rollback record and its rows; writes nothing. Prod only, so with
+  // STAGE3_CHANNELS = shadow it answers 409 `channel_not_allowed`.
+  "prod_rollback_inspect",
 ] as const;
 export type PublisherInternalOp = (typeof PUBLISHER_INTERNAL_OPS)[number];
 const ALL_OPS: readonly string[] = [...PUBLISHER_OPS, ...PUBLISHER_INTERNAL_OPS];
@@ -551,6 +556,8 @@ export class Publisher {
         return this.readOnly((s) => rollbackRunPrecheck(s, this.ctx(), body));
       case "rollback_plan_input":
         return this.readOnly((s) => rollbackPlanInput(s, this.ctx(), lease, body));
+      case "prod_rollback_inspect":
+        return this.readOnly((s) => prodRollbackInspect(s, this.ctx(), body));
       case "drill_skip_flip":
         return this.apply((s) => drillSkipFlip(s, this.ctx(), lease, body));
       case "pointer_read":
