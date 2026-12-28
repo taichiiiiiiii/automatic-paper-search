@@ -827,7 +827,7 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 - **まだ確かめていない**: (a) Cloudflare の Container（1/2 vCPU）で固定の形が同じ判定を同じくらいの時間で出すか（コードの写しと G8 の時間・メモリ）。(b) V の起動・T の先取り・候補の受け渡しの時間と、Container の数が倍になったときの起動。(c) 同じ uid（と docs では別 uid も）の `/proc` の読みが Cloudflare でもできるか（docs からはできる見込み）。(d) Container の中で `unshare`・`setpriv` が使えるか。
 - **本番の最小の確かめ**（どれも影だけ、公開に触れない）:
   - **L1（PR-c、固定の形の A/B）**: PR-a を配備した後、同じ配備・同じ slot・同じ T で、ゲートのある影の run を `gate.code: "tree"` と `"image"` で続けて 1 回ずつ（Semantic Segmentation の quick の引数、監査済みでないテーマ）。合格: 両方 `pass`、`tree`・`files_sha256` が同じ、`gate_verdict.ms` の差が 10 s 以内、release の object の数が同じ。
-  - **L2（PR-f、verify）**: A と V の組を 1 回。合格: V の判定・tree・files_sha256 が A のゲート（観察のために影の間は残す）と同じ、A の summary から V の summary まで 30 s 以内、V の版の目録に印がある。続けて影で 10 組の一致を記録する。
+  - **L2（PR-f、verify）**: A と V の組を 1 回。合格: V の判定・tree・files_sha256 が A のゲート（観察のために影の間は残す）と同じ、A の summary から V の summary まで 30 s 以内（2026-12-28 の実測では約 60 s。V のゲートだけで約 54 s かかるので、この線はどの形でも満たせない。代わりに「開始 → V の判定」を A だけの形と比べる。ゲートを V へ移した形は CLI の後 63.0 s、A だけの形は 66.1 s で、延びていない。#1052）、V の版の目録に印がある。続けて影で 10 組の一致を記録する。
   - **L0（任意・参考）**: 動いている影の run に `wrangler containers ssh <INSTANCE_ID> -- sh -c '…'` で、`id`・`/proc/self/status` の Cap 行・`setpriv` で uid 65534 に落としてから `/proc/1/environ` を読む・`unshare -Urn true` を 1 回だけ流し、docs の記述（どの user も root の capabilities）を確かめる。秘密を使わず数秒。推奨の判断には要らない。
 
 ### 19.6 推奨と PR の分け方（順番）
