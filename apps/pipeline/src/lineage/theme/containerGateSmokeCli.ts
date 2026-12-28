@@ -266,6 +266,13 @@ export async function main(argv: readonly string[]): Promise<number> {
     );
   }
   process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(r.summary)}\n`);
+  // #1061: the gate's stage times and G8's vitest workers (CI A/B evidence; numbers only).
+  process.stdout.write(
+    `PAPERPILOT_GATE_TIMING ${JSON.stringify({
+      stages_ms: ("stages_ms" in r ? r.stages_ms : undefined) ?? null,
+      vitest_workers: ("vitest_workers" in r ? r.vitest_workers : undefined) ?? null,
+    })}\n`,
+  );
   // #890: a passing verdict's release as read back from the gated tree's objects.
   if (r.release !== null) {
     const bytes = r.release.objects.reduce((n, o) => n + o.bytes.byteLength, 0);
@@ -540,6 +547,13 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
     })}\n`,
   );
   process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(r.summary)}\n`);
+  // #1061: the gate's stage times and G8's vitest workers (CI A/B evidence; numbers only).
+  process.stdout.write(
+    `PAPERPILOT_GATE_TIMING ${JSON.stringify({
+      stages_ms: ("stages_ms" in r ? r.stages_ms : undefined) ?? null,
+      vitest_workers: ("vitest_workers" in r ? r.vitest_workers : undefined) ?? null,
+    })}\n`,
+  );
   // #1044 (prefetch): the order the stub saw (T before the first manifest GET).
   process.stdout.write(`PAPERPILOT_VERIFY_REQUESTS ${JSON.stringify(requests)}\n`);
   if (r.release !== null && r.candidate !== null) {

@@ -16,6 +16,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 - CI の `wrangler deploy --dry-run` の出力に、prod の仕事・driver・develop の client の文字列が入っていないことを確かめる。
 - develop の動く頻度を履歴から数え、公開の失敗を減らす案を比べた（design 57 D-57-39、作るのは後）。
 
+### Changed — Container ゲートの G8 を使える CPU の数の vitest worker で回す（Refs #1061）
+
+- Container のゲートだけ、G8 の data test のコマンドに `VITEST_MAX_WORKERS` = 使える CPU（`availableParallelism` と cgroup の上限の小さい方、最大 4）を渡す。cgroup が読めない・2 CPU 未満なら今と同じ vitest の既定（standard-3 では 1）。テスト・順・合格の条件と GitHub の経路は変えない
+- 計算の行に `from=cgroup|vitest`、run の要約に `timing.gate_vitest_workers` を残す
+- CI（2 CPU・8 GiB の cgroup、本物の image）で G8 が 1 worker の 34.8〜54.9 s から 2 worker の 20.8〜41.7 s へ、runner ごとの中央値で −11.6〜−14.3 s。2 worker の 16 回はすべて pass（本数を記録した 6 回はどれも 979 本）、メモリの最大は 1.89 GiB（design 57 §19.7.6）
+
 ### Added — 確かめた版を本番に公開する仕事（本番は閉じたまま。Refs #1058）
 
 - `apps/api/src/publisher/prod-publish.ts`: V（verify の run）が合格した版を、証（`proveVerifyProvenance`）・空の `aggregates_unverified`・新しさの証と一緒に本番向けに登録し、develop へ commit（親は T の 1 つ、fast-forward だけ）して切り替える仕事。状態の機械は影の仕事と同じ DO の op で、commit の順番は影と共有する（影の要求の本文は今と同じ）。develop へ書く client（`prod-commit.ts`）は prod の channel を渡されないと作れず、書き込みのたびにも断る。

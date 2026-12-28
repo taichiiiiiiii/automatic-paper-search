@@ -86,7 +86,11 @@ import {
 } from "@paperpilot/core/served-paths";
 import type { GateMode, GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
-import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
+import {
+  isDataOnlyTestCommand,
+  promoteChildEnv,
+  type SpawnFn,
+} from "../../release/promoteHooks.js";
 // #1027 S4: containerGateCode.ts (and the TypeScript scanner it loads) is
 // imported only by the image form (execRootFor); the tree form never loads it.
 import type { GateCodeReason } from "./containerGateCode.js";
@@ -664,20 +668,98 @@ export function linkWorkspaceDeps(appRoot: string, tree: string): void {
   }
 }
 
+/** #1061: the most vitest workers G8 gets in the Container (memory bound, see design 57 §19.7.6). */
+export const GATE_VITEST_MAX_WORKERS = 4;
+
+const readCgroupFile = (read: (path: string) => string, path: string): string | null => {
+  try {
+    const text = read(path).trim();
+    return /^[0-9a-z -]{1,40}$/.test(text) ? text : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * #1061: the CPUs the cgroup lets this process use, in whole CPUs (floor):
+ * v2 `cpu.max` (`<quota|max> <period>`), else v1 `cfs_quota_us` /
+ * `cfs_period_us` (-1 = no quota). `Infinity` = readable, no quota; null =
+ * neither file is readable or the content is not that shape.
+ */
+export function cgroupCpuLimit(
+  read: (path: string) => string = (p) => readFileSync(p, "utf-8"),
+): number | null {
+  const whole = (quota: string, period: string): number | null => {
+    if (!/^[1-9][0-9]{0,12}$/.test(period)) return null;
+    if (quota === "max" || quota === "-1") return Number.POSITIVE_INFINITY;
+    if (!/^[1-9][0-9]{0,12}$/.test(quota)) return null;
+    return Math.floor(Number(quota) / Number(period));
+  };
+  const v2 = readCgroupFile(read, "/sys/fs/cgroup/cpu.max");
+  if (v2 !== null) {
+    const m = /^(max|[0-9]+) ([0-9]+)$/.exec(v2);
+    return m === null ? null : whole(m[1]!, m[2]!);
+  }
+  const quota = readCgroupFile(read, "/sys/fs/cgroup/cpu/cpu.cfs_quota_us");
+  const period = readCgroupFile(read, "/sys/fs/cgroup/cpu/cpu.cfs_period_us");
+  return quota === null || period === null ? null : whole(quota, period);
+}
+
+/**
+ * #1061: how many vitest workers the Container gate gives G8: the usable
+ * CPUs — the smaller of what node may run on (`os.availableParallelism`:
+ * the affinity mask; node 24 also folds the cgroup quota in) and the cgroup
+ * quota — at most {@link GATE_VITEST_MAX_WORKERS}. null = leave vitest's own
+ * default (`max(cpus - 1, 1)`, what every gate used before #1061): when the
+ * cgroup cannot be read, node's count is not a positive integer, or fewer
+ * than 2 CPUs are usable.
+ */
+export function gateVitestWorkers(
+  read: (path: string) => string = (p) => readFileSync(p, "utf-8"),
+  cpusOf: () => number = availableParallelism,
+): number | null {
+  const limit = cgroupCpuLimit(read);
+  if (limit === null) return null;
+  let cpus: number;
+  try {
+    cpus = cpusOf();
+  } catch {
+    return null;
+  }
+  if (!Number.isInteger(cpus) || cpus < 1) return null;
+  const n = Math.min(cpus, limit, GATE_VITEST_MAX_WORKERS);
+  return n >= 2 ? n : null;
+}
+
+/** #1061: the worker count G8's vitest uses: ours, else vitest's own rule; null = unknown. */
+export function effectiveVitestWorkers(
+  workers: number | null,
+  cpusOf: () => number = availableParallelism,
+): number | null {
+  if (workers !== null) return workers;
+  try {
+    const n = cpusOf();
+    return Number.isInteger(n) && n > 0 ? Math.max(n - 1, 1) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * #1033: one log line naming the compute the gate phase sees, to compare
  * Container instance sizes (standard-1 vs standard-3). `cpus` is what node
  * reports (`os.availableParallelism`), `cpu.max` the cgroup quota as the
  * kernel wrote it (v2 `cpu.max`, v1 `cfs_quota_us cfs_period_us`; `n/a` when
- * unreadable), `vitest_workers` the worker count vitest 4 uses for the gated
- * tree's `vitest run` (no `maxWorkers` is configured anywhere; its rule is
- * `max(cpus - 1, 1)`, or the `VITEST_MAX_WORKERS` env when set). Numbers
- * only, no env dump, and it never throws: a failed read prints `n/a`.
+ * unreadable), `vitest_workers` the worker count G8's `vitest run` uses
+ * (#1061: {@link gateVitestWorkers}, `from=cgroup`; else vitest 4's default
+ * `max(cpus - 1, 1)`, `from=vitest` — no `maxWorkers` is configured
+ * anywhere). Numbers only, no env dump, and it never throws: a failed read
+ * prints `n/a`.
  */
 export function gateComputeLine(
   read: (path: string) => string = (p) => readFileSync(p, "utf-8"),
   cpusOf: () => number = availableParallelism,
-  env: NodeJS.ProcessEnv = process.env,
+  workers: number | null = gateVitestWorkers(read, cpusOf),
 ): string {
   let cpus: number | null = null;
   try {
@@ -686,25 +768,15 @@ export function gateComputeLine(
   } catch {
     cpus = null;
   }
-  const readOne = (path: string): string | null => {
-    try {
-      const text = read(path).trim();
-      return /^[0-9a-z ]{1,40}$/.test(text) ? text : null;
-    } catch {
-      return null;
-    }
-  };
-  let cpuMax = readOne("/sys/fs/cgroup/cpu.max");
+  let cpuMax = readCgroupFile(read, "/sys/fs/cgroup/cpu.max");
   if (cpuMax === null) {
-    const quota = readOne("/sys/fs/cgroup/cpu/cpu.cfs_quota_us");
-    const period = readOne("/sys/fs/cgroup/cpu/cpu.cfs_period_us");
+    const quota = readCgroupFile(read, "/sys/fs/cgroup/cpu/cpu.cfs_quota_us");
+    const period = readCgroupFile(read, "/sys/fs/cgroup/cpu/cpu.cfs_period_us");
     cpuMax = quota !== null && period !== null ? `${quota} ${period}` : null;
   }
-  const fromEnv = /^[1-9][0-9]{0,3}$/.test(env.VITEST_MAX_WORKERS ?? "")
-    ? Number(env.VITEST_MAX_WORKERS)
-    : null;
-  const workers = fromEnv ?? (cpus === null ? null : Math.max(cpus - 1, 1));
-  return `container-gate: compute cpus=${cpus ?? "n/a"} cpu.max=${cpuMax ?? "n/a"} vitest_workers=${workers ?? "n/a"}\n`;
+  const used = effectiveVitestWorkers(workers, () => cpus ?? Number.NaN);
+  const from = workers !== null ? "cgroup" : "vitest";
+  return `container-gate: compute cpus=${cpus ?? "n/a"} cpu.max=${cpuMax ?? "n/a"} vitest_workers=${used ?? "n/a"} from=${from}\n`;
 }
 
 /** How the Container runs one gate command (see the module comment); null = refused. */
@@ -817,6 +889,25 @@ export function gateCommandEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
+ * #1061: the env of one gate command: {@link gateCommandEnv}, and for G8's
+ * data-test commands (exactly `dataOnlyTestCommand`, nothing else) vitest's
+ * own `VITEST_MAX_WORKERS` = `workers` ({@link gateVitestWorkers}). No other
+ * command gets it, and an inherited value never reaches any command: with
+ * `workers` null every command runs on vitest's default as before #1061.
+ * The command line, the files and their order do not change.
+ */
+export function gateCommandEnvFor(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  workers: number | null,
+): NodeJS.ProcessEnv {
+  const out = gateCommandEnv(env);
+  delete out.VITEST_MAX_WORKERS;
+  if (workers !== null && isDataOnlyTestCommand(argv)) out.VITEST_MAX_WORKERS = String(workers);
+  return out;
+}
+
+/**
  * The gate's spawner in the Container (stdout → stderr; never a secret:
  * promote's env filter, and no `PAPERPILOT_*`: #895). #886 review: each command is killed at `deadline`
  * (the gate's own budget); `timedOut()` then says so, and the caller
@@ -827,6 +918,8 @@ export function containerGateSpawn(
   appRoot: string,
   write: (line: string) => void = (line) => process.stderr.write(line),
   deadline: number = Date.now() + GATE_RUN_TIMEOUT_MS,
+  /** #1061: G8's vitest workers (null = vitest's default). */
+  vitestWorkers: number | null = gateVitestWorkers(),
 ): SpawnFn & { timedOut: () => boolean } {
   let timedOut = false;
   const spawn = ((argv, { cwd }) => {
@@ -846,7 +939,7 @@ export function containerGateSpawn(
     }
     const r = runGroupKilled(m.bin, m.args, {
       cwd: m.cwd,
-      env: gateCommandEnv(process.env),
+      env: gateCommandEnvFor(argv, process.env, vitestWorkers),
       deadline,
     });
     if (r.timedOut) {
@@ -1294,6 +1387,8 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   release: ReleaseBundle | null;
   /** #570: ms per gate stage as far as the gate got (report only). */
   stages_ms?: GateStages;
+  /** #1061: the vitest workers G8 ran with (absent before the gate phase). */
+  vitest_workers?: number;
 }> {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((line: string) => process.stderr.write(line));
@@ -1303,6 +1398,8 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
   // #889: each phase as far as it got.
   const phases: GatePhases = { ...NO_PHASES };
   const stages: GateStages = {};
+  // #1061: the vitest workers G8 ran with, once the gate phase started (report only).
+  let vitestWorkers: number | null = null;
   const onStage = (id: keyof GateStages, ms: number) => {
     stages[id] = (stages[id] ?? 0) + ms;
   };
@@ -1315,6 +1412,7 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       summary: gateVerdictSummary(null, now() - started, reason, phases, shape),
       release: null,
       stages_ms: stages,
+      ...(vitestWorkers !== null ? { vitest_workers: vitestWorkers } : {}),
     };
   };
   let parent: string | null = null;
@@ -1356,12 +1454,15 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
     Object.assign(phases, outcome.phases);
     if (!outcome.ok) throw outcome.error;
     const { repo, commit } = outcome;
+    // #1061: G8's vitest workers from the usable CPUs (null = vitest's default).
+    const workers = gateVitestWorkers();
     const spawn =
       opts.spawn ??
       containerGateSpawn(
         opts.appRoot,
         undefined,
         Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
+        workers,
       );
     const eventTime =
       opts.eventTime ?? `${new Date(Math.floor(now() / 1000) * 1000).toISOString().slice(0, 19)}Z`;
@@ -1378,7 +1479,8 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       log("container-gate: egress locked for the gate phase\n");
     }
     // #1033: the compute this gate phase runs on (stderr only; no record).
-    log(gateComputeLine());
+    vitestWorkers = effectiveVitestWorkers(workers);
+    log(gateComputeLine(undefined, undefined, workers));
     const gateStarted = now();
     const verdict = await runGate({
       repo,
@@ -1418,6 +1520,7 @@ export async function runContainerGate(opts: ContainerGateOptions): Promise<{
       summary: gateVerdictSummary(reported, now() - started, null, phases, shape),
       release,
       stages_ms: stages,
+      ...(vitestWorkers !== null ? { vitest_workers: vitestWorkers } : {}),
     };
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
@@ -1528,12 +1631,16 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
   release: ReleaseBundle | null;
   /** #570: ms per gate stage as far as the gate got (report only). */
   stages_ms?: GateStages;
+  /** #1061: the vitest workers G8 ran with (absent before the gate phase). */
+  vitest_workers?: number;
 }> {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((line: string) => process.stderr.write(line));
   const started = now();
   const phases: GatePhases = { ...NO_PHASES };
   const stages: GateStages = {};
+  // #1061: the vitest workers G8 ran with, once the gate phase started (report only).
+  let vitestWorkers: number | null = null;
   const onStage = (id: keyof GateStages, ms: number) => {
     stages[id] = (stages[id] ?? 0) + ms;
   };
@@ -1544,6 +1651,7 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
       summary: gateVerdictSummary(null, now() - started, reason, phases, SEQUENTIAL_RUN, "ingest"),
       release: null,
       stages_ms: stages,
+      ...(vitestWorkers !== null ? { vitest_workers: vitestWorkers } : {}),
     };
   };
   const req = opts.request;
@@ -1608,12 +1716,15 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
     );
     const base = chain[0]!;
     const tip = chain[chain.length - 1]!;
+    // #1061: G8's vitest workers from the usable CPUs (null = vitest's default).
+    const workers = gateVitestWorkers();
     const spawn =
       opts.spawn ??
       containerGateSpawn(
         opts.appRoot,
         undefined,
         Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
+        workers,
       );
     // #895: both trees are restored; lock the egress before T's code runs.
     if (opts.lockEgress !== null) {
@@ -1627,7 +1738,8 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
       log("container-gate: egress locked for the gate phase\n");
     }
     // #1033: the compute this gate phase runs on (stderr only; no record).
-    log(gateComputeLine());
+    vitestWorkers = effectiveVitestWorkers(workers);
+    log(gateComputeLine(undefined, undefined, workers));
     const gateStarted = now();
     const verdict = await runGate({
       repo,
@@ -1669,6 +1781,7 @@ export async function runContainerIngestGate(opts: ContainerIngestGateOptions): 
       ),
       release,
       stages_ms: stages,
+      ...(vitestWorkers !== null ? { vitest_workers: vitestWorkers } : {}),
     };
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
@@ -1821,12 +1934,16 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
   /** The event time read from P (null when not read). */
   eventTime: string | null;
   stages_ms?: GateStages;
+  /** #1061: the vitest workers G8 ran with (absent before the gate phase). */
+  vitest_workers?: number;
 }> {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((line: string) => process.stderr.write(line));
   const started = now();
   const phases: GatePhases = { ...NO_PHASES };
   const stages: GateStages = {};
+  // #1061: the vitest workers G8 ran with, once the gate phase started (report only).
+  let vitestWorkers: number | null = null;
   const onStage = (id: keyof GateStages, ms: number) => {
     stages[id] = (stages[id] ?? 0) + ms;
   };
@@ -1841,6 +1958,7 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
       candidate,
       eventTime,
       stages_ms: stages,
+      ...(vitestWorkers !== null ? { vitest_workers: vitestWorkers } : {}),
     };
   };
   const req = opts.request;
@@ -1923,12 +2041,15 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
     log(
       `container-gate: replay of ${req.promoted} on ${req.tip}: ${candidate.themeFiles.length} theme file(s) in ${candidate.allowed.join(", ")}, ${candidate.aggregates.length} aggregate(s) rebuilt, event time ${eventTime}\n`,
     );
+    // #1061: G8's vitest workers from the usable CPUs (null = vitest's default).
+    const workers = gateVitestWorkers();
     const spawn =
       opts.spawn ??
       containerGateSpawn(
         opts.appRoot,
         undefined,
         Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
+        workers,
       );
     // #895: T and P are restored; lock the egress before T's code runs.
     if (opts.lockEgress !== null) {
@@ -1942,7 +2063,8 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
       log("container-gate: egress locked for the gate phase\n");
     }
     // #1033: the compute this gate phase runs on (stderr only; no record).
-    log(gateComputeLine());
+    vitestWorkers = effectiveVitestWorkers(workers);
+    log(gateComputeLine(undefined, undefined, workers));
     const gateStarted = now();
     const verdict = await runGate({
       repo,
@@ -1981,6 +2103,7 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
       candidate,
       eventTime,
       stages_ms: stages,
+      ...(vitestWorkers !== null ? { vitest_workers: vitestWorkers } : {}),
     };
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
@@ -2398,6 +2521,8 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
   candidate: ReplayCandidate | null;
   eventTime: string | null;
   stages_ms?: GateStages;
+  /** #1061: the vitest workers G8 ran with (absent before the gate phase). */
+  vitest_workers?: number;
   /** #1044 (prefetch): only for a prefetch run. */
   wait?: VerifyWaitStats;
 }> {
@@ -2411,6 +2536,8 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
   let wait: VerifyWaitStats | undefined;
   const phases: GatePhases = { ...NO_PHASES };
   const stages: GateStages = {};
+  // #1061: the vitest workers G8 ran with, once the gate phase started (report only).
+  let vitestWorkers: number | null = null;
   const onStage = (id: keyof GateStages, ms: number) => {
     stages[id] = (stages[id] ?? 0) + ms;
   };
@@ -2425,6 +2552,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       candidate,
       eventTime,
       stages_ms: stages,
+      ...(vitestWorkers !== null ? { vitest_workers: vitestWorkers } : {}),
       ...(wait !== undefined ? { wait } : {}),
     };
   };
@@ -2579,12 +2707,15 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
     log(
       `container-gate: verify on ${req.tip}: ${candidate.themeFiles.length} theme file(s) in ${candidate.allowed.join(", ")}, ${candidate.aggregates.length} aggregate(s) rebuilt, event time ${eventTime}\n`,
     );
+    // #1061: G8's vitest workers from the usable CPUs (null = vitest's default).
+    const workers = gateVitestWorkers();
     const spawn =
       opts.spawn ??
       containerGateSpawn(
         opts.appRoot,
         undefined,
         Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
+        workers,
       );
     // #895: everything is fetched; lock the egress before the gate runs.
     if (opts.lockEgress !== null) {
@@ -2597,7 +2728,8 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       if (!locked) return fail("egress_lock_failed", "the run-result host did not lock the egress");
       log("container-gate: egress locked for the gate phase\n");
     }
-    log(gateComputeLine());
+    vitestWorkers = effectiveVitestWorkers(workers);
+    log(gateComputeLine(undefined, undefined, workers));
     const gateStarted = now();
     const verdict = await runGate({
       repo,
@@ -2635,6 +2767,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       candidate,
       eventTime,
       stages_ms: stages,
+      ...(vitestWorkers !== null ? { vitest_workers: vitestWorkers } : {}),
       ...(wait !== undefined ? { wait } : {}),
     };
   } catch (e) {
