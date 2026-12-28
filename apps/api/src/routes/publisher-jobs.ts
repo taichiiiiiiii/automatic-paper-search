@@ -190,7 +190,7 @@ export function createPublisherJobsHandler(
         out.stage === "input"
           ? 400
           : out.stage === "release"
-            ? out.error === "replay_release"
+            ? out.error === "replay_release" || out.error === "verify_release"
               ? 409
               : 422
             : 409;

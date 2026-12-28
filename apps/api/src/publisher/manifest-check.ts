@@ -171,6 +171,8 @@ export async function checkVersionManifest(
   if (m.build_epoch !== row.build_epoch) reasons.push("build_epoch differs from the DO row");
   // #992: a replay run's release is a measurement, never a version.
   if (Object.hasOwn(m, "replay")) reasons.push("a replay release is never registered");
+  // #1044: nor a verify run's (how one may count is stage 4's PR-e).
+  if (Object.hasOwn(m, "verify")) reasons.push("a verify release is never registered");
   // #947 (D-57-28): a version whose build computed embeddings needs an
   // x64-vnni Container; prod also refuses a manifest from before the field
   // (shadow keeps reading its history). Other kinds compute none: only the

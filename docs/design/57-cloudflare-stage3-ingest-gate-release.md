@@ -672,6 +672,11 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 | D-57-31 | Container の判定を T のコードから守る形（#1011 の 4、§19） | ★ a. ゲートのコードを image に固定し T をデータとして扱う（コマンドは image のコードの写しの上で T の `data/`・`schemas/` だけを読む。閉包は image のコードが T を読むだけで作り、違えば判定しない）。外のデータを読む生成の run（A）とは別に新しく起動した verify の run（V）が固定の形でゲートをかけ、prod は V の版だけを受ける / b. 固定の形だけ（V なし） / c. 別の uid・VM の中の名前空間 / d. GitHub の runner でゲートを回し直す | ★ a | c は docs で守りにならない（`durable_object` のポリシーではどの user も root の capabilities）うえ、T のコードは G5〜G8 の結果を正当に決めるので通り道を分けても判定は T のコードのまま。d は公開の前に 2〜3.5 分足し GitHub に頼る。b は外のデータを読む CLI と判定・版の書き手が同じ VM に残る（GitHub は generate と promote が別の job）。a は spike（run 52081721260）で今と同じ判定・同じバイト、T のコードは動かない。5 分への影響はほぼ無い（V は T を先に取り、ゲートを A から移す）。公開の基準に触れない |
 | D-57-32 | 集計 3 つの独立の確かめ（D-57-21 を開く条件、#1011 の 5、§19） | ★ a. D-57-31 の V が作った集計を確かめ済みとする（Worker が V の印・候補の object が A の目録と同じ・T が develop 上で新しいことを照らした版だけ。`aggregates_unverified` を空にする）。V でない Container の版は今のまま 409 / b. Worker で集計 3 つを作り直す / c. GitHub の runner の `measureCommit` / d. 公開の後に確かめて違えば巻き戻す | ★ a | V は外のデータを読まず image のコードだけが動く VM で、内容で名指した入力から作るので、D-57-21 の「Container だけが言う集計」（外のデータを読んだ A の言葉）に当たらない。b は `lineage-quality-v1.json` が 57 MB を読み 128 MB の isolate に今のコードでは収まる保証が無く、書き直しが要る。本番 Worker は develop から配備されるので image より強い信頼でもない。c は 2〜3.5 分を足す。d は D-57-21 に反する。image のコードの誤りは a・b・c のどれでも同じ誤りになる（違う実装でないと見つからない）ことは残る |
 | D-57-33 | 影の版を見る preview の配り方（#1025、PR8f-2） | ★ a. 同じ Pages project の preview（枝 `cf-shadow`）に、repo の外で作った束と Pages の設定（binding は `env.preview` だけ）を手動の workflow で配り、前後で本番の設定の指紋と本番の URL の応答を比べる / b. 別の Pages project を作ってそこに配る / c. Pages の API で preview の設定（`deployment_configs.preview`）を直接書き換え、設定ファイルなしで配る | ★ a | a は D-57-10 の形（本番と同じ project・同じ Function・同じヘッダー）で、新しいトークン・project・アカウントの操作が要らない。preview の設定は全 preview で共通だが、ほかの preview を作る workflow は無く、Function の無い preview では binding は何もしない。b は本番の設定から完全に離れるが、project の作成（アカウントの操作）が要り、本番と同じ project で試すという D-57-10 から外れる。c は設定ファイルの配備と同じく preview の設定を変えるうえ、API の PATCH を直接書くので間違えると本番の欄に触れ得る（a では wrangler が枝で preview を選び、本番の欄は送らない）。どれも公開の基準・本番の公開の経路に触れない |
+| D-57-34 | prefetch の V が別の slot の A の結果を知る道（#1044 の後半、§19.7.3） | ★ a. A の slot の DO に DO から DO へ聞く（生き死にだけ）＋版の中身は R2 の A の DO が書いた目録だけ（前半の解き方のまま） / b. R2 の A の run の目録だけを待つ / c. A の DO が終わりに V の DO へ知らせる（push） | ★ a | b は A が要約なしで終わった（止められた・落ちた・断られた・来なかった）ことを R2 から知れず、期限（最大 95 分）まで V が待ち続ける。c は A の start の本文か記録に V を名指す欄が要り、A の形（今は何も知らない）を変える。知らせが失われたときのために結局 a か b の問い合わせも要る。a は同じ Worker の DO namespace の中の RPC で Container から届かず、答えは数と印だけ。答えを版を受ける理由にしない（R2 と前半の確かめが決める）ので、DO の答えが間違っても版にはならない |
+| D-57-35 | prefetch の V の待ちの上限と ceiling（#1044 の後半、§19.7.3） | ★ a. 待ちの期限 = A の start + A の run の上限 90 分 + 5 分（V の start から 104 分まで）。V の ceiling は待ちの間 149 分、A の版が解けた時から 45 分に縮む / b. V の ceiling を今の 90 分のまま、待ちの期限を「V の start + 90 分 − ゲートの分」にする / c. 上限なし（A の終わりまで待つ） | ★ a | b は A と V が同時に起動すると A の 90 分より前に V があきらめ、A が長い run のとき V が版を見ない（Issue の上限「A の lane の上限 + 5 分」に合わない）。c は A の DO が答えないと V が永遠に課金される。a は最悪でも 1 件約 $0.19（standard-3）で、ほかの形の ceiling・alarm は変えない |
+| D-57-36 | 組にした A と V のどちらが判定するか（#1052、§19.7.4） | ★ a. 判定は V だけ。組にした A（`gate.mode: "candidate"`）はゲートをかけず、テーマのファイルを「関門を通っていない候補」として残す（DO が `candidates/shadow/` に `paperpilot-candidate-v1` の目録を書く）。V はその候補を固定の形でゲートにかけ、V の判定と版だけが残る / b. A は自分のゲートの前に候補を出し、A と V が同時にゲートをかけ、版は両方の合格を要る / c. 今のまま（A がゲートをかけて版を書き、V が A の版をかけ直す） | ★ a | b の A の判定は外のデータを読んだ VM の言葉で、D-57-31 で信じない側なので守りを足さない。それでいて「両方の合格」を Publisher か DO に足すことになり、公開の基準と PR-e の受け方を変える。待ちは a とほぼ同じ（遅い方のゲート）で、A の課金だけ伸びる。c は A の要約から V の判定まで 55〜90 s を足す（#1051 のレビュー）。a は依頼から V の判定までを A だけの形とほぼ同じにし（足すのは受け渡しの 5〜15 s の見込み、未実測）、どの関門で落ちたかは V の判定（`first_failed`・failures）と、A が候補を残せなかった理由（`verify_wait.source_reason`）で見える。候補は鍵の置き場所（`releases/`・`objects/` の外）と目録の形の両方で、今のどの読み手にも版として読めない（develop の読み手のままテストで固定）。公開の基準・ゲートの中身・Publisher の受け方に触れない |
+| D-57-37 | PR-e の選び方の 4 点（#1054、§19.6 の PR-e） | ★ a. (1) prod に出せる A は依頼の quick の run だけ（background の A と V の組は影だけ、`verify_lane_not_quick`）。(2) V の集計が A と違う（`aggregates_match: false`）は断って知らせる（`verify_aggregates_mismatch`）。#1044 の形で `null` は「比べていない」で断る、候補の形で `null` 以外は断る。(3) 遅い V′: A の start（と依頼の受け付け）から 30 分（D-57-3）を、V の判定の時刻（V の目録の `created_at`）と DO の登録の時刻の両方で数え、越えたら断る（同じ候補に後から V′ を回しても出せない）。(4) cursor の無い prod のロールバックが `unchanged` で終わるとき、新しさの証は求めず cursor も置かず、`prod_cursor_not_advanced` で知らせて記録を閉じる（#1011 のコメントの b） / b. background の A も出す・`false` は知らせるだけで V の集計で出す・30 分は登録の時刻だけ・ロールバックで最初の cursor を置く | ★ a | どれも断る側に倒す。background は依頼が無く D-57-3 の 30 分の数え始めが無い。`false` は A と V の一方の集計が違う形で作られた印で、どちらが正しいか DO は決められない。判定の時刻も数えないと、30 分の内に登録を始めた遅い V′ が通る。最初の prod の cursor は確かめた新しい flip だけが置く（D-57-29）。どれも後から a→b に戻せる（定数 1 つか条件 1 つ） |
+| D-57-38 | prod のロールバックの Vr を PR-e の規則に入れるか（#1054、D-57-25 の (2)） | ★ a. 入れない（#1054 の前と同じ: ロールバックの item は印が無く、規則は item で判定）。prod のロールバックはそもそも始まらない（`STAGE3_CHANNELS`・`rollback-run` の入力・commit の client が prod を断る、テストで固定）。Vr を規則の下に置くのは prod のロールバックの仕事を作る後の PR で、prod を開く前に要る / b. 今 Vr を規則に入れる（Vr には verify の形が無いので、prod の Vr はいつも 409） | ★ a | b は今の prod の世界を模したロールバックのテスト（#802・#876・#877・#886）15 件を、影では意味が変わる形（影の悪い版は develop に入らない）に書き直すことになり、1 つの PR で見られる大きさを越える。a で動く道は増えない（prod は閉じたまま）。prod を開く条件の一覧（§19.6）に「prod のロールバックの仕事と Vr の規則」を残す |
 
 ---
 
@@ -837,6 +842,8 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 | PR-f | L2 の実測と影で 10 組の一致 | §19.5 の L2。prod を開ける条件の 1 つとして #1011 に記録 |
 | PR-g（任意） | prod の pipeline の `ssh.enabled: false`（L0 の後） | 動いている Container に shell を開けないこと。運用の調べ方（`/status`・R2）だけで足りること |
 
+**PR-e の実装（#1054）**: `CONTAINER_OUTPUT_PROTECTED` をやめ、`rules.ts` の `verifyProvenanceProblem` に置き換えた。prod の Container の publish の版は、内部の証 `verify_provenance` を付けたときだけ登録・flip・修復に進む。証は Worker の仕事（`prod-provenance.ts` の `proveVerifyProvenance`）が、影の R2 の DO が書いた記録だけから作る: V の版の目録（`gate_code: image` と記録の digest、`verify` の印）、V の run の目録（同じ印、`gate_code_requested: image`）、V の `gate.json` の customMetadata（印の鍵がすべて揃う）、V の DO が固定した sha256 で読み直した A の目録（候補の形 `candidates/shadow/…` と #1044 の版の形の両方）、変わった object の sha256・大きさ・git blob ID、GitHub の T の配るパス（消えたファイルが無い、変わったテーマは依頼のテーマ 1 つ、そのテーマの `lineage.json` の nodes・edges が減らない）。Container の言葉（要約・判定の欄）は読まない。DO は登録の時に、証の形・T と判定の digest が登録の `base_tip` と `gate` と同じ・x64-vnni・影だけの機能が無い・集計（D-57-37 の (2)）・消すファイルが無い・テーマが縮まない・quick・event time が A の run の内・依頼のテーマ・30 分を確かめ、flip と修復でも時刻以外を確かめ直す。証が無い・半分の版は今まで通り 409 `container_verdict_unprotected`。集計の確かめ（D-57-21）は証より先に今まで通り走り、証のある版だけが V の集計を確かめ済み（空の一覧）として出せる。新しさの証（D-57-23）も今まで通り要る。証を送る仕事は本番のコードのどこからも呼ばれない（段階 4 の prod の仕事が呼ぶ）。prod は `STAGE3_CHANNELS = shadow`・指し先の読み・commit の client の develop への書き込みの拒み・仕事の入力の拒みのまま閉じている（`prodClosed1054.test.ts`）。prod を開く前に残るもの: prod の publish の仕事（証と新しさの証を作って送る）、prod のロールバックの仕事と Vr の規則（D-57-38）、L1・L2 の実測（§19.5）、本番の Container の channel の許可。
+
 **反例（受け入れのテストに入れる）**:
 - CX1: T が G5 の CLI を書き換える → 固定の形では動かず（spike の G4）、ずれで判定なし（D1）。
 - CX2: T が新しい G8 のテスト（`data/published` を読む）を足す → 写しの選択には無い。閉包が違うので判定なし。
@@ -886,3 +893,128 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 | 報告のやり直し | 木の形は報告しない |
 | smoke | 追加の step のみ |
 
+#### 19.7.2 PR-d の前半: verify の run（#1044、prefetch なし）
+
+PR-d は 2 つに分けた。前半（この項）は V の run だけで、V は A の版が R2 にできてから起動する。後半（`verify.prefetch`）は下の「後半」。影だけで、Publisher の受け入れ（PR-e）・ゲートの中身・公開の基準は変えない。
+
+- **start の本文（V）**: `{"runId":"<V>","lane":"background","args":[],"slot":"<A と別の slot>","gate":{"mode":"verify","tip":"<T>","tree":"<T の木>","code":"image","verify_run":"<A の runId>","verify_slot":"<A の slot>","verify_manifest":"<A の /status の release.key>"}}`。鍵はちょうどこれだけ（`overlap`・`promoted`・`cursor` などは 400 `invalid_gate`）。`code` が `image` でなければ 400 `verify_needs_image`、`args`・`features` があれば 400 `verify_with_args`、`verify_run` が V 自身なら 400 `verify_self`。A の start の本文は今と同じ（A は何も知らない）。
+- **組を記録するのは DO**: V の start で DO が R2 だけから A を解く（`run-verify.ts` の `resolveVerifySource`）。A の run の目録（`shadow/<slot>/<A>/manifest.json`、DO が A の終わりに書いたもの）が `exitCode` 0・`gate_verdict` が publish の `pass`、`verify_manifest` が A の `slot`・runId・`startedAt` から決まる key（`releaseIdentity`）と同じ、版の目録の `queue_item_id`・`request_id`・`base_tip` = T・`files` の digest = A の判定の `files_sha256`、`replay`・`verify` の印が無く `removed` が空、のときだけ受ける。印（`VerifyMarker`: A の runId・slot・目録の key と sha256・判定の木と `files_sha256`・A の `features` と、そのうち影だけの機能で on のもの `shadow_only`・A の `int8_kernel`）は V の記録に置き、Container の env には mode と T だけを渡す（A の名前は Container に出ない）。
+- **断り**（何も書かない、Container は起動しない）: A の run の目録が無い（A が無い・まだ終わっていない・`verify_slot` が違う）= 409 `verify_source_missing`、A が失敗・中止・時間切れ・ゲートが pass でない = 409 `verify_source_not_passed`、A のゲートは pass だが版が書かれなかった（`gate_code_unconfirmed` や kernel の断りで skipped、またはまだ書かれていない）= 409 `verify_source_release_skipped`（ゲートの失敗とは別の対処: A をやり直す）、key・T・files が A のものでない = 409 `verify_source_mismatch`、A が theme build でない（replay・ingest・verify の版、削除あり、形が違う、大きすぎる）= 422 `verify_source_invalid`、R2 が読めない = 503 `verify_check_failed`。
+- **候補は Worker から**: Container は `GET /v1/verify/manifest` と `GET /v1/verify/object/<sha256>`（run-result の口）で読む。Worker は DO の記録の印を読み、R2 の A の目録が start の時の sha256 と同じか（違えば 409 `verify_source_changed`）、object が A の目録の名指すものか（無ければ 404 `not_in_source`）、R2 のバイトが名前の sha256・大きさと同じか（違えば 409 `object_corrupt`）を照らしてから渡す。V のゲートの段（`gatePhaseAt`）や summary の後は渡さない。Container 側も各 object の sha256・git blob・大きさを A の目録と照らし、違えば判定なし（`candidate_mismatch`）。
+- **V の中身**（`runContainerVerifyGate`）: 目録 → T（codeload）→ 候補 = A の目録の theme ファイルのうち T と blob が違うもの（`classifyReplayDiff` と同じ規則。削除・theme の外・変化なしは `not_a_candidate`）→ object → egress の鍵 → 固定の形（image のコードだけ）で publish の形のゲートを T の上で、A の event time で。集計 3 つは V のゲートが作り直す（A のものを使わない）。V の egress は codeload だけ。
+- **V の版**: DO が V の判定の木の theme ファイルを A の目録とバイト単位で比べ（違う・余分があれば `candidate_mismatch`、A の目録が変わっていれば `verify_source_changed`、記録に印が無ければ `verify_marker_missing`、どれも版なし）、通れば目録に `verify`（印 + `aggregates_match` = V の集計が A のものと同じか）、R2 の metadata に `verify_run`・`verify_slot`・`verify_manifest`・`verify_manifest_sha256`・`verify_shadow_only` を付ける。gate.json の metadata と V の run の目録の `verify` も記録からだけ書く（Container の summary は `verify` の鍵があれば丸ごと断る）。`gate_code_unconfirmed` などの image の形の規則は今のまま（V は確かめた `gate_code: image` が無ければ版を書かない）。int8 の計算方式は V では見ない（V は埋め込みを作らない。A の値は印に残る）。
+- **後の読み手**: `shadow-build`（`replay-verdict` の読み込みも同じ関数。`replay-verdict` は gate.json の `verify_*` を最初に見て、replay の印の検査より前に断る）は目録の `verify`、gate.json の `verify_*`（1 つだけでも）で 409 `verify_release`、`ingest-verdict`（ロールバックの仕事の入力も同じ）も同じ（4 つの仕事すべてをルートで 409 とテストで固定）、Publisher DO の目録の確かめは `verify` のある目録を登録しない。V の run の目録に `verify` があるので、V を A として名指す start も断る。prod 側で V の版をどう数えるか（`shadow_only` の機能を使った A の版を断る、を含む）は PR-e。
+- **/status**: `release` に、verify の run だけ `verify`（印）と `aggregates_match`（V の版が書かれるまで `null`）が付く。ほかの形（publish・ingest・replay）の `release` は今と同じ鍵のまま（テストで鍵の一覧を固定）。
+- **slot**: 今の slot は 2 つ。V は A と同じ slot でも別の slot でもよい（A が終わっていれば A の DO の記録は要らない。A の印は R2 の A の目録から読む）。A がまだ動いている slot への start は今と同じく 409。後半の prefetch では V は A と別の slot。
+- **やり直し（CX10）**: V が落ちた・断られたら、同じ A に新しい runId の V' を start する（A の版は R2 に残る。A の slot が別の run に使われた後でもよい、テスト）。
+- **大きさ**: A の run の目録は 64 KiB、版の目録は 1 MiB、object は版の上限と同じ 20 MiB まで（`SERVED_MAX_FILE_BYTES`。Worker・wrapper とも同じ値で、テストで固定。以前は 8 MiB で、8〜20 MiB の theme ファイルを持つ有効な A が V で判定なしになる食い違いがあった）。A の `features` は保存された形（値がすべて文字列、`parseStoredFeatures`）で検査する（start の本文の形 `parseFeatures` とは別。int の機能が文字列の `"40"` で保存されるため）。印の `features` は A の記録の検査済みの値、`int8_kernel` は 32 文字まで。summary の上限は今のまま。
+- **古い・新しい組み合わせ（閉じる側）**: 古い Worker は `mode: "verify"` を 400 `invalid_gate` で断る。新しい Worker と古い image: 古い包みは verify の mode を知らず ingest の解析で `usage`（判定なし）か、#1027 より前の image は `gate_code_unconfirmed`、閉包が違えば `code_drift`。どれも版なし（CX9、テスト）。新しい image と古い Worker は verify の env が来ない。
+- **既存の形**: publish・ingest・replay の env・記録・目録・要求は変えない（verify の鍵は verify の run にだけ付く。テストで env に `verify` の名前が無いことを固定）。
+
+**状態と失敗の表**:
+
+| 場面 | 結果 |
+|---|---|
+| A が無い・終わっていない・slot が違う | start 409 `verify_source_missing` |
+| A が失敗・中止・時間切れ・ゲート fail | start 409 `verify_source_not_passed` |
+| A のゲートは pass、版が skipped（まだ無い） | start 409 `verify_source_release_skipped` |
+| key・T・files が A のものでない | start 409 `verify_source_mismatch` |
+| A が replay・ingest・verify の版、削除あり、形が違う | start 422 `verify_source_invalid` |
+| R2 が読めない | start 503 `verify_check_failed` |
+| V の start の後に A の目録が変わった | 口が 409、Container は判定なし（`verify_source_failed`）、DO は `verify_source_changed` |
+| object が A のものでない・壊れている | 判定なし `candidate_mismatch`、版なし |
+| 候補が theme の変化でない | 判定なし `not_a_candidate` |
+| image が古い・閉包が違う・記録が確かめられない | 判定なし、または版なし（`usage`・`code_drift`・`gate_code_unconfirmed`） |
+| V が落ちた | 版なし。同じ A に V' を start |
+| V のゲートが fail | 判定（fail）は残る。版なし（`gate_not_pass`） |
+
+**PR-e の前に決めて固定すること（必須。この PR では何も数えない・何も公開しない）**:
+
+| 項目 | PR-e で必ず決めて、テストで固定する内容 |
+|---|---|
+| event time の範囲 | V のゲートは A の event time（A の版の `as_of_inputs.event_time`）で走る。今は「現在より後」だけを断る。prod が V の版を数える前に、下限（T の時刻より前でない）・上限（現在より後でない、A の `startedAt` から離れすぎない）を決め、範囲外は数えない |
+| `aggregates_match: false` | V の集計は V のゲートが作り直したもので、A のものと違うことがある（`_quality.json` の `generated_at` など）。false の版を prod が数えるか、断るか、集計の差分を見てから数えるかを決める（既定の案: 断り、`aggregates_unverified` のまま。黙って通さない）。PR-f の 10 組の一致の数え方にも同じ規則を使う |
+| `shadow_only` の断り | 印の `shadow_only` が空でない V（A が影だけの機能を on にした）は prod が 409 で断る（今は印に残すだけで、どの prod の読み手も見ていない） |
+| 新しさ | V の T が develop の先端から古すぎないこと、V の版の `base_tip` が prod の cursor の先であること、A の run から V の版までの時間の上限（D-57-17・D-57-23）。今は T が同じことしか見ない |
+| 削除が prod に届かない | V は削除ありの A を start で断る（`removed` が空）。prod の受け入れでも `removed` が空でない verify の版を断り、verify の版が prod への削除の道にならないことをテストで固定する（削除は ingest の形だけ） |
+
+あわせて固定済みのこと（この PR で試験済み）: `shadow-build`・`ingest-verdict`・`replay-verdict`・`rollback-run` は V の版を 409 `verify_release` で断る。PR-e はこの断りを外す唯一の PR で、外す条件は上の 5 つがそろった時だけ。
+
+**後半: `verify.prefetch`** → 下の §19.7.3（#1044 の後半の PR）。
+
+#### 19.7.3 PR-d の後半: `verify.prefetch`（#1044）
+
+V を A と同時に（A は `verify_slot`、V はもう一方の slot で）起動し、V は A が作っている間に T を取って戻し、A の版ができるのを待つ。A の版ができたら、前半の解き方（`resolveVerifySource`）とその確かめをそのまま通し、通ったものだけを V に渡す。組を記録するのは V の DO で、Container ではない。影だけ。Publisher の受け入れ（PR-e）・ゲートの中身・公開の基準は変えない。
+
+- **start の本文（V）**: `gate` = `{"mode":"verify","prefetch":true,"tip":T,"tree":木,"code":"image","verify_run":A,"verify_slot":"shadow-0"}`。鍵はちょうどこれだけ。`verify_manifest` は無い（A の版の key は A の `startedAt` で決まり、まだ無い）。`prefetch` は `true` だけ（`false` などは 400 `invalid_gate`。無ければ前半の形のまま）。V の slot が無い・A と同じ slot なら 409 `verify_prefetch_slot`（同じ slot では A が走れない。何も書かない）。start は R2 の A を読まない。記録に `gate.prefetch: true` と待ち `verifyWait: {polls: 0, peek_failures: 0}` を書き、印（`verify`）はまだ無い。env は前半の env に `PAPERPILOT_RUN_GATE_VERIFY_PREFETCH=on` を足すだけ（A の名前は出ない）。
+- **A の結果をどう知るか（D-57-34 ★a）**: 生き死には **A の slot の DO** に DO から DO へ聞く（`verifyPeek`、`idFromName(slot)` の同じ namespace。Container からは届かない）。中身は前半と同じく **R2 だけ**（A の DO が書いた run の目録と版）。R2 だけでは「A がまだ動いている」と「止められた・断られた・来なかった」を分けられない（要約の無いまま終わった run は run の目録を書かない）ので、待ちを早く終わらせられない。逆に DO の答えは版を受ける理由にはしない。いつ R2 を見るか・いつあきらめるかだけを決める。`verifyPeek` は `/status` と同じく先に `reconcileEndedRun` をかける（だれも見ていない終わりも見える）。答えは数と印だけ: A の記録が今の記録か（`startedAt`・T・theme build か・終わったか・要約があるか・run の目録が書かれたか）、A の runId の tombstone の時刻、別の run の `startedAt`。
+- **待ちの一歩**（`advanceVerifyWait`、包みの `GET /v1/verify/manifest` ごと、と V の alarm ごと）: A に 1 回聞き（10 s で打ち切り）、決め、`resolve` なら前半の解き方を `releaseIdentity(A の slot, A, A の startedAt)` の key で呼ぶ。V の記録にだけ書き、書く前に読み直す（同時の一歩が先に解けた・終えたならそちらが勝つ）。答え: 待ち = 202 `verify_waiting`（`retry-after: 5`。object は 409）、終わり = 409 / 422（下の表）、解けた後は前半とまったく同じ答え。
+- **間隔と費用**: 包みは 5 s ごと（202 の `retry-after` を 1〜30 s の範囲で守る）、alarm は 30 s ごと（包みが聞かなくなっても終わる）。1 回の一歩は V の DO への要求 1 つと A の DO への RPC 1 つ。R2 は A が終わってから読む。10 分の待ちで約 120 回・約 240 の DO の要求（$0.15/100 万で 0.0001 ドル未満）。費用の大半は待っている V の Container: standard-3（8 GiB・16 GB）は memory $0.0000025/GiB-s・disk $0.00000007/GB-s で毎秒約 $0.000021、10 分で約 $0.013（CPU は使った分だけで待ちの間ほぼ 0、[pricing](https://developers.cloudflare.com/containers/pricing/)）。最悪（上限まで待つ）でも約 $0.19。
+- **上限（D-57-35 ★a）**: A の lane の上限 = A の run の上限 `PIPELINE_MAX_RUN_MS`（90 分、quick・background とも）。待ちの期限 = A の `startedAt` + 90 分 + 5 分（`VERIFY_WAIT_GRACE_MS`）、ただし V の start から `VERIFY_WAIT_MAX_MS` = 5 分（A が現れるまで）+ 4 分（A の tombstone から記録まで = start の 1 段の上限 × 2）+ 90 分 + 5 分 = 104 分を超えない。V の ceiling は待ちの間は start + 104 分 + 45 分（`VERIFY_POST_WAIT_MS`）= 149 分、A の版が解けた時から「解けた時刻 + 45 分」に縮む（V 自身の仕事 = object の取得・ゲートのコマンドの 30 分・版の upload は、入力ができた時から数える）。包みの側も、T の取得・復元の期限は取得の始まりから、待ちの後の T の読み（`ls-tree`）の期限と判定の `ms` は**source が届いた時から**数える（待ちで復元の期限を使い切らない）。ゲートのコマンドの 30 分は今まで通りゲートの始まりから。ほかのすべての形の ceiling・alarm・inactivity timeout は今のまま（`runCeiling` は prefetch の記録だけ違う値を返す）。runId の tombstone の保持は 149 分 + 余裕に延ばした（遅れて届く intercept が後の run に付かないこと、#906。値と鍵は同じ）。
+- **終わらせ方**: DO が待ちを終えると記録に `verifyWait.ended_at`・`error` を書き、alarm を 60 s 後（`VERIFY_END_GRACE_MS`）に置く。包みは次の問い合わせで 4xx を受け、判定なし（`verify_source_failed`）で要約を送って終わる（slot が空く）。包みが終わらなければ alarm がその Container を壊して記録を `stopped` で閉じる。印は付かないので、包みが何を送っても版は `verify_marker_missing` で書かれない。
+
+**状態と失敗の表**（どれも版なし。テスト `verifyPrefetch1044.test.ts`・`containerVerifyPrefetch1044.test.ts`）:
+
+| 場面 | V の DO の判断 | V の答え・後 |
+|---|---|---|
+| A が動いている | 待つ | 202。期限まで |
+| A が版を書いて終わった（run の目録あり） | 前半の解き方 → 印と `resolved_at`、ceiling を解けた時 + 45 分に | 200（前半と同じ確かめで目録・object を渡す） |
+| V の T の準備が A の版の後に終わった | 最初の問い合わせで解ける（1 回） | 200 |
+| A が要約の前に失敗・中止・時間切れ | `verify_source_not_passed`（すぐ） | 409、包みは判定なしで終わる。60 s で終わらなければ alarm が壊す |
+| A のゲートが fail・A が失敗の要約 | 解き方の答え `verify_source_not_passed` | 409 |
+| A のゲートは pass で版が skipped | `verify_source_release_skipped` | 409 |
+| A は要約したが run の目録が来ない | 要約を見てから 3 分待ち、解き方の答え（`verify_source_missing`） | 409 |
+| A が断られた（runId が消費されていない） | V の start から 5 分で `verify_source_missing` | 409 |
+| A の start が確かめを過ぎて記録の前に失敗（tombstone だけ） | tombstone から 4 分で `verify_source_missing` | 409 |
+| A の slot が別の run に替わった（A は走り終えた） | R2 で解く（版があれば受ける、無ければ解き方の答え） | 200 か 409 |
+| A が来る前に A の slot で別の run が始まった | `verify_source_replaced` | 409 |
+| A が theme build でない・別の T | `verify_source_invalid`・`verify_source_mismatch`（最初の一歩で） | 422・409 |
+| A が期限（A の start + 95 分）を過ぎても終わらない | `verify_wait_timeout` | 409 |
+| A の DO に届かない・答えない（リセット、配備） | 待つ（`peek_failures` を数える）。期限で `verify_wait_timeout` | 202 |
+| R2 が読めない（A は終わった） | 待つ。次の一歩で解き直す | 202 |
+| V の DO のリセット | 記録が全部（待ちは storage にある）。次の一歩が続ける | 変わらず |
+| 運用者が V を A より先に起こした | A が現れるまで待つ（5 分まで） | 202 → 解ければ 200 |
+| 包みと alarm が同時に一歩 | 先に書いた方が勝つ。印は 1 回 | 同じ |
+| 包みが 202 を永遠に受ける | 包みの上限 104 分で判定なし | 判定なし |
+
+- **古い・新しい組み合わせ（閉じる側）**: 古い Worker（前半まで）は `prefetch` の鍵を 400 `invalid_gate` で断る。新しい Worker と古い image（前半の包み）: 包みは目録を先に聞き、202 を 1 回受けて判定なし（`verify_source_failed`、やり直さない。テスト）。prefetch の env は無視される。新しい image と古い Worker: prefetch の env が来ないので前半の順（目録が先）。どれも版なし。
+- **prefetch なし・ほかの形**: start の本文に `prefetch` が無ければ、前半の V も publish・ingest・replay も、記録・env・目録・要求・alarm・ceiling はバイト単位で今と同じ（テスト: env の差は switch 1 つだけ、`verifyWait`・`verify_wait`・`summary_at` は prefetch の記録だけ、alarm は `advanceVerify` を呼ばない、包みの `PAPERPILOT_RUN_VERIFY` の行は前半と同じバイト）。
+- **2 つの Container（standard-3）**: それぞれ別の VM（2 vCPU・8 GiB・16 GB）で、memory・disk を分け合わない。アカウントの同時の上限（memory 60 TiB・vCPU 15,000）から遠い（[limits](https://developers.cloudflare.com/containers/platform-details/limits/)）。V の disk は T の tarball（105〜207 MB）＋展開（353 MB まで、上限 2 GiB）＋image のコードの写しで、待ちの間の memory は包みの node だけ。V は Pacer も S2・arXiv も使わない（egress は codeload だけ）ので、A の外の要求の間隔に影響しない。
+- **L2 の時間の欄**: V の記録（`/status` の `run.verifyWait`）に `source_seen_at`（A を最初に見た）・`source_started_at`（A の start）・`source_summary_seen_at`（A の要約を最初に見た。run の目録が先に見えた問い合わせでも付く。最初に見た値が残り、並んだ別の一歩では動かない）・`source_summary_unseen_at`（A の要約をまだ見ていない最後の問い合わせ。A の本当の要約は unseen と seen の間。V の復元より前に A が終わっていたときは付かない）・`resolved_at`・`summary_at`（V の要約）・`polls`・`peek_failures`・`ended_at`・`error`。V の run の目録の `verify_wait` にも同じもの。L2 の「A の summary から V の summary まで」= `summary_at − source_summary_seen_at`（本当の値より小さく出る。包みが 5 s ごとに問い合わせている間は最大 5 s、T の取得・復元の間は V の alarm だけが進めるので最大 30 s。unseen との差が幅になる）。**L2 は数を記録する**: ゲートを A と V の両方で回す今の形では 55〜90 s の見込みで、30 s の目標は、ゲートを生成の Container から確かめる Container へ移す #1052 で狙う。包みの `PAPERPILOT_RUN_VERIFY` の行には `prefetch_ms`（T の取得と復元）・`polls`・`wait_ms`（Container の stderr・stdout は tail に出ないので参考）。
+- **前半のレビューの低い指摘 3 つ**: object を返すときの余分なコピーをやめた（R2 から読んだ `Uint8Array<ArrayBuffer>` をそのまま `Response` に）。smoke (4) を「A の集計の中身（source にだけある鍵）が V の判定・版に影響しない」まで強めた（(1) と判定の tree・files_sha256、版の object 数・ファイル数・バイト数・files_sha256 が同じ、版のどの object にもその鍵が無い）。runbook の #1046 の注意書きを言い直した。smoke に (5) prefetch の順（T → 202 を待つ → 目録 → object、判定と版は (1) と同じ）、(6) DO が待ちを終える（判定なし・版なし）を足した。
+- **#1051 のレビューの直し**: (M1) `source_summary_seen_at` を run の目録の枝より前に付ける・`source_summary_unseen_at` を足す・並んだ一歩は最初に見た値を動かさない。(L-b) alarm の待ちの一歩の後で `gate.starting` を見直し、始まっていれば止めずに置き直す。(L-d) A の終わりが V の start の 10 分より前なら `verify_prefetch_stale_source`（409）で待ちを終える。(L-e) start が V の runId = `verify_run` を `verify_self`（409）で断る（parser の断りに重ねる）。(L-f) 一歩の中の R2 の読みは合わせて 30 s で打ち切り、待ちは続く。(L-g) idle の inactivity timeout は prefetch の V でも 90 分のまま: 待ち中の V の object は 5 s ごとの問い合わせと alarm で idle にならず、止めるのは ceiling の alarm。
+- **まだ確かめていないこと**: 本物の Cloudflare での DO から DO への RPC（`verifyPeek`）の遅さと失敗の率、2 つの Container を同時に起こしたときの起動、A の要約から V の要約までの実測（L2）。V のゲートは standard-3 で 25〜75 s（§19.7 の L1・#1011 の実測）なので、30 s の目標は V のゲートの長さで超えうる。超えたらゲートを短くする話で、待ちの形の話ではない。
+
+#### 19.7.4 ゲートを生成の Container から確かめる Container へ移す（#1052、D-57-36）
+
+- **形（D-57-36 ★a）**: V と組にする A は start の本文の `gate` を `{mode: "candidate", tip, tree}` にする（ほかの鍵・`code`・`overlap` は断る）。A の包みはテーマの CLI だけを走らせ、T を取らない（egress に codeload を開けない）・ゲートをかけない・版も `gate.json` も出さない。CLI が書いた lineage.json と隣の side file（publish の形のゲートが候補として取るものと同じ、`gateCandidate`）を `PUT /v1/candidate/object/<sha256>` と下書き `PUT /v1/candidate/draft`（`pipeline-candidate-draft-v1`: T・slug・CLI の終わりの時刻 = 判定の event time・ファイル）で送る（x64-vnni のときだけ、#947）。要約の後に **DO が** `candidates/shadow/<stamp>-c-<stamp>-<6 桁>.json`（`paperpilot-candidate-v1`、`kind: "ungated_candidate"`、`gated: false`、版 ID・gates・集計なし、`removed: []`）を create-only で書き、object は `candidates/objects/sha256/<hex>` に置く。V は `verify_source: "candidate"` と候補の鍵（prefetch なら A の slot と runId だけ）で起こし、V の包みは候補を publish の形の候補（そのテーマの 1 つのディレクトリ、集計は作り直し）として固定の形でゲートにかける。**判定は V の 1 つだけ**で、V の版の `verify` に `source: "candidate"`・`aggregates_match: null`（A に集計は無い）が付く。V の版の扱い（影の読み手は `verify_release` で断る、prod は PR-e）は前半のまま。
+- **比べた形**: (a) V が A のゲートに替わる（★）、(b) A が自分のゲートの前に候補を出し A と V の両方の合格を要る、(c) 今の二重のゲート。
+
+| | (a) V だけ | (b) 両方の合格 | (c) 今（二重） |
+|---|---|---|---|
+| 守り | A の言葉は判定にも版にもならない。候補は置き場所と形で読み手から離れる | A の判定は D-57-31 で信じない側の言葉。両方の合格を DO か Publisher に足す（公開の基準・PR-e が変わる） | A の版が影に残る（A の判定は信じない側） |
+| 依頼から判定まで | A の CLI + 受け渡し（5〜15 s の見込み）+ V のゲート（25〜75 s）。V は T を A の間に取る。A だけの形（CLI + A のゲート 50〜75 s）とほぼ同じ | (a) とほぼ同じ（遅い方のゲート）。A の課金が伸びる | A だけの形 + 55〜90 s |
+| 失敗の見え方 | V の判定（`first_failed`・failures）と、A が候補を残せなかった理由（`verify_wait.source_reason`、A の run の目録の `candidate.reason`） | 2 つの判定が食い違ったときの扱いが要る | 2 つ |
+| 大きさ | 候補の形（Worker 1 ファイル）+ V の読み + 包み | (a) + 合格の突き合わせ + Publisher の変更 | なし |
+
+- **安全の規則（候補は合格した版として読めない）**: 置き場所（`candidates/` は、どの読み手の鍵の形 `releases/(shadow|prod)/…` にも、Pages Function・Publisher の manifest check が読む `objects/sha256/` にも当たらない）と形（`paperpilot-candidate-v1` はどの読み手の schema でもない）の 2 つで分ける。候補の run の記録は版の upload（`no_gate`）と `gate.json`（`not_gated`）を断るので、A の Container は読み手が見る場所に何も置けない。shadow-build・ingest-verdict・replay-verdict・rollback・修復（`validManifestKey` と manifest check）・Publisher の manifest check・指し先の route・Pages Function／preview（`manifestKeyMatches`・`parseManifestFiles`）が全部断ることを、**develop の読み手のまま**テストで固定した（`candidateReaders1052.test.ts` は読み手と `run-candidate.ts` だけを読み、CI で読み手を develop から取り直してもう一度走らせた）。印（候補であること・A の runId・slot・T）は DO の記録からだけ書き、Container の言葉を合格の根拠にしない。
+- **V が A について確かめ直すこと（A の判定を使わない）**: A の DO が書いた run の目録で exit 0・要約あり・**gate_verdict が無い**（あれば `verify_source_invalid`）・`verify` の印が無い・DO の `candidate` の欄がある（= candidate の形の theme build、無ければ invalid、skipped なら `verify_source_candidate_skipped` と A の DO の理由）・鍵が `candidateIdentity(slot, run, startedAt)` と同じ。候補の目録で schema・kind・`gated: false`・run・slot・`started_at`・候補 ID、`base_tip`・`base_tree` が V の T、`removed` が空で 1 つのテーマのディレクトリの 1〜4 ファイル（lineage.json を含み、集計は無い）、`int8_kernel` が `x64-vnni`（違えば `verify_source_kernel`）、event time が A の run の中、ファイルの digest を作り直して候補と run の目録の両方と同じ。shadow だけの機能は A の記録の features から印へ。V の Container は候補を別の parser（`parseVerifyCandidateSource`）で読み、release の parser は候補を、候補の parser は release を断る（`not_a_candidate`）。V の版は、候補の各ファイルが V のゲートの木に同じ sha256 であるときだけ（違えば `candidate_mismatch`）。
+- **状態と失敗**:
+
+| 何が起きたか | A の側（DO） | V の側 | 公開 |
+|---|---|---|---|
+| A の CLI が落ちた（exit ≠ 0） | `candidate.state: skipped`・`run_failed` | `verify_source_not_passed`（prefetch は A の終わりで） | なし |
+| A が x64-vnni でない・kernel を報告しない | `int8_kernel_*` | `verify_source_candidate_skipped`（理由つき） | なし |
+| A の包みが候補を送らない・足りない・時刻が外れる | `no_draft`・`objects_missing`・`event_time_out_of_range` | 同上 | なし |
+| R2 に書けない・バケットが無い | `r2_failed`・`no_bucket` | 同上 | なし |
+| A の要約に判定がある（古い image・誤り） | `gate_verdict_present` | 同上 | なし |
+| 候補の目録・run の目録が変えられた・別の T | — | `verify_source_invalid`・`verify_source_mismatch`・`verify_source_kernel`（start は 409 で何も書かない） | なし |
+| V が落ちた・起動しない・判定なし | — | V の版は skipped（`run_failed` など）か無い | なし。同じ候補に V だけ起こし直せる（候補は消えず、start は A の目録と候補だけを読む） |
+| V のゲートが fail | — | V の `gate.json` の failures・`first_failed`（どの関門か） | なし |
+| A が依頼の 30 分を過ぎても終わらない | — | `verify_wait_timeout`（A の start + 30 分） | なし |
+| V が A の候補と違うバイトをゲートにかけた | — | `candidate_mismatch` | なし |
+
+- **待ちの上限（D-57-3 と合わせる）**: 組にした A は依頼に答える run で、依頼は 30 分で失敗にして知らせる（D-57-3 ★a）。候補の V の待ちの期限は **A の start + 30 分**（`VERIFY_CANDIDATE_REQUEST_MS`）、ただし V の start から 5 分（A が現れるまで）+ 4 分 + 30 分 = 39 分（`VERIFY_CANDIDATE_WAIT_MAX_MS`）を超えない。V の ceiling は待ちの間 39 + 45 = 84 分（ほかのどの形の 90 分より短い）。30 分を過ぎた判定は依頼にはもう役に立たない（見るだけ）。A 自身の上限（90 分）と、候補でない V・ほかの形の上限は変えない。
+- **変わらないもの**: 組にしない A（`gate` に `mode` が無い）、publish・ingest・replay、前半の verify と #1044 の prefetch は、記録・env・目録・要求・alarm・ceiling がバイト単位で今と同じ（`verifyPeek` の答えも `candidate` の欄は候補の A のときだけ付く。今のテストは書き換えずに通る）。ゲートの中身・公開の基準・Publisher の受け方（PR-e）は変えない。
+- **L2（実機）**: 同じ依頼で 3 つを比べる。(1) A だけ（組にしない A: 依頼の始め → A の要約 = A の判定）、(2) 今の二重（A がゲート、prefetch の V が A の版をかけ直す: 依頼の始め → V の要約）、(3) 移した形（候補の A + `verify_source: "candidate"` の prefetch の V: 依頼の始め → V の要約）。時刻は A・V の `/status`（`startedAt`・`verifyWait` の `source_summary_seen_at`・`summary_at`）と run の目録から取る。目標: (3) − (1) が 5〜15 s の見込み（未実測）。
+- **まだ確かめていないこと**: 本物の Cloudflare での (3) の時間、候補の upload（最大 4 ファイル）の時間、`/v1/candidate/*` の R2 の書き込みの失敗の率。

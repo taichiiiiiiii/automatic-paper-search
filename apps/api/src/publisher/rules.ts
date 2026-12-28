@@ -204,6 +204,14 @@ export interface VersionRow {
    * Absent = no proof: a prod version without it never commits or flips.
    */
   prod_freshness?: ProdFreshnessRecord;
+  /**
+   * #1054 (design 57 §19.6 PR-e, D-57-32/37): prod only — where a Container
+   * verdict came from, as the Worker's own job re-read it from R2 (V's
+   * release, V's run records and A's DO-written manifest by its pinned
+   * sha256) before register. Absent = not from a verify run: a non-shadow
+   * Container version without it never registers, commits or flips.
+   */
+  verify_provenance?: VerifyProvenanceProof;
 }
 
 /** The gate ids of design 57 §6, in order (the verdict's `gates`). */
@@ -1445,6 +1453,13 @@ export interface RegisterVersion {
   aggregates_unverified?: string[];
   /** #963 3 (D-57-23): prod only (required there); internal op only, like the proofs above. */
   prod_freshness?: ProdFreshnessProof;
+  /**
+   * #1054 (D-57-32/37): a non-shadow Container publish only (required
+   * there); internal op only. The Worker's job builds it from R2
+   * (prod-provenance.ts `proveVerifyProvenance`); the DO re-checks it here,
+   * at the flip and at the out-of-lease repair (`prodContainerProblem`).
+   */
+  verify_provenance?: VerifyProvenanceProof;
 }
 
 /**
@@ -1679,17 +1694,304 @@ function useTipBinding(
   alert(s, now, "reverted_tip_bound", channel, `${b.rollback_id}: built from ${tip}`);
 }
 
-/** §5.1 step 6–7: the Container built a version from tip T (state `built`, data_commit = T). */
 /**
- * #963 1 (D-57-17 ★a, design 57 §12 PR8c (7)(b)): the stage-4 tripwire. A
- * verdict made in the pipeline Container is not protected from the gated
- * tree's own code yet (same process tree, same uid, same filesystem), so it
- * may decide a SHADOW version only. This constant becomes `true` only in the
- * PR that ships the output protection (PID namespace / cgroup, another uid,
- * a read-only output place) — with its own review; flipping it alone is the
- * tripwire's whole point to make visible.
+ * #1054 (design 57 §19.6 PR-e, D-57-17/31/32/37): the stage-4 rule that
+ * replaced the `CONTAINER_OUTPUT_PROTECTED` tripwire. A verdict made in the
+ * pipeline Container decides a NON-shadow version only when it is a verify
+ * run's (V, `gate.code: image`): V ran image code only, read no outside data
+ * and gated a candidate named by content (D-57-31). The Worker's own job
+ * re-reads V's release, V's run records and A's DO-written manifest by the
+ * sha256 V's DO pinned (prod-provenance.ts) and hands the result to the DO
+ * as the internal proof `verify_provenance`; the Container's word is never
+ * the evidence. Without the proof the refusal is the tripwire's old one
+ * (409 `container_verdict_unprotected`): a version with no marker, or half
+ * of one, never registers. Only `publish` jobs carry it: a Container ingest
+ * has no verify form and stays refused on prod. A rollback's Vr is outside
+ * this rule as before #1054 (D-57-38): the prod rollback job that brings it
+ * under its own rule (D-57-25 (2)) is a later PR, needed before prod opens.
+ * Shadow never takes the proof (400) and is unchanged. The prod channel
+ * itself stays closed by STAGE3_CHANNELS (publisher-object.ts), the commit
+ * client's ref guard and the job inputs; this rule is what holds once they open.
  */
-export const CONTAINER_OUTPUT_PROTECTED = false as boolean;
+export const VERIFY_PROVENANCE_SCHEMA = "publisher-verify-provenance-v1";
+/** D-57-3 ★a: a request fails (and is told so) 30 min after it started. */
+export const VERIFY_REQUEST_MAX_MS = 30 * 60_000;
+/** The Container's clock vs the DO's (pipeline run-candidate.ts CANDIDATE_EVENT_SKEW_MS). */
+export const VERIFY_EVENT_SKEW_MS = 2 * 60_000;
+/** D-57-37 ★a: only a request's quick build pairs with V for prod (background is shadow only). */
+export const VERIFY_PROD_LANES: readonly string[] = Object.freeze(["quick"]);
+
+export interface VerifyProvenanceProof {
+  schema: typeof VERIFY_PROVENANCE_SCHEMA;
+  /** V: its run, slot, release manifest key, the sha256 of the bytes read, its image-code record. */
+  verify: {
+    run: string;
+    slot: string;
+    manifest_key: string;
+    manifest_sha256: string;
+    gate_code_record: string;
+  };
+  /** A, as V's DO pinned it and the job re-read it (sha256 equal to the pin). */
+  source: {
+    form: "candidate" | "release";
+    run: string;
+    slot: string;
+    manifest_key: string;
+    manifest_sha256: string;
+    lane: string;
+    /** A's `startedAt` from A's DO-written record (ms). */
+    started_at: number;
+    /** The one theme A built (the candidate's slug / the release's changed theme). */
+    slug: string;
+  };
+  /** V's T and V's verdict digest (bound to the registered gate summary). */
+  base_tip: string;
+  files_sha256: string;
+  /** The gate's event time (V's release = A's draft, checked within A's run). */
+  event_time: string;
+  /** V's release manifest `created_at` (the DO's clock, ms). */
+  verdict_at: number;
+  /** The marker's shadow-only features A ran with (must be empty). */
+  shadow_only: string[];
+  /** V's rebuilt aggregates == A's: true / false; null = A had none (candidate form). */
+  aggregates_match: boolean | null;
+  /** Served paths V's release removes (must be 0) and the served paths at T it lacks. */
+  removed: number;
+  dropped: number;
+  int8_kernel: string;
+  /** The theme's size at T (null = new theme) and in V's release. */
+  theme_size: {
+    before: { nodes: number; edges: number } | null;
+    after: { nodes: number; edges: number };
+  };
+}
+
+const RUN_ID_RE = /^[A-Za-z0-9_-]{1,48}$/;
+const SLOT_RE = /^shadow-[0-9]$/;
+const VERIFY_RELEASE_KEY_RE =
+  /^releases\/shadow\/[0-9]{8}T[0-9]{6}Z-v-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}\.json$/;
+const VERIFY_CANDIDATE_KEY_RE =
+  /^candidates\/shadow\/[0-9]{8}T[0-9]{6}Z-c-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}\.json$/;
+const ISO_SECOND_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,3})?Z$/;
+
+function exactKeys(o: Record<string, unknown>, keys: readonly string[]): boolean {
+  const have = Object.keys(o).sort();
+  const want = [...keys].sort();
+  return have.length === want.length && have.every((k, i) => k === want[i]);
+}
+
+const isPlain = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isCount = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 10_000_000;
+const isMs = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v > 0 && v < 8.64e15;
+
+function parseSize(v: unknown): { nodes: number; edges: number } | null {
+  if (!isPlain(v) || !exactKeys(v, ["nodes", "edges"])) return null;
+  return isCount(v.nodes) && isCount(v.edges) ? { nodes: v.nodes, edges: v.edges } : null;
+}
+
+/** #1054: the strict shape of `verify_provenance` (null = 400 `bad_verify_provenance`). */
+export function parseVerifyProvenance(raw: unknown): VerifyProvenanceProof | null {
+  if (!isPlain(raw)) return null;
+  const keys = [
+    "schema",
+    "verify",
+    "source",
+    "base_tip",
+    "files_sha256",
+    "event_time",
+    "verdict_at",
+    "shadow_only",
+    "aggregates_match",
+    "removed",
+    "dropped",
+    "int8_kernel",
+    "theme_size",
+  ];
+  if (!exactKeys(raw, keys) || raw.schema !== VERIFY_PROVENANCE_SCHEMA) return null;
+  const v = raw.verify;
+  if (
+    !isPlain(v) ||
+    !exactKeys(v, ["run", "slot", "manifest_key", "manifest_sha256", "gate_code_record"]) ||
+    typeof v.run !== "string" ||
+    !RUN_ID_RE.test(v.run) ||
+    typeof v.slot !== "string" ||
+    !SLOT_RE.test(v.slot) ||
+    typeof v.manifest_key !== "string" ||
+    !VERIFY_RELEASE_KEY_RE.test(v.manifest_key) ||
+    typeof v.manifest_sha256 !== "string" ||
+    !SHA256_RE.test(v.manifest_sha256) ||
+    typeof v.gate_code_record !== "string" ||
+    !SHA256_RE.test(v.gate_code_record)
+  )
+    return null;
+  const a = raw.source;
+  if (
+    !isPlain(a) ||
+    !exactKeys(a, [
+      "form",
+      "run",
+      "slot",
+      "manifest_key",
+      "manifest_sha256",
+      "lane",
+      "started_at",
+      "slug",
+    ]) ||
+    (a.form !== "candidate" && a.form !== "release") ||
+    typeof a.run !== "string" ||
+    !RUN_ID_RE.test(a.run) ||
+    a.run === v.run ||
+    typeof a.slot !== "string" ||
+    !SLOT_RE.test(a.slot) ||
+    typeof a.manifest_key !== "string" ||
+    !(a.form === "candidate" ? VERIFY_CANDIDATE_KEY_RE : VERIFY_RELEASE_KEY_RE).test(
+      a.manifest_key,
+    ) ||
+    typeof a.manifest_sha256 !== "string" ||
+    !SHA256_RE.test(a.manifest_sha256) ||
+    typeof a.lane !== "string" ||
+    a.lane.length > 32 ||
+    !isMs(a.started_at) ||
+    typeof a.slug !== "string" ||
+    !SLUG_RE.test(a.slug)
+  )
+    return null;
+  if (typeof raw.base_tip !== "string" || !SHA1_RE.test(raw.base_tip)) return null;
+  if (typeof raw.files_sha256 !== "string" || !SHA256_RE.test(raw.files_sha256)) return null;
+  if (
+    typeof raw.event_time !== "string" ||
+    !ISO_SECOND_RE.test(raw.event_time) ||
+    !Number.isFinite(Date.parse(raw.event_time))
+  )
+    return null;
+  if (!isMs(raw.verdict_at)) return null;
+  const so = raw.shadow_only;
+  if (
+    !Array.isArray(so) ||
+    so.length > 16 ||
+    so.some((x) => typeof x !== "string" || x.length > 64)
+  )
+    return null;
+  const am = raw.aggregates_match;
+  if (am !== null && typeof am !== "boolean") return null;
+  if (!isCount(raw.removed) || !isCount(raw.dropped)) return null;
+  if (typeof raw.int8_kernel !== "string" || raw.int8_kernel.length > 32) return null;
+  const ts = raw.theme_size;
+  if (!isPlain(ts) || !exactKeys(ts, ["before", "after"])) return null;
+  const before = ts.before === null ? null : parseSize(ts.before);
+  const after = parseSize(ts.after);
+  if ((ts.before !== null && before === null) || after === null) return null;
+  return {
+    schema: VERIFY_PROVENANCE_SCHEMA,
+    verify: {
+      run: v.run,
+      slot: v.slot,
+      manifest_key: v.manifest_key,
+      manifest_sha256: v.manifest_sha256,
+      gate_code_record: v.gate_code_record,
+    },
+    source: {
+      form: a.form,
+      run: a.run,
+      slot: a.slot,
+      manifest_key: a.manifest_key,
+      manifest_sha256: a.manifest_sha256,
+      lane: a.lane,
+      started_at: a.started_at,
+      slug: a.slug,
+    },
+    base_tip: raw.base_tip,
+    files_sha256: raw.files_sha256,
+    event_time: raw.event_time,
+    verdict_at: raw.verdict_at,
+    shadow_only: [...(so as string[])],
+    aggregates_match: am as boolean | null,
+    removed: raw.removed,
+    dropped: raw.dropped,
+    int8_kernel: raw.int8_kernel,
+    theme_size: { before, after },
+  };
+}
+
+/**
+ * #1054: why a proof does not admit this version (null = it does). The
+ * checks that do not depend on time run at register, at the flip and at the
+ * out-of-lease repair; `at.register` adds the request's age (D-57-3).
+ * Every answer is a refusal code (409); nothing here opens a path.
+ */
+export function verifyProvenanceProblem(
+  p: VerifyProvenanceProof,
+  v: { base_tip: string; themes: readonly string[]; gate?: GateRecord | null },
+  at?: {
+    now: number;
+    requestSlug: unknown;
+    requestStartedAt: number | null;
+    requestFailed: boolean;
+  },
+): string | null {
+  if (p.base_tip !== v.base_tip) return "verify_tip_mismatch";
+  const g = v.gate;
+  if (!g || g.mode !== "publish" || !g.passed || g.files_sha256 !== p.files_sha256)
+    return "verify_files_mismatch";
+  if (p.int8_kernel !== "x64-vnni") return "verify_source_kernel";
+  // #1037 L3 / #1011: a run with a shadow-only feature never reaches prod.
+  if (p.shadow_only.length > 0) return "verify_shadow_only";
+  // D-57-32 (aggregates): only V's are used. A release source's must have
+  // matched (false = refuse and tell); a candidate has none to compare
+  // (null = "nothing to compare", never read as a match).
+  if (p.aggregates_match === false) return "verify_aggregates_mismatch";
+  if (p.source.form === "release" && p.aggregates_match !== true)
+    return "verify_aggregates_unknown";
+  if (p.source.form === "candidate" && p.aggregates_match !== null)
+    return "verify_aggregates_unexpected";
+  // §19.7.2 table: a deletion or a shrinking theme never reaches prod this way.
+  if (p.removed > 0 || p.dropped > 0) return "verify_removes_files";
+  const b = p.theme_size.before;
+  if (b !== null && (p.theme_size.after.nodes < b.nodes || p.theme_size.after.edges < b.edges))
+    return "verify_theme_shrinks";
+  // D-57-37 ★a: quick (request) builds only.
+  if (!VERIFY_PROD_LANES.includes(p.source.lane)) return "verify_lane_not_quick";
+  // The one theme of the version is A's theme.
+  if (v.themes.length !== 1 || v.themes[0] !== p.source.slug) return "verify_theme_mismatch";
+  // The event time lies inside A's run (its start .. V's verdict).
+  const ev = Date.parse(p.event_time);
+  if (
+    p.verdict_at < p.source.started_at ||
+    ev < p.source.started_at - VERIFY_EVENT_SKEW_MS ||
+    ev > p.verdict_at + VERIFY_EVENT_SKEW_MS
+  )
+    return "verify_event_time_out_of_range";
+  if (at === undefined) return null;
+  // The request's theme (the queue item's payload) is A's theme.
+  if (at.requestSlug !== p.source.slug) return "verify_theme_not_requested";
+  // D-57-3: a candidate past the request's 30 minutes never publishes, also
+  // not through a later V' (the verdict's time counts, and the register's).
+  const start = Math.min(p.source.started_at, at.requestStartedAt ?? p.source.started_at);
+  if (at.requestFailed) return "verify_request_failed";
+  if (p.verdict_at - start > VERIFY_REQUEST_MAX_MS || at.now - start > VERIFY_REQUEST_MAX_MS)
+    return "verify_request_expired";
+  return null;
+}
+
+/**
+ * #1054: the non-shadow Container rule at the flip and the repair (the
+ * register runs `verifyProvenanceProblem` with the time checks itself).
+ * Null for shadow and for versions that carry no Container verdict.
+ */
+export function prodContainerProblem(
+  channel: Channel,
+  container: boolean,
+  v: Pick<VersionRow, "kind" | "base_tip" | "themes" | "gate" | "verify_provenance">,
+): string | null {
+  if (channel === "shadow" || !container) return null;
+  if (v.verify_provenance === undefined) return "container_verdict_unprotected";
+  if (v.kind !== "publish") return "verify_provenance_not_publish";
+  return verifyProvenanceProblem(v.verify_provenance, v);
+}
+
 /** A pipeline run's request / queue item id in its manifest (src/pipeline/run-release.ts). */
 export const CONTAINER_RUN_REQUEST_PREFIX = "shadow-run-";
 
@@ -1748,9 +2050,11 @@ export function containerVersion(s: PublisherState, v: VersionRow): boolean {
 /**
  * #973 6 (D-57-21 ★): a Container verdict may decide a non-shadow version
  * only when every aggregate it serves is GitHub's own bytes at T (the job
- * compared them; none came from the Container alone). Independent of
- * `CONTAINER_OUTPUT_PROTECTED`: lifting that tripwire alone does not open
- * Container-made aggregates. Shadow records them (the drill expects
+ * compared them; none came from the Container alone). #1054 (D-57-32): or
+ * V's own aggregates, which the job counts as verified (empty list) only
+ * with a `verify_provenance` the DO accepts; this check stays independent
+ * of that rule, so a provenance alone never opens Container-made
+ * aggregates either. Shadow records them (the drill expects
  * `_quality.json` to differ) and is never refused here.
  */
 export function aggregateTrustProblem(
@@ -1809,13 +2113,59 @@ export function registerVersion(
   if (req.gate !== undefined && gate === null) return refuse(400, "bad_gate");
   const proofs = parseVersionProofs(req);
   if (isResult(proofs)) return proofs;
-  // #973 6 (D-57-21): before the tripwire, so it holds whatever the tripwire says.
-  const ap = aggregateTrustProblem(item, item.channel, proofs.aggregates);
+  // The row's mark (#1003 2: a rollback's Vr is marked too).
+  const container = opts.container === true || containerVerdictJob(item);
+  // #1054 (D-57-38): what the rules below judge. A rollback's Vr is not judged
+  // by them yet, exactly as before #1054 (the item is unmarked): no prod
+  // rollback can start (STAGE3_CHANNELS, the rollback-run input and the
+  // commit client refuse prod) and the prod rollback job, with its own
+  // rule (D-57-25 (2)), is a later PR. Before prod opens, that PR must exist.
+  const decides = container && item.kind !== "rollback";
+  // #973 6 (D-57-21): before the provenance rule, so it holds whatever that rule says.
+  const ap = aggregateTrustProblem(
+    { ...item, container: decides },
+    item.channel,
+    proofs.aggregates,
+  );
   if (ap) return refuse(409, ap, { aggregates_unverified: proofs.aggregates ?? null });
-  // #963 1 (D-57-17): a Container verdict decides only shadow versions until
-  // the stage-4 output protection exists. No version row = nothing to flip or repair.
-  if (item.channel !== "shadow" && containerVerdictJob(item) && !CONTAINER_OUTPUT_PROTECTED) {
-    return refuse(409, "container_verdict_unprotected");
+  // #1054 (D-57-32/37): replaces the #963 1 tripwire. Off shadow, a
+  // Container verdict decides a version only with a verify run's provenance
+  // the Worker's job re-read (none = 409 `container_verdict_unprotected`, as
+  // before). No version row = nothing to flip or repair.
+  let provenance: VerifyProvenanceProof | undefined;
+  if (req.verify_provenance !== undefined) {
+    if (item.channel === "shadow") return refuse(400, "verify_provenance_not_prod");
+    if (!decides) return refuse(400, "verify_provenance_not_container");
+    const parsed = parseVerifyProvenance(req.verify_provenance);
+    if (parsed === null) return refuse(400, "bad_verify_provenance");
+    provenance = parsed;
+  }
+  if (item.channel !== "shadow" && decides) {
+    if (provenance === undefined) return refuse(409, "container_verdict_unprotected");
+    if (item.kind !== "publish") return refuse(409, "verify_provenance_not_publish");
+    const rid = item.request_id;
+    const vp = verifyProvenanceProblem(
+      provenance,
+      { base_tip: req.base_tip, themes, gate },
+      {
+        now: ctx.now,
+        requestSlug: item.payload.slug,
+        requestStartedAt: rid === null ? null : (s.timings[rid]?.accepted_at ?? null),
+        requestFailed: rid !== null && s.requests[rid]?.status === "failed",
+      },
+    );
+    if (vp) {
+      // D-57-32: a mismatch of V's aggregates with A's is told, not only refused.
+      if (vp === "verify_aggregates_mismatch")
+        alert(
+          s,
+          ctx.now,
+          "verify_aggregates_mismatch",
+          item.channel,
+          `${provenance.verify.run} (A ${provenance.source.run}): V's aggregates differ from A's`,
+        );
+      return refuse(409, vp, { verify_run: provenance.verify.run });
+    }
   }
   // #876/#884: refuse before the Workflow creates a commit object it may not use.
   const problem = gateProblem(item, { base_tip: req.base_tip, gate });
@@ -1864,7 +2214,8 @@ export function registerVersion(
     ...(proofs.cursorFrom !== undefined ? { cursor_from: proofs.cursorFrom } : {}),
     ...(proofs.aggregates !== undefined ? { aggregates_unverified: proofs.aggregates } : {}),
     ...(freshness !== undefined ? { prod_freshness: freshness } : {}),
-    container: opts.container === true || containerVerdictJob(item),
+    ...(provenance !== undefined ? { verify_provenance: provenance } : {}),
+    container,
   };
   return ok({ build_epoch: item.claim_epoch });
 }
@@ -1912,10 +2263,17 @@ export function registerVersionInternal(
   // #1001 3 (stage-4 guard): the stage-3 rollback job's Vr is built from the
   // Container's ingest release (D-57-21 aggregate trust, D-57-22 verdict
   // binding), so its row carries the Container mark like an ingest's.
-  // #1003 2: on Vr the mark is information only. registerVersion and flip
-  // judge by the ITEM (`containerVerdictJob`), and a rollback item is not
-  // marked; stage 4 must pass it to `aggregateTrustProblem` and the
-  // `container_verdict_unprotected` tripwire before a prod rollback job exists.
+  // #1003 2 / #1024 3: registerVersion and flip judge by the ITEM
+  // (`containerVerdictJob`), not by this mark, and a rollback item is not
+  // marked. The mark is not information only, though: the repair rule
+  // (`repairConditions`, §4.3) reads the version's mark (`containerVersion`:
+  // reason 7 for a marked ingest, `aggregateTrustProblem` for a marked
+  // version's aggregates). Vr is kept from a repair flip by the rollback hold
+  // (reason 1, `rollbackHeld`, D-57-25) and by its kind (reason 5: a rollback
+  // version flips only in its job). #1054 (D-57-38): the provenance rule
+  // replaced the tripwire for Container publish jobs; the prod rollback job
+  // (a later PR, before prod opens) must bring Vr under the aggregate rule
+  // and its own provenance rule (D-57-25 (2)).
   return registerVersion(s, ctx, leaseId, req, { container: item.kind === "rollback" });
 }
 
@@ -1923,7 +2281,8 @@ function hasProofField(req: object): boolean {
   return (
     Object.hasOwn(req, "cursor_from") ||
     Object.hasOwn(req, "aggregates_unverified") ||
-    Object.hasOwn(req, "prod_freshness")
+    Object.hasOwn(req, "prod_freshness") ||
+    Object.hasOwn(req, "verify_provenance")
   );
 }
 
@@ -2493,8 +2852,13 @@ export function flip(
   if (rollbackHeld(s, v.channel) && item.kind !== "rollback") return refuse(409, "rollback_hold");
   const gp = gateProblem(item, v);
   if (gp) return refuse(409, gp);
-  const ap = aggregateTrustProblem(item, v.channel, v.aggregates_unverified);
+  // #1054: the item's mark or the version's; a rollback's Vr not yet (D-57-38).
+  const container = (containerVerdictJob(item) || containerVersion(s, v)) && v.kind !== "rollback";
+  const ap = aggregateTrustProblem({ ...item, container }, v.channel, v.aggregates_unverified);
   if (ap) return refuse(409, ap);
+  // #1054 (D-57-32/37): the provenance rule at the flip too (the repair re-checks it).
+  const pp = prodContainerProblem(v.channel, container, v);
+  if (pp) return refuse(409, pp);
   // #963 3 (D-57-23): the age keeps counting until the flip (the repair re-checks it too).
   const fresh = prodFreshnessProblem(s, v, ctx.now);
   if (fresh) return refuse(409, fresh, prodFreshnessDetail(s, v.prod_freshness));
@@ -2639,7 +3003,14 @@ export function done(
       //     flip) -> 400 `bad_prod_freshness` / 409 `prod_freshness_required`,
       //     `pointer_moved`, `tip_too_far_behind`, `tip_too_old`. Nothing is
       //     written; forward: `done(retry)` (public), the next claim re-proves.
-      if (item.channel !== "shadow" && from === null) {
+      // #1054 (D-57-37 ★a, #1011): a prod ROLLBACK that ends `unchanged` with
+      // no cursor never seeds the first prod cursor (that comes only from a
+      // gated, fresh flip, D-57-29): no freshness proof is asked, the cursor
+      // stays unset and the operator is told (`prod_cursor_not_advanced`).
+      // The record ends as on shadow (pointer on Vp, hold cleared), so it is
+      // not stranded. Below: `noSeed`.
+      const noSeed = item.channel !== "shadow" && from === null && item.kind === "rollback";
+      if (item.channel !== "shadow" && from === null && !noSeed) {
         const pid = s.pointer[item.channel]?.version_id ?? null;
         const pv = pid === null ? undefined : s.versions[pid];
         if (pv?.state !== "flipped") {
@@ -2705,7 +3076,16 @@ export function done(
             ),
           );
         }
-        moveCursor();
+        if (noSeed)
+          alert(
+            s,
+            now,
+            "prod_cursor_not_advanced",
+            item.channel,
+            `${r?.rollback_id ?? item.item_id}: rollback unchanged at ${req.tip} with no prod cursor; ` +
+              "the first prod cursor comes only from a gated, fresh flip",
+          );
+        else moveCursor();
         finish(s, item, "done", "unchanged", now);
         finishRollback(s, ctx, item, item.channel, null);
         return ok({ cursor: s.cursor[item.channel] ?? null, rollback: "unchanged" });
@@ -2974,6 +3354,9 @@ export function repairConditions(
     v.aggregates_unverified,
   );
   if (ap) reasons.push(`8: ${ap}`);
+  // #1054 (D-57-32/37): outside the lease too (a rollback's Vr not yet, D-57-38).
+  const pp = prodContainerProblem(v.channel, container && v.kind !== "rollback", v);
+  if (pp) reasons.push(`10: ${pp}`);
   // #963 3 (D-57-23): outside the lease too (superseded + rebuild from the tip).
   const fresh = prodFreshnessProblem(s, v, now);
   if (fresh) reasons.push(`9: ${fresh}`);
@@ -3228,13 +3611,33 @@ function parseHeldSlugs(raw: unknown, allowEmpty: boolean): string[] | null {
 }
 
 /**
- * The record's held themes plus `held`, at most `maxHeldSlugs` (#1003 3). The
- * list only informs: `clear_rollback_hold` asks for a checked tip whatever it says.
+ * #1024 2: the newest `max` held themes of `slugs` — the last `max` entries,
+ * in the order given (the record's older themes first, the latest job's
+ * last), so a list near the limit drops its OLDEST entries, which the
+ * sorted-first cut of #1003 3 did from wherever the names sorted. `max` ≤ 0
+ * keeps nothing (`slice(-0)` would keep everything). The one cut for both
+ * sides: the DO (`mergeHeldSlugs`) and the rollback job, which cuts its plan
+ * before the DO refuses a longer list with 400. Within one job's list core's
+ * `planRevert` has already sorted the slugs, so "last" is the highest name
+ * there; across jobs the record's entries come first.
+ */
+export function keepNewestHeld(
+  slugs: readonly string[],
+  max: number = PUBLISHER_LIMITS.maxHeldSlugs,
+): string[] {
+  return max <= 0 ? [] : slugs.slice(-max);
+}
+
+/**
+ * The record's held themes plus this job's `held`, at most `maxHeldSlugs`
+ * (#1003 3), cut by `keepNewestHeld` (#1024 2). This job's themes go last —
+ * their older copies are dropped from the record first — so they survive the
+ * cut even when the record already named them. The list only informs:
+ * `clear_rollback_hold` asks for a checked tip whatever it says.
  */
 function mergeHeldSlugs(r: RollbackRecord, held: readonly string[]): string[] {
-  return [...new Set([...(r.held_slugs ?? []), ...held])]
-    .sort()
-    .slice(0, PUBLISHER_LIMITS.maxHeldSlugs);
+  const mine = new Set(held);
+  return keepNewestHeld([...(r.held_slugs ?? []).filter((x) => !mine.has(x)), ...held]);
 }
 
 function rollbackHeldOutcome(

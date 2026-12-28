@@ -57,6 +57,12 @@ import {
   sha256Hex,
 } from "./run-output.js";
 import type { RunSummary } from "./run-result.js";
+import {
+  checkVerifyCandidate,
+  type VerifyBucket,
+  type VerifyMarker,
+  verifyMarkerMetadata,
+} from "./run-verify.js";
 
 /** Path prefix of every release upload on PIPELINE_RESULT_HOST. */
 export const PIPELINE_RELEASE_PATH_PREFIX = "/v1/release/";
@@ -156,6 +162,12 @@ export const RELEASE_SKIP_REASONS = [
   // gate phase, or a summary naming another or none — an image built before
   // #1027 gates with T's code whatever the start asked; run-code.ts)
   "gate_code_unconfirmed",
+  // #1044: a verify run whose record lacks the DO's marker (never written by
+  // a Container), whose source release changed after the start, or whose
+  // gated tree is not A's candidate byte for byte (run-verify.ts)
+  "verify_marker_missing",
+  "verify_source_changed",
+  "candidate_mismatch",
 ] as const;
 export type ReleaseSkipReason = (typeof RELEASE_SKIP_REASONS)[number];
 
@@ -169,6 +181,11 @@ export interface ReleaseRecord {
   key?: string;
   version_id?: string;
   files_sha256?: string;
+  /**
+   * #1044: a verify run's release only: whether V's rebuilt aggregates equal A's.
+   * #1052: null when V gated A's ungated candidate (A has no aggregates).
+   */
+  aggregates_match?: boolean | null;
 }
 
 // ------------------------------------------------------------ git / ids
@@ -448,7 +465,7 @@ export interface ReleaseRunRecord {
   gate?: {
     tip: string;
     tree: string;
-    mode?: "ingest" | "replay";
+    mode?: "ingest" | "replay" | "verify" | "candidate";
     /** #992: the replay form's promote commit P and its tree (the trusted start body). */
     promoted?: string;
     promoted_tree?: string;
@@ -460,6 +477,8 @@ export interface ReleaseRunRecord {
   int8Kernel?: PipelineInt8Kernel;
   /** #1027 (review M1): the image-form wrapper's record digest (run-code.ts). */
   imageCode?: string;
+  /** #1044: a verify run's marker (the DO's, resolved at the start; run-verify.ts). */
+  verify?: VerifyMarker;
 }
 
 export interface ReleaseStore<R extends ReleaseRunRecord> {
@@ -494,6 +513,9 @@ function openRunCheck<R extends ReleaseRunRecord>(
   if (cur.summary !== undefined) return "summary_recorded";
   if (cur.slot === undefined) return "no_slot";
   if (cur.gate === undefined) return "no_gate";
+  // #1052: a candidate-mode run never gates, so it never uploads a release:
+  // its Container cannot put anything where a release reader looks.
+  if (cur.gate.mode === "candidate") return "no_gate";
   return null;
 }
 
@@ -632,6 +654,16 @@ export interface ShadowReleaseManifest {
    * to its summary's `image_code`.
    */
   gate_code_record?: string;
+  /**
+   * #1044 (design 57 §19.6 PR-d): present ONLY on a verify run's release (the
+   * run record's marker, resolved by the DO from R2 at V's start — never the
+   * Container's word): which theme build A this re-checks, the exact release
+   * bytes (key + sha256) whose candidate was gated, A's verdict tree / files
+   * digest and feature switches (`shadow_only` = the shadow-only ones A used),
+   * and whether V's rebuilt aggregates equal A's (`aggregates_match`). Every
+   * reader of theme builds, ingests and replays refuses a manifest with it.
+   */
+  verify?: VerifyMarker & { aggregates_match: boolean | null };
 }
 
 const sortedKeys = (o: Record<string, unknown>): string[] =>
@@ -671,6 +703,8 @@ export function buildShadowReleaseManifest(input: {
   /** #1027: the run record's code form (`image` only; absent = tree) and
    * the record digest the wrapper confirmed (required with `image`). */
   gateCode?: { code: "image"; record: string };
+  /** #1044: a verify run's marker (from the run record) and the DO's aggregate comparison. */
+  verify?: VerifyMarker & { aggregates_match: boolean | null };
   versionId: string;
   draft: ReleaseDraft;
   objects: readonly ReleaseObjectEntry[];
@@ -721,6 +755,7 @@ export function buildShadowReleaseManifest(input: {
     ...(input.gateCode !== undefined
       ? { gate_code: "image" as const, gate_code_record: input.gateCode.record }
       : {}),
+    ...(input.verify !== undefined ? { verify: structuredClone(input.verify) } : {}),
   };
 }
 
@@ -742,6 +777,8 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
     inflight: InflightOutputs;
     now: () => number;
     drainMs?: number;
+    /** #1044: reads A's release again for a verify run (default: `bucket`, when it can get). */
+    source?: VerifyBucket;
   },
   runId: string,
 ): Promise<ReleaseRecord | null> {
@@ -749,6 +786,8 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
   const rec = await deps.store.get();
   if (rec === null || rec.runId !== runId || rec.gate === undefined || rec.slot === undefined)
     return null;
+  // #1052: a candidate-mode run has no release at all (run-candidate.ts).
+  if (rec.gate.mode === "candidate") return null;
   const release: ReleaseRecord = rec.release ?? { objects: [] };
   if (release.state !== undefined) return release;
   const finish = async (out: ReleaseRecord): Promise<ReleaseRecord> => {
@@ -770,6 +809,9 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
       return skip("replay_marker_missing");
     replay = { promoted: rec.gate.promoted, promoted_tree: rec.gate.promoted_tree };
   }
+  // #1044: a verify run's release carries the DO's marker (never the Container's).
+  const verifying = rec.gate.mode === "verify";
+  if (verifying && rec.verify === undefined) return skip("verify_marker_missing");
   // The gate's own verdict comes first (#1015 1): a theme build whose gate
   // FAILED is `gate_not_pass` whatever its Container — the kernel refusal below
   // is for a PASSING build whose embeddings may not be published.
@@ -778,7 +820,7 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
   // #947 (D-57-28): only a theme build computes embeddings in the Container
   // (ingest and replay runs gate GitHub's bytes); its release needs the
   // x64-vnni report the run record took before the gate phase.
-  if (kind === "publish" && replay === undefined) {
+  if (kind === "publish" && replay === undefined && !verifying) {
     const refused: KernelRefusal | null = kernelRefusal(rec);
     if (refused !== null) return skip(refused);
   }
@@ -792,6 +834,18 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
   const digest = await releaseFilesDigest(draft.files);
   if (digest !== draft.files_sha256 || digest !== gv.files_sha256) return skip("files_mismatch");
   if (deps.bucket === undefined) return skip("no_bucket");
+  // #1044: the gated candidate must be A's, byte for byte (re-read from R2).
+  let verify: (VerifyMarker & { aggregates_match: boolean | null }) | undefined;
+  if (verifying && rec.verify !== undefined) {
+    const source =
+      deps.source ??
+      (typeof (deps.bucket as unknown as Partial<VerifyBucket>).get === "function"
+        ? (deps.bucket as unknown as VerifyBucket)
+        : undefined);
+    const checked = await checkVerifyCandidate(source, rec.verify, draft.files);
+    if (!checked.ok) return skip(checked.error);
+    verify = { ...rec.verify, aggregates_match: checked.aggregates_match };
+  }
   const { versionId, key } = await releaseIdentity(rec.slot, runId, rec.startedAt);
   const manifest = buildShadowReleaseManifest({
     runId,
@@ -803,6 +857,7 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
     ...(rec.gate.code === "image" && rec.imageCode !== undefined
       ? { gateCode: { code: "image" as const, record: rec.imageCode } }
       : {}),
+    ...(verify !== undefined ? { verify } : {}),
     versionId,
     draft,
     objects: release.objects,
@@ -820,6 +875,8 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
           ? { replay_promoted: replay.promoted, replay_promoted_tree: replay.promoted_tree }
           : {}),
         ...gateCodeMetadata(rec.gate),
+        // #1044: the verify marker, from the run record (never the upload).
+        ...verifyMarkerMetadata(verify),
       },
       onlyIf: createOnly(),
     });
@@ -832,6 +889,7 @@ export async function finalizeShadowRelease<R extends ReleaseRunRecord>(
     key,
     version_id: versionId,
     files_sha256: digest,
+    ...(verify !== undefined ? { aggregates_match: verify.aggregates_match } : {}),
   });
 }
 
@@ -847,10 +905,19 @@ export interface ReleaseStatus {
   existed: number;
   bytes: number;
   draft: boolean;
+  /**
+   * #1044: a verify run only (absent for every other form): A and the exact
+   * release it re-checks (the DO's marker), and whether V's rebuilt aggregates
+   * equal A's (null until V's release is written or found).
+   */
+  verify?: VerifyMarker;
+  aggregates_match?: boolean | null;
 }
 
 export function releaseStatus(record: ReleaseRunRecord | null): ReleaseStatus | null {
   if (record === null || record.gate === undefined) return null;
+  // #1052: a candidate-mode run has no release (`/status.candidate` instead).
+  if (record.gate.mode === "candidate") return null;
   const r = record.release ?? { objects: [] };
   const stored = r.objects.filter((o) => o.stored);
   return {
@@ -863,5 +930,8 @@ export function releaseStatus(record: ReleaseRunRecord | null): ReleaseStatus | 
     existed: stored.filter((o) => o.existed === true).length,
     bytes: stored.reduce((n, o) => n + o.bytes, 0),
     draft: r.draft !== undefined,
+    ...(record.gate.mode === "verify" && record.verify !== undefined
+      ? { verify: record.verify, aggregates_match: r.aggregates_match ?? null }
+      : {}),
   };
 }

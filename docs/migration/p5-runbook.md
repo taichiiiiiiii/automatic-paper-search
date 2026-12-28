@@ -1156,6 +1156,87 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 9. **終わり**: 毎回 `PIPELINE_ENABLED` を削除し、`/api/pipeline/status` が 404、生きているインスタンスが 0、本番の `/api/health` が受け付けることを確かめる。replay の run の版を `shadow-build` に渡さない（#994 のレビューから、run の記録の `promoted`・`promoted_tree` を目録の `replay` と `gate.json` の R2 customMetadata に付ける。付いた release は `shadow-build` が 409 `replay_release` で断り、`cf/shadow` にも DO にも何も書かない。逆に `replay-verdict` は P の組が付いた run だけを P の再生として受け、theme build の run や別の P' の再生は `not_a_replay` で何も記録しない）。
    - スモーク（`containerGateSmokeCli.ts --mode replay`）は P の tarball の配るファイルと門を通した木の違うパスを `PAPERPILOT_REPLAY_DIFF`（と `  differs: <path>` の行）に出す。
 
+## 運用: 段階 4 の準備 — 生成とは別の Container で版を確かめる verify の run（#1044、PR-d の前半）
+
+影だけ。Publisher・指し先・公開には触れない。V の起こし方は 2 つ: (前半の形) A の版が R2 にできてから V を起こす、(prefetch の形、後半) A と同時に V を起こし、V が T を先に取って A の版を待つ（下の「L2」）。費用は前半の形で 1 件 約 $0.008、prefetch の形は待ちの分が足され 10 分の待ちで約 $0.013（standard-3）。
+
+前提（☐ 承認）: この PR の merge の後に `pipeline-deploy.yml` で Worker と image の両方を新しくする（古い Worker は `mode: "verify"` を 400 `invalid_gate` で断る。古い image は判定なしで版を書かない）。上の「有効にする」の後で。
+
+順序と禁止事項（#1045 のレビュー）:
+
+- **本番の Worker（`paperpilot-themes`、Publisher の仕事の口）を先に**: この PR を含む版が本番で動いている（`apps/api` の merge の Workers Builds の deploy が済み、`wrangler deployments list` に merge 後の版がある）ことを確かめてから、pipeline の Worker と image を新しくし、V を 1 つでも作る。本番の Worker が古いと、V の版を `shadow-build` が theme build として `cf/shadow` に commit し cursor を動かす。
+- **本番の Worker を、この PR より前の版に戻さない**: V の版が R2 に残っている間は（目録に `verify` がある版の有無は R2 の `releases/shadow/` で確かめる）、rollback でこの PR より前の版にしない。古い版は V を断らない。
+- **V の run を `shadow-build`・`ingest-verdict`（`replay-verdict`・`rollback-run` も）に渡さない**: この PR 以降はどれも 409 `verify_release` で断り、何も書かない。V の版は PR-e まで読み手が無い。
+- **#1046（pipeline の自動 deploy）との順番**: #1045 → 本番 Worker の版を確かめる → #1046 → 手動の `pipeline-deploy.yml` を 1 回 → L2。#1046 を merge しても、repo の変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` は **作らない・on にしない**（無い・`on` 以外 = 自動の配備はしない）。on にすると `apps/**` などの develop への push のたびに pipeline の Worker と image が配られ、配備は動いている DO をリセットする（#1043）。とくに A と V の組（L2）の最中に配られると、V の待ちは storage から続くが、A と V が別の版の Worker と image で動くことになる。on にするのは #1046 の runbook の前提（#1049 の掃除など）がそろってから、L2 の外で。
+- 練習の終わりに必ず `PIPELINE_ENABLED` を消す（下の 6）。
+
+1. 両方の slot が `running: false`、ほかの run が動いていないことを確かめる。
+2. A: 上の「ゲートのある影の run と影の版（#884・#890）」の手順で、`gate` に `"code":"image"` を付けた theme build を `shadow-0` で回す。T（`gate.tip`）は **image を作った commit**（image の形は image の閉包だけを通すので、別の T は `code_drift` で版なしになる）。start の本文の `runId` を `ARUN`、`/status` の `release.key` を `AKEY` として控える（`release.state` が `written`。V の本文が `ARUN` と `AKEY` の両方を使う）:
+   ```bash
+   ARUN=<A の runId>            # A の start の本文の runId
+   AKEY=<A の release.key>      # A の /status（slot shadow-0）の release.key
+   T=<image を作った commit>   TREE=<その木>
+   ```
+   `summary.gate_verdict.verdict` が `pass` でなければ V は断られる（409 `verify_source_not_passed`）。ゲートは pass なのに版が `skipped` なら 409 `verify_source_release_skipped`（`/status` の `release.reason` を見て A をやり直す）。
+3. V（A と同じ T、別の slot、新しい runId）:
+   ```bash
+   V=verify-$(date +%Y%m%d%H%M)
+   jq -n --arg r "$V" --arg a "$ARUN" --arg k "$AKEY" --arg t "$T" --arg tr "$TREE" '{slot:"shadow-1",runId:$r,lane:"background",args:[],
+     gate:{mode:"verify",tip:$t,tree:$tr,code:"image",verify_run:$a,verify_slot:"shadow-0",verify_manifest:$k}}' > body.json
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @body.json
+   ```
+   202 でなければ、答えの `error`（`verify_source_missing`・`_not_passed`・`_release_skipped`・`_mismatch`・`_invalid`・`verify_check_failed`、design 57 §19.7.2 の表）を見る。何も書かれていない。
+4. 終わったら `/status`（本文 `{"slot":"shadow-1"}`）: `summary.gate_verdict` が `mode: "publish"`・`verdict: "pass"`、`summary.image_code` がある、`release.state: "written"`。Container のログに `PAPERPILOT_RUN_VERIFY {"base":"<T>","theme_files":<数>,...}`。目録を落として（読むだけ、上の手順 4 と同じ）`verify.run` = A、`verify.manifest_key` = `AKEY`、`gate_code: "image"`、`verify.aggregates_match` を見る（`false` は V の集計が A と違うという意味。PR-f の 10 組の一致で数える。`/status` の `release.verify` と `release.aggregates_match` にも同じものが出る。`aggregates_match: false` の扱いは PR-e の前に決める、design 57 §19.7.2）。A と V の目録の theme ファイルの `sha256` が同じこと。
+5. V が落ちた・断られたら、新しい runId で 3 をやり直す（A の版は残る）。
+6. 後片付けは上と同じ（両方の slot を stop、`PIPELINE_ENABLED` を消す、`/status` が 404、Container 0 台、本番の `/api/health` が `accepting:true`）。結果は #1044 に日本語で書く。
+
+### L2: A と V の組を 1 回（design 57 §19.5 の L2、前半と後半の両方）
+
+前提（☐ 承認）: #1045 と後半の PR の両方が merge 済みで、本番 Worker の版が merge の後のもの（上の「本番の Worker を先に」）、そのあと `pipeline-deploy.yml` を 1 回（Worker と image の両方が後半の PR を含む）。`PAPERPILOT_PIPELINE_AUTO_DEPLOY` は無いか off。配備の直後の最初の start は起動が 13〜18 s 長いので、L2 の前に別の run（上の「非 gated の短い run」など）を 1 回流しておくか、その A を数えない。T は **image を作った commit**（`pipeline-deploy` の headSha）とその木。テーマは監査済みでなく、`meta.depth` が引数と合うもの（quick の引数なら Semantic Segmentation、`git show <T>:data/published/themes/<slug>/lineage.json | jq .meta.depth`）。
+
+1. 両方の slot が `running: false`、ほかの run（`pacer-measure`・`theme-on-demand`・`regen-themes`）が動いていない。`PIPELINE_ENABLED` を入れ、tail を背景で始める（上の「有効にする」）。
+2. **prefetch の形（本番に近い形）**: A と V をほぼ同時に起こす。V を先に起こしてもよい（V は A が現れるのを 5 分まで待つ）。
+   ```bash
+   T=<image を作った commit>   TREE=$(git rev-parse "$T^{tree}")
+   ARUN=theme-$(date +%Y%m%d%H%M)  VRUN=verify-$(date +%Y%m%d%H%M)
+   jq -n --arg r "$ARUN" --arg t "$T" --arg tr "$TREE" '{slot:"shadow-0",runId:$r,lane:"quick",
+     args:["--theme","Semantic Segmentation","--depth","1","--seeds","5","--width","8"],
+     features:{arxiv_html:"on",arxiv_html_max_fetches:10,crossref_references:"on",dblp_venues:"on",s2_descendant_search:"off"},
+     gate:{tip:$t,tree:$tr,code:"image"}}' > a.json
+   jq -n --arg r "$VRUN" --arg a "$ARUN" --arg t "$T" --arg tr "$TREE" '{slot:"shadow-1",runId:$r,lane:"background",args:[],
+     gate:{mode:"verify",prefetch:true,tip:$t,tree:$tr,code:"image",verify_run:$a,verify_slot:"shadow-0"}}' > v.json
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @a.json
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @v.json
+   ```
+   A の `args`・`features` は theme-on-demand の quick の段と同じにする（上の「新しい分野の形」）。V の start が 409 `verify_prefetch_slot` なら V の slot が A と同じ。
+3. 両方の `/status` を 15〜20 s ごとに、A（`{"slot":"shadow-0"}`）が `running:false` で `release.state` が決まり、V（`{"slot":"shadow-1"}`）が `running:false` になるまで取り、**毎回の JSON を保存する**（次の start が上書きする）。V の待ちは `run.verifyWait` に出る: `polls` が増える、`source_seen_at`・`source_started_at` が入る、A の要約の後に `source_summary_seen_at`（A の要約を最初に見た問い合わせ。その前の最後の問い合わせは `source_summary_unseen_at`、V の復元より前に A が終わっていたときは付かない）、版が解けると `resolved_at` と `run.verify`（印）が入る。待ちが終わったときは `verifyWait.error`（design 57 §19.7.3 の表）と `ended_at`、V は判定なしで終わり（60 s で終わらなければ DO が壊して `outcome: "stopped"`）、版なし。
+4. 合格（design 57 §19.5 の L2）:
+   - A: `summary.gate_verdict.verdict: "pass"`、`release.state: "written"`（観察のために影の間は A のゲートも残す）。
+   - V: `summary.gate_verdict` が `mode: "publish"`・`verdict: "pass"`、その `tree`・`files_sha256` が A の `summary.gate_verdict` と同じ。`release.state: "written"`、`release.verify.run` = `ARUN`、`release.verify.manifest_key` = A の `release.key`、`release.aggregates_match` を記録（`false` は数え方を PR-e の前に決める）。
+   - 時間: **合格の線ではなく数を記録する**。`run.verifyWait.summary_at − run.verifyWait.source_summary_seen_at`（と、`source_summary_unseen_at` があればその差も。本当の値は両者の間）。見込みは **55〜90 s**: 今の形ではゲートを A と V の両方で回す（V のゲートは standard-3 で 50〜75 s）ので、30 s の目標には届かない。30 s にはゲートを生成の Container から確かめる Container へ移す必要がある（#1052）。`source_summary_seen_at` は、包みが 5 s ごとに問い合わせている間は A の本当の要約から最大 5 s 遅れるが、T の取得・復元の間は V の alarm（30 s ごと）だけが進めるので最大 30 s 遅れうる（`polls` と `source_seen_at` で見分ける）。あわせて `resolved_at − source_summary_seen_at`（A の版ができて V に届くまで）と、V の `summary.gate_verdict.ms`（届いてからの V のゲート）、`fetch_ms + restore_ms`（A の間に隠れた T の準備）を書く。
+   - V の目録（`release.key` の `releases/shadow/*.json`、読むだけ）の `verify` に印、`gate_code: "image"`。V の run の目録（`shadow/shadow-1/<VRUN>/manifest.json`）の `verify_wait` が `/status` と同じ。
+5. **前半の形（比べるため、任意）**: A が終わった後に、上の 3（`verify_manifest` = A の `release.key`、`prefetch` なし）で V' を新しい runId で起こす。V' の判定・`files_sha256` が V と同じこと、V' の `fetch_ms + restore_ms` が V の時間に足されていることを比べる。
+6. 失敗の練習（任意、どれも版なし・slot が空くこと）: A を `stop` する → V が 409 `verify_source_not_passed` で 30〜60 s のうちに終わる。V だけ起こして A を起こさない → 5 分で `verify_source_missing`。
+7. 後片付けは上の 6 と同じ。結果（両方の `/status` の数、時間、印）は #1044（と #1011）に日本語で書く。続けて影で 10 組の一致を数える（PR-f）。
+
+### L2': ゲートを V へ移した形（#1052、design 57 §19.7.4・D-57-36）と 3 つの形の比べ
+
+前提（☐ 承認）: #1045・#1051・#1052 が merge 済み、本番 Worker と `pipeline-deploy.yml`（Worker と image）がその後のもの、`PAPERPILOT_PIPELINE_AUTO_DEPLOY` は無いか off。T・テーマ・`args`・`features` は上の L2 と同じにし、**3 つの形を同じ T・同じテーマで続けて**流す（間に配備をしない。配備の直後の 1 回目は数えない）。
+
+1. **(1) A だけ**: 上の `a.json`（`gate:{tip,tree,code:"image"}`、V なし）だけを起こす。時間 = A の `/status` の `run.summary` が入った時刻 − `run.startedAt`（依頼の始め → A の判定）。A の `summary.gate_verdict.ms` も書く。
+2. **(2) 今の二重**: 上の L2 の 2（`a.json` + `v.json`）。時間 = V の `run.verifyWait.summary_at − ` A の `run.startedAt`。
+3. **(3) 移した形**: A を `gate:{mode:"candidate",tip:$t,tree:$tr}`（`code` は付けない）、V を `gate:{mode:"verify",prefetch:true,verify_source:"candidate",tip:$t,tree:$tr,code:"image",verify_run:$a,verify_slot:"shadow-0"}` で、ほぼ同時に起こす。
+   ```bash
+   jq '.gate = {mode:"candidate", tip:.gate.tip, tree:.gate.tree} | .runId = "'"$ARUN"'c"' a.json > a-cand.json
+   jq '.gate.verify_source = "candidate" | .gate.verify_run = "'"$ARUN"'c" | .runId = "'"$VRUN"'c"' v.json > v-cand.json
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @a-cand.json
+   curl -s -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @v-cand.json
+   ```
+   合格: A の `/status` は `release: null`、`candidate.state: "written"`・`gated: false`・`key` が `candidates/shadow/` で始まる、`summary` に `gate_verdict` が無い。A の run の目録に `gate.json` が無い。V は `summary.gate_verdict` が `mode: "publish"`・`verdict: "pass"`、`release.state: "written"`、`release.verify.source: "candidate"`、`release.verify.manifest_key` = A の `candidate.key`、`aggregates_match: null`。`releases/shadow/` に A の版が**無い**（`wrangler r2 object get` で A の runId の鍵が無いこと。読むだけ）。時間 = V の `run.verifyWait.summary_at − ` A の `run.startedAt`。
+4. 記録する数（合格の線ではない）: (1)・(2)・(3) の時間と差 (2) − (1)、(3) − (1)。見込みは (2) − (1) = 55〜90 s、(3) − (1) = 5〜15 s（未実測）。あわせて (3) の `source_summary_seen_at − ` A の要約、`resolved_at − source_summary_seen_at`（候補が V に届くまで）、V の `gate_verdict.ms`。
+5. 失敗とやり直しの練習（任意）: (3) の A を `stop` → V が `verify_source_not_passed`、版なし。V だけのやり直し: (3) の V が終わった後、同じ `a-cand.json` の候補に `verify_manifest` = A の `candidate.key`（`prefetch` なし）で V' を新しい runId で起こし、判定・`files_sha256` が V と同じこと（A は起こし直さない）。
+6. 後片付けは上と同じ。結果は #1052 に日本語で書く。
+
 ## 運用: 段階 3 の A3・A4・A5 の練習 — 影のロールバックの仕事・自動修復・毎日の検査（#999）
 
 影（`cf/shadow`）の上だけの練習。develop・本番の指し先・公開には触れない（prod のチャネルは入力・DO・commit の client の 3 か所で断る）。design 57 D-57-25・26・27。前提は上の「theme-build の影」「取り込みの仕事を Container のゲートで確かめる」と同じ（#999 の PR がマージされ Workers Builds の deploy が済んだこと、`PUBLISHER_ENABLED=1`、Bearer のヘッダーのファイル、pipeline の `PIPELINE_ENABLED` は練習の間だけ）。**A3 → A5 の順に続けて行う**（A3 で切り替わった theme build の版 Vb が、A5 で戻す悪い版になる）。A4 は別の日でもよい。
@@ -1189,6 +1270,7 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
    - `state: "unchanged"`: `cf/shadow` がすでに Vp0 の commit で T を配っていた（Vr なし、hold は外れた）。
    - 呼ぶ前の拒み（何も書いていない）: `channel_not_shadow`・`invalid_body`（400）、`unknown_rollback`・`rollback_not_reverting`・`rollback_running`（ほかの呼び出しが lease を持つ。15 分待つ）・`cursor_mismatch`（run の cursor が DO の cursor と違う。今の `cursor.shadow` で run を作り直す）（409）。
    - `item_outcome: "retry"`（GitHub の 5xx、lease を失った、`cursor_moved`）: 同じ本文でもう一度呼ぶ。3 回使い切ると記録は `stuck`。`item_outcome: "failed"`（`tip_not_on_develop` など）: 記録は `stuck`（Vp0・hold・知らせ）。原因を直して `retry_rollback` → 新しい run。
+   - `flip_no_answer`（#1003 1）: flip の答えが 3 回とも途切れた。`item_outcome` が `retry_stale_lease` なら flip が済んでいることがある（lease が切れても同じ答えになる）。どちらでもまず `state` を見る: この `rollback_id` が `rollbacks` から消え、`rollback_hold` が `false` で、`pointer.shadow.version_id` が Vp0 でなければ切り替え済み（`done` の記録は `state` に出ない）。送り直さない（送り直しは `rollback_not_reverting` で断られ、何も起こらない）。
    - 絞ったロールバック（#1001 5、D-57-25）: `rollback` の本文に `slug`（1 テーマ）や `bad_version_ids`（悪い版の一部）を入れても、Vr は**常に T の木全体**（絞った範囲だけを戻すのではない）。計画（拒み・held・restore）だけが絞った範囲を見る。答えの `changed` には、絞った範囲の外のパスも出ることがある。
    - 答えの `removed` / `removed_count`（#1001 4）: cursor が T へ動いたとき、cursor にあって T に無い配るパス（50 件まで）と総数。意図しない削除がないかここで見る。cursor がすでに T なら空。
    - flip の直後に Worker が止まっても、flip がロールバックの item も終える（#1001 1）ので、約 30 分の defer は起きない。`done` を同じ lease で呼び直しても ok。`stuck` / `held` を DO が 409（`stuck_after_commit` / `rollback_version_flipped`）で断ったときは、`done(failed)` に拒みと止めたテーマを載せ、記録（`stuck_refusals` / `held_slugs`）と `job_failed` の知らせに残る。Vr の版の行には `container: true` の印が付く（段階 4 の守り、#1001 3）。

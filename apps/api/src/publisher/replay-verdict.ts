@@ -50,6 +50,7 @@ import { MAX_REPLAY_PATHS } from "./replay-state.js";
 import { GATE_IDS, parseGateSummary } from "./rules.js";
 import {
   gitBlobId,
+  hasVerifyMarker,
   loadShadowRunRelease,
   type ReleaseBucket,
   type ReleaseFile,
@@ -136,6 +137,9 @@ export interface ReplayRun {
 export async function loadReplayRun(bucket: ReleaseBucket, input: ReplayInput): Promise<ReplayRun> {
   const o = await bucket.get(`shadow/${input.slot}/${input.run_id}/gate.json`);
   if (o === null) throw new ShadowBuildRefusal("verdict_missing");
+  // #1044: a verify run's gate.json (any part of its marker) is never a replay.
+  if (hasVerifyMarker(o.customMetadata))
+    throw new ShadowBuildRefusal("verify_release", "gate.json");
   // #997: the size first, so an oversized object is never read into memory.
   if (typeof o.size === "number" && o.size > MAX_VERDICT_BYTES)
     throw new ShadowBuildRefusal("too_large");

@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Speculative Decoding",
   "slug": "speculative-decoding",
-  "generated_at": "2026-12-21T00:31:30Z",
+  "generated_at": "2026-12-28T00:31:33Z",
   "source": "openalex",
   "window": {
-    "from": "2026-11-07",
-    "to": "2026-12-21",
+    "from": "2026-11-14",
+    "to": "2026-12-28",
     "days": 45
   },
   "lineage_generated_at": "2026-10-31T06:57:46.285000Z",
@@ -21,18 +21,18 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 523
+    "pool_size": 594
   },
   "stats": {
-    "fetched": 482,
+    "fetched": 553,
     "in_lineage": 0,
-    "excluded_type": 2,
-    "below_min_cites": 198,
+    "excluded_type": 5,
+    "below_min_cites": 241,
     "pages": 3,
     "truncated": false,
-    "off_topic": 190,
-    "kept": 92,
-    "capped": 42
+    "off_topic": 202,
+    "kept": 105,
+    "capped": 55
   },
   "items": [
     {
@@ -73,7 +73,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.247
+        "z": 1.145
       }
     },
     {
@@ -109,7 +109,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.1
+        "z": 1.199
       }
     },
     {
@@ -144,7 +144,44 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.261
+        "z": 1.267
+      }
+    },
+    {
+      "id": "openalex:W7253910190",
+      "title": "QuotaAccept: Exact and Optimal Sequential Verification for Multi-Candidate Speculative Decoding",
+      "publication_date": "2026-12-18",
+      "year": 2026,
+      "authors": [
+        "Zhi-Kai Chen",
+        "Mo-Han Ding",
+        "Wen-Hao Guo",
+        "De‐Chuan Zhan",
+        "Han-Jia Ye"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.31275",
+      "arxiv_id": "2612.31275",
+      "url": "https://doi.org/10.48550/arxiv.2612.31275",
+      "cites_lineage": [
+        "openalex:W4310561894",
+        "openalex:W4319166707",
+        "openalex:W4387596095",
+        "openalex:W4391124766",
+        "openalex:W4391335474",
+        "openalex:W4395112660",
+        "openalex:W4402672007",
+        "openalex:W4402683901",
+        "openalex:W4404782770",
+        "openalex:W4415798602",
+        "openalex:W7106308538",
+        "openalex:W7133208942"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.335
       }
     },
     {
@@ -180,7 +217,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.32
+        "z": 1.313
       }
     },
     {
@@ -217,7 +254,41 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.069
+        "z": 1.028
+      }
+    },
+    {
+      "id": "openalex:W7238727531",
+      "title": "CoPyro: Feeding Copy Proposals to Parallel Drafters",
+      "publication_date": "2026-11-20",
+      "year": 2026,
+      "authors": [
+        "Hong-Kai Zheng",
+        "Piji Li"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.27217",
+      "arxiv_id": "2611.27217",
+      "url": "https://doi.org/10.48550/arxiv.2611.27217",
+      "cites_lineage": [
+        "openalex:W4310561894",
+        "openalex:W4319166707",
+        "openalex:W4387635845",
+        "openalex:W4388963896",
+        "openalex:W4391124766",
+        "openalex:W4391335474",
+        "openalex:W4391590701",
+        "openalex:W4402671987",
+        "openalex:W4402672007",
+        "openalex:W4404782770",
+        "openalex:W4409347998",
+        "openalex:W4412888552"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.124
       }
     },
     {
@@ -253,7 +324,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.346
+        "z": 1.299
       }
     },
     {
@@ -288,7 +359,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.475
+        "z": 1.462
       }
     },
     {
@@ -322,7 +393,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.316
+        "z": 1.399
       }
     },
     {
@@ -357,43 +428,76 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.196
+        "z": 1.247
       }
     },
     {
-      "id": "openalex:W4417302158",
-      "title": "SpecFLASH: A Latent-Guided Semi-Autoregressive Speculative Decoding Framework for Efficient Multimodal Generation",
-      "publication_date": "2026-11-09",
+      "id": "openalex:W7254180987",
+      "title": "RAPID: Relaxed Acceptance for KL-Bounded Speculative Decoding with Target-Trajectory Distillation in Text-to-Speech",
+      "publication_date": "2026-12-22",
       "year": 2026,
       "authors": [
-        "Zihua Wang",
-        "Ruibo Li",
-        "Haozhe Du",
-        "Joey Tianyi Zhou",
-        "Yu Zhang"
+        "Seungbeom Kim",
+        "Junwon Moon",
+        "Hoseong Ahn",
+        "Yoonji Park",
+        "Kyuhong Shim"
       ],
-      "authors_truncated": true,
-      "venue": "ACM International Conference on Multimedia (ACM MM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3767308.3835955",
-      "arxiv_id": "2505.12728",
-      "url": "https://doi.org/10.1145/3767308.3835955",
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.36890",
+      "arxiv_id": "2612.36890",
+      "url": "https://doi.org/10.48550/arxiv.2612.36890",
       "cites_lineage": [
         "openalex:W4310561894",
-        "openalex:W4319166707",
+        "openalex:W4387596095",
         "openalex:W4387635845",
-        "openalex:W4391124766",
         "openalex:W4391335474",
         "openalex:W4391590701",
+        "openalex:W4395112660",
         "openalex:W4402671987",
-        "openalex:W4402683901",
         "openalex:W4404782770",
-        "openalex:W4409347998",
-        "openalex:W4415796693"
+        "openalex:W7133208942",
+        "openalex:W7133236027"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.123
+        "z": 1.531
+      }
+    },
+    {
+      "id": "openalex:W7253853885",
+      "title": "Frequencies Rank, Probabilities Allocate: Calibrated Draft Trees for Drafter-Free Speculative Decoding",
+      "publication_date": "2026-12-18",
+      "year": 2026,
+      "authors": [
+        "Chenyu Wang",
+        "Yi Liu",
+        "Baoqing Li",
+        "Min Tu"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.31111",
+      "arxiv_id": "2612.31111",
+      "url": "https://doi.org/10.48550/arxiv.2612.31111",
+      "cites_lineage": [
+        "openalex:W4310561894",
+        "openalex:W4319166707",
+        "openalex:W4391124766",
+        "openalex:W4391335474",
+        "openalex:W4391590701",
+        "openalex:W4395112660",
+        "openalex:W4402683901",
+        "openalex:W4404782770",
+        "openalex:W4415798602",
+        "openalex:W7133208942"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.261
       }
     },
     {
@@ -426,7 +530,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.919
+        "z": 1.961
       }
     },
     {
@@ -439,7 +543,7 @@
         "Bo Wang",
         "Dayan Wu",
         "Xinze Liu",
-        "Peng Xu"
+        "Peng Fu"
       ],
       "authors_truncated": true,
       "venue": "arXiv",
@@ -461,7 +565,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.397
+        "z": 0.52
       }
     },
     {
@@ -493,7 +597,39 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.592
+        "z": 1.59
+      }
+    },
+    {
+      "id": "openalex:W7254015653",
+      "title": "Just-in-Time Speculative Decoding",
+      "publication_date": "2026-12-21",
+      "year": 2026,
+      "authors": [
+        "Ayoub Hammal",
+        "Pierre Zweigenbaum",
+        "Caio Filippo Corro"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.35758",
+      "arxiv_id": "2612.35758",
+      "url": "https://doi.org/10.48550/arxiv.2612.35758",
+      "cites_lineage": [
+        "openalex:W4310561894",
+        "openalex:W4319166707",
+        "openalex:W4387596095",
+        "openalex:W4391124766",
+        "openalex:W4391335474",
+        "openalex:W4391590701",
+        "openalex:W4395112660",
+        "openalex:W4402683901",
+        "openalex:W4404782770"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.956
       }
     },
     {
@@ -527,7 +663,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.252
+        "z": 1.224
       }
     },
     {
@@ -561,38 +697,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.569
-      }
-    },
-    {
-      "id": "openalex:W7252307241",
-      "title": "Coherent Parallel Drafting for Speculative Decoding in Looped Language Models",
-      "publication_date": "2026-12-11",
-      "year": 2026,
-      "authors": [
-        "Tianyi Zhao",
-        "Chen Chen"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2612.19421",
-      "arxiv_id": "2612.19421",
-      "url": "https://doi.org/10.48550/arxiv.2612.19421",
-      "cites_lineage": [
-        "openalex:W4319166707",
-        "openalex:W4391124766",
-        "openalex:W4391335474",
-        "openalex:W4391590701",
-        "openalex:W4395112660",
-        "openalex:W4402671987",
-        "openalex:W4402672007",
-        "openalex:W4402683901",
-        "openalex:W7133208942"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.265
+        "z": 0.612
       }
     },
     {
@@ -625,7 +730,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.359
+        "z": 1.421
       }
     },
     {
@@ -655,7 +760,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.737
+        "z": 1.673
       }
     },
     {
@@ -689,7 +794,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.784
+        "z": 0.847
       }
     },
     {
@@ -723,7 +828,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.56
+        "z": 1.472
       }
     },
     {
@@ -755,7 +860,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.343
+        "z": 1.367
       }
     },
     {
@@ -788,7 +893,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.581
+        "z": 1.521
       }
     },
     {
@@ -820,7 +925,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.677
+        "z": 1.752
       }
     },
     {
@@ -854,7 +959,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.575
+        "z": 1.629
       }
     },
     {
@@ -888,7 +993,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.054
+        "z": 1.06
       }
     },
     {
@@ -919,37 +1024,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.753
-      }
-    },
-    {
-      "id": "openalex:W7225825077",
-      "title": "REAL Loss: Optimizing Real Expected Acceptance Length for Speculative Decoding",
-      "publication_date": "2026-11-10",
-      "year": 2026,
-      "authors": [
-        "Yu Tian"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.14399",
-      "arxiv_id": "2611.14399",
-      "url": "https://doi.org/10.48550/arxiv.2611.14399",
-      "cites_lineage": [
-        "openalex:W4310561894",
-        "openalex:W4319166707",
-        "openalex:W4387635845",
-        "openalex:W4389519819",
-        "openalex:W4391124766",
-        "openalex:W4391335474",
-        "openalex:W4391590734",
-        "openalex:W4395112660",
-        "openalex:W4404782770"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.459
+        "z": 1.799
       }
     },
     {
@@ -979,7 +1054,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.385
+        "z": 1.269
       }
     },
     {
@@ -1010,7 +1085,40 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.218
+        "z": 1.238
+      }
+    },
+    {
+      "id": "openalex:W7241572408",
+      "title": "DMTP: A Better First Token for Block Drafting via MTP",
+      "publication_date": "2026-11-27",
+      "year": 2026,
+      "authors": [
+        "Yuhao Shen",
+        "Jianuo Huang",
+        "Yi Zhang",
+        "Yang Xu",
+        "Hao Yu"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2611.37561",
+      "arxiv_id": "2611.37561",
+      "url": "https://doi.org/10.48550/arxiv.2611.37561",
+      "cites_lineage": [
+        "openalex:W4310561894",
+        "openalex:W4319166707",
+        "openalex:W4387635845",
+        "openalex:W4391124766",
+        "openalex:W4391335474",
+        "openalex:W4395112660",
+        "openalex:W4402672007",
+        "openalex:W4404782770"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.009
       }
     },
     {
@@ -1043,7 +1151,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.981
+        "z": 0.966
       }
     },
     {
@@ -1075,31 +1183,62 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.463
+        "z": 1.436
       }
     },
     {
-      "id": "openalex:W7225789169",
-      "title": "ForeSpark: Joint Draft and Verification Budget Scheduling for Parallel Speculative Decoding",
-      "publication_date": "2026-11-10",
+      "id": "openalex:W7254219308",
+      "title": "PASTree: Pairwise-Scored Tree-Based Speculative Decoding for Block-Parallel Drafters",
+      "publication_date": "2026-12-23",
       "year": 2026,
       "authors": [
-        "Jaeyong Song",
-        "Daniel Wang",
-        "Pratyush Patel",
-        "Jonny Kong",
-        "Preyas Shah"
+        "Soohyun Cha",
+        "Joonseok Oh",
+        "Jungwon Lee",
+        "Eunji Jeong",
+        "Jijoong Moon"
       ],
-      "authors_truncated": true,
+      "authors_truncated": false,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.13442",
-      "arxiv_id": "2611.13442",
-      "url": "https://doi.org/10.48550/arxiv.2611.13442",
+      "doi": "10.48550/arxiv.2612.38485",
+      "arxiv_id": "2612.38485",
+      "url": "https://doi.org/10.48550/arxiv.2612.38485",
       "cites_lineage": [
         "openalex:W4310561894",
         "openalex:W4319166707",
-        "openalex:W4387635845",
+        "openalex:W4391124766",
+        "openalex:W4391335474",
+        "openalex:W4395112660",
+        "openalex:W4404782770",
+        "openalex:W4415798602"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.458
+      }
+    },
+    {
+      "id": "openalex:W7253819770",
+      "title": "Spec-MK: Fusing the Draft and Target Models of Speculative Decoding in One Persistent MegaKernel",
+      "publication_date": "2026-12-18",
+      "year": 2026,
+      "authors": [
+        "Wenxin Dong",
+        "Hui Xu",
+        "Mingqing Hu",
+        "Xuewu Jiao",
+        "Lin Liu"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.30452",
+      "arxiv_id": "2612.30452",
+      "url": "https://doi.org/10.48550/arxiv.2612.30452",
+      "cites_lineage": [
+        "openalex:W4310561894",
+        "openalex:W4319166707",
         "openalex:W4391124766",
         "openalex:W4391335474",
         "openalex:W4391590701",
@@ -1108,7 +1247,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.231
+        "z": 1.523
       }
     },
     {
@@ -1140,7 +1279,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.37
+        "z": 1.407
       }
     },
     {
@@ -1172,7 +1311,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.463
+        "z": 1.512
       }
     },
     {
@@ -1232,7 +1371,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.599
+        "z": 1.577
       }
     },
     {
@@ -1262,7 +1401,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.13
+        "z": 1.116
       }
     },
     {
@@ -1294,63 +1433,27 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.901
+        "z": 0.884
       }
     },
     {
-      "id": "openalex:W7235758952",
-      "title": "SpecRelay: Amortize or Avoid the Round Trip in Edge-Cloud Speculative Decoding",
-      "publication_date": "2026-11-13",
+      "id": "openalex:W7254580277",
+      "title": "The Price of Zero Communication in Multi-Draft Speculative Decoding",
+      "publication_date": "2026-12-25",
       "year": 2026,
       "authors": [
-        "Jai Jain",
-        "Chihyo Ahn",
-        "Yong Liu",
-        "Charles Chen",
-        "Duc N. M. Hoang"
+        "Zhen Zou",
+        "Kuangpu Guo"
       ],
-      "authors_truncated": true,
-      "venue": "arXiv",
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.18963",
-      "arxiv_id": "2611.18963",
-      "url": "https://doi.org/10.48550/arxiv.2611.18963",
+      "doi": "10.5281/zenodo.25629911",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.25629911",
       "cites_lineage": [
         "openalex:W4310561894",
         "openalex:W4319166707",
-        "openalex:W4391124766",
-        "openalex:W4391335474",
-        "openalex:W4395112660",
-        "openalex:W4402672007",
-        "openalex:W4402683901"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.979
-      }
-    },
-    {
-      "id": "openalex:W7225737516",
-      "title": "D-REAL: Acceptance-Length Optimization with Unbiased Gradients for Speculative Decoding",
-      "publication_date": "2026-11-07",
-      "year": 2026,
-      "authors": [
-        "Meng Wei",
-        "Yefei Chen",
-        "Antong Li",
-        "Yanan Gao",
-        "Xingliang Shi"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.10432",
-      "arxiv_id": "2611.10432",
-      "url": "https://doi.org/10.48550/arxiv.2611.10432",
-      "cites_lineage": [
-        "openalex:W4310561894",
-        "openalex:W4319166707",
-        "openalex:W4387635845",
         "openalex:W4391124766",
         "openalex:W4391335474",
         "openalex:W4395112660",
@@ -1358,7 +1461,63 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.486
+        "z": 1.363
+      }
+    },
+    {
+      "id": "openalex:W7254366944",
+      "title": "PlateauTree: Hardware-Tile-Aligned Draft-Tree Speculative Decoding on Ascend NPUs",
+      "publication_date": "2026-12-24",
+      "year": 2026,
+      "authors": [
+        "Ahmet Emin Yetkin",
+        "Huang Zijun",
+        "Jinxi Li"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.40521",
+      "arxiv_id": "2612.40521",
+      "url": "https://doi.org/10.48550/arxiv.2612.40521",
+      "cites_lineage": [
+        "openalex:W4310561894",
+        "openalex:W4319166707",
+        "openalex:W4391124766",
+        "openalex:W4391335474",
+        "openalex:W4395112660",
+        "openalex:W4404782770"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.915
+      }
+    },
+    {
+      "id": "openalex:W7253474459",
+      "title": "Conditional Path Allocation for Multi-Draft Speculative Decoding",
+      "publication_date": "2026-12-20",
+      "year": 2026,
+      "authors": [
+        "Huanfei Zong"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.25458843",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.25458843",
+      "cites_lineage": [
+        "openalex:W4310561894",
+        "openalex:W4319166707",
+        "openalex:W4391335474",
+        "openalex:W4395112660",
+        "openalex:W4402683901",
+        "openalex:W7133208942"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.292
       }
     },
     {
@@ -1387,7 +1546,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.636
+        "z": 1.656
       }
     },
     {
@@ -1418,7 +1577,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.44
+        "z": 1.354
       }
     },
     {
@@ -1449,7 +1608,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.582
+        "z": 1.529
       }
     },
     {
@@ -1478,7 +1637,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.179
+        "z": 1.087
       }
     },
     {
@@ -1506,152 +1665,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.32
-      }
-    },
-    {
-      "id": "openalex:W7242479152",
-      "title": "Cadence: Regulating the Speculation Externality in LLM Serving",
-      "publication_date": "2026-12-02",
-      "year": 2026,
-      "authors": [
-        "Swapnil Gandhi",
-        "Christos Kozyrakis"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2612.04294",
-      "arxiv_id": "2612.04294",
-      "url": "https://doi.org/10.48550/arxiv.2612.04294",
-      "cites_lineage": [
-        "openalex:W4310561894",
-        "openalex:W4319166707",
-        "openalex:W4387596095",
-        "openalex:W4391124766",
-        "openalex:W4395112660",
-        "openalex:W4404782770"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.005
-      }
-    },
-    {
-      "id": "openalex:W7167897702",
-      "title": "A Practical Investigation of Training-free Relaxed Speculative Decoding",
-      "publication_date": "2026-12-01",
-      "year": 2026,
-      "authors": [
-        "Guoxuan Xia",
-        "Luka Ribar",
-        "Paul Balanca"
-      ],
-      "authors_truncated": false,
-      "venue": "Transactions on machine learning research",
-      "type": "article",
-      "doi": "10.48550/arxiv.2607.08690",
-      "arxiv_id": "2607.08690",
-      "url": "https://doi.org/10.48550/arxiv.2607.08690",
-      "cites_lineage": [
-        "openalex:W4310561894",
-        "openalex:W4387635845",
-        "openalex:W4391124766",
-        "openalex:W4391335474",
-        "openalex:W4395112660",
-        "openalex:W4402671524"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.248
-      }
-    },
-    {
-      "id": "openalex:W7225430377",
-      "title": "Recursive rejection sampling achieves at least three quarters of the optimal acceptance in multi-draft speculative decoding with independent drafts",
-      "publication_date": "2026-11-22",
-      "year": 2026,
-      "authors": [
-        "Kundan Baliga",
-        "Aiden Xie",
-        "Aditya Byju"
-      ],
-      "authors_truncated": false,
-      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
-      "type": "preprint",
-      "doi": "10.5281/zenodo.24451458",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.5281/zenodo.24451458",
-      "cites_lineage": [
-        "openalex:W4310561894",
-        "openalex:W4319166707",
-        "openalex:W4391335474",
-        "openalex:W4395112660",
-        "openalex:W7106308538",
-        "openalex:W7133208942"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.439
-      }
-    },
-    {
-      "id": "openalex:W7239419609",
-      "title": "Grammar-as-a-Drafter: More Tokens per Speculative Decoding Step on Grammar-Constrained Structured Outputs",
-      "publication_date": "2026-11-20",
-      "year": 2026,
-      "authors": [
-        "John Zhang",
-        "Silky Arora"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.28349",
-      "arxiv_id": "2611.28349",
-      "url": "https://doi.org/10.48550/arxiv.2611.28349",
-      "cites_lineage": [
-        "openalex:W4310561894",
-        "openalex:W4319166707",
-        "openalex:W4391124766",
-        "openalex:W4391335474",
-        "openalex:W4391590701",
-        "openalex:W4395112660"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.59
-      }
-    },
-    {
-      "id": "openalex:W7235604138",
-      "title": "ChiselMark: Efficient and Detectable Watermarking for Large Language Models under Speculative Sampling",
-      "publication_date": "2026-11-17",
-      "year": 2026,
-      "authors": [
-        "Shizhan Cai",
-        "Yiming Li",
-        "Yongcheng Jing",
-        "Siyuan Liang",
-        "Dacheng Tao"
-      ],
-      "authors_truncated": false,
-      "venue": "Research Square",
-      "type": "preprint",
-      "doi": "10.21203/rs.3.rs-11525044/v1",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.21203/rs.3.rs-11525044/v1",
-      "cites_lineage": [
-        "openalex:W4319166707",
-        "openalex:W4391124766",
-        "openalex:W4391590734",
-        "openalex:W4395112660",
-        "openalex:W4402683901",
-        "openalex:W4404782770"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.215
+        "z": 1.341
       }
     }
   ]

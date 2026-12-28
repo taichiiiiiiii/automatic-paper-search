@@ -7,6 +7,8 @@
 
 import { buildEgressPolicy, egressInterceptHosts } from "../egress/index.js";
 import {
+  isCandidateGate,
+  isCandidateVerifyGate,
   isNoCliGate,
   PIPELINE_INSTANCE,
   PIPELINE_MAX_RUN_MS,
@@ -21,6 +23,7 @@ import {
   pipelineEntrypoint,
   pipelineReplayEnv,
 } from "./container-env.js";
+import { type CandidateRecord, type CandidateStatus, candidateStatus } from "./run-candidate.js";
 import type { PipelineInt8Kernel } from "./run-kernel.js";
 import {
   type ShadowBucket,
@@ -32,6 +35,19 @@ import {
 import { type ReleaseRecord, type ReleaseStatus, releaseStatus } from "./run-release.js";
 import type { DeliverResult, RunSummary } from "./run-result.js";
 import { resolveSnapshot, type SnapshotBucket, type SnapshotRef } from "./run-snapshot.js";
+import {
+  resolveVerifyCandidate,
+  resolveVerifySource,
+  type VerifyMarker,
+  type VerifySourceError,
+} from "./run-verify.js";
+import {
+  PIPELINE_VERIFY_PREFETCH_MAX_RUN_MS,
+  runCeiling,
+  type VerifyWaitRecord,
+  verifyWaiting,
+  verifyWaitOverdue,
+} from "./run-verify-wait.js";
 
 /** The subset of the runtime's `Container` used here. */
 export interface ContainerControl {
@@ -112,17 +128,43 @@ export interface PipelineRunRecord {
     tip: string;
     tree: string;
     overlap?: false;
-    mode?: "ingest" | "replay";
+    mode?: "ingest" | "replay" | "verify" | "candidate";
     cursor?: string;
     cursor_tree?: string;
     /** #992: the replay form's promote commit P and its tree. */
     promoted?: string;
     promoted_tree?: string;
+    /** #1044: the verify form's theme build A (the start body's names). */
+    verify_run?: string;
+    verify_slot?: PipelineSlot;
+    verify_manifest?: string;
+    /** #1044 (prefetch): V started together with A; `verify_manifest` is absent. */
+    prefetch?: true;
+    /** #1052: V gates A's ungated candidate (A was started `mode: "candidate"`). */
+    verify_source?: "candidate";
     /** #1027: the start body's `code: "image"` (absent = the tree form). */
     code?: "image";
   };
   /** #890: the shadow release version of a gated run (objects, draft, outcome). */
   release?: ReleaseRecord;
+  /**
+   * #1052: a candidate-mode run's UNGATED candidate (objects, draft, outcome):
+   * the DO writes `candidates/shadow/*.json` after the summary; never a release.
+   */
+  candidate?: CandidateRecord;
+  /**
+   * #1044: a verify run's marker — A and the exact release bytes of A's this
+   * run re-checks, resolved by the DO from R2 at the start (run-verify.ts).
+   * Never set from a Container request.
+   */
+  verify?: VerifyMarker;
+  /**
+   * #1044 (prefetch): a prefetch V's wait for A (run-verify-wait.ts), written
+   * only by this DO: the peeks of A's DO, when A was seen / summarized, when
+   * A's release was resolved (`verify` is set at the same time), or why the
+   * wait ended. Absent for every other run.
+   */
+  verifyWait?: VerifyWaitRecord;
   /** #895: when the wrapper entered the gate phase (gate-phase.ts): from
    * then on every Egress intercept of this run refuses (Pacer and API hosts). */
   gatePhaseAt?: number;
@@ -309,7 +351,7 @@ export function unconfirmedOpenRun(record: PipelineRunRecord | null, now: number
     record.endedAt === undefined &&
     record.runningSeenAt === undefined &&
     record.summary === undefined &&
-    now < record.startedAt + PIPELINE_MAX_RUN_MS
+    now < runCeiling(record)
   );
 }
 
@@ -329,7 +371,7 @@ export function bootWatched(record: PipelineRunRecord | null, now: number): bool
     record !== null &&
     record.endedAt !== undefined &&
     record.stoppedUnconfirmedAt !== undefined &&
-    now < record.startedAt + PIPELINE_MAX_RUN_MS
+    now < runCeiling(record)
   );
 }
 
@@ -344,7 +386,7 @@ export const RUN_ID_TOMBSTONE_KEEP = 200;
  * outputs is still refused by the R2 listing (#847).
  */
 export const RUN_ID_TOMBSTONE_TTL_MS =
-  PIPELINE_MAX_RUN_MS + PIPELINE_START_BOOT_GRACE_MS + 30 * 60_000;
+  PIPELINE_VERIFY_PREFETCH_MAX_RUN_MS + PIPELINE_START_BOOT_GRACE_MS + 30 * 60_000;
 
 /**
  * #907 review: the tombstone keys to delete — every one older than
@@ -455,7 +497,15 @@ export type StartResult =
           | "starting"
           | "run_id_used"
           | "snapshot_missing"
-          | "stop_required";
+          | "stop_required"
+          | "verify_source_missing"
+          | "verify_source_not_passed"
+          | "verify_source_release_skipped"
+          | "verify_source_mismatch"
+          | "verify_prefetch_slot"
+          | "verify_self"
+          | "verify_source_candidate_skipped"
+          | "verify_source_kernel";
       };
     }
   | {
@@ -463,7 +513,7 @@ export type StartResult =
       status: 409;
       body: { ok: false; error: "booting"; retryAfter: number };
     }
-  | { status: 422; body: { ok: false; error: "snapshot_invalid" } }
+  | { status: 422; body: { ok: false; error: "snapshot_invalid" | "verify_source_invalid" } }
   | {
       status: 503;
       body: {
@@ -475,9 +525,17 @@ export type StartResult =
           | "start_failed"
           | "intercept_failed"
           | "shadow_check_failed"
-          | "snapshot_check_failed";
+          | "snapshot_check_failed"
+          | "verify_check_failed";
       };
     };
+
+/** #1044: the start's answer to a verify source it refused (nothing written). */
+function verifyRefusal(error: VerifySourceError): StartResult {
+  if (error === "verify_source_invalid") return { status: 422, body: { ok: false, error } };
+  if (error === "verify_check_failed") return { status: 503, body: { ok: false, error } };
+  return { status: 409, body: { ok: false, error } };
+}
 
 export async function startPipelineRun(
   deps: {
@@ -490,7 +548,7 @@ export async function startPipelineRun(
     log?: (line: string) => void;
     /** #847: the shadow bucket (runId single-use check). #849: also the
      * snapshot's metadata (head). */
-    bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head">>;
+    bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head" | "get">>;
     /** #901: default {@link PIPELINE_START_STEP_TIMEOUT_MS} (tests shorten it). */
     stepTimeoutMs?: number;
   },
@@ -516,7 +574,7 @@ async function startLocked(
     env: PipelineEnv;
     now: () => number;
     log?: (line: string) => void;
-    bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head">>;
+    bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head" | "get">>;
     stepTimeoutMs?: number;
   },
   spec: PipelineRunSpec,
@@ -605,6 +663,42 @@ async function startLocked(
   if (used === "used") return { status: 409, body: { ok: false, error: "run_id_used" } };
   if (used === "check_failed")
     return { status: 503, body: { ok: false, error: "shadow_check_failed" } };
+  // #1044: a verify run names an earlier theme build A; the DO resolves it
+  // from R2 (A's DO-written run manifest and release) before anything is
+  // registered or written. A that is missing, still running, failed, refused
+  // or not this T's is refused here; nothing is consumed.
+  let verify: VerifyMarker | undefined;
+  // #1044 (prefetch): V starts with A on the OTHER slot (A's release does not
+  // exist yet); the DO resolves it later (run-verify-wait.ts), with the same
+  // resolver. Same slot: A could never run there while V waits.
+  const prefetch = spec.gate?.mode === "verify" && spec.gate.prefetch === true;
+  if (prefetch && (spec.slot === undefined || spec.slot === spec.gate!.verify_slot))
+    return { status: 409, body: { ok: false, error: "verify_prefetch_slot" } };
+  // #1044 review L-e: parseRunSpec refuses it too; a V can never wait for itself.
+  if (prefetch && spec.gate!.verify_run === spec.runId)
+    return { status: 409, body: { ok: false, error: "verify_self" } };
+  if (spec.gate?.mode === "verify" && !prefetch) {
+    const get = deps.bucket?.get;
+    let resolved: Awaited<ReturnType<typeof resolveVerifySource>>;
+    // #1052: a candidate source has its own resolver (A never gated).
+    const resolver = isCandidateVerifyGate(spec.gate)
+      ? resolveVerifyCandidate
+      : resolveVerifySource;
+    try {
+      resolved = await withStepTimeout(
+        resolver(
+          get === undefined ? undefined : { get: (key) => get.call(deps.bucket, key) },
+          spec.gate,
+        ),
+        stepMs,
+        "verify source",
+      );
+    } catch {
+      resolved = { ok: false, error: "verify_check_failed" };
+    }
+    if (!resolved.ok) return verifyRefusal(resolved.error);
+    verify = resolved.marker;
+  }
   // #849: a replay gets NO allow-listed host — only the run-result host and
   // the catch-all deny, so every other outbound request is refused.
   // #884: T's tarball host only for a run that gates.
@@ -617,7 +711,10 @@ async function startLocked(
       ? []
       : isNoCliGate(spec.gate)
         ? egressInterceptHosts(policy, { gate: true }).filter((h) => !cliHosts.has(h))
-        : egressInterceptHosts(policy, { gate: spec.gate !== undefined });
+        : // #1052: a candidate-mode A never fetches T (no gate host).
+          egressInterceptHosts(policy, {
+            gate: spec.gate !== undefined && !isCandidateGate(spec.gate),
+          });
   phase("checks");
   // #906: from here on this attempt may leave intercepts bound to its
   // runId (a timed-out registration's in-flight call, a start() rollback):
@@ -656,8 +753,15 @@ async function startLocked(
     ...(spec.slot !== undefined ? { slot: spec.slot } : {}),
     ...(snapshot !== undefined ? { snapshot } : {}),
     ...(spec.gate !== undefined ? { gate: spec.gate } : {}),
+    ...(verify !== undefined ? { verify } : {}),
+    ...(prefetch ? { verifyWait: { polls: 0, peek_failures: 0 } } : {}),
   });
-  await store.setAlarm(startedAt + PIPELINE_MAX_RUN_MS);
+  // #1044 (prefetch): a waiting V's alarm also peeks A every PIPELINE_SETTLE_MS.
+  await store.setAlarm(
+    prefetch
+      ? Math.min(runCeiling({ startedAt, gate: spec.gate }), startedAt + PIPELINE_SETTLE_MS)
+      : runCeiling({ startedAt }),
+  );
   try {
     container.start({
       image,
@@ -680,16 +784,12 @@ async function startLocked(
       // deleted the alarm here: a Container that came up afterwards had no
       // ceiling.)
       await store.put(previous);
-      await store.setAlarm(
-        Math.min(previous.startedAt + PIPELINE_MAX_RUN_MS, deps.now() + PIPELINE_SETTLE_MS),
-      );
+      await store.setAlarm(Math.min(runCeiling(previous), deps.now() + PIPELINE_SETTLE_MS));
     } else if (bootWatched(previous, deps.now())) {
       // #906: a run stopped while unconfirmed keeps its watch alarm (a
       // throwing start() suggests its Container is still booting).
       await store.put(previous);
-      await store.setAlarm(
-        Math.min(previous.startedAt + PIPELINE_MAX_RUN_MS, deps.now() + PIPELINE_SETTLE_MS),
-      );
+      await store.setAlarm(Math.min(runCeiling(previous), deps.now() + PIPELINE_SETTLE_MS));
     } else {
       await store.deleteAlarm();
       await store.put(previous);
@@ -744,6 +844,11 @@ async function startLocked(
   try {
     // #901: waits for the Container to come up (a new image's first boot
     // after a deploy took over 30 s); bounded, never a reason to fail.
+    // #1044 review L-g: a prefetch V's ceiling is longer than PIPELINE_MAX_RUN_MS
+    // (runCeiling), but this idle timeout stays PIPELINE_MAX_RUN_MS on purpose:
+    // a waiting V's object is polled every VERIFY_POLL_MS and its alarm fires
+    // every PIPELINE_SETTLE_MS, so it is never idle for that long; the ceiling
+    // alarm, not this timeout, bounds the run.
     await withStepTimeout(
       container.setInactivityTimeout(PIPELINE_MAX_RUN_MS),
       stepMs,
@@ -831,6 +936,8 @@ export async function pipelineStatus(deps: {
   r2: ShadowStatus | null;
   /** #890: the shadow release version (null: the run was started without `gate`). */
   release: ReleaseStatus | null;
+  /** #1052: present ONLY for a candidate-mode run: its ungated candidate (never a release). */
+  candidate?: CandidateStatus;
 }> {
   const run = await deps.store.get();
   const s = run?.summary;
@@ -862,6 +969,7 @@ export async function pipelineStatus(deps: {
           },
     r2: shadowStatus(run),
     release: releaseStatus(run),
+    ...(candidateStatus(run) !== null ? { candidate: candidateStatus(run)! } : {}),
   };
 }
 
@@ -872,11 +980,15 @@ export async function recordRunSummary(
   store: Pick<RunStore, "get" | "put">,
   runId: string,
   summary: RunSummary,
+  /** #1044 (prefetch): stamps a prefetch V's `verifyWait.summary_at` (L2). */
+  now?: () => number,
 ): Promise<DeliverResult> {
   const cur = await store.get();
   if (cur === null || cur.runId !== runId) return { ok: false, error: "stale_run" };
   if (cur.summary !== undefined) return { ok: false, error: "duplicate" };
   const next: PipelineRunRecord = { ...cur, summary };
+  if (cur.verifyWait !== undefined && now !== undefined)
+    next.verifyWait = { ...cur.verifyWait, summary_at: now() };
   // Ended while unobserved (outcome unknown): the summary now knows.
   if (cur.outcome === "unknown") Object.assign(next, unobservedEnd(next));
   await store.put(next);
@@ -902,9 +1014,7 @@ export const PIPELINE_SETTLE_MS = 30_000;
  */
 export function endEvidence(record: PipelineRunRecord, now: number): boolean {
   return (
-    record.summary !== undefined ||
-    record.runningSeenAt !== undefined ||
-    now >= record.startedAt + PIPELINE_MAX_RUN_MS
+    record.summary !== undefined || record.runningSeenAt !== undefined || now >= runCeiling(record)
   );
 }
 
@@ -974,7 +1084,7 @@ export async function settleAfterSummary(
   if (await reconcileEndedRun(deps)) return;
   const cur = await deps.store.get();
   if (cur === null || cur.runId !== runId || cur.endedAt !== undefined) return;
-  const ceiling = cur.startedAt + PIPELINE_MAX_RUN_MS;
+  const ceiling = runCeiling(cur);
   await deps.store.setAlarm(Math.min(ceiling, deps.now() + PIPELINE_SETTLE_MS));
 }
 
@@ -991,6 +1101,13 @@ export async function pipelineAlarm(deps: {
   store: RunStore;
   gate: StartGate;
   now: () => number;
+  /**
+   * #1044 (prefetch): one step of a waiting V's wait (run-verify-wait.ts
+   * advanceVerifyWait: peek A's DO, maybe resolve A's release or end the
+   * wait). Called only for a waiting prefetch record; a throw is ignored (the
+   * next alarm or poll retries).
+   */
+  advanceVerify?: (runId: string) => Promise<unknown>;
 }): Promise<{ ok: true; rescheduled: boolean }> {
   // #904 review: a start in progress (no longer under blockConcurrencyWhile,
   // so the alarm can fire during one): look again after PIPELINE_SETTLE_MS
@@ -998,7 +1115,7 @@ export async function pipelineAlarm(deps: {
   // writes its own ceiling alarm (or its rollback re-arms the previous
   // run's); the earlier alarm only re-checks and re-arms with
   // min(ceiling, now + settle).
-  if (deps.gate.starting) {
+  const rearmWhileStarting = async (): Promise<{ ok: true; rescheduled: true }> => {
     // #907 audit: never later than the stored run's ceiling (the start may
     // still answer 409/503 without writing its own alarm).
     const at = deps.now() + PIPELINE_SETTLE_MS;
@@ -1006,14 +1123,38 @@ export async function pipelineAlarm(deps: {
     // bounds it; an ended one's past ceiling would make this a 1 s loop.
     const held = await deps.store.get();
     const bounds = held !== null && (held.endedAt === undefined || bootWatched(held, deps.now()));
-    const ceiling = bounds ? held.startedAt + PIPELINE_MAX_RUN_MS : Number.POSITIVE_INFINITY;
+    const ceiling = bounds ? runCeiling(held) : Number.POSITIVE_INFINITY;
     await deps.store.setAlarm(Math.min(at, Math.max(ceiling, deps.now() + 1_000)));
     return { ok: true, rescheduled: true };
+  };
+  if (deps.gate.starting) return rearmWhileStarting();
+  // #1044 (prefetch): a waiting V peeks A at every alarm too, so its wait
+  // ends even when its wrapper stopped polling.
+  const before = deps.advanceVerify === undefined ? null : await deps.store.get();
+  let stepped = false;
+  if (deps.advanceVerify !== undefined && verifyWaiting(before)) {
+    stepped = true;
+    try {
+      await deps.advanceVerify(before!.runId);
+    } catch {
+      // the next alarm or poll retries; the ceiling still applies
+    }
   }
+  // #1044 review L-b: the wait step awaited, so a start may have begun since
+  // the check above: look again after the settle time instead of stopping a
+  // run that is being replaced (stop would answer `starting`).
+  if (stepped && deps.gate.starting) return rearmWhileStarting();
   const cur = await deps.store.get();
   const now = deps.now();
+  // #1044 (prefetch): the DO ended the wait (A failed, stopped, refused, gave
+  // no release, was replaced or never came, or the bound passed) and the
+  // Container did not exit by itself within VERIFY_END_GRACE_MS: destroy it.
+  if (verifyWaitOverdue(cur, now) && !deps.gate.starting) {
+    await stopPipelineRun(deps, "stopped");
+    return { ok: true, rescheduled: false };
+  }
   if (cur !== null && cur.endedAt === undefined) {
-    const ceiling = cur.startedAt + PIPELINE_MAX_RUN_MS;
+    const ceiling = runCeiling(cur);
     if (now < ceiling) {
       const running = deps.container.running;
       if (running) await noteRunning(deps.store, cur, now);
@@ -1028,12 +1169,11 @@ export async function pipelineAlarm(deps: {
   // #906: stopped while unconfirmed and nothing has come up yet: keep
   // watching until the ceiling. One that came up is destroyed below.
   if (bootWatched(cur, now) && cur !== null && !deps.container.running) {
-    await deps.store.setAlarm(
-      Math.min(cur.startedAt + PIPELINE_MAX_RUN_MS, now + PIPELINE_SETTLE_MS),
-    );
+    await deps.store.setAlarm(Math.min(runCeiling(cur), now + PIPELINE_SETTLE_MS));
     return { ok: true, rescheduled: true };
   }
-  // Not starting (checked above, no await since): stop cannot refuse.
+  // Not starting: checked above (and again after the wait step, the only
+  // await that reaches outside this object's storage): stop cannot refuse.
   await stopPipelineRun(deps, "timed_out");
   return { ok: true, rescheduled: false };
 }
@@ -1125,7 +1265,5 @@ async function rearmWatchIfRun(
 ): Promise<void> {
   const after = await deps.store.get();
   if (after !== null && after.runId === run.runId)
-    await deps.store.setAlarm(
-      Math.min(run.startedAt + PIPELINE_MAX_RUN_MS, deps.now() + PIPELINE_SETTLE_MS),
-    );
+    await deps.store.setAlarm(Math.min(runCeiling(run), deps.now() + PIPELINE_SETTLE_MS));
 }

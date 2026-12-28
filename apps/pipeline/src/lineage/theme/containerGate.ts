@@ -78,7 +78,12 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createGunzip } from "node:zlib";
 import type { GateStages } from "@paperpilot/core/run-timing";
-import { SERVED_EXACT_PATHS, servedThemeSlug } from "@paperpilot/core/served-paths";
+import {
+  isServedRepoPath,
+  SERVED_EXACT_PATHS,
+  SERVED_MAX_FILE_BYTES,
+  servedThemeSlug,
+} from "@paperpilot/core/served-paths";
 import type { GateMode, GateVerdict } from "../../release/gate/gate.js";
 import { GateUsageError, runGate } from "../../release/gate/gate.js";
 import { promoteChildEnv, type SpawnFn } from "../../release/promoteHooks.js";
@@ -98,6 +103,9 @@ import {
   type GateCodeRequest,
   type IngestGateRequest,
   type ReplayGateRequest,
+  RUN_VERIFY_MANIFEST_PATH,
+  RUN_VERIFY_OBJECT_PREFIX,
+  type VerifyGateRequest,
 } from "./containerGateEnv.js";
 
 export {
@@ -124,6 +132,7 @@ export {
   RUN_GATE_MODE_ENV,
   RUN_GATE_MODE_INGEST,
   RUN_GATE_MODE_REPLAY,
+  RUN_GATE_MODE_VERIFY,
   RUN_GATE_OVERLAP_ENV,
   RUN_GATE_OVERLAP_OFF,
   RUN_GATE_PHASE_PATH,
@@ -131,8 +140,15 @@ export {
   RUN_GATE_PROMOTED_TREE_ENV,
   RUN_GATE_TIP_ENV,
   RUN_GATE_TREE_ENV,
+  RUN_GATE_VERIFY_PREFETCH_ENV,
+  RUN_GATE_VERIFY_PREFETCH_ON,
   RUN_OUTPUT_GATE_FILE,
+  RUN_VERIFY_LINE_PREFIX,
+  RUN_VERIFY_MANIFEST_PATH,
+  RUN_VERIFY_OBJECT_PREFIX,
   replayGateRequest,
+  type VerifyGateRequest,
+  verifyGateRequest,
 } from "./containerGateEnv.js";
 
 /** The side files next to a written lineage that go into the candidate (P). */
@@ -163,6 +179,15 @@ export const GATE_ERROR_REASONS = [
   "code_drift",
   // #1027: the image form: T's data/ or schemas/ is not plain files (nothing ran)
   "unsafe_tree",
+  // #1044: a verify run: the source release is not a theme candidate on T (a
+  // deletion, a path outside the theme dirs and the aggregates, another T, no
+  // changed theme file); nothing ran
+  "not_a_candidate",
+  // #1044: a verify run: a candidate object's bytes are not the ones the
+  // source release names (sha256, git blob, size), or the Worker refused one
+  "candidate_mismatch",
+  // #1044: a verify run: the source release could not be read from the run-result host
+  "verify_source_failed",
 ] as const;
 export type GateErrorReason = (typeof GATE_ERROR_REASONS)[number];
 
@@ -1960,6 +1985,660 @@ export async function runContainerReplayGate(opts: ContainerReplayGateOptions): 
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);
     // #1027: the image form refused T (nothing of T ran).
+    const refused = gateCodeRefusalOf(e);
+    if (refused !== null) return fail(refused.reason, refused.message);
+    if (e instanceof GateUsageError) return fail("usage", e.message);
+    return fail("crashed", (e as Error).message ?? String(e));
+  } finally {
+    if (parent !== null)
+      rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
+// ------------------------------------------------------------ #1044: verify
+
+/** #1044: one served file of the source release (the Worker-pinned manifest). */
+export interface VerifySourceFile {
+  sha256: string;
+  git_blob: string;
+  size: number;
+}
+
+/** #1044: what the verify gate reads of the source release manifest. */
+export interface VerifySource {
+  base_tip: string;
+  event_time: string;
+  files: Record<string, VerifySourceFile>;
+  /** #1052: a candidate source's theme (its one directory); absent for a release source. */
+  slug?: string;
+}
+
+const VERIFY_SHA256_RE = /^[0-9a-f]{64}$/;
+const VERIFY_SHA1_RE = /^[0-9a-f]{40}$/;
+const VERIFY_EVENT_TIME_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
+/** #1044: one GET on the run-result host (manifest or object). */
+export const VERIFY_FETCH_TIMEOUT_MS = 60_000;
+/** #1044: the source manifest's cap (apps/api run-verify.ts VERIFY_RELEASE_MANIFEST_MAX_BYTES). */
+export const VERIFY_MANIFEST_MAX_BYTES = 1024 * 1024;
+/** #1044: one object's cap = the release's (apps/api run-verify.ts VERIFY_OBJECT_MAX_BYTES, pinned equal by a test). */
+export const VERIFY_OBJECT_MAX_BYTES = SERVED_MAX_FILE_BYTES;
+
+/**
+ * #1044: the source release manifest as the verify gate needs it — a plain
+ * theme build on `tip` (kind `publish`, no `replay` / `verify` marker,
+ * nothing removed), served paths with hex ids, the three aggregates, a
+ * whole-second event time. Anything else is `not_a_candidate`.
+ */
+export function parseVerifySource(bytes: Buffer, tip: string): VerifySource {
+  const no = (why: string): never => {
+    throw new GateInputError("not_a_candidate", why);
+  };
+  let m: unknown;
+  try {
+    m = JSON.parse(bytes.toString("utf-8"));
+  } catch {
+    return no("the source release is not JSON");
+  }
+  if (typeof m !== "object" || m === null || Array.isArray(m)) return no("not an object");
+  const r = m as Record<string, unknown>;
+  if (r.schema !== "paperpilot-release-v1" || r.channel !== "shadow") no("not a shadow release");
+  if (r.kind !== "publish") no(`kind ${String(r.kind).slice(0, 40)}`);
+  if (Object.hasOwn(r, "replay") || Object.hasOwn(r, "verify")) no("not a theme build's release");
+  if (r.base_tip !== tip) no("the source release was gated on another T");
+  if (!Array.isArray(r.removed) || r.removed.length !== 0) no("the source release removes paths");
+  const ai = r.as_of_inputs as Record<string, unknown> | undefined;
+  const event = ai?.event_time;
+  if (typeof event !== "string" || !VERIFY_EVENT_TIME_RE.test(event)) no("no event time");
+  if (typeof r.files !== "object" || r.files === null || Array.isArray(r.files)) no("no files");
+  const files: Record<string, VerifySourceFile> = {};
+  for (const [path, e] of Object.entries(r.files as Record<string, unknown>)) {
+    const f = e as Record<string, unknown> | null;
+    if (
+      !isServedRepoPath(path) ||
+      typeof f !== "object" ||
+      f === null ||
+      typeof f.sha256 !== "string" ||
+      !VERIFY_SHA256_RE.test(f.sha256) ||
+      typeof f.git_blob !== "string" ||
+      !VERIFY_SHA1_RE.test(f.git_blob) ||
+      typeof f.size !== "number" ||
+      !Number.isInteger(f.size) ||
+      f.size < 0 ||
+      f.size > VERIFY_OBJECT_MAX_BYTES
+    )
+      no(`bad file entry ${path.slice(0, 200)}`);
+    files[path] = {
+      sha256: f!.sha256 as string,
+      git_blob: f!.git_blob as string,
+      size: f!.size as number,
+    };
+  }
+  for (const agg of SERVED_EXACT_PATHS) if (!Object.hasOwn(files, agg)) no(`lacks ${agg}`);
+  return { base_tip: tip, event_time: event as string, files };
+}
+
+/** #1052: the candidate's file names (containerGate.ts gateCandidate: the lineage + CANDIDATE_SIDE_FILES). */
+const VERIFY_CANDIDATE_NAMES: readonly string[] = ["lineage.json", ...CANDIDATE_SIDE_FILES];
+
+/**
+ * #1052 (design 57 §19.7.4): A's UNGATED candidate manifest as V's gate needs
+ * it — `paperpilot-candidate-v1`, `ungated_candidate`, `gated: false`, on
+ * `tip` AND T's `tree`, nothing removed, a whole-second event time, and 1–4
+ * files of ONE theme directory (`lineage.json` among them, the other names
+ * the side files `gateCandidate` copies; never an aggregate). Anything else —
+ * a release manifest included — is `not_a_candidate`.
+ */
+export function parseVerifyCandidateSource(bytes: Buffer, tip: string, tree: string): VerifySource {
+  const no = (why: string): never => {
+    throw new GateInputError("not_a_candidate", why);
+  };
+  let m: unknown;
+  try {
+    m = JSON.parse(bytes.toString("utf-8"));
+  } catch {
+    return no("the source candidate is not JSON");
+  }
+  if (typeof m !== "object" || m === null || Array.isArray(m)) return no("not an object");
+  const r = m as Record<string, unknown>;
+  if (r.schema !== "paperpilot-candidate-v1" || r.channel !== "shadow")
+    no("not a shadow candidate");
+  if (r.kind !== "ungated_candidate" || r.gated !== false) no("not an ungated candidate");
+  if (r.base_tip !== tip || r.base_tree !== tree) no("the candidate was built for another T");
+  if (!Array.isArray(r.removed) || r.removed.length !== 0) no("the candidate removes paths");
+  const slug = r.slug;
+  if (typeof slug !== "string" || !THEME_SLUG_RE.test(slug)) no("no theme slug");
+  const event = r.event_time;
+  if (typeof event !== "string" || !VERIFY_EVENT_TIME_RE.test(event)) no("no event time");
+  if (typeof r.files !== "object" || r.files === null || Array.isArray(r.files)) no("no files");
+  const dir = `data/published/themes/${slug as string}/`;
+  const files: Record<string, VerifySourceFile> = {};
+  let lineage = false;
+  for (const [path, e] of Object.entries(r.files as Record<string, unknown>)) {
+    const f = e as Record<string, unknown> | null;
+    const name = path.startsWith(dir) ? path.slice(dir.length) : null;
+    if (
+      name === null ||
+      !VERIFY_CANDIDATE_NAMES.includes(name) ||
+      !isServedRepoPath(path) ||
+      typeof f !== "object" ||
+      f === null ||
+      typeof f.sha256 !== "string" ||
+      !VERIFY_SHA256_RE.test(f.sha256) ||
+      typeof f.git_blob !== "string" ||
+      !VERIFY_SHA1_RE.test(f.git_blob) ||
+      typeof f.size !== "number" ||
+      !Number.isInteger(f.size) ||
+      f.size < 0 ||
+      f.size > VERIFY_OBJECT_MAX_BYTES
+    )
+      no(`bad file entry ${path.slice(0, 200)}`);
+    if (name === "lineage.json") lineage = true;
+    files[path] = {
+      sha256: f!.sha256 as string,
+      git_blob: f!.git_blob as string,
+      size: f!.size as number,
+    };
+  }
+  if (!lineage) no("the candidate has no lineage.json");
+  return { base_tip: tip, event_time: event as string, files, slug: slug as string };
+}
+
+/**
+ * #1044: the source release against T's served files, in the replay's diff
+ * shape (`classifyReplayDiff` decides, the same rule as a promote): a path
+ * only in the source is `A`, one whose git blob differs is `M` (T's mode as
+ * the old mode), one T serves and the source does not is `D` (refused).
+ */
+export function verifyDiffEntries(
+  tServed: ReadonlyMap<string, { mode: string; blob: string }>,
+  source: VerifySource,
+): Array<{ status: string; path: string; mode: string; oldMode: string }> {
+  const out: Array<{ status: string; path: string; mode: string; oldMode: string }> = [];
+  for (const path of Object.keys(source.files).sort()) {
+    const t = tServed.get(path);
+    if (t === undefined) out.push({ status: "A", path, mode: "100644", oldMode: "000000" });
+    else if (t.blob !== source.files[path]!.git_blob)
+      out.push({ status: "M", path, mode: "100644", oldMode: t.mode });
+  }
+  for (const path of [...tServed.keys()].sort())
+    if (!Object.hasOwn(source.files, path))
+      out.push({ status: "D", path, mode: "000000", oldMode: tServed.get(path)!.mode });
+  return out;
+}
+
+/** #1044: T's served files (path → mode, blob id) from the restored commit. */
+function servedEntriesOf(
+  repo: string,
+  commit: string,
+  deadline: number,
+): Map<string, { mode: string; blob: string }> {
+  const listing = gitBytes(
+    repo,
+    ["ls-tree", "-r", "-z", "--full-tree", commit, "--", "data/published"],
+    deadline,
+  )
+    .toString("utf-8")
+    .split("\0")
+    .filter((l) => l !== "");
+  const out = new Map<string, { mode: string; blob: string }>();
+  for (const line of listing) {
+    const tab = line.indexOf("\t");
+    const [mode, , sha] = line.slice(0, tab).split(" ");
+    const path = line.slice(tab + 1);
+    if (isServedRepoPath(path)) out.set(path, { mode: mode!, blob: sha! });
+  }
+  return out;
+}
+
+/** #1044: one GET on the run-result host, bounded; null status = no answer. */
+async function verifyGet(
+  url: string,
+  fetchImpl: typeof fetch,
+  max: number,
+): Promise<{ status: number | null; bytes: Buffer | null; sha: string | null }> {
+  // One retry after no answer or a 5xx (the DO / R2 may blink); a 4xx is final.
+  let last: { status: number | null; bytes: Buffer | null; sha: string | null } = {
+    status: null,
+    bytes: null,
+    sha: null,
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), VERIFY_FETCH_TIMEOUT_MS);
+    try {
+      const res = await fetchImpl(url, {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      if (res.status !== 200) {
+        await res.body?.cancel();
+        last = { status: res.status, bytes: null, sha: null };
+      } else {
+        const buf = Buffer.from(await res.arrayBuffer());
+        last =
+          buf.byteLength > max
+            ? { status: 413, bytes: null, sha: null }
+            : { status: 200, bytes: buf, sha: res.headers.get("x-paperpilot-sha256") };
+      }
+    } catch {
+      last = { status: null, bytes: null, sha: null };
+    } finally {
+      clearTimeout(timer);
+    }
+    if (last.status !== null && last.status < 500) break;
+  }
+  return last;
+}
+
+/**
+ * #1044 (prefetch): the wrapper's poll interval while the manifest answers
+ * 202 (the Worker's `retry-after` is honoured within [1 s, 30 s]); apps/api
+ * run-verify-wait.ts VERIFY_POLL_MS, pinned equal by a test.
+ */
+export const VERIFY_POLL_MS = 5_000;
+/**
+ * #1044 (prefetch): the wrapper's own bound on the wait (apps/api
+ * run-verify-wait.ts VERIFY_WAIT_MAX_MS, pinned equal by a test). The DO ends
+ * the wait first (A's ceiling + 5 min); this only stops a wrapper whose DO
+ * keeps answering 202 forever.
+ */
+export const VERIFY_WAIT_MAX_MS = (5 + 4 + 90 + 5) * 60_000;
+
+/** #1044 (prefetch): how the wait went (wrapper clock; the DO's record has its own). */
+export interface VerifyWaitStats {
+  /** Manifest GETs, incl. the last one. */
+  polls: number;
+  /** From the first manifest GET to its 200 (or the refusal). */
+  wait_ms: number;
+  /** From the wrapper's start of the verify gate to T restored (fetch + restore). */
+  prefetch_ms: number;
+}
+
+/** #1044: one GET on the run-result host, one attempt (the prefetch poll). */
+async function verifyGetOnce(
+  url: string,
+  fetchImpl: typeof fetch,
+  max: number,
+): Promise<{
+  status: number | null;
+  bytes: Buffer | null;
+  sha: string | null;
+  retryAfterMs: number | null;
+}> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), VERIFY_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(url, {
+      method: "GET",
+      redirect: "manual",
+      signal: controller.signal,
+    });
+    if (res.status !== 200) {
+      const ra = Number(res.headers.get("retry-after"));
+      await res.body?.cancel();
+      return {
+        status: res.status,
+        bytes: null,
+        sha: null,
+        retryAfterMs: Number.isFinite(ra) && ra > 0 ? ra * 1000 : null,
+      };
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.byteLength > max
+      ? { status: 413, bytes: null, sha: null, retryAfterMs: null }
+      : {
+          status: 200,
+          bytes: buf,
+          sha: res.headers.get("x-paperpilot-sha256"),
+          retryAfterMs: null,
+        };
+  } catch {
+    return { status: null, bytes: null, sha: null, retryAfterMs: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * #1044 (prefetch): polls the source manifest until it is served (200) or
+ * refused (any other 4xx: the DO ended the wait — A failed, was stopped or
+ * refused, gave no release, was replaced, never came, or the bound passed).
+ * 202 (`verify_waiting`) and a missing answer / 5xx (the DO or the Worker
+ * blinked, a deploy reset an object) are waited out, up to `maxWaitMs`.
+ */
+export async function waitVerifySource(opts: {
+  url: string;
+  fetchImpl: typeof fetch;
+  max: number;
+  pollMs?: number;
+  maxWaitMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<{
+  status: number | null;
+  bytes: Buffer | null;
+  sha: string | null;
+  polls: number;
+  wait_ms: number;
+}> {
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const pollMs = opts.pollMs ?? VERIFY_POLL_MS;
+  const started = now();
+  const deadline = started + (opts.maxWaitMs ?? VERIFY_WAIT_MAX_MS);
+  let polls = 0;
+  for (;;) {
+    const got = await verifyGetOnce(opts.url, opts.fetchImpl, opts.max);
+    polls++;
+    const transient = got.status === null || got.status >= 500 || got.status === 202;
+    if (!transient || now() >= deadline)
+      return {
+        status: got.status,
+        bytes: got.bytes,
+        sha: got.sha,
+        polls,
+        wait_ms: now() - started,
+      };
+    const pause =
+      got.status === 202 && got.retryAfterMs !== null
+        ? Math.min(30_000, Math.max(1_000, got.retryAfterMs))
+        : pollMs;
+    await sleep(Math.max(0, Math.min(pause, deadline - now())));
+  }
+}
+
+export interface ContainerVerifyGateOptions {
+  request: VerifyGateRequest;
+  /** The run-result URL (the wrapper's PAPERPILOT_RUN_RESULT_URL); null = no source (no verdict). */
+  resultUrl: string | null;
+  appRoot: string;
+  workParent: string;
+  /** codeload (T) and the run-result host (the source) both go through it. */
+  fetchImpl?: typeof fetch;
+  /** #895: as for the publish form (null only without any Container egress). */
+  lockEgress: (() => Promise<boolean>) | null;
+  spawn?: SpawnFn;
+  /** Must be `image` (design 57 §19.6: a verify run never runs T's code). */
+  code?: GateCodeRequest;
+  imageCode?: string | null;
+  limits?: ContainerGateOptions["limits"] & {
+    /** #1044 (prefetch): tests and the smoke shorten the poll and the wait bound. */
+    verifyPollMs?: number;
+    verifyWaitMaxMs?: number;
+  };
+  now?: () => number;
+  log?: (line: string) => void;
+  /** #1044 (prefetch): tests (default: setTimeout). */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * #1044 (design 57 §19.6 PR-d, D-57-31/D-57-32): re-checks an earlier theme
+ * build's release in a NEW Container. No theme CLI ran and nothing outside
+ * the run-result host and T's tarball is read:
+ *  1. the source release manifest from the run-result host (the Worker serves
+ *     only the release the DO pinned at the start, by sha256);
+ *  2. T's tarball, restored and checked against the start body's tree;
+ *  3. the candidate = the source's theme files whose blob differs from T's
+ *     (`verifyDiffEntries` → `classifyReplayDiff`: a deletion, a path outside
+ *     the theme dirs and the aggregates, or no theme file = `not_a_candidate`);
+ *     the aggregates are rebuilt by the gate, never taken from the source;
+ *  4. each candidate object from the run-result host; its bytes must hash to
+ *     the source's sha256 and git blob, at its size (`candidate_mismatch`);
+ *  5. lock the egress, run `release/gate` in the publish form on T with the
+ *     IMAGE's code only, at the source's event time (so a faithful re-check
+ *     rebuilds the same aggregates), and read a passing verdict's release.
+ * Never throws.
+ */
+export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): Promise<{
+  verdict: GateVerdict | null;
+  summary: GateVerdictSummary;
+  release: ReleaseBundle | null;
+  candidate: ReplayCandidate | null;
+  eventTime: string | null;
+  stages_ms?: GateStages;
+  /** #1044 (prefetch): only for a prefetch run. */
+  wait?: VerifyWaitStats;
+}> {
+  const now = opts.now ?? Date.now;
+  const log = opts.log ?? ((line: string) => process.stderr.write(line));
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  // The verdict's `ms` counts from the moment the gate's input exists: the
+  // start of a first-half run, a prefetch run's source arrival.
+  let started = now();
+  const begun = started;
+  let wait: VerifyWaitStats | undefined;
+  const phases: GatePhases = { ...NO_PHASES };
+  const stages: GateStages = {};
+  const onStage = (id: keyof GateStages, ms: number) => {
+    stages[id] = (stages[id] ?? 0) + ms;
+  };
+  let candidate: ReplayCandidate | null = null;
+  let eventTime: string | null = null;
+  const fail = (reason: GateErrorReason, message: string) => {
+    log(`container-gate: no verify verdict (${reason}): ${message}\n`);
+    return {
+      verdict: null,
+      summary: gateVerdictSummary(null, now() - started, reason, phases, SEQUENTIAL_RUN),
+      release: null,
+      candidate,
+      eventTime,
+      stages_ms: stages,
+      ...(wait !== undefined ? { wait } : {}),
+    };
+  };
+  const req = opts.request;
+  if (opts.code !== "image") return fail("usage", "a verify run gates with the image's code only");
+  if (opts.resultUrl === null) return fail("verify_source_failed", "no run-result host");
+  const resultUrl = opts.resultUrl;
+  let parent: string | null = null;
+  try {
+    parent = mkdtempSync(join(opts.workParent, "paperpilot-verify-"));
+    const execRoot = await execRootFor(opts.code, opts.appRoot, log, opts.imageCode);
+    // 1. The source release (pinned by the DO; the Worker checks its sha256).
+    // #1044 (prefetch): T first (2. below), then the wait for the source.
+    const readSource = async (): Promise<VerifySource> => {
+      const url = new URL(RUN_VERIFY_MANIFEST_PATH, resultUrl).toString();
+      let got: { status: number | null; bytes: Buffer | null; sha: string | null };
+      if (req.prefetch === true) {
+        const w = await waitVerifySource({
+          url,
+          fetchImpl,
+          max: VERIFY_MANIFEST_MAX_BYTES,
+          ...(opts.limits?.verifyPollMs !== undefined ? { pollMs: opts.limits.verifyPollMs } : {}),
+          ...(opts.limits?.verifyWaitMaxMs !== undefined
+            ? { maxWaitMs: opts.limits.verifyWaitMaxMs }
+            : {}),
+          now,
+          ...(opts.sleep !== undefined ? { sleep: opts.sleep } : {}),
+        });
+        wait = { polls: w.polls, wait_ms: w.wait_ms, prefetch_ms: wait?.prefetch_ms ?? 0 };
+        log(
+          `container-gate: verify source after ${w.polls} poll(s), ${w.wait_ms} ms (status ${w.status ?? "none"})\n`,
+        );
+        got = w;
+      } else {
+        got = await verifyGet(url, fetchImpl, VERIFY_MANIFEST_MAX_BYTES);
+      }
+      if (got.status !== 200 || got.bytes === null)
+        throw new GateInputError(
+          "verify_source_failed",
+          `source manifest: status ${got.status ?? "none"}`,
+        );
+      if (got.sha !== createHash("sha256").update(got.bytes).digest("hex"))
+        throw new GateInputError(
+          "verify_source_failed",
+          "source manifest: sha256 differs from the header",
+        );
+      // #1052: a candidate source has its own manifest kind (never a release).
+      return req.source === "candidate"
+        ? parseVerifyCandidateSource(got.bytes, req.tip, req.tree)
+        : parseVerifySource(got.bytes, req.tip);
+    };
+    let source: VerifySource | null = null;
+    if (req.prefetch !== true) {
+      source = await readSource();
+      eventTime = source.event_time;
+    }
+    // 2. T.
+    const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
+    const tarball = join(parent, "T.tar.gz");
+    const fetchStarted = now();
+    const tBytes = await downloadTarball(tarballUrl(req.tip), tarball, opts.fetchImpl, {
+      ...(opts.limits?.fetchTimeoutMs !== undefined
+        ? { timeoutMs: opts.limits.fetchTimeoutMs }
+        : {}),
+    });
+    phases.fetch_ms = now() - fetchStarted;
+    phases.tarball_bytes = tBytes;
+    log(`container-gate: fetched the tree of ${req.tip} (${tBytes} bytes)\n`);
+    const restoreStarted = now();
+    phases.unpacked_bytes = await checkUnpackedSize(
+      tarball,
+      opts.limits?.treeMaxBytes ?? GATE_TREE_MAX_BYTES,
+      restoreDeadline,
+    );
+    const { repo, commit } = await restoreTipRepo(
+      parent,
+      tarball,
+      req.tree,
+      req.tip,
+      restoreDeadline,
+    );
+    rmSync(tarball, { force: true });
+    phases.restore_ms = now() - restoreStarted;
+    let readDeadline = restoreDeadline;
+    if (source === null) {
+      // #1044 (prefetch): T is in; now wait for A's release. Everything after
+      // the wait counts from its end (the restore's budget is spent).
+      wait = { polls: 0, wait_ms: 0, prefetch_ms: now() - begun };
+      log(
+        `container-gate: verify prefetch: T restored in ${wait.prefetch_ms} ms; waiting for the source\n`,
+      );
+      source = await readSource();
+      eventTime = source.event_time;
+      started = now();
+      readDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
+    }
+    // 3. The candidate: the source's theme files that differ from T's.
+    // #1052: for A's ungated candidate, exactly what A's own gate would have
+    // taken (gateCandidate: every file of the one theme directory, changed or
+    // not; allowed = that directory) — the gate moved, its input did not.
+    if (req.source === "candidate") {
+      candidate = {
+        themeFiles: Object.keys(source.files).sort(),
+        aggregates: [],
+        allowed: [`data/published/themes/${source.slug!}`],
+      };
+    } else {
+      try {
+        candidate = classifyReplayDiff(
+          verifyDiffEntries(servedEntriesOf(repo, commit, readDeadline), source),
+        );
+      } catch (e) {
+        if (e instanceof GateInputError && e.reason === "not_a_promote")
+          throw new GateInputError("not_a_candidate", e.message.replace(/P\^\.\.P/g, "T..source"));
+        throw e;
+      }
+    }
+    // 4. Its bytes, each checked against the source's sha256, git blob and size.
+    const candidateDir = join(parent, "candidate");
+    for (const path of candidate.themeFiles) {
+      const f = source.files[path]!;
+      const obj = await verifyGet(
+        new URL(`${RUN_VERIFY_OBJECT_PREFIX}${f.sha256}`, resultUrl).toString(),
+        fetchImpl,
+        VERIFY_OBJECT_MAX_BYTES,
+      );
+      if (obj.status === null || obj.status >= 500)
+        return fail("verify_source_failed", `object ${f.sha256.slice(0, 12)}: no answer`);
+      if (obj.status !== 200 || obj.bytes === null)
+        return fail("candidate_mismatch", `object ${f.sha256.slice(0, 12)}: status ${obj.status}`);
+      const sha = createHash("sha256").update(obj.bytes).digest("hex");
+      const blob = createHash("sha1")
+        .update(`blob ${obj.bytes.byteLength}\0`)
+        .update(obj.bytes)
+        .digest("hex");
+      if (
+        sha !== f.sha256 ||
+        obj.sha !== f.sha256 ||
+        blob !== f.git_blob ||
+        obj.bytes.byteLength !== f.size
+      )
+        return fail("candidate_mismatch", `${path.slice(0, 200)}: bytes are not the source's`);
+      const dest = join(candidateDir, path);
+      mkdirSync(dirname(dest), { recursive: true });
+      const fd = openSync(dest, "w", 0o600);
+      try {
+        writeSync(fd, obj.bytes);
+      } finally {
+        closeSync(fd);
+      }
+    }
+    log(
+      `container-gate: verify on ${req.tip}: ${candidate.themeFiles.length} theme file(s) in ${candidate.allowed.join(", ")}, ${candidate.aggregates.length} aggregate(s) rebuilt, event time ${eventTime}\n`,
+    );
+    const spawn =
+      opts.spawn ??
+      containerGateSpawn(
+        opts.appRoot,
+        undefined,
+        Date.now() + (opts.limits?.gateTimeoutMs ?? GATE_RUN_TIMEOUT_MS),
+      );
+    // #895: everything is fetched; lock the egress before the gate runs.
+    if (opts.lockEgress !== null) {
+      let locked = false;
+      try {
+        locked = await opts.lockEgress();
+      } catch {
+        locked = false;
+      }
+      if (!locked) return fail("egress_lock_failed", "the run-result host did not lock the egress");
+      log("container-gate: egress locked for the gate phase\n");
+    }
+    log(gateComputeLine());
+    const gateStarted = now();
+    const verdict = await runGate({
+      repo,
+      tip: commit,
+      base: commit,
+      candidateDir,
+      allowedPaths: candidate.allowed,
+      eventTime: source.event_time,
+      spawn,
+      workDir: parent,
+      log: (line) => log(`${line}\n`),
+      onStage,
+      ...(execRoot !== undefined ? { execRoot } : {}),
+    });
+    if ("timedOut" in spawn && typeof spawn.timedOut === "function" && spawn.timedOut()) {
+      return fail("timed_out", "a gate command ran past the gate's budget");
+    }
+    phases.gate_ms = now() - gateStarted;
+    const reported: GateVerdict = { ...verdict, tip: req.tip, base: req.tip };
+    let release: ReleaseBundle | null = null;
+    if (reported.verdict === "pass") {
+      try {
+        release = buildReleaseBundle(repo, reported, req.tip);
+        log(
+          `container-gate: verify release of ${release.objects.length} objects (${Object.keys(release.draft.files).length} served paths)\n`,
+        );
+      } catch (e) {
+        log(`container-gate: no release: ${(e as Error).message}\n`);
+      }
+    }
+    return {
+      verdict: reported,
+      summary: gateVerdictSummary(reported, now() - started, null, phases, SEQUENTIAL_RUN),
+      release,
+      candidate,
+      eventTime,
+      stages_ms: stages,
+      ...(wait !== undefined ? { wait } : {}),
+    };
+  } catch (e) {
+    if (e instanceof GateInputError) return fail(e.reason, e.message);
     const refused = gateCodeRefusalOf(e);
     if (refused !== null) return fail(refused.reason, refused.message);
     if (e instanceof GateUsageError) return fail("usage", e.message);
