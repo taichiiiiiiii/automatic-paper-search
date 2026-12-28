@@ -26,6 +26,7 @@ import {
 } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
 import { runPublisherDailyCheck } from "../../src/publisher/daily-run.js";
+import { recordDailyCheck } from "../../src/publisher/daily-state.js";
 import { createInstallationToken } from "../../src/publisher/github-app.js";
 import {
   assertProdWrite,
@@ -1618,6 +1619,7 @@ describe("#1067 before prod: an error never fails a request whose version may be
       clock += 16 * MIN;
       await pub.alarm();
       expect(prodItem().state, `run ${i}`).toBe("pending");
+      expect(prodItem().attempts, `run ${i}`).toBe(0);
     }
     expect(state().requests["req-1"]?.status).not.toBe("failed");
     failedAlerts();
@@ -1625,6 +1627,29 @@ describe("#1067 before prod: an error never fails a request whose version may be
     expect(drove).toMatchObject({ request: "published" });
     expect(develop()).toBe(X);
     failedAlerts();
+  });
+
+  it("once the look settled X as not on develop, a later error of the same run is an attempt again", async () => {
+    seedWorld();
+    gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502 });
+    await runProdPublish(deps(), input());
+    clock += YOUNG_MS + MIN;
+    // GitHub goes down right after the look
+    const settled = deps().publisher;
+    const out = await runProdPublish(
+      deps({
+        publisher: async (op, body) => {
+          const res = await settled(op, body);
+          if (op === "ref_observed")
+            gh.faults.push({ method: "GET", path: /./, status: 500, times: 50 });
+          return res;
+        },
+      }),
+      input(),
+    );
+    gh.faults.length = 0;
+    expect(prodVersions()[0]?.state).toBe("abandoned");
+    expect(out).toMatchObject({ ok: false, item_outcome: "retry" });
   });
 
   it("without a version in flight three dead runs still end the request, with one job_failed", async () => {
@@ -1767,6 +1792,17 @@ describe("#1067 before prod: a prod event reaches the watchdog issue once", () =
     refObserved(s, ctx, "l-1", { channel: "shadow", commits: { [sha]: true } });
     expect(s.ledger[sha]).toEqual({ ...row, state: "on_ref" });
     expect(Object.keys(s.versions[vid]!)).not.toContain("landed_alerted_at");
+    const version = structuredClone(s.versions[vid]);
+    const finding = { key: LANDED(sha), kind: "abandoned_commit_on_ref", sha, path: null };
+    const r = recordDailyCheck(s, ctx, {
+      expected_tips: null,
+      tips: { develop: "e".repeat(40), shadow: null },
+      findings: [{ ...finding, message: "m" }],
+    });
+    expect(r.status).toBe(200);
+    expect(Object.keys(s.daily_findings)).toEqual([LANDED(sha)]);
+    expect(s.versions[vid]).toEqual(version);
+    s.daily_findings = {};
     s.versions[vid]!.state = "committing";
     s.versions[vid]!.created_at = A_START;
     tick(s, { ...ctx, now: A_START + 7 * HOUR });

@@ -1683,6 +1683,23 @@ describe("#1067 before prod (N1): a later change to the rolled-back theme is nev
     expect(prodHold()).toBeUndefined();
   });
 
+  it("only the file mode changed since: stuck too", async () => {
+    const { rollbackId, vb } = await seed();
+    const content = vb[theme("alpha")]!;
+    const moved = gh.seedCommit(
+      [P2],
+      { [theme("alpha")]: { content, mode: "100755" } },
+      { login: "human" },
+    );
+    gh.refs.set("heads/develop", moved);
+    const out = await apply(rollbackId);
+    if (out.ok) throw new Error("ok");
+    expect(out.plan?.refused).toEqual([
+      { path: theme("alpha"), reason: PROD_ROLLBACK_REFUSAL.themeChanged },
+    ]);
+    expect(develop()).toBe(moved);
+  });
+
   it("changed between two bad versions (Vb alpha, a person's alpha, Vg beta, both named): stuck", async () => {
     const { vb } = seedVersions();
     const human = later(P2);
