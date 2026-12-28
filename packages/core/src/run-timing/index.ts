@@ -85,6 +85,12 @@ export type GateStages = Partial<Record<GateStage, number>>;
 export interface RunTiming {
   cli?: CliTiming;
   gate_stages_ms?: GateStages;
+  /**
+   * #1061: the vitest workers G8 ran with in the Container (the cgroup's
+   * usable CPUs, bounded; else vitest's default). Added after the first
+   * images: an older Worker's parser drops it, an older image sends none.
+   */
+  gate_vitest_workers?: number;
 }
 
 /** Larger than any run in ms or any request count: not a measurement. */
@@ -131,9 +137,12 @@ export function parseRunTiming(value: unknown): RunTiming | null {
   if (v === null) return null;
   const cli = parseCliTiming(v.cli);
   const gate = parseGateStages(v.gate_stages_ms);
-  if (cli === null && gate === null) return null;
+  const w = v.gate_vitest_workers;
+  const workers = typeof w === "number" && Number.isInteger(w) && w >= 1 && w <= 64 ? w : null;
+  if (cli === null && gate === null && workers === null) return null;
   return {
     ...(cli !== null ? { cli } : {}),
     ...(gate !== null ? { gate_stages_ms: gate } : {}),
+    ...(workers !== null ? { gate_vitest_workers: workers } : {}),
   };
 }
