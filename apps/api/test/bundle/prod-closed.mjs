@@ -133,8 +133,10 @@ async function post(payload, { over = {}, token = "operator", headers = {}, quer
 
 // ------------------------------------------------------------ the route
 
-assert.equal((await post(body, { over: { PUBLISHER_ENABLED: undefined } })).status, 404);
-assert.deepEqual(calls, []);
+for (const token of ["operator", "wrong"]) {
+  assert.equal((await post(body, { over: { PUBLISHER_ENABLED: undefined }, token })).status, 404);
+  assert.deepEqual(calls, []);
+}
 for (const token of ["ingest", "wrong"]) {
   assert.equal((await post({ ...body, apply: true }, { token })).status, 401);
   assert.deepEqual(calls, []);

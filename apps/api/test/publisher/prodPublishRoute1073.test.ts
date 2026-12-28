@@ -409,7 +409,9 @@ describe("#1073: the route's gates (production constants)", () => {
   it("off or not POST: the plain 404; a wrong or an ingest token: 401; nothing is called", async () => {
     seed();
     for (const flag of [undefined, "", "0", "true"])
-      expect((await post(body(), { env: { PUBLISHER_ENABLED: flag } })).status).toBe(404);
+      // Off comes before the token: a wrong one must not learn that the route exists.
+      for (const token of [TOKEN, "nope"])
+        expect((await post(body(), { env: { PUBLISHER_ENABLED: flag }, token })).status).toBe(404);
     expect((await post(null, { method: "GET" })).status).toBe(404);
     expect((await post(null, { method: "OPTIONS" })).status).toBe(404);
     for (const token of ["nope", INGEST, `${TOKEN}x`])
@@ -821,6 +823,26 @@ describe("#1073 (D-57-41): only a theme develop does not have", () => {
       });
       expect(repoWrites()).toEqual([]);
     }
+  });
+
+  it("a malformed entry among the themes refuses (it may be the theme itself)", async () => {
+    seed();
+    let spoiled = 0;
+    fetchImpl = async (url, init) => {
+      const res = await gh.fetch(url, init);
+      if (!/\/git\/trees\/[0-9a-f]{40}$/.test(url)) return res;
+      const listing = (await res.json()) as { tree: Array<{ path: string }> };
+      if (!listing.tree.some((e) => e.path === "beta")) return Response.json(listing);
+      spoiled += 1;
+      return Response.json({ ...listing, tree: [...listing.tree, { path: "alpha" }] });
+    };
+    expect(await openCall(body({ apply: true }))).toMatchObject({
+      ok: false,
+      error: "theme_tree_unreadable",
+      item_outcome: "failed",
+    });
+    expect(spoiled).toBeGreaterThan(0);
+    expect(repoWrites()).toEqual([]);
   });
 });
 
