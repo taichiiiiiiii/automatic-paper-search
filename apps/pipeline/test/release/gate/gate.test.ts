@@ -65,7 +65,17 @@ const AGGREGATES = [
   `${THEMES_PREFIX}_quality.json`,
   QUALITY,
 ];
-const EVENT = "2026-12-20T00:00:00Z";
+/**
+ * The unit repo's tip carries the REAL quality table, whose as_of moves with
+ * every publish; a fixed event time falls behind it (design 57 §3.4 then takes
+ * the tip's as_of). So the event is one day after the real as_of (#1082).
+ */
+const secondsUtc = (ms: number): string => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+const EVENT_MS =
+  Date.parse(JSON.parse(readFileSync(join(REAL, QUALITY), "utf-8")).as_of) + 86_400_000;
+const EVENT = secondsUtc(EVENT_MS);
+/** The injected clock: one minute after the event. */
+const NOW_MS = EVENT_MS + 60_000;
 const GIT_ENV = {
   ...process.env,
   GIT_AUTHOR_NAME: "t",
@@ -131,7 +141,7 @@ function gate(spawn: SpawnFn, over: Partial<Parameters<typeof runGate>[0]> = {})
     eventTime: EVENT,
     spawn,
     workDir: dir,
-    now: () => new Date("2026-12-20T00:01:00Z"),
+    now: () => new Date(NOW_MS),
     log: () => {},
     ...over,
   });
@@ -213,7 +223,7 @@ describe("runGate: a passing candidate", () => {
       "pnpm exec tsx apps/pipeline/src/release/cli.ts", // G9 no-skip-gate
     ]);
     expect(log).toContain(
-      "pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now 2026-12-20T00:00:00Z",
+      `pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now ${EVENT}`,
     );
     // The builders, not their literal text: a build-output path spelled out
     // here would make the data-only selector pick this file up (#802).
@@ -495,8 +505,7 @@ describe("runGate: G5..G10 (not attributable, I6)", () => {
       {
         slug: null,
         gate: "G5",
-        detail:
-          "`pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now 2026-12-20T00:00:00Z` exited 3",
+        detail: `\`pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now ${EVENT}\` exited 3`,
       },
     ]);
     v = await gate(
@@ -609,7 +618,7 @@ describe("runGate: G5..G10 (not attributable, I6)", () => {
 
   it("refuses a future event time before anything runs (input)", async () => {
     const log: string[] = [];
-    const v = await gate(scripted(log), { eventTime: "2026-12-21T00:00:00Z" });
+    const v = await gate(scripted(log), { eventTime: secondsUtc(EVENT_MS + 86_400_000) });
     expect(failed(v)).toEqual([[null, "input"]]);
     expect(log).toEqual([]);
   });
@@ -635,7 +644,7 @@ describe("runGate: the ingest form (#880, design 57 §5.2, §6.2)", () => {
       mode: "ingest",
       spawn,
       workDir: dir,
-      now: () => new Date("2026-12-20T00:01:00Z"),
+      now: () => new Date(NOW_MS),
       log: () => {},
       ...over,
     });
@@ -1100,6 +1109,8 @@ describe("gateCli", () => {
       "--work-dir",
       dir,
     ];
+    vi.useFakeTimers({ toFake: ["Date"] }); // the CLI takes no clock: it reads Date
+    vi.setSystemTime(NOW_MS);
     const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
@@ -1117,6 +1128,7 @@ describe("gateCli", () => {
         2,
       );
     } finally {
+      vi.useRealTimers();
       write.mockRestore();
       err.mockRestore();
     }

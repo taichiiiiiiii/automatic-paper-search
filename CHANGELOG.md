@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 公開で集計の日付が進むと落ちるテスト（Refs #1094）
+
+- `gate.test.ts` の時計を、本物の集計の表の `as_of` の 1 日後にする。固定の 2026-12-20 を公開データの日付が追い越し、`pages.yml` が止まっていた。確かめる中身は同じ。
+
 ### Changed — 本番の公開を、運用者の公開の仕事にだけ開く（merge が開ける操作。Refs #1082）
 
 - `POST /api/publisher-jobs/prod-publish` の `apply: true` が、develop にまだ無いテーマを 1 件公開できる。既定は今まで通り確かめだけ。Publisher の DO が prod を受けるのは、この仕事の 3 つの操作（公開の依頼の記録・その依頼の受け取り・その lease での commit の確かめ）だけ。
