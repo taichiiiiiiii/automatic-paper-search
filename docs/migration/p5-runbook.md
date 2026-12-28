@@ -1076,7 +1076,7 @@ Publisher DO は `PUBLISHER_ENABLED=1`（2026-12-26）で有効になってい�
 - **いつ・何を**: Worker の毎日の Cron（watchdog と同じ 00:30 UTC）が、`PUBLISHER_ENABLED` が `1` のときだけ、App の `contents: read` だけの token（仕事の後に取り消す）で develop と `cf/shadow` を前回の先端から読む。App の commit（author か committer が `paperpilot-publisher-taichiiiiiiii[bot]`）が台帳に無い・配るパス（P）の外を変えた・mode が 100644 でない・`handback` の例外の外、`cf/shadow` が前日の先端を含まない（force-push）・消えた、develop が前回の先端を含まない、取りやめた版の commit が後から ref に載った、などを見る。GitHub には何も書かない。
 - **前回の先端**: Publisher DO の行 `daily:check` に保存する（読むのは DO の中だけの操作で、`/api/publisher/:op` からは呼べない。Workflow の token で先端を進めて範囲を飛ばせないように）。最初の回は develop の今の先端から始め、`cf/shadow` の線は全部読む。最初の回より前の develop の App の commit は見ない（develop は ruleset で守られ、`PUBLISHER_ENABLED` は最初の影の commit より前に入れる）。
 - **知らせの送り先**: watchdog と同じ `alert.yml` の `watchdog` issue 1 つ（同じ知らせの組は送り直さない、7 日ごとの再通知）。本文の行は「【Publisher の毎日の検査】」で始まる。
-- **本番に公開する仕事の知らせ（#1067、prod を開いた後だけ）**: `abandoned_commit_on_ref`（捨てた版の commit が後から develop に載った。作り直しが要る。作り直しの仕事はまだ無い）と `prod_commit_unresolved`（commit が develop に載ったか 45 分たっても確かめられていない）も、同じ Issue に 1 回ずつ出る。後者は DO の `alerts` には 6 時間ごとに残るが、Issue には繰り返し書かない。`prod_commit_unresolved` は後で片付いても自動では閉じない。key の commit が develop の履歴にあるか（`gh api repos/taichiiiiiiii/automatic-paper-search/compare/<sha>...develop` の `status` が `ahead` か `identical`）を確かめてから ack する。
+- **本番に公開する仕事の知らせ（#1067、prod を開いた後だけ）**: `prod_request_failed`（公開の依頼が失敗で終わった。1 依頼に 1 回、key は `publisher-daily:prod_request_failed:-:<依頼の id>`。後から公開されても消えないので、動く前に DO の `alerts` の `request_published_after_failure` を見る）、`prod_commit_superseded`（commit は develop に載ったが、修復が公開済みにするのを断った）、`ref_before_manifest`（目録の記録より先に develop に載った）と、`abandoned_commit_on_ref`（捨てた版の commit が後から develop に載った。作り直しが要る。作り直しの仕事はまだ無い）と `prod_commit_unresolved`（commit が develop に載ったか 45 分たっても確かめられていない）も、同じ Issue に 1 回ずつ出る。後者は DO の `alerts` には 6 時間ごとに残るが、Issue には繰り返し書かない。`prod_commit_unresolved` は後で片付いても自動では閉じない。**ack の前に、同じ依頼の本文をもう一度送って版の行方を決める**（下の「最初の本番の公開」の手順 6）。送れないときだけ、key の commit が develop の履歴にあるか（`gh api repos/taichiiiiiiii/automatic-paper-search/compare/<sha>...develop` の `status` が `ahead` か `identical`）を確かめてから ack する。
 - **知らせは消えない**: commit ごとの知らせは DO の行 `dfind:<key>` に残り、次の日に読む範囲が進んでも出続ける（勝手に「解消」と言わない）。開いている key は `GET /api/publisher/state` の `daily_check.open_findings`。
 - **閉じる（ack）**: 確かめた後でオペレーターが閉じる: `POST /api/publisher/ack_daily_findings`（Bearer `PUBLISHER_TOKEN`、本文 `{"keys": ["publisher-daily:…"], "reason": "確かめた内容"}`）。`reason` は必須（空・空白だけは 400 `reason_required`）。閉じた記録は DO の `alerts`（kind `daily_findings_acked`: 理由・key・時刻）に残り、さらに知らせ `publisher-daily:findings_acked:-:-`（「N 件を確認済みにして閉じた」）が 1 つ開く。この知らせは 1 つの key で、2 回目以降の ack は上書きする（重複して増えない）。見たら同じ手順でこの key も閉じる（これを閉じても新しい知らせは出ない）。
 - **知らせが多いとき**: 1 回の検査の知らせが 200 件を超えると、先頭の 199 件と `publisher-daily:findings_truncated:-:-`（総数つき）だけを DO に送る（先端は進む。残りは commit を直接確かめる）。形が合わない知らせは捨てて数え、`publisher-daily:findings_invalid:-:-` で知らせる（run は拒まない）。パスが 900 文字を超えると key は先頭 900 文字 + `…` + 全体の 8 桁の hash。DO に開いている知らせが 200 件を超えると、古いものから外して `findings_dropped` で知らせる。この数は「今回外した件数」で、`findings_dropped` 自身は数えず、すでにあるときは余分に外さない（行は常に 200 以下）。
@@ -1287,6 +1287,225 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 4. 記録する数（合格の線ではない）: (1)・(2)・(3) の時間と差 (2) − (1)、(3) − (1)。見込みは (2) − (1) = 55〜90 s、(3) − (1) = 5〜15 s（未実測）。あわせて (3) の `source_summary_seen_at − ` A の要約、`resolved_at − source_summary_seen_at`（候補が V に届くまで）、V の `gate_verdict.ms`。
 5. 失敗とやり直しの練習（任意）: (3) の A を `stop` → V が `verify_source_not_passed`、版なし。V だけのやり直し: (3) の V が終わった後、同じ `a-cand.json` の候補に `verify_manifest` = A の `candidate.key`（`prefetch` なし）で V' を新しい runId で起こし、判定・`files_sha256` が V と同じこと（A は起こし直さない）。
 6. 後片付けは上と同じ。結果は #1052 に日本語で書く。
+
+## 運用: 段階 4 の通し練習 A — 本物の A・V の記録に「確かめだけ」をかける（影、公開なし。design 57 §19.8.6 の練習 A）
+
+目的は 1 つ: 本番の公開の仕事が見る証の規則を、本物の run の記録で初めて動かすこと。**本番の channel は閉じたまま**で行い、develop・指し先・prod のバケット・DO の行は変わらない。使うのは `POST /api/publisher-jobs/prod-publish` の `apply` なし（確かめだけ）だけ。
+
+始める前に: 下の「最初の本番の公開」の**手順 1・2・3・4・5 をこの順で**使う（手順 6 から後は、片付けで借りる手順 10 の 2 のほかは使わない）。この節で「手順 N」は下の節の番号、ただの数字はこの節の番号。どこでやめても、必ず 9 の片付けをする。**00:30 UTC（日本時間 9:30）をまたぐ時間には始めない**（毎日の見張りが `accepting:false` を問題として知らせ、月曜は bot の仕事も動く）。`GET /api/publisher/state` は `rollback_hold: false`、`unattributable`・`reverted_tips` の `prod` が無いか `null`。
+
+1. **テーマを選び、変数を入れる**: develop にまだ無く、公開済みテーマの別名でもないもの。`git fetch origin && git show origin/develop:data/published/themes/themes-manifest.json | jq -r '.[].slug'` の一覧と目で比べる（仕事が断れる別名は一部だけ。下の「別名」）。決めたら手順 1（変数と作業用の置き場所）を流す。
+2. **マージを止め、配備する（☐ 承認）**: この手順を足した PR が merge され、`cd apps/api && pnpm exec wrangler deployments list` に merge より後の版があるのを見てから、`gh workflow run pipeline-deploy.yml -R $R --ref develop -f sync_secrets=false` を流し、成功を待つ。ゲートのずれの集合（`rules.ts` など）は #1069・#1072・#1075 とこの手順を足した PR で変わったので、古い image では V が `code_drift` で版を書かない。流した時から 9 が終わるまで develop に何も入れない。`PIPELINE_ENABLED` は**この後**、手順 4 で入れる（順番を逆にしない。上の「有効にする」）。
+3. **窓を始める（☐ 承認。本番の訪問者の依頼が止まる）**: 手順 2 の 1〜4 を全部流す。本番の KV を `accepting=false` にするので、9 で必ず戻す。最後の比べで **`T` が `pipeline-deploy` の配った commit と同じ**こと。違えば 2 の配備からやり直す。
+4. **前の値を控える**: 手順 3（`before.json`。`BACK` は練習では使わない）と `git ls-remote origin refs/heads/develop`。
+5. **A と V をほぼ同時に起こす**。手順 4 をそのまま流す（`PIPELINE_ENABLED` もそこで入れる。A は `lane: "quick"`・`gate.mode: "candidate"`、V は別の slot で `mode: "verify"`・`prefetch: true`・`verify_source: "candidate"`・`code: "image"`）。
+6. **先に見る**: A の `/status` の `candidate.state` と、V の `/status` の `release.state` が、どちらも `written`。どちらかが違えば確かめだけは呼ばず、理由を #1073 に書く。
+7. **確かめだけを呼ぶ**（A の開始から 30 分以内）: 手順 5。
+   - 合格: HTTP 409 で `stage: "dry_run"`・`error: "dry_run"`・`channel: "closed"`、`plan.theme` がそのテーマ、`plan.changed` がそのテーマのファイルと集計 3 つだけ、`plan.behind_by` が 0、`plan.publisher` の 3 つが `null`。`ok: false` は正しい（確かめだけは成功と言わない）。
+   - `error: "busy"` は、影の仕事が lease を持っているだけ。`plan.publisher.lease.until` の後にもう一度呼ぶ。
+   - ほかの `error` は断りの名前。そのまま #1073 に書く（直して成功に見せない）。
+8. **後の値を比べる**: `queue`・`alerts`・`pointer`・`cursor`・`daily_check.open_findings` と develop の先端が、4 で控えた値と同じ。違えば不合格（影のほかの仕事が動いた分は理由を書く）。`alerts` は新しい 20 件だけが返る。
+9. **片付け（途中でやめたときも。この順で）**: 両方の slot を `stop` → `PIPELINE_ENABLED` を消す（逆にすると `stop` も 404）→ `/status` が 404、Container 0 台 → KV を `accepting=true` に戻す（下の手順 10 の 2 のコマンド）→ 60 秒以上待つ → `curl -sS $W/api/health | jq .accepting` が `true` → **それを見てから**マージの停止を解く。`true` にならなければ解かず、KV を読み戻して直す。答えの JSON を #1073 に日本語の説明つきで書く。`$WORK` は書いた後で消す。
+
+## 運用: 最初の本番の公開（#1073、design 57 §19.8.6 の順 3）
+
+書くのは Cloudflare、配るのは今まで通り GitHub の `pages.yml`（D-57-41 ★a）。Publisher が develop に App の commit を 1 つ足し、その push が `pages.yml` を起こす。
+
+**【開】の印の手順は、prod の channel を開ける PR が入って本番の Worker に出るまで動かない。** 今 `apply: true` を送ると 409 `prod_channel_closed` で、外を 1 回も呼ばない。印の無い手順は今でも動く。ただし**手順 9（サイト全体の戻し）は、Issue #1077 が直り練習 B に合格するまで動かない**。
+
+### 0. 前提（1 つでも欠けたら始めない）
+
+- 練習 A（上）が合格している。Issue #1077（`pages-rollback.yml` が前の版を断る）が直り、その後の練習 B（`pages-rollback.yml` で**今より前の版**へ 1 回戻し、最新へ帰る。上の「ロールバックの訓練の確認表」）も合格している。
+- 【開】開ける PR が merge され、`cd apps/api && pnpm exec wrangler deployments list` に merge より後の版がある。
+- その後で `pipeline-deploy.yml` を流して成功した。以後、公開が終わるまで develop に何も入れない（T = 配った image の commit = develop の先端）。
+- `PUBLISHER_ENABLED=1`、`PUBLISHER_TOKEN` のヘッダーのファイルがある（上の「theme-build の影」の前提 5）。
+- 本番の Worker に `PROD_RELEASES_BUCKET` が bind されている（上の「本番用の releases バケット」）。
+- App が develop に fast-forward できる: `gh api repos/taichiiiiiiii/automatic-paper-search/rulesets/24866871 --jq '[.rules[].type]'` が `["deletion","non_fast_forward"]` だけ（2026-12-28 に確かめた。必須のレビューや必須の検査を足すと、App の push が断られる）。
+- `GET /api/publisher/state` で `rollback_hold: false`、`rollbacks` が空、`unattributable`・`reverted_tips` の `prod` が無いか `null`、`queue` が空。
+- 最初に出すテーマをオーナーが決めた（公開データが 1 つ増える）。
+
+**別名**: 仕事は、(1) develop にそのテーマのディレクトリがある、(2) `themes-manifest.json` に載っている、(3) `data/config/theme_aliases.json` の 1 つの項目が、公開済みテーマと同じものとして並べている、(4) つなげて書いた形・末尾の s だけの違い、のどれかなら断る（`theme_not_new`・`theme_alias_published`）。**このファイルは検索の言葉の一覧で、略称の台帳ではない**（NeRF・LoRA・RLHF などは載っていない）。だから、確かめだけの答えの `plan.published_themes` と出すテーマを、人が必ず見比べる。
+
+### 1. 変数と作業用の置き場所
+
+手順 1〜10 は、リポジトリの一番上の、同じ bash の端末で続けて流す（変数を使い続ける）。
+
+```bash
+R=taichiiiiiiii/automatic-paper-search
+W=https://paperpilot-themes.puuptdbkh082.workers.dev      # 本番の Worker
+U=https://paperpilot-pipeline.puuptdbkh082.workers.dev    # pipeline の Worker
+H=<pipeline の Bearer のヘッダーのファイル>   PH=<PUBLISHER_TOKEN のヘッダーのファイル>
+THEME='<英語のテーマ名>'
+SLUG=$(THEME_INPUT="$THEME" pnpm exec tsx apps/pipeline/src/lineage/theme/slugCli.ts)
+N=$(date +%Y%m%d%H%M)   ARUN=theme-$N   VRUN=verify-$N   RID=prod-$SLUG-$N
+WORK="$HOME/paperpilot-ops/$RID"; mkdir -p "$WORK" && chmod 700 "$WORK"     # リポジトリの外
+# このテーマを公開した App の commit が T の後の develop にあるか（あれば 1 行、無ければ NONE。ほかの出方は「確かめられていない」）
+mine() {
+  [ -n "$T" ] && [ -n "$SLUG" ] && git fetch -q origin || { echo "UNKNOWN: T, SLUG, fetch" >&2; return 1; }
+  local o; o=$(git log --format='%H %an %s' --fixed-strings --grep="data(publisher): publish $SLUG (" "$T..origin/develop") || return 1
+  if [ -n "$o" ]; then echo "$o"; else echo "NONE after $T" >&2; fi
+}
+```
+
+`RID`（依頼の id）は公開 1 件に 1 つ。**送り直すときは同じ `RID`、最初からやり直すときは新しい `N`**（手順 1 の `N=` から後の行を全部流し直す。`WORK` も新しくなる）。
+
+**答えや本文の JSON は全部 `$WORK` に書く。** リポジトリは公開で、`before.json` には DO の状態の全部が入る。リポジトリの中には置かない。
+
+### 2. マージを止める窓を始める（☐ 承認）
+
+A の開始から develop に commit が入るまでに develop が動くと、仕事は `not_fast_forward` で失敗する（develop は壊れない。A からやり直しになるだけ）。
+
+1. develop へのマージを止める（手元の merge の列も、GitHub の画面からも）。**00:30 UTC（日本時間 9:30）をまたぐ時間には始めない**: 毎日の Cron が bot の仕事を起こし（月曜は feeds と conference-watch も）、見張りが `accepting:false` を問題として知らせる。
+2. 訪問者の依頼を止める: `pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting false --remote`（6.1）。60 秒以上待ち、`curl -sS $W/api/health | jq .accepting` が `false`。**やめるときも必ず手順 10 で戻す。**
+3. develop に書く workflow が動いていない: `gh run list -R $R --status in_progress --limit 30` と `--status queued` に、`theme-on-demand`・`regen-themes`・`regen-retry`・`theme-feeds`・`collect-*`・`conference-*` が無い。
+4. `git fetch origin && T=$(git rev-parse origin/develop) && TREE=$(git rev-parse "$T^{tree}")`。**T が、最後の `pipeline-deploy` が配った commit と同じこと**（run の `headSha` ではなく、配った行を読む）。違えば配備からやり直す:
+   ```bash
+   DRUN=$(gh run list -R $R --workflow pipeline-deploy.yml --event workflow_dispatch --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+   DEPLOYED=$(gh run view "$DRUN" -R $R --log | grep -oE 'live: version [^ ]+ = develop [0-9a-f]{40}' | tail -n 1 | grep -oE '[0-9a-f]{40}$')
+   [ -n "$T" ] && [ "$T" = "$DEPLOYED" ] && echo same || echo "DIFFERENT: T=$T deployed=$DEPLOYED"
+   ```
+
+### 3. 前の値を控える
+
+- `curl -sS -H @"$PH" $W/api/publisher/state > "$WORK/before.json"`
+- 戻し先: `BACK=$(gh api "repos/$R/deployments?environment=cloudflare-pages-production&per_page=1" --jq '.[0].sha')`。今の本番の commit で、手順 9 の `target_sha` になる。
+
+### 4. A と V を起こす
+
+`PIPELINE_ENABLED` を入れ、両方の slot が `running: false` なのを見てから、続けて送る。
+
+```bash
+jq -n --arg r "$ARUN" --arg th "$THEME" --arg t "$T" --arg tr "$TREE" '{slot:"shadow-0",runId:$r,lane:"quick",
+  args:["--theme",$th,"--depth","1","--seeds","5","--width","8","--since-year","2018","--llm-strict","ambiguous",
+        "--primary-source","openalex","--auto-expand","--defer-sparse-expansion","--match-published"],
+  features:{arxiv_html:"on",arxiv_html_max_fetches:10,crossref_references:"on",dblp_venues:"on",s2_descendant_search:"off"},
+  gate:{mode:"candidate",tip:$t,tree:$tr}}' > "$WORK/a.json"
+jq -n --arg r "$VRUN" --arg a "$ARUN" --arg t "$T" --arg tr "$TREE" '{slot:"shadow-1",runId:$r,lane:"background",args:[],
+  gate:{mode:"verify",prefetch:true,verify_source:"candidate",tip:$t,tree:$tr,code:"image",verify_run:$a,verify_slot:"shadow-0"}}' > "$WORK/v.json"
+curl -sS -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @"$WORK/a.json"
+curl -sS -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @"$WORK/v.json"
+```
+
+- A の `lane` は必ず `quick`（ほかは `verify_lane_not_quick`）。A の `gate` に `code` は付けない。
+- **時計は A の開始から 30 分**。過ぎると `verify_request_expired` で、新しい `N` で A からやり直す。
+- 両方の `/status` を見て、A の `candidate.state` と V の `release.state` が `written` になるのを待つ。V の版の鍵を取る: `KEY=$(curl -sS -X POST "$U/api/pipeline/status" -H @"$H" -H 'content-type: application/json' -d '{"slot":"shadow-1"}' | jq -r .release.key)`（`releases/shadow/…json`）。
+
+### 5. 確かめだけ
+
+```bash
+jq -n --arg id "$RID" --arg s "$SLUG" --arg v "$VRUN" --arg k "$KEY" \
+  '{request_id:$id,request_slug:$s,slot:"shadow-1",run_id:$v,manifest_key:$k}' > "$WORK/dry.json"
+curl -sS --max-time 300 -X POST -H @"$PH" -H 'content-type: application/json' $W/api/publisher-jobs/prod-publish --data @"$WORK/dry.json" | tee "$WORK/dry-answer.json"
+```
+
+次の全部がそろったときだけ先へ進む:
+
+- `error: "dry_run"`（妨げなし）。`channel` は開ける PR の前は `closed`、後は `open`。
+- `plan.theme` が `$SLUG`、`plan.changed` がそのテーマのファイルと集計 3 つだけ、`plan.behind_by` が 0。
+- `plan.theme_size` の論文と辺の数が、出してよい大きさ。
+- `plan.published_themes` に、同じ分野の別の名前が無い（人が見る）。
+- `plan.publisher` の `lease`・`unattributable_since`・`reverted_tip` が全部 `null`。
+
+確かめだけが見ないもの: prod のバケットに書けるか、App が develop に書けるか、DO が登録と `prepare_commit` で見る規則の全部。合格でも `apply` の成功は約束しない。
+
+### 6. 【開】公開する（☐ 承認。ここで初めて書く）
+
+```bash
+jq '. + {apply:true}' "$WORK/dry.json" > "$WORK/apply.json"
+curl -sS --max-time 300 -X POST -H @"$PH" -H 'content-type: application/json' $W/api/publisher-jobs/prod-publish --data @"$WORK/apply.json" | tee "$WORK/apply-answer.json"
+```
+
+**公開できたのは HTTP 200 で `ok: true` のときだけ**（`commit_sha` = develop の新しい先端）。ほかの答えはこの表で決める。「何も起きなかった」と「公開した」を答えだけで取り違えないよう、迷ったら同じ本文を送り直す。同じ `RID` なら 2 回目の公開は起きない。
+
+| 答え | 意味 | すること |
+|---|---|---|
+| 200 `ok: true` | develop に入り、公開済みになった | 手順 7 |
+| 時間切れ・切断・503 `publisher_unavailable` | 進んだかどうか分からない | 60 秒待って**同じ `apply.json`** を送る |
+| `item_outcome: "retry"` | 一時の失敗（GitHub の 5xx など）。3 回目で失敗になる | 同じ `apply.json` を送る |
+| `item_outcome: "deferred"` | 待ち。理由は `error` と、`detail` のかっこの中（例 `github_401`） | かっこの中を直せるなら直し、60 秒待って同じ `apply.json` を送る |
+| `busy`・`target_not_ready`・`target_missing`・`rollback_first` | 順番待ち（途中で止まった仕事の lease は最長 15 分） | 60 秒ごとに同じ `apply.json` を送る |
+| `item_outcome` が `retry_…`・`deferred_…`・`failed_…`（後ろに符号。例 `failed_stale_lease`） | 仕事の終わりを DO が受け取らなかった。依頼が終わったかはまだ決まっていない（`failed_…` も失敗の確定ではない） | lease が切れるまで待ち（最長 15 分。その間は `busy`）、同じ `apply.json` を送る。次の答えで決める |
+| `error: "already_published"`、`item_outcome: "published"`、`done_*` | 公開は済んでいる（前の回か自動の修復が終えた） | `mine` に App の commit が出るのを見て、手順 7 |
+| `item_outcome: "failed"`・`request_already_failed` | この依頼は終わった。見張りの Issue に `prod_request_failed` が 1 件出る | **`mine` を流して決める**（develop の先端が T かどうかでは決めない。`not_fast_forward` では、ほかの人や bot の commit で動いている）。`NONE` なら公開されていない: `error` の理由を直し、新しい `N` で手順 1 から（develop が動いていたら配備から）。作者が App の commit が出たら、下の「develop に載ったのに公開済みでない」 |
+| `prod_channel_closed` | 開ける PR がまだ本番に出ていない | 前提に戻る |
+| 503 `prod_releases_unbound` | binding が無い。何も書いていない | binding を直して同じ `apply.json` を送る |
+
+- 主な失敗の理由: `not_fast_forward`（窓の間に develop が動いた）、`verify_request_expired`（30 分を過ぎた）、`theme_not_new`・`theme_alias_published`（新しいテーマではない。`detail` が当たったテーマ）、`theme_tree_unreadable`（一覧か別名のファイルが読めない形。develop を直す）、`verify_*`（証の規則）。
+- **前の `prod_request_failed` で動く前に**、後から公開されていないかを見る: `curl -sS -H @"$PH" $W/api/publisher/state | jq '.alerts[] | select(.kind == "request_published_after_failure")'` にその依頼の id があれば、後の版の切り替えで公開済みになっている（Issue の知らせは ack まで残り、変わったことは書かれない）。やり直さず、手順 7 で確かめてから ack する。`alerts` は新しい 20 件だけなので、無いときは `mine` も見る。
+- 呼ぶのをやめても、公開待ちの依頼は 45 分で自動で失敗になる（`prod_request_failed`）。
+- `apply` は 1 回ごとに、始めと終わりの 2 行を Worker の log に残す（`publisher prod-publish apply: …`。id・符号・commit だけ）。始めの行だけなら、途中で止まっている。
+
+**`prod_commit_unresolved`（commit が develop に載ったか、45 分たっても分からない）**
+
+**Issue を待たない。** Issue に出るのは次の 00:30 UTC の検査の後で、自動の修復が公開済みにできるのは、その版を作った `apply` から **2 時間まで**。`apply` が 200 で終わらなかった日は、その日のうちに自分で見る: `curl -sS -H @"$PH" $W/api/publisher/state | jq '.alerts[] | select(.kind | startswith("prod_commit"))'`。
+
+1. **ack の前に、同じ `apply.json` をもう一度送る。** 仕事が develop を見に行き、行方を決めるのはこのときだけ。
+2. 載っていれば `deferred` になり、5〜10 分で自動の修復が公開済みにする（間に合わせるには、`apply` から 1 時間 45 分までに送る）。もう一度送って `already_published` を見る。**2 時間を過ぎていれば修復は断り**（条件 9、`tip_too_old`）、`prod_commit_superseded` が出る。次の「develop に載ったのに公開済みでない」へ。載っていなければその版は捨てられ、30 分を過ぎているので依頼は `verify_request_expired` で失敗する（新しい `N` でやり直す）。
+3. 答えが `request_already_failed` なら、次の本番の公開の仕事が片付ける。待たずに確かめるには、知らせの commit を `gh api repos/$R/compare/<sha>...develop --jq .status` で見る（`ahead` か `identical` なら載っている）。
+4. 行方が決まってから ack する。ack は知らせを閉じるだけで、版は片付かない。
+
+**develop に載ったのに公開済みでない（`prod_commit_superseded`・`ref_before_manifest`）**
+
+App の commit は develop にあり、**`pages.yml` は配る**。Publisher の記録だけが未公開。自動の作り直しはまだ無い（rebuild の仕事が無い）。
+
+1. `pages.yml` の run と、サイトのそのテーマのページを見る。
+2. 中身がよければそのままでよい（同じテーマは `theme_not_new` になるので、もう一度は出せない）。悪ければ手順 8。
+3. どちらにしたかを #1073 に書いてから ack する。
+
+### 7. 【開】サイトに出たことを確かめる
+
+1. `X=$(jq -r .commit_sha "$WORK/apply-answer.json")`（`already_published`・`done_*` などで `commit_sha` が無いときは `X=$(mine | cut -d' ' -f1)`。ちょうど 1 行のはず）。`gh api repos/$R/commits/$X --jq '[.parents[].sha], .author.login, [.files[].filename]'`: 親は T の 1 つ、作者は App、ファイルは `plan.changed` と同じ。
+2. `gh run list -R $R --workflow pages.yml --commit $X`。**5 分たっても run が無ければ**手で出す: `gh workflow run pages.yml -R $R --ref develop`（App の push が `pages.yml` を起こすのは、この最初の 1 件で初めて確かめる。起きなかったことは #1073 に書く）。
+3. run が成功し、`https://paperpilot.pages.dev` の一覧とテーマのページにそのテーマが出て、本番の配備の記録（手順 3 の `BACK` の取り方）が `$X` になる。
+4. run が失敗したら、本番は前の版のまま。ログの原因を直して `pages.yml` をもう一度流す。すぐ直せなければ手順 8 で develop から外す（develop に残すと次の release で出る）。
+
+### 8. そのテーマだけを取り下げる（人の PR）
+
+Publisher は消せない（D-57-15）。新しいテーマには戻す前のバイトが無いので、取り下げ = 消す。後から来たほかの変更は残る。
+
+1 行でも失敗したら止まるように、かっこごと流す（枝の切り替えに失敗したまま進むと、今の枝で消してしまう）。
+
+```bash
+( set -e
+: "${SLUG:?}"                      # 空だと全テーマを消す
+[ -z "$(git status --porcelain)" ] # 作業中の変更が無い
+git fetch origin
+git switch -c "takedown/$SLUG" origin/develop
+git rm -r "data/published/themes/$SLUG"
+AS_OF=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+pnpm exec tsx apps/pipeline/src/lineage/theme/generateThemesManifestCli.ts --themes-dir data/published/themes
+pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now "$AS_OF"
+pnpm exec tsx apps/pipeline/src/lineage/quality/buildLineageQualityCli.ts --as-of "$AS_OF"
+git add data/published             # ほかは足さない
+git status --short                 # そのテーマのディレクトリと集計 3 つだけ。?? の行が無い
+git diff --cached --stat origin/develop
+)
+[ $? -eq 0 ] && echo ready || echo "STOPPED: commit しない"
+```
+
+`ready` が出て、一覧が合っていれば `git commit -m "data(themes): $SLUG を取り下げる"`。
+
+PR → CI → merge → `pages.yml` の成功 → ページが 404・一覧に無いことを見る。削除・訂正の依頼なら `docs/policy/takedown.md` の記録も書く。CI の時間がかかる。**すぐ隠すための手順 9 は、Issue #1077 が直り練習 B に合格するまで動かない。それまでは、この手順 8 がいちばん早い道。**
+
+取り下げの後の 00:30 UTC に、見張りが公開中のテーマの数が減ったこと（`themes:drop:…`）を 1 回知らせることがある（前の日の検査がそのテーマを数えていたとき）。意図した取り下げなら対応は要らず、次の日からは新しい数が基準になる。減った数が取り下げた数より多ければ、別の問題として調べる。
+
+### 9. 【まだ動かない: Issue #1077】サイト全体をすぐ戻す（☐ 承認）
+
+**この手順は、Issue #1077 が直り、練習 B に合格するまで使えない。** 新しい版が出ると前の版の Deployment は `inactive` になり、`pages-rollback.yml` は `BACK` を「成功した配備が無い」と断って終わる（本番は変わらない）。それまでは手順 8 を使う。直った後の手順:
+
+1. develop を止めたままにする（窓を解かない）。次の release が出ると、戻した分も消えた分も develop の内容になる。
+2. `gh workflow run pages-rollback.yml -R $R --ref develop -f target_sha=$BACK -f confirm=ROLLBACK`（上の「Pages のロールバック」）。
+3. 手順 8 の PR で develop からテーマを外し、merge の後に `pages.yml` が成功したことを見る。起きなければ `gh workflow run pages.yml -R $R --ref develop`。
+
+prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "prod"`）は、開ける PR の後も使えない（断ったまま）。
+
+### 10. 片付け（公開しても、やめても）
+
+1. 両方の slot を `stop` し（上の「状態を見る・止める」）、**その後で** `PIPELINE_ENABLED` を消す。`/status` が 404、Container 0 台。
+2. `pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting true --remote` → 60 秒以上待つ → `curl -sS $W/api/health | jq .accepting` が `true` → **それを見てから**マージの停止を解く。
+3. `GET /api/publisher/state` を `$WORK/before.json` と比べる。公開したときは `pointer.prod` と `cursor.prod` が進み、`queue` が空（答えの `queue` の行に channel は出ない）。修復が断ったときは `rebuild` の行が残る（流す仕事がまだ無い）ので、#1073 に書く。
+4. 次の日の 00:30 UTC の後、見張りの Issue #1004 に新しい行が無いこと。あれば上の表で片付けてから ack する。
+5. 時刻（A の開始・V の判定・`apply` の答え・サイトに出た時刻）と答えの JSON を #1073 に日本語で書く（`before.json` は貼らない）。`$WORK` は、版の行方が決まり 4 も済んでから消す（送り直しに `apply.json` が要る）。
 
 ## 運用: 段階 3 の A3・A4・A5 の練習 — 影のロールバックの仕事・自動修復・毎日の検査（#999）
 

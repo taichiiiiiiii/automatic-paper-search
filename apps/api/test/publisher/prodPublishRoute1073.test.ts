@@ -73,6 +73,7 @@ const OPEN: readonly Channel[] = ["shadow", "prod"];
 const theme = (slug: string, name = "lineage.json") =>
   `${SERVED_REPO_PREFIX}themes/${slug}/${name}`;
 const ALPHA = theme("alpha");
+const ALIASES = "data/config/theme_aliases.json";
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 const gitBlob = (s: string) =>
@@ -180,22 +181,31 @@ function seed(
     /** At T only: V's release never lists a file that is not served. */
     unserved?: Record<string, string>;
     alpha?: Record<string, string>;
+    /** T's `themes-manifest.json`; `ALIASES`: null = the file is not there. */
+    manifest?: string;
+    aliases?: string | null;
   } = {},
 ) {
   const vAlpha = opts.alpha ?? { [ALPHA]: lineage(3, 2) };
   const tFiles: Record<string, string> = {
-    [SERVED_EXACT_PATHS[0]!]: '{"themes":["beta"]}\n',
+    [SERVED_EXACT_PATHS[0]!]: opts.manifest ?? '[{"slug":"beta"}]\n',
     [SERVED_EXACT_PATHS[1]!]: '{"generated_at":"2026-12-27T00:00:00Z"}\n',
     [SERVED_EXACT_PATHS[2]!]: '{"rows":[]}\n',
     [theme("beta")]: lineage(5, 5),
     ...opts.atT,
   };
-  T = gh.seedCommit([], { ...tFiles, ...opts.unserved }, { date: iso(A_START - 10 * MIN) });
+  const aliases: Record<string, string> =
+    opts.aliases === null ? {} : { [ALIASES]: opts.aliases ?? "{}\n" };
+  T = gh.seedCommit(
+    [],
+    { ...tFiles, ...aliases, ...opts.unserved },
+    { date: iso(A_START - 10 * MIN) },
+  );
   gh.refs.set("heads/develop", T);
   const vFiles: Record<string, string> = {
     ...tFiles,
     ...vAlpha,
-    [SERVED_EXACT_PATHS[0]!]: '{"themes":["alpha","beta"]}\n',
+    [SERVED_EXACT_PATHS[0]!]: '[{"slug":"alpha"},{"slug":"beta"}]\n',
   };
   for (const c of Object.values(vFiles)) shadow.set(`objects/sha256/${sha256(c)}`, c);
   const entry = (c: string) => ({
@@ -499,6 +509,8 @@ describe("#1073: prod closed (production constants)", () => {
           develop_tip: T,
           behind_by: 0,
           changed: [ALPHA, SERVED_EXACT_PATHS[0]!],
+          published_themes: ["beta"],
+          publisher: { lease: null, unattributable_since: null, reverted_tip: null },
         },
       });
       // One read-only op; the DO's rows are byte for byte what they were.
@@ -601,10 +613,73 @@ describe("#1073: prod closed (production constants)", () => {
     expect(repoWrites()).toEqual([]);
   });
 
+  it("the lease, an unattributable failure and the bound tip are reported, and refuse (#1075 review)", async () => {
+    seed();
+    const until = clock + 5 * MIN;
+    const lease = { channel: "shadow", kind: "ingest", request_id: null };
+    const leased = { item_id: "q-1", ...lease, state: "leased", lease_id: "l-1" };
+    const since = clock - MIN;
+    const other = "a".repeat(40);
+    const none = { lease: null, unattributable_since: null, reverted_tip: null };
+    const cases: Array<[string, string, unknown, Record<string, unknown>]> = [
+      [
+        "busy",
+        "queue:q-1",
+        { ...leased, lease_until: until },
+        { lease: { ...lease, until: new Date(until).toISOString() } },
+      ],
+      ["dry_run", "queue:q-1", { ...leased, lease_until: clock }, {}],
+      [
+        "blocked_by_unattributable_failure",
+        "unattr:prod",
+        { since, detail: "releases/shadow/x" },
+        { unattributable_since: new Date(since).toISOString() },
+      ],
+      ["tip_not_reverted_tip", "revtip:prod", { tip: other, since }, { reverted_tip: other }],
+      ["dry_run", "revtip:prod", { tip: T, since }, { reverted_tip: T }],
+      // Shadow's own block and binding say nothing about prod.
+      ["dry_run", "unattr:shadow", { since, detail: "x" }, {}],
+      ["dry_run", "revtip:shadow", { tip: other, since }, {}],
+    ];
+    for (const [error, key, row, now] of cases) {
+      storage = memoryState();
+      storage.data.set(key, row);
+      newDo();
+      const before = rows();
+      const { json } = await post(body());
+      expect(json, `${key} ${error}`).toMatchObject({
+        ok: false,
+        stage: "dry_run",
+        error,
+        plan: { publisher: { ...none, ...now } },
+      });
+      expect(rows(), key).toBe(before);
+    }
+  });
+
   it("the DO not answering its read refuses (never 'nothing in the way')", async () => {
     seed();
     const real = publisher;
+    const good = {
+      pointer_base_tip: null,
+      cursor: null,
+      holds: [],
+      request_status: null,
+      in_flight: false,
+      proof_reused: false,
+      lease: null,
+      unattributable_since: null,
+      reverted_tip: null,
+    };
+    publisher = async () => Response.json(good);
+    expect((await post(body())).json).toMatchObject({ error: "dry_run" });
+    const odd = Object.keys(good).flatMap((k) => [
+      { ...good, [k]: undefined },
+      { ...good, [k]: 1.5 },
+    ]);
     for (const answer of [
+      ...odd.map((b) => async () => Response.json(b)),
+      async () => Response.json({ ...good, lease: { channel: "prod" } }),
       () => Promise.reject(new Error("no DO")),
       async () => new Response("Not Found", { status: 404 }),
       async () => Response.json({ ok: true }),
@@ -627,7 +702,7 @@ describe("#1073: prod_publish_inspect reads only", () => {
   it("an empty state stays empty, and a bad body is 400", () => {
     const s = emptyPublisherState();
     const before = JSON.stringify(s);
-    expect(prodPublishInspect(s, ask)).toEqual({
+    expect(prodPublishInspect(s, A_START, ask)).toEqual({
       status: 200,
       body: {
         ok: true,
@@ -637,6 +712,9 @@ describe("#1073: prod_publish_inspect reads only", () => {
         request_status: null,
         in_flight: false,
         proof_reused: false,
+        lease: null,
+        unattributable_since: null,
+        reverted_tip: null,
       },
     });
     for (const bad of [
@@ -645,7 +723,7 @@ describe("#1073: prod_publish_inspect reads only", () => {
       { ...ask, request_id: "a/b" },
       { ...ask, verify_run: 1 },
     ])
-      expect(prodPublishInspect(s, bad).status).toBe(400);
+      expect(prodPublishInspect(s, A_START, bad).status).toBe(400);
     expect(JSON.stringify(s)).toBe(before);
   });
 
@@ -843,6 +921,126 @@ describe("#1073 (D-57-41): only a theme develop does not have", () => {
     });
     expect(spoiled).toBeGreaterThan(0);
     expect(repoWrites()).toEqual([]);
+  });
+});
+
+describe("#1067 before the drill: nor another name of a theme develop has", () => {
+  beforeEach(() => newDo(OPEN));
+  const refused = async (error: string, detail: string | null) => {
+    const told = { ok: false, error, ...(detail === null ? {} : { detail }) };
+    expect(await openCall(body())).toMatchObject({ ...told, stage: "dry_run" });
+    const out = await openCall(body({ apply: true }));
+    expect(out).toMatchObject({ ...told, stage: "job", item_outcome: "failed" });
+    expect(repoWrites()).toEqual([]);
+    expect(prod.calls).toEqual([]);
+    expect(state().alerts.filter((a) => a.kind === "job_failed")).toHaveLength(1);
+  };
+  const fresh = (opts: Parameters<typeof seed>[0]) => {
+    storage = memoryState();
+    newDo(OPEN);
+    seed(opts);
+  };
+
+  it("a row of themes-manifest.json without a directory counts as there", async () => {
+    seed({ manifest: '[{"slug":"alpha"},{"slug":"beta"}]\n' });
+    await refused("theme_not_new", "alpha");
+  });
+
+  it("an entry of the alias file that names both, whichever is the key", async () => {
+    for (const entry of [
+      { alpha: ["BETA"] },
+      { beta: ["x", "Alpha"] },
+      { gamma: ["Alphas", "beta"] },
+    ]) {
+      fresh({ aliases: JSON.stringify({ _doc: "text", ...entry }) });
+      await refused("theme_alias_published", "beta");
+    }
+  });
+
+  it("the same name in the plural, or a published theme only the manifest lists", async () => {
+    fresh({ atT: { [theme("alphas")]: lineage(1, 0) } });
+    await refused("theme_alias_published", "alphas");
+    fresh({ manifest: '[{"slug":"al-pha"}]' });
+    await refused("theme_alias_published", "al-pha");
+  });
+
+  it("topic words, and an entry without a published theme, are no reason", async () => {
+    seed({
+      aliases: JSON.stringify({
+        alpha: ["Gamma"],
+        delta: ["beta"],
+        _topic_terms: { alpha: ["beta"] },
+      }),
+    });
+    expect(await openCall(body())).toMatchObject({ error: "dry_run" });
+    expect(await openCall(body({ apply: true }))).toMatchObject({ ok: true });
+  });
+
+  it("an alias or manifest that is missing or malformed refuses", async () => {
+    for (const aliases of [null, "{", "[]", "null", '{"x":"beta"}', '{"x":[1]}']) {
+      fresh({ aliases });
+      await refused("theme_tree_unreadable", null);
+    }
+    // The directory is there, only the alias file is not.
+    fresh({ aliases: null, unserved: { "data/config/other.json": "{}\n" } });
+    await refused("theme_tree_unreadable", "no theme_aliases.json");
+    for (const manifest of ["{", '{"themes":["beta"]}', '[{"theme":"beta"}]', "[null]"]) {
+      fresh({ manifest });
+      await refused("theme_tree_unreadable", "themes-manifest.json");
+    }
+  });
+
+  it("an alias that lands between T and the update sends no update", async () => {
+    seed();
+    const out = await openCall(body({ apply: true }), {
+      between: (step) => {
+        if (step === "prepared")
+          gh.refs.set("heads/develop", gh.seedCommit([T], { [ALIASES]: '{"alpha":["beta"]}' }));
+      },
+    });
+    expect(out).toMatchObject({ error: "theme_alias_published", item_outcome: "failed" });
+    expect(refWrites()).toEqual([]);
+  });
+});
+
+describe("#1067 before the drill: every apply leaves its audit lines", () => {
+  const lines = () => logs.filter((l) => l.startsWith("publisher prod-publish apply: "));
+  const WHAT = `publisher prod-publish apply: req-1 theme=alpha run=${V_RUN}`;
+  const audit = (m: string) => {
+    logs.push(m);
+  };
+
+  it("closed, through the route: a start and an end; the dry run and a bad body: none", async () => {
+    seed();
+    await post(body());
+    await post(body({ apply: true, request_id: "a/b" }));
+    expect(lines()).toEqual([]);
+    await post(body({ apply: true }));
+    expect(lines()).toEqual([
+      `${WHAT} start`,
+      `${WHAT} not published stage=closed error=prod_channel_closed`,
+    ]);
+  });
+
+  it("open: published, refused and a call that threw", async () => {
+    newDo(OPEN);
+    seed();
+    crashAt = "claim_request";
+    await expect(openCall(body({ apply: true }), { audit })).rejects.toThrow();
+    expect(lines()).toEqual([`${WHAT} start`, `${WHAT} threw (unexpected)`]);
+    newDo(OPEN);
+    logs = [];
+    const out = await openCall(body({ apply: true }), { audit });
+    if (!out.ok) throw new Error(out.error);
+    expect(lines()).toEqual([
+      `${WHAT} start`,
+      `${WHAT} published version=${out.version_id} commit=${out.commit_sha}`,
+    ]);
+    logs = [];
+    shadow.set(V_MANIFEST, " ".repeat(65 * 1024)); // its detail names a private key
+    const req2 = body({ apply: true, request_id: "req-2" });
+    expect(await openCall(req2, { audit })).toMatchObject({ error: "too_large" });
+    expect(lines()[1]).toContain("not published stage=job error=too_large item=failed");
   });
 });
 

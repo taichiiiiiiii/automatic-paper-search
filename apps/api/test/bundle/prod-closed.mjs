@@ -116,8 +116,12 @@ const body = {
   run_id: "v-run-1",
   manifest_key: `releases/shadow/20261228T000000Z-${VERSION}.json`,
 };
+let logged = [];
+const print = console.log;
+console.log = (...args) => logged.push(args.join(" "));
 async function post(payload, { over = {}, token = "operator", headers = {}, query = "" } = {}) {
   calls = [];
+  logged = [];
   const res = await bundle.default.fetch(
     new Request(`https://worker.test/api/publisher-jobs/prod-publish${query}`, {
       method: "POST",
@@ -158,6 +162,11 @@ for (const opts of [
     request_id: "req-1",
   });
   assert.deepEqual(calls, []);
+  // The audit lines of `apply` reach the Worker's log, with ids and codes only.
+  assert.deepEqual(logged, [
+    "publisher prod-publish apply: req-1 theme=alpha run=v-run-1 start",
+    "publisher prod-publish apply: req-1 theme=alpha run=v-run-1 not published stage=closed error=prod_channel_closed",
+  ]);
 }
 // The body cannot name channels either.
 for (const extra of [{ channels: ["shadow", "prod"] }, { channel: "prod" }, { apply: "true" }]) {
@@ -172,6 +181,13 @@ assert.equal(dry.json.ok, false);
 assert.equal(dry.json.stage, "dry_run");
 assert.equal(dry.json.error, "manifest_missing");
 assert.ok(calls.some((c) => c.to === "shadow-r2" && c.method === "get"));
+// It stopped before its one DO read, so it called the DO not at all and left no row.
+assert.deepEqual(
+  calls.filter((c) => c.to === "do"),
+  [],
+);
+assert.deepEqual([...rows.keys()], []);
+assert.deepEqual(logged, []);
 assert.deepEqual(
   calls.filter((c) => c.to.endsWith("r2") && c.method === "put"),
   [],
@@ -196,6 +212,12 @@ async function op(name, payload) {
   );
   return res.status;
 }
+// The dry run's one DO op answers while prod is closed, and writes nothing.
+assert.equal(
+  await op("prod_publish_inspect", { request_id: "req-1", verify_run: "v", source_run: "a" }),
+  200,
+);
+assert.deepEqual([...rows.keys()], []);
 const publish = {
   channel: "prod",
   kind: "publish",
@@ -221,4 +243,4 @@ assert.deepEqual(
   [...rows.keys()].filter((k) => tables.test(k)),
   [],
 );
-console.log("prod-closed: the bundled prod publish job refuses every write");
+print("prod-closed: the bundled prod publish job refuses every write");
