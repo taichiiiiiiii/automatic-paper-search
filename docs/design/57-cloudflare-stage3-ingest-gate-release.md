@@ -1427,6 +1427,7 @@ tip_rebase_proof {
 手順書は [`p5-runbook.md`](../migration/p5-runbook.md) の「段階 4 の通し練習 A」と「最初の本番の公開」（19.8.6 の順 3）。開ける PR まで動かない手順には【開】の印を付けた。
 
 - **公開済みの依頼を失敗にしない（L1）**: `backToPending`（lease 切れ・`retry`）と `defer` は、その依頼を prod の版がすでに公開していれば、回数も 30 分も見ずに item を `done(published)` で閉じる。仕事の答えは `item_outcome: "published"`、driver は起こし直さず `request: published`。前は、切り替えの後に `done` の答えが失われたのが 3 回目だと `job_failed` になった（依頼の記録は `published` のまま）。
+- **帰せない失敗の後ろでの待ち（#1076 のレビュー）**: `tick` の 30 分の失敗も、prod の版がすでに公開したか、commit が develop に載った（かもしれない）依頼には使わない。終わらせるのは `settleProdRequests`・次の `claim`・修復。影は今まで通り 30 分で失敗する。
 - **待ちの本当の理由（L2）**: `prod_version_in_flight` の待ちに、起きたことの符号を添える（答えの `detail` と DO の item の `outcome`。例 `v-… (github_401)`）。`error` の名前は変えない。
 - **見張りの Issue に出すもの（prod だけ。どれも `daily_findings` に入り、ack まで残る。文は id・符号・commit だけ）**:
 
