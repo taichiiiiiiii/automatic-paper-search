@@ -574,6 +574,50 @@ export function withoutOtherNames(sentence: string, id: CitedIdentity): string {
   return out;
 }
 
+/** #1092: cue words that are also the participle of a proper name. Only the
+ * ones real citation contexts were seen to misread are listed. */
+const NAME_PARTICIPLE = /^Extended$/;
+/** #1092: before a capitalised participle, these make it a verb ("we
+ * Extended X") or the citing paper's own work ("our Extended X", "we propose
+ * Extended X"). */
+const NOT_BEFORE_A_NAME: ReadonlySet<string> = new Set(
+  (
+    "i we our they it that which who also further then has have had is are was were be been being " +
+    "propose proposes proposed present presents presented introduce introduces introduced " +
+    "develop develops developed"
+  ).split(" "),
+);
+/** #1092: words a title-case heading writes in lower case. */
+const HEADING_SMALL_WORDS: ReadonlySet<string> = new Set(
+  (
+    "a an the of on in at to for from with without by via over under into onto and or nor but as " +
+    "vs using through between across et al is are"
+  ).split(" "),
+);
+
+/** #1092: a heading or title: no lower-case word but the small ones. */
+function isTitleCase(text: string): boolean {
+  const words = text.match(/\p{L}[\p{L}\p{N}'’-]*/gu) ?? [];
+  return !words.some((w) => /^\p{Ll}/u.test(w) && !HEADING_SMALL_WORDS.has(w));
+}
+
+/**
+ * #1092: the cue at `at` is a part of a proper name, not a verb: "Extended"
+ * in "a … Federated Extended MNIST (…) dataset" or "we use Extended MNIST
+ * [5]". It is written with a capital in running text, a word or a list item
+ * stands before it in the same sentence, and the next word has a capital too.
+ * A sentence start, a title-case heading, all-caps text and lower-case
+ * "extended" stay cues.
+ */
+export function cueInsideName(sentence: string, at: number, cueText: string): boolean {
+  if (!NAME_PARTICIPLE.test(cueText)) return false;
+  if (!/^[\s-]+\p{Lu}/u.test(sentence.slice(at + cueText.length))) return false;
+  // The word before, or the citation of the list item before ("MNIST [19], ").
+  const before = /(?:(\p{L}[\p{L}\p{N}]*),?|[)\]],)[\s-]+$/u.exec(sentence.slice(0, at));
+  if (before === null || NOT_BEFORE_A_NAME.has((before[1] ?? "").toLowerCase())) return false;
+  return !isTitleCase(sentence);
+}
+
 /** Every numeric marker of a sentence ("[3, 7-9]" -> 3, 7, 8, 9). */
 export function numericMarkers(sentence: string): number[] {
   const out: number[] = [];
@@ -702,6 +746,8 @@ export function cueTargetsCited(
    * Transformer (ViT) …, we introduce the Pyramid Vision Transformer
    * (PVT)" is about ViT, not about a "PVT …" paper). */
   scope: "clause" | "phrase" = "clause",
+  /** #1092: cue matches to pass over (see {@link cueInsideName}). */
+  skip?: (sentence: string, at: number, cueText: string) => boolean,
 ): boolean {
   if (exempt.some((p) => p.test(sentence))) return true;
   // R2-39: a sentence without any citation ("Building upon this, we
@@ -723,6 +769,7 @@ export function cueTargetsCited(
   for (const p of cues) {
     const re = new RegExp(p.source, p.flags.includes("g") ? p.flags : `${p.flags}g`);
     for (const m of sentence.matchAll(re)) {
+      if (skip?.(sentence, m.index ?? 0, m[0])) continue;
       // R2-39: what the cue governs — the first citation (or self
       // reference) in its object, the owner named by "proposed by / introduced
       // in", a third-party subject — decides when it can be read.

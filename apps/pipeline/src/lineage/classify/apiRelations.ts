@@ -34,6 +34,7 @@ import {
   type CitedIdentity,
   citedIdentity,
   citingSelfNames,
+  cueInsideName,
   cueTargetsCited,
   foldText,
   isCueTarget,
@@ -1225,12 +1226,16 @@ function classifySentence(
   const buildCues = [...ADAPT_PATTERNS, ...BUILD_PATTERNS];
   // #1085: “a variant of Faster R-CNN from [39]” is not about R-CNN [11]: the
   // cue must still govern the cited paper once the longer names the contexts
-  // give to other works are taken out. Only ever takes a strong label away.
+  // give to other works are taken out. No weak label becomes strong; a pair
+  // that loses a strong label may get the other strong one from its other
+  // evidence (the abstract, a scope build).
   const own = withoutOtherNames(sentence, id);
+  // #1092: nor is “Federated Extended MNIST” about extending anything.
   const governs = (cues: readonly RegExp[], exempt: readonly RegExp[] = []): boolean =>
-    cueTargetsCited(sentence, id, cues, exempt, scope) &&
+    cueTargetsCited(sentence, id, cues, exempt, scope, cueInsideName) &&
     (own === sentence ||
-      (isStrongTarget(sentenceTarget(own, id)) && cueTargetsCited(own, id, cues, exempt, scope)));
+      (isStrongTarget(sentenceTarget(own, id)) &&
+        cueTargetsCited(own, id, cues, exempt, scope, cueInsideName)));
   // #455: extending a quantity of the setup is not building on the cited method.
   if (buildable && QUANTITY_CHANGE.test(sentence)) {
     return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
@@ -1243,10 +1248,16 @@ function classifySentence(
   if (buildable && VARIANT_OF_NAMED_MODEL.test(folded) && namedOnlyInAuthorYearGroup(folded, id)) {
     return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
   }
+  const ownVariant = ownVariantOf(sentence, id);
+  // The usage tests below see every build cue, also those `governs` drops
+  // (#1085, #1092): a sentence they already read as usage must not fall
+  // through to the contrast rules and come out strong.
   if (
     buildable &&
-    (ownVariantOf(sentence, id) ||
-      (governs(buildCues, [INSTANCE_OF_OURS]) && governs(STRONG_BUILD_CUES, [INSTANCE_OF_OURS])))
+    (ownVariant ||
+      [buildCues, STRONG_BUILD_CUES].every((cues) =>
+        cueTargetsCited(sentence, id, cues, [INSTANCE_OF_OURS], scope),
+      ))
   ) {
     // #588 type 2: every strong cue describes an existing variant (“we use
     // the “mean” variant of X”, “the extended S6 layer used by Mamba”) or a
@@ -1271,9 +1282,14 @@ function classifySentence(
     if (usageReason(sentence, opts.usage ?? NO_USAGE_FACTS) !== null) {
       return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
     }
-    return opts.source === "abstract"
-      ? mk("builds_on", "abstract_build", 0.75)
-      : mk("builds_on", "phrase_build", 0.8);
+    if (
+      ownVariant ||
+      (governs(buildCues, [INSTANCE_OF_OURS]) && governs(STRONG_BUILD_CUES, [INSTANCE_OF_OURS]))
+    ) {
+      return opts.source === "abstract"
+        ? mk("builds_on", "abstract_build", 0.75)
+        : mk("builds_on", "phrase_build", 0.8);
+    }
   }
   // R2-40: a weak adoption cue (adopt / use / follow / based on / inspired
   // by …) on the cited paper is usage — unless the sentence also contrasts

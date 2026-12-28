@@ -1554,9 +1554,19 @@ R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献�
 
 - **起きていたこと**: 公開しない練習の Object Detection で R-CNN → RetinaNet が `extends` になった。根拠の文は「faster and more accurate results can now be obtained by a variant of Faster R-CNN from [39]」。RetinaNet は引用先を「R-CNN [11]」と呼ぶので、`contextMethodNames` が「r-cnn」を引用先の名前に加える。規則はその名前を「Faster R-CNN」の中に見つけ、「a variant of」が R-CNN に掛かると読んだ。S2 の引用文 15 件で再現した。
 - **規則**: 引用先の名前の直前に大文字で始まる語が付き、その長い名前の直後に、引用先の番号を含まない番号がある（「Faster R-CNN [3]」「Mask R-CNN [5]」）とき、その長い名前は別の論文のものとする（`otherWorkNames`）。強い関係の手がかりは、それらを取り除いた文でも引用先に掛かっている時だけ数える。文頭の語、冠詞や「Original」などの語、引用先の題名に含まれる名前、引用先の番号でも書かれている名前は対象にしない。引用先の番号が分からなければ何もしない。
-- **向き**: 強い関係を外すだけで、増やさない。
+- **向き（#1092 で書き直し）**: 弱い関係を強くはしない。強い関係は外れるか、別の強い関係に変わる。誤った「対比」が消えて「発展」に変わる道は 2 つある: (1) 引用文に強い手がかりが無くなり、引用する側の要旨の「build on …」を読む、(2) 別の引用文の「While X …, our application of …」（R2-31）を止めていた対比が消える。どちらも `extendedInName1092.test.ts` で固定した。#1087 の時点では弱い → 強いの道が 1 つ残っていた（「使っているだけ」と読めた文が、手がかりを失って対比の規則に落ちる）。R2-86 でふさいだ。
 - **測定（古い規則と新しい規則を同じ入力で比べた）**: 公開中の引用文つきの強い関係 123 本（家系図 27 個、16 テーマを含む）で変化 0。`s2_references.json` の引用文つきの組のうち、引用先の題名が分かる 3,675 組（6,205 組中。強い関係 41）で変化 0。変わったのは RetinaNet の 2 組（R-CNN と Fast R-CNN。どちらも同じ誤った文）だけ。
 - **残る限界**: 「(Ren et al., 2015)」のような著者と年の引用では働かない。FPN → Cascade R-CNN の `extends`（根拠の文は Faster R-CNN を広げる話で、FPN は [30, 23] の片方）は別の型で、この規則では直らない。
+
+### R2-86（#1092）固有名詞の中の「Extended」を、「発展させた」と読まない
+
+- **起きていたこと**: 公開しない練習の Federated Learning で LEAF → FedProx が `extends` になった。根拠の文は「We then study a more complex 62-class Federated Extended MNIST (Cohen et al., 2017; Caldas et al., 2018) (FEMNIST) dataset using the same model」。手がかりの `extended` は大文字と小文字を区別しないので、データセットの名前の一部を動詞と読んだ。
+- **規則**（`citedTarget.ts::cueInsideName`）: 手がかりが「Extended」と書かれ、次の語も大文字で始まり、同じ文の中で前に語か列挙の項目（「MNIST [19], 」）があれば、名前の一部とみなして数えない。次は手がかりのまま残す: 文頭、番号や記号の直後、前の語が we / our / is / have / propose など、小さな語のほかがすべて大文字で始まる見出し、すべて大文字の文、小文字の extended。
+- **ほかの語**: 「Improved」「Modified」は、それだけでは元から手がかりではない。「Generalized」（Generalized Advantage Estimation など）は同じ形だが、引用文の記録で名前として出るのは 2 か所で、誤ったラベルは 0 なので足さない。
+- **向き**: 弱い関係を強くはしない。そのために、「使っているだけ」の判定（`usageReason` など）を、名前の規則で手がかりを外す前に行う（#1087 の規則も同じ）。
+- **測定（古い規則と新しい規則を同じ入力で比べた）**: 公開中の家系図 27 個（16 テーマと、そのうち監査済み 4 つを含む）の引用文つきの辺 5,092 本で変化 0。引用文の記録 6,205 組と arXiv HTML の記録 775 組で変化 0。練習の家系図 7 個（Federated Learning 2 回、GAN、NAS、Gaussian Splatting、Object Detection 2 回）では LEAF → FedProx だけが `baseline_only` に変わる。
+- **広い確認**: EMNIST を引用する論文を Semantic Scholar から取り（引用文のある 657 本）、比べた。`extends` 5 本が `baseline_only` に変わり、5 本とも「データセットとして使った」だけの文。弱い → 強いは 0。
+- **残る限界**: 文頭と箇条書きの「• Extended MNIST (EMNIST) [20]: we use …」、小文字の「an extended MNIST」は `extends` のまま。FPN → Cascade R-CNN の `extends` と、NAS の Zoph & Le → Practical Neural Network Performance Prediction の `contrasts` は別の型で、変わらない。
 
 ### R2-6 の続き（#711）作り直しの再試行を Worker の cron から起動する
 
