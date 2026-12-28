@@ -25,6 +25,7 @@ import {
   STAGE3_CHANNELS,
 } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
+import { runPublisherDailyCheck } from "../../src/publisher/daily-run.js";
 import { createInstallationToken } from "../../src/publisher/github-app.js";
 import {
   assertProdWrite,
@@ -48,11 +49,18 @@ import {
   PROD_REQUEST_STRAND_MS,
   type PublisherState,
   type RuleContext,
+  refObserved,
   tick,
   unresolvedCommits,
   type VersionRow,
 } from "../../src/publisher/rules.js";
 import type { ReleaseBucket } from "../../src/publisher/shadow-build.js";
+import {
+  decideAlert,
+  fingerprint,
+  parseState,
+  type WatchdogState,
+} from "../../src/watchdog/scheduled.js";
 import { FakeGitHub } from "./fake-github.js";
 import { memoryState } from "./harness.js";
 
@@ -1163,7 +1171,12 @@ describe("#1065: the remaining crash points", () => {
   it("crash after the flip, before done: the tick closes the item as published, no alert", async () => {
     seedWorld();
     crashAt = "done";
-    await expect(runProdPublish(deps(), input())).rejects.toThrow();
+    // #1067: the lost `done` answer is told as such; the request is published.
+    expect(await runProdPublish(deps(), input())).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "done_no_answer",
+    });
     revive();
     expect(state().requests["req-1"]?.status).toBe("published");
     clock += 16 * MIN;
@@ -1471,4 +1484,436 @@ describe("#1067: the driver's answer says where the request stands", () => {
       await driveProdPublish(deps(), input({ request_id: "req-8" }), { sleep, maxRuns: 2 }),
     ).toMatchObject({ driver: "gave_up", request: "open" });
   });
+});
+
+// ---------------------------------------------------------------- #1067, before prod opens
+
+// The #1068 review's lows (design 57 §19.7.9). No new export of src is
+// imported, so this block also runs against the source before it.
+const TOKEN_MINT = /\/access_tokens$/;
+const HOUR = 60 * MIN;
+const prodItem = () => Object.values(state().queue).find((i) => i.channel === "prod")!;
+const noSleep = async (ms: number) => {
+  clock += ms;
+};
+
+/** develop moved to X, the DO never heard: X's version stays committing, its lease runs out. */
+async function leaveCommitting(): Promise<string> {
+  crashAt = "ref_updated";
+  await runProdPublish(deps(), input()).catch(() => undefined);
+  revive();
+  clock += 16 * MIN;
+  expect(prodVersions()[0]?.state).toBe("committing");
+  return develop()!;
+}
+
+/** The daily check as the Cron runs it: the problems it hands to the watchdog. */
+const daily = () =>
+  runPublisherDailyCheck(APP_ENV, { fetch: gh.fetch, nowMs: clock, publisher, log: () => {} });
+const LANDED = (sha: string) => `publisher-daily:abandoned_commit_on_ref:${sha}:-`;
+const UNRESOLVED = (sha: string) => `publisher-daily:prod_commit_unresolved:${sha}:-`;
+const ack = (key: string) =>
+  publisher("ack_daily_findings" as never, { keys: [key], reason: "looked at develop" });
+
+/** The watchdog's own decision, day after day: how often the issue names `key` as new. */
+function watchdogIssue() {
+  let st: WatchdogState = parseState(null);
+  const told: string[] = [];
+  return {
+    told,
+    day(problems: Awaited<ReturnType<typeof daily>>) {
+      const before = new Set(st.alerted_fingerprint.split("\n"));
+      const d = decideAlert(problems, st, new Date(clock));
+      if (d.action === "problem" && d.reason === "new")
+        told.push(...d.notify.map((x) => x.key).filter((k) => !before.has(k)));
+      if (d.action !== "none")
+        st = {
+          ...st,
+          alerted_fingerprint: fingerprint(problems),
+          alerted_at: new Date(clock).toISOString(),
+        };
+      return d.action;
+    },
+  };
+}
+
+describe("#1067 before prod: an error never fails a request whose version may be on develop", () => {
+  it("the token mint fails three times while X is in flight: waits, no attempt used, no job_failed; then X is published", async () => {
+    seedWorld();
+    const X = await leaveCommitting();
+    gh.faults.push({ method: "POST", path: TOKEN_MINT, status: 500, times: 3 });
+    for (let i = 0; i < 3; i += 1) {
+      expect(await runProdPublish(deps(), input()), `run ${i}`).toMatchObject({
+        ok: false,
+        stage: "job",
+        error: "prod_version_in_flight",
+        item_outcome: "deferred",
+      });
+      clock += MIN;
+    }
+    expect(prodItem().state).toBe("pending");
+    failedAlerts();
+    const drove = await driveProdPublish(deps(), input(), { sleep: alarmSleep });
+    expect(drove).toMatchObject({ error: "already_published", request: "published" });
+    expect(develop()).toBe(X);
+    expect(refWrites()).toHaveLength(1);
+    failedAlerts();
+  });
+
+  it("a mint GitHub refuses for good (401) waits too; without a version in flight it still fails once", async () => {
+    seedWorld();
+    await leaveCommitting();
+    gh.faults.push({ method: "POST", path: TOKEN_MINT, status: 401 });
+    expect(await runProdPublish(deps(), input())).toMatchObject({ item_outcome: "deferred" });
+    failedAlerts();
+    gh.faults.push({ method: "POST", path: TOKEN_MINT, status: 401 });
+    expect(await runProdPublish(deps(), input({ request_id: "req-2" }))).toMatchObject({
+      error: "github_401",
+      item_outcome: "failed",
+    });
+    expect(alerts("job_failed")).toHaveLength(1);
+  });
+
+  for (const [name, lost] of [
+    ["is lost", null],
+    ["is a 503", 503],
+  ] as const) {
+    it(`develop moved and the DO's ref_updated answer ${name}: the job waits, the next look publishes X`, async () => {
+      seedWorld();
+      const inner = deps().publisher;
+      const out = await runProdPublish(
+        deps({
+          publisher: async (op, body) => {
+            if (op !== "ref_updated") return inner(op, body);
+            if (lost === null) throw new Error("lost");
+            return Response.json({ ok: false, error: "storage_poisoned" }, { status: lost });
+          },
+        }),
+        input(),
+      );
+      expect(out).toMatchObject({
+        ok: false,
+        stage: "job",
+        error: "prod_version_in_flight",
+        item_outcome: "deferred",
+      });
+      const X = develop()!;
+      expect(X).not.toBe(T);
+      const drove = await driveProdPublish(deps(), input(), { sleep: alarmSleep });
+      expect(drove).toMatchObject({ request: "published" });
+      expect(develop()).toBe(X);
+      expect(refWrites()).toHaveLength(1);
+      failedAlerts();
+    });
+  }
+
+  it("five runs that die while X is in flight: the item stays pending (no attempts exhausted), then X is published", async () => {
+    seedWorld();
+    const X = await leaveCommitting();
+    for (let i = 0; i < 5; i += 1) {
+      crashAt = "ref_observed";
+      await runProdPublish(deps(), input()).catch(() => undefined);
+      revive();
+      expect(prodItem().state, `run ${i}`).toBe("leased");
+      clock += 16 * MIN;
+      await pub.alarm();
+      expect(prodItem().state, `run ${i}`).toBe("pending");
+    }
+    expect(state().requests["req-1"]?.status).not.toBe("failed");
+    failedAlerts();
+    const drove = await driveProdPublish(deps(), input(), { sleep: alarmSleep });
+    expect(drove).toMatchObject({ request: "published" });
+    expect(develop()).toBe(X);
+    failedAlerts();
+  });
+
+  it("without a version in flight three dead runs still end the request, with one job_failed", async () => {
+    seedWorld();
+    for (let i = 0; i < 3; i += 1) {
+      crashAt = "extend";
+      await runProdPublish(deps(), input()).catch(() => undefined);
+      revive();
+      clock += 15 * MIN;
+      await pub.alarm();
+    }
+    expect(prodItem().state).toBe("failed");
+    expect(alerts("job_failed")).toHaveLength(1);
+  });
+});
+
+describe("#1067 before prod: a prod event reaches the watchdog issue once", () => {
+  /** X1 was given up (a lost develop update) and req-1 published X2 instead. */
+  async function givenUp(): Promise<string> {
+    seedWorld();
+    await daily(); // the first run sets the anchor
+    gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502 });
+    await runProdPublish(deps(), input());
+    const X1 = prodVersions()[0]!.publisher_commit!;
+    clock += YOUNG_MS + MIN;
+    expect(await runProdPublish(deps(), input())).toMatchObject({ ok: true });
+    expect(state().ledger[X1]?.state).toBe("not_on_ref");
+    return X1;
+  }
+  const land = (sha: string) =>
+    gh.refs.set("heads/develop", gh.seedCommit([develop()!, sha], {}, { base: develop()! }));
+
+  it("a late landing a claim finds first: one finding, named once, never again after the ack", async () => {
+    const X1 = await givenUp();
+    const issue = watchdogIssue();
+    land(X1);
+    clock += HOUR;
+    await runProdPublish(deps(), input({ request_id: "req-2" }));
+    const [told] = alerts("prod_abandoned_commit_landed");
+    expect(told!.detail).toContain("needs a rebuild");
+    expect(told!.detail).not.toContain("a rebuild is queued");
+    const problems = await daily();
+    expect(problems.map((x) => x.key)).toEqual([LANDED(X1)]);
+    expect(problems[0]!.message).toContain("作り直しが要る");
+    expect(issue.day(problems)).toBe("problem");
+    clock += 24 * HOUR;
+    expect(issue.day(await daily())).toBe("none");
+    expect((await ack(LANDED(X1))).status).toBe(200);
+    clock += 24 * HOUR;
+    await runProdPublish(deps(), input({ request_id: "req-3" }));
+    issue.day(await daily());
+    expect(issue.told.filter((k) => k === LANDED(X1))).toHaveLength(1);
+    expect(alerts("prod_abandoned_commit_landed")).toHaveLength(1);
+  });
+
+  it("the daily check finds it first: a later claim adds no second finding, also after the ack", async () => {
+    const X1 = await givenUp();
+    const issue = watchdogIssue();
+    land(X1);
+    clock += HOUR;
+    issue.day(await daily());
+    expect(issue.told).toEqual([LANDED(X1)]);
+    expect((await ack(LANDED(X1))).status).toBe(200);
+    clock += HOUR;
+    await runProdPublish(deps(), input({ request_id: "req-2" }));
+    expect(state().ledger[X1]?.state).toBe("on_ref"); // the claim did look
+    expect(Object.keys(state().daily_findings)).not.toContain(LANDED(X1));
+    expect(alerts("prod_abandoned_commit_landed")).toEqual([]);
+    clock += 24 * HOUR;
+    issue.day(await daily());
+    expect(issue.told.filter((k) => k === LANDED(X1))).toHaveLength(1);
+  });
+
+  it("a commit nobody settles: told every 6 hours in the DO, once in the issue; the ack is not undone by a repeat", async () => {
+    seedWorld();
+    await daily();
+    const X = await leaveCommitting();
+    const issue = watchdogIssue();
+    clock += PROD_REQUEST_STRAND_MS;
+    await pub.alarm();
+    expect(alerts("prod_commit_unresolved")).toHaveLength(1);
+    clock += 6 * HOUR - MIN;
+    await pub.alarm();
+    expect(alerts("prod_commit_unresolved")).toHaveLength(1);
+    clock += MIN;
+    await pub.alarm();
+    expect(alerts("prod_commit_unresolved")).toHaveLength(2);
+    expect(issue.day(await daily())).toBe("problem");
+    expect(issue.told).toEqual([UNRESOLVED(X)]);
+    for (let i = 0; i < 4; i += 1) {
+      clock += 6 * HOUR;
+      await pub.alarm();
+    }
+    expect(alerts("prod_commit_unresolved")).toHaveLength(6);
+    expect(issue.day(await daily())).toBe("none");
+    expect((await ack(UNRESOLVED(X))).status).toBe(200);
+    clock += 6 * HOUR;
+    await pub.alarm();
+    expect(alerts("prod_commit_unresolved")).toHaveLength(7);
+    expect(Object.keys(state().daily_findings)).not.toContain(UNRESOLVED(X));
+    clock += 24 * HOUR;
+    issue.day(await daily());
+    expect(issue.told.filter((k) => k === UNRESOLVED(X))).toHaveLength(1);
+  });
+
+  it("shadow: a landing after the give-up and a stuck commit open no finding and add no field", () => {
+    const s = emptyPublisherState();
+    const vid = "v-20261228T020000Z-00000b";
+    const sha = "b".repeat(40);
+    s.versions[vid] = {
+      version_id: vid,
+      channel: "shadow",
+      kind: "publish",
+      state: "abandoned",
+      request_id: "shadow-run-x",
+    } as unknown as VersionRow;
+    s.ledger[sha] = {
+      commit_sha: sha,
+      seq: 1,
+      parent_shas: ["c".repeat(40), "d".repeat(40)],
+      version_id: vid,
+      ref: "refs/heads/cf/shadow",
+      kind: "publish",
+      state: "created",
+      request_id: "shadow-run-x",
+      created_at: A_START,
+    };
+    s.queue["q-1"] = {
+      item_id: "q-1",
+      kind: "publish",
+      channel: "shadow",
+      state: "leased",
+      lease_id: "l-1",
+      lease_until: A_START + 15 * MIN,
+    } as never;
+    const ctx: RuleContext = { now: A_START, newId: () => "0123456789abcdef", channels: OPEN };
+    const row = structuredClone(s.ledger[sha]!);
+    refObserved(s, ctx, "l-1", { channel: "shadow", commits: { [sha]: false } });
+    expect(s.ledger[sha]).toEqual({ ...row, state: "not_on_ref" });
+    refObserved(s, ctx, "l-1", { channel: "shadow", commits: { [sha]: true } });
+    expect(s.ledger[sha]).toEqual({ ...row, state: "on_ref" });
+    expect(Object.keys(s.versions[vid]!)).not.toContain("landed_alerted_at");
+    s.versions[vid]!.state = "committing";
+    s.versions[vid]!.created_at = A_START;
+    tick(s, { ...ctx, now: A_START + 7 * HOUR });
+    expect(s.daily_findings).toEqual({});
+    expect(s.alerts.filter((a) => a.kind.startsWith("prod_"))).toEqual([]);
+  });
+});
+
+describe("#1067 before prod: the landing watch counts from the give-up", () => {
+  it("first looked at 30 hours after its ledger row: given up then, and handed out for 24 hours more", async () => {
+    seedWorld();
+    gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502 });
+    await runProdPublish(deps(), input());
+    const X1 = prodVersions()[0]!.publisher_commit!;
+    clock += 30 * HOUR;
+    await runProdPublish(deps(), input());
+    expect(state().ledger[X1]?.state).toBe("not_on_ref");
+    const at = clock;
+    expect(unresolvedCommits(state(), "prod", at + WATCH_MS - 1)).toEqual([X1]);
+    expect(unresolvedCommits(state(), "prod", at + WATCH_MS)).toEqual([]);
+  });
+});
+
+describe("#1067 before prod: the driver names the end it saw", () => {
+  /** The DO, answering `op` with a 503 on the given calls (1-based) without doing it. */
+  const flaky = (name: string, calls: number[]): PublisherBackend => {
+    let n = 0;
+    return async (op, body) => {
+      if (op === name) {
+        n += 1;
+        if (calls.includes(n))
+          return Response.json({ ok: false, error: "storage_poisoned" }, { status: 503 });
+      }
+      return publisher(op, body);
+    };
+  };
+
+  it("an enqueue 5xx on the first or a later run is asked again, and the request is published", async () => {
+    seedWorld();
+    const key = `shadow/shadow-1/${V_RUN}/manifest.json`;
+    const late = shadowBucket.data.get(key)!;
+    shadowBucket.data.delete(key);
+    let slept = 0;
+    const drove = await driveProdPublish(
+      deps({ publisher: flaky("enqueue_container", [1, 3]) }),
+      input(),
+      {
+        sleep: async (ms) => {
+          slept += 1;
+          if (slept === 3) shadowBucket.data.set(key, late);
+          await alarmSleep(ms);
+        },
+      },
+    );
+    expect(drove).toMatchObject({ ok: true, runs: 4, request: "published" });
+    noFailureAlerts();
+  });
+
+  it("a claim 5xx is asked again too", async () => {
+    seedWorld();
+    const drove = await driveProdPublish(
+      deps({ publisher: flaky("claim_request", [1]) }),
+      input(),
+      { sleep: alarmSleep },
+    );
+    expect(drove).toMatchObject({ ok: true, runs: 2, request: "published" });
+  });
+
+  it("giving up on an enqueue 5xx: `open` once an earlier run was recorded, `unknown` when none was", async () => {
+    seedWorld();
+    shadowBucket.data.delete(`shadow/shadow-1/${V_RUN}/manifest.json`);
+    const later = await driveProdPublish(
+      deps({ publisher: flaky("enqueue_container", [2]) }),
+      input(),
+      { sleep: noSleep, maxRuns: 2 },
+    );
+    expect(later).toMatchObject({ stage: "enqueue", driver: "gave_up", request: "open" });
+    const never = await driveProdPublish(
+      deps({ publisher: flaky("enqueue_container", [1]) }),
+      input({ request_id: "req-2" }),
+      { sleep: noSleep, maxRuns: 1 },
+    );
+    expect(never).toMatchObject({ stage: "enqueue", driver: "gave_up", request: "unknown" });
+    expect(state().requests["req-2"]).toBeUndefined();
+  });
+
+  it("a wait that ended the request (30 minutes) is `failed`, not `deferred`", async () => {
+    seedWorld();
+    const drove = await driveProdPublish(
+      deps({
+        publisher: async (op, body) => {
+          const res = await publisher(op, body);
+          if (op !== "claim_request") return res;
+          // as if a rollback hold arrived with the claim, 30 minutes into the waits
+          const b = (await res.json()) as { item: { item_id: string } };
+          const k = [...storage.data.keys()].find((x) => x.endsWith(b.item.item_id))!;
+          const row = storage.data.get(k) as Record<string, unknown>;
+          storage.data.set(k, { ...row, deferred_since: clock - 30 * MIN });
+          newDo();
+          return Response.json({ ...b, holds: [{ slug: "*" }] });
+        },
+      }),
+      input(),
+      { sleep: noSleep, maxRuns: 1 },
+    );
+    expect(alerts("code_drift_timeout")).toHaveLength(1);
+    expect(drove).toMatchObject({
+      error: "rollback_hold",
+      item_outcome: "failed",
+      driver: "ended",
+      request: "failed",
+    });
+  });
+
+  it("the third hand-back ended the request: `failed`, not `retry`", async () => {
+    seedWorld();
+    shadowBucket.data.delete(`shadow/shadow-1/${V_RUN}/manifest.json`);
+    const drove = await driveProdPublish(deps(), input(), { sleep: noSleep });
+    expect(drove).toMatchObject({
+      runs: 3,
+      item_outcome: "failed",
+      driver: "ended",
+      request: "failed",
+    });
+    expect(alerts("job_failed")).toHaveLength(1);
+  });
+
+  for (const [name, lost] of [
+    ["lost", null],
+    ["a 503", 503],
+  ] as const) {
+    it(`flipped, but the answer to \`done\` is ${name}: \`published\`, with no failure alert`, async () => {
+      seedWorld();
+      const drove = await driveProdPublish(
+        deps({
+          publisher: async (op, body) => {
+            if (op !== "done") return publisher(op, body);
+            if (lost === null) throw new Error("lost");
+            return Response.json({ ok: false, error: "storage_poisoned" }, { status: lost });
+          },
+        }),
+        input(),
+        { sleep: noSleep, maxRuns: 1 },
+      );
+      expect(drove).toMatchObject({ ok: false, driver: "gave_up", request: "published" });
+      expect(state().requests["req-1"]?.status).toBe("published");
+      noFailureAlerts();
+    });
+  }
 });

@@ -195,6 +195,11 @@ export type ProdPublishOutcome = (
       /** The queue item's end (`retry` / `failed` / `deferred`), when one was claimed. */
       item_outcome?: string;
       version_id?: string;
+      /**
+       * #1067 (the #1068 review): the DO answered enqueue / claim with a 5xx,
+       * so whether it recorded the call is not known: a later run asks again.
+       */
+      transient?: true;
     }
 ) & { request_id: string | null };
 
@@ -314,7 +319,9 @@ export async function runProdPublish(
     request_id: input.request_id,
     payload: { slug: input.request_slug, event_time: isoSecond(deps.now()) },
   });
-  if (enq.status !== 200) return named({ ok: false, stage: "enqueue", error: errorOf(enq) });
+  const transient = (a: DoAnswer) => (a.status >= 500 ? { transient: true as const } : {});
+  if (enq.status !== 200)
+    return named({ ok: false, stage: "enqueue", error: errorOf(enq), ...transient(enq) });
   // §4.2: a request id is used once. Both answers write nothing and raise no
   // second alert (the first end already told).
   if (enq.body.merged === true && enq.body.status === "failed")
@@ -327,7 +334,8 @@ export async function runProdPublish(
     kind: "publish",
     request_id: input.request_id,
   });
-  if (claimed.status !== 200) return named({ ok: false, stage: "claim", error: errorOf(claimed) });
+  if (claimed.status !== 200)
+    return named({ ok: false, stage: "claim", error: errorOf(claimed), ...transient(claimed) });
   if (!isRecord(claimed.body.item)) {
     // `busy`: another job holds the lease (a second start of this request lands here);
     // `target_not_ready` / `rollback_first` / `target_missing`: nothing to run now.
@@ -381,6 +389,9 @@ export async function runProdPublish(
   );
 }
 
+/** The driver's outcome for a run that threw (a DO / R2 call lost mid-run). */
+const JOB_THREW = "job_threw";
+
 /** #1065: claim answers after which a later run of the same request can still go on. */
 const DRIVER_CLAIM_WAITS: ReadonlySet<string> = new Set([
   "busy",
@@ -393,6 +404,7 @@ const DRIVER_CLAIM_WAITS: ReadonlySet<string> = new Set([
 /** #1065: whether another run of the same request can make progress after `o`. */
 export function prodPublishRerunnable(o: ProdPublishOutcome): boolean {
   if (o.ok) return false;
+  if (o.transient === true) return true;
   if (o.stage === "claim") return DRIVER_CLAIM_WAITS.has(o.error);
   // The item went back (`retry`), waits (`deferred`), or the DO's answer to
   // the end was lost (the lease runs out and the tick hands the item back).
@@ -428,19 +440,31 @@ export type ProdPublishDriveOutcome = ProdPublishOutcome & {
    * not a failure, and not a success of this run either.
    *  - `published`: flipped by the last run, or already published;
    *  - `failed`: ended with its one alert (a refusal, or failed before);
-   *  - `open`: still running / waiting (the driver gave up, or a hand-back);
-   *  - `not_recorded`: refused before the DO recorded it (input, closed, enqueue).
+   *  - `open`: recorded and not ended (the driver gave up, or a hand-back);
+   *  - `not_recorded`: refused before the DO recorded it (input, closed, enqueue);
+   *  - `unknown`: no enqueue was ever answered (5xx, a lost answer): it may be
+   *    recorded or not. The same request asked again is merged, never doubled.
    */
   request: ProdRequestStanding;
 };
 
-export type ProdRequestStanding = "published" | "failed" | "open" | "not_recorded";
+export type ProdRequestStanding = "published" | "failed" | "open" | "not_recorded" | "unknown";
 
-/** #1067: the request's standing after one run's outcome (see `ProdPublishDriveOutcome.request`). */
-export function prodRequestStanding(o: ProdPublishOutcome): ProdRequestStanding {
+/** `flip` succeeded and only the item's `done` did not: the request IS published. */
+const flippedNotDone = (o: Extract<ProdPublishOutcome, { ok: false }>) =>
+  o.stage === "job" && o.version_id !== undefined && o.error.startsWith("done_");
+
+/**
+ * #1067: the request's standing after one run's outcome (see
+ * `ProdPublishDriveOutcome.request`). `recorded`: this drive saw the DO accept
+ * the request's enqueue, in this run or an earlier one.
+ */
+export function prodRequestStanding(o: ProdPublishOutcome, recorded = false): ProdRequestStanding {
   if (o.ok) return "published";
-  if (o.error === "already_published") return "published";
+  if (o.error === "already_published" || flippedNotDone(o)) return "published";
   if (o.error === "request_already_failed" || o.item_outcome === "failed") return "failed";
+  if (recorded) return "open";
+  if (o.error === JOB_THREW || (o.stage === "enqueue" && o.transient === true)) return "unknown";
   if (o.stage === "input" || o.stage === "closed" || o.stage === "enqueue") return "not_recorded";
   return "open";
 }
@@ -478,17 +502,28 @@ export async function driveProdPublish(
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const started = deps.now();
   let runs = 0;
+  // #1067 (the #1068 review): once an enqueue was accepted, a later run's
+  // enqueue failure never means "not recorded".
+  let recorded = false;
+  const watched: ProdPublishDeps = {
+    ...deps,
+    publisher: async (op, body) => {
+      const res = await deps.publisher(op, body);
+      if ((op as string) === "enqueue_container" && res.status === 200) recorded = true;
+      return res;
+    },
+  };
   for (;;) {
     let out: ProdPublishOutcome;
     try {
-      out = await runProdPublish(deps, rawInput);
+      out = await runProdPublish(watched, rawInput);
     } catch {
       // A DO / R2 call threw mid-run (the item's lease runs out; the tick
       // hands it back): a later run continues from the DO's records.
-      out = { ok: false, stage: "job", error: "job_threw", request_id: null };
+      out = { ok: false, stage: "job", error: JOB_THREW, request_id: null };
     }
     runs += 1;
-    const request = prodRequestStanding(out);
+    const request = prodRequestStanding(out, recorded);
     if (!prodPublishRerunnable(out)) return { ...out, runs, driver: "ended", request };
     if (runs >= maxRuns || deps.now() + waitMs - started > maxMs) {
       log(`publisher prod-publish-driver: ${out.request_id ?? "-"} gave up after ${runs} runs`);
@@ -532,28 +567,40 @@ async function runClaimed(
         : {}),
     });
     log(`publisher prod-publish: ${job.item.item_id} ${outcome} (${error})`);
+    // #1067: the last attempt's `retry` ended the item and the request.
+    const ended = d.body.state === "failed";
     return {
       ok: false,
       stage: "job",
       error,
       ...(detail ? { detail } : {}),
-      item_outcome: d.status === 200 ? outcome : `${outcome}_${errorOf(d)}`,
+      item_outcome: d.status !== 200 ? `${outcome}_${errorOf(d)}` : ended ? "failed" : outcome,
     };
   };
   const defer = async (error: string, detail = ""): Promise<JobOutcome> => {
     const d = await call(publisher, "defer", { lease_id: job.lease, reason: error });
+    // #1067 (the #1068 review): the 30 minutes of waits ended the request: not "deferred".
+    const ended = d.body.state === "failed";
     return {
       ok: false,
       stage: "job",
       error,
       ...(detail ? { detail } : {}),
-      item_outcome: d.status === 200 ? "deferred" : `deferred_${errorOf(d)}`,
+      item_outcome: d.status !== 200 ? `deferred_${errorOf(d)}` : ended ? "failed" : "deferred",
     };
   };
   if (job.item.payload.slug !== slug) return end("failed", "request_slug_mismatch");
   // A rollback hold: prepare_commit would refuse; no GitHub objects meanwhile.
   if (job.holds.includes("*")) return defer("rollback_hold");
   const newVersionId = deps.newVersionId ?? defaultVersionId(deps.now);
+  /**
+   * #1067 (the #1068 review): the version of this request whose commit is, or
+   * may be, on develop — an earlier attempt's until this run's look settled it
+   * as not there, then this attempt's own from its develop update on. While it
+   * is set, an error (the token mint included, before any look) waits
+   * (`defer`) and never uses up an attempt or fails the request.
+   */
+  let mayBeOnDevelop: string | null = job.inFlight?.version_id ?? null;
   try {
     return await withPublisherJobToken(
       deps.config,
@@ -592,6 +639,7 @@ async function runClaimed(
           const found = job.inFlight.commit === null ? undefined : commits[job.inFlight.commit];
           if (job.inFlight.state === "committed" || found !== "abandoned")
             return defer("prod_version_in_flight", job.inFlight.version_id);
+          mayBeOnDevelop = null;
         }
         let proved: ProvenanceResult;
         try {
@@ -650,7 +698,11 @@ async function runClaimed(
             aggregates_unverified: proved.aggregates_unverified,
             proofs: { prod_freshness: freshness, verify_provenance: proved.provenance },
             newVersionId,
-            ...(deps.between ? { between: deps.between } : {}),
+            between: async (step, vid) => {
+              // `prepared`: the develop update goes out next.
+              if (step === "prepared") mayBeOnDevelop = vid;
+              await deps.between?.(step, vid);
+            },
             writeManifest: (vid, dataCommit) =>
               writeProdManifest(deps, proved, files, {
                 versionId: vid,
@@ -665,6 +717,10 @@ async function runClaimed(
         );
         if (!out.ok) {
           if (COMMIT_DEFER_CODES.has(out.reason)) return defer(out.reason, out.version_id ?? "");
+          // Given up (develop refused the update): settled. Not given up: develop
+          // moved and only `ref_updated` was refused, so the next look settles it.
+          if (mayBeOnDevelop !== null && !out.abandoned.includes(mayBeOnDevelop))
+            return defer("prod_version_in_flight", mayBeOnDevelop);
           return end(out.retryable ? "retry" : "failed", out.reason);
         }
         const f = await call(publisher, "flip", {
@@ -677,7 +733,11 @@ async function runClaimed(
           // meets `prod_version_in_flight` and the repair alarm flips or supersedes X.
           return end("retry", `flip_${errorOf(f)}`);
         }
-        const d = await call(publisher, "done", { lease_id: job.lease, outcome: "done" });
+        // The flip published it: a lost `done` answer is not a failure of the
+        // request (the tick closes the item as published once the lease is out).
+        const d = await call(publisher, "done", { lease_id: job.lease, outcome: "done" }).catch(
+          (): DoAnswer => ({ status: 503, body: { error: "no_answer" } }),
+        );
         if (d.status !== 200)
           return {
             ok: false,
@@ -698,6 +758,10 @@ async function runClaimed(
     );
   } catch (err) {
     const c = codeOf(err);
+    if (mayBeOnDevelop !== null) {
+      log(`publisher prod-publish: ${job.item.item_id} waits, ${mayBeOnDevelop} (${c.code})`);
+      return defer("prod_version_in_flight", mayBeOnDevelop);
+    }
     return end(c.retryable ? "retry" : "failed", c.code, c.detail);
   }
 }

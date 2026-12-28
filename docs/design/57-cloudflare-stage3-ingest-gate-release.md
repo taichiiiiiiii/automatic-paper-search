@@ -1174,7 +1174,7 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 **仕事（`prod-rollback.ts`、`runProdRollback`）**: 状態の機械は影のロールバックの仕事（A5 で練習済み）と同じ: `rollback`（運用者、指し先がすぐ Vp に戻り `*` の hold）→ 仕事: 内部の op `prod_rollback_inspect`（読むだけ）→ Vp の証を読む → `claim` → `ref_observed` → 計画 → `done(stuck | held)`・`done_internal(unchanged)`・Vr を commit → flip（記録と hold が閉じる）。
 
 - **始め方**: 運用者だけ。入力 `{channel: "prod", rollback_id, apply?}`。既定は**確かめだけ**（dry run: DO・prod の bucket・GitHub を読むだけ、read の token、答えは `ok: false, stage: "dry_run"` と計画。成功とは読めない）。cursor・新しさ・object のバイトも `apply` と同じに確かめる。`apply: true` のときだけ書く。`rollback_id` の代わりに `to_version_id`（と `bad_version_ids`・`slug`）を渡すと、**始める前**の計画を答える（指し先は動かない。`rollback` が断るものは同じ code で断る。`apply` は `preview_never_applies`）。
-- **計画**: T（develop の先端）と Vp の配るパスを全部比べる。戻すテーマ（記録の `slug`、無ければ悪い版のテーマ）と集計は Vp のバイトに戻す。ただし集計は、T のものが Vp か一番新しい悪い版と同じときだけ（ほかの人が変えていれば `stuck`）。戻すテーマで Vp に無いファイル（悪い版が足した）→ そのテーマを `held`（人の PR で消す、D-57-16）。監査済みテーマの `lineage.json` → `stuck`。Vp にあって develop で消えた → `stuck`。それ以外のパスの違い → `stuck`（後の別テーマの公開・bot の commit を巻き戻さない）。違いが無ければ `unchanged`。
+- **計画**: T（develop の先端）と Vp の配るパスを全部比べる。戻すテーマ（記録の `slug`、無ければ悪い版のテーマ）と集計は Vp のバイトに戻す。ただし集計は、T のものが Vp か一番新しい悪い版と同じときだけ（ほかの人が変えていれば `stuck`）。テーマのファイルも同じ（§19.7.9）。戻すテーマで Vp に無いファイル（悪い版が足した）→ そのテーマを `held`（人の PR で消す、D-57-16）。監査済みテーマの `lineage.json` → `stuck`。Vp にあって develop で消えた → `stuck`。それ以外のパスの違い → `stuck`（後の別テーマの公開・bot の commit を巻き戻さない）。違いが無ければ `unchanged`。
 - **develop は fast-forward だけ**: Vr は `[T]` の 1 親、`PATCH` は `force: false`（prod の commit の client、#1058）。
 - **GitHub が公開した版（最初の Cloudflare の公開より前）へは戻せない**: DO の行が無いので `rollback` が断る（行があっても固定した digest が無ければ `target_not_published`）。その版へ戻すのは今まで通り `pages-rollback.yml`（runbook）。
 
@@ -1200,4 +1200,21 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 
 **影は変えていない**: 影の Vr の規則・`rollback-run.ts`・要求の本文・順番・記録・知らせは同じ（新しい規則はどれも prod のロールバックの item だけ）。今まで prod の形で書いていたロールバックのテストのうち、D-57-40 の規則で落ちた 16 本の扱い: 部分の revert と Container の gate を見る 9 本（#802 の 3・#876 の 5・#886 の H1）は影の世界に移した。6 本（#877 の 3・#886b の 3）は prod のまま、試験の道具を本物の仕事に合わせた。残る 1 本は `prodClosed1054` の「証を送る module の一覧」で、この仕事を足した。#1069 のレビューの直しで落ちた 12 本（#793 の 3・#795 の 1・#802 の 2・#876 の 1・#877 の 2・#886 の 2・simulation の 1）は、悪い版の名指し（11 本。道具 `rollbackNamingAll` が 409 の一覧をそのまま送り返す）と 1 件の知らせ（#793 CX2。prod と影の両方で流す）に合わせた。#877 (b) の性質のテストは prod と影の両方で流す。影に移した 9 本の性質が prod でどこに固定されているかは PR #1069 の本文の表。
 
-**prod を開く前に残るもの**: prod の rebuild の仕事（出口 B の「次の版」は、それまで新しい公開の依頼だけ）、prod の台帳の毎日の検査、ロールバックの仕事の route（運用者の入口）と runbook の手順の練習、L1・L2 の実測、本番の Container の channel の許可、c（後の別テーマの公開を残して 1 テーマだけ戻す、#1070）が要るかの判断。
+**prod を開く前に残るもの**（§19.7.9 の後）: prod の rebuild の仕事（出口 B の「次の版」は、それまで新しい公開の依頼だけ）、ロールバックの仕事の route（運用者の入口）と runbook の手順の練習、L1・L2 の実測、本番の Container の channel の許可、c（後の別テーマの公開を残して 1 テーマだけ戻す、#1070）が要るかの判断。
+
+#### 19.7.9 開く前に直すと決めた残り（#1067、#1068・#1069 のレビュー、本番は閉じたまま）
+
+- **エラーで失敗にしない範囲**: 仕事は「develop にあるかもしれない自分の依頼の版」を 1 つ覚える（`mayBeOnDevelop`）。始めは claim の `in_flight`、その回の確かめが `abandoned` と決めたら空、自分の develop の更新を出す直前に自分の版。空でない間のエラーは、鍵（App の token）を取る所の 5xx・401 も、develop を動かした後の `ref_updated` の答えが無い・5xx も、`prod_version_in_flight` で待つ（`defer`、試しの回数に数えない）。前への道は今まで通り、次の claim の `ref_observed` と修復。
+- **lease 切れ**: `backToPending` は、同じ依頼の版が commit 中・commit 済みの prod の publish の item を、回数に数えず `pending` に戻す（`attempts exhausted` にしない）。版が無ければ今まで通り 3 回で失敗・`job_failed` 1 回。誰も片付けない commit 中の版は、下の `prod_commit_unresolved` が知らせ続ける。
+- **捨てた後の見張り**: 24 時間は、捨てたと決めた時（台帳の行の `not_on_ref_at`、prod だけ）から数える。無い古い行は `created_at`。
+- **driver の答え**: enqueue・claim の 5xx（`transient`）はもう一度起こす。`not_recorded` は、DO が受け取る前に断ったときだけ。前の回が受け取られていれば `open`、enqueue の答えが一度も無ければ `unknown`（同じ依頼を送り直しても 1 つにまとまる）。待ちの 30 分・3 回目の `retry` で終わった回は `item_outcome: failed`・`request: failed`。切り替えの後で `done` の答えだけが無い回（`done_*`）は `request: published`。ロールバックの仕事の待ちの上限は `waits_exhausted`（記録は `stuck`）。
+- **見張りの Issue への道**: DO の `alerts` は DO の外に出ない。prod の次の 2 つは、DO が毎日の検査の知らせ（`daily_findings`、確かめて閉じるまで残る）にも入れる。毎日 00:30 UTC の見張りがそれを読んで Issue に書く。
+
+| 出来事 | DO の `alerts` | 見張りの Issue |
+|---|---|---|
+| 捨てた commit が後から develop に載った | `prod_abandoned_commit_landed` を版ごとに 1 回 | `publisher-daily:abandoned_commit_on_ref:<sha>:-` を 1 回。仕事と毎日の検査のどちらが先に見つけても同じ key で、先に知らせた方だけ（`landed_alerted_at`。ack の後にもう片方が見つけても開き直さない） |
+| commit 中のまま 45 分を過ぎた | `prod_commit_unresolved` を 6 時間ごと（片付くまで） | `publisher-daily:prod_commit_unresolved:<sha>:-` を最初の 1 回だけ。繰り返しは Issue に書かない・ack の後に開き直さない。閉じるまでは、ほかの知らせと同じ 7 日ごとの再通知に入る |
+
+- 影はどちらも起きない（prod の版だけを見る）。ほかの prod の知らせ（`job_failed`・`rollback_stuck`・`prod_request_expired` など）は、まだ DO の中だけ。prod を開く前に、どれを Issue に出すかを決める。
+- **戻すテーマの後からの変更（N1）**: 戻すテーマのファイルも、T のバイト（と mode）が「そのテーマを変えた一番新しい悪い版の commit」と同じときだけ Vp に戻す。違えば人か bot の後からの変更なので `stuck`（理由 `themeChanged`、develop には何も書かない、知らせ 1 回）。全体で一番新しい悪い版と比べないのは、2 つの悪い版の間に人が直した場合も止めるため。出口は A・B（runbook）。
+- **計画を見た時の指し先**: 計画の `pointer_version_id` を `rollback` に `expected_pointer_version_id` として渡せる（任意）。今の指し先が違えば 409 `pointer_version_moved`（今の `pointer_version_id` 付き、何も書かない）。前への道は計画の読み直し。答えの版が Vp そのものなら、前の `rollback` が通っている（`GET /api/publisher/state` の `rollbacks`）。影でも、この欄を送ったときだけ見る（今は誰も送らない）。
