@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — Container ゲートの G8 を使える CPU の数の vitest worker で回す（Refs #1061）
+
+- Container のゲートだけ、G8 の data test のコマンドに `VITEST_MAX_WORKERS` = 使える CPU（`availableParallelism` と cgroup の上限の小さい方、最大 4）を渡す。cgroup が読めない・2 CPU 未満なら今と同じ vitest の既定（standard-3 では 1）。テスト・順・合格の条件と GitHub の経路は変えない
+- 計算の行に `from=cgroup|vitest`、run の要約に `timing.gate_vitest_workers` を残す
+- CI（2 CPU・8 GiB の cgroup、本物の image）で G8 が 1 worker の 34.8〜54.9 s から 2 worker の 20.8〜41.7 s へ、runner ごとの中央値で −11.6〜−14.3 s。16 回すべて pass・979 本合格、メモリの最大は 1.89 GiB（design 57 §19.7.5）
+
 ### Added — pipeline の古い Container image を安全に消す手順（既定は一覧だけ。Refs #1049）
 
 - `apps/pipeline/src/containerImages/pruneCli.ts` と手動の `pipeline-prune-images.yml`。`wrangler deploy` が積む `wrangler-<base36>` の tag を、registry の上限（アカウント 50 GB）に届く前に消すための入口。既定は dry run（残す・消すを名前と digest だけで出す）で、`--delete`（workflow では `delete` 入力）のときだけ消す。
