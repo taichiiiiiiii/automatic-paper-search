@@ -1133,6 +1133,7 @@ export function tick(s: PublisherState, ctx: RuleContext): RuleResult {
       }
     }
   }
+  settleProdRequests(s, now);
   const orphaned = reconcileRollbacks(s, now);
   const standing = announceStandingRollbackHolds(s, now);
   for (const [id, item] of Object.entries(s.queue)) {
@@ -1171,6 +1172,54 @@ function announceStandingRollbackHolds(s: PublisherState, now: number): number {
     n += 1;
   }
   return n;
+}
+
+/**
+ * #1058 (D-57-3 ★a on prod): the backstop that gives every prod request of
+ * the stage-4 publish job (prod-publish.ts) an end, so a crash between its
+ * steps never leaves one silently open. Pending (never leased) marked prod
+ * publish items only; shadow and every other kind are untouched.
+ *  - the request was published meanwhile (the repair flipped its committed
+ *    version, or the job stopped between `flip` and `done`): the item ends
+ *    `done` (`published`), no alert (the flip already told);
+ *  - a version of the request is `committing`/`committed` (its commit may be
+ *    on develop): left alone, the next claim's `ref_observed` and the repair
+ *    alarm settle it (flip, or superseded + a rebuild item);
+ *  - otherwise, once the request is older than its 30 minutes plus one lease
+ *    (`PROD_REQUEST_STRAND_MS`; a job claimed inside the 30 minutes is refused
+ *    by register / prepare_commit itself, with its own alert): the item and
+ *    the request fail with one `prod_request_expired` alert.
+ */
+function settleProdRequests(s: PublisherState, now: number): void {
+  for (const item of pendingOf(s, "prod", "publish")) {
+    if (!containerVerdictJob(item)) continue;
+    const rid = item.request_id;
+    const r = rid === null ? undefined : s.requests[rid];
+    if (r?.status === "published") {
+      finish(s, item, "done", "published", now);
+      continue;
+    }
+    if (rid !== null && versionInFlight(s, "prod", rid) !== undefined) continue;
+    const since = (rid === null ? undefined : s.timings[rid]?.accepted_at) ?? item.enqueued_at;
+    if (now - since < PROD_REQUEST_STRAND_MS) continue;
+    finish(s, item, "failed", "request_expired", now);
+    setRequestStatus(s, rid, "failed", now);
+    alert(s, now, "prod_request_expired", "prod", `${rid ?? item.item_id} (${item.item_id})`);
+  }
+}
+
+/** #1058: a version of `requestId` whose commit is, or may be, on the channel ref. */
+function versionInFlight(
+  s: PublisherState,
+  channel: Channel,
+  requestId: string,
+): VersionRow | undefined {
+  return Object.values(s.versions).find(
+    (v) =>
+      v.channel === channel &&
+      v.request_id === requestId &&
+      (v.state === "committing" || v.state === "committed"),
+  );
 }
 
 function isOpen(item: QueueItem | undefined): boolean {
@@ -1702,8 +1751,13 @@ function useTipBinding(
  * and gated a candidate named by content (D-57-31). The Worker's own job
  * re-reads V's release, V's run records and A's DO-written manifest by the
  * sha256 V's DO pinned (prod-provenance.ts) and hands the result to the DO
- * as the internal proof `verify_provenance`; the Container's word is never
- * the evidence. Without the proof the refusal is the tripwire's old one
+ * as the internal proof `verify_provenance`. Trust (D-57-31, wording fixed
+ * in #1058): what is never evidence is A's word — the generating run read
+ * outside data, so its summary, verdict fields and aggregates are not read.
+ * V's verdict and V's rebuilt aggregates ARE trusted, as the output of the
+ * image's own code run on content-named inputs (the same trust the image
+ * has everywhere); the job only proves, from DO-written records, that the
+ * release really is V's. Without the proof the refusal is the tripwire's old one
  * (409 `container_verdict_unprotected`): a version with no marker, or half
  * of one, never registers. Only `publish` jobs carry it: a Container ingest
  * has no verify form and stays refused on prod. A rollback's Vr is outside
@@ -1720,6 +1774,50 @@ export const VERIFY_REQUEST_MAX_MS = 30 * 60_000;
 export const VERIFY_EVENT_SKEW_MS = 2 * 60_000;
 /** D-57-37 ★a: only a request's quick build pairs with V for prod (background is shadow only). */
 export const VERIFY_PROD_LANES: readonly string[] = Object.freeze(["quick"]);
+/**
+ * #1058: when the tick fails a prod request no job finished (the 30 minutes
+ * plus one lease: a job that claimed inside the 30 minutes meets the
+ * register / prepare_commit refusal first, with its own alert).
+ */
+export const PROD_REQUEST_STRAND_MS = VERIFY_REQUEST_MAX_MS + PUBLISHER_LIMITS.leaseMs;
+
+/** The time part of the provenance rule: the claimed item's request as the DO holds it. */
+function requestAt(
+  s: PublisherState,
+  now: number,
+  item: QueueItem,
+): { now: number; requestSlug: unknown; requestStartedAt: number | null; requestFailed: boolean } {
+  const rid = item.request_id;
+  return {
+    now,
+    requestSlug: item.payload.slug,
+    requestStartedAt: rid === null ? null : (s.timings[rid]?.accepted_at ?? null),
+    requestFailed: rid !== null && s.requests[rid]?.status === "failed",
+  };
+}
+
+/**
+ * #1058 (#1055 review low): `prepare_commit` is the last DO step before the
+ * ref update on develop (the first write a reader can see), so the whole
+ * provenance rule runs there again WITH its time part: the request's 30
+ * minutes (D-57-3, D-57-37 (3)) and that the request has not failed
+ * meanwhile. Null for shadow and for versions without a Container verdict.
+ * Crash between steps: nothing external is written yet (the commit object is
+ * unreachable, the prod manifest unreferenced); the job abandons the version
+ * and ends the item `failed` (job_failed alert), or, if it stops first, the
+ * lease expires and the tick ends the request (`prod_request_expired`).
+ */
+function prodPrepareProblem(
+  s: PublisherState,
+  now: number,
+  item: QueueItem,
+  v: VersionRow,
+): string | null {
+  const container = (containerVerdictJob(item) || containerVersion(s, v)) && v.kind !== "rollback";
+  const pp = prodContainerProblem(v.channel, container, v);
+  if (pp !== null || v.channel === "shadow" || !container) return pp;
+  return verifyProvenanceProblem(v.verify_provenance!, v, requestAt(s, now, item));
+}
 
 export interface VerifyProvenanceProof {
   schema: typeof VERIFY_PROVENANCE_SCHEMA;
@@ -2147,12 +2245,7 @@ export function registerVersion(
     const vp = verifyProvenanceProblem(
       provenance,
       { base_tip: req.base_tip, themes, gate },
-      {
-        now: ctx.now,
-        requestSlug: item.payload.slug,
-        requestStartedAt: rid === null ? null : (s.timings[rid]?.accepted_at ?? null),
-        requestFailed: rid !== null && s.requests[rid]?.status === "failed",
-      },
+      requestAt(s, ctx.now, item),
     );
     if (vp) {
       // D-57-32: a mismatch of V's aggregates with A's is told, not only refused.
@@ -2166,6 +2259,33 @@ export function registerVersion(
         );
       return refuse(409, vp, { verify_run: provenance.verify.run });
     }
+    // #1058 (#1055 review low): one proof, one request. A V run (or the A it
+    // re-checked) that another request's version already carries is never
+    // counted again, also inside the 30 minutes of the same theme. The
+    // refusal writes nothing; the job ends the item `failed` (job_failed
+    // alert). Forward path: a new A + V for the request.
+    const pv: VerifyProvenanceProof = provenance;
+    const reused = Object.values(s.versions).find(
+      (o) =>
+        o.verify_provenance !== undefined &&
+        o.request_id !== rid &&
+        (o.verify_provenance.verify.run === pv.verify.run ||
+          o.verify_provenance.source.run === pv.source.run),
+    );
+    if (reused)
+      return refuse(409, "verify_proof_reused", {
+        verify_run: pv.verify.run,
+        version_id: reused.version_id,
+      });
+    // #1058: a version of this request whose commit is (or may be) on develop
+    // already: no second commit. Forward path: the repair alarm flips it (or
+    // supersedes it, which ends this refusal); the job defers meanwhile.
+    const inFlight = rid === null ? undefined : versionInFlight(s, item.channel, rid);
+    if (inFlight)
+      return refuse(409, "prod_version_in_flight", {
+        version_id: inFlight.version_id,
+        state: inFlight.state,
+      });
   }
   // #876/#884: refuse before the Workflow creates a commit object it may not use.
   const problem = gateProblem(item, { base_tip: req.base_tip, gate });
@@ -2477,6 +2597,9 @@ export function prepareCommit(
   if (blocked) return blocked;
   const gp = gateProblem(item, v);
   if (gp) return refuse(409, gp);
+  // #1058: the provenance rule with its time part, right before the ref update.
+  const late = prodPrepareProblem(s, ctx.now, item, v);
+  if (late) return refuse(409, late, { verify_run: v.verify_provenance?.verify.run ?? null });
   // #884 (#886 review L2): the binding may have been set or moved after register.
   const unbound = tipBindingRefusal(s, ctx.now, item, v.base_tip, "prepare_commit");
   if (unbound) return unbound;

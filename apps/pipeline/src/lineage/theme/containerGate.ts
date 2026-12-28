@@ -668,7 +668,7 @@ export function linkWorkspaceDeps(appRoot: string, tree: string): void {
   }
 }
 
-/** #1061: the most vitest workers G8 gets in the Container (memory bound, see design 57 §19.7.5). */
+/** #1061: the most vitest workers G8 gets in the Container (memory bound, see design 57 §19.7.6). */
 export const GATE_VITEST_MAX_WORKERS = 4;
 
 const readCgroupFile = (read: (path: string) => string, path: string): string | null => {
