@@ -64,13 +64,13 @@ describe("gateComputeLine (#1033)", () => {
     ).toContain("cpu.max=n/a");
   });
 
-  it("is logged in all three gate forms, after the egress lock and before the gate runs", () => {
+  it("is logged in all four gate forms (#1044: verify), after the egress lock and before the gate runs", () => {
     const src = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), "../../../src/lineage/theme/containerGate.ts"),
       "utf8",
     );
     expect(
       src.match(/log\(gateComputeLine\(\)\);\n {4}const gateStarted = now\(\);/g),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
   });
 });

@@ -19,6 +19,9 @@
 // Pure (no `cloudflare:workers` import) so it is unit-tested in Node.
 
 import { PIPELINE_RESULT_HOST, type PipelineSlot } from "./container-env.js";
+import type { CandidateRecord, CandidateRunManifestPart } from "./run-candidate.js";
+import { type VerifyMarker, verifyMarkerMetadata } from "./run-verify.js";
+import type { VerifyWaitRecord } from "./run-verify-wait.js";
 
 /** The private bucket (created by the operator; never public). */
 export const PIPELINE_SHADOW_BUCKET = "paperpilot-pipeline-shadow";
@@ -218,6 +221,12 @@ export interface OutputRecord {
   outputs?: ShadowObject[];
   /** #992: the start body's gate (trusted: the DO's own record, never the Container's). */
   gate?: { mode?: string; promoted?: string; promoted_tree?: string; code?: string };
+  /** #1044: a verify run's marker (the DO's own record, run-verify.ts). */
+  verify?: VerifyMarker;
+  /** #1044 (prefetch): a prefetch V's wait (the DO's own record, run-verify-wait.ts). */
+  verifyWait?: VerifyWaitRecord;
+  /** #1052: a candidate-mode run's ungated candidate (the DO's own record, run-candidate.ts). */
+  candidate?: CandidateRecord;
   /** #847: once the summary is recorded the manifest is being written; no
    * later upload may land outside it. */
   summary?: unknown;
@@ -241,7 +250,9 @@ export type StoreOutputResult =
         | "duplicate"
         | "exists"
         | "too_large"
-        | "r2_failed";
+        | "r2_failed"
+        // #1052: a candidate-mode run never gates, so it stores no gate.json
+        | "not_gated";
     };
 
 const contentTypeOf = (name: PipelineOutputName): string =>
@@ -324,6 +335,9 @@ export async function recordRunOutput<R extends OutputRecord>(
   if (cur.endedAt !== undefined) return { ok: false, error: "run_ended" };
   if (cur.summary !== undefined) return { ok: false, error: "summary_recorded" };
   if (cur.slot === undefined) return { ok: false, error: "no_slot" };
+  // #1052: no verdict file next to an ungated candidate (nothing gated it).
+  if (name === "gate.json" && cur.gate?.mode === "candidate")
+    return { ok: false, error: "not_gated" };
   const outputs = cur.outputs ?? [];
   if (outputs.some((o) => o.name === name)) return { ok: false, error: "duplicate" };
   const used = outputs.reduce((n, o) => n + o.bytes, 0);
@@ -348,6 +362,8 @@ export async function recordRunOutput<R extends OutputRecord>(
         ...(name === "gate.json" ? replayMarkerMetadata(cur.gate) : {}),
         // #1027: the code form, from the run record (never the upload).
         ...(name === "gate.json" ? gateCodeRequestedMetadata(cur.gate) : {}),
+        // #1044: the verify marker, from the run record (never the upload).
+        ...(name === "gate.json" ? verifyMarkerMetadata(cur.verify) : {}),
       },
       onlyIf: createOnly(),
     });
@@ -411,6 +427,18 @@ export interface ShadowManifest {
    * record: the form ASKED for, never a confirmation; the release manifest's
    * `gate_code` + `gate_code_record` is the confirmed label). */
   gate_code_requested?: "image";
+  /** #1044: present ONLY for a verify run (its record's marker): a later
+   * verify start refuses a source whose run manifest carries it. */
+  verify?: VerifyMarker;
+  /** #1044 (prefetch): present ONLY for a prefetch verify run: its wait as
+   * the DO recorded it (when A was seen, summarized, resolved; why it ended). */
+  verify_wait?: VerifyWaitRecord;
+  /**
+   * #1052: present ONLY for a candidate-mode run (its record): whether the DO
+   * wrote its UNGATED candidate, where, its files digest, or why not. A V that
+   * gates this candidate reads it; it is never a verdict and never a release.
+   */
+  candidate?: CandidateRunManifestPart;
 }
 
 export function buildShadowManifest(
@@ -435,6 +463,18 @@ export function buildShadowManifest(
       .map((o) => ({ name: o.name, key: o.key, sha256: o.sha256, bytes: o.bytes })),
     notStored: (record.outputs ?? []).filter((o) => !o.stored).map((o) => o.name),
     ...(record.gate?.code === "image" ? { gate_code_requested: "image" as const } : {}),
+    ...(record.verify !== undefined ? { verify: structuredClone(record.verify) } : {}),
+    ...(record.verifyWait !== undefined ? { verify_wait: structuredClone(record.verifyWait) } : {}),
+    ...(record.gate?.mode === "candidate"
+      ? {
+          candidate: {
+            state: record.candidate?.state ?? "pending",
+            reason: record.candidate?.reason ?? null,
+            key: record.candidate?.key ?? null,
+            files_sha256: record.candidate?.files_sha256 ?? null,
+          },
+        }
+      : {}),
   };
 }
 

@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Neural Radiance Fields",
   "slug": "neural-radiance-fields",
-  "generated_at": "2026-12-21T00:31:30Z",
+  "generated_at": "2026-12-28T00:31:33Z",
   "source": "openalex",
   "window": {
-    "from": "2026-11-07",
-    "to": "2026-12-21",
+    "from": "2026-11-14",
+    "to": "2026-12-28",
     "days": 45
   },
   "lineage_generated_at": "2026-11-29T11:28:05.479000Z",
@@ -21,24 +21,71 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 1129
+    "pool_size": 1055
   },
   "stats": {
-    "fetched": 1062,
+    "fetched": 988,
     "in_lineage": 0,
-    "excluded_type": 2,
-    "below_min_cites": 598,
-    "pages": 6,
+    "excluded_type": 3,
+    "below_min_cites": 572,
+    "pages": 5,
     "truncated": false,
-    "off_topic": 436,
-    "kept": 26,
+    "off_topic": 389,
+    "kept": 24,
     "capped": 0
   },
   "items": [
     {
+      "id": "openalex:W7252723376",
+      "title": "Real-Time Photorealistic 3D Scene Reconstruction and Multi-Sensor Spatial Understanding: A Review of Neural Radiance Fields, 3D Gaussian Splatting, and Multi-Modal Fusion",
+      "publication_date": "2026-12-17",
+      "year": 2026,
+      "authors": [
+        "Abdulaziz S. Alaboodi",
+        "Khalid A. Alfaris",
+        "Mohamed Thariq Hameed Sultan"
+      ],
+      "authors_truncated": false,
+      "venue": "Journal of Imaging",
+      "type": "review",
+      "doi": "10.3390/jimaging12120653",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/jimaging12120653",
+      "cites_lineage": [
+        "openalex:W3047146825",
+        "openalex:W3109476562",
+        "openalex:W3136327392",
+        "openalex:W3136656704",
+        "openalex:W3154129649",
+        "openalex:W3163847416",
+        "openalex:W3173522942",
+        "openalex:W3202753943",
+        "openalex:W3204752575",
+        "openalex:W3215589927",
+        "openalex:W3215769467",
+        "openalex:W4297846303",
+        "openalex:W4312234520",
+        "openalex:W4312280420",
+        "openalex:W4312325284",
+        "openalex:W4312679369",
+        "openalex:W4312969460",
+        "openalex:W4313031684",
+        "openalex:W4313154783",
+        "openalex:W4378450585",
+        "openalex:W4390872696",
+        "openalex:W4402716032",
+        "openalex:W4402716359",
+        "openalex:W4402727641"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.049
+      }
+    },
+    {
       "id": "openalex:W7242600908",
       "title": "Learning Generalizable Dynamic Radiance Fields from Monocular Videos",
-      "publication_date": "2026-12-01",
+      "publication_date": "2026-12-04",
       "year": 2026,
       "authors": [
         "Yueqi Duan",
@@ -70,7 +117,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.469
+        "z": 2.249
       }
     },
     {
@@ -103,7 +150,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.263
+        "z": 2.136
       }
     },
     {
@@ -136,7 +183,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.924
+        "z": 1.758
       }
     },
     {
@@ -169,7 +216,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.079
+        "z": 2.058
       }
     },
     {
@@ -184,7 +231,7 @@
         "Kaiqi Wang"
       ],
       "authors_truncated": false,
-      "venue": "Signal Image and Video Processing",
+      "venue": "Signal, Image and Video Processing",
       "type": "article",
       "doi": "10.1007/s11760-026-05916-z",
       "arxiv_id": null,
@@ -200,7 +247,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.076
+        "z": 2.006
       }
     },
     {
@@ -214,7 +261,7 @@
         "Katsuya Hotta"
       ],
       "authors_truncated": false,
-      "venue": "Signal Image and Video Processing",
+      "venue": "Signal, Image and Video Processing",
       "type": "article",
       "doi": "10.1007/s11760-026-05855-9",
       "arxiv_id": null,
@@ -230,7 +277,38 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.466
+        "z": 2.353
+      }
+    },
+    {
+      "id": "openalex:W7254178560",
+      "title": "3D-Forensics: Spectral Detection of NeRF and 3D Gaussian Splatting Synthesis",
+      "publication_date": "2026-12-22",
+      "year": 2026,
+      "authors": [
+        "Suhyeon Ha",
+        "Woobin Im",
+        "Woo Jae Kim",
+        "Joonsung Jeon",
+        "Sooel Son"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.37198",
+      "arxiv_id": "2612.37198",
+      "url": "https://doi.org/10.48550/arxiv.2612.37198",
+      "cites_lineage": [
+        "openalex:W3111632845",
+        "openalex:W3136327392",
+        "openalex:W3215589927",
+        "openalex:W3215769467",
+        "openalex:W4386075959",
+        "openalex:W4390872696"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.455
       }
     },
     {
@@ -243,7 +321,7 @@
         "Lijun Xu"
       ],
       "authors_truncated": false,
-      "venue": "Lecture notes in computer science",
+      "venue": "Lecture Notes in Computer Science",
       "type": "conference-paper",
       "doi": "10.1007/978-981-92-7198-6_14",
       "arxiv_id": null,
@@ -258,7 +336,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.855
+        "z": 2.748
       }
     },
     {
@@ -288,7 +366,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.743
+        "z": 1.662
       }
     },
     {
@@ -314,7 +392,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.682
+        "z": 1.579
       }
     },
     {
@@ -342,7 +420,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.183
+        "z": 2.035
       }
     },
     {
@@ -358,7 +436,7 @@
         "Yutie Wang"
       ],
       "authors_truncated": false,
-      "venue": "Journal of Physics Conference Series",
+      "venue": "Journal of Physics: Conference Series",
       "type": "conference-paper",
       "doi": "10.1088/1742-6596/3353/8/082007",
       "arxiv_id": null,
@@ -371,35 +449,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.137
-      }
-    },
-    {
-      "id": "openalex:W7206184301",
-      "title": "Inverse Rendering for Modeling with Line Primitives",
-      "publication_date": "2026-11-09",
-      "year": 2026,
-      "authors": [
-        "Kenji Tojo",
-        "Ariel Shamir",
-        "Nobuyuki Umetani",
-        "Bernd Bickel"
-      ],
-      "authors_truncated": false,
-      "venue": "ACM Transactions on Graphics",
-      "type": "article",
-      "doi": "10.1145/3842527",
-      "arxiv_id": "2609.00625",
-      "url": "https://doi.org/10.1145/3842527",
-      "cites_lineage": [
-        "openalex:W3136327392",
-        "openalex:W3173522942",
-        "openalex:W3215769467",
-        "openalex:W4312325284"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.34
+        "z": 1.933
       }
     },
     {
@@ -427,7 +477,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.592
+        "z": 2.559
       }
     },
     {
@@ -453,32 +503,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.02
-      }
-    },
-    {
-      "id": "openalex:W7248789598",
-      "title": "IntrinsicGrid: Fast Material-Aware 3D Intrinsic Decomposition and Editing on Sparse Voxel Grids",
-      "publication_date": "2026-12-07",
-      "year": 2026,
-      "authors": [
-        "Z Zhang",
-        "Fumihiko Ino"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2612.10270",
-      "arxiv_id": "2612.10270",
-      "url": "https://doi.org/10.48550/arxiv.2612.10270",
-      "cites_lineage": [
-        "openalex:W3215769467",
-        "openalex:W4200313684",
-        "openalex:W4312325284"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.375
+        "z": 1.973
       }
     },
     {
@@ -506,35 +531,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.485
-      }
-    },
-    {
-      "id": "openalex:W7238867153",
-      "title": "BiRA-GS: Bilateral Radiance Modeling for Local Capacity Selection in 3D Gaussian Splatting",
-      "publication_date": "2026-11-23",
-      "year": 2026,
-      "authors": [
-        "Feng Jiang",
-        "Yang Sun",
-        "Shengyi Liu",
-        "Wei Fan",
-        "Jing Mi"
-      ],
-      "authors_truncated": true,
-      "venue": "Sensors",
-      "type": "article",
-      "doi": "10.3390/s26237407",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.3390/s26237407",
-      "cites_lineage": [
-        "openalex:W3215769467",
-        "openalex:W4312325284",
-        "openalex:W4402716359"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.314
+        "z": 2.372
       }
     },
     {
@@ -562,7 +559,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.481
+        "z": 1.444
       }
     },
     {
@@ -590,7 +587,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.59
+        "z": 2.497
       }
     },
     {
@@ -617,7 +614,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.738
+        "z": 2.533
       }
     },
     {
@@ -642,7 +639,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.481
+        "z": 1.447
       }
     },
     {
@@ -667,7 +664,32 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.484
+        "z": 1.422
+      }
+    },
+    {
+      "id": "openalex:W7247790725",
+      "title": "A Survey of Deep Learning-Based Light Field Image Spatial Super-Resolution",
+      "publication_date": "2026-12-05",
+      "year": 2026,
+      "authors": [
+        "Xiyao Hua",
+        "Boni Su",
+        "Daili Yang"
+      ],
+      "authors_truncated": false,
+      "venue": "Photonics",
+      "type": "article",
+      "doi": "10.3390/photonics13121157",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/photonics13121157",
+      "cites_lineage": [
+        "openalex:W3173522942",
+        "openalex:W4312325284"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.97
       }
     },
     {
@@ -694,7 +716,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.362
+        "z": 1.263
       }
     },
     {
@@ -721,60 +743,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.368
-      }
-    },
-    {
-      "id": "openalex:W7196968611",
-      "title": "ACA-GS: Adaptive-Capacity Anchored Gaussian Splatting for Compact Dynamic Radiance Fields",
-      "publication_date": "2026-11-09",
-      "year": 2026,
-      "authors": [
-        "Seunghyeon Song",
-        "Joo Chan Lee",
-        "Chanung Park",
-        "Jun Young Jeong",
-        "Minseo Lee"
-      ],
-      "authors_truncated": true,
-      "venue": "ACM International Conference on Multimedia (ACM MM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3767308.3836536",
-      "arxiv_id": "2608.04581",
-      "url": "https://doi.org/10.1145/3767308.3836536",
-      "cites_lineage": [
-        "openalex:W4313165271",
-        "openalex:W4402716359"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.552
-      }
-    },
-    {
-      "id": "openalex:W7225916578",
-      "title": "DP 2 -NeRF: Dual-Prior Probabilistic Neural Radiance Fields for Event-Guided Motion Deblurring",
-      "publication_date": "2026-11-09",
-      "year": 2026,
-      "authors": [
-        "Jiafeng Huang",
-        "Wenzhen Jia",
-        "Shilong Dong",
-        "Shengjie Zhao"
-      ],
-      "authors_truncated": false,
-      "venue": "ACM International Conference on Multimedia (ACM MM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3767308.3835591",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1145/3767308.3835591",
-      "cites_lineage": [
-        "openalex:W3047146825",
-        "openalex:W4312234520"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.674
+        "z": 1.354
       }
     }
   ]

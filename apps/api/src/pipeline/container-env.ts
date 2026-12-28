@@ -149,8 +149,12 @@ export interface PipelineGateRequest {
    * gates T itself in the ingest form with base = `cursor` (the Publisher's
    * last ingested develop commit, an ancestor of T or T), whose tree is
    * `cursor_tree`. Absent = the publish form on the written theme.
+   * #1044 (design 57 §19.6 PR-d): `"verify"` = no theme CLI; a NEW Container
+   * re-gates the release of an earlier theme build A (`verify_run` on
+   * `verify_slot`, release manifest `verify_manifest`) on T in the publish
+   * form, with the image's code only (`code: "image"` is required).
    */
-  mode?: "ingest" | "replay";
+  mode?: "ingest" | "replay" | "verify" | "candidate";
   cursor?: string;
   cursor_tree?: string;
   /**
@@ -161,6 +165,37 @@ export interface PipelineGateRequest {
    */
   promoted?: string;
   promoted_tree?: string;
+  /**
+   * #1044: with `mode: "verify"`, the theme build A whose release V re-checks:
+   * its runId, its slot and its release manifest key (`/status` of A →
+   * `release.key`). The DO resolves them from R2 at the start (run-verify.ts)
+   * and records the pair; the Container never learns them.
+   */
+  verify_run?: string;
+  verify_slot?: PipelineSlot;
+  verify_manifest?: string;
+  /**
+   * #1044 (second half, `verify.prefetch`): `true` = V starts together with A
+   * (A on `verify_slot`, V on the other slot), fetches and restores T while A
+   * generates and waits for A's release. The release key does not exist yet
+   * (it names A's start time), so `verify_manifest` is absent: the DO derives
+   * it once A's run manifest exists and then runs the same resolver as a
+   * start without prefetch. Absent = the first-half form (A's release must
+   * exist at V's start); `prefetch: false` is refused, like any other value.
+   */
+  prefetch?: true;
+  /**
+   * #1052 (design 57 §19.7.4, D-57-36): with `mode: "verify"`, `"candidate"` =
+   * A is a candidate-mode theme build (`mode: "candidate"`, no gate of its
+   * own) and V gates A's UNGATED candidate (`candidates/shadow/*.json`, the
+   * DO's manifest) instead of re-checking a release; V's verdict is then the
+   * only one. Absent = A's release (the #1044 forms, unchanged).
+   *
+   * With `mode: "candidate"` (no `verify_*` keys, no `code`, no `overlap`): a
+   * theme build that runs the CLI only and leaves an ungated candidate for
+   * its paired V. It never fetches T, never gates, never writes a release.
+   */
+  verify_source?: "candidate";
   /**
    * #1027 (design 57 §19.6 PR-a, D-57-31): `"image"` = the gate's commands
    * run from a copy of the IMAGE's code with only T's `data/` and `schemas/`
@@ -188,6 +223,23 @@ export const PIPELINE_GATE_CURSOR_TREE_ENV = "PAPERPILOT_RUN_GATE_CURSOR_TREE";
 export const PIPELINE_GATE_MODE_REPLAY = "replay";
 export const PIPELINE_GATE_PROMOTED_ENV = "PAPERPILOT_RUN_GATE_PROMOTED";
 export const PIPELINE_GATE_PROMOTED_TREE_ENV = "PAPERPILOT_RUN_GATE_PROMOTED_TREE";
+/** #1044: apps/pipeline containerGateEnv.ts RUN_GATE_MODE_VERIFY (pinned equal by a test). */
+export const PIPELINE_GATE_MODE_VERIFY = "verify";
+/** #1044 (prefetch): apps/pipeline containerGateEnv.ts RUN_GATE_VERIFY_PREFETCH_ENV / _ON (pinned equal by a test). */
+export const PIPELINE_GATE_VERIFY_PREFETCH_ENV = "PAPERPILOT_RUN_GATE_VERIFY_PREFETCH";
+export const PIPELINE_GATE_VERIFY_PREFETCH_ON = "on";
+/** #1052: apps/pipeline containerGateEnv.ts RUN_GATE_MODE_CANDIDATE (pinned equal by a test). */
+export const PIPELINE_GATE_MODE_CANDIDATE = "candidate";
+/** #1052: apps/pipeline containerGateEnv.ts RUN_GATE_VERIFY_SOURCE_ENV / _CANDIDATE (pinned equal by a test). */
+export const PIPELINE_GATE_VERIFY_SOURCE_ENV = "PAPERPILOT_RUN_GATE_VERIFY_SOURCE";
+export const PIPELINE_GATE_VERIFY_SOURCE_CANDIDATE = "candidate";
+/** #1052: a candidate manifest key (run-candidate.ts candidateIdentity). Never under `releases/`. */
+export const PIPELINE_CANDIDATE_KEY_RE =
+  /^candidates\/shadow\/[0-9]{8}T[0-9]{6}Z-c-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}\.json$/;
+/** #1044: a release manifest key (run-release.ts releaseIdentity). */
+export const PIPELINE_RELEASE_KEY_RE =
+  /^releases\/shadow\/[0-9]{8}T[0-9]{6}Z-v-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}\.json$/;
+const RUN_ID_RE = /^[A-Za-z0-9_-]{1,48}$/;
 /** #1027: apps/pipeline containerGateEnv.ts RUN_GATE_CODE_ENV / _IMAGE (pinned equal by a test). */
 export const PIPELINE_GATE_CODE_ENV = "PAPERPILOT_RUN_GATE_CODE";
 export const PIPELINE_GATE_CODE_IMAGE = "image";
@@ -209,6 +261,8 @@ export function parseGateRequest(value: unknown): PipelineGateRequest | null {
   const rest = Object.fromEntries(Object.entries(v).filter(([k]) => k !== "code"));
   const form = parseGateForm(rest);
   if (form === null) return null;
+  // #1052: a candidate-mode A gates nothing, so it names no code form.
+  if (form.mode === PIPELINE_GATE_MODE_CANDIDATE) return null;
   return v.code === PIPELINE_GATE_CODE_IMAGE ? { ...form, code: PIPELINE_GATE_CODE_IMAGE } : form;
 }
 
@@ -223,6 +277,66 @@ export function parseGateRequest(value: unknown): PipelineGateRequest | null {
 function parseGateForm(value: unknown): PipelineGateRequest | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
+  const sha = (x: unknown): x is string => typeof x === "string" && GATE_SHA_RE.test(x);
+  // #1044: the verify form, exactly {mode, tip, tree, verify_run, verify_slot, verify_manifest};
+  // with prefetch exactly {mode, prefetch: true, tip, tree, verify_run, verify_slot}.
+  if (Object.hasOwn(v, "mode") && v.mode === PIPELINE_GATE_MODE_VERIFY) {
+    // #1052: `verify_source: "candidate"` (only that value) = V gates A's
+    // ungated candidate; the rest of the form is parsed as without it, with a
+    // candidate key instead of a release key.
+    if (Object.hasOwn(v, "verify_source")) {
+      if (v.verify_source !== PIPELINE_GATE_VERIFY_SOURCE_CANDIDATE) return null;
+      const rest = Object.fromEntries(Object.entries(v).filter(([k]) => k !== "verify_source"));
+      const form = parseVerifyForm(rest, PIPELINE_CANDIDATE_KEY_RE);
+      return form === null ? null : { ...form, verify_source: "candidate" };
+    }
+    return parseVerifyForm(v, PIPELINE_RELEASE_KEY_RE);
+  }
+  // #1052: the candidate form of A, exactly {mode: "candidate", tip, tree}.
+  if (Object.hasOwn(v, "mode") && v.mode === PIPELINE_GATE_MODE_CANDIDATE) {
+    if (Object.keys(v).sort().join(",") !== "mode,tip,tree") return null;
+    if (!sha(v.tip) || !sha(v.tree)) return null;
+    return { mode: "candidate", tip: v.tip, tree: v.tree };
+  }
+  return parseOtherForm(v);
+}
+
+/** #1044: the verify form (prefetch or with a manifest key matching `keyRe`). */
+function parseVerifyForm(v: Record<string, unknown>, keyRe: RegExp): PipelineGateRequest | null {
+  const sha = (x: unknown): x is string => typeof x === "string" && GATE_SHA_RE.test(x);
+  if (Object.hasOwn(v, "prefetch")) {
+    if (Object.keys(v).sort().join(",") !== "mode,prefetch,tip,tree,verify_run,verify_slot")
+      return null;
+    if (v.prefetch !== true || !sha(v.tip) || !sha(v.tree)) return null;
+    if (typeof v.verify_run !== "string" || !RUN_ID_RE.test(v.verify_run)) return null;
+    if (!isPipelineSlot(v.verify_slot)) return null;
+    return {
+      mode: "verify",
+      tip: v.tip,
+      tree: v.tree,
+      verify_run: v.verify_run,
+      verify_slot: v.verify_slot,
+      prefetch: true,
+    };
+  }
+  if (Object.keys(v).sort().join(",") !== "mode,tip,tree,verify_manifest,verify_run,verify_slot")
+    return null;
+  if (!sha(v.tip) || !sha(v.tree)) return null;
+  if (typeof v.verify_run !== "string" || !RUN_ID_RE.test(v.verify_run)) return null;
+  if (!isPipelineSlot(v.verify_slot)) return null;
+  if (typeof v.verify_manifest !== "string" || !keyRe.test(v.verify_manifest)) return null;
+  return {
+    mode: "verify",
+    tip: v.tip,
+    tree: v.tree,
+    verify_run: v.verify_run,
+    verify_slot: v.verify_slot,
+    verify_manifest: v.verify_manifest,
+  };
+}
+
+/** The replay, ingest and plain publish forms (unchanged by #1044 / #1052). */
+function parseOtherForm(v: Record<string, unknown>): PipelineGateRequest | null {
   const sha = (x: unknown): x is string => typeof x === "string" && GATE_SHA_RE.test(x);
   if (Object.hasOwn(v, "mode") && v.mode === PIPELINE_GATE_MODE_REPLAY) {
     if (Object.keys(v).sort().join(",") !== "mode,promoted,promoted_tree,tip,tree") return null;
@@ -269,9 +383,24 @@ export function isReplayGate(gate: PipelineGateRequest | undefined): boolean {
   return gate?.mode === PIPELINE_GATE_MODE_REPLAY;
 }
 
-/** #968 / #992: the start runs no theme CLI (the ingest or the replay form). */
+/** #1044: the start re-checks an earlier theme build's release (no theme CLI). */
+export function isVerifyGate(gate: PipelineGateRequest | undefined): boolean {
+  return gate?.mode === PIPELINE_GATE_MODE_VERIFY;
+}
+
+/** #1052: a theme build that leaves an ungated candidate for its paired V (no gate of its own). */
+export function isCandidateGate(gate: PipelineGateRequest | undefined): boolean {
+  return gate?.mode === PIPELINE_GATE_MODE_CANDIDATE;
+}
+
+/** #1052: a verify run whose source is A's ungated candidate. */
+export function isCandidateVerifyGate(gate: PipelineGateRequest | undefined): boolean {
+  return isVerifyGate(gate) && gate?.verify_source === PIPELINE_GATE_VERIFY_SOURCE_CANDIDATE;
+}
+
+/** #968 / #992 / #1044: the start runs no theme CLI (the ingest, replay or verify form). */
 export function isNoCliGate(gate: PipelineGateRequest | undefined): boolean {
-  return isIngestGate(gate) || isReplayGate(gate);
+  return isIngestGate(gate) || isReplayGate(gate) || isVerifyGate(gate);
 }
 
 /** #849: `snapshots/<slug>/<id>/` — the only form a start's `snapshot` may
@@ -354,6 +483,35 @@ export function parseFeatures(value: unknown): PipelineFeatures | null {
   return out;
 }
 
+/**
+ * Validates the STORED form of `features` (the run record and the run
+ * manifest of a started run): parseFeatures' output, where every value is a
+ * string (`on`/`off` or a decimal integer within the rule's bounds). A
+ * start body's JSON numbers are NOT this form (parseFeatures); a stored
+ * `"40"` fails parseFeatures and a body's `40` fails this. Values are returned
+ * unchanged; null = refused. #1044 review M1.
+ */
+export function parseStoredFeatures(value: unknown): PipelineFeatures | null {
+  if (value === undefined) return {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  if (Object.getPrototypeOf(value) !== Object.prototype) return null;
+  const out: PipelineFeatures = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!Object.hasOwn(PIPELINE_FEATURES, key)) return null;
+    const rule = PIPELINE_FEATURES[key as PipelineFeatureName];
+    if (typeof raw !== "string") return null;
+    if (rule.kind === "switch") {
+      if (raw !== "on" && raw !== "off") return null;
+    } else {
+      if (!/^[1-9][0-9]{0,3}$/.test(raw)) return null;
+      const n = Number(raw);
+      if (n < rule.min || n > rule.max) return null;
+    }
+    out[key as PipelineFeatureName] = raw;
+  }
+  return out;
+}
+
 /** The env the features set (feature name → its one env name). */
 export function featureEnv(features: PipelineFeatures | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -430,6 +588,13 @@ export function parseRunSpec(value: unknown): SpecResult {
   // #992: neither has a replay run.
   if (isReplayGate(gate) && ((v.args as unknown[]).length > 0 || Object.keys(features).length > 0))
     return { ok: false, error: "replay_with_args" };
+  // #1044: nor a verify run; it gates with the image's code only, and never itself.
+  if (isVerifyGate(gate)) {
+    if ((v.args as unknown[]).length > 0 || Object.keys(features).length > 0)
+      return { ok: false, error: "verify_with_args" };
+    if (gate!.code !== PIPELINE_GATE_CODE_IMAGE) return { ok: false, error: "verify_needs_image" };
+    if (gate!.verify_run === v.runId) return { ok: false, error: "verify_self" };
+  }
   const spec: PipelineRunSpec = { runId: v.runId, lane, args: [...(v.args as string[])] };
   if (Object.keys(features).length > 0) spec.features = features;
   if (v.instance !== undefined) spec.instance = v.instance;
@@ -511,6 +676,17 @@ export function pipelineContainerEnv(env: PipelineEnv, spec: PipelineRunSpec): C
       out[PIPELINE_GATE_PROMOTED_ENV] = spec.gate.promoted!;
       out[PIPELINE_GATE_PROMOTED_TREE_ENV] = spec.gate.promoted_tree!;
     }
+    // #1044: the verify form (no theme CLI). A's identity stays in the DO's
+    // record: the wrapper asks the run-result host for A's release instead.
+    if (isVerifyGate(spec.gate)) out[PIPELINE_GATE_MODE_ENV] = PIPELINE_GATE_MODE_VERIFY;
+    // #1044 (prefetch): only the switch; A is still not named in the env.
+    if (isVerifyGate(spec.gate) && spec.gate.prefetch === true)
+      out[PIPELINE_GATE_VERIFY_PREFETCH_ENV] = PIPELINE_GATE_VERIFY_PREFETCH_ON;
+    // #1052: V gates A's ungated candidate (still no name of A in the env).
+    if (isCandidateVerifyGate(spec.gate))
+      out[PIPELINE_GATE_VERIFY_SOURCE_ENV] = PIPELINE_GATE_VERIFY_SOURCE_CANDIDATE;
+    // #1052: a candidate-mode A runs the CLI and gates nothing.
+    if (isCandidateGate(spec.gate)) out[PIPELINE_GATE_MODE_ENV] = PIPELINE_GATE_MODE_CANDIDATE;
     // #1027: only the image form is named (absent = the tree form).
     if (spec.gate.code === PIPELINE_GATE_CODE_IMAGE)
       out[PIPELINE_GATE_CODE_ENV] = PIPELINE_GATE_CODE_IMAGE;

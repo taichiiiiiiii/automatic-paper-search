@@ -31,7 +31,8 @@
  * Trust (D-57-17 ★a): as for the theme-build shadow, the verdict comes
  * from the Container and decides only the SHADOW channel; the DO's
  * `register_version` keeps refusing a Container verdict on any other
- * channel (`container_verdict_unprotected`, #963 1). The Worker's own reads
+ * channel (`container_verdict_unprotected`, #963 1; since #1054 an ingest
+ * has no verify form, so the provenance rule keeps it shadow only). The Worker's own reads
  * here are stronger than (b′) for the ingest form: every served file of the
  * release but the three aggregates must be T's own git blob on GitHub.
  */
@@ -155,6 +156,8 @@ export async function loadIngestRunRelease(
   if (m.schema !== "paperpilot-release-v1") bad("schema");
   if (m.channel !== "shadow") bad("channel");
   if (m.version_id !== keyVersion) bad("version_id differs from the key");
+  // #1044: a verify run's release is never an ingest (nor a rollback's input).
+  if (Object.hasOwn(m, "verify")) throw new ShadowBuildRefusal("verify_release", "manifest");
   if (m.kind !== "ingest") throw new ShadowBuildRefusal("not_an_ingest_run");
   if (m.queue_item_id !== runRef || m.request_id !== runRef) bad("not this run's release");
   if (typeof m.base_tip !== "string" || !SHA1_RE.test(m.base_tip)) bad("base_tip");

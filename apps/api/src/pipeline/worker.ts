@@ -51,6 +51,13 @@ import {
   recordGatePhase,
 } from "./gate-phase.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "./routes.js";
+import {
+  finalizeCandidate,
+  type ParsedCandidateRequest,
+  recordCandidateDraft,
+  recordCandidateObject,
+  type StoreCandidateResult,
+} from "./run-candidate.js";
 import { type ImageCodeReportResult, recordRunImageCode } from "./run-code.js";
 import { type KernelReportResult, type PipelineInt8Kernel, recordRunKernel } from "./run-kernel.js";
 import {
@@ -80,6 +87,18 @@ import {
   serveSnapshot,
   snapshotForRun,
 } from "./run-snapshot.js";
+import {
+  isVerifyRequest,
+  serveVerifySource,
+  type VerifyBucket,
+  type VerifyLookup,
+} from "./run-verify.js";
+import {
+  advanceVerifyWait,
+  peekVerifySource,
+  type VerifyPeek,
+  verifyLookupWithWait,
+} from "./run-verify-wait.js";
 
 const globalFetch = (request: Request) => fetch(request);
 const logEgress = (event: EgressLogEvent) => console.log(JSON.stringify({ egress: event }));
@@ -149,6 +168,26 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
         bucket?.get === undefined ? undefined : (bucket as unknown as Pick<SnapshotBucket, "get">),
       );
     }
+    // #1044: a verify run's source (A's release manifest and its objects): the
+    // Durable Object says which release belongs to this run; the bytes come
+    // from R2 and are checked against the pinned sha256s here.
+    if (
+      url !== null &&
+      isVerifyRequest(url) &&
+      typeof props?.doId === "string" &&
+      props.doId !== "" &&
+      typeof props.runId === "string" &&
+      props.runId !== ""
+    ) {
+      const p = props as RunResultProps;
+      const bucket = this.env.SHADOW_R2;
+      return serveVerifySource(
+        request,
+        url,
+        () => this.stub(p).verifySourceFor(p.runId),
+        bucket?.get === undefined ? undefined : (bucket as unknown as VerifyBucket),
+      );
+    }
     const secrets = Object.values(egressSecretsFromEnv(this.env));
     if (typeof this.env.PIPELINE_TOKEN === "string") secrets.push(this.env.PIPELINE_TOKEN);
     return handleRunResult(
@@ -172,6 +211,11 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
       { report: (props, kernel) => this.stub(props).recordKernel(props.runId, kernel) },
       // #1027 (review M1): an image-form wrapper's record digest (before the gate phase).
       { report: (props, digest) => this.stub(props).recordImageCode(props.runId, digest) },
+      // #1052: a candidate-mode run's ungated candidate (objects, then the draft).
+      {
+        secrets,
+        deliver: (props, upload) => this.stub(props).storeCandidate(props.runId, upload),
+      },
     );
   }
 }
@@ -308,10 +352,59 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     return snapshotForRun(await this.store().get(), runId);
   }
 
+  /**
+   * #1044 (prefetch): what a waiting V's wait step needs. A's outcome comes
+   * from A's own Durable Object (the slot's object, DO-to-DO), A's release
+   * from R2 (run-verify-wait.ts).
+   */
+  private verifyWaitDeps() {
+    const ns = this.env.PIPELINE;
+    return {
+      store: this.store(),
+      peek: (slot: PipelineSlot, runId: string): Promise<VerifyPeek> => {
+        if (!ns) throw new TypeError("PIPELINE binding missing");
+        return (ns.get(ns.idFromName(slot)) as unknown as PipelineStub).verifyPeek(runId);
+      },
+      bucket: this.env.SHADOW_R2 as unknown as VerifyBucket | undefined,
+      now: Date.now,
+      log: (line: string) => console.log(line),
+    };
+  }
+
+  /** #1044: the verify source of the running verify run (run-result GET /v1/verify/*);
+   * a waiting prefetch V takes one wait step first. */
+  async verifySourceFor(runId: string): Promise<VerifyLookup> {
+    return verifyLookupWithWait(this.verifyWaitDeps(), runId);
+  }
+
+  /**
+   * #1044 (prefetch): A's side of a wait, asked by a V on the other slot's
+   * object (never reachable from a Container): whether `runId` is this slot's
+   * stored run and how far it got, its consumed runId, or another run's start
+   * time. Reconciles first, like /status, so an end nobody observed is seen.
+   */
+  async verifyPeek(runId: string): Promise<VerifyPeek> {
+    if (typeof runId !== "string" || !/^[A-Za-z0-9_-]{1,48}$/.test(runId))
+      throw new TypeError("verifyPeek: bad runId");
+    await this.keepAlive();
+    await reconcileEndedRun({
+      container: this.container(),
+      store: this.store(),
+      gate: this.gate,
+      now: Date.now,
+    });
+    const consumed = await this.ctx.storage.get<number>(`${CONSUMED_RUN_PREFIX}${runId}`);
+    return peekVerifySource(
+      await this.store().get(),
+      runId,
+      typeof consumed === "number" ? consumed : null,
+    );
+  }
+
   /** #841: the wrapper's summary, via the RunResult intercept. */
   async recordSummary(runId: string, summary: RunSummary): Promise<DeliverResult> {
     await this.keepAlive();
-    const r = await recordRunSummary(this.store(), runId, summary);
+    const r = await recordRunSummary(this.store(), runId, summary, Date.now);
     if (r.ok) {
       // #849: close the record now if the Container already ended, else
       // bring the alarm forward so it is closed soon after the exit.
@@ -335,15 +428,36 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       // #890: the release manifest first (after the in-flight object
       // writes; only for a passing, bound, complete draft), then the run's
       // own manifest. Observation only, like the manifest.
-      const done = finalizeShadowRelease(
-        {
-          store: this.store(),
-          bucket: this.env.SHADOW_R2,
-          inflight: this.inflight,
-          now: Date.now,
-        },
+      // #1052: a candidate-mode run's ungated candidate before both (its run
+      // manifest names the outcome); a no-op (null) for every other run.
+      const done = finalizeCandidate(
+        { store: this.store(), bucket: this.env.SHADOW_R2, inflight: this.inflight, now: Date.now },
         runId,
       )
+        .then(
+          (c) => {
+            if (c !== null)
+              console.log(
+                `pipeline: run ${runId} ungated candidate ${c.state ?? "pending"}${c.reason ? ` (${c.reason})` : ""}${c.key ? ` ${c.key}` : ""}`,
+              );
+          },
+          (error: unknown) => {
+            console.log(
+              `pipeline: run ${runId} candidate not written (${error instanceof Error ? error.message : String(error)})`,
+            );
+          },
+        )
+        .then(() =>
+          finalizeShadowRelease(
+            {
+              store: this.store(),
+              bucket: this.env.SHADOW_R2,
+              inflight: this.inflight,
+              now: Date.now,
+            },
+            runId,
+          ),
+        )
         .then(
           (r) => {
             if (r !== null)
@@ -443,6 +557,23 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     );
   }
 
+  /** #1052: one candidate object or the draft of the running candidate-mode run (run-candidate.ts). */
+  async storeCandidate(
+    runId: string,
+    upload: Extract<ParsedCandidateRequest, { ok: true }>,
+  ): Promise<StoreCandidateResult> {
+    if (upload.kind === "draft")
+      return recordCandidateDraft(this.store(), runId, upload.draft, Date.now);
+    return this.inflight.track(
+      recordCandidateObject(
+        { store: this.store(), bucket: this.env.SHADOW_R2 },
+        runId,
+        upload.sha256,
+        upload.bytes,
+      ),
+    );
+  }
+
   async stop() {
     return stopPipelineRun(
       {
@@ -468,12 +599,16 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       store: this.store(),
       gate: this.gate,
       now: Date.now,
+      // #1044 (prefetch): a waiting V peeks A at every alarm too.
+      advanceVerify: (runId) => advanceVerifyWait(this.verifyWaitDeps(), runId),
     });
   }
 }
 
 interface PipelineStub {
   snapshotFor(runId: string): Promise<SnapshotLookup>;
+  verifySourceFor(runId: string): Promise<VerifyLookup>;
+  verifyPeek(runId: string): Promise<VerifyPeek>;
   start(spec: PipelineRunSpec): Promise<{ status: number; body: Record<string, unknown> }>;
   status(): Promise<Record<string, unknown>>;
   stop(): Promise<Record<string, unknown>>;
@@ -492,6 +627,10 @@ interface PipelineStub {
     runId: string,
     upload: Extract<ParsedReleaseRequest, { ok: true }>,
   ): Promise<StoreReleaseResult>;
+  storeCandidate(
+    runId: string,
+    upload: Extract<ParsedCandidateRequest, { ok: true }>,
+  ): Promise<StoreCandidateResult>;
 }
 
 export default {

@@ -2,8 +2,9 @@
  * #819 (design 56 stage 2, after #817): pipeline-deploy.yml deploys the
  * pipeline Worker `paperpilot-pipeline` from a runner (the image builds
  * there, never on the operator's Mac) and copies its secrets from GitHub.
- * Pinned here: dispatch only, its own environment, a non-cancelling
- * concurrency group, read-only token, pinned actions, secrets via stdin only
+ * Pinned here: dispatch (and, since #1043, a develop push — triggers, kill
+ * switch and checks in r1043-pipeline-auto-deploy.test.ts), its own
+ * environment, a non-cancelling concurrency group, read-only token, pinned actions, secrets via stdin only
  * (never argv, never echoed), PIPELINE_ENABLED / EGRESS_PACER_ENABLED never
  * written, and the production Worker (wrangler.jsonc / paperpilot-themes)
  * never touched.
@@ -47,19 +48,25 @@ function shim(dir: string, name: string, body: string): void {
 }
 
 describe("pipeline-deploy.yml (#819)", () => {
-  it("is dispatch-only with one boolean input sync_secrets (default true)", () => {
-    expect(Object.keys(doc.on)).toEqual(["workflow_dispatch"]);
+  it("is dispatched (one boolean input sync_secrets, default true) or pushed to develop (#1043)", () => {
+    expect(Object.keys(doc.on)).toEqual(["push", "workflow_dispatch"]);
     expect(doc.on.workflow_dispatch.inputs).toEqual({
       sync_secrets: expect.objectContaining({ type: "boolean", default: true }),
     });
-    expect(text).not.toMatch(/^\s*(push|schedule|pull_request|workflow_run|repository_dispatch):/m);
+    expect(text).not.toMatch(
+      /^\s*(schedule|pull_request|pull_request_target|workflow_run|repository_dispatch):/m,
+    );
   });
 
   it("runs only on develop, in environment cloudflare-pipeline-deploy, serialized, read-only", () => {
-    expect(Object.keys(doc.jobs)).toEqual(["deploy"]);
-    expect(job.if).toBe("github.ref == 'refs/heads/develop'");
+    // #1043: + the report job (issues only, no environment, no secrets).
+    expect(Object.keys(doc.jobs)).toEqual(["deploy", "report"]);
+    expect(String(job.if).startsWith("github.ref == 'refs/heads/develop' && ")).toBe(true);
     expect(job.environment).toEqual({ name: "cloudflare-pipeline-deploy" });
-    expect(doc.concurrency).toEqual({ group: "pipeline-deploy", "cancel-in-progress": false });
+    // #1043: the group is `pipeline-deploy` for every run that deploys
+    // (evaluated in r1043-pipeline-auto-deploy.test.ts).
+    expect(String(doc.concurrency.group)).toContain("'pipeline-deploy'");
+    expect(doc.concurrency["cancel-in-progress"]).toBe(false);
     expect(doc.permissions).toEqual({});
     expect(job.permissions).toEqual({ contents: "read" });
     expect(job["timeout-minutes"]).toBeGreaterThan(0);
@@ -69,7 +76,8 @@ describe("pipeline-deploy.yml (#819)", () => {
     for (const uses of allUsesStrings(doc)) {
       expect(uses.startsWith("./") || /@[0-9a-f]{40}$/.test(uses.split(" ")[0] ?? "")).toBe(true);
     }
-    expect(stepNamed("Checkout").with).toEqual({ "persist-credentials": false });
+    // #1043: develop's tip at job start (see r1043-pipeline-auto-deploy.test.ts).
+    expect(stepNamed("Checkout").with).toEqual({ ref: "develop", "persist-credentials": false });
   });
 
   it("deploys only wrangler.pipeline.jsonc; never wrangler.jsonc or paperpilot-themes", () => {
@@ -110,7 +118,8 @@ describe("pipeline-deploy.yml (#819)", () => {
       .join("\n");
     expect(code).not.toMatch(/secret put\s+"?(PIPELINE_ENABLED|EGRESS_PACER_ENABLED)/);
     expect(code).not.toMatch(/PIPELINE_ENABLED=|EGRESS_PACER_ENABLED/);
-    expect(put.if).toBe("inputs.sync_secrets");
+    // #1043: a push never copies secrets.
+    expect(put.if).toBe("github.event_name == 'workflow_dispatch' && inputs.sync_secrets");
   });
 
   it("maps each Worker secret from its GitHub secret, in the steps that need them only", () => {
@@ -269,9 +278,10 @@ describe("pipeline-deploy.yml stamps the deployed commit into the image build (#
     return { r, out: readFileSync(join(dir, "wrangler.pipeline.jsonc"), "utf8") };
   };
 
-  it("runs in apps/api with github.sha, after setup and before the deploy", () => {
+  it("runs in apps/api with the checked-out sha, after setup and before the deploy", () => {
     expect(stamp["working-directory"]).toBe("apps/api");
-    expect(stamp.env).toEqual({ GIT_SHA: "${{ github.sha }}" });
+    // #1043: the commit Checkout took (develop's tip at job start).
+    expect(stamp.env).toEqual({ GIT_SHA: "${{ steps.tip.outputs.sha }}" });
     const idx = (part: string) => steps.indexOf(stepNamed(part));
     expect(idx("Setup pnpm")).toBeLessThan(idx("Stamp the deployed commit"));
     expect(idx("Stamp the deployed commit")).toBeLessThan(idx("Deploy paperpilot-pipeline"));

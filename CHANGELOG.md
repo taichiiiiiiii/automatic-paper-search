@@ -13,6 +13,20 @@ follows [Semantic Versioning](https://semver.org/) and the
 - workflow は自分専用の concurrency group `pipeline-prune-images`（`pipeline-deploy` と共有すると、待っている deploy を prune の dispatch が取り消すため）。代わりに CLI が GitHub API で `pipeline-deploy.yml` の run（in_progress・queued・waiting・requested・pending）を読み、1 本でもあれば・読めなければ何も消さない（最初と、1 本消す直前ごと。job の権限は `contents: read` と `actions: read`）。environment と Cloudflare token は deploy と同じで、権限は増やさない。schedule も `pipeline-deploy.yml` からの呼び出しも無い。
 - 測定（2026-12-28）: 22 tag、layer の重複を除いて約 8.7 GB（tag ごとの合計 10.3 GB）。新しい tag 1 本は約 405 MB 増える。
 
+### Added — develop への push で pipeline の image と Worker を配る（既定 off、Refs #1043）
+
+- `pipeline-deploy.yml` が develop への push でも動く。対象は image か pipeline Worker の元を変えた push だけ（`docker/pipeline/Dockerfile` の COPY の元と、配備を動かすファイル。公開データ・state・docs だけの push では動かない）。一覧はテストで Dockerfile・ゲートのずれの集合・追跡しているファイルと突き合わせて固定する。
+- repo の変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` が `on` のときだけ push で配る（無ければ skip。この変更の merge も配らない）。手動の dispatch はそのまま。push では secret を写さない。
+- 配る前に、pipeline の Container が動いていないのを Cloudflare の instance の一覧で待つ（最大 100 分。新しい版は動いている run の Durable Object をリセットするため）。配った後に、有効な版がこの run の版で、message が配った commit、image がこの run の digest であることを確かめる。失敗は label `pipeline-deploy` の issue で知らせ、次の成功で閉じる。
+- 動いている配備は取り消さず、続けて push されたら最新の run だけが待ち、各 run は始まった時点の develop の先端を配る（最後の配備は必ず最新の develop）。
+- review の low の指摘を直した（Refs #1043）: 「動いていない」の判定を名前の完全一致にした（`active`・`stop`・空の状態も動いていると数える）。instance の一覧は最後のページまで読み、読み切れないときは配らない。Container のアプリが一覧に無いときは、Worker 自体が無い（初めての deploy）と分かるときだけ進む。push の run は、運用者の測定の窓（`PIPELINE_ENABLED` が Worker の secret にある間）が終わるまで同じ時間の枠の中で待つ（手動の dispatch は動き、注意書きを出す。名前の一覧が読めないときは push は配らない）。配った後に動いている run が見つかった・一覧が読めないときは、secret の写しのあとで job を失敗にする。知らせはオーナーを @ で呼ぶのを issue を開くときだけにし、続く失敗の書き足しは 6 時間に 1 回まで、github-actions が作った同じタイトルの issue だけを触る。runbook に、変数の比較が大文字小文字を区別しないこと・`wrangler rollback` の前に変数を off にすること・on にする前に要ること（#1049 の掃除、読み取りの確かめの dispatch、prod のチャネルの前の水抜きの印）を足した。
+
+### Changed — Publisher は prod 向けの Container の版を「別の verify の run が確かめた版」だけ受け取る（prod は閉じたまま）（Refs #1054）
+
+- 仮の止め（`CONTAINER_OUTPUT_PROTECTED`）をやめ、出どころの規則に置き換えた。prod の Container の publish の版は、Worker の仕事が影の R2 の DO が書いた記録（V の版と run の目録・`gate.json` の印・V が固定した sha256 で読み直した A の目録・object の中身）と GitHub の T から作った証を付けたときだけ登録・flip・修復に進む。証が無い・印が半分の版は今まで通り 409。影だけの機能・集計の食い違い・ファイルを消す版・縮むテーマ・background の A・依頼と違うテーマ・依頼から 30 分を過ぎた版（遅い V′ も）は断る（design 57 D-57-37）。
+- cursor の無い prod のロールバックが「変わらず」で終わるときは cursor を置かず知らせて閉じる。ロールバックの Vr は今は規則の外のまま（prod のロールバックの仕事は後の PR、D-57-38）。
+- prod は今まで通り閉じたまま（DO の channel は影だけ、develop への書き込みは commit の client が断る）。それを固定するテストを足した。
+
 ### Added — descendants の組を最初から S2 の先読みに渡すスイッチ（既定 off）と、時間の要約の欄（Refs #1037）
 
 - `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS=on` のとき、topic gate の pool（種の被引用の一覧）から descendants の段が見る子を先に予想し（数え・ログ・畳み込みの記録を変えない純粋な計算）、ancestors の walk の前に S2 の参考文献一覧の先読み（#669）へ優先度 2 で渡す。先読みは答えをためるだけで、同じ答えなら `lineage.json`・キャッシュ・数え・警告はバイト一致（off・先読みだけ・早めの先読みで比べるテスト）。既定は off、先読みが動くときだけ、offline の記録・再生では必ず off。
