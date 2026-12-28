@@ -85,19 +85,23 @@ jobs:
               exit 1
             fi
           done
-          # #1065: the stage-4 prod publish job, its driver and its develop
-          # client are unreachable (prod stays closed): none of their own
-          # literals may be in what Workers Builds deploys. Pinned on the
-          # bundle itself, so a re-export or an odd import path cannot slip by.
-          # #1067 (the #1066 review): the whole --outdir, not only index.js,
-          # so a code-split chunk or a source map cannot hide one.
-          # #1067: and the prod rollback job's own literal.
-          for marker in prod_publish_other_item prod-publish-driver "the prod commit client" prod-rollback-job; do
-            if grep -rqF -- "$marker" "$out"; then
-              echo "::error::the production Worker bundle contains '$marker' (a closed prod job)"
-              exit 1
-            fi
-          done
+          # #1065/#1067: what prod does not use yet is not in what Workers
+          # Builds deploys: the prod rollback job (whole --outdir) and the
+          # 45-minute publish driver (every file but the source map, which
+          # carries the text of prod-publish.ts and is never run).
+          if grep -rqF -- prod-rollback-job "$out"; then
+            echo "::error::the production Worker bundle contains the prod rollback job"
+            exit 1
+          fi
+          if grep -rqF --exclude='*.map' -- prod-publish-driver "$out"; then
+            echo "::error::the production Worker bundle contains the prod publish driver"
+            exit 1
+          fi
+          # #1073: the prod publish job IS in the bundle now (the operator
+          # route). Run the bundle: while prod is closed `apply` is refused
+          # before any DO, R2 or GitHub call, the dry run only reads, and the
+          # bundled DO refuses every prod op.
+          node apps/api/test/bundle/prod-closed.mjs "$out"
 
       - name: Build web
         # Before the tests (H2/M5 of the P5 tier-A review, moved up from

@@ -25,6 +25,7 @@ import {
   STAGE3_CHANNELS,
 } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
+import { GitHubReader } from "../../src/publisher/commit-client.js";
 import { runPublisherDailyCheck } from "../../src/publisher/daily-run.js";
 import { recordDailyCheck } from "../../src/publisher/daily-state.js";
 import { createInstallationToken } from "../../src/publisher/github-app.js";
@@ -34,6 +35,7 @@ import {
   ProdCommitClient,
   ProdRefGuardError,
 } from "../../src/publisher/prod-commit.js";
+import { proveVerifyProvenance } from "../../src/publisher/prod-provenance.js";
 import {
   driveProdPublish,
   type ProdPublishDeps,
@@ -55,7 +57,12 @@ import {
   unresolvedCommits,
   type VersionRow,
 } from "../../src/publisher/rules.js";
-import type { ReleaseBucket } from "../../src/publisher/shadow-build.js";
+import {
+  changedFiles,
+  type ReleaseBucket,
+  type ReleaseFile,
+  servedBlobsAt,
+} from "../../src/publisher/shadow-build.js";
 import {
   decideAlert,
   fingerprint,
@@ -173,7 +180,8 @@ function seedWorld(opts: WorldOpts = {}) {
     [SERVED_EXACT_PATHS[0]!]: '{"themes":["alpha","beta"]}\n',
     [SERVED_EXACT_PATHS[1]!]: '{"generated_at":"2026-12-27T00:00:00Z"}\n',
     [SERVED_EXACT_PATHS[2]!]: '{"rows":[]}\n',
-    [ALPHA]: opts.alphaModeAtT ? { mode: opts.alphaModeAtT, content: vAlpha } : lineage(2, 1),
+    // #1073: alpha is new to T (prod publishes only themes develop lacks).
+    ...(opts.alphaModeAtT ? { [ALPHA]: { mode: opts.alphaModeAtT, content: vAlpha } } : {}),
     [theme("beta")]: lineage(5, 5),
   };
   T = gh.seedCommit([], tFiles as never, { date: iso(A_START - 10 * MIN) });
@@ -620,14 +628,33 @@ describe("#1058: V's passed release → proof → register → commit → flip (
     expect(state().requests["req-2"]?.status).toBe("failed");
   });
 
+  // #1073: the job refuses a theme T already has, so the rule is pinned on the
+  // two functions that compare modes (the proof and the changed files).
   it("the mode counts: T's theme file with V's bytes but mode 100755 is a change of the theme", async () => {
     seedWorld({ alphaModeAtT: "100755" });
+    const token = await createInstallationToken({
+      fetch: gh.fetch,
+      appJwt: "a.b.c",
+      installationId: "7",
+      repo: PUBLISHER_REPO,
+      scope: "read",
+    });
+    const reader = new GitHubReader(gh.fetch, token, PUBLISHER_REPO);
+    const { request_id: _id, ...release } = input();
+    const proved = await proveVerifyProvenance(
+      { bucket: shadowBucket, github: reader, now: () => clock },
+      release,
+    );
+    expect(proved.themes).toEqual(["alpha"]);
+    const changes = await changedFiles(
+      shadowBucket,
+      { files: proved.release.files as Record<string, ReleaseFile> },
+      await servedBlobsAt(reader, T),
+    );
+    expect(changes.map((c) => c.path)).toContain(ALPHA);
     const out = await runProdPublish(deps(), input());
-    expect(out).toMatchObject({ ok: true, themes: ["alpha"] });
-    if (!out.ok) throw new Error("unreachable");
-    expect(out.changed).toContain(ALPHA);
-    const flat = gh.flat(gh.commits.get(out.commit_sha)!.tree);
-    expect(flat.get(ALPHA)?.mode).toBe("100644");
+    expect(out).toMatchObject({ ok: false, error: "theme_not_new", item_outcome: "failed" });
+    expect(repoWrites()).toEqual([]);
   });
 });
 
@@ -1662,6 +1689,103 @@ describe("#1067 before prod: an error never fails a request whose version may be
       await pub.alarm();
     }
     expect(prodItem().state).toBe("failed");
+    expect(alerts("job_failed")).toHaveLength(1);
+  });
+});
+
+// #1073 + #1067: the job gives `commitVersionWith` two hooks at the same moment. `between`
+// marks the version as maybe on develop; then `beforeRefUpdate` may still refuse the update.
+describe("#1073/#1067: the look before the develop update and the wait after it, together", () => {
+  const READ_DEVELOP = /\/git\/ref\/heads\/develop$/;
+
+  it("the look refuses: nothing was sent, so the version is given up and the item ends (not a wait)", async () => {
+    seedWorld();
+    const steps: string[] = [];
+    const refused = await runProdPublish(
+      deps({
+        between: (step) => {
+          steps.push(step);
+          if (step === "prepared")
+            gh.refs.set("heads/develop", gh.seedCommit([T], { [ALPHA]: lineage(9, 9) }));
+        },
+      }),
+      input(),
+    );
+    expect(steps).toContain("prepared");
+    expect(refused).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "theme_not_new",
+      item_outcome: "failed",
+    });
+    expect(refWrites()).toEqual([]);
+    expect(prodVersions().map((v) => v.state)).toEqual(["abandoned"]);
+    expect(alerts("job_failed")).toHaveLength(1);
+  });
+
+  it("the look passes, develop moves and the ref_updated answer is lost: a wait, then X is published once", async () => {
+    seedWorld();
+    let prepared = -1;
+    const inner = deps().publisher;
+    const lost = await runProdPublish(
+      deps({
+        between: (step) => {
+          if (step === "prepared") prepared = gh.requests.length;
+        },
+        publisher: async (op, body) => {
+          if (op === "ref_updated") throw new Error("lost");
+          return inner(op, body);
+        },
+      }),
+      input(),
+    );
+    expect(lost).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "prod_version_in_flight",
+      item_outcome: "deferred",
+    });
+    // The look ran after `prepared` and before the one update.
+    const after = gh.requests.slice(prepared);
+    const look = after.findIndex((r) => r.method === "GET" && READ_DEVELOP.test(r.path));
+    const patch = after.findIndex((r) => r.method === "PATCH");
+    expect(look).toBeGreaterThanOrEqual(0);
+    expect(patch).toBeGreaterThan(look);
+    const X = develop()!;
+    expect(X).not.toBe(T);
+    const drove = await driveProdPublish(deps(), input(), {
+      sleep: alarmSleep,
+    });
+    expect(drove).toMatchObject({ request: "published" });
+    expect(develop()).toBe(X);
+    expect(refWrites()).toHaveLength(1);
+    failedAlerts();
+  });
+
+  it("the look refuses and the DO's abandon answer is lost: a wait, no update, and the next runs end it", async () => {
+    seedWorld();
+    const land = () => gh.refs.set("heads/develop", gh.seedCommit([T], { [ALPHA]: lineage(9, 9) }));
+    const inner = deps().publisher;
+    const out = await runProdPublish(
+      deps({
+        between: (step) => {
+          if (step === "prepared") land();
+        },
+        publisher: async (op, body) => {
+          if (op === "abandon") throw new Error("lost");
+          return inner(op, body);
+        },
+      }),
+      input(),
+    );
+    expect(out).toMatchObject({ error: "prod_version_in_flight", item_outcome: "deferred" });
+    clock += YOUNG_MS + MIN;
+    expect(await runProdPublish(deps(), input())).toMatchObject({
+      ok: false,
+      error: "theme_not_new",
+      item_outcome: "failed",
+    });
+    expect(refWrites()).toEqual([]);
     expect(alerts("job_failed")).toHaveLength(1);
   });
 });

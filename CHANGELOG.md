@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 本番に公開する仕事の運用者の入口（既定は確かめだけ、本番は閉じたまま。Refs #1073）
+
+- `POST /api/publisher-jobs/prod-publish`（`PUBLISHER_TOKEN`、`PUBLISHER_ENABLED` が無ければ 404）。既定は確かめだけで、本番の channel が閉じていても、影の R2 と GitHub を読んで、証・新しさ・変わるファイルを答える。DO・R2・develop には何も書かず、答えはいつも `ok: false`。`apply: true` は、閉じている間は外を 1 回も呼ばずに断る。1 回の呼び出しで仕事を 1 回だけ動かす。
+- 公開は develop にまだ無いテーマだけ（D-57-41）。登録の前（T）と develop の更新の直前（develop の先端）に GitHub の木で確かめ、読めなければ更新を送らない。
+- 影の仕事の `claim` は影の item だけを取る（要求の本文が `{}` から `{"channel": "shadow"}` に変わる。影の答え・順番・記録・知らせは同じ）。
+- CI の束の確かめは、ビルドした Worker を動かして、閉じている間は公開の仕事が何も書けないことを見る（design 57 §19.8.9）。
+
 ### Fixed — 本番を開ける前に直すと決めた残り（公開とロールバックの仕事。本番は閉じたまま。Refs #1067）
 
 - 公開の仕事: develop に載ったかもしれない版がある間は、App の token が取れない・DO の答えが無い・lease 切れが続くときも、失敗にせず待つ（前は 3 回で `job_failed`）。

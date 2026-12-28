@@ -86,6 +86,7 @@ import {
   pointerOf,
   prepareCommit,
   prepareCommitBlocked,
+  prodPublishInspect,
   prodRollbackInspect,
   prodRollbackPreview,
   type RollbackRequest,
@@ -174,8 +175,8 @@ export const PUBLISHER_INTERNAL_OPS = [
   // #1012 (PR8f-1, D-57-30): only the `PublisherPointer` entrypoint (the Pages Function's
   // service binding) calls it; read-only, answers `{version_id, manifest_key}` only.
   "pointer_read",
-  // #1065: only the stage-4 prod publish job (prod-publish.ts, unreachable from src) calls
-  // it: the claim of ITS request's prod item. Prod only, so with STAGE3_CHANNELS = shadow it
+  // #1065: only the stage-4 prod publish job (prod-publish.ts; it stops before this call
+  // while prod is closed) calls it: the claim of ITS request's prod item. Prod only, so with STAGE3_CHANNELS = shadow it
   // answers 400 `channel_not_allowed` and touches nothing.
   "claim_request",
   // #1067: only the stage-4 prod rollback job (prod-rollback.ts, unreachable from src) calls
@@ -183,6 +184,10 @@ export const PUBLISHER_INTERNAL_OPS = [
   // rollback not started yet would do; writes nothing. Prod only, so with
   // STAGE3_CHANNELS = shadow it answers 409 `channel_not_allowed`.
   "prod_rollback_inspect",
+  // #1073: only the prod publish job's dry run (prod-publish-call.ts) calls it: a read of the
+  // cursor, the pointer's base, the holds and the request's standing. Writes nothing, so it
+  // answers while prod is closed too.
+  "prod_publish_inspect",
 ] as const;
 export type PublisherInternalOp = (typeof PUBLISHER_INTERNAL_OPS)[number];
 const ALL_OPS: readonly string[] = [...PUBLISHER_OPS, ...PUBLISHER_INTERNAL_OPS];
@@ -457,7 +462,8 @@ export class Publisher {
           enqueue(s, this.ctx(), body as unknown as EnqueueRequest, { container: true }),
         );
       case "claim":
-        return this.apply((s) => claim(s, this.ctx()));
+        // #1073: the shadow jobs name their channel; omitted = every channel, as before.
+        return this.apply((s) => claim(s, this.ctx(), body.channel));
       case "claim_request":
         return this.apply((s) => claimRequest(s, this.ctx(), body));
       case "extend":
@@ -573,6 +579,8 @@ export class Publisher {
           : { ok: false, reasons: ["unknown target version"] };
         return this.readOnly((s) => prodRollbackPreview(s, this.ctx(), body, check));
       }
+      case "prod_publish_inspect":
+        return this.readOnly((s) => prodPublishInspect(s, body));
       case "drill_skip_flip":
         return this.apply((s) => drillSkipFlip(s, this.ctx(), lease, body));
       case "pointer_read":

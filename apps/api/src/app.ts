@@ -63,7 +63,8 @@ export function createApp(deps: AppDeps) {
   // #790: stage 3 Publisher DO; 404 unless PUBLISHER_ENABLED == "1".
   app.post("/api/publisher/:op", (c) => handlePublisher(c.req.raw, c.env, c.req.param("op")));
   app.get("/api/publisher/:op", (c) => handlePublisher(c.req.raw, c.env, c.req.param("op")));
-  // #961: the theme-build shadow job (cf/shadow only); 404 unless PUBLISHER_ENABLED == "1".
+  // #961: the shadow jobs (cf/shadow only) and #1073 the prod publish call (prod is
+  // closed: checks only); 404 unless PUBLISHER_ENABLED == "1".
   app.post("/api/publisher-jobs/:job", (c) =>
     handlePublisherJob(c.req.raw, c.env, c.req.param("job")),
   );

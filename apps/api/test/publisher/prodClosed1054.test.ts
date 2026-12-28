@@ -10,7 +10,10 @@
 //  - the out-of-lease repair never flips a prod Container version without
 //    the proof, and with no prod release reader nothing flips at all;
 //  - no production module sends `verify_provenance` but the stage-4 prod
-//    publish job (#1058), and nothing in src reaches that job.
+//    publish job (#1058); src reaches that job only through the operator
+//    route (#1073), which gives it no channels, so it answers
+//    `prod_channel_closed` (prodPublishRoute1073.test.ts runs the route,
+//    test/bundle/prod-closed.mjs the built Worker).
 // This test reads only apps/api/src (no data file).
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -98,6 +101,13 @@ describe("#1054: prod stays closed", () => {
     expect(await call("rollback", { ...prod, to_version_id: "v-20261228T000000Z-000001" })).toBe(
       400,
     );
+    // #1065/#1067/#1073: the prod job's own ops (the inspect op only reads).
+    const target = { ...prod, kind: "publish", request_id: "req-1" };
+    expect(await call("claim_request", target)).toBe(400);
+    expect(await call("claim", prod)).toBe(400);
+    expect(
+      await call("prod_publish_inspect", { request_id: "req-1", verify_run: "v", source_run: "a" }),
+    ).toBe(200);
     // nothing to claim, so nothing to register, commit or flip
     expect(await call("claim", {})).not.toBe(500);
     expect(
@@ -171,13 +181,14 @@ describe("#1054: prod stays closed", () => {
   });
 
   // #1058 replaced the pin "the proof builder has no caller in src": the
-  // stage-4 prod publish job (prod-publish.ts) is now its one caller. The pin
-  // that replaces it is at least as strong: the builder's only caller, and
-  // the only sender of the proof, is that job; NOTHING in src imports the
-  // job or its develop client (no route, queue handler, alarm, repair or
-  // rollback reaches them); and with production defaults the job refuses
-  // before any DO, R2 or GitHub call (prodPublish1058.test.ts runs it).
-  it("no production module sends the proof: only the unreachable prod job calls its builder", () => {
+  // stage-4 prod publish job (prod-publish.ts) is now its one sender. #1073
+  // replaced "nothing in src imports the job" by the exact chain: app →
+  // routes/publisher-jobs → prod-publish-call → prod-publish → prod-commit,
+  // each with one importer (no queue handler, alarm, repair, rollback or DO
+  // reaches it), and by the next test: no link of the chain passes
+  // channels, so the job runs with STAGE3_CHANNELS and refuses `apply`
+  // before any DO, R2 or GitHub call.
+  it("the prod job has one way in, the operator route; only it sends the proof", () => {
     const rel = (p: string) => p.slice(SRC.length);
     const users = srcFiles(SRC)
       .filter((p) => !p.endsWith("prod-provenance.ts"))
@@ -187,7 +198,7 @@ describe("#1054: prod stays closed", () => {
         ),
       )
       .map(rel);
-    expect(users).toEqual(["publisher/prod-publish.ts"]);
+    expect(users).toEqual(["publisher/prod-publish-call.ts", "publisher/prod-publish.ts"]);
     const senders = srcFiles(SRC)
       .filter((p) => !p.endsWith("prod-provenance.ts") && !p.endsWith("rules.ts"))
       .filter((p) => readFileSync(p, "utf8").includes("verify_provenance"))
@@ -195,15 +206,26 @@ describe("#1054: prod stays closed", () => {
     expect(senders).toEqual(["publisher/prod-publish.ts"]);
     // Any module specifier naming the file (static, side-effect or dynamic
     // import), or the names themselves.
-    const reachers = srcFiles(SRC)
-      .filter((p) => !p.endsWith("prod-publish.ts"))
-      .filter((p) =>
-        /["'`][./]*(publisher\/)?prod-publish(\.js|\.ts)?["'`]|runProdPublish\b|driveProdPublish\b|prodPublishRerunnable\b/.test(
-          readFileSync(p, "utf8"),
-        ),
-      )
-      .map(rel);
-    expect(reachers).toEqual([]);
+    // (`[./]+`: a module path, not the job's name "prod-publish" in the route.)
+    const reaching = (own: string, re: RegExp) =>
+      srcFiles(SRC)
+        .filter((p) => !p.endsWith(own))
+        .filter((p) => re.test(readFileSync(p, "utf8")))
+        .map(rel);
+    expect(
+      reaching(
+        "/prod-publish.ts",
+        /["'`][./]+(publisher\/)?prod-publish(\.js|\.ts)?["'`]|runProdPublish\b/,
+      ),
+    ).toEqual(["publisher/prod-publish-call.ts"]);
+    expect(
+      reaching(
+        "/prod-publish-call.ts",
+        /["'`][./]+(publisher\/)?prod-publish-call(\.js|\.ts)?["'`]|runProdPublishCall\b/,
+      ),
+    ).toEqual(["routes/publisher-jobs.ts"]);
+    // The 45-minute driver has no caller at all.
+    expect(reaching("/prod-publish.ts", /driveProdPublish\b|prodPublishRerunnable\b/)).toEqual([]);
     const clientUsers = srcFiles(SRC)
       .filter((p) => !p.endsWith("prod-commit.ts"))
       .filter((p) =>
@@ -215,8 +237,41 @@ describe("#1054: prod stays closed", () => {
     expect(clientUsers).toEqual(["publisher/prod-publish.ts", "publisher/prod-rollback.ts"]);
   });
 
-  // #1067 (D-57-40): the prod rollback job is as unreachable as the publish
-  // job, and it alone sends a Vr's evidence.
+  // #1073: what keeps the reachable job closed is one constant. Nothing the
+  // route, the app or the Worker entry could be told (env, secret, header,
+  // body) reaches `channels`, and no code widens the constant.
+  it("no caller passes channels; the only list with prod is the rules' own set of names", () => {
+    const code = (p: string) =>
+      readFileSync(join(SRC, p), "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/^\s*\/\/.*$/gm, "");
+    for (const p of ["index.ts", "app.ts", "routes/publisher-jobs.ts", "types.ts"])
+      expect(code(p), p).not.toMatch(/channels|STAGE3_CHANNELS/i);
+    // The call reads the job's own default, and hands its dependencies on unchanged.
+    expect(code("publisher/prod-publish-call.ts").match(/channels/g)).toHaveLength(1);
+    expect(code("publisher/prod-publish-call.ts")).toContain(
+      "(deps.channels ?? STAGE3_CHANNELS).includes(",
+    );
+    const all = srcFiles(SRC).map((p) => p.slice(SRC.length));
+    // `channels: …` as a value given to someone: only the DO's own rule context.
+    const givers = all.filter((p) => /\bchannels:\s*(?!readonly\b)[\w["'(]/.test(code(p)));
+    expect(givers).toEqual(["durable/publisher-object.ts"]);
+    const lists = all.filter((p) =>
+      /\[[^\]]*["']prod["'][^\]]*\]/.test(code(p).replace(/\w\[["']prod["']\]/g, "")),
+    );
+    expect(lists).toEqual(["publisher/rules.ts"]);
+  });
+
+  // #1073: the shadow jobs name their channel, so an open prod never hands them a prod item.
+  it("every `claim` a Worker job sends is for shadow items", () => {
+    const sent = srcFiles(SRC).flatMap((p) => [
+      ...readFileSync(p, "utf8").matchAll(/"claim",\s*(\{[^}]*\})/g),
+    ]);
+    expect(sent.map((m) => m[1])).toEqual(Array(3).fill('{ channel: "shadow" }'));
+  });
+
+  // #1067 (D-57-40): the prod rollback job has no way in at all, and it
+  // alone sends a Vr's evidence.
   it("nothing in src reaches the prod rollback job; only it sends the rollback evidence", () => {
     const rel = (p: string) => p.slice(SRC.length);
     const reachers = srcFiles(SRC)
@@ -235,11 +290,11 @@ describe("#1054: prod stays closed", () => {
     expect(senders).toEqual(["publisher/prod-rollback.ts"]);
   });
 
-  // #1065: the CI step "Production Worker bundle" refuses these literals in
-  // the bundle Workers Builds deploys. They must stay the job's, the
-  // driver's and the develop client's own (else the check is vacuous or
-  // refuses a reachable module).
-  it("the bundle markers are the closed job's own literals", () => {
+  // #1065: the CI step "Production Worker bundle" reads these literals in the
+  // bundle Workers Builds deploys: the driver's and the rollback job's must
+  // be absent, the job's and the develop client's present (#1073: the step
+  // then runs the bundle). They must stay each module's own.
+  it("the bundle markers are each module's own literals", () => {
     const rel = (p: string) => p.slice(SRC.length);
     const owners: Record<string, string> = {
       prod_publish_other_item: "publisher/prod-publish.ts",

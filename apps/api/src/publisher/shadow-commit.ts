@@ -109,6 +109,13 @@ export interface ShadowCommitRequest {
    * pass it (their register body is unchanged).
    */
   proofs?: Readonly<Record<string, unknown>>;
+  /**
+   * #1073: the prod job's last look before the ref update, after
+   * `prepare_commit`. A refusal (a look that failed is one too: it answers,
+   * never throws) gives the version up and sends no ref update. The shadow
+   * jobs never pass it.
+   */
+  beforeRefUpdate?: () => Promise<{ reason: string; retryable: boolean } | null>;
 }
 
 /**
@@ -372,6 +379,14 @@ export async function commitVersionWith(
       return stop("prepare_commit", code, PREPARE_RETRYABLE_ERRORS.has(code), vid);
     }
     await hook("prepared", vid);
+    if (req.beforeRefUpdate) {
+      const refusal = await req.beforeRefUpdate();
+      if (refusal !== null) {
+        // Nothing was sent: the ref did not move.
+        await abandon(vid, refusal.reason);
+        return stop("ref_update", refusal.reason, refusal.retryable, vid);
+      }
+    }
 
     let update: RefUpdate;
     try {

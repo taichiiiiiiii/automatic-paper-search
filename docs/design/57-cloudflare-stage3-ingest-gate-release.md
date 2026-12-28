@@ -1404,3 +1404,20 @@ tip_rebase_proof {
 | D-57-44 | 自動の公開を起こす所 | ★ a. Workflows / b. 別の DO の alarm / c. Queues | a |
 
 **オーナーだけが決めること**: (1) D-57-41 の順番でよいか（最初の公開は速くならない）。(2) 練習 B の時間（本番が実際に一度戻る）。(3) 開ける PR の承認と、最初に公開するテーマ（公開データが 1 つ増える）。ほかは推奨どおりに進められる。
+
+#### 19.8.9 運用者の入口の実装（#1073、D-57-41 ★a の PR-1、本番は閉じたまま）
+
+`POST /api/publisher-jobs/prod-publish`（`prod-publish-call.ts`）。認証と切り方は今の運用者の route と同じ（`PUBLISHER_ENABLED` が無ければ 404、`PUBLISHER_TOKEN` だけ、取り込みの token は 401）。1 回の呼び出しで `runProdPublish` を 1 回だけ動かす。`driveProdPublish` は今も src のどこからも呼ばれない。§19.7.5 の「仕事は src のどこからも呼ばれない」と、一覧の 3・7 の「入口」はこの節に読み替える。
+
+本文は `{request_id, request_slug, slot, run_id, manifest_key}` と、任意の `apply`（真偽値だけ）。ほかの形は 400。
+
+| 呼び方 | 閉じている今 | 開いた後 |
+|---|---|---|
+| `apply` なし・`false`（確かめだけ） | 409 `{ok: false, stage: "dry_run", error, channel: "closed", plan?}`。`error` は、妨げが無ければ `dry_run`、あれば断りの名前（`theme_not_new`・`verify_*`・`tip_*`・`not_fast_forward`・`manifest_missing` など） | 同じ（`channel: "open"`） |
+| `apply: true` | 409 `{ok: false, stage: "closed", error: "prod_channel_closed"}`。DO・R2・GitHub を呼ぶ前 | 切り替えたときだけ 200 `ok: true`。ほかは 409。`item_outcome` が `retry`・`deferred` なら同じ本文でもう一度呼ぶ |
+
+- **確かめだけが読むもの**: 影の R2、GitHub（`contents: read` の token）、DO の読むだけの内部の op `prod_publish_inspect`（cursor・指し先の版の `base_tip`・hold・依頼の状態・V と A の使い回し。閉じていても答える）。登録の前の確かめは仕事と同じ関数（`prodPublishChecks`）。**見ないもの**: ほかの仕事の lease、prod の bucket、develop に書けるか、DO が登録と `prepare_commit` で見る規則の全部。A の開始から 30 分を過ぎると `verify_request_expired` になる。
+- **develop に無いテーマだけ**: GitHub の木で `data/published/themes/<slug>` を見る（配るファイルでなくても、あれば「ある」）。登録の前は T、`prepare_commit` の後・develop の更新の直前は develop の先端で確かめ、やり直しのたびに両方を見る。木が切れている・形が違う・読めないときは更新を送らない（GitHub の 5xx は `retry`、ほかは失敗）。DO はこの規則を持たない（GitHub を読めない）。
+- **影の `claim`**: 影の 3 つの仕事は `claim` に `{"channel": "shadow"}` を送り、影の item だけを取る。変わったのはこの要求の本文（前は `{}`）だけで、影の item だけがある今は、答え・順番・DO の行・知らせは同じ（テストで比べた）。lease は今も全体で 1 つ。channel を付けない `claim` は前と同じ。
+- **閉じていることの固定**: 「src のどこからも呼ばれない」の代わりに、(1) 入口が route の 1 本だけで、途中のどこも `channels` を渡さないこと（`prodClosed1054`）、(2) CI が **ビルドした Worker の束そのものを動かし**、`apply` が外を 1 回も呼ばずに断られ、確かめだけが何も書かず、束の DO が prod の op を全部断ること（`test/bundle/prod-closed.mjs`）を見る。driver とロールバックの仕事の文字列は今も束に無い。
+- **1 回の要求の大きさ**: 配るファイル 70 個（約 12 MB）で、外への呼び出しは確かめだけ 102 回、最初の公開（prod の bucket に全部写す）404 回。Workers Paid の上限は 10,000 回・CPU 30 秒（既定）。

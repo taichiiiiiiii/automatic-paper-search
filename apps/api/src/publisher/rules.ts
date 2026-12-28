@@ -1551,8 +1551,10 @@ function claimable(s: PublisherState, item: QueueItem, now: number): boolean {
 }
 
 /** The order of §4.2: rollback > publish (FIFO) > rebuild > ingest, with the ingest starvation guard. */
-export function nextItem(s: PublisherState, now: number): QueueItem | null {
-  const candidates = Object.values(s.queue).filter((i) => claimable(s, i, now));
+export function nextItem(s: PublisherState, now: number, channel?: Channel): QueueItem | null {
+  const candidates = Object.values(s.queue).filter(
+    (i) => (channel === undefined || i.channel === channel) && claimable(s, i, now),
+  );
   if (candidates.length === 0) return null;
   const rank = (i: QueueItem): number => {
     if (i.kind === "ingest" && now - i.enqueued_at >= PUBLISHER_LIMITS.ingestStarveMs) {
@@ -1564,11 +1566,20 @@ export function nextItem(s: PublisherState, now: number): QueueItem | null {
   return candidates[0]!;
 }
 
-export function claim(s: PublisherState, ctx: RuleContext): RuleResult {
+/**
+ * #1073 (design 57 §19.8.3): `channel` limits the claim to that channel's
+ * items. The shadow jobs send `shadow`, so an open prod channel never hands
+ * them a prod item (they could only defer it, and the shadow ingest would
+ * wait behind prod's rebuild). Omitted = every channel, as before. The lease
+ * stays one for the whole queue (`busy`).
+ */
+export function claim(s: PublisherState, ctx: RuleContext, channel?: unknown): RuleResult {
+  if (channel !== undefined && !channelAllowed(ctx, channel))
+    return refuse(400, "channel_not_allowed");
   tick(s, ctx);
   const busy = activeLease(s, ctx.now);
   if (busy) return ok({ item: null, reason: "busy" });
-  const item = nextItem(s, ctx.now);
+  const item = nextItem(s, ctx.now, channel);
   if (!item) return ok({ item: null, reason: "empty" });
   if (!channelAllowed(ctx, item.channel)) return ok({ item: null, reason: "channel_not_allowed" });
   return leaseItem(s, ctx, item);
@@ -1663,6 +1674,48 @@ function claimRollback(
     return ok({ item: null, reason: "target_missing" });
   if (!claimable(s, item, ctx.now)) return ok({ item: null, reason: "target_not_ready" });
   return leaseItem(s, ctx, item);
+}
+
+/**
+ * #1073 (design 57 §19.8.4): what the prod publish job's dry run needs from
+ * the DO — the cursor, the pointer version's base, the holds, where the
+ * request stands and whether another request already used this V or A. A pure
+ * read (never `pointerOf`, which creates a row; no `tick`), so it answers
+ * while the prod channel is closed too: nothing can be written through it.
+ */
+export function prodPublishInspect(
+  s: PublisherState,
+  req: { request_id?: unknown; verify_run?: unknown; source_run?: unknown },
+): RuleResult {
+  const { request_id: id, verify_run: verifyRun, source_run: sourceRun } = req;
+  if (
+    Object.keys(req).length !== 3 ||
+    typeof id !== "string" ||
+    !REQUEST_ID_RE.test(id) ||
+    typeof verifyRun !== "string" ||
+    typeof sourceRun !== "string"
+  )
+    return refuse(400, "bad_inspect_request");
+  const pointerVersion = s.pointer.prod?.version_id ?? null;
+  const request = Object.hasOwn(s.requests, id) ? s.requests[id] : undefined;
+  return ok({
+    pointer_base_tip:
+      (pointerVersion === null ? undefined : s.versions[pointerVersion])?.base_tip ?? null,
+    cursor: s.cursor.prod ?? null,
+    holds: Object.values(s.holds)
+      .filter((h) => h.channel === "prod")
+      .map((h) => h.slug),
+    request_status: request?.status ?? null,
+    in_flight: versionInFlight(s, "prod", id) !== undefined,
+    // The register's `verify_proof_reused` rule.
+    proof_reused: Object.values(s.versions).some(
+      (v) =>
+        v.verify_provenance !== undefined &&
+        v.request_id !== id &&
+        (v.verify_provenance.verify.run === verifyRun ||
+          v.verify_provenance.source.run === sourceRun),
+    ),
+  });
 }
 
 /** The lease of one claimable item (shared by `claim` and `claim_request`). */
