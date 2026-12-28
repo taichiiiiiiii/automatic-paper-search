@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 確かめた版を本番に公開する仕事（本番は閉じたまま。Refs #1058）
+
+- `apps/api/src/publisher/prod-publish.ts`: V（verify の run）が合格した版を、証（`proveVerifyProvenance`）・空の `aggregates_unverified`・新しさの証と一緒に本番向けに登録し、develop へ commit（親は T の 1 つ、fast-forward だけ）して切り替える仕事。状態の機械は影の仕事と同じ DO の op で、commit の順番は影と共有する（影の要求の本文は今と同じ）。develop へ書く client（`prod-commit.ts`）は prod の channel を渡されないと作れず、書き込みのたびにも断る。
+- 本番は閉じたまま: 仕事の channel の既定は DO と同じ `STAGE3_CHANNELS`（影だけ）で、src のどこからも呼ばれない。テストだけが channel を差し込んで動かす（env・secret・依頼では開かない）。`prodClosed1054.test.ts` の「証を作る関数を呼ぶ所が無い」の固定は、「呼ぶのは誰からも呼ばれない prod の仕事だけ」の固定に置き換えた。
+- #1055 の review の low: develop を動かす直前（`prepare_commit`）にも依頼から 30 分以内・依頼が失敗済みでないことを確かめる。同じ証（V の run）を別の依頼に使えない（`verify_proof_reused`）。変わったファイルの判定で mode も比べる。断ったとき（集計の食い違いを含む）は必ず `job_failed` の知らせが 1 回出る。誰も終わらせない prod の依頼は 30 分 + lease で tick が失敗にし `prod_request_expired` で知らせる。
+- 信頼の言い方の訂正（D-57-31）: 証拠にしないのは A（外のデータを読んだ生成の run）の言葉。V の判定と集計は image のコードの出力として信じ、仕事はその版が本当に V のものかを DO の記録から確かめる。
+- 本番を開けるときに変える場所の一覧と、途中で落ちたときの表は design 57 §19.7.5。prod のロールバックと Vr の規則（D-57-38）は入れていない。
+
 ### Added — pipeline の古い Container image を安全に消す手順（既定は一覧だけ。Refs #1049）
 
 - `apps/pipeline/src/containerImages/pruneCli.ts` と手動の `pipeline-prune-images.yml`。`wrangler deploy` が積む `wrangler-<base36>` の tag を、registry の上限（アカウント 50 GB）に届く前に消すための入口。既定は dry run（残す・消すを名前と digest だけで出す）で、`--delete`（workflow では `delete` 入力）のときだけ消す。

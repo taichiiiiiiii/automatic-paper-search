@@ -128,12 +128,16 @@ export function publisherAppConfig(env: PublisherAppEnv): PublisherAppConfig | n
 /**
  * The jobs that mint a token and the one permission each gets (§5.7):
  * commits to cf/shadow write contents; the daily check only reads.
+ * #1058: the stage-4 prod publish job (prod-publish.ts) writes too; it has
+ * no caller while prod is closed, and its client refuses every write unless
+ * the prod channel is open.
  */
 export const JOB_TOKEN_SCOPE: Readonly<Record<PublisherTokenJob, TokenScope>> = Object.freeze({
   shadow_commit: "write",
   daily_check: "read",
+  prod_publish: "write",
 });
-export type PublisherTokenJob = "shadow_commit" | "daily_check";
+export type PublisherTokenJob = "shadow_commit" | "daily_check" | "prod_publish";
 
 /**
  * Run one job with its own installation token: App JWT (RS256, 9 min) →

@@ -4,7 +4,12 @@
  * version only when it is a verify run's (V): V ran the gate from the
  * image's code only (`gate.code: image`, confirmed by its wrapper), read no
  * outside data, and gated a candidate that A's Durable Object named by
- * content. Nothing the Container said is evidence here. The job re-reads,
+ * content. Trust (D-57-31; wording fixed in #1058): A's word — the
+ * generating run's summary, verdict fields and aggregates — is never
+ * evidence here (A read outside data). V's verdict and V's rebuilt
+ * aggregates are trusted as the output of the image's own code; what this
+ * module proves, from DO-written records only, is that the release really
+ * is V's, for A's content-named candidate. The job re-reads,
  * from the private shadow bucket (binding `RELEASES_BUCKET`):
  *
  *   V's release manifest            DO-written; `verify` marker, `gate_code` + record
@@ -23,15 +28,16 @@
  * job sends `aggregates_unverified: []` only together with it (D-57-32: V's
  * aggregates are the ones served).
  *
- * Stage 3 has no prod job (STAGE3_CHANNELS = shadow): like prod-freshness.ts,
- * this is the piece the stage-4 job calls before it registers a prod
- * version. Nothing here writes to R2 or GitHub, and nothing imports it from
- * the DO (the gate's drift set is unchanged).
+ * Stage 3 has no prod job (STAGE3_CHANNELS = shadow). #1058: its only caller
+ * is the stage-4 prod publish job (prod-publish.ts), which no route, queue
+ * handler or alarm calls while prod is closed. Nothing here writes to R2 or
+ * GitHub, and nothing imports it from the DO (the gate's drift set is unchanged).
  */
 
 import {
   isServedRepoPath,
   SERVED_EXACT_PATHS,
+  SERVED_FILE_MODE,
   servedThemeSlug,
 } from "@paperpilot/core/served-paths";
 import type { GitHubReader } from "./commit-client.js";
@@ -168,10 +174,12 @@ function parseJson(bytes: Uint8Array, code: string): Record<string, unknown> {
   return v;
 }
 
-interface FileEntry {
+export interface FileEntry {
   sha256: string;
   size: number;
   git_blob: string;
+  /** #1058: kept for the prod manifest (null when the entry has none; the job refuses that). */
+  content_type: string | null;
 }
 
 /** A release's `files` (path → entry) with every path in P (null = malformed). */
@@ -185,7 +193,12 @@ function releaseFiles(m: Record<string, unknown>): Record<string, FileEntry> | n
     if (typeof e.sha256 !== "string" || !SHA256_RE.test(e.sha256)) return null;
     if (typeof e.git_blob !== "string" || !SHA1_RE.test(e.git_blob)) return null;
     if (typeof e.size !== "number" || !Number.isInteger(e.size) || e.size < 0) return null;
-    out[path] = { sha256: e.sha256, size: e.size, git_blob: e.git_blob };
+    out[path] = {
+      sha256: e.sha256,
+      size: e.size,
+      git_blob: e.git_blob,
+      content_type: typeof e.content_type === "string" ? e.content_type : null,
+    };
   }
   return out;
 }
@@ -430,6 +443,15 @@ export interface ProvenanceResult {
   };
   themes: [string];
   base_tip: string;
+  /**
+   * #1058: V's release as read and checked here (the bytes whose sha256 the
+   * proof names): the prod job builds its prod manifest and commit from
+   * exactly these, never from a second read.
+   */
+  release: {
+    manifest: Record<string, unknown>;
+    files: Record<string, FileEntry>;
+  };
 }
 
 /**
@@ -573,9 +595,15 @@ export async function proveVerifyProvenance(
   const atT = await servedBlobsAt(deps.github, baseTip);
   let dropped = 0;
   for (const path of atT.keys()) if (!Object.hasOwn(files!, path)) dropped += 1;
+  // #1058 (#1055 review low): the mode counts too, as in shadow-build's
+  // `changedFiles` (the commit writes every file 100644): a served file whose
+  // blob is equal but whose mode at T is not is a change of its theme.
   const changed = Object.keys(files!)
     .filter((p) => !(SERVED_EXACT_PATHS as readonly string[]).includes(p))
-    .filter((p) => atT.get(p)?.sha !== files![p]!.git_blob)
+    .filter((p) => {
+      const t = atT.get(p);
+      return t === undefined || t.sha !== files![p]!.git_blob || t.mode !== SERVED_FILE_MODE;
+    })
     .sort();
   const slugs = new Set(changed.map((p) => servedThemeSlug(p)));
   if (changed.length === 0) throw new ProvenanceRefusal("verify_no_change");
@@ -677,5 +705,12 @@ export async function proveVerifyProvenance(
   if (problem !== null) throw new ProvenanceRefusal(problem);
   if (deps.now() - provenance.source.started_at > VERIFY_REQUEST_MAX_MS)
     throw new ProvenanceRefusal("verify_request_expired");
-  return { provenance, aggregates_unverified: [], gate, themes: [slug], base_tip: baseTip };
+  return {
+    provenance,
+    aggregates_unverified: [],
+    gate,
+    themes: [slug],
+    base_tip: baseTip,
+    release: { manifest: m, files: files! },
+  };
 }

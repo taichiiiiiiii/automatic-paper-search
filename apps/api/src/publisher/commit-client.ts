@@ -146,7 +146,8 @@ export function commitMessage(kind: JobKind, label: string, versionId: string): 
   return `data(publisher): ${kind} ${label} (${versionId})`;
 }
 
-function base64Utf8(text: string): string {
+/** #1058: shared with the prod client (prod-commit.ts). */
+export function base64Utf8(text: string): string {
   const bytes = new TextEncoder().encode(text);
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -155,7 +156,7 @@ function base64Utf8(text: string): string {
   return btoa(bin);
 }
 
-function asSha(v: unknown, what: string): string {
+export function asSha(v: unknown, what: string): string {
   if (typeof v !== "string" || !SHA1_RE.test(v)) {
     throw new GitHubApiError(`unexpected ${what} in GitHub response`, 0, false);
   }

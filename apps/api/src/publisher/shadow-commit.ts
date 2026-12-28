@@ -32,14 +32,14 @@ import type { PublisherBackend } from "../durable/publisher-object.js";
 import {
   AllowListError,
   allowListProblems,
-  type BuiltCommit,
   type FileChange,
   type GitHubReader,
+  type RefUpdate,
   STAGE3_REF,
   type Stage3CommitClient,
 } from "./commit-client.js";
 import { GitHubApiError } from "./github-app.js";
-import { type JobKind, parseGateSummary } from "./rules.js";
+import { CHANNEL_REF, type Channel, type JobKind, parseGateSummary } from "./rules.js";
 
 /** D-57-8: re-applies of the same tree on a moved cf/shadow tip. */
 export const SHADOW_REAPPLY_MAX = 5;
@@ -103,6 +103,30 @@ export interface ShadowCommitRequest {
   sleep?: (ms: number) => Promise<void>;
   /** #961: the jitter source in [0, 1) (default: Math.random). */
   random?: () => number;
+  /**
+   * #1058: the prod job's own proofs (freshness and V's provenance),
+   * added to `register_version_internal` as they are. The shadow jobs never
+   * pass it (their register body is unchanged).
+   */
+  proofs?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * #1058: what a commit client must offer the shared sequence below. The
+ * shadow client (`Stage3CommitClient`, cf/shadow only) and the prod client
+ * (prod-commit.ts, develop only, closed unless the prod channel is open)
+ * each guard their own single ref.
+ */
+export interface CommitWriter {
+  readonly ref: string;
+  createCommit(req: {
+    kind: JobKind;
+    base_tip: string;
+    label: string;
+    version_id: string;
+    changes: readonly FileChange[];
+  }): Promise<{ commit_sha: string; parent_shas: string[]; tree_sha: string; create_ref: boolean }>;
+  updateRef(commit: { commit_sha: string; create_ref: boolean }): Promise<RefUpdate>;
 }
 
 /**
@@ -128,13 +152,16 @@ export type ShadowCommitStep =
   | "manifest_written"
   | "prepared";
 
-export type ShadowCommitOutcome =
+export type ShadowCommitOutcome = CommitOutcome<[string, string]>;
+
+/** #1058: the outcome of the shared sequence (`P` = the parents' shape of the channel). */
+export type CommitOutcome<P extends string[] = string[]> =
   | {
       ok: true;
       version_id: string;
       commit_sha: string;
       tree_sha: string;
-      parent_shas: [string, string];
+      parent_shas: P;
       /** Re-applies used (0 = the first commit landed). */
       reapplies: number;
       abandoned: string[];
@@ -193,6 +220,23 @@ export async function commitVersionToShadow(
   req: ShadowCommitRequest,
 ): Promise<ShadowCommitOutcome> {
   if (client.ref !== STAGE3_REF) throw new TypeError("stage 3 commits only to cf/shadow");
+  return (await commitVersionWith(publisher, client, req, {
+    reapplyMax: SHADOW_REAPPLY_MAX,
+  })) as ShadowCommitOutcome;
+}
+
+/**
+ * #1058: the sequence above for any guarded commit client (the shadow one,
+ * and the prod job's develop client). `reapplyMax: 0` = no §5.4 re-apply: a
+ * non-fast-forward abandons the version and stops (not retryable) — the
+ * prod job's gate saw exactly T, so a moved develop needs a new build.
+ */
+export async function commitVersionWith(
+  publisher: PublisherBackend,
+  client: CommitWriter,
+  req: ShadowCommitRequest,
+  opts: { reapplyMax: number },
+): Promise<CommitOutcome> {
   // Refuse a bad tree before any DO row or GitHub object exists.
   const problems = allowListProblems(req.kind, req.changes);
   if (problems.length > 0) throw new AllowListError(problems);
@@ -215,11 +259,11 @@ export async function commitVersionToShadow(
     }
   }
   const stop = (
-    step: Extract<ShadowCommitOutcome, { ok: false }>["step"],
+    step: Extract<CommitOutcome, { ok: false }>["step"],
     reason: string,
     retryable: boolean,
     versionId: string | null,
-  ): ShadowCommitOutcome => ({
+  ): CommitOutcome => ({
     ok: false,
     step,
     reason,
@@ -237,7 +281,7 @@ export async function commitVersionToShadow(
 
   const sleep = req.sleep ?? defaultSleep;
   const random = req.random ?? Math.random;
-  for (let attempt = 0; attempt <= SHADOW_REAPPLY_MAX; attempt += 1) {
+  for (let attempt = 0; attempt <= opts.reapplyMax; attempt += 1) {
     // #961 (#952 review note 4): a jittered wait before each re-apply, then
     // the lease is extended before EVERY attempt (up to 1 + 5 = 6), so a job
     // that re-applies on a busy cf/shadow never runs past its lease — a
@@ -259,6 +303,7 @@ export async function commitVersionToShadow(
       gate: req.gate,
       cursor_from: req.cursor_from,
       aggregates_unverified: [...req.aggregates_unverified],
+      ...(req.proofs ?? {}),
     });
     if (reg.status !== 200) {
       // #986 4: `cursor_moved` = the cursor moved between the claim and this
@@ -271,7 +316,7 @@ export async function commitVersionToShadow(
     }
     await hook("registered", vid);
 
-    let built: BuiltCommit;
+    let built: Awaited<ReturnType<CommitWriter["createCommit"]>>;
     try {
       built = await client.createCommit({
         kind: req.kind,
@@ -327,7 +372,7 @@ export async function commitVersionToShadow(
     }
     await hook("prepared", vid);
 
-    let update: Awaited<ReturnType<Stage3CommitClient["updateRef"]>>;
+    let update: RefUpdate;
     try {
       update = await client.updateRef(built);
     } catch (err) {
@@ -366,6 +411,8 @@ export async function commitVersionToShadow(
       // (the daily check reports `shadow_missing`; an operator looks first).
       return stop("ref_update", "ref_missing", false, vid);
     }
+    // #1058: no re-apply for this client (prod): the ref moved under the job.
+    if (opts.reapplyMax === 0) return stop("ref_update", update.reason, false, vid);
     // not_fast_forward / ref_already_exists: only cf/shadow moved; T and
     // the tree are the same, so re-apply on the new tip (no gate rerun).
   }
@@ -383,8 +430,19 @@ export async function observeUnresolvedOnShadow(
   leaseId: string,
   unresolved: readonly string[],
 ): Promise<{ status: number; body: Record<string, unknown> } | null> {
+  return observeUnresolvedOn(publisher, reader, leaseId, unresolved, "shadow");
+}
+
+/** #1058: the same look-up on the channel's own ref (prod: develop, read only). */
+export async function observeUnresolvedOn(
+  publisher: PublisherBackend,
+  reader: GitHubReader,
+  leaseId: string,
+  unresolved: readonly string[],
+  channel: Channel,
+): Promise<{ status: number; body: Record<string, unknown> } | null> {
   if (unresolved.length === 0) return null;
-  const branch = STAGE3_REF.slice("refs/heads/".length);
+  const branch = CHANNEL_REF[channel].slice("refs/heads/".length);
   const tip = await reader.branchTip(branch);
   const commits: Record<string, boolean> = {};
   for (const sha of unresolved) {
@@ -402,5 +460,5 @@ export async function observeUnresolvedOnShadow(
     const s = status === 404 ? null : (body as { status?: unknown }).status;
     commits[sha] = s === "ahead" || s === "identical";
   }
-  return call(publisher, "ref_observed", { lease_id: leaseId, channel: "shadow", commits });
+  return call(publisher, "ref_observed", { lease_id: leaseId, channel, commits });
 }
