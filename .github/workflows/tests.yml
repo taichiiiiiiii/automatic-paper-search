@@ -85,6 +85,16 @@ jobs:
               exit 1
             fi
           done
+          # #1065: the stage-4 prod publish job, its driver and its develop
+          # client are unreachable (prod stays closed): none of their own
+          # literals may be in what Workers Builds deploys. Pinned on the
+          # bundle itself, so a re-export or an odd import path cannot slip by.
+          for marker in prod_publish_other_item prod-publish-driver "the prod commit client"; do
+            if grep -qF "$marker" "$bundle"; then
+              echo "::error::the production Worker bundle contains '$marker' (the closed prod publish job)"
+              exit 1
+            fi
+          done
 
       - name: Build web
         # Before the tests (H2/M5 of the P5 tier-A review, moved up from
