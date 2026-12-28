@@ -231,10 +231,22 @@ export const RUN_VERIFY_OBJECT_PREFIX = "/v1/verify/object/";
 /** One stdout line per verify run (counts, hex ids and the event time only). */
 export const RUN_VERIFY_LINE_PREFIX = "PAPERPILOT_RUN_VERIFY ";
 
+/**
+ * #1044 (prefetch): set by the DO (apps/api container-env.ts
+ * PIPELINE_GATE_VERIFY_PREFETCH_ENV = `on`, pinned equal by a test) when V was
+ * started together with A: the wrapper fetches and restores T FIRST, then
+ * polls {@link RUN_VERIFY_MANIFEST_PATH} while it answers 202 (A's release
+ * does not exist yet). Any other value = the first-half order (manifest first).
+ */
+export const RUN_GATE_VERIFY_PREFETCH_ENV = "PAPERPILOT_RUN_GATE_VERIFY_PREFETCH";
+export const RUN_GATE_VERIFY_PREFETCH_ON = "on";
+
 /** #1044: T and its tree (the source run is the DO's, never named here). */
 export interface VerifyGateRequest {
   tip: string;
   tree: string;
+  /** #1044 (prefetch): T first, then wait for the source (absent = the first half). */
+  prefetch?: true;
 }
 
 /**
@@ -249,5 +261,7 @@ export function verifyGateRequest(
   if (env[RUN_GATE_MODE_ENV] !== RUN_GATE_MODE_VERIFY) return null;
   const base = gateRequest(env);
   if (base === null || gateCodeRequest(env) !== "image") return "invalid";
-  return { tip: base.tip, tree: base.tree };
+  return env[RUN_GATE_VERIFY_PREFETCH_ENV] === RUN_GATE_VERIFY_PREFETCH_ON
+    ? { tip: base.tip, tree: base.tree, prefetch: true }
+    : { tip: base.tip, tree: base.tree };
 }

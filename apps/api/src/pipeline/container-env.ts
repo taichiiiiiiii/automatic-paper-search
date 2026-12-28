@@ -175,6 +175,16 @@ export interface PipelineGateRequest {
   verify_slot?: PipelineSlot;
   verify_manifest?: string;
   /**
+   * #1044 (second half, `verify.prefetch`): `true` = V starts together with A
+   * (A on `verify_slot`, V on the other slot), fetches and restores T while A
+   * generates and waits for A's release. The release key does not exist yet
+   * (it names A's start time), so `verify_manifest` is absent: the DO derives
+   * it once A's run manifest exists and then runs the same resolver as a
+   * start without prefetch. Absent = the first-half form (A's release must
+   * exist at V's start); `prefetch: false` is refused, like any other value.
+   */
+  prefetch?: true;
+  /**
    * #1027 (design 57 §19.6 PR-a, D-57-31): `"image"` = the gate's commands
    * run from a copy of the IMAGE's code with only T's `data/` and `schemas/`
    * (T's code is read, never run; any drift = no verdict). Any of the three
@@ -203,6 +213,9 @@ export const PIPELINE_GATE_PROMOTED_ENV = "PAPERPILOT_RUN_GATE_PROMOTED";
 export const PIPELINE_GATE_PROMOTED_TREE_ENV = "PAPERPILOT_RUN_GATE_PROMOTED_TREE";
 /** #1044: apps/pipeline containerGateEnv.ts RUN_GATE_MODE_VERIFY (pinned equal by a test). */
 export const PIPELINE_GATE_MODE_VERIFY = "verify";
+/** #1044 (prefetch): apps/pipeline containerGateEnv.ts RUN_GATE_VERIFY_PREFETCH_ENV / _ON (pinned equal by a test). */
+export const PIPELINE_GATE_VERIFY_PREFETCH_ENV = "PAPERPILOT_RUN_GATE_VERIFY_PREFETCH";
+export const PIPELINE_GATE_VERIFY_PREFETCH_ON = "on";
 /** #1044: a release manifest key (run-release.ts releaseIdentity). */
 export const PIPELINE_RELEASE_KEY_RE =
   /^releases\/shadow\/[0-9]{8}T[0-9]{6}Z-v-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}\.json$/;
@@ -243,8 +256,24 @@ function parseGateForm(value: unknown): PipelineGateRequest | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   const sha = (x: unknown): x is string => typeof x === "string" && GATE_SHA_RE.test(x);
-  // #1044: the verify form, exactly {mode, tip, tree, verify_run, verify_slot, verify_manifest}.
+  // #1044: the verify form, exactly {mode, tip, tree, verify_run, verify_slot, verify_manifest};
+  // with prefetch exactly {mode, prefetch: true, tip, tree, verify_run, verify_slot}.
   if (Object.hasOwn(v, "mode") && v.mode === PIPELINE_GATE_MODE_VERIFY) {
+    if (Object.hasOwn(v, "prefetch")) {
+      if (Object.keys(v).sort().join(",") !== "mode,prefetch,tip,tree,verify_run,verify_slot")
+        return null;
+      if (v.prefetch !== true || !sha(v.tip) || !sha(v.tree)) return null;
+      if (typeof v.verify_run !== "string" || !RUN_ID_RE.test(v.verify_run)) return null;
+      if (!isPipelineSlot(v.verify_slot)) return null;
+      return {
+        mode: "verify",
+        tip: v.tip,
+        tree: v.tree,
+        verify_run: v.verify_run,
+        verify_slot: v.verify_slot,
+        prefetch: true,
+      };
+    }
     if (Object.keys(v).sort().join(",") !== "mode,tip,tree,verify_manifest,verify_run,verify_slot")
       return null;
     if (!sha(v.tip) || !sha(v.tree)) return null;
@@ -592,6 +621,9 @@ export function pipelineContainerEnv(env: PipelineEnv, spec: PipelineRunSpec): C
     // #1044: the verify form (no theme CLI). A's identity stays in the DO's
     // record: the wrapper asks the run-result host for A's release instead.
     if (isVerifyGate(spec.gate)) out[PIPELINE_GATE_MODE_ENV] = PIPELINE_GATE_MODE_VERIFY;
+    // #1044 (prefetch): only the switch; A is still not named in the env.
+    if (isVerifyGate(spec.gate) && spec.gate.prefetch === true)
+      out[PIPELINE_GATE_VERIFY_PREFETCH_ENV] = PIPELINE_GATE_VERIFY_PREFETCH_ON;
     // #1027: only the image form is named (absent = the tree form).
     if (spec.gate.code === PIPELINE_GATE_CODE_IMAGE)
       out[PIPELINE_GATE_CODE_ENV] = PIPELINE_GATE_CODE_IMAGE;

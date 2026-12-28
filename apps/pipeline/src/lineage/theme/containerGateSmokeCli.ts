@@ -34,6 +34,12 @@
  *   ... containerGateSmokeCli.ts --mode verify --code image --tarball <T.tar.gz> --tip <sha> \
  *     --tree <tree> --slug <slug> [--tamper] [--aggregates-differ] [--verdict-out <file>]
  *
+ * #1044 (prefetch): `--prefetch` runs the prefetch order: the stub answers the
+ * manifest 202 (`verify_waiting`) twice, then serves it; the request order is
+ * printed (`PAPERPILOT_VERIFY_REQUESTS`: T's tarball must come before the
+ * first manifest GET). `--source-ends` answers 202 once, then 409
+ * `verify_source_not_passed` (the DO ended the wait): no verdict, no release.
+ *
  * Prints the summary line; exit 0 when the gate produced a verdict (pass or
  * fail), 1 when it did not (`verdict: "error"`), 2 on usage.
  */
@@ -140,6 +146,9 @@ export async function main(argv: readonly string[]): Promise<number> {
         // #1044
         tamper: { type: "boolean" },
         "aggregates-differ": { type: "boolean" },
+        // #1044 (prefetch)
+        prefetch: { type: "boolean" },
+        "source-ends": { type: "boolean" },
       },
       strict: true,
     }).values as Record<string, string | undefined>;
@@ -323,6 +332,8 @@ export function smokeSourceRelease(
 export const SMOKE_EVENT_TIME = "2026-12-01T00:00:00Z";
 /** #1044: the aggregate `--aggregates-differ` moves in the source. */
 export const SMOKE_AGGREGATE = "data/published/themes/_quality.json";
+/** #1044: the key `--aggregates-differ` adds to the source's aggregate (never in V's). */
+export const SMOKE_AGGREGATE_MARK = "smoke_source_only";
 /** #1044: the source's `<slug>` lineage.json regenerated at this time (same graph). */
 export const SMOKE_GENERATED_AT = "2026-11-30T00:00:00.000000Z";
 
@@ -361,29 +372,52 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
   doc.meta.generated_at = SMOKE_GENERATED_AT;
   files.set(target, Buffer.from(`${JSON.stringify(doc, null, 2)}\n`, "utf-8"));
   if (values["aggregates-differ"] === true) {
-    // A's aggregate is not T's (a later event time wrote it): same JSON, other bytes.
+    // A's aggregate is not T's: other CONTENT (#1045 review, low: a value the
+    // gate would carry into V's release or verdict if it used A's bytes), so
+    // the workflow can require V's verdict and release to equal the run with
+    // T's aggregate exactly.
     const aggBytes = files.get(SMOKE_AGGREGATE);
     if (aggBytes === undefined) {
       process.stderr.write(`no ${SMOKE_AGGREGATE} in T\n`);
       return 2;
     }
-    files.set(SMOKE_AGGREGATE, Buffer.concat([aggBytes, Buffer.from("\n")]));
+    const agg = JSON.parse(aggBytes.toString("utf-8")) as Record<string, unknown>;
+    agg[SMOKE_AGGREGATE_MARK] = "from-the-source";
+    files.set(SMOKE_AGGREGATE, Buffer.from(`${JSON.stringify(agg, null, 2)}\n`, "utf-8"));
   }
   const manifest = smokeSourceRelease(tip, files, SMOKE_EVENT_TIME);
   const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
   const bySha = new Map<string, Buffer>();
   for (const bytes of files.values()) bySha.set(sha(bytes), bytes);
+  const prefetch = values.prefetch === true || values["source-ends"] === true;
+  const requests: string[] = [];
+  let manifestGets = 0;
   const fetchImpl = (async (input: string | URL | Request) => {
     const url = String(input);
-    if (url === tarballUrl(tip)) return new Response(new Uint8Array(tBytes), { status: 200 });
+    if (url === tarballUrl(tip)) {
+      requests.push("GET T");
+      return new Response(new Uint8Array(tBytes), { status: 200 });
+    }
     const u = new URL(url);
     if (u.hostname !== "run-result.paperpilot.internal") return new Response(null, { status: 404 });
-    if (u.pathname === RUN_VERIFY_MANIFEST_PATH)
+    if (u.pathname === RUN_VERIFY_MANIFEST_PATH) {
+      requests.push("GET manifest");
+      manifestGets++;
+      // #1044 (prefetch): the DO's answers while A generates, then its end.
+      if (prefetch && manifestGets <= (values["source-ends"] === true ? 1 : 2))
+        return new Response('{"ok":false,"error":"verify_waiting","retryAfter":1}', {
+          status: 202,
+          headers: { "retry-after": "1" },
+        });
+      if (values["source-ends"] === true)
+        return new Response('{"ok":false,"error":"verify_source_not_passed"}', { status: 409 });
       return new Response(new Uint8Array(manifest), {
         status: 200,
         headers: { "x-paperpilot-sha256": sha(manifest) },
       });
+    }
     if (u.pathname.startsWith(RUN_VERIFY_OBJECT_PREFIX)) {
+      requests.push("GET object");
       const name = u.pathname.slice(RUN_VERIFY_OBJECT_PREFIX.length);
       let bytes = bySha.get(name);
       if (bytes === undefined) return new Response(null, { status: 404 });
@@ -397,7 +431,8 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
   }) as unknown as typeof fetch;
   const r = await runContainerVerifyGate({
     lockEgress: null,
-    request: { tip, tree },
+    request: prefetch ? { tip, tree, prefetch: true } : { tip, tree },
+    limits: { verifyPollMs: 1_000, verifyWaitMaxMs: 60_000 },
     resultUrl: SMOKE_RESULT_URL,
     appRoot: getRepoRoot(),
     workParent: tmpdir(),
@@ -411,9 +446,12 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
       theme_files: r.candidate?.themeFiles.length ?? null,
       aggregates: r.candidate?.aggregates.length ?? null,
       event_time: r.eventTime,
+      ...(r.wait !== undefined ? { prefetch: true, polls: r.wait.polls } : {}),
     })}\n`,
   );
   process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(r.summary)}\n`);
+  // #1044 (prefetch): the order the stub saw (T before the first manifest GET).
+  process.stdout.write(`PAPERPILOT_VERIFY_REQUESTS ${JSON.stringify(requests)}\n`);
   if (r.release !== null && r.candidate !== null) {
     const release = r.release;
     const bytes = release.objects.reduce((n, o) => n + o.bytes.byteLength, 0);
@@ -425,8 +463,10 @@ async function verifySmoke(values: Record<string, string | boolean | undefined>)
     const aggregatesFromSource = r.candidate.aggregates.some(
       (path) => release.draft.files[path] === sha(files.get(path)!),
     );
+    // The source-only key must not reach any byte of V's release.
+    const markInRelease = release.objects.some((o) => o.bytes.includes(SMOKE_AGGREGATE_MARK));
     process.stdout.write(
-      `${RUN_RELEASE_LINE_PREFIX}${JSON.stringify({ objects: release.objects.length, files: Object.keys(release.draft.files).length, inputs: Object.keys(release.draft.inputs).length, bytes, aggregates_from_source: aggregatesFromSource, candidate_is_source: same })}\n`,
+      `${RUN_RELEASE_LINE_PREFIX}${JSON.stringify({ objects: release.objects.length, files: Object.keys(release.draft.files).length, inputs: Object.keys(release.draft.inputs).length, bytes, files_sha256: release.draft.files_sha256, aggregates_from_source: aggregatesFromSource, source_mark_in_release: markInRelease, candidate_is_source: same })}\n`,
     );
   }
   if (r.verdict !== null) {

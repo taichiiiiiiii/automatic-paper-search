@@ -140,6 +140,8 @@ export {
   RUN_GATE_PROMOTED_TREE_ENV,
   RUN_GATE_TIP_ENV,
   RUN_GATE_TREE_ENV,
+  RUN_GATE_VERIFY_PREFETCH_ENV,
+  RUN_GATE_VERIFY_PREFETCH_ON,
   RUN_OUTPUT_GATE_FILE,
   RUN_VERIFY_LINE_PREFIX,
   RUN_VERIFY_MANIFEST_PATH,
@@ -2161,6 +2163,123 @@ async function verifyGet(
   return last;
 }
 
+/**
+ * #1044 (prefetch): the wrapper's poll interval while the manifest answers
+ * 202 (the Worker's `retry-after` is honoured within [1 s, 30 s]); apps/api
+ * run-verify-wait.ts VERIFY_POLL_MS, pinned equal by a test.
+ */
+export const VERIFY_POLL_MS = 5_000;
+/**
+ * #1044 (prefetch): the wrapper's own bound on the wait (apps/api
+ * run-verify-wait.ts VERIFY_WAIT_MAX_MS, pinned equal by a test). The DO ends
+ * the wait first (A's ceiling + 5 min); this only stops a wrapper whose DO
+ * keeps answering 202 forever.
+ */
+export const VERIFY_WAIT_MAX_MS = (5 + 4 + 90 + 5) * 60_000;
+
+/** #1044 (prefetch): how the wait went (wrapper clock; the DO's record has its own). */
+export interface VerifyWaitStats {
+  /** Manifest GETs, incl. the last one. */
+  polls: number;
+  /** From the first manifest GET to its 200 (or the refusal). */
+  wait_ms: number;
+  /** From the wrapper's start of the verify gate to T restored (fetch + restore). */
+  prefetch_ms: number;
+}
+
+/** #1044: one GET on the run-result host, one attempt (the prefetch poll). */
+async function verifyGetOnce(
+  url: string,
+  fetchImpl: typeof fetch,
+  max: number,
+): Promise<{
+  status: number | null;
+  bytes: Buffer | null;
+  sha: string | null;
+  retryAfterMs: number | null;
+}> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), VERIFY_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(url, {
+      method: "GET",
+      redirect: "manual",
+      signal: controller.signal,
+    });
+    if (res.status !== 200) {
+      const ra = Number(res.headers.get("retry-after"));
+      await res.body?.cancel();
+      return {
+        status: res.status,
+        bytes: null,
+        sha: null,
+        retryAfterMs: Number.isFinite(ra) && ra > 0 ? ra * 1000 : null,
+      };
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.byteLength > max
+      ? { status: 413, bytes: null, sha: null, retryAfterMs: null }
+      : {
+          status: 200,
+          bytes: buf,
+          sha: res.headers.get("x-paperpilot-sha256"),
+          retryAfterMs: null,
+        };
+  } catch {
+    return { status: null, bytes: null, sha: null, retryAfterMs: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * #1044 (prefetch): polls the source manifest until it is served (200) or
+ * refused (any other 4xx: the DO ended the wait — A failed, was stopped or
+ * refused, gave no release, was replaced, never came, or the bound passed).
+ * 202 (`verify_waiting`) and a missing answer / 5xx (the DO or the Worker
+ * blinked, a deploy reset an object) are waited out, up to `maxWaitMs`.
+ */
+export async function waitVerifySource(opts: {
+  url: string;
+  fetchImpl: typeof fetch;
+  max: number;
+  pollMs?: number;
+  maxWaitMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<{
+  status: number | null;
+  bytes: Buffer | null;
+  sha: string | null;
+  polls: number;
+  wait_ms: number;
+}> {
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const pollMs = opts.pollMs ?? VERIFY_POLL_MS;
+  const started = now();
+  const deadline = started + (opts.maxWaitMs ?? VERIFY_WAIT_MAX_MS);
+  let polls = 0;
+  for (;;) {
+    const got = await verifyGetOnce(opts.url, opts.fetchImpl, opts.max);
+    polls++;
+    const transient = got.status === null || got.status >= 500 || got.status === 202;
+    if (!transient || now() >= deadline)
+      return {
+        status: got.status,
+        bytes: got.bytes,
+        sha: got.sha,
+        polls,
+        wait_ms: now() - started,
+      };
+    const pause =
+      got.status === 202 && got.retryAfterMs !== null
+        ? Math.min(30_000, Math.max(1_000, got.retryAfterMs))
+        : pollMs;
+    await sleep(Math.max(0, Math.min(pause, deadline - now())));
+  }
+}
+
 export interface ContainerVerifyGateOptions {
   request: VerifyGateRequest;
   /** The run-result URL (the wrapper's PAPERPILOT_RUN_RESULT_URL); null = no source (no verdict). */
@@ -2175,9 +2294,15 @@ export interface ContainerVerifyGateOptions {
   /** Must be `image` (design 57 §19.6: a verify run never runs T's code). */
   code?: GateCodeRequest;
   imageCode?: string | null;
-  limits?: ContainerGateOptions["limits"];
+  limits?: ContainerGateOptions["limits"] & {
+    /** #1044 (prefetch): tests and the smoke shorten the poll and the wait bound. */
+    verifyPollMs?: number;
+    verifyWaitMaxMs?: number;
+  };
   now?: () => number;
   log?: (line: string) => void;
+  /** #1044 (prefetch): tests (default: setTimeout). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -2205,11 +2330,17 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
   candidate: ReplayCandidate | null;
   eventTime: string | null;
   stages_ms?: GateStages;
+  /** #1044 (prefetch): only for a prefetch run. */
+  wait?: VerifyWaitStats;
 }> {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((line: string) => process.stderr.write(line));
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const started = now();
+  // The verdict's `ms` counts from the moment the gate's input exists: the
+  // start of a first-half run, a prefetch run's source arrival.
+  let started = now();
+  const begun = started;
+  let wait: VerifyWaitStats | undefined;
   const phases: GatePhases = { ...NO_PHASES };
   const stages: GateStages = {};
   const onStage = (id: keyof GateStages, ms: number) => {
@@ -2226,6 +2357,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       candidate,
       eventTime,
       stages_ms: stages,
+      ...(wait !== undefined ? { wait } : {}),
     };
   };
   const req = opts.request;
@@ -2237,17 +2369,47 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
     parent = mkdtempSync(join(opts.workParent, "paperpilot-verify-"));
     const execRoot = await execRootFor(opts.code, opts.appRoot, log, opts.imageCode);
     // 1. The source release (pinned by the DO; the Worker checks its sha256).
-    const got = await verifyGet(
-      new URL(RUN_VERIFY_MANIFEST_PATH, resultUrl).toString(),
-      fetchImpl,
-      VERIFY_MANIFEST_MAX_BYTES,
-    );
-    if (got.status !== 200 || got.bytes === null)
-      return fail("verify_source_failed", `source manifest: status ${got.status ?? "none"}`);
-    if (got.sha !== createHash("sha256").update(got.bytes).digest("hex"))
-      return fail("verify_source_failed", "source manifest: sha256 differs from the header");
-    const source = parseVerifySource(got.bytes, req.tip);
-    eventTime = source.event_time;
+    // #1044 (prefetch): T first (2. below), then the wait for the source.
+    const readSource = async (): Promise<VerifySource> => {
+      const url = new URL(RUN_VERIFY_MANIFEST_PATH, resultUrl).toString();
+      let got: { status: number | null; bytes: Buffer | null; sha: string | null };
+      if (req.prefetch === true) {
+        const w = await waitVerifySource({
+          url,
+          fetchImpl,
+          max: VERIFY_MANIFEST_MAX_BYTES,
+          ...(opts.limits?.verifyPollMs !== undefined ? { pollMs: opts.limits.verifyPollMs } : {}),
+          ...(opts.limits?.verifyWaitMaxMs !== undefined
+            ? { maxWaitMs: opts.limits.verifyWaitMaxMs }
+            : {}),
+          now,
+          ...(opts.sleep !== undefined ? { sleep: opts.sleep } : {}),
+        });
+        wait = { polls: w.polls, wait_ms: w.wait_ms, prefetch_ms: wait?.prefetch_ms ?? 0 };
+        log(
+          `container-gate: verify source after ${w.polls} poll(s), ${w.wait_ms} ms (status ${w.status ?? "none"})\n`,
+        );
+        got = w;
+      } else {
+        got = await verifyGet(url, fetchImpl, VERIFY_MANIFEST_MAX_BYTES);
+      }
+      if (got.status !== 200 || got.bytes === null)
+        throw new GateInputError(
+          "verify_source_failed",
+          `source manifest: status ${got.status ?? "none"}`,
+        );
+      if (got.sha !== createHash("sha256").update(got.bytes).digest("hex"))
+        throw new GateInputError(
+          "verify_source_failed",
+          "source manifest: sha256 differs from the header",
+        );
+      return parseVerifySource(got.bytes, req.tip);
+    };
+    let source: VerifySource | null = null;
+    if (req.prefetch !== true) {
+      source = await readSource();
+      eventTime = source.event_time;
+    }
     // 2. T.
     const restoreDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
     const tarball = join(parent, "T.tar.gz");
@@ -2275,10 +2437,23 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
     );
     rmSync(tarball, { force: true });
     phases.restore_ms = now() - restoreStarted;
+    let readDeadline = restoreDeadline;
+    if (source === null) {
+      // #1044 (prefetch): T is in; now wait for A's release. Everything after
+      // the wait counts from its end (the restore's budget is spent).
+      wait = { polls: 0, wait_ms: 0, prefetch_ms: now() - begun };
+      log(
+        `container-gate: verify prefetch: T restored in ${wait.prefetch_ms} ms; waiting for the source\n`,
+      );
+      source = await readSource();
+      eventTime = source.event_time;
+      started = now();
+      readDeadline = Date.now() + (opts.limits?.restoreTimeoutMs ?? GATE_RESTORE_TIMEOUT_MS);
+    }
     // 3. The candidate: the source's theme files that differ from T's.
     try {
       candidate = classifyReplayDiff(
-        verifyDiffEntries(servedEntriesOf(repo, commit, restoreDeadline), source),
+        verifyDiffEntries(servedEntriesOf(repo, commit, readDeadline), source),
       );
     } catch (e) {
       if (e instanceof GateInputError && e.reason === "not_a_promote")
@@ -2348,7 +2523,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       base: commit,
       candidateDir,
       allowedPaths: candidate.allowed,
-      eventTime,
+      eventTime: source.event_time,
       spawn,
       workDir: parent,
       log: (line) => log(`${line}\n`),
@@ -2378,6 +2553,7 @@ export async function runContainerVerifyGate(opts: ContainerVerifyGateOptions): 
       candidate,
       eventTime,
       stages_ms: stages,
+      ...(wait !== undefined ? { wait } : {}),
     };
   } catch (e) {
     if (e instanceof GateInputError) return fail(e.reason, e.message);

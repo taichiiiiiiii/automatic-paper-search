@@ -1187,6 +1187,15 @@ export async function runVerify(
       theme_files: g.candidate?.themeFiles.length ?? null,
       aggregates: g.candidate?.aggregates.length ?? null,
       event_time: g.eventTime,
+      // #1044 (prefetch): only a prefetch run's line has these (wrapper clock).
+      ...("wait" in g && g.wait !== undefined
+        ? {
+            prefetch: true,
+            prefetch_ms: g.wait.prefetch_ms,
+            polls: g.wait.polls,
+            wait_ms: g.wait.wait_ms,
+          }
+        : {}),
     })}\n`,
   );
   write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);

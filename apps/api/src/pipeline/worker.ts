@@ -85,8 +85,13 @@ import {
   serveVerifySource,
   type VerifyBucket,
   type VerifyLookup,
-  verifySourceForRun,
 } from "./run-verify.js";
+import {
+  advanceVerifyWait,
+  peekVerifySource,
+  type VerifyPeek,
+  verifyLookupWithWait,
+} from "./run-verify-wait.js";
 
 const globalFetch = (request: Request) => fetch(request);
 const logEgress = (event: EgressLogEvent) => console.log(JSON.stringify({ egress: event }));
@@ -335,15 +340,59 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     return snapshotForRun(await this.store().get(), runId);
   }
 
-  /** #1044: the verify source of the running verify run (run-result GET /v1/verify/*). */
+  /**
+   * #1044 (prefetch): what a waiting V's wait step needs. A's outcome comes
+   * from A's own Durable Object (the slot's object, DO-to-DO), A's release
+   * from R2 (run-verify-wait.ts).
+   */
+  private verifyWaitDeps() {
+    const ns = this.env.PIPELINE;
+    return {
+      store: this.store(),
+      peek: (slot: PipelineSlot, runId: string): Promise<VerifyPeek> => {
+        if (!ns) throw new TypeError("PIPELINE binding missing");
+        return (ns.get(ns.idFromName(slot)) as unknown as PipelineStub).verifyPeek(runId);
+      },
+      bucket: this.env.SHADOW_R2 as unknown as VerifyBucket | undefined,
+      now: Date.now,
+      log: (line: string) => console.log(line),
+    };
+  }
+
+  /** #1044: the verify source of the running verify run (run-result GET /v1/verify/*);
+   * a waiting prefetch V takes one wait step first. */
   async verifySourceFor(runId: string): Promise<VerifyLookup> {
-    return verifySourceForRun(await this.store().get(), runId);
+    return verifyLookupWithWait(this.verifyWaitDeps(), runId);
+  }
+
+  /**
+   * #1044 (prefetch): A's side of a wait, asked by a V on the other slot's
+   * object (never reachable from a Container): whether `runId` is this slot's
+   * stored run and how far it got, its consumed runId, or another run's start
+   * time. Reconciles first, like /status, so an end nobody observed is seen.
+   */
+  async verifyPeek(runId: string): Promise<VerifyPeek> {
+    if (typeof runId !== "string" || !/^[A-Za-z0-9_-]{1,48}$/.test(runId))
+      throw new TypeError("verifyPeek: bad runId");
+    await this.keepAlive();
+    await reconcileEndedRun({
+      container: this.container(),
+      store: this.store(),
+      gate: this.gate,
+      now: Date.now,
+    });
+    const consumed = await this.ctx.storage.get<number>(`${CONSUMED_RUN_PREFIX}${runId}`);
+    return peekVerifySource(
+      await this.store().get(),
+      runId,
+      typeof consumed === "number" ? consumed : null,
+    );
   }
 
   /** #841: the wrapper's summary, via the RunResult intercept. */
   async recordSummary(runId: string, summary: RunSummary): Promise<DeliverResult> {
     await this.keepAlive();
-    const r = await recordRunSummary(this.store(), runId, summary);
+    const r = await recordRunSummary(this.store(), runId, summary, Date.now);
     if (r.ok) {
       // #849: close the record now if the Container already ended, else
       // bring the alarm forward so it is closed soon after the exit.
@@ -500,6 +549,8 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       store: this.store(),
       gate: this.gate,
       now: Date.now,
+      // #1044 (prefetch): a waiting V peeks A at every alarm too.
+      advanceVerify: (runId) => advanceVerifyWait(this.verifyWaitDeps(), runId),
     });
   }
 }
@@ -507,6 +558,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 interface PipelineStub {
   snapshotFor(runId: string): Promise<SnapshotLookup>;
   verifySourceFor(runId: string): Promise<VerifyLookup>;
+  verifyPeek(runId: string): Promise<VerifyPeek>;
   start(spec: PipelineRunSpec): Promise<{ status: number; body: Record<string, unknown> }>;
   status(): Promise<Record<string, unknown>>;
   stop(): Promise<Record<string, unknown>>;
