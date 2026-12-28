@@ -23,7 +23,12 @@ import type { BuildCompletenessForExpansion } from "../shared/fetchRelated.js";
 import { type FetchRelatedDeps, fetchRelated, relationCacheHit } from "../shared/fetchRelated.js";
 import type { ThemeGraphNode } from "../shared/node.js";
 import { type CrossrefReferenceSource, listsPaper } from "./crossrefReferences.js";
-import { type SHORT_TITLE_RULE, TitleIdentity, type VERSIONED_TITLE_RULE } from "./dedup.js";
+import {
+  type SHORT_TITLE_RULE,
+  type SHORT_TITLE_SOLO_RULE,
+  TitleIdentity,
+  type VERSIONED_TITLE_RULE,
+} from "./dedup.js";
 import {
   type CitationListSource,
   demoteLowInformationEdge,
@@ -64,9 +69,10 @@ import type { TopicScope } from "./topicScope.js";
 type Paper = ThemePaper;
 
 /** One recorded fold: `merged` (the candidate's own ID) became `survivor`.
- * R2-70 (#498) versioned-title rule; #706 short-title rule. */
+ * R2-70 (#498) versioned-title rule; #706 short-title rule and its
+ * single-author form (#1081). */
 export interface VersionMerge {
-  rule: typeof VERSIONED_TITLE_RULE | typeof SHORT_TITLE_RULE;
+  rule: typeof VERSIONED_TITLE_RULE | typeof SHORT_TITLE_RULE | typeof SHORT_TITLE_SOLO_RULE;
   survivor: string;
   merged: string;
   survivor_title: string;

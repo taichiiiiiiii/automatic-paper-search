@@ -1018,6 +1018,7 @@ export async function runGate(options: GateOptions): Promise<GateVerdict> {
       base,
       changed: changedFromBase,
       now,
+      warn: (m) => log(`::warning::gate: ${m}`),
       ...(ingest ? { deletions: "record" as const, reaudited } : {}),
     });
     if (
