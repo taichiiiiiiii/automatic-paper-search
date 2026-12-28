@@ -625,7 +625,7 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
   - (b) **A3 合格**: theme build の影の run `gate-ss-202612270213`（Semantic Segmentation、T = `df81fe26`、35 ノード / 213 辺）。`shadow-build` を `drill: "skip_flip"` で呼び、答えは `drill_skip_flip` / `item_outcome: failed`、Vb = `v-20261226T172130Z-6219f9`、X = `9983d6bc`。指し先が Vb になったのは `repair_after` から 4 分 20 秒後・commit から 9 分 20 秒後（基準は 5 分 / 10 分以内）。アラート `request_published_after_failure`。
   - (c) **A5 合格**: `rollback`（`rollback_id` = `r-b420f8b778104b3b`）から約 1.5 秒で指し先 = Vp0（`v-20261226T104345Z-21b801`）。`rollback-run` は 14 秒で `state: reverted`、Vr = `v-20261226T173410Z-45ca19`、commit `41b1ab8e`、親 `[9983d6bc, df81fe26]`。Vr の木は T の木と `themes/_quality.json` の `generated_at` の 1 行だけ違う（D-57-21）。
   - (d) **A4 の手順 1 合格**: App の commit `7f805adc`（`apps/drill/a4-20261226.txt`、親 `41b1ab8e`）を、2026-12-27 00:31Z の毎日の検査が #1004 に 2 行として出した。手順 2〜5（`/api/publisher/state` の確認と `ack_daily_findings`）は未了（`PUBLISHER_TOKEN` が要る）。
-  - (e) **受け入れの測定（2026-12-27 時点）**: A1 は 10/10（2026-12-27 15:59 JST、#875 のコメント。masked を一致に数える。全バイト一致 0・不一致 0・gaps 0。4 テーマ: 新規 2・更新 8）。取り込みの影の一致の割合は記録 0 件（2026-12-28 の theme-feeds から）。A3・A5 は合格、A4 は手順 1 まで合格。
+  - (e) **受け入れの測定（2026-12-27 時点）**: A1 は 10/10（2026-12-27 15:59 JST、#875 のコメント。masked を一致に数える。全バイト一致 0・不一致 0・gaps 0。4 テーマ: 新規 2・更新 8）。取り込みの影の一致の割合は記録 1 件・一致（1 件中 1 件。`theme-feeds` の run 52195403292 / job `ingest-shadow` 161412243129 / commit `cc6991f3`、`served_files=67`・`match=true`・`tree_match=true`・`rebuild_match=true`。#964 の 2026-12-28 02:41Z のコメント。Container の中での生成は証明していない）。A3・A5 は合格、A4 は手順 1 まで合格。
 
 - **段階 4 の前: Container の判定・出力の守りと集計の独立の確かめ（#1011、D-57-31・D-57-32）**: §19（spike の結果、選択肢の比較、PR-a〜g）。`CONTAINER_OUTPUT_PROTECTED` を外す道は §19.6 の PR-e だけ。
 
