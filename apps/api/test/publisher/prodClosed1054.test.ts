@@ -193,17 +193,21 @@ describe("#1054: prod stays closed", () => {
       .filter((p) => readFileSync(p, "utf8").includes("verify_provenance"))
       .map(rel);
     expect(senders).toEqual(["publisher/prod-publish.ts"]);
+    // Any module specifier naming the file (static, side-effect or dynamic
+    // import), or the names themselves.
     const reachers = srcFiles(SRC)
       .filter((p) => !p.endsWith("prod-publish.ts"))
       .filter((p) =>
-        /from "[./]*(publisher\/)?prod-publish\.js"|runProdPublish\(/.test(readFileSync(p, "utf8")),
+        /["'`][./]*(publisher\/)?prod-publish(\.js|\.ts)?["'`]|runProdPublish\b/.test(
+          readFileSync(p, "utf8"),
+        ),
       )
       .map(rel);
     expect(reachers).toEqual([]);
     const clientUsers = srcFiles(SRC)
       .filter((p) => !p.endsWith("prod-commit.ts"))
       .filter((p) =>
-        /from "[./]*(publisher\/)?prod-commit\.js"|new ProdCommitClient\(/.test(
+        /["'`][./]*(publisher\/)?prod-commit(\.js|\.ts)?["'`]|ProdCommitClient\b/.test(
           readFileSync(p, "utf8"),
         ),
       )
