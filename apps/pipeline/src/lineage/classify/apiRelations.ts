@@ -50,6 +50,7 @@ import {
   type SentenceTarget,
   sentenceTarget,
   spanMentionsCited,
+  withoutOtherNames,
   withPre505Rules,
 } from "./citedTarget.js";
 
@@ -1222,6 +1223,14 @@ function classifySentence(
   // cited paper), it never widens it: “over a version of FlashAttention-2
   // optimized for …” or “the 3rd version of BFCL” stay what they were.
   const buildCues = [...ADAPT_PATTERNS, ...BUILD_PATTERNS];
+  // #1085: “a variant of Faster R-CNN from [39]” is not about R-CNN [11]: the
+  // cue must still govern the cited paper once the longer names the contexts
+  // give to other works are taken out. Only ever takes a strong label away.
+  const own = withoutOtherNames(sentence, id);
+  const governs = (cues: readonly RegExp[], exempt: readonly RegExp[] = []): boolean =>
+    cueTargetsCited(sentence, id, cues, exempt, scope) &&
+    (own === sentence ||
+      (isStrongTarget(sentenceTarget(own, id)) && cueTargetsCited(own, id, cues, exempt, scope)));
   // #455: extending a quantity of the setup is not building on the cited method.
   if (buildable && QUANTITY_CHANGE.test(sentence)) {
     return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
@@ -1237,8 +1246,7 @@ function classifySentence(
   if (
     buildable &&
     (ownVariantOf(sentence, id) ||
-      (cueTargetsCited(sentence, id, buildCues, [INSTANCE_OF_OURS], scope) &&
-        cueTargetsCited(sentence, id, STRONG_BUILD_CUES, [INSTANCE_OF_OURS], scope)))
+      (governs(buildCues, [INSTANCE_OF_OURS]) && governs(STRONG_BUILD_CUES, [INSTANCE_OF_OURS])))
   ) {
     // #588 type 2: every strong cue describes an existing variant (“we use
     // the “mean” variant of X”, “the extended S6 layer used by Mamba”) or a
@@ -1271,9 +1279,7 @@ function classifySentence(
   // by …) on the cited paper is usage — unless the sentence also contrasts
   // or compares (below).
   const weakUsage =
-    buildable &&
-    opts.source !== "abstract" &&
-    cueTargetsCited(sentence, id, [...WEAK_BUILD_CUES, ...buildCues], [], scope);
+    buildable && opts.source !== "abstract" && governs([...WEAK_BUILD_CUES, ...buildCues]);
   if (anyMatch(RESOURCE_CLAUSE, sentence)) return mk("uses_resource", "phrase_resource", 0.7);
   // R2-42: a contrast among the listed baselines is a comparison, never a
   // targeted contrast of the citing paper.
@@ -1318,8 +1324,7 @@ function classifySentence(
       // #588 type 4: the contrast is with a third group; the cited paper is
       // what the main clause adopts.
       !contrastAimedElsewhere(sentence, id) &&
-      (cueTargetsCited(sentence, id, CONTRAST_PATTERNS, [], scope) ||
-        whileClauseCites(sentence, id));
+      (governs(CONTRAST_PATTERNS) || whileClauseCites(sentence, id));
     if (opts.source === "abstract") {
       return targeted ? mk("compares_with", "abstract_contrast", 0.7, true) : null;
     }

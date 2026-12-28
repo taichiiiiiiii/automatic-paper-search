@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 別の論文の長い名前を、引用先の名前と読み違える（R-CNN → RetinaNet の誤った「発展」。Refs #1085）
+
+- 「a variant of Faster R-CNN from [39]」の中の「R-CNN」を引用先の R-CNN と読み、RetinaNet が R-CNN を土台にしているとしていた。引用文の中で別の番号が付いている長い名前（「Faster R-CNN [3]」「Mask R-CNN [5]」）は、引用先の名前として数えない。
+- 強い関係を外す方向だけの変更。公開中の強い関係（引用文つき 123 本）と、手元の引用文 3,675 組では、変わるものは 0。
+- 関門のコードの組が変わるので、マージの後に Container の配備が要る（設計 41 R2-85）。
+
 ### Fixed — 新しいテーマに同じ論文が 2 つ入る（著者 1 人の短い題名。Refs #1081 #706）
 
 - Object Detection の「Fast R-CNN」（会議版と arXiv 版）がまとまらなかった。短い題名の規則は姓が 2 つ以上一致することを求めるので、著者 1 人の論文は必ず外れていた。題名が完全に同じで、ただ 1 人の著者の姓と名が一致し、年の差 1 以内、arXiv id が片方だけ、もう片方に出版社の DOI があるときだけまとめる（`short-title-solo-author-v1`）。
