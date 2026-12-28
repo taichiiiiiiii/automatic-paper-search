@@ -198,7 +198,7 @@ describe("#1054: prod stays closed", () => {
     const reachers = srcFiles(SRC)
       .filter((p) => !p.endsWith("prod-publish.ts"))
       .filter((p) =>
-        /["'`][./]*(publisher\/)?prod-publish(\.js|\.ts)?["'`]|runProdPublish\b/.test(
+        /["'`][./]*(publisher\/)?prod-publish(\.js|\.ts)?["'`]|runProdPublish\b|driveProdPublish\b|prodPublishRerunnable\b/.test(
           readFileSync(p, "utf8"),
         ),
       )
@@ -213,5 +213,24 @@ describe("#1054: prod stays closed", () => {
       )
       .map(rel);
     expect(clientUsers).toEqual(["publisher/prod-publish.ts"]);
+  });
+
+  // #1065: the CI step "Production Worker bundle" refuses these literals in
+  // the bundle Workers Builds deploys. They must stay the job's, the
+  // driver's and the develop client's own (else the check is vacuous or
+  // refuses a reachable module).
+  it("the bundle markers are the closed job's own literals", () => {
+    const rel = (p: string) => p.slice(SRC.length);
+    const owners: Record<string, string> = {
+      prod_publish_other_item: "publisher/prod-publish.ts",
+      "prod-publish-driver": "publisher/prod-publish.ts",
+      "the prod commit client": "publisher/prod-commit.ts",
+    };
+    for (const [marker, owner] of Object.entries(owners)) {
+      const hits = srcFiles(SRC)
+        .filter((p) => readFileSync(p, "utf8").includes(marker))
+        .map(rel);
+      expect(hits).toEqual([owner]);
+    }
   });
 });

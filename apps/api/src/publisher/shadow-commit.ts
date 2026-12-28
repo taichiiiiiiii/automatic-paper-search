@@ -182,8 +182,9 @@ export type CommitOutcome<P extends string[] = string[]> =
        * `base_tip`: nothing written), `manifest_failed` (writing the manifest
        * threw; abandoned, retryable), `reapply_exhausted`, `ref_missing`
        * (cf/shadow vanished under the job: never silently re-created) or
-       * `ref_update_unknown` (the answer was lost or unreadable; the version
-       * is abandoned and the next claim resolves the commit, S6).
+       * `ref_update_unknown` (the answer was lost or unreadable; the next
+       * claim resolves the commit, S6 — shadow abandons the version, prod
+       * (`reapplyMax: 0`, #1065) keeps it `committing`).
        */
       reason: string;
       /** The caller may hand the item back with `done(retry)`. */
@@ -382,6 +383,12 @@ export async function commitVersionWith(
       // GitHub's own refusal — an unreadable 200/201 body, an answer for
       // another sha, a runtime error after the request was sent.
       if (!(err instanceof GitHubApiError) || err.retryable) {
+        // #1065 (the #1060 review): without re-apply (prod) the version stays
+        // `committing`: X may already be on develop and the bytes must not be
+        // given up. The next claim's ref_observed settles it — on develop:
+        // committed, and the repair flips it; not on it: abandoned (the lease
+        // differs) and the next attempt builds anew. Shadow is unchanged.
+        if (opts.reapplyMax === 0) return stop("ref_update", "ref_update_unknown", true, vid);
         await abandon(vid, "ref_update_unknown");
         return stop("ref_update", "ref_update_unknown", true, vid);
       }

@@ -212,6 +212,12 @@ export interface VersionRow {
    * Container version without it never registers, commits or flips.
    */
   verify_provenance?: VerifyProvenanceProof;
+  /**
+   * #1065: prod only — when the tick told that this version stayed
+   * `committing` past the request's 30 minutes plus one lease
+   * (`prod_commit_unresolved`, once per version). Absent = not told.
+   */
+  unresolved_alerted_at?: number;
 }
 
 /** The gate ids of design 57 §6, in order (the verdict's `gates`). */
@@ -1195,7 +1201,10 @@ function settleProdRequests(s: PublisherState, now: number): void {
     if (!containerVerdictJob(item)) continue;
     const rid = item.request_id;
     const r = rid === null ? undefined : s.requests[rid];
-    if (r?.status === "published") {
+    // #1065 (the #1060 review): published by a PROD version (request ids
+    // share one namespace across channels).
+    const by = r?.published_version_id ? s.versions[r.published_version_id] : undefined;
+    if (r?.status === "published" && by?.channel === "prod") {
       finish(s, item, "done", "published", now);
       continue;
     }
@@ -1205,6 +1214,36 @@ function settleProdRequests(s: PublisherState, now: number): void {
     finish(s, item, "failed", "request_expired", now);
     setRequestStatus(s, rid, "failed", now);
     alert(s, now, "prod_request_expired", "prod", `${rid ?? item.item_id} (${item.item_id})`);
+  }
+  announceUnresolvedProdCommits(s, now);
+}
+
+/**
+ * #1065 (the #1060 review): the backstop for a prod version left
+ * `committing` (its develop update may have landed: the PATCH went out, then
+ * the lease ran out or the DO call failed, and no later prod job claimed to
+ * run `ref_observed`). The tick cannot read GitHub, so it TELLS: one
+ * `prod_commit_unresolved` alert per version (`unresolved_alerted_at`), once
+ * the version is older than the request's 30 minutes plus one lease — no job
+ * can still be inside that commit then (register → ref update is one
+ * attempt inside one 15-minute lease). Nothing changes state here: the
+ * forward path is the next prod claim's `ref_observed` (the driver re-runs
+ * the job), and the alert is what the operator sees meanwhile. Shadow
+ * versions and versions without a Container verdict are never looked at.
+ */
+function announceUnresolvedProdCommits(s: PublisherState, now: number): void {
+  for (const v of Object.values(s.versions)) {
+    if (v.channel !== "prod" || v.state !== "committing") continue;
+    if (v.unresolved_alerted_at !== undefined || !containerVersion(s, v)) continue;
+    if (now - v.created_at < PROD_REQUEST_STRAND_MS) continue;
+    v.unresolved_alerted_at = now;
+    alert(
+      s,
+      now,
+      "prod_commit_unresolved",
+      "prod",
+      `${v.version_id} (${v.request_id ?? "-"}): ${v.publisher_commit ?? "-"} may be on develop; no job has looked`,
+    );
   }
 }
 
@@ -1426,6 +1465,65 @@ export function claim(s: PublisherState, ctx: RuleContext): RuleResult {
   const item = nextItem(s, ctx.now);
   if (!item) return ok({ item: null, reason: "empty" });
   if (!channelAllowed(ctx, item.channel)) return ok({ item: null, reason: "channel_not_allowed" });
+  return leaseItem(s, ctx, item);
+}
+
+/**
+ * #1065 (the #1060 review): the internal `claim_request` — the stage-4 prod
+ * publish job claims ITS request's marked prod publish item, never the FIFO
+ * head. With the global `claim` it took whatever came first (a shadow
+ * publish, another request) and deferred it, which counted against that
+ * item's 30-minute defer limit and left its own item to expire. Prod
+ * publish items only (400 for any other target, before anything is
+ * touched); the channel must be open (today it never is: STAGE3_CHANNELS).
+ * The §4.2 order still holds: a claimable rollback goes first
+ * (`rollback_first`), one lease at a time (`busy`). No item / not claimable
+ * yet (`not_before`, a hold) answers `item: null` with the reason: nothing
+ * changes but the tick's own housekeeping.
+ */
+export function claimRequest(s: PublisherState, ctx: RuleContext, raw: unknown): RuleResult {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+    return refuse(400, "bad_claim_target");
+  const req = raw as Record<string, unknown>;
+  if (
+    req.kind !== "publish" ||
+    typeof req.request_id !== "string" ||
+    !REQUEST_ID_RE.test(req.request_id)
+  )
+    return refuse(400, "bad_claim_target");
+  if (!channelAllowed(ctx, req.channel)) return refuse(400, "channel_not_allowed");
+  if (req.channel !== "prod") return refuse(400, "claim_target_not_prod");
+  const requestId = req.request_id;
+  tick(s, ctx);
+  if (activeLease(s, ctx.now)) return ok({ item: null, reason: "busy" });
+  const item = Object.values(s.queue).find(
+    (i) =>
+      i.channel === "prod" &&
+      i.kind === "publish" &&
+      i.request_id === requestId &&
+      i.state === "pending" &&
+      containerVerdictJob(i),
+  );
+  if (!item) return ok({ item: null, reason: "target_missing" });
+  if (!claimable(s, item, ctx.now)) return ok({ item: null, reason: "target_not_ready" });
+  const first = nextItem(s, ctx.now);
+  if (first !== null && first.kind === "rollback")
+    return ok({ item: null, reason: "rollback_first" });
+  // A version of this request whose commit is, or may be, on develop (an
+  // earlier attempt crashed or lost the ref answer): the job looks its commit
+  // up first and waits instead of building and proving again — the proof's
+  // 30 minutes may be over by now although X is on develop (#1060 review).
+  const v = versionInFlight(s, "prod", requestId);
+  const res = leaseItem(s, ctx, item);
+  res.body.in_flight =
+    v === undefined
+      ? null
+      : { version_id: v.version_id, state: v.state, commit: v.publisher_commit };
+  return res;
+}
+
+/** The lease of one claimable item (shared by `claim` and `claim_request`). */
+function leaseItem(s: PublisherState, ctx: RuleContext, item: QueueItem): RuleResult {
   item.state = "leased";
   item.attempts += 1;
   item.lease_id = `l-${ctx.newId()}`;
@@ -2242,6 +2340,19 @@ export function registerVersion(
     if (provenance === undefined) return refuse(409, "container_verdict_unprotected");
     if (item.kind !== "publish") return refuse(409, "verify_provenance_not_publish");
     const rid = item.request_id;
+    // #1058: a version of this request whose commit is (or may be) on develop
+    // already: no second commit. Forward path: the repair alarm flips it (or
+    // supersedes it, which ends this refusal); the job defers meanwhile.
+    // #1065 (the #1060 review): BEFORE the provenance rule and its time part.
+    // A job that moved develop at minute 28 and crashed, re-run at minute 31,
+    // defers here instead of failing the request `verify_request_expired`
+    // while the repair is about to publish X (no false alert, no flap).
+    const inFlight = rid === null ? undefined : versionInFlight(s, item.channel, rid);
+    if (inFlight)
+      return refuse(409, "prod_version_in_flight", {
+        version_id: inFlight.version_id,
+        state: inFlight.state,
+      });
     const vp = verifyProvenanceProblem(
       provenance,
       { base_tip: req.base_tip, themes, gate },
@@ -2276,15 +2387,6 @@ export function registerVersion(
       return refuse(409, "verify_proof_reused", {
         verify_run: pv.verify.run,
         version_id: reused.version_id,
-      });
-    // #1058: a version of this request whose commit is (or may be) on develop
-    // already: no second commit. Forward path: the repair alarm flips it (or
-    // supersedes it, which ends this refusal); the job defers meanwhile.
-    const inFlight = rid === null ? undefined : versionInFlight(s, item.channel, rid);
-    if (inFlight)
-      return refuse(409, "prod_version_in_flight", {
-        version_id: inFlight.version_id,
-        state: inFlight.state,
       });
   }
   // #876/#884: refuse before the Workflow creates a commit object it may not use.

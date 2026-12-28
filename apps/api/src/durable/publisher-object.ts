@@ -64,6 +64,7 @@ import {
   type Channel,
   type ClearRollbackHoldRequest,
   claim,
+  claimRequest,
   clearRollbackHold,
   type DoneRequest,
   defer,
@@ -171,6 +172,10 @@ export const PUBLISHER_INTERNAL_OPS = [
   // #1012 (PR8f-1, D-57-30): only the `PublisherPointer` entrypoint (the Pages Function's
   // service binding) calls it; read-only, answers `{version_id, manifest_key}` only.
   "pointer_read",
+  // #1065: only the stage-4 prod publish job (prod-publish.ts, unreachable from src) calls
+  // it: the claim of ITS request's prod item. Prod only, so with STAGE3_CHANNELS = shadow it
+  // answers 400 `channel_not_allowed` and touches nothing.
+  "claim_request",
 ] as const;
 export type PublisherInternalOp = (typeof PUBLISHER_INTERNAL_OPS)[number];
 const ALL_OPS: readonly string[] = [...PUBLISHER_OPS, ...PUBLISHER_INTERNAL_OPS];
@@ -446,6 +451,8 @@ export class Publisher {
         );
       case "claim":
         return this.apply((s) => claim(s, this.ctx()));
+      case "claim_request":
+        return this.apply((s) => claimRequest(s, this.ctx(), body));
       case "extend":
         return this.apply((s) => extendLease(s, this.ctx(), lease));
       case "register_version":

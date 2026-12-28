@@ -677,6 +677,7 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 | D-57-36 | 組にした A と V のどちらが判定するか（#1052、§19.7.4） | ★ a. 判定は V だけ。組にした A（`gate.mode: "candidate"`）はゲートをかけず、テーマのファイルを「関門を通っていない候補」として残す（DO が `candidates/shadow/` に `paperpilot-candidate-v1` の目録を書く）。V はその候補を固定の形でゲートにかけ、V の判定と版だけが残る / b. A は自分のゲートの前に候補を出し、A と V が同時にゲートをかけ、版は両方の合格を要る / c. 今のまま（A がゲートをかけて版を書き、V が A の版をかけ直す） | ★ a | b の A の判定は外のデータを読んだ VM の言葉で、D-57-31 で信じない側なので守りを足さない。それでいて「両方の合格」を Publisher か DO に足すことになり、公開の基準と PR-e の受け方を変える。待ちは a とほぼ同じ（遅い方のゲート）で、A の課金だけ伸びる。c は A の要約から V の判定まで 55〜90 s を足す（#1051 のレビュー）。a は依頼から V の判定までを A だけの形とほぼ同じにし（足すのは受け渡しの 5〜15 s の見込み、未実測）、どの関門で落ちたかは V の判定（`first_failed`・failures）と、A が候補を残せなかった理由（`verify_wait.source_reason`）で見える。候補は鍵の置き場所（`releases/`・`objects/` の外）と目録の形の両方で、今のどの読み手にも版として読めない（develop の読み手のままテストで固定）。公開の基準・ゲートの中身・Publisher の受け方に触れない |
 | D-57-37 | PR-e の選び方の 4 点（#1054、§19.6 の PR-e） | ★ a. (1) prod に出せる A は依頼の quick の run だけ（background の A と V の組は影だけ、`verify_lane_not_quick`）。(2) V の集計が A と違う（`aggregates_match: false`）は断って知らせる（`verify_aggregates_mismatch`）。#1044 の形で `null` は「比べていない」で断る、候補の形で `null` 以外は断る。(3) 遅い V′: A の start（と依頼の受け付け）から 30 分（D-57-3）を、V の判定の時刻（V の目録の `created_at`）と DO の登録の時刻の両方で数え、越えたら断る（同じ候補に後から V′ を回しても出せない）。(4) cursor の無い prod のロールバックが `unchanged` で終わるとき、新しさの証は求めず cursor も置かず、`prod_cursor_not_advanced` で知らせて記録を閉じる（#1011 のコメントの b） / b. background の A も出す・`false` は知らせるだけで V の集計で出す・30 分は登録の時刻だけ・ロールバックで最初の cursor を置く | ★ a | どれも断る側に倒す。background は依頼が無く D-57-3 の 30 分の数え始めが無い。`false` は A と V の一方の集計が違う形で作られた印で、どちらが正しいか DO は決められない。判定の時刻も数えないと、30 分の内に登録を始めた遅い V′ が通る。最初の prod の cursor は確かめた新しい flip だけが置く（D-57-29）。どれも後から a→b に戻せる（定数 1 つか条件 1 つ） |
 | D-57-38 | prod のロールバックの Vr を PR-e の規則に入れるか（#1054、D-57-25 の (2)） | ★ a. 入れない（#1054 の前と同じ: ロールバックの item は印が無く、規則は item で判定）。prod のロールバックはそもそも始まらない（`STAGE3_CHANNELS`・`rollback-run` の入力・commit の client が prod を断る、テストで固定）。Vr を規則の下に置くのは prod のロールバックの仕事を作る後の PR で、prod を開く前に要る / b. 今 Vr を規則に入れる（Vr には verify の形が無いので、prod の Vr はいつも 409） | ★ a | b は今の prod の世界を模したロールバックのテスト（#802・#876・#877・#886）15 件を、影では意味が変わる形（影の悪い版は develop に入らない）に書き直すことになり、1 つの PR で見られる大きさを越える。a で動く道は増えない（prod は閉じたまま）。prod を開く条件の一覧（§19.6）に「prod のロールバックの仕事と Vr の規則」を残す |
+| D-57-39 | develop が動くと prod の公開が失敗する（`not_fast_forward`）ことへの手当て（#1065、§19.7.7） | a. 今のまま（失敗 + `job_failed`） / b. 新しい先端 T′ で V をもう一度（1 回、30 分の内） / ★ c. `T..T′` がゲートの入力（`data/published/**`・`data/config/**`・`schemas/**`・ずれの集合）と公開のテーマのファイルに触れないときだけ X を T′ の上に作り直す（仕事の compare の証を DO が登録・flip・修復で確かめ直す）。そのうえで b を 1 回 / d. prod の lease の間 mergeq がマージを待つ / e. 同じ V で速くやり直す | ★ c（＋ b を 1 回） | 2026-12-28 に履歴から数えた: 7 日で develop は 120 回動き（1 日 17 回、ほぼ全部オーナーのマージ）、10 分の窓に動く割合は 11.6%（30 日で 6.0%）。c はゲートの読まない差だけを受けるので安全は同じで、待ちも Container も足さずに 7.6% / 4.0% に下げる。b を足すとデータだけの動きの後も拾える（≈ 0.3%）。b だけはコードのマージの後に image の配備を待ち 30 分に収まらないことが多い。d はマージを待たせ、mergeq の外のマージを守らない。e は T が決まっているので意味が無い。作るのは prod を開ける前の別の PR。公開の基準に触れない |
 
 ---
 
@@ -1059,7 +1060,7 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 4. `apps/api/src/routes/publisher-pointer.ts` の `POINTER_READ_CHANNELS` と Pages Function（`serve.ts`・`preview.ts` の `shadow` の決め打ち）を prod に開く。
 5. `apps/api/wrangler.jsonc` の `PROD_RELEASES_BUCKET` が本番で bind されていること、GitHub App が develop を fast-forward できること（branch の規則）を確かめる。
 6. テスト: `prodClosed1054.test.ts`（閉じていることの固定、全体）、`prodPublish1058.test.ts` の最初の describe、`app-config.test.ts` の job 名。開いたことを固定するテストに置き換える。
-7. 開く前に別の PR で要るもの: prod のロールバックの仕事と Vr の規則（D-57-38）、L1・L2 の実測（§19.5）、本番の Container の channel の許可（オーナー）。
+7. 開く前に別の PR で要るもの: prod のロールバックの仕事と Vr の規則（D-57-38）、L1・L2 の実測（§19.5）、本番の Container の channel の許可（オーナー）、develop の動きへの手当て（D-57-39 ★ c ＋ b）。仕事を呼ぶ入口（3.）は `runProdPublish` ではなく `driveProdPublish` を呼ぶ（#1065）。
 
 **入れていないもの**: prod のロールバックの仕事と Vr の規則（D-57-38）。影の仕事・取り込みと再生の比較・streak・GitHub の公開の経路・今ある記録は変えていない（影の commit の順番は共有の関数を通るだけで、要求の本文は今と同じ）。
 
@@ -1082,3 +1083,57 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 - 並べて壊れないこと: 繰り返しのほか、G8 の 45 ファイルを読んで、決まった port・決まった一時ファイルの場所が無いこと（一時の場所はすべて `mkdtemp`）を確かめた。env・cwd は process ごとのもので、別の worker（vitest の forks では別の process）の間では混ざらない。
 - 落ちたときは不合格のまま: worker を SIGKILL（OOM killer が送るもの）・abort で落とす、テストの無いファイル、の 3 つで G8 のコマンドが 0 以外で終わることを、Container の spawner そのもので試験に固定した（`gateVitestWorkers1061.test.ts`）。
 - **実機の A/B（まだ）**: worker の数は image で決まるので、A と B の入れ替えには配備が要る。同じ T にするため `gate.code: "tree"`（G8 の env を決める spawner はどちらの形でも wrapper の側）で T を 1 つの commit に固定し、standard-3・(3) の形・quick の引数で、(1) 今の image で A を 2 本 → (2) この PR の image を配備して B を 2 本 → (3) 交互にするなら前の image を配備し直して A を 2 本、の順。配備の直後の最初の start は数えない。`gate_stages_ms.G8`・`gate_verdict.ms` を比べ、計算の行か `timing.gate_vitest_workers` が A = 1・B = 2 であること、判定が同じことを見る。`tree`・`files_sha256` は event time（CLI の終わり）で変わるので、実機では一致を見ない（一致は CI の固定の event time で確かめた）。
+
+#### 19.7.7 途中で止まったとき・やり直しの道（#1065、#1060 のレビュー、本番は閉じたまま）
+
+#1060 の Opus レビュー（PASS）が「prod を開ける前に必須」とした 4 点と、残りのテスト・mutation を入れた。どれも今の本番には影響しない（仕事も driver も src のどこからも呼ばれない。影の要求の本文・op の順番・記録・知らせは今と同じ）。
+
+- **答えの分からない develop の更新**（GitHub の 5xx・切断・読めない 2xx）: 再適用なし（prod）の `commitVersionWith` は版を捨てず `committing` のまま `ref_update_unknown`（retryable）を返し、仕事は `defer`（試しの回数に数えない）。次の claim の `ref_observed` で、develop にあれば committed（修復が切り替え、依頼は公開）、無ければ捨てて（lease が違う）作り直す。影は今まで通り捨てる（再適用 5 回の場合は変えていない）。前は捨てたため、X が develop にあるのに依頼が失敗・`job_failed`・宙に浮いた prod の rebuild になった。
+- **commit 中の版を時刻より先に見る**: (1) `claim_request` の答えに、その依頼の commit 中・commit 済みの版（`in_flight`）を返す。仕事は `ref_observed` の後、commit 済みか develop で見つかれば、証を作る前に `prod_version_in_flight` で待つ（job の側の証も 30 分を見るため、DO の順番だけでは足りない）。(2) DO の登録も、`prod_version_in_flight` を証の規則（30 分を含む）より先に見る。28 分で develop を動かして落ち、31 分にやり直した場合は待ちになり、修復が X を公開する（失敗の知らせ・failed→published の揺れが無い）。
+- **片付かない commit 中の版の知らせ**: tick が、prod の Container の版で `committing` のまま「依頼の 30 分 + lease（45 分）」を過ぎたものを、版ごとに 1 回 `prod_commit_unresolved` で知らせる（版の行の `unresolved_alerted_at`）。状態は変えない（tick は GitHub を読めない）。前への道は次の prod の claim の `ref_observed`（driver が仕事を起こす）。影の版・Container でない版は見ない。
+- **自分の依頼だけを取る**: 内部の op `claim_request {channel: "prod", kind: "publish", request_id}`（`PUBLISHER_OPS` に入れない）。その依頼の印のついた prod の publish の item だけを lease する。ほかの的は 400（`claim_target_not_prod`・`bad_claim_target`）、channel が閉じていれば 400 `channel_not_allowed`（今の DO の既定）。§4.2 の順は守る: 先にかけられるロールバックがあれば `rollback_first`、lease は 1 つ（`busy`）、まだかけられない（`not_before`・hold）は `target_not_ready`。前は全体の `claim` で FIFO の先頭（影の依頼）を取って `defer` し、その item の 30 分の defer の上限を食い、自分の item は 45 分で失効した。
+- **もう一度起こす仕組み**: `driveProdPublish`（`prod-publish.ts`）。同じ依頼の仕事を、後回し（`retry`）・待ち（`deferred`）・claim の待ち（`busy` など）の間だけ、60 s（DO の defer の待ち）ごとに起こし直し、終わり（公開・失敗・閉じている・既に終わった依頼）か「依頼の 30 分 + lease」で止める。自分の状態・知らせを持たない: 終わりの知らせはどれも DO のもの（断り = `job_failed` 1 回、30 分の待ち = `code_drift_timeout` 1 回、あきらめ = tick の `prod_request_expired` か `prod_commit_unresolved` 1 回）で、終わった依頼をもう一度起こしても `already_published`・`request_already_failed` で知らせを足さない。結果は最後の 1 回の答えで、`ok: true` は最後の 1 回が切り替えたときだけ。仕事と同じく誰からも呼ばれない（`prodClosed1054.test.ts` の固定に `driveProdPublish`・`prodPublishRerunnable` を足した）。
+- **目録の出どころ**: prod の目録に `publisher_provenance`（V と A の run・slot・目録の鍵と sha256、T、`files_sha256`、V の判定の時刻）を残す。印（`verify`）ではない（印のある目録は今まで通り登録しない）。DO の行は 30 日で消えるが、版がどの確かめの run から来たかは目録に残る。どの規則も読まない。
+- **tick の「公開済み」**: 依頼を公開した版が prod の版のときだけ item を `done(published)` にする（依頼の id は channel をまたいで同じ名前空間）。
+- **本番の束に入っていないこと**: CI の `Production Worker bundle (wrangler deploy --dry-run)` が、出力の束に prod の仕事・driver・develop の client だけが持つ文字列（`prod_publish_other_item`・`prod-publish-driver`・`the prod commit client`）が無いことを確かめる（import の書き方によらない）。その文字列がそれぞれの持ち主のファイルにだけあることはテストで固定した。
+
+**状態と途中で落ちたとき（#1065 の後。§19.7.5 の表のうち変わった行）**:
+
+| 手前の状態 | 落ちたところ | 残るもの | 続き（前へ進む道） | 知らせ |
+|---|---|---|---|---|
+| 依頼を記録・claim 済み | 証を作る前・作る間（DO の呼び出しが投げた） | lease つきの item | driver が生きていれば、lease の切れた後に `claim_request` で同じ item を取り直して続ける。Worker ごと止まって誰も呼ばなければ tick が 45 分で依頼を失敗にする | 後者だけ `prod_request_expired` を 1 回 |
+| `prepare_commit` 済み（committing） | develop の更新の答えが分からない（5xx・切断） | committing の版（捨てない）、develop に X があるかもしれない | 仕事は待ち（`defer`）。次の claim の `ref_observed`: develop にあれば committed → 待ち → 修復が切り替え → 依頼は公開。無ければ捨てて作り直す | なし（公開まで行けば修復の知らせ） |
+| `prepare_commit` 済み（committing） | develop を動かした・`ref_updated` の前（落ちた） | develop の X、DO では committing | 次の claim（30 分を過ぎていても）: `in_flight` と `ref_observed` で committed を見て、証の前に待ち → 修復が切り替え | なし。誰も claim しなければ 45 分で `prod_commit_unresolved` を 1 回 |
+| flip 済み | `done` の前 | 公開済みの依頼と leased の item | lease が切れて pending に戻ると、tick が（prod の版の公開を見て）done にする | なし |
+
+**断ったとき**の表（§19.7.5）は変わらない。`ref_update_unknown` は断りではなく待ちになった。
+
+**develop の動き（D-57-39、この Issue では作らない）**: T は A の起動の時に決まり、prod は再適用しない（ゲートは T そのものを見た）。A の起動から develop の更新まで（公開の窓、5〜10 分の見込み）に develop が動くと `not_fast_forward` で依頼は失敗し `job_failed` が出る。2026-12-28（develop の先端 c765d148）に `git log --first-parent origin/develop` から数えた（1 回の動き = first-parent の 1 commit。PR の中の commit は数えない。7 日の全 commit は 478 件 = 1 日約 68 件で、develop の動きは 120 回 = 1 日約 17 回）。「窓 w 分に動く」は、窓の始まりを一様に取ったとき (s, s+w] に動きがある割合:
+
+| 期間 | 区分 | 動き | 1 日 | 5 分 | 10 分 | 15 分 |
+|---|---|---|---|---|---|---|
+| 7 日 | すべて | 120 | 17.1 | 5.9% | 11.6% | 17.1% |
+| 7 日 | bot（Actions のデータの commit） | 1 | 0.1 | 0.0% | 0.1% | 0.1% |
+| 7 日 | オーナーのマージ | 119 | 17.0 | 5.8% | 11.5% | 16.9% |
+| 7 日 | ゲートの入力（`data/published`・`data/config`・`schemas`・ずれの集合）か公開のテーマのファイルに触れる | 77 | 11.0 | 3.8% | 7.6% | 11.4% |
+| 7 日 | うち公開のテーマのファイル（`data/published/themes/`） | 1 | 0.1 | 0.0% | 0.1% | 0.1% |
+| 7 日 | どちらにも触れない（docs・CLAUDE.md・web・workflow・ずれの集合の外のコード） | 43 | 6.1 | 2.1% | 4.1% | 5.9% |
+| 30 日 | すべて | 286 | 9.5 | 3.2% | 6.0% | 8.6% |
+| 30 日 | bot | 26 | 0.9 | 0.3% | 0.6% | 0.9% |
+| 30 日 | オーナーのマージ | 260 | 8.7 | 2.9% | 5.5% | 7.8% |
+| 30 日 | ゲートの入力か公開のテーマのファイルに触れる | 182 | 6.1 | 2.1% | 4.0% | 5.8% |
+| 30 日 | どちらにも触れない | 104 | 3.5 | 1.2% | 2.3% | 3.3% |
+
+7 日のゲートに触れる 77 回のうち、データ・`schemas` は 1 回だけで、76 回はずれの集合のコード（25 回は apps/api のファイルだけ: G8 が流す apps/api のテストの閉包に入るため。51 回は pipeline・packages・lock）。今の 1 週間はオーナーのマージ（このレーンの PR）がほぼ全部で、30 日では bot の data の commit が 1 日約 1 回。
+
+| 案 | 内容 | 10 分の窓で失敗する割合（7 日 / 30 日） | 長所 | 短所 |
+|---|---|---|---|---|
+| a. 今のまま | `not_fast_forward` で失敗・`job_failed` | 11.6% / 6.0% | 作るものが無い | 公開の 10 件に 1 件が失敗の知らせ。オーナーが動いている日ほど多い |
+| b. 作り直しだけ | 新しい先端 T′ で V をもう一度（1 回まで、依頼の 30 分の内） | ≈ 0.4%（2 回目の窓 5 分でまた動く割合 3.8% × 11.6%）。ただしずれの集合を変えたマージの後は image の配備まで `code_drift` で待つ（D-57-4、10〜30 分）ので、30 分に収まらないことが多い | 安全は今と同じ（ゲートが T′ を見る） | V の Container 1 回分の時間（2〜4 分）と費用。コードのマージの後は助けにならない |
+| ★ c. 親 T′ を受ける | `T..T′` がゲートの入力（`data/published/**`・`data/config/**`・`schemas/**`・ずれの集合）にも公開のテーマのファイルにも触れないときだけ、X を T′ の上に作り直す（影の再適用と同じ形、V は回さない）。仕事が GitHub の compare（300 ファイルで切れたら断る）で確かめた証を内部の op で渡し、DO が登録・flip・修復で確かめ直す | 7.6% / 4.0%（失敗が約 1/3 減る）。b と組むと ≈ 0.3%（データだけの動きの後） | 待ちも Container も足さない。固定の形（D-57-31）ではゲートが読むのは T の `data/`・`schemas/` とずれの集合だけなので、それに触れない差では同じ判定・同じ集計になる | 新しい証と DO の規則（compare の切れ・名前の変更・mode も見る）。ずれの集合が今は apps/api のテストまで含むので、コードのマージの大半は助けない |
+| d. 静かな窓 | prod の item が lease を持つ間、mergeq（`paper_mergeq.sh`）が develop へのマージを最大 10 分待つ | オーナーのマージ分が消え 7 日で ≈ 0.1%（bot だけ） | 安く、今の 1 週間の主な原因に効く | 守るのは mergeq を通るマージだけ（GitHub の画面からのマージ・bot は通らない）。公開の速さの代わりにマージを待たせる |
+| e. 速いやり直し | driver が `not_fast_forward` の後に同じ V で起こし直す | a と同じ | — | T が決まっているので何度やっても `not_fast_forward`。意味が無い（c か b が要る） |
+
+**★ c（そのうえで b を 1 回）**。c は安全を落とさず（ゲートが読まない差だけを受ける）、待ちも費用も足さずに失敗の約 1/3 を消す。残りのうちデータだけの動き（bot の data の commit）は b の 1 回で拾える。コードのマージで残る分（7 日で 7.6% のほとんど）は、ずれの集合の作りを狭める（apps/api のテストを G8 の閉包から分ける）か d を足すかを、prod を開ける前に実測して決める。それまでの失敗は今のまま `job_failed` で 1 回知らせる（driver は `not_fast_forward` を起こし直さない）。作るのは prod を開ける前の別の PR。
+
+**入れていないもの（#1065）**: prod のロールバックの仕事と Vr の規則（D-57-38）、prod の rebuild の仕事（修復が supersede した prod の版の rebuild の item は、今は誰も実行しない）、prod の ledger の毎日の検査（`prod_commit_unresolved` は tick の知らせだけ）、c・b・d の実装。
