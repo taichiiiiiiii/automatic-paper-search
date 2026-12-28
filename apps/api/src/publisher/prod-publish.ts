@@ -1,10 +1,10 @@
 /**
- * #1058 (design 57 §19.7.5, stage 4, D-57-40): the prod publish job. A
+ * #1058 (design 57 §19.7.5, stage 4): the prod publish job. A
  * request's verify run (V) passed and left its release in the private shadow
  * bucket; one call takes it to the prod channel:
  *
  *   enqueue_container (prod publish, the request's id)   DO: request + timing
- *   claim                                               lease, epoch, cursor, pointer base
+ *   claim_request (this request's item only, #1065)     lease, epoch, cursor, pointer base
  *   App token, `contents: write`                        (nowMs taken HERE, #952 note 4)
  *     ref_observed on develop for unresolved commits    (S6, a crash's forward path)
  *     proveVerifyProvenance                             V's DO-written records + T (#1054)
@@ -41,6 +41,14 @@
  * (`prod_publish:<code>`); a second call for the same request answers
  * `request_already_failed` without another alert. A "did nothing" outcome
  * is never `ok: true`: only a flip is.
+ *
+ * #1065 (the #1060 review): the job claims ITS request's item
+ * (`claim_request`), never the FIFO head; a develop update whose answer was
+ * lost leaves the version `committing` (the job defers; the next claim's
+ * `ref_observed` settles it); `driveProdPublish` below re-runs the job after
+ * a hand-back or a wait, until it ends or the request's time is over. The
+ * driver is as unreachable as the job (nothing in src calls either;
+ * prodClosed1054.test.ts and the CI bundle check pin it).
  */
 
 import { servedThemeSlug } from "@paperpilot/core/served-paths";
@@ -57,7 +65,13 @@ import {
   parseProvenanceInput,
   proveVerifyProvenance,
 } from "./prod-provenance.js";
-import { type Channel, CONTAINER_RUN_REQUEST_PREFIX, REQUEST_ID_RE } from "./rules.js";
+import {
+  type Channel,
+  CONTAINER_RUN_REQUEST_PREFIX,
+  PROD_REQUEST_STRAND_MS,
+  PUBLISHER_LIMITS,
+  REQUEST_ID_RE,
+} from "./rules.js";
 import {
   changedFiles,
   isAncestorOn,
@@ -86,8 +100,17 @@ export const PROVENANCE_RETRY_CODES: ReadonlySet<string> = new Set([
   "verdict_missing",
 ]);
 
-/** DO answers after which the item is handed back rather than failed. */
-const REGISTER_DEFER_CODES: ReadonlySet<string> = new Set(["prod_version_in_flight"]);
+/**
+ * Commit outcomes after which the item waits (`defer`, not an attempt)
+ * rather than failing: a version of this request is, or may be, on develop.
+ * `prod_version_in_flight`: the DO knows it (the repair flips it).
+ * `ref_update_unknown` (#1065): the develop update's answer was lost; the
+ * version stays `committing` and the next claim's `ref_observed` settles it.
+ */
+const COMMIT_DEFER_CODES: ReadonlySet<string> = new Set([
+  "prod_version_in_flight",
+  "ref_update_unknown",
+]);
 
 export interface ProdPublishInput {
   /** The request this publish answers (the prod queue item's request id). */
@@ -236,6 +259,19 @@ function codeOf(err: unknown): { code: string; retryable: boolean; detail: strin
   return { code: "unexpected", retryable: false, detail: "" };
 }
 
+interface InFlight {
+  version_id: string;
+  state: "committing" | "committed";
+  commit: string | null;
+}
+
+function parseInFlight(raw: unknown): InFlight | null {
+  if (!isRecord(raw) || typeof raw.version_id !== "string") return null;
+  if (raw.state !== "committing" && raw.state !== "committed") return null;
+  const commit = typeof raw.commit === "string" && SHA1_RE.test(raw.commit) ? raw.commit : null;
+  return { version_id: raw.version_id, state: raw.state, commit };
+}
+
 interface ClaimedItem {
   item_id: string;
   kind: string;
@@ -285,10 +321,16 @@ export async function runProdPublish(
     return named({ ok: false, stage: "enqueue", error: "request_already_failed" });
   if (enq.body.merged === true && enq.body.status === "published")
     return named({ ok: false, stage: "enqueue", error: "already_published" });
-  const claimed = await call(publisher, "claim", {});
+  // #1065: this request's item only (the FIFO head may be another job's).
+  const claimed = await call(publisher, "claim_request", {
+    channel: "prod",
+    kind: "publish",
+    request_id: input.request_id,
+  });
   if (claimed.status !== 200) return named({ ok: false, stage: "claim", error: errorOf(claimed) });
   if (!isRecord(claimed.body.item)) {
-    // `busy`: another job holds the lease (a second start of this request lands here).
+    // `busy`: another job holds the lease (a second start of this request lands here);
+    // `target_not_ready` / `rollback_first` / `target_missing`: nothing to run now.
     return named({
       ok: false,
       stage: "claim",
@@ -303,7 +345,7 @@ export async function runProdPublish(
     item.container !== true ||
     item.request_id !== input.request_id
   ) {
-    // FIFO handed out another item: give it back untouched (its own job runs it).
+    // Unreachable with `claim_request` (#1065); kept as a fence: give it back untouched.
     const d = await call(publisher, "defer", {
       lease_id: lease,
       reason: "prod_publish_other_item",
@@ -334,8 +376,102 @@ export async function runProdPublish(
       unresolved: Array.isArray(claimed.body.unresolved_commits)
         ? (claimed.body.unresolved_commits as string[])
         : [],
+      inFlight: parseInFlight(claimed.body.in_flight),
     }),
   );
+}
+
+/** #1065: claim answers after which a later run of the same request can still go on. */
+const DRIVER_CLAIM_WAITS: ReadonlySet<string> = new Set([
+  "busy",
+  "target_not_ready",
+  "rollback_first",
+  "target_missing",
+  "claimed_other_item",
+]);
+
+/** #1065: whether another run of the same request can make progress after `o`. */
+export function prodPublishRerunnable(o: ProdPublishOutcome): boolean {
+  if (o.ok) return false;
+  if (o.stage === "claim") return DRIVER_CLAIM_WAITS.has(o.error);
+  // The item went back (`retry`), waits (`deferred`), or the DO's answer to
+  // the end was lost (the lease runs out and the tick hands the item back).
+  // `failed` ended the request with its one alert: nothing to re-run.
+  if (o.stage === "job") return o.item_outcome !== "failed";
+  // input / closed / enqueue (incl. already_published, request_already_failed).
+  return false;
+}
+
+export interface ProdPublishDriverOptions {
+  /**
+   * Stop re-running after this long (default: the request's 30 minutes plus
+   * one lease, `PROD_REQUEST_STRAND_MS` — the tick ends the request then).
+   */
+  maxMs?: number;
+  /** At most this many runs (default 60). */
+  maxRuns?: number;
+  /** The wait between runs (default: the DO's defer wait, 60 s). */
+  waitMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export type ProdPublishDriveOutcome = ProdPublishOutcome & {
+  /** Runs of the job this drive made (≥ 1). */
+  runs: number;
+  /** `ended`: the last run ended the request (or was refused before it began); `gave_up`: time / runs over. */
+  driver: "ended" | "gave_up";
+};
+
+/**
+ * #1065 (the #1060 review): the forward path after a hand-back or a wait.
+ * The job alone ends a deferred (`prod_version_in_flight`,
+ * `ref_update_unknown`, a rollback hold) or handed-back (`retry`) item with
+ * nothing that runs it again, so the request could only end by the tick's
+ * 45-minute expiry. This re-runs the SAME request (same input) while
+ * `prodPublishRerunnable` says a later run can still go on, waiting
+ * `waitMs` between runs, until a run ends it or the time is over.
+ *
+ * It adds no state and no alert of its own: every end is the DO's (one
+ * `job_failed` for a refusal, one `code_drift_timeout` after 30 minutes of
+ * waits, one `prod_request_expired` / `prod_commit_unresolved` from the tick
+ * when the driver gives up), and a re-run of an ended request answers
+ * `already_published` / `request_already_failed` without another. The
+ * result is the LAST run's outcome: `ok: true` only when that run flipped.
+ *
+ * UNREACHABLE today, like the job: nothing in src calls it (pinned in
+ * prodClosed1054.test.ts; the CI bundle check refuses its log text in the
+ * production Worker), and with production defaults its first run answers
+ * `prod_channel_closed` before any DO, R2 or GitHub call, which ends it.
+ */
+export async function driveProdPublish(
+  deps: ProdPublishDeps,
+  rawInput: unknown,
+  opts: ProdPublishDriverOptions = {},
+): Promise<ProdPublishDriveOutcome> {
+  const log = deps.log ?? (() => {});
+  const maxMs = opts.maxMs ?? PROD_REQUEST_STRAND_MS;
+  const maxRuns = opts.maxRuns ?? 60;
+  const waitMs = opts.waitMs ?? PUBLISHER_LIMITS.deferRetryMs;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const started = deps.now();
+  let runs = 0;
+  for (;;) {
+    let out: ProdPublishOutcome;
+    try {
+      out = await runProdPublish(deps, rawInput);
+    } catch {
+      // A DO / R2 call threw mid-run (the item's lease runs out; the tick
+      // hands it back): a later run continues from the DO's records.
+      out = { ok: false, stage: "job", error: "job_threw", request_id: null };
+    }
+    runs += 1;
+    if (!prodPublishRerunnable(out)) return { ...out, runs, driver: "ended" };
+    if (runs >= maxRuns || deps.now() + waitMs - started > maxMs) {
+      log(`publisher prod-publish-driver: ${out.request_id ?? "-"} gave up after ${runs} runs`);
+      return { ...out, runs, driver: "gave_up" };
+    }
+    await sleep(waitMs);
+  }
 }
 
 async function runClaimed(
@@ -351,6 +487,8 @@ async function runClaimed(
     cursor: string | null;
     holds: string[];
     unresolved: string[];
+    /** #1065: this request's version whose commit is, or may be, on develop (claim_request). */
+    inFlight: InFlight | null;
   },
 ): Promise<JobOutcome> {
   const { publisher } = deps;
@@ -401,8 +539,23 @@ async function runClaimed(
         const client = new ProdCommitClient(deps.fetch, token, deps.config.repo, channels);
         // S6: a commit of an earlier attempt whose ref outcome is unknown is
         // looked up on develop first (on it: committed, and the repair flips it).
-        if (job.unresolved.length > 0)
-          await observeUnresolvedOn(publisher, client, job.lease, job.unresolved, "prod");
+        const seen =
+          job.unresolved.length > 0
+            ? await observeUnresolvedOn(publisher, client, job.lease, job.unresolved, "prod")
+            : null;
+        // #1065 (the #1060 review): an earlier attempt of THIS request moved
+        // (or may have moved) develop. Committed, or found on develop now:
+        // wait for the repair to flip it — before the proof, whose 30 minutes
+        // may be over although X is public (a re-run at minute 31 of a job
+        // that moved develop at minute 28 and crashed). Not on develop:
+        // ref_observed abandoned it, and this attempt builds anew.
+        if (job.inFlight !== null) {
+          const answered = seen?.body.commits;
+          const commits: Record<string, unknown> = isRecord(answered) ? answered : {};
+          const found = job.inFlight.commit === null ? undefined : commits[job.inFlight.commit];
+          if (job.inFlight.state === "committed" || found === "committed" || found === "already")
+            return defer("prod_version_in_flight", job.inFlight.version_id);
+        }
         let proved: ProvenanceResult;
         try {
           proved = await proveVerifyProvenance(
@@ -462,7 +615,7 @@ async function runClaimed(
             newVersionId,
             ...(deps.between ? { between: deps.between } : {}),
             writeManifest: (vid, dataCommit) =>
-              writeProdManifest(deps, proved, {
+              writeProdManifest(deps, proved, files, {
                 versionId: vid,
                 dataCommit,
                 epoch: job.epoch,
@@ -474,7 +627,7 @@ async function runClaimed(
           { reapplyMax: 0 },
         );
         if (!out.ok) {
-          if (REGISTER_DEFER_CODES.has(out.reason)) return defer(out.reason, out.version_id ?? "");
+          if (COMMIT_DEFER_CODES.has(out.reason)) return defer(out.reason, out.version_id ?? "");
           return end(out.retryable ? "retry" : "failed", out.reason);
         }
         const f = await call(publisher, "flip", {
@@ -524,6 +677,7 @@ async function runClaimed(
 async function writeProdManifest(
   deps: Pick<ProdPublishDeps, "bucket" | "prodBucket" | "now">,
   proved: ProvenanceResult,
+  files: Readonly<Record<string, ReleaseFile>>,
   v: {
     versionId: string;
     dataCommit: string;
@@ -536,11 +690,9 @@ async function writeProdManifest(
   if (!VERSION_ID_RE.test(v.versionId) || !SHA1_RE.test(v.dataCommit))
     throw new TypeError("bad version id or commit");
   const bySha = new Map<string, { size: number; content_type: string }>();
-  for (const f of Object.values(proved.release.files))
-    bySha.set(f.sha256, {
-      size: f.size,
-      content_type: f.content_type ?? "application/octet-stream",
-    });
+  // The job's checked copy (a null content type was refused before register).
+  for (const f of Object.values(files))
+    bySha.set(f.sha256, { size: f.size, content_type: f.content_type });
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   for (const [sha, f] of [...bySha].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const key = `${RELEASE_OBJECT_PREFIX}${sha}`;
@@ -576,6 +728,18 @@ async function writeProdManifest(
     build_epoch: v.epoch,
     created_at: new Date(created).toISOString(),
     int8_kernel: proved.provenance.int8_kernel,
+    // #1065 (the #1060 review): which verify run (and which A) this version
+    // came from, kept with the version itself — the DO row holding the proof
+    // is pruned after 30 days. Not a marker (`verify` stays removed: a
+    // manifest with it is never registered); read by no rule.
+    publisher_provenance: {
+      schema: proved.provenance.schema,
+      verify: { ...proved.provenance.verify },
+      source: { ...proved.provenance.source },
+      base_tip: proved.provenance.base_tip,
+      files_sha256: proved.provenance.files_sha256,
+      verdict_at: proved.provenance.verdict_at,
+    },
   };
   const text = `${JSON.stringify(manifest, null, 2)}\n`;
   const key = `releases/prod/${stamp(created)}-${v.versionId}.json`;

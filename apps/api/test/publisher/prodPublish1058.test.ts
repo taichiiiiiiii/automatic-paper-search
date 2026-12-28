@@ -32,12 +32,23 @@ import {
   ProdCommitClient,
   ProdRefGuardError,
 } from "../../src/publisher/prod-commit.js";
-import { type ProdPublishDeps, runProdPublish } from "../../src/publisher/prod-publish.js";
 import {
+  driveProdPublish,
+  type ProdPublishDeps,
+  type ProdPublishOutcome,
+  prodPublishRerunnable,
+  runProdPublish,
+} from "../../src/publisher/prod-publish.js";
+import {
+  emptyPublisherState,
+  enqueue,
   GATE_IDS,
   GATE_VERDICT_SCHEMA,
   PROD_REQUEST_STRAND_MS,
   type PublisherState,
+  type RuleContext,
+  tick,
+  type VersionRow,
 } from "../../src/publisher/rules.js";
 import type { ReleaseBucket } from "../../src/publisher/shadow-build.js";
 import { FakeGitHub } from "./fake-github.js";
@@ -525,6 +536,15 @@ describe("#1058: V's passed release → proof → register → commit → flip (
       data_commit: out.commit_sha,
     });
     expect(Object.hasOwn(m, "verify")).toBe(false);
+    // #1065: where the version came from stays with it (the DO row is pruned after 30 days).
+    expect(m.publisher_provenance).toEqual({
+      schema: v.verify_provenance!.schema,
+      verify: v.verify_provenance!.verify,
+      source: v.verify_provenance!.source,
+      base_tip: T,
+      files_sha256: v.verify_provenance!.files_sha256,
+      verdict_at: v.verify_provenance!.verdict_at,
+    });
     expect(alerts("job_failed")).toEqual([]);
   });
 
@@ -711,5 +731,459 @@ describe("#1058: a crash between steps has a forward path", () => {
     await pub.alarm();
     expect(state().requests["req-1"]?.status).toBe("published");
     expect(develop()).toBe(X);
+  });
+});
+
+// ---------------------------------------------------------------- #1065
+
+/** The driver's wait: the clock moves on and the DO's alarm runs (tick + repair). */
+const alarmSleep = async (ms: number) => {
+  clock += ms;
+  await pub.alarm();
+};
+const PATCH_DEVELOP = /\/git\/refs\/heads\/develop$/;
+const prodVersions = () => Object.values(state().versions).filter((v) => v.channel === "prod");
+const noFailureAlerts = () => {
+  for (const kind of [
+    "job_failed",
+    "prod_request_expired",
+    "code_drift_timeout",
+    "prod_commit_unresolved",
+  ])
+    expect(alerts(kind), kind).toEqual([]);
+};
+
+describe("#1065: a lost develop answer keeps the version (prod only)", () => {
+  it("unknown answer, X on develop: stays committing, the job waits, the repair flips X, published, no failure alert", async () => {
+    seedWorld();
+    gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502, apply: true });
+    const out = await runProdPublish(deps(), input());
+    expect(out).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "ref_update_unknown",
+      item_outcome: "deferred",
+    });
+    const X = develop()!;
+    expect(X).not.toBe(T);
+    const [v] = prodVersions();
+    expect(v?.state).toBe("committing");
+    expect(v?.publisher_commit).toBe(X);
+    const drove = await driveProdPublish(deps(), input(), { sleep: alarmSleep });
+    // The last run did nothing (the request was published by the repair): never `ok: true`.
+    expect(drove).toMatchObject({
+      ok: false,
+      stage: "enqueue",
+      error: "already_published",
+      driver: "ended",
+    });
+    const s = state();
+    expect(s.pointer.prod?.version_id).toBe(v!.version_id);
+    expect(s.requests["req-1"]?.status).toBe("published");
+    expect(develop()).toBe(X);
+    expect(refWrites()).toHaveLength(1);
+    noFailureAlerts();
+  });
+
+  it("unknown answer, X NOT on develop: the next run gives the version up and publishes once", async () => {
+    seedWorld();
+    gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502 });
+    const out = await runProdPublish(deps(), input());
+    expect(out).toMatchObject({ ok: false, error: "ref_update_unknown", item_outcome: "deferred" });
+    expect(develop()).toBe(T);
+    const first = prodVersions()[0]!;
+    const drove = await driveProdPublish(deps(), input(), { sleep: alarmSleep });
+    expect(drove).toMatchObject({ ok: true, state: "flipped", driver: "ended" });
+    if (!drove.ok) throw new Error("unreachable");
+    expect(drove.version_id).not.toBe(first.version_id);
+    expect(state().versions[first.version_id]?.state).toBe("abandoned");
+    expect(gh.commits.get(develop()!)!.parents).toEqual([T]);
+    expect(refWrites()).toHaveLength(2);
+    expect(state().requests["req-1"]?.status).toBe("published");
+    noFailureAlerts();
+  });
+});
+
+describe("#1065: a version in flight is found before the 30 minutes are checked", () => {
+  /** Claimed at minute 13, develop moved at minute 28, the DO never heard (crash). */
+  async function crashAfterDevelopAt28(): Promise<{
+    X: string;
+    register: Record<string, unknown>;
+  }> {
+    seedWorld();
+    clock = A_START + 13 * MIN;
+    let register: Record<string, unknown> | null = null;
+    const base = deps();
+    crashAt = "ref_updated";
+    await expect(
+      runProdPublish(
+        {
+          ...base,
+          publisher: async (op, body) => {
+            if (op === "register_version_internal") register = body as Record<string, unknown>;
+            return publisher(op, body);
+          },
+          between: (step) => {
+            if (step === "prepared") clock = A_START + 28 * MIN;
+          },
+        },
+        input(),
+      ),
+    ).rejects.toThrow();
+    revive();
+    clock = A_START + 31 * MIN; // the lease (minute 13 + 15) ran out
+    const X = develop()!;
+    expect(X).not.toBe(T);
+    return { X, register: register! };
+  }
+
+  it("re-run at minute 31: the job waits (no verify_request_expired, no alert); the repair publishes X", async () => {
+    const { X } = await crashAfterDevelopAt28();
+    const out = await runProdPublish(deps(), input());
+    expect(out).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "prod_version_in_flight",
+      item_outcome: "deferred",
+    });
+    expect(state().requests["req-1"]?.status).not.toBe("failed");
+    const drove = await driveProdPublish(deps(), input(), { sleep: alarmSleep });
+    expect(drove).toMatchObject({ ok: false, error: "already_published", driver: "ended" });
+    expect(state().requests["req-1"]?.status).toBe("published");
+    expect(develop()).toBe(X);
+    expect(refWrites()).toHaveLength(1);
+    noFailureAlerts();
+  });
+
+  it("the DO's register refuses `prod_version_in_flight` before the request's 30 minutes", async () => {
+    const { register } = await crashAfterDevelopAt28();
+    const c = await publisher("claim_request" as never, {
+      channel: "prod",
+      kind: "publish",
+      request_id: "req-1",
+    });
+    const claimed = (await c.json()) as Record<string, unknown>;
+    expect(claimed.in_flight).toMatchObject({ state: "committing" });
+    const r = await publisher("register_version_internal" as never, {
+      ...register,
+      lease_id: claimed.lease_id,
+      version_id: "v-20261228T023100Z-0a0b0c",
+    });
+    expect(r.status).toBe(409);
+    expect(((await r.json()) as { error?: string }).error).toBe("prod_version_in_flight");
+    expect(alerts("job_failed")).toEqual([]);
+  });
+});
+
+describe("#1065: a prod version left committing is told once", () => {
+  it("develop moved, the lease ran out, no later job: one prod_commit_unresolved, then a run settles it", async () => {
+    seedWorld();
+    crashAt = "ref_updated";
+    await expect(runProdPublish(deps(), input())).rejects.toThrow();
+    revive();
+    const X = develop()!;
+    clock += PROD_REQUEST_STRAND_MS - 2 * MIN;
+    await pub.alarm();
+    expect(alerts("prod_commit_unresolved")).toEqual([]);
+    clock += 3 * MIN;
+    await pub.alarm();
+    await pub.alarm();
+    clock += 20 * MIN;
+    await pub.alarm();
+    const once = alerts("prod_commit_unresolved");
+    expect(once).toHaveLength(1);
+    expect(once[0]!.detail).toContain(X);
+    // Not failed meanwhile (X may be public): the request still waits for a look.
+    expect(state().requests["req-1"]?.status).not.toBe("failed");
+    expect(alerts("prod_request_expired")).toEqual([]);
+    // The forward path: the next run looks X up on develop; the repair flips it.
+    const drove = await driveProdPublish(deps(), input(), { sleep: alarmSleep });
+    expect(drove).toMatchObject({ ok: false, error: "already_published", driver: "ended" });
+    expect(state().requests["req-1"]?.status).toBe("published");
+    expect(alerts("prod_commit_unresolved")).toHaveLength(1);
+    expect(alerts("job_failed")).toEqual([]);
+  });
+});
+
+describe("#1065: the job claims its own request's item", () => {
+  it("a shadow publish first in line is left untouched; the prod job publishes its own", async () => {
+    seedWorld();
+    const e = await publisher("enqueue_container" as never, {
+      kind: "publish",
+      channel: "shadow",
+      request_id: "shadow-run-other",
+      payload: { slug: "beta" },
+    });
+    expect(e.status).toBe(200);
+    const before = structuredClone(
+      Object.values(state().queue).find((i) => i.channel === "shadow")!,
+    );
+    const out = await runProdPublish(deps(), input());
+    expect(out).toMatchObject({ ok: true, state: "flipped" });
+    const after = Object.values(state().queue).find((i) => i.channel === "shadow")!;
+    expect(after).toEqual(before);
+    expect(ops).toContain("claim_request");
+    expect(ops).not.toContain("claim");
+    expect(ops).not.toContain("defer");
+  });
+
+  it("claim_request: closed at the DO's default; prod publish targets only; nothing else changes", async () => {
+    seedWorld();
+    newDo(STAGE3_CHANNELS);
+    const rows = new Map(storage.data);
+    const closed = await publisher("claim_request" as never, {
+      channel: "prod",
+      kind: "publish",
+      request_id: "req-1",
+    });
+    expect(closed.status).toBe(400);
+    expect(((await closed.json()) as { error?: string }).error).toBe("channel_not_allowed");
+    expect(new Map(storage.data)).toEqual(rows);
+    newDo();
+    for (const [body, error] of [
+      [{ channel: "shadow", kind: "publish", request_id: "req-1" }, "claim_target_not_prod"],
+      [{ channel: "prod", kind: "rebuild", request_id: "req-1" }, "bad_claim_target"],
+      [{ channel: "prod", kind: "publish", request_id: "bad id" }, "bad_claim_target"],
+    ] as const) {
+      const r = await publisher("claim_request" as never, body);
+      expect(r.status).toBe(400);
+      expect(((await r.json()) as { error?: string }).error).toBe(error);
+    }
+    const none = await publisher("claim_request" as never, {
+      channel: "prod",
+      kind: "publish",
+      request_id: "req-1",
+    });
+    expect(await none.json()).toMatchObject({ item: null, reason: "target_missing" });
+  });
+});
+
+describe("#1065: the driver re-runs the job until it ends, and adds no alert", () => {
+  it("V's run record came late: the first run hands the item back, the second publishes", async () => {
+    seedWorld();
+    const key = `shadow/shadow-1/${V_RUN}/manifest.json`;
+    const late = shadowBucket.data.get(key)!;
+    shadowBucket.data.delete(key);
+    const drove = await driveProdPublish(deps(), input(), {
+      sleep: async (ms) => {
+        shadowBucket.data.set(key, late);
+        await alarmSleep(ms);
+      },
+    });
+    expect(drove).toMatchObject({ ok: true, state: "flipped", runs: 2, driver: "ended" });
+    noFailureAlerts();
+  });
+
+  it("a run that threw (crash after claim) is re-run after the lease ran out and publishes", async () => {
+    seedWorld();
+    crashAt = "extend";
+    const drove = await driveProdPublish(deps(), input(), {
+      sleep: async () => {
+        if (crashAt !== null) revive();
+        await alarmSleep(16 * MIN);
+      },
+    });
+    expect(drove).toMatchObject({ ok: true, state: "flipped", runs: 2, driver: "ended" });
+    expect(refWrites()).toHaveLength(1);
+    noFailureAlerts();
+  });
+
+  it("stops at once: the closed default (no call at all) and a refusal (its one alert)", async () => {
+    seedWorld();
+    const { channels: _open, ...closed } = deps();
+    let slept = 0;
+    const sleep = async () => {
+      slept += 1;
+    };
+    const c = await driveProdPublish(closed, input(), { sleep });
+    expect(c).toMatchObject({ ok: false, stage: "closed", runs: 1, driver: "ended" });
+    expect(ops).toEqual([]);
+    seedWorld({ form: "release", aggregatesMatch: false });
+    const f = await driveProdPublish(deps(), input(), { sleep });
+    expect(f).toMatchObject({ ok: false, stage: "job", item_outcome: "failed", runs: 1 });
+    expect(alerts("job_failed")).toHaveLength(1);
+    expect(slept).toBe(0);
+  });
+
+  it("gives up without success or alert while another job holds the lease", async () => {
+    seedWorld();
+    await publisher("enqueue_container" as never, {
+      kind: "publish",
+      channel: "shadow",
+      request_id: "shadow-run-other",
+      payload: { slug: "beta" },
+    });
+    const held = await publisher("claim" as never, {});
+    expect(((await held.json()) as { item?: { channel?: string } }).item?.channel).toBe("shadow");
+    const nAlerts = state().alerts.length;
+    const drove = await driveProdPublish(deps(), input(), {
+      maxRuns: 3,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    });
+    expect(drove).toMatchObject({ ok: false, stage: "claim", error: "busy", runs: 3 });
+    expect(drove.driver).toBe("gave_up");
+    expect(state().alerts.length).toBe(nAlerts);
+    expect(repoWrites()).toEqual([]);
+  });
+
+  it("re-runs exactly the hand-backs and waits", () => {
+    const o = (x: Record<string, unknown>) => ({ request_id: "r", ...x }) as ProdPublishOutcome;
+    expect(
+      prodPublishRerunnable(o({ ok: false, stage: "job", error: "x", item_outcome: "retry" })),
+    ).toBe(true);
+    expect(
+      prodPublishRerunnable(o({ ok: false, stage: "job", error: "x", item_outcome: "deferred" })),
+    ).toBe(true);
+    expect(
+      prodPublishRerunnable(o({ ok: false, stage: "job", error: "x", item_outcome: "failed" })),
+    ).toBe(false);
+    expect(prodPublishRerunnable(o({ ok: false, stage: "claim", error: "busy" }))).toBe(true);
+    expect(
+      prodPublishRerunnable(o({ ok: false, stage: "claim", error: "channel_not_allowed" })),
+    ).toBe(false);
+    for (const stage of ["input", "closed", "enqueue"])
+      expect(prodPublishRerunnable(o({ ok: false, stage, error: "x" }))).toBe(false);
+    expect(prodPublishRerunnable(o({ ok: true, state: "flipped" }))).toBe(false);
+  });
+});
+
+describe("#1065: the tick's new rules touch only prod Container rows", () => {
+  const ctxAt = (now: number): RuleContext => ({
+    now,
+    newId: () => "0123456789abcdef",
+    channels: OPEN,
+  });
+
+  it("a shadow pending Container publish, an item-less prod request and a shadow committing version, all old: untouched, no alert", () => {
+    const s = emptyPublisherState();
+    const t0 = A_START;
+    expect(
+      enqueue(
+        s,
+        ctxAt(t0),
+        {
+          kind: "publish",
+          channel: "shadow",
+          request_id: "shadow-run-x",
+          payload: { slug: "beta" },
+        },
+        { container: true },
+      ).status,
+    ).toBe(200);
+    s.requests["req-orphan"] = {
+      request_id: "req-orphan",
+      status: "accepted",
+      failed_at: null,
+      published_at: null,
+      published_version_id: null,
+    };
+    s.timings["req-orphan"] = {
+      request_id: "req-orphan",
+      accepted_at: t0,
+      flipped_at: null,
+      attempts: 0,
+    };
+    s.versions["v-20261228T020000Z-000001"] = {
+      version_id: "v-20261228T020000Z-000001",
+      channel: "shadow",
+      kind: "publish",
+      state: "committing",
+      base_tip: "1".repeat(40),
+      data_commit: "1".repeat(40),
+      publisher_commit: "2".repeat(40),
+      build_epoch: 0,
+      queue_item_id: "q-none",
+      lease_id: "l-none",
+      request_id: "shadow-run-x",
+      manifest_key: null,
+      themes: ["beta"],
+      will_commit: true,
+      created_at: t0,
+      committed_at: null,
+      flipped_at: null,
+      flip_seq: null,
+      built_seq: 0,
+      gate: null,
+      container: true,
+    } as unknown as VersionRow;
+    const before = structuredClone(s);
+    tick(s, ctxAt(t0 + PROD_REQUEST_STRAND_MS + 60 * MIN));
+    expect(s.queue).toEqual(before.queue);
+    expect(s.requests).toEqual(before.requests);
+    expect(s.timings).toEqual(before.timings);
+    expect(s.versions).toEqual(before.versions);
+    expect(s.alerts).toEqual([]);
+  });
+
+  it("a prod request published by a SHADOW version does not close the prod item as published", () => {
+    const s = emptyPublisherState();
+    expect(
+      enqueue(
+        s,
+        ctxAt(A_START),
+        { kind: "publish", channel: "prod", request_id: "req-1", payload: { slug: "alpha" } },
+        { container: true },
+      ).status,
+    ).toBe(200);
+    s.requests["req-1"] = {
+      ...s.requests["req-1"]!,
+      status: "published",
+      published_version_id: "v-shadow",
+    };
+    s.versions["v-shadow"] = { version_id: "v-shadow", channel: "shadow" } as unknown as VersionRow;
+    tick(s, ctxAt(A_START + MIN));
+    expect(Object.values(s.queue)[0]?.state).toBe("pending");
+  });
+});
+
+describe("#1065: the remaining crash points", () => {
+  it("crash after the commit object, before the ledger: the next run publishes once from T", async () => {
+    seedWorld();
+    crashAt = "ledger_created";
+    await expect(runProdPublish(deps(), input())).rejects.toThrow();
+    revive();
+    expect(develop()).toBe(T);
+    clock += 16 * MIN;
+    const out = await runProdPublish(deps(), input());
+    expect(out).toMatchObject({ ok: true, state: "flipped" });
+    expect(refWrites()).toHaveLength(1);
+    expect(gh.commits.get(develop()!)!.parents).toEqual([T]);
+    noFailureAlerts();
+  });
+
+  it("crash after the flip, before done: the tick closes the item as published, no alert", async () => {
+    seedWorld();
+    crashAt = "done";
+    await expect(runProdPublish(deps(), input())).rejects.toThrow();
+    revive();
+    expect(state().requests["req-1"]?.status).toBe("published");
+    clock += 16 * MIN;
+    await pub.alarm();
+    const items = Object.values(state().queue).filter((i) => i.channel === "prod");
+    expect(items.map((i) => [i.state, i.outcome])).toEqual([["done", "published"]]);
+    noFailureAlerts();
+  });
+
+  it("the request fails meanwhile: prepare_commit refuses, develop does not move, one alert", async () => {
+    seedWorld();
+    const out = await runProdPublish(
+      deps({
+        between: (step) => {
+          if (step !== "manifest_written") return;
+          const rows = storage.data;
+          const r = rows.get("request:req-1") as Record<string, unknown>;
+          rows.set("request:req-1", { ...r, status: "failed", failed_at: clock });
+          newDo();
+        },
+      }),
+      input(),
+    );
+    expect(out).toMatchObject({ ok: false, stage: "job", item_outcome: "failed" });
+    expect(out.ok === false && out.error).toBe("verify_request_failed");
+    expect(develop()).toBe(T);
+    expect(refWrites()).toEqual([]);
+    expect(alerts("job_failed")).toHaveLength(1);
   });
 });
