@@ -13,7 +13,6 @@
 import { SERVED_EXACT_PATHS } from "@paperpilot/core/served-paths";
 import { describe, expect, it } from "vitest";
 import {
-  CONTAINER_OUTPUT_PROTECTED,
   claim,
   done,
   emptyPublisherState,
@@ -216,7 +215,7 @@ describe("#973 6 (D-57-21): Container aggregates must be GitHub's bytes off shad
   }
 
   it("counterexample: a lying aggregate (the release's _quality.json is not T's) is refused first", () => {
-    expect(CONTAINER_OUTPUT_PROTECTED).toBe(false);
+    // #1054: the tripwire constant is gone; the provenance rule refuses below.
     expect(containerOnProd({ aggregates_unverified: [QUALITY] })).toMatchObject({
       status: 409,
       body: { error: "aggregate_unverified", aggregates_unverified: [QUALITY] },

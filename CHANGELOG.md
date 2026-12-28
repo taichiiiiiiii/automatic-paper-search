@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — Publisher は prod 向けの Container の版を「別の verify の run が確かめた版」だけ受け取る（prod は閉じたまま）（Refs #1054）
+
+- 仮の止め（`CONTAINER_OUTPUT_PROTECTED`）をやめ、出どころの規則に置き換えた。prod の Container の publish の版は、Worker の仕事が影の R2 の DO が書いた記録（V の版と run の目録・`gate.json` の印・V が固定した sha256 で読み直した A の目録・object の中身）と GitHub の T から作った証を付けたときだけ登録・flip・修復に進む。証が無い・印が半分の版は今まで通り 409。影だけの機能・集計の食い違い・ファイルを消す版・縮むテーマ・background の A・依頼と違うテーマ・依頼から 30 分を過ぎた版（遅い V′ も）は断る（design 57 D-57-37）。
+- cursor の無い prod のロールバックが「変わらず」で終わるときは cursor を置かず知らせて閉じる。ロールバックの Vr は今は規則の外のまま（prod のロールバックの仕事は後の PR、D-57-38）。
+- prod は今まで通り閉じたまま（DO の channel は影だけ、develop への書き込みは commit の client が断る）。それを固定するテストを足した。
+
 ### Added — descendants の組を最初から S2 の先読みに渡すスイッチ（既定 off）と、時間の要約の欄（Refs #1037）
 
 - `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS=on` のとき、topic gate の pool（種の被引用の一覧）から descendants の段が見る子を先に予想し（数え・ログ・畳み込みの記録を変えない純粋な計算）、ancestors の walk の前に S2 の参考文献一覧の先読み（#669）へ優先度 2 で渡す。先読みは答えをためるだけで、同じ答えなら `lineage.json`・キャッシュ・数え・警告はバイト一致（off・先読みだけ・早めの先読みで比べるテスト）。既定は off、先読みが動くときだけ、offline の記録・再生では必ず off。

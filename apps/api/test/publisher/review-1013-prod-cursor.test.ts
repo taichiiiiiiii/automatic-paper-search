@@ -13,7 +13,7 @@
 //     `unchanged` on an empty channel (409 `unchanged_without_pointer`).
 //  4. `register_version_internal` on prod: a stale proof is 409 `cursor_moved`
 //     (no row), and the retry from a fresh claim registers.
-// Prod stays closed: STAGE3_CHANNELS = shadow, CONTAINER_OUTPUT_PROTECTED = false.
+// Prod stays closed: STAGE3_CHANNELS = shadow, the #1054 provenance rule.
 
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.js";
@@ -24,7 +24,6 @@ import {
 } from "../../src/durable/publisher-object.js";
 import {
   applyRepair,
-  CONTAINER_OUTPUT_PROTECTED,
   claim,
   done,
   donePublic,
@@ -381,9 +380,9 @@ describe("#1013: through the DO and the route (prod opened by injection only)", 
     return { bearer, internal };
   }
 
-  it("prod stays closed in this PR: shadow-only channels, the output tripwire still false", async () => {
+  it("prod stays closed in this PR: shadow-only channels (the #1054 provenance rule replaced the tripwire)", async () => {
     expect(STAGE3_CHANNELS).toEqual(["shadow"]);
-    expect(CONTAINER_OUTPUT_PROTECTED).toBe(false);
+    // #1054: the tripwire constant is gone; the provenance rule refuses below.
     const { bearer } = setup();
     expect((await bearer("enqueue", { kind: "ingest", channel: "prod" })).status).not.toBe(200);
   });
