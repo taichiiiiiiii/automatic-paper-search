@@ -82,7 +82,7 @@ automatic-paper-search/
 ├── legacy/redirect/   # 旧 GitHub Pages 用の転送サイト（legacy-redirects.yml が公開）
 ├── docs/              # design/（40〜45）、migration/（p5-runbook・safety-contracts）。配信はしない
 └── .github/
-    ├── workflows/     # Node の workflow 25 本（下の表。使い捨ての stage0-s2-probe・pacer-measure を含む）
+    ├── workflows/     # Node の workflow 27 本（下の表。使い捨ての stage0-s2-probe・pacer-measure を含む）
     └── actions/setup-pnpm/   # Node 24 + corepack + frozen install の共通 action（CI 用。ローカルは Node 22 以上）
 ```
 
@@ -380,14 +380,14 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 - **Groq の遮断器:** `lineage/llm/groq.ts` は使えない応答（200 以外・JSON でない本文・空の choices・空の content）が 3 回続くと遮断し、以後は API を呼ばずにヒューリスティックへ落ちる。成功で数え直す。
 - **プロンプトの質:** `lineage/llm/base.ts` の `CLASSIFY_SYSTEM_PROMPT` はテンプレ文の翻訳を禁じる。テンプレ的な根拠は分類結果として受け取らない。テンプレを足すときは両方を同時に直す。
 - **分類キャッシュ:** `data/state/lineage-cache/classifications.json` を全 builder で共有する。書く直前にディスクから読み直して合わせ、ロック（`apps/pipeline/src/shared/lock.ts`）と原子的な置き換えで書く。
-- **並列依頼:** concurrency group を使うのは `queue: max` 付きだけにする（`queue` の無い group は pending を 1 件しか持たず、古い依頼を落とす）。現状は 8 本: `pages-release`・`pages-rollback-apply`（同じ group で FIFO。既定の `single` だと古い待ちがキャンセルされるため）、`collect-weekly`・`conference-on-demand`・`theme-on-demand`（`pages-release` を呼ぶジョブを `cancel-in-progress: false` + `queue: max` で直列化）、`regen-themes`・`regen-retry`（同じ group `regen-themes` を共有）、`theme-feeds`（CPU gate の再 dispatch が押し出されないようにするため #945）。生成ジョブは書き込み権限を持たず、promote が最新 `develop` に対して許可パスと base SHA を検査して CAS で入れる。
+- **並列依頼:** concurrency group を使うのは `queue: max` 付きだけにする（`queue` の無い group は pending を 1 件しか持たず、古い依頼を落とす）。現状は 9 本: `pages-release`・`pages-rollback-apply`・`cf-shadow-preview`（同じ group で FIFO。既定の `single` だと古い待ちがキャンセルされるため）、`collect-weekly`・`conference-on-demand`・`theme-on-demand`（`pages-release` を呼ぶジョブを `cancel-in-progress: false` + `queue: max` で直列化）、`regen-themes`・`regen-retry`（同じ group `regen-themes` を共有）、`theme-feeds`（CPU gate の再 dispatch が押し出されないようにするため #945）。例外は手動・配備の 2 本で、どちらも自分専用の group を持つ: `pipeline-deploy`（待ちは最新の 1 件だけ残り、始まった時点の develop の先端を配る #1043）と `pipeline-prune-images`（#1049。`pipeline-deploy` の group は共有しない。待っている配備を取り消すため）。生成ジョブは書き込み権限を持たず、promote が最新 `develop` に対して許可パスと base SHA を検査して CAS で入れる。
 - **監査:** `auditThemeSeedsCli.ts`・`auditLineageQualityCli.ts`。`data-audit.yml` が該当パスの push/PR で走る。
 
 ---
 
 ## CI / GitHub Actions
 
-`.github/workflows/` の Node workflow は 25 本（使い捨ての `stage0-s2-probe`・`pacer-measure` を含む）。どれも `permissions: {}` を最上位に置き、ジョブに最小権限を付ける。action は commit SHA で固定し、`./.github/actions/setup-pnpm` で Node 24 と依存を入れる。dispatch 入力は `env:` 経由でだけシェルに渡し、全体一致の正規表現と改行の拒否で検査する。
+`.github/workflows/` の Node workflow は 27 本（使い捨ての `stage0-s2-probe`・`pacer-measure` を含む）。どれも `permissions: {}` を最上位に置き、ジョブに最小権限を付ける。action は commit SHA で固定し、`./.github/actions/setup-pnpm` で Node 24 と依存を入れる。dispatch 入力は `env:` 経由でだけシェルに渡し、全体一致の正規表現と改行の拒否で検査する。
 
 🔴 **トリガ表** — 名前から推測せず `on:` 節を確かめること。
 
@@ -399,6 +399,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `pages-release` | | | | | `workflow_call` のみ（reusable） |
 | `pages-rollback` | | | | ✅（`ROLLBACK` 確認） | `pages-rollback-apply` を呼ぶ |
 | `pages-rollback-apply` | | | | | `workflow_call` のみ（`pages-rollback` が呼ぶ。`paperpilot-pages-production` group を持つ） |
+| `cf-shadow-preview` | | | | ✅ のみ（`develop` から。`confirm: cf-shadow`） | `deploy`・`stop`・`cleanup`（#1025）。影の版を Pages の preview `cf-shadow`（`https://cf-shadow.paperpilot.pages.dev`）で見る。`pages-release` と同じ group `paperpilot-pages-production`（`queue: max`）で本番の配備と同じ列。本番の設定と応答が前後で同じことを確認して終わる。終わりは `cleanup` |
 | `e2e` | ✅ `develop`（paths） | ✅ `develop`（paths） | | ✅ | Playwright 3 エンジン |
 | `lighthouse` | ✅ `develop`（paths） | ✅（paths） | ✅ `0 2 * * 1` | ✅ | |
 | `container-image` | | ✅（paths） | | ✅ | design 56 段階 2。`docker/pipeline/Dockerfile` を build し、秘密が入っていないこと・非 root で動くこと・ネットワークなしで CLI と埋め込みモデルが読めることを確かめる（image は push しない） |
@@ -407,13 +408,14 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `conference-watch` / `theme-feeds` | | | | ✅ のみ | 月曜（UTC）に Worker の Cron Trigger（`apps/api/wrangler.jsonc` の `30 0 * * *`、`watchdog/scheduled.ts`）が dispatch（`theme-feeds` は `days=45`） |
 | `alert` | | | | ✅ のみ | Worker の cron が問題の集合が変わったとき（解消時は resolved）と、同じ問題が続く間は 7 日ごとに dispatch。`prod-e2e` も失敗・回復時に dispatch（channel `prod-e2e`） |
 | `collect-weekly` / `collect-daily-watch` / `regen-themes` / `theme-on-demand` / `conference-on-demand` / `conference-lineage-regen` | | | | ✅ のみ | |
-| `pipeline-deploy` | | | | ✅ のみ（`develop` だけ） | design 56 段階 2。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy し、GitHub の secret から Worker の secret を写す。何も有効にしない |
+| `pipeline-deploy` | （✅）`develop`（paths）。変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` が `on` のときだけ配る | | | ✅（`develop` だけ） | design 56 段階 2・design 57 §19.6（#1043）。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy する。GitHub の secret から Worker の secret を写すのは手動のときだけ。何も有効にしない |
+| `pipeline-prune-images` | | | | ✅ のみ（`develop` だけ） | #1049。pipeline の古い Container image を消す。既定は一覧だけで、`delete` を入れたときだけ消す |
 | `pacer-measure` | | | | ✅ のみ | design 56 段階 1 の使い捨ての測定。公開済みの 1 テーマを全体 Pacer の on/off で作り直し、S2・arXiv の送信間隔と出力を比べる（公開はしない） |
 | `snapshot-capture` | | | | ✅ のみ | design 56 段階 2 の受け入れ (1)（#849）。監査済みテーマを offline snapshot に固め、runner でネットワークなしに再生してバイト一致を確かめる。`upload=true` で pipeline Worker 経由で非公開の R2 に置く（公開はしない） |
 | `legacy-redirects` | | | | ✅（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
 
 - **GitHub の `schedule` を持つのは `lighthouse`・`prod-e2e` の 2 本。** 見張りの通知・新しい回の検知・テーマの新着フィード・作り直しの再試行（`regen-retry`、毎日）は Worker の cron が dispatch する（GitHub の schedule は遅れ、60 日使わないと止まるため）。カタログは自動では更新されない。更新は dispatch で明示的に回す。
-- `tests.yml`: tracked な `*.py` が 0 件か → Biome → typecheck → web build → test（skip は warning）→ `validate bundle`。
+- `tests.yml`: tracked な `*.py` が 0 件か → Biome → typecheck → 本番 Worker の `wrangler deploy --dry-run`（#1025。`PublisherPointer` の entrypoint が束にあり、Pages の Function のコード（`ThemeDataServer`・`PP_THEME_FUNCTION`・`x-pp-manifest-key`）が無いこと）→ web build → test（skip は warning）→ `validate bundle`。
 - `data-audit.yml`: `data/published/themes/*/lineage.json`・`themes-manifest.json`・`data/published/*/lineage.json`・関連 builder/auditor の変更で 2 つの監査を走らせる。
 - `pages.yml`: `data/published/**`・`data/config/conference-copy/**`・`apps/web/**`・`packages/core/**`・`schemas/**`・lockfile・`apps/pipeline/src/release/**` などの push で、`source_sha: github.sha` を `pages-release.yml` に渡す。
 - 収集の 2 本は collector を `--fail-on-errors` で起動する（取得元・出力・状態ファイルの失敗、不完全なキーワード、有効な取得元なしで exit 1）。シグナルの劣化は失敗にせず run_history の `degraded_signals` に残す。daily-watch は失敗時もコミット step を走らせ、`data/inputs/daily`・`data/state/seen_ids.daily.json`・`data/state/run_history.daily.jsonl` を `release/cli.ts commit-push` で入れる（入れないと同じヒットを再通知する）。weekly は失敗時に `data/state/run_history.jsonl` を artifact に残す。
@@ -430,10 +432,10 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `PAPERPILOT_GROQ_API_KEY` | regen-themes、theme-on-demand、collect-weekly、pacer-measure、snapshot-capture | Groq（家系図分類。テーマは `PAPERPILOT_LINEAGE_LLM=on` のときだけ読む） | ✅ |
 | `PAPERPILOT_S2_API_KEY` | regen-themes、theme-on-demand、collect-weekly、conference-lineage-regen、stage0-s2-probe、pacer-measure、snapshot-capture、pipeline-deploy | Semantic Scholar | ✅ |
 | `PAPERPILOT_OPENALEX_API_KEY` | regen-themes、theme-on-demand、theme-feeds、collect-weekly、collect-daily-watch、pacer-measure、snapshot-capture、pipeline-deploy | OpenAlex の API キー（無ければ鍵なしの共有枠） | ✅ |
-| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | pages-release、pages-rollback-apply | environment `cloudflare-pages-deploy`（develop のみ）の secret | ✅ |
+| `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | pages-release、pages-rollback-apply、cf-shadow-preview | environment `cloudflare-pages-deploy`（develop のみ）の secret | ✅ |
 | `PAPERPILOT_PACER_TOKEN` | theme-on-demand、regen-themes、collect-weekly、conference-lineage-regen、pacer-measure、snapshot-capture、pipeline-deploy | 全体 Pacer（design 56 段階 1）の認証トークン。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
 | `PAPERPILOT_PIPELINE_TOKEN` | pipeline-deploy、snapshot-capture | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy` が Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ）。`snapshot-capture` は snapshot を置くときに読む | ✅ |
-| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | pipeline-deploy | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。無ければ deploy の前に止まる） | ✅ |
+| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | pipeline-deploy、pipeline-prune-images | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。無ければ deploy の前に止まる） | ✅ |
 | `PAPERPILOT_INGEST_TOKEN` | regen-themes、theme-feeds、collect-weekly | 段階 3 の取り込みの影（#964）の bearer。Worker `paperpilot-themes` の secret `PUBLISHER_INGEST_TOKEN` と同じ値で、`ingest-shadow` の job の投稿の step の env にだけ渡す。job は変数 `PAPERPILOT_INGEST_SHADOW` がちょうど `on` のときだけ動く（2026-12-26 に `on` を設定済み。job は動いている） | ✅ |
 | `PAPERPILOT_GEMINI_API_KEY` | regen-themes、theme-on-demand、pacer-measure | 予備の分類器（任意） | 未登録 |
 | `S2_API_KEY` | collect-weekly、conference-lineage-regen | 旧名の予備（`PAPERPILOT_S2_API_KEY` が空のとき。任意） | 未登録 |
@@ -444,11 +446,11 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `SLACK_WEBHOOK_URL` | collect-daily-watch | 通知と失敗通知（任意） | 未登録 |
 | `LHCI_GITHUB_APP_TOKEN` | lighthouse | 任意 | 未登録 |
 
-- `cloudflare-pages-deploy`: deploy と rollback のジョブだけが使う。develop のみ許可。
+- `cloudflare-pages-deploy`: deploy と rollback（と `cf-shadow-preview` の `preview`）のジョブだけが使う。develop のみ許可。
 - `cloudflare-pages-production`: secret なし。どのジョブも `environment:` に書かない。`record` ジョブが REST API で書く「正常に出た SHA の台帳」。ジョブに `environment:` を書くと smoke の前に成功扱いの Deployment ができてしまうので、名前を分けている。
-- `cloudflare-pipeline-deploy`: `pipeline-deploy` の deploy のジョブだけが使う（`develop` だけ）。secret `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`（2026-12-23 登録。Containers Edit・Workers Scripts Edit、90 日。無ければ deploy の前に止まる）。
+- `cloudflare-pipeline-deploy`: `pipeline-deploy` の deploy のジョブと `pipeline-prune-images` だけが使う（`develop` だけ）。secret `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`（2026-12-23 登録。Containers Edit・Workers Scripts Edit、90 日。無ければ deploy の前に止まる）。
 - `github-pages`: `legacy-redirects.yml` だけが使う。
-- リポジトリの変数（secret ではない。`gh variable list` で名前一覧を見る）: `PAPERPILOT_PACER_URL`（全体 Pacer の Worker の origin。`https`。`PAPERPILOT_PACER_TOKEN` と両方あるときだけ全体 Pacer が有効）・`PAPERPILOT_ARXIV_HTML`・`PAPERPILOT_CROSSREF_REFERENCES`・`PAPERPILOT_DBLP_VENUES`（登録済み）。`PAPERPILOT_INGEST_SHADOW` は段階 3 の取り込みの影のスイッチ（ちょうど `on` のときだけ `regen-themes`・`theme-feeds`・`collect-weekly` の `ingest-shadow` job が動く）。**`on` を設定済み**（2026-12-26 10:43:57Z。`gh variable list` で `on` を確認。消せば job は skip）。未登録の `PAPERPILOT_ARXIV_HTML_MAX_FETCHES`・`PAPERPILOT_GROQ_RPM`・`PAPERPILOT_LINEAGE_LLM`・`PAPERPILOT_S2_DESCENDANT_SEARCH` は workflow が参照するだけの任意の変数（空なら CLI の既定値。`PAPERPILOT_LINEAGE_LLM` は既定で `off`）。
+- リポジトリの変数（secret ではない。`gh variable list` で名前一覧を見る）: `PAPERPILOT_PACER_URL`（全体 Pacer の Worker の origin。`https`。`PAPERPILOT_PACER_TOKEN` と両方あるときだけ全体 Pacer が有効）・`PAPERPILOT_ARXIV_HTML`・`PAPERPILOT_CROSSREF_REFERENCES`・`PAPERPILOT_DBLP_VENUES`（登録済み）。`PAPERPILOT_INGEST_SHADOW` は段階 3 の取り込みの影のスイッチ（ちょうど `on` のときだけ `regen-themes`・`theme-feeds`・`collect-weekly` の `ingest-shadow` job が動く）。**`on` を設定済み**（2026-12-26 10:43:57Z。`gh variable list` で `on` を確認。消せば job は skip）。`PAPERPILOT_PIPELINE_AUTO_DEPLOY`（#1043。`on` のときだけ develop への push で pipeline を配る）は未登録。未登録の `PAPERPILOT_ARXIV_HTML_MAX_FETCHES`・`PAPERPILOT_GROQ_RPM`・`PAPERPILOT_LINEAGE_LLM`・`PAPERPILOT_S2_DESCENDANT_SEARCH` は workflow が参照するだけの任意の変数（空なら CLI の既定値。`PAPERPILOT_LINEAGE_LLM` は既定で `off`）。
 - `PAPERPILOT_REPLAY_SHADOW` は段階 3 の P の再生（GitHub の promote commit P を Container のゲートの再生の形 `gate.mode: "replay"` で掛け直して比べ、受け入れ A1 を数える。#992・#994、design 57 D-57-24 ★a）のスイッチで、取り込みの影の `PAPERPILOT_INGEST_SHADOW` とは別。ちょうど `on` のときだけ、`theme-on-demand`・`conference-on-demand`・`conference-lineage-regen` の promote の後に、見るだけの job `ingest-shadow`（`continue-on-error`。promote・release・公開は待たない）が P を Publisher に知らせる。テーマの P は `GET /api/publisher/state` の `replay.pending` に出て、再生の run と運用者の `replay-verdict`（下の API の節）で比べる（会議の P は再生しない。取り込みの影の行として数える）。**`on` を設定済み**（2026-12-26 15:23:39Z。`gh variable list` で `on` を確認。消せば job は skip）。
 - Worker `paperpilot-themes` の secret（Cloudflare 側。`wrangler secret list --name paperpilot-themes` で名前だけ確かめる。2026-12-27 時点）:
 
@@ -503,6 +505,7 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 - **KV の操作（承認が要る）:** `wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f <key> <value> --remote`。wrangler 4 は既定でローカルに書く場合があるので `--remote` を付け、`wrangler kv key get --remote` で読み戻し、`/api/health` で確かめる。各段の値と記録は `docs/migration/p5-runbook.md`。
 - **見張り（Worker の cron、1 日 1 回 09:30 JST）は枠の Durable Object にも届くか確かめる**（#546、`watchdog/checks.ts` の `checkQuotaDurableObject`）。送るのは読むだけの `/inflight/peek` だけ。`/consume`（書き込み）だけの障害は見逃し得る。
 - D1 はまだ使っていない（P6 の項目）。
+- **`PublisherPointer`（#1012・#1017、D-57-30）:** 本番 Worker `paperpilot-themes` の名前つき entrypoint（`src/pointer-entrypoint.ts`。`src/index.ts` が export）。Pages Function の service binding `PUBLISHER_POINTER`（`{service: "paperpilot-themes", entrypoint: "PublisherPointer"}`）からだけ呼べる読み口で、インターネットの URL は無い（`app.ts` の表に足さない。`apps/api/wrangler.jsonc` にも書かない）。`GET /pointer?channel=shadow` に `{version_id, manifest_key}` だけを `no-store` で答える（指し先が無ければ 404、DO が読めなければ 503）。段階 3 では `cf-shadow` の preview にだけ binding を付ける（`pages-function/preview.ts`）。`tests.yml` の dry-run はこの entrypoint が束にあることを確かめる
 - **段階 3 の Publisher の運用者の仕事**（`PUBLISHER_ENABLED` がちょうど `1` の間だけ。Bearer = `PUBLISHER_TOKEN`。それ以外は 404。鍵が未設定なら 503、Bearer が違えば 401）: `POST /api/publisher-jobs/shadow-build`（theme build の影の run の版を DO に渡して `cf/shadow` に commit し、影の channel を切り替える）・`ingest-verdict`（取り込みの形の run を DO に渡して `cf/shadow` に commit し、cursor を T に進める。変わらなければ commit しない）・`replay-verdict`（P の再生の run の判定と版を GitHub の P と比べて、P ごとに 1 行を DO に記録する。何も commit しない）・`rollback-run`（影のロールバックの項目を最後まで実行する）。どれも develop には書かない（commit は `cf/shadow` だけ）。同じ route の `ingest` は Workflow 側の取り込みの影（Bearer = `PAPERPILOT_INGEST_TOKEN`）で、運用者の仕事ではない。`GET /api/publisher/state` は同じ Bearer で保護される（読むだけ）。
   手順は `docs/migration/p5-runbook.md` の「運用: 段階 3 の theme-build の影」「運用: 段階 3 の取り込みの仕事を Container のゲートで確かめる」「運用: 段階 3 の A1 を数える」「運用: 段階 3 の A3・A4・A5 の練習」。
 
@@ -603,4 +606,4 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 ---
 
-*最終更新: 2026-12-27（リポジトリの変数 `PAPERPILOT_REPLAY_SHADOW` と段階 3 の Publisher の運用者の仕事 4 つを追加。前回 2026-12-26: Secrets の表に段階 3 の Publisher の secret・取り込みトークン・`PAPERPILOT_INGEST_SHADOW` を反映。同日: `PUBLISHER_ENABLED=1`・`PAPERPILOT_INGEST_SHADOW=on` を「設定済み」に直す。同日: `queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
+*最終更新: 2026-12-28（workflow 27 本・`pipeline-prune-images`・`pipeline-deploy` の push・`cf-shadow-preview`・`PublisherPointer`・`tests.yml` の dry-run を追加。前回 2026-12-27: リポジトリの変数 `PAPERPILOT_REPLAY_SHADOW` と段階 3 の Publisher の運用者の仕事 4 つを追加。前回 2026-12-26: Secrets の表に段階 3 の Publisher の secret・取り込みトークン・`PAPERPILOT_INGEST_SHADOW` を反映。同日: `PUBLISHER_ENABLED=1`・`PAPERPILOT_INGEST_SHADOW=on` を「設定済み」に直す。同日: `queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*

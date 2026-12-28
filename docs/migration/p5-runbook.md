@@ -1328,7 +1328,7 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
    ```
    作った commit の SHA を #999 に記録する。`cf/shadow` は配られない（Pages・Worker に出ない）。
 3. 翌朝 00:30 UTC（09:30 JST）の毎日の検査の後: watchdog の issue に「【Publisher の毎日の検査】」の行、`GET /api/publisher/state` の `daily_check.open_findings` に、その commit の知らせ（P の外のパス `apps/drill/…`、台帳に無い App の commit、`cf/shadow` の first-parent の台帳に無い commit）が出る。**合格: その commit の SHA の知らせが出ること**。出なければ #999 に記録（検査の穴）。
-   - **2026-12-27 の結果**: 手順 1 は合格（App の commit `7f805adc` が毎日の検査の issue #1004 に 2 行として出た。#999 のコメントの確かめ方 1〜5 のうち）。手順 2〜5（`/api/publisher/state` の `daily_check` の確認と `ack_daily_findings`）は未了（`PUBLISHER_TOKEN` が要る）。
+   - **2026-12-27 の結果**: 手順 1 は合格（App の commit `7f805adc` が毎日の検査の issue #1004 に 2 行として出た。#999 のコメントの確かめ方 1〜5 のうち）。手順 2〜5 も 2026-12-28 に済み（2 件の知らせと、翌日の `findings_acked` の知らせを `ack_daily_findings` で閉じ、`open_findings` は空）。
 4. 片付け: ファイルは次の影の commit（取り込み・theme build・ロールバックの Vr。どれも T の木から作る）で `cf/shadow` の先端から消える。commit は `cf/shadow` の歴史に残る（force-push しない。force-push は検査の別の知らせになる）。知らせを確かめたら `POST /api/publisher/ack_daily_findings` に `{"keys":[…その commit の key…],"reason":"A4 drill (#999): 人工の commit <sha> を検査が見つけたことを確認"}`。次の回に出る `findings_acked` の知らせも同じ手順で閉じる。
 
 ## 運用: 段階 3 の影の preview（`cf-shadow`、#1025、PR8f-2）
