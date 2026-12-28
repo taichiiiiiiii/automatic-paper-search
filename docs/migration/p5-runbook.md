@@ -704,6 +704,7 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 
 1. **先に develop を直すか止める。** 悪い変更を revert するか、直せるまで merge と、データを push する workflow の実行を止めて（凍結）から、ロールバックする。
 2. ロールバックする: `gh workflow run pages-rollback.yml --ref develop -f target_sha=<記録済みの成功したデプロイの sha> -f confirm=ROLLBACK`
+   - 今より前の版も選べます（#1077 で直した。それまでは今の版しか通らなかった）。選び方と確かめ方は下の「練習 B」の手順 1・2。
 3. **develop が直ったら `pages.yml` を手で実行する**: `gh workflow run pages.yml --ref develop`。取り消した release のデータは、誰かが release を動かすまで公開されません。bot が `GITHUB_TOKEN` で行う push では `pages` の run が起きないので、待っていても出ません。revert の push で起きた `pages` の run も、待ちのままならロールバックが取り消します。
 
 ### 取り消しの試し（読むだけ）
@@ -727,6 +728,109 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 - ☐ `cancel_pending` が失敗した場合は要約にその旨が出る。ロールバックは続くので、待ちの release を手で確かめる。
 - ☐ watchdog: 取り消しの記録（notice）がある `pages` / `regen-themes` / `theme-feeds` の `cancelled` は知らせない。記録の無い `cancelled` は知らせる。
 - ☐ 後始末: 凍結を解き、`pages.yml` を実行して、本番が develop の内容に戻ったことを確かめる。取り消した run のデータが含まれることも確かめる。
+
+### 練習 B: 前の版へ 1 回戻し、最新へ帰る（#1077。☐ オーナーの承認。本番が実際に切り替わる）
+
+目的は、`pages-rollback.yml` が本物の Cloudflare で最後まで動くことの確かめ（2026-12-28 の時点で実行は 0 回）。上の確認表のうち、待ちの run の取り消しと theme-on-demand の項目は、列を空にして行うこの練習では起きない。
+
+**読み手に見えるもの**: 戻してから最新へ帰るまでの間、前の版のサイトが出る。手順 2 で差が無い版を選ぶので、中身は同じに見える。止まる時間は無い見込み（Cloudflare が配る版を切り替えるだけ）。帰りの `pages.yml` は約 8 分（2026-12-28 の実測 8 分 14 秒）。
+
+**0. 前提**
+
+- #1077 の PR が merge 済みで、その merge で起きた `pages` の run が成功している（`pages*.yml` を変える merge は本番の release を起こす）。
+- 09:30 JST（00:30 UTC）の Cron の前後と月曜の朝を避ける。終わるまで develop に merge しない。
+- 訪問者の依頼は止めなくてよい。途中で新しいテーマが公開されたら本番は最新に戻るので、手順 7 の確かめだけして終わり、練習は別の日にやり直す。
+
+**1. 戻し先を選ぶ**（develop の checkout で、`git fetch origin` の後）
+
+```bash
+R=taichiiiiiiii/automatic-paper-search; SITE=https://paperpilot.pages.dev
+gh api "repos/$R/deployments?environment=cloudflare-pages-production&per_page=5" \
+  --jq '.[] | [.created_at, .sha, .payload.release_kind, .payload.cf_deployment_id] | @tsv'
+CUR=<1 行目の sha>   BACK=<CUR と違う、いちばん新しい sha>   CFB=<BACK の行の cf_deployment_id>
+curl -s $SITE/_paperpilot-deployment.json      # source_sha が CUR
+SERVED=(data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json)
+git diff --stat $CUR origin/develop -- "${SERVED[@]}"  # 空（空でなければ、帰りに新しい変更も一緒に出る。先に pages.yml を流す）
+```
+
+**2. 今の版と戻し先を比べる**（読むだけ）
+
+```bash
+git diff --stat $BACK $CUR -- "${SERVED[@]}"
+pnpm exec tsx apps/pipeline/src/release/cli.ts validate smoke https://${CFB%%-*}.paperpilot.pages.dev $BACK \
+  --expect-404 /__pp_smoke_missing__/ --expect-redirect /iclr-2026/lineage.html=/iclr-2026/lineage/
+for s in $CUR $BACK; do
+  run=$(gh api "repos/$R/actions/artifacts?name=cf-pages-$s" --jq '.artifacts[0].workflow_run.id')
+  gh run download $run -R $R -n cf-pages-$s -D cmp/$s
+done
+diff -rq cmp/$BACK cmp/$CUR | grep -vE '(\.html|/index\.txt) differ$'
+```
+
+- 合格: smoke が通る（戻し先がまだ Cloudflare にあり、戻した後と同じ検査に通る）。`diff` に残るのは `_paperpilot-deployment.json`、`_next/static/<ビルドの id>`、`webpack-*.js` だけ（HTML と `index.txt` はビルドの id が入るので毎回違う）。
+- JSON・CSS・ほかの js・`_headers`・`_redirects` が違えば、読み手に見える差がある。その差を承認のコメントに書くか、別の版を選ぶ。
+- 成果物は 14 日で消える。無ければ `git diff` で決める。
+- 例（2026-12-28）: `BACK=cc6991f3…`・`CUR=ccee0de8…` は、上の 3 種類と HTML・`index.txt` のほかに差が無かった。
+
+**3. 列が空なのを見る**
+
+```bash
+for s in in_progress queued pending waiting; do gh run list -R $R --status $s -L 20; done
+```
+
+`pages`・`theme-on-demand`・`regen-*`・`theme-feeds`・`collect-*`・`conference-*` が無いこと。上の「取り消しの試し」も流し、`would cancel` が無いこと。
+
+**4. ☐ 承認（ここまでは読むだけ。ここから本番が変わる）**
+
+Issue #1077 に `BACK`・`CUR`・手順 2 の差・始める時刻を書き、**オーナーが「練習 B を承認」と答えるまで進まない。** environment に承認者の設定は無いので、次の命令を打てばそのまま本番が切り替わる。
+
+**5. 戻す**
+
+```bash
+gh workflow run pages-rollback.yml -R $R --ref develop -f target_sha=$BACK -f confirm=ROLLBACK
+gh run list -R $R --workflow pages-rollback.yml -L 1     # RUN=<id>
+gh run watch $RUN -R $R
+```
+
+- **やめるなら**、`apply / rollback` の「Roll back to the known-good Cloudflare deployment」が始まる前に `gh run cancel $RUN -R $R`。本番は変わっていない。
+- その step の後は取り消さない（本番は切り替わり、記録だけが欠ける）。すぐ手順 7 で最新へ帰る。
+- 赤くなったら、まず `curl -s $SITE/_paperpilot-deployment.json` で今どちらの版かを見て、下の表へ。
+
+**6. 戻ったことを確かめる**
+
+- `_paperpilot-deployment.json` の `source_sha` が `BACK`。トップ・テーマの一覧・テーマを 1 つ、ブラウザで開く。
+- 手順 1 の一覧の 1 行目が `BACK` で `rollback`。その id の `gh api repos/$R/deployments/<id>/statuses --jq '[.[].state]'` が `["success"]`。
+- 記録の `cf_deployment_id` が `CFB` と同じか新しい id かを #1077 に書く（Cloudflare の答えの形はこの練習で初めて分かる）。
+- `prod-e2e` は自動で始まる。成功を待たずに手順 7 へ進んでよい（後の run が前の run を取り消す）。
+
+**7. 最新へ帰る**
+
+```bash
+gh workflow run pages.yml -R $R --ref develop
+```
+
+- `pages` の run が成功し、`source_sha` が `git rev-parse origin/develop`、一覧の 1 行目がその sha で `normal`、続く `prod-e2e` が成功。
+- **`pages-rollback.yml` で帰るのは、`pages.yml` が失敗したときだけ**（`target_sha=$CUR`）。記録が `rollback` になり、見張りの「本番の遅れ」が 24 時間黙る。原因を直したら `pages.yml` を流して終える。
+- どちらも動かなければ、Cloudflare の画面（Pages → `paperpilot` → Deployments → `CUR` の版 → Rollback to this deployment）。GitHub には記録されない。
+
+**8. 記録**: 各手順の時刻と run の id を #1077 に書き、develop への merge を再開する。次の日の 09:30 JST の後、見張りの Issue に `prod-lag` が無いことを見る。
+
+### 戻すときに止まりうる所（#1077 で全部の道を読んだ結果）
+
+| 所 | 止まる条件 | 本番 | すること |
+|---|---|---|---|
+| 戻し先の確かめ | 記録が無い版（smoke か `full-validation` が赤だった release）、develop に無い sha | 変わらない | 別の版を選ぶ |
+| 同上 | 90 日より前の版。GitHub は古い状態を 90 日で消すので、`inactive` だけが残り、成功した証が無くなる | 変わらない | 新しい版を選ぶ。どうしても要るなら Cloudflare の画面 |
+| `cf-verify-deployment` | 版が Cloudflare から消えた（公式には、30 日より前で、プレビューも数えた新しい 100 件の外なら消える）、token の失効 | 変わらない | 新しい版を選ぶ・token を直す |
+| 列で待つ | 始まった release と theme-on-demand の release が先に終わる | まだ変わらない | 待つ |
+| `cf-rollback` | Cloudflare が断る（今出ている版を選んだときの答えは未確認） | marker で見る | marker が前のままなら変わっていない |
+| `smoke` | 戻した後に、**今の develop の検査**を古い版にかける。検査より古い版は落ちうる | 戻っている。記録が無い | 先に手順 2 の smoke で分かる。一時の失敗なら `gh run rerun $RUN --failed` |
+| `record` | GitHub の API の失敗 | 戻っている。記録が無い | `gh run rerun $RUN --failed`。記録が無い間、見張りは新しい版が出ていると思い込む |
+| 戻した後 | **ロールバックを保つ仕組みは無い。** merge、訪問者のテーマの依頼、毎日の `regen-retry`、月曜の `theme-feeds` のどれかが公開に成功すると、断られずに develop の内容に戻る（知らせも無い） | 最新に戻る | 悪い変更を先に develop から外す。訪問者の依頼は KV `accepting=false` |
+| 同上 | まだ `release` の job が無い `pages` の run（前の `pages` の後ろで待つもの）は `cancel_pending` が取り消さない | 後で最新に戻る | 戻す前に手順 3 で見る |
+| 見張り | ロールバックの後 24 時間は「本番の遅れ」を見ない。その後も、戻した後に入った変更だけを知らせる。戻したまま忘れても知らせは無い | — | 直ったら必ず `pages.yml` |
+
+- 戻している間、develop にだけあるテーマを頼まれると、Worker は「もうある」と答えるが、ページは最新へ帰るまで無い。
+- data-only の公開（`dataOnly.ts`）は、戻した後は戻した版、帰った後は最新の版を基準に選ぶ。
 
 ### 本番のロールバックはどちらを使うか（#1067、design 57 §19.7.8）
 

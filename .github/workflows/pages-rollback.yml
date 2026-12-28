@@ -102,11 +102,17 @@ jobs:
           cf_deployment_id=""
           while IFS= read -r deployment_id; do
             [[ -n "$deployment_id" ]] || continue
+            # #1077: when a newer release succeeds, GitHub adds an `inactive`
+            # status to the previous deployment, so every EARLIER version
+            # reads [inactive, success] (newest first) and only the current
+            # one reads [success]. Skip the `inactive` ones: the newest status
+            # left must be `success`. [failure, success], [inactive] alone
+            # and [] are refused; an unreadable answer stops the step.
             state="$(
               gh api \
                 -H 'Accept: application/vnd.github+json' \
-                "/repos/$REPO/deployments/$deployment_id/statuses?per_page=1" \
-                --jq '.[0].state // ""'
+                "/repos/$REPO/deployments/$deployment_id/statuses?per_page=100" \
+                --jq 'if type == "array" then ([.[].state | select(. != "inactive")][0] // "") else error("deployment statuses are not a list") end'
             )"
             [[ "$state" == "success" ]] || continue
             payload_sha="$(
