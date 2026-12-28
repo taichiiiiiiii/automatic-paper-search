@@ -103,6 +103,9 @@ export async function runCodeSmoke(
         [RUN_GATE_TREE_ENV]: TREE,
       },
       appRoot,
+      // #1015 3: on another kernel the run would stop before the gate; this
+      // smoke checks the image form, whatever CPU the runner has
+      kernel: () => ({ kernel: "x64-vnni", cpu: "smoke" }),
       // no theme CLI (it needs the network and keys)
       child: async () => 0,
       // T's first fetch would start here: the host must already hold the report
