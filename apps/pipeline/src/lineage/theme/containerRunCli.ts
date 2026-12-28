@@ -84,9 +84,12 @@
  * flip between `x64-vnni` and `x64-maddubs`; so when the class is not
  * `x64-vnni` (`unknown` included) its release is NOT uploaded and the
  * wrapper says so (`PAPERPILOT_RUN_RELEASE_REFUSED {"reason"}` + stderr).
- * The CLI, the outputs, the gate and the summary still run (observation);
- * the exit code stays the CLI's. Ingest and replay runs compute no
- * embeddings (they gate GitHub's bytes) and only record the class.
+ * Ingest and replay runs compute no embeddings (they gate GitHub's bytes)
+ * and only record the class.
+ * #1015 3: such a theme build (candidate form included) now ends right after
+ * the startup reports ({@link kernelStop}): no restore, no CLI, no T, no
+ * gate, no upload — the summary only, exit {@link EXIT_KERNEL_STOP}. The
+ * upload refusal above stays as the second guard.
  *
  * The child never inherits the wrapper's own `PAPERPILOT_RUN_*` variables
  * (they are not behaviour flags of the build; a replay would otherwise see
@@ -1479,6 +1482,55 @@ export async function prepareGateCode(
   return { code, imageCode: digest };
 }
 
+/**
+ * #1015 3: the exit code of a theme build stopped for its int8 kernel. Its
+ * own value: 2-7 are the theme CLI's, 8 is `EXIT_PACER_FATAL`.
+ */
+export const EXIT_KERNEL_STOP = 9;
+
+/**
+ * #1015 3: whether a theme build ends before it generates anything: a start
+ * with `gate` (publish or candidate form; without it there is no release) on
+ * a kernel {@link releaseKernelRefusal} refuses. main asks only with a result
+ * URL (a local run uploads nothing and goes on) and after the ingest /
+ * verify / replay branches (they compute no embeddings), so exactly the runs
+ * whose upload would be refused at the end stop.
+ */
+export function kernelStop(
+  env: Readonly<Record<string, string | undefined>>,
+  kernel: RunInt8Kernel,
+): boolean {
+  return gateRequest(env) !== null && releaseKernelRefusal(kernel) !== null;
+}
+
+/**
+ * #1015 3: a stopped theme build's summary, in the shapes the Worker already
+ * takes: the exit code says why, the run record has the kernel. The publish
+ * form's verdict is the gate's own answer for a build that wrote nothing
+ * (`no_output`); a candidate run never has one (#1052).
+ */
+async function postKernelStop(
+  url: string,
+  kernel: RunInt8Kernel,
+  candidate: boolean,
+  imageCode: string | null,
+): Promise<number> {
+  process.stderr.write(
+    `container-run: stopped: int8 kernel ${kernel} is not x64-vnni (#947); nothing was generated\n`,
+  );
+  const summary = buildRunSummary({ exitCode: EXIT_KERNEL_STOP, durationMs: 0, result: null });
+  if (!candidate) {
+    const { gateVerdictSummary } = await import("./containerGate.js");
+    summary.gate_verdict = gateVerdictSummary(null, 0, "no_output");
+  }
+  if (imageCode !== null) summary.image_code = imageCode;
+  process.stdout.write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
+  const status = await postSummary(url, summary);
+  if (status !== 204)
+    process.stderr.write(`container-run: run summary not recorded (status ${status ?? "none"})\n`);
+  return EXIT_KERNEL_STOP;
+}
+
 /** #1027 U1: what main runs (tests replace the gates, the CLI and T's preparation). */
 export interface MainDeps {
   env?: Readonly<Record<string, string | undefined>>;
@@ -1556,6 +1608,12 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
+  }
+  // #1015 3: a theme build #947 would refuse at the end stops here, before
+  // the restore, the CLI (every upstream request), T and the gate.
+  if (url !== null && kernelStop(env, kernel)) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    return postKernelStop(url, kernel, candidateGateRequest(env) !== null, imageCode);
   }
   const resultPath = join(dir, "result.json");
   // #849: a snapshot replay restores the archive first.
