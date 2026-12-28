@@ -912,7 +912,7 @@ describe("#1065: the job claims its own request's item", () => {
       kind: "publish",
       channel: "shadow",
       request_id: "shadow-run-other",
-      payload: { slug: "beta" },
+      payload: { slug: "beta", event_time: iso(clock) },
     });
     expect(e.status).toBe(200);
     const before = structuredClone(
@@ -1011,7 +1011,7 @@ describe("#1065: the driver re-runs the job until it ends, and adds no alert", (
       kind: "publish",
       channel: "shadow",
       request_id: "shadow-run-other",
-      payload: { slug: "beta" },
+      payload: { slug: "beta", event_time: iso(clock) },
     });
     const held = await publisher("claim" as never, {});
     expect(((await held.json()) as { item?: { channel?: string } }).item?.channel).toBe("shadow");
@@ -1067,7 +1067,7 @@ describe("#1065: the tick's new rules touch only prod Container rows", () => {
           kind: "publish",
           channel: "shadow",
           request_id: "shadow-run-x",
-          payload: { slug: "beta" },
+          payload: { slug: "beta", event_time: iso(t0) },
         },
         { container: true },
       ).status,
@@ -1123,7 +1123,12 @@ describe("#1065: the tick's new rules touch only prod Container rows", () => {
       enqueue(
         s,
         ctxAt(A_START),
-        { kind: "publish", channel: "prod", request_id: "req-1", payload: { slug: "alpha" } },
+        {
+          kind: "publish",
+          channel: "prod",
+          request_id: "req-1",
+          payload: { slug: "alpha", event_time: iso(A_START) },
+        },
         { container: true },
       ).status,
     ).toBe(200);
