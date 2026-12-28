@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Mixture of Experts",
   "slug": "mixture-of-experts",
-  "generated_at": "2026-12-21T00:31:30Z",
+  "generated_at": "2026-12-28T00:31:33Z",
   "source": "openalex",
   "window": {
-    "from": "2026-11-07",
-    "to": "2026-12-21",
+    "from": "2026-11-14",
+    "to": "2026-12-28",
     "days": 45
   },
   "lineage_generated_at": "2026-10-11T10:37:39.251000Z",
@@ -21,18 +21,18 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 1036
+    "pool_size": 1020
   },
   "stats": {
-    "fetched": 1015,
+    "fetched": 999,
     "in_lineage": 0,
-    "excluded_type": 4,
-    "below_min_cites": 693,
-    "pages": 6,
+    "excluded_type": 8,
+    "below_min_cites": 672,
+    "pages": 5,
     "truncated": false,
-    "off_topic": 202,
-    "kept": 114,
-    "capped": 64
+    "off_topic": 199,
+    "kept": 118,
+    "capped": 68
   },
   "items": [
     {
@@ -64,7 +64,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.639
+        "z": 1.585
       }
     },
     {
@@ -93,38 +93,34 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.284
+        "z": 2.299
       }
     },
     {
-      "id": "openalex:W7235646062",
-      "title": "Supercharging Olmo-core for Efficient and Scalable MoE Training",
-      "publication_date": "2026-11-13",
+      "id": "openalex:W7254171615",
+      "title": "VORTEX: Validated Online Runtime Tuning for Expert Models in Dynamic MoE Inference Pipelines",
+      "publication_date": "2026-12-23",
       "year": 2026,
       "authors": [
-        "Tianhua Tao",
-        "Akshita Bhagia",
-        "Dirk Groeneveld",
-        "Pete Walsh",
-        "Tyler Romero"
+        "Abigail Gustavo",
+        "Andrei Popescu"
       ],
-      "authors_truncated": true,
-      "venue": "arXiv",
+      "authors_truncated": false,
+      "venue": "Research Square",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.18956",
-      "arxiv_id": "2611.18956",
-      "url": "https://doi.org/10.48550/arxiv.2611.18956",
+      "doi": "10.21203/rs.3.rs-12230576/v1",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.21203/rs.3.rs-12230576/v1",
       "cites_lineage": [
         "openalex:W2581624817",
-        "openalex:W2809290718",
         "openalex:W3119866685",
         "openalex:W3122317902",
         "openalex:W3147874613",
-        "openalex:W4200634402"
+        "openalex:W3212449162"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.147
+        "z": 1.602
       }
     },
     {
@@ -154,7 +150,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.47
+        "z": 1.428
       }
     },
     {
@@ -184,7 +180,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.164
+        "z": 2.097
       }
     },
     {
@@ -213,7 +209,36 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.485
+        "z": 2.447
+      }
+    },
+    {
+      "id": "openalex:W7253983198",
+      "title": "Mixture of Primitives: Fine-Grained Expert Sharing for Generative Visual Perception in Unified Multimodal Models",
+      "publication_date": "2026-12-20",
+      "year": 2026,
+      "authors": [
+        "Xiaoran Xu",
+        "Xuesong Yang",
+        "Ziyi Chen",
+        "Shichu Sun",
+        "Yifan Xu"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.32816",
+      "arxiv_id": "2612.32816",
+      "url": "https://doi.org/10.48550/arxiv.2612.32816",
+      "cites_lineage": [
+        "openalex:W2242818861",
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W4390873360"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.17
       }
     },
     {
@@ -240,7 +265,32 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.076
+        "z": 2.03
+      }
+    },
+    {
+      "id": "openalex:W7253787637",
+      "title": "Quantum-Inspired Contrastive Mixture-of-Experts for Continuous Control",
+      "publication_date": "2026-12-17",
+      "year": 2026,
+      "authors": [
+        "Xinghao Niu"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.29460",
+      "arxiv_id": "2612.29460",
+      "url": "https://doi.org/10.48550/arxiv.2612.29460",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3170943566",
+        "openalex:W4200634402"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.848
       }
     },
     {
@@ -267,7 +317,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.821
+        "z": 1.713
       }
     },
     {
@@ -296,7 +346,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.783
+        "z": 0.774
       }
     },
     {
@@ -321,7 +371,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.179
+        "z": 1.122
       }
     },
     {
@@ -350,7 +400,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.222
+        "z": 2.146
       }
     },
     {
@@ -375,7 +425,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.526
+        "z": 2.468
       }
     },
     {
@@ -404,7 +454,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.504
+        "z": 2.489
       }
     },
     {
@@ -429,7 +479,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.322
+        "z": 1.416
       }
     },
     {
@@ -456,7 +506,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.656
+        "z": 1.618
       }
     },
     {
@@ -485,7 +535,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.07
+        "z": 1.971
       }
     },
     {
@@ -514,7 +564,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.941
+        "z": 1.945
       }
     },
     {
@@ -541,36 +591,142 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.481
+        "z": 1.308
       }
     },
     {
-      "id": "openalex:W7234538806",
-      "title": "From Local Prediction Error to Final Outputs: A Theory of Expert Sharing in Multi-Step Reasoning",
-      "publication_date": "2026-11-13",
+      "id": "openalex:W7254218760",
+      "title": "ProFiMoE: Promotion-Aware Multi-Fidelity Inference for Mixture-of-Experts Models",
+      "publication_date": "2026-12-23",
       "year": 2026,
       "authors": [
-        "Tiantong Wang",
-        "龚智仁",
-        "Yixin Wang",
-        "Tiantong Wu",
-        "Wei Yang Bryan Lim"
+        "Zukang Xu",
+        "Xinpei Gao",
+        "Xing Hu",
+        "Zhe Jiang",
+        "Xin Si"
       ],
-      "authors_truncated": false,
+      "authors_truncated": true,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.17879",
-      "arxiv_id": "2611.17879",
-      "url": "https://doi.org/10.48550/arxiv.2611.17879",
+      "doi": "10.48550/arxiv.2612.38535",
+      "arxiv_id": "2612.38535",
+      "url": "https://doi.org/10.48550/arxiv.2612.38535",
       "cites_lineage": [
         "openalex:W2581624817",
         "openalex:W3119866685",
-        "openalex:W3147874613",
+        "openalex:W3122317902"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.049
+      }
+    },
+    {
+      "id": "openalex:W7254193028",
+      "title": "Beyond Token Balance: Chasing the Drifting Optimum of Expert Placement in MoE Serving",
+      "publication_date": "2026-12-22",
+      "year": 2026,
+      "authors": [
+        "Yicheng Xing",
+        "Xiayi Wang",
+        "Dahu Feng",
+        "Jianan Zhang",
+        "Yuping Zhao"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.37069",
+      "arxiv_id": "2612.37069",
+      "url": "https://doi.org/10.48550/arxiv.2612.37069",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
         "openalex:W4200634402"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.966
+        "z": 0.95
+      }
+    },
+    {
+      "id": "openalex:W7254355367",
+      "title": "Fair Comparison of Classical Maze-Solving Algorithms and a Rule-Gated Mixture-of-Experts Controller for a TurtleBot3 in ROS/Gazebo",
+      "publication_date": "2026-12-22",
+      "year": 2026,
+      "authors": [
+        "İsmail Anıl Avcı",
+        "Zeynep Bala Duranay",
+        "Hanifi Güldemir"
+      ],
+      "authors_truncated": false,
+      "venue": "Applied Sciences",
+      "type": "article",
+      "doi": "10.3390/app0004674281",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/app0004674281",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3212449162"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.52
+      }
+    },
+    {
+      "id": "openalex:W7253968031",
+      "title": "Routing the Speculation: Expert-Activation Footprint as a Missing Dimension in MoE Speculative Decoding",
+      "publication_date": "2026-12-19",
+      "year": 2026,
+      "authors": [
+        "Farhoud Jafari Kaleibar",
+        "Amr M. Zaki",
+        "Honggeun Ji",
+        "Marin Litoiu"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.32635",
+      "arxiv_id": "2612.32635",
+      "url": "https://doi.org/10.48550/arxiv.2612.32635",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3122317902"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.795
+      }
+    },
+    {
+      "id": "openalex:W7253903057",
+      "title": "Joint Runtime Optimization of Expert Count and Precision for Efficient On-Device MoE Inference",
+      "publication_date": "2026-12-18",
+      "year": 2026,
+      "authors": [
+        "Changjo Lee",
+        "Suhwan Kim",
+        "Myeonggyun Han"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.31103",
+      "arxiv_id": "2612.31103",
+      "url": "https://doi.org/10.48550/arxiv.2612.31103",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W3119866685",
+        "openalex:W3122317902"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.544
       }
     },
     {
@@ -596,7 +752,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.796
+        "z": 1.675
       }
     },
     {
@@ -624,7 +780,32 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.246
+        "z": 1.307
+      }
+    },
+    {
+      "id": "openalex:W7252240750",
+      "title": "Mixture-of-Experts with Token-Level Cross-Attention Fusion for Implicit Emotion Recognition",
+      "publication_date": "2026-12-12",
+      "year": 2026,
+      "authors": [
+        "Tabarek Alwan Tuib",
+        "Mohammad‐Reza Feizi‐Derakhshi"
+      ],
+      "authors_truncated": false,
+      "venue": "Big Data and Cognitive Computing",
+      "type": "article",
+      "doi": "10.3390/bdcc10120433",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/bdcc10120433",
+      "cites_lineage": [
+        "openalex:W2581624817",
+        "openalex:W2809290718",
+        "openalex:W3119866685"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.742
       }
     },
     {
@@ -652,7 +833,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.267
+        "z": 0.422
       }
     },
     {
@@ -680,7 +861,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.047
+        "z": 1.254
       }
     },
     {
@@ -708,7 +889,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.329
+        "z": 1.232
       }
     },
     {
@@ -736,7 +917,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.167
+        "z": 2.02
       }
     },
     {
@@ -760,7 +941,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.393
+        "z": 1.419
       }
     },
     {
@@ -786,7 +967,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.002
+        "z": 1.931
       }
     },
     {
@@ -811,7 +992,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.33
+        "z": 0.325
       }
     },
     {
@@ -836,7 +1017,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.309
+        "z": 2.315
       }
     },
     {
@@ -861,7 +1042,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.497
+        "z": 1.511
       }
     },
     {
@@ -887,7 +1068,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.308
+        "z": 2.246
       }
     },
     {
@@ -912,7 +1093,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.927
+        "z": 2.898
       }
     },
     {
@@ -940,7 +1121,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.981
+        "z": 0.875
       }
     },
     {
@@ -967,7 +1148,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.142
+        "z": 1.137
       }
     },
     {
@@ -995,7 +1176,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.743
+        "z": 1.811
       }
     },
     {
@@ -1020,7 +1201,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.893
+        "z": 1.907
       }
     },
     {
@@ -1044,7 +1225,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.454
+        "z": 2.483
       }
     },
     {
@@ -1072,7 +1253,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.419
+        "z": 2.356
       }
     },
     {
@@ -1099,7 +1280,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.341
+        "z": 1.29
       }
     },
     {
@@ -1127,7 +1308,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.448
+        "z": 2.479
       }
     },
     {
@@ -1154,7 +1335,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.297
+        "z": 2.302
       }
     },
     {
@@ -1179,7 +1360,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.713
+        "z": 1.612
       }
     },
     {
@@ -1207,196 +1388,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.396
-      }
-    },
-    {
-      "id": "openalex:W7239430635",
-      "title": "CCAMoE: Cache-Conditioned Adaptive Inference for Offloaded MoE",
-      "publication_date": "2026-11-21",
-      "year": 2026,
-      "authors": [
-        "Xuan Zhang",
-        "Haisheng Tan",
-        "Han Tian",
-        "Jialiang Huang",
-        "Yuteng Wang"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.28550",
-      "arxiv_id": "2611.28550",
-      "url": "https://doi.org/10.48550/arxiv.2611.28550",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3122317902"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.889
-      }
-    },
-    {
-      "id": "openalex:W7236758241",
-      "title": "Stabilizing Bandit Mixture-of-Experts and Zipfian Stream Clustering via Router Replay and Clamped Laguerre Potentials",
-      "publication_date": "2026-11-19",
-      "year": 2026,
-      "authors": [
-        "Felipe Provezano Coutinho"
-      ],
-      "authors_truncated": false,
-      "venue": "SSRN Electronic Journal",
-      "type": "preprint",
-      "doi": "10.2139/ssrn.7730183",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.2139/ssrn.7730183",
-      "cites_lineage": [
-        "openalex:W2242818861",
-        "openalex:W2581624817",
-        "openalex:W3119866685"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.009
-      }
-    },
-    {
-      "id": "openalex:W7237006386",
-      "title": "LG-FiLM: Local-Global Mixture-of-Experts Modulation for RAW-to-RGB Reconstruction",
-      "publication_date": "2026-11-19",
-      "year": 2026,
-      "authors": [
-        "Fei Li",
-        "Xilei Cao",
-        "Shichang Zhai",
-        "Kun Zhan"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.25639",
-      "arxiv_id": "2611.25639",
-      "url": "https://doi.org/10.48550/arxiv.2611.25639",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3170943566"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.312
-      }
-    },
-    {
-      "id": "openalex:W7167631652",
-      "title": "PathMark: Protecting Intellectual Property of Mixture-of-expert LLMs via Path Watermarks",
-      "publication_date": "2026-11-14",
-      "year": 2026,
-      "authors": [
-        "Gao Y",
-        "Qingyue Wang",
-        "Yuanyuan Yuan",
-        "Ruixuan Huang",
-        "Linghan Chen"
-      ],
-      "authors_truncated": true,
-      "venue": "ACM SIGSAC Conference on Computer and Communications Security (CCS)",
-      "type": "conference-paper",
-      "doi": "10.1145/3830454.3832747",
-      "arxiv_id": "2607.03688",
-      "url": "https://doi.org/10.1145/3830454.3832747",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W4200634402"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.215
-      }
-    },
-    {
-      "id": "openalex:W7235428513",
-      "title": "PMR: MoE Routing with Shared Prototypes and Congestion Pricing",
-      "publication_date": "2026-11-14",
-      "year": 2026,
-      "authors": [
-        "Wending Wang",
-        "Binqi Huang",
-        "Ju'an Li",
-        "Yu Guo",
-        "Lei Duan"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.19413",
-      "arxiv_id": "2611.19413",
-      "url": "https://doi.org/10.48550/arxiv.2611.19413",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3122317902"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.834
-      }
-    },
-    {
-      "id": "openalex:W7234524180",
-      "title": "Fuse-All MoE Inference Kernel with Load Balancing on TPUs",
-      "publication_date": "2026-11-13",
-      "year": 2026,
-      "authors": [
-        "Rupeng Liu",
-        "Bangsheng Tang",
-        "Zongwei Zhou",
-        "Chengji Yao",
-        "Yejin Lee"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.17857",
-      "arxiv_id": "2611.17857",
-      "url": "https://doi.org/10.48550/arxiv.2611.17857",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3122317902"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.45
-      }
-    },
-    {
-      "id": "openalex:W7225720270",
-      "title": "Dialect-Aware Sparse Mixture-of-Experts Conformer for Marathi Automatic Speech Recognition",
-      "publication_date": "2026-11-10",
-      "year": 2026,
-      "authors": [
-        "Aditya Kinjawadekar",
-        "Surender Kannaiyan",
-        "Saugata Sinha"
-      ],
-      "authors_truncated": false,
-      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
-      "type": "preprint",
-      "doi": "10.5281/zenodo.24106418",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.5281/zenodo.24106418",
-      "cites_lineage": [
-        "openalex:W2581624817",
-        "openalex:W3119866685",
-        "openalex:W3215427016"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.575
+        "z": 0.427
       }
     }
   ]
