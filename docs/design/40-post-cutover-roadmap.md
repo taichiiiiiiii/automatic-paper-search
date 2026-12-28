@@ -28,7 +28,7 @@
 | 学会カタログ | 13 学会、40,851 本。データの日付は 2026-06-28〜2026-10-11（`conferences.json`、2026-12-26 確認） |
 | テーマ | 16、合計 817 論文（公開 manifest `themes-manifest.json` の `paper_count` の合計。2026-10-29 時点は 10・444 論文）（2026-12-26 確認） |
 | 系譜の品質状態（`lineage-quality-v1.json`、`as_of` 2026-12-11） | 会議 13（`ready` 10・`unavailable` 3。公開 tier は `blocked` 7 = 監査 `failed` 4 + `unavailable` 3、`unaudited` 6）、テーマ 16（すべて `ready`、監査済み 4・未監査 12）。未監査も「未監査（自動生成）」と明示して表示する D1 の混合方針（2026-12-26 確認） |
-| 定期実行 | GitHub の `schedule` は `lighthouse`（週 1）・`prod-e2e`（週 1）の 2 本だけ（workflow 25 本。2026-12-26 確認）。Worker `paperpilot-themes` の cron（1 日 1 回、09:30 JST）が `regen-retry`（毎日）、月曜に `conference-watch`・`theme-feeds`、問題の集合が変わったときに `alert` を dispatch する（#711）。`collect-weekly`・`collect-daily-watch` の cron は 2026-06-04 に止めたまま（#245）で、dispatch のみ |
+| 定期実行 | GitHub の `schedule` は `lighthouse`（週 1）・`prod-e2e`（週 1）の 2 本だけ（workflow 27 本。2026-12-28 確認）。Worker `paperpilot-themes` の cron（1 日 1 回、09:30 JST）が `regen-retry`（毎日）、月曜に `conference-watch`・`theme-feeds`、問題の集合が変わったときに `alert` を dispatch する（#711）。`collect-weekly`・`collect-daily-watch` の cron は 2026-06-04 に止めたまま（#245）で、dispatch のみ |
 | 秘密 | Worker: `GH_DISPATCH_PAT`（2026-12-26 に作り直し、2027-03-26 失効。runbook「運用: 秘密と期限」）。GitHub（2026-12-26 確認、`gh secret list` で名前だけ）: リポジトリに `PAPERPILOT_GROQ_API_KEY`・`PAPERPILOT_S2_API_KEY`・`PAPERPILOT_OPENALEX_API_KEY`・`PAPERPILOT_PACER_TOKEN`・`PAPERPILOT_PIPELINE_TOKEN`・`PAPERPILOT_INGEST_TOKEN`、environment `cloudflare-pages-deploy` に Cloudflare の 2 つ、environment `cloudflare-pipeline-deploy` に `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`。Gemini・Claude・Slack の鍵は未登録のまま（コードは任意扱い） |
 
 ### 1.3 いま利用者から見えるもの / 見えないもの

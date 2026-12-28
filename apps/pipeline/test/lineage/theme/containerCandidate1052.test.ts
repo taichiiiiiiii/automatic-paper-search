@@ -46,6 +46,7 @@ import {
   buildCandidateBundle,
   CANDIDATE_MAX_FILE_BYTES,
   candidateEventTime,
+  EXIT_KERNEL_STOP,
   type MainDeps,
   main,
   RUN_RESULT_URL_ENV,
@@ -240,9 +241,10 @@ describe("#1052: main in the candidate form never gates", () => {
     expect(summary()).not.toHaveProperty("gate_verdict");
   });
 
-  it("not x64-vnni: no candidate upload (the DO refuses it too), still no gate", async () => {
-    const { seen } = await run(CAND_ENV, "x64-maddubs");
-    expect(seen).not.toContain("gate");
+  it("not x64-vnni: stopped before the CLI (#1015 3), so no candidate upload and no gate", async () => {
+    const { code, seen } = await run(CAND_ENV, "x64-maddubs");
+    expect(code).toBe(EXIT_KERNEL_STOP);
+    expect(seen).toEqual([]);
     expect(order.some((p) => p.startsWith("/v1/candidate/"))).toBe(false);
   });
 

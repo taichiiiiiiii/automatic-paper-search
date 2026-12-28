@@ -116,6 +116,9 @@ function imageRoot(): { root: string; digest: string } {
 /** Fakes for every gate form and the CLI: each records the code it was given. */
 function fakes(seen: Array<{ form: string; code: unknown; imageCode?: unknown }>): MainDeps {
   return {
+    // #1015 3: a publish run on another int8 kernel stops before the gate, so
+    // these runs must not depend on the CPU of the machine that tests them.
+    kernel: () => ({ kernel: "x64-vnni", cpu: "test" }),
     ingest: async (_r, deps) => {
       order.push("gate ingest");
       seen.push({ form: "ingest", code: deps.code, imageCode: deps.imageCode });
@@ -326,6 +329,7 @@ describe("#1032: main hands the startup digest to the gate (image form only)", (
         } as never;
       };
       const deps = (): MainDeps => ({
+        kernel: () => ({ kernel: "x64-vnni", cpu: "test" }),
         ingest: async (_r, d) => (record(d), 0),
         replay: async (_r, d) => (record(d), 0),
         gate: async (o) => record(o),
