@@ -108,7 +108,10 @@ describe("which longer names are another work's (#1085)", () => {
   });
 
   it("nothing without an inferred marker; whole names only are replaced", () => {
-    expect(citedIdentity(rcnn, ["as in Faster R-CNN (Ren et al., 2015)"]).otherNames).toEqual([]);
+    const bert = { title: "BERT: Pre-training of Deep Transformers", authors: ["Jacob Devlin"] };
+    const unknown = citedIdentity(bert, ["as in Sentence BERT [3, 5]"]);
+    expect(unknown.marker).toBeNull();
+    expect(unknown.otherNames).toEqual([]);
     const id = { aliases: ["r-cnn"], marker: 11, otherNames: ["faster r-cnn"] };
     expect(withoutOtherNames("Faster R-CNN, R-CNN and Faster R-CNNs", id)).toBe(
       "another work, R-CNN and Faster R-CNNs",
