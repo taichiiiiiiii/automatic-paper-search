@@ -408,8 +408,8 @@ beforeEach(() => {
 describe("#1073: the route's gates (production constants)", () => {
   it("off or not POST: the plain 404; a wrong or an ingest token: 401; nothing is called", async () => {
     seed();
+    // Off comes before the token: a wrong one must not learn that the route exists.
     for (const flag of [undefined, "", "0", "true"])
-      // Off comes before the token: a wrong one must not learn that the route exists.
       for (const token of [TOKEN, "nope"])
         expect((await post(body(), { env: { PUBLISHER_ENABLED: flag }, token })).status).toBe(404);
     expect((await post(null, { method: "GET" })).status).toBe(404);
