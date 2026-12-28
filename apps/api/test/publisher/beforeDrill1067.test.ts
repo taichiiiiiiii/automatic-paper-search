@@ -259,7 +259,11 @@ describe("#1067 (the #1076 review): the unattributable wait never fails a prod r
     ask(s, channel);
     s.versions[VID] = { ...version(channel, state, "publish"), created_at: T0, committed_at: T0 };
     if (state === "flipped")
-      Object.assign(s.requests["req-1"]!, { status: "published", published_version_id: VID });
+      Object.assign(s.requests["req-1"]!, {
+        status: "published",
+        published_at: T0,
+        published_version_id: VID,
+      });
     s.unattributable[channel] = { since: T0, detail: "x" };
     tick(s, at(T0 + 31 * MIN));
     return s;
