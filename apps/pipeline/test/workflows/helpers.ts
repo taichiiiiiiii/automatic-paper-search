@@ -37,8 +37,9 @@ export const EXPECTED_WORKFLOW_FILES = [
   // THROWAWAY (#755, design 56 stage 1 PR3): no-publish Pacer measurement. Delete after stage 1.
   "pacer-measure.yml",
   "pages.yml",
-  // #819 (design 56 stage 2): dispatch-only deploy of the pipeline Worker
+  // #819 (design 56 stage 2): deploy of the pipeline Worker
   // paperpilot-pipeline (never paperpilot-themes); never turns it on.
+  // #1043: also on develop pushes, behind PAPERPILOT_PIPELINE_AUTO_DEPLOY.
   "pipeline-deploy.yml",
   "prod-e2e.yml",
   "regen-retry.yml",

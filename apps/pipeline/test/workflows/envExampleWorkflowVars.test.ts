@@ -74,6 +74,8 @@ const ALLOWED_ABSENT: Readonly<Record<string, string>> = {
   // passes to ingestShadowCli.ts (a credential, not a local setting).
   PAPERPILOT_INGEST_SHADOW: "repo variable gating the ingest-shadow job (#964)",
   PAPERPILOT_REPLAY_SHADOW: "repo variable gating the P notice of the promote workflows (#992)",
+  PAPERPILOT_PIPELINE_AUTO_DEPLOY:
+    "repo variable gating pipeline-deploy.yml's push deploys (#1043); no CLI reads it",
   PAPERPILOT_INGEST_TOKEN: "GitHub secret of the ingest-shadow step only (#964)",
   // #849: snapshot-capture.yml sets them for one CLI run each (a fresh
   // directory per run); a `.env` value would turn every local build into a
