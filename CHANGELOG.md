@@ -6,6 +6,16 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 本番に公開する仕事の、途中で止まったとき・やり直しの道（本番は閉じたまま。Refs #1065）
+
+- develop を動かす要求の答えが分からない（GitHub の 5xx・切断）とき、prod の版を捨てずに commit 中のまま残し、仕事は待つ（`defer`）。次の claim の `ref_observed` で、develop にあれば修復が切り替え、無ければ捨てて作り直す。影（`cf/shadow`）は今まで通り捨てる（共有の `commitVersionWith` の再適用なしの場合だけ変えた）。
+- 前の試みが develop を動かした依頼は、証の 30 分の確かめより先に「commit 中・commit 済みの版がある」を見て待つ（仕事の側と DO の登録の両方）。28 分で develop を動かして落ち、31 分にやり直しても失敗にしない。
+- commit 中のまま片付かない prod の版を、tick が版ごとに 1 回だけ `prod_commit_unresolved` で知らせる。
+- 仕事は自分の依頼の item だけを取る（内部の op `claim_request`、prod の publish だけ、今は `channel_not_allowed`）。別の影の依頼を取って後回しにしない。後回し・待ちの後に同じ依頼をもう一度起こす `driveProdPublish` を足した（仕事と同じく src のどこからも呼ばれない）。
+- prod の目録に、どの確かめの run（V）とどの生成の run（A）から来たかを `publisher_provenance` で残す。tick の「公開済み」は prod の版が公開した依頼だけを数える。
+- CI の `wrangler deploy --dry-run` の出力に、prod の仕事・driver・develop の client の文字列が入っていないことを確かめる。
+- develop の動く頻度を履歴から数え、公開の失敗を減らす案を比べた（design 57 D-57-39、作るのは後）。
+
 ### Added — 確かめた版を本番に公開する仕事（本番は閉じたまま。Refs #1058）
 
 - `apps/api/src/publisher/prod-publish.ts`: V（verify の run）が合格した版を、証（`proveVerifyProvenance`）・空の `aggregates_unverified`・新しさの証と一緒に本番向けに登録し、develop へ commit（親は T の 1 つ、fast-forward だけ）して切り替える仕事。状態の機械は影の仕事と同じ DO の op で、commit の順番は影と共有する（影の要求の本文は今と同じ）。develop へ書く client（`prod-commit.ts`）は prod の channel を渡されないと作れず、書き込みのたびにも断る。
