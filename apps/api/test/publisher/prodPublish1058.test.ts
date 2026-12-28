@@ -1248,6 +1248,7 @@ describe("#1067: a version in flight is given up only when a look settled it as 
     const v1 = prodVersions()[0]!;
     expect(v1.state).toBe("committing");
     clock += YOUNG_MS - MIN;
+    ops = [];
     const early = await runProdPublish(deps(), input());
     expect(early).toMatchObject({
       ok: false,
@@ -1256,6 +1257,8 @@ describe("#1067: a version in flight is given up only when a look settled it as 
       item_outcome: "deferred",
     });
     expect(state().versions[v1.version_id]?.state).toBe("committing");
+    // no second proof or register while the first update may still land
+    expect(ops).not.toContain("register_version_internal");
     expect(refWrites()).toHaveLength(1);
     clock += 2 * MIN;
     const late = await runProdPublish(deps(), input());
@@ -1263,6 +1266,41 @@ describe("#1067: a version in flight is given up only when a look settled it as 
     expect(state().versions[v1.version_id]?.state).toBe("abandoned");
     expect(refWrites()).toHaveLength(2);
     noFailureAlerts();
+  });
+});
+
+describe("#1067: a lost develop answer at minute 28, re-run at minute 31", () => {
+  it("still young: the job waits (no verify_request_expired, no alert); later it is given up and the request fails once", async () => {
+    seedWorld();
+    clock = A_START + 13 * MIN;
+    gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502 });
+    const first = await runProdPublish(
+      deps({
+        between: (step) => {
+          if (step === "prepared") clock = A_START + 28 * MIN;
+        },
+      }),
+      input(),
+    );
+    expect(first).toMatchObject({ error: "ref_update_unknown", item_outcome: "deferred" });
+    clock = A_START + 31 * MIN;
+    ops = [];
+    const again = await runProdPublish(deps(), input());
+    expect(again).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "prod_version_in_flight",
+      item_outcome: "deferred",
+    });
+    expect(ops).not.toContain("register_version_internal");
+    expect(state().requests["req-1"]?.status).not.toBe("failed");
+    expect(alerts("job_failed")).toEqual([]);
+    // Past the 5 minutes, not on develop: given up; the request's 30 minutes are over.
+    clock = A_START + 34 * MIN;
+    const late = await runProdPublish(deps(), input());
+    expect(late).toMatchObject({ ok: false, stage: "job", item_outcome: "failed" });
+    expect(alerts("job_failed")).toHaveLength(1);
+    expect(refWrites()).toHaveLength(1);
   });
 });
 
