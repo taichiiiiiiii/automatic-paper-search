@@ -74,7 +74,7 @@ import {
   intentionalDatasetExclusion,
 } from "./datasetPapers.js";
 import { DblpVenueSource } from "./dblpVenues.js";
-import { dedupNodesByStrongAlias, dropEdgesOfMergedNodes } from "./dedup.js";
+import { dedupNodesByStrongAlias, dropEdgesOfMergedNodes, findSamePaperPairs } from "./dedup.js";
 import {
   CANONICAL_SEED_REFERENCE_LIMIT,
   CANONICAL_SEED_SURVEY_SOURCES,
@@ -1594,6 +1594,16 @@ async function buildThemeLineageLogged(
   // pending) names no published node; report only survivors that ship,
   // under their final (alias-deduplicated) ID.
   const publishedIds = new Set(orderedNodes.map((n) => n.id));
+  // #1081: what the folds left. Logged here; the release check refuses the
+  // certain ones (`dataOnlyCheckCli.ts`).
+  const samePaper = findSamePaperPairs(orderedNodes);
+  for (const [kind, pairs] of Object.entries(samePaper)) {
+    for (const p of pairs) {
+      logger.warn(
+        `same paper (${kind}): ${p.a} and ${p.b} ${JSON.stringify(p.title.slice(0, 80))} (${p.evidence})`,
+      );
+    }
+  }
   const versionMerges = bfsResult.versionMerges
     .map((m) => ({ ...m, survivor: nodeRemap.get(m.survivor) ?? m.survivor }))
     .filter((m) => publishedIds.has(m.survivor));

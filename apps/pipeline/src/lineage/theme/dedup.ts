@@ -6,7 +6,12 @@
  */
 
 import { codepointCompare, PY_WORD_CLASS_SOURCE } from "@paperpilot/core";
-import { authorSurnameKey } from "@paperpilot/core/author-name";
+import {
+  authorNameText,
+  authorSurnameKey,
+  foldNameWords,
+  parseAuthorName,
+} from "@paperpilot/core/author-name";
 import { makePaperId } from "@paperpilot/core/identity";
 import {
   type AliasablePaper,
@@ -377,6 +382,10 @@ export const VERSIONED_TITLE_RULE = "versioned-title-v1";
  * short for `titleIdentityKey`, joined by the same stable-ID/author
  * anchors as the versioned rule). Recorded in `meta.version_merges`. */
 export const SHORT_TITLE_RULE = "short-title-anchored-v1";
+/** #1081: rule name for the single-author form of the short-title fold
+ * ("Fast R-CNN", 2015 arXiv and 2015 ICCV, both by Ross B. Girshick).
+ * Recorded in `meta.version_merges`. */
+export const SHORT_TITLE_SOLO_RULE = "short-title-solo-author-v1";
 /** The venue version may be dated one year after the preprint. */
 const VERSIONED_YEAR_WINDOW = 1;
 /** A shared name before the colon shorter than this is too generic. */
@@ -487,6 +496,8 @@ interface VersionedEntry {
   version: number | null;
   surnames: Set<string>;
   firstAuthor: string | null;
+  /** #1081: the whole author entry when the record lists exactly one. */
+  soloAuthor: unknown;
   subtitle: Set<string>;
   arxiv: string | null;
   doi: string | null;
@@ -509,21 +520,25 @@ function versionedEntry(id: string, paper: VersionedTitlePaper): VersionedEntry 
     version: versionedTitleName(paper.title)?.version ?? null,
     surnames: new Set(surnames),
     firstAuthor: surnames[0] ?? null,
+    soloAuthor:
+      Array.isArray(paper.authors) && paper.authors.length === 1 ? paper.authors[0] : null,
     subtitle: subtitleTokens(paper.title),
     arxiv: arxivIdOf(paper),
     doi: normalizeDedupDoi(paper as DedupDoiLike),
   };
 }
 
-/** #706: the stable-ID/author anchors shared by the versioned-title rule
- * and the short-title rule (everything `isVersionedPair` checks except
- * the subtitle containment): both years known and at most one apart;
- * version tokens compatible (a token may only be dropped, never changed,
- * and a `v<n>=2` record must not be later than the plain one); the same
- * first author and the smaller author-surname set (>= 2) contained in the
- * larger; exactly one record carrying an arXiv id; and not two different
+/** The DOI of a record's publisher (`null` for none or an arXiv DOI). */
+function venueDoi(e: VersionedEntry): string | null {
+  return e.doi !== null && !e.doi.startsWith(ARXIV_DOI_PREFIX) ? e.doi : null;
+}
+
+/** The anchors that do not look at the authors: both years known and at
+ * most one apart; version tokens compatible (a token may only be dropped,
+ * never changed, and a `v<n>=2` record must not be later than the plain
+ * one); exactly one record carrying an arXiv id; and not two different
  * non-arXiv DOIs (a journal extension has its own publisher DOI). */
-function sameWorkAnchors(a: VersionedEntry, b: VersionedEntry): boolean {
+function recordAnchors(a: VersionedEntry, b: VersionedEntry): boolean {
   if (typeof a.year !== "number" || typeof b.year !== "number") return false;
   if (Math.abs(a.year - b.year) > VERSIONED_YEAR_WINDOW) return false;
   if (a.version !== b.version) {
@@ -533,15 +548,51 @@ function sameWorkAnchors(a: VersionedEntry, b: VersionedEntry): boolean {
       return false;
     }
   }
+  if ((a.arxiv === null) === (b.arxiv === null)) return false;
+  const [da, db] = [venueDoi(a), venueDoi(b)];
+  return da === null || db === null || da === db;
+}
+
+/** #706: the stable-ID/author anchors shared by the versioned-title rule
+ * and the short-title rule (everything `isVersionedPair` checks except
+ * the subtitle containment): {@link recordAnchors}, the same first author,
+ * and the smaller author-surname set (>= 2) contained in the larger. */
+function sameWorkAnchors(a: VersionedEntry, b: VersionedEntry): boolean {
+  if (!recordAnchors(a, b)) return false;
   if (a.firstAuthor === null || a.firstAuthor !== b.firstAuthor) return false;
   const [small, large] = a.surnames.size <= b.surnames.size ? [a, b] : [b, a];
   if (small.surnames.size < VERSIONED_MIN_AUTHORS) return false;
   for (const s of small.surnames) if (!large.surnames.has(s)) return false;
-  if ((a.arxiv === null) === (b.arxiv === null)) return false;
-  const venueDoi = (d: string | null) => (d !== null && !d.startsWith(ARXIV_DOI_PREFIX) ? d : null);
-  const [da, db] = [venueDoi(a.doi), venueDoi(b.doi)];
-  if (da !== null && db !== null && da !== db) return false;
   return true;
+}
+
+/** #1081: the same person by full name, not by surname: equal surnames, an
+ * equal first given name written out on both sides ("R. Girshick" is not
+ * enough), and no conflicting middle initials ("Ross B." agrees with
+ * "Ross", not with "Ross C."). */
+function sameFullName(a: unknown, b: unknown): boolean {
+  if (authorNameText(a) === "" || authorNameText(b) === "") return false;
+  const surname = authorSurnameKey(a);
+  if (surname === "" || surname !== authorSurnameKey(b)) return false;
+  const given = (x: unknown) => foldNameWords(parseAuthorName(x)?.given ?? "");
+  const [ga, gb] = [given(a), given(b)];
+  if (ga[0] === undefined || ga[0].length < 2 || ga[0] !== gb[0]) return false;
+  for (let i = 1; i < Math.min(ga.length, gb.length); i += 1) {
+    if ((ga[i] as string)[0] !== (gb[i] as string)[0]) return false;
+  }
+  return true;
+}
+
+/** #1081: anchors for a work with ONE author, which {@link sameWorkAnchors}
+ * always rejects (one shared surname is a coincidence). Only for an exactly
+ * equal title, and stricter on the rest: both records list exactly one
+ * author with the same full name ({@link sameFullName}), and the record
+ * without the arXiv id has a publisher DOI (so the pair is a preprint and a
+ * registered publication, not two loose records). */
+function soloAuthorAnchors(a: VersionedEntry, b: VersionedEntry): boolean {
+  if (!recordAnchors(a, b)) return false;
+  if (venueDoi(a.arxiv === null ? a : b) === null) return false;
+  return sameFullName(a.soloAuthor, b.soloAuthor);
 }
 
 /** R2-70: `a` and `b` are the preprint and the renamed venue version of
@@ -591,7 +642,8 @@ export class TitleIdentity {
   private readonly byKey = new Map<string, { id: string; year: unknown }[]>();
   private readonly byPrefix = new Map<string, VersionedEntry[]>();
   /** #706: exact normalised titles too short for `titleIdentityKey`
-   * (>= 2 words), joined only through {@link sameWorkAnchors}. */
+   * (>= 2 words), joined only through {@link sameWorkAnchors} or, for a
+   * single author, {@link soloAuthorAnchors} (#1081). */
   private readonly byShortTitle = new Map<string, VersionedEntry[]>();
 
   register(id: string, paper: VersionedTitlePaper): void {
@@ -633,14 +685,19 @@ export class TitleIdentity {
   /** {@link resolve}, plus which rule matched: `"title"` (same
    * normalised title), {@link VERSIONED_TITLE_RULE} (R2-70) or
    * {@link SHORT_TITLE_RULE} (#706: exact short title + the same
-   * stable-ID/author anchors). The fallback rules only answer when
+   * stable-ID/author anchors; {@link SHORT_TITLE_SOLO_RULE} is its
+   * single-author form, #1081). The fallback rules only answer when
    * exactly one registered node qualifies (an ambiguous match merges
    * nothing: with both a bare "X: …" and an "X v2: …" preprint
    * registered, a venue "X: …" hits both and stays its own node, #637).
    * Order: title → versioned → short. */
   resolveWithRule(paper: { paperId?: unknown } & VersionedTitlePaper): {
     id: string;
-    rule: "title" | typeof VERSIONED_TITLE_RULE | typeof SHORT_TITLE_RULE;
+    rule:
+      | "title"
+      | typeof VERSIONED_TITLE_RULE
+      | typeof SHORT_TITLE_RULE
+      | typeof SHORT_TITLE_SOLO_RULE;
   } | null {
     const exact = this.resolve(paper);
     if (exact !== null) return { id: exact, rule: "title" };
@@ -660,12 +717,79 @@ export class TitleIdentity {
     const short = shortTitleKey(paper.title);
     if (short !== null) {
       const hits = (this.byShortTitle.get(short) ?? []).filter(
-        (e) => e.id !== paper.paperId && sameWorkAnchors(self, e),
+        (e) => e.id !== paper.paperId && (sameWorkAnchors(self, e) || soloAuthorAnchors(self, e)),
       );
-      if (hits.length === 1) return { id: hits[0]!.id, rule: SHORT_TITLE_RULE };
+      if (hits.length === 1) {
+        const hit = hits[0]!;
+        const rule = sameWorkAnchors(self, hit) ? SHORT_TITLE_RULE : SHORT_TITLE_SOLO_RULE;
+        return { id: hit.id, rule };
+      }
     }
     return null;
   }
+}
+
+/** Two nodes of one lineage that look like the same paper (#1081). */
+export interface SamePaperPair {
+  a: string;
+  b: string;
+  title: string;
+  /** Why: a shared arXiv id / DOI, the exact title plus the record and
+   * author anchors, the exact title alone, or a renamed version. */
+  evidence: "shared-id" | "title-and-authors" | "title-only" | "renamed-version";
+}
+
+/**
+ * #1081: same-paper pairs left in a finished lineage.
+ *
+ *  - `certain`: a shared arXiv id or DOI, or the exact normalised title (of
+ *    any length) with the anchors the build itself merges on. The release
+ *    refuses these: two such nodes are one paper, whatever the reason the
+ *    fold missed them (both seeds, a later path that adds nodes).
+ *  - `possible`: the exact title (>= 2 words) without those anchors, years
+ *    within {@link DEDUP_YEAR_WINDOW} or unknown, or a renamed version
+ *    (R2-70), which the build leaves apart on purpose when it is ambiguous
+ *    (#637). Different works do share a title, so these are only reported.
+ */
+export function findSamePaperPairs(nodes: readonly ({ id: string } & VersionedTitlePaper)[]): {
+  certain: SamePaperPair[];
+  possible: SamePaperPair[];
+} {
+  const certain: SamePaperPair[] = [];
+  const possible: SamePaperPair[] = [];
+  const rows = nodes.map((n) => ({
+    entry: versionedEntry(n.id, n),
+    arxiv: arxivIdOf(n)?.replace(/v\d+$/, "") ?? null,
+    title: typeof n.title === "string" ? n.title : "",
+    norm: typeof n.title === "string" ? normalizeDedupTitle(n.title) : "",
+    prefix: versionedTitlePrefix(n.title),
+  }));
+  for (let i = 0; i < rows.length; i += 1) {
+    for (let j = i + 1; j < rows.length; j += 1) {
+      const [x, y] = [rows[i]!, rows[j]!];
+      const pair = (evidence: SamePaperPair["evidence"]): SamePaperPair => ({
+        a: x.entry.id,
+        b: y.entry.id,
+        title: x.title,
+        evidence,
+      });
+      if (
+        (x.arxiv !== null && x.arxiv === y.arxiv) ||
+        (x.entry.doi !== null && x.entry.doi === y.entry.doi)
+      ) {
+        certain.push(pair("shared-id"));
+      } else if (x.norm === y.norm && x.norm.includes(" ")) {
+        if (sameWorkAnchors(x.entry, y.entry) || soloAuthorAnchors(x.entry, y.entry)) {
+          certain.push(pair("title-and-authors"));
+        } else if (yearsCompatible(x.entry.year, y.entry.year)) {
+          possible.push(pair("title-only"));
+        }
+      } else if (x.prefix !== null && x.prefix === y.prefix && isVersionedPair(x.entry, y.entry)) {
+        possible.push(pair("renamed-version"));
+      }
+    }
+  }
+  return { certain, possible };
 }
 
 export interface TitleMergeNode {

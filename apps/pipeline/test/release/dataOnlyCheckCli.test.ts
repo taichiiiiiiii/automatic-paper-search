@@ -20,6 +20,7 @@ import { getRepoRoot } from "@paperpilot/core";
 import { auditFixtures, layoutFor, qualityPolicy } from "@paperpilot/core/layout";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkDataOnlyRelease } from "../../src/release/dataOnlyCheckCli.js";
+import { plantFastRcnnPair } from "./support/samePaperNodes.js";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
@@ -131,6 +132,34 @@ describe("checkDataOnlyRelease", () => {
     g("rm", "-q", theme(UNAUDITED));
     commit();
     expect(check().join("\n")).toMatch(/must not delete a theme/);
+  });
+
+  it("#1081: refuses one paper as two nodes; another author's same title only warns", () => {
+    const run = (sameAuthor: boolean) => {
+      const p = join(repo, theme(UNAUDITED));
+      const d = JSON.parse(readFileSync(p, "utf-8"));
+      const ids = plantFastRcnnPair(d, { sameAuthor });
+      writeFileSync(p, `${JSON.stringify(d, null, 2)}\n`);
+      commit();
+      const warnings: string[] = [];
+      const problems = checkDataOnlyRelease({
+        repoRoot: repo,
+        base,
+        staged: false,
+        warn: (m) => warnings.push(m),
+      });
+      return { ids, problems, warnings };
+    };
+    const same = run(true);
+    expect(same.problems).toEqual([
+      `${theme(UNAUDITED)}: one paper as two nodes: ${same.ids.join(" and ")} "Fast R-CNN" (title-and-authors)`,
+    ]);
+    expect(same.warnings).toEqual([]);
+    const other = run(false);
+    expect(other.problems).toEqual([]);
+    expect(other.warnings).toEqual([
+      `${theme(UNAUDITED)}: possibly one paper as two nodes: ${other.ids.join(" and ")} "Fast R-CNN" (title-only)`,
+    ]);
   });
 
   it("refuses an empty diff, a bad base and a base that is not an ancestor", () => {
