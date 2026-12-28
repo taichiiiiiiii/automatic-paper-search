@@ -156,7 +156,11 @@ describe("#1067 before the drill: a prod request that ended failed reaches the i
   });
 });
 
-function version(channel: Channel, state: "built" | "committed", kind: VersionRow["kind"]) {
+function version(
+  channel: Channel,
+  state: "built" | "committing" | "committed" | "flipped",
+  kind: VersionRow["kind"],
+) {
   return {
     version_id: VID,
     channel,
@@ -246,5 +250,47 @@ describe("#1067 before the drill: a commit on the ref before its manifest", () =
     const shadow = observe("shadow");
     expect(kinds(shadow)).toEqual(["ref_before_manifest"]);
     expect(shadow.daily_findings).toEqual({});
+  });
+});
+
+describe("#1067 (the #1076 review): the unattributable wait never fails a prod request that landed", () => {
+  const blocked = (channel: Channel, state: "committing" | "committed" | "flipped") => {
+    const s = emptyPublisherState();
+    ask(s, channel);
+    s.versions[VID] = { ...version(channel, state, "publish"), created_at: T0, committed_at: T0 };
+    if (state === "flipped")
+      Object.assign(s.requests["req-1"]!, { status: "published", published_version_id: VID });
+    s.unattributable[channel] = { since: T0, detail: "x" };
+    tick(s, at(T0 + 31 * MIN));
+    return s;
+  };
+  const item = (s: PublisherState) => Object.values(s.queue)[0]!;
+
+  for (const state of ["committing", "committed"] as const)
+    it(`prod, its version ${state}: the item keeps waiting, nothing is told as failed`, () => {
+      const s = blocked("prod", state);
+      expect(item(s).state).toBe("pending");
+      expect(s.requests["req-1"]?.status).not.toBe("failed");
+      expect(kinds(s)).toEqual([]);
+      expect(s.daily_findings).toEqual({});
+    });
+
+  it("prod, already published: the item ends done (published), nothing is told as failed", () => {
+    const s = blocked("prod", "flipped");
+    expect([item(s).state, item(s).outcome]).toEqual(["done", "published"]);
+    expect(s.requests["req-1"]?.status).toBe("published");
+    expect(kinds(s)).toEqual([]);
+    expect(s.daily_findings).toEqual({});
+  });
+
+  it("shadow with a version in flight: fails after 30 minutes with the same alert as before", () => {
+    const s = blocked("shadow", "committing");
+    expect([item(s).state, item(s).outcome]).toEqual([
+      "failed",
+      "blocked_by_unattributable_failure",
+    ]);
+    expect(s.requests["req-1"]?.status).toBe("failed");
+    expect(kinds(s)).toEqual(["publish_failed_while_blocked"]);
+    expect(s.daily_findings).toEqual({});
   });
 });

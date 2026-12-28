@@ -1230,7 +1230,7 @@ function backToPending(s: PublisherState, item: QueueItem, now: number, outcome:
  * Time-driven housekeeping (the DO alarm, and before every claim): expired
  * leases go back to pending (3 attempts, then failed + alert, §4.2); a
  * publish waiting more than 30 min behind an unattributable failure fails
- * (D-57-3 ★a); old finished queue rows are pruned.
+ * (D-57-3 ★a; not a prod one already published or in flight, #1067); old finished queue rows are pruned.
  */
 export function tick(s: PublisherState, ctx: RuleContext): RuleResult {
   const { now } = ctx;
@@ -1245,6 +1245,9 @@ export function tick(s: PublisherState, ctx: RuleContext): RuleResult {
     const block = s.unattributable[channel];
     if (!block) continue;
     for (const item of pendingOf(s, channel, "publish")) {
+      // #1067 (the #1076 review): a prod request already published, or whose commit is or
+      // may be on develop, is never failed by the wait; `settleProdRequests` and the repair end it.
+      if (prodItemPublished(s, item) || prodItemInFlight(s, item)) continue;
       const waitingSince = Math.max(item.enqueued_at, block.since);
       if (now - waitingSince >= PUBLISHER_LIMITS.unattributablePublishWaitMs) {
         finish(s, item, "failed", "blocked_by_unattributable_failure", now);
