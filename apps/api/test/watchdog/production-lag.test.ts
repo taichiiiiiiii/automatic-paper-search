@@ -234,6 +234,32 @@ describe("#925 checkProductionLag", () => {
     ]);
   });
 
+  it("#1077: with GitHub's real statuses, a rollback is quiet and the release after it is checked again", async () => {
+    const past = [{ state: "inactive", creator: SUCCESS[0]!.creator }, ...SUCCESS];
+    const rollback = deployment(12, PROD_SHA, {
+      kind: "rollback",
+      createdAt: "2026-12-24T02:00:00Z",
+    });
+    // C1 was live, then production was rolled back to PROD: C1's record is inactive.
+    const back = lagging(OLD, SERVED, {
+      deployments: [rollback, deployment(11, C1), deployment(10, PROD_SHA)],
+      statuses: { 12: SUCCESS, 11: past, 10: past },
+    });
+    expect(await checkProductionLag(fake(back).fn, env, NOW)).toEqual([]);
+    // Forward again to C1: nothing is missing.
+    const forward = {
+      ...back,
+      deployments: [deployment(13, C1), ...(back.deployments as unknown[])],
+      statuses: { 13: SUCCESS, 12: past, 11: past, 10: past },
+    };
+    expect(await checkProductionLag(fake(forward).fn, env, NOW)).toEqual([]);
+    // Forward to a version that still lacks C1: the real lag is reported.
+    const short = { ...forward, deployments: [deployment(13, PROD_SHA), rollback] };
+    expect((await checkProductionLag(fake(short).fn, env, NOW)).map((p) => p.key)).toEqual([
+      `prod-lag:${PROD_SHA}`,
+    ]);
+  });
+
   it("ignores records not written by gh-record (another creator or environment)", async () => {
     const world = lagging(OLD, SERVED, {
       deployments: [

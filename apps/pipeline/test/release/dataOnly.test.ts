@@ -372,6 +372,34 @@ describe("latestKnownGoodSha", () => {
     ).toBe(sha("d"));
   });
 
+  it("#1077: follows production through a rollback and the release after it", async () => {
+    const by = (state: string) => ({ state, creator: BOT });
+    const past = { status: 200, body: [by("inactive"), by("success")] };
+    const rollback = rec(3, "a", {
+      payload: { ...rec(3, "a").payload, release_kind: "rollback", artifact_name: null },
+    });
+    // a and b released, then rolled back to a: GitHub made b inactive.
+    const rolledBack = {
+      "deployments?environment": { status: 200, body: [rollback, rec(2, "b"), rec(1, "a")] },
+      "deployments/3/statuses": ok,
+      "deployments/2/statuses": past,
+      "deployments/1/statuses": past,
+    };
+    expect(await known(rolledBack)).toBe(sha("a"));
+    // Forward again to b: a new record, and the rollback's is inactive.
+    expect(
+      await known({
+        ...rolledBack,
+        "deployments?environment": {
+          status: 200,
+          body: [rec(4, "b"), rollback, rec(2, "b"), rec(1, "a")],
+        },
+        "deployments/4/statuses": ok,
+        "deployments/3/statuses": past,
+      }),
+    ).toBe(sha("b"));
+  });
+
   it("skips forged or foreign records and falls through to the real one", async () => {
     const real = rec(1, "a");
     const forged: Array<Record<string, unknown>> = [

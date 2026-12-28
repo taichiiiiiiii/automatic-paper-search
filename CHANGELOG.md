@@ -29,6 +29,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 - ロールバックの仕事: 戻すテーマのファイルを人や bot が後から直していたら、上書きせず `stuck` で止まる。`rollback` に `expected_pointer_version_id`（任意）を渡すと、計画の後に指し先が動いていたら 409 `pointer_version_moved`。
 - 影の動き・要求・記録・知らせは変えていない（design 57 §19.7.9）。
 
+### Fixed — `pages-rollback.yml` が前の版を断っていた（Refs #1077）
+
+- GitHub は新しい公開が成功すると前の配備の記録を `inactive` にするので、いちばん新しい状態だけを見る検査は、今の版しか受けなかった。`inactive` を読み飛ばし、残った最新の状態が `success` の版を受ける。失敗で終わった版・一度も成功していない版・読めないときは今まで通り断る。
+- runbook: 本番で 1 回練習する手順（練習 B）と、戻すときに止まりうる所の表。
+
 ### Added — 本番を前の公開版に戻す仕事と Vr の規則（本番は閉じたまま。Refs #1067）
 
 - 段階 4 の prod のロールバックの仕事（`apps/api/src/publisher/prod-rollback.ts`）。影のロールバックの仕事と同じ状態の機械で、develop へは fast-forward の commit だけ。既定は確かめだけ（dry run）。src のどこからも呼ばれず、DO も prod を断る（`prodClosed1054.test.ts` と CI の束の確かめ `prod-rollback-job`）。
