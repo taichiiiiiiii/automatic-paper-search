@@ -194,7 +194,8 @@ function seed(
     [theme("beta")]: lineage(5, 5),
     ...opts.atT,
   };
-  const aliases = opts.aliases === null ? {} : { [ALIASES]: opts.aliases ?? "{}\n" };
+  const aliases: Record<string, string> =
+    opts.aliases === null ? {} : { [ALIASES]: opts.aliases ?? "{}\n" };
   T = gh.seedCommit(
     [],
     { ...tFiles, ...aliases, ...opts.unserved },
