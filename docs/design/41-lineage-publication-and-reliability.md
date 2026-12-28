@@ -1564,8 +1564,8 @@ R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献�
 - **規則**（`citedTarget.ts::cueInsideName`）: 手がかりが「Extended」と書かれ、次の語も大文字で始まり、同じ文の中で前に語か列挙の項目（「MNIST [19], 」）があれば、名前の一部とみなして数えない。次は手がかりのまま残す: 文頭、番号や記号の直後、前の語が we / our / is / have / propose など、小さな語のほかがすべて大文字で始まる見出し、すべて大文字の文、小文字の extended。
 - **ほかの語**: 「Improved」「Modified」は、それだけでは元から手がかりではない。「Generalized」（Generalized Advantage Estimation など）は同じ形だが、引用文の記録で名前として出るのは 2 か所で、誤ったラベルは 0 なので足さない。
 - **向き**: 弱い関係を強くはしない。そのために、「使っているだけ」の判定（`usageReason` など）を、名前の規則で手がかりを外す前に行う（#1087 の規則も同じ）。
-- **測定（古い規則と新しい規則を同じ入力で比べた）**: 公開中の家系図 27 個（16 テーマと、そのうち監査済み 4 つを含む）の引用文つきの辺 5,092 本で変化 0。引用文の記録 6,205 組と arXiv HTML の記録 775 組で変化 0。練習の家系図 7 個（Federated Learning 2 回、GAN、NAS、Gaussian Splatting、Object Detection 2 回）では LEAF → FedProx だけが `baseline_only` に変わる。
-- **広い確認**: EMNIST を引用する論文を Semantic Scholar から取り（引用文のある 657 本）、比べた。`extends` 5 本が `baseline_only` に変わり、5 本とも「データセットとして使った」だけの文。弱い → 強いは 0。
+- **測定（古い規則と新しい規則を同じ入力で比べた）**: 公開中の家系図 27 個（16 テーマと、そのうち監査済み 4 つを含む）の引用文つきの辺 5,092 本で変化 0。引用文の記録 6,205 組と arXiv HTML の記録 775 組で変化 0。練習の家系図 6 個（Federated Learning 2 回、GAN、NAS、Gaussian Splatting、Object Detection）では LEAF → FedProx だけが `baseline_only` に変わる。
+- **広い確認**: 練習の 5 テーマの論文の参照の一覧を Semantic Scholar から取り、引用文のある 5,513 組を比べた。変わったのは FedProx の同じ文の 3 本（引用先は LEAF、EMNIST、LeCun et al. 1998）だけ。EMNIST を引用する論文を Semantic Scholar から取り（引用文のある 657 本）、比べた。`extends` 5 本が `baseline_only` に変わり、5 本とも「データセットとして使った」だけの文。弱い → 強いは 0。
 - **残る限界**: 文頭と箇条書きの「• Extended MNIST (EMNIST) [20]: we use …」、小文字の「an extended MNIST」は `extends` のまま。FPN → Cascade R-CNN の `extends` と、NAS の Zoph & Le → Practical Neural Network Performance Prediction の `contrasts` は別の型で、変わらない。
 
 ### R2-6 の続き（#711）作り直しの再試行を Worker の cron から起動する
