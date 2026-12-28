@@ -281,8 +281,8 @@ describe("#1054: prod stays closed", () => {
       'durable/publisher-object.ts: "enqueue",|, "extend", "register_',
       "durable/publisher-object.ts: case|: return this.app",
       // The quota object's own `claim`, not the Publisher's.
-      "durable/quota-object.ts: call(|, slug, requestId)).json()",
       "durable/quota-object.ts: ReturnType<InflightBackend[|]> >",
+      "durable/quota-object.ts: call(|, slug, requestId)).json()",
       `publisher/ingest-verdict.ts: ${sent}`,
       `publisher/rollback-run.ts: ${sent}`,
       `publisher/shadow-build.ts: ${sent}`,

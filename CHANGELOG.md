@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 通し練習の前の最後の直しと、最初の本番の公開の手順書（本番は閉じたまま。Refs #1067 #1073）
+
+- 公開済みの依頼を、最後の答えが失われただけで失敗と知らせない。待ちの答えに本当の原因の符号（`github_401` など）を添える。
+- 見張りの Issue に、失敗で終わった本番の依頼（1 依頼 1 件）、develop に載ったのに修復が断った commit、目録より先に載った commit を 1 回ずつ出す。影の知らせは変えていない。
+- 本番の公開は、`themes-manifest.json` にだけあるテーマと、公開済みテーマの別名（`data/config/theme_aliases.json`、つなげた形、末尾の s）も断る。略称の全部は載っていないので、確かめだけの答えに公開済みテーマの一覧を足し、人が見比べる。
+- 確かめだけの答えに、ほかの仕事の lease と本番の止まっている印を足す。`apply` は始めと終わりを log に残す。
+- runbook: 通し練習 A（直した手順）と、最初の本番の公開（やり直し・取り下げ・全体の戻しまで。開ける PR まで動かない手順に印）。design 57 §19.8.10。
+
 ### Added — 本番に公開する仕事の運用者の入口（既定は確かめだけ、本番は閉じたまま。Refs #1073）
 
 - `POST /api/publisher-jobs/prod-publish`（`PUBLISHER_TOKEN`、`PUBLISHER_ENABLED` が無ければ 404）。既定は確かめだけで、本番の channel が閉じていても、影の R2 と GitHub を読んで、証・新しさ・変わるファイルを答える。DO・R2・develop には何も書かず、答えはいつも `ok: false`。`apply: true` は、閉じている間は外を 1 回も呼ばずに断る。1 回の呼び出しで仕事を 1 回だけ動かす。

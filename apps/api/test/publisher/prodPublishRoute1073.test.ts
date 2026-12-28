@@ -981,6 +981,9 @@ describe("#1067 before the drill: nor another name of a theme develop has", () =
       fresh({ aliases });
       await refused("theme_tree_unreadable", null);
     }
+    // The directory is there, only the alias file is not.
+    fresh({ aliases: null, unserved: { "data/config/other.json": "{}\n" } });
+    await refused("theme_tree_unreadable", "no theme_aliases.json");
     for (const manifest of ["{", '{"themes":["beta"]}', '[{"theme":"beta"}]', "[null]"]) {
       fresh({ manifest });
       await refused("theme_tree_unreadable", "themes-manifest.json");
