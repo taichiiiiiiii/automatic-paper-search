@@ -63,7 +63,7 @@ import {
   revertOutcome,
   type VersionFiles,
 } from "./plans.js";
-import { PUBLISHER_LIMITS, type RollbackJobVersionRow } from "./rules.js";
+import { keepNewestHeld, PUBLISHER_LIMITS, type RollbackJobVersionRow } from "./rules.js";
 import {
   parseShadowBuildInput,
   type ReleaseBucket,
@@ -527,7 +527,10 @@ async function runClaimed(
     const d = await call(publisher, "done", {
       lease_id: job.lease,
       outcome,
-      ...(plan ? { refused: plan.refused.slice(0, max), held_slugs: plan.held.slice(0, max) } : {}),
+      // #1024 2: held themes are cut like the DO cuts them (the last ones stay).
+      ...(plan
+        ? { refused: plan.refused.slice(0, max), held_slugs: keepNewestHeld(plan.held) }
+        : {}),
     });
     log(`publisher rollback-run: ${job.item.item_id} ${outcome} (${error})`);
     return {
@@ -669,12 +672,13 @@ async function runClaimed(
   switch (planned.kind) {
     case "stuck": {
       // The DO keeps at most maxHeldSlugs refusals / held themes (a longer list = 400).
+      // #1024 2: the held themes are cut like the DO cuts them (the last ones stay).
       const max = PUBLISHER_LIMITS.maxHeldSlugs;
       const d = await call(publisher, "done", {
         lease_id: job.lease,
         outcome: "stuck",
         refused: planned.refused.slice(0, max),
-        held_slugs: planned.held.slice(0, max),
+        held_slugs: keepNewestHeld(planned.held),
       });
       if (d.status !== 200)
         return end("failed", `stuck_${errorOf(d)}`, "", {

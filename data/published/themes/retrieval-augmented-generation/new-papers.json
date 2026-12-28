@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "Retrieval-Augmented Generation",
   "slug": "retrieval-augmented-generation",
-  "generated_at": "2026-12-21T00:31:30Z",
+  "generated_at": "2026-12-28T00:31:33Z",
   "source": "openalex",
   "window": {
-    "from": "2026-11-07",
-    "to": "2026-12-21",
+    "from": "2026-11-14",
+    "to": "2026-12-28",
     "days": 45
   },
   "lineage_generated_at": "2026-11-09T06:43:59.057000Z",
@@ -21,18 +21,18 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 3170
+    "pool_size": 3282
   },
   "stats": {
-    "fetched": 3087,
+    "fetched": 3199,
     "in_lineage": 0,
-    "excluded_type": 63,
-    "below_min_cites": 2442,
+    "excluded_type": 72,
+    "below_min_cites": 2500,
     "pages": 16,
     "truncated": false,
-    "off_topic": 359,
-    "kept": 222,
-    "capped": 172
+    "off_topic": 375,
+    "kept": 251,
+    "capped": 201
   },
   "items": [
     {
@@ -87,7 +87,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.219
+        "z": 2.284
       }
     },
     {
@@ -133,7 +133,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.686
+        "z": 1.742
       }
     },
     {
@@ -173,7 +173,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.769
+        "z": 2.835
       }
     },
     {
@@ -208,7 +208,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.601
+        "z": 1.443
       }
     },
     {
@@ -245,7 +245,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.565
+        "z": 1.567
       }
     },
     {
@@ -281,7 +281,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.609
+        "z": 0.473
       }
     },
     {
@@ -318,7 +318,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.526
+        "z": 0.571
       }
     },
     {
@@ -328,7 +328,7 @@
       "year": 2026,
       "authors": [
         "Minh Pham",
-        "Quang Nguyen",
+        "Quang Minh Nguyen",
         "Phong Kieu",
         "Cong Tran"
       ],
@@ -354,17 +354,17 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.394
+        "z": 0.318
       }
     },
     {
       "id": "openalex:W7251711424",
       "title": "Retrieval-augmented generation and prompt engineering for hallucination-free multimodal large language models: a systematic review",
-      "publication_date": "2026-12-01",
+      "publication_date": "2026-12-14",
       "year": 2026,
       "authors": [
         "Pallavi Ranjan",
-        "Zeenath Raza Khan",
+        "Zeenath Khan",
         "Dipika Jain",
         "Sameena Javaid",
         "Preeti Garg"
@@ -390,12 +390,12 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.367
+        "z": 1.38
       }
     },
     {
       "id": "openalex:W7240247465",
-      "title": "Vector Databases for LLMs: A PRISMA 2020 Systematic Review of Retrieval Evaluation and Generative Utility",
+      "title": "Vector Databases for Retrieval-Augmented Generation: A Systematic Review of Architectures, Indexing Strategies, and End-to-End Evaluation",
       "publication_date": "2026-11-27",
       "year": 2026,
       "authors": [
@@ -426,7 +426,71 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.496
+        "z": 2.354
+      }
+    },
+    {
+      "id": "openalex:W7254284308",
+      "title": "Document-Grounded Retrieval-Augmented Generation Chatbots: Architectures, Retrieval Design, and an Empirical Evaluation",
+      "publication_date": "2026-12-24",
+      "year": 2026,
+      "authors": [],
+      "authors_truncated": false,
+      "venue": "International Research Journal of Modernization in Engineering Technology and Science",
+      "type": "article",
+      "doi": "10.56726/irjmets104412",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.56726/irjmets104412",
+      "cites_lineage": [
+        "openalex:W3039017601",
+        "openalex:W4393147129",
+        "openalex:W4394947112",
+        "openalex:W4401042808",
+        "openalex:W4401857375",
+        "openalex:W4402670290",
+        "openalex:W4403702563",
+        "openalex:W4407423003",
+        "openalex:W4410705984",
+        "openalex:W4416379250"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.086
+      }
+    },
+    {
+      "id": "openalex:W7155390400",
+      "title": "SchemaRAG: Iterative retrieval-augmented generation with concept-level knowledge graphs",
+      "publication_date": "2026-12-21",
+      "year": 2026,
+      "authors": [
+        "Yicun Liu",
+        "Yifan Wang",
+        "Yixin Cao",
+        "Guangnan Ye",
+        "Hongfeng Chai"
+      ],
+      "authors_truncated": false,
+      "venue": "Knowledge-Based Systems",
+      "type": "article",
+      "doi": "10.1016/j.knosys.2026.117548",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.knosys.2026.117548",
+      "cites_lineage": [
+        "openalex:W4391900009",
+        "openalex:W4394947112",
+        "openalex:W4401857375",
+        "openalex:W4404784426",
+        "openalex:W4406031095",
+        "openalex:W4406840433",
+        "openalex:W4407831980",
+        "openalex:W4416034797",
+        "openalex:W4416379250",
+        "openalex:W4417097190"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.252
       }
     },
     {
@@ -461,7 +525,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.684
+        "z": 1.764
       }
     },
     {
@@ -495,7 +559,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.973
+        "z": 1.965
       }
     },
     {
@@ -529,7 +593,40 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.483
+        "z": 1.439
+      }
+    },
+    {
+      "id": "openalex:W7254198391",
+      "title": "Graph Retrieval-Augmented Generation in Medicine: A Survey",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Hanguang Xiao",
+        "Wenliang Du",
+        "Feiyang Song",
+        "Zhao Duan"
+      ],
+      "authors_truncated": false,
+      "venue": "Information Fusion",
+      "type": "article",
+      "doi": "10.1016/j.inffus.2026.105092",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.inffus.2026.105092",
+      "cites_lineage": [
+        "openalex:W4401042808",
+        "openalex:W4402670290",
+        "openalex:W4406031095",
+        "openalex:W4406840433",
+        "openalex:W4409657176",
+        "openalex:W4411203672",
+        "openalex:W4415800738",
+        "openalex:W4416034797",
+        "openalex:W4416379250"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.395
       }
     },
     {
@@ -567,37 +664,64 @@
       }
     },
     {
-      "id": "openalex:W4417098779",
-      "title": "Prompting Large Language Models with Partial Knowledge for Answering Questions with Unseen Entities",
-      "publication_date": "2026-11-13",
+      "id": "openalex:W7254177990",
+      "title": "Recursive Label-Driven Retrieval for Multi-Hop Question Answering",
+      "publication_date": "2026-12-22",
       "year": 2026,
       "authors": [
-        "Zhichao Yan",
-        "Ru Li",
-        "Jiapu Wang",
-        "Jiaoyan Chen",
-        "Hongye Tan"
+        "Sara Mazaheri",
+        "Ali Dadashzadeh",
+        "Arash Niroomand Alankesh",
+        "Renata Dividino"
       ],
-      "authors_truncated": true,
-      "venue": "ACM Transactions on Information Systems",
-      "type": "article",
-      "doi": "10.1145/3847674",
-      "arxiv_id": "2508.01290",
-      "url": "https://doi.org/10.1145/3847674",
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.37322",
+      "arxiv_id": "2612.37322",
+      "url": "https://doi.org/10.48550/arxiv.2612.37322",
       "cites_lineage": [
-        "openalex:W4387355694",
         "openalex:W4387800173",
-        "openalex:W4391376033",
-        "openalex:W4392487838",
-        "openalex:W4401857375",
+        "openalex:W4388778348",
+        "openalex:W4389519118",
+        "openalex:W4393152682",
+        "openalex:W4399253046",
         "openalex:W4415797504",
         "openalex:W4415800738",
+        "openalex:W4416034797"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.547
+      }
+    },
+    {
+      "id": "openalex:W7253475363",
+      "title": "Something to decide, little gained: A prespecified, cost matched study of per question action selection in a frozen multi hop GraphRAG system",
+      "publication_date": "2026-12-20",
+      "year": 2026,
+      "authors": [
+        "Harun Çiğ"
+      ],
+      "authors_truncated": false,
+      "venue": "Knowledge-Based Systems",
+      "type": "article",
+      "doi": "10.1016/j.knosys.2026.117533",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.knosys.2026.117533",
+      "cites_lineage": [
+        "openalex:W4389519118",
+        "openalex:W4389520468",
+        "openalex:W4391376033",
+        "openalex:W4404783788",
+        "openalex:W4407831980",
+        "openalex:W4412888160",
         "openalex:W4416034797",
         "openalex:W4416379250"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.718
+        "z": 0.276
       }
     },
     {
@@ -626,7 +750,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.287
+        "z": 0.337
       }
     },
     {
@@ -658,7 +782,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.923
+        "z": 1.99
       }
     },
     {
@@ -687,7 +811,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.459
+        "z": 1.441
       }
     },
     {
@@ -717,7 +841,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.848
+        "z": 0.807
       }
     },
     {
@@ -750,38 +874,98 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.263
+        "z": 1.251
       }
     },
     {
-      "id": "openalex:W7225789289",
-      "title": "Integrating Knowledge Graphs with Adaptive Schema into Wikipedia-based Question Answering Systems",
-      "publication_date": "2026-11-11",
+      "id": "openalex:W7254219218",
+      "title": "BayesianRAG: Community-Grounded Belief Propagation for Adaptive Multi-Hop Retrieval-Augmented Generation",
+      "publication_date": "2026-12-23",
       "year": 2026,
       "authors": [
-        "Cong Tran",
-        "Linh Thi Khanh Pham",
-        "Hai Van Pham"
+        "Tingkai Mu",
+        "Lesen Zhao",
+        "Jun Xu"
       ],
       "authors_truncated": false,
-      "venue": "Research Square",
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.21203/rs.3.rs-10822922/v1",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.21203/rs.3.rs-10822922/v1",
+      "doi": "10.48550/arxiv.2612.38516",
+      "arxiv_id": "2612.38516",
+      "url": "https://doi.org/10.48550/arxiv.2612.38516",
       "cites_lineage": [
-        "openalex:W4399253046",
-        "openalex:W4406840433",
-        "openalex:W4410705984",
+        "openalex:W3039017601",
+        "openalex:W4387800173",
+        "openalex:W4391376072",
+        "openalex:W4407831980",
         "openalex:W4415797504",
         "openalex:W4415800738",
-        "openalex:W4416034797",
-        "openalex:W4416379250",
-        "openalex:W4417097190"
+        "openalex:W4416034797"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.016
+        "z": 1.483
+      }
+    },
+    {
+      "id": "openalex:W7253994411",
+      "title": "HyperGNN-RAG: Learning Hypergraph Retrieval via Higher-Order Message Passing",
+      "publication_date": "2026-12-21",
+      "year": 2026,
+      "authors": [
+        "Ruoxiao Sun",
+        "Xiaobao Wang",
+        "Zhiliang Xia",
+        "Bingdao Feng",
+        "Dongxiao He"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.34002",
+      "arxiv_id": "2612.34002",
+      "url": "https://doi.org/10.48550/arxiv.2612.34002",
+      "cites_lineage": [
+        "openalex:W4402671914",
+        "openalex:W4404399468",
+        "openalex:W4407831980",
+        "openalex:W4415797504",
+        "openalex:W4415800738",
+        "openalex:W4416034797",
+        "openalex:W4416379250"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.43
+      }
+    },
+    {
+      "id": "openalex:W7253927768",
+      "title": "ANCHOR Your Data: Grounded Synthetic Supervision with Unique Support for End-to-End Retrieval-Augmented Generation",
+      "publication_date": "2026-12-19",
+      "year": 2026,
+      "authors": [
+        "Fabian Karl",
+        "Florian Matthes"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.32148",
+      "arxiv_id": "2612.32148",
+      "url": "https://doi.org/10.48550/arxiv.2612.32148",
+      "cites_lineage": [
+        "openalex:W3039017601",
+        "openalex:W4297162632",
+        "openalex:W4387355694",
+        "openalex:W4387800173",
+        "openalex:W4392930030",
+        "openalex:W4393147129",
+        "openalex:W4410705984"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.634
       }
     },
     {
@@ -810,7 +994,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.902
+        "z": 0.903
       }
     },
     {
@@ -842,7 +1026,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.891
+        "z": 0.935
       }
     },
     {
@@ -871,7 +1055,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.435
+        "z": 1.46
       }
     },
     {
@@ -899,7 +1083,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.881
+        "z": 1.952
       }
     },
     {
@@ -935,6 +1119,34 @@
       }
     },
     {
+      "id": "openalex:W7238768894",
+      "title": "Pramaan-AI: Design and optimization of an air-gapped, zero-hallucination multi-format Retrieval-Augmented Generation (RAG) system with single-page visual evidence verification",
+      "publication_date": "2026-11-27",
+      "year": 2026,
+      "authors": [
+        "Aditya Tandel"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.24462052",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.24462052",
+      "cites_lineage": [
+        "openalex:W4387800173",
+        "openalex:W4388778348",
+        "openalex:W4393147129",
+        "openalex:W4399530612",
+        "openalex:W4401042808",
+        "openalex:W4401857375",
+        "openalex:W4402670290"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.207
+      }
+    },
+    {
       "id": "openalex:W7239787210",
       "title": "SPARQL-Planned Single-Hop Traversal over a Live Knowledge Graph for Multi-Hop Question Answering",
       "publication_date": "2026-11-24",
@@ -963,7 +1175,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.301
+        "z": 1.239
       }
     },
     {
@@ -972,7 +1184,7 @@
       "publication_date": "2026-11-24",
       "year": 2026,
       "authors": [
-        "Akram T. Zeyad",
+        "Akram Taha Zeyad",
         "Fanan Hikmat Jasim",
         "Mohammed Abdulsalam Abbood"
       ],
@@ -993,35 +1205,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.062
-      }
-    },
-    {
-      "id": "openalex:W7238768894",
-      "title": "Pramaan-AI: Design and optimization of an air-gapped, zero-hallucination multi-format Retrieval-Augmented Generation (RAG) system with single-page visual evidence verification",
-      "publication_date": "2026-11-23",
-      "year": 2026,
-      "authors": [
-        "Aditya Tandel"
-      ],
-      "authors_truncated": false,
-      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
-      "type": "preprint",
-      "doi": "10.5281/zenodo.24462052",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.5281/zenodo.24462052",
-      "cites_lineage": [
-        "openalex:W4387800173",
-        "openalex:W4388778348",
-        "openalex:W4393147129",
-        "openalex:W4399530612",
-        "openalex:W4401042808",
-        "openalex:W4401857375",
-        "openalex:W4402670290"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.163
+        "z": 2.047
       }
     },
     {
@@ -1053,31 +1237,61 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.253
+        "z": 2.348
       }
     },
     {
-      "id": "openalex:W7171972818",
-      "title": "DualG-MRAG: Decoupling Macro-Reasoning and Micro-Matching for Multimodal Retrieval-Augmented Generation",
-      "publication_date": "2026-11-09",
+      "id": "openalex:W7254270825",
+      "title": "ActRAG: An action-driven iterative retrieval-augmented generation framework for question answering over building regulations",
+      "publication_date": "2026-12-24",
       "year": 2026,
       "authors": [
-        "Jiacheng Tao",
-        "Qingyun Sun",
-        "Haonan Yuan",
-        "Ziwei Zhang",
-        "Jianxin Li"
+        "Jifei Cheng",
+        "Donghui Shi",
+        "José Aguilar",
+        "Jozef M. Zurada",
+        "Jiajing Zhang"
       ],
       "authors_truncated": false,
-      "venue": "ACM International Conference on Multimedia (ACM MM)",
-      "type": "conference-paper",
-      "doi": "10.1145/3767308.3836271",
-      "arxiv_id": "2607.28580",
-      "url": "https://doi.org/10.1145/3767308.3836271",
+      "venue": "Advanced Engineering Informatics",
+      "type": "article",
+      "doi": "10.1016/j.aei.2026.105612",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.aei.2026.105612",
       "cites_lineage": [
-        "openalex:W4399253046",
-        "openalex:W4403571069",
-        "openalex:W4407831980",
+        "openalex:W4387800173",
+        "openalex:W4389518671",
+        "openalex:W4389519118",
+        "openalex:W4415795407",
+        "openalex:W4415797504",
+        "openalex:W4416034797"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.851
+      }
+    },
+    {
+      "id": "openalex:W7254146034",
+      "title": "EviPlan ‐ RAG: Efficient Plan‐Guided Retrieval of Traceable Multimodal Evidence Subgraphs for Scientific Paper Question Answering",
+      "publication_date": "2026-12-23",
+      "year": 2026,
+      "authors": [
+        "Jiahao Deng",
+        "Xiaohong Han",
+        "Liu Cao",
+        "Ye Tian",
+        "Ding Yuan"
+      ],
+      "authors_truncated": true,
+      "venue": "Expert Systems",
+      "type": "article",
+      "doi": "10.1111/exsy.70543",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1111/exsy.70543",
+      "cites_lineage": [
+        "openalex:W4406031095",
+        "openalex:W4412888160",
         "openalex:W4415797504",
         "openalex:W4415800738",
         "openalex:W4416034797",
@@ -1085,7 +1299,38 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.324
+        "z": 0.968
+      }
+    },
+    {
+      "id": "openalex:W7253928141",
+      "title": "PocketGraph: Just-in-Time Knowledge Graphs for Efficient RAG",
+      "publication_date": "2026-12-19",
+      "year": 2026,
+      "authors": [
+        "Senem Işık",
+        "Nina Mishra",
+        "Supriya Nagesh",
+        "Amin Saberi",
+        "Tal Wagner"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.31845",
+      "arxiv_id": "2612.31845",
+      "url": "https://doi.org/10.48550/arxiv.2612.31845",
+      "cites_lineage": [
+        "openalex:W4407831980",
+        "openalex:W4412888160",
+        "openalex:W4415797504",
+        "openalex:W4415800738",
+        "openalex:W4416034797",
+        "openalex:W4417097190"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.353
       }
     },
     {
@@ -1116,7 +1361,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.066
+        "z": 1.063
       }
     },
     {
@@ -1145,7 +1390,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.528
+        "z": 1.466
       }
     },
     {
@@ -1172,7 +1417,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.403
+        "z": 0.37
       }
     },
     {
@@ -1199,7 +1444,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.844
+        "z": 1.793
       }
     },
     {
@@ -1229,7 +1474,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.177
+        "z": 1.247
       }
     },
     {
@@ -1256,7 +1501,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.007
+        "z": 1.965
       }
     },
     {
@@ -1287,7 +1532,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.145
+        "z": 2.151
       }
     },
     {
@@ -1318,7 +1563,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.352
+        "z": 2.422
       }
     },
     {
@@ -1345,7 +1590,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.892
+        "z": 0.824
       }
     },
     {
@@ -1374,265 +1619,37 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.734
+        "z": 1.73
       }
     },
     {
-      "id": "openalex:W7234123410",
-      "title": "RAG-FGO: Dynamic Optimization of Query-Rewriting Agents for Generative RAG",
-      "publication_date": "2026-11-13",
+      "id": "openalex:W7253961631",
+      "title": "DKG-RAG: Dynamic Knowledge Graph Retrieval-Augmented Generation Model for Multimodal Question Answering",
+      "publication_date": "2026-12-22",
       "year": 2026,
       "authors": [
-        "Qigan Sun",
-        "Xudong Wang",
-        "Chaoning Zhang",
-        "Chenghao Li",
-        "Jiaquan Zhang"
+        "Chunlei Zhou",
+        "Yue Yan",
+        "Xishuang Hu",
+        "Yihong Zhang",
+        "Shichong Chen"
       ],
       "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.17788",
-      "arxiv_id": "2611.17788",
-      "url": "https://doi.org/10.48550/arxiv.2611.17788",
-      "cites_lineage": [
-        "openalex:W3039017601",
-        "openalex:W4297162632",
-        "openalex:W4389518671",
-        "openalex:W4389519118",
-        "openalex:W4394947112",
-        "openalex:W4414888095"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.243
-      }
-    },
-    {
-      "id": "openalex:W7225832598",
-      "title": "Exploring the Potential of Typed Decision Models: Where and How Can Decisions Help in RAG? An Evaluation of Chunk Merging and Candidate Filtering",
-      "publication_date": "2026-11-11",
-      "year": 2026,
-      "authors": [
-        "Robson Renor Vieira Arend"
-      ],
-      "authors_truncated": false,
-      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
-      "type": "preprint",
-      "doi": "10.5281/zenodo.24123260",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.5281/zenodo.24123260",
-      "cites_lineage": [
-        "openalex:W4388717437",
-        "openalex:W4393147129",
-        "openalex:W4400526126",
-        "openalex:W4403753183",
-        "openalex:W4410705984",
-        "openalex:W4415795407"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.112
-      }
-    },
-    {
-      "id": "openalex:W7225459752",
-      "title": "Controlled Pre-Reranking Evidence Coverage and the Downstream Value of Cross-Encoder Reranking in Multi-Hop RAG",
-      "publication_date": "2026-11-07",
-      "year": 2026,
-      "authors": [
-        "Rishab Nitin Tiwari"
-      ],
-      "authors_truncated": false,
-      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
-      "type": "preprint",
-      "doi": "10.5281/zenodo.24031388",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.5281/zenodo.24031388",
-      "cites_lineage": [
-        "openalex:W3039017601",
-        "openalex:W4387355694",
-        "openalex:W4387800173",
-        "openalex:W4389519118",
-        "openalex:W4391376033",
-        "openalex:W4410705984"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.454
-      }
-    },
-    {
-      "id": "openalex:W7252632168",
-      "title": "Sentence Filtering for Adaptive Retrieval-Augmented Generation in Multi-Hop Question Answering",
-      "publication_date": "2026-12-15",
-      "year": 2026,
-      "authors": [
-        "Omala Koralage",
-        "Damiano Spina"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2612.25581",
-      "arxiv_id": "2612.25581",
-      "url": "https://doi.org/10.48550/arxiv.2612.25581",
-      "cites_lineage": [
-        "openalex:W4387800173",
-        "openalex:W4388778348",
-        "openalex:W4389519118",
-        "openalex:W4391376072",
-        "openalex:W4402670862"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.943
-      }
-    },
-    {
-      "id": "openalex:W7250268423",
-      "title": "MvchRAG: Multi-view consensus hierarchical community-based retrieval-augmented generation",
-      "publication_date": "2026-12-11",
-      "year": 2026,
-      "authors": [
-        "Shen Hong",
-        "Xinyu Ma",
-        "Xiaodong Zhang",
-        "Jiajia Huang"
-      ],
-      "authors_truncated": false,
-      "venue": "Expert Systems with Applications",
+      "venue": "Electronics",
       "type": "article",
-      "doi": "10.1016/j.eswa.2026.135477",
+      "doi": "10.3390/electronics0004690097",
       "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.eswa.2026.135477",
+      "url": "https://doi.org/10.3390/electronics0004690097",
       "cites_lineage": [
-        "openalex:W4387355694",
-        "openalex:W4389519118",
-        "openalex:W4391376072",
-        "openalex:W4416034797",
-        "openalex:W4416379250"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.691
-      }
-    },
-    {
-      "id": "openalex:W7250406619",
-      "title": "Retrieval-Augmented Generation for Intelligent Research Paper Analysis: Methods, Challenges, and Future Directions",
-      "publication_date": "2026-12-11",
-      "year": 2026,
-      "authors": [
-        "Samiyanaaz Sha",
-        "Aishwarya Sheshadri",
-        "Shivani Shetty",
-        "Shamla Mantri"
-      ],
-      "authors_truncated": false,
-      "venue": "International journal of research and scientific innovation",
-      "type": "article",
-      "doi": "10.51244/ijrsi.2026.1311000216",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.51244/ijrsi.2026.1311000216",
-      "cites_lineage": [
-        "openalex:W3039017601",
-        "openalex:W4387156782",
-        "openalex:W4387800173",
-        "openalex:W4411203672",
-        "openalex:W4414888095"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.231
-      }
-    },
-    {
-      "id": "openalex:W7127921712",
-      "title": "Cost-Efficient RAG for Entity Matching with LLMs: A Blocking-based Batch Processing Framework",
-      "publication_date": "2026-12-10",
-      "year": 2026,
-      "authors": [
-        "Chuangtao Ma",
-        "Zeyu Zhang",
-        "Arijit Khan",
-        "Sebastian Schelter",
-        "Paul Groth"
-      ],
-      "authors_truncated": false,
-      "venue": "Proceedings of the ACM on Management of Data",
-      "type": "article",
-      "doi": "10.1145/3856323",
-      "arxiv_id": "2602.05708",
-      "url": "https://doi.org/10.1145/3856323",
-      "cites_lineage": [
-        "openalex:W4387800173",
-        "openalex:W4406840433",
         "openalex:W4411120544",
-        "openalex:W4414371540",
-        "openalex:W4416379250"
+        "openalex:W4412888160",
+        "openalex:W4415797504",
+        "openalex:W4416034797",
+        "openalex:W4417097190"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.585
-      }
-    },
-    {
-      "id": "openalex:W7250248952",
-      "title": "TA-RAG: Taxonomy-aware detection and reformulation of unanswerable queries in retrieval-augmented generation",
-      "publication_date": "2026-12-10",
-      "year": 2026,
-      "authors": [
-        "Hadiseh Moradisani",
-        "Fattane Zarrinkalam",
-        "Zeinab Noorian"
-      ],
-      "authors_truncated": false,
-      "venue": "Information Processing & Management",
-      "type": "article",
-      "doi": "10.1016/j.ipm.2026.105374",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.ipm.2026.105374",
-      "cites_lineage": [
-        "openalex:W4401857375",
-        "openalex:W4402671663",
-        "openalex:W4404784426",
-        "openalex:W4409657176",
-        "openalex:W4415795407"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.847
-      }
-    },
-    {
-      "id": "openalex:W7242576937",
-      "title": "PharmkGPT A KG Enhanced RAG Framework for Reliable Biomedical Question Answering in Alzheimer's and Delirium",
-      "publication_date": "2026-12-03",
-      "year": 2026,
-      "authors": [
-        "Zhangming Niu",
-        "Li Fu",
-        "Xianglu Xiao",
-        "Wenfan Wu",
-        "Shenglong Deng"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2612.05509",
-      "arxiv_id": "2612.05509",
-      "url": "https://doi.org/10.48550/arxiv.2612.05509",
-      "cites_lineage": [
-        "openalex:W4402670290",
-        "openalex:W4406031095",
-        "openalex:W4406840433",
-        "openalex:W4407831980",
-        "openalex:W4416034797"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.428
+        "z": 1.633
       }
     }
   ]
