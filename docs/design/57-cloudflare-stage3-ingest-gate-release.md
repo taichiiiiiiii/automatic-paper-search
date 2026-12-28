@@ -1219,7 +1219,7 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 | 捨てた commit が後から develop に載った | `prod_abandoned_commit_landed` を版ごとに 1 回 | `publisher-daily:abandoned_commit_on_ref:<sha>:-` を 1 回。仕事と毎日の検査のどちらが先に見つけても同じ key で、先に知らせた方だけ（`landed_alerted_at`。ack の後にもう片方が見つけても開き直さない） |
 | commit 中のまま 45 分を過ぎた | `prod_commit_unresolved` を 6 時間ごと（片付くまで） | `publisher-daily:prod_commit_unresolved:<sha>:-` を最初の 1 回だけ。繰り返しは Issue に書かない・ack の後に開き直さない。閉じるまでは、ほかの知らせと同じ 7 日ごとの再通知に入る |
 
-- 影はどちらも起きない（prod の版だけを見る）。ほかの prod の知らせ（`job_failed`・`rollback_stuck`・`prod_request_expired` など）は、まだ DO の中だけ。prod を開く前に、どれを Issue に出すかを決める。
+- 影はどちらも起きない（prod の版だけを見る）。ほかの prod の知らせのうち、失敗で終わった依頼・修復が断った commit・順番の違反は §19.8.10 で Issue に出すようにした。ロールバックの知らせ（`rollback_stuck`・`rollback_held`・`rollback_hold_standing`）は、ロールバックの入口を作るときに足す。
 - **戻すテーマの後からの変更（N1）**: 戻すテーマのファイルも、T のバイト（と mode）が「そのテーマを変えた一番新しい悪い版の commit」と同じときだけ Vp に戻す。違えば人か bot の後からの変更なので `stuck`（理由 `themeChanged`、develop には何も書かない、知らせ 1 回）。全体で一番新しい悪い版と比べないのは、2 つの悪い版の間に人が直した場合も止めるため。出口は A・B（runbook）。
 - **計画を見た時の指し先**: 計画の `pointer_version_id` を `rollback` に `expected_pointer_version_id` として渡せる（任意）。今の指し先が違えば 409 `pointer_version_moved`（今の `pointer_version_id` 付き、何も書かない）。前への道は計画の読み直し。答えの版が Vp そのものなら、前の `rollback` が通っている（`GET /api/publisher/state` の `rollbacks`）。影でも、この欄を送ったときだけ見る（今は誰も送らない）。
 
@@ -1416,8 +1416,40 @@ tip_rebase_proof {
 | `apply` なし・`false`（確かめだけ） | 409 `{ok: false, stage: "dry_run", error, channel: "closed", plan?}`。`error` は、妨げが無ければ `dry_run`、あれば断りの名前（`theme_not_new`・`verify_*`・`tip_*`・`not_fast_forward`・`manifest_missing` など） | 同じ（`channel: "open"`） |
 | `apply: true` | 409 `{ok: false, stage: "closed", error: "prod_channel_closed"}`。DO・R2・GitHub を呼ぶ前 | 切り替えたときだけ 200 `ok: true`。ほかは 409。`item_outcome` が `retry`・`deferred` なら同じ本文でもう一度呼ぶ |
 
-- **確かめだけが読むもの**: 影の R2、GitHub（`contents: read` の token）、DO の読むだけの内部の op `prod_publish_inspect`（cursor・指し先の版の `base_tip`・hold・依頼の状態・V と A の使い回し。閉じていても答える）。登録の前の確かめは仕事と同じ関数（`prodPublishChecks`）。**見ないもの**: ほかの仕事の lease、prod の bucket、develop に書けるか、DO が登録と `prepare_commit` で見る規則の全部。A の開始から 30 分を過ぎると `verify_request_expired` になる。
+- **確かめだけが読むもの**: 影の R2、GitHub（`contents: read` の token）、DO の読むだけの内部の op `prod_publish_inspect`（cursor・指し先の版の `base_tip`・hold・依頼の状態・V と A の使い回し。閉じていても答える）。登録の前の確かめは仕事と同じ関数（`prodPublishChecks`）。lease・止まっている印・`reverted_tip` も答える（§19.8.10）。**見ないもの**: prod の bucket、develop に書けるか、DO が登録と `prepare_commit` で見る規則の全部。A の開始から 30 分を過ぎると `verify_request_expired` になる。
 - **develop に無いテーマだけ**: GitHub の木で `data/published/themes/<slug>` を見る（配るファイルでなくても、あれば「ある」）。登録の前は T、`prepare_commit` の後・develop の更新の直前は develop の先端で確かめ、やり直しのたびに両方を見る。木が切れている・形が違う・読めないときは更新を送らない（GitHub の 5xx は `retry`、ほかは失敗）。DO はこの規則を持たない（GitHub を読めない）。
 - **影の `claim`**: 影の 3 つの仕事は `claim` に `{"channel": "shadow"}` を送り、影の item だけを取る。変わったのはこの要求の本文（前は `{}`）だけで、影の item だけがある今は、答え・順番・DO の行・知らせは同じ（テストで比べた）。lease は今も全体で 1 つ。channel を付けない `claim` は前と同じ。
 - **閉じていることの固定**: 「src のどこからも呼ばれない」の代わりに、(1) 入口が route の 1 本だけで、途中のどこも `channels` を渡さないこと（`prodClosed1054`）、(2) CI が **ビルドした Worker の束そのものを動かし**、`apply` が外を 1 回も呼ばずに断られ、確かめだけが何も書かず、束の DO が prod の op を全部断ること（`test/bundle/prod-closed.mjs`）を見る。driver とロールバックの仕事の文字列は今も束に無い。
 - **1 回の要求の大きさ**: 配るファイル 70 個（約 12 MB）で、外への呼び出しは確かめだけ 102 回、最初の公開（prod の bucket に全部写す）404 回。Workers Paid の上限は 10,000 回・CPU 30 秒（既定）。
+
+#### 19.8.10 通し練習の前の最後の直しと手順書（#1067・#1073、本番は閉じたまま）
+
+手順書は [`p5-runbook.md`](../migration/p5-runbook.md) の「段階 4 の通し練習 A」と「最初の本番の公開」（19.8.6 の順 3）。開ける PR まで動かない手順には【開】の印を付けた。
+
+- **公開済みの依頼を失敗にしない（L1）**: `backToPending`（lease 切れ・`retry`）と `defer` は、その依頼を prod の版がすでに公開していれば、回数も 30 分も見ずに item を `done(published)` で閉じる。仕事の答えは `item_outcome: "published"`、driver は起こし直さず `request: published`。前は、切り替えの後に `done` の答えが失われたのが 3 回目だと `job_failed` になった（依頼の記録は `published` のまま）。
+- **帰せない失敗の後ろでの待ち（#1076 のレビュー）**: `tick` の 30 分の失敗も、prod の版がすでに公開したか、commit が develop に載った（かもしれない）依頼には使わない。終わらせるのは `settleProdRequests`・次の `claim`・修復。影は今まで通り 30 分で失敗する。
+- **待ちの本当の理由（L2）**: `prod_version_in_flight` の待ちに、起きたことの符号を添える（答えの `detail` と DO の item の `outcome`。例 `v-… (github_401)`）。`error` の名前は変えない。
+- **見張りの Issue に出すもの（prod だけ。どれも `daily_findings` に入り、ack まで残る。文は id・符号・commit だけ）**:
+
+| 出来事 | DO の `alerts` | 見張りの Issue の key |
+|---|---|---|
+| 依頼が失敗で終わった（断り・3 回目の `retry`・待ちの 30 分・45 分の放置・帰せない失敗の後ろでの待ち・未来の時刻） | 今までの名前のまま 1 回 | `publisher-daily:prod_request_failed:-:<依頼の id>` を 1 回。終わった依頼は二度と失敗しないので、ack の後に開き直さない |
+| commit は develop に載ったが、修復が公開済みにするのを断った | `prod_commit_superseded`（新しい。理由の全文） | `publisher-daily:prod_commit_superseded:<sha>:-`。文には条件の番号だけ（理由は非公開の R2 の鍵を含みうる） |
+| 目録の記録より先に develop に載った | `ref_before_manifest`（今まで通り） | `publisher-daily:ref_before_manifest:<sha>:-` |
+
+- **影と今ある記録**: 影の版・依頼はどの新しい枝にも入らない（`channel` が prod のときだけ）。影の要求の本文・順番・行・知らせは同じで、同じ手順を影で流して知らせが増えないことをテストで固定した。
+- **別名と目録（`prod-new-theme.ts`）**: 「develop にある」に `themes-manifest.json` の行を足した（ディレクトリが無くても `theme_not_new`）。公開済みテーマの別名は `theme_alias_published`。別名の出どころは pipeline が使っている `data/config/theme_aliases.json` だけで、GitHub の git の object から T（登録の前）と develop の先端（更新の直前）で読む。1 つの項目の名前の組と、つなげた形・末尾の s の違いを同じものとみなす。どちらのファイルも、無い・読めない・形が違うなら `theme_tree_unreadable` で断る。**このファイルは検索の言葉の一覧で、略称の台帳ではない**（NeRF・LoRA・RLHF は無い）ので、人の見比べを手順書に残し、確かめだけの答えに `published_themes`（T の全テーマ）を足した。
+- **確かめだけの答え**: `plan.publisher` に lease（全体で 1 つなので影の仕事の分も）・`unattributable_since`・`reverted_tip`。ある間はそれぞれ `busy`・`blocked_by_unattributable_failure`・`tip_not_reverted_tip`（T がその先端のときは通る）で止まる。
+- **`apply` の記録**: 始めと終わりの 2 行を Worker の log に残す（依頼・テーマ・V の run・終わり方の符号・版・commit。`detail` は書かない）。
+- **固定の強化**: 束の確かめは、確かめだけの DO の呼び出し（証が無ければ 0 回）と、DO の `prod_publish_inspect` が行を作らないことも見る。影の `claim` の固定は、本文や op の名前を変数で渡す書き方も捕まえる。
+
+**途中で落ちたとき（新しい枝）**
+
+| 落ちたところ | 残るもの | 前へ進む道 |
+|---|---|---|
+| 切り替えの後、`done` の前（何回目でも） | 公開済みの依頼と lease つきの item | lease 切れで `done(published)`。知らせは無し |
+| 修復が断った（`superseded`）後 | develop の commit、待ちの item、Issue の `prod_commit_superseded` | 同じ依頼を送ると `theme_not_new` などで失敗し、`prod_request_failed` が 1 回。誰も送らなければ 45 分で失敗。中身は手順書の「develop に載ったのに公開済みでない」 |
+| 別名・目録の断りが develop の更新の直前 | 参照されない版と object | 版は捨てられ、依頼は失敗（知らせ 1 回）。develop には何も入らない |
+| 知らせを書く途中 | — | DO の 1 つの transaction なので、状態と知らせは一緒に残るか一緒に消える |
+
+**残り**: rebuild の仕事・ロールバックの入口と知らせ・Workflows・#1070 は作っていない。§19.7.5 の「変える場所」の 1・2・5・6 は開ける PR で行う（4 はこの段では閉じたまま、3 は §19.8.9 で済み、7 は §19.8.6 の順に読み替える）。

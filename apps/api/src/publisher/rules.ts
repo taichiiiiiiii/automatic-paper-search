@@ -788,21 +788,24 @@ export function alert(
  * rows never leave the DO). Same key shape as daily-check.ts `finding()`:
  * one key per event and commit, so the issue names it as new once; it stays
  * open until an operator acknowledges it (`ack_daily_findings`). Never called
- * for shadow.
+ * for shadow. `about` is the commit, or `{ request }` for an event of a
+ * request (its id stands where the daily check puts a path). The message ends
+ * up in a PUBLIC issue: ids, codes and commits only.
  */
 function tellWatchdog(
   s: PublisherState,
   now: number,
   kind: string,
-  sha: string,
+  about: string | { request: string },
   message: string,
 ): void {
-  const key = `publisher-daily:${kind}:${sha}:-`;
+  const [sha, path] = typeof about === "string" ? [about, null] : [null, about.request];
+  const key = `publisher-daily:${kind}:${sha ?? "-"}:${path ?? "-"}`;
   s.daily_findings[key] = {
     key,
     kind,
     sha,
-    path: null,
+    path,
     message,
     first_seen_at: s.daily_findings[key]?.first_seen_at ?? now,
     last_seen_at: now,
@@ -864,6 +867,30 @@ function setRequestStatus(
   if (r.status === "published" && status !== "published") return;
   r.status = status;
   if (status === "failed") r.failed_at = now;
+}
+
+/**
+ * #1067 (the #1072 review): a publish item's request ends failed. On prod the
+ * watchdog issue is told, once per request whatever ended it (the DO's alert
+ * of the caller stays as it is). `why`: a code, never free text. A request a
+ * version already published did not fail.
+ */
+function failRequest(
+  s: PublisherState,
+  item: Pick<QueueItem, "channel" | "request_id">,
+  now: number,
+  why: string,
+): void {
+  const rid = item.request_id;
+  setRequestStatus(s, rid, "failed", now);
+  if (item.channel !== "prod" || rid === null || s.requests[rid]?.status !== "failed") return;
+  tellWatchdog(
+    s,
+    now,
+    "prod_request_failed",
+    { request: rid },
+    `本番に公開する依頼 ${rid} が失敗で終わった（${why.replace(/[^A-Za-z0-9_:.-]/g, "_").slice(0, 120)}）。この依頼の id はもう使えない。手順書の「最初の本番の公開」の表で理由を見て、出し直すなら新しい id で最初から`,
+  );
 }
 
 // ----------------------------------------------------------------- enqueue
@@ -1123,6 +1150,8 @@ export function enqueue(
           published_version_id: null,
         };
         alert(s, ctx.now, "future_event_time", req.channel, `${requestId} ${eventTime}`);
+        const failed = { channel: req.channel, request_id: requestId };
+        failRequest(s, failed, ctx.now, "future_event_time");
         return refuse(422, "event_time_in_future");
       }
       const item = addItem(s, ctx, "publish", req.channel, payload, requestId, container);
@@ -1164,6 +1193,12 @@ function backToPending(s: PublisherState, item: QueueItem, now: number, outcome:
   item.lease_id = null;
   item.lease_until = null;
   item.claim_epoch = null;
+  // #1067 (the #1072 review L1): flipped, and only the answer to `done` (or the
+  // run) was lost: the request is published, whatever the attempts say.
+  if (prodItemPublished(s, item)) {
+    finish(s, item, "done", "published", now);
+    return;
+  }
   // #1067 (the #1068 review): while a version of this prod request is, or may
   // be, on develop, a run that stopped is a wait, not an attempt (as in
   // `defer`): the request never fails by the count. Forward: the repair
@@ -1183,7 +1218,7 @@ function backToPending(s: PublisherState, item: QueueItem, now: number, outcome:
       return;
     }
     alert(s, now, "job_failed", item.channel, `${item.kind} ${item.item_id}: ${outcome}`);
-    if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", now);
+    if (item.kind === "publish") failRequest(s, item, now, `${outcome}:attempts_exhausted`);
     if (item.kind === "rollback") markRollbackStuck(s, item, now);
     return;
   }
@@ -1195,7 +1230,7 @@ function backToPending(s: PublisherState, item: QueueItem, now: number, outcome:
  * Time-driven housekeeping (the DO alarm, and before every claim): expired
  * leases go back to pending (3 attempts, then failed + alert, §4.2); a
  * publish waiting more than 30 min behind an unattributable failure fails
- * (D-57-3 ★a); old finished queue rows are pruned.
+ * (D-57-3 ★a; not a prod one already published or in flight, #1067); old finished queue rows are pruned.
  */
 export function tick(s: PublisherState, ctx: RuleContext): RuleResult {
   const { now } = ctx;
@@ -1210,10 +1245,13 @@ export function tick(s: PublisherState, ctx: RuleContext): RuleResult {
     const block = s.unattributable[channel];
     if (!block) continue;
     for (const item of pendingOf(s, channel, "publish")) {
+      // #1067 (the #1076 review): a prod request already published, or whose commit is or
+      // may be on develop, is never failed by the wait; `settleProdRequests` and the repair end it.
+      if (prodItemPublished(s, item) || prodItemInFlight(s, item)) continue;
       const waitingSince = Math.max(item.enqueued_at, block.since);
       if (now - waitingSince >= PUBLISHER_LIMITS.unattributablePublishWaitMs) {
         finish(s, item, "failed", "blocked_by_unattributable_failure", now);
-        setRequestStatus(s, item.request_id, "failed", now);
+        failRequest(s, item, now, "blocked_by_unattributable_failure");
         alert(s, now, "publish_failed_while_blocked", channel, item.request_id ?? item.item_id);
       }
     }
@@ -1279,11 +1317,7 @@ function settleProdRequests(s: PublisherState, now: number): void {
   for (const item of pendingOf(s, "prod", "publish")) {
     if (!containerVerdictJob(item)) continue;
     const rid = item.request_id;
-    const r = rid === null ? undefined : s.requests[rid];
-    // #1065 (the #1060 review): published by a PROD version (request ids
-    // share one namespace across channels).
-    const by = r?.published_version_id ? s.versions[r.published_version_id] : undefined;
-    if (r?.status === "published" && by?.channel === "prod") {
+    if (prodItemPublished(s, item)) {
       finish(s, item, "done", "published", now);
       continue;
     }
@@ -1291,7 +1325,7 @@ function settleProdRequests(s: PublisherState, now: number): void {
     const since = (rid === null ? undefined : s.timings[rid]?.accepted_at) ?? item.enqueued_at;
     if (now - since < PROD_REQUEST_STRAND_MS) continue;
     finish(s, item, "failed", "request_expired", now);
-    setRequestStatus(s, rid, "failed", now);
+    failRequest(s, item, now, "prod_request_expired");
     alert(s, now, "prod_request_expired", "prod", `${rid ?? item.item_id} (${item.item_id})`);
   }
   announceUnresolvedProdCommits(s, now);
@@ -1364,6 +1398,18 @@ function prodItemInFlight(s: PublisherState, item: QueueItem): boolean {
     containerVerdictJob(item) &&
     versionInFlight(s, "prod", item.request_id) !== undefined
   );
+}
+
+/**
+ * #1067: a marked prod publish item whose request a PROD version published
+ * (#1065, the #1060 review: request ids share one namespace across channels).
+ */
+function prodItemPublished(s: PublisherState, item: QueueItem): boolean {
+  if (item.channel !== "prod" || item.kind !== "publish" || !containerVerdictJob(item))
+    return false;
+  const r = item.request_id === null ? undefined : s.requests[item.request_id];
+  const by = r?.published_version_id ? s.versions[r.published_version_id] : undefined;
+  return r?.status === "published" && by?.channel === "prod";
 }
 
 function isOpen(item: QueueItem | undefined): boolean {
@@ -1679,12 +1725,14 @@ function claimRollback(
 /**
  * #1073 (design 57 §19.8.4): what the prod publish job's dry run needs from
  * the DO — the cursor, the pointer version's base, the holds, where the
- * request stands and whether another request already used this V or A. A pure
+ * request stands, whether another request already used this V or A, and (the
+ * #1075 review) the active lease, an unattributable failure and the bound tip. A pure
  * read (never `pointerOf`, which creates a row; no `tick`), so it answers
  * while the prod channel is closed too: nothing can be written through it.
  */
 export function prodPublishInspect(
   s: PublisherState,
+  now: number,
   req: { request_id?: unknown; verify_run?: unknown; source_run?: unknown },
 ): RuleResult {
   const { request_id: id, verify_run: verifyRun, source_run: sourceRun } = req;
@@ -1697,6 +1745,7 @@ export function prodPublishInspect(
   )
     return refuse(400, "bad_inspect_request");
   const pointerVersion = s.pointer.prod?.version_id ?? null;
+  const lease = activeLease(s, now);
   const request = Object.hasOwn(s.requests, id) ? s.requests[id] : undefined;
   return ok({
     pointer_base_tip:
@@ -1715,6 +1764,16 @@ export function prodPublishInspect(
         (v.verify_provenance.verify.run === verifyRun ||
           v.verify_provenance.source.run === sourceRun),
     ),
+    // #1073 (the #1075 review): what `claim_request` and the register would stop at.
+    // One lease for the whole queue, so a shadow job's counts too.
+    lease: lease && {
+      channel: lease.channel,
+      kind: lease.kind,
+      request_id: lease.request_id,
+      until: lease.lease_until,
+    },
+    unattributable_since: s.unattributable.prod?.since ?? null,
+    reverted_tip: s.reverted_tips.prod?.tip ?? null,
   });
 }
 
@@ -3023,6 +3082,15 @@ function markOnRef(
     // commit on the ref whose version is still `built` broke that order; the
     // version cannot flip without a manifest, so only the operator is told.
     alert(s, ctx.now, "ref_before_manifest", v.channel, `${sha} of ${v.version_id}`);
+    // #1067 (the #1072 review): on prod the commit is on develop, so readers get it.
+    if (v.channel === "prod")
+      tellWatchdog(
+        s,
+        ctx.now,
+        "ref_before_manifest",
+        sha,
+        `develop の ${sha.slice(0, 12)}: 版 ${v.version_id} の commit が、目録を記録する前に develop に載った（順番の違反。Publisher はこの版を公開済みにしない）。develop の中身を確かめる`,
+      );
     return "out_of_order";
   }
   return "already";
@@ -3685,7 +3753,7 @@ export function done(
         if (prodRollbackReverting(s, item)) markRollbackStuck(s, item, now, `failed: ${what}`);
         else alert(s, now, "job_failed", item.channel, clip(what));
       }
-      if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", now);
+      if (item.kind === "publish") failRequest(s, item, now, clip(f?.gate ?? "failed"));
       if (item.kind === "rollback") markRollbackStuck(s, item, now);
       finish(s, item, "failed", f ? clip(`gate ${f.gate}`) : "failed", now);
       return ok({});
@@ -3775,6 +3843,12 @@ export function defer(
   item.lease_until = null;
   item.claim_epoch = null;
   item.attempts = Math.max(0, item.attempts - 1);
+  // #1067 (the #1072 review L1): published meanwhile (the repair, or a flip
+  // whose answer was lost): the item ends here, not by the 30 minutes.
+  if (prodItemPublished(s, item)) {
+    finish(s, item, "done", "published", ctx.now);
+    return ok({ state: "done" });
+  }
   // #1067 (the #1066 review): a prod request whose version is committing or
   // committed (its commit is, or may be, on develop) is never failed by the
   // 30 minutes of waits — the repair flips a committed version, the next
@@ -3797,7 +3871,7 @@ export function defer(
       item.channel,
       `${item.kind} ${item.item_id}: ${reason}`,
     );
-    if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", ctx.now);
+    if (item.kind === "publish") failRequest(s, item, ctx.now, `code_drift_timeout:${reason}`);
     // #793 L1 (b): a rollback that cannot run is stuck (Vp, hold kept, alert), never `reverting`.
     if (item.kind === "rollback") markRollbackStuck(s, item, ctx.now);
     return ok({ state: "failed" });
@@ -3954,6 +4028,27 @@ export function applyRepair(
     v.state = "superseded";
     if (v.channel !== "shadow" && v.kind === "rollback")
       return ok({ action: "superseded", reasons });
+    // #1067 (the #1072 review C3): its commit IS on develop, so this is told on
+    // its own, not only by the request's later end. Prod only.
+    if (v.channel === "prod" && v.publisher_commit !== null) {
+      const sha = v.publisher_commit;
+      alert(
+        s,
+        ctx.now,
+        "prod_commit_superseded",
+        "prod",
+        `${sha} of ${v.version_id} (${v.request_id ?? "-"}) is on develop, but the repair refused to publish it: ${reasons.join("; ")}`,
+      );
+      // The condition numbers only: a manifest reason may name a private key.
+      const conditions = [...new Set(reasons.map((r) => r.split(":")[0]))].join("・");
+      tellWatchdog(
+        s,
+        ctx.now,
+        "prod_commit_superseded",
+        sha,
+        `develop の ${sha.slice(0, 12)}: 版 ${v.version_id}（依頼 ${v.request_id ?? "-"}）の commit は develop に載ったが、修復が公開済みにするのを断った（条件 ${conditions}）。Publisher の記録では未公開だが、develop の中身は pages.yml が配る`,
+      );
+    }
     const rebuild = enqueueRebuild(s, ctx, v.channel, null, repairRefusedReason(v.version_id));
     return ok({ action: "superseded", reasons, rebuild_item_id: rebuild.item_id });
   }

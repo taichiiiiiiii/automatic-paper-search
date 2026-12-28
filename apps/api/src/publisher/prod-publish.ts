@@ -63,7 +63,7 @@ import { type FetchLike, GitHubApiError, TokenScopeError } from "./github-app.js
 import { RELEASE_OBJECT_PREFIX } from "./manifest-check.js";
 import { PROD_REF, ProdClosedError, ProdCommitClient, ProdRefGuardError } from "./prod-commit.js";
 import { ProdFreshnessRefusal, proveProdFreshness } from "./prod-freshness.js";
-import { ThemeTreeRefusal, themeInTree } from "./prod-new-theme.js";
+import { lookForTheme, ThemeTreeRefusal } from "./prod-new-theme.js";
 import {
   ProvenanceRefusal,
   type ProvenanceResult,
@@ -197,7 +197,11 @@ export type ProdPublishOutcome = (
       stage: "input" | "closed" | "enqueue" | "claim" | "job";
       error: string;
       detail?: string;
-      /** The queue item's end (`retry` / `failed` / `deferred`), when one was claimed. */
+      /**
+       * The queue item's end, when one was claimed: `retry` / `deferred` (send
+       * the same request again), `failed`, or `published` (not by this run: the
+       * request was published while it ran).
+       */
       item_outcome?: string;
       version_id?: string;
       /**
@@ -414,8 +418,8 @@ export function prodPublishRerunnable(o: ProdPublishOutcome): boolean {
   if (o.stage === "claim") return DRIVER_CLAIM_WAITS.has(o.error);
   // The item went back (`retry`), waits (`deferred`), or the DO's answer to
   // the end was lost (the lease runs out and the tick hands the item back).
-  // `failed` ended the request with its one alert: nothing to re-run.
-  if (o.stage === "job") return o.item_outcome !== "failed";
+  // `failed` ended the request with its one alert, `published` without: nothing to re-run.
+  if (o.stage === "job") return o.item_outcome !== "failed" && o.item_outcome !== "published";
   // input / closed / enqueue (incl. already_published, request_already_failed).
   return false;
 }
@@ -467,7 +471,8 @@ const flippedNotDone = (o: Extract<ProdPublishOutcome, { ok: false }>) =>
  */
 export function prodRequestStanding(o: ProdPublishOutcome, recorded = false): ProdRequestStanding {
   if (o.ok) return "published";
-  if (o.error === "already_published" || flippedNotDone(o)) return "published";
+  if (o.error === "already_published" || flippedNotDone(o) || o.item_outcome === "published")
+    return "published";
   if (o.error === "request_already_failed" || o.item_outcome === "failed") return "failed";
   if (recorded) return "open";
   if (o.error === JOB_THREW || (o.stage === "enqueue" && o.transient === true)) return "unknown";
@@ -552,8 +557,9 @@ export async function prodPublishChecks(
   at: { cursor: string | null; pointerBase: string | null; holds: readonly string[] },
 ) {
   const T = proved.base_tip;
-  // D-57-41: new themes only, read from GitHub at T.
-  if (await themeInTree(client, T, slug)) throw new ProdPublishRefusal("theme_not_new", slug);
+  // D-57-41: new themes only, read from GitHub at T (the #1075 review: nor another name of one).
+  const { problem, themes: published } = await lookForTheme(client, T, slug);
+  if (problem !== null) throw new ProdPublishRefusal(problem.code, problem.detail);
   // D-57-20 on prod: the cursor never moves back (nothing written yet).
   if (at.cursor !== null && !(await isAncestorOn(client, at.cursor, T)))
     throw new ProdPublishRefusal("cursor_regress", at.cursor);
@@ -572,7 +578,7 @@ export async function prodPublishChecks(
   if (themes.length !== 1 || themes[0] !== slug)
     throw new ProdPublishRefusal("verify_theme_mismatch", themes.join(","));
   if (at.holds.includes(slug)) throw new ProdPublishRefusal("theme_held", slug);
-  return { freshness, files, changes, themes };
+  return { freshness, files, changes, themes, published };
 }
 
 /**
@@ -587,9 +593,8 @@ async function newThemeAtDevelop(
   try {
     const tip = await client.branchTip(PROD_REF.slice("refs/heads/".length));
     if (tip === null) return { reason: "develop_unreadable", retryable: false };
-    return (await themeInTree(client, tip, slug))
-      ? { reason: "theme_not_new", retryable: false }
-      : null;
+    const { problem } = await lookForTheme(client, tip, slug);
+    return problem === null ? null : { reason: problem.code, retryable: false };
   } catch (err) {
     const c = codeOf(err);
     return { reason: c.code, retryable: c.retryable };
@@ -616,6 +621,16 @@ async function runClaimed(
   const { publisher } = deps;
   const log = deps.log ?? (() => {});
   const slug = input.request_slug;
+  /**
+   * Where the DO's answer leaves the item. `failed`: the last attempt / the 30
+   * minutes of waits ended the request (#1067). `published`: a version of the
+   * request was published meanwhile and the item is closed (the #1072 review L1).
+   */
+  const endOf = (d: DoAnswer, asked: string): string => {
+    if (d.status !== 200) return `${asked}_${errorOf(d)}`;
+    if (d.body.state === "failed") return "failed";
+    return d.body.state === "done" ? "published" : asked;
+  };
   /** The item's end. `failed` fails the request with one `job_failed` alert naming the code. */
   const end = async (
     outcome: "retry" | "failed",
@@ -630,26 +645,26 @@ async function runClaimed(
         : {}),
     });
     log(`publisher prod-publish: ${job.item.item_id} ${outcome} (${error})`);
-    // #1067: the last attempt's `retry` ended the item and the request.
-    const ended = d.body.state === "failed";
     return {
       ok: false,
       stage: "job",
       error,
       ...(detail ? { detail } : {}),
-      item_outcome: d.status !== 200 ? `${outcome}_${errorOf(d)}` : ended ? "failed" : outcome,
+      item_outcome: endOf(d, outcome),
     };
   };
-  const defer = async (error: string, detail = ""): Promise<JobOutcome> => {
-    const d = await call(publisher, "defer", { lease_id: job.lease, reason: error });
-    // #1067 (the #1068 review): the 30 minutes of waits ended the request: not "deferred".
-    const ended = d.body.state === "failed";
+  /** `why`: the code of what really went wrong (the #1072 review L2), beside the wait's own name. */
+  const defer = async (error: string, detail = "", why = ""): Promise<JobOutcome> => {
+    const because = why ? ` (${why})` : "";
+    const reason = `${error}${because}`;
+    const d = await call(publisher, "defer", { lease_id: job.lease, reason });
+    const told = `${detail}${because}`.trim();
     return {
       ok: false,
       stage: "job",
       error,
-      ...(detail ? { detail } : {}),
-      item_outcome: d.status !== 200 ? `deferred_${errorOf(d)}` : ended ? "failed" : "deferred",
+      ...(told ? { detail: told } : {}),
+      item_outcome: endOf(d, "deferred"),
     };
   };
   if (job.item.payload.slug !== slug) return end("failed", "request_slug_mismatch");
@@ -684,7 +699,7 @@ async function runClaimed(
           // answer) while a version of this request may be on develop: wait,
           // never retry into the attempt limit (which fails the request).
           if (job.inFlight !== null)
-            return defer("prod_version_in_flight", job.inFlight.version_id);
+            return defer("prod_version_in_flight", job.inFlight.version_id, codeOf(err).code);
           throw err;
         }
         // #1065 (the #1060 review): an earlier attempt of THIS request moved
@@ -769,7 +784,7 @@ async function runClaimed(
           // Given up (develop refused the update): settled. Not given up: develop
           // moved and only `ref_updated` was refused, so the next look settles it.
           if (mayBeOnDevelop !== null && !out.abandoned.includes(mayBeOnDevelop))
-            return defer("prod_version_in_flight", mayBeOnDevelop);
+            return defer("prod_version_in_flight", mayBeOnDevelop, out.reason);
           return end(out.retryable ? "retry" : "failed", out.reason);
         }
         const f = await call(publisher, "flip", {
@@ -809,7 +824,7 @@ async function runClaimed(
     const c = codeOf(err);
     if (mayBeOnDevelop !== null) {
       log(`publisher prod-publish: ${job.item.item_id} waits, ${mayBeOnDevelop} (${c.code})`);
-      return defer("prod_version_in_flight", mayBeOnDevelop);
+      return defer("prod_version_in_flight", mayBeOnDevelop, c.code);
     }
     return end(c.retryable ? "retry" : "failed", c.code, c.detail);
   }
