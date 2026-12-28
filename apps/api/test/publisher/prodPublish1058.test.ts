@@ -1272,12 +1272,13 @@ describe("#1067: a version in flight is given up only when a look settled it as 
 describe("#1067: a lost develop answer at minute 28, re-run at minute 31", () => {
   it("still young: the job waits (no verify_request_expired, no alert); later it is given up and the request fails once", async () => {
     seedWorld();
-    clock = A_START + 13 * MIN;
+    // claimed at minute 14; the develop update goes out at minute 28 (within the lease)
+    clock = A_START + 14 * MIN;
     gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502 });
     const first = await runProdPublish(
       deps({
         between: (step) => {
-          if (step === "prepared") clock = A_START + 28 * MIN;
+          if (step === "manifest_written") clock = A_START + 28 * MIN;
         },
       }),
       input(),
