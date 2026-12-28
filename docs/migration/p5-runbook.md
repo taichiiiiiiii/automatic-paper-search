@@ -342,7 +342,7 @@ git cherry-pick 83a7551..origin/p5/consolidate
     - ☐ `collect-weekly`（またはテーマ 1 件の `regen-themes`）と `collect-daily-watch` を、それぞれ 1 回以上承認して動かす。
     - ✔ 各 run が generate → promote → release → record まで通り、`data/state` の更新が commit されている。
     - そのあと ☐ 許可リストから GitHub Pages の origin を外す（6.1 の「観察の後」）。
-    - ☐ 2 回目以降の本番リリースの後で、`pages-rollback.yml` が使えることを確かめる（`target_sha` は記録済みの成功したデプロイの sha、confirm に `ROLLBACK`）。最初の 1 回は戻し先がありません。rollback API の `result.id` が新しい id かを記録する（要確認）。
+    - （行わない。戻すのは git、オーナーの決定 2026-12-28、#1082）2 回目以降の本番リリースの後で、`pages-rollback.yml` が使えることを確かめる（`target_sha` は記録済みの成功したデプロイの sha、confirm に `ROLLBACK`）。最初の 1 回は戻し先がありません。rollback API の `result.id` が新しい id かを記録する（要確認）。
 
 ## Worker を戻せる期間の終わり（☐ 承認）
 
@@ -691,12 +691,18 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 ## 運用: リリース後のブラウザ検査（prod-e2e.yml）
 
 - `pages` / `pages-rollback` / `regen-themes` / `theme-feeds` / `theme-on-demand` / `conference-on-demand` / `collect-weekly` が develop で成功するたびに、`.github/workflows/prod-e2e.yml` が本番（`PUBLIC_ORIGIN`）に Playwright の `@prod`（読み取りだけ。Chromium のデスクトップ 1280px とモバイル 375px）を流す。毎週月曜 03:40 UTC は `@prod-crawl`（同じオリジンのリンクを深さ 2・最大 300 ページ、外部リンクは少数を HEAD）だけを流す。
-- 失敗すると `alert.yml` を `channel=prod-e2e` で dispatch し、ラベル `prod-e2e` の issue 1 つに書く（Worker の `watchdog` issue とは別）。次に通ったときに `resolved` で閉じる。自動のロールバックやリリースの停止はしない。レポートは artifact `prod-e2e-report`（14 日）。戻すかどうかは人が決め、戻すなら `pages-rollback.yml` を手で実行する。`pages-rollback.yml` は先に、列で待っている `pages-release`（theme-on-demand と始まったものを除く）を取り消してから戻す（#791、`cancel_pending` のジョブ。取り消した run は job の要約と注記に出る。promote の commit は develop に残り、次の配備に入る。watchdog はこの取り消しを失敗として知らせない）。**戻るのは次の release まで**なので、手順は「運用: Pages のロールバック」を見る。
+- 失敗すると `alert.yml` を `channel=prod-e2e` で dispatch し、ラベル `prod-e2e` の issue 1 つに書く（Worker の `watchdog` issue とは別）。次に通ったときに `resolved` で閉じる。自動のロールバックやリリースの停止はしない。レポートは artifact `prod-e2e-report`（14 日）。戻すかどうかは人が決め、戻すなら**まず git**（develop で revert し、いつもの `pages.yml` で出し直す。「運用: 本番を戻す」）。`pages-rollback.yml` は本番で未確認の予備で、動かすと先に、列で待っている `pages-release`（theme-on-demand と始まったものを除く）を取り消してから戻す（#791、`cancel_pending` のジョブ。取り消した run は job の要約と注記に出る。promote の commit は develop に残り、次の配備に入る。watchdog はこの取り消しを失敗として知らせない）。**戻るのは次の release まで**なので、手順は「予備: Pages のロールバック」を見る。
 - 手元から: `E2E_BASE_URL=https://paperpilot.pages.dev pnpm --filter @paperpilot/web e2e:prod`（ビルド不要）。リモートで動かすときはテーマ依頼の Worker への GET 以外の要求を止めるので、本番に依頼が送られることはない。
 - GITHUB_TOKEN で起動された run（`theme-on-demand` の upgrade ジョブが起こす拡張版、`regen-retry` が起こす `regen-themes`）は、完了しても workflow_run を起こさない。そのため `theme-on-demand.yml`・`regen-themes.yml` の `prod-e2e` ジョブが、bot が起動した run で release が成功したときだけ `prod-e2e.yml` を dispatch する（失敗しても公開の run は失敗にしない。#508）。
 - workflow_run は既定のブランチ（develop）にある workflow ファイルでしか動かない。merge するまでは `gh workflow run prod-e2e.yml --ref <branch>` でも smoke は develop 以外では `if:` で止まる。
 
-## 運用: Pages のロールバック（`pages-rollback.yml`、#791）
+## 運用: 本番を戻す（git が先。`pages-rollback.yml` は予備、#791・#1082）
+
+**戻すときは git を先に使う（オーナーの決定、2026-12-28、#1082）。** develop で悪い変更を revert する PR（テーマなら取り下げの PR）を merge し、いつもの `pages.yml` が出し直すのを待つ。develop と本番がずれないので、後の自動の公開で元に戻ることが無い。テーマを外す手順は「最初の本番の公開」の手順 8、時間の見込みもそこにある。
+
+`pages-rollback.yml` は、git の道が使えないときの**予備**。前の版を断る問題は直した（#1078）が、**本番で動かしたことは一度も無い**（実行 0 回、2026-12-28）。確かめる練習（練習 B）は行わないと決めたので、使うなら初めての実行になる。以下はその予備の説明。
+
+### 予備: Pages のロールバック（`pages-rollback.yml`）
 
 実行するのは `pages-rollback.yml` です。本番を切り替えるジョブ（`rollback` → `smoke` → `record`）は呼び出し専用の `pages-rollback-apply.yml` にあり、`paperpilot-pages-production` の列を 1 件として持ちます（`pages-release.yml` と順番に動く）。このファイルを直接実行することはできません。
 
@@ -706,12 +712,12 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 
 1. **先に develop を直すか止める。** 悪い変更を revert するか、直せるまで merge と、データを push する workflow の実行を止めて（凍結）から、ロールバックする。
 2. ロールバックする: `gh workflow run pages-rollback.yml --ref develop -f target_sha=<記録済みの成功したデプロイの sha> -f confirm=ROLLBACK`
-   - 今より前の版も選べるように直しました（#1078）。ただし**練習 B に合格するまで、本物で動くかは確かめられていません**。選び方と確かめ方は下の「練習 B」の手順 1・2。
+   - 今より前の版も選べるように直しました（#1078）。ただし**本番で動くかは確かめていません**。選び方と確かめ方は下の「予備を使う手順」の 1・2。
 3. **develop が直ったら `pages.yml` を手で実行する**: `gh workflow run pages.yml --ref develop`。取り消した release のデータは、誰かが release を動かすまで公開されません。bot が `GITHUB_TOKEN` で行う push では `pages` の run が起きないので、待っていても出ません。revert の push で起きた `pages` の run も、待ちのままならロールバックが取り消します。
 
 ### 取り消しの試し（読むだけ）
 
-`ROLLBACK_CANCEL_DRY_RUN=1` を付けると、`rollbackCancelCli.ts` は run と job を GET で読み、各 run を `would cancel` / `keep`（理由つき）で表示するだけで、何も取り消しません。訓練の前に、手元の develop の checkout で使います。
+`ROLLBACK_CANCEL_DRY_RUN=1` を付けると、`rollbackCancelCli.ts` は run と job を GET で読み、各 run を `would cancel` / `keep`（理由つき）で表示するだけで、何も取り消しません。予備を使う前に、手元の develop の checkout で使います。
 
 ```bash
 GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-search \
@@ -720,7 +726,7 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 
 変数を付け忘れると本当に取り消すので、1 行目から 2 行目まで丸ごと実行します。
 
-### ロールバックの訓練の確認表（☐ 承認。本番が実際に戻る）
+### 予備を使ったときの確認表（☐ 承認。本番が実際に戻る）
 
 - ☐ 事前: develop を凍結し、戻し先の sha を控え、上の試しを流す。
 - ☐ 順番: `validate_target` → `cancel_pending` と `apply` が並列（`apply` の中は `rollback` → `smoke` → `record`）。
@@ -731,9 +737,9 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 - ☐ watchdog: 取り消しの記録（notice）がある `pages` / `regen-themes` / `theme-feeds` の `cancelled` は知らせない。記録の無い `cancelled` は知らせる。
 - ☐ 後始末: 凍結を解き、`pages.yml` を実行して、本番が develop の内容に戻ったことを確かめる。取り消した run のデータが含まれることも確かめる。
 
-### 練習 B: 前の版へ 1 回戻し、最新へ帰る（#1077。☐ オーナーの承認。本番が実際に切り替わる）
+### 予備を使う手順: 前の版へ戻し、最新へ帰る（#1077。☐ オーナーの承認。本番が実際に切り替わる）
 
-目的は、`pages-rollback.yml` が本物の Cloudflare で最後まで動くことの確かめ（2026-12-28 の時点で実行は 0 回）。上の確認表のうち、待ちの run の取り消しと theme-on-demand の項目は、列を空にして行うこの練習では起きない。
+**練習としては行わない（オーナーの決定、2026-12-28、#1082）。公開の前提でもない。** もとは「練習 B」として書いた手順で、git の道が使えず予備を使うときのために残す。守りはそのまま守る。上の確認表のうち、待ちの run の取り消しと theme-on-demand の項目は、列を空にしてから流すこの手順では起きない。悪い版から戻すときは、**手順 7 の前に develop を直す**（直さずに帰ると、悪い版がまた出る）。
 
 **読み手に見えるもの**: 戻してから最新へ帰るまでの間、前の版のサイトが出る。手順 2 で差が無い版を選ぶので、中身は同じに見える。止まる時間は無い見込み（Cloudflare が配る版を切り替えるだけ）。帰りの `pages.yml` は約 8 分（2026-12-28 の実測 8 分 14 秒）。
 
@@ -741,7 +747,7 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 
 - #1077 を直した PR #1078 が merge 済みで、その merge で起きた `pages` の run が成功している（`pages*.yml` を変える merge は本番の release を起こす）。
 - 09:30 JST（00:30 UTC）の Cron の前後と月曜の朝を避ける。終わるまで develop に merge しない。
-- 訪問者の依頼は止めなくてよい。途中で新しいテーマが公開されたら本番は最新に戻るので、手順 7 の確かめだけして終わり、練習は別の日にやり直す。
+- 訪問者の依頼は止めなくてよい。途中で新しいテーマが公開されたら本番は最新に戻るので、手順 7 の確かめだけして終わり、やり直すかは改めて決める。
 - リポジトリの一番上の、同じ bash の端末で続けて流す（zsh なら先に `bash` と打つ）。`parameter null or not set` か `STOP` が出たら、その先へ進まない。
 
 **1. 戻し先を選ぶ**（develop の checkout で、`git fetch origin` の後）
@@ -793,7 +799,7 @@ for s in in_progress queued pending waiting; do gh run list -R "${R:?}" --status
 
 **4. ☐ 承認（ここまでは読むだけ。ここから本番が変わる）**
 
-Issue #1077 に `BACK`・`CUR`・手順 2 の差・始める時刻を書き、**オーナーが「練習 B を承認」と答えるまで進まない。** environment に承認者の設定は無いので、手順 5 の命令が通ればそのまま本番が切り替わる。承認が出たら、`ROLLBACK_OK=` に続けて `BACK` の sha を手で打つ。打つまで手順 5 は `STOP` で終わる。
+Issue #1077 に `BACK`・`CUR`・手順 2 の差・始める時刻を書き、**オーナーが「ロールバックを承認」と答えるまで進まない。** environment に承認者の設定は無いので、手順 5 の命令が通ればそのまま本番が切り替わる。承認が出たら、`ROLLBACK_OK=` に続けて `BACK` の sha を手で打つ。打つまで手順 5 は `STOP` で終わる。
 
 **5. 戻す**
 
@@ -827,7 +833,7 @@ for i in $(seq 21); do curl -s "${SITE:?}/_paperpilot-deployment.json" | jq -r .
 
 - `_paperpilot-deployment.json` の `source_sha` が `BACK`。トップ・テーマの一覧・テーマを 1 つ、ブラウザで開く。
 - 手順 1 の一覧の 1 行目が `BACK` で `rollback`。その id の `gh api "repos/${R:?}/deployments/<id>/statuses" --jq '[.[].state]'` が `["success"]`。
-- 記録の `cf_deployment_id` が `CFB` と同じか新しい id かを #1077 に書く（Cloudflare の答えの形はこの練習で初めて分かる）。
+- 記録の `cf_deployment_id` が `CFB` と同じか新しい id かを #1077 に書く（Cloudflare の答えの形は最初の実行で初めて分かる）。
 - `prod-e2e` は自動で始まる。成功を待たずに手順 7 へ進んでよい（後の run が前の run を取り消す）。
 
 **7. 最新へ帰る**
@@ -868,11 +874,12 @@ gh workflow run pages.yml -R "${R:?}" --ref develop
 
 ### 本番のロールバックはどちらを使うか（#1067、design 57 §19.7.8）
 
-段階 4（Cloudflare から本番に公開する）が始まると、本番を戻す道が 2 つになります。**開ける PR（#1082）が開くのは公開の仕事だけで、prod のロールバックの仕事は断ったまま**なので、使えるのは今まで通り `pages-rollback.yml` だけです。
+段階 4（Cloudflare から本番に公開する）が始まると、本番を戻す道が 2 つになります。**ただし、この段ではどちらも先に使いません。先に使うのは git**（下の表の 1 行目）です。開ける PR（#1082）が開くのは公開の仕事だけで、prod のロールバックの仕事は断ったままです。`pages-rollback.yml` は本番で未確認の予備です。
 
 | 戻したい版 | 使う道 | 何が戻るか |
 |---|---|---|
-| GitHub が公開した版（最初の Cloudflare の公開より前） | `pages-rollback.yml`（上の手順） | Pages の配る中身だけ。develop は動かない（先に develop を直すか止める） |
+| **悪い変更を外したい（ふだんはこれ）** | **git: develop で revert か取り下げの PR → `pages.yml`** | develop と本番の両方。後から来た良い変更は残る |
+| 記録済みの前の版へ、サイト全体（git の道が使えないとき） | `pages-rollback.yml`（予備。上の手順） | Pages の配る中身だけ。develop は動かない（先に develop を直すか止める） |
 | Cloudflare が公開した版（Publisher DO が記録した prod の版） | prod のロールバックの仕事（`prod-rollback.ts`、入口を作る PR まで呼べない。#1082 の後も） | 指し先がすぐその版に戻り、仕事が develop に前向きの commit Vr を足す（develop の履歴は書き換えない） |
 
 - prod のロールバックの仕事は、戻す先の版の**公開されていたバイトそのもの**を develop に戻します。悪い版の後に**別のテーマ**が公開された、bot や人が配るファイルを変えた（**戻すテーマ自身を後から直した場合も**）、という場合は develop に何も書かずに止まって（`stuck`）知らせます（後から来たものを巻き戻さない）。出口は下の表。
@@ -881,7 +888,7 @@ gh workflow run pages.yml -R "${R:?}" --ref develop
 - **悪い版の名指し**: Vp の後に 2 つ以上の版が出ているときは、`bad_version_ids` を付けないと 409 `bad_version_ids_required` で断ります（何も変わらない。答えの `versions` に版とテーマ）。良い版を一覧から外して始めると、仕事はそのテーマを巻き戻さず、版の id を挙げて `stuck` で止まります。全部を Vp に戻してよいときだけ全部を名指します。
 - **取り下げたものに注意**: 削除・訂正の依頼で消した内容を含む、消す前の版を Vp に選ぶと、その内容がすぐまた配られます。取り下げより後の版を選んでください。
 - 始められるのは運用者だけ。既定は確かめだけ（`apply` なし: 何をするかを答えるだけで、何も書かない。答えは成功と読めない `ok: false, stage: "dry_run"`）。書くのは `apply: true` のときだけ。
-- **prod のロールバックの記録が終わっていない間（`GET /api/publisher/state` の `rollbacks` に `channel: "prod"` の行がある間。`reverting`・`stuck`・`held` のどれでも）は `pages-rollback.yml` を流さない。** `rollback_hold` は**影の hold でも `true`** になるので、これだけで判断しません。影の hold は `pages-rollback.yml` を止める理由になりません（prod のロールバックは始められないので、今はいつでも使えます）。Pages のロールバックは DO の記録も hold も外さないので、止まった状態の出口にはなりません。どちらが配っているかも分からなくなります。
+- **prod のロールバックの記録が終わっていない間（`GET /api/publisher/state` の `rollbacks` に `channel: "prod"` の行がある間。`reverting`・`stuck`・`held` のどれでも）は `pages-rollback.yml` を流さない。** `rollback_hold` は**影の hold でも `true`** になるので、これだけで判断しません。影の hold は `pages-rollback.yml` を止める理由になりません（prod のロールバックは始められないので、今この理由で止まることはありません）。Pages のロールバックは DO の記録も hold も外さないので、止まった状態の出口にはなりません。どちらが配っているかも分からなくなります。
 - hold の間は「直したテーマを新しく公開する」ことはできません（公開の依頼は渡されずに待つ）。先に下の出口を終えます。
 
 **止まったときの出口**（hold が立ったままでも動くものだけ。どれも PR 1 つと CI の時間がかかります。各行のテストは `apps/api/test/publisher/prodRollback1067.test.ts`）
@@ -1449,11 +1456,12 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 
 書くのは Cloudflare、配るのは今まで通り GitHub の `pages.yml`（D-57-41 ★a）。Publisher が develop に App の commit を 1 つ足し、その push が `pages.yml` を起こす。
 
-**【開】の印の手順は、prod の channel を開ける PR（#1082）が入って本番の Worker に出た後だけ動く。** その前と、閉じ直した後（下の「公開の入口を閉じる」）は、`apply: true` を送ると 409 `prod_channel_closed` で、外を 1 回も呼ばない。開くのはこの公開の仕事だけで、本番のロールバックの仕事・取り込み・作り直し・指し先の公開の読みは断ったまま（design 57 §19.8.11）。ただし**手順 9（サイト全体の戻し）は、workflow は直した（#1078）が、練習 B に合格するまで本物で動くか分からない**。
+**【開】の印の手順は、prod の channel を開ける PR（#1082）が入って本番の Worker に出た後だけ動く。** その前と、閉じ直した後（下の「公開の入口を閉じる」）は、`apply: true` を送ると 409 `prod_channel_closed` で、外を 1 回も呼ばない。開くのはこの公開の仕事だけで、本番のロールバックの仕事・取り込み・作り直し・指し先の公開の読みは断ったまま（design 57 §19.8.11）。**戻すときは git（手順 8）**。手順 9（サイト全体の戻し）は本番で未確認の予備で、公開の前提ではない（オーナーの決定、2026-12-28）。
 
 ### 0. 前提（1 つでも欠けたら始めない）
 
-- 練習 A（上）が合格している。`pages-rollback.yml` が前の版を断る問題（#1077）は #1078 で直した。その後の練習 B（`pages-rollback.yml` で**今より前の版**へ 1 回戻し、最新へ帰る。上の「ロールバックの訓練の確認表」）も合格している。
+- 練習 A（上）が合格している。
+- **戻し方（手順 8）を先に読み、revert の PR をすぐ出せる人がその場にいる。** 練習 B は前提ではない（行わない。オーナーの決定、2026-12-28）。
 - 【開】開ける PR が merge され、`( cd apps/api && pnpm exec wrangler deployments list )` に merge より後の版がある。
 - その後で `pipeline-deploy.yml` を流して成功した。以後、公開が終わるまで develop に何も入れない（T = 配った image の commit = develop の先端）。
 - `PUBLISHER_ENABLED=1`、`PUBLISHER_TOKEN` のヘッダーのファイルがある（上の「theme-build の影」の前提 5）。
@@ -1512,7 +1520,7 @@ A の開始から develop に commit が入るまでに develop が動くと、�
 公開の前に 1 回だけ流す（公開の後に流し直すと、`BACK` が新しい版になる）。
 
 - `curl -sS -H @"${PH:?}" "${W:?}/api/publisher/state" > "${WORK:?}/before.json"`
-- 戻し先: `BACK=$(gh api "repos/${R:?}/deployments?environment=cloudflare-pages-production&per_page=1" --jq '.[0].sha')`。今の本番の commit で、手順 9 の `target_sha` になる。
+- 戻し先: `BACK=$(gh api "repos/${R:?}/deployments?environment=cloudflare-pages-production&per_page=1" --jq '.[0].sha')`。今の本番の commit。手順 7 で公開の前と比べるのに使う（予備の手順 9 を使うときは `target_sha` になる）。
 
 ### 4. A と V を起こす
 
@@ -1607,14 +1615,59 @@ App の commit は develop にあり、**`pages.yml` は配る**。Publisher の
 
 ### 7. 【開】サイトに出たことを確かめる
 
-1. `X=$(jq -r .commit_sha "$WORK/apply-answer.json")`（`already_published`・`done_*` などで `commit_sha` が無いときは `X=$(mine | cut -d' ' -f1)`。ちょうど 1 行のはず）。`gh api repos/$R/commits/$X --jq '[.parents[].sha], .author.login, [.files[].filename]'`: 親は T の 1 つ、作者は App、ファイルは `plan.changed` と同じ。
+1. **`X` = このテーマを公開した App の commit。戻すときに revert するのはこれなので、#1073 に書いておく。** `X=$(jq -r .commit_sha "$WORK/apply-answer.json")`（`already_published`・`done_*` などで `commit_sha` が無いときは `X=$(mine | cut -d' ' -f1)`。ちょうど 1 行のはず）。`gh api repos/$R/commits/$X --jq '[.parents[].sha], .author.login, [.files[].filename]'`: 親は T の 1 つ、作者は App、ファイルは `plan.changed` と同じ。
 2. `gh run list -R "${R:?}" --workflow pages.yml --commit "${X:?}"`。**5 分たっても run が無ければ**手で出す: `gh workflow run pages.yml -R "${R:?}" --ref develop`（App の push が `pages.yml` を起こすのは、この最初の 1 件で初めて確かめる。起きなかったことは #1073 に書く）。
 3. run が成功し、`https://paperpilot.pages.dev` の一覧とテーマのページにそのテーマが出て、本番の配備の記録（手順 3 の `BACK` の取り方）が `$X` になる。
 4. run が失敗したら、本番は前の版のまま。ログの原因を直して `pages.yml` をもう一度流す。すぐ直せなければ手順 8 で develop から外す（develop に残すと次の release で出る）。
 
-### 8. そのテーマだけを取り下げる（人の PR）
+### 8. 戻す（git が先。テーマを develop から外し、いつもの `pages.yml` で出し直す）
 
-Publisher は消せない（D-57-15）。新しいテーマには戻す前のバイトが無いので、取り下げ = 消す。後から来たほかの変更は残る。
+最初に使う戻し方はこれ（オーナーの決定、2026-12-28、#1082）。develop の履歴は書き換えない（force push しない）。人の PR を 1 本 merge すると、その push が `pages.yml` を起こし、テーマの無いサイトが出る。Publisher は消せない（D-57-15）ので、消すのは人の PR だけ。
+
+**止める窓をまだ解いていなければ、解かずにこの PR だけを merge する。** 解いた後なら、先に手順 2 の 2 で訪問者の依頼を止める（理由は 8-4 の表の「取り下げの途中の依頼」）。
+
+#### 8-1. X を決め、どちらで外すかを決める
+
+revert するのは **App の commit `X` 1 つだけ**（手順 7 の 1）。`X` の親は T の 1 つなので `-m` は要らない。開ける PR（#1084）の merge を revert しても、出たテーマは外れない（公開の入口が閉じるだけ）。別の端末で始めるときは `R`・`W`・`SLUG`・`X` を手で入れる。
+
+```bash
+AGG=(data/published/themes/themes-manifest.json data/published/themes/_quality.json data/published/lineage-quality-v1.json)
+if : "${SLUG:?}" && [[ "${X:?}" =~ ^[0-9a-f]{40}$ ]] && git fetch -q origin && git merge-base --is-ancestor "$X" origin/develop; then
+  git show --stat --format='%H%n親 %P%n%an%n%s' "$X"
+  git diff --quiet "$X" origin/develop -- "data/published/themes/$SLUG" "${AGG[@]}"
+  case $? in 0) echo '8-2a: revert';; 1) echo '8-2b: 取り下げのかたまり';; *) echo STOP;; esac
+else echo STOP; fi
+```
+
+出た commit が、親が 1 つ、題が `data(publisher): publish <SLUG> (…)`、ファイルがそのテーマと集計 3 つだけなこと。違えば止まる。
+
+- **`8-2a`**: `X` の後、そのテーマも集計 3 つも変わっていない。`X` を revert すれば、集計も公開の前のバイトにちょうど戻る。
+- **`8-2b`**: `X` の後に、別のテーマの公開・作り直し・週次の feeds などが同じファイルを変えた。**revert は使わない。** 集計は全部のテーマを 1 つにまとめたファイルなので、ぶつかる。過去の記録で確かめると、テーマを初めて足した commit 13 個と、その後に集計を変えた commit の組 621 通りの全部で、revert は `lineage-quality-v1.json` でぶつかった。手でつなぐと、集計が中身と合わなくなる。
+
+#### 8-2a. revert する
+
+かっこごと流す。どれか 1 つでも失敗すれば `STOPPED` が出る（行の終わりの `&&` を消さない）。
+
+```bash
+( : "${SLUG:?}" "${X:?}" && [ "${#AGG[@]}" -eq 3 ] &&
+[ -z "$(git status --porcelain)" ] &&
+git fetch origin &&
+git diff --quiet "$X" origin/develop -- "data/published/themes/${SLUG:?}" "${AGG[@]}" &&
+git switch -c "takedown/${SLUG:?}" origin/develop &&
+git revert --no-commit "$X" &&
+git diff --cached --quiet "$X^" -- "data/published/themes/${SLUG:?}" "${AGG[@]}" &&
+[ ! -e "data/published/themes/${SLUG:?}" ] &&
+git diff --cached --stat origin/develop &&
+echo ready ) || echo "STOPPED: commit しない"
+```
+
+`ready` が出て、一覧がそのテーマのディレクトリと集計 3 つだけなら `git commit -m "data(themes): ${SLUG:?} を取り下げる（${X:?} を revert）"`。**`git revert` が作る題のままにしない**: 元の題が中に残り、`mine` が revert の commit も公開の commit として数える。
+
+ぶつかった・`STOPPED` が出たら、手でつながず `git revert --abort` でやめ、develop に戻って `git branch -D "takedown/${SLUG:?}"` で枝を消してから 8-2b（どれも、できていなければエラーになるだけ）。
+
+#### 8-2b. 取り下げのかたまり（後から集計が変わったとき）
+
+テーマのディレクトリを消し、集計 3 つを今の develop から作り直す。後から来たほかの変更は残る。`8-2a` と判定されたときに使ってもよい。
 
 かっこごと流す。どれか 1 つでも失敗すれば、その先は動かず `STOPPED` が出る（行の終わりの `&&` を消さない）。`SLUG` が空か、作業中の変更があるか、枝が `takedown/…` でなければ、何も消さない。
 
@@ -1638,16 +1691,44 @@ echo ready ) || echo "STOPPED: commit しない"
 
 `ready` が出て、一覧が合っていれば `git commit -m "data(themes): ${SLUG:?} を取り下げる"`。
 
-PR → CI → merge → `pages.yml` の成功 → ページが 404・一覧に無いことを見る。削除・訂正の依頼なら `docs/policy/takedown.md` の記録も書く。CI の時間がかかる。**すぐ隠すための手順 9 は、workflow は直した（#1078）が、練習 B に合格するまで本物で動くか分からない。それまでは、この手順 8 を使う。**
+そのテーマを公開の後で監査済みにしていたら、`data/config/lineage-audit-fixtures-v1.json` の項目も同じ PR で外す（D-57-15。残すと Container の取り込みのゲートが止める）。
 
-取り下げの後の 00:30 UTC に、見張りが公開中のテーマの数が減ったこと（`themes:drop:…`）を 1 回知らせることがある（前の日の検査がそのテーマを数えていたとき）。意図した取り下げなら対応は要らず、次の日からは新しい数が基準になる。減った数が取り下げた数より多ければ、別の問題として調べる。
+#### 8-3. merge して、出し直しを確かめる
 
-### 9. 【練習 B に合格するまで未確認】サイト全体をすぐ戻す（☐ 承認）
+1. `git push -u origin "takedown/${SLUG:?}"` して develop への PR を作り、CI の成功を待つ。
+2. **merge の直前に 2 つ見る。** (a) `theme-on-demand`・`regen-themes`・`regen-retry`・`theme-feeds` が動いていない（手順 2 の 3 の見方）。取り下げの前に始まった**同じテーマ**の生成は、終わるとそのテーマを develop に戻す。(b) `git fetch origin && git diff --quiet "origin/takedown/${SLUG:?}...origin/develop" -- "data/published/themes/${SLUG:?}" "${AGG[@]}" && echo ok || echo STOP` が `ok`。`STOP` なら、PR の後に集計が変わった。枝を消して 8-1 からやり直す。
+3. 人が merge する（`gh pr merge <番号> -R "${R:?}" --merge --match-head-commit <PR の先端の sha>`）。ぶつかりを自動でつなぐ道具は使わない。
+4. merge の commit を `M` に入れ（`M=$(gh pr view <番号> -R "${R:?}" --json mergeCommit --jq .mergeCommit.oid)`）、`gh run list -R "${R:?}" --workflow pages.yml --commit "${M:?}"` で run を見る。**5 分たっても無いか、失敗したら** `gh workflow run pages.yml -R "${R:?}" --ref develop`（失敗なら先にログの原因を直す）。新しい push の run に置き換わって取り消されたときは、その新しい run でよい（中に `M` を含む）。
+5. 出たことを見る:
+   - `curl -s https://paperpilot.pages.dev/_paperpilot-deployment.json` の `source_sha` が `M`（か、`M` を含む後の commit）。
+   - `curl -s -o /dev/null -w '%{http_code}\n' "https://paperpilot.pages.dev/themes/${SLUG:?}/lineage.json"` が `404`。
+   - `curl -s https://paperpilot.pages.dev/themes/themes-manifest.json | jq -r '.[].slug'` にそのテーマが無く、ほかのテーマは全部ある。
+   - **`/themes/?theme=<SLUG>` は 404 にならない**（全部のテーマで 1 枚のページ）。ブラウザで開き、「存在しません」の知らせが出ること。
+6. 配備の記録（手順 3 の `BACK` の取り方）が `M` になってから、訪問者の依頼を戻す（手順 10 の 2）。削除・訂正の依頼なら `docs/policy/takedown.md` の記録も書く。#1073 に `X`・`M`・時刻を書く。
 
-**workflow は直した（#1078。前は、前の版を「成功した配備が無い」と断っていた）が、本物の Cloudflare で動くかは練習 B に合格するまで分からない。** それまでは手順 8 を使う。合格した後の手順:
+**時間の見込み**: PR の CI が約 15〜21 分（いちばん長い webkit の e2e の、12-28 の成功 7 回が 873〜1,221 秒）と、merge の後の `pages.yml` が約 6〜8 分（12-23〜28 の develop の push 25 回が 350〜500 秒、中央値 413 秒）。足して**おおよそ 20〜30 分**と、人が PR を作って merge する時間。別々の記録を足した見込みで、取り下げを通しで測ったものではない。webkit は GitHub の側の時間切れでやり直しになることがあり、その分延びる。それまでテーマは見えたまま。
+
+#### 8-4. 戻すときに起きること（コードを読んで確かめた。今の公開の形でテーマを外した記録はまだ無い）
+
+| 所 | どうなるか | すること |
+|---|---|---|
+| `pages.yml` が起きるか | 起きる。`data/published/**` の develop への push が条件で、人の PR の merge の push で起きた記録がある（例: #1083 の merge → run 52306913931）。bot が `GITHUB_TOKEN` で merge すると起きない | 人が merge する |
+| `pages.yml` の検査・known-good | 止めない。`pages.yml` は全部の検査の道だけを使い、known-good との差（data-only）を見ない。テーマが減ったことを断る検査は見つからなかった | 無し |
+| **取り下げの途中の依頼** | **止まる所。** `theme-on-demand` の公開（data-only）は、最後に**記録された**本番の版と比べ、テーマが消えていれば `a data-only release must not delete a theme` で失敗する。取り下げの merge から `pages.yml` の記録が済むまでの間、**関係の無いテーマの依頼も失敗しうる**。`pages.yml` が失敗したままなら、直るまで続く。develop は壊れない | 記録が済むまで `accepting=false`。失敗した依頼は頼み直す |
+| **同じテーマの依頼** | **止める仕組みが無い。** Worker は develop の一覧に無いテーマを「新しい」とみなすので、だれかが頼めば GitHub の道でまた作られ、公開される（抑止リストは未実装、design 51 の C4） | 中身が理由の取り下げなら、受付を戻す前にオーナーに確かめる |
+| 見張り: テーマの数 | 次の 00:30 UTC に `themes:drop:…` を 1 回知らせることがある（前の日の検査がそのテーマを数えていたとき）。次の日からは新しい数が基準 | 意図した取り下げなら無し。減った数が取り下げた数より多ければ別の問題 |
+| 見張り: 本番の遅れ | merge から 60 分たっても出ていなければ `prod-lag:…` | 手順 4 の手での `pages.yml` |
+| Publisher の毎日の検査 | 新しい行は出ない見込み。調べるのは App の commit と台帳にある commit だけで、人の revert は対象外。`X` は develop の履歴に残る（force push なら `develop_rewritten` が出る） | 無し |
+| Publisher の記録 | **`X` は公開済みのまま**で、`pointer.prod` もテーマのある版を指したまま。この段の読者は Pages だけを見るので影響は無い。`X` を DO がまだ知らないうちに外しても、後で自動の修復が公開済みにすることがある（サイトには出ない） | #1073 に「記録は公開済み、develop からは外した」と書く。**R2 から配る段（design 57 §19.8.7）の前に、指し先を今の develop に合わせる** |
+| 次の公開 | 別のテーマも同じテーマも出せる見込み。新しいテーマかどうかは develop の木で見る。`X` は履歴に残るので、版の順番の検査も通る | 同じテーマを出し直すときは、新しい `N` で手順 1 から |
+| 古い写し | 配備ごとの URL（`https://<配備の id の頭>.paperpilot.pages.dev`）と、公開リポジトリの履歴には残る | 権利・個人情報が理由なら、git の取り下げだけでは足りない。オーナーに知らせ、古い配備の削除を別に決める |
+
+### 9. 【予備。本番で未確認】サイト全体を前の版に戻す（☐ 承認）
+
+**先に手順 8 を使う。** これは git の道が使えないとき（例: `pages.yml` が直せず、悪い版が出たまま）の予備。`pages-rollback.yml` が前の版を「成功した配備が無い」と断る問題は直した（#1078）が、**本番で動かしたことは一度も無い**。動かす練習は行わないと決めた（オーナーの決定、2026-12-28）ので、使えば初めての実行になる。
 
 1. develop を止めたままにする（窓を解かない）。**戻した後は、まず develop を直すか公開を止める**: 次の自動の公開が、知らせなしに最新の版へ戻す（Issue #1079）。
-2. 承認が出たら、`ROLLBACK_OK=` に続けて `BACK` の sha を手で打ってから: `[ "$ROLLBACK_OK" = "${BACK:?}" ] && gh workflow run pages-rollback.yml -R "${R:?}" --ref develop -f target_sha="${BACK:?}" -f confirm=ROLLBACK && ROLLBACK_OK='' || echo STOP`（上の「Pages のロールバック」）。
+2. 戻し先を上の「予備を使う手順」の 1〜3 で確かめる（読むだけ）。承認が出たら、`ROLLBACK_OK=` に続けて `BACK` の sha を手で打ってから: `[ "$ROLLBACK_OK" = "${BACK:?}" ] && gh workflow run pages-rollback.yml -R "${R:?}" --ref develop -f target_sha="${BACK:?}" -f confirm=ROLLBACK && ROLLBACK_OK='' || echo STOP`（上の「予備: Pages のロールバック」。赤くなったら「戻すときに止まりうる所」）。
 3. 手順 8 の PR で develop からテーマを外し、merge の後に `pages.yml` が成功したことを見る。起きなければ `gh workflow run pages.yml -R "${R:?}" --ref develop`。
 
 prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "prod"`）は、開ける PR の後も使えない（断ったまま）。
@@ -1809,7 +1890,7 @@ gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --
 
 同じ Function を binding なし・素通しの設定でもう一度配り、preview の設定に `RELEASES`・`PUBLISHER_POINTER` が残っていないことを確かめてから、`cf-shadow` の配備を全部消す。実地で確認済み: inert の配備で `RELEASES`・`PUBLISHER_POINTER` は preview の設定から消える（通常の変数 `PP_PREVIEW`・`PP_THEME_FUNCTION` は残るが、Function の無い配備では何もしない）。「the preview settings still carry a shadow binding」で赤なら、binding が消えなかったので、そのときはオーナーがダッシュボードの Pages → `paperpilot` → Settings → Bindings（Preview）で 2 つを消し、もう一度 `cleanup` を流す。
 
-**本番が変わったとき（最後の step が赤）**: 流し直さない。ログの「PRODUCTION Pages settings changed (<欄>)」か「differs: <URL>」を読む。本番の配備が変わった（`canonical_deployment_id`）なら「運用: Pages のロールバック」で直前の良い配備に戻す。本番の設定の欄が変わったなら、上の本番の基準の値にダッシュボードで戻す（オーナー）。どちらも Issue にして、preview は `stop` で止める。
+**本番が変わったとき（最後の step が赤）**: 流し直さない。ログの「PRODUCTION Pages settings changed (<欄>)」か「differs: <URL>」を読む。本番の配備が変わった（`canonical_deployment_id`）なら、まず develop の `pages.yml` を手で流して今の版を出し直す（「運用: 本番を戻す」。`pages-rollback.yml` は本番で未確認の予備）。本番の設定の欄が変わったなら、上の本番の基準の値にダッシュボードで戻す（オーナー）。どちらも Issue にして、preview は `stop` で止める。
 
 **この preview が示さないもの**: 配るのは影の channel だけで、本番（prod の channel）は段階 4 まで閉じたまま（`SERVING_CHANNELS`・`POINTER_READ_CHANNELS`）。速い止め方（D-57-30 の x）は段階 4。preview の `/themes/*` は全部 Function を通るので、静的なページ（`/themes/` など）のヘッダーは本番と違うことがある（`_headers` は Function の答えに付かない）。段階 4 の前に別に確かめる。
 

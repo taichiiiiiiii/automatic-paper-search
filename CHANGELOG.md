@@ -12,6 +12,8 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 本番のロールバック・取り込み・作り直し・指し先の公開の読み・Pages Function は断ったまま。影の答えと記録は同じ。
 - 閉じるのは 1 手（この PR の revert か `PUBLISHER_ENABLED` を外す）。途中の依頼がどう終わるかを runbook の表とテストに書いた。
 - runbook: 通し練習 A で分かった 5 つの直し。design 57 §19.8.11、D-57-45。
+- 本番の戻し方を「git が先」に変えた（オーナーの決定、2026-12-28、D-57-46）: develop で App の commit を revert するか、集計が後で変わっていれば取り下げの PR を出し、いつもの `pages.yml` で出し直す。練習 B は行わず、公開の前提から外した。`pages-rollback.yml` は直してあるが本番では未確認の予備として残す。
+- runbook に、revert できるかの見分け方、出し直しの確かめ方、時間の見込み、戻すときに止まる所（取り下げの途中のテーマの依頼・同じテーマの再依頼・Publisher の記録）を書いた。
 
 ### Fixed — 別の論文の長い名前を、引用先の名前と読み違える（R-CNN → RetinaNet の誤った「発展」。Refs #1085）
 
