@@ -702,9 +702,11 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 
 **ロールバックが効くのは次の release までです。** 取り消しで枠が空いて動き出す `pages` の run でも、後から来るどの release でも、成功すれば develop の今の内容が本番に出直ります（残した theme-on-demand の release も同じ）。
 
+**本当に戻したら、まず develop を直すか、公開を止める（Issue #1079 が片付くまでの決まり）。** 何もしないと、次の自動の公開が、知らせなしに最新の版へ戻します。公開を止めるとは、develop に merge せず、訪問者の依頼を KV `accepting=false`（6.1）で止めることです。毎日 09:30 JST の自動の仕事はこれでは止まらないので、それまでに develop を直します。
+
 1. **先に develop を直すか止める。** 悪い変更を revert するか、直せるまで merge と、データを push する workflow の実行を止めて（凍結）から、ロールバックする。
 2. ロールバックする: `gh workflow run pages-rollback.yml --ref develop -f target_sha=<記録済みの成功したデプロイの sha> -f confirm=ROLLBACK`
-   - 今より前の版も選べます（#1077 で直した。それまでは今の版しか通らなかった）。選び方と確かめ方は下の「練習 B」の手順 1・2。
+   - 今より前の版も選べるように直しました（#1078）。ただし**練習 B に合格するまで、本物で動くかは確かめられていません**。選び方と確かめ方は下の「練習 B」の手順 1・2。
 3. **develop が直ったら `pages.yml` を手で実行する**: `gh workflow run pages.yml --ref develop`。取り消した release のデータは、誰かが release を動かすまで公開されません。bot が `GITHUB_TOKEN` で行う push では `pages` の run が起きないので、待っていても出ません。revert の push で起きた `pages` の run も、待ちのままならロールバックが取り消します。
 
 ### 取り消しの試し（読むだけ）
@@ -737,36 +739,46 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 
 **0. 前提**
 
-- #1077 の PR が merge 済みで、その merge で起きた `pages` の run が成功している（`pages*.yml` を変える merge は本番の release を起こす）。
+- #1077 を直した PR #1078 が merge 済みで、その merge で起きた `pages` の run が成功している（`pages*.yml` を変える merge は本番の release を起こす）。
 - 09:30 JST（00:30 UTC）の Cron の前後と月曜の朝を避ける。終わるまで develop に merge しない。
 - 訪問者の依頼は止めなくてよい。途中で新しいテーマが公開されたら本番は最新に戻るので、手順 7 の確かめだけして終わり、練習は別の日にやり直す。
+- リポジトリの一番上の、同じ bash の端末で続けて流す（zsh なら先に `bash` と打つ）。`parameter null or not set` か `STOP` が出たら、その先へ進まない。
 
 **1. 戻し先を選ぶ**（develop の checkout で、`git fetch origin` の後）
 
 ```bash
 R=taichiiiiiiii/automatic-paper-search; SITE=https://paperpilot.pages.dev
-gh api "repos/$R/deployments?environment=cloudflare-pages-production&per_page=5" \
+gh api "repos/${R:?}/deployments?environment=cloudflare-pages-production&per_page=5" \
   --jq '.[] | [.created_at, .sha, .payload.release_kind, .payload.cf_deployment_id] | @tsv'
-CUR=<1 行目の sha>   BACK=<CUR と違う、いちばん新しい sha>   CFB=<BACK の行の cf_deployment_id>
-curl -s $SITE/_paperpilot-deployment.json      # source_sha が CUR
-SERVED=(data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json)
-git diff --stat $CUR origin/develop -- "${SERVED[@]}"  # 空（空でなければ、帰りに新しい変更も一緒に出る。先に pages.yml を流す）
 ```
+
+次の 1 行目の `''` の中に値を入れてから流す。`CUR` = 1 行目の sha、`BACK` = `CUR` と違う、いちばん新しい sha、`CFB` = `BACK` の行の `cf_deployment_id`。
+
+```bash
+CUR='' BACK='' CFB=''
+: "${R:?}" "${SITE:?}" "${CUR:?}" "${BACK:?}" "${CFB:?}" && [ "$CUR" != "$BACK" ] && echo ok || echo STOP
+curl -s "${SITE:?}/_paperpilot-deployment.json"
+SERVED=(data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json)
+git diff --stat "${CUR:?}" origin/develop -- "${SERVED[@]}"
+```
+
+`ok` が出て、`source_sha` が `CUR` で、`git diff` が空なこと（空でなければ、帰りに新しい変更も一緒に出る。先に `pages.yml` を流す）。
 
 **2. 今の版と戻し先を比べる**（読むだけ）
 
 ```bash
-git diff --stat $BACK $CUR -- "${SERVED[@]}"
-pnpm exec tsx apps/pipeline/src/release/cli.ts validate smoke https://${CFB%%-*}.paperpilot.pages.dev $BACK \
+: "${R:?}" "${SITE:?}" "${CUR:?}" "${BACK:?}" "${CFB:?}" && echo ok
+git diff --stat "${BACK:?}" "${CUR:?}" -- "${SERVED[@]}"
+: "${CFB:?}" && pnpm exec tsx apps/pipeline/src/release/cli.ts validate smoke "https://${CFB%%-*}.paperpilot.pages.dev" "${BACK:?}" \
   --expect-404 /__pp_smoke_missing__/ --expect-redirect /iclr-2026/lineage.html=/iclr-2026/lineage/
-for s in $CUR $BACK; do
-  run=$(gh api "repos/$R/actions/artifacts?name=cf-pages-$s" --jq '.artifacts[0].workflow_run.id')
-  gh run download $run -R $R -n cf-pages-$s -D cmp/$s
+for s in "${CUR:?}" "${BACK:?}"; do
+  run=$(gh api "repos/${R:?}/actions/artifacts?name=cf-pages-$s" --jq '.artifacts[0].workflow_run.id')
+  gh run download "${run:?}" -R "${R:?}" -n "cf-pages-$s" -D "cmp/$s"
 done
-diff -rq cmp/$BACK cmp/$CUR | grep -vE '(\.html|/index\.txt) differ$'
+diff -rq "cmp/${BACK:?}" "cmp/${CUR:?}" | grep -vE '(\.html|/index\.txt) differ$'
 ```
 
-- 合格: smoke が通る（戻し先がまだ Cloudflare にあり、戻した後と同じ検査に通る）。`diff` に残るのは `_paperpilot-deployment.json`、`_next/static/<ビルドの id>`、`webpack-*.js` だけ（HTML と `index.txt` はビルドの id が入るので毎回違う）。
+- 合格: `ok` が出る。`git diff --stat` が**空**（空でなければ、その差を手順 4 の承認のコメントに書く。下の `diff` は HTML の文だけの違いを隠すので、ここで見る）。smoke が通る（戻し先がまだ Cloudflare にあり、戻した後と同じ検査に通る）。`diff` に残るのは `_paperpilot-deployment.json`、`_next/static/<ビルドの id>`、`webpack-*.js` だけ（HTML と `index.txt` はビルドの id が入るので毎回違う）。
 - JSON・CSS・ほかの js・`_headers`・`_redirects` が違えば、読み手に見える差がある。その差を承認のコメントに書くか、別の版を選ぶ。
 - 成果物は 14 日で消える。無ければ `git diff` で決める。
 - 例（2026-12-28）: `BACK=cc6991f3…`・`CUR=ccee0de8…` は、上の 3 種類と HTML・`index.txt` のほかに差が無かった。
@@ -774,42 +786,58 @@ diff -rq cmp/$BACK cmp/$CUR | grep -vE '(\.html|/index\.txt) differ$'
 **3. 列が空なのを見る**
 
 ```bash
-for s in in_progress queued pending waiting; do gh run list -R $R --status $s -L 20; done
+for s in in_progress queued pending waiting; do gh run list -R "${R:?}" --status $s -L 20; done
 ```
 
 `pages`・`theme-on-demand`・`regen-*`・`theme-feeds`・`collect-*`・`conference-*` が無いこと。上の「取り消しの試し」も流し、`would cancel` が無いこと。
 
 **4. ☐ 承認（ここまでは読むだけ。ここから本番が変わる）**
 
-Issue #1077 に `BACK`・`CUR`・手順 2 の差・始める時刻を書き、**オーナーが「練習 B を承認」と答えるまで進まない。** environment に承認者の設定は無いので、次の命令を打てばそのまま本番が切り替わる。
+Issue #1077 に `BACK`・`CUR`・手順 2 の差・始める時刻を書き、**オーナーが「練習 B を承認」と答えるまで進まない。** environment に承認者の設定は無いので、手順 5 の命令が通ればそのまま本番が切り替わる。承認が出たら、`ROLLBACK_OK=` に続けて `BACK` の sha を手で打つ。打つまで手順 5 は `STOP` で終わる。
 
 **5. 戻す**
 
+起動はこの 1 行だけ（承認 1 回で 1 回だけ動く）:
+
 ```bash
-gh workflow run pages-rollback.yml -R $R --ref develop -f target_sha=$BACK -f confirm=ROLLBACK
-gh run list -R $R --workflow pages-rollback.yml -L 1     # RUN=<id>
-gh run watch $RUN -R $R
+: "${R:?}" "${SITE:?}" "${CUR:?}" "${BACK:?}" "${CFB:?}" && [ "$ROLLBACK_OK" = "$BACK" ] && SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ) && gh workflow run pages-rollback.yml -R "$R" --ref develop -f target_sha="$BACK" -f confirm=ROLLBACK && ROLLBACK_OK='' || echo 'STOP: 起動していないか、起動を確かめられない'
 ```
 
-- **やめるなら**、`apply / rollback` の「Roll back to the known-good Cloudflare deployment」が始まる前に `gh run cancel $RUN -R $R`。本番は変わっていない。
+起動した後の run を取る。`RUN=` の後が空なら、まだ出ていないので数秒おいてもう一度流す（1 分たっても空なら、`gh run list` の一覧で始まりの時刻が起動の後のものを選び、`RUN` に手で入れる）:
+
+```bash
+RUN=$(gh run list -R "${R:?}" --workflow pages-rollback.yml -L 1 --json databaseId,createdAt --jq ".[] | select(.createdAt >= \"${SINCE:?}\") | .databaseId"); echo "RUN=$RUN"
+```
+
+番号が出てから見る:
+
+```bash
+gh run watch "${RUN:?}" -R "${R:?}"
+```
+
+- **やめるなら**、`apply / rollback` の「Roll back to the known-good Cloudflare deployment」が始まる前に `gh run cancel "${RUN:?}" -R "${R:?}"`。本番は変わっていない。
 - その step の後は取り消さない（本番は切り替わり、記録だけが欠ける）。すぐ手順 7 で最新へ帰る。
-- 赤くなったら、まず `curl -s $SITE/_paperpilot-deployment.json` で今どちらの版かを見て、下の表へ。
+- 赤くなったら、今どちらの版かを **5 分見続けて**から、下の表へ（切り替わりは遅れて見えることがあるので、1 回では決めない）:
+
+```bash
+for i in $(seq 21); do curl -s "${SITE:?}/_paperpilot-deployment.json" | jq -r .source_sha; sleep 15; done
+```
 
 **6. 戻ったことを確かめる**
 
 - `_paperpilot-deployment.json` の `source_sha` が `BACK`。トップ・テーマの一覧・テーマを 1 つ、ブラウザで開く。
-- 手順 1 の一覧の 1 行目が `BACK` で `rollback`。その id の `gh api repos/$R/deployments/<id>/statuses --jq '[.[].state]'` が `["success"]`。
+- 手順 1 の一覧の 1 行目が `BACK` で `rollback`。その id の `gh api "repos/${R:?}/deployments/<id>/statuses" --jq '[.[].state]'` が `["success"]`。
 - 記録の `cf_deployment_id` が `CFB` と同じか新しい id かを #1077 に書く（Cloudflare の答えの形はこの練習で初めて分かる）。
 - `prod-e2e` は自動で始まる。成功を待たずに手順 7 へ進んでよい（後の run が前の run を取り消す）。
 
 **7. 最新へ帰る**
 
 ```bash
-gh workflow run pages.yml -R $R --ref develop
+gh workflow run pages.yml -R "${R:?}" --ref develop
 ```
 
 - `pages` の run が成功し、`source_sha` が `git rev-parse origin/develop`、一覧の 1 行目がその sha で `normal`、続く `prod-e2e` が成功。
-- **`pages-rollback.yml` で帰るのは、`pages.yml` が失敗したときだけ**（`target_sha=$CUR`）。記録が `rollback` になり、見張りの「本番の遅れ」が 24 時間黙る。原因を直したら `pages.yml` を流して終える。
+- **`pages-rollback.yml` で帰るのは、`pages.yml` が失敗したときだけ**: `gh workflow run pages-rollback.yml -R "${R:?}" --ref develop -f target_sha="${CUR:?}" -f confirm=ROLLBACK`。記録が `rollback` になり、見張りの「本番の遅れ」が 24 時間黙る。原因を直したら `pages.yml` を流して終える。
 - どちらも動かなければ、Cloudflare の画面（Pages → `paperpilot` → Deployments → `CUR` の版 → Rollback to this deployment）。GitHub には記録されない。
 
 **8. 記録**: 各手順の時刻と run の id を #1077 に書き、develop への merge を再開する。次の日の 09:30 JST の後、見張りの Issue に `prod-lag` が無いことを見る。
@@ -822,12 +850,18 @@ gh workflow run pages.yml -R $R --ref develop
 | 同上 | 90 日より前の版。GitHub は古い状態を 90 日で消すので、`inactive` だけが残り、成功した証が無くなる | 変わらない | 新しい版を選ぶ。どうしても要るなら Cloudflare の画面 |
 | `cf-verify-deployment` | 版が Cloudflare から消えた（公式には、30 日より前で、プレビューも数えた新しい 100 件の外なら消える）、token の失効 | 変わらない | 新しい版を選ぶ・token を直す |
 | 列で待つ | 始まった release と theme-on-demand の release が先に終わる | まだ変わらない | 待つ |
-| `cf-rollback` | Cloudflare が断る（今出ている版を選んだときの答えは未確認） | marker で見る | marker が前のままなら変わっていない |
-| `smoke` | 戻した後に、**今の develop の検査**を古い版にかける。検査より古い版は落ちうる | 戻っている。記録が無い | 先に手順 2 の smoke で分かる。一時の失敗なら `gh run rerun $RUN --failed` |
-| `record` | GitHub の API の失敗 | 戻っている。記録が無い | `gh run rerun $RUN --failed`。記録が無い間、見張りは新しい版が出ていると思い込む |
-| 戻した後 | **ロールバックを保つ仕組みは無い。** merge、訪問者のテーマの依頼、毎日の `regen-retry`、月曜の `theme-feeds` のどれかが公開に成功すると、断られずに develop の内容に戻る（知らせも無い） | 最新に戻る | 悪い変更を先に develop から外す。訪問者の依頼は KV `accepting=false` |
+| `cf-rollback` | Cloudflare が断る（今出ている版を選んだときの答えは未確認） | marker を 5 分見て決める（手順 5） | 5 分ずっと `CUR` なら変わっていない。`BACK` になったら、**赤でも本番は切り替わり、記録だけが無い**。どちらでも `cf-rollback` はやり直さず、`BACK` なら手順 7 へ |
+| `smoke` | 戻した後に、**今の develop の検査**を古い版にかける。検査より古い版は落ちうる | 戻っている。記録が無い | 先に手順 2 の smoke で分かる。一時の失敗なら下の「やり直し」 |
+| `record` | GitHub の API の失敗 | 戻っている。記録が無い | 下の「やり直し」。できなければ手順 7。記録が無い間、見張りは新しい版が出ていると思い込む |
+| 戻した後 | **ロールバックを保つ仕組みは無い。** merge、訪問者のテーマの依頼、毎日の `regen-retry`、月曜の `theme-feeds` のどれかが公開に成功すると、断られずに develop の内容に戻る（知らせも無い。Issue #1079） | 最新に戻る | 悪い変更を先に develop から外す。訪問者の依頼は KV `accepting=false` |
 | 同上 | まだ `release` の job が無い `pages` の run（前の `pages` の後ろで待つもの）は `cancel_pending` が取り消さない | 後で最新に戻る | 戻す前に手順 3 で見る |
 | 見張り | ロールバックの後 24 時間は「本番の遅れ」を見ない。その後も、戻した後に入った変更だけを知らせる。戻したまま忘れても知らせは無い | — | 直ったら必ず `pages.yml` |
+
+**やり直し**は、`smoke` か `record` だけが赤で、marker が今も `BACK` で、戻した後に release が 1 つも動いていないときだけ（`gh run list` で見る）。ほかの版が出た後にやり直すと、うその記録が残る。当てはまらなければ、やり直さず手順 7 へ。
+
+```bash
+[ "$(curl -s "${SITE:?}/_paperpilot-deployment.json" | jq -r .source_sha)" = "${BACK:?}" ] && gh run rerun "${RUN:?}" -R "${R:?}" --failed || echo 'STOP: やり直していない。手順 7 へ'
+```
 
 - 戻している間、develop にだけあるテーマを頼まれると、Worker は「もうある」と答えるが、ページは最新へ帰るまで無い。
 - data-only の公開（`dataOnly.ts`）は、戻した後は戻した版、帰った後は最新の版を基準に選ぶ。
@@ -956,7 +990,7 @@ image の形の関門（`gate.code: "image"`）は、develop のずれの集合�
 
 ### 有効にする（☐ 承認）
 
-1. `cd apps/api && printf 1 | pnpm exec wrangler secret put PIPELINE_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`（`secret put` は image を build しない）。
+1. `( cd apps/api && printf 1 | pnpm exec wrangler secret put PIPELINE_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline )`（リポジトリの一番上で。`secret put` は image を build しない）。
 2. 確かめる（`T` は `PAPERPILOT_PIPELINE_TOKEN` と同じ値の手元の控え。表示しない）:
    ```bash
    U=https://paperpilot-pipeline.puuptdbkh082.workers.dev
@@ -977,13 +1011,13 @@ image の形の関門（`gate.code: "image"`）は、develop のずれの集合�
      - **捨てた intercept 登録の遅れて着く 1 回**: intercept の登録が 120 s を超えて捨てられた試み（503 `intercept_failed`）の、送りかけていた 1 回分の呼び出しが後から着くと、次の run のそのホストだけが古い runId に結びつき、断られる（鍵や通信は漏れない。そのホストが使えないだけ）。`intercept_failed` の後の run で、あるホストだけ 403 `gate_phase_locked` が続くなら、その run を止めて新しい runId で start し直す。遅れて着いたのが `run-result.paperpilot.internal` の分だと、次の run の要約と出力（R2 への PUT）が `stale_run` で断られる。403 は出ず、要約が無いので run の終わりが `unknown` になりうる。
      - **stop が 5xx（`destroy()` の失敗）**: 記録は `stopped` で閉じるが、Container は動いたまま残りうる。もう一度 `stop` を送る（2 回目の stop は destroy をやり直す）。送らなくても、上限（start から 90 分）の alarm が destroy する。alarm の中の destroy が失敗したときは、Cloudflare が 2 s から倍々に 6 回まで（合わせて 126 s）やり直す。6 回とも失敗すると alarm は残らず、自動では止まらない。`POST /api/pipeline/status` と `cd apps/api && pnpm exec wrangler containers instances <APPLICATION_ID>`（`<APPLICATION_ID>` は必須。`pnpm exec wrangler containers list` で調べる）を確かめ、instance が残っていればもう一度 `stop` を送る。
    - **GitHub のビルドと比べるとき（#841）**: `features` に GitHub の run と同じスイッチを入れる（リポジトリ変数 `gh variable list` の値に合わせる）。例: `"features":{"arxiv_html":"on","arxiv_html_max_fetches":40,"crossref_references":"on","dblp_venues":"on","s2_descendant_search":"on"}`。GitHub に合わせるキーはこの 5 つだけ（ほかに影だけのキー `s2_readahead_early`、#1037）、値は `"on"`/`"off"` と 1〜120 の整数（JSON の数）だけ。ほかは 400 `invalid_features`。省くと CLI の既定（off）。
-4. `EGRESS_PACER_ENABLED`（Container の S2・arXiv を本番の全体 Pacer に通す）は、両方の slot で `running: false` のときだけ入れる・外す（env は start のときに決まる）。本番の `PACER_ENABLED` が `1` であることが前提。`printf 1 | pnpm exec wrangler secret put EGRESS_PACER_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`。
+4. `EGRESS_PACER_ENABLED`（Container の S2・arXiv を本番の全体 Pacer に通す）は、両方の slot で `running: false` のときだけ入れる・外す（env は start のときに決まる）。本番の `PACER_ENABLED` が `1` であることが前提。`( cd apps/api && printf 1 | pnpm exec wrangler secret put EGRESS_PACER_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline )`。
 
 ### 状態を見る・止める（kill switch）
 
 0. 結果を見る（#841）: `POST /api/pipeline/status`（本文 `{"slot":"shadow-0"}`）の `exitCode` と `summary`、#845 の `r2`（`bucket`・`prefix` = `shadow/<slot>/<runId>/`・`objects` = R2 に書いたファイルのキー・sha256・バイト数・`manifest`。下の「影の生成を R2 に残し、GitHub のビルドと比べる」）（`nodes`・`edges`・`gate` = `audited`/`unaudited`/`blocked`・`duration` = CLI の実時間 ms・`status` = CLI の結果）。`run.outcome` の意味: `exited` = 終了コード 0、`failed` = 0 以外（`run.exitCode` にその値。`null` は Container の異常）、`stopped`/`timed_out` = 止めた、`unknown` = 見ていないうちに終わり要約も無い。`summary` は Container の包みが終わる直前に Container の中だけの名前 `run-result.paperpilot.internal` へ送り、Worker の `RunResult` が DO に渡す（外への入口は無い、design 56 §4.1 #841）。`running: false` なのに `summary` が null なら、CLI の前で落ちたか送れなかった（ダッシュボードの Container のログに `PAPERPILOT_RUN_SUMMARY` の行があるかを見る）。`wrangler tail` には Container の標準出力は載らない。
 1. run を止める: `POST /api/pipeline/stop`、本文 `{"slot":"shadow-0"}`（両方の slot）。200 `{"ok":true,"wasRunning":…}`。**409 `starting`** は start の途中なので、数秒おいてもう一度送る。止めた後 `status` が `running: false` で、`run.outcome` が `stopped`（既に終わっていた run を止めたときは、要約の終了コードで `exited`/`failed`、無ければ `unknown`）。
-2. 端点を閉じる: `cd apps/api && pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline`（確認に `y`）。`status` が 404 に戻ることを確かめる。**閉じると `stop` も 404 になる**ので、1. を先にする。閉じた後に残った Container は 90 分の alarm が止める（alarm はフラグを見ない）。急ぎで止めたいときは、もう一度 `PIPELINE_ENABLED` を入れて 1. をしてから閉じる。
+2. 端点を閉じる: `( cd apps/api && pnpm exec wrangler secret delete PIPELINE_ENABLED -c wrangler.pipeline.jsonc --name paperpilot-pipeline )`（リポジトリの一番上で。確認に `y`）。`status` が 404 に戻ることを確かめる。**閉じると `stop` も 404 になる**ので、1. を先にする。閉じた後に残った Container は 90 分の alarm が止める（alarm はフラグを見ない）。急ぎで止めたいときは、もう一度 `PIPELINE_ENABLED` を入れて 1. をしてから閉じる。
 3. 本番の Pacer の kill switch（`paperpilot-themes` の `PACER_ENABLED` を消す）を入れたときは、`EGRESS_PACER_ENABLED=1` の Container の S2・arXiv の要求は 428 で送られない（fail closed）。その run は 1. で止める。
 4. 鍵を外へ出さないための最後の手段: `wrangler secret delete EGRESS_S2_API_KEY …`（`EGRESS_OPENALEX_API_KEY` も）。次の start から鍵の置き字が付かない。Worker そのものの削除（`wrangler delete --name paperpilot-pipeline`）は Durable Object の記録も消すので使わない。
 5. 止めた後に `curl …paperpilot-themes…/api/health` が今までどおり答えることを確かめ、Issue に止めた時刻と理由を書く。
@@ -1399,7 +1433,7 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 始める前に: 下の「最初の本番の公開」の**手順 1・2・3・4・5 をこの順で**使う（手順 6 から後は、片付けで借りる手順 10 の 2 のほかは使わない）。この節で「手順 N」は下の節の番号、ただの数字はこの節の番号。どこでやめても、必ず 9 の片付けをする。**00:30 UTC（日本時間 9:30）をまたぐ時間には始めない**（毎日の見張りが `accepting:false` を問題として知らせ、月曜は bot の仕事も動く）。`GET /api/publisher/state` は `rollback_hold: false`、`unattributable`・`reverted_tips` の `prod` が無いか `null`。
 
 1. **テーマを選び、変数を入れる**: develop にまだ無く、公開済みテーマの別名でもないもの。`git fetch origin && git show origin/develop:data/published/themes/themes-manifest.json | jq -r '.[].slug'` の一覧と目で比べる（仕事が断れる別名は一部だけ。下の「別名」）。決めたら手順 1（変数と作業用の置き場所）を流す。
-2. **マージを止め、配備する（☐ 承認）**: この手順を足した PR が merge され、`cd apps/api && pnpm exec wrangler deployments list` に merge より後の版があるのを見てから、`gh workflow run pipeline-deploy.yml -R $R --ref develop -f sync_secrets=false` を流し、成功を待つ。ゲートのずれの集合（`rules.ts` など）は #1069・#1072・#1075 とこの手順を足した PR で変わったので、古い image では V が `code_drift` で版を書かない。流した時から 9 が終わるまで develop に何も入れない。`PIPELINE_ENABLED` は**この後**、手順 4 で入れる（順番を逆にしない。上の「有効にする」）。
+2. **マージを止め、配備する（☐ 承認）**: この手順を足した PR が merge され、`( cd apps/api && pnpm exec wrangler deployments list )` に merge より後の版があるのを見てから、`gh workflow run pipeline-deploy.yml -R "${R:?}" --ref develop -f sync_secrets=false` を流し、成功を待つ。ゲートのずれの集合（`rules.ts` など）は #1069・#1072・#1075 とこの手順を足した PR で変わったので、古い image では V が `code_drift` で版を書かない。流した時から 9 が終わるまで develop に何も入れない。`PIPELINE_ENABLED` は**この後**、手順 4 で入れる（順番を逆にしない。上の「有効にする」）。
 3. **窓を始める（☐ 承認。本番の訪問者の依頼が止まる）**: 手順 2 の 1〜4 を全部流す。本番の KV を `accepting=false` にするので、9 で必ず戻す。最後の比べで **`T` が `pipeline-deploy` の配った commit と同じ**こと。違えば 2 の配備からやり直す。
 4. **前の値を控える**: 手順 3（`before.json`。`BACK` は練習では使わない）と `git ls-remote origin refs/heads/develop`。
 5. **A と V をほぼ同時に起こす**。手順 4 をそのまま流す（`PIPELINE_ENABLED` もそこで入れる。A は `lane: "quick"`・`gate.mode: "candidate"`、V は別の slot で `mode: "verify"`・`prefetch: true`・`verify_source: "candidate"`・`code: "image"`）。
@@ -1409,18 +1443,18 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
    - `error: "busy"` は、影の仕事が lease を持っているだけ。`plan.publisher.lease.until` の後にもう一度呼ぶ。
    - ほかの `error` は断りの名前。そのまま #1073 に書く（直して成功に見せない）。
 8. **後の値を比べる**: `queue`・`alerts`・`pointer`・`cursor`・`daily_check.open_findings` と develop の先端が、4 で控えた値と同じ。違えば不合格（影のほかの仕事が動いた分は理由を書く）。`alerts` は新しい 20 件だけが返る。
-9. **片付け（途中でやめたときも。この順で）**: 両方の slot を `stop` → `PIPELINE_ENABLED` を消す（逆にすると `stop` も 404）→ `/status` が 404、Container 0 台 → KV を `accepting=true` に戻す（下の手順 10 の 2 のコマンド）→ 60 秒以上待つ → `curl -sS $W/api/health | jq .accepting` が `true` → **それを見てから**マージの停止を解く。`true` にならなければ解かず、KV を読み戻して直す。答えの JSON を #1073 に日本語の説明つきで書く。`$WORK` は書いた後で消す。
+9. **片付け（途中でやめたときも。この順で）**: 両方の slot を `stop` → `PIPELINE_ENABLED` を消す（逆にすると `stop` も 404）→ `/status` が 404、Container 0 台 → KV を `accepting=true` に戻す（下の手順 10 の 2 のコマンド）→ 60 秒以上待つ → `curl -sS "${W:?}/api/health" | jq .accepting` が `true` → **それを見てから**マージの停止を解く。`true` にならなければ解かず、KV を読み戻して直す。答えの JSON を #1073 に日本語の説明つきで書く（`before.json` は貼らない）。書いた後で消す: `[[ "${WORK:?}" == "$HOME"/paperpilot-ops/prod-* ]] && rm -rf -- "${WORK:?}"`。
 
 ## 運用: 最初の本番の公開（#1073、design 57 §19.8.6 の順 3）
 
 書くのは Cloudflare、配るのは今まで通り GitHub の `pages.yml`（D-57-41 ★a）。Publisher が develop に App の commit を 1 つ足し、その push が `pages.yml` を起こす。
 
-**【開】の印の手順は、prod の channel を開ける PR が入って本番の Worker に出るまで動かない。** 今 `apply: true` を送ると 409 `prod_channel_closed` で、外を 1 回も呼ばない。印の無い手順は今でも動く。ただし**手順 9（サイト全体の戻し）は、Issue #1077 が直り練習 B に合格するまで動かない**。
+**【開】の印の手順は、prod の channel を開ける PR が入って本番の Worker に出るまで動かない。** 今 `apply: true` を送ると 409 `prod_channel_closed` で、外を 1 回も呼ばない。印の無い手順は今でも動く。ただし**手順 9（サイト全体の戻し）は、workflow は直した（#1078）が、練習 B に合格するまで本物で動くか分からない**。
 
 ### 0. 前提（1 つでも欠けたら始めない）
 
-- 練習 A（上）が合格している。Issue #1077（`pages-rollback.yml` が前の版を断る）が直り、その後の練習 B（`pages-rollback.yml` で**今より前の版**へ 1 回戻し、最新へ帰る。上の「ロールバックの訓練の確認表」）も合格している。
-- 【開】開ける PR が merge され、`cd apps/api && pnpm exec wrangler deployments list` に merge より後の版がある。
+- 練習 A（上）が合格している。`pages-rollback.yml` が前の版を断る問題（#1077）は #1078 で直した。その後の練習 B（`pages-rollback.yml` で**今より前の版**へ 1 回戻し、最新へ帰る。上の「ロールバックの訓練の確認表」）も合格している。
+- 【開】開ける PR が merge され、`( cd apps/api && pnpm exec wrangler deployments list )` に merge より後の版がある。
 - その後で `pipeline-deploy.yml` を流して成功した。以後、公開が終わるまで develop に何も入れない（T = 配った image の commit = develop の先端）。
 - `PUBLISHER_ENABLED=1`、`PUBLISHER_TOKEN` のヘッダーのファイルがある（上の「theme-build の影」の前提 5）。
 - 本番の Worker に `PROD_RELEASES_BUCKET` が bind されている（上の「本番用の releases バケット」）。
@@ -1432,23 +1466,27 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 
 ### 1. 変数と作業用の置き場所
 
-手順 1〜10 は、リポジトリの一番上の、同じ bash の端末で続けて流す（変数を使い続ける）。
+手順 1〜10 は、リポジトリの一番上の、同じ bash の端末で続けて流す（変数を使い続ける。zsh なら先に `bash` と打つ）。`parameter null or not set` か `STOP` が出たら、その先へ進まない。
+
+次の `''` の中に値を入れてから流す。`H` = pipeline の Bearer のヘッダーのファイル、`PH` = `PUBLISHER_TOKEN` のヘッダーのファイル（どちらも `/` で始まる**絶対パス**）、`THEME` = 英語のテーマ名。最後に `ok` が出ること。
 
 ```bash
 R=taichiiiiiiii/automatic-paper-search
 W=https://paperpilot-themes.puuptdbkh082.workers.dev      # 本番の Worker
 U=https://paperpilot-pipeline.puuptdbkh082.workers.dev    # pipeline の Worker
-H=<pipeline の Bearer のヘッダーのファイル>   PH=<PUBLISHER_TOKEN のヘッダーのファイル>
-THEME='<英語のテーマ名>'
-SLUG=$(THEME_INPUT="$THEME" pnpm exec tsx apps/pipeline/src/lineage/theme/slugCli.ts)
-N=$(date +%Y%m%d%H%M)   ARUN=theme-$N   VRUN=verify-$N   RID=prod-$SLUG-$N
-WORK="$HOME/paperpilot-ops/$RID"; mkdir -p "$WORK" && chmod 700 "$WORK"     # リポジトリの外
-# このテーマを公開した App の commit が T の後の develop にあるか（あれば 1 行、無ければ NONE。ほかの出方は「確かめられていない」）
+H='' PH=''
+THEME=''
+SLUG=$(THEME_INPUT="${THEME:?}" pnpm exec tsx apps/pipeline/src/lineage/theme/slugCli.ts)
+N=$(date +%Y%m%d%H%M)   ARUN=theme-$N   VRUN=verify-$N   RID=prod-${SLUG:?}-$N
+WORK="$HOME/paperpilot-ops/${RID:?}"; mkdir -p "$WORK" && chmod 700 "$WORK"     # リポジトリの外
+# このテーマを公開した App の commit が、手順 4 で控えた T の後の develop にあるか（あれば 1 行、無ければ NONE。ほかの出方は「確かめられていない」）
 mine() {
-  [ -n "$T" ] && [ -n "$SLUG" ] && git fetch -q origin || { echo "UNKNOWN: T, SLUG, fetch" >&2; return 1; }
-  local o; o=$(git log --format='%H %an %s' --fixed-strings --grep="data(publisher): publish $SLUG (" "$T..origin/develop") || return 1
-  if [ -n "$o" ]; then echo "$o"; else echo "NONE after $T" >&2; fi
+  local t o; t=$(cat "${WORK:?}/T")
+  [[ "$t" =~ ^[0-9a-f]{40}$ ]] && [ -n "$SLUG" ] && git fetch -q origin || { echo "UNKNOWN: T, SLUG, fetch" >&2; return 1; }
+  o=$(git log --format='%H %an %s' --fixed-strings --grep="data(publisher): publish $SLUG (" "$t..origin/develop") || return 1
+  if [ -n "$o" ]; then echo "$o"; else echo "NONE after $t" >&2; fi
 }
+[[ "$H" == /* && "$PH" == /* && -r "$H" && -r "$PH" && -n "$SLUG" && "$WORK" == "$HOME/paperpilot-ops/prod-$SLUG-$N" ]] && echo ok || echo STOP
 ```
 
 `RID`（依頼の id）は公開 1 件に 1 つ。**送り直すときは同じ `RID`、最初からやり直すときは新しい `N`**（手順 1 の `N=` から後の行を全部流し直す。`WORK` も新しくなる）。
@@ -1460,46 +1498,55 @@ mine() {
 A の開始から develop に commit が入るまでに develop が動くと、仕事は `not_fast_forward` で失敗する（develop は壊れない。A からやり直しになるだけ）。
 
 1. develop へのマージを止める（手元の merge の列も、GitHub の画面からも）。**00:30 UTC（日本時間 9:30）をまたぐ時間には始めない**: 毎日の Cron が bot の仕事を起こし（月曜は feeds と conference-watch も）、見張りが `accepting:false` を問題として知らせる。
-2. 訪問者の依頼を止める: `pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting false --remote`（6.1）。60 秒以上待ち、`curl -sS $W/api/health | jq .accepting` が `false`。**やめるときも必ず手順 10 で戻す。**
-3. develop に書く workflow が動いていない: `gh run list -R $R --status in_progress --limit 30` と `--status queued` に、`theme-on-demand`・`regen-themes`・`regen-retry`・`theme-feeds`・`collect-*`・`conference-*` が無い。
+2. 訪問者の依頼を止める（承認が出たら `STOP_OK=` に続けて `$N` の数字を手で打ってから）: `[ "$STOP_OK" = "${N:?}" ] && pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting false --remote || echo STOP`（6.1）。60 秒以上待ち、`curl -sS "${W:?}/api/health" | jq .accepting` が `false`。**やめるときも必ず手順 10 で戻す。**
+3. develop に書く workflow が動いていない: `gh run list -R "${R:?}" --status in_progress --limit 30` と `--status queued` に、`theme-on-demand`・`regen-themes`・`regen-retry`・`theme-feeds`・`collect-*`・`conference-*` が無い。
 4. `git fetch origin && T=$(git rev-parse origin/develop) && TREE=$(git rev-parse "$T^{tree}")`。**T が、最後の `pipeline-deploy` が配った commit と同じこと**（run の `headSha` ではなく、配った行を読む）。違えば配備からやり直す:
    ```bash
-   DRUN=$(gh run list -R $R --workflow pipeline-deploy.yml --event workflow_dispatch --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-   DEPLOYED=$(gh run view "$DRUN" -R $R --log | grep -oE 'live: version [^ ]+ = develop [0-9a-f]{40}' | tail -n 1 | grep -oE '[0-9a-f]{40}$')
+   DRUN=$(gh run list -R "${R:?}" --workflow pipeline-deploy.yml --event workflow_dispatch --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+   DEPLOYED=$(gh run view "${DRUN:?}" -R "${R:?}" --log | grep -oE 'live: version [^ ]+ = develop [0-9a-f]{40}' | tail -n 1 | grep -oE '[0-9a-f]{40}$')
    [ -n "$T" ] && [ "$T" = "$DEPLOYED" ] && echo same || echo "DIFFERENT: T=$T deployed=$DEPLOYED"
    ```
 
 ### 3. 前の値を控える
 
-- `curl -sS -H @"$PH" $W/api/publisher/state > "$WORK/before.json"`
-- 戻し先: `BACK=$(gh api "repos/$R/deployments?environment=cloudflare-pages-production&per_page=1" --jq '.[0].sha')`。今の本番の commit で、手順 9 の `target_sha` になる。
+公開の前に 1 回だけ流す（公開の後に流し直すと、`BACK` が新しい版になる）。
+
+- `curl -sS -H @"${PH:?}" "${W:?}/api/publisher/state" > "${WORK:?}/before.json"`
+- 戻し先: `BACK=$(gh api "repos/${R:?}/deployments?environment=cloudflare-pages-production&per_page=1" --jq '.[0].sha')`。今の本番の commit で、手順 9 の `target_sha` になる。
 
 ### 4. A と V を起こす
 
-`PIPELINE_ENABLED` を入れ、両方の slot が `running: false` なのを見てから、続けて送る。
+`PIPELINE_ENABLED` を入れる。上の「有効にする」の **1 だけ**を流す（2 は流さない。2 の `T` は token で、ここの `T` は develop の sha。**`T` を入れ直さない**）。両方の slot が `running: false` なのを次で見る:
 
 ```bash
-jq -n --arg r "$ARUN" --arg th "$THEME" --arg t "$T" --arg tr "$TREE" '{slot:"shadow-0",runId:$r,lane:"quick",
+for s in shadow-0 shadow-1; do curl -sS -X POST "${U:?}/api/pipeline/status" -H @"${H:?}" -H 'content-type: application/json' -d "{\"slot\":\"$s\"}"; echo; done
+```
+
+続けて送る。1 行目が T を `$WORK/T` に 1 回だけ控え、`mine` はこれを読む。**この後は `T=` の行を流し直さない**（公開の後だと T が App の commit を越え、`mine` が公開済みを `NONE` と言ってしまう）。`STOP` が出たら手順 2 の 4 からやり直す。
+
+```bash
+[ -e "${WORK:?}/T" ] || { [[ "$T" =~ ^[0-9a-f]{40}$ ]] && echo "$T" > "$WORK/T"; } || echo 'STOP: T is not a sha'
+[ -s "${WORK:?}/T" ] && jq -n --arg r "$ARUN" --arg th "$THEME" --arg t "$(cat "$WORK/T")" --arg tr "$TREE" '{slot:"shadow-0",runId:$r,lane:"quick",
   args:["--theme",$th,"--depth","1","--seeds","5","--width","8","--since-year","2018","--llm-strict","ambiguous",
         "--primary-source","openalex","--auto-expand","--defer-sparse-expansion","--match-published"],
   features:{arxiv_html:"on",arxiv_html_max_fetches:10,crossref_references:"on",dblp_venues:"on",s2_descendant_search:"off"},
   gate:{mode:"candidate",tip:$t,tree:$tr}}' > "$WORK/a.json"
-jq -n --arg r "$VRUN" --arg a "$ARUN" --arg t "$T" --arg tr "$TREE" '{slot:"shadow-1",runId:$r,lane:"background",args:[],
+[ -s "${WORK:?}/T" ] && jq -n --arg r "$VRUN" --arg a "$ARUN" --arg t "$(cat "$WORK/T")" --arg tr "$TREE" '{slot:"shadow-1",runId:$r,lane:"background",args:[],
   gate:{mode:"verify",prefetch:true,verify_source:"candidate",tip:$t,tree:$tr,code:"image",verify_run:$a,verify_slot:"shadow-0"}}' > "$WORK/v.json"
-curl -sS -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @"$WORK/a.json"
-curl -sS -X POST "$U/api/pipeline/start" -H @"$H" -H 'content-type: application/json' --data @"$WORK/v.json"
+[ -s "${WORK:?}/a.json" ] && curl -sS -X POST "${U:?}/api/pipeline/start" -H @"${H:?}" -H 'content-type: application/json' --data @"$WORK/a.json"
+[ -s "${WORK:?}/v.json" ] && curl -sS -X POST "${U:?}/api/pipeline/start" -H @"${H:?}" -H 'content-type: application/json' --data @"$WORK/v.json"
 ```
 
 - A の `lane` は必ず `quick`（ほかは `verify_lane_not_quick`）。A の `gate` に `code` は付けない。
 - **時計は A の開始から 30 分**。過ぎると `verify_request_expired` で、新しい `N` で A からやり直す。
-- 両方の `/status` を見て、A の `candidate.state` と V の `release.state` が `written` になるのを待つ。V の版の鍵を取る: `KEY=$(curl -sS -X POST "$U/api/pipeline/status" -H @"$H" -H 'content-type: application/json' -d '{"slot":"shadow-1"}' | jq -r .release.key)`（`releases/shadow/…json`）。
+- 両方の `/status` を見て、A の `candidate.state` と V の `release.state` が `written` になるのを待つ。V の版の鍵を取る: `KEY=$(curl -sS -X POST "${U:?}/api/pipeline/status" -H @"${H:?}" -H 'content-type: application/json' -d '{"slot":"shadow-1"}' | jq -r '.release.key // empty')`（`releases/shadow/…json`）。
 
 ### 5. 確かめだけ
 
 ```bash
-jq -n --arg id "$RID" --arg s "$SLUG" --arg v "$VRUN" --arg k "$KEY" \
-  '{request_id:$id,request_slug:$s,slot:"shadow-1",run_id:$v,manifest_key:$k}' > "$WORK/dry.json"
-curl -sS --max-time 300 -X POST -H @"$PH" -H 'content-type: application/json' $W/api/publisher-jobs/prod-publish --data @"$WORK/dry.json" | tee "$WORK/dry-answer.json"
+jq -n --arg id "${RID:?}" --arg s "${SLUG:?}" --arg v "${VRUN:?}" --arg k "${KEY:?}" \
+  '{request_id:$id,request_slug:$s,slot:"shadow-1",run_id:$v,manifest_key:$k}' > "${WORK:?}/dry.json"
+curl -sS --max-time 300 -X POST -H @"${PH:?}" -H 'content-type: application/json' "${W:?}/api/publisher-jobs/prod-publish" --data @"${WORK:?}/dry.json" | tee "$WORK/dry-answer.json"
 ```
 
 次の全部がそろったときだけ先へ進む:
@@ -1514,9 +1561,10 @@ curl -sS --max-time 300 -X POST -H @"$PH" -H 'content-type: application/json' $W
 
 ### 6. 【開】公開する（☐ 承認。ここで初めて書く）
 
+承認が出たら、`PUBLISH_OK=` に続けて `$SLUG` の値を手で打ってから流す。手順 5 の答えが `dry_run` でないか、打っていなければ、何も送らず `STOP` で終わる。表の「同じ `apply.json` を送る」も、この命令をもう一度流す。
+
 ```bash
-jq '. + {apply:true}' "$WORK/dry.json" > "$WORK/apply.json"
-curl -sS --max-time 300 -X POST -H @"$PH" -H 'content-type: application/json' $W/api/publisher-jobs/prod-publish --data @"$WORK/apply.json" | tee "$WORK/apply-answer.json"
+[ "$(jq -r .error "${WORK:?}/dry-answer.json")" = dry_run ] && [ "$PUBLISH_OK" = "${SLUG:?}" ] && jq '. + {apply:true}' "$WORK/dry.json" > "$WORK/apply.json" && curl -sS --max-time 300 -X POST -H @"${PH:?}" -H 'content-type: application/json' "${W:?}/api/publisher-jobs/prod-publish" --data @"$WORK/apply.json" | tee "$WORK/apply-answer.json" || echo 'STOP: 送っていない'
 ```
 
 **公開できたのは HTTP 200 で `ok: true` のときだけ**（`commit_sha` = develop の新しい先端）。ほかの答えはこの表で決める。「何も起きなかった」と「公開した」を答えだけで取り違えないよう、迷ったら同じ本文を送り直す。同じ `RID` なら 2 回目の公開は起きない。
@@ -1559,7 +1607,7 @@ App の commit は develop にあり、**`pages.yml` は配る**。Publisher の
 ### 7. 【開】サイトに出たことを確かめる
 
 1. `X=$(jq -r .commit_sha "$WORK/apply-answer.json")`（`already_published`・`done_*` などで `commit_sha` が無いときは `X=$(mine | cut -d' ' -f1)`。ちょうど 1 行のはず）。`gh api repos/$R/commits/$X --jq '[.parents[].sha], .author.login, [.files[].filename]'`: 親は T の 1 つ、作者は App、ファイルは `plan.changed` と同じ。
-2. `gh run list -R $R --workflow pages.yml --commit $X`。**5 分たっても run が無ければ**手で出す: `gh workflow run pages.yml -R $R --ref develop`（App の push が `pages.yml` を起こすのは、この最初の 1 件で初めて確かめる。起きなかったことは #1073 に書く）。
+2. `gh run list -R $R --workflow pages.yml --commit $X`。**5 分たっても run が無ければ**手で出す: `gh workflow run pages.yml -R "${R:?}" --ref develop`（App の push が `pages.yml` を起こすのは、この最初の 1 件で初めて確かめる。起きなかったことは #1073 に書く）。
 3. run が成功し、`https://paperpilot.pages.dev` の一覧とテーマのページにそのテーマが出て、本番の配備の記録（手順 3 の `BACK` の取り方）が `$X` になる。
 4. run が失敗したら、本番は前の版のまま。ログの原因を直して `pages.yml` をもう一度流す。すぐ直せなければ手順 8 で develop から外す（develop に残すと次の release で出る）。
 
@@ -1567,49 +1615,49 @@ App の commit は develop にあり、**`pages.yml` は配る**。Publisher の
 
 Publisher は消せない（D-57-15）。新しいテーマには戻す前のバイトが無いので、取り下げ = 消す。後から来たほかの変更は残る。
 
-1 行でも失敗したら止まるように、かっこごと流す（枝の切り替えに失敗したまま進むと、今の枝で消してしまう）。
+かっこごと流す。どれか 1 つでも失敗すれば、その先は動かず `STOPPED` が出る（行の終わりの `&&` を消さない）。`SLUG` が空か、作業中の変更があるか、枝が `takedown/…` でなければ、何も消さない。
 
 ```bash
-( set -e
-: "${SLUG:?}"                      # 空だと全テーマを消す
-[ -z "$(git status --porcelain)" ] # 作業中の変更が無い
-git fetch origin
-git switch -c "takedown/$SLUG" origin/develop
-git rm -r "data/published/themes/$SLUG"
-AS_OF=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-pnpm exec tsx apps/pipeline/src/lineage/theme/generateThemesManifestCli.ts --themes-dir data/published/themes
-pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now "$AS_OF"
-pnpm exec tsx apps/pipeline/src/lineage/quality/buildLineageQualityCli.ts --as-of "$AS_OF"
-git add data/published             # ほかは足さない
-git status --short                 # そのテーマのディレクトリと集計 3 つだけ。?? の行が無い
-git diff --cached --stat origin/develop
-)
-[ $? -eq 0 ] && echo ready || echo "STOPPED: commit しない"
+( : "${SLUG:?}" &&
+[ -z "$(git status --porcelain)" ] &&
+git fetch origin &&
+git switch -c "takedown/${SLUG:?}" origin/develop &&
+[ "$(git branch --show-current)" = "takedown/${SLUG:?}" ] && git rm -r -- "data/published/themes/${SLUG:?}" &&
+AS_OF=$(date -u +%Y-%m-%dT%H:%M:%SZ) &&
+pnpm exec tsx apps/pipeline/src/lineage/theme/generateThemesManifestCli.ts --themes-dir data/published/themes &&
+pnpm exec tsx apps/pipeline/src/lineage/theme/computeThemeQualityCli.ts --now "$AS_OF" &&
+pnpm exec tsx apps/pipeline/src/lineage/quality/buildLineageQualityCli.ts --as-of "$AS_OF" &&
+git add data/published &&
+git status --short &&
+git diff --cached --stat origin/develop &&
+echo ready ) || echo "STOPPED: commit しない"
 ```
 
-`ready` が出て、一覧が合っていれば `git commit -m "data(themes): $SLUG を取り下げる"`。
+一覧は、そのテーマのディレクトリと集計 3 つだけで、`??` の行が無いこと。
 
-PR → CI → merge → `pages.yml` の成功 → ページが 404・一覧に無いことを見る。削除・訂正の依頼なら `docs/policy/takedown.md` の記録も書く。CI の時間がかかる。**すぐ隠すための手順 9 は、Issue #1077 が直り練習 B に合格するまで動かない。それまでは、この手順 8 がいちばん早い道。**
+`ready` が出て、一覧が合っていれば `git commit -m "data(themes): ${SLUG:?} を取り下げる"`。
+
+PR → CI → merge → `pages.yml` の成功 → ページが 404・一覧に無いことを見る。削除・訂正の依頼なら `docs/policy/takedown.md` の記録も書く。CI の時間がかかる。**すぐ隠すための手順 9 は、workflow は直した（#1078）が、練習 B に合格するまで本物で動くか分からない。それまでは、この手順 8 を使う。**
 
 取り下げの後の 00:30 UTC に、見張りが公開中のテーマの数が減ったこと（`themes:drop:…`）を 1 回知らせることがある（前の日の検査がそのテーマを数えていたとき）。意図した取り下げなら対応は要らず、次の日からは新しい数が基準になる。減った数が取り下げた数より多ければ、別の問題として調べる。
 
-### 9. 【まだ動かない: Issue #1077】サイト全体をすぐ戻す（☐ 承認）
+### 9. 【練習 B に合格するまで未確認】サイト全体をすぐ戻す（☐ 承認）
 
-**この手順は、Issue #1077 が直り、練習 B に合格するまで使えない。** 新しい版が出ると前の版の Deployment は `inactive` になり、`pages-rollback.yml` は `BACK` を「成功した配備が無い」と断って終わる（本番は変わらない）。それまでは手順 8 を使う。直った後の手順:
+**workflow は直した（#1078。前は、前の版を「成功した配備が無い」と断っていた）が、本物の Cloudflare で動くかは練習 B に合格するまで分からない。** それまでは手順 8 を使う。合格した後の手順:
 
-1. develop を止めたままにする（窓を解かない）。次の release が出ると、戻した分も消えた分も develop の内容になる。
-2. `gh workflow run pages-rollback.yml -R $R --ref develop -f target_sha=$BACK -f confirm=ROLLBACK`（上の「Pages のロールバック」）。
-3. 手順 8 の PR で develop からテーマを外し、merge の後に `pages.yml` が成功したことを見る。起きなければ `gh workflow run pages.yml -R $R --ref develop`。
+1. develop を止めたままにする（窓を解かない）。**戻した後は、まず develop を直すか公開を止める**: 次の自動の公開が、知らせなしに最新の版へ戻す（Issue #1079）。
+2. 承認が出たら、`ROLLBACK_OK=` に続けて `BACK` の sha を手で打ってから: `[ "$ROLLBACK_OK" = "${BACK:?}" ] && gh workflow run pages-rollback.yml -R "${R:?}" --ref develop -f target_sha="${BACK:?}" -f confirm=ROLLBACK && ROLLBACK_OK='' || echo STOP`（上の「Pages のロールバック」）。
+3. 手順 8 の PR で develop からテーマを外し、merge の後に `pages.yml` が成功したことを見る。起きなければ `gh workflow run pages.yml -R "${R:?}" --ref develop`。
 
 prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "prod"`）は、開ける PR の後も使えない（断ったまま）。
 
 ### 10. 片付け（公開しても、やめても）
 
 1. 両方の slot を `stop` し（上の「状態を見る・止める」）、**その後で** `PIPELINE_ENABLED` を消す。`/status` が 404、Container 0 台。
-2. `pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting true --remote` → 60 秒以上待つ → `curl -sS $W/api/health | jq .accepting` が `true` → **それを見てから**マージの停止を解く。
+2. `pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting true --remote` → 60 秒以上待つ → `curl -sS "${W:?}/api/health" | jq .accepting` が `true` → **それを見てから**マージの停止を解く。
 3. `GET /api/publisher/state` を `$WORK/before.json` と比べる。公開したときは `pointer.prod` と `cursor.prod` が進み、`queue` が空（答えの `queue` の行に channel は出ない）。修復が断ったときは `rebuild` の行が残る（流す仕事がまだ無い）ので、#1073 に書く。
 4. 次の日の 00:30 UTC の後、見張りの Issue #1004 に新しい行が無いこと。あれば上の表で片付けてから ack する。
-5. 時刻（A の開始・V の判定・`apply` の答え・サイトに出た時刻）と答えの JSON を #1073 に日本語で書く（`before.json` は貼らない）。`$WORK` は、版の行方が決まり 4 も済んでから消す（送り直しに `apply.json` が要る）。
+5. 時刻（A の開始・V の判定・`apply` の答え・サイトに出た時刻）と答えの JSON を #1073 に日本語で書く（`before.json` は貼らない）。`$WORK` は、版の行方が決まり 4 も済んでから消す（送り直しに `apply.json` が要る）: `[[ "${WORK:?}" == "$HOME"/paperpilot-ops/prod-* ]] && rm -rf -- "${WORK:?}"`。
 
 ## 運用: 段階 3 の A3・A4・A5 の練習 — 影のロールバックの仕事・自動修復・毎日の検査（#999）
 
