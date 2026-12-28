@@ -1607,7 +1607,7 @@ App の commit は develop にあり、**`pages.yml` は配る**。Publisher の
 ### 7. 【開】サイトに出たことを確かめる
 
 1. `X=$(jq -r .commit_sha "$WORK/apply-answer.json")`（`already_published`・`done_*` などで `commit_sha` が無いときは `X=$(mine | cut -d' ' -f1)`。ちょうど 1 行のはず）。`gh api repos/$R/commits/$X --jq '[.parents[].sha], .author.login, [.files[].filename]'`: 親は T の 1 つ、作者は App、ファイルは `plan.changed` と同じ。
-2. `gh run list -R $R --workflow pages.yml --commit $X`。**5 分たっても run が無ければ**手で出す: `gh workflow run pages.yml -R "${R:?}" --ref develop`（App の push が `pages.yml` を起こすのは、この最初の 1 件で初めて確かめる。起きなかったことは #1073 に書く）。
+2. `gh run list -R "${R:?}" --workflow pages.yml --commit "${X:?}"`。**5 分たっても run が無ければ**手で出す: `gh workflow run pages.yml -R "${R:?}" --ref develop`（App の push が `pages.yml` を起こすのは、この最初の 1 件で初めて確かめる。起きなかったことは #1073 に書く）。
 3. run が成功し、`https://paperpilot.pages.dev` の一覧とテーマのページにそのテーマが出て、本番の配備の記録（手順 3 の `BACK` の取り方）が `$X` になる。
 4. run が失敗したら、本番は前の版のまま。ログの原因を直して `pages.yml` をもう一度流す。すぐ直せなければ手順 8 で develop から外す（develop に残すと次の release で出る）。
 
