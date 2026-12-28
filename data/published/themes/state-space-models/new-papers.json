@@ -3,11 +3,11 @@
   "kind": "theme-new-papers",
   "theme": "State Space Models",
   "slug": "state-space-models",
-  "generated_at": "2026-12-21T00:31:30Z",
+  "generated_at": "2026-12-28T00:31:33Z",
   "source": "openalex",
   "window": {
-    "from": "2026-11-07",
-    "to": "2026-12-21",
+    "from": "2026-11-14",
+    "to": "2026-12-28",
     "days": 45
   },
   "lineage_generated_at": "2026-12-08T17:19:22.390000Z",
@@ -21,18 +21,18 @@
       "z_lo": 0,
       "z_hi": 1
     },
-    "pool_size": 1581
+    "pool_size": 1538
   },
   "stats": {
-    "fetched": 1508,
+    "fetched": 1465,
     "in_lineage": 0,
-    "excluded_type": 5,
-    "below_min_cites": 810,
+    "excluded_type": 7,
+    "below_min_cites": 778,
     "pages": 8,
     "truncated": false,
-    "off_topic": 613,
-    "kept": 80,
-    "capped": 30
+    "off_topic": 602,
+    "kept": 77,
+    "capped": 27
   },
   "items": [
     {
@@ -72,7 +72,42 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.687
+        "z": 2.758
+      }
+    },
+    {
+      "id": "openalex:W4417129454",
+      "title": "Design Principles for Sequence Models via Coefficient Dynamics",
+      "publication_date": "2026-12-01",
+      "year": 2026,
+      "authors": [
+        "Jérôme Sieber",
+        "Antonio Orvieto",
+        "Melanie N. Zeilinger",
+        "Carmen Amo Alonso"
+      ],
+      "authors_truncated": false,
+      "venue": "Transactions on machine learning research",
+      "type": "article",
+      "doi": "10.48550/arxiv.2510.09389",
+      "arxiv_id": "2510.09389",
+      "url": "https://doi.org/10.48550/arxiv.2510.09389",
+      "cites_lineage": [
+        "openalex:W3209374680",
+        "openalex:W4290802752",
+        "openalex:W4313442864",
+        "openalex:W4324312887",
+        "openalex:W4389326242",
+        "openalex:W4394867439",
+        "openalex:W4412886802",
+        "openalex:W4415795263",
+        "openalex:W4415796023",
+        "openalex:W4415800513",
+        "openalex:W7133192266"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.113
       }
     },
     {
@@ -107,7 +142,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.164
+        "z": 2.265
       }
     },
     {
@@ -141,7 +176,39 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.76
+        "z": 2.67
+      }
+    },
+    {
+      "id": "openalex:W7254219028",
+      "title": "Anytime Non-Line-of-Sight Radar Imaging with Complex-Valued Selective State-Space Models",
+      "publication_date": "2026-12-22",
+      "year": 2026,
+      "authors": [
+        "Jinhyeok Park",
+        "Han Cho",
+        "Apurba Prasad Padhy",
+        "Saibal Mukhopadhyay"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.37912",
+      "arxiv_id": "2612.37912",
+      "url": "https://doi.org/10.48550/arxiv.2612.37912",
+      "cites_lineage": [
+        "openalex:W3209374680",
+        "openalex:W4290802752",
+        "openalex:W4324312887",
+        "openalex:W4389326242",
+        "openalex:W4399317989",
+        "openalex:W4403929263",
+        "openalex:W7133192266",
+        "openalex:W7138304954"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.147
       }
     },
     {
@@ -173,7 +240,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.434
+        "z": 1.403
       }
     },
     {
@@ -203,7 +270,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.557
+        "z": 1.581
       }
     },
     {
@@ -233,7 +300,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.393
+        "z": 1.215
       }
     },
     {
@@ -264,67 +331,37 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.138
+        "z": 2.208
       }
     },
     {
-      "id": "openalex:W7226010210",
-      "title": "Kernel, Transport, Support: A Unified Prescription for Attention, State-Space and Delta-Rule Sequence Mixers",
-      "publication_date": "2026-11-13",
+      "id": "openalex:W7254219020",
+      "title": "ConvT3: Structured State Kernels for Convolutional State Space Models",
+      "publication_date": "2026-12-23",
       "year": 2026,
       "authors": [
-        "Yan Ru Pei"
+        "Jaeyoung Hong",
+        "Yun Young Choi",
+        "Joohwan Ko",
+        "Minseon Gwak"
       ],
       "authors_truncated": false,
-      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.5281/zenodo.24191078",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.5281/zenodo.24191078",
+      "doi": "10.48550/arxiv.2612.38631",
+      "arxiv_id": "2612.38631",
+      "url": "https://doi.org/10.48550/arxiv.2612.38631",
       "cites_lineage": [
         "openalex:W3209374680",
-        "openalex:W4313442864",
+        "openalex:W4290802752",
+        "openalex:W4386075572",
         "openalex:W4389326242",
-        "openalex:W4394867439",
-        "openalex:W4399317989",
-        "openalex:W4412886802",
+        "openalex:W4415796023",
         "openalex:W7133192266"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.59
-      }
-    },
-    {
-      "id": "openalex:W7225697191",
-      "title": "Where Should a Gate Look? Input vs. State Gating in Diagonal State Space Models",
-      "publication_date": "2026-11-08",
-      "year": 2026,
-      "authors": [
-        "Riccardo Zattra",
-        "Giacomo Baggio",
-        "Leonardo De Marchi",
-        "Augusto Ferrante",
-        "Francesco Ticozzi"
-      ],
-      "authors_truncated": true,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.11336",
-      "arxiv_id": "2611.11336",
-      "url": "https://doi.org/10.48550/arxiv.2611.11336",
-      "cites_lineage": [
-        "openalex:W3209374680",
-        "openalex:W4290802752",
-        "openalex:W4313442864",
-        "openalex:W4324312887",
-        "openalex:W4389326242",
-        "openalex:W4394867439",
-        "openalex:W4415795263"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.288
+        "z": 2.949
       }
     },
     {
@@ -355,7 +392,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.021
+        "z": 1.036
       }
     },
     {
@@ -383,7 +420,36 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.994
+        "z": 2.081
+      }
+    },
+    {
+      "id": "openalex:W4416003976",
+      "title": "Bidirectional aware vision mamba for lightweight single image super-resolution",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Xin Wu",
+        "Junfeng Yang",
+        "Dongyang Zhang"
+      ],
+      "authors_truncated": false,
+      "venue": "Signal, Image and Video Processing",
+      "type": "article",
+      "doi": "10.1007/s11760-026-05966-3",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s11760-026-05966-3",
+      "cites_lineage": [
+        "openalex:W3208827570",
+        "openalex:W3209374680",
+        "openalex:W4389326242",
+        "openalex:W4390784781",
+        "openalex:W4391013663",
+        "openalex:W4403842425"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.027
       }
     },
     {
@@ -413,7 +479,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.736
+        "z": 2.656
       }
     },
     {
@@ -443,7 +509,60 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.383
+        "z": 0.393
+      }
+    },
+    {
+      "id": "openalex:W7253449860",
+      "title": "SAPIO GENESIS — Compact Language Models with Spectral Recurrence and Attention on a CPU",
+      "publication_date": "2026-12-20",
+      "year": 2026,
+      "authors": [
+        "Filip Majchrzak"
+      ],
+      "authors_truncated": false,
+      "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+      "type": "preprint",
+      "doi": "10.5281/zenodo.25460716",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.5281/zenodo.25460716",
+      "cites_lineage": [
+        "openalex:W3209374680",
+        "openalex:W4313442864",
+        "openalex:W4324312887",
+        "openalex:W4389326242",
+        "openalex:W7133192266"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.26
+      }
+    },
+    {
+      "id": "openalex:W7252693514",
+      "title": "CHORD: A State-Space EEG Foundation Model with Low-Rank Cross-Channel Coupling",
+      "publication_date": "2026-12-16",
+      "year": 2026,
+      "authors": [
+        "Ah-Yeong Jeong",
+        "Heung‐Il Suk"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.26484",
+      "arxiv_id": "2612.26484",
+      "url": "https://doi.org/10.48550/arxiv.2612.26484",
+      "cites_lineage": [
+        "openalex:W4389326242",
+        "openalex:W4391013663",
+        "openalex:W4399317989",
+        "openalex:W7133192266",
+        "openalex:W7138304954"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.15
       }
     },
     {
@@ -472,7 +591,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.833
+        "z": 1.906
       }
     },
     {
@@ -500,7 +619,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.284
+        "z": 1.304
       }
     },
     {
@@ -527,7 +646,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.416
+        "z": 1.409
       }
     },
     {
@@ -556,7 +675,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.561
+        "z": 1.611
       }
     },
     {
@@ -584,7 +703,37 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.973
+        "z": 0.892
+      }
+    },
+    {
+      "id": "openalex:W7170171016",
+      "title": "Physics-Aware Complex-Valued State-Space Model With Scattering-Prior Feature Modulation for PolSAR Image Classification",
+      "publication_date": "2026-11-20",
+      "year": 2026,
+      "authors": [
+        "Fangyan Zhang",
+        "Fan Zhang",
+        "Shiqi Zhou",
+        "Jun Ni",
+        "Carlos López-Martínez"
+      ],
+      "authors_truncated": true,
+      "venue": "IEEE Journal of Selected Topics in Applied Earth Observations and Remote Sensing",
+      "type": "article",
+      "doi": "10.1109/jstars.2026.3756095",
+      "arxiv_id": "2607.19787",
+      "url": "https://doi.org/10.1109/jstars.2026.3756095",
+      "cites_lineage": [
+        "openalex:W3209374680",
+        "openalex:W4389326242",
+        "openalex:W4391013663",
+        "openalex:W4399317989",
+        "openalex:W4415796023"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.861
       }
     },
     {
@@ -614,7 +763,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.263
+        "z": 1.194
       }
     },
     {
@@ -641,7 +790,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.055
+        "z": 1.92
       }
     },
     {
@@ -669,7 +818,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.338
+        "z": 1.274
       }
     },
     {
@@ -696,7 +845,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.38
+        "z": 2.31
       }
     },
     {
@@ -724,37 +873,61 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.617
+        "z": 1.609
       }
     },
     {
-      "id": "openalex:W7225868339",
-      "title": "Signature-enhanced state space models for multivariate time series forecasting",
-      "publication_date": "2026-11-12",
+      "id": "openalex:W7254589435",
+      "title": "Bringing Back State to State-Space Models",
+      "publication_date": "2026-12-24",
       "year": 2026,
       "authors": [
-        "Zeyu Guo",
-        "Andi Han",
-        "Limin M. Zhang",
-        "Chao Wang",
-        "Junbin Gao"
+        "Po‐Han Chiang"
       ],
       "authors_truncated": false,
-      "venue": "Information Fusion",
-      "type": "article",
-      "doi": "10.1016/j.inffus.2026.104971",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.inffus.2026.104971",
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.41031",
+      "arxiv_id": "2612.41031",
+      "url": "https://doi.org/10.48550/arxiv.2612.41031",
       "cites_lineage": [
-        "openalex:W3209374680",
         "openalex:W4290802752",
-        "openalex:W4389326242",
-        "openalex:W4391013663",
-        "openalex:W4415795263"
+        "openalex:W4324312887",
+        "openalex:W4394867439",
+        "openalex:W4403929263"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.153
+        "z": 2.492
+      }
+    },
+    {
+      "id": "openalex:W7254267792",
+      "title": "SERESA: Selective Recurrence Restriction for State Space Duality Acceleration",
+      "publication_date": "2026-12-23",
+      "year": 2026,
+      "authors": [
+        "Byoungchan Ko",
+        "Minseok Kang",
+        "Keonyoung Lee",
+        "Chanyoung Kim",
+        "Hyunwoo Kim"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.39043",
+      "arxiv_id": "2612.39043",
+      "url": "https://doi.org/10.48550/arxiv.2612.39043",
+      "cites_lineage": [
+        "openalex:W3209374680",
+        "openalex:W4389326242",
+        "openalex:W4399317989",
+        "openalex:W7138304954"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.473
       }
     },
     {
@@ -783,7 +956,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.674
+        "z": 1.682
       }
     },
     {
@@ -812,7 +985,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.816
+        "z": 0.792
       }
     },
     {
@@ -841,7 +1014,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.107
+        "z": 1.069
       }
     },
     {
@@ -870,7 +1043,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.856
+        "z": 1.794
       }
     },
     {
@@ -896,7 +1069,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.743
+        "z": 1.516
       }
     },
     {
@@ -925,7 +1098,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.331
+        "z": 2.267
       }
     },
     {
@@ -939,7 +1112,7 @@
         "Hai Thanh Nguyen"
       ],
       "authors_truncated": false,
-      "venue": "Communications in computer and information science",
+      "venue": "Communications in Computer and Information Science",
       "type": "conference-paper",
       "doi": "10.1007/978-981-92-8104-6_8",
       "arxiv_id": null,
@@ -952,7 +1125,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.962
+        "z": 0.948
       }
     },
     {
@@ -980,7 +1153,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.57
+        "z": 1.493
       }
     },
     {
@@ -1006,7 +1179,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.568
+        "z": 1.639
       }
     },
     {
@@ -1032,7 +1205,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.266
+        "z": 1.259
       }
     },
     {
@@ -1057,88 +1230,86 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.067
+        "z": 1.996
       }
     },
     {
-      "id": "openalex:W7226000287",
-      "title": "Symmetry in Time: A Representation Theory of Linear Recurrent Memory",
-      "publication_date": "2026-11-12",
+      "id": "openalex:W7234864644",
+      "title": "Information Limits of Replay-Free Recurrent State Migration",
+      "publication_date": "2026-11-14",
       "year": 2026,
       "authors": [
-        "Anif N. Shikder",
-        "Ramit Dey",
-        "Ján Mináč",
-        "Lyle E. Muller"
+        "Khizar Qureshi"
       ],
       "authors_truncated": false,
       "venue": "arXiv",
       "type": "preprint",
-      "doi": "10.48550/arxiv.2611.17162",
-      "arxiv_id": "2611.17162",
-      "url": "https://doi.org/10.48550/arxiv.2611.17162",
+      "doi": "10.48550/arxiv.2611.19345",
+      "arxiv_id": "2611.19345",
+      "url": "https://doi.org/10.48550/arxiv.2611.19345",
       "cites_lineage": [
+        "openalex:W3209374680",
+        "openalex:W4324312887",
+        "openalex:W4389326242",
+        "openalex:W4415981675"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.325
+      }
+    },
+    {
+      "id": "openalex:W7254469545",
+      "title": "SURCO: Survivor Compensation for Recurrent State Pruning of State Space Models",
+      "publication_date": "2026-12-24",
+      "year": 2026,
+      "authors": [
+        "Apurba Prasad Padhy",
+        "Fernando Camacho",
+        "Saibal Mukhopadhyay"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.40980",
+      "arxiv_id": "2612.40980",
+      "url": "https://doi.org/10.48550/arxiv.2612.40980",
+      "cites_lineage": [
+        "openalex:W4389326242",
         "openalex:W4399317989",
-        "openalex:W4417507001",
-        "openalex:W7133192266",
         "openalex:W7138304954"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.769
+        "z": 2.279
       }
     },
     {
-      "id": "openalex:W7225651337",
-      "title": "AGMamba: Attention-Guided Mamba for Lightweight Remote Sensing Image Super-Resolution",
-      "publication_date": "2026-11-09",
+      "id": "openalex:W7252666375",
+      "title": "DR-Mamba: A dual-representation state space model for remote sensing image semantic segmentation",
+      "publication_date": "2026-12-17",
       "year": 2026,
       "authors": [
-        "Bo Xu",
-        "Guangjie Liu",
-        "Xinyu Wang"
+        "Sinan Liu",
+        "Mei Yang",
+        "Zhen Pan",
+        "Chong Zhang",
+        "Lijing Gao"
       ],
-      "authors_truncated": false,
-      "venue": "IEEE Journal of Selected Topics in Applied Earth Observations and Remote Sensing",
+      "authors_truncated": true,
+      "venue": "Applied Soft Computing",
       "type": "article",
-      "doi": "10.1109/jstars.2026.3751817",
+      "doi": "10.1016/j.asoc.2026.117108",
       "arxiv_id": null,
-      "url": "https://doi.org/10.1109/jstars.2026.3751817",
+      "url": "https://doi.org/10.1016/j.asoc.2026.117108",
       "cites_lineage": [
-        "openalex:W4389326242",
-        "openalex:W4391013663",
+        "openalex:W4399154429",
         "openalex:W4410915127",
         "openalex:W4415796023"
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.531
-      }
-    },
-    {
-      "id": "openalex:W7252453162",
-      "title": "General framework for gearbox bearing fault diagnosis based on visual state space model and feature perturbation",
-      "publication_date": "2026-12-15",
-      "year": 2026,
-      "authors": [
-        "Gang Lan",
-        "Minghui Liang",
-        "Hao Wei"
-      ],
-      "authors_truncated": false,
-      "venue": "Scientific Reports",
-      "type": "article",
-      "doi": "10.1038/s41598-026-83774-y",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1038/s41598-026-83774-y",
-      "cites_lineage": [
-        "openalex:W3209374680",
-        "openalex:W4399317989",
-        "openalex:W4415796023"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.36
+        "z": 1.668
       }
     },
     {
@@ -1162,7 +1333,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.716
+        "z": 0.61
       }
     },
     {
@@ -1188,7 +1359,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.009
+        "z": 0.736
       }
     },
     {
@@ -1213,35 +1384,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.519
-      }
-    },
-    {
-      "id": "openalex:W7252666375",
-      "title": "DR-mamba: A dual-representation state space model for remote sensing image semantic segmentation",
-      "publication_date": "2026-12-01",
-      "year": 2026,
-      "authors": [
-        "Sinan Liu",
-        "Mei Yang",
-        "Zhen Pan",
-        "Chong Zhang",
-        "Lijing Gao"
-      ],
-      "authors_truncated": true,
-      "venue": "Applied Soft Computing",
-      "type": "article",
-      "doi": "10.1016/j.asoc.2026.117108",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1016/j.asoc.2026.117108",
-      "cites_lineage": [
-        "openalex:W4399154429",
-        "openalex:W4410915127",
-        "openalex:W4415796023"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.565
+        "z": 1.525
       }
     },
     {
@@ -1254,7 +1397,7 @@
         "Heng Zhang"
       ],
       "authors_truncated": false,
-      "venue": "Communications in computer and information science",
+      "venue": "Communications in Computer and Information Science",
       "type": "conference-paper",
       "doi": "10.1007/978-981-92-8156-5_8",
       "arxiv_id": null,
@@ -1266,7 +1409,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 2.274
+        "z": 2.282
       }
     },
     {
@@ -1280,7 +1423,7 @@
         "Hieu Trung Huynh"
       ],
       "authors_truncated": false,
-      "venue": "Communications in computer and information science",
+      "venue": "Communications in Computer and Information Science",
       "type": "conference-paper",
       "doi": "10.1007/978-981-92-8104-6_26",
       "arxiv_id": null,
@@ -1292,7 +1435,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 1.096
+        "z": 1.104
       }
     },
     {
@@ -1318,140 +1461,7 @@
       ],
       "topic": {
         "admitted_by": "topic",
-        "z": 0.734
-      }
-    },
-    {
-      "id": "openalex:W7237182696",
-      "title": "Mamba Flow Matching Neural Processes: Linear-Time Inference for Irregularly Observed Spatial Fields",
-      "publication_date": "2026-11-19",
-      "year": 2026,
-      "authors": [
-        "Cosmo Santoni",
-        "BS Giovanni Charles",
-        "Timothy James Hitge",
-        "Oliver Watson",
-        "Elizaveta Semenova"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.26355",
-      "arxiv_id": "2611.26355",
-      "url": "https://doi.org/10.48550/arxiv.2611.26355",
-      "cites_lineage": [
-        "openalex:W4389326242",
-        "openalex:W4399317989",
-        "openalex:W4415796023"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.325
-      }
-    },
-    {
-      "id": "openalex:W7236463835",
-      "title": "A hybrid visual state-space model with progressive depth modulation for single image dehazing",
-      "publication_date": "2026-11-18",
-      "year": 2026,
-      "authors": [
-        "Zhiwen Xie",
-        "Haili Zhao"
-      ],
-      "authors_truncated": false,
-      "venue": "Scientific Reports",
-      "type": "article",
-      "doi": "10.1038/s41598-026-78372-x",
-      "arxiv_id": null,
-      "url": "https://doi.org/10.1038/s41598-026-78372-x",
-      "cites_lineage": [
-        "openalex:W4390784781",
-        "openalex:W4409367296",
-        "openalex:W4415796023"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 0.802
-      }
-    },
-    {
-      "id": "openalex:W7237112449",
-      "title": "DS3M: Deep structured state space models for nonlinear system identification on modern hardware",
-      "publication_date": "2026-11-18",
-      "year": 2026,
-      "authors": [
-        "Marco Roschkowski",
-        "Hannes Gernandt"
-      ],
-      "authors_truncated": false,
-      "venue": "arXiv",
-      "type": "preprint",
-      "doi": "10.48550/arxiv.2611.25274",
-      "arxiv_id": "2611.25274",
-      "url": "https://doi.org/10.48550/arxiv.2611.25274",
-      "cites_lineage": [
-        "openalex:W3209374680",
-        "openalex:W4389326242",
-        "openalex:W4417507001"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 2.394
-      }
-    },
-    {
-      "id": "openalex:W7133307728",
-      "title": "How Do Standard Time Series Forecasting Benchmarks Translate to Finance? A Broad Study of Risk Adjusted Performance",
-      "publication_date": "2026-11-17",
-      "year": 2026,
-      "authors": [
-        "Adir Saly-Kaufmann",
-        "Kieran Wood",
-        "Jan-Peter Calliess",
-        "Stefan Zohren"
-      ],
-      "authors_truncated": false,
-      "venue": "Journal of Forecasting",
-      "type": "article",
-      "doi": "10.1002/for.70233",
-      "arxiv_id": "2603.01820",
-      "url": "https://doi.org/10.1002/for.70233",
-      "cites_lineage": [
-        "openalex:W3209374680",
-        "openalex:W4389326242",
-        "openalex:W4399317989"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.057
-      }
-    },
-    {
-      "id": "openalex:W7223204310",
-      "title": "Understanding the Inner Workings of a State-Space Foundation Model for Limit Order Books",
-      "publication_date": "2026-11-13",
-      "year": 2026,
-      "authors": [
-        "Valentin Mohl",
-        "Alexandre Bismuth",
-        "Aramis Marti-Shahandeh",
-        "George Nigmatulin",
-        "Kang Li"
-      ],
-      "authors_truncated": true,
-      "venue": "ACM International Conference on AI in Finance (ICAIF)",
-      "type": "conference-paper",
-      "doi": "10.1145/3858063.3858862",
-      "arxiv_id": "2610.28753",
-      "url": "https://doi.org/10.1145/3858063.3858862",
-      "cites_lineage": [
-        "openalex:W4399317989",
-        "openalex:W4412886802",
-        "openalex:W7138304954"
-      ],
-      "topic": {
-        "admitted_by": "topic",
-        "z": 1.398
+        "z": 0.682
       }
     }
   ]
