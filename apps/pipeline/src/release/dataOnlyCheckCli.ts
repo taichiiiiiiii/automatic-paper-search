@@ -15,6 +15,9 @@
  *    with one the gate would block or with under half its nodes, never
  *    invalidate an audit) -- the same checks the generator ran before it
  *    wrote, repeated on the bytes that will be served;
+ *  - no changed theme holds one paper as two nodes (#1081: a shared arXiv
+ *    id / DOI, or the same title with the author and record anchors the
+ *    build merges on); a same-title pair without them is only a `::warning::`;
  *  - no theme is deleted, every changed JSON parses, `lineage-quality-v1.json`
  *    passes its contract, and a changed `feed.xml` is non-empty.
  * The schema agreement tests, audits, search-index check, web build and
@@ -28,6 +31,7 @@ import { auditFixtures, layoutFor, qualityPolicy } from "@paperpilot/core/layout
 import { servedThemeSlug } from "@paperpilot/core/served-paths";
 import { validateLineageArtifact, validateLineageQualityManifest } from "../lineage/contract/v1.js";
 import { resolveMinClassifiedRate } from "../lineage/theme/cli.js";
+import { findSamePaperPairs, type SamePaperPair } from "../lineage/theme/dedup.js";
 import {
   evaluateTheme,
   loadGuardContext,
@@ -50,6 +54,8 @@ export interface DataOnlyCheckOptions {
   /** Compare the index (promote, before the commit) instead of HEAD. */
   staged: boolean;
   now?: () => Date;
+  /** Findings that do not stop the release (#1081). */
+  warn?: (message: string) => void;
 }
 
 /** Problems found (empty = the data-only release may be published). */
@@ -73,10 +79,17 @@ export function checkDataOnlyRelease(opts: DataOnlyCheckOptions): string[] {
       : [`not data-only; outside the data-only set: ${verdict.offending.join(", ")}`];
   }
 
-  return checkServedChanges({ repoRoot, base, changed: verdict.changed, now: opts.now }).map(
-    (f) => f.detail,
-  );
+  return checkServedChanges({
+    repoRoot,
+    base,
+    changed: verdict.changed,
+    now: opts.now,
+    warn: opts.warn,
+  }).map((f) => f.detail);
 }
+
+const describePair = (p: SamePaperPair): string =>
+  `${p.a} and ${p.b} ${JSON.stringify(p.title.slice(0, 80))} (${p.evidence})`;
 
 /**
  * One problem of {@link checkServedChanges}, attributed to the theme whose
@@ -116,6 +129,8 @@ export function checkServedChanges(opts: {
    * `allowReaudit: true`. Empty by default (the data-only check never does).
    */
   reaudited?: ReadonlySet<string>;
+  /** #1081: same-paper suspicions too weak to refuse on. */
+  warn?: (message: string) => void;
 }): ServedChangeFailure[] {
   const { repoRoot, base, changed } = opts;
   const record = opts.deletions === "record";
@@ -146,8 +161,16 @@ export function checkServedChanges(opts: {
       g2(rel, `${rel}: not JSON (${String(e)})`);
       continue;
     }
-    for (const i of validateLineageArtifact(data, { kind: "theme" })) {
-      g2(rel, `${rel}: ${i.code} at ${i.path}: ${i.detail}`);
+    const issues = validateLineageArtifact(data, { kind: "theme" });
+    for (const i of issues) g2(rel, `${rel}: ${i.code} at ${i.path}: ${i.detail}`);
+    if (issues.length === 0) {
+      const pairs = findSamePaperPairs(
+        (data as { nodes: ({ id: string } & Record<string, unknown>)[] }).nodes,
+      );
+      for (const p of pairs.certain) g2(rel, `${rel}: one paper as two nodes: ${describePair(p)}`);
+      for (const p of pairs.possible) {
+        opts.warn?.(`${rel}: possibly one paper as two nodes: ${describePair(p)}`);
+      }
     }
     const old = git(repoRoot, ["show", `${base}:${rel}`]);
     const published = publishedTheme(old.code === 0 ? old.out : null, slug, guardCtx);
@@ -198,7 +221,12 @@ function main(argv: string[]): number {
       return 2;
     }
   }
-  const problems = checkDataOnlyRelease({ repoRoot: process.cwd(), base, staged });
+  const problems = checkDataOnlyRelease({
+    repoRoot: process.cwd(),
+    base,
+    staged,
+    warn: (m) => process.stdout.write(`::warning::data-only check: ${m}\n`),
+  });
   if (problems.length > 0) {
     for (const p of problems.slice(0, 30)) process.stdout.write(`::error::data-only check: ${p}\n`);
     return 1;

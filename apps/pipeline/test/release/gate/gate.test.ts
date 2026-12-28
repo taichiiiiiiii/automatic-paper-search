@@ -51,6 +51,7 @@ import {
   WEB_BUILD_COMMAND,
 } from "../../../src/release/promoteHooks.js";
 import { PUBLISHED_PREFIX, THEMES_PREFIX } from "../../../src/release/version/servedPaths.js";
+import { plantFastRcnnPair } from "../support/samePaperNodes.js";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -314,6 +315,25 @@ describe("runGate: G2..G4 (attributed to the theme, I5)", () => {
     put(candidate, feed(NEW), "  \n");
     v = await gate(scripted(log));
     expect(v.failures).toEqual([{ slug: NEW, gate: "G2", detail: `${feed(NEW)}: empty feed` }]);
+  });
+
+  it("G2: a new theme with one paper as two nodes fails; a same-title pair only warns (#1081)", async () => {
+    const plant = (sameAuthor: boolean) => {
+      const d = JSON.parse(realFile(lineage(UNAUDITED)).toString());
+      plantFastRcnnPair(d, { sameAuthor });
+      put(candidate, lineage(NEW), `${JSON.stringify(d, null, 2)}\n`);
+    };
+    plant(true);
+    let v = await gate(scripted([]));
+    expect(failed(v)).toEqual([[NEW, "G2"]]);
+    expect(v.failures[0]?.detail).toMatch(/one paper as two nodes: .*"Fast R-CNN"/);
+    plant(false);
+    const lines: string[] = [];
+    v = await gate(scripted([]), { log: (l) => lines.push(l) });
+    expect(v.verdict).toBe("pass");
+    expect(lines.filter((l) => l.startsWith("::warning::gate: "))).toEqual([
+      expect.stringMatching(/possibly one paper as two nodes: .*"Fast R-CNN" \(title-only\)/),
+    ]);
   });
 
   it("G2: a file deleted between the base and T is refused like the data-only check (D-57-15)", async () => {

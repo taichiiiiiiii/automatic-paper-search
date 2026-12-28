@@ -211,7 +211,9 @@ describe("short-title-anchored-v1: unit rules (#706)", () => {
 
   it("rejects a single-author record (one shared surname is a coincidence)", () => {
     const soloA = { ...dmlArxiv, authors: [dmlTeam[0]!] };
-    const soloB = { ...dmlCvpr, authors: [dmlTeam[0]!] };
+    // Same surname, another person (#1081: the same FULL name folds under
+    // its own rule, soloAuthorDedup1081.test.ts).
+    const soloB = { ...dmlCvpr, authors: [{ name: "Yan Zhang" }] };
     expect(identityWith(soloA).resolveWithRule(soloB)).toBeNull();
   });
 

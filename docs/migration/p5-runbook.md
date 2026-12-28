@@ -1459,7 +1459,7 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 - `PUBLISHER_ENABLED=1`、`PUBLISHER_TOKEN` のヘッダーのファイルがある（上の「theme-build の影」の前提 5）。
 - 本番の Worker に `PROD_RELEASES_BUCKET` が bind されている（上の「本番用の releases バケット」）。
 - App が develop に fast-forward できる: `gh api repos/taichiiiiiiii/automatic-paper-search/rulesets/24866871 --jq '[.rules[].type]'` が `["deletion","non_fast_forward"]` だけ（2026-12-28 に確かめた。必須のレビューや必須の検査を足すと、App の push が断られる）。
-- `GET /api/publisher/state` で `rollback_hold: false`、`rollbacks` が空、`unattributable`・`reverted_tips` の `prod` が無いか `null`、`queue` が空。
+- `GET /api/publisher/state` で `rollback_hold: false`、`rollbacks` が空、`unattributable`・`reverted_tips` の `prod` が無いか `null`、`queue` が空（前に #1073 へ書いた `rebuild` の行だけは残っていてよい。公開の依頼は止めない）。
 - 最初に出すテーマをオーナーが決めた（公開データが 1 つ増える）。
 
 **別名**: 仕事は、(1) develop にそのテーマのディレクトリがある、(2) `themes-manifest.json` に載っている、(3) `data/config/theme_aliases.json` の 1 つの項目が、公開済みテーマと同じものとして並べている、(4) つなげて書いた形・末尾の s だけの違い、のどれかなら断る（`theme_not_new`・`theme_alias_published`）。**このファイルは検索の言葉の一覧で、略称の台帳ではない**（NeRF・LoRA・RLHF などは載っていない）。だから、確かめだけの答えの `plan.published_themes` と出すテーマを、人が必ず見比べる。
@@ -1499,7 +1499,7 @@ A の開始から develop に commit が入るまでに develop が動くと、�
 
 1. develop へのマージを止める（手元の merge の列も、GitHub の画面からも）。**00:30 UTC（日本時間 9:30）をまたぐ時間には始めない**: 毎日の Cron が bot の仕事を起こし（月曜は feeds と conference-watch も）、見張りが `accepting:false` を問題として知らせる。
 2. 訪問者の依頼を止める（承認が出たら `STOP_OK=` に続けて `$N` の数字を手で打ってから）: `[ "$STOP_OK" = "${N:?}" ] && pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting false --remote || echo STOP`（6.1）。60 秒以上待ち、`curl -sS "${W:?}/api/health" | jq .accepting` が `false`。**やめるときも必ず手順 10 で戻す。**
-3. develop に書く workflow が動いていない: `gh run list -R "${R:?}" --status in_progress --limit 30` と `--status queued` に、`theme-on-demand`・`regen-themes`・`regen-retry`・`theme-feeds`・`collect-*`・`conference-*` が無い。
+3. develop に書く workflow が動いていない: `gh run list -R "${R:?}" --status in_progress --limit 30` と `--status queued`・`--status pending`・`--status waiting` に、`theme-on-demand`・`regen-themes`・`regen-retry`・`theme-feeds`・`collect-*`・`conference-*` が無い。 定期実行がマージし得る 0:15・12:15・18:15（JST）の前後も避ける（動いても `not_fast_forward` で止まるだけ）。
 4. `git fetch origin && T=$(git rev-parse origin/develop) && TREE=$(git rev-parse "$T^{tree}")`。**T が、最後の `pipeline-deploy` が配った commit と同じこと**（run の `headSha` ではなく、配った行を読む）。違えば配備からやり直す:
    ```bash
    DRUN=$(gh run list -R "${R:?}" --workflow pipeline-deploy.yml --event workflow_dispatch --status success --limit 1 --json databaseId --jq '.[0].databaseId')
@@ -1657,7 +1657,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 | 閉じ方 | 効くまで | 止まるもの | 向くとき |
 |---|---|---|---|
 | **急ぐとき**: `PUBLISHER_ENABLED` を外す（下のコマンド） | 配備を待たない（見込み 1 分以内） | 公開の入口に加えて、影の仕事・取り込みの影・**毎日の検査と見張りの Issue の Publisher の行** も止まる。`/api/publisher-jobs/prod-publish` は 404 | 何かおかしい。まず止める |
-| **落ち着いて**: 開ける PR（#1082）の revert の PR を merge する | CI と Worker の配備が終わるまで | 公開の仕事だけ。`apply` は 409 `prod_channel_closed`、確かめだけは動く。影と見張りはそのまま | 公開をしばらくやめる |
+| **落ち着いて**: 開ける PR（#1084）の merge を `git revert -m 1 <merge の sha>` で戻す PR を merge する。この runbook は戻さない（この表が消えるため）。次に Container で確かめる前に `pipeline-deploy.yml` を流す | CI と Worker の配備が終わるまで | 公開の仕事だけ。`apply` は 409 `prod_channel_closed`、確かめだけは動く。影と見張りはそのまま | 公開をしばらくやめる |
 
 ```bash
 # 急ぐとき（リポジトリの一番上で）
@@ -1670,7 +1670,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 |---|---|---|---|
 | 依頼を送る前 | 動いていない | 何も始まらない | 無し |
 | 依頼を記録した・版を登録した（develop の更新の前） | 動いていない | 45 分で自動で失敗、`prod_request_failed` が 1 件（`PUBLISHER_ENABLED` を外している間は Issue に出ず、戻した後に出る） | ack だけ |
-| **develop を更新したが、DO がまだ知らない** | **載っていることがある** | 閉じている間は**だれも確かめない**。45 分で `prod_commit_unresolved`。失敗にも公開済みにもならない | `mine` で載っているかを見る。載っていれば `pages.yml` が配るので、要らなければ手順 8。`apply` から 1 時間 45 分以内に開け直せるなら、同じ `apply.json` を送れば自動の修復が公開済みにする |
+| **develop を更新したが、DO がまだ知らない** | **載っていることがある** | 閉じている間は**だれも確かめない**。45 分で `prod_commit_unresolved`。失敗にも公開済みにもならない | `mine` で載っているかを見る。載っていれば `pages.yml` が配るので、要らなければ手順 8。`apply` から 1 時間 45 分以内に開け直せるなら、同じ `apply.json` を送れば自動の修復が公開済みにする。過ぎたら DO の行はそのままにし、`$WORK` を残して結果を #1073 に書く（次の本番の公開の依頼が行を片付ける）。**`PUBLISHER_ENABLED` を消して閉じた間は、`state` も見張りの Issue もこれを知らせない**ので、`mine` だけで判断し、戻した後に ack する |
 | develop に載り、DO も知っている（切り替えの前） | 載っている | 5〜10 分で自動の修復が公開済みにする | 要らなければ手順 8 |
 | 切り替えの後 | 載っている | 公開済み。item は自動で閉じる | 要らなければ手順 8 |
 | 仕事が動いている最中 | — | 始まった 1 件は最後まで進むか、上のどれかの形で止まる。次は始まらない | 上の行で決める |
