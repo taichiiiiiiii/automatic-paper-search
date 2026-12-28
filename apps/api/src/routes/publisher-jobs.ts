@@ -50,7 +50,8 @@
 // one read-only DO op; writes nothing; works while prod is closed; never
 // `ok: true`). `apply: true` runs the job once; while prod is closed
 // (STAGE3_CHANNELS, a code constant no env, secret or body reaches) it
-// answers 409 `prod_channel_closed` before any DO, R2 or GitHub call.
+// answers 409 `prod_channel_closed` before any DO, R2 or GitHub call. Each
+// `apply` leaves two audit lines in the Worker's log (ids and codes only).
 //
 // POST /api/publisher-jobs/ingest (#964, PR8e-3b, D-56-16 ★a) — a GitHub
 // writer's ingest shadow (src/publisher/ingest-shadow.ts). Its own token,
@@ -188,7 +189,11 @@ export function createPublisherJobsHandler(
       };
       if (job === "prod-publish") {
         const res = await runProdPublishCall(
-          { ...jobDeps, prodBucket: bucketOf(env.PROD_RELEASES_BUCKET) },
+          {
+            ...jobDeps,
+            prodBucket: bucketOf(env.PROD_RELEASES_BUCKET),
+            ...(deps.log ? { audit: deps.log } : {}),
+          },
           body,
         );
         const code = res.ok

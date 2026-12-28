@@ -185,7 +185,7 @@ export const PUBLISHER_INTERNAL_OPS = [
   // STAGE3_CHANNELS = shadow it answers 409 `channel_not_allowed`.
   "prod_rollback_inspect",
   // #1073: only the prod publish job's dry run (prod-publish-call.ts) calls it: a read of the
-  // cursor, the pointer's base, the holds and the request's standing. Writes nothing, so it
+  // cursor, the pointer's base, the holds, the lease and the request's standing. Writes nothing, so it
   // answers while prod is closed too.
   "prod_publish_inspect",
 ] as const;
@@ -580,7 +580,7 @@ export class Publisher {
         return this.readOnly((s) => prodRollbackPreview(s, this.ctx(), body, check));
       }
       case "prod_publish_inspect":
-        return this.readOnly((s) => prodPublishInspect(s, body));
+        return this.readOnly((s) => prodPublishInspect(s, this.now(), body));
       case "drill_skip_flip":
         return this.apply((s) => drillSkipFlip(s, this.ctx(), lease, body));
       case "pointer_read":

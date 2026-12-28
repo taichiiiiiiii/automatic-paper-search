@@ -39,6 +39,11 @@ import type { ReleaseBucket } from "./shadow-build.js";
 /** `prodBucket` null: the binding is missing (only `apply` on an open channel needs it). */
 export type ProdPublishCallDeps = Omit<ProdPublishDeps, "prodBucket"> & {
   prodBucket: ReleaseBucket | null;
+  /**
+   * The audit lines of `apply` (the #1075 review): one when it starts, one with
+   * its end. Default: the Worker's log. Ids, codes and commits only.
+   */
+  audit?: (line: string) => void;
 };
 
 /** Run ids, commits, times and served paths only: no R2 key, no token, no setting. */
@@ -54,10 +59,21 @@ export interface ProdPublishPlan {
   theme_size: { nodes: number; edges: number };
   /** Files of V's release (the unchanged ones included). */
   files: number;
-  /** The three below are set once every check after the proof passed. */
+  /** The four below are set once every check after the proof passed. */
   develop_tip?: string;
   behind_by?: number;
   changed?: string[];
+  /** Every theme develop has at T: the operator looks for another name of the same field. */
+  published_themes?: string[];
+  /**
+   * What stands in the DO right now (the #1075 review), set as soon as the DO
+   * answered. The lease is any job's (one for the whole queue, shadow included).
+   */
+  publisher?: {
+    lease: { channel: string; kind: string; request_id: string | null; until: string } | null;
+    unattributable_since: string | null;
+    reverted_tip: string | null;
+  };
 }
 
 export type ProdPublishCallOutcome =
@@ -108,30 +124,61 @@ export async function runProdPublishCall(
   const { apply, input } = call;
   const open = (deps.channels ?? STAGE3_CHANNELS).includes("prod");
   if (!apply) return withoutKeys(await dryRun(deps, input, open));
-  if (open && deps.prodBucket === null)
-    return {
-      ok: false,
-      stage: "config",
-      error: "prod_releases_unbound",
-      request_id: input.request_id,
-    };
-  return withoutKeys(
-    await runProdPublish({ ...deps, prodBucket: deps.prodBucket ?? UNBOUND }, input),
-  );
+  const audit = deps.audit ?? ((line: string) => console.log(line));
+  const what = `publisher prod-publish apply: ${input.request_id} theme=${input.request_slug} run=${input.run_id}`;
+  audit(`${what} start`);
+  let out: ProdPublishCallOutcome;
+  try {
+    out =
+      open && deps.prodBucket === null
+        ? {
+            ok: false,
+            stage: "config",
+            error: "prod_releases_unbound",
+            request_id: input.request_id,
+          }
+        : await runProdPublish({ ...deps, prodBucket: deps.prodBucket ?? UNBOUND }, input);
+  } catch (err) {
+    audit(`${what} threw (${codeOf(err).code})`);
+    throw err;
+  }
+  audit(`${what} ${endLine(out)}`);
+  return withoutKeys(out);
+}
+
+/** How one `apply` ended, for its audit line (never `detail`: it may name a private key). */
+function endLine(o: ProdPublishCallOutcome): string {
+  if (o.ok) return `published version=${o.version_id} commit=${o.commit_sha}`;
+  const item = "item_outcome" in o && o.item_outcome ? ` item=${o.item_outcome}` : "";
+  return `not published stage=${o.stage} error=${o.error}${item}`;
 }
 
 interface Inspected {
   pointerBase: string | null;
   cursor: string | null;
   holds: string[];
+  now: NonNullable<ProdPublishPlan["publisher"]>;
 }
 
 const textOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
+const msOrNull = (v: unknown): v is number | null => v === null || Number.isSafeInteger(v);
+
+/** The active lease as the DO answers it; undefined = not that shape. */
+function leaseOf(raw: unknown): Inspected["now"]["lease"] | undefined {
+  if (raw === null) return null;
+  if (typeof raw !== "object") return undefined;
+  const { channel, kind, request_id, until } = raw as Record<string, unknown>;
+  if (typeof channel !== "string" || typeof kind !== "string" || !textOrNull(request_id))
+    return undefined;
+  if (until === null || !msOrNull(until)) return undefined;
+  return { channel, kind, request_id, until: new Date(until).toISOString() };
+}
 
 /** The DO's side of the checks, through its one read-only op; any odd answer refuses. */
 async function inspect(
   publisher: PublisherBackend,
   body: { request_id: string; verify_run: string; source_run: string },
+  plan: ProdPublishPlan,
 ): Promise<Inspected> {
   let status = 0;
   let b: Record<string, unknown> = {};
@@ -142,6 +189,7 @@ async function inspect(
   } catch {
     throw new ProdPublishRefusal("publisher_unreadable");
   }
+  const lease = leaseOf(b.lease);
   if (
     status !== 200 ||
     !textOrNull(b.pointer_base_tip) ||
@@ -149,16 +197,30 @@ async function inspect(
     !textOrNull(b.request_status) ||
     !Array.isArray(b.holds) ||
     typeof b.in_flight !== "boolean" ||
-    typeof b.proof_reused !== "boolean"
+    typeof b.proof_reused !== "boolean" ||
+    lease === undefined ||
+    !msOrNull(b.unattributable_since) ||
+    !textOrNull(b.reverted_tip)
   )
     throw new ProdPublishRefusal("publisher_unreadable");
+  const since = b.unattributable_since;
+  const now = {
+    lease,
+    unattributable_since: since === null ? null : new Date(since).toISOString(),
+    reverted_tip: b.reverted_tip,
+  };
+  plan.publisher = now; // reported whatever refuses below
   if (b.request_status === "failed") throw new ProdPublishRefusal("request_already_failed");
   if (b.request_status === "published") throw new ProdPublishRefusal("already_published");
   if (b.in_flight) throw new ProdPublishRefusal("prod_version_in_flight");
   if (b.proof_reused) throw new ProdPublishRefusal("verify_proof_reused");
   const holds = b.holds.map(String);
   if (holds.includes("*")) throw new ProdPublishRefusal("rollback_hold");
-  return { pointerBase: b.pointer_base_tip, cursor: b.cursor, holds };
+  // The claim hands out no publish while it stands; the register refuses another tip.
+  if (since !== null) throw new ProdPublishRefusal("blocked_by_unattributable_failure");
+  if (now.reverted_tip !== null && now.reverted_tip !== plan.base_tip)
+    throw new ProdPublishRefusal("tip_not_reverted_tip", now.reverted_tip);
+  return { pointerBase: b.pointer_base_tip, cursor: b.cursor, holds, now };
 }
 
 async function dryRun(
@@ -193,18 +255,18 @@ async function dryRun(
           files: Object.keys(proved.release.files).length,
         };
         seen.plan = plan;
-        const at = await inspect(deps.publisher, {
-          request_id,
-          verify_run: p.verify.run,
-          source_run: p.source.run,
-        });
+        const ask = { request_id, verify_run: p.verify.run, source_run: p.source.run };
+        const at = await inspect(deps.publisher, ask, plan);
         const checked = await prodPublishChecks(deps, reader, input.request_slug, proved, at);
         plan.develop_tip = checked.freshness.develop_tip;
         plan.behind_by = checked.freshness.behind_by;
         plan.changed = checked.changes.map((c) => c.path);
+        plan.published_themes = checked.published;
         // `apply` never re-applies: once develop is past T the ref update refuses.
         if (checked.freshness.develop_tip !== proved.base_tip)
           throw new ProdPublishRefusal("not_fast_forward", `behind_by ${plan.behind_by}`);
+        // Last: it passes by itself (the claim answers the same `busy` meanwhile).
+        if (at.now.lease !== null) throw new ProdPublishRefusal("busy", at.now.lease.until);
       },
     );
   } catch (err) {

@@ -263,11 +263,31 @@ describe("#1054: prod stays closed", () => {
   });
 
   // #1073: the shadow jobs name their channel, so an open prod never hands them a prod item.
+  // Every place the op's name stands (the #1075 review: also with a body from
+  // a variable, or the name in one), but for comments and the answers' `stage`.
   it("every `claim` a Worker job sends is for shadow items", () => {
-    const sent = srcFiles(SRC).flatMap((p) => [
-      ...readFileSync(p, "utf8").matchAll(/"claim",\s*(\{[^}]*\})/g),
+    const named = srcFiles(SRC).flatMap((p) => {
+      const code = readFileSync(p, "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/^\s*\/\/.*$/gm, "")
+        .replace(/stage(?::| ===)[^;,)]*"claim"/g, "");
+      return [...code.matchAll(/(\S*)\s*["'`]claim["'`]([^;]{0,26})/g)].map(
+        (m) => `${p.slice(SRC.length)}: ${m[1]}|${m[2]!.replace(/\s+/g, " ").trim()}`,
+      );
+    });
+    const sent = 'call(deps.publisher,|, { channel: "shadow" })';
+    expect(named.sort()).toEqual([
+      // The DO: the list of ops and the op itself.
+      'durable/publisher-object.ts: "enqueue",|, "extend", "register_',
+      "durable/publisher-object.ts: case|: return this.app",
+      // The quota object's own `claim`, not the Publisher's.
+      "durable/quota-object.ts: call(|, slug, requestId)).json()",
+      "durable/quota-object.ts: ReturnType<InflightBackend[|]> >",
+      `publisher/ingest-verdict.ts: ${sent}`,
+      `publisher/rollback-run.ts: ${sent}`,
+      `publisher/shadow-build.ts: ${sent}`,
+      "routes/themes.ts: const,|, )",
     ]);
-    expect(sent.map((m) => m[1])).toEqual(Array(3).fill('{ channel: "shadow" }'));
   });
 
   // #1067 (D-57-40): the prod rollback job has no way in at all, and it

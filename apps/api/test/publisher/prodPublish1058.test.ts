@@ -177,14 +177,16 @@ function seedWorld(opts: WorldOpts = {}) {
   const form = opts.form ?? "candidate";
   const vAlpha = lineage(3, 2);
   const tFiles: Record<string, string | { mode: "100755"; content: string }> = {
-    [SERVED_EXACT_PATHS[0]!]: '{"themes":["alpha","beta"]}\n',
+    [SERVED_EXACT_PATHS[0]!]: '[{"slug":"beta"}]\n',
     [SERVED_EXACT_PATHS[1]!]: '{"generated_at":"2026-12-27T00:00:00Z"}\n',
     [SERVED_EXACT_PATHS[2]!]: '{"rows":[]}\n',
     // #1073: alpha is new to T (prod publishes only themes develop lacks).
     ...(opts.alphaModeAtT ? { [ALPHA]: { mode: opts.alphaModeAtT, content: vAlpha } } : {}),
     [theme("beta")]: lineage(5, 5),
   };
-  T = gh.seedCommit([], tFiles as never, { date: iso(A_START - 10 * MIN) });
+  // #1075 review: the new-theme look reads the alias file too (not a served file).
+  const atT = { ...tFiles, "data/config/theme_aliases.json": "{}\n" };
+  T = gh.seedCommit([], atT as never, { date: iso(A_START - 10 * MIN) });
   gh.refs.set("heads/develop", T);
   const plain = Object.fromEntries(
     Object.entries(tFiles).map(([p, c]) => [p, typeof c === "string" ? c : c.content]),
@@ -1539,6 +1541,7 @@ async function leaveCommitting(): Promise<string> {
 const daily = () =>
   runPublisherDailyCheck(APP_ENV, { fetch: gh.fetch, nowMs: clock, publisher, log: () => {} });
 const LANDED = (sha: string) => `publisher-daily:abandoned_commit_on_ref:${sha}:-`;
+const FAILED = (rid: string) => `publisher-daily:prod_request_failed:-:${rid}`;
 const UNRESOLVED = (sha: string) => `publisher-daily:prod_commit_unresolved:${sha}:-`;
 const ack = (key: string) =>
   publisher("ack_daily_findings" as never, { keys: [key], reason: "looked at develop" });
@@ -1816,7 +1819,8 @@ describe("#1067 before prod: a prod event reaches the watchdog issue once", () =
     expect(told!.detail).toContain("needs a rebuild");
     expect(told!.detail).not.toContain("a rebuild is queued");
     const problems = await daily();
-    expect(problems.map((x) => x.key)).toEqual([LANDED(X1)]);
+    // req-2 itself ended failed (V's proof was used): its own finding, #1072 review.
+    expect(problems.map((x) => x.key)).toEqual([LANDED(X1), FAILED("req-2")]);
     expect(problems[0]!.message).toContain("作り直しが要る");
     expect(issue.day(problems)).toBe("problem");
     clock += 24 * HOUR;
@@ -2076,4 +2080,164 @@ describe("#1067 before prod: the driver names the end it saw", () => {
       noFailureAlerts();
     });
   }
+});
+
+// The #1072 review (design 57 §19.7.10): the lows to close before prod opens.
+describe("#1067 before the drill: a published request is never told as failed", () => {
+  const closed = () => {
+    expect([prodItem().state, prodItem().outcome]).toEqual(["done", "published"]);
+    expect(state().requests["req-1"]?.status).toBe("published");
+    expect(Object.keys(state().daily_findings)).toEqual([]);
+    noFailureAlerts();
+  };
+
+  it("L1: two real hand-backs, the third run flips and its `done` is lost: published", async () => {
+    seedWorld();
+    const key = `shadow/shadow-1/${V_RUN}/manifest.json`;
+    const kept = shadowBucket.data.get(key)!;
+    shadowBucket.data.delete(key);
+    for (let i = 0; i < 2; i += 1)
+      expect(await runProdPublish(deps(), input())).toMatchObject({ item_outcome: "retry" });
+    shadowBucket.data.set(key, kept);
+    crashAt = "done";
+    expect(await runProdPublish(deps(), input())).toMatchObject({ error: "done_no_answer" });
+    revive();
+    expect(prodItem().attempts).toBe(3);
+    clock += 16 * MIN;
+    await pub.alarm();
+    closed();
+  });
+
+  it("L1: flipped, but the answer to `flip` is a 503: closed as published, not handed back", async () => {
+    seedWorld();
+    const out = await driveProdPublish(
+      deps({
+        publisher: async (op, body) => {
+          const res = await publisher(op, body);
+          return op === "flip" ? Response.json({ ok: false }, { status: 503 }) : res;
+        },
+      }),
+      input(),
+      { sleep: noSleep },
+    );
+    expect(out).toMatchObject({
+      ok: false,
+      item_outcome: "published",
+      runs: 1,
+      driver: "ended",
+      request: "published",
+    });
+    closed();
+  });
+
+  it("L1: the repair publishes X while a run waits, 31 minutes into the waits: no code_drift_timeout", async () => {
+    seedWorld();
+    await leaveCommitting();
+    expect(await runProdPublish(deps(), input())).toMatchObject({ item_outcome: "deferred" });
+    clock += 31 * MIN;
+    const out = await runProdPublish(
+      deps({
+        publisher: async (op, body) => {
+          const res = await publisher(op, body);
+          if (op === "claim_request") await pub.alarm();
+          return res;
+        },
+      }),
+      input(),
+    );
+    expect(out).toMatchObject({
+      ok: false,
+      error: "prod_version_in_flight",
+      item_outcome: "published",
+    });
+    closed();
+  });
+
+  it("L2: a wait names what really went wrong, in the answer and on the DO's row", async () => {
+    seedWorld();
+    await leaveCommitting();
+    const vid = prodVersions()[0]!.version_id;
+    for (const [fault, code] of [
+      [{ method: "POST", path: TOKEN_MINT, status: 401 }, "github_401"],
+      [{ method: "GET", path: DEVELOP_REF_READ, status: 502 }, "github_502"],
+    ] as const) {
+      gh.faults.push({ ...fault });
+      expect(await runProdPublish(deps(), input()), code).toMatchObject({
+        error: "prod_version_in_flight",
+        detail: `${vid} (${code})`,
+        item_outcome: "deferred",
+      });
+      expect(prodItem().outcome).toBe(`deferred: prod_version_in_flight (${code})`);
+      clock += 2 * MIN;
+    }
+    // Nothing went wrong: the plain wait, as before.
+    expect(await runProdPublish(deps(), input())).toMatchObject({ detail: vid });
+    expect(prodItem().outcome).toBe("deferred: prod_version_in_flight");
+  });
+
+  it("L2: a refused `ref_updated` names its answer too", async () => {
+    seedWorld();
+    const out = await runProdPublish(
+      deps({
+        publisher: async (op, body) =>
+          op === "ref_updated"
+            ? Response.json({ ok: false, error: "storage_error" }, { status: 500 })
+            : publisher(op, body),
+      }),
+      input(),
+    );
+    expect(out).toMatchObject({ error: "prod_version_in_flight", item_outcome: "deferred" });
+    expect((out as { detail: string }).detail).toMatch(/ \([a-z_]*storage_error\)$/);
+  });
+});
+
+describe("#1067 before the drill: what must reach the issue does, once", () => {
+  const SUPERSEDED = (sha: string) => `publisher-daily:prod_commit_superseded:${sha}:-`;
+
+  it("a refused request: one finding through the daily check, named once, not after the ack", async () => {
+    seedWorld({ form: "release", aggregatesMatch: false });
+    await daily();
+    const issue = watchdogIssue();
+    expect(await runProdPublish(deps(), input())).toMatchObject({ item_outcome: "failed" });
+    await runProdPublish(deps(), input()); // request_already_failed: nothing more to tell
+    clock += HOUR;
+    const problems = await daily();
+    expect(problems.map((x) => x.key)).toEqual([FAILED("req-1")]);
+    expect(issue.day(problems)).toBe("problem");
+    expect(issue.told).toEqual([FAILED("req-1")]);
+    expect((await ack(FAILED("req-1"))).status).toBe(200);
+    clock += 24 * HOUR;
+    await runProdPublish(deps(), input());
+    issue.day(await daily());
+    expect(issue.told.filter((k) => k === FAILED("req-1"))).toHaveLength(1);
+  });
+
+  it("X landed, the repair refuses it: told at once, then the request's own end once", async () => {
+    seedWorld();
+    await daily();
+    const X = await leaveCommitting();
+    expect(await runProdPublish(deps(), input())).toMatchObject({ item_outcome: "deferred" });
+    for (const k of [...prodBucket.data.keys()])
+      if (k.startsWith("releases/prod/")) prodBucket.data.delete(k);
+    clock += 6 * MIN;
+    await pub.alarm();
+    expect(prodVersions()[0]?.state).toBe("superseded");
+    expect(alerts("prod_commit_superseded")).toHaveLength(1);
+    const told = state().daily_findings[SUPERSEDED(X)]!;
+    expect(told.message).toMatch(/条件 .*4/);
+    expect(told.message).not.toContain("releases/");
+    // Forward: the same request again ends it (never as published, never silent).
+    expect(await runProdPublish(deps(), input())).toMatchObject({
+      ok: false,
+      item_outcome: "failed",
+    });
+    expect(develop()).toBe(X);
+    expect(refWrites()).toHaveLength(1);
+    expect((await daily()).map((x) => x.key)).toEqual([SUPERSEDED(X), FAILED("req-1")]);
+    await ack(SUPERSEDED(X));
+    clock += 24 * HOUR;
+    await pub.alarm();
+    expect(Object.keys(state().daily_findings)).not.toContain(SUPERSEDED(X));
+    expect(alerts("prod_commit_superseded")).toHaveLength(1);
+  });
 });
