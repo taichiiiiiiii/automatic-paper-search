@@ -206,6 +206,7 @@ describe("#1054: prod stays closed", () => {
     expect(senders).toEqual(["publisher/prod-publish.ts"]);
     // Any module specifier naming the file (static, side-effect or dynamic
     // import), or the names themselves.
+    // (`[./]+`: a module path, not the job's name "prod-publish" in the route.)
     const reaching = (own: string, re: RegExp) =>
       srcFiles(SRC)
         .filter((p) => !p.endsWith(own))
@@ -214,13 +215,13 @@ describe("#1054: prod stays closed", () => {
     expect(
       reaching(
         "/prod-publish.ts",
-        /["'`][./]*(publisher\/)?prod-publish(\.js|\.ts)?["'`]|runProdPublish\b/,
+        /["'`][./]+(publisher\/)?prod-publish(\.js|\.ts)?["'`]|runProdPublish\b/,
       ),
     ).toEqual(["publisher/prod-publish-call.ts"]);
     expect(
       reaching(
         "/prod-publish-call.ts",
-        /["'`][./]*(publisher\/)?prod-publish-call(\.js|\.ts)?["'`]|runProdPublishCall\b/,
+        /["'`][./]+(publisher\/)?prod-publish-call(\.js|\.ts)?["'`]|runProdPublishCall\b/,
       ),
     ).toEqual(["routes/publisher-jobs.ts"]);
     // The 45-minute driver has no caller at all.

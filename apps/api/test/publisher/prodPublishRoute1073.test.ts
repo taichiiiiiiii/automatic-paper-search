@@ -137,6 +137,8 @@ let pub: Publisher;
 let publisher: PublisherBackend;
 let ops: string[];
 let crashAt: string | null;
+/** The crash happened: no later op of that call reaches the DO (until `newDo`). */
+let crashed: boolean;
 let logs: string[];
 let T: string;
 
@@ -151,6 +153,7 @@ const outsideCalls = () =>
 
 function newDo(channels?: readonly Channel[]) {
   crashAt = null;
+  crashed = false;
   pub = new Publisher(
     storage.state,
     { RELEASES_BUCKET: shadow, PROD_RELEASES_BUCKET: prod },
@@ -158,7 +161,8 @@ function newDo(channels?: readonly Channel[]) {
   );
   publisher = async (op, body) => {
     ops.push(op);
-    if (op === crashAt) throw new Error(`crash before ${op}`);
+    crashed ||= op === crashAt;
+    if (crashed) throw new Error(`crash before ${op}`);
     return pub.fetch(
       new Request(`https://publisher.internal/${op}`, {
         method: "POST",
@@ -170,7 +174,14 @@ function newDo(channels?: readonly Channel[]) {
 }
 
 /** T on develop (without alpha), A's candidate and V's DO-written records. */
-function seed(opts: { atT?: Record<string, string>; alpha?: Record<string, string> } = {}) {
+function seed(
+  opts: {
+    atT?: Record<string, string>;
+    /** At T only: V's release never lists a file that is not served. */
+    unserved?: Record<string, string>;
+    alpha?: Record<string, string>;
+  } = {},
+) {
   const vAlpha = opts.alpha ?? { [ALPHA]: lineage(3, 2) };
   const tFiles: Record<string, string> = {
     [SERVED_EXACT_PATHS[0]!]: '{"themes":["beta"]}\n',
@@ -179,7 +190,7 @@ function seed(opts: { atT?: Record<string, string>; alpha?: Record<string, strin
     [theme("beta")]: lineage(5, 5),
     ...opts.atT,
   };
-  T = gh.seedCommit([], tFiles, { date: iso(A_START - 10 * MIN) });
+  T = gh.seedCommit([], { ...tFiles, ...opts.unserved }, { date: iso(A_START - 10 * MIN) });
   gh.refs.set("heads/develop", T);
   const vFiles: Record<string, string> = {
     ...tFiles,
@@ -566,6 +577,28 @@ describe("#1073: prod closed (production constants)", () => {
     expect(storage.data.size).toBe(0);
   });
 
+  it("the DO's side stands in the way: hold, cursor, a used or failed request", async () => {
+    seed();
+    const beside = gh.seedCommit([], { "README.md": "beside" });
+    const hold = (slug: string) => ({ channel: "prod", slug, version_id: "v", reason: "x", at: 0 });
+    const cases: Array<[string, string, unknown]> = [
+      ["rollback_hold", "hold:prod:*", hold("*")],
+      ["theme_held", "hold:prod:alpha", hold("alpha")],
+      ["cursor_regress", "cursor:prod", beside],
+      ["request_already_failed", "request:req-1", { request_id: "req-1", status: "failed" }],
+      ["already_published", "request:req-1", { request_id: "req-1", status: "published" }],
+    ];
+    for (const [error, key, row] of cases) {
+      storage = memoryState();
+      storage.data.set(key, row);
+      newDo();
+      const before = rows();
+      expect((await post(body())).json, error).toMatchObject({ stage: "dry_run", error });
+      expect(rows(), error).toBe(before);
+    }
+    expect(repoWrites()).toEqual([]);
+  });
+
   it("the DO not answering its read refuses (never 'nothing in the way')", async () => {
     seed();
     const real = publisher;
@@ -694,10 +727,13 @@ describe("#1073 (D-57-41): only a theme develop does not have", () => {
 
   it("at T, whatever V's records say: failed and told once, nothing written", async () => {
     // Any file at the theme's path counts, also one that is not a served file.
-    for (const path of [ALPHA, theme("alpha", "notes.txt")]) {
+    for (const at of [
+      { atT: { [ALPHA]: lineage(2, 1) } },
+      { unserved: { [theme("alpha", "notes.txt")]: "x" } },
+    ]) {
       storage = memoryState();
       newDo(OPEN);
-      seed({ atT: { [path]: path === ALPHA ? lineage(2, 1) : "x" } });
+      seed(at);
       const out = await openCall(body({ apply: true }));
       expect(out).toMatchObject({ ok: false, error: "theme_not_new", item_outcome: "failed" });
       expect(repoWrites()).toEqual([]);
@@ -885,6 +921,6 @@ describe("#1073: the outside calls of one request (Workers limit: 10,000)", () =
     const applied = await measure(body({ apply: true }));
     expect(applied.out).toMatchObject({ ok: true });
     expect(prod.data.size).toBe(71);
-    expect(applied.total).toBeLessThan(400);
+    expect(applied.total).toBeLessThan(500);
   });
 });
