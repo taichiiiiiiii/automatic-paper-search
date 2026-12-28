@@ -1428,7 +1428,7 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 
 ## 運用: 段階 4 の通し練習 A — 本物の A・V の記録に「確かめだけ」をかける（影、公開なし。design 57 §19.8.6 の練習 A）
 
-目的は 1 つ: 本番の公開の仕事が見る証の規則を、本物の run の記録で動かすこと（2026-12-28 に合格、#1073）。**開ける PR（#1082）の後は本番の channel が開いている。この練習では `apply` を絶対に付けない。** 付けなければdevelop・指し先・prod のバケット・DO の行は変わらない。使うのは `POST /api/publisher-jobs/prod-publish` の `apply` なし（確かめだけ）だけ。
+目的は 1 つ: 本番の公開の仕事が見る証の規則を、本物の run の記録で動かすこと（2026-12-28 に合格、#1073）。**開ける PR（#1082）の後は本番の channel が開いている。この練習では `apply` を絶対に付けない。** 付けなければ、develop・指し先・prod のバケット・DO の行は変わらない。使うのは `POST /api/publisher-jobs/prod-publish` の `apply` なし（確かめだけ）だけ。
 
 始める前に: 下の「最初の本番の公開」の**手順 1・2・3・4・5 をこの順で**使う（手順 6 から後は、片付けで借りる手順 10 の 2 のほかは使わない）。この節で「手順 N」は下の節の番号、ただの数字はこの節の番号。どこでやめても、必ず 9 の片付けをする。**00:30 UTC（日本時間 9:30）をまたぐ時間には始めない**（毎日の見張りが `accepting:false` を問題として知らせ、月曜は bot の仕事も動く）。`GET /api/publisher/state` は `rollback_hold: false`、`unattributable`・`reverted_tips` の `prod` が無いか `null`。
 
@@ -1522,7 +1522,7 @@ A の開始から develop に commit が入るまでに develop が動くと、�
 for s in shadow-0 shadow-1; do curl -sS -w ' HTTP %{http_code}' -X POST "${U:?}/api/pipeline/status" -H @"${H:?}" -H 'content-type: application/json' -d "{\"slot\":\"$s\"}"; echo; done
 ```
 
-続けて送る。配備の後の最初の start は、答えまで 10 秒以上かかることがある（練習 A では A 13 秒・V 8 秒）。**送り直さずに待つ。**1 行目が T を `$WORK/T` に 1 回だけ控え、`mine` はこれを読む。**この後は `T=` の行を流し直さない**（公開の後だと T が App の commit を越え、`mine` が公開済みを `NONE` と言ってしまう）。`STOP` が出たら手順 2 の 4 からやり直す。
+続けて送る。配備の後の最初の start は、答えまで 10 秒以上かかることがある（練習 A では A 13 秒・V 8 秒）。**送り直さずに待つ。** 1 行目が T を `$WORK/T` に 1 回だけ控え、`mine` はこれを読む。**この後は `T=` の行を流し直さない**（公開の後だと T が App の commit を越え、`mine` が公開済みを `NONE` と言ってしまう）。`STOP` が出たら手順 2 の 4 からやり直す。
 
 ```bash
 [ -e "${WORK:?}/T" ] || { [[ "$T" =~ ^[0-9a-f]{40}$ ]] && echo "$T" > "$WORK/T"; } || echo 'STOP: T is not a sha'
@@ -1656,8 +1656,13 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 
 | 閉じ方 | 効くまで | 止まるもの | 向くとき |
 |---|---|---|---|
-| **急ぐとき**: `( cd apps/api && yes \| pnpm exec wrangler secret delete PUBLISHER_ENABLED --name paperpilot-themes )` | 配備を待たない（見込み 1 分以内） | 公開の入口に加えて、影の仕事・取り込みの影・**毎日の検査と見張りの Issue の Publisher の行** も止まる。`/api/publisher-jobs/prod-publish` は 404 | 何かおかしい。まず止める |
+| **急ぐとき**: `PUBLISHER_ENABLED` を外す（下のコマンド） | 配備を待たない（見込み 1 分以内） | 公開の入口に加えて、影の仕事・取り込みの影・**毎日の検査と見張りの Issue の Publisher の行** も止まる。`/api/publisher-jobs/prod-publish` は 404 | 何かおかしい。まず止める |
 | **落ち着いて**: 開ける PR（#1082）の revert の PR を merge する | CI と Worker の配備が終わるまで | 公開の仕事だけ。`apply` は 409 `prod_channel_closed`、確かめだけは動く。影と見張りはそのまま | 公開をしばらくやめる |
+
+```bash
+# 急ぐとき（リポジトリの一番上で）
+( cd apps/api && printf 'y\n' | pnpm exec wrangler secret delete PUBLISHER_ENABLED --name paperpilot-themes )
+```
 
 急いで止めた後に、revert を入れてから `PUBLISHER_ENABLED` を `1` に戻すと、見張りだけが戻る。どちらも、サイトに出ているもの・develop に入った commit は変えない（出たテーマを外すのは手順 8）。**閉じても DO の 5 分ごとの alarm は動く**ので、途中の依頼は次のように終わる（テスト `prodPublishRoute1073.test.ts` の `closed in the middle of a request`）:
 
