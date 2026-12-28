@@ -39,6 +39,10 @@ export interface CitedIdentity {
    * unnamed fallback of {@link cueTargetsCited}), so that narrowing the
    * names can never add a strong relation. Defaults to `aliases`. */
   looseAliases?: string[];
+  /** #1085: longer names that contain one of `aliases` but that the citing
+   * paper gives to ANOTHER work ("Faster R-CNN [27]" when the cited paper is
+   * R-CNN [11]). See {@link withoutOtherNames}. */
+  otherNames?: string[];
 }
 
 /** How a sentence refers to the cited paper. */
@@ -502,6 +506,72 @@ export function contextMethodNames(
     }
   }
   return [...out];
+}
+
+/** #1085: words that, before a name, do not make it another work's name. */
+const NOT_A_NAME_PART: ReadonlySet<string> = new Set(
+  (
+    "a an the this that these those our we their its in of on for from to with by as and or both " +
+    "like unlike while when where since using following extending original vanilla standard " +
+    "classic classical basic plain conventional traditional popular recent"
+  ).split(" "),
+);
+
+/**
+ * #1085: longer names built on an alias of the cited paper that belong to
+ * another work. The contexts themselves have to show it: a capitalised word
+ * right before the alias, not at the start of a sentence, and the longer name
+ * directly followed by a numeric marker group WITHOUT the cited paper's
+ * marker ("Faster R-CNN [27]", "Mask R-CNN [13]" for R-CNN = [11]). A longer
+ * name that is also written with the cited marker, or that is one of the
+ * cited paper's own names or part of its title, is not taken. Without an
+ * inferred marker nothing is.
+ */
+function otherWorkNames(
+  contexts: readonly string[],
+  cited: ClassifyPaperLike,
+  aliases: readonly string[],
+  marker: number | null,
+): string[] {
+  if (marker === null) return [];
+  const title = foldText(str((cited as Record<string, unknown>).title)).toLowerCase();
+  const others = new Set<string>();
+  const own = new Set<string>(aliases);
+  for (const raw of contexts) {
+    if (typeof raw !== "string") continue;
+    const c = foldText(raw);
+    for (const alias of aliases) {
+      if (/ et al$/.test(alias)) continue;
+      const re = new RegExp(
+        `(?<=[^.!?\\s]\\s+)(\\p{L}[\\p{L}\\p{N}-]*)\\s+(${escapeRe(foldText(alias))})\\s*(\\[[^\\]]{1,80}\\])`,
+        "giu",
+      );
+      for (const m of c.matchAll(re)) {
+        const word = m[1] as string;
+        if (!/^\p{Lu}/u.test(word) || NOT_A_NAME_PART.has(word.toLowerCase())) continue;
+        const markers = numericMarkers(m[3] as string);
+        if (markers.length === 0) continue;
+        const name = `${word} ${m[2] as string}`.toLowerCase();
+        if (markers.includes(marker)) own.add(name);
+        else others.add(name);
+      }
+    }
+  }
+  return [...others].filter((n) => !own.has(n) && !title.includes(n));
+}
+
+/**
+ * #1085: `sentence` with the longer names of other works
+ * ({@link CitedIdentity.otherNames}) replaced, so that "a variant of Faster
+ * R-CNN from [39]" no longer names R-CNN. Unchanged when there are none.
+ */
+export function withoutOtherNames(sentence: string, id: CitedIdentity): string {
+  let out = sentence;
+  for (const n of id.otherNames ?? []) {
+    const body = foldText(n).split(/\s+/).map(escapeRe).join("\\s+");
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}-])${body}(?![\\p{L}])`, "giu"), "another work");
+  }
+  return out;
 }
 
 /** Every numeric marker of a sentence ("[3, 7-9]" -> 3, 7, 8, 9). */
@@ -1024,6 +1094,7 @@ export function citedIdentity(
     marker,
     surname,
     looseAliases: [...legacy, ...names],
+    otherNames: otherWorkNames(contexts, cited, [...legacy, ...names], marker),
   };
 }
 
