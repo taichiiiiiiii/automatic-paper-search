@@ -1638,7 +1638,7 @@ export function claim(s: PublisherState, ctx: RuleContext, channel?: unknown): R
  * publish, another request) and deferred it, which counted against that
  * item's 30-minute defer limit and left its own item to expire. Prod
  * publish items only (400 for any other target, before anything is
- * touched); the channel must be open (today it never is: STAGE3_CHANNELS).
+ * touched); the channel must be open (#1082: for this kind it is).
  * The §4.2 order still holds: a claimable rollback goes first
  * (`rollback_first`), one lease at a time (`busy`). No item / not claimable
  * yet (`not_before`, a hold) answers `item: null` with the reason: nothing
@@ -2127,9 +2127,9 @@ function useTipBinding(
  * has no verify form and stays refused on prod. A rollback's Vr is outside
  * this rule as before #1054 (D-57-38): the prod rollback job that brings it
  * under its own rule (D-57-25 (2)) is a later PR, needed before prod opens.
- * Shadow never takes the proof (400) and is unchanged. The prod channel
- * itself stays closed by STAGE3_CHANNELS (publisher-object.ts), the commit
- * client's ref guard and the job inputs; this rule is what holds once they open.
+ * Shadow never takes the proof (400) and is unchanged. Which
+ * ops take prod at all is publisher-object.ts's (#1082: the operator's publish
+ * job's only); this rule is what holds for the versions it registers.
  */
 export const VERIFY_PROVENANCE_SCHEMA = "publisher-verify-provenance-v1";
 /** D-57-3 ★a: a request fails (and is told so) 30 min after it started. */
@@ -5133,7 +5133,7 @@ function prodRollbackRow(v: VersionRow | undefined) {
  * `prod_rollback_inspect`, writes nothing — the dry run uses it alone).
  * With `lease_id`: the job's own leased item (after the claim) — refuses a
  * stale lease or another item. Refusals: the channel is closed
- * (`channel_not_allowed`, today always: STAGE3_CHANNELS), not a prod
+ * (`channel_not_allowed`, today always: STAGE3_CHANNELS, #1082 too), not a prod
  * record, not reverting, the item gone, another lease runs it.
  */
 export function prodRollbackInspect(

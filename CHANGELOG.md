@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 本番の公開を、運用者の公開の仕事にだけ開く（merge が開ける操作。Refs #1082）
+
+- `POST /api/publisher-jobs/prod-publish` の `apply: true` が、develop にまだ無いテーマを 1 件公開できる。既定は今まで通り確かめだけ。Publisher の DO が prod を受けるのは、この仕事の 3 つの操作（公開の依頼の記録・その依頼の受け取り・その lease での commit の確かめ）だけ。
+- 本番のロールバック・取り込み・作り直し・指し先の公開の読み・Pages Function は断ったまま。影の答えと記録は同じ。
+- 閉じるのは 1 手（この PR の revert か `PUBLISHER_ENABLED` を外す）。途中の依頼がどう終わるかを runbook の表とテストに書いた。
+- runbook: 通し練習 A で分かった 5 つの直し。design 57 §19.8.11、D-57-45。
+- 本番の戻し方を「git が先」に変えた（オーナーの決定、2026-12-28、D-57-46）: develop で App の commit を revert するか、集計が後で変わっていれば取り下げの PR を出し、いつもの `pages.yml` で出し直す。練習 B は行わず、公開の前提から外した。`pages-rollback.yml` は直してあるが本番では未確認の予備として残す。
+- runbook に、revert できるかの見分け方、出し直しの確かめ方、時間の見込み、戻すときに止まる所（取り下げの途中のテーマの依頼・同じテーマの再依頼・Publisher の記録）を書いた。
+
 ### Fixed — データセットの名前の「Extended」を、「発展させた」という言葉と読み違える（LEAF → FedProx の誤った「発展」。Refs #1092）
 
 - 「Federated Extended MNIST」のように、固有名詞の一部として大文字で書かれた Extended は、「発展させた」の手がかりとして数えない。文頭、題名の書き方の見出し、「We Extended」「our Extended」、すべて大文字の文、小文字の extended は、これまでどおり手がかりにする。

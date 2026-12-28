@@ -6,7 +6,7 @@
 // `container_verdict_unprotected`. Every check runs at register; the ones
 // that do not depend on time also at the flip and the out-of-lease repair.
 // The prod channel is opened here by injecting `channels` only: the DO's
-// real channels stay STAGE3_CHANNELS (prodClosed1054.test.ts).
+// real channels are pinned in prodScope1082.test.ts.
 // Paths come from SERVED_EXACT_PATHS (this test reads no repo file).
 
 import { SERVED_EXACT_PATHS } from "@paperpilot/core/served-paths";

@@ -683,6 +683,8 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 | D-57-42 | #1070 の形と時期（§19.8） | ★ a. 案 A を段階 5 の前に作る / b. 今作る / c. 作らず人の PR だけ | **★ a を採用**（2026-12-28） | a |
 | D-57-43 | prod の rebuild の Container の形（§19.8） | ★ a. ingest の形＋ingest 用の証 / b. verify の形を広げて兼ねる | **★ a を採用**（2026-12-28） | a |
 | D-57-44 | 自動の公開を起こす所（§19.8） | ★ a. Workflows / b. 別の DO の alarm / c. Queues | **★ a を採用**（2026-12-28） | a |
+| D-57-45 | prod の channel をどう開けるか（#1082、§19.8.11） | ★ a. 公開の仕事だけの一覧 `PROD_PUBLISH_CHANNELS` を足し、DO ではその仕事の 3 つの op だけがそれを見る / b. `STAGE3_CHANNELS` に prod を足す | **★ a**（オーナーの承認で merge する） | b は 1 語で済むが、同じ定数が prod のロールバック・全体の `claim`・取り込み・rebuild・指し先の読みも開く。ロールバックを始めると `*` の hold が立ち、進める仕事の入口が無い。a は開く範囲がコードで読め、閉じるのは PR の revert だけ |
+| D-57-46 | この段で本番をどう戻すか（#1082、§19.8.6・§19.8.11） | ★ a. git が先: develop で revert か取り下げの PR、いつもの `pages.yml` で出し直す。`pages-rollback.yml` は本番で未確認の予備 / b. 練習 B で `pages-rollback.yml` を確かめてから、それに頼る | **a**（オーナーの決定、2026-12-28） | 運用が git なので、develop と本番がずれない。b の戻しは次の自動の公開で消える（#1079）。a の代償は時間で、CI と `pages.yml` を足して 20〜30 分の見込み |
 
 ---
 
@@ -1057,7 +1059,7 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 | `not_fast_forward`（develop が T の後に動いた） | develop の ref | なし（ref は動かない）。新しい build が要る |
 | V の記録がまだ（`manifest_missing` など） | 証 | なし。item を返す（retry、3 回まで） |
 
-**本番を開けるときに変える場所**（この一覧の外は変えなくてよい。どれも review する PR で、env・secret・依頼では開かない）:
+**本番を開けるときに変える場所**（この一覧の外は変えなくてよい。どれも review する PR で、env・secret・依頼では開かない。**最初の公開の段の実際の開け方は §19.8.11**: 1・2 は公開の仕事だけの別の定数にし、4 は閉じたまま）:
 
 1. `apps/api/src/durable/publisher-object.ts` の `STAGE3_CHANNELS`（DO が prod の op を受ける）。
 2. `apps/api/src/publisher/prod-publish.ts` の `deps.channels` の既定（今は `STAGE3_CHANNELS`）。`prod-commit.ts` はこの値を受け取るだけ。
@@ -1180,7 +1182,7 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 - **始め方**: 運用者だけ。入力 `{channel: "prod", rollback_id, apply?}`。既定は**確かめだけ**（dry run: DO・prod の bucket・GitHub を読むだけ、read の token、答えは `ok: false, stage: "dry_run"` と計画。成功とは読めない）。cursor・新しさ・object のバイトも `apply` と同じに確かめる。`apply: true` のときだけ書く。`rollback_id` の代わりに `to_version_id`（と `bad_version_ids`・`slug`）を渡すと、**始める前**の計画を答える（指し先は動かない。`rollback` が断るものは同じ code で断る。`apply` は `preview_never_applies`）。
 - **計画**: T（develop の先端）と Vp の配るパスを全部比べる。戻すテーマ（記録の `slug`、無ければ悪い版のテーマ）と集計は Vp のバイトに戻す。ただし集計は、T のものが Vp か一番新しい悪い版と同じときだけ（ほかの人が変えていれば `stuck`）。テーマのファイルも同じ（§19.7.9）。戻すテーマで Vp に無いファイル（悪い版が足した）→ そのテーマを `held`（人の PR で消す、D-57-16）。監査済みテーマの `lineage.json` → `stuck`。Vp にあって develop で消えた → `stuck`。それ以外のパスの違い → `stuck`（後の別テーマの公開・bot の commit を巻き戻さない）。違いが無ければ `unchanged`。
 - **develop は fast-forward だけ**: Vr は `[T]` の 1 親、`PATCH` は `force: false`（prod の commit の client、#1058）。
-- **GitHub が公開した版（最初の Cloudflare の公開より前）へは戻せない**: DO の行が無いので `rollback` が断る（行があっても固定した digest が無ければ `target_not_published`）。その版へ戻すのは今まで通り `pages-rollback.yml`（runbook）。
+- **GitHub が公開した版（最初の Cloudflare の公開より前）へは戻せない**: DO の行が無いので `rollback` が断る（行があっても固定した digest が無ければ `target_not_published`）。その版へ戻すのは git（develop の revert）。予備は `pages-rollback.yml`（runbook、D-57-46）。
 
 **状態と途中で止まったとき**:
 
@@ -1225,13 +1227,13 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 
 ### 19.8 本番の公開を始めるまでに残る最小の部品（#1070・#1067・#1058、設計だけ）
 
-設計の記録で、コード・スイッチ・本番は変えていない。基準は develop `5157e7f7` と PR #1069（2026-12-28 にマージ済み）。**推奨（★）はどれも 2026-12-28 に採用した**（オーナーの「推奨で進めて」。開ける前なら変えられる）。練習 B の時間と、開ける PR の承認だけはオーナーを待つ。
+設計の記録で、コード・スイッチ・本番は変えていない。基準は develop `5157e7f7` と PR #1069（2026-12-28 にマージ済み）。**推奨（★）はどれも 2026-12-28 に採用した**（オーナーの「推奨で進めて」。開ける前なら変えられる）。開ける PR の承認と最初のテーマだけはオーナーを待つ（練習 B は同じ日にオーナーが「行わない」と決めた。D-57-46）。
 
 #### 19.8.1 結論
 
 1. **最初の本番の公開は「書くのは Cloudflare、配るのは今まで通り GitHub の `pages.yml`」で始める（D-57-41 ★a）。** Publisher は develop に App の commit を 1 つ足す。App の push は `pages.yml` を起こし（§9）、全部の検証を通ってから静的なサイトに出る。Pages Function・指し先の公開の読み・Workflows・rebuild の仕事・ロールバックの仕事の入口は、この段では読者に効かないので要らない。
 2. **最初は「develop にまだ無いテーマ」だけに限る。** 段階 4 の対象は新しい分野で、公開済みテーマの作り直しは段階 5。新しいテーマには「戻す前のバイト」が無いので、1 テーマの取り下げは「消す」になり、Publisher は消せない（D-57-15・D-57-16）。つまり **#1070 は最初の公開の前には役に立たない。段階 5 の前まで延ばす。**
-3. 開ける前に残るのは **PR 4 本（うち 1 本は開ける PR）と、影の通し練習 1 回、Pages のロールバックの練習 1 回**（19.8.6）。
+3. 開ける前に残るのは **PR 4 本（うち 1 本は開ける PR）と、影の通し練習 1 回**（19.8.6）。Pages のロールバックの練習は行わない（D-57-46）。
 4. #1070 の形は、verify の形に「公開済みの版から取った 1 テーマ」という入力を足す案 A を採る（D-57-42）。rebuild は ingest の形を使う（D-57-43）。**同じ形 1 つで両方は賄えない**が、image のコード・egress・証の読み手・commit の道は共有できる。
 
 **この段で得られないもの**: 速さ。読者に見えるまでは、V の判定まで（L2' の実測の中央値 305.9 s）に `pages.yml`（40 本の中央値 5.7 分・p95 7.0 分、§9.3）が続くので、今の GitHub の道（同じテーマで約 11.5 分）と同じくらいの見込み。目標の 5 分は R2 から配る次の段（19.8.7）で見る。この段の目的は、本物の証・develop への書き込み・知らせを、読者への道を変えずに 1 回ずつ確かめること。
@@ -1367,12 +1369,12 @@ tip_rebase_proof {
 | 2 | **公開の仕事の取り違えを直す**（#1067 の 2026-12-28 のコメントの 1・2・4）: GitHub が落ちている間は失敗にせず待つ、commit 中の依頼を lease の回数で失敗にしない、答えの名前を直す | S | 0（1 と並べてよい） | できる | 要らない（テスト） |
 | 3 | **runbook**: 最初の公開の手順、マージを止める窓、`pages.yml` が起きないときの手の実行、取り下げの手順、§19.7.5 の一覧の書き直し | S | 1・2 | できる | 要らない |
 | A | **練習 A（影、公開なし）**: 今の develop の image で、develop に無いテーマの A と V を動かし、その本物の記録に 1 の「確かめだけ」をかける。証の規則はまだ本物の記録で一度も動いていない | — | 1・2、pipeline の配備、`PIPELINE_ENABLED` を入れて終わったら消す | — | これが練習 |
-| B | **練習 B（本番）**: `pages-rollback.yml` を 1 回動かして戻す。**この workflow の実行の記録は 0 件**で、この段の戻し方はこれに頼る | — | オーナーの時間 | — | 影ではできない |
-| 4 | **開ける PR**: prod の channel を公開の仕事にだけ開く。prod の `rollback`・指し先の公開の読み・Function は閉じたまま。閉じていることを固定するテストを、開いた範囲を固定するテストに置き換える | S | 1〜3、A・B の合格 | **できない**（これが開ける操作） | 直後に 1 件だけ公開して確かめる |
+| B | ~~練習 B（本番）: `pages-rollback.yml` を 1 回動かして戻す~~ **行わない**（オーナーの決定、2026-12-28、D-57-46）。戻すのは git で行い、この workflow は本番で未確認の予備（実行の記録は 0 件） | — | — | — | — |
+| 4 | **開ける PR**: prod の channel を公開の仕事にだけ開く。prod の `rollback`・指し先の公開の読み・Function は閉じたまま。閉じていることを固定するテストを、開いた範囲を固定するテストに置き換える | S | 1〜3、A の合格 | **できない**（これが開ける操作） | 直後に 1 件だけ公開して確かめる |
 
 **影では確かめられないこと**: App の commit が develop に入って `pages.yml` を起こす所は、最初の 1 件で初めて動く。起きなければ `gh workflow run pages.yml --ref develop` で出せる。
 
-**この段での戻し方**: (1) サイト全体をすぐ戻す = `pages-rollback.yml`。Cloudflare が書いた版も `pages.yml` が配るので、今まで通り記録され、戻し先に選べる。先に develop を直すか止める規則は同じ。(2) 悪いテーマだけを消す = 人の PR で、テーマのディレクトリを消し集計を作り直す。後の公開は残る。(3) 公開そのものを止める = 運用者が呼ばない。GitHub の公開の道はずっと動いている。
+**この段での戻し方**（D-57-46。手順は runbook「最初の本番の公開」の手順 8）: (1) **まず git**。人の PR で、App の commit `X` を revert する。`X` の後に集計 3 つかそのテーマが変わっていれば revert はぶつかるので、テーマのディレクトリを消して集計を作り直す。どちらも merge の push が `pages.yml` を起こし、後の公開は残る。(2) 公開そのものを止める = 運用者が呼ばない。GitHub の公開の道はずっと動いている。(3) 予備 = `pages-rollback.yml`。Cloudflare が書いた版も `pages.yml` が配るので、記録され、戻し先に選べる。直した（#1078）が本番では未確認。先に develop を直すか止める規則は同じ。
 
 **要らない・延ばすもの**
 
@@ -1403,7 +1405,7 @@ tip_rebase_proof {
 | D-57-43 | prod の rebuild の Container の形 | ★ a. ingest の形＋ingest 用の証 / b. verify の形を広げて兼ねる | a |
 | D-57-44 | 自動の公開を起こす所 | ★ a. Workflows / b. 別の DO の alarm / c. Queues | a |
 
-**オーナーだけが決めること**: (1) D-57-41 の順番でよいか（最初の公開は速くならない）。(2) 練習 B の時間（本番が実際に一度戻る）。(3) 開ける PR の承認と、最初に公開するテーマ（公開データが 1 つ増える）。ほかは推奨どおりに進められる。
+**オーナーだけが決めること**: (1) D-57-41 の順番でよいか（最初の公開は速くならない）。(2) 開ける PR の承認と、最初に公開するテーマ（公開データが 1 つ増える）。練習 B は行わないと決まった（D-57-46）。ほかは推奨どおりに進められる。
 
 #### 19.8.9 運用者の入口の実装（#1073、D-57-41 ★a の PR-1、本番は閉じたまま）
 
@@ -1453,3 +1455,53 @@ tip_rebase_proof {
 | 知らせを書く途中 | — | DO の 1 つの transaction なので、状態と知らせは一緒に残るか一緒に消える |
 
 **残り**: rebuild の仕事・ロールバックの入口と知らせ・Workflows・#1070 は作っていない。§19.7.5 の「変える場所」の 1・2・5・6 は開ける PR で行う（4 はこの段では閉じたまま、3 は §19.8.9 で済み、7 は §19.8.6 の順に読み替える）。
+
+#### 19.8.11 本番の公開を、運用者の公開の仕事にだけ開く（#1082、D-57-45。オーナーの承認で merge する）
+
+**この PR を merge することが、本番を開ける操作**。merge の後も、運用者が `apply: true` を送るまで何も公開されない。
+
+**開け方**: `STAGE3_CHANNELS`（影だけ）は変えない。公開の仕事だけの定数 `PROD_PUBLISH_CHANNELS`（`publisher-object.ts`）を足し、仕事とその route の呼び出し、DO の 3 つの op だけが読む。env・secret・依頼の本文では開かない。
+
+| channel を見る所 | 前 | 後 |
+|---|---|---|
+| 公開の仕事 `runProdPublish`・route の `apply: true` | 断る（`prod_channel_closed`） | **開く** |
+| develop の client（`ProdCommitClient`・`assertProdWrite`） | 作れない | **公開の仕事からだけ**作れる（ロールバックの仕事からは作れないまま） |
+| DO `enqueue_container` | 400 | **`kind: "publish"` だけ開く**。取り込み・rebuild・rollback は 400 |
+| DO `claim_request` | 400 | **`kind: "publish"` だけ開く**。`rollback` は 400 |
+| DO `ref_observed` | 400 | **prod の公開の item の lease のときだけ開く**。影の lease で prod を名指すと 400（channel は本文の値なので、lease を見ないと影の仕事が prod の commit の行方を決められる） |
+| DO `enqueue`（公開の op）・`claim`（channel あり） | 400 | 400 |
+| DO `claim`（channel なし） | prod の item は渡さない | 同じ（prod の item が先頭の間は `channel_not_allowed` で空。影の仕事は `shadow` を名指すので待たされない） |
+| DO `rollback`・`clear_rollback_hold`・`mark_rollback_stuck`・`retry_rollback` | 400 | 400 |
+| DO `prod_rollback_inspect`（記録・計画） | 409 | 409 |
+| DO `pointer_read`・Worker の `PublisherPointer`（`POINTER_READ_CHANNELS`）・Pages Function（`SERVING_CHANNELS`） | 400・素通し | 同じ |
+| ロールバックの仕事 `runProdRollback`（route なし） | `prod_channel_closed` | 同じ |
+| DO `state` の `holds` | 影だけ | 同じ |
+| DO `prod_publish_inspect`（読むだけ） | 答える | 同じ |
+
+**channel を見ない所**（前から同じ。prod の行ができると働く）: lease で縛る op（登録・ledger・`prepare_commit`・`ref_updated`・`flip`・`done`・`defer`・`abandon`・`extend`・`exclude_theme`）は item の channel に従う。prod の lease は `claim_request` だけが渡す。5 分ごとの alarm は、期限切れの依頼を失敗にし、`committed` の版を修復で切り替える。毎日の検査は develop の App の commit を台帳と照合する。
+
+**影**: 同じ手順の答えと DO の行が、閉じている DO と 1 バイトも違わないことをテストで比べる。
+
+**固定するテスト**: `prodScope1082.test.ts`（`prodClosed1054.test.ts` の後継。開いた 3 つ以外の固定は全部残し、DO の全部の op を「channel を名指すか」で分けた一覧に、新しい op が載っていなければ落ちる）、`prodPublishRoute1073.test.ts`（本番の定数のまま route から公開 1 回・閉じ直し）、`test/bundle/prod-scope.mjs`（ビルドした束を動かす）。
+
+**閉じる**: revert か `PUBLISHER_ENABLED` を外す（1 手）。途中の依頼の行方の表は runbook「公開の入口を閉じる」。lease の後の op は channel を見ないので、始まった 1 件は途中で断られない。閉じている間に行方が決まらないのは「develop を更新したが DO がまだ知らない」だけで、知らせが出て人が決める。
+
+**読むだけの確かめ（2026-12-28）**
+
+| 確かめたこと | 結果 |
+|---|---|
+| develop の規則 | ruleset は `deletion`・`non_fast_forward` だけ、branch protection は無し。必須のレビュー・検査・更新の制限は無いので、App の fast-forward を断る規則は無い |
+| App の権限 | `contents: write`・`metadata: read`。App は `cf/shadow` を同じ API（ref の PATCH）で進めた記録がある（2026-12-26）。**develop への書き込みは最初の 1 件で初めて動く** |
+| 本番のバケット | 動いている Worker の版に `PROD_RELEASES_BUCKET` → `paperpilot-releases-prod` がある。**書き込みは最初の 1 件で初めて動く** |
+| `pages.yml` が起きるか | `push`・develop・`data/published/**`。GitHub の docs は、`GITHUB_TOKEN` の出来事は workflow を起こさず、App の installation token なら起こせると書く（[Triggering a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)）。App の `cf/shadow` の更新は GitHub の記録で `push`。`pages.yml` の配備の environment は develop の枝だけを求め、だれが起こしたかは見ない。同じ push で `data-audit`・`e2e` も起きる（`GITHUB_TOKEN` の bot の commit では起きなかった） |
+| 修復の alarm | 今 prod の行は 0 件。修復が切り替えるのは公開の仕事が作り、証・鮮度・目録・台帳の条件を全部満たす版だけ。断ると rebuild の item が 1 つ残る（実行する仕事はまだ無い） |
+| 毎日の検査・見張り | 正しい公開では新しい行は出ない（台帳にあり、親は T、パスは P の中、mode は 100644）。出うる行は `prod_request_failed`・`prod_commit_unresolved`・`prod_commit_superseded`・`ref_before_manifest`・`abandoned_commit_on_ref` |
+
+**戻し方を git に決めた（オーナーの決定、2026-12-28、D-57-46）**: 練習 B は行わない。コードと記録で確かめたこと（今の公開の形でテーマを外した記録はまだ無い）:
+
+- **動く**: 人の PR の merge は `pages.yml` を起こす（#1083 の merge → run 52306913931）。`pages.yml` は全部の検査の道だけを通り、known-good と比べない。毎日の検査は App の commit と台帳だけを見るので、人の revert では新しい行を出さない。次の公開の版の順番の検査（`cursor`・`pointer_base` の子孫か）は、履歴を書き換えないので通る。
+- **revert だけでは済まないとき**: 集計 3 つは全テーマで 1 つ。テーマを初めて足した commit 13 個と、その後に集計を変えた commit の組 621 通りの全部で、revert は `lineage-quality-v1.json` でぶつかった（`git merge-tree` で計算だけした）。このときは取り下げのかたまりを使う。
+- **残る穴**（どれもコードの変更が要り、この PR では直さない。手順書に避け方を書いた）: (1) 取り下げの merge から本番の記録までの間、`theme-on-demand` の data-only の検査は、記録された版との差をテーマの削除とみなし、関係の無いテーマの依頼も落としうる（`dataOnlyCheckCli.ts`）。(2) 取り下げたテーマをだれかが頼むと、また作られて公開される（抑止リストが無い。design 51 の C4）。(3) DO の `pointer.prod` は取り下げた版を指したまま。R2 から配る段（19.8.7）の前に、取り込みで今の develop に合わせる。
+- 見張りの `themes:drop` は 1 回だけ知らせうる（次の日から新しい数が基準）。
+
+**merge の前の条件**: オーナーの承認、最初のテーマの決定、新しい head の CI が緑、手での merge。merge の後は、ゲートのずれの集合のファイル（`publisher-object.ts`・`rules.ts`）が変わるので、`pipeline-deploy.yml` の成功を待ってから手順を始める。

@@ -43,7 +43,7 @@
  * `prod_channel_closed` before any DO, R2 or GitHub call. Nothing in src
  * calls this function, the DO refuses every prod rollback (`rollback`,
  * `prod_rollback_inspect`: STAGE3_CHANNELS) and the develop client throws
- * unless given the prod channel (prod-commit.ts). prodClosed1054.test.ts and
+ * unless given the prod channel (prod-commit.ts). prodScope1082.test.ts and
  * the CI bundle check pin all of it.
  */
 

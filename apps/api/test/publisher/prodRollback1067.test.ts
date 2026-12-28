@@ -5,7 +5,7 @@
 //
 // The prod channel is opened ONLY by test-only injection (the DO's and the
 // job's `channels`). Production code passes neither: the first describe pins
-// the defaults (prodClosed1054.test.ts pins that nothing in src reaches it).
+// the defaults (prodScope1082.test.ts pins that nothing in src reaches it).
 //
 // Paths are built from SERVED_REPO_PREFIX / SERVED_EXACT_PATHS (this test
 // reads no repo file, so it stays out of the gate's data-only selection).

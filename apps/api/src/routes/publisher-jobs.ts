@@ -47,10 +47,10 @@
 // the same gates, body `{request_id, request_slug, slot, run_id, manifest_key,
 // apply?}`: one call of the prod publish job (src/publisher/prod-publish-call.ts).
 // Without `apply: true` it only checks (reads the shadow bucket, GitHub and
-// one read-only DO op; writes nothing; works while prod is closed; never
-// `ok: true`). `apply: true` runs the job once; while prod is closed
-// (STAGE3_CHANNELS, a code constant no env, secret or body reaches) it
-// answers 409 `prod_channel_closed` before any DO, R2 or GitHub call. Each
+// one read-only DO op; writes nothing; never `ok: true`).
+// `apply: true` runs the job once: the one way to write prod (#1082,
+// PROD_PUBLISH_CHANNELS, a code constant no env, secret or body reaches; closed
+// again it answers 409 `prod_channel_closed` before any outside call). Each
 // `apply` leaves two audit lines in the Worker's log (ids and codes only).
 //
 // POST /api/publisher-jobs/ingest (#964, PR8e-3b, D-56-16 ★a) — a GitHub

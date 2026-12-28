@@ -106,8 +106,8 @@
   // #963 4 (stage 4 prerequisite): PROD_RELEASES_BUCKET is the prod
   // channel's own private bucket (no public access, no r2.dev URL). Only this
   // config binds it — never wrangler.pipeline.jsonc — so the pipeline Worker
-  // (and the Container behind it) cannot write prod releases. Stage 3 never
-  // reads it: the prod channel is not enabled (STAGE3_CHANNELS = shadow), and
+  // (and the Container behind it) cannot write prod releases. Only
+  // the operator's prod publish job writes it (#1082, PROD_PUBLISH_CHANNELS);
   // the shadow channel keeps RELEASES_BUCKET (src/publisher/manifest-check.ts
   // `releaseBucketOf`).
   "r2_buckets": [

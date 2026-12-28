@@ -175,7 +175,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 
 ## 公開と API
 
-- **サイト:** `apps/web`（Next.js の静的書き出し）を Cloudflare Pages に出します。`pages.yml` → `pages-release.yml` が validate → build → publish（鮮度確認・deploy・smoke を 1 ジョブで）→ record の順に進め、検証した exact SHA だけを公開します。テーマのデータだけの変更は `fast-publish`（読者を守る検査だけを公開前に流し、全検査は公開後に並行）で出します。戻すときは `pages-rollback.yml`（作り直さず、記録済みのデプロイに戻します）。
+- **サイト:** `apps/web`（Next.js の静的書き出し）を Cloudflare Pages に出します。`pages.yml` → `pages-release.yml` が validate → build → publish（鮮度確認・deploy・smoke を 1 ジョブで）→ record の順に進め、検証した exact SHA だけを公開します。テーマのデータだけの変更は `fast-publish`（読者を守る検査だけを公開前に流し、全検査は公開後に並行）で出します。戻すときは develop で revert し、同じ `pages.yml` で出し直します。`pages-rollback.yml`（作り直さず、記録済みのデプロイに戻す）は本番で未確認の予備です。
 - **API:** `apps/api`（Hono on Cloudflare Workers。本番の Worker 名は `paperpilot-themes`）。`POST /api/themes`（テーマ依頼）、`GET /api/themes/status?request_id=<id>`（依頼に対応する run の状態。失敗・取消を画面に知らせる）、`GET /api/health`（受付状態の確認）。KV の `accepting` で受付を止められ、`origin_allowlist` で呼び出し元を絞ります。回数制限は Durable Object で正確に数えます（IP ごとに 5 件/時、全体で 10 件/時・40 件/日）。
 - **旧 URL:** GitHub Pages には転送ページ（`legacy/redirect/`、`legacy-redirects.yml`）を置き、クエリと `#` を保って新しい URL に送ります。
 - 本番の値は `packages/core/src/site/config.ts` にあります（Pages プロジェクト `paperpilot`、公開 origin `https://paperpilot.pages.dev`）。テーマのページは `/themes/?theme=<slug>` で、ブラウザー側で描きます。

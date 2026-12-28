@@ -108,8 +108,17 @@ import {
 } from "../publisher/rules.js";
 
 export const PUBLISHER_INSTANCE_NAME = "publisher";
-/** Stage 3 writes the shadow channel only (§1.1); prod arrives with stage 4. */
+/** Every op's channels but the prod publish job's three (below): shadow only (§1.1). */
 export const STAGE3_CHANNELS: readonly Channel[] = ["shadow"];
+/**
+ * #1082 (stage 4, design 57 §19.8.11, D-57-45): the operator's prod publish
+ * job, and nothing else. Read in three places: the job and its route call
+ * (prod-publish.ts, prod-publish-call.ts) and `publishCtx` below, for the
+ * three channel-checked DO ops that job sends. Every other op, the prod
+ * rollback job, the pointer read and the Pages Function keep their own
+ * shadow-only lists. Closing again = reverting the PR that added this.
+ */
+export const PROD_PUBLISH_CHANNELS: readonly Channel[] = ["shadow", "prod"];
 export const PUBLISHER_OPS = [
   "enqueue",
   "claim",
@@ -175,9 +184,9 @@ export const PUBLISHER_INTERNAL_OPS = [
   // #1012 (PR8f-1, D-57-30): only the `PublisherPointer` entrypoint (the Pages Function's
   // service binding) calls it; read-only, answers `{version_id, manifest_key}` only.
   "pointer_read",
-  // #1065: only the stage-4 prod publish job (prod-publish.ts; it stops before this call
-  // while prod is closed) calls it: the claim of ITS request's prod item. Prod only, so with STAGE3_CHANNELS = shadow it
-  // answers 400 `channel_not_allowed` and touches nothing.
+  // #1065: only the prod jobs call it: the claim of THEIR own prod item. #1082: open for
+  // `kind: "publish"` (prod-publish.ts); a rollback's claim still answers 400
+  // `channel_not_allowed` and touches nothing.
   "claim_request",
   // #1067: only the stage-4 prod rollback job (prod-rollback.ts, unreachable from src) calls
   // it: a read of one prod rollback record and its rows, or (by `to_version_id`) of what a
@@ -290,6 +299,7 @@ export interface PublisherDeps {
    * PROD_RELEASES_BUCKET).
    */
   reader?: ReleaseReader | null;
+  /** Tests: the channels of EVERY op, the publish job's too (default: the two constants above). */
   channels?: readonly Channel[];
 }
 
@@ -302,6 +312,7 @@ export class Publisher {
   private readonly newId: () => string;
   private readonly readers: Readonly<Record<Channel, ReleaseReader | null>>;
   private readonly channels: readonly Channel[];
+  private readonly publishChannels: readonly Channel[];
   private state: PublisherState = emptyPublisherState();
   private persisted: Map<string, string> = new Map();
   private readonly ready: Promise<void>;
@@ -319,6 +330,7 @@ export class Publisher {
             prod: releaseReaderFromBucket(releaseBucketOf(env, "prod")),
           };
     this.channels = deps.channels ?? STAGE3_CHANNELS;
+    this.publishChannels = deps.channels ?? PROD_PUBLISH_CHANNELS;
     this.ready = state.blockConcurrencyWhile(async () => {
       await this.reload();
       if ((await this.storage.getAlarm()) === null) {
@@ -329,6 +341,21 @@ export class Publisher {
 
   private ctx(): RuleContext {
     return { now: this.now(), newId: this.newId, channels: this.channels };
+  }
+
+  /** #1082: PROD_PUBLISH_CHANNELS when this call can only be the publish job's, else `ctx()`. */
+  private publishCtx(publish: boolean): RuleContext {
+    return publish ? { ...this.ctx(), channels: this.publishChannels } : this.ctx();
+  }
+
+  /**
+   * #1082: the lease is a prod publish item's (only `claim_request` gives one).
+   * `ref_observed` names its channel in the body, so without this a shadow
+   * job's lease could settle prod's commits.
+   */
+  private holdsProdPublish(lease: unknown): boolean {
+    const item = leasedItem(this.state, lease, this.now());
+    return item !== null && item.channel === "prod" && item.kind === "publish";
   }
 
   /** Memory := storage (start-up, and after a failed write on the async API). */
@@ -459,13 +486,15 @@ export class Publisher {
         return this.apply((s) => enqueue(s, this.ctx(), body as unknown as EnqueueRequest));
       case "enqueue_container":
         return this.apply((s) =>
-          enqueue(s, this.ctx(), body as unknown as EnqueueRequest, { container: true }),
+          enqueue(s, this.publishCtx(body.kind === "publish"), body as unknown as EnqueueRequest, {
+            container: true,
+          }),
         );
       case "claim":
         // #1073: the shadow jobs name their channel; omitted = every channel, as before.
         return this.apply((s) => claim(s, this.ctx(), body.channel));
       case "claim_request":
-        return this.apply((s) => claimRequest(s, this.ctx(), body));
+        return this.apply((s) => claimRequest(s, this.publishCtx(body.kind === "publish"), body));
       case "extend":
         return this.apply((s) => extendLease(s, this.ctx(), lease));
       case "register_version":
@@ -497,7 +526,9 @@ export class Publisher {
       case "ref_updated":
         return this.apply((s) => refUpdated(s, this.ctx(), lease, body as never));
       case "ref_observed":
-        return this.apply((s) => refObserved(s, this.ctx(), lease, body as never));
+        return this.apply((s) =>
+          refObserved(s, this.publishCtx(this.holdsProdPublish(lease)), lease, body as never),
+        );
       case "abandon":
         return this.apply((s) => abandonVersion(s, this.ctx(), lease, body as never));
       case "flip":

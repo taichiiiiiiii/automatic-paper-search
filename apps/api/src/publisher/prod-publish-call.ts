@@ -8,18 +8,18 @@
  * The dry run answers what `apply` would find: the proof (V's DO-written
  * records), the new-theme rule, the cursor, T's freshness, the changed files.
  * It reads the shadow bucket, GitHub (a `contents: read` token) and the DO
- * (one read-only op) and writes nothing, so it works while the prod channel
- * is closed. Its answer is always `ok: false, stage: "dry_run"`; `error` is
+ * (one read-only op) and writes nothing, so it works on a closed channel
+ * too. Its answer is always `ok: false, stage: "dry_run"`; `error` is
  * `dry_run` when nothing stands in the way, else the refusal's code.
  *
  * `apply` runs the job ONCE (never the 45-minute driver). A `retry` or a
  * `deferred` answer means: send the same body again; the DO holds the state
- * (§19.7.5, §19.7.7). While prod is closed the job itself refuses before any
- * DO, R2 or GitHub call. The channels are the job's own constant; the route
- * passes none.
+ * (§19.7.5, §19.7.7). The channels are the job's own constant
+ * (PROD_PUBLISH_CHANNELS, open since #1082); the route passes none. Closed
+ * again, the job itself refuses before any DO, R2 or GitHub call.
  */
 
-import { type PublisherBackend, STAGE3_CHANNELS } from "../durable/publisher-object.js";
+import { PROD_PUBLISH_CHANNELS, type PublisherBackend } from "../durable/publisher-object.js";
 import { withPublisherJobToken } from "./app-config.js";
 import { GitHubReader } from "./commit-client.js";
 import { proveVerifyProvenance } from "./prod-provenance.js";
@@ -122,7 +122,7 @@ export async function runProdPublishCall(
     return { ok: false, stage: "input", error: codeOf(err).code, request_id: null };
   }
   const { apply, input } = call;
-  const open = (deps.channels ?? STAGE3_CHANNELS).includes("prod");
+  const open = (deps.channels ?? PROD_PUBLISH_CHANNELS).includes("prod");
   if (!apply) return withoutKeys(await dryRun(deps, input, open));
   const audit = deps.audit ?? ((line: string) => console.log(line));
   const what = `publisher prod-publish apply: ${input.request_id} theme=${input.request_slug} run=${input.run_id}`;
