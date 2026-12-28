@@ -203,6 +203,12 @@ export function recordDailyCheck(
       first_seen_at: prev?.first_seen_at ?? ctx.now,
       last_seen_at: ctx.now,
     } satisfies StoredDailyFinding;
+    // #1067 (the #1068 review): a late landing this check found first is told —
+    // a later prod claim that finds it too adds nothing, also after the ack.
+    if (f.kind === "abandoned_commit_on_ref" && f.sha !== null) {
+      const v = s.versions[s.ledger[f.sha]?.version_id ?? ""];
+      if (v?.channel === "prod") v.landed_alerted_at ??= ctx.now;
+    }
   }
   // Bounded: drop the oldest open findings beyond the cap, and say so (sticky too).
   const open = Object.values(s.daily_findings).sort(
