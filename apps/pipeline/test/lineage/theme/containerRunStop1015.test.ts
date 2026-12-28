@@ -9,10 +9,16 @@
  * local run, a start without `gate` and the ingest / replay / verify forms
  * go on whatever the kernel. Every request goes through the stubbed global
  * fetch, so the recorded list is all the run asked for.
+ *
+ * The last block is the Worker's side of that summary (#1015 review): the
+ * real `main` posts it, and apps/api's `parseRunSummary` (run-result.ts) and
+ * the run-result intercept must take both forms as sent.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { getRepoRoot } from "@paperpilot/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gateVerdictSummary } from "../../../src/lineage/theme/containerGate.js";
 import {
@@ -34,6 +40,7 @@ import {
 
 vi.setConfig({ testTimeout: 60_000 });
 
+const REAL = getRepoRoot();
 const URL_ = "http://run-result.paperpilot.internal/v1/summary";
 /** 2-7 are the theme CLI's, 8 is the Pacer's (EXIT_PACER_FATAL). */
 const STOPPED = 9;
@@ -191,5 +198,83 @@ describe("#1015 3: every run the #947 refusal does not cover goes on", () => {
     const candidate = await run({ ...CANDIDATE, [RUN_RESULT_URL_ENV]: URL_ }, "x64-vnni");
     expect(candidate).toEqual({ code: 0, seen: ["child", "prepare"] });
     expect(stderr).not.toContain("stopped");
+  });
+});
+
+describe("#1015 3 (review): the stopped run's summary is one the Worker takes", () => {
+  /** apps/api's side of the run-result channel: the Worker stores exactly
+   * what `parseRunSummary` returns and answers 400 to anything else. Read by
+   * path, like containerRelease890.test.ts reads run-release.ts. */
+  const worker = async () =>
+    (await import(
+      /* @vite-ignore */ pathToFileURL(join(REAL, "apps/api/src/pipeline/run-result.ts")).href
+    )) as {
+      parseRunSummary(value: unknown): unknown;
+      handleRunResult(
+        request: Request,
+        props: unknown,
+        deliver: (
+          props: { doId: string; runId: string },
+          summary: unknown,
+        ) => Promise<{ ok: true } | { ok: false; error: string }>,
+      ): Promise<Response>;
+    };
+  const forms = [
+    ["publish", GATE],
+    ["candidate", CANDIDATE],
+  ] as const;
+
+  for (const [form, env] of forms) {
+    it(`${form} form: what main posted parses (not null) and comes back as sent`, async () => {
+      const { parseRunSummary } = await worker();
+      await run({ ...env, [RUN_RESULT_URL_ENV]: URL_ }, "x64-maddubs");
+      expect(summaries).toHaveLength(1);
+      const parsed = parseRunSummary(summaries[0]);
+      expect(parsed).not.toBeNull();
+      // every value as sent: nothing dropped, nothing added
+      expect(parsed).toEqual(summaries[0]);
+    });
+  }
+
+  it("the publish form carries the gate's own `no_output` answer; the candidate form has no verdict", async () => {
+    const { parseRunSummary } = await worker();
+    await run({ ...GATE, [RUN_RESULT_URL_ENV]: URL_ }, "x64-maddubs");
+    expect(parseRunSummary(summaries[0])).toMatchObject({
+      exitCode: STOPPED,
+      gate_verdict: gateVerdictSummary(null, 0, "no_output"),
+    });
+    await run({ ...CANDIDATE, [RUN_RESULT_URL_ENV]: URL_ }, "x64-maddubs");
+    expect(parseRunSummary(summaries[1])).not.toHaveProperty("gate_verdict");
+  });
+
+  it("the Worker's intercept stores the posted body as is (204, then deliver) for both forms", async () => {
+    const { handleRunResult } = await worker();
+    for (const [form, env] of forms) {
+      let body = "";
+      vi.stubGlobal("fetch", (async (url: string | URL | Request, init?: RequestInit) => {
+        if (new URL(String(url)).pathname === "/v1/summary" && typeof init?.body === "string")
+          body = init.body;
+        return new Response(null, { status: 204 });
+      }) as typeof fetch);
+      expect(await run({ ...env, [RUN_RESULT_URL_ENV]: URL_ }, "x64-maddubs")).toEqual({
+        code: STOPPED,
+        seen: [],
+      });
+      const delivered: unknown[] = [];
+      const res = await handleRunResult(
+        new Request(URL_, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body,
+        }),
+        { doId: "do", runId: "run" },
+        async (_props, summary) => {
+          delivered.push(summary);
+          return { ok: true };
+        },
+      );
+      expect(res.status, form).toBe(204);
+      expect(delivered, form).toEqual([JSON.parse(body)]);
+    }
   });
 });
