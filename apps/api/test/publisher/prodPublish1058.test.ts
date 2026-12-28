@@ -40,6 +40,7 @@ import {
   runProdPublish,
 } from "../../src/publisher/prod-publish.js";
 import {
+  defer,
   emptyPublisherState,
   enqueue,
   GATE_IDS,
@@ -48,6 +49,7 @@ import {
   type PublisherState,
   type RuleContext,
   tick,
+  unresolvedCommits,
   type VersionRow,
 } from "../../src/publisher/rules.js";
 import type { ReleaseBucket } from "../../src/publisher/shadow-build.js";
@@ -1190,5 +1192,283 @@ describe("#1065: the remaining crash points", () => {
     expect(develop()).toBe(T);
     expect(refWrites()).toEqual([]);
     expect(alerts("job_failed")).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------- #1067
+
+// The #1066 review's lows (design 57 §19.7.7). The constants are written out
+// (5 minutes, 24 hours) so this block also runs against the source before
+// #1067 (the fail-before run).
+const YOUNG_MS = 5 * MIN;
+const WATCH_MS = 24 * 60 * MIN;
+const DEVELOP_REF_READ = /\/git\/ref\/heads\/develop$/;
+const failedAlerts = () => {
+  for (const kind of ["job_failed", "prod_request_expired", "code_drift_timeout"])
+    expect(alerts(kind), kind).toEqual([]);
+};
+
+describe("#1067: a version in flight is given up only when a look settled it as not on develop", () => {
+  it("the look fails (GitHub 5xx): the job waits, proves nothing, uses no attempt, tells nothing", async () => {
+    seedWorld();
+    crashAt = "ref_updated";
+    await expect(runProdPublish(deps(), input())).rejects.toThrow();
+    revive();
+    clock += 16 * MIN;
+    gh.faults.push({ method: "GET", path: DEVELOP_REF_READ, status: 500, times: 3 });
+    ops = [];
+    for (let i = 0; i < 3; i += 1) {
+      const out = await runProdPublish(deps(), input());
+      expect(out).toMatchObject({
+        ok: false,
+        stage: "job",
+        error: "prod_version_in_flight",
+        item_outcome: "deferred",
+      });
+      clock += MIN;
+    }
+    expect(ops).not.toContain("register_version_internal");
+    expect(ops).not.toContain("ref_observed");
+    const item = Object.values(state().queue).find((i) => i.channel === "prod")!;
+    expect(item.state).toBe("pending");
+    expect(state().requests["req-1"]?.status).not.toBe("failed");
+    failedAlerts();
+    // GitHub answers again: the look finds X, the repair publishes it.
+    const drove = await driveProdPublish(deps(), input(), { sleep: alarmSleep });
+    expect(drove).toMatchObject({ error: "already_published", request: "published" });
+    expect(refWrites()).toHaveLength(1);
+    failedAlerts();
+  });
+
+  it("not found on develop but younger than 5 minutes: stays committing and waits; older: given up, built anew", async () => {
+    seedWorld();
+    gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502 });
+    const first = await runProdPublish(deps(), input());
+    expect(first).toMatchObject({ error: "ref_update_unknown", item_outcome: "deferred" });
+    const v1 = prodVersions()[0]!;
+    expect(v1.state).toBe("committing");
+    clock += YOUNG_MS - MIN;
+    ops = [];
+    const early = await runProdPublish(deps(), input());
+    expect(early).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "prod_version_in_flight",
+      item_outcome: "deferred",
+    });
+    expect(state().versions[v1.version_id]?.state).toBe("committing");
+    // no second proof or register while the first update may still land
+    expect(ops).not.toContain("register_version_internal");
+    expect(refWrites()).toHaveLength(1);
+    clock += 2 * MIN;
+    const late = await runProdPublish(deps(), input());
+    expect(late).toMatchObject({ ok: true, state: "flipped" });
+    expect(state().versions[v1.version_id]?.state).toBe("abandoned");
+    expect(refWrites()).toHaveLength(2);
+    noFailureAlerts();
+  });
+});
+
+describe("#1067: a lost develop answer at minute 28, re-run at minute 31", () => {
+  it("still young: the job waits (no verify_request_expired, no alert); later it is given up and the request fails once", async () => {
+    seedWorld();
+    // claimed at minute 14; the develop update goes out at minute 28 (within the lease)
+    clock = A_START + 14 * MIN;
+    gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502 });
+    const first = await runProdPublish(
+      deps({
+        between: (step) => {
+          if (step === "manifest_written") clock = A_START + 28 * MIN;
+        },
+      }),
+      input(),
+    );
+    expect(first).toMatchObject({ error: "ref_update_unknown", item_outcome: "deferred" });
+    clock = A_START + 31 * MIN;
+    ops = [];
+    const again = await runProdPublish(deps(), input());
+    expect(again).toMatchObject({
+      ok: false,
+      stage: "job",
+      error: "prod_version_in_flight",
+      item_outcome: "deferred",
+    });
+    expect(ops).not.toContain("register_version_internal");
+    expect(state().requests["req-1"]?.status).not.toBe("failed");
+    expect(alerts("job_failed")).toEqual([]);
+    // Past the 5 minutes, not on develop: given up; the request's 30 minutes are over.
+    clock = A_START + 34 * MIN;
+    const late = await runProdPublish(deps(), input());
+    expect(late).toMatchObject({ ok: false, stage: "job", item_outcome: "failed" });
+    expect(alerts("job_failed")).toHaveLength(1);
+    expect(refWrites()).toHaveLength(1);
+  });
+});
+
+describe("#1067: the 30 minutes of waits never fail a request whose version is in flight", () => {
+  it("40 minutes of failed looks: the item waits (no code_drift_timeout, request open); then X is published", async () => {
+    seedWorld();
+    crashAt = "ref_updated";
+    await expect(runProdPublish(deps(), input())).rejects.toThrow();
+    revive();
+    const X = develop()!;
+    clock += 16 * MIN;
+    gh.faults.push({ method: "GET", path: DEVELOP_REF_READ, status: 503, times: 1000 });
+    for (let i = 0; i < 40; i += 1) {
+      const out = await runProdPublish(deps(), input());
+      expect(out, `run ${i}`).toMatchObject({
+        error: "prod_version_in_flight",
+        item_outcome: "deferred",
+      });
+      clock += MIN;
+      await pub.alarm();
+    }
+    const item = Object.values(state().queue).find((i) => i.channel === "prod")!;
+    expect(item.state).toBe("pending");
+    expect(state().requests["req-1"]?.status).not.toBe("failed");
+    failedAlerts();
+    // The tick told the operator meanwhile (the version stayed committing).
+    expect(alerts("prod_commit_unresolved")).toHaveLength(1);
+    gh.faults = [];
+    const drove = await driveProdPublish(deps(), input(), { sleep: alarmSleep });
+    expect(drove).toMatchObject({ driver: "ended", request: "published" });
+    expect(state().requests["req-1"]?.status).toBe("published");
+    expect(develop()).toBe(X);
+    expect(refWrites()).toHaveLength(1);
+    failedAlerts();
+  });
+
+  it("without a version in flight the 30 minutes still end the item (one code_drift_timeout)", () => {
+    const s = emptyPublisherState();
+    const ctx = (now: number): RuleContext => ({
+      now,
+      newId: () => "0123456789abcdef",
+      channels: OPEN,
+    });
+    expect(
+      enqueue(
+        s,
+        ctx(A_START),
+        {
+          kind: "publish",
+          channel: "prod",
+          request_id: "req-1",
+          payload: { slug: "alpha", event_time: iso(A_START) },
+        },
+        { container: true },
+      ).status,
+    ).toBe(200);
+    const item = Object.values(s.queue)[0]!;
+    item.state = "leased";
+    item.lease_id = "l-1";
+    item.lease_until = A_START + 31 * MIN;
+    item.deferred_since = A_START;
+    // a defer at minute 30, through the DO's own rule function
+    const r = defer(s, ctx(A_START + 30 * MIN), "l-1", "code_drift");
+    expect(r.body).toMatchObject({ state: "failed" });
+    expect(s.alerts.map((a) => a.kind)).toEqual(["code_drift_timeout"]);
+  });
+});
+
+describe("#1067: a prod commit given up is watched on develop for 24 hours", () => {
+  it("lands later: the next prod claim finds it, tells once, queues a rebuild", async () => {
+    seedWorld();
+    gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502 });
+    await runProdPublish(deps(), input());
+    const v1 = prodVersions()[0]!;
+    const X1 = v1.publisher_commit!;
+    clock += YOUNG_MS + MIN;
+    expect(await runProdPublish(deps(), input())).toMatchObject({ ok: true });
+    expect(state().ledger[X1]?.state).toBe("not_on_ref");
+    // X1 shows up on develop after all (a late update), under a merge.
+    const merged = gh.seedCommit([develop()!, X1], {});
+    gh.refs.set("heads/develop", merged);
+    clock += 60 * MIN;
+    await runProdPublish(deps(), input({ request_id: "req-2" }));
+    const landed = alerts("prod_abandoned_commit_landed");
+    expect(landed).toHaveLength(1);
+    expect(landed[0]!.detail).toContain(X1);
+    expect(state().ledger[X1]?.state).toBe("on_ref");
+    expect(
+      Object.values(state().queue).some((i) => i.channel === "prod" && i.kind === "rebuild"),
+    ).toBe(true);
+    clock += 60 * MIN;
+    await runProdPublish(deps(), input({ request_id: "req-3" }));
+    expect(alerts("prod_abandoned_commit_landed")).toHaveLength(1);
+  });
+
+  it("the claim hands a settled prod commit out for 24 hours only; shadow never", () => {
+    const s = emptyPublisherState();
+    const t0 = A_START;
+    for (const channel of ["prod", "shadow"] as const) {
+      const vid = channel === "prod" ? "v-20261228T020000Z-00000a" : "v-20261228T020000Z-00000b";
+      const sha = channel === "prod" ? "a".repeat(40) : "b".repeat(40);
+      s.versions[vid] = {
+        version_id: vid,
+        channel,
+        kind: "publish",
+        state: "abandoned",
+        request_id: "req-x",
+      } as unknown as VersionRow;
+      s.ledger[sha] = {
+        commit_sha: sha,
+        seq: 1,
+        parent_shas: ["c".repeat(40)],
+        version_id: vid,
+        ref: channel === "prod" ? "refs/heads/develop" : "refs/heads/cf/shadow",
+        kind: "publish",
+        state: "not_on_ref",
+        request_id: "req-x",
+        created_at: t0,
+      };
+    }
+    expect(unresolvedCommits(s, "prod", t0 + WATCH_MS - 1)).toEqual(["a".repeat(40)]);
+    expect(unresolvedCommits(s, "prod", t0 + WATCH_MS)).toEqual([]);
+    expect(unresolvedCommits(s, "prod")).toEqual([]);
+    expect(unresolvedCommits(s, "shadow", t0 + MIN)).toEqual([]);
+  });
+});
+
+describe("#1067: the driver's answer says where the request stands", () => {
+  it("published by the repair: not ok (this run did nothing), and not a failure either", async () => {
+    seedWorld();
+    gh.faults.push({ method: "PATCH", path: PATCH_DEVELOP, status: 502, apply: true });
+    await runProdPublish(deps(), input());
+    const drove = await driveProdPublish(deps(), input(), { sleep: alarmSleep });
+    expect(drove).toMatchObject({
+      ok: false,
+      error: "already_published",
+      driver: "ended",
+      request: "published",
+    });
+  });
+
+  it("flipped / refused / closed / gave up", async () => {
+    seedWorld();
+    const sleep = async (ms: number) => {
+      clock += ms;
+    };
+    const { channels: _open, ...closed } = deps();
+    expect(await driveProdPublish(closed, input(), { sleep })).toMatchObject({
+      request: "not_recorded",
+    });
+    expect(await driveProdPublish(deps(), input(), { sleep })).toMatchObject({
+      ok: true,
+      request: "published",
+    });
+    seedWorld({ form: "release", aggregatesMatch: false });
+    expect(await driveProdPublish(deps(), input({ request_id: "req-9" }), { sleep })).toMatchObject(
+      { item_outcome: "failed", request: "failed" },
+    );
+    await publisher("enqueue_container" as never, {
+      kind: "publish",
+      channel: "shadow",
+      request_id: "shadow-run-other",
+      payload: { slug: "beta", event_time: iso(clock) },
+    });
+    await publisher("claim" as never, {});
+    expect(
+      await driveProdPublish(deps(), input({ request_id: "req-8" }), { sleep, maxRuns: 2 }),
+    ).toMatchObject({ driver: "gave_up", request: "open" });
   });
 });
