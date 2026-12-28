@@ -105,7 +105,11 @@ describe("withPublisherJobToken: one narrowed token per job (§5.7)", () => {
     gh.requests.filter((r) => r.path.endsWith("/access_tokens"));
 
   it("the jobs and their one permission: cf/shadow commits write, the daily check reads", () => {
-    expect(JOB_TOKEN_SCOPE).toEqual({ shadow_commit: "write", daily_check: "read" });
+    expect(JOB_TOKEN_SCOPE).toEqual({
+      shadow_commit: "write",
+      daily_check: "read",
+      prod_publish: "write",
+    });
     expect(tokenRequestBody(PUBLISHER_REPO, "write")).toEqual({
       repositories: ["automatic-paper-search"],
       permissions: { contents: "write" },

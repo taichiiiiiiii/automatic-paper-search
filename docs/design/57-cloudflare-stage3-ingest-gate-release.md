@@ -1018,3 +1018,47 @@ V を A と同時に（A は `verify_slot`、V はもう一方の slot で）起
 - **変わらないもの**: 組にしない A（`gate` に `mode` が無い）、publish・ingest・replay、前半の verify と #1044 の prefetch は、記録・env・目録・要求・alarm・ceiling がバイト単位で今と同じ（`verifyPeek` の答えも `candidate` の欄は候補の A のときだけ付く。今のテストは書き換えずに通る）。ゲートの中身・公開の基準・Publisher の受け方（PR-e）は変えない。
 - **L2（実機）**: 同じ依頼で 3 つを比べる。(1) A だけ（組にしない A: 依頼の始め → A の要約 = A の判定）、(2) 今の二重（A がゲート、prefetch の V が A の版をかけ直す: 依頼の始め → V の要約）、(3) 移した形（候補の A + `verify_source: "candidate"` の prefetch の V: 依頼の始め → V の要約）。時刻は A・V の `/status`（`startedAt`・`verifyWait` の `source_summary_seen_at`・`summary_at`）と run の目録から取る。目標: (3) − (1) が 5〜15 s の見込み（未実測）。
 - **まだ確かめていないこと**: 本物の Cloudflare での (3) の時間、候補の upload（最大 4 ファイル）の時間、`/v1/candidate/*` の R2 の書き込みの失敗の率。
+
+#### 19.7.5 prod の publish の仕事（#1058、本番は閉じたまま）
+
+V の版が合格したあと、本番向けに登録 → commit → 切り替えへ進む仕事を `apps/api/src/publisher/prod-publish.ts`（`runProdPublish`）に作った。**本番の channel は閉じたまま**で、この PR では開けない。src のどこからも呼ばれない（route・queue・alarm・修復・ロールバックのどれも呼ばない。`prodClosed1054.test.ts` で固定）。
+
+- **段取り**: `enqueue_container`（prod の publish、依頼の id）→ `claim` → App の token（`contents: write`、新しい job 名 `prod_publish`）→ 前の試みの行方の分からない commit を develop で探す（`ref_observed`）→ `proveVerifyProvenance`（#1054）→ T が prod の cursor の子孫 → `proveProdFreshness`（D-57-23）→ T と比べて変わったファイル（blob と **mode**）→ `register_version_internal`（`verify_provenance`・空の `aggregates_unverified`・`prod_freshness`）→ X（親は T の 1 つ）→ ledger → object と目録を **prod の R2**へ（create-only、読み直し）→ `prepare_commit` → develop を fast-forward（`force: false`、ref は作らない）→ `ref_updated` → `flip`（claim の epoch で CAS）→ `done`。
+- **影の仕事と共有するもの**: DO の op と状態の機械はそのまま。commit の順番は影の `commitVersionToShadow` の中身を `commitVersionWith` に出して共有した（影は今まで通り再適用 5 回、prod は 0 回: ゲートは T そのものを見たので、develop が動いたら作り直す）。変わったファイルの判定・T の配るファイル・祖先の確かめは `shadow-build.ts` の関数をそのまま使う。新しいのは証・prod の R2・develop の client（`prod-commit.ts`）だけ。
+- **信頼の言い方の訂正（D-57-31）**: #1054 で「Container の言葉は証拠にしない」と書いたのは不正確だった。証拠にしないのは **A の言葉**（外のデータを読んだ生成の run の要約・判定の欄・集計）。**V の判定と V が作り直した集計は、image のコードの出力として信じる**（image を信じるのと同じ範囲）。仕事が DO の記録だけから確かめるのは、その版が本当に V のもので、A の DO が中身で名指した候補を V がかけたこと。`rules.ts`・`prod-provenance.ts` の説明も同じ言い方に直した。
+- **#1055 の review の low**: (1) 外への書き込みの直前（`prepare_commit`、develop の ref を動かす前の最後の DO の段）にも、時刻の部分を含めて証の規則を確かめ直す（依頼から 30 分以内・依頼が失敗済みでない）。(2) 同じ証を別の依頼に使えない: 別の依頼の版がすでに持つ V の run（または同じ A）なら 409 `verify_proof_reused`（証には V の run が入っている）。(3) 縮み・変わったファイルの判定（`proveVerifyProvenance` の変わったテーマ）で mode も比べる。(4) 集計の食い違いは仕事が `job_failed` の知らせで必ず伝える（下の表）。
+- **同じ依頼の二度目**: 公開済みなら `already_published`、失敗済みなら `request_already_failed`。どちらも何も書かず、知らせを足さない。同時に 2 つ動いたら、後のほうは `claim` が `busy` で何も書かない。
+
+**状態と途中で落ちたとき**（「書いた」は外への書き込み。落ちる = 仕事が止まり、DO の記録がその手前のまま）:
+
+| 手前の状態 | 落ちたところ（外は書いた・DO はまだ） | 残るもの | 続き（前へ進む道） | 知らせ |
+|---|---|---|---|---|
+| 依頼を記録・claim 済み | 証を作る前・作る間（何も書いていない） | lease つきの item | lease が切れて item は pending に戻る。同じ依頼でもう一度呼べば続きから。呼ばれなければ依頼から 30 分 + lease（45 分）で tick が item と依頼を失敗にする | `prod_request_expired` を 1 回 |
+| 版を登録（built） | X を作った・ledger の前 | 届かない commit object（ref から辿れない） | 次の試みで新しい版の id と X′。古い版は使われない | 次の試みの結果に従う |
+| ledger 済み | object と目録を prod の R2 に書いた・`prepare_commit` の前 | 参照されない目録、中身で名付けた object（次の試みが使い回す） | 次の試みが新しい目録を書いて進む。`prepare_commit` が断れば版を諦め item は失敗 | 断れば `job_failed`（`prod_publish:<理由>`） |
+| `prepare_commit` 済み（committing） | develop を動かした・`ref_updated` の前 | develop の X、DO では committing | 次の claim の `unresolved_commits` → `ref_observed` で committed。同じ依頼の登録は `prod_version_in_flight` で待ち（defer）、修復の alarm が証を確かめ直して flip し依頼を公開済みにする。tick がその item を done で閉じる | 修復の知らせ |
+| `ref_updated` 済み（committed） | flip の前 | committed の版 | 同上（修復が flip。flip が断れば仕事は retry、次は `prod_version_in_flight`） | 同上 |
+| flip 済み | `done` の前 | 公開済みの依頼と pending でない item | lease が切れて pending に戻っても、tick が依頼の公開を見て done にする | なし（flip が伝えた） |
+
+**断ったとき**（どれも item を失敗にし依頼も失敗、`job_failed` を 1 回。二度目の呼び出しは `request_already_failed` で知らせを足さない。「何もしなかった」が成功に見える答えは無い: `ok: true` は flip だけ）:
+
+| 断り | どこで | 外への書き込み |
+|---|---|---|
+| `verify_aggregates_mismatch` ほか証の規則（`verify_*`） | `proveVerifyProvenance`（DO も登録で確かめる） | なし |
+| `verify_proof_reused` | 登録 | なし |
+| `cursor_regress`・新しさ（`tip_*`）・`verify_theme_mismatch`・`theme_held` | 登録の前 | なし |
+| `verify_request_expired`・`verify_request_failed` | `prepare_commit`（develop の前） | 届かない X、参照されない目録だけ |
+| `not_fast_forward`（develop が T の後に動いた） | develop の ref | なし（ref は動かない）。新しい build が要る |
+| V の記録がまだ（`manifest_missing` など） | 証 | なし。item を返す（retry、3 回まで） |
+
+**本番を開けるときに変える場所**（この一覧の外は変えなくてよい。どれも review する PR で、env・secret・依頼では開かない）:
+
+1. `apps/api/src/durable/publisher-object.ts` の `STAGE3_CHANNELS`（DO が prod の op を受ける）。
+2. `apps/api/src/publisher/prod-publish.ts` の `deps.channels` の既定（今は `STAGE3_CHANNELS`）。`prod-commit.ts` はこの値を受け取るだけ。
+3. 仕事を呼ぶ入口を 1 つ作る（今は無い）: V の合格を受けて `runProdPublish` を呼ぶ所（pipeline の V の終わり、または運用者の job の route）。入口の認証と、依頼の id・V の slot・run・版の鍵を DO の記録から渡すこと。
+4. `apps/api/src/routes/publisher-pointer.ts` の `POINTER_READ_CHANNELS` と Pages Function（`serve.ts`・`preview.ts` の `shadow` の決め打ち）を prod に開く。
+5. `apps/api/wrangler.jsonc` の `PROD_RELEASES_BUCKET` が本番で bind されていること、GitHub App が develop を fast-forward できること（branch の規則）を確かめる。
+6. テスト: `prodClosed1054.test.ts`（閉じていることの固定、全体）、`prodPublish1058.test.ts` の最初の describe、`app-config.test.ts` の job 名。開いたことを固定するテストに置き換える。
+7. 開く前に別の PR で要るもの: prod のロールバックの仕事と Vr の規則（D-57-38）、L1・L2 の実測（§19.5）、本番の Container の channel の許可（オーナー）。
+
+**入れていないもの**: prod のロールバックの仕事と Vr の規則（D-57-38）。影の仕事・取り込みと再生の比較・streak・GitHub の公開の経路・今ある記録は変えていない（影の commit の順番は共有の関数を通るだけで、要求の本文は今と同じ）。

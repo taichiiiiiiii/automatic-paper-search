@@ -9,8 +9,8 @@
 //  - every operator job input refuses a prod channel / key;
 //  - the out-of-lease repair never flips a prod Container version without
 //    the proof, and with no prod release reader nothing flips at all;
-//  - no production module sends `verify_provenance` (only the stage-4 job
-//    will): the proof builder has no caller in src.
+//  - no production module sends `verify_provenance` but the stage-4 prod
+//    publish job (#1058), and nothing in src reaches that job.
 // This test reads only apps/api/src (no data file).
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -170,18 +170,44 @@ describe("#1054: prod stays closed", () => {
     expect(s.pointer.prod?.version_id ?? null).toBeNull();
   });
 
-  it("no production module sends the proof: its builder has no caller in src", () => {
+  // #1058 replaced the pin "the proof builder has no caller in src": the
+  // stage-4 prod publish job (prod-publish.ts) is now its one caller. The pin
+  // that replaces it is at least as strong: the builder's only caller, and
+  // the only sender of the proof, is that job; NOTHING in src imports the
+  // job or its develop client (no route, queue handler, alarm, repair or
+  // rollback reaches them); and with production defaults the job refuses
+  // before any DO, R2 or GitHub call (prodPublish1058.test.ts runs it).
+  it("no production module sends the proof: only the unreachable prod job calls its builder", () => {
+    const rel = (p: string) => p.slice(SRC.length);
     const users = srcFiles(SRC)
       .filter((p) => !p.endsWith("prod-provenance.ts"))
       .filter((p) =>
         /from "[./]*(publisher\/)?prod-provenance\.js"|proveVerifyProvenance\(/.test(
           readFileSync(p, "utf8"),
         ),
-      );
-    expect(users).toEqual([]);
+      )
+      .map(rel);
+    expect(users).toEqual(["publisher/prod-publish.ts"]);
     const senders = srcFiles(SRC)
       .filter((p) => !p.endsWith("prod-provenance.ts") && !p.endsWith("rules.ts"))
-      .filter((p) => readFileSync(p, "utf8").includes("verify_provenance"));
-    expect(senders).toEqual([]);
+      .filter((p) => readFileSync(p, "utf8").includes("verify_provenance"))
+      .map(rel);
+    expect(senders).toEqual(["publisher/prod-publish.ts"]);
+    const reachers = srcFiles(SRC)
+      .filter((p) => !p.endsWith("prod-publish.ts"))
+      .filter((p) =>
+        /from "[./]*(publisher\/)?prod-publish\.js"|runProdPublish\(/.test(readFileSync(p, "utf8")),
+      )
+      .map(rel);
+    expect(reachers).toEqual([]);
+    const clientUsers = srcFiles(SRC)
+      .filter((p) => !p.endsWith("prod-commit.ts"))
+      .filter((p) =>
+        /from "[./]*(publisher\/)?prod-commit\.js"|new ProdCommitClient\(/.test(
+          readFileSync(p, "utf8"),
+        ),
+      )
+      .map(rel);
+    expect(clientUsers).toEqual(["publisher/prod-publish.ts"]);
   });
 });
