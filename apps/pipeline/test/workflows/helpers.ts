@@ -41,6 +41,9 @@ export const EXPECTED_WORKFLOW_FILES = [
   // paperpilot-pipeline (never paperpilot-themes); never turns it on.
   // #1043: also on develop pushes, behind PAPERPILOT_PIPELINE_AUTO_DEPLOY.
   "pipeline-deploy.yml",
+  // #1049: dispatch-only (dry run by default) prune of old pipeline Container
+  // images; shares pipeline-deploy's concurrency group.
+  "pipeline-prune-images.yml",
   "prod-e2e.yml",
   "regen-retry.yml",
   "regen-themes.yml",

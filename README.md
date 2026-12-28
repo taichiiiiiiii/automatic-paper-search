@@ -8,7 +8,7 @@ AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグ�
 
 **今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**です（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）。直近の新しい分野（Knowledge Distillation、2026-12-09、run 48398184430）の実測は run の開始から公開まで **約 690 秒**（run 全体は 15.9 分）で、まだ達成できていません。GitHub のまま取れる短縮と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 16 件（監査済み 4・未監査 12。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
 
-**運用の形**（GitHub Actions。workflow は 26 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
+**運用の形**（GitHub Actions。workflow は 27 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
 
 - **テーマ生成**（`theme-on-demand.yml`）— サイトのフォームから 1 テーマだけ作って公開する（まばらな結果には拡張版を作る upgrade run が続く）
 - **テーマの一括再生成**（`regen-themes.yml`）— 家系図の規則や形式を変えたときの保守用
@@ -206,6 +206,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `conference-watch.yml` | Worker の cron が月曜に dispatch、手動 | OpenReview で新しい回を検知し、承認待ちの Issue を開く（公開はしない） |
 | `conference-lineage-regen.yml` | 手動 | 指定した学会の家系図を LLM なしで作り直し → promote → 公開 |
 | `pipeline-deploy.yml` | 手動、と `develop` への push（image か pipeline Worker の元を変えたものだけ。repo の変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` が `on` のときだけ） | design 56 段階 2・design 57 §19.6 PR-b（#1043）。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy する。動いている Container（push では運用者の測定の窓も）が終わるまで待ち、配った後に版と commit・image を確かめ、失敗は issue で知らせる。secret を写すのは手動のときだけ。何も有効にしない |
+| `pipeline-prune-images.yml` | 手動のみ（`develop` だけで動く） | #1049。pipeline の古い Container image を registry から消す。既定は一覧だけ（dry run）で、`delete` を入れたときだけ消す。`pipeline-deploy.yml` と同じ environment・Cloudflare token（権限は増やさない。GitHub の `actions: read` だけ足し、deploy の run が動いている・待っている間は何も消さない。concurrency group は deploy と別）。何を残すかは `apps/pipeline/src/containerImages/prunePlan.ts` |
 | `pacer-measure.yml` | 手動のみ | design 56 段階 1 の使い捨ての測定。公開済みの 1 テーマを全体 Pacer の on/off で作り直し、Semantic Scholar・arXiv の送信間隔と出力を比べる（公開はしない。段階 1 の測定が済んだら削除） |
 | `snapshot-capture.yml` | 手動のみ | design 56 段階 2 の受け入れ (1)（#849）。監査済みテーマの外部 API の答えを固めて（offline snapshot）、runner でネットワークなしに再生し、出力がバイト単位で同じかを確かめる。`upload=true` のときは pipeline Worker を通して非公開の R2 に置く（公開はしない） |
 | `legacy-redirects.yml` | 手動（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
@@ -267,7 +268,7 @@ automatic-paper-search/
 │   └── config/       # config.yaml、config.daily-watch.yaml、denylist・alias、.env.example、conference-copy/
 ├── legacy/redirect/  # 旧 GitHub Pages の転送サイト
 ├── docs/             # design/（設計書 40〜56）、migration/（移行の記録と運用）、audit/（監査の記録）、policy/
-└── .github/          # workflows/（26 本）、actions/setup-pnpm/
+└── .github/          # workflows/（27 本）、actions/setup-pnpm/
 ```
 
 ## 拡張ポイント
