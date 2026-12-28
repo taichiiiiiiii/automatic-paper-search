@@ -11,7 +11,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 段階 4 の prod のロールバックの仕事（`apps/api/src/publisher/prod-rollback.ts`）。影のロールバックの仕事と同じ状態の機械で、develop へは fast-forward の commit だけ。既定は確かめだけ（dry run）。src のどこからも呼ばれず、DO も prod を断る（`prodClosed1054.test.ts` と CI の束の確かめ `prod-rollback-job`）。
 - Vr の規則（design 57 D-57-40）: prod の Vr は、戻す先の公開済みの版のバイトそのもの（DO が固定した `files_sha256`）でなければ登録・commit・切り替えできない（`rollback_evidence_required`・`rollback_bytes_not_target` など）。Container の判定は使わない。集計もその版のもの。戻すテーマの外に違いがあれば止まって知らせる。
 - 内部の op `prod_rollback_inspect`（読むだけ）。影の動き・要求・記録・知らせは変えていない。落ちたテストの扱いは design 57 §19.7.8。
-- runbook: 本番を戻すとき `pages-rollback.yml` と prod のロールバックの仕事のどちらを使うか、`stuck`・`held` の出口（hold の間も動くものだけ。端から端までのテスト付き）。hold の間の `pages-rollback.yml` は禁止。
+- runbook: 本番を戻すとき `pages-rollback.yml` と prod のロールバックの仕事のどちらを使うか、`stuck`・`held` の出口（hold の間も動くものだけ。端から端までのテスト付き）。prod のロールバックの記録が終わっていない間の `pages-rollback.yml` は禁止（影の hold は関係ない）。
 - レビューの直し（#1069）: develop が途中で動いたら `retry` で計画し直す（3 回で `stuck`、知らせ 1 回）。Vp の後に 2 つ以上の版があるときは悪い版の名指しが要る（409 `bad_version_ids_required`）、外した版のテーマは巻き戻さず `stuck`。途中で止まった仕事の Vr を `unchanged` が閉じ、修復は rebuild を積まない。始める前の計画（`to_version_id`、読むだけ）。
 
 ### Fixed — 本番に公開する仕事の待ち・やり直しの残り（#1066 のレビューの low、本番は閉じたまま。Refs #1067）

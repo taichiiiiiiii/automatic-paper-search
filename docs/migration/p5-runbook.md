@@ -743,7 +743,7 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 - **悪い版の名指し**: Vp の後に 2 つ以上の版が出ているときは、`bad_version_ids` を付けないと 409 `bad_version_ids_required` で断ります（何も変わらない。答えの `versions` に版とテーマ）。良い版を一覧から外して始めると、仕事はそのテーマを巻き戻さず、版の id を挙げて `stuck` で止まります。全部を Vp に戻してよいときだけ全部を名指します。
 - **取り下げたものに注意**: 削除・訂正の依頼で消した内容を含む、消す前の版を Vp に選ぶと、その内容がすぐまた配られます。取り下げより後の版を選んでください。
 - 始められるのは運用者だけ。既定は確かめだけ（`apply` なし: 何をするかを答えるだけで、何も書かない。答えは成功と読めない `ok: false, stage: "dry_run"`）。書くのは `apply: true` のときだけ。
-- **`*` の hold が立っている間（`GET /api/publisher/state` の `rollback_hold: true`。`reverting`・`stuck`・`held` のどれでも）は `pages-rollback.yml` を流さない。** Pages のロールバックは DO の記録も hold も外さないので、止まった状態の出口にはなりません。どちらが配っているかも分からなくなります。
+- **prod のロールバックの記録が終わっていない間（`GET /api/publisher/state` の `rollbacks` に `channel: "prod"` の行がある間。`reverting`・`stuck`・`held` のどれでも）は `pages-rollback.yml` を流さない。** `rollback_hold` は**影の hold でも `true`** になるので、これだけで判断しません。影の hold は `pages-rollback.yml` を止める理由になりません（本番の channel が閉じている今は、いつでも使えます）。Pages のロールバックは DO の記録も hold も外さないので、止まった状態の出口にはなりません。どちらが配っているかも分からなくなります。
 - hold の間は「直したテーマを新しく公開する」ことはできません（公開の依頼は渡されずに待つ）。先に下の出口を終えます。
 
 **止まったときの出口**（hold が立ったままでも動くものだけ。どれも PR 1 つと CI の時間がかかります。各行のテストは `apps/api/test/publisher/prodRollback1067.test.ts`）
@@ -755,7 +755,7 @@ GITHUB_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=taichiiiiiiii/automatic-paper-
 | `held`（悪い版が足したファイルが残る） | 1. 人の PR で `held_slugs` のテーマの、Vp に無いファイルを消す。2. `retry_rollback`。3. 仕事をもう一度 → `reverted`（か `unchanged`） | hold が外れ、公開が再開する。`clear_rollback_hold` は 409 `rollback_held_use_retry` | `exit C (held)` |
 | `reverting` のまま進まない（Vp の目録・記録した値が壊れ、仕事が `stage: "evidence"` で断る） | `mark_rollback_stuck` に `rollback_id` と `force: true`、そのあと B | B と同じ | `exit D` |
 
-- `item_outcome: "retry"`・`"deferred"` は止まったのではありません。同じ本文でもう一度呼びます（`target_not_ready` は 60 秒ほど待つ）。develop が途中で動いたとき（`not_fast_forward`）もこれで、新しい先端で計画し直します。3 回で終わらなければ `stuck` になり、知らせが 1 回出ます。
+- `item_outcome: "retry"`・`"deferred"` は止まったのではありません。同じ本文でもう一度呼びます（`target_not_ready` は 60 秒ほど待つ）。develop が途中で動いたとき（`not_fast_forward`）もこれで、新しい先端で計画し直します。`retry` は 3 回、`deferred` は最初の待ちから 30 分で終わらなければ `stuck` になり、知らせが 1 回出ます。
 - **まだ無いもの（prod を開く前に要る）**: ロールバックの仕事を呼ぶ入口（route）と、prod の rebuild の仕事。B の 3 は、rebuild の仕事が無い間は、**新しいテーマの公開の依頼**が通ったときだけ起きます。B・A の「公開の再開」のテストは DO の操作を順に呼んで確かめたもので、本物の公開の仕事（`prod-publish.ts`）と Container を通した練習はしていません。hold の間に待った依頼は 30 分の決まり（D-57-37）で出せなくなることがあり、その場合は頼み直します。
 
 ## 運用: 削除・訂正の依頼
