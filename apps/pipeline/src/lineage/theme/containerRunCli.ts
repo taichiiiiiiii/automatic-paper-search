@@ -809,9 +809,22 @@ export function gateEgressLock(resultUrlText: string | null): () => Promise<bool
 }
 
 /** #570: adds the gate's stage times to the summary (numbers only). */
-export function addGateStages(summary: RunSummary, stages: GateStages | undefined): void {
+export function addGateStages(
+  summary: RunSummary,
+  stages: GateStages | undefined,
+  /** #1061: the vitest workers G8 ran with (absent before the gate phase). */
+  vitestWorkers?: number,
+): void {
   const gate_stages_ms = parseGateStages(stages);
   if (gate_stages_ms !== null) summary.timing = { ...summary.timing, gate_stages_ms };
+  if (
+    typeof vitestWorkers === "number" &&
+    Number.isInteger(vitestWorkers) &&
+    vitestWorkers >= 1 &&
+    vitestWorkers <= 64
+  ) {
+    summary.timing = { ...summary.timing, gate_vitest_workers: vitestWorkers };
+  }
 }
 
 /** #1037: the Worker's summary body cap (apps/api run-result.ts
@@ -841,7 +854,15 @@ export function fitRunSummary(
     if (fits(s1)) return s1;
   }
   if (timing.gate_stages_ms !== undefined) {
-    const s2: RunSummary = { ...rest, timing: { gate_stages_ms: timing.gate_stages_ms } };
+    const s2: RunSummary = {
+      ...rest,
+      timing: {
+        gate_stages_ms: timing.gate_stages_ms,
+        ...(timing.gate_vitest_workers !== undefined
+          ? { gate_vitest_workers: timing.gate_vitest_workers }
+          : {}),
+      },
+    };
     if (fits(s2)) return s2;
   }
   return rest;
@@ -987,7 +1008,7 @@ export async function runIngest(
     gate_verdict: g.summary,
   };
   if (deps.imageCode !== undefined && deps.imageCode !== null) summary.image_code = deps.imageCode;
-  addGateStages(summary, g.stages_ms);
+  addGateStages(summary, g.stages_ms, g.vitest_workers);
   write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);
   write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
   if (deps.url !== null) {
@@ -1080,7 +1101,11 @@ export async function runReplay(
     gate_verdict: g.summary,
   };
   if (deps.imageCode !== undefined && deps.imageCode !== null) summary.image_code = deps.imageCode;
-  addGateStages(summary, "stages_ms" in g ? g.stages_ms : undefined);
+  addGateStages(
+    summary,
+    "stages_ms" in g ? g.stages_ms : undefined,
+    "vitest_workers" in g ? g.vitest_workers : undefined,
+  );
   write(
     `${RUN_REPLAY_LINE_PREFIX}${JSON.stringify({
       promoted: request === "invalid" ? null : request.promoted,
@@ -1184,7 +1209,11 @@ export async function runVerify(
     gate_verdict: g.summary,
   };
   if (deps.imageCode !== undefined && deps.imageCode !== null) summary.image_code = deps.imageCode;
-  addGateStages(summary, "stages_ms" in g ? g.stages_ms : undefined);
+  addGateStages(
+    summary,
+    "stages_ms" in g ? g.stages_ms : undefined,
+    "vitest_workers" in g ? g.vitest_workers : undefined,
+  );
   write(
     `${RUN_VERIFY_LINE_PREFIX}${JSON.stringify({
       base: request === "invalid" ? null : request.tip,
@@ -1613,7 +1642,7 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
       ...(code === "image" && imageCode !== null ? { imageCode } : {}),
     });
     summary.gate_verdict = g.summary;
-    addGateStages(summary, g.stages_ms);
+    addGateStages(summary, g.stages_ms, g.vitest_workers);
     release = g.release;
     process.stdout.write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);
     if (g.verdict !== null) {

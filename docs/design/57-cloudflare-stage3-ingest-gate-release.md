@@ -1062,3 +1062,23 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 7. 開く前に別の PR で要るもの: prod のロールバックの仕事と Vr の規則（D-57-38）、L1・L2 の実測（§19.5）、本番の Container の channel の許可（オーナー）。
 
 **入れていないもの**: prod のロールバックの仕事と Vr の規則（D-57-38）。影の仕事・取り込みと再生の比較・streak・GitHub の公開の経路・今ある記録は変えていない（影の commit の順番は共有の関数を通るだけで、要求の本文は今と同じ）。
+
+#### 19.7.6 G8 の vitest worker の数（#1061）
+
+- **今までの数**: G8 の `vitest run` に worker の数の設定はなく、vitest 4 の既定 `max(cpus − 1, 1)` で回っていた。image の node 24 の `os.availableParallelism` は CPU の affinity と cgroup の上限（libuv 1.49 以降）の小さい方なので、standard-3（2 vCPU）では 2 − 1 = **1 worker**。Container のログ（`container-gate: compute …`）は stderr だけで記録に無く、手元からも読めないため、実機の値は直接は見ていない。2 CPU に絞った runner（#1057）と同じ cgroup の CI（下）で 1 になること、実機の G8（44.6〜49.3 s）が 1 worker の runner の値と同じ高さであることから判断した。
+- **変えたこと（Container のゲートだけ）**: wrapper の spawner が、G8 の data test のコマンド（`dataOnlyTestCommand` と完全に同じ形のものだけ）の env に `VITEST_MAX_WORKERS` を足す。数は使える CPU = `min(availableParallelism, cgroup の上限)`（v2 `cpu.max`、v1 `cfs_quota_us/cfs_period_us`、切り捨て）で、上限は 4（`GATE_VITEST_MAX_WORKERS`）。cgroup が読めない・形が違う・使える CPU が 2 未満のときは何も足さず、今と同じ vitest の既定になる。ほかのコマンドには足さず、親の env の値も渡さない。回すテスト・コマンドの引数・順（egress を締めた後・候補の木の上）・合格の条件（終了コード、G9 の no-skip）は変えない。GitHub の経路（promote の spawner）は触っていない。
+- **記録**: 計算の行に `vitest_workers=<数> from=cgroup|vitest`、run の要約に `timing.gate_vitest_workers`（`@paperpilot/core/run-timing`。古い Worker の parser は知らない鍵を落とすだけで、要約は断られない）。
+- **CI での確かめ（使い捨ての branch、削除済み）**: 本物の image の Container ゲート（`containerGateSmokeCli`、publish の形、この commit の木）を `--cpus=2 --cpuset-cpus=0,1 --memory=8g`（`cpu.max` = `200000 100000`、standard-3 と同じ）で、新しい image と「worker の数を出さない」ようにだけ変えた image を交互に回した。run 52235645490（2 runner × 各 5 組）と 52237661583（固定の event time、2 runner × 各 3 組）。
+
+| runner | G8（今: 1 worker） | G8（2 worker） | 差（中央値） | ゲート全体の差 |
+|---|--:|--:|--:|--:|
+| 52235645490 #1 | 34.8〜35.4 s | 20.8〜21.0 s | −14.3 s | −14.3 s |
+| 52235645490 #2 | 51.8〜54.9 s | 39.7〜41.7 s | −13.5 s | −13.4 s |
+| 52237661583 #1 | 37.0〜37.5 s | 25.2〜25.9 s | −11.6 s | −12.3 s |
+| 52237661583 #2 | 47.2〜47.7 s | 34.0〜34.9 s | −13.3 s | −13.1 s |
+
+- 2 worker の 16 回はすべて pass、毎回 45 ファイル・979 本（core 432・api 93・web 184・pipeline 270）がすべて合格、skip 0。固定の event time の 12 回（新 6・今 6）は `tree`・`files_sha256` がすべて同じ。
+- メモリ: Container の cgroup の `memory.peak`（page cache 込み）は 2 worker で最大 1.89 GiB（anon 最大 1.05 GiB）、1 worker で 1.50 GiB。上限の 4 worker（`--cpus=4`）でも 1.94 GiB。standard-3 の 8 GiB に対して十分に小さい。OOM kill は 0 回。
+- 並べて壊れないこと: 繰り返しのほか、G8 の 45 ファイルを読んで、決まった port・決まった一時ファイルの場所が無いこと（一時の場所はすべて `mkdtemp`）を確かめた。env・cwd は process ごとのもので、別の worker（vitest の forks では別の process）の間では混ざらない。
+- 落ちたときは不合格のまま: worker を SIGKILL（OOM killer が送るもの）・abort で落とす、テストの無いファイル、の 3 つで G8 のコマンドが 0 以外で終わることを、Container の spawner そのもので試験に固定した（`gateVitestWorkers1061.test.ts`）。
+- **実機の A/B（まだ）**: worker の数は image で決まるので、A と B の入れ替えには配備が要る。同じ T にするため `gate.code: "tree"`（G8 の env を決める spawner はどちらの形でも wrapper の側）で T を 1 つの commit に固定し、standard-3・(3) の形・quick の引数で、(1) 今の image で A を 2 本 → (2) この PR の image を配備して B を 2 本 → (3) 交互にするなら前の image を配備し直して A を 2 本、の順。配備の直後の最初の start は数えない。`gate_stages_ms.G8`・`gate_verdict.ms` を比べ、計算の行か `timing.gate_vitest_workers` が A = 1・B = 2 であること、判定が同じことを見る。`tree`・`files_sha256` は event time（CLI の終わり）で変わるので、実機では一致を見ない（一致は CI の固定の event time で確かめた）。
