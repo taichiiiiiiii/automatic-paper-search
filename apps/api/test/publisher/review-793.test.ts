@@ -19,7 +19,9 @@ const DAY = 24 * 3_600_000;
 
 async function bootstrap(w: World) {
   await w.enqueueIngest();
-  expect(await w.runJob()).toBe("ingest:flipped-no-commit");
+  expect(await w.runJob()).toBe(
+    w.channel === "shadow" ? "ingest:flipped" : "ingest:flipped-no-commit",
+  );
 }
 
 /** Bootstrap, flip one bad publish, roll back to the first version. */
@@ -80,43 +82,49 @@ describe("#793 L1: a rollback record never stays `reverting`", () => {
     expect(d.body.error).toBe("pointer_not_on_rollback_target");
   });
 
-  it("CX2: code drift longer than 30 min during a rollback → `stuck` + alert (Vp and the hold stay)", async () => {
-    const w = new World();
-    const { vp, rollbackId } = await rolledBack(w);
-    w.imageCovers = () => false;
-    await w.enqueueIngest();
-    const labels: string[] = [];
-    for (let i = 0; i < 40; i += 1) {
-      labels.push(await w.runJob());
-      if (w.state().queue[w.state().rollbacks[rollbackId]!.queue_item_id]!.state === "failed")
-        break;
-      w.clock.advance(PUBLISHER_LIMITS.deferRetryMs + MIN);
-    }
-    expect(labels.every((l) => l === "rollback:deferred")).toBe(true);
-    const s = w.state();
-    expect(s.rollbacks[rollbackId]!.state).toBe("stuck");
-    expect(s.alerts.some((a) => a.kind === "code_drift_timeout")).toBe(true);
-    expect(s.alerts.some((a) => a.kind === "rollback_stuck")).toBe(true);
-    expect(w.pointer().version_id).toBe(vp);
-    expect((await w.call("claim")).body.reason).toBe("empty"); // the hold still stops the ingest
-    const summary = await w.call("state");
-    expect(summary.body.rollbacks).toEqual([
-      { rollback_id: rollbackId, channel: "prod", state: "stuck", to_version_id: vp },
-    ]);
-    // the operator clears the hold once the image covers T again; the queue drains
-    w.imageCovers = () => true;
-    expect(
-      (
-        await w.call("clear_rollback_hold", {
-          channel: "prod",
-          rollback_id: rollbackId,
-          reverted_tip: w.git.writeDevelop({}, "human"),
-        })
-      ).status,
-    ).toBe(200);
-    await w.drain();
-    await w.assertInvariants();
-  });
+  for (const channel of ["prod", "shadow"] as const)
+    it(`[${channel}] CX2: code drift longer than 30 min during a rollback → \`stuck\` + alert (Vp and the hold stay)`, async () => {
+      const w = new World({ channel });
+      const { vp, rollbackId } = await rolledBack(w);
+      w.imageCovers = () => false;
+      await w.enqueueIngest();
+      const labels: string[] = [];
+      for (let i = 0; i < 40; i += 1) {
+        labels.push(await w.runJob());
+        if (w.state().queue[w.state().rollbacks[rollbackId]!.queue_item_id]!.state === "failed")
+          break;
+        w.clock.advance(PUBLISHER_LIMITS.deferRetryMs + MIN);
+      }
+      expect(labels.every((l) => l === "rollback:deferred")).toBe(true);
+      const s = w.state();
+      expect(s.rollbacks[rollbackId]!.state).toBe("stuck");
+      // #1067 (the #1069 review L5): prod tells the end of a rollback once.
+      expect(s.alerts.filter((a) => a.kind === "code_drift_timeout")).toHaveLength(
+        channel === "shadow" ? 1 : 0,
+      );
+      const stuck = s.alerts.filter((a) => a.kind === "rollback_stuck");
+      expect(stuck).toHaveLength(1);
+      expect(stuck[0]!.detail.includes("deferred too long: code_drift")).toBe(channel === "prod");
+      expect(w.pointer().version_id).toBe(vp);
+      expect((await w.call("claim")).body.reason).toBe("empty"); // the hold still stops the ingest
+      const summary = await w.call("state");
+      expect(summary.body.rollbacks).toEqual([
+        { rollback_id: rollbackId, channel, state: "stuck", to_version_id: vp },
+      ]);
+      // the operator clears the hold once the image covers T again; the queue drains
+      w.imageCovers = () => true;
+      expect(
+        (
+          await w.call("clear_rollback_hold", {
+            channel,
+            rollback_id: rollbackId,
+            reverted_tip: w.git.writeDevelop({}, "human"),
+          })
+        ).status,
+      ).toBe(200);
+      await w.drain();
+      await w.assertInvariants();
+    });
 
   it("(c) a `reverting` record whose queue item is gone becomes `stuck` on the next tick; it never blocks a new rollback", async () => {
     const w = new World();
@@ -180,7 +188,7 @@ describe("#793 L1: a rollback record never stays `reverting`", () => {
     const first = Object.values(w.state().versions).find(
       (v) => v.flip_seq !== null && v.version_id !== v1 && v.request_id === null,
     )!;
-    const again = await w.call("rollback", { channel: "prod", to_version_id: first.version_id });
+    const again = await w.rollbackNamingAll(first.version_id);
     expect(again.status).toBe(200);
   });
 });
@@ -390,7 +398,7 @@ describe("#793 review: early refusals and alerts", () => {
     const v1 = w.pointer().version_id!;
     await w.enqueuePublish("b", "delta", "d");
     expect(await w.runJob()).toBe("publish:flipped");
-    const rb = await w.call("rollback", { channel: "prod", to_version_id: v0 });
+    const rb = await w.rollbackNamingAll(v0);
     expect(rb.body.bad_version_ids).toContain(v1);
     await w.call("mark_rollback_stuck", { rollback_id: rb.body.rollback_id, force: true });
     await w.call("clear_rollback_hold", {

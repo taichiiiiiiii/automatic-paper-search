@@ -212,7 +212,27 @@ describe("#1054: prod stays closed", () => {
         ),
       )
       .map(rel);
-    expect(clientUsers).toEqual(["publisher/prod-publish.ts"]);
+    expect(clientUsers).toEqual(["publisher/prod-publish.ts", "publisher/prod-rollback.ts"]);
+  });
+
+  // #1067 (D-57-40): the prod rollback job is as unreachable as the publish
+  // job, and it alone sends a Vr's evidence.
+  it("nothing in src reaches the prod rollback job; only it sends the rollback evidence", () => {
+    const rel = (p: string) => p.slice(SRC.length);
+    const reachers = srcFiles(SRC)
+      .filter((p) => !p.endsWith("prod-rollback.ts"))
+      .filter((p) =>
+        /["'`][./]*(publisher\/)?prod-rollback(\.js|\.ts)?["'`]|runProdRollback\b|planProdRollback\b|readPublished\b/.test(
+          readFileSync(p, "utf8"),
+        ),
+      )
+      .map(rel);
+    expect(reachers).toEqual([]);
+    const senders = srcFiles(SRC)
+      .filter((p) => !p.endsWith("rules.ts"))
+      .filter((p) => readFileSync(p, "utf8").includes("rollback_evidence"))
+      .map(rel);
+    expect(senders).toEqual(["publisher/prod-rollback.ts"]);
   });
 
   // #1065: the CI step "Production Worker bundle" refuses these literals in
@@ -225,6 +245,7 @@ describe("#1054: prod stays closed", () => {
       prod_publish_other_item: "publisher/prod-publish.ts",
       "prod-publish-driver": "publisher/prod-publish.ts",
       "the prod commit client": "publisher/prod-commit.ts",
+      "prod-rollback-job": "publisher/prod-rollback.ts",
     };
     for (const [marker, owner] of Object.entries(owners)) {
       const hits = srcFiles(SRC)

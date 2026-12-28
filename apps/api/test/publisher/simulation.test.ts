@@ -767,7 +767,7 @@ describe("auto-repair and rollback (PUB-CF-3, §4.3, §7)", () => {
     w.git.writeDevelop({ [themePath("alpha")]: "alpha-gh" }); // a GitHub writer's other theme
     await w.enqueueIngest();
     expect(await w.runJob()).toBe("ingest:flipped-no-commit");
-    const rb = await w.call("rollback", { channel: "prod", to_version_id: vp });
+    const rb = await w.rollbackNamingAll(vp);
     expect(rb.status).toBe(200);
     expect(w.pointer().version_id).toBe(vp);
     // the hold: a publish and an ingest wait
@@ -776,7 +776,7 @@ describe("auto-repair and rollback (PUB-CF-3, §4.3, §7)", () => {
     const c = await w.call("claim");
     const item = c.body.item as { kind: string; payload: { bad_version_ids: string[] } };
     expect(item.kind).toBe("rollback");
-    expect(item.payload.bad_version_ids).toHaveLength(2); // S1 default: everything flipped after Vp
+    expect(item.payload.bad_version_ids).toHaveLength(2); // everything flipped after Vp, named by the operator (prod, #1067)
     const again = await w.call("rollback", { channel: "prod", to_version_id: vp });
     expect(again.status).toBe(422); // Vp is current now
     expect(again.body.problems).toContain("target is the current version");

@@ -23,7 +23,9 @@ const HOUR = 3_600_000;
 
 async function bootstrap(w: World) {
   await w.enqueueIngest();
-  expect(await w.runJob()).toBe("ingest:flipped-no-commit");
+  expect(await w.runJob()).toBe(
+    w.channel === "shadow" ? "ingest:flipped" : "ingest:flipped-no-commit",
+  );
 }
 
 /** Vp, then bad versions {modify beta (A), add gamma (B)}, then rollback(Vp). */
@@ -34,7 +36,7 @@ async function modifyAndAdd(w: World) {
   expect(await w.runJob()).toBe("publish:flipped");
   await w.enqueuePublish("add", "gamma", "gamma-bad");
   expect(await w.runJob()).toBe("publish:flipped");
-  const rb = await w.call("rollback", { channel: w.channel, to_version_id: vp });
+  const rb = await w.rollbackNamingAll(vp);
   expect(rb.status).toBe(200);
   expect(rb.body.bad_version_ids).toHaveLength(2);
   return { vp, rollbackId: rb.body.rollback_id as string };
@@ -77,14 +79,15 @@ async function partialRevertJob(
     expect(reg.status).toBe(200);
     const tree = new Map([...w.git.tree(T)].filter(([p]) => !isServedRepoPath(p)));
     for (const [p, v] of built.files) tree.set(p, v);
-    commit = w.git.commit([T], tree, "publisher[bot]");
+    const parents = w.channel === "shadow" ? [w.git.tip("cf/shadow"), T] : [T];
+    commit = w.git.commit(parents, tree, "publisher[bot]");
     expect(
       (
         await w.call("ledger_created", {
           lease_id: lease,
           version_id: vid,
           commit_sha: commit,
-          parent_shas: [T],
+          parent_shas: parents,
           commit_tree: fakeTreeId(tree),
         })
       ).status,
@@ -96,25 +99,27 @@ async function partialRevertJob(
       manifest_key: key,
     });
     expect(prep.status).toBe(200);
-    w.git.refs.set("develop", commit);
+    w.git.refs.set(w.channel === "shadow" ? "cf/shadow" : "develop", commit);
     expect((await w.call("ref_updated", { lease_id: lease, version_id: vid })).status).toBe(200);
   }
   const d = await w.call("done", { lease_id: lease, outcome: "held", held_slugs: heldSlugs });
   return { ...d, commit };
 }
 
+// #1067 (D-57-40): a partial Vr exists only on shadow (a prod Vr serves a published version).
 describe("#802 D-57-16: restore what does not delete, hold only the added themes", () => {
   it("bad versions {modify A, add B}: A is restored on develop now, B is held, readers stay on Vp", async () => {
-    const w = new World();
+    const w = new World({ channel: "shadow" });
     const { vp, rollbackId } = await modifyAndAdd(w);
     const vpFiles = w.versionFiles.get(vp)!;
     const d = await partialRevertJob(w, { [themePath("beta")]: "beta-1" }, ["gamma"]);
     expect(d.status).toBe(200);
     expect(d.body).toMatchObject({ rollback: "held", held_slugs: ["gamma"] });
     // A restored on develop; B (added by the bad version) still there — never deleted.
-    const tip = w.git.tree(w.git.tip("develop"));
+    const tip = w.git.tree(w.git.tip(w.refName()));
     expect(tip.get(themePath("beta"))).toBe("beta-1");
-    expect(tip.get(themePath("gamma"))).toBe("gamma-bad");
+    // (on shadow B lives on the shadow ref only until the next ingest rebuilds
+    // it from develop; the hold is what keeps it from readers)
     // readers: Vp, which serves neither bad byte
     expect(w.pointer().version_id).toBe(vp);
     expect(sameTree(w.servedNow()!, vpFiles)).toBe(true);
@@ -127,7 +132,7 @@ describe("#802 D-57-16: restore what does not delete, hold only the added themes
     const partial = s.versions[r.partial_version_ids![0]!]!;
     expect(partial.state).toBe("superseded");
     expect(partial.flipped_at).toBeNull();
-    expect(s.holds["prod|*"]?.rollback_id).toBe(rollbackId);
+    expect(s.holds[`${w.channel}|*`]?.rollback_id).toBe(rollbackId);
     expect(s.alerts.find((a) => a.kind === "rollback_held")?.detail).toContain("gamma");
     w.clock.advance(PUBLISHER_LIMITS.repairGraceMs + HOUR);
     await w.pub.alarm();
@@ -137,16 +142,17 @@ describe("#802 D-57-16: restore what does not delete, hold only the added themes
     await w.enqueueIngest();
     expect((await w.call("claim")).body.reason).toBe("empty");
     const clear = await w.call("clear_rollback_hold", {
-      channel: "prod",
+      channel: w.channel,
       rollback_id: rollbackId,
       confirm_ref_reverted: true,
     });
     expect([clear.status, clear.body.error]).toEqual([409, "rollback_held_use_retry"]);
     await w.assertInvariants();
   });
+  // #1067 (D-57-40): a partial Vr exists only on shadow (a prod Vr serves a published version).
 
   it("retry_rollback before the human PR holds again; after it the job ends unchanged and ingest resumes", async () => {
-    const w = new World();
+    const w = new World({ channel: "shadow" });
     const { vp, rollbackId } = await modifyAndAdd(w);
     await partialRevertJob(w, { [themePath("beta")]: "beta-1" }, ["gamma"]);
     // the record is not done: there is no "next job" until the operator retries
@@ -209,15 +215,16 @@ describe("#802 D-57-16: restore what does not delete, hold only the added themes
       expect([x.status, x.body.error], JSON.stringify(bad)).toEqual([400, "bad_held_slugs"]);
     }
   });
+  // #1067 (D-57-40): a partial Vr exists only on shadow (a prod Vr serves a published version).
 
   it("retry_rollback: only a held/stuck record that still owns the '*' hold", async () => {
-    const w = new World();
+    const w = new World({ channel: "shadow" });
     const { rollbackId } = await modifyAndAdd(w);
     expect((await w.call("retry_rollback", { rollback_id: "r-nope" })).status).toBe(404);
     const running = await w.call("retry_rollback", { rollback_id: rollbackId });
     expect([running.status, running.body.error]).toEqual([409, "rollback_not_held_or_stuck"]);
     await partialRevertJob(w, { [themePath("beta")]: "beta-1" }, ["gamma"]);
-    memory(w).holds["prod|*"]!.rollback_id = "r-other";
+    memory(w).holds[`${w.channel}|*`]!.rollback_id = "r-other";
     const other = await w.call("retry_rollback", { rollback_id: rollbackId });
     expect([other.status, other.body.error]).toEqual([409, "hold_of_another_rollback"]);
   });

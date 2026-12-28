@@ -232,6 +232,13 @@ export interface VersionRow {
    * commit on develop after all (`prod_abandoned_commit_landed`, once).
    */
   landed_alerted_at?: number;
+  /**
+   * #1067 (D-57-38 ★, design 57 §19.7.8): a prod rollback's Vr only — the
+   * evidence its job read: the published prod version it returns to, by that
+   * version's DO-pinned served-files digest. Vr's served bytes must hash to
+   * it (`prepare_commit`): Vr serves exactly a version prod already served.
+   */
+  rollback_evidence?: ProdRollbackEvidence;
 }
 
 /** The gate ids of design 57 §6, in order (the verdict's `gates`). */
@@ -365,6 +372,13 @@ export interface RollbackRecord {
   stuck_refusals?: Array<{ path: string; reason: string }>;
   /** #876: how many times `retry_rollback` re-queued the job (its job must gate in ingest mode). */
   retries?: number;
+  /**
+   * #1067 (the #1069 review M2): prod only — versions flipped after Vp that
+   * the operator did NOT name bad (and that do not serve Vp's very bytes).
+   * The job never rewinds their themes: it stops `stuck` instead. Absent on
+   * shadow records and when every later version was named.
+   */
+  kept_version_ids?: string[];
   /** Requests whose published themes the rollback took back (§4.4). */
   request_ids: string[];
 }
@@ -1117,6 +1131,11 @@ function backToPending(s: PublisherState, item: QueueItem, now: number, outcome:
   item.claim_epoch = null;
   if (item.attempts >= PUBLISHER_LIMITS.maxAttempts) {
     finish(s, item, "failed", `${outcome}: attempts exhausted`, now);
+    // #1067 (the #1069 review L5): a prod rollback tells its end once (`rollback_stuck`).
+    if (prodRollbackReverting(s, item)) {
+      markRollbackStuck(s, item, now, `${outcome}: attempts exhausted`);
+      return;
+    }
     alert(s, now, "job_failed", item.channel, `${item.kind} ${item.item_id}: ${outcome}`);
     if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", now);
     if (item.kind === "rollback") markRollbackStuck(s, item, now);
@@ -1405,6 +1424,7 @@ export function prune(s: PublisherState, now: number): number {
     if (r.revert_version_id) keep.add(r.revert_version_id);
     for (const id of r.partial_version_ids ?? []) keep.add(id);
     for (const id of r.bad_version_ids) keep.add(id);
+    for (const id of r.kept_version_ids ?? []) keep.add(id);
   }
   for (const channel of CHANNELS) {
     const newest = Object.values(s.versions)
@@ -1499,6 +1519,7 @@ export function claimRequest(s: PublisherState, ctx: RuleContext, raw: unknown):
   if (typeof raw !== "object" || raw === null || Array.isArray(raw))
     return refuse(400, "bad_claim_target");
   const req = raw as Record<string, unknown>;
+  if (req.kind === "rollback") return claimRollback(s, ctx, req);
   if (
     req.kind !== "publish" ||
     typeof req.request_id !== "string" ||
@@ -1534,6 +1555,42 @@ export function claimRequest(s: PublisherState, ctx: RuleContext, raw: unknown):
       ? null
       : { version_id: v.version_id, state: v.state, commit: v.publisher_commit };
   return res;
+}
+
+/**
+ * #1067 (the #1069 review L2): `claim_request` for the prod rollback job —
+ * its own record's item, never the FIFO head. With the global `claim` a job
+ * called during its own 60 s defer leased a shadow item and deferred it,
+ * which started that item's 30-minute limit. A rollback already goes first
+ * in the §4.2 order, so only the one-lease rule (`busy`) and the item's own
+ * `not_before` (`target_not_ready`) can make it wait.
+ */
+function claimRollback(
+  s: PublisherState,
+  ctx: RuleContext,
+  req: Record<string, unknown>,
+): RuleResult {
+  const id = req.rollback_id;
+  if (typeof id !== "string" || id.length === 0 || id.length > 64)
+    return refuse(400, "bad_claim_target");
+  if (!channelAllowed(ctx, req.channel)) return refuse(400, "channel_not_allowed");
+  if (req.channel !== "prod") return refuse(400, "claim_target_not_prod");
+  tick(s, ctx);
+  if (activeLease(s, ctx.now)) return ok({ item: null, reason: "busy" });
+  const r = s.rollbacks[id];
+  const item = r === undefined ? undefined : s.queue[r.queue_item_id];
+  if (
+    !r ||
+    r.channel !== "prod" ||
+    r.state !== "reverting" ||
+    !item ||
+    item.state !== "pending" ||
+    !prodRollbackItem(item) ||
+    rollbackOf(s, item) !== r
+  )
+    return ok({ item: null, reason: "target_missing" });
+  if (!claimable(s, item, ctx.now)) return ok({ item: null, reason: "target_not_ready" });
+  return leaseItem(s, ctx, item);
 }
 
 /** The lease of one claimable item (shared by `claim` and `claim_request`). */
@@ -1621,6 +1678,8 @@ export interface RegisterVersion {
    * at the flip and at the out-of-lease repair (`prodContainerProblem`).
    */
   verify_provenance?: VerifyProvenanceProof;
+  /** #1067 (D-57-38): a non-shadow rollback's Vr only (required there); internal op only. */
+  rollback_evidence?: unknown;
 }
 
 /**
@@ -1765,7 +1824,8 @@ export function requiredGateMode(item: QueueItem): "publish" | "ingest" | null {
 
 /** #884: the job kinds whose versions need a passed verdict (handback moves a fixed file, no gate). */
 function gateRequired(item: QueueItem): boolean {
-  return item.kind !== "handback";
+  // #1067 (D-57-40): a prod rollback's Vr is bound by its evidence instead.
+  return item.kind !== "handback" && !prodRollbackItem(item);
 }
 
 /**
@@ -1778,7 +1838,15 @@ function gateRequired(item: QueueItem): boolean {
  * they built on before a §5.4 re-apply onto T' (no gate rerun): their bytes
  * stay bound by `files_sha256` at `prepare_commit`.
  */
-function gateProblem(item: QueueItem, v: Pick<VersionRow, "base_tip" | "gate">): string | null {
+function gateProblem(
+  item: QueueItem,
+  v: Pick<VersionRow, "base_tip" | "gate"> & Pick<Partial<VersionRow>, "rollback_evidence">,
+): string | null {
+  // #1067 (D-57-38 ★): a prod rollback's Vr is bound by its evidence (the
+  // published version it returns to, `prodRollbackEvidenceProblem`), never by
+  // a Container verdict: a rollback makes no new data to gate.
+  if (item.kind === "rollback" && item.channel !== "shadow")
+    return v.rollback_evidence === undefined ? "rollback_evidence_required" : null;
   if (!gateRequired(item)) return null;
   const g = v.gate ?? null;
   if (g === null) return "gate_required";
@@ -2341,10 +2409,10 @@ export function registerVersion(
   // The row's mark (#1003 2: a rollback's Vr is marked too).
   const container = opts.container === true || containerVerdictJob(item);
   // #1054 (D-57-38): what the rules below judge. A rollback's Vr is not judged
-  // by them yet, exactly as before #1054 (the item is unmarked): no prod
-  // rollback can start (STAGE3_CHANNELS, the rollback-run input and the
-  // commit client refuse prod) and the prod rollback job, with its own
-  // rule (D-57-25 (2)), is a later PR. Before prod opens, that PR must exist.
+  // by the Container rules (the item is unmarked). #1067 (D-57-40): off
+  // shadow it is judged by its own rule instead — the evidence that it serves
+  // exactly a published version (`rollback_evidence` below, `gateProblem`).
+
   const decides = container && item.kind !== "rollback";
   // #973 6 (D-57-21): before the provenance rule, so it holds whatever that rule says.
   const ap = aggregateTrustProblem(
@@ -2418,9 +2486,30 @@ export function registerVersion(
         version_id: reused.version_id,
       });
   }
+  // #1067 (D-57-38 ★): a prod rollback's Vr carries the evidence instead.
+  let rbEvidence: ProdRollbackEvidence | undefined;
+  if (req.rollback_evidence !== undefined) {
+    if (item.channel === "shadow" || item.kind !== "rollback")
+      return refuse(400, "rollback_evidence_not_prod_rollback");
+    const parsed = parseProdRollbackEvidence(req.rollback_evidence);
+    if (parsed === null) return refuse(400, "bad_rollback_evidence");
+    rbEvidence = parsed;
+  }
   // #876/#884: refuse before the Workflow creates a commit object it may not use.
-  const problem = gateProblem(item, { base_tip: req.base_tip, gate });
-  if (problem) return refuse(problem === "gate_required" ? 400 : 422, problem);
+  const problem = gateProblem(item, {
+    base_tip: req.base_tip,
+    gate,
+    ...(rbEvidence ? { rollback_evidence: rbEvidence } : {}),
+  });
+  if (problem)
+    return refuse(
+      problem === "gate_required" ? 400 : problem === "rollback_evidence_required" ? 409 : 422,
+      problem,
+    );
+  if (rbEvidence) {
+    const rp = prodRollbackEvidenceProblem(s, item, rbEvidence, req.base_tip);
+    if (rp) return refuse(409, rp);
+  }
   // #878 (b): after a cleared rollback hold, only the checked tip builds next.
   const unbound = tipBindingRefusal(s, ctx.now, item, req.base_tip, "register_version");
   if (unbound) return unbound;
@@ -2466,6 +2555,7 @@ export function registerVersion(
     ...(proofs.aggregates !== undefined ? { aggregates_unverified: proofs.aggregates } : {}),
     ...(freshness !== undefined ? { prod_freshness: freshness } : {}),
     ...(provenance !== undefined ? { verify_provenance: provenance } : {}),
+    ...(rbEvidence !== undefined ? { rollback_evidence: rbEvidence } : {}),
     container,
   };
   return ok({ build_epoch: item.claim_epoch });
@@ -2533,7 +2623,8 @@ function hasProofField(req: object): boolean {
     Object.hasOwn(req, "cursor_from") ||
     Object.hasOwn(req, "aggregates_unverified") ||
     Object.hasOwn(req, "prod_freshness") ||
-    Object.hasOwn(req, "verify_provenance")
+    Object.hasOwn(req, "verify_provenance") ||
+    Object.hasOwn(req, "rollback_evidence")
   );
 }
 
@@ -2738,6 +2829,14 @@ export function prepareCommit(
   // #884: the manifest serves exactly the bytes the gates passed.
   if (gateRequired(item) && check.files_sha256 !== v.gate?.files_sha256) {
     return refuse(409, "gate_files_mismatch");
+  }
+  // #1067 (D-57-38 ★): Vr's served bytes are exactly the published version's.
+  if (prodRollbackItem(item)) {
+    const ev = v.rollback_evidence;
+    if (ev === undefined) return refuse(409, "rollback_evidence_required");
+    const rp = prodRollbackEvidenceProblem(s, item, ev, v.base_tip);
+    if (rp) return refuse(409, rp);
+    if (check.files_sha256 !== ev.to_files_sha256) return refuse(409, "rollback_bytes_not_target");
   }
   v.manifest_key = req.manifest_key;
   if (v.publisher_commit !== null) {
@@ -3147,6 +3246,11 @@ export function flip(
   if (rollbackHeld(s, v.channel) && item.kind !== "rollback") return refuse(409, "rollback_hold");
   const gp = gateProblem(item, v);
   if (gp) return refuse(409, gp);
+  // #1067 (D-57-38 ★): the evidence again (the record, the target's pin).
+  if (prodRollbackItem(item) && v.rollback_evidence !== undefined) {
+    const rp = prodRollbackEvidenceProblem(s, item, v.rollback_evidence, v.base_tip);
+    if (rp) return refuse(409, rp);
+  }
   // #1054: the item's mark or the version's; a rollback's Vr not yet (D-57-38).
   const container = (containerVerdictJob(item) || containerVersion(s, v)) && v.kind !== "rollback";
   const ap = aggregateTrustProblem({ ...item, container }, v.channel, v.aggregates_unverified);
@@ -3381,9 +3485,18 @@ export function done(
               "the first prod cursor comes only from a gated, fresh flip",
           );
         else moveCursor();
+        // #1067 (the #1069 review M4): develop serves Vp's bytes because this
+        // record's own Vr landed before its job stopped. Close it here, or the
+        // repair would supersede it later and queue a rebuild nothing needs.
+        const ownVr = r && prodRollbackItem(item) ? closeOwnRevert(s, r) : null;
         finish(s, item, "done", "unchanged", now);
         finishRollback(s, ctx, item, item.channel, null);
-        return ok({ cursor: s.cursor[item.channel] ?? null, rollback: "unchanged" });
+        if (r && ownVr !== null) r.revert_version_id = ownVr;
+        return ok({
+          cursor: s.cursor[item.channel] ?? null,
+          rollback: "unchanged",
+          ...(ownVr !== null ? { revert_version_id: ownVr } : {}),
+        });
       }
       // #878 (b): unchanged at another tip than the checked one is refused too.
       const unbound = tipBindingRefusal(s, now, item, req.tip, "done(unchanged)");
@@ -3428,13 +3541,10 @@ export function done(
       } else {
         // Records the plan on the rollback; the alert below only names it.
         const stopNote = item.kind === "rollback" ? rollbackStopNote(s, item, req) : "";
-        alert(
-          s,
-          now,
-          "job_failed",
-          item.channel,
-          clip(`${item.kind} ${item.item_id}${f ? ` ${f.gate} ${f.slug}` : ""}${stopNote}`),
-        );
+        const what = `${item.kind} ${item.item_id}${f ? ` ${f.gate} ${f.slug}` : ""}${stopNote}`;
+        // #1067 (the #1069 review L5): one alert for a prod rollback, `rollback_stuck`.
+        if (prodRollbackReverting(s, item)) markRollbackStuck(s, item, now, `failed: ${what}`);
+        else alert(s, now, "job_failed", item.channel, clip(what));
       }
       if (item.kind === "publish") setRequestStatus(s, item.request_id, "failed", now);
       if (item.kind === "rollback") markRollbackStuck(s, item, now);
@@ -3539,6 +3649,11 @@ export function defer(
     versionInFlight(s, "prod", item.request_id) !== undefined;
   if (!inFlight && ctx.now - item.deferred_since >= PUBLISHER_LIMITS.codeDriftMaxMs) {
     finish(s, item, "failed", `deferred too long: ${reason}`, ctx.now);
+    // #1067 (the #1069 review L5): one alert for a prod rollback.
+    if (prodRollbackReverting(s, item)) {
+      markRollbackStuck(s, item, ctx.now, `deferred too long: ${reason}`);
+      return ok({ state: "failed" });
+    }
     alert(
       s,
       ctx.now,
@@ -3642,7 +3757,10 @@ export function repairConditions(
   // the job's form (a row stored before #884 without one never flips).
   const b = tipBindingProblem(s, v.channel, v.kind, v.base_tip);
   if (b) reasons.push(`5: not built from reverted_tip ${b.tip} (${b.rollback_id})`);
-  const item = s.queue[v.queue_item_id] ?? ({ kind: v.kind, payload: {} } as unknown as QueueItem);
+  // #1067: the channel too, so a shadow Vr whose item was pruned is never judged as a prod one.
+  const item =
+    s.queue[v.queue_item_id] ??
+    ({ kind: v.kind, channel: v.channel, payload: {} } as unknown as QueueItem);
   // #973 1b: a Container ingest version flips only inside its job
   // (record_ingest_verdict moves the cursor and stores the verdict with it);
   // a repair flip after a stop between the ref update and the record would
@@ -3694,7 +3812,12 @@ export function applyRepair(
     reasons.push("6: gate_files_mismatch");
   }
   if (reasons.length > 0) {
+    // #1067 (the #1069 review M4): a prod Vr serves bytes prod already
+    // published, so a stranded one needs no rebuild (and no job would run
+    // it). Its record's next job finds develop serving Vp and ends.
     v.state = "superseded";
+    if (v.channel !== "shadow" && v.kind === "rollback")
+      return ok({ action: "superseded", reasons });
     const rebuild = enqueueRebuild(s, ctx, v.channel, null, repairRefusedReason(v.version_id));
     return ok({ action: "superseded", reasons, rebuild_item_id: rebuild.item_id });
   }
@@ -3788,6 +3911,67 @@ export function flippedAfter(s: PublisherState, target: VersionRow): VersionRow[
 }
 
 /**
+ * What a rollback request would roll back, or why it is refused: every check
+ * of `rollback` that needs no write, shared with the preview of
+ * `prod_rollback_inspect` (#1067, the #1069 review), so the preview refuses
+ * exactly what `rollback` refuses.
+ *
+ * #1067 (the #1069 review M2): on prod "every version flipped after Vp" is
+ * never a silent default for more than one version — a later good publish of
+ * another theme would be named bad and rewound. The refusal lists them; the
+ * operator sends the same request again with `bad_version_ids`. Nothing was
+ * written, so there is nothing to recover from. Shadow keeps the default.
+ */
+export function rollbackChoice(
+  s: PublisherState,
+  req: RollbackRequest,
+  manifest: ManifestCheck,
+): { refusal: RuleResult } | { target: VersionRow; bad: string[]; kept: string[] } {
+  const problems = rollbackTargetProblems(s, req);
+  if (!manifest.ok) problems.push(...manifest.reasons.map((r) => `manifest: ${r}`));
+  if (problems.length > 0) return { refusal: refuse(422, "bad_rollback_target", { problems }) };
+  const target = s.versions[req.to_version_id]!;
+  const after = flippedAfter(s, target);
+  let bad = after.map((v) => v.version_id);
+  if (req.bad_version_ids !== undefined) {
+    const allowed = new Set(bad);
+    const unknown = req.bad_version_ids.filter((id) => !allowed.has(id));
+    if (unknown.length > 0 || req.bad_version_ids.length === 0) {
+      return { refusal: refuse(422, "bad_version_set", { unknown }) };
+    }
+    bad = after.map((v) => v.version_id).filter((id) => req.bad_version_ids!.includes(id));
+  }
+  if (bad.length === 0) return { refusal: refuse(422, "nothing_to_roll_back") };
+  const running = Object.values(s.rollbacks).find(
+    (r) => r.channel === req.channel && rollbackActive(s, r),
+  );
+  if (running)
+    return {
+      refusal: refuse(409, "rollback_in_progress", { rollback_id: running.rollback_id }),
+    };
+  if (req.channel === "shadow") return { target, bad, kept: [] };
+  if (req.bad_version_ids === undefined && after.length > 1)
+    return {
+      refusal: refuse(409, "bad_version_ids_required", {
+        versions: after.map((v) => ({
+          version_id: v.version_id,
+          kind: v.kind,
+          themes: [...v.themes],
+          request_id: v.request_id,
+          flipped_at: v.flipped_at,
+        })),
+      }),
+    };
+  // A later version that serves Vp's very bytes (an earlier rollback's Vr) has nothing to lose.
+  const pinned = publishedFilesDigest(target);
+  const kept = after
+    .filter((v) => !bad.includes(v.version_id))
+    .filter((v) => pinned === null || publishedFilesDigest(v) !== pinned)
+    .map((v) => v.version_id);
+  return { target, bad, kept };
+}
+
+/**
  * §7 step 1: point back to Vp now (no lease needed; the epoch bump fails
  * the running job's flip), stand the rollback hold, and put the rollback
  * job (step 2, the forward revert) at the head of the queue.
@@ -3808,25 +3992,9 @@ export function rollback(
     return refuse(409, "pointer_moved", { epoch: pointer.epoch });
   const current = s.versions[req.to_version_id];
   if (current && versionChanged(current, observed.target)) return refuse(409, "target_changed");
-  const problems = rollbackTargetProblems(s, req);
-  if (!manifest.ok) problems.push(...manifest.reasons.map((r) => `manifest: ${r}`));
-  if (problems.length > 0) return refuse(422, "bad_rollback_target", { problems });
-  const target = s.versions[req.to_version_id]!;
-  const after = flippedAfter(s, target);
-  let bad = after.map((v) => v.version_id);
-  if (req.bad_version_ids !== undefined) {
-    const allowed = new Set(bad);
-    const unknown = req.bad_version_ids.filter((id) => !allowed.has(id));
-    if (unknown.length > 0 || req.bad_version_ids.length === 0) {
-      return refuse(422, "bad_version_set", { unknown });
-    }
-    bad = after.map((v) => v.version_id).filter((id) => req.bad_version_ids!.includes(id));
-  }
-  if (bad.length === 0) return refuse(422, "nothing_to_roll_back");
-  const running = Object.values(s.rollbacks).find(
-    (r) => r.channel === req.channel && rollbackActive(s, r),
-  );
-  if (running) return refuse(409, "rollback_in_progress", { rollback_id: running.rollback_id });
+  const chosen = rollbackChoice(s, req, manifest);
+  if ("refusal" in chosen) return chosen.refusal;
+  const { target, bad, kept } = chosen;
   const from = pointer.version_id;
   const { epoch } = applyFlip(s, ctx, target, { rollbackTarget: true });
   const rollbackId = `r-${ctx.newId()}`;
@@ -3884,8 +4052,15 @@ export function rollback(
     state: "reverting",
     revert_version_id: null,
     request_ids: requestIds,
+    ...(kept.length > 0 ? { kept_version_ids: kept } : {}),
   };
-  return ok({ epoch, rollback_id: rollbackId, item_id: item.item_id, bad_version_ids: bad });
+  return ok({
+    epoch,
+    rollback_id: rollbackId,
+    item_id: item.item_id,
+    bad_version_ids: bad,
+    ...(kept.length > 0 ? { kept_version_ids: kept } : {}),
+  });
 }
 
 /**
@@ -3986,7 +4161,9 @@ function rollbackHeldOutcome(
     if (v.state === "built") v.state = "abandoned";
     else if (v.state === "committed") {
       v.state = "superseded";
-      partial.push(v.version_id);
+      // #1067: a prod Vr is no partial revert (it serves exactly Vp), so its
+      // commit is never one of the record's bad commits (`badCommitsOf`).
+      if (!prodRollbackItem(item)) partial.push(v.version_id);
     }
   }
   r.state = "held";
@@ -4143,12 +4320,24 @@ function rollbackOf(s: PublisherState, item: QueueItem): RollbackRecord | undefi
   return typeof id === "string" ? s.rollbacks[id] : undefined;
 }
 
-function markRollbackStuck(s: PublisherState, item: QueueItem, now: number): void {
+/** #1067: a prod rollback item whose record still waits on it (its end is told once, by `rollback_stuck`). */
+function prodRollbackReverting(s: PublisherState, item: QueueItem): boolean {
+  return prodRollbackItem(item) && rollbackOf(s, item)?.state === "reverting";
+}
+
+/** `why` (#1067, prod only): what `job_failed` / `code_drift_timeout` say for other jobs. */
+function markRollbackStuck(s: PublisherState, item: QueueItem, now: number, why = ""): void {
   const r = rollbackOf(s, item);
   if (r && r.state === "reverting") {
     r.state = "stuck";
     // §7 step 3: stay on Vp, keep the hold (ingest and publish stay stopped), tell the operator.
-    alert(s, now, "rollback_stuck", r.channel, `${r.rollback_id} stays on ${r.to_version_id}`);
+    alert(
+      s,
+      now,
+      "rollback_stuck",
+      r.channel,
+      `${r.rollback_id} stays on ${r.to_version_id}${why === "" ? "" : `; ${why}`}`,
+    );
   }
 }
 
@@ -4573,4 +4762,250 @@ export function drillSkipFlip(
     committed_at: v.committed_at,
     repair_after: (v.committed_at ?? ctx.now) + PUBLISHER_LIMITS.repairGraceMs,
   });
+}
+
+// ------------------------------------------------- #1067 prod rollback (D-57-38)
+
+/**
+ * #1067 (D-57-38 ★, design 57 §19.7.8): what makes a prod rollback's Vr
+ * acceptable. A rollback makes no new data, so there is nothing to gate:
+ * Vr must serve EXACTLY the served bytes of a prod version that prod already
+ * published (its pointer was on it), named by the digest the DO itself
+ * pinned when that version passed its own rules (`gate.files_sha256`, which
+ * `prepare_commit` matched against its manifest). The job re-reads that
+ * version's manifest and objects from the prod bucket and re-hashes them;
+ * the DO compares Vr's manifest with the pin at `prepare_commit`. No
+ * Container's word, and the aggregates come with the bytes (D-57-21: they
+ * are the published version's, checked when it was published).
+ */
+export const PROD_ROLLBACK_EVIDENCE_SCHEMA = "prod-rollback-evidence/v1";
+
+export interface ProdRollbackEvidence {
+  schema: typeof PROD_ROLLBACK_EVIDENCE_SCHEMA;
+  rollback_id: string;
+  /** The published prod version Vr returns to (= the rollback record's). */
+  to_version_id: string;
+  /** Its manifest in the prod bucket (= its DO row's `manifest_key`). */
+  to_manifest_key: string;
+  /** Its DO-pinned served-files digest (= `publishedFilesDigest` of its row). */
+  to_files_sha256: string;
+  /** T: develop's tip Vr is built on (one parent, a fast-forward). */
+  base_tip: string;
+}
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
+export function parseProdRollbackEvidence(raw: unknown): ProdRollbackEvidence | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const keys = Object.keys(r).sort().join(",");
+  if (keys !== "base_tip,rollback_id,schema,to_files_sha256,to_manifest_key,to_version_id")
+    return null;
+  if (r.schema !== PROD_ROLLBACK_EVIDENCE_SCHEMA) return null;
+  if (typeof r.rollback_id !== "string" || r.rollback_id.length === 0 || r.rollback_id.length > 64)
+    return null;
+  if (typeof r.to_version_id !== "string" || !VERSION_ID_RE.test(r.to_version_id)) return null;
+  if (typeof r.to_manifest_key !== "string" || !r.to_manifest_key.startsWith("releases/prod/"))
+    return null;
+  if (typeof r.to_files_sha256 !== "string" || !SHA256_HEX_RE.test(r.to_files_sha256)) return null;
+  if (typeof r.base_tip !== "string" || !SHA1_RE.test(r.base_tip)) return null;
+  return {
+    schema: PROD_ROLLBACK_EVIDENCE_SCHEMA,
+    rollback_id: r.rollback_id,
+    to_version_id: r.to_version_id,
+    to_manifest_key: r.to_manifest_key,
+    to_files_sha256: r.to_files_sha256,
+    base_tip: r.base_tip,
+  };
+}
+
+/** #1067: a rollback item off shadow (its Vr is judged by the evidence). */
+export function prodRollbackItem(item: Pick<QueueItem, "kind" | "channel">): boolean {
+  return item.kind === "rollback" && item.channel !== "shadow";
+}
+
+/**
+ * #1067 (D-57-38 ★): the served-files digest a PUBLISHED version of a
+ * channel stands for — null unless prod served it (`flipped_at`) from a
+ * recorded manifest, with a digest the DO pinned: a passed gate's
+ * `files_sha256` (a publish), or the evidence of a Vr (a rollback, which
+ * serves the bytes of the version it returned to).
+ */
+export function publishedFilesDigest(v: VersionRow): string | null {
+  if (v.flipped_at === null || v.manifest_key === null) return null;
+  if (v.kind === "rollback") return v.rollback_evidence?.to_files_sha256 ?? null;
+  const g = v.gate ?? null;
+  if (g === null || !g.passed || typeof g.files_sha256 !== "string") return null;
+  return g.files_sha256;
+}
+
+/** #1067 (D-57-38 ★): the DO's check of the evidence against its own records. */
+export function prodRollbackEvidenceProblem(
+  s: PublisherState,
+  item: QueueItem,
+  ev: ProdRollbackEvidence,
+  baseTip: string,
+): string | null {
+  const r = rollbackOf(s, item);
+  if (
+    !r ||
+    r.state !== "reverting" ||
+    r.queue_item_id !== item.item_id ||
+    r.channel !== item.channel
+  )
+    return "rollback_not_reverting";
+  if (ev.rollback_id !== r.rollback_id || ev.to_version_id !== r.to_version_id)
+    return "rollback_evidence_other_rollback";
+  if (ev.base_tip !== baseTip) return "rollback_evidence_tip_mismatch";
+  const t = s.versions[r.to_version_id];
+  if (!t || t.channel !== item.channel) return "rollback_target_missing";
+  const pinned = publishedFilesDigest(t);
+  if (pinned === null) return "rollback_target_not_published";
+  if (t.manifest_key !== ev.to_manifest_key) return "rollback_evidence_manifest_mismatch";
+  if (pinned !== ev.to_files_sha256) return "rollback_evidence_digest_mismatch";
+  return null;
+}
+
+/** #1067: one version row as the prod rollback job reads it (no proofs, no lease ids). */
+function prodRollbackRow(v: VersionRow | undefined) {
+  if (!v) return null;
+  return {
+    version_id: v.version_id,
+    kind: v.kind,
+    state: v.state,
+    themes: [...v.themes],
+    base_tip: v.base_tip,
+    publisher_commit: v.publisher_commit,
+    manifest_key: v.manifest_key,
+    flipped_at: v.flipped_at,
+    published_files_sha256: publishedFilesDigest(v),
+  };
+}
+
+/**
+ * #1067: the prod rollback job's read of the DO (internal op
+ * `prod_rollback_inspect`, writes nothing — the dry run uses it alone).
+ * With `lease_id`: the job's own leased item (after the claim) — refuses a
+ * stale lease or another item. Refusals: the channel is closed
+ * (`channel_not_allowed`, today always: STAGE3_CHANNELS), not a prod
+ * record, not reverting, the item gone, another lease runs it.
+ */
+export function prodRollbackInspect(
+  s: PublisherState,
+  ctx: RuleContext,
+  req: { rollback_id?: unknown; lease_id?: unknown },
+): RuleResult {
+  const id = req.rollback_id;
+  if (typeof id !== "string" || id.length === 0 || id.length > 64)
+    return refuse(400, "bad_rollback_id");
+  const channels = ctx.channels ?? ["shadow"];
+  if (!channels.includes("prod")) return refuse(409, "channel_not_allowed", { channel: "prod" });
+  const r = s.rollbacks[id];
+  if (!r) return refuse(404, "unknown_rollback");
+  if (r.channel !== "prod") return refuse(409, "rollback_not_prod");
+  if (r.state !== "reverting") return refuse(409, "rollback_not_reverting", { state: r.state });
+  const item = s.queue[r.queue_item_id];
+  if (!item || item.kind !== "rollback" || rollbackOf(s, item) !== r)
+    return refuse(409, "rollback_item_missing");
+  if (req.lease_id !== undefined) {
+    const leased = leasedItem(s, req.lease_id, ctx.now);
+    if (!leased) return staleLease();
+    if (leased.item_id !== item.item_id) return refuse(409, "not_this_rollback");
+  } else if (item.state === "leased" && item.lease_until !== null && item.lease_until > ctx.now) {
+    return refuse(409, "rollback_running");
+  } else if (item.state !== "pending" && item.state !== "leased") {
+    return refuse(409, "rollback_item_missing", { item_state: item.state });
+  }
+  return ok({
+    rollback: {
+      rollback_id: r.rollback_id,
+      to_version_id: r.to_version_id,
+      bad_version_ids: [...r.bad_version_ids],
+      slug: r.slug,
+      retry: item.payload.retry === true,
+    },
+    item_id: item.item_id,
+    attempts: item.attempts,
+    own_versions: ownReverts(s, r).map((v) => prodRollbackRow(v)),
+    ...prodRollbackView(s, r.to_version_id, r.bad_version_ids, r.kept_version_ids ?? []),
+  });
+}
+
+function prodRollbackView(
+  s: PublisherState,
+  to: string,
+  bad: readonly string[],
+  kept: readonly string[],
+): Record<string, unknown> {
+  const rows = (ids: readonly string[]) =>
+    ids.map((v) => ({ version_id: v, row: prodRollbackRow(s.versions[v]) }));
+  return {
+    target: prodRollbackRow(s.versions[to]),
+    bad: rows(bad),
+    kept: rows(kept),
+    pointer_version_id: s.pointer.prod?.version_id ?? null,
+    cursor: s.cursor.prod ?? null,
+    hold: rollbackHeld(s, "prod"),
+  };
+}
+
+/**
+ * #1067 (the #1069 review): the same read BEFORE a rollback starts, named by
+ * `to_version_id` (with `bad_version_ids` / `slug` as `rollback` takes them)
+ * — `rollback` moves the readers and stops publishing at once, so the plan
+ * must be readable first. Refuses exactly what `rollback` would refuse
+ * (`rollbackChoice`) and writes nothing.
+ */
+export function prodRollbackPreview(
+  s: PublisherState,
+  ctx: RuleContext,
+  raw: Record<string, unknown>,
+  manifest: ManifestCheck,
+): RuleResult {
+  if (!channelAllowed(ctx, "prod")) return refuse(409, "channel_not_allowed", { channel: "prod" });
+  const req = { ...raw, channel: "prod" } as unknown as RollbackRequest;
+  const bad400 = rollbackRequestProblem(req);
+  if (bad400) return refuse(400, bad400);
+  // Read-only: `pointerOf` below would create a missing row.
+  if (!s.pointer.prod) return refuse(409, "no_pointer");
+  const chosen = rollbackChoice(s, req, manifest);
+  if ("refusal" in chosen) return chosen.refusal;
+  return ok({
+    rollback: {
+      rollback_id: null,
+      to_version_id: chosen.target.version_id,
+      bad_version_ids: chosen.bad,
+      slug: req.slug ?? null,
+      retry: false,
+    },
+    item_id: null,
+    own_versions: [],
+    ...prodRollbackView(s, chosen.target.version_id, chosen.bad, chosen.kept),
+  });
+}
+
+/** #1067: the Vrs a prod rollback record's jobs registered (a `retry_rollback` has a new item). */
+function ownReverts(s: PublisherState, r: RollbackRecord): VersionRow[] {
+  return Object.values(s.versions).filter(
+    (v) =>
+      v.channel === r.channel &&
+      v.kind === "rollback" &&
+      (v.queue_item_id === r.queue_item_id || v.rollback_evidence?.rollback_id === r.rollback_id),
+  );
+}
+
+/**
+ * #1067 (the #1069 review M4): the record's Vr that landed on develop without
+ * its flip: superseded now (never flipped, never repaired); its id, or null
+ * when no Vr landed.
+ */
+function closeOwnRevert(s: PublisherState, r: RollbackRecord): string | null {
+  let landed: { id: string; seq: number } | null = null;
+  for (const v of ownReverts(s, r)) {
+    if (v.state === "committed") v.state = "superseded";
+    const e = v.publisher_commit === null ? undefined : s.ledger[v.publisher_commit];
+    if (v.state !== "superseded" || e?.state !== "on_ref") continue;
+    if (landed === null || e.seq > landed.seq) landed = { id: v.version_id, seq: e.seq };
+  }
+  return landed?.id ?? null;
 }

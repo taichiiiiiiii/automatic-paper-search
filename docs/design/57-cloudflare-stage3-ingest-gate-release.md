@@ -676,8 +676,9 @@ design 56 §4.1 の段階 3 の受け入れの (a)〜(g) との対応: (a) = I3�
 | D-57-35 | prefetch の V の待ちの上限と ceiling（#1044 の後半、§19.7.3） | ★ a. 待ちの期限 = A の start + A の run の上限 90 分 + 5 分（V の start から 104 分まで）。V の ceiling は待ちの間 149 分、A の版が解けた時から 45 分に縮む / b. V の ceiling を今の 90 分のまま、待ちの期限を「V の start + 90 分 − ゲートの分」にする / c. 上限なし（A の終わりまで待つ） | ★ a | b は A と V が同時に起動すると A の 90 分より前に V があきらめ、A が長い run のとき V が版を見ない（Issue の上限「A の lane の上限 + 5 分」に合わない）。c は A の DO が答えないと V が永遠に課金される。a は最悪でも 1 件約 $0.19（standard-3）で、ほかの形の ceiling・alarm は変えない |
 | D-57-36 | 組にした A と V のどちらが判定するか（#1052、§19.7.4） | ★ a. 判定は V だけ。組にした A（`gate.mode: "candidate"`）はゲートをかけず、テーマのファイルを「関門を通っていない候補」として残す（DO が `candidates/shadow/` に `paperpilot-candidate-v1` の目録を書く）。V はその候補を固定の形でゲートにかけ、V の判定と版だけが残る / b. A は自分のゲートの前に候補を出し、A と V が同時にゲートをかけ、版は両方の合格を要る / c. 今のまま（A がゲートをかけて版を書き、V が A の版をかけ直す） | ★ a | b の A の判定は外のデータを読んだ VM の言葉で、D-57-31 で信じない側なので守りを足さない。それでいて「両方の合格」を Publisher か DO に足すことになり、公開の基準と PR-e の受け方を変える。待ちは a とほぼ同じ（遅い方のゲート）で、A の課金だけ伸びる。c は A の要約から V の判定まで 55〜90 s を足す（#1051 のレビュー）。a は依頼から V の判定までを A だけの形とほぼ同じにし（足すのは受け渡しの 5〜15 s の見込み、未実測）、どの関門で落ちたかは V の判定（`first_failed`・failures）と、A が候補を残せなかった理由（`verify_wait.source_reason`）で見える。候補は鍵の置き場所（`releases/`・`objects/` の外）と目録の形の両方で、今のどの読み手にも版として読めない（develop の読み手のままテストで固定）。公開の基準・ゲートの中身・Publisher の受け方に触れない |
 | D-57-37 | PR-e の選び方の 4 点（#1054、§19.6 の PR-e） | ★ a. (1) prod に出せる A は依頼の quick の run だけ（background の A と V の組は影だけ、`verify_lane_not_quick`）。(2) V の集計が A と違う（`aggregates_match: false`）は断って知らせる（`verify_aggregates_mismatch`）。#1044 の形で `null` は「比べていない」で断る、候補の形で `null` 以外は断る。(3) 遅い V′: A の start（と依頼の受け付け）から 30 分（D-57-3）を、V の判定の時刻（V の目録の `created_at`）と DO の登録の時刻の両方で数え、越えたら断る（同じ候補に後から V′ を回しても出せない）。(4) cursor の無い prod のロールバックが `unchanged` で終わるとき、新しさの証は求めず cursor も置かず、`prod_cursor_not_advanced` で知らせて記録を閉じる（#1011 のコメントの b） / b. background の A も出す・`false` は知らせるだけで V の集計で出す・30 分は登録の時刻だけ・ロールバックで最初の cursor を置く | ★ a | どれも断る側に倒す。background は依頼が無く D-57-3 の 30 分の数え始めが無い。`false` は A と V の一方の集計が違う形で作られた印で、どちらが正しいか DO は決められない。判定の時刻も数えないと、30 分の内に登録を始めた遅い V′ が通る。最初の prod の cursor は確かめた新しい flip だけが置く（D-57-29）。どれも後から a→b に戻せる（定数 1 つか条件 1 つ） |
-| D-57-38 | prod のロールバックの Vr を PR-e の規則に入れるか（#1054、D-57-25 の (2)） | ★ a. 入れない（#1054 の前と同じ: ロールバックの item は印が無く、規則は item で判定）。prod のロールバックはそもそも始まらない（`STAGE3_CHANNELS`・`rollback-run` の入力・commit の client が prod を断る、テストで固定）。Vr を規則の下に置くのは prod のロールバックの仕事を作る後の PR で、prod を開く前に要る / b. 今 Vr を規則に入れる（Vr には verify の形が無いので、prod の Vr はいつも 409） | ★ a | b は今の prod の世界を模したロールバックのテスト（#802・#876・#877・#886）15 件を、影では意味が変わる形（影の悪い版は develop に入らない）に書き直すことになり、1 つの PR で見られる大きさを越える。a で動く道は増えない（prod は閉じたまま）。prod を開く条件の一覧（§19.6）に「prod のロールバックの仕事と Vr の規則」を残す |
+| D-57-38 | prod のロールバックの Vr を PR-e の規則に入れるか（#1054、D-57-25 の (2)） | ★ a. 入れない（#1054 の前と同じ: ロールバックの item は印が無く、規則は item で判定）。prod のロールバックはそもそも始まらない（`STAGE3_CHANNELS`・`rollback-run` の入力・commit の client が prod を断る、テストで固定）。Vr を規則の下に置くのは prod のロールバックの仕事を作る後の PR で、prod を開く前に要る / b. 今 Vr を規則に入れる（Vr には verify の形が無いので、prod の Vr はいつも 409） | ★ a | b は今の prod の世界を模したロールバックのテスト（#802・#876・#877・#886）15 件を、影では意味が変わる形（影の悪い版は develop に入らない）に書き直すことになり、1 つの PR で見られる大きさを越える。a で動く道は増えない（prod は閉じたまま）。prod を開く条件の一覧（§19.6）に「prod のロールバックの仕事と Vr の規則」を残す  #1067: 規則は D-57-40 で入れた（§19.7.8） |
 | D-57-39 | develop が動くと prod の公開が失敗する（`not_fast_forward`）ことへの手当て（#1065、§19.7.7） | a. 今のまま（失敗 + `job_failed`） / b. 新しい先端 T′ で V をもう一度（1 回、30 分の内） / ★ c. `T..T′` がゲートの入力（`data/published/**`・`data/config/**`・`schemas/**`・ずれの集合）と公開のテーマのファイルに触れないときだけ X を T′ の上に作り直す（仕事の compare の証を DO が登録・flip・修復で確かめ直す）。そのうえで b を 1 回 / d. prod の lease の間 mergeq がマージを待つ / e. 同じ V で速くやり直す | ★ c（＋ b を 1 回） | 2026-12-28 に履歴から数えた: 7 日で develop は 120 回動き（1 日 17 回、ほぼ全部オーナーのマージ）、10 分の窓に動く割合は 11.6%（30 日で 6.0%）。c はゲートの読まない差だけを受けるので安全は同じで、待ちも Container も足さずに 7.6% / 4.0% に下げる。b を足すとデータだけの動きの後も拾える（≈ 0.3%）。b だけはコードのマージの後に image の配備を待ち 30 分に収まらないことが多い。d はマージを待たせ、mergeq の外のマージを守らない。e は T が決まっているので意味が無い。作るのは prod を開ける前の別の PR。公開の基準に触れない |
+| D-57-40 | prod のロールバックの Vr を何で認めるか（#1067、D-57-38 の続き。§19.7.8） | ★ a. **公開済みの prod の版 Vp のバイトそのもの**: Vr の配るファイルは Vp の配るファイルとちょうど同じ（DO が Vp の行に固定した `files_sha256`。仕事は Vp の目録を prod の bucket から読み直してその値に一致することを確かめ、使う object を sha256 と git blob ID で確かめ直す。DO は `prepare_commit` で Vr の目録をその値と比べる）。集計 3 つも Vp のもの（Vp を公開したときに確かめ済み、D-57-21・D-57-32）。T と Vp の違いが戻すテーマと集計の外にある（後の別テーマの公開・bot の commit）なら `stuck`（何も書かない、知らせる） / b. 戻すテーマだけ Vp のバイトにし、集計は T のまま / c. 戻すテーマだけ戻し、集計は Container で作り直して V の規則で確かめる / d. 戻すテーマだけ戻し、集計は Worker で作り直す | ★ a | ロールバックは新しいデータを作らないので、ゲートに掛けるものが無い。a の Vr は「prod が前に配っていたバイト」そのもので、証は DO が書いた記録（固定した sha256）だけ、Container の言葉は要らない。b は集計がテーマと食い違う（`themes-manifest`・`_quality`・`lineage-quality-v1` が悪い版のまま）。c は prod の Container の道（閉じたまま）と数分を要し、急ぎのロールバックを Container に頼る。d は `lineage-quality-v1.json`（57 MB）が isolate に収まる保証が無い（D-57-32 の b）。a で戻せない場合（後に別テーマが公開された）は止まって知らせ、オーナーの道は新しい公開か Pages のロールバック（§19.7.8）。**オーナーの選び**: 「後の別テーマの公開を残したまま 1 テーマだけ戻す」は a では出来ない（集計を作り直す c か d が要る）。一番安全で元に戻せる a を採り、要るなら後の PR で c を足す（#1070）。**悪い版の名指し（#1069 のレビュー M2）**: prod では、Vp の後に 2 つ以上の版があるのに `bad_version_ids` が無い `rollback` を 409 `bad_version_ids_required` で断る（「後の版は全部悪い」と推測しない）。名指しから外した版のテーマは巻き戻さず `stuck` |
 
 ---
 
@@ -1147,3 +1148,56 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 - **driver の答え**: `ProdPublishDriveOutcome.request` に依頼の行方（`published`・`failed`・`open`・`not_recorded`）を足した。修復が公開した後の最後の回は `ok: false, error: already_published, request: published`。`ok` は「この回が切り替えた」のまま（何もしなかった回を成功にしない）で、依頼の側は `request` で読む。
 - **束の確かめ**: CI の `Production Worker bundle` は 3 つの文字列を `--outdir` 全体（`grep -r`）で探す。
 
+#### 19.7.8 prod のロールバックの仕事と Vr の規則（#1067 の後半、D-57-38・D-57-40、本番は閉じたまま）
+
+**決めること**: 本番を前の公開版 Vp に戻すとき、develop へ前向きに書く Vr を何で認めるか。ロールバックは新しいデータを作らない（ゲートに掛けるものが無い）。prod の Container の道は閉じたまま。
+
+| 案 | Vr の中身 | 証 | 集計（D-57-21） | 速さ・道 | 戻せない場合 |
+|---|---|---|---|---|---|
+| ★ a. Vp のバイトそのもの | 配るファイル全部 = Vp | DO が Vp の行に固定した `files_sha256`。仕事が Vp の目録と object を prod の bucket から読み直して照らし、DO が Vr の目録を同じ値と比べる | Vp のもの（公開のとき確かめ済み） | Worker と GitHub だけ、数秒 | 戻すテーマと集計の外に違い（後の別テーマの公開・bot の commit）→ `stuck`、知らせる |
+| b. テーマだけ Vp、集計は T | テーマ = Vp、集計 = T | テーマは a と同じ | 悪い版の集計のまま（食い違う） | 同じ | 少ない |
+| c. テーマだけ Vp、集計は Container | テーマ = Vp、集計 = V の run | V の規則（D-57-31） | V が作る | prod の Container（閉じている）と数分 | 少ない |
+| d. テーマだけ Vp、集計は Worker | 同じ | Worker の計算 | Worker が作る | 57 MB を読む（D-57-32 の b） | 少ない |
+
+**★ a を採る**（D-57-40）。理由: Vr は「prod が前に配っていたバイト」そのものになり、証は DO が書いた記録だけ（Container の言葉を読まない）。集計も同じバイトなので D-57-21 を満たす。b は集計が嘘になる、c は急ぎの道を閉じた Container に頼る、d は大きさの保証が無い。a で戻せないのは「悪い版の後に別のテーマが公開された・bot が配るファイルを変えた」場合で、そのときは止まって知らせる（後から来たものを巻き戻さない）。**オーナーの選び（記録）**: その場合に 1 テーマだけ戻したいなら c が要る。今は一番安全で元に戻せる a を採り、c は要ると分かってから別の PR にする。
+
+**規則（DO、`rules.ts`）**:
+
+- prod（影でない）のロールバックの版は、Container の判定（gate）ではなく証 `rollback_evidence`（`prod-rollback-evidence/v1`: `rollback_id`・`to_version_id`・`to_manifest_key`・`to_files_sha256`・`base_tip`）で縛る。内部の op `register_version_internal` だけが受け取る（公開の `register_version` は 400 `internal_proof_field`）。無ければ 409 `rollback_evidence_required`。
+- `prodRollbackEvidenceProblem`: 記録が `reverting` でこの item のもの、証の記録と Vp が記録のもの、`base_tip` が登録の T、Vp が公開済み（`flipped_at` と目録があり、固定した digest がある: publish は合格した gate の `files_sha256`、前の Vr は自分の証）、目録の鍵と digest が Vp の行と同じ。登録・`prepare_commit`・flip で確かめる。`prepare_commit` は Vr の目録の digest が `to_files_sha256` と違えば 409 `rollback_bytes_not_target`。
+- **悪い版の名指し（prod だけ）**: Vp の後に flip した版が 2 つ以上で `bad_version_ids` が無ければ、`rollback` は 409 `bad_version_ids_required`（`versions` に版・種類・テーマ。何も書かない）。名指しから外した版は記録の `kept_version_ids` に残り、仕事はそのテーマのパスを戻さず `stuck`（理由に版の id）。同じテーマを悪い版と良い版の両方が変えていても同じ。Vp と同じ digest の版（前の Vr）は失うものが無いので数えない。影は今まで通り「後の版は全部」。
+- **指し先が先に動く**: `rollback` が答えた時点で、Vp より後の版は悪くないものも含めて読み手から見えなくなる（計画の `hidden_from_readers`）。
+- 仕事の lease は `claim_request`（`kind: "rollback"`、内部の op、prod だけ）で自分の item だけを取る。待ちの間は `target_not_ready`、ほかの lease があれば `busy`。ほかの channel の item には触れない。
+- prod のロールバックの終わりの知らせは `rollback_stuck` の 1 件だけで、理由を本文に入れる（`job_failed`・`code_drift_timeout` は出さない）。影は今まで通り。
+- Vr は今まで通り修復では切り替えない（条件 5）。修復が取りやめるときも、prod の Vr には作り直し（rebuild）を積まない（Vp のバイトは公開済みで、作り直すものが無い）。集計の信頼の規則（D-57-21）は Vr には掛からない（集計は Vp の公開済みのバイトで、digest の一致で確かめる）。影の Vr は今まで通り（gate、`rollback-run.ts`）。
+
+**仕事（`prod-rollback.ts`、`runProdRollback`）**: 状態の機械は影のロールバックの仕事（A5 で練習済み）と同じ: `rollback`（運用者、指し先がすぐ Vp に戻り `*` の hold）→ 仕事: 内部の op `prod_rollback_inspect`（読むだけ）→ Vp の証を読む → `claim` → `ref_observed` → 計画 → `done(stuck | held)`・`done_internal(unchanged)`・Vr を commit → flip（記録と hold が閉じる）。
+
+- **始め方**: 運用者だけ。入力 `{channel: "prod", rollback_id, apply?}`。既定は**確かめだけ**（dry run: DO・prod の bucket・GitHub を読むだけ、read の token、答えは `ok: false, stage: "dry_run"` と計画。成功とは読めない）。cursor・新しさ・object のバイトも `apply` と同じに確かめる。`apply: true` のときだけ書く。`rollback_id` の代わりに `to_version_id`（と `bad_version_ids`・`slug`）を渡すと、**始める前**の計画を答える（指し先は動かない。`rollback` が断るものは同じ code で断る。`apply` は `preview_never_applies`）。
+- **計画**: T（develop の先端）と Vp の配るパスを全部比べる。戻すテーマ（記録の `slug`、無ければ悪い版のテーマ）と集計は Vp のバイトに戻す。ただし集計は、T のものが Vp か一番新しい悪い版と同じときだけ（ほかの人が変えていれば `stuck`）。戻すテーマで Vp に無いファイル（悪い版が足した）→ そのテーマを `held`（人の PR で消す、D-57-16）。監査済みテーマの `lineage.json` → `stuck`。Vp にあって develop で消えた → `stuck`。それ以外のパスの違い → `stuck`（後の別テーマの公開・bot の commit を巻き戻さない）。違いが無ければ `unchanged`。
+- **develop は fast-forward だけ**: Vr は `[T]` の 1 親、`PATCH` は `force: false`（prod の commit の client、#1058）。
+- **GitHub が公開した版（最初の Cloudflare の公開より前）へは戻せない**: DO の行が無いので `rollback` が断る（行があっても固定した digest が無ければ `target_not_published`）。その版へ戻すのは今まで通り `pages-rollback.yml`（runbook）。
+
+**状態と途中で止まったとき**:
+
+| 状態・止まった所 | 起きること |
+|---|---|
+| prod が閉じている（今） | 仕事は DO・R2・GitHub を呼ぶ前に `prod_channel_closed`。DO は `rollback`（400 `channel_not_allowed`）・`prod_rollback_inspect`（409 `channel_not_allowed`）を断る |
+| 二重の起動 | 先の仕事が lease を持つ間は `rollback_running`（何も書かない）。`claim` が別の item を渡したら `defer` して `claimed_another_item` |
+| Vp の目録が固定した値と違う・無い | `stage: "evidence"`（claim の前、何も書かない） |
+| hold | `rollback` が `*` を置く。publish は待つ。Vr の flip（か `unchanged`・`stuck` の後の運用者の手順）で外れる |
+| `register` の前・`ledger_created` の前・`prepare_commit` の前で停止 | develop は動いていない。lease が切れた後の次の呼び出しが新しい Vr を作る（develop への書き込みは 1 回） |
+| develop の更新の後、`ref_updated` の前・flip の前で停止 | 次の呼び出しの `ref_observed` が Vr を develop で見つけ `committed` にする。flip はその lease の仕事だけ（修復もしない、条件 5）なので、次の仕事は develop をそのまま計画し、develop が既に Vp のバイトを配るので `unchanged` で記録を閉じる（2 つ目の commit は作らない。指し先は Vp のまま、配るバイトは同じ）。そのとき自分の Vr を `superseded` にして id を記録の `revert_version_id` に残す。その前に alarm が走っても rebuild は積まない |
+| 上と同じ所で停止し、その後 develop で別テーマが変わった | `done(stuck)` は 409 `stuck_after_commit` なので `done(failed)` に断ったパスを載せる。記録（`stuck_refusals`）と 1 件の知らせに残る。出口は `stuck` と同じ |
+| `prepare_commit` と flip の間に Vp の固定した値が変わった | flip が 409 `rollback_evidence_*`、指し先は Vp のまま。次の呼び出しは `stage: "evidence"` で断る。出口は runbook の D |
+| develop の更新の答えが失われた | `defer`。5 分より若い Vr は捨てない（#1067 の前半）。次の呼び出しが develop で見つけ、上と同じく `unchanged` で閉じる |
+| develop が読みと更新の間に動いた | `not_fast_forward` → `retry`（知らせない）。次の呼び出しが新しい T で計画し直す（コードだけの commit なら `reverted`、別テーマが変わっていれば `stuck`）。3 回続けば `stuck`、知らせは最後の 1 回 |
+| `rollback` が `bad_version_ids_required` で断った | 何も書いていない（指し先・hold・記録とも前のまま）。一覧を付けて送り直す |
+| 自分の待ち（`defer`）の間に呼んだ | `target_not_ready`。何も書かない。待ってから同じ本文で呼ぶ |
+| cursor が無い（D-57-37） | `unchanged` なら新しさの証なしで閉じ、`prod_cursor_not_advanced` を 1 回。Vr を作るときは cursor の証（null）と新しさの証を送る |
+| cursor が T の祖先でない | `cursor_regress` で `failed`（記録は `stuck`、知らせ） |
+| `stuck`・`held`・`failed` | 記録は `stuck`／`held`、Vp のまま・hold も残る（出口 A〜D は runbook「本番のロールバックはどちらを使うか」、どれもテストで端から端まで通した）、知らせは 1 回（同じ記録への 2 回目は `rollback_not_reverting`、知らせない）。claim の前の拒みは何も記録しないので知らせない（運用者への答え） |
+
+**影は変えていない**: 影の Vr の規則・`rollback-run.ts`・要求の本文・順番・記録・知らせは同じ（新しい規則はどれも prod のロールバックの item だけ）。今まで prod の形で書いていたロールバックのテストのうち、D-57-40 の規則で落ちた 16 本の扱い: 部分の revert と Container の gate を見る 9 本（#802 の 3・#876 の 5・#886 の H1）は影の世界に移した。6 本（#877 の 3・#886b の 3）は prod のまま、試験の道具を本物の仕事に合わせた。残る 1 本は `prodClosed1054` の「証を送る module の一覧」で、この仕事を足した。#1069 のレビューの直しで落ちた 12 本（#793 の 3・#795 の 1・#802 の 2・#876 の 1・#877 の 2・#886 の 2・simulation の 1）は、悪い版の名指し（11 本。道具 `rollbackNamingAll` が 409 の一覧をそのまま送り返す）と 1 件の知らせ（#793 CX2。prod と影の両方で流す）に合わせた。#877 (b) の性質のテストは prod と影の両方で流す。影に移した 9 本の性質が prod でどこに固定されているかは PR #1069 の本文の表。
+
+**prod を開く前に残るもの**: prod の rebuild の仕事（出口 B の「次の版」は、それまで新しい公開の依頼だけ）、prod の台帳の毎日の検査、ロールバックの仕事の route（運用者の入口）と runbook の手順の練習、L1・L2 の実測、本番の Container の channel の許可、c（後の別テーマの公開を残して 1 テーマだけ戻す、#1070）が要るかの判断。

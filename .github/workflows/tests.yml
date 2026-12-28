@@ -91,9 +91,10 @@ jobs:
           # bundle itself, so a re-export or an odd import path cannot slip by.
           # #1067 (the #1066 review): the whole --outdir, not only index.js,
           # so a code-split chunk or a source map cannot hide one.
-          for marker in prod_publish_other_item prod-publish-driver "the prod commit client"; do
+          # #1067: and the prod rollback job's own literal.
+          for marker in prod_publish_other_item prod-publish-driver "the prod commit client" prod-rollback-job; do
             if grep -rqF -- "$marker" "$out"; then
-              echo "::error::the production Worker bundle contains '$marker' (the closed prod publish job)"
+              echo "::error::the production Worker bundle contains '$marker' (a closed prod job)"
               exit 1
             fi
           done
