@@ -12,8 +12,8 @@
 //  5. A bounded JSON body `{slot, run_id, manifest_key}` (400).
 //
 // The job runs inline (a handful of GitHub and R2 calls, seconds) and the
-// answer is its outcome. Nothing here writes develop: the commit client's
-// only ref is cf/shadow.
+// answer is its outcome. The shadow jobs never write develop: their commit
+// client's only ref is cf/shadow.
 //
 // POST /api/publisher-jobs/ingest-verdict (#968, PR8e-3c-2, D-57-19 ★a) — the
 // same gates and body as shadow-build, for a finished pipeline run of the
@@ -43,6 +43,15 @@
 // `drill_skip_flip`) so the repair alarm's flip can be watched live. Only on a
 // quiet queue; no other job's body accepts the key.
 //
+// POST /api/publisher-jobs/prod-publish (#1073, design 57 §19.8.4, D-57-41) —
+// the same gates, body `{request_id, request_slug, slot, run_id, manifest_key,
+// apply?}`: one call of the prod publish job (src/publisher/prod-publish-call.ts).
+// Without `apply: true` it only checks (reads the shadow bucket, GitHub and
+// one read-only DO op; writes nothing; works while prod is closed; never
+// `ok: true`). `apply: true` runs the job once; while prod is closed
+// (STAGE3_CHANNELS, a code constant no env, secret or body reaches) it
+// answers 409 `prod_channel_closed` before any DO, R2 or GitHub call.
+//
 // POST /api/publisher-jobs/ingest (#964, PR8e-3b, D-56-16 ★a) — a GitHub
 // writer's ingest shadow (src/publisher/ingest-shadow.ts). Its own token,
 // never PUBLISHER_TOKEN (the ingest token can record a notice, nothing
@@ -71,6 +80,7 @@ import {
   parseIngestNotice,
 } from "../publisher/ingest-shadow.js";
 import { runIngestVerdict } from "../publisher/ingest-verdict.js";
+import { runProdPublishCall } from "../publisher/prod-publish-call.js";
 import { runReplayVerdict } from "../publisher/replay-verdict.js";
 import { runRollbackRun } from "../publisher/rollback-run.js";
 import {
@@ -91,6 +101,7 @@ export const PUBLISHER_JOBS = [
   "ingest-verdict",
   "replay-verdict",
   "rollback-run",
+  "prod-publish",
 ] as const;
 
 export interface PublisherJobsDeps {
@@ -103,8 +114,7 @@ export interface PublisherJobsDeps {
   random?: () => number;
 }
 
-function bucketOf(env: Env): ReleaseBucket | null {
-  const b = env.RELEASES_BUCKET as unknown;
+function bucketOf(b: unknown): ReleaseBucket | null {
   if (
     typeof b !== "object" ||
     b === null ||
@@ -143,7 +153,7 @@ export function createPublisherJobsHandler(
     } catch {
       return reply({ ok: false, error: "publisher_unavailable" }, 503);
     }
-    const bucket = bucketOf(env);
+    const bucket = bucketOf(env.RELEASES_BUCKET);
     if (bucket === null) return reply({ ok: false, error: "releases_unbound" }, 503);
     let config: ReturnType<typeof publisherAppConfig>;
     try {
@@ -176,6 +186,20 @@ export function createPublisherJobsHandler(
         ...(deps.random ? { random: deps.random } : {}),
         ...(deps.log ? { log: deps.log } : {}),
       };
+      if (job === "prod-publish") {
+        const res = await runProdPublishCall(
+          { ...jobDeps, prodBucket: bucketOf(env.PROD_RELEASES_BUCKET) },
+          body,
+        );
+        const code = res.ok
+          ? 200
+          : res.stage === "input"
+            ? 400
+            : res.stage === "config"
+              ? 503
+              : 409;
+        return reply({ ...res }, code);
+      }
       // #968: the same gates; the ingest-verdict job takes the same body shape.
       const out =
         job === "ingest-verdict"

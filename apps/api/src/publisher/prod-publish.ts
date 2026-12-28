@@ -8,13 +8,15 @@
  *   App token, `contents: write`                        (nowMs taken HERE, #952 note 4)
  *     ref_observed on develop for unresolved commits    (S6, a crash's forward path)
  *     proveVerifyProvenance                             V's DO-written records + T (#1054)
+ *     the theme is not at T                             (new themes only, D-57-41, #1073)
  *     T descends from the prod cursor                   (else nothing is written)
  *     proveProdFreshness                                (D-57-23)
  *     T's served blobs → the changed files only         (mode compared too)
  *     commitVersionWith(ProdCommitClient, no re-apply)  register (proofs) → X on [T] →
  *                                                       ledger → objects + manifest to the
  *                                                       PROD bucket → prepare_commit (the
- *                                                       30 minutes again) → develop → ref_updated
+ *                                                       30 minutes again) → the theme is not on
+ *                                                       develop's tip (#1073) → develop → ref_updated
  *   flip (CAS on the claim's epoch) → done
  *
  * The state machine is the shadow jobs' own: the DO ops, `commitVersionWith`
@@ -30,11 +32,13 @@
  *
  * CLOSED. `deps.channels` is a test-only injection: the default is the DO's
  * `STAGE3_CHANNELS` (shadow only), so with production code the job answers
- * `prod_channel_closed` before any DO, R2 or GitHub call. Nothing in src
- * calls this function (no route, queue handler, alarm, repair or rollback),
- * the DO itself refuses every prod op (STAGE3_CHANNELS), and the develop
- * client throws unless given the prod channel (prod-commit.ts). The tests
- * pin all three (prodClosed1054.test.ts, prodPublish1058.test.ts).
+ * `prod_channel_closed` before any DO, R2 or GitHub call. Its one caller in
+ * src is the operator route's `apply: true` (#1073, prod-publish-call.ts),
+ * which passes no channels; the DO itself refuses every prod write op
+ * (STAGE3_CHANNELS), and the develop client throws unless given the prod
+ * channel (prod-commit.ts). The tests pin all three (prodClosed1054.test.ts,
+ * prodPublish1058.test.ts), and CI runs the built Worker bundle against them
+ * (apps/api/test/bundle/prod-closed.mjs).
  *
  * Every refusal after the enqueue ends the item `failed` through the DO, which
  * fails the request and raises one `job_failed` alert naming the code
@@ -46,19 +50,20 @@
  * (`claim_request`), never the FIFO head; a develop update whose answer was
  * lost leaves the version `committing` (the job defers; the next claim's
  * `ref_observed` settles it); `driveProdPublish` below re-runs the job after
- * a hand-back or a wait, until it ends or the request's time is over. The
- * driver is as unreachable as the job (nothing in src calls either;
+ * a hand-back or a wait, until it ends or the request's time is over. Nothing
+ * in src calls the driver (the operator route runs the job once per call;
  * prodClosed1054.test.ts and the CI bundle check pin it).
  */
 
 import { servedThemeSlug } from "@paperpilot/core/served-paths";
 import { type PublisherBackend, STAGE3_CHANNELS } from "../durable/publisher-object.js";
 import { AppConfigError, type PublisherAppConfig, withPublisherJobToken } from "./app-config.js";
-import { AllowListError } from "./commit-client.js";
+import { AllowListError, type GitHubReader } from "./commit-client.js";
 import { type FetchLike, GitHubApiError, TokenScopeError } from "./github-app.js";
 import { RELEASE_OBJECT_PREFIX } from "./manifest-check.js";
-import { ProdClosedError, ProdCommitClient, ProdRefGuardError } from "./prod-commit.js";
+import { PROD_REF, ProdClosedError, ProdCommitClient, ProdRefGuardError } from "./prod-commit.js";
 import { ProdFreshnessRefusal, proveProdFreshness } from "./prod-freshness.js";
+import { ThemeTreeRefusal, themeInTree } from "./prod-new-theme.js";
 import {
   ProvenanceRefusal,
   type ProvenanceResult,
@@ -239,10 +244,11 @@ function defaultVersionId(now: () => number): () => string {
 }
 
 /** A short, secret-free code of a thrown error. */
-function codeOf(err: unknown): { code: string; retryable: boolean; detail: string } {
+export function codeOf(err: unknown): { code: string; retryable: boolean; detail: string } {
   if (
     err instanceof ProdPublishRefusal ||
     err instanceof ProvenanceRefusal ||
+    err instanceof ThemeTreeRefusal ||
     err instanceof ShadowBuildRefusal
   )
     return { code: err.code, retryable: false, detail: err.detail };
@@ -461,7 +467,7 @@ export function prodRequestStanding(o: ProdPublishOutcome): ProdRequestStanding 
  * `already_published` / `request_already_failed` without another. The
  * result is the LAST run's outcome: `ok: true` only when that run flipped.
  *
- * UNREACHABLE today, like the job: nothing in src calls it (pinned in
+ * UNREACHABLE today: nothing in src calls it (pinned in
  * prodClosed1054.test.ts; the CI bundle check refuses its log text in the
  * production Worker), and with production defaults its first run answers
  * `prod_channel_closed` before any DO, R2 or GitHub call, which ends it.
@@ -495,6 +501,63 @@ export async function driveProdPublish(
       return { ...out, runs, driver: "gave_up", request };
     }
     await sleep(waitMs);
+  }
+}
+
+/**
+ * #1073: everything the job checks between the proof and the first write,
+ * shared with the dry run (prod-publish-call.ts), so "would publish" is what
+ * `apply` finds. Reads only (GitHub, the shadow bucket).
+ */
+export async function prodPublishChecks(
+  deps: Pick<ProdPublishDeps, "bucket">,
+  client: GitHubReader,
+  slug: string,
+  proved: ProvenanceResult,
+  at: { cursor: string | null; pointerBase: string | null; holds: readonly string[] },
+) {
+  const T = proved.base_tip;
+  // D-57-41: new themes only, read from GitHub at T.
+  if (await themeInTree(client, T, slug)) throw new ProdPublishRefusal("theme_not_new", slug);
+  // D-57-20 on prod: the cursor never moves back (nothing written yet).
+  if (at.cursor !== null && !(await isAncestorOn(client, at.cursor, T)))
+    throw new ProdPublishRefusal("cursor_regress", at.cursor);
+  const freshness = await proveProdFreshness(client, { pointerBase: at.pointerBase, tip: T });
+  const files: Record<string, ReleaseFile> = {};
+  for (const [path, f] of Object.entries(proved.release.files)) {
+    if (f.content_type === null)
+      throw new ProdPublishRefusal("manifest_invalid", `content_type of ${path.slice(0, 200)}`);
+    files[path] = { ...f, content_type: f.content_type };
+  }
+  // Mode and blob id against T (shadow-build's rule; the objects are re-hashed).
+  const changes = await changedFiles(deps.bucket, { files }, await servedBlobsAt(client, T));
+  const themes = [
+    ...new Set(changes.map((c) => servedThemeSlug(c.path)).filter((s) => s !== null)),
+  ].sort() as string[];
+  if (themes.length !== 1 || themes[0] !== slug)
+    throw new ProdPublishRefusal("verify_theme_mismatch", themes.join(","));
+  if (at.holds.includes(slug)) throw new ProdPublishRefusal("theme_held", slug);
+  return { freshness, files, changes, themes };
+}
+
+/**
+ * #1073 (D-57-41): right before the develop update, whether develop's tip
+ * NOW has the theme (GitHub may have published it since T). A look that
+ * fails sends no update either; the next run checks everything again.
+ */
+async function newThemeAtDevelop(
+  client: GitHubReader,
+  slug: string,
+): Promise<{ reason: string; retryable: boolean } | null> {
+  try {
+    const tip = await client.branchTip(PROD_REF.slice("refs/heads/".length));
+    if (tip === null) return { reason: "develop_unreadable", retryable: false };
+    return (await themeInTree(client, tip, slug))
+      ? { reason: "theme_not_new", retryable: false }
+      : null;
+  } catch (err) {
+    const c = codeOf(err);
+    return { reason: c.code, retryable: c.retryable };
   }
 }
 
@@ -610,30 +673,13 @@ async function runClaimed(
           throw err;
         }
         const T = proved.base_tip;
-        // D-57-20 on prod: the cursor never moves back (nothing written yet).
-        if (job.cursor !== null && !(await isAncestorOn(client, job.cursor, T)))
-          throw new ProdPublishRefusal("cursor_regress", job.cursor);
-        const freshness = await proveProdFreshness(client, {
-          pointerBase: job.pointerBase,
-          tip: T,
-        });
-        const files: Record<string, ReleaseFile> = {};
-        for (const [path, f] of Object.entries(proved.release.files)) {
-          if (f.content_type === null)
-            throw new ProdPublishRefusal(
-              "manifest_invalid",
-              `content_type of ${path.slice(0, 200)}`,
-            );
-          files[path] = { ...f, content_type: f.content_type };
-        }
-        // Mode and blob id against T (shadow-build's rule; the objects are re-hashed).
-        const changes = await changedFiles(deps.bucket, { files }, await servedBlobsAt(client, T));
-        const themes = [
-          ...new Set(changes.map((c) => servedThemeSlug(c.path)).filter((s) => s !== null)),
-        ].sort() as string[];
-        if (themes.length !== 1 || themes[0] !== slug)
-          throw new ProdPublishRefusal("verify_theme_mismatch", themes.join(","));
-        if (job.holds.includes(slug)) throw new ProdPublishRefusal("theme_held", slug);
+        const { freshness, files, changes, themes } = await prodPublishChecks(
+          deps,
+          client,
+          slug,
+          proved,
+          job,
+        );
         const out = await commitVersionWith(
           publisher,
           client,
@@ -651,6 +697,7 @@ async function runClaimed(
             proofs: { prod_freshness: freshness, verify_provenance: proved.provenance },
             newVersionId,
             ...(deps.between ? { between: deps.between } : {}),
+            beforeRefUpdate: () => newThemeAtDevelop(client, slug),
             writeManifest: (vid, dataCommit) =>
               writeProdManifest(deps, proved, files, {
                 versionId: vid,

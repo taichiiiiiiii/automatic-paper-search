@@ -597,7 +597,7 @@ export async function runIngestVerdict(
       rows: 0,
     });
   }
-  const claimed = await call(deps.publisher, "claim", {});
+  const claimed = await call(deps.publisher, "claim", { channel: "shadow" });
   if (claimed.status !== 200) return named({ ok: false, stage: "claim", error: errorOf(claimed) });
   if (!isRecord(claimed.body.item)) {
     return named({

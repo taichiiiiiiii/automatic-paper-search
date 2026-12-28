@@ -453,7 +453,7 @@ export async function runRollbackRun(
       detail: `do ${preCursor.slice(0, 12)} verdict ${release.cursor.slice(0, 12)}`,
     });
   }
-  const claimed = await call(deps.publisher, "claim", {});
+  const claimed = await call(deps.publisher, "claim", { channel: "shadow" });
   if (claimed.status !== 200) return named({ ok: false, stage: "claim", error: errorOf(claimed) });
   if (!isRecord(claimed.body.item)) {
     return named({
