@@ -1,0 +1,890 @@
+// #1073 (design 57 §19.8.4, D-57-41): the operator route of the prod publish
+// job, through the real app, with the REAL Publisher DO (in-memory storage)
+// and counted fakes for GitHub and both R2 buckets.
+//
+//  - closed (production constants): the dry run answers from V's records and
+//    writes nothing anywhere; `apply: true` is refused before any call;
+//  - open (test-only `channels`, given to the call, never through the route):
+//    one run per call, a second call, a crash and a wait;
+//  - only themes develop lacks: at T, right before the develop update, again
+//    on a retry, and closed when the look fails;
+//  - the shadow jobs' claim takes shadow items only;
+//  - the outside calls of one request for a release of 70 files.
+//
+// Paths are built from SERVED_REPO_PREFIX (this test reads no repo file).
+
+import { createHash, generateKeyPairSync } from "node:crypto";
+import {
+  SERVED_EXACT_PATHS,
+  SERVED_REPO_PREFIX,
+  servedFilesDigestText,
+} from "@paperpilot/core/served-paths";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../../src/app.js";
+import {
+  fromRows,
+  Publisher,
+  type PublisherBackend,
+  STAGE3_CHANNELS,
+} from "../../src/durable/publisher-object.js";
+import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
+import type { FetchLike } from "../../src/publisher/github-app.js";
+import {
+  type ProdPublishCallDeps,
+  runProdPublishCall,
+} from "../../src/publisher/prod-publish-call.js";
+import {
+  type Channel,
+  claim,
+  emptyPublisherState,
+  enqueue,
+  enqueueRebuild,
+  GATE_IDS,
+  GATE_VERDICT_SCHEMA,
+  prodPublishInspect,
+  type RuleContext,
+} from "../../src/publisher/rules.js";
+import type { ReleaseBucket } from "../../src/publisher/shadow-build.js";
+import type { Env } from "../../src/types.js";
+import { FakeGitHub } from "./fake-github.js";
+import { memoryState } from "./harness.js";
+
+const KEY = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+}).privateKey;
+const APP_ENV = {
+  PUBLISHER_ENABLED: "1",
+  GITHUB_APP_PRIVATE_KEY: KEY,
+  GITHUB_APP_ID: "6393265",
+  GITHUB_APP_INSTALLATION_ID: "197390234",
+};
+const TOKEN = "operator-bearer";
+const INGEST = "ingest-bearer";
+const MIN = 60_000;
+const A_START = Date.UTC(2026, 11, 28, 2, 0, 0);
+const A_RUN = "a-run-1";
+const V_RUN = "v-run-1";
+const CAND_KEY = "candidates/shadow/20261228T020400Z-c-20261228T020000Z-123456.json";
+const V_KEY = "releases/shadow/20261228T020500Z-v-20261228T020100Z-abcdef.json";
+const V_MANIFEST = `shadow/shadow-1/${V_RUN}/manifest.json`;
+const OPEN: readonly Channel[] = ["shadow", "prod"];
+const theme = (slug: string, name = "lineage.json") =>
+  `${SERVED_REPO_PREFIX}themes/${slug}/${name}`;
+const ALPHA = theme("alpha");
+const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+const gitBlob = (s: string) =>
+  createHash("sha1")
+    .update(`blob ${Buffer.byteLength(s, "utf8")}\0`)
+    .update(s, "utf8")
+    .digest("hex");
+const lineage = (nodes: number, edges: number, pad = "") =>
+  `${JSON.stringify({
+    nodes: Array.from({ length: nodes }, (_, i) => ({ id: `n${i}` })),
+    edges: Array.from({ length: edges }, (_, i) => ({ id: `e${i}` })),
+    pad,
+  })}\n`;
+const digest = (files: Record<string, string>) =>
+  sha256(
+    servedFilesDigestText(
+      Object.fromEntries(Object.entries(files).map(([p, c]) => [p, sha256(c)])),
+    ),
+  );
+const text = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
+
+/** A fake private R2 bucket that counts every call. */
+class CountedBucket implements ReleaseBucket {
+  data = new Map<string, string>();
+  meta = new Map<string, Record<string, string>>();
+  calls: string[] = [];
+  set(key: string, value: string, meta?: Record<string, string>) {
+    this.data.set(key, value);
+    if (meta) this.meta.set(key, meta);
+  }
+  async get(key: string) {
+    this.calls.push("get");
+    const t = this.data.get(key);
+    if (t === undefined) return null;
+    const b = new TextEncoder().encode(t);
+    return {
+      customMetadata: this.meta.get(key),
+      size: b.byteLength,
+      text: async () => t,
+      arrayBuffer: async () => b.buffer as ArrayBuffer,
+    };
+  }
+  async head(key: string) {
+    this.calls.push("head");
+    return this.data.has(key) ? { key } : null;
+  }
+  async put(key: string, value: string, options?: { onlyIf?: Headers }) {
+    this.calls.push("put");
+    if (options?.onlyIf?.get("if-none-match") === "*" && this.data.has(key)) return null;
+    this.set(key, value);
+    return { key };
+  }
+}
+
+let clock: number;
+let gh: FakeGitHub;
+let fetchImpl: FetchLike;
+let shadow: CountedBucket;
+let prod: CountedBucket;
+let storage: ReturnType<typeof memoryState>;
+let pub: Publisher;
+let publisher: PublisherBackend;
+let ops: string[];
+let crashAt: string | null;
+let logs: string[];
+let T: string;
+
+const state = () => fromRows(new Map(storage.data));
+const rows = () => JSON.stringify([...storage.data]);
+const develop = () => gh.refs.get("heads/develop");
+const repoWrites = () =>
+  gh.requests.filter((r) => r.method !== "GET" && r.path.startsWith("/repos/"));
+const refWrites = () => repoWrites().filter((r) => /\/git\/refs/.test(r.path));
+const outsideCalls = () =>
+  ops.length + gh.requests.length + shadow.calls.length + prod.calls.length;
+
+function newDo(channels?: readonly Channel[]) {
+  crashAt = null;
+  pub = new Publisher(
+    storage.state,
+    { RELEASES_BUCKET: shadow, PROD_RELEASES_BUCKET: prod },
+    { now: () => clock, ...(channels ? { channels } : {}) },
+  );
+  publisher = async (op, body) => {
+    ops.push(op);
+    if (op === crashAt) throw new Error(`crash before ${op}`);
+    return pub.fetch(
+      new Request(`https://publisher.internal/${op}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+  };
+}
+
+/** T on develop (without alpha), A's candidate and V's DO-written records. */
+function seed(opts: { atT?: Record<string, string>; alpha?: Record<string, string> } = {}) {
+  const vAlpha = opts.alpha ?? { [ALPHA]: lineage(3, 2) };
+  const tFiles: Record<string, string> = {
+    [SERVED_EXACT_PATHS[0]!]: '{"themes":["beta"]}\n',
+    [SERVED_EXACT_PATHS[1]!]: '{"generated_at":"2026-12-27T00:00:00Z"}\n',
+    [SERVED_EXACT_PATHS[2]!]: '{"rows":[]}\n',
+    [theme("beta")]: lineage(5, 5),
+    ...opts.atT,
+  };
+  T = gh.seedCommit([], tFiles, { date: iso(A_START - 10 * MIN) });
+  gh.refs.set("heads/develop", T);
+  const vFiles: Record<string, string> = {
+    ...tFiles,
+    ...vAlpha,
+    [SERVED_EXACT_PATHS[0]!]: '{"themes":["alpha","beta"]}\n',
+  };
+  for (const c of Object.values(vFiles)) shadow.set(`objects/sha256/${sha256(c)}`, c);
+  const entry = (c: string) => ({
+    sha256: sha256(c),
+    size: Buffer.byteLength(c),
+    git_blob: gitBlob(c),
+  });
+  const eventTime = iso(A_START + 3 * MIN);
+  const features = { arxiv_html: "on" };
+  const candidate = text({
+    schema: "paperpilot-candidate-v1",
+    kind: "ungated_candidate",
+    gated: false,
+    channel: "shadow",
+    run: A_RUN,
+    slot: "shadow-0",
+    lane: "quick",
+    started_at: A_START,
+    base_tip: T,
+    slug: "alpha",
+    event_time: eventTime,
+    files: Object.fromEntries(Object.entries(vAlpha).map(([p, c]) => [p, entry(c)])),
+    files_sha256: digest(vAlpha),
+    removed: [],
+    int8_kernel: "x64-vnni",
+    features,
+    created_at: iso(A_START + 4 * MIN),
+  });
+  shadow.set(CAND_KEY, candidate);
+  const marker = {
+    run: A_RUN,
+    slot: "shadow-0",
+    manifest_key: CAND_KEY,
+    manifest_sha256: sha256(candidate),
+    files_sha256: digest(vAlpha),
+    features,
+    shadow_only: [],
+    int8_kernel: "x64-vnni",
+    source: "candidate",
+  };
+  shadow.set(
+    V_KEY,
+    text({
+      schema: "paperpilot-release-v1",
+      channel: "shadow",
+      version_id: "v-20261228T020100Z-abcdef",
+      parent_version_id: null,
+      kind: "publish",
+      queue_item_id: `shadow-run-${V_RUN}`,
+      request_id: `shadow-run-${V_RUN}`,
+      base_tip: T,
+      data_commit: T,
+      publisher_commit: null,
+      build_epoch: 0,
+      image: null,
+      inputs: {},
+      as_of: eventTime,
+      as_of_inputs: { event_time: eventTime, tip_as_of: null },
+      files: Object.fromEntries(
+        Object.entries(vFiles).map(([p, c]) => [
+          p,
+          { ...entry(c), content_type: "application/json" },
+        ]),
+      ),
+      removed: [],
+      gates: GATE_IDS.map((id) => ({ id, result: "passed", ms: 0 })),
+      held_themes: [],
+      created_at: iso(A_START + 5 * MIN),
+      gate_code: "image",
+      gate_code_record: "d".repeat(64),
+      verify: { ...marker, aggregates_match: null },
+    }),
+  );
+  shadow.set(
+    V_MANIFEST,
+    text({
+      schema: "pipeline-shadow-manifest-v1",
+      slot: "shadow-1",
+      runId: V_RUN,
+      lane: "background",
+      startedAt: A_START + MIN,
+      features: {},
+      summary: null,
+      files: [],
+      notStored: [],
+      gate_code_requested: "image",
+      verify: marker,
+    }),
+  );
+  const flat = gh.flat(gh.commits.get(T)!.tree);
+  for (const [p, c] of Object.entries(vFiles)) flat.set(p, { mode: "100644", sha: gh.putBlob(c) });
+  shadow.set(
+    `shadow/shadow-1/${V_RUN}/gate.json`,
+    JSON.stringify({
+      schema: GATE_VERDICT_SCHEMA,
+      mode: "publish",
+      verdict: "pass",
+      tip: T,
+      tree: gh.build(flat),
+      files_sha256: digest(vFiles),
+      gates: GATE_IDS.map((id) => ({ id, status: "passed" })),
+    }),
+    {
+      runId: V_RUN,
+      verify_run: A_RUN,
+      verify_slot: "shadow-0",
+      verify_manifest: CAND_KEY,
+      verify_manifest_sha256: marker.manifest_sha256,
+      verify_shadow_only: "[]",
+      verify_source: "candidate",
+    },
+  );
+}
+
+const body = (over: Record<string, unknown> = {}) => ({
+  request_id: "req-1",
+  request_slug: "alpha",
+  slot: "shadow-1",
+  run_id: V_RUN,
+  manifest_key: V_KEY,
+  ...over,
+});
+
+const env = (over: Record<string, unknown> = {}) =>
+  ({
+    ...APP_ENV,
+    PUBLISHER_TOKEN: TOKEN,
+    PUBLISHER_INGEST_TOKEN: INGEST,
+    RELEASES_BUCKET: shadow,
+    PROD_RELEASES_BUCKET: prod,
+    ...over,
+  }) as unknown as Env;
+
+/** Through the real app, as in production (the route has no way to pass channels). */
+async function post(
+  payload: unknown,
+  opts: { env?: Record<string, unknown>; token?: string; method?: string } = {},
+) {
+  const app = createApp({
+    fetch: ((url: string, init?: RequestInit) => fetchImpl(url, init)) as typeof fetch,
+    quota: () => {
+      throw new Error("not used");
+    },
+    publisher: () => publisher,
+    now: () => clock,
+    log: (m) => logs.push(m),
+  });
+  const method = opts.method ?? "POST";
+  const res = await app.fetch(
+    new Request("https://api.test/api/publisher-jobs/prod-publish", {
+      method,
+      headers: {
+        authorization: `Bearer ${opts.token ?? TOKEN}`,
+        "content-type": "application/json",
+      },
+      ...(method === "POST" ? { body: JSON.stringify(payload) } : {}),
+    }),
+    env(opts.env),
+  );
+  const raw = await res.text();
+  noSecrets(raw);
+  return {
+    status: res.status,
+    json: (raw.startsWith("{") ? JSON.parse(raw) : {}) as Record<string, unknown>,
+  };
+}
+
+/** No R2 key, token or setting in an answer or a log line. */
+function noSecrets(raw: string) {
+  for (const s of [raw, ...logs]) {
+    expect(s).not.toMatch(/releases\/|candidates\/|objects\/|shadow\/shadow|sha256\//);
+    expect(s).not.toMatch(/ghs_|ghp_|PRIVATE KEY|Bearer/);
+    for (const secret of [TOKEN, INGEST, "6393265", "197390234", ...gh.tokens.keys()])
+      expect(s).not.toContain(secret);
+  }
+}
+
+/** The call with prod opened by the test-only dependency. */
+async function openCall(payload: unknown, over: Partial<ProdPublishCallDeps> = {}) {
+  const out = await runProdPublishCall(
+    {
+      publisher,
+      bucket: shadow,
+      prodBucket: prod,
+      config: publisherAppConfig(APP_ENV)!,
+      fetch: fetchImpl,
+      now: () => clock,
+      log: (m) => logs.push(m),
+      channels: OPEN,
+      ...over,
+    },
+    payload,
+  );
+  noSecrets(JSON.stringify(out));
+  return out;
+}
+
+beforeEach(() => {
+  clock = A_START + 6 * MIN;
+  gh = new FakeGitHub({ owner: PUBLISHER_REPO.owner, repo: PUBLISHER_REPO.repo });
+  fetchImpl = gh.fetch;
+  shadow = new CountedBucket();
+  prod = new CountedBucket();
+  storage = memoryState();
+  ops = [];
+  logs = [];
+  newDo();
+});
+
+describe("#1073: the route's gates (production constants)", () => {
+  it("off or not POST: the plain 404; a wrong or an ingest token: 401; nothing is called", async () => {
+    seed();
+    for (const flag of [undefined, "", "0", "true"])
+      expect((await post(body(), { env: { PUBLISHER_ENABLED: flag } })).status).toBe(404);
+    expect((await post(null, { method: "GET" })).status).toBe(404);
+    expect((await post(null, { method: "OPTIONS" })).status).toBe(404);
+    for (const token of ["nope", INGEST, `${TOKEN}x`])
+      expect((await post(body({ apply: true }), { token })).status).toBe(401);
+    expect((await post(body(), { env: { PUBLISHER_TOKEN: undefined } })).status).toBe(503);
+    expect((await post(body(), { env: { RELEASES_BUCKET: undefined } })).status).toBe(503);
+    expect(outsideCalls()).toBe(0);
+  });
+
+  it("the body is exact: every other shape is 400 before any call", async () => {
+    seed();
+    const { slot: _slot, ...noSlot } = body();
+    const bad: Array<[unknown, string]> = [
+      [null, "invalid_body"],
+      [[], "invalid_body"],
+      ["x", "invalid_body"],
+      [{}, "invalid_body"],
+      [noSlot, "invalid_body"],
+      [body({ channel: "prod" }), "invalid_body"],
+      [body({ channels: ["shadow", "prod"] }), "invalid_body"],
+      [body({ dry_run: false }), "invalid_body"],
+      [body({ apply: "true" }), "bad_apply"],
+      [body({ apply: 1 }), "bad_apply"],
+      [body({ apply: null }), "bad_apply"],
+      [body({ request_id: "a/b" }), "bad_request_id"],
+      [body({ request_id: `shadow-run-${V_RUN}` }), "bad_request_id"],
+      [body({ request_slug: "../alpha" }), "bad_request_slug"],
+      [body({ slot: "prod-0" }), "bad_slot"],
+      [body({ run_id: "a b" }), "bad_run_id"],
+      [body({ manifest_key: V_KEY.replace("/shadow/", "/prod/") }), "bad_manifest_key"],
+    ];
+    for (const [payload, error] of bad) {
+      const r = await post(payload);
+      expect([r.status, r.json.error], JSON.stringify(payload)).toEqual([400, error]);
+      expect(r.json.ok).toBe(false);
+    }
+    expect(outsideCalls()).toBe(0);
+  });
+});
+
+describe("#1073: prod closed (production constants)", () => {
+  it("apply: true is refused before any DO, R2 or GitHub call", async () => {
+    seed();
+    expect(STAGE3_CHANNELS).toEqual(["shadow"]);
+    for (const e of [{}, { PROD_RELEASES_BUCKET: undefined }, { STAGE3_CHANNELS: "shadow,prod" }]) {
+      const r = await post(body({ apply: true }), { env: e });
+      expect(r.status).toBe(409);
+      expect(r.json).toEqual({
+        ok: false,
+        stage: "closed",
+        error: "prod_channel_closed",
+        request_id: "req-1",
+      });
+    }
+    expect(outsideCalls()).toBe(0);
+    expect(storage.data.size).toBe(0);
+  });
+
+  it("the default (and apply: false) checks everything and writes nothing", async () => {
+    seed();
+    await publisher("state" as never, {}).catch(() => {});
+    const before = rows();
+    ops = [];
+    for (const payload of [body(), body({ apply: false })]) {
+      gh.requests.length = 0;
+      ops = [];
+      shadow.calls = [];
+      const r = await post(payload);
+      expect(r.status).toBe(409);
+      expect(r.json).toEqual({
+        ok: false,
+        stage: "dry_run",
+        error: "dry_run",
+        request_id: "req-1",
+        channel: "closed",
+        plan: {
+          theme: "alpha",
+          base_tip: T,
+          verify_run: V_RUN,
+          source_run: A_RUN,
+          verdict_at: new Date(A_START + 5 * MIN).toISOString(),
+          expires_at: new Date(A_START + 30 * MIN).toISOString(),
+          theme_size: { nodes: 3, edges: 2 },
+          files: 5,
+          develop_tip: T,
+          behind_by: 0,
+          changed: [ALPHA, SERVED_EXACT_PATHS[0]!],
+        },
+      });
+      // One read-only op; the DO's rows are byte for byte what they were.
+      expect(ops).toEqual(["prod_publish_inspect"]);
+      expect(rows()).toBe(before);
+      // R2: reads of the shadow bucket only.
+      expect(shadow.calls).not.toContain("put");
+      expect(prod.calls).toEqual([]);
+      // GitHub: only GETs on the repository, with a contents: read token that is revoked.
+      expect(repoWrites()).toEqual([]);
+      const other = gh.requests.filter((q) => q.method !== "GET");
+      expect(other.map((q) => q.method)).toEqual(["POST", "DELETE"]);
+      expect((other[0]!.body as { permissions: unknown }).permissions).toEqual({
+        contents: "read",
+      });
+      expect([...gh.tokens.values()].every((t) => t.revoked)).toBe(true);
+      expect(develop()).toBe(T);
+    }
+  });
+
+  it("a refusal is named, still ok: false, and writes nothing", async () => {
+    const cases: Array<[string, string, () => void]> = [
+      ["the theme is at T", "theme_not_new", () => seed({ atT: { [ALPHA]: lineage(2, 1) } })],
+      [
+        "V's records are not there yet",
+        "manifest_missing",
+        () => {
+          seed();
+          shadow.data.delete(V_KEY);
+        },
+      ],
+      [
+        "past the request's 30 minutes",
+        "verify_request_expired",
+        () => {
+          seed();
+          clock = A_START + 31 * MIN;
+        },
+      ],
+      [
+        "develop moved past T",
+        "not_fast_forward",
+        () => {
+          seed();
+          gh.refs.set("heads/develop", gh.seedCommit([T], { "README.md": "x" }));
+        },
+      ],
+      [
+        "GitHub does not answer",
+        "github_502",
+        () => {
+          seed();
+          gh.faults.push({ method: "GET", path: /\/git\/commits\//, status: 502, times: 9 });
+        },
+      ],
+      [
+        "a record names a private key in its error (kept out of the answer)",
+        "too_large",
+        () => {
+          seed();
+          shadow.set(V_MANIFEST, " ".repeat(65 * 1024));
+        },
+      ],
+    ];
+    for (const [name, error, setup] of cases) {
+      clock = A_START + 6 * MIN;
+      gh = new FakeGitHub({ owner: PUBLISHER_REPO.owner, repo: PUBLISHER_REPO.repo });
+      fetchImpl = gh.fetch;
+      setup();
+      const r = await post(body());
+      expect(r.status, name).toBe(409);
+      expect(r.json, name).toMatchObject({ ok: false, stage: "dry_run", error });
+      expect(repoWrites(), name).toEqual([]);
+      if (error === "too_large") expect(r.json).not.toHaveProperty("detail");
+    }
+    expect(shadow.calls).not.toContain("put");
+    expect(prod.calls).toEqual([]);
+    expect(storage.data.size).toBe(0);
+  });
+
+  it("the DO not answering its read refuses (never 'nothing in the way')", async () => {
+    seed();
+    const real = publisher;
+    for (const answer of [
+      () => Promise.reject(new Error("no DO")),
+      async () => new Response("Not Found", { status: 404 }),
+      async () => Response.json({ ok: true }),
+      async () => Response.json({ ok: false, error: "storage_poisoned" }, { status: 503 }),
+    ]) {
+      publisher = answer;
+      expect((await post(body())).json).toMatchObject({
+        ok: false,
+        stage: "dry_run",
+        error: "publisher_unreadable",
+      });
+    }
+    publisher = real;
+  });
+});
+
+describe("#1073: prod_publish_inspect reads only", () => {
+  const ask = { request_id: "req-1", verify_run: V_RUN, source_run: A_RUN };
+
+  it("an empty state stays empty, and a bad body is 400", () => {
+    const s = emptyPublisherState();
+    const before = JSON.stringify(s);
+    expect(prodPublishInspect(s, ask)).toEqual({
+      status: 200,
+      body: {
+        ok: true,
+        pointer_base_tip: null,
+        cursor: null,
+        holds: [],
+        request_status: null,
+        in_flight: false,
+        proof_reused: false,
+      },
+    });
+    for (const bad of [
+      {},
+      { ...ask, x: 1 },
+      { ...ask, request_id: "a/b" },
+      { ...ask, verify_run: 1 },
+    ])
+      expect(prodPublishInspect(s, bad).status).toBe(400);
+    expect(JSON.stringify(s)).toBe(before);
+  });
+
+  it("the dry run repeats what the DO would refuse (test-only open world)", async () => {
+    seed();
+    newDo(OPEN);
+    expect(await openCall(body({ apply: true }))).toMatchObject({ ok: true, state: "flipped" });
+    const before = rows();
+    expect(await openCall(body())).toMatchObject({ stage: "dry_run", error: "already_published" });
+    // The same V for another request; and prod's cursor is past T by now.
+    expect(await openCall(body({ request_id: "req-2" }))).toMatchObject({
+      stage: "dry_run",
+      error: "verify_proof_reused",
+      channel: "open",
+    });
+    expect(rows()).toBe(before);
+    expect(refWrites()).toHaveLength(1);
+  });
+});
+
+describe("#1073: apply on an open channel (test-only) runs the job once", () => {
+  beforeEach(() => newDo(OPEN));
+
+  it("publishes; the second call of the same body writes nothing and is not a success", async () => {
+    seed();
+    expect(await openCall(body())).toMatchObject({ stage: "dry_run", error: "dry_run" });
+    expect(storage.data.size).toBe(0);
+    const out = await openCall(body({ apply: true }));
+    expect(out).toMatchObject({ ok: true, state: "flipped", themes: ["alpha"] });
+    const writes = repoWrites().length;
+    expect(await openCall(body({ apply: true }))).toMatchObject({
+      ok: false,
+      stage: "enqueue",
+      error: "already_published",
+    });
+    expect(repoWrites()).toHaveLength(writes);
+    expect(refWrites()).toHaveLength(1);
+  });
+
+  it("a wait is answered, not looped; two calls at once: the second is busy", async () => {
+    seed();
+    gh.faults.push({ method: "PATCH", path: /develop$/, status: 502, apply: true });
+    let second: unknown = null;
+    const out = await openCall(body({ apply: true }), {
+      between: async (step) => {
+        if (step === "registered") second = await openCall(body({ apply: true }));
+      },
+    });
+    expect(out).toMatchObject({ ok: false, error: "ref_update_unknown", item_outcome: "deferred" });
+    expect(second).toMatchObject({ ok: false, stage: "claim", error: "busy" });
+    expect(ops.filter((o) => o === "claim_request")).toHaveLength(2); // one per call
+    expect(await openCall(body())).toMatchObject({ error: "prod_version_in_flight" });
+  });
+
+  it("stopped halfway: the same body sent again publishes once", async () => {
+    seed();
+    crashAt = "prepare_commit";
+    await expect(openCall(body({ apply: true }))).rejects.toThrow();
+    newDo(OPEN);
+    expect(develop()).toBe(T);
+    expect(await openCall(body({ apply: true }))).toMatchObject({ stage: "claim", error: "busy" });
+    clock += 16 * MIN; // the lease ran out
+    expect(await openCall(body({ apply: true }))).toMatchObject({ ok: true });
+    expect(refWrites()).toHaveLength(1);
+  });
+
+  it("the prod bucket is not bound: refused before the DO records anything", async () => {
+    seed();
+    expect(await openCall(body({ apply: true }), { prodBucket: null })).toMatchObject({
+      ok: false,
+      stage: "config",
+      error: "prod_releases_unbound",
+    });
+    expect(outsideCalls()).toBe(0);
+  });
+});
+
+describe("#1073 (D-57-41): only a theme develop does not have", () => {
+  beforeEach(() => newDo(OPEN));
+  const alerts = () => state().alerts.filter((a) => a.kind === "job_failed");
+
+  it("at T, whatever V's records say: failed and told once, nothing written", async () => {
+    // Any file at the theme's path counts, also one that is not a served file.
+    for (const path of [ALPHA, theme("alpha", "notes.txt")]) {
+      storage = memoryState();
+      newDo(OPEN);
+      seed({ atT: { [path]: path === ALPHA ? lineage(2, 1) : "x" } });
+      const out = await openCall(body({ apply: true }));
+      expect(out).toMatchObject({ ok: false, error: "theme_not_new", item_outcome: "failed" });
+      expect(repoWrites()).toEqual([]);
+      expect(prod.calls).toEqual([]);
+      expect(alerts()).toHaveLength(1);
+    }
+  });
+
+  it("right before the develop update: a theme that landed meanwhile sends no update", async () => {
+    seed();
+    const out = await openCall(body({ apply: true }), {
+      between: (step) => {
+        if (step === "prepared")
+          gh.refs.set("heads/develop", gh.seedCommit([T], { [ALPHA]: lineage(9, 9) }));
+      },
+    });
+    expect(out).toMatchObject({ ok: false, error: "theme_not_new", item_outcome: "failed" });
+    expect(refWrites()).toEqual([]);
+    expect(alerts()).toHaveLength(1);
+    expect(state().pointer.prod?.version_id ?? null).toBeNull();
+  });
+
+  it("the look before the update fails: no update, handed back; the retry looks again", async () => {
+    seed();
+    let landed = false;
+    const run = () =>
+      openCall(body({ apply: true }), {
+        between: (step) => {
+          if (step !== "prepared") return;
+          if (landed) gh.refs.set("heads/develop", gh.seedCommit([T], { [ALPHA]: lineage(9, 9) }));
+          else gh.faults.push({ method: "GET", path: /\/git\/ref\/heads\/develop$/, status: 502 });
+        },
+      });
+    expect(await run()).toMatchObject({ ok: false, error: "github_502", item_outcome: "retry" });
+    expect(refWrites()).toEqual([]);
+    expect(develop()).toBe(T);
+    landed = true;
+    clock += 2 * MIN;
+    expect(await run()).toMatchObject({
+      ok: false,
+      error: "theme_not_new",
+      item_outcome: "failed",
+    });
+    expect(refWrites()).toEqual([]);
+  });
+
+  it("after a failed look the next call publishes once", async () => {
+    seed();
+    await openCall(body({ apply: true }), {
+      between: (step) => {
+        if (step === "prepared")
+          gh.faults.push({ method: "GET", path: /\/git\/ref\/heads\/develop$/, status: 502 });
+      },
+    });
+    clock += 2 * MIN;
+    expect(await openCall(body({ apply: true }))).toMatchObject({ ok: true });
+    expect(refWrites()).toHaveLength(1);
+  });
+
+  it("a listing that is truncated, malformed or lacks the directory refuses", async () => {
+    for (const spoil of [
+      (b: Record<string, unknown>) => ({ ...b, truncated: true }),
+      (b: Record<string, unknown>) => ({ ...b, tree: undefined }),
+      (b: Record<string, unknown>) => ({ ...b, tree: [{ path: "data" }] }),
+      (b: Record<string, unknown>) => ({ ...b, tree: [] }),
+    ]) {
+      seed();
+      storage = memoryState();
+      newDo(OPEN);
+      // Only the rule's own walk: the listings after the proof's (one per level).
+      let seenRoot = 0;
+      const root = gh.commits.get(T)!.tree;
+      fetchImpl = async (url, init) => {
+        const res = await gh.fetch(url, init);
+        if (!url.endsWith(`/git/trees/${root}`)) return res;
+        seenRoot += 1;
+        if (seenRoot !== 2) return res;
+        return Response.json(spoil((await res.json()) as Record<string, unknown>));
+      };
+      const out = await openCall(body({ apply: true }));
+      expect(out).toMatchObject({
+        ok: false,
+        error: "theme_tree_unreadable",
+        item_outcome: "failed",
+      });
+      expect(repoWrites()).toEqual([]);
+    }
+  });
+});
+
+describe("#1073: the shadow jobs' claim takes shadow items only", () => {
+  let n = 0;
+  const ctx = (now: number, channels: readonly Channel[] = OPEN): RuleContext => ({
+    now,
+    newId: () => `id${n++}`,
+    channels,
+  });
+  const publish = (channel: Channel, id: string, now: number) => ({
+    kind: "publish" as const,
+    channel,
+    request_id: id,
+    payload: { slug: "alpha", event_time: iso(now) },
+  });
+
+  it("prod items first in line are neither taken nor touched; the order inside shadow holds", () => {
+    const s = emptyPublisherState();
+    const c = ctx(A_START);
+    enqueue(s, c, publish("prod", "p-1", A_START), { container: true });
+    enqueueRebuild(s, c, "prod", null, "test");
+    enqueue(s, c, { kind: "ingest", channel: "shadow", payload: {} });
+    const prodItems = () =>
+      JSON.stringify(Object.values(s.queue).filter((i) => i.channel === "prod"));
+    const before = prodItems();
+    // The ingest no longer waits behind prod's publish and rebuild.
+    const first = claim(s, c, "shadow").body as { item: { kind: string; channel: string } };
+    expect(first.item).toMatchObject({ kind: "ingest", channel: "shadow" });
+    expect(prodItems()).toBe(before);
+    // One lease for the whole queue, still.
+    expect(claim(s, c, "shadow").body).toMatchObject({ item: null, reason: "busy" });
+  });
+
+  it("only prod items: empty; without a channel the claim is what it was; a closed channel is 400", () => {
+    const s = emptyPublisherState();
+    const c = ctx(A_START);
+    enqueue(s, c, publish("prod", "p-1", A_START), { container: true });
+    expect(claim(s, c, "shadow").body).toMatchObject({ item: null, reason: "empty" });
+    for (const bad of ["other", "", null, 1])
+      expect(claim(s, c, bad)).toMatchObject({ status: 400 });
+    expect(claim(s, ctx(A_START, ["shadow"]), "prod")).toMatchObject({ status: 400 });
+    expect((claim(s, c).body as { item: unknown }).item).toMatchObject({ channel: "prod" });
+  });
+
+  it("with shadow items only (today), the answer and every row equal the unfiltered claim's", () => {
+    const run = (channel?: string) => {
+      n = 0;
+      const s = emptyPublisherState();
+      const answers: unknown[] = [];
+      let now = A_START;
+      const step = () => ctx(now, ["shadow"]);
+      enqueue(s, step(), { kind: "ingest", channel: "shadow", payload: {} });
+      enqueue(s, step(), publish("shadow", "s-1", now), { container: true });
+      enqueueRebuild(s, step(), "shadow", null, "test");
+      for (let i = 0; i < 4; i += 1) {
+        answers.push(claim(s, step(), channel));
+        now += 16 * MIN; // the lease runs out, the next claim reclaims
+      }
+      return { s, answers };
+    };
+    expect(run("shadow")).toEqual(run());
+  });
+});
+
+describe("#1073: the outside calls of one request (Workers limit: 10,000)", () => {
+  it("a release of 70 files, about 12 MB: the dry run and apply stay far below", async () => {
+    const pad = "x".repeat(200 * 1024);
+    const others = Object.fromEntries(
+      Array.from({ length: 62 }, (_, i) => [theme(`t${i}`), lineage(5, 5, `${i}${pad}`)]),
+    );
+    const alpha = {
+      [ALPHA]: lineage(400, 2000, "y".repeat(900 * 1024)),
+      [theme("alpha", "new-papers.json")]: '{"a":1}\n',
+      [theme("alpha", "code-links.json")]: '{"b":1}\n',
+      [theme("alpha", "feed.xml")]: "<feed/>\n",
+    };
+    seed({ atT: others, alpha });
+    newDo(OPEN);
+    const measure = async (payload: unknown) => {
+      ops = [];
+      gh.requests.length = 0;
+      shadow.calls = [];
+      prod.calls = [];
+      const cpu = process.cpuUsage();
+      const out = await openCall(payload);
+      const used = process.cpuUsage(cpu);
+      const total = outsideCalls();
+      console.log(
+        `#1073 ${"stage" in out ? out.stage : "apply"}: ${total} calls (do ${ops.length}, github ${gh.requests.length}, r2 ${shadow.calls.length + prod.calls.length}), cpu ${Math.round((used.user + used.system) / 1000)} ms with the fakes`,
+      );
+      return { out, total };
+    };
+    const dry = await measure(body());
+    expect(dry.out).toMatchObject({ error: "dry_run", plan: { files: 70 } });
+    expect(dry.total).toBeLessThan(130);
+    // The first prod publish copies every object to the prod bucket.
+    const applied = await measure(body({ apply: true }));
+    expect(applied.out).toMatchObject({ ok: true });
+    expect(prod.data.size).toBe(71);
+    expect(applied.total).toBeLessThan(400);
+  });
+});

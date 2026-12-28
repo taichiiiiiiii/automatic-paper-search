@@ -25,6 +25,7 @@ import {
   STAGE3_CHANNELS,
 } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
+import { GitHubReader } from "../../src/publisher/commit-client.js";
 import { createInstallationToken } from "../../src/publisher/github-app.js";
 import {
   assertProdWrite,
@@ -32,6 +33,7 @@ import {
   ProdCommitClient,
   ProdRefGuardError,
 } from "../../src/publisher/prod-commit.js";
+import { proveVerifyProvenance } from "../../src/publisher/prod-provenance.js";
 import {
   driveProdPublish,
   type ProdPublishDeps,
@@ -52,7 +54,12 @@ import {
   unresolvedCommits,
   type VersionRow,
 } from "../../src/publisher/rules.js";
-import type { ReleaseBucket } from "../../src/publisher/shadow-build.js";
+import {
+  changedFiles,
+  type ReleaseBucket,
+  type ReleaseFile,
+  servedBlobsAt,
+} from "../../src/publisher/shadow-build.js";
 import { FakeGitHub } from "./fake-github.js";
 import { memoryState } from "./harness.js";
 
@@ -164,7 +171,8 @@ function seedWorld(opts: WorldOpts = {}) {
     [SERVED_EXACT_PATHS[0]!]: '{"themes":["alpha","beta"]}\n',
     [SERVED_EXACT_PATHS[1]!]: '{"generated_at":"2026-12-27T00:00:00Z"}\n',
     [SERVED_EXACT_PATHS[2]!]: '{"rows":[]}\n',
-    [ALPHA]: opts.alphaModeAtT ? { mode: opts.alphaModeAtT, content: vAlpha } : lineage(2, 1),
+    // #1073: alpha is new to T (prod publishes only themes develop lacks).
+    ...(opts.alphaModeAtT ? { [ALPHA]: { mode: opts.alphaModeAtT, content: vAlpha } } : {}),
     [theme("beta")]: lineage(5, 5),
   };
   T = gh.seedCommit([], tFiles as never, { date: iso(A_START - 10 * MIN) });
@@ -611,14 +619,33 @@ describe("#1058: V's passed release → proof → register → commit → flip (
     expect(state().requests["req-2"]?.status).toBe("failed");
   });
 
+  // #1073: the job refuses a theme T already has, so the rule is pinned on the
+  // two functions that compare modes (the proof and the changed files).
   it("the mode counts: T's theme file with V's bytes but mode 100755 is a change of the theme", async () => {
     seedWorld({ alphaModeAtT: "100755" });
+    const token = await createInstallationToken({
+      fetch: gh.fetch,
+      appJwt: "a.b.c",
+      installationId: "7",
+      repo: PUBLISHER_REPO,
+      scope: "read",
+    });
+    const reader = new GitHubReader(gh.fetch, token, PUBLISHER_REPO);
+    const { request_id: _id, ...release } = input();
+    const proved = await proveVerifyProvenance(
+      { bucket: shadowBucket, github: reader, now: () => clock },
+      release,
+    );
+    expect(proved.themes).toEqual(["alpha"]);
+    const changes = await changedFiles(
+      shadowBucket,
+      { files: proved.release.files as Record<string, ReleaseFile> },
+      await servedBlobsAt(reader, T),
+    );
+    expect(changes.map((c) => c.path)).toContain(ALPHA);
     const out = await runProdPublish(deps(), input());
-    expect(out).toMatchObject({ ok: true, themes: ["alpha"] });
-    if (!out.ok) throw new Error("unreachable");
-    expect(out.changed).toContain(ALPHA);
-    const flat = gh.flat(gh.commits.get(out.commit_sha)!.tree);
-    expect(flat.get(ALPHA)?.mode).toBe("100644");
+    expect(out).toMatchObject({ ok: false, error: "theme_not_new", item_outcome: "failed" });
+    expect(repoWrites()).toEqual([]);
   });
 });
 

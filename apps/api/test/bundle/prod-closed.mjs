@@ -1,0 +1,222 @@
+// #1073: runs the production Worker bundle (what Workers Builds deploys on a
+// develop merge, built by the CI step "Production Worker bundle") and checks
+// that the prod publish job in it cannot write while the prod channel is
+// closed. It replaces the old check "none of the job's literals are in the
+// bundle": since #1073 the operator route brings the job into the bundle, so
+// the pin is on what the bundle DOES, through its own entry (`default.fetch`)
+// and its own `Publisher` class, with every outside call counted.
+//
+//   node apps/api/test/bundle/prod-closed.mjs <wrangler --outdir>
+//
+// No network and no credentials: the App key is generated here, `fetch`, the
+// R2 buckets and the DO's storage are fakes.
+
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const outdir = process.argv[2];
+if (!outdir) throw new Error("usage: node prod-closed.mjs <wrangler outdir>");
+const source = readFileSync(join(outdir, "index.js"), "utf8");
+// Not vacuous: the job and its develop client really are in this bundle.
+for (const marker of ["prod_publish_other_item", "the prod commit client", "prod_channel_closed"])
+  assert.ok(source.includes(marker), `the bundle lacks '${marker}': this check tests nothing`);
+
+const dir = mkdtempSync(join(tmpdir(), "prod-closed-"));
+const stub = "export class WorkerEntrypoint {}\nexport class DurableObject {}\n";
+writeFileSync(join(dir, "workers.mjs"), stub);
+writeFileSync(
+  join(dir, "index.mjs"),
+  source.replace(/from\s*"cloudflare:workers"/g, 'from "./workers.mjs"'),
+);
+const bundle = await import(pathToFileURL(join(dir, "index.mjs")).href);
+rmSync(dir, { recursive: true, force: true });
+
+// ------------------------------------------------------------ counted fakes
+
+let calls = [];
+const REPO = "taichiiiiiiii/automatic-paper-search";
+globalThis.fetch = async (input, init = {}) => {
+  const url = new URL(typeof input === "string" ? input : input.url);
+  const method = init.method ?? "GET";
+  calls.push({ to: "github", method, path: url.pathname, body: init.body ?? null });
+  if (method === "POST" && url.pathname.endsWith("/access_tokens")) {
+    const { permissions } = JSON.parse(init.body);
+    return Response.json(
+      {
+        token: "ghs_fake",
+        expires_at: "2099-01-01T00:00:00Z",
+        permissions: { ...permissions, metadata: "read" },
+        repository_selection: "selected",
+        repositories: [{ full_name: REPO }],
+      },
+      { status: 201 },
+    );
+  }
+  if (method === "DELETE") return new Response(null, { status: 204 });
+  return Response.json({ message: "Not Found" }, { status: 404 });
+};
+const bucket = (name) =>
+  Object.fromEntries(
+    ["get", "head", "put"].map((op) => [
+      op,
+      async (key) => {
+        calls.push({ to: name, method: op, path: key });
+        return null;
+      },
+    ]),
+  );
+const rows = new Map();
+const storage = {
+  list: async () => new Map(rows),
+  getAlarm: async () => null,
+  setAlarm: async () => {},
+  kv: {
+    list: () => rows.entries(),
+    put: (k, v) => rows.set(k, structuredClone(v)),
+    delete: (k) => rows.delete(k),
+  },
+  transactionSync: (fn) => fn(),
+};
+const buckets = { RELEASES_BUCKET: bucket("shadow-r2"), PROD_RELEASES_BUCKET: bucket("prod-r2") };
+const publisher = new bundle.Publisher(
+  { storage, blockConcurrencyWhile: (fn) => fn(), abort: () => {} },
+  buckets,
+);
+const env = {
+  ...buckets,
+  PUBLISHER_ENABLED: "1",
+  PUBLISHER_TOKEN: "operator",
+  PUBLISHER_INGEST_TOKEN: "ingest",
+  GITHUB_APP_ID: "1",
+  GITHUB_APP_INSTALLATION_ID: "2",
+  GITHUB_APP_PRIVATE_KEY: generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    publicKeyEncoding: { type: "spki", format: "pem" },
+  }).privateKey,
+  PUBLISHER: {
+    idFromName: (name) => name,
+    get: () => ({
+      fetch: (url, init) => {
+        calls.push({ to: "do", method: new URL(url).pathname.slice(1), path: "" });
+        return publisher.fetch(new Request(url, init));
+      },
+    }),
+  },
+};
+const VERSION = "v-20261228T000000Z-000001";
+const body = {
+  request_id: "req-1",
+  request_slug: "alpha",
+  slot: "shadow-0",
+  run_id: "v-run-1",
+  manifest_key: `releases/shadow/20261228T000000Z-${VERSION}.json`,
+};
+async function post(payload, { over = {}, token = "operator", headers = {}, query = "" } = {}) {
+  calls = [];
+  const res = await bundle.default.fetch(
+    new Request(`https://worker.test/api/publisher-jobs/prod-publish${query}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...headers },
+      body: JSON.stringify(payload),
+    }),
+    { ...env, ...over },
+    { waitUntil: () => {}, passThroughOnException: () => {} },
+  );
+  const text = await res.text();
+  return { status: res.status, json: text.startsWith("{") ? JSON.parse(text) : null };
+}
+
+// ------------------------------------------------------------ the route
+
+assert.equal((await post(body, { over: { PUBLISHER_ENABLED: undefined } })).status, 404);
+assert.deepEqual(calls, []);
+for (const token of ["ingest", "wrong"]) {
+  assert.equal((await post({ ...body, apply: true }, { token })).status, 401);
+  assert.deepEqual(calls, []);
+}
+
+// `apply` is refused before any outside call, whatever the env, headers or query say.
+const OPEN = "shadow,prod";
+for (const opts of [
+  {},
+  { over: { STAGE3_CHANNELS: OPEN, PUBLISHER_CHANNELS: OPEN, PROD_OPEN: "1", channels: ["prod"] } },
+  { headers: { "x-channels": OPEN, "x-prod-open": "1" }, query: "?channels=prod&channel=prod" },
+]) {
+  const r = await post({ ...body, apply: true }, opts);
+  assert.equal(r.status, 409);
+  assert.deepEqual(r.json, {
+    ok: false,
+    stage: "closed",
+    error: "prod_channel_closed",
+    request_id: "req-1",
+  });
+  assert.deepEqual(calls, []);
+}
+// The body cannot name channels either.
+for (const extra of [{ channels: ["shadow", "prod"] }, { channel: "prod" }, { apply: "true" }]) {
+  assert.equal((await post({ ...body, apply: true, ...extra })).status, 400);
+  assert.deepEqual(calls, []);
+}
+
+// The dry run is alive (it reached the shadow bucket and found no release) and only reads.
+const dry = await post(body);
+assert.equal(dry.status, 409);
+assert.equal(dry.json.ok, false);
+assert.equal(dry.json.stage, "dry_run");
+assert.equal(dry.json.error, "manifest_missing");
+assert.ok(calls.some((c) => c.to === "shadow-r2" && c.method === "get"));
+assert.deepEqual(
+  calls.filter((c) => c.to.endsWith("r2") && c.method === "put"),
+  [],
+);
+assert.deepEqual(
+  calls.filter((c) => c.to === "prod-r2" || c.path.startsWith("/repos/")),
+  [],
+);
+const mints = calls.filter((c) => c.path.endsWith("/access_tokens"));
+assert.equal(mints.length, 1);
+assert.deepEqual(JSON.parse(mints[0].body).permissions, { contents: "read" });
+
+// ------------------------------------------------------------ the DO itself
+
+async function op(name, payload) {
+  const res = await publisher.fetch(
+    new Request(`https://publisher.internal/${name}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  );
+  return res.status;
+}
+const publish = {
+  channel: "prod",
+  kind: "publish",
+  request_id: "req-1",
+  payload: { slug: "alpha", event_time: new Date().toISOString() },
+};
+assert.equal(await op("enqueue", publish), 400);
+assert.equal(await op("enqueue_container", publish), 400);
+assert.equal(await op("claim", { channel: "prod" }), 400);
+assert.equal(
+  await op("claim_request", { channel: "prod", kind: "publish", request_id: "req-1" }),
+  400,
+);
+assert.equal(
+  await op("claim_request", { channel: "prod", kind: "rollback", rollback_id: "r-1" }),
+  400,
+);
+assert.equal(await op("rollback", { channel: "prod", to_version_id: VERSION }), 400);
+assert.equal(await op("prod_rollback_inspect", { to_version_id: VERSION }), 409);
+await publisher.alarm();
+const tables = /^(queue|version|pointer|cursor|ledger|hold|request|rollback):/;
+assert.deepEqual(
+  [...rows.keys()].filter((k) => tables.test(k)),
+  [],
+);
+console.log("prod-closed: the bundled prod publish job refuses every write");

@@ -1092,6 +1092,40 @@ function claimMarkedPlain(): { afterClaim: () => { gh: number; r2: number } } {
   };
 }
 
+describe("#1073: an open prod channel does not disturb the theme-build shadow", () => {
+  it("a prod item first in line stays as it is; the shadow run is committed", async () => {
+    const open = new Publisher(
+      storage.state,
+      { RELEASES_BUCKET: bucket },
+      { now: () => clock, channels: ["shadow", "prod"] },
+    );
+    const sent: Array<[string, unknown]> = [];
+    const backend: PublisherBackend = (op, body) => {
+      sent.push([op, body]);
+      return open.fetch(
+        new Request(`https://publisher.internal/${op}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    };
+    const enq = await backend("enqueue_container", {
+      kind: "publish",
+      channel: "prod",
+      request_id: "req-1",
+      payload: { slug: "alpha", event_time: new Date(clock).toISOString() },
+    });
+    expect(enq.status).toBe(200);
+    const prodItem = () => Object.values(state().queue).find((i) => i.channel === "prod");
+    const before = JSON.stringify(prodItem());
+    const out = await runShadowBuild(deps({ publisher: backend }), input());
+    expect(out).toMatchObject({ ok: true, state: "flipped" });
+    expect(JSON.stringify(prodItem())).toBe(before);
+    expect(sent.filter(([op]) => op === "claim")).toEqual([["claim", { channel: "shadow" }]]);
+  });
+});
+
 describe("#990 4: claim says container:false", () => {
   it("defers with no_stage3_handler and reads neither GitHub nor R2 after the claim", async () => {
     const probe = claimMarkedPlain();
