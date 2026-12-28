@@ -452,7 +452,7 @@ describe("#1058: closed by today's constants (production defaults)", () => {
     expect(out).toMatchObject({ ok: false, stage: "enqueue" });
     expect(repoWrites()).toEqual([]);
     expect(prodBucket.puts).toEqual([]);
-    expect(state().pointer.prod ?? null).toBeNull();
+    expect(state().pointer.prod?.version_id ?? null).toBeNull();
   });
 
   it("the develop client refuses to exist, and every write, without the prod channel", async () => {
@@ -558,7 +558,17 @@ describe("#1058: V's passed release → proof → register → commit → flip (
 
   it("one proof, one request: V's run used by another request is refused, with an alert", async () => {
     seedWorld();
-    expect((await runProdPublish(deps(), input())).ok).toBe(true);
+    // req-1 registers a version with V's proof and stops before develop (its item fails).
+    const first = await runProdPublish(
+      deps({
+        between: (step) => {
+          if (step === "ledger_created") throw new Error("stop here");
+        },
+      }),
+      input(),
+    );
+    expect(first).toMatchObject({ ok: false, stage: "job", item_outcome: "failed" });
+    expect(develop()).toBe(T);
     const writes = refWrites().length;
     const out = await runProdPublish(deps(), input({ request_id: "req-2" }));
     expect(out).toMatchObject({ ok: false, stage: "job", item_outcome: "failed" });
@@ -566,6 +576,17 @@ describe("#1058: V's passed release → proof → register → commit → flip (
     expect(refWrites().length).toBe(writes);
     expect(state().requests["req-2"]?.status).toBe("failed");
     expect(alerts("job_failed").some((a) => a.detail.includes("verify_proof_reused"))).toBe(true);
+    expect(state().pointer.prod?.version_id ?? null).toBeNull();
+  });
+
+  it("after a publish, the same V for another request writes nothing (the cursor moved past T)", async () => {
+    seedWorld();
+    expect((await runProdPublish(deps(), input())).ok).toBe(true);
+    const writes = repoWrites().length;
+    const out = await runProdPublish(deps(), input({ request_id: "req-2" }));
+    expect(out).toMatchObject({ ok: false, stage: "job", item_outcome: "failed" });
+    expect(repoWrites().length).toBe(writes);
+    expect(state().requests["req-2"]?.status).toBe("failed");
   });
 
   it("the mode counts: T's theme file with V's bytes but mode 100755 is a change of the theme", async () => {
@@ -614,7 +635,7 @@ describe("#1058: refusals are told once, never read as success", () => {
     expect(out.ok === false && out.error).toBe("verify_request_expired");
     expect(develop()).toBe(T);
     expect(refWrites()).toEqual([]);
-    expect(state().pointer.prod ?? null).toBeNull();
+    expect(state().pointer.prod?.version_id ?? null).toBeNull();
     expect(alerts("job_failed").some((a) => a.detail.includes("verify_request_expired"))).toBe(
       true,
     );
@@ -633,7 +654,7 @@ describe("#1058: refusals are told once, never read as success", () => {
     );
     expect(out).toMatchObject({ ok: false, stage: "job", item_outcome: "failed" });
     expect(refWrites()).toHaveLength(1);
-    expect(state().pointer.prod ?? null).toBeNull();
+    expect(state().pointer.prod?.version_id ?? null).toBeNull();
     expect(alerts("job_failed")).toHaveLength(1);
   });
 });
