@@ -132,7 +132,9 @@ import {
   RUN_RELEASE_DRAFT_PATH,
   RUN_RELEASE_LINE_PREFIX,
   RUN_RELEASE_OBJECT_PREFIX,
+  RUN_VERIFY_LINE_PREFIX,
   replayGateRequest,
+  verifyGateRequest,
 } from "./containerGateEnv.js";
 import {
   type BatchSensitivity,
@@ -1119,6 +1121,105 @@ export async function runReplay(
   return exitCode;
 }
 
+/**
+ * #1044 (design 57 §19.6 PR-d): a verify run (no theme CLI): re-checks the
+ * release of an earlier theme build that the DO pinned at the start
+ * (containerGate.ts `runContainerVerifyGate`), then the same outputs as a
+ * replay run — the release (marker added by the DO, never here), gate.json
+ * and the summary. `request` "invalid" = the env named the verify mode with
+ * a bad T or without the image form (no gate, `usage`).
+ */
+export async function runVerify(
+  request: Exclude<ReturnType<typeof verifyGateRequest>, null>,
+  deps: {
+    url: string | null;
+    workParent: string;
+    appRoot?: string;
+    fetchImpl?: typeof fetch;
+    write?: (line: string) => void;
+    code?: GateCodeRequest;
+    imageCode?: string | null;
+    /** Tests: the gate itself (default: containerGate.ts runContainerVerifyGate). */
+    gate?: (
+      opts: Parameters<typeof import("./containerGate.js").runContainerVerifyGate>[0],
+    ) => ReturnType<typeof import("./containerGate.js").runContainerVerifyGate>;
+  },
+): Promise<number> {
+  const write = deps.write ?? ((line: string) => process.stdout.write(line));
+  const started = Date.now();
+  const containerGate = await import("./containerGate.js");
+  const g =
+    request === "invalid"
+      ? {
+          verdict: null,
+          summary: containerGate.gateVerdictSummary(null, 0, "usage"),
+          release: null,
+          candidate: null,
+          eventTime: null,
+        }
+      : await (deps.gate ?? containerGate.runContainerVerifyGate)({
+          request,
+          resultUrl: deps.url,
+          appRoot: deps.appRoot ?? REPO_ROOT,
+          workParent: deps.workParent,
+          // #895: the egress refuses the Pacer and every API host once T and the candidate are in.
+          lockEgress: gateEgressLock(deps.url),
+          ...(deps.code !== undefined ? { code: deps.code } : {}),
+          ...(deps.code === "image" && deps.imageCode ? { imageCode: deps.imageCode } : {}),
+          ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+        });
+  const exitCode = g.verdict === null ? 2 : 0;
+  const summary: RunSummary = {
+    schema: RUN_SUMMARY_SCHEMA,
+    exitCode,
+    status: null,
+    nodes: null,
+    edges: null,
+    gate: null,
+    duration: Math.max(0, Math.round(Date.now() - started)),
+    gate_verdict: g.summary,
+  };
+  if (deps.imageCode !== undefined && deps.imageCode !== null) summary.image_code = deps.imageCode;
+  addGateStages(summary, "stages_ms" in g ? g.stages_ms : undefined);
+  write(
+    `${RUN_VERIFY_LINE_PREFIX}${JSON.stringify({
+      base: request === "invalid" ? null : request.tip,
+      theme_files: g.candidate?.themeFiles.length ?? null,
+      aggregates: g.candidate?.aggregates.length ?? null,
+      event_time: g.eventTime,
+    })}\n`,
+  );
+  write(`${RUN_GATE_LINE_PREFIX}${JSON.stringify(g.summary)}\n`);
+  write(`${RUN_SUMMARY_LINE_PREFIX}${JSON.stringify(summary)}\n`);
+  if (deps.url !== null) {
+    if (g.release !== null) await uploadRelease(deps.url, g.release, deps.fetchImpl, write);
+    if (g.verdict !== null) {
+      const uploaded = await uploadOutputs(
+        deps.url,
+        [
+          {
+            name: RUN_OUTPUT_GATE_FILE,
+            bytes: Buffer.from(`${JSON.stringify(g.verdict, null, 2)}\n`, "utf-8"),
+          },
+        ],
+        deps.fetchImpl,
+        write,
+      );
+      for (const u of uploaded)
+        if (u.status !== 201)
+          process.stderr.write(
+            `container-run: output ${u.name} not stored (status ${u.status ?? "none"})\n`,
+          );
+    }
+    const status = await postSummary(deps.url, summary, deps.fetchImpl);
+    if (status !== 204)
+      process.stderr.write(
+        `container-run: run summary not recorded (status ${status ?? "none"})\n`,
+      );
+  }
+  return exitCode;
+}
+
 /** #1027 (review M1): the code report path prefix (containerGateEnv.ts, pinned with the Worker's run-code.ts). */
 export { RUN_CODE_PATH_PREFIX } from "./containerGateEnv.js";
 /** #1027: one stdout line of an image-form wrapper (the record digest it confirms). */
@@ -1204,6 +1305,8 @@ export interface MainDeps {
   appRoot?: string;
   ingest?: typeof runIngest;
   replay?: typeof runReplay;
+  /** #1044 */
+  verify?: typeof runVerify;
   gate?: (
     opts: Parameters<typeof import("./containerGate.js").runContainerGate>[0],
   ) => ReturnType<typeof import("./containerGate.js").runContainerGate>;
@@ -1229,6 +1332,21 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
   if (ingest !== null) {
     try {
       return await (deps.ingest ?? runIngest)(ingest, {
+        url,
+        workParent: dir,
+        appRoot,
+        code,
+        imageCode,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }
+  // #1044: a verify run re-checks an earlier theme build's release; no theme CLI.
+  const verify = verifyGateRequest(env);
+  if (verify !== null) {
+    try {
+      return await (deps.verify ?? runVerify)(verify, {
         url,
         workParent: dir,
         appRoot,

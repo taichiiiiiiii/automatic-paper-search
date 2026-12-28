@@ -19,6 +19,7 @@
 // Pure (no `cloudflare:workers` import) so it is unit-tested in Node.
 
 import { PIPELINE_RESULT_HOST, type PipelineSlot } from "./container-env.js";
+import { type VerifyMarker, verifyMarkerMetadata } from "./run-verify.js";
 
 /** The private bucket (created by the operator; never public). */
 export const PIPELINE_SHADOW_BUCKET = "paperpilot-pipeline-shadow";
@@ -218,6 +219,8 @@ export interface OutputRecord {
   outputs?: ShadowObject[];
   /** #992: the start body's gate (trusted: the DO's own record, never the Container's). */
   gate?: { mode?: string; promoted?: string; promoted_tree?: string; code?: string };
+  /** #1044: a verify run's marker (the DO's own record, run-verify.ts). */
+  verify?: VerifyMarker;
   /** #847: once the summary is recorded the manifest is being written; no
    * later upload may land outside it. */
   summary?: unknown;
@@ -348,6 +351,8 @@ export async function recordRunOutput<R extends OutputRecord>(
         ...(name === "gate.json" ? replayMarkerMetadata(cur.gate) : {}),
         // #1027: the code form, from the run record (never the upload).
         ...(name === "gate.json" ? gateCodeRequestedMetadata(cur.gate) : {}),
+        // #1044: the verify marker, from the run record (never the upload).
+        ...(name === "gate.json" ? verifyMarkerMetadata(cur.verify) : {}),
       },
       onlyIf: createOnly(),
     });
@@ -411,6 +416,9 @@ export interface ShadowManifest {
    * record: the form ASKED for, never a confirmation; the release manifest's
    * `gate_code` + `gate_code_record` is the confirmed label). */
   gate_code_requested?: "image";
+  /** #1044: present ONLY for a verify run (its record's marker): a later
+   * verify start refuses a source whose run manifest carries it. */
+  verify?: VerifyMarker;
 }
 
 export function buildShadowManifest(
@@ -435,6 +443,7 @@ export function buildShadowManifest(
       .map((o) => ({ name: o.name, key: o.key, sha256: o.sha256, bytes: o.bytes })),
     notStored: (record.outputs ?? []).filter((o) => !o.stored).map((o) => o.name),
     ...(record.gate?.code === "image" ? { gate_code_requested: "image" as const } : {}),
+    ...(record.verify !== undefined ? { verify: structuredClone(record.verify) } : {}),
   };
 }
 

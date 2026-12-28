@@ -15,6 +15,8 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import { fromRows, Publisher, type PublisherBackend } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
+import { loadIngestRunRelease } from "../../src/publisher/ingest-verdict.js";
+import { runRollbackRun } from "../../src/publisher/rollback-run.js";
 import {
   aggregateTrustProblem,
   CONTAINER_OUTPUT_PROTECTED,
@@ -671,6 +673,72 @@ describe("POST /api/publisher-jobs/shadow-build", () => {
     bucket.set(gateKey, gate);
     bucket.meta.delete(gateKey);
     expect((await handler()(req(input()), env(), "shadow-build")).status).toBe(200);
+  });
+
+  it("#1044 review: a verify run's release is 409 verify_release on all four jobs, before any GitHub write or DO row", async () => {
+    const gateKey = `shadow/${SLOT}/${RUN}/gate.json`;
+    const gate = bucket.text(gateKey)!;
+    const verify = {
+      run: "theme-a-1044",
+      slot: "shadow-0",
+      manifest_key: `releases/shadow/20261226T000000Z-${PIPE_VID}.json`,
+      manifest_sha256: "a".repeat(64),
+      tree: "b".repeat(40),
+      files_sha256: "c".repeat(64),
+      features: {},
+      shadow_only: [],
+      aggregates_match: true,
+    };
+    const meta = {
+      verify_run: verify.run,
+      verify_slot: verify.slot,
+      verify_manifest: verify.manifest_key,
+      verify_manifest_sha256: verify.manifest_sha256,
+      verify_shadow_only: "[]",
+    };
+    // V as the pipeline DO writes it: `verify` on the manifest, the marker on gate.json
+    writeRunRelease(T, gated, { manifest: { verify } });
+    bucket.set(gateKey, gate, meta);
+    const post = (job: string, body: unknown) => handler()(req(body), env(), job);
+    const base = { slot: SLOT, run_id: RUN, manifest_key: PIPE_KEY };
+    const bodies: Record<string, unknown> = {
+      "shadow-build": base,
+      "ingest-verdict": base,
+      "replay-verdict": { ...base, promoted: "a".repeat(40) },
+      "rollback-run": { channel: "shadow", rollback_id: "r-1044", ...base },
+    };
+    for (const [job, body] of Object.entries(bodies)) {
+      gh.requests.length = 0;
+      const r = await post(job, body);
+      expect(r.status, job).toBe(409);
+      expect(await r.json(), job).toMatchObject({
+        ok: false,
+        stage: "release",
+        error: "verify_release",
+      });
+      expect(repoWrites(), job).toEqual([]);
+      // replay-verdict only counts a gap (a counter, never a row); the rest write nothing
+      if (job !== "replay-verdict") expect(storage.data.size, job).toBe(0);
+    }
+    // the loaders themselves (a rollback's input is the ingest loader's)
+    await expect(loadIngestRunRelease(bucket, base as never)).rejects.toMatchObject({
+      code: "verify_release",
+    });
+    const rb = await runRollbackRun(
+      {
+        publisher,
+        bucket,
+        config: publisherAppConfig(APP_ENV)!,
+        fetch: gh.fetch,
+        now: () => clock,
+      },
+      { channel: "shadow", rollback_id: "r-1044", ...base },
+    );
+    expect(rb).toMatchObject({ ok: false, stage: "release", error: "verify_release" });
+    // the same release without the marker is not refused for it
+    writeRunRelease(T, gated);
+    bucket.meta.delete(gateKey);
+    expect((await post("shadow-build", base)).status).toBe(200);
   });
 
   it("a bad body is 400; a good one runs the job (200) and answers its outcome", async () => {

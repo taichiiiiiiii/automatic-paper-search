@@ -80,6 +80,13 @@ import {
   serveSnapshot,
   snapshotForRun,
 } from "./run-snapshot.js";
+import {
+  isVerifyRequest,
+  serveVerifySource,
+  type VerifyBucket,
+  type VerifyLookup,
+  verifySourceForRun,
+} from "./run-verify.js";
 
 const globalFetch = (request: Request) => fetch(request);
 const logEgress = (event: EgressLogEvent) => console.log(JSON.stringify({ egress: event }));
@@ -147,6 +154,26 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
         url,
         () => this.stub(p).snapshotFor(p.runId),
         bucket?.get === undefined ? undefined : (bucket as unknown as Pick<SnapshotBucket, "get">),
+      );
+    }
+    // #1044: a verify run's source (A's release manifest and its objects): the
+    // Durable Object says which release belongs to this run; the bytes come
+    // from R2 and are checked against the pinned sha256s here.
+    if (
+      url !== null &&
+      isVerifyRequest(url) &&
+      typeof props?.doId === "string" &&
+      props.doId !== "" &&
+      typeof props.runId === "string" &&
+      props.runId !== ""
+    ) {
+      const p = props as RunResultProps;
+      const bucket = this.env.SHADOW_R2;
+      return serveVerifySource(
+        request,
+        url,
+        () => this.stub(p).verifySourceFor(p.runId),
+        bucket?.get === undefined ? undefined : (bucket as unknown as VerifyBucket),
       );
     }
     const secrets = Object.values(egressSecretsFromEnv(this.env));
@@ -306,6 +333,11 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
   /** #849: the snapshot of the running run (run-result GET /v1/snapshot). */
   async snapshotFor(runId: string): Promise<SnapshotLookup> {
     return snapshotForRun(await this.store().get(), runId);
+  }
+
+  /** #1044: the verify source of the running verify run (run-result GET /v1/verify/*). */
+  async verifySourceFor(runId: string): Promise<VerifyLookup> {
+    return verifySourceForRun(await this.store().get(), runId);
   }
 
   /** #841: the wrapper's summary, via the RunResult intercept. */
@@ -474,6 +506,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
 interface PipelineStub {
   snapshotFor(runId: string): Promise<SnapshotLookup>;
+  verifySourceFor(runId: string): Promise<VerifyLookup>;
   start(spec: PipelineRunSpec): Promise<{ status: number; body: Record<string, unknown> }>;
   status(): Promise<Record<string, unknown>>;
   stop(): Promise<Record<string, unknown>>;

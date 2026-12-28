@@ -155,6 +155,16 @@ export function replayMarkerOf(
   return { promoted: p ?? null, promoted_tree: t ?? null };
 }
 
+/**
+ * #1044: whether a gate.json object's customMetadata carries any part of the
+ * verify marker (`verify_*`, written by the pipeline DO for a verify run only).
+ * A half marker counts as one: such a run is never a theme build, an ingest
+ * or a replay.
+ */
+export function hasVerifyMarker(meta: Record<string, string> | undefined): boolean {
+  return meta !== undefined && Object.keys(meta).some((k) => k.startsWith("verify_"));
+}
+
 /** A refusal with a short, secret-free code (the route's `error`). */
 export class ShadowBuildRefusal extends Error {
   constructor(
@@ -270,6 +280,10 @@ export async function loadShadowRunRelease(
   if (m.channel !== "shadow") bad("channel");
   if (m.version_id !== keyVersion) bad("version_id differs from the key");
   if (m.kind !== "publish") bad("kind");
+  // #1044: a verify run's release (the pipeline DO's `verify` marker) is a
+  // re-check of another run's release, never a theme build or a replay; how a
+  // verify release may count is stage 4's PR-e. Refused for every caller.
+  if (Object.hasOwn(m, "verify")) throw new ShadowBuildRefusal("verify_release", "manifest");
   if (replay === undefined) {
     if (Object.hasOwn(m, "replay")) throw new ShadowBuildRefusal("replay_release", "manifest");
   } else {
@@ -334,6 +348,9 @@ export async function loadShadowRunRelease(
   if (vObj === null) throw new ShadowBuildRefusal("verdict_missing");
   // #992: the marker the pipeline DO put on this run's gate.json.
   const marker = replayMarkerOf(vObj.customMetadata);
+  // #1044: any part of the verify marker on gate.json (a half one included).
+  if (hasVerifyMarker(vObj.customMetadata))
+    throw new ShadowBuildRefusal("verify_release", "gate.json");
   if (replay === undefined) {
     if (marker !== null) throw new ShadowBuildRefusal("replay_release", "gate.json");
   } else if (

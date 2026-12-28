@@ -32,6 +32,7 @@ import {
 import { type ReleaseRecord, type ReleaseStatus, releaseStatus } from "./run-release.js";
 import type { DeliverResult, RunSummary } from "./run-result.js";
 import { resolveSnapshot, type SnapshotBucket, type SnapshotRef } from "./run-snapshot.js";
+import { resolveVerifySource, type VerifyMarker, type VerifySourceError } from "./run-verify.js";
 
 /** The subset of the runtime's `Container` used here. */
 export interface ContainerControl {
@@ -112,17 +113,27 @@ export interface PipelineRunRecord {
     tip: string;
     tree: string;
     overlap?: false;
-    mode?: "ingest" | "replay";
+    mode?: "ingest" | "replay" | "verify";
     cursor?: string;
     cursor_tree?: string;
     /** #992: the replay form's promote commit P and its tree. */
     promoted?: string;
     promoted_tree?: string;
+    /** #1044: the verify form's theme build A (the start body's names). */
+    verify_run?: string;
+    verify_slot?: PipelineSlot;
+    verify_manifest?: string;
     /** #1027: the start body's `code: "image"` (absent = the tree form). */
     code?: "image";
   };
   /** #890: the shadow release version of a gated run (objects, draft, outcome). */
   release?: ReleaseRecord;
+  /**
+   * #1044: a verify run's marker — A and the exact release bytes of A's this
+   * run re-checks, resolved by the DO from R2 at the start (run-verify.ts).
+   * Never set from a Container request.
+   */
+  verify?: VerifyMarker;
   /** #895: when the wrapper entered the gate phase (gate-phase.ts): from
    * then on every Egress intercept of this run refuses (Pacer and API hosts). */
   gatePhaseAt?: number;
@@ -455,7 +466,11 @@ export type StartResult =
           | "starting"
           | "run_id_used"
           | "snapshot_missing"
-          | "stop_required";
+          | "stop_required"
+          | "verify_source_missing"
+          | "verify_source_not_passed"
+          | "verify_source_release_skipped"
+          | "verify_source_mismatch";
       };
     }
   | {
@@ -463,7 +478,7 @@ export type StartResult =
       status: 409;
       body: { ok: false; error: "booting"; retryAfter: number };
     }
-  | { status: 422; body: { ok: false; error: "snapshot_invalid" } }
+  | { status: 422; body: { ok: false; error: "snapshot_invalid" | "verify_source_invalid" } }
   | {
       status: 503;
       body: {
@@ -475,9 +490,17 @@ export type StartResult =
           | "start_failed"
           | "intercept_failed"
           | "shadow_check_failed"
-          | "snapshot_check_failed";
+          | "snapshot_check_failed"
+          | "verify_check_failed";
       };
     };
+
+/** #1044: the start's answer to a verify source it refused (nothing written). */
+function verifyRefusal(error: VerifySourceError): StartResult {
+  if (error === "verify_source_invalid") return { status: 422, body: { ok: false, error } };
+  if (error === "verify_check_failed") return { status: 503, body: { ok: false, error } };
+  return { status: 409, body: { ok: false, error } };
+}
 
 export async function startPipelineRun(
   deps: {
@@ -490,7 +513,7 @@ export async function startPipelineRun(
     log?: (line: string) => void;
     /** #847: the shadow bucket (runId single-use check). #849: also the
      * snapshot's metadata (head). */
-    bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head">>;
+    bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head" | "get">>;
     /** #901: default {@link PIPELINE_START_STEP_TIMEOUT_MS} (tests shorten it). */
     stepTimeoutMs?: number;
   },
@@ -516,7 +539,7 @@ async function startLocked(
     env: PipelineEnv;
     now: () => number;
     log?: (line: string) => void;
-    bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head">>;
+    bucket?: Pick<ShadowBucket, "list"> & Partial<Pick<SnapshotBucket, "head" | "get">>;
     stepTimeoutMs?: number;
   },
   spec: PipelineRunSpec,
@@ -605,6 +628,29 @@ async function startLocked(
   if (used === "used") return { status: 409, body: { ok: false, error: "run_id_used" } };
   if (used === "check_failed")
     return { status: 503, body: { ok: false, error: "shadow_check_failed" } };
+  // #1044: a verify run names an earlier theme build A; the DO resolves it
+  // from R2 (A's DO-written run manifest and release) before anything is
+  // registered or written. A that is missing, still running, failed, refused
+  // or not this T's is refused here; nothing is consumed.
+  let verify: VerifyMarker | undefined;
+  if (spec.gate?.mode === "verify") {
+    const get = deps.bucket?.get;
+    let resolved: Awaited<ReturnType<typeof resolveVerifySource>>;
+    try {
+      resolved = await withStepTimeout(
+        resolveVerifySource(
+          get === undefined ? undefined : { get: (key) => get.call(deps.bucket, key) },
+          spec.gate,
+        ),
+        stepMs,
+        "verify source",
+      );
+    } catch {
+      resolved = { ok: false, error: "verify_check_failed" };
+    }
+    if (!resolved.ok) return verifyRefusal(resolved.error);
+    verify = resolved.marker;
+  }
   // #849: a replay gets NO allow-listed host — only the run-result host and
   // the catch-all deny, so every other outbound request is refused.
   // #884: T's tarball host only for a run that gates.
@@ -656,6 +702,7 @@ async function startLocked(
     ...(spec.slot !== undefined ? { slot: spec.slot } : {}),
     ...(snapshot !== undefined ? { snapshot } : {}),
     ...(spec.gate !== undefined ? { gate: spec.gate } : {}),
+    ...(verify !== undefined ? { verify } : {}),
   });
   await store.setAlarm(startedAt + PIPELINE_MAX_RUN_MS);
   try {

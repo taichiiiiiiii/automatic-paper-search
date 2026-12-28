@@ -156,6 +156,8 @@ export function ingestGateRequest(
   if (mode === undefined) return null;
   // #992: the replay form is its own request (replayGateRequest).
   if (mode === RUN_GATE_MODE_REPLAY) return null;
+  // #1044: so is the verify form (verifyGateRequest).
+  if (mode === RUN_GATE_MODE_VERIFY) return null;
   if (mode !== RUN_GATE_MODE_INGEST) return "invalid";
   const base = gateRequest(env);
   const cursor = env[RUN_GATE_CURSOR_ENV];
@@ -208,4 +210,44 @@ export function replayGateRequest(
   if (!SHA1_RE.test(promoted) || !SHA1_RE.test(promotedTree)) return "invalid";
   if (promoted === base.tip || promotedTree === base.tree) return "invalid";
   return { tip: base.tip, tree: base.tree, promoted, promotedTree };
+}
+
+/**
+ * #1044 (design 57 §19.6 PR-d, D-57-31): the VERIFY form. Set by the pipeline
+ * Durable Object only (apps/api container-env.ts PIPELINE_GATE_MODE_ENV =
+ * `verify`; pinned equal by a test), for a start whose `gate` has
+ * `mode: "verify"` — always with `code: "image"`. The wrapper runs NO theme
+ * CLI and never learns which run it re-checks: it GETs that run's release
+ * manifest and each candidate object from the run-result host
+ * ({@link RUN_VERIFY_MANIFEST_PATH}, {@link RUN_VERIFY_OBJECT_PREFIX}; the
+ * Worker serves only what the DO pinned at the start), fetches T, takes the
+ * theme files whose bytes differ from T's as the candidate and gates it in
+ * the publish form on T with the image's code, at the source's event time.
+ */
+export const RUN_GATE_MODE_VERIFY = "verify";
+/** #1044: apps/api run-verify.ts PIPELINE_VERIFY_MANIFEST_PATH / _OBJECT_PREFIX (pinned equal by a test). */
+export const RUN_VERIFY_MANIFEST_PATH = "/v1/verify/manifest";
+export const RUN_VERIFY_OBJECT_PREFIX = "/v1/verify/object/";
+/** One stdout line per verify run (counts, hex ids and the event time only). */
+export const RUN_VERIFY_LINE_PREFIX = "PAPERPILOT_RUN_VERIFY ";
+
+/** #1044: T and its tree (the source run is the DO's, never named here). */
+export interface VerifyGateRequest {
+  tip: string;
+  tree: string;
+}
+
+/**
+ * #1044: the run's verify request from env. `null` = not a verify run. A
+ * verify mode with a missing or malformed T, or without the image form, is
+ * `"invalid"`: the wrapper reports `usage` and gates nothing (never a theme
+ * build, never T's own code).
+ */
+export function verifyGateRequest(
+  env: Readonly<Record<string, string | undefined>>,
+): VerifyGateRequest | "invalid" | null {
+  if (env[RUN_GATE_MODE_ENV] !== RUN_GATE_MODE_VERIFY) return null;
+  const base = gateRequest(env);
+  if (base === null || gateCodeRequest(env) !== "image") return "invalid";
+  return { tip: base.tip, tree: base.tree };
 }
