@@ -1026,9 +1026,9 @@ describe("#1065: the driver re-runs the job until it ends, and adds no alert", (
     noFailureAlerts();
   });
 
-  it("stops at once: the closed default (no call at all) and a refusal (its one alert)", async () => {
+  it("stops at once: a closed channel (no call at all) and a refusal (its one alert)", async () => {
     seedWorld();
-    const { channels: _open, ...closed } = deps();
+    const closed = deps({ channels: STAGE3_CHANNELS });
     let slept = 0;
     const sleep = async () => {
       slept += 1;
@@ -1489,7 +1489,7 @@ describe("#1067: the driver's answer says where the request stands", () => {
     const sleep = async (ms: number) => {
       clock += ms;
     };
-    const { channels: _open, ...closed } = deps();
+    const closed = deps({ channels: STAGE3_CHANNELS });
     expect(await driveProdPublish(closed, input(), { sleep })).toMatchObject({
       request: "not_recorded",
     });
