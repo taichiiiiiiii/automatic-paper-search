@@ -89,8 +89,10 @@ jobs:
           # client are unreachable (prod stays closed): none of their own
           # literals may be in what Workers Builds deploys. Pinned on the
           # bundle itself, so a re-export or an odd import path cannot slip by.
+          # #1067 (the #1066 review): the whole --outdir, not only index.js,
+          # so a code-split chunk or a source map cannot hide one.
           for marker in prod_publish_other_item prod-publish-driver "the prod commit client"; do
-            if grep -qF "$marker" "$bundle"; then
+            if grep -rqF -- "$marker" "$out"; then
               echo "::error::the production Worker bundle contains '$marker' (the closed prod publish job)"
               exit 1
             fi
