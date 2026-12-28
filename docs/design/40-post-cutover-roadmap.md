@@ -116,7 +116,7 @@
 #### 現在の進捗（2026-12-26）
 
 - `lineage-quality-v1.json`（`as_of` 2026-12-11）は会議 13 件（`ready` 10・`unavailable` 3。公開 tier は `blocked` 7・`unaudited` 6）、テーマ 16 件（すべて `ready`。監査済み 4・未監査 12）。監査済みの 4 件は 10-29 と同じ（Flash Attention・Graph Neural Network・Mixture of Experts・Vision Transformer）。公開 manifest は計 817 論文（10-29 は 10 テーマ・444 論文）。
-- R2 の経過（関係の質・作り直しの揺れ・速さ）は [41](41-lineage-publication-and-reliability.md) の作業表と #443 の一覧に記録。依頼の流れの速さは [56](56-cloudflare-migration-plan.md)（Cloudflare への移行）で進め、段階 2（Container での影の生成）まで完了（2026-12-23、#858）、段階 3 以降は [57](57-cloudflare-stage3-ingest-gate-release.md) の手順で作業中。テーマの生成と公開はまだ GitHub Actions の経路（切替は段階 4）。
+- R2 の経過（関係の質・作り直しの揺れ・速さ）は [41](41-lineage-publication-and-reliability.md) の作業表と #443 の一覧に記録。依頼の流れの速さは [56](56-cloudflare-migration-plan.md)（Cloudflare への移行）で進め、段階 2（Container での影の生成）まで完了（2026-12-23、#858）。段階 3 の影（取り込みの影・ゲート・`cf/shadow` の公開）は稼働中（#964・#999）、段階 4（本番の公開を運用者の公開の仕事にだけ開く）は準備中（通し練習 A は合格・公開なし、練習 B は未実施。#1081・#1082 の 2026-12-28 のコメント）。手順は [57](57-cloudflare-stage3-ingest-gate-release.md)。テーマの生成と公開はまだ GitHub Actions の経路（切替は段階 4）。
 - 定期実行は GitHub の `schedule` が `lighthouse`・`prod-e2e` の 2 本。Worker の cron（1 日 1 回）が `regen-retry`（毎日）、月曜に `conference-watch`（R3 の新しい回の検知）・`theme-feeds`（R4-3）、問題の集合が変わったときに `alert` を dispatch する（#711）。カタログの自動更新は無い（R3 の残り）。
 - 秘密は S2・OpenAlex・Groq の鍵と Pacer・pipeline・ingest のトークンが登録済み。`GH_DISPATCH_PAT` は 2026-12-26 に作り直し（2027-03-26 失効）。
 - R2-4（本番での表示・動作の確認）は本番レビュー 1・2 周目（#463、41 の R2-62・63）で済み。未監査テーマの扱い（R2-3、§5 の 2）は未決のまま。§5 の 1（鮮度）も未決で `collect-weekly` は dispatch のみ。この文書の §5 は変えていない。
