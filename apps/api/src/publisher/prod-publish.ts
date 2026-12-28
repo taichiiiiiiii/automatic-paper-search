@@ -420,7 +420,30 @@ export type ProdPublishDriveOutcome = ProdPublishOutcome & {
   runs: number;
   /** `ended`: the last run ended the request (or was refused before it began); `gave_up`: time / runs over. */
   driver: "ended" | "gave_up";
+  /**
+   * #1067 (the #1066 review): where the REQUEST stands after the drive, so an
+   * end is never read the wrong way round. `ok` stays "this drive's last run
+   * flipped"; a request the repair (or an earlier drive) published answers
+   * `ok: false, error: already_published` with `request: "published"` —
+   * not a failure, and not a success of this run either.
+   *  - `published`: flipped by the last run, or already published;
+   *  - `failed`: ended with its one alert (a refusal, or failed before);
+   *  - `open`: still running / waiting (the driver gave up, or a hand-back);
+   *  - `not_recorded`: refused before the DO recorded it (input, closed, enqueue).
+   */
+  request: ProdRequestStanding;
 };
+
+export type ProdRequestStanding = "published" | "failed" | "open" | "not_recorded";
+
+/** #1067: the request's standing after one run's outcome (see `ProdPublishDriveOutcome.request`). */
+export function prodRequestStanding(o: ProdPublishOutcome): ProdRequestStanding {
+  if (o.ok) return "published";
+  if (o.error === "already_published") return "published";
+  if (o.error === "request_already_failed" || o.item_outcome === "failed") return "failed";
+  if (o.stage === "input" || o.stage === "closed" || o.stage === "enqueue") return "not_recorded";
+  return "open";
+}
 
 /**
  * #1065 (the #1060 review): the forward path after a hand-back or a wait.
@@ -465,10 +488,11 @@ export async function driveProdPublish(
       out = { ok: false, stage: "job", error: "job_threw", request_id: null };
     }
     runs += 1;
-    if (!prodPublishRerunnable(out)) return { ...out, runs, driver: "ended" };
+    const request = prodRequestStanding(out);
+    if (!prodPublishRerunnable(out)) return { ...out, runs, driver: "ended", request };
     if (runs >= maxRuns || deps.now() + waitMs - started > maxMs) {
       log(`publisher prod-publish-driver: ${out.request_id ?? "-"} gave up after ${runs} runs`);
-      return { ...out, runs, driver: "gave_up" };
+      return { ...out, runs, driver: "gave_up", request };
     }
     await sleep(waitMs);
   }
@@ -539,21 +563,34 @@ async function runClaimed(
         const client = new ProdCommitClient(deps.fetch, token, deps.config.repo, channels);
         // S6: a commit of an earlier attempt whose ref outcome is unknown is
         // looked up on develop first (on it: committed, and the repair flips it).
-        const seen =
-          job.unresolved.length > 0
-            ? await observeUnresolvedOn(publisher, client, job.lease, job.unresolved, "prod")
-            : null;
+        let seen: DoAnswer | null = null;
+        try {
+          seen =
+            job.unresolved.length > 0
+              ? await observeUnresolvedOn(publisher, client, job.lease, job.unresolved, "prod")
+              : null;
+        } catch (err) {
+          // #1067 (the #1066 review): the look failed (a GitHub 5xx, a lost DO
+          // answer) while a version of this request may be on develop: wait,
+          // never retry into the attempt limit (which fails the request).
+          if (job.inFlight !== null)
+            return defer("prod_version_in_flight", job.inFlight.version_id);
+          throw err;
+        }
         // #1065 (the #1060 review): an earlier attempt of THIS request moved
-        // (or may have moved) develop. Committed, or found on develop now:
-        // wait for the repair to flip it — before the proof, whose 30 minutes
-        // may be over although X is public (a re-run at minute 31 of a job
-        // that moved develop at minute 28 and crashed). Not on develop:
-        // ref_observed abandoned it, and this attempt builds anew.
+        // (or may have moved) develop: wait for the repair (committed) or the
+        // next look (committing) — before the proof, whose 30 minutes may be
+        // over although X is public (a re-run at minute 31 of a job that moved
+        // develop at minute 28 and crashed). #1067 (the #1066 review): this
+        // attempt builds anew ONLY when this look settled the commit as not on
+        // develop (`ref_observed` answered `abandoned`). Every other answer —
+        // on develop, too young to give up (`committing_young`), no answer, a
+        // refused or failed `ref_observed` — waits.
         if (job.inFlight !== null) {
-          const answered = seen?.body.commits;
+          const answered = seen !== null && seen.status === 200 ? seen.body.commits : undefined;
           const commits: Record<string, unknown> = isRecord(answered) ? answered : {};
           const found = job.inFlight.commit === null ? undefined : commits[job.inFlight.commit];
-          if (job.inFlight.state === "committed" || found === "committed" || found === "already")
+          if (job.inFlight.state === "committed" || found !== "abandoned")
             return defer("prod_version_in_flight", job.inFlight.version_id);
         }
         let proved: ProvenanceResult;

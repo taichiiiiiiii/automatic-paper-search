@@ -218,6 +218,20 @@ export interface VersionRow {
    * (`prod_commit_unresolved`, once per version). Absent = not told.
    */
   unresolved_alerted_at?: number;
+  /**
+   * #1067 (the #1066 review): prod only — when `prepare_commit` made this
+   * version `committing` (the develop update follows at once). A later
+   * lease's `ref_observed` that does not find the commit on develop leaves a
+   * version younger than `PROD_ABANDON_MIN_AGE_MS` committing (its update may
+   * still be landing). Absent on shadow rows and rows stored before #1067
+   * (then `created_at` counts).
+   */
+  committing_at?: number;
+  /**
+   * #1067: prod only — when a later look found this ABANDONED version's
+   * commit on develop after all (`prod_abandoned_commit_landed`, once).
+   */
+  landed_alerted_at?: number;
 }
 
 /** The gate ids of design 57 §6, in order (the verdict's `gates`). */
@@ -1563,7 +1577,7 @@ function leaseItem(s: PublisherState, ctx: RuleContext, item: QueueItem): RuleRe
     holds: themeHolds(s, item.channel)
       .filter((h) => !(item.kind === "rebuild" && h.slug === item.payload.slug))
       .map((h) => ({ slug: h.slug, version_id: h.version_id })),
-    unresolved_commits: unresolvedCommits(s, item.channel),
+    unresolved_commits: unresolvedCommits(s, item.channel, ctx.now),
     // #878 (b): a non-rollback job must build from this tip (null = any tip).
     reverted_tip: item.kind === "rollback" ? null : (s.reverted_tips[item.channel]?.tip ?? null),
   });
@@ -1878,6 +1892,21 @@ export const VERIFY_PROD_LANES: readonly string[] = Object.freeze(["quick"]);
  * register / prepare_commit refusal first, with its own alert).
  */
 export const PROD_REQUEST_STRAND_MS = VERIFY_REQUEST_MAX_MS + PUBLISHER_LIMITS.leaseMs;
+/**
+ * #1067 (the #1066 review): a prod version whose develop update went out
+ * less than this long ago is never given up when a look does not find its
+ * commit on develop (a lost answer's update may still be landing, a read may
+ * lag): it stays `committing` and the job waits.
+ */
+export const PROD_ABANDON_MIN_AGE_MS = 5 * 60_000;
+/**
+ * #1067: for this long after its ledger row was written, a prod commit
+ * already found NOT on develop (its version abandoned) is still handed to
+ * every prod claim to look up again; a late landing is told once
+ * (`prod_abandoned_commit_landed`). The daily check keeps reporting it
+ * afterwards (`abandoned_commit_on_ref`).
+ */
+export const PROD_LANDING_WATCH_MS = 24 * 3_600_000;
 
 /** The time part of the provenance rule: the claimed item's request as the DO holds it. */
 function requestAt(
@@ -2711,7 +2740,11 @@ export function prepareCommit(
     return refuse(409, "gate_files_mismatch");
   }
   v.manifest_key = req.manifest_key;
-  if (v.publisher_commit !== null) v.state = "committing";
+  if (v.publisher_commit !== null) {
+    v.state = "committing";
+    // #1067: prod only (shadow rows stay as they were).
+    if (v.channel === "prod") v.committing_at = ctx.now;
+  }
   return ok({ state: v.state });
 }
 
@@ -2722,6 +2755,7 @@ function markOnRef(
 ): "committed" | "already" | "abandoned" | "out_of_order" | "unknown" {
   const entry = s.ledger[sha];
   if (!entry) return "unknown";
+  const settledNotOnRef = entry.state === "not_on_ref";
   entry.state = "on_ref";
   const v = s.versions[entry.version_id];
   if (!v) return "unknown";
@@ -2736,6 +2770,18 @@ function markOnRef(
     // never flipped: a rebuild from the ref tip publishes its bytes after
     // the gates, with a fresh manifest.
     enqueueRebuild(s, ctx, v.channel, null, abandonedOnRefReason(v.version_id));
+    // #1067 (the #1066 review): a prod commit a job had already found NOT on
+    // develop landed after all (a late update): told once. Shadow unchanged.
+    if (v.channel === "prod" && settledNotOnRef && v.landed_alerted_at === undefined) {
+      v.landed_alerted_at = ctx.now;
+      alert(
+        s,
+        ctx.now,
+        "prod_abandoned_commit_landed",
+        "prod",
+        `${sha} of ${v.version_id} (${v.request_id ?? "-"}) is on develop after it was given up; a rebuild is queued`,
+      );
+    }
     return "abandoned";
   }
   if (v.state === "built") {
@@ -2766,13 +2812,27 @@ export function refUpdated(
   return ok({ state: v.state });
 }
 
-/** Ledger commits of the channel whose ref outcome is not known yet (claim hands them to the job). */
-export function unresolvedCommits(s: PublisherState, channel: Channel): string[] {
+/**
+ * Ledger commits of the channel whose ref outcome is not known yet (claim
+ * hands them to the job). #1067 (the #1066 review): on prod, with `now`, also
+ * an abandoned version's commit already found NOT on develop, for
+ * `PROD_LANDING_WATCH_MS` after its ledger row — a late landing is then
+ * found and told (`markOnRef`). Shadow is unchanged.
+ */
+export function unresolvedCommits(s: PublisherState, channel: Channel, now?: number): string[] {
   return Object.values(s.ledger)
     .filter((e) => {
-      if (e.ref !== CHANNEL_REF[channel] || e.state !== "created") return false;
+      if (e.ref !== CHANNEL_REF[channel]) return false;
       const v = s.versions[e.version_id];
-      return v !== undefined && (v.state === "committing" || v.state === "abandoned");
+      if (v === undefined) return false;
+      if (e.state === "created") return v.state === "committing" || v.state === "abandoned";
+      return (
+        channel === "prod" &&
+        now !== undefined &&
+        e.state === "not_on_ref" &&
+        v.state === "abandoned" &&
+        now - e.created_at < PROD_LANDING_WATCH_MS
+      );
     })
     .sort((a, b) => a.seq - b.seq)
     .map((e) => e.commit_sha);
@@ -2814,7 +2874,17 @@ export function refObserved(
       continue;
     }
     const v = s.versions[entry.version_id];
-    if (v && v.state === "committing" && v.lease_id !== item.lease_id) {
+    if (
+      v &&
+      v.state === "committing" &&
+      v.lease_id !== item.lease_id &&
+      v.channel === "prod" &&
+      ctx.now - (v.committing_at ?? v.created_at) < PROD_ABANDON_MIN_AGE_MS
+    ) {
+      // #1067 (the #1066 review): too young to give up — its develop update
+      // may still be landing. It stays committing; the job waits.
+      result[sha] = "committing_young";
+    } else if (v && v.state === "committing" && v.lease_id !== item.lease_id) {
       v.state = "abandoned";
       result[sha] = "abandoned";
     } else {
@@ -3456,7 +3526,18 @@ export function defer(
   item.lease_until = null;
   item.claim_epoch = null;
   item.attempts = Math.max(0, item.attempts - 1);
-  if (ctx.now - item.deferred_since >= PUBLISHER_LIMITS.codeDriftMaxMs) {
+  // #1067 (the #1066 review): a prod request whose version is committing or
+  // committed (its commit is, or may be, on develop) is never failed by the
+  // 30 minutes of waits — the repair flips a committed version, the next
+  // claim's `ref_observed` settles a committing one, and the tick tells a
+  // committing one that stays (`prod_commit_unresolved`).
+  const inFlight =
+    item.channel === "prod" &&
+    item.kind === "publish" &&
+    item.request_id !== null &&
+    containerVerdictJob(item) &&
+    versionInFlight(s, "prod", item.request_id) !== undefined;
+  if (!inFlight && ctx.now - item.deferred_since >= PUBLISHER_LIMITS.codeDriftMaxMs) {
     finish(s, item, "failed", `deferred too long: ${reason}`, ctx.now);
     alert(
       s,

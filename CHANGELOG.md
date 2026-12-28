@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 本番に公開する仕事の待ち・やり直しの残り（#1066 のレビューの low、本番は閉じたまま。Refs #1067）
+
+- 同じ依頼の commit 中・commit 済みの版があるとき、仕事が新しく作り直すのは、その回の develop の確かめ（`ref_observed`）が「develop に無い」と決めたときだけ。確かめが失敗した（GitHub の 5xx・答えが無い・断られた）ときは待つ（`defer`）。前は確かめの失敗を `retry` にし、3 回で依頼を失敗にした。
+- 待ち（`defer`）の合計 30 分で、commit 中・commit 済みの版がある prod の依頼を失敗にしない（`code_drift_timeout` を出さない）。片付かないものは今まで通り tick の `prod_commit_unresolved` が 1 回知らせる。
+- 答えの分からない develop の更新を、約 5 分（`PROD_ABANDON_MIN_AGE_MS`）より若いうちは「develop に無い」と見ても捨てない（`committing_young`、仕事は待つ）。捨てた prod の commit も 24 時間（`PROD_LANDING_WATCH_MS`）は次の prod の claim が develop と照らし直し、後から載っていたら `prod_abandoned_commit_landed` で 1 回知らせて作り直しを積む。影は変えていない。
+- `driveProdPublish` の答えに依頼の行方 `request`（`published`・`failed`・`open`・`not_recorded`）を足した。修復が公開した後の `already_published` は `request: published` で、失敗とも、この回の成功（`ok: true`）とも読めない。
+- CI の束の確かめは `--outdir` 全体を見る（分かれた chunk にも閉じた仕事の文字列が無いこと）。
+
 ### Fixed — 本番に公開する仕事の、途中で止まったとき・やり直しの道（本番は閉じたまま。Refs #1065）
 
 - develop を動かす要求の答えが分からない（GitHub の 5xx・切断）とき、prod の版を捨てずに commit 中のまま残し、仕事は待つ（`defer`）。次の claim の `ref_observed` で、develop にあれば修復が切り替え、無ければ捨てて作り直す。影（`cf/shadow`）は今まで通り捨てる（共有の `commitVersionWith` の再適用なしの場合だけ変えた）。

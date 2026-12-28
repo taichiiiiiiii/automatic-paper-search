@@ -1137,3 +1137,13 @@ V の版が合格したあと、本番向けに登録 → commit → 切り替�
 **★ c（そのうえで b を 1 回）**。c は安全を落とさず（ゲートが読まない差だけを受ける）、待ちも費用も足さずに失敗の約 1/3 を消す。残りのうちデータだけの動き（bot の data の commit）は b の 1 回で拾える。コードのマージで残る分（7 日で 7.6% のほとんど）は、ずれの集合の作りを狭める（apps/api のテストを G8 の閉包から分ける）か d を足すかを、prod を開ける前に実測して決める。それまでの失敗は今のまま `job_failed` で 1 回知らせる（driver は `not_fast_forward` を起こし直さない）。作るのは prod を開ける前の別の PR。
 
 **入れていないもの（#1065）**: prod のロールバックの仕事と Vr の規則（D-57-38）、prod の rebuild の仕事（修復が supersede した prod の版の rebuild の item は、今は誰も実行しない）、prod の ledger の毎日の検査（`prod_commit_unresolved` は tick の知らせだけ）、c・b・d の実装。
+
+**#1066 のレビューの low の直し（#1067 の前半、本番は閉じたまま）**:
+
+- **作り直すのは「develop に無い」と決まったときだけ**: 同じ依頼の版が commit 中・commit 済みのとき、仕事はその回の `ref_observed` が `abandoned`（develop に無いと確かめて捨てた）と答えたときだけ証を作り直す。答えが `committed`・`already`・`committing_young`・無い・断られた、確かめそのものが失敗した（GitHub の 5xx・DO の答えが無い）は、どれも `prod_version_in_flight` で待つ。前は確かめの失敗が `retry`（試しの回数に数える）になり、3 回で依頼を失敗にした（X が develop にあるかもしれないのに）。
+- **待ちの 30 分で失敗にしない**: `defer` は、prod の印つきの publish の item で同じ依頼の版が commit 中・commit 済みなら、待ちの合計が 30 分を越えても item を失敗にしない（`code_drift_timeout` を出さない）。前への道は今まで通り、commit 済みは修復、commit 中は次の claim の `ref_observed`。片付かなければ tick の `prod_commit_unresolved`（1 回）と driver の 45 分。
+- **若い commit 中の版は捨てない**: `prepare_commit` が prod の版を commit 中にした時刻（`committing_at`）から 5 分（`PROD_ABANDON_MIN_AGE_MS`）より若い版は、別の lease の `ref_observed` が develop に無いと見ても捨てない（`committing_young`、仕事は待つ）。答えの失われた更新がまだ着いていない・読みが遅れている場合に、作り直しで同じ依頼の X が 2 つになる（後の方は `not_fast_forward`）のを防ぐ。lease（15 分）の後の普通の claim では当たらない。`committing_at` の無い古い行は `created_at` で数える。
+- **捨てた後に着いた commit**: prod の台帳で「develop に無い」と確かめて捨てた commit（`not_on_ref`）を、台帳の行から 24 時間（`PROD_LANDING_WATCH_MS`）は prod の claim の `unresolved_commits` に入れ直す。仕事が develop で見つければ `markOnRef` が今まで通り作り直しを積み、`prod_abandoned_commit_landed` を版ごとに 1 回知らせる。24 時間の後は毎日の検査の `abandoned_commit_on_ref` が見る（develop も検査の範囲）。影は変えていない（今まで通り 1 回で決めて渡さない、#958）。
+- **driver の答え**: `ProdPublishDriveOutcome.request` に依頼の行方（`published`・`failed`・`open`・`not_recorded`）を足した。修復が公開した後の最後の回は `ok: false, error: already_published, request: published`。`ok` は「この回が切り替えた」のまま（何もしなかった回を成功にしない）で、依頼の側は `request` で読む。
+- **束の確かめ**: CI の `Production Worker bundle` は 3 つの文字列を `--outdir` 全体（`grep -r`）で探す。
+
