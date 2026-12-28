@@ -1331,6 +1331,10 @@ export interface AddCrossNodeEdgesOptions {
   /** R2-77: when given, counts what the pass read (log only; the pass
    * adds the same edges either way). */
   stats?: CrossNodeStats | null;
+  /** #1085: records the BFS folded into a graph node by an explicit fallback
+   * rule (`BFSResult.versionMerges`). A reference to the folded record's id
+   * is a citation of the node it was folded into. */
+  versionMerges?: readonly Pick<VersionMerge, "merged" | "survivor">[] | null;
 }
 
 /** R2-77: what one cross-node walk read. `failed` = citing nodes whose
@@ -1480,6 +1484,8 @@ export interface AddInfluentialClassicsOptions {
    * wait for the 15 s arXiv pacer; `Infinity` = the build's source as is.
    * The CLI reads `PAPERPILOT_CLASSICS_ARXIV_MAX_FETCHES`. */
   arxivMaxFetches?: number;
+  /** #1085: see {@link AddCrossNodeEdgesOptions.versionMerges}. */
+  versionMerges?: AddCrossNodeEdgesOptions["versionMerges"];
   /** What the classics' own cross-node walk needs (the build's network
    * deps). Absent/null = no walk: only the edges from the citing nodes. */
   crossNode?: {
@@ -1742,6 +1748,7 @@ export async function addInfluentialClassics(
               s2Relations: walkS2,
               crossref: options.crossNode.crossref ?? null,
               stats: walk,
+              versionMerges: options.versionMerges ?? null,
             },
             counter,
             deps: options.crossNode.deps,
@@ -1890,6 +1897,7 @@ async function crossNodeWalk(
   } = ctx;
   const { provider, strictMode } = options;
   const stats = options.stats ?? null;
+  const foldedInto = new Map((options.versionMerges ?? []).map((m) => [m.merged, m.survivor]));
   let added = 0;
   for (const citingId of citingIds) {
     // R2-14: a node kept under its S2 id (S2 expansion fallback) is
@@ -1951,7 +1959,15 @@ async function crossNodeWalk(
     }
     for (const rawRef of refs) {
       // R2-2d: another ID of an in-graph work (preprint vs venue version).
-      const alias = nodeIds.has(rawRef.paperId) ? null : titles.resolve(rawRef);
+      const byTitle = nodeIds.has(rawRef.paperId) ? null : titles.resolve(rawRef);
+      // #1085: else the id of a record the BFS already folded into a node by
+      // the versioned / short-title rules, which `resolve` (title only) does
+      // not answer. Nothing new is judged the same paper here.
+      const folded =
+        byTitle === null && !nodeIds.has(rawRef.paperId)
+          ? (foldedInto.get(rawRef.paperId) ?? null)
+          : null;
+      const alias = byTitle ?? (folded !== null && nodeIds.has(folded) ? folded : null);
       const ref = alias === null ? rawRef : { ...rawRef, paperId: alias };
       const refId = ref.paperId;
       if (!nodeIds.has(refId)) {
@@ -1964,6 +1980,16 @@ async function crossNodeWalk(
       const edgeKey = `${refId}\u0000${citingId}`;
       if (existing.has(edgeKey)) continue;
       const citingNode = nodes.get(citingId);
+      if (byTitle === null && alias !== null) {
+        // #1085: the folded record can be a later version than the node, so
+        // the citation is kept only where it cannot contradict the graph:
+        // never against an existing edge, never to a node newer than the
+        // citing paper (the same guards as the S2 / Crossref lists).
+        const refYear = yearOf(nodes.get(alias));
+        const citingYear = yearOf(citingNode);
+        if (existing.has(`${citingId}\u0000${refId}`)) continue;
+        if (refYear !== null && citingYear !== null && refYear > citingYear) continue;
+      }
       if (stats !== null) stats.pairs += 1;
       const cls = await classifyPair(
         ref,
