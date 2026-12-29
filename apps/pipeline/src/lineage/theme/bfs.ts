@@ -1898,6 +1898,35 @@ async function crossNodeWalk(
   const { provider, strictMode } = options;
   const stats = options.stats ?? null;
   const foldedInto = new Map((options.versionMerges ?? []).map((m) => [m.merged, m.survivor]));
+  /** Classifies one in-graph citation and adds its edge. */
+  const addPair = async (ref: Paper, citingId: string): Promise<number> => {
+    const citingNode = nodes.get(citingId);
+    if (stats !== null) stats.pairs += 1;
+    const cls = await classifyPair(
+      ref,
+      ref,
+      citingNode as unknown as Record<string, unknown>,
+      counter,
+      strictMode,
+      options.s2Relations ?? null,
+    );
+    if (cls === null) return 0;
+    edges.push(
+      makeEdge(cls, {
+        srcId: ref.paperId,
+        dstId: citingId,
+        parent: ref,
+        child: citingNode as unknown as Record<string, unknown>,
+        intentRecord: ref,
+        provider,
+      }),
+    );
+    existing.add(`${ref.paperId}\u0000${citingId}`);
+    return 1;
+  };
+  // #1089: citations of a folded record, held until every direct citation
+  // is known (see the end of this function).
+  const rewired: { ref: Paper; citingId: string; mergedId: string }[] = [];
   let added = 0;
   for (const citingId of citingIds) {
     // R2-14: a node kept under its S2 id (S2 expansion fallback) is
@@ -1979,40 +2008,36 @@ async function crossNodeWalk(
       if (!(isAnchor(citingId) || isAnchor(refId))) continue;
       const edgeKey = `${refId}\u0000${citingId}`;
       if (existing.has(edgeKey)) continue;
-      const citingNode = nodes.get(citingId);
       if (byTitle === null && alias !== null) {
-        // #1085: the folded record can be a later version than the node, so
-        // the citation is kept only where it cannot contradict the graph:
-        // never against an existing edge, never to a node newer than the
-        // citing paper (the same guards as the S2 / Crossref lists).
-        const refYear = yearOf(nodes.get(alias));
-        const citingYear = yearOf(citingNode);
-        if (existing.has(`${citingId}\u0000${refId}`)) continue;
-        if (refYear !== null && citingYear !== null && refYear > citingYear) continue;
+        rewired.push({ ref, citingId, mergedId: rawRef.paperId });
+        continue;
       }
-      if (stats !== null) stats.pairs += 1;
-      const cls = await classifyPair(
-        ref,
-        ref,
-        citingNode as unknown as Record<string, unknown>,
-        counter,
-        strictMode,
-        options.s2Relations ?? null,
-      );
-      if (cls === null) continue;
-      edges.push(
-        makeEdge(cls, {
-          srcId: refId,
-          dstId: citingId,
-          parent: ref,
-          child: citingNode as unknown as Record<string, unknown>,
-          intentRecord: ref,
-          provider,
-        }),
-      );
-      existing.add(edgeKey);
-      added += 1;
+      added += await addPair(ref, citingId);
     }
+  }
+  // #1085: the folded record can be a later version than the node, so the
+  // citation is kept only where it cannot contradict the graph: never
+  // against an existing edge, never to a node newer than the citing paper
+  // (the same guards as the S2 / Crossref lists). #1089: "existing" = the
+  // edges that need no rewiring, all known by now, so the result does not
+  // depend on which paper was read first. Two rewired citations in opposite
+  // directions are both added; `dropReversedEdges` keeps one, as it does for
+  // two direct ones. The sort fixes which record speaks for a pair that was
+  // cited through two folded ids.
+  const direct = new Set(existing);
+  rewired.sort(
+    (a, b) =>
+      codepointCompare(a.citingId, b.citingId) ||
+      codepointCompare(a.ref.paperId, b.ref.paperId) ||
+      codepointCompare(a.mergedId, b.mergedId),
+  );
+  for (const { ref, citingId } of rewired) {
+    const refYear = yearOf(nodes.get(ref.paperId));
+    const citingYear = yearOf(nodes.get(citingId));
+    if (existing.has(`${ref.paperId}\u0000${citingId}`)) continue;
+    if (direct.has(`${citingId}\u0000${ref.paperId}`)) continue;
+    if (refYear !== null && citingYear !== null && refYear > citingYear) continue;
+    added += await addPair(ref, citingId);
   }
   return added;
 }
