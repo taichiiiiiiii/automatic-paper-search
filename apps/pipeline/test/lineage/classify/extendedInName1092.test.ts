@@ -143,7 +143,8 @@ describe("no weak label becomes strong (#1085, #1092)", () => {
 });
 
 // #1089: a pair that loses its wrong contrast may get `extends` from its
-// other evidence. That is strong -> strong; both ways are pinned here.
+// other evidence. That is strong -> strong; both ways are pinned here (the
+// other direction is the block below).
 describe("a dropped contrast can give way to extends (#1085, #1089)", () => {
   const OWN = "R-CNN [11] upgraded the second-stage classifier to a convolutional network.";
   const NAMES = "The best reported detectors are Faster R-CNN [3] and its variants.";
@@ -162,5 +163,42 @@ describe("a dropped contrast can give way to extends (#1085, #1089)", () => {
       "While R-CNN [11] uses region proposals with one classifier, our convolutional application of region proposals shares all layers.";
     expect(rel(rcnn, [OWN, WRONG, scope])).toBe("contrasts");
     expect(rel(rcnn, [OWN, NAMES, WRONG, scope])).toBe("extends");
+  });
+});
+
+// #1089: the reverse is strong -> strong too. A pair that loses its wrong
+// `extends` may get `contrasts` from the same sentence, another context or
+// the abstract.
+describe("a dropped extends can give way to contrasts (#1085, #1092, #1089)", () => {
+  const OWN = "R-CNN [11] upgraded the second-stage classifier to a convolutional network.";
+  const NAMES = "The best reported detectors are Faster R-CNN [3] and its variants.";
+  const WRONG = "Our detector is a variant of Faster R-CNN with shared layers.";
+  // Without the longer name's marker the cue is read as about R-CNN (`extends`).
+
+  it("in the same sentence", () => {
+    const s = "Unlike R-CNN [11], we train a variant of Faster R-CNN with shared layers.";
+    expect(rel(rcnn, [OWN, s])).toBe("extends");
+    expect(rel(rcnn, [OWN, NAMES, s])).toBe("contrasts");
+  });
+
+  it("through another context", () => {
+    const contrast = "Unlike R-CNN [11], our detector has no proposal stage.";
+    expect(rel(rcnn, [OWN, WRONG, contrast])).toBe("extends");
+    expect(rel(rcnn, [OWN, NAMES, WRONG, contrast])).toBe("contrasts");
+  });
+
+  it("through the citing paper's abstract", () => {
+    const citingAbstract = "Unlike R-CNN, we remove the proposal stage.";
+    expect(rel(rcnn, [OWN, WRONG], { citingAbstract })).toBe("extends");
+    expect(rel(rcnn, [OWN, NAMES, WRONG], { citingAbstract })).toBe("contrasts");
+  });
+
+  it("through another context when “Extended” is part of a name", () => {
+    const dataset =
+      "We then study a more complex 62-class Federated Extended MNIST (Cohen et al., 2017) (FEMNIST) dataset using the same model.";
+    const contrast = "Unlike EMNIST [5], our method does not need labelled writers.";
+    // Lower case is still read as a cue (`extends`).
+    expect(rel(emnist, [dataset.replace("Extended", "extended"), contrast])).toBe("extends");
+    expect(rel(emnist, [dataset, contrast])).toBe("contrasts");
   });
 });
