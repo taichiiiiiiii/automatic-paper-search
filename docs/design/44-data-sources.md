@@ -35,6 +35,13 @@
 
 予算の目安（無料キー）：search 1,000 回/日、または list 10,000 回/日。1 テーマあたり search 20 回 + list 200 回でも 400 credits で、余裕がある。
 
+**topic の付け替え（2026-12-29 確認）** 出所: https://help.openalex.org/data/topic-hierarchy-changes/
+
+- 2026-11-06〜24 に、topic の 1,001 件が別の小分野へ移った（うち 686 件は別の分野、287 件は別の domain）。topic の ID は変わらず、増減・統合もない。12-17 は改名と、3 topic の work の移し替え（19,080 件）。
+- 公開 17 テーマ（2026-12-29、鍵なし 9 要求）: 返った 840 件中 826 件はコンピュータ科学。コンピュータ科学の外へ移った topic に載る公開 node は 1 件（RAG の W4409348640、T14414 が Social Sciences へ）。
+- 次の作り直しで差が出たら、`primary_topic` を使う絞り込み（`fields/17`・subfield）を疑う。候補の集まりが変わる量は未測定。
+- 11-06 の変更では work の `updated_date` が動いていないので、更新日では拾えない。
+
 ## 2. Semantic Scholar（S2）
 
 | 項目 | 内容 |
