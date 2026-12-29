@@ -1568,6 +1568,12 @@ R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献�
 - **広い確認**: 練習の 5 テーマの論文の参照の一覧を Semantic Scholar から取り、引用文のある 5,513 組を比べた。変わったのは FedProx の同じ文の 3 本（引用先は LEAF、EMNIST、LeCun et al. 1998）だけ。EMNIST を引用する論文を Semantic Scholar から取り（引用文のある 657 本）、比べた。`extends` 5 本が `baseline_only` に変わり、5 本とも「データセットとして使った」だけの文。弱い → 強いは 0。
 - **残る限界**: 文頭と箇条書きの「• Extended MNIST (EMNIST) [20]: we use …」、小文字の「an extended MNIST」は `extends` のまま。FPN → Cascade R-CNN の `extends` と、NAS の Zoph & Le → Practical Neural Network Performance Prediction の `contrasts` は別の型で、変わらない。
 
+### 最初の本番の公開（#1082・#1084、2026-12-29）
+
+- **経路**: 段階 4（#1084、D-57-41 ★a）は 2026-12-29 01:19 JST に開いた。運用者が `prod-publish` の確かめだけ（`dry_run`、V の判定 pass）→ `apply: true` 1 回 → Cloudflare の Publisher（GitHub App）が develop に commit `63dd8005`（01:43、4 ファイル）→ `pages.yml` が配る（`gate.test.ts` の時計で 1 回失敗、#1094 → #1095 の後に 02:12 に成功、run 52343445151）。
+- **Federated Learning**: 25 論文・127 関係。`themes/_quality.json` は focus 5・off_topic 0・template 0・year_reversals 0。品質表は availability `ready`・tier `unaudited`（監査は未着手）。公開 manifest は 17 テーマ・計 842 論文になった。元の 16 テーマの家系図は変更なし（commit `63dd8005` が変えたのは FL の `lineage.json`・`themes-manifest.json`・`_quality.json`・`lineage-quality-v1.json` の 4 ファイルだけ。サイトの `themes/` の 67 ファイルが develop と一致したことは #1082 のコメント）。
+- **残り**: #1094（公開の前に全部のテストを流す仕組みと、同じ形のテスト）・#1091（取り下げるときに残る穴）。練習 B（`pages-rollback.yml` を本番で動かす）は行わないと決めた（D-57-46）。フォームからの依頼（theme-on-demand）は今までどおり GitHub Actions。
+
 ### R2-6 の続き（#711）作り直しの再試行を Worker の cron から起動する
 
 - **問題**: `regen-retry.yml` は GitHub の `schedule:`（`17 9 * * *`）で動いていたが、GitHub 側の慢性的な遅れで開始が 6〜17 時間ずれ（12/10 の枠は +17.35 時間、run 48699637229）、12/2 の枠は実行されなかった。

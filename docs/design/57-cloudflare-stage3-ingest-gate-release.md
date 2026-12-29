@@ -1460,6 +1460,8 @@ tip_rebase_proof {
 
 **この PR を merge することが、本番を開ける操作**。merge の後も、運用者が `apply: true` を送るまで何も公開されない。
 
+**実行（2026-12-29）**: 01:19 JST に #1084 を merge して開いた。最初の公開は Federated Learning（25 論文・127 関係）で、App の commit `63dd8005`（01:43）→ `pages.yml` は `gate.test.ts` の時計で 1 回失敗（#1094）→ #1095 の後に run 52343445151 が 02:12 に成功。受付は 01:25〜02:15 頃（見込み）止めて戻した。
+
 **開け方**: `STAGE3_CHANNELS`（影だけ）は変えない。公開の仕事だけの定数 `PROD_PUBLISH_CHANNELS`（`publisher-object.ts`）を足し、仕事とその route の呼び出し、DO の 3 つの op だけが読む。env・secret・依頼の本文では開かない。
 
 | channel を見る所 | 前 | 後 |
