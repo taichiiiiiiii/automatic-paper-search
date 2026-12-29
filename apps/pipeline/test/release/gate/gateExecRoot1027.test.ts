@@ -40,7 +40,13 @@ const AGGREGATES = [
   `${THEMES_PREFIX}_quality.json`,
   QUALITY,
 ];
-const EVENT = "2026-12-20T00:00:00Z";
+/**
+ * One day after the REAL quality table's as_of, which moves with every publish
+ * (a fixed date falls behind the published themes' generated_at, #1094).
+ */
+const EVENT_MS =
+  Date.parse(JSON.parse(readFileSync(join(REAL, QUALITY), "utf-8")).as_of) + 86_400_000;
+const EVENT = new Date(EVENT_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
 /** Mentions the published layout, so the selector picks the file up. */
 const DATA_MENTION = `// reads ${PUBLISHED_PREFIX}`;
 const PLANTED = "apps/web/test/plantedByT1027.test.ts";
@@ -129,7 +135,7 @@ const gate = (spawn: SpawnFn, execRoot?: (tree: string) => string) =>
     eventTime: EVENT,
     spawn,
     workDir: dir,
-    now: () => new Date("2026-12-20T00:01:00Z"),
+    now: () => new Date(EVENT_MS + 60_000),
     log: () => {},
     ...(execRoot !== undefined ? { execRoot } : {}),
   });
