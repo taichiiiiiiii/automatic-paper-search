@@ -804,3 +804,61 @@ describe("collectionRow (R2-34): timestamp_not_future sub-second as_of race", ()
     expect(row.publication_tier).toBe("unaudited");
   });
 });
+
+/**
+ * #1097: `freshness()` compared `as_of` and `generated_at` at
+ * millisecond precision, while `as_of` is always whole-second (the
+ * same R2-34 shape as `timestamp_not_future` above). In the first
+ * production publish (as_of `2026-12-28T16:40:55Z`) one theme's
+ * `generated_at` was `...55.492000Z` — generated in the same second
+ * the freeze step's `date` call landed in — and only that row read
+ * `freshness: "stale"` (ageDays = -0.492 s, so `ageDays >= 0` was
+ * false) while the other 16 themes were `fresh`. `freshness()` now
+ * floors both sides to whole seconds, exactly like the
+ * `timestamp_not_future` check does.
+ */
+describe("collectionRow (#1097): freshness compares at whole-second precision", () => {
+  const AS_OF = "2026-12-28T16:40:55Z"; // the first production as_of (whole-second)
+  const MAX_AGE_DAYS = 90; // policy.theme_max_age_days
+
+  function freshnessFor(generatedAt: string): "fresh" | "stale" {
+    const docsRoot = tmpDocsDir();
+    const art = artifact();
+    (art.meta as Record<string, unknown>).generated_at = generatedAt;
+    writeFileSync(join(docsRoot, "lineage.json"), JSON.stringify(art));
+    return collectionRow({
+      docsRoot,
+      kind: "theme",
+      slug: "federated-learning",
+      label: "Federated Learning",
+      relativePath: "lineage.json",
+      snapshotDate: null,
+      generatedHint: null,
+      fixture: null,
+      asOfText: AS_OF,
+      maxAgeDays: MAX_AGE_DAYS,
+      catalogIds: null,
+    }).freshness;
+  }
+
+  it("is 'fresh' when generated_at is under a second AFTER as_of (the real bug: ...55.492000Z)", () => {
+    expect(freshnessFor("2026-12-28T16:40:55.492000Z")).toBe("fresh");
+  });
+
+  it("is 'fresh' right up to as_of + 0.999 s (the last millisecond of the same second)", () => {
+    expect(freshnessFor("2026-12-28T16:40:55.999Z")).toBe("fresh");
+  });
+
+  it("is 'stale' when generated_at is a whole second or more after as_of (genuinely future-dated)", () => {
+    expect(freshnessFor("2026-12-28T16:40:56.000Z")).toBe("stale");
+    expect(freshnessFor("2026-12-28T16:40:56.500Z")).toBe("stale");
+  });
+
+  it("is 'fresh' exactly at the max-age boundary (as_of minus maxAgeDays days)", () => {
+    expect(freshnessFor("2026-09-29T16:40:55Z")).toBe("fresh");
+  });
+
+  it("is 'stale' one second past the max-age boundary", () => {
+    expect(freshnessFor("2026-09-29T16:40:54Z")).toBe("stale");
+  });
+});

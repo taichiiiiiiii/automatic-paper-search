@@ -664,7 +664,13 @@ function freshness(options: {
   } catch {
     return "stale";
   }
-  const ageDays = (asOf.getTime() - observed.getTime()) / 86_400_000;
+  // #1097: same whole-second rule as the `timestamp_not_future` check
+  // (R2-34). `as_of` is always whole-second while `generated_at` keeps
+  // sub-second precision, so a `generated_at` under a second after
+  // as_of is the same second, not the future.
+  const asOfSec = Math.floor(asOf.getTime() / 1000);
+  const observedSec = Math.floor(observed.getTime() / 1000);
+  const ageDays = (asOfSec - observedSec) / 86_400;
   return ageDays >= 0 && ageDays <= maxAgeDays ? "fresh" : "stale";
 }
 
