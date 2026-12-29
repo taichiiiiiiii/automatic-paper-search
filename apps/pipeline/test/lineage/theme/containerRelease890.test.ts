@@ -43,6 +43,12 @@ const AUDITED = "flash-attention";
 const NEW = "container-gate-new-theme";
 const QUALITY = `${SERVED_REPO_PREFIX}lineage-quality-v1.json`;
 const AGGREGATES = [`${THEMES}/themes-manifest.json`, `${THEMES}/_quality.json`, QUALITY];
+/**
+ * The event time is T's own as_of, read from the REAL quality table: it moves
+ * with every publish, so a fixed date falls behind the published themes'
+ * generated_at (G7, #1094). Never after now (no clock is injected here).
+ */
+const EVENT: string = JSON.parse(readFileSync(join(REAL, QUALITY), "utf-8")).as_of;
 const GIT_ENV = {
   ...process.env,
   GIT_AUTHOR_NAME: "t",
@@ -166,7 +172,7 @@ describe("#889 / #890: the gate's phases and a passing verdict's shadow release"
       slug: NEW,
       appRoot: REAL,
       workParent: work,
-      eventTime: "2026-12-20T00:00:00Z",
+      eventTime: EVENT,
       fetchImpl: serving(tarball),
       spawn: scripted([]),
       log: () => {},
@@ -217,7 +223,7 @@ describe("#889 / #890: the gate's phases and a passing verdict's shadow release"
       slug: NEW,
       appRoot: REAL,
       workParent: work,
-      eventTime: "2026-12-20T00:00:00Z",
+      eventTime: EVENT,
       log: () => {},
     };
     const fail = await runContainerGate({
@@ -271,8 +277,8 @@ describe("#889 / #890: the gate's phases and a passing verdict's shadow release"
       tree,
       files,
       files_sha256: "0".repeat(64),
-      as_of: "2026-12-20T00:00:00Z",
-      as_of_inputs: { event_time: "2026-12-20T00:00:00Z", tip_as_of: null },
+      as_of: EVENT,
+      as_of_inputs: { event_time: EVENT, tip_as_of: null },
       removed: [],
     } as unknown as Parameters<typeof buildReleaseBundle>[1];
     expect(buildReleaseBundle(repo, verdict, tip).objects.map((o) => o.sha256)).toEqual([

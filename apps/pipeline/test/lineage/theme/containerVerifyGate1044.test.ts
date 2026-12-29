@@ -74,8 +74,12 @@ const AGGREGATES = [
 const lineage = (slug: string) => `${THEMES_PREFIX}${slug}/lineage.json`;
 const feed = (slug: string) => `${THEMES_PREFIX}${slug}/feed.xml`;
 const RESULT_URL = "http://run-result.paperpilot.internal/v1/summary";
-// A past event time (the gate refuses one after now).
-const EVENT = "2026-12-20T01:02:03Z";
+/**
+ * The event time is T's own as_of, read from the REAL quality table: it moves
+ * with every publish, so a fixed date falls behind the published themes'
+ * generated_at (G7, #1094). Never after now (no clock is injected here).
+ */
+const EVENT: string = JSON.parse(readFileSync(join(REAL, QUALITY), "utf-8")).as_of;
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
 const GIT_ENV = {
@@ -348,7 +352,7 @@ describe("#1044: the source release and its candidate", () => {
       ["verify", release(SHA_A, files, { verify: {} })],
       ["ingest", release(SHA_A, files, { kind: "ingest" })],
       ["removed", release(SHA_A, files, { removed: [feed(UNAUDITED)] })],
-      ["event", release(SHA_A, files, { as_of_inputs: { event_time: "2026-12-20T01:02:03.5Z" } })],
+      ["event", release(SHA_A, files, { as_of_inputs: { event_time: EVENT.replace("Z", ".5Z") } })],
       ["outside", release(SHA_A, new Map([...files, ["apps/web/x.ts", Buffer.from("x")]]))],
       ["no aggregate", release(SHA_A, new Map([[lineage(UNAUDITED), Buffer.from("{}")]]))],
       ["not json", Buffer.from("{")],

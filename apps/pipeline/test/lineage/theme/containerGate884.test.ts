@@ -52,6 +52,12 @@ const AUDITED = "flash-attention";
 const NEW = "container-gate-new-theme";
 const QUALITY = "data/published/lineage-quality-v1.json";
 const AGGREGATES = [`${THEMES}/themes-manifest.json`, `${THEMES}/_quality.json`, QUALITY];
+/**
+ * The event time is T's own as_of, read from the REAL quality table: it moves
+ * with every publish, so a fixed date falls behind the published themes'
+ * generated_at (G7, #1094). Never after now (no clock is injected here).
+ */
+const EVENT: string = JSON.parse(readFileSync(join(REAL, QUALITY), "utf-8")).as_of;
 const GIT_ENV = {
   ...process.env,
   GIT_AUTHOR_NAME: "t",
@@ -315,7 +321,7 @@ describe("runContainerGate", () => {
       slug: NEW,
       appRoot: REAL,
       workParent: work,
-      eventTime: "2026-12-20T00:00:00Z",
+      eventTime: EVENT,
       fetchImpl,
       spawn: scripted(log),
       log: () => {},
@@ -345,6 +351,38 @@ describe("runContainerGate", () => {
     expect(spawnSync("ls", [work], { encoding: "utf-8" }).stdout.trim()).toBe("");
   });
 
+  it("#1094: a candidate generated after its freeze time but not after T's as_of fails G7", async () => {
+    const { tip, tree, tarball } = makeTip();
+    const work = join(dir, "w");
+    mkdirSync(work);
+    const at = (msBefore: number) =>
+      new Date(Date.parse(EVENT) - msBefore).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const candidate = written();
+    const doc = JSON.parse(readFileSync(candidate, "utf-8"));
+    doc.meta.generated_at = at(3_600_000);
+    writeFileSync(candidate, JSON.stringify(doc));
+    const run = (eventTime: string) =>
+      runContainerGate({
+        lockEgress: null,
+        request: { tip, tree },
+        writtenLineage: candidate,
+        slug: NEW,
+        appRoot: REAL,
+        workParent: work,
+        eventTime,
+        fetchImpl: serving(tarball),
+        spawn: scripted([]),
+        log: () => {},
+      });
+    // event < generated_at <= T's as_of: the tip's as_of would hide the future stamp
+    const masked = await run(at(86_400_000));
+    expect(masked.summary).toMatchObject({ verdict: "fail", failures: 1, first_failed: "G7" });
+    expect(masked.verdict?.failures[0]).toMatchObject({ slug: NEW, gate: "G7" });
+    expect(masked.verdict?.failures[0]?.detail).toContain("generated after its freeze time");
+    // the same candidate with a freeze time after it passes
+    expect((await run(EVENT)).summary).toMatchObject({ verdict: "pass", failures: 0 });
+  });
+
   it("#895: the egress is locked after T is fetched and before any gate command; no lock = no gate", async () => {
     const { tip, tree, tarball } = makeTip();
     const fetchImpl = serving(tarball);
@@ -356,7 +394,7 @@ describe("runContainerGate", () => {
       slug: NEW,
       appRoot: REAL,
       workParent: work,
-      eventTime: "2026-12-20T00:00:00Z",
+      eventTime: EVENT,
       log: () => {},
     };
     const spawn: SpawnFn = (cmd, opts) => {
@@ -414,7 +452,7 @@ describe("runContainerGate", () => {
       slug: NEW,
       appRoot: REAL,
       workParent: work,
-      eventTime: "2026-12-20T00:00:00Z",
+      eventTime: EVENT,
       log: () => {},
     };
     const fail = await runContainerGate({
@@ -587,7 +625,7 @@ describe("#886 review: the restore and the gate have their own budgets", () => {
       slug: NEW,
       appRoot: REAL,
       workParent: work,
-      eventTime: "2026-12-20T00:00:00Z",
+      eventTime: EVENT,
       log: () => {},
     };
     const big = await runContainerGate({

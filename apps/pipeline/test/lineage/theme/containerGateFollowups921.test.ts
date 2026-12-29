@@ -52,7 +52,12 @@ const UNAUDITED = "chain-of-thought-prompting";
 const NEW = "container-gate-new-theme";
 const QUALITY = `${SERVED_REPO_PREFIX}lineage-quality-v1.json`;
 const AGGREGATES = [`${THEMES}/themes-manifest.json`, `${THEMES}/_quality.json`, QUALITY];
-const EVENT_TIME = "2026-12-20T00:00:00Z";
+/**
+ * The event time is T's own as_of, read from the REAL quality table: it moves
+ * with every publish, so a fixed date falls behind the published themes'
+ * generated_at (G7, #1094). Never after now (no clock is injected here).
+ */
+const EVENT_TIME: string = JSON.parse(readFileSync(join(REAL, QUALITY), "utf-8")).as_of;
 const GIT_ENV = {
   ...process.env,
   GIT_AUTHOR_NAME: "t",

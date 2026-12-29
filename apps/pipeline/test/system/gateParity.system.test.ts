@@ -29,6 +29,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { getRepoRoot } from "@paperpilot/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { commitTreeChain, reportIngestVerdict } from "../../src/lineage/theme/containerGate.js";
 import { type GateVerdict, runGate } from "../../src/release/gate/gate.js";
@@ -54,8 +55,18 @@ const THEMES = "data/published/themes";
 const UNAUDITED = "chain-of-thought-prompting";
 const AUDITED = "flash-attention";
 const NEW = "gate-parity-new-theme";
-const T0 = "2026-12-19T00:00:00Z"; // T's as_of
-const EVENT = "2026-12-20T00:00:00Z"; // the candidate freeze time
+/**
+ * T's as_of is the REAL quality table's, which moves with every publish: the
+ * copied themes' generated_at is never after it (a fixed date falls behind
+ * them, #1094). Never after now (runGate and promote use the real clock).
+ */
+const T0: string = JSON.parse(
+  readFileSync(join(getRepoRoot(), "data/published/lineage-quality-v1.json"), "utf-8"),
+).as_of; // T's as_of
+/** One second after T0: the candidate freeze time. */
+const EVENT = new Date(Date.parse(T0) + 1_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+/** A re-audit's new reviewed_at: T0's wall clock in +09:00 (nine hours before T0). */
+const REVIEWED_AT = T0.replace("Z", "+09:00");
 const lineage = (slug: string) => `${THEMES}/${slug}/lineage.json`;
 const feed = (slug: string) => `${THEMES}/${slug}/feed.xml`;
 const newPapers = (slug: string) => `${THEMES}/${slug}/new-papers.json`;
@@ -673,7 +684,7 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
     const tip = fromBase(() => {
       writeFileSync(sb.path(lineage(AUDITED)), reserialised(1));
       editFixture((e) => {
-        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+        e.reviewed_at = REVIEWED_AT;
       });
       spawnReal(sb.root, aggregatesAt(sb.root));
       sb.git("add", "-A");
@@ -695,7 +706,7 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
       writeFileSync(sb.path(lineage(AUDITED)), bytes);
       editFixture((e) => {
         e.input_sha256 = sha(bytes);
-        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+        e.reviewed_at = REVIEWED_AT;
       });
       spawnReal(sb.root, aggregatesAt(sb.root));
       sb.git("add", "-A");
@@ -731,7 +742,7 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
       writeFileSync(sb.path(lineage(AUDITED)), bytes);
       editFixture((e) => {
         e.input_sha256 = sha(bytes);
-        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+        e.reviewed_at = REVIEWED_AT;
       });
       spawnReal(sb.root, aggregatesAt(sb.root));
       sb.git("add", "-A");
@@ -936,7 +947,7 @@ describe("design 57 PR8b: the gate's ingest form (real CLIs)", () => {
       writeFileSync(sb.path(lineage(AUDITED)), bytes);
       editFixture((e) => {
         e.input_sha256 = sha(bytes);
-        e.reviewed_at = "2026-12-19T00:00:00+09:00";
+        e.reviewed_at = REVIEWED_AT;
       });
       spawnReal(sb.root, aggregatesAt(sb.root));
       sb.git("add", "-A");

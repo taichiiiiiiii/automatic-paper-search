@@ -69,7 +69,12 @@ const AGGREGATES = [
 const lineage = (slug: string) => `${THEMES_PREFIX}${slug}/lineage.json`;
 const feed = (slug: string) => `${THEMES_PREFIX}${slug}/feed.xml`;
 const RESULT_URL = "http://run-result.paperpilot.internal/v1/summary";
-const EVENT = "2026-12-20T01:02:03Z";
+/**
+ * The event time is T's own as_of, read from the REAL quality table: it moves
+ * with every publish, so a fixed date falls behind the published themes'
+ * generated_at (G7, #1094). Never after now (no clock is injected here).
+ */
+const EVENT: string = JSON.parse(readFileSync(join(REAL, QUALITY), "utf-8")).as_of;
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
 const GIT_ENV = {

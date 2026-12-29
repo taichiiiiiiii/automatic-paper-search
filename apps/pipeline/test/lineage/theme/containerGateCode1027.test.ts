@@ -73,6 +73,12 @@ const AGGREGATES = [
   `${THEMES_PREFIX}_quality.json`,
   QUALITY,
 ];
+/**
+ * The event time is T's own as_of, read from the REAL quality table: it moves
+ * with every publish, so a fixed date falls behind the published themes'
+ * generated_at (G7, #1094). Never after now (no clock is injected here).
+ */
+const EVENT: string = JSON.parse(readFileSync(join(REAL, QUALITY), "utf-8")).as_of;
 const lineage = (slug: string) => `${THEMES_PREFIX}${slug}/lineage.json`;
 const feed = (slug: string) => `${THEMES_PREFIX}${slug}/feed.xml`;
 /** A G5 CLI (in the drift set). */
@@ -531,7 +537,7 @@ describe("#1027: runContainerGate with code: image", () => {
       slug: NEW,
       appRoot,
       workParent: work,
-      eventTime: "2026-12-20T00:00:00Z",
+      eventTime: EVENT,
       fetchImpl,
       spawn: recording(calls),
       ...(code !== undefined ? { code } : {}),
@@ -627,7 +633,7 @@ describe("#1027: runContainerGate with code: image", () => {
         slug: NEW,
         appRoot: a,
         workParent: work,
-        eventTime: "2026-12-20T00:00:00Z",
+        eventTime: EVENT,
         fetchImpl: serving(t.tarball),
         spawn: spy,
         ...(code !== undefined ? { code } : {}),
@@ -890,7 +896,7 @@ describe("#1032: the record the gate re-reads is the one the wrapper confirmed a
       slug: NEW,
       appRoot,
       workParent: work,
-      eventTime: "2026-12-20T00:00:00Z",
+      eventTime: EVENT,
       fetchImpl: serving(t.tarball),
       spawn: recording(calls),
       code,
