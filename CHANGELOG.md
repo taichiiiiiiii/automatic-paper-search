@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 品質表の freshness が、as_of より 1 秒未満後の generated_at を stale とする（Refs #1097）
+
+- `freshness()` が as_of と generated_at をミリ秒のまま比べ、as_of（秒切り捨て）より 1 秒未満後の generated_at を「未来」として stale にしていた。`timestamp_not_future`（R2-34）と同じ規則で両辺を秒に切り捨ててから比べる。最初の本番公開（as_of 2026-12-28T16:40:55Z）で Federated Learning の行だけが stale になり、トップページの棚に「更新確認が必要」が出ていた。品質表を同じ as_of で作り直し、その 1 行を直した。
+
 ### Fixed — 公開で集計の日付が進むと落ちるテスト（Refs #1094）
 
 - `gate.test.ts` の時計を、本物の集計の表の `as_of` の 1 日後にする。固定の 2026-12-20 を公開データの日付が追い越し、`pages.yml` が止まっていた。確かめる中身は同じ。

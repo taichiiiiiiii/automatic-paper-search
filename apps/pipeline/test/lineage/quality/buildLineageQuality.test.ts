@@ -845,7 +845,12 @@ describe("collectionRow (#1097): freshness compares at whole-second precision", 
     expect(freshnessFor("2026-12-28T16:40:55.492000Z")).toBe("fresh");
   });
 
+  it("is 'fresh' right up to as_of + 0.999 s (the last millisecond of the same second)", () => {
+    expect(freshnessFor("2026-12-28T16:40:55.999Z")).toBe("fresh");
+  });
+
   it("is 'stale' when generated_at is a whole second or more after as_of (genuinely future-dated)", () => {
+    expect(freshnessFor("2026-12-28T16:40:56.000Z")).toBe("stale");
     expect(freshnessFor("2026-12-28T16:40:56.500Z")).toBe("stale");
   });
 
