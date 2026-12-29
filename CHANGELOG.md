@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — まとめた ID への引用のつなぎ替えが、論文を見る順番で変わる（Refs #1089 #1085）
+
+- 直接の引用を全部見た後に、まとめてつなぎ替える。同じ年の 2 本が互いに引用していて、片方がまとめた ID への引用のとき、見る順番で辺の向きが変わり得た。今は直接の引用から出た辺がいつも勝つ。関係の分類規則と公開の基準は同じ。公開データは作り直すまで変わらない。
+- 関門のコードの組が変わるので、次に Container で公開する前に Container の配備が要る（設計 41 R2-80 の続き）。
+
 ### Fixed — 品質表の freshness が、as_of より 1 秒未満後の generated_at を stale とする（Refs #1097）
 
 - `freshness()` が as_of と generated_at をミリ秒のまま比べ、as_of（秒切り捨て）より 1 秒未満後の generated_at を「未来」として stale にしていた。`timestamp_not_future`（R2-34）と同じ規則で両辺を秒に切り捨ててから比べる。最初の本番公開（as_of 2026-12-28T16:40:55Z）で Federated Learning の行だけが stale になり、トップページの棚に「更新確認が必要」が出ていた。品質表を同じ as_of で作り直し、その 1 行を直した。
