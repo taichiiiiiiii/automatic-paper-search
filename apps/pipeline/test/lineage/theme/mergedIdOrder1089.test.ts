@@ -26,8 +26,9 @@ const MERGES = [
 
 interface Ref {
   id: string;
-  /** Default: a methodology citation S2 marks influential. */
-  background?: boolean;
+  /** S2's intent for this record of the citation; the edge says which one
+   * spoke. Default: methodology. */
+  intent?: "methodology" | "result";
 }
 
 const node = (id: string) => ({
@@ -66,8 +67,8 @@ async function run(order: string[], lists: Record<string, Ref[]>): Promise<Theme
             authors: [],
             externalIds: {},
           },
-          isInfluential: !r.background,
-          intents: [r.background ? "background" : "methodology"],
+          isInfluential: true,
+          intents: [r.intent ?? "methodology"],
         }));
         return { status: 200, headers: new Headers(), json: async () => ({ data }) };
       },
@@ -83,6 +84,8 @@ async function run(order: string[], lists: Record<string, Ref[]>): Promise<Theme
 const pairs = (edges: ThemeEdge[]) => edges.map((e) => `${e.src}>${e.dst}`);
 
 describe("rewired citations do not depend on the reading order (#1089)", () => {
+  // The 2-cycle rule alone also gives this answer; the next case is the one
+  // that depended on the order.
   it("a direct citation wins over a rewired one in the other direction", async () => {
     // b cites a directly; a cites b only through the folded id.
     const lists = { a: [{ id: "b-arxiv" }], b: [{ id: "a" }] };
@@ -105,13 +108,13 @@ describe("rewired citations do not depend on the reading order (#1089)", () => {
   });
 
   it("one paper citing several ids of a work gives the same edge in any list order", async () => {
-    const refs: Ref[] = [{ id: "b-workshop" }, { id: "b-arxiv", background: true }];
+    const refs: Ref[] = [{ id: "b-workshop" }, { id: "b-arxiv", intent: "result" }];
     const first = await run(["a", "b"], { a: refs });
     expect(pairs(first)).toEqual(["b>a"]);
     expect(await run(["a", "b"], { a: [...refs].reverse() })).toEqual(first);
     // The direct citation speaks for the pair, wherever it is listed.
-    const direct = await run(["a", "b"], { a: [{ id: "b", background: true }] });
-    const withFolded: Ref[] = [{ id: "b-arxiv" }, { id: "b", background: true }];
+    const direct = await run(["a", "b"], { a: [{ id: "b", intent: "result" }] });
+    const withFolded: Ref[] = [{ id: "b-arxiv" }, { id: "b", intent: "result" }];
     expect(await run(["a", "b"], { a: withFolded })).toEqual(direct);
     expect(await run(["a", "b"], { a: [...withFolded].reverse() })).toEqual(direct);
   });
