@@ -14,8 +14,12 @@
   // the production Worker's deploy.
   //
   // Cost while idle: Containers bill only while an instance runs (start →
-  // sleep/stop, pricing page); this Worker starts one only on an
-  // authenticated POST /api/pipeline/start with PIPELINE_ENABLED = "1".
+  // sleep/stop, pricing page). This Worker starts one in two ways only:
+  // - an authenticated POST /api/pipeline/start with PIPELINE_ENABLED = "1";
+  // - the internal entrypoint RoutedRuns (#1108; no URL, needs a service
+  //   binding), a pair at a time. It does NOT read PIPELINE_ENABLED: its limits
+  //   are 10 pairs a UTC day and 20 minutes a run (design 57 §19.9.6, about
+  //   $0.15 a pair at worst), and deleting that secret does not stop it.
   // Image storage in the Cloudflare registry is the only standing item.
   //
   // apps/api/test/pipeline/pipeline.test.ts ("wrangler.pipeline.jsonc" block)

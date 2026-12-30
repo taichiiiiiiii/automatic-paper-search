@@ -36,7 +36,8 @@ on:
       new_only:
         description: >-
           #1108: publish only a theme develop does not have yet; when it has
-          it, the run ends green and writes nothing. No caller sets it yet.
+          it, the run ends green and writes nothing (a re-run ends red). No
+          caller sets it yet.
         required: false
         default: false
         type: boolean
@@ -119,11 +120,14 @@ jobs:
       # is skipped by the output, the always() ones included: nothing was
       # restored, so nothing may be saved. No pnpm yet, so the slug is made
       # here; pinned to themeSlug() by i1108-new-only.test.ts.
+      # A re-run ends red instead: the theme may be this run's own commit that
+      # an earlier attempt pushed and never released, which must not look done.
       - name: Stop when develop already has the theme (#1108)
         id: new_only
         if: inputs.new_only == true
         env:
           THEME_INPUT: ${{ inputs.theme }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           LC_ALL: C
         run: |
           set -euo pipefail
@@ -139,6 +143,10 @@ jobs:
             exit 1
           elif jq -e --arg slug "$slug" 'any(.[]; .slug == $slug)' "$themes/themes-manifest.json" >/dev/null; then
             exists=true
+          fi
+          if [ "$exists" = true ] && [ "$RUN_ATTEMPT" != 1 ]; then
+            echo "::error::new_only (#1108): develop already has this theme and this is a re-run; check the site, or run pages.yml"
+            exit 1
           fi
           echo "exists=$exists" >> "$GITHUB_OUTPUT"
           if [ "$exists" = true ]; then
@@ -671,6 +679,7 @@ jobs:
           PROMOTE_BASE_SHA: ${{ needs.generate.outputs.base_sha }}
           # #1108: every attempt looks at its develop tip first.
           PROMOTE_NEW_ONLY: ${{ inputs.new_only }}
+          PROMOTE_RUN_ATTEMPT: ${{ github.run_attempt }}
           THEME_INPUT: ${{ inputs.theme }}
           PRIMARY_PATH: ${{ needs.generate.outputs.primary_path }}
           PRIMARY_PATH_RE: '^data/published/themes/[a-z0-9-]{1,64}$'

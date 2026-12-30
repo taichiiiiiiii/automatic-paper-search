@@ -1639,6 +1639,7 @@ POST /api/themes … 今の確かめと件数の上限は同じ
 - **付けないとき**: 鍵が無いか `github` で、台帳が答えた依頼（送る本文は今と同じ）。`expand-…` と `arxiv-rebuild-…`。運用者が手で起こす run。
 - **見る所は 2 つ**: (1) 生成の前。無駄な生成を省くだけ。(2) **promote の各回で、先端を取り直した直後**。こちらが守り。今の「候補のパスが変わった」の確かめより前に置く。push に負けてやり直す回も見る。
 - **「ある」の定義**は Cloudflare と同じ: `data/published/themes/<slug>` か、`themes-manifest.json` の行。
+- **run の 2 回目以降の試行（Re-run）で「ある」なら、赤で終わる**（(1) も (2) も）。前の試行が push だけして公開の前に落ちた commit かもしれず、緑だと「出た」と読まれるため。
 - **あれば何も書かずに成功で終わる**（`changed=false`）。(1) で終わるときは、後ろの step と、`always()` のキャッシュの保存も飛ばす。
 - `cpu-retry` は `new_only` を引き継ぐ。`upgrade` が起こす 2 つの追いかけには渡さない。
 
@@ -1716,8 +1717,10 @@ accepted → building → verified → applying → committed → visible
 - `start({request_id, theme, tip, tree})`・`status({request_id})`・`stop({request_id})`。`request_id` は `theme-<uuid>` か `rehearsal-<uuid>` だけ。run の ID は `a-<request_id>` と `v-<request_id>`。
 - 事前の確かめ（slot の空き・image の commit・今日の組の数）は、起こす前の `request_id` で `status` を呼ぶ。`image_commit` が null なら古い image と同じ扱いにする。
 - `busy` と `daily_limit` は数えずに断る。A を起こす直前に数え、起動に失敗しても数は戻さない。同じ依頼を別のテーマ・T・木で呼ぶと `request_mismatch`。
-- `stop` した依頼は二度と始まらない（`request_stopped`）。途中の起動に当たると `stop_incomplete` で、もう一度呼ぶ。
-- `start` が失敗しても、起きた A を自分では止めない（`a_started: true`）。呼ぶ側が、もう一度 `start` を呼ぶか `stop` を呼ぶ。
+- 数えてから 30 分を過ぎた依頼は始まらない（`request_expired`）。run の ID の記録は約 3 時間で消えるので、これが無いと古い依頼が数えずにまた起きる。
+- `stop` した依頼は二度と始まらない（`request_stopped`）。数える前に来た停止も 7 日覚える。途中の起動に当たると `stop_incomplete` で、もう一度呼ぶ。
+- `start` が失敗しても、起きた A を自分では止めない（`a_started: true`）。呼ぶ側が、`retryable` ならもう一度 `start` を、違えば `stop` を呼ぶ。A の後で V の slot がふさがっていたときの `busy` は `retryable: true`。
+- 20 分は run の上限で、見張りの期限ではない。動いたところを一度も見ていない Container は、上限や `stop` の後も開始から 90 分まで 30 秒ごとに見て、後から起動したら止める。その間も slot は空きとして使える。
 
 **止める手段（速い順）**: 遮断器を開く（次の依頼から）→ `theme_route` を `github`（60 秒以上）→ `PUBLISHER_ENABLED` を外す（公開そのものを止める。運用者の公開も止まる。`applying` の依頼は、戻すまで動けない。19.9.13）→ `accepting=false`（両方の経路の受付を止める）。
 
@@ -1784,7 +1787,7 @@ V は、T のコードが image と違えば `code_drift` で版を書かない�
 
 **止まった行**は消えない。見回りはサイトの一覧を見続け、出れば閉じる。毎日の見張りは、行がある間は問題として数える。人が閉じる操作は、止まった印のある行にだけ効く。
 
-**遮断器が自動で開く条件**: **台帳の行に「止まった」印を付けたとき（理由を問わない。付けるのが Workflow でも見回りでも、印と遮断器は `QuotaCounter` の同じ transaction で書く）**、`pages.yml` の 2 回目の失敗、公開の後の `tests.yml` の失敗（新しい run に取り消されたものは数えない）、`prod_commit_unresolved`、`prod_commit_superseded`、GitHub へ渡すのが 3 件続いた（同時の依頼・上限・image の古さは数えない）。開いたときは必ず `alert.yml` で知らせる。
+**遮断器が自動で開く条件**: **台帳の行に「止まった」印を付けたとき（理由を問わない。付けるのが Workflow でも見回りでも、印と遮断器は `QuotaCounter` の同じ transaction で書く）**、`pages.yml` の 2 回目の失敗、公開の後の `tests.yml` の失敗（新しい run に取り消されたものは数えない）、`prod_commit_unresolved`、`prod_commit_superseded`、GitHub へ渡すのが 3 件続いた（同時の依頼・上限・image の古さは数えない）。開いたときは必ず `alert.yml` で知らせる。答えの `breaker_opened` は 1 回しか返らないので当てにしない: 台帳は最後に知らせた番号（`alerted_seq`）を持ち、見回りは `alert_due` が true なら知らせて、その後で `breaker_alerted` に番号を記録する。自動の印は、もう印のある行には何もしない（理由が違っても。運用者が閉じた遮断器をまた開かないため）。
 
 #### 19.9.9 訪問者に見えるもの（D-57-56）
 

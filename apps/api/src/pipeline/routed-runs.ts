@@ -174,8 +174,19 @@ export interface RoutedLedgerEntry extends RoutedRequest {
 }
 
 export const ROUTED_LEDGER_KEY = "routed-pairs";
+/** Stops that arrived before their request was counted (a list of {@link RoutedStop}). */
+export const ROUTED_STOPS_KEY = "routed-stops";
 /** A request lives under an hour; a week keeps repeats free of a second count. */
 export const ROUTED_LEDGER_KEEP_MS = 7 * 24 * 60 * 60_000;
+/** How long after its count a request may still start: the request's own limit.
+ * Must stay below RUN_ID_TOMBSTONE_TTL_MS: after that the run ids are free
+ * again, and an old request would start a second pair under its first count. */
+export const ROUTED_REQUEST_TTL_MS = 30 * 60_000;
+
+export interface RoutedStop {
+  request_id: string;
+  at: number;
+}
 
 export function utcDay(now: number): string {
   return new Date(now).toISOString().slice(0, 10);
@@ -188,42 +199,81 @@ export function readRoutedLedger(stored: unknown): RoutedLedgerEntry[] {
   return stored as RoutedLedgerEntry[];
 }
 
+/** Like {@link readRoutedLedger}: unreadable stops start nothing. */
+export function readRoutedStops(stored: unknown): RoutedStop[] {
+  if (stored === undefined) return [];
+  if (!Array.isArray(stored)) throw new TypeError("routed stops unreadable");
+  return stored as RoutedStop[];
+}
+
+/** The stops to store after a stop of `requestId`, counted or not. */
+export function addRoutedStop(
+  stops: readonly RoutedStop[],
+  requestId: string,
+  now: number,
+): RoutedStop[] {
+  const kept = stops.filter(
+    (s) => s.request_id !== requestId && now - s.at < ROUTED_LEDGER_KEEP_MS,
+  );
+  return [...kept, { request_id: requestId, at: now }];
+}
+
 export interface RoutedLedgerView {
   entry: RoutedLedgerEntry | null;
+  /** The caller stopped it, before or after it was counted. */
+  stopped: boolean;
   pairs_today: number;
 }
 
 export function viewRoutedLedger(
   entries: readonly RoutedLedgerEntry[],
+  stops: readonly RoutedStop[],
   requestId: string,
   now: number,
 ): RoutedLedgerView {
   const day = utcDay(now);
+  const entry = entries.find((e) => e.request_id === requestId) ?? null;
   return {
-    entry: entries.find((e) => e.request_id === requestId) ?? null,
+    entry,
+    stopped:
+      entry?.stopped_at !== undefined ||
+      stops.some((s) => s.request_id === requestId && now - s.at < ROUTED_LEDGER_KEEP_MS),
     pairs_today: entries.filter((e) => e.day === day).length,
   };
 }
 
-export type RoutedClaimError = "request_mismatch" | "request_stopped" | "daily_limit";
+export type RoutedClaimError =
+  | "request_mismatch"
+  | "request_stopped"
+  | "request_expired"
+  | "daily_limit";
 
 /** Why `req` may not start, from the ledger alone; null = it may. */
-export function routedRefusal(view: RoutedLedgerView, req: RoutedRequest): RoutedClaimError | null {
+export function routedRefusal(
+  view: RoutedLedgerView,
+  req: RoutedRequest,
+  now: number,
+): RoutedClaimError | null {
   const { entry } = view;
-  if (entry === null) return view.pairs_today >= ROUTED_PAIRS_PER_DAY ? "daily_limit" : null;
-  if (entry.theme !== req.theme || entry.tip !== req.tip || entry.tree !== req.tree)
+  if (
+    entry !== null &&
+    (entry.theme !== req.theme || entry.tip !== req.tip || entry.tree !== req.tree)
+  )
     return "request_mismatch";
-  return entry.stopped_at === undefined ? null : "request_stopped";
+  if (view.stopped) return "request_stopped";
+  if (entry === null) return view.pairs_today >= ROUTED_PAIRS_PER_DAY ? "daily_limit" : null;
+  return now - entry.at > ROUTED_REQUEST_TTL_MS ? "request_expired" : null;
 }
 
 /** Counts `req` once. `entries` is the list to store, null when nothing changed. */
 export function claimRoutedPair(
   entries: readonly RoutedLedgerEntry[],
+  stops: readonly RoutedStop[],
   req: RoutedRequest,
   now: number,
 ): { ok: true; entries: RoutedLedgerEntry[] | null } | { ok: false; error: RoutedClaimError } {
-  const view = viewRoutedLedger(entries, req.request_id, now);
-  const error = routedRefusal(view, req);
+  const view = viewRoutedLedger(entries, stops, req.request_id, now);
+  const error = routedRefusal(view, req, now);
   if (error !== null) return { ok: false, error };
   if (view.entry !== null) return { ok: true, entries: null };
   const kept = entries.filter((e) => now - e.at < ROUTED_LEDGER_KEEP_MS);
@@ -273,13 +323,14 @@ export interface RoutedSlotBackend {
   startRouted(spec: PipelineRunSpec, claim: RoutedRequest | null): Promise<RoutedSlotStart>;
   stopRun(runId: string): Promise<RoutedSlotStop>;
   routedLedger(requestId: string): Promise<RoutedLedgerView>;
-  /** Marks a counted request stopped (no entry = nothing to mark). */
+  /** Marks the request stopped, counted or not. */
   stopRoutedRequest(requestId: string): Promise<void>;
 }
 
 export interface RoutedDeps {
   slot(slot: PipelineSlot): RoutedSlotBackend;
   imageCommit: string | null;
+  now: () => number;
   log?: (line: string) => void;
 }
 
@@ -332,11 +383,14 @@ export interface RoutedStatus {
 
 export type RoutedError =
   | "invalid_request"
-  /** Another run (or its start) holds a slot. Nothing of it was touched. */
+  /** Another run (or its start) holds a slot. Nothing of it was touched.
+   * Retryable only with `a_started`: V's slot may still come free for A. */
   | "busy"
   | "daily_limit"
   | "request_mismatch"
   | "request_stopped"
+  /** Counted over 30 minutes ago (ROUTED_REQUEST_TTL_MS): use a new request. */
+  | "request_expired"
   /** An earlier call of the same request is still starting the run. */
   | "starting"
   /** A ended without success, so V was not started. */
@@ -355,8 +409,8 @@ export interface RoutedFailure {
   image_commit: string | null;
   reason?: string;
   slot?: PipelineSlot;
-  /** `v_not_started` / `busy` / `source_ended`: A is this request's and may
-   * be running: call again or stop. */
+  /** On any error: A is this request's and may be running alone. Call again
+   * while `retryable`, otherwise stop; never just leave. */
   a_started?: true;
 }
 
@@ -372,6 +426,13 @@ type FailureExtra = Partial<Omit<RoutedFailure, "ok" | "error" | "image_commit">
 
 /** Slot refusals before the runId was consumed that a later call may not meet. */
 const RETRYABLE_REASONS: readonly string[] = ["shadow_check_failed"];
+/** The ledger's refusals, passed on as they are. */
+const CLAIM_ERRORS: readonly string[] = [
+  "daily_limit",
+  "request_mismatch",
+  "request_stopped",
+  "request_expired",
+] satisfies RoutedClaimError[];
 /** startPipelineRun's words for "the slot is someone else's". */
 const BUSY_REASONS: readonly string[] = ["busy", "already_running", "booting", "stop_required"];
 
@@ -399,10 +460,10 @@ export async function startRoutedPair(
   /** A slot's refusal in this interface's words. */
   const refused = (who: "a" | "v", reason: string, extra: FailureExtra): RoutedFailure => {
     const slot = who === "a" ? ROUTED_SOURCE_SLOT : ROUTED_VERIFY_SLOT;
-    if (BUSY_REASONS.includes(reason)) return fail("busy", { slot, ...extra });
+    if (BUSY_REASONS.includes(reason))
+      return fail("busy", { slot, retryable: extra.a_started === true, ...extra });
     if (reason === "starting") return fail("starting", { retryable: true, slot, ...extra });
-    if (reason === "daily_limit" || reason === "request_mismatch" || reason === "request_stopped")
-      return fail(reason, extra);
+    if (CLAIM_ERRORS.includes(reason)) return fail(reason as RoutedClaimError, extra);
     return fail(who === "a" ? "a_not_started" : "v_not_started", {
       reason,
       slot,
@@ -420,15 +481,15 @@ export async function startRoutedPair(
       source.routedView(specs.a.runId),
       verify.routedView(specs.v.runId),
     ]);
-    const refusal = routedRefusal(ledger, req);
-    if (refusal !== null) return fail(refusal);
+    const refusal = routedRefusal(ledger, req, deps.now());
     aHeld = a.holds === "this";
+    if (refusal !== null) return fail(refusal, held());
     if (a.starting === "this" || v.starting === "this")
       return fail("starting", { retryable: true, ...held() });
     // V only ever starts after A: the pair was started by an earlier call.
     if (v.holds === "this") return done(false, false);
     // Both slots are looked at before anything is counted or started.
-    if (v.busy) return fail("busy", { slot: ROUTED_VERIFY_SLOT, ...held() });
+    if (v.busy) return fail("busy", { slot: ROUTED_VERIFY_SLOT, retryable: aHeld, ...held() });
     let aStarted = false;
     if (aHeld) {
       const run = a.status?.run;
@@ -501,7 +562,7 @@ export async function routedPairStatus(
       request_id: id,
       image_commit: deps.imageCommit,
       known: ledger.entry !== null,
-      stopped: ledger.entry?.stopped_at !== undefined,
+      stopped: ledger.stopped,
       pairs_today: ledger.pairs_today,
       pairs_per_day: ROUTED_PAIRS_PER_DAY,
       a: runView(ROUTED_SOURCE_SLOT, ids.a, a),

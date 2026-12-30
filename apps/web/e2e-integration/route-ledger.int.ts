@@ -18,7 +18,6 @@ test("a request through the ledger, a stuck row and the breaker", async () => {
     accepting: true,
     theme_route: "github",
     theme_route_key: "missing",
-    theme_route_breaker: "closed",
   });
 
   const theme = uniqueTheme("Ledger Probe");
@@ -41,14 +40,18 @@ test("a request through the ledger, a stuck row and the breaker", async () => {
   expect(
     (await routeOp("stuck", { ...mine, state: "committed", reason: "not_visible" })).body,
   ).toMatchObject({ breaker_opened: true });
-  expect(await readHealth()).toMatchObject({ theme_route_breaker: "open" });
 
   const state = (await routeOp("state")).body;
+  expect(state).toMatchObject({ alert_due: true, breaker: { state: "open" } });
   expect(state.rows).toMatchObject([{ slug, request_id: owner, state: "committed" }]);
   expect(
     (await routeOp("close_row", { ...mine, state: "committed", reason: "integration" })).body,
   ).toMatchObject({ closed_from: "committed" });
   const { seq } = state.breaker as { seq: number };
+  expect((await routeOp("breaker_alerted", { seq })).body).toMatchObject({
+    changed: true,
+    alert_due: false,
+  });
   expect((await routeOp("breaker_close", { seq, reason: "integration" })).status).toBe(200);
-  expect(await readHealth()).toMatchObject({ theme_route_breaker: "closed" });
+  expect((await routeOp("breaker")).body).toMatchObject({ breaker: "closed", alert_due: false });
 });
