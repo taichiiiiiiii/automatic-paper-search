@@ -8,6 +8,7 @@ import { patReader } from "../../src/theme-route/github.js";
 import { releaseProblem } from "../../src/theme-route/release.js";
 import type { Env } from "../../src/types.js";
 import { FakeDoState, namespaceOf } from "../helpers/fakeDoState.js";
+import { THEMES } from "./world.js";
 
 const sha = (c: string) => c.repeat(40);
 const T = sha("a");
@@ -16,8 +17,8 @@ const TESTED = sha("c");
 const TESTED_TREE = sha("d");
 const ID = "theme-11111111-1111-4111-8111-111111111111";
 const KEY = "releases/shadow/x-v-1.json";
-const LINEAGE = "data/published/themes/alpha-net/lineage.json";
-const LIST = "data/published/themes/themes-manifest.json";
+const LINEAGE = `${THEMES}alpha-net/lineage.json`;
+const LIST = `${THEMES}themes-manifest.json`;
 const item = (path: string, id: string, over = {}) => ({
   path,
   type: "blob",
