@@ -43,6 +43,12 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { LAYOUT_MODE, type LayoutMode, relLayout } from "@paperpilot/core/layout";
 import { isDirPermitted, isFilePermitted, validateAllowlistEntry } from "@paperpilot/core/paths";
+import {
+  manifestThemeSlugs,
+  parseThemeSuppressions,
+  ThemeNamesError,
+  themeSuppression,
+} from "@paperpilot/core/theme-names";
 import { walkCandidateFiles } from "./candidateWalk.js";
 import { gitDataOnlyVerdict } from "./dataOnly.js";
 import { type GitAdapter, git, gitOk } from "./git/gitAdapter.js";
@@ -203,6 +209,12 @@ export interface PromoteOptions {
    */
   dataOnlyBase?: string;
   validateDataOnly?: ValidatePromotedTreeFn;
+  /**
+   * #1108 (design 57 §19.9.4): publish only a theme the develop tip does not
+   * have. When it has it (looked up again on every attempt), nothing is
+   * written and the result is `changed: false`. `kind: "themes"` with one theme.
+   */
+  newOnly?: boolean;
   /** Injectable wall clock (tests); only used for the default event time and the skew check. */
   now?: () => Date;
   /** Progress lines (the as_of decision of each attempt); default stderr. */
@@ -426,6 +438,99 @@ export function assertCandidateNotMaskedByOverlap(
   }
 }
 
+const THEMES_ROOT = `${relLayout(LAYOUT_MODE).published}/themes`;
+const CONFIG_ROOT = relLayout(LAYOUT_MODE).config;
+
+/** The themes whose files the candidate carries (`<published>/themes/<slug>/...`), sorted. */
+function candidateThemeSlugs(candidateDir: string): string[] {
+  const slugs = new Set<string>();
+  walkCandidateFiles(candidateDir, (parts, isDir) => {
+    const path = parts.join("/");
+    if (isDir || !path.startsWith(`${THEMES_ROOT}/`)) return;
+    const [slug, ...rest] = path.slice(THEMES_ROOT.length + 1).split("/");
+    if (slug && rest.length > 0) slugs.add(slug);
+  });
+  return [...slugs].sort();
+}
+
+/** A JSON file of commit `sha`. Missing or malformed throws: never read as "nothing there". */
+function tipJson(adapter: GitAdapter, cwd: string, sha: string, path: string): unknown {
+  const r = adapter.run(cwd, ["show", `${sha}:${path}`]);
+  if (r.exitCode === 0) {
+    try {
+      return JSON.parse(r.stdout);
+    } catch {
+      // below: a parse error would quote the file
+    }
+  }
+  throw new PromotionError(`${path} is unreadable at the develop tip; nothing is published`);
+}
+
+/** Runs a shared parser of `path`; its refusal becomes a {@link PromotionError}. */
+async function inShape<T>(path: string, parse: () => T | Promise<T>): Promise<T> {
+  try {
+    return await parse();
+  } catch (e) {
+    if (!(e instanceof ThemeNamesError)) throw e;
+    throw new PromotionError(
+      `${path} is unreadable at the develop tip (${e.file} file); nothing is published`,
+    );
+  }
+}
+
+/** Whether commit `sha` has the theme: anything at its path, or a row of the manifest. */
+async function tipHasTheme(
+  adapter: GitAdapter,
+  cwd: string,
+  sha: string,
+  slug: string,
+): Promise<boolean> {
+  const ls = adapter.run(cwd, [
+    "ls-tree",
+    "--full-tree",
+    "--name-only",
+    sha,
+    "--",
+    `${THEMES_ROOT}/${slug}`,
+  ]);
+  if (ls.exitCode !== 0) {
+    throw new PromotionError("cannot list the develop tip's themes; nothing is published");
+  }
+  if (ls.stdout.trim() !== "") return true;
+  const path = `${THEMES_ROOT}/themes-manifest.json`;
+  const raw = tipJson(adapter, cwd, sha, path);
+  return (await inShape(path, () => manifestThemeSlugs(raw))).includes(slug);
+}
+
+/**
+ * #1108 (design 57 §19.9.10): refuse a theme the tip's block list names, also
+ * under another name. A theme the tip has is published under that name, so an
+ * update of it is refused only when the list names that very slug. The errors
+ * name no theme.
+ */
+async function assertNotSuppressed(
+  adapter: GitAdapter,
+  cwd: string,
+  sha: string,
+  slugs: readonly string[],
+): Promise<void> {
+  if (slugs.length === 0) return;
+  const listPath = `${CONFIG_ROOT}/theme_suppressions.json`;
+  const aliasPath = `${CONFIG_ROOT}/theme_aliases.json`;
+  const raw = tipJson(adapter, cwd, sha, listPath);
+  const suppressed = await inShape(listPath, () => parseThemeSuppressions(raw));
+  for (const slug of slugs) {
+    const hit = await inShape(aliasPath, () =>
+      themeSuppression(slug, suppressed, () => tipJson(adapter, cwd, sha, aliasPath)),
+    );
+    if (hit === null) continue;
+    if (hit === "alias" && (await tipHasTheme(adapter, cwd, sha, slug))) continue;
+    throw new PromotionError(
+      `a candidate theme is on the block list (${listPath}); nothing is published`,
+    );
+  }
+}
+
 /** Promote `options.candidateDir` into `origin/develop` with a bounded CAS retry loop. */
 export async function promote(options: PromoteOptions): Promise<PromoteResult> {
   const { allowedParts } = validateUsage(options);
@@ -456,6 +561,10 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
   const candidateDir = realpathSync(options.candidateDir);
   assertCandidateAllowlisted(candidateDir, allowedParts);
   const candidateTimes = candidateGeneratedAts(candidateDir);
+  const themeSlugs = candidateThemeSlugs(candidateDir);
+  if (options.newOnly && (options.kind !== "themes" || themeSlugs.length !== 1)) {
+    throw new PromotionError("new_only needs a themes candidate with exactly one theme");
+  }
 
   const maxAttempts = options.promoteMaxAttempts ?? 3;
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
@@ -470,6 +579,8 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
   const adapter = options.git;
 
   let attemptDir: string | undefined;
+  /** The commit of an attempt whose push was answered with a failure. */
+  let pushedSha: string | undefined;
   const cleanupAttempt = (): void => {
     if (attemptDir) {
       try {
@@ -488,6 +599,25 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
 
       git(adapter, options.cwd, ["fetch", "--no-tags", "origin", "develop"]);
       const remoteSha = git(adapter, options.cwd, ["rev-parse", "refs/remotes/origin/develop"]);
+
+      // #1108: both look at THIS attempt's tip, before anything else. The push
+      // below is a fast-forward of that same tip, so no theme can land between.
+      // An own push that landed although git said it failed is not "somebody
+      // else published it": it goes on to the path check below and fails there
+      // (red, as without new_only), because nobody released that commit.
+      const ownLanded =
+        pushedSha !== undefined &&
+        gitOk(adapter, options.cwd, ["merge-base", "--is-ancestor", pushedSha, remoteSha]);
+      if (
+        options.newOnly &&
+        !ownLanded &&
+        (await tipHasTheme(adapter, options.cwd, remoteSha, themeSlugs[0]!))
+      ) {
+        log("::notice::promote: new_only: develop already has this theme; nothing is published");
+        const { asOf, inputs } = resolveForTip(null);
+        return { sourceSha: remoteSha, changed: false, asOf, asOfInputs: inputs };
+      }
+      await assertNotSuppressed(adapter, options.cwd, remoteSha, themeSlugs);
 
       if (options.promoteBaseSha) {
         if (
@@ -609,6 +739,7 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
         };
       }
 
+      pushedSha = promotedSha;
       if (attempt < maxAttempts && !options.promoteNoSleep) {
         await sleep(attempt * 2000);
       }

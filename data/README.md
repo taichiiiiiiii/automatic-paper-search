@@ -15,6 +15,22 @@
 | `inputs/` | 収集した一覧（CSV・JSON・要約） | 取得元（arXiv・OpenReview・ACL Anthology・CVF など）に従う |
 | `config/` | PaperPilot の設定（別名、除外リストなど） | コードと同じ MIT |
 
+## 公開を止めるテーマの一覧（`config/theme_suppressions.json`）
+
+取り下げたテーマを、もう一度依頼・公開できないようにする一覧です（設計 57 §19.9.10）。
+1 行は slug の sha256 と日付だけ。名前と理由は書きません（ほかの欄があると、公開が止まります）。
+
+```json
+{ "slug_sha256": "<64 桁>", "date": "2026-12-30" }
+```
+
+- sha256 は、`printf %s "<slug>" | shasum -a 256` で作ります。
+- **1 つのテーマに 2 行足します**: slug そのもの（`a-b`）と、ハイフンを抜いた形（`ab`）。
+  1 行目だけだと、つなげて書いた依頼（`ab`）を止められません。
+- 末尾の s の違いと、`config/theme_aliases.json` で同じになる名前は、自動で止まります。
+  それ以外の言い換えは止まりません。sha256 から元の名前は読めませんが、推測した名前の照合はできます。
+- テーマのファイルを消すのと同じ PR で足します。戻すときも PR で行を消します。
+
 ## Semantic Scholar のデータ（ODC-BY 1.0）
 
 > This directory contains information from the Semantic Scholar Academic Graph

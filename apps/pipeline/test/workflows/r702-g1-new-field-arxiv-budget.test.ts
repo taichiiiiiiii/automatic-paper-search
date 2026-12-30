@@ -21,7 +21,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { jobsOf, readWorkflow, type YamlDoc } from "./helpers.js";
+import { jobsOf, readWorkflow, withoutNewOnlyGuard, type YamlDoc } from "./helpers.js";
 
 const doc = readWorkflow("theme-on-demand.yml");
 const jobs = Object.fromEntries(jobsOf(doc)) as Record<string, YamlDoc>;
@@ -47,7 +47,7 @@ const VAR40 = "${{ vars.PAPERPILOT_ARXIV_HTML_MAX_FETCHES || '40' }}";
 describe("theme-on-demand.yml new-field arXiv budget (D6, #702)", () => {
   it("resolves the budget BEFORE the quick generate, only on the quick run", () => {
     expect(budget.id).toBe("arxiv_budget");
-    expect(budget.if).toBe("inputs.expand != true");
+    expect(withoutNewOnlyGuard(budget.if)).toBe("inputs.expand != true");
     const bi = generateSteps.indexOf(budget);
     const qi = generateSteps.indexOf(quick);
     expect(bi).toBeGreaterThanOrEqual(0);
@@ -151,7 +151,7 @@ describe("theme-on-demand.yml truncated-run rebuild dispatch (D6a=b, #702)", () 
     // budget step skipped on expand (its `if`), and the freeze arxiv_rebuild
     // block is gated on EXPAND != true; the R2-49 upgrade output is likewise
     // only computed when EXPAND != true.
-    expect(budget.if).toBe("inputs.expand != true");
+    expect(withoutNewOnlyGuard(budget.if)).toBe("inputs.expand != true");
     expect(freezeRun).toContain('if [ "$EXPAND" != "true" ]');
     const upgradeBlock = freezeRun.slice(freezeRun.indexOf("upgrade=false"));
     expect(upgradeBlock).toContain('if [ "$EXPAND" != "true" ]');

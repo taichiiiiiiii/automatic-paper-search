@@ -10,7 +10,8 @@
 //
 //   origin allowlist (KV) → accept-stop flag (KV) → content-type (415) →
 //   body size (413/400) → JSON parse (400) → input validation (400) →
-//   manifest dedup (503/exists) → dispatch-mode sanity (503, no charge) →
+//   manifest dedup (503/exists) → block list (#1108: 400 invalid) →
+//   dispatch-mode sanity (503, no charge) →
 //   cf-connecting-ip (400) → in-flight peek (200 queued, deduplicated) →
 //   quota (429/503) → request-id (500) → in-flight claim →
 //   dispatch (502, claim released) → response (200 queued | dry_run)
@@ -42,10 +43,18 @@ import { createRequestId, isRequestId } from "../lib/request-id.js";
 import { json, themeStatusUnavailable } from "../lib/response.js";
 import { lookupRun, runEndedBadly } from "../lib/run-status.js";
 import { themeSlug } from "../lib/slug.js";
+import {
+  BUNDLED_BLOCK_LIST,
+  isThemeBlocked,
+  type ThemeBlockList,
+} from "../lib/theme-suppressions.js";
 import { validatePostInput } from "../lib/validate-input.js";
 import type { Env } from "../types.js";
 
 export { MAX_BODY_BYTES };
+
+/** Shown as is by the request form (Japanese text of an `invalid` answer). */
+export const THEME_BLOCKED_MESSAGE = "このテーマの依頼は受け付けていません";
 
 export interface ThemesPostDeps {
   fetch: typeof fetch;
@@ -57,6 +66,8 @@ export interface ThemesPostDeps {
   randomUUID?: () => string;
   log?: (message: string) => void;
   refundOnDispatchFailure?: boolean;
+  // #1108: the themes that may not be requested; default = the bundled list.
+  blockList?: ThemeBlockList;
 }
 
 export type ThemesPostHandler = (request: Request, env: Env) => Promise<Response>;
@@ -201,6 +212,29 @@ export function createThemesPostHandler(deps: ThemesPostDeps): ThemesPostHandler
     }
     if (manifest.exists) {
       return json({ ok: true, status: "exists", slug }, { origin });
+    }
+
+    // #1108 (design 57 §19.9.10): a taken-down theme, or another name of one,
+    // is not taken again. No charge; the slug goes into no log line.
+    let blocked: boolean;
+    try {
+      blocked = await isThemeBlocked(slug, deps.blockList ?? BUNDLED_BLOCK_LIST);
+    } catch {
+      log("theme block list is unreadable; rejecting");
+      return json(
+        {
+          ok: false,
+          status: "error",
+          message: "could not verify the request; please retry shortly",
+        },
+        { status: 503, origin },
+      );
+    }
+    if (blocked) {
+      return json(
+        { ok: false, status: "invalid", message: THEME_BLOCKED_MESSAGE },
+        { status: 400, origin },
+      );
     }
 
     // §4.5: dispatch-mode sanity — before any quota charge or dispatch

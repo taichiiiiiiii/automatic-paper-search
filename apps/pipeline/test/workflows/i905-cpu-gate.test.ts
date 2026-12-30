@@ -28,7 +28,13 @@ import { getRepoRoot } from "@paperpilot/core";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { int8KernelClass } from "../../src/lineage/theme/embeddingReferenceCli.js";
-import { jobsOf, listWorkflowFiles, readWorkflow, type YamlDoc } from "./helpers.js";
+import {
+  jobsOf,
+  listWorkflowFiles,
+  readWorkflow,
+  withoutNewOnlyGuard,
+  type YamlDoc,
+} from "./helpers.js";
 
 const root = getRepoRoot();
 const ACTION = parse(
@@ -208,14 +214,16 @@ describe("#905: every generator job in a publishing workflow is gated", () => {
         expect(gate).toBeGreaterThan(-1);
         expect(s[gate].uses).toBe("./.github/actions/cpu-gate");
         expect(s[gate].with).toEqual({ mode: "${{ vars.CPU_GATE_MODE }}" });
-        expect(gate).toBe(checkout + 1);
+        // #1108: on demand, only the new_only stop is between them.
+        const between = s.slice(checkout + 1, gate).map((x) => x.id);
+        expect(between).toEqual(file === "theme-on-demand.yml" ? ["new_only"] : []);
         expect(gate).toBeLessThan(setup);
         expect(gate).toBeLessThan(firstGenerator);
       });
 
       it("stops the job on drift with the watchdog's signature", () => {
         const stop = s[gate + 1];
-        expect(stop.if).toBe("steps.cpu_gate.outputs.drift == 'true'");
+        expect(withoutNewOnlyGuard(stop.if)).toBe("steps.cpu_gate.outputs.drift == 'true'");
         expect(SIGNATURE).toBe("cpu-drift-side (#905)");
         expect(stop.run).toContain(`::error title=CPU drift side (#905)::${SIGNATURE}`);
         expect(stop.run).toMatch(/\bexit 1\s*$/);
@@ -352,7 +360,7 @@ printf '%s\\n' "$@" > "${log}"
     const tod = steps(jobOf("theme-on-demand.yml", "generate")).find(
       (x) => x.name === "Save upstream fetch cache",
     );
-    expect(tod?.if).toBe(
+    expect(withoutNewOnlyGuard(tod?.if)).toBe(
       "always() && steps.cpu_gate.outputs.drift != 'true' && steps.rerun_guard.outcome == 'success' && (steps.cache_after.outputs.fetch == '' || steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch)",
     );
     const regen = steps(jobOf("regen-themes.yml", "generate")).find(

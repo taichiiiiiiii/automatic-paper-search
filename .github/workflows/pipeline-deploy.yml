@@ -159,6 +159,9 @@ jobs:
       # the throwaway checkout) and every later `-c wrangler.pipeline.jsonc`
       # call reads the same stamped file. The deployed sha is what Checkout
       # took (develop's tip when the job started, #1043).
+      # #1108 (D-57-53): the same sha also becomes the Worker var
+      # PIPELINE_IMAGE_COMMIT, which RoutedRuns returns, so a caller can tell a
+      # stale image before it starts one. One version carries both.
       - name: Stamp the deployed commit into the image build
         working-directory: apps/api
         env:
@@ -175,6 +178,11 @@ jobs:
           mv wrangler.pipeline.jsonc.new wrangler.pipeline.jsonc
           test "$(grep -c '"build_vars"' wrangler.pipeline.jsonc)" = "1"
           grep -F "\"GIT_SHA\": \"$GIT_SHA\"" wrangler.pipeline.jsonc > /dev/null
+          vars='"vars": {}'
+          test "$(grep -cF "$vars" wrangler.pipeline.jsonc)" = "1"
+          sed "s|$vars|\"vars\": { \"PIPELINE_IMAGE_COMMIT\": \"$GIT_SHA\" }|" wrangler.pipeline.jsonc > wrangler.pipeline.jsonc.new
+          mv wrangler.pipeline.jsonc.new wrangler.pipeline.jsonc
+          test "$(grep -cF "\"PIPELINE_IMAGE_COMMIT\": \"$GIT_SHA\"" wrangler.pipeline.jsonc)" = "1"
           echo "image build revision: $GIT_SHA"
 
       # #1043: the `durable_object` scheduling policy never replaces a running

@@ -84,6 +84,13 @@ function positiveIntEnv(name: string): number | undefined {
   return Number.parseInt(raw, 10);
 }
 
+/** #1108: a workflow boolean input as an env var; anything but true/false/unset stops. */
+function booleanEnv(name: string): boolean {
+  const raw = process.env[name] ?? "";
+  if (raw !== "" && raw !== "true" && raw !== "false") die(`${name} must be true or false`);
+  return raw === "true";
+}
+
 function emitPromoteOutputs(
   sourceSha: string,
   changed: boolean,
@@ -135,6 +142,7 @@ async function runPromote(args: string[]): Promise<void> {
     promoteMaxAttempts: positiveIntEnv("PROMOTE_MAX_ATTEMPTS"),
     promoteNoSleep: process.env.PROMOTE_NO_SLEEP === "1",
     promotionTestMode: process.env.PAPERPILOT_PROMOTION_TEST_MODE === "1",
+    newOnly: booleanEnv("PROMOTE_NEW_ONLY"),
     refreshSharedOutputs: createRefreshHook(spawn),
     validatePromotedTree: createValidateHook(spawn),
     // #601: optional; theme-on-demand sets it to reuse the validated web build.

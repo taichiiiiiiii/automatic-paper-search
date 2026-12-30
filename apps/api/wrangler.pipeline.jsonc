@@ -33,6 +33,8 @@
   // a redeploy of this file does not silently turn it off or on).
   // EGRESS_PACER_ORIGIN = the paperpilot-themes origin (https, no path) is a
   // secret too for the same reason (it is not secret; see §5.5).
+  // Empty here on purpose: pipeline-deploy.yml stamps PIPELINE_IMAGE_COMMIT
+  // (the develop commit it deploys, #1108) into the runner's copy.
   "vars": {},
   // The `durable_object` scheduling policy (the `default` policy is
   // deprecated). It has no `max_instances`: the ceiling of 2 (design 56 §4.1

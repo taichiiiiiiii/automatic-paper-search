@@ -184,7 +184,13 @@ function seedWorld(opts: WorldOpts = {}) {
     [theme("beta")]: lineage(5, 5),
   };
   // #1075 review: the new-theme look reads the alias file too (not a served file).
-  const atT = { ...tFiles, "data/config/theme_aliases.json": "{}\n" };
+  // #1108: and the block list.
+  const atT = {
+    ...tFiles,
+    "data/config/theme_aliases.json": "{}\n",
+    "data/config/theme_suppressions.json":
+      '{"schema":"paperpilot-theme-suppressions-v1","suppressions":[]}\n',
+  };
   T = gh.seedCommit([], atT as never, { date: iso(A_START - 10 * MIN) });
   gh.refs.set("heads/develop", T);
   const plain = Object.fromEntries(

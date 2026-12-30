@@ -1711,6 +1711,14 @@ accepted → building → verified → applying → committed → visible
 - `PIPELINE_ENABLED` と `PIPELINE_TOKEN` は運用者の HTTP の入口だけを守る。**この secret を消しても、自動の経路の Container は止まらなくなる**。止めるのは遮断器。runbook も直す。**依頼ごとに入れたり消したりはしない**: 入れてから落ち着くまで約 80 秒、消した後も約 20 秒は答えが混ざる【実測】。自動の経路はこの secret を読まない。普段は消えたままなので、自動の配備の「消えるまで待つ」もそのまま使える。
 - 配備の順: service binding は相手の Worker と entrypoint が先に要る。**entrypoint の PR を配備してから、binding の PR を merge する。**
 
+**実装（PR 2、`apps/api/src/pipeline/routed-runs.ts`）で決めたこと**
+
+- `start({request_id, theme, tip, tree})`・`status({request_id})`・`stop({request_id})`。`request_id` は `theme-<uuid>` か `rehearsal-<uuid>` だけ。run の ID は `a-<request_id>` と `v-<request_id>`。
+- 事前の確かめ（slot の空き・image の commit・今日の組の数）は、起こす前の `request_id` で `status` を呼ぶ。`image_commit` が null なら古い image と同じ扱いにする。
+- `busy` と `daily_limit` は数えずに断る。A を起こす直前に数え、起動に失敗しても数は戻さない。同じ依頼を別のテーマ・T・木で呼ぶと `request_mismatch`。
+- `stop` した依頼は二度と始まらない（`request_stopped`）。途中の起動に当たると `stop_incomplete` で、もう一度呼ぶ。
+- `start` が失敗しても、起きた A を自分では止めない（`a_started: true`）。呼ぶ側が、もう一度 `start` を呼ぶか `stop` を呼ぶ。
+
 **止める手段（速い順）**: 遮断器を開く（次の依頼から）→ `theme_route` を `github`（60 秒以上）→ `PUBLISHER_ENABLED` を外す（公開そのものを止める。運用者の公開も止まる。`applying` の依頼は、戻すまで動けない。19.9.13）→ `accepting=false`（両方の経路の受付を止める）。
 
 **費用**: standard-3（2 vCPU・8 GiB・16 GB）は、CPU を使い切り続けたとして 1 秒 $0.0000611（メモリ $0.0000200・CPU $0.0000400・ディスク $0.0000011）。込みの枠は引いていない。

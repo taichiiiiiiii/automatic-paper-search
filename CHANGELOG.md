@@ -14,6 +14,20 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 運用者の `/api/theme-route/*`（`PUBLISHER_TOKEN`）: 一覧、遮断器の開閉、動きの無い行に印を付ける、印の付いた行を閉じる。
 - `/api/health` に `theme_route`・`theme_route_key`・`theme_route_breaker` を足した。DO や KV が答えなくても、ほかの欄と 200 は変わらない。
 
+### Added — pipeline の Worker に、決まった形の組だけを起こす内部の入口 `RoutedRuns`（まだだれも呼ばない。Refs #1108）
+
+- service binding からだけ呼べる名前つきの entrypoint。URL は無く、結ぶ Worker もまだ無いので、依頼の扱いも本番も変わらない。できるのは、A と V の組を起こす・状態を見る・止める、の 3 つ。受けるのは依頼の ID・テーマ名・develop の commit と木の id だけで、ほかの欄があれば断る。
+- 止める操作は run を名指しし、slot に別の run があれば何もしない。1 日 10 組（UTC）を起こす前に数え、同じ依頼は 1 回だけ数える。上限の時間はこの入口の run だけ 20 分で、運用者の run は 90 分のまま。
+- `pipeline-deploy.yml` が、配る commit を Worker の var `PIPELINE_IMAGE_COMMIT` に書き、入口がそれを返す。
+- 運用者の `/api/pipeline/*` は今まで通り `PIPELINE_ENABLED` と token が要る。design 57 §19.9.6、D-57-51〜53。効くのは次の Container の配備から。
+
+### Added — develop にもうあるテーマを二重に公開しない入力 `new_only` と、公開を止めるテーマの一覧（どちらもまだ使っていない。Refs #1108 #1091）
+
+- `theme-on-demand.yml` の入力 `new_only`（既定 false）。true なら、develop にそのテーマ（ディレクトリか `themes-manifest.json` の行）があるとき、何も書かずに成功で終わる。生成の前と、promote の各回で先端を取り直した直後に見る。目録が読めなければ「無い」とせず失敗にする。`cpu-retry` は引き継ぎ、2 つの追いかけ（`expand-`・`arxiv-rebuild-`）には渡さない。今は、だれも渡さない。
+- `data/config/theme_suppressions.json`（空）。slug の sha256 と日付だけの一覧で、載ったテーマとその別名を、受付（Worker に同梱）・promote・Cloudflare の公開の直前（どちらも develop の先端）で断る。読めなければ公開しない。足し方は `data/README.md`。
+- 入力が無く一覧が空なら、生成・公開・受付の答えは今と同じ。テーマの名前の規則は `@paperpilot/core/theme-names` の 1 か所にまとめた。
+- 関門のコードの組が変わるので、次に Container で公開する前に Container の配備が要る。
+
 ### Added — 新しいテーマの依頼を Cloudflare へ自動で流す設計（docs だけ。Refs #1108）
 
 - design 57 §19.9 と D-57-47〜59（案）。切り替え（既定は GitHub）、Workflows の段取り、二重に公開しない守り（develop の先端だけが決める。GitHub の run に入力 `new_only`）、費用と件数の上限、取り下げたテーマの再依頼、失敗の表、受け入れテスト、本番に入れる手順と戻し方、PR 7 本の分け方。

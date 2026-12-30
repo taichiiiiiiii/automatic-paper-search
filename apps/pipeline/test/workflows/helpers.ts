@@ -201,3 +201,15 @@ export function withoutAdmitGuard(cond: unknown): string | undefined {
   if (s.startsWith(prefix) && s.endsWith(")")) return s.slice(prefix.length, -1);
   return s;
 }
+
+/**
+ * #1108: every step after the new_only stop in theme-on-demand's generate job
+ * also requires `steps.new_only.outputs.exists != 'true'`. Returns the rest of
+ * the condition (undefined when that was all), i.e. the condition the step had
+ * before; i1108-new-only.test.ts pins the guard itself.
+ */
+export const NEW_ONLY_GUARD = "steps.new_only.outputs.exists != 'true'";
+export function withoutNewOnlyGuard(cond: unknown): string | undefined {
+  if (cond === undefined || cond === NEW_ONLY_GUARD) return undefined;
+  return String(cond).replace(`${NEW_ONLY_GUARD} && `, "");
+}
