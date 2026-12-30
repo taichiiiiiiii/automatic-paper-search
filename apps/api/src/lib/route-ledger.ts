@@ -9,7 +9,7 @@
 // Keys
 //   inflight:<slug>      one row per theme (shared with src/lib/inflight.ts)
 //   request:<id>         -> slug, written and removed with its row
-//   route:breaker        open / closed, `seq`, the last 20 events
+//   route:breaker        open / closed, `seq`, `alerted_seq`, the last 20 events
 //   route:usage          Cloudflare requests today / this month (UTC)
 //   route:outcomes       hand-offs in a row, the last 50 runs that started A
 //   route:closures       the last 20 rows closed by hand
@@ -41,10 +41,15 @@
 // nothing when that is no longer true. A takeover raises the epoch, so a
 // Workflow that was terminated cannot refresh or move a row it lost, even in
 // the same state. Repeating a write that already took effect answers
-// `changed: false`: a caller must not start anything on that answer.
+// `changed: false`. On that answer a caller starts nothing that is not
+// idempotent (no second GitHub dispatch); the start of the Container pair names
+// its request and is repeated, because the first one may never have happened.
+//
+// Alerts: `breaker_opened: true` is said once and can be lost with its answer,
+// so nobody may rely on it. `alert_due` (in `breaker` and `state`) stays true
+// until `breaker_alerted` records that an alert for that `seq` went out.
 
 import {
-  CLOUDFLARE_OPEN_PHASES,
   type CloudflareOpenPhase,
   dropIndex,
   INFLIGHT_KEY_PREFIX,
@@ -186,6 +191,8 @@ interface Breaker {
   seq: number;
   reason: string | null;
   opened_at: number | null;
+  /** The newest `seq` an alert went out for; absent = none yet. */
+  alerted_seq?: number;
   events: BreakerEvent[];
 }
 
@@ -222,6 +229,12 @@ function readBreaker(raw: unknown): Breaker {
   return { state: "open", seq: 0, reason: "unreadable", opened_at: null, events: [] };
 }
 
+/** §19.9.8: every opening, and every further reason while open, is told. */
+function alertDue(breaker: Breaker): boolean {
+  const { state, seq, alerted_seq: alerted } = breaker;
+  return state === "open" && !(isCount(alerted) && alerted >= seq);
+}
+
 function readUsage(raw: unknown, nowMs: number): Usage {
   const iso = new Date(nowMs).toISOString();
   const day = iso.slice(0, 10);
@@ -253,6 +266,9 @@ function readOutcomes(raw: unknown): Outcomes {
   // In doubt, the next counted hand-off opens the breaker.
   return { in_a_row: HANDOFFS_IN_A_ROW_LIMIT - 1, window: [] };
 }
+
+/** A log only: an unreadable one starts again and never keeps a row from closing. */
+const readClosures = (raw: unknown): unknown[] => (Array.isArray(raw) ? raw : []);
 
 export interface RouteReply {
   status: number;
@@ -347,6 +363,7 @@ export const ROUTE_OPS = [
   "takeover",
   "stuck",
   "trip",
+  "breaker_alerted",
   // the operator's routes
   "breaker_open",
   "breaker_close",
@@ -396,6 +413,8 @@ export class RouteLedger {
           return this.markStuck(txn, b, "operator");
         case "trip":
           return this.trip(txn, b);
+        case "breaker_alerted":
+          return this.breakerAlerted(txn, b);
         case "breaker_open":
           return this.breakerOpen(txn, b);
         case "breaker_close":
@@ -411,11 +430,13 @@ export class RouteLedger {
   // ---- reads ----
 
   private async breakerState(txn: LedgerTxn): Promise<RouteReply> {
-    return ok({ breaker: readBreaker(await txn.get(BREAKER_KEY)).state });
+    const breaker = readBreaker(await txn.get(BREAKER_KEY));
+    return ok({ breaker: breaker.state, seq: breaker.seq, alert_due: alertDue(breaker) });
   }
 
   private async state(txn: LedgerTxn): Promise<RouteReply> {
     const nowMs = this.now();
+    const breaker = readBreaker(await txn.get(BREAKER_KEY));
     const outcomes = readOutcomes(await txn.get(OUTCOMES_KEY));
     const notFastForward = outcomes.window.filter((v) => v === 1).length;
     const rows: unknown[] = [];
@@ -427,7 +448,8 @@ export class RouteLedger {
     }
     return ok({
       now: nowMs,
-      breaker: readBreaker(await txn.get(BREAKER_KEY)),
+      breaker,
+      alert_due: alertDue(breaker),
       usage: {
         ...readUsage(await txn.get(USAGE_KEY), nowMs),
         day_cap: ROUTE_CAP_PER_DAY,
@@ -442,7 +464,7 @@ export class RouteLedger {
       },
       github_requests: githubRequests,
       rows,
-      closures: (await txn.get(CLOSURES_KEY)) ?? [],
+      closures: readClosures(await txn.get(CLOSURES_KEY)),
     });
   }
 
@@ -645,8 +667,10 @@ export class RouteLedger {
     if (!("row" in found)) return found;
     const { slug, row, state } = found;
     if (!isOpenRow(row)) return refuse(409, "not_open", { state });
-    // Marking the same thing again must not reopen a breaker closed since.
-    if (row.stuck?.reason === reason) return ok({ changed: false, state, breaker_opened: false });
+    // Marking again must not reopen a breaker closed since. The Workflow and the
+    // patrol may name one stop differently, so for them any mark is enough.
+    if (row.stuck && (by === "auto" || row.stuck.reason === reason))
+      return ok({ changed: false, state, breaker_opened: false });
     const nowMs = this.now();
     // By hand only when nobody works on the row: it can then be closed.
     if (by === "operator" && nowMs - row.heartbeat_at < HEARTBEAT_STALE_MS) {
@@ -670,6 +694,7 @@ export class RouteLedger {
     const at = this.now();
     const wasOpen = breaker.state === "open";
     await txn.put(BREAKER_KEY, {
+      ...breaker,
       state: "open",
       seq: breaker.seq + 1,
       reason: wasOpen ? breaker.reason : reason,
@@ -690,6 +715,26 @@ export class RouteLedger {
     return ok({ breaker_opened: await this.open(txn, "auto", reason, b.request_id) });
   }
 
+  /**
+   * "An alert that names this `seq` went out", recorded AFTER the alert. Set
+   * only when it is newer than the stored one, so a late or repeated call never
+   * takes a newer mark back; a `seq` the breaker has not reached is refused, so
+   * no future opening can be silenced. Neither opens nor closes anything.
+   */
+  private async breakerAlerted(txn: LedgerTxn, b: Fields): Promise<RouteReply> {
+    const { seq } = b;
+    if (!isCount(seq)) return refuse(400, "invalid_request");
+    const breaker = readBreaker(await txn.get(BREAKER_KEY));
+    if (seq > breaker.seq) return refuse(409, "seq_ahead", { seq: breaker.seq });
+    const { alerted_seq: old } = breaker;
+    if (isCount(old) && old >= seq) {
+      return ok({ changed: false, alerted_seq: old, alert_due: alertDue(breaker) });
+    }
+    const next: Breaker = { ...breaker, alerted_seq: seq };
+    await txn.put(BREAKER_KEY, next);
+    return ok({ changed: true, alerted_seq: seq, alert_due: alertDue(next) });
+  }
+
   private async breakerOpen(txn: LedgerTxn, b: Fields): Promise<RouteReply> {
     const reason = reasonText(b.reason);
     if (reason === null) return refuse(400, "invalid_reason");
@@ -706,6 +751,7 @@ export class RouteLedger {
     if (b.seq !== breaker.seq) return refuse(409, "seq_mismatch", { breaker });
     if (breaker.state === "closed") return refuse(409, "already_closed", { breaker });
     const next: Breaker = {
+      ...breaker,
       state: "closed",
       seq: breaker.seq + 1,
       reason: null,
@@ -738,7 +784,7 @@ export class RouteLedger {
       phase: "closed",
       expiresAt: nowMs + INFLIGHT_TTL_MS,
     } satisfies RouteRow);
-    const closures = (await txn.get<unknown[]>(CLOSURES_KEY)) ?? [];
+    const closures = readClosures(await txn.get(CLOSURES_KEY));
     await txn.put(
       CLOSURES_KEY,
       [

@@ -624,6 +624,31 @@ describe("stuck rows and the breaker", () => {
     expect(half.state.dump()).toEqual(before);
   });
 
+  it("an automatic caller never marks a marked row again, whatever its reason", async () => {
+    const w = ledger();
+    await w.walk("committed");
+    // By hand first, then the Workflow and the patrol with reasons of their own.
+    pass(HEARTBEAT_STALE_MS);
+    const byHand = { request_id: ID, epoch: 1, state: "committed", reason: "seen by hand" };
+    expect(await w.call("mark_stuck", byHand)).toMatchObject({ changed: true });
+    await w.reopen();
+    const before = w.state.dump();
+    for (const reason of ["not_visible", "pages_failed"]) {
+      expect(await stuck(w, "committed", { reason })).toMatchObject({
+        ok: true,
+        changed: false,
+        breaker_opened: false,
+      });
+    }
+    expect(w.state.dump()).toEqual(before);
+    expect(await w.breaker()).toBe("closed");
+    // The operator's new finding is a decision, not a repeat.
+    expect(await w.call("mark_stuck", { ...byHand, reason: "worse" })).toMatchObject({
+      changed: true,
+      breaker_opened: true,
+    });
+  });
+
   it("the same mark again does not reopen a closed breaker; a new one does", async () => {
     const w = ledger();
     await w.walk("applying");
@@ -672,6 +697,16 @@ describe("stuck rows and the breaker", () => {
     await w.counter.alarm();
     expect(w.row()).toBeUndefined();
     expectIndexed(w.state);
+  });
+
+  it.each([{}, "x", null, 7])("an unreadable closures log (%j) keeps no row open", async (bad) => {
+    const w = ledger();
+    await w.walk("committed");
+    await stuck(w, "committed");
+    w.state.map.set("route:closures", bad);
+    expect(await w.call("state")).toMatchObject({ status: 200, closures: [] });
+    expect(await w.close()).toMatchObject({ ok: true, closed_from: "committed" });
+    expect((await w.call("state")).closures).toMatchObject([{ request_id: ID }]);
   });
 
   it("closing needs the state and epoch the operator read, and a reason", async () => {
@@ -755,6 +790,125 @@ describe("stuck rows and the breaker", () => {
     await w.counter.alarm();
     await w.take(2);
     expect(await w.breaker()).toBe("open");
+  });
+});
+
+describe("alerts: what is due until somebody says it was sent", () => {
+  const due = async (w: ReturnType<typeof ledger>) => {
+    const light = await w.call("breaker");
+    const full = await w.call("state");
+    expect(light.alert_due).toBe(full.alert_due);
+    expect(light.seq).toBe((full.breaker as Body).seq);
+    return light.alert_due;
+  };
+
+  it("an opening whose answer was lost stays due until it is recorded", async () => {
+    const w = ledger();
+    expect(await due(w)).toBe(false);
+    await w.walk("committed");
+    const mark = { request_id: ID, epoch: 1, state: "committed", reason: "not_visible" };
+    await w.call("stuck", mark); // the answer is lost
+    expect(await w.call("stuck", mark)).toMatchObject({ breaker_opened: false });
+    expect(await due(w)).toBe(true);
+    pass(DAY);
+    await w.counter.alarm();
+    expect(await due(w)).toBe(true);
+    expect(await w.call("breaker_alerted", { seq: 1 })).toEqual({
+      status: 200,
+      ok: true,
+      changed: true,
+      alerted_seq: 1,
+      alert_due: false,
+    });
+    expect(await due(w)).toBe(false);
+    expect(await w.breaker()).toBe("open"); // telling somebody closes nothing
+  });
+
+  it.each(["hand-offs", "trip", "breaker_open"])("every way to open it is due: %s", async (how) => {
+    const w = ledger();
+    if (how === "trip") await w.call("trip", { reason: "pages_failed_twice" });
+    else if (how === "breaker_open") await w.call("breaker_open", { reason: "drill" });
+    else {
+      for (const n of [1, 2, 3]) {
+        await w.take(n);
+        await w.move("accepted", "github:pending", {}, n);
+      }
+    }
+    expect(await due(w)).toBe(true);
+  });
+
+  it("a further reason while open is due again; the older alert does not cover it", async () => {
+    const w = ledger();
+    await w.call("trip", { reason: "pages_failed_twice" });
+    // Read as seq 1; a second reason lands before the alert is recorded.
+    await w.call("trip", { reason: "prod_commit_unresolved" });
+    expect(await w.call("breaker_alerted", { seq: 1 })).toMatchObject({
+      changed: true,
+      alert_due: true,
+    });
+    expect(await due(w)).toBe(true);
+    await w.call("breaker_alerted", { seq: 2 });
+    expect(await due(w)).toBe(false);
+  });
+
+  it("only moves forward: a repeated or late call changes nothing", async () => {
+    const w = ledger();
+    await w.call("trip", { reason: "pages_failed_twice" });
+    await w.call("trip", { reason: "pages_failed_twice" });
+    const both = await Promise.all([
+      w.call("breaker_alerted", { seq: 2 }),
+      w.call("breaker_alerted", { seq: 2 }),
+    ]);
+    expect(both.map((a) => a.changed)).toEqual([true, false]);
+    const before = w.state.dump();
+    expect(await w.call("breaker_alerted", { seq: 1 })).toMatchObject({
+      changed: false,
+      alerted_seq: 2,
+      alert_due: false,
+    });
+    expect(w.state.dump()).toEqual(before);
+  });
+
+  it("cannot silence an opening that has not happened, nor one it cannot name", async () => {
+    const w = ledger();
+    expect(await w.call("breaker_alerted", { seq: 1 })).toMatchObject({
+      status: 409,
+      error: "seq_ahead",
+      seq: 0,
+    });
+    for (const seq of [undefined, "1", -1, 1.5, null]) {
+      expect(await w.call("breaker_alerted", { seq })).toMatchObject({ status: 400 });
+    }
+    expect(w.state.dump()).toEqual({});
+  });
+
+  it("closed is not due; the next opening is, and the mark survives both", async () => {
+    const w = ledger();
+    await w.call("trip", { reason: "pages_failed_twice" });
+    await w.call("breaker_alerted", { seq: 1 });
+    await w.reopen();
+    expect(await due(w)).toBe(false);
+    expect((await w.call("state")).breaker).toMatchObject({ seq: 2, alerted_seq: 1 });
+    await w.call("trip", { reason: "tests_failed_after_publish" });
+    expect((await w.call("state")).breaker).toMatchObject({ seq: 3, alerted_seq: 1 });
+    expect(await due(w)).toBe(true);
+    await w.reopen(); // nobody was told; the operator closed it himself
+    expect(await due(w)).toBe(false);
+  });
+
+  it("an unreadable breaker, or an unreadable mark, is due", async () => {
+    const w = ledger();
+    w.state.map.set("route:breaker", "x");
+    expect(await due(w)).toBe(true);
+    expect(await w.call("breaker_alerted", { seq: 0 })).toMatchObject({ alert_due: false });
+    expect(await due(w)).toBe(false);
+    expect((await w.call("state")).breaker).toMatchObject({ state: "open", reason: "unreadable" });
+    await w.call("trip", { reason: "pages_failed_twice" });
+    w.state.map.set("route:breaker", {
+      ...(w.state.map.get("route:breaker") as Body),
+      alerted_seq: "9",
+    });
+    expect(await due(w)).toBe(true);
   });
 });
 

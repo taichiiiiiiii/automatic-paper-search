@@ -49,7 +49,7 @@ export function createApp(deps: AppDeps) {
     now: deps.now,
     log: deps.log,
   });
-  const handleHealth = createHealthHandler({ themeRoute: deps.themeRoute });
+  const handleHealth = createHealthHandler();
   const handleThemeRoute = createThemeRouteHandler({ themeRoute: deps.themeRoute });
   const handlePacer = createPacerHandler({ pacer: deps.pacer });
   const handlePublisher = createPublisherHandler({ publisher: deps.publisher });

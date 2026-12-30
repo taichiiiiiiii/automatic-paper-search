@@ -178,11 +178,12 @@ it("promote subcommand reads PROMOTE_NEW_ONLY: true turns new_only on, a bad val
   const candidate = join(base, "candidate");
   mkdirSync(join(candidate, "docs", "themes", "new-theme"), { recursive: true });
   writeFileSync(join(candidate, "docs", "themes", "new-theme", "lineage.json"), "{}\n");
-  const failure = (value: string): string => {
+  const failure = (value: string, attempt = "1"): string => {
     try {
       runCli(base, ["promote", "themes", candidate, "data(test): x", "docs/themes/new-theme"], {
         PROMOTE_BASE_SHA: "0".repeat(40),
         PROMOTE_NEW_ONLY: value,
+        PROMOTE_RUN_ATTEMPT: attempt,
       });
     } catch (e) {
       return String((e as { stderr?: unknown }).stderr);
@@ -192,10 +193,46 @@ it("promote subcommand reads PROMOTE_NEW_ONLY: true turns new_only on, a bad val
   // `docs/` is not where themes are published, so new_only finds no theme.
   expect(failure("true")).toContain("exactly one theme");
   expect(failure("yes")).toContain("PROMOTE_NEW_ONLY must be true or false");
+  expect(failure("true", "0")).toContain("PROMOTE_RUN_ATTEMPT must be positive");
   // Off: it gets past both, to the first git command (this is no repository).
   for (const off of ["", "false"]) {
     expect(failure(off)).toMatch(/git fetch/);
   }
+}, 60_000);
+
+// #1108: only the first attempt of a run may end green on a theme that is there.
+it("promote subcommand reads PROMOTE_RUN_ATTEMPT: new_only on an existing theme is green once, red on a re-run", () => {
+  const remote = join(base, "remote.git");
+  mkdirSync(remote);
+  runGit(remote, ["init", "--bare", "--initial-branch=develop"]);
+  const checkout = join(base, "checkout");
+  const theme = "data/published/themes/new-theme";
+  mkdirSync(join(checkout, theme), { recursive: true });
+  writeFileSync(join(checkout, theme, "lineage.json"), "{}\n");
+  runGit(checkout, ["init", "--initial-branch=develop"]);
+  runGit(checkout, ["remote", "add", "origin", remote]);
+  runGit(checkout, ["add", "-A"]);
+  runGit(checkout, ["commit", "-m", "seed"]);
+  runGit(checkout, ["push", "origin", "develop"]);
+  const sha = runGit(checkout, ["rev-parse", "HEAD"]);
+  const candidate = join(base, "candidate");
+  mkdirSync(join(candidate, theme), { recursive: true });
+  writeFileSync(join(candidate, theme, "lineage.json"), '{"new":1}\n');
+  const promote = (attempt: string) =>
+    runCli(checkout, ["promote", "themes", candidate, "data(test): x", theme], {
+      PROMOTE_BASE_SHA: sha,
+      PROMOTE_NEW_ONLY: "true",
+      PROMOTE_RUN_ATTEMPT: attempt,
+    });
+  expect(promote("1")).toContain("changed=false");
+  let stderr = "";
+  try {
+    promote("2");
+  } catch (e) {
+    stderr = String((e as { stderr?: unknown }).stderr);
+  }
+  expect(stderr).toContain("::error::new_only (#1108): develop already has this theme");
+  expect(runGit(remote, ["rev-parse", "develop"])).toBe(sha);
 }, 60_000);
 
 // #621: promote's export of the validated web build (#601/PUB-40) still runs

@@ -44,8 +44,8 @@ const app = createApp({
     }
     return productionInflightBackend(env.QUOTA);
   },
-  // #1108: /api/health, /api/themes/status and the operator's routes. The
-  // visitor's POST route does not take it (PR 6 of design 57 §19.9.14 wires that).
+  // #1108: /api/themes/status and the operator's routes. The visitor's POST
+  // route does not take it (PR 6 of design 57 §19.9.14 wires that).
   themeRoute: (env: Env) => {
     if (!env.QUOTA) {
       throw new TypeError("QUOTA Durable Object binding is required in production");

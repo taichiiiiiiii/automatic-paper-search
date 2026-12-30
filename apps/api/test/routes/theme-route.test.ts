@@ -71,20 +71,19 @@ function world(over: { env?: Partial<Env>; kv?: Record<string, string>; ns?: unk
 }
 
 describe("/api/theme-route/:op", () => {
-  it("opens, shows and closes the breaker; health follows at once", async () => {
+  it("opens, shows and closes the breaker", async () => {
     const w = world();
-    expect((await w.health()).body).toMatchObject({ theme_route_breaker: "closed" });
     const opened = await w.call("POST", "breaker_open", { reason: "drill" });
     expect(opened.status).toBe(200);
     expect(opened.headers.get("cache-control")).toBe("no-store");
-    expect((await w.health()).body).toMatchObject({ theme_route_breaker: "open" });
     const { breaker } = JSON.parse((await w.call("GET", "state")).text);
     expect(breaker).toMatchObject({ state: "open", reason: "drill" });
     expect((await w.call("POST", "breaker_close", { seq: breaker.seq })).status).toBe(400);
     expect(
       (await w.call("POST", "breaker_close", { seq: breaker.seq, reason: "done" })).status,
     ).toBe(200);
-    expect((await w.health()).body).toMatchObject({ theme_route_breaker: "closed" });
+    const after = JSON.parse((await w.call("GET", "state")).text);
+    expect(after.breaker).toMatchObject({ state: "closed" });
   });
 
   it("works while PUBLISHER_ENABLED is off: that is when it is needed", async () => {
@@ -122,6 +121,7 @@ describe("/api/theme-route/:op", () => {
       "takeover",
       "stuck",
       "trip",
+      "breaker_alerted",
     ]);
     for (const op of [...internal, "nope"]) {
       expect((await w.call("POST", op, {})).status).toBe(404);
@@ -190,7 +190,6 @@ describe("GET /api/health and the route", () => {
       kv_namespace_tag: null,
       theme_route: "github",
       theme_route_key: "missing",
-      theme_route_breaker: "closed",
     });
     const canary = world({ kv: { theme_route: '{"v":1,"mode":"canary","slugs":["zz-drill"]}' } });
     expect((await canary.health()).body).toMatchObject({
@@ -204,15 +203,14 @@ describe("GET /api/health and the route", () => {
     });
   });
 
-  it.each([
-    ["throws", async () => Promise.reject(new Error("DO down"))],
-    ["answers 500", async () => new Response("x", { status: 500 })],
-    ["answers another shape", async () => Response.json({ hello: "world" })],
-    ["never answers", () => new Promise<Response>(() => undefined)],
-  ])("a Durable Object that %s costs only its own field", async (_name, fetch) => {
-    const { status, body } = await world({ ns: namespaceOf({ fetch }) }).health();
-    expect(status).toBe(200);
-    expect(body).toMatchObject({ accepting: true, theme_route_breaker: "unknown" });
+  it("never calls the Durable Object the visitors' quota needs", async () => {
+    const fetch = vi.fn(async () => Response.json({ ok: true, breaker: "open" }));
+    const w = world({ ns: namespaceOf({ fetch }) });
+    expect(await w.health()).toMatchObject({ status: 200, body: { accepting: true } });
+    expect(fetch).not.toHaveBeenCalled();
+    // The same world does reach it from the operator's route.
+    await w.call("GET", "state");
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("a KV that fails costs only what is in the KV", async () => {
@@ -227,7 +225,6 @@ describe("GET /api/health and the route", () => {
       accepting: false,
       theme_route: "github",
       theme_route_key: "unreadable",
-      theme_route_breaker: "closed",
     });
   });
 

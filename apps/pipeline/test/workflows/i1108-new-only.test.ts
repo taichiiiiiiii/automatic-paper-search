@@ -88,11 +88,17 @@ describe("#1108: the new_only input and the stop before the generation", () => {
   it("the promote step gets the input", () => {
     const promote = (jobs.promote.steps as YamlDoc[]).find((s) => s.id === "promote") as YamlDoc;
     expect(promote.env.PROMOTE_NEW_ONLY).toBe("${{ inputs.new_only }}");
+    expect(promote.env.PROMOTE_RUN_ATTEMPT).toBe("${{ github.run_attempt }}");
+    expect(stop.env.RUN_ATTEMPT).toBe("${{ github.run_attempt }}");
   });
 });
 
 describe("#1108: the stop's script", () => {
-  function run(theme: string, tree: { dirs?: string[]; file?: string; manifest?: string | null }) {
+  function run(
+    theme: string,
+    tree: { dirs?: string[]; file?: string; manifest?: string | null },
+    attempt = "1",
+  ) {
     const root = mkdtempSync(join(tmpdir(), "i1108-"));
     const themes = join(root, "data", "published", "themes");
     mkdirSync(themes, { recursive: true });
@@ -109,6 +115,7 @@ describe("#1108: the stop's script", () => {
         PATH: process.env.PATH ?? "/usr/bin:/bin",
         LC_ALL: String(stop.env.LC_ALL),
         THEME_INPUT: theme,
+        RUN_ATTEMPT: attempt,
         GITHUB_OUTPUT: output,
       },
     });
@@ -131,6 +138,20 @@ describe("#1108: the stop's script", () => {
       expect(r.log).toContain("::notice::new_only (#1108)");
       expect(r.log).not.toMatch(/alpha/i);
     }
+  });
+
+  it("a re-run: red when the theme is there (no output, no name), as before when it is not", () => {
+    for (const attempt of ["2", "3", "10", ""]) {
+      for (const tree of [{ dirs: ["alpha-beta"] }, { manifest: '[{"slug":"alpha-beta"}]' }]) {
+        const r = run("Alpha Beta", tree, attempt);
+        expect(r).toMatchObject({ status: 1, output: "" });
+        expect(r.log).toContain(
+          "::error::new_only (#1108): develop already has this theme and this is a re-run; check the site, or run pages.yml",
+        );
+        expect(r.log).not.toMatch(/alpha/i);
+      }
+    }
+    expect(run("Alpha Beta", {}, "2")).toMatchObject({ status: 0, output: "exists=false\n" });
   });
 
   it("an unreadable manifest is an error, not absent", () => {

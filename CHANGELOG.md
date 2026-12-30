@@ -15,13 +15,21 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 1 つの Worker が台帳を読むのは 10 秒に 60 回まで（枠を数える DO と同じ物を使うため）。超えた分は今までの検索で答える。
 - 止める一覧のテーマを受付で断る文を「このテーマは現在公開していません。」にそろえた（一覧は空なので、今は出ない）。
 
+### Fixed — Cloudflare へ自動で流す 3 つの部品を、つなぐ前に直す（まだどれも使っていない。Refs #1108）
+
+- `new_only` の run をやり直した（2 回目以降の試行）とき、develop にもうテーマがあれば赤で終わる。生成の前と promote の両方。前の試行が push だけして公開の前に落ちたテーマを、「出た」と読み違えないため。1 回目は今まで通り緑。
+- `RoutedRuns`: 上限の 20 分や停止の後に起動した Container も、開始から 90 分まで見張って止める。数えてから 30 分を過ぎた依頼は断る（`request_expired`）。数える前に来た停止を 7 日覚える。A の後で V の slot がふさがっていたら `retryable: true`。効くのは次の Container の配備から。
+- 遮断器の知らせ: 最後に知らせた番号を台帳に残す。`breaker`・`state` の `alert_due` と、内部の op `breaker_alerted`。答えが失われても、見回りが後から知らせられる。
+- 自動の「止まった」印は、もう印のある行には何もしない。閉じた記録（`route:closures`）が壊れていても行を閉じられる。
+- `/api/health` から `theme_route_breaker` を外した（だれでも呼べる口から、枠を数える DO を読まない）。遮断器は運用者の `/api/theme-route/state` で見る。`theme_route`・`theme_route_key` は残る。
+
 ### Added — 依頼の台帳・行き先の鍵・遮断器・件数の上限と、運用者の route（まだ依頼の受付からは使わない。Refs #1108）
 
 - 新しいテーマを Cloudflare で作るための台帳を `QuotaCounter` の DO に足した（design 57 §19.9 の PR 3）。**依頼の扱いは今までと同じ**: 受付はこの台帳も鍵も読まない。行・答え・GitHub に送る本文は `today1108.test.ts` で固定した。
 - 行き先の鍵 `theme_route`（KV）は、無い・読めない・形が違うときは全部 `github` と読む。上限は 1 日 10 件・1 か月 100 件（UTC）で、超えた分は断らずに GitHub へ流す。
 - 台帳の書き換えは、読んだときの値と同じときだけ通る。「止まった」印を付けると、同じ書き込みで遮断器が開く。閉じられるのは運用者だけで、理由を残す。
 - 運用者の `/api/theme-route/*`（`PUBLISHER_TOKEN`）: 一覧、遮断器の開閉、動きの無い行に印を付ける、印の付いた行を閉じる。
-- `/api/health` に `theme_route`・`theme_route_key`・`theme_route_breaker` を足した。DO や KV が答えなくても、ほかの欄と 200 は変わらない。
+- `/api/health` に `theme_route`・`theme_route_key` を足した。KV が答えなくても、ほかの欄と 200 は変わらない。
 
 ### Added — pipeline の Worker に、決まった形の組だけを起こす内部の入口 `RoutedRuns`（まだだれも呼ばない。Refs #1108）
 

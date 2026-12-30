@@ -190,7 +190,8 @@ export interface PipelineRunRecord {
   /** #906: the stop found the run open with no evidence that its Container
    * ever ran (it may still have been booting): destroy() was called anyway
    * and the alarm keeps watching (destroys a Container that comes up after
-   * the stop) until the run's ceiling. */
+   * the stop) until {@link watchDeadline}. #1108: a routed run's ceiling does
+   * the same (`timed_out`). */
   stoppedUnconfirmedAt?: number;
   /** #1108: started by RoutedRuns (routed-runs.ts), for this request; its
    * ceiling is PIPELINE_ROUTED_MAX_RUN_MS. Absent for an operator's run. */
@@ -344,8 +345,21 @@ export const PIPELINE_START_STEP_TIMEOUT_MS = 120_000;
 export const PIPELINE_START_BOOT_GRACE_MS = 3 * PIPELINE_START_STEP_TIMEOUT_MS;
 
 /**
+ * How long a Container that was never seen running is still looked for, and
+ * destroyed if it comes up. An operator's run: its ceiling, as before. #1108: a
+ * routed run's ceiling (20 min) is a limit on the run, not on how late the
+ * platform may boot it, so it is watched as long as an operator's run.
+ */
+export function watchDeadline(record: Parameters<typeof runCeiling>[0]): number {
+  const ceiling = runCeiling(record);
+  return record.routed === undefined
+    ? ceiling
+    : Math.max(ceiling, record.startedAt + PIPELINE_MAX_RUN_MS);
+}
+
+/**
  * #906: an open run with no evidence that its Container ever ran (no
- * `runningSeenAt`, no summary) before its ceiling. `running: false` cannot
+ * `runningSeenAt`, no summary) before its {@link watchDeadline}. `running: false` cannot
  * tell such a Container apart from one still booting (the runtime exposes
  * no "exists" state), so a new start would re-bind its intercepts to the
  * new run: refused (`stop_required`) until the operator stopped it.
@@ -356,7 +370,7 @@ export function unconfirmedOpenRun(record: PipelineRunRecord | null, now: number
     record.endedAt === undefined &&
     record.runningSeenAt === undefined &&
     record.summary === undefined &&
-    now < runCeiling(record)
+    now < watchDeadline(record)
   );
 }
 
@@ -370,13 +384,13 @@ export function mayStillBeBooting(record: PipelineRunRecord | null, now: number)
 }
 
 /** #906: a run stopped while unconfirmed whose alarm still watches for a
- * Container coming up after the stop (until the run's ceiling). */
+ * Container coming up after the stop (until {@link watchDeadline}). */
 export function bootWatched(record: PipelineRunRecord | null, now: number): boolean {
   return (
     record !== null &&
     record.endedAt !== undefined &&
     record.stoppedUnconfirmedAt !== undefined &&
-    now < runCeiling(record)
+    now < watchDeadline(record)
   );
 }
 
@@ -794,7 +808,7 @@ async function startLocked(
       // #906: a run stopped while unconfirmed keeps its watch alarm (a
       // throwing start() suggests its Container is still booting).
       await store.put(previous);
-      await store.setAlarm(Math.min(runCeiling(previous), deps.now() + PIPELINE_SETTLE_MS));
+      await store.setAlarm(Math.min(watchDeadline(previous), deps.now() + PIPELINE_SETTLE_MS));
     } else {
       await store.deleteAlarm();
       await store.put(previous);
@@ -1015,11 +1029,15 @@ export const PIPELINE_SETTLE_MS = 30_000;
  * was still coming up). Evidence is one of: the wrapper's summary (posted
  * just before it exits), a `running: true` seen earlier by /status or the
  * alarm (`runningSeenAt`), or the 90-min ceiling having passed (the run can
- * no longer be legitimately alive).
+ * no longer be legitimately alive). #1108: a routed run's 20-min ceiling is not
+ * evidence: a /status poll just before the alarm would close the record without
+ * the watch, and the alarm would then delete itself.
  */
 export function endEvidence(record: PipelineRunRecord, now: number): boolean {
   return (
-    record.summary !== undefined || record.runningSeenAt !== undefined || now >= runCeiling(record)
+    record.summary !== undefined ||
+    record.runningSeenAt !== undefined ||
+    now >= watchDeadline(record)
   );
 }
 
@@ -1099,7 +1117,9 @@ export async function settleAfterSummary(
  * PIPELINE_SETTLE_MS (never later than the ceiling); one that has ended has
  * its record closed (stopPipelineRun with nothing running = the summary's
  * outcome or unknown) — #851: only with `endEvidence`, otherwise the alarm
- * also comes back later. At or after the ceiling: `timed_out` as before.
+ * also comes back later. At or after the ceiling: `timed_out` as before; #1108:
+ * a routed run that was never seen running is then watched on, like a stopped
+ * one, until {@link watchDeadline}.
  */
 export async function pipelineAlarm(deps: {
   container: ContainerControl;
@@ -1128,7 +1148,12 @@ export async function pipelineAlarm(deps: {
     // bounds it; an ended one's past ceiling would make this a 1 s loop.
     const held = await deps.store.get();
     const bounds = held !== null && (held.endedAt === undefined || bootWatched(held, deps.now()));
-    const ceiling = bounds ? runCeiling(held) : Number.POSITIVE_INFINITY;
+    // #1108: an ended one by its watch, whose ceiling may be long past.
+    const ceiling = !bounds
+      ? Number.POSITIVE_INFINITY
+      : held.endedAt === undefined
+        ? runCeiling(held)
+        : watchDeadline(held);
     await deps.store.setAlarm(Math.min(at, Math.max(ceiling, deps.now() + 1_000)));
     return { ok: true, rescheduled: true };
   };
@@ -1172,9 +1197,9 @@ export async function pipelineAlarm(deps: {
     }
   }
   // #906: stopped while unconfirmed and nothing has come up yet: keep
-  // watching until the ceiling. One that came up is destroyed below.
+  // watching until the deadline. One that came up is destroyed below.
   if (bootWatched(cur, now) && cur !== null && !deps.container.running) {
-    await deps.store.setAlarm(Math.min(runCeiling(cur), now + PIPELINE_SETTLE_MS));
+    await deps.store.setAlarm(Math.min(watchDeadline(cur), now + PIPELINE_SETTLE_MS));
     return { ok: true, rescheduled: true };
   }
   // Not starting: checked above (and again after the wait step, the only
@@ -1275,7 +1300,7 @@ async function destroyBestEffort(
   }
 }
 
-/** #906: re-arms the boot watch of `run` at min(ceiling, now + settle) —
+/** #906: re-arms the boot watch of `run` at min(deadline, now + settle) —
  * only while the stored record is still that run (#819: destroy() opens
  * the input gate; a new start may have written its own ceiling alarm). */
 async function rearmWatchIfRun(
@@ -1284,5 +1309,5 @@ async function rearmWatchIfRun(
 ): Promise<void> {
   const after = await deps.store.get();
   if (after !== null && after.runId === run.runId)
-    await deps.store.setAlarm(Math.min(runCeiling(run), deps.now() + PIPELINE_SETTLE_MS));
+    await deps.store.setAlarm(Math.min(watchDeadline(run), deps.now() + PIPELINE_SETTLE_MS));
 }
