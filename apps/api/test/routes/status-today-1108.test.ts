@@ -53,6 +53,10 @@ const LEDGERS: Array<[string, (ns: DurableObjectNamespace) => (env: Env) => Back
   ["an error", () => () => () => Promise.reject(new Error("reset"))],
   ["no answer at all", () => () => () => new Promise(() => {})],
   ["a 500", () => () => answers(500, { ok: false })],
+  [
+    "a 500 that names the row",
+    () => () => answers(500, { row: { request_id: ID, state: "visible" } }),
+  ],
   ["another shape", () => () => answers(200, { ok: true })],
   ["a null body", () => () => answers(200, null)],
   [

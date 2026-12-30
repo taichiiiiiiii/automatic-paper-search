@@ -20,7 +20,9 @@ const RUNS_PER_PAGE = 30;
 const MAX_CACHE_ENTRIES = 200;
 
 /** `endedAt`: only for a completed run (#1108); not part of the public shape. */
-export type RunLookup = { ok: true; run: PublicRun | null; endedAt?: number | null } | { ok: false };
+export type RunLookup =
+  | { ok: true; run: PublicRun | null; endedAt?: number | null }
+  | { ok: false };
 
 export interface RunStatusDeps {
   fetch: typeof fetch;

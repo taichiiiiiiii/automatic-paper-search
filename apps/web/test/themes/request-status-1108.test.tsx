@@ -177,7 +177,8 @@ describe("#1108: a request that ends without its own theme", () => {
   });
 
   it("another name of a published theme: a link to it, no retry", async () => {
-    await follow(end({ notice: "same_theme", theme: "vision-transformer" }));
+    // `notice` alone ends the wait, whatever the conclusion for old pages is.
+    await follow(end({ conclusion: "success", notice: "same_theme", theme: "vision-transformer" }));
     expect(screen.getByRole("alert").textContent).toContain(SAME_THEME_MESSAGE);
     expect(screen.getByRole("link", { name: "表示する →" }).getAttribute("href")).toMatch(
       /^\/themes\/?\?theme=vision-transformer$/,
