@@ -7,6 +7,7 @@ import { createApp } from "../../src/app.js";
 import {
   productionInflightBackend,
   productionQuotaBackend,
+  productionRehearsalBackend,
   productionThemeRouteBackend,
   QuotaCounter,
 } from "../../src/durable/quota-object.js";
@@ -92,6 +93,7 @@ function world() {
   return {
     github,
     lookups: () => lookups,
+    rehearsal: productionRehearsalBackend(ns),
     /** A Cloudflare request, moved by `steps`. */
     async row(steps: Step[]) {
       const setting = { v: 1, mode: "cloudflare" };
@@ -207,6 +209,26 @@ const PRIVATE =
   /cloudflare|github|handoff|stuck|secret|route|epoch|987654321|slug|request_id|theme-1|html_url|display_title|version|commit|hold|suppress|alias|vision/i;
 
 describe("#1108: the status answer from the ledger", () => {
+  it("a rehearsal is nobody's request: its uuid as a visitor's id is answered as today", async () => {
+    const own = { request_id: ID.replace("theme-", "rehearsal-"), epoch: 1 };
+    const setting = { v: 1, mode: "cloudflare" };
+    const steps: Array<[Parameters<ReturnType<typeof world>["rehearsal"]>[0], object]> = [
+      ["take", { slug: SLUG, theme: "Vision Transformer", setting }],
+      ["move", { from: "accepted", to: "building", t: SHA, tree: SHA }],
+      ["end", { state: "building", outcome: "would_hand_over", reason: "a_failed" }],
+    ];
+    const w = world();
+    for (const [op, body] of steps) {
+      expect((await w.rehearsal(op, { ...own, ...body })).body.ok).toBe(true);
+      clearRunStatusCache();
+      const before = w.github.calls.length;
+      expect((await w.status()).run, op).toBeNull();
+      // The run lookup answered, as for an id nobody knows.
+      expect(w.github.calls.length, op).toBeGreaterThan(before);
+    }
+    expect(w.lookups()).toBe(steps.length);
+  });
+
   it.each(STATES)("%s", async (_name, steps, want) => {
     const w = world();
     await w.row(steps);

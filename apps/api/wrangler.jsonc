@@ -120,14 +120,36 @@
       "bucket_name": "paperpilot-releases-prod"
     }
   ],
-  // R1-6 (design 50 P1-1/P1-4): ONE Cron Trigger -> src/index.ts
-  // `scheduled` -> src/watchdog/scheduled.ts. Daily watchdog (alerts via
-  // alert.yml -> a `watchdog` GitHub issue) and, on Mondays, the R3
-  // conference-watch.yml dispatch. The Free plan allows 5 cron triggers
-  // per ACCOUNT (shared with other projects): do not add a second one
-  // here — branch on the weekday in code instead.
+  // #1108 (design 57 §19.9.3, D-57-48): the Workflow that drives one request of
+  // the Cloudflare route (src/theme-route/workflow.ts). Rehearsals only: no
+  // visitor route creates an instance, and it has no way to publish.
+  "workflows": [
+    {
+      "name": "paperpilot-theme-route",
+      "binding": "THEME_ROUTE_WORKFLOW",
+      "class_name": "ThemeRouteWorkflow"
+    }
+  ],
+  // #1108 (D-57-51): the pipeline Worker's internal entrypoint. The target must
+  // be deployed first (pipeline-deploy.yml): a deploy of THIS Worker fails while
+  // it is missing, and so would every later one.
+  "services": [
+    {
+      "binding": "ROUTED_RUNS",
+      "service": "paperpilot-pipeline",
+      "entrypoint": "RoutedRuns"
+    }
+  ],
+  // src/index.ts `scheduled` tells the two apart by `controller.cron`.
+  //  - daily (R1-6, design 50 P1-1/P1-4) -> src/watchdog/scheduled.ts: the
+  //    watchdog (alerts via alert.yml -> a `watchdog` GitHub issue) and the
+  //    dispatches that need a clock. Branch on the weekday in code, do not add
+  //    a trigger for one more daily or weekly job.
+  //  - every 5 minutes (#1108, D-57-48) -> src/theme-route/patrol.ts: takes over
+  //    requests whose Workflow went silent. It can not wait for the daily one.
+  // Workers Paid allows 1,000 cron triggers per account (Free: 5).
   "triggers": {
-    "crons": ["30 0 * * *"]
+    "crons": ["30 0 * * *", "*/5 * * * *"]
   }
   // No d1_databases: apps/api has no D1-backed code (§0-4). Do not add a
   // binding nobody reads — that is a tracked P3/P6 gap, not this

@@ -58,6 +58,32 @@ describe("#1108: the new_only input and the stop before the generation", () => {
     ]);
   });
 
+  it("a red stop (a re-run, an unreadable manifest) runs no later step, so it saves no cache", () => {
+    // The stop failed: it has no output, and what comes after it was skipped.
+    const value = (cond: string, over: Record<string, string> = {}) => {
+      const js = cond
+        .replace(/steps\.([\w-]+)\.(outputs\.)?(\w+)/g, (path, id, output) =>
+          JSON.stringify(over[path] ?? (output ? "" : id === "new_only" ? "failure" : "skipped")),
+        )
+        .replace(/always\(\)/g, "true");
+      expect(js).toMatch(/^(?:true|"[\w-]*"|'[\w-]*'|[!=]==?|&&|\|\||[()\s])+$/);
+      return Boolean(new Function(`return (${js});`)());
+    };
+    const evenAfterAFailure = later.filter((s) => /always\(\)|failure\(\)/.test(String(s.if)));
+    expect(evenAfterAFailure.length).toBeGreaterThanOrEqual(2);
+    const guarded = { "steps.rerun_guard.outcome": "success" };
+    for (const s of evenAfterAFailure) {
+      expect(value(String(s.if)), String(s.name)).toBe(false);
+      // Not vacuous: a build that failed later on still saves what it fetched.
+      expect(value(String(s.if), guarded), String(s.name)).toBe(true);
+    }
+    // Every other step that saves needs a job without a failure.
+    const saves = later.filter((s) => /^actions\/cache/.test(String(s.uses)));
+    expect(saves.length).toBeGreaterThanOrEqual(4);
+    for (const s of saves) expect(s["continue-on-error"]).toBeUndefined();
+    expect(later.findIndex((s) => s.id === "rerun_guard")).toBeGreaterThanOrEqual(0);
+  });
+
   it("without the input every condition is what it was before", () => {
     // The skipped step has no output, so the guard is `'' != 'true'`.
     expect(later.map((s) => withoutNewOnlyGuard(s.if)).filter((c) => c !== undefined)).toEqual([

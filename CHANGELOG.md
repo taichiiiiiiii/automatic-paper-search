@@ -6,6 +6,16 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 依頼を Cloudflare で最後の確かめまで進める Workflow・見回り・公開しない練習の route（公開も GitHub への起動もできない。Refs #1108）
+
+- **訪問者の依頼の扱いは変わらない。** 受付はこの道をまだ使わない。起こせるのは運用者の `POST /api/theme-route/rehearsal/start`（`PUBLISHER_TOKEN`）だけで、`publish: false` はコードに書いてある。本文にテーマ名のほかの欄があれば断る。
+- Workflow（`ThemeRouteWorkflow`）は、事前の確かめ → A と V を起こす → 10 秒ごとに見る → 公開の確かめだけ → 止める → 行を閉じる、で終わる。GitHub へ渡す場面は `would_hand_over` と記録するだけで、何も起こさない。Worker の出し直しなどで途中の段が切れても、続きから動く。行を引き取られた Workflow は、何も止めずに終わる。
+- 見回り（2 本目の Cron、5 分ごと）は、10 分のあいだ動きの無い練習を引き取り、Workflow を終わらせ、Container を止めて行を閉じる。遮断器が開いたら `alert.yml` で 1 回知らせる。台帳に「知らせた」と記録できないときは、KV に覚えて、同じ知らせを 6 時間は繰り返さない。動くたびにログを 1 行残す。
+- 練習の行は台帳の中で別の名前を使い、「公開」や「GitHub へ渡す」の状態にはなれない。訪問者の件数の上限も数えない。同時に開ける依頼は、訪問者と合わせて 1 件。練習の番号を訪問者の形にして `GET /api/themes/status` などに渡しても、練習の行は見えず、動かせない。
+- 毎日の見張りに、止まった行・1 時間より古い開いた行・開いた遮断器を足した。
+- 台帳: 遮断器を開く内部の op `trip` は、同じ原因（理由と、依頼か run の番号）では 1 回しか開かない。見回りが同じ失敗を見続けても、知らせは増えず、運用者が閉じた遮断器も開き直さない。`trip` の 4 つの理由は「止まった」印では受けない。知らせの Issue に書く理由は、コードが記録したものだけ。
+- 本番 Worker に Workflow の binding と、pipeline の `RoutedRuns` への service binding が付いた。design 57 §19.9.3・§19.9.14、D-57-48。
+
 ### Added — 毎日の仕事は、毎日の Cron でだけ動かす（Refs #1108）
 
 - 本番 Worker は、毎日の Cron（`30 0 * * *`）のほかの Cron を記録だけして無視する。2 本目の Cron を足した後に前の版へ戻しても、毎日の仕事が何度も動かないようにする。今の動きは同じ。

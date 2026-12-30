@@ -415,7 +415,15 @@ describe("#1082: prod is open for the operator's publish job only", () => {
         "/prod-publish-call.ts",
         /["'`][./]+(publisher\/)?prod-publish-call(\.js|\.ts)?["'`]|runProdPublishCall\b/,
       ),
-    ).toEqual(["routes/publisher-jobs.ts"]);
+    ).toEqual(["routes/publisher-jobs.ts", "theme-route/drive.ts"]);
+    // #1108: the Workflow takes the check alone; the call that can `apply` stays
+    // the operator route's.
+    expect(reaching("/prod-publish-call.ts", /runProdPublishCall\b/)).toEqual([
+      "routes/publisher-jobs.ts",
+    ]);
+    expect(readFileSync(join(SRC, "theme-route/drive.ts"), "utf8")).toMatch(
+      /import \{ checkProdPublish \} from "\.\.\/publisher\/prod-publish-call\.js"/,
+    );
     // The 45-minute driver has no caller at all.
     expect(reaching("/prod-publish.ts", /driveProdPublish\b|prodPublishRerunnable\b/)).toEqual([]);
     const clientUsers = srcFiles(SRC)

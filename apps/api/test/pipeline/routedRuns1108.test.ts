@@ -267,7 +267,7 @@ const operatorSpec = (runId: string): PipelineRunSpec => ({
 
 // ------------------------------------------------------------ the surface
 
-describe("#1108: RoutedRuns has no URL and nobody binds it", () => {
+describe("#1108: RoutedRuns has no URL; only the production Worker binds it", () => {
   it("exposes start, status and stop over RPC and nothing else (no fetch)", () => {
     expect(Object.getOwnPropertyNames(RoutedRuns.prototype).sort()).toEqual([
       "constructor",
@@ -277,7 +277,7 @@ describe("#1108: RoutedRuns has no URL and nobody binds it", () => {
     ]);
   });
 
-  it("no wrangler config declares a route, a service binding to the pipeline Worker or the entrypoint", () => {
+  it("no other wrangler config declares a route, a service binding to the pipeline Worker or the entrypoint", () => {
     const configs = [
       ...readdirSync(apiRoot).filter((f) => /^wrangler.*\.jsonc$/.test(f)),
       "test/integration/wrangler.integration.jsonc",
@@ -286,13 +286,18 @@ describe("#1108: RoutedRuns has no URL and nobody binds it", () => {
     expect(configs).toContain("wrangler.jsonc");
     for (const f of configs) {
       const text = readFileSync(join(apiRoot, f), "utf8").replace(/^\s*\/\/.*$/gm, "");
+      // PR 5: the binding of the theme-route Workflow (wrangler-config.test.ts).
+      if (f === "wrangler.jsonc") {
+        expect(text.match(/RoutedRuns/g)).toHaveLength(1);
+        continue;
+      }
       expect(text, f).not.toMatch(/RoutedRuns/);
       expect(text, f).not.toMatch(/"service"\s*:\s*"paperpilot-pipeline"/);
       if (f === "wrangler.pipeline.jsonc") expect(text).not.toMatch(/"routes?"\s*:/);
     }
   });
 
-  it("no source but the pipeline Worker names it", () => {
+  it("no source but the pipeline Worker and the theme route names it", () => {
     const hits: string[] = [];
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -304,7 +309,14 @@ describe("#1108: RoutedRuns has no URL and nobody binds it", () => {
     };
     walk(join(apiRoot, "src"));
     expect(hits.length).toBeGreaterThan(0);
-    for (const h of hits) expect(h).toMatch(/^src\/pipeline\//);
+    for (const h of hits)
+      expect(h).toMatch(
+        /^src\/(pipeline\/|theme-route\/|(index|types|routes\/theme-rehearsal|lib\/rehearsal-ledger)\.ts$)/,
+      );
+    // The production Worker takes its types only, never its code.
+    expect(readFileSync(join(apiRoot, "src/theme-route/pair.ts"), "utf8")).toMatch(
+      /import type \{[^}]*\} from "\.\.\/pipeline\/routed-runs\.js"/,
+    );
     expect(readFileSync(join(apiRoot, "src/pipeline/routes.ts"), "utf8")).not.toMatch(/routed/i);
   });
 
@@ -582,6 +594,25 @@ describe("#1108: a Container that comes up late is still destroyed", () => {
     for (const s of [w.s0, w.s1]) s.state.slowBoot = false;
     expect(await w.routed.start(reqOf(3))).toMatchObject({ ok: true, a: { started: true } });
     expect(w.s0.state.alarm).toBe(Date.now() + 20 * MIN);
+  });
+
+  it("the next pair's alarms after a watched run do not stop its Containers", async () => {
+    const w = slow();
+    await w.routed.start(reqOf(1));
+    await run(w, T0 + 21 * MIN); // timed out, never seen running, still watched
+    expect(w.s0.record()).toMatchObject({ outcome: "timed_out" });
+    for (const s of [w.s0, w.s1]) Object.assign(s.state, { slowBoot: false, failDestroy: false });
+    const at = Date.now();
+    const before = [w.s0.state.destroys, w.s1.state.destroys];
+    expect(await w.routed.start(reqOf(2))).toMatchObject({ ok: true });
+    // The first run's 30-second watch would have looked many times by then.
+    for (const s of [w.s0, w.s1]) await s.object.alarm();
+    await run(w, at + 20 * MIN - 1);
+    for (const s of [w.s0, w.s1]) {
+      expect(s.state.running).toBe(true);
+      expect(s.record()?.endedAt).toBeUndefined();
+    }
+    expect([w.s0.state.destroys, w.s1.state.destroys]).toEqual(before);
   });
 
   it("an alarm during the next start waits for it at the usual pace", async () => {

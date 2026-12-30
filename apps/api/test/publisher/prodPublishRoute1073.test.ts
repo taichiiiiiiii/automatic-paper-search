@@ -33,6 +33,7 @@ import {
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
 import type { FetchLike } from "../../src/publisher/github-app.js";
 import {
+  checkProdPublish,
   type ProdPublishCallDeps,
   runProdPublishCall,
 } from "../../src/publisher/prod-publish-call.js";
@@ -801,6 +802,37 @@ describe("#1073: prod_publish_inspect reads only", () => {
     });
     expect(rows()).toBe(before);
     expect(refWrites()).toHaveLength(1);
+  });
+});
+
+describe("#1108: the check alone, as the Workflow calls it", () => {
+  it("answers like the dry run and writes nothing; `apply` is an unknown field", async () => {
+    seed();
+    const deps = {
+      publisher,
+      bucket: shadow,
+      config: publisherAppConfig(APP_ENV)!,
+      fetch: fetchImpl,
+      now: () => clock,
+    };
+    const id = "rehearsal-00000000-0000-4000-8000-000000000001";
+    expect(await checkProdPublish(deps, body({ request_id: id }) as never)).toMatchObject({
+      ok: false,
+      stage: "dry_run",
+      error: "dry_run",
+      plan: { base_tip: T },
+    });
+    expect(ops).toEqual(["prod_publish_inspect"]);
+    expect(repoWrites()).toEqual([]);
+    const before = outsideCalls();
+    for (const apply of [true, false])
+      expect(await checkProdPublish(deps, body({ apply }) as never)).toMatchObject({
+        stage: "input",
+        error: "invalid_body",
+      });
+    expect(outsideCalls()).toBe(before);
+    expect(shadow.calls).not.toContain("put");
+    expect(develop()).toBe(T);
   });
 });
 

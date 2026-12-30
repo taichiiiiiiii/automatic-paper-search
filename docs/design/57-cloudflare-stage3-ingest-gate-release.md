@@ -1622,6 +1622,19 @@ POST /api/themes … 今の確かめと件数の上限は同じ
 2. **先に Workflow の instance を `terminate()` する。** もう無い・終わっている、は成功。結果が分からなければ次の回。
 3. `applying` より前なら slot を止めて GitHub へ渡す。`applying` なら `runProdPublish` を 1 回だけ呼び、続きは次の回。`committed` ならサイトの一覧を 1 回見る。**ほかの段は動かし直さない**（段 7 が抜けたら、そのことを知らせる）。
 
+**実装（PR 5、`apps/api/src/theme-route/`）で決めたこと**
+
+- この版は練習だけを動かす。Workflow に渡す手は、Publisher の読むだけの op 1 つ、影のバケットの読み取り、`contents: read` の token だけ。公開の関数、書き込みの token、`GH_DISPATCH_PAT` は渡さない。
+- 練習の行は `inflight:~rehearsal:<slug>`。台帳の規則はそのまま使い、動けるのは `building` と `verified` までで、`end` で閉じる（`would_publish`・`would_hand_over`・`would_refuse`）。件数の上限と「続けて 3 件」は数えない。遮断器は共通。
+- 台帳が `state_mismatch` か `no_row` と答えたら、Workflow は slot も止めずに終わる。その組は引き取った側のもの。
+- 起動と停止は、落ち着くまで 10 秒おきに 18 回まで呼ぶ。止められなければ「止まった」印を付け、行は開けたままにする。
+- 見回りは `accepted` の行だけは、instance の終わりを確かめられなくても閉じる（まだ何も起こしておらず、古い epoch では先へ進めない）。ほかは、終わったと分かるまで slot も止めない。1 時間たっても終わらなければ印を付ける。
+- `trip` は原因（理由と、`request_id` か `run_id`）を遮断器の行に 50 件まで覚え、同じ原因には `changed: false` と答える。4 つの理由は `trip` だけが受け、`stuck` は `use_trip` で断る。
+- 知らせは、読んだ `seq` で先に起こし、起こせたらその `seq` を記録する。書く理由は `by: "auto"` のものだけで、無ければ決まった文にする。
+- 知らせは出たのに台帳へ記録できないときは、それをログに残し、CONFIG_KV に番号と時刻を書いて、同じ番号の知らせを 6 時間は繰り返さない（台帳と同じ DO には頼らない）。KV も読めなければ知らせる。
+- `scheduled()` の道は 3 つ: 見回りの Cron、毎日の Cron（`watchdog/cron.ts`）、それ以外は記録だけして何もしない。
+- 見回りが引き取るのは練習の行だけ。訪問者の行の引き取り、先端をもう一度見てから渡すこと、起動は PR 6。
+
 2 つ目の Cron を足す PR は、`wrangler-config.test.ts` の「Cron は 1 本だけ」と、`wrangler.jsonc` の「2 本目を足さない」の注記も直す（有料の枠では 1 アカウント 1,000 本まで。19.9.17）。
 
 #### 19.9.4 公開する経路を 1 つにする（D-57-49）
@@ -1975,7 +1988,7 @@ V は、T のコードが image と違えば `code_drift` で版を書かない�
 2. 待ちの途中で遮断器を開くと止まり、「渡すはずだった」記録が残る（練習では GitHub を起こさない）。
 3. image を古いままにした T で、Container を起こさずに終わる。
 4. 公開済みのテーマで `theme-on-demand.yml` を `new_only=true` で手で起こすと、生成の前に成功で終わり、develop が動かない（PR 1 の後ならいつでも）。
-5. **待ちの途中で本番 Worker を出し直し、続きから進むか、見回りが引き取る。** どちらにもならなければ 19.9.3 を直すまで PR 6 を merge しない。
+5. **待ちの途中で本番 Worker を出し直し、続きから進むか、見回りが引き取る。** 出し直しは、develop の一番新しい build の Workers Builds の「Retry build」で行う（同じ commit なので先端は動かない）。合格は `would_publish` か、10〜15 分後の `workflow_lost`。代わりに develop への merge で出し直したときは先端が T より進むので、`would_hand_over` / `not_fast_forward` も合格。**どの場合も、`a.run_id` が 1 つ、Container が 0 台、行が閉じていること。** そうならなければ 19.9.3 を直すまで PR 6 を merge しない。
 6. **違うテーマの練習を同時に 2 件**始めると、1 件だけが両方の slot を使い、2 件目は Container を起こさずに「GitHub へ渡すはずだった」で終わる。
 
 #### 19.9.16 本番に入れる手順・戻し方・オーナーが決めること

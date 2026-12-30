@@ -153,6 +153,26 @@ function endLine(o: ProdPublishCallOutcome): string {
   return `not published stage=${o.stage} error=${o.error}${item}`;
 }
 
+/**
+ * #1108: the check alone, for the Workflow. There is no `apply` to pass: a body
+ * with one is refused as an unknown field, and this function does not name the
+ * publish job.
+ */
+export async function checkProdPublish(
+  deps: Omit<ProdPublishCallDeps, "prodBucket" | "audit">,
+  body: ProdPublishInput,
+): Promise<ProdPublishCallOutcome & { ok: false }> {
+  let input: ProdPublishInput;
+  try {
+    input = parseProdPublishInput(body);
+  } catch (err) {
+    return { ok: false, stage: "input", error: codeOf(err).code, request_id: null };
+  }
+  return withoutKeys(
+    await dryRun({ ...deps, prodBucket: null }, input, PROD_PUBLISH_CHANNELS.includes("prod")),
+  );
+}
+
 interface Inspected {
   pointerBase: string | null;
   cursor: string | null;

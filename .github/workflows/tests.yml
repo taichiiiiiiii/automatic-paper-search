@@ -102,6 +102,10 @@ jobs:
           # operator's token reaches the job, the dry run only reads, and the
           # bundled DO refuses prod in every op but that job's.
           node apps/api/test/bundle/prod-scope.mjs "$out"
+          # #1108: the same bundle's theme-route Workflow and patrol, run to the
+          # end: a rehearsal never publishes and never starts a theme build.
+          grep -q 'ThemeRouteWorkflow' "$bundle"
+          node apps/api/test/bundle/theme-route.mjs "$out"
 
       - name: Build web
         # Before the tests (H2/M5 of the P5 tier-A review, moved up from
