@@ -66,7 +66,7 @@ describe("#1108: the new_only input and the stop before the generation", () => {
           JSON.stringify(over[path] ?? (output ? "" : id === "new_only" ? "failure" : "skipped")),
         )
         .replace(/always\(\)/g, "true");
-      expect(js).toMatch(/^(?:true|"[\w-]*"|[!=]==?|&&|\|\||[()\s])+$/);
+      expect(js).toMatch(/^(?:true|"[\w-]*"|'[\w-]*'|[!=]==?|&&|\|\||[()\s])+$/);
       return Boolean(new Function(`return (${js});`)());
     };
     const evenAfterAFailure = later.filter((s) => /always\(\)|failure\(\)/.test(String(s.if)));
