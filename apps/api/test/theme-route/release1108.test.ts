@@ -1,7 +1,7 @@
 // #1108 PR 6 (design 57 §19.9.8 condition 1): which GitHub run releases a held
 // canary, by the operator's route over the real ledger.
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app.js";
 import { productionThemeRouteBackend, QuotaCounter } from "../../src/durable/quota-object.js";
 import { patReader } from "../../src/theme-route/github.js";
@@ -27,10 +27,18 @@ const item = (path: string, id: string, over = {}) => ({
   ...over,
 });
 
+const T0 = Date.parse("2027-02-01T09:00:00Z");
+const MIN = 60_000;
+let logs: string[];
 let github: Record<string, unknown>;
 let manifest: Record<string, unknown>;
 let state: FakeDoState;
+afterEach(() => {
+  vi.useRealTimers();
+});
 beforeEach(() => {
+  vi.useFakeTimers({ now: T0, toFake: ["Date"] });
+  logs = [];
   github = {
     "/actions/runs/7": {
       path: ".github/workflows/tests.yml",
@@ -82,7 +90,7 @@ async function held() {
   const setting = { v: 1, mode: "canary", slugs: ["alpha-net"] };
   await ledger("take", { ...own, slug: "alpha-net", theme: "Alpha Net", setting });
   await ledger("move", { ...own, from: "accepted", to: "building", t: T, tree: TREE });
-  const version = { version_id: "v-1", manifest_key: KEY };
+  const version = { version_id: "v-1", manifest_key: KEY, started_at: T0 };
   await ledger("move", { ...own, from: "building", to: "verified", ...version });
   return ledger;
 }
@@ -93,6 +101,7 @@ async function release(body: unknown = { request_id: ID, tests_run_id: 7 }) {
       throw new Error("not used");
     },
     themeRoute: () => productionThemeRouteBackend(ns()),
+    log: (line) => logs.push(line),
     releaseProblem: (env, version, runId) =>
       releaseProblem(
         {
@@ -189,10 +198,14 @@ describe("release", () => {
   });
 
   it.each([
-    ["an unknown run", () => delete github[RUN]],
-    ["a cut-off tree", () => edit(TREE_PATH, { truncated: true })],
-    ["another version's manifest", () => Object.assign(manifest, { version_id: "v-2" })],
-  ])("can not be checked: %s", async (_name, change) => {
+    ["an unknown run", () => delete github[RUN], "github_404"],
+    ["a cut-off tree", () => edit(TREE_PATH, { truncated: true }), "tree_incomplete"],
+    [
+      "another version's manifest",
+      () => Object.assign(manifest, { version_id: "v-2" }),
+      "manifest_of_another",
+    ],
+  ])("can not be checked: %s", async (_name, change, code) => {
     await held();
     change();
     expect(await release()).toEqual({
@@ -200,6 +213,37 @@ describe("release", () => {
       body: { ok: false, error: "tests_unreadable" },
     });
     expect(await hold()).toBe(true);
+    // The answer does not say whether it is the token or the manifest: the log does.
+    expect(logs).toEqual([`theme-route release: tests_unreadable (${code})`]);
+  });
+
+  it("not after the patrol took the row over: that one goes to GitHub", async () => {
+    const ledger = await held();
+    vi.setSystemTime(T0 + 10 * MIN);
+    const seen = { request_id: ID, epoch: 1, state: "verified", heartbeat_at: T0 };
+    expect((await ledger("takeover", seen)).body).toMatchObject({ ok: true, epoch: 2 });
+    expect(await release()).toEqual({
+      status: 409,
+      body: { ok: false, error: "not_waiting", state: "verified", epoch: 2 },
+    });
+    expect(await hold()).toBe(true);
+  });
+
+  it("not in the last 2 of the 30 minutes since A's start: the publish would refuse it", async () => {
+    await held();
+    for (const late of [28 * MIN, 29 * MIN + 50_000, 31 * MIN]) {
+      vi.setSystemTime(T0 + late);
+      expect(await release()).toEqual({
+        status: 409,
+        body: { ok: false, error: "too_late", state: "verified", started_at: T0 },
+      });
+      expect(await hold()).toBe(true);
+    }
+    vi.setSystemTime(T0 + 28 * MIN - 1);
+    expect(await release()).toMatchObject({ status: 200, body: { changed: true } });
+    // A repeat of what was done in time is not "too late".
+    vi.setSystemTime(T0 + 29 * MIN);
+    expect(await release()).toMatchObject({ status: 200, body: { changed: false } });
   });
 
   it("only a row that waits, and only these two fields", async () => {

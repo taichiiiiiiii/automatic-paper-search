@@ -5,7 +5,6 @@
 //
 // A green build of the theme says nothing here: only the site's own list counts.
 
-import type { RouteRowView } from "./handoff.js";
 import {
   type HandDeps,
   LOST,
@@ -14,6 +13,7 @@ import {
   type Own,
   ownRow,
   type Pass,
+  type RouteRowView,
   trip,
 } from "./handoff.js";
 
@@ -24,6 +24,8 @@ export interface SiteDeps extends HandDeps {
 
 export const VISIBLE_LIMIT_MS = 30 * 60_000;
 export const PAGES_MISSING_MS = 5 * 60_000;
+/** A release that ended green is on the site by then, unless it deployed nothing. */
+export const PAGES_GREEN_MS = 5 * 60_000;
 /** A run just started may not be listed yet. */
 const START_SETTLE_MS = 3 * 60_000;
 /** A commit reaches develop, and its push starts pages.yml, before the row says so. */
@@ -35,16 +37,16 @@ export async function watchSite(
   deps: SiteDeps,
   own: Own,
   { pages } = { pages: true },
-): Promise<Pass & { row?: RouteRowView }> {
+): Promise<Pass> {
   const row = await ownRow(deps, own);
   if (row === null) return LOST;
-  if (row.state === "visible") return { to: "visible", row };
+  if (row.state === "visible") return { to: "visible" };
   if (row.state !== "committed") return LOST;
   const { request_id, epoch, slug } = own;
   const alive = await deps.ledger("heartbeat", { request_id, epoch, state: "committed" });
   if (alive.body.ok !== true) return LOST;
   if (await deps.onSite(slug).catch(() => false))
-    return (await moveRow(deps, own, "committed", "visible")) ? { to: "visible", row } : LOST;
+    return (await moveRow(deps, own, "committed", "visible")) ? { to: "visible" } : LOST;
   // A person looks at it now; the site's list closes the row by itself.
   if (row.stuck) return { to: "stuck" };
 
@@ -62,7 +64,8 @@ export async function watchSite(
   return { to: "wait", for: "site" };
 }
 
-/** Starts pages.yml when no run has the commit, and once more after one failure. */
+/** Starts pages.yml when no run has the commit, and once more after one failure or
+ * after a green run that deployed nothing (a release skipped as stale is green). */
 async function pagesFailedTwice(deps: SiteDeps, own: Own, row: RouteRowView): Promise<boolean> {
   const since = row.moved_at ?? row.accepted_at;
   const { commit } = row;
@@ -79,10 +82,19 @@ async function pagesFailedTwice(deps: SiteDeps, own: Own, row: RouteRowView): Pr
     if (deps.now() - since >= PAGES_MISSING_MS) await startPages(deps, own, row, "pages_start");
     return false;
   }
-  // Running, or done and on its way to the site.
-  if (!failures.includes(newest)) return false;
+  if (!failures.includes(newest)) {
+    // Running, or done and on its way to the site.
+    if (
+      newest.conclusion === "success" &&
+      deps.now() - newest.updated_at > PAGES_GREEN_MS &&
+      row.marks?.pages_rerun === undefined
+    )
+      await startPages(deps, own, row, "pages_rerun");
+    return false;
+  }
   if (failures.length >= 2) {
-    await trip(deps, own, "pages_failed_twice", newest.id);
+    // The caller marks the row next, and that tells the owner of both at once.
+    await trip(deps, own, "pages_failed_twice", newest.id, { tell: false });
     return true;
   }
   await startPages(deps, own, row, "pages_rerun");

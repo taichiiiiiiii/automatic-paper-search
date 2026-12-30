@@ -28,6 +28,8 @@ export const GITHUB_ROUTE: ThemeRouteSetting = { v: 1, mode: "github" };
 
 const MAX_CANARY_SLUGS = 10;
 const MAX_SLUG_LENGTH = 64;
+/** The visitor's quota is charged by then: a KV that hangs reads as `github`. */
+export const KEY_READ_TIMEOUT_MS = 2_000;
 
 const hasOnly = (value: object, keys: readonly string[]) =>
   Object.keys(value).every((key) => keys.includes(key));
@@ -56,7 +58,7 @@ export async function readThemeRoute(
 ): Promise<{ setting: ThemeRouteSetting; key: ThemeRouteKeyState }> {
   let raw: string | null;
   try {
-    raw = await kv.get(KV_KEY_THEME_ROUTE);
+    raw = await withTimeout(kv.get(KV_KEY_THEME_ROUTE), KEY_READ_TIMEOUT_MS);
   } catch {
     return { setting: GITHUB_ROUTE, key: "unreadable" };
   }

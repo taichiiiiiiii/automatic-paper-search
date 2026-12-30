@@ -19,9 +19,10 @@ import {
 import type { ReleaseBucket } from "./publisher/shadow-build.js";
 import type { RehearsalBindings } from "./routes/theme-rehearsal.js";
 import type { VisitorRoute } from "./routes/themes.js";
-import { patReader } from "./theme-route/github.js";
+import { patReader, withDeadline } from "./theme-route/github.js";
 import { handOff } from "./theme-route/handoff.js";
 import type { RoutedRunsService } from "./theme-route/pair.js";
+import { checkPat } from "./theme-route/pat-check.js";
 import { PATROL_CRON, runPatrol, terminate } from "./theme-route/patrol.js";
 import { releaseProblem } from "./theme-route/release.js";
 import type { VisitorParams } from "./theme-route/visitor.js";
@@ -49,6 +50,9 @@ export { ThemeRouteWorkflow } from "./theme-route/workflow.js";
 // worker/index.ts: a bare method reference would detach `this` from
 // workerd's JSG-wrapped global fetch and can throw "Illegal invocation".
 const globalFetch = (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init);
+
+/** #1108: GitHub calls of the theme route, each with a time limit. */
+const routeFetch = withDeadline(globalFetch) as typeof fetch;
 
 function themeRouteLedger(env: Env) {
   if (!env.QUOTA) {
@@ -93,11 +97,11 @@ async function patrol(env: Env): Promise<void> {
       ...bindings,
       rehearsals,
       ledger: themeRouteLedger(env),
-      alert: async (summary) =>
+      alert: async (summary, status = "problem") =>
         env.DISPATCH_MODE === "live" &&
         (
-          await dispatchWorkflowFile(globalFetch, env, ALERT_WORKFLOW_FILE, {
-            status: "problem",
+          await dispatchWorkflowFile(routeFetch, env, ALERT_WORKFLOW_FILE, {
+            status,
             summary,
           })
         ).ok,
@@ -135,10 +139,11 @@ const app = createApp({
   visitorRoute,
   releaseProblem: (env, version, runId) =>
     releaseProblem(
-      { github: patReader(env, globalFetch), bucket: env.RELEASES_BUCKET as ReleaseBucket },
+      { github: patReader(env, routeFetch), bucket: env.RELEASES_BUCKET as ReleaseBucket },
       version,
       runId,
     ),
+  patCheck: (env, startTests) => checkPat(env, routeFetch, startTests, Date.now),
   rehearsal: rehearsalBindings,
   // #742: only reached after the PACER_ENABLED flag and the bearer check.
   pacer: (env: Env) => {

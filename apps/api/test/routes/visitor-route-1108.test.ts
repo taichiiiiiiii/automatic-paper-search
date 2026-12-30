@@ -21,7 +21,10 @@ const ORIGIN = "https://site.test";
 const ID = (n: number) => `theme-${String(n).repeat(8)}-1111-4111-8111-111111111111`;
 const CLOUDFLARE = '{"v":1,"mode":"cloudflare"}';
 
-function world(key: string | null, over: { mode?: string; ledger?: ThemeRouteBackend } = {}) {
+function world(
+  key: string | null,
+  over: { mode?: string; ledger?: ThemeRouteBackend; keyHangs?: true } = {},
+) {
   const state = new FakeDoState();
   const ns = namespaceOf(new QuotaCounter(state.asState(), {}));
   const ledger = productionThemeRouteBackend(ns);
@@ -74,6 +77,7 @@ function world(key: string | null, over: { mode?: string; ledger?: ThemeRouteBac
     CONFIG_KV: {
       get: async (name: string) => {
         if (name === "theme_route") w.keyReads += 1;
+        if (name === "theme_route" && over.keyHangs) return new Promise<never>(() => {});
         return (
           { origin_allowlist: JSON.stringify([ORIGIN]), accepting: "true", theme_route: key }[
             name
@@ -228,6 +232,13 @@ describe("what fails on the way", () => {
       expect(w.logs.join()).not.toContain("secret");
       expect(w.logs).toHaveLength(handOverFails ? 2 : 1);
     }
+  });
+
+  it("the key does not answer: after 2 seconds, exactly today's GitHub start", async () => {
+    const w = world(CLOUDFLARE, { keyHangs: true });
+    expect(await w.post("Alpha Net")).toEqual(queued("alpha-net"));
+    expect(w.dispatches).toEqual([{ theme: "Alpha Net", request_id: ID(1) }]);
+    expect(w.created).toEqual([]);
   });
 
   it("the key says github but the in-flight ledger does not answer: new_only", async () => {

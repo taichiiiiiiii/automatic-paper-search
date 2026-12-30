@@ -10,7 +10,7 @@ import type { ReleaseBucket } from "../publisher/shadow-build.js";
 import type { Env } from "../types.js";
 import type { WatchdogKv } from "../watchdog/scheduled.js";
 import { type AlertDeps, tellBreaker } from "./breaker-alert.js";
-import { gitHubHands } from "./github.js";
+import { gitHubHands, withDeadline } from "./github.js";
 import type { PublishDeps } from "./publish.js";
 import type { SiteDeps } from "./site.js";
 
@@ -36,12 +36,13 @@ export function visitorHands(
   const { QUOTA, PUBLISHER, RELEASES_BUCKET, PROD_RELEASES_BUCKET } = env;
   if (!QUOTA || !PUBLISHER || !RELEASES_BUCKET || !PROD_RELEASES_BUCKET)
     throw new TypeError("a binding of the theme route is missing");
-  const fetchImpl: Fetch = (input, init) => fetch(input, init);
+  const fetchImpl: Fetch = withDeadline((input, init) => fetch(input, init));
   const shadow = RELEASES_BUCKET as ReleaseBucket;
   const ledger = productionThemeRouteBackend(QUOTA);
   const github = gitHubHands(env, config, fetchImpl, Date.now);
   const log = (line: string) => console.log(line);
-  const alert = (summary: string) => github.start("alert.yml", { status: "problem", summary });
+  const alert: AlertDeps["alert"] = (summary, status = "problem") =>
+    github.start("alert.yml", { status, summary });
   const kv = env.CONFIG_KV as unknown as WatchdogKv;
   return {
     ledger,

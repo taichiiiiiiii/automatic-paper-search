@@ -157,7 +157,7 @@ export class Engine {
       const step: StepRunner = {
         do: async <T>(
           name: string,
-          config: { retries: { limit: number } },
+          config: { retries: { limit: number; delay: number } },
           work: () => Promise<T>,
         ) => {
           if (this.saved.has(name)) return this.saved.get(name) as T;
@@ -181,7 +181,7 @@ export class Engine {
               return value;
             } catch (error) {
               if (attempt === config.retries.limit) throw error;
-              vi.setSystemTime(Date.now() + 5_000);
+              vi.setSystemTime(Date.now() + config.retries.delay);
             }
           }
         },
@@ -308,6 +308,7 @@ export function createWorld() {
       });
   };
   const alerts: string[] = [];
+  const alertKinds: string[] = [];
   const kv = new Map<string, string>();
   const instances = new Map<string, { status: string; terminate?: () => void }>();
   const patrolDeps: PatrolDeps = {
@@ -328,8 +329,9 @@ export function createWorld() {
         };
       },
     },
-    alert: async (summary) => {
+    alert: async (summary, status = "problem") => {
       alerts.push(summary);
+      alertKinds.push(status);
       return true;
     },
     kv: {
@@ -352,6 +354,7 @@ export function createWorld() {
     row,
     goodPair,
     alerts,
+    alertKinds,
     kv,
     instances,
     patrolDeps,

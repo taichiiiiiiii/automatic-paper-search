@@ -12,7 +12,8 @@
 //    a cut instance, the patrol and a late instance call the same functions;
 //  - when the row belongs to someone else, or a person has to look, it ends.
 
-import { startFollowUp, testsOf } from "./after.js";
+import { FOLLOW_UP_STEP, startFollowUp, tellTestsUnknown, testsOf, testsSettled } from "./after.js";
+import type { AlertDeps } from "./breaker-alert.js";
 import {
   type BuildDeps,
   type BuildParams,
@@ -23,7 +24,7 @@ import {
   type StepConfig,
   type StepRunner,
 } from "./drive.js";
-import { handOff, markStuck, type Own, ownRow, type Pass, trip, type Why } from "./handoff.js";
+import { handOff, markStuck, type Own, ownRow, type Pass, type Why } from "./handoff.js";
 import { type PublishDeps, publishOnce } from "./publish.js";
 import { type SiteDeps, watchSite } from "./site.js";
 
@@ -31,7 +32,7 @@ export interface VisitorParams extends BuildParams {
   publish: true;
 }
 /** `build`: the read-only hands of the shared part. */
-export interface VisitorDeps extends PublishDeps, SiteDeps {
+export interface VisitorDeps extends PublishDeps, SiteDeps, Pick<AlertDeps, "alert"> {
   build: BuildDeps;
 }
 export type VisitorResult = { outcome: Pass["to"] };
@@ -51,7 +52,8 @@ export const HOLD_LIMIT_MS = 30 * 60_000;
 const MAX_PASSES = 90;
 const MAX_LOOKS = 400;
 export const TESTS_WAIT_MS = 60_000;
-const TESTS_LOOKS = 45;
+/** All of them are over before the patrol looks (patrol-visitor.ts `TESTS_LATE_MS`). */
+const TESTS_LOOKS = 35;
 
 export async function driveVisitor(
   step: StepRunner,
@@ -111,10 +113,9 @@ export async function driveVisitor(
 
   for (let n = 1; pass.to === "committed" && n <= MAX_LOOKS; n += 1) {
     if (n > 1) await step.sleep(`visible-${n}-wait`, LOOK_MS);
-    const seen = await attempt(`visible-${n}`, async () => {
-      const { row: _row, ...p } = await watchSite(deps, own, { pages: n % PAGES_EVERY === 1 });
-      return p as Pass;
-    });
+    const seen = await attempt(`visible-${n}`, () =>
+      watchSite(deps, own, { pages: n % PAGES_EVERY === 1 }),
+    );
     if (seen.to !== "wait") pass = seen;
   }
   if (pass.to === "visible") await after(step, deps, own);
@@ -164,7 +165,7 @@ async function after(step: StepRunner, deps: VisitorDeps, own: Own): Promise<voi
         : null;
     });
     if (at === null) return;
-    await step.do("after-rebuild", STEP, () => startFollowUp(deps, own, at.since));
+    await step.do("after-rebuild", FOLLOW_UP_STEP, () => startFollowUp(deps, own, at.since));
     await step.do("after-tests", STEP, async () => {
       if ((await testsOf(deps.github, at.commit, at.since)) !== "none") return;
       if (!(await deps.github.start("tests.yml", {}))) throw new Error("tests not started");
@@ -175,14 +176,12 @@ async function after(step: StepRunner, deps: VisitorDeps, own: Own): Promise<voi
     });
     for (let n = 1; n <= TESTS_LOOKS; n += 1) {
       await step.sleep(`tests-${n}-wait`, TESTS_WAIT_MS);
-      const over = await step.do(`tests-${n}`, STEP, async () => {
-        const now = await testsOf(deps.github, at.commit, at.since);
-        if (typeof now === "object")
-          await trip(deps, own, "tests_failed_after_publish", now.failed);
-        return now === "passed" || typeof now === "object";
-      });
-      if (over) return;
+      const known = await step.do(`tests-${n}`, STEP, () =>
+        testsSettled(deps, own, at.commit, at.since),
+      );
+      if (known) return;
     }
+    await step.do("tests-unknown", STEP, () => tellTestsUnknown(deps, own));
   } catch {
     deps.log(`theme-route ${request_id}: follow-up failed`);
   }

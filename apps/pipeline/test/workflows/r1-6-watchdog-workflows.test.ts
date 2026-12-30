@@ -1,7 +1,7 @@
 /**
  * R1-6 (design 50 P1-1/P1-4, design 52 §8) workflow contracts:
  *  - alert.yml: dispatch-only, develop-only, issues: write only, no
- *    checkout and no secrets; inputs `status` (problem|resolved) and
+ *    checkout and no secrets; inputs `status` (problem|resolved|note) and
  *    `summary` reach the shell only via env; one open `watchdog` issue is
  *    commented on rather than a new one opened each time;
  *  - conference-watch.yml: dispatch-only (the Worker cron is the clock —
@@ -12,7 +12,9 @@
  *  - the Worker (apps/api/src/watchdog) names these exact files and every
  *    workflow it watches exists.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getRepoRoot } from "@paperpilot/core";
 import { describe, expect, it } from "vitest";
@@ -35,7 +37,7 @@ describe("alert.yml (R1-6)", () => {
   const doc = readWorkflow("alert.yml");
   const issue = job(doc, "issue");
 
-  it("is workflow_dispatch only with status (problem|resolved), summary and an optional channel", () => {
+  it("is workflow_dispatch only with status (problem|resolved|note), summary and an optional channel", () => {
     expect(Object.keys(doc.on)).toEqual(["workflow_dispatch"]);
     const inputs = doc.on.workflow_dispatch.inputs;
     expect(Object.keys(inputs).sort()).toEqual(["channel", "status", "summary"]);
@@ -44,7 +46,7 @@ describe("alert.yml (R1-6)", () => {
     expect(inputs.channel.default).toBe("watchdog");
     expect(inputs.channel.options).toEqual(["watchdog", "prod-e2e", "post-publish"]);
     expect(inputs.status.type).toBe("choice");
-    expect(inputs.status.options).toEqual(["problem", "resolved"]);
+    expect(inputs.status.options).toEqual(["problem", "resolved", "note"]);
     expect(inputs.summary.required).toBe(true);
   });
 
@@ -76,6 +78,46 @@ describe("alert.yml (R1-6)", () => {
     // the body @mentions the owner so GitHub sends a participating (e-mail) notification
     expect(s.env.OWNER).toBe("${{ github.repository_owner }}");
     expect(run).toContain("@%s");
+  });
+
+  // #1108: the step itself, with a `gh` that only writes down what it is asked.
+  it.each([
+    ["note", "", []],
+    ["note", "12", ["issue comment 12"]],
+    ["problem", "", ["label create watchdog", "issue create --title"]],
+    ["problem", "12", ["issue comment 12"]],
+    ["resolved", "", []],
+    ["resolved", "12", ["issue comment 12", "issue close 12"]],
+  ])("status %s with the open issue `%s`: %j", (status, open, asked) => {
+    const dir = mkdtempSync(join(tmpdir(), "alert-"));
+    try {
+      const calls = join(dir, "calls");
+      writeFileSync(
+        join(dir, "gh"),
+        `#!/bin/bash\nif [ "$2" = list ]; then echo "$OPEN"; else echo "$1 $2 $3" >> "$CALLS"; fi\n`,
+        { mode: 0o755 },
+      );
+      writeFileSync(calls, "");
+      const r = spawnSync("bash", ["-c", issue.steps[0].run as string], {
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          RUNNER_TEMP: dir,
+          CALLS: calls,
+          OPEN: open,
+          STATUS: status,
+          SUMMARY: "x",
+          CHANNEL: "watchdog",
+          OWNER: "o",
+          RUN_URL: "u",
+        },
+      });
+      expect(r.status).toBe(0);
+      const got = readFileSync(calls, "utf8").split("\n").filter(Boolean);
+      expect(got).toEqual(asked);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

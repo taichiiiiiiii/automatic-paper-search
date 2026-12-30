@@ -25,6 +25,7 @@ import {
   type RouteParams,
   type StepRunner,
 } from "./drive.js";
+import { withDeadline } from "./github.js";
 import type { RoutedRunsService } from "./pair.js";
 import { driveVisitor, type VisitorParams, type VisitorResult } from "./visitor.js";
 import { visitorHands } from "./visitor-deps.js";
@@ -63,7 +64,7 @@ export function driveDeps(env: Env): DriveDeps {
     config: appConfig(env),
     publisher: inspectOnly(productionPublisherBackend(PUBLISHER)),
     bucket: readOnly(RELEASES_BUCKET as ReleaseBucket),
-    fetch: (input, init) => fetch(input, init),
+    fetch: withDeadline((input, init) => fetch(input, init)),
     now: Date.now,
     log: (line) => console.log(line),
   };
