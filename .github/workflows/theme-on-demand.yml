@@ -119,7 +119,7 @@ jobs:
       # is skipped by the output, the always() ones included: nothing was
       # restored, so nothing may be saved. No pnpm yet, so the slug is made
       # here; pinned to themeSlug() by i1108-new-only.test.ts.
-      - name: Stop when develop already has the theme (new_only, #1108)
+      - name: Stop when develop already has the theme (#1108)
         id: new_only
         if: inputs.new_only == true
         env:
