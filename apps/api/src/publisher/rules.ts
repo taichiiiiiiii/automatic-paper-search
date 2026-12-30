@@ -337,6 +337,14 @@ export interface RequestRow {
   published_version_id: string | null;
   /** #990 1: `request_commit_superseded_by_ingest` was raised for this request (once). */
   superseded_alerted?: boolean;
+  /**
+   * #1108: a visitor's request of the Cloudflare route. When it fails it goes on
+   * to GitHub, so its end needs no operator (`failRequest`). Set when the request
+   * is recorded, by whichever caller records it first; never added later.
+   */
+  hand_over?: true;
+  /** #1108: why such a request failed (a code), for the hand-over. */
+  failure?: string;
 }
 
 export interface TimingRow {
@@ -870,6 +878,30 @@ function setRequestStatus(
 }
 
 /**
+ * #1108: the publish job refused the proof itself (V's records, the files or
+ * their digests do not fit together, or a run is used twice). Also told for a
+ * request that goes on to GitHub: it says something is wrong with the route, not
+ * with one theme. An expired request and one that failed before are ordinary.
+ */
+export const PROOF_REFUSAL_RE =
+  /^prod_publish:(?:verify_(?!request_expired$|request_failed$)|verdict_|object_|manifest_invalid$|replay_release$|too_large$)/;
+
+/** #1108: this end calls no operator: GitHub builds the theme next. */
+function goesOn(
+  s: PublisherState,
+  item: Pick<QueueItem, "channel" | "request_id">,
+  why: string,
+): boolean {
+  const rid = item.request_id;
+  return (
+    item.channel === "prod" &&
+    rid !== null &&
+    s.requests[rid]?.hand_over === true &&
+    !PROOF_REFUSAL_RE.test(why)
+  );
+}
+
+/**
  * #1067 (the #1072 review): a publish item's request ends failed. On prod the
  * watchdog issue is told, once per request whatever ended it (the DO's alert
  * of the caller stays as it is). `why`: a code, never free text. A request a
@@ -884,6 +916,10 @@ function failRequest(
   const rid = item.request_id;
   setRequestStatus(s, rid, "failed", now);
   if (item.channel !== "prod" || rid === null || s.requests[rid]?.status !== "failed") return;
+  const request = s.requests[rid]!;
+  if (request.hand_over === true)
+    request.failure = why.replace(/[^A-Za-z0-9_:.-]/g, "_").slice(0, 120);
+  if (goesOn(s, item, why)) return;
   tellWatchdog(
     s,
     now,
@@ -900,6 +936,8 @@ export interface EnqueueRequest {
   channel: Channel;
   request_id?: string | null;
   payload?: Record<string, unknown>;
+  /** #1108: only with `enqueue_container` of a prod publish (RequestRow.hand_over). */
+  hand_over?: true;
 }
 
 function pendingOf(s: PublisherState, channel: Channel, kind: JobKind): QueueItem[] {
@@ -1054,6 +1092,14 @@ export function enqueue(
   if (!container && looksLikeContainerJob(req.kind, req.request_id, payload)) {
     return refuse(400, "container_job_internal_only");
   }
+  // #1108: the operator's `enqueue` can not silence a failure.
+  const marked = req.hand_over !== undefined;
+  if (
+    marked &&
+    !(container && req.kind === "publish" && req.channel === "prod" && req.hand_over === true)
+  ) {
+    return refuse(400, "hand_over_internal_only");
+  }
   switch (req.kind) {
     case "rollback":
       return refuse(400, "use_rollback_operation");
@@ -1148,6 +1194,7 @@ export function enqueue(
           failed_at: ctx.now,
           published_at: null,
           published_version_id: null,
+          ...(marked ? { hand_over: true as const } : {}),
         };
         alert(s, ctx.now, "future_event_time", req.channel, `${requestId} ${eventTime}`);
         const failed = { channel: req.channel, request_id: requestId };
@@ -1161,6 +1208,7 @@ export function enqueue(
         failed_at: null,
         published_at: null,
         published_version_id: null,
+        ...(marked ? { hand_over: true as const } : {}),
       };
       s.timings[requestId] = {
         request_id: requestId,
@@ -1217,7 +1265,8 @@ function backToPending(s: PublisherState, item: QueueItem, now: number, outcome:
       markRollbackStuck(s, item, now, `${outcome}: attempts exhausted`);
       return;
     }
-    alert(s, now, "job_failed", item.channel, `${item.kind} ${item.item_id}: ${outcome}`);
+    if (!goesOn(s, item, outcome))
+      alert(s, now, "job_failed", item.channel, `${item.kind} ${item.item_id}: ${outcome}`);
     if (item.kind === "publish") failRequest(s, item, now, `${outcome}:attempts_exhausted`);
     if (item.kind === "rollback") markRollbackStuck(s, item, now);
     return;
@@ -1326,6 +1375,8 @@ function settleProdRequests(s: PublisherState, now: number): void {
     if (now - since < PROD_REQUEST_STRAND_MS) continue;
     finish(s, item, "failed", "request_expired", now);
     failRequest(s, item, now, "prod_request_expired");
+    // #1108: such a request goes on to GitHub by itself.
+    if (goesOn(s, item, "prod_request_expired")) continue;
     alert(s, now, "prod_request_expired", "prod", `${rid ?? item.item_id} (${item.item_id})`);
   }
   announceUnresolvedProdCommits(s, now);
@@ -1774,7 +1825,23 @@ export function prodPublishInspect(
     },
     unattributable_since: s.unattributable.prod?.since ?? null,
     reverted_tip: s.reverted_tips.prod?.tip ?? null,
+    ...(request?.hand_over === true ? { routed: routedStanding(s, request) } : {}),
   });
+}
+
+/** #1108: what a hand-over has to know beyond `request_status` and `in_flight`. */
+function routedStanding(s: PublisherState, request: RequestRow) {
+  const mine = Object.values(s.versions).filter(
+    (v) => v.channel === "prod" && v.request_id === request.request_id,
+  );
+  const landed = mine.find((v) => v.committed_at !== null);
+  return {
+    failure: request.failure ?? null,
+    /** The commit that is on develop for it, whatever became of the version. */
+    commit: landed?.publisher_commit ?? null,
+    superseded: mine.some((v) => v.state === "superseded" && v.flipped_at === null),
+    unresolved: mine.some((v) => v.state === "committing" && v.unresolved_alerted_at !== undefined),
+  };
 }
 
 /** The lease of one claimable item (shared by `claim` and `claim_request`). */
@@ -3751,7 +3818,8 @@ export function done(
         const what = `${item.kind} ${item.item_id}${f ? ` ${f.gate} ${f.slug}` : ""}${stopNote}`;
         // #1067 (the #1069 review L5): one alert for a prod rollback, `rollback_stuck`.
         if (prodRollbackReverting(s, item)) markRollbackStuck(s, item, now, `failed: ${what}`);
-        else alert(s, now, "job_failed", item.channel, clip(what));
+        else if (item.kind !== "publish" || !goesOn(s, item, f?.gate ?? "failed"))
+          alert(s, now, "job_failed", item.channel, clip(what));
       }
       if (item.kind === "publish") failRequest(s, item, now, clip(f?.gate ?? "failed"));
       if (item.kind === "rollback") markRollbackStuck(s, item, now);

@@ -1,9 +1,12 @@
-// #1108 (design 57 §19.9.3, D-57-48): one request, step by step: look, start A
-// and V, wait, check, stop, close the row. PR 5 runs REHEARSALS only:
+// #1108 (design 57 §19.9.3, D-57-48): one request, step by step, up to the
+// verified release: look, start A and V, wait, check, stop (`createBuild`). A
+// visitor's request goes on in visitor.ts. A REHEARSAL (`driveRequest`) ends
+// here, by closing its row:
 //
-//  - `publish` is the literal `false` (workflow.ts) and there is no step after
-//    the check. This module gets no publish function, no write token, no write
-//    access to a bucket and no way to start a GitHub workflow (DriveDeps);
+//  - `publish` is the literal `false` and there is no step after the check. This
+//    module gets no publish function, no write token, no write access to a bucket
+//    and no way to start a GitHub workflow (BuildDeps), and it does not import
+//    visitor.ts;
 //  - "hand over to GitHub" is a word in the ledger row (`would_hand_over`).
 //
 // Every step may be cut off and run again, on a new Worker version too (each
@@ -20,13 +23,9 @@
 //  - nothing kept between steps comes from anywhere but step results.
 
 import type { PublisherBackend } from "../durable/publisher-object.js";
-import type {
-  RefusalReason,
-  RehearsalBackend,
-  RehearsalOp,
-  RehearsalResult,
-} from "../lib/rehearsal-ledger.js";
-import type { HandoffReason } from "../lib/route-ledger.js";
+import type { CloudflareOpenPhase } from "../lib/inflight.js";
+import type { RefusalReason, RehearsalBackend, RehearsalResult } from "../lib/rehearsal-ledger.js";
+import type { HandoffReason, RouteReply } from "../lib/route-ledger.js";
 import type { PublisherAppConfig } from "../publisher/app-config.js";
 import type { FetchLike } from "../publisher/github-app.js";
 import { checkProdPublish } from "../publisher/prod-publish-call.js";
@@ -34,16 +33,18 @@ import type { ReleaseBucket } from "../publisher/shadow-build.js";
 import { GRACE_MS, judgePair, type PairVerdict, type RoutedRunsService, stopPair } from "./pair.js";
 import { preflight } from "./preflight.js";
 
-export interface RouteParams {
+export interface BuildParams {
   request_id: string;
   theme: string;
   slug: string;
   /** The row's epoch when the instance was created. A takeover raises it. */
   epoch: number;
+}
+export interface RouteParams extends BuildParams {
   publish: false;
 }
 
-interface StepConfig {
+export interface StepConfig {
   retries: { limit: number; delay: number; backoff: "constant" | "exponential" };
   timeout: number;
 }
@@ -53,8 +54,12 @@ export interface StepRunner {
   sleep(name: string, ms: number): Promise<void>;
 }
 
-export interface DriveDeps {
-  ledger: RehearsalBackend;
+export interface BuildDeps {
+  /** The ops this module calls; a rehearsal's and a visitor's ledger both take them. */
+  ledger: (
+    op: "heartbeat" | "move" | "stuck",
+    body: Record<string, unknown>,
+  ) => Promise<RouteReply>;
   runs: RoutedRunsService;
   /** null: PUBLISHER_ENABLED is off, or the App is half configured. */
   config: PublisherAppConfig | null;
@@ -66,6 +71,9 @@ export interface DriveDeps {
   now: () => number;
   log: (line: string) => void;
 }
+export interface DriveDeps extends BuildDeps {
+  ledger: RehearsalBackend;
+}
 
 export const POLL_MS = 10_000;
 /** From A's start: a limit for slow runs, not how a dead run is noticed. */
@@ -75,7 +83,7 @@ export const CHECK_ATTEMPTS = 4;
 /** Starts and stops are repeated every POLL_MS until settled, this often. */
 export const SETTLE_ATTEMPTS = 18;
 
-const STEP: StepConfig = {
+export const STEP: StepConfig = {
   retries: { limit: 4, delay: 5_000, backoff: "exponential" },
   timeout: 60_000,
 };
@@ -87,12 +95,11 @@ const CHECK_STEP: StepConfig = {
   timeout: 4 * 60_000,
 };
 
-type RowState = "accepted" | "building" | "verified";
 type End = RehearsalResult;
 export type DriveResult = End | { outcome: "row_lost" | "stuck" };
 
 /** The row is someone else's now. */
-class RowLost extends Error {}
+export class RowLost extends Error {}
 
 const handOver = (reason: HandoffReason, detail: string | null = null): End => ({
   outcome: "would_hand_over",
@@ -100,27 +107,32 @@ const handOver = (reason: HandoffReason, detail: string | null = null): End => (
   detail,
 });
 /** What the ledger takes as a detail: a code, never a message. */
-const codeText = (code: string) => (/^[a-z0-9_]{1,64}$/.test(code) ? code : "other");
+export const codeText = (code: string) => (/^[a-z0-9_]{1,64}$/.test(code) ? code : "other");
 
-export async function driveRequest(
-  step: StepRunner,
-  deps: DriveDeps,
-  params: RouteParams,
-): Promise<DriveResult> {
+/** `lost` is an answer, not an error: a retry can not help. */
+function read(op: string, { status, body: answer }: RouteReply) {
+  if (status === 200 && answer.ok === true)
+    return { lost: false, breaker: answer.breaker === "open" };
+  if (answer.error === "breaker_open") return { lost: false, breaker: true };
+  if (answer.error === "state_mismatch" || answer.error === "no_row")
+    return { lost: true, breaker: false };
+  throw new Error(`ledger ${op}: ${status}`);
+}
+
+/** How a build ended. Only `would_publish` has a pair: A's start and V's release. */
+export interface Built {
+  end: End;
+  startedAt?: number;
+}
+
+/** The part a rehearsal and a visitor's request share. */
+export function createBuild(step: StepRunner, deps: BuildDeps, params: BuildParams) {
   const { request_id, epoch } = params;
   const own = { request_id, epoch };
-  let state = "accepted" as RowState;
+  let state = "accepted" as CloudflareOpenPhase;
 
-  /** One ledger op. `lost` is an answer, not an error: a retry can not help. */
-  const ledger = async (op: RehearsalOp, body: Record<string, unknown>) => {
-    const { status, body: answer } = await deps.ledger(op, { ...own, ...body });
-    if (status === 200 && answer.ok === true)
-      return { lost: false, breaker: answer.breaker === "open" };
-    if (answer.error === "breaker_open") return { lost: false, breaker: true };
-    if (answer.error === "state_mismatch" || answer.error === "no_row")
-      return { lost: true, breaker: false };
-    throw new Error(`ledger ${op}: ${status}`);
-  };
+  const ledger = async (op: "heartbeat" | "move" | "stuck", body: Record<string, unknown>) =>
+    read(op, await deps.ledger(op, { ...own, ...body }));
   /** "Still mine, still working", then `run`. */
   const owned = async <T>(
     name: string,
@@ -135,7 +147,10 @@ export async function driveRequest(
     return r.value as T;
   };
   /** A move and nothing else. False: the breaker is open, the row did not move. */
-  const move = async (to: RowState, fields: Record<string, unknown>): Promise<boolean> => {
+  const move = async (
+    to: "building" | "verified" | "applying",
+    fields: Record<string, unknown>,
+  ): Promise<boolean> => {
     const r = await step.do(`ledger-${to}`, STEP, () =>
       ledger("move", { from: state, to, ...fields }),
     );
@@ -145,30 +160,35 @@ export async function driveRequest(
     return true;
   };
 
-  const work = async (): Promise<End> => {
+  const work = async (): Promise<Built> => {
+    const over = (end: End): Built => ({ end });
     const look = await owned(
       "preflight",
       async (beat) => (beat.breaker ? null : preflight(deps, params)),
       PREFLIGHT_STEP,
     );
-    if (look === null) return handOver("breaker_open");
-    if (!look.go) return { outcome: look.end, reason: look.reason, detail: look.detail };
+    if (look === null) return over(handOver("breaker_open"));
+    if (!look.go) return over({ outcome: look.end, reason: look.reason, detail: look.detail });
     const { tip, tree } = look;
 
-    if (!(await move("building", { t: tip, tree }))) return handOver("breaker_open");
+    if (!(await move("building", { t: tip, tree }))) return over(handOver("breaker_open"));
 
     const started = await startUntilSettled({ tip, tree });
-    if ("outcome" in started) return started;
+    if ("outcome" in started) return over(started);
 
     const pair = await waitForPair(started.at);
-    if (pair.kind !== "verified") return pair.end;
+    if (pair.kind !== "verified") return over(pair.end);
 
     const checked = await check(pair, tip);
-    if (checked !== null) return checked;
+    if (checked !== null) return over(checked);
 
-    if (!(await move("verified", { version_id: pair.version_id }))) return handOver("breaker_open");
-    // A visitor's request would go on to `applying` here (PR 6).
-    return { outcome: "would_publish", reason: null, detail: null };
+    const { version_id, manifest_key } = pair;
+    if (!(await move("verified", { version_id, manifest_key })))
+      return over(handOver("breaker_open"));
+    return {
+      end: { outcome: "would_publish", reason: null, detail: null },
+      startedAt: started.at,
+    };
   };
 
   const startUntilSettled = async (commit: {
@@ -184,6 +204,12 @@ export async function driveRequest(
         try {
           const answer = await deps.runs.start({ request_id, theme: params.theme, ...commit });
           if (answer.ok) return { now, state: "started", again: false };
+          // The first start's answer was lost and the request is now too old to be
+          // started again; its pair may well be running.
+          if (answer.error === "request_expired") {
+            const s = await deps.runs.status({ request_id });
+            if (s.ok && s.v.holds === "this") return { now, state: "started", again: false };
+          }
           return { now, state: codeText(answer.error), again: answer.retryable };
         } catch {
           // It may have acted: the same call again finds out.
@@ -289,40 +315,60 @@ export async function driveRequest(
     return handOver(last === "busy" ? "publisher_busy" : "check_failed", codeText(last));
   };
 
-  const finish = async (end: End): Promise<DriveResult> => {
-    // Nothing starts before `building`.
-    if (state !== "accepted") {
-      let settled = false;
-      for (let n = 1; !settled && n <= SETTLE_ATTEMPTS; n += 1) {
+  return {
+    ledger,
+    move,
+    state: () => state,
+    /** Never throws but for a lost row. */
+    build: async (): Promise<Built> => {
+      try {
+        return await work();
+      } catch (error) {
+        if (error instanceof RowLost) throw error;
+        // A step failed for good. Its message stays out of every record.
+        return {
+          end: handOver(state === "accepted" ? "preflight_failed" : "workflow_lost", "step_failed"),
+        };
+      }
+    },
+    /** Stops both runs; false when that is not settled after `attempts`. */
+    stop: async (attempts: number): Promise<boolean> => {
+      // Nothing starts before `building`.
+      if (state === "accepted") return true;
+      for (let n = 1; n <= attempts; n += 1) {
         if (n > 1) await step.sleep(`stop-${n}-wait`, POLL_MS);
-        settled = await owned(`stop-${n}`, () => stopPair(deps.runs, request_id));
+        if (await owned(`stop-${n}`, () => stopPair(deps.runs, request_id))) return true;
       }
-      if (!settled) {
-        // The row stays open, so nobody else gets the slots. Marking it opens the breaker.
-        const r = await step.do("stuck", STEP, () =>
-          ledger("stuck", { state, reason: "slots_not_stopped" }),
-        );
-        return { outcome: r.lost ? "row_lost" : "stuck" };
-      }
+      return false;
+    },
+  };
+}
+
+export async function driveRequest(
+  step: StepRunner,
+  deps: DriveDeps,
+  params: RouteParams,
+): Promise<DriveResult> {
+  const { request_id, epoch } = params;
+  const run = createBuild(step, deps, params);
+  try {
+    const { end } = await run.build();
+    const state = run.state();
+    if (!(await run.stop(SETTLE_ATTEMPTS))) {
+      // The row stays open, so nobody else gets the slots. Marking it opens the breaker.
+      const r = await step.do("stuck", STEP, () =>
+        run.ledger("stuck", { state, reason: "slots_not_stopped" }),
+      );
+      return { outcome: r.lost ? "row_lost" : "stuck" };
     }
-    const r = await step.do("end", STEP, () => ledger("end", { state, ...end }));
+    const r = await step.do("end", STEP, async () =>
+      read("end", await deps.ledger("end", { request_id, epoch, state, ...end })),
+    );
     if (r.lost) throw new RowLost();
     deps.log(
       `theme-route rehearsal ${request_id}: ${end.outcome} ${end.reason ?? ""} ${end.detail ?? ""}`,
     );
     return end;
-  };
-
-  try {
-    let end: End;
-    try {
-      end = await work();
-    } catch (error) {
-      if (error instanceof RowLost) throw error;
-      // A step failed for good. Its message stays out of every record.
-      end = handOver(state === "accepted" ? "preflight_failed" : "workflow_lost", "step_failed");
-    }
-    return await finish(end);
   } catch (error) {
     // Anything else ends the instance in error: the patrol takes the row over.
     if (error instanceof RowLost) return { outcome: "row_lost" };

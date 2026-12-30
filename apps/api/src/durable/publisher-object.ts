@@ -288,6 +288,8 @@ interface PublisherEnv {
   RELEASES_BUCKET?: unknown;
   /** #963 4: the prod channel's own private bucket (prod versions only; never the shadow one). */
   PROD_RELEASES_BUCKET?: unknown;
+  /** #1108: read here for the visitors' requests (`routedPublishOff`). */
+  PUBLISHER_ENABLED?: string;
 }
 
 export interface PublisherDeps {
@@ -313,6 +315,7 @@ export class Publisher {
   private readonly readers: Readonly<Record<Channel, ReleaseReader | null>>;
   private readonly channels: readonly Channel[];
   private readonly publishChannels: readonly Channel[];
+  private readonly enabled: boolean;
   private state: PublisherState = emptyPublisherState();
   private persisted: Map<string, string> = new Map();
   private readonly ready: Promise<void>;
@@ -331,6 +334,7 @@ export class Publisher {
           };
     this.channels = deps.channels ?? STAGE3_CHANNELS;
     this.publishChannels = deps.channels ?? PROD_PUBLISH_CHANNELS;
+    this.enabled = env?.PUBLISHER_ENABLED === "1";
     this.ready = state.blockConcurrencyWhile(async () => {
       await this.reload();
       if ((await this.storage.getAlarm()) === null) {
@@ -356,6 +360,29 @@ export class Publisher {
   private holdsProdPublish(lease: unknown): boolean {
     const item = leasedItem(this.state, lease, this.now());
     return item !== null && item.channel === "prod" && item.kind === "publish";
+  }
+
+  /**
+   * #1108: PUBLISHER_ENABLED as THIS object has it. A running Workflow keeps the
+   * env and the version it started with, while a Durable Object is replaced
+   * within seconds of a change, so only here does a removed flag stop a request
+   * already on its way. Asked when it is recorded, when it is claimed, and right
+   * before its develop update. The operator's route checks the flag itself.
+   */
+  private routedPublishOff(op: string, body: Record<string, unknown>): boolean {
+    if (this.enabled) return false;
+    if (op === "enqueue_container") return body.hand_over === true;
+    const id =
+      op === "claim_request"
+        ? body.request_id
+        : op === "prepare_commit"
+          ? leasedItem(this.state, body.lease_id, this.now())?.request_id
+          : null;
+    return (
+      typeof id === "string" &&
+      Object.hasOwn(this.state.requests, id) &&
+      this.state.requests[id]?.hand_over === true
+    );
   }
 
   /** Memory := storage (start-up, and after a failed write on the async API). */
@@ -481,6 +508,8 @@ export class Publisher {
       return Response.json({ ok: false, error: "invalid_body" }, { status: 400 });
     }
     const lease = body.lease_id;
+    if (this.routedPublishOff(op, body))
+      return Response.json({ ok: false, error: "publisher_off" }, { status: 409 });
     switch (op) {
       case "enqueue":
         return this.apply((s) => enqueue(s, this.ctx(), body as unknown as EnqueueRequest));

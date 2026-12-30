@@ -107,7 +107,7 @@ describe("taking over", () => {
     expect((await w.row(1)).state).toBe("closed");
   });
 
-  it("a visitor's row is left alone; the daily check reports it", async () => {
+  it("a visitor's row that can not be handled stays; the daily check reports it", async () => {
     await w.ledger("take", {
       request_id: idOf(5, "theme"),
       theme: "Beta Net",
@@ -118,7 +118,10 @@ describe("taking over", () => {
     const before = w.state.dump();
     await w.patrol();
     expect(w.state.dump()).toEqual(before);
-    expect(w.logs).toEqual(["theme-route patrol: 1 open, breaker closed"]);
+    expect(w.logs).toEqual([
+      "theme-route patrol: 1 open, breaker closed",
+      `theme-route patrol: ${idOf(5, "theme")} failed, next round`,
+    ]);
     expect((await checkThemeRoute(w.ledger)).map((p) => p.key)).toEqual([
       "theme-route:open-too-long",
     ]);
@@ -401,14 +404,14 @@ describe("the Workflow's hands", () => {
   const run = (payload: unknown) =>
     new ThemeRouteWorkflow({} as never, {} as never).run({ payload } as never, {} as never);
 
-  it("only a rehearsal with `publish: false` runs at all", async () => {
+  it("the kind of the id and `publish` have to agree", async () => {
     for (const bad of [
       { ...params, publish: true },
       params,
       { ...params, publish: false, request_id: idOf(1, "theme") },
       undefined,
     ])
-      await expect(run(bad)).rejects.toThrow("not a rehearsal");
+      await expect(run(bad)).rejects.toThrow("not a request of this route");
     await expect(run({ ...params, publish: false })).rejects.toThrow("binding");
   });
   it("the Publisher answers one read; the bucket refuses a write; no token is passed on", async () => {

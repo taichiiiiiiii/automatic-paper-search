@@ -26,7 +26,6 @@ import {
 import { publisherAppConfig } from "../../src/publisher/app-config.js";
 import {
   type DriveDeps,
-  type DriveResult,
   driveRequest,
   type RouteParams,
   type StepRunner,
@@ -149,8 +148,10 @@ export class Engine {
   readonly ran: string[] = [];
   onSleep: (() => void | Promise<void>) | null = null;
   terminated = false;
+  /** This step's next try throws: an engine that counts the cut as a failed try. */
+  refuse: string | null = null;
 
-  run(drive: (step: StepRunner) => Promise<DriveResult>, cut?: Cut): Promise<DriveResult | "cut"> {
+  run<R>(drive: (step: StepRunner) => Promise<R>, cut?: Cut): Promise<R | "cut"> {
     return new Promise((resolve, reject) => {
       const never = new Promise<never>(() => {});
       const step: StepRunner = {
@@ -166,6 +167,10 @@ export class Engine {
           };
           if (this.terminated) return die();
           if (cut?.step === name && cut.when === "before") return die();
+          if (this.refuse === name) {
+            this.refuse = null;
+            throw new Error("the attempt was used up");
+          }
           for (let attempt = 0; ; attempt += 1) {
             this.ran.push(name);
             try {
@@ -335,6 +340,9 @@ export function createWorld() {
       vi.setSystemTime(Date.now() + ms);
     },
     log: (line) => w.logs.push(line),
+    visitors: () => {
+      throw new Error("no visitor's row here");
+    },
   };
   return Object.assign(w, {
     runs,

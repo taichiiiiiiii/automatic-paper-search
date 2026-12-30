@@ -409,13 +409,31 @@ describe("#1082: prod is open for the operator's publish job only", () => {
         "/prod-publish.ts",
         /["'`][./]+(publisher\/)?prod-publish(\.js|\.ts)?["'`]|runProdPublish\b/,
       ),
-    ).toEqual(["publisher/prod-publish-call.ts"]);
+      // theme-route/publish.ts: the type of the outcome (pinned below).
+    ).toEqual(["publisher/prod-publish-call.ts", "theme-route/publish.ts"]);
+    expect(reaching("/prod-publish.ts", /runProdPublish\b/)).toEqual([
+      "publisher/prod-publish-call.ts",
+    ]);
     expect(
       reaching(
         "/prod-publish-call.ts",
         /["'`][./]+(publisher\/)?prod-publish-call(\.js|\.ts)?["'`]|runProdPublishCall\b/,
       ),
-    ).toEqual(["routes/publisher-jobs.ts", "theme-route/drive.ts"]);
+    ).toEqual(["routes/publisher-jobs.ts", "theme-route/drive.ts", "theme-route/publish.ts"]);
+    // #1108 (design 57 §19.9.12): the second place that may publish, a visitor's
+    // request. One module calls it; the Workflow's visitor part and the patrol use
+    // that module, a rehearsal's part (drive.ts) does not.
+    expect(reaching("/prod-publish-call.ts", /runRoutedPublish\b/)).toEqual([
+      "theme-route/publish.ts",
+    ]);
+    expect(reaching("/theme-route/publish.ts", /\bpublishOnce\b/)).toEqual([
+      "theme-route/patrol-visitor.ts",
+      "theme-route/visitor.ts",
+    ]);
+    for (const p of ["theme-route/drive.ts", "theme-route/preflight.ts", "theme-route/pair.ts"])
+      expect(readFileSync(join(SRC, p), "utf8")).not.toMatch(
+        /from "\.\/(?:visitor|visitor-deps|publish|handoff|github|site|after)\.js"/,
+      );
     // #1108: the Workflow takes the check alone; the call that can `apply` stays
     // the operator route's.
     expect(reaching("/prod-publish-call.ts", /runProdPublishCall\b/)).toEqual([

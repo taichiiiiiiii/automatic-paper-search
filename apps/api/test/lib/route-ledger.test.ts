@@ -329,7 +329,8 @@ describe("the state table", () => {
     expect(isOpenRow(w.row())).toBe(OPEN.includes(to));
     if (!OPEN.includes(to)) {
       expect(w.row()).toMatchObject({ expiresAt: T0 + INFLIGHT_TTL_MS });
-      expect(w.row()).not.toHaveProperty("theme");
+      // `github:sent` may become an open row again (#1108 PR 6): it keeps the text.
+      if (to !== "github:sent") expect(w.row()).not.toHaveProperty("theme");
     }
     expectIndexed(w.state);
   });

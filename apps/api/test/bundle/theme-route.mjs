@@ -311,9 +311,10 @@ assert.deepEqual(await run(created[1].params), {
 assert.ok(calls.some((c) => c.to === "shadow-r2" && c.method === "get"));
 onlyRehearsed();
 
-// An instance somebody creates by hand with `publish: true` does not run.
+// A rehearsal's instance that somebody creates by hand with `publish: true`
+// does not run, and neither does a visitor's id without it.
 calls = [];
-await assert.rejects(run({ ...params, publish: true }), /not a rehearsal/);
+await assert.rejects(run({ ...params, publish: true }), /not a request of this route/);
 await assert.rejects(
   run({ ...params, request_id: params.request_id.replace(/^rehearsal/, "theme") }),
 );

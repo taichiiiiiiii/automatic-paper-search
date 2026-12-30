@@ -1,14 +1,20 @@
-// #1108 (design 57 §19.9.3): the Workflow class, and the only place that gives
-// driveRequest its hands. They are cut to what a rehearsal needs:
+// #1108 (design 57 §19.9.3, §19.9.12): the Workflow class, and the only place
+// that gives a request its hands. A visitor's request (`publish: true`, a
+// visitor's id) gets those of visitor-deps.ts. A rehearsal's are made apart from
+// them, cut to what it needs:
 //
 //  - the Publisher answers `prod_publish_inspect` and no other op;
 //  - the shadow bucket can be read, not written; the prod bucket is not passed;
-//  - GH_DISPATCH_PAT is not passed: nothing here can start a GitHub workflow.
+//  - GH_DISPATCH_PAT is not passed: a rehearsal can not start a GitHub workflow.
 
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { type PublisherBackend, productionPublisherBackend } from "../durable/publisher-object.js";
-import { productionRehearsalBackend } from "../durable/quota-object.js";
+import {
+  productionRehearsalBackend,
+  productionThemeRouteBackend,
+} from "../durable/quota-object.js";
 import { isRehearsalId } from "../lib/rehearsal-ledger.js";
+import { isRequestId } from "../lib/request-id.js";
 import { type PublisherAppConfig, publisherAppConfig } from "../publisher/app-config.js";
 import type { ReleaseBucket } from "../publisher/shadow-build.js";
 import type { Env } from "../types.js";
@@ -20,6 +26,8 @@ import {
   type StepRunner,
 } from "./drive.js";
 import type { RoutedRunsService } from "./pair.js";
+import { driveVisitor, type VisitorParams, type VisitorResult } from "./visitor.js";
+import { visitorHands } from "./visitor-deps.js";
 
 export function inspectOnly(publisher: PublisherBackend): PublisherBackend {
   return (op, body) =>
@@ -37,7 +45,7 @@ export function readOnly(bucket: ReleaseBucket): ReleaseBucket {
 }
 
 /** Half configured is as good as off: the request is handed over, not lost. */
-function appConfig(env: Env): PublisherAppConfig | null {
+export function appConfig(env: Env): PublisherAppConfig | null {
   try {
     return publisherAppConfig(env);
   } catch {
@@ -61,15 +69,31 @@ export function driveDeps(env: Env): DriveDeps {
   };
 }
 
-export class ThemeRouteWorkflow extends WorkflowEntrypoint<Env, RouteParams> {
+export class ThemeRouteWorkflow extends WorkflowEntrypoint<Env, RouteParams | VisitorParams> {
   override async run(
-    event: Readonly<WorkflowEvent<RouteParams>>,
+    event: Readonly<WorkflowEvent<RouteParams | VisitorParams>>,
     step: WorkflowStep,
-  ): Promise<DriveResult> {
+  ): Promise<DriveResult | VisitorResult> {
     const { payload } = event;
-    // Only rehearsals exist in this version, whoever created the instance.
-    if (payload?.publish !== false || !isRehearsalId(payload.request_id))
-      throw new TypeError("not a rehearsal");
-    return driveRequest(step as unknown as StepRunner, driveDeps(this.env), payload);
+    const runner = step as unknown as StepRunner;
+    // The kind of the id and the literal have to agree, whoever created it.
+    if (payload?.publish === false && isRehearsalId(payload.request_id))
+      return driveRequest(runner, driveDeps(this.env), payload);
+    if (
+      payload?.publish === true &&
+      isRequestId(payload.request_id) &&
+      !isRehearsalId(payload.request_id)
+    ) {
+      const { env } = this;
+      const deps = { ...visitorHands(env, appConfig(env)), build: buildDeps(env) };
+      return driveVisitor(runner, deps, payload);
+    }
+    throw new TypeError("not a request of this route");
   }
 }
+
+/** The shared part of a visitor's request: a rehearsal's hands and the visitors' ledger. */
+const buildDeps = (env: Env) => ({
+  ...driveDeps(env),
+  ledger: productionThemeRouteBackend(env.QUOTA as DurableObjectNamespace),
+});
