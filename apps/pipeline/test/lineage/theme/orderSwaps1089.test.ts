@@ -61,7 +61,7 @@ function node(id: string, title: string, year: number, extra = {}): ThemeGraphNo
   } as unknown as ThemeGraphNode;
 }
 
-/** An OpenAlex reference record. `intent` is S2's, as `fetchRelated` reads it. */
+/** An S2-format reference record (`citedPaper`, `intents`), as `fetchRelated` reads it. */
 const ref = (paperId: string, title: string, year: number, intent = "methodology") => ({
   citedPaper: {
     paperId,
@@ -365,23 +365,27 @@ describe("low-impact pruning runs before the 2-cycle rule (#1089)", () => {
     const { nodes, edges } = await crossNode([A, B_SAME], lists);
     // No lineage relation, or the relation alone would keep both nodes.
     for (const e of edges) expect(e.relation).toBe("baseline_only");
+    const beforePruning = pairs(edges);
     const low = pruneLowImpactLeaves(nodes, edges, {
       seedIds: new Set(["a"]),
       currentYear: 2026,
     });
     return {
+      beforePruning,
       nodes: [...nodes.keys()],
       edges: pairs(dropReversedEdges(nodes, low.edges).edges),
     };
   }
 
-  it("a one-way citation: the leaf is pruned (control)", async () => {
+  it("a one-way citation: a cited node is kept, an uncited leaf is pruned (control)", async () => {
     expect(await published({ a: [ref("b-arxiv", "An older draft", 2017, "result")] })).toEqual({
+      beforePruning: ["b>a"],
       nodes: ["a", "b"],
       edges: ["b>a"],
     });
     // Here `b` cites seed `a`; nobody cites `b`, the leaf.
     expect(await published({ b: [ref("a-arxiv", "An older draft", 2017, "result")] })).toEqual({
+      beforePruning: ["a>b"],
       nodes: ["a"],
       edges: [],
     });
@@ -392,6 +396,7 @@ describe("low-impact pruning runs before the 2-cycle rule (#1089)", () => {
       a: [ref("b-arxiv", "An older draft", 2017, "result")],
       b: [ref("a-arxiv", "Another draft", 2017, "result")],
     });
+    expect([...got.beforePruning].sort()).toEqual(["a>b", "b>a"]);
     expect(got.nodes).toEqual(["a", "b"]);
     expect(got.edges).toHaveLength(1);
   });

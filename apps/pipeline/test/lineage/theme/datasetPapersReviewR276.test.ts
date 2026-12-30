@@ -28,6 +28,7 @@ const fixture = JSON.parse(
   method_next_to_dataset: string[];
   benchmarking_and_method: string[];
   benchmarking_and_evaluation_still_removed: string[];
+  abstract_only_removals: { id: string; title: string; short_abstract: string }[];
 };
 
 describe("R2-76 review: method papers are kept by the title rule", () => {
@@ -169,25 +170,11 @@ describe("R2-76 review: abstract-only exclusion reads complete sentences only", 
     ).toBeNull();
   });
 
-  it("the 2 abstract-only removals of the published themes are both complete-sentence intros", () => {
-    const repo = join(HERE, "..", "..", "..", "..", "..");
-    const ids = ["openalex:W4366341216", "openalex:W4417097190"];
-    const found: string[] = [];
-    for (const slug of [
-      "reinforcement-learning-from-human-feedback",
-      "retrieval-augmented-generation",
-    ]) {
-      const doc = JSON.parse(
-        readFileSync(join(repo, "data", "published", "themes", slug, "lineage.json"), "utf-8"),
-      ) as { nodes: { id: string; title: string; short_abstract?: string }[] };
-      for (const x of datasetExclusions(doc.nodes).excluded) {
-        if (ids.includes(x.id)) {
-          expect(x.reason).toMatch(/^abstract introduces a named dataset/);
-          found.push(x.id);
-        }
-      }
-    }
-    expect(found.sort()).toEqual(ids);
+  // A fixed copy, not the live files: a rebuild drops these 2 nodes (#1094).
+  it("the 2 abstract-only removals recorded from the published themes are both complete-sentence intros", () => {
+    const { excluded } = datasetExclusions(fixture.abstract_only_removals);
+    expect(excluded.map((x) => x.id)).toEqual(["openalex:W4366341216", "openalex:W4417097190"]);
+    for (const x of excluded) expect(x.reason).toMatch(/^abstract introduces a named dataset/);
   });
 });
 
