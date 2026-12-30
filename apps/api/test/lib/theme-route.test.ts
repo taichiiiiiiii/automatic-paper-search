@@ -99,20 +99,20 @@ describe("takeThemeRoute", () => {
   };
   const UNANSWERED = { answered: false, route: "github", new_only: true };
 
-  it("reads the key once and makes one ledger call", async () => {
-    const store = kv('{"v":1,"mode":"cloudflare"}');
+  const CLOUDFLARE = { v: 1, mode: "cloudflare" } as const;
+
+  it("makes one ledger call, with the setting it was given", async () => {
     const { calls, backend } = answering({
       status: 200,
       body: { ok: true, claimed: true, route: "cloudflare", epoch: 1, hold: false },
     });
-    expect(await takeThemeRoute(store, backend, request)).toEqual({
+    expect(await takeThemeRoute(CLOUDFLARE, backend, request)).toEqual({
       answered: true,
       claimed: true,
       route: "cloudflare",
       epoch: 1,
       hold: false,
     });
-    expect(store.reads).toEqual(["theme_route"]);
     expect(calls).toEqual([["take", { ...request, setting: { v: 1, mode: "cloudflare" } }]]);
   });
 
@@ -131,7 +131,7 @@ describe("takeThemeRoute", () => {
     "%s from the ledger is GitHub with new_only",
     async (_name, reply) => {
       const { backend } = answering(reply);
-      expect(await takeThemeRoute(kv(null), backend, request, 20)).toEqual(UNANSWERED);
+      expect(await takeThemeRoute(CLOUDFLARE, backend, request, 20)).toEqual(UNANSWERED);
     },
   );
 
@@ -139,6 +139,6 @@ describe("takeThemeRoute", () => {
     const broken: ThemeRouteBackend = () => {
       throw new TypeError("no binding");
     };
-    expect(await takeThemeRoute(kv(null), broken, request)).toEqual(UNANSWERED);
+    expect(await takeThemeRoute(CLOUDFLARE, broken, request)).toEqual(UNANSWERED);
   });
 });

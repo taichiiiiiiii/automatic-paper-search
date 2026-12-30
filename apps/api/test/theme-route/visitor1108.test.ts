@@ -4,6 +4,7 @@
 // them: at most one publish, one end, nothing left running.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { handOff } from "../../src/theme-route/handoff.js";
 import { V_SLOT } from "../../src/theme-route/publish.js";
 import {
   createVisitorWorld,
@@ -47,6 +48,104 @@ async function sound(end: string) {
   expect(s.alerts.map((a) => a.kind)).not.toContain("job_failed");
   for (const b of w.builds().filter((i) => i.request_id === ID)) expect(b.new_only).toBe("true");
 }
+
+describe("the reception's hand-over", () => {
+  const why = { reason: "workflow_not_created", detail: null } as const;
+  it("`accepted`: once, and the instance that exists after all ends at its first look", async () => {
+    await w.take();
+    expect(await handOff(w.hands, w.params, why, "accepted")).toEqual({ to: "github" });
+    expect(await w.drive(engine)).toEqual({ outcome: "lost" });
+    expect(w.a.starts).toEqual([]);
+    expect(w.builds()).toHaveLength(1);
+    await w.patrolUntilDone();
+    await sound("visible");
+  });
+  it("a Workflow that has moved the row goes on alone", async () => {
+    await w.take();
+    await w.drive(engine, { step: "wait-1", when: "before" });
+    expect(await handOff(w.hands, w.params, why, "accepted")).toEqual({ to: "lost" });
+    expect(await state()).toBe("building");
+    expect(w.builds()).toEqual([]);
+    expect(await w.drive(engine)).toEqual({ outcome: "visible" });
+    expect(w.publishes()).toBe(1);
+  });
+});
+
+describe("a held canary (§19.9.8 condition 1)", () => {
+  const CANARY = { v: 1, mode: "canary", slugs: [SLUG], hold: true };
+  const release = async (over: Record<string, unknown> = {}) => {
+    const { version_id } = (await w.row()) as { version_id: string };
+    return (await w.ledger("release", { request_id: ID, epoch: 1, version_id, run_id: 7, ...over }))
+      .body;
+  };
+  const whenHeld = (at: string, act: () => Promise<unknown>) => {
+    const { settle } = w;
+    let done = false;
+    w.settle = async () => {
+      await settle();
+      if (done || !engine.ran.includes(at)) return;
+      done = true;
+      await act();
+    };
+  };
+  it("waits at `verified` with its Containers stopped, goes on after the release", async () => {
+    await w.take(1, CANARY);
+    let seen: unknown;
+    whenHeld("hold-3", async () => {
+      expect(await state()).toBe("verified");
+      expect(w.running()).toBe(0);
+      expect(w.publishes()).toBe(0);
+      expect(await release({ version_id: "another" })).toMatchObject({ error: "other_version" });
+      expect(await release({ epoch: 2 })).toMatchObject({ ok: false });
+      seen = await release();
+      expect(await release()).toMatchObject({ ok: true, changed: false });
+    });
+    expect(await w.drive(engine)).toEqual({ outcome: "visible" });
+    expect(seen).toMatchObject({ ok: true, changed: true });
+    expect(await w.row()).toMatchObject({ released: { run_id: 7 } });
+    await sound("visible");
+    expect(w.builds()).toEqual([]);
+  });
+  it("not released within 30 minutes of A's start: GitHub, never the publish job", async () => {
+    await w.take(1, CANARY);
+    await w.drive(engine);
+    expect(await w.row()).toMatchObject({
+      state: "github:sent",
+      handoff: { from: "verified", reason: "hold_expired" },
+    });
+    expect(w.ops).not.toContain("enqueue_container");
+    const waited = Date.now() - T0;
+    expect(waited).toBeGreaterThanOrEqual(30 * MIN);
+    expect(waited).toBeLessThan(32 * MIN);
+    expect(await release()).toMatchObject({ ok: false });
+    await w.patrolUntilDone();
+    await sound("visible");
+  });
+  it("the breaker ends the wait", async () => {
+    await w.take(1, CANARY);
+    whenHeld("hold-2", () => w.ledger("breaker_open", { reason: "x" }));
+    await w.drive(engine);
+    expect(await w.row()).toMatchObject({ handoff: { from: "verified", reason: "breaker_open" } });
+  });
+  it.each(["hold-1", "hold-2"])(
+    "cut off at %s: resumed it still waits; the patrol hands over",
+    async (step) => {
+      for (const resumed of [true, false]) {
+        fresh();
+        await w.take(1, CANARY);
+        expect(await w.drive(engine, { step, when: "after" })).toBe("cut");
+        if (resumed) {
+          whenHeld("hold-4", () => release());
+          expect(await w.drive(engine)).toEqual({ outcome: "visible" });
+        } else {
+          await w.patrolUntilDone();
+          expect(w.ops).not.toContain("enqueue_container");
+        }
+        await sound("visible");
+      }
+    },
+  );
+});
 
 describe("a request that passes", () => {
   it("publishes once, waits for the site, starts the tests, and ends as visible", async () => {
@@ -92,6 +191,7 @@ const SCENES: Record<string, { set: World; end: string; steps: string[] }> = {
       "check-1",
       "ledger-verified",
       "stop-1",
+      "hold-1",
       "ledger-applying",
       "apply-1",
       "visible-1",
