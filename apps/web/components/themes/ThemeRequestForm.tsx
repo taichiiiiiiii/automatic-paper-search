@@ -26,6 +26,9 @@
  *   - SCR-39/40: redirect-on-ready re-checks the quality gate (never
  *     redirects into a page that will render nothing for an
  *     audit-failed theme) and the whole loop gives up after 15 minutes.
+ *   - #1108: a request the Worker follows in its own record can also be
+ *     rebuilding, stopped, covered by a published theme, or not public.
+ *     Without such a record the page behaves exactly as before.
  *   - SCR-41/42 (run-link href): `safeRunUrl` gates the only external
  *     href this component ever renders from server-controlled data.
  */
@@ -37,11 +40,13 @@ import {
   fetchThemesManifest,
   pollThemeQualityOutcome,
 } from "../../lib/data-themes";
-import { PRIVACY_PATH } from "../../lib/site-links";
+import { PRIVACY_PATH, PRIVATE_REPORT_URL } from "../../lib/site-links";
 import {
   failureFromRun,
   interpretThemesPostResponse,
+  isOwnRecord,
   issueUrlFor,
+  NOT_PUBLIC_MESSAGE,
   POLL_FAILURE_THRESHOLD,
   POLL_INTERVAL_MS,
   POLL_TIMEOUT_FAILURE,
@@ -55,6 +60,9 @@ import {
   type ProgressStep,
   progressPercentAt,
   QUALITY_FAILED_FAILURE,
+  type RequestEnd,
+  requestEndFromRun,
+  SAME_THEME_MESSAGE,
   STATUS_CHECK_INTERVAL_POLLS,
   safeRunUrl,
   stepForStage,
@@ -62,6 +70,8 @@ import {
   THEME_REQUEST_HINT,
   THEME_REQUEST_PUBLIC_NOTICE,
   themeInputProblem,
+  type WaitNotice,
+  waitNoticeFromRun,
 } from "../../lib/themes-request";
 import { THEME_INPUT_PATTERN } from "../../lib/themes-slug";
 
@@ -81,6 +91,19 @@ interface ProgressState {
   startedAt: number;
   networkWarning: boolean;
   failure: ProgressFailure | null;
+  /** #1108: said while the wait goes on (rebuilding, stopped). */
+  notice: WaitNotice | null;
+  /** #1108: ended, but not as a failure to retry. */
+  end: RequestEnd | null;
+}
+
+/** The neutral way to the maintainer; it gives no reason. */
+function ContactLink() {
+  return (
+    <a href={PRIVATE_REPORT_URL} target="_blank" rel="noopener" className="underline">
+      運営者への問い合わせ →
+    </a>
+  );
 }
 
 type FormStatus =
@@ -144,7 +167,7 @@ export function ThemeRequestForm({
 
   // 1s elapsed-time ticker, running only while a progress panel is open.
   useEffect(() => {
-    if (!progress || progress.failure) return;
+    if (!progress || progress.failure || progress.end) return;
     const id = setInterval(() => setElapsedTick((n) => n + 1), 1_000);
     return () => clearInterval(id);
   }, [progress]);
@@ -173,13 +196,30 @@ export function ThemeRequestForm({
     );
   }, []);
 
+  const setNotice = useCallback((token: number, notice: WaitNotice | null) => {
+    if (runTokenRef.current !== token) return;
+    setProgress((prev) =>
+      prev && prev.notice?.message !== notice?.message ? { ...prev, notice } : prev,
+    );
+  }, []);
+
+  const setEnd = useCallback((token: number, end: RequestEnd) => {
+    if (runTokenRef.current !== token) return;
+    setProgress((prev) => (prev ? { ...prev, end } : prev));
+  }, []);
+
   const pollForCompletion = useCallback(
     async (token: number, slug: string, requestId: string) => {
       const startedAt = Date.now();
       let consecutiveFailures = 0;
       let pollIter = 0;
+      let ownRecord = false;
+      let rebuilding = false;
+      let stopped = false;
       while (runTokenRef.current === token) {
         if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
+          // Stopped: the panel already says what happens next, not "retry".
+          if (stopped) return;
           setFailure(token, { ...POLL_TIMEOUT_FAILURE });
           return;
         }
@@ -215,8 +255,26 @@ export function ThemeRequestForm({
         );
         pollIter++;
         if (pollIter % STATUS_CHECK_INTERVAL_POLLS === 0) {
-          const run = await fetchThemeRunStatus(API_BASE, requestId);
+          const answer = await fetchThemeRunStatus(API_BASE, requestId);
           if (runTokenRef.current !== token) return;
+          const own = isOwnRecord(answer);
+          ownRecord ||= own;
+          const run = own || !ownRecord ? answer : null;
+          if (own) {
+            const end = requestEndFromRun(run);
+            if (end) {
+              setEnd(token, end);
+              return;
+            }
+            const notice = waitNoticeFromRun(run);
+            stopped = notice?.stopped === true;
+            setNotice(token, notice);
+            if (run?.notice === "rebuilding" && !rebuilding) {
+              // The one step back: the lineage is made again from the start.
+              rebuilding = true;
+              advanceStep(token, "generate");
+            }
+          }
           // #457: the real stage of the run drives the bar (never backwards).
           const real = stepForStage(run?.stage);
           if (real !== null) advanceStepForward(token, real);
@@ -229,7 +287,7 @@ export function ThemeRequestForm({
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
       }
     },
-    [advanceStep, advanceStepForward, onReady, setFailure],
+    [advanceStep, advanceStepForward, onReady, setEnd, setFailure, setNotice],
   );
 
   const startProgress = useCallback(
@@ -246,6 +304,8 @@ export function ThemeRequestForm({
         startedAt: Date.now(),
         networkWarning: false,
         failure: null,
+        notice: null,
+        end: null,
       });
       timeoutIdsRef.current = [
         // The first status answer (about 10 s) moves the bar to the real stage;
@@ -373,7 +433,17 @@ export function ThemeRequestForm({
           setStatus({ kind: "err", node: `⏳ ${outcome.message}` });
           return;
         case "invalid":
-          setStatus({ kind: "err", node: `❌ ${outcome.message}` });
+          setStatus({
+            kind: "err",
+            node:
+              outcome.message === NOT_PUBLIC_MESSAGE ? (
+                <>
+                  {outcome.message} <ContactLink />
+                </>
+              ) : (
+                `❌ ${outcome.message}`
+              ),
+          });
           return;
         case "paused": {
           setStatus({
@@ -415,7 +485,45 @@ export function ThemeRequestForm({
     }
   }
 
+  if (progress?.end) {
+    const { end } = progress;
+    return (
+      <div className="theme-progress mt-4 rounded-md border border-rule bg-surface p-4">
+        <strong className="text-sm text-ink">「{progress.themeLabel}」の依頼は終わりました</strong>
+        <div role="alert" className="mt-2 text-sm text-ink-muted">
+          {end.kind === "same_theme" ? (
+            <p>
+              {SAME_THEME_MESSAGE}{" "}
+              {end.slug ? (
+                <Link
+                  href={{ pathname: "/themes/", query: { theme: end.slug } }}
+                  className="underline"
+                >
+                  表示する →
+                </Link>
+              ) : (
+                "テーマ一覧から確認してください。"
+              )}
+            </p>
+          ) : (
+            <p>
+              {NOT_PUBLIC_MESSAGE} <ContactLink />
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={cancelProgress}
+          className="mt-3 rounded-md border border-rule px-3 py-1 text-xs hover:bg-surface-2"
+        >
+          閉じて既存テーマを見る
+        </button>
+      </div>
+    );
+  }
+
   if (progress) {
+    const stopped = progress.notice?.stopped === true;
     const elapsedMs = Date.now() - progress.startedAt;
     const minutes = Math.floor(elapsedMs / 60_000);
     const seconds = Math.floor((elapsedMs % 60_000) / 1_000);
@@ -430,9 +538,11 @@ export function ThemeRequestForm({
           <strong className="text-sm text-ink">
             {progress.failure
               ? progress.failure.title
-              : `「${progress.themeLabel}」を生成中…${progress.networkWarning ? "（状況の確認を再試行中）" : ""}`}
+              : stopped
+                ? `「${progress.themeLabel}」の処理が止まっています`
+                : `「${progress.themeLabel}」を生成中…${progress.networkWarning ? "（状況の確認を再試行中）" : ""}`}
           </strong>
-          {!progress.failure && (
+          {!progress.failure && !stopped && (
             <span className="text-xs text-ink-subtle">
               <span aria-hidden="true" data-testid="progress-elapsed">
                 経過 {minutes}:{String(seconds).padStart(2, "0")}・
@@ -443,48 +553,62 @@ export function ThemeRequestForm({
         </div>
         {!progress.failure && (
           <>
-            <progress
-              className="mt-2 h-2 w-full"
-              value={progressPercentAt(progress.step, Date.now() - progress.stepSince)}
-              max={100}
-              aria-label="生成の進捗"
-            />
+            {/* Always in the page, so that its text is announced when it comes (#1108). */}
+            <p
+              role="status"
+              className={progress.notice ? "mt-2 text-sm text-ink-muted" : "sr-only"}
+              data-testid="progress-notice"
+            >
+              {progress.notice?.message}
+            </p>
+            {!stopped && (
+              <progress
+                className="mt-2 h-2 w-full"
+                value={progressPercentAt(progress.step, Date.now() - progress.stepSince)}
+                max={100}
+                aria-label="生成の進捗"
+              />
+            )}
             <p role="status" className="sr-only" data-testid="progress-step-status">
               {`現在の工程: ${PROGRESS_STEP_LABELS[progress.step]}${progress.networkWarning ? "（状況の確認を再試行中）" : ""}`}
             </p>
-            {elapsedMs >= PROGRESS_SLOW_AFTER_MS && (
+            {elapsedMs >= PROGRESS_SLOW_AFTER_MS && !progress.notice && (
               <p role="status" className="mt-2 text-xs text-ink-muted" data-testid="progress-slow">
                 {PROGRESS_SLOW_TEXT}
               </p>
             )}
-            <ul className="mt-3 flex flex-col gap-1 text-sm">
-              {PROGRESS_STEPS.map((step) => {
-                const idx = PROGRESS_STEPS.indexOf(step);
-                const curIdx = PROGRESS_STEPS.indexOf(progress.step);
-                return (
-                  <li
-                    key={step}
-                    data-step={step}
-                    className={
-                      idx < curIdx
-                        ? "text-ink-subtle"
-                        : idx === curIdx
-                          ? "font-medium text-ink"
-                          : "text-ink-subtle/60"
-                    }
-                  >
-                    {PROGRESS_STEP_LABELS[step]}
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="mt-2 text-xs text-ink-subtle">{PROGRESS_CHECK_NOTE}</p>
+            {!stopped && (
+              <>
+                <ul className="mt-3 flex flex-col gap-1 text-sm">
+                  {PROGRESS_STEPS.map((step) => {
+                    const idx = PROGRESS_STEPS.indexOf(step);
+                    const curIdx = PROGRESS_STEPS.indexOf(progress.step);
+                    return (
+                      <li
+                        key={step}
+                        data-step={step}
+                        className={
+                          idx < curIdx
+                            ? "text-ink-subtle"
+                            : idx === curIdx
+                              ? "font-medium text-ink"
+                              : "text-ink-subtle/60"
+                        }
+                      >
+                        {PROGRESS_STEP_LABELS[step]}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="mt-2 text-xs text-ink-subtle">{PROGRESS_CHECK_NOTE}</p>
+              </>
+            )}
             <button
               type="button"
               onClick={cancelProgress}
               className="mt-3 text-xs text-ink-muted underline hover:text-accent"
             >
-              キャンセルして既存テーマを見る
+              {stopped ? "閉じて既存テーマを見る" : "キャンセルして既存テーマを見る"}
             </button>
           </>
         )}

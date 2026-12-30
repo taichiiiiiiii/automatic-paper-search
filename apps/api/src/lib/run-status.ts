@@ -19,7 +19,8 @@ export const RUN_STATUS_TTL_MS = 15_000;
 const RUNS_PER_PAGE = 30;
 const MAX_CACHE_ENTRIES = 200;
 
-export type RunLookup = { ok: true; run: PublicRun | null } | { ok: false };
+/** `endedAt`: when a completed run ended (#1108); not part of the public shape. */
+export type RunLookup = { ok: true; run: PublicRun | null; endedAt: number | null } | { ok: false };
 
 export interface RunStatusDeps {
   fetch: typeof fetch;
@@ -105,7 +106,18 @@ export async function lookupRun(
       stageCache.set(run.id, { at: now, value: run.stage });
     }
   }
-  return { ok: true, run };
+  return {
+    ok: true,
+    run,
+    endedAt: run?.status === "completed" ? endOf(listed.runs, run.id) : null,
+  };
+}
+
+/** GitHub has no "completed_at" for a run; `updated_at` is its last change. */
+function endOf(runs: unknown, runId: number | null): number | null {
+  if (!Array.isArray(runs) || runId === null) return null;
+  const at = Date.parse(runs.find((r) => r?.id === runId)?.updated_at);
+  return Number.isFinite(at) ? at : null;
 }
 
 /** #457: the coarse stage of a running run, read from its jobs. Best effort:

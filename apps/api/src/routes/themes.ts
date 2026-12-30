@@ -40,7 +40,9 @@ import { isAccepting, resolveOrigin } from "../lib/kv-flags.js";
 import { alreadyGenerated } from "../lib/manifest.js";
 import type { ConsumeResult, QuotaBackend } from "../lib/quota.js";
 import { createRequestId, isRequestId } from "../lib/request-id.js";
+import { createRequestStatus } from "../lib/request-status.js";
 import { json, themeStatusUnavailable } from "../lib/response.js";
+import type { ThemeRouteBackend } from "../lib/route-ledger.js";
 import { lookupRun, runEndedBadly } from "../lib/run-status.js";
 import { themeSlug } from "../lib/slug.js";
 import {
@@ -53,8 +55,9 @@ import type { Env } from "../types.js";
 
 export { MAX_BODY_BYTES };
 
-/** Shown as is by the request form (Japanese text of an `invalid` answer). */
-export const THEME_BLOCKED_MESSAGE = "このテーマの依頼は受け付けていません";
+/** Shown as is by the request form (Japanese text of an `invalid` answer).
+ * apps/web lib/themes-request.ts NOT_PUBLIC_MESSAGE is the same sentence. */
+export const THEME_BLOCKED_MESSAGE = "このテーマは現在公開していません。";
 
 export interface ThemesPostDeps {
   fetch: typeof fetch;
@@ -395,8 +398,12 @@ export function createThemesPostHandler(deps: ThemesPostDeps): ThemesPostHandler
 // dormant 503. Origin is best-effort (never 403s this route — the browser
 // must keep polling the public manifest regardless of CORS configuration
 // drift).
+//
+// #1108 (design 57 §19.9.9): the route ledger is asked first. Without a row of
+// its own (every request today) the answer is the run lookup below, unchanged.
 export interface ThemeStatusDeps {
   fetch: typeof fetch;
+  themeRoute?: (env: Env) => ThemeRouteBackend;
   now?: () => number;
   log?: (message: string) => void;
 }
@@ -404,6 +411,7 @@ export interface ThemeStatusDeps {
 export function createThemeStatusHandler(
   deps?: ThemeStatusDeps,
 ): (request: Request, env: Env) => Promise<Response> {
+  const requestStatus = deps ? createRequestStatus(deps) : null;
   return async function handleStatusGet(request: Request, env: Env): Promise<Response> {
     let origin: string | undefined;
     try {
@@ -412,7 +420,9 @@ export function createThemeStatusHandler(
     } catch {
       origin = undefined;
     }
-    if (!deps || typeof deps.fetch !== "function") return themeStatusUnavailable(origin);
+    if (!deps || !requestStatus || typeof deps.fetch !== "function") {
+      return themeStatusUnavailable(origin);
+    }
     const requestId = new URL(request.url).searchParams.get("request_id");
     if (!isRequestId(requestId)) {
       return json(
@@ -420,6 +430,8 @@ export function createThemeStatusHandler(
         { status: 400, origin },
       );
     }
+    const own = await requestStatus(requestId, env);
+    if (own) return json({ ok: true, status: "run", run: own }, { origin });
     const looked = await lookupRun(requestId, env, deps);
     if (!looked.ok) return themeStatusUnavailable(origin);
     return json({ ok: true, status: "run", run: looked.run }, { origin });
