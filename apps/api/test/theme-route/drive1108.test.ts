@@ -300,7 +300,8 @@ describe("the pair ends badly", () => {
         w.a.end("exited", { candidate: { state: "written" } });
         w.v.end("exited");
       }
-      if (n === 5) w.v.run!.release = { state: "written", version_id: "v-1", key: "k" };
+      if (n === 5)
+        w.v.run!.release = { state: "written", version_id: "v-1", key: "releases/shadow/k.json" };
     };
     expect(await w.drive(engine)).toMatchObject({ outcome: "would_publish" });
   });

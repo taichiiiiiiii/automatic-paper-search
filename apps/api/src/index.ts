@@ -18,7 +18,9 @@ import {
 } from "./durable/quota-object.js";
 import type { RehearsalBindings } from "./routes/theme-rehearsal.js";
 import type { RoutedRunsService } from "./theme-route/pair.js";
-import { PATROL_CRON, runPatrol } from "./theme-route/patrol.js";
+import { PATROL_CRON, runPatrol, terminate } from "./theme-route/patrol.js";
+import { visitorHands } from "./theme-route/visitor-deps.js";
+import { appConfig } from "./theme-route/workflow.js";
 import type { Env } from "./types.js";
 import { runForDailyCron } from "./watchdog/cron.js";
 import {
@@ -34,7 +36,7 @@ export { QuotaCounter } from "./durable/quota-object.js";
 // #1012 (PR8f-1, D-57-30): the Pages Function's pointer read, reachable only
 // through a service binding with `entrypoint: "PublisherPointer"` (not a URL).
 export { PublisherPointer } from "./pointer-entrypoint.js";
-// #1108: the Workflow of the Cloudflare route (rehearsals only; nothing publishes).
+// #1108: the Workflow of the Cloudflare route.
 export { ThemeRouteWorkflow } from "./theme-route/workflow.js";
 
 // Wrapped in an arrow function (not passed bare) for the same reason as
@@ -77,6 +79,11 @@ async function patrol(env: Env): Promise<void> {
           })
         ).ok,
       kv: env.CONFIG_KV as unknown as WatchdogKv,
+      visitors: () => ({
+        ...visitorHands(env, appConfig(env)),
+        runs: bindings.runs,
+        terminate: (id) => terminate(bindings.workflow, id),
+      }),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       log: (line) => console.log(line),
     });

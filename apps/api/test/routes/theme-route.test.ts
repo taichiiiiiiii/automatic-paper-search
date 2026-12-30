@@ -119,6 +119,7 @@ describe("/api/theme-route/:op", () => {
       "move",
       "heartbeat",
       "takeover",
+      "mark",
       "stuck",
       "trip",
       "breaker_alerted",

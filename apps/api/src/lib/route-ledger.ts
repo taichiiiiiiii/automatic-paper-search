@@ -24,12 +24,15 @@
 //   applying         committed, github:pending†, alias†, suppressed†
 //   committed        visible
 //   github:pending   github:sent, committed*, alias, suppressed, failed
-//   github:sent      failed
+//   github:sent      visible, committed*, alias, suppressed, failed
 //   any open + stuck closed                                (operator only)
 //
 //   *  another job published the theme first: it is on the develop tip, so the
 //      request goes on to "wait until the site shows it".
 //   †  only with `publisher`: what `prod_publish_inspect` said (§19.9.4 (ii)).
+//
+//   `github:sent` moves on when the patrol has seen the GitHub run end: the theme
+//   is on the site, only on develop, there under another name, or nowhere.
 //
 //   Open (no expiry): accepted … committed, github:pending. Everything else
 //   expires after INFLIGHT_TTL_MS; `failed` and `closed` free the slug at once.
@@ -91,6 +94,7 @@ const USAGE_KEY = "route:usage";
 const OUTCOMES_KEY = "route:outcomes";
 const CLOSURES_KEY = "route:closures";
 const LOG_LENGTH = 20;
+const CLOSED_NOTICE_MS = 60 * 60 * 1000;
 /** Causes `trip` remembers: more than can be open at one time. */
 const TRIPS_KEPT = 50;
 
@@ -127,6 +131,8 @@ export const TRIP_REASONS = [
   "tests_failed_after_publish",
   "prod_commit_unresolved",
   "prod_commit_superseded",
+  // The publish job refused the proof itself: told at once, not after three.
+  "publish_proof_refused",
 ] as const;
 
 export type RowState =
@@ -146,7 +152,7 @@ export const TRANSITIONS: Record<RowState, readonly RowState[]> = {
   applying: ["committed", "github:pending", "alias", "suppressed"],
   committed: ["visible"],
   "github:pending": ["github:sent", "committed", "alias", "suppressed", "failed"],
-  "github:sent": ["failed"],
+  "github:sent": ["visible", "committed", "alias", "suppressed", "failed"],
   visible: [],
   alias: [],
   suppressed: [],
@@ -155,6 +161,11 @@ export const TRANSITIONS: Record<RowState, readonly RowState[]> = {
 };
 
 const GITHUB_REQUEST = "github";
+
+/** What was started for a row (`mark`): `pages.yml`, while it is committed, and
+ * the work after the theme is on the site (or the word that it is missing). */
+export const ROW_MARKS = ["pages_start", "pages_rerun", "after"] as const;
+export type RowMark = (typeof ROW_MARKS)[number];
 
 /** A row the route ledger wrote; `theme` goes when the row ends. */
 interface RouteRow extends Omit<OpenRow, "phase" | "dispatch" | "theme"> {
@@ -165,7 +176,13 @@ interface RouteRow extends Omit<OpenRow, "phase" | "dispatch" | "theme"> {
   t?: string;
   tree?: string;
   version_id?: string;
+  /** V's release in the shadow bucket: the patrol publishes from the row alone. */
+  manifest_key?: string;
+  /** When the row came into its state (`heartbeat_at` moves at every look). */
+  moved_at?: number;
+  marks?: Partial<Record<RowMark, number>>;
   commit?: string;
+  published_by?: "self" | "other";
   alias_of?: string;
   handoff?: { from: RowState; reason: HandoffReason; detail?: string; publisher?: string };
   run_id?: number;
@@ -251,6 +268,19 @@ function alertDue(breaker: Breaker): boolean {
   return state === "open" && !(isCount(alerted) && alerted >= seq);
 }
 
+/** An opening was told and the operator has just closed it: that is told too,
+ * once. Not later than an hour, so that an old closing never comes up again. */
+function closedDue({ state, seq, alerted_seq: alerted, events }: Breaker, nowMs: number): boolean {
+  const last = events.at(-1);
+  return (
+    state === "closed" &&
+    isCount(alerted) &&
+    alerted < seq &&
+    last?.state === "closed" &&
+    nowMs - last.at < CLOSED_NOTICE_MS
+  );
+}
+
 function readUsage(raw: unknown, nowMs: number): Usage {
   const iso = new Date(nowMs).toISOString();
   const day = iso.slice(0, 10);
@@ -303,6 +333,7 @@ const refuse = (status: number, error: string, body: Record<string, unknown> = {
 const CODE_RE = /^[a-z0-9_]{1,64}$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const VERSION_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+const MANIFEST_KEY_RE = /^releases\/shadow\/[A-Za-z0-9._-]{1,128}$/;
 const isCode = (value: unknown): value is string =>
   typeof value === "string" && CODE_RE.test(value);
 
@@ -331,12 +362,24 @@ function moveFields(from: RowState, to: RowState, b: Fields): Partial<RouteRow> 
       return { t: b.t, tree: b.tree };
     case "verified":
       if (typeof b.version_id !== "string" || !VERSION_RE.test(b.version_id)) return null;
-      return { version_id: b.version_id };
+      if (
+        !optional(
+          b.manifest_key,
+          typeof b.manifest_key === "string" && MANIFEST_KEY_RE.test(b.manifest_key),
+        )
+      )
+        return null;
+      return { version_id: b.version_id, manifest_key: b.manifest_key as string | undefined };
     case "committed":
       // Whose commit it is decides whether the route has proved itself again.
       if (from === "applying" ? b.by !== "self" && b.by !== "other" : b.by !== "other") return null;
       if (!optional(b.commit, typeof b.commit === "string" && SHA_RE.test(b.commit))) return null;
-      return { route: "cloudflare", dispatch: undefined, commit: b.commit as string | undefined };
+      return {
+        route: "cloudflare",
+        dispatch: undefined,
+        commit: b.commit as string | undefined,
+        published_by: b.by as "self" | "other",
+      };
     case "github:pending":
       if (typeof b.reason !== "string" || !Object.hasOwn(HANDOFF_COUNTS, b.reason)) return null;
       if (!optional(b.detail, isCode(b.detail))) return null;
@@ -377,6 +420,7 @@ export const ROUTE_OPS = [
   "move",
   "heartbeat",
   "takeover",
+  "mark",
   "stuck",
   "trip",
   "breaker_alerted",
@@ -434,6 +478,8 @@ export class RouteLedger {
           return this.heartbeat(txn, b);
         case "takeover":
           return this.takeover(txn, b);
+        case "mark":
+          return this.mark(txn, b);
         case "stuck":
           return this.markStuck(txn, b, "auto");
         case "mark_stuck":
@@ -477,6 +523,7 @@ export class RouteLedger {
       now: nowMs,
       breaker,
       alert_due: alertDue(breaker),
+      closed_due: closedDue(breaker, nowMs),
       usage: {
         ...readUsage(await txn.get(USAGE_KEY), nowMs),
         day_cap: ROUTE_CAP_PER_DAY,
@@ -619,8 +666,9 @@ export class RouteLedger {
     if (to === "applying" && row.hold) {
       return refuse(409, "held", { state: from, epoch: row.epoch });
     }
-    const next: RouteRow = { ...row, ...fields, heartbeat_at: nowMs };
+    const next: RouteRow = { ...row, ...fields, heartbeat_at: nowMs, moved_at: nowMs };
     delete next.stuck;
+    delete next.expiresAt;
     if (to === "github:pending" || to === "github:sent") {
       next.phase = "github";
       next.dispatch = to === "github:pending" ? "pending" : "sent";
@@ -628,10 +676,10 @@ export class RouteLedger {
       next.phase = to;
       delete next.dispatch;
     }
-    if (to === "github:sent" || TRANSITIONS[to].length === 0) {
-      next.expiresAt = nowMs + INFLIGHT_TTL_MS;
-      delete next.theme;
-    }
+    const ended = TRANSITIONS[to].length === 0;
+    if (ended || to === "github:sent") next.expiresAt = nowMs + INFLIGHT_TTL_MS;
+    // Kept while the row may still become an open one again.
+    if (ended) delete next.theme;
     await txn.put(`${INFLIGHT_KEY_PREFIX}${slug}`, next);
     const opened = await this.count(txn, from, to, b);
     return ok({ changed: true, state: to, epoch: row.epoch, breaker_opened: opened });
@@ -667,7 +715,8 @@ export class RouteLedger {
     if (!isOpenRow(found.row)) return refuse(409, "not_open", { state: found.state });
     const row: RouteRow = { ...found.row, heartbeat_at: this.now() };
     await txn.put(`${INFLIGHT_KEY_PREFIX}${found.slug}`, row);
-    return ok({ breaker: readBreaker(await txn.get(BREAKER_KEY)).state });
+    // The theme for the owner alone; no operator route passes this op on.
+    return ok({ breaker: readBreaker(await txn.get(BREAKER_KEY)).state, theme: row.theme });
   }
 
   /** The patrol takes a silent row: of two patrols one wins, and the previous
@@ -683,7 +732,30 @@ export class RouteLedger {
     }
     const epoch = row.epoch + 1;
     await txn.put(`${INFLIGHT_KEY_PREFIX}${slug}`, { ...row, epoch, heartbeat_at: nowMs });
-    return ok({ state, epoch, heartbeat_at: nowMs });
+    return ok({ state, epoch, heartbeat_at: nowMs, theme: row.theme });
+  }
+
+  /** Remembers that a workflow is about to be started, for whoever saw the last
+   * such mark (`seen`, null = none): of two callers one gets `changed: true`. */
+  private async mark(txn: LedgerTxn, b: Fields): Promise<RouteReply> {
+    const name = b.mark as RowMark;
+    if (!ROW_MARKS.includes(name) || !(b.seen === null || isCount(b.seen))) {
+      return refuse(400, "invalid_request");
+    }
+    const found = await this.seen(txn, b, b.state);
+    if (!("row" in found)) return found;
+    const { slug, state } = found;
+    const row = found.row as RouteRow;
+    if (name === "after" ? state !== "visible" : !isOpenRow(row))
+      return refuse(409, "not_open", { state });
+    if ((row.marks?.[name] ?? null) !== b.seen) return ok({ changed: false, state });
+    const nowMs = this.now();
+    await txn.put(`${INFLIGHT_KEY_PREFIX}${slug}`, {
+      ...row,
+      marks: { ...row.marks, [name]: nowMs },
+      heartbeat_at: nowMs,
+    } satisfies RouteRow);
+    return ok({ changed: true, state });
   }
 
   /** The mark and the open breaker are one write, whoever sets it. */
