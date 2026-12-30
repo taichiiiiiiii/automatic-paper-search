@@ -1437,7 +1437,7 @@ PR8e-3b の取り込みの影の行の「集計を作り直して同じバイト
 
 目的は 1 つ: 本番の公開の仕事が見る証の規則を、本物の run の記録で動かすこと（2026-12-28 に合格、#1073）。**開ける PR（#1082）の後は本番の channel が開いている。この練習では `apply` を絶対に付けない。** 付けなければ、develop・指し先・prod のバケット・DO の行は変わらない。使うのは `POST /api/publisher-jobs/prod-publish` の `apply` なし（確かめだけ）だけ。
 
-始める前に: 下の「最初の本番の公開」の**手順 1・2・3・4・5 をこの順で**使う（手順 6 から後は、片付けで借りる手順 10 の 2 のほかは使わない）。この節で「手順 N」は下の節の番号、ただの数字はこの節の番号。どこでやめても、必ず 9 の片付けをする。**00:30 UTC（日本時間 9:30）をまたぐ時間には始めない**（毎日の見張りが `accepting:false` を問題として知らせ、月曜は bot の仕事も動く）。`GET /api/publisher/state` は `rollback_hold: false`、`unattributable`・`reverted_tips` の `prod` が無いか `null`。
+始める前に: 下の「最初の本番の公開」の**手順 1・2・3・4・5 をこの順で**使う（手順 5-2 は要らない。手順 6 から後は、片付けで借りる手順 10 の 2 のほかは使わない）。この節で「手順 N」は下の節の番号、ただの数字はこの節の番号。どこでやめても、必ず 9 の片付けをする。**00:30 UTC（日本時間 9:30）をまたぐ時間には始めない**（毎日の見張りが `accepting:false` を問題として知らせ、月曜は bot の仕事も動く）。`GET /api/publisher/state` は `rollback_hold: false`、`unattributable`・`reverted_tips` の `prod` が無いか `null`。
 
 1. **テーマを選び、変数を入れる**: develop にまだ無く、公開済みテーマの別名でもないもの。`git fetch origin && git show origin/develop:data/published/themes/themes-manifest.json | jq -r '.[].slug'` の一覧と目で比べる（仕事が断れる別名は一部だけ。下の「別名」）。決めたら手順 1（変数と作業用の置き場所）を流す。
 2. **マージを止め、配備する（☐ 承認）**: この手順を足した PR が merge され、`( cd apps/api && pnpm exec wrangler deployments list )` に merge より後の版があるのを見てから、`gh workflow run pipeline-deploy.yml -R "${R:?}" --ref develop -f sync_secrets=false` を流し、成功を待つ。ゲートのずれの集合（`rules.ts` など）は #1069・#1072・#1075 とこの手順を足した PR で変わったので、古い image では V が `code_drift` で版を書かない。流した時から 9 が終わるまで develop に何も入れない。`PIPELINE_ENABLED` は**この後**、手順 4 で入れる（順番を逆にしない。上の「有効にする」）。
@@ -1484,6 +1484,7 @@ W=https://paperpilot-themes.puuptdbkh082.workers.dev      # 本番の Worker
 U=https://paperpilot-pipeline.puuptdbkh082.workers.dev    # pipeline の Worker
 H='' PH=''
 THEME=''
+PUBLISH_OK=''     # 前の回の承認を残さない（手順 6 で打つ）
 SLUG=$(THEME_INPUT="${THEME:?}" pnpm exec tsx apps/pipeline/src/lineage/theme/slugCli.ts)
 N=$(date +%Y%m%d%H%M)   ARUN=theme-$N   VRUN=verify-$N   RID=prod-${SLUG:?}-$N
 WORK="$HOME/paperpilot-ops/${RID:?}"; mkdir -p "$WORK" && chmod 700 "$WORK"     # リポジトリの外
@@ -1497,7 +1498,7 @@ mine() {
 [[ "$H" == /* && "$PH" == /* && -r "$H" && -r "$PH" && -n "$SLUG" && "$WORK" == "$HOME/paperpilot-ops/prod-$SLUG-$N" ]] && echo ok || echo STOP
 ```
 
-`RID`（依頼の id）は公開 1 件に 1 つ。**送り直すときは同じ `RID`、最初からやり直すときは新しい `N`**（手順 1 の `N=` から後の行を全部流し直す。`WORK` も新しくなる）。
+`RID`（依頼の id）は公開 1 件に 1 つ。**送り直すときは同じ `RID`、最初からやり直すときは新しい `N`**（手順 1 の `N=` から後の行を全部流し直し、`PUBLISH_OK=''` も流す。`WORK` も新しくなる）。
 
 **答えや本文の JSON は全部 `$WORK` に書く。** リポジトリは公開で、`before.json` には DO の状態の全部が入る。リポジトリの中には置かない。
 
@@ -1557,7 +1558,7 @@ jq -n --arg id "${RID:?}" --arg s "${SLUG:?}" --arg v "${VRUN:?}" --arg k "${KEY
 curl -sS --max-time 300 -X POST -H @"${PH:?}" -H 'content-type: application/json' "${W:?}/api/publisher-jobs/prod-publish" --data @"${WORK:?}/dry.json" | tee "$WORK/dry-answer.json"
 ```
 
-答えまで約 10 秒かかる（練習 A の実測）。次の全部がそろったときだけ先へ進む:
+答えまで約 10 秒かかる（練習 A の実測）。次の全部がそろったときだけ手順 5-2 へ進む:
 
 - `error: "dry_run"`（妨げなし）。`channel` は開ける PR の前は `closed`、後は `open`。
 - `error: "manifest_invalid"`（`detail` が `not this run's release`）は、`run_id` と版の鍵の組が違うという意味。`VRUN` と `KEY` が同じ V の run のものかを見て、`KEY` を取り直す。
@@ -1568,12 +1569,124 @@ curl -sS --max-time 300 -X POST -H @"${PH:?}" -H 'content-type: application/json
 
 確かめだけが見ないもの: prod のバケットに書けるか、App が develop に書けるか、DO が登録と `prepare_commit` で見る規則の全部。合格でも `apply` の成功は約束しない。
 
-### 6. 【開】公開する（☐ 承認。ここで初めて書く）
+### 5-2. 公開の前に全部のテストを流す（#1094。☐ 承認。公開リポジトリのブランチに中身が出る。手順 2 の承認と一緒に聞いてよい）
 
-承認が出たら、`PUBLISH_OK=` に続けて `$SLUG` の値を手で打ってから流す。手順 5 の答えが `dry_run` でないか、打っていなければ、何も送らず `STOP` で終わる。表の「同じ `apply.json` を送る」も、この命令をもう一度流す。
+V のゲートが選ぶテストは一部だけで、本物の公開データを読むのに選ばれないものがある（`test/system/` は公開の後にも流れない）。そこで、V が作ったファイルを T に載せた使い捨てのブランチで `tests.yml` を手で流し、**成功したときだけ手順 6 へ進む**。develop・指し先・DO・prod のバケットには書かない。影のバケットは読むだけ。
+
+- **影の版での通しは未実施。** 下の所要時間は見込み: 取り出しと push が 1〜2 分、`tests` が 6〜7 分（2026-12-30 の実測は 5 分 44 秒〜6 分 32 秒）。手順 5 までは練習 A で 5 分 41 秒だったので、A の開始から 15 分前後で手順 6 に来る。期限は 30 分。
+- **公開の前に、テーマの中身が公開リポジトリのブランチに出る。** 出るのは `plan.changed` のファイルだけ（数分後にサイトに出すのと同じもの）。公開をやめてブランチを消しても、commit の sha を知っている人は GitHub でしばらく読める。見せてはいけないテーマなら、この手順にも手順 6 にも進まない。
+- この枝で PR を作らない。merge しない。`paperpilot-themes` の Preview Builds は off なので、この push で Cloudflare の build は始まらない（「theme-build の影」の前提 2）。
+
+**(1) 関数を入れる。** 手順 6 の命令も `tested` と `in_time` を使う。端末を開き直したら、手順 1 の変数を同じ `N` で入れ直してから、これも流す。
 
 ```bash
-[ "$(jq -r .error "${WORK:?}/dry-answer.json")" = dry_run ] && [ "$PUBLISH_OK" = "${SLUG:?}" ] && jq '. + {apply:true}' "$WORK/dry.json" > "$WORK/apply.json" && curl -sS --max-time 300 -X POST -H @"${PH:?}" -H 'content-type: application/json' "${W:?}/api/publisher-jobs/prod-publish" --data @"$WORK/apply.json" | tee "$WORK/apply-answer.json" || echo 'STOP: 送っていない'
+TBR="pre-apply/${RID:?}"
+# 期限（A の開始から 30 分）まで 2 分より長く残っているか
+in_time() { jq -e '(.plan.expires_at | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) - now > 120' "${WORK:?}/dry-answer.json" > /dev/null; }
+# run $1 が、このブランチで手で流した tests で、commit $2 を見て、全体も test も system も success か
+tests_ok() {
+  local o
+  o=$(gh run view "${1:?}" -R "${R:?}" --json headSha,headBranch,event,workflowName,status,conclusion,jobs) || return 1
+  jq -e --arg c "${2:?}" --arg b "${TBR:?}" '.headSha == $c and .headBranch == $b and .event == "workflow_dispatch" and .workflowName == "tests"
+    and .status == "completed" and .conclusion == "success"
+    and ([.jobs[] | select(.name == "test" or .name == "system") | [.name, .conclusion]] | sort) == [["system", "success"], ["test", "success"]]' <<< "$o" > /dev/null
+}
+# (4) が合格を書いた記録が、今の dry.json と同じ V の版のもので、その run が今も成功か
+tested() {
+  local r c
+  jq -e --slurpfile d "${WORK:?}/dry.json" '.manifest_key == $d[0].manifest_key and .run_id == $d[0].run_id' "$WORK/tested.json" > /dev/null || return 1
+  r=$(jq -er .run "$WORK/tested.json") && c=$(jq -er .commit "$WORK/tested.json") && tests_ok "$r" "$c"
+}
+```
+
+**(2) 取り出して照合し、T の上の commit にして push する。** 手元の作業ツリーと今のブランチは変えない（別の index で commit を作る）。`ok` が出たときだけ (3) へ。
+
+```bash
+rm -f "${WORK:?}/tested.json" "$WORK/pushed.json" "$WORK/test-commit"
+(
+  set -euo pipefail
+  export LC_ALL=C GIT_INDEX_FILE="$WORK/index"
+  t=$(cat "$WORK/T"); m="$WORK/release.json"; mkdir -p "$WORK/obj"
+  d=$(jq -ce '{manifest_key, run_id}' "$WORK/dry.json")     # 試す版。(4) はこの控えを使う
+  get() { pnpm --filter @paperpilot/api exec wrangler r2 object get "paperpilot-pipeline-shadow/$1" --remote --file "$2" < /dev/null; }
+  # 確かめだけの答えが、この V の、T の上の「妨げなし」か
+  jq -e --arg t "$t" --argjson d "$d" '.error == "dry_run" and .plan.verify_run == $d.run_id
+    and .plan.base_tip == $t and .plan.develop_tip == $t and (.plan.changed | length) > 0' "$WORK/dry-answer.json"
+  jq -r '.plan.changed[]' "$WORK/dry-answer.json" | sort > "$WORK/changed"
+  # 目録と、変わるファイルの中身。落としたバイトの blob の id が目録の git_blob と同じでなければ止まる
+  get "$(jq -er .manifest_key <<< "$d")" "$m"
+  jq -e --arg t "$t" '.schema == "paperpilot-release-v1" and .base_tip == $t' "$m"
+  rm -f "$GIT_INDEX_FILE"; git read-tree "$t"
+  while IFS= read -r p; do
+    sha=$(jq -er --arg p "$p" '.files[$p].sha256' "$m"); want=$(jq -er --arg p "$p" '.files[$p].git_blob' "$m")
+    get "objects/sha256/$sha" "$WORK/obj/$sha"
+    got=$(git hash-object -w --no-filters "$WORK/obj/$sha")
+    [ "$got" = "$want" ]
+    git update-index --add --cacheinfo "100644,$got,$p"
+  done < "$WORK/changed"
+  tree=$(git write-tree)
+  c=$(git commit-tree "$tree" -p "$t" -m "test: pre-apply check of $RID (do not merge)")
+  # 親は T だけ。差分は plan.changed と完全に同じ。目録の全部のファイルが、同じ blob でこの commit にある
+  [ "$(git rev-list --parents -n 1 "$c")" = "$c $t" ]
+  git diff-tree -r --no-renames --name-only "$t" "$c" | sort > "$WORK/diff"
+  cmp "$WORK/diff" "$WORK/changed"
+  jq -r '.files | to_entries[] | "100644 blob \(.value.git_blob)\t\(.key)"' "$m" | sort > "$WORK/want-tree"
+  git ls-tree -r "$c" | sort > "$WORK/have-tree"
+  comm -23 "$WORK/want-tree" "$WORK/have-tree" > "$WORK/missing"
+  [ ! -s "$WORK/missing" ]
+  git push origin "$c:refs/heads/$TBR"
+  jq -n --argjson d "$d" --arg c "$c" '$d + {commit: $c}' > "$WORK/pushed.json"
+  echo "$c" > "$WORK/test-commit"
+)
+[ -s "$WORK/test-commit" ] && echo ok || echo 'STOP: 照合が合わないか、push できていない'
+```
+
+`STOP` なら (3) へ進まない。通信の失敗だけなら、もう一度流してよい（前の回が push まで済んでいたら断られるので、先に (5) でブランチを消す）。照合の不一致（`git_blob`・差分・親・目録）なら公開をやめ、手順 10 で片付けて #1073 に書く。
+
+**(3) `tests.yml` を流して待つ。** 起動は 1 回だけ（同じブランチで 2 回流すと、前の run が取り消される）。
+
+```bash
+[ -s "${WORK:?}/test-commit" ] && gh workflow run tests.yml -R "${R:?}" --ref "${TBR:?}" || echo 'STOP: 起動していない'
+```
+
+```bash
+# 10 秒ほど待ってから。run の番号が出なければ、もう一度流す
+TRUN=$(gh run list -R "${R:?}" --workflow tests.yml --branch "${TBR:?}" --event workflow_dispatch --commit "$(cat "${WORK:?}/test-commit")" --limit 1 --json databaseId --jq '.[0].databaseId // empty'); echo "run: ${TRUN:?}"
+# 終わるか、期限の 2 分前になるまで待つ
+while : "${TRUN:?}" && in_time; do [ "$(gh run view "${TRUN:?}" -R "$R" --json status --jq .status)" = completed ] && break; sleep 20; done
+```
+
+**(4) 結果を確かめる。** run が見た commit（`headSha`）がブランチの先端と同じで、`test`・`system` とも `success` のときだけ、手順 6 が読む `tested.json` を書く。
+
+```bash
+TC=$(cat "${WORK:?}/test-commit")
+if in_time && [ "$(git ls-remote origin "refs/heads/${TBR:?}" | cut -f1)" = "${TC:?}" ] && tests_ok "${TRUN:?}" "$TC"; then
+  jq --argjson r "$TRUN" '. + {run: $r}' "$WORK/pushed.json" > "$WORK/tested.json" && echo ok
+else echo 'STOP: apply しない'; fi
+```
+
+**(5) ブランチを消す。** `ok` でも、やめるときも。消しても run の記録は残り、手順 6 の確かめは動く。
+
+```bash
+git push origin --delete "${TBR:?}"
+```
+
+| (4) の結果 | すること |
+|---|---|
+| `ok` | (5) の後、手順 6 |
+| `STOP` で、run は成功している（GitHub の読み取りの一時の失敗） | 期限の前なら、(4) をもう一度流す |
+| `test` か `system` が落ちた | **`apply` しない。** (5) と手順 10 で片付け、ログの原因を PR で develop に入れて直す。`pipeline-deploy.yml` で配備し直し、新しい `N` で手順 1 から（T が変わるので、A も V もやり直し）。テーマの中身の側が悪いなら、そのテーマは出さない |
+| run が取り消された・時間切れ・GitHub の側の故障 | **`apply` しない。** develop を直す必要は無い。(5) の後、新しい `N` で手順 1 から |
+| A の開始から 30 分を過ぎた、または残り 2 分以下 | **`apply` しない**（送っても `verify_request_expired` で依頼が失敗し、知らせが 1 件出るだけ）。テストが後から成功しても、その版は使わない。(5) の後、新しい `N` で手順 1 から。2 回続けて間に合わなければ、手順 10 で片付けて #1094 に書く |
+
+ここでやめても DO には何も残らない（確かめだけは依頼を記録しない）。
+
+### 6. 【開】公開する（☐ 承認。ここで初めて develop と本番の記録に書く）
+
+承認が出たら、`PUBLISH_OK=` に続けて `$SLUG` の値を手で打ってから流す。次のどれかなら、何も送らず `STOP` で終わる: 手順 5 の答えが `dry_run` でない、`$SLUG` を打っていない、**手順 5-2 のテストの成功を今確かめられない**（`tested`。記録が無い・別の版のもの・run が成功でない・GitHub を読めない）、最初に送る時点で期限まで 2 分以下（`in_time`）。**`apply: true` は、この命令のほかでは送らない。** 表の「同じ `apply.json` を送る」も、この命令をもう一度流す（2 回目からは期限を見ない。GitHub を読めずに `STOP` なら、60 秒待って流し直す）。
+
+```bash
+[ "$(jq -r .error "${WORK:?}/dry-answer.json")" = dry_run ] && [ "$PUBLISH_OK" = "${SLUG:?}" ] && tested && { [ -s "$WORK/apply.json" ] || in_time; } && jq '. + {apply:true}' "$WORK/dry.json" > "$WORK/apply.json" && curl -sS --max-time 300 -X POST -H @"${PH:?}" -H 'content-type: application/json' "${W:?}/api/publisher-jobs/prod-publish" --data @"$WORK/apply.json" | tee "$WORK/apply-answer.json" || echo 'STOP: 送っていない'
 ```
 
 **公開できたのは HTTP 200 で `ok: true` のときだけ**（`commit_sha` = develop の新しい先端）。ほかの答えはこの表で決める。「何も起きなかった」と「公開した」を答えだけで取り違えないよう、迷ったら同じ本文を送り直す。同じ `RID` なら 2 回目の公開は起きない。
@@ -1758,6 +1871,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 
 ### 10. 片付け（公開しても、やめても）
 
+0. 手順 5-2 の使い捨てブランチが残っていない: `git ls-remote --heads origin 'pre-apply/*'` が空。残っていれば手順 5-2 の (5)。
 1. 両方の slot を `stop` し（上の「状態を見る・止める」）、**その後で** `PIPELINE_ENABLED` を消す。消した直後は片方の slot だけ 200 のことがあるので、1 分ほど待ち、**両方の slot** の `/status` が 404 になるのを見る。Container 0 台。
 2. `pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting true --remote` → 60 秒以上待つ → `curl -sS "${W:?}/api/health" | jq .accepting` が `true` → **それを見てから**マージの停止を解く。
 3. `GET /api/publisher/state` を `$WORK/before.json` と比べる。公開したときは `pointer.prod` と `cursor.prod` が進み、`queue` が空（答えの `queue` の行に channel は出ない）。修復が断ったときは `rebuild` の行が残る（流す仕事がまだ無い）ので、#1073 に書く。
