@@ -1484,6 +1484,7 @@ W=https://paperpilot-themes.puuptdbkh082.workers.dev      # 本番の Worker
 U=https://paperpilot-pipeline.puuptdbkh082.workers.dev    # pipeline の Worker
 H='' PH=''
 THEME=''
+PUBLISH_OK=''     # 前の回の承認を残さない（手順 6 で打つ）
 SLUG=$(THEME_INPUT="${THEME:?}" pnpm exec tsx apps/pipeline/src/lineage/theme/slugCli.ts)
 N=$(date +%Y%m%d%H%M)   ARUN=theme-$N   VRUN=verify-$N   RID=prod-${SLUG:?}-$N
 WORK="$HOME/paperpilot-ops/${RID:?}"; mkdir -p "$WORK" && chmod 700 "$WORK"     # リポジトリの外
@@ -1497,7 +1498,7 @@ mine() {
 [[ "$H" == /* && "$PH" == /* && -r "$H" && -r "$PH" && -n "$SLUG" && "$WORK" == "$HOME/paperpilot-ops/prod-$SLUG-$N" ]] && echo ok || echo STOP
 ```
 
-`RID`（依頼の id）は公開 1 件に 1 つ。**送り直すときは同じ `RID`、最初からやり直すときは新しい `N`**（手順 1 の `N=` から後の行を全部流し直す。`WORK` も新しくなる）。
+`RID`（依頼の id）は公開 1 件に 1 つ。**送り直すときは同じ `RID`、最初からやり直すときは新しい `N`**（手順 1 の `N=` から後の行を全部流し直し、`PUBLISH_OK=''` も流す。`WORK` も新しくなる）。
 
 **答えや本文の JSON は全部 `$WORK` に書く。** リポジトリは公開で、`before.json` には DO の状態の全部が入る。リポジトリの中には置かない。
 
@@ -1568,11 +1569,11 @@ curl -sS --max-time 300 -X POST -H @"${PH:?}" -H 'content-type: application/json
 
 確かめだけが見ないもの: prod のバケットに書けるか、App が develop に書けるか、DO が登録と `prepare_commit` で見る規則の全部。合格でも `apply` の成功は約束しない。
 
-### 5-2. 公開の前に全部のテストを流す（#1094）
+### 5-2. 公開の前に全部のテストを流す（#1094。☐ 承認。公開リポジトリのブランチに中身が出る。手順 2 の承認と一緒に聞いてよい）
 
 V のゲートが選ぶテストは一部だけで、本物の公開データを読むのに選ばれないものがある（`test/system/` は公開の後にも流れない）。そこで、V が作ったファイルを T に載せた使い捨てのブランチで `tests.yml` を手で流し、**成功したときだけ手順 6 へ進む**。develop・指し先・DO・prod のバケットには書かない。影のバケットは読むだけ。
 
-- **影の版での通しは未実施。** 下の所要時間は見込み: 取り出しと push が 1〜2 分、`tests` が 6〜7 分（2026-12-30 の実測は 5 分 44 秒〜6 分 19 秒）。手順 5 までは練習 A で 5 分 41 秒だったので、A の開始から 15 分前後で手順 6 に来る。期限は 30 分。
+- **影の版での通しは未実施。** 下の所要時間は見込み: 取り出しと push が 1〜2 分、`tests` が 6〜7 分（2026-12-30 の実測は 5 分 44 秒〜6 分 32 秒）。手順 5 までは練習 A で 5 分 41 秒だったので、A の開始から 15 分前後で手順 6 に来る。期限は 30 分。
 - **公開の前に、テーマの中身が公開リポジトリのブランチに出る。** 出るのは `plan.changed` のファイルだけ（数分後にサイトに出すのと同じもの）。公開をやめてブランチを消しても、commit の sha を知っている人は GitHub でしばらく読める。見せてはいけないテーマなら、この手順にも手順 6 にも進まない。
 - この枝で PR を作らない。merge しない。`paperpilot-themes` の Preview Builds は off なので、この push で Cloudflare の build は始まらない（「theme-build の影」の前提 2）。
 
@@ -1601,18 +1602,19 @@ tested() {
 **(2) 取り出して照合し、T の上の commit にして push する。** 手元の作業ツリーと今のブランチは変えない（別の index で commit を作る）。`ok` が出たときだけ (3) へ。
 
 ```bash
-rm -f "${WORK:?}/tested.json" "$WORK/test-commit"
+rm -f "${WORK:?}/tested.json" "$WORK/pushed.json" "$WORK/test-commit"
 (
   set -euo pipefail
   export LC_ALL=C GIT_INDEX_FILE="$WORK/index"
   t=$(cat "$WORK/T"); m="$WORK/release.json"; mkdir -p "$WORK/obj"
+  d=$(jq -ce '{manifest_key, run_id}' "$WORK/dry.json")     # 試す版。(4) はこの控えを使う
   get() { pnpm --filter @paperpilot/api exec wrangler r2 object get "paperpilot-pipeline-shadow/$1" --remote --file "$2" < /dev/null; }
   # 確かめだけの答えが、この V の、T の上の「妨げなし」か
-  jq -e --arg t "$t" --slurpfile d "$WORK/dry.json" '.error == "dry_run" and .plan.verify_run == $d[0].run_id
+  jq -e --arg t "$t" --argjson d "$d" '.error == "dry_run" and .plan.verify_run == $d.run_id
     and .plan.base_tip == $t and .plan.develop_tip == $t and (.plan.changed | length) > 0' "$WORK/dry-answer.json"
   jq -r '.plan.changed[]' "$WORK/dry-answer.json" | sort > "$WORK/changed"
   # 目録と、変わるファイルの中身。落としたバイトの blob の id が目録の git_blob と同じでなければ止まる
-  get "$(jq -er .manifest_key "$WORK/dry.json")" "$m"
+  get "$(jq -er .manifest_key <<< "$d")" "$m"
   jq -e --arg t "$t" '.schema == "paperpilot-release-v1" and .base_tip == $t' "$m"
   rm -f "$GIT_INDEX_FILE"; git read-tree "$t"
   while IFS= read -r p; do
@@ -1633,6 +1635,7 @@ rm -f "${WORK:?}/tested.json" "$WORK/test-commit"
   comm -23 "$WORK/want-tree" "$WORK/have-tree" > "$WORK/missing"
   [ ! -s "$WORK/missing" ]
   git push origin "$c:refs/heads/$TBR"
+  jq -n --argjson d "$d" --arg c "$c" '$d + {commit: $c}' > "$WORK/pushed.json"
   echo "$c" > "$WORK/test-commit"
 )
 [ -s "$WORK/test-commit" ] && echo ok || echo 'STOP: 照合が合わないか、push できていない'
@@ -1650,7 +1653,7 @@ rm -f "${WORK:?}/tested.json" "$WORK/test-commit"
 # 10 秒ほど待ってから。run の番号が出なければ、もう一度流す
 TRUN=$(gh run list -R "${R:?}" --workflow tests.yml --branch "${TBR:?}" --event workflow_dispatch --commit "$(cat "${WORK:?}/test-commit")" --limit 1 --json databaseId --jq '.[0].databaseId // empty'); echo "run: ${TRUN:?}"
 # 終わるか、期限の 2 分前になるまで待つ
-while in_time; do [ "$(gh run view "${TRUN:?}" -R "$R" --json status --jq .status)" = completed ] && break; sleep 20; done
+while : "${TRUN:?}" && in_time; do [ "$(gh run view "${TRUN:?}" -R "$R" --json status --jq .status)" = completed ] && break; sleep 20; done
 ```
 
 **(4) 結果を確かめる。** run が見た commit（`headSha`）がブランチの先端と同じで、`test`・`system` とも `success` のときだけ、手順 6 が読む `tested.json` を書く。
@@ -1658,7 +1661,7 @@ while in_time; do [ "$(gh run view "${TRUN:?}" -R "$R" --json status --jq .statu
 ```bash
 TC=$(cat "${WORK:?}/test-commit")
 if in_time && [ "$(git ls-remote origin "refs/heads/${TBR:?}" | cut -f1)" = "${TC:?}" ] && tests_ok "${TRUN:?}" "$TC"; then
-  jq --arg c "$TC" --argjson r "$TRUN" '{manifest_key, run_id, commit: $c, run: $r}' "$WORK/dry.json" > "$WORK/tested.json" && echo ok
+  jq --argjson r "$TRUN" '. + {run: $r}' "$WORK/pushed.json" > "$WORK/tested.json" && echo ok
 else echo 'STOP: apply しない'; fi
 ```
 
@@ -1678,7 +1681,7 @@ git push origin --delete "${TBR:?}"
 
 ここでやめても DO には何も残らない（確かめだけは依頼を記録しない）。
 
-### 6. 【開】公開する（☐ 承認。ここで初めて書く）
+### 6. 【開】公開する（☐ 承認。ここで初めて develop と本番の記録に書く）
 
 承認が出たら、`PUBLISH_OK=` に続けて `$SLUG` の値を手で打ってから流す。次のどれかなら、何も送らず `STOP` で終わる: 手順 5 の答えが `dry_run` でない、`$SLUG` を打っていない、**手順 5-2 のテストの成功を今確かめられない**（`tested`。記録が無い・別の版のもの・run が成功でない・GitHub を読めない）、最初に送る時点で期限まで 2 分以下（`in_time`）。**`apply: true` は、この命令のほかでは送らない。** 表の「同じ `apply.json` を送る」も、この命令をもう一度流す（2 回目からは期限を見ない。GitHub を読めずに `STOP` なら、60 秒待って流し直す）。
 
