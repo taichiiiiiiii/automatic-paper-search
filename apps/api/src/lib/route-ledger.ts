@@ -42,8 +42,8 @@
 // Workflow that was terminated cannot refresh or move a row it lost, even in
 // the same state. Repeating a write that already took effect answers
 // `changed: false`. On that answer a caller starts nothing that is not
-// idempotent (no second GitHub dispatch); a start that names its run, such as
-// RoutedRuns.start, is repeated, because the first one may never have happened.
+// idempotent (no second GitHub dispatch); the start of the Container pair names
+// its request and is repeated, because the first one may never have happened.
 //
 // Alerts: `breaker_opened: true` is said once and can be lost with its answer,
 // so nobody may rely on it. `alert_due` (in `breaker` and `state`) stays true
