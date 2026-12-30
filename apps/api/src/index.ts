@@ -16,6 +16,7 @@ import {
   productionThemeRouteBackend,
 } from "./durable/quota-object.js";
 import type { Env } from "./types.js";
+import { runForDailyCron } from "./watchdog/cron.js";
 import { runScheduled, type WatchdogKv } from "./watchdog/scheduled.js";
 
 export { Pacer } from "./durable/pacer-object.js";
@@ -74,8 +75,12 @@ export default {
     // CONFIG_KV is a real KVNamespace in production (the Env type narrows
     // it to the read-only FlagsKv the request path needs).
     const kv = env.CONFIG_KV as unknown as WatchdogKv;
-    ctx.waitUntil(
-      runScheduled(env, controller.scheduledTime, { fetch: globalFetch, kv }).then(() => undefined),
+    runForDailyCron(controller.cron, () =>
+      ctx.waitUntil(
+        runScheduled(env, controller.scheduledTime, { fetch: globalFetch, kv }).then(
+          () => undefined,
+        ),
+      ),
     );
   },
 } satisfies ExportedHandler<Env>;

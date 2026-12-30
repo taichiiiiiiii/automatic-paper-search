@@ -211,6 +211,8 @@ git revert -m 1 <mergeA>
      pnpm --filter @paperpilot/api exec wrangler rollback <version-id>
      ```
 
+     **注意（#1108）**: Cron の時刻は版ではなく Worker に付くので、`wrangler rollback` では戻らない。#1108 の Cron の守り（`src/watchdog/cron.ts`）より前の版には戻さない。5 分ごとの Cron が登録されていると、毎日の仕事が 5 分ごとに動く。それより前に戻したいときは revert の PR で前に進める。
+
    - 旧 Worker を出し直す（`QuotaCounter` は stub、migration `v1` は同じ）。develop の checkout のルートで:
 
      ```
@@ -604,6 +606,8 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
    ```
    pnpm --filter @paperpilot/api exec wrangler rollback <version-id>
    ```
+
+   **注意（#1108）**: Cron の時刻は版ではなく Worker に付くので、`wrangler rollback` では戻らない。#1108 の Cron の守り（`src/watchdog/cron.ts`）より前の版には戻さない。5 分ごとの Cron が登録されていると、毎日の仕事が 5 分ごとに動く。それより前に戻したいときは revert の PR で前に進める。
 
 4. 旧 Worker（`origin/feat/ts-migration` の `worker/`）は、**そのままでは代わりになりません**（2026-10-08 にコードで確認）。
    - CORS の許可は `https://taichiiiiiiii.github.io` だけで、コードに直書き（`worker/response.js` の `PAGES_ORIGIN`）。KV の `origin_allowlist` も読まない。新サイトのフォームは preflight で失敗する。

@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 毎日の仕事は、毎日の Cron でだけ動かす（Refs #1108）
+
+- 本番 Worker は、毎日の Cron（`30 0 * * *`）のほかの Cron を記録だけして無視する。2 本目の Cron を足した後に前の版へ戻しても、毎日の仕事が何度も動かないようにする。今の動きは同じ。
+
 ### Added — 依頼の状態を台帳からも答え、画面の言葉を足した（今の依頼の見え方は同じ。Refs #1108）
 
 - `GET /api/themes/status` は先に依頼の台帳を見る（design 57 §19.9.9 の PR 4、D-57-56）。行が無い・読めない・2 秒で答えない・GitHub の依頼の行なら、今までと同じ GitHub の run の検索で答える。今はこの場合だけなので、訪問者への答えは変わらない（`status-today-1108.test.ts` で固定）。
