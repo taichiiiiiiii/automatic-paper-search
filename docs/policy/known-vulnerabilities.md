@@ -18,10 +18,13 @@
 - `sharp >=0.35.5` (alerts #3, #9, #13) — previously 0.34.5 via `@huggingface/transformers`.
 - `postcss >=8.5.23` (alerts #2, #4, #5, #6) — previously 8.4.31 nested in `next`.
   Remove the overrides once next / transformers ship patched ranges.
-- `tar@>=7.0.0 <8.0.0 -> >=8.0.2 <9` (alert #53, GHSA-25mm-r35j-6hgm, issue #614) — previously
+- `tar@>=7.0.0 <8.0.0 -> >=8.2.2 <9` (alert #53, GHSA-25mm-r35j-6hgm, issue #614) — previously
   `tar@7.5.22` via `@huggingface/transformers` -> `onnxruntime-node@1.21.0` (declares `tar ^7.0.1`).
   The 2026-12-02 advisories cover every 7.x (`< 8.0.0`), and GHSA-7c32-79xj-j3jp needs `>= 8.0.2`,
   so there is no safe 7.x pin.
+  - The floor was raised from 8.0.2 to 8.2.2 (issue #1103): alerts #59 (GHSA-q6pp-gp3x-fc7h),
+    #60 (GHSA-qxp6-2fh7-hvwj) and #61 (GHSA-4fq2-59rh-c7cw) cover tar 8 up to 8.1.8
+    (patched in 8.1.4 / 8.1.5 / 8.1.9), and the lockfile had resolved 8.0.5.
   - Only consumer: `onnxruntime-node/script/install.js` (its `postinstall`). It requires `tar` at the
     top level and calls `tar.t()` only to download CUDA binaries (Linux x64, CUDA DLL missing).
   - tar 8 changed `tar.t()` from a stream to a Promise, so that CUDA download branch would throw

@@ -9,7 +9,7 @@ overrides:
   postcss: '>=8.5.23'
   undici@>=7.0.0 <7.30.1: 7.30.1
   vite@>=7.0.0 <8.0.0: 7.3.8
-  tar@>=7.0.0 <8.0.0: '>=8.0.2 <9'
+  tar@>=7.0.0 <8.0.0: '>=8.2.2 <9'
   ws@>=8.0.0 <8.23.0: 8.23.0
 
 importers:
@@ -1826,8 +1826,8 @@ packages:
     resolution: {integrity: sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A==}
     engines: {node: '>=6'}
 
-  tar@8.0.5:
-    resolution: {integrity: sha512-iYroSHv/iVs5Bfy7uXCZVTye64oecqEETP3jvxksDcJlf8E3hreHYyhT+Qu7b+JgniditLaQbk4ZujNAnPEX9w==}
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   tinybench@2.9.0:
@@ -3211,7 +3211,7 @@ snapshots:
     dependencies:
       global-agent: 3.0.0
       onnxruntime-common: 1.21.0
-      tar: 8.0.5
+      tar: 8.2.3
     optional: true
 
   onnxruntime-web@1.22.0-dev.20250409-89f8206ba4:
@@ -3420,7 +3420,7 @@ snapshots:
 
   tapable@2.3.3: {}
 
-  tar@8.0.5:
+  tar@8.2.3:
     optional: true
 
   tinybench@2.9.0: {}
