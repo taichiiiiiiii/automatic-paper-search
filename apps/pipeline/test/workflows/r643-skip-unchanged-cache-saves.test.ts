@@ -19,7 +19,13 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { jobsOf, readWorkflow, withoutAdmitGuard, type YamlDoc } from "./helpers.js";
+import {
+  jobsOf,
+  readWorkflow,
+  withoutAdmitGuard,
+  withoutNewOnlyGuard,
+  type YamlDoc,
+} from "./helpers.js";
 
 const onDemand = Object.fromEntries(jobsOf(readWorkflow("theme-on-demand.yml"))) as Record<
   string,
@@ -52,20 +58,20 @@ describe("theme-on-demand generate: cache saves only when changed (#643)", () =>
     expect(at("Save topic-embedding vectors")).toBeGreaterThan(
       at("Fingerprint the caches to save"),
     );
-    expect(after.if).toBe(
+    expect(withoutNewOnlyGuard(after.if)).toBe(
       "always() && steps.cpu_gate.outputs.drift != 'true' && steps.rerun_guard.outcome == 'success'",
     );
-    expect(before.if).toBeUndefined();
+    expect(withoutNewOnlyGuard(before.if)).toBeUndefined();
   });
 
   it("saves the fetch cache even after a failure, unless unchanged", () => {
-    expect(fetchSave.if).toBe(
+    expect(withoutNewOnlyGuard(fetchSave.if)).toBe(
       "always() && steps.cpu_gate.outputs.drift != 'true' && steps.rerun_guard.outcome == 'success' && (steps.cache_after.outputs.fetch == '' || steps.cache_after.outputs.fetch != steps.cache_before.outputs.fetch)",
     );
   });
 
   it("saves the vectors on success only (as the old post step did), unless unchanged", () => {
-    expect(vecSave.if).toBe(
+    expect(withoutNewOnlyGuard(vecSave.if)).toBe(
       "success() && (steps.cache_after.outputs.vectors == '' || steps.cache_after.outputs.vectors != steps.cache_before.outputs.vectors)",
     );
     expect(String(vecRestore.uses)).toMatch(/^actions\/cache\/restore@[0-9a-f]{40}/);
@@ -263,6 +269,7 @@ describe("cache fingerprints: large caches and failures (#652)", () => {
     const evalIf = (cond: string, b: string, a: string): boolean => {
       const js = cond
         .replace(/\b(always|success)\(\)/g, "true")
+        .replace(/steps\.new_only\.outputs\.exists/g, JSON.stringify(""))
         .replace(/steps\.cpu_gate\.outputs\.drift/g, JSON.stringify("false"))
         .replace(/steps\.rerun_guard\.outcome/g, JSON.stringify("success"))
         .replace(/steps\.cache_before\.outputs\.(fetch|vectors)/g, JSON.stringify(b))

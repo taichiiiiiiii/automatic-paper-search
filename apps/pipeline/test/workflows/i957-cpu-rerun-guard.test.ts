@@ -18,7 +18,13 @@ import { join } from "node:path";
 import { getRepoRoot } from "@paperpilot/core";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { jobsOf, listWorkflowFiles, readWorkflow, type YamlDoc } from "./helpers.js";
+import {
+  jobsOf,
+  listWorkflowFiles,
+  readWorkflow,
+  withoutNewOnlyGuard,
+  type YamlDoc,
+} from "./helpers.js";
 
 const root = getRepoRoot();
 const ACTION = parse(
@@ -213,9 +219,11 @@ describe("#957 the guard in every CPU-gated workflow", () => {
       it("runs unconditionally right after the drift stop, before setup and any restore", () => {
         const s = steps[at]!;
         expect(s.id).toBe("rerun_guard");
-        expect(s.if).toBeUndefined();
+        expect(withoutNewOnlyGuard(s.if)).toBeUndefined();
         expect(s["continue-on-error"]).toBeUndefined();
-        expect(steps[at - 1]!.if).toBe("steps.cpu_gate.outputs.drift == 'true'");
+        expect(withoutNewOnlyGuard(steps[at - 1]!.if)).toBe(
+          "steps.cpu_gate.outputs.drift == 'true'",
+        );
         expect(String(steps[at + 1]!.uses)).toContain("setup-pnpm");
         const before = steps.slice(0, at).map((x) => String(x.uses ?? x.run));
         expect(before.join("\n")).not.toMatch(/actions\/cache|pnpm exec/);

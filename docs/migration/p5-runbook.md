@@ -1704,7 +1704,7 @@ git push origin --delete "${TBR:?}"
 | `prod_channel_closed` | 開ける PR がまだ本番に出ていないか、閉じ直した | 前提に戻る |
 | 503 `prod_releases_unbound` | binding が無い。何も書いていない | binding を直して同じ `apply.json` を送る |
 
-- 主な失敗の理由: `not_fast_forward`（窓の間に develop が動いた）、`verify_request_expired`（30 分を過ぎた）、`theme_not_new`・`theme_alias_published`（新しいテーマではない。`detail` が当たったテーマ）、`theme_tree_unreadable`（一覧か別名のファイルが読めない形。develop を直す）、`verify_*`（証の規則）。
+- 主な失敗の理由: `not_fast_forward`（窓の間に develop が動いた）、`verify_request_expired`（30 分を過ぎた）、`theme_not_new`・`theme_alias_published`（新しいテーマではない。`detail` が当たったテーマ）、`theme_suppressed`（公開を止めるテーマの一覧にある。`data/README.md`）、`theme_tree_unreadable`（目録・別名・止める一覧のファイルが読めない形。develop を直す）、`verify_*`（証の規則）。
 - **前の `prod_request_failed` で動く前に**、後から公開されていないかを見る: `curl -sS -H @"$PH" $W/api/publisher/state | jq '.alerts[] | select(.kind == "request_published_after_failure")'` にその依頼の id があれば、後の版の切り替えで公開済みになっている（Issue の知らせは ack まで残り、変わったことは書かれない）。やり直さず、手順 7 で確かめてから ack する。`alerts` は新しい 20 件だけなので、無いときは `mine` も見る。
 - 呼ぶのをやめても、公開待ちの依頼は 45 分で自動で失敗になる（`prod_request_failed`）。
 - `apply` は 1 回ごとに、始めと終わりの 2 行を Worker の log に残す（`publisher prod-publish apply: …`。id・符号・commit だけ）。始めの行だけなら、途中で止まっている。
