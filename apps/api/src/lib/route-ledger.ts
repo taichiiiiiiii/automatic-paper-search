@@ -391,6 +391,15 @@ export type RouteOp = (typeof ROUTE_OPS)[number];
 /** The ledger behind its Durable Object stub (or directly, in tests). */
 export type ThemeRouteBackend = (op: RouteOp, body?: Fields) => Promise<RouteReply>;
 
+/** #1108 PR 5: starts the key part of a rehearsal's row (no slug contains `~`).
+ * Only RehearsalLedger, which takes the mark off, reaches such a row by id. */
+export const REHEARSAL_SLUG_MARK = "~rehearsal:";
+
+async function slugOfRequest(txn: LedgerTxn, requestId: string): Promise<string | undefined> {
+  const slug = await txn.get<string>(`${REQUEST_INDEX_PREFIX}${requestId}`);
+  return slug?.startsWith(REHEARSAL_SLUG_MARK) ? undefined : slug;
+}
+
 interface Found {
   slug: string;
   row: RouteRow;
@@ -489,7 +498,7 @@ export class RouteLedger {
   private async lookup(txn: LedgerTxn, b: Fields): Promise<RouteReply> {
     const requestId = b.request_id;
     if (!isRequestId(requestId)) return refuse(400, "invalid_request");
-    const slug = await txn.get<string>(`${REQUEST_INDEX_PREFIX}${requestId}`);
+    const slug = await slugOfRequest(txn, requestId);
     const row = slug === undefined ? undefined : await txn.get(`${INFLIGHT_KEY_PREFIX}${slug}`);
     const kept =
       (row as RouteRow | undefined)?.request_id === requestId &&
@@ -571,7 +580,7 @@ export class RouteLedger {
     if (!isRequestId(requestId) || !isCount(b.epoch) || typeof state !== "string") {
       return refuse(400, "invalid_request");
     }
-    const slug = await txn.get<string>(`${REQUEST_INDEX_PREFIX}${requestId}`);
+    const slug = await slugOfRequest(txn, requestId);
     const row =
       slug === undefined ? undefined : await txn.get<RouteRow>(`${INFLIGHT_KEY_PREFIX}${slug}`);
     if (slug === undefined || row?.request_id !== requestId) return refuse(404, "no_row");

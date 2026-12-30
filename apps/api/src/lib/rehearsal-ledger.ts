@@ -24,6 +24,7 @@ import {
   type HandoffReason,
   type LedgerStorage,
   type LedgerTxn,
+  REHEARSAL_SLUG_MARK,
   RouteLedger,
   type RouteOp,
   type RouteReply,
@@ -31,7 +32,6 @@ import {
 
 const REHEARSAL = "rehearsal-";
 const VISITOR = "theme-";
-const SLUG_MARK = "~rehearsal:";
 
 export function isRehearsalId(value: unknown): value is string {
   return (
@@ -84,7 +84,7 @@ const isCode = (v: unknown): v is string => typeof v === "string" && CODE_RE.tes
 function rehearsalView(storage: LedgerStorage, keep: (reply: unknown) => boolean): LedgerStorage {
   const keyOf = (key: string) =>
     key.startsWith(INFLIGHT_KEY_PREFIX)
-      ? `${INFLIGHT_KEY_PREFIX}${SLUG_MARK}${key.slice(INFLIGHT_KEY_PREFIX.length)}`
+      ? `${INFLIGHT_KEY_PREFIX}${REHEARSAL_SLUG_MARK}${key.slice(INFLIGHT_KEY_PREFIX.length)}`
       : key;
   const wrap = (txn: LedgerTxn, writes: Array<() => Promise<unknown>>): LedgerTxn => ({
     get: async <T>(key: string) => {
@@ -92,14 +92,14 @@ function rehearsalView(storage: LedgerStorage, keep: (reply: unknown) => boolean
       const value = await txn.get<T>(keyOf(key));
       return key.startsWith(REQUEST_INDEX_PREFIX) &&
         typeof value === "string" &&
-        value.startsWith(SLUG_MARK)
-        ? (value.slice(SLUG_MARK.length) as T)
+        value.startsWith(REHEARSAL_SLUG_MARK)
+        ? (value.slice(REHEARSAL_SLUG_MARK.length) as T)
         : value;
     },
     put: async (key, value) => {
       if (VISITOR_COUNTERS.includes(key)) return;
       const stored = key.startsWith(REQUEST_INDEX_PREFIX)
-        ? `${SLUG_MARK}${value}`
+        ? `${REHEARSAL_SLUG_MARK}${value}`
         : key.startsWith(INFLIGHT_KEY_PREFIX)
           ? { ...(value as object), rehearsal: true }
           : value;

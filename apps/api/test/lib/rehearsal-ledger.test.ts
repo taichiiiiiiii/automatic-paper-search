@@ -156,6 +156,27 @@ describe("a rehearsal row can not publish or be handed over", () => {
     expect(rows).toMatchObject([{ slug: "~rehearsal:alpha", rehearsal: true, state: "accepted" }]);
     for (const op of ["trip", "breaker", "state", "breaker_alerted"] as const)
       expect((await rehearsal(op as never, { request_id: R1 })).status).toBe(404);
+    // The stored `theme-<uuid>` form opens nothing either: no look, no move.
+    const before = state.dump();
+    const own = { request_id: V1, epoch: 1, state: "accepted", heartbeat_at: T0, reason: "x" };
+    vi.setSystemTime(T0 + 11 * 60_000);
+    for (const op of [
+      "lookup",
+      "heartbeat",
+      "takeover",
+      "stuck",
+      "mark_stuck",
+      "close_row",
+    ] as const)
+      expect((await visitor(op, own)).body.error, op).toBe("no_row");
+    for (const to of [
+      { to: "building", t: SHA, tree: SHA },
+      { to: "github:pending", reason: "a_failed" },
+    ])
+      expect((await visitor("move", { ...own, from: "accepted", ...to })).body.error).toBe(
+        "no_row",
+      );
+    expect(state.dump()).toEqual(before);
   });
 });
 

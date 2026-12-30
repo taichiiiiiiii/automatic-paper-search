@@ -97,8 +97,8 @@ const app = createApp({
     }
     return productionInflightBackend(env.QUOTA);
   },
-  // #1108: /api/health and the operator's routes. The visitor's POST route
-  // does not take it (PR 6 of design 57 §19.9.14 wires that).
+  // #1108: /api/themes/status and the operator's routes. The visitor's POST
+  // route does not take it (PR 6 of design 57 §19.9.14 wires that).
   themeRoute: themeRouteLedger,
   rehearsal: rehearsalBindings,
   // #742: only reached after the PACER_ENABLED flag and the bearer check.

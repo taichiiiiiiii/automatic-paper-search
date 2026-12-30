@@ -47,6 +47,7 @@ export function createApp(deps: AppDeps) {
   const handlePost = createThemesPostHandler(deps);
   const handleStatus = createThemeStatusHandler({
     fetch: deps.fetch,
+    themeRoute: deps.themeRoute,
     now: deps.now,
     log: deps.log,
   });
