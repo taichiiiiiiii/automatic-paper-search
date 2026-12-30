@@ -133,7 +133,7 @@ export function createRequestStatus(deps: RequestStatusDeps): RequestStatus {
       return running((looked.run.stage ?? null) as RunStage | null, "rebuilding");
     }
     // Failed, or finished: a run that found the theme on develop writes nothing.
-    return withoutTheme(slug, looked.endedAt, running(null, "rebuilding"), env);
+    return withoutTheme(slug, looked.endedAt ?? null, running(null, "rebuilding"), env);
   }
 
   return async function requestStatus(requestId, env) {
