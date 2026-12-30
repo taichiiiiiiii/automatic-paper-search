@@ -36,6 +36,9 @@ export interface PipelineEnv extends EgressEnv {
   /** #845: the private R2 bucket `paperpilot-pipeline-shadow` (binding only
    * in wrangler.pipeline.jsonc): each run's output tree, never published. */
   SHADOW_R2?: ShadowBucket & Partial<Pick<SnapshotBucket, "head" | "get">>;
+  /** #1108 (D-57-53): the develop commit this version and its image were built
+   * from; a plain var that pipeline-deploy.yml stamps (never checked in). */
+  PIPELINE_IMAGE_COMMIT?: string;
 }
 
 /** The image's ENTRYPOINT (docker/pipeline/Dockerfile). `start()` runs the
@@ -98,6 +101,9 @@ export function isPipelineInstance(value: unknown): value is PipelineInstance {
  * the Durable Object request that started it). theme-on-demand's build
  * step allows 40 min; a cold background rebuild took up to ~60 min. */
 export const PIPELINE_MAX_RUN_MS = 90 * 60_000;
+/** #1108 (D-57-52): the ceiling of a run RoutedRuns started (`routed`), A and V
+ * each. Operator runs keep {@link PIPELINE_MAX_RUN_MS}. */
+export const PIPELINE_ROUTED_MAX_RUN_MS = 20 * 60_000;
 
 export const PIPELINE_MAX_ARGS = 64;
 export const PIPELINE_MAX_ARG_CHARS = 512;
@@ -132,6 +138,9 @@ export interface PipelineRunSpec {
    * `git rev-parse <tip>^{tree}`; the wrapper refuses a tarball with another
    * tree). Networked builds only (not with `snapshot`). */
   gate?: PipelineGateRequest;
+  /** #1108: set by RoutedRuns only (routed-runs.ts), never by parseRunSpec: an
+   * operator's start body cannot ask for it. */
+  routed?: { request_id: string };
 }
 
 /** #884: `{tip, tree}`, both 40 hex. */

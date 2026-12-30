@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — pipeline の Worker に、決まった形の組だけを起こす内部の入口 `RoutedRuns`（まだだれも呼ばない。Refs #1108）
+
+- service binding からだけ呼べる名前つきの entrypoint。URL は無く、結ぶ Worker もまだ無いので、依頼の扱いも本番も変わらない。できるのは、A と V の組を起こす・状態を見る・止める、の 3 つ。受けるのは依頼の ID・テーマ名・develop の commit と木の id だけで、ほかの欄があれば断る。
+- 止める操作は run を名指しし、slot に別の run があれば何もしない。1 日 10 組（UTC）を起こす前に数え、同じ依頼は 1 回だけ数える。上限の時間はこの入口の run だけ 20 分で、運用者の run は 90 分のまま。
+- `pipeline-deploy.yml` が、配る commit を Worker の var `PIPELINE_IMAGE_COMMIT` に書き、入口がそれを返す。
+- 運用者の `/api/pipeline/*` は今まで通り `PIPELINE_ENABLED` と token が要る。design 57 §19.9.6、D-57-51〜53。効くのは次の Container の配備から。
+
 ### Added — develop にもうあるテーマを二重に公開しない入力 `new_only` と、公開を止めるテーマの一覧（どちらもまだ使っていない。Refs #1108 #1091）
 
 - `theme-on-demand.yml` の入力 `new_only`（既定 false）。true なら、develop にそのテーマ（ディレクトリか `themes-manifest.json` の行）があるとき、何も書かずに成功で終わる。生成の前と、promote の各回で先端を取り直した直後に見る。目録が読めなければ「無い」とせず失敗にする。`cpu-retry` は引き継ぎ、2 つの追いかけ（`expand-`・`arxiv-rebuild-`）には渡さない。今は、だれも渡さない。

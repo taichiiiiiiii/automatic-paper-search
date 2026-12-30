@@ -162,8 +162,9 @@ describe("wrangler.pipeline.jsonc (separate Worker, explicit deploy only)", () =
 
   it("the worker module exports exactly the classes the config and intercepts name", () => {
     const src = readFileSync(join(apiRoot, "src/pipeline/worker.ts"), "utf8");
-    for (const cls of ["Egress", "EgressDeny", "PipelineContainer", "RunResult"])
+    for (const cls of ["Egress", "EgressDeny", "PipelineContainer", "RunResult", "RoutedRuns"])
       expect(src).toMatch(new RegExp(`export class ${cls} extends`));
+    expect(src.match(/^export class /gm)).toHaveLength(5);
   });
 });
 

@@ -24,7 +24,12 @@
 //
 // Pure (no `cloudflare:workers` import) so it is unit-tested in Node.
 
-import { isPipelineSlot, PIPELINE_MAX_RUN_MS, type PipelineSlot } from "./container-env.js";
+import {
+  isPipelineSlot,
+  PIPELINE_MAX_RUN_MS,
+  PIPELINE_ROUTED_MAX_RUN_MS,
+  type PipelineSlot,
+} from "./container-env.js";
 import { type CandidateSkipReason, candidateIdentity } from "./run-candidate.js";
 import { PIPELINE_MANIFEST_NAME, shadowPrefix } from "./run-output.js";
 import { releaseIdentity } from "./run-release.js";
@@ -154,6 +159,8 @@ export interface VerifyWaitRunRecord {
   };
   verify?: VerifyMarker;
   verifyWait?: VerifyWaitRecord;
+  /** #1108: started by RoutedRuns (its own, shorter ceiling). */
+  routed?: { request_id: string };
 }
 
 /** #1052: a verify record whose source is A's ungated candidate. */
@@ -172,8 +179,21 @@ export function isPrefetchRecord(r: Pick<VerifyWaitRunRecord, "gate"> | null): b
  * PIPELINE_VERIFY_PREFETCH_MAX_RUN_MS while it waits, and once A's release is
  * resolved min(that, resolved_at + VERIFY_POST_WAIT_MS): its own work counts
  * from the moment its input exists, never from A's clock.
+ * #1108: a routed run of any form also never outlives startedAt +
+ * PIPELINE_ROUTED_MAX_RUN_MS.
  */
 export function runCeiling(
+  r: Pick<VerifyWaitRunRecord, "startedAt" | "gate" | "routed"> & {
+    verifyWait?: VerifyWaitRecord;
+  },
+): number {
+  const ceiling = formCeiling(r);
+  return r.routed === undefined
+    ? ceiling
+    : Math.min(ceiling, r.startedAt + PIPELINE_ROUTED_MAX_RUN_MS);
+}
+
+function formCeiling(
   r: Pick<VerifyWaitRunRecord, "startedAt" | "gate"> & { verifyWait?: VerifyWaitRecord },
 ): number {
   if (!isPrefetchRecord(r)) return r.startedAt + PIPELINE_MAX_RUN_MS;

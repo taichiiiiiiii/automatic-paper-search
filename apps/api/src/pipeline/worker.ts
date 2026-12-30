@@ -21,8 +21,12 @@
 //    /v1/release/draft): objects/sha256/* and, after the summary with a
 //    passing verdict, releases/shadow/*.json (run-release.ts). No pointer,
 //    no Publisher DO, no ref, no publication.
+//  - RoutedRuns: #1108 start / status / stop of one fixed pair of runs
+//    (routed-runs.ts), for a Worker that declares a service binding to this
+//    named entrypoint. It has no `fetch` and no URL, and does not read
+//    PIPELINE_ENABLED. No Worker binds it yet.
 //  - default fetch: /api/pipeline/{start,status,stop}, 404 unless
-//    PIPELINE_ENABLED is "1" (routes.ts).
+//    PIPELINE_ENABLED is "1" (routes.ts). The only public surface.
 
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { type EgressLogEvent, egressSecretsFromEnv } from "../egress/index.js";
@@ -50,6 +54,24 @@ import {
   type GatePhaseResult,
   recordGatePhase,
 } from "./gate-phase.js";
+import {
+  claimRoutedPair,
+  pipelineImageCommit,
+  ROUTED_LEDGER_KEY,
+  type RoutedDeps,
+  type RoutedLedgerView,
+  type RoutedRequest,
+  type RoutedSlotBackend,
+  type RoutedSlotStart,
+  type RoutedSlotStop,
+  type RoutedSlotView,
+  readRoutedLedger,
+  routedPairStatus,
+  routedSlotBusy,
+  startRoutedPair,
+  stopRoutedPair,
+  viewRoutedLedger,
+} from "./routed-runs.js";
 import { handlePipelineRequest, type PipelineSlotBackend } from "./routes.js";
 import {
   finalizeCandidate,
@@ -587,7 +609,84 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     );
   }
 
-  /** The hard ceiling (PIPELINE_MAX_RUN_MS after start). */
+  // ---- #1108: RoutedRuns' side of a slot (routed-runs.ts) ----
+
+  /** Read-only: the slot, seen from one named run. */
+  async routedView(runId: string): Promise<RoutedSlotView> {
+    // Closes a record whose end nobody observed, like /status.
+    const status = await this.status();
+    const { run, running } = status;
+    const { starting } = this.gate;
+    return {
+      holds: run === null ? "none" : run.runId === runId ? "this" : "other",
+      starting: !starting ? "none" : this.gate.runId === runId ? "this" : "other",
+      busy: routedSlotBusy({ record: run, running, starting, now: Date.now() }),
+      status: run?.runId === runId ? status : null,
+    };
+  }
+
+  /**
+   * Starts one run of a pair, or answers that the slot already holds it. With
+   * `claim` the request is counted first, in this object. The checks from
+   * `busy` to the start's own gate run without an await, so two requests can
+   * never both be counted for one slot.
+   */
+  async startRouted(spec: PipelineRunSpec, claim: RoutedRequest | null): Promise<RoutedSlotStart> {
+    if (spec.routed === undefined) throw new TypeError("startRouted: not a routed spec");
+    const view = await this.routedView(spec.runId);
+    if (view.starting === "this") return { ok: false, error: "starting" };
+    if (view.holds === "this" && view.status?.run)
+      return { ok: true, started: false, startedAt: view.status.run.startedAt };
+    if ((await this.store().runIdConsumed?.(spec.runId)) === true)
+      return { ok: false, error: "run_id_used" };
+    const record = await this.store().get();
+    const { running } = this.container();
+    const { starting } = this.gate;
+    if (routedSlotBusy({ record, running, starting, now: Date.now() }))
+      return { ok: false, error: starting && this.gate.runId === spec.runId ? "starting" : "busy" };
+    if (claim !== null) {
+      const { kv } = this.ctx.storage;
+      const c = claimRoutedPair(readRoutedLedger(kv.get(ROUTED_LEDGER_KEY)), claim, Date.now());
+      if (!c.ok) return c;
+      if (c.entries !== null) kv.put(ROUTED_LEDGER_KEY, c.entries);
+    }
+    const r = await this.start(spec);
+    return r.body.ok
+      ? { ok: true, started: true, startedAt: r.body.startedAt }
+      : { ok: false, error: r.body.error };
+  }
+
+  /** Stops `runId` and nothing else (container-run.ts stopPipelineRun). */
+  async stopRun(runId: string): Promise<RoutedSlotStop> {
+    return stopPipelineRun(
+      {
+        container: this.container(),
+        store: this.store(),
+        gate: this.gate,
+        now: Date.now,
+        log: (line) => console.log(line),
+      },
+      "stopped",
+      runId,
+    );
+  }
+
+  /** The day's count and this request's entry (meaningful on shadow-0 only). */
+  async routedLedger(requestId: string): Promise<RoutedLedgerView> {
+    const entries = readRoutedLedger(this.ctx.storage.kv.get(ROUTED_LEDGER_KEY));
+    return viewRoutedLedger(entries, requestId, Date.now());
+  }
+
+  async stopRoutedRequest(requestId: string): Promise<void> {
+    const { kv } = this.ctx.storage;
+    const entries = readRoutedLedger(kv.get(ROUTED_LEDGER_KEY));
+    const entry = entries.find((e) => e.request_id === requestId);
+    if (entry === undefined || entry.stopped_at !== undefined) return;
+    entry.stopped_at = Date.now();
+    kv.put(ROUTED_LEDGER_KEY, entries);
+  }
+
+  /** The hard ceiling (container-run.ts runCeiling after start). */
   override async alarm(): Promise<void> {
     await this.keepAlive();
     // #849: before the ceiling a still-running Container re-arms the alarm
@@ -605,7 +704,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
   }
 }
 
-interface PipelineStub {
+interface PipelineStub extends RoutedSlotBackend {
   snapshotFor(runId: string): Promise<SnapshotLookup>;
   verifySourceFor(runId: string): Promise<VerifyLookup>;
   verifyPeek(runId: string): Promise<VerifyPeek>;
@@ -631,6 +730,41 @@ interface PipelineStub {
     runId: string,
     upload: Extract<ParsedCandidateRequest, { ok: true }>,
   ): Promise<StoreCandidateResult>;
+}
+
+/** #1108: a module function, not a method: every method of an entrypoint class
+ * is callable over RPC. */
+function routedDeps(env: PipelineEnv): RoutedDeps {
+  return {
+    slot: (slot) => {
+      const ns = env.PIPELINE;
+      if (!ns) throw new TypeError("PIPELINE binding missing");
+      return ns.get(ns.idFromName(slot)) as unknown as PipelineStub;
+    },
+    imageCommit: pipelineImageCommit(env),
+    log: (line) => console.log(line),
+  };
+}
+
+/**
+ * #1108 (D-57-51): the unattended entrance. Exactly these three RPC methods;
+ * no `fetch`, so it answers no HTTP request even over a binding.
+ */
+export class RoutedRuns extends WorkerEntrypoint<PipelineEnv> {
+  /** `{request_id, theme, tip, tree}` → A and V started, once. */
+  async start(request: unknown) {
+    return startRoutedPair(routedDeps(this.env), request);
+  }
+
+  /** `{request_id}` → both runs, the slots, the image's commit. */
+  async status(request: unknown) {
+    return routedPairStatus(routedDeps(this.env), request);
+  }
+
+  /** `{request_id}` → its own runs stopped, never another request's. */
+  async stop(request: unknown) {
+    return stopRoutedPair(routedDeps(this.env), request);
+  }
 }
 
 export default {
