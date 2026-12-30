@@ -122,6 +122,7 @@ describe("/api/theme-route/:op", () => {
       "takeover",
       "stuck",
       "trip",
+      "breaker_alerted",
     ]);
     for (const op of [...internal, "nope"]) {
       expect((await w.call("POST", op, {})).status).toBe(404);
