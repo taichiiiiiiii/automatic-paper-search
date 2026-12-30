@@ -259,10 +259,11 @@ describe("#892: the pipeline Worker's import graph, transitively", () => {
       if (rel(f).startsWith("src/pipeline/")) expect(src, rel(f)).not.toMatch(/api\.github\.com/);
     }
     // bare specifiers: only the Workers runtime and core's served paths / site /
-    // run-timing (#570: pure name lists and number parsers, no imports)
+    // run-timing (#570: pure name lists and number parsers, no imports) / slug
+    // (#1108: the theme name's pattern, pure as well)
     for (const [spec, from] of bare)
       expect(
-        /^(cloudflare:workers|node:[a-z_/]+|@paperpilot\/core\/(?:served-paths|site|run-timing)|@cloudflare\/containers)$/.test(
+        /^(cloudflare:workers|node:[a-z_/]+|@paperpilot\/core\/(?:served-paths|site|run-timing|slug)|@cloudflare\/containers)$/.test(
           spec,
         ),
         `${from} imports ${spec}`,

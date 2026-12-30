@@ -751,7 +751,26 @@ describe("#1108: how a caller sees that a pair ended", () => {
   async function vGivesUp(w: World) {
     const v = routedRunIds(idOf(1)).v;
     const answer = await w.s1.object.verifySourceFor(v);
-    await w.s1.object.recordSummary(v, summary(2));
+    await w.s1.object.recordSummary(v, {
+      ...summary(2),
+      gate_verdict: {
+        verdict: "error",
+        mode: "publish",
+        failures: 0,
+        attributed: 0,
+        first_failed: null,
+        changed: null,
+        tree: null,
+        files_sha256: null,
+        ms: 60_000,
+        reason: "verify_source_failed",
+        tarball_bytes: null,
+        unpacked_bytes: null,
+        fetch_ms: null,
+        restore_ms: null,
+        gate_ms: null,
+      },
+    });
     await w.s1.settle();
     await w.s1.exit(2);
     return answer;
@@ -778,16 +797,17 @@ describe("#1108: how a caller sees that a pair ended", () => {
     const w = world();
     await w.routed.start(reqOf(1));
     vi.setSystemTime(T0 + MIN);
-    await w.s0.object.recordSummary(routedRunIds(idOf(1)).a, summary(5));
+    // The CLI succeeded, but no kernel report arrived: no candidate is written.
+    await w.s0.object.recordSummary(routedRunIds(idOf(1)).a, summary(0));
     await w.s0.settle();
-    await w.s0.exit(5);
+    await w.s0.exit(0);
     await vGivesUp(w);
     const s = await statusOf(w, 1);
-    expect(s.a.run).toMatchObject({ outcome: "failed", exitCode: 5 });
-    expect(s.a.candidate).toMatchObject({ state: "skipped", reason: "run_failed" });
+    expect(s.a.run).toMatchObject({ outcome: "exited", exitCode: 0 });
+    expect(s.a.candidate).toMatchObject({ state: "skipped", reason: "int8_kernel_unrecorded" });
     expect(s.v.verifyWait).toMatchObject({
       error: "verify_source_candidate_skipped",
-      source_reason: "run_failed",
+      source_reason: "int8_kernel_unrecorded",
     });
   });
 
