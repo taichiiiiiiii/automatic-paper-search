@@ -173,6 +173,31 @@ it("promote subcommand prints source_sha and changed, and appends to GITHUB_OUTP
   expect(readFileSync(githubOutput, "utf-8")).toContain("changed=true");
 }, 30_000); // real tsx subprocess + a worktree-based promotion; the 5s default can flake under load
 
+// #1108: the workflow's boolean input reaches promote as PROMOTE_NEW_ONLY.
+it("promote subcommand reads PROMOTE_NEW_ONLY: true turns new_only on, a bad value stops", () => {
+  const candidate = join(base, "candidate");
+  mkdirSync(join(candidate, "docs", "themes", "new-theme"), { recursive: true });
+  writeFileSync(join(candidate, "docs", "themes", "new-theme", "lineage.json"), "{}\n");
+  const failure = (value: string): string => {
+    try {
+      runCli(base, ["promote", "themes", candidate, "data(test): x", "docs/themes/new-theme"], {
+        PROMOTE_BASE_SHA: "0".repeat(40),
+        PROMOTE_NEW_ONLY: value,
+      });
+    } catch (e) {
+      return String((e as { stderr?: unknown }).stderr);
+    }
+    return "";
+  };
+  // `docs/` is not where themes are published, so new_only finds no theme.
+  expect(failure("true")).toContain("exactly one theme");
+  expect(failure("yes")).toContain("PROMOTE_NEW_ONLY must be true or false");
+  // Off: it gets past both, to the first git command (this is no repository).
+  for (const off of ["", "false"]) {
+    expect(failure(off)).toMatch(/git fetch/);
+  }
+}, 60_000);
+
 // #621: promote's export of the validated web build (#601/PUB-40) still runs
 // when the caller asks for it, and still refuses a tree without apps/web/out.
 describe("promote subcommand with PAPERPILOT_PROMOTE_WEB_OUT (#601, #621)", () => {

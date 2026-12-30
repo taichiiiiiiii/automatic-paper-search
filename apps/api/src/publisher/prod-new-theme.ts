@@ -14,18 +14,31 @@
  * LoRA or RLHF), so the operator still compares the name with the published
  * themes by eye (runbook); the dry run lists them.
  *
+ * #1108 (design 57 §19.9.10): a theme on the block list
+ * (`theme_suppressions.json`), or another name of one, is refused as well.
+ *
  * Read from GitHub's git objects, never from the Container's word (V's
  * manifest or theme sizes). Fails closed: a listing or a file that is
  * truncated, malformed or missing refuses instead of answering "not there",
  * and an API error propagates.
  */
 
-import { SLUG_RE, themeSlug } from "@paperpilot/core/slug";
+import { SLUG_RE } from "@paperpilot/core/slug";
+import {
+  manifestThemeSlugs,
+  parseThemeSuppressions,
+  sameThemeSlugs,
+  ThemeNamesError,
+  themeAliasGroups,
+  themeSpelling,
+  themeSuppression,
+} from "@paperpilot/core/theme-names";
 import type { GitHubReader } from "./commit-client.js";
 import { githubBlobBytes } from "./replay-verdict.js";
 
 const MANIFEST = "themes-manifest.json";
 const ALIASES = "theme_aliases.json";
+const SUPPRESSIONS = "theme_suppressions.json";
 const SHA1_RE = /^[0-9a-f]{40}$/;
 
 export class ThemeTreeRefusal extends Error {
@@ -73,43 +86,24 @@ async function jsonFile(
   }
 }
 
-/** The slugs of the manifest's rows. */
-function manifestSlugs(raw: unknown): string[] {
-  if (!Array.isArray(raw)) throw new ThemeTreeRefusal(MANIFEST);
-  return raw.map((row) => {
-    const slug = (row as { slug?: unknown } | null)?.slug;
-    if (typeof slug !== "string" || !SLUG_RE.test(slug)) throw new ThemeTreeRefusal(MANIFEST);
-    return slug;
-  });
-}
-
-/** One spelling for a slug written together, with hyphens or in the plural. */
-const spelling = (slug: string): string => slug.replace(/-/g, "").replace(/s$/, "");
-
-/** Each alias entry's names as one group. `_…` keys are notes and topic words, not names. */
-function aliasGroups(raw: unknown): string[][] {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-    throw new ThemeTreeRefusal(ALIASES);
-  return Object.entries(raw)
-    .filter(([key]) => !key.startsWith("_"))
-    .map(([key, names]) => {
-      if (!Array.isArray(names) || names.some((n) => typeof n !== "string"))
-        throw new ThemeTreeRefusal(ALIASES);
-      return [key, ...(names as string[])].flatMap((name) => {
-        try {
-          return [spelling(themeSlug(name))];
-        } catch {
-          return []; // no ASCII form: no slug can equal it
-        }
-      });
-    });
+/** Runs a shared parser; its refusal becomes this module's, naming the file only. */
+function inShape<T>(name: string, parse: () => T): T {
+  try {
+    return parse();
+  } catch (err) {
+    if (err instanceof ThemeNamesError) throw new ThemeTreeRefusal(name);
+    throw err;
+  }
 }
 
 export interface ThemeLook {
   /** Every theme the commit has (by path or by manifest row), sorted. */
   themes: string[];
-  /** Why the slug is not new there (`detail`: the theme it is), or null. */
-  problem: { code: "theme_not_new" | "theme_alias_published"; detail: string } | null;
+  /** Why the slug may not be published there (`detail`: the theme it is, or the block list's file), or null. */
+  problem: {
+    code: "theme_not_new" | "theme_suppressed" | "theme_alias_published";
+    detail: string;
+  } | null;
 }
 
 /** Whether `slug` is a new theme at `commit`. */
@@ -125,14 +119,19 @@ export async function lookForTheme(
   const config = await entries(client, shaOf(data, "config", "tree"));
   // Anything at the path counts: a directory or a file.
   const paths = dir.map((e) => e.path).filter((p) => SLUG_RE.test(p));
-  const listed = manifestSlugs(await jsonFile(client, dir, MANIFEST));
-  const aliases = aliasGroups(await jsonFile(client, config, ALIASES));
+  const manifest = await jsonFile(client, dir, MANIFEST);
+  const listed = inShape(MANIFEST, () => manifestThemeSlugs(manifest));
+  const aliasFile = await jsonFile(client, config, ALIASES);
+  const aliases = inShape(ALIASES, () => themeAliasGroups(aliasFile));
+  const blockList = await jsonFile(client, config, SUPPRESSIONS);
+  const suppressed = inShape(SUPPRESSIONS, () => parseThemeSuppressions(blockList));
 
   const themes = [...new Set([...paths, ...listed])].sort();
   if (themes.includes(slug)) return { themes, problem: { code: "theme_not_new", detail: slug } };
-  const own = spelling(slug);
-  const names = new Set([own, ...aliases.filter((g) => g.includes(own)).flat()]);
-  const other = themes.find((t) => names.has(spelling(t)));
+  if ((await themeSuppression(slug, suppressed, () => aliasFile)) !== null)
+    return { themes, problem: { code: "theme_suppressed", detail: SUPPRESSIONS } };
+  const names = new Set(sameThemeSlugs(slug, aliases).map(themeSpelling));
+  const other = themes.find((t) => names.has(themeSpelling(t)));
   return {
     themes,
     problem: other === undefined ? null : { code: "theme_alias_published", detail: other },

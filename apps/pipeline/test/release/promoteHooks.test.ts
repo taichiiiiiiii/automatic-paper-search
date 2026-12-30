@@ -297,6 +297,12 @@ beforeEach(() => {
     join(publishedDir, "lineage-quality-v1.json"),
     '{"as_of": "2026-01-01T00:00:00Z"}\n',
   );
+  // #1108: promote reads the tip's block list; an empty one changes nothing.
+  mkdirSync(layoutFor(checkout).config, { recursive: true });
+  writeFileSync(
+    join(layoutFor(checkout).config, "theme_suppressions.json"),
+    '{"schema":"paperpilot-theme-suppressions-v1","suppressions":[]}\n',
+  );
   if (LAYOUT_MODE === "legacy") {
     mkdirSync(join(publishedDir, "assets"), { recursive: true });
     writeFileSync(join(publishedDir, "assets", "versions.json"), "{}\n");
@@ -595,6 +601,7 @@ describe("#621: refresh/validate commands never see promote's own control env", 
       "PROMOTE_BASE_SHA",
       "PROMOTE_MAX_ATTEMPTS",
       "PROMOTE_NO_SLEEP",
+      "PROMOTE_NEW_ONLY",
       "PAPERPILOT_PROMOTION_TEST_MODE",
       "GITHUB_OUTPUT",
       "GITHUB_ENV",
