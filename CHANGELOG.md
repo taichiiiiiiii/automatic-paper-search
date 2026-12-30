@@ -13,6 +13,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 - `pipeline-deploy.yml` が、配る commit を Worker の var `PIPELINE_IMAGE_COMMIT` に書き、入口がそれを返す。
 - 運用者の `/api/pipeline/*` は今まで通り `PIPELINE_ENABLED` と token が要る。design 57 §19.9.6、D-57-51〜53。効くのは次の Container の配備から。
 
+### Added — 新しいテーマの依頼を Cloudflare へ自動で流す設計（docs だけ。Refs #1108）
+
+- design 57 §19.9 と D-57-47〜59（案）。切り替え（既定は GitHub）、Workflows の段取り、二重に公開しない守り（develop の先端だけが決める。GitHub の run に入力 `new_only`）、費用と件数の上限、取り下げたテーマの再依頼、失敗の表、受け入れテスト、本番に入れる手順と戻し方、PR 7 本の分け方。
+- この段では依頼から見えるまでの時間は短くならない（見込み 約 12〜13 分）。コード・スイッチ・公開の基準・公開データは変えていない。
+
 ### Changed — 本番の公開の手順に、公開の前に全部のテストを流す段を足す（runbook だけ。Refs #1094）
 
 - 確かめだけと `apply` の間で、V が作ったファイルを T に載せた使い捨てのブランチで `tests.yml` を手で流す。差分が `plan.changed` と完全に同じで親が T だけのときだけ流し、`test`・`system` とも成功したときだけ `apply` の命令が送る。
