@@ -177,6 +177,8 @@ export interface ProdPublishDeps {
    */
   channels?: readonly Channel[];
   newVersionId?: () => string;
+  /** #1108: a visitor's request (rules.ts RequestRow.hand_over); never the operator route's. */
+  handsOver?: true;
   log?: (message: string) => void;
   /** Tests: called between the commit steps (a crash or a moved clock in between). */
   between?: ShadowCommitRequest["between"];
@@ -329,6 +331,7 @@ export async function runProdPublish(
     channel: "prod",
     request_id: input.request_id,
     payload: { slug: input.request_slug, event_time: isoSecond(deps.now()) },
+    ...(deps.handsOver ? { hand_over: true } : {}),
   });
   const transient = (a: DoAnswer) => (a.status >= 500 ? { transient: true as const } : {});
   if (enq.status !== 200)
@@ -760,8 +763,10 @@ async function runClaimed(
             proofs: { prod_freshness: freshness, verify_provenance: proved.provenance },
             newVersionId,
             between: async (step, vid) => {
-              // `prepared`: the develop update goes out next.
-              if (step === "prepared") mayBeOnDevelop = vid;
+              // `manifest_written`: prepare_commit goes out next. When its answer is
+              // lost the version is `committing` (#1108): only a later look settles
+              // it, so the request must not end here. `prepared`: the develop update.
+              if (step === "manifest_written" || step === "prepared") mayBeOnDevelop = vid;
               await deps.between?.(step, vid);
             },
             // #1073: after `between` set `mayBeOnDevelop`. A refusal abandons the version

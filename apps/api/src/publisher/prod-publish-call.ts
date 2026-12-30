@@ -37,7 +37,7 @@ import { VERIFY_REQUEST_MAX_MS } from "./rules.js";
 import type { ReleaseBucket } from "./shadow-build.js";
 
 /** `prodBucket` null: the binding is missing (only `apply` on an open channel needs it). */
-export type ProdPublishCallDeps = Omit<ProdPublishDeps, "prodBucket"> & {
+export type ProdPublishCallDeps = Omit<ProdPublishDeps, "prodBucket" | "handsOver"> & {
   prodBucket: ReleaseBucket | null;
   /**
    * The audit lines of `apply` (the #1075 review): one when it starts, one with
@@ -124,12 +124,8 @@ export async function runProdPublishCall(
   const { apply, input } = call;
   const open = (deps.channels ?? PROD_PUBLISH_CHANNELS).includes("prod");
   if (!apply) return withoutKeys(await dryRun(deps, input, open));
-  const audit = deps.audit ?? ((line: string) => console.log(line));
-  const what = `publisher prod-publish apply: ${input.request_id} theme=${input.request_slug} run=${input.run_id}`;
-  audit(`${what} start`);
-  let out: ProdPublishCallOutcome;
-  try {
-    out =
+  return withoutKeys(
+    await audited(deps.audit, input, async () =>
       open && deps.prodBucket === null
         ? {
             ok: false,
@@ -137,13 +133,45 @@ export async function runProdPublishCall(
             error: "prod_releases_unbound",
             request_id: input.request_id,
           }
-        : await runProdPublish({ ...deps, prodBucket: deps.prodBucket ?? UNBOUND }, input);
+        : runProdPublish(
+            { ...deps, prodBucket: deps.prodBucket ?? UNBOUND, handsOver: undefined },
+            input,
+          ),
+    ),
+  );
+}
+
+/** One run of the job between its two audit lines. */
+async function audited<T extends ProdPublishCallOutcome>(
+  sink: ((line: string) => void) | undefined,
+  input: ProdPublishInput,
+  run: () => Promise<T>,
+): Promise<T> {
+  const audit = sink ?? ((line: string) => console.log(line));
+  const what = `publisher prod-publish apply: ${input.request_id} theme=${input.request_slug} run=${input.run_id}`;
+  audit(`${what} start`);
+  try {
+    const out = await run();
+    audit(`${what} ${endLine(out)}`);
+    return out;
   } catch (err) {
     audit(`${what} threw (${codeOf(err).code})`);
     throw err;
   }
-  audit(`${what} ${endLine(out)}`);
-  return withoutKeys(out);
+}
+
+/**
+ * #1108: one run of the job for a visitor's request, for the Workflow and the
+ * patrol. The request is marked: when it fails, GitHub builds the theme, so no
+ * operator is asked for (design 57 §19.9.4).
+ */
+export async function runRoutedPublish(
+  deps: Omit<ProdPublishDeps, "handsOver">,
+  input: ProdPublishInput,
+): Promise<ProdPublishOutcome> {
+  return withoutKeys(
+    await audited(undefined, input, () => runProdPublish({ ...deps, handsOver: true }, input)),
+  );
 }
 
 /** How one `apply` ended, for its audit line (never `detail`: it may name a private key). */
