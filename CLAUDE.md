@@ -11,6 +11,7 @@
 ## 本番の状態（P5 切替済み）
 
 - P5 の切替（Python から TypeScript への移行と `p5/consolidate` の `develop` への取り込み、PR #436）は 2026-10-09 に済んだ。本番は Cloudflare Pages（`apps/web` の静的書き出し）と、Cloudflare Workers Builds が `develop` の `apps/api` から自動 deploy する Worker `paperpilot-themes` で動いている。旧 Worker `worker/`・ルートの `wrangler.jsonc`・Python 一式（`paperpilot/`・`pyproject.toml`・`uv.lock`・Docker）・`tools/`・`.github/scripts/` と Python の workflow は削除済み。切り替えの実施記録は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md)。
+- develop にまだ無いテーマの本番の公開は、Cloudflare の Publisher の運用者の仕事（`prod-publish`）が develop に App の commit を足し、`pages.yml` が配る（2026-12-29 から。最初は Federated Learning）。フォームからの依頼は今までどおり GitHub Actions。
 - 本番の値: Cloudflare Pages のプロジェクトは `paperpilot`、公開 origin は `https://paperpilot.pages.dev`（2026-10-09 確定）。本番ブランチは `production`（プロジェクト設定と照合済み）。値は `packages/core/src/site/config.ts` と `pages-release.yml`・`pages-rollback.yml` の env の 3 か所で揃える。
 
 ---
@@ -484,7 +485,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 smoke が失敗すると、壊れたデプロイが記録なしで残る。attested の `full-validation` が deploy のあとに赤になったときも同じで、サイトは出たまま run が赤になり、`upgrade`・`prod-e2e` は走らない（運用者は原因を見て、直すか、失敗した job の再実行か `pages-rollback.yml`）。運用者はすぐ `pages-rollback.yml` で最後に記録された SHA に戻す（自動ロールバックはしない）。
 
-**`pages-rollback.yml`**（dispatch、`confirm=ROLLBACK`）: 対象 SHA が develop の祖先で `cloudflare-pages-production` に成功記録があるか確かめる → 待ちの公開を取り消し、`pages-rollback-apply.yml` を呼ぶ → `cf-verify-deployment` → `cf-rollback`（environment `cloudflare-pages-deploy`）→ smoke（marker・404・転送・ヘッダ。バイト比較はしない）→ `release_kind: rollback` で記録。作り直し（rebuild）はしない。データとブランチは戻さない。P5 以後に Cloudflare に出した SHA だけが対象。
+**`pages-rollback.yml`**（dispatch、`confirm=ROLLBACK`）: 対象 SHA が develop の祖先で `cloudflare-pages-production` に成功記録があるか確かめる（#1078。`inactive` を読み飛ばし、残った最新が `success` の配備だけを受ける。`[failure, success]`・`[inactive]` だけ・空は断る） → 待ちの公開を取り消し、`pages-rollback-apply.yml` を呼ぶ → `cf-verify-deployment` → `cf-rollback`（environment `cloudflare-pages-deploy`）→ smoke（marker・404・転送・ヘッダ。バイト比較はしない）→ `release_kind: rollback` で記録。作り直し（rebuild）はしない。データとブランチは戻さない。P5 以後に Cloudflare に出した SHA だけが対象。**本番では未実行。練習 B は行わないと決定（D-57-46）。戻し方は git の revert → いつもの公開。**
 
 ---
 
@@ -506,7 +507,7 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 - **見張り（Worker の cron、1 日 1 回 09:30 JST）は枠の Durable Object にも届くか確かめる**（#546、`watchdog/checks.ts` の `checkQuotaDurableObject`）。送るのは読むだけの `/inflight/peek` だけ。`/consume`（書き込み）だけの障害は見逃し得る。
 - D1 はまだ使っていない（P6 の項目）。
 - **`PublisherPointer`（#1012・#1017、D-57-30）:** 本番 Worker `paperpilot-themes` の名前つき entrypoint（`src/pointer-entrypoint.ts`。`src/index.ts` が export）。Pages Function の service binding `PUBLISHER_POINTER`（`{service: "paperpilot-themes", entrypoint: "PublisherPointer"}`）からだけ呼べる読み口で、インターネットの URL は無い（`app.ts` の表に足さない。`apps/api/wrangler.jsonc` にも書かない）。`GET /pointer?channel=shadow` に `{version_id, manifest_key}` だけを `no-store` で答える（指し先が無ければ 404、DO が読めなければ 503）。段階 3 では `cf-shadow` の preview にだけ binding を付ける（`pages-function/preview.ts`）。`tests.yml` の dry-run はこの entrypoint が束にあることを確かめる
-- **段階 3 の Publisher の運用者の仕事**（`PUBLISHER_ENABLED` がちょうど `1` の間だけ。Bearer = `PUBLISHER_TOKEN`。それ以外は 404。鍵が未設定なら 503、Bearer が違えば 401）: `POST /api/publisher-jobs/shadow-build`（theme build の影の run の版を DO に渡して `cf/shadow` に commit し、影の channel を切り替える）・`ingest-verdict`（取り込みの形の run を DO に渡して `cf/shadow` に commit し、cursor を T に進める。変わらなければ commit しない）・`replay-verdict`（P の再生の run の判定と版を GitHub の P と比べて、P ごとに 1 行を DO に記録する。何も commit しない）・`rollback-run`（影のロールバックの項目を最後まで実行する）。どれも develop には書かない（commit は `cf/shadow` だけ）。同じ route の `ingest` は Workflow 側の取り込みの影（Bearer = `PAPERPILOT_INGEST_TOKEN`）で、運用者の仕事ではない。`GET /api/publisher/state` は同じ Bearer で保護される（読むだけ）。
+- **段階 3 の Publisher の運用者の仕事**（`PUBLISHER_ENABLED` がちょうど `1` の間だけ。Bearer = `PUBLISHER_TOKEN`。それ以外は 404。鍵が未設定なら 503、Bearer が違えば 401）: `POST /api/publisher-jobs/shadow-build`（theme build の影の run の版を DO に渡して `cf/shadow` に commit し、影の channel を切り替える）・`ingest-verdict`（取り込みの形の run を DO に渡して `cf/shadow` に commit し、cursor を T に進める。変わらなければ commit しない）・`replay-verdict`（P の再生の run の判定と版を GitHub の P と比べて、P ごとに 1 行を DO に記録する。何も commit しない）・`rollback-run`（影のロールバックの項目を最後まで実行する）・`prod-publish`（#1075・#1082。2026-12-29 01:19 に #1084 で運用者の公開の仕事にだけ開いた。既定は確かめだけ、`apply: true` で仕事を 1 回起こし、develop に App の commit を足して `pages.yml` が配る。最初の公開は Federated Learning（2026-12-29 02:12）。ロールバック・取り込み・rebuild の prod の仕事は閉じたまま）。影の 4 つは develop には書かない（commit は `cf/shadow` だけ。develop に App の commit を足すのは `prod-publish` の `apply` だけ）。同じ route の `ingest` は Workflow 側の取り込みの影（Bearer = `PAPERPILOT_INGEST_TOKEN`）で、運用者の仕事ではない。`GET /api/publisher/state` は同じ Bearer で保護される（読むだけ）。
   手順は `docs/migration/p5-runbook.md` の「運用: 段階 3 の theme-build の影」「運用: 段階 3 の取り込みの仕事を Container のゲートで確かめる」「運用: 段階 3 の A1 を数える」「運用: 段階 3 の A3・A4・A5 の練習」。
 
 ---
@@ -606,4 +607,4 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 ---
 
-*最終更新: 2026-12-28（workflow 27 本・`pipeline-prune-images`・`pipeline-deploy` の push・`cf-shadow-preview`・`PublisherPointer`・`tests.yml` の dry-run を追加。前回 2026-12-27: リポジトリの変数 `PAPERPILOT_REPLAY_SHADOW` と段階 3 の Publisher の運用者の仕事 4 つを追加。前回 2026-12-26: Secrets の表に段階 3 の Publisher の secret・取り込みトークン・`PAPERPILOT_INGEST_SHADOW` を反映。同日: `PUBLISHER_ENABLED=1`・`PAPERPILOT_INGEST_SHADOW=on` を「設定済み」に直す。同日: `queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
+*最終更新: 2026-12-29（`prod-publish` を運用者の仕事に追加（#1084 の merge で本番の公開を開いた。最初の公開は Federated Learning）、#1078 の pages-rollback の受け入れ条件と「本番では未実行」、「本番の状態」に公開の経路を追加。前回 2026-12-28: workflow 27 本・`pipeline-prune-images`・`pipeline-deploy` の push・`cf-shadow-preview`・`PublisherPointer`・`tests.yml` の dry-run を追加。前回 2026-12-27: リポジトリの変数 `PAPERPILOT_REPLAY_SHADOW` と段階 3 の Publisher の運用者の仕事 4 つを追加。前回 2026-12-26: Secrets の表に段階 3 の Publisher の secret・取り込みトークン・`PAPERPILOT_INGEST_SHADOW` を反映。同日: `PUBLISHER_ENABLED=1`・`PAPERPILOT_INGEST_SHADOW=on` を「設定済み」に直す。同日: `queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
