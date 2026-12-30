@@ -596,6 +596,25 @@ describe("#1108: a Container that comes up late is still destroyed", () => {
     expect(w.s0.state.alarm).toBe(Date.now() + 20 * MIN);
   });
 
+  it("the next pair's alarms after a watched run do not stop its Containers", async () => {
+    const w = slow();
+    await w.routed.start(reqOf(1));
+    await run(w, T0 + 21 * MIN); // timed out, never seen running, still watched
+    expect(w.s0.record()).toMatchObject({ outcome: "timed_out" });
+    for (const s of [w.s0, w.s1]) Object.assign(s.state, { slowBoot: false, failDestroy: false });
+    const at = Date.now();
+    const before = [w.s0.state.destroys, w.s1.state.destroys];
+    expect(await w.routed.start(reqOf(2))).toMatchObject({ ok: true });
+    // The first run's 30-second watch would have looked many times by then.
+    for (const s of [w.s0, w.s1]) await s.object.alarm();
+    await run(w, at + 20 * MIN - 1);
+    for (const s of [w.s0, w.s1]) {
+      expect(s.state.running).toBe(true);
+      expect(s.record()?.endedAt).toBeUndefined();
+    }
+    expect([w.s0.state.destroys, w.s1.state.destroys]).toEqual(before);
+  });
+
   it("an alarm during the next start waits for it at the usual pace", async () => {
     const w = slow();
     await w.routed.start(reqOf(1));

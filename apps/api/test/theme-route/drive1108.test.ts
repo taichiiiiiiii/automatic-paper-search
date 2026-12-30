@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DRIFT_SET_PATH } from "../../src/theme-route/preflight.js";
-import { createWorld, Engine, FILES, idOf, MIN, T0, type World } from "./world.js";
+import { createWorld, Engine, FILES, idOf, MIN, T0, THEMES, type World } from "./world.js";
 
 const check = vi.hoisted(() => vi.fn());
 vi.mock("../../src/publisher/prod-publish-call.js", () => ({ checkProdPublish: check }));
@@ -490,14 +490,14 @@ describe("preflight: ends without a Container", () => {
     ],
     [
       "T has the theme",
-      () => land({ "data/published/themes/alpha-net/lineage.json": "{}" }),
+      () => land({ [`${THEMES}alpha-net/lineage.json`]: "{}" }),
       "would_refuse",
       "theme_not_new",
       null,
     ],
     [
       "T has another name of it",
-      () => land({ "data/published/themes/alpha-nets/lineage.json": "{}" }),
+      () => land({ [`${THEMES}alpha-nets/lineage.json`]: "{}" }),
       "would_refuse",
       "theme_alias_published",
       null,

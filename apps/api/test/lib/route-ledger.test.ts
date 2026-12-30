@@ -14,6 +14,7 @@ import {
   type RouteOp,
   type RowState,
   TRANSITIONS,
+  TRIP_REASONS,
 } from "../../src/lib/route-ledger.js";
 import { FakeDoState, namespaceOf } from "../helpers/fakeDoState.js";
 
@@ -771,13 +772,90 @@ describe("stuck rows and the breaker", () => {
   it("trip takes the known reasons only", async () => {
     const w = ledger();
     for (const reason of ["Theme 1", "stuck", undefined]) {
-      expect(await w.call("trip", { reason })).toMatchObject({ status: 400 });
+      expect(await w.call("trip", { reason, request_id: ID })).toMatchObject({ status: 400 });
     }
+    // A cause that names nothing could not be told from the next one.
+    for (const about of [{}, { run_id: "1" }, { run_id: -1 }, { request_id: "x", run_id: 1 }])
+      expect(await w.call("trip", { reason: "pages_failed_twice", ...about })).toMatchObject({
+        status: 400,
+      });
     expect(await w.breaker()).toBe("closed");
     for (const reason of ["prod_commit_unresolved", "prod_commit_superseded"]) {
-      expect(await w.call("trip", { reason })).toMatchObject({ status: 200 });
+      expect(await w.call("trip", { reason, request_id: ID })).toMatchObject({ status: 200 });
     }
     expect(await w.breaker()).toBe("open");
+  });
+
+  it("the same cause trips once: no new seq, and a closed breaker stays closed", async () => {
+    const w = ledger();
+    const unresolved = { reason: "prod_commit_unresolved", request_id: ID };
+    const pages = { reason: "pages_failed_twice", request_id: ID, run_id: 7 };
+    // Two causes seen at every look of the patrol, in turn.
+    for (const cause of [unresolved, pages])
+      expect(await w.call("trip", cause)).toMatchObject({ changed: true });
+    const before = w.state.dump();
+    for (const cause of [unresolved, pages, unresolved])
+      expect(await w.call("trip", cause)).toMatchObject({ changed: false, breaker_opened: false });
+    expect(w.state.dump()).toEqual(before);
+    await w.reopen();
+    // Forgotten by the log of 20 events, not by the breaker.
+    for (let i = 0; i < 12; i += 1) {
+      await w.call("breaker_open", { reason: `drill ${i}` });
+      await w.reopen();
+    }
+    for (const cause of [unresolved, pages])
+      expect(await w.call("trip", cause)).toMatchObject({ changed: false });
+    expect(await w.breaker()).toBe("closed");
+    // Another run, another request or another reason is a new cause.
+    for (const cause of [
+      { ...pages, run_id: 8 },
+      { ...unresolved, request_id: id(2) },
+      { ...unresolved, reason: "prod_commit_superseded" },
+    ]) {
+      expect(await w.call("trip", cause)).toMatchObject({ changed: true, breaker_opened: true });
+      await w.reopen();
+    }
+  });
+
+  it("an unreadable memory of causes tells once more", async () => {
+    const w = ledger();
+    const cause = { reason: "pages_failed_twice", run_id: 7 };
+    await w.call("trip", cause);
+    const stored = w.state.map.get("route:breaker") as Body;
+    w.state.map.set("route:breaker", { ...stored, trips: "x" });
+    expect(await w.call("trip", cause)).toMatchObject({ changed: true });
+    expect(await w.call("trip", cause)).toMatchObject({ changed: false });
+  });
+
+  it("the trip reasons can not go through an automatic stuck mark", async () => {
+    const w = ledger();
+    await w.walk("committed");
+    const before = w.state.dump();
+    for (const reason of TRIP_REASONS)
+      expect(
+        await w.call("stuck", { request_id: ID, epoch: 1, state: "committed", reason }),
+      ).toMatchObject({ status: 400, error: "use_trip" });
+    expect(w.state.dump()).toEqual(before);
+  });
+
+  it("an automatic mark on a marked row answers the stored reason and logs the new one", async () => {
+    const w = ledger();
+    await w.walk("committed");
+    const mark = { request_id: ID, epoch: 1, state: "committed" };
+    await w.call("stuck", { ...mark, reason: "not_visible" });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await w.call("stuck", { ...mark, reason: "not_visible" })).toMatchObject({
+      changed: false,
+      stuck: "not_visible",
+    });
+    expect(log).not.toHaveBeenCalled();
+    expect(await w.call("stuck", { ...mark, reason: "publisher_off" })).toMatchObject({
+      changed: false,
+      stuck: "not_visible",
+    });
+    expect(log.mock.calls).toEqual([[`route ledger: ${ID} already stuck, now publisher_off`]]);
+    log.mockRestore();
+    expect(w.row()).toMatchObject({ stuck: { reason: "not_visible" } });
   });
 
   it("nothing but breaker_close closes it", async () => {
@@ -826,7 +904,7 @@ describe("alerts: what is due until somebody says it was sent", () => {
 
   it.each(["hand-offs", "trip", "breaker_open"])("every way to open it is due: %s", async (how) => {
     const w = ledger();
-    if (how === "trip") await w.call("trip", { reason: "pages_failed_twice" });
+    if (how === "trip") await w.call("trip", { reason: "pages_failed_twice", request_id: ID });
     else if (how === "breaker_open") await w.call("breaker_open", { reason: "drill" });
     else {
       for (const n of [1, 2, 3]) {
@@ -839,9 +917,9 @@ describe("alerts: what is due until somebody says it was sent", () => {
 
   it("a further reason while open is due again; the older alert does not cover it", async () => {
     const w = ledger();
-    await w.call("trip", { reason: "pages_failed_twice" });
+    await w.call("trip", { reason: "pages_failed_twice", request_id: ID });
     // Read as seq 1; a second reason lands before the alert is recorded.
-    await w.call("trip", { reason: "prod_commit_unresolved" });
+    await w.call("trip", { reason: "prod_commit_unresolved", request_id: ID });
     expect(await w.call("breaker_alerted", { seq: 1 })).toMatchObject({
       changed: true,
       alert_due: true,
@@ -853,8 +931,8 @@ describe("alerts: what is due until somebody says it was sent", () => {
 
   it("only moves forward: a repeated or late call changes nothing", async () => {
     const w = ledger();
-    await w.call("trip", { reason: "pages_failed_twice" });
-    await w.call("trip", { reason: "pages_failed_twice" });
+    await w.call("trip", { reason: "pages_failed_twice", run_id: 1 });
+    await w.call("trip", { reason: "pages_failed_twice", run_id: 2 });
     const both = await Promise.all([
       w.call("breaker_alerted", { seq: 2 }),
       w.call("breaker_alerted", { seq: 2 }),
@@ -884,12 +962,12 @@ describe("alerts: what is due until somebody says it was sent", () => {
 
   it("closed is not due; the next opening is, and the mark survives both", async () => {
     const w = ledger();
-    await w.call("trip", { reason: "pages_failed_twice" });
+    await w.call("trip", { reason: "pages_failed_twice", request_id: ID });
     await w.call("breaker_alerted", { seq: 1 });
     await w.reopen();
     expect(await due(w)).toBe(false);
     expect((await w.call("state")).breaker).toMatchObject({ seq: 2, alerted_seq: 1 });
-    await w.call("trip", { reason: "tests_failed_after_publish" });
+    await w.call("trip", { reason: "tests_failed_after_publish", request_id: ID });
     expect((await w.call("state")).breaker).toMatchObject({ seq: 3, alerted_seq: 1 });
     expect(await due(w)).toBe(true);
     await w.reopen(); // nobody was told; the operator closed it himself
@@ -903,7 +981,7 @@ describe("alerts: what is due until somebody says it was sent", () => {
     expect(await w.call("breaker_alerted", { seq: 0 })).toMatchObject({ alert_due: false });
     expect(await due(w)).toBe(false);
     expect((await w.call("state")).breaker).toMatchObject({ state: "open", reason: "unreadable" });
-    await w.call("trip", { reason: "pages_failed_twice" });
+    await w.call("trip", { reason: "pages_failed_twice", request_id: ID });
     w.state.map.set("route:breaker", {
       ...(w.state.map.get("route:breaker") as Body),
       alerted_seq: "9",

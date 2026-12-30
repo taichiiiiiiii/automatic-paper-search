@@ -4,6 +4,7 @@
 // Container slots, the Publisher's one read, the step engine.
 
 import { generateKeyPairSync } from "node:crypto";
+import { SERVED_REPO_PREFIX } from "@paperpilot/core/served-paths";
 import { vi } from "vitest";
 import {
   productionRehearsalBackend,
@@ -193,10 +194,12 @@ export class Engine {
 
 // ------------------------------------------------------------ the world
 
+/** Built from the shared constant: these tests read no repo file. */
+export const THEMES = `${SERVED_REPO_PREFIX}themes/`;
 const BLOCK_LIST = "data/config/theme_suppressions.json";
 export const FILES: Record<string, string> = {
-  "data/published/themes/themes-manifest.json": '[{"slug":"beta"}]\n',
-  "data/published/themes/beta/lineage.json": "{}\n",
+  [`${THEMES}themes-manifest.json`]: '[{"slug":"beta"}]\n',
+  [`${THEMES}beta/lineage.json`]: "{}\n",
   "data/config/theme_aliases.json": "{}\n",
   [BLOCK_LIST]: '{"schema":"paperpilot-theme-suppressions-v1","suppressions":[]}\n',
   [DRIFT_SET_PATH]: JSON.stringify({

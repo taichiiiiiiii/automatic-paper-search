@@ -140,7 +140,36 @@ describe("the breaker's alert", () => {
     await w.patrol();
     expect(w.alerts).toHaveLength(1);
     expect(w.alerts[0]).not.toContain("secret");
+    expect(w.alerts[0]).toContain("自動で記録した理由はありません");
     await w.ledger("breaker_open", { reason: "one more" });
+    await w.patrol();
+    expect(w.alerts).toHaveLength(2);
+  });
+  it("names the automatic reasons of this opening only, and records the seq it read", async () => {
+    await w.ledger("trip", { reason: "prod_commit_superseded", run_id: 1 });
+    await w.ledger("breaker_close", { seq: 1, reason: "closed by hand" });
+    later(1);
+    await w.ledger("breaker_open", { reason: "looks_like_a_code" });
+    await w.ledger("trip", { reason: "pages_failed_twice", run_id: 7 });
+    const { alert } = w.patrolDeps;
+    w.patrolDeps.alert = async (summary) => {
+      // One more cause while the alert is on its way: it is told next time.
+      await w.ledger("trip", { reason: "tests_failed_after_publish", run_id: 8 });
+      return alert(summary);
+    };
+    await w.patrol();
+    expect(w.alerts[0]).toContain("`pages_failed_twice`。");
+    expect(w.alerts[0]).toContain("番号 4");
+    for (const other of ["superseded", "looks_like", "by hand", "tests_failed"])
+      expect(w.alerts[0]).not.toContain(other);
+    expect((await w.ledger("state")).body).toMatchObject({
+      alert_due: true,
+      breaker: { seq: 5, alerted_seq: 4 },
+    });
+    w.patrolDeps.alert = alert;
+    await w.patrol();
+    // The same causes at the next looks: nothing more to tell.
+    await w.ledger("trip", { reason: "pages_failed_twice", run_id: 7 });
     await w.patrol();
     expect(w.alerts).toHaveLength(2);
   });

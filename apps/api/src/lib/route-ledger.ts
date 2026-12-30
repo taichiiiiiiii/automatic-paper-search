@@ -91,6 +91,8 @@ const USAGE_KEY = "route:usage";
 const OUTCOMES_KEY = "route:outcomes";
 const CLOSURES_KEY = "route:closures";
 const LOG_LENGTH = 20;
+/** Causes `trip` remembers: more than can be open at one time. */
+const TRIPS_KEPT = 50;
 
 /** Why a request was handed to GitHub. `false`: a concurrent request, a cap,
  * a stale image or an already open breaker says nothing about the route's
@@ -117,7 +119,9 @@ const HANDOFF_COUNTS = {
 } as const;
 export type HandoffReason = keyof typeof HANDOFF_COUNTS;
 
-/** What the callers may open the breaker for besides a stuck row (§19.9.8). */
+/** What the callers may open the breaker for besides a stuck row (§19.9.8).
+ * Only through `trip`, which can be repeated at every look: `stuck` refuses
+ * them, because on a row that is already marked it opens nothing. */
 export const TRIP_REASONS = [
   "pages_failed_twice",
   "tests_failed_after_publish",
@@ -193,6 +197,9 @@ interface Breaker {
   opened_at: number | null;
   /** The newest `seq` an alert went out for; absent = none yet. */
   alerted_seq?: number;
+  /** What `trip` was already told, newest last. Kept when the
+   * operator closes: a cause he has seen does not open it again. */
+  trips?: string[];
   events: BreakerEvent[];
 }
 
@@ -227,6 +234,15 @@ function readBreaker(raw: unknown): Breaker {
   }
   // In doubt, GitHub: only the operator's close repairs it.
   return { state: "open", seq: 0, reason: "unreadable", opened_at: null, events: [] };
+}
+
+const isTripReason = (value: unknown): value is (typeof TRIP_REASONS)[number] =>
+  (TRIP_REASONS as readonly unknown[]).includes(value);
+
+/** Unreadable = nothing remembered: one alert too many, never one too few. */
+function readTrips(raw: unknown): string[] {
+  const { trips } = readBreaker(raw);
+  return Array.isArray(trips) ? trips : [];
 }
 
 /** §19.9.8: every opening, and every further reason while open, is told. */
@@ -385,6 +401,8 @@ export class RouteLedger {
   constructor(
     private readonly storage: LedgerStorage,
     private readonly now: () => number = () => Date.now(),
+    /** Codes and request ids only. */
+    private readonly log: (line: string) => void = (line) => console.log(line),
   ) {}
 
   /** One op = one transaction. */
@@ -663,14 +681,18 @@ export class RouteLedger {
   private async markStuck(txn: LedgerTxn, b: Fields, by: "auto" | "operator"): Promise<RouteReply> {
     const reason = by === "auto" ? (isCode(b.reason) ? b.reason : null) : reasonText(b.reason);
     if (reason === null) return refuse(400, "invalid_reason");
+    if (by === "auto" && isTripReason(reason)) return refuse(400, "use_trip");
     const found = await this.seen(txn, b, b.state);
     if (!("row" in found)) return found;
     const { slug, row, state } = found;
     if (!isOpenRow(row)) return refuse(409, "not_open", { state });
     // Marking again must not reopen a breaker closed since. The Workflow and the
     // patrol may name one stop differently, so for them any mark is enough.
-    if (row.stuck && (by === "auto" || row.stuck.reason === reason))
-      return ok({ changed: false, state, breaker_opened: false });
+    if (row.stuck && (by === "auto" || row.stuck.reason === reason)) {
+      const { reason: kept } = row.stuck;
+      if (kept !== reason) this.log(`route ledger: ${row.request_id} already stuck, now ${reason}`);
+      return ok({ changed: false, state, breaker_opened: false, stuck: kept });
+    }
     const nowMs = this.now();
     // By hand only when nobody works on the row: it can then be closed.
     if (by === "operator" && nowMs - row.heartbeat_at < HEARTBEAT_STALE_MS) {
@@ -689,6 +711,7 @@ export class RouteLedger {
     by: BreakerEvent["by"],
     reason: string,
     requestId?: string,
+    trips?: string[],
   ): Promise<boolean> {
     const breaker = readBreaker(await txn.get(BREAKER_KEY));
     const at = this.now();
@@ -699,6 +722,7 @@ export class RouteLedger {
       seq: breaker.seq + 1,
       reason: wasOpen ? breaker.reason : reason,
       opened_at: wasOpen ? (breaker.opened_at ?? at) : at,
+      ...(trips ? { trips: trips.slice(-TRIPS_KEPT) } : {}),
       events: [
         ...breaker.events,
         { at, state: "open", by, reason, ...(requestId ? { request_id: requestId } : {}) } as const,
@@ -707,12 +731,27 @@ export class RouteLedger {
     return !wasOpen;
   }
 
+  /**
+   * One cause = a known reason with the request or the GitHub run it is about
+   * (or both). A cause opens the breaker once: the patrol sees the same failure
+   * at every look, and saying it again neither alerts again nor reopens a
+   * breaker the operator closed since.
+   */
   private async trip(txn: LedgerTxn, b: Fields): Promise<RouteReply> {
-    const reason = TRIP_REASONS.find((known) => known === b.reason);
-    if (!reason || !(b.request_id === undefined || isRequestId(b.request_id))) {
+    const { reason, request_id: requestId, run_id: runId } = b;
+    if (
+      !isTripReason(reason) ||
+      !(requestId === undefined || isRequestId(requestId)) ||
+      !(runId === undefined || isCount(runId)) ||
+      (requestId === undefined && runId === undefined)
+    ) {
       return refuse(400, "invalid_request");
     }
-    return ok({ breaker_opened: await this.open(txn, "auto", reason, b.request_id) });
+    const cause = [reason, requestId ?? "", runId ?? ""].join(":");
+    const trips = readTrips(await txn.get(BREAKER_KEY));
+    if (trips.includes(cause)) return ok({ changed: false, breaker_opened: false });
+    const opened = await this.open(txn, "auto", reason, requestId, [...trips, cause]);
+    return ok({ changed: true, breaker_opened: opened });
   }
 
   /**
