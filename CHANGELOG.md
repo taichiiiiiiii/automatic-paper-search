@@ -6,6 +6,14 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 依頼の台帳・行き先の鍵・遮断器・件数の上限と、運用者の route（まだ依頼の受付からは使わない。Refs #1108）
+
+- 新しいテーマを Cloudflare で作るための台帳を `QuotaCounter` の DO に足した（design 57 §19.9 の PR 3）。**依頼の扱いは今までと同じ**: 受付はこの台帳も鍵も読まない。行・答え・GitHub に送る本文は `today1108.test.ts` で固定した。
+- 行き先の鍵 `theme_route`（KV）は、無い・読めない・形が違うときは全部 `github` と読む。上限は 1 日 10 件・1 か月 100 件（UTC）で、超えた分は断らずに GitHub へ流す。
+- 台帳の書き換えは、読んだときの値と同じときだけ通る。「止まった」印を付けると、同じ書き込みで遮断器が開く。閉じられるのは運用者だけで、理由を残す。
+- 運用者の `/api/theme-route/*`（`PUBLISHER_TOKEN`）: 一覧、遮断器の開閉、動きの無い行に印を付ける、印の付いた行を閉じる。
+- `/api/health` に `theme_route`・`theme_route_key`・`theme_route_breaker` を足した。DO や KV が答えなくても、ほかの欄と 200 は変わらない。
+
 ### Changed — 本番の公開の手順に、公開の前に全部のテストを流す段を足す（runbook だけ。Refs #1094）
 
 - 確かめだけと `apply` の間で、V が作ったファイルを T に載せた使い捨てのブランチで `tests.yml` を手で流す。差分が `plan.changed` と完全に同じで親が T だけのときだけ流し、`test`・`system` とも成功したときだけ `apply` の命令が送る。

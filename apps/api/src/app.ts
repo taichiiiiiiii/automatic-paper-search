@@ -17,10 +17,12 @@ import type { PublisherBackend } from "./durable/publisher-object.js";
 import type { InflightBackend } from "./lib/inflight.js";
 import { themePreflight } from "./lib/preflight.js";
 import type { QuotaBackend } from "./lib/quota.js";
+import type { ThemeRouteBackend } from "./lib/route-ledger.js";
 import { createHealthHandler } from "./routes/health.js";
 import { createPacerHandler } from "./routes/pacer.js";
 import { createPublisherHandler } from "./routes/publisher.js";
 import { createPublisherJobsHandler } from "./routes/publisher-jobs.js";
+import { createThemeRouteHandler } from "./routes/theme-route.js";
 import { createThemeStatusHandler, createThemesPostHandler } from "./routes/themes.js";
 import type { Env } from "./types.js";
 
@@ -28,6 +30,7 @@ export interface AppDeps {
   fetch: typeof fetch;
   quota: (env: Env) => QuotaBackend;
   inflight?: (env: Env) => InflightBackend;
+  themeRoute?: (env: Env) => ThemeRouteBackend;
   pacer?: (env: Env) => PacerBackend;
   publisher?: (env: Env) => PublisherBackend;
   now?: () => number;
@@ -45,7 +48,8 @@ export function createApp(deps: AppDeps) {
     now: deps.now,
     log: deps.log,
   });
-  const handleHealth = createHealthHandler();
+  const handleHealth = createHealthHandler({ themeRoute: deps.themeRoute });
+  const handleThemeRoute = createThemeRouteHandler({ themeRoute: deps.themeRoute });
   const handlePacer = createPacerHandler({ pacer: deps.pacer });
   const handlePublisher = createPublisherHandler({ publisher: deps.publisher });
   const handlePublisherJob = createPublisherJobsHandler({
@@ -58,6 +62,9 @@ export function createApp(deps: AppDeps) {
   app.post("/api/themes", (c) => handlePost(c.req.raw, c.env));
   app.get("/api/themes/status", (c) => handleStatus(c.req.raw, c.env));
   app.get("/api/health", (c) => handleHealth(c.req.raw, c.env));
+  // #1108: the operator's ledger and breaker routes; 404 without PUBLISHER_TOKEN.
+  app.get("/api/theme-route/:op", (c) => handleThemeRoute(c.req.raw, c.env, c.req.param("op")));
+  app.post("/api/theme-route/:op", (c) => handleThemeRoute(c.req.raw, c.env, c.req.param("op")));
   // #742: stage 1 global Pacer; 404 unless PACER_ENABLED == "1".
   app.post("/api/pacer/:op", (c) => handlePacer(c.req.raw, c.env, c.req.param("op")));
   // #790: stage 3 Publisher DO; 404 unless PUBLISHER_ENABLED == "1".
@@ -78,7 +85,8 @@ export function createApp(deps: AppDeps) {
     if (
       c.req.path.startsWith("/api/paper-slides") ||
       c.req.path.startsWith("/api/pacer") ||
-      c.req.path.startsWith("/api/publisher")
+      c.req.path.startsWith("/api/publisher") ||
+      c.req.path.startsWith("/api/theme-route")
     ) {
       return new Response("Not Found", { status: 404 });
     }

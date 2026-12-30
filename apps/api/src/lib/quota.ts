@@ -17,6 +17,7 @@ import {
   RATE_LIMIT_GLOBAL_PER_HOUR,
   RATE_LIMIT_PER_HOUR,
 } from "../config.js";
+import { dropRow, INFLIGHT_KEY_PREFIX, type InflightTxn, isOpenRow } from "./inflight.js";
 
 export interface QuotaStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
@@ -31,6 +32,7 @@ export interface QuotaStorage {
 export interface SweepableQuotaStorage extends QuotaStorage {
   delete(key: string): Promise<unknown>;
   list<T = unknown>(options: { prefix: string }): Promise<Map<string, T>>;
+  transaction?<T>(fn: (txn: InflightTxn) => Promise<T>): Promise<T>;
 }
 
 /** Key prefix of the per-IP buckets (the only entries holding an IP). */
@@ -146,6 +148,8 @@ export class QuotaLedger {
    * Malformed entries (no numeric `expiresAt`) are deleted as well.
    * `prefix` also lets the alarm sweep the in-flight dedup claims
    * (`inflight:<slug>`, src/lib/inflight.ts), which carry the same field.
+   * #1108: under that prefix a valid open row (`isOpenRow`) has no expiry and
+   * stays, and a deleted row takes its request index along.
    */
   static async sweepExpired(
     storage: SweepableQuotaStorage,
@@ -153,11 +157,16 @@ export class QuotaLedger {
     prefix: string = IP_KEY_PREFIX,
   ): Promise<number | null> {
     const entries = await storage.list<IpBucket>({ prefix });
+    const inflight = prefix === INFLIGHT_KEY_PREFIX;
     let nextExpiry: number | null = null;
     for (const [key, bucket] of entries) {
+      if (inflight && isOpenRow(bucket)) continue;
       const expiresAt = bucket && typeof bucket.expiresAt === "number" ? bucket.expiresAt : null;
       if (expiresAt === null || expiresAt <= nowMs) {
-        await storage.delete(key);
+        if (inflight) {
+          const drop = (txn: InflightTxn) => dropRow(txn, key.slice(prefix.length), bucket);
+          await (storage.transaction ? storage.transaction(drop) : drop(storage));
+        } else await storage.delete(key);
       } else if (nextExpiry === null || expiresAt < nextExpiry) {
         nextExpiry = expiresAt;
       }

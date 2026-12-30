@@ -10,7 +10,13 @@
 // only via its request/response shape where feasible.
 
 import { INFLIGHT_KEY_PREFIX, type InflightBackend, InflightLedger } from "../lib/inflight.js";
-import { type QuotaBackend, QuotaLedger, type SweepableQuotaStorage } from "../lib/quota.js";
+import { type QuotaBackend, QuotaLedger } from "../lib/quota.js";
+import {
+  type LedgerStorage,
+  type LedgerTxn,
+  RouteLedger,
+  type ThemeRouteBackend,
+} from "../lib/route-ledger.js";
 
 // Grace added after a bucket's expiry before the sweep alarm fires, so the
 // alarm never runs a hair before the window it is meant to clear.
@@ -19,7 +25,9 @@ const SWEEP_GRACE_MS = 1_000;
 // Adapts workers-types' DurableObjectStorage (SQLite-backed under
 // `new_sqlite_classes`, see wrangler.jsonc) to the minimal QuotaStorage
 // interface QuotaLedger depends on.
-function storageAdapter(storage: DurableObjectStorage): SweepableQuotaStorage {
+function txnAdapter(
+  storage: Pick<DurableObjectTransaction, "get" | "put" | "delete" | "list">,
+): LedgerTxn {
   return {
     get: <T>(key: string) => storage.get<T>(key) as Promise<T | undefined>,
     put: (key: string, value: unknown) => storage.put(key, value),
@@ -28,17 +36,26 @@ function storageAdapter(storage: DurableObjectStorage): SweepableQuotaStorage {
   };
 }
 
+function storageAdapter(storage: DurableObjectStorage): LedgerStorage {
+  return {
+    ...txnAdapter(storage),
+    transaction: (fn) => storage.transaction((txn) => fn(txnAdapter(txn))),
+  };
+}
+
 export class QuotaCounter {
   private readonly ledger: QuotaLedger;
   private readonly inflight: InflightLedger;
+  private readonly route: RouteLedger;
   private readonly storage: DurableObjectStorage;
-  private readonly sweepable: SweepableQuotaStorage;
+  private readonly sweepable: LedgerStorage;
 
   constructor(state: DurableObjectState, _env: unknown) {
     this.storage = state.storage;
     this.sweepable = storageAdapter(state.storage);
     this.ledger = new QuotaLedger(this.sweepable);
     this.inflight = new InflightLedger(this.sweepable);
+    this.route = new RouteLedger(this.sweepable);
   }
 
   // R2-27: every consume() may write a new `ip:<addr>` bucket that expires
@@ -82,6 +99,14 @@ export class QuotaCounter {
     if (url.pathname === "/inflight/release") {
       await this.inflight.release(slug, requestId);
       return Response.json({ ok: true });
+    }
+    // #1108: the route ledger (src/lib/route-ledger.ts), one op per call.
+    if (url.pathname.startsWith("/route/")) {
+      const op = url.pathname.slice("/route/".length);
+      const reply = await this.route.handle(op, await request.json());
+      // The ops that can leave a row that expires.
+      if (op === "take" || op === "move" || op === "close_row") await this.ensureSweepAlarm();
+      return Response.json(reply.body, { status: reply.status });
     }
     if (url.pathname === "/refund") {
       await this.ledger.refund(ip);
@@ -131,5 +156,18 @@ export function productionInflightBackend(namespace: DurableObjectNamespace): In
     async release(slug: string, requestId: string) {
       await call("release", slug, requestId);
     },
+  };
+}
+
+/** #1108: internal ops included; the operator routes pass on only their own. */
+export function productionThemeRouteBackend(namespace: DurableObjectNamespace): ThemeRouteBackend {
+  const stub = namespace.get(namespace.idFromName(INSTANCE_NAME));
+  return async (op, body = {}) => {
+    const resp = await stub.fetch(`https://quota.internal/route/${op}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: resp.status, body: (await resp.json()) as Record<string, unknown> };
   };
 }

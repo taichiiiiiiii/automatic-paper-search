@@ -85,6 +85,19 @@ export async function resetGlobalQuota(): Promise<void> {
   if (!res.ok()) throw new Error(`reset global quota -> ${res.status()}`);
 }
 
+/** #1108: one op of the route ledger, on the local Worker's real storage. */
+export async function routeOp(
+  op: string,
+  body: Record<string, unknown> = {},
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await (await worker()).post(`${WORKER_DIRECT}/__test/route/${op}`, { data: body });
+  return { status: res.status(), body: await res.json() };
+}
+
+export async function readHealth(): Promise<Record<string, unknown>> {
+  return (await (await worker()).get(`${WORKER_DIRECT}/api/health`)).json();
+}
+
 /** Unique theme names per call, so the in-flight dedup never links tests. */
 let themeCounter = 0;
 export function uniqueTheme(prefix = "Integration Probe"): string {

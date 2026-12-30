@@ -10,7 +10,11 @@
 import { createApp } from "./app.js";
 import { productionPacerBackend } from "./durable/pacer-object.js";
 import { productionPublisherBackend } from "./durable/publisher-object.js";
-import { productionInflightBackend, productionQuotaBackend } from "./durable/quota-object.js";
+import {
+  productionInflightBackend,
+  productionQuotaBackend,
+  productionThemeRouteBackend,
+} from "./durable/quota-object.js";
 import type { Env } from "./types.js";
 import { runScheduled, type WatchdogKv } from "./watchdog/scheduled.js";
 
@@ -39,6 +43,14 @@ const app = createApp({
       throw new TypeError("QUOTA Durable Object binding is required in production");
     }
     return productionInflightBackend(env.QUOTA);
+  },
+  // #1108: /api/health and the operator's routes. The visitor's POST route
+  // does not take it (PR 6 of design 57 §19.9.14 wires that).
+  themeRoute: (env: Env) => {
+    if (!env.QUOTA) {
+      throw new TypeError("QUOTA Durable Object binding is required in production");
+    }
+    return productionThemeRouteBackend(env.QUOTA);
   },
   // #742: only reached after the PACER_ENABLED flag and the bearer check.
   pacer: (env: Env) => {

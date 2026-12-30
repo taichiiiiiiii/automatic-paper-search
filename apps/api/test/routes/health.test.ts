@@ -69,14 +69,22 @@ describe("GET /api/health", () => {
     expect(JSON.parse(body).pat_configured).toBe(true);
   });
 
-  it("returns exactly the four documented fields", async () => {
+  it("returns exactly the documented fields", async () => {
     const handler = createHealthHandler();
     const body = await handler(
       new Request("https://worker.test/api/health"),
       makeEnv({ CONFIG_KV: fakeKv({ namespace_tag: "preview" }) }),
     ).then(readHealth);
     expect(Object.keys(body).sort()).toEqual(
-      ["accepting", "dispatch_mode", "kv_namespace_tag", "pat_configured"].sort(),
+      [
+        "accepting",
+        "dispatch_mode",
+        "kv_namespace_tag",
+        "pat_configured",
+        "theme_route",
+        "theme_route_breaker",
+        "theme_route_key",
+      ].sort(),
     );
     expect(body.kv_namespace_tag).toBe("preview");
   });
