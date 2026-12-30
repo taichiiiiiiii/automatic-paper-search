@@ -108,7 +108,14 @@ type StartOptions = {
 
 function fakeSlot(env: unknown) {
   const storage = new Map<string, unknown>();
-  const state = { running: false, alarm: null as number | null, destroys: 0, failStart: false };
+  const state = {
+    running: false,
+    alarm: null as number | null,
+    destroys: 0,
+    failStart: false,
+    /** A start waits here (its intercept registration). */
+    hold: null as Promise<void> | null,
+  };
   const starts: StartOptions[] = [];
   const pending: Promise<unknown>[] = [];
   const main: { ended: { resolve(): void; reject(e: unknown): void } | null } = { ended: null };
@@ -136,7 +143,9 @@ function fakeSlot(env: unknown) {
         main.ended?.reject(new Error("destroyed"));
       },
       setInactivityTimeout: async () => {},
-      interceptOutboundHttp: async () => {},
+      interceptOutboundHttp: async () => {
+        await state.hold;
+      },
       interceptOutboundHttps: async () => {},
       interceptAllOutboundHttp: async () => {},
     },
@@ -514,6 +523,21 @@ describe("#1108: 10 pairs a UTC day, counted before the start", () => {
     expect(w.s1.starts).toHaveLength(0);
   });
 
+  it("a start refused before it ran can be repeated, and is still one count", async () => {
+    const w = world();
+    const bucket = w.env.SHADOW_R2 as ReturnType<typeof fakeBucket>;
+    vi.spyOn(bucket, "list").mockRejectedValueOnce(new Error("r2 down"));
+    expect(await w.routed.start(reqOf(1))).toMatchObject({
+      ok: false,
+      error: "a_not_started",
+      reason: "shadow_check_failed",
+      retryable: true,
+    });
+    expect(ledger(w)).toHaveLength(1);
+    expect(await w.routed.start(reqOf(1))).toMatchObject({ ok: true, a: { started: true } });
+    expect(ledger(w)).toHaveLength(1);
+  });
+
   it("an unreadable count starts nothing", async () => {
     const w = world();
     w.s0.storage.set(ROUTED_LEDGER_KEY, { broken: true });
@@ -667,6 +691,33 @@ describe("#1108: stop names its run", () => {
     });
     expect([w.s0.starts.length, w.s1.starts.length]).toEqual([1, 1]);
     expect(ledger(w)).toHaveLength(1);
+  });
+
+  it("a stop during A's start asks to be repeated, and V never starts", async () => {
+    const w = world();
+    let release = () => {};
+    w.s0.state.hold = new Promise((r) => {
+      release = r;
+    });
+    const starting = w.routed.start(reqOf(1));
+    while ((await statusOf(w, 1)).a.starting !== "this") await Promise.resolve();
+    expect(await w.routed.start(reqOf(1))).toMatchObject({ error: "starting", retryable: true });
+    expect(await w.routed.stop({ request_id: idOf(1) })).toMatchObject({
+      ok: false,
+      error: "stop_incomplete",
+      retryable: true,
+      a: "starting",
+      v: "not_held",
+    });
+    release();
+    expect(await starting).toMatchObject({
+      ok: false,
+      error: "v_not_started",
+      reason: "run_id_used",
+      a_started: true,
+    });
+    expect(await w.routed.stop({ request_id: idOf(1) })).toMatchObject({ ok: true, a: "stopped" });
+    expect([w.s0.state.running, w.s1.starts.length]).toEqual([false, 0]);
   });
 
   it("says so when one slot could not be stopped, and still stops the other", async () => {
