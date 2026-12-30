@@ -1,8 +1,9 @@
 // #1108 PR 3: what a visitor's request does today, pinned end to end: the real
 // POST handler over the real QuotaCounter class. Rows, write order, answers,
 // GitHub bodies and the alarm are written out in full. This file imports only
-// what develop had before the ledger, and passes there unchanged (the PR links
-// the run), so it is the proof that the ledger changed none of it.
+// what develop had before the ledger, and passes there unchanged (the PRs link
+// the runs), so it is the proof that neither the ledger nor the visitor's route
+// (PR 6) changed any of it while `theme_route` means `github`.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -18,7 +19,11 @@ import { FakeDoState, namespaceOf } from "../helpers/fakeDoState.js";
 const ORIGIN = "https://site.test";
 const T0 = Date.parse("2026-12-30T03:00:00Z");
 const MIN = 60_000;
+const UNREADABLE = "(unreadable)";
 const ID = (n: number) => `theme-${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+
+/** Calls to the route ledger or the Workflow: none, ever, in this file. */
+const asked: string[] = [];
 
 function world(kv: Record<string, string> = {}) {
   const state = new FakeDoState();
@@ -51,11 +56,29 @@ function world(kv: Record<string, string> = {}) {
     DISPATCH_MODE: "live",
     QUOTA: ns,
     CONFIG_KV: {
-      get: async (key: string) =>
-        ({ origin_allowlist: JSON.stringify([ORIGIN]), accepting: "true", ...kv })[key] ?? null,
+      get: async (key: string) => {
+        const value =
+          { origin_allowlist: JSON.stringify([ORIGIN]), accepting: "true", ...kv }[key] ?? null;
+        if (value === UNREADABLE) throw new Error("KV down");
+        return value;
+      },
     },
   } as unknown as Env;
-  const post = createThemesPostHandler(deps);
+  const post = createThemesPostHandler({
+    ...deps,
+    // #1108 PR 6: there to be used, and not used. The handler before it did not
+    // have them.
+    ...{
+      themeRoute: () => async (op: string) => {
+        asked.push(op);
+        throw new Error("the ledger was asked");
+      },
+      visitorRoute: () => {
+        asked.push("workflow");
+        throw new Error("the Workflow was asked for");
+      },
+    },
+  });
   const status = createThemeStatusHandler(deps);
   return {
     state,
@@ -101,16 +124,25 @@ const DISPATCH = (theme: string, id: string) => ({
 });
 
 beforeEach(() => {
+  asked.length = 0;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(T0);
   clearRunStatusCache();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  expect(asked).toEqual([]);
+});
 
-// The key is not read by the visitor's route: whatever it says, nothing moves.
+// Every value that means `github` (design 57 §19.9.2). What follows holds for
+// each of them, on develop before the route was wired and after it.
 const KEYS: Array<[string, Record<string, string>]> = [
   ["without the key", {}],
-  ["with theme_route = cloudflare", { theme_route: '{"v":1,"mode":"cloudflare"}' }],
+  ["with theme_route = github", { theme_route: '{"v":1,"mode":"github"}' }],
+  ["with an unreadable key", { theme_route: UNREADABLE }],
+  ["with text that is not JSON", { theme_route: "cloudflare" }],
+  ["with an unknown mode", { theme_route: '{"v":1,"mode":"on"}' }],
+  ["with an extra field", { theme_route: '{"v":1,"mode":"cloudflare","x":1}' }],
 ];
 
 describe.each(KEYS)("today's visitor request (%s)", (_name, kv) => {

@@ -86,6 +86,9 @@ export const HANDOFFS_IN_A_ROW_LIMIT = 3;
 /** §19.9.5: the line for building D-57-39 c. Reported, opens nothing. */
 export const NOT_FAST_FORWARD_WINDOW = 50;
 export const NOT_FAST_FORWARD_LINE = 13;
+/** The publish job refuses a version 30 minutes after A's start. A release later
+ * than this would be too late for it: the Workflow has to see it and prove the version. */
+export const RELEASE_LIMIT_MS = 28 * 60 * 1000;
 /** §19.9.3: only a row silent for this long may be taken over. */
 export const HEARTBEAT_STALE_MS = 10 * 60 * 1000;
 
@@ -162,9 +165,13 @@ export const TRANSITIONS: Record<RowState, readonly RowState[]> = {
 
 const GITHUB_REQUEST = "github";
 
-/** What was started for a row (`mark`): `pages.yml`, while it is committed, and
- * the work after the theme is on the site (or the word that it is missing). */
-export const ROW_MARKS = ["pages_start", "pages_rerun", "after"] as const;
+/** What was started for a row (`mark`), written before the start: `pages.yml`
+ * while it is committed, the theme build (`dispatch`) while it is pending. */
+const OPEN_MARKS = ["pages_start", "pages_rerun", "dispatch"] as const;
+/** The work after the theme is on the site: the follow-up build (before its start);
+ * all of it started, or told as missing; the tests' result seen, or told as unknown. */
+const VISIBLE_MARKS = ["rebuild", "after", "tests"] as const;
+export const ROW_MARKS = [...OPEN_MARKS, ...VISIBLE_MARKS] as const;
 export type RowMark = (typeof ROW_MARKS)[number];
 
 /** A row the route ledger wrote; `theme` goes when the row ends. */
@@ -178,6 +185,10 @@ interface RouteRow extends Omit<OpenRow, "phase" | "dispatch" | "theme"> {
   version_id?: string;
   /** V's release in the shadow bucket: the patrol publishes from the row alone. */
   manifest_key?: string;
+  /** A's start: the version can not be published 30 minutes after it. */
+  started_at?: number;
+  /** The full test run a held canary was released with (`release`). */
+  released?: { at: number; run_id: number };
   /** When the row came into its state (`heartbeat_at` moves at every look). */
   moved_at?: number;
   marks?: Partial<Record<RowMark, number>>;
@@ -369,7 +380,12 @@ function moveFields(from: RowState, to: RowState, b: Fields): Partial<RouteRow> 
         )
       )
         return null;
-      return { version_id: b.version_id, manifest_key: b.manifest_key as string | undefined };
+      if (!optional(b.started_at, isCount(b.started_at))) return null;
+      return {
+        version_id: b.version_id,
+        manifest_key: b.manifest_key as string | undefined,
+        started_at: b.started_at as number | undefined,
+      };
     case "committed":
       // Whose commit it is decides whether the route has proved itself again.
       if (from === "applying" ? b.by !== "self" && b.by !== "other" : b.by !== "other") return null;
@@ -429,6 +445,8 @@ export const ROUTE_OPS = [
   "breaker_close",
   "mark_stuck",
   "close_row",
+  // after routes/theme-route.ts has checked the test run
+  "release",
 ] as const;
 export type RouteOp = (typeof ROUTE_OPS)[number];
 
@@ -494,6 +512,8 @@ export class RouteLedger {
           return this.breakerClose(txn, b);
         case "close_row":
           return this.closeRow(txn, b);
+        case "release":
+          return this.release(txn, b);
         default:
           return Promise.resolve(refuse(404, "unknown_op"));
       }
@@ -662,7 +682,7 @@ export class RouteLedger {
         return refuse(409, "breaker_open", { state: from, epoch: row.epoch });
       }
     }
-    // §19.9.8 condition 1: a held canary is released by its own operation (PR 6).
+    // §19.9.8 condition 1: a held canary goes on only after `release`.
     if (to === "applying" && row.hold) {
       return refuse(409, "held", { state: from, epoch: row.epoch });
     }
@@ -746,7 +766,8 @@ export class RouteLedger {
     if (!("row" in found)) return found;
     const { slug, state } = found;
     const row = found.row as RouteRow;
-    if (name === "after" ? state !== "visible" : !isOpenRow(row))
+    const afterwards = (VISIBLE_MARKS as readonly string[]).includes(name);
+    if (afterwards ? state !== "visible" : !isOpenRow(row))
       return refuse(409, "not_open", { state });
     if ((row.marks?.[name] ?? null) !== b.seen) return ok({ changed: false, state });
     const nowMs = this.now();
@@ -888,7 +909,26 @@ export class RouteLedger {
     return ok({ breaker: next });
   }
 
-  // ---- closing a row by hand ----
+  // ---- by hand ----
+
+  /** §19.9.8 condition 1: this version passed all tests, so the held canary may
+   * go on. The Workflow sees it at its next look; it publishes nothing itself. */
+  private async release(txn: LedgerTxn, b: Fields): Promise<RouteReply> {
+    const { version_id: version, run_id: runId } = b;
+    if (typeof version !== "string" || !isCount(runId)) return refuse(400, "invalid_request");
+    const found = await this.seen(txn, b, "verified");
+    if (!("row" in found)) return found;
+    const { slug, state } = found;
+    const row = found.row as RouteRow;
+    if (row.version_id !== version) return refuse(409, "other_version", { state });
+    if (!row.hold) return ok({ changed: false, state });
+    const { started_at } = row;
+    if (started_at !== undefined && this.now() - started_at >= RELEASE_LIMIT_MS)
+      return refuse(409, "too_late", { state, started_at });
+    const released = { at: this.now(), run_id: runId };
+    await txn.put(`${INFLIGHT_KEY_PREFIX}${slug}`, { ...row, hold: false, released });
+    return ok({ changed: true, state });
+  }
 
   private async closeRow(txn: LedgerTxn, b: Fields): Promise<RouteReply> {
     const reason = reasonText(b.reason);

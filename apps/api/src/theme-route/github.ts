@@ -7,7 +7,7 @@
 
 import { type PublisherAppConfig, withPublisherJobToken } from "../publisher/app-config.js";
 import { GitHubReader } from "../publisher/commit-client.js";
-import type { FetchLike } from "../publisher/github-app.js";
+import { type FetchLike, GitHubApiError } from "../publisher/github-app.js";
 import { lookForTheme, type ThemeLook } from "../publisher/prod-new-theme.js";
 import { isAncestorOn } from "../publisher/shadow-build.js";
 import type { Env } from "../types.js";
@@ -42,10 +42,45 @@ export interface GitHubHands {
   start(file: RouteWorkflow, inputs: Record<string, string>): Promise<boolean>;
 }
 
+/** One GitHub call of this route. A lost answer is handled everywhere; a call that
+ * never ends would hold a step, a patrol round or a publish until its own limit. */
+export const GITHUB_TIMEOUT_MS = 20_000;
+export function withDeadline(fetchImpl: FetchLike, ms = GITHUB_TIMEOUT_MS): FetchLike {
+  return (input, init) =>
+    fetchImpl(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(ms) });
+}
+
+/** Something could not be read, with a code that is safe to log. */
+export class Unreadable extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "Unreadable";
+  }
+}
+/** A short code, never a message. `github_0`: no answer (network, or the deadline). */
+export function readCode(error: unknown): string {
+  if (error instanceof Unreadable) return error.code;
+  return error instanceof GitHubApiError ? `github_${error.status}` : "unexpected";
+}
+
 const PER_PAGE = 100;
 const MAX_PAGES = 3;
 /** GitHub's clock against ours. */
 const SKEW_MS = 2 * 60_000;
+
+/** Actions reads, and git reads of this public repository without the App. */
+export function patReader(
+  env: Pick<Env, "GH_OWNER" | "GH_REPO" | "GH_DISPATCH_PAT">,
+  fetchImpl: FetchLike,
+): GitHubReader {
+  const token = env.GH_DISPATCH_PAT?.trim();
+  if (!token) throw new Error("GH_DISPATCH_PAT is not set");
+  return new GitHubReader(
+    fetchImpl,
+    { token, expires_at: "", scope: "read" },
+    { owner: env.GH_OWNER, repo: env.GH_REPO },
+  );
+}
 
 export function gitHubHands(
   env: Pick<Env, "GH_OWNER" | "GH_REPO" | "GH_REF" | "GH_DISPATCH_PAT" | "DISPATCH_MODE">,
@@ -53,16 +88,7 @@ export function gitHubHands(
   fetchImpl: FetchLike,
   now: () => number,
 ): GitHubHands {
-  /** Actions reads, and git reads of this public repository without the App. */
-  const reader = () => {
-    const token = env.GH_DISPATCH_PAT?.trim();
-    if (!token) throw new Error("GH_DISPATCH_PAT is not set");
-    return new GitHubReader(
-      fetchImpl,
-      { token, expires_at: "", scope: "read" },
-      { owner: env.GH_OWNER, repo: env.GH_REPO },
-    );
-  };
+  const reader = () => patReader(env, fetchImpl);
   const lookWith = async (client: GitHubReader, slug: string) => {
     const tip = await client.branchTip("develop");
     if (tip === null) throw new Error("develop has no tip");

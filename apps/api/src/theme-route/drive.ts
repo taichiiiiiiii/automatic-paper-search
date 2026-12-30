@@ -183,7 +183,7 @@ export function createBuild(step: StepRunner, deps: BuildDeps, params: BuildPara
     if (checked !== null) return over(checked);
 
     const { version_id, manifest_key } = pair;
-    if (!(await move("verified", { version_id, manifest_key })))
+    if (!(await move("verified", { version_id, manifest_key, started_at: started.at })))
       return over(handOver("breaker_open"));
     return {
       end: { outcome: "would_publish", reason: null, detail: null },

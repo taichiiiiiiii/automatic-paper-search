@@ -44,6 +44,8 @@ rmSync(dir, { recursive: true, force: true });
 let clock = Date.parse("2027-02-01T09:00:00Z");
 Date.now = () => clock;
 let calls = [];
+/** GitHub calls without a time limit. */
+const endless = [];
 const print = console.log;
 const logged = [];
 console.log = (...args) => logged.push(args.join(" "));
@@ -80,7 +82,9 @@ globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url);
   const method = init.method ?? "GET";
   const path = url.pathname;
+  if (url.hostname === "raw.githubusercontent.com") return Response.json([{ slug: "beta" }]);
   calls.push({ to: "github", method, path, body: init.body ?? null });
+  if (!(init.signal instanceof AbortSignal)) endless.push(`${method} ${path}`);
   if (method === "POST" && path.endsWith("/access_tokens")) {
     const { permissions } = JSON.parse(init.body);
     return Response.json(
@@ -98,7 +102,13 @@ globalThis.fetch = async (input, init = {}) => {
     return new Response(null, { status: 204 });
   if (path === `${REPO}/git/ref/heads/develop`) return Response.json({ object: { sha: T } });
   if (path === `${REPO}/git/commits/${T}`)
-    return Response.json({ tree: { sha: TREE }, parents: [] });
+    return Response.json({ tree: { sha: TREE }, parents: [{ sha: "b".repeat(40) }] });
+  if (path.startsWith(`${REPO}/compare/`)) return Response.json({ status: "ahead" });
+  if (path.endsWith("/runs") || path.endsWith("/runs/7") || path.endsWith("/jobs")) {
+    const at = "2020-01-01T00:00:00Z";
+    const run = { id: 7, head_sha: T, created_at: at, updated_at: at, status: "completed" };
+    return Response.json({ ...run, workflow_runs: [run], jobs: [] });
+  }
   const object = objects.get(path.split("/").at(-1));
   return object ? Response.json(object) : Response.json({}, { status: 404 });
 };
@@ -205,6 +215,7 @@ const service = {
   },
 };
 const created = [];
+const settings = {};
 const env = {
   GH_OWNER: "taichiiiiiiii",
   GH_REPO: "automatic-paper-search",
@@ -212,7 +223,7 @@ const env = {
   GH_REF: "develop",
   GH_DISPATCH_PAT: "pat",
   DISPATCH_MODE: "live",
-  CONFIG_KV: { get: async () => null, put: async () => {} },
+  CONFIG_KV: { get: async (key) => settings[key] ?? null, put: async () => {} },
   PUBLISHER_ENABLED: "1",
   PUBLISHER_TOKEN: "operator",
   GITHUB_APP_ID: "1",
@@ -343,6 +354,116 @@ assert.deepEqual(
 );
 assert.ok(![...rows.values()].some((r) => r.phase === "accepted"));
 
+// The operator's check of the PAT: it reads, and starts tests.yml on develop only
+// when told to, once, and nothing else whatever the body says.
+async function patCheck(body) {
+  calls = [];
+  const res = await bundle.default.fetch(
+    new Request("https://worker.test/api/theme-route/pat_check", {
+      method: "POST",
+      headers: { authorization: "Bearer operator", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+    env,
+    { waitUntil: () => {}, passThroughOnException: () => {} },
+  );
+  assert.ok(calls.every((c) => c.to === "github"));
+  return {
+    status: res.status,
+    json: await res.json(),
+    writes: calls.filter((c) => c.method !== "GET"),
+  };
+}
+for (const body of [{ start_tests: true, workflow: "pages.yml" }, { start_tests: "yes" }]) {
+  assert.equal((await patCheck(body)).status, 400);
+  assert.deepEqual(calls, []);
+}
+const looked = await patCheck({});
+assert.deepEqual([looked.status, looked.json.tests, looked.writes], [200, "not_asked", []]);
+const asked = await patCheck({ start_tests: true });
+assert.deepEqual([asked.status, asked.json.tests], [200, "started"]);
+assert.deepEqual(asked.writes, [
+  {
+    to: "github",
+    method: "POST",
+    path: `${REPO}/actions/workflows/tests.yml/dispatches`,
+    body: JSON.stringify({ ref: "develop", inputs: {} }),
+  },
+]);
+// Rehearsals, the patrol and the check: no GitHub call that could hang for good.
+assert.deepEqual(endless, []);
+
+// A visitor's request, by the values of `theme_route` that mean GitHub: today's
+// one dispatch, no op of the route ledger, no Workflow, no Publisher.
+async function visit(themeRoute) {
+  Object.assign(settings, {
+    origin_allowlist: '["https://site.test"]',
+    accepting: "true",
+    theme_route: themeRoute,
+  });
+  rows.clear();
+  calls = [];
+  const before = created.length;
+  const res = await bundle.default.fetch(
+    new Request("https://worker.test/api/themes", {
+      method: "POST",
+      headers: {
+        origin: "https://site.test",
+        "content-type": "application/json",
+        "cf-connecting-ip": "203.0.113.5",
+      },
+      body: JSON.stringify({ theme: "Delta Net" }),
+    }),
+    env,
+    { waitUntil: () => {}, passThroughOnException: () => {} },
+  );
+  const answer = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(answer.status, "queued");
+  return { id: answer.request_id, made: created.slice(before) };
+}
+for (const value of [
+  null,
+  '{"v":1,"mode":"github"}',
+  "cloudflare",
+  '{"v":2,"mode":"cloudflare"}',
+]) {
+  const { id, made } = await visit(value);
+  assert.deepEqual(made, []);
+  assert.deepEqual(
+    calls.filter((c) => c.to === "github"),
+    [
+      {
+        to: "github",
+        method: "POST",
+        path: `${REPO}/actions/workflows/theme-on-demand.yml/dispatches`,
+        body: JSON.stringify({
+          ref: "develop",
+          inputs: { theme: "Delta Net", request_id: id },
+        }),
+      },
+    ],
+  );
+  assert.deepEqual([...new Set(calls.map((c) => c.to))].sort(), ["github", "ledger"]);
+  assert.ok(!calls.some((c) => c.to === "ledger" && c.method.startsWith("route/")));
+}
+// Not vacuous: the same request with the route open is a row and an instance.
+const open = await visit('{"v":1,"mode":"cloudflare"}');
+assert.deepEqual(open.made, [
+  {
+    id: open.id,
+    params: {
+      request_id: open.id,
+      theme: "Delta Net",
+      slug: "delta-net",
+      epoch: 1,
+      publish: true,
+    },
+  },
+]);
+assert.ok(calls.some((c) => c.to === "ledger" && c.method === "route/take"));
+assert.ok(!calls.some((c) => c.to === "github"));
+
 // A schedule this version does not know: one log line, nothing else.
 calls = [];
 await bundle.default.scheduled({ cron: "0 0 * * *", scheduledTime: clock }, env, {
@@ -350,4 +471,6 @@ await bundle.default.scheduled({ cron: "0 0 * * *", scheduledTime: clock }, env,
 });
 assert.deepEqual(calls, []);
 assert.equal(logged.at(-1), "scheduled: unknown cron ignored: 0 0 * * *");
-print("theme-route: the bundled Workflow and patrol neither publish nor start a theme build");
+print("theme-route: the PAT check only reads, and with its flag starts tests.yml alone");
+print("theme-route: a rehearsal neither publishes nor starts a build; without the key a visitor's");
+print("request reaches neither the route ledger nor the Workflow");

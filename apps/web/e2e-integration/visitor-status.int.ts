@@ -86,13 +86,16 @@ test("a theme that is not public: the neutral sentence and the contact", async (
 
 test("handed over: the page says that the theme is being made again", async ({ page }) => {
   const { theme } = await ledgerRow([
-    ["move", { from: "accepted", to: "github:pending", reason: "slot_busy" }],
+    // Something was being built: only then is it built "again".
+    ["move", { from: "accepted", to: "building", t: "a".repeat(40), tree: "b".repeat(40) }],
+    ["move", { from: "building", to: "github:pending", reason: "code_drift" }],
   ]);
   await ask(page, theme);
   await expect(page.getByText("作り直しています。通常より 10 分ほど長くかかります。")).toBeVisible({
     timeout: 20_000,
   });
   await expect(page.locator('li[data-step="generate"]')).toHaveClass(/font-medium/);
+  await expect(page.locator(".theme-progress")).not.toContainText("目安");
   await checkPanel(page);
 });
 

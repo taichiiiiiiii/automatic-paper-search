@@ -113,6 +113,9 @@ describe("#1108: the wait of a request with its own record", () => {
     expect(region.getAttribute("role")).toBe("status");
     expect(region.textContent).toBe(REBUILDING_MESSAGE);
     expect(region.className).not.toContain("sr-only");
+    // The estimate is for one build only.
+    expect(panelText()).not.toContain(PROGRESS_ETA_TEXT);
+    expect(screen.getByTestId("progress-elapsed").textContent).not.toContain("・");
 
     await next(waiting("check", "rebuilding"));
     expect(step()).toBe("commit");
@@ -123,6 +126,7 @@ describe("#1108: the wait of a request with its own record", () => {
     await next(waiting("publish"));
     expect(step()).toBe("publish");
     expect(notice().textContent).toBe("");
+    expect(panelText()).toContain(PROGRESS_ETA_TEXT);
   });
 
   it("a plain failed run after that is the Worker's fallback and ends nothing", async () => {

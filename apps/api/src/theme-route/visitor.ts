@@ -12,7 +12,8 @@
 //    a cut instance, the patrol and a late instance call the same functions;
 //  - when the row belongs to someone else, or a person has to look, it ends.
 
-import { startFollowUp, testsOf } from "./after.js";
+import { FOLLOW_UP_STEP, startFollowUp, tellTestsUnknown, testsOf, testsSettled } from "./after.js";
+import type { AlertDeps } from "./breaker-alert.js";
 import {
   type BuildDeps,
   type BuildParams,
@@ -23,7 +24,7 @@ import {
   type StepConfig,
   type StepRunner,
 } from "./drive.js";
-import { handOff, markStuck, type Own, type Pass, trip, type Why } from "./handoff.js";
+import { handOff, markStuck, type Own, ownRow, type Pass, type Why } from "./handoff.js";
 import { type PublishDeps, publishOnce } from "./publish.js";
 import { type SiteDeps, watchSite } from "./site.js";
 
@@ -31,7 +32,7 @@ export interface VisitorParams extends BuildParams {
   publish: true;
 }
 /** `build`: the read-only hands of the shared part. */
-export interface VisitorDeps extends PublishDeps, SiteDeps {
+export interface VisitorDeps extends PublishDeps, SiteDeps, Pick<AlertDeps, "alert"> {
   build: BuildDeps;
 }
 export type VisitorResult = { outcome: Pass["to"] };
@@ -44,11 +45,15 @@ export const AGAIN_MS = 60_000;
 export const LOOK_MS = 15_000;
 /** GitHub is asked at every fourth look at the site. */
 const PAGES_EVERY = 4;
+export const HOLD_LOOK_MS = 20_000;
+/** From A's start: the version can not be published after that. */
+export const HOLD_LIMIT_MS = 30 * 60_000;
 /** Longer than any limit in handoff.ts and site.ts: those end the wait. */
 const MAX_PASSES = 90;
 const MAX_LOOKS = 400;
 export const TESTS_WAIT_MS = 60_000;
-const TESTS_LOOKS = 45;
+/** All of them are over before the patrol looks (patrol-visitor.ts `TESTS_LATE_MS`). */
+const TESTS_LOOKS = 35;
 
 export async function driveVisitor(
   step: StepRunner,
@@ -79,15 +84,16 @@ export async function driveVisitor(
 
   let pass: Pass;
   try {
-    const { end } = await run.build();
+    const { end, startedAt } = await run.build();
     const settled = await run.stop(SETTLE_ATTEMPTS);
     if (end.outcome === "would_publish") {
       // Both runs have ended by themselves: a stop without an answer keeps
       // nothing from being published, and 20 minutes end them in any case.
-      const open = !(await run.move("applying", {}));
-      pass = open
-        ? await leave({ reason: "breaker_open", detail: null })
-        : await passes("apply", () => publishOnce(deps, own));
+      const why = await untilReleased(step, deps, own, startedAt as number);
+      if (why !== null) pass = await leave(why);
+      else if (!(await run.move("applying", {})))
+        pass = await leave({ reason: "breaker_open", detail: null });
+      else pass = await passes("apply", () => publishOnce(deps, own));
     } else if (!settled) {
       const state = run.state();
       return {
@@ -107,15 +113,41 @@ export async function driveVisitor(
 
   for (let n = 1; pass.to === "committed" && n <= MAX_LOOKS; n += 1) {
     if (n > 1) await step.sleep(`visible-${n}-wait`, LOOK_MS);
-    const seen = await attempt(`visible-${n}`, async () => {
-      const { row: _row, ...p } = await watchSite(deps, own, { pages: n % PAGES_EVERY === 1 });
-      return p as Pass;
-    });
+    const seen = await attempt(`visible-${n}`, () =>
+      watchSite(deps, own, { pages: n % PAGES_EVERY === 1 }),
+    );
     if (seen.to !== "wait") pass = seen;
   }
   if (pass.to === "visible") await after(step, deps, own);
   deps.log(`theme-route ${request_id}: ${pass.to}`);
   return { outcome: pass.to };
+}
+
+/** §19.9.8 condition 1: a canary waits at `verified` for the operator's release.
+ * null = go on (at once when the row holds nothing), else why it goes to GitHub. */
+async function untilReleased(
+  step: StepRunner,
+  deps: VisitorDeps,
+  own: Own,
+  startedAt: number,
+): Promise<Why | null> {
+  const { request_id, epoch } = own;
+  for (let n = 1; ; n += 1) {
+    if (n > 1) await step.sleep(`hold-${n}-wait`, HOLD_LOOK_MS);
+    const look = await step.do(`hold-${n}`, STEP, async () => {
+      const beat = await deps.ledger("heartbeat", { request_id, epoch, state: "verified" });
+      const row = await ownRow(deps, own);
+      if (row === null || beat.body.error === "state_mismatch" || beat.body.error === "no_row")
+        return "lost";
+      if (beat.body.ok !== true) throw new Error(`ledger heartbeat: ${beat.status}`);
+      if (beat.body.breaker === "open") return "breaker_open";
+      if (!row.hold) return "go";
+      return deps.now() - startedAt >= HOLD_LIMIT_MS ? "hold_expired" : "held";
+    });
+    if (look === "lost") throw new RowLost();
+    if (look === "go") return null;
+    if (look !== "held") return { reason: look, detail: null };
+  }
 }
 
 /** Stage 7. The theme is on the site: nothing here changes the request's end.
@@ -133,7 +165,7 @@ async function after(step: StepRunner, deps: VisitorDeps, own: Own): Promise<voi
         : null;
     });
     if (at === null) return;
-    await step.do("after-rebuild", STEP, () => startFollowUp(deps, own, at.since));
+    await step.do("after-rebuild", FOLLOW_UP_STEP, () => startFollowUp(deps, own, at.since));
     await step.do("after-tests", STEP, async () => {
       if ((await testsOf(deps.github, at.commit, at.since)) !== "none") return;
       if (!(await deps.github.start("tests.yml", {}))) throw new Error("tests not started");
@@ -144,14 +176,12 @@ async function after(step: StepRunner, deps: VisitorDeps, own: Own): Promise<voi
     });
     for (let n = 1; n <= TESTS_LOOKS; n += 1) {
       await step.sleep(`tests-${n}-wait`, TESTS_WAIT_MS);
-      const over = await step.do(`tests-${n}`, STEP, async () => {
-        const now = await testsOf(deps.github, at.commit, at.since);
-        if (typeof now === "object")
-          await trip(deps, own, "tests_failed_after_publish", now.failed);
-        return now === "passed" || typeof now === "object";
-      });
-      if (over) return;
+      const known = await step.do(`tests-${n}`, STEP, () =>
+        testsSettled(deps, own, at.commit, at.since),
+      );
+      if (known) return;
     }
+    await step.do("tests-unknown", STEP, () => tellTestsUnknown(deps, own));
   } catch {
     deps.log(`theme-route ${request_id}: follow-up failed`);
   }

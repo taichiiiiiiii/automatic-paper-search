@@ -23,8 +23,12 @@ import { createPacerHandler } from "./routes/pacer.js";
 import { createPublisherHandler } from "./routes/publisher.js";
 import { createPublisherJobsHandler } from "./routes/publisher-jobs.js";
 import { createRehearsalHandler, type RehearsalBindings } from "./routes/theme-rehearsal.js";
-import { createThemeRouteHandler } from "./routes/theme-route.js";
-import { createThemeStatusHandler, createThemesPostHandler } from "./routes/themes.js";
+import { createThemeRouteHandler, type ThemeRouteDeps } from "./routes/theme-route.js";
+import {
+  createThemeStatusHandler,
+  createThemesPostHandler,
+  type ThemesPostDeps,
+} from "./routes/themes.js";
 import type { Env } from "./types.js";
 
 export interface AppDeps {
@@ -32,6 +36,9 @@ export interface AppDeps {
   quota: (env: Env) => QuotaBackend;
   inflight?: (env: Env) => InflightBackend;
   themeRoute?: (env: Env) => ThemeRouteBackend;
+  visitorRoute?: ThemesPostDeps["visitorRoute"];
+  releaseProblem?: ThemeRouteDeps["releaseProblem"];
+  patCheck?: ThemeRouteDeps["patCheck"];
   rehearsal?: (env: Env) => RehearsalBindings;
   pacer?: (env: Env) => PacerBackend;
   publisher?: (env: Env) => PublisherBackend;
@@ -52,7 +59,12 @@ export function createApp(deps: AppDeps) {
     log: deps.log,
   });
   const handleHealth = createHealthHandler();
-  const handleThemeRoute = createThemeRouteHandler({ themeRoute: deps.themeRoute });
+  const handleThemeRoute = createThemeRouteHandler({
+    themeRoute: deps.themeRoute,
+    releaseProblem: deps.releaseProblem,
+    patCheck: deps.patCheck,
+    log: deps.log,
+  });
   const handleRehearsal = createRehearsalHandler({
     rehearsal: deps.rehearsal,
     randomUUID: deps.randomUUID,

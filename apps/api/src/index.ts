@@ -16,9 +16,16 @@ import {
   productionRehearsalBackend,
   productionThemeRouteBackend,
 } from "./durable/quota-object.js";
+import type { ReleaseBucket } from "./publisher/shadow-build.js";
 import type { RehearsalBindings } from "./routes/theme-rehearsal.js";
+import type { VisitorRoute } from "./routes/themes.js";
+import { patReader, withDeadline } from "./theme-route/github.js";
+import { handOff } from "./theme-route/handoff.js";
 import type { RoutedRunsService } from "./theme-route/pair.js";
+import { checkPat } from "./theme-route/pat-check.js";
 import { PATROL_CRON, runPatrol, terminate } from "./theme-route/patrol.js";
+import { releaseProblem } from "./theme-route/release.js";
+import type { VisitorParams } from "./theme-route/visitor.js";
 import { visitorHands } from "./theme-route/visitor-deps.js";
 import { appConfig } from "./theme-route/workflow.js";
 import type { Env } from "./types.js";
@@ -44,6 +51,9 @@ export { ThemeRouteWorkflow } from "./theme-route/workflow.js";
 // workerd's JSG-wrapped global fetch and can throw "Illegal invocation".
 const globalFetch = (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init);
 
+/** #1108: GitHub calls of the theme route, each with a time limit. */
+const routeFetch = withDeadline(globalFetch) as typeof fetch;
+
 function themeRouteLedger(env: Env) {
   if (!env.QUOTA) {
     throw new TypeError("QUOTA Durable Object binding is required in production");
@@ -62,6 +72,23 @@ function rehearsalBindings(env: Env): RehearsalBindings {
   };
 }
 
+/** #1108: only reached for a row the ledger gave to the Cloudflare route. */
+function visitorRoute(env: Env): VisitorRoute {
+  return {
+    create: async (own) => {
+      const workflow = env.THEME_ROUTE_WORKFLOW as
+        | { create(options: { id: string; params: VisitorParams }): Promise<unknown> }
+        | undefined;
+      if (!workflow) throw new TypeError("THEME_ROUTE_WORKFLOW binding is required");
+      await workflow.create({ id: own.request_id, params: { ...own, publish: true } });
+    },
+    handOver: async (own) => {
+      const why = { reason: "workflow_not_created", detail: null } as const;
+      await handOff(visitorHands(env, appConfig(env)), own, why, "accepted");
+    },
+  };
+}
+
 /** #1108: every 5 minutes; a failure is one log line, the next round tries again. */
 async function patrol(env: Env): Promise<void> {
   try {
@@ -70,11 +97,11 @@ async function patrol(env: Env): Promise<void> {
       ...bindings,
       rehearsals,
       ledger: themeRouteLedger(env),
-      alert: async (summary) =>
+      alert: async (summary, status = "problem") =>
         env.DISPATCH_MODE === "live" &&
         (
-          await dispatchWorkflowFile(globalFetch, env, ALERT_WORKFLOW_FILE, {
-            status: "problem",
+          await dispatchWorkflowFile(routeFetch, env, ALERT_WORKFLOW_FILE, {
+            status,
             summary,
           })
         ).ok,
@@ -106,9 +133,17 @@ const app = createApp({
     }
     return productionInflightBackend(env.QUOTA);
   },
-  // #1108: /api/themes/status and the operator's routes. The visitor's POST
-  // route does not take it (PR 6 of design 57 §19.9.14 wires that).
+  // #1108: /api/themes/status, the operator's routes, and a visitor's POST while
+  // the KV key `theme_route` says something other than `github`.
   themeRoute: themeRouteLedger,
+  visitorRoute,
+  releaseProblem: (env, version, runId) =>
+    releaseProblem(
+      { github: patReader(env, routeFetch), bucket: env.RELEASES_BUCKET as ReleaseBucket },
+      version,
+      runId,
+    ),
+  patCheck: (env, startTests) => checkPat(env, routeFetch, startTests, Date.now),
   rehearsal: rehearsalBindings,
   // #742: only reached after the PACER_ENABLED flag and the bearer check.
   pacer: (env: Env) => {

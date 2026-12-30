@@ -10,12 +10,13 @@
 //    point to it, on the block list -> not public, unreadable -> wait;
 //  - before a dispatch GitHub's runs are searched for the request id. A failed
 //    search is not "not found". Without a fresh move of its own a call dispatches
-//    only after DISPATCH_SETTLE_MS: an earlier call may just have done it;
+//    only DISPATCH_SETTLE_MS after the last try, which the row holds (the mark
+//    `dispatch`, written before the start): that one may have been taken;
 //  - every dispatch has `new_only=true`: a second run finds the theme on develop
 //    and writes nothing.
 
 import type { PublisherBackend } from "../durable/publisher-object.js";
-import type { HandoffReason, RouteReply, ThemeRouteBackend } from "../lib/route-ledger.js";
+import type { HandoffReason, RouteReply, RowMark, ThemeRouteBackend } from "../lib/route-ledger.js";
 import { PROOF_REFUSAL_RE } from "../publisher/rules.js";
 import { codeText } from "./drive.js";
 import { findBuild, type GitHubHands } from "./github.js";
@@ -58,7 +59,7 @@ export interface RouteRowView {
   commit?: string;
   published_by?: "self" | "other";
   manifest_key?: string;
-  marks?: { pages_start?: number; pages_rerun?: number };
+  marks?: Partial<Record<RowMark, number>>;
 }
 
 /** An earlier call's run is in GitHub's list by then. */
@@ -113,6 +114,20 @@ export async function markStuck(
   return { to: "stuck" };
 }
 
+/** Remembers a start before it is made. False: someone else saw the same and was first. */
+export async function markRow(
+  deps: Pick<HandDeps, "ledger">,
+  own: Pick<Own, "request_id" | "epoch">,
+  state: string,
+  mark: RowMark,
+  seen: number | null = null,
+): Promise<boolean> {
+  const { request_id, epoch } = own;
+  const r = await deps.ledger("mark", { request_id, epoch, state, mark, seen });
+  if (r.body.ok !== true) throw new Error(`ledger mark ${mark}: ${r.body.error}`);
+  return r.body.changed === true;
+}
+
 async function beat(deps: HandDeps, own: Own, state: string): Promise<boolean> {
   const { request_id, epoch } = own;
   const r = await deps.ledger("heartbeat", { request_id, epoch, state });
@@ -129,10 +144,17 @@ const DONE: Readonly<Record<string, Pass>> = {
   "github:sent": { to: "github" },
 };
 
-/** One pass, and the `stuck` mark once the same state has lasted too long. */
-export async function handOff(deps: HandDeps, own: Own, why: Why): Promise<Pass> {
+/** One pass, and the `stuck` mark once the same state has lasted too long.
+ * `only`: the reception's. Past `accepted` a Workflow runs after all, and it is
+ * the one to go on. */
+export async function handOff(
+  deps: HandDeps,
+  own: Own,
+  why: Why,
+  only?: "accepted",
+): Promise<Pass> {
   const row = await ownRow(deps, own);
-  if (row === null) return LOST;
+  if (row === null || (only !== undefined && row.state !== only)) return LOST;
   const done = DONE[row.state];
   if (done) return done;
   if (row.state === "failed" || row.state === "closed") return { to: "ended" };
@@ -177,7 +199,7 @@ async function leave(deps: HandDeps, own: Own, row: RouteRowView, why: Why): Pro
     if (at.unresolved) await trip(deps, own, "prod_commit_unresolved");
     if (at.failure !== null) {
       if (PROOF_REFUSAL_RE.test(at.failure)) await trip(deps, own, "publish_proof_refused");
-      const code = at.failure.replace(/^prod_publish:/, "");
+      const code = at.failure.replace(/^prod_publish:/, "").replace(/:attempts_exhausted$/, "");
       told =
         code === "not_fast_forward"
           ? { reason: "not_fast_forward", detail: null }
@@ -228,9 +250,11 @@ async function dispatchOnce(
   const pending = "github:pending";
   const run = await findBuild(deps.github, request_id, row.accepted_at);
   if (run === null) {
+    const at = fresh ? row : await ownRow(deps, own);
+    if (at === null) return LOST;
+    const tried = at.marks?.dispatch ?? null;
     if (!fresh) {
-      const since = (await ownRow(deps, own))?.moved_at;
-      if (since === undefined) return LOST;
+      const since = Math.max(at.moved_at ?? at.accepted_at, tried ?? 0);
       if (deps.now() - since < DISPATCH_SETTLE_MS) return wait("dispatch_unsettled");
       // Time has passed since the move: a late commit may have landed.
       const { tip, problem } = await deps.github.look(slug);
@@ -245,7 +269,7 @@ async function dispatchOnce(
       }
     }
     // Still ours, right before the one call that is not idempotent.
-    if (!(await beat(deps, own, pending))) return LOST;
+    if (!(await markRow(deps, own, pending, "dispatch", tried))) return wait("dispatch_unsettled");
     const inputs = { theme, request_id, new_only: "true" };
     if (!(await deps.github.start("theme-on-demand.yml", inputs))) return wait("dispatch_refused");
   }
@@ -253,16 +277,18 @@ async function dispatchOnce(
   return moved ? { to: "github" } : LOST;
 }
 
-/** A cause opens the breaker once (route-ledger.ts `trip`), so every pass may say it. */
+/** A cause opens the breaker once (route-ledger.ts `trip`), so every pass may say it.
+ * `tell: false`: the caller tells the owner itself, right after. */
 export async function trip(
   deps: HandDeps,
   own: Own,
   reason: string,
   run_id?: number,
+  { tell } = { tell: true },
 ): Promise<void> {
   const r = await deps.ledger("trip", { reason, request_id: own.request_id, run_id });
   if (r.body.ok !== true) throw new Error(`ledger trip: ${r.body.error}`);
-  if (r.body.changed === true)
+  if (tell && r.body.changed === true)
     await deps.tell().catch(() => deps.log("theme-route: alert failed, left to the patrol"));
 }
 

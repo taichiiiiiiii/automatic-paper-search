@@ -5,8 +5,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RouteLedger } from "../../src/lib/route-ledger.js";
 import { shadowPrefix } from "../../src/pipeline/run-output.js";
+import { GitHubApiError } from "../../src/publisher/github-app.js";
 import { aOutputKey, followUpOf } from "../../src/theme-route/after.js";
-import { findBuild, gitHubHands } from "../../src/theme-route/github.js";
+import {
+  findBuild,
+  GITHUB_TIMEOUT_MS,
+  gitHubHands,
+  readCode,
+  Unreadable,
+  withDeadline,
+} from "../../src/theme-route/github.js";
 import { siteLists } from "../../src/theme-route/visitor-deps.js";
 import { FakeDoState } from "../helpers/fakeDoState.js";
 import { idOf, MIN, T0 } from "./world.js";
@@ -80,6 +88,38 @@ describe("what it may start", () => {
   });
 });
 
+describe("a GitHub call that never ends", () => {
+  /** As the real one: it ends only when its signal does. */
+  const hangs = (_url: string, init?: RequestInit) =>
+    new Promise<Response>((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    });
+  it("ends at the deadline: a read throws `github_0`, a start is `not known`", async () => {
+    const github = gitHubHands(ENV, null, withDeadline(hangs, 20), () => T0);
+    const read = await github.runs("tests.yml", T0).catch(readCode);
+    expect(read).toBe("github_0");
+    expect(await github.start("tests.yml", {})).toBe(false);
+  });
+  it("has a limit by default; a caller's own stays", async () => {
+    const seen: (AbortSignal | null | undefined)[] = [];
+    const limited = withDeadline(async (_url, init) => {
+      seen.push(init?.signal);
+      return new Response("{}");
+    });
+    const { signal } = new AbortController();
+    await limited("https://x.test", { method: "POST" });
+    await limited("https://x.test", { signal });
+    expect(seen[0]).toBeInstanceOf(AbortSignal);
+    expect(seen[1]).toBe(signal);
+    expect(GITHUB_TIMEOUT_MS).toBeLessThan(60_000); // a step's own limit
+  });
+  it("its code is a word, never a message", () => {
+    expect(readCode(new GitHubApiError("GET /secret: HTTP 403", 403, false))).toBe("github_403");
+    expect(readCode(new Unreadable("no_run"))).toBe("no_run");
+    expect(readCode(new Error("secret"))).toBe("unexpected");
+  });
+});
+
 it("the site's list: a slug, or an error that is not `absent`", async () => {
   const answer =
     (body: unknown, status = 200) =>
@@ -148,21 +188,24 @@ describe("the ledger's marks", () => {
     ])
       expect((await call("mark", bad)).ok).toBe(false);
   });
-  it("`after` is for a visible row only, and does not make it open", async () => {
-    await committed();
-    const after = { mark: "after", seen: null };
-    expect(await call("mark", { ...after, state: "committed" })).toMatchObject({
-      error: "not_open",
-    });
-    await call("move", { from: "committed", to: "visible" });
-    expect(await call("mark", { ...after, state: "visible" })).toMatchObject({ changed: true });
-    expect((await call("lookup")).row).toMatchObject({ expiresAt: expect.any(Number) });
-    expect(await call("mark", { state: "visible", mark: "pages_start", seen: null })).toMatchObject(
-      {
+  it.each(["after", "rebuild", "tests"])(
+    "`%s` is for a visible row only, and does not make it open",
+    async (name) => {
+      await committed();
+      const after = { mark: name, seen: null };
+      expect(await call("mark", { ...after, state: "committed" })).toMatchObject({
         error: "not_open",
-      },
-    );
-  });
+      });
+      await call("move", { from: "committed", to: "visible" });
+      expect(await call("mark", { ...after, state: "visible" })).toMatchObject({ changed: true });
+      expect((await call("lookup")).row).toMatchObject({ expiresAt: expect.any(Number) });
+      expect(
+        await call("mark", { state: "visible", mark: "pages_start", seen: null }),
+      ).toMatchObject({
+        error: "not_open",
+      });
+    },
+  );
   it("closed is due once after a told opening, for an hour, never after an untold one", async () => {
     const due = async () => (await call("state")).closed_due;
     await call("breaker_open", { reason: "x" });
