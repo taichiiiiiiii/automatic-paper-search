@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Docs — 訪問者の依頼を自動で Cloudflare に流す経路の手順書（Refs #1108）
+
+- `docs/migration/p5-runbook.md` に、始める前の確かめ・戻す練習・`canary` 3 件・全部に開く・最初の 1 週間・GitHub に戻す・遮断器・サイトに出ないとき・止まった行・止める一覧つきの取り下げを足した。書いただけで、鍵も本番も変えていない。
+- 古くなった記述を直した: 公開の前に全部のテストを流す手順は練習済み、`/api/health` の欄、Cron は 2 本、取り下げたテーマの再依頼は止める一覧で止められる（`docs/policy/takedown.md` も）。
+
 ### Fixed — 新しい経路を試す前に直すと決めた、レビューの低い指摘（Refs #1108）
 
 - **訪問者の依頼の扱いは変わらない。** KV の鍵 `theme_route` は入れていない。鍵の読み取りが 2 秒で終わらなければ `github` と読む（今までは、KV が固まると受付も固まった）。

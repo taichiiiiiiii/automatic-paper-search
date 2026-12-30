@@ -32,7 +32,9 @@ GitHub の非公開の脆弱性報告（Security advisories）を使う。独自
    - 著者名：該当の行から著者名を除く。
    - 個人情報を含むテーマ名：公開リポジトリの Actions の実行（workflow_dispatch の入力）を
      `gh run delete <id>` で消し、テーマの成果物があれば削除する。
-   - 抑止リスト（`suppressions.json`、design 51 C4）はまだ無い。できるまでは上の手作業で行う。
+   - 取り下げたテーマをもう一度頼めないようにする：テーマを消すのと同じ PR で
+     `data/config/theme_suppressions.json` に載せる（手順は `docs/migration/p5-runbook.md` の「自動 10」）。
+     論文・著者の単位の抑止リスト（design 51 C4）はまだ無いので、上の手作業で行う。
 3. **判断**。design 51 §2〜§4（ライセンスと引用の要件）に照らして、
    「非表示を続ける」「訂正して戻す」「表示を続ける（理由を説明）」のどれかを決め、依頼者に返信する。
    CC0・CC BY のデータでも、ご本人・権利者からの依頼は原則として非表示を続ける。
