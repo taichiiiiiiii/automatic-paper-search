@@ -267,7 +267,7 @@ const operatorSpec = (runId: string): PipelineRunSpec => ({
 
 // ------------------------------------------------------------ the surface
 
-describe("#1108: RoutedRuns has no URL and nobody binds it", () => {
+describe("#1108: RoutedRuns has no URL; only the production Worker binds it", () => {
   it("exposes start, status and stop over RPC and nothing else (no fetch)", () => {
     expect(Object.getOwnPropertyNames(RoutedRuns.prototype).sort()).toEqual([
       "constructor",
@@ -277,7 +277,7 @@ describe("#1108: RoutedRuns has no URL and nobody binds it", () => {
     ]);
   });
 
-  it("no wrangler config declares a route, a service binding to the pipeline Worker or the entrypoint", () => {
+  it("no other wrangler config declares a route, a service binding to the pipeline Worker or the entrypoint", () => {
     const configs = [
       ...readdirSync(apiRoot).filter((f) => /^wrangler.*\.jsonc$/.test(f)),
       "test/integration/wrangler.integration.jsonc",
@@ -286,13 +286,18 @@ describe("#1108: RoutedRuns has no URL and nobody binds it", () => {
     expect(configs).toContain("wrangler.jsonc");
     for (const f of configs) {
       const text = readFileSync(join(apiRoot, f), "utf8").replace(/^\s*\/\/.*$/gm, "");
+      // PR 5: the binding of the theme-route Workflow (wrangler-config.test.ts).
+      if (f === "wrangler.jsonc") {
+        expect(text.match(/RoutedRuns/g)).toHaveLength(1);
+        continue;
+      }
       expect(text, f).not.toMatch(/RoutedRuns/);
       expect(text, f).not.toMatch(/"service"\s*:\s*"paperpilot-pipeline"/);
       if (f === "wrangler.pipeline.jsonc") expect(text).not.toMatch(/"routes?"\s*:/);
     }
   });
 
-  it("no source but the pipeline Worker names it", () => {
+  it("no source but the pipeline Worker and the theme route names it", () => {
     const hits: string[] = [];
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -304,7 +309,14 @@ describe("#1108: RoutedRuns has no URL and nobody binds it", () => {
     };
     walk(join(apiRoot, "src"));
     expect(hits.length).toBeGreaterThan(0);
-    for (const h of hits) expect(h).toMatch(/^src\/pipeline\//);
+    for (const h of hits)
+      expect(h).toMatch(
+        /^src\/(pipeline\/|theme-route\/|(index|types|routes\/theme-rehearsal|lib\/rehearsal-ledger)\.ts$)/,
+      );
+    // The production Worker takes its types only, never its code.
+    expect(readFileSync(join(apiRoot, "src/theme-route/pair.ts"), "utf8")).toMatch(
+      /import type \{[^}]*\} from "\.\.\/pipeline\/routed-runs\.js"/,
+    );
     expect(readFileSync(join(apiRoot, "src/pipeline/routes.ts"), "utf8")).not.toMatch(/routed/i);
   });
 

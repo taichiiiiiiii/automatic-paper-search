@@ -22,6 +22,7 @@ import { createHealthHandler } from "./routes/health.js";
 import { createPacerHandler } from "./routes/pacer.js";
 import { createPublisherHandler } from "./routes/publisher.js";
 import { createPublisherJobsHandler } from "./routes/publisher-jobs.js";
+import { createRehearsalHandler, type RehearsalBindings } from "./routes/theme-rehearsal.js";
 import { createThemeRouteHandler } from "./routes/theme-route.js";
 import { createThemeStatusHandler, createThemesPostHandler } from "./routes/themes.js";
 import type { Env } from "./types.js";
@@ -31,6 +32,7 @@ export interface AppDeps {
   quota: (env: Env) => QuotaBackend;
   inflight?: (env: Env) => InflightBackend;
   themeRoute?: (env: Env) => ThemeRouteBackend;
+  rehearsal?: (env: Env) => RehearsalBindings;
   pacer?: (env: Env) => PacerBackend;
   publisher?: (env: Env) => PublisherBackend;
   now?: () => number;
@@ -50,6 +52,10 @@ export function createApp(deps: AppDeps) {
   });
   const handleHealth = createHealthHandler();
   const handleThemeRoute = createThemeRouteHandler({ themeRoute: deps.themeRoute });
+  const handleRehearsal = createRehearsalHandler({
+    rehearsal: deps.rehearsal,
+    randomUUID: deps.randomUUID,
+  });
   const handlePacer = createPacerHandler({ pacer: deps.pacer });
   const handlePublisher = createPublisherHandler({ publisher: deps.publisher });
   const handlePublisherJob = createPublisherJobsHandler({
@@ -65,6 +71,13 @@ export function createApp(deps: AppDeps) {
   // #1108: the operator's ledger and breaker routes; 404 without PUBLISHER_TOKEN.
   app.get("/api/theme-route/:op", (c) => handleThemeRoute(c.req.raw, c.env, c.req.param("op")));
   app.post("/api/theme-route/:op", (c) => handleThemeRoute(c.req.raw, c.env, c.req.param("op")));
+  // #1108: rehearsals of the Cloudflare route; the same gate, never a publish.
+  app.get("/api/theme-route/rehearsal/:op", (c) =>
+    handleRehearsal(c.req.raw, c.env, c.req.param("op")),
+  );
+  app.post("/api/theme-route/rehearsal/:op", (c) =>
+    handleRehearsal(c.req.raw, c.env, c.req.param("op")),
+  );
   // #742: stage 1 global Pacer; 404 unless PACER_ENABLED == "1".
   app.post("/api/pacer/:op", (c) => handlePacer(c.req.raw, c.env, c.req.param("op")));
   // #790: stage 3 Publisher DO; 404 unless PUBLISHER_ENABLED == "1".

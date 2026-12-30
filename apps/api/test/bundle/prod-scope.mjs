@@ -27,7 +27,8 @@ for (const marker of ["prod_publish_other_item", "the prod commit client", "prod
   assert.ok(source.includes(marker), `the bundle lacks '${marker}': this check tests nothing`);
 
 const dir = mkdtempSync(join(tmpdir(), "prod-scope-"));
-const stub = "export class WorkerEntrypoint {}\nexport class DurableObject {}\n";
+const stub =
+  "export class WorkerEntrypoint {}\nexport class DurableObject {}\nexport class WorkflowEntrypoint {}\n";
 writeFileSync(join(dir, "workers.mjs"), stub);
 writeFileSync(
   join(dir, "index.mjs"),

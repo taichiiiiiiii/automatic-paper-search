@@ -63,4 +63,9 @@ export interface Env {
   // never binds it). Read only for prod-channel versions, which stage 3
   // never has.
   PROD_RELEASES_BUCKET?: unknown;
+  // #1108 (design 57 §19.9.3, §19.9.6): the Workflow of the Cloudflare route
+  // (src/theme-route/workflow.ts) and the pipeline Worker's internal entrypoint
+  // `RoutedRuns` (a service binding, no URL, no token). wrangler.jsonc only.
+  THEME_ROUTE_WORKFLOW?: unknown;
+  ROUTED_RUNS?: unknown;
 }

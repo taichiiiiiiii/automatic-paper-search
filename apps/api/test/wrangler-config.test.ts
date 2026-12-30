@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { PATROL_CRON } from "../src/theme-route/patrol.js";
 import { parseJsonc } from "./helpers/jsonc.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -133,9 +134,29 @@ describe("apps/api/wrangler.jsonc (production, p5-plan.md §2 A6)", () => {
     expect(production.d1_databases).toBeUndefined();
   });
 
-  it("has exactly ONE Cron Trigger (R1-6; Free plan: 5 per account), daily", () => {
+  it("has the daily Cron Trigger (R1-6) and the patrol's (#1108), and no third", () => {
     const crons = (production.triggers as { crons?: string[] } | undefined)?.crons;
-    expect(crons).toEqual(["30 0 * * *"]);
+    // index.ts compares `controller.cron` with this exact text.
+    expect(crons).toEqual(["30 0 * * *", PATROL_CRON]);
+    expect(PATROL_CRON).toBe("*/5 * * * *");
+  });
+
+  it("binds the theme-route Workflow and RoutedRuns, here only (#1108)", () => {
+    expect(production.workflows).toEqual([
+      {
+        name: "paperpilot-theme-route",
+        binding: "THEME_ROUTE_WORKFLOW",
+        class_name: "ThemeRouteWorkflow",
+      },
+    ]);
+    const service = { binding: "ROUTED_RUNS", service: "paperpilot-pipeline" };
+    expect(production.services).toEqual([{ ...service, entrypoint: "RoutedRuns" }]);
+    const pipeline = readJsonc("../wrangler.pipeline.jsonc");
+    expect(pipeline.name).toBe(service.service);
+    for (const config of [preview, pipeline]) {
+      expect(config.workflows).toBeUndefined();
+      expect(config.services).toBeUndefined();
+    }
   });
 });
 

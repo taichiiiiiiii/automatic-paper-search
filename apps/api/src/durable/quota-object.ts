@@ -11,10 +11,12 @@
 
 import { INFLIGHT_KEY_PREFIX, type InflightBackend, InflightLedger } from "../lib/inflight.js";
 import { type QuotaBackend, QuotaLedger } from "../lib/quota.js";
+import { type RehearsalBackend, RehearsalLedger } from "../lib/rehearsal-ledger.js";
 import {
   type LedgerStorage,
   type LedgerTxn,
   RouteLedger,
+  type RouteReply,
   type ThemeRouteBackend,
 } from "../lib/route-ledger.js";
 
@@ -47,6 +49,7 @@ export class QuotaCounter {
   private readonly ledger: QuotaLedger;
   private readonly inflight: InflightLedger;
   private readonly route: RouteLedger;
+  private readonly rehearsals: RehearsalLedger;
   private readonly storage: DurableObjectStorage;
   private readonly sweepable: LedgerStorage;
 
@@ -56,6 +59,7 @@ export class QuotaCounter {
     this.ledger = new QuotaLedger(this.sweepable);
     this.inflight = new InflightLedger(this.sweepable);
     this.route = new RouteLedger(this.sweepable);
+    this.rehearsals = new RehearsalLedger(this.sweepable);
   }
 
   // R2-27: every consume() may write a new `ip:<addr>` bucket that expires
@@ -106,6 +110,13 @@ export class QuotaCounter {
       const reply = await this.route.handle(op, await request.json());
       // The ops that can leave a row that expires.
       if (op === "take" || op === "move" || op === "close_row") await this.ensureSweepAlarm();
+      return Response.json(reply.body, { status: reply.status });
+    }
+    // Rehearsals of that route: their own path, ids and rows (rehearsal-ledger.ts).
+    if (url.pathname.startsWith("/rehearsal/")) {
+      const op = url.pathname.slice("/rehearsal/".length);
+      const reply = await this.rehearsals.handle(op, await request.json());
+      if (op === "end" || op === "close_row") await this.ensureSweepAlarm();
       return Response.json(reply.body, { status: reply.status });
     }
     if (url.pathname === "/refund") {
@@ -161,9 +172,17 @@ export function productionInflightBackend(namespace: DurableObjectNamespace): In
 
 /** #1108: internal ops included; the operator routes pass on only their own. */
 export function productionThemeRouteBackend(namespace: DurableObjectNamespace): ThemeRouteBackend {
+  return ledgerBackend(namespace, "route");
+}
+
+export function productionRehearsalBackend(namespace: DurableObjectNamespace): RehearsalBackend {
+  return ledgerBackend(namespace, "rehearsal");
+}
+
+function ledgerBackend(namespace: DurableObjectNamespace, prefix: "route" | "rehearsal") {
   const stub = namespace.get(namespace.idFromName(INSTANCE_NAME));
-  return async (op, body = {}) => {
-    const resp = await stub.fetch(`https://quota.internal/route/${op}`, {
+  return async (op: string, body: Record<string, unknown> = {}): Promise<RouteReply> => {
+    const resp = await stub.fetch(`https://quota.internal/${prefix}/${op}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

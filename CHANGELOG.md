@@ -6,6 +6,15 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 依頼を Cloudflare で最後の確かめまで進める Workflow・見回り・公開しない練習の route（公開も GitHub への起動もできない。Refs #1108）
+
+- **訪問者の依頼の扱いは変わらない。** 受付はこの道をまだ使わない。起こせるのは運用者の `POST /api/theme-route/rehearsal/start`（`PUBLISHER_TOKEN`）だけで、`publish: false` はコードに書いてある。本文にテーマ名のほかの欄があれば断る。
+- Workflow（`ThemeRouteWorkflow`）は、事前の確かめ → A と V を起こす → 10 秒ごとに見る → 公開の確かめだけ → 止める → 行を閉じる、で終わる。GitHub へ渡す場面は `would_hand_over` と記録するだけで、何も起こさない。Worker の出し直しなどで途中の段が切れても、続きから動く。行を引き取られた Workflow は、何も止めずに終わる。
+- 見回り（2 本目の Cron、5 分ごと）は、10 分のあいだ動きの無い練習を引き取り、Workflow を終わらせ、Container を止めて行を閉じる。遮断器が開いたら `alert.yml` で 1 回知らせる。
+- 練習の行は台帳の中で別の名前を使い、「公開」や「GitHub へ渡す」の状態にはなれない。訪問者の件数の上限も数えない。同時に開ける依頼は、訪問者と合わせて 1 件。
+- 毎日の見張りに、止まった行・1 時間より古い開いた行・開いた遮断器を足した。
+- 本番 Worker に Workflow の binding と、pipeline の `RoutedRuns` への service binding が付いた。design 57 §19.9.3・§19.9.14、D-57-48。
+
 ### Fixed — Cloudflare へ自動で流す 3 つの部品を、つなぐ前に直す（まだどれも使っていない。Refs #1108）
 
 - `new_only` の run をやり直した（2 回目以降の試行）とき、develop にもうテーマがあれば赤で終わる。生成の前と promote の両方。前の試行が push だけして公開の前に落ちたテーマを、「出た」と読み違えないため。1 回目は今まで通り緑。

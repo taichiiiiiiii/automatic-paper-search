@@ -13,10 +13,19 @@ import { productionPublisherBackend } from "./durable/publisher-object.js";
 import {
   productionInflightBackend,
   productionQuotaBackend,
+  productionRehearsalBackend,
   productionThemeRouteBackend,
 } from "./durable/quota-object.js";
+import type { RehearsalBindings } from "./routes/theme-rehearsal.js";
+import type { RoutedRunsService } from "./theme-route/pair.js";
+import { PATROL_CRON, runPatrol } from "./theme-route/patrol.js";
 import type { Env } from "./types.js";
-import { runScheduled, type WatchdogKv } from "./watchdog/scheduled.js";
+import {
+  ALERT_WORKFLOW_FILE,
+  dispatchWorkflowFile,
+  runScheduled,
+  type WatchdogKv,
+} from "./watchdog/scheduled.js";
 
 export { Pacer } from "./durable/pacer-object.js";
 export { Publisher } from "./durable/publisher-object.js";
@@ -24,11 +33,55 @@ export { QuotaCounter } from "./durable/quota-object.js";
 // #1012 (PR8f-1, D-57-30): the Pages Function's pointer read, reachable only
 // through a service binding with `entrypoint: "PublisherPointer"` (not a URL).
 export { PublisherPointer } from "./pointer-entrypoint.js";
+// #1108: the Workflow of the Cloudflare route (rehearsals only; nothing publishes).
+export { ThemeRouteWorkflow } from "./theme-route/workflow.js";
 
 // Wrapped in an arrow function (not passed bare) for the same reason as
 // worker/index.ts: a bare method reference would detach `this` from
 // workerd's JSG-wrapped global fetch and can throw "Illegal invocation".
 const globalFetch = (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init);
+
+function themeRouteLedger(env: Env) {
+  if (!env.QUOTA) {
+    throw new TypeError("QUOTA Durable Object binding is required in production");
+  }
+  return productionThemeRouteBackend(env.QUOTA);
+}
+
+function rehearsalBindings(env: Env): RehearsalBindings {
+  if (!env.QUOTA || !env.ROUTED_RUNS || !env.THEME_ROUTE_WORKFLOW) {
+    throw new TypeError("QUOTA, ROUTED_RUNS and THEME_ROUTE_WORKFLOW bindings are required");
+  }
+  return {
+    ledger: productionRehearsalBackend(env.QUOTA),
+    runs: env.ROUTED_RUNS as RoutedRunsService,
+    workflow: env.THEME_ROUTE_WORKFLOW as RehearsalBindings["workflow"],
+  };
+}
+
+/** #1108: every 5 minutes; a failure is one log line, the next round tries again. */
+async function patrol(env: Env): Promise<void> {
+  try {
+    const { ledger: rehearsals, ...bindings } = rehearsalBindings(env);
+    await runPatrol({
+      ...bindings,
+      rehearsals,
+      ledger: themeRouteLedger(env),
+      alert: async (summary) =>
+        env.DISPATCH_MODE === "live" &&
+        (
+          await dispatchWorkflowFile(globalFetch, env, ALERT_WORKFLOW_FILE, {
+            status: "problem",
+            summary,
+          })
+        ).ok,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      log: (line) => console.log(line),
+    });
+  } catch (error) {
+    console.log(`theme-route patrol failed: ${error instanceof Error ? error.message : "unknown"}`);
+  }
+}
 
 const app = createApp({
   fetch: globalFetch,
@@ -46,12 +99,8 @@ const app = createApp({
   },
   // #1108: /api/health and the operator's routes. The visitor's POST route
   // does not take it (PR 6 of design 57 §19.9.14 wires that).
-  themeRoute: (env: Env) => {
-    if (!env.QUOTA) {
-      throw new TypeError("QUOTA Durable Object binding is required in production");
-    }
-    return productionThemeRouteBackend(env.QUOTA);
-  },
+  themeRoute: themeRouteLedger,
+  rehearsal: rehearsalBindings,
   // #742: only reached after the PACER_ENABLED flag and the bearer check.
   pacer: (env: Env) => {
     if (!env.PACER) {
@@ -74,8 +123,16 @@ export default {
     // CONFIG_KV is a real KVNamespace in production (the Env type narrows
     // it to the read-only FlagsKv the request path needs).
     const kv = env.CONFIG_KV as unknown as WatchdogKv;
+    if (controller.cron === PATROL_CRON) {
+      ctx.waitUntil(patrol(env));
+      return;
+    }
     ctx.waitUntil(
-      runScheduled(env, controller.scheduledTime, { fetch: globalFetch, kv }).then(() => undefined),
+      runScheduled(env, controller.scheduledTime, {
+        fetch: globalFetch,
+        kv,
+        ...(env.QUOTA ? { themeRoute: themeRouteLedger(env) } : {}),
+      }).then(() => undefined),
     );
   },
 } satisfies ExportedHandler<Env>;

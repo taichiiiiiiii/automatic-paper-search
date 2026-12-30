@@ -1622,6 +1622,15 @@ POST /api/themes … 今の確かめと件数の上限は同じ
 2. **先に Workflow の instance を `terminate()` する。** もう無い・終わっている、は成功。結果が分からなければ次の回。
 3. `applying` より前なら slot を止めて GitHub へ渡す。`applying` なら `runProdPublish` を 1 回だけ呼び、続きは次の回。`committed` ならサイトの一覧を 1 回見る。**ほかの段は動かし直さない**（段 7 が抜けたら、そのことを知らせる）。
 
+**実装（PR 5、`apps/api/src/theme-route/`）で決めたこと**
+
+- この版は練習だけを動かす。Workflow に渡す手は、Publisher の読むだけの op 1 つ、影のバケットの読み取り、`contents: read` の token だけ。公開の関数、書き込みの token、`GH_DISPATCH_PAT` は渡さない。
+- 練習の行は `inflight:~rehearsal:<slug>`。台帳の規則はそのまま使い、動けるのは `building` と `verified` までで、`end` で閉じる（`would_publish`・`would_hand_over`・`would_refuse`）。件数の上限と「続けて 3 件」は数えない。遮断器は共通。
+- 台帳が `state_mismatch` か `no_row` と答えたら、Workflow は slot も止めずに終わる。その組は引き取った側のもの。
+- 起動と停止は、落ち着くまで 10 秒おきに 18 回まで呼ぶ。止められなければ「止まった」印を付け、行は開けたままにする。
+- 見回りは `accepted` の行だけは、instance の終わりを確かめられなくても閉じる（まだ何も起こしておらず、古い epoch では先へ進めない）。ほかは、終わったと分かるまで slot も止めない。1 時間たっても終わらなければ印を付ける。
+- 見回りが引き取るのは練習の行だけ。訪問者の行の引き取り、先端をもう一度見てから渡すこと、起動は PR 6。
+
 2 つ目の Cron を足す PR は、`wrangler-config.test.ts` の「Cron は 1 本だけ」と、`wrangler.jsonc` の「2 本目を足さない」の注記も直す（有料の枠では 1 アカウント 1,000 本まで。19.9.17）。
 
 #### 19.9.4 公開する経路を 1 つにする（D-57-49）

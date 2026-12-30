@@ -1,7 +1,7 @@
 // R1-6 / design 50 P1-1 + P1-4: the Worker's `scheduled()` handler.
 //
-// One Cron Trigger (wrangler.jsonc `triggers.crons`, daily 00:30 UTC; the
-// account allows only 5 cron triggers on the Free plan) does two jobs:
+// The daily Cron Trigger (wrangler.jsonc `triggers.crons`, 00:30 UTC; #1108's
+// patrol has its own, src/theme-route/patrol.ts) does two jobs:
 //
 //   1. Watchdog: runs the checks in ./checks.ts. When the set of problems
 //      changes, it dispatches `.github/workflows/alert.yml`, which opens
@@ -16,6 +16,8 @@
 //      join the watchdog's problems, so they reach the owner through the same
 //      alert.yml issue, deduped by key; they stay open until an operator
 //      acknowledges them in the DO.
+//   1c. #1108: the route ledger (./theme-route-check.ts): stuck rows, open rows
+//      older than an hour, an open breaker.
 //   2. Scheduler (P1-4): on Mondays it dispatches `conference-watch.yml`
 //      (the R3 new-edition watcher) and `theme-feeds.yml`; every day it
 //      dispatches `regen-retry.yml` (#711). GitHub's own `schedule:` runs
@@ -27,6 +29,7 @@
 
 import { PUBLIC_ORIGIN } from "@paperpilot/core/site";
 import { type PublisherBackend, productionPublisherBackend } from "../durable/publisher-object.js";
+import type { ThemeRouteBackend } from "../lib/route-ledger.js";
 import { runPublisherDailyCheck } from "../publisher/daily-run.js";
 import type { Env } from "../types.js";
 import {
@@ -45,6 +48,7 @@ import {
   productionLagUnverified,
   WATCHDOG_WORKFLOWS,
 } from "./checks.js";
+import { checkThemeRoute } from "./theme-route-check.js";
 
 export const ALERT_WORKFLOW_FILE = "alert.yml";
 export const CONFERENCE_WATCH_WORKFLOW_FILE = "conference-watch.yml";
@@ -297,6 +301,8 @@ export interface ScheduledDeps {
   siteOrigin?: string;
   /** #958: the Publisher DO for the daily check (default: the PUBLISHER binding). */
   publisher?: PublisherBackend | null;
+  /** #1108: the route ledger; absent = not checked (index.ts always passes it). */
+  themeRoute?: ThemeRouteBackend;
 }
 
 /**
@@ -361,24 +367,26 @@ export async function runScheduled(
   }
   const state = parseState(rawState);
 
-  const [pages, health, quotaDo, themes, github, pending, lag, publisherDaily] = await Promise.all([
-    checkPages(deps.fetch, site),
-    checkHealth(env),
-    checkQuotaDurableObject(env),
-    checkPublishedThemes(deps.fetch, site, state.published_themes),
-    // #704: the follow-up failure window (last 24 h) is measured against
-    // the same clock as the rest of the scheduled run.
-    checkWorkflows(deps.fetch, env, WATCHDOG_WORKFLOWS, now),
-    checkRegenPending(deps.fetch, env),
-    // #925: production must not lag develop's served-path changes.
-    // #930: a throw must not drop the other checks' results.
-    checkProductionLag(deps.fetch, env, now).catch((error: unknown) => {
-      log(`watchdog: production lag check threw: ${String(error)}`);
-      return productionLagUnverified("検査が例外で止まった");
-    }),
-    // #958: off (no call) unless PUBLISHER_ENABLED is "1".
-    checkPublisherDaily(env, deps, now, log),
-  ]);
+  const [pages, health, quotaDo, themes, github, pending, lag, publisherDaily, themeRoute] =
+    await Promise.all([
+      checkPages(deps.fetch, site),
+      checkHealth(env),
+      checkQuotaDurableObject(env),
+      checkPublishedThemes(deps.fetch, site, state.published_themes),
+      // #704: the follow-up failure window (last 24 h) is measured against
+      // the same clock as the rest of the scheduled run.
+      checkWorkflows(deps.fetch, env, WATCHDOG_WORKFLOWS, now),
+      checkRegenPending(deps.fetch, env),
+      // #925: production must not lag develop's served-path changes.
+      // #930: a throw must not drop the other checks' results.
+      checkProductionLag(deps.fetch, env, now).catch((error: unknown) => {
+        log(`watchdog: production lag check threw: ${String(error)}`);
+        return productionLagUnverified("検査が例外で止まった");
+      }),
+      // #958: off (no call) unless PUBLISHER_ENABLED is "1".
+      checkPublisherDaily(env, deps, now, log),
+      deps.themeRoute ? checkThemeRoute(deps.themeRoute) : [],
+    ]);
   // #925: when the PAT itself is refused, checkWorkflows already reports it
   // once; the lag check's "could not verify" would only repeat that cause.
   const authFailed = github.problems.some((p) => p.key.startsWith("github:auth:"));
@@ -413,6 +421,8 @@ export async function runScheduled(
     ...pending,
     ...lagProblems,
     ...publisherDaily,
+    // The same Durable Object: when it is down, `quotaDo` says so once.
+    ...(quotaDo.length > 0 ? [] : themeRoute),
   ];
 
   // Only the production (live) Worker dispatches anything; a preview /
