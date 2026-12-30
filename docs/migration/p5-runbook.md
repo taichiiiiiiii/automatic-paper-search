@@ -1880,6 +1880,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 0. 手順 5-2 の使い捨てブランチが残っていない: `git ls-remote --heads origin 'pre-apply/*'` が空。残っていれば手順 5-2 の (5)。
 1. 両方の slot を `stop` し（上の「状態を見る・止める」）、**その後で** `PIPELINE_ENABLED` を消す。消した直後は片方の slot だけ 200 のことがあるので、1 分ほど待ち、**両方の slot** の `/status` が 404 になるのを見る。Container 0 台。
 2. `pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f accepting true --remote` → 60 秒以上待つ → `curl -sS "${W:?}/api/health" | jq .accepting` が `true` → **それを見てから**マージの停止を解く。
+   - 自動の経路を使っていたなら（手順 2 の 3 で遮断器を開いた）、`show` の開いた行と `stuck` が 0 なのを見て、自動 7 の「閉じる」で遮断器を閉じる。
 3. `GET /api/publisher/state` を `$WORK/before.json` と比べる。公開したときは `pointer.prod` と `cursor.prod` が進み、`queue` が空（答えの `queue` の行に channel は出ない）。修復が断ったときは `rebuild` の行が残る（流す仕事がまだ無い）ので、#1073 に書く。
 4. 次の日の 00:30 UTC の後、見張りの Issue #1004 に新しい行が無いこと。あれば上の表で片付けてから ack する。
 5. 時刻（A の開始・V の判定・`apply` の答え・サイトに出た時刻）と答えの JSON を #1073 に日本語で書く（`before.json` は貼らない）。`$WORK` は、版の行方が決まり 4 も済んでから消す（送り直しに `apply.json` が要る）: `[[ "${WORK:?}" == "$HOME"/paperpilot-ops/prod-* ]] && rm -rf -- "${WORK:?}"`。
@@ -1888,7 +1889,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 
 訪問者の依頼を、人の手なしで Cloudflare で作って公開まで進める経路。**既定は GitHub（`theme-on-demand.yml`）で、鍵を入れるまで何も変わらない。** 速くはならない（見えるまで約 12〜13 分の見込み）。
 
-☐ はオーナーの承認が要る操作。順番は、自動 1（確かめ）→ 自動 2（戻す練習）→ 自動 3（`canary` 3 件）→ 自動 4（全部に開く）→ 自動 5（最初の 1 週間）。おかしいと思ったら、まず**自動 6 の 1（遮断器を開く）**。「手順 N」は上の「最初の本番の公開」の番号、「自動 N」はこの節の番号。
+☐ はオーナーの承認が要る操作。順番は、自動 1（確かめ）→ 自動 2（戻す練習）→ 自動 3（`canary` 3 件）→ 自動 4（全部に開く）→ 自動 5（最初の 1 週間）。おかしいと思ったら、まず**自動 6 の 1（遮断器を開く）**。ただし、出してはいけないテーマは遮断器では止まらない（GitHub が作る）。自動 3 の終わりの「やめる」へ。「手順 N」は上の「最初の本番の公開」の番号、「自動 N」はこの節の番号。
 
 ### 自動 0. 部品と、止める手段
 
@@ -1927,7 +1928,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 
 ### 変数と関数
 
-自動 1〜10 で使う。リポジトリの一番上で、**bash の端末**で続けて流す（zsh なら先に `bash` と打つ。手順 5-2 を使うため）。端末を開き直したら、ここから流し直す。
+自動 1〜10 で使う。リポジトリの一番上で、**bash の端末**で続けて流す（zsh なら先に `bash` と打つ。手順 5-2 を使うため）。端末を開き直したら、ここから流し直す。`canary` の途中なら、続けて `SLUG`・`RID` を入れ直し、自動 3 の (2) の 2 つ目のかたまり、手順 5-2 の (1)、自動 3 の (4) の `in_time` をこの順で流す。
 
 `PT` = `PUBLISHER_TOKEN` の控えのファイル、`PH` = これから作るヘッダーのファイル（どちらも `/` で始まる絶対パス、リポジトリの外）。トークンは画面にもコマンドの行にも出さない。`PH` がもうあれば、作る行は飛ばしてよい。
 
@@ -1952,10 +1953,12 @@ show() { rget state | jq 'if .ok then {breaker: .breaker.state, seq: .breaker.se
 health() { : "${W:?}" && curl -sS --max-time 30 "$W/api/health" | jq .; }
 pair() { rget "rehearsal/status?request_id=rehearsal-$(uuidgen | tr 'A-F' 'a-f')" | jq '.pair | {ok, image_commit, pairs_today, pairs_per_day, a_busy: .a.busy, v_busy: .v.busy}'; }
 route_put() { : "${NS:?}" "${1:?}" && pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id="$NS" theme_route "$1" --remote && pnpm --filter @paperpilot/api exec wrangler kv key get --namespace-id="$NS" theme_route --remote --text; }
+accept_put() { [[ "${1:-}" == true || "${1:-}" == false ]] && pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id="${NS:?}" accepting "$1" --remote && pnpm --filter @paperpilot/api exec wrangler kv key get --namespace-id="$NS" accepting --remote --text; }
 ```
 
-- `show` は台帳と遮断器を見る（`GET /api/theme-route/state`）。`open: true` が開いた行。終わった行は 50 分で消えるので、記録は早めに取る。`{"ok":false,"error":"unauthorized"}` ならヘッダーが違う。本文が `Not Found` なら Worker に `PUBLISHER_TOKEN` が無い。この route は `PUBLISHER_ENABLED` を消しても動く。
-- `pair` は Container の 2 つの口と image を見るだけ（何も起こさない）。`null` なら pipeline の Worker とつながっていない。
+- `show` は台帳と遮断器を見る（`GET /api/theme-route/state`）。`open: true` が開いた行。終わった行は 50 分で消えるので、記録は早めに取る。`{"ok":false,"error":"unauthorized"}` ならヘッダーが違う。`jq: parse error` なら JSON でない答え（`Not Found` など）。`PUBLISHER_TOKEN` が無いか、その入口がまだ配られていない。この route は `PUBLISHER_ENABLED` を消しても動く。
+- `pair` は Container の 2 つの口と image を見るだけ（何も起こさない）。全部の欄が `null` なら pipeline の Worker とつながっていない。`ok: false` なら読めていない。
+- `accept_put true`・`accept_put false` は受付（KV `accepting`、6.1）を変えて読み戻す。60 秒以上待ち、`health` の `accepting` で見る。
 - `state` の答えには slug が入る。公開の Issue に貼る前に見る。
 - 全部終わったら、ヘッダーのファイルを消す: `: "${PH:?}" && rm -f -- "$PH"`。
 
@@ -1967,7 +1970,8 @@ route_put() { : "${NS:?}" "${1:?}" && pnpm --filter @paperpilot/api exec wrangle
 2. `health` が `accepting: true`・`dispatch_mode: "live"`・`pat_configured: true`・`theme_route: "github"`・`theme_route_key: "missing"`（前に `github` を書いていれば `valid`）。`invalid` なら鍵の形が違う。`unreadable` なら KV が読めていない。
 3. ☐ develop への merge を止め、Container を配備する: `gh workflow run pipeline-deploy.yml -R "${R:?}" --ref develop -f sync_secrets=false`。成功の後、`pair` の `image_commit` が `git ls-remote origin refs/heads/develop` と同じ、`a_busy`・`v_busy` が `false`。
 4. `show` で遮断器が `closed`、`alert_due` が `false`、開いた行が 0。
-5. `curl -sS -H @"${PH:?}" "${W:?}/api/publisher/state"` で `rollback_hold: false`、`queue` が空、`prod` の開いた知らせが無い。404 なら `PUBLISHER_ENABLED` が無い。
+5. 次で `rollback_hold: false`、`rollbacks`・`queue`・`open_findings` が空、`unattributable`・`reverted_tips` の `prod` が無いか `null`。`jq: parse error` なら `PUBLISHER_ENABLED` か `PUBLISHER_TOKEN` が無い。**開いた知らせは `daily_check.open_findings` で見る**（`publisher-daily:<種類>:…` の一覧。確かめて ack するまで残る。ack は上の「Publisher の毎日の検査」）。`alerts` は新しい 20 件の記録で、閉じても消えない。
+   `curl -sS -H @"${PH:?}" "${W:?}/api/publisher/state" | jq '{rollback_hold, rollbacks, queue, unattributable, reverted_tips, open_findings: .daily_check.open_findings}'`
 6. `GH_DISPATCH_PAT` の確かめ（下の「PAT の確かめ」）が合格。
 7. `gh run list -R "${R:?}" --workflow theme-on-demand.yml --limit 10` に、動いている run が無い（`new_only` の無い run は、後から来た同じテーマを作り直して公開しうる）。
 8. ☐ 公開しない練習を 1 回。まだ公開していないテーマの名前を `THEME` に入れて流す:
@@ -1976,7 +1980,7 @@ route_put() { : "${NS:?}" "${1:?}" && pnpm --filter @paperpilot/api exec wrangle
 : "${THEME:?}" && jq -n --arg t "$THEME" '{theme: $t}' | rpost rehearsal/start
 ```
 
-答えの `request_id`（`rehearsal-…`）を `RID` に入れ、5 分ほど待って見る。`result.outcome` が `would_publish` なら合格。`would_hand_over` なら `reason` を自動 7 の表で見る。
+答えの `request_id`（`rehearsal-…`）を `RID` に入れ、5 分ほど待って見る。`result.outcome` が `would_publish` なら合格。`would_hand_over` なら `reason` を自動 7 の「渡した理由」で見る。`would_refuse` なら、もうある・別の名前である・止める一覧にあるテーマなので、別のテーマにする。
 
 ```bash
 : "${RID:?}" && rget "rehearsal/status?request_id=$RID" | jq '{row: (.row.row | {state, result, stuck}), workflow: .workflow.status, a: .pair.a.running, v: .pair.v.running}'
@@ -1984,7 +1988,7 @@ route_put() { : "${NS:?}" "${1:?}" && pnpm --filter @paperpilot/api exec wrangle
 
 ### PAT の確かめ（`GH_DISPATCH_PAT`）
 
-この経路は、同じ PAT で run・job・commit・木を読み、`theme-on-demand.yml`・`pages.yml`・`tests.yml`・`alert.yml` を起こす。値を見ずに、Worker の中から確かめる。`Not Found` なら、この入口（`canary` の前の直しの PR）がまだ配られていない。
+この経路は、同じ PAT で run・job・commit・木を読み、`theme-on-demand.yml`・`pages.yml`・`tests.yml`・`alert.yml` を起こす。値を見ずに、Worker の中から確かめる。`jq: parse error` なら、この入口（#1121）がまだ配られていない。
 
 まず読むだけ（何も起こさない）。`ok: true` で、`reads` が全部 `ok` なら合格。
 
@@ -2002,6 +2006,8 @@ echo '{"start_tests":true}' | rpost pat_check | jq .
 |---|---|
 | `reads` に `github_401`・`github_403`・`github_404` | 期限切れか権限不足。「秘密と期限」の表で PAT を作り直す。始めない |
 | `github_0` | GitHub の答えが無い。少し待ってもう一度 |
+| `github_429`・`github_5xx`・`unexpected`、または `error: "check_failed"` | 一時の失敗か、答えの形が違う。5 分待ってもう一度。続くなら始めない |
+| `no_run`・`no_jobs`・`tree_incomplete`・`not_an_ancestor` | 権限ではなく中身が足りない。始めずに #1108 に書く |
 | `not_reached` | 前の読み取りが落ちたので読んでいない。先に落ちた行を直す |
 | `tests: "already_running"` | 1 時間以内に始まった `tests.yml` が動いている（起こすと取り消してしまう）。終わってから |
 | `tests: "not_started"` | 読めない所があるので起こしていないか、起動が断られた・答えが無い。`reads` が全部 `ok` なら、**送り直す前に Actions で run の有無を見る** |
@@ -2018,15 +2024,25 @@ GitHub の「Actions: 書き込み」はリポジトリ全体の 1 つの権限�
 ROUTE_OK=''
 ```
 
-60 秒以上待って `health` が `theme_route: "canary"`・`theme_route_key: "valid"`。続けて自動 6 の 1〜4 をそのまま流し、最後に自動 7 の「閉じる」で遮断器を閉じる。遮断器の知らせは、開いている見張りの Issue があればそこへのコメントになる。練習だったことを書き足し、前から開いていた Issue は閉じない。
+60 秒以上待って `health` が `theme_route: "canary"`・`theme_route_key: "valid"`。続けて自動 6 の 1〜4 をそのまま流す。`show` の `alert_due` が `false` になり、見張りの Issue に知らせが出るまで（最長 5 分ほど）待ってから、自動 7 の「閉じる」で遮断器を閉じる。先に閉じると知らせが出ず、知らせの道を確かめられない。閉じた後も、次の見回りで閉じた知らせが 1 件出ることを見る。
+
+知らせは、開いている見張りの Issue があればそこへのコメントになる。練習だったことを書き足し、この練習で新しくできた Issue だけは手で閉じる（前から開いていた Issue は閉じない）。
 
 ### 自動 3. `canary`（3 件。☐ 承認。1・2 件目は人が放し、3 件目は放っておく）
 
 **始めから終わりまで develop を動かさない。** 1 つでも commit が入ると `not_fast_forward` で GitHub へ渡り、その回は数えない（壊れはしない）。
 
 - develop への merge を止める。00:30 UTC（日本時間 9:30）をまたがない。0:15・12:15・18:15（JST）の前後も避ける。
-- 一覧に無いテーマの依頼は GitHub で作られ、公開されると develop が動く。待つ 1・2 件目では、**依頼を受け付けた後に** `accepting=false`（6.1）にして防いでよい。公開されたら必ず `true` に戻し、`health` で見る。3 件目ではしない。
-- 1 件が終わり、`show` の開いた行が 0 になってから次へ進む。3 件の間に develop へ入れるのは App の公開の commit だけ。
+- 一覧に無いテーマの依頼は GitHub で作られ、公開されると develop が動く。待つ 1・2 件目では、**依頼を受け付けた後に** `accept_put false` にして防いでよい。公開されたら必ず `accept_put true` で戻し、`health` で見る。3 件目ではしない。
+- 1 件が終わり、開いた行が 0 で、develop の `tests.yml` と追いかけの run（`expand-…`・`arxiv-rebuild-…`）と、それが起こした公開も終わってから次へ進む。3 件の間に develop へ入ってよいのは、App の公開と、その追いかけの commit だけ。
+
+**(0) 先に中身を見る。** 3 件とも、自動 1 の 8 の練習を流し `would_publish` を見る。`RID` は `rehearsal-…` のまま:
+
+```bash
+: "${RID:?}" && L="$HOME/paperpilot-ops/$RID.json" && mkdir -p "$HOME/paperpilot-ops" && pnpm --filter @paperpilot/api exec wrangler r2 object get "paperpilot-pipeline-shadow/shadow/shadow-0/a-$RID/lineage.json" --remote --file "$L" < /dev/null && jq -r '"\(.nodes | length) papers, \(.edges | length) edges", (.nodes | sort_by(.year) | .[] | "\(.year) \(.title)")' "$L" || echo STOP
+```
+
+関係の無い論文が目立つ・同じ分野が公開済み・出してよいか迷うテーマは使わない。本番では作り直すので、中身は少し変わりうる。練習も 1 日 10 組に数える。
 
 **(1) テーマを決めて鍵を入れる。** まだ公開していない英語のテーマ名を `THEME` に入れる。承認が出たら、`ROUTE_OK=` に続けて `SLUG` の値を手で打つ。
 
@@ -2041,7 +2057,7 @@ ROUTE_OK=''
 
 読み戻した値が `{"v":1,"mode":"canary","slugs":["<slug>"],"hold":true}` とちょうど同じこと。`health` が `canary` になってから、さらに 2 分待つ。
 
-**(2) サイトの `/themes/` のフォームから、そのテーマを 1 回だけ頼む。** すぐ行を見る。`STOP` なら行が無い = GitHub へ行った（鍵がまだ見えていない・遮断器・上限・別の行が開いている）。その回は数えず、GitHub の run が終わるのを待って別のテーマでやり直す。
+**(2) サイトの `/themes/` のフォームから、そのテーマを 1 回だけ頼む。** すぐ行を見る。`STOP` なら、まず `show` を見る。答えが無い・エラーなら読めていないだけなので、もう一度流す。答えがあって行が無いときだけ GitHub へ行った（鍵がまだ見えていない・遮断器・上限・別の行が開いている）。その回は数えず、GitHub の run が終わるのを待って別のテーマでやり直す。
 
 ```bash
 RID=$(rget state | jq -er --arg s "${SLUG:?}" '[.rows[] | select(.slug == $s and .rehearsal != true)][0].request_id') && echo "$RID" || echo STOP
@@ -2049,11 +2065,11 @@ RID=$(rget state | jq -er --arg s "${SLUG:?}" '[.rows[] | select(.slug == $s and
 
 ```bash
 WORK="$HOME/paperpilot-ops/prod-${RID:?}" && mkdir -p "$WORK" && chmod 700 "$WORK" && echo ok || echo STOP
-row() { rget state | jq -e --arg r "${RID:?}" '.rows[] | select(.request_id == $r)' > "${WORK:?}/row.json"; }
+row() { rget state | jq -e --arg r "${RID:?}" '.rows[] | select(.request_id == $r)' > "${WORK:?}/row.tmp" && mv "$WORK/row.tmp" "$WORK/row.json"; }
 while row; do S=$(jq -r .state "$WORK/row.json"); echo "$(date +%H:%M:%S) $S"; case "$S" in accepted|building) sleep 10 ;; *) break ;; esac; done
 ```
 
-約 5 分で `verified`（`hold: true`）になり、ここで止まる。`github:…` になったら自動 7 の表で理由を見る。
+約 5 分で `verified`（`hold: true`）になり、ここで止まる。`github:…` になったら自動 7 の「渡した理由」で見る。最後の行が `accepted`・`building` のまま止まったら、読めなかっただけ。もう一度流す（(6) の `verified`・`applying`・`committed` も、後ろに理由が無ければ同じ）。
 
 **(3) 止まっている版を、手順 5-2 と同じ形に控える。** 確かめだけを 1 回呼ぶ（何も書かない）。**`apply: true` は送らない。** 公開するのは Workflow。
 
@@ -2080,8 +2096,9 @@ RELEASE_OK=''
 
 | 答え | 意味と、すること |
 |---|---|
+| 何も出ない・`curl:` のエラー | 放せたか分からない。`row && jq '{state, hold, released}' "$WORK/row.json"` を見る。`hold: true` で 25 分の前なら、`RELEASE_OK=` から同じ命令をもう一度（二重にはならない） |
 | 409 `too_late` | A の開始から 28 分を過ぎた。放せない。行は GitHub へ渡る |
-| 409 `not_waiting` | 行がもう待っていない（GitHub へ渡った・進んだ・見回りが引き取った）。`show` で見る |
+| 409 `not_waiting` | 行がもう待っていない（GitHub へ渡った・進んだ・見回りが引き取った = `epoch` が 2）。`show` で見る |
 | 409 `not_a_full_test_run`・`tests_not_finished`・`tests_not_green` | `tests.yml` を手で流した run でない・終わっていない・`test` か `system` が緑でない |
 | 409 `tests_other_base`・`tests_other_files` | 試した commit の親が T だけでない、または木が「T にこの版のファイルを載せたもの」と違う。手順 5-2 の (2) からやり直す |
 | 409 `other_version`・`state_mismatch` | 確かめている間に行が変わった。`show` で見る |
@@ -2096,17 +2113,21 @@ while row; do S=$(jq -r '.state + " " + (.stuck.reason // "")' "$WORK/row.json")
 
 **(7) 1 件ごとに確かめて、#1108 に日本語で書く。** 全部そろって合格。
 
-- `git fetch -q origin && git log --format='%H %an %s' --fixed-strings --grep="data(publisher): publish ${SLUG:?} (" "$(cat "${WORK:?}/T")..origin/develop"` が**ちょうど 1 行**。
+- `[ -s "${WORK:?}/T" ] && git fetch -q origin && git log --format='%H %an %s' --fixed-strings --grep="data(publisher): publish ${SLUG:?} (" "$(cat "${WORK:?}/T")..origin/develop"` が**ちょうど 1 行**。
 - サイトの一覧とテーマのページに出た。`row` が `visible` で `published_by: "self"`。`pages.yml` が成功。
 - develop で `tests.yml` が 1 本流れて成功。深さや本文が足りないテーマなら、`theme-on-demand.yml` の追いかけの run（`expand-<RID>` か `arxiv-rebuild-<RID>`）が 1 本だけ。
-- 知らせが 0 件（見張りの Issue・`/api/publisher/state`）。`pair` の `a_busy`・`v_busy` が `false`。遮断器が `closed`。
+- 知らせが 0 件（見張りの Issue と、自動 1 の 5 の `open_findings`）。`pair` の `a_busy`・`v_busy` が `false`。遮断器が `closed`。
 - 頼んでから見えるまでの時間、かかった Container の時間（ダッシュボード）。
 
-**(8) 2 件目は別のテーマで (1) から。3 件目は待たせない。** (1) の 2 つ目のブロックの代わりに次を流し（`ROUTE_OK=` に続けて `nohold-` と `SLUG` の値を手で打つ）、(2) で頼んだら、**(3)〜(5) をせず、最後まで何も触らない**。(6) と (7) で見る。
+**(8) 2 件目は別のテーマで (1) から。3 件目は待たせない。** (1) の 2 つ目のブロックの代わりに次を流し（`ROUTE_OK=` に続けて `nohold-` と `SLUG` の値を手で打つ）、(2) で頼んで (2) のかたまりを 2 つとも流したら、次の 2 つ目を流し（40 桁が出ること）、**(3)〜(5) をせず、最後まで何も触らない**。(6) と (7) で見る。
 
 ```bash
 : "${SLUG:?}" && [ "$ROUTE_OK" = "nohold-$SLUG" ] && route_put "$(jq -cn --arg s "$SLUG" '{v: 1, mode: "canary", slugs: [$s], hold: false}')" || echo STOP
 ROUTE_OK=''
+```
+
+```bash
+t=$(jq -er .t "${WORK:?}/row.json") && [[ "$t" =~ ^[0-9a-f]{40}$ ]] && echo "$t" > "$WORK/T" && cat "$WORK/T" || echo STOP
 ```
 
 | 起きたこと | すること |
@@ -2116,7 +2137,29 @@ ROUTE_OK=''
 | `not_fast_forward`・`slot_busy`・`image_stale`・`hold_expired` で GitHub へ渡った | 数えない。原因を無くして別のテーマで。`hold_expired` と `not_fast_forward` は続けて 3 件で遮断器が開く数に入る |
 | **止める線**: 遮断器が自動で開いた／develop に入ったのにサイトに出ない／同じテーマの公開の commit が 2 つ／develop に載ったか分からない依頼がある | すぐ自動 6 |
 
-**やめる（放さずに、GitHub でも作らせない）**: 待っている依頼は、放っておいても遮断器を開いても GitHub へ渡り、そこで公開されうる。出してはいけないテーマなら、行が `verified` の間に自動 10 の止める一覧の PR を merge する。渡す直前に develop の一覧を見るので、行は `suppressed` で終わる。PR の CI は 15〜21 分かかるので、**(3) で気づいたらすぐ**出す。間に合わなければ `gh workflow disable theme-on-demand.yml -R "${R:?}"` で GitHub の作り直しを丸ごと止める（訪問者の依頼は全部失敗する。行は 60 分で「止まった」印になる見込み。未確認）。PR が入ったら `enable` に戻す。
+**やめる（GitHub でも作らせない）**: 遮断器は開かない（すぐ GitHub へ渡る）。気づいたらすぐ、この順で。
+
+1. `accept_put false`。
+2. `gh workflow disable theme-on-demand.yml -R "${R:?}"`。`gh api "repos/${R:?}/actions/workflows/theme-on-demand.yml" --jq .state` が `disabled_manually`。渡されても起動は断られ、行は `github:pending` で待つ（未練習。60 分で「止まった」印が付いて遮断器が開くが、4 が入れば見回りが `suppressed` にする）。
+3. 枝を作る（まだ公開していないので手順 8 は使わない）。`ready` が出たら、自動 10 の 2 のかたまりを流す:
+
+```bash
+( : "${SLUG:?}" && [ -z "$(git status --porcelain)" ] && git fetch -q origin && ! git cat-file -e "origin/develop:data/published/themes/$SLUG" 2>/dev/null && git switch -c "takedown/$SLUG" origin/develop && echo ready ) || echo STOP
+```
+
+4. 差分が `theme_suppressions.json` だけなら PR を出す。テーマの名前が公開の枝に出ないよう、push する枝の名前は変える。CI は `tests` だけで約 6 分。緑なら `gh pr merge <番号> -R "${R:?}" --merge --match-head-commit "$(git rev-parse HEAD)"`:
+
+```bash
+( : "${SLUG:?}" "${R:?}" && B="data/theme-suppressions-$(date -u +%Y%m%d%H%M)" &&
+[ "$(git branch --show-current)" = "takedown/$SLUG" ] && [ "$(git diff --cached --name-only origin/develop)" = data/config/theme_suppressions.json ] &&
+git commit -m 'data(config): 公開を止めるテーマの一覧を更新' && git push origin "HEAD:refs/heads/$B" &&
+gh pr create -R "$R" --base develop --head "$B" --title 'data(config): 公開を止めるテーマの一覧を更新' --body 'Refs #1108' ) || echo STOP
+```
+
+5. `show` で行が `suppressed` になるのを見る（`verified` の間は、放す期限が切れて渡す時に決まる）。
+6. `gh workflow enable theme-on-demand.yml -R "${R:?}"`、`accept_put true`、`git switch -`。遮断器が開いていれば自動 7 の「閉じる」。
+
+先に GitHub の run が始まっていたら、公開の前に `gh run cancel <id> -R "${R:?}"`（題の終わりが `RID` の run）。3 件目（待たない）は `applying` に入ると止められない。その前なら、2 の後に遮断器を開いて `github:pending` で待たせ、3 へ。サイトに出た後なら自動 10。
 
 ### 自動 4. 全部に開く（☐ 承認）
 
@@ -2141,14 +2184,17 @@ ROUTE_OK=''
 2. `pair` の `image_commit` が古くないか。次が何か出したら、Container の配備が要る:
 
 ```bash
-IMG=$(rget "rehearsal/status?request_id=rehearsal-$(uuidgen | tr 'A-F' 'a-f')" | jq -er .pair.image_commit) && git fetch -q origin && git show origin/develop:apps/pipeline/src/release/gate/drift-set-v1.json | jq -r '.files[]' | sort > "${TMPDIR:-/tmp}/drift-files" && git diff --name-only "$IMG" origin/develop | sort | comm -12 - "${TMPDIR:-/tmp}/drift-files" && echo checked || echo STOP
+( set -o pipefail; F="${TMPDIR:-/tmp}/drift-files"
+IMG=$(rget "rehearsal/status?request_id=rehearsal-$(uuidgen | tr 'A-F' 'a-f')" | jq -er .pair.image_commit) && git fetch -q origin && git cat-file -e "$IMG^{commit}" &&
+git show origin/develop:apps/pipeline/src/release/gate/drift-set-v1.json | jq -er '.files[]' | sort > "$F" && [ -s "$F" ] &&
+git diff --name-only "$IMG" origin/develop | sort | comm -12 - "$F" && echo checked ) || echo STOP
 ```
 
-3. 件数と、GitHub へ渡した割合と理由。台帳の行は 50 分で消えるので、Workflow の記録で数える（`D` は UTC の日付）。`output` の `outcome` が `visible` = 公開まで進んだ、`github` = 渡した、`stuck` = 人が要る、`lost` = 見回りが引き取った。
+3. 件数と、GitHub へ渡した割合と理由。台帳の行は 50 分で消えるので、Workflow の記録で数える（`D` は UTC の日付）。`output` の `outcome` が `visible` = 公開まで進んだ、`github` = 渡した、`stuck` = 人が要る、`lost` = 見回りが引き取った。`status` が `terminated`・`errored` で `outcome` が `null` のものも、見回りが引き取った。行き先は Workers Logs の `to GitHub,` で見て、渡した数に入れる。
 
 ```bash
 D=$(date -u +%Y-%m-%d)
-pnpm --silent --filter @paperpilot/api exec wrangler workflows instances list paperpilot-theme-route --date-start "${D:?}" --per-page 50 --json | jq -r '.[].id' | while IFS= read -r i; do pnpm --silent --filter @paperpilot/api exec wrangler workflows instances describe paperpilot-theme-route "$i" --json < /dev/null | jq -c '{id, status, outcome: .output.outcome, start, end}'; done
+pnpm --silent --filter @paperpilot/api exec wrangler workflows instances list paperpilot-theme-route --date-start "${D:?}" --per-page 50 --json | jq -r '.[].id | select(startswith("theme-"))' | while IFS= read -r i; do pnpm --silent --filter @paperpilot/api exec wrangler workflows instances describe paperpilot-theme-route "$i" --json < /dev/null | jq -c '{id, status, outcome: .output.outcome, start, end}'; done
 ```
 
    理由は Workers Logs（Worker `paperpilot-themes`）で `to GitHub,` を探す（`theme-route <id>: to GitHub, <理由> <詳しい符号>`）。受付で GitHub へ行ったもの（上限・同時の依頼・遮断器）は instance ができないので、ここには出ない。
@@ -2195,7 +2241,7 @@ rget state | jq '{waiting: [.rows[] | select(.expiresAt == null and .stuck == nu
 | `pages_failed_twice`・`stuck: pages_failed`・`stuck: not_visible` | develop に入ったのにサイトに出ない | 自動 8。**鍵も `github` に戻す** |
 | `tests_failed_after_publish` | 公開の後の `tests.yml` が落ちた | その run。テーマが原因なら手順 8 で外すかを決める |
 | `prod_commit_unresolved`・`prod_commit_superseded` | develop に載ったか分からない／Publisher の記録だけが未公開 | 手順 6 の同じ名前の所。`apply` は送らず、見回りに任せて行を見る |
-| `publish_proof_refused` | 証や中身の食い違いで、公開の仕事が断った。何も出ていない | 経路の故障と考える。直すまで閉じない |
+| `publish_proof_refused` | 証や中身の食い違いで、公開の仕事が断った。Cloudflare からは何も出ていない（依頼は GitHub で作り直され、出ることがある） | 経路の故障と考える。直すまで閉じない。`prod_request_failed` の知らせは、確かめてから ack する（「Publisher の毎日の検査」） |
 | `stuck: …`（ほか） | 行が止まった | 自動 9 |
 | `unreadable` | 遮断器の記録が読めない | 閉じると作り直される（`seq` は 0） |
 
@@ -2213,16 +2259,16 @@ rget state | jq '{waiting: [.rows[] | select(.expiresAt == null and .stuck == nu
 
 訪問者には「家系図はできましたが、サイトに出す準備で止まっています」と出る。**直すまで GitHub の経路の公開も止まることがある**（差にコードがあるとき）。
 
-コードがすること: `pages.yml` の run が 5 分たっても無ければ 1 回起こし、失敗か、緑で終わって 5 分たってもサイトに無ければ、1 回だけ流し直す。2 回失敗するか、30 分たっても出なければ「止まった」印・遮断器・知らせ。その後も見回りはサイトの一覧を見て、出れば行を閉じる。
+コードがすること: `pages.yml` の run が 5 分たっても無ければ 1 回起こし、失敗か、緑で終わって 5 分たってもサイトに無ければ、1 回だけ流し直す（緑の後の流し直しが落ちたときだけ、もう 1 回）。2 回失敗するか、30 分たっても出なければ「止まった」印・遮断器・知らせ。その後も見回りはサイトの一覧を見て、出れば行を閉じる。
 
 1. 自動 6 の 1・2。develop に新しい merge を入れない。
-2. 行の `commit` を `X` に入れて run を見る: `: "${X:?}" && gh run list -R "${R:?}" --workflow pages.yml --limit 10 --json databaseId,headSha,status,conclusion,createdAt`。新しい push の run は `X` を含む。
+2. 行の `commit`（`rget state | jq '.rows[] | {slug, state, commit}'`）を `X` に入れて run を見る: `: "${X:?}" && gh run list -R "${R:?}" --workflow pages.yml --limit 10 --json databaseId,headSha,status,conclusion,createdAt`。新しい push の run は `X` を含む。
 3. 一時の故障なら流し直す: `gh workflow run pages.yml -R "${R:?}" --ref develop`。テストやビルドが落ちているなら、直す PR を入れてから流す。
 4. すぐ直せない、または中身が悪いなら、手順 8 で develop から外す。外した後、行は `committed` のまま残るので自動 9 で閉じる。
 5. サイトに出たら、5 分以内に見回りが行を `visible` にする。
 6. **再開の決まり**: 直しが要ったなら、原因を直しただけでは再開しない（design 57 §19.9.8 の条件 2。公開の前に全部のテストを通すか、「先に出して後で全テスト」ができてから）。`pages.yml` の流し直しだけで出た・列が長かっただけ、なら理由を書いて閉じてよい。
 
-**公開の後の作業が抜けた知らせ**（「公開後の作業…が始まった記録がありません」）: Workflow が公開の直後に死んだ。テーマはサイトに出ている。`RID` と `WORK` を自動 3 の (2) と同じ形で入れ、何が要るかを見る。
+**公開の後の作業が抜けた知らせ**（「公開後の作業…が始まった記録がありません」）: Workflow が公開の直後に死んだ。テーマはサイトに出ている。`RID` と `WORK` を自動 3 の (2) と同じ形で入れ、何が要るかを見る。行が消えていれば、`RID` は自動 5 の 3 の一覧から、`describe … --json` の `params.slug` が同じものを探す。
 
 ```bash
 : "${RID:?}" "${WORK:?}" && for f in lineage result; do pnpm --filter @paperpilot/api exec wrangler r2 object get "paperpilot-pipeline-shadow/shadow/shadow-0/a-$RID/$f.json" --remote --file "$WORK/$f.json" < /dev/null; done
@@ -2250,7 +2296,7 @@ UPDATE_OK=''
 | `slots_not_stopped`・`not_terminated` | Container か instance を止められない | `pair` で動いていないことを見る。Container は 20 分で自分で止まる |
 | `dispatch_refused`・`dispatch_unsettled`・`unreadable` | GitHub を起こせない・読めない | PAT の期限、GitHub の障害 |
 
-**閉じる前に**、develop にそのテーマが無いか・サイトに出ているかを必ず見る（自動 3 の (7) の 1 つ目）。閉じると slug が空き、もう一度頼めるようになる。閉じるだけで、公開も取り消しもしない。
+**閉じる前に**、develop にそのテーマが無いか・サイトに出ているかを必ず見る: `git fetch -q origin && git ls-tree --name-only origin/develop "data/published/themes/${SLUG:?}"`（何か出れば develop にある）。閉じると slug が空き、もう一度頼めるようになる。閉じるだけで、公開も取り消しもしない。
 
 承認が出たら、`RID` と `WHY` を入れ、`CLOSE_OK=` に続けて **slug を手で打つ**。行の slug・印と合わないときは何も送らない。
 
@@ -2267,8 +2313,8 @@ CLOSE_OK=''
 
 消すだけでは、だれかがもう一度頼めばまた公開される。**テーマを消すのと同じ PR で `data/config/theme_suppressions.json` に載せる**（`data/README.md`）。載ったテーマは、受付・Cloudflare の公開の直前・GitHub の promote の 3 か所で断られる。
 
-1. 自動 6 の 1（遮断器）と、手順 2 の 2（`accepting=false`）。`show` にそのテーマの開いた行があれば、終わるのを待つ。GitHub の run も待つ（手順 8-3 の 2 の (a)）。
-2. 手順 8-1 と 8-2a（か 8-2b）を `ready` まで進める。**commit の前に**次を流す。1 つのテーマに 2 行（slug そのものと、ハイフンを抜いた形）。ハイフンが無いときと、抜いた形とちょうど同じ slug の公開済みのテーマを**残す**ときは 1 行だけ（2 行目を足すと、残すテーマの更新も止まる）。
+1. ☐ 自動 6 の 1（遮断器）と、`accept_put false`。`show` にそのテーマの開いた行があれば、終わるのを待つ。GitHub の run も待つ（手順 8-3 の 2 の (a)）。
+2. 手順 8-1 と 8-2a（か 8-2b）を `ready` まで進める。GitHub の経路が公開したテーマ（App の commit `X` が無い）なら、8-1 は `AGG=` の行だけ流して 8-2b へ。**commit の前に**次を流す。1 つのテーマに 2 行（slug そのものと、ハイフンを抜いた形）。ハイフンが無いときと、抜いた形とちょうど同じ slug の公開済みのテーマを**残す**ときは 1 行だけ（2 行目を足すと、残すテーマの更新も止まる）。
 
 ```bash
 ( : "${SLUG:?}" && F=data/config/theme_suppressions.json &&
@@ -2281,17 +2327,18 @@ mv "$F.new" "$F" && jq '.suppressions[-2:]' "$F" && git add -- "$F" && git diff 
 ```
 
 3. 一覧が、そのテーマのディレクトリ・集計 3 つ・`theme_suppressions.json` だけなら commit し、手順 8-3 へ。PR の題と本文に、理由・個人情報を書かない。
-4. サイトから消え、Worker の新しい版が出てから、受付と遮断器を戻す（自動 7 の「閉じる」）。戻す前にそのテーマを頼んで試さない。
+4. サイトから消え、Worker の新しい版が出てから、受付（`accept_put true`）と遮断器（自動 7 の「閉じる」）を戻す。戻す前にそのテーマを頼んで試さない。
 5. **個人情報が名前に入っていたとき**は、記録も消す。
    - Workflow の instance には依頼の名前が残る（保存の期限まで）。`RID` を自動 5 の 3 の一覧から探し（`describe … --json` の `params.slug`）、終わっていることを見てから: `: "${RID:?}" && pnpm --filter @paperpilot/api exec wrangler workflows instances delete paperpilot-theme-route "$RID"`
    - GitHub へ渡した依頼・追いかけの run は、run の題に名前が出る: `gh run list -R "${R:?}" --workflow theme-on-demand.yml --limit 100 --json databaseId,displayTitle` で探し、`gh run delete <id> -R "${R:?}"`。
+   - 見張りの Issue のコメントと `alert.yml` の run に名前が出ていれば、コメントと run も消す。
    - develop の履歴・使い捨てブランチの commit・配備ごとの URL・非公開の影のバケットには残る（手順 8-4 の「古い写し」）。消すかはオーナーが決める。
 
 戻す（また頼めるようにする）ときも PR で、その行を消す。
 
 ### まだ本物で確かめていないこと
 
-無人の公開そのものと、その時間。公開の途中で Workflow が切れて続きから動くこと。`PUBLISHER_ENABLED` を消したときに、動いている依頼が止まるまでの時間。取り下げを止める一覧つきで通すこと。`canary` で分かったことは #1108 に書き、この節を直す。
+無人の公開そのものと、その時間。公開の途中で Workflow が切れて続きから動くこと。`PUBLISHER_ENABLED` を消したときに、動いている依頼が止まるまでの時間。取り下げを止める一覧つきで通すこと。自動 3 の「やめる」（止めたワークフローの起動が断られることも）。`canary` で分かったことは #1108 に書き、この節を直す。
 
 ## 運用: 段階 3 の A3・A4・A5 の練習 — 影のロールバックの仕事・自動修復・毎日の検査（#999）
 
