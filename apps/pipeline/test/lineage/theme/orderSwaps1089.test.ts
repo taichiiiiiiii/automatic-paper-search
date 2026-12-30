@@ -380,7 +380,7 @@ describe("low-impact pruning runs before the 2-cycle rule (#1089)", () => {
       nodes: ["a", "b"],
       edges: ["b>a"],
     });
-    // Seed `a` is cited by nobody here and stays as a seed; `b` is the leaf.
+    // Here `b` cites seed `a`; nobody cites `b`, the leaf.
     expect(await published({ b: [ref("a-arxiv", "An older draft", 2017, "result")] })).toEqual({
       nodes: ["a"],
       edges: [],
