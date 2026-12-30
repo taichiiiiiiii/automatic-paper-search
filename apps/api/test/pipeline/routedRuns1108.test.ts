@@ -543,6 +543,10 @@ describe("#1108: a Container that comes up late is still destroyed", () => {
     await w.routed.stop({ request_id: idOf(1) });
     await run(w, T0 + 25 * MIN);
     expect(await w.routed.stop({ request_id: idOf(1) })).toMatchObject({ ok: true });
+    expect([w.s0.state.alarm, w.s1.state.alarm]).toEqual([
+      Date.now() + 30_000,
+      Date.now() + 30_000,
+    ]);
     await run(w, T0 + 40 * MIN);
     await comesUp(w);
     expect((await statusOf(w, 1)).a.run?.outcome).toBe("stopped");
@@ -925,6 +929,7 @@ describe("#1108: stop names its run", () => {
     // Only that request, and the marker does not stay for ever.
     expect(await w.routed.start(reqOf(2))).toMatchObject({ ok: true });
     vi.setSystemTime(T0 + 7 * 24 * 60 * MIN);
+    expect((await statusOf(w, 1)).stopped).toBe(false);
     await w.routed.stop({ request_id: idOf(3) });
     expect(w.s0.storage.get(ROUTED_STOPS_KEY)).toMatchObject([{ request_id: idOf(3) }]);
   });
