@@ -16,6 +16,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 台帳: 遮断器を開く内部の op `trip` は、同じ原因（理由と、依頼か run の番号）では 1 回しか開かない。見回りが同じ失敗を見続けても、知らせは増えず、運用者が閉じた遮断器も開き直さない。`trip` の 4 つの理由は「止まった」印では受けない。知らせの Issue に書く理由は、コードが記録したものだけ。
 - 本番 Worker に Workflow の binding と、pipeline の `RoutedRuns` への service binding が付いた。design 57 §19.9.3・§19.9.14、D-57-48。
 
+### Added — 毎日の仕事は、毎日の Cron でだけ動かす（Refs #1108）
+
+- 本番 Worker は、毎日の Cron（`30 0 * * *`）のほかの Cron を記録だけして無視する。2 本目の Cron を足した後に前の版へ戻しても、毎日の仕事が何度も動かないようにする。今の動きは同じ。
+
 ### Added — 依頼の状態を台帳からも答え、画面の言葉を足した（今の依頼の見え方は同じ。Refs #1108）
 
 - `GET /api/themes/status` は先に依頼の台帳を見る（design 57 §19.9.9 の PR 4、D-57-56）。行が無い・読めない・2 秒で答えない・GitHub の依頼の行なら、今までと同じ GitHub の run の検索で答える。今はこの場合だけなので、訪問者への答えは変わらない（`status-today-1108.test.ts` で固定）。

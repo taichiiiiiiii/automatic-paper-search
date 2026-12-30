@@ -20,6 +20,7 @@ import type { RehearsalBindings } from "./routes/theme-rehearsal.js";
 import type { RoutedRunsService } from "./theme-route/pair.js";
 import { PATROL_CRON, runPatrol } from "./theme-route/patrol.js";
 import type { Env } from "./types.js";
+import { runForDailyCron } from "./watchdog/cron.js";
 import {
   ALERT_WORKFLOW_FILE,
   dispatchWorkflowFile,
@@ -75,6 +76,7 @@ async function patrol(env: Env): Promise<void> {
             summary,
           })
         ).ok,
+      kv: env.CONFIG_KV as unknown as WatchdogKv,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       log: (line) => console.log(line),
     });
@@ -127,12 +129,15 @@ export default {
       ctx.waitUntil(patrol(env));
       return;
     }
-    ctx.waitUntil(
-      runScheduled(env, controller.scheduledTime, {
-        fetch: globalFetch,
-        kv,
-        ...(env.QUOTA ? { themeRoute: themeRouteLedger(env) } : {}),
-      }).then(() => undefined),
+    // Any schedule that is neither: one log line (watchdog/cron.ts).
+    runForDailyCron(controller.cron, () =>
+      ctx.waitUntil(
+        runScheduled(env, controller.scheduledTime, {
+          fetch: globalFetch,
+          kv,
+          ...(env.QUOTA ? { themeRoute: themeRouteLedger(env) } : {}),
+        }).then(() => undefined),
+      ),
     );
   },
 } satisfies ExportedHandler<Env>;
