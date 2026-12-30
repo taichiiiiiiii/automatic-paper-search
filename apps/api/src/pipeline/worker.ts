@@ -55,9 +55,11 @@ import {
   recordGatePhase,
 } from "./gate-phase.js";
 import {
+  addRoutedStop,
   claimRoutedPair,
   pipelineImageCommit,
   ROUTED_LEDGER_KEY,
+  ROUTED_STOPS_KEY,
   type RoutedDeps,
   type RoutedLedgerView,
   type RoutedRequest,
@@ -66,6 +68,7 @@ import {
   type RoutedSlotStop,
   type RoutedSlotView,
   readRoutedLedger,
+  readRoutedStops,
   routedPairStatus,
   routedSlotBusy,
   startRoutedPair,
@@ -646,7 +649,12 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       return { ok: false, error: starting && this.gate.runId === spec.runId ? "starting" : "busy" };
     if (claim !== null) {
       const { kv } = this.ctx.storage;
-      const c = claimRoutedPair(readRoutedLedger(kv.get(ROUTED_LEDGER_KEY)), claim, Date.now());
+      const c = claimRoutedPair(
+        readRoutedLedger(kv.get(ROUTED_LEDGER_KEY)),
+        readRoutedStops(kv.get(ROUTED_STOPS_KEY)),
+        claim,
+        Date.now(),
+      );
       if (!c.ok) return c;
       if (c.entries !== null) kv.put(ROUTED_LEDGER_KEY, c.entries);
     }
@@ -673,15 +681,27 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
   /** The day's count and this request's entry (meaningful on shadow-0 only). */
   async routedLedger(requestId: string): Promise<RoutedLedgerView> {
-    const entries = readRoutedLedger(this.ctx.storage.kv.get(ROUTED_LEDGER_KEY));
-    return viewRoutedLedger(entries, requestId, Date.now());
+    const { kv } = this.ctx.storage;
+    return viewRoutedLedger(
+      readRoutedLedger(kv.get(ROUTED_LEDGER_KEY)),
+      readRoutedStops(kv.get(ROUTED_STOPS_KEY)),
+      requestId,
+      Date.now(),
+    );
   }
 
   async stopRoutedRequest(requestId: string): Promise<void> {
     const { kv } = this.ctx.storage;
     const entries = readRoutedLedger(kv.get(ROUTED_LEDGER_KEY));
     const entry = entries.find((e) => e.request_id === requestId);
-    if (entry === undefined || entry.stopped_at !== undefined) return;
+    if (entry?.stopped_at !== undefined) return;
+    if (entry === undefined) {
+      // Not counted yet: its start may still be on its way, or be repeated
+      // after the run id's tombstone is gone.
+      const stops = readRoutedStops(kv.get(ROUTED_STOPS_KEY));
+      kv.put(ROUTED_STOPS_KEY, addRoutedStop(stops, requestId, Date.now()));
+      return;
+    }
     entry.stopped_at = Date.now();
     kv.put(ROUTED_LEDGER_KEY, entries);
   }
@@ -742,6 +762,7 @@ function routedDeps(env: PipelineEnv): RoutedDeps {
       return ns.get(ns.idFromName(slot)) as unknown as PipelineStub;
     },
     imageCommit: pipelineImageCommit(env),
+    now: Date.now,
     log: (line) => console.log(line),
   };
 }

@@ -39,6 +39,9 @@ const list = (...slugs: string[]) =>
     suppressions: slugs.map((s) => ({ slug_sha256: sha(s), date: "2026-12-30" })),
   });
 
+const RERUN =
+  "new_only (#1108): develop already has this theme and this is a re-run; check the site, or run pages.yml";
+
 let base: string;
 let seedSha: string;
 
@@ -142,6 +145,40 @@ describe("newOnly: develop's tip decides, on every attempt", () => {
       expect(state.log.join("\n")).not.toContain(slug);
       expect(tip()).toBe(landed);
     }
+  });
+
+  it("attempt 1 ends green, a re-run (attempt 2 or later) ends red, and neither writes", async () => {
+    const landed = land({ [lineage("alpha")]: "{}\n" });
+    const over = { promoteBaseSha: landed, newOnly: true };
+    expect(await run(["alpha"], { ...over, runAttempt: 1 }).result).toMatchObject({
+      changed: false,
+    });
+    for (const runAttempt of [2, 3]) {
+      const { result, state } = run(["alpha"], { ...over, runAttempt });
+      const err = await result.then(
+        () => null,
+        (e: Error) => e,
+      );
+      expect(err).toBeInstanceOf(PromotionError);
+      expect(err!.message).toBe(RERUN);
+      expect(state.validated).toBe(0);
+    }
+    expect(tip()).toBe(landed);
+    // Nothing but new_only with the theme there is affected.
+    expect(await run(["beta"], { ...over, runAttempt: 2 }).result).toMatchObject({ changed: true });
+    expect(await run(["alpha"], { promoteBaseSha: tip(), runAttempt: 2 }).result).toMatchObject({
+      changed: true,
+    });
+  });
+
+  it("the re-run of a run whose own push landed unreleased ends red", async () => {
+    // Attempt 1 pushes, then the runner dies: the commit is there, no release ran.
+    expect(await run(["alpha"], { newOnly: true, runAttempt: 1 }).result).toMatchObject({
+      changed: true,
+    });
+    const pushed = tip();
+    await expect(run(["alpha"], { newOnly: true, runAttempt: 2 }).result).rejects.toThrow(RERUN);
+    expect(tip()).toBe(pushed);
   });
 
   it("a run that started AFTER the theme landed: new_only stops it, nothing else would", async () => {

@@ -13,10 +13,15 @@ import {
   PIPELINE_ROUTED_MAX_RUN_MS,
   type PipelineRunSpec,
 } from "../../src/pipeline/container-env.js";
-import type { PipelineRunRecord } from "../../src/pipeline/container-run.js";
+import {
+  type PipelineRunRecord,
+  RUN_ID_TOMBSTONE_TTL_MS,
+} from "../../src/pipeline/container-run.js";
 import {
   ROUTED_LEDGER_KEY,
   ROUTED_PAIRS_PER_DAY,
+  ROUTED_REQUEST_TTL_MS,
+  ROUTED_STOPS_KEY,
   ROUTED_THEME_ARGS,
   type RoutedStatus,
   routedRunIds,
@@ -113,6 +118,10 @@ function fakeSlot(env: unknown) {
     alarm: null as number | null,
     destroys: 0,
     failStart: false,
+    /** `running` stays false after start() (a Container still booting). */
+    slowBoot: false,
+    /** A Container that is not up yet: destroy() does not cancel its boot. */
+    failDestroy: false,
     /** A start waits here (its intercept registration). */
     hold: null as Promise<void> | null,
   };
@@ -131,7 +140,7 @@ function fakeSlot(env: unknown) {
       start(o: StartOptions) {
         if (state.failStart) throw new Error("no capacity");
         starts.push(o);
-        state.running = true;
+        state.running = !state.slowBoot;
       },
       monitor: () =>
         new Promise<void>((resolve, reject) => {
@@ -139,6 +148,7 @@ function fakeSlot(env: unknown) {
         }),
       destroy: async () => {
         state.destroys += 1;
+        if (state.failDestroy) throw new Error("nothing to destroy");
         state.running = false;
         main.ended?.reject(new Error("destroyed"));
       },
@@ -237,6 +247,17 @@ const ledger = (w: World) =>
 async function finishPair(w: World) {
   await w.s0.exit(0);
   await w.s1.exit(0);
+}
+/** The run ids' tombstones are pruned, as the next start on the slot does. */
+async function forgetTombstones(w: World, n: number) {
+  const { a, v } = routedRunIds(idOf(n));
+  for (const s of [w.s0, w.s1]) {
+    await s.object.stopRun("prune-now"); // consumes an id nobody uses
+    const left = [...s.storage.keys()].filter((k) => k.endsWith(a) || k.endsWith(v));
+    expect(left).toEqual([]);
+    // No stored record of it either: another run used the slot since.
+    s.storage.delete("run");
+  }
 }
 const operatorSpec = (runId: string): PipelineRunSpec => ({
   runId,
@@ -461,6 +482,134 @@ describe("#1108: 20 minutes for a routed run", () => {
   });
 });
 
+describe("#1108: a Container that comes up late is still destroyed", () => {
+  /** Runs both slots' alarms from now to `until`, `step` apart. */
+  async function run(w: World, until: number, poll = false, step = 30_000) {
+    while (Date.now() < until) {
+      vi.setSystemTime(Math.min(until, Date.now() + step));
+      if (poll) await statusOf(w, 1);
+      for (const s of [w.s0, w.s1]) await s.tick();
+    }
+  }
+  const slow = () => {
+    const w = world();
+    for (const s of [w.s0, w.s1]) Object.assign(s.state, { slowBoot: true, failDestroy: true });
+    return w;
+  };
+  async function comesUp(w: World) {
+    for (const s of [w.s0, w.s1]) {
+      const { destroys } = s.state;
+      Object.assign(s.state, { running: true, failDestroy: false });
+      expect(s.state.alarm).toBeLessThanOrEqual(Date.now() + 30_000);
+      vi.setSystemTime(s.state.alarm!);
+      await s.tick();
+      expect([s.state.running, s.state.destroys]).toEqual([false, destroys + 1]);
+      expect(s.state.alarm).toBeNull();
+    }
+  }
+
+  it.each([false, true])("after the 20-minute ceiling (status polled: %s)", async (poll) => {
+    const w = slow();
+    await w.routed.start(reqOf(1));
+    await run(w, T0 + 20 * MIN, poll);
+    // The ceiling ended the run and tried to destroy it, and goes on looking.
+    const s = await statusOf(w, 1);
+    for (const r of [s.a, s.v])
+      expect(r).toMatchObject({
+        busy: false,
+        run: { outcome: "timed_out", endedAt: T0 + 20 * MIN },
+      });
+    expect([w.s0.state.destroys, w.s1.state.destroys]).toEqual([1, 1]);
+    await run(w, T0 + 25 * MIN, poll);
+    await comesUp(w);
+    expect((await statusOf(w, 1)).a.run?.outcome).toBe("timed_out");
+  });
+
+  it("a poll at the ceiling, before the late alarm, does not end the watch", async () => {
+    const w = slow();
+    await w.routed.start(reqOf(1));
+    vi.setSystemTime(T0 + 20 * MIN + 5_000);
+    expect((await statusOf(w, 1)).a.run?.outcome).toBeNull();
+    for (const s of [w.s0, w.s1]) await s.tick();
+    expect((await statusOf(w, 1)).a.run?.outcome).toBe("timed_out");
+    await run(w, T0 + 25 * MIN);
+    await comesUp(w);
+  });
+
+  it("after a stop at 5 minutes, past the ceiling, and after a second stop", async () => {
+    const w = slow();
+    await w.routed.start(reqOf(1));
+    await run(w, T0 + 5 * MIN);
+    await w.routed.stop({ request_id: idOf(1) });
+    await run(w, T0 + 25 * MIN);
+    expect(await w.routed.stop({ request_id: idOf(1) })).toMatchObject({ ok: true });
+    expect([w.s0.state.alarm, w.s1.state.alarm]).toEqual([
+      Date.now() + 30_000,
+      Date.now() + 30_000,
+    ]);
+    await run(w, T0 + 40 * MIN);
+    await comesUp(w);
+    expect((await statusOf(w, 1)).a.run?.outcome).toBe("stopped");
+  });
+
+  it("the watch ends at the operator's ceiling, one last look included", async () => {
+    for (const late of [false, true]) {
+      const w = slow();
+      await w.routed.start(reqOf(1));
+      await run(w, T0 + PIPELINE_MAX_RUN_MS - 1);
+      expect([w.s0.state.alarm, w.s1.state.alarm]).toEqual([
+        T0 + PIPELINE_MAX_RUN_MS,
+        T0 + PIPELINE_MAX_RUN_MS,
+      ]);
+      if (late) await comesUp(w);
+      else {
+        await run(w, T0 + PIPELINE_MAX_RUN_MS);
+        expect([w.s0.state.alarm, w.s1.state.alarm]).toEqual([null, null]);
+      }
+      vi.setSystemTime(T0);
+    }
+  });
+
+  it("does not keep the slot: the next pair starts, and a refused start keeps the watch", async () => {
+    const w = slow();
+    await w.routed.start(reqOf(1));
+    await run(w, T0 + 21 * MIN);
+    w.s0.state.failStart = true; // the first Container is booting, start() throws
+    expect(await w.routed.start(reqOf(2))).toMatchObject({ reason: "start_failed" });
+    expect(w.s0.record()?.runId).toBe(routedRunIds(idOf(1)).a);
+    expect(w.s0.state.alarm).toBe(Date.now() + 30_000);
+    w.s0.state.failStart = false;
+    for (const s of [w.s0, w.s1]) s.state.slowBoot = false;
+    expect(await w.routed.start(reqOf(3))).toMatchObject({ ok: true, a: { started: true } });
+    expect(w.s0.state.alarm).toBe(Date.now() + 20 * MIN);
+  });
+
+  it("an alarm during the next start waits for it at the usual pace", async () => {
+    const w = slow();
+    await w.routed.start(reqOf(1));
+    await run(w, T0 + 25 * MIN);
+    let release = () => {};
+    w.s0.state.hold = new Promise((r) => {
+      release = r;
+    });
+    const starting = w.routed.start(reqOf(2));
+    while ((await statusOf(w, 2)).a.starting !== "this") await Promise.resolve();
+    await w.s0.object.alarm();
+    expect(w.s0.state.alarm).toBe(Date.now() + 30_000);
+    release();
+    await starting;
+  });
+
+  it("an operator's run is what it was: nothing seen by its ceiling = unknown", async () => {
+    const w = slow();
+    await w.s0.object.start(operatorSpec("op-1"));
+    vi.setSystemTime(T0 + PIPELINE_MAX_RUN_MS);
+    await w.s0.tick();
+    expect(w.s0.record()).toMatchObject({ outcome: "unknown" });
+    expect([w.s0.state.destroys, w.s0.state.alarm]).toEqual([0, null]);
+  });
+});
+
 // ------------------------------------------------------------ the day's cap
 
 describe("#1108: 10 pairs a UTC day, counted before the start", () => {
@@ -490,7 +639,11 @@ describe("#1108: 10 pairs a UTC day, counted before the start", () => {
   it("the cap holds in the slot's object itself, whatever the entrypoint read before", async () => {
     const w = world();
     await fill(w, 10);
-    vi.spyOn(w.s0.object, "routedLedger").mockResolvedValue({ entry: null, pairs_today: 0 });
+    vi.spyOn(w.s0.object, "routedLedger").mockResolvedValue({
+      entry: null,
+      stopped: false,
+      pairs_today: 0,
+    });
     expect(await w.routed.start(reqOf(11))).toMatchObject({ ok: false, error: "daily_limit" });
     expect(w.s0.starts).toHaveLength(10);
   });
@@ -557,6 +710,52 @@ describe("#1108: 10 pairs a UTC day, counted before the start", () => {
   });
 });
 
+describe("#1108: a request may start for 30 minutes after its count", () => {
+  it("an old request is refused after its tombstones are gone, without a start or a count", async () => {
+    // The hole: the run ids are free again long before the count is forgotten.
+    expect(ROUTED_REQUEST_TTL_MS).toBe(30 * MIN);
+    expect(ROUTED_REQUEST_TTL_MS).toBeLessThan(RUN_ID_TOMBSTONE_TTL_MS);
+    const w = world();
+    w.s0.state.failStart = true; // counted, and no R2 object remembers the run id
+    await w.routed.start(reqOf(1));
+    w.s0.state.failStart = false;
+    vi.setSystemTime(T0 + 4 * 60 * MIN);
+    await forgetTombstones(w, 1);
+    const expired = { ok: false, error: "request_expired", retryable: false };
+    expect(await w.routed.start(reqOf(1))).toMatchObject(expired);
+    // The slot's object refuses it too, whatever the entrypoint read before.
+    const read = vi.spyOn(w.s0.object, "routedLedger");
+    read.mockResolvedValueOnce({ entry: null, stopped: false, pairs_today: 0 });
+    expect(await w.routed.start(reqOf(1))).toMatchObject(expired);
+    expect([w.s0.starts.length, w.s1.starts.length]).toEqual([0, 0]);
+    expect(ledger(w)).toHaveLength(1);
+  });
+
+  it("the last repeat is at 30 minutes; a stop and a mismatch are named first", async () => {
+    const w = world();
+    const bucket = w.env.SHADOW_R2 as ReturnType<typeof fakeBucket>;
+    vi.spyOn(bucket, "list").mockRejectedValueOnce(new Error("r2 down"));
+    await w.routed.start(reqOf(1)); // counted, not started, run id not used
+    vi.setSystemTime(T0 + 30 * MIN + 1);
+    expect(await w.routed.start(reqOf(1))).toMatchObject({ error: "request_expired" });
+    expect(await w.routed.start(reqOf(1, { tip: TREE }))).toMatchObject({
+      error: "request_mismatch",
+    });
+    vi.setSystemTime(T0 + 30 * MIN);
+    expect(await w.routed.start(reqOf(1))).toMatchObject({ ok: true, a: { started: true } });
+    // Past the limit with A still there: the caller is told to stop it.
+    vi.setSystemTime(T0 + 31 * MIN);
+    expect(await w.routed.start(reqOf(1))).toMatchObject({
+      error: "request_expired",
+      retryable: false,
+      a_started: true,
+    });
+    await w.routed.stop({ request_id: idOf(1) });
+    vi.setSystemTime(T0 + 60 * MIN);
+    expect(await w.routed.start(reqOf(1))).toMatchObject({ error: "request_stopped" });
+  });
+});
+
 // ------------------------------------------------------------ half a pair
 
 describe("#1108: A started and V did not", () => {
@@ -578,6 +777,23 @@ describe("#1108: A started and V did not", () => {
       v: { started: true },
     });
     expect([w.s0.starts.length, w.s1.starts.length]).toEqual([1, 1]);
+    expect(ledger(w)).toHaveLength(1);
+  });
+
+  it("V's slot taken after A started: busy, and worth another call", async () => {
+    // By a start that got in between, then by a run that is simply there.
+    const w = world();
+    vi.spyOn(w.s1.object, "startRouted").mockResolvedValueOnce({ ok: false, error: "busy" });
+    const busy = { ok: false, error: "busy", slot: "shadow-1", retryable: true, a_started: true };
+    expect(await w.routed.start(reqOf(1))).toMatchObject(busy);
+    await w.s1.object.start(operatorSpec("op-1"));
+    expect(await w.routed.start(reqOf(1))).toMatchObject(busy);
+    await w.s1.exit(0);
+    expect(await w.routed.start(reqOf(1))).toMatchObject({
+      ok: true,
+      a: { started: false },
+      v: { started: true },
+    });
     expect(ledger(w)).toHaveLength(1);
   });
 
@@ -687,11 +903,47 @@ describe("#1108: stop names its run", () => {
     await w.routed.stop({ request_id: idOf(2) });
     expect(await w.routed.start(reqOf(2))).toMatchObject({
       ok: false,
-      error: "a_not_started",
-      reason: "run_id_used",
+      error: "request_stopped",
+      retryable: false,
     });
+    expect(await statusOf(w, 2)).toMatchObject({ known: false, stopped: true });
     expect([w.s0.starts.length, w.s1.starts.length]).toEqual([1, 1]);
     expect(ledger(w)).toHaveLength(1);
+  });
+
+  it("a stop before the count outlives the run id's tombstone, for 7 days", async () => {
+    const w = world();
+    await w.routed.stop({ request_id: idOf(1) });
+    await w.routed.stop({ request_id: idOf(1) });
+    expect(w.s0.storage.get(ROUTED_STOPS_KEY)).toEqual([{ request_id: idOf(1), at: T0 }]);
+    vi.setSystemTime(T0 + 4 * 60 * MIN);
+    await forgetTombstones(w, 1);
+    expect(await w.routed.start(reqOf(1))).toMatchObject({ error: "request_stopped" });
+    // The slot's object refuses it too, whatever the entrypoint read before.
+    const read = vi.spyOn(w.s0.object, "routedLedger");
+    read.mockResolvedValueOnce({ entry: null, stopped: false, pairs_today: 0 });
+    expect(await w.routed.start(reqOf(1))).toMatchObject({ error: "request_stopped" });
+    vi.setSystemTime(T0 + 7 * 24 * 60 * MIN - 1);
+    expect(await w.routed.start(reqOf(1))).toMatchObject({ error: "request_stopped" });
+    expect(w.s0.starts).toHaveLength(0);
+    // Only that request, and the marker does not stay for ever.
+    expect(await w.routed.start(reqOf(2))).toMatchObject({ ok: true });
+    vi.setSystemTime(T0 + 7 * 24 * 60 * MIN);
+    expect((await statusOf(w, 1)).stopped).toBe(false);
+    await w.routed.stop({ request_id: idOf(3) });
+    expect(w.s0.storage.get(ROUTED_STOPS_KEY)).toMatchObject([{ request_id: idOf(3) }]);
+  });
+
+  it("unreadable stops start nothing, and still stop the Containers", async () => {
+    const w = world();
+    w.s0.storage.set(ROUTED_STOPS_KEY, { broken: true });
+    expect(await w.routed.start(reqOf(1))).toMatchObject({ ok: false, error: "unavailable" });
+    expect(w.s0.starts).toHaveLength(0);
+    w.s0.storage.delete(ROUTED_STOPS_KEY);
+    await w.routed.start(reqOf(1));
+    w.s0.storage.set(ROUTED_STOPS_KEY, { broken: true });
+    await w.routed.stop({ request_id: idOf(1) });
+    expect([w.s0.state.running, w.s1.state.running]).toEqual([false, false]);
   });
 
   it("a stop during A's start asks to be repeated, and V never starts", async () => {

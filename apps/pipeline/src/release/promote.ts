@@ -215,6 +215,12 @@ export interface PromoteOptions {
    * written and the result is `changed: false`. `kind: "themes"` with one theme.
    */
   newOnly?: boolean;
+  /**
+   * #1108: the workflow run's attempt (default 1). From 2 on, `newOnly` throws
+   * when the tip has the theme: it may be the commit an earlier attempt of this
+   * run pushed and never released, and a green end would hide that.
+   */
+  runAttempt?: number;
   /** Injectable wall clock (tests); only used for the default event time and the skew check. */
   now?: () => Date;
   /** Progress lines (the as_of decision of each attempt); default stderr. */
@@ -613,6 +619,11 @@ export async function promote(options: PromoteOptions): Promise<PromoteResult> {
         !ownLanded &&
         (await tipHasTheme(adapter, options.cwd, remoteSha, themeSlugs[0]!))
       ) {
+        if ((options.runAttempt ?? 1) > 1) {
+          throw new PromotionError(
+            "new_only (#1108): develop already has this theme and this is a re-run; check the site, or run pages.yml",
+          );
+        }
         log("::notice::promote: new_only: develop already has this theme; nothing is published");
         const { asOf, inputs } = resolveForTip(null);
         return { sourceSha: remoteSha, changed: false, asOf, asOfInputs: inputs };

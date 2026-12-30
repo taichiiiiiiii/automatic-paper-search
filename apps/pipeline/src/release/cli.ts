@@ -143,6 +143,7 @@ async function runPromote(args: string[]): Promise<void> {
     promoteNoSleep: process.env.PROMOTE_NO_SLEEP === "1",
     promotionTestMode: process.env.PAPERPILOT_PROMOTION_TEST_MODE === "1",
     newOnly: booleanEnv("PROMOTE_NEW_ONLY"),
+    runAttempt: positiveIntEnv("PROMOTE_RUN_ATTEMPT"),
     refreshSharedOutputs: createRefreshHook(spawn),
     validatePromotedTree: createValidateHook(spawn),
     // #601: optional; theme-on-demand sets it to reuse the validated web build.

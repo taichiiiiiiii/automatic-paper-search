@@ -88,7 +88,6 @@ describe("app routing", () => {
         "kv_namespace_tag",
         "pat_configured",
         "theme_route",
-        "theme_route_breaker",
         "theme_route_key",
       ].sort(),
     );
