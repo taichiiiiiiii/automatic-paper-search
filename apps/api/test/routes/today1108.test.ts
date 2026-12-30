@@ -72,7 +72,11 @@ function world(kv: Record<string, string> = {}) {
         }),
         env,
       );
-      return [resp.status, Object.fromEntries(resp.headers), await resp.text()];
+      const headers: Record<string, string> = {};
+      resp.headers.forEach((value, name) => {
+        headers[name] = value;
+      });
+      return [resp.status, headers, await resp.text()];
     },
     status: async (id: string) => {
       const resp = await status(

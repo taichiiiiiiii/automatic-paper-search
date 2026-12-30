@@ -144,7 +144,7 @@ describe("take: claim, route, caps and breaker in one call", () => {
 
   it("github: today's row plus the index, and nothing counted", async () => {
     const w = ledger();
-    for (const [n, setting] of [{ v: 1, mode: "github" }, undefined, { v: 9 }].entries()) {
+    for (const [n, setting] of [{ v: 1, mode: "github" }, null, { v: 9 }].entries()) {
       expect(await w.take(n + 1, setting)).toMatchObject({
         claimed: true,
         route: "github",
