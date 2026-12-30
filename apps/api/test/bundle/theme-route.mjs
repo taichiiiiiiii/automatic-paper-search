@@ -341,4 +341,12 @@ assert.deepEqual(
   ["route/state", "route/breaker_alerted", "rehearsal/takeover", "rehearsal/end"],
 );
 assert.ok(![...rows.values()].some((r) => r.phase === "accepted"));
+
+// A schedule this version does not know: one log line, nothing else.
+calls = [];
+await bundle.default.scheduled({ cron: "0 0 * * *", scheduledTime: clock }, env, {
+  waitUntil: () => assert.fail("an unknown cron started something"),
+});
+assert.deepEqual(calls, []);
+assert.equal(logged.at(-1), "scheduled: unknown cron ignored: 0 0 * * *");
 print("theme-route: the bundled Workflow and patrol neither publish nor start a theme build");

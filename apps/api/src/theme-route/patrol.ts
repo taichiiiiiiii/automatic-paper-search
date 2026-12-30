@@ -2,7 +2,8 @@
 //
 //  1. Tells the owner that the breaker is open, once per `seq`: `alert_due` is
 //     read, the alert goes out, and only then is it recorded. A crash in
-//     between repeats the alert; it is never lost.
+//     between repeats the alert; it is never lost. When the ledger does not
+//     take the record, CONFIG_KV keeps the same alert back for 6 hours.
 //  2. Takes over a rehearsal whose Workflow went silent (no heartbeat for 10
 //     minutes): raises the epoch, terminates the instance, stops the pair and
 //     closes the row as `would_hand_over`. It redoes no other step.
@@ -16,14 +17,17 @@ import {
   HEARTBEAT_STALE_MS,
   type ThemeRouteBackend,
 } from "../lib/route-ledger.js";
+import type { WatchdogKv } from "../watchdog/scheduled.js";
 import { type RoutedRunsService, stopPair } from "./pair.js";
 
-/** wrangler.jsonc `triggers.crons`; every other expression is the daily one. */
+/** wrangler.jsonc `triggers.crons`; index.ts runs the patrol for this text only. */
 export const PATROL_CRON = "*/5 * * * *";
 const STOP_ATTEMPTS = 3;
 const STOP_WAIT_MS = 5_000;
 /** An open row this old whose pair can not be stopped is marked stuck. */
 export const GIVE_UP_MS = 60 * 60_000;
+export const KV_KEY_BREAKER_TOLD = "theme_route_breaker_told";
+export const TOLD_COOLDOWN_MS = 6 * 60 * 60_000;
 
 export interface InstanceBinding {
   get(id: string): Promise<{ status(): Promise<{ status: string }>; terminate(): Promise<void> }>;
@@ -36,6 +40,8 @@ export interface PatrolDeps {
   workflow: InstanceBinding;
   /** Starts alert.yml with this summary; true when GitHub took it. */
   alert: (summary: string) => Promise<boolean>;
+  /** CONFIG_KV: not the ledger's Durable Object, so it answers when that fails. */
+  kv: WatchdogKv;
   sleep: (ms: number) => Promise<void>;
   log: (line: string) => void;
 }
@@ -54,6 +60,9 @@ interface Row {
 export async function runPatrol(deps: PatrolDeps): Promise<void> {
   const { status, body } = await deps.ledger("state");
   if (status !== 200 || !Array.isArray(body.rows)) throw new Error(`ledger state: ${status}`);
+  const open = (body.rows as Row[]).filter((row) => row.expiresAt === undefined).length;
+  const { state } = body.breaker as BreakerNow;
+  deps.log(`theme-route patrol: ${open} open, breaker ${state}`);
   try {
     await tellBreaker(deps, body);
   } catch {
@@ -79,6 +88,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<void> {
 }
 
 interface BreakerNow {
+  state: "open" | "closed";
   seq: number;
   opened_at: number | null;
   events: BreakerEvent[];
@@ -101,12 +111,37 @@ async function tellBreaker(deps: PatrolDeps, body: Record<string, unknown>): Pro
   const breaker = body.breaker as BreakerNow;
   // The alert first; then exactly the `seq` it was written from.
   const { seq } = breaker;
-  const sent = await deps.alert(
-    "- 【運用】新しいテーマを Cloudflare で作る経路の遮断器が開いています。訪問者の依頼は GitHub の経路で受けます。" +
-      `${publicReasons(breaker)}詳しくは GET /api/theme-route/state（番号 ${seq}）。`,
+  const now = body.now as number;
+  const told = await toldLately(deps, seq, now);
+  if (!told) {
+    const sent = await deps.alert(
+      "- 【運用】新しいテーマを Cloudflare で作る経路の遮断器が開いています。訪問者の依頼は GitHub の経路で受けます。" +
+        `${publicReasons(breaker)}詳しくは GET /api/theme-route/state（番号 ${seq}）。`,
+    );
+    if (!sent) {
+      deps.log("theme-route patrol: alert.yml not started, next round");
+      return;
+    }
+  }
+  const status = await deps.ledger("breaker_alerted", { seq }).then(
+    (r) => r.status,
+    () => "no answer",
   );
-  if (sent) await deps.ledger("breaker_alerted", { seq });
-  else deps.log("theme-route patrol: alert.yml not started, next round");
+  if (status === 200) return;
+  deps.log(`theme-route patrol: breaker_alerted ${seq} not recorded (${status})`);
+  // Only after an alert that went out: a skipped one must not extend the cooldown.
+  if (!told) await deps.kv.put(KV_KEY_BREAKER_TOLD, JSON.stringify({ seq, at: now }));
+}
+
+/** This `seq` went out in the last 6 hours, but the ledger did not record it.
+ * Anything unreadable is "no": an alert too many, never one too few. */
+async function toldLately(deps: PatrolDeps, seq: number, now: number): Promise<boolean> {
+  try {
+    const told = JSON.parse((await deps.kv.get(KV_KEY_BREAKER_TOLD)) ?? "null");
+    return told?.seq === seq && now - told.at < TOLD_COOLDOWN_MS;
+  } catch {
+    return false;
+  }
 }
 
 async function takeOver(deps: PatrolDeps, row: Row, now: number): Promise<string> {

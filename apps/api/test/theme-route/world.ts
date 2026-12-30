@@ -303,6 +303,7 @@ export function createWorld() {
       });
   };
   const alerts: string[] = [];
+  const kv = new Map<string, string>();
   const instances = new Map<string, { status: string; terminate?: () => void }>();
   const patrolDeps: PatrolDeps = {
     ledger: w.ledger,
@@ -326,6 +327,10 @@ export function createWorld() {
       alerts.push(summary);
       return true;
     },
+    kv: {
+      get: async (key) => kv.get(key) ?? null,
+      put: async (key, value) => void kv.set(key, value),
+    },
     sleep: async (ms) => {
       vi.setSystemTime(Date.now() + ms);
     },
@@ -339,6 +344,7 @@ export function createWorld() {
     row,
     goodPair,
     alerts,
+    kv,
     instances,
     patrolDeps,
     patrol: () => runPatrol(patrolDeps),

@@ -353,6 +353,28 @@ describe("the check", () => {
     expect(check).toHaveBeenCalledTimes(errors.length);
     await clean();
   });
+  it("the Publisher is switched off before the check: handed over, from inside the step", async () => {
+    await w.take(1);
+    engine.onSleep = () => {
+      w.goodPair();
+      w.deps.config = null;
+    };
+    expect(await w.drive(engine)).toEqual({
+      outcome: "would_hand_over",
+      reason: "publisher_off",
+      detail: "publisher_off",
+    });
+    expect(engine.ran.filter((s) => s.startsWith("check-"))).toEqual(["check-1"]);
+    expect(check).not.toHaveBeenCalled();
+    await clean();
+  });
+  it("switched off after the check, then resumed: the saved answer decides", async () => {
+    await w.take(1);
+    expect(await w.drive(engine, 1, { step: "ledger-verified", when: "after" })).toBe("cut");
+    w.deps.config = null;
+    expect(await w.drive(engine)).toMatchObject({ outcome: "would_publish" });
+    await clean();
+  });
   it("a check of another commit than the one it built on is no pass", async () => {
     await w.take(1);
     check.mockImplementation(async () => ({

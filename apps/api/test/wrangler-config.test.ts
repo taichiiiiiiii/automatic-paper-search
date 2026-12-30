@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PATROL_CRON } from "../src/theme-route/patrol.js";
+import { DAILY_CRON } from "../src/watchdog/cron.js";
 import { parseJsonc } from "./helpers/jsonc.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -137,7 +138,8 @@ describe("apps/api/wrangler.jsonc (production, p5-plan.md §2 A6)", () => {
   it("has the daily Cron Trigger (R1-6) and the patrol's (#1108), and no third", () => {
     const crons = (production.triggers as { crons?: string[] } | undefined)?.crons;
     // index.ts compares `controller.cron` with this exact text.
-    expect(crons).toEqual(["30 0 * * *", PATROL_CRON]);
+    expect(crons).toEqual([DAILY_CRON, PATROL_CRON]);
+    expect(DAILY_CRON).toBe("30 0 * * *");
     expect(PATROL_CRON).toBe("*/5 * * * *");
   });
 

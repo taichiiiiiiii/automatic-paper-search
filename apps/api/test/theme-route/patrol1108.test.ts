@@ -68,8 +68,8 @@ describe("taking over", () => {
     later(10 * MIN - 1);
     await w.patrol();
     expect(await w.row(1)).toMatchObject({ epoch: 1, state: "building" });
-    // Not even asked for.
-    expect(w.logs).toEqual([]);
+    // Not even asked for: the round's own line is the only one.
+    expect(w.logs).toEqual(["theme-route patrol: 1 open, breaker closed"]);
     later(1);
     await Promise.all([w.patrol(), w.patrol()]);
     expect(await w.row(1)).toMatchObject({ epoch: 2, state: "closed" });
@@ -118,10 +118,91 @@ describe("taking over", () => {
     const before = w.state.dump();
     await w.patrol();
     expect(w.state.dump()).toEqual(before);
-    expect(w.logs).toEqual([]);
+    expect(w.logs).toEqual(["theme-route patrol: 1 open, breaker closed"]);
     expect((await checkThemeRoute(w.ledger)).map((p) => p.key)).toEqual([
       "theme-route:open-too-long",
     ]);
+  });
+});
+
+it("every round writes one line, also with nothing to do; a closed row is not open", async () => {
+  await w.patrol();
+  expect(w.logs).toEqual(["theme-route patrol: 0 open, breaker closed"]);
+  await w.take(1);
+  later(10 * MIN);
+  await w.patrol();
+  await w.ledger("breaker_open", { reason: "x" });
+  w.logs.length = 0;
+  await w.patrol();
+  expect(w.logs).toEqual(["theme-route patrol: 0 open, breaker open"]);
+});
+
+describe("the ledger does not record the alert", () => {
+  const NOT_RECORDED = "theme-route patrol: breaker_alerted 1 not recorded (503)";
+  /** `breaker_alerted` fails until `up()`; every other op is the real one. */
+  async function openAndFail(fail: () => Promise<{ status: number; body: object }>) {
+    await w.ledger("breaker_open", { reason: "x" });
+    const { ledger } = w.patrolDeps;
+    w.patrolDeps.ledger = ((op: never, body: never) =>
+      op === "breaker_alerted" ? fail() : ledger(op, body)) as never;
+    return { up: () => (w.patrolDeps.ledger = ledger) };
+  }
+  const down = async () => ({ status: 503, body: {} });
+
+  it("one alert in 6 hours, the record is tried every round, then it goes out again", async () => {
+    const { up } = await openAndFail(down);
+    for (let t = 0; t < 6 * 60; t += 5) {
+      await w.patrol();
+      later(5 * MIN);
+    }
+    expect(w.alerts).toHaveLength(1);
+    expect(w.logs.filter((l) => l === NOT_RECORDED)).toHaveLength(72);
+    await w.patrol();
+    expect(w.alerts).toHaveLength(2);
+    up();
+    later(5 * MIN);
+    await w.patrol();
+    expect(w.alerts).toHaveLength(2);
+    expect((await w.ledger("breaker")).body.alert_due).toBe(false);
+  });
+  it("no answer at all counts as not recorded", async () => {
+    await openAndFail(() => Promise.reject(new Error("down")));
+    await w.patrol();
+    await w.patrol();
+    expect(w.alerts).toHaveLength(1);
+    expect(w.logs).toContain("theme-route patrol: breaker_alerted 1 not recorded (no answer)");
+  });
+  it("a new seq is told at once", async () => {
+    await openAndFail(down);
+    await w.patrol();
+    await w.ledger("breaker_open", { reason: "one more" });
+    await w.patrol();
+    expect(w.alerts).toHaveLength(2);
+  });
+  it("an alert that did not go out starts no cooldown", async () => {
+    await openAndFail(down);
+    const { alert } = w.patrolDeps;
+    w.patrolDeps.alert = async () => false;
+    await w.patrol();
+    expect(w.kv.size).toBe(0);
+    w.patrolDeps.alert = alert;
+    await w.patrol();
+    expect(w.alerts).toHaveLength(1);
+  });
+  it("KV that fails or holds something else never keeps an alert back", async () => {
+    await openAndFail(down);
+    const { kv } = w.patrolDeps;
+    w.patrolDeps.kv = { ...kv, get: () => Promise.reject(new Error("kv")) };
+    await w.patrol();
+    w.patrolDeps.kv = { ...kv, get: async () => "{broken" };
+    await w.patrol();
+    expect(w.alerts).toHaveLength(2);
+  });
+  it("a recorded alert leaves KV alone", async () => {
+    await w.ledger("breaker_open", { reason: "x" });
+    await w.patrol();
+    expect(w.alerts).toHaveLength(1);
+    expect(w.kv.size).toBe(0);
   });
 });
 

@@ -234,8 +234,6 @@ export async function driveRequest(
     pair: Extract<PairVerdict, { kind: "verified" }>,
     tip: string,
   ): Promise<End | null> => {
-    const { config } = deps;
-    if (config === null) return handOver("publisher_off", "publisher_off");
     let last = "";
     for (let n = 1; n <= CHECK_ATTEMPTS; n += 1) {
       if (n > 1) await step.sleep(`check-${n}-wait`, CHECK_WAIT_MS);
@@ -243,6 +241,9 @@ export async function driveRequest(
         `check-${n}`,
         async (beat) => {
           if (beat.breaker) return { error: "breaker_open", tip: null };
+          // Read inside the step: a replay takes the saved answer, not today's setting.
+          const { config } = deps;
+          if (config === null) return { error: "publisher_off", tip: null };
           const answer = await checkProdPublish(
             {
               publisher: deps.publisher,
@@ -270,6 +271,7 @@ export async function driveRequest(
       last = r.error;
       if (last === "dry_run") return r.tip === tip ? null : handOver("check_failed", "other_tip");
       if (last === "breaker_open") return handOver("breaker_open");
+      if (last === "publisher_off") return handOver("publisher_off", "publisher_off");
       if (last === "not_fast_forward") return handOver("not_fast_forward");
       if (
         last === "theme_not_new" ||
