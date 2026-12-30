@@ -7,8 +7,8 @@
 // Everything else reads as `github`: a missing key, a KV exception, text that
 // is not JSON, an unknown `v` or `mode`, an extra field, malformed `slugs`.
 //
-// The visitor's POST route does not use this file yet (#1108 PR 6 wires it):
-// `takeThemeRoute` is the one call it will make.
+// The visitor's POST route reads the key once per request and calls
+// `takeThemeRoute` only when it says something other than `github`.
 
 import { KV_KEY_THEME_ROUTE } from "../config.js";
 import type { FlagsKv } from "./kv-flags.js";
@@ -95,18 +95,17 @@ export type TakeRouteAnswer =
   | { answered: false; route: "github"; new_only: true };
 
 /**
- * Reads the key once and lets the ledger claim the slug and decide the route
- * in ONE Durable Object call. Never throws and logs nothing. Without an answer
+ * Lets the ledger claim the slug and decide the route, by the setting the caller
+ * has read, in ONE Durable Object call. Never throws and logs nothing. Without an answer
  * a Cloudflare row may still exist; its Workflow was never created, so the
  * patrol hands it over (§19.9.13).
  */
 export async function takeThemeRoute(
-  kv: FlagsKv,
+  setting: ThemeRouteSetting,
   backend: ThemeRouteBackend,
   request: { slug: string; theme: string; request_id: string },
   timeoutMs = 2_000,
 ): Promise<TakeRouteAnswer> {
-  const { setting } = await readThemeRoute(kv);
   try {
     const { status, body } = await withTimeout(
       Promise.resolve(backend("take", { ...request, setting })),

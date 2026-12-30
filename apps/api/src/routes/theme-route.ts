@@ -1,6 +1,8 @@
 // /api/theme-route/:op — the operator's hand on the Cloudflare route of theme
 // requests (#1108, design 57 §19.9.2, §19.9.8, §19.9.12): read the ledger, open
-// and close the breaker, mark a silent row as stuck, close a stuck row.
+// and close the breaker, mark a silent row as stuck, close a stuck row, release a
+// held canary: `release {request_id, tests_run_id}`, only when that GitHub run is
+// a green full test of exactly the version the row holds (theme-route/release.ts).
 //
 // Gates, in order (each fails closed), with the Publisher's operator token (no
 // new secret):
@@ -17,6 +19,7 @@
 
 import { contentTypeAllowed, readBoundedBody } from "../lib/bounded-body.js";
 import type { RouteOp, ThemeRouteBackend } from "../lib/route-ledger.js";
+import type { HeldVersion } from "../theme-route/release.js";
 import type { Env } from "../types.js";
 import { tokenMatches } from "./pacer.js";
 import { bearer, reply } from "./publisher.js";
@@ -30,11 +33,14 @@ export const OPERATOR_ROUTE_OPS = [
   "breaker_close",
   "mark_stuck",
   "close_row",
+  "release",
 ] as const satisfies readonly RouteOp[];
 type OperatorOp = (typeof OPERATOR_ROUTE_OPS)[number];
 
 export interface ThemeRouteDeps {
   themeRoute?: (env: Env) => ThemeRouteBackend;
+  /** Why the test run does not release the version; null = it does. */
+  releaseProblem?: (env: Env, version: HeldVersion, runId: number) => Promise<string | null>;
 }
 
 export function createThemeRouteHandler(
@@ -74,10 +80,42 @@ export function createThemeRouteHandler(
     }
     try {
       if (!deps.themeRoute) throw new TypeError("no route ledger");
-      const answer = await deps.themeRoute(env)(op as OperatorOp, body);
+      const ledger = deps.themeRoute(env);
+      if (op === "release") return await release(ledger, body, env);
+      const answer = await ledger(op as OperatorOp, body);
       return reply(answer.body, answer.status);
     } catch {
       return reply({ ok: false, error: "ledger_unavailable" }, 503);
     }
   };
+
+  async function release(
+    ledger: ThemeRouteBackend,
+    body: Record<string, unknown>,
+    env: Env,
+  ): Promise<Response> {
+    const { request_id, tests_run_id: run_id } = body;
+    if (
+      Object.keys(body).sort().join() !== "request_id,tests_run_id" ||
+      !Number.isSafeInteger(run_id) ||
+      (run_id as number) < 1
+    )
+      return reply({ ok: false, error: "invalid_body" }, 400);
+    const seen = await ledger("lookup", { request_id });
+    if (seen.body.ok !== true) return reply(seen.body, seen.status);
+    const row = seen.body.row as Partial<HeldVersion> & { state: string; epoch: number };
+    const { state, epoch, t, version_id, manifest_key } = row;
+    if (state !== "verified" || !t || !version_id || !manifest_key)
+      return reply({ ok: false, error: "not_waiting", state }, 409);
+    let problem: string | null;
+    try {
+      if (!deps.releaseProblem) throw new TypeError("no release check");
+      problem = await deps.releaseProblem(env, { t, version_id, manifest_key }, run_id as number);
+    } catch {
+      return reply({ ok: false, error: "tests_unreadable" }, 503);
+    }
+    if (problem !== null) return reply({ ok: false, error: problem }, 409);
+    const answer = await ledger("release", { request_id, epoch, version_id, run_id });
+    return reply(answer.body, answer.status);
+  }
 }

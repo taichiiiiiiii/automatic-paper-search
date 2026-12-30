@@ -39,8 +39,13 @@ export async function dispatchWorkflow(
   fetchImpl: typeof fetch,
   mode: DispatchMode,
   log: (message: string) => void = (m) => console.error(m),
+  /** #1108: GitHub's run writes nothing when develop has the theme by then. */
+  newOnly = false,
 ): Promise<DispatchResult> {
-  const inputs = dispatchInputs(theme, requestId);
+  const inputs = {
+    ...dispatchInputs(theme, requestId),
+    ...(newOnly ? { new_only: "true" } : {}),
+  };
 
   if (mode === "dry-run") {
     // Record the would-be dispatch without making any outbound call.

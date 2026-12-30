@@ -47,22 +47,27 @@ const MAX_PAGES = 3;
 /** GitHub's clock against ours. */
 const SKEW_MS = 2 * 60_000;
 
+/** Actions reads, and git reads of this public repository without the App. */
+export function patReader(
+  env: Pick<Env, "GH_OWNER" | "GH_REPO" | "GH_DISPATCH_PAT">,
+  fetchImpl: FetchLike,
+): GitHubReader {
+  const token = env.GH_DISPATCH_PAT?.trim();
+  if (!token) throw new Error("GH_DISPATCH_PAT is not set");
+  return new GitHubReader(
+    fetchImpl,
+    { token, expires_at: "", scope: "read" },
+    { owner: env.GH_OWNER, repo: env.GH_REPO },
+  );
+}
+
 export function gitHubHands(
   env: Pick<Env, "GH_OWNER" | "GH_REPO" | "GH_REF" | "GH_DISPATCH_PAT" | "DISPATCH_MODE">,
   config: PublisherAppConfig | null,
   fetchImpl: FetchLike,
   now: () => number,
 ): GitHubHands {
-  /** Actions reads, and git reads of this public repository without the App. */
-  const reader = () => {
-    const token = env.GH_DISPATCH_PAT?.trim();
-    if (!token) throw new Error("GH_DISPATCH_PAT is not set");
-    return new GitHubReader(
-      fetchImpl,
-      { token, expires_at: "", scope: "read" },
-      { owner: env.GH_OWNER, repo: env.GH_REPO },
-    );
-  };
+  const reader = () => patReader(env, fetchImpl);
   const lookWith = async (client: GitHubReader, slug: string) => {
     const tip = await client.branchTip("develop");
     if (tip === null) throw new Error("develop has no tip");

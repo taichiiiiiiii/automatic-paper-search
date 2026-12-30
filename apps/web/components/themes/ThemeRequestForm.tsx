@@ -545,9 +545,11 @@ export function ThemeRequestForm({
           {!progress.failure && !stopped && (
             <span className="text-xs text-ink-subtle">
               <span aria-hidden="true" data-testid="progress-elapsed">
-                経過 {minutes}:{String(seconds).padStart(2, "0")}・
+                経過 {minutes}:{String(seconds).padStart(2, "0")}
+                {!progress.notice && "・"}
               </span>
-              {PROGRESS_ETA_TEXT}
+              {/* #1108: the estimate is for one build; a notice says how much longer. */}
+              {!progress.notice && PROGRESS_ETA_TEXT}
             </span>
           )}
         </div>

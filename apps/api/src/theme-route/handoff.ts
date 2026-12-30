@@ -129,10 +129,17 @@ const DONE: Readonly<Record<string, Pass>> = {
   "github:sent": { to: "github" },
 };
 
-/** One pass, and the `stuck` mark once the same state has lasted too long. */
-export async function handOff(deps: HandDeps, own: Own, why: Why): Promise<Pass> {
+/** One pass, and the `stuck` mark once the same state has lasted too long.
+ * `only`: the reception's. Past `accepted` a Workflow runs after all, and it is
+ * the one to go on. */
+export async function handOff(
+  deps: HandDeps,
+  own: Own,
+  why: Why,
+  only?: "accepted",
+): Promise<Pass> {
   const row = await ownRow(deps, own);
-  if (row === null) return LOST;
+  if (row === null || (only !== undefined && row.state !== only)) return LOST;
   const done = DONE[row.state];
   if (done) return done;
   if (row.state === "failed" || row.state === "closed") return { to: "ended" };

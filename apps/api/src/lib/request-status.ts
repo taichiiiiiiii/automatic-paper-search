@@ -24,9 +24,13 @@ export const LEDGER_TIMEOUT_MS = 2_000;
 
 /** The ledger shares its Durable Object with the visitor quota, which refuses
  * requests when it cannot answer. Well-formed random ids must not flood it, so
- * one isolate reads at most this often; a page asks once in 10 s. */
+ * one isolate asks for ids it does not know at most this often. An id with a row
+ * is not counted, and is asked for once in FOUND_TTL_MS at most; a page asks
+ * once in 10 s. */
 export const LEDGER_READS_PER_WINDOW = 60;
 export const LEDGER_WINDOW_MS = 10_000;
+export const FOUND_TTL_MS = 3_000;
+const MAX_FOUND = 200;
 
 /** raw.githubusercontent.com may serve develop's theme list five minutes late:
  * "not listed" proves nothing until this long after the work ended. */
@@ -61,6 +65,7 @@ interface LedgerRow {
   state?: unknown;
   stuck?: unknown;
   alias_of?: unknown;
+  handoff?: { from?: unknown };
   expiresAt?: unknown;
 }
 
@@ -82,6 +87,7 @@ export function createRequestStatus(deps: RequestStatusDeps): RequestStatus {
   const now = deps.now ?? Date.now;
   let windowStart = Number.NEGATIVE_INFINITY;
   let reads = 0;
+  const found = new Map<string, { at: number; row: LedgerRow }>();
 
   function mayRead(): boolean {
     const at = now();
@@ -94,14 +100,32 @@ export function createRequestStatus(deps: RequestStatusDeps): RequestStatus {
   }
 
   async function readRow(requestId: string, env: Env): Promise<LedgerRow | null> {
-    if (!deps.themeRoute || !mayRead()) return null;
+    if (!deps.themeRoute) return null;
+    const known = found.get(requestId);
+    const until = Math.min(
+      (known?.at ?? 0) + FOUND_TTL_MS,
+      typeof known?.row.expiresAt === "number" ? known.row.expiresAt : Number.POSITIVE_INFINITY,
+    );
+    if (known && now() < until) return known.row;
+    if (!known && !mayRead()) {
+      if (reads === LEDGER_READS_PER_WINDOW + 1) deps.log?.("request ledger: read limit reached");
+      return null;
+    }
     try {
       const { status, body } = await withTimeout(
         Promise.resolve(deps.themeRoute(env)("lookup", { request_id: requestId })),
         LEDGER_TIMEOUT_MS,
       );
       const row = body?.row as (LedgerRow & { request_id?: unknown }) | null | undefined;
-      return status === 200 && row?.request_id === requestId ? row : null;
+      found.delete(requestId);
+      if (status === 200 && row?.request_id === requestId) {
+        if (!known) reads -= 1;
+        if (found.size >= MAX_FOUND) found.clear();
+        found.set(requestId, { at: now(), row });
+        return row;
+      }
+      if (status !== 404) deps.log?.(`request ledger lookup failed: ${status}`);
+      return null;
     } catch (error) {
       deps.log?.(
         `request ledger lookup failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -126,20 +150,29 @@ export function createRequestStatus(deps: RequestStatusDeps): RequestStatus {
   }
 
   /** Handed over and started: the GitHub run says how far it is. */
-  async function rebuilt(requestId: string, slug: unknown, env: Env): Promise<RequestRun> {
+  async function rebuilt(
+    requestId: string,
+    slug: unknown,
+    notice: RequestNotice | null,
+    env: Env,
+  ): Promise<RequestRun> {
     const looked = await lookupRun(requestId, env, deps);
-    if (!looked.ok || looked.run === null) return running("generate", "rebuilding");
+    if (!looked.ok || looked.run === null) return running("generate", notice);
     if (looked.run.status !== "completed") {
-      return running((looked.run.stage ?? null) as RunStage | null, "rebuilding");
+      return running((looked.run.stage ?? null) as RunStage | null, notice);
     }
-    // Failed, or finished: a run that found the theme on develop writes nothing.
-    return withoutTheme(slug, looked.endedAt ?? null, running(null, "rebuilding"), env);
+    // A green run that wrote nothing: the patrol looks at develop itself and ends
+    // the row. Said before that, "failed" would lead a retry back to this row.
+    const endedAt = looked.run.conclusion === "success" ? null : (looked.endedAt ?? null);
+    return withoutTheme(slug, endedAt, running(null, notice), env);
   }
 
   return async function requestStatus(requestId, env) {
     const row = await readRow(requestId, env);
     if (row === null) return null;
     const stopped = row.stuck !== undefined;
+    // Handed over before anything was built: nothing is being built *again*.
+    const again = row.handoff?.from === "accepted" ? null : "rebuilding";
     switch (row.state as RowState | "github" | null) {
       case "accepted":
         return running("queued", stopped ? "stopped" : null);
@@ -151,9 +184,9 @@ export function createRequestStatus(deps: RequestStatusDeps): RequestStatus {
       case "committed":
         return running("publish", stopped ? "publish_stopped" : null);
       case "github:pending":
-        return running("generate", stopped ? "stopped" : "rebuilding");
+        return running("generate", stopped ? "stopped" : again);
       case "github:sent":
-        return rebuilt(requestId, row.slug, env);
+        return rebuilt(requestId, row.slug, again, env);
       case "visible":
         return { ...ended("success"), stage: "publish" };
       case "alias":
@@ -164,6 +197,8 @@ export function createRequestStatus(deps: RequestStatusDeps): RequestStatus {
       case "suppressed":
         return ended("cancelled", "not_public");
       case "failed":
+        // The patrol has read develop's tip: no need to wait for the list's copy.
+        return withoutTheme(row.slug, 0, running(null), env);
       case "closed": {
         const endedAt = typeof row.expiresAt === "number" ? row.expiresAt - INFLIGHT_TTL_MS : null;
         return withoutTheme(row.slug, endedAt, running(null), env);

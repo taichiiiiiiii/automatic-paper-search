@@ -523,7 +523,7 @@ describe("#1082: prod is open for the operator's publish job only", () => {
       `publisher/ingest-verdict.ts: ${sent}`,
       `publisher/rollback-run.ts: ${sent}`,
       `publisher/shadow-build.ts: ${sent}`,
-      "routes/themes.ts: const,|, )",
+      "routes/themes.ts: null,|, )",
     ]);
   });
 

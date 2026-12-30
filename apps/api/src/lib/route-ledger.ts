@@ -178,6 +178,8 @@ interface RouteRow extends Omit<OpenRow, "phase" | "dispatch" | "theme"> {
   version_id?: string;
   /** V's release in the shadow bucket: the patrol publishes from the row alone. */
   manifest_key?: string;
+  /** The full test run a held canary was released with (`release`). */
+  released?: { at: number; run_id: number };
   /** When the row came into its state (`heartbeat_at` moves at every look). */
   moved_at?: number;
   marks?: Partial<Record<RowMark, number>>;
@@ -429,6 +431,8 @@ export const ROUTE_OPS = [
   "breaker_close",
   "mark_stuck",
   "close_row",
+  // after routes/theme-route.ts has checked the test run
+  "release",
 ] as const;
 export type RouteOp = (typeof ROUTE_OPS)[number];
 
@@ -494,6 +498,8 @@ export class RouteLedger {
           return this.breakerClose(txn, b);
         case "close_row":
           return this.closeRow(txn, b);
+        case "release":
+          return this.release(txn, b);
         default:
           return Promise.resolve(refuse(404, "unknown_op"));
       }
@@ -662,7 +668,7 @@ export class RouteLedger {
         return refuse(409, "breaker_open", { state: from, epoch: row.epoch });
       }
     }
-    // §19.9.8 condition 1: a held canary is released by its own operation (PR 6).
+    // §19.9.8 condition 1: a held canary goes on only after `release`.
     if (to === "applying" && row.hold) {
       return refuse(409, "held", { state: from, epoch: row.epoch });
     }
@@ -888,7 +894,23 @@ export class RouteLedger {
     return ok({ breaker: next });
   }
 
-  // ---- closing a row by hand ----
+  // ---- by hand ----
+
+  /** §19.9.8 condition 1: this version passed all tests, so the held canary may
+   * go on. The Workflow sees it at its next look; it publishes nothing itself. */
+  private async release(txn: LedgerTxn, b: Fields): Promise<RouteReply> {
+    const { version_id: version, run_id: runId } = b;
+    if (typeof version !== "string" || !isCount(runId)) return refuse(400, "invalid_request");
+    const found = await this.seen(txn, b, "verified");
+    if (!("row" in found)) return found;
+    const { slug, state } = found;
+    const row = found.row as RouteRow;
+    if (row.version_id !== version) return refuse(409, "other_version", { state });
+    if (!row.hold) return ok({ changed: false, state });
+    const released = { at: this.now(), run_id: runId };
+    await txn.put(`${INFLIGHT_KEY_PREFIX}${slug}`, { ...row, hold: false, released });
+    return ok({ changed: true, state });
+  }
 
   private async closeRow(txn: LedgerTxn, b: Fields): Promise<RouteReply> {
     const reason = reasonText(b.reason);

@@ -23,7 +23,7 @@ import {
   type StepConfig,
   type StepRunner,
 } from "./drive.js";
-import { handOff, markStuck, type Own, type Pass, trip, type Why } from "./handoff.js";
+import { handOff, markStuck, type Own, ownRow, type Pass, trip, type Why } from "./handoff.js";
 import { type PublishDeps, publishOnce } from "./publish.js";
 import { type SiteDeps, watchSite } from "./site.js";
 
@@ -44,6 +44,9 @@ export const AGAIN_MS = 60_000;
 export const LOOK_MS = 15_000;
 /** GitHub is asked at every fourth look at the site. */
 const PAGES_EVERY = 4;
+export const HOLD_LOOK_MS = 20_000;
+/** From A's start: the version can not be published after that. */
+export const HOLD_LIMIT_MS = 30 * 60_000;
 /** Longer than any limit in handoff.ts and site.ts: those end the wait. */
 const MAX_PASSES = 90;
 const MAX_LOOKS = 400;
@@ -79,15 +82,16 @@ export async function driveVisitor(
 
   let pass: Pass;
   try {
-    const { end } = await run.build();
+    const { end, startedAt } = await run.build();
     const settled = await run.stop(SETTLE_ATTEMPTS);
     if (end.outcome === "would_publish") {
       // Both runs have ended by themselves: a stop without an answer keeps
       // nothing from being published, and 20 minutes end them in any case.
-      const open = !(await run.move("applying", {}));
-      pass = open
-        ? await leave({ reason: "breaker_open", detail: null })
-        : await passes("apply", () => publishOnce(deps, own));
+      const why = await untilReleased(step, deps, own, startedAt as number);
+      if (why !== null) pass = await leave(why);
+      else if (!(await run.move("applying", {})))
+        pass = await leave({ reason: "breaker_open", detail: null });
+      else pass = await passes("apply", () => publishOnce(deps, own));
     } else if (!settled) {
       const state = run.state();
       return {
@@ -116,6 +120,33 @@ export async function driveVisitor(
   if (pass.to === "visible") await after(step, deps, own);
   deps.log(`theme-route ${request_id}: ${pass.to}`);
   return { outcome: pass.to };
+}
+
+/** §19.9.8 condition 1: a canary waits at `verified` for the operator's release.
+ * null = go on (at once when the row holds nothing), else why it goes to GitHub. */
+async function untilReleased(
+  step: StepRunner,
+  deps: VisitorDeps,
+  own: Own,
+  startedAt: number,
+): Promise<Why | null> {
+  const { request_id, epoch } = own;
+  for (let n = 1; ; n += 1) {
+    if (n > 1) await step.sleep(`hold-${n}-wait`, HOLD_LOOK_MS);
+    const look = await step.do(`hold-${n}`, STEP, async () => {
+      const beat = await deps.ledger("heartbeat", { request_id, epoch, state: "verified" });
+      const row = await ownRow(deps, own);
+      if (row === null || beat.body.error === "state_mismatch" || beat.body.error === "no_row")
+        return "lost";
+      if (beat.body.ok !== true) throw new Error(`ledger heartbeat: ${beat.status}`);
+      if (beat.body.breaker === "open") return "breaker_open";
+      if (!row.hold) return "go";
+      return deps.now() - startedAt >= HOLD_LIMIT_MS ? "hold_expired" : "held";
+    });
+    if (look === "lost") throw new RowLost();
+    if (look === "go") return null;
+    if (look !== "held") return { reason: look, detail: null };
+  }
 }
 
 /** Stage 7. The theme is on the site: nothing here changes the request's end.

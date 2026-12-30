@@ -13,8 +13,10 @@
 //   manifest dedup (503/exists) → block list (#1108: 400 invalid) →
 //   dispatch-mode sanity (503, no charge) →
 //   cf-connecting-ip (400) → in-flight peek (200 queued, deduplicated) →
-//   quota (429/503) → request-id (500) → in-flight claim →
-//   dispatch (502, claim released) → response (200 queued | dry_run)
+//   quota (429/503) → request-id (500) → in-flight claim, or the route
+//   ledger's `take` while the KV key `theme_route` says so (#1108) →
+//   dispatch (502, claim released) or the Workflow → response (200 queued |
+//   dry_run)
 //
 // NOTE: manifest dedup runs before the dispatch-mode check (unlike the
 // order first drafted for this port) so a request for an already-existing
@@ -35,7 +37,7 @@ import { contentTypeAllowed, readBoundedBody } from "../lib/bounded-body.js";
 import type { DispatchResult } from "../lib/dispatch.js";
 import { dispatchWorkflow } from "../lib/dispatch.js";
 import { checkDispatchMode } from "../lib/dispatch-mode.js";
-import type { InflightBackend } from "../lib/inflight.js";
+import type { ClaimResult, InflightBackend } from "../lib/inflight.js";
 import { isAccepting, resolveOrigin } from "../lib/kv-flags.js";
 import { alreadyGenerated } from "../lib/manifest.js";
 import type { ConsumeResult, QuotaBackend } from "../lib/quota.js";
@@ -45,6 +47,13 @@ import { json, themeStatusUnavailable } from "../lib/response.js";
 import type { ThemeRouteBackend } from "../lib/route-ledger.js";
 import { lookupRun, runEndedBadly } from "../lib/run-status.js";
 import { themeSlug } from "../lib/slug.js";
+import {
+  GITHUB_ROUTE,
+  readThemeRoute,
+  type ThemeRouteSetting,
+  takeThemeRoute,
+  withTimeout,
+} from "../lib/theme-route.js";
 import {
   BUNDLED_BLOCK_LIST,
   isThemeBlocked,
@@ -59,12 +68,34 @@ export { MAX_BODY_BYTES };
  * apps/web lib/themes-request.ts NOT_PUBLIC_MESSAGE is the same sentence. */
 export const THEME_BLOCKED_MESSAGE = "このテーマは現在公開していません。";
 
+/** #1108: what a visitor's request needs on the Cloudflare route (index.ts). */
+export interface VisitorRoute {
+  /** Creates the Workflow instance. Throws when it may not exist. */
+  create(own: VisitorRow): Promise<void>;
+  /** One pass of the one hand-over function (theme-route/handoff.ts), and only
+   * while the row is still `accepted`: otherwise a Workflow runs after all. */
+  handOver(own: VisitorRow): Promise<void>;
+}
+/** What is cut off here goes on without the visitor: the patrol has the row. */
+const CREATE_TIMEOUT_MS = 10_000;
+const HAND_OVER_TIMEOUT_MS = 20_000;
+export interface VisitorRow {
+  request_id: string;
+  theme: string;
+  slug: string;
+  epoch: number;
+}
+
 export interface ThemesPostDeps {
   fetch: typeof fetch;
   quota: (env: Env) => QuotaBackend;
   // Optional in-flight dedup (src/lib/inflight.ts). Absent = every new
   // slug dispatches (the unit tests' default); production wires the DO.
   inflight?: (env: Env) => InflightBackend;
+  // #1108: both are asked only while `theme_route` is a valid value other than
+  // `github`. Absent = every request goes to GitHub.
+  themeRoute?: (env: Env) => ThemeRouteBackend;
+  visitorRoute?: (env: Env) => VisitorRoute;
   now?: () => number;
   randomUUID?: () => string;
   log?: (message: string) => void;
@@ -128,6 +159,49 @@ export function createThemesPostHandler(deps: ThemesPostDeps): ThemesPostHandler
       { ok: true, status: "queued", slug, request_id: requestId, deduplicated: true },
       { origin },
     );
+  }
+
+  /**
+   * #1108 (design 57 §19.9.2, §19.9.4): the ledger claims the slug and decides
+   * the route in one call. Null = GitHub, as `newOnly` says. From a Cloudflare
+   * row on nothing is refused any more: whatever fails here, the row is there and
+   * the patrol goes on with it.
+   */
+  async function onTheRoute(
+    env: Env,
+    ledger: ThemeRouteBackend,
+    own: Omit<VisitorRow, "epoch">,
+    setting: ThemeRouteSetting,
+    origin: string,
+  ): Promise<Response | null> {
+    const queued = () =>
+      json({ ok: true, status: "queued", slug: own.slug, request_id: own.request_id }, { origin });
+    const taken = await takeThemeRoute(setting, ledger, own);
+    if (!taken.answered) {
+      log("route ledger did not answer; GitHub, new_only");
+      return null;
+    }
+    if (!taken.claimed) {
+      if (taken.request_id !== own.request_id)
+        return deduplicated(own.slug, taken.request_id, origin);
+      // This very call, seen twice by the ledger: its row stands.
+      return taken.state === "github" ? null : queued();
+    }
+    if (taken.route === "github") return null;
+    const row = { ...own, epoch: taken.epoch };
+    try {
+      if (!deps.visitorRoute) throw new TypeError("no visitor route");
+      const route = deps.visitorRoute(env);
+      try {
+        await withTimeout(route.create(row), CREATE_TIMEOUT_MS);
+      } catch {
+        log(`theme route: no Workflow for ${own.request_id}, handing over`);
+        await withTimeout(route.handOver(row), HAND_OVER_TIMEOUT_MS);
+      }
+    } catch {
+      log(`theme route: ${own.request_id} is left to the patrol`);
+    }
+    return queued();
   }
 
   return async function handlePost(request: Request, env: Env): Promise<Response> {
@@ -334,12 +408,33 @@ export function createThemesPostHandler(deps: ThemesPostDeps): ThemesPostHandler
       );
     }
 
-    if (inflight) {
-      const claim = await safeInflight(
+    // #1108: the key is read once per request. Missing, unreadable, malformed or
+    // `github`: everything below is what it was before the Cloudflare route.
+    let newOnly = false;
+    const { setting } =
+      deps.themeRoute && mode === "live"
+        ? await readThemeRoute(env.CONFIG_KV)
+        : { setting: GITHUB_ROUTE };
+    if (deps.themeRoute && setting.mode !== "github") {
+      newOnly = true;
+      let ledger: ThemeRouteBackend;
+      try {
+        ledger = deps.themeRoute(env);
+      } catch {
+        ledger = () => Promise.reject(new Error("no route ledger"));
+      }
+      const own = { request_id: requestId, theme: raw, slug };
+      const answer = await onTheRoute(env, ledger, own, setting, origin);
+      if (answer) return answer;
+    } else if (inflight) {
+      const answer = await safeInflight<ClaimResult | null>(
         () => inflight.claim(slug, requestId),
-        { claimed: true } as const,
+        null,
         "claim",
       );
+      // The ledger does not answer: another request may just have published it.
+      newOnly = answer === null;
+      const claim: ClaimResult = answer ?? { claimed: true };
       // Lost a race with a concurrent request for the same slug.
       if (!claim.claimed) return deduplicated(slug, claim.requestId, origin);
     }
@@ -353,7 +448,7 @@ export function createThemesPostHandler(deps: ThemesPostDeps): ThemesPostHandler
     // error body (API-17).
     let dispatch: DispatchResult;
     try {
-      dispatch = await dispatchWorkflow(raw, requestId, env, fetchImpl, mode, log);
+      dispatch = await dispatchWorkflow(raw, requestId, env, fetchImpl, mode, log, newOnly);
     } catch (error) {
       log(`workflow dispatch threw: ${error instanceof Error ? error.message : String(error)}`);
       await releaseClaim();

@@ -13,6 +13,7 @@ import {
 } from "../../src/durable/quota-object.js";
 import {
   createRequestStatus,
+  FOUND_TTL_MS,
   LEDGER_READS_PER_WINDOW,
   LEDGER_WINDOW_MS,
   LIST_LAG_MS,
@@ -43,6 +44,8 @@ const PENDING = [
   move("building", "github:pending", { reason: "a_failed", detail: "secret_detail" }),
 ];
 const SENT = [...PENDING, move("github:pending", "github:sent", { run_id: 987654321 })];
+/** Handed over by the preflight: no Container had started. */
+const PENDING_EARLY = [move("accepted", "github:pending", { reason: "image_stale" })];
 const stuck = (state: string): Step => ["stuck", { state, reason: "secret_reason" }];
 
 function world() {
@@ -57,6 +60,7 @@ function world() {
   };
   const ledger = productionThemeRouteBackend(ns);
   let lookups = 0;
+  const logs: string[] = [];
   const app = createApp({
     fetch: (async (url: string, init?: RequestInit) => {
       github.calls.push(`${init?.method ?? "GET"} ${url}`);
@@ -76,7 +80,7 @@ function world() {
       return ledger(op, body);
     },
     randomUUID: () => "99999999-9999-4999-8999-999999999999",
-    log: () => {},
+    log: (m) => logs.push(m),
   });
   const env = {
     GH_OWNER: "o",
@@ -93,6 +97,7 @@ function world() {
   return {
     github,
     lookups: () => lookups,
+    logs,
     rehearsal: productionRehearsalBackend(ns),
     /** A Cloudflare request, moved by `steps`. */
     async row(steps: Step[]) {
@@ -294,15 +299,36 @@ describe("#1108: a request handed over to GitHub", () => {
     expect(text).not.toMatch(PRIVATE);
   });
 
-  it.each(ENDS)("ended (%s) without the theme: a failure, once the list is current", async (c) => {
-    const w = await sent({ runs: [ghRun({ conclusion: c })], list: ["other"] });
-    vi.setSystemTime(T0 + LIST_LAG_MS - 1);
+  it("a green run that wrote nothing is no failure until the patrol has ended the row", async () => {
+    const w = await sent({ runs: [ghRun({ conclusion: "success" })], list: ["other"] });
+    vi.setSystemTime(T0 + 40 * MIN);
     expect((await w.status()).run).toEqual(waiting(null, "rebuilding"));
-    vi.setSystemTime(T0 + LIST_LAG_MS);
-    const { run, text } = await w.status();
-    expect(run).toEqual(FAILED);
-    expect(text).not.toMatch(PRIVATE);
   });
+
+  it.each([
+    ["not started", PENDING_EARLY, waiting("generate")],
+    ["started", [...PENDING_EARLY, SENT.at(-1) as Step], waiting("generate")],
+  ])(
+    "before anything was built (%s): nothing is said to be built again",
+    async (_n, steps, want) => {
+      const w = world();
+      await w.row(steps as Step[]);
+      expect((await w.status()).run).toEqual(want);
+    },
+  );
+
+  it.each(ENDS.filter((c) => c !== "success"))(
+    "ended (%s) without the theme: a failure, once the list is current",
+    async (c) => {
+      const w = await sent({ runs: [ghRun({ conclusion: c })], list: ["other"] });
+      vi.setSystemTime(T0 + LIST_LAG_MS - 1);
+      expect((await w.status()).run).toEqual(waiting(null, "rebuilding"));
+      vi.setSystemTime(T0 + LIST_LAG_MS);
+      const { run, text } = await w.status();
+      expect(run).toEqual(FAILED);
+      expect(text).not.toMatch(PRIVATE);
+    },
+  );
 
   it.each(["down", "broken"] as const)("an unreadable list (%s) decides nothing", async (list) => {
     const w = await sent({ runs: [ghRun()], list });
@@ -327,8 +353,20 @@ describe("#1108: a request handed over to GitHub", () => {
 });
 
 describe("#1108: a request that ended without a theme", () => {
+  it("failed: the patrol has read develop itself, so it is said at once, to everybody", async () => {
+    const w = world();
+    await w.row([...SENT, move("github:sent", "failed", { reason: "secret_code" })]);
+    // Two visitors on one row hold the same id.
+    for (const { run, text } of [await w.status(), await w.status()]) {
+      expect(run).toEqual(FAILED);
+      expect(text).not.toMatch(PRIVATE);
+    }
+    const again = await w.post("Vision Transformer");
+    expect(again.deduplicated).toBeUndefined();
+    expect(again.request_id).not.toBe(ID);
+  });
+
   const ENDED: Array<[string, Step[]]> = [
-    ["failed", [...SENT, move("github:sent", "failed", { reason: "secret_code" })]],
     ["closed", [stuck("accepted"), ["close_row", { state: "accepted", reason: "secret words" }]]],
   ];
   it.each(ENDED)("%s", async (_name, steps) => {
@@ -363,6 +401,34 @@ describe("#1108: the ledger is asked within limits", () => {
     expect(got).toBeNull();
   });
 
+  it("an id with a row is not counted, and still asked for in a flood", async () => {
+    const w = world();
+    await w.row(BUILDING);
+    for (let i = 0; i < LEDGER_READS_PER_WINDOW * 2; i++) {
+      vi.setSystemTime(T0 + i);
+      expect((await w.status()).run).toEqual(waiting("generate"));
+    }
+    // Nor can it be used to flood the ledger.
+    expect(w.lookups()).toBe(1);
+    const other = "theme-22222222-2222-4222-8222-222222222222";
+    for (let i = 0; i < LEDGER_READS_PER_WINDOW + 5; i++) await w.status(other);
+    expect(w.lookups()).toBe(1 + LEDGER_READS_PER_WINDOW);
+    vi.setSystemTime(T0 + FOUND_TTL_MS);
+    expect((await w.status()).run).toEqual(waiting("generate"));
+    expect(w.lookups()).toBe(2 + LEDGER_READS_PER_WINDOW);
+  });
+
+  it("a ledger that refuses is logged, and the run is looked up as before", async () => {
+    const logs: string[] = [];
+    const status = createRequestStatus({
+      fetch: (() => Promise.reject(new Error("not used"))) as unknown as typeof fetch,
+      themeRoute: () => async () => ({ status: 500, body: { ok: false } }),
+      log: (m) => logs.push(m),
+    });
+    expect(await status(ID, {} as Env)).toBeNull();
+    expect(logs).toEqual(["request ledger lookup failed: 500"]);
+  });
+
   it("a flood of ids stops reaching the Durable Object until the next window", async () => {
     const w = world();
     await w.row(BUILDING);
@@ -370,6 +436,7 @@ describe("#1108: the ledger is asked within limits", () => {
     for (let i = 0; i < LEDGER_READS_PER_WINDOW + 5; i++) await w.status(other);
     expect(w.lookups()).toBe(LEDGER_READS_PER_WINDOW);
     expect((await w.status()).run).toBeNull(); // today's answer, not an error
+    expect(w.logs.filter((l) => l.includes("read limit"))).toHaveLength(1);
     vi.setSystemTime(T0 + LEDGER_WINDOW_MS);
     expect((await w.status()).run).toEqual(waiting("generate"));
   });
