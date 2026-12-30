@@ -392,6 +392,48 @@ describe("the hand-over", () => {
     expect(w.builds()).toHaveLength(1);
     await sound("visible");
   });
+  it("a start whose answer was lost is not repeated while GitHub's list may be behind", async () => {
+    await w.take();
+    failA();
+    w.loseDispatch = true;
+    const began = () => w.runs1.find((r) => r.file === "theme-on-demand.yml")?.created_at;
+    const { settle } = w;
+    w.settle = async () => {
+      await settle();
+      const at = began();
+      w.hidden = new Set(
+        at !== undefined && Date.now() - at < 90_000 ? w.runs1.map((r) => r.id) : [],
+      );
+    };
+    const { runs } = w.hands.github;
+    w.deps.github = {
+      ...w.hands.github,
+      runs: (file, since) => {
+        const at = began();
+        if (at !== undefined && Date.now() - at < 90_000)
+          w.hidden = new Set(w.runs1.map((r) => r.id));
+        return runs(file, since);
+      },
+    };
+    await w.drive(engine);
+    expect(w.builds()).toHaveLength(1);
+    expect(await w.row()).toMatchObject({ state: "github:sent", run_id: expect.any(Number) });
+  });
+  it.each([
+    [`${THEMES}${SLUG}/lineage.json`, "visible", {}],
+    [`${THEMES}alphanet/lineage.json`, "alias", { alias_of: "alphanet" }],
+  ])("a late start reads develop once more: %s", async (path, end, fields) => {
+    await w.take();
+    failA();
+    // GitHub takes no start; meanwhile somebody else publishes.
+    w.deps.github = { ...w.hands.github, start: async () => false };
+    await w.drive(engine, { step: "hand-off-1", when: "after" });
+    expect(await state()).toBe("github:pending");
+    w.push({ [path]: "{}\n" });
+    await w.patrolUntilDone();
+    expect(await w.row()).toMatchObject({ state: end, ...fields });
+    expect(w.builds()).toEqual([]);
+  });
   it("a run the reception started without the ledger's answer is found and recorded", async () => {
     await w.take();
     await w.later(5 * MIN);
