@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — pipeline の Worker に、決まった形の組だけを起こす内部の入口 `RoutedRuns`（まだだれも呼ばない。Refs #1108）
+
+- service binding からだけ呼べる名前つきの entrypoint。URL は無く、結ぶ Worker もまだ無いので、依頼の扱いも本番も変わらない。できるのは、A と V の組を起こす・状態を見る・止める、の 3 つ。受けるのは依頼の ID・テーマ名・develop の commit と木の id だけで、ほかの欄があれば断る。
+- 止める操作は run を名指しし、slot に別の run があれば何もしない。1 日 10 組（UTC）を起こす前に数え、同じ依頼は 1 回だけ数える。上限の時間はこの入口の run だけ 20 分で、運用者の run は 90 分のまま。
+- `pipeline-deploy.yml` が、配る commit を Worker の var `PIPELINE_IMAGE_COMMIT` に書き、入口がそれを返す。
+- 運用者の `/api/pipeline/*` は今まで通り `PIPELINE_ENABLED` と token が要る。design 57 §19.9.6、D-57-51〜53。効くのは次の Container の配備から。
+
 ### Changed — 本番の公開の手順に、公開の前に全部のテストを流す段を足す（runbook だけ。Refs #1094）
 
 - 確かめだけと `apply` の間で、V が作ったファイルを T に載せた使い捨てのブランチで `tests.yml` を手で流す。差分が `plan.changed` と完全に同じで親が T だけのときだけ流し、`test`・`system` とも成功したときだけ `apply` の命令が送る。

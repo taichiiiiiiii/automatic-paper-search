@@ -287,7 +287,7 @@ describe("pipeline-deploy.yml stamps the deployed commit into the image build (#
     expect(idx("Stamp the deployed commit")).toBeLessThan(idx("Deploy paperpilot-pipeline"));
   });
 
-  it("adds build_vars.GIT_SHA = the sha to images.base and changes nothing else", () => {
+  it("adds build_vars.GIT_SHA and vars.PIPELINE_IMAGE_COMMIT = the sha and changes nothing else", () => {
     const { r, out } = runStamp(SHA);
     expect(r.status, r.stderr).toBe(0);
     const before = JSON.parse(stripComments(realConfig));
@@ -295,6 +295,10 @@ describe("pipeline-deploy.yml stamps the deployed commit into the image build (#
     expect(before.containers[0].images.base.build_vars).toBeUndefined();
     expect(after.containers[0].images.base.build_vars).toEqual({ GIT_SHA: SHA });
     delete after.containers[0].images.base.build_vars;
+    // #1108 (D-57-53): what RoutedRuns returns as the image's commit.
+    expect(before.vars).toEqual({});
+    expect(after.vars).toEqual({ PIPELINE_IMAGE_COMMIT: SHA });
+    after.vars = {};
     expect(after).toEqual(before);
     expect(out.match(/build_vars/g)).toHaveLength(1);
   });
@@ -320,6 +324,19 @@ describe("pipeline-deploy.yml stamps the deployed commit into the image build (#
       join(dir, "wrangler.pipeline.jsonc"),
       realConfig.replace('"build_context": "../.."', '"build_context": "../../x"'),
     );
+    const r = spawnSync("bash", ["-c", String(stamp.run)], {
+      cwd: dir,
+      env: { PATH: process.env.PATH ?? "", GIT_SHA: SHA },
+      encoding: "utf8",
+    });
+    expect(r.status).not.toBe(0);
+  });
+
+  it("#1108: fails when the vars anchor is missing instead of deploying without the commit", () => {
+    const dir = mkdtempSync(join(scratch, "stamp-"));
+    const reshaped = realConfig.replace('"vars": {}', '"vars": { "X": "1" }');
+    expect(reshaped).not.toBe(realConfig);
+    writeFileSync(join(dir, "wrangler.pipeline.jsonc"), reshaped);
     const r = spawnSync("bash", ["-c", String(stamp.run)], {
       cwd: dir,
       env: { PATH: process.env.PATH ?? "", GIT_SHA: SHA },

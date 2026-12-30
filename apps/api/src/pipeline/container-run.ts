@@ -192,6 +192,9 @@ export interface PipelineRunRecord {
    * and the alarm keeps watching (destroys a Container that comes up after
    * the stop) until the run's ceiling. */
   stoppedUnconfirmedAt?: number;
+  /** #1108: started by RoutedRuns (routed-runs.ts), for this request; its
+   * ceiling is PIPELINE_ROUTED_MAX_RUN_MS. Absent for an operator's run. */
+  routed?: { request_id: string };
 }
 
 /**
@@ -312,6 +315,8 @@ export interface RunStore {
  */
 export interface StartGate {
   starting: boolean;
+  /** #1108: the run being started (set and cleared with `starting`). */
+  runId?: string;
 }
 
 /**
@@ -559,10 +564,12 @@ export async function startPipelineRun(
   if (gate.starting) return { status: 409, body: { ok: false, error: "starting" } };
   if (container.running) return { status: 409, body: { ok: false, error: "already_running" } };
   gate.starting = true;
+  gate.runId = spec.runId;
   try {
     return await startLocked(deps, spec);
   } finally {
     gate.starting = false;
+    delete gate.runId;
   }
 }
 
@@ -755,13 +762,11 @@ async function startLocked(
     ...(spec.gate !== undefined ? { gate: spec.gate } : {}),
     ...(verify !== undefined ? { verify } : {}),
     ...(prefetch ? { verifyWait: { polls: 0, peek_failures: 0 } } : {}),
+    ...(spec.routed !== undefined ? { routed: spec.routed } : {}),
   });
   // #1044 (prefetch): a waiting V's alarm also peeks A every PIPELINE_SETTLE_MS.
-  await store.setAlarm(
-    prefetch
-      ? Math.min(runCeiling({ startedAt, gate: spec.gate }), startedAt + PIPELINE_SETTLE_MS)
-      : runCeiling({ startedAt }),
-  );
+  const ceiling = runCeiling({ startedAt, gate: spec.gate, routed: spec.routed });
+  await store.setAlarm(prefetch ? Math.min(ceiling, startedAt + PIPELINE_SETTLE_MS) : ceiling);
   try {
     container.start({
       image,
@@ -1178,7 +1183,15 @@ export async function pipelineAlarm(deps: {
   return { ok: true, rescheduled: false };
 }
 
-/** Stops the Container (operator `stop`, or the hard-ceiling alarm). */
+/**
+ * Stops the Container (operator `stop`, or the hard-ceiling alarm).
+ *
+ * #1108: `onlyRunId` (RoutedRuns) names the run to stop. When the slot stores
+ * another run, or none, nothing of it is touched (`held: false`): a cleanup
+ * that arrives late must not end the next request's Container. The named
+ * runId is then consumed, so a start of it that is still on its way is refused
+ * (`run_id_used`) instead of running after its own stop.
+ */
 export async function stopPipelineRun(
   deps: {
     container: ContainerControl;
@@ -1188,13 +1201,21 @@ export async function stopPipelineRun(
     log?: (line: string) => void;
   },
   outcome: "stopped" | "timed_out",
-): Promise<{ ok: true; wasRunning: boolean } | { ok: false; error: "starting" }> {
+  onlyRunId?: string,
+): Promise<{ ok: true; wasRunning: boolean; held?: false } | { ok: false; error: "starting" }> {
   // L3: a start in progress has written its record and alarm but not yet
   // run the Container; ending that record now would leave the Container
   // about to start without its ceiling alarm. The operator retries.
   if (deps.gate.starting) return { ok: false, error: "starting" };
   const wasRunning = deps.container.running;
   const cur = await deps.store.get();
+  if (onlyRunId !== undefined && cur?.runId !== onlyRunId) {
+    if ((await deps.store.runIdConsumed?.(onlyRunId)) !== true)
+      await deps.store.consumeRunId?.(onlyRunId);
+    // A start that began meanwhile may be this run's: the caller asks again.
+    if (deps.gate.starting) return { ok: false, error: "starting" };
+    return { ok: true, wasRunning: false, held: false };
+  }
   const now = deps.now();
   // #906: open with no evidence its Container ever ran (it may still be
   // booting — `running: false` cannot tell): destroy() anyway, and keep an
