@@ -3,6 +3,7 @@
 // the patrol, (c) taken over while the old Workflow comes back late. In all of
 // them: at most one publish, one end, nothing left running.
 
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { V_SLOT } from "../../src/theme-route/publish.js";
 import {
@@ -14,6 +15,15 @@ import {
   type VisitorWorld,
 } from "./visitor-world.js";
 import { type Cut, Engine, idOf, MIN, T0, THEMES } from "./world.js";
+
+/** The list of taken-down themes, with this request's theme on it. */
+const BLOCK_LIST = "data/config/theme_suppressions.json";
+const BLOCKED = JSON.stringify({
+  schema: "paperpilot-theme-suppressions-v1",
+  suppressions: [
+    { slug_sha256: createHash("sha256").update(SLUG).digest("hex"), date: "2027-01-31" },
+  ],
+});
 
 let w: VisitorWorld;
 let engine: Engine;
@@ -420,16 +430,17 @@ describe("the hand-over", () => {
     expect(await w.row()).toMatchObject({ state: "github:sent", run_id: expect.any(Number) });
   });
   it.each([
-    [`${THEMES}${SLUG}/lineage.json`, "visible", {}],
-    [`${THEMES}alphanet/lineage.json`, "alias", { alias_of: "alphanet" }],
-  ])("a late start reads develop once more: %s", async (path, end, fields) => {
+    [`${THEMES}${SLUG}/lineage.json`, "{}\n", "visible", {}],
+    [`${THEMES}alphanet/lineage.json`, "{}\n", "alias", { alias_of: "alphanet" }],
+    [BLOCK_LIST, BLOCKED, "suppressed", {}],
+  ])("a late start reads develop once more: %s", async (path, content, end, fields) => {
     await w.take();
     failA();
     // GitHub takes no start; meanwhile somebody else publishes.
     w.deps.github = { ...w.hands.github, start: async () => false };
     await w.drive(engine, { step: "hand-off-1", when: "after" });
     expect(await state()).toBe("github:pending");
-    w.push({ [path]: "{}\n" });
+    w.push({ [path]: content });
     await w.patrolUntilDone();
     expect(await w.row()).toMatchObject({ state: end, ...fields });
     expect(w.builds()).toEqual([]);
@@ -449,6 +460,7 @@ describe("the hand-over", () => {
   it.each([
     [{ [`${THEMES}${SLUG}/lineage.json`]: "{}\n" }, "visible", {}],
     [{ [`${THEMES}alphanet/lineage.json`]: "{}\n" }, "alias", { alias_of: "alphanet" }],
+    [{ [BLOCK_LIST]: BLOCKED }, "suppressed", {}],
   ])("develop is read again right before it: %j", async (files, end, fields) => {
     await w.take();
     failA();
