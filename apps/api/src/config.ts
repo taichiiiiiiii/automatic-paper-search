@@ -38,6 +38,9 @@ export const PRODUCTION_GH_REF = "develop";
 // must use these exact key names.
 export const KV_KEY_ORIGIN_ALLOWLIST = "origin_allowlist"; // JSON array of exact origin strings
 export const KV_KEY_ACCEPTING = "accepting"; // exact string "true" to accept; anything else = paused
+// #1108 (design 57 §19.9.2, D-57-47): which route builds a new theme. JSON,
+// read by src/lib/theme-route.ts; missing or anything unexpected = GitHub.
+export const KV_KEY_THEME_ROUTE = "theme_route";
 
 // Free-text label an operator sets in the SAME KV namespace the Worker is
 // bound to (not a `vars` default) — so GET /api/health reflects what the

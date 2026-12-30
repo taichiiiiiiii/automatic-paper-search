@@ -25,7 +25,9 @@ import {
   QuotaCounter as ProductionQuotaCounter,
   productionInflightBackend,
   productionQuotaBackend,
+  productionThemeRouteBackend,
 } from "../../src/durable/quota-object.js";
+import type { RouteOp } from "../../src/lib/route-ledger.js";
 import type { Env } from "../../src/types.js";
 
 /**
@@ -110,6 +112,18 @@ export default {
       return json({ ok: true });
     }
 
+    // Test seam 4 (#1108): the route ledger's internal ops, which no public
+    // route offers, so its transactions run on the real SQLite storage.
+    if (url.pathname.startsWith("/__test/route/") && request.method === "POST") {
+      if (!env.QUOTA) return json({ ok: false }, 500);
+      const op = url.pathname.slice("/__test/route/".length) as RouteOp;
+      const answer = await productionThemeRouteBackend(env.QUOTA)(
+        op,
+        (await request.json()) as Record<string, unknown>,
+      );
+      return json(answer.body, answer.status);
+    }
+
     const ip = (await kv.get("test_client_ip")) ?? DEFAULT_CLIENT_IP;
     const headers = new Headers(request.headers);
     headers.set("cf-connecting-ip", ip);
@@ -124,6 +138,10 @@ export default {
       inflight: (e: Env) => {
         if (!e.QUOTA) throw new TypeError("QUOTA binding missing");
         return productionInflightBackend(e.QUOTA);
+      },
+      themeRoute: (e: Env) => {
+        if (!e.QUOTA) throw new TypeError("QUOTA binding missing");
+        return productionThemeRouteBackend(e.QUOTA);
       },
     });
     return app.fetch(forwarded, env);
