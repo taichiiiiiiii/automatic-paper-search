@@ -190,14 +190,70 @@ export interface GithubActionsRun {
   /** #457: coarse stage of a running run: queued | generate | check | publish. */
   stage?: string | null;
   status?: string;
-  conclusion?: string;
+  conclusion?: string | null;
   html_url?: string;
+  /** #1108: present (null = nothing to say) when the Worker answered from the
+   * request's own record instead of a run. */
+  notice?: string | null;
+  /** #1108: the published theme that covers the same subject. */
+  theme?: string;
 }
 
 export interface RunFailure {
   title: string;
   message: string;
   runUrl: string;
+}
+
+// ---- Notices of a request's own record (#1108, design 57 §19.9.9) --------
+
+export const REBUILDING_MESSAGE =
+  "作り直しています。通常より 10 分ほど長くかかります。このままお待ちください。";
+export const PUBLISH_STOPPED_MESSAGE =
+  "家系図はできましたが、サイトに出す準備で止まっています。運営者が確認します。もう一度依頼する必要はありません。";
+/** Stopped before the lineage was finished. */
+export const STOPPED_MESSAGE =
+  "処理の途中で止まっています。運営者が確認します。もう一度依頼する必要はありません。";
+export const SAME_THEME_MESSAGE = "同じ内容のテーマが公開されています。";
+/** Also the Worker's own text when it refuses the request (apps/api
+ * src/routes/themes.ts THEME_BLOCKED_MESSAGE). No reason is given. */
+export const NOT_PUBLIC_MESSAGE = "このテーマは現在公開していません。";
+
+/** What the panel says while it keeps waiting. `stopped`: nothing moves until
+ * the maintainer acts, so there is no bar and no estimate. */
+export interface WaitNotice {
+  message: string;
+  stopped: boolean;
+}
+
+/** The request ended, and asking again would not help: no retry button. */
+export type RequestEnd = { kind: "same_theme"; slug: string | null } | { kind: "not_public" };
+
+/** Whether the answer comes from the request's own record. After one such
+ * answer a plain run is only the Worker's fallback, and it must not end the
+ * wait: a failed run may stand beside a theme that is already on its way. */
+export function isOwnRecord(run: GithubActionsRun | null): boolean {
+  return run !== null && run.notice !== undefined;
+}
+
+export function waitNoticeFromRun(run: GithubActionsRun | null): WaitNotice | null {
+  switch (run?.notice) {
+    case "rebuilding":
+      return { message: REBUILDING_MESSAGE, stopped: false };
+    case "publish_stopped":
+      return { message: PUBLISH_STOPPED_MESSAGE, stopped: true };
+    case "stopped":
+      return { message: STOPPED_MESSAGE, stopped: true };
+    default:
+      return null;
+  }
+}
+
+export function requestEndFromRun(run: GithubActionsRun | null): RequestEnd | null {
+  if (run?.notice === "not_public") return { kind: "not_public" };
+  if (run?.notice !== "same_theme") return null;
+  const slug = typeof run.theme === "string" && SLUG_RE.test(run.theme) ? run.theme : null;
+  return { kind: "same_theme", slug };
 }
 
 /** Translates a GitHub Actions run summary into the failure-UI fields.
