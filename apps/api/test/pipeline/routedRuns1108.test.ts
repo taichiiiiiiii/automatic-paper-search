@@ -317,8 +317,9 @@ describe("#1108: RoutedRuns has no URL and nobody binds it", () => {
 
   it("with PIPELINE_ENABLED the operator's routes still need the token, and no path reaches the pair", async () => {
     const w = world({ PIPELINE_ENABLED: "1", PIPELINE_TOKEN: "operator-token" });
+    const refused: Record<string, string>[] = [{}, { authorization: "Bearer nope" }];
     for (const op of ["start", "status", "stop"])
-      for (const headers of [{}, { authorization: "Bearer nope" }]) {
+      for (const headers of refused) {
         const res = await worker.fetch(post(`/api/pipeline/${op}`, headers), w.env as never);
         expect(res.status, op).toBe(401);
       }
