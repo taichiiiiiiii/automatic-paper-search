@@ -246,6 +246,7 @@ describe("start and stop are repeated until settled", () => {
     const calls = w.calls.length;
     await w.patrol();
     expect(w.calls.slice(calls)).toEqual([]);
+    expect((await w.row(1)).epoch).toBe(1);
   });
 });
 

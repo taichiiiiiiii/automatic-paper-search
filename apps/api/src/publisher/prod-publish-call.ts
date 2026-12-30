@@ -159,7 +159,7 @@ function endLine(o: ProdPublishCallOutcome): string {
  * publish job.
  */
 export async function checkProdPublish(
-  deps: Omit<ProdPublishCallDeps, "prodBucket" | "audit" | "channels">,
+  deps: Omit<ProdPublishCallDeps, "prodBucket" | "audit">,
   body: ProdPublishInput,
 ): Promise<ProdPublishCallOutcome & { ok: false }> {
   let input: ProdPublishInput;

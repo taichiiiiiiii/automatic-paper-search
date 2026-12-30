@@ -68,6 +68,8 @@ describe("taking over", () => {
     later(10 * MIN - 1);
     await w.patrol();
     expect(await w.row(1)).toMatchObject({ epoch: 1, state: "building" });
+    // Not even asked for.
+    expect(w.logs).toEqual([]);
     later(1);
     await Promise.all([w.patrol(), w.patrol()]);
     expect(await w.row(1)).toMatchObject({ epoch: 2, state: "closed" });
@@ -116,6 +118,7 @@ describe("taking over", () => {
     const before = w.state.dump();
     await w.patrol();
     expect(w.state.dump()).toEqual(before);
+    expect(w.logs).toEqual([]);
     expect((await checkThemeRoute(w.ledger)).map((p) => p.key)).toEqual([
       "theme-route:open-too-long",
     ]);

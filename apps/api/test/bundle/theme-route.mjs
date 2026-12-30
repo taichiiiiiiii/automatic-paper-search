@@ -20,7 +20,12 @@ const outdir = process.argv[2];
 if (!outdir) throw new Error("usage: node theme-route.mjs <wrangler outdir>");
 const source = readFileSync(join(outdir, "index.js"), "utf8");
 // Not vacuous: the publish job and the dispatch of a theme build ARE in this bundle.
-for (const marker of ["prod_publish_other_item", "enqueue_container", "GH_WORKFLOW_FILE"])
+for (const marker of [
+  "prod_publish_other_item",
+  "enqueue_container",
+  "GH_WORKFLOW_FILE",
+  "publisher prod-publish apply: ",
+])
   assert.ok(source.includes(marker), `the bundle lacks '${marker}': this check tests nothing`);
 
 const dir = mkdtempSync(join(tmpdir(), "theme-route-"));
@@ -40,7 +45,8 @@ let clock = Date.parse("2027-02-01T09:00:00Z");
 Date.now = () => clock;
 let calls = [];
 const print = console.log;
-console.log = () => {};
+const logged = [];
+console.log = (...args) => logged.push(args.join(" "));
 
 const sha = (text) => createHash("sha1").update(text).digest("hex");
 const objects = new Map();
@@ -265,6 +271,11 @@ function onlyRehearsed() {
     else assert.equal(c.to, "pipeline");
   }
   assert.equal(jobs.size, 0, "the Publisher has a new row");
+  // The publish job says so before it does anything (prod-publish-call.ts `audit`).
+  assert.deepEqual(
+    logged.filter((l) => l.includes("prod-publish apply")),
+    [],
+  );
 }
 
 // ------------------------------------------------------------ the checks
