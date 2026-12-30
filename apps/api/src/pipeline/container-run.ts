@@ -1212,8 +1212,6 @@ export async function stopPipelineRun(
   if (onlyRunId !== undefined && cur?.runId !== onlyRunId) {
     if ((await deps.store.runIdConsumed?.(onlyRunId)) !== true)
       await deps.store.consumeRunId?.(onlyRunId);
-    // A start that began meanwhile may be this run's: the caller asks again.
-    if (deps.gate.starting) return { ok: false, error: "starting" };
     return { ok: true, wasRunning: false, held: false };
   }
   const now = deps.now();
