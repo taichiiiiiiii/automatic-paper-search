@@ -3,6 +3,9 @@
 // and close the breaker, mark a silent row as stuck, close a stuck row, release a
 // held canary: `release {request_id, tests_run_id}`, only when that GitHub run is
 // a green full test of exactly the version the row holds (theme-route/release.ts).
+// `pat_check {}` reads GitHub with GH_DISPATCH_PAT and changes nothing;
+// `pat_check {start_tests: true}` also starts tests.yml on develop, and can start
+// nothing else (theme-route/pat-check.ts).
 //
 // Gates, in order (each fails closed), with the Publisher's operator token (no
 // new secret):
@@ -14,11 +17,13 @@
 // ways to stop publishing (§19.9.6), and the breaker and the stuck rows must
 // stay reachable exactly then.
 //
-// The answers name slugs, so they are for the token's holder only. Nothing here
-// writes a log line.
+// The answers name slugs, so they are for the token's holder only. The one log line
+// is a short code for a release whose test run could not be read.
 
 import { contentTypeAllowed, readBoundedBody } from "../lib/bounded-body.js";
 import type { RouteOp, ThemeRouteBackend } from "../lib/route-ledger.js";
+import { readCode } from "../theme-route/github.js";
+import type { PatCheck } from "../theme-route/pat-check.js";
 import type { HeldVersion } from "../theme-route/release.js";
 import type { Env } from "../types.js";
 import { tokenMatches } from "./pacer.js";
@@ -36,11 +41,15 @@ export const OPERATOR_ROUTE_OPS = [
   "release",
 ] as const satisfies readonly RouteOp[];
 type OperatorOp = (typeof OPERATOR_ROUTE_OPS)[number];
+/** Not an op of the ledger: it never reaches it. */
+export const PAT_CHECK = "pat_check";
 
 export interface ThemeRouteDeps {
   themeRoute?: (env: Env) => ThemeRouteBackend;
   /** Why the test run does not release the version; null = it does. */
   releaseProblem?: (env: Env, version: HeldVersion, runId: number) => Promise<string | null>;
+  patCheck?: (env: Env, startTests: boolean) => Promise<PatCheck>;
+  log?: (message: string) => void;
 }
 
 export function createThemeRouteHandler(
@@ -49,7 +58,7 @@ export function createThemeRouteHandler(
   return async function handleThemeRoute(request, env, op) {
     const expected = env.PUBLISHER_TOKEN;
     if (
-      !OPERATOR_ROUTE_OPS.includes(op as OperatorOp) ||
+      !(op === PAT_CHECK || OPERATOR_ROUTE_OPS.includes(op as OperatorOp)) ||
       request.method !== (op === "state" ? "GET" : "POST") ||
       typeof expected !== "string" ||
       expected.length === 0
@@ -78,6 +87,7 @@ export function createThemeRouteHandler(
       }
       body = parsed as Record<string, unknown>;
     }
+    if (op === PAT_CHECK) return patCheck(body, env);
     try {
       if (!deps.themeRoute) throw new TypeError("no route ledger");
       const ledger = deps.themeRoute(env);
@@ -88,6 +98,19 @@ export function createThemeRouteHandler(
       return reply({ ok: false, error: "ledger_unavailable" }, 503);
     }
   };
+
+  async function patCheck(body: Record<string, unknown>, env: Env): Promise<Response> {
+    const keys = Object.keys(body);
+    const start = body.start_tests === true;
+    if (keys.length > (start ? 1 : 0)) return reply({ ok: false, error: "invalid_body" }, 400);
+    try {
+      if (!deps.patCheck) throw new TypeError("no check");
+      const answer = await deps.patCheck(env, start);
+      return reply({ ...answer }, answer.ok ? 200 : 503);
+    } catch {
+      return reply({ ok: false, error: "check_failed" }, 503);
+    }
+  }
 
   async function release(
     ledger: ThemeRouteBackend,
@@ -105,13 +128,16 @@ export function createThemeRouteHandler(
     if (seen.body.ok !== true) return reply(seen.body, seen.status);
     const row = seen.body.row as Partial<HeldVersion> & { state: string; epoch: number };
     const { state, epoch, t, version_id, manifest_key } = row;
-    if (state !== "verified" || !t || !version_id || !manifest_key)
-      return reply({ ok: false, error: "not_waiting", state }, 409);
+    // Epoch 2: the patrol took the row over, and it only ever hands it to GitHub.
+    if (state !== "verified" || epoch !== 1 || !t || !version_id || !manifest_key)
+      return reply({ ok: false, error: "not_waiting", state, epoch }, 409);
     let problem: string | null;
     try {
       if (!deps.releaseProblem) throw new TypeError("no release check");
       problem = await deps.releaseProblem(env, { t, version_id, manifest_key }, run_id as number);
-    } catch {
+    } catch (error) {
+      const log = deps.log ?? ((m: string) => console.log(m));
+      log(`theme-route release: tests_unreadable (${readCode(error)})`);
       return reply({ ok: false, error: "tests_unreadable" }, 503);
     }
     if (problem !== null) return reply({ ok: false, error: problem }, 409);

@@ -5,7 +5,7 @@
 
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { handOff } from "../../src/theme-route/handoff.js";
+import { handOff, ownRow } from "../../src/theme-route/handoff.js";
 import { V_SLOT } from "../../src/theme-route/publish.js";
 import {
   createVisitorWorld,
@@ -103,6 +103,8 @@ describe("a held canary (§19.9.8 condition 1)", () => {
     let seen: unknown;
     whenHeld("hold-3", async () => {
       expect(await state()).toBe("verified");
+      // What the 30 minutes count from (`release`).
+      expect((await w.row())!.started_at).toBe(w.a.run!.startedAt);
       expect(w.running()).toBe(0);
       expect(w.publishes()).toBe(0);
       expect(await release({ version_id: "another" })).toMatchObject({ error: "other_version" });
@@ -502,6 +504,21 @@ describe("the hand-over", () => {
     expect(w.builds()).toHaveLength(1);
     await sound("visible");
   });
+  it("the wait counts from the last start, not from the move", async () => {
+    await w.take();
+    failA();
+    w.searchDown = true;
+    await w.drive(engine, { step: "hand-off-4", when: "after" });
+    expect(await state()).toBe("github:pending");
+    expect(w.builds()).toEqual([]);
+    // More than 2 minutes after the move: the first start, and its answer is lost.
+    w.searchDown = false;
+    w.loseDispatch = true;
+    w.lagging(90_000);
+    await w.drive(engine);
+    expect(w.builds()).toHaveLength(1);
+    expect(await w.row()).toMatchObject({ state: "github:sent", run_id: expect.any(Number) });
+  });
   it("a start whose answer was lost is not repeated while GitHub's list may be behind", async () => {
     await w.take();
     failA();
@@ -664,7 +681,9 @@ describe("the site does not show it (§19.9.8)", () => {
         stuck: { reason: "pages_failed" },
       });
       expect(w.started("pages.yml")).toBe(2);
-      expect(w.alerts.join()).toContain("pages_failed");
+      // One alert, with both words of it.
+      expect(w.alerts).toHaveLength(1);
+      expect(w.alerts[0]).toContain("`pages_failed_twice`、`stuck: pages_failed`");
       expect(
         (
           await w.ledger("take", {
@@ -682,6 +701,35 @@ describe("the site does not show it (§19.9.8)", () => {
       expect(await state()).toBe("visible");
     },
   );
+  it.each(cases)("green, but nothing deployed: one re-run (alone: %s)", async (alone) => {
+    await w.take();
+    w.results["pages.yml"] = ["stale"];
+    await w.drive(engine, alone ? { step: "apply-1", when: "after" } : undefined);
+    await w.patrolUntilDone();
+    expect(w.started("pages.yml")).toBe(2);
+    await sound("visible");
+    expect((await w.ledger("breaker")).body.breaker).toBe("closed");
+  });
+  it("green, and the site is 3 minutes behind: no re-run", async () => {
+    await w.take();
+    const done = () => w.runs1.find((r) => r.file === "pages.yml" && r.conclusion === "success");
+    w.deps.onSite = async (slug) =>
+      w.site.has(slug) && Date.now() - (done()?.updated_at ?? Date.now()) >= 3 * MIN;
+    expect(await w.drive(engine)).toEqual({ outcome: "visible" });
+    expect(w.started("pages.yml")).toBe(1);
+  });
+  it.each(cases)("green twice without a deploy: no third run, stuck (alone: %s)", async (alone) => {
+    await w.take();
+    w.results["pages.yml"] = Array(9).fill("stale");
+    await w.drive(engine, alone ? { step: "apply-1", when: "after" } : undefined);
+    for (let i = 0; i < 9; i += 1) {
+      await w.later(5 * MIN);
+      await w.patrol();
+    }
+    expect(w.started("pages.yml")).toBe(2);
+    expect(await w.row()).toMatchObject({ state: "committed", stuck: { reason: "not_visible" } });
+    expect(w.alerts).toHaveLength(1);
+  });
   it.each(cases)("30 minutes and still not there (alone: %s)", async (alone) => {
     await w.take();
     w.hands.onSite = async () => false;
@@ -759,6 +807,19 @@ describe("the end of the Publisher's request", () => {
     expect(w.builds()).toHaveLength(1);
     expect(w.a.starts).toHaveLength(1);
   });
+  it("tries used up: the row keeps the last code, and it is not `other`", async () => {
+    await w.take();
+    await w.drive(engine, { step: "ledger-applying", when: "after" });
+    w.gh.faults = [{ method: "POST", path: /git\/trees$/, status: 500, times: 99 }];
+    await w.drive(engine);
+    expect(await w.row()).toMatchObject({
+      handoff: { from: "applying", reason: "publish_failed", detail: "github_500" },
+    });
+    expect((await w.ledger("breaker")).body.breaker).toBe("closed");
+    w.gh.faults = [];
+    await w.patrolUntilDone();
+    await sound("visible");
+  });
   it("a refusal of the proof is told at once, not after three", async () => {
     // On both sides: the breaker here, the Publisher's own finding there.
     await w.take();
@@ -790,6 +851,41 @@ describe("after it is on the site", () => {
     await w.drive(engine);
     expect(w.builds()).toEqual([{ theme: "Alpha Net", ...inputs }]);
   });
+  it("a follow-up whose answer was lost is not started again while the list is behind", async () => {
+    fresh({ nodes: 10 });
+    await w.take();
+    w.loseDispatch = true;
+    w.lagging(90_000);
+    expect(await w.drive(engine)).toEqual({ outcome: "visible" });
+    expect(w.builds()).toHaveLength(1);
+    expect(await w.row()).toMatchObject({ marks: { after: expect.any(Number) } });
+  });
+  it("nor when the Workflow is cut right after the start", async () => {
+    fresh({ nodes: 10 });
+    await w.take();
+    w.lagging(90_000);
+    expect(await w.drive(engine, { step: "after-rebuild", when: "after" })).toBe("cut");
+    await w.later(30_000);
+    expect(await w.drive(engine)).toEqual({ outcome: "visible" });
+    expect(w.builds()).toHaveLength(1);
+  });
+  it("a follow-up GitHub did not take is started by the next try", async () => {
+    fresh({ nodes: 10 });
+    await w.take();
+    let refused = 0;
+    const { start } = w.hands.github;
+    w.deps.github = {
+      ...w.hands.github,
+      start: async (file, inputs) => {
+        if (file !== "theme-on-demand.yml" || refused > 0) return start(file, inputs);
+        refused += 1;
+        return false;
+      },
+    };
+    await w.drive(engine);
+    expect(refused).toBe(1);
+    expect(w.builds()).toHaveLength(1);
+  });
   it("the full tests fail: the breaker opens; a cancelled run does not count", async () => {
     await w.take();
     w.results["tests.yml"] = ["failure"];
@@ -799,12 +895,39 @@ describe("after it is on the site", () => {
     await w.take();
     w.results["tests.yml"] = ["cancelled"];
     await w.drive(engine);
-    expect(w.alerts).toEqual([]);
+    // Not a failure, but nobody knows: told by the Workflow, and not again by the patrol.
+    expect(w.alerts).toHaveLength(1);
+    for (let i = 0; i < 4; i += 1) {
+      await w.later(5 * MIN);
+      await w.patrol();
+    }
+    expect(w.alerts).toHaveLength(1);
+    expect(w.alerts[0]).toContain("結果が分かりません");
+    expect((await w.ledger("breaker")).body.breaker).toBe("closed");
   });
+  it.each([
+    ["success", "closed", []],
+    ["failure", "open", [expect.stringContaining("tests_failed_after_publish")]],
+    ["cancelled", "closed", [expect.stringContaining("結果が分かりません")]],
+  ])(
+    "the Workflow died while it waited for them (%s): the patrol looks",
+    async (result, breaker, alerts) => {
+      await w.take();
+      w.results["tests.yml"] = [result as string];
+      expect(await w.drive(engine, { step: "tests-1", when: "before" })).toBe("cut");
+      for (let i = 0; i < 12; i += 1) {
+        await w.later(5 * MIN);
+        await w.patrol();
+      }
+      expect(w.alerts).toEqual(alerts);
+      expect((await w.ledger("breaker")).body.breaker).toBe(breaker);
+      expect(w.started("tests.yml")).toBe(1);
+    },
+  );
   it("the Workflow died first: the owner is told once that this part is missing", async () => {
     await w.take();
     await w.drive(engine, { step: "after-row", when: "before" });
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
       await w.later(5 * MIN);
       await w.patrol();
     }
@@ -822,5 +945,18 @@ it("closing the breaker is told once, and only when the opening was", async () =
   expect(w.alerts).toHaveLength(2);
   expect(w.alerts[1]).toContain("閉じました");
   expect(w.alerts[1]).not.toContain("private");
+  // `note` never opens an issue (alert.yml).
+  expect(w.alertKinds).toEqual(["problem", "note"]);
   expect(ENDED).toContain("closed");
+});
+
+it("a row is its owner's only while the epoch is his (the survivor of the #1118 mutations)", async () => {
+  await w.take();
+  expect(await ownRow(w.hands, w.params)).toMatchObject({ state: "accepted", epoch: 1 });
+  await w.later(10 * MIN);
+  const { heartbeat_at } = (await w.row()) as { heartbeat_at: number };
+  const seen = { request_id: ID, epoch: 1, state: "accepted", heartbeat_at };
+  expect((await w.ledger("takeover", seen)).body).toMatchObject({ epoch: 2 });
+  expect(await ownRow(w.hands, w.params)).toBeNull();
+  expect(await ownRow(w.hands, { ...w.params, epoch: 2 })).toMatchObject({ epoch: 2 });
 });

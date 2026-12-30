@@ -12,8 +12,9 @@ export const TOLD_COOLDOWN_MS = 6 * 60 * 60_000;
 
 export interface AlertDeps {
   ledger: ThemeRouteBackend;
-  /** Starts alert.yml with this summary; true when GitHub took it. */
-  alert: (summary: string) => Promise<boolean>;
+  /** Starts alert.yml with this summary; true when GitHub took it. `note`: a
+   * comment on the open issue if there is one; it never opens or closes one. */
+  alert: (summary: string, status?: "problem" | "note") => Promise<boolean>;
   /** CONFIG_KV: not the ledger's Durable Object, so it answers when that fails. */
   kv: WatchdogKv;
   log: (line: string) => void;
@@ -53,6 +54,7 @@ export async function tellBreaker(deps: AlertDeps, body?: Record<string, unknown
         ? "- 【運用】新しいテーマを Cloudflare で作る経路の遮断器が開いています。訪問者の依頼は GitHub の経路で受けます。" +
             `${publicReasons(breaker)}詳しくは GET /api/theme-route/state（番号 ${seq}）。`
         : `- 【運用】新しいテーマを Cloudflare で作る経路の遮断器を、運用者が閉じました（番号 ${seq}）。`,
+      state.alert_due === true ? "problem" : "note",
     );
     if (!sent) {
       deps.log("theme-route patrol: alert.yml not started, next round");

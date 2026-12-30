@@ -38,6 +38,7 @@ export interface AppDeps {
   themeRoute?: (env: Env) => ThemeRouteBackend;
   visitorRoute?: ThemesPostDeps["visitorRoute"];
   releaseProblem?: ThemeRouteDeps["releaseProblem"];
+  patCheck?: ThemeRouteDeps["patCheck"];
   rehearsal?: (env: Env) => RehearsalBindings;
   pacer?: (env: Env) => PacerBackend;
   publisher?: (env: Env) => PublisherBackend;
@@ -61,6 +62,8 @@ export function createApp(deps: AppDeps) {
   const handleThemeRoute = createThemeRouteHandler({
     themeRoute: deps.themeRoute,
     releaseProblem: deps.releaseProblem,
+    patCheck: deps.patCheck,
+    log: deps.log,
   });
   const handleRehearsal = createRehearsalHandler({
     rehearsal: deps.rehearsal,

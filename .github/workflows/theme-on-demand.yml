@@ -36,8 +36,9 @@ on:
       new_only:
         description: >-
           #1108: publish only a theme develop does not have yet; when it has
-          it, the run ends green and writes nothing (a re-run ends red). No
-          caller sets it yet.
+          it, the run ends green and writes nothing (a re-run ends red). Set by
+          the Worker for a request that has left, or passed by, the
+          Cloudflare route, and when its request ledger does not answer.
         required: false
         default: false
         type: boolean

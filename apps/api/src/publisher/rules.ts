@@ -882,9 +882,10 @@ function setRequestStatus(
  * their digests do not fit together, or a run is used twice). Also told for a
  * request that goes on to GitHub: it says something is wrong with the route, not
  * with one theme. An expired request and one that failed before are ordinary.
+ * Every code of this file is on one side or the other in handOver1108.test.ts.
  */
 export const PROOF_REFUSAL_RE =
-  /^prod_publish:(?:verify_(?!request_expired$|request_failed$)|verdict_|object_|manifest_invalid$|replay_release$|too_large$)/;
+  /^prod_publish:(?:verify_(?!request_(?:expired|failed)(?::|$))|verdict_|object_|gate_|aggregate_|(?:manifest_invalid|replay_release|too_large|parent_is_not_base_tip|bad_verify_provenance|container_verdict_unprotected|allow_list|ref_guard|version_changed|release_drops_file)(?::|$))/;
 
 /** #1108: this end calls no operator: GitHub builds the theme next. */
 function goesOn(
@@ -1237,7 +1238,14 @@ function finish(
   item.lease_until = null;
 }
 
-function backToPending(s: PublisherState, item: QueueItem, now: number, outcome: string): void {
+/** `code`: why this attempt went back, when the job said it: the last one ends the request. */
+function backToPending(
+  s: PublisherState,
+  item: QueueItem,
+  now: number,
+  outcome: string,
+  code?: string,
+): void {
   item.lease_id = null;
   item.lease_until = null;
   item.claim_epoch = null;
@@ -1265,9 +1273,10 @@ function backToPending(s: PublisherState, item: QueueItem, now: number, outcome:
       markRollbackStuck(s, item, now, `${outcome}: attempts exhausted`);
       return;
     }
-    if (!goesOn(s, item, outcome))
-      alert(s, now, "job_failed", item.channel, `${item.kind} ${item.item_id}: ${outcome}`);
-    if (item.kind === "publish") failRequest(s, item, now, `${outcome}:attempts_exhausted`);
+    const why = `${code ?? outcome}:attempts_exhausted`;
+    const what = `${item.kind} ${item.item_id}: ${outcome}${code ? ` (${code})` : ""}`;
+    if (!goesOn(s, item, why)) alert(s, now, "job_failed", item.channel, what);
+    if (item.kind === "publish") failRequest(s, item, now, why);
     if (item.kind === "rollback") markRollbackStuck(s, item, now);
     return;
   }
@@ -3594,7 +3603,8 @@ export interface DoneRequest {
    * pointer stays on Vp with the hold, the operator is told.
    */
   refused?: Array<{ path: string; reason: string }>;
-  /** For `failed` gate results: `{slug|null, gate, detail}` (§6). */
+  /** For `failed` gate results: `{slug|null, gate, detail}` (§6). On a publish's
+   * `retry` its `gate` is kept when that was the last attempt (#1108). */
   failure?: { slug: string | null; gate: string; detail?: string };
 }
 
@@ -3792,7 +3802,8 @@ export function done(
           if (v.state === "built") v.state = "abandoned";
         }
       }
-      backToPending(s, item, now, "retry");
+      const gate = item.kind === "publish" ? req.failure?.gate : undefined;
+      backToPending(s, item, now, "retry", typeof gate === "string" ? clip(gate) : undefined);
       return ok({ state: item.state });
     }
     case "failed": {

@@ -20,13 +20,14 @@ on:
   workflow_dispatch:
     inputs:
       status:
-        description: "problem = open/comment the watchdog issue; resolved = comment and close it"
+        description: "problem = open/comment the watchdog issue; resolved = comment and close it; note = only comment on an open one (#1108)"
         required: true
         default: problem
         type: choice
         options:
           - problem
           - resolved
+          - note
       summary:
         description: "Markdown summary from the Worker watchdog"
         required: true
@@ -67,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$STATUS" in
-            problem|resolved) ;;
+            problem|resolved|note) ;;
             *) echo "::error::unknown status"; exit 1 ;;
           esac
           case "$CHANNEL" in
@@ -108,6 +109,8 @@ jobs:
           fi
           if [ -n "$num" ]; then
             gh issue comment "$num" --body-file "$body"
+          elif [ "$STATUS" = note ]; then
+            echo "no open $label issue; nothing to note"
           else
             gh label create "$label" --color B60205 --description "$description" --force
             gh issue create --title "$title" --label "$label" --body-file "$body"

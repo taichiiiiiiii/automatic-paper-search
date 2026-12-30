@@ -1,7 +1,7 @@
 // #1108 (design 57 §19.9.2): the `theme_route` key. Anything that is not
 // exactly one of the three forms reads as `github`.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RouteReply, ThemeRouteBackend } from "../../src/lib/route-ledger.js";
 import { parseThemeRoute, readThemeRoute, takeThemeRoute } from "../../src/lib/theme-route.js";
 
@@ -44,6 +44,20 @@ describe("readThemeRoute", () => {
       },
     };
     expect(await readThemeRoute(down)).toEqual({ setting: GITHUB, key: "unreadable" });
+  });
+
+  it("a KV that never answers is github after 2 seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      const answer = vi.fn();
+      readThemeRoute({ get: () => new Promise<never>(() => {}) }).then(answer);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(answer).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answer).toHaveBeenCalledWith({ setting: GITHUB, key: "unreadable" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   const eleven = JSON.stringify(Array.from({ length: 11 }, (_, i) => `s${i}`));

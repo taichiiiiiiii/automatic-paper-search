@@ -9,6 +9,7 @@
 
 import type { GitHubReader } from "../publisher/commit-client.js";
 import type { ReleaseBucket } from "../publisher/shadow-build.js";
+import { Unreadable } from "./github.js";
 
 export interface HeldVersion {
   t: string;
@@ -17,7 +18,7 @@ export interface HeldVersion {
 }
 const JOBS = ["system", "test"];
 
-/** null = yes; else a code. Throws when something can not be read. */
+/** null = yes; else a code. Throws when something can not be read (github.ts `readCode`). */
 export async function releaseProblem(
   deps: { github: GitHubReader; bucket: Pick<ReleaseBucket, "get"> },
   version: HeldVersion,
@@ -41,14 +42,14 @@ export async function releaseProblem(
   if (commit.parents.join() !== version.t) return "tests_other_base";
 
   const object = await deps.bucket.get(version.manifest_key);
-  if (object === null) throw new Error("the version's manifest is missing");
+  if (object === null) throw new Unreadable("manifest_missing");
   const manifest = JSON.parse(await object.text()) as {
     version_id?: unknown;
     base_tip?: unknown;
     files?: Record<string, { git_blob?: unknown }>;
   };
   if (manifest.version_id !== version.version_id || manifest.base_tip !== version.t)
-    throw new Error("the version's manifest is another one");
+    throw new Unreadable("manifest_of_another");
   const expected = await blobsOf(read, (await github.commit(version.t)).tree);
   for (const [path, file] of Object.entries(manifest.files ?? {}))
     expected.set(path, `100644 ${file.git_blob}`);
@@ -59,12 +60,12 @@ export async function releaseProblem(
 }
 
 /** Every file of a tree: path -> mode and blob. */
-async function blobsOf(
+export async function blobsOf(
   read: (path: string) => Promise<Record<string, unknown>>,
   tree: string,
 ): Promise<Map<string, string>> {
   const { tree: items, truncated } = await read(`/git/trees/${tree}?recursive=1`);
-  if (!Array.isArray(items) || truncated === true) throw new Error("tree: not complete");
+  if (!Array.isArray(items) || truncated === true) throw new Unreadable("tree_incomplete");
   return new Map(
     (items as { path: string; type: string; mode: string; sha: string }[])
       .filter((i) => i.type !== "tree")

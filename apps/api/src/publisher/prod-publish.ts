@@ -634,7 +634,8 @@ async function runClaimed(
     if (d.body.state === "failed") return "failed";
     return d.body.state === "done" ? "published" : asked;
   };
-  /** The item's end. `failed` fails the request with one `job_failed` alert naming the code. */
+  /** The item's end. `failed`, or a `retry` that was the last attempt, fails the
+   * request with one `job_failed` alert naming the code. */
   const end = async (
     outcome: "retry" | "failed",
     error: string,
@@ -643,9 +644,7 @@ async function runClaimed(
     const d = await call(publisher, "done", {
       lease_id: job.lease,
       outcome,
-      ...(outcome === "failed"
-        ? { failure: { slug, gate: `prod_publish:${error}`, ...(detail ? { detail } : {}) } }
-        : {}),
+      failure: { slug, gate: `prod_publish:${error}`, ...(detail ? { detail } : {}) },
     });
     log(`publisher prod-publish: ${job.item.item_id} ${outcome} (${error})`);
     return {

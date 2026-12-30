@@ -106,7 +106,8 @@ export function createVisitorWorld(opts: { nodes?: number; truncated?: boolean }
     /** The run list answers 500 / leaves these ids out. */
     searchDown: false,
     hidden: new Set<number>(),
-    /** What the next runs of a workflow end with; default success. */
+    /** What the next runs of a workflow end with; default success. `stale`: a
+     * pages.yml run that is green and deployed nothing. */
     results: { "pages.yml": [], "tests.yml": [], "theme-on-demand.yml": [] } as Record<
       string,
       string[]
@@ -183,7 +184,8 @@ export function createVisitorWorld(opts: { nodes?: number; truncated?: boolean }
     run.updated_at = Date.now();
     if (run.file === "theme-on-demand.yml") run.conclusion = build(run);
     else run.conclusion = w.results[run.file]?.shift() ?? "success";
-    if (run.file === "pages.yml" && run.conclusion === "success" && has(run.head_sha))
+    if (run.conclusion === "stale") run.conclusion = "success";
+    else if (run.file === "pages.yml" && run.conclusion === "success" && has(run.head_sha))
       w.site.add(SLUG);
   };
 
@@ -448,7 +450,7 @@ export function createVisitorWorld(opts: { nodes?: number; truncated?: boolean }
     fetch: fetchImpl,
     now: Date.now,
     onSite: async (slug: string) => w.site.has(slug),
-    tell: () => tellBreaker({ ledger, alert: (s) => alert(s), kv: base.patrolDeps.kv, log }),
+    tell: () => tellBreaker({ ledger, alert: (...a) => alert(...a), kv: base.patrolDeps.kv, log }),
     alert,
     log,
   };
@@ -528,6 +530,18 @@ export function createVisitorWorld(opts: { nodes?: number; truncated?: boolean }
         .reverse()
         .filter((r) => r.file === "theme-on-demand.yml")
         .map((r) => r.inputs),
+    /** GitHub's list shows a run only this long after its start. */
+    lagging: (ms: number) => {
+      deps.github = {
+        ...hands.github,
+        runs: (file, since) => {
+          w.hidden = new Set(
+            w.runs1.filter((r) => Date.now() - r.created_at < ms).map((r) => r.id),
+          );
+          return hands.github.runs(file, since);
+        },
+      };
+    },
     started: (file: RouteWorkflow) => w.runs1.filter((r) => r.file === file).length,
     drive: (engine: Engine, cut?: Cut) => {
       engine.onSleep = () => w.settle();
