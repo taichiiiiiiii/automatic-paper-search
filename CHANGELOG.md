@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — develop にもうあるテーマを二重に公開しない入力 `new_only` と、公開を止めるテーマの一覧（どちらもまだ使っていない。Refs #1108 #1091）
+
+- `theme-on-demand.yml` の入力 `new_only`（既定 false）。true なら、develop にそのテーマ（ディレクトリか `themes-manifest.json` の行）があるとき、何も書かずに成功で終わる。生成の前と、promote の各回で先端を取り直した直後に見る。目録が読めなければ「無い」とせず失敗にする。`cpu-retry` は引き継ぎ、2 つの追いかけ（`expand-`・`arxiv-rebuild-`）には渡さない。今は、だれも渡さない。
+- `data/config/theme_suppressions.json`（空）。slug の sha256 と日付だけの一覧で、載ったテーマとその別名を、受付（Worker に同梱）・promote・Cloudflare の公開の直前（どちらも develop の先端）で断る。読めなければ公開しない。足し方は `data/README.md`。
+- 入力が無く一覧が空なら、生成・公開・受付の答えは今と同じ。テーマの名前の規則は `@paperpilot/core/theme-names` の 1 か所にまとめた。
+- 関門のコードの組が変わるので、次に Container で公開する前に Container の配備が要る。
+
 ### Changed — 本番の公開の手順に、公開の前に全部のテストを流す段を足す（runbook だけ。Refs #1094）
 
 - 確かめだけと `apply` の間で、V が作ったファイルを T に載せた使い捨てのブランチで `tests.yml` を手で流す。差分が `plan.changed` と完全に同じで親が T だけのときだけ流し、`test`・`system` とも成功したときだけ `apply` の命令が送る。

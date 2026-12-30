@@ -9,7 +9,13 @@
  * can tell it from a visitor run, exactly like the arxiv-rebuild follow-up.
  */
 import { describe, expect, it } from "vitest";
-import { jobsOf, readWorkflow, readWorkflowRawText, type YamlDoc } from "./helpers.js";
+import {
+  jobsOf,
+  readWorkflow,
+  readWorkflowRawText,
+  withoutNewOnlyGuard,
+  type YamlDoc,
+} from "./helpers.js";
 
 const doc = readWorkflow("theme-on-demand.yml");
 const jobs = Object.fromEntries(jobsOf(doc)) as Record<string, YamlDoc>;
@@ -29,8 +35,8 @@ describe("theme-on-demand.yml quick-then-upgrade (R2-49)", () => {
   it("builds quick (auto-expand) unless expand, and expanded (depth 2) only when expand", () => {
     const quick = stepNamed("Generate theme lineage");
     const expanded = stepNamed("Generate expanded theme lineage");
-    expect(quick.if).toBe("inputs.expand != true");
-    expect(expanded.if).toBe("inputs.expand == true");
+    expect(withoutNewOnlyGuard(quick.if)).toBe("inputs.expand != true");
+    expect(withoutNewOnlyGuard(expanded.if)).toBe("inputs.expand == true");
     expect(quick.run).toContain("--auto-expand --defer-sparse-expansion");
     // #606: a theme published at depth 2 is rebuilt at depth 2 directly.
     expect(quick.run).toContain("--match-published");

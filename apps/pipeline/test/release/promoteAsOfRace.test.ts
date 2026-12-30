@@ -123,6 +123,11 @@ function seedWorld(tipAsOf: string): World {
     join(seedDir, "data/config/lineage-audit-fixtures-v1.json"),
     '{"collections": []}\n',
   );
+  // #1108: promote reads the tip's block list; an empty one changes nothing.
+  writeFileSync(
+    join(seedDir, "data/config/theme_suppressions.json"),
+    '{"schema":"paperpilot-theme-suppressions-v1","suppressions":[]}\n',
+  );
   mkdirSync(join(seedDir, THEMES, "existing-theme"), { recursive: true });
   writeFileSync(join(seedDir, PUB, "conferences.json"), "[]\n");
   writeFileSync(

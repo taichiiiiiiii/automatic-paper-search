@@ -77,6 +77,12 @@ const theme = (slug: string, name = "lineage.json") =>
   `${SERVED_REPO_PREFIX}themes/${slug}/${name}`;
 const ALPHA = theme("alpha");
 const ALIASES = "data/config/theme_aliases.json";
+const SUPPRESSIONS = "data/config/theme_suppressions.json";
+const blockList = (...slugs: string[]) =>
+  JSON.stringify({
+    schema: "paperpilot-theme-suppressions-v1",
+    suppressions: slugs.map((s) => ({ slug_sha256: sha256(s), date: "2026-12-30" })),
+  });
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 const gitBlob = (s: string) =>
@@ -187,6 +193,8 @@ function seed(
     /** T's `themes-manifest.json`; `ALIASES`: null = the file is not there. */
     manifest?: string;
     aliases?: string | null;
+    /** `SUPPRESSIONS` (default empty); null = the file is not there. */
+    suppressions?: string | null;
   } = {},
 ) {
   const vAlpha = opts.alpha ?? { [ALPHA]: lineage(3, 2) };
@@ -199,9 +207,11 @@ function seed(
   };
   const aliases: Record<string, string> =
     opts.aliases === null ? {} : { [ALIASES]: opts.aliases ?? "{}\n" };
+  const suppressions: Record<string, string> =
+    opts.suppressions === null ? {} : { [SUPPRESSIONS]: opts.suppressions ?? blockList() };
   T = gh.seedCommit(
     [],
-    { ...tFiles, ...aliases, ...opts.unserved },
+    { ...tFiles, ...aliases, ...suppressions, ...opts.unserved },
     { date: iso(A_START - 10 * MIN) },
   );
   gh.refs.set("heads/develop", T);
@@ -1164,6 +1174,67 @@ describe("#1067 before the drill: nor another name of a theme develop has", () =
     });
     expect(out).toMatchObject({ error: "theme_alias_published", item_outcome: "failed" });
     expect(refWrites()).toEqual([]);
+  });
+});
+
+describe("#1108 (design 57 §19.9.10): nor a theme on the block list", () => {
+  beforeEach(() => newDo(OPEN));
+  const FILE = "theme_suppressions.json";
+  const fresh = (opts: Parameters<typeof seed>[0]) => {
+    storage = memoryState();
+    newDo(OPEN);
+    seed(opts);
+  };
+  const refused = async (error: string, detail: string) => {
+    const told = { ok: false, error, detail };
+    expect(await openCall(body())).toMatchObject({ ...told, stage: "dry_run" });
+    const out = await openCall(body({ apply: true }));
+    expect(out).toMatchObject({ ...told, stage: "job", item_outcome: "failed" });
+    expect(repoWrites()).toEqual([]);
+    expect(prod.calls).toEqual([]);
+  };
+
+  it("at T: the slug itself, its plural, or an alias of it; the detail names the file only", async () => {
+    fresh({ suppressions: blockList("alpha") });
+    await refused("theme_suppressed", FILE);
+    fresh({ suppressions: blockList("alphas") });
+    await refused("theme_suppressed", FILE);
+    fresh({ suppressions: blockList("gamma-ray"), aliases: '{"Gamma Ray":["Alpha"]}' });
+    await refused("theme_suppressed", FILE);
+    // Published under another name AND listed: refused as listed, not pointed to the other name.
+    fresh({ suppressions: blockList("alpha"), aliases: '{"alpha":["beta"]}' });
+    await refused("theme_suppressed", FILE);
+  });
+
+  it("another theme on the list is no reason", async () => {
+    seed({ suppressions: blockList("gamma") });
+    expect(await openCall(body({ apply: true }))).toMatchObject({ ok: true });
+  });
+
+  it("missing or malformed: nothing is published", async () => {
+    fresh({ suppressions: null });
+    await refused("theme_tree_unreadable", `no ${FILE}`);
+    for (const suppressions of ["{", "[]", "{}", blockList("x").replace('"date"', '"slug"')]) {
+      fresh({ suppressions });
+      await refused("theme_tree_unreadable", FILE);
+    }
+  });
+
+  it("read again at develop's tip right before the update: listed or unreadable sends none", async () => {
+    for (const [content, error] of [
+      [blockList("alpha"), "theme_suppressed"],
+      ["{", "theme_tree_unreadable"],
+    ] as const) {
+      fresh({});
+      const out = await openCall(body({ apply: true }), {
+        between: (step) => {
+          if (step === "prepared")
+            gh.refs.set("heads/develop", gh.seedCommit([T], { [SUPPRESSIONS]: content }));
+        },
+      });
+      expect(out).toMatchObject({ ok: false, error, item_outcome: "failed" });
+      expect(refWrites()).toEqual([]);
+    }
   });
 });
 
