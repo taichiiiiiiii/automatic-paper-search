@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — データや評価だけの違い・「できない」という断りを「対比」にしない（TransH → TransR など。Refs #1123）
+
+- 「our data set is …, different from the ones in [X], the evaluation results cannot be compared」のように、違うのがデータセットや評価の条件だけの文と、「While we do not have the computational resources … to run the full experiment from [X], we believe …」のように、実験ができないことを断るだけの文を、「対比」の根拠にしない。同じ文に手法の違いも書いてあれば、今までどおり「対比」のまま。
+- 公開中の 21 テーマと学会の家系図で変わる線は 1 本（Knowledge Graph Embedding の TransH → TransR が「引用」になる）。弱い → 強いは 0。公開中の線は、Knowledge Graph Embedding の作り直しで直る。
+- 「Unlike ByteNet, we … because … [11]」の [11] が ByteNet 自身の論文で、題に名前が無い時、要旨に名前があれば「対比」のまま残す。公開中で変わる線は無い。
+- 関門のコードの組が変わるので、マージの後に Container の配備が要る（設計 41 R2-89）。
+
 ### Changed — 家系図の依頼の目安を「10〜15 分」に（Refs #1108）
 
 - 入力欄の説明・受付のメッセージ・待つ画面の目安を「多くの場合 8〜12 分」から「多くの場合 10〜15 分」にした。依頼から見えるまでの実測は、GitHub の経路が 10 分 57 秒と 11 分 30 秒（新しい分野の最近の 2 件）、Cloudflare の経路が 11 分 47 秒・13 分 7 秒・14 分 49 秒（2026-12-31 の 3 件、人の待ちを除く）。
