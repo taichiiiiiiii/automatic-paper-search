@@ -1571,6 +1571,22 @@ R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献�
 - **広い確認**: 練習の 5 テーマの論文の参照の一覧を Semantic Scholar から取り、引用文のある 5,513 組を比べた。変わったのは FedProx の同じ文の 3 本（引用先は LEAF、EMNIST、LeCun et al. 1998）だけ。EMNIST を引用する論文を Semantic Scholar から取り（引用文のある 657 本）、比べた。`extends` 5 本が `baseline_only` に変わり、5 本とも「データセットとして使った」だけの文。弱い → 強いは 0。
 - **残る限界**: 文頭と箇条書きの「• Extended MNIST (EMNIST) [20]: we use …」、小文字の「an extended MNIST」は `extends` のまま。FPN → Cascade R-CNN の `extends` と、NAS の Zoph & Le → Practical Neural Network Performance Prediction の `contrasts` は別の型で、変わらない。
 
+### R2-87（#1123）「Unlike A, we … because … [B]」の B に、「対比」を付けない
+
+- **起きていたこと**: 公開中の Image Super-Resolution で、Deep Back-Projection Networks → EDSR が `contrasts` になっている。根拠の文は「Unlike the original DenseNets, we avoid dropout and batch norm, … because they remove the range flexibility of the features [30]」。比べている相手は DenseNet で、EDSR（[30]）は理由の出典。対比の手がかりのすぐ後ろに引用が無いと、規則は文の終わりまで引用先を探し、[30] を相手と読んでいた。
+- **規則**（`citedTarget.ts::contrastNamesOtherWork`）: 次がすべてそろう時だけ、その手がかりを引用先への対比と数えない。(1) 手がかりの直後が、引用の付かない手法の名前だけ（「the original DenseNets」「DenseNet and VGG」）で、「, we / our …」が続く。(2) その名前が引用先の名前ではなく、引用先の題名とも合わない（DenseNet と Densely、CARN と Cascading Residual Network のように合えば、引用先かもしれないとみなす）。(3) 引用が理由の後ろにある（because / since / as suggested in …）か、引用先が自分の手法名で別に出てくる（「as EDSR [30] does」）。(4) 相手の名前が主節にもう一度出てこない。
+- **迷う時は今までどおり**: 「Unlike X, we use Y [30]」のように番号だけの時は、[30] が X 自身のこともあるので「対比」のまま。題名が分からない時、相手が「previous SISR methods」のような種類の時、名前の後ろが「, which …」の時、主語が we / our でない時も変えない。
+- **向き**: 弱い関係を強くはしない。誤った「対比」が消えて、要旨などの別の根拠から「発展」に変わることはある（R2-85 の「向き」と同じ。テストで固定）。
+- **測定（古い規則と新しい規則を同じ入力で比べた）**: 公開中の 20 テーマの辺 6,016 本（引用文つき 3,083 本）と学会の家系図の辺 3,860 本（同 2,679 本）で、変わるのは上の 1 本だけ。公開前の練習の版 18 個（3,094 本、同 1,693 本）でも同じ 1 本だけ。引用文の記録（Semantic Scholar 6,205 組、arXiv HTML 778 組）では 0。弱い → 強いは 0。
+- **公開中の線**: `data/` は手で触らない。Image Super-Resolution を作り直すと直る。
+
+### R2-88（#1122、★A）基礎文献の一覧の、広すぎる型を狭める
+
+- **起きていたこと**: `lineage_foundational_allowlist.json` に、題名の先頭だけを見る型があった。`^Neural\s+Machine\s+Translation\b` は「Neural Machine Translation of Rare Words with Subword Units」にも当たり、公開しない練習の Neural Machine Translation で、引用文の無い線 1 本が「発展」になった。
+- **変更**: 広すぎる 4 型と、同じ形の 5 型を題の全体に合わせた。`^DenseNet:` は消した（狙いの論文の題は「Densely Connected Convolutional Networks」で当たらず、別の論文にだけ当たる）。31 → 30 型。新しく当たる題は増やしていない（B 案は採らない）。
+- **測定**: 公開中の 20 テーマでこの規則から出た 23 本は、すべて新しい型にも当たる。変わるのは練習の 1 本（Subword Units → Monolingual Data）だけ。一覧は幅の優先と「分野外の論文」の除外にも使うが、公開中の線の引用先で当たり方が変わる題は 0。作り直しでの影響は測っていない。
+- **残る限界**: 「(Extended Abstract)」などが後ろに付いた題は当たらない。
+
 ### 最初の本番の公開（#1082・#1084、2026-12-29）
 
 - **経路**: 段階 4（#1084、D-57-41 ★a）は 2026-12-29 01:19 JST に開いた。運用者が `prod-publish` の確かめだけ（`dry_run`、V の判定 pass）→ `apply: true` 1 回 → Cloudflare の Publisher（GitHub App）が develop に commit `63dd8005`（01:43、4 ファイル）→ `pages.yml` が配る（`gate.test.ts` の時計で 1 回失敗、#1094 → #1095 の後に 02:12 に成功、run 52343445151）。
