@@ -532,7 +532,11 @@ describe("#921: the overlapped preparation is delayed and low priority", () => {
     const lowLines = shimLines(log);
     expect(lowLines.map((l) => l.name)).toContain("tar");
     expect(lowLines.map((l) => l.name)).toContain("git:add");
-    for (const l of lowLines) expect(l.ni, l.name).toBe(Math.min(19, own + GATE_PREPARATION_NICE));
+    // the OS caps niceness at 19 on Linux and 20 on macOS, and the caller may
+    // itself already be niced (an agent or a background shell)
+    const maxNice = process.platform === "linux" ? 19 : 20;
+    for (const l of lowLines)
+      expect(l.ni, l.name).toBe(Math.min(maxNice, own + GATE_PREPARATION_NICE));
     rmSync(low.dir, { recursive: true, force: true });
     writeFileSync(log, "");
     const normal = startTipPreparation({
