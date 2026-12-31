@@ -1,0 +1,3956 @@
+{
+  "schema_version": "lineage-artifact-v1",
+  "root": "openalex:W2604763608",
+  "nodes": [
+    {
+      "id": "openalex:W2472819217",
+      "title": "Meta-learning with memory-augmented neural networks",
+      "year": 2016,
+      "venue": "International Conference on Machine Learning",
+      "venue_tier": "A+",
+      "authors": [
+        "Adam Santoro",
+        "Sergey Bartunov",
+        "Matthew M. Botvinick",
+        "Daan Wierstra",
+        "Timothy P. Lillicrap"
+      ],
+      "kinds": [],
+      "citation_count": 2656,
+      "github_stars": 0,
+      "tldr": "Despite recent breakthroughs in the applications of deep neural networks, one setting that presents a persistent challenge is that of…",
+      "short_abstract": "Despite recent breakthroughs in the applications of deep neural networks, one setting that presents a persistent challenge is that of one-shot learning. Traditional gradient-based networks require a lot of data to learn, often through extensive iterative training. When new data is encountered, the models must inefficiently relearn their parameters to adequately incorporate the new information without catastrophic interference. Architectures with augmented memory capacities, such as Neural Turing Machines (NTMs), offer the ability to quickly encode and retrieve new information, and hence can potentially obviate the downsides of conventional models. Here, we demonstrate the ability of a memory-augmented neural network to rapidly assimilate new data, and leverage this data to make accurate predictions after only a few samples. We also introduce a new method for accessing an external memory that focuses on memory content, unlike previous methods that additionally use memory…",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2550182557",
+      "title": "Learning to reinforcement learn",
+      "year": 2016,
+      "venue": "CogSci",
+      "venue_tier": "preprint",
+      "authors": [
+        "Jane X. Wang",
+        "Zeb L. Kurth-Nelson",
+        "Dhruva Tirumala",
+        "Hubert Soyer",
+        "Joel Z. Leibo"
+      ],
+      "kinds": [],
+      "citation_count": 1241,
+      "github_stars": 0,
+      "tldr": "In recent years deep reinforcement learning (RL) systems have attained superhuman performance in a number of challenging task domains.…",
+      "short_abstract": "In recent years deep reinforcement learning (RL) systems have attained superhuman performance in a number of challenging task domains. However, a major limitation of such applications is their demand for massive amounts of training data. A critical present objective is thus to develop deep RL methods that can adapt rapidly to new tasks. In the present work we introduce a novel approach to this challenge, which we refer to as deep meta-reinforcement learning. Previous work has shown that recurrent networks can support meta-learning in a fully supervised context. We extend this approach to the RL setting. What emerges is a system that is trained using one RL algorithm, but whose recurrent dynamics implement a second, quite separate RL procedure. This second, learned RL algorithm can differ from the original one in arbitrary ways. Importantly, because it is learned, it is configured to exploit structure in the training domain. We unpack these points in a series of seven proof-of-concept…",
+      "arxiv_id": "1611.05763",
+      "doi": "10.48550/arxiv.1611.05763",
+      "aliases": [
+        [
+          "arxiv",
+          "1611.05763"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1611.05763"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2601450892",
+      "title": "Prototypical Networks for Few-shot Learning",
+      "year": 2017,
+      "venue": "neural information processing systems",
+      "venue_tier": "A+",
+      "authors": [
+        "Jake Snell",
+        "Kevin Swersky",
+        "Richard S. Zemel"
+      ],
+      "kinds": [],
+      "citation_count": 11609,
+      "github_stars": 0,
+      "tldr": "We propose prototypical networks for the problem of few-shot classification, where a classifier must generalize to new classes not seen in…",
+      "short_abstract": "We propose prototypical networks for the problem of few-shot classification, where a classifier must generalize to new classes not seen in the training set, given only a small number of examples of each new class. Prototypical networks learn a metric space in which classification can be performed by computing distances to prototype representations of each class. Compared to recent approaches for few-shot learning, they reflect a simpler inductive bias that is beneficial in this limited-data regime, and achieve excellent results. We provide an analysis showing that some simple design decisions can yield substantial improvements over recent approaches involving complicated architectural choices and meta-learning. We further extend prototypical networks to zero-shot learning and achieve state-of-the-art results on the CU-Birds dataset.",
+      "arxiv_id": "1703.05175",
+      "doi": "10.48550/arxiv.1703.05175",
+      "is_focus": true,
+      "citation_count_source": "semantic_scholar",
+      "aliases": [
+        [
+          "arxiv",
+          "1703.05175"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1703.05175"
+        ]
+      ],
+      "seed_paper_id": "d8227aa958ff65689d518267bb3f3de2e8a35a4b"
+    },
+    {
+      "id": "openalex:W2604763608",
+      "title": "Model-Agnostic Meta-Learning for Fast Adaptation of Deep Networks",
+      "year": 2017,
+      "venue": "International Conference on Machine Learning",
+      "venue_tier": "A+",
+      "authors": [
+        "Chelsea Finn",
+        "Pieter Abbeel",
+        "Sergey Levine"
+      ],
+      "kinds": [],
+      "citation_count": 16749,
+      "github_stars": 0,
+      "tldr": "We propose an algorithm for meta-learning that is model-agnostic, in the sense that it is compatible with any model trained with gradient…",
+      "short_abstract": "We propose an algorithm for meta-learning that is model-agnostic, in the sense that it is compatible with any model trained with gradient descent and applicable to a variety of different learning problems, including classification, regression, and reinforcement learning. The goal of meta-learning is to train a model on a variety of learning tasks, such that it can solve new learning tasks using only a small number of training samples. In our approach, the parameters of the model are explicitly trained such that a small number of gradient steps with a small amount of training data from a new task will produce good generalization performance on that task. In effect, our method trains the model to be easy to fine-tune. We demonstrate that this approach leads to state-of-the-art performance on two few-shot image classification benchmarks, produces good results on few-shot regression, and accelerates fine-tuning for policy gradient reinforcement learning with neural network policies.",
+      "arxiv_id": "1703.03400",
+      "doi": "10.48550/arxiv.1703.03400",
+      "is_focus": true,
+      "aliases": [
+        [
+          "arxiv",
+          "1703.03400"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1703.03400"
+        ]
+      ],
+      "seed_paper_id": "ad01c170066c29508dde05a8cd970f614343a942"
+    },
+    {
+      "id": "openalex:W2753160622",
+      "title": "Optimization as a Model for Few-Shot Learning",
+      "year": 2017,
+      "venue": "International Conference on Learning Representations",
+      "venue_tier": "A+",
+      "authors": [
+        "Sachin Ravi",
+        "Hugo Larochelle"
+      ],
+      "kinds": [],
+      "citation_count": 4164,
+      "github_stars": 0,
+      "tldr": "Though deep neural networks have shown great success in the large data domain, they generally perform poorly on few-shot learning tasks,…",
+      "short_abstract": "Though deep neural networks have shown great success in the large data domain, they generally perform poorly on few-shot learning tasks, where a model has to quickly generalize after seeing very few examples from each class. The general belief is that gradient-based optimization in high capacity models requires many iterative steps over many examples to perform well. Here, we propose an LSTM-based meta-learner model to learn the exact optimization algorithm used to train another learner neural network in the few-shot regime. The parametrization of our model allows it to learn appropriate parameter updates specifically for the scenario where a set amount of updates will be made, while also learning a general initialization of the learner network that allows for quick convergence of training. We demonstrate that this meta-learning model is competitive with deep metric-learning techniques for few-shot learning.",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2766363782",
+      "title": "Meta-Learning and Universality: Deep Representations and Gradient Descent can Approximate any Learning Algorithm",
+      "year": 2017,
+      "venue": "ICLR (Poster)",
+      "venue_tier": "A+",
+      "authors": [
+        "Chelsea Finn",
+        "Sergey Levine"
+      ],
+      "kinds": [],
+      "citation_count": 251,
+      "github_stars": 0,
+      "tldr": "Learning to learn is a powerful paradigm for enabling models to learn from data more effectively and efficiently. A popular approach to…",
+      "short_abstract": "Learning to learn is a powerful paradigm for enabling models to learn from data more effectively and efficiently. A popular approach to meta-learning is to train a recurrent model to read in a training dataset as input and output the parameters of a learned model, or output predictions for new test inputs. Alternatively, a more recent approach to meta-learning aims to acquire deep representations that can be effectively fine-tuned, via standard gradient descent, to new tasks. In this paper, we consider the meta-learning problem from the perspective of universality, formalizing the notion of learning algorithm approximation and comparing the expressive power of the aforementioned recurrent models to the more recent approaches that embed gradient descent into the meta-learner. In particular, we seek to answer the following question: does deep representation combined with standard gradient descent have sufficient capacity to approximate any learning algorithm? We find that this is…",
+      "arxiv_id": "1710.11622",
+      "doi": "10.48550/arxiv.1710.11622",
+      "aliases": [
+        [
+          "arxiv",
+          "1710.11622"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1710.11622"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2766669584",
+      "title": "Few-shot Autoregressive Density Estimation: Towards Learning to Learn Distributions",
+      "year": 2017,
+      "venue": "ICLR (Poster)",
+      "venue_tier": "A+",
+      "authors": [
+        "Scott Reed",
+        "Yutian Chen",
+        "Thomas Paine",
+        "Aäron van den Oord",
+        "S. M. Ali Eslami"
+      ],
+      "kinds": [],
+      "citation_count": 90,
+      "github_stars": 0,
+      "tldr": "Deep autoregressive models have shown state-of-the-art performance in density estimation for natural images on large-scale datasets such…",
+      "short_abstract": "Deep autoregressive models have shown state-of-the-art performance in density estimation for natural images on large-scale datasets such as ImageNet. However, such models require many thousands of gradient-based weight updates and unique image examples for training. Ideally, the models would rapidly learn visual concepts from only a handful of examples, similar to the manner in which humans learns across many vision tasks. In this paper, we show how 1) neural attention and 2) meta learning techniques can be used in combination with autoregressive models to enable effective few-shot density estimation. Our proposed modifications to PixelCNN result in state-of-the art few-shot density estimation on the Omniglot dataset. Furthermore, we visualize the learned attention policy and find that it learns intuitive algorithms for simple tasks such as image mirroring on ImageNet and handwriting on Omniglot without supervision. Finally, we extend the model to natural images and demonstrate…",
+      "arxiv_id": "1710.10304",
+      "doi": "10.48550/arxiv.1710.10304",
+      "aliases": [
+        [
+          "arxiv",
+          "1710.10304"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1710.10304"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2768228940",
+      "title": "Learning to Compare: Relation Network for Few-Shot Learning",
+      "year": 2018,
+      "venue": "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings",
+      "venue_tier": "A+",
+      "authors": [
+        "Flood Sung",
+        "Yongxin Yang",
+        "Li Zhang",
+        "Tao Xiang",
+        "Philip H. S. Torr"
+      ],
+      "kinds": [],
+      "citation_count": 6082,
+      "github_stars": 0,
+      "tldr": "We present a conceptually simple, flexible, and general framework for few-shot learning, where a classifier must learn to recognise new…",
+      "short_abstract": "We present a conceptually simple, flexible, and general framework for few-shot learning, where a classifier must learn to recognise new classes given only few examples from each. Our method, called the Relation Network (RN), is trained end-to-end from scratch. During meta-learning, it learns to learn a deep distance metric to compare a small number of images within episodes, each of which is designed to simulate the few-shot setting. Once trained, a RN is able to classify images of new classes by computing relation scores between query images and the few examples of each new class without further updating the network. Besides providing improved performance on few-shot learning, our framework is easily extended to zero-shot learning. Extensive experiments on five benchmarks demonstrate that our simple approach provides a unified and effective approach for both of these two tasks.",
+      "arxiv_id": "1711.06025",
+      "doi": "10.1109/cvpr.2018.00131",
+      "aliases": [
+        [
+          "arxiv",
+          "1711.06025"
+        ],
+        [
+          "doi",
+          "10.1109/cvpr.2018.00131"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2787035179",
+      "title": "Meta-Learning for Semi-Supervised Few-Shot Classification",
+      "year": 2018,
+      "venue": "ICLR (Poster)",
+      "venue_tier": "A+",
+      "authors": [
+        "Mengye Ren",
+        "Eleni Triantafillou",
+        "Sachin Ravi",
+        "Jake Snell",
+        "Kevin Swersky"
+      ],
+      "kinds": [],
+      "citation_count": 1719,
+      "github_stars": 0,
+      "tldr": "In few-shot classification, we are interested in learning algorithms that train a classifier from only a handful of labeled examples.…",
+      "short_abstract": "In few-shot classification, we are interested in learning algorithms that train a classifier from only a handful of labeled examples. Recent progress in few-shot classification has featured meta-learning, in which a parameterized model for a learning algorithm is defined and trained on episodes representing different classification problems, each with a small labeled training set and its corresponding test set. In this work, we advance this few-shot classification paradigm towards a scenario where unlabeled examples are also available within each episode. We consider two situations: one where all unlabeled examples are assumed to belong to the same set of classes as the labeled examples of the episode, as well as the more challenging situation where examples from other distractor classes are also provided. To address this paradigm, we propose novel extensions of Prototypical Networks (Snell et al., 2017) that are augmented with the ability to use unlabeled examples when producing…",
+      "arxiv_id": "1803.00676",
+      "doi": "10.48550/arxiv.1803.00676",
+      "is_focus": true,
+      "aliases": [
+        [
+          "arxiv",
+          "1803.00676"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1803.00676"
+        ]
+      ],
+      "seed_paper_id": "59f2bbcc388847c9479709141062caf30e5b1302"
+    },
+    {
+      "id": "openalex:W2787501667",
+      "title": "A Simple Neural Attentive Meta-Learner",
+      "year": 2017,
+      "venue": "ICLR (Poster)",
+      "venue_tier": "A+",
+      "authors": [
+        "Nikhil Mishra",
+        "Mostafa Rohaninejad",
+        "Xi Chen",
+        "Pieter Abbeel"
+      ],
+      "kinds": [],
+      "citation_count": 1377,
+      "github_stars": 0,
+      "tldr": "Deep neural networks excel in regimes with large amounts of data, but tend to struggle when data is scarce or when they need to adapt…",
+      "short_abstract": "Deep neural networks excel in regimes with large amounts of data, but tend to struggle when data is scarce or when they need to adapt quickly to changes in the task. In response, recent work in meta-learning proposes training a meta-learner on a distribution of similar tasks, in the hopes of generalization to novel but related tasks by learning a high-level strategy that captures the essence of the problem it is asked to solve. However, many recent meta-learning approaches are extensively hand-designed, either using architectures specialized to a particular application, or hard-coding algorithmic components that constrain how the meta-learner solves the task. We propose a class of simple and generic meta-learner architectures that use a novel combination of temporal convolutions and soft attention; the former to aggregate information from past experience and the latter to pinpoint specific pieces of information. In the most extensive set of meta-learning experiments to date, we…",
+      "arxiv_id": "1707.03141",
+      "doi": "10.48550/arxiv.1707.03141",
+      "aliases": [
+        [
+          "arxiv",
+          "1707.03141"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1707.03141"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2795900505",
+      "title": "On First-Order Meta-Learning Algorithms",
+      "year": 2018,
+      "venue": "arXiv",
+      "venue_tier": "preprint",
+      "authors": [
+        "Alex Nichol",
+        "Joshua Achiam",
+        "John Schulman"
+      ],
+      "kinds": [],
+      "citation_count": 4008,
+      "github_stars": 0,
+      "tldr": "This paper considers meta-learning problems, where there is a distribution of tasks, and we would like to obtain an agent that performs…",
+      "short_abstract": "This paper considers meta-learning problems, where there is a distribution of tasks, and we would like to obtain an agent that performs well (i.e., learns quickly) when presented with a previously unseen task sampled from this distribution. We analyze a family of algorithms for learning a parameter initialization that can be fine-tuned quickly on a new task, using only first-order derivatives for the meta-learning updates. This family includes and generalizes first-order MAML, an approximation to MAML obtained by ignoring second-order derivatives. It also includes Reptile, a new algorithm that we introduce here, which works by repeatedly sampling a task, training on it, and moving the initialization towards the trained weights on that task. We expand on the results from Finn et al. showing that first-order meta-learning algorithms perform well on some well-established benchmarks for few-shot classification, and we provide theoretical analysis aimed at understanding why these…",
+      "arxiv_id": "1803.02999",
+      "doi": "10.48550/arxiv.1803.02999",
+      "is_focus": true,
+      "aliases": [
+        [
+          "arxiv",
+          "1803.02999"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1803.02999"
+        ]
+      ],
+      "seed_paper_id": "c81d1466f6ba0e114d32df7de5a0d648c3adf6cf"
+    },
+    {
+      "id": "openalex:W2803895400",
+      "title": "Meta-learning with differentiable closed-form solvers",
+      "year": 2018,
+      "venue": "Oxford University Research Archive (ORA) (University of Oxford)",
+      "venue_tier": "preprint",
+      "authors": [
+        "Luca Bertinetto",
+        "João F. Henriques",
+        "Philip H. S. Torr",
+        "Andrea Vedaldi"
+      ],
+      "kinds": [],
+      "citation_count": 1224,
+      "github_stars": 0,
+      "tldr": "Adapting deep networks to new concepts from a few examples is challenging, due to the high computational requirements of standard…",
+      "short_abstract": "Adapting deep networks to new concepts from a few examples is challenging, due to the high computational requirements of standard fine-tuning procedures. Most work on few-shot learning has thus focused on simple learning techniques for adaptation, such as nearest neighbours or gradient descent. Nonetheless, the machine learning literature contains a wealth of methods that learn non-deep models very efficiently. In this paper, we propose to use these fast convergent methods as the main adaptation mechanism for few-shot learning. The main idea is to teach a deep network to use standard machine learning tools, such as ridge regression, as part of its own internal model, enabling it to quickly adapt to novel data. This requires back-propagating errors through the solver steps. While normally the cost of the matrix operations involved in such a process would be significant, by using the Woodbury identity we can make the small number of examples work to our advantage. We propose both…",
+      "arxiv_id": "1805.08136",
+      "doi": "10.48550/arxiv.1805.08136",
+      "aliases": [
+        [
+          "arxiv",
+          "1805.08136"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1805.08136"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2884901161",
+      "title": "Meta-Learning with Latent Embedding Optimization",
+      "year": 2018,
+      "venue": "ICLR (Poster)",
+      "venue_tier": "A+",
+      "authors": [
+        "Andrei A. Rusu",
+        "Dushyant Rao",
+        "Jakub Sygnowski",
+        "Oriol Vinyals",
+        "Razvan Pascanu"
+      ],
+      "kinds": [],
+      "citation_count": 1552,
+      "github_stars": 0,
+      "tldr": "Gradient-based meta-learning techniques are both widely applicable and proficient at solving challenging few-shot learning and fast…",
+      "short_abstract": "Gradient-based meta-learning techniques are both widely applicable and proficient at solving challenging few-shot learning and fast adaptation problems. However, they have practical difficulties when operating on high-dimensional parameter spaces in extreme low-data regimes. We show that it is possible to bypass these limitations by learning a data-dependent latent generative representation of model parameters, and performing gradient-based meta-learning in this low-dimensional latent space. The resulting approach, latent embedding optimization (LEO), decouples the gradient-based adaptation procedure from the underlying high-dimensional space of model parameters. Our evaluation shows that LEO can achieve state-of-the-art performance on the competitive miniImageNet and tieredImageNet few-shot classification tasks. Further analysis indicates LEO is able to capture uncertainty in the data, and can perform adaptation more effectively by optimizing in latent space.",
+      "arxiv_id": "1807.05960",
+      "doi": "10.48550/arxiv.1807.05960",
+      "aliases": [
+        [
+          "arxiv",
+          "1807.05960"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1807.05960"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2934413201",
+      "title": "Meta-Learning With Differentiable Convex Optimization",
+      "year": 2019,
+      "venue": "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings",
+      "venue_tier": "A+",
+      "authors": [
+        "Kwonjoon Lee",
+        "Subhransu Maji",
+        "Avinash Ravichandran",
+        "Stefano Soatto"
+      ],
+      "kinds": [],
+      "citation_count": 1766,
+      "github_stars": 0,
+      "tldr": "Many meta-learning approaches for few-shot learning rely on simple base learners such as nearest-neighbor classifiers. However, even in…",
+      "short_abstract": "Many meta-learning approaches for few-shot learning rely on simple base learners such as nearest-neighbor classifiers. However, even in the few-shot regime, discriminatively trained linear predictors can offer better generalization. We propose to use these predictors as base learners to learn representations for few-shot learning and show they offer better tradeoffs between feature size and performance across a range of few-shot recognition benchmarks. Our objective is to learn feature embeddings that generalize well under a linear classification rule for novel categories. To efficiently solve the objective, we exploit two properties of linear classifiers: implicit differentiation of the optimality conditions of the convex problem and the dual formulation of the optimization problem. This allows us to use high-dimensional embeddings with improved generalization at a modest increase in computational overhead. Our approach, named MetaOptNet, achieves state-of-the-art performance on…",
+      "arxiv_id": "1904.03758",
+      "doi": "10.1109/cvpr.2019.01091",
+      "is_focus": true,
+      "aliases": [
+        [
+          "arxiv",
+          "1904.03758"
+        ],
+        [
+          "doi",
+          "10.1109/cvpr.2019.01091"
+        ]
+      ],
+      "seed_paper_id": "3e34a4ddca49177d7b99e85fbee7fa45e09aa804"
+    },
+    {
+      "id": "openalex:W2970697704",
+      "title": "Meta-Learning with Implicit Gradients",
+      "year": 2019,
+      "venue": "neural information processing systems",
+      "venue_tier": "A+",
+      "authors": [
+        "Aravind Rajeswaran",
+        "Chelsea Finn",
+        "Sham M. Kakade",
+        "Sergey Levine"
+      ],
+      "kinds": [],
+      "citation_count": 1111,
+      "github_stars": 0,
+      "tldr": "A core capability of intelligent systems is the ability to quickly learn new tasks by drawing on prior experience. Gradient (or…",
+      "short_abstract": "A core capability of intelligent systems is the ability to quickly learn new tasks by drawing on prior experience. Gradient (or optimization) based meta-learning has recently emerged as an effective approach for few-shot learning. In this formulation, meta-parameters are learned in the outer loop, while task-specific models are learned in the inner-loop, by using only a small amount of data from the current task. A key challenge in scaling these approaches is the need to differentiate through the inner loop learning process, which can impose considerable computational and memory burdens. By drawing upon implicit differentiation, we develop the implicit MAML algorithm, which depends only on the solution to the inner level optimization and not the path taken by the inner loop optimizer. This effectively decouples the meta-gradient computation from the choice of inner loop optimizer. As a result, our approach is agnostic to the choice of inner loop optimizer and can gracefully handle…",
+      "arxiv_id": "1909.04630",
+      "doi": "10.48550/arxiv.1909.04630",
+      "aliases": [
+        [
+          "arxiv",
+          "1909.04630"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1909.04630"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W3015606043",
+      "title": "Meta-Learning in Neural Networks: A Survey",
+      "year": 2021,
+      "venue": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+      "venue_tier": "preprint",
+      "authors": [
+        "Timothy M. Hospedales",
+        "Antreas Antoniou",
+        "Paul Micaelli",
+        "Amos J. Storkey"
+      ],
+      "kinds": [],
+      "citation_count": 3690,
+      "github_stars": 0,
+      "tldr": "The field of meta-learning, or learning-to-learn, has seen a dramatic rise in interest in recent years. Contrary to conventional…",
+      "short_abstract": "The field of meta-learning, or learning-to-learn, has seen a dramatic rise in interest in recent years. Contrary to conventional approaches to AI where tasks are solved from scratch using a fixed learning algorithm, meta-learning aims to improve the learning algorithm itself, given the experience of multiple learning episodes. This paradigm provides an opportunity to tackle many conventional challenges of deep learning, including data and computation bottlenecks, as well as generalization. This survey describes the contemporary meta-learning landscape. We first discuss definitions of meta-learning and position it with respect to related fields, such as transfer learning and hyperparameter optimization. We then propose a new taxonomy that provides a more comprehensive breakdown of the space of meta-learning methods today. We survey promising applications and successes of meta-learning such as few-shot learning and reinforcement learning. Finally, we discuss outstanding challenges and…",
+      "arxiv_id": "2004.05439",
+      "doi": "10.1109/tpami.2021.3079209",
+      "aliases": [
+        [
+          "arxiv",
+          "2004.05439"
+        ],
+        [
+          "doi",
+          "10.1109/tpami.2021.3079209"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W3108975329",
+      "title": "Rethinking Few-Shot Image Classification: A Good Embedding is All You Need?",
+      "year": 2020,
+      "venue": "Lecture Notes in Computer Science",
+      "venue_tier": "preprint",
+      "authors": [
+        "Yonglong Tian",
+        "Yue Wang",
+        "Dilip Krishnan",
+        "Joshua B. Tenenbaum",
+        "Phillip Isola"
+      ],
+      "kinds": [],
+      "citation_count": 1371,
+      "github_stars": 0,
+      "tldr": "",
+      "arxiv_id": "2003.11539",
+      "doi": "10.1007/978-3-030-58568-6_16",
+      "aliases": [
+        [
+          "arxiv",
+          "2003.11539"
+        ],
+        [
+          "doi",
+          "10.1007/978-3-030-58568-6_16"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W3205249428",
+      "title": "Meta-Baseline: Exploring Simple Meta-Learning for Few-Shot Learning",
+      "year": 2021,
+      "venue": "IEEE/CVF International Conference on Computer Vision (ICCV)",
+      "venue_tier": "A+",
+      "authors": [
+        "Yinbo Chen",
+        "Zhuang Liu",
+        "Huijuan Xu",
+        "Trevor Darrell",
+        "Xiaolong Wang"
+      ],
+      "kinds": [],
+      "citation_count": 939,
+      "github_stars": 0,
+      "tldr": "Meta-learning has been the most common framework for few-shot learning in recent years. It learns the model from collections of few-shot…",
+      "short_abstract": "Meta-learning has been the most common framework for few-shot learning in recent years. It learns the model from collections of few-shot classification tasks, which is believed to have a key advantage of making the training objective consistent with the testing objective. However, some recent works report that by training for whole-classification, i.e. classification on the whole label-set, it can get comparable or even better embedding than many meta-learning algorithms. The edge between these two lines of works has yet been underexplored, and the effectiveness of meta-learning in few-shot learning remains unclear. In this paper, we explore a simple process: meta-learning over a whole-classification pre-trained model on its evaluation metric. We observe this simple method achieves competitive performance to state-of-the-art methods on standard bench-marks. Our further analysis shed some light on understanding the trade-offs between the meta-learning objective and the…",
+      "arxiv_id": "2003.04390",
+      "doi": "10.1109/iccv48922.2021.00893",
+      "aliases": [
+        [
+          "arxiv",
+          "2003.04390"
+        ],
+        [
+          "doi",
+          "10.1109/iccv48922.2021.00893"
+        ]
+      ],
+      "is_focus": false
+    }
+  ],
+  "edges": [
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W2550182557",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Learning to reinforcement learn」(2016) は 「Meta-learning with memory-augme…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"That approach was recently extended in Santoro et al. (2016), which demonstrated the utility of leveraging an external memory structure.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "49b07fb99715025cda019789cc48306e6a2f1e1c78cab776059e6afd30962768"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": true,
+        "quote_sha256": "d13b5a0c41217e2e8fb8981504acae5e3af816f0703057cbb093094a41de1d41"
+      }
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W2604763608",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Model-Agnostic Meta-Learning fo…」(2017) は 「Meta-learning with memory-augme…」(2016) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Compared to these prior methods, memory-augmented neural networks (Santoro et al., 2016) speciﬁcally, and recurrent meta-learning models in general, represent a more broadly applicable class of meth-ods that, like MAML, can be used for oth…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "ecc9661125800f32a4f6b83cb042ac76a985d0a98c0312c8da7f943a9eff9659"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "e3ee5f4146647aee18e5b56e3d3b11127dadb934ea78da8db1c90ebea5c8a645"
+      }
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W2766363782",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Meta-Learning and Universality」(2017) は 「Meta-learning with memory-augme…」(2016) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Following prior work (Santoro et al., 2016), we downsampled the Omniglot images to be 28 × 28 .\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "9aa7dfa9f383ec257b495127d6bdbb3875635fcdd5dd74cc0951222343a0d942"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W2766669584",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Few-shot Autoregressive Density…」(2017) は 「Meta-learning with memory-augme…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"This setting, called few-shot learning, has been studied using deep neural networks and many other approaches in the context of discriminative models, for example Vinyals et al. (2016); Santoro et al. (2016).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "5b15c647ac4c6387757048d566c569a3bcb5018880c23a1cbbcfd0ed642cabde"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "c021654951323cac0555cd65c79a64756829272d925434ed192b1345b6ca2753"
+      }
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W2768228940",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Learning to Compare」(2018) は 「Meta-learning with memory-augme…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "c121c7ecdf489be05b5e74f08997fbfc66ec5db809e02123f9a68194e0a77934"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true
+      }
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W2787501667",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「A Simple Neural Attentive Meta-…」(2017) は 「Meta-learning with memory-augme…」(2016) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Out of all the prior methods we’ve discussed, TCML is closest in spirit to Santoro et al. [21]; however, our experiments indicate that TCML outperforms such traditional RNN architectures.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "06a56ce02ab3cedd19108ee01a328793b2c26ba173bff0143568e342b0fc26f9"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "4ee38ecfdb979f5bbf2396c7638a3658a3122a487d557d984fa7d7484dd3d276"
+      }
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W2795900505",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「On First-Order Meta-Learning Al…」(2018) は 「Meta-learning with memory-augme…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"[16] on few-shot classification, and Duan et al.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "adb641ebca8d288fa0e7b75bb9c9628a89c930837bb458fc2bd235f54f0a3c95"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "829de3339c1dea53c8ec5ad6ac23bd4ad8657564faec31d1f461b563438b3e06"
+      }
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W2803895400",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-learning with differentiab…」(2018) は 「Meta-learning with memory-augme…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \", 2017) and learning how to access a memory module (Santoro et al., 2016; Kaiser et al., 2017; Munkhdalai & Yu, 2017), are fast but rely solely on the quality of the similarity metric, with no additional data-dependent adaptation at test-t…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "aaafb4b09c191fca683afdcf03b77f4538f92e013fdaab21bbcb312834517614"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "36cc824c2a9f8cdd0da283f45078457aca96828cb2b4b89bca565946ec58db7a"
+      }
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W2884901161",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Meta-Learning with Latent Embedding Optimization」(2018) は「Meta-learning with memory-augmented neural networks」(2016) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "f002692c176e26f7332687116c4409de9ac7af5a495e4be08875509eda79d045"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W2970697704",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Implicit Gra…」(2019) は 「Meta-learning with memory-augme…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Recent work has studied how meta-learning algorithms [51, 55, 41] can acquire such a capability by learning to efficiently learn a range of tasks, thereby enabling learning of a new task with as little as a single example [50, 57, 15].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "277151fb4f89a12b38d0877b681d59aeb1fb99fd59ff0d2518155c19c82ecf60"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "d7e4290e0a0a4cfae2c43de3d9bc6c7fd34461f00464b33dc0916766963915f5"
+      }
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W3015606043",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「Meta-Learning in Neural Networks」(2021) は 「Meta-learning with memory-augme…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Finally, memory-augmented neural networks, with the ability to remember old data and assimilate new data quickly, typically fall in the FFM category as well [86], [87].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "92270ea52d20be1463a560ac27026f93ff4a968fb88251c7bcb537f786054b99"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "sentence",
+        "rule": "citing_survey",
+        "intents": [
+          "background"
+        ],
+        "influential": true,
+        "quote_sha256": "4d5f71cd7074d36a8d8776553a6c4fd27f3155f95ca20a6665938cf2758459a6"
+      }
+    },
+    {
+      "src": "openalex:W2472819217",
+      "dst": "openalex:W3205249428",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Baseline」(2021) は 「Meta-learning with memory-augme…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "2e9cc06dc3835fdcb101d71eca2620007ad8b8e34772949bc9befaa3dc15d8ac"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2550182557",
+      "dst": "openalex:W2604763608",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Model-Agnostic Meta-Learning fo…」(2017) は 「Learning to reinforcement learn」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \", 2016) specifically, and recurrent meta-learning models in general, represent a more broadly applicable class of methods that can be used for other tasks such as reinforcement learning (Duan et al., 2016b; Wang et al., 2016).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "10d6d2d621ff506ecaa827f4443d2a4c7005e8097cc621536a11616f3f4e1182"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "4b646c4273b56960cd1126c2ea1be89b95e63c823de465af739f0c2c0641d83e"
+      }
+    },
+    {
+      "src": "openalex:W2550182557",
+      "dst": "openalex:W2766363782",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning and Universality」(2017) は 「Learning to reinforcement learn」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In the ﬁrst approach (Santoro et al., 2016; Duan et al., 2016; Wang et al., 2016; Mishra et al., 2017), there is a meta-learner model g with parameters φ which takes as input the dataset D T for a particular task T and a new test input x (…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "cf94f936af126866274ce83b9f1f2066862290e866812659c86a33d1742efd1d"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": true,
+        "quote_sha256": "09021a7ff55479a48510a18a1206c85d1af77b23be35ca6e5830728ccffe7fe7"
+      }
+    },
+    {
+      "src": "openalex:W2550182557",
+      "dst": "openalex:W2787501667",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Simple Neural Attentive Meta-…」(2017) は 「Learning to reinforcement learn」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Duan et al. [5] and Wang et al. [31] both explored using meta-learners implemented by RNNs in bandit problems; the former released more substantial details about their experimental setup, and so we designed our experiments to be directly c…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "a4e1d438922d1bea6f2861e5af099ab09c0b621982449b5e4c74921376fb86af"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "82050c8d33d70ba45356efe87e7941d2cfe78d5e33b9163b0c7e507db19782d8"
+      }
+    },
+    {
+      "src": "openalex:W2550182557",
+      "dst": "openalex:W2970697704",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Implicit Gra…」(2019) は 「Learning to reinforcement learn」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "93bc6d9525ad7fc7a0792c9e59cc6828fe746cdd71a4f49ba9b5a3adbba495a6"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W2604763608",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Model-Agnostic Meta-Learning fo…」(2017) は 「Prototypical Networks for Few-s…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Siamese networks (Koch, 2015) or recurrence with attention mechanisms (Vinyals et al., 2016; Shyam et al., 2017; Snell et al., 2017).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "171b5b6fbdf412eaaab6f147c504cca211425734718f4a384026f386d533954a"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "9bfc6c901d9bbf9850196582b8c27dc1e4321a66cd23117681760345c6dc89a5"
+      }
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W2768228940",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Learning to Compare」(2018) は 「Prototypical Networks for Few-s…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \", as Euclidean [36]), we further aim to learn a transferrable deep metric for comparing the relation between images (few-shot learning), or between images and class descriptions (zero-shot learning).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "03ed5070cc2bce33b3794de8e8ca9096e51840c2b36de6f655fbfe6b000e0ed0"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "452eab29e440d94b929f419ae94158089e69d1701d0b8fc4071795ac481f8fc1"
+      }
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W2787035179",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Meta-Learning for Semi-Supervis…」(2018) は 「Prototypical Networks for Few-s…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Prototypical Network (Snell et al., 2017) is a few-shot learning model that has the virtue of being simple and yet obtaining state-of-the-art performance.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "39364adf53959e0860b56ee10aea1d9ebdb97878735a5e339d4ceae50fa9174a"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W2787501667",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.65,
+      "confidence": 0.65,
+      "rationale": "「A Simple Neural Attentive Meta-…」(2017) は 「Prototypical Networks for Few-s…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"3% 98.9% 0.2% Snell et al. [25] 97.4% 99.3% 96.0% 98.9% Munkhdalai and Yu [18] 98.9% – 97.0% – TCML, Ours 98.96% ± 0.20% 99.75% ± 0.11% 97.64% ± 0.30% 99.36% ± 0.18% Table 2: 5-way, 1-shot and 5-shot classiﬁcation accuracies on Omniglot an…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "93b70b7aac4739ec50327c0ca80c07224d9afdc70fb6bbc06ea6d8be096ce957"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "table_row",
+        "intents": [
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "bf6c2185b41b1f066b625adbfc06353efde1591a64c4f8f3ffd357c2aad2cc5f"
+      }
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W2803895400",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Meta-learning with differentiab…」(2018) は 「Prototypical Networks for Few-s…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"99, which within this binary setup works significantly better than originally described in [10].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "85894ac1051baea518874f257c3d044fe49a435c6a3621de7bd452da29ada332"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "5bf772417cee41d1572fe152a8d3b58d14f7a987977eda26f9dd53f5fbf1346f"
+      }
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W2884901161",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Latent Embed…」(2018) は 「Prototypical Networks for Few-s…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"…as metric-based methods, which focus on learning similarity metrics for members of the same class (e.g. Koch et al., 2015; Vinyals et al., 2016; Snell et al., 2017); memory-based methods, which exploit memory architectures to store key tr…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "575a0b99acfc7859038a184bfead9a4cd889f27d666c543f736de78905a07911"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "d557e3b2d4203aa84d724e462731ebc007c18cd754157a298cdaa33dd325d623"
+      }
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W2934413201",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Meta-Learning With Differentiab…」(2019) は 「Prototypical Networks for Few-s…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"For prototypical networks, we match the meta-training shot to meta-testing shot following the usual practice [28, 10].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "320c7fc9518efdd78d5ee6b3a237af32d99fc63dfaa9af64bf61612f18ce9b81"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "follows_setup",
+        "basis": "sentence",
+        "rule": "phrase_protocol",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "d6c20cac7987ebc20d43d4fbf9b59519c2af277ccb9a3a60d3ab3cfeb98798e1"
+      }
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W2970697704",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Implicit Gra…」(2019) は 「Prototypical Networks for Few-s…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "176f7f9c5494515d101ae10cfb8ef9d553a82ec12a0066bece5c7c197f5477a8"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W3015606043",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「Meta-Learning in Neural Networks」(2021) は 「Prototypical Networks for Few-s…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"The most common application of meta-learning is few-shot multi-class image recognition, where the inner and outer loss functions are typically the cross entropy over training and validation data respectively [14], [23], [75], [77], [78], […\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "615c63b821b454f97f78c68edd2ccbd85d5024a0c97da3b35f4b5a007295ee5b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "sentence",
+        "rule": "citing_survey",
+        "intents": [],
+        "influential": true,
+        "quote_sha256": "90b7468e4f4a4c6470d514f84510d925a9fe904d075e50e4d8733c9fd0b6dc1a"
+      }
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W3108975329",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.65,
+      "confidence": 0.65,
+      "rationale": "「Rethinking Few-Shot Image Class…」(2020) は 「Prototypical Networks for Few-s…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"ith 3 runs, where in each run the accuracy is the mean accuracy CIFAR-FS 5-way FC100 5-way model backbone 1-shot 5-shot 1-shot 5-shot MAML [12] 32-32-32-32 58.9 1.9 71.5 1.0 - - Prototypical Networks [46] 64-64-64-64 55.5 0.7 72.0 0.6 35.3…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "a3a151b3ed2680bc90479b5832e87382a9415d0442b261ca80272caeb0f3ce26"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "table_row",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "77dc29ab60c02a8baed43cf9fa6f1b5f2d1b0f371702f3fc2b8c9806a156aaf8"
+      }
+    },
+    {
+      "src": "openalex:W2601450892",
+      "dst": "openalex:W3205249428",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.65,
+      "confidence": 0.65,
+      "rationale": "「Meta-Baseline」(2021) は 「Prototypical Networks for Few-s…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We perform further experiments, that in Meta-Baseline (with classification training stage) we replace the cosine distance with the squared Euclidean distance proposed in ProtoNet [23].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "34ef1053cf0597634f73914d807194136424829ad62e06fd5e2ad6bd8a1f26ee"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_ablation",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "b84291ec3fbd6e7908521ce7fbe91a689379bf536479a314d0e3bf55c17881e3"
+      }
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W2766363782",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning and Universality」(2017) は 「Model-Agnostic Meta-Learning fo…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In particular, model-agnostic meta-learning (MAML) optimizes only for the initial parameters of the learner model, using standard gradient descent as the learner’s update rule (Finn et al., 2017a).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "75375db0c1736872380c72de1c98a591f0f363e9b736f8826540d0439449965b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "d9d41d9e6255aa3e434b40f058c080534a9c693ac40f7a0843ce6e1f63ff5efb"
+      }
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W2766669584",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Few-shot Autoregressive Density…」(2017) は 「Model-Agnostic Meta-Learning fo…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Finn et al. (2017a) advanced a simpliﬁed yet effective variation in which the optimizer is not learned but rather ﬁxed as one or a few steps of gradient descent, and the meta-learning problem reduces to learning an initial set of base para…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "cf177d9f943088fa7ec2e8cb9552af108aa42341bec48e01c2f0f5001b78f598"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W2768228940",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Learning to Compare」(2018) は 「Model-Agnostic Meta-Learning fo…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Baselines We compare against various state of the art baselines for few-shot recognition, including neural statistician [8], Matching Nets with and without fine-tuning [39], MANN [32], Siamese Nets with Memory [18], Convolutional Siamese N…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "1281093031e43677f91601cb211a81b119d6f5a35a89bcdd5da3938e5d3544d4"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "08cede43d9b4c0915faf16f199a953e8fa8eb3a3d19f725d2af137f1c34c02ae"
+      }
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W2787035179",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning for Semi-Supervis…」(2018) は 「Model-Agnostic Meta-Learning fo…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Recent work has involved learning either the weight initialization and/or update step that is used by a learner neural network (Ravi & Larochelle, 2017; Finn et al., 2017).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "ada2d1b6da2fab10a03a2187d587791dc14dc9118d2f3e5d78bf148f4d350b30"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "c28b5a1bbc673c78ad85edebc64934cec14864fc31f1f27072c159e859b6ad40"
+      }
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W2795900505",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「On First-Order Meta-Learning Al…」(2018) は 「Model-Agnostic Meta-Learning fo…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We make the following contributions: • We point out that first-order MAML [4] is simpler to implement than was widely recognized prior to this article.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "157c5784b5f97451c91daf5b45d75f3136fc92f34940cce276ccd34a13ff7f31"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W2803895400",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.65,
+      "confidence": 0.65,
+      "rationale": "「Meta-learning with differentiab…」(2018) は 「Model-Agnostic Meta-Learning fo…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Omniglot, 5-way Omniglot, 20-way Method 1-shot 5-shot 1-shot 5-shot S IAMESE NET (Koch et al., 2015) 96.7% 98.4% 88% 96.5% M ATCHING NET (Vinyals et al., 2016) 98.1% 98.9% 93.8% 98.5% MAML (Finn et al., 2017) 98.7 ± 0 .\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "ebfde00062922e116f9a468a955b46c2d7c0678b7fafbea7b8221803275a5b25"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "table_row",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "947bc1b75a5c005063612e19cd43d67445eee8c80407c503920c400a193fb61b"
+      }
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W2884901161",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Meta-Learning with Latent Embed…」(2018) は 「Model-Agnostic Meta-Learning fo…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We used a parallel implementation similar to that of Finn et al. (2017), where the “inner loop” is performed in parallel on a batch 12 problem instances for every meta-update.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "8c6092ab78b0d6f736c692444385cb7d9d01c2a73b24668eeaa3b528a7624ed2"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W2934413201",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning With Differentiab…」(2019) は 「Model-Agnostic Meta-Learning fo…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"model backbone 1-shot 5-shot 1-shot 5-shot MAML∗ [8] 32-32-32-32 58.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d1cd37fda3077c465aa0627e8fbfea7187ac87fac939214f742618cf1f02c28f"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "473668b0514657c5b6b9e382729fe8484d077add7f57fa466484d0312f928ec7"
+      }
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W2970697704",
+      "rel": "extends",
+      "relation": "extends",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「Meta-Learning with Implicit Gra…」(2019) は 「Model-Agnostic Meta-Learning fo…」(2017) を土台にしている（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We build upon optimization-based approaches, particularly the MAML algorithm [15], which metalearns an initial set of parameters such that gradient-based fine-tuning leads to good generalization.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "3ae8727b07fbea36d24acdf956b1488c5b1b55d427584cbdc6ee299f966934cc"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "builds_on",
+        "basis": "sentence",
+        "rule": "phrase_build",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "468ff7ee3cc2a5cbd1c48af2f7d51a8a39c141ccb4cb1d33bfde7ee7852c2ca7"
+      }
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W3015606043",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「Meta-Learning in Neural Networks」(2021) は 「Model-Agnostic Meta-Learning fo…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"A famous example is MAML [19], which aims to learn the initialization v 1⁄4 u0, such that a small number of inner steps produces a classifier that performs well on validation data.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "2ad693ba177291fd8eeaeea27b5580eea8a4f078c6f0176ec1c02ce2aaf635de"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "sentence",
+        "rule": "citing_survey",
+        "intents": [],
+        "influential": true,
+        "quote_sha256": "9df97e967e7fc5fdf694bc6bac8f9834668c82f3eff89c8caff9054070d5d7d9"
+      }
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W3108975329",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Rethinking Few-Shot Image Class…」(2020) は 「Model-Agnostic Meta-Learning fo…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"MAML [12] proposed a general optimization algorithm; it aims to ﬁnd a set of model parameters, such that a small number of gradient steps with a small amount of training data from a new task will produce large improvements on that task.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "601842faea2e9a87356ea4c65be72ddfd318e44c4a9f903202e51f6b8372edb8"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "ba8ee36e8d7238de800abc737cc44d8bb102912c40b5e217775f23ff538b1f4b"
+      }
+    },
+    {
+      "src": "openalex:W2604763608",
+      "dst": "openalex:W3205249428",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Baseline」(2021) は 「Model-Agnostic Meta-Learning fo…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "79e52464f02c135daa7b999964873fbdeda777056a1e80edd2a8d7641311cbce"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2601450892",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Prototypical Networks for Few-shot Learning」(2017) は「Optimization as a Model for Few-Shot Learning」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "13edd765d343bb2449e500eff5a6239b5ae3743f2c45561b077139c45456d96a"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2604763608",
+      "rel": "contrasts",
+      "relation": "contrasts",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Model-Agnostic Meta-Learning fo…」(2017) は 「Optimization as a Model for Few…」(2017) と異なる手法を取ると述べている（arXiv HTML（arXiv:1703.03400v3）の本文の引用文から規則で判定）。引用文: \"Unlike prior meta-learning methods that learn an update function or learning rule (Schmidhuber, 1987; Bengio et al., 1992; Andrychowicz et al., 2016; Ravi & Larochelle, 2017), our algorithm does not expand the number of learned parameters …\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "arxiv_html",
+          "kind": "citation-context",
+          "sha256": "4e17e1ce14a3c584788b051b2687df71494a3c9bc95e2a0f1a1efbaeaadb2182"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "contrasts",
+        "basis": "arxiv_html_sentence",
+        "rule": "phrase_contrast",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "9d5334e093e64a987390d102602460ae67a2924a9818c2a891f26bd3516fcf08"
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2766363782",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Meta-Learning and Universality」(2017) は 「Optimization as a Model for Few…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In contrast to the aforementioned approaches, more recent work has proposed methods that include the structure of optimization problems into the meta-learner (Ravi & Larochelle, 2017; Finn et al., 2017a; Husken & Goerick, 2000).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "37f413c7ac743b4b3a944ceffdf5db7c31b1822df1d1bc833e041cb9e0716f54"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "a7b7ffd4ade1dcf84b900b528fa8e259b4905c03f02dc17adb3a63367664b1ee"
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2766669584",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Few-shot Autoregressive Density Estimation: Towards Learnin…」(2017) は「Optimization as a Model for Few-Shot Learning」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "7ba4078ffce5f20656749aadc4ba74ba3698fda1052d30373b9c85608876e6b1"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2768228940",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Learning to Compare」(2018) は 「Optimization as a Model for Few…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We followed the split introduced by [29], with 64, 16, and 20 classes for training, validation and testing, respectively.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "7b2986a762453b52c13e7729ea1b812b5c322f244215be3c3fa546850f5b4afd"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "follows_setup",
+        "basis": "sentence",
+        "rule": "phrase_protocol",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "49de07d82903ba19dfc0b5bd10373d4686afb82e1194c37f5822642cd6c1b7a6"
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2787035179",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning for Semi-Supervis…」(2018) は 「Optimization as a Model for Few…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Recent work has involved learning either the weight initialization and/or update step that is used by a learner neural network (Ravi & Larochelle, 2017; Finn et al., 2017).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "2b7dfd6afdb4ec57119663ccd756bbc6cd6e1553ebc4fc11a7e026f5332694a5"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "c28b5a1bbc673c78ad85edebc64934cec14864fc31f1f27072c159e859b6ad40"
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2787501667",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「A Simple Neural Attentive Meta-…」(2017) は 「Optimization as a Model for Few…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We used the split released by Ravi and Larochelle [20] with 64 classes for training, 16 for validation, and 20 for testing.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e7054115939df1bcf069babda2211c0b877bb5bf023af32cad3841589629ef4a"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2795900505",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「On First-Order Meta-Learning Al…」(2018) は 「Optimization as a Model for Few…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "270887f435f57cff80bfe5acfd4b8bd8bd693d853ad0ad678cdbdafd915d19c8"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2803895400",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Meta-learning with differentiab…」(2018) は 「Optimization as a Model for Few…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"As all recent work, we adopt the same splits of Ravi & Larochelle (2017), who employ 64 classes for meta-training, 16 for meta-validation and 20 for meta-testing.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "81dbc89702e206423215158528f74293e057e8f7b0aa4c1405aeb34101ef1d0c"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2884901161",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Meta-Learning with Latent Embed…」(2018) は 「Optimization as a Model for Few…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Following the split proposed by Ravi & Larochelle (2017), the dataset is divided into training, validation, and test meta-sets, with 64 , 16 , and 20 classes respectively.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "dde0395a1fdd3eea2f93c128aaf7b7a88b4e57a9577d073d4d4ec3f26f301a27"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "follows_setup",
+        "basis": "sentence",
+        "rule": "phrase_protocol",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "7c5f58185062f453902a7c9fdddd3097b3cb38414f37fcda0a4074579ad63ddb"
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2934413201",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Meta-Learning With Differentiab…」(2019) は 「Optimization as a Model for Few…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Since the class splits were not released in the original publication [33], we use the commonly-used split proposed in [22].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "ef74927e5d58f182951253a2518d23081f5eabbcab90743b6c6f66acf4330d8b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W2970697704",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Implicit Gra…」(2019) は 「Optimization as a Model for Few…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "3d732a82e746eebc11a8677e397ca5b1e1eb228d3a71a3480888d507650e905b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W3015606043",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「Meta-Learning in Neural Networks」(2021) は 「Optimization as a Model for Few…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"works [14], [51], convolutional networks [39] or hypernetworks [81], [82] that embed training instances and labels of\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d9c8c5af27694e162cf7312e76c7680747b1e4fe1cf1113afdbb8a87f25fb9f7"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "sentence",
+        "rule": "citing_survey",
+        "intents": [],
+        "influential": true,
+        "quote_sha256": "d104bbf3d6ee368b4c88e530c52311ddb355845212c91f1c5c22c6d67fa52056"
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W3108975329",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Rethinking Few-Shot Image Class…」(2020) は 「Optimization as a Model for Few…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"hms for recent works. It consists of 100 classes randomly sampled from the ImageNet; each class contains 600 downsampled images of size 84x84. We follow the widely-used splitting protocol proposed in [40], which uses 64 classes for meta-tr…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "74e70cfe46bd08c6e2b67f898df22cc8e781150ab3b481ad38cfd7c638a1c254"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "follows_setup",
+        "basis": "sentence",
+        "rule": "phrase_protocol",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "aaad6890b3bdf3135ed37cd5fe4a7675b5e0156803873d35840323337eae415e"
+      }
+    },
+    {
+      "src": "openalex:W2753160622",
+      "dst": "openalex:W3205249428",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Baseline」(2021) は 「Optimization as a Model for Few…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "cdb84db11de9e9aa37ab8b93dfd15bf8566f4c632e3b25d78f72b8009a0c776f"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2766363782",
+      "dst": "openalex:W2795900505",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「On First-Order Meta-Learning Algorithms」(2018) は「Meta-Learning and Universality: Deep Representations and Gr…」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "ad6c92483e1ec59cfa11f5a73d081d695452cae97df3dadb0224cfce4b142b31"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2766363782",
+      "dst": "openalex:W2803895400",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-learning with differentiab…」(2018) は 「Meta-Learning and Universality」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"A recent and promising research direction is the one set by Maclaurin et al. (2015) and by the MAML algorithm (Finn et al., 2017; Finn & Levine, 2018).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d9d66bbb8c476ec8d629c3f06262d208a8404634d7166e7b000e75201ed7148f"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "f5d818c0c9ece4d32da7950eecd98ccb245cae5357988869effc9495e2f86273"
+      }
+    },
+    {
+      "src": "openalex:W2766363782",
+      "dst": "openalex:W2970697704",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Implicit Gra…」(2019) は 「Meta-Learning and Universality」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "a3abbfcd1268d559558ba46e3b1971632ecb5af1d72b967459da506fe6d7cef2"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2766669584",
+      "dst": "openalex:W2795900505",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「On First-Order Meta-Learning Algorithms」(2018) は「Few-shot Autoregressive Density Estimation: Towards Learnin…」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "eeb6f58ae90930df7fdc75f0fd242b2d6416044bc428272b008a180e12b25925"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2768228940",
+      "dst": "openalex:W2803895400",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Meta-learning with differentiab…」(2018) は 「Learning to Compare」(2018) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Despite its simplicity, this general strategy is particularly effective and it is at the core of several state of the art few-shot classification algorithms [6, 10, 13].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "4f83f564a440310077eb6690edce5b8227e95766100520912c0a4cc183b53fc3"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2768228940",
+      "dst": "openalex:W2884901161",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Latent Embed…」(2018) は 「Learning to Compare」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Then, codes in H corresponding to different training examples are concatenated pair-wise (resulting in ( NK ) 2 pairs in the case of K -shot classiﬁcation) and processed by a relation network g φ r , in a similar fashion to Oreshkin et al.…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "cd3474e8bd5808e827e12a9db059a975c19b8cb61cd58f29b67a458cce99ff4c"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "b89fea36ba48135c8d0bb1f03b214a2643c52ed353cc42faefeb71c0996425c2"
+      }
+    },
+    {
+      "src": "openalex:W2768228940",
+      "dst": "openalex:W2934413201",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning With Differentiab…」(2019) は 「Learning to Compare」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "5d2b1be1280965cd6316e964c58053c88ba0ce4ae53f58b1f5cdf93430e8e640"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2768228940",
+      "dst": "openalex:W3015606043",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「Meta-Learning in Neural Networks」(2021) は 「Learning to Compare」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "9350e807776af2d2f1df76acdaf56454d9f447549f56949d04674c0a0c6b8de7"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "none",
+        "rule": "citing_survey",
+        "intents": [],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2768228940",
+      "dst": "openalex:W3108975329",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Rethinking Few-Shot Image Class…」(2020) は 「Learning to Compare」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Instead of using distances of embeddings, Relation Networks [48] leveraged relational module to represent an appropriate metric.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "87585328088f1ea1806eac240a63fef786456eb260f807aefa9bcb53f99134de"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2768228940",
+      "dst": "openalex:W3205249428",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Baseline」(2021) は 「Learning to Compare」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Relation Networks [25] further generalizes this framework by proposing a relation module as a learnable metric jointly trained with deep representations.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "dcecd4cac97c2ad0dc9b3d86fb308f0679a59fb778338d3dda304a9f4aea5f46"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "7c67b6fbbedb721fc3a3703ed93c60551d878f6f810d380bf3e761326db7319d"
+      }
+    },
+    {
+      "src": "openalex:W2787035179",
+      "dst": "openalex:W2803895400",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-learning with differentiab…」(2018) は 「Meta-Learning for Semi-Supervis…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In Siamese networks (Bromley et al., 1993; Chopra et al., 2005; Koch et al., 2015), f is a nearest neighbour classiﬁer, which becomes soft k -means in the semi-supervised setting proposed by Ren et al. (2018).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "7737bc5a9ba163bcc554a27e54ef73419081ca9811116ec08a021338902c4f1d"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "5553a0a973fc46cb467e9508a12f7cc13711a33953b229406a0fd7622ec7599f"
+      }
+    },
+    {
+      "src": "openalex:W2787035179",
+      "dst": "openalex:W2884901161",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Latent Embed…」(2018) は 「Meta-Learning for Semi-Supervis…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"As argued in Ren et al. (2018), this split near the root of the ImageNet hierarchy results in a more challenging, yet realistic regime with test classes that are less similar to training classes.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "298f2fdfb6b6679f27c2522a40835332db1cc154126fd3b32240f16dbb4ee8b1"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "f0f26d30fa070f5fa0ee6c1997e90ab76fc30a936960a1dc73d919af85d150d3"
+      }
+    },
+    {
+      "src": "openalex:W2787035179",
+      "dst": "openalex:W2934413201",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning With Differentiab…」(2019) は 「Meta-Learning for Semi-Supervis…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"The tieredImageNet benchmark [23] is a larger subset of ILSVRC-2012 [24], composed of 608 classes grouped into 34 high-level categories.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "be7d9feec28554760b11c98d8726287fd49b7cd98d71facb3798ca22762b2267"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "f7751d390c67bcc1910713a483893423945b365c1906da05871a8f9c1019bdd8"
+      }
+    },
+    {
+      "src": "openalex:W2787035179",
+      "dst": "openalex:W3015606043",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「Meta-Learning in Neural Networks」(2021) は 「Meta-Learning for Semi-Supervis…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"There are a number of established FSL datasets that are used in this setting, such as miniImageNet [41], tieredIm-ageNet [204], SlimageNet [205], CUB-200 [110] and Om-niglot [86].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "07ecebb8a6a225ec0094615ba6cdf975d821a5fa853e062ec0de97fa6a6fff95"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "sentence",
+        "rule": "citing_survey",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "675a0554e80e720f7de5701e613b092930a9ffa4c8e103a175e677628665736c"
+      }
+    },
+    {
+      "src": "openalex:W2787035179",
+      "dst": "openalex:W3108975329",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Rethinking Few-Shot Image Class…」(2020) は 「Meta-Learning for Semi-Supervis…」(2018) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We conduct experiments on five widely used few-shot image recognition benchmarks: miniImageNet [51], tieredImageNet [40], CIFAR-FS [3], and FC100 [33], and Meta-Dataset [50].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "b0eeeb3a6dfaf106c381a6429184cc03f7f06bb51096acbdee3a8a061d408157"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2787035179",
+      "dst": "openalex:W3205249428",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Baseline」(2021) は 「Meta-Learning for Semi-Supervis…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"The tieredImageNet dataset [19] is another common benchmark proposed more recently with much larger scale.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "45cd0c5708499b2823a6b4a6581e2d3a99ff4490dd80c17b75585307124df576"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "a2c263461b87a09110248d247b9ecdb546f524a1de2ed697ed4a867b0c9a5718"
+      }
+    },
+    {
+      "src": "openalex:W2787501667",
+      "dst": "openalex:W2766363782",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Meta-Learning and Universality」(2017) は 「A Simple Neural Attentive Meta-…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In our comparisons to recurrent meta-learners, we will use two state-of-the-art meta-learning models: TCML (Mishra et al., 2017) and meta-networks (Munkhdalai & Yu, 2017).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "516bb53eaee586e8325d8353877a52e8b5216dc2b7dc58b08b820dcba81611da"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2787501667",
+      "dst": "openalex:W2787035179",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning for Semi-Supervis…」(2018) は 「A Simple Neural Attentive Meta-…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Another approach is to train a generic neural architecture such as a memory-augmented recurrent network (Santoro et al., 2016) or a temporal convolutional network (Mishra et al., 2017) to sequentially process the support set and perform ac…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e08bb92f3bae0b56d681a52b4d4e71f0acccd4fc34b9e4751db0373fb63be37f"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "300c42ec16618e9518310bea0a78748810c5c54256dd77054dc653d71992429e"
+      }
+    },
+    {
+      "src": "openalex:W2787501667",
+      "dst": "openalex:W2803895400",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.65,
+      "confidence": 0.65,
+      "rationale": "「Meta-learning with differentiab…」(2018) は 「A Simple Neural Attentive Meta-…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "303b50e3746791c7a4ed97f7a7b04c80b342d0132ea9646f65614afeee2ccaf5"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence_unquotable",
+        "rule": "table_row",
+        "intents": [
+          "background",
+          "methodology",
+          "result"
+        ],
+        "influential": true
+      }
+    },
+    {
+      "src": "openalex:W2787501667",
+      "dst": "openalex:W2884901161",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Latent Embed…」(2018) は 「A Simple Neural Attentive Meta-…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"However, it is not clear how these methods scale to large expressive models such as residual networks (especially given the uncertainty in the few-shot data regime), since MAML is prone to overﬁtting (Mishra et al., 2018).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d7925919d3b8032898521c73056ef2093e87cee4e578b38345e17d67d32b35f1"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "424f37208c2264a37196ff7a8fec4f8183dba14cc2a8df0b3b66faf92ee2a5b8"
+      }
+    },
+    {
+      "src": "openalex:W2787501667",
+      "dst": "openalex:W2934413201",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning With Differentiab…」(2019) は 「A Simple Neural Attentive Meta-…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"While gradient-based methods are general, they are prone to overfitting as the embedding dimension grows [18, 25].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "63b1d8f8869b5cccc7ae2f951880b0d4bcbf285322c6244cef9f601887c0a387"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "8cc4ceb77e9d6bf933cca69a88d234f576633f4ebe3f9dd28d568405632c155b"
+      }
+    },
+    {
+      "src": "openalex:W2787501667",
+      "dst": "openalex:W2970697704",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Meta-Learning with Implicit Gradients」(2019) は「A Simple Neural Attentive Meta-Learner」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "32d31d231fa1aa6ce19d10c3e0a18771e3444a780b1a3a7f49736745f3672990"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2787501667",
+      "dst": "openalex:W3108975329",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Rethinking Few-Shot Image Classification: A Good Embedding …」(2020) は「A Simple Neural Attentive Meta-Learner」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "e881d1d40b902519fe21cc52546ada550560b6f01ebdc724a669a786b4552db2"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2787501667",
+      "dst": "openalex:W3205249428",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Baseline」(2021) は 「A Simple Neural Attentive Meta-…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "ff50affc5a847c0dfda311bdc8bed28e61ddc7d3df90ead79606fb05fb3cb7f1"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2795900505",
+      "dst": "openalex:W2803895400",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-learning with differentiab…」(2018) は 「On First-Order Meta-Learning Al…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"On the other side of the spectrum, methods that optimize standard iterative learning algorithms, such as backpropagating through gradient descent (Finn et al., 2017; Nichol et al., 2018) or explicitly learning the learner’s update rule (Ho…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "9d1ec5c76841c8eac720e2ab69a242eb641676e3b052c451292b13be20757e17"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "1bd476f44069c489efd967470e920a7983611f40413dc64fcb243b21a0b044fe"
+      }
+    },
+    {
+      "src": "openalex:W2795900505",
+      "dst": "openalex:W2884901161",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Meta-Learning with Latent Embedding Optimization」(2018) は「On First-Order Meta-Learning Algorithms」(2018) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "f0dcbcd2ed3e2ebb1e68cb52ed69bfce310795ce5e7f22d31543f200c47cfa23"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2795900505",
+      "dst": "openalex:W2970697704",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.65,
+      "confidence": 0.65,
+      "rationale": "「Meta-Learning with Implicit Gra…」(2019) は 「On First-Order Meta-Learning Al…」(2018) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"…5-shot MAML [15] 98.7 ± 0.4% 99.9 ± 0.1% 95.8 ± 0.3% 98.9 ± 0.2% ﬁrst-order MAML [15] 98.3 ± 0.5% 99.2 ± 0.2% 89.4 ± 0.5% 97.9 ± 0.1% Reptile [43] 97.68 ± 0.04% 99.48 ± 0.06% 89.43 ± 0.14% 97.12 ± 0.32% iMAML, GD (ours) 99.16 ± 0.35% 99.6…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "580a6ddc2d2139d0c2bcffa4438dca95804612b60ceb16bad6125466e8e3654b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "table_row",
+        "intents": [
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "1dba230944fb29941a1c03afae25e1fc441060810b2a756ead154b1a1f3a48c6"
+      }
+    },
+    {
+      "src": "openalex:W2795900505",
+      "dst": "openalex:W3015606043",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「Meta-Learning in Neural Networks」(2021) は 「On First-Order Meta-Learning Al…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "68f680b79d7eaa80261ba3d4251f754e2d1239da77300417b4adee3493e21347"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "none",
+        "rule": "citing_survey",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2795900505",
+      "dst": "openalex:W3108975329",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Rethinking Few-Shot Image Class…」(2020) は 「On First-Order Meta-Learning Al…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"To further simplify MAML, Reptile [32] removed re-initialization for each task, making it a more natural choice in certain settings.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "91c12548b022eae6d4c91ba2f130ff61c4fab709d9d3d8a8960e52edaf8c97ad"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "fd5c8ff159c30119a2ea288a663cd6f19743a915643117789d143885f84156e8"
+      }
+    },
+    {
+      "src": "openalex:W2803895400",
+      "dst": "openalex:W2934413201",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Meta-Learning With Differentiab…」(2019) は 「Meta-learning with differentiab…」(2018) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"For example, the ridge regression learner used in [3] can be implemented within our framework allowing a direct comparison.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "5a28dbae3e10d4af12c8561ae4b49a938cabcbeafbfc706ad4daab7396578d41"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2803895400",
+      "dst": "openalex:W2970697704",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Implicit Gra…」(2019) は 「Meta-learning with differentiab…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "7fb0cfca0c38b139c08df469d3cd016a9b141377482973a02f43cd6343439e22"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2803895400",
+      "dst": "openalex:W3108975329",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Rethinking Few-Shot Image Class…」(2020) は 「Meta-learning with differentiab…」(2018) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Table 2 summarizes the results, which shows that our simple baseline is comparable to Prototypical Networks [46] and MetaOptNet [26] on CIFAR-FS dataset, and outperforms both of them on FC100 dataset.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "f03d9fc287730a7d6395f68683ace4d78c17485551c174f968658a0a1e8c1b84"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "8bcf5c268bad82695c45c78a1d3b4a1ce51d53b41918f659a056e449cfe52d15"
+      }
+    },
+    {
+      "src": "openalex:W2884901161",
+      "dst": "openalex:W2934413201",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Meta-Learning With Differentiable Convex Optimization」(2019) は「Meta-Learning with Latent Embedding Optimization」(2018) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "de92009dc91adcea7633866078ac34d9e8af36131aaac7424423aa0775bdf480"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2884901161",
+      "dst": "openalex:W2970697704",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Implicit Gra…」(2019) は 「Meta-Learning with Latent Embed…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e2f1db19bc950b691e2652a6a38acfc6a74c8a7cf76bd370be81bb84bc2b8d5f"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2884901161",
+      "dst": "openalex:W3108975329",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Rethinking Few-Shot Image Class…」(2020) は 「Meta-Learning with Latent Embed…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"LEO [44] proposed that it is beneficial to decouple the optimization-based meta-learning algorithms from highdimensional model parameters.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "908ccf260e5fe955414d06a30938dc3263b31dfea99e0f3b8a8ee3802ad81d28"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "3ad5216d1ad30e5be19a81619b1582cd61be3e4d758f6c023a1d7a5be0c04993"
+      }
+    },
+    {
+      "src": "openalex:W2884901161",
+      "dst": "openalex:W3205249428",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Meta-Baseline: Exploring Simple Meta-Learning for Few-Shot …」(2021) は「Meta-Learning with Latent Embedding Optimization」(2018) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "8a56ee655b46d10c4593e2978faacdb64a025fc5f6d6cc0f9b00be8a8cb1283c"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2934413201",
+      "dst": "openalex:W2970697704",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Meta-Learning with Implicit Gra…」(2019) は 「Meta-Learning With Differentiab…」(2019) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Closest to our setting is the recent work of Lee et al. [32], which uses implicit differentiation for quadratic programs in a ﬁnal SVM layer.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "3b1d3fa959d68a7a8a51d0ac6926c10aae728b0a4d09910ab4c5db9a2cc88220"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "48b3a8436c5a2709c5745dad533b3ed72cd87b4fc16307641c4db04eb669ca83"
+      }
+    },
+    {
+      "src": "openalex:W2934413201",
+      "dst": "openalex:W3015606043",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「Meta-Learning in Neural Networks」(2021) は 「Meta-Learning With Differentiab…」(2019) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "82fe6f534513187c9c9f802d07d8d5c646dc773fdd7baf9cfbac15caa68f8257"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "none",
+        "rule": "citing_survey",
+        "intents": [],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2934413201",
+      "dst": "openalex:W3108975329",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Rethinking Few-Shot Image Class…」(2020) は 「Meta-Learning With Differentiab…」(2019) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"ble 2 summarizes the results, which shows that our simple baseline is comparable to Prototypical Networks [46] and MetaOptNet [26] on CIFAR-FS dataset, and outperforms both of them on FC100 dataset.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "0b41f9955fb47d1577805066b18e249fab8fd98e1459df9fe2d3517d2d0e297c"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology",
+          "result"
+        ],
+        "influential": true,
+        "quote_sha256": "c2be4a95a44ec449420011869416a7138dd0dd2b2bf85f578a6b9979ac0cdf1d"
+      }
+    },
+    {
+      "src": "openalex:W2934413201",
+      "dst": "openalex:W3205249428",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Meta-Baseline」(2021) は 「Meta-Learning With Differentiab…」(2019) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Along with these baseline methods, more advanced meta-learning methods [24, 10, 30] are proposed and they set up new state-of-the-art results.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e1a26d0e5bbfa79854e919ea79fc1a7a645e40c142a01ca9ab854ad4ff8da675"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "3ccbd1c52ec0b445072cf793f0200295477742cf1566c92fe1e14a4fd1c7829f"
+      }
+    },
+    {
+      "src": "openalex:W3108975329",
+      "dst": "openalex:W3205249428",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Meta-Baseline」(2021) は 「Rethinking Few-Shot Image Class…」(2020) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "380c3997bceefbfc37b45563a8b7057e2a349e975148d9ed1748278e43038de1"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence_unquotable",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true
+      }
+    }
+  ],
+  "clusters": [],
+  "meta": {
+    "kind": "theme",
+    "generator": "paperpilot.scripts.build_theme_lineage",
+    "source": "build_theme_lineage.py",
+    "theme": "Meta-Learning",
+    "slug": "meta-learning",
+    "keywords": [
+      "Meta-Learning"
+    ],
+    "seeds": [
+      "openalex:W2604763608",
+      "openalex:W2601450892",
+      "openalex:W2795900505",
+      "openalex:W2934413201",
+      "openalex:W2787035179"
+    ],
+    "depth": 1,
+    "since_year": 2018,
+    "generated_at": "2026-12-31T05:03:54.775000Z",
+    "provenance_breakdown": {
+      "s2_context_rule": 85,
+      "api_citation": 10
+    },
+    "completeness": {
+      "complete": true,
+      "expansions_attempted": 14,
+      "expansions_failed": 0,
+      "supplement_failures": []
+    },
+    "topic_gate": {
+      "method": "embedding+terms",
+      "model": "Xenova/bge-small-en-v1.5",
+      "revision": "ea104dacec62c0de699686887e3f920caeb4f3e3",
+      "thresholds": {
+        "z_lo": 0,
+        "z_hi": 1
+      },
+      "pool_size": 145
+    },
+    "canonical_seeds": [
+      "openalex:W2601450892",
+      "openalex:W2604763608",
+      "openalex:W2787035179"
+    ],
+    "seed_scope": {
+      "subfield": "Artificial Intelligence",
+      "excluded_surveys": [],
+      "excluded_canonical": 0
+    },
+    "lineage_llm": "off",
+    "citation_detail_version": "citation-function-v1"
+  }
+}
