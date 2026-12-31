@@ -14,6 +14,8 @@ import {
   citedIdentity,
   contrastNamesOtherWork,
 } from "../../../src/lineage/classify/citedTarget.js";
+import { classifyPairApiOnly, newNoLlmCounters } from "../../../src/lineage/theme/noLlmRelation.js";
+import { newS2RelationStats } from "../../../src/lineage/theme/s2Relations.js";
 
 const edsr = {
   title: "Enhanced Deep Residual Networks for Single Image Super-Resolution",
@@ -204,6 +206,49 @@ describe("a correct contrast stays (#1123)", () => {
     ],
   ])("%s", (_name, cited, contexts) => {
     expect(rel(cited, contexts)).toBe("contrasts");
+  });
+});
+
+describe("the dataset guard after the false contrast is gone (#1123)", () => {
+  // The citing paper reads as a benchmark paper, so relationGuard turns its
+  // `contrasts` into `baseline_only`. It does not guard a quoted `extends`.
+  const parent = { ...edsr, paperId: "s2:edsr" };
+  const child = {
+    title: "A Benchmark for Single Image Super-Resolution",
+    abstract: "We build on EDSR and add a feedback path.",
+    paperId: "s2:child",
+  };
+  const published = async (contexts: string[]) => {
+    const signals: PairSignals = {
+      found: true,
+      intents: ["background", "methodology"],
+      contexts,
+      isInfluential: true,
+      cited: parent,
+      citingTitle: child.title,
+      citingAbstract: child.abstract,
+    };
+    const s2 = {
+      source: { lookup: async () => ({ kind: "pair" as const, signals }) },
+      provider: null,
+      stats: newS2RelationStats(),
+    };
+    const counters = newNoLlmCounters();
+    const list = "semantic_scholar";
+    return classifyPairApiOnly(parent, child, child, s2 as never, counters, list);
+  };
+  const names = "The best network so far is EDSR [30] by a clear margin.";
+
+  it("a weak published line can become extends, from the abstract", async () => {
+    // Before #1123: contrasts, which the guard published as baseline_only.
+    expect((await published([names, DBPN]))?.relation).toBe("extends");
+  });
+
+  it("a contrast that stays is still guarded", async () => {
+    const real = "Unlike EDSR [30], we share the weights across all of the residual blocks.";
+    const edge = await published([names, real]);
+    expect(edge?.relation).toBe("baseline_only");
+    expect(edge?.rationale).toContain("データセット/ベンチマーク論文が端点のため");
   });
 });
 
