@@ -1887,7 +1887,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 
 ## 運用: 新しいテーマの依頼を自動で Cloudflare に流す経路（#1108、design 57 §19.9）
 
-訪問者の依頼を、人の手なしで Cloudflare で作って公開まで進める経路。**既定は GitHub（`theme-on-demand.yml`）で、鍵を入れるまで何も変わらない。** 速くはならない（見えるまで約 12〜13 分の見込み）。
+訪問者の依頼を、人の手なしで Cloudflare で作って公開まで進める経路。**既定は GitHub（`theme-on-demand.yml`）で、鍵を入れるまで何も変わらない。** 速くはならない（依頼から見えるまで、実測 12〜15 分。`canary` の 3 件で、人の待ちを除いて 13 分 7 秒・14 分 49 秒・11 分 47 秒。GitHub の経路は、新しい分野の最近の 2 件で 10 分 57 秒と 11 分 30 秒）。
 
 ☐ はオーナーの承認が要る操作。順番は、自動 1（確かめ）→ 自動 2（戻す練習）→ 自動 3（`canary` 3 件）→ 自動 4（全部に開く）→ 自動 5（最初の 1 週間）。おかしいと思ったら、まず**自動 6 の 1（遮断器を開く）**。ただし、出してはいけないテーマは遮断器では止まらない（GitHub が作る）。自動 3 の終わりの「やめる」へ。「手順 N」は上の「最初の本番の公開」の番号、「自動 N」はこの節の番号。
 
@@ -2042,7 +2042,15 @@ ROUTE_OK=''
 : "${RID:?}" && L="$HOME/paperpilot-ops/$RID.json" && mkdir -p "$HOME/paperpilot-ops" && pnpm --filter @paperpilot/api exec wrangler r2 object get "paperpilot-pipeline-shadow/shadow/shadow-0/a-$RID/lineage.json" --remote --file "$L" < /dev/null && jq -r '"\(.nodes | length) papers, \(.edges | length) edges", (.nodes | sort_by(.year) | .[] | "\(.year) \(.title)")' "$L" || echo STOP
 ```
 
-関係の無い論文が目立つ・同じ分野が公開済み・出してよいか迷うテーマは使わない。本番では作り直すので、中身は少し変わりうる。練習も 1 日 10 組に数える。
+続けて、同じ題の論文・強い関係とその根拠の文・公開の後に作り直しがあるかを出す（読むだけ）:
+
+```bash
+: "${L:?}" && jq -r '(.nodes | map({key: .id, value: "\(.title) (\(.year))"}) | from_entries) as $t | (.nodes | group_by(.title | ascii_downcase)[] | select(length > 1) | "SAME TITLE: \(.[0].title)"), (.edges[] | select(.relation != "baseline_only") | "\(.relation): \($t[.dst]) -> \($t[.src])\n  \(.rationale)"), (if .meta.depth == 1 and ((.nodes | length) < 30 or (.edges | length) < 5) then "FOLLOW-UP: expand" else "FOLLOW-UP: no expand" end)' "$L" || echo STOP
+```
+
+`SAME TITLE` が出ない・強い関係（`A -> B` は「A が B を土台にしている・A が B と違う手法を取る」など、左が新しい論文）がどれも引用文のとおり、を見る。`FOLLOW-UP: expand` なら、公開の後に大きい版へ作り直される（(7)）。
+
+関係の無い論文が目立つ・強い関係が引用文と合わない・同じ論文が 2 つある・同じ分野が公開済み・出してよいか迷うテーマは使わない。本番では作り直すので、中身は少し変わりうる。練習も 1 日 10 組に数える。
 
 **(1) テーマを決めて鍵を入れる。** まだ公開していない英語のテーマ名を `THEME` に入れる。承認が出たら、`ROUTE_OK=` に続けて `SLUG` の値を手で打つ。
 
@@ -2056,6 +2064,12 @@ ROUTE_OK=''
 ```
 
 読み戻した値が `{"v":1,"mode":"canary","slugs":["<slug>"],"hold":true}` とちょうど同じこと。`health` が `canary` になってから、さらに 2 分待つ。
+
+`health` は slug を出さない。2 件目からは前のテーマのときも `canary` なので、`health` では替わったか分からない。KV の読み戻しで slug を確かめ、そこから 2 分待つ:
+
+```bash
+pnpm --filter @paperpilot/api exec wrangler kv key get --namespace-id="${NS:?}" theme_route --remote --text
+```
 
 **(2) サイトの `/themes/` のフォームから、そのテーマを 1 回だけ頼む。** すぐ行を見る。`STOP` なら、まず `show` を見る。答えが無い・エラーなら読めていないだけなので、もう一度流す。答えがあって行が無いときだけ GitHub へ行った（鍵がまだ見えていない・遮断器・上限・別の行が開いている）。その回は数えず、GitHub の run が終わるのを待って別のテーマでやり直す。
 
@@ -2116,6 +2130,7 @@ while row; do S=$(jq -r '.state + " " + (.stuck.reason // "")' "$WORK/row.json")
 - `[ -s "${WORK:?}/T" ] && git fetch -q origin && git log --format='%H %an %s' --fixed-strings --grep="data(publisher): publish ${SLUG:?} (" "$(cat "${WORK:?}/T")..origin/develop"` が**ちょうど 1 行**。
 - サイトの一覧とテーマのページに出た。`row` が `visible` で `published_by: "self"`。`pages.yml` が成功。
 - develop で `tests.yml` が 1 本流れて成功。深さや本文が足りないテーマなら、`theme-on-demand.yml` の追いかけの run（`expand-<RID>` か `arxiv-rebuild-<RID>`）が 1 本だけ。
+- **30 本より少ないテーマ（つながりが 5 本より少ないものも）は、公開の後に `expand-<RID>` が大きい版へ作り直す。その版の中身も読んでから次へ進む。** 先に読んだ版には無い誤りが入ることがある（2 件目の Image Super-Resolution で、強い関係 4 本のうち 1 本が誤り）。`git fetch -q origin && git show "origin/develop:data/published/themes/${SLUG:?}/lineage.json"` をファイルに取り、`L` に入れて (0) の 2 つ目のかたまりで見る。
 - 知らせが 0 件（見張りの Issue と、自動 1 の 5 の `open_findings`）。`pair` の `a_busy`・`v_busy` が `false`。遮断器が `closed`。
 - 頼んでから見えるまでの時間、かかった Container の時間（ダッシュボード）。
 
@@ -2165,9 +2180,11 @@ gh pr create -R "$R" --base develop --head "$B" --title 'data(config): 公開を
 
 先に次を済ませる。
 
-- 自動 3 が合格。結果を、開く前にオーナーに知らせた。
-- 画面の目安「8〜12 分」（`apps/web/lib/themes-request.ts`）を実測に直した。コードの PR なので、その後に自動 1 の 1〜4 をもう一度見る。
+- 自動 3 が合格（2026-12-31 に 3 件とも合格。#1108）。結果を、開く前にオーナーに知らせた。
+- 画面の目安（`apps/web/lib/themes-request.ts`）を、両方の経路の実測に合わせて「10〜15 分」に直した版が、サイトに出ている。コードの PR なので、その後に自動 1 の 1〜4 をもう一度見る。
 - 配備を人が追いかけるか、自動にするかを決めた。`PAPERPILOT_PIPELINE_AUTO_DEPLOY` が `on` でない間は、ずれの集合が変わるたびに、手で配備するまで依頼は全部 GitHub へ行く（`image_stale`。害は無く、遮断器の数にも入らない）。`on` にするのは、上の「自動の配備」の「変数を on にする前に要ること」がそろってから。
+  - 2026-12-31 に確かめた: **そろっていないので、手で配備するのを推奨**。1（image の掃除）は道具だけある。一覧だけの run が 1 回で、実際に消したことは無い（tag は 32 個、上限 50 GB に対して約 13 GB の見込み）。2（手動の配備で一覧が読める）は済み（#1046 の後、`sync_secrets=false` で 10 回成功）。3（水抜きの印）は無い。prod のチャネルは 2026-12-29 に開いたので、先に要る。
+  - 手で配備する間は、merge をまとめ、最後の merge の後に 1 回配備する（約 4 分）。配備が要るかは自動 5 の 2 で見る。
 
 承認が出たら `ROUTE_OK=` に続けて `cloudflare` と手で打つ。
 
@@ -2338,7 +2355,9 @@ mv "$F.new" "$F" && jq '.suppressions[-2:]' "$F" && git add -- "$F" && git diff 
 
 ### まだ本物で確かめていないこと
 
-無人の公開そのものと、その時間。公開の途中で Workflow が切れて続きから動くこと。`PUBLISHER_ENABLED` を消したときに、動いている依頼が止まるまでの時間。取り下げを止める一覧つきで通すこと。自動 3 の「やめる」（止めたワークフローの起動が断られることも）。`canary` で分かったことは #1108 に書き、この節を直す。
+公開の途中で Workflow が切れて続きから動くこと。`PUBLISHER_ENABLED` を消したときに、動いている依頼が止まるまでの時間。取り下げを止める一覧つきで通すこと。自動 3 の「やめる」（止めたワークフローの起動が断られることも）。訪問者の依頼が途中で GitHub へ渡ること（`canary` の 3 件はどれも渡らなかった）。`canary` で分かったことは #1108 に書き、この節を直す。
+
+確かめたもの（2026-12-31）: 無人の公開（3 件目の Domain Adaptation。依頼の後、人は何も触らず、11 分 47 秒でサイトに出た）、戻す練習と遮断器の知らせ、`verified` で待たせて放す道（2 件）、公開の後の作り直し（2 件）。
 
 ## 運用: 段階 3 の A3・A4・A5 の練習 — 影のロールバックの仕事・自動修復・毎日の検査（#999）
 
@@ -2506,3 +2525,4 @@ gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --
 | 2026-10-09 | 切替 10 | `legacy-redirects.yml` を dispatch（run `37951053999`、緑）。旧 URL（`/`、`?q=`、`?theme=`、`#…`、存在しないページ）がすべて `https://paperpilot.pages.dev` の同じパスに着地。☐ Search Console への sitemap 登録はユーザー作業 |
 
 | 2026-12-27 | 段階 3 PR8f-2 の preview の実地（#1025、run 52094107812 と直後の `cleanup`） | 表示は合格（service binding の `entrypoint`・Pages Edit のトークンでの R2/service の binding・目録 `releases/shadow/20261226T173412Z-v-20261226T173410Z-45ca19.json` の 67 ファイルの sha256・ETag・noindex・key が不一致 0、ブラウザの表示、`/`・`/themes/`・`robots.txt` の noindex）。run は赤 2 件: ① 圧縮した応答の ETag が弱い形 `W/"<sha256>"` で、確認側が強い形だけを受けていた（配ったバイトは正しい。直し済み）② project 共通の `build_config.destination_dir` が空から `out` に変わった（本番の設定・配備・枝・本番の 10 URL の応答は同じ。本番の公開は置き場所を明示し Git の接続も無いので使われない欄。予期した変更として扱う直し済み）。続けて `cleanup` が成功（2026-12-27T10:25〜10:26Z）: 配備 2 件を削除、本番の設定は変わらず（指紋 8f977922…）、本番の 10 URL の応答も変わらず、`RELEASES`・`PUBLISHER_POINTER` の binding が preview の設定から消えた（変数 `PP_PREVIEW`・`PP_THEME_FUNCTION` は残る。無害）、preview の URL は 404。inert の配備で binding が消えることを確認した |
+| 2026-12-31 | 新しいテーマの経路の `canary`（#1108、自動 2・自動 3） | 合格。戻す練習（鍵 → 遮断器を開く → 鍵を戻す → 閉じる）は手順どおりで、知らせは開いた・閉じたの 2 件。本番のテーマ 3 件: Meta-Learning（`b3d32ba7`、19 分 28 秒、うち人の待ち 約 6 分）、Image Super-Resolution（`c16b4cbf`、23 分 10 秒、うち約 8 分）、Domain Adaptation（`fb3de8d3`、無人で 11 分 47 秒）。終わりに鍵を `{"v":1,"mode":"github"}` に戻した。`accepting` は `true` のまま、遮断器は `closed` |

@@ -63,7 +63,7 @@ export const POLL_TIMEOUT_MS = POLL_TIMEOUT_MINUTES * 60 * 1_000;
 
 /** Copy shared by the request form (hint, success, timeout). */
 export const THEME_REQUEST_HINT =
-  "英語で 2〜80 文字（英数字・スペース・ハイフン「-」・アンダースコア「_」）。手法名・モデル名など具体的な語が向いています（例: Mamba）。広い語（例: State Space Models）は別分野の論文が混ざることがあります。完了までは多くの場合 8〜12 分です（公開済みの分野はすぐ表示し、ここで生成するのはまだ公開されていない分野だけです。取得先が混み合うと最大 40 分ほどかかることがあります）。";
+  "英語で 2〜80 文字（英数字・スペース・ハイフン「-」・アンダースコア「_」）。手法名・モデル名など具体的な語が向いています（例: Mamba）。広い語（例: State Space Models）は別分野の論文が混ざることがあります。完了までは多くの場合 10〜15 分です（公開済みの分野はすぐ表示し、ここで生成するのはまだ公開されていない分野だけです。取得先が混み合うと最大 40 分ほどかかることがあります）。";
 /** Shown next to the request form (R2-27, design 51 D2): the theme text is
  * passed to the generation job of a public repository and the result is
  * committed there, so anyone can read it. */
@@ -74,15 +74,18 @@ export const THEME_INPUT_INVALID_MESSAGE =
 export const THEME_INPUT_JAPANESE_MESSAGE =
   "テーマ名は英語で入力してください（例: 「視覚トランスフォーマー」ではなく Vision Transformer）。";
 export const THEME_QUEUED_MESSAGE =
-  "🚀 受け付けました。多くの場合 8〜12 分で「未監査（自動生成）」として公開され、進み具合をこの画面に表示します。論文が少ない分野は、公開後に拡張版へ自動で入れ替わります。";
-/** Elapsed-time hint next to the progress bar (measured, #665). The Worker
- * answers "exists" for an already-published slug, so every generation the
- * form starts is a field that is not public yet: a cold run (arXiv 15 s
- * spacing), measured at 11 min for Semantic Segmentation. */
-export const PROGRESS_ETA_TEXT = "目安: 多くの場合 8〜12 分（初めての分野の場合）";
+  "🚀 受け付けました。多くの場合 10〜15 分で「未監査（自動生成）」として公開され、進み具合をこの画面に表示します。論文が少ない分野は、公開後に拡張版へ自動で入れ替わります。";
+/** Elapsed-time hint next to the progress bar (measured, #665, #1108). The
+ * Worker answers "exists" for an already-published slug, so every generation
+ * the form starts is a field that is not public yet. Request to live, new
+ * fields only: 10:57 and 11:30 on GitHub (runs 47628731415 and 48398184430),
+ * 11:47, 13:07 and 14:49 on Cloudflare (2026-12-31, the operator's hold taken
+ * out). The visitor is not told which route runs, so one range covers both. */
+export const PROGRESS_ETA_TEXT = "目安: 多くの場合 10〜15 分（初めての分野の場合）";
 /** After this much elapsed time the panel says, once, that the run is slower
- * than usual (#665: a new field measured 11 min end to end). */
-export const PROGRESS_SLOW_AFTER_MS = 13 * 60_000;
+ * than usual: one minute past the estimate above, so a run inside it never
+ * reads as slow (the slowest measured one took 14:49). */
+export const PROGRESS_SLOW_AFTER_MS = 16 * 60_000;
 export const PROGRESS_SLOW_TEXT =
   "通常より時間がかかっています（混み合っている場合は最大 40 分ほど）。";
 /** What the 「自動検査」 step really is (#665): the mechanical pre-publication

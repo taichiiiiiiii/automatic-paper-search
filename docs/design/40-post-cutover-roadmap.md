@@ -19,7 +19,7 @@
 
 - コード: pnpm workspace（`apps/web`・`apps/api`・`apps/pipeline`・`packages/core`）。Python は無し（tracked な `*.py` は 0 件。`.codex/` は 2026-10-11 に削除。2026-12-26 確認）
 - データ: `data/{published,state,inputs,config}`（git 管理の 1,070 ファイル、約 330 MB。2026-12-26 確認）
-- 公開: Node 版の 3 段 + 記録（validate → build → publish → record。#602 で 6 段から整理し、publish は admit・deploy・smoke を 1 ジョブに）。テーマのデータだけの変更は `fast-publish` 1 ジョブで出す（#603）。戻しは `pages-rollback.yml`
+- 公開: Node 版の 3 段 + 記録（validate → build → publish → record。#602 で 6 段から整理し、publish は admit・deploy・smoke を 1 ジョブに）。テーマのデータだけの変更は `fast-publish` 1 ジョブで出す（#603）。戻しは git（develop で revert か取り下げの PR、いつもの `pages.yml`）。`pages-rollback.yml` は本番で未確認の予備（D-57-46）
 
 ### 1.2 数字
 
@@ -116,7 +116,7 @@
 #### 現在の進捗（2026-12-29）
 
 - `lineage-quality-v1.json`（`as_of` 2026-12-28）は会議 13 件（`ready` 10・`unavailable` 3。公開 tier は `blocked` 7・`unaudited` 6）、テーマ 17 件（すべて `ready`。監査済み 4・未監査 13）。監査済みの 4 件は 10-29 と同じ（Flash Attention・Graph Neural Network・Mixture of Experts・Vision Transformer）。公開 manifest は計 842 論文（17 テーマ。10-29 は 10 テーマ・444 論文）。
-- R2 の経過（関係の質・作り直しの揺れ・速さ）は [41](41-lineage-publication-and-reliability.md) の作業表と #443 の一覧に記録。依頼の流れの速さは [56](56-cloudflare-migration-plan.md)（Cloudflare への移行）で進め、段階 2（Container での影の生成）まで完了（2026-12-23、#858）。段階 3 の影（取り込みの影・ゲート・`cf/shadow` の公開）は稼働中（#964・#999）。段階 4（本番の公開を運用者の公開の仕事にだけ開く）は 2026-12-29 01:19 JST に #1084 の merge で開き、最初の本番公開（Federated Learning、25 論文・127 関係）を 02:12 に済ませた（D-57-41 ★a: Cloudflare の Publisher が develop に App の commit を足し、`pages.yml` が配る。#1082 のコメント）。練習 B は行わないと決めた（D-57-46。戻し方は git の revert）。手順は [57](57-cloudflare-stage3-ingest-gate-release.md)。フォームからの依頼の経路（theme-on-demand）は今までどおり GitHub Actions（Cloudflare への切替は未着手）。
+- R2 の経過（関係の質・作り直しの揺れ・速さ）は [41](41-lineage-publication-and-reliability.md) の作業表と #443 の一覧に記録。依頼の流れの速さは [56](56-cloudflare-migration-plan.md)（Cloudflare への移行）で進め、段階 2（Container での影の生成）まで完了（2026-12-23、#858）。段階 3 の影（取り込みの影・ゲート・`cf/shadow` の公開）は稼働中（#964・#999）。段階 4（本番の公開を運用者の公開の仕事にだけ開く）は 2026-12-29 01:19 JST に #1084 の merge で開き、最初の本番公開（Federated Learning、25 論文・127 関係）を 02:12 に済ませた（D-57-41 ★a: Cloudflare の Publisher が develop に App の commit を足し、`pages.yml` が配る。#1082 のコメント）。練習 B は行わないと決めた（D-57-46。戻し方は git の revert）。手順は [57](57-cloudflare-stage3-ingest-gate-release.md)。フォームからの依頼を Cloudflare で作って公開まで進める経路（#1108、57 §19.9）は、2026-12-31 に名指しの 3 件（Meta-Learning・Image Super-Resolution・Domain Adaptation）で合格した。3 件目は無人で、依頼から 11 分 47 秒で見えた。鍵は `github` に戻してあり、ほかの依頼は今までどおり GitHub Actions。全部に開くのはオーナーの承認を待つ。
 - 定期実行は GitHub の `schedule` が `lighthouse`・`prod-e2e` の 2 本。Worker の cron（1 日 1 回）が `regen-retry`（毎日）、月曜に `conference-watch`（R3 の新しい回の検知）・`theme-feeds`（R4-3）、問題の集合が変わったときに `alert` を dispatch する（#711）。カタログの自動更新は無い（R3 の残り）。
 - 秘密は S2・OpenAlex・Groq の鍵と Pacer・pipeline・ingest のトークンが登録済み。`GH_DISPATCH_PAT` は 2026-12-26 に作り直し（2027-03-26 失効）。
 - R2-4（本番での表示・動作の確認）は本番レビュー 1・2 周目（#463、41 の R2-62・63）で済み。未監査テーマの扱い（R2-3、§5 の 2）は未決のまま。§5 の 1（鮮度）も未決で `collect-weekly` は dispatch のみ。この文書の §5 は変えていない。

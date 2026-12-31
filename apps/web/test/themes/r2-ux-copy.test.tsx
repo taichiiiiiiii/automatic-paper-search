@@ -143,15 +143,17 @@ describe("theme request copy (R2 UX P2-10)", () => {
     expect(THEME_REQUEST_HINT).toContain("40 分");
     // #665: the form only generates fields that are not published yet (the
     // Worker answers "exists" otherwise), so the estimate is the measured
-    // brand-new-field time (11 min), not the warm re-run time.
-    expect(PROGRESS_ETA_TEXT).toBe("目安: 多くの場合 8〜12 分（初めての分野の場合）");
-    expect(THEME_REQUEST_HINT).toContain("多くの場合 8〜12 分");
-    expect(THEME_QUEUED_MESSAGE).toContain("多くの場合 8〜12 分");
+    // brand-new-field time (#1108: 11 to 15 min over both routes), not the
+    // warm re-run time.
+    expect(PROGRESS_ETA_TEXT).toBe("目安: 多くの場合 10〜15 分（初めての分野の場合）");
+    expect(THEME_REQUEST_HINT).toContain("多くの場合 10〜15 分");
+    expect(THEME_QUEUED_MESSAGE).toContain("多くの場合 10〜15 分");
     for (const t of [THEME_REQUEST_HINT, THEME_QUEUED_MESSAGE, PROGRESS_ETA_TEXT]) {
       expect(t).not.toContain("15〜25");
+      expect(t).not.toContain("8〜12");
       expect(t).not.toContain("3〜6");
     }
-    expect(PROGRESS_SLOW_AFTER_MS).toBe(13 * 60_000);
+    expect(PROGRESS_SLOW_AFTER_MS).toBe(16 * 60_000);
     expect(PROGRESS_SLOW_TEXT).toContain("通常より時間がかかっています");
     expect(PROGRESS_SLOW_TEXT).toContain("最大 40 分");
     expect(PROGRESS_CHECK_NOTE).toContain("形式・識別子・関係の根拠・公開の関門");
