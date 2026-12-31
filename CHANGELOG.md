@@ -15,7 +15,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 ### Fixed — 比べた相手ではない論文に「対比」の線を引く（Deep Back-Projection Networks → EDSR。Refs #1123）
 
 - 「Unlike the original DenseNets, we avoid … because … [30]」の [30] のように、比べる相手の名前が別に書かれていて、引用が理由の出典にすぎない時は、「対比」にしない。相手が引用先かもしれない時は、今までどおり「対比」のまま。
-- 公開中の 20 テーマと学会の家系図で変わる線は 1 本（上の線が「引用」になる）。弱い → 強いは 0。公開中の線は、Image Super-Resolution の作り直しで直る。
+- 公開中の 20 テーマと学会の家系図で変わる線は 1 本（上の線が「引用」になる）。この範囲では、弱い → 強いは 0（データセット/ベンチマーク論文などが端点の組では、起こり得る。設計 41 R2-87）。公開中の線は、Image Super-Resolution の作り直しで直る。
 - 関門のコードの組が変わるので、マージの後に Container の配備が要る（設計 41 R2-87）。
 
 ### Fixed — 基礎文献の一覧の型が広すぎて、狙っていない論文にも「発展」の線が付く（Refs #1122）
