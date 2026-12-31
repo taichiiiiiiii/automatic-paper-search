@@ -220,6 +220,7 @@ describe("runGroupsCli", () => {
     };
     const deps = {
       fetchJson,
+      probeStatus: async () => 404,
       now: () => NOW,
       sleep: async () => {},
       print: () => {},
@@ -244,7 +245,13 @@ describe("runGroupsCli", () => {
 
   it("exits 3 on a blocked /groups and keeps the stored editions", async () => {
     const root = fixtureRoot();
-    const base = { now: () => NOW, sleep: async () => {}, print: () => {}, repoRoot: root };
+    const base = {
+      probeStatus: async () => 404,
+      now: () => NOW,
+      sleep: async () => {},
+      print: () => {},
+      repoRoot: root,
+    };
     await runGroupsCli([...argv, "--write"], { ...base, fetchJson: recorded });
     const before = JSON.parse(readFileSync(join(root, "state/pending.json"), "utf-8"));
     const rc = await runGroupsCli([...argv, "--write"], {
@@ -255,5 +262,101 @@ describe("runGroupsCli", () => {
     const after = JSON.parse(readFileSync(join(root, "state/pending.json"), "utf-8"));
     expect(after.editions).toEqual(before.editions);
     expect(after.last_check.status).toBe("source_blocked");
+  });
+});
+
+// #1132: the official ACL Anthology event page of a pending edition.
+describe("runGroupsCli: ACL Anthology listing (#1132)", () => {
+  const URL_2026 = "https://aclanthology.org/events/emnlp-2026/";
+  const argv = [
+    "--config",
+    "config.json",
+    "--published",
+    "conferences.json",
+    "--state",
+    "state.json",
+    "--write",
+  ];
+  const venues: GroupsFetch = async (url) => {
+    const id = new URL(url).searchParams.get("id");
+    const members = ["EMNLP/2026/Conference", "ICML.cc/2026/Conference"];
+    return {
+      status: 200,
+      json: async () => ({ groups: [id === "venues" ? { members } : { id, content: {} }] }),
+    };
+  };
+
+  async function watch(statuses: (number | Error)[]) {
+    const root = mkdtempSync(join(tmpdir(), "anthology-"));
+    writeFileSync(join(root, "config.json"), JSON.stringify(CONFIG));
+    writeFileSync(join(root, "conferences.json"), "[]");
+    const probed: string[] = [];
+    const lines: string[] = [];
+    let answer: number | Error = 404;
+    const run = (fetchJson = venues) =>
+      runGroupsCli(argv, {
+        fetchJson,
+        probeStatus: async (url) => {
+          probed.push(url);
+          if (answer instanceof Error) throw answer;
+          return answer;
+        },
+        now: () => NOW,
+        sleep: async () => {},
+        print: (l) => lines.push(l),
+        repoRoot: root,
+      });
+    const state = () =>
+      PendingEditionsFileSchema.parse(JSON.parse(readFileSync(join(root, "state.json"), "utf-8")));
+    const emnlp = () => state().editions.find((e) => e.edition_id === "emnlp-2026");
+    const runs: { rc: number; listedAt: string | undefined }[] = [];
+    for (const s of statuses) {
+      answer = s;
+      runs.push({ rc: await run(), listedAt: emnlp()?.anthology_listed_at });
+    }
+    return { runs, probed, lines, state, root };
+  }
+
+  it("records a 200 once and does not ask again on the next run", async () => {
+    const r = await watch([200, 200]);
+    expect(r.runs.map((x) => x.listedAt)).toEqual([NOW.toISOString(), NOW.toISOString()]);
+    // only the acl-anthology edition is asked, never the PMLR one
+    expect(r.probed).toEqual([URL_2026]);
+  });
+
+  it("404 records nothing and asks again next week", async () => {
+    const r = await watch([404, 404]);
+    expect(r.runs).toEqual([
+      { rc: 0, listedAt: undefined },
+      { rc: 0, listedAt: undefined },
+    ]);
+    expect(r.probed).toEqual([URL_2026, URL_2026]);
+    expect(r.lines.join("\n")).not.toContain("::warning::");
+  });
+
+  it.each([500, 301, 403, new Error("socket hang up")])(
+    "%s leaves the state as a 404 would, warns, and keeps the exit code",
+    async (failure) => {
+      const ok = await watch([404]);
+      const bad = await watch([failure]);
+      expect(bad.state()).toEqual(ok.state());
+      expect(bad.runs).toEqual([{ rc: 0, listedAt: undefined }]);
+      expect(bad.lines.join("\n")).toContain("::warning::ACL Anthology check for emnlp-2026");
+    },
+  );
+
+  it("still checks when OpenReview is blocked, and keeps exit 3", async () => {
+    const r = await watch([404]);
+    const blocked: GroupsFetch = async () => ({ status: 403, json: async () => CHALLENGE });
+    const rc = await runGroupsCli(argv, {
+      fetchJson: blocked,
+      probeStatus: async () => 200,
+      now: () => NOW,
+      sleep: async () => {},
+      print: () => {},
+      repoRoot: r.root,
+    });
+    expect(rc).toBe(EXIT_SOURCE_BLOCKED);
+    expect(r.state().editions[0]?.anthology_listed_at).toBe(NOW.toISOString());
   });
 });
