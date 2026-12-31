@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 新しいテーマの依頼を全部 Cloudflare で作る（2026-12-31 23:34 JST、#1108）
+
+- オーナーの承認を受けて、本番の KV `theme_route` を `{"v":1,"mode":"cloudflare"}` にした（コードの変更は無い）。鍵が無い・読めない・形が違うときは、今までどおり GitHub。
+- 切り替え後の最初の依頼 Knowledge Graph Embedding は、人の手なしで、受付から見えるまで 13 分 22 秒（`2b41d605`）。失敗したときの引き継ぎ・公開の後の拡張版・配信（`pages.yml`）は GitHub Actions のまま。
+- README・設計 40・設計 57 §19.9・手順書を、今の状態に合わせた。
+
 ### Fixed — データや評価だけの違い・「できない」という断りを「対比」にしない（TransH → TransR など。Refs #1123）
 
 - 「our data set is …, different from the ones in [X], the evaluation results cannot be compared」のように、違うのがデータセットや評価の条件だけの文と、「While we do not have the computational resources … to run the full experiment from [X], we believe …」のように、実験ができないことを断るだけの文を、「対比」の根拠にしない。同じ文に手法の違いも書いてあれば、今までどおり「対比」のまま。
