@@ -2041,7 +2041,7 @@ V は、T のコードが image と違えば `code_drift` で版を書かない�
 **go-live**
 
 1. #1108 の 1（公開しないテスト）が合格し、PR 1〜7 が merge・配備済み。19.9.15 の練習 6 つが合格。公開しないテストは 5 回とも合格した（2026-12-30、#1108）。ただし本当の公開・続けて 2 件・同時の依頼は試していない。
-2. `PAPERPILOT_PIPELINE_AUTO_DEPLOY=on`。次の merge で自動の配備が成功し、image の commit が develop と合う。
+2. image の commit が develop と合う（ずれの集合で）。配備は**手動のまま**とする（2026-12-31、#1108）: `pipeline-deploy.yml` を手動で起こして追いかけ、変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` は設定しない。自動にする条件 3 つのうち 2 つがまだのため。ずれている間の依頼は GitHub へ行く（D-57-53）。
 3. `GH_DISPATCH_PAT` が `pages.yml`・`tests.yml` を起こせる（練習の route で 1 回ずつ）。`new_only` の無い `theme-on-demand.yml` の run が動いていない。App の鍵と `PUBLISHER_ENABLED` があり、`/api/publisher/state` に開いた知らせ・hold が無い。
 4. 戻す練習（下）が済んでいる。
 5. `canary` の最初の 2 件は `verified` で待たせ、その版を手順 5-2 で全部のテストに通してから放す。3 件目は待たせない（19.9.8 の条件 1）。そのうえで名指しのテーマを 1 件ずつ、3 件。1 件ごとに、サイトに出たか・時間・費用・知らせ 0 件・Container 0 台を #1108 に書く。3 件が続けて成功し、うち 1 件は公開の時に運用者が何も触っていないこと。
