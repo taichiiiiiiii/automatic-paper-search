@@ -21,6 +21,10 @@ describe("foundational allowlist (#1122)", () => {
     "Generative Adversarial Nets for Speech Enhancement",
     "Auto-Encoding Variational Bayes for Topic Models",
     "Squeeze-and-Excitation Networks for Medical Images",
+    // The whole title and more.
+    "Deep Residual Learning for Image Recognition: A Survey",
+    "Sequence to Sequence Learning with Neural Networks for Dialogue",
+    "Neural Machine Translation by Jointly Learning to Align and Translate Documents",
   ])("not a foundational paper: %s", (title) => {
     expect(isFoundationalAncestor({ title })).toBe(false);
   });
