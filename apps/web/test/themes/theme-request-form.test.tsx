@@ -449,7 +449,7 @@ describe("ThemeRequestForm: progress announcements (#665)", () => {
     expect(screen.getByTestId("progress-step-status").textContent).toContain("論文収集");
     expect(screen.queryByText(PROGRESS_SLOW_TEXT)).toBeNull();
 
-    // after ~13 min the slower-than-usual note appears once, in a status region
+    // after ~16 min the slower-than-usual note appears once, in a status region
     await act(async () => {
       await vi.advanceTimersByTimeAsync(PROGRESS_SLOW_AFTER_MS);
     });
