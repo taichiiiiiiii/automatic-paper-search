@@ -218,7 +218,7 @@ GitHub の `schedule` を持つのは `lighthouse.yml`・`prod-e2e.yml` の 2 �
 
 ### Secrets
 
-登録は `gh secret list` と `gh secret list --env <環境名>`（`cloudflare-pages-deploy`・`cloudflare-pipeline-deploy`）で確かめられます（下は 2026-12-20 時点）。未登録のものは、workflow が参照するだけの secret です（「任意」のものは空なら使わない）。
+登録は `gh secret list` と `gh secret list --env <環境名>`（`cloudflare-pages-deploy`・`cloudflare-pipeline-deploy`）で確かめられます（下は 2026-12-31 時点）。未登録のものは、workflow が参照するだけの secret です（「任意」のものは空なら使わない）。
 
 | 名前 | 用途 | 登録 |
 |---|---|:--:|
@@ -228,7 +228,8 @@ GitHub の `schedule` を持つのは `lighthouse.yml`・`prod-e2e.yml` の 2 �
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | Pages の公開・戻し・影の preview `cf-shadow`（`cf-shadow-preview`）（environment `cloudflare-pages-deploy` に置く） | ✅ |
 | `PAPERPILOT_PACER_TOKEN` | 全体 Pacer（design 56 段階 1）の認証トークン。本番の Worker の secret `PACER_TOKEN` と同じ値。変数 `PAPERPILOT_PACER_URL` と両方あるときだけ、`theme-on-demand`・`regen-themes`・`collect-weekly`・`conference-lineage-regen`・`pacer-measure` が Semantic Scholar・arXiv に送る前に本番の Worker で予約を取る（無ければ run の中の pacer だけで動く）。`pipeline-deploy.yml` は pipeline Worker の `PACER_TOKEN` に写す | ✅ |
 | `PAPERPILOT_PIPELINE_TOKEN` | pipeline Worker（`paperpilot-pipeline`）の `/api/pipeline/*` の bearer。`pipeline-deploy.yml` が Worker の secret `PIPELINE_TOKEN` に写す（値は stdin だけ）。`snapshot-capture.yml` も snapshot を置くときに読む | ✅ |
-| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。`pipeline-deploy.yml`。無ければ deploy の前に止まる） | 未登録 |
+| `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN` | `paperpilot-pipeline` の deploy（environment `cloudflare-pipeline-deploy` に置く。`pipeline-deploy.yml`。無ければ deploy の前に止まる） | ✅ |
+| `PAPERPILOT_INGEST_TOKEN` | 段階 3 の取り込みの影と P の再生の知らせの bearer。Worker `paperpilot-themes` の secret `PUBLISHER_INGEST_TOKEN` と同じ値。`regen-themes`・`theme-feeds`・`collect-weekly`（変数 `PAPERPILOT_INGEST_SHADOW` が `on` のとき）と `theme-on-demand`・`conference-on-demand`・`conference-lineage-regen`（変数 `PAPERPILOT_REPLAY_SHADOW` が `on` のとき）が使う | ✅ |
 | `PAPERPILOT_GEMINI_API_KEY` | 家系図の予備の分類器（任意） | 未登録 |
 | `GEMINI_API_KEY` / `CLAUDE_API_KEY` | 週次収集の Stage 4（任意） | 未登録 |
 | `OPENALEX_EMAIL` | `PAPERPILOT_OPENALEX_EMAIL`（連絡先。OpenAlex は polite pool を廃止したので送らない。任意） | 未登録 |
