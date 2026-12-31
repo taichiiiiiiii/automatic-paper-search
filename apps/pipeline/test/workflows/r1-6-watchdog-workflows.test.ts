@@ -194,6 +194,118 @@ describe("conference-watch.yml (R1-6 / R3)", () => {
   });
 });
 
+// #1132: the step itself, with a `gh` whose issue comments are a file.
+describe("conference-watch.yml: ACL Anthology notice (#1132)", () => {
+  const w = job(readWorkflow("conference-watch.yml"), "watch");
+  const NAME = "Notify ACL Anthology listings";
+  const s = step(w, NAME);
+  const listed = (id: string) => ({
+    edition_id: id,
+    display_name: id,
+    status: "pending_approval",
+    anthology_listed_at: "2027-01-04T00:30:00.000Z",
+  });
+
+  function sandbox(editions: unknown[]) {
+    const dir = mkdtempSync(join(tmpdir(), "notice-"));
+    // `gh api` prints the bodies of bot-authored issues/comments (the --jq filter
+    // is asserted separately); `issue comment` appends, or fails when asked to.
+    writeFileSync(
+      join(dir, "gh"),
+      `#!/bin/bash
+case "$1 $2" in
+  "api "*) [ -z "$API_FAIL" ] || exit 1
+    case "$*" in *"/comments"*) cat "$DIR/comments";; *".number"*) echo 442;; esac ;;
+  "issue list") echo "$OPEN" ;;
+  "issue comment") [ -z "$POST_FAIL" ] || exit 1; echo "comment $3" >> "$DIR/calls"; cat "$5" >> "$DIR/comments" ;;
+  "issue create") [ -z "$POST_FAIL" ] || exit 1; echo create >> "$DIR/calls" ;;
+  "label create") ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(join(dir, "calls"), "");
+    writeFileSync(join(dir, "comments"), "");
+    writeFileSync(join(dir, "state.json"), JSON.stringify({ editions }));
+    const run = (env: Record<string, string> = {}) =>
+      spawnSync("bash", ["-c", s.run as string], {
+        encoding: "utf8",
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          RUNNER_TEMP: dir,
+          DIR: dir,
+          STATE: join(dir, "state.json"),
+          GITHUB_REPOSITORY: "o/r",
+          OWNER: "o",
+          RUN_URL: "u",
+          OPEN: "442",
+          ...env,
+        },
+      });
+    const read = (f: string) => readFileSync(join(dir, f), "utf8");
+    return { run, read, calls: () => read("calls").split("\n").filter(Boolean), dir };
+  }
+
+  it("runs on every run (not only on a change), after the state commit", () => {
+    expect(s.if).toBeUndefined();
+    const names = (w.steps as YamlDoc[]).map((x) => x.name);
+    expect(names.indexOf(NAME)).toBeGreaterThan(
+      names.indexOf("Commit pending editions to develop"),
+    );
+    expect(names.indexOf(NAME)).toBeLessThan(names.indexOf("Fail on watcher error"));
+    // only comments written by the workflow count as "sent" (public repository)
+    expect(s.run).toContain('select(.user.login == "github-actions[bot]") | .body');
+    expect(s.run).toContain("state=all");
+  });
+
+  it("comments once, with the approval command; the next run is silent", () => {
+    const b = sandbox([listed("emnlp-2026")]);
+    expect(b.run().status).toBe(0);
+    expect(b.run().status).toBe(0);
+    expect(b.calls()).toEqual(["comment 442"]);
+    const body = b.read("comments");
+    expect(body).toContain("approveCli.ts --edition emnlp-2026 --execute");
+    expect(body).toContain("自動では公開しません");
+    expect(body).toContain("https://aclanthology.org/events/emnlp-2026/");
+  });
+
+  it("a failed post fails the run and is sent again next time", () => {
+    const b = sandbox([listed("emnlp-2026")]);
+    expect(b.run({ POST_FAIL: "1" }).status).not.toBe(0);
+    expect(b.calls()).toEqual([]);
+    expect(b.run().status).toBe(0);
+    expect(b.calls()).toEqual(["comment 442"]);
+  });
+
+  it("posts nothing when the sent comments cannot be read", () => {
+    const b = sandbox([listed("emnlp-2026")]);
+    expect(b.run({ API_FAIL: "1" }).status).not.toBe(0);
+    expect(b.calls()).toEqual([]);
+  });
+
+  it("a later listing is sent alone", () => {
+    const b = sandbox([listed("emnlp-2026")]);
+    b.run();
+    writeFileSync(
+      join(b.dir, "state.json"),
+      JSON.stringify({ editions: [listed("emnlp-2026"), listed("acl-2027")] }),
+    );
+    writeFileSync(join(b.dir, "comments"), "<!-- paperpilot:anthology-listed:emnlp-2026 -->\n");
+    expect(b.run().status).toBe(0);
+    expect(b.read("comments")).toContain("anthology-listed:acl-2027 -->");
+    expect(b.read("comments")).not.toContain("--edition emnlp-2026");
+  });
+
+  it("says nothing for editions without a listing; opens the issue when none is open", () => {
+    const none = sandbox([{ edition_id: "acl-2027", status: "pending_approval" }]);
+    expect(none.run().status).toBe(0);
+    expect(none.calls()).toEqual([]);
+    const fresh = sandbox([listed("emnlp-2026")]);
+    expect(fresh.run({ OPEN: "" }).status).toBe(0);
+    expect(fresh.calls()).toEqual(["create"]);
+  });
+});
+
 describe("the Worker watchdog (apps/api/src/watchdog) matches these workflows", () => {
   const root = getRepoRoot();
   const scheduled = readFileSync(join(root, "apps/api/src/watchdog/scheduled.ts"), "utf-8");

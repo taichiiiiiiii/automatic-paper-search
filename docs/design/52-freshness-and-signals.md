@@ -354,6 +354,7 @@ virtual site の `Downloads/<year>` は、ページのフォームを送ると C
 - ~~ICLR 2025 の要旨は `resolveAbstractReplacementsCli` で後から補える~~ → R3-5 で実施（上）。S2 の鍵があれば `--s2-match` の残り 76 件を照合できる。
 - ICLR 2026 は OpenReview から作った一覧が公開済み。proceedings との突き合わせは `neurips/cli.ts` と同じ方法で後で行える。
 - EMNLP 2026・ECCV 2026・NeurIPS 2026・CVPR 2027 は、公式の一覧が出たら Issue のコマンドで作る。
+- #1132（2026-12-31）: 承認待ちで取得元が `acl-anthology` の回は、見張りが週 1 回 `https://aclanthology.org/events/<venue>-<year>/` を見る。200 で `anthology_listed_at` を記録して以後は聞かない。404 は何もしない。それ以外と通信失敗は警告だけで状態も終了コードも変えない。workflow は記録のある回について、自分（`github-actions[bot]`）のコメントに目印 `<!-- paperpilot:anthology-listed:<回> -->` が無ければ承認コマンドを 1 回コメントする（毎回確かめるので、投稿に失敗した分は次の run で出る）。自動の収集・公開はしない。ACL Anthology 以外の取得元（CVF・PMLR など）の公開は、まだ見ていない。
 
 ### 8.7 テーマの新着と HF のバッジ（R4-3、2026-10-11）
 
