@@ -1580,6 +1580,13 @@ R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献�
 - **測定（古い規則と新しい規則を同じ入力で比べた）**: 公開中の 20 テーマの辺 6,016 本（引用文つき 3,083 本）と学会の家系図の辺 3,860 本（同 2,679 本）で、変わるのは上の 1 本だけ。公開前の練習の版 18 個（3,094 本、同 1,693 本）でも同じ 1 本だけ。引用文の記録（Semantic Scholar 6,205 組、arXiv HTML 778 組）では 0。弱い → 強いは 0。
 - **公開中の線**: `data/` は手で触らない。Image Super-Resolution を作り直すと直る。
 
+### R2-88（#1122、★A）基礎文献の一覧の、広すぎる型を狭める
+
+- **起きていたこと**: `lineage_foundational_allowlist.json` に、題名の先頭だけを見る型があった。`^Neural\s+Machine\s+Translation\b` は「Neural Machine Translation of Rare Words with Subword Units」にも当たり、公開しない練習の Neural Machine Translation で、引用文の無い線 1 本が「発展」になった。
+- **変更**: 広すぎる 4 型と、同じ形の 5 型を題の全体に合わせた。`^DenseNet:` は消した（狙いの論文の題は「Densely Connected Convolutional Networks」で当たらず、別の論文にだけ当たる）。31 → 30 型。新しく当たる題は増やしていない（B 案は採らない）。
+- **測定**: 公開中の 20 テーマでこの規則から出た 23 本は、すべて新しい型にも当たる。変わるのは練習の 1 本（Subword Units → Monolingual Data）だけ。一覧は幅の優先と「分野外の論文」の除外にも使うが、公開中の線の引用先で当たり方が変わる題は 0。作り直しでの影響は測っていない。
+- **残る限界**: 「(Extended Abstract)」などが後ろに付いた題は当たらない。
+
 ### 最初の本番の公開（#1082・#1084、2026-12-29）
 
 - **経路**: 段階 4（#1084、D-57-41 ★a）は 2026-12-29 01:19 JST に開いた。運用者が `prod-publish` の確かめだけ（`dry_run`、V の判定 pass）→ `apply: true` 1 回 → Cloudflare の Publisher（GitHub App）が develop に commit `63dd8005`（01:43、4 ファイル）→ `pages.yml` が配る（`gate.test.ts` の時計で 1 回失敗、#1094 → #1095 の後に 02:12 に成功、run 52343445151）。
