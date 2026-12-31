@@ -45,6 +45,9 @@ export interface CitedIdentity {
   otherNames?: string[];
   /** #1123: the cited paper's title (folded, lower-cased), when known. */
   title?: string | null;
+  /** #1123: the cited paper's abstract (or TL;DR), when known. Read only to
+   * see whether a name may be the paper's own ({@link contrastNamesOtherWork}). */
+  abstract?: string | null;
 }
 
 /** How a sentence refers to the cited paper. */
@@ -1129,7 +1132,8 @@ function mayNamePaper(name: string, title: string | null | undefined): boolean {
  * mentioned there under its own name (“…, we drop it as EDSR [30] does”). A
  * bare marker in the main clause (“Unlike X, we use Y [30]”) can still be
  * X's own and stays a contrast, and so does everything when the name may be
- * the cited paper's.
+ * the cited paper's: by its title, or because its abstract uses the name
+ * (“Neural Machine Translation in Linear Time”: “The ByteNet is …”).
  */
 export function contrastNamesOtherWork(
   sentence: string,
@@ -1152,6 +1156,9 @@ export function contrastNamesOtherWork(
     return false;
   }
   if (id.aliases.some((a) => !/ (?:et al$|and |& )/.test(a) && mentions(main, a))) return true;
+  // The abstract uses the name: it may be the cited paper's own.
+  const forms = parties.map((n) => n.replace(/s$/, "")).flatMap((n) => [n, `${n}s`]);
+  if (forms.some((n) => mentions(id.abstract ?? "", n, true))) return false;
   const reason = REASON_RE.exec(main);
   return reason !== null && spanMentionsCited(main.slice(reason.index), sentence, id);
 }
@@ -1198,6 +1205,13 @@ export function ownVariantOf(sentence: string, id: CitedIdentity): boolean {
   );
 }
 
+/** #1123: the abstract the generator holds for a paper (paper dict or graph
+ * node), else its TL;DR, else `null`. */
+function abstractOf(paper: ClassifyPaperLike): string | null {
+  const p = paper as Record<string, unknown>;
+  return str(p.abstract) || str(p.short_abstract) || str(p.tldr) || null;
+}
+
 /** Identity of the cited paper for one pair's contexts. */
 export function citedIdentity(
   cited: ClassifyPaperLike | null | undefined,
@@ -1220,6 +1234,7 @@ export function citedIdentity(
     looseAliases: [...legacy, ...names],
     otherNames: otherWorkNames(contexts, cited, [...legacy, ...names], marker),
     title: foldText(str((cited as Record<string, unknown>).title)).toLowerCase() || null,
+    abstract: abstractOf(cited),
   };
 }
 

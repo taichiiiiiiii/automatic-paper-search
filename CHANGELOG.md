@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — データや評価だけの違い・「できない」という断りを「対比」にしない（TransH → TransR など。Refs #1123）
+
+- 「our data set is …, different from the ones in [X], the evaluation results cannot be compared」のように、違うのがデータセットや評価の条件だけの文と、「While we do not have the computational resources … to run the full experiment from [X], we believe …」のように、実験ができないことを断るだけの文を、「対比」の根拠にしない。同じ文に手法の違いも書いてあれば、今までどおり「対比」のまま。
+- 公開中の 21 テーマと学会の家系図で変わる線は 1 本（Knowledge Graph Embedding の TransH → TransR が「引用」になる）。弱い → 強いは 0。公開中の線は、Knowledge Graph Embedding の作り直しで直る。
+- 「Unlike ByteNet, we … because … [11]」の [11] が ByteNet 自身の論文で、題に名前が無い時、要旨に名前があれば「対比」のまま残す。公開中で変わる線は無い。
+- 関門のコードの組が変わるので、マージの後に Container の配備が要る（設計 41 R2-89）。
+
 ### Added — 承認待ちの回が ACL Anthology に出たら 1 回知らせる（#1132）
 
 - 学会の見張り（週 1 回）が、取得元が ACL Anthology の承認待ちの回について一覧ページの有無を確かめ、出ていれば承認コマンドつきで 1 回だけ Issue にコメントする。投稿に失敗した分は次の回に出し直す。自動の収集・公開はしない（設計 52）。

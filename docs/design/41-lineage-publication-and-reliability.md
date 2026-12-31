@@ -1589,6 +1589,17 @@ R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献�
 - **測定**: 公開中の 20 テーマでこの規則から出た 23 本は、すべて新しい型にも当たる。変わるのは練習の 1 本（Subword Units → Monolingual Data）だけ。一覧は幅の優先と「分野外の論文」の除外にも使うが、公開中の線の引用先で当たり方が変わる題は 0。作り直しでの影響は測っていない。
 - **残る限界**: 「(Extended Abstract)」などが後ろに付いた題は当たらない。
 
+### R2-89（#1123 の続き）データや評価だけの違いと、「できない」という断りに「対比」を付けない
+
+- **起きていたこと**: (a) 公開中の Knowledge Graph Embedding で TransH → TransR が `contrasts`。根拠の文は「Since the freebase part of our data set is built by ourselves, different from the ones in (Wang et al. 2014), the evaluation results cannot be compared directly …」で、違うのはデータセットだけ。(b) 練習の Neural Architecture Search で、Neural Architecture Search with Reinforcement Learning → Practical Neural Network Performance Prediction が `contrasts`。根拠の文は「While we do not have the computational resources … to run the full experiment from Zoph et al. [25], we believe that this is a promising result …」で、実験ができないと断っているだけ。
+- **規則 (a)**（`apiRelations.ts::onlyEvaluationDataDiffers`）: データセット・ベンチマーク・分割・評価の条件が「differs / different from」の主語で、比べる先も「the ones / those / that / the … data set」の時だけ。次のどれかがあれば「対比」のまま: 手法の名詞（model・loss・network など）、2 つ目の対比の手がかり、whereas / instead など、we の節、「結果は比べられない」以外の続きの節。training data は手法そのもののことがあるので、データに数えない。
+- **規則 (b)**（`onlyInabilityStated`）: 文頭が「While / Whereas we do not have / lack / cannot …」で、できないことが「実験・評価・結果を run / reproduce / … する」ことで、主節が「we believe / think / expect / hope (that) this / these / our / the … result(s) など」だけの時。ほかの対比の手がかり、instead of など、続きに we / our があれば「対比」のまま。
+- **規則 (c)**（`citedTarget.ts::contrastNamesOtherWork` の守り。#1125 のレビューの残り）: 「Unlike ByteNet, we … because … [11]」の [11] が ByteNet 自身の論文で、題に名前が無い時、引用先の要旨（無ければ TL;DR）に名前があれば「対比」のまま。#1128 は記述とテストだけで、これは扱っていなかった。要旨が手元に無い時は、今までどおり弱くなる。要旨が別の手法としてその名前を挙げている時も「対比」が残る（迷う時は残す）。
+- **向き**: (a) と (b) で「対比」を外した組は、要旨から「発展」にはしない（要旨の対比は数える）。そのため、`relationGuard.ts` が弱くしていた組（データセット論文など）が強い線になることも無い。(c) は、R2-87 が外した「対比」を戻すだけ。
+- **測定（同じ入力で、前の規則と比べた）**: 公開中の 21 テーマの辺 6,390 本（引用文つき 3,338 本）と学会の家系図の辺 3,860 本（同 2,679 本）で、変わるのは (a) の 1 本だけ。公開前の練習の版でも (a) と (b) の線だけ。引用文の記録（Semantic Scholar 6,626 組、arXiv HTML 817 組）では 0。弱い → 強いは 0。TransR と Practical Neural Network Performance Prediction の引用文を Semantic Scholar から取り直し、全部の文を使っても弱い線になることも確かめた。
+- **残る限界**: 「Unlike [3], our test set …」のように手がかりが先に来る文、「Our results differ because …」のような結果だけの違いは「対比」のまま。
+- **公開中の線**: `data/` は手で触らない。Knowledge Graph Embedding を作り直すと直る。
+
 ### 最初の本番の公開（#1082・#1084、2026-12-29）
 
 - **経路**: 段階 4（#1084、D-57-41 ★a）は 2026-12-29 01:19 JST に開いた。運用者が `prod-publish` の確かめだけ（`dry_run`、V の判定 pass）→ `apply: true` 1 回 → Cloudflare の Publisher（GitHub App）が develop に commit `63dd8005`（01:43、4 ファイル）→ `pages.yml` が配る（`gate.test.ts` の時計で 1 回失敗、#1094 → #1095 の後に 02:12 に成功、run 52343445151）。

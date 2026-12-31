@@ -487,6 +487,9 @@ interface SentenceCandidate {
   /** #588 type 5: the scope sentence's object is what the while-clause
    * names ({@link scopeSharesObject}); without it the pair is not a build-on. */
   scopeShared?: boolean;
+  /** #1123: a targeted contrast that states no difference of method
+   * ({@link onlyEvaluationDataDiffers}, {@link onlyInabilityStated}). */
+  notMethod?: boolean;
 }
 
 const anyMatch = (patterns: readonly RegExp[], s: string) => patterns.some((p) => p.test(s));
@@ -901,6 +904,70 @@ const ADOPTED_FROM =
   /\b(?:leverages?|leveraged|leveraging|adopts?|adopted|adopting|employs?|employed|employing|utili[sz]es?|utili[sz]ed|utili[sz]ing|inherits?|inherited|borrows?|borrowed|uses?|used|using)\b[^.;]{0,80}?\b(?:introduced|proposed|presented|developed)\s+(?:in|by)\b/i;
 const CONTRAST_OPENER =
   /\b(?:in\s+contrast\s+(?:to|with)|unlike|as\s+opposed\s+to|different\s+from)\b/i;
+
+/** #1123: things a paper is evaluated on. Not “training data”: that can be
+ * the method itself. */
+const EVALUATION_ASSET =
+  "(?:data\\s?sets?|benchmarks?|corpus|corpora|splits?|(?:test|validation|evaluation|development|dev)\\s+(?:sets?|data|protocols?|metrics?))";
+/** #1123: “the freebase part of our data set is built by ourselves, different
+ * from the ones in X”: the evaluation asset is the subject of the contrast,
+ * and what it differs from is another asset. */
+const EVALUATION_ASSET_DIFFERS = new RegExp(
+  `\\b(?:our|the|this|these)\\s+(?:[\\w-]+\\s+){0,3}?${EVALUATION_ASSET}(?:\\s+(?:we\\s+use|used\\s+here))?` +
+    "(?:,|\\s+(?:is|are|was|were)\\b(?:[^.;:,]{0,40},)?)?\\s+(?:(?:slightly|somewhat|also|thus|therefore)\\s+)?" +
+    `(?:differs?|different)\\s+from\\s+(?:the\\s+ones?|those|that|the\\s+(?:[\\w-]+\\s+){0,2}?${EVALUATION_ASSET})\\b`,
+  "i",
+);
+/** #1123: “the evaluation results cannot be compared directly”, “we cannot
+ * compare our results”. */
+const NOT_COMPARABLE =
+  /\b(?:(?:cannot|can\s+not|could\s+not|should\s+not)\s+(?:be\s+)?(?:directly\s+|fairly\s+)?compared?|not\s+(?:be\s+)?(?:directly\s+|strictly\s+)?(?:comparable|compared))\b/i;
+/** #1123: words that say, or may say, that something else differs too. */
+const OTHER_DIFFERENCE = /\b(?:while|whereas|instead|rather|but|however|moreover|also)\b/i;
+
+/**
+ * #1123: the only difference the sentence states is the data set, benchmark or
+ * evaluation condition (TransR ← TransH: “Since the freebase part of our data
+ * set is built by ourselves, different from the ones in (Wang et al. 2014), the
+ * evaluation results cannot be compared directly …”). Not when the sentence
+ * says more: a method noun, a second contrast, a first-person clause, or any
+ * further clause that is not about the results being incomparable.
+ */
+function onlyEvaluationDataDiffers(flat: string): boolean {
+  const text = flat.replace(/\([^()]*\)|\[[^[\]]*\]/g, " ");
+  const m = EVALUATION_ASSET_DIFFERS.exec(text);
+  if (m === null || METHOD_NOUN_710.test(text)) return false;
+  const rest = text.slice(m.index + m[0].length);
+  const others = `${text.slice(0, m.index)} ${rest.replace(/\bwe\s+(?=(?:cannot|can\s+not|could\s+not)\b)/gi, " ")}`;
+  if (anyMatch(CONTRAST_PATTERNS, others) || OTHER_DIFFERENCE.test(others)) return false;
+  if (/\bwe\b/i.test(others)) return false;
+  return !/[,;:]|\.\s+\S|\b(?:and|so|as|because|since)\b/i.test(rest) || NOT_COMPARABLE.test(rest);
+}
+
+/** #1123: “While we do not have the computational resources … to run the full
+ * experiment from X, we believe that this is a promising result”: group 1 =
+ * what the authors could not do, group 2 = the main clause. */
+const WHILE_UNABLE =
+  /^\s*(?:while|whereas)\s+we\s+(?:(?:do|did)\s+not\s+have|lack(?:ed)?|cannot|can\s+not|could\s+not|(?:are|were)\s+(?:unable|not\s+able)\s+to)\b([^,;]{0,200}),\s*(we\b.*)$/i;
+const RUN_AN_EXPERIMENT =
+  /\b(?:run|re-?run|reproduce|replicate|repeat|perform|conduct|carry\s+out)\s+(?:[\w-]+\s+){0,4}?(?:experiments?|evaluations?|stud(?:y|ies)|results?)\b/i;
+/** #1123: the main clause only says what the authors think of their results. */
+const OPINION_ON_RESULTS =
+  /^we\s+(?:still\s+|nevertheless\s+)?(?:believe|think|expect|hope)\s+(?:that\s+)?(?:this|these|our|the)\s+(?:[\w-]+\s+){0,5}?(?:results?|findings?|experiments?|evaluations?|evidence|conclusions?)\b/i;
+
+/**
+ * #1123: the sentence states only that the authors could not run an experiment
+ * of the cited paper, and what they think of their own results. No difference
+ * of method is stated.
+ */
+function onlyInabilityStated(flat: string): boolean {
+  const m = WHILE_UNABLE.exec(flat);
+  if (m === null || !RUN_AN_EXPERIMENT.test(m[1] ?? "")) return false;
+  const main = m[2] ?? "";
+  const opinion = OPINION_ON_RESULTS.exec(main);
+  if (opinion === null || anyMatch(CONTRAST_PATTERNS, flat) || REPLACE_CUE.test(flat)) return false;
+  return !/\b(?:we|our|ours)\b/i.test(main.slice(opinion[0].length));
+}
 
 /** Index of the first comma outside brackets, or -1. */
 function topLevelComma(text: string): number {
@@ -1346,6 +1413,11 @@ function classifySentence(
       // what the main clause adopts.
       !contrastAimedElsewhere(sentence, id) &&
       (governs(CONTRAST_PATTERNS) || whileClauseCites(sentence, id));
+    // #1123: only the data / evaluation differs, or only an inability is stated.
+    const plain = folded.replace(/\bet\s+al\./g, "et al");
+    if (targeted && (onlyEvaluationDataDiffers(plain) || onlyInabilityStated(plain))) {
+      return { ...mk("compares_with", "phrase_compare", 0.7), notMethod: true };
+    }
     if (opts.source === "abstract") {
       return targeted ? mk("compares_with", "abstract_contrast", 0.7, true) : null;
     }
@@ -1486,9 +1558,14 @@ function classifyV3Rules(s: PairSignals): ApiClassification {
   // paper in words counts (the abstract has no citation markers).
   if (!scopeDemoted && (best === null || candidateRank(best) < 3)) {
     const abs: SentenceOpts = { ...sentenceOpts, source: "abstract" };
+    // #1123: a pair that lost a contrast here was `contrasts` before, which
+    // `relationGuard` may have published as weak. The abstract may still give
+    // it a contrast, not an `extends`: no weak published label becomes strong.
+    const lostContrast = cands.some((c) => c.notMethod === true);
     for (const sent of abstractSentences(s.citingAbstract)) {
       const cand = classifySentence(sent, id, abs);
       if (cand === null || candidateRank(cand) < 3) continue;
+      if (lostContrast && !cand.contrast) continue;
       if (best === null || candidateRank(cand) > candidateRank(best)) best = cand;
     }
   }
