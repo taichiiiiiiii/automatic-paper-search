@@ -464,7 +464,11 @@ const sharedReader = (run: string): string => {
   return run.slice(a, b);
 };
 
-describe("the wait for live Container runs and sessions before the deploy (#1043)", () => {
+// Each case spawns bash and the fake CLIs many times: a loaded CI runner took
+// 5.75 s for one, over the 5 s default (#1130).
+describe("the wait for live Container runs and sessions before the deploy (#1043)", {
+  timeout: 30_000,
+}, () => {
   const wait = stepNamed("Wait until no pipeline Container");
 
   it("reads the platform's instance list with the deploy token only, in apps/api", () => {
