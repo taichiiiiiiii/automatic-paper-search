@@ -1,0 +1,368 @@
+{
+  "schema_version": "theme-new-papers-v1",
+  "kind": "theme-new-papers",
+  "theme": "Meta-Learning",
+  "slug": "meta-learning",
+  "generated_at": "2026-12-31T05:29:30Z",
+  "source": "openalex",
+  "window": {
+    "from": "2026-12-02",
+    "to": "2026-12-31",
+    "days": 30
+  },
+  "lineage_generated_at": "2026-12-31T05:29:29.473000Z",
+  "anchor_count": 62,
+  "min_lineage_cites": 2,
+  "topic_gate": {
+    "method": "embedding+terms",
+    "model": "Xenova/bge-small-en-v1.5",
+    "revision": "ea104dacec62c0de699686887e3f920caeb4f3e3",
+    "thresholds": {
+      "z_lo": 0,
+      "z_hi": 1
+    },
+    "pool_size": 440
+  },
+  "stats": {
+    "fetched": 378,
+    "in_lineage": 0,
+    "excluded_type": 1,
+    "below_min_cites": 260,
+    "pages": 2,
+    "truncated": false,
+    "off_topic": 104,
+    "kept": 12,
+    "capped": 0
+  },
+  "items": [
+    {
+      "id": "openalex:W7252394090",
+      "title": "Forgetting-Resistant Few-Shot Adaptation in Medical Imaging via Localized Plasticity in Kolmogorov-Arnold Networks",
+      "publication_date": "2026-12-14",
+      "year": 2026,
+      "authors": [
+        "Shivam Zample",
+        "Abhishek Singh Sambyal",
+        "Deepti R. Bathula"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.22116",
+      "arxiv_id": "2612.22116",
+      "url": "https://doi.org/10.48550/arxiv.2612.22116",
+      "cites_lineage": [
+        "openalex:W2601450892",
+        "openalex:W2604763608",
+        "openalex:W2768228940",
+        "openalex:W2803895400",
+        "openalex:W2974885182"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.266
+      }
+    },
+    {
+      "id": "openalex:W7167605449",
+      "title": "Labeled-data-free meta-learning: Efficient task generation using pre-trained models and unlabeled data",
+      "publication_date": "2026-12-05",
+      "year": 2026,
+      "authors": [
+        "L G Sun",
+        "Yusuke Tanaka",
+        "Tomoharu Iwata"
+      ],
+      "authors_truncated": false,
+      "venue": "Neurocomputing",
+      "type": "article",
+      "doi": "10.1016/j.neucom.2026.135901",
+      "arxiv_id": "2607.02850",
+      "url": "https://doi.org/10.1016/j.neucom.2026.135901",
+      "cites_lineage": [
+        "openalex:W2601450892",
+        "openalex:W2604763608",
+        "openalex:W2742093937",
+        "openalex:W2787035179",
+        "openalex:W2803895400"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.553
+      }
+    },
+    {
+      "id": "openalex:W7242253638",
+      "title": "A Lightweight Meta-Learning and Machine Unlearning Framework for Bias Mitigation and Task Adaptation in Optical Character Recognition",
+      "publication_date": "2026-12-22",
+      "year": 2026,
+      "authors": [
+        "Anirudha Ghosh",
+        "Debaditya Barman",
+        "Abu Sufian",
+        "Cosimo Distante",
+        "Marco Leo"
+      ],
+      "authors_truncated": true,
+      "venue": "ACM Transactions on Asian and Low-Resource Language Information Processing",
+      "type": "article",
+      "doi": "10.1145/3872838",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1145/3872838",
+      "cites_lineage": [
+        "openalex:W2963943197",
+        "openalex:W3205249428",
+        "openalex:W4391164176",
+        "openalex:W4396613334"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.233
+      }
+    },
+    {
+      "id": "openalex:W7247807321",
+      "title": "Just-in-Time Physics Adaptation: Regime-Adaptive PINNs",
+      "publication_date": "2026-12-04",
+      "year": 2026,
+      "authors": [
+        "Lefei Zhang",
+        "Jian Cheng Wong",
+        "Chin Chun Ooi",
+        "Yew Soon Ong",
+        "Ivor Wai-Hung Tsang"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.07495",
+      "arxiv_id": "2612.07495",
+      "url": "https://doi.org/10.48550/arxiv.2612.07495",
+      "cites_lineage": [
+        "openalex:W2604763608",
+        "openalex:W2803895400",
+        "openalex:W2934413201",
+        "openalex:W2952951948"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.21
+      }
+    },
+    {
+      "id": "openalex:W7253961994",
+      "title": "SELECT: Efficient offline meta-reinforcement learning with weighted policy constraints and proximal context collection",
+      "publication_date": "2026-12-22",
+      "year": 2026,
+      "authors": [
+        "Haorui Li",
+        "Jiaqi Liang",
+        "Chiyu Cai",
+        "Linjing Li",
+        "Daniel Dajun Zeng"
+      ],
+      "authors_truncated": false,
+      "venue": "Neural Networks",
+      "type": "article",
+      "doi": "10.1016/j.neunet.2026.110057",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.neunet.2026.110057",
+      "cites_lineage": [
+        "openalex:W2604763608",
+        "openalex:W2795900505",
+        "openalex:W2895899670"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.365
+      }
+    },
+    {
+      "id": "openalex:W7253048824",
+      "title": "FedCross-Net: A federated cross-modal meta-learning framework for fault diagnosis of harmonic drives in industrial robots",
+      "publication_date": "2026-12-19",
+      "year": 2026,
+      "authors": [
+        "Junbin Chen",
+        "Shuo Ding",
+        "Hongyi Qu",
+        "Guolin He",
+        "Lihui Wang"
+      ],
+      "authors_truncated": true,
+      "venue": "Robotics and Computer-Integrated Manufacturing",
+      "type": "article",
+      "doi": "10.1016/j.rcim.2026.103475",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.rcim.2026.103475",
+      "cites_lineage": [
+        "openalex:W2601450892",
+        "openalex:W2604763608",
+        "openalex:W2795900505"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.62
+      }
+    },
+    {
+      "id": "openalex:W7252611400",
+      "title": "MetaPrefix: Two-Stage Meta-Learning for Anticancer Peptide Generation Under Data Imbalance",
+      "publication_date": "2026-12-16",
+      "year": 2026,
+      "authors": [
+        "Lisha Huang",
+        "Yunxiao Yang",
+        "Yifan Wang",
+        "Le Wei",
+        "Xinwei He"
+      ],
+      "authors_truncated": true,
+      "venue": "International Journal of Molecular Sciences",
+      "type": "article",
+      "doi": "10.3390/ijms272411428",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/ijms272411428",
+      "cites_lineage": [
+        "openalex:W2604763608",
+        "openalex:W2795900505",
+        "openalex:W3092053846"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.117
+      }
+    },
+    {
+      "id": "openalex:W7247811960",
+      "title": "Automating Meta-Learning by Learning to Map Task Distributions to Initial Weights",
+      "publication_date": "2026-12-05",
+      "year": 2026,
+      "authors": [
+        "Yan Weng",
+        "Thomas L. Griffiths",
+        "Jake Snell"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.09003",
+      "arxiv_id": "2612.09003",
+      "url": "https://doi.org/10.48550/arxiv.2612.09003",
+      "cites_lineage": [
+        "openalex:W2604763608",
+        "openalex:W2753160622",
+        "openalex:W2784596339"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.162
+      }
+    },
+    {
+      "id": "openalex:W7251494004",
+      "title": "Meta-learning-enhanced column generation heuristic and variable neighbourhood descent methods for serial-batch scheduling in cloud manufacturing",
+      "publication_date": "2026-12-13",
+      "year": 2026,
+      "authors": [
+        "Xinran Zhang",
+        "Shaojun Lu",
+        "Min Kong",
+        "Baoyu Liao",
+        "Mi Zhou"
+      ],
+      "authors_truncated": true,
+      "venue": "International Journal of Production Research",
+      "type": "article",
+      "doi": "10.1080/00207543.2026.2770836",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1080/00207543.2026.2770836",
+      "cites_lineage": [
+        "openalex:W2604763608",
+        "openalex:W4391164176"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.321
+      }
+    },
+    {
+      "id": "openalex:W4417439656",
+      "title": "Metalearning of Gibbs states for many-body Hamiltonians with applications to quantum Boltzmann machines",
+      "publication_date": "2026-12-10",
+      "year": 2026,
+      "authors": [
+        "Ruchira V Bhat",
+        "Rahul Bhowmick",
+        "Avinash Kumar Singh",
+        "Krishna Kumar Sabapathy"
+      ],
+      "authors_truncated": false,
+      "venue": "Physical Review Applied",
+      "type": "article",
+      "doi": "10.1103/7mh8-fyqv",
+      "arxiv_id": "2507.16373",
+      "url": "https://doi.org/10.1103/7mh8-fyqv",
+      "cites_lineage": [
+        "openalex:W2604763608",
+        "openalex:W3015606043"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.326
+      }
+    },
+    {
+      "id": "openalex:W7151486272",
+      "title": "Constructing stage-storage curves for data-scarce small and medium-sized reservoirs by integrating high-resolution remote sensing and meta-learning",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Yangqian Li",
+        "Zhiyong Wu",
+        "Hai He",
+        "Zhenchen Liu",
+        "Lei Du"
+      ],
+      "authors_truncated": true,
+      "venue": "Journal of Hydrology",
+      "type": "article",
+      "doi": "10.1016/j.jhydrol.2026.136948",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.jhydrol.2026.136948",
+      "cites_lineage": [
+        "openalex:W2604763608",
+        "openalex:W2895899670"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.223
+      }
+    },
+    {
+      "id": "openalex:W7248764333",
+      "title": "DiscoMol: A Novel Meta-Learning Framework for Discovering Training Rules of Molecular Property Predictors",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Zhengjie Nie",
+        "Xuhan Liu",
+        "Hui Wang"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.10898",
+      "arxiv_id": "2612.10898",
+      "url": "https://doi.org/10.48550/arxiv.2612.10898",
+      "cites_lineage": [
+        "openalex:W2550182557",
+        "openalex:W2604763608"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.039
+      }
+    }
+  ]
+}
