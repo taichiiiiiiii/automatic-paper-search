@@ -1596,7 +1596,7 @@ R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献�
 - **規則 (b)**（`onlyInabilityStated`）: 文頭が「While / Whereas we do not have / lack / cannot …」で、できないことが「実験・評価・結果を run / reproduce / … する」ことで、主節が「we believe / think / expect / hope (that) this / these / our / the … result(s) など」だけの時。ほかの対比の手がかり、instead of など、続きに we / our があれば「対比」のまま。
 - **規則 (c)**（`citedTarget.ts::contrastNamesOtherWork` の守り。#1125 のレビューの残り）: 「Unlike ByteNet, we … because … [11]」の [11] が ByteNet 自身の論文で、題に名前が無い時、引用先の要旨（無ければ TL;DR）に名前があれば「対比」のまま。#1128 は記述とテストだけで、これは扱っていなかった。要旨が手元に無い時は、今までどおり弱くなる。要旨が別の手法としてその名前を挙げている時も「対比」が残る（迷う時は残す）。
 - **向き**: (a) と (b) で「対比」を外した組は、要旨から「発展」にはしない（要旨の対比は数える）。そのため、`relationGuard.ts` が弱くしていた組（データセット論文など）が強い線になることも無い。(c) は、R2-87 が外した「対比」を戻すだけ。
-- **測定（同じ入力で、前の規則と比べた）**: 公開中の 21 テーマの辺 6,161 本（引用文つき 3,187 本）と学会の家系図の辺 3,860 本（同 2,679 本）で、変わるのは (a) の 1 本だけ。公開前の練習の版でも (a) と (b) の線だけ。引用文の記録（Semantic Scholar 6,626 組、arXiv HTML 817 組）では 0。弱い → 強いは 0。TransR と Practical Neural Network Performance Prediction の引用文を Semantic Scholar から取り直し、全部の文を使っても弱い線になることも確かめた。
+- **測定（同じ入力で、前の規則と比べた）**: 公開中の 21 テーマの辺 6,390 本（引用文つき 3,338 本）と学会の家系図の辺 3,860 本（同 2,679 本）で、変わるのは (a) の 1 本だけ。公開前の練習の版でも (a) と (b) の線だけ。引用文の記録（Semantic Scholar 6,626 組、arXiv HTML 817 組）では 0。弱い → 強いは 0。TransR と Practical Neural Network Performance Prediction の引用文を Semantic Scholar から取り直し、全部の文を使っても弱い線になることも確かめた。
 - **残る限界**: 「Unlike [3], our test set …」のように手がかりが先に来る文、「Our results differ because …」のような結果だけの違いは「対比」のまま。
 - **公開中の線**: `data/` は手で触らない。Knowledge Graph Embedding を作り直すと直る。
 
