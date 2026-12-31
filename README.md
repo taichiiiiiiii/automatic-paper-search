@@ -2,15 +2,15 @@
 
 AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグナルで絞り込み、**系譜（家系図）として見せる**ツールです。補助出力として CSV / JSON / Slack にも配信できます。
 
-**主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。分野（テーマ）の家系図は、サイトのフォームから依頼できます。API（`apps/api`）が検査・重複確認・回数制限をしてから `theme-on-demand.yml` を起動し、テーマの家系図を作ります。自動の品質検査（artifact hash・strict schema・分類の割合など）を通ったものが「未監査（自動生成）」の印つきで、人が確認した「監査済み」のものは別に示します。検査を通らない結果は公開しません（fail closed）。強い関係（拡張・対比）は、引用文の手がかりから規則で推定した候補で、判定できた件数が少ない分野には、その旨が表示されます。未監査の系譜では、基礎文献リストだけを根拠にした「拡張」は「基礎文献として引用（手法の発展かは未確認）」という控えめな表示にして、強い関係の数には数えません（監査済みの系譜では、人が確認した関係としてそのまま示します）。
+**主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。分野（テーマ）の家系図は、サイトのフォームから依頼できます。API（`apps/api`）が検査・重複確認・回数制限をしてから、Cloudflare でテーマの家系図を作ります（できないときは GitHub Actions の `theme-on-demand.yml` が引き継ぎます）。自動の品質検査（artifact hash・strict schema・分類の割合など）を通ったものが「未監査（自動生成）」の印つきで、人が確認した「監査済み」のものは別に示します。検査を通らない結果は公開しません（fail closed）。強い関係（拡張・対比）は、引用文の手がかりから規則で推定した候補で、判定できた件数が少ない分野には、その旨が表示されます。未監査の系譜では、基礎文献リストだけを根拠にした「拡張」は「基礎文献として引用（手法の発展かは未確認）」という控えめな表示にして、強い関係の数には数えません（監査済みの系譜では、人が確認した関係としてそのまま示します）。
 
-> **構成（2026-12-31 時点）:** TypeScript（pnpm workspace）。サイトは Cloudflare Pages（プロジェクト `paperpilot`、https://paperpilot.pages.dev 。2026-10-09 に切替）、テーマ受付の API は Cloudflare Workers（`paperpilot-themes`）です。**利用者のテーマの依頼は、今は全部 GitHub Actions で作っています**（経路のスイッチ `theme_route` は `github`）。公開と定期の仕事も GitHub Actions が動かします。Cloudflare に実行・定期実行・データを一本化する移行は、オーナーが 2026-12-13 に承認した計画（[`docs/design/56-cloudflare-migration-plan.md`](docs/design/56-cloudflare-migration-plan.md)）で、途中です。段階 1 の全体 Pacer（Semantic Scholar・arXiv に送る前に、本番の Worker で送信間隔の予約を取る道具）は有効です。段階 2（Container による生成。Worker `paperpilot-pipeline`、配備は手動）と段階 3（Publisher による取り込み・検査・公開）は配備済み・有効で、2026-12-31 に試しとして利用者の依頼 3 件を Cloudflare の経路で公開まで通しました（[#1108](https://github.com/taichiiiiiiii/automatic-paper-search/issues/1108)）。全部の依頼を Cloudflare に回すことは、まだしていません。今後の計画は [`docs/design/40-post-cutover-roadmap.md`](docs/design/40-post-cutover-roadmap.md)、系譜の公開方針は [`docs/design/41-lineage-publication-and-reliability.md`](docs/design/41-lineage-publication-and-reliability.md)、運用は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md) を見てください。
+> **構成（2027-01-01 時点）:** TypeScript（pnpm workspace）。サイトは Cloudflare Pages（プロジェクト `paperpilot`、https://paperpilot.pages.dev 。2026-10-09 に切替）、テーマ受付の API は Cloudflare Workers（`paperpilot-themes`）です。**利用者からの新しいテーマの依頼は、2026-12-31 23:34（日本時間）から全部 Cloudflare で作っています**（経路のスイッチ `theme_route` は `cloudflare`。スイッチの値が無い・読めないときは GitHub Actions で作ります）。Cloudflare で作れないとき（失敗・混雑・1 日 10 件か 1 か月 100 件の上限・Container が古いとき）は、GitHub Actions が引き継ぎます。論文の少ないテーマを公開の後に大きく作り直す仕事、サイトへの配信（`pages.yml`）、定期の仕事は、今も GitHub Actions が動かします。Cloudflare に実行・定期実行・データを一本化する移行は、オーナーが 2026-12-13 に承認した計画（[`docs/design/56-cloudflare-migration-plan.md`](docs/design/56-cloudflare-migration-plan.md)）で、途中です。段階 1 の全体 Pacer（Semantic Scholar・arXiv に送る前に、本番の Worker で送信間隔の予約を取る道具）は有効です。段階 2（Container による生成。Worker `paperpilot-pipeline`、配備は手動）と段階 3（Publisher による取り込み・検査・公開）は配備済み・有効で、2026-12-31 に試しの 3 件を公開まで通してから、新しいテーマの依頼を全部 Cloudflare に切り替えました（[#1108](https://github.com/taichiiiiiiii/automatic-paper-search/issues/1108)）。今後の計画は [`docs/design/40-post-cutover-roadmap.md`](docs/design/40-post-cutover-roadmap.md)、系譜の公開方針は [`docs/design/41-lineage-publication-and-reliability.md`](docs/design/41-lineage-publication-and-reliability.md)、運用は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md) を見てください。
 
-**今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**で（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）、まだ達成できていません。依頼から見えるまでの 2026-12-31 までの実測は、GitHub の経路が 10 分 57 秒と 11 分 30 秒（新しい分野の 2 件）、Cloudflare の経路が 11 分 47 秒・13 分 7 秒・14 分 49 秒（3 件。人が確かめた待ち時間を除く）です。短縮の案と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 20 件（監査済み 4・未監査 16、2026-12-31 時点。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
+**今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**で（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）、まだ達成できていません。依頼から見えるまでの 2026-12-31 までの実測は、GitHub の経路が 10 分 57 秒と 11 分 30 秒（新しい分野の 2 件）、Cloudflare の経路が 11 分 47 秒・13 分 7 秒・14 分 49 秒（切り替え前の 3 件。人が確かめた待ち時間を除く）と 13 分 22 秒（切り替え後の最初の 1 件）です。短縮の案と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 21 件（監査済み 4・未監査 17、2027-01-01 時点。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
 
 **運用の形**（GitHub Actions。workflow は 27 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
 
-- **テーマ生成**（`theme-on-demand.yml`）— サイトのフォームから 1 テーマだけ作って公開する（まばらな結果には拡張版を作る upgrade run が続く）
+- **テーマ生成**（`theme-on-demand.yml`）— 1 テーマだけ作って公開する。フォームからの依頼は Cloudflare で作り、この workflow は、Cloudflare で作れなかった依頼と、まばらな結果の拡張版を受け持つ
 - **テーマの一括再生成**（`regen-themes.yml`）— 家系図の規則や形式を変えたときの保守用
 - **学会の家系図の再生成**（`conference-lineage-regen.yml`）— 指定した学会を LLM なしで作り直す
 - **週次深掘り**（`collect-weekly.yml`）— 収集 → スコア → summary.csv → papers.json → 学会の家系図の全工程
@@ -176,7 +176,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 ## 公開と API
 
 - **サイト:** `apps/web`（Next.js の静的書き出し）を Cloudflare Pages に出します。`pages.yml` → `pages-release.yml` が validate → build → publish（鮮度確認・deploy・smoke を 1 ジョブで）→ record の順に進め、検証した exact SHA だけを公開します。テーマのデータだけの変更は `fast-publish`（読者を守る検査だけを公開前に流し、全検査は公開後に並行）で出します。戻すときは develop で revert し、同じ `pages.yml` で出し直します。`pages-rollback.yml`（作り直さず、記録済みのデプロイに戻す）は本番で未確認の予備です。
-- **API:** `apps/api`（Hono on Cloudflare Workers。本番の Worker 名は `paperpilot-themes`）。`POST /api/themes`（テーマ依頼）、`GET /api/themes/status?request_id=<id>`（依頼に対応する run の状態。失敗・取消を画面に知らせる）、`GET /api/health`（受付状態の確認）。KV の `accepting` で受付を止められ、`origin_allowlist` で呼び出し元を絞ります。回数制限は Durable Object で正確に数えます（IP ごとに 5 件/時、全体で 10 件/時・40 件/日）。
+- **API:** `apps/api`（Hono on Cloudflare Workers。本番の Worker 名は `paperpilot-themes`）。`POST /api/themes`（テーマ依頼）、`GET /api/themes/status?request_id=<id>`（依頼の進み具合。失敗・取消を画面に知らせる）、`GET /api/health`（受付状態の確認）。KV の `accepting` で受付を止められ、`origin_allowlist` で呼び出し元を絞ります。回数制限は Durable Object で正確に数えます（IP ごとに 5 件/時、全体で 10 件/時・40 件/日）。
 - **旧 URL:** GitHub Pages には転送ページ（`legacy/redirect/`、`legacy-redirects.yml`）を置き、クエリと `#` を保って新しい URL に送ります。
 - 本番の値は `packages/core/src/site/config.ts` にあります（Pages プロジェクト `paperpilot`、公開 origin `https://paperpilot.pages.dev`）。テーマのページは `/themes/?theme=<slug>` で、ブラウザー側で描きます。
 
@@ -200,7 +200,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `collect-daily-watch.yml` | 手動 | 著者ウォッチ → Slack 通知 → 状態をコミット |
 | `regen-themes.yml` | 手動（`regen-retry.yml` からも） | テーマの一括再生成 |
 | `regen-retry.yml` | Worker の cron が毎日 dispatch、手動 | LLM の上限で劣化したテーマを `regen-themes.yml` で作り直す（既定の LLM なしでは対象が無い） |
-| `theme-on-demand.yml` | フォーム経由（Worker が dispatch）・手動 | 1 テーマ生成 → promote → 公開 → 拡張版 |
+| `theme-on-demand.yml` | Worker が dispatch（Cloudflare で作れなかった依頼・拡張版）、手動 | 1 テーマ生成 → promote → 公開 → 拡張版 |
 | `theme-feeds.yml` | Worker の cron が月曜に dispatch、手動 | 各テーマの新着論文（OpenAlex）とコード・HF バッジの付属ファイルを更新 |
 | `conference-on-demand.yml` | 手動 | 新しい学会カタログ → promote → 公開 |
 | `conference-watch.yml` | Worker の cron が月曜に dispatch、手動 | OpenReview で新しい回を検知し、承認待ちの Issue を開く（公開はしない） |
