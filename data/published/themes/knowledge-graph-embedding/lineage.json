@@ -280,7 +280,7 @@
       ],
       "kinds": [],
       "citation_count": 148,
-      "github_stars": 0,
+      "github_stars": 17,
       "tldr": "The objective of knowledge graph embedding is to encode both entities and relations of knowledge graphs into continuous low-dimensional…",
       "short_abstract": "The objective of knowledge graph embedding is to encode both entities and relations of knowledge graphs into continuous low-dimensional vector spaces. Previously, most works focused on symbolic representation of knowledge graph with structure information, which can not handle new entities or entities with few facts well. In this paper, we propose a novel deep architecture to utilize both structural and textual information of entities. Specifically, we introduce three neural models to encode the valuable information from text description of entity, among which an attentive model can select related information as needed. Then, a gating mechanism is applied to integrate representations of structure and text into a unified architecture. Experiments show that our models outperform baseline and obtain state-of-the-art results on link prediction and triplet classification tasks.",
       "arxiv_id": "1611.08661",
@@ -295,6 +295,7 @@
           "10.24963/ijcai.2017/183"
         ]
       ],
+      "github_url": "https://github.com/jiacheng-xu/Attn-KGE",
       "is_focus": false
     },
     {
@@ -530,7 +531,7 @@
       ],
       "kinds": [],
       "citation_count": 293,
-      "github_stars": 0,
+      "github_stars": 53,
       "tldr": "",
       "arxiv_id": "1808.07018",
       "doi": "10.1007/978-3-030-30493-5_52",
@@ -544,6 +545,7 @@
           "10.1007/978-3-030-30493-5_52"
         ]
       ],
+      "github_url": "https://github.com/ibalazevic/HypER",
       "is_focus": false
     },
     {
@@ -682,7 +684,7 @@
       ],
       "kinds": [],
       "citation_count": 366,
-      "github_stars": 100,
+      "github_stars": 0,
       "tldr": "We study the problem of knowledge graph (KG) embedding. A widely-established assumption to this problem is that similar entities are…",
       "short_abstract": "We study the problem of knowledge graph (KG) embedding. A widely-established assumption to this problem is that similar entities are likely to have similar relational roles. However, existing related methods derive KG embeddings mainly based on triple-level learning, which lack the capability of capturing long-term relational dependencies of entities. Moreover, triple-level learning is insufficient for the propagation of semantic information among entities, especially for the case of cross-KG embedding. In this paper, we propose recurrent skipping networks (RSNs), which employ a skipping mechanism to bridge the gaps between entities. RSNs integrate recurrent neural networks (RNNs) with residual learning to efficiently capture the long-term relational dependencies within and between KGs. We design an end-to-end framework to support RSNs on different tasks. Our experimental results showed that RSNs outperformed state-of-the-art embedding-based methods for entity alignment and achieved…",
       "arxiv_id": "1905.04914",
@@ -697,7 +699,6 @@
           "10.48550/arxiv.1905.04914"
         ]
       ],
-      "github_url": "https://github.com/nju-websoft/RSN",
       "is_focus": false
     },
     {
@@ -714,7 +715,7 @@
       ],
       "kinds": [],
       "citation_count": 779,
-      "github_stars": 523,
+      "github_stars": 0,
       "tldr": "The recent proliferation of knowledge graphs (KGs) coupled with incomplete or partial information, in the form of missing relations…",
       "short_abstract": "The recent proliferation of knowledge graphs (KGs) coupled with incomplete or partial information, in the form of missing relations (links) between entities, has fueled a lot of research on knowledge base completion (also known as relation prediction). Several recent works suggest that convolutional neural network (CNN) based models generate richer and more expressive feature embeddings and hence also perform well on relation prediction. However, we observe that these KG embeddings treat triples independently and thus fail to cover the complex and hidden information that is inherently implicit in the local neighborhood surrounding a triple. To this effect, our paper proposes a novel attention-based feature embedding that captures both entity and relation features in any given entity’s neighborhood. Additionally, we also encapsulate relation clusters and multi-hop relations in our model. Our empirical study offers insights into the efficacy of our attention-based model and we show…",
       "arxiv_id": "1906.01195",
@@ -729,7 +730,6 @@
           "10.18653/v1/p19-1466"
         ]
       ],
-      "github_url": "https://github.com/deepakn97/relationPrediction",
       "is_focus": false
     },
     {
@@ -808,7 +808,7 @@
       ],
       "kinds": [],
       "citation_count": 1182,
-      "github_stars": 563,
+      "github_stars": 0,
       "tldr": "We study the problem of learning to reason in large scale knowledge graphs (KGs). More specifically, we describe a novel reinforcement…",
       "short_abstract": "We study the problem of learning to reason in large scale knowledge graphs (KGs). More specifically, we describe a novel reinforcement learning framework for learning multi-hop relational paths: we use a policy-based agent with continuous states based on knowledge graph embeddings, which reasons in a KG vector-space by sampling the most promising relation to extend its path. In contrast to prior work, our approach includes a reward function that takes the accuracy, diversity, and efficiency into consideration. Experimentally, we show that our proposed method outperforms a path-ranking based algorithm and knowledge graph embedding methods on Freebase and Never-Ending Language Learning datasets.",
       "arxiv_id": "1707.06690",
@@ -823,7 +823,6 @@
           "10.18653/v1/d17-1060"
         ]
       ],
-      "github_url": "https://github.com/xwhan/DeepPath",
       "is_focus": false
     },
     {
@@ -1048,7 +1047,7 @@
       ],
       "kinds": [],
       "citation_count": 615,
-      "github_stars": 0,
+      "github_stars": 255,
       "tldr": "Knowledge graph embedding, which aims to represent entities and relations as low dimensional vectors (or matrices, tensors, etc.), has…",
       "short_abstract": "Knowledge graph embedding, which aims to represent entities and relations as low dimensional vectors (or matrices, tensors, etc.), has been shown to be a powerful technique for predicting missing links in knowledge graphs. Existing knowledge graph embedding models mainly focus on modeling relation patterns such as symmetry/antisymmetry, inversion, and composition. However, many existing approaches fail to model semantic hierarchies, which are common in real-world applications. To address this challenge, we propose a novel knowledge graph embedding model—namely, Hierarchy-Aware Knowledge Graph Embedding (HAKE)—which maps entities into the polar coordinate system. HAKE is inspired by the fact that concentric circles in the polar coordinate system can naturally reflect the hierarchy. Specifically, the radial coordinate aims to model entities at different levels of the hierarchy, and entities with smaller radii are expected to be at higher levels; the angular coordinate aims to…",
       "arxiv_id": "1911.09419",
@@ -1063,6 +1062,7 @@
           "10.1609/aaai.v34i03.5701"
         ]
       ],
+      "github_url": "https://github.com/MIRALab-USTC/KGE-HAKE",
       "is_focus": false
     },
     {
@@ -1552,7 +1552,7 @@
       ],
       "kinds": [],
       "citation_count": 344,
-      "github_stars": 104,
+      "github_stars": 0,
       "tldr": "Knowledge graph embedding (KGE) models represent each entity and relation of a knowledge graph (KG) with low-dimensional embedding…",
       "short_abstract": "Knowledge graph embedding (KGE) models represent each entity and relation of a knowledge graph (KG) with low-dimensional embedding vectors. These methods have recently been applied to KG link prediction and question answering over incomplete KGs (KGQA). KGEs typically create an embedding for each entity in the graph, which results in large model sizes on real-world graphs with millions of entities. For downstream tasks these atomic entity representations often need to be integrated into a multi stage pipeline, limiting their utility. We show that an off-the-shelf encoder-decoder Transformer model can serve as a scalable and versatile KGE model obtaining state-of-the-art results for KG link prediction and incomplete KG question answering. We achieve this by posing KG link prediction as a sequence-to-sequence task and exchange the triple scoring approach taken by prior KGE methods with autoregressive decoding. Such a simple but powerful method reduces the model size up to 98% compared…",
       "arxiv_id": "2203.10321",
@@ -1567,7 +1567,6 @@
           "10.18653/v1/2022.acl-long.201"
         ]
       ],
-      "github_url": "https://github.com/apoorvumang/kgt5",
       "is_focus": false
     },
     {
@@ -4890,11 +4889,11 @@
     {
       "src": "openalex:W2283196293",
       "dst": "openalex:W2184957013",
-      "rel": "contrasts",
-      "relation": "contrasts",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Learning Entity and Relation Em…」(2015) は 「Knowledge Graph Embedding by Tr…」(2014) と異なる手法を取ると述べている（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Since the freebase part of our data set is built by ourselves, different from the ones in (Wang et al. 2014), the evaluation results cannot be compared directly with those reported in (Wang et al. 2014).\"",
+      "rationale": "「Learning Entity and Relation Em…」(2015) は 「Knowledge Graph Embedding by Tr…」(2014) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Since the freebase part of our data set is built by ourselves, different from the ones in (Wang et al. 2014), the evaluation results cannot be compared directly with those reported in (Wang et al. 2014).\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -4913,10 +4912,11 @@
           "schema_version": "relation-classification-v1"
         }
       },
+      "s2_signal": "influential_methodology",
       "citation": {
-        "function": "contrasts",
+        "function": "compares",
         "basis": "sentence",
-        "rule": "phrase_contrast",
+        "rule": "phrase_compare",
         "intents": [
           "background",
           "methodology",
@@ -14838,7 +14838,7 @@
     ],
     "depth": 2,
     "since_year": 2018,
-    "generated_at": "2026-12-31T15:01:53.993000Z",
+    "generated_at": "2026-12-31T15:44:55.324000Z",
     "provenance_breakdown": {
       "s2_context_rule": 314,
       "api_citation": 60
