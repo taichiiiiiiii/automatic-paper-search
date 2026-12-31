@@ -33,3 +33,9 @@
     binaries ship inside the package, and `require('onnxruntime-node')` works with tar 8.
   - Do not add `onnxruntime-node` to `onlyBuiltDependencies` while this override is in place.
     Remove the override once `onnxruntime-node` depends on tar 8.
+- `ws@>=8.0.0 <8.23.4 -> 8.23.4` (alerts #62-#65: GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr,
+  GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w; issue #1135) — previously pinned to 8.23.0 for alert #54
+  (issue #634). Only path: `wrangler` (devDependency of `apps/api` and `apps/s2-probe`) -> `miniflare`
+  -> `ws`, used by `wrangler dev` on a developer machine or a CI runner. Not in the web bundle or the
+  Worker. The pin is exact, so Dependabot cannot update it: raise it by hand, or remove it once
+  `miniflare` depends on a patched version.

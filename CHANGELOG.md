@@ -23,6 +23,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 - 学会の見張り（週 1 回）が、取得元が ACL Anthology の承認待ちの回について一覧ページの有無を確かめ、出ていれば承認コマンドつきで 1 回だけ Issue にコメントする。投稿に失敗した分は次の回に出し直す。自動の収集・公開はしない（設計 52）。
 
+### Security — ws を overrides で 8.23.4 に（Dependabot #62〜#65、#1135）
+
+- `wrangler` → `miniflare` 経由の `ws@8.23.0` を、root の `pnpm.overrides` で 8.23.4 に上げた（DoS 4 件: GHSA-8862-65x6-997w・GHSA-25qv-j4h4-x525・GHSA-w7p6-25gg-jppr・GHSA-rx28-c24h-x234）。`ws` を使うのは手元と CI の `wrangler dev` だけで、サイトと本番 Worker の束には入らない。
+- `package.json` と `pnpm-lock.yaml` は関門のコードの組に入っているので、マージの後に Container の配備が要る。
+
 ### Changed — 家系図の依頼の目安を「10〜15 分」に（Refs #1108）
 
 - 入力欄の説明・受付のメッセージ・待つ画面の目安を「多くの場合 8〜12 分」から「多くの場合 10〜15 分」にした。依頼から見えるまでの実測は、GitHub の経路が 10 分 57 秒と 11 分 30 秒（新しい分野の最近の 2 件）、Cloudflare の経路が 11 分 47 秒・13 分 7 秒・14 分 49 秒（2026-12-31 の 3 件、人の待ちを除く）。
