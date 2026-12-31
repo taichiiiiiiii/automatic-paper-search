@@ -81,6 +81,8 @@ export const PendingEditionSchema = z
     location: z.string().nullable(),
     proceedings_adapter: ProceedingsAdapter,
     proceedings_hint: z.string(),
+    /** #1132: first time the ACL Anthology event page answered 200 (absent until then). */
+    anthology_listed_at: z.string().optional(),
   })
   .strict();
 export type PendingEdition = z.infer<typeof PendingEditionSchema>;
@@ -289,6 +291,7 @@ export function detectPendingEditions(input: DetectInput): DetectOutput {
       location: info?.location ?? prev?.location ?? null,
       proceedings_adapter: venue.proceedings_adapter,
       proceedings_hint: venue.proceedings_hint,
+      ...(prev?.anthology_listed_at ? { anthology_listed_at: prev.anthology_listed_at } : {}),
     });
   }
 
@@ -334,5 +337,60 @@ export function recordFailedCheck(
   return {
     ...previous,
     last_check: { status: result.status, checked_at: now.toISOString(), detail },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// ACL Anthology listing (#1132)
+// ---------------------------------------------------------------------------
+
+export const ANTHOLOGY_EVENTS = "https://aclanthology.org/events";
+export const MAX_ANTHOLOGY_PROBES = 10;
+
+/** HTTP status of `url` (redirects not followed); rejects on a transport failure. */
+export type StatusProbe = (url: string) => Promise<number>;
+
+/**
+ * Ask whether each pending `acl-anthology` edition has an event page yet.
+ * 200 stamps `anthology_listed_at` (and it is not asked again), 404 means
+ * not yet; any other answer or a transport failure only warns. It never
+ * touches `last_check`, so the run's outcome stays the OpenReview check's.
+ */
+export async function checkAnthologyListings(
+  state: PendingEditionsFile,
+  deps: {
+    probeStatus: StatusProbe;
+    now: Date;
+    sleep: (ms: number) => Promise<void>;
+    print: (line: string) => void;
+  },
+): Promise<PendingEditionsFile> {
+  const due = state.editions
+    .filter((e) => e.proceedings_adapter === "acl-anthology" && !e.anthology_listed_at)
+    .slice(0, MAX_ANTHOLOGY_PROBES);
+  const listed = new Set<string>();
+  for (const [i, e] of due.entries()) {
+    if (i > 0) await deps.sleep(1000);
+    let problem: string;
+    try {
+      const status = await deps.probeStatus(`${ANTHOLOGY_EVENTS}/${e.venue_key}-${e.year}/`);
+      if (status === 200) listed.add(e.edition_id);
+      if (status === 200 || status === 404) continue;
+      problem = `HTTP ${status}`;
+    } catch (error) {
+      problem = `request failed: ${(error as Error).message ?? error}`;
+    }
+    deps.print(
+      `::warning::ACL Anthology check for ${e.edition_id}: ${problem} — state left unchanged`,
+    );
+  }
+  if (listed.size === 0) return state;
+  deps.print(`ACL Anthology lists: ${[...listed].join(", ")}`);
+  const at = deps.now.toISOString();
+  return {
+    ...state,
+    editions: state.editions.map((e) =>
+      listed.has(e.edition_id) ? { ...e, anthology_listed_at: at } : e,
+    ),
   };
 }

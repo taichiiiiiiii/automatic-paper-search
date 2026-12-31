@@ -7,7 +7,8 @@ name: conference-watch
 # `schedule:` here. Manual `workflow_dispatch` works too.
 #
 # Runs apps/pipeline/src/conference/watch/groupsCli.ts --write (OpenReview
-# `/groups` only; 1 + at most 10 requests), commits
+# `/groups`, 1 + at most 10 requests; plus one aclanthology.org event page
+# per pending `acl-anthology` edition not yet seen there), commits
 # data/state/conference-watch/pending-editions-v1.json to develop with the
 # bot commit-push pattern when it changed materially (editions or check
 # status — not just the timestamps), and when a NEW pending edition
@@ -15,7 +16,9 @@ name: conference-watch
 # listing every pending edition with its approval command (one
 # `conference/watch/approveCli.ts --edition <id> [--execute]` per edition,
 # R3-4 / design 52 §8.6; the arXiv conference-on-demand fallback only for
-# editions without an official listing adapter). Never publishes
+# editions without an official listing adapter). Separately, once per
+# edition (#1132), comments when a pending `acl-anthology` edition's event
+# page appears on aclanthology.org. Never publishes
 # anything: editions stay `pending_approval` / `auto_publish: false` until
 # a human approves (design 52 §8.1).
 
@@ -153,6 +156,56 @@ jobs:
               end)
             ' "$STATE"
             printf -- '---\n記録: `%s`（develop）。実行: %s\n' "$STATE" "$RUN_URL"
+          } > "$body"
+          num="$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file "$body"
+          else
+            gh label create "$label" --color 0E8A16 \
+              --description "New conference editions waiting for approval (R3)" --force
+            gh issue create --title "学会の新しい回: 承認待ち" --label "$label" --body-file "$body"
+          fi
+
+      - name: Notify ACL Anthology listings
+        # #1132: every run, not only on a change — a comment that failed to
+        # post is sent again next week. "Sent" is the hidden marker in a
+        # comment this workflow wrote, so there is no second state to commit.
+        env:
+          STATE: data/state/conference-watch/pending-editions-v1.json
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          label=conference-watch
+          listed="$(jq -r '.editions[] | select(.status == "pending_approval" and .anthology_listed_at != null) | .edition_id' "$STATE")"
+          if [ -z "$listed" ]; then exit 0; fi
+          sent="$RUNNER_TEMP/anthology-sent.txt"
+          api="repos/$GITHUB_REPOSITORY/issues"
+          # only this workflow's own text counts (anyone can comment here)
+          bot='.[] | select(.user.login == "github-actions[bot]") | .body'
+          gh api --paginate "$api?labels=$label&state=all&per_page=100" --jq "$bot" > "$sent"
+          numbers="$(gh api --paginate "$api?labels=$label&state=all&per_page=100" --jq '.[].number')"
+          for n in $numbers; do
+            gh api --paginate "$api/$n/comments?per_page=100" --jq "$bot" >> "$sent"
+          done
+          new=""
+          for id in $listed; do
+            grep -qF -- "<!-- paperpilot:anthology-listed:$id -->" "$sent" || new="$new $id"
+          done
+          if [ -z "$new" ]; then exit 0; fi
+          body="$RUNNER_TEMP/anthology-body.md"
+          {
+            printf '@%s — 承認待ちの回の一覧が ACL Anthology に出ました。**自動では公開しません**。\n\n' "$OWNER"
+            for id in $new; do
+              printf '<!-- paperpilot:anthology-listed:%s -->\n' "$id"
+              printf '### `%s`\n- 一覧: https://aclanthology.org/events/%s/\n\n' "$id" "$id"
+              printf '```sh\n'
+              printf 'pnpm exec tsx apps/pipeline/src/conference/watch/approveCli.ts --edition %s            # 計画だけ\n' "$id"
+              printf 'pnpm exec tsx apps/pipeline/src/conference/watch/approveCli.ts --edition %s --execute  # 手元で作る\n' "$id"
+              printf '```\n\n'
+            done
+            printf '本会議の巻がまだ XML に無いときは、コマンドは何も書かずに止まります。\n実行: %s\n' "$RUN_URL"
           } > "$body"
           num="$(gh issue list --label "$label" --state open --limit 1 --json number --jq '.[0].number // empty')"
           if [ -n "$num" ]; then

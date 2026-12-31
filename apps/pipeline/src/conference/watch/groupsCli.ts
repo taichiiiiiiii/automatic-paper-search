@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * New-edition watcher CLI (OpenReview `/groups`; see `./groups.ts`).
+ * New-edition watcher CLI (OpenReview `/groups` and, for pending
+ * `acl-anthology` editions, the ACL Anthology event page; see `./groups.ts`).
  *
  *   pnpm exec tsx apps/pipeline/src/conference/watch/groupsCli.ts \
  *     [--config data/config/conference-editions-v1.json] \
@@ -10,7 +11,8 @@
  * Dry-run by default (prints the would-be state). `--write` updates the
  * state file atomically. Exit codes: 0 ok, 1 error, 3 source_blocked.
  * Requests: 1 for `/groups?id=venues` plus 1 per newly announced edition
- * (start date / location), at most {@link MAX_GROUP_DETAIL_FETCHES}, 1 s apart.
+ * (start date / location), at most {@link MAX_GROUP_DETAIL_FETCHES}, 1 s apart;
+ * plus 1 per not-yet-listed `acl-anthology` edition (#1132).
  */
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -20,6 +22,7 @@ import { atomicWriteText } from "../../collect/state/atomic.js";
 import { isMain } from "../../shared/cli/isMain.js";
 import { CliUsageError, parseCliArgs } from "../shared/cliArgs.js";
 import {
+  checkAnthologyListings,
   detectPendingEditions,
   EditionsConfigSchema,
   emptyPendingEditions,
@@ -29,6 +32,7 @@ import {
   type GroupsFetch,
   PendingEditionsFileSchema,
   recordFailedCheck,
+  type StatusProbe,
   watchedEditions,
 } from "./groups.js";
 
@@ -40,6 +44,7 @@ const USER_AGENT = "PaperPilot/1.0 (+https://paperpilot.pages.dev; new-edition w
 
 export interface GroupsCliDeps {
   fetchJson: GroupsFetch;
+  probeStatus: StatusProbe;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
   print?: (line: string) => void;
@@ -118,6 +123,13 @@ export async function runGroupsCli(argv: readonly string[], deps: GroupsCliDeps)
     );
   }
 
+  next = await checkAnthologyListings(next, {
+    probeStatus: deps.probeStatus,
+    now,
+    sleep,
+    print,
+  });
+
   const text = `${JSON.stringify(next, null, 2)}\n`;
   if (args.write) {
     mkdirSync(dirname(statePath), { recursive: true });
@@ -137,6 +149,15 @@ if (isMain(import.meta.url)) {
         headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
         signal: AbortSignal.timeout(30_000),
       }),
+    probeStatus: async (url) => {
+      const resp = await fetch(url, {
+        headers: { "User-Agent": USER_AGENT },
+        redirect: "manual",
+        signal: AbortSignal.timeout(30_000),
+      });
+      await resp.body?.cancel();
+      return resp.status;
+    },
   })
     .then((code) => {
       process.exitCode = code;
