@@ -63,7 +63,7 @@ pnpm --filter @paperpilot/api exec wrangler kv key get --namespace-id=3e11d3e73d
 | `origin_allowlist` | `["https://taichiiiiiiii.github.io"]` | 同じ | `+ "https://paperpilot.pages.dev"` | 同じ | `["https://paperpilot.pages.dev"]`（転送ページが動いたら GitHub Pages を外す） |
 | `namespace_tag` | `"paperpilot-themes-production"` | | | | |
 
-`theme_route`（新しいテーマの依頼の行き先、#1108）は切替の後に足した鍵。無ければ `github`。値と手順は「運用: 新しいテーマの依頼を自動で Cloudflare に流す経路」。
+`theme_route`（新しいテーマの依頼の行き先、#1108）は切替の後に足した鍵。今の値は `{"v":1,"mode":"cloudflare"}`（2026-12-31 23:34 JST から）。無ければ `github`。値と手順は「運用: 新しいテーマの依頼を自動で Cloudflare に流す経路」。
 
 ---
 
@@ -1887,9 +1887,9 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 
 ## 運用: 新しいテーマの依頼を自動で Cloudflare に流す経路（#1108、design 57 §19.9）
 
-訪問者の依頼を、人の手なしで Cloudflare で作って公開まで進める経路。**既定は GitHub（`theme-on-demand.yml`）で、鍵を入れるまで何も変わらない。** 速くはならない（依頼から見えるまで、実測 12〜15 分。`canary` の 3 件で、人の待ちを除いて 13 分 7 秒・14 分 49 秒・11 分 47 秒。GitHub の経路は、新しい分野の最近の 2 件で 10 分 57 秒と 11 分 30 秒）。
+訪問者の依頼を、人の手なしで Cloudflare で作って公開まで進める経路。**2026-12-31 23:34 JST から、新しいテーマの依頼は全部この経路で作る（鍵は `cloudflare`）。鍵が無い・読めない・形が違うときは GitHub（`theme-on-demand.yml`）で作る。** 失敗したときの引き継ぎ・公開の後の拡張版・サイトへの配信（`pages.yml`）は GitHub のまま。速くはならない（依頼から見えるまで、実測 12〜15 分。`canary` の 3 件で、人の待ちを除いて 13 分 7 秒・14 分 49 秒・11 分 47 秒、切り替え後の最初の 1 件で 13 分 22 秒。GitHub の経路は、新しい分野の最近の 2 件で 10 分 57 秒と 11 分 30 秒）。
 
-☐ はオーナーの承認が要る操作。順番は、自動 1（確かめ）→ 自動 2（戻す練習）→ 自動 3（`canary` 3 件）→ 自動 4（全部に開く）→ 自動 5（最初の 1 週間）。おかしいと思ったら、まず**自動 6 の 1（遮断器を開く）**。ただし、出してはいけないテーマは遮断器では止まらない（GitHub が作る）。自動 3 の終わりの「やめる」へ。「手順 N」は上の「最初の本番の公開」の番号、「自動 N」はこの節の番号。
+☐ はオーナーの承認が要る操作。順番は、自動 1（確かめ）→ 自動 2（戻す練習）→ 自動 3（`canary` 3 件）→ 自動 4（全部に開く）→ 自動 5（最初の 1 週間）。自動 4 まで済み（2026-12-31）。おかしいと思ったら、まず**自動 6 の 1（遮断器を開く）**。ただし、出してはいけないテーマは遮断器では止まらない（GitHub が作る）。自動 3 の終わりの「やめる」へ。「手順 N」は上の「最初の本番の公開」の番号、「自動 N」はこの節の番号。
 
 ### 自動 0. 部品と、止める手段
 
@@ -1967,7 +1967,7 @@ accept_put() { [[ "${1:-}" == true || "${1:-}" == false ]] && pnpm --filter @pap
 1 つでも欠けたら始めない。
 
 1. #1108 の PR が全部 merge され、`( cd apps/api && pnpm exec wrangler deployments list --name paperpilot-themes )` に最後の merge より後の版がある。`( cd apps/api && pnpm exec wrangler workflows list )` に `paperpilot-theme-route` がある。
-2. `health` が `accepting: true`・`dispatch_mode: "live"`・`pat_configured: true`・`theme_route: "github"`・`theme_route_key: "missing"`（前に `github` を書いていれば `valid`）。`invalid` なら鍵の形が違う。`unreadable` なら KV が読めていない。
+2. `health` が `accepting: true`・`dispatch_mode: "live"`・`pat_configured: true`・`theme_route: "github"`・`theme_route_key: "missing"`（前に `github` を書いていれば `valid`。全部に開いている間は `cloudflare`・`valid`）。`invalid` なら鍵の形が違う。`unreadable` なら KV が読めていない。
 3. ☐ develop への merge を止め、Container を配備する: `gh workflow run pipeline-deploy.yml -R "${R:?}" --ref develop -f sync_secrets=false`。成功の後、`pair` の `image_commit` が `git ls-remote origin refs/heads/develop` と同じ、`a_busy`・`v_busy` が `false`。
 4. `show` で遮断器が `closed`、`alert_due` が `false`、開いた行が 0。
 5. 次で `rollback_hold: false`、`rollbacks`・`queue`・`open_findings` が空、`unattributable`・`reverted_tips` の `prod` が無いか `null`。`jq: parse error` なら `PUBLISHER_ENABLED` か `PUBLISHER_TOKEN` が無い。**開いた知らせは `daily_check.open_findings` で見る**（`publisher-daily:<種類>:…` の一覧。確かめて ack するまで残る。ack は上の「Publisher の毎日の検査」）。`alerts` は新しい 20 件の記録で、閉じても消えない。
@@ -2178,6 +2178,8 @@ gh pr create -R "$R" --base develop --head "$B" --title 'data(config): 公開を
 
 ### 自動 4. 全部に開く（☐ 承認）
 
+**済み（2026-12-31 23:34 JST、オーナーの承認。#1108）。** 鍵は `cloudflare`。下は、自動 6 で GitHub に戻した後に、もう一度開くときの手順。
+
 先に次を済ませる。
 
 - 自動 3 が合格（2026-12-31 に 3 件とも合格。#1108）。結果を、開く前にオーナーに知らせた。
@@ -2196,6 +2198,8 @@ ROUTE_OK=''
 `health` が `theme_route: "cloudflare"`・`theme_route_key: "valid"`。
 
 ### 自動 5. 最初の 1 週間に毎日見ること
+
+2026-12-31 23:34 JST に開いたので、2027-01-07 まで。
 
 1. `health` と `show`。遮断器が `closed`、`stuck` の行が 0、1 時間より古い開いた行が無い。`usage.day_count`（上限 10）、`outcomes.handoffs_in_a_row`（3 で開く）。
 2. `pair` の `image_commit` が古くないか。次が何か出したら、Container の配備が要る:
@@ -2355,9 +2359,9 @@ mv "$F.new" "$F" && jq '.suppressions[-2:]' "$F" && git add -- "$F" && git diff 
 
 ### まだ本物で確かめていないこと
 
-公開の途中で Workflow が切れて続きから動くこと。`PUBLISHER_ENABLED` を消したときに、動いている依頼が止まるまでの時間。取り下げを止める一覧つきで通すこと。自動 3 の「やめる」（止めたワークフローの起動が断られることも）。訪問者の依頼が途中で GitHub へ渡ること（`canary` の 3 件はどれも渡らなかった）。`canary` で分かったことは #1108 に書き、この節を直す。
+公開の途中で Workflow が切れて続きから動くこと。`PUBLISHER_ENABLED` を消したときに、動いている依頼が止まるまでの時間。取り下げを止める一覧つきで通すこと。自動 3 の「やめる」（止めたワークフローの起動が断られることも）。訪問者の依頼が途中で GitHub へ渡ること（`canary` の 3 件と、切り替え後の最初の 1 件は、どれも渡らなかった）。`canary` で分かったことは #1108 に書き、この節を直す。
 
-確かめたもの（2026-12-31）: 無人の公開（3 件目の Domain Adaptation。依頼の後、人は何も触らず、11 分 47 秒でサイトに出た）、戻す練習と遮断器の知らせ、`verified` で待たせて放す道（2 件）、公開の後の作り直し（2 件）。
+確かめたもの（2026-12-31）: 無人の公開（3 件目の Domain Adaptation。依頼の後、人は何も触らず、11 分 47 秒でサイトに出た。全部に開いた後の Knowledge Graph Embedding も無人で 13 分 22 秒）、戻す練習と遮断器の知らせ、`verified` で待たせて放す道（2 件）、公開の後の作り直し（3 件）。
 
 ## 運用: 段階 3 の A3・A4・A5 の練習 — 影のロールバックの仕事・自動修復・毎日の検査（#999）
 
@@ -2526,3 +2530,4 @@ gh workflow run cf-shadow-preview.yml -R taichiiiiiiii/automatic-paper-search --
 
 | 2026-12-27 | 段階 3 PR8f-2 の preview の実地（#1025、run 52094107812 と直後の `cleanup`） | 表示は合格（service binding の `entrypoint`・Pages Edit のトークンでの R2/service の binding・目録 `releases/shadow/20261226T173412Z-v-20261226T173410Z-45ca19.json` の 67 ファイルの sha256・ETag・noindex・key が不一致 0、ブラウザの表示、`/`・`/themes/`・`robots.txt` の noindex）。run は赤 2 件: ① 圧縮した応答の ETag が弱い形 `W/"<sha256>"` で、確認側が強い形だけを受けていた（配ったバイトは正しい。直し済み）② project 共通の `build_config.destination_dir` が空から `out` に変わった（本番の設定・配備・枝・本番の 10 URL の応答は同じ。本番の公開は置き場所を明示し Git の接続も無いので使われない欄。予期した変更として扱う直し済み）。続けて `cleanup` が成功（2026-12-27T10:25〜10:26Z）: 配備 2 件を削除、本番の設定は変わらず（指紋 8f977922…）、本番の 10 URL の応答も変わらず、`RELEASES`・`PUBLISHER_POINTER` の binding が preview の設定から消えた（変数 `PP_PREVIEW`・`PP_THEME_FUNCTION` は残る。無害）、preview の URL は 404。inert の配備で binding が消えることを確認した |
 | 2026-12-31 | 新しいテーマの経路の `canary`（#1108、自動 2・自動 3） | 合格。戻す練習（鍵 → 遮断器を開く → 鍵を戻す → 閉じる）は手順どおりで、知らせは開いた・閉じたの 2 件。本番のテーマ 3 件: Meta-Learning（`b3d32ba7`、19 分 28 秒、うち人の待ち 約 6 分）、Image Super-Resolution（`c16b4cbf`、23 分 10 秒、うち約 8 分）、Domain Adaptation（`fb3de8d3`、無人で 11 分 47 秒）。終わりに鍵を `{"v":1,"mode":"github"}` に戻した。`accepting` は `true` のまま、遮断器は `closed` |
+| 2026-12-31 | 新しいテーマの依頼を全部 Cloudflare に（#1108、自動 4） | 23:34 JST に鍵を `{"v":1,"mode":"cloudflare"}` にし、`health` で反映を確認。直前に自動 1 の 1〜7 が合格、Container は develop `9f2ea5c5` で配備済み（run 52982309748）。公開しない練習（Neural Architecture Search）は `would_publish`。サイトから依頼した Knowledge Graph Embedding は人の手なしで公開まで進み、受付から `visible` まで 13 分 22 秒、公開の commit は `2b41d605` の 1 つ、GitHub への受け渡し 0、知らせ 0、遮断器は `closed`。28 論文だったので、GitHub が拡張版を作った（`f03fd94b`） |
