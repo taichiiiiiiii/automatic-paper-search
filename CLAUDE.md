@@ -11,7 +11,7 @@
 ## 本番の状態（P5 切替済み）
 
 - P5 の切替（Python から TypeScript への移行と `p5/consolidate` の `develop` への取り込み、PR #436）は 2026-10-09 に済んだ。本番は Cloudflare Pages（`apps/web` の静的書き出し）と、Cloudflare Workers Builds が `develop` の `apps/api` から自動 deploy する Worker `paperpilot-themes` で動いている。旧 Worker `worker/`・ルートの `wrangler.jsonc`・Python 一式（`paperpilot/`・`pyproject.toml`・`uv.lock`・Docker）・`tools/`・`.github/scripts/` と Python の workflow は削除済み。切り替えの実施記録は [`docs/migration/p5-runbook.md`](docs/migration/p5-runbook.md)。
-- develop にまだ無いテーマの本番の公開は、Cloudflare の Publisher の運用者の仕事（`prod-publish`）が develop に App の commit を足し、`pages.yml` が配る（2026-12-29 から。最初は Federated Learning）。フォームからの依頼は今までどおり GitHub Actions。
+- develop にまだ無いテーマの本番の公開は、Cloudflare の Publisher の運用者の仕事（`prod-publish`）が develop に App の commit を足し、`pages.yml` が配る（2026-12-29 から。最初は Federated Learning）。**フォームからの新しいテーマの依頼は、2026-12-31 23:34 JST から全部 Cloudflare で作る**（KV `theme_route` = `{"v":1,"mode":"cloudflare"}`。オーナーの承認済み。#1108）。Workflow が同じ公開の仕事を呼び、develop に App の commit を足して `pages.yml` が配る。失敗したときの引き継ぎと、公開の後の拡張版は GitHub Actions（`theme-on-demand.yml`）。
 - 本番の値: Cloudflare Pages のプロジェクトは `paperpilot`、公開 origin は `https://paperpilot.pages.dev`（2026-10-09 確定）。本番ブランチは `production`（プロジェクト設定と照合済み）。値は `packages/core/src/site/config.ts` と `pages-release.yml`・`pages-rollback.yml` の env の 3 か所で揃える。
 
 ---
@@ -19,7 +19,7 @@
 ## プロジェクト概要
 
 - **目的:** AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグナルで絞り込み、**系譜（家系図）として見せる**。
-- **主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。系譜は品質 manifest で fail closed する。表示対象のテーマ・学会の件数と tier は公開中の `lineage-quality-v1.json`（作り直しのたびに as_of が進む）を正本とする。サイトのフォームからテーマを投稿できる（`apps/api` → `theme-on-demand.yml` → 候補を作る → 最新 `develop` へ CAS で promote → その exact SHA を公開）。補助出力として CSV / JSON / Slack も残す。
+- **主な出力:** 13 学会・40,851 本の横断検索と学会別カタログ（静的サイト）。系譜は品質 manifest で fail closed する。表示対象のテーマ・学会の件数と tier は公開中の `lineage-quality-v1.json`（作り直しのたびに as_of が進む）を正本とする。サイトのフォームからテーマを投稿できる（`apps/api` → Cloudflare の Workflow と Container で生成・検査 → develop に App の commit → `pages.yml` が公開。Cloudflare で作れないときは `theme-on-demand.yml` → 候補を作る → 最新 `develop` へ CAS で promote → その exact SHA を公開）。補助出力として CSV / JSON / Slack も残す。
 - **公開先:** 移行後は Cloudflare Pages（静的書き出し）と Cloudflare Workers（API）。旧 GitHub Pages は転送ページ（`legacy/redirect/`）になる。
 - **対象ユーザー:** AI/ML 研究者、R&D エンジニア、独立リサーチャー。
 - **運用コスト目標:** ¥0 が基本（LLM の有料枠と独自ドメインだけが任意の費用）。
@@ -368,7 +368,8 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 ### テーマ家系図（ルール 14 の詳細）
 
-- **依頼の流れ:** `/themes/` のフォーム → `apps/api` の `POST /api/themes`（origin 許可リスト → 受付スイッチ → 入力検査 → manifest で重複確認 → Durable Object で枠を数える → dispatch）→ `theme-on-demand.yml` → `lineage/theme/cli.ts` → 候補 → 最新 `develop` へ CAS で promote → exact SHA を公開。完了の正本は公開済みの `themes-manifest.json`（ブラウザが polling）。`GET /api/themes/status?request_id=<id>` は稼働中（R2-47）: `request_id` が無い・形が違えば 400、正しければ対応する run を GitHub から読んで `{ ok: true, status: "run", run }`（該当なしは `run: null`。15 秒キャッシュ）、GitHub に聞けなければ 503。この route は origin で 403 にしない。
+- **依頼の流れ:** `/themes/` のフォーム → `apps/api` の `POST /api/themes`（origin 許可リスト → 受付スイッチ → 入力検査 → manifest で重複確認 → 止める一覧 → Durable Object で枠を数える → KV `theme_route` を読んで行き先を決める）。今の値は `cloudflare`（2026-12-31 23:34 JST から）で、Workflow `paperpilot-theme-route` が Container で `lineage/theme/cli.ts` と検査を動かし、App の commit で develop に入れ、`pages.yml` が配る（#1108）。**鍵が無い・読めない・形が違う・`github` なら GitHub**: `theme-on-demand.yml` → `lineage/theme/cli.ts` → 候補 → 最新 `develop` へ CAS で promote → exact SHA を公開。`cloudflare` でも、遮断器が開いている・別の依頼が動いている・1 日 10 件か 1 か月 100 件（UTC）を超えた・Container が古い（ずれの集合 `drift-set-v1.json` のファイルを変えた merge の後、`pipeline-deploy` を流すまで）・公開の前に失敗した、のどれかなら `new_only` 付きで `theme-on-demand.yml` へ渡す。公開の後、深さ 1 で論文 30 未満か関係 5 未満なら GitHub が拡張版を作る（当たらず、arXiv の本文を上限まで読み切れていなければ `arxiv-rebuild`）。手順は runbook の「運用: 新しいテーマの依頼を自動で Cloudflare に流す経路」。完了の正本は公開済みの `themes-manifest.json`（ブラウザが polling）。`GET /api/themes/status?request_id=<id>` は稼働中（R2-47）: `request_id` が無い・形が違えば 400、正しければ先に依頼の台帳、台帳で答えられなければ（行が無い・読めない・GitHub で作る依頼）対応する run を GitHub から読んで `{ ok: true, status: "run", run }`（該当なしは `run: null`。15 秒キャッシュ）、GitHub に聞けなければ 503。この route は origin で 403 にしない。
+- **止める一覧（#1108）:** `data/config/theme_suppressions.json`（slug の sha256 と日付だけ。名前と理由は書かない。書き方は `data/README.md`、取り下げは runbook の「自動 10」）に載ったテーマと、`theme_aliases.json` で同じになる別名は断る（公開済みのテーマの更新は、その slug そのものが載ったときだけ止まる）。見る場所: ① 受付 `apps/api/src/routes/themes.ts`（Worker に同梱した一覧なので次の配備まで古いことがある。`lib/theme-suppressions.ts`） ② Cloudflare の経路 `apps/api/src/publisher/prod-new-theme.ts` の `lookForTheme`（develop の一覧。事前の確かめ・引き継ぎ・見回り・公開の直前） ③ GitHub の promote の各回 `apps/pipeline/src/release/promote.ts` の `assertNotSuppressed`（先端の一覧）。②③ は読めなければ公開しない。
 - **slug:** 正本は `packages/core/src/slug/theme.ts` の `themeSlug()`。`apps/web/lib/themes-slug.ts` はそれを再 export する。`apps/api/src/lib/slug.ts` はまだ 1:1 の複製（core へ移す TODO あり）。規則を変えるときは両方とテストを同時に変える。
 - **出力パスは `themeSlug()` の戻り値だけで作る。** 生の `--theme` 文字列をパスに使わない（path traversal 防止）。
 - **スキーマは会議版と互換**（`root` / `nodes` / `edges` / `meta`）。`meta.theme` / `meta.slug` / `meta.keywords` / `meta.seeds` / `meta.depth` / `meta.since_year` / `meta.generated_at` を持つ。
@@ -407,7 +408,7 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 | `prod-e2e` | | | ✅ `40 3 * * 1` | ✅ | `workflow_run`: 公開し得る 8 本（pages など）が `develop` で完了したあと本番に `@prod` を流す。GITHUB_TOKEN で起動された run（拡張版・regen-retry 経由の regen-themes）は `workflow_run` を起こさないので、`theme-on-demand`・`regen-themes` の `prod-e2e` ジョブが release の後に dispatch する（#508） |
 | `regen-retry` | | | | ✅ のみ | 毎日 Worker の Cron Trigger（`30 0 * * *`）が dispatch（#711。GitHub の schedule は 6〜17 時間遅れ・欠落があったため）。`regen-pending.json` のテーマを `regen-themes` で作り直す（空なら何もしない） |
 | `conference-watch` / `theme-feeds` | | | | ✅ のみ | 月曜（UTC）に Worker の Cron Trigger（`apps/api/wrangler.jsonc` の `30 0 * * *`、`watchdog/scheduled.ts`）が dispatch（`theme-feeds` は `days=45`） |
-| `alert` | | | | ✅ のみ | Worker の cron が問題の集合が変わったとき（解消時は resolved）と、同じ問題が続く間は 7 日ごとに dispatch。`prod-e2e` も失敗・回復時に dispatch（channel `prod-e2e`） |
+| `alert` | | | | ✅ のみ | Worker の cron が問題の集合が変わったとき（解消時は resolved）と、同じ問題が続く間は 7 日ごとに dispatch。`prod-e2e` も失敗・回復時に dispatch（channel `prod-e2e`）。新しいテーマの経路（#1108）も遮断器などを知らせる（`status=note` は開いている Issue に書くだけで、開きも閉じもしない） |
 | `collect-weekly` / `collect-daily-watch` / `regen-themes` / `theme-on-demand` / `conference-on-demand` / `conference-lineage-regen` | | | | ✅ のみ | |
 | `pipeline-deploy` | （✅）`develop`（paths）。変数 `PAPERPILOT_PIPELINE_AUTO_DEPLOY` が `on` のときだけ配る | | | ✅（`develop` だけ） | design 56 段階 2・design 57 §19.6（#1043）。GitHub の runner で pipeline Worker（`paperpilot-pipeline`、Container つき）を deploy する。GitHub の secret から Worker の secret を写すのは手動のときだけ。何も有効にしない |
 | `pipeline-prune-images` | | | | ✅ のみ（`develop` だけ） | #1049。pipeline の古い Container image を消す。既定は一覧だけで、`delete` を入れたときだけ消す |
@@ -457,12 +458,12 @@ pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts  # 横断検�
 
 | 名前 | 用途 | 登録 |
 |---|---|:--:|
-| `GH_DISPATCH_PAT` | テーマ依頼の dispatch（fine-grained、このリポジトリのみ、Actions: Read & write） | ✅ |
+| `GH_DISPATCH_PAT` | テーマ依頼の dispatch（Cloudflare の経路では、引き継ぎ・拡張版・`tests.yml` などの起動と run の確認）（fine-grained、このリポジトリのみ、Actions: Read & write） | ✅ |
 | `PACER_TOKEN` / `PACER_ENABLED` | 全体 Pacer の認証とスイッチ（`PAPERPILOT_PACER_TOKEN` と同じ値） | ✅ |
 | `GITHUB_APP_PRIVATE_KEY` | 段階 3 の Publisher の GitHub App `paperpilot-publisher-taichiiiiiiii` の秘密鍵（PKCS#8 に変換して入れる）。App ID・installation ID は `wrangler.jsonc` の `vars`（`GITHUB_APP_ID`・`GITHUB_APP_INSTALLATION_ID`、秘密ではない） | ✅ |
-| `PUBLISHER_TOKEN` | `/api/publisher/*`・`/api/publisher-jobs/*` のオペレーターの bearer | ✅ |
+| `PUBLISHER_TOKEN` | `/api/publisher/*`・`/api/publisher-jobs/*`・`/api/theme-route/*` のオペレーターの bearer | ✅ |
 | `PUBLISHER_INGEST_TOKEN` | 取り込みの影の端点の bearer（GitHub の `PAPERPILOT_INGEST_TOKEN` と同じ値。`PUBLISHER_TOKEN` と同じ値にしない）。入れ替えの間だけ旧い値を `PUBLISHER_INGEST_TOKEN_PREVIOUS` に置く | ✅（`_PREVIOUS` は入れ替えの間だけ） |
-| `PUBLISHER_ENABLED` | Publisher のスイッチ（ちょうど `1` のときだけ有効。無ければ Publisher の route は 404） | 有効 `1`（2026-12-26、段階 3 の影） |
+| `PUBLISHER_ENABLED` | Publisher のスイッチ（ちょうど `1` のときだけ有効。無ければ Publisher の route は 404） | 有効 `1`（2026-12-26 から。2026-12-31 からは訪問者の依頼の公開にも要る。消すと、新しい依頼は GitHub へ渡る） |
 
   2026-12-26 に `paperpilot-themes` から `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY` を外した（Container の鍵は `paperpilot-pipeline` にだけ置く）。手順・期限は `docs/migration/p5-runbook.md` の「運用: 秘密と期限」。
 
@@ -495,19 +496,21 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 | endpoint | 中身 |
 |---|---|
-| `POST /api/themes` | origin が KV `origin_allowlist` に無ければ 403 → `accepting` が `"true"` でなければ 503 `paused`（枠も dispatch も使わない）→ `content-type` が JSON でなければ 415、1KB 超は 413 → 入力検査 → manifest で既存なら `exists`（manifest が読めなければ 503）→ 枠（IP ごと 5/時、全体 10/時・40/日、Durable Object で正確に数える）→ dispatch。新規は `{ ok: true, status: "queued", slug, request_id }` |
-| `GET /api/health` | 読むだけ。`{ accepting, dispatch_mode, pat_configured, kv_namespace_tag }` |
-| `GET /api/themes/status` | 稼働中（R2-47）。`request_id` が無い・形が違えば 400 `invalid`。正しい形（`theme-<uuidv4>`）なら対応する `theme-on-demand` の run を GitHub から読み、`{ ok: true, status: "run", run }`（該当なしは `run: null`、実行中は `stage` 付き。15 秒キャッシュ）。GitHub に聞けなければ 503。origin では止めない |
+| `POST /api/themes` | origin が KV `origin_allowlist` に無ければ 403 → `accepting` が `"true"` でなければ 503 `paused`（枠も dispatch も使わない）→ `content-type` が JSON でなければ 415、1KB 超は 413 → 入力検査 → manifest で既存なら `exists`（manifest が読めなければ 503）→ 止める一覧にあれば 400 → 枠（IP ごと 5/時、全体 10/時・40/日、Durable Object で正確に数える）→ KV `theme_route` で行き先を決め、Workflow を起こすか `theme-on-demand.yml` を dispatch（#1108）。新規は `{ ok: true, status: "queued", slug, request_id }` |
+| `GET /api/health` | 読むだけ。`{ accepting, dispatch_mode, pat_configured, kv_namespace_tag, theme_route, theme_route_key }`。後の 2 つは新しいテーマの依頼の行き先（`github`・`canary`・`cloudflare`。鍵が無い・読めない・形が違うときは `github`）と鍵の読め方（`valid`・`missing`・`invalid`・`unreadable`）（#1108）。遮断器はここに出ない |
+| `/api/theme-route/:op` | 運用者だけ（Bearer = `PUBLISHER_TOKEN`。無ければ 404。`PUBLISHER_ENABLED` が無くても動く）。`GET state`（台帳・遮断器・件数）、`POST breaker_open`・`breaker_close`・`mark_stuck`・`close_row`・`release`（待っている `canary` を、全部のテストの run を付けて放す）・`pat_check`（`GH_DISPATCH_PAT` で読めるか。`{"start_tests":true}` のときだけ develop の `tests.yml` を 1 本起こす）。`/api/theme-route/rehearsal/` の `start`・`status`・`stop`・`mark_stuck`・`close_row` は公開しない練習（#1108） |
+| `GET /api/themes/status` | 稼働中（R2-47）。`request_id` が無い・形が違えば 400 `invalid`。正しい形（`theme-<uuidv4>`）なら、先に依頼の台帳を読み（#1108）、台帳で答えられなければ（行が無い・読めない・GitHub で作る依頼）対応する `theme-on-demand` の run を GitHub から読む。どちらも `{ ok: true, status: "run", run }`（該当なしは `run: null`、実行中は `stage` 付き。GitHub の側は 15 秒キャッシュ）。台帳から答えた `run` には `notice`（`rebuilding`・`publish_stopped`・`stopped`・`same_theme`・`not_public` か `null`）が付く。経路の名前と理由は出さない。GitHub に聞けなければ 503。origin では止めない |
 | `OPTIONS /api/*` | CORS preflight。許可リストの origin だけ ACAO を返し、`Vary: Origin` |
 
 - **受付スイッチ:** KV `accepting` が文字列 `"true"` のときだけ受け付ける。値が無い・違う・読めないときは止まる（fail closed）。
 - **origin 許可リスト:** KV `origin_allowlist`（JSON 配列）。プレビューや `<hash>.<project>.pages.dev` を入れない。
 - **空打ちモード:** `DISPATCH_MODE=dry-run` は本番の ref・origin を指していれば拒否する。本番は常に `live`。
 - **KV の操作（承認が要る）:** `wrangler kv key put --namespace-id=3e11d3e73dae42a8b94f06a9fa9de19f <key> <value> --remote`。wrangler 4 は既定でローカルに書く場合があるので `--remote` を付け、`wrangler kv key get --remote` で読み戻し、`/api/health` で確かめる。各段の値と記録は `docs/migration/p5-runbook.md`。
+- **Worker の Cron は 2 本**（`30 0 * * *` = 毎日の見張りと dispatch、`*/5 * * * *` = 依頼の見回り。#1108）。振り分けは `src/index.ts` の `scheduled`。どちらでもない予定は何もしない（`src/watchdog/cron.ts`）。**これより前の版へ `wrangler rollback` しない**（5 分ごとに毎日の仕事が動く）。訪問者の開いた行がある間も戻さない。
 - **見張り（Worker の cron、1 日 1 回 09:30 JST）は枠の Durable Object にも届くか確かめる**（#546、`watchdog/checks.ts` の `checkQuotaDurableObject`）。送るのは読むだけの `/inflight/peek` だけ。`/consume`（書き込み）だけの障害は見逃し得る。
 - D1 はまだ使っていない（P6 の項目）。
 - **`PublisherPointer`（#1012・#1017、D-57-30）:** 本番 Worker `paperpilot-themes` の名前つき entrypoint（`src/pointer-entrypoint.ts`。`src/index.ts` が export）。Pages Function の service binding `PUBLISHER_POINTER`（`{service: "paperpilot-themes", entrypoint: "PublisherPointer"}`）からだけ呼べる読み口で、インターネットの URL は無い（`app.ts` の表に足さない。`apps/api/wrangler.jsonc` にも書かない）。`GET /pointer?channel=shadow` に `{version_id, manifest_key}` だけを `no-store` で答える（指し先が無ければ 404、DO が読めなければ 503）。段階 3 では `cf-shadow` の preview にだけ binding を付ける（`pages-function/preview.ts`）。`tests.yml` の dry-run はこの entrypoint が束にあることを確かめる
-- **段階 3 の Publisher の運用者の仕事**（`PUBLISHER_ENABLED` がちょうど `1` の間だけ。Bearer = `PUBLISHER_TOKEN`。それ以外は 404。鍵が未設定なら 503、Bearer が違えば 401）: `POST /api/publisher-jobs/shadow-build`（theme build の影の run の版を DO に渡して `cf/shadow` に commit し、影の channel を切り替える）・`ingest-verdict`（取り込みの形の run を DO に渡して `cf/shadow` に commit し、cursor を T に進める。変わらなければ commit しない）・`replay-verdict`（P の再生の run の判定と版を GitHub の P と比べて、P ごとに 1 行を DO に記録する。何も commit しない）・`rollback-run`（影のロールバックの項目を最後まで実行する）・`prod-publish`（#1075・#1082。2026-12-29 01:19 に #1084 で運用者の公開の仕事にだけ開いた。既定は確かめだけ、`apply: true` で仕事を 1 回起こし、develop に App の commit を足して `pages.yml` が配る。最初の公開は Federated Learning（2026-12-29 02:12）。ロールバック・取り込み・rebuild の prod の仕事は閉じたまま）。影の 4 つは develop には書かない（commit は `cf/shadow` だけ。develop に App の commit を足すのは `prod-publish` の `apply` だけ）。同じ route の `ingest` は Workflow 側の取り込みの影（Bearer = `PAPERPILOT_INGEST_TOKEN`）で、運用者の仕事ではない。`GET /api/publisher/state` は同じ Bearer で保護される（読むだけ）。
+- **段階 3 の Publisher の運用者の仕事**（`PUBLISHER_ENABLED` がちょうど `1` の間だけ。Bearer = `PUBLISHER_TOKEN`。それ以外は 404。鍵が未設定なら 503、Bearer が違えば 401）: `POST /api/publisher-jobs/shadow-build`（theme build の影の run の版を DO に渡して `cf/shadow` に commit し、影の channel を切り替える）・`ingest-verdict`（取り込みの形の run を DO に渡して `cf/shadow` に commit し、cursor を T に進める。変わらなければ commit しない）・`replay-verdict`（P の再生の run の判定と版を GitHub の P と比べて、P ごとに 1 行を DO に記録する。何も commit しない）・`rollback-run`（影のロールバックの項目を最後まで実行する）・`prod-publish`（#1075・#1082。2026-12-29 01:19 に #1084 で運用者の公開の仕事にだけ開いた。既定は確かめだけ、`apply: true` で仕事を 1 回起こし、develop に App の commit を足して `pages.yml` が配る。最初の公開は Federated Learning（2026-12-29 02:12）。ロールバック・取り込み・rebuild の prod の仕事は閉じたまま）。影の 4 つは develop には書かない（commit は `cf/shadow` だけ。develop に App の commit を足すのは `prod-publish` の `apply` と、同じ公開の仕事を呼ぶ Workflow `paperpilot-theme-route`（#1108）だけ）。同じ route の `ingest` は Workflow 側の取り込みの影（Bearer = `PAPERPILOT_INGEST_TOKEN`）で、運用者の仕事ではない。`GET /api/publisher/state` は同じ Bearer で保護される（読むだけ）。
   手順は `docs/migration/p5-runbook.md` の「運用: 段階 3 の theme-build の影」「運用: 段階 3 の取り込みの仕事を Container のゲートで確かめる」「運用: 段階 3 の A1 を数える」「運用: 段階 3 の A3・A4・A5 の練習」。
 
 ---
@@ -607,4 +610,4 @@ Hono on Cloudflare Workers。本番設定は `apps/api/wrangler.jsonc`（Worker 
 
 ---
 
-*最終更新: 2026-12-29（`prod-publish` を運用者の仕事に追加（#1084 の merge で本番の公開を開いた。最初の公開は Federated Learning）、#1078 の pages-rollback の受け入れ条件と「本番では未実行」、「本番の状態」に公開の経路を追加。前回 2026-12-28: workflow 27 本・`pipeline-prune-images`・`pipeline-deploy` の push・`cf-shadow-preview`・`PublisherPointer`・`tests.yml` の dry-run を追加。前回 2026-12-27: リポジトリの変数 `PAPERPILOT_REPLAY_SHADOW` と段階 3 の Publisher の運用者の仕事 4 つを追加。前回 2026-12-26: Secrets の表に段階 3 の Publisher の secret・取り込みトークン・`PAPERPILOT_INGEST_SHADOW` を反映。同日: `PUBLISHER_ENABLED=1`・`PAPERPILOT_INGEST_SHADOW=on` を「設定済み」に直す。同日: `queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
+*最終更新: 2027-01-01（新しいテーマの依頼を Cloudflare に流す経路 #1108 を反映: 鍵 `theme_route`・`/api/theme-route/*`・台帳から答える状態の API・Cron 2 本・止める一覧。`canary` の 3 件が合格し、2026-12-31 23:34 JST に鍵を `cloudflare` にして全部の新しい依頼を切り替えた。前回 2026-12-29: `prod-publish` を運用者の仕事に追加（#1084 の merge で本番の公開を開いた。最初の公開は Federated Learning）、#1078 の pages-rollback の受け入れ条件と「本番では未実行」、「本番の状態」に公開の経路を追加。前回 2026-12-28: workflow 27 本・`pipeline-prune-images`・`pipeline-deploy` の push・`cf-shadow-preview`・`PublisherPointer`・`tests.yml` の dry-run を追加。前回 2026-12-27: リポジトリの変数 `PAPERPILOT_REPLAY_SHADOW` と段階 3 の Publisher の運用者の仕事 4 つを追加。前回 2026-12-26: Secrets の表に段階 3 の Publisher の secret・取り込みトークン・`PAPERPILOT_INGEST_SHADOW` を反映。同日: `PUBLISHER_ENABLED=1`・`PAPERPILOT_INGEST_SHADOW=on` を「設定済み」に直す。同日: `queue: max` 8 本・CPU gate を反映。前回 2026-12-24: workflow 25 本・`pages-rollback-apply` を反映。前回 2026-12-23: 切替済みの状態に書き直し、workflow 24 本・`queue: max` の並列依頼・環境変数と Secrets の表を実態に合わせた。2026-10-07: P5 Tier C）*
