@@ -43,6 +43,8 @@ export interface CitedIdentity {
    * paper gives to ANOTHER work ("Faster R-CNN [27]" when the cited paper is
    * R-CNN [11]). See {@link withoutOtherNames}. */
   otherNames?: string[];
+  /** #1123: the cited paper's title (folded, lower-cased), when known. */
+  title?: string | null;
 }
 
 /** How a sentence refers to the cited paper. */
@@ -1079,6 +1081,81 @@ export function spanMentionsCited(span: string, sentence: string, id: CitedIdent
   return citationTargetCount(sentence) === 1 && citationTargetCount(span) >= 1;
 }
 
+/** #1123: “<cue> [the original] DenseNets, we …”: the whole object of the
+ * contrast cue is one or more names without a citation, and a first-person
+ * main clause follows (group 1 = the names, group 2 = the main clause). */
+const NAMED_PARTY_RE =
+  /^\s+(?:(?:the|a|an)\s+)?(?:(?:original|standard|vanilla|classic|classical|conventional|plain|traditional|typical|basic)\s+)?(\p{L}[\p{L}\p{N}-]*(?:\s+(?:and|or)\s+\p{L}[\p{L}\p{N}-]*)*),\s+((?:we|our)\b.*)$/isu;
+/** #1123: what follows is the source of a reason or of the choice made. */
+const REASON_RE =
+  /\b(?:because|since|as\s+(?:(?:also|previously)\s+)?(?:shown|suggested|recommended|reported|observed|noted|argued|found|demonstrated|discussed)\s+(?:in|by))\b/i;
+/** #1123: name parts too common to tell two works apart. */
+const COMMON_NAME_PART = /^(?:nets?|networks?|formers?|models?)$/;
+
+/**
+ * #1123: whether `name` could be a name of the paper titled `title`: a part of
+ * it begins a title word (“DenseNet” / “Densely Connected …”, “ResNet” /
+ * “… Residual …”), or, for an acronym, its letters appear in order in the
+ * title from a word start (“CARN” / “… Cascading Residual Network”). Errs on
+ * the side of yes; an unknown title is always yes.
+ */
+function mayNamePaper(name: string, title: string | null | undefined): boolean {
+  if (!title) return true;
+  const words = title.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const parts = (name.match(/\p{Lu}?\p{Ll}{2,}/gu) ?? [])
+    .map((x) => x.toLowerCase())
+    .filter((x) => x.length >= 3 && !COMMON_NAME_PART.test(x));
+  if (parts.some((x) => words.some((w) => w.startsWith(x)))) return true;
+  if (parts.length > 0) return false;
+  const letters = [...name.replace(/s$/, "").toLowerCase()].filter((c) => /\p{L}/u.test(c));
+  return words.some((_, i) => {
+    const text = words.slice(i).join(" ");
+    let from = 0;
+    return letters.every((c, k) => {
+      const at = text.indexOf(c, from);
+      from = at + 1;
+      return at >= 0 && (k > 0 || at === 0);
+    });
+  });
+}
+
+/**
+ * #1123: the contrast cue at `at` is about another, named work, and the cited
+ * paper is only cited in the main clause: “Unlike the original DenseNets, we
+ * avoid … batch norm, … because they remove the range flexibility of the
+ * features [30]” contrasts with DenseNet; [30] (EDSR) is the source of the
+ * reason. True only when the text shows that the citation is not the named
+ * work's: it follows a reason (“because … [30]”), or the cited paper is
+ * mentioned there under its own name (“…, we drop it as EDSR [30] does”). A
+ * bare marker in the main clause (“Unlike X, we use Y [30]”) can still be
+ * X's own and stays a contrast, and so does everything when the name may be
+ * the cited paper's.
+ */
+export function contrastNamesOtherWork(
+  sentence: string,
+  at: number,
+  cueText: string,
+  id: CitedIdentity,
+): boolean {
+  if (!/^(?:unlike|in\s+contrast|as\s+opposed|differ)/i.test(cueText)) return false;
+  const m = NAMED_PARTY_RE.exec(foldText(sentence.slice(at + cueText.length)));
+  if (m === null) return false;
+  const object = m[1] as string;
+  if (spanMentionsCited(object, sentence, id)) return false;
+  const parties = object.split(/\s+(?:and|or)\s+/i);
+  if (parties.some((n) => normaliseName(n) === null || mayNamePaper(n, id.title))) return false;
+  const rest = m[2] as string;
+  const stop = maskAbbrev(rest).search(/[.;](?:\s|$)/);
+  const main = stop >= 0 ? rest.slice(0, stop) : rest;
+  // The named work comes up again: the citation may be its own.
+  if (parties.some((n) => mentions(main, n, true) || mentions(main, n.replace(/s$/, ""), true))) {
+    return false;
+  }
+  if (id.aliases.some((a) => !/ (?:et al$|and |& )/.test(a) && mentions(main, a))) return true;
+  const reason = REASON_RE.exec(main);
+  return reason !== null && spanMentionsCited(main.slice(reason.index), sentence, id);
+}
+
 /**
  * R2-23: names under which the CITING paper refers to itself — its title
  * stem ("Swin Transformer", "ViViT", "SwinIR"). A sentence whose subject is
@@ -1142,6 +1219,7 @@ export function citedIdentity(
     surname,
     looseAliases: [...legacy, ...names],
     otherNames: otherWorkNames(contexts, cited, [...legacy, ...names], marker),
+    title: foldText(str((cited as Record<string, unknown>).title)).toLowerCase() || null,
   };
 }
 

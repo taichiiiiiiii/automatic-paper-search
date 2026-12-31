@@ -1459,7 +1459,7 @@
       ],
       "kinds": [],
       "citation_count": 3701,
-      "github_stars": 0,
+      "github_stars": 3915,
       "tldr": "We present SR3, an approach to image Super-Resolution via Repeated Refinement. SR3 adapts denoising diffusion probabilistic models (Ho et…",
       "short_abstract": "We present SR3, an approach to image Super-Resolution via Repeated Refinement. SR3 adapts denoising diffusion probabilistic models (Ho et al. 2020), (Sohl-Dickstein et al. 2015) to image-to-image translation, and performs super-resolution through a stochastic iterative denoising process. Output images are initialized with pure Gaussian noise and iteratively refined using a U-Net architecture that is trained on denoising at various noise levels, conditioned on a low-resolution input image. SR3 exhibits strong performance on super-resolution tasks at different magnification factors, on faces and natural images. We conduct human evaluation on a standard 8× face super-resolution task on CelebA-HQ for which SR3 achieves a fool rate close to 50%, suggesting photo-realistic outputs, while GAN baselines do not exceed a fool rate of 34%. We evaluate SR3 on a 4× super-resolution task on ImageNet, where SR3 outperforms baselines in human evaluation and classification accuracy of a ResNet-50…",
       "arxiv_id": "2104.07636",
@@ -1475,6 +1475,7 @@
           "10.1109/tpami.2022.3204461"
         ]
       ],
+      "github_url": "https://github.com/Janspiry/Image-Super-Resolution-via-Iterative-Refinement",
       "seed_paper_id": "fc6bb29bb5c12329bb784f179f5f53986baeb67c"
     },
     {
@@ -16950,11 +16951,11 @@
     {
       "src": "openalex:W2735224642",
       "dst": "openalex:W2963729050",
-      "rel": "contrasts",
-      "relation": "contrasts",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
       "conf": 0.7,
       "confidence": 0.7,
-      "rationale": "「Deep Back-Projection Networks f…」(2018) は 「Enhanced Deep Residual Networks…」(2017) と異なる手法を取ると述べている（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Unlike the original DenseNets, we avoid dropout and batch norm, which are not suitable for SR, because they remove the range flexibility of the features [30].\"",
+      "rationale": "「Deep Back-Projection Networks f…」(2018) は 「Enhanced Deep Residual Networks…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Unlike the original DenseNets, we avoid dropout and batch norm, which are not suitable for SR, because they remove the range flexibility of the features [30].\"",
       "provenance": {
         "producer": {
           "name": "paperpilot.scripts.build_theme_lineage",
@@ -16973,17 +16974,7 @@
           "schema_version": "relation-classification-v1"
         }
       },
-      "citation": {
-        "function": "contrasts",
-        "basis": "sentence",
-        "rule": "phrase_contrast",
-        "intents": [
-          "background",
-          "methodology"
-        ],
-        "influential": true,
-        "quote_sha256": "ae105a0252ed3c18f90dbe825da418c12056472cac11cb320beed6dc42fb4822"
-      }
+      "s2_signal": "influential_methodology"
     },
     {
       "src": "openalex:W2735224642",
@@ -23955,7 +23946,7 @@
     ],
     "depth": 2,
     "since_year": 2018,
-    "generated_at": "2026-12-31T06:19:52.148000Z",
+    "generated_at": "2026-12-31T07:36:50.048000Z",
     "provenance_breakdown": {
       "s2_context_rule": 394,
       "api_citation": 282

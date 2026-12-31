@@ -1,0 +1,737 @@
+{
+  "schema_version": "theme-new-papers-v1",
+  "kind": "theme-new-papers",
+  "theme": "Domain Adaptation",
+  "slug": "domain-adaptation",
+  "generated_at": "2026-12-31T07:36:51Z",
+  "source": "openalex",
+  "window": {
+    "from": "2026-12-02",
+    "to": "2026-12-31",
+    "days": 30
+  },
+  "lineage_generated_at": "2026-12-31T06:38:10.654000Z",
+  "anchor_count": 30,
+  "min_lineage_cites": 2,
+  "topic_gate": {
+    "method": "embedding+terms",
+    "model": "Xenova/bge-small-en-v1.5",
+    "revision": "ea104dacec62c0de699686887e3f920caeb4f3e3",
+    "thresholds": {
+      "z_lo": 0,
+      "z_hi": 1
+    },
+    "pool_size": 389
+  },
+  "stats": {
+    "fetched": 359,
+    "in_lineage": 0,
+    "excluded_type": 4,
+    "below_min_cites": 243,
+    "pages": 2,
+    "truncated": false,
+    "off_topic": 84,
+    "kept": 25,
+    "capped": 0
+  },
+  "items": [
+    {
+      "id": "openalex:W7254302576",
+      "title": "MUDA-PAAL: Multi-Source Unsupervised Domain Adaptation with Prototype Aggregation and Adversarial Learning",
+      "publication_date": "2026-12-23",
+      "year": 2026,
+      "authors": [
+        "Xuwen Zhang",
+        "Fuwei Zhang",
+        "Zijian Lu",
+        "Yiping Zuo",
+        "Chen Dai"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.39119",
+      "arxiv_id": "2612.39119",
+      "url": "https://doi.org/10.48550/arxiv.2612.39119",
+      "cites_lineage": [
+        "openalex:W2149466042",
+        "openalex:W2159291411",
+        "openalex:W2593768305",
+        "openalex:W2767657961",
+        "openalex:W2795155917",
+        "openalex:W2964288524",
+        "openalex:W2981720610",
+        "openalex:W3021632667"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.886
+      }
+    },
+    {
+      "id": "openalex:W7160404797",
+      "title": "A Robust Unsupervised Domain Adaptation Framework for Medical Image Classification Using RKHS-MMD",
+      "publication_date": "2026-12-22",
+      "year": 2026,
+      "authors": [
+        "Sapna Sachan",
+        "Rakesh Kumar Sanodiya",
+        "Amulya Kumar Mahto"
+      ],
+      "authors_truncated": false,
+      "venue": "Communications in Computer and Information Science",
+      "type": "conference-paper",
+      "doi": "10.1007/978-3-032-48949-4_21",
+      "arxiv_id": "2605.03787",
+      "url": "https://doi.org/10.1007/978-3-032-48949-4_21",
+      "cites_lineage": [
+        "openalex:W1565327149",
+        "openalex:W1882958252",
+        "openalex:W2159291411",
+        "openalex:W2795155917",
+        "openalex:W2940156133",
+        "openalex:W2962687275",
+        "openalex:W2964288524",
+        "openalex:W3021632667"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.555
+      }
+    },
+    {
+      "id": "openalex:W7251946502",
+      "title": "Patch-mix prototype tree for interpretable domain adaptation",
+      "publication_date": "2026-12-14",
+      "year": 2026,
+      "authors": [
+        "Jiahao Li",
+        "Ruichu Cai",
+        "Chen XueXin",
+        "Zhifeng Hao"
+      ],
+      "authors_truncated": false,
+      "venue": "Neurocomputing",
+      "type": "article",
+      "doi": "10.1016/j.neucom.2026.135992",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.neucom.2026.135992",
+      "cites_lineage": [
+        "openalex:W1882958252",
+        "openalex:W2627183927",
+        "openalex:W2937019265",
+        "openalex:W2940156133",
+        "openalex:W2962687275",
+        "openalex:W2981720610",
+        "openalex:W3007769536",
+        "openalex:W3021632667"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 2.009
+      }
+    },
+    {
+      "id": "openalex:W7242099567",
+      "title": "SERA: Unsupervised domain adaptation via spectral-reference-guided feature recalibration and semantic–spectral target sample selection",
+      "publication_date": "2026-12-02",
+      "year": 2026,
+      "authors": [
+        "Huilin Liu",
+        "Junjie Huang",
+        "Tian Liu",
+        "Shuzhi Su"
+      ],
+      "authors_truncated": false,
+      "venue": "Digital Signal Processing",
+      "type": "article",
+      "doi": "10.1016/j.dsp.2026.106645",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.dsp.2026.106645",
+      "cites_lineage": [
+        "openalex:W1882958252",
+        "openalex:W2159291411",
+        "openalex:W2795155917",
+        "openalex:W2962687275",
+        "openalex:W2964288524",
+        "openalex:W3007769536",
+        "openalex:W3035294798",
+        "openalex:W304676660"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.753
+      }
+    },
+    {
+      "id": "openalex:W7251048127",
+      "title": "Semantic-style disentanglement with cross-domain hallucination under pseudo-label purification for unsupervised domain adaptation",
+      "publication_date": "2026-12-13",
+      "year": 2026,
+      "authors": [
+        "Zishan Tu",
+        "Zhao Yang",
+        "Jiasheng Liu",
+        "Zhibin Chen",
+        "Xiaoyan Zhou"
+      ],
+      "authors_truncated": false,
+      "venue": "Neurocomputing",
+      "type": "article",
+      "doi": "10.1016/j.neucom.2026.135990",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.neucom.2026.135990",
+      "cites_lineage": [
+        "openalex:W2159291411",
+        "openalex:W2627183927",
+        "openalex:W2795155917",
+        "openalex:W2937019265",
+        "openalex:W2962687275",
+        "openalex:W2964288524",
+        "openalex:W2981720610"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.09
+      }
+    },
+    {
+      "id": "openalex:W7253910133",
+      "title": "IWCAE: Importance-Weighted Conditional Autoencoders for Domain-Adaptive Generative Modeling",
+      "publication_date": "2026-12-18",
+      "year": 2026,
+      "authors": [
+        "Xiaoyi Wen",
+        "Fei Jiang"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.31306",
+      "arxiv_id": "2612.31306",
+      "url": "https://doi.org/10.48550/arxiv.2612.31306",
+      "cites_lineage": [
+        "openalex:W2153929442",
+        "openalex:W2159291411",
+        "openalex:W2795155917",
+        "openalex:W2937019265",
+        "openalex:W2981720610",
+        "openalex:W304676660"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.294
+      }
+    },
+    {
+      "id": "openalex:W7250233573",
+      "title": "CellUDA: Unsupervised Domain Adaptation for Cell Classification in Histopathology",
+      "publication_date": "2026-12-09",
+      "year": 2026,
+      "authors": [
+        "Haipeng Zhao",
+        "Shahira Abousamra",
+        "Meilong Xu",
+        "Ganguly Aniruddha",
+        "M. L. Miller"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.15465",
+      "arxiv_id": "2612.15465",
+      "url": "https://doi.org/10.48550/arxiv.2612.15465",
+      "cites_lineage": [
+        "openalex:W2159291411",
+        "openalex:W2593768305",
+        "openalex:W2795155917",
+        "openalex:W2937019265",
+        "openalex:W2940156133",
+        "openalex:W2962687275"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.04
+      }
+    },
+    {
+      "id": "openalex:W7250738163",
+      "title": "Dual-Dynamic Multi-Source Domain Adaptation with Triple-Criteria Reliable Sample Selection",
+      "publication_date": "2026-12-12",
+      "year": 2026,
+      "authors": [
+        "Cong Wang",
+        "Lei Zhang",
+        "Wei Wei",
+        "Hua Mu",
+        "陶慧峰"
+      ],
+      "authors_truncated": true,
+      "venue": "Pattern Recognition",
+      "type": "article",
+      "doi": "10.1016/j.patcog.2026.115492",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.patcog.2026.115492",
+      "cites_lineage": [
+        "openalex:W1882958252",
+        "openalex:W2593768305",
+        "openalex:W2795155917",
+        "openalex:W2962687275",
+        "openalex:W2981720610"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.593
+      }
+    },
+    {
+      "id": "openalex:W7242413777",
+      "title": "The Hidden Adapter: Transductive Standardisation in Time Series Domain Adaptation",
+      "publication_date": "2026-12-02",
+      "year": 2026,
+      "authors": [
+        "Simhaa T T"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.03549",
+      "arxiv_id": "2612.03549",
+      "url": "https://doi.org/10.48550/arxiv.2612.03549",
+      "cites_lineage": [
+        "openalex:W1565327149",
+        "openalex:W2795155917",
+        "openalex:W2964288524",
+        "openalex:W3007769536",
+        "openalex:W3021632667"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.072
+      }
+    },
+    {
+      "id": "openalex:W7252697105",
+      "title": "Anchor before aligning: Frozen-decoder-guided residual adaptation for unsupervised time-series domain adaptation",
+      "publication_date": "2026-12-17",
+      "year": 2026,
+      "authors": [
+        "Pengcheng He",
+        "Jin Wang",
+        "Xiaoyang Tan"
+      ],
+      "authors_truncated": false,
+      "venue": "Neurocomputing",
+      "type": "article",
+      "doi": "10.1016/j.neucom.2026.136019",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.neucom.2026.136019",
+      "cites_lineage": [
+        "openalex:W1565327149",
+        "openalex:W1882958252",
+        "openalex:W2159291411",
+        "openalex:W2795155917"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.486
+      }
+    },
+    {
+      "id": "openalex:W7253787282",
+      "title": "Generative Prompting with Diffusion for Recurring-Domain Continual Adaptation",
+      "publication_date": "2026-12-17",
+      "year": 2026,
+      "authors": [
+        "Ziqiang Wang",
+        "Li Gu",
+        "Zhixiang Chi",
+        "Zhi Liu",
+        "Konstantinos N. Plataniotis"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.29596",
+      "arxiv_id": "2612.29596",
+      "url": "https://doi.org/10.48550/arxiv.2612.29596",
+      "cites_lineage": [
+        "openalex:W1882958252",
+        "openalex:W2964288524",
+        "openalex:W2981720610"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.263
+      }
+    },
+    {
+      "id": "openalex:W7252406562",
+      "title": "Masked Image Modeling Advanced Spatial Prototype Contrastive Learning for Limited-Source Domain Adaptation",
+      "publication_date": "2026-12-15",
+      "year": 2026,
+      "authors": [
+        "Zhihao Che",
+        "Guiying Zhu",
+        "Siyu Fang",
+        "Tong Zhang",
+        "Yin Zhuang"
+      ],
+      "authors_truncated": true,
+      "venue": "IEEE Transactions on Image Processing",
+      "type": "article",
+      "doi": "10.1109/tip.2026.3750824",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1109/tip.2026.3750824",
+      "cites_lineage": [
+        "openalex:W2593768305",
+        "openalex:W2627183927",
+        "openalex:W2962687275"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.883
+      }
+    },
+    {
+      "id": "openalex:W7252444226",
+      "title": "Cross-domain EEG classification based on stepwise adversarial domain adaptation",
+      "publication_date": "2026-12-14",
+      "year": 2026,
+      "authors": [
+        "Wan Chen",
+        "胡永生",
+        "冯宗杰",
+        "Jing Zhang",
+        "Shuzheng Shi"
+      ],
+      "authors_truncated": true,
+      "venue": "Computer Methods in Biomechanics & Biomedical Engineering",
+      "type": "article",
+      "doi": "10.1080/10255842.2026.2767657",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1080/10255842.2026.2767657",
+      "cites_lineage": [
+        "openalex:W2593768305",
+        "openalex:W2795155917",
+        "openalex:W2964288524"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.747
+      }
+    },
+    {
+      "id": "openalex:W7248759214",
+      "title": "Modality representation disentanglement and domain-guided learning for unsupervised domain adaptation",
+      "publication_date": "2026-12-08",
+      "year": 2026,
+      "authors": [
+        "Mengru Wang",
+        "Jinglei Liu"
+      ],
+      "authors_truncated": false,
+      "venue": "Computer Vision and Image Understanding",
+      "type": "article",
+      "doi": "10.1016/j.cviu.2026.105055",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.cviu.2026.105055",
+      "cites_lineage": [
+        "openalex:W2627183927",
+        "openalex:W2795155917",
+        "openalex:W2981720610"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.734
+      }
+    },
+    {
+      "id": "openalex:W7247712323",
+      "title": "Bi-directional semi-supervised domain adaptation via gradient and class centroid alignment",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Yimin Wen",
+        "Jiazhen Tang",
+        "Hang Yu",
+        "秦传波 Qin Chuanbo",
+        "Chuangquan Chen"
+      ],
+      "authors_truncated": false,
+      "venue": "Frontiers of Computer Science",
+      "type": "article",
+      "doi": "10.1007/s11704-025-50919-7",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s11704-025-50919-7",
+      "cites_lineage": [
+        "openalex:W1882958252",
+        "openalex:W2627183927",
+        "openalex:W2962687275"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.892
+      }
+    },
+    {
+      "id": "openalex:W7255102515",
+      "title": "Rare or Absent? Label-Shift Correction for Source-Free Domain Adaptation with Possibly Missing Classes",
+      "publication_date": "2026-12-29",
+      "year": 2026,
+      "authors": [
+        "Yan Chai Hum",
+        "Wenfeng Fan",
+        "Jing Jie Tan",
+        "Hamam Mokayed",
+        "Lei Liu"
+      ],
+      "authors_truncated": true,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": null,
+      "arxiv_id": "2612.46109",
+      "url": "https://arxiv.org/abs/2612.46109",
+      "cites_lineage": [
+        "openalex:W2627183927",
+        "openalex:W2981720610"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.795
+      }
+    },
+    {
+      "id": "openalex:W7253972503",
+      "title": "Cross-Subject sEMG Gesture Recognition with Reference MiniROCKET: A Multi-Seed Benchmark of Unsupervised Domain Adaptation on NinaPro DB2, DB3 and DB7",
+      "publication_date": "2026-12-22",
+      "year": 2026,
+      "authors": [
+        "Qussai Adlbi"
+      ],
+      "authors_truncated": false,
+      "venue": "Engineering Archive (engrXiv)",
+      "type": "preprint",
+      "doi": "10.31224/9157",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.31224/9157",
+      "cites_lineage": [
+        "openalex:W2104068492",
+        "openalex:W304676660"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.409
+      }
+    },
+    {
+      "id": "openalex:W7254015720",
+      "title": "Convex Information-Theoretic Formulation for Source-Free Multiple-Source Domain Adaptation",
+      "publication_date": "2026-12-21",
+      "year": 2026,
+      "authors": [
+        "Noga Zemer",
+        "Yishay Mansour",
+        "Shai Fine"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.35825",
+      "arxiv_id": "2612.35825",
+      "url": "https://doi.org/10.48550/arxiv.2612.35825",
+      "cites_lineage": [
+        "openalex:W2767657961",
+        "openalex:W3007769536"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.396
+      }
+    },
+    {
+      "id": "openalex:W7252739758",
+      "title": "Fréchet-GAP: Extreme Partial Domain Adaptation for Fault Diagnosis with Healthy-Only Target Data",
+      "publication_date": "2026-12-17",
+      "year": 2026,
+      "authors": [
+        "Alexander Shestakov",
+        "Dmitry Galyshev",
+        "Victoria A. Eremeeva",
+        "Olga L. Ibryaeva"
+      ],
+      "authors_truncated": false,
+      "venue": "Machine Learning and Knowledge Extraction",
+      "type": "article",
+      "doi": "10.3390/make8120452",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/make8120452",
+      "cites_lineage": [
+        "openalex:W2964288524",
+        "openalex:W3007769536"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.005
+      }
+    },
+    {
+      "id": "openalex:W7250386613",
+      "title": "NeRD: Source-Free Domain Adaptation via Neighbor Refinement and Decoupling",
+      "publication_date": "2026-12-12",
+      "year": 2026,
+      "authors": [
+        "Youcai Wang",
+        "Yongjie Du",
+        "Yu Xie",
+        "Guoqiang Xiao"
+      ],
+      "authors_truncated": false,
+      "venue": "Knowledge-Based Systems",
+      "type": "article",
+      "doi": "10.1016/j.knosys.2026.117492",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.knosys.2026.117492",
+      "cites_lineage": [
+        "openalex:W2962687275",
+        "openalex:W3007769536"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.944
+      }
+    },
+    {
+      "id": "openalex:W7248760202",
+      "title": "Harmonize discriminability and invariance for domain generalization",
+      "publication_date": "2026-12-08",
+      "year": 2026,
+      "authors": [
+        "Youjia Shao",
+        "Xinyi Li",
+        "Changshuo Wang",
+        "Wencang Zhao"
+      ],
+      "authors_truncated": false,
+      "venue": "The Journal of Supercomputing",
+      "type": "article",
+      "doi": "10.1007/s11227-026-08994-5",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1007/s11227-026-08994-5",
+      "cites_lineage": [
+        "openalex:W2627183927",
+        "openalex:W2981720610"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.472
+      }
+    },
+    {
+      "id": "openalex:W7247613970",
+      "title": "Refining Active Domain Adaptation With Dirichlet Uncertainty and Local Contrastive Structures",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Yanchao Li",
+        "Ziteng Xie",
+        "Bolei Zhang",
+        "Guangwei Gao",
+        "Chia‐Wen Lin"
+      ],
+      "authors_truncated": false,
+      "venue": "IEEE Transactions on Image Processing",
+      "type": "article",
+      "doi": "10.1109/tip.2026.3758237",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1109/tip.2026.3758237",
+      "cites_lineage": [
+        "openalex:W1731081199",
+        "openalex:W2627183927"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.522
+      }
+    },
+    {
+      "id": "openalex:W7247781669",
+      "title": "Source-free domain adaptation under compound domain shift for time series transformers",
+      "publication_date": "2026-12-07",
+      "year": 2026,
+      "authors": [
+        "Yichuan Cheng",
+        "Siyuan Yang",
+        "Kecheng Chen",
+        "Shanghang Zhang",
+        "Haoliang Li"
+      ],
+      "authors_truncated": false,
+      "venue": "Neurocomputing",
+      "type": "article",
+      "doi": "10.1016/j.neucom.2026.135916",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.neucom.2026.135916",
+      "cites_lineage": [
+        "openalex:W2795155917",
+        "openalex:W3007769536"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.415
+      }
+    },
+    {
+      "id": "openalex:W7242408021",
+      "title": "A Novel Two-Phase Domain Adaptation Scheme for Image-Based 3D Shape Retrieval",
+      "publication_date": "2026-12-03",
+      "year": 2026,
+      "authors": [
+        "Zhenyu Diao",
+        "Wentao Hou",
+        "Fei Zhu",
+        "Meng Gai",
+        "Guoping Wang"
+      ],
+      "authors_truncated": true,
+      "venue": "IEEE Transactions on Image Processing",
+      "type": "article",
+      "doi": "10.1109/tip.2026.3757248",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1109/tip.2026.3757248",
+      "cites_lineage": [
+        "openalex:W1882958252",
+        "openalex:W2149466042"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.658
+      }
+    },
+    {
+      "id": "openalex:W7242483631",
+      "title": "Semantic-guided dual-space adversarial graph neural network for unsupervised domain adaptation on heterogeneous graphs",
+      "publication_date": "2026-12-03",
+      "year": 2026,
+      "authors": [
+        "Keao Wang",
+        "Han Zhang",
+        "Mingjing Han"
+      ],
+      "authors_truncated": false,
+      "venue": "Applied Soft Computing",
+      "type": "article",
+      "doi": "10.1016/j.asoc.2026.116973",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.asoc.2026.116973",
+      "cites_lineage": [
+        "openalex:W2159291411",
+        "openalex:W2795155917"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.206
+      }
+    }
+  ]
+}

@@ -34,6 +34,7 @@ import {
   type CitedIdentity,
   citedIdentity,
   citingSelfNames,
+  contrastNamesOtherWork,
   cueInsideName,
   cueTargetsCited,
   foldText,
@@ -1231,11 +1232,15 @@ function classifySentence(
   // evidence (the abstract, a scope build).
   const own = withoutOtherNames(sentence, id);
   // #1092: nor is “Federated Extended MNIST” about extending anything.
+  // #1123: “Unlike the original DenseNets, we avoid … because … [30]” does not
+  // contrast [30].
+  const skipCue = (text: string, at: number, cue: string): boolean =>
+    cueInsideName(text, at, cue) || contrastNamesOtherWork(text, at, cue, id);
   const governs = (cues: readonly RegExp[], exempt: readonly RegExp[] = []): boolean =>
-    cueTargetsCited(sentence, id, cues, exempt, scope, cueInsideName) &&
+    cueTargetsCited(sentence, id, cues, exempt, scope, skipCue) &&
     (own === sentence ||
       (isStrongTarget(sentenceTarget(own, id)) &&
-        cueTargetsCited(own, id, cues, exempt, scope, cueInsideName)));
+        cueTargetsCited(own, id, cues, exempt, scope, skipCue)));
   // #455: extending a quantity of the setup is not building on the cited method.
   if (buildable && QUANTITY_CHANGE.test(sentence)) {
     return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
