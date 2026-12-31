@@ -1,0 +1,147 @@
+{
+  "schema_version": "theme-new-papers-v1",
+  "kind": "theme-new-papers",
+  "theme": "Knowledge Graph Embedding",
+  "slug": "knowledge-graph-embedding",
+  "generated_at": "2026-12-31T15:01:55Z",
+  "source": "openalex",
+  "window": {
+    "from": "2026-12-02",
+    "to": "2026-12-31",
+    "days": 30
+  },
+  "lineage_generated_at": "2026-12-31T15:01:53.993000Z",
+  "anchor_count": 58,
+  "min_lineage_cites": 2,
+  "topic_gate": {
+    "method": "embedding+terms",
+    "model": "Xenova/bge-small-en-v1.5",
+    "revision": "ea104dacec62c0de699686887e3f920caeb4f3e3",
+    "thresholds": {
+      "z_lo": 0,
+      "z_hi": 1
+    },
+    "pool_size": 185
+  },
+  "stats": {
+    "fetched": 127,
+    "in_lineage": 0,
+    "excluded_type": 3,
+    "below_min_cites": 82,
+    "pages": 1,
+    "truncated": false,
+    "off_topic": 38,
+    "kept": 4,
+    "capped": 0
+  },
+  "items": [
+    {
+      "id": "openalex:W7255088965",
+      "title": "Relation-Conditioned Semantic Selection for Multi-Component Hyperbolic Knowledge Graph Embedding",
+      "publication_date": "2026-12-28",
+      "year": 2026,
+      "authors": [
+        "Dongdong Sun",
+        "Zhong Yong Wu"
+      ],
+      "authors_truncated": false,
+      "venue": "Entropy",
+      "type": "article",
+      "doi": "10.3390/e0004745262",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.3390/e0004745262",
+      "cites_lineage": [
+        "openalex:W2250342289",
+        "openalex:W2283196293",
+        "openalex:W2514852614",
+        "openalex:W2909137510",
+        "openalex:W2948433653",
+        "openalex:W3023009950",
+        "openalex:W4283688275"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.769
+      }
+    },
+    {
+      "id": "openalex:W7252425269",
+      "title": "Encode to Decode: Scalable Knowledge Graph Foundation Models from Embedding Models",
+      "publication_date": "2026-12-14",
+      "year": 2026,
+      "authors": [
+        "Jaejun Lee",
+        "Joyce Jiyoung Whang"
+      ],
+      "authors_truncated": false,
+      "venue": "arXiv",
+      "type": "preprint",
+      "doi": "10.48550/arxiv.2612.22051",
+      "arxiv_id": "2612.22051",
+      "url": "https://doi.org/10.48550/arxiv.2612.22051",
+      "cites_lineage": [
+        "openalex:W2184957013",
+        "openalex:W2283196293",
+        "openalex:W2759136286",
+        "openalex:W2909137510",
+        "openalex:W2962886429",
+        "openalex:W2984902757"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 1.043
+      }
+    },
+    {
+      "id": "openalex:W7254784686",
+      "title": "SSMLE: Structural–semantic multi-view learning for continual knowledge graph embedding",
+      "publication_date": "2026-12-26",
+      "year": 2026,
+      "authors": [
+        "Liwen Tong",
+        "Tingting Jiang",
+        "Lichuan Gu"
+      ],
+      "authors_truncated": false,
+      "venue": "Intelligent Data Analysis",
+      "type": "article",
+      "doi": "10.1177/1088467x261518872",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1177/1088467x261518872",
+      "cites_lineage": [
+        "openalex:W2759136286",
+        "openalex:W2909137510"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.652
+      }
+    },
+    {
+      "id": "openalex:W7243580677",
+      "title": "Interpretable personalized exercise recommendation via content-aware cognitive knowledge graph embedding",
+      "publication_date": "2026-12-05",
+      "year": 2026,
+      "authors": [
+        "Zhifeng Wang",
+        "Zhaokang Tang",
+        "Yulin Hou",
+        "Xiaoxue Liu"
+      ],
+      "authors_truncated": false,
+      "venue": "Applied Soft Computing",
+      "type": "article",
+      "doi": "10.1016/j.asoc.2026.117003",
+      "arxiv_id": null,
+      "url": "https://doi.org/10.1016/j.asoc.2026.117003",
+      "cites_lineage": [
+        "openalex:W2283196293",
+        "openalex:W4391473819"
+      ],
+      "topic": {
+        "admitted_by": "topic",
+        "z": 0.027
+      }
+    }
+  ]
+}
