@@ -85,6 +85,11 @@ describe("gateVitestWorkers (#1061)", () => {
     expect(gateVitestWorkers(files({ [V2]: "300000 100000" }), () => 2)).toBe(2);
   });
 
+  it("standard-4 (4 vCPU) gets 4 workers, all of its CPUs (#1150)", () => {
+    expect(gateVitestWorkers(files({ [V2]: "400000 100000" }), () => 4)).toBe(4);
+    expect(gateVitestWorkers(files({ [V2]: "max 100000" }), () => 4)).toBe(4);
+  });
+
   it("is bounded by GATE_VITEST_MAX_WORKERS, never by the host's CPU count alone", () => {
     expect(GATE_VITEST_MAX_WORKERS).toBe(4);
     expect(gateVitestWorkers(files({ [V2]: "max 100000" }), () => 64)).toBe(4);

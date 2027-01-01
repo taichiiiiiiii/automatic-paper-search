@@ -393,7 +393,8 @@ describe("#1108: the pair is fixed in the entrypoint", () => {
     const [a, v] = [w.s0.starts[0]!, w.s1.starts[0]!];
     expect(a.entrypoint.slice(5)).toEqual(["--theme", "Object Detection", ...ROUTED_THEME_ARGS]);
     expect(v.entrypoint.slice(5)).toEqual([]);
-    expect([a.instance, v.instance]).toEqual(["standard-3", "standard-3"]);
+    // #1150: only V, whose gate is CPU-bound, gets 4 vCPU
+    expect([a.instance, v.instance]).toEqual(["standard-3", "standard-4"]);
     expect([a.enableInternet, v.enableInternet]).toEqual([false, false]);
     expect(a.env).toMatchObject({
       PAPERPILOT_PACER_LANE: "quick",
