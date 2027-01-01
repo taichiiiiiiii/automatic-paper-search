@@ -24,6 +24,9 @@ import { type FetchRelatedDeps, fetchRelated, relationCacheHit } from "../shared
 import type { ThemeGraphNode } from "../shared/node.js";
 import { type CrossrefReferenceSource, listsPaper } from "./crossrefReferences.js";
 import {
+  findReprintFolds,
+  isReprintPair,
+  REPRINT_RULE,
   type SHORT_TITLE_RULE,
   type SHORT_TITLE_SOLO_RULE,
   TitleIdentity,
@@ -70,9 +73,13 @@ type Paper = ThemePaper;
 
 /** One recorded fold: `merged` (the candidate's own ID) became `survivor`.
  * R2-70 (#498) versioned-title rule; #706 short-title rule and its
- * single-author form (#1081). */
+ * single-author form (#1081); republication rule (#1081). */
 export interface VersionMerge {
-  rule: typeof VERSIONED_TITLE_RULE | typeof SHORT_TITLE_RULE | typeof SHORT_TITLE_SOLO_RULE;
+  rule:
+    | typeof VERSIONED_TITLE_RULE
+    | typeof SHORT_TITLE_RULE
+    | typeof SHORT_TITLE_SOLO_RULE
+    | typeof REPRINT_RULE;
   survivor: string;
   merged: string;
   survivor_title: string;
@@ -144,6 +151,9 @@ export interface BFSResult {
    * short-title fallback rule (no shared stable ID), with both IDs
    * (`meta.version_merges`). */
   versionMerges: VersionMerge[];
+  /** #1081: complete author lists by node id (nodes keep only the first 5),
+   * for {@link isReprintPair}. */
+  authorsById: Map<string, unknown>;
   /** R2-11: how the topic gate judged candidates (`meta.topic_gate`);
    * `null` when the gate is off / no scope. */
   topicGate: TopicGateMeta | null;
@@ -494,12 +504,17 @@ export async function runBfsAndDescendants(
   const titles = new TitleIdentity();
   let titleMerged = 0;
   const versionMerges: VersionMerge[] = [];
+  const authorsById = new Map<string, unknown>();
+  const addNode = (paper: Paper, flags: { focus?: boolean; trending: boolean }): void => {
+    nodes.set(paper.paperId, toThemeNode(paper, flags));
+    authorsById.set(paper.paperId, paper.authors);
+  };
   /** Admitted nodes that may lend support (on-topic seeds + nodes
    * admitted because they match the theme). */
   const onTopic = new Set<string>();
   for (const seed of seeds) {
     const sid = seed.paperId;
-    nodes.set(sid, toThemeNode(seed, { focus: true, trending: isTrending(seed, currentYear) }));
+    addNode(seed, { focus: true, trending: isTrending(seed, currentYear) });
     seedIds.push(sid);
     titles.register(sid, seed);
     frontier.push([seed, 0]);
@@ -826,7 +841,7 @@ export async function runBfsAndDescendants(
       const pid = parent.paperId;
       if (!pid) continue;
       if (!nodes.has(pid)) {
-        nodes.set(pid, toThemeNode(parent, { trending: isTrending(parent, currentYear) }));
+        addNode(parent, { trending: isTrending(parent, currentYear) });
         titles.register(pid, parent);
         added.push(pid);
       }
@@ -903,7 +918,7 @@ export async function runBfsAndDescendants(
       const cid = child.paperId;
       if (!cid || cid === sid) continue;
       if (!nodes.has(cid)) {
-        nodes.set(cid, toThemeNode(child, { trending: isTrending(child, currentYear) }));
+        addNode(child, { trending: isTrending(child, currentYear) });
         titles.register(cid, child);
       }
       const cls = await classifyPair(child, seed, child, counter, llmStrict, s2);
@@ -948,7 +963,7 @@ export async function runBfsAndDescendants(
         topicRejected += 1;
         continue;
       }
-      nodes.set(cid, toThemeNode(entry.paper, { trending: isTrending(entry.paper, currentYear) }));
+      addNode(entry.paper, { trending: isTrending(entry.paper, currentYear) });
       provisional.add(cid);
       topicAdmittedBySupport += 1;
       admissions.set(cid, {
@@ -988,6 +1003,17 @@ export async function runBfsAndDescendants(
       topicGate = { ...topicGate, unscored: relevance.unscored };
     }
   }
+  titleMerged += foldReprints({
+    nodes,
+    edges,
+    authorsById,
+    seedIds: new Set(seedIds),
+    onTopic,
+    provisional,
+    versionMerges,
+    logger: deps.logger,
+  });
+
   if (titleMerged > 0) {
     // #706: per-rule counts (versioned-title and short-title folds).
     const ruleCounts = new Map<string, number>();
@@ -1015,10 +1041,71 @@ export async function runBfsAndDescendants(
     onTopicIds: onTopic,
     titleMerged,
     versionMerges,
+    authorsById,
     topicGate,
     admissions,
     relevance,
   };
+}
+
+/**
+ * #1081: folds a republication (the 2020 CACM record of "Generative
+ * Adversarial Networks") into the node of the earlier version, once the BFS
+ * has admitted every node. The survivor keeps its own id, year, venue, DOI
+ * and abstract, and shows the larger of the two citation counts (as R2-36
+ * does for two sources of one count).
+ *
+ * The later record's edges are removed, not re-pointed (their evidence binds
+ * its id). The cross-node pass, which runs next, reads the citing papers'
+ * reference lists again and builds the citations of the later record as new
+ * edges of the survivor (`versionMerges`, #1085). What the republished text
+ * itself cites stays out: a 2014 paper does not cite 2018 work.
+ *
+ * Mutates its arguments; returns the number of folds.
+ */
+function foldReprints(ctx: {
+  nodes: Map<string, ThemeGraphNode>;
+  edges: ThemeEdge[];
+  authorsById: ReadonlyMap<string, unknown>;
+  seedIds: ReadonlySet<string>;
+  onTopic: Set<string>;
+  provisional: Set<string>;
+  versionMerges: VersionMerge[];
+  logger?: FetchRelatedDeps["logger"];
+}): number {
+  const { nodes, edges, onTopic, provisional, versionMerges, logger } = ctx;
+  const papers = new Map(
+    [...nodes].map(([id, n]) => [id, { ...n, authors: ctx.authorsById.get(id) ?? n.authors }]),
+  );
+  const { folds, kept } = findReprintFolds(papers, ctx.seedIds);
+  for (const { survivor, merged } of kept) {
+    logger?.warn(`republication: ${merged} is a later record of ${survivor}, kept (it is a seed)`);
+  }
+  for (const { survivor, merged } of folds) {
+    const [to, from] = [nodes.get(survivor)!, nodes.get(merged)!];
+    to.citation_count = Math.max(Number(to.citation_count) || 0, Number(from.citation_count) || 0);
+    nodes.delete(merged);
+    const before = edges.length;
+    edges.splice(0, before, ...edges.filter((e) => e.src !== merged && e.dst !== merged));
+    if (onTopic.delete(merged)) {
+      onTopic.add(survivor);
+      provisional.delete(survivor);
+    }
+    provisional.delete(merged);
+    // A record folded into `merged` earlier now belongs to the survivor.
+    for (const m of versionMerges) if (m.survivor === merged) m.survivor = survivor;
+    versionMerges.push({
+      rule: REPRINT_RULE,
+      survivor,
+      merged,
+      survivor_title: String(to.title ?? ""),
+      merged_title: String(from.title ?? ""),
+    });
+    logger?.warn(
+      `republication: folded ${merged} (${from.year}) into ${survivor} (${to.year}); removed ${before - edges.length} edge(s) of the later record`,
+    );
+  }
+  return folds.length;
 }
 
 /**
@@ -1334,7 +1421,9 @@ export interface AddCrossNodeEdgesOptions {
   /** #1085: records the BFS folded into a graph node by an explicit fallback
    * rule (`BFSResult.versionMerges`). A reference to the folded record's id
    * is a citation of the node it was folded into. */
-  versionMerges?: readonly Pick<VersionMerge, "merged" | "survivor">[] | null;
+  versionMerges?:
+    | readonly (Pick<VersionMerge, "merged" | "survivor"> & Partial<Pick<VersionMerge, "rule">>)[]
+    | null;
 }
 
 /** R2-77: what one cross-node walk read. `failed` = citing nodes whose
@@ -1359,6 +1448,24 @@ export function emptyCrossNodeStats(): CrossNodeStats {
 /** A graph node as the paper dict the classifiers take (`paperId` = id). */
 function nodeAsPaper(id: string, node: ThemeGraphNode | undefined): Paper {
   return { ...(node as unknown as Record<string, unknown>), paperId: id } as unknown as Paper;
+}
+
+/** #1081: a reference to a republished record, described as the node it was
+ * folded into. The two are years apart, so the later record's year and DOI
+ * must not reach the edge's sentence or the citation lookup. */
+function asSurvivor(ref: Paper, node: ThemeGraphNode): Paper {
+  return {
+    ...ref,
+    title: node.title,
+    year: node.year,
+    venue: node.venue,
+    citationCount: node.citation_count,
+    abstract: node.short_abstract ?? "",
+    externalIds: {
+      ...(node.arxiv_id ? { ArXiv: node.arxiv_id } : {}),
+      ...(node.doi ? { DOI: node.doi } : {}),
+    },
+  } as Paper;
 }
 
 /** #669: the records the cross-node pass looks each node up with, in its
@@ -1484,6 +1591,8 @@ export interface AddInfluentialClassicsOptions {
    * wait for the 15 s arXiv pacer; `Infinity` = the build's source as is.
    * The CLI reads `PAPERPILOT_CLASSICS_ARXIV_MAX_FETCHES`. */
   arxivMaxFetches?: number;
+  /** #1081: see {@link BFSResult.authorsById}. */
+  authorsById?: ReadonlyMap<string, unknown> | null;
   /** #1085: see {@link AddCrossNodeEdgesOptions.versionMerges}. */
   versionMerges?: AddCrossNodeEdgesOptions["versionMerges"];
   /** What the classics' own cross-node walk needs (the build's network
@@ -1645,6 +1754,19 @@ export async function addInfluentialClassics(
       if (twin !== null) {
         options.logger?.info?.(
           `topic gate: influential classic candidate ${id} is another record of ${twin.id} (refs from lineage=${refs}, rule=${twin.rule})`,
+        );
+        continue;
+      }
+      // #1081: nor does a later republication of a node. (An earlier record
+      // of a node is admitted as before; the build then logs the pair.)
+      const original = [...nodes].find(
+        ([nid, n]) =>
+          Number(n.year) < Number(paper.year) &&
+          isReprintPair({ ...n, authors: options.authorsById?.get(nid) ?? n.authors }, paper),
+      );
+      if (original !== undefined) {
+        options.logger?.info?.(
+          `topic gate: influential classic candidate ${id} is another record of ${original[0]} (refs from lineage=${refs}, rule=${REPRINT_RULE})`,
         );
         continue;
       }
@@ -1898,6 +2020,11 @@ async function crossNodeWalk(
   const { provider, strictMode } = options;
   const stats = options.stats ?? null;
   const foldedInto = new Map((options.versionMerges ?? []).map((m) => [m.merged, m.survivor]));
+  /** Nodes that took in a republication: every folded reference to them is
+   * described as the node (`asSurvivor`). */
+  const republished = new Set(
+    (options.versionMerges ?? []).filter((m) => m.rule === REPRINT_RULE).map((m) => m.survivor),
+  );
   /** Classifies one in-graph citation and adds its edge. */
   const addPair = async (ref: Paper, citingId: string): Promise<number> => {
     const citingNode = nodes.get(citingId);
@@ -2009,7 +2136,11 @@ async function crossNodeWalk(
       const edgeKey = `${refId}\u0000${citingId}`;
       if (existing.has(edgeKey)) continue;
       if (byTitle === null && alias !== null) {
-        rewired.push({ ref, citingId, mergedId: rawRef.paperId });
+        rewired.push({
+          ref: republished.has(alias) ? asSurvivor(ref, nodes.get(alias)!) : ref,
+          citingId,
+          mergedId: rawRef.paperId,
+        });
         continue;
       }
       added += await addPair(ref, citingId);

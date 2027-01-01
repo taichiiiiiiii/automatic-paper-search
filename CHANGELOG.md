@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 何年も後に再掲された同じ論文が、家系図に 2 つ載る（Refs #1081）
+
+- Generative Adversarial Networks に、2014 年の NeurIPS / arXiv 版と 2020 年の CACM の再掲が別々に載っていた。題名が完全に同じで、著者全員（2 人以上）が姓名で一致し、arXiv id が片方だけ、出版社の DOI が多くて 1 つのときだけ、年が離れていても 1 つにまとめる（`reprint-all-authors-v1`）。短い題名（3 語・20 文字未満）は対象外。
+- 早い版を残す（2014 年）。引用数は大きい方。遅い版への引用は、参考文献リストを読み直して早い版への辺として作る。遅い版が引用した論文との辺は残さない。
+- 公開中の 22 テーマでまとまるのはこの 1 組だけ。直るのはこのテーマの作り直しの後。
+- 関門のコードの組が変わるので、マージの後に Container の配備が要る。
+
 ### Fixed — 要旨の「Unlike the original GAN …」から、別の論文への「対比」を作らない（Refs #1178・#1123）
 
 - まとめての引用や長い名前の最後の語から読んだ名前（GAN）を、その論文だけの名前として扱わない。要旨の対比の相手が「the original GAN」か、引用先と関係の無い種類（「GAN-based methods that generate videos」）なら、対比の線を付けない。一族全体への対比は今までどおり。

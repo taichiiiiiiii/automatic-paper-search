@@ -386,6 +386,10 @@ export const SHORT_TITLE_RULE = "short-title-anchored-v1";
  * ("Fast R-CNN", 2015 arXiv and 2015 ICCV, both by Ross B. Girshick).
  * Recorded in `meta.version_merges`. */
 export const SHORT_TITLE_SOLO_RULE = "short-title-solo-author-v1";
+/** #1081: rule name for the republication fold ("Generative Adversarial
+ * Networks": NeurIPS / arXiv 2014 and Communications of the ACM 2020).
+ * Recorded in `meta.version_merges`. */
+export const REPRINT_RULE = "reprint-all-authors-v1";
 /** The venue version may be dated one year after the preprint. */
 const VERSIONED_YEAR_WINDOW = 1;
 /** A shared name before the colon shorter than this is too generic. */
@@ -595,6 +599,81 @@ function soloAuthorAnchors(a: VersionedEntry, b: VersionedEntry): boolean {
   return sameFullName(a.soloAuthor, b.soloAuthor);
 }
 
+/** #1081: a title shorter than this is too generic for the republication
+ * rule, which accepts any distance in years. */
+const REPRINT_MIN_WORDS = 3;
+const REPRINT_MIN_CHARS = 20;
+
+/** Exact title key of the republication rule, or `null` when too short.
+ * `+` and `#` count ("Sparse Point Networks++" is another paper);
+ * {@link normalizeDedupTitle} drops them. */
+function reprintTitleKey(title: unknown): string | null {
+  if (typeof title !== "string") return null;
+  const norm = normalizeDedupTitle(title);
+  if (norm.length < REPRINT_MIN_CHARS || norm.split(" ").length < REPRINT_MIN_WORDS) return null;
+  return `${norm}|${(title.match(/[+#]/g) ?? []).join("")}`;
+}
+
+/** #1081: `a` and `b` are one work published again years later. The years
+ * are farther apart than {@link recordAnchors} takes, so everything else is
+ * stricter. All of: the exact title (not a short one); the same authors, all
+ * of them (>= 2) by full name and in order; both years known; exactly one
+ * record with an arXiv id; and at most one publisher DOI between the two (a
+ * journal extension has its own beside the conference's).
+ * `authors` must be the complete lists: graph nodes keep only the first 5. */
+export function isReprintPair(a: VersionedTitlePaper, b: VersionedTitlePaper): boolean {
+  const key = reprintTitleKey(a.title);
+  if (key === null || key !== reprintTitleKey(b.title)) return false;
+  if (typeof a.year !== "number" || typeof b.year !== "number") return false;
+  if (Math.abs(a.year - b.year) <= VERSIONED_YEAR_WINDOW) return false;
+  if ((arxivIdOf(a) === null) === (arxivIdOf(b) === null)) return false;
+  const [da, db] = [venueDoi(versionedEntry("", a)), venueDoi(versionedEntry("", b))];
+  if (da !== null && db !== null && da !== db) return false;
+  const [xs, ys] = [a.authors, b.authors];
+  if (!Array.isArray(xs) || !Array.isArray(ys)) return false;
+  if (xs.length < VERSIONED_MIN_AUTHORS || xs.length !== ys.length) return false;
+  return xs.every((x, i) => sameFullName(x, ys[i]));
+}
+
+export interface ReprintFold {
+  survivor: string;
+  merged: string;
+}
+
+/**
+ * #1081: the republications among the graph's nodes, as folds of the later
+ * record into the earlier one. Unlike the folds of {@link TitleIdentity}
+ * (first record admitted wins) the survivor is always the EARLIER version:
+ * with six years between the two, the later year would put the work after
+ * the papers that build on it.
+ *
+ * `kept` lists pairs left apart: the later record is a seed (seeds are never
+ * removed). A record with two possible partners folds into neither.
+ */
+export function findReprintFolds(
+  papers: ReadonlyMap<string, VersionedTitlePaper>,
+  seedIds: ReadonlySet<string>,
+): { folds: ReprintFold[]; kept: ReprintFold[] } {
+  const groups = new Map<string, string[]>();
+  for (const [id, p] of papers) {
+    const key = reprintTitleKey(p.title);
+    if (key !== null) groups.set(key, [...(groups.get(key) ?? []), id]);
+  }
+  const folds: ReprintFold[] = [];
+  const kept: ReprintFold[] = [];
+  for (const ids of groups.values()) {
+    const partners = (id: string) =>
+      ids.filter((o) => o !== id && isReprintPair(papers.get(id)!, papers.get(o)!));
+    for (const id of ids) {
+      const [other, ...more] = partners(id);
+      if (other === undefined || more.length > 0 || partners(other).length !== 1) continue;
+      if ((papers.get(id)!.year as number) >= (papers.get(other)!.year as number)) continue;
+      (seedIds.has(other) ? kept : folds).push({ survivor: id, merged: other });
+    }
+  }
+  return { folds, kept };
+}
+
 /** R2-70: `a` and `b` are the preprint and the renamed venue version of
  * one work. All of: same non-generic name before the colon (checked by
  * the caller); every word after the colon in the shorter subtitle also
@@ -735,8 +814,9 @@ export interface SamePaperPair {
   b: string;
   title: string;
   /** Why: a shared arXiv id / DOI, the exact title plus the record and
-   * author anchors, the exact title alone, or a renamed version. */
-  evidence: "shared-id" | "title-and-authors" | "title-only" | "renamed-version";
+   * author anchors, the exact title alone, a renamed version, or the same title
+   * and authors years apart ({@link isReprintPair}). */
+  evidence: "shared-id" | "title-and-authors" | "title-only" | "renamed-version" | "reprint";
 }
 
 /**
@@ -749,7 +829,10 @@ export interface SamePaperPair {
  *  - `possible`: the exact title (>= 2 words) without those anchors, years
  *    within {@link DEDUP_YEAR_WINDOW} or unknown, or a renamed version
  *    (R2-70), which the build leaves apart on purpose when it is ambiguous
- *    (#637). Different works do share a title, so these are only reported.
+ *    (#637), or a republication years later, left when the later record is a
+ *    seed ({@link findReprintFolds}; nodes list at most 5 authors, so this is
+ *    weaker than the fold). Different works do share a title, so these are
+ *    only reported.
  */
 export function findSamePaperPairs(nodes: readonly ({ id: string } & VersionedTitlePaper)[]): {
   certain: SamePaperPair[];
@@ -783,6 +866,8 @@ export function findSamePaperPairs(nodes: readonly ({ id: string } & VersionedTi
           certain.push(pair("title-and-authors"));
         } else if (yearsCompatible(x.entry.year, y.entry.year)) {
           possible.push(pair("title-only"));
+        } else if (isReprintPair(nodes[i]!, nodes[j]!)) {
+          possible.push(pair("reprint"));
         }
       } else if (x.prefix !== null && x.prefix === y.prefix && isVersionedPair(x.entry, y.entry)) {
         possible.push(pair("renamed-version"));
