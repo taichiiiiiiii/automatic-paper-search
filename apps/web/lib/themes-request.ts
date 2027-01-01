@@ -115,6 +115,10 @@ export const POLL_FAILURE_THRESHOLD = 4;
 // 1 status check per 2 manifest polls ~= once every 10s (the Worker caches 15 s).
 export const STATUS_CHECK_INTERVAL_POLLS = 2;
 
+/** #1163: how often one wait tries to read the theme from the Worker. After
+ * that it waits for the site, as it always did. */
+export const FRESH_MAX_TRIES = 3;
+
 export const REQUEST_ID_RE =
   /^theme-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\s\S])/;
 
@@ -200,6 +204,9 @@ export interface GithubActionsRun {
   notice?: string | null;
   /** #1108: the published theme that covers the same subject. */
   theme?: string;
+  /** #1163: `true` when the theme can be read from the Worker before the site
+   * has it (lib/themes-fresh.ts); absent otherwise. */
+  fresh?: boolean;
 }
 
 export interface RunFailure {
