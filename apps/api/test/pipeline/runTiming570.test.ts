@@ -1,5 +1,10 @@
 /** #570: the run summary's `timing` is kept, numbers only. */
-import { CLI_PHASES, CLI_TIMING_COUNTERS, GATE_STAGES } from "@paperpilot/core/run-timing";
+import {
+  CLI_PHASES,
+  CLI_TIMING_COUNTERS,
+  CLI_TIMING_FIELDS_1161,
+  GATE_STAGES,
+} from "@paperpilot/core/run-timing";
 import { describe, expect, it } from "vitest";
 import {
   MAX_SUMMARY_BYTES,
@@ -59,11 +64,19 @@ describe("parseRunSummary timing (#570)", () => {
       },
     };
     expect(JSON.stringify(summary).length).toBeLessThan(MAX_SUMMARY_BYTES);
-    // ...and with every other optional block at its largest at once
+    // ...and with every other optional block at its largest at once. #1161:
+    // the two replay reports below come from offline runs only, the S2 store
+    // counters from networked ones only, so those counters are left out.
+    const store: readonly string[] = CLI_TIMING_FIELDS_1161;
+    const offlineCounters = CLI_TIMING_COUNTERS.filter((k) => !store.includes(k));
     const ms = 10_800_000;
     const bytes = 4 * 1024 * 1024 * 1024;
     const full = {
       ...summary,
+      timing: {
+        ...summary.timing,
+        cli: { phases_ms: all(CLI_PHASES, big), ...all(offlineCounters, big) },
+      },
       exitCode: 255,
       status: "degraded_classification",
       duration: ms,

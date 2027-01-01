@@ -124,6 +124,7 @@ describe("R2-19: every step that runs an OpenAlex-calling CLI carries the OpenAl
     "apps/pipeline/src/lineage/conference/buildLineageCli.ts",
     "apps/pipeline/src/lineage/conference/buildConferenceLineageCli.ts",
     "apps/pipeline/src/collect/cli.ts",
+    "apps/pipeline/src/lineage/theme/s2RefFillCli.ts --min-citations",
   ];
 
   it.each([

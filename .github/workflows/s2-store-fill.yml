@@ -1,0 +1,85 @@
+name: s2-store-fill
+run-name: "s2-store-fill: ${{ inputs.mode }} / cited > ${{ inputs.min_citations }}"
+
+# #1161 (design 54 §3.12): one night of fetching the Semantic Scholar
+# reference lists of highly cited papers into the pipeline Worker's private
+# R2, so a new theme's build can read them instead of waiting out S2's 429s.
+#
+# Dispatch-only, publishes nothing, writes nothing to the repository. It
+# works 14:00-20:00 UTC only (a dispatch outside fails before any request), on
+# the global Pacer's background lane, and ends when S2 keeps refusing. While a
+# pipeline Container or a theme-on-demand run is active it asks the Pacer for
+# nothing, so it never stands in a visitor's way. Kill switch: cancel the run,
+# or S2_STORE_FILL_OPEN = false in apps/api/src/pipeline/s2-store.ts (the run
+# then stops before any OpenAlex or S2 request). Filling does not open reading.
+# The lists go to R2 only, never to an artifact or the log.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "fill = fetch lists for one night; purge = delete every stored list"
+        required: true
+        default: fill
+        type: choice
+        options:
+          - fill
+          - purge
+      min_citations:
+        description: "Papers cited more than this (OpenAlex)"
+        required: true
+        default: "500"
+        type: choice
+        options:
+          - "500"
+          - "200"
+
+concurrency:
+  group: s2-store-fill
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  fill:
+    # The job carries the S2 / OpenAlex / Pacer / pipeline tokens.
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: read # is a theme-on-demand run active? (read-only)
+    steps:
+      - name: Checkout develop
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: develop
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Fill the store
+        if: inputs.mode == 'fill'
+        env:
+          PIPELINE_URL: https://paperpilot-pipeline.puuptdbkh082.workers.dev
+          PIPELINE_TOKEN: ${{ secrets.PAPERPILOT_PIPELINE_TOKEN }}
+          PAPERPILOT_S2_API_KEY: ${{ secrets.PAPERPILOT_S2_API_KEY }}
+          PAPERPILOT_PACER_URL: ${{ vars.PAPERPILOT_PACER_URL }}
+          PAPERPILOT_PACER_TOKEN: ${{ secrets.PAPERPILOT_PACER_TOKEN }}
+          PAPERPILOT_PACER_LANE: background
+          PAPERPILOT_OPENALEX_API_KEY: ${{ secrets.PAPERPILOT_OPENALEX_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          MIN_CITATIONS: ${{ inputs.min_citations }}
+        run: |
+          set -euo pipefail
+          pnpm exec tsx apps/pipeline/src/lineage/theme/s2RefFillCli.ts --min-citations "$MIN_CITATIONS"
+
+      - name: Delete every stored list
+        if: inputs.mode == 'purge'
+        env:
+          PIPELINE_URL: https://paperpilot-pipeline.puuptdbkh082.workers.dev
+          PIPELINE_TOKEN: ${{ secrets.PAPERPILOT_PIPELINE_TOKEN }}
+        run: |
+          set -euo pipefail
+          pnpm exec tsx apps/pipeline/src/lineage/theme/s2RefFillCli.ts --purge

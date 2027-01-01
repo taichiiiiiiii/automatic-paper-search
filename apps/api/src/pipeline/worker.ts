@@ -30,7 +30,12 @@
 
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { type EgressLogEvent, egressSecretsFromEnv } from "../egress/index.js";
-import type { PipelineEnv, PipelineRunSpec, PipelineSlot } from "./container-env.js";
+import {
+  PIPELINE_SLOTS,
+  type PipelineEnv,
+  type PipelineRunSpec,
+  type PipelineSlot,
+} from "./container-env.js";
 import {
   type ContainerControl,
   type PipelineRunRecord,
@@ -125,6 +130,14 @@ import {
   type VerifyPeek,
   verifyLookupWithWait,
 } from "./run-verify-wait.js";
+import {
+  handleS2StoreAdmin,
+  isS2StoreAdminPath,
+  isS2StoreRead,
+  mayReadS2Store,
+  type S2StoreBucket,
+  serveS2Ref,
+} from "./s2-store.js";
 
 const globalFetch = (request: Request) => fetch(request);
 const logEgress = (event: EgressLogEvent) => console.log(JSON.stringify({ egress: event }));
@@ -192,6 +205,20 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
         url,
         () => this.stub(p).snapshotFor(p.runId),
         bucket?.get === undefined ? undefined : (bucket as unknown as Pick<SnapshotBucket, "get">),
+      );
+    }
+    // #1161: one stored S2 reference list, only for a run that may read them
+    // (the Durable Object says so; never a visitor's run).
+    if (url !== null && isS2StoreRead(url)) {
+      const { doId, runId } = props ?? {};
+      return serveS2Ref(
+        request,
+        url,
+        this.env.SHADOW_R2 as unknown as S2StoreBucket | undefined,
+        async () =>
+          typeof doId === "string" &&
+          typeof runId === "string" &&
+          (await this.stub({ doId, runId } as RunResultProps).mayReadS2Store(runId)),
       );
     }
     // #1044: a verify run's source (A's release manifest and its objects): the
@@ -373,6 +400,11 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
       now: Date.now,
     });
     return pipelineStatus({ container: this.container(), store: this.store() });
+  }
+
+  /** #1161: whether this run may read the S2 reference-list store. */
+  async mayReadS2Store(runId: string): Promise<boolean> {
+    return mayReadS2Store(await this.store().get(), runId);
   }
 
   /** #849: the snapshot of the running run (run-result GET /v1/snapshot). */
@@ -729,6 +761,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
 
 interface PipelineStub extends RoutedSlotBackend {
   snapshotFor(runId: string): Promise<SnapshotLookup>;
+  mayReadS2Store(runId: string): Promise<boolean>;
   verifySourceFor(runId: string): Promise<VerifyLookup>;
   verifyPeek(runId: string): Promise<VerifyPeek>;
   start(spec: PipelineRunSpec): Promise<{ status: number; body: Record<string, unknown> }>;
@@ -793,6 +826,24 @@ export class RoutedRuns extends WorkerEntrypoint<PipelineEnv> {
 
 export default {
   async fetch(request: Request, env: PipelineEnv): Promise<Response> {
+    // #1161: the night-time filler of the S2 reference lists (404 while closed).
+    const url = new URL(request.url);
+    if (isS2StoreAdminPath(url))
+      return handleS2StoreAdmin(request, url, {
+        token: env.PIPELINE_TOKEN,
+        bucket: env.SHADOW_R2 as unknown as S2StoreBucket | undefined,
+        busy: async () => {
+          const ns = env.PIPELINE;
+          if (!ns) throw new TypeError("PIPELINE binding missing");
+          const all = await Promise.all(
+            PIPELINE_SLOTS.map((slot) =>
+              (ns.get(ns.idFromName(slot)) as unknown as PipelineStub).status(),
+            ),
+          );
+          return all.some((s) => s.running !== false);
+        },
+        now: Date.now,
+      });
     return handlePipelineRequest(
       request,
       env,

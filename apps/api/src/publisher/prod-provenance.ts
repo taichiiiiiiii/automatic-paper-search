@@ -81,7 +81,10 @@ export const PROVENANCE_MARKER_META = [
 ] as const;
 export const PROVENANCE_SOURCE_META = "verify_source";
 /** pipeline container-env.ts PIPELINE_SHADOW_ONLY_FEATURES (pinned equal by a test). */
-export const PROVENANCE_SHADOW_ONLY_FEATURES: readonly string[] = ["s2_readahead_early"];
+export const PROVENANCE_SHADOW_ONLY_FEATURES: readonly string[] = [
+  "s2_readahead_early",
+  "s2_store",
+];
 /** pipeline run-candidate.ts CANDIDATE_FILE_NAMES (pinned equal by a test). */
 export const PROVENANCE_CANDIDATE_FILES: readonly string[] = [
   "lineage.json",

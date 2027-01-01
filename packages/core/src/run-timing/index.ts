@@ -42,6 +42,23 @@ export const CLI_TIMING_FIELDS_1037 = [
   "s2_readahead_early_used",
 ] as const;
 
+/** #1161: the night-time store of S2 reference lists, only when it is on:
+ * lists taken from it, lists it did not have, reads that failed, the S2
+ * requests the hits stood in for, and the time spent reading it. */
+export const CLI_TIMING_FIELDS_1161 = [
+  "s2_store_hits",
+  "s2_store_misses",
+  "s2_store_failed",
+  "s2_store_saved_requests",
+  "s2_store_ms",
+] as const;
+
+/** Dropped first by the wrapper when a summary would exceed the body cap. */
+export const CLI_TIMING_FIELDS_DROPPED_FIRST = [
+  ...CLI_TIMING_FIELDS_1037,
+  ...CLI_TIMING_FIELDS_1161,
+] as const;
+
 /** #1037: counters that are a moment, combined by max (not summed). */
 export const CLI_TIMING_LATEST = ["arxiv_last_request_ms"] as const;
 
@@ -70,7 +87,7 @@ export const CLI_TIMING_COUNTERS = [
   "openalex_ms",
   "embedding_texts",
   "embedding_ms",
-  ...CLI_TIMING_FIELDS_1037,
+  ...CLI_TIMING_FIELDS_DROPPED_FIRST,
 ] as const;
 export type CliTimingCounter = (typeof CLI_TIMING_COUNTERS)[number];
 

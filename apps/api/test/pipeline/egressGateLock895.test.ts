@@ -498,8 +498,9 @@ describe("#895 (#896 contract): every Container env name starts with PAPERPILOT_
     let combos = 0;
     for (const env of secretSets())
       for (const spec of specs) {
+        // A refused one is missing from `combos` below (an expect per
+        // combination took most of this test's time).
         const r = pipelineContainerEnv(env, spec);
-        expect(r.ok).toBe(true);
         if (!r.ok) continue;
         combos += 1;
         for (const k of Object.keys(r.env)) names.add(k);

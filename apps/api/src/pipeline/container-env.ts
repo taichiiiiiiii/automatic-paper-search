@@ -466,11 +466,17 @@ export const PIPELINE_FEATURES = {
   /** #1037: the early S2 read-ahead of the descendants' pairs (CLI default
    * off; no GitHub workflow sets it). For shadow A/B runs only. */
   s2_readahead_early: { env: "PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS", kind: "switch" },
+  /** #1161: read the night-time store of S2 reference lists (CLI default
+   * off). For shadow rehearsals only until the go / no-go of design 54 §3.12. */
+  s2_store: { env: "PAPERPILOT_S2_STORE", kind: "switch" },
 } as const;
 export type PipelineFeatureName = keyof typeof PIPELINE_FEATURES;
 /** #1037: features no GitHub workflow sets (shadow A/B switches, CLI
  * default off); every other feature mirrors a GitHub build's switch. */
-export const PIPELINE_SHADOW_ONLY_FEATURES: readonly PipelineFeatureName[] = ["s2_readahead_early"];
+export const PIPELINE_SHADOW_ONLY_FEATURES: readonly PipelineFeatureName[] = [
+  "s2_readahead_early",
+  "s2_store",
+];
 /** Validated feature values (always strings: `on`/`off` or decimal int). */
 export type PipelineFeatures = Partial<Record<PipelineFeatureName, string>>;
 

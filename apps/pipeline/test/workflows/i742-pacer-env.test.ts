@@ -24,6 +24,8 @@ const TOKEN_EXPR = "${{ secrets.PAPERPILOT_PACER_TOKEN }}";
 const GATED_CLIS = [
   "apps/pipeline/src/lineage/theme/cli.ts",
   "apps/pipeline/src/lineage/conference/editionLineageCli.ts",
+  // #1161: the night filler of the S2 reference-list store.
+  "apps/pipeline/src/lineage/theme/s2RefFillCli.ts --min-citations",
 ];
 /** PR2b: the collector sends S2 requests (S2 source, citation / author
  * signals) only where it gets an S2 key; collect-daily-watch has S2 off and
@@ -61,6 +63,7 @@ const EXPECTED: ReadonlyArray<readonly [string, string, string, string]> = [
     "Capture the offline snapshot (networked, global Pacer)",
     "background",
   ],
+  ["s2-store-fill.yml", "fill", "Fill the store", "background"],
 ];
 
 function allSteps(): Array<{ file: string; jobId: string; job: YamlDoc; step: YamlDoc }> {
