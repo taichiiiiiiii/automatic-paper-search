@@ -27,6 +27,7 @@ import {
 import { handOff, markStuck, type Own, ownRow, type Pass, type Why } from "./handoff.js";
 import { type PublishDeps, publishOnce } from "./publish.js";
 import { type SiteDeps, watchSite } from "./site.js";
+import { goesStraight } from "./straight.js";
 
 export interface VisitorParams extends BuildParams {
   publish: true;
@@ -62,7 +63,7 @@ export async function driveVisitor(
 ): Promise<VisitorResult> {
   const { request_id, theme, slug, epoch } = params;
   const own: Own = { request_id, theme, slug, epoch };
-  const run = createBuild(step, deps.build, params);
+  const run = createBuild(step, deps.build, params, (tip) => goesStraight(deps, own, tip));
 
   /** `name-1`, `name-2`, …: one pass each, until one says how it goes on. */
   const passes = async (name: string, pass: () => Promise<Pass>): Promise<Pass> => {

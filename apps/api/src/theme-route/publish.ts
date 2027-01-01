@@ -57,6 +57,8 @@ export async function publishOnce(deps: PublishDeps, own: Own): Promise<Pass> {
         fetch: deps.fetch,
         now: deps.now,
         log: deps.log,
+        // A row without it is refused: nothing says what was built.
+        builtOn: String(row.t),
       },
       {
         request_id,

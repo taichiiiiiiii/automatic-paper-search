@@ -33,11 +33,12 @@ import {
   prodPublishChecks,
   runProdPublish,
 } from "./prod-publish.js";
+import { readObjectsOnce } from "./reads.js";
 import { VERIFY_REQUEST_MAX_MS } from "./rules.js";
 import type { ReleaseBucket } from "./shadow-build.js";
 
 /** `prodBucket` null: the binding is missing (only `apply` on an open channel needs it). */
-export type ProdPublishCallDeps = Omit<ProdPublishDeps, "prodBucket" | "handsOver"> & {
+export type ProdPublishCallDeps = Omit<ProdPublishDeps, "prodBucket" | "handsOver" | "builtOn"> & {
   prodBucket: ReleaseBucket | null;
   /**
    * The audit lines of `apply` (the #1075 review): one when it starts, one with
@@ -286,7 +287,7 @@ async function dryRun(
       "daily_check", // the read-only token
       { fetch: deps.fetch, nowMs: deps.now() },
       async (token) => {
-        const reader = new GitHubReader(deps.fetch, token, deps.config.repo);
+        const reader = readObjectsOnce(new GitHubReader(deps.fetch, token, deps.config.repo));
         const proved = await proveVerifyProvenance(
           { bucket: deps.bucket, github: reader, now: deps.now },
           release,

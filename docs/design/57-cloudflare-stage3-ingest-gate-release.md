@@ -1653,8 +1653,8 @@ POST /api/themes … 今の確かめと件数の上限は同じ
 |---|---|---|
 | 1 `preflight` | 遮断器・取り下げの一覧・`PUBLISHER_ENABLED`・Publisher の空き（読むだけの `prod_publish_inspect`）・両方の slot の空き・image のずれ（19.9.7）・T にそのテーマも別名も無いこと（今の `lookForTheme`）。T と木の id を決めて記録 | 記録した T を使う |
 | 2 `start` | 台帳を `accepted → building`。A（`candidate`）と V（`prefetch`）を内部の入口で起こす。run の ID は `request_id` から決める | pipeline の DO は使った run の ID を覚えているので、2 つ目は起きない。`status` で追う |
-| 3 `wait-n` | 10 秒ごとに両方の状態を見て、台帳に `heartbeat_at` を書く。終わったかどうかは下の「A と V の終わりの見方」で決める。**A の開始から 15 分で打ち切る**（遅い run のための上限で、落ちたことを知る手段ではない） | 読むだけ |
-| 4 `check` | 確かめだけ（今の関数）。`dry_run` なら台帳を `building → verified`。`busy` と一時の読み取りの失敗は 60 秒おきに 3 回まで。ほかは 19.9.4 の表 | 読むだけ |
+| 3 `wait-n` | 10 秒ごとに（A が終わった後は 2 秒ごと、60 回まで。19.9.18）両方の状態を見て、台帳に `heartbeat_at` を書く。終わったかどうかは下の「A と V の終わりの見方」で決める。**A の開始から 15 分で打ち切る**（遅い run のための上限で、落ちたことを知る手段ではない） | 読むだけ |
+| 4 `check` | 確かめだけ（今の関数）。**待たせない依頼では省き、公開の仕事が同じ検査をする（19.9.18）**。`dry_run` なら台帳を `building → verified`。`busy` と一時の読み取りの失敗は 60 秒おきに 3 回まで。ほかは 19.9.4 の表 | 読むだけ |
 | 5 `apply-n` | 台帳を `verified → applying`（できなければ何もせず終わる）。`runProdPublish` を 1 step に 1 回、step の自動のやり直しは 0。1 回ごとに `heartbeat_at` を書き、`retry`・`deferred`・`busy` は 60 秒後に次の番号の step。依頼の 30 分を過ぎれば DO が `failed` で終わらせるので、必ず終わる | 同じ依頼の 2 回目は公開を増やさない（§19.7.7） |
 | 6 `visible-n` | サイトの `themes-manifest.json` にその slug が出るまで 15 秒ごとに見て、`heartbeat_at` を書く。5 分たっても `pages.yml` の run が無ければ 1 回だけ起こす。30 分出なければ止まった印・遮断器・`alert.yml`（19.9.8） | 起こす前に run を探す |
 | 7 `after` | 追いかけの作り直しを今の `upgrade` ジョブと同じ条件で 1 本だけ頼む（下）。`tests.yml` を develop で流す | 起こす前に run を探す |
@@ -2147,3 +2147,52 @@ V は、T のコードが image と違えば `code_drift` で版を書かない�
 - [service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/): 相手の Worker が先に要る。公開の URL なしで呼べる。
 - [Containers の料金](https://developers.cloudflare.com/containers/platform/pricing/)・[FAQ](https://developers.cloudflare.com/containers/faq/)・[スケジュール](https://developers.cloudflare.com/containers/configuration/scheduling-policy/): 単価と型、決まった長さ動き続ける保証は無いこと、`durable_object` は公開ベータ。
 - [支出の上限](https://developers.cloudflare.com/billing/manage/spend-management/): 対象は Workers と Durable Objects。[予算の知らせ](https://developers.cloudflare.com/billing/manage/budget-alerts/): 知らせるだけで止めない。
+
+#### 19.9.18 待ちと二重の確かめを無くす（#1151、#570 の PR 1）
+
+Worker だけの変更で、image は作り直さない。
+
+| 何を | どう変えたか | 縮み（中央値） | 根拠 |
+|---|---|--:|---|
+| 確かめだけ | 待たせない依頼では省く | 約 11 秒（10〜13 から、下の「見るだけ」の 1 回を引く） | 実測 16 本 |
+| 公開の仕事の読み | R2 の存在の確かめと、GitHub の独立した読みを並べる。同じ commit・木・blob は 1 回だけ読む | 約 8 秒（5〜11） | 推定 |
+| V を見る間隔 | A が終わった後だけ 10 → 2 秒 | 約 3.5 秒（0〜7） | 実測 16 本 |
+| 事前の確かめ | テーマの有無と image のずれを並べて見る | 約 2 秒（1〜5） | 推定 |
+
+V の側の問い合わせ（5 → 1 秒）は入れていない。間隔は Worker の答え（`retry-after`）で決まるので image は要らないが、置き場所の `run-verify-wait.ts` はこの変更の範囲の外で、image の側の定数と同じ値であることもテストで固定してある。
+
+**確かめだけの検査は、全部、公開の仕事の最初の書き込みの前にもある**
+
+「書き込み」は、版の登録・GitHub の object・本番の R2・develop のこと。依頼の記録と lease は、今までも検査の前に取っている。
+
+| 確かめだけの検査 | 公開の仕事での場所 | 断ったときの行き先（前 → 今） |
+|---|---|---|
+| 入力の形 | 同じ関数（最初） | GitHub → 同じ |
+| 本番の channel が開いている | 一番最初。DO も呼ばない | 前は答えに書くだけで、公開の仕事が断った → 同じ |
+| 遮断器 | `ledger-verified` と `ledger-applying` の前で行が進まない | GitHub → 同じ |
+| `PUBLISHER_ENABLED` | 事前の見るだけで分かれば確かめだけへ。その後に消えたら `applying` で待つ | GitHub → 同じ（後から消えた場合も今までと同じ） |
+| 依頼が失敗・公開の済み、run の使い回し、途中の版 | 受付と claim、版の登録。**見るだけで先に分かれば、確かめだけへ回す** | GitHub → 同じ |
+| 全体の hold・テーマの hold・原因の分からない失敗・戻した先端・ほかの lease | 同上（公開の仕事では「待ち」になるもの） | GitHub → 同じ |
+| V と A の証（目録・判定・digest・object・kernel・30 分） | 同じ関数 `proveVerifyProvenance` | GitHub → GitHub。**食い違いなら遮断器も開く** |
+| V の土台が、行に書いた develop の commit と同じ | **足した**（`verify_other_tip`） | GitHub → GitHub。遮断器も開く |
+| develop に無いテーマ・別名・取り下げ | 同じ関数 `prodPublishChecks`（先端でも更新の直前にもう 1 回） | develop を見て、公開済み・別名・取り下げで終わる → 同じ |
+| cursor が戻らない・土台の新しさ・変わるファイルは 1 テーマだけ | 同じ関数 `prodPublishChecks` | GitHub → 同じ |
+| develop の先端が土台のまま | **書き込みの前に足した**（`not_fast_forward`）。前は commit を作った後の更新で断っていた | GitHub → 同じ |
+
+- **結果が変わるのは 1 つ**: 証の食い違いで遮断器が開く。前は確かめだけが断って GitHub へ渡すだけだった。公開の仕事が断ったときの決まり（19.9.4）がそのまま当たるもので、止める側へ寄る。出し直しは GitHub がする。
+- GitHub の一時の失敗は、前は確かめだけを 60 秒おきに 4 回。今は公開の仕事を同じ間隔で 3 回。その後は GitHub へ渡す。
+- **見るだけ（`straight`）**: 台帳の行と Publisher の読み取りを 1 回ずつ。行が `building` で、待たせる印が無く、上の「待ち」になるものが 1 つも無いときだけ省く。読めない・形が違うときは省かない。断る権限は無い。
+- 待たせる依頼（canary）と練習は、確かめだけを残す。練習は今までどおり `would_publish` で終わり、公開の関数を持たない。
+
+**並べて読む決まり**（`publisher/reads.ts`）
+
+- 同時に 6 つまで（Workers の、応答の頭を待つ接続の上限）。
+- 失敗したら新しい読みは始めず、動いている分を待ってから投げる。複数が失敗したら**順番が前のもの**を答える。早く返った順では変わらない。
+- 覚えるのは 40 桁の id で読む git の object だけ。**先端（ref）と compare は毎回読み直す。** develop の先端は、更新の直前にもう一度読む。失敗した読みは覚えない。
+- 本番の R2 への写しは、1 MB までは並べ、それより大きいものは 1 つずつ（Worker の memory は 128 MB）。目録は全部の object の後に書く。
+
+**上限と費用**: V の関門は約 40 秒なので、見る回数は 1 件あたり約 5 → 約 20 回。1 回に DO の呼び出しが 4 つ、step が 1 つ。月 100 件で step が約 1,500、DO の要求が約 6,000 増えるだけで、どちらも込みの枠（50 万・100 万）の中。2 秒の間隔は 60 回で終わり、その後は 10 秒に戻る。公開の 1 回の外への要求は約 250 で、上限 10,000 の中。CPU は変わらない。
+
+**配備をまたぐ Workflow**: step の名前は 1 つ増えた（`straight`）だけで、今ある名前・順・意味は変えていない。前の版で `check-1` まで進んだものは、行が `building` を過ぎているので `straight` は省かないと答え、記録済みの `check-1` を使う。まだ `building` なら公開の仕事へ直接進み、検査はそこで行う。前の版の `wait-n` の記録には「A が終わった」が無いので、次に見るまで 10 秒のまま。
+
+**測り方**: 練習では「V の終わり → 確かめの開始」（中央値 2 秒以下）と `preflight` の長さ。次の本番の依頼では `check-1` が無いこと、`apply-1` の長さ（前は中央値 23 秒）、「V の終わり → commit」。合計では比べない（同じテーマでも生成の長さが 100 秒ゆれる）。
