@@ -14,6 +14,8 @@
  *   PAPERPILOT_FIXTURE_RECORD "1" = a miss goes to the real network and is
  *                             saved into the FIRST fixture dir (one-off
  *                             recording only; tests never set it).
+ *   PAPERPILOT_FIXTURE_NOW    ISO instant the child's clock starts at (opt-in,
+ *                             for tests whose output depends on the year).
  *
  * A miss without RECORD rejects like a dead network (`TypeError: fetch
  * failed`) so an unrecorded call can never reach a real API from a test.
@@ -218,4 +220,22 @@ if (process.env.PAPERPILOT_FIXTURE_FAST_TIMERS === "1") {
     return realSetTimeout(fn, squash ? 0 : ms, ...rest);
   }) as unknown as typeof setTimeout;
   globalThis.setTimeout = fast;
+}
+
+/**
+ * PAPERPILOT_FIXTURE_NOW: start `new Date()` / `Date.now()` at that instant
+ * (time still advances). Theme ranking uses the current year, so a recorded
+ * replay changes its selection when the real year rolls over.
+ */
+if (process.env.PAPERPILOT_FIXTURE_NOW) {
+  const RealDate = globalThis.Date;
+  const offset = RealDate.parse(process.env.PAPERPILOT_FIXTURE_NOW) - RealDate.now();
+  if (Number.isNaN(offset)) throw new Error("PAPERPILOT_FIXTURE_NOW is not a date");
+  const now = (): number => RealDate.now() + offset;
+  globalThis.Date = new Proxy(RealDate, {
+    construct: (target, args, newTarget) =>
+      Reflect.construct(target, args.length === 0 ? [now()] : args, newTarget),
+    apply: () => new RealDate(now()).toString(),
+    get: (target, key, receiver) => (key === "now" ? now : Reflect.get(target, key, receiver)),
+  });
 }

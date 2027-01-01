@@ -21,6 +21,8 @@ import { createSandbox, type Sandbox } from "./support/sandbox.js";
 import { THEME_ARGS, THEME_DIR } from "./support/scenarios.js";
 
 const FIXTURES = ["theme-s2-counts", "theme-http"];
+/** The year the fixtures were recorded: ranking depends on it (see fixtureFetch). */
+const ENV = { PAPERPILOT_FIXTURE_NOW: "2026-12-31T00:00:00Z" };
 const POLICY = "data/config/lineage-quality-policy-v1.json";
 const AUDITS = "data/config/lineage-audit-fixtures-v1.json";
 const LINEAGE_RELATIONS = new Set(["extends", "successor", "supersedes", "contrasts", "ablation"]);
@@ -104,6 +106,7 @@ describe("R2-37 publish guard: a regen whose build would be blocked keeps the pu
     const result = sb.path("..", "result.json");
     const run = await runCli(sb, "lineage/theme/cli.ts", [...REGEN_ARGS, "--result-json", result], {
       fixtures: FIXTURES,
+      env: ENV,
     });
     expect(run.code, describeRun(run)).toBe(6);
     expect(run.requests.filter((r) => r.outcome === "miss")).toEqual([]);
@@ -135,6 +138,7 @@ describe("R2-37 publish guard: a regen whose build would be blocked keeps the pu
     const before = snapshot(sb, "data/published");
     const run = await runCli(sb, "lineage/theme/cli.ts", [...REGEN_ARGS, "--match-published"], {
       fixtures: FIXTURES,
+      env: ENV,
     });
     expect(run.stderr).toMatch(
       /auto-expand: first pass refused by the publish guard .*; retrying with --depth 2 --seeds 10 --width 12/,
@@ -148,7 +152,10 @@ describe("R2-37 publish guard: a regen whose build would be blocked keeps the pu
   it("refuses a rebuild with under half the published nodes unless --allow-shrink", async () => {
     const sb = sandbox({ audited: false, publish: (l) => grown(20, l) }); // 34 nodes
     const before = snapshot(sb, "data/published");
-    const refused = await runCli(sb, "lineage/theme/cli.ts", REGEN_ARGS, { fixtures: FIXTURES });
+    const refused = await runCli(sb, "lineage/theme/cli.ts", REGEN_ARGS, {
+      fixtures: FIXTURES,
+      env: ENV,
+    });
     expect(refused.code, describeRun(refused)).toBe(6);
     expect(refused.stdout).toMatch(
       /build of 14 nodes \/ 36 edges \(< 50% of the published nodes\)/,
@@ -157,6 +164,7 @@ describe("R2-37 publish guard: a regen whose build would be blocked keeps the pu
 
     const forced = await runCli(sb, "lineage/theme/cli.ts", [...REGEN_ARGS, "--allow-shrink"], {
       fixtures: FIXTURES,
+      env: ENV,
     });
     expect(forced.code, describeRun(forced)).toBe(0);
     const lin = JSON.parse(readFileSync(sb.path(THEME_DIR, "lineage.json"), "utf8")) as Lineage;
@@ -166,12 +174,18 @@ describe("R2-37 publish guard: a regen whose build would be blocked keeps the pu
   it("an audited theme is not hidden by a rebuild that invalidates its audit unless --allow-reaudit", async () => {
     const sb = sandbox({ audited: true });
     const before = snapshot(sb, "data/published");
-    const refused = await runCli(sb, "lineage/theme/cli.ts", REGEN_ARGS, { fixtures: FIXTURES });
+    const refused = await runCli(sb, "lineage/theme/cli.ts", REGEN_ARGS, {
+      fixtures: FIXTURES,
+      env: ENV,
+    });
     expect(refused.code, describeRun(refused)).toBe(6);
     expect(refused.stdout).toMatch(/published audited theme .*re-audited.*--allow-reaudit/);
     expect(snapshot(sb, "data/published")).toEqual(before);
 
-    const accepted = await runCli(sb, "lineage/theme/cli.ts", THEME_ARGS, { fixtures: FIXTURES });
+    const accepted = await runCli(sb, "lineage/theme/cli.ts", THEME_ARGS, {
+      fixtures: FIXTURES,
+      env: ENV,
+    });
     expect(THEME_ARGS).toContain("--allow-reaudit");
     expect(accepted.code, describeRun(accepted)).toBe(0);
     expect(snapshot(sb, "data/published")).not.toEqual(before);
