@@ -6,7 +6,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
-### Fixed — 依頼の進み具合の棒が 98% 付近で止まって見えないようにした（#��
+### Fixed — 依頼の進み具合の棒が 98% 付近で止まって見えないようにした（#1143）
 
 - 棒の配分を Cloudflare の経路の実測に合わせた（公開の段は約 1 分ではなく 6〜8 分）。段の判定と依頼の流れは変えていない。
 

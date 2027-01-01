@@ -146,7 +146,7 @@ export function stepForStage(stage: unknown): ProgressStep | null {
 // published yet (the Worker answers "exists" otherwise), and since 2026-12-31
 // those are built on Cloudflare (#1108): about 5 min from the request to the
 // publishing commit (generation and its checks; the automatic-check step itself
-// is short), then 6-8 min until the page is live (pages.yml: checks, build,
+// is short), then 6-8.5 min until the page is live (pages.yml: checks, build,
 // deploy). Knowledge Graph Embedding: 306 s + 496 s. The publish step therefore
 // gets the widest range. A request that GitHub takes over moves through the
 // same ranges with a longer generate and a shorter publish step. Inside a step
