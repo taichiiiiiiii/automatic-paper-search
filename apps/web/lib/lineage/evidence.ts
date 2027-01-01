@@ -1,4 +1,5 @@
 import { tidyTitle } from "../catalog-text";
+import { semanticScholarPageUrl } from "../semantic-scholar";
 /**
  * Pure helpers that turn one lineage edge's `rationale` + `provenance`
  * into what the evidence panel and the relation list show (R2 UX
@@ -185,10 +186,12 @@ export function paperLink(node: PaperRef): { url: string; label: string } {
  * internal ids, not S2 corpus ids, so `paper/<id>` would 404). */
 export function semanticScholarUrl(node: PaperRef): string {
   if (typeof node.arxiv_id === "string" && ARXIV_RE.test(node.arxiv_id)) {
-    return `https://www.semanticscholar.org/arxiv/${encodeURIComponent(node.arxiv_id.replace(/v\d+$/, ""))}`;
+    return semanticScholarPageUrl(
+      `arxiv/${encodeURIComponent(node.arxiv_id.replace(/v\d+$/, ""))}`,
+    );
   }
   const q = typeof node.title === "string" && node.title ? node.title : node.id;
-  return `https://www.semanticscholar.org/search?q=${encodeURIComponent(q)}`;
+  return semanticScholarPageUrl(`search?q=${encodeURIComponent(q)}`);
 }
 
 /**

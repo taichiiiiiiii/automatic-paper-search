@@ -138,13 +138,15 @@ describe("paper links", () => {
   it("prefers arXiv and links S2 via the arXiv resolver", () => {
     const node = { id: "openalex:W1", title: "ViT", arxiv_id: "2010.11929v2" };
     expect(paperLink(node)).toEqual({ url: "https://arxiv.org/abs/2010.11929v2", label: "arXiv" });
-    expect(semanticScholarUrl(node)).toBe("https://www.semanticscholar.org/arxiv/2010.11929");
+    expect(semanticScholarUrl(node)).toBe(
+      "https://www.semanticscholar.org/arxiv/2010.11929?utm_source=api",
+    );
   });
   it("falls back to an S2 title search (never paper/<openalex id>)", () => {
     const node = { id: "openalex:W2", title: "Graph Attention Networks" };
     expect(paperLink(node).label).toBe("Semantic Scholar");
     expect(semanticScholarUrl(node)).toBe(
-      "https://www.semanticscholar.org/search?q=Graph%20Attention%20Networks",
+      "https://www.semanticscholar.org/search?q=Graph%20Attention%20Networks&utm_source=api",
     );
   });
 });

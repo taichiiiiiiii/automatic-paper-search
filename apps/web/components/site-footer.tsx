@@ -11,13 +11,14 @@
  * who runs the site.
  */
 import Link from "next/link";
+import { semanticScholarPageUrl } from "../lib/semantic-scholar";
 import { PRIVACY_PATH, PRIVATE_REPORT_URL, REPO_URL } from "../lib/site-links";
 
 const LINK = "inline-flex min-h-6 items-center py-1 text-accent-strong";
 
 const DATA_SOURCES = [
   { href: "https://arxiv.org/", label: "arXiv" },
-  { href: "https://www.semanticscholar.org/", label: "Semantic Scholar" },
+  { href: semanticScholarPageUrl(), label: "Semantic Scholar" },
   { href: "https://openalex.org/", label: "OpenAlex" },
   { href: "https://openreview.net/", label: "OpenReview" },
   { href: "https://aclanthology.org/", label: "ACL Anthology" },

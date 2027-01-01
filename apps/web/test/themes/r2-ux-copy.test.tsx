@@ -199,7 +199,7 @@ describe("SiteFooter attribution (R2 compliance)", () => {
     render(<SiteFooter />);
     const href = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
     expect(href("arXiv")).toBe("https://arxiv.org/");
-    expect(href("Semantic Scholar")).toBe("https://www.semanticscholar.org/");
+    expect(href("Semantic Scholar")).toBe("https://www.semanticscholar.org/?utm_source=api");
     expect(href("OpenAlex")).toBe("https://openalex.org/");
     // next/link drops the trailing slash under jsdom; the static export
     // (trailingSlash: true) emits /how-it-works/#credits.
