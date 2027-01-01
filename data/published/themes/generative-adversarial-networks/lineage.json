@@ -373,7 +373,7 @@
       ],
       "kinds": [],
       "citation_count": 11180,
-      "github_stars": 2332,
+      "github_stars": 0,
       "tldr": "We present a variety of new architectural features and training procedures that we apply to the generative adversarial networks (GANs)…",
       "short_abstract": "We present a variety of new architectural features and training procedures that we apply to the generative adversarial networks (GANs) framework. We focus on two applications of GANs: semi-supervised learning, and the generation of images that humans find visually realistic. Unlike most work on generative models, our primary goal is not to train a model that assigns high likelihood to test data, nor do we require the model to be able to learn well without using any labels. Using our new techniques, we achieve state-of-the-art results in semi-supervised classification on MNIST, CIFAR-10 and SVHN. The generated images are of high quality as confirmed by a visual Turing test: our model generates MNIST samples that humans cannot distinguish from real data, and CIFAR-10 samples that yield a human error rate of 21.3%. We also present ImageNet samples with unprecedented resolution and show that our methods enable the model to learn recognizable features of ImageNet classes.",
       "arxiv_id": "1606.03498",
@@ -390,7 +390,6 @@
           "10.48550/arxiv.1606.03498"
         ]
       ],
-      "github_url": "https://github.com/openai/improved-gan",
       "seed_paper_id": "8facad36c50da4c152394e7c78652b4dd2ad9e63"
     },
     {
@@ -1321,7 +1320,7 @@
       ],
       "kinds": [],
       "citation_count": 13051,
-      "github_stars": 2413,
+      "github_stars": 0,
       "tldr": "Generative Adversarial Networks (GANs) are powerful generative models, but suffer from training instability. The recently proposed…",
       "short_abstract": "Generative Adversarial Networks (GANs) are powerful generative models, but suffer from training instability. The recently proposed Wasserstein GAN (WGAN) makes progress toward stable training of GANs, but sometimes can still generate only low-quality samples or fail to converge. We find that these problems are often due to the use of weight clipping in WGAN to enforce a Lipschitz constraint on the critic, which can lead to undesired behavior. We propose an alternative to clipping weights: penalize the norm of gradient of the critic with respect to its input. Our proposed method performs better than standard WGAN and enables stable training of a wide variety of GAN architectures with almost no hyperparameter tuning, including 101-layer ResNets and language models over discrete data. We also achieve high quality generations on CIFAR-10 and LSUN bedrooms.",
       "arxiv_id": "1704.00028",
@@ -1337,7 +1336,6 @@
           "10.48550/arxiv.1704.00028"
         ]
       ],
-      "github_url": "https://github.com/igul222/improved_wgan_training",
       "seed_paper_id": "098ce20509a1af97c9a4a58917aa93eca9eaf0cf"
     },
     {
@@ -1798,7 +1796,7 @@
       ],
       "kinds": [],
       "citation_count": 6142,
-      "github_stars": 250,
+      "github_stars": 0,
       "tldr": "One of the challenges in the study of generative adversarial networks is the instability of its training. In this paper, we propose a…",
       "short_abstract": "One of the challenges in the study of generative adversarial networks is the instability of its training. In this paper, we propose a novel weight normalization technique called spectral normalization to stabilize the training of the discriminator. Our new normalization technique is computationally light and easy to incorporate into existing implementations. We tested the efficacy of spectral normalization on CIFAR10, STL-10, and ILSVRC2012 dataset, and we experimentally confirmed that spectrally normalized GANs (SN-GANs) is capable of generating images of better or equal quality relative to the previous training stabilization techniques.",
       "arxiv_id": "1802.05957",
@@ -1814,7 +1812,6 @@
           "10.48550/arxiv.1802.05957"
         ]
       ],
-      "github_url": "https://github.com/minhnhat93/tf-SNDCGAN",
       "seed_paper_id": "c8d8e241470281919b79eaf8474973155852e30e"
     },
     {
@@ -1952,7 +1949,7 @@
       ],
       "kinds": [],
       "citation_count": 4315,
-      "github_stars": 551,
+      "github_stars": 0,
       "tldr": "In this paper, we propose the Self-Attention Generative Adversarial Network (SAGAN) which allows attention-driven, long-range dependency…",
       "short_abstract": "In this paper, we propose the Self-Attention Generative Adversarial Network (SAGAN) which allows attention-driven, long-range dependency modeling for image generation tasks. Traditional convolutional GANs generate high-resolution details as a function of only spatially local points in lower-resolution feature maps. In SAGAN, details can be generated using cues from all feature locations. Moreover, the discriminator can check that highly detailed features in distant portions of the image are consistent with each other. Furthermore, recent work has shown that generator conditioning affects GAN performance. Leveraging this insight, we apply spectral normalization to the GAN generator and find that this improves training dynamics. The proposed SAGAN achieves the state-of-the-art results, boosting the best published Inception score from 36.8 to 52.52 and reducing Frechet Inception distance from 27.62 to 18.65 on the challenging ImageNet dataset. Visualization of the attention layers shows…",
       "arxiv_id": "1805.08318",
@@ -1968,7 +1965,6 @@
           "10.48550/arxiv.1805.08318"
         ]
       ],
-      "github_url": "https://github.com/taki0112/Self-Attention-GAN-Tensorflow",
       "citation_count_source": "semantic_scholar",
       "seed_paper_id": "3376115e8f07c0965cd857472903d0380d9e05ad"
     },
@@ -2102,7 +2098,7 @@
       ],
       "kinds": [],
       "citation_count": 6211,
-      "github_stars": 133,
+      "github_stars": 0,
       "tldr": "",
       "arxiv_id": "1809.00219",
       "doi": "10.1007/978-3-030-11021-5_5",
@@ -2117,7 +2113,6 @@
           "10.1007/978-3-030-11021-5_5"
         ]
       ],
-      "github_url": "https://github.com/peteryuX/esrgan-tf2",
       "seed_paper_id": "85d3d6c548c158d17af2a639b17d12c6da21ed29"
     },
     {
@@ -2257,7 +2252,7 @@
       ],
       "kinds": [],
       "citation_count": 14427,
-      "github_stars": 1109,
+      "github_stars": 0,
       "tldr": "We propose an alternative generator architecture for generative adversarial networks, borrowing from style transfer literature. The new…",
       "short_abstract": "We propose an alternative generator architecture for generative adversarial networks, borrowing from style transfer literature. The new architecture leads to an automatically learned, unsupervised separation of high-level attributes (e.g., pose and identity when trained on human faces) and stochastic variation in the generated images (e.g., freckles, hair), and it enables intuitive, scale-specific control of the synthesis. The new generator improves the state-of-the-art in terms of traditional distribution quality metrics, leads to demonstrably better interpolation properties, and also better disentangles the latent factors of variation. To quantify interpolation quality and disentanglement, we propose two new, automated methods that are applicable to any generator architecture. Finally, we introduce a new, highly varied and high-quality dataset of human faces.",
       "arxiv_id": "1812.04948",
@@ -2273,7 +2268,6 @@
           "10.1109/tpami.2020.2970919"
         ]
       ],
-      "github_url": "https://github.com/rosinality/style-based-gan-pytorch",
       "citation_count_source": "semantic_scholar",
       "seed_paper_id": "e09ebd2427e10d07972bb2b78837205148110730"
     },
@@ -2656,7 +2650,7 @@
       ],
       "kinds": [],
       "citation_count": 15664,
-      "github_stars": 512,
+      "github_stars": 0,
       "tldr": "Despite the breakthroughs in accuracy and speed of single image super-resolution using faster and deeper convolutional neural networks,…",
       "short_abstract": "Despite the breakthroughs in accuracy and speed of single image super-resolution using faster and deeper convolutional neural networks, one central problem remains largely unsolved: how do we recover the finer texture details when we super-resolve at large upscaling factors? The behavior of optimization-based super-resolution methods is principally driven by the choice of the objective function. Recent work has largely focused on minimizing the mean squared reconstruction error. The resulting estimates have high peak signal-to-noise ratios, but they are often lacking high-frequency details and are perceptually unsatisfying in the sense that they fail to match the fidelity expected at the higher resolution. In this paper, we present SRGAN, a generative adversarial network (GAN) for image super-resolution (SR). To our knowledge, it is the first framework capable of inferring photo-realistic natural images for 4x upscaling factors. To achieve this, we propose a perceptual loss function…",
       "arxiv_id": "1609.04802",
@@ -2672,7 +2666,6 @@
           "10.1109/cvpr.2017.19"
         ]
       ],
-      "github_url": "https://github.com/twtygqyy/pytorch-SRResNet",
       "seed_paper_id": "0939734373b9fbe460ea1297886b13eaa73da9f3"
     },
     {
@@ -3247,33 +3240,6 @@
       "is_focus": false
     },
     {
-      "id": "openalex:W3096831136",
-      "title": "Generative adversarial networks",
-      "year": 2020,
-      "venue": "Communications of the ACM",
-      "venue_tier": "preprint",
-      "authors": [
-        "Ian J. Goodfellow",
-        "Jean Pouget-Abadie",
-        "Mehdi Mirza",
-        "Bing Xu",
-        "David Warde-Farley"
-      ],
-      "kinds": [],
-      "citation_count": 23419,
-      "github_stars": 0,
-      "tldr": "Generative adversarial networks are a kind of artificial intelligence algorithm designed to solve the generative modeling problem. The…",
-      "short_abstract": "Generative adversarial networks are a kind of artificial intelligence algorithm designed to solve the generative modeling problem. The goal of a generative model is to study a collection of training examples and learn the probability distribution that generated them. Generative Adversarial Networks (GANs) are then able to generate more examples from the estimated probability distribution. Generative models based on deep learning are common, but GANs are among the most successful generative models (especially in terms of their ability to generate realistic high-resolution images). GANs have been successfully applied to a wide variety of tasks (mostly in research settings) but continue to present unique challenges and research opportunities because they are based on game theory while most other approaches to generative modeling are based on optimization.",
-      "doi": "10.1145/3422622",
-      "aliases": [
-        [
-          "doi",
-          "10.1145/3422622"
-        ]
-      ],
-      "is_focus": false
-    },
-    {
       "id": "openalex:W3104876213",
       "title": "Training Generative Adversarial Networks with Limited Data",
       "year": 2020,
@@ -3596,7 +3562,7 @@
         "David Warde-Farley"
       ],
       "kinds": [],
-      "citation_count": 10403,
+      "citation_count": 23419,
       "github_stars": 0,
       "tldr": "We propose a new framework for estimating generative models via an adversarial process, in which we simultaneously train two models: a…",
       "short_abstract": "We propose a new framework for estimating generative models via an adversarial process, in which we simultaneously train two models: a generative model G that captures the data distribution, and a discriminative model D that estimates the probability that a sample came from the training data rather than G. The training procedure for G is to maximize the probability of D making a mistake. This framework corresponds to a minimax two-player game. In the space of arbitrary functions G and D, a unique solution exists, with G recovering the training data distribution and D equal to 1/2 everywhere. In the case where G and D are defined by multilayer perceptrons, the entire system can be trained with backpropagation. There is no need for any Markov chains or unrolled approximate inference networks during either training or generation of samples. Experiments demonstrate the potential of the framework through qualitative and quantitative evaluation of the generated samples.",
@@ -4419,33 +4385,6 @@
         ],
         "influential": true,
         "quote_sha256": "28481f4cacae29ee166aa0b087fa00cd55e03be61c22bb5f226c58546ed68d9d"
-      }
-    },
-    {
-      "src": "openalex:W1487641199",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Generative Moment Matching Networks」(2015) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "93a7ae3c554c9251476bd4858aed86a4d446352fa4aa17dc20c57a9d4953a412"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
       }
     },
     {
@@ -5854,33 +5793,6 @@
         ],
         "influential": true,
         "quote_sha256": "e96f60879db502b11fdf5e75643303ce031c15b7f61060c20cd9cfe24125f96e"
-      }
-    },
-    {
-      "src": "openalex:W2125389028",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Conditional Generative Adversarial Nets」(2014) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "84927c0a14c32933b5a4000bbf135dadb38c838908c65c2e8b90b299bc77e86f"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
       }
     },
     {
@@ -8507,33 +8419,6 @@
         ],
         "influential": true,
         "quote_sha256": "c8d3be63e18e0140d52a2c856b5e7cad82dffaf14480a8b85aba2a463f594eae"
-      }
-    },
-    {
-      "src": "openalex:W2173520492",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Unsupervised Representation Learning with Deep Convolutiona…」(2015) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "c3a6606543fa4d8b513df9650164167234a017979ed764530c181722c653970d"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
       }
     },
     {
@@ -19603,33 +19488,6 @@
     },
     {
       "src": "openalex:W2548275288",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Conditional Image Synthesis With Auxiliary Classifier GANs」(2016) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "f27d91c937fe4827da277912007e0c43090da61c777fe178926ecb5581eba090"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
-      "src": "openalex:W2548275288",
       "dst": "openalex:W3135287914",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -20610,33 +20468,6 @@
     },
     {
       "src": "openalex:W2554314924",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Unrolled Generative Adversarial Networks」(2016) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "26241c39a92b749bc288ccf86d66ef8c504fb7e597b50c5b558f29661ee6701b"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
-      "src": "openalex:W2554314924",
       "dst": "openalex:W4394668580",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -21186,33 +21017,6 @@
           "background"
         ],
         "influential": true
-      }
-    },
-    {
-      "src": "openalex:W2561050497",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「On the Quantitative Analysis of Decoder-Based Generative Mo…」(2016) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "3281edc29fd6f6e2ba10beb7a252d973faca8f26ea9591294b73a64a6d72ac6a"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
       }
     },
     {
@@ -23162,33 +22966,6 @@
       }
     },
     {
-      "src": "openalex:W2579277680",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Adversarial Variational Bayes: Unifying Variational Autoenc…」(2017) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "6d93531445d17b5756196c9e957397cd08a69d1f1c50a51d1dc6f490b8ce8d64"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
       "src": "openalex:W2581485081",
       "dst": "openalex:W2530741948",
       "rel": "baseline_only",
@@ -23977,33 +23754,6 @@
         ],
         "influential": false,
         "quote_sha256": "fc19e288cc1fe0c3a358fb9b202ca3a192cdc735196f6be919865dcd3feb2585"
-      }
-    },
-    {
-      "src": "openalex:W2581875816",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Learning Particle Physics by Example: Location-Aware Genera…」(2017) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "5cd2d44e60ba33484b765b2335e128254cb75f4828e03d0e15aa90939abcd420"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
       }
     },
     {
@@ -25909,33 +25659,6 @@
         "function": "cited_only",
         "basis": "reference_list",
         "rule": "api_citation"
-      }
-    },
-    {
-      "src": "openalex:W2593729559",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Generalization and Equilibrium in Generative Adversarial Ne…」(2017) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "610bd901c465c9b5c12c5a4de8560995d9f39f823cf626fa0b3de49dd1d8062f"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
       }
     },
     {
@@ -29544,33 +29267,6 @@
     },
     {
       "src": "openalex:W2766527293",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Progressive Growing of GANs for Improved Quality, Stability…」(2017) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "eb8175d765c33ee0551f0472786c628d7932a907adafa4cb24a6f345d62eb91d"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
-      "src": "openalex:W2766527293",
       "dst": "openalex:W3104876213",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -30007,33 +29703,6 @@
         ],
         "influential": false,
         "quote_sha256": "89fede298531eeaa4ca254ed3e799038b71a146ada1812427386815494ac9317"
-      }
-    },
-    {
-      "src": "openalex:W2768599997",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Are GANs Created Equal? A Large-Scale Study」(2018) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "a9a36473a9b487ec087daa08d2670bbe019ad4f00c04481430488143523f1c5d"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
       }
     },
     {
@@ -42513,33 +42182,6 @@
     },
     {
       "src": "openalex:W3037567775",
-      "dst": "openalex:W3096831136",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Generative adversarial networks」(2020) は「Wasserstein GAN」(2017) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "bea4f5d4d27d68578fb4d4815d873630f72e0fa3d7eacbe995cfd8e5b1d224ff"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
-      "src": "openalex:W3037567775",
       "dst": "openalex:W4394668580",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -43097,148 +42739,6 @@
         "function": "mentions",
         "basis": "none",
         "rule": "context_no_cue",
-        "intents": [],
-        "influential": false
-      }
-    },
-    {
-      "src": "openalex:W3096831136",
-      "dst": "openalex:W2904367110",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「A Style-Based Generator Architecture for Generative Adversa…」(2019) は「Generative adversarial networks」(2020) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "7675cbae14b30f9fc6c7b598720b2da9aff316c9170b0787da47de76e223bbe0"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
-      "src": "openalex:W3096831136",
-      "dst": "openalex:W2963800363",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「High-Resolution Image Synthesis and Semantic Manipulation w…」(2018) は「Generative adversarial networks」(2020) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "e40f45960bd906042f436063e60822c112e4906a58cd864f4ec1c9ff0bda6336"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
-      "src": "openalex:W3096831136",
-      "dst": "openalex:W2995327724",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「Analyzing and Improving the Image Quality of StyleGAN」(2020) は「Generative adversarial networks」(2020) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "20456dfc757326f442c18b296709fd914515a475706c9845ffdb6970940cb986"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
-      "src": "openalex:W3096831136",
-      "dst": "openalex:W3034600949",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.5,
-      "confidence": 0.5,
-      "rationale": "「StarGAN v2: Diverse Image Synthesis for Multiple Domains」(2020) は「Generative adversarial networks」(2020) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "openalex",
-          "kind": "citation-list",
-          "sha256": "7457336d596b38ecac5efb04cf2b7c3ca60b030646db1c43bee97e5eedcf6c8b"
-        },
-        "classification": {
-          "method": "api_citation",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      }
-    },
-    {
-      "src": "openalex:W3096831136",
-      "dst": "openalex:W4385416665",
-      "rel": "baseline_only",
-      "relation": "baseline_only",
-      "conf": 0.8,
-      "confidence": 0.8,
-      "rationale": "「The Power of Generative AI」(2023) は 「Generative adversarial networks」(2020) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
-      "provenance": {
-        "producer": {
-          "name": "paperpilot.scripts.build_theme_lineage",
-          "version": "p2t-v1"
-        },
-        "evidence": {
-          "source": "semantic_scholar",
-          "kind": "citation-context",
-          "sha256": "a91531e6f820e6460c764fc9df7ed0141f92a455dca0f9c6671d5ade50b29be2"
-        },
-        "classification": {
-          "method": "s2_context_rule",
-          "provider": null,
-          "model": null,
-          "prompt_version": null,
-          "schema_version": "relation-classification-v1"
-        }
-      },
-      "citation": {
-        "function": "surveyed",
-        "basis": "none",
-        "rule": "citing_survey",
         "intents": [],
         "influential": false
       }
@@ -43933,6 +43433,122 @@
     },
     {
       "src": "openalex:W4298289240",
+      "dst": "openalex:W2904367110",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「A Style-Based Generator Architecture for Generative Adversa…」(2019) は「Generative Adversarial Networks」(2014) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "5745d7f906ee663e10c42e5ba28452444eff1e4d77699868d03b7c467f4e1a75"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W4298289240",
+      "dst": "openalex:W2963800363",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「High-Resolution Image Synthesis…」(2018) は 「Generative Adversarial Networks」(2014) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"s to translate an input image from one domain to another domain given input-output image pairs as training data. Compared to L 1 loss, which often leads to blurry images [21,22], the adversarial loss [16] has become a popular choice for ma…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "435ea05f511f5fb66aba0fce39bc589146c7d32e7f21d0679297ae74169cd743"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [],
+        "influential": true,
+        "quote_sha256": "e03731a9dcea9ca5205d86979652c90e4d2ca4e02d13baad6b16c34decc7108e"
+      }
+    },
+    {
+      "src": "openalex:W4298289240",
+      "dst": "openalex:W2995327724",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Analyzing and Improving the Image Quality of StyleGAN」(2020) は「Generative Adversarial Networks」(2014) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "48e0b8444ad4cb8be9ef0fa661f844bce09c660c4d5774657e4892a013113aee"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W4298289240",
+      "dst": "openalex:W3034600949",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「StarGAN v2: Diverse Image Synthesis for Multiple Domains」(2020) は「Generative Adversarial Networks」(2014) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "debc93bf91b0d3a746cf2d3702fca878347cafbccb8a66d1f401e110a1553644"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W4298289240",
       "dst": "openalex:W3162926177",
       "rel": "baseline_only",
       "relation": "baseline_only",
@@ -43961,6 +43577,40 @@
         "function": "cited_only",
         "basis": "reference_list",
         "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W4298289240",
+      "dst": "openalex:W4385416665",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「The Power of Generative AI」(2023) は 「Generative Adversarial Networks」(2014) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "62ace441a97bc0d6060249307646d0d1a54716e7188266de56e35b36a408b6a6"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "none",
+        "rule": "citing_survey",
+        "intents": [],
+        "influential": false
       }
     },
     {
@@ -44153,10 +43803,10 @@
     ],
     "depth": 2,
     "since_year": 2018,
-    "generated_at": "2027-01-01T11:23:15.117000Z",
+    "generated_at": "2027-01-01T14:53:57.735000Z",
     "provenance_breakdown": {
-      "s2_context_rule": 977,
-      "api_citation": 186,
+      "s2_context_rule": 978,
+      "api_citation": 173,
       "title_version": 2
     },
     "completeness": {
@@ -44187,6 +43837,15 @@
       "excluded_surveys": [],
       "excluded_canonical": 0
     },
+    "version_merges": [
+      {
+        "rule": "reprint-all-authors-v1",
+        "survivor": "openalex:W4298289240",
+        "merged": "openalex:W3096831136",
+        "survivor_title": "Generative Adversarial Networks",
+        "merged_title": "Generative adversarial networks"
+      }
+    ],
     "suspect_records": [
       {
         "id": "openalex:W2577946330",
@@ -44196,14 +43855,6 @@
           "citations>=500"
         ],
         "action": "dropped"
-      },
-      {
-        "id": "openalex:W3096831136",
-        "title": "Generative adversarial networks",
-        "reasons": [
-          "chronology_inversion:1/5@2"
-        ],
-        "action": "flagged"
       }
     ],
     "lineage_llm": "off",
