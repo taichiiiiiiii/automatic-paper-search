@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { buildMetadata } from "../../lib/metadata";
+import { semanticScholarPageUrl } from "../../lib/semantic-scholar";
 import {
   ISSUES_URL,
   NOTICE_URL,
@@ -354,7 +355,7 @@ export default function HowItWorksPage() {
         <ul className={styles.creditsList}>
           <li>
             参考文献・引用文脈（引用文）・引用の意図・重要な引用の印は{" "}
-            <a href="https://www.semanticscholar.org/" rel="noopener">
+            <a href={semanticScholarPageUrl()} rel="noopener">
               Semantic Scholar
             </a>{" "}
             のデータで、{" "}

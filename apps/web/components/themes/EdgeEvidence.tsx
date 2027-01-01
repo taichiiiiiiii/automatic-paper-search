@@ -46,6 +46,7 @@ import {
   relationLabelFor,
 } from "../../lib/lineage/relations";
 import { isS2Influential, S2_INFLUENTIAL_LABEL_JA } from "../../lib/lineage/s2-signal";
+import { semanticScholarPageUrl } from "../../lib/semantic-scholar";
 import type { LineageEdge, LineageNode } from "../../lib/themes-quality";
 import { useRelationAudited } from "../lineage/relation-audit";
 
@@ -184,7 +185,7 @@ function EvidenceBody({
             >
               出典: {ABSTRACT_SOURCE_LABEL}（{creditPrefix}
               <a
-                href={dst ? paperLink(dst).url : "https://www.semanticscholar.org/"}
+                href={dst ? paperLink(dst).url : semanticScholarPageUrl()}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-accent-strong underline"
@@ -210,7 +211,7 @@ function EvidenceBody({
             <figcaption className="mt-1 text-xs text-ink-subtle" data-quote-credit={credit}>
               出典: {QUOTE_SOURCE_LABEL}（引用文脈、{creditPrefix}
               <a
-                href={dst ? semanticScholarUrl(dst) : "https://www.semanticscholar.org/"}
+                href={dst ? semanticScholarUrl(dst) : semanticScholarPageUrl()}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-accent-strong underline"

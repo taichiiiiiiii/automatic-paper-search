@@ -130,7 +130,9 @@ describe("LineageTree evidence UX (R2 UX P0-1 / P0-2)", () => {
     expect(panel.textContent).toContain("0.60");
     const hrefs = [...panel.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toContain("https://arxiv.org/abs/2101.03961");
-    expect(hrefs.some((h) => h?.startsWith("https://www.semanticscholar.org/"))).toBe(true);
+    const s2 = hrefs.filter((h) => h?.startsWith("https://www.semanticscholar.org/"));
+    expect(s2.length).toBeGreaterThan(0);
+    for (const h of s2) expect(new URL(h as string).searchParams.get("utm_source")).toBe("api");
     // Focus moves to the panel heading so keyboard/screen-reader users land on it.
     expect(document.activeElement).toBe(within(panel).getByRole("heading"));
     fireEvent.click(within(panel).getByRole("button", { name: "根拠パネルを閉じる" }));
