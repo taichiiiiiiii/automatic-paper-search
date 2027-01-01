@@ -7,16 +7,23 @@
  *   tsx apps/pipeline/src/release/appRelease.ts prove
  *     (env GITHUB_TOKEN, GITHUB_REPOSITORY, SOURCE_SHA)
  *     prints and appends to $GITHUB_OUTPUT `eligible=true|false` and `base=<sha>`.
- *     Eligible only when EVERY commit between the last known-good release and
- *     SOURCE_SHA is a single-parent commit that GitHub reports as authored by
- *     the App, committed by GitHub itself and validly signed, and changes
- *     nothing but theme data (dataOnly.ts). Any doubt or read error says
- *     false and exits 0: the release then takes the full path in the same run.
+ *     Eligible only when EVERY step of develop's first-parent line between
+ *     the last known-good release and SOURCE_SHA is one of:
+ *      - a single-parent commit that GitHub reports as authored by the App,
+ *        committed by GitHub itself and validly signed, and that changes
+ *        nothing but theme data (dataOnly.ts);
+ *      - a commit or merge of anyone whose whole diff against its FIRST parent
+ *        is inert (#1166, isInertPath: documents and tests of api/pipeline).
+ *     Any doubt or read error says false and exits 0: the release then takes
+ *     the full path in the same run.
  *
  *   tsx apps/pipeline/src/release/appRelease.ts check --base <sha>
  *     the web build and everything the promoter and fast-publish run before a
  *     GitHub-built theme goes out, minus the data tests the Container gate (G8)
  *     already ran on this tree. Exit 1 when anything is red.
+ *
+ *   tsx apps/pipeline/src/release/appRelease.ts data --base <sha>
+ *     one of those checks: dataOnlyCheckCli's, with the inert paths set aside.
  *
  * The text of a commit (message, names) is never read or printed.
  * This file stays outside the Container gate's code (drift-set-v1.json):
@@ -28,13 +35,16 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/cli/isMain.js";
 import {
+  classifyDataOnlyRaw,
   dataTestPlace,
-  gitDataOnlyVerdict,
   isRecordedRelease,
   type KnownGoodDeps,
   latestKnownGoodSha,
+  parseRawDiff,
+  type RawDiffEntry,
   selectDataOnlyTests,
 } from "./dataOnly.js";
+import { checkServedChanges } from "./dataOnlyCheckCli.js";
 import {
   AUDIT_LINEAGE_QUALITY_COMMAND,
   AUDIT_THEME_SEEDS_COMMAND,
@@ -94,25 +104,74 @@ export function notAppCommit(raw: unknown, sha: string, parent: string): string 
   return null;
 }
 
-/** The single-parent chain base -> ... -> head, oldest first; or why there is none. */
-export function linearRange(
-  git: GitRunner,
-  base: string,
-  head: string,
-): Array<{ sha: string; parent: string }> | string {
-  const text = git(["rev-list", "--topo-order", "--reverse", "--parents", `${base}..${head}`]);
+/**
+ * #1166: paths that change neither the site nor what is checked before the
+ * deploy. An allowlist on purpose: "starts no pages run" is not the same
+ * (apps/pipeline/src, tsconfig.base.json). Left out as well: apps/web/test
+ * (Tailwind scans apps/web) and apps/api/src (built-site tests run it).
+ */
+const INERT_RE = /^(?:docs\/.+|[A-Za-z0-9_-]+\.md|apps\/(?:api|pipeline)\/test\/.+)$/;
+export const isInertPath = (path: string): boolean => INERT_RE.test(path);
+
+const REGULAR = "100644";
+const ABSENT = "000000";
+/** An inert path, and a regular file before and after (or added, or deleted). */
+const isInertEntry = (e: RawDiffEntry): boolean =>
+  isInertPath(e.path) &&
+  (e.srcMode === REGULAR || (e.status === "A" && e.srcMode === ABSENT)) &&
+  (e.dstMode === REGULAR || (e.status === "D" && e.dstMode === ABSENT));
+
+export interface ReleaseDiff {
+  /** Changed paths that are not inert: theme data when `offending` is empty. */
+  theme: string[];
+  inert: string[];
+  /** Anything else; "(git diff failed)" when there is no answer. */
+  offending: string[];
+}
+
+/** What changed from -> to, split by the two rules. */
+export function releaseDiff(git: GitRunner, from: string, to: string): ReleaseDiff {
+  const raw = git(["diff", "--raw", "--no-abbrev", "--no-renames", from, to]);
+  const entries = raw === null ? null : parseRawDiff(raw);
+  if (entries === null) return { theme: [], inert: [], offending: ["(git diff failed)"] };
+  const verdict = classifyDataOnlyRaw(
+    entries.filter((e) => !isInertEntry(e)),
+    (blob) => {
+      const size = Number(git(["cat-file", "-s", blob])?.trim() || Number.NaN);
+      return Number.isSafeInteger(size) ? size : null;
+    },
+  );
+  return {
+    theme: verdict.changed,
+    inert: entries.filter(isInertEntry).map((e) => e.path),
+    offending: verdict.offending,
+  };
+}
+
+export interface Step {
+  sha: string;
+  /** The first parent: develop's tip before this step. */
+  parent: string;
+  merge: boolean;
+}
+
+/**
+ * develop's own line base -> ... -> head, oldest first; or why there is none.
+ * A merge is one step: its diff against the first parent is all it brought.
+ */
+export function firstParentRange(git: GitRunner, base: string, head: string): Step[] | string {
+  const text = git(["rev-list", "--first-parent", "--reverse", "--parents", `${base}..${head}`]);
   if (text === null) return "git can not list the commits since the last known-good release";
   const lines = text.split("\n").filter((l) => l !== "");
   if (lines.length === 0) return "nothing is newer than the last known-good release";
   if (lines.length > MAX_APP_COMMITS) return `more than ${MAX_APP_COMMITS} commits`;
-  const chain: Array<{ sha: string; parent: string }> = [];
+  const chain: Step[] = [];
   let previous = base;
   for (const line of lines) {
     const [sha, parent, ...more] = line.split(" ");
     if (!sha || !SHA_RE.test(sha)) return "unexpected git output";
-    if (parent !== previous || more.length > 0)
-      return `${sha} is a merge, or does not follow the last known-good release`;
-    chain.push({ sha, parent });
+    if (parent !== previous) return `${sha} does not follow the last known-good release`;
+    chain.push({ sha, parent, merge: more.length > 0 });
     previous = sha;
   }
   return previous === head ? chain : "the commits do not end at the release source";
@@ -157,23 +216,33 @@ async function prove(deps: ProveDeps, sourceSha: string): Promise<AppProof> {
   if ((newest.payload as { release_kind?: unknown }).release_kind !== "normal")
     return no("the last release was a rollback");
 
-  const chain = linearRange(git, base, sourceSha);
+  const chain = firstParentRange(git, base, sourceSha);
   if (typeof chain === "string") return no(chain);
-  for (const [from, to] of [
-    [base, sourceSha],
-    ...chain.map((c) => [c.parent, c.sha]),
-  ] as string[][]) {
-    const verdict = gitDataOnlyVerdict(git, [from as string, to as string]);
-    if (!verdict.dataOnly)
-      return no(
-        `${to} is not theme data only: ${verdict.offending.slice(0, 3).join(", ") || "no change"}`,
-      );
+  const app: Step[] = [];
+  for (const step of chain) {
+    const { theme, inert, offending } = releaseDiff(git, step.parent, step.sha);
+    if (offending.length > 0)
+      return no(`${step.sha} is not theme data only: ${offending.slice(0, 3).join(", ")}`);
+    if (theme.length === 0) {
+      if (inert.length === 0) return no(`${step.sha} changes nothing`);
+      continue;
+    }
+    if (step.merge) return no(`${step.sha} is a merge that brings theme data`);
+    if (inert.length > 0) return no(`${step.sha} changes theme data and other files`);
+    app.push(step);
   }
-  for (const { sha, parent } of chain) {
+  // The steps add up to theme data and inert paths; one theme path must be left.
+  if (releaseDiff(git, base, sourceSha).theme.length === 0) return no("no theme data changed");
+  for (const { sha, parent } of app) {
     const why = notAppCommit(await read(`/commits/${sha}`), sha, parent);
     if (why !== null) return no(`${sha}: ${why}`);
   }
-  return { eligible: true, base, reason: `${chain.length} App commit(s) since ${base}` };
+  const others = chain.length - app.length;
+  return {
+    eligible: true,
+    base,
+    reason: `${app.length} App commit(s) and ${others} of documents or tests since ${base}`,
+  };
 }
 
 /** Never throws: whatever can not be read is "not eligible". */
@@ -183,6 +252,22 @@ export async function proveAppRelease(deps: ProveDeps, sourceSha: string): Promi
   } catch (e) {
     return { eligible: false, base: "", reason: `unreadable: ${String(e).slice(0, 200)}` };
   }
+}
+
+/** dataOnlyCheckCli's check on HEAD, with the inert paths set aside. Problems; empty = fine. */
+export function checkAppData(
+  repoRoot: string,
+  base: string,
+  git: GitRunner,
+  warn: (message: string) => void,
+  now?: () => Date,
+): string[] {
+  if (git(["merge-base", "--is-ancestor", base, "HEAD"]) === null)
+    return [`base ${base} is not an ancestor of HEAD`];
+  const { theme, offending } = releaseDiff(git, base, "HEAD");
+  if (offending.length > 0) return offending.map((o) => `not theme data: ${o}`);
+  if (theme.length === 0) return ["no theme data changed since the base"];
+  return checkServedChanges({ repoRoot, base, changed: theme, warn, now }).map((f) => f.detail);
 }
 
 /** The data tests that need the built site (PUB-CF-2); G8 ran the other half. */
@@ -204,7 +289,7 @@ export function appCheckStages(tree: string, base: string): Command[][] {
   return [
     [WEB_BUILD_COMMAND],
     [
-      ["pnpm", "exec", "tsx", "apps/pipeline/src/release/dataOnlyCheckCli.ts", "--base", base],
+      ["pnpm", "exec", "tsx", "apps/pipeline/src/release/appRelease.ts", "data", "--base", base],
       AUDIT_THEME_SEEDS_COMMAND,
       AUDIT_LINEAGE_QUALITY_COMMAND,
       SEARCH_INDEX_CHECK_COMMAND,
@@ -255,15 +340,17 @@ const spawnCommand: CommandRunner = ([command, ...args]) =>
     child.on("close", (code) => resolve({ code: code ?? 1, output }));
   });
 
+const runGit: GitRunner = (args) => {
+  const r = spawnSync("git", args, { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout : null;
+};
+
 async function main(argv: string[]): Promise<number> {
   const [command, flag, base] = argv;
   if (command === "prove" && argv.length === 1) {
     const proof = await proveAppRelease(
       {
-        git: (args) => {
-          const r = spawnSync("git", args, { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 });
-          return r.status === 0 ? r.stdout : null;
-        },
+        git: runGit,
         token: process.env.GITHUB_TOKEN ?? "",
         repository: process.env.GITHUB_REPOSITORY ?? "",
         fetchImpl: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(20_000) }),
@@ -282,7 +369,15 @@ async function main(argv: string[]): Promise<number> {
     const stages = appCheckStages(process.cwd(), base);
     return (await runAppChecks(stages, spawnCommand, (t) => process.stdout.write(t))) ? 0 : 1;
   }
-  process.stderr.write("usage: appRelease.ts prove | check --base <sha>\n");
+  if (command === "data" && flag === "--base" && base && SHA_RE.test(base) && argv.length === 3) {
+    const problems = checkAppData(process.cwd(), base, runGit, (m) =>
+      process.stdout.write(`::warning::App release data: ${m}\n`),
+    );
+    for (const p of problems.slice(0, 30))
+      process.stdout.write(`::error::App release data: ${p}\n`);
+    return problems.length > 0 ? 1 : 0;
+  }
+  process.stderr.write("usage: appRelease.ts prove | check --base <sha> | data --base <sha>\n");
   return 2;
 }
 

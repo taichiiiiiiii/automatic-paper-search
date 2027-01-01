@@ -540,7 +540,7 @@ describe("the name in the cited abstract has to be its own (review of #1134)", (
     const scope =
       "While LinMT [11] uses causal decoding for translation, our application of causal decoding is for speech.";
     expect(rel(linmt, [scope])).toBe("extends");
-    expect(rel(linmt, [scope, s])).toBe("contrasts");
+    expect(rel(linmt, [scope, s])).toBe("baseline_only");
     expect(await published(linmt, [scope, s], "")).toBe("baseline_only");
   });
 

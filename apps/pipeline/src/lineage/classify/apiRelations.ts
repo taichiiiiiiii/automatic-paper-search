@@ -1059,7 +1059,7 @@ const TAKEN_PART =
 /** #1123: the main clause says what is not done, done instead, changed or
  * compared: that can be the cited work's way. */
 const NOT_THE_CITED_WAY =
-  /n['’]t\b|\b(?:not|no|never|neither|nor|none|cannot|without|instead|rather|than|while|whereas|but|however|although|though|despite|yet|replac\w*|avoid\w*|remov\w*|drop\w*|discard\w*|eliminat\w*|omit\w*|skip\w*|abandon\w*|bypass\w*|circumvent\w*|forgo\w*|relax\w*|simplif\w*|reduc\w*|modif\w*|chang\w*|improv\w*|overcom\w*|address\w*|differ\w*|contrast\w*|contrary|compar\w*|outperform\w*)\b/i;
+  /n['’]t\b|\b(?:not|no|never|neither|nor|none|cannot|without|instead|rather|than|while|whereas|but|however|although|though|despite|yet|replac\w*|avoid\w*|remov\w*|drop\w*|discard\w*|eliminat\w*|omit\w*|skip\w*|abandon\w*|bypass\w*|circumvent\w*|forgo\w*|relax\w*|simplif\w*|reduc\w*|modif\w*|chang\w*|improv\w*|overcom\w*|address\w*|differ\w*|contrast\w*|contrary|compar\w*|outperform\w*|free\s+(?:from|of)|depart(?:s|ed|ing|ures?)?|away\s+from|(?<!standard\s)deviat\w*|dispens\w*\s+with|do(?:es|ing)?\s+away)\b/i;
 
 /**
  * #1123 (RLPR ← DAPO): “In contrast to self-rewarding methods …, our approach
@@ -1147,6 +1147,33 @@ function descriptiveBuildCues(text: string): boolean {
  * changed is a quantity of the setup, not the cited method. */
 const QUANTITY_CHANGE =
   /\b(?:we|I)\s+(?:\w+\s+){0,2}extend(?:ed|s)?\s+the\s+(?:length|size|number|amount|range|depth|width)\s+of\b/i;
+
+/** #1123: a comparison with what people do in general, up to the verb:
+ * “similar to how one would …”, “just as one might …”. */
+const AS_ONE_WOULD =
+  /\b(?:(?:similar(?:ly)?|analogous(?:ly)?|akin)\s+to\s+(?:how|the\s+way)|(?:just|much)\s+(?:as|like\s+how)|in\s+the\s+same\s+way\s+(?:as|that))\s+(?:one|you)\s+(?:(?:would|might|could|can|may)\s+)?$/i;
+/** #1123: a quantity as the whole object of “extend”: “the context length
+ * during …”, “the training schedule (X)”. Not “the context length method of X”
+ * nor “the depth of / in ResNet”: that can be the cited work. */
+const QUANTITY_OBJECT =
+  /^\s+(?:the\s+)?(?:[\w-]+\s+){0,2}?(?:length|size|number|amount|range|depth|width|window|resolution|duration|budget|horizon|schedule)(?=\s*(?:[,.;([]|$)|\s+(?:during|at|after|when)\b)/i;
+
+/**
+ * #1123 (Retrofitted Recurrence ← Llama 3): “We view post training … with
+ * recurrence as a simple addition …, similar to how one would extend the
+ * context length during the later stages of pretraining (X)”. The verb stands
+ * in a comparison with a common practice ({@link AS_ONE_WOULD}) and what is
+ * extended is a quantity ({@link QUANTITY_OBJECT}), so this “extend” does not
+ * say that the citing paper builds on X. Only this cue is dropped: another
+ * build cue of the sentence still counts.
+ */
+function extendsInAnalogy(text: string, at: number, cue: string): boolean {
+  return (
+    /^extend/i.test(cue) &&
+    AS_ONE_WOULD.test(text.slice(Math.max(0, at - 80), at)) &&
+    QUANTITY_OBJECT.test(text.slice(at + cue.length, at + cue.length + 120))
+  );
+}
 
 /** R2-56: “We count all the trainable parameters …, unlike LoRA paper which
  * count only LoRA specific parameters”: the contrast is about how a quantity
@@ -1412,7 +1439,9 @@ function classifySentence(
   // #1123: “Unlike the original DenseNets, we avoid … because … [30]” does not
   // contrast [30].
   const skipCue = (text: string, at: number, cue: string): boolean =>
-    cueInsideName(text, at, cue) || contrastNamesOtherWork(text, at, cue, id);
+    cueInsideName(text, at, cue) ||
+    contrastNamesOtherWork(text, at, cue, id) ||
+    extendsInAnalogy(text, at, cue);
   const governs = (
     cues: readonly RegExp[],
     exempt: readonly RegExp[] = [],
@@ -1669,13 +1698,15 @@ function classifyV3Rules(s: PairSignals): ApiClassification {
     !cands.some(
       (c) =>
         c.scopeBuild !== true &&
-        ((c.relation === "compares_with" && c.contrast) ||
-          c.rule === "phrase_compare" ||
-          // #1123: a lost contrast still stops the promotion, as it did before.
-          c.notMethod === true),
+        ((c.relation === "compares_with" && c.contrast) || c.rule === "phrase_compare"),
     )
   ) {
-    if (best.scopeShared === true) {
+    // #1123: a contrast lost to another name (“Unlike DenseNets, … [7]”) also
+    // stops the promotion, but is no reason to read the scope sentence as a
+    // contrast: the pair is weak, unless the abstract contrasts (below).
+    if (cands.some((c) => c.notMethod === true)) {
+      best = { ...best, relation: "compares_with", rule: "phrase_compare", contrast: false };
+    } else if (best.scopeShared === true) {
       best = { ...best, relation: "builds_on", rule: "phrase_build", contrast: false };
     } else {
       best = { ...best, relation: "compares_with", rule: "phrase_compare", contrast: false };
