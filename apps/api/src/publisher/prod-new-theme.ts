@@ -40,6 +40,7 @@ import { githubBlobBytes } from "./replay-verdict.js";
 const MANIFEST = "themes-manifest.json";
 const ALIASES = "theme_aliases.json";
 const SUPPRESSIONS = "theme_suppressions.json";
+const QUALITY = "lineage-quality-v1.json";
 const SHA1_RE = /^[0-9a-f]{40}$/;
 
 export class ThemeTreeRefusal extends Error {
@@ -161,6 +162,33 @@ export interface DevelopTheme {
 }
 
 /**
+ * #1171: what the quality table (a blob of `lineage-quality-v1.json`) lets a page
+ * do with the theme, as one comparable text; null without exactly one row. Hiding
+ * a theme by the policy (docs/policy/takedown.md) changes this table only.
+ */
+export async function themeQualityAt(
+  client: GitHubReader,
+  blob: string,
+  slug: string,
+): Promise<string | null> {
+  const bytes = await githubBlobBytes(client, blob);
+  let rows: unknown;
+  try {
+    rows = (JSON.parse(new TextDecoder().decode(bytes)) as { collections?: unknown }).collections;
+  } catch {
+    throw new ThemeTreeRefusal(QUALITY);
+  }
+  if (!Array.isArray(rows)) throw new ThemeTreeRefusal(QUALITY);
+  const own = (rows as (Record<string, unknown> | null)[]).filter(
+    (r) => r?.kind === "theme" && r.slug === slug && r.path === `themes/${slug}/lineage.json`,
+  );
+  const [row] = own;
+  if (row == null || own.length !== 1) return null;
+  const { availability, publication_tier, input_sha256 } = row;
+  return JSON.stringify([availability, publication_tier, input_sha256]);
+}
+
+/**
  * #1158 (design 57 §19.10.4): a published theme as `commit` has it. Not
  * {@link lookForTheme}, which answers `theme_not_new` before it looks at the
  * block list. The same rules: what is truncated or malformed throws.
@@ -197,7 +225,7 @@ export async function themeAtCommit(
     for (const e of list)
       if (e.type === "blob" && names.includes(e.path)) blobs[dir + e.path] = e.sha;
   };
-  add("data/published/", published, ["lineage-quality-v1.json"]);
+  add("data/published/", published, [QUALITY]);
   add("data/published/themes/", themes, [MANIFEST, "_quality.json"]);
   add(`data/published/themes/${slug}/`, files, ["lineage.json"]);
   return { blobs, listed, suppressed };

@@ -65,6 +65,8 @@ pnpm --filter @paperpilot/api exec wrangler kv key get --namespace-id=3e11d3e73d
 
 `theme_route`（新しいテーマの依頼の行き先、#1108）は切替の後に足した鍵。今の値は `{"v":1,"mode":"cloudflare"}`（2026-12-31 23:34 JST から）。無ければ `github`。値と手順は「運用: 新しいテーマの依頼を自動で Cloudflare に流す経路」。
 
+`theme_fresh`（新しいテーマをサイトに出る前に見せるか、#1158）も後から足した鍵。無い・読めない・形が違うときは切。値と手順は「自動 11」。
+
 ---
 
 ## P0 前提（☐ ユーザー作業、デプロイなし）
@@ -912,7 +914,7 @@ gh workflow run pages.yml -R "${R:?}" --ref develop
 ## 運用: 削除・訂正の依頼
 
 - 窓口は GitHub の非公開の報告（[Report a vulnerability](https://github.com/taichiiiiiiii/automatic-paper-search/security/advisories/new)、リポジトリ設定で有効化済み）。公開の Issue は誤りの報告用（design 51 D2＝A、2026-10-11）。
-- 手順（受付 → 3 営業日以内に一時非表示 → 判断 → 記録）と記録表は [`docs/policy/takedown.md`](../policy/takedown.md)。窓口の説明は [`SECURITY.md`](../../SECURITY.md)、データのライセンスは [`NOTICE.md`](../../NOTICE.md)。
+- 手順（受付 → 3 営業日以内に一時非表示 → 判断 → 記録）と記録表は [`docs/policy/takedown.md`](../policy/takedown.md)。テーマなら、非表示でも取り下げでも**最初に自動 11 の (1)（`fresh_drop`）**。窓口の説明は [`SECURITY.md`](../../SECURITY.md)、データのライセンスは [`NOTICE.md`](../../NOTICE.md)。
 - 独自ドメインを用意したら、メールの窓口（Cloudflare Email Routing）を足し、`SECURITY.md`・サイトの「仕組み」#privacy・フッターのリンクを更新する。
 
 ## 運用: 段階 2 の pipeline Worker（`paperpilot-pipeline`、#816・#819）
@@ -1749,7 +1751,7 @@ App の commit は develop にあり、**`pages.yml` は配る**。Publisher の
 
 ### 8. 戻す（git が先。テーマを develop から外し、いつもの `pages.yml` で出し直す）
 
-最初に使う戻し方はこれ（オーナーの決定、2026-12-28、#1082）。develop の履歴は書き換えない（force push しない）。人の PR を 1 本 merge すると、その push が `pages.yml` を起こし、テーマの無いサイトが出る。Publisher は消せない（D-57-15）ので、消すのは人の PR だけ。
+最初に使う戻し方はこれ（オーナーの決定、2026-12-28、#1082）。**先に自動 11 の (1)（`fresh_drop`）を流す。** develop の履歴は書き換えない（force push しない）。人の PR を 1 本 merge すると、その push が `pages.yml` を起こし、テーマの無いサイトが出る。Publisher は消せない（D-57-15）ので、消すのは人の PR だけ。
 
 **止める窓をまだ解いていなければ、解かずにこの PR だけを merge する。** 解いた後なら、先に手順 2 の 2 で訪問者の依頼を止める（理由は 8-4 の表の「取り下げの途中の依頼」）。
 
@@ -1936,7 +1938,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 
 ### 変数と関数
 
-自動 1〜10 で使う。リポジトリの一番上で、**bash の端末**で続けて流す（zsh なら先に `bash` と打つ。手順 5-2 を使うため）。端末を開き直したら、ここから流し直す。`canary` の途中なら、続けて `SLUG`・`RID` を入れ直し、自動 3 の (2) の 2 つ目のかたまり、手順 5-2 の (1)、自動 3 の (4) の `in_time` をこの順で流す。
+自動 1〜11 で使う。リポジトリの一番上で、**bash の端末**で続けて流す（zsh なら先に `bash` と打つ。手順 5-2 を使うため）。端末を開き直したら、ここから流し直す。`canary` の途中なら、続けて `SLUG`・`RID` を入れ直し、自動 3 の (2) の 2 つ目のかたまり、手順 5-2 の (1)、自動 3 の (4) の `in_time` をこの順で流す。
 
 `PT` = `PUBLISHER_TOKEN` の控えのファイル、`PH` = これから作るヘッダーのファイル（どちらも `/` で始まる絶対パス、リポジトリの外）。トークンは画面にもコマンドの行にも出さない。`PH` がもうあれば、作る行は飛ばしてよい。
 
@@ -2344,6 +2346,7 @@ CLOSE_OK=''
 
 消すだけでは、だれかがもう一度頼めばまた公開される。**テーマを消すのと同じ PR で `data/config/theme_suppressions.json` に載せる**（`data/README.md`）。載ったテーマは、受付・Cloudflare の公開の直前・GitHub の promote の 3 か所で断られる。
 
+0. **自動 11 の (1)（`fresh_drop`）を最初に流す。** サイトに出る前の表示が、すぐ止まる。
 1. ☐ 自動 6 の 1（遮断器）と、`accept_put false`。`show` にそのテーマの開いた行があれば、終わるのを待つ。GitHub の run も待つ（手順 8-3 の 2 の (a)）。
 2. 手順 8-1 と 8-2a（か 8-2b）を `ready` まで進める。GitHub の経路が公開したテーマ（App の commit `X` が無い）なら、8-1 は `AGG=` の行だけ流して 8-2b へ。**commit の前に**次を流す。1 つのテーマに 2 行（slug そのものと、ハイフンを抜いた形）。ハイフンが無いときと、抜いた形とちょうど同じ slug の公開済みのテーマを**残す**ときは 1 行だけ（2 行目を足すと、残すテーマの更新も止まる）。
 
@@ -2366,6 +2369,112 @@ mv "$F.new" "$F" && jq '.suppressions[-2:]' "$F" && git add -- "$F" && git diff 
    - develop の履歴・使い捨てブランチの commit・配備ごとの URL・非公開の影のバケットには残る（手順 8-4 の「古い写し」）。消すかはオーナーが決める。
 
 戻す（また頼めるようにする）ときも PR で、その行を消す。
+
+### 自動 11. 先出し（サイトに出る前に見せる。鍵 `theme_fresh`、#1158・設計 57 §19.10）
+
+develop に commit した新しいテーマを、いつもの `pages.yml` が出すまでの間だけ、Worker が R2 から見せる。サイトに出れば画面はサイトの方だけを使う。**切っても、落ちても、いつもの時間に戻るだけ。** 上の「変数と関数」を流してから使う（`PH` はヘッダーのファイル。トークンは画面にも行にも出さない）。
+
+| 鍵の値（1 文字でも違えば切） | 意味 |
+|---|---|
+| 無い、`{"v":1,"mode":"off"}` | 切（既定）。書かない・見せない |
+| `{"v":1,"mode":"record"}` | 記録を書くだけ。読者には見えず、運用者の `fresh_show` でだけ見える |
+| `{"v":1,"mode":"on"}` | 読者に見せる。☐ **オーナーの承認が要る（D-57-72）** |
+
+```bash
+SLUG='' FRESH_OK=''
+```
+
+```bash
+fresh_show() { : "${SLUG:?}" && rget "fresh?slug=$SLUG" | jq .; }
+fresh_put() { : "${NS:?}" "${1:?}"; case "$(jq -r .mode <<< "$1")" in off|record) ;; on) [ "$FRESH_OK" = on ] || { echo STOP; return 1; } ;; *) echo STOP; return 1 ;; esac; pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id="$NS" theme_fresh "$1" --remote && pnpm --filter @paperpilot/api exec wrangler kv key get --namespace-id="$NS" theme_fresh --remote --text; }
+```
+
+`fresh_put` は、`FRESH_OK=on` が無ければ `on` を断る（`STOP`）。
+
+**(1) 1 件をすぐ下げる（取り下げ・一時的な非表示の最初の 1 手）。** `SLUG` を入れて流す。迷ったら流してよい。
+
+```bash
+: "${SLUG:?}" && jq -n --arg s "$SLUG" '{slug: $s}' | rpost fresh_drop
+```
+
+- 答えが `ok: true` なら、次の読みから見えない。続けて `fresh_show` で `live: false` と、`record` に `dropped_at` があることを見る。
+- `not_dropped` か答えが無いときは、下がったか分からない。もう一度送る。だめなら (4) で全部を切る（60 秒以上かかる）。
+- スイッチが切でも、記録がまだ無くても効く（これから書かれるのも止まる）。**自動では戻らない。** もう開いている画面と、送っている途中の答えには届かない。
+- 止まるのは先出しだけ。develop とサイトからは、いつもの手順（`docs/policy/takedown.md`、自動 10、手順 8）で外す。
+
+**(2) 記録を見る**: `fresh_show`。公開の commit の後で、まだサイトに出ていないか、出てから間もないテーマにだけある。
+
+| 欄 | 意味 |
+|---|---|
+| `mode`・`key` | 鍵の今の値と、読めたか（`health` の `theme_fresh`・`theme_fresh_key` と同じ） |
+| `record` | 記録。`null` は無い。`commit`・`files`（sha256 と大きさ）・時刻はミリ秒。`dropped_at` があれば下げた印 |
+| `live` | 記録が今有効か（鍵が `on` でなければ、`true` でも読者には見えない） |
+| `files_ok` | 4 ファイルを本当に読んで、sha256 が合ったか |
+
+`fresh_unreadable` は、R2 が読めないか記録の形が違う。どちらでも読者には見えない。
+
+**(3) 入れる順。** 先に要るもの: #1168・#1172 の PR が配備済み、画面の側（#1165）がサイトに出ている。配備は 2 つとも見る: `health` に `theme_fresh: "off"` が出る（#1168）**かつ**、次の HEAD が `404`（#1172。#1168 だけなら `200`）。
+
+```bash
+curl -sS -I -o /dev/null -w '%{http_code}\n' --max-time 30 "${W:?}/api/themes/fresh"
+```
+
+*(3-1) `record`*（読者には何も見えない）。
+
+```bash
+fresh_put '{"v":1,"mode":"record"}'
+```
+
+60 秒以上待ち、`health` が `theme_fresh: "record"`・`theme_fresh_key: "valid"`。次の本物の依頼 1 件で、下を全部見る。**`SLUG` と `RID`（その依頼の `request_id`、`show`）は、依頼が受け付けられたらすぐ入れておく。** develop に入ってからサイトに出るまでは約 95 秒しかないことがある。1 はサイトに出た（`visible`）後も 10 分までは見られる。2 の最後（状態の `fresh`）は、行が `committed` の間に見たときだけ意味がある。
+
+1. `fresh_show` が `live: true`・`files_ok: true`。続けて次が 4 行とも `ok`（記録のファイル = commit のファイル）。
+
+```bash
+( : "${SLUG:?}" && F=$(rget "fresh?slug=$SLUG") && X=$(jq -er .record.commit <<< "$F") && git fetch -q origin && git merge-base --is-ancestor "$X" origin/develop &&
+for p in manifest:themes/themes-manifest.json rollup:themes/_quality.json quality:lineage-quality-v1.json "lineage:themes/$SLUG/lineage.json"; do
+  A=$(jq -er --arg n "${p%%:*}" '.record.files[$n].sha256' <<< "$F"); B=$(git show "$X:data/published/${p#*:}" | shasum -a 256 | cut -d' ' -f1)
+  [ -n "$A" ] && [ "$A" = "$B" ] && echo "ok ${p%%:*}" || echo "STOP ${p%%:*}"
+done ) || echo STOP
+```
+
+2. だれでも読める口には何も出ない。5 行とも `{"ok":true,"fresh":null}`、最後が `false`。
+
+```bash
+: "${SLUG:?}" "${RID:?}" && for q in "fresh?slug=$SLUG" "fresh/file?slug=$SLUG&name="{manifest,rollup,quality,lineage}; do curl -sS --max-time 30 "${W:?}/api/themes/$q"; echo; done; curl -sS --max-time 30 "$W/api/themes/status?request_id=$RID" | jq '.run | has("fresh")'
+```
+
+3. Workers Logs（`paperpilot-themes`）に `show first, recorded N ms after committed` があり、`N` が 10000 以下。`show first failed` の行が無い。
+4. 依頼の行の動きと、Workflow の `visible-…` の step がいつもどおり（`show`、自動 5 の 3）。
+5. サイトに出た（`visible`）後、`fresh_show` の `expires_at` がその時刻から 10 分以内。続けて (1) を流し、`live: false` になり、5 分後もそのまま（もうサイトに出ているので、読者には影響しない）。
+6. Cloudflare の画面の Workers の Metrics で、メモリの超過（exceeded memory）のエラーが増えていない。
+
+1 つでも違えば (4) で切り、#1158 に書く。
+
+*(3-2) `on`* ☐。上が全部合格し、**オーナーが D-57-72（サイトの組み立ての検査の前に見せてよい）と、見せ始めることを承認してから**。承認が出たら `FRESH_OK=` に続けて `on` と手で打つ。
+
+```bash
+[ "$FRESH_OK" = on ] && fresh_put '{"v":1,"mode":"on"}' || echo STOP
+FRESH_OK=''
+```
+
+`health` が `theme_fresh: "on"`。本物の依頼 1 件をサイトの画面から流し、待つ画面が移る時刻、別のブラウザで開いた共有リンク、一覧に載る時刻、その後の `prod-e2e` を見る。最初の 3 件で、公開の仕事の終わりから見えるまでが 60 秒を超える・画面にエラーが出る・取り下げたものが見える、のどれかがあれば (4)。
+
+**(4) 切る（戻し方）。** 承認を待たずに流してよい。
+
+```bash
+fresh_put '{"v":1,"mode":"off"}'
+```
+
+全部の場所に届くまで 60 秒以上かかることがある。`health` が `theme_fresh: "off"` になるまで見る。急ぐ 1 件は先に (1)。コードも戻すときは、画面（#1165）→ Worker の順に revert の PR を merge する。`wrangler rollback` は使わない。残った記録は読まれず、害は無い。
+
+**(5) 下げた印を手で消す** ☐。消す口は無い。間違えて下げたときか、取り下げたテーマを後でまた公開すると決めたときだけ。消さなくても、そのテーマはいつもの時間でサイトに出る。取り下げ中・非表示中には消さない。`fresh_show` で `dropped_at` があることを見て、`FRESH_OK=` に続けて slug を手で打つ。
+
+```bash
+: "${SLUG:?}" && [ "$FRESH_OK" = "$SLUG" ] && pnpm --filter @paperpilot/api exec wrangler r2 object delete "paperpilot-releases-prod/fresh/v1/$SLUG.json" --remote || echo STOP
+FRESH_OK=''
+```
+
+`fresh_show` が `record: null`。まだサイトに出ていない行（`committed`）なら、見回りが同じ確かめをやり直して、もう一度書く。**このバケットのほかの物は消さない。**
 
 ### まだ本物で確かめていないこと
 

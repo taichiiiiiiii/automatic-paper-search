@@ -29,12 +29,14 @@ import {
 import { readFreshMode } from "../lib/theme-fresh-mode.js";
 import { withTimeout } from "../lib/theme-route.js";
 import type { GitHubReader } from "../publisher/commit-client.js";
-import { type DevelopTheme, themeAtCommit } from "../publisher/prod-new-theme.js";
+import { type DevelopTheme, themeAtCommit, themeQualityAt } from "../publisher/prod-new-theme.js";
 import { inParallel, together } from "../publisher/reads.js";
 import { gitBlobId, isAncestorOn, type ReleaseBucket } from "../publisher/shadow-build.js";
 import type { Own, RouteRowView } from "./handoff.js";
 
-/** watchSite waits this long for all of it, and nothing is written later. */
+/** watchSite waits this long for all of it, and no write starts later. One that is
+ * under way then may still land: it holds checked bytes, and its condition lets an
+ * operator's drop win. */
 export const FRESH_WAIT_MS = 10_000;
 /** A record nobody extends ends by itself. */
 export const FRESH_TTL_MS = 30 * 60_000;
@@ -101,9 +103,10 @@ export function freshKeeper(deps: FreshKeeperDeps): FreshKeeper {
       const { slug, request_id } = own;
       const { commit } = row;
       if (row.published_by !== "self" || commit === undefined) return;
-      if ((await readFreshMode(kv)).mode === "off") return;
+      // Before the first read: the clock of `beside` runs already.
       const at = now();
       const until = at + FRESH_WAIT_MS;
+      if ((await readFreshMode(kv)).mode === "off") return;
       const found = await readFreshRecord(prod, slug);
       const old = found?.record ?? null;
       if (old !== null && "dropped_at" in old) return;
@@ -140,8 +143,8 @@ export function freshKeeper(deps: FreshKeeperDeps): FreshKeeper {
 
     async settle(own, row) {
       if (row.published_by !== "self") return;
-      if ((await readFreshMode(kv)).mode === "off") return;
       const at = now();
+      if ((await readFreshMode(kv)).mode === "off") return;
       const found = await readFreshRecord(prod, own.slug);
       if (found === null || !isLive(found.record, at)) return;
       const expires_at = Math.min(found.record.expires_at, at + FRESH_AFTER_SITE_MS);
@@ -176,6 +179,17 @@ async function onDevelop(
   // Corrected on develop, or gone: the older bytes must not be the ones that are shown.
   if (latest.blobs[paths.lineage] !== blobs.lineage) return { problem: "changed" };
   if (latest.suppressed) return { problem: "suppressed" };
+  // Hidden or demoted by the quality table alone: the commit's own table, which
+  // is what readers would get, still lets the page show it.
+  const table = latest.blobs[paths.quality];
+  if (table !== blobs.quality) {
+    if (table === undefined) return { problem: "demoted" };
+    const [then, today] = await together(
+      () => themeQualityAt(client, blobs.quality, slug),
+      () => themeQualityAt(client, table, slug),
+    );
+    if (today === null || today !== then) return { problem: "demoted" };
+  }
   return { blobs };
 }
 

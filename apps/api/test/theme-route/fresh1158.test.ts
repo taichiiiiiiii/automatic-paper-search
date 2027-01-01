@@ -13,7 +13,11 @@ import {
   parseFreshRecord,
 } from "../../src/lib/theme-fresh.js";
 import { parseFreshMode, readFreshMode } from "../../src/lib/theme-fresh-mode.js";
-import { createThemeFreshHandlers, FRESH_READS_PER_WINDOW } from "../../src/routes/theme-fresh.js";
+import {
+  createThemeFreshHandlers,
+  FRESH_READS_PER_WINDOW,
+  FRESH_SEND_MS,
+} from "../../src/routes/theme-fresh.js";
 import {
   FRESH_AFTER_SITE_MS,
   FRESH_EAGER_MS,
@@ -112,9 +116,25 @@ const recordPuts = () => w.prod.puts.filter((k) => k.startsWith("fresh/"));
 const look = (pages = true) => watchSite(w.hands, w.params, { pages });
 const commitOf = async () => String((await w.row())!.commit);
 
+/** The quality table, with the theme's row changed by `over` (null: without it). */
+const table = (over: Record<string, unknown> | null = {}, as_of = "1") => {
+  const row = (slug: string) => ({
+    kind: "theme",
+    slug,
+    path: `themes/${slug}/lineage.json`,
+    availability: "ready",
+    publication_tier: "unaudited",
+    input_sha256: "a".repeat(64),
+  });
+  const own = over === null ? [] : [{ ...row(SLUG), ...over }];
+  return `${JSON.stringify({ as_of, collections: [null, row("beta"), ...own] })}\n`;
+};
+
 /** On develop, the row in `committed`, no look at the site yet. */
 async function published(mode: string | null = ON) {
   start(mode);
+  // What V's own table says of the theme; the fakes take it over from develop.
+  commit({ [PATHS.quality]: table() });
   w.pagesOnPush = false;
   await w.take();
   expect(await w.drive(engine, { step: "apply-1", when: "after" })).toBe("cut");
@@ -228,6 +248,11 @@ describe("what is shown", () => {
     expect(recordPuts()).toEqual([]);
   });
 
+  const twice = () => {
+    const t = JSON.parse(table());
+    t.collections.push(t.collections.at(-1));
+    return JSON.stringify(t);
+  };
   const reasons: [string, () => Promise<void> | void][] = [
     [
       "another's commit",
@@ -253,6 +278,22 @@ describe("what is shown", () => {
           "data/config/theme_aliases.json": '{"alpha net":["beta net"]}',
         }),
     ],
+    ["taken out of the quality table", () => void commit({ [PATHS.quality]: table(null) })],
+    ["two rows in the quality table", () => void commit({ [PATHS.quality]: twice() })],
+    [
+      "hidden in the quality table",
+      () => void commit({ [PATHS.quality]: table({ availability: "unavailable" }) }),
+    ],
+    [
+      "demoted in the quality table",
+      () => void commit({ [PATHS.quality]: table({ publication_tier: "blocked" }) }),
+    ],
+    [
+      "another file in the quality table",
+      () => void commit({ [PATHS.quality]: table({ input_sha256: "b".repeat(64) }) }),
+    ],
+    ["no quality table", () => void commit({ [PATHS.quality]: null })],
+    ["a quality table not in shape", () => void commit({ [PATHS.quality]: "{}" })],
     ["a block list not in shape", () => void commit({ [SUPPRESSIONS]: "{}" })],
     [
       "develop without the commit",
@@ -320,6 +361,22 @@ describe("what is shown", () => {
     // The commit's own copy, not the tip's.
     expect(await fileOf("rollup")).toBe(w.gh.fileAt(x, PATHS.rollup));
   });
+  it("a quality table that changed for other themes does not matter; the same one is not read", async () => {
+    await published();
+    const blob = w.gh.putBlob(table());
+    const tables = () => w.gh.requests.filter((r) => r.path.endsWith(`/git/blobs/${blob}`)).length;
+    const before = tables();
+    await look();
+    expect(await lookup()).not.toBeNull();
+    expect(tables()).toBe(before);
+    commit({ [PATHS.quality]: table({ audit_status: "x" }, "2") });
+    vi.setSystemTime(Date.now() + 5 * MIN);
+    await look();
+    expect(record().checked_at).toBe(Date.now());
+    expect(tables()).toBe(before + 1);
+    expect(await lookup()).not.toBeNull();
+    expect(await fileOf("quality")).toBe(table());
+  });
   it("a failed first try is made good at the next look, then once a minute", async () => {
     await published();
     const key = await objectOf(LINEAGE);
@@ -384,6 +441,28 @@ describe("how it ends", () => {
     await look();
     expect(await lookup()).toBeNull();
   });
+  it.each(["the Workflow", "the patrol"])(
+    "hidden by the quality table alone: %s ends a live record",
+    async (who) => {
+      await shown();
+      commit({ [PATHS.quality]: table({ availability: "unavailable" }) });
+      if (who === "the patrol") {
+        await w.later(11 * MIN);
+        await w.patrol();
+      } else {
+        vi.setSystemTime(Date.now() + 5 * MIN);
+        await look();
+      }
+      expect(await lookup()).toBeNull();
+      expect(await fileOf("lineage")).toBe(NOTHING);
+      // Shown again on develop: the record comes back after the same checks.
+      commit({ [PATHS.quality]: table({}, "3") });
+      w.hands.onSite = async () => false;
+      vi.setSystemTime(Date.now() + 5 * MIN);
+      await (who === "the patrol" ? w.patrol() : look());
+      expect(await lookup()).not.toBeNull();
+    },
+  );
   it("develop is asked again after 4 minutes, and only when GitHub is looked at anyway", async () => {
     await shown();
     const before = record();
@@ -532,6 +611,35 @@ describe("the publish path does not notice it", () => {
     for (let i = 0; i < 200; i += 1) await new Promise((r) => setImmediate(r));
     expect(recordPuts()).toEqual([]);
   });
+
+  /** Only the clock moves, inside the reads: how fast the machine is does not matter. */
+  const slowKey = (ms: number) => {
+    w.beforeFreshKey = async () => {
+      vi.setSystemTime(Date.now() + ms);
+    };
+  };
+  it.each([
+    [8_900, 0],
+    [7_000, 1],
+  ])("the 10 seconds count from before the key is read (+%i ms: %i writes)", async (ms, writes) => {
+    await published();
+    slowKey(1_900);
+    const { get } = w.shadow;
+    w.shadow.get = async (key) => {
+      vi.setSystemTime(Date.now() + ms);
+      return get.call(w.shadow, key);
+    };
+    expect(await look()).toEqual({ to: "wait", for: "site" });
+    expect(recordPuts()).toHaveLength(writes);
+  });
+  it("the last 10 minutes count from there too", async () => {
+    await shown();
+    w.site.add(SLUG);
+    slowKey(1_900);
+    const t = Date.now();
+    expect(await look()).toEqual({ to: "visible" });
+    expect(record().expires_at).toBe(t + FRESH_AFTER_SITE_MS);
+  });
 });
 
 describe("the answers", () => {
@@ -590,7 +698,16 @@ describe("the answers", () => {
           "access-control-allow-origin",
         );
     }
-    expect((await ask(`/api/themes/fresh?slug=${SLUG}`, { method: "POST" })).status).toBe(404);
+    for (const path of [`fresh?slug=${SLUG}`, `fresh/file?slug=${SLUG}&name=lineage`])
+      for (const method of ["HEAD", "POST", "PUT", "DELETE"]) {
+        const other = await ask(`/api/themes/${path}`, { method, headers: { origin: ORIGIN } });
+        expect([method, other.status, other.text]).toEqual([
+          method,
+          404,
+          method === "HEAD" ? "" : "Not Found",
+        ]);
+        expect(other.headers).not.toHaveProperty("access-control-allow-origin");
+      }
   });
   it("bytes that changed in the bucket are not sent", async () => {
     await shown();
@@ -662,10 +779,88 @@ describe("the answers", () => {
     const { file } = createThemeFreshHandlers();
     const call = () => file(new Request(`https://w.test/?slug=${SLUG}&name=lineage`), env);
     await Promise.all(Array.from({ length: 12 }, call));
-    expect(most).toBe(4);
+    expect(most).toBe(2);
     most = 0;
     await call();
     expect(most).toBe(1);
+  });
+  describe("an answer nobody reads to the end", () => {
+    const size = 8 * 1024 * 1024;
+    const text = "x".repeat(size);
+    const world8 = async () => {
+      await shown();
+      const r = record();
+      r.files.lineage = { ...r.files.lineage, sha256: sha(text), size };
+      w.prod.data.set(KEY, JSON.stringify(r));
+      w.prod.data.set(`objects/sha256/${sha(text)}`, text);
+      const { file } = createThemeFreshHandlers();
+      const { env } = site();
+      return () => file(new Request(`https://w.test/?slug=${SLUG}&name=lineage`), env);
+    };
+    it("counts until it is read, given up, or too old", async () => {
+      const ask8 = await world8();
+      const { get } = w.prod;
+      let taken = 0;
+      w.prod.get = (key) => {
+        if (key.startsWith("objects/")) taken += 1;
+        return get.call(w.prod, key);
+      };
+      /** An answer that got its room: a refused one never reads the object. */
+      const call = async () => {
+        const before = taken;
+        const answer = await ask8();
+        expect(taken).toBe(before + 1);
+        return answer;
+      };
+      const refused = async () => expect(await (await ask8()).text()).toBe(NOTHING);
+      const first = await call();
+      const second = await call();
+      await refused();
+      // A part of it is not the end.
+      const reader = first.body!.getReader();
+      expect((await reader.read()).value!.byteLength).toBeGreaterThan(0);
+      await refused();
+      await reader.cancel();
+      const third = await call();
+      await refused();
+      expect(sha(await second.text())).toBe(sha(text));
+      await third.body!.cancel();
+      const left = [await call(), await call()];
+      await refused();
+      vi.setSystemTime(Date.now() + FRESH_SEND_MS);
+      const again = await call();
+      expect(sha(await again.text())).toBe(sha(text));
+      for (const one of left) await one.body!.cancel();
+    });
+    it("a reader that is too slow is cut off, never given a short file as a whole one", async () => {
+      const call = await world8();
+      vi.useFakeTimers({ now: Date.now(), toFake: ["Date", "setTimeout", "clearTimeout"] });
+      const reader = (await call()).body!.getReader();
+      await reader.read();
+      await vi.advanceTimersByTimeAsync(FRESH_SEND_MS);
+      await expect(reader.read()).rejects.toThrow("too slow");
+    });
+  });
+  it("the time to read the file counts: cut off when its room is given away", async () => {
+    await shown();
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const { get } = w.prod;
+    w.prod.get = async (key) => {
+      if (key.startsWith("objects/")) vi.setSystemTime(Date.now() + 8_000);
+      return get.call(w.prod, key);
+    };
+    const { file } = createThemeFreshHandlers();
+    const url = `https://w.test/?slug=${SLUG}&name=lineage`;
+    for (const [ms, cut] of [
+      [FRESH_SEND_MS - 8_001, false],
+      [FRESH_SEND_MS - 8_000, true],
+    ] as const) {
+      const reader = (await file(new Request(url), site().env)).body!.getReader();
+      await vi.advanceTimersByTimeAsync(ms);
+      if (cut) await expect(reader.read()).rejects.toThrow("too slow");
+      else expect((await reader.read()).value!.byteLength).toBeGreaterThan(0);
+      await reader.cancel().catch(() => undefined);
+    }
   });
   it("the status says `fresh` only while the record of this commit can be read", async () => {
     await published();
