@@ -29,6 +29,7 @@ import {
   type HttpResponseLike,
   TimeoutError,
 } from "../../../src/collect/http/requestWithRetry.js";
+import { resetProcessPacerGateForTests } from "../../../src/lineage/shared/pacerClient.js";
 import { type BuildThemeLineageDeps, buildThemeLineage } from "../../../src/lineage/theme/build.js";
 import { seedsOverlapForRun } from "../../../src/lineage/theme/cli.js";
 import {
@@ -312,6 +313,9 @@ async function build(
     onWarn?: (m: string) => void;
     /** Ms to keep the clock running after a build that throws. */
     linger?: number;
+    /** #1162: every S2 send of the whole build is appended here, among the
+     * Pacer calls of `useGlobalPacer`. */
+    pacerEvents?: string[];
   } = {},
 ): Promise<Run> {
   const { fault = clean, latency = 1, surveys = 3 } = opts;
@@ -339,6 +343,7 @@ async function build(
     attempts.set(url, k);
     const side = url.includes("semanticscholar.org") ? "s2" : "oa";
     const list = side === "oa" && !/\/works\/W/.test(url);
+    if (side === "s2") opts.pacerEvents?.push(`send ${url}`);
     if (inSeeds) {
       (side === "s2" ? s2 : openalex).push(url);
       all.push(url);
@@ -444,6 +449,38 @@ async function build(
   };
 }
 
+/** #1162: the build takes the process's global Pacer from the env, as in
+ * production (`processPacerGate`). The background lane reserves, waits and
+ * commits; this in-memory ledger hands out slots 1600 ms apart. */
+function useGlobalPacer(events: string[]): void {
+  let n = 0;
+  let last = Number.NEGATIVE_INFINITY;
+  vi.stubEnv("PAPERPILOT_PACER_URL", "https://pacer.example.workers.dev");
+  vi.stubEnv("PAPERPILOT_PACER_TOKEN", "test-only");
+  vi.stubEnv("PAPERPILOT_PACER_LANE", "background");
+  vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
+    const op = url.split("/").at(-1);
+    const body = JSON.parse(init.body) as { resource?: string; reservationId?: string };
+    let answer: Record<string, unknown> = { sendWithinMs: 300 };
+    if (op === "reserve") {
+      const id = `r${++n}`;
+      const now = performance.now();
+      // Never due at once: a `waitMs: 0` slot is sent without a commit.
+      last = Math.max(now + 1, last + 1_600);
+      events.push(`reserve ${body.resource} ${id}`);
+      answer = { reservationId: id, waitMs: last - now, notBefore: last, intervalMs: 1_600 };
+    } else {
+      events.push(`${op} ${body.reservationId}`);
+    }
+    await sleep(50);
+    return new Response(JSON.stringify(answer));
+  });
+  // The per-slot trace lines are noise here.
+  vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  vi.spyOn(console, "warn").mockImplementation((m) => void events.push(`warn ${m}`));
+  resetProcessPacerGateForTests();
+}
+
 /** The serial run's OpenAlex requests, cut at each survey's S2 requests. */
 function perSurvey(off: Run): string[][] {
   const out: string[][] = [];
@@ -514,6 +551,37 @@ describe("seeds overlap (#1152): same answers, same build", () => {
       }
     }, 120_000);
   }
+
+  it("through the global Pacer: one reservation per S2 send, in the serial order", async () => {
+    try {
+      for (const fault of [clean, FAULTS["s2 429 streaks"] as Fault]) {
+        const serial: string[] = [];
+        useGlobalPacer(serial);
+        await build(false, { fault, pacerEvents: serial });
+        const events: string[] = [];
+        useGlobalPacer(events);
+        const on = await build(true, { fault, pacerEvents: events });
+        expect(on.overlapLine).toMatch(/ wasted=0 /);
+        const sends = events.filter((e) => e.startsWith("send "));
+        expect(sends.length).toBeGreaterThan(3);
+        expect(sends).toEqual(serial.filter((e) => e.startsWith("send ")));
+        // Reservation i is claimed and then spent on send i: none skipped,
+        // none doubled, none left over.
+        const paced = sends.flatMap((send, i) => [
+          `reserve s2 r${i + 1}`,
+          `commit r${i + 1}`,
+          send,
+        ]);
+        expect(serial).toEqual(paced);
+        expect(events).toEqual(paced);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      resetProcessPacerGateForTests();
+    }
+  }, 60_000);
 
   it("one survey or none: nothing is sent for surveys that are not there", async () => {
     for (const surveys of [0, 1, 2]) {
