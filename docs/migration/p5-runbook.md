@@ -665,7 +665,7 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 - 片付け（2026-12-26）: 本番 Worker `paperpilot-themes` から `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY` を外した（Container の鍵は `paperpilot-pipeline` にだけ置く）。段階 0 の使い捨て Worker `paperpilot-s2-probe` を削除した（`wrangler secret list --name paperpilot-s2-probe` が `not found`）。
 - 失効すると: PAT はテーマ依頼の受付が `401`（Worker は 502 を返す）。Cloudflare のトークンは `pages` の deploy が失敗する（公開中のサイトはそのまま）。
 - 見張り: Hermes の cron「PaperPilot 本番の見張り」（`~/.hermes/scripts/paperpilot_watchdog.sh`）が観察期間中は毎朝、`/api/health`・主要ページ・旧サイトの転送・`pages`/`tests`/`data-audit`/`theme-on-demand` の最新の結果を確かめ、問題があるときだけ知らせる。
-- 見張り（R1-6、デプロイ待ち）: 同じ確認を Worker `paperpilot-themes` の Cron Trigger に移した（次の節）。デプロイ後 1〜2 週間は Hermes の見張りと並べて動かす。
+- 見張り（R1-6、デプロイ済みで稼働中）: 同じ確認を Worker `paperpilot-themes` の Cron Trigger に移した（次の節）。デプロイ後 1〜2 週間は Hermes の見張りと並べて動かす。
 
 ## 運用: Worker の見張り（Cron Trigger、R1-6）
 
