@@ -596,6 +596,19 @@ describe("#1163: timing and moving around", () => {
     await expectFresh();
   });
 
+  it("coming back: a lost answer is not the first 'not there'", { timeout: 15_000 }, async () => {
+    render(<ThemesClient />);
+    await expectFresh();
+    world.lookup = () => {
+      world.lookup = () => json(NOT_THERE);
+      return lost();
+    };
+    await comeBack();
+    await settle(FRESH_CONFIRM_MS + 100);
+    expect(calls).toEqual([LIST, LOOKUP]);
+    await expectFresh();
+  });
+
   it("coming back when the site has it: only the note goes, and nobody is asked again", async () => {
     render(<ThemesClient />);
     await expectFresh();
