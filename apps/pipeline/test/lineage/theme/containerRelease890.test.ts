@@ -338,4 +338,64 @@ describe("#889 / #890: the gate's phases and a passing verdict's shadow release"
     expect(r).toEqual({ objects: 2, stored: 2, draft: 201 });
     expect(lines).toEqual([`${RUN_RELEASE_LINE_PREFIX}${JSON.stringify(r)}\n`]);
   });
+
+  // #1150: a result host that answers each PUT after a few turns and notes what overlapped.
+  function slowHost(answer: (path: string) => number = () => 201) {
+    const done: string[] = [];
+    let open = 0;
+    const seen = { most: 0, doneAtDraft: -1, done };
+    const fetchImpl = (async (url: string | URL | Request) => {
+      const path = new URL(String(url)).pathname;
+      if (path === RUN_RELEASE_DRAFT_PATH) seen.doneAtDraft = done.length;
+      open += 1;
+      seen.most = Math.max(seen.most, open);
+      // later objects answer first
+      await new Promise((r) => setTimeout(r, 40 - 2 * done.length));
+      open -= 1;
+      done.push(path);
+      return new Response(null, { status: answer(path) });
+    }) as typeof fetch;
+    return { seen, fetchImpl };
+  }
+  const bundle = (n: number) => ({
+    objects: Array.from({ length: n }, (_, i) => {
+      const bytes = Buffer.from(`file ${i}\n`);
+      return { sha256: sha256(bytes), bytes };
+    }),
+    draft: { schema: "pipeline-release-draft-v1" } as unknown as Parameters<
+      typeof uploadRelease
+    >[1]["draft"],
+  });
+  const URL_1150 = "http://run-result.paperpilot.internal/v1/summary";
+
+  it("#1150: with a concurrency, never more at once, each object once, the draft after the last answer", async () => {
+    const { seen, fetchImpl } = slowHost();
+    const release = bundle(14);
+    const r = await uploadRelease(URL_1150, release, fetchImpl, () => {}, {}, 6);
+    expect(seen.most).toBe(6);
+    expect(seen.doneAtDraft).toBe(14);
+    expect(seen.done.slice(0, 14).sort()).toEqual(
+      release.objects.map((o) => `${RUN_RELEASE_OBJECT_PREFIX}${o.sha256}`).sort(),
+    );
+    expect(r).toEqual({ objects: 14, stored: 14, draft: 201 });
+  });
+
+  it("#1150: an object that is not stored is counted and stops none of the others", async () => {
+    const release = bundle(8);
+    const bad = `${RUN_RELEASE_OBJECT_PREFIX}${release.objects[1]!.sha256}`;
+    const { seen, fetchImpl } = slowHost((p) => (p === bad ? 502 : 201));
+    const r = await uploadRelease(URL_1150, release, fetchImpl, () => {}, {}, 6);
+    expect(seen.doneAtDraft).toBe(8);
+    expect(r).toEqual({ objects: 8, stored: 7, draft: 201 });
+  });
+
+  it("#1150: without one it still sends one by one, in order", async () => {
+    const { seen, fetchImpl } = slowHost();
+    const release = bundle(4);
+    await uploadRelease(URL_1150, release, fetchImpl, () => {});
+    expect(seen.most).toBe(1);
+    expect(seen.done.slice(0, 4)).toEqual(
+      release.objects.map((o) => `${RUN_RELEASE_OBJECT_PREFIX}${o.sha256}`),
+    );
+  });
 });

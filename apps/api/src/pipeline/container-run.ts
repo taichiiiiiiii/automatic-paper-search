@@ -347,7 +347,7 @@ export const PIPELINE_START_BOOT_GRACE_MS = 3 * PIPELINE_START_STEP_TIMEOUT_MS;
 /**
  * How long a Container that was never seen running is still looked for, and
  * destroyed if it comes up. An operator's run: its ceiling, as before. #1108: a
- * routed run's ceiling (20 min) is a limit on the run, not on how late the
+ * routed run's ceiling (14 min) is a limit on the run, not on how late the
  * platform may boot it, so it is watched as long as an operator's run.
  */
 export function watchDeadline(record: Parameters<typeof runCeiling>[0]): number {
@@ -1029,7 +1029,7 @@ export const PIPELINE_SETTLE_MS = 30_000;
  * was still coming up). Evidence is one of: the wrapper's summary (posted
  * just before it exits), a `running: true` seen earlier by /status or the
  * alarm (`runningSeenAt`), or the 90-min ceiling having passed (the run can
- * no longer be legitimately alive). #1108: a routed run's 20-min ceiling is not
+ * no longer be legitimately alive). #1108: a routed run's 14-min ceiling is not
  * evidence: a /status poll just before the alarm would close the record without
  * the watch, and the alarm would then delete itself.
  */
