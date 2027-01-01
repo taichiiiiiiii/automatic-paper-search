@@ -87,6 +87,8 @@ describe("app routing", () => {
         "dispatch_mode",
         "kv_namespace_tag",
         "pat_configured",
+        "theme_fresh",
+        "theme_fresh_key",
         "theme_route",
         "theme_route_key",
       ].sort(),

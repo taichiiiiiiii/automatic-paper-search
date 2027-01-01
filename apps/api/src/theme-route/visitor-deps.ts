@@ -5,12 +5,15 @@
 import { PUBLIC_ORIGIN } from "@paperpilot/core/site";
 import { productionPublisherBackend } from "../durable/publisher-object.js";
 import { productionThemeRouteBackend } from "../durable/quota-object.js";
+import { freshBucketOf } from "../lib/theme-fresh.js";
 import type { PublisherAppConfig } from "../publisher/app-config.js";
+import { readObjectsOnce } from "../publisher/reads.js";
 import type { ReleaseBucket } from "../publisher/shadow-build.js";
 import type { Env } from "../types.js";
 import type { WatchdogKv } from "../watchdog/scheduled.js";
 import { type AlertDeps, tellBreaker } from "./breaker-alert.js";
-import { gitHubHands, withDeadline } from "./github.js";
+import { freshKeeper } from "./fresh.js";
+import { gitHubHands, patReader, withDeadline } from "./github.js";
 import type { PublishDeps } from "./publish.js";
 import type { SiteDeps } from "./site.js";
 
@@ -59,6 +62,14 @@ export function visitorHands(
     fetch: fetchImpl,
     now: Date.now,
     onSite: (slug) => siteLists(fetchImpl, slug),
+    fresh: freshKeeper({
+      kv: env.CONFIG_KV,
+      shadow,
+      prod: freshBucketOf(env),
+      reader: () => readObjectsOnce(patReader(env, fetchImpl)),
+      now: Date.now,
+      log,
+    }),
     tell: () => tellBreaker({ ledger, alert, kv, log }),
     alert,
     log,

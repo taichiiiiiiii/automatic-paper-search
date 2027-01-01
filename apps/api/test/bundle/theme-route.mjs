@@ -215,7 +215,8 @@ const service = {
   },
 };
 const created = [];
-const settings = {};
+// "Show first" (#1158) is on: a rehearsal still touches nothing of it.
+const settings = { theme_fresh: '{"v":1,"mode":"on"}' };
 const env = {
   GH_OWNER: "taichiiiiiiii",
   GH_REPO: "automatic-paper-search",
@@ -463,6 +464,27 @@ assert.deepEqual(open.made, [
 ]);
 assert.ok(calls.some((c) => c.to === "ledger" && c.method === "route/take"));
 assert.ok(!calls.some((c) => c.to === "github"));
+
+// #1158: a reader's question about a theme the site lacks reads one record: no
+// Durable Object, no GitHub, and nothing at all for a slug out of shape.
+for (const [query, reads] of [
+  ["fresh?slug=delta-net", 1],
+  ["fresh/file?slug=delta-net&name=lineage", 1],
+  ["fresh?slug=Delta", 0],
+  ["fresh/file?slug=delta-net&name=gate", 0],
+]) {
+  calls = [];
+  const res = await bundle.default.fetch(
+    new Request(`https://worker.test/api/themes/${query}`),
+    env,
+    { waitUntil: () => {}, passThroughOnException: () => {} },
+  );
+  assert.deepEqual([res.status, await res.text()], [200, '{"ok":true,"fresh":null}']);
+  assert.deepEqual(
+    calls.map((c) => [c.to, c.method]),
+    Array.from({ length: reads }, () => ["prod-r2", "get"]),
+  );
+}
 
 // A schedule this version does not know: one log line, nothing else.
 calls = [];

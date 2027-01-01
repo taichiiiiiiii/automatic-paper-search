@@ -1612,6 +1612,18 @@ R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献�
 - **変えないもの**: LIMA → SteerLM（6 本まとめた引用の中の 1 本で、対比の相手に入っている）。
 - **公開中の線**: `data/` は手で触らない。NeurIPS 2025 を作り直すと、同じ論文の組が選ばれれば、(a)(b) と、#455 の規則で今も弱くなる A-MEM → GAM の 3 本が「引用」になる。ただし、元になる論文の順位の記録（2026-10-13、30 日で期限切れ）は取り直しになるので、組は変わる見込みで、ほかの強い線が増えたり減ったりし得る。V* の表示は ICLR 2025 を作り直すと直る（その時、サーベイ・ベンチマークの守りで Do LLMs Recognize Your Preferences? → How Does Personalized Memory Shape LLM Behavior? も弱い線になる）。
 
+### R2-91（#1123 の残り）たとえの中の extend を「発展」と読まない、#1147 のレビューの残り
+
+- **起きていたこと**: 公開中の NeurIPS 2025 で、The Llama 3 Herd of Models → Teaching Pretrained Language Models to Think Deeper with Retrofitted Recurrence が `extends`。根拠の文は「We view post training fixed depth models with recurrence as a simple addition to the training pipeline, similar to how one would extend the context length during the later stages of pretraining (Grattafiori et al., 2024)」で、extend は一般のやり方とのたとえの中にある。
+- **規則 (a)**（`apiRelations.ts::extendsInAnalogy`）: 次の 2 つがそろう extend だけを、手がかりに数えない。(1) 直前が「similar to how one would」「just as one might」「in the same way as you can」のような、一般の人（one / you）を主語にしたたとえ。(2) extend の目的語の全体が量（length・size・depth・window・schedule など）で、そこで終わるか、during / at / after / when が続く。外すのはその extend だけで、同じ文・ほかの文・要旨の「build on …」は今までどおり数える。「similar to how one would extend Llama 3 (X)」「… the depth of Llama 3 (X)」「… the context length method of Llama 3 (X)」は、引用先の話かもしれないので「発展」のまま。
+- **規則 (b)**（`classifyV3Rules`）: 「While X …, our application of …」の文と、別の名前への対比なので外した文（「Unlike DenseNets, … [7]」、R2-87）が同じ組にある時、`contrasts` ではなく弱い線にする。引用する側の要旨が X と対比していれば「対比」のまま（要旨の「build on …」は数えない。R2-90 と同じ）。
+- **規則 (c)**（`NOT_THE_CITED_WAY`）: 「free from / of」「departs from」「away from」「deviates」「dispenses with」「does away」を足した（「standard deviation」と「dispenses rewards」は数えない）。「our approach departs from the clip-high trick (X)」は部品を取り入れた文ではないので、「対比」のまま残る。
+- **規則 (d)**（`citedTarget.ts::ownNameIn`）: 引用先の要旨の「In experiments, ByteNet, LSTM and GRU are outperformed …」のように、名前の一覧の先頭にあるだけの名前を、その論文自身の名前と数えない。「ByteNet, a fast and causal network, …」「We propose ByteNet, LinMT and …」「ByteNet, CharNet and WordNet are introduced」は自分の名前のまま。
+- **向き**: (a)(b)(d) は強い線を弱くするだけ。(a) で extend を外した組は、ほかの文か要旨に手がかりがあれば「発展」か「対比」のまま。(c) は、R2-90 の規則が外した「対比」を戻す向き（弱い → 強い）で、測った範囲では 0。
+- **測定（全文で、前の規則と比べた）**: 家系図のファイルがある 11 学会の 3,743 本と 21 テーマの 6,390 本。引用文の規則で付いた線のうち入力のハッシュまで一致したのは、学会の 3,583 本の全部と、テーマ 4,891 本中 3,783 本。変わるのは Llama 3 の 1 本だけで、弱い → 強いは 0。公開前の練習の版（3,721 本）では 0、引用文の記録（Semantic Scholar 7,272 組と arXiv HTML 869 組）でも同じ 1 組だけ。画面に出ている引用文 5,949 本だけを使って比べても同じ 1 本。古い形式の ECCV 2024 と ICLR 2026 の強い線 130 本は引用文が無く、比べられない（どの規則も使っていない）。
+- **変えないもの**: MAML → Adaptive Gradient-Based Meta-Learning Methods の「発展」。根拠の文「… of the Meta-SGD modification of MAML (Finn et al., 2017; Li et al., 2017), which learns a per-coordinate learning rate; …, our version is more efficient and can be applied to a variety of GBML methods」の modification は Meta-SGD の話で、この文だけでは根拠として弱い。ただし「our version」は MAML を変えた Meta-SGD の自分たちの版で、別の文でも自分の方法を MAML などに使っているので、はっきり誤りとは言えない。
+- **公開中の線**: `data/` は手で触らない。マージして Container を配備した後に NeurIPS 2025 を作り直すと、同じ組が選ばれれば「引用」になる。
+
 ### 最初の本番の公開（#1082・#1084、2026-12-29）
 
 - **経路**: 段階 4（#1084、D-57-41 ★a）は 2026-12-29 01:19 JST に開いた。運用者が `prod-publish` の確かめだけ（`dry_run`、V の判定 pass）→ `apply: true` 1 回 → Cloudflare の Publisher（GitHub App）が develop に commit `63dd8005`（01:43、4 ファイル）→ `pages.yml` が配る（`gate.test.ts` の時計で 1 回失敗、#1094 → #1095 の後に 02:12 に成功、run 52343445151）。

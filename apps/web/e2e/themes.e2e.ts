@@ -4,6 +4,7 @@ import { FIT_ZOOM_FLOOR_NARROW, FIT_ZOOM_FLOOR_WIDE } from "../lib/themes-tree";
 import { ThemePage } from "./pages";
 import { prepareClipboard, readClipboard } from "./support/clipboard";
 import { API_ORIGIN, expect, PROD, test } from "./support/fixtures";
+import { freshThemeOff } from "./support/fresh";
 import {
   IS_REMOTE,
   interactionThemes,
@@ -159,6 +160,7 @@ test("unknown theme slug: notice above the h1 opens the request panel pre-filled
       body: JSON.stringify({ accepting: true, dispatch_mode: "dry-run" }),
     }),
   );
+  await freshThemeOff(page);
   const theme = new ThemePage(page);
   await theme.skipOnboarding();
   await theme.goto("no-such-theme-e2e");

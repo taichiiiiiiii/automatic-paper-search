@@ -4,7 +4,11 @@
 // minutes are over -> the `stuck` mark, the breaker and the alert, in one path.
 //
 // A green build of the theme says nothing here: only the site's own list counts.
+//
+// #1158: beside it, the theme may be shown before the site has it (fresh.ts).
+// That part changes nothing here, whatever becomes of it.
 
+import { beside, type FreshKeeper } from "./fresh.js";
 import {
   type HandDeps,
   LOST,
@@ -20,6 +24,7 @@ import {
 export interface SiteDeps extends HandDeps {
   /** Whether the site's own theme list has the slug. Throws when unreadable. */
   onSite: (slug: string) => Promise<boolean>;
+  fresh?: FreshKeeper;
 }
 
 export const VISIBLE_LIMIT_MS = 30 * 60_000;
@@ -45,8 +50,12 @@ export async function watchSite(
   const { request_id, epoch, slug } = own;
   const alive = await deps.ledger("heartbeat", { request_id, epoch, state: "committed" });
   if (alive.body.ok !== true) return LOST;
-  if (await deps.onSite(slug).catch(() => false))
-    return (await moveRow(deps, own, "committed", "visible")) ? { to: "visible" } : LOST;
+  if (await deps.onSite(slug).catch(() => false)) {
+    if (!(await moveRow(deps, own, "committed", "visible"))) return LOST;
+    await beside(deps, own, (fresh) => fresh.settle(own, row));
+    return { to: "visible" };
+  }
+  await beside(deps, own, (fresh) => fresh.keep(own, row, pages));
   // A person looks at it now; the site's list closes the row by itself.
   if (row.stuck) return { to: "stuck" };
 

@@ -29,6 +29,9 @@
  *   - #1108: a request the Worker follows in its own record can also be
  *     rebuilding, stopped, covered by a published theme, or not public.
  *     Without such a record the page behaves exactly as before.
+ *   - #1163: when the Worker says the theme can already be read from it, the
+ *     same check as the page's own is done first; only then does the wait end
+ *     as if the theme were on the site. Anything else: the wait goes on.
  *   - SCR-41/42 (run-link href): `safeRunUrl` gates the only external
  *     href this component ever renders from server-controlled data.
  */
@@ -41,7 +44,9 @@ import {
   pollThemeQualityOutcome,
 } from "../../lib/data-themes";
 import { PRIVACY_PATH, PRIVATE_REPORT_URL } from "../../lib/site-links";
+import { loadFreshTheme } from "../../lib/themes-fresh";
 import {
+  FRESH_MAX_TRIES,
   failureFromRun,
   interpretThemesPostResponse,
   isOwnRecord,
@@ -120,10 +125,14 @@ type FormStatus =
 export function ThemeRequestForm({
   onReady,
   initialTheme = "",
+  freshOn = false,
 }: {
   onReady: (slug: string) => void;
   /** Pre-fills the input (#521 U17); validated only on submit, never sent by itself. */
   initialTheme?: string;
+  /** #1163: the Worker may say that the theme can be read from it, so ask for
+   * the status every round in the publish step. Otherwise every second one. */
+  freshOn?: boolean;
 }) {
   const [rawInput, setRawInput] = useState(initialTheme);
   const [status, setStatus] = useState<FormStatus>({ kind: "idle" });
@@ -216,6 +225,13 @@ export function ThemeRequestForm({
       let ownRecord = false;
       let rebuilding = false;
       let stopped = false;
+      let freshTries = 0;
+      let publishing = false;
+      const openTheme = async () => {
+        advanceStep(token, "ready");
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        if (runTokenRef.current === token) onReady(slug);
+      };
       while (runTokenRef.current === token) {
         if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
           // Stopped: the panel already says what happens next, not "retry".
@@ -223,18 +239,19 @@ export function ThemeRequestForm({
           setFailure(token, { ...POLL_TIMEOUT_FAILURE });
           return;
         }
+        // The site lists the theme: its page then asks the site only (#1163).
+        let listed = false;
         try {
           const manifestResult = await fetchThemesManifest({ cache: "no-store" });
           if (runTokenRef.current !== token) return;
           if (manifestResult.status === "ok") {
             consecutiveFailures = 0;
             if (manifestResult.data.some((e) => e.slug === slug)) {
+              listed = true;
               const outcome = await pollThemeQualityOutcome(slug);
               if (runTokenRef.current !== token) return;
               if (outcome === "ready") {
-                advanceStep(token, "ready");
-                await new Promise((resolve) => setTimeout(resolve, 800));
-                if (runTokenRef.current === token) onReady(slug);
+                await openTheme();
                 return;
               }
               if (outcome === "failed") {
@@ -254,7 +271,8 @@ export function ThemeRequestForm({
           prev ? { ...prev, networkWarning: consecutiveFailures >= POLL_FAILURE_THRESHOLD } : prev,
         );
         pollIter++;
-        if (pollIter % STATUS_CHECK_INTERVAL_POLLS === 0) {
+        const everyRound = freshOn && publishing && freshTries < FRESH_MAX_TRIES;
+        if (everyRound || pollIter % STATUS_CHECK_INTERVAL_POLLS === 0) {
           const answer = await fetchThemeRunStatus(API_BASE, requestId);
           if (runTokenRef.current !== token) return;
           const own = isOwnRecord(answer);
@@ -277,17 +295,27 @@ export function ThemeRequestForm({
           }
           // #457: the real stage of the run drives the bar (never backwards).
           const real = stepForStage(run?.stage);
+          if (real !== null) publishing = real === "publish";
           if (real !== null) advanceStepForward(token, real);
           const fail = failureFromRun(run);
           if (fail) {
             setFailure(token, { title: fail.title, message: fail.message, runUrl: fail.runUrl });
             return;
           }
+          if (run?.fresh === true && !listed && freshTries < FRESH_MAX_TRIES) {
+            freshTries++;
+            const shown = await loadFreshTheme(API_BASE, slug);
+            if (runTokenRef.current !== token) return;
+            if (shown) {
+              await openTheme();
+              return;
+            }
+          }
         }
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
       }
     },
-    [advanceStep, advanceStepForward, onReady, setEnd, setFailure, setNotice],
+    [advanceStep, advanceStepForward, freshOn, onReady, setEnd, setFailure, setNotice],
   );
 
   const startProgress = useCallback(
