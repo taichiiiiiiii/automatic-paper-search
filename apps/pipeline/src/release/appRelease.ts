@@ -202,14 +202,14 @@ export function appCheckStages(tree: string, base: string): Command[][] {
   const tests = builtSiteTests(tree);
   if (tests.length === 0) throw new Error("no test reads the built site: the selection is broken");
   return [
+    [WEB_BUILD_COMMAND],
     [
-      WEB_BUILD_COMMAND,
       ["pnpm", "exec", "tsx", "apps/pipeline/src/release/dataOnlyCheckCli.ts", "--base", base],
       AUDIT_THEME_SEEDS_COMMAND,
       AUDIT_LINEAGE_QUALITY_COMMAND,
       SEARCH_INDEX_CHECK_COMMAND,
+      ...tests.map(({ pkg, files }) => dataOnlyTestCommand(pkg, files)),
     ],
-    tests.map(({ pkg, files }) => dataOnlyTestCommand(pkg, files)),
     [noSkipGateCommand(tests.map(({ pkg }) => pkg))],
   ];
 }

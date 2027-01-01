@@ -52,9 +52,11 @@ describe("the checks of an App push before the deploy", () => {
       .filter((c) => !isTest(c) && !c.includes("no-skip-gate") && !c.includes("bundle"))
       .map((c) => key(c.filter((a) => a !== "--staged")));
     expect(stages).toHaveLength(3);
-    expect((stages[0] ?? []).map(key).sort()).toEqual(table.sort());
-    expect(stages[1]?.length).toBeGreaterThan(0);
-    expect(stages[1]?.every(isTest)).toBe(true);
+    // The build first: the tests read it.
+    expect(stages[0]).toHaveLength(1);
+    const others = [...(stages[0] ?? []), ...(stages[1] ?? []).filter((c) => !isTest(c))];
+    expect(others.map(key).sort()).toEqual(table.sort());
+    expect(stages[1]?.filter(isTest)).toHaveLength(builtSiteTests(ROOT).length);
     expect(stages[2]).toHaveLength(1);
     for (const { pkg } of builtSiteTests(ROOT))
       expect(key(stages[2]?.[0] ?? [])).toContain(`${pkg}/`);

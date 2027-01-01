@@ -719,28 +719,26 @@ describe("the site does not show it (§19.9.8)", () => {
     };
     w.hands.onSite = w.deps.onSite;
   };
-  it.each(cases)("live while pages.yml still runs: visible then (alone: %s)", async (alone) => {
+  it("live while pages.yml still runs: visible then", async () => {
     await w.take();
     liveAfter(1.5 * MIN);
-    await w.drive(engine, alone ? { step: "apply-1", when: "after" } : undefined);
-    if (alone) {
-      await w.later(5 * MIN);
-      await w.patrol();
-    }
-    expect(await state()).toBe("visible");
-    expect(w.runs1.find((r) => r.file === "pages.yml")?.conclusion).toBeNull();
+    expect(await w.drive(engine)).toEqual({ outcome: "visible" });
+    const run = w.runs1.find((r) => r.file === "pages.yml");
+    const row = await w.row();
+    expect((row?.moved_at ?? 0) - (run?.created_at ?? 0)).toBeLessThan(2 * MIN);
     expect(w.started("pages.yml")).toBe(1);
     await sound("visible");
   });
   it("live, and the full tests are red only then: no re-run, no breaker, no mark", async () => {
     await w.take();
     w.results["pages.yml"] = ["failure"];
-    liveAfter(8 * MIN);
+    liveAfter(1.5 * MIN);
     expect(await w.drive(engine)).toEqual({ outcome: "visible" });
     const [run] = w.runs1.filter((r) => r.file === "pages.yml");
     await w.later(10 * MIN);
     await w.patrol();
     expect(run?.conclusion).toBe("failure");
+    expect(w.started("pages.yml")).toBe(1);
     await sound("visible");
     expect((await w.row())?.stuck ?? null).toBeNull();
     expect((await w.ledger("breaker")).body.breaker).toBe("closed");
