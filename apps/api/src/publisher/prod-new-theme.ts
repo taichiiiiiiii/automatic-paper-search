@@ -150,3 +150,55 @@ export async function lookForTheme(
     problem: other === undefined ? null : { code: "theme_alias_published", detail: other },
   };
 }
+
+export interface DevelopTheme {
+  /** Path -> blob id: the theme's `lineage.json` and the three shared files, where there. */
+  blobs: Record<string, string>;
+  /** `themes-manifest.json` has the theme's row. */
+  listed: boolean;
+  /** The commit's own block list has the theme, or another name of it. */
+  suppressed: boolean;
+}
+
+/**
+ * #1158 (design 57 §19.10.4): a published theme as `commit` has it. Not
+ * {@link lookForTheme}, which answers `theme_not_new` before it looks at the
+ * block list. The same rules: what is truncated or malformed throws.
+ */
+export async function themeAtCommit(
+  client: GitHubReader,
+  commit: string,
+  slug: string,
+): Promise<DevelopTheme> {
+  const root = await entries(client, (await client.commit(commit)).tree);
+  const data = await entries(client, shaOf(root, "data", "tree"));
+  const [published, config] = await together(
+    () => entries(client, shaOf(data, "published", "tree")),
+    () => entries(client, shaOf(data, "config", "tree")),
+  );
+  const themes = await entries(client, shaOf(published, "themes", "tree"));
+  const own = themes.find((e) => e.path === slug && e.type === "tree");
+  const [files, listed, suppressed] = await together(
+    async () => (own === undefined ? [] : entries(client, own.sha)),
+    async () => {
+      const manifest = await jsonFile(client, themes, MANIFEST);
+      return inShape(MANIFEST, () => manifestThemeSlugs(manifest)).includes(slug);
+    },
+    async () => {
+      const blockList = await jsonFile(client, config, SUPPRESSIONS);
+      const hashes = inShape(SUPPRESSIONS, () => parseThemeSuppressions(blockList));
+      return (
+        (await themeSuppression(slug, hashes, () => jsonFile(client, config, ALIASES))) !== null
+      );
+    },
+  );
+  const blobs: Record<string, string> = {};
+  const add = (dir: string, list: readonly Entry[], names: readonly string[]) => {
+    for (const e of list)
+      if (e.type === "blob" && names.includes(e.path)) blobs[dir + e.path] = e.sha;
+  };
+  add("data/published/", published, ["lineage-quality-v1.json"]);
+  add("data/published/themes/", themes, [MANIFEST, "_quality.json"]);
+  add(`data/published/themes/${slug}/`, files, ["lineage.json"]);
+  return { blobs, listed, suppressed };
+}

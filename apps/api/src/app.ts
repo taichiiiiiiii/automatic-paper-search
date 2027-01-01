@@ -22,6 +22,7 @@ import { createHealthHandler } from "./routes/health.js";
 import { createPacerHandler } from "./routes/pacer.js";
 import { createPublisherHandler } from "./routes/publisher.js";
 import { createPublisherJobsHandler } from "./routes/publisher-jobs.js";
+import { createThemeFreshHandlers } from "./routes/theme-fresh.js";
 import { createRehearsalHandler, type RehearsalBindings } from "./routes/theme-rehearsal.js";
 import { createThemeRouteHandler, type ThemeRouteDeps } from "./routes/theme-route.js";
 import {
@@ -58,11 +59,13 @@ export function createApp(deps: AppDeps) {
     now: deps.now,
     log: deps.log,
   });
+  const fresh = createThemeFreshHandlers({ now: deps.now });
   const handleHealth = createHealthHandler();
   const handleThemeRoute = createThemeRouteHandler({
     themeRoute: deps.themeRoute,
     releaseProblem: deps.releaseProblem,
     patCheck: deps.patCheck,
+    now: deps.now,
     log: deps.log,
   });
   const handleRehearsal = createRehearsalHandler({
@@ -80,6 +83,9 @@ export function createApp(deps: AppDeps) {
 
   app.post("/api/themes", (c) => handlePost(c.req.raw, c.env));
   app.get("/api/themes/status", (c) => handleStatus(c.req.raw, c.env));
+  // #1158: a theme on develop that the site does not have yet; KV `theme_fresh`.
+  app.get("/api/themes/fresh", (c) => fresh.lookup(c.req.raw, c.env));
+  app.get("/api/themes/fresh/file", (c) => fresh.file(c.req.raw, c.env));
   app.get("/api/health", (c) => handleHealth(c.req.raw, c.env));
   // #1108: the operator's ledger and breaker routes; 404 without PUBLISHER_TOKEN.
   app.get("/api/theme-route/:op", (c) => handleThemeRoute(c.req.raw, c.env, c.req.param("op")));

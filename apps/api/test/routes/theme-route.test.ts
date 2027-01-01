@@ -191,6 +191,8 @@ describe("GET /api/health and the route", () => {
       kv_namespace_tag: null,
       theme_route: "github",
       theme_route_key: "missing",
+      theme_fresh: "off",
+      theme_fresh_key: "missing",
     });
     const canary = world({ kv: { theme_route: '{"v":1,"mode":"canary","slugs":["zz-drill"]}' } });
     expect((await canary.health()).body).toMatchObject({

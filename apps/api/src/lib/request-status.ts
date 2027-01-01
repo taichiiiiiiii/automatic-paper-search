@@ -18,6 +18,7 @@ import { alreadyGenerated } from "./manifest.js";
 import type { RowState, ThemeRouteBackend } from "./route-ledger.js";
 import type { RunStage } from "./run-stage.js";
 import { lookupRun } from "./run-status.js";
+import { liveFresh } from "./theme-fresh.js";
 import { isSlug, withTimeout } from "./theme-route.js";
 
 export const LEDGER_TIMEOUT_MS = 2_000;
@@ -51,6 +52,8 @@ export interface RequestRun {
   stage: RunStage | null;
   notice: RequestNotice | null;
   theme?: string;
+  /** #1158: the theme can be read from GET /api/themes/fresh now. Absent otherwise. */
+  fresh?: true;
 }
 
 export interface RequestStatusDeps {
@@ -65,6 +68,8 @@ interface LedgerRow {
   state?: unknown;
   stuck?: unknown;
   alias_of?: unknown;
+  commit?: unknown;
+  published_by?: unknown;
   handoff?: { from?: unknown };
   expiresAt?: unknown;
 }
@@ -181,8 +186,15 @@ export function createRequestStatus(deps: RequestStatusDeps): RequestStatus {
       case "verified":
         return running("check", stopped ? "publish_stopped" : null);
       case "applying":
-      case "committed":
         return running("publish", stopped ? "publish_stopped" : null);
+      case "committed": {
+        const run = running("publish", stopped ? "publish_stopped" : null);
+        if (row.published_by !== "self") return run;
+        const record = await withTimeout(liveFresh(env, row.slug, now()), LEDGER_TIMEOUT_MS).catch(
+          () => null,
+        );
+        return record !== null && record.commit === row.commit ? { ...run, fresh: true } : run;
+      }
       case "github:pending":
         return running("generate", stopped ? "stopped" : again);
       case "github:sent":
