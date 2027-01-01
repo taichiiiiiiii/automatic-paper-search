@@ -265,6 +265,49 @@ describe("parsePapers", () => {
     ]);
   });
 
+  describe("paper ids and notices (#1149)", () => {
+    const paper = (id: string, inner: string) =>
+      `<paper id="${id}"><title>T${id}</title><author><first>A</first><last>B</last></author>${inner}</paper>`;
+    const doc = (papers: string, collection = "2026.emnlp") =>
+      `<?xml version="1.0"?><collection id="${collection}"><volume id="main">${papers}</volume></collection>`;
+
+    it.each([
+      "https://example.org/paper.pdf",
+      "http://github.com/acme/repo",
+      "example.org/x",
+      "2026.emnlp-main.1/../x",
+      "P19-1001.pdf",
+    ])("derives the id when the untyped <url> is not an Anthology id: %s", (bad) => {
+      const rows = parsePapers(doc(paper("7", `<url>${bad}</url>`)), "EMNLP");
+      expect(rows.map((r) => r.url)).toEqual(["https://aclanthology.org/2026.emnlp-main.7/"]);
+    });
+
+    it.each(["2025.emnlp-main.12", "2020.findings-emnlp.3", "P19-1001"])(
+      "keeps an Anthology id from the untyped <url>: %s",
+      (id) => {
+        const rows = parsePapers(doc(paper("1", `<url hash="0a">${id}</url>`)), "EMNLP");
+        expect(rows.map((r) => r.url)).toEqual([`https://aclanthology.org/${id}/`]);
+      },
+    );
+
+    it.each(["editorial-note", "retracted", "removed"])(
+      "warns with the paper id on <%s> and still emits the row",
+      (tag) => {
+        const warnings: string[] = [];
+        const rows = parsePapers(
+          doc(paper("1", "") + paper("2", `<${tag} date="2026-11-24">see note</${tag}>`)),
+          "EMNLP",
+          undefined,
+          (line) => warnings.push(line),
+        );
+        expect(rows).toHaveLength(2);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain("2026.emnlp-main.2");
+        expect(warnings[0]).toContain(`<${tag}>`);
+      },
+    );
+  });
+
   it("returns [] when a numeric reference uses uppercase X (invalid per XML 1.0) (M8)", () => {
     const xml = `<?xml version="1.0"?><collection id="2025.acl"><volume id="long">
       <paper id="1"><title>Bad &#X49; ref</title>
@@ -432,6 +475,19 @@ describe("runCollectAclMain (CNF-05..10)", () => {
     );
     expect(code).toBe(1);
     expect(existsSync(join(outputRoot, "emnlp-2025"))).toBe(false);
+  });
+
+  it("prints the notice warning while collecting (#1149)", async () => {
+    const xml = anthologyXml([
+      { id: "main", papers: [{ stub: "2025.emnlp-main.1", title: "A", authors: [["A", "B"]] }] },
+    ]).replace("<abstract>", "<retracted>gone</retracted><abstract>");
+    const lines: string[] = [];
+    const code = await runCollectAclMain(
+      ["--conference", "emnlp-2025", "--venue", "EMNLP", "--xml-id", "2025.emnlp"],
+      { outputRoot, fetchXmlText: async () => xmlResponse(200, xml), print: (l) => lines.push(l) },
+    );
+    expect(code).toBe(0);
+    expect(lines.some((l) => l.includes("WARNING") && l.includes("2025.emnlp-main.1"))).toBe(true);
   });
 
   it("unknown flags are rejected (no silent typo acceptance)", async () => {

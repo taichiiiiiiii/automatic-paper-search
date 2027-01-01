@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — ACL Anthology の収集: ID の形の確認と、撤回・編集注記の警告（Refs #1149）
+
+- 型の無い `<url>` が Anthology の ID の形（`2026.emnlp-main.1` か `P19-1001`）でないときは使わず、コレクション・巻・番号から導いた ID を使う。
+- `<editorial-note>`・`<retracted>`・`<removed>` のある論文は、ID と一緒に WARNING を出す。行は今までどおり出力する。
+
 ### Fixed — 先出しを見せ始める前の直し（#1171、Refs #1158・#1167・#570）
 
 - develop の品質の表だけで隠した・格下げしたテーマも、サイトに出る前の表示（先出し）を終わらせる。前は一覧・`lineage.json`・止める一覧だけを見ていた。
