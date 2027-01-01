@@ -516,6 +516,9 @@ interface ReadAheadJob {
   state: "queued" | "running" | "done";
   /** The walk is waiting for this job: it no longer needs an idle window. */
   urgent?: boolean;
+  /** #1152: told the answer as soon as it is here, before the walk takes it
+   * (`null` = S2 has no list). Must only read it. */
+  onAnswer?: (refs: readonly RawRef[] | null) => void;
   /** #1037: queued as an early descendant job
    * ({@link S2_READ_AHEAD_PRIORITY_EARLY}); kept when a later call raises
    * its priority (for `earlyUsed`). */
@@ -670,6 +673,8 @@ export class S2CitationSource {
   /** #669: the walk is known not to send to S2 before this (monotonic ms). */
   private walkIdleUntil = Number.NEGATIVE_INFINITY;
   private idleWaiters: Array<() => void> = [];
+  /** #1152: the walk is fetching a reference list itself. */
+  private walkFetching = false;
   /** #668: time spent pacing, backing off and waiting for S2 (log only). */
   readonly time: S2TimeTelemetry = {
     paceWaitMs: 0,
@@ -1130,6 +1135,56 @@ export class S2CitationSource {
     return queued;
   }
 
+  /**
+   * #1152: fetch the reference lists of `citings` now, one after the other,
+   * while the walk works on the earlier ones (the seeds stage: between these
+   * lists the walk sends nothing to S2, and it asks for every one of them in
+   * this order). Same lane, spacing and bookkeeping as {@link readAhead}; the
+   * jobs are `urgent` from the start because there is no walk request an idle
+   * window would have to protect. None starts while the walk fetches a list
+   * itself (after a give-up), so S2 sees the serial run's order. `onAnswer(i,
+   * refs)` hears each answer when it arrives, and `null` at once for a paper
+   * the walk asks nothing for.
+   */
+  readAheadNow(
+    citings: readonly PaperLike[],
+    onAnswer: (index: number, refs: readonly RawRef[] | null) => void,
+  ): number {
+    const ra = this.ra;
+    if (ra === null || ra.closed) return 0;
+    let queued = 0;
+    citings.forEach((citing, index) => {
+      const ck = graphIdOf(citing);
+      // A fresh entry is no reason to skip (unlike `readAhead`): it holds
+      // pairs, and the walk wants the whole list — unless S2 lacks the paper.
+      const entry = ck === null ? undefined : this.entries[ck];
+      if (
+        ck === null ||
+        this.memo.has(ck) ||
+        (entry && entry.s2 === null && this.fresh(entry)) ||
+        (lookupIdsOf(citing).length === 0 && str(citing.title) === null)
+      ) {
+        onAnswer(index, (ck === null ? null : this.memo.get(ck)) ?? null);
+        return;
+      }
+      if (ra.jobs.has(ck)) return;
+      ra.jobs.set(ck, {
+        ck,
+        citing,
+        signature: citingSignature(citing),
+        priority: 0,
+        seq: ra.seq++,
+        state: "queued",
+        urgent: true,
+        onAnswer: (refs) => onAnswer(index, refs),
+      });
+      this.readAheadStats.queued += 1;
+      queued += 1;
+    });
+    if (queued > 0) this.kickReadAhead();
+    return queued;
+  }
+
   /** #669: stop the read-ahead; answers not taken by now are wasted. */
   closeReadAhead(): void {
     const ra = this.ra;
@@ -1227,6 +1282,8 @@ export class S2CitationSource {
     const ra = this.ra;
     if (ra === null || ra.closed || ra.giveUpPending) return false;
     if (this.breakerOpenUntil !== null || this.consecutiveGiveUps !== 0) return false;
+    // #1152: the walk is between two requests of its own list: not now.
+    if (job.onAnswer !== undefined && this.walkFetching) return false;
     if (job.priority >= S2_READ_AHEAD_PRIORITY_EARLY) {
       return !ra.earlyStopped && ra.bufferedEarly < ra.maxBuffered;
     }
@@ -1345,6 +1402,13 @@ export class S2CitationSource {
           ra.buffered += 1;
           if (mode.gaveUp) ra.giveUpPending = true;
         }
+        if (value !== null && job.onAnswer !== undefined && !ra.closed) {
+          try {
+            job.onAnswer(typeof value.got === "string" ? null : value.got.refs);
+          } catch {
+            // Best effort: the walk does the work itself.
+          }
+        }
         return value;
       })();
       await job.result;
@@ -1391,9 +1455,11 @@ export class S2CitationSource {
       }
       this.kickReadAhead();
     }
+    this.walkFetching = true;
     try {
       return await this.fetchCiting(citing);
     } finally {
+      this.walkFetching = false;
       // A walk request may have reset (or raised) the give-up count.
       this.kickReadAhead();
     }
