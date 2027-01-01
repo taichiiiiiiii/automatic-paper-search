@@ -235,22 +235,31 @@ export async function fetchThemeRunStatus(
   }
 }
 
+export interface ThemeApiState {
+  /** The same KV switch the POST route enforces. */
+  accepting: boolean;
+  /** #1163: new themes can be read from the Worker before the site has them. */
+  freshOn: boolean;
+}
+
 /**
- * Whether the theme-request Worker is accepting requests right now
- * (`GET <apiBase>/api/health` -> `accepting`, the same KV switch the POST
- * route enforces). Fail closed: no API base, a network/CORS error, a
- * non-OK response, or anything but `accepting === true` all return
- * `false`, and the caller hides the request form (design doc 41 D1).
+ * The theme-request Worker's switches (`GET <apiBase>/api/health`). Fail
+ * closed: no API base, a network/CORS error, a non-OK response, or any other
+ * value than `accepting === true` / `theme_fresh === "on"` is `false`.
+ * Without `accepting` the caller hides the request form (design doc 41 D1).
  */
-export async function fetchThemeApiAccepting(apiBase: string | null | undefined): Promise<boolean> {
-  if (!apiBase) return false;
+export async function fetchThemeApiState(
+  apiBase: string | null | undefined,
+): Promise<ThemeApiState> {
+  const closed = { accepting: false, freshOn: false };
+  if (!apiBase) return closed;
   try {
     const res = await fetch(`${apiBase}/api/health`, { credentials: "omit", cache: "no-store" });
-    if (!res.ok) return false;
-    const data: unknown = await res.json();
-    return (data as { accepting?: unknown } | null)?.accepting === true;
+    if (!res.ok) return closed;
+    const data = (await res.json()) as { accepting?: unknown; theme_fresh?: unknown } | null;
+    return { accepting: data?.accepting === true, freshOn: data?.theme_fresh === "on" };
   } catch {
-    return false;
+    return closed;
   }
 }
 

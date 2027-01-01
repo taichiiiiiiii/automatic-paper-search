@@ -23,6 +23,10 @@ import { SLUG_RE } from "./themes-slug";
 export const FRESH_LOOKUP_TIMEOUT_MS = 3_000;
 /** The four files together (the largest lineage is about 1 MB). */
 export const FRESH_FILES_TIMEOUT_MS = 15_000;
+/** The page asks once more, this much later, when it got no usable answer. */
+export const FRESH_RETRY_MS = 1_000;
+/** Between the two "not there" answers that take a shown theme away. */
+export const FRESH_CONFIRM_MS = 4_000;
 /** The Worker knows no longer slug. */
 const MAX_SLUG_LENGTH = 64;
 
@@ -176,16 +180,21 @@ export async function loadFreshTheme(
 }
 
 /**
- * Whether a theme shown from the Worker was taken down meanwhile: the Worker
- * says it is not there, and the site does not list it either. The Worker also
- * stops answering once the site has the theme, which is no reason to disturb
- * the reader; no answer at all is not a takedown.
+ * For a tab that shows a theme from the Worker:
+ * - `on_site`: the site lists it by now (the Worker is not asked at all),
+ * - `gone`: the site does not, and the Worker said "not there" twice. It says
+ *   the same for a short failure of its own, so one answer is not enough to
+ *   take the page away from the reader,
+ * - `keep`: anything else, including no answer.
  */
-export async function freshThemeWasTakenDown(
+export async function recheckFreshTheme(
   apiBase: string | null | undefined,
   slug: string,
-): Promise<boolean> {
-  if ((await lookUpFreshTheme(apiBase, slug)).kind !== "none") return false;
+): Promise<"on_site" | "gone" | "keep"> {
   const site = await fetchThemesManifest({ cache: "no-store" });
-  return site.status === "ok" && !site.data.some((entry) => entry.slug === slug);
+  if (site.status !== "ok") return "keep";
+  if (site.data.some((entry) => entry.slug === slug)) return "on_site";
+  if ((await lookUpFreshTheme(apiBase, slug)).kind !== "none") return "keep";
+  await new Promise((resolve) => setTimeout(resolve, FRESH_CONFIRM_MS));
+  return (await lookUpFreshTheme(apiBase, slug)).kind === "none" ? "gone" : "keep";
 }

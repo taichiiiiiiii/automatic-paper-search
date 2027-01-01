@@ -735,7 +735,10 @@ describe("ThemesClient / PublicationNotice strongRelationCount wiring (#715)", (
       collections: [qualityRow("kd", tier)],
     });
     vi.spyOn(dataThemes, "fetchThemeArtifact").mockResolvedValue(ARTIFACT);
-    vi.spyOn(dataThemes, "fetchThemeApiAccepting").mockResolvedValue(false);
+    vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
+      accepting: false,
+      freshOn: false,
+    });
     vi.spyOn(themesFeed, "fetchThemeNewPapers").mockResolvedValue({
       window: { from: "2026-11-01", to: "2026-12-11" },
       minLineageCites: 2,

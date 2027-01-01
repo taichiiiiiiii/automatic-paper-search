@@ -16,10 +16,11 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { API_BASE, BASE_PATH } from "../../lib/config";
 import {
   fetchLineageQualityManifest,
-  fetchThemeApiAccepting,
+  fetchThemeApiState,
   fetchThemeArtifact,
   fetchThemeQualityRollup,
   fetchThemesManifest,
+  type ThemeApiState,
   themeFallbackReason,
   themeQualityRowMissing,
 } from "../../lib/data-themes";
@@ -33,10 +34,11 @@ import {
 } from "../../lib/themes-feed";
 import { dataDateOf } from "../../lib/themes-format";
 import {
+  FRESH_RETRY_MS,
   type FreshTheme,
   fetchFreshTheme,
-  freshThemeWasTakenDown,
   lookUpFreshTheme,
+  recheckFreshTheme,
 } from "../../lib/themes-fresh";
 import type { ThemeManifestEntry, ThemeQualityRollup } from "../../lib/themes-gallery";
 import { eligibleThemeManifest, pickDefaultSlug, safeDisplayCount } from "../../lib/themes-gallery";
@@ -111,18 +113,18 @@ function redirectToTheme(slug: string): void {
  * a paused/unreachable Worker shows a short notice instead of the form.
  */
 function ThemeRequestGate({ initialTheme }: { initialTheme?: string }) {
-  const [accepting, setAccepting] = useState<boolean | null>(null);
+  const [api, setApi] = useState<ThemeApiState | null>(null);
   useEffect(() => {
     let cancelled = false;
-    fetchThemeApiAccepting(API_BASE).then((ok) => {
-      if (!cancelled) setAccepting(ok);
+    fetchThemeApiState(API_BASE).then((now) => {
+      if (!cancelled) setApi(now);
     });
     return () => {
       cancelled = true;
     };
   }, []);
-  if (accepting === null) return null;
-  if (!accepting) {
+  if (api === null) return null;
+  if (!api.accepting) {
     return (
       <p className="mt-4 text-sm text-ink-subtle" data-theme-request="closed">
         現在、新しいテーマの受付を停止しています。
@@ -137,8 +139,29 @@ function ThemeRequestGate({ initialTheme }: { initialTheme?: string }) {
         </p>
       }
     >
-      <ThemeRequestForm onReady={redirectToTheme} initialTheme={initialTheme} />
+      <ThemeRequestForm
+        onReady={redirectToTheme}
+        initialTheme={initialTheme}
+        freshOn={api.freshOn}
+      />
     </Suspense>
+  );
+}
+
+/** #1163: always in the page and filled afterwards, so that the text is
+ * announced when it comes. Empty (and invisible) for every other theme. */
+function FreshNote({ fresh }: { fresh: boolean }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => setShown(fresh), [fresh]);
+  return (
+    <p
+      role="status"
+      className={shown ? "mt-2 text-sm text-ink-muted" : "sr-only"}
+      data-theme-fresh={shown ? "" : undefined}
+    >
+      {shown &&
+        "公開されたばかりのテーマです。ほかの画面の一覧や検索には、数分後に載る見込みです。"}
+    </p>
   );
 }
 
@@ -248,8 +271,11 @@ export function ThemesClient() {
       if (document.visibilityState !== "visible") return;
       if (Date.now() - checkedAt < FRESH_RECHECK_MS) return;
       checkedAt = Date.now();
-      const gone = await freshThemeWasTakenDown(API_BASE, slug);
-      if (gone && !cancelled) setReload((n) => n + 1);
+      const now = await recheckFreshTheme(API_BASE, slug);
+      if (cancelled) return;
+      if (now === "gone") setReload((n) => n + 1);
+      // Only the note goes; what the reader has open stays as it is.
+      if (now === "on_site") setState((s) => (s.phase === "ready" ? { ...s, fresh: false } : s));
     }
     const onReturn = () => void recheck(freshSlug);
     document.addEventListener("visibilitychange", onReturn);
@@ -294,7 +320,7 @@ export function ThemesClient() {
         return;
       }
       // #1163: the site has no trace of the requested theme, so ask the
-      // Worker once whether it was published just now. This runs beside the
+      // Worker whether it was published just now. This runs beside the
       // substitute theme's load: "not there" (also the answer while the
       // feature is off) or no answer never delays the notice below.
       let freshFound = false;
@@ -320,7 +346,14 @@ export function ThemesClient() {
       };
       const freshDone = missing
         ? (async () => {
-            const found = await lookUpFreshTheme(API_BASE, missing);
+            let found = await lookUpFreshTheme(API_BASE, missing);
+            if (found.kind === "unknown") {
+              // No usable answer (never "not there"): once more, because the
+              // waiting page may just have sent the reader here.
+              await new Promise((resolve) => setTimeout(resolve, FRESH_RETRY_MS));
+              if (cancelled) return;
+              found = await lookUpFreshTheme(API_BASE, missing);
+            }
             if (cancelled || found.kind !== "fresh" || !API_BASE) return;
             freshFound = true;
             const theme = await fetchFreshTheme(API_BASE, missing, found.files);
@@ -561,11 +594,7 @@ export function ThemesClient() {
             />
           </div>
         )}
-        {fresh && (
-          <p role="status" className="mt-2 text-sm text-ink-muted" data-theme-fresh>
-            公開されたばかりのテーマです。ほかの画面の一覧や検索には、数分後に載る見込みです。
-          </p>
-        )}
+        <FreshNote fresh={fresh} />
         <p className="mt-2 text-sm text-ink-muted" data-theme-stats>
           {stats.join("・")}
           <span

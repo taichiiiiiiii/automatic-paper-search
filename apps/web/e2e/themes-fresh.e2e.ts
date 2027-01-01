@@ -63,7 +63,9 @@ test("with the Worker's switch off the pages are as before", async ({ page }) =>
 test("the waiting page moves to the lineage before the site has it", async ({ page }) => {
   test.skip(!fresh, "no unaudited theme is published");
   await freshThemeOn(page, fresh!.slug);
-  await page.route(`${API_ORIGIN}/api/health`, (route) => answerJson(route, { accepting: true }));
+  await page.route(`${API_ORIGIN}/api/health`, (route) =>
+    answerJson(route, { accepting: true, theme_fresh: "on" }),
+  );
   await page.route(`${API_ORIGIN}/api/themes`, (route) =>
     answerJson(route, {
       ok: true,

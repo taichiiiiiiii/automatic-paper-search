@@ -9,8 +9,10 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemesClient } from "../../components/themes/ThemesClient";
 import {
+  FRESH_CONFIRM_MS,
   FRESH_FILES_TIMEOUT_MS,
   FRESH_LOOKUP_TIMEOUT_MS,
+  FRESH_RETRY_MS,
   fetchFreshTheme,
   lookUpFreshTheme,
 } from "../../lib/themes-fresh";
@@ -262,8 +264,19 @@ async function expectFresh() {
 }
 
 describe("#1163: nothing to show from the Worker = the page as before", () => {
+  it("the switch is off: the same notice, after one request and no second", async () => {
+    world.lookup = () => json(NOT_THERE);
+    render(<ThemesClient />);
+    await expectSubstitute();
+    await settle(FRESH_RETRY_MS + 300);
+    expect(asked()).toEqual([LOOKUP]);
+    await expectSubstitute();
+    // The status region is there for the swap, but says and shows nothing.
+    const empty = [...document.querySelectorAll("header [role='status']")];
+    expect(empty.map((el) => [el.textContent, el.className])).toEqual([["", "sr-only"]]);
+  });
+
   it.each<[string, () => Response | Promise<Response>]>([
-    ["the switch is off", () => json(NOT_THERE)],
     ["an older Worker (404)", () => new Response("404 Not Found", { status: 404 })],
     ["a CORS refusal or no network", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["no answer at all", () => new Promise<Response>(() => {})],
@@ -271,15 +284,20 @@ describe("#1163: nothing to show from the Worker = the page as before", () => {
     ["an unknown shape", () => json({ ok: true })],
     ["another theme", () => json(found({ slug: "gnn" }))],
     ["a malformed hash", () => json(found({ files: { manifest: { sha256: "x", size: 1 } } }))],
-  ])("%s: the same notice, after one request", async (_name, answer) => {
-    world.lookup = answer;
-    render(<ThemesClient />);
-    // waitFor gives up after 1 s, so "no answer" (limit 3 s) proves no delay.
-    await expectSubstitute();
-    await settle();
-    expect(asked()).toEqual([LOOKUP]);
-    await expectSubstitute();
-  });
+  ])(
+    "%s: the same notice at once, and one more try",
+    { timeout: 15_000 },
+    async (_name, answer) => {
+      world.lookup = answer;
+      render(<ThemesClient />);
+      // waitFor gives up after 1 s, so "no answer" (limit 3 s) proves no delay.
+      await expectSubstitute();
+      await waitFor(() => expect(asked()).toHaveLength(2), { timeout: 6_000 });
+      await settle(FRESH_RETRY_MS + 300);
+      expect(asked()).toEqual([LOOKUP, LOOKUP]);
+      await expectSubstitute();
+    },
+  );
 
   it("refuses an oversized file before asking for it", async () => {
     const answer = found();
@@ -287,8 +305,9 @@ describe("#1163: nothing to show from the Worker = the page as before", () => {
     world.lookup = () => json(answer);
     render(<ThemesClient />);
     await expectSubstitute();
+    await waitFor(() => expect(asked()).toHaveLength(2), { timeout: 3_000 });
     await settle();
-    expect(asked()).toEqual([LOOKUP]);
+    expect(asked()).toEqual([LOOKUP, LOOKUP]);
   });
 });
 
@@ -471,36 +490,136 @@ describe("#1163: timing and moving around", () => {
     expect(screen.queryByTitle("New Theme")).toBeNull();
   });
 
-  it.each<[string, number, () => void, boolean]>([
-    ["taken down", 61_000, () => {}, true],
-    ["asked a moment ago", 30_000, () => {}, false],
-    [
-      "on the site by now",
-      61_000,
-      () => {
-        world.site["/themes/themes-manifest.json"] = world.files.manifest;
-      },
-      false,
-    ],
+  it("one lost answer does not hide the theme", async () => {
+    world.lookup = () => {
+      world.lookup = () => json(found());
+      return Promise.reject(new TypeError("Failed to fetch"));
+    };
+    render(<ThemesClient />);
+    await expectSubstitute();
+    await waitFor(() => expect(note()).not.toBeNull(), { timeout: 3_000 });
+    await expectFresh();
+    expect(asked().filter((url) => url === LOOKUP)).toHaveLength(2);
+  });
+
+  it("does not ask again for a reader who has left", async () => {
+    world.lookup = () => Promise.reject(new TypeError("Failed to fetch"));
+    const view = render(<ThemesClient />);
+    await expectSubstitute();
+    open("theme=gnn");
+    view.rerender(<ThemesClient />);
+    await settle(FRESH_RETRY_MS + 300);
+    expect(asked()).toEqual([LOOKUP]);
+  });
+
+  it("leaving while the files load: they do not pull the reader back", async () => {
+    const slow = gate();
+    world.file = async (name) => {
+      await slow.opened;
+      return new Response(world.files[name], { status: 200 });
+    };
+    const view = render(<ThemesClient />);
+    await waitFor(() => expect(asked()).toHaveLength(5));
+    open("theme=gnn");
+    view.rerender(<ThemesClient />);
+    await screen.findByRole("heading", { level: 1 });
+    await slow.release();
+    await settle(100);
+    expect(heading()).toContain("Graph Neural Network");
+    expect(note()).toBeNull();
+    expect(screen.queryByTitle("New Theme")).toBeNull();
+  });
+
+  /** The reader comes back to the tab `later` ms after the theme was shown. */
+  async function comeBack(later = 61_000) {
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now + later);
+    calls = [];
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await settle(60);
+  }
+  const LIST = "/themes/themes-manifest.json";
+  const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+
+  it("coming back: taken away only after a second 'not there'", { timeout: 15_000 }, async () => {
+    render(<ThemesClient />);
+    await expectFresh();
+    world.lookup = () => json(NOT_THERE);
+    await comeBack();
+    expect(calls).toEqual([LIST, LOOKUP]);
+    await expectFresh();
+    await settle(FRESH_CONFIRM_MS + 100);
+    await expectSubstitute();
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ["there again", () => json(found())],
+    ["no answer", lost],
+  ])("coming back: one 'not there', then %s: it stays", { timeout: 15_000 }, async (_n, second) => {
+    render(<ThemesClient />);
+    await expectFresh();
+    world.lookup = () => {
+      world.lookup = second;
+      return json(NOT_THERE);
+    };
+    await comeBack();
+    await settle(FRESH_CONFIRM_MS + 100);
+    expect(calls).toEqual([LIST, LOOKUP, LOOKUP]);
+    await expectFresh();
+  });
+
+  it.each<[string, number, () => void, string[]]>([
+    ["a moment ago", 30_000, () => {}, []],
     [
       "no answer",
       61_000,
       () => {
-        world.lookup = () => Promise.reject(new TypeError("Failed to fetch"));
+        world.lookup = lost;
       },
-      false,
+      [LIST, LOOKUP],
     ],
-  ])("coming back to the tab, %s", async (_name, later, change, gone) => {
+    [
+      "the site's list cannot be read",
+      61_000,
+      () => {
+        delete world.site[LIST];
+      },
+      [LIST],
+    ],
+  ])("coming back, %s: it stays", async (_name, later, change, expected) => {
     render(<ThemesClient />);
     await expectFresh();
-    const now = Date.now();
-    vi.spyOn(Date, "now").mockImplementation(() => now + later);
     world.lookup = () => json(NOT_THERE);
     change();
-    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
-    await settle(60);
-    if (gone) await expectSubstitute();
-    else await expectFresh();
+    await comeBack(later);
+    expect(calls).toEqual(expected);
+    await expectFresh();
+  });
+
+  it("coming back when the site has it: only the note goes, and nobody is asked again", async () => {
+    render(<ThemesClient />);
+    await expectFresh();
+    const tree = document.querySelector("svg[data-zoom]");
+    expect(tree).not.toBeNull();
+    world.site[LIST] = world.files.manifest;
+    await comeBack();
+    expect(calls).toEqual([LIST]);
+    expect(note()).toBeNull();
+    expect(heading()).toContain("New Theme");
+    expect(document.querySelector("svg[data-zoom]")).toBe(tree);
+    await comeBack(200_000);
+    expect(calls).toEqual([]);
+  });
+
+  it("the note fills a status region that was already in the page", async () => {
+    const slow = gate();
+    world.lookup = () => slow.opened.then(() => json(found()));
+    render(<ThemesClient />);
+    await expectSubstitute();
+    const region = document.querySelector("header [role='status']");
+    await slow.release();
+    await expectFresh();
+    expect(note()).toBe(region);
   });
 });
 

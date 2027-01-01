@@ -5,6 +5,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { ThemeRequestForm } from "../../components/themes/ThemeRequestForm";
+import { ThemesClient } from "../../components/themes/ThemesClient";
 import * as dataThemes from "../../lib/data-themes";
 import * as themesFresh from "../../lib/themes-fresh";
 import {
@@ -19,6 +20,8 @@ vi.mock("../../lib/config", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/config")>();
   return { ...actual, API_BASE: "https://api.example.test" };
 });
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("") }));
 
 const ROUND = POLL_INTERVAL_MS * 2;
 const THEME = { entry: { slug: "theme-a" } } as unknown as themesFresh.FreshTheme;
@@ -51,7 +54,7 @@ const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeA
 const step = () => document.querySelector("li.font-medium")?.getAttribute("data-step") ?? null;
 const statusReads = () => vi.mocked(dataThemes.fetchThemeRunStatus).mock.calls.length;
 
-async function start() {
+async function start(freshOn?: boolean, page?: () => Promise<void>) {
   vi.stubGlobal(
     "fetch",
     vi.fn(
@@ -67,7 +70,8 @@ async function start() {
     ),
   );
   const onReady = vi.fn();
-  render(<ThemeRequestForm onReady={onReady} />);
+  if (page) await page();
+  else render(<ThemeRequestForm onReady={onReady} freshOn={freshOn} />);
   fireEvent.change(screen.getByLabelText(/テーマを依頼する/), { target: { value: "Theme A" } });
   fireEvent.click(screen.getByRole("button", { name: "依頼する" }));
   await pass(ROUND + 50);
@@ -75,14 +79,17 @@ async function start() {
 }
 
 describe("#1163: the waiting page", () => {
-  it("without the mark it never asks for the theme, and polls as often as before", async () => {
-    const onReady = await start();
-    await pass(ROUND * 6);
-    expect(step()).toBe("publish");
-    expect(load).not.toHaveBeenCalled();
-    expect(statusReads()).toBe(7);
-    expect(onReady).not.toHaveBeenCalled();
-  });
+  it.each([undefined, false])(
+    "without the mark it never asks for the theme, and polls as often as before (switch %s)",
+    async (freshOn) => {
+      const onReady = await start(freshOn);
+      await pass(ROUND * 6);
+      expect(step()).toBe("publish");
+      expect(load).not.toHaveBeenCalled();
+      expect(statusReads()).toBe(7);
+      expect(onReady).not.toHaveBeenCalled();
+    },
+  );
 
   it("with the mark it checks the theme, announces the last step and opens it once", async () => {
     const onReady = await start();
@@ -139,6 +146,61 @@ describe("#1163: the waiting page", () => {
     const onReady = await start();
     expect(onReady).toHaveBeenCalledTimes(1);
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it("the site lists it but its quality row is not there yet: keeps waiting", async () => {
+    answer = publishing({ fresh: true });
+    load.mockResolvedValue(THEME);
+    vi.mocked(dataThemes.fetchThemesManifest).mockResolvedValue({
+      status: "ok",
+      data: [{ slug: "theme-a" }],
+    });
+    const quality = vi.spyOn(dataThemes, "pollThemeQualityOutcome").mockResolvedValue("pending");
+    const onReady = await start(true);
+    await pass(ROUND * 2);
+    expect(load).not.toHaveBeenCalled();
+    expect(onReady).not.toHaveBeenCalled();
+    expect(step()).toBe("publish");
+    quality.mockResolvedValue("ready");
+    await pass(POLL_INTERVAL_MS + 800);
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("switch on: asks every round in the publish step, as before in the others", async () => {
+    answer = publishing({ stage: "check" });
+    await start(true);
+    await pass(ROUND * 2); // 30 s: read at 5, 15 and 25 s
+    expect(statusReads()).toBe(3);
+    answer = publishing();
+    await pass(ROUND * 2); // 50 s: at 35 (now publishing), 40, 45 and 50 s
+    expect(statusReads()).toBe(7);
+  });
+
+  it("switch on: back to the old pace once it has given up on the Worker", async () => {
+    answer = publishing({ fresh: true });
+    await start(true);
+    await pass(ROUND * 6); // 70 s: at 5, 10, 15 s, then 25, 35, 45, 55 and 65 s
+    expect(load).toHaveBeenCalledTimes(FRESH_MAX_TRIES);
+    expect(statusReads()).toBe(8);
+  });
+
+  it.each([
+    [true, 2],
+    [false, 1],
+  ])("the page hands the switch it read with the form on (%s)", async (freshOn, reads) => {
+    vi.spyOn(dataThemes, "fetchThemeQualityRollup").mockResolvedValue({});
+    vi.spyOn(dataThemes, "fetchLineageQualityManifest").mockResolvedValue(null);
+    const health = vi
+      .spyOn(dataThemes, "fetchThemeApiState")
+      .mockResolvedValue({ accepting: true, freshOn });
+    await start(undefined, async () => {
+      render(<ThemesClient />);
+      await pass(0);
+      await act(async () => void (await vi.dynamicImportSettled()));
+      await pass(0);
+    });
+    expect(statusReads()).toBe(reads);
+    expect(health).toHaveBeenCalledTimes(1);
   });
 
   it("closing the panel during the check opens nothing", async () => {

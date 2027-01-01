@@ -116,7 +116,10 @@ function mockData(
     collections: [row("gnn", "Graph Neural Network"), row("moe", "Mixture of Experts")],
   });
   vi.spyOn(dataThemes, "fetchThemeArtifact").mockResolvedValue(ARTIFACT);
-  vi.spyOn(dataThemes, "fetchThemeApiAccepting").mockResolvedValue(false);
+  vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
+    accepting: false,
+    freshOn: false,
+  });
   vi.spyOn(themesFeed, "fetchThemeNewPapers").mockResolvedValue({
     window: { from: "2026-07-01", to: "2026-10-01" },
     minLineageCites: 2,

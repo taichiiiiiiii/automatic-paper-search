@@ -125,10 +125,14 @@ type FormStatus =
 export function ThemeRequestForm({
   onReady,
   initialTheme = "",
+  freshOn = false,
 }: {
   onReady: (slug: string) => void;
   /** Pre-fills the input (#521 U17); validated only on submit, never sent by itself. */
   initialTheme?: string;
+  /** #1163: the Worker may say that the theme can be read from it, so ask for
+   * the status every round in the publish step. Otherwise every second one. */
+  freshOn?: boolean;
 }) {
   const [rawInput, setRawInput] = useState(initialTheme);
   const [status, setStatus] = useState<FormStatus>({ kind: "idle" });
@@ -222,6 +226,7 @@ export function ThemeRequestForm({
       let rebuilding = false;
       let stopped = false;
       let freshTries = 0;
+      let publishing = false;
       const openTheme = async () => {
         advanceStep(token, "ready");
         await new Promise((resolve) => setTimeout(resolve, 800));
@@ -234,12 +239,15 @@ export function ThemeRequestForm({
           setFailure(token, { ...POLL_TIMEOUT_FAILURE });
           return;
         }
+        // The site lists the theme: its page then asks the site only (#1163).
+        let listed = false;
         try {
           const manifestResult = await fetchThemesManifest({ cache: "no-store" });
           if (runTokenRef.current !== token) return;
           if (manifestResult.status === "ok") {
             consecutiveFailures = 0;
             if (manifestResult.data.some((e) => e.slug === slug)) {
+              listed = true;
               const outcome = await pollThemeQualityOutcome(slug);
               if (runTokenRef.current !== token) return;
               if (outcome === "ready") {
@@ -263,7 +271,8 @@ export function ThemeRequestForm({
           prev ? { ...prev, networkWarning: consecutiveFailures >= POLL_FAILURE_THRESHOLD } : prev,
         );
         pollIter++;
-        if (pollIter % STATUS_CHECK_INTERVAL_POLLS === 0) {
+        const everyRound = freshOn && publishing && freshTries < FRESH_MAX_TRIES;
+        if (everyRound || pollIter % STATUS_CHECK_INTERVAL_POLLS === 0) {
           const answer = await fetchThemeRunStatus(API_BASE, requestId);
           if (runTokenRef.current !== token) return;
           const own = isOwnRecord(answer);
@@ -286,13 +295,14 @@ export function ThemeRequestForm({
           }
           // #457: the real stage of the run drives the bar (never backwards).
           const real = stepForStage(run?.stage);
+          if (real !== null) publishing = real === "publish";
           if (real !== null) advanceStepForward(token, real);
           const fail = failureFromRun(run);
           if (fail) {
             setFailure(token, { title: fail.title, message: fail.message, runUrl: fail.runUrl });
             return;
           }
-          if (run?.fresh === true && freshTries < FRESH_MAX_TRIES) {
+          if (run?.fresh === true && !listed && freshTries < FRESH_MAX_TRIES) {
             freshTries++;
             const shown = await loadFreshTheme(API_BASE, slug);
             if (runTokenRef.current !== token) return;
@@ -305,7 +315,7 @@ export function ThemeRequestForm({
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
       }
     },
-    [advanceStep, advanceStepForward, onReady, setEnd, setFailure, setNotice],
+    [advanceStep, advanceStepForward, freshOn, onReady, setEnd, setFailure, setNotice],
   );
 
   const startProgress = useCallback(
