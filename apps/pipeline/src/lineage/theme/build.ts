@@ -1206,6 +1206,7 @@ async function buildThemeLineageLogged(
         tallyFailures: crossStats?.failed ?? 0,
         datasetNodeIds,
         arxivMaxFetches: deps.influentialClassicsArxivMaxFetches ?? 0,
+        authorsById: bfsResult.authorsById,
         versionMerges: bfsResult.versionMerges,
         crossNode: { deps: netDeps, completeness, crossref },
       });
