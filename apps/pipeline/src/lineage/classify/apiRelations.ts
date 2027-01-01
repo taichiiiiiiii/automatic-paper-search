@@ -487,8 +487,10 @@ interface SentenceCandidate {
   /** #588 type 5: the scope sentence's object is what the while-clause
    * names ({@link scopeSharesObject}); without it the pair is not a build-on. */
   scopeShared?: boolean;
-  /** #1123: a targeted contrast that states no difference of method
-   * ({@link onlyEvaluationDataDiffers}, {@link onlyInabilityStated}). */
+  /** #1123: a targeted contrast that states no difference of method from the
+   * cited paper ({@link onlyEvaluationDataDiffers}, {@link onlyInabilityStated},
+   * {@link onlyObservationDiffers}, {@link contrastPartyUncited}), or a
+   * contrast with another, named work ({@link contrastNamesOtherWork}). */
   notMethod?: boolean;
 }
 
@@ -906,9 +908,10 @@ const CONTRAST_OPENER =
   /\b(?:in\s+contrast\s+(?:to|with)|unlike|as\s+opposed\s+to|different\s+from)\b/i;
 
 /** #1123: things a paper is evaluated on. Not “training data”: that can be
- * the method itself. */
+ * the method itself. Nor a bare “split”: it can be a part of the network
+ * (“our channel split”), so it needs a data word right before it. */
 const EVALUATION_ASSET =
-  "(?:data\\s?sets?|benchmarks?|corpus|corpora|splits?|(?:test|validation|evaluation|development|dev)\\s+(?:sets?|data|protocols?|metrics?))";
+  "(?:data\\s?sets?|benchmarks?|corpus|corpora|(?:(?:data(?:\\s?set)?|train(?:ing)?|test|val(?:idation)?|dev(?:elopment)?|evaluation)[\\s/-]+)+splits?|(?:test|validation|evaluation|development|dev)\\s+(?:sets?|data|protocols?|metrics?))";
 /** #1123: “the freebase part of our data set is built by ourselves, different
  * from the ones in X”: the evaluation asset is the subject of the contrast,
  * and what it differs from is another asset. */
@@ -922,6 +925,9 @@ const EVALUATION_ASSET_DIFFERS = new RegExp(
  * compare our results”. */
 const NOT_COMPARABLE =
   /\b(?:(?:cannot|can\s+not|could\s+not|should\s+not)\s+(?:be\s+)?(?:directly\s+|fairly\s+)?compared?|not\s+(?:be\s+)?(?:directly\s+|strictly\s+)?(?:comparable|compared))\b/i;
+/** #1123: where another clause may begin. */
+const CLAUSE_BREAK =
+  /[,;:]|\.\s+(?=\S)|\b(?:and|so|as|because|since|in\s+that|by\s+(?=\w+ing\b))\b/i;
 /** #1123: words that say, or may say, that something else differs too. */
 const OTHER_DIFFERENCE = /\b(?:while|whereas|instead|rather|but|however|moreover|also)\b/i;
 
@@ -931,7 +937,9 @@ const OTHER_DIFFERENCE = /\b(?:while|whereas|instead|rather|but|however|moreover
  * set is built by ourselves, different from the ones in (Wang et al. 2014), the
  * evaluation results cannot be compared directly …”). Not when the sentence
  * says more: a method noun, a second contrast, a first-person clause, or any
- * further clause that is not about the results being incomparable.
+ * further clause, before or after, that is not itself about the results being
+ * incomparable (“… in that entities are projected, so the results are not
+ * comparable”).
  */
 function onlyEvaluationDataDiffers(flat: string): boolean {
   const text = flat.replace(/\([^()]*\)|\[[^[\]]*\]/g, " ");
@@ -941,7 +949,11 @@ function onlyEvaluationDataDiffers(flat: string): boolean {
   const others = `${text.slice(0, m.index)} ${rest.replace(/\bwe\s+(?=(?:cannot|can\s+not|could\s+not)\b)/gi, " ")}`;
   if (anyMatch(CONTRAST_PATTERNS, others) || OTHER_DIFFERENCE.test(others)) return false;
   if (/\bwe\b/i.test(others)) return false;
-  return !/[,;:]|\.\s+\S|\b(?:and|so|as|because|since)\b/i.test(rest) || NOT_COMPARABLE.test(rest);
+  // A connective that opens the sentence (“Since the … of our data set …”) is
+  // not a clause of its own; the first piece of `rest` ends the object.
+  const before = text.slice(0, m.index).split(CLAUSE_BREAK).slice(0, -1);
+  const after = rest.split(CLAUSE_BREAK).slice(1);
+  return [...before, ...after].every((c) => !/\p{L}/u.test(c) || NOT_COMPARABLE.test(c));
 }
 
 /** #1123: “While we do not have the computational resources … to run the full
@@ -951,9 +963,14 @@ const WHILE_UNABLE =
   /^\s*(?:while|whereas)\s+we\s+(?:(?:do|did)\s+not\s+have|lack(?:ed)?|cannot|can\s+not|could\s+not|(?:are|were)\s+(?:unable|not\s+able)\s+to)\b([^,;]{0,200}),\s*(we\b.*)$/i;
 const RUN_AN_EXPERIMENT =
   /\b(?:run|re-?run|reproduce|replicate|repeat|perform|conduct|carry\s+out)\s+(?:[\w-]+\s+){0,4}?(?:experiments?|evaluations?|stud(?:y|ies)|results?)\b/i;
-/** #1123: the main clause only says what the authors think of their results. */
+/** #1123: the main clause only says what the authors think of their results
+ * (“this is a promising result”, “our first findings”). */
 const OPINION_ON_RESULTS =
-  /^we\s+(?:still\s+|nevertheless\s+)?(?:believe|think|expect|hope)\s+(?:that\s+)?(?:this|these|our|the)\s+(?:[\w-]+\s+){0,5}?(?:results?|findings?|experiments?|evaluations?|evidence|conclusions?)\b/i;
+  /^we\s+(?:still\s+|nevertheless\s+)?(?:believe|think|expect|hope)\s+(?:that\s+)?(?:this|these|our|the)\s+(?:(?:is|are)\s+)?(?:(?:a|an|the|our)\s+)?(?:(?!(?:gives?|yields?|achieves?|produces?|gets?|reaches|improves?|has|have)\b)[\w-]+\s+){0,2}?(?:results?|findings?|experiments?|evaluations?|evidence|conclusions?)\b/i;
+/** #1123: what follows is what the results say, which can be about the method
+ * (“… this result shows that sharing weights is enough”). */
+const RESULTS_SAY =
+  /\b(?:show(?:s|n|ed|ing)?|suggest\w*|indicat\w*|demonstrat\w*|prov(?:e|es|ed|ing)|confirm\w*|reveal\w*|impl(?:y|ies|ied|ying)|support\w*|means?|establish\w*|illustrat\w*|highlight\w*|validat\w*|favou?r\w*|justif\w*|that|due\s+to|because|by\s+\w+ing)\b/i;
 
 /**
  * #1123: the sentence states only that the authors could not run an experiment
@@ -966,7 +983,8 @@ function onlyInabilityStated(flat: string): boolean {
   const main = m[2] ?? "";
   const opinion = OPINION_ON_RESULTS.exec(main);
   if (opinion === null || anyMatch(CONTRAST_PATTERNS, flat) || REPLACE_CUE.test(flat)) return false;
-  return !/\b(?:we|our|ours)\b/i.test(main.slice(opinion[0].length));
+  const rest = main.slice(opinion[0].length);
+  return !/\b(?:we|our|ours)\b/i.test(rest) && !RESULTS_SAY.test(rest);
 }
 
 /** Index of the first comma outside brackets, or -1. */
@@ -1001,6 +1019,98 @@ function contrastAimedElsewhere(sentence: string, id: CitedIdentity): boolean {
   if (a === null) return false;
   const after = main.slice(a.index + a[0].length, a.index + a[0].length + 60);
   return spanMentionsCited(after, sentence, id);
+}
+
+/** #1123: “<cue> <party>, we / our …”, the parts of a sentence whose only
+ * contrast cue opens a clause; `null` for any other sentence. `main` runs to
+ * the end of its clause, `rest` to the end of the text. */
+function openedContrast(
+  flat: string,
+): { before: string; party: string; main: string; rest: string } | null {
+  const cues = CONTRAST_PATTERNS.flatMap((p) => [...flat.matchAll(new RegExp(p.source, "gi"))]);
+  const m = CONTRAST_OPENER.exec(flat);
+  if (m === null || cues.length !== 1) return null;
+  const before = flat.slice(0, m.index);
+  if (!/(?:^|[.;:]\s)[^\p{L}]*(?:\p{L}+,\s+)?$/u.test(before)) return null;
+  const tail = flat.slice(m.index + m[0].length);
+  const comma = topLevelComma(tail);
+  if (comma < 0) return null;
+  const rest = tail.slice(comma + 1).trim();
+  if (!/^(?:we|our)\b/i.test(rest)) return null;
+  const stop = rest.search(/[.;](?:\s|$)/);
+  return {
+    before,
+    party: tail.slice(0, comma),
+    main: stop >= 0 ? rest.slice(0, stop) : rest,
+    rest,
+  };
+}
+
+/** #1123: a described kind of work, in the plural (“self-rewarding methods
+ * that …”). Not other works in general or works the text already spoke of
+ * (“previous works”, “such clipping methods”): the cited paper can be one. */
+const KIND_OF_WORK =
+  /^\s*(?:(?!(?:the|all|most|many|some|several|such|previous|prior|existing|earlier|related|past|recent|other|current|traditional|conventional|standard|common|typical|vanilla|original|classic(?:al)?)\b)[\w-]+\s+){1,4}?(?:methods|approaches|works|techniques|algorithms|frameworks|strategies)\b/i;
+/** #1123: a part the citing method takes, with its citation right after it:
+ * “from the clip-high trick (Yu et al., 2025)”. The noun has to be a part of a
+ * method: “from the feature map [12]” does not say what [12] is cited for. */
+const TAKEN_PART =
+  /\b(?:from|using|via|following|adopt\w*|borrow\w*|tak(?:e|es|ing))\s+the\s+(?:[\w-]+\s+){0,4}?(?:tricks?|techniques?|mechanisms?|modules?|schemes?|strateg(?:y|ies)|loss(?:es)?|objectives?|regulari[sz](?:er|ation)|bonus|optimi[sz]er|algorithms?|procedure|recipe|formulation|parameteri[sz]ation)\s*(?:\([^()]*\)|\[[^\][]*\])/gi;
+/** #1123: the main clause says what is not done, done instead, changed or
+ * compared: that can be the cited work's way. */
+const NOT_THE_CITED_WAY =
+  /n['’]t\b|\b(?:not|no|never|neither|nor|none|cannot|without|instead|rather|than|while|whereas|but|however|although|though|despite|yet|replac\w*|avoid\w*|remov\w*|drop\w*|discard\w*|eliminat\w*|omit\w*|skip\w*|abandon\w*|bypass\w*|circumvent\w*|forgo\w*|relax\w*|simplif\w*|reduc\w*|modif\w*|chang\w*|improv\w*|overcom\w*|address\w*|differ\w*|contrast\w*|contrary|compar\w*|outperform\w*)\b/i;
+
+/**
+ * #1123 (RLPR ← DAPO): “In contrast to self-rewarding methods …, our approach
+ * builds …, yielding … from the clip-high trick (Yu et al., 2025)”. The party
+ * of the contrast is a described kind of work without a citation
+ * ({@link KIND_OF_WORK}); the cited paper is the source of a part the citing
+ * method takes ({@link TAKEN_PART}). Both have to be said: authors often cite
+ * the contrasted work at the end of the sentence (“In contrast to two-stage
+ * detectors, our network predicts all boxes in a single pass [3]”). Stays a
+ * contrast when the party may be the cited work all the same (a name, a word
+ * of its title, or its title is unknown), and when the main clause says what
+ * is not done or done differently (“… instead of using the clip-high trick”).
+ */
+function contrastPartyUncited(flat: string, id: CitedIdentity): boolean {
+  const p = openedContrast(flat);
+  if (p === null || !id.title) return false;
+  if (citationTargetCount(p.before) > 0 || spanMentionsCited(p.before, flat, id)) return false;
+  if (citationTargetCount(p.party) > 0 || spanMentionsCited(p.party, flat, id)) return false;
+  if (/\p{Lu}/u.test(p.party) || !KIND_OF_WORK.test(p.party)) return false;
+  const title = new Set(scopeStems(id.title));
+  if (scopeStems(p.party).some((w) => title.has(w))) return false;
+  if (NOT_THE_CITED_WAY.test(p.rest)) return false;
+  return [...p.main.matchAll(TAKEN_PART)].some((m) => spanMentionsCited(m[0], flat, id));
+}
+
+/** #1123: “we observe …”, “we find …”; group 1 = what is observed. */
+const WE_OBSERVE =
+  /^we\s+(?:(?:do|did)\s+not\s+)?(?:(?:also|still|generally|consistently|empirically|only)\s+)?(?:observed?|noticed?|find|found)\b(.*)$/is;
+/** #1123: what is observed is a measured effect: “no significant CoT length
+ * growth”, “a drop in accuracy”, “that the length … stays the same”. */
+const OBSERVED_EFFECT =
+  /^\s*(?:(?:no|little|an?)\s+(?:[\w-]+\s+){0,4}?(?:growth|increase|decrease|drop|decline|change|difference|degradation|gain|gap|correlation)\b|that\s+the\s+(?:[\w-]+\s+){0,2}?(?:length|accuracy|performance|number|rate|error|entropy|score|gap|size|quality|diversity|variance)\s+(?:[\w-]+\s+){0,6}?(?:stays?|remains?|grows?|increases?|decreases?)\b)/i;
+/** #1123: the observation is about, or leads to, something the authors do. */
+const OBSERVED_CHOICE =
+  /\b(?:we|our|so|thus|therefore|hence|which|but|while|whereas|by|via|when|if|with|without|from|after|using|uses?|used|appl(?:y|ies|ied|ying)|adopt\w*|employ\w*|replac\w*|remov\w*|add(?:s|ed|ing)?|dropp(?:ed|ing)|fr(?:eez|oz)\w*|shar(?:e|es|ed|ing)|skip\w*|omit\w*|(?:un)?necessary|redundant|enough|suffic\w*)\b/i;
+
+/**
+ * #1123 (d1 ← DeepSeek-R1): “Unlike AR models like DeepSeek R1 [17], we observe
+ * no significant CoT length growth post-RL training”: what differs is what was
+ * measured, not the method. Only for a measured effect ({@link
+ * OBSERVED_EFFECT}): “we find that a cold-start stage can be skipped” and “we
+ * observe only partial states” state a method or a setting. Stays a contrast
+ * when the clause may also state a method (a method noun, a choice) or is not
+ * the last one.
+ */
+function onlyObservationDiffers(flat: string, id: CitedIdentity): boolean {
+  const p = openedContrast(flat);
+  if (p === null || !spanMentionsCited(p.party, flat, id)) return false;
+  if (/\p{L}/u.test(p.rest.slice(p.main.length))) return false;
+  const what = WE_OBSERVE.exec(p.main)?.[1] ?? "";
+  return OBSERVED_EFFECT.test(what) && !OBSERVED_CHOICE.test(what) && !METHOD_NOUN_710.test(what);
 }
 
 /**
@@ -1303,11 +1413,15 @@ function classifySentence(
   // contrast [30].
   const skipCue = (text: string, at: number, cue: string): boolean =>
     cueInsideName(text, at, cue) || contrastNamesOtherWork(text, at, cue, id);
-  const governs = (cues: readonly RegExp[], exempt: readonly RegExp[] = []): boolean =>
-    cueTargetsCited(sentence, id, cues, exempt, scope, skipCue) &&
+  const governs = (
+    cues: readonly RegExp[],
+    exempt: readonly RegExp[] = [],
+    skip: typeof skipCue = skipCue,
+  ): boolean =>
+    cueTargetsCited(sentence, id, cues, exempt, scope, skip) &&
     (own === sentence ||
       (isStrongTarget(sentenceTarget(own, id)) &&
-        cueTargetsCited(own, id, cues, exempt, scope, skipCue)));
+        cueTargetsCited(own, id, cues, exempt, scope, skip)));
   // #455: extending a quantity of the setup is not building on the cited method.
   if (buildable && QUANTITY_CHANGE.test(sentence)) {
     return opts.source === "abstract" ? null : mk("uses_resource", "phrase_usage", 0.7);
@@ -1406,22 +1520,36 @@ function classifySentence(
     // R2-23: a targeted contrast also needs the cue to govern the cited
     // paper, and not through a marker group shared with other works
     // ("Unlike CNN backbone networks [53, 21], … our PVT …").
-    const targeted =
+    const aimed =
       strong &&
       !namedOnlyInMarkerGroup(sentence, id) &&
       // #588 type 4: the contrast is with a third group; the cited paper is
       // what the main clause adopts.
-      !contrastAimedElsewhere(sentence, id) &&
-      (governs(CONTRAST_PATTERNS) || whileClauseCites(sentence, id));
-    // #1123: only the data / evaluation differs, or only an inability is stated.
+      !contrastAimedElsewhere(sentence, id);
+    const targeted = aimed && (governs(CONTRAST_PATTERNS) || whileClauseCites(sentence, id));
+    // #1123: only the name of another work ({@link contrastNamesOtherWork})
+    // took the contrast away.
+    const lostToName = aimed && !targeted && governs(CONTRAST_PATTERNS, [], cueInsideName);
+    // #1123: only the data / evaluation or an observation differs, only an
+    // inability is stated, or the contrast is with a kind of work that the
+    // cited paper is not. `phrase_compare` also keeps the scope build-on off.
     const plain = folded.replace(/\bet\s+al\./g, "et al");
-    if (targeted && (onlyEvaluationDataDiffers(plain) || onlyInabilityStated(plain))) {
+    if (
+      targeted &&
+      (onlyEvaluationDataDiffers(plain) ||
+        onlyInabilityStated(plain) ||
+        onlyObservationDiffers(plain, id) ||
+        contrastPartyUncited(plain, id))
+    ) {
       return { ...mk("compares_with", "phrase_compare", 0.7), notMethod: true };
     }
     if (opts.source === "abstract") {
       return targeted ? mk("compares_with", "abstract_contrast", 0.7, true) : null;
     }
-    const cand = mk("compares_with", "phrase_contrast", 0.7, targeted);
+    const cand = {
+      ...mk("compares_with", "phrase_contrast", 0.7, targeted),
+      notMethod: lostToName,
+    };
     return targeted && isScopeBuild(sentence)
       ? { ...cand, scopeBuild: true, scopeShared: scopeSharesObject(sentence) }
       : cand;
@@ -1541,7 +1669,10 @@ function classifyV3Rules(s: PairSignals): ApiClassification {
     !cands.some(
       (c) =>
         c.scopeBuild !== true &&
-        ((c.relation === "compares_with" && c.contrast) || c.rule === "phrase_compare"),
+        ((c.relation === "compares_with" && c.contrast) ||
+          c.rule === "phrase_compare" ||
+          // #1123: a lost contrast still stops the promotion, as it did before.
+          c.notMethod === true),
     )
   ) {
     if (best.scopeShared === true) {
@@ -1647,6 +1778,8 @@ export interface S2RuleResult extends ApiClassification {
   /** R2-23: the evidence sentence is from the citing paper's abstract
    * ({@link ABSTRACT_RULES}), not a citation context. */
   fromAbstract: boolean;
+  /** #1123: where the cue stands in `evidence` ({@link evidenceCueSpan}). */
+  cueSpan: { start: number; end: number } | null;
 }
 
 /** Rule set v3 plus the routing facts production needs. */
@@ -1661,7 +1794,45 @@ export function classifyS2Pair(s: PairSignals): S2RuleResult {
     quotable: isQuotable(base.evidence, id),
     namedInWords: namesCitedPaper(base.evidence, id),
     fromAbstract: ABSTRACT_RULES.has(base.rule),
+    cueSpan: base.evidence === null ? null : evidenceCueSpan(base.rule, base.evidence, id),
   };
+}
+
+/** #1123: the cue words of the rules a strong relation can rest on. The other
+ * rules only give weak lines, whose quote has to show the cited paper more
+ * than the cue: it is cut at its end as before. */
+const RULE_CUES: Readonly<Record<string, readonly RegExp[]>> = {
+  phrase_build: STRONG_BUILD_CUES,
+  abstract_build: STRONG_BUILD_CUES,
+  phrase_contrast: CONTRAST_PATTERNS,
+  abstract_contrast: CONTRAST_PATTERNS,
+};
+
+/**
+ * #1123: where the cue of a rule result stands in `sentence` (UTF-16 offsets),
+ * for a quote that has to be shortened: the first cue that is about the cited
+ * paper, else the first one; `null` when the rule has no cue word there.
+ * Display only, no relation reads it.
+ */
+export function evidenceCueSpan(
+  rule: string,
+  sentence: string,
+  id: CitedIdentity,
+): { start: number; end: number } | null {
+  const hits = (RULE_CUES[rule] ?? [])
+    .flatMap((cue) =>
+      [...sentence.matchAll(new RegExp(cue.source, `${cue.flags}g`))].map((m) => ({
+        cue,
+        start: m.index,
+        end: m.index + m[0].length,
+      })),
+    )
+    .sort((a, b) => a.start - b.start);
+  const own = hits.find((h) =>
+    cueTargetsCited(sentence, id, [h.cue], [], "clause", (_s, at) => at !== h.start),
+  );
+  const hit = own ?? hits[0];
+  return hit ? { start: hit.start, end: hit.end } : null;
 }
 
 /** The v1 artifact relations an API classification can map to. */

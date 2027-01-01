@@ -84,11 +84,14 @@ describe("a contrast with another, named work (#1123)", () => {
     expect(rel(edsr, [s])).toBe("baseline_only");
   });
 
-  it("the abstract is read next, as for any pair without a strong cue (strong -> strong)", () => {
+  it("the abstract does not turn it into extends (review of #1147)", () => {
     const citingAbstract = "We build on EDSR and add a feedback path.";
     const names = "The best network so far is EDSR [30] by a clear margin.";
-    expect(rel(edsr, [names, DBPN], { citingAbstract })).toBe("extends");
-    expect(rel(edsr, [names, DBPN])).toBe("baseline_only");
+    expect(rel(edsr, [names], { citingAbstract })).toBe("extends");
+    expect(rel(edsr, [names, DBPN], { citingAbstract })).toBe("baseline_only");
+    // A build cue in another citation sentence still counts.
+    const builds = "We build on EDSR [30] and add a feedback path.";
+    expect(rel(edsr, [builds, DBPN])).toBe("extends");
   });
 });
 
@@ -239,9 +242,10 @@ describe("the dataset guard after the false contrast is gone (#1123)", () => {
   };
   const names = "The best network so far is EDSR [30] by a clear margin.";
 
-  it("a weak published line can become extends, from the abstract", async () => {
+  it("a weak published line does not become extends, from the abstract", async () => {
     // Before #1123: contrasts, which the guard published as baseline_only.
-    expect((await published([names, DBPN]))?.relation).toBe("extends");
+    expect((await published([names]))?.relation).toBe("extends");
+    expect((await published([names, DBPN]))?.relation).toBe("baseline_only");
   });
 
   it("a contrast that stays is still guarded", async () => {
