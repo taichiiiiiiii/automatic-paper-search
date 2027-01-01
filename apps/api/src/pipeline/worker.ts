@@ -95,6 +95,7 @@ import {
 import {
   finalizeShadowRelease,
   type ParsedReleaseRequest,
+  RecordEdits,
   recordReleaseDraft,
   recordReleaseObject,
   type StoreReleaseResult,
@@ -260,6 +261,8 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
   private readonly gate: StartGate = { starting: false };
   /** #847: output writes in flight (the manifest waits for them). */
   private readonly inflight = new InflightOutputs();
+  /** #1150: release uploads arrive up to 6 at once; their record edits take turns. */
+  private readonly releaseEdits = new RecordEdits();
 
   constructor(ctx: DurableObjectState, env: PipelineEnv) {
     super(ctx, env);
@@ -574,7 +577,7 @@ export class PipelineContainer extends DurableObject<PipelineEnv> {
     if (upload.kind === "draft") return recordReleaseDraft(this.store(), runId, upload.draft);
     return this.inflight.track(
       recordReleaseObject(
-        { store: this.store(), bucket: this.env.SHADOW_R2 },
+        { store: this.store(), bucket: this.env.SHADOW_R2, edits: this.releaseEdits },
         runId,
         upload.sha256,
         upload.bytes,

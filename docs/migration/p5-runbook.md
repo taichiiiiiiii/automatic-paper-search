@@ -665,7 +665,7 @@ B 自身の 2 つの削除は `<mergeB>^1` の状態で戻ります。
 - 片付け（2026-12-26）: 本番 Worker `paperpilot-themes` から `EGRESS_S2_API_KEY`・`EGRESS_OPENALEX_API_KEY` を外した（Container の鍵は `paperpilot-pipeline` にだけ置く）。段階 0 の使い捨て Worker `paperpilot-s2-probe` を削除した（`wrangler secret list --name paperpilot-s2-probe` が `not found`）。
 - 失効すると: PAT はテーマ依頼の受付が `401`（Worker は 502 を返す）。Cloudflare のトークンは `pages` の deploy が失敗する（公開中のサイトはそのまま）。
 - 見張り: Hermes の cron「PaperPilot 本番の見張り」（`~/.hermes/scripts/paperpilot_watchdog.sh`）が観察期間中は毎朝、`/api/health`・主要ページ・旧サイトの転送・`pages`/`tests`/`data-audit`/`theme-on-demand` の最新の結果を確かめ、問題があるときだけ知らせる。
-- 見張り（R1-6、デプロイ待ち）: 同じ確認を Worker `paperpilot-themes` の Cron Trigger に移した（次の節）。デプロイ後 1〜2 週間は Hermes の見張りと並べて動かす。
+- 見張り（R1-6、デプロイ済みで稼働中）: 同じ確認を Worker `paperpilot-themes` の Cron Trigger に移した（次の節）。デプロイ後 1〜2 週間は Hermes の見張りと並べて動かす。
 
 ## 運用: Worker の見張り（Cron Trigger、R1-6）
 
@@ -981,6 +981,14 @@ image の形の関門（`gate.code: "image"`）は、develop のずれの集合�
 - **後で直すこと（この PR ではしない）**: push の paths の `apps/**` は、image に入らない `apps/web` やテストだけの変更にも当たり、不要な配備（と tag）が増える。Dockerfile の COPY の元と、その中で image に効くものだけに絞るのは、別の PR にする（今の一覧は Dockerfile の COPY の行とテストで完全一致させてあり、広めに取る側に倒してある）。
 - **この PR の merge のとき**: 変数がまだ無いので、merge の push で workflow は始まるが job は skip（何も配らない・secret も使わない）。
 
+### 確かめる側の大きさを変えた後に測る・戻す（#1150、設計 57 §19.7.10）
+
+1. merge の後、`gh workflow run pipeline-deploy.yml --ref develop -f sync_secrets=false`。配備が終わるまでの新しい依頼は GitHub へ回る（待たせない・止めなくてよい）。job が赤いときは、配備の途中に始まった run が無いかを先に見る。
+2. 公開しない練習を、前の記録があるテーマ（Domain Adaptation・Meta-Learning・Image Super-Resolution）で各 2 本。配備の直後の 1 本目は数えない。練習も 1 日 10 組の枠を使うので、1 日 6 組まで。
+3. V の要約の `timing` で `gate_vitest_workers` が 4 であることを確かめ、`gate_stages_ms.G8` と、ゲートの終わりから要約までの時間を比べる。合計の時間では比べない（上流の待ちで大きくゆれる）。
+4. 判定。G8 の中央値が 22 秒以下なら続ける。縮みが 5 秒未満、worker が 4 でない、V が起動できない、のどれかなら戻す。
+5. 戻す: 大きさだけなら `apps/api/src/pipeline/routed-runs.ts` の `ROUTED_VERIFY_INSTANCE` を `PIPELINE_INSTANCE` に、全部なら PR を revert する。どちらも PR → merge → 手順 1 の配備。`wrangler rollback` は使わない。急ぐときは遮断器を開く（「自動 6」）と、次の依頼から GitHub で作る。
+
 ### 古い image を消す（#1049。☐ 承認。deploy を自動にする前に）
 
 `wrangler deploy` は deploy のたびに `wrangler-<base36 ms>` の tag を積み、古い tag を消さない。アカウントの image の上限は 50 GB。測定（2026-12-28、`wrangler containers images list` と registry の manifest）: 22 tag、layer の重複を除くと約 8.7 GB（tag ごとの合計は 10.3 GB）、新しい tag 1 本あたり約 405 MB の増加（共有の下の層は約 80 MB）。上限までは約 100 tag で、deploy が 1 日 7 本なら 2 週間ほど。
@@ -1160,7 +1168,7 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 
 ### ゲートのある影の run と影の版（#884・#890）
 
-- **Container の大きさ（#1036）**: start の本文の `instance` を省くと **`standard-3`**（2 vCPU・8 GiB・16 GB）。`"instance":"standard-1"` を入れれば 1/2 vCPU・4 GiB・8 GB。`/status` の `run.instance` は**頼んだ大きさ**で、本文が名指しした run にだけ出る（省いた run は出ない = そのときの既定）。起動できずに終わった run は `/status` では理由なしの `failed`（`exitCode` null）だが、Worker のログに `container ended without an exit code: <理由>`（最大 200 文字）が出る。
+- **Container の大きさ（#1036）**: start の本文の `instance` を省くと **`standard-3`**（2 vCPU・8 GiB・16 GB）。`"instance":"standard-1"` を入れれば 1/2 vCPU・4 GiB・8 GB、`"standard-4"` なら 4 vCPU・12 GiB・20 GB（#1150）。自動の経路（`RoutedRuns`）は A が `standard-3`、V が `standard-4` に固定。`/status` の `run.instance` は**頼んだ大きさ**で、本文が名指しした run にだけ出る（省いた run は出ない = そのときの既定）。起動できずに終わった run は `/status` では理由なしの `failed`（`exitCode` null）だが、Worker のログに `container ended without an exit code: <理由>`（最大 200 文字）が出る。
 - **image の記録の revision（#1036）**: `pipeline-deploy.yml` は deploy する commit の sha（40 桁の 16 進以外は止める）を wrangler の `build_vars` で Dockerfile の `GIT_SHA` に渡す。image の記録（`/app/.paperpilot-image-code.json`）の `revision` はその sha になり（今までは `unknown`）、`gate_code_record` の digest は **commit ごとに変わる**（記録に revision が入るため）。`code_drift` の判定はファイルの sha256 だけを見て revision を見ないので、判定は変わらない。配った直後は、`/status` の `imageCode` と開始時の `PAPERPILOT_RUN_IMAGE_CODE` 行の `revision` が配った commit かを確かめる。
 
 start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を付けると、Container は書いたテーマを T の上でゲートに通し（#884）、判定が `pass` なら影のバケットに版を書く（#890）: `objects/sha256/<sha256>`（判定の木の配るファイル）と `releases/shadow/<時刻>-<版 ID>.json`（目録）。指し先・Publisher DO・ref・公開には触れない。G1〜G10 を全部流すには、監査していないテーマで回す（監査済みテーマは G3 で落ちて版を書かない）。
@@ -1917,7 +1925,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 | `theme_route` を `github` に | 60 秒以上（場所によって遅れる） | 新しい依頼だけ | 動いている依頼 |
 | Worker の `PUBLISHER_ENABLED` を消す | 最長 5 分と考える（練習では約 20 秒、1 回だけの実測） | Cloudflare からの公開の全部（運用者の公開・影の仕事・Publisher の毎日の検査も）。DO が、依頼の記録・引き受け・develop の更新の直前に見る | develop の更新を始めた依頼、**GitHub の経路の公開**。`applying` で待った依頼は 30 分で「止まった」印。更新の直前で止まった依頼は GitHub へ渡るので、**テーマは GitHub から出ることがある** |
 | KV `accepting=false` | 60 秒以上 | 両方の経路の受付 | 動いている依頼 |
-| pipeline の `PIPELINE_ENABLED` を消す | — | **この経路では何も止まらない。** 運用者の HTTP の入口（`/api/pipeline/*`）だけの鍵で、普段は消えている | 自動の経路の Container。止めるのは遮断器（1 回の上限は 20 分） |
+| pipeline の `PIPELINE_ENABLED` を消す | — | **この経路では何も止まらない。** 運用者の HTTP の入口（`/api/pipeline/*`）だけの鍵で、普段は消えている | 自動の経路の Container。止めるのは遮断器（1 回の上限は 14 分） |
 
 **いつも守ること**
 
@@ -2314,7 +2322,7 @@ UPDATE_OK=''
 | `pages_failed`・`not_visible` | サイトに出ない | 自動 8 |
 | `publisher_off` | `applying` の間に `PUBLISHER_ENABLED` が 30 分無かった | `1` に戻せば見回りが続ける。戻さないなら、develop に載っていないことを見て閉じる |
 | `publish_unsettled` | 公開できたか 60 分決まらない | 手順 6 の `prod_commit_unresolved`。develop を見る |
-| `slots_not_stopped`・`not_terminated` | Container か instance を止められない | `pair` で動いていないことを見る。Container は 20 分で自分で止まる |
+| `slots_not_stopped`・`not_terminated` | Container か instance を止められない | `pair` で動いていないことを見る。Container は 14 分で自分で止まる |
 | `dispatch_refused`・`dispatch_unsettled`・`unreadable` | GitHub を起こせない・読めない | PAT の期限、GitHub の障害 |
 
 **閉じる前に**、develop にそのテーマが無いか・サイトに出ているかを必ず見る: `git fetch -q origin && git ls-tree --name-only origin/develop "data/published/themes/${SLUG:?}"`（何か出れば develop にある）。閉じると slug が空き、もう一度頼めるようになる。閉じるだけで、公開も取り消しもしない。

@@ -18,7 +18,7 @@
   // - an authenticated POST /api/pipeline/start with PIPELINE_ENABLED = "1";
   // - the internal entrypoint RoutedRuns (#1108; no URL, needs a service
   //   binding), a pair at a time. It does NOT read PIPELINE_ENABLED: its limits
-  //   are 10 pairs a UTC day and 20 minutes a run (design 57 §19.9.6, about
+  //   are 10 pairs a UTC day and 14 minutes a run (design 57 §19.9.6, about
   //   $0.15 a pair at worst), and deleting that secret does not stop it.
   // Image storage in the Cloudflare registry is the only standing item.
   //
@@ -44,6 +44,8 @@
   // deprecated). It has no `max_instances`: the ceiling of 2 (design 56 §4.1
   // stage 2) is the fixed Durable Object names PIPELINE_SLOTS in
   // src/pipeline/container-env.ts — the routes accept no other.
+  // Nor does it take an `instance_type`: the size is an argument of each
+  // `ctx.container.start()`, so one class runs A and V in two sizes (#1150).
   "containers": [
     {
       "class_name": "PipelineContainer",
