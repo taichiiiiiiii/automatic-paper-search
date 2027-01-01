@@ -13,6 +13,10 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 公開の後の全テストが通らなければ、GitHub で作ったテーマと同じ Issue（`post-publish`）で知らせる。自動では戻さない。
 - 公開の基準・関門のコード・Worker は変えていない（Container の配備は要らない）。
 
+### Fixed — 依頼の進み具合の棒が 98% 付近で止まって見えないようにした（#1143）
+
+- 棒の配分を Cloudflare の経路の実測に合わせた（公開の段は約 1 分ではなく 6〜8 分）。段の判定と依頼の流れは変えていない。
+
 ### Changed — 新しいテーマの依頼を全部 Cloudflare で作る（2026-12-31 23:34 JST、#1108）
 
 - オーナーの承認を受けて、本番の KV `theme_route` を `{"v":1,"mode":"cloudflare"}` にした（コードの変更は無い）。鍵が無い・読めない・形が違うときは、今までどおり GitHub。
