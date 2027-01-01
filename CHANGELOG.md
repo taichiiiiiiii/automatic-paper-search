@@ -11,7 +11,7 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 「In contrast to（引用の無い手法の種類）, our approach … (B)」のように、B が主節の部品の出典にすぎない文と、「Unlike X, we observe …」のように観察した結果だけが違う文を、「対比」の根拠にしない。否定や instead などがある文（Mixture of Experts の監査済みの 2 本など）と、迷う文は、今までどおり「対比」のまま。
 - 引用文を 240 字に縮めると手がかりの語が隠れる強い線では、その語の周りを残す（V* → FOCUS の「unlike the SEAL [38] technique」）。関係・証拠のハッシュ・公開済みのデータは変わらない。
 - #1134 のレビューの残り: 構造の split・別の節に隠れた手法の違い・結果が手法の発見を述べる文は「対比」のまま残し、引用先の要旨の名前は、自分の名前として出る時だけ数える。
-- 公開中の線を、切れた文ではなくキャッシュの全文で比べた。変わるのは NeurIPS 2025 の DAPO → RLPR と DeepSeek-R1 → d1 の 2 本だけで、弱い → 強いは 0。直るのは NeurIPS 2025 の作り直しの後。
+- 公開中の「対比」60 本は全部、公開した時と同じ全文で前の規則と比べた。公開中の線で変わるのは NeurIPS 2025 の DAPO → RLPR と DeepSeek-R1 → d1 の 2 本だけで、弱い → 強いは 0。直るのは NeurIPS 2025 の作り直しの後。
 - 関門のコードの組が変わるので、マージの後に Container の配備が要る（設計 41 R2-90）。
 
 ### Changed — 新しいテーマの依頼を全部 Cloudflare で作る（2026-12-31 23:34 JST、#1108）
