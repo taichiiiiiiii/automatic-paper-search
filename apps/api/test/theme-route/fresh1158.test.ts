@@ -612,40 +612,32 @@ describe("the publish path does not notice it", () => {
     expect(recordPuts()).toEqual([]);
   });
 
-  /** Fake time, with room for the real work (hashes) in between. */
-  const pass = async (ms: number) => {
-    for (let t = 0; t < ms; t += 100) {
-      await vi.advanceTimersByTimeAsync(100);
-      for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r));
-    }
+  /** Only the clock moves, inside the reads: how fast the machine is does not matter. */
+  const slowKey = (ms: number) => {
+    w.beforeFreshKey = async () => {
+      vi.setSystemTime(Date.now() + ms);
+    };
   };
-  const slowly = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
   it.each([
     [8_900, 0],
     [7_000, 1],
   ])("the 10 seconds count from before the key is read (+%i ms: %i writes)", async (ms, writes) => {
     await published();
-    vi.useFakeTimers({ now: Date.now(), toFake: ["Date", "setTimeout", "clearTimeout"] });
-    w.beforeFreshKey = () => slowly(1_900);
+    slowKey(1_900);
     const { get } = w.shadow;
     w.shadow.get = async (key) => {
-      await slowly(ms);
+      vi.setSystemTime(Date.now() + ms);
       return get.call(w.shadow, key);
     };
-    const looking = look();
-    await pass(12_000);
-    expect(await looking).toEqual({ to: "wait", for: "site" });
+    expect(await look()).toEqual({ to: "wait", for: "site" });
     expect(recordPuts()).toHaveLength(writes);
   });
   it("the last 10 minutes count from there too", async () => {
     await shown();
     w.site.add(SLUG);
-    vi.useFakeTimers({ now: Date.now(), toFake: ["Date", "setTimeout", "clearTimeout"] });
-    w.beforeFreshKey = () => slowly(1_900);
+    slowKey(1_900);
     const t = Date.now();
-    const looking = look();
-    await pass(3_000);
-    expect(await looking).toEqual({ to: "visible" });
+    expect(await look()).toEqual({ to: "visible" });
     expect(record().expires_at).toBe(t + FRESH_AFTER_SITE_MS);
   });
 });
