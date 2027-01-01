@@ -1,0 +1,4941 @@
+{
+  "schema_version": "lineage-artifact-v1",
+  "root": "openalex:W2605135824",
+  "nodes": [
+    {
+      "id": "openalex:W2173520492",
+      "title": "Unsupervised Representation Learning with Deep Convolutional Generative Adversarial Networks",
+      "year": 2015,
+      "venue": "arXiv",
+      "venue_tier": "preprint",
+      "authors": [
+        "Alec Radford",
+        "Luke Metz",
+        "Soumith Chintala"
+      ],
+      "kinds": [],
+      "citation_count": 18338,
+      "github_stars": 0,
+      "tldr": "In recent years, supervised learning with convolutional networks (CNNs) has seen huge adoption in computer vision applications.…",
+      "short_abstract": "In recent years, supervised learning with convolutional networks (CNNs) has seen huge adoption in computer vision applications. Comparatively, unsupervised learning with CNNs has received less attention. In this work we hope to help bridge the gap between the success of CNNs for supervised learning and unsupervised learning. We introduce a class of CNNs called deep convolutional generative adversarial networks (DCGANs), that have certain architectural constraints, and demonstrate that they are a strong candidate for unsupervised learning. Training on various image datasets, we show convincing evidence that our deep convolutional adversarial pair learns a hierarchy of representations from object parts to scenes in both the generator and discriminator. Additionally, we use the learned features for novel tasks - demonstrating their applicability as general image representations.",
+      "arxiv_id": "1511.06434",
+      "doi": "10.48550/arxiv.1511.06434",
+      "is_focus": true,
+      "aliases": [
+        [
+          "arxiv",
+          "1511.06434"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1511.06434"
+        ]
+      ],
+      "seed_paper_id": "3a625ae9d0e53186a090a1e76ab625e9fd1bebbc"
+    },
+    {
+      "id": "openalex:W2432004435",
+      "title": "Improved Techniques for Training GANs",
+      "year": 2016,
+      "venue": "neural information processing systems",
+      "venue_tier": "A+",
+      "authors": [
+        "Tim Salimans",
+        "Ian J. Goodfellow",
+        "Wojciech Zaremba",
+        "Vicki Cheung",
+        "Alec Radford"
+      ],
+      "kinds": [],
+      "citation_count": 11180,
+      "github_stars": 2332,
+      "tldr": "We present a variety of new architectural features and training procedures that we apply to the generative adversarial networks (GANs)…",
+      "short_abstract": "We present a variety of new architectural features and training procedures that we apply to the generative adversarial networks (GANs) framework. We focus on two applications of GANs: semi-supervised learning, and the generation of images that humans find visually realistic. Unlike most work on generative models, our primary goal is not to train a model that assigns high likelihood to test data, nor do we require the model to be able to learn well without using any labels. Using our new techniques, we achieve state-of-the-art results in semi-supervised classification on MNIST, CIFAR-10 and SVHN. The generated images are of high quality as confirmed by a visual Turing test: our model generates MNIST samples that humans cannot distinguish from real data, and CIFAR-10 samples that yield a human error rate of 21.3%. We also present ImageNet samples with unprecedented resolution and show that our methods enable the model to learn recognizable features of ImageNet classes.",
+      "arxiv_id": "1606.03498",
+      "doi": "10.48550/arxiv.1606.03498",
+      "aliases": [
+        [
+          "arxiv",
+          "1606.03498"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1606.03498"
+        ]
+      ],
+      "github_url": "https://github.com/openai/improved-gan",
+      "citation_count_source": "semantic_scholar",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2548275288",
+      "title": "Conditional Image Synthesis With Auxiliary Classifier GANs",
+      "year": 2016,
+      "venue": "International Conference on Machine Learning",
+      "venue_tier": "A+",
+      "authors": [
+        "Augustus Odena",
+        "Chris Olah",
+        "Jonathon Shlens"
+      ],
+      "kinds": [],
+      "citation_count": 3671,
+      "github_stars": 0,
+      "tldr": "Synthesizing high resolution photorealistic images has been a long-standing challenge in machine learning. In this paper we introduce new…",
+      "short_abstract": "Synthesizing high resolution photorealistic images has been a long-standing challenge in machine learning. In this paper we introduce new methods for the improved training of generative adversarial networks (GANs) for image synthesis. We construct a variant of GANs employing label conditioning that results in 128x128 resolution image samples exhibiting global coherence. We expand on previous work for image quality assessment to provide two new analyses for assessing the discriminability and diversity of samples from class-conditional image synthesis models. These analyses demonstrate that high resolution samples provide class information not present in low resolution samples. Across 1000 ImageNet classes, 128x128 samples are more than twice as discriminable as artificially resized 32x32 samples. In addition, 84.7% of the classes have samples exhibiting diversity comparable to real ImageNet data.",
+      "arxiv_id": "1610.09585",
+      "doi": "10.48550/arxiv.1610.09585",
+      "aliases": [
+        [
+          "arxiv",
+          "1610.09585"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1610.09585"
+        ]
+      ],
+      "citation_count_source": "semantic_scholar",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2581485081",
+      "title": "Towards Principled Methods for Training Generative Adversarial Networks",
+      "year": 2017,
+      "venue": "ICLR",
+      "venue_tier": "A+",
+      "authors": [
+        "Martín Arjovsky",
+        "Léon Bottou"
+      ],
+      "kinds": [],
+      "citation_count": 2842,
+      "github_stars": 0,
+      "tldr": "The goal of this paper is not to introduce a single algorithm or method, but to make theoretical steps towards fully understanding the…",
+      "short_abstract": "The goal of this paper is not to introduce a single algorithm or method, but to make theoretical steps towards fully understanding the training dynamics of generative adversarial networks. In order to substantiate our theoretical analysis, we perform targeted experiments to verify our assumptions, illustrate our claims, and quantify the phenomena. This paper is divided into three sections. The first section introduces the problem at hand. The second section is dedicated to studying and proving rigorously the problems including instability and saturation that arize when training generative adversarial networks. The third section examines a practical and theoretically grounded direction towards solving these problems, while introducing new tools to study them.",
+      "arxiv_id": "1701.04862",
+      "doi": "10.48550/arxiv.1701.04862",
+      "aliases": [
+        [
+          "arxiv",
+          "1701.04862"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1701.04862"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2593414223",
+      "title": "Least Squares Generative Adversarial Networks",
+      "year": 2017,
+      "venue": "IEEE/CVF International Conference on Computer Vision (ICCV)",
+      "venue_tier": "A+",
+      "authors": [
+        "Xudong Mao",
+        "Qing Li",
+        "Haoran Xie",
+        "Raymond Y.K. Lau",
+        "Zhen Wang"
+      ],
+      "kinds": [],
+      "citation_count": 6568,
+      "github_stars": 0,
+      "tldr": "Unsupervised learning with generative adversarial networks (GANs) has proven hugely successful. Regular GANs hypothesize the discriminator…",
+      "short_abstract": "Unsupervised learning with generative adversarial networks (GANs) has proven hugely successful. Regular GANs hypothesize the discriminator as a classifier with the sigmoid cross entropy loss function. However, we found that this loss function may lead to the vanishing gradients problem during the learning process. To overcome such a problem, we propose in this paper the Least Squares Generative Adversarial Networks (LSGANs) which adopt the least squares loss function for the discriminator. We show that minimizing the objective function of LSGAN yields minimizing the Pearson X2 divergence. There are two benefits of LSGANs over regular GANs. First, LSGANs are able to generate higher quality images than regular GANs. Second, LSGANs perform more stable during the learning process. We evaluate LSGANs on LSUN and CIFAR-10 datasets and the experimental results show that the images generated by LSGANs are of better quality than the ones generated by regular GANs. We also conduct two…",
+      "arxiv_id": "1611.04076",
+      "doi": "10.1109/iccv.2017.304",
+      "aliases": [
+        [
+          "arxiv",
+          "1611.04076"
+        ],
+        [
+          "doi",
+          "10.1109/iccv.2017.304"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2605135824",
+      "title": "Improved Training of Wasserstein GANs",
+      "year": 2017,
+      "venue": "neural information processing systems",
+      "venue_tier": "A+",
+      "authors": [
+        "Ishaan Gulrajani",
+        "Faruk Ahmed",
+        "Martín Arjovsky",
+        "Vincent Dumoulin",
+        "Aaron C. Courville"
+      ],
+      "kinds": [],
+      "citation_count": 13051,
+      "github_stars": 2413,
+      "tldr": "Generative Adversarial Networks (GANs) are powerful generative models, but suffer from training instability. The recently proposed…",
+      "short_abstract": "Generative Adversarial Networks (GANs) are powerful generative models, but suffer from training instability. The recently proposed Wasserstein GAN (WGAN) makes progress toward stable training of GANs, but sometimes can still generate only low-quality samples or fail to converge. We find that these problems are often due to the use of weight clipping in WGAN to enforce a Lipschitz constraint on the critic, which can lead to undesired behavior. We propose an alternative to clipping weights: penalize the norm of gradient of the critic with respect to its input. Our proposed method performs better than standard WGAN and enables stable training of a wide variety of GAN architectures with almost no hyperparameter tuning, including 101-layer ResNets and language models over discrete data. We also achieve high quality generations on CIFAR-10 and LSUN bedrooms.",
+      "arxiv_id": "1704.00028",
+      "doi": "10.48550/arxiv.1704.00028",
+      "is_focus": true,
+      "aliases": [
+        [
+          "arxiv",
+          "1704.00028"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1704.00028"
+        ]
+      ],
+      "github_url": "https://github.com/igul222/improved_wgan_training",
+      "seed_paper_id": "098ce20509a1af97c9a4a58917aa93eca9eaf0cf"
+    },
+    {
+      "id": "openalex:W2605195953",
+      "title": "BEGAN: Boundary Equilibrium Generative Adversarial Networks",
+      "year": 2017,
+      "venue": "arXiv",
+      "venue_tier": "preprint",
+      "authors": [
+        "David Berthelot",
+        "Thomas Schumm",
+        "Luke Metz"
+      ],
+      "kinds": [],
+      "citation_count": 1435,
+      "github_stars": 0,
+      "tldr": "We propose a new equilibrium enforcing method paired with a loss derived from the Wasserstein distance for training auto-encoder based…",
+      "short_abstract": "We propose a new equilibrium enforcing method paired with a loss derived from the Wasserstein distance for training auto-encoder based Generative Adversarial Networks. This method balances the generator and discriminator during training. Additionally, it provides a new approximate convergence measure, fast and stable training and high visual quality. We also derive a way of controlling the trade-off between image diversity and visual quality. We focus on the image generation task, setting a new milestone in visual quality, even at higher resolutions. This is achieved while using a relatively simple model architecture and a standard training procedure.",
+      "arxiv_id": "1703.10717",
+      "doi": "10.48550/arxiv.1703.10717",
+      "aliases": [
+        [
+          "arxiv",
+          "1703.10717"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1703.10717"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2766527293",
+      "title": "Progressive Growing of GANs for Improved Quality, Stability, and Variation",
+      "year": 2017,
+      "venue": "ICLR",
+      "venue_tier": "A+",
+      "authors": [
+        "Tero Karras",
+        "Timo Aila",
+        "Samuli Laine",
+        "Jaakko Lehtinen"
+      ],
+      "kinds": [],
+      "citation_count": 9303,
+      "github_stars": 6169,
+      "tldr": "We describe a new training methodology for generative adversarial networks. The key idea is to grow both the generator and discriminator…",
+      "short_abstract": "We describe a new training methodology for generative adversarial networks. The key idea is to grow both the generator and discriminator progressively: starting from a low resolution, we add new layers that model increasingly fine details as training progresses. This both speeds the training up and greatly stabilizes it, allowing us to produce images of unprecedented quality, e.g., CelebA images at 1024^2. We also propose a simple way to increase the variation in generated images, and achieve a record inception score of 8.80 in unsupervised CIFAR10. Additionally, we describe several implementation details that are important for discouraging unhealthy competition between the generator and discriminator. Finally, we suggest a new metric for evaluating GAN results, both in terms of image quality and variation. As an additional contribution, we construct a higher-quality version of the CelebA dataset.",
+      "arxiv_id": "1710.10196",
+      "doi": "10.48550/arxiv.1710.10196",
+      "aliases": [
+        [
+          "arxiv",
+          "1710.10196"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1710.10196"
+        ]
+      ],
+      "github_url": "https://github.com/tkarras/progressive_growing_of_gans",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2768814045",
+      "title": "The Perception-Distortion Tradeoff",
+      "year": 2018,
+      "venue": "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings",
+      "venue_tier": "A+",
+      "authors": [
+        "Yochai Blau",
+        "Tomer Michaeli"
+      ],
+      "kinds": [],
+      "citation_count": 1833,
+      "github_stars": 0,
+      "tldr": "Image restoration algorithms are typically evaluated by some distortion measure (e.g. PSNR, SSIM, IFC, VIF) or by human opinion scores…",
+      "short_abstract": "Image restoration algorithms are typically evaluated by some distortion measure (e.g. PSNR, SSIM, IFC, VIF) or by human opinion scores that quantify perceived perceptual quality. In this paper, we prove mathematically that distortion and perceptual quality are at odds with each other. Specifically, we study the optimal probability for correctly discriminating the outputs of an image restoration algorithm from real images. We show that as the mean distortion decreases, this probability must increase (indicating worse perceptual quality). As opposed to the common belief, this result holds true for any distortion measure, and is not only a problem of the PSNR or SSIM criteria. However, as we show experimentally, for some measures it is less severe (e.g. distance between VGG features). We also show that generative-adversarial-nets (GANs) provide a principled way to approach the perception-distortion bound. This constitutes theoretical support to their observed success in low-level vision…",
+      "arxiv_id": "1711.06077",
+      "doi": "10.1109/cvpr.2018.00652",
+      "aliases": [
+        [
+          "arxiv",
+          "1711.06077"
+        ],
+        [
+          "doi",
+          "10.1109/cvpr.2018.00652"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2785678896",
+      "title": "Spectral Normalization for Generative Adversarial Networks",
+      "year": 2018,
+      "venue": "ICLR",
+      "venue_tier": "A+",
+      "authors": [
+        "Takeru Miyato",
+        "Toshiki Kataoka",
+        "Masanori Koyama",
+        "Yuichi Yoshida"
+      ],
+      "kinds": [],
+      "citation_count": 6142,
+      "github_stars": 250,
+      "tldr": "One of the challenges in the study of generative adversarial networks is the instability of its training. In this paper, we propose a…",
+      "short_abstract": "One of the challenges in the study of generative adversarial networks is the instability of its training. In this paper, we propose a novel weight normalization technique called spectral normalization to stabilize the training of the discriminator. Our new normalization technique is computationally light and easy to incorporate into existing implementations. We tested the efficacy of spectral normalization on CIFAR10, STL-10, and ILSVRC2012 dataset, and we experimentally confirmed that spectrally normalized GANs (SN-GANs) is capable of generating images of better or equal quality relative to the previous training stabilization techniques.",
+      "arxiv_id": "1802.05957",
+      "doi": "10.48550/arxiv.1802.05957",
+      "aliases": [
+        [
+          "arxiv",
+          "1802.05957"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1802.05957"
+        ]
+      ],
+      "github_url": "https://github.com/minhnhat93/tf-SNDCGAN",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2891158090",
+      "title": "ESRGAN: Enhanced Super-Resolution Generative Adversarial Networks",
+      "year": 2019,
+      "venue": "Lecture Notes in Computer Science",
+      "venue_tier": "preprint",
+      "authors": [
+        "Xintao Wang",
+        "Ke Yu",
+        "Shixiang Wu",
+        "Jinjin Gu",
+        "Yihao Liu"
+      ],
+      "kinds": [],
+      "citation_count": 6211,
+      "github_stars": 133,
+      "tldr": "",
+      "arxiv_id": "1809.00219",
+      "doi": "10.1007/978-3-030-11021-5_5",
+      "is_focus": true,
+      "aliases": [
+        [
+          "arxiv",
+          "1809.00219"
+        ],
+        [
+          "doi",
+          "10.1007/978-3-030-11021-5_5"
+        ]
+      ],
+      "github_url": "https://github.com/peteryuX/esrgan-tf2",
+      "seed_paper_id": "85d3d6c548c158d17af2a639b17d12c6da21ed29"
+    },
+    {
+      "id": "openalex:W2893749619",
+      "title": "Large Scale GAN Training for High Fidelity Natural Image Synthesis",
+      "year": 2018,
+      "venue": "ICLR",
+      "venue_tier": "A+",
+      "authors": [
+        "Andrew Brock",
+        "Jeff Donahue",
+        "Karen Simonyan"
+      ],
+      "kinds": [],
+      "citation_count": 6518,
+      "github_stars": 0,
+      "tldr": "Despite recent progress in generative image modeling, successfully generating high-resolution, diverse samples from complex datasets such…",
+      "short_abstract": "Despite recent progress in generative image modeling, successfully generating high-resolution, diverse samples from complex datasets such as ImageNet remains an elusive goal. To this end, we train Generative Adversarial Networks at the largest scale yet attempted, and study the instabilities specific to such scale. We find that applying orthogonal regularization to the generator renders it amenable to a simple \"truncation trick,\" allowing fine control over the trade-off between sample fidelity and variety by reducing the variance of the Generator's input. Our modifications lead to models which set the new state of the art in class-conditional image synthesis. When trained on ImageNet at 128x128 resolution, our models (BigGANs) achieve an Inception Score (IS) of 166.5 and Frechet Inception Distance (FID) of 7.4, improving over the previous best IS of 52.52 and FID of 18.6.",
+      "arxiv_id": "1809.11096",
+      "doi": "10.48550/arxiv.1809.11096",
+      "aliases": [
+        [
+          "arxiv",
+          "1809.11096"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1809.11096"
+        ]
+      ],
+      "citation_count_source": "semantic_scholar",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2904367110",
+      "title": "A Style-Based Generator Architecture for Generative Adversarial Networks",
+      "year": 2019,
+      "venue": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+      "venue_tier": "preprint",
+      "authors": [
+        "Tero Karras",
+        "Samuli Laine",
+        "Timo Aila"
+      ],
+      "kinds": [],
+      "citation_count": 14426,
+      "github_stars": 1109,
+      "tldr": "We propose an alternative generator architecture for generative adversarial networks, borrowing from style transfer literature. The new…",
+      "short_abstract": "We propose an alternative generator architecture for generative adversarial networks, borrowing from style transfer literature. The new architecture leads to an automatically learned, unsupervised separation of high-level attributes (e.g., pose and identity when trained on human faces) and stochastic variation in the generated images (e.g., freckles, hair), and it enables intuitive, scale-specific control of the synthesis. The new generator improves the state-of-the-art in terms of traditional distribution quality metrics, leads to demonstrably better interpolation properties, and also better disentangles the latent factors of variation. To quantify interpolation quality and disentanglement, we propose two new, automated methods that are applicable to any generator architecture. Finally, we introduce a new, highly varied and high-quality dataset of human faces.",
+      "arxiv_id": "1812.04948",
+      "doi": "10.1109/tpami.2020.2970919",
+      "is_focus": true,
+      "aliases": [
+        [
+          "arxiv",
+          "1812.04948"
+        ],
+        [
+          "doi",
+          "10.1109/tpami.2020.2970919"
+        ]
+      ],
+      "github_url": "https://github.com/rosinality/style-based-gan-pytorch",
+      "citation_count_source": "semantic_scholar",
+      "seed_paper_id": "e09ebd2427e10d07972bb2b78837205148110730"
+    },
+    {
+      "id": "openalex:W2951523806",
+      "title": "Deep Generative Image Models using a Laplacian Pyramid of Adversarial Networks",
+      "year": 2015,
+      "venue": "neural information processing systems",
+      "venue_tier": "A+",
+      "authors": [
+        "Emily Denton",
+        "Soumith Chintala",
+        "Arthur D. Szlam",
+        "Rob Fergus"
+      ],
+      "kinds": [],
+      "citation_count": 2384,
+      "github_stars": 0,
+      "tldr": "In this paper we introduce a generative parametric model capable of producing high quality samples of natural images. Our approach uses a…",
+      "short_abstract": "In this paper we introduce a generative parametric model capable of producing high quality samples of natural images. Our approach uses a cascade of convolutional networks within a Laplacian pyramid framework to generate images in a coarse-to-fine fashion. At each level of the pyramid, a separate generative convnet model is trained using the Generative Adversarial Nets (GAN) approach (Goodfellow et al.). Samples drawn from our model are of significantly higher quality than alternate approaches. In a quantitative assessment by human evaluators, our CIFAR10 samples were mistaken for real images around 40% of the time, compared to 10% for samples drawn from a GAN baseline model. We also show samples from models trained on the higher resolution images of the LSUN scene dataset.",
+      "arxiv_id": "1506.05751",
+      "doi": "10.48550/arxiv.1506.05751",
+      "aliases": [
+        [
+          "arxiv",
+          "1506.05751"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1506.05751"
+        ]
+      ],
+      "citation_count_source": "semantic_scholar",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2963470893",
+      "title": "Photo-Realistic Single Image Super-Resolution Using a Generative Adversarial Network",
+      "year": 2017,
+      "venue": "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings",
+      "venue_tier": "A+",
+      "authors": [
+        "Christian Ledig",
+        "Lucas Theis",
+        "Ferenc Huszár",
+        "José Caballero",
+        "Andrew Cunningham"
+      ],
+      "kinds": [],
+      "citation_count": 15664,
+      "github_stars": 512,
+      "tldr": "Despite the breakthroughs in accuracy and speed of single image super-resolution using faster and deeper convolutional neural networks,…",
+      "short_abstract": "Despite the breakthroughs in accuracy and speed of single image super-resolution using faster and deeper convolutional neural networks, one central problem remains largely unsolved: how do we recover the finer texture details when we super-resolve at large upscaling factors? The behavior of optimization-based super-resolution methods is principally driven by the choice of the objective function. Recent work has largely focused on minimizing the mean squared reconstruction error. The resulting estimates have high peak signal-to-noise ratios, but they are often lacking high-frequency details and are perceptually unsatisfying in the sense that they fail to match the fidelity expected at the higher resolution. In this paper, we present SRGAN, a generative adversarial network (GAN) for image super-resolution (SR). To our knowledge, it is the first framework capable of inferring photo-realistic natural images for 4x upscaling factors. To achieve this, we propose a perceptual loss function…",
+      "arxiv_id": "1609.04802",
+      "doi": "10.1109/cvpr.2017.19",
+      "is_focus": true,
+      "aliases": [
+        [
+          "arxiv",
+          "1609.04802"
+        ],
+        [
+          "doi",
+          "10.1109/cvpr.2017.19"
+        ]
+      ],
+      "github_url": "https://github.com/twtygqyy/pytorch-SRResNet",
+      "seed_paper_id": "0939734373b9fbe460ea1297886b13eaa73da9f3"
+    },
+    {
+      "id": "openalex:W2963800363",
+      "title": "High-Resolution Image Synthesis and Semantic Manipulation with Conditional GANs",
+      "year": 2018,
+      "venue": "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings",
+      "venue_tier": "A+",
+      "authors": [
+        "Ting-Chun Wang",
+        "Ming-Yu Liu",
+        "Jun-Yan Zhu",
+        "Andrew Tao",
+        "Jan Kautz"
+      ],
+      "kinds": [],
+      "citation_count": 5542,
+      "github_stars": 0,
+      "tldr": "We present a new method for synthesizing high-resolution photo-realistic images from semantic label maps using conditional generative…",
+      "short_abstract": "We present a new method for synthesizing high-resolution photo-realistic images from semantic label maps using conditional generative adversarial networks (conditional GANs). Conditional GANs have enabled a variety of applications, but the results are often limited to low-resolution and still far from realistic. In this work, we generate 2048 × 1024 visually appealing results with a novel adversarial loss, as well as new multi-scale generator and discriminator architectures. Furthermore, we extend our framework to interactive visual manipulation with two additional features. First, we incorporate object instance segmentation information, which enables object manipulations such as removing/adding objects and changing the object category. Second, we propose a method to generate diverse results given the same input, allowing users to edit the object appearance interactively. Human opinion studies demonstrate that our method significantly outperforms existing methods, advancing both the…",
+      "arxiv_id": "1711.11585",
+      "doi": "10.1109/cvpr.2018.00917",
+      "aliases": [
+        [
+          "arxiv",
+          "1711.11585"
+        ],
+        [
+          "doi",
+          "10.1109/cvpr.2018.00917"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2963981733",
+      "title": "GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium",
+      "year": 2017,
+      "venue": "neural information processing systems",
+      "venue_tier": "A+",
+      "authors": [
+        "Martin Heusel",
+        "Hubert Ramsauer",
+        "Thomas Unterthiner",
+        "Bernhard Nessler",
+        "Sepp Hochreiter"
+      ],
+      "kinds": [],
+      "citation_count": 22017,
+      "github_stars": 0,
+      "tldr": "Generative Adversarial Networks (GANs) excel at creating realistic images with complex models for which maximum likelihood is infeasible.…",
+      "short_abstract": "Generative Adversarial Networks (GANs) excel at creating realistic images with complex models for which maximum likelihood is infeasible. However, the convergence of GAN training has still not been proved. We propose a two time-scale update rule (TTUR) for training GANs with stochastic gradient descent on arbitrary GAN loss functions. TTUR has an individual learning rate for both the discriminator and the generator. Using the theory of stochastic approximation, we prove that the TTUR converges under mild assumptions to a stationary local Nash equilibrium. The convergence carries over to the popular Adam optimization, for which we prove that it follows the dynamics of a heavy ball with friction and thus prefers flat minima in the objective landscape. For the evaluation of the performance of GANs at image generation, we introduce the \"Fréchet Inception Distance\" (FID) which captures the similarity of generated images to real ones better than the Inception Score. In experiments, TTUR…",
+      "arxiv_id": "1706.08500",
+      "doi": "10.48550/arxiv.1706.08500",
+      "aliases": [
+        [
+          "arxiv",
+          "1706.08500"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1706.08500"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2964268978",
+      "title": "SeqGAN: Sequence Generative Adversarial Nets with Policy Gradient",
+      "year": 2017,
+      "venue": "Proceedings of the AAAI Conference on Artificial Intelligence",
+      "venue_tier": "A",
+      "authors": [
+        "Lantao Yu",
+        "Weinan Zhang",
+        "Yi-Xiang Wang",
+        "Yong Hai Yu"
+      ],
+      "kinds": [],
+      "citation_count": 2828,
+      "github_stars": 0,
+      "tldr": "As a new way of training generative models, Generative Adversarial Net (GAN) that uses a discriminative model to guide the training of the…",
+      "short_abstract": "As a new way of training generative models, Generative Adversarial Net (GAN) that uses a discriminative model to guide the training of the generative model has enjoyed considerable success in generating real-valued data. However, it has limitations when the goal is for generating sequences of discrete tokens. A major reason lies in that the discrete outputs from the generative model make it difficult to pass the gradient update from the discriminative model to the generative model. Also, the discriminative model can only assess a complete sequence, while for a partially generated sequence, it is non-trivial to balance its current score and the future one once the entire sequence has been generated. In this paper, we propose a sequence generation framework, called SeqGAN, to solve the problems. Modeling the data generator as a stochastic policy in reinforcement learning (RL), SeqGAN bypasses the generator differentiation problem by directly performing gradient policy update. The RL…",
+      "arxiv_id": "1609.05473",
+      "doi": "10.1609/aaai.v31i1.10804",
+      "aliases": [
+        [
+          "arxiv",
+          "1609.05473"
+        ],
+        [
+          "doi",
+          "10.1609/aaai.v31i1.10804"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W2995327724",
+      "title": "Analyzing and Improving the Image Quality of StyleGAN",
+      "year": 2020,
+      "venue": "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings",
+      "venue_tier": "A+",
+      "authors": [
+        "Tero Karras",
+        "Samuli Laine",
+        "Miika Aittala",
+        "Janne Hellsten",
+        "Jaakko Lehtinen"
+      ],
+      "kinds": [],
+      "citation_count": 9316,
+      "github_stars": 0,
+      "tldr": "The style-based GAN architecture (StyleGAN) yields state-of-the-art results in data-driven unconditional generative image modeling. We…",
+      "short_abstract": "The style-based GAN architecture (StyleGAN) yields state-of-the-art results in data-driven unconditional generative image modeling. We expose and analyze several of its characteristic artifacts, and propose changes in both model architecture and training methods to address them. In particular, we redesign the generator normalization, revisit progressive growing, and regularize the generator to encourage good conditioning in the mapping from latent codes to images. In addition to improving image quality, this path length regularizer yields the additional benefit that the generator becomes significantly easier to invert. This makes it possible to reliably attribute a generated image to a particular network. We furthermore visualize how well the generator utilizes its output resolution, and identify a capacity problem, motivating us to train larger models for additional quality improvements. Overall, our improved model redefines the state of the art in unconditional image modeling, both…",
+      "arxiv_id": "1912.04958",
+      "doi": "10.1109/cvpr42600.2020.00813",
+      "aliases": [
+        [
+          "arxiv",
+          "1912.04958"
+        ],
+        [
+          "doi",
+          "10.1109/cvpr42600.2020.00813"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W3034600949",
+      "title": "StarGAN v2: Diverse Image Synthesis for Multiple Domains",
+      "year": 2020,
+      "venue": "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings",
+      "venue_tier": "A+",
+      "authors": [
+        "Yunjey Choi",
+        "Youngjung Uh",
+        "Jaejun Yoo",
+        "Jung-Woo Ha"
+      ],
+      "kinds": [],
+      "citation_count": 2546,
+      "github_stars": 0,
+      "tldr": "A good image-to-image translation model should learn a mapping between different visual domains while satisfying the following properties:…",
+      "short_abstract": "A good image-to-image translation model should learn a mapping between different visual domains while satisfying the following properties: 1) diversity of generated images and 2) scalability over multiple domains. Existing methods address either of the issues, having limited diversity or multiple models for all domains. We propose StarGAN v2, a single framework that tackles both and shows significantly improved results over the baselines. Experiments on CelebA-HQ and a new animal faces dataset (AFHQ) validate our superiority in terms of visual quality, diversity, and scalability. To better assess image-to-image translation models, we release AFHQ, high-quality animal faces with large inter- and intra-domain differences. The code, pretrained models, and dataset are available at https://github.com/clovaai/stargan-v2.",
+      "arxiv_id": "1912.01865",
+      "doi": "10.1109/cvpr42600.2020.00821",
+      "aliases": [
+        [
+          "arxiv",
+          "1912.01865"
+        ],
+        [
+          "doi",
+          "10.1109/cvpr42600.2020.00821"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W3037567775",
+      "title": "Wasserstein GAN",
+      "year": 2017,
+      "venue": "arXiv",
+      "venue_tier": "preprint",
+      "authors": [
+        "Martín Arjovsky",
+        "Soumith Chintala",
+        "Léon Bottou"
+      ],
+      "kinds": [],
+      "citation_count": 7271,
+      "github_stars": 0,
+      "tldr": "We introduce a new algorithm named WGAN, an alternative to traditional GAN training. In this new model, we show that we can improve the…",
+      "short_abstract": "We introduce a new algorithm named WGAN, an alternative to traditional GAN training. In this new model, we show that we can improve the stability of learning, get rid of problems like mode collapse, and provide meaningful learning curves useful for debugging and hyperparameter searches. Furthermore, we show that the corresponding optimization problem is sound, and provide extensive theoretical work highlighting the deep connections to other distances between distributions.",
+      "arxiv_id": "1701.07875",
+      "doi": "10.48550/arxiv.1701.07875",
+      "aliases": [
+        [
+          "arxiv",
+          "1701.07875"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.1701.07875"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W3096831136",
+      "title": "Generative adversarial networks",
+      "year": 2020,
+      "venue": "Communications of the ACM",
+      "venue_tier": "preprint",
+      "authors": [
+        "Ian J. Goodfellow",
+        "Jean Pouget-Abadie",
+        "Mehdi Mirza",
+        "Bing Xu",
+        "David Warde-Farley"
+      ],
+      "kinds": [],
+      "citation_count": 23419,
+      "github_stars": 0,
+      "tldr": "Generative adversarial networks are a kind of artificial intelligence algorithm designed to solve the generative modeling problem. The…",
+      "short_abstract": "Generative adversarial networks are a kind of artificial intelligence algorithm designed to solve the generative modeling problem. The goal of a generative model is to study a collection of training examples and learn the probability distribution that generated them. Generative Adversarial Networks (GANs) are then able to generate more examples from the estimated probability distribution. Generative models based on deep learning are common, but GANs are among the most successful generative models (especially in terms of their ability to generate realistic high-resolution images). GANs have been successfully applied to a wide variety of tasks (mostly in research settings) but continue to present unique challenges and research opportunities because they are based on game theory while most other approaches to generative modeling are based on optimization.",
+      "doi": "10.1145/3422622",
+      "aliases": [
+        [
+          "doi",
+          "10.1145/3422622"
+        ]
+      ],
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W3162926177",
+      "title": "Diffusion Models Beat GANs on Image Synthesis",
+      "year": 2021,
+      "venue": "neural information processing systems",
+      "venue_tier": "A+",
+      "authors": [
+        "Prafulla Dhariwal",
+        "Alex Nichol"
+      ],
+      "kinds": [],
+      "citation_count": 14429,
+      "github_stars": 0,
+      "tldr": "We show that diffusion models can achieve image sample quality superior to the current state-of-the-art generative models. We achieve this…",
+      "short_abstract": "We show that diffusion models can achieve image sample quality superior to the current state-of-the-art generative models. We achieve this on unconditional image synthesis by finding a better architecture through a series of ablations. For conditional image synthesis, we further improve sample quality with classifier guidance: a simple, compute-efficient method for trading off diversity for fidelity using gradients from a classifier. We achieve an FID of 2.97 on ImageNet 128$\\times$128, 4.59 on ImageNet 256$\\times$256, and 7.72 on ImageNet 512$\\times$512, and we match BigGAN-deep even with as few as 25 forward passes per sample, all while maintaining better coverage of the distribution. Finally, we find that classifier guidance combines well with upsampling diffusion models, further improving FID to 3.94 on ImageNet 256$\\times$256 and 3.85 on ImageNet 512$\\times$512. We release our code at https://github.com/openai/guided-diffusion",
+      "arxiv_id": "2105.05233",
+      "doi": "10.48550/arxiv.2105.05233",
+      "aliases": [
+        [
+          "arxiv",
+          "2105.05233"
+        ],
+        [
+          "doi",
+          "10.48550/arxiv.2105.05233"
+        ]
+      ],
+      "citation_count_source": "semantic_scholar",
+      "is_focus": false
+    },
+    {
+      "id": "openalex:W3216759837",
+      "title": "A Review on Generative Adversarial Networks: Algorithms, Theory, and Applications",
+      "year": 2021,
+      "venue": "IEEE Transactions on Knowledge and Data Engineering",
+      "venue_tier": "preprint",
+      "authors": [
+        "Jie Gui",
+        "Zhenan Sun",
+        "Yonggang Wen",
+        "Dacheng Tao",
+        "Jieping Ye"
+      ],
+      "kinds": [],
+      "citation_count": 1866,
+      "github_stars": 0,
+      "tldr": "Generative adversarial networks (GANs) have recently become a hot research topic; however, they have been studied since 2014, and a large…",
+      "short_abstract": "Generative adversarial networks (GANs) have recently become a hot research topic; however, they have been studied since 2014, and a large number of algorithms have been proposed. Nevertheless, few comprehensive studies explain the connections among different GAN variants and how they have evolved. In this paper, we attempt to provide a review of the various GAN methods from the perspectives of algorithms, theory, and applications. First, the motivations, mathematical representations, and structures of most GAN algorithms are introduced in detail, and we compare their commonalities and differences. Second, theoretical issues related to GANs are investigated. Finally, typical applications of GANs in image processing and computer vision, natural language processing, music, speech and audio, the medical field, and data science are discussed.",
+      "arxiv_id": "2001.06937",
+      "doi": "10.1109/tkde.2021.3130191",
+      "aliases": [
+        [
+          "arxiv",
+          "2001.06937"
+        ],
+        [
+          "doi",
+          "10.1109/tkde.2021.3130191"
+        ]
+      ],
+      "is_focus": false
+    }
+  ],
+  "edges": [
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2432004435",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Improved Techniques for Trainin…」(2016) は 「Unsupervised Representation Lea…」(2015) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"For instance, we use some of the “DCGAN” architectural innovations proposed in Radford et al. [3], as discussed below.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "11f86b7a5f1e918cf8c41eff974742cbbe8912616268786076b185a30d645ef7"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2548275288",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Conditional Image Synthesis Wit…」(2016) は 「Unsupervised Representation Lea…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Recent work has shown that GANs can produce convincing image samples on datasets with low variability and low resolution (Denton et al., 2015; Radford et al., 2015).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "0e589a7aee3c9a721e34fcf34d5212830f0f21e99943991e4fb413d63692db25"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "e9df07c9fbdd4359eb5fcb20e57d37dd4422ae96f5334b9a6ce8665438646c26"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2581485081",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Towards Principled Methods for …」(2017) は 「Unsupervised Representation Lea…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"(Radford et al., 2015; Salimans et al., 2016) Despite their success, there is little to no theory explaining the unstable behaviour of GAN training.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "48197fe1d8bc7acb907fb9de3d22ad31d093bac17c5266a63b90522a366b1911"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "135c00f752ad2575f930324c768fd8f27e396dd7f6b71280ed1a4de8035eadb9"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2593414223",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Least Squares Generative Advers…」(2017) は 「Unsupervised Representation Lea…」(2015) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Compared with the architecture in [25], two stride=1 deconvolutional layers are added after the top two deconvolutional layers.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "149a78976e94c0fa52bcf48a3f8b249cf639f190ea14061b9f505089b418353c"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "3a8556f9dea95013b2e6a334eaf296ed97ea39db9332a4183f3237faa1ea3f97"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2605135824",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Improved Training of Wasserstei…」(2017) は 「Unsupervised Representation Lea…」(2015) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In addition to the baseline DCGAN architecture from [21], we choose six architectures whose successful training we demonstrate: (1) no BN and a constant number of filters in the generator, as in [2], (2) 4-layer 512-dim ReLU MLP generator,…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "b007810f79d06843c31cedc2adb3d6b47c75e20805101bf8ab90232a7e84f5a3"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_protocol",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "926b816e1ec67869b0845f39d8b2dd5f656d78ccab40886240fb622af73687ff"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2605195953",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「BEGAN」(2017) は 「Unsupervised Representation Lea…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Deep Convolutional GANs [15](DCGANs) first introduced a convolutional architecture which led to improved visual quality.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "f69f74bb8d012900fd474ac46c8a4265902516f87a8cac61c66389e54dd7dde4"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "0f9bd464a6bc071851cf266ccc02379497c13ce5dd59447c2bcd340af54a5441"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2766527293",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Progressive Growing of GANs for Improved Quality, Stability…」(2017) は「Unsupervised Representation Learning with Deep Convolutiona…」(2015) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "55056ac7e67b2a8e7e036ae4b7124ea76e37bd0f7a5570250e964d15b65582cb"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2785678896",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Spectral Normalization for Generative Adversarial Networks」(2018) は「Unsupervised Representation Learning with Deep Convolutiona…」(2015) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "131a907d8b3c9bbfc973c3ee4958528d94130e7b6e89f958ee9370ba3f17e094"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2893749619",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Large Scale GAN Training for Hi…」(2018) は 「Unsupervised Representation Lea…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Previous works (Radford et al., 2016) have instead used batch statistics when sampling images.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "644dde053d8264a4cc73d94b5578e6aabc3508254cedd6646bae003bd9581c43"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "2e82975068d7d0fbe9929b42097730d74a48c1ee98f71e27e9fa6e9b959851d9"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2963470893",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Photo-Realistic Single Image Su…」(2017) は 「Unsupervised Representation Lea…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"[37] and use LeakyReLU activation and avoid max-pooling throughout the network.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "24088cc477fd95700e8ff7e3cc2f0ccb5cbb6a99101fc1e05c9e8019bec4db4e"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "faada68747535532ccfba2091c12ec5838fa465dfe7b50d000045a1c41228d3b"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2963800363",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「High-Resolution Image Synthesis…」(2018) は 「Unsupervised Representation Lea…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "a5fe8dfd187c04ef61578af483721463e2fa046766e98f4301d8573eb7bed4da"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W2963981733",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.65,
+      "confidence": 0.65,
+      "rationale": "「GANs Trained by a Two Time-Scal…」(2017) は 「Unsupervised Representation Lea…」(2015) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In the next experiment, we test TTUR for the deep convolutional GAN (DCGAN) [46] at the CelebA dataset.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "6ad2968004324a2fbfd5e0d6695c283a8abac5dc64c065cd6a40d2434d4df7c4"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_ablation",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "47862f57973b2e1454d2485fa1cdf9740eaf75d6a5ae320c72ebf4778f4cbe3f"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W3037567775",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Wasserstein GAN」(2017) は 「Unsupervised Representation Lea…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In this new model, we showed that we can improve the stability of learning, get rid of problems like mode collapse, and provide meaningful learning curves useful for debugging and hyperparameter searches.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "79838dfcc962da6692e9b1607e66cbd1057bad53e246a90e043d51016c8891e5"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "ed285d47b0a6f32724b5e7f1bd7a361166f1bf9ef557a66a2c2d11f95f2a30ba"
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W3096831136",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Generative adversarial networks」(2020) は「Unsupervised Representation Learning with Deep Convolutiona…」(2015) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "c3a6606543fa4d8b513df9650164167234a017979ed764530c181722c653970d"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2173520492",
+      "dst": "openalex:W3216759837",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「A Review on Generative Adversar…」(2021) は 「Unsupervised Representation Lea…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"[32] used better neural network architectures: deep convolutional neural networks for generating faces.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "3eb53fddd7eca8ca15bdf8d967b43e05fe2837f559c472eae3361962207d6cc3"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "surveyed",
+        "basis": "sentence",
+        "rule": "citing_survey",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "d50379a354a9d2c8449a5ef83bdec535df02996e354b85832b2a6376ccc9ea12"
+      }
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2548275288",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Conditional Image Synthesis Wit…」(2016) は 「Improved Techniques for Trainin…」(2016) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"• Achieve state of the art on the Inception score metric when trained on CIFAR-10 without using any of the techniques from (Salimans et al., 2016) (Section 4.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "31e76ada1a358dda8ef944367e29415b38d4cae2cede37d31f1511cbd0d487f4"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2581485081",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Towards Principled Methods for …」(2017) は 「Improved Techniques for Trainin…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"(Radford et al., 2015; Salimans et al., 2016) Despite their success, there is little to no theory explaining the unstable behaviour of GAN training.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "fa80266890ec81575f7a77180210d4b92805c490963d2fe119f8492726e30e60"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "135c00f752ad2575f930324c768fd8f27e396dd7f6b71280ed1a4de8035eadb9"
+      }
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2593414223",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Least Squares Generative Advers…」(2017) は 「Improved Techniques for Trainin…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We train LSGANs and DCGANs with the same network architecture on CIFAR-10 and use the models to randomly generate 50, 000 images for calculating the inception scores [29].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "19fd21b7ca20441570c28b845b6176d0df7b661e576a8bf1cbc0fb4369f5460e"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2605135824",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Improved Training of Wasserstei…」(2017) は 「Improved Techniques for Trainin…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"To demonstrate this, we train WGANs with weight clipping and our gradient penalty on CIFAR10 [13] and plot Inception scores [22] over the course of training in Figure 3.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "dad245651ec04dabdbd81cd32213cd5a79541080cb06f38fb1c6fdcc30fcfa4f"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2605195953",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「BEGAN」(2017) は 「Improved Techniques for Trainin…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Table 1: Inception scores (higher is better) To measure quality and diversity numerically, we computed the inception score [16] on CIFAR-10 images.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d7d0ed2d47275d5e939247910dd2c7d855c9c31e076e5648d6fd1305ca955ae8"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "540d82857e7c00093c44fa502b4298b93452f26f2a792126f02fc4d8cbf6fb40"
+      }
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2766527293",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Progressive Growing of GANs for…」(2017) は 「Improved Techniques for Trainin…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"The degree of preserved variation is currently receiving attention and various methods have been suggested for measuring it, including inception score (Salimans et al., 2016), multi-scale structural similarity (MS-SSIM) (Odena et al.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "3dbbea7840ef35062422791169fba7f691ffcd7b7bacdf30f33e025f79e81d94"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "fc3d70713c91aabb66a8645d65631059688f13af419657782a02e9df4cceebec"
+      }
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2768814045",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「The Perception-Distortion Trade…」(2018) は 「Improved Techniques for Trainin…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "30736af63c28b05457006e055c576240a4450059ce9dd3b033c0fa4ca65aeb4d"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2785678896",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Spectral Normalization for Gene…」(2018) は 「Improved Techniques for Trainin…」(2016) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Following the procedure in Salimans et al. (2016); Warde-Farley & Bengio (2017), we calculated the score for randomly generated 5000 examples from each trained generator to evaluate its ability to generate natural images.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "28aa9e0dc2280e5a2a358402d8b62ba886e34001b2bd36992ec7fcfdf0ec1234"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2893749619",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Large Scale GAN Training for Hi…」(2018) は 「Improved Techniques for Trainin…」(2016) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Despite this progress, the current state of the art in conditional ImageNet modeling (Zhang et al., 2018) achieves an Inception Score (Salimans et al., 2016) of 52.5, compared to 233 for real data.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "728b15c9aaf550482f8a9a1237f1c48d15d922b302b775080ac7687f94f06c5b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background"
+        ],
+        "influential": true,
+        "quote_sha256": "84cb12837e9aa4fe46e04a9c9f8bb6fca46ea88c60d65591caa98001060d4e5d"
+      }
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2904367110",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Style-Based Generator Archite…」(2019) は 「Improved Techniques for Trainin…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Similar to the inception score [49], the exponentiation brings the values from logarithmic to linear domain so that they are easier to compare.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "5e7d4c963d55bb80fe16760b3f57e9e054685092bc8663a1e8149f46fe0f39e5"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "e0a9cb5678590724301d770deee2a6593b5abec6d565467b61f46b2bb255e945"
+      }
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2963800363",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「High-Resolution Image Synthesis…」(2018) は 「Improved Techniques for Trainin…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "59678da4a9efbaece6eaa6ae75083f30488633066651e4f721478c9b65b8b0f6"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W2963981733",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「GANs Trained by a Two Time-Scal…」(2017) は 「Improved Techniques for Trainin…」(2016) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Following the computation of the Inception Score [48], we use the pool_3:0 tensor as coding layer.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d5cc9aa218d0ea95bba866bdd578d46f7940335143fd3d06f4fecf809fac8b74"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W3162926177",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Diffusion Models Beat GANs on I…」(2021) は 「Improved Techniques for Trainin…」(2016) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We ﬁnd that classiﬁer guidance is strictly better than BigGAN-deep when trading off FID for Inception Score.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "1537038ec1248dbe37cdf37811c9c4dce62d74fb09ddcee9df758333afac9afb"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "c3844777c977fe311475d1d1d7e1214af5be8f4a35319f705d053641e75bdf1c"
+      }
+    },
+    {
+      "src": "openalex:W2432004435",
+      "dst": "openalex:W3216759837",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「A Review on Generative Adversar…」(2021) は 「Improved Techniques for Trainin…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"[29] proposed very useful and improved techniques for training GANs (ImprovedGANs), such as feature matching, minibatch discrimination, historical averaging, one-sided label smoothing, and virtual batch normalization.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "a257c88fc9e2606514ea498e284df168390118d82770d6edaff1d6d8ef5d8526"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "surveyed",
+        "basis": "sentence",
+        "rule": "citing_survey",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "bc52ef09826d89248144df61ddaf0205ebe94a2bad082a024f15f544b3fb1ccd"
+      }
+    },
+    {
+      "src": "openalex:W2548275288",
+      "dst": "openalex:W2605135824",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Improved Training of Wasserstei…」(2017) は 「Conditional Image Synthesis Wit…」(2016) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"When we add label information (using the method in [19]), the same architecture outperforms all other published models except for SGAN.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "f72eda9c0fe6cf0efb9305850877dc9370b6b7bb8e4cee7bd55308d1c827c285"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [],
+        "influential": false,
+        "quote_sha256": "3276c5deb20a506c91149e92a5b349774376afc730d194674ff4471cacbfcf1d"
+      }
+    },
+    {
+      "src": "openalex:W2548275288",
+      "dst": "openalex:W2785678896",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Spectral Normalization for Generative Adversarial Networks」(2018) は「Conditional Image Synthesis With Auxiliary Classifier GANs」(2016) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "cc00b31398d7ea42e48c23a996181b316063b131d3e3ef44446173ea8d1d1a4e"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2548275288",
+      "dst": "openalex:W3034600949",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「StarGAN v2」(2020) は 「Conditional Image Synthesis Wit…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "9e27648bae2470290fdff5efb40c209b5f0876ee9a79e480257ec16f34829d00"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2548275288",
+      "dst": "openalex:W3096831136",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Generative adversarial networks」(2020) は「Conditional Image Synthesis With Auxiliary Classifier GANs」(2016) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "f27d91c937fe4827da277912007e0c43090da61c777fe178926ecb5581eba090"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2548275288",
+      "dst": "openalex:W3216759837",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「A Review on Generative Adversar…」(2021) は 「Conditional Image Synthesis Wit…」(2016) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"(18) The discriminator and generator of AC-GAN is to maximize LC + LS and LC − LS , respectively.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "be86a4061da74069ee3937b1c0d8fe6fafe5ced5ff0cc43af92bc1947e17481b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "surveyed",
+        "basis": "sentence",
+        "rule": "citing_survey",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "46e5d0c3570e2a852121c0a41e6150cd9a34028da439b62e5167dd8863989add"
+      }
+    },
+    {
+      "src": "openalex:W2581485081",
+      "dst": "openalex:W2605135824",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Improved Training of Wasserstei…」(2017) は 「Towards Principled Methods for …」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"It is satisfied in the case that Pr and Pg have supports that intersect in a set of measure 0, such as when they are supported by two low dimensional manifolds that don’t perfectly align [1].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d68d2fbd03bb17c422c5dc2bb96faf6b0b40cc7de6d96722589146ea20f197d3"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": true,
+        "quote_sha256": "b857d88fc3f802a02e881c26045a4077ecfec2421994c027b24e276fba435a94"
+      }
+    },
+    {
+      "src": "openalex:W2581485081",
+      "dst": "openalex:W2766527293",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Progressive Growing of GANs for…」(2017) は 「Towards Principled Methods for …」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"When we measure the distance between the training distribution and the generated distribution, the gradients can point to more or less random directions if the distributions do not have substantial overlap, i.e., are too easy to tell apart…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "58d48bf2f3c7b1eb3dc104e28d58c19e5af5fa15a492681e9243c4d62260b790"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "e34fa08a0bc7aae870773630ab131d74936a296491f2f1e944a95c1ebf418d1b"
+      }
+    },
+    {
+      "src": "openalex:W2581485081",
+      "dst": "openalex:W2785678896",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Spectral Normalization for Gene…」(2018) は 「Towards Principled Methods for …」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"For weight clipping, we followed the original work Arjovsky et al. (2017) and set the clipping constant c at 0.01 for the convolutional weight of each layer.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "8183a485497fc0fc13cffab9c4f537f2ac6edbf64ab066afa89b56792c088f37"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2581485081",
+      "dst": "openalex:W3037567775",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Wasserstein GAN」(2017) は 「Towards Principled Methods for …」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"It is then unlikely that the model manifold and the true distribution’s support have a non-negligible intersection (see [1]), and this means that the KL distance is not deﬁned (or simply inﬁnite).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "51e7edf639d2b17536b8940a4027c08daf5552d95c3dae698ec7bcac37d64d64"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": true,
+        "quote_sha256": "1d4956fa4c69e3b954d1b9199b6e2fd6fb4ccb779efa429b017a7f5bf5482408"
+      }
+    },
+    {
+      "src": "openalex:W2581485081",
+      "dst": "openalex:W3216759837",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「A Review on Generative Adversar…」(2021) は 「Towards Principled Methods for …」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Arjovsky [179] made theoretical steps towards fully understanding the training dynamics of GANs; analyzed why GANs was hard to train; studied and proved rigorously the problems including saturation and instability that occurred when traini…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "90fdee06de288b3b52b5c943ca173539bf53fbc5686f83dea900b27c5f356a53"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "sentence",
+        "rule": "citing_survey",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "9979cadf90be12dc4e283b4d7beacee878789d3ce31d34200b9d2726737b8979"
+      }
+    },
+    {
+      "src": "openalex:W2593414223",
+      "dst": "openalex:W2605135824",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Improved Training of Wasserstei…」(2017) は 「Least Squares Generative Advers…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "8cbde3cd715e0d4307e44844ad32a6309555130cb3f3a9112ab64f1a0762ce68"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2593414223",
+      "dst": "openalex:W2766527293",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Progressive Growing of GANs for…」(2017) は 「Least Squares Generative Advers…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "00a9b19d3af7f92d3e863dbefd005768a45aad1e5791313929feb69554bdf57a"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2593414223",
+      "dst": "openalex:W2893749619",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Large Scale GAN Training for Hi…」(2018) は 「Least Squares Generative Advers…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"One line of work is focused on changing the objective function (Arjovsky et al., 2017; Mao et al., 2016; Lim & Ye, 2017; Bellemare et al., 2017; Salimans et al., 2018) to encourage convergence.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d7dbbd9b4b1379cb96770ca5d649297f744c0e00dc3217bfa877598f433f83ce"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "841a890997766a81364dd3e7036066036bed86c7adf9a4f4cc2dfaae0061eec6"
+      }
+    },
+    {
+      "src": "openalex:W2593414223",
+      "dst": "openalex:W2963800363",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「High-Resolution Image Synthesis…」(2018) は 「Least Squares Generative Advers…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Implementation details We use LSGANs [36] for stable training.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "7f9b7f8791f18fd0253128f6faa5cb464f7918cc7dd60a6e0885c2388ea05e67"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2605135824",
+      "dst": "openalex:W2766527293",
+      "rel": "extends",
+      "relation": "extends",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「Progressive Growing of GANs for…」(2017) は 「Improved Training of Wasserstei…」(2017) を土台にしている（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We will do this by building on top of a previous state-of-theart loss function (WGAN-GP) and training configuration (Gulrajani et al., 2017) in an unsupervised setting using CELEBA (Liu et al.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "aa7d02ed8ae3b450496dbbc3bbcc36576d91e6592daa9a02a2c64a6ba7b5facc"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "builds_on",
+        "basis": "sentence",
+        "rule": "phrase_build",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "cbd48f5f55ed690be3183b12a833c5f9519e9842acf377aa561b366a2c9a6de7"
+      }
+    },
+    {
+      "src": "openalex:W2605135824",
+      "dst": "openalex:W2768814045",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「The Perception-Distortion Trade…」(2018) は 「Improved Training of Wasserstei…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e74ac19059f9a93d2e17b5d8a7b16048720c4a6ca2e2c9555a37b75f73fefefb"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2605135824",
+      "dst": "openalex:W2785678896",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.65,
+      "confidence": 0.65,
+      "rationale": "「Spectral Normalization for Gene…」(2018) は 「Improved Training of Wasserstei…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We also tested the performance of our method on ResNet based GANs used in Gulrajani et al. (2017).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d7c2ef548129cfb46771be073f29b3954a44bbe26830d1709eedd854741af160"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_ablation",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "997b968808f6f5356b7afa19f7b2efdb5aed2847b11459a76a70836cb3c3e42e"
+      }
+    },
+    {
+      "src": "openalex:W2605135824",
+      "dst": "openalex:W2891158090",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「ESRGAN」(2019) は 「Improved Training of Wasserstei…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "f5f458beb420fc1aace56b34d88157a7ad562726459b6ad0ae723ed2b1f8283c"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2605135824",
+      "dst": "openalex:W2893749619",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Large Scale GAN Training for Hi…」(2018) は 「Improved Training of Wasserstei…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"As a simple test for D ’s memorization (related to Gulrajani et al. (2017)), we evaluate uncollapsed discriminators on the ImageNet training and validation sets, and measure what percentage of samples are classiﬁed as real or generated.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "6762fa7dd75d1f16c40b37dafd011336aae4351e5b7d4d4c051268d582273a54"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2605135824",
+      "dst": "openalex:W2904367110",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「A Style-Based Generator Archite…」(2019) は 「Improved Training of Wasserstei…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We evaluate our methods using two different loss functions: for C ELEB A-HQ we rely on WGAN-GP [24], while FFHQ uses WGAN-GP for conﬁguration A and non-saturating loss [22] with R 1 regularization [44, 51, 14] for conﬁgurations B –\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "5bc89add3d651dab9c305648f932a2a5699125626362ae2ae64b036c993106ed"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2605135824",
+      "dst": "openalex:W2963981733",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「GANs Trained by a Two Time-Scal…」(2017) は 「Improved Training of Wasserstei…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Since the FID criterium only works for images, we measured the performance by the Jensen-Shannon-divergence (JSD) between the model and the real world distribution as has been done previously [22].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "01256c09854610ef39f6c2af9c62f6241b12f822bf9de196455d0d0e054e8f83"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "11c6f7a238ae30c2581d5485c3687f13145a1dd8edca1c6c2f3ec3d5444dbba2"
+      }
+    },
+    {
+      "src": "openalex:W2605135824",
+      "dst": "openalex:W2995327724",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Analyzing and Improving the Ima…」(2020) は 「Improved Training of Wasserstei…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "1d64b29993a25cb3d9d32a5c6b3c67c96662f6042b5b8e01a7ecf5061d05bbd5"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2605135824",
+      "dst": "openalex:W3034600949",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「StarGAN v2」(2020) は 「Improved Training of Wasserstei…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "00b6dd4387f41eec516ab56de31a91f2b4b55e99c769045fbe8989ec520b3c4b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2605195953",
+      "dst": "openalex:W2605135824",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Improved Training of Wasserstei…」(2017) は 「BEGAN」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "5dbc3d0bf4d50e4bda2bd993166edcb256c36b0317b7fa7be9920867f7da7b55"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2605195953",
+      "dst": "openalex:W2766527293",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Progressive Growing of GANs for…」(2017) は 「BEGAN」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"GANs produce sharp images, albeit only in fairly small resolutions and with somewhat limited variation, and the training continues to be unstable despite recent progress (Salimans et al., 2016; Gulrajani et al., 2017; Berthelot et al., 201…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "361a2cf3f4d6f547de39ec2c71312422d64a911d4b114de69a1b681466209a54"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "4ee8430a78080a4d2f716f5a16d8ada5585b6b9351f95118eb6f71fd0e22f1e8"
+      }
+    },
+    {
+      "src": "openalex:W2605195953",
+      "dst": "openalex:W2963981733",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「GANs Trained by a Two Time-Scal…」(2017) は 「BEGAN」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We compare TTUR to the original GAN training for BEGANs [4] on the bedrooms category of the large scale image database (LSUN) [53].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "5ec9f011bf61d32a7991ffc69ccb0c3c1f8dcc7e91a34d0bc7659bb3c966c352"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "f336effe5bcce24ec6cea8a21586f693a42308d8afc55b1143e9e48ccddbb4a7"
+      }
+    },
+    {
+      "src": "openalex:W2766527293",
+      "dst": "openalex:W2893749619",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Large Scale GAN Training for Hi…」(2018) は 「Progressive Growing of GANs for…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We ﬁnd that we can dramatically improve the state of the art and train models up to 512 × 512 resolution without need for explicit multiscale methods like Karras et al. (2018).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "d721d29cfb73e0125003a2d1031f82e95be007a054f5ef383f30849e1a3902d6"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2766527293",
+      "dst": "openalex:W2904367110",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "データセット/ベンチマーク論文が端点のため contrasts を baseline_only に補正（競合手法の対比ではない）。 元の判定: 「A Style-Based Generator Archite…」(2019) は 「Progressive Growing of GANs for…」(2017) と異なる手法を取ると述べている（Semantic Scholar の引用文・引用の意図か",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "8de8abd8ec9aad13665ae38dd03ab3bc1456031e3bbf33bd71409d9cb48e0f91"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2766527293",
+      "dst": "openalex:W2963800363",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「High-Resolution Image Synthesis…」(2018) は 「Progressive Growing of GANs for…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Figure 2: Example results of using our framework for translating edges to high-resolution natural photos, using CelebA-HQ [26] and internet cat images.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "10737e283ede4a575c38b42e5180ced71b5397be94f95b0bd7aa99da6fdfd9ed"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2766527293",
+      "dst": "openalex:W2995327724",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Analyzing and Improving the Image Quality of StyleGAN」(2020) は「Progressive Growing of GANs for Improved Quality, Stability…」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "f364b31ee14dab67b256ecafec2472365eee7329a77a5da19bfbe63eae82f7ca"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2766527293",
+      "dst": "openalex:W3034600949",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「StarGAN v2: Diverse Image Synthesis for Multiple Domains」(2020) は「Progressive Growing of GANs for Improved Quality, Stability…」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "1babd992c92b2c6eb5963903fd99ac284aedc19c46e217596e76f6153090f056"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2766527293",
+      "dst": "openalex:W3096831136",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Generative adversarial networks」(2020) は「Progressive Growing of GANs for Improved Quality, Stability…」(2017) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "eb8175d765c33ee0551f0472786c628d7932a907adafa4cb24a6f345d62eb91d"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2768814045",
+      "dst": "openalex:W2891158090",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「ESRGAN」(2019) は 「The Perception-Distortion Trade…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"This challenge is the first SR competition that evaluates the performance in a perceptual-quality aware manner based on [22], where the authors claim that distortion and perceptual quality are at odds with each other.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "98c5e6b92be2374357d612aec627887fada474e5a77c1c9ad2174089f7c9c9d1"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "5c52c4f78c57658d01917d7cb7a004f3bf94980d3ba1757e7967fb23f6e335de"
+      }
+    },
+    {
+      "src": "openalex:W2785678896",
+      "dst": "openalex:W2891158090",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「ESRGAN」(2019) は 「Spectral Normalization for Gene…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "f3d28f4a979c0d1d8c80303d15e69ef9468ca61c9a6ec157b7a9b29eb7604890"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2785678896",
+      "dst": "openalex:W2893749619",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Large Scale GAN Training for Hi…」(2018) は 「Spectral Normalization for Gene…」(2018) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In all three cases, our models outperform the previous state-of-the-art IS and FID scores achieved by Miyato et al. (2018) and Zhang et al. (2018).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "a5c1ae1e488a15b461afe61aae51bedb776e70c5a1c61bce1415b0f10ff22e74"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology",
+          "result"
+        ],
+        "influential": true,
+        "quote_sha256": "4d4f3103cb76f7f0fb3dcd0554ccad2782c05754ab0c499c4ea6b2662b8eac3c"
+      }
+    },
+    {
+      "src": "openalex:W2785678896",
+      "dst": "openalex:W2904367110",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Style-Based Generator Archite…」(2019) は 「Spectral Normalization for Gene…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "8a1aeffeb75ee112e41eb3c81c8f68a30ac1a7002c8d9697b3c8ad1b530114e7"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2785678896",
+      "dst": "openalex:W2995327724",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Analyzing and Improving the Ima…」(2020) は 「Spectral Normalization for Gene…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Skip connections [29, 19], residual networks [15, 14, 26], and hierarchical methods [6, 41, 42] have proven highly successful also in the context of generative methods.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "1e11fa05de8b5a48f065f5cfaf38a271da0bdf5c2969e2b3dc11ce401899da9e"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "218b2d8dbf2c34ad0a4bb37c44a56a5c4914e95f58cdb619db3624cdd32d8cf1"
+      }
+    },
+    {
+      "src": "openalex:W2785678896",
+      "dst": "openalex:W3162926177",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Diffusion Models Beat GANs on I…」(2021) は 「Spectral Normalization for Gene…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "101571a50f308e688e8a5c10ce2a66e0e8cb0f602c092ca29ea06db0b8c080af"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2891158090",
+      "dst": "openalex:W3034600949",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「StarGAN v2」(2020) は 「ESRGAN」(2019) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "603fa28502f741d1aa94417eceb229cc9462734f9ccc8819adec815dd8279c5a"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2891158090",
+      "dst": "openalex:W3216759837",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.8,
+      "confidence": 0.8,
+      "rationale": "「A Review on Generative Adversar…」(2021) は 「ESRGAN」(2019) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"[64] thoroughly study three key components of SRGAN and improve each of them to derive an Enhanced SRGAN (ESRGAN).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e72568db8baba4e4affad856bffaa3cc736984a8d11a9cb8d0fbed21a0598ba4"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "surveyed",
+        "basis": "sentence",
+        "rule": "citing_survey",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "d84150711c78ce0282ba26394cedbed728e4c0d7c914af92d6052b083ee5dce5"
+      }
+    },
+    {
+      "src": "openalex:W2893749619",
+      "dst": "openalex:W2904367110",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Style-Based Generator Archite…」(2019) は 「Large Scale GAN Training for Hi…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"[4] observe that only a subset of networks is amenable to such truncation even when orthogonal regularization is used, truncation in W space seems to work reliably even without changes to the loss function.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "00f63d5bb6a28c3f3835277790d6a9fc5b58da98a97537dbc8deef7c1d1897e6"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "f43ab5b4be9784314da948cb5a1099aab2acb41c3b57f2805e5bcdb34c720de2"
+      }
+    },
+    {
+      "src": "openalex:W2893749619",
+      "dst": "openalex:W2995327724",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Analyzing and Improving the Ima…」(2020) は 「Large Scale GAN Training for Hi…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "2535e6b437d9961658dc6d43f40c4f570bb34e33ab721d59907d2da65df16dc0"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2893749619",
+      "dst": "openalex:W3034600949",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「StarGAN v2」(2020) は 「Large Scale GAN Training for Hi…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Along with improving the visual quality of generated images, their diversity also has been considered as an important objective which has been tackled by either devoted loss functions [27, 28] or architectural design [3, 18].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "eeafeee5a3068bf0b0db67dc71a6eb1027664d91078e6e345711d7d6ca873152"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "10883146b6561dec179082a212859c97a0f6ba9cd94c05f6202a5d68d8e7b22a"
+      }
+    },
+    {
+      "src": "openalex:W2893749619",
+      "dst": "openalex:W3162926177",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Diffusion Models Beat GANs on I…」(2021) は 「Large Scale GAN Training for Hi…」(2018) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"We use FID as our default metric for overall sample quality comparisons as it captures both diversity and ﬁdelity and has been the de facto standard metric for state-of-the-art generative modeling work [27, 28, 5, 25].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e1c94a7f16eb1eb666046e9f58e2a1535589e78c6d5b85d4855a8941245d07b3"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2904367110",
+      "dst": "openalex:W2995327724",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Analyzing and Improving the Ima…」(2020) は 「A Style-Based Generator Archite…」(2019) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"The current state-of-the-art method for high-resolution image synthesis is StyleGAN [21], which has been shown to work reliably on a variety of datasets.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "910c1948744959756ae0013eedc56159586dca900dd93347eb0306c68165c580"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2904367110",
+      "dst": "openalex:W3034600949",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.65,
+      "confidence": 0.65,
+      "rationale": "「StarGAN v2」(2020) は 「A Style-Based Generator Archite…」(2019) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"To show that our model generalizes over the unseen images, we test a few samples from FFHQ [18] with our model trained on CelebA-HQ (Figure 7).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "656f990e4068f818f597772064bc54cc749f94d370c2f2f6546e140bab89c379"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_ablation",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "185be03bbdec0229e16c1f6fdf86932775e652c46f526ecaefea1a392d227723"
+      }
+    },
+    {
+      "src": "openalex:W2904367110",
+      "dst": "openalex:W3162926177",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Diffusion Models Beat GANs on I…」(2021) は 「A Style-Based Generator Archite…」(2019) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"This is for two reasons: first, some papers [21, 22, 19] compare against arbitrary subsets of the training set which are not readily available; and second, subtle implementation differences can affect the resulting FID values [38].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e07b2969a8e09e275a5b2b707d3d8bee1919c37baf57802d484298cfdde6055d"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "2cf1e06608961cd0c449f971448a2e7b00d2b01229c0684244eec16b7c69e48d"
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2173520492",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Unsupervised Representation Lea…」(2015) は 「Deep Generative Image Models us…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e0534ea6fb982cd5bf9ae5b9f9ed25829e69fb86065fa240fc21da939dcbfab1"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2432004435",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Improved Techniques for Trainin…」(2016) は 「Deep Generative Image Models us…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"One intuitive metric of performance can be obtained by having human annotators judge the visual quality of samples [2].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "887cf97e3bd498528249749d6cce15a1a310fe3f35cf0f24a318d9d9a13ffb8e"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "36167bd5edce4cbb7f62dd9b0d9493d525990c1c1dda3c62419bfaf50c0008cb"
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2548275288",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Conditional Image Synthesis Wit…」(2016) は 「Deep Generative Image Models us…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Recent work has shown that GANs can produce convincing image samples on datasets with low variability and low resolution (Denton et al., 2015; Radford et al., 2015).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "a04bef0442a04006aa53a883bed97cb4ac1079d5ec199ba1e8410afe9321f448"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "e9df07c9fbdd4359eb5fcb20e57d37dd4422ae96f5334b9a6ce8665438646c26"
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2581485081",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Towards Principled Methods for …」(2017) は 「Deep Generative Image Models us…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"(Denton et al., 2015; Radford et al., 2015; Salimans et al., 2016; Lamb et al., 2016; Wu et al., 2016) However, they still remain remarkably difﬁcult to train, with most current papers dedicated to heuristically ﬁnding stable architectures.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "f0a4729e838ce9ebcf4a5f4640e6fdabd1490fe016ad36c08f6ac861c111cb09"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "8250aa9ac197ad8a3a26c625259b8e27dfa50c3f1fe419c2cabeead1e5f9d298"
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2593414223",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Least Squares Generative Advers…」(2017) は 「Deep Generative Image Models us…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"[5] proposed another framework called Laplacian pyramid of generative adversarial networks (LAPGANs).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "8383351b306f05b6370ae1b8912ca885cc9e43c35d661ea4f92720d20406a8fb"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "7b010457782504ab9ac7441bad7937492e6c33e186a954248aa483d11f48b0c4"
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2766527293",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Progressive Growing of GANs for…」(2017) は 「Deep Generative Image Models us…」(2015) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"While the quality of our results is generally high compared to earlier work on GANs, and the training is stable in large resolutions, there is a long way to true photorealism.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "e72bbfc909322aa8ebebea63f870774bd5c45cfa5ccd7c262a671197d647b538"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "background"
+        ],
+        "influential": true,
+        "quote_sha256": "cd86eac5b3a7cead1593b6236acdd41f0596feb3aae90f674e936fd77adb6a1b"
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2768814045",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「The Perception-Distortion Tradeoff」(2018) は「Deep Generative Image Models using a Laplacian Pyramid of A…」(2015) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "6e85c60a52572d9bd4f052f2dff5d3269bfe8b7b7243f842e6eeaba6b5f90fef"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2893749619",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Large Scale GAN Training for Hi…」(2018) は 「Deep Generative Image Models us…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Previous works (Goodfellow et al., 2014; Denton et al., 2015) have considered variants of this concept; our contribution is a minor modiﬁcation of this design.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "c337b2371bf66055ec2be5a94d959affa60c188659f7cabc0e305462fbfd7c60"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "44da949c71a105c554823fe1e0d641fb14dd6e05baddf12e51f6ffe0be77c008"
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2904367110",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Style-Based Generator Archite…」(2019) は 「Deep Generative Image Models us…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "5a4deb78038a483ac5acb5577fba25a458ca55c6232f40799fe52bb0be3da0c4"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2963470893",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Photo-Realistic Single Image Su…」(2017) は 「Deep Generative Image Models us…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "eae5f2c0430898fbe3a127869a5c8b0248fe54803b7534d1225048438c9d3b61"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2963800363",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「High-Resolution Image Synthesis…」(2018) は 「Deep Generative Image Models us…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "1cf6fb762341da6c2c2dbd718c35b81c4f3687505bd3da3796d19b437430c51c"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2964268978",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「SeqGAN」(2017) は 「Deep Generative Image Models us…」(2015) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"This framework bypasses the difﬁculty of maximum likelihood learning and has gained striking successes in natural image generation (Denton et al. 2015).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "cb89bbea7e512025b5fb61dbc97f7730166c74052f4361edc36cd912dc871d66"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "ef82f19a18b7aa7b01ded598617121aed844e9154dc46e175b9e9dfca67c4901"
+      }
+    },
+    {
+      "src": "openalex:W2951523806",
+      "dst": "openalex:W2995327724",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Analyzing and Improving the Ima…」(2020) は 「Deep Generative Image Models us…」(2015) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In Figure 7c we further modify the design to use residual connections.3 This design is similar to LAPGAN [6] without the per-resolution discriminators employed by Denton et al. Table 2 compares three generator and three discriminator archi…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "9408a4ad5fee8f69aae2c23aacfce834b347780d83bc014d0481fe9013105625"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2963470893",
+      "dst": "openalex:W2548275288",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Conditional Image Synthesis Wit…」(2016) は 「Photo-Realistic Single Image Su…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Improved image models advance the state-of-the-art in image denoising (Ball´e et al., 2015), compression (Toderici et al., 2016), in-painting (van den Oord et al., 2016a), and super-resolution (Ledig et al., 2016).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "622f0663893a7e1d6280eb51fd5c123c1191664015a72f68d137996e0ad5e333"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2963470893",
+      "dst": "openalex:W2593414223",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「Least Squares Generative Advers…」(2017) は 「Photo-Realistic Single Image Su…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"By combining the traditional content loss and the adversarial loss, super-resolution generative adversarial networks [16] achieve state-of-the-art performance for the task of image super-resolution.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "3c876eb6e5f6df8074f3c281729039be48282490c21278b5bdd8b31d3d18660d"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W2963470893",
+      "dst": "openalex:W2766527293",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Progressive Growing of GANs for…」(2017) は 「Photo-Realistic Single Image Su…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"…using two pre-trained neural networks: a convolutional autoencoder trained to remove JPEG artifacts in natural images, similar in structure to the proposed by Mao et al. (2016a), and an adversarially-trained 4x super-resolution network (K…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "ffa659cb3e26610fc425f8e7581ba5b76b11cd5663f1634d07c63dd852c11fac"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "b07a622188cbad6bc7fed19388d1b828ba0447aa0e4f59e8e4d82e91962d2079"
+      }
+    },
+    {
+      "src": "openalex:W2963470893",
+      "dst": "openalex:W2768814045",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「The Perception-Distortion Trade…」(2018) は 「Photo-Realistic Single Image Su…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"However the average of valid images is not necessarily a valid image, so that the MMSE estimate frequently “falls off” the natural image manifold [20].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "0684704ec3c65cd1f3e333eabf1532aaf3128fb421e90e642384ea41eadc19b4"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "bd6174783668b06bbb2453f5c8eed97c0a096a2c7af170181f232106006303c9"
+      }
+    },
+    {
+      "src": "openalex:W2963470893",
+      "dst": "openalex:W2891158090",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「ESRGAN」(2019) は 「Photo-Realistic Single Image Su…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"3: We employ the basic architecture of SRResNet [25], where most computation is done in the LR feature space.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "dcb088d9ea0df45e59394b19b807acc03be062de0af661b6d45449734e35fb0f"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology"
+    },
+    {
+      "src": "openalex:W2963470893",
+      "dst": "openalex:W2963800363",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「High-Resolution Image Synthesis…」(2018) は 「Photo-Realistic Single Image Su…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "cbfbb35b3be1af7da772391c7798ab8dbae669b9e4b364235dfaef12e5ee0050"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2963470893",
+      "dst": "openalex:W2963981733",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「GANs Trained by a Two Time-Scal…」(2017) は 「Photo-Realistic Single Image Su…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "ec91f653fe1e6c7e579e5661d0d5676f11f8eb5b4cc050efe0dea607c3c49bf2"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2963470893",
+      "dst": "openalex:W3034600949",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「StarGAN v2」(2020) は 「Photo-Realistic Single Image Su…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "b7fa0d8661c1c6a052cb3c0fdfdbaf6da7d8db6634c356746b8e560083cf1071"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2963800363",
+      "dst": "openalex:W2904367110",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Style-Based Generator Archite…」(2019) は 「High-Resolution Image Synthesis…」(2018) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "a55c3b2dfb486eca4a524245dff52a69d72b01c061d25d7e6e2dc905523b8213"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2963981733",
+      "dst": "openalex:W2766527293",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Progressive Growing of GANs for Improved Quality, Stability…」(2017) は「GANs Trained by a Two Time-Scale Update Rule Converge to a …」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "731109d7fcf0d021b069fd636c3cc2d749d232b2f9ea6b3cb452898e2f23eebc"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2963981733",
+      "dst": "openalex:W2785678896",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Spectral Normalization for Gene…」(2018) は 「GANs Trained by a Two Time-Scal…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"The algorithm based on the hinge loss also showed good performance when evaluated with inception score and FID.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "3ac80abc3c6489f0d8b29073df59938046a2dc5fab36c0c1e0faf53305aa1f50"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "b83cb23bf1030c0a5016f9d1ee4ad56df0556bee1576fddf4f5c625be288d212"
+      }
+    },
+    {
+      "src": "openalex:W2963981733",
+      "dst": "openalex:W2893749619",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Large Scale GAN Training for Hi…」(2018) は 「GANs Trained by a Two Time-Scal…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Of these, the Inception Score (IS, Salimans et al. (2016)) and Fr ´ echet Inception Distance (FID, Heusel et al. (2017)) have become popular despite their notable ﬂaws (Barratt & Sharma, 2018).\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "69480e7554c7d1fa3d919d1cceaf33bf5c4018e4a01b573e064b8b052990ac31"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false,
+        "quote_sha256": "4a72984186073500a67f09e021f9f1ef2c3446a6b571b9471d88c81a57c6226c"
+      }
+    },
+    {
+      "src": "openalex:W2963981733",
+      "dst": "openalex:W2904367110",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「A Style-Based Generator Archite…」(2019) は 「GANs Trained by a Two Time-Scal…」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"Even when the training has reached the full 1024 2 resolution, the slowly rising path lengths indicate that the improvements in FID come at the cost of a more entangled representation.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "832ad2d78b019c18fb2da7af20886366c4b8917c6cb1592fa51f199d1bb66319"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [],
+        "influential": true,
+        "quote_sha256": "6ac6c2c9c6d750e6ea0eb9724d5e32116a29ad3c21dbd2c5cb3c620e0cda212a"
+      }
+    },
+    {
+      "src": "openalex:W2963981733",
+      "dst": "openalex:W2995327724",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Analyzing and Improving the Image Quality of StyleGAN」(2020) は「GANs Trained by a Two Time-Scale Update Rule Converge to a …」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "cc4b1e359cdab463ca1845f82a55dd6cdaa6e6b45866c7f3040c379f6e6c30cb"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W2963981733",
+      "dst": "openalex:W3034600949",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.75,
+      "confidence": 0.75,
+      "rationale": "「StarGAN v2」(2020) は 「GANs Trained by a Two Time-Scal…」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"For both CelebA-HQ and AFHQ, our method achieves FIDs of 13.7 and 16.2, respectively, which are more than two times improvement over the previous leading method.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "6ee9d5d7c7cbe019983c09242bd4aff7d4c78b7f706dbf76e88c1cd6b2a50a46"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_compare",
+        "intents": [
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "8bc1355609e19c2dab63b0c2e455dcd398d693450b670b8d6947c3a5c011da13"
+      }
+    },
+    {
+      "src": "openalex:W2963981733",
+      "dst": "openalex:W3162926177",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Diffusion Models Beat GANs on I…」(2021) は 「GANs Trained by a Two Time-Scal…」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "33efe93fac010f15e7c5e63b75f72f4f36f78e72a0587709de60441c665a99dd"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "follows_setup",
+        "basis": "sentence_unquotable",
+        "rule": "phrase_protocol",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2964268978",
+      "dst": "openalex:W2605135824",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Improved Training of Wasserstei…」(2017) は 「SeqGAN」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "a555c067ceb9398594e443f1002f355602f9b4a5b3665b8b0f87e63488cf335b"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W2995327724",
+      "dst": "openalex:W3162926177",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Diffusion Models Beat GANs on I…」(2021) は 「Analyzing and Improving the Ima…」(2020) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "6b52ea6d4b4155aba0841e97f291b58ff5763158e10b95cc3d50204e47f488b8"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true
+      }
+    },
+    {
+      "src": "openalex:W3037567775",
+      "dst": "openalex:W2593414223",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「Least Squares Generative Advers…」(2017) は 「Wasserstein GAN」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"[2] extended this by analyzing the properties of four different divergences or distances over two distributions and concluded that Wasserstein distance is nicer than JensenShannon divergence.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "084d7a39951d9871e5970a9db833679bc4b5f5af4ae7a45af7ef647fe0d72ad6"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "intent_methodology_influential",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "3eb6765b3bb6c605f170f7e30c0f82195fe6d37e006762c105e221b9c61c1ebe"
+      }
+    },
+    {
+      "src": "openalex:W3037567775",
+      "dst": "openalex:W2605135824",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「Improved Training of Wasserstei…」(2017) は 「Wasserstein GAN」(2017) と比較している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"In addition to the baseline DCGAN architecture from [21], we choose six architectures whose successful training we demonstrate: (1) no BN and a constant number of filters in the generator, as in [2], (2) 4-layer 512-dim ReLU MLP generator,…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "4fa77ac1ea3adbdce8b6aa26f7d443d5e5387a193ef373969c46e116d91cf8e4"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "compares",
+        "basis": "sentence",
+        "rule": "phrase_protocol",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "926b816e1ec67869b0845f39d8b2dd5f656d78ccab40886240fb622af73687ff"
+      }
+    },
+    {
+      "src": "openalex:W3037567775",
+      "dst": "openalex:W2605195953",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.7,
+      "confidence": 0.7,
+      "rationale": "「BEGAN」(2017) は 「Wasserstein GAN」(2017) を引用している（利用かは未確認）（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"…G , we express the problem as the GAN objective, where z D and z G are samples from z : Note that in the following we use an abbreviated notation: This equation, while similar to the one from WGAN [1], has two important differences: First…\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "aa34d9002612a0407a99e3ec984a9e4687f30ab5785f464b8821d17e712f8929"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "s2_signal": "influential_methodology",
+      "citation": {
+        "function": "follows_setup",
+        "basis": "sentence",
+        "rule": "phrase_protocol",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": true,
+        "quote_sha256": "24a59533ad50218e5074a2c91ae3638077cea119bf44ebdfca1b7c655f7a462e"
+      }
+    },
+    {
+      "src": "openalex:W3037567775",
+      "dst": "openalex:W2766527293",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Progressive Growing of GANs for Improved Quality, Stability…」(2017) は「Wasserstein GAN」(2017) を引用している（Semantic Scholar の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-list",
+          "sha256": "309f2330192681548126c728b782065748b1e921493ff4b7e8a58092883caca0"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "cited_only",
+        "basis": "reference_list",
+        "rule": "api_citation"
+      }
+    },
+    {
+      "src": "openalex:W3037567775",
+      "dst": "openalex:W2891158090",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「ESRGAN」(2019) は 「Wasserstein GAN」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"WGAN [31] proposes to minimize a reasonable and eﬃcient approximation of Wasserstein distance and regularizes discriminator by weight clipping.\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "05ea224fe312d4dd794aabe60ce49dff8c7de261cba2c335c009acab286b4979"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "22859085d1e051d32c9d56d223f464429064646aa250ed05a5128b8f5e6a75a3"
+      }
+    },
+    {
+      "src": "openalex:W3037567775",
+      "dst": "openalex:W2963800363",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「High-Resolution Image Synthesis…」(2018) は 「Wasserstein GAN」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。被引用論文を特定できる引用文はない。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "99168efa5f41873877a885b0705a766eaf291f5175b2361698cc1343942fc18a"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "none",
+        "rule": "context_no_cue",
+        "intents": [
+          "background"
+        ],
+        "influential": false
+      }
+    },
+    {
+      "src": "openalex:W3037567775",
+      "dst": "openalex:W2963981733",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.6,
+      "confidence": 0.6,
+      "rationale": "「GANs Trained by a Two Time-Scal…」(2017) は 「Wasserstein GAN」(2017) を背景・関連研究として引用している（Semantic Scholar の引用文・引用の意図から規則で判定）。引用文: \"The Wasserstein GAN algorithm uses more update steps for the discriminator than for the generator [2].\"",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "semantic_scholar",
+          "kind": "citation-context",
+          "sha256": "b5ebd767b08d7fc89a4593575d22e2120a72cd95303970f66370f565d713f146"
+        },
+        "classification": {
+          "method": "s2_context_rule",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      },
+      "citation": {
+        "function": "mentions",
+        "basis": "sentence",
+        "rule": "context_no_cue",
+        "intents": [
+          "background",
+          "methodology"
+        ],
+        "influential": false,
+        "quote_sha256": "449d6d561cc517c858415b38ebff4c5cc3e0cf23a72a40b9796015d0256084ad"
+      }
+    },
+    {
+      "src": "openalex:W3037567775",
+      "dst": "openalex:W3096831136",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Generative adversarial networks」(2020) は「Wasserstein GAN」(2017) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "bea4f5d4d27d68578fb4d4815d873630f72e0fa3d7eacbe995cfd8e5b1d224ff"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W3096831136",
+      "dst": "openalex:W2904367110",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「A Style-Based Generator Architecture for Generative Adversa…」(2019) は「Generative adversarial networks」(2020) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "7675cbae14b30f9fc6c7b598720b2da9aff316c9170b0787da47de76e223bbe0"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W3096831136",
+      "dst": "openalex:W2963800363",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「High-Resolution Image Synthesis and Semantic Manipulation w…」(2018) は「Generative adversarial networks」(2020) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "e40f45960bd906042f436063e60822c112e4906a58cd864f4ec1c9ff0bda6336"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W3096831136",
+      "dst": "openalex:W2995327724",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「Analyzing and Improving the Image Quality of StyleGAN」(2020) は「Generative adversarial networks」(2020) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "20456dfc757326f442c18b296709fd914515a475706c9845ffdb6970940cb986"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    },
+    {
+      "src": "openalex:W3096831136",
+      "dst": "openalex:W3034600949",
+      "rel": "baseline_only",
+      "relation": "baseline_only",
+      "conf": 0.5,
+      "confidence": 0.5,
+      "rationale": "「StarGAN v2: Diverse Image Synthesis for Multiple Domains」(2020) は「Generative adversarial networks」(2020) を引用している（OpenAlex の参考文献リストで確認。関係の種類を述べる引用文はないため参照/背景として扱う）。",
+      "provenance": {
+        "producer": {
+          "name": "paperpilot.scripts.build_theme_lineage",
+          "version": "p2t-v1"
+        },
+        "evidence": {
+          "source": "openalex",
+          "kind": "citation-list",
+          "sha256": "7457336d596b38ecac5efb04cf2b7c3ca60b030646db1c43bee97e5eedcf6c8b"
+        },
+        "classification": {
+          "method": "api_citation",
+          "provider": null,
+          "model": null,
+          "prompt_version": null,
+          "schema_version": "relation-classification-v1"
+        }
+      }
+    }
+  ],
+  "clusters": [],
+  "meta": {
+    "kind": "theme",
+    "generator": "paperpilot.scripts.build_theme_lineage",
+    "source": "build_theme_lineage.py",
+    "theme": "Generative Adversarial Networks",
+    "slug": "generative-adversarial-networks",
+    "keywords": [
+      "Generative Adversarial Networks"
+    ],
+    "seeds": [
+      "openalex:W2173520492",
+      "openalex:W2963470893",
+      "openalex:W2904367110",
+      "openalex:W2605135824",
+      "openalex:W2891158090"
+    ],
+    "depth": 1,
+    "since_year": 2018,
+    "generated_at": "2027-01-01T09:51:40.752000Z",
+    "provenance_breakdown": {
+      "s2_context_rule": 102,
+      "api_citation": 17
+    },
+    "completeness": {
+      "complete": true,
+      "expansions_attempted": 18,
+      "expansions_failed": 0,
+      "supplement_failures": []
+    },
+    "topic_gate": {
+      "method": "embedding+terms",
+      "model": "Xenova/bge-small-en-v1.5",
+      "revision": "ea104dacec62c0de699686887e3f920caeb4f3e3",
+      "thresholds": {
+        "z_lo": 0,
+        "z_hi": 1
+      },
+      "pool_size": 164
+    },
+    "canonical_seeds": [
+      "openalex:W2173520492",
+      "openalex:W2605135824",
+      "openalex:W2963470893"
+    ],
+    "seed_scope": {
+      "subfield": "Computer Vision and Pattern Recognition",
+      "excluded_surveys": [],
+      "excluded_canonical": 0
+    },
+    "suspect_records": [
+      {
+        "id": "openalex:W3096831136",
+        "title": "Generative adversarial networks",
+        "reasons": [
+          "chronology_inversion:1/4@2"
+        ],
+        "action": "flagged"
+      }
+    ],
+    "lineage_llm": "off",
+    "citation_detail_version": "citation-function-v1"
+  }
+}
