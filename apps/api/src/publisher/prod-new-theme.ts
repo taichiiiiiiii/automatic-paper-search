@@ -34,6 +34,7 @@ import {
   themeSuppression,
 } from "@paperpilot/core/theme-names";
 import type { GitHubReader } from "./commit-client.js";
+import { together } from "./reads.js";
 import { githubBlobBytes } from "./replay-verdict.js";
 
 const MANIFEST = "themes-manifest.json";
@@ -114,17 +115,29 @@ export async function lookForTheme(
 ): Promise<ThemeLook> {
   const root = await entries(client, (await client.commit(commit)).tree);
   const data = await entries(client, shaOf(root, "data", "tree"));
-  const published = await entries(client, shaOf(data, "published", "tree"));
-  const dir = await entries(client, shaOf(published, "themes", "tree"));
-  const config = await entries(client, shaOf(data, "config", "tree"));
+  const [dir, config] = await together(
+    async () => {
+      const published = await entries(client, shaOf(data, "published", "tree"));
+      return entries(client, shaOf(published, "themes", "tree"));
+    },
+    async () => entries(client, shaOf(data, "config", "tree")),
+  );
   // Anything at the path counts: a directory or a file.
   const paths = dir.map((e) => e.path).filter((p) => SLUG_RE.test(p));
-  const manifest = await jsonFile(client, dir, MANIFEST);
-  const listed = inShape(MANIFEST, () => manifestThemeSlugs(manifest));
-  const aliasFile = await jsonFile(client, config, ALIASES);
-  const aliases = inShape(ALIASES, () => themeAliasGroups(aliasFile));
-  const blockList = await jsonFile(client, config, SUPPRESSIONS);
-  const suppressed = inShape(SUPPRESSIONS, () => parseThemeSuppressions(blockList));
+  const [listed, { aliasFile, aliases }, suppressed] = await together(
+    async () => {
+      const manifest = await jsonFile(client, dir, MANIFEST);
+      return inShape(MANIFEST, () => manifestThemeSlugs(manifest));
+    },
+    async () => {
+      const aliasFile = await jsonFile(client, config, ALIASES);
+      return { aliasFile, aliases: inShape(ALIASES, () => themeAliasGroups(aliasFile)) };
+    },
+    async () => {
+      const blockList = await jsonFile(client, config, SUPPRESSIONS);
+      return inShape(SUPPRESSIONS, () => parseThemeSuppressions(blockList));
+    },
+  );
 
   const themes = [...new Set([...paths, ...listed])].sort();
   if (themes.includes(slug)) return { themes, problem: { code: "theme_not_new", detail: slug } };

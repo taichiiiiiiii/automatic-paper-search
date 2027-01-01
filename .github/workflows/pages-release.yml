@@ -106,11 +106,21 @@ jobs:
   # rebuild run AFTER the deploy in full-validation (D2: alert only, no
   # automatic rollback; record waits for it). A tree or base mismatch makes
   # `eligible=false` and the full path below runs instead.
+  #
+  # #1148 (PUB-73): also a push of the Publisher App (a theme built on
+  # Cloudflare) through pages.yml. Nobody attests it (no data_only_base), so
+  # the `app_*` steps prove it from git and GitHub's own records and build and
+  # check the site here. `github.actor` only keeps every other push from
+  # paying for this job; the proof is in appRelease.ts. Whatever fails on this
+  # way, at any step, hands the release to the full path in the same run.
   fast-publish:
     if: >-
-      inputs.data_only_base != '' && inputs.attested_tree != '' &&
-      inputs.attested_web_artifact != '' && github.ref == 'refs/heads/develop' &&
-      github.workflow_ref == format('{0}/.github/workflows/theme-on-demand.yml@refs/heads/develop', github.repository)
+      github.ref == 'refs/heads/develop' &&
+      ((inputs.data_only_base != '' && inputs.attested_tree != '' && inputs.attested_web_artifact != '' &&
+      github.workflow_ref == format('{0}/.github/workflows/theme-on-demand.yml@refs/heads/develop', github.repository)) ||
+      (inputs.data_only_base == '' && inputs.attested_tree == '' && inputs.attested_web_artifact == '' &&
+      github.event_name == 'push' && github.actor == 'paperpilot-publisher-taichiiiiiiii[bot]' &&
+      github.workflow_ref == format('{0}/.github/workflows/pages.yml@refs/heads/develop', github.repository)))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -143,7 +153,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           # Same set as the freshness checks below (pinned equal by a contract test).
-          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+          ADMIT_PATHS: "data/published data/config/conference-copy data/config/theme_adjacent_nodes.json apps/web packages/core schemas pnpm-lock.yaml package.json"
         run: |
           set -uo pipefail
           stale=false
@@ -198,7 +208,10 @@ jobs:
           WEB_ARTIFACT: ${{ inputs.attested_web_artifact }}
         run: |
           set -euo pipefail
-          for v in "$SOURCE_SHA" "$DATA_ONLY_BASE" "$ATTESTED_TREE"; do
+          shas=("$SOURCE_SHA")
+          # An App push (#1148) has none of the three attested inputs.
+          [[ -z "$DATA_ONLY_BASE$ATTESTED_TREE$WEB_ARTIFACT" ]] || shas+=("$DATA_ONLY_BASE" "$ATTESTED_TREE")
+          for v in "${shas[@]}"; do
             [[ "$v" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha/tree inputs must be 40 lowercase hex"; exit 1; }
           done
           [[ "$RELEASE_KIND" == "normal" ]] || { echo "::error::release_kind must be normal"; exit 1; }
@@ -206,7 +219,7 @@ jobs:
             echo "::error::request_id has an invalid format"
             exit 1
           }
-          [[ "$WEB_ARTIFACT" =~ ^promote-web-[0-9]+-[0-9]+$ ]] || {
+          [[ "${#shas[@]}" == 1 || "$WEB_ARTIFACT" =~ ^promote-web-[0-9]+-[0-9]+$ ]] || {
             echo "::error::attested_web_artifact has an invalid name"
             exit 1
           }
@@ -236,14 +249,14 @@ jobs:
         uses: ./.github/actions/setup-pnpm
 
       - name: Find the last known-good release
-        if: steps.admit.outputs.stale != 'true'
+        if: steps.admit.outputs.stale != 'true' && (inputs.data_only_base != '')
         id: known_good
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: pnpm exec tsx apps/pipeline/src/release/cli.ts known-good
 
       - name: Download the promoter's web build
-        if: steps.admit.outputs.stale != 'true'
+        if: steps.admit.outputs.stale != 'true' && (inputs.data_only_base != '')
         # Before the decision: a missing artifact (failed upload, a re-run
         # after its retention) makes the release take the full path instead
         # of failing it.
@@ -253,6 +266,26 @@ jobs:
         with:
           name: ${{ inputs.attested_web_artifact }}
           path: apps/web/out
+
+      - name: Prove an App push (only the Publisher App's theme data since the last known-good release)
+        if: steps.admit.outputs.stale != 'true' && (inputs.data_only_base == '')
+        # #1148: says eligible=false on any doubt or read error.
+        id: app_proof
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: pnpm exec tsx apps/pipeline/src/release/appRelease.ts prove
+
+      - name: Build and check an App push (web build, reader checks, built-site tests)
+        if: steps.admit.outputs.stale != 'true' && (steps.app_proof.outputs.eligible == 'true')
+        id: app_checks
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          APP_BASE: ${{ steps.app_proof.outputs.base }}
+        run: pnpm exec tsx apps/pipeline/src/release/appRelease.ts check --base "$APP_BASE"
 
       - name: Decide whether the data-only path applies
         if: steps.admit.outputs.stale != 'true'
@@ -265,9 +298,20 @@ jobs:
           DATA_ONLY_BASE: ${{ inputs.data_only_base }}
           KNOWN_GOOD: ${{ steps.known_good.outputs.sha }}
           DOWNLOAD: ${{ steps.fast_download.outcome }}
+          APP_PROOF: ${{ steps.app_proof.outputs.eligible }}
+          APP_CHECKS: ${{ steps.app_checks.outcome }}
         run: |
           set -euo pipefail
           eligible=true
+          if [[ -z "$DATA_ONLY_BASE" ]]; then
+            # #1148: an App push.
+            if [[ "$APP_PROOF" != "true" || "$APP_CHECKS" != "success" ]]; then
+              echo "::notice::App push: proof '${APP_PROOF:-none}', checks '${APP_CHECKS:-none}'; full path"
+              eligible=false
+            fi
+            echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "$DOWNLOAD" != "success" ]]; then
             echo "::notice::promoter's web build could not be downloaded; full path"
             eligible=false
@@ -288,8 +332,9 @@ jobs:
       # the step fails -- nothing is deployed -- when any of them fails.
       # None writes what another reads (verify-web-artifact only removes its
       # own stamp from apps/web/out; the others read data/published and git).
+      # An App push ran the same checks in app_checks.
       - name: Reader checks in parallel (data-only, seed audit, quality audit, search index, web build)
-        if: steps.admit.outputs.stale != 'true' && (steps.eligible.outputs.eligible == 'true')
+        if: steps.admit.outputs.stale != 'true' && (steps.eligible.outputs.eligible == 'true' && inputs.data_only_base != '')
         env:
           DATA_ONLY_BASE: ${{ inputs.data_only_base }}
           SOURCE_SHA: ${{ inputs.source_sha }}
@@ -344,7 +389,7 @@ jobs:
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           # Same set as the publish job's (pinned equal by a contract test).
-          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+          ADMIT_PATHS: "data/published data/config/conference-copy data/config/theme_adjacent_nodes.json apps/web packages/core schemas pnpm-lock.yaml package.json"
         run: |
           set -euo pipefail
           git fetch --no-tags origin develop
@@ -432,7 +477,9 @@ jobs:
     # when fast-publish was skipped (every other caller) or fell back.
     needs: fast-publish
     # D-57-5 (#788): also skipped when fast-publish's admit found the release stale.
-    if: ${{ !cancelled() && needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true' && needs.fast-publish.outputs.stale != 'true' }}
+    # #1148: a failed App push (no data_only_base) comes here too, wherever it
+    # failed; the same commit is then fully validated and deployed (again).
+    if: ${{ !cancelled() && needs.fast-publish.outputs.stale != 'true' && ((needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true') || (inputs.data_only_base == '' && (needs.fast-publish.result == 'failure' || needs.fast-publish.result == 'cancelled'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -456,7 +503,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           # Same set as the freshness checks below (pinned equal by a contract test).
-          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+          ADMIT_PATHS: "data/published data/config/conference-copy data/config/theme_adjacent_nodes.json apps/web packages/core schemas pnpm-lock.yaml package.json"
         run: |
           set -uo pipefail
           stale=false
@@ -712,14 +759,14 @@ jobs:
         # (cf-pages-<sha>: the build job's upload -- the promoter's build when
         # it was reused, a git build when the build job fell back -- or, on
         # the data-only fast path, fast-publish's upload).
-        if: inputs.attested_web_artifact != ''
+        if: inputs.attested_web_artifact != '' || needs.fast-publish.outputs.deployed == 'true'
         env:
           WEB_ARTIFACT: ${{ inputs.attested_web_artifact }}
           DEPLOYED_ARTIFACT: ${{ needs.build.outputs.artifact_name || needs.fast-publish.outputs.artifact_name }}
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          [[ "$WEB_ARTIFACT" =~ ^promote-web-[0-9]+-[0-9]+$ ]] || {
+          [[ -z "$WEB_ARTIFACT" || "$WEB_ARTIFACT" =~ ^promote-web-[0-9]+-[0-9]+$ ]] || {
             echo "::error::attested_web_artifact has an invalid name"
             exit 1
           }
@@ -729,7 +776,7 @@ jobs:
           }
 
       - name: Download the deployed bundle
-        if: inputs.attested_web_artifact != ''
+        if: inputs.attested_web_artifact != '' || needs.fast-publish.outputs.deployed == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ${{ needs.build.outputs.artifact_name || needs.fast-publish.outputs.artifact_name }}
@@ -740,7 +787,7 @@ jobs:
         # are not compared (_next/ build ids differ per build): they are
         # trusted because promote built them in the same run from the
         # attested tree (PUB-40).
-        if: inputs.attested_web_artifact != ''
+        if: inputs.attested_web_artifact != '' || needs.fast-publish.outputs.deployed == 'true'
         env:
           DEPLOYED: ${{ runner.temp }}/deployed-web
         run: pnpm exec tsx apps/pipeline/src/release/cli.ts compare-rebuild "$DEPLOYED" apps/web/out
@@ -907,7 +954,7 @@ jobs:
           # Must be a subset of pages.yml's `paths:` filter (p5-plan.md
           # §2 A7 assertion 8) — apps/pipeline/test/workflows pins that
           # inequality the other way round.
-          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+          ADMIT_PATHS: "data/published data/config/conference-copy data/config/theme_adjacent_nodes.json apps/web packages/core schemas pnpm-lock.yaml package.json"
         run: |
           set -euo pipefail
           git fetch --no-tags origin develop
