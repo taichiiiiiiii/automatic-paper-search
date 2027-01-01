@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 「similar to how one would extend …」のたとえを「発展」と読まない（Refs #1123）
+
+- 一般のやり方とのたとえの中で、量（context length など）を extend すると言うだけの文を、「発展」の根拠にしない。引用先そのものを extend する文と、ほかの「build on …」は今までどおり。
+- #1147 のレビューの残り: 「While X …, our application of …」と別の名前への対比が同じ組にある時は弱い線にする。「departs from」「free from」などの後の部品を、取り入れた部品と読まない。引用先の要旨で名前の一覧の先頭にあるだけの名前を、その論文自身の名前と数えない。
+- 公開中の線を全文で比べ直し、変わるのは NeurIPS 2025 の The Llama 3 Herd of Models → Teaching Pretrained Language Models to Think Deeper with Retrofitted Recurrence の 1 本だけ（弱い → 強いは 0）。直るのは NeurIPS 2025 の作り直しの後。
+- 関門のコードの組が変わるので、マージの後に Container の配備が要る（設計 41 R2-91）。
+
 ### Fixed — 引用先が相手ではない文・観察だけが違う文を「対比」にしない、引用文は手がかりの語を残して切る（Refs #1123）
 
 - 「In contrast to（引用の無い手法の種類）, our approach … from the clip-high trick (B)」のように、B が取り入れた部品の出典だと分かる文と、「Unlike X, we observe no … growth」のように測った結果の変化だけが違う文を、「対比」の根拠にしない。この印が無い文と、否定や instead などがある文（Mixture of Experts の監査済みの 2 本など）は「対比」のまま。
