@@ -570,7 +570,7 @@ function familyNames(
   const found = contextNames(contexts, cited, marker);
   const alone = new Set(found.filter((n) => n.alone).map((n) => n.name));
   return [...new Set(found.map((n) => n.name))].filter(
-    (n) => !alone.has(n) && titleBuildsOnName(n, title),
+    (n) => !alone.has(n) && titleBuildsOnName(n, title) && !ownNameIn(n, abstractOf(cited) ?? ""),
   );
 }
 

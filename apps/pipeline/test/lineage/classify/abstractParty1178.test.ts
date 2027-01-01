@@ -186,6 +186,87 @@ describe("abstract: a kind of the family's methods", () => {
   });
 });
 
+// The review of #1179: a need, a means or a flaw is said of the whole family;
+// only what the methods output makes them one kind of it.
+describe("abstract: only an output narrows the family", () => {
+  const gan = (title: string, author: string) => paper(title, [author], 2017, "We train networks.");
+  const group = (name: string) => [
+    `Several models have emerged, including ${name} [17, 47, 53].`,
+    "Following [47], we sample 50, 000 images from our model.",
+  ];
+  const lsgan = gan("Least Squares Generative Adversarial Networks", "Xudong Mao");
+  const iddpm = gan("Improved Denoising Diffusion Probabilistic Models", "Alex Nichol");
+  const sgc = gan("Simplifying Graph Convolutional Networks", "Felix Wu");
+
+  it.each([
+    "Unlike existing GAN-based methods that require an adversarial discriminator, our model is trained by regression.",
+    "Unlike GAN-based methods that use a single generator, our model has many.",
+    "Unlike existing GAN-based methods that rely solely on labels, our model needs none.",
+    "Unlike previous GAN models that suffer mode collapse, our model covers all modes.",
+    "Unlike existing GAN-based methods which suffer mode collapse, our model covers all modes.",
+  ])("stays a contrast with Wasserstein GAN: %s", (abstract) => {
+    expect(rel(wgan, wganCtx, abstract)).toBe("contrasts");
+  });
+
+  it.each([
+    [
+      lsgan,
+      "Generative Adversarial Networks (GANs)",
+      "Unlike existing GAN-based approaches that need careful hyperparameter tuning, our model is easy to fit.",
+      "Unlike existing GAN-based approaches that generate videos, our model is easy to fit.",
+    ],
+    [
+      iddpm,
+      "Denoising Diffusion Probabilistic Models (DDPMs)",
+      "Unlike existing DDPM-based methods that require thousands of steps, our sampler needs ten.",
+      "Unlike existing DDPM-based methods that generate videos, our sampler needs ten steps.",
+    ],
+    [
+      sgc,
+      "Graph Convolutional Networks (GCNs)",
+      "Unlike existing GCN-based methods that use fixed neighbourhood aggregation, our model learns it.",
+      "Unlike existing GCN-based methods that generate molecules, our model learns the aggregation.",
+    ],
+  ])("the same family with a need and with an output: %#", (cited, name, need, output) => {
+    expect(rel(cited, group(name), need)).toBe("contrasts");
+    expect(rel(cited, group(name), output)).toBe("baseline_only");
+  });
+
+  it.each(
+    "generate synthesize synthesise produce create render reconstruct restore edit manipulate colorize colorise animate translate".split(
+      " ",
+    ),
+  )("weak: methods that %s videos", (verb) => {
+    const s = `Unlike existing GAN-based methods that ${verb} videos, our model has two generators.`;
+    expect(rel(wgan, wganCtx, s)).toBe("baseline_only");
+  });
+});
+
+describe("abstract: the cited abstract gives the name as its own", () => {
+  const TITLE = "Human Motion Diffusion Model";
+  const own =
+    "In this paper, we introduce Motion Diffusion Model (MDM), a carefully adapted classifier-free diffusion-based generative model for the human motion domain.";
+  const mdm = (abstract: string) => paper(TITLE, ["Guy Tevet", "Sigal Raab"], 2022, abstract);
+  const s = "Unlike the original MDM, our model denoises in latent space.";
+
+  it.each([
+    [
+      "numeric",
+      [
+        "Recent work uses Motion Diffusion Models (MDM) [12, 14, 20].",
+        "Following [14], we use the HumanML3D dataset for all of the experiments.",
+      ],
+    ],
+    [
+      "author-year",
+      ["Recent work uses diffusion, as in MDM (Tevet et al., 2022; Chen et al., 2023)."],
+    ],
+  ])("the paper that gave the name stays the original: %s", (_name, ctx) => {
+    expect(rel(mdm(own), ctx, s)).toBe("contrasts");
+    expect(rel(mdm("We generate human motion with a transformer."), ctx, s)).toBe("baseline_only");
+  });
+});
+
 describe("unlike A, we use a thing, i.e., the cited work", () => {
   const stylegan2 = paper(
     "Analyzing and Improving the Image Quality of StyleGAN",

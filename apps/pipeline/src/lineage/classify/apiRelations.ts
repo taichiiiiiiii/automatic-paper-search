@@ -1178,7 +1178,7 @@ function contrastWithFamilyOnly(text: string, at: number, cue: string, id: Cited
       return true;
     }
     const kind = new RegExp(
-      `^\\s+(?:(?:the|most|many|all)\\s+)?(?:(?:existing|previous|prior|recent|other|current|earlier)\\s+)?${head}(?:-based)?\\s+(?:methods|models|approaches|works|techniques|frameworks)\\s+(?:that|which)\\s+(?:can\\s+)?[\\p{L}-]+\\s+(.*)$`,
+      `^\\s+(?:(?:the|most|many|all)\\s+)?(?:(?:existing|previous|prior|recent|other|current|earlier)\\s+)?${head}(?:-based)?\\s+(?:methods|models|approaches|works|techniques|frameworks)\\s+(?:that|which)\\s+(?:can\\s+)?(?:generate|synthesi[sz]e|produce|create|render|reconstruct|restore|edit|manipulate|colori[sz]e|animate|translate)\\s+(.*)$`,
       "isu",
     ).exec(party)?.[1];
     if (kind === undefined || !id.title || !id.abstract || /(?:…|\.{3})$/.test(id.abstract)) {
