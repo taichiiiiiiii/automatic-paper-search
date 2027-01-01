@@ -77,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           # Name, conclusion, and how the deploy step ended ("" when the job has none).
-          if ! jobs="$(gh run view "$RUN_ID" --json jobs --jq '.jobs[] | [.name, (.conclusion // ""), ([.steps[]? | select(.name == "Deploy to Cloudflare Pages") | .conclusion // "unknown"][0] // "")] | @tsv')"; then
+          if ! jobs="$(gh run view "$RUN_ID" --json jobs --jq '.jobs[] | [.name, (.conclusion // ""), ([.steps[]? | select(.name == "Deploy to Cloudflare Pages") | ((.conclusion // "") | if . == "" then "unknown" else . end)][0] // "")] | @tsv')"; then
             echo "::warning::could not read the jobs of this run"
             # Only an App push can have gone out before its full validation.
             [[ "$APP_PUSH" != true ]] && exit 0
@@ -96,11 +96,12 @@ jobs:
             fi
             exit 0
           fi
+          if [[ "$APP_PUSH" != true ]]; then exit 0; fi
           # full-validation runs only after a deploy. Cut off (timeout, cancel) is not green either.
           case "$fv" in
             ""|skipped)
               deploy="$(of fast-publish 3)"
-              if [[ "$deploy" == "" || "$deploy" == skipped || "$(of publish 2)" == success ]]; then exit 0; fi
+              if [[ "$deploy" == "" || "$deploy" == skipped || ( "$(of publish 2)" == success && "$(of publish 3)" == success ) ]]; then exit 0; fi
               echo "::error title=公開の後が終わっていません::Cloudflare で作ったテーマ（$SOURCE_SHA）はサイトに出ている可能性がありますが、全検査の道が最後まで進みませんでした。$RUN_URL"
               summary="$(printf 'Cloudflare で作ったテーマを配備した後に失敗し、続く全検査の道も最後まで進みませんでした。テーマはサイトに出ている可能性があります（自動のロールバックはしません）。\n\n- commit: %s\n- 実行: %s\n\n失敗した job のログを見て、直すか、develop で取り下げの PR を出してください（手順書「最初の本番の公開」の手順 8）。' "$SOURCE_SHA" "$RUN_URL")"
               gh workflow run alert.yml --ref develop -f status=problem -f channel=post-publish -f summary="$summary"

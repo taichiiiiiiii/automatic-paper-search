@@ -365,6 +365,8 @@ describe("pages.yml tells a person when the full validation is not green", () =>
     ["failure", "failure", "skipped"],
     ["cancelled", "cancelled", "skipped"],
     ["cancelled", null, null],
+    // What gh gives for a step or job that did not end.
+    ["cancelled", "", ""],
     ["success", "success", "skipped"],
   ])("fast-publish %s, its deploy %s, publish %s: alert and red", (fast, deploy, publish) => {
     const fv = ended("full-validation", "skipped");
@@ -372,6 +374,16 @@ describe("pages.yml tells a person when the full validation is not green", () =>
     expect(r.status).toBe(1);
     expect(r.calls).toContain(PROBLEM);
     expect(r.calls).toContain("配備した後に失敗");
+  });
+  it("alert and red when publish ended green without a deploy (stale there)", () => {
+    const fast = ended("fast-publish", "failure", "success");
+    const fv = ended("full-validation", "skipped");
+    const r = alert([fast, fv, ended("publish", "success", "skipped")]);
+    expect(r.status).toBe(1);
+    expect(r.calls).toContain(PROBLEM);
+  });
+  it("a cancelled full-validation on a person's run: nothing", () => {
+    expect(alert(withFull("cancelled"), { app: false })).toMatchObject(quiet);
   });
   it("nothing when the full path published it, or nothing was deployed, or on a person's push", () => {
     const fv = ended("full-validation", "skipped");
