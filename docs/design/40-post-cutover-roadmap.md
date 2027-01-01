@@ -27,9 +27,9 @@
 
 | 項目 | 値 |
 |---|---|
-| 学会カタログ | 13 学会、40,851 本。データの日付は 2026-06-28〜2026-10-11（`conferences.json`、2026-12-26 確認） |
+| 学会カタログ | 14 学会、43,555 本。データの日付は 2026-06-28〜2027-01-01（`conferences.json`、2027-01-01 確認） |
 | テーマ | 21、合計 1,066 論文（公開 manifest `themes-manifest.json` の `paper_count` の合計。2026-10-29 時点は 10・444 論文）（2027-01-01 確認） |
-| 系譜の品質状態（`lineage-quality-v1.json`、`as_of` 2026-12-31T15:44:55Z） | 会議 13（`ready` 10・`unavailable` 3。公開 tier は `blocked` 7 = 監査 `failed` 4 + `unavailable` 3、`unaudited` 6）、テーマ 21（すべて `ready`、監査済み 4・未監査 17）。未監査も「未監査（自動生成）」と明示して表示する D1 の混合方針（2027-01-01 確認） |
+| 系譜の品質状態（`lineage-quality-v1.json`、`as_of` 2026-12-31T15:44:55Z） | 会議 14（`ready` 10・`unavailable` 4。公開 tier は `blocked` 8 = 監査 `failed` 4 + `unavailable` 4、`unaudited` 6）、テーマ 21（すべて `ready`、監査済み 4・未監査 17）。未監査も「未監査（自動生成）」と明示して表示する D1 の混合方針（2027-01-01 確認） |
 | 定期実行 | GitHub の `schedule` は `lighthouse`（週 1）・`prod-e2e`（週 1）の 2 本だけ（workflow 27 本。2026-12-28 確認）。Worker `paperpilot-themes` の cron（1 日 1 回、09:30 JST）が `regen-retry`（毎日）、月曜に `conference-watch`・`theme-feeds`、問題の集合が変わったときに `alert` を dispatch する（#711）。`collect-weekly`・`collect-daily-watch` の cron は 2026-06-04 に止めたまま（#245）で、dispatch のみ |
 | 秘密 | Worker: `GH_DISPATCH_PAT`（2026-12-26 に作り直し、2027-03-26 失効。runbook「運用: 秘密と期限」）。GitHub（2026-12-26 確認、`gh secret list` で名前だけ）: リポジトリに `PAPERPILOT_GROQ_API_KEY`・`PAPERPILOT_S2_API_KEY`・`PAPERPILOT_OPENALEX_API_KEY`・`PAPERPILOT_PACER_TOKEN`・`PAPERPILOT_PIPELINE_TOKEN`・`PAPERPILOT_INGEST_TOKEN`、environment `cloudflare-pages-deploy` に Cloudflare の 2 つ、environment `cloudflare-pipeline-deploy` に `CLOUDFLARE_PIPELINE_DEPLOY_TOKEN`。Gemini・Claude・Slack の鍵は未登録のまま（コードは任意扱い） |
 
@@ -117,7 +117,7 @@
 
 #### 現在の進捗（2026-12-29）
 
-- `lineage-quality-v1.json`（`as_of` 2026-12-31T15:44:55Z）は会議 13 件（`ready` 10・`unavailable` 3。公開 tier は `blocked` 7・`unaudited` 6）、テーマ 21 件（すべて `ready`。監査済み 4・未監査 17）。監査済みの 4 件は 10-29 と同じ（Flash Attention・Graph Neural Network・Mixture of Experts・Vision Transformer）。公開 manifest は計 1,066 論文（21 テーマ。10-29 は 10 テーマ・444 論文）。
+- `lineage-quality-v1.json`（`as_of` 2026-12-31T15:44:55Z）は会議 14 件（`ready` 10・`unavailable` 4。公開 tier は `blocked` 8・`unaudited` 6）、テーマ 21 件（すべて `ready`。監査済み 4・未監査 17）。監査済みの 4 件は 10-29 と同じ（Flash Attention・Graph Neural Network・Mixture of Experts・Vision Transformer）。公開 manifest は計 1,066 論文（21 テーマ。10-29 は 10 テーマ・444 論文）。
 - R2 の経過（関係の質・作り直しの揺れ・速さ）は [41](41-lineage-publication-and-reliability.md) の作業表と #443 の一覧に記録。依頼の流れの速さは [56](56-cloudflare-migration-plan.md)（Cloudflare への移行）で進め、段階 2（Container での影の生成）まで完了（2026-12-23、#858）。段階 3 の影（取り込みの影・ゲート・`cf/shadow` の公開）は稼働中（#964・#999）。段階 4（本番の公開を運用者の公開の仕事にだけ開く）は 2026-12-29 01:19 JST に #1084 の merge で開き、最初の本番公開（Federated Learning、25 論文・127 関係）を 02:12 に済ませた（D-57-41 ★a: Cloudflare の Publisher が develop に App の commit を足し、`pages.yml` が配る。#1082 のコメント）。練習 B は行わないと決めた（D-57-46。戻し方は git の revert）。手順は [57](57-cloudflare-stage3-ingest-gate-release.md)。フォームからの依頼を Cloudflare で作って公開まで進める経路（#1108、57 §19.9）は、2026-12-31 に名指しの 3 件（Meta-Learning・Image Super-Resolution・Domain Adaptation）で合格した。3 件目は無人で、依頼から 11 分 47 秒で見えた。オーナーの承認を受けて、同じ日の 23:34 JST に**新しいテーマの依頼を全部 Cloudflare に切り替えた**（鍵 `theme_route` は `cloudflare`。鍵が無い・読めない・形が違うときは GitHub）。切り替え後の最初の依頼 Knowledge Graph Embedding は、人の手なしで、受付から見えるまで 13 分 22 秒（`2b41d605`）。失敗したときの引き継ぎ・公開の後の拡張版・配信（`pages.yml`）は GitHub Actions のまま。
 - 定期実行は GitHub の `schedule` が `lighthouse`・`prod-e2e` の 2 本。Worker の cron（1 日 1 回）が `regen-retry`（毎日）、月曜に `conference-watch`（R3 の新しい回の検知）・`theme-feeds`（R4-3）、問題の集合が変わったときに `alert` を dispatch する（#711）。カタログの自動更新は無い（R3 の残り）。
 - 秘密は S2・OpenAlex・Groq の鍵と Pacer・pipeline・ingest のトークンが登録済み。`GH_DISPATCH_PAT` は 2026-12-26 に作り直し（2027-03-26 失効）。
@@ -145,7 +145,8 @@
 - 残り: 検知の定期実行（☐ cron の再開はユーザー判断）、pending-edition から承認 1 回で公開する流れ、画面への帰属表示（51 A3・A6）、ICLR・COLM・NeurIPS の一覧の情報源（52 D1・D2）
 - **R3-4（2026-10-11）**: 共通の ID が無い公式の一覧（NeurIPS・ICLR の proceedings、ECVA、学会の virtual site）用に、識別子の種類 `conference_site` を足した（要旨は載せない）。**承認 1 回のコマンド** `conference/watch/approveCli.ts --edition <id> [--execute]`（収集 → 表示文 → summary → promote と同じ再生成。commit・公開はしない）を作り、`conference-watch` の Issue の本文をこれに変えた。**ICLR 2025（proceedings.iclr.cc、3,703 本、タイトル・著者・リンクのみ）を生成**（未 push）。ECCV 2026（ECVA にまだ無い）・NeurIPS 2026（papers.nips.cc にまだ無い）・EMNLP 2026（Anthology にまだ無い）は公式の一覧の公開待ち。今すぐ作れる唯一の情報源は virtual site の Downloads の書き出しで、使うかは **52 D6（ユーザー判断）**。詳細は 52 §8.6
 - **R3-5（2026-10-11）**: ICLR 2025 の要旨を R2-26 の resolver で補完（arXiv CC0 2,945 本・S2 TLDR 97 本・なし 661 本、3,703 本中）。DBLP の SPARQL（CC0）で OpenReview forum ID を 3,701/3,703 本に対応させ `data/inputs/iclr-2025/external_ids.json` に記録（`/notes` 403・`/groups` に論文 ID なし・S2 に OpenReview 無し）。arXiv が 429 を続けたら止まる安全装置、`--s2-match` の再開の修正、LaTeX を無視したタイトル照合。詳細は 52 §8.6
-- 残り（R3-4 後）: 52 D6 の判断、公式の一覧が出た回の承認（EMNLP 2026・ECCV 2026・NeurIPS 2026・CVPR 2027）、COLM（公式の一覧なし）
+- **EMNLP 2026（2027-01-01、#1145）**: ACL Anthology に出たので、オーナーの承認を受けて `approveCli.ts --edition emnlp-2026 --execute` で一覧を作った（本会議 2,704 本、全件に要旨、CC BY 4.0）。詳細は 52 §8.6
+- 残り（R3-4 後）: 52 D6 の判断、公式の一覧が出た回の承認（ECCV 2026・NeurIPS 2026・CVPR 2027）、COLM（公式の一覧なし）
 
 ### R4 検索と使い勝手（R1〜R3 と並行）
 

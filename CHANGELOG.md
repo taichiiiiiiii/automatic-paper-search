@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 学会カタログに EMNLP 2026（2,704 本、#1145）
+
+- ACL Anthology の本会議の論文 2,704 本を、題名・著者・要旨（CC BY 4.0）・リンクつきで足した。カタログは 14 学会・43,555 本になる。Findings・Industry Track・デモは、これまでの ACL・EMNLP と同じく載せない。家系図はまだ無い。
+- ACL Anthology の収集器が、論文に付いたコードへのリンク（`<url type="resource">`）を論文の ID と読んで止まるのを直した。
+- 他の学会の論文・ID・家系図と、テーマの品質の判定は変わらない。表示文のファイルが関門のコードの組に入っているので、マージの後に Container の配備が要る。
+
 ### Changed — 新しいテーマの依頼を全部 Cloudflare で作る（2026-12-31 23:34 JST、#1108）
 
 - オーナーの承認を受けて、本番の KV `theme_route` を `{"v":1,"mode":"cloudflare"}` にした（コードの変更は無い）。鍵が無い・読めない・形が違うときは、今までどおり GitHub。

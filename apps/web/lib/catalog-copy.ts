@@ -91,6 +91,14 @@ export const CATALOG_COPY: Record<string, CatalogCopy> = {
     lede: "ACL Anthology の本会議採択論文を全件収録した一覧です。キーワード検索・トピックタグ・並び替えで気になる論文をすぐに見つけられます。",
     source: "ACL Anthology · Auto-tagged · MIT License",
   },
+  "emnlp-2026": {
+    display: "EMNLP 2026",
+    description:
+      "EMNLP 2026 採択論文のフィルタブル一覧。タイトル・著者・要旨での検索、トピックタグ、並び替えで絞り込めます。",
+    tagline: "Conference on Empirical Methods in Natural Language Processing。",
+    lede: "ACL Anthology に掲載された EMNLP 2026 の本会議の採択論文を全件収録した一覧です（Findings・Industry Track・デモは含みません）。キーワード検索・トピックタグ・並び替えで気になる論文をすぐに見つけられます。",
+    source: "ACL Anthology (CC BY 4.0) · Auto-tagged · MIT License",
+  },
   "iccv-2025": {
     display: "ICCV 2025",
     description:
