@@ -495,7 +495,10 @@ describe("ThemesClient: onReady redirect target (M4 review2 MEDIUM-1: relative ?
     vi.spyOn(dataThemes, "fetchThemeArtifact").mockResolvedValue(EMPTY_ARTIFACT);
     vi.spyOn(dataThemes, "fetchThemeRunStatus").mockResolvedValue(null);
     vi.spyOn(dataThemes, "pollThemeQualityOutcome").mockResolvedValue("ready");
-    vi.spyOn(dataThemes, "fetchThemeApiAccepting").mockResolvedValue(true);
+    vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
+      accepting: true,
+      freshOn: false,
+    });
     vi.stubGlobal(
       "fetch",
       vi.fn(() => Promise.resolve(queuedResponse("theme-new", REQUEST_ID_A))),
@@ -585,7 +588,9 @@ function mockThemeData(rows: QualityRow[]) {
 describe("ThemesClient: theme request form visibility (design doc 41 D1)", () => {
   it("shows the form with zero eligible lineages when the Worker is accepting", async () => {
     mockThemeData([]);
-    const accepting = vi.spyOn(dataThemes, "fetchThemeApiAccepting").mockResolvedValue(true);
+    const accepting = vi
+      .spyOn(dataThemes, "fetchThemeApiState")
+      .mockResolvedValue({ accepting: true, freshOn: false });
     render(<ThemesClient />);
     expect(await screen.findByText("系譜は品質監査中です")).toBeTruthy();
     expect(await screen.findByLabelText(/テーマを依頼する/)).toBeTruthy();
@@ -594,7 +599,10 @@ describe("ThemesClient: theme request form visibility (design doc 41 D1)", () =>
 
   it("keeps the form hidden (fail closed) when the Worker is not accepting", async () => {
     mockThemeData([]);
-    vi.spyOn(dataThemes, "fetchThemeApiAccepting").mockResolvedValue(false);
+    vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
+      accepting: false,
+      freshOn: false,
+    });
     render(<ThemesClient />);
     expect(await screen.findByText("現在、新しいテーマの受付を停止しています。")).toBeTruthy();
     expect(screen.queryByLabelText(/テーマを依頼する/)).toBeNull();
@@ -602,7 +610,10 @@ describe("ThemesClient: theme request form visibility (design doc 41 D1)", () =>
 
   it("publishes an unaudited theme with the 未監査（自動生成） badge and its explanation", async () => {
     mockThemeData([UNAUDITED_ROW]);
-    vi.spyOn(dataThemes, "fetchThemeApiAccepting").mockResolvedValue(false);
+    vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
+      accepting: false,
+      freshOn: false,
+    });
     render(<ThemesClient />);
     const notice = await screen.findByText(/人による内容確認はまだです/);
     expect(notice).toBeTruthy();
@@ -615,7 +626,10 @@ describe("ThemesClient: theme request form visibility (design doc 41 D1)", () =>
 
   it("labels an audited theme 監査済み", async () => {
     mockThemeData([THEME_ROW]);
-    vi.spyOn(dataThemes, "fetchThemeApiAccepting").mockResolvedValue(false);
+    vi.spyOn(dataThemes, "fetchThemeApiState").mockResolvedValue({
+      accepting: false,
+      freshOn: false,
+    });
     render(<ThemesClient />);
     await screen.findByText(/人が論文のテーマ適合/);
     expect(document.querySelector('[data-publication-tier="audited"]')?.textContent).toBe(
@@ -624,7 +638,7 @@ describe("ThemesClient: theme request form visibility (design doc 41 D1)", () =>
   });
 });
 
-describe("fetchThemeApiAccepting", () => {
+describe("fetchThemeApiState", () => {
   it("is true only for an OK health body with accepting === true", async () => {
     const respond = (status: number, body: unknown) =>
       vi.fn(() =>
@@ -636,18 +650,32 @@ describe("fetchThemeApiAccepting", () => {
         ),
       );
     vi.stubGlobal("fetch", respond(200, { accepting: true }));
-    expect(await dataThemes.fetchThemeApiAccepting("https://api.example.test")).toBe(true);
+    expect((await dataThemes.fetchThemeApiState("https://api.example.test")).accepting).toBe(true);
     vi.stubGlobal("fetch", respond(200, { accepting: false }));
-    expect(await dataThemes.fetchThemeApiAccepting("https://api.example.test")).toBe(false);
+    expect((await dataThemes.fetchThemeApiState("https://api.example.test")).accepting).toBe(false);
     vi.stubGlobal("fetch", respond(200, { accepting: "true" }));
-    expect(await dataThemes.fetchThemeApiAccepting("https://api.example.test")).toBe(false);
+    expect((await dataThemes.fetchThemeApiState("https://api.example.test")).accepting).toBe(false);
     vi.stubGlobal("fetch", respond(503, { accepting: true }));
-    expect(await dataThemes.fetchThemeApiAccepting("https://api.example.test")).toBe(false);
+    expect((await dataThemes.fetchThemeApiState("https://api.example.test")).accepting).toBe(false);
+    // #1163: only the exact word, and only in an OK answer.
+    for (const [status, theme_fresh, freshOn] of [
+      [200, "on", true],
+      [200, "off", false],
+      [200, "record", false],
+      [200, true, false],
+      [200, undefined, false],
+      [503, "on", false],
+    ] as const) {
+      vi.stubGlobal("fetch", respond(status, { accepting: true, theme_fresh }));
+      expect((await dataThemes.fetchThemeApiState("https://api.example.test")).freshOn).toBe(
+        freshOn,
+      );
+    }
     vi.stubGlobal(
       "fetch",
       vi.fn(() => Promise.reject(new TypeError("CORS"))),
     );
-    expect(await dataThemes.fetchThemeApiAccepting("https://api.example.test")).toBe(false);
-    expect(await dataThemes.fetchThemeApiAccepting("")).toBe(false);
+    expect((await dataThemes.fetchThemeApiState("https://api.example.test")).accepting).toBe(false);
+    expect((await dataThemes.fetchThemeApiState("")).accepting).toBe(false);
   });
 });

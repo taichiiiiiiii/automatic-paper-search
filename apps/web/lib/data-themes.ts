@@ -30,7 +30,7 @@ import {
 import { applyAdjacentMarks } from "./themes-adjacent";
 import type { ThemeManifestEntry, ThemeQualityRollup } from "./themes-gallery";
 import { eligibleThemeManifest } from "./themes-gallery";
-import type { LineageArtifact, QualityManifest, QualityRow } from "./themes-quality";
+import type { FetchedJson, LineageArtifact, QualityManifest, QualityRow } from "./themes-quality";
 import {
   fetchJsonWithSha256,
   parseArtifact,
@@ -143,6 +143,15 @@ export function themeFallbackReason(
   return row && !qualityRowIsEligible(row) ? "blocked" : "unknown";
 }
 
+/** #1163: the site's quality table was read and has no row at all for `slug`.
+ * A blocked row is the site's own answer and is never looked past. */
+export function themeQualityRowMissing(quality: QualityManifest | null, slug: string): boolean {
+  return (
+    quality !== null &&
+    !quality.collections.some((row) => row.kind === "theme" && row.slug === slug)
+  );
+}
+
 /**
  * P2T quality gate (SCR-31/32): fetches and returns the parsed theme
  * artifact ONLY when `slug`'s quality row is ready+passed, the fetched
@@ -164,6 +173,21 @@ export async function fetchThemeArtifact(
     { cache: "no-cache" },
     { expectedSha256: row.input_sha256 },
   );
+  return gatedThemeArtifact(slug, quality, loaded);
+}
+
+/**
+ * The gate itself, for bytes that are already loaded: a published tier in
+ * `slug`'s own quality row, its `input_sha256` equal to the hash of the
+ * bytes, and a strict parse. Also used for a theme read from the Worker
+ * before the site has it (lib/themes-fresh.ts).
+ */
+export function gatedThemeArtifact(
+  slug: string,
+  quality: QualityManifest | null,
+  loaded: FetchedJson | null,
+): LineageArtifact | null {
+  const row = resolveQualityCollection(quality, { kind: "theme", slug });
   if (!loaded || !qualityRowIsPublishable(row, { artifactSha256: loaded.sha256 })) return null;
   const artifact = parseArtifact(loaded.data, { kind: "theme" });
   // #594: the hand-curated 隣接分野 mark, merged after the byte hash check
@@ -211,22 +235,31 @@ export async function fetchThemeRunStatus(
   }
 }
 
+export interface ThemeApiState {
+  /** The same KV switch the POST route enforces. */
+  accepting: boolean;
+  /** #1163: new themes can be read from the Worker before the site has them. */
+  freshOn: boolean;
+}
+
 /**
- * Whether the theme-request Worker is accepting requests right now
- * (`GET <apiBase>/api/health` -> `accepting`, the same KV switch the POST
- * route enforces). Fail closed: no API base, a network/CORS error, a
- * non-OK response, or anything but `accepting === true` all return
- * `false`, and the caller hides the request form (design doc 41 D1).
+ * The theme-request Worker's switches (`GET <apiBase>/api/health`). Fail
+ * closed: no API base, a network/CORS error, a non-OK response, or any other
+ * value than `accepting === true` / `theme_fresh === "on"` is `false`.
+ * Without `accepting` the caller hides the request form (design doc 41 D1).
  */
-export async function fetchThemeApiAccepting(apiBase: string | null | undefined): Promise<boolean> {
-  if (!apiBase) return false;
+export async function fetchThemeApiState(
+  apiBase: string | null | undefined,
+): Promise<ThemeApiState> {
+  const closed = { accepting: false, freshOn: false };
+  if (!apiBase) return closed;
   try {
     const res = await fetch(`${apiBase}/api/health`, { credentials: "omit", cache: "no-store" });
-    if (!res.ok) return false;
-    const data: unknown = await res.json();
-    return (data as { accepting?: unknown } | null)?.accepting === true;
+    if (!res.ok) return closed;
+    const data = (await res.json()) as { accepting?: unknown; theme_fresh?: unknown } | null;
+    return { accepting: data?.accepting === true, freshOn: data?.theme_fresh === "on" };
   } catch {
-    return false;
+    return closed;
   }
 }
 

@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { CatalogPage, LandingPage, PaperLinksPage, ThemePage } from "./pages";
 import { API_ORIGIN, expect, PROD, test } from "./support/fixtures";
+import { freshThemeOff, freshThemeOn } from "./support/fresh";
 import { publishedThemes, themeHasCodeLinks, themeHasFeed } from "./support/site";
 
 /**
@@ -141,10 +142,19 @@ const PAGES: Record<string, (page: Page) => Promise<void>> = {
     );
     const theme = new ThemePage(page);
     await theme.skipOnboarding();
+    await freshThemeOff(page);
     await theme.goto("no-such-theme-e2e");
     await expect(theme.fallbackNotice).toBeVisible();
     await theme.requestMissingThemeButton.click();
     await expect(theme.requestThemeInput).toBeVisible();
+  },
+  // #1163: a theme the site does not have yet, read from the Worker.
+  "theme-fresh": async (page) => {
+    await freshThemeOn(page, publishedThemes()[0]!.slug);
+    const theme = new ThemePage(page);
+    await theme.skipOnboarding();
+    await theme.goto(publishedThemes()[0]!.slug);
+    await expect(page.locator("[data-theme-fresh]")).toBeVisible();
   },
   "404": async (page) => {
     await page.goto("/no-such-page-e2e/");
