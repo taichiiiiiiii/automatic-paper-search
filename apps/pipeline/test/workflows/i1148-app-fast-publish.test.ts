@@ -50,7 +50,10 @@ describe("the checks of an App push before the deploy", () => {
     // The bundle check is the job's `validate local`; `--staged` is the promoter's.
     const table = validateDataOnlyCommandsFor(ROOT, BASE)
       .filter((c) => !isTest(c) && !c.includes("no-skip-gate") && !c.includes("bundle"))
-      .map((c) => key(c.filter((a) => a !== "--staged")));
+      // #1166: the same check, with documents and api/pipeline tests set aside.
+      .map((c) => key(c.filter((a) => a !== "--staged")))
+      .map((c) => c.replace("dataOnlyCheckCli.ts --base", "appRelease.ts data --base"));
+    expect(table.join("\n")).toContain("appRelease.ts data --base");
     expect(stages).toHaveLength(3);
     // The build first: the tests read it.
     expect(stages[0]).toHaveLength(1);
@@ -151,7 +154,7 @@ describe("who starts the fast path", () => {
   it("the workflows and the proof name the same account", () => {
     const quoted = `github.actor == '${PUBLISHER_APP_LOGIN}'`;
     expect(String(release.jobs["fast-publish"].if)).toContain(quoted);
-    expect(String(pages.jobs["post-publish-alert"].if)).toContain(quoted);
+    expect(String(pages.jobs["post-publish-alert"].steps[0].env.APP_PUSH)).toContain(quoted);
   });
 });
 
@@ -284,20 +287,38 @@ describe("the steps of fast-publish for an App push", () => {
 describe("pages.yml tells a person when the full validation is not green", () => {
   const job = pages.jobs["post-publish-alert"];
 
-  /** The step with a fake `gh`: canned jobs, and the dispatches it makes. */
-  function alert(fv: string | null, openIssue = "") {
+  type Ended = string | null;
+  /** One job as `gh run view --json jobs` gives it; `deploy` = how its deploy step ended. */
+  const ended = (name: string, conclusion: Ended, deploy?: Ended) => ({
+    name: `release / ${name}`,
+    conclusion,
+    steps: [
+      { name: "Set up job", conclusion: "success" },
+      ...(deploy === undefined ? [] : [{ name: "Deploy to Cloudflare Pages", conclusion: deploy }]),
+    ],
+  });
+  const withFull = (fv: Ended) => [
+    ended("fast-publish", "success", fv === null || fv === "skipped" ? "skipped" : "success"),
+    ...(fv === null ? [] : [ended("full-validation", fv)]),
+  ];
+
+  /** The step with a fake `gh`: its own `--jq` on canned jobs, and the dispatches it makes. */
+  function alert(
+    list: unknown[],
+    opts: { openIssue?: string; app?: boolean; broken?: string } = {},
+  ) {
+    const { openIssue = "", app = true, broken = "none" } = opts;
     const bin = tempDir();
     const calls = join(bin, "calls");
     const jobs = join(bin, "jobs");
     writeFileSync(calls, "");
-    writeFileSync(
-      jobs,
-      `release / fast-publish\tsuccess\n${fv === null ? "" : `release / full-validation\t${fv}\n`}`,
-    );
+    writeFileSync(jobs, JSON.stringify({ jobs: list }));
     const script = [
       "#!/bin/bash",
+      `[[ "$1 $2" == "${broken}" ]] && exit 1`,
       'case "$1 $2" in',
-      `  "run view") cat '${jobs}' ;;`,
+      // gh run view <id> --json jobs --jq <filter>
+      `  "run view") jq -r "$7" '${jobs}' ;;`,
       `  "issue list") echo '${openIssue}' ;;`,
       `  "workflow run") printf '%s\\n' "$*" >> '${calls}' ;;`,
       "  *) exit 9 ;;",
@@ -306,33 +327,90 @@ describe("pages.yml tells a person when the full validation is not green", () =>
     ];
     writeFileSync(join(bin, "gh"), script.join("\n"));
     chmodSync(join(bin, "gh"), 0o755);
-    const env = { RUN_ID: "1", RUN_URL: "https://x/1", SOURCE_SHA: "abc" };
+    const env = {
+      APP_PUSH: String(app),
+      RUN_ID: "1",
+      RUN_URL: "https://x/1",
+      SOURCE_SHA: "abc",
+    };
     const r = runStep(job.steps[0] as YamlDoc, env, bin);
     return { ...r, calls: readFileSync(calls, "utf-8") };
   }
 
-  it("runs after the release, whatever its result, for an App push only", () => {
+  const PROBLEM = "alert.yml --ref develop -f status=problem -f channel=post-publish";
+  const RESOLVED = "alert.yml --ref develop -f status=resolved -f channel=post-publish";
+  const quiet = { status: 0, calls: "" };
+
+  it("runs after every release, whatever its result", () => {
     expect(job.needs).toBe("release");
     expect(job.permissions).toEqual({ actions: "write", issues: "read" });
-    expect(String(job.if)).toMatch(/^always\(\) && /);
-    const runs = (over: Json) => evaluate(job.if, { github: githubOf("pages.yml", over) });
-    expect(runs({})).toBe(true);
-    expect(runs({ actor: "someone" })).toBe(false);
-    expect(runs({ event_name: "workflow_dispatch" })).toBe(false);
+    expect(job.if).toBe("always()");
+  });
+  it("reads the deploy step by the name it has in fast-publish", () => {
+    expect(fastSteps.map((s) => s.name)).toContain("Deploy to Cloudflare Pages");
   });
   it.each(["failure", "cancelled", "timed_out"])("full-validation %s: alert and red", (fv) => {
-    const r = alert(fv);
+    const r = alert(withFull(fv));
     expect(r.status).toBe(1);
-    expect(r.calls).toContain("alert.yml --ref develop -f status=problem -f channel=post-publish");
+    expect(r.calls).toContain(PROBLEM);
     expect(r.log).toContain("::error title=");
   });
-  it("green: closes an open alert, otherwise says nothing", () => {
-    expect(alert("success")).toMatchObject({ status: 0, calls: "" });
-    const r = alert("success", "12");
-    expect(r.status).toBe(0);
-    expect(r.calls).toContain("-f status=resolved -f channel=post-publish");
-  });
   it.each(["skipped", null])("no full-validation (%s: the full path, or stale): nothing", (fv) => {
-    expect(alert(fv)).toMatchObject({ status: 0, calls: "" });
+    expect(alert(withFull(fv))).toMatchObject(quiet);
+  });
+
+  // #1166 (L2): the theme went out, and the full path behind it did not end.
+  it.each<[Ended, Ended, Ended]>([
+    ["failure", "success", "failure"],
+    ["failure", "failure", "skipped"],
+    ["cancelled", "cancelled", "skipped"],
+    ["cancelled", null, null],
+    ["success", "success", "skipped"],
+  ])("fast-publish %s, its deploy %s, publish %s: alert and red", (fast, deploy, publish) => {
+    const fv = ended("full-validation", "skipped");
+    const r = alert([ended("fast-publish", fast, deploy), fv, ended("publish", publish)]);
+    expect(r.status).toBe(1);
+    expect(r.calls).toContain(PROBLEM);
+    expect(r.calls).toContain("配備した後に失敗");
+  });
+  it("nothing when the full path published it, or nothing was deployed, or on a person's push", () => {
+    const fv = ended("full-validation", "skipped");
+    for (const [fast, publish] of [
+      [ended("fast-publish", "failure", "success"), ended("publish", "success", "success")],
+      [ended("fast-publish", "failure", "skipped"), ended("publish", "skipped")],
+      [ended("fast-publish", "skipped"), ended("publish", "failure", "failure")],
+    ])
+      expect(alert([fast, fv, publish])).toMatchObject(quiet);
+  });
+
+  // #1166 (L3)
+  it("a recorded release closes an open alert, a person's fix too; otherwise nothing", () => {
+    const fix = [
+      ended("fast-publish", "skipped"),
+      ended("full-validation", "skipped"),
+      ended("publish", "success", "success"),
+    ];
+    for (const [list, app] of [
+      [withFull("success"), true],
+      [[...fix, ended("record", "success")], false],
+    ] as const) {
+      expect(alert([...list], { app })).toMatchObject(quiet);
+      const r = alert([...list], { openIssue: "12", app });
+      expect(r.status).toBe(0);
+      expect(r.calls).toContain(RESOLVED);
+    }
+    // Deployed but not recorded: no proof that all is well.
+    const unrecorded = [...fix, ended("record", "failure")];
+    expect(alert(unrecorded, { openIssue: "12", app: false })).toMatchObject(quiet);
+  });
+  it.each(["issue list", "workflow run"])(
+    "closing is housekeeping: a failed `gh %s` does not turn a good release red",
+    (broken) => {
+      expect(alert(withFull("success"), { openIssue: "12", broken })).toMatchObject(quiet);
+    },
+  );
+  it("unreadable jobs: red for an App push, a warning for anyone else", () => {
+    expect(alert([], { broken: "run view" }).status).toBe(1);
+    expect(alert([], { broken: "run view", app: false }).status).toBe(0);
   });
 });

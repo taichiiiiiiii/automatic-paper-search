@@ -153,7 +153,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           # Same set as the freshness checks below (pinned equal by a contract test).
-          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+          ADMIT_PATHS: "data/published data/config/conference-copy data/config/theme_adjacent_nodes.json apps/web packages/core schemas pnpm-lock.yaml package.json"
         run: |
           set -uo pipefail
           stale=false
@@ -389,7 +389,7 @@ jobs:
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           # Same set as the publish job's (pinned equal by a contract test).
-          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+          ADMIT_PATHS: "data/published data/config/conference-copy data/config/theme_adjacent_nodes.json apps/web packages/core schemas pnpm-lock.yaml package.json"
         run: |
           set -euo pipefail
           git fetch --no-tags origin develop
@@ -503,7 +503,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           # Same set as the freshness checks below (pinned equal by a contract test).
-          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+          ADMIT_PATHS: "data/published data/config/conference-copy data/config/theme_adjacent_nodes.json apps/web packages/core schemas pnpm-lock.yaml package.json"
         run: |
           set -uo pipefail
           stale=false
@@ -954,7 +954,7 @@ jobs:
           # Must be a subset of pages.yml's `paths:` filter (p5-plan.md
           # §2 A7 assertion 8) — apps/pipeline/test/workflows pins that
           # inequality the other way round.
-          ADMIT_PATHS: "data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json"
+          ADMIT_PATHS: "data/published data/config/conference-copy data/config/theme_adjacent_nodes.json apps/web packages/core schemas pnpm-lock.yaml package.json"
         run: |
           set -euo pipefail
           git fetch --no-tags origin develop

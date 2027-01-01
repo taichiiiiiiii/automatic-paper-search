@@ -13,6 +13,7 @@ on:
     paths:
       - "data/published/**"
       - "data/config/conference-copy/**"
+      - "data/config/theme_adjacent_nodes.json"
       - "apps/web/**"
       - "packages/core/**"
       - "schemas/**"
@@ -53,10 +54,12 @@ jobs:
 
   # #1148 (D2, as theme-on-demand.yml's job of the same name): a theme the
   # Publisher App committed went out before the full validation, and that is
-  # red now. A person is told; nothing is rolled back by itself.
+  # red now, or (#1166) never ran. A person is told; nothing is rolled back by
+  # itself. Every release that ends recorded closes the open issue, a person's
+  # fix too: all checks passed on a tree that holds the theme.
   post-publish-alert:
     needs: release
-    if: always() && github.event_name == 'push' && github.actor == 'paperpilot-publisher-taichiiiiiiii[bot]'
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -67,22 +70,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          APP_PUSH: ${{ github.event_name == 'push' && github.actor == 'paperpilot-publisher-taichiiiiiiii[bot]' }}
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          jobs="$(gh run view "$RUN_ID" --json jobs --jq '.jobs[] | [.name, (.conclusion // "")] | @tsv')"
-          fv="$(awk -F'\t' '$1=="release / full-validation"{print $2}' <<< "$jobs")"
-          # It runs only after a deploy. Cut off (timeout, cancel) is not green either.
+          # Name, conclusion, and how the deploy step ended ("" when the job has none).
+          if ! jobs="$(gh run view "$RUN_ID" --json jobs --jq '.jobs[] | [.name, (.conclusion // ""), ([.steps[]? | select(.name == "Deploy to Cloudflare Pages") | .conclusion // "unknown"][0] // "")] | @tsv')"; then
+            echo "::warning::could not read the jobs of this run"
+            # Only an App push can have gone out before its full validation.
+            [[ "$APP_PUSH" != true ]] && exit 0
+            exit 1
+          fi
+          of() { awk -F'\t' -v job="release / $1" -v col="$2" '$1==job{print $col}' <<< "$jobs"; }
+          fv="$(of full-validation 2)"
+          if [[ "$fv" == success || "$(of record 2)" == success ]]; then
+            # Housekeeping: must not turn a good release red.
+            if ! open="$(gh issue list --label post-publish --state open --limit 1 --json number --jq '.[0].number // empty')"; then
+              echo "::warning::could not look for an open post-publish issue"
+            elif [ -n "$open" ]; then
+              resolved="$(printf '全検査が通った版を公開しました: %s' "$RUN_URL")"
+              gh workflow run alert.yml --ref develop -f status=resolved -f channel=post-publish -f summary="$resolved" ||
+                echo "::warning::could not resolve the post-publish issue"
+            fi
+            exit 0
+          fi
+          # full-validation runs only after a deploy. Cut off (timeout, cancel) is not green either.
           case "$fv" in
-            ""|skipped) ;;
-            success)
-              open="$(gh issue list --label post-publish --state open --limit 1 --json number --jq '.[0].number // empty')"
-              if [ -n "$open" ]; then
-                resolved="$(printf '公開後の全検査が再び通りました: %s' "$RUN_URL")"
-                gh workflow run alert.yml --ref develop -f status=resolved -f channel=post-publish -f summary="$resolved"
-              fi
+            ""|skipped)
+              deploy="$(of fast-publish 3)"
+              if [[ "$deploy" == "" || "$deploy" == skipped || "$(of publish 2)" == success ]]; then exit 0; fi
+              echo "::error title=公開の後が終わっていません::Cloudflare で作ったテーマ（$SOURCE_SHA）はサイトに出ている可能性がありますが、全検査の道が最後まで進みませんでした。$RUN_URL"
+              summary="$(printf 'Cloudflare で作ったテーマを配備した後に失敗し、続く全検査の道も最後まで進みませんでした。テーマはサイトに出ている可能性があります（自動のロールバックはしません）。\n\n- commit: %s\n- 実行: %s\n\n失敗した job のログを見て、直すか、develop で取り下げの PR を出してください（手順書「最初の本番の公開」の手順 8）。' "$SOURCE_SHA" "$RUN_URL")"
+              gh workflow run alert.yml --ref develop -f status=problem -f channel=post-publish -f summary="$summary"
+              exit 1
               ;;
             *)
               echo "::error title=公開後の全検査が失敗::Cloudflare で作ったテーマ（$SOURCE_SHA）は公開済みです。全検査（lint・typecheck・全テスト・独立ビルドの比較）が通っていません。自動のロールバックはしません。$RUN_URL"

@@ -573,13 +573,19 @@ Cloudflare で作ったテーマは、Publisher の GitHub App が develop に c
 
 1. develop への push で起きた `pages.yml` で、push したのが Publisher の App（`github.actor`。ほかの push にこのジョブの時間を払わせないための入口で、証は 2〜5）。手での起動と Worker の流し直し（`workflow_dispatch`）はいつも全経路。
 2. 一番新しい本番の記録が、成功した通常の公開である（それが基点の known-good）。ロールバックの後は全経路。
-3. 基点から公開する commit までが、親が 1 つの commit の一本道で、20 個以内。merge が 1 つでもあれば全経路。
-4. **その間のどの commit も**、GitHub の API が「作者は App の bot（名前と番号）、commit したのは GitHub 自身（`web-flow`）、署名は有効（`verified`・`valid`）、親は git と同じ」と答える。
-5. 全体の差分も、**1 つずつの commit の差分も**、テーマのデータだけ（§4.3 と同じ規則。パス・mode 100644・20 MiB 以下）。コードを変えて元に戻した commit が挟まっていても全経路。
+3. develop の本線（first-parent）を基点から公開する commit までたどれて、20 段以内。merge は 1 段と数え、中身は**本線との差の全体**で見る（2 つ目の親から何が入っても差に出る）。
+4. **どの段も**、次のどちらか（#1166 で b を足した）。1 段に両方が混ざる・どちらでもない・何も変えない（`-s ours` の merge など）なら全経路。
+   - a. **テーマのデータだけ**（§4.3 と同じ規則。パス・mode 100644・20 MiB 以下）を変える、親が 1 つの commit。条件 5 も要る。
+   - b. **サイトにも公開前の検査の土台にも影響しないファイルだけ**を変える commit か merge（だれのものでもよい）: `docs/`・一番上の `*.md`・`apps/api/test/`・`apps/pipeline/test/`。普通のファイル（100644）の追加・変更・削除だけで、symlink と実行可能ファイルは認めない。
+5. a の commit は、GitHub の API が「作者は App の bot（名前と番号）、commit したのは GitHub 自身（`web-flow`）、署名は有効（`verified`・`valid`）、親は git と同じ」と答える。
+
+1 段ずつ見るので、コードを変えて元に戻した commit が本線に挟まっていても全経路。全体の差にテーマのデータが 1 つも無いときも全経路。
+
+**b を「`pages.yml` が動かないパス」にしない理由**: 動かないことと影響しないことは違う。`apps/pipeline/src`（検査そのもの）・`tsconfig.base.json`・`pnpm-workspace.yaml` は `pages.yml` を起こさないが、ビルドか検査を変える。`apps/web/test` は Tailwind が `apps/web` を読むので CSS が変わりうる。`apps/api/src` は build 出力を読むテストが動かす。どれも入れない。b のテストの変更は配備の前に動くことがあるが、赤なら全経路に回るだけで、公開の後の全検査がもう一度見る。
 
 commit の文面や名前は読まず、ログにも出さない。
 
-**公開の前に流すもの**: web build、data-only の検査（基点と比べる）・監査 2 つ・索引の検査、build 出力を読むテスト（PUB-CF-2 の「配備の前」の半分）とその no-skip、marker、`validate local`、鮮度確認。公開データだけを読む残り半分のテストは、commit の前に Container のゲート（G8）が同じ木で流している。合わせて promote の data-only 表と同じ。web build は同じジョブが exact SHA から作る（使い回さない）。
+**公開の前に流すもの**: web build、data-only の検査（基点と比べる。`appRelease.ts data` が b のパスを除いて `dataOnlyCheckCli.ts` と同じ関数を呼ぶ）・監査 2 つ・索引の検査、build 出力を読むテスト（PUB-CF-2 の「配備の前」の半分）とその no-skip、marker、`validate local`、鮮度確認。公開データだけを読む残り半分のテストは、commit の前に Container のゲート（G8）が同じ木で流している。合わせて promote の data-only 表と同じ。web build は同じジョブが exact SHA から作る（使い回さない）。
 
 **公開の後**: `full-validation`（全検査と、別に作った web との比較）→ 緑なら `record`。赤・時間切れ・取り消しなら `pages.yml` の `post-publish-alert` が annotation と issue（channel `post-publish`）で知らせ、known-good は記録しない。自動では戻さない（D2）。
 
@@ -590,7 +596,8 @@ commit の文面や名前は読まず、ログにも出さない。
 | 条件に合わない、API が読めない、web build・検査・テストが赤・5 分を超えた | `eligible=false`。同じ run で validate → build → publish。run は緑になれる |
 | その前後の step が落ちた（checkout・install・配備・smoke）、ジョブが 15 分の上限で打ち切られた（`cancelled`） | 同じ run で全経路を流し、同じ commit を全部の検査の後にもう一度配備する。サイトには出るが、落ちたジョブがあるので run は赤で残る（prod-e2e は動かず、毎日の見張りが知らせる） |
 | 全経路も落ちた（`fast-publish` は配備していない） | 今までどおり: Worker が 1 回だけ流し直し（これは全経路）、2 回目の失敗で「止まった」印・遮断器・知らせ（設計 57 §19.9.8） |
-| `fast-publish` が配備した後に落ち、全経路も落ちた | テーマはもうサイトに出ているので、Worker は行を `visible` で閉じ、流し直しも遮断器も動かない。`full-validation` は skipped なので `post-publish` の Issue も開かない。残るのは赤い run と、公開が記録されないことを見る毎日の見張りの知らせ |
+| `fast-publish` が配備した後に落ち、全経路も落ちた | テーマはもうサイトに出ているので、Worker は行を `visible` で閉じ、流し直しも遮断器も動かない。`post-publish-alert` が、`fast-publish` の配備の step が動いたのに `publish` が成功していないことを見て、`post-publish` の Issue で知らせる（#1166） |
+| 知らせの後に、人が直した版が公開された | 全検査が緑で `record` まで進んだら、だれの push でも、手での起動でも、開いている `post-publish` の Issue を閉じる（#1166） |
 | 配備の後の全検査が赤 | テーマは出たまま。上の知らせ。Worker の行はもう `visible` なので流し直しも遮断器も動かない |
 
 **場面ごと**
@@ -598,7 +605,8 @@ commit の文面や名前は読まず、ログにも出さない。
 | 場面 | 道 |
 |---|---|
 | App の commit が 2 つ続く | 1 つ目の run（公開後の全検査と記録まで）が終わるのを 2 つ目が待つのは今と同じ。その後は 1 つ目を基点に速い道。1 つ目の push が待ち行列で置き換わったときは 2 つとも確かめて速い道。1 つ目の全検査が赤で記録が無いときも、2 つとも App の commit なら速い道（GitHub の経路と同じ。知らせは 1 つ目の run から出ている） |
-| まだ公開していないコード・文書の merge の直後 | 全経路。merge の公開が記録されていれば速い道 |
+| まだ公開していないコードの merge の直後 | 全経路。merge の公開が記録されていれば速い道 |
+| 文書・api/pipeline のテストだけの merge の直後 | 速い道（#1166） |
 | run の再実行 | 条件を最初から確かめ直す。もう公開した commit・古い commit は全経路に回り、鮮度確認が古いものを止める。失敗したジョブだけの再実行（`full-validation` など）も今までどおり |
 | develop に新しい配る内容がある（stale） | 最初の step が止め、何も出さない。新しい push の run が両方を出す |
 | 続く拡張版の作り直し | GitHub の経路（theme-on-demand）のまま。公開の後の全検査と記録（約 6〜7 分）が終わる前に promote が来ると、基点が食い違って全経路に回る（遅くなるだけ）。直近の例では公開から promote まで 10 分あった |
@@ -619,7 +627,17 @@ commit の文面や名前は読まず、ログにも出さない。
 
 この後に smoke と記録用の upload が約 20 秒、公開後の全検査と記録が約 6〜7 分続くが、読者は待たない。**前の公開が終わっていなければ、その分（最大で約 7 分）待つ**のは今までどおり（run は 1 本ずつ）。条件に合わないときは、今の約 500 秒に確かめの約 35 秒が足される【見込み】。
 
-**効かないとき**: 条件 4・5 は文書やテストだけの merge も通さないので、**最後の公開の後に何か 1 つでも merge されていると全経路になる**。記録にある App の commit 5 つに当てると、速い道は 2 つ（`c16b4cbf`・`fb3de8d3`）、残る 3 つ（`63dd8005`・`b3d32ba7`・`2b41d605`）は間に merge があって全経路【実測、run 53083853064】。配るファイルを変えない merge は `pages.yml` を起こさず、基点も進まない。merge の後に `pages.yml` を手で 1 回流しておくと、次の依頼から速い道になる。
+**効かないとき**: 最後の公開の後に、条件 4 の b に入らない変更（`apps/api/src`・`apps/pipeline/src`・workflow・設定など）が 1 つでも merge されていると全経路になる。そのうち配るファイルを変えない merge は `pages.yml` を起こさず、基点も進まない。その後に `pages.yml` を手で 1 回流しておくと、次の依頼から速い道になる。
+
+どのくらい効くか【リプレイ】: 2026-12-19 23:10〜2027-01-01 13:45（JST）の develop を 15 分ごとに 1,211 回見て、「今 App がテーマを commit したら速い道か」を本番の記録と本線から計算した。
+
+| 認める変更 | 速い道になる時間の割合 |
+|---|---:|
+| テーマのデータだけ（#1148） | 27% |
+| ＋ 文書 | 34% |
+| **＋ 文書と api/pipeline のテスト（#1166）** | **42%** |
+
+記録にある App の commit 5 つでは、#1148 で速い道が 2 つ（`c16b4cbf`・`fb3de8d3`）、#1166 で `2b41d605` が加わって 3 つ。`63dd8005`・`b3d32ba7` は間にコードの merge があって全経路のまま。この割合は merge の多かった 2 週間のもので、merge が減れば上がる。
 
 ## 5. 証明の範囲
 

@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — 文書・テストだけの merge が挟まっても、Cloudflare で作ったテーマを先に公開する（Refs #1166・#1148・#570）
+
+- 最後の公開の後に `docs/`・一番上の `*.md`・`apps/api/test/`・`apps/pipeline/test/` だけを変えた commit や merge があっても、速い道を使う。develop の本線を 1 段ずつ見て、merge は本線との差の全体で判定する。ほかのファイル・symlink・実行可能ファイルが 1 つでもあれば、今までどおり全部の検査の道。2 週間の記録でのリプレイでは、速い道になる時間が 27% → 42%。
+- テーマを配備した後に失敗し、続く全部の検査の道も終わらなかったときも、`post-publish` の Issue で知らせる。人が直した版が全部の検査を通って公開されたら、その Issue を閉じる。
+- `data/config/theme_adjacent_nodes.json`（サイトの中身を変える）だけの変更でも公開が始まるようにした。Worker の見張りの一覧も同じにした。
+
 ### Changed — Cloudflare で作ったテーマも、全テストを待たずに先に公開する（Refs #1148・#570）
 
 - 最後に記録された公開から後が Publisher の App の commit だけで、変わったのがテーマのデータだけのとき、`pages.yml` は読者を守る検査（web build・data-only の検査・監査・build 出力を読むテスト）の後に公開し、全テストは公開の後に流す。commit からサイトまで約 500 秒 → 約 95 秒の見込み（本番での 1 回目は未確認）。
