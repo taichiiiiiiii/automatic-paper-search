@@ -12,6 +12,7 @@
  *     T descends from the prod cursor                   (else nothing is written)
  *     proveProdFreshness                                (D-57-23)
  *     T's served blobs → the changed files only         (mode compared too)
+ *     develop's tip is still T                          (#1151: else nothing is written)
  *     commitVersionWith(ProdCommitClient, no re-apply)  register (proofs) → X on [T] →
  *                                                       ledger → objects + manifest to the
  *                                                       PROD bucket → prepare_commit (the
@@ -71,6 +72,7 @@ import {
   parseProvenanceInput,
   proveVerifyProvenance,
 } from "./prod-provenance.js";
+import { inParallel, readObjectsOnce, together } from "./reads.js";
 import {
   type Channel,
   CONTAINER_RUN_REQUEST_PREFIX,
@@ -179,6 +181,11 @@ export interface ProdPublishDeps {
   newVersionId?: () => string;
   /** #1108: a visitor's request (rules.ts RequestRow.hand_over); never the operator route's. */
   handsOver?: true;
+  /**
+   * #1151: the develop commit the request's Containers were started on, as its
+   * row has it. V's T has to be this one. The operator's route has no row.
+   */
+  builtOn?: string;
   log?: (message: string) => void;
   /** Tests: called between the commit steps (a crash or a moved clock in between). */
   between?: ShadowCommitRequest["between"];
@@ -560,13 +567,20 @@ export async function prodPublishChecks(
   at: { cursor: string | null; pointerBase: string | null; holds: readonly string[] },
 ) {
   const T = proved.base_tip;
-  // D-57-41: new themes only, read from GitHub at T (the #1075 review: nor another name of one).
-  const { problem, themes: published } = await lookForTheme(client, T, slug);
-  if (problem !== null) throw new ProdPublishRefusal(problem.code, problem.detail);
-  // D-57-20 on prod: the cursor never moves back (nothing written yet).
-  if (at.cursor !== null && !(await isAncestorOn(client, at.cursor, T)))
-    throw new ProdPublishRefusal("cursor_regress", at.cursor);
-  const freshness = await proveProdFreshness(client, { pointerBase: at.pointerBase, tip: T });
+  const [published, , freshness] = await together(
+    // D-57-41: new themes only, read from GitHub at T (the #1075 review: nor another name of one).
+    async () => {
+      const { problem, themes } = await lookForTheme(client, T, slug);
+      if (problem !== null) throw new ProdPublishRefusal(problem.code, problem.detail);
+      return themes;
+    },
+    // D-57-20 on prod: the cursor never moves back (nothing written yet).
+    async () => {
+      if (at.cursor !== null && !(await isAncestorOn(client, at.cursor, T)))
+        throw new ProdPublishRefusal("cursor_regress", at.cursor);
+    },
+    () => proveProdFreshness(client, { pointerBase: at.pointerBase, tip: T }),
+  );
   const files: Record<string, ReleaseFile> = {};
   for (const [path, f] of Object.entries(proved.release.files)) {
     if (f.content_type === null)
@@ -687,7 +701,9 @@ async function runClaimed(
       "prod_publish",
       { fetch: deps.fetch, nowMs: deps.now() },
       async (token): Promise<JobOutcome> => {
-        const client = new ProdCommitClient(deps.fetch, token, deps.config.repo, channels);
+        const client = readObjectsOnce(
+          new ProdCommitClient(deps.fetch, token, deps.config.repo, channels),
+        );
         // S6: a commit of an earlier attempt whose ref outcome is unknown is
         // looked up on develop first (on it: committed, and the repair flips it).
         let seen: DoAnswer | null = null;
@@ -738,6 +754,8 @@ async function runClaimed(
           throw err;
         }
         const T = proved.base_tip;
+        if (deps.builtOn !== undefined && deps.builtOn !== T)
+          throw new ProdPublishRefusal("verify_other_tip", T);
         const { freshness, files, changes, themes } = await prodPublishChecks(
           deps,
           client,
@@ -745,6 +763,13 @@ async function runClaimed(
           proved,
           job,
         );
+        // #1151: develop has moved on, so the update below could only be refused.
+        // Said before anything is written, in the words of the look before the update.
+        if (freshness.develop_tip !== T) {
+          const there = await newThemeAtDevelop(client, slug);
+          if (there !== null) return end(there.retryable ? "retry" : "failed", there.reason);
+          throw new ProdPublishRefusal("not_fast_forward", `behind_by ${freshness.behind_by}`);
+        }
         const out = await commitVersionWith(
           publisher,
           client,
@@ -834,6 +859,9 @@ async function runClaimed(
   }
 }
 
+/** #1151: objects up to this size are copied side by side. */
+const COPY_TOGETHER_BYTES = 1_000_000;
+
 /**
  * §5.1 step 9 on prod: every object of V's release copied from the shadow
  * bucket into the prod bucket (re-hashed; create-only, content-addressed, so
@@ -863,10 +891,14 @@ async function writeProdManifest(
   for (const f of Object.values(files))
     bySha.set(f.sha256, { size: f.size, content_type: f.content_type });
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  for (const [sha, f] of [...bySha].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const key = `${RELEASE_OBJECT_PREFIX}${sha}`;
-    if ((await deps.prodBucket.head(key)) !== null) continue;
-    const o = await deps.bucket.get(key);
+  const order = [...bySha].sort(([a], [b]) => (a < b ? -1 : 1));
+  const there = await inParallel(
+    order,
+    async ([sha]) => (await deps.prodBucket.head(`${RELEASE_OBJECT_PREFIX}${sha}`)) !== null,
+  );
+  const missing = order.filter((_, i) => !there[i]);
+  const copy = async ([sha, f]: (typeof order)[number]) => {
+    const o = await deps.bucket.get(`${RELEASE_OBJECT_PREFIX}${sha}`);
     if (o === null) throw new ShadowBuildRefusal("object_missing", sha);
     const bytes = new Uint8Array(await o.arrayBuffer());
     let text: string;
@@ -878,11 +910,23 @@ async function writeProdManifest(
     const again = new TextEncoder().encode(text);
     if (again.byteLength !== f.size || (await sha256Hex(again)) !== sha)
       throw new ShadowBuildRefusal("object_mismatch", sha);
-    await deps.prodBucket.put(key, text, {
+    await deps.prodBucket.put(`${RELEASE_OBJECT_PREFIX}${sha}`, text, {
       httpMetadata: { contentType: f.content_type },
       onlyIf: new Headers({ "if-none-match": "*" }),
     });
-  }
+  };
+  // All of them are there before the manifest that names them. A large one (a
+  // conference's papers, up to some 10 MB) is held three times while it is copied:
+  // one at a time, the Worker has 128 MB.
+  await inParallel(
+    missing.filter(([, f]) => f.size <= COPY_TOGETHER_BYTES),
+    copy,
+  );
+  await inParallel(
+    missing.filter(([, f]) => f.size > COPY_TOGETHER_BYTES),
+    copy,
+    1,
+  );
   const created = deps.now();
   const { verify: _marker, ...base } = proved.release.manifest;
   const manifest = {

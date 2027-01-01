@@ -2262,7 +2262,7 @@ rget state | jq '{waiting: [.rows[] | select(.expiresAt == null and .stuck == nu
 | `pages_failed_twice`・`stuck: pages_failed`・`stuck: not_visible` | develop に入ったのにサイトに出ない | 自動 8。**鍵も `github` に戻す** |
 | `tests_failed_after_publish` | 公開の後の `tests.yml` が落ちた | その run。テーマが原因なら手順 8 で外すかを決める |
 | `prod_commit_unresolved`・`prod_commit_superseded` | develop に載ったか分からない／Publisher の記録だけが未公開 | 手順 6 の同じ名前の所。`apply` は送らず、見回りに任せて行を見る |
-| `publish_proof_refused` | 証や中身の食い違いで、公開の仕事が断った。Cloudflare からは何も出ていない（依頼は GitHub で作り直され、出ることがある） | 経路の故障と考える。直すまで閉じない。`prod_request_failed` の知らせは、確かめてから ack する（「Publisher の毎日の検査」） |
+| `publish_proof_refused` | 証や中身の食い違いで、公開の仕事が断った。待たせない依頼では「確かめだけ」の段が無いので（#1151）、食い違いは必ずここに出る。Cloudflare からは何も出ていない（依頼は GitHub で作り直され、出ることがある） | 経路の故障と考える。直すまで閉じない。`prod_request_failed` の知らせは、確かめてから ack する（「Publisher の毎日の検査」） |
 | `stuck: …`（ほか） | 行が止まった | 自動 9 |
 | `unreadable` | 遮断器の記録が読めない | 閉じると作り直される（`seq` は 0） |
 
