@@ -587,7 +587,7 @@ run のログに 2 行を出す。数（当たり・外れ・失敗・省けた�
 #### 3.11.7 スイッチと、進む・やめるの線
 
 - 取る側: `apps/api/src/pipeline/s2-store.ts` の `S2_STORE_OPEN`（既定 `false` = 404）。開け閉めは 1 行の PR と配備で、新しい秘密も変数も binding も無い。
-- 使う側: 環境変数 `PAPERPILOT_S2_STORE=on`（既定 off）。pipeline の start の `features.s2_store` でだけ入り、練習の run 専用。訪問者の依頼の経路は渡さない。
+- 使う側: 環境変数 `PAPERPILOT_S2_STORE=on`（既定 off）。pipeline の start の `features.s2_store` でだけ入り、練習の run 専用。訪問者の依頼の経路は渡さない。置き場を使った run の結果は、Publisher が本番に出すのを断る（`PROVENANCE_SHADOW_ONLY_FEATURES`）。進むと決めたら、この 2 つの一覧から外す PR を出す。
 - 手順: マージと配備 → `S2_STORE_OPEN` を `true` にする PR → 3 晩 `mode=fill` → 公開しない練習 3 テーマを off・on で 1 回ずつ。
 - **進む**: 当たり（`hits ÷ (hits + misses + failed)`）が 40 % 以上、かつ S2 の待ち（`s2_backoff_429_ms` + `s2_pace_wait_ms`）の縮みが中央値 15 秒以上。**やめる**: どちらかに届かない、訪問者の依頼の S2 の待ちが増えた、同じ応答で出力が変わった。やめるときは `mode=purge` で全部消し、コードも消す。
 

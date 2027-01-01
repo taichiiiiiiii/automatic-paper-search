@@ -4,7 +4,7 @@
  * store cannot prove falls back to the live request; abstracts never enter it.
  * No network: S2 and the store are in-memory fakes.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -243,7 +243,14 @@ describe("#1161 anything unproven asks S2", () => {
       async () => store(encodeStoreRecord(await good()), { sha: "0".repeat(64) }),
       "failed",
     ],
-    ["larger than the cap", async () => store(Buffer.alloc(1024 * 1024 + 1)), "failed"],
+    [
+      "a valid object larger than the cap",
+      async () => {
+        const padding = randomBytes(1024 * 1024).toString("base64");
+        return store(encodeStoreRecord({ ...(await good()), missing: [padding] }));
+      },
+      "failed",
+    ],
     ["a server error", async () => store(null, { status: 502 }), "failed"],
     ["unreachable", async () => store(null, { error: new Error("ENOTFOUND") }), "failed"],
   ];

@@ -145,7 +145,7 @@ export async function handleS2StoreAdmin(
     if (op === "missing") return await missingLists(body?.ids, deps.bucket, deps.now());
     if (body?.confirm !== PURGE_CONFIRM) return reply({ ok: false, error: "not_confirmed" }, 400);
     const page = await deps.bucket.list({ prefix: S2_STORE_PREFIX, limit: 1000 });
-    const keys = page.objects.map((o) => o.key).filter((k) => k.startsWith(S2_STORE_PREFIX));
+    const keys = page.objects.map((o) => o.key);
     if (keys.length > 0) await deps.bucket.delete(keys);
     return reply({ ok: true, deleted: keys.length, more: page.truncated });
   } catch {
