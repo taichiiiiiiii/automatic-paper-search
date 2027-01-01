@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Added — 新しいテーマを、サイトに出る前に R2 から読む口（Worker 側。スイッチは切のまま）（#1167、Refs #1158・#570）
+
+- develop に commit したテーマの 4 ファイルを、Worker が commit と同じバイトだと確かめて記録し、`GET /api/themes/fresh` と `/api/themes/fresh/file` で返せるようにした（設計 57 §19.10）。
+- KV の鍵 `theme_fresh` が `on` のときだけ返す。無い・読めない・形が違うときは切で、今の公開の動きは変わらない。画面はまだ使わない。
+- 運用者は 1 件ずつ、すぐに下げられる（`fresh_drop`）。develop から消えたテーマは見回りが下げ、記録は 30 分（延ばしても 24 時間）で切れる。
+
 ### Fixed — 引用先が相手ではない文・観察だけが違う文を「対比」にしない、引用文は手がかりの語を残して切る（Refs #1123）
 
 - 「In contrast to（引用の無い手法の種類）, our approach … from the clip-high trick (B)」のように、B が取り入れた部品の出典だと分かる文と、「Unlike X, we observe no … growth」のように測った結果の変化だけが違う文を、「対比」の根拠にしない。この印が無い文と、否定や instead などがある文（Mixture of Experts の監査済みの 2 本など）は「対比」のまま。
