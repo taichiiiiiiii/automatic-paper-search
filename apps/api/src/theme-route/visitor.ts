@@ -27,6 +27,7 @@ import {
 import { handOff, markStuck, type Own, ownRow, type Pass, type Why } from "./handoff.js";
 import { type PublishDeps, publishOnce } from "./publish.js";
 import { type SiteDeps, watchSite } from "./site.js";
+import { goesStraight } from "./straight.js";
 
 export interface VisitorParams extends BuildParams {
   publish: true;
@@ -62,7 +63,7 @@ export async function driveVisitor(
 ): Promise<VisitorResult> {
   const { request_id, theme, slug, epoch } = params;
   const own: Own = { request_id, theme, slug, epoch };
-  const run = createBuild(step, deps.build, params);
+  const run = createBuild(step, deps.build, params, (tip) => goesStraight(deps, own, tip));
 
   /** `name-1`, `name-2`, …: one pass each, until one says how it goes on. */
   const passes = async (name: string, pass: () => Promise<Pass>): Promise<Pass> => {
@@ -88,7 +89,7 @@ export async function driveVisitor(
     const settled = await run.stop(SETTLE_ATTEMPTS);
     if (end.outcome === "would_publish") {
       // Both runs have ended by themselves: a stop without an answer keeps
-      // nothing from being published, and 20 minutes end them in any case.
+      // nothing from being published, and 14 minutes end them in any case.
       const why = await untilReleased(step, deps, own, startedAt as number);
       if (why !== null) pass = await leave(why);
       else if (!(await run.move("applying", {})))
