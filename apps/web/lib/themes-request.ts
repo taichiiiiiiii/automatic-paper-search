@@ -142,22 +142,22 @@ export function stepForStage(stage: unknown): ProgressStep | null {
   }
 }
 
-// Measured durations (design 41 R2-59, re-measured in #665). The form only
-// starts generations for fields that are not published yet (the Worker
-// answers "exists" otherwise), so the typical values follow a brand-new
-// field: Semantic Segmentation took 657 s from request to live (generate
-// 508 s, dominated by the arXiv 15 s spacing; automatic checks 92 s; publish
-// 47 s; dispatch/queue ~5 s). Re-runs with warm caches take 3.4-4.2 min and
-// simply move faster. Each value is the step's typical time; inside a step
+// Measured durations. The form only starts generations for fields that are not
+// published yet (the Worker answers "exists" otherwise), and since 2026-12-31
+// those are built on Cloudflare (#1108): about 5 min from the request to the
+// publishing commit (generation and its checks; the automatic-check step itself
+// is short), then 6-8.5 min until the page is live (pages.yml: checks, build,
+// deploy). Knowledge Graph Embedding: 306 s + 496 s. The publish step therefore
+// gets the widest range. A request that GitHub takes over moves through the
+// same ranges with a longer generate and a shorter publish step. Inside a step
 // the bar moves with the time spent in it but never reaches the next step's
-// start (it waits for the real stage change instead of pretending), so a
-// slower run just waits at the step end. The percent ranges are unchanged.
+// start (it waits for the real stage change instead of pretending).
 const STEP_SPAN: Record<ProgressStep, { from: number; to: number; typicalMs: number }> = {
   dispatch: { from: 0, to: 3, typicalMs: 5_000 },
   queue: { from: 3, to: 8, typicalMs: 5_000 },
-  generate: { from: 8, to: 60, typicalMs: 6 * 60_000 },
-  commit: { from: 60, to: 82, typicalMs: 90_000 },
-  publish: { from: 82, to: 98, typicalMs: 60_000 },
+  generate: { from: 8, to: 42, typicalMs: 4 * 60_000 },
+  commit: { from: 42, to: 48, typicalMs: 30_000 },
+  publish: { from: 48, to: 98, typicalMs: 5 * 60_000 },
   ready: { from: 100, to: 100, typicalMs: 1 },
 };
 
