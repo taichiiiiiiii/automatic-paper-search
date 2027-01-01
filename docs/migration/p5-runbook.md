@@ -1747,7 +1747,7 @@ App の commit は develop にあり、**`pages.yml` は配る**。Publisher の
 1. **`X` = このテーマを公開した App の commit。戻すときに revert するのはこれなので、#1073 に書いておく。** `X=$(jq -r .commit_sha "$WORK/apply-answer.json")`（`already_published`・`done_*` などで `commit_sha` が無いときは `X=$(mine | cut -d' ' -f1)`。ちょうど 1 行のはず）。`gh api repos/$R/commits/$X --jq '[.parents[].sha], .author.login, [.files[].filename]'`: 親は T の 1 つ、作者は App、ファイルは `plan.changed` と同じ。
 2. `gh run list -R "${R:?}" --workflow pages.yml --commit "${X:?}"`。**5 分たっても run が無ければ**手で出す: `gh workflow run pages.yml -R "${R:?}" --ref develop`（App の push が `pages.yml` を起こすのは、この最初の 1 件で初めて確かめる。起きなかったことは #1073 に書く）。
 3. run が成功し、`https://paperpilot.pages.dev` の一覧とテーマのページにそのテーマが出て、本番の配備の記録（手順 3 の `BACK` の取り方）が `$X` か、`X` を含み配るファイルが同じ後の commit になる。
-4. run が失敗したら、本番は前の版のまま。ログの原因を直して `pages.yml` をもう一度流す。すぐ直せなければ手順 8 で develop から外す（develop に残すと次の release で出る）。
+4. run が失敗したら、**まずどのジョブかを見る**（#1148）。`release / full-validation` だけが赤なら、テーマはもうサイトに出ていて、後から流した全テストが落ちた（`post-publish` の Issue が開く）: 原因を直すか、中身が悪ければ手順 8。`release / publish` まで行かずに落ちたなら、本番は前の版のまま: ログの原因を直して `pages.yml` をもう一度流す。すぐ直せなければ手順 8 で develop から外す（develop に残すと次の release で出る）。
 
 ### 8. 戻す（git が先。テーマを develop から外し、いつもの `pages.yml` で出し直す）
 
@@ -1842,7 +1842,7 @@ echo ready ) || echo "STOPPED: commit しない"
 | 所 | どうなるか | すること |
 |---|---|---|
 | `pages.yml` が起きるか | 起きる。`data/published/**` の develop への push が条件で、人の PR の merge の push で起きた記録がある（例: #1083 の merge → run 52306913931）。bot が `GITHUB_TOKEN` で merge すると起きない | 人が merge する |
-| `pages.yml` の検査・known-good | 止めない。`pages.yml` は全部の検査の道だけを使い、known-good との差（data-only）を見ない。テーマが減ったことを断る検査は見つからなかった | 無し |
+| `pages.yml` の検査・known-good | 止めない。人の merge の push は全部の検査の道だけを使い、known-good との差（data-only）を見ない（差を見るのは App の push だけ。#1148。取り下げが記録される前に App の push が来ても、間に人の commit があるので全部の検査の道になる）。テーマが減ったことを断る検査は見つからなかった | 無し |
 | **取り下げの途中の依頼** | **止まる所。** `theme-on-demand` の公開（data-only）は、最後に**記録された**本番の版と比べ、テーマが消えていれば `a data-only release must not delete a theme` で失敗する。取り下げの merge から `pages.yml` の記録が済むまでの間、**関係の無いテーマの依頼も失敗しうる**。`pages.yml` が失敗したままなら、直るまで続く。develop は壊れない | 記録が済むまで `accepting=false`。失敗した依頼は頼み直す |
 | **同じテーマの依頼** | **消すだけでは止まらない。** Worker は develop の一覧に無いテーマを「新しい」とみなすので、だれかが頼めばまた作られ、公開される（GitHub の経路でも Cloudflare の経路でも） | 出し直さないテーマなら、同じ PR で止める一覧（`data/config/theme_suppressions.json`）に載せる。手順は「新しいテーマの依頼を自動で Cloudflare に流す経路」の自動 10 |
 | 見張り: テーマの数 | 次の 00:30 UTC に `themes:drop:…` を 1 回知らせることがある（前の日の検査がそのテーマを数えていたとき）。次の日からは新しい数が基準 | 意図した取り下げなら無し。減った数が取り下げた数より多ければ別の問題 |
@@ -1897,7 +1897,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 
 ## 運用: 新しいテーマの依頼を自動で Cloudflare に流す経路（#1108、design 57 §19.9）
 
-訪問者の依頼を、人の手なしで Cloudflare で作って公開まで進める経路。**2026-12-31 23:34 JST から、新しいテーマの依頼は全部この経路で作る（鍵は `cloudflare`）。鍵が無い・読めない・形が違うときは GitHub（`theme-on-demand.yml`）で作る。** 失敗したときの引き継ぎ・公開の後の拡張版・サイトへの配信（`pages.yml`）は GitHub のまま。速くはならない（依頼から見えるまで、実測 12〜15 分。`canary` の 3 件で、人の待ちを除いて 13 分 7 秒・14 分 49 秒・11 分 47 秒、切り替え後の最初の 1 件で 13 分 22 秒。GitHub の経路は、新しい分野の最近の 2 件で 10 分 57 秒と 11 分 30 秒）。
+訪問者の依頼を、人の手なしで Cloudflare で作って公開まで進める経路。**2026-12-31 23:34 JST から、新しいテーマの依頼は全部この経路で作る（鍵は `cloudflare`）。鍵が無い・読めない・形が違うときは GitHub（`theme-on-demand.yml`）で作る。** 失敗したときの引き継ぎ・公開の後の拡張版・サイトへの配信（`pages.yml`）は GitHub のまま。配信は、最後の公開の後に merge が 1 つも無ければ約 95 秒の見込み（#1148。それまでは約 500 秒。本番での 1 回目は未確認）。**merge した後は、`gh workflow run pages.yml --ref develop` を 1 回流して成功を待つと、次の依頼から速い道になる。** #1148 の前の実測は、依頼から見えるまで 12〜15 分（`canary` の 3 件で、人の待ちを除いて 13 分 7 秒・14 分 49 秒・11 分 47 秒、切り替え後の最初の 1 件で 13 分 22 秒。GitHub の経路は、新しい分野の最近の 2 件で 10 分 57 秒と 11 分 30 秒）。
 
 ☐ はオーナーの承認が要る操作。順番は、自動 1（確かめ）→ 自動 2（戻す練習）→ 自動 3（`canary` 3 件）→ 自動 4（全部に開く）→ 自動 5（最初の 1 週間）。自動 4 まで済み（2026-12-31）。おかしいと思ったら、まず**自動 6 の 1（遮断器を開く）**。ただし、出してはいけないテーマは遮断器では止まらない（GitHub が作る）。自動 3 の終わりの「やめる」へ。「手順 N」は上の「最初の本番の公開」の番号、「自動 N」はこの節の番号。
 
@@ -2290,13 +2290,15 @@ rget state | jq '{waiting: [.rows[] | select(.expiresAt == null and .stuck == nu
 
 訪問者には「家系図はできましたが、サイトに出す準備で止まっています」と出る。**直すまで GitHub の経路の公開も止まることがある**（差にコードがあるとき）。
 
+最後に記録された公開から後が App のテーマだけなら、`pages.yml` は先に公開し、全テストを後に流す（#1148、design 54 §4.4）。この道で何かが落ちても、同じ run が全部の検査の道に切り替わる。だから `release / fast-publish` が赤でも、まず同じ run の `release / publish` を見る。
+
 コードがすること: `pages.yml` の run が 5 分たっても無ければ 1 回起こし、失敗か、緑で終わって 5 分たってもサイトに無ければ、1 回だけ流し直す（緑の後の流し直しが落ちたときだけ、もう 1 回）。2 回失敗するか、30 分たっても出なければ「止まった」印・遮断器・知らせ。その後も見回りはサイトの一覧を見て、出れば行を閉じる。
 
 1. 自動 6 の 1・2。develop に新しい merge を入れない。
 2. 行の `commit`（`rget state | jq '.rows[] | {slug, state, commit}'`）を `X` に入れて run を見る: `: "${X:?}" && gh run list -R "${R:?}" --workflow pages.yml --limit 10 --json databaseId,headSha,status,conclusion,createdAt`。新しい push の run は `X` を含む。
 3. 一時の故障なら流し直す: `gh workflow run pages.yml -R "${R:?}" --ref develop`。テストやビルドが落ちているなら、直す PR を入れてから流す。
 4. すぐ直せない、または中身が悪いなら、手順 8 で develop から外す。外した後、行は `committed` のまま残るので自動 9 で閉じる。
-5. サイトに出たら、5 分以内に見回りが行を `visible` にする。
+5. サイトに出たら、5 分以内に見回りが行を `visible` にする。run の終わりは待たない。
 6. **再開の決まり**: 直しが要ったなら、原因を直しただけでは再開しない（design 57 §19.9.8 の条件 2。公開の前に全部のテストを通すか、「先に出して後で全テスト」ができてから）。`pages.yml` の流し直しだけで出た・列が長かっただけ、なら理由を書いて閉じてよい。
 
 **公開の後の作業が抜けた知らせ**（「公開後の作業…が始まった記録がありません」）: Workflow が公開の直後に死んだ。テーマはサイトに出ている。`RID` と `WORK` を自動 3 の (2) と同じ形で入れ、何が要るかを見る。行が消えていれば、`RID` は自動 5 の 3 の一覧から、`describe … --json` の `params.slug` が同じものを探す。

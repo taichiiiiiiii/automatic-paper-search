@@ -2,7 +2,8 @@
  * #603 (#570 PR-C, user decisions D1/D2 2026-12-02): the data-only fast path.
  * Pins the safety shape of the workflows:
  *  - only theme-on-demand@develop with an attested tree, an attested web
- *    build and a data-only base can take it (job-level if);
+ *    build and a data-only base can take it (job-level if), besides a push of
+ *    the Publisher App (#1148, i1148-app-fast-publish.test.ts);
  *  - fast-publish re-checks the tree and the known-good base (mismatch ->
  *    eligible=false -> the full path runs), runs the data-only check, the
  *    three audits and the web-build verification BEFORE the deploy;
@@ -30,7 +31,7 @@ describe("fast-publish job (#603)", () => {
   it("is limited to the attested theme-on-demand caller on develop with a data-only base", () => {
     const cond = String(fast.if).replace(/\s+/g, " ").trim();
     expect(cond).toBe(
-      "inputs.data_only_base != '' && inputs.attested_tree != '' && inputs.attested_web_artifact != '' && github.ref == 'refs/heads/develop' && github.workflow_ref == format('{0}/.github/workflows/theme-on-demand.yml@refs/heads/develop', github.repository)",
+      "github.ref == 'refs/heads/develop' && ((inputs.data_only_base != '' && inputs.attested_tree != '' && inputs.attested_web_artifact != '' && github.workflow_ref == format('{0}/.github/workflows/theme-on-demand.yml@refs/heads/develop', github.repository)) || (inputs.data_only_base == '' && inputs.attested_tree == '' && inputs.attested_web_artifact == '' && github.event_name == 'push' && github.actor == 'paperpilot-publisher-taichiiiiiiii[bot]' && github.workflow_ref == format('{0}/.github/workflows/pages.yml@refs/heads/develop', github.repository)))",
     );
     expect(fast.needs).toBeUndefined();
     expect(fast.environment).toEqual({ name: "cloudflare-pages-deploy" });
@@ -55,7 +56,7 @@ describe("fast-publish job (#603)", () => {
     const dl = steps.find((s) => s.id === "fast_download");
     expect(dl?.name).toBe("Download the promoter's web build");
     expect(dl?.["continue-on-error"]).toBe(true);
-    expect(withoutAdmitGuard(dl?.if)).toBeUndefined();
+    expect(withoutAdmitGuard(dl?.if)).toBe("inputs.data_only_base != ''");
     expect(names.indexOf("Download the promoter's web build")).toBeLessThan(
       names.indexOf("Decide whether the data-only path applies"),
     );
@@ -79,7 +80,10 @@ describe("fast-publish job (#603)", () => {
       const i = names.indexOf(n);
       expect(i, n).toBeGreaterThan(last);
       expect(i, n).toBeLessThan(deploy);
-      expect(withoutAdmitGuard(steps[i].if), n).toBe(ELIGIBLE);
+      // #1148: an App push ran the same reader checks before the decision.
+      expect(withoutAdmitGuard(steps[i].if), n).toBe(
+        n === before[0] ? `${ELIGIBLE} && inputs.data_only_base != ''` : ELIGIBLE,
+      );
       last = i;
     }
     const readers = String(steps[names.indexOf(before[0] as string)].run);
@@ -122,10 +126,10 @@ describe("fast-publish job (#603)", () => {
 });
 
 describe("full path, post-publish validation and record (#603)", () => {
-  it("the full path runs unless fast-publish was eligible, never after a failed fast-publish", () => {
+  it("the full path runs unless fast-publish was eligible, never after a failed attested one", () => {
     expect(release.jobs.validate.needs).toBe("fast-publish");
     expect(release.jobs.validate.if).toBe(
-      "${{ !cancelled() && needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true' && needs.fast-publish.outputs.stale != 'true' }}",
+      "${{ !cancelled() && needs.fast-publish.outputs.stale != 'true' && ((needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true') || (inputs.data_only_base == '' && (needs.fast-publish.result == 'failure' || needs.fast-publish.result == 'cancelled'))) }}",
     );
   });
 

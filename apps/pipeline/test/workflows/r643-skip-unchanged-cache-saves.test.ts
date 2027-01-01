@@ -300,7 +300,10 @@ describe("fast-publish reader checks in parallel (#643)", () => {
   const reader = steps.find((s) => String(s.name).startsWith("Reader checks in parallel"));
 
   it("is gated on eligibility and runs before the marker", () => {
-    expect(withoutAdmitGuard(reader?.if)).toBe("steps.eligible.outputs.eligible == 'true'");
+    // #1148: an App push ran the same checks before the decision (app_checks).
+    expect(withoutAdmitGuard(reader?.if)).toBe(
+      "steps.eligible.outputs.eligible == 'true' && inputs.data_only_base != ''",
+    );
     const names = steps.map((s) => s.name);
     expect(names.indexOf(reader?.name)).toBeLessThan(
       names.indexOf("Write deterministic deployment marker"),

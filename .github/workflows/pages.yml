@@ -50,3 +50,44 @@ jobs:
       source_sha: ${{ github.sha }}
       release_kind: normal
       request_id: push-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # #1148 (D2, as theme-on-demand.yml's job of the same name): a theme the
+  # Publisher App committed went out before the full validation, and that is
+  # red now. A person is told; nothing is rolled back by itself.
+  post-publish-alert:
+    needs: release
+    if: always() && github.event_name == 'push' && github.actor == 'paperpilot-publisher-taichiiiiiiii[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      issues: read
+    steps:
+      - name: Alert when the full validation failed after the publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          jobs="$(gh run view "$RUN_ID" --json jobs --jq '.jobs[] | [.name, (.conclusion // "")] | @tsv')"
+          fv="$(awk -F'\t' '$1=="release / full-validation"{print $2}' <<< "$jobs")"
+          # It runs only after a deploy. Cut off (timeout, cancel) is not green either.
+          case "$fv" in
+            ""|skipped) ;;
+            success)
+              open="$(gh issue list --label post-publish --state open --limit 1 --json number --jq '.[0].number // empty')"
+              if [ -n "$open" ]; then
+                resolved="$(printf '公開後の全検査が再び通りました: %s' "$RUN_URL")"
+                gh workflow run alert.yml --ref develop -f status=resolved -f channel=post-publish -f summary="$resolved"
+              fi
+              ;;
+            *)
+              echo "::error title=公開後の全検査が失敗::Cloudflare で作ったテーマ（$SOURCE_SHA）は公開済みです。全検査（lint・typecheck・全テスト・独立ビルドの比較）が通っていません。自動のロールバックはしません。$RUN_URL"
+              summary="$(printf 'Cloudflare で作ったテーマの公開後の全検査（full-validation）が通りませんでした（%s）。ページは公開されたままです（自動のロールバックはしません）。\n\n- commit: %s\n- 実行: %s\n\n失敗した job のログを見て、直すか、develop で取り下げの PR を出してください（手順書「最初の本番の公開」の手順 8）。' "$fv" "$SOURCE_SHA" "$RUN_URL")"
+              gh workflow run alert.yml --ref develop -f status=problem -f channel=post-publish -f summary="$summary"
+              exit 1
+              ;;
+          esac
