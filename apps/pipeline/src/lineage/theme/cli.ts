@@ -92,7 +92,7 @@ import {
   RegressionRefusedError,
   regressionRefusal,
 } from "./publishGuard.js";
-import { RunTimingCollector } from "./runTiming.js";
+import { type ArxivRequestRow, RunTimingCollector } from "./runTiming.js";
 import { s2AbstractPrefetchEnabled } from "./s2AbstractFallback.js";
 import { S2_COUNT_FILENAME, S2_COUNT_RETRY, type S2CountRetryOptions } from "./s2CitationCounts.js";
 import {
@@ -101,6 +101,7 @@ import {
   s2ReadAheadEnabled,
 } from "./s2Citations.js";
 import { DEFAULT_DESCENDANT_CANDIDATES } from "./s2Expansion.js";
+import { seedsOverlapEnabled } from "./seedsOverlap.js";
 import { sanitizeTheme, themeLineagePath, themeSlug } from "./slug.js";
 import { CachedTopicEmbedder, createTransformersEmbedder } from "./topicEmbedding.js";
 import { DEFAULT_TOPIC_SCOPE_OPTIONS, setTopicGateDecisionObserver } from "./topicScope.js";
@@ -328,6 +329,9 @@ export interface ThemeRunResult {
   message: string;
   /** #570: where the run's time went (numbers only); absent when no build ran. */
   timing?: CliTiming;
+  /** #1152: when each arXiv request held its slot, was sent and finished, and
+   * whether the walk used it. Here only: the run summary does not carry it. */
+  arxiv_requests?: ArxivRequestRow[];
 }
 
 function writeResult(path: string | null, result: ThemeRunResult): void {
@@ -481,6 +485,15 @@ export function offlineRun(env: Readonly<Record<string, string | undefined>>): b
  */
 export function s2ReadAheadForRun(env: Readonly<Record<string, string | undefined>>): boolean {
   return s2ReadAheadEnabled({ ...env }) && !offlineRun(env);
+}
+
+/**
+ * #1152: read the seeds stage's surveys ahead (`seedsOverlap.ts`) — on unless
+ * `PAPERPILOT_SEEDS_OVERLAP=off`, and never in an offline capture / replay
+ * (it needs the S2 read-ahead, which is off there: {@link s2ReadAheadForRun}).
+ */
+export function seedsOverlapForRun(env: Readonly<Record<string, string | undefined>>): boolean {
+  return s2ReadAheadForRun(env) && seedsOverlapEnabled(env);
 }
 
 /**
@@ -669,6 +682,8 @@ export function defaultDeps(
       }),
     ],
     openalexPrefetch: prefetch,
+    // #1152: PAPERPILOT_SEEDS_OVERLAP=off reads the surveys one by one.
+    seedsOverlap: seedsOverlapForRun(process.env),
     // #644: the topic-gate pool's S2 abstract fallback in one batch ahead.
     // PAPERPILOT_S2_ABSTRACT_PREFETCH=off asks per list, as before.
     s2AbstractPrefetch: s2AbstractPrefetchEnabled(process.env),
@@ -1049,6 +1064,7 @@ async function runThemeCliOnline(
   ): number => {
     const arxivOff = arxivAttempts.length === 0;
     const cliTiming = timing.snapshot();
+    const arxivRequests = timing.arxivRequests();
     writeResult(args.resultJson, {
       schema_version: "theme-run-result-v1",
       theme: args.theme,
@@ -1067,6 +1083,7 @@ async function runThemeCliOnline(
         : arxivAttempts.reduce((a, s) => a + s.budgetSkips, 0),
       message: message.slice(0, 500),
       ...(cliTiming !== null ? { timing: cliTiming } : {}),
+      ...(arxivRequests.length > 0 ? { arxiv_requests: arxivRequests } : {}),
     });
     return exitCode;
   };

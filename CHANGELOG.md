@@ -12,6 +12,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 - いつもの `pages.yml` の公開は後から必ず続き、正しい元のまま。先出しが落ちても今の時間に戻るだけ。
 - 文書だけで、コード・スイッチ・本番は変えていない。見せ始める前にオーナーの承認が 1 つ要る（D-57-72）。
 
+### Changed — テーマの生成の「種を決める段」で、総説どうしの待ちを重ねた（#1152、#570）
+
+- 前の総説を OpenAlex で対応づけている間に、次の総説の参考文献を S2 から取る。S2 は 1 本の列のまま。同じ応答なら家系図もキャッシュも同じ。見込みは中央値で約 14 秒（計算。本番では未計測）。`PAPERPILOT_SEEDS_OVERLAP=off` で止められる。
+- `--result-json` に arXiv の要求ごとの時刻（`arxiv_requests`、数字だけ）を足した。公開するファイルは変わらない。
+
 ### Fixed — 引用先が相手ではない文・観察だけが違う文を「対比」にしない、引用文は手がかりの語を残して切る（Refs #1123）
 
 - 「In contrast to（引用の無い手法の種類）, our approach … from the clip-high trick (B)」のように、B が取り入れた部品の出典だと分かる文と、「Unlike X, we observe no … growth」のように測った結果の変化だけが違う文を、「対比」の根拠にしない。この印が無い文と、否定や instead などがある文（Mixture of Experts の監査済みの 2 本など）は「対比」のまま。
