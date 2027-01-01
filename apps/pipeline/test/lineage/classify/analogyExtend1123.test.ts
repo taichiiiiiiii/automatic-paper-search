@@ -373,6 +373,27 @@ describe("the low findings of the review of #1147", () => {
     },
   );
 
+  // The review of #1170: “standard deviation” and “dispenses rewards” do not
+  // say that something is done differently.
+  it.each([
+    [
+      "baseline_only",
+      "normalizes advantages by their standard deviation and adds entropy using the clip-high trick",
+    ],
+    [
+      "baseline_only",
+      "scales rewards by the standard deviation and keeps entropy high via the clip-high trick",
+    ],
+    ["baseline_only", "dispenses rewards per token using the clip-high trick"],
+    ["contrasts", "deviates from the clip-high trick"],
+    ["contrasts", "is a deviation from the clip-high trick"],
+    ["contrasts", "dispenses with clipping, using the clip-high trick"],
+    ["contrasts", "dispensed with clipping, using the clip-high trick"],
+  ])("%s: “our approach %s (X)”", (want, main) => {
+    const s = `Unlike self-rewarding methods, our approach ${main} (Yu et al., 2025).`;
+    expect(rel(dapo, [s])).toBe(want);
+  });
+
   const bytenet = (abstract: string) =>
     rel(
       paper(
@@ -405,5 +426,19 @@ describe("the low findings of the review of #1147", () => {
     "We show that ByteNet, a causal network, runs in linear time.",
   ])("its own name, stays a contrast: %s", (abstract) => {
     expect(bytenet(abstract)).toBe("contrasts");
+  });
+
+  // The review of #1170: a list can also introduce the paper's own models.
+  it.each([
+    ["contrasts", "In this work, ByteNet, CharNet and WordNet are introduced."],
+    ["contrasts", "In this work, ByteNet, CharNet and WordNet are proposed."],
+    ["contrasts", "In this work, ByteNet, CharNet and WordNet were presented."],
+    ["baseline_only", "In this work, ByteNet, CharNet and WordNet are outperformed."],
+    [
+      "baseline_only",
+      "In this work, ByteNet, CharNet and WordNet are outperformed. Causal layers are introduced.",
+    ],
+  ])("%s: %s", (want, abstract) => {
+    expect(bytenet(`${abstract} All of them run in linear time.`)).toBe(want);
   });
 });

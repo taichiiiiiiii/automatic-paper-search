@@ -1059,7 +1059,7 @@ const TAKEN_PART =
 /** #1123: the main clause says what is not done, done instead, changed or
  * compared: that can be the cited work's way. */
 const NOT_THE_CITED_WAY =
-  /n['’]t\b|\b(?:not|no|never|neither|nor|none|cannot|without|instead|rather|than|while|whereas|but|however|although|though|despite|yet|replac\w*|avoid\w*|remov\w*|drop\w*|discard\w*|eliminat\w*|omit\w*|skip\w*|abandon\w*|bypass\w*|circumvent\w*|forgo\w*|relax\w*|simplif\w*|reduc\w*|modif\w*|chang\w*|improv\w*|overcom\w*|address\w*|differ\w*|contrast\w*|contrary|compar\w*|outperform\w*|free\s+(?:from|of)|depart(?:s|ed|ing|ures?)?|away\s+from|deviat\w*|dispens\w*|do(?:es|ing)?\s+away)\b/i;
+  /n['’]t\b|\b(?:not|no|never|neither|nor|none|cannot|without|instead|rather|than|while|whereas|but|however|although|though|despite|yet|replac\w*|avoid\w*|remov\w*|drop\w*|discard\w*|eliminat\w*|omit\w*|skip\w*|abandon\w*|bypass\w*|circumvent\w*|forgo\w*|relax\w*|simplif\w*|reduc\w*|modif\w*|chang\w*|improv\w*|overcom\w*|address\w*|differ\w*|contrast\w*|contrary|compar\w*|outperform\w*|free\s+(?:from|of)|depart(?:s|ed|ing|ures?)?|away\s+from|(?<!standard\s)deviat\w*|dispens\w*\s+with|do(?:es|ing)?\s+away)\b/i;
 
 /**
  * #1123 (RLPR ← DAPO): “In contrast to self-rewarding methods …, our approach

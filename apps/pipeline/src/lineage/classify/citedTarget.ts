@@ -1181,8 +1181,11 @@ function ownNameIn(name: string, abstract: string): boolean {
     // The start of the sentence, or a short lead (“On characters, X …”; not
     // “Compared with our model, X …”).
     const lead = /^\s*([^,]{1,60},\s+)?(?:(?:the|our|this)\s+)?["“]?$/i.exec(before);
-    // “In experiments, X, LSTM and GRU are outperformed …”: a list of works.
-    const listed = OPENS_LIST.test(after);
+    // “In experiments, X, LSTM and GRU are outperformed …”: a list of works,
+    // unless the list is what the paper introduces.
+    const listed =
+      OPENS_LIST.test(after) &&
+      !/^[^.;]*\b(?:are|were)\s+(?:introduced|proposed|presented)\b/i.test(after);
     if (!listed && lead !== null && /^["”]?(?:[,:]|['’]s\b|\s+\p{Ll})/u.test(after)) {
       return !/\bour\b/i.test(lead[1] ?? "") && !(otherOwn && WELL_KNOWN.test(after));
     }
