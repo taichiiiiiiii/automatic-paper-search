@@ -129,7 +129,7 @@ describe("full path, post-publish validation and record (#603)", () => {
   it("the full path runs unless fast-publish was eligible, never after a failed attested one", () => {
     expect(release.jobs.validate.needs).toBe("fast-publish");
     expect(release.jobs.validate.if).toBe(
-      "${{ !cancelled() && needs.fast-publish.outputs.stale != 'true' && ((needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true') || (needs.fast-publish.result == 'failure' && inputs.data_only_base == '')) }}",
+      "${{ !cancelled() && needs.fast-publish.outputs.stale != 'true' && ((needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true') || (inputs.data_only_base == '' && (needs.fast-publish.result == 'failure' || needs.fast-publish.result == 'cancelled'))) }}",
     );
   });
 

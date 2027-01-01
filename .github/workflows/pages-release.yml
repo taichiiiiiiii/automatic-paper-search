@@ -479,7 +479,7 @@ jobs:
     # D-57-5 (#788): also skipped when fast-publish's admit found the release stale.
     # #1148: a failed App push (no data_only_base) comes here too, wherever it
     # failed; the same commit is then fully validated and deployed (again).
-    if: ${{ !cancelled() && needs.fast-publish.outputs.stale != 'true' && ((needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true') || (needs.fast-publish.result == 'failure' && inputs.data_only_base == '')) }}
+    if: ${{ !cancelled() && needs.fast-publish.outputs.stale != 'true' && ((needs.fast-publish.result != 'failure' && needs.fast-publish.outputs.eligible != 'true') || (inputs.data_only_base == '' && (needs.fast-publish.result == 'failure' || needs.fast-publish.result == 'cancelled'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

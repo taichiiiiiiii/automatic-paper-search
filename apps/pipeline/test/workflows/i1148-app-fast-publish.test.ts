@@ -193,6 +193,11 @@ describe("what follows fast-publish", () => {
     expect(after({ result: "failure" }, NONE)).toEqual(FULL);
     expect(after({ result: "failure", outputs: { eligible: "true" } }, NONE)).toEqual(FULL);
   });
+  it("an App push cut off by the job's time limit: the same; an attested one stops", () => {
+    const cut = { result: "cancelled", outputs: { eligible: "true" } };
+    expect(after(cut, NONE)).toEqual(FULL);
+    expect(after(cut, ATTESTED)).toEqual([]);
+  });
   it("stale: nothing more", () => {
     expect(after({ result: "success", outputs: { stale: "true" } }, NONE)).toEqual([]);
   });
