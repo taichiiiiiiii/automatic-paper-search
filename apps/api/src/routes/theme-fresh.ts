@@ -35,7 +35,8 @@ export interface ThemeFreshDeps {
 type Handler = (request: Request, env: Env) => Promise<Response>;
 
 /** `bytes` as the reader takes them; `done` runs once: at the end, when the reader
- * goes away, or after FRESH_SEND_MS. */
+ * goes away, or after FRESH_SEND_MS. Local workerd did not report a closed connection,
+ * so the time limit is what gives that room back. */
 function sending(bytes: Uint8Array, done: () => void): ReadableStream<Uint8Array> {
   let rest = bytes;
   let timer: ReturnType<typeof setTimeout> | undefined;

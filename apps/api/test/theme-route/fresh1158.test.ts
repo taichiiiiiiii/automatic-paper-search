@@ -806,8 +806,21 @@ describe("the answers", () => {
       return () => file(new Request(`https://w.test/?slug=${SLUG}&name=lineage`), env);
     };
     it("counts until it is read, given up, or too old", async () => {
-      const call = await world8();
-      const refused = async () => expect(await (await call()).text()).toBe(NOTHING);
+      const ask8 = await world8();
+      const { get } = w.prod;
+      let taken = 0;
+      w.prod.get = (key) => {
+        if (key.startsWith("objects/")) taken += 1;
+        return get.call(w.prod, key);
+      };
+      /** An answer that got its room: a refused one never reads the object. */
+      const call = async () => {
+        const before = taken;
+        const answer = await ask8();
+        expect(taken).toBe(before + 1);
+        return answer;
+      };
+      const refused = async () => expect(await (await ask8()).text()).toBe(NOTHING);
       const first = await call();
       const second = await call();
       await refused();
