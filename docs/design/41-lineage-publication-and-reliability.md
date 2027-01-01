@@ -1600,6 +1600,18 @@ R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献�
 - **残る限界**: 「Unlike [3], our test set …」のように手がかりが先に来る文、「Our results differ because …」のような結果だけの違いは「対比」のまま。
 - **公開中の線**: `data/` は手で触らない。Knowledge Graph Embedding を作り直すと直る。
 
+### R2-90（#1123 の残り）引用先が相手ではない「対比」・観察だけの違い・途中で切れる引用文
+
+- **起きていたこと**: 公開中の NeurIPS 2025 で、(a) DAPO → RLPR（「In contrast to self-rewarding methods …, our approach … from the clip-high trick (Yu et al., 2025)」。相手は self-rewarding の手法で、DAPO は部品の出典）と、(b) DeepSeek-R1 → d1（「Unlike AR models like DeepSeek R1 [17], we observe no significant CoT length growth …」。違うのは観察した結果）が `contrasts`。(c) ICLR 2025 の V* → FOCUS は正しい「対比」だが、引用文を先頭から 240 字で切るので、末尾の「unlike the SEAL [38] technique」が見えない。
+- **規則 (a)**（`apiRelations.ts::contrastPartyUncited`）: 節の先頭の対比の手がかりの後が「手法の種類の説明（引用なし）, we / our …」で、引用先が主節にだけ出る時、「対比」にしない。次のどれかがあれば「対比」のまま: 主節以降に否定・instead・without・than・remove などがある（監査済みの Mixture of Experts の「Unlike most related works, we do not impose …, such as described in Switch Transformer [10] and GShard [21]」）、相手が固有の名前（大文字を含む）・「previous works」のような一般の呼び方・引用先の題の語を含む、手がかりの前に引用か引用先の名前がある、対比の手がかりが 2 つある、引用先の題が分からない。
+- **規則 (b)**（`onlyObservationDiffers`）: 相手が引用先で、主節が「we observe …」「we find that / no / little …」だけの時、比較（弱い線）にする。続きに手法の名詞・we / our・「〜ing」の主語・therefore / using / sufficient / hurts などがあれば、手法の話かもしれないので「対比」のまま。「we find the weights with …」（計算で求める）も「対比」のまま。
+- **引用文の表示 (c)**（`s2Relations.ts::quoteText`、`evidenceCueSpan`）: 240 字の上限は同じ。強い線の根拠になる規則（対比・発展）で、先頭から切ると手がかりの語が隠れる時だけ、その語の周りを残し、切った側に「…」を付ける。ほかの引用文は 1 字も変わらない。弱い線は、引用先の名前が見える方が大事なので、今までどおり先頭から切る。スキーマに引用文の長さの上限は無く（`minLength: 1` だけ）、サイトの上限は 300 字。`provenance.evidence.sha256` は規則に渡した引用文の全文のハッシュなので、表示を変えても同じ。`citation.quote_sha256` は表示した引用文のハッシュで、同じ文字列から作る。公開済みのデータを作り直して照合する所は無いので、今のデータはそのまま有効。
+- **#1134 のレビューの残り**: 「split」は data / train / test などの語が付く時だけデータの分割とみなす（channel split は手法）。`onlyEvaluationDataDiffers` は節（`in that …`・`by …ing` を含む）を 1 つずつ見て、全部が「比べられない」の時だけ弱くする。`onlyInabilityStated` は、結果が「… を示す」と続く文を弱くしない。`contrastNamesOtherWork` の要旨の守りは、自分の名前として出る形（「we propose X」「called X」「(X)」「The X is …」）だけにし、「outperforms X」のような比較の相手は数えない。
+- **向き**: (a)(b) で「対比」を外した組は、要旨から「発展」にしない（R2-89 と同じ仕組み）。弱い線が強い線になる道は作らない。要旨の守りを狭めた分は「対比」が弱くなる向き、節・split・結果の分は「対比」が残る向き。
+- **測定（切れた公開の文ではなく、キャッシュの全文で、前の規則と比べた）**: 引用文の規則で付いた公開中の線のうち、入力のハッシュまで一致したのは、学会の家系図 3,698 本の全部と、テーマ 4,891 本中 3,345 本（リポジトリに無い分は Semantic Scholar から取り直した）。公開中の「対比」60 本は、57 本が同じ入力、3 本は新しいキャッシュの文で確かめた。変わるのは (a) と (b) の 2 本だけ。公開前の練習の版では 0、引用文の記録（6,941 組と 834 組）でもこの 2 組だけ。弱い → 強いは 0。表示が変わる公開中の強い線は V* → FOCUS の 1 本だけ。
+- **変えないもの**: LIMA → SteerLM（6 本まとめた引用の中の 1 本で、対比の相手に入っている）。
+- **公開中の線**: `data/` は手で触らない。NeurIPS 2025 を作り直すと、(a)(b) と、#455 の規則で今も弱くなる A-MEM → GAM の 3 本が「引用」になる。V* の表示は ICLR 2025 を作り直すと直る（その時、サーベイ・ベンチマークの守りで Do LLMs Recognize Your Preferences? → How Does Personalized Memory Shape LLM Behavior? も弱い線になる）。
+
 ### 最初の本番の公開（#1082・#1084、2026-12-29）
 
 - **経路**: 段階 4（#1084、D-57-41 ★a）は 2026-12-29 01:19 JST に開いた。運用者が `prod-publish` の確かめだけ（`dry_run`、V の判定 pass）→ `apply: true` 1 回 → Cloudflare の Publisher（GitHub App）が develop に commit `63dd8005`（01:43、4 ファイル）→ `pages.yml` が配る（`gate.test.ts` の時計で 1 回失敗、#1094 → #1095 の後に 02:12 に成功、run 52343445151）。

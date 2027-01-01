@@ -117,6 +117,15 @@ describe("the contrast is with a kind of work, the cited paper is only in the ma
     expect(rel(cited, [names, MOE])).toBe("contrasts");
   });
 
+  it("SteerLM <- LIMA stays a contrast: LIMA is one of the works contrasted", () => {
+    const lima = paper("LIMA: Less Is More for Alignment", ["Chunting Zhou", "Pengfei Liu"], 2023);
+    const s =
+      "This enables SteerLM to achieve an effect similar to RLHF by being able to learn from both responses of high and low quality, as opposed to only selected high-quality conversations in regular SFT (Dettmers et al., 2023; Wang et al., 2023a; Zhou et al., 2023; Peng et al., 2023; Köpf et al., 2023b; Chiang et al., 2023).";
+    const citingTitle =
+      "SteerLM: Attribute Conditioned SFT as an (User-Steerable) Alternative to RLHF";
+    expect(rel(lima, [s], { citingTitle })).toBe("contrasts");
+  });
+
   const A = "In contrast to self-rewarding methods that remove diversity, our approach";
   it.each([
     ["what is not done", `${A} does not clip the token entropy bonus (Yu et al., 2025).`],
