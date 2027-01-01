@@ -89,7 +89,7 @@ export async function driveVisitor(
     const settled = await run.stop(SETTLE_ATTEMPTS);
     if (end.outcome === "would_publish") {
       // Both runs have ended by themselves: a stop without an answer keeps
-      // nothing from being published, and 20 minutes end them in any case.
+      // nothing from being published, and 14 minutes end them in any case.
       const why = await untilReleased(step, deps, own, startedAt as number);
       if (why !== null) pass = await leave(why);
       else if (!(await run.move("applying", {})))

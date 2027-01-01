@@ -504,6 +504,23 @@ export type StoreReleaseResult =
         | "r2_failed";
     };
 
+/**
+ * #1150: the edits of the run record that the release uploads make, one at a
+ * time. V sends up to 6 objects at once, and each edit is a read followed by a
+ * write of the whole record: two that overlap would drop an entry, and the
+ * release then ends as `objects_missing`. Only storage calls run inside, never
+ * the R2 write. One per Durable Object instance (worker.ts).
+ */
+export class RecordEdits {
+  private tail: Promise<unknown> = Promise.resolve();
+
+  run<T>(edit: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(edit);
+    this.tail = result.catch(() => undefined);
+    return result;
+  }
+}
+
 function openRunCheck<R extends ReleaseRunRecord>(
   cur: R | null,
   runId: string,
@@ -530,12 +547,13 @@ function openRunCheck<R extends ReleaseRunRecord>(
  * one run answers ok (a retry of a timed-out attempt).
  */
 export async function recordReleaseObject<R extends ReleaseRunRecord>(
-  deps: { store: ReleaseStore<R>; bucket: ShadowBucket | undefined },
+  deps: { store: ReleaseStore<R>; bucket: ShadowBucket | undefined; edits?: RecordEdits },
   runId: string,
   sha256: string,
   bytes: Uint8Array,
 ): Promise<StoreReleaseResult> {
   const { store, bucket } = deps;
+  const edits = deps.edits ?? new RecordEdits();
   if (bucket === undefined) return { ok: false, error: "no_bucket" };
   // #892: everything that is not a storage call is awaited BEFORE the read.
   // A Durable Object's input gate stays closed only across storage calls; a
@@ -543,25 +561,31 @@ export async function recordReleaseObject<R extends ReleaseRunRecord>(
   // run read the same record, and the later put() drops the earlier entry
   // (the manifest then fails with objects_missing).
   const git_blob = await gitBlobSha(bytes);
-  const cur = await store.get();
-  const closed = openRunCheck(cur, runId);
-  if (closed !== null || cur === null) return { ok: false, error: closed ?? "stale_run" };
-  const release = cur.release ?? { objects: [] };
   const key = releaseObjectKey(sha256);
-  const same = release.objects.find((o) => o.sha256 === sha256);
-  if (same !== undefined) return { ok: true, key, sha256, bytes: same.bytes };
-  if (release.objects.length >= PIPELINE_RELEASE_MAX_OBJECTS)
-    return { ok: false, error: "too_many" };
-  const used = release.objects.reduce((n, o) => n + o.bytes, 0);
-  if (used + bytes.byteLength > PIPELINE_RELEASE_MAX_RUN_BYTES)
-    return { ok: false, error: "too_large" };
-  const entry: ReleaseObjectEntry = { sha256, bytes: bytes.byteLength, git_blob, stored: false };
-  await store.put({ ...cur, release: { ...release, objects: [...release.objects, entry] } });
-  const update = async (fn: (objects: ReleaseObjectEntry[]) => ReleaseObjectEntry[]) => {
-    const now = await store.get();
-    if (now !== null && now.runId === runId && now.release !== undefined)
-      await store.put({ ...now, release: { ...now.release, objects: fn(now.release.objects) } });
-  };
+  // null = reserved; anything else is the answer.
+  const answered = await edits.run(async (): Promise<StoreReleaseResult | null> => {
+    const cur = await store.get();
+    const closed = openRunCheck(cur, runId);
+    if (closed !== null || cur === null) return { ok: false, error: closed ?? "stale_run" };
+    const release = cur.release ?? { objects: [] };
+    const same = release.objects.find((o) => o.sha256 === sha256);
+    if (same !== undefined) return { ok: true, key, sha256, bytes: same.bytes };
+    if (release.objects.length >= PIPELINE_RELEASE_MAX_OBJECTS)
+      return { ok: false, error: "too_many" };
+    const used = release.objects.reduce((n, o) => n + o.bytes, 0);
+    if (used + bytes.byteLength > PIPELINE_RELEASE_MAX_RUN_BYTES)
+      return { ok: false, error: "too_large" };
+    const entry: ReleaseObjectEntry = { sha256, bytes: bytes.byteLength, git_blob, stored: false };
+    await store.put({ ...cur, release: { ...release, objects: [...release.objects, entry] } });
+    return null;
+  });
+  if (answered !== null) return answered;
+  const update = (fn: (objects: ReleaseObjectEntry[]) => ReleaseObjectEntry[]) =>
+    edits.run(async () => {
+      const now = await store.get();
+      if (now !== null && now.runId === runId && now.release !== undefined)
+        await store.put({ ...now, release: { ...now.release, objects: fn(now.release.objects) } });
+    });
   let existed = false;
   try {
     const written = await bucket.put(key, bytes, {

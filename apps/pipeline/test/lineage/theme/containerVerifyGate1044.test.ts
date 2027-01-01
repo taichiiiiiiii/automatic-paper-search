@@ -582,4 +582,46 @@ describe("#1044: the wrapper's verify run", () => {
     const invalid = await runVerify("invalid", { url: null, workParent: dir, write: () => {} });
     expect(invalid).toBe(2);
   });
+
+  it("#1150: sends the release 6 objects at a time; a gate that did not pass sends none", async () => {
+    const objects = Array.from({ length: 9 }, (_, i) => ({
+      sha256: String(i + 1).repeat(64),
+      bytes: Buffer.from(`${i}`),
+    }));
+    const run = async (release: unknown) => {
+      const paths: string[] = [];
+      let open = 0;
+      let most = 0;
+      const fetchImpl = (async (url: string | URL | Request) => {
+        const path = new URL(String(url)).pathname;
+        paths.push(path);
+        open += 1;
+        most = Math.max(most, open);
+        await new Promise((done) => setTimeout(done, 20));
+        open -= 1;
+        return new Response(null, { status: path === "/v1/summary" ? 204 : 201 });
+      }) as typeof fetch;
+      await runVerify(
+        { tip: SHA_A, tree: SHA_B },
+        {
+          url: RESULT_URL,
+          workParent: dir,
+          fetchImpl,
+          write: () => {},
+          code: "image",
+          gate: async () => ({ ...passing, release }) as never,
+        },
+      );
+      return { paths, most };
+    };
+    const sent = await run({ objects, draft: { schema: "pipeline-release-draft-v1" } });
+    expect(sent.most).toBe(6);
+    expect(sent.paths.slice(-3)).toEqual([
+      "/v1/release/draft",
+      "/v1/output/gate.json",
+      "/v1/summary",
+    ]);
+    const none = await run(null);
+    expect(none.paths).toEqual(["/v1/output/gate.json", "/v1/summary"]);
+  });
 });

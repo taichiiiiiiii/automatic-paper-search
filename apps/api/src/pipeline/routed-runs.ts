@@ -44,7 +44,14 @@ export const ROUTED_SOURCE_SLOT: PipelineSlot = "shadow-0";
 export const ROUTED_VERIFY_SLOT: PipelineSlot = "shadow-1";
 /** D-57-52: pairs per UTC day, rehearsals included. */
 export const ROUTED_PAIRS_PER_DAY = 10;
-const ROUTED_INSTANCE: PipelineInstance = PIPELINE_INSTANCE;
+/**
+ * #1150: the size is chosen per start (`durable_object` scheduling policy), so
+ * A and V differ without a second class or application. A waits for upstream
+ * APIs and keeps the default; V's G8 takes one vitest worker per vCPU, up to 4
+ * (apps/pipeline containerGate.ts gateVitestWorkers).
+ */
+const ROUTED_SOURCE_INSTANCE: PipelineInstance = PIPELINE_INSTANCE;
+const ROUTED_VERIFY_INSTANCE: PipelineInstance = "standard-4";
 /** theme-on-demand.yml's quick generate step after `--theme` (a test pins them equal). */
 export const ROUTED_THEME_ARGS = [
   "--depth",
@@ -123,20 +130,24 @@ export function routedRunIds(requestId: string): { a: string; v: string } {
 /** The two start specs, through the same parser as the operator's start body. */
 export function routedSpecs(req: RoutedRequest): { a: PipelineRunSpec; v: PipelineRunSpec } {
   const ids = routedRunIds(req.request_id);
-  const spec = (slot: PipelineSlot, body: Record<string, unknown>): PipelineRunSpec => {
-    const parsed = parseRunSpec({ ...body, instance: ROUTED_INSTANCE });
+  const spec = (
+    slot: PipelineSlot,
+    instance: PipelineInstance,
+    body: Record<string, unknown>,
+  ): PipelineRunSpec => {
+    const parsed = parseRunSpec({ ...body, instance });
     if (!parsed.ok) throw new TypeError(`routed spec refused: ${parsed.error}`);
     return { ...parsed.spec, slot, routed: { request_id: req.request_id } };
   };
   return {
-    a: spec(ROUTED_SOURCE_SLOT, {
+    a: spec(ROUTED_SOURCE_SLOT, ROUTED_SOURCE_INSTANCE, {
       runId: ids.a,
       lane: "quick",
       args: ["--theme", req.theme, ...ROUTED_THEME_ARGS],
       features: ROUTED_FEATURES,
       gate: { mode: "candidate", tip: req.tip, tree: req.tree },
     }),
-    v: spec(ROUTED_VERIFY_SLOT, {
+    v: spec(ROUTED_VERIFY_SLOT, ROUTED_VERIFY_INSTANCE, {
       runId: ids.v,
       lane: "background",
       args: [],
