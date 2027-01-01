@@ -354,9 +354,13 @@ export function parsePapers(
       // Older Anthology XML carries the id stub in `<url>`; since 2026 the
       // element is gone and the stub is `<collection id>-<volume id>.<paper id>`
       // (e.g. `2026.acl-long.1`), the same id the Anthology page uses.
+      // Late 2026 (#1145) `<url>` came back with another meaning: an untyped one
+      // is still the id stub, `<url type="resource">` is a code/data link.
       const stub =
-        directText(paperChildren, "url") ||
-        derivedStub(collectionId, volumeId, poAttr(paperNode, "id"));
+        directText(
+          paperChildren.filter((c) => poAttr(c, "type") === null),
+          "url",
+        ) || derivedStub(collectionId, volumeId, poAttr(paperNode, "id"));
       const title = directText(paperChildren, "title");
       const authorNodes = childrenNamed(paperChildren, "author");
       const authors = authorNodes.map(authorName).filter((a) => a.length > 0);
