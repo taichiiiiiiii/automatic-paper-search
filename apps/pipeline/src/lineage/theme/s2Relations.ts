@@ -196,21 +196,44 @@ function yearOf(paper: PaperLike): string {
 /** Said instead of a quote when no context sentence identifies the cited paper. */
 export const NO_SPECIFIC_QUOTE = " 被引用論文を特定できる引用文はない。";
 
+/** Where the cue of a rule stands in the sentence (UTF-16 offsets). */
+type CueSpan = S2RuleResult["cueSpan"];
+
+/** #1123: what has to be visible after the cue: “unlike” says nothing without
+ * the work it is about. */
+const AFTER_CUE = 40;
+
 /** The text {@link quote} writes between the quotation marks (whitespace
  * collapsed, truncated to {@link QUOTE_MAX_CHARS}), or `null` for no quote.
- * R2-74: `citation.quote_sha256` hashes exactly this text. */
-export function quoteText(sentence: string | null): string | null {
+ * R2-74: `citation.quote_sha256` hashes exactly this text.
+ * #1123: a long sentence is cut at its end, as before, unless that would hide
+ * `cue` (and {@link AFTER_CUE} characters after it), the words the relation
+ * rests on (“… in a training-free manner—unlike
+ * the SEAL [38] technique”). Then the text around the cue is kept, and every
+ * cut is marked with “…”. */
+export function quoteText(sentence: string | null, cue: CueSpan = null): string | null {
   if (!sentence) return null;
-  const cps = Array.from(sentence.replace(/\s+/g, " ").trim());
-  return cps.length > QUOTE_MAX_CHARS
-    ? `${cps.slice(0, QUOTE_MAX_CHARS - 1).join("")}…`
-    : cps.join("");
+  const text = sentence.replace(/\s+/g, " ").trim();
+  const cps = Array.from(text);
+  if (cps.length <= QUOTE_MAX_CHARS) return text;
+  // The offsets are of the rule's sentence, which is normalised the same way.
+  const at = cue !== null && text === sentence ? Array.from(text.slice(0, cue.start)).length : 0;
+  const to = cue !== null && text === sentence ? Array.from(text.slice(0, cue.end)).length : 0;
+  if (to + AFTER_CUE <= QUOTE_MAX_CHARS - 1)
+    return `${cps.slice(0, QUOTE_MAX_CHARS - 1).join("")}…`;
+  // A third of the room before the cue, the rest after it; more before it
+  // when the sentence ends sooner. A cut never splits the word at the start.
+  const room = QUOTE_MAX_CHARS - 2;
+  let start = Math.max(0, Math.min(at - Math.floor(room / 3), cps.length - (room + 1)));
+  while (start > 0 && start < at && !/\s/.test(cps[start - 1] as string)) start += 1;
+  const end = start + room + 1 >= cps.length ? cps.length : start + room;
+  return `…${cps.slice(start, end).join("")}${end < cps.length ? "…" : ""}`;
 }
 
-/** The quoted evidence sentence, truncated to {@link QUOTE_MAX_CHARS}, or
- * {@link NO_SPECIFIC_QUOTE} when there is none. */
-export function quote(sentence: string | null): string {
-  const text = quoteText(sentence);
+/** The quoted evidence sentence, truncated to {@link QUOTE_MAX_CHARS} (around
+ * `cue`, see {@link quoteText}), or {@link NO_SPECIFIC_QUOTE} when there is none. */
+export function quote(sentence: string | null, cue: CueSpan = null): string {
+  const text = quoteText(sentence, cue);
   if (text === null) return NO_SPECIFIC_QUOTE;
   return ` 引用文: "${text}"`;
 }
@@ -279,15 +302,15 @@ export function ruleEdge(
     ? "（引用元の論文の要旨から規則で判定）。"
     : "（Semantic Scholar の引用文・引用の意図から規則で判定）。";
   const q = r.fromAbstract
-    ? abstractQuote(r.evidence)
-    : quote(r.quotable ? r.evidence : null).trimStart();
+    ? abstractQuote(r.evidence, r.cueSpan)
+    : quote(r.quotable ? r.evidence : null, r.cueSpan).trimStart();
   // R2-74 (#592): the finer citation function this rule result already
   // carries; display-only, hashed against the quote written just above.
   const citation = citationDetailFor(
     r,
     mapped,
     signals,
-    quoteText(r.fromAbstract || r.quotable ? r.evidence : null),
+    quoteText(r.fromAbstract || r.quotable ? r.evidence : null, r.cueSpan),
   );
   return {
     relation: mapped,
@@ -310,9 +333,9 @@ export function ruleEdge(
 }
 
 /** R2-23: the abstract sentence a rule edge rests on, as `要旨: "…"`. */
-export function abstractQuote(sentence: string | null): string {
+export function abstractQuote(sentence: string | null, cue: CueSpan = null): string {
   if (quoteText(sentence) === null) return NO_SPECIFIC_QUOTE.trimStart();
-  return quote(sentence)
+  return quote(sentence, cue)
     .trimStart()
     .replace(/^引用文:/, "要旨:");
 }
@@ -638,13 +661,19 @@ async function arxivHtmlStrongEdge(
   html.stats.strongEdges += 1;
   const srcId = typeof parent.paperId === "string" ? parent.paperId : String(parent.id ?? "");
   const dstId = typeof child.paperId === "string" ? child.paperId : String(child.id ?? "");
-  const citation = citationDetailFor(r, mapped, signals, quoteText(r.evidence), "arxiv_html");
+  const citation = citationDetailFor(
+    r,
+    mapped,
+    signals,
+    quoteText(r.evidence, r.cueSpan),
+    "arxiv_html",
+  );
   return {
     relation: mapped,
     confidence: r.confidence,
     rationale:
       `${ruleSentence(r.relation, mapped, parent, child)}` +
-      `${arxivHtmlSourceNote(res.arxiv, res.version)}${quote(r.evidence).trimStart()}`,
+      `${arxivHtmlSourceNote(res.arxiv, res.version)}${quote(r.evidence, r.cueSpan).trimStart()}`,
     provenance: "s2_context_rule",
     ...(citation !== null ? { citation } : {}),
     evidence: {
@@ -776,7 +805,7 @@ async function deriveFromS2(
     return {
       relation: llmMapped,
       confidence: a.confidence,
-      rationale: `${lead}${quote(evidenceSentence)}`,
+      rationale: `${lead}${quote(evidenceSentence, r.quotable ? r.cueSpan : null)}`,
       provenance: "llm",
       producedBy: answer.producedBy,
       promptVersion: CONTEXT_PROMPT_VERSION,
