@@ -172,8 +172,8 @@ async function onDevelop(
     if (blob === undefined) return { problem: "not_in_commit" };
     blobs[name] = blob;
   }
-  if (!latest.listed || latest.blobs[paths.lineage] === undefined) return { problem: "taken_down" };
-  // Corrected on develop: the older bytes must not be the ones that are shown.
+  if (!latest.listed) return { problem: "taken_down" };
+  // Corrected on develop, or gone: the older bytes must not be the ones that are shown.
   if (latest.blobs[paths.lineage] !== blobs.lineage) return { problem: "changed" };
   if (latest.suppressed) return { problem: "suppressed" };
   return { blobs };

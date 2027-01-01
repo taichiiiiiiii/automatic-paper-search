@@ -384,6 +384,23 @@ describe("how it ends", () => {
     await look();
     expect(await lookup()).toBeNull();
   });
+  it("develop is asked again after 4 minutes, and only when GitHub is looked at anyway", async () => {
+    await shown();
+    const before = record();
+    const asked = () => w.gh.requests.filter((r) => r.path.includes("/git/")).length;
+    const n = asked();
+    for (let i = 0; i < 15; i += 1) {
+      vi.setSystemTime(Date.now() + 15_000);
+      await look(i % 4 === 0);
+    }
+    vi.setSystemTime(Date.now() + 15_000);
+    await look(false);
+    expect(asked()).toBe(n);
+    expect(record()).toEqual(before);
+    await look(true);
+    expect(asked()).toBeGreaterThan(n);
+    expect(record().checked_at).toBe(Date.now());
+  });
   it("develop unreadable: not extended, not ended", async () => {
     await shown();
     const before = record();
