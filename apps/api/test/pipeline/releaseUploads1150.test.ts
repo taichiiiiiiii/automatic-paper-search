@@ -22,7 +22,8 @@ vi.mock("cloudflare:workers", () => {
 const RUN = "v-uploads-1150";
 const turn = () => new Promise<void>((done) => setTimeout(done, 0));
 
-async function slot(r2Put: (key: string) => Promise<unknown>) {
+async function slot(r2Put: (key: string) => Promise<unknown>, failPut = 0) {
+  let puts = 0;
   const { PipelineContainer } = await import("../../src/pipeline/worker.js");
   const record: PipelineRunRecord = {
     runId: RUN,
@@ -43,6 +44,8 @@ async function slot(r2Put: (key: string) => Promise<unknown>) {
       },
       put: async (k: string, v: unknown) => {
         await turn();
+        puts += 1;
+        if (puts === failPut) throw new Error("storage down");
         stored.set(k, structuredClone(v));
       },
     },
@@ -100,6 +103,14 @@ describe("#1150: overlapping release uploads", () => {
         .sort(),
     );
     expect(entries().every((o) => o.stored)).toBe(true);
+  });
+
+  it("a storage error fails its own upload and blocks none after it", async () => {
+    const uploads = await files(4);
+    const { object, entries } = await slot(async () => ({}), 1);
+    const answers = await Promise.allSettled(uploads.map((u) => object.storeRelease(RUN, u)));
+    expect(answers.filter((a) => a.status === "rejected")).toHaveLength(1);
+    expect(entries()).toHaveLength(3);
   });
 
   it("the R2 writes themselves overlap", async () => {
