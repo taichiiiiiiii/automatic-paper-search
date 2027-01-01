@@ -1122,6 +1122,54 @@ function mayNamePaper(name: string, title: string | null | undefined): boolean {
   });
 }
 
+/** #1123: a comparison before a name: it is somebody else's (“outperforms
+ * DenseNet”, “compared with densely connected networks (DenseNet)”). */
+const COMPARED_WITH =
+  "than|outperform\\w*|surpass\\w*|beat\\w*|exceed\\w*|compar\\w*|unlike|contrast|versus|vs|like|such\\s+as|including|over|against|baselines?";
+const COMPARED_WITH_RE = new RegExp(`\\b(?:${COMPARED_WITH})\\b`, "i");
+/** #1123: between “we propose” and a name, also what makes the name a part of
+ * something else (“a simplification of DenseNet”). */
+const NOT_INTRODUCED_RE = new RegExp(
+  `\\b(?:${COMPARED_WITH}|of|to|from|on|with|by|in|for|which|that|where|while|and)\\b`,
+  "i",
+);
+/** #1123: words that introduce a paper's own name (“we propose …”, “called …”). */
+const INTRODUCES_NAME =
+  /\b(?:propos(?:e|es|ed|ing)|present(?:s|ed|ing)?|introduc(?:e|es|ed|ing)|develop(?:s|ed|ing)?|describe[sd]?|call(?:s|ed)?|named?|names|dub(?:s|bed)?|term(?:s|ed)?|denoted?|referred\s+to\s+as|our)\b/gi;
+/** #1123: a sentence about a well-known work, not about the paper's own. */
+const WELL_KNOWN =
+  /^\s+(?:(?:is|are)\s+(?:(?:a|an|the|one|among)\s+)?(?:of\s+)?(?:the\s+)?(?:most\s+)?(?:popular|common\w*|widely|standard|well[\s-]known|famous|state|dominant|successful)|ha(?:s|ve)\s+(?:been|become|shown|achieved|attracted|emerged))\b/i;
+
+/**
+ * #1123: whether `abstract` uses `name` as the paper's own: introduced (“we
+ * propose X”, “a model called X”), defined (“a deep network (X)”), or the
+ * subject of a sentence (“The X is a …”). A name that only comes up as a work
+ * to compare with (“it outperforms X”) is not.
+ */
+function ownNameIn(name: string, abstract: string): boolean {
+  const text = maskAbbrev(foldText(abstract));
+  const re = new RegExp(`(?<![\\p{L}\\p{N}-])${escapeRe(foldText(name))}(?![\\p{L}\\p{N}])`, "giu");
+  return [...text.matchAll(re)].some((m) => {
+    const head = text.slice(0, m.index);
+    const starts = [". ", "; ", ": ", "! ", "? "].map((c) => head.lastIndexOf(c));
+    const before = head.slice(Math.max(...starts) + 1);
+    const after = text.slice(m.index + m[0].length);
+    if (/^\s*(?:(?:the|our|this)\s+)?["“]?$/i.test(before)) {
+      return /^["”]?\s+\p{Ll}/u.test(after) && !WELL_KNOWN.test(after);
+    }
+    const intro = [...before.matchAll(INTRODUCES_NAME)].pop();
+    if (intro !== undefined) {
+      const gap = before.slice(intro.index + intro[0].length);
+      if (!NOT_INTRODUCED_RE.test(gap)) return true;
+      // “we present a network for translation, the ByteNet”.
+      if (/,\s+(?:the\s+)?["“]?$/i.test(gap) && !COMPARED_WITH_RE.test(gap)) return true;
+    }
+    return (
+      /\p{L}\s*\(["“]?$/u.test(before) && /^["”]?\)/.test(after) && !COMPARED_WITH_RE.test(before)
+    );
+  });
+}
+
 /**
  * #1123: the contrast cue at `at` is about another, named work, and the cited
  * paper is only cited in the main clause: “Unlike the original DenseNets, we
@@ -1132,8 +1180,9 @@ function mayNamePaper(name: string, title: string | null | undefined): boolean {
  * mentioned there under its own name (“…, we drop it as EDSR [30] does”). A
  * bare marker in the main clause (“Unlike X, we use Y [30]”) can still be
  * X's own and stays a contrast, and so does everything when the name may be
- * the cited paper's: by its title, or because its abstract uses the name
- * (“Neural Machine Translation in Linear Time”: “The ByteNet is …”).
+ * the cited paper's: by its title, or because its abstract uses the name as
+ * its own ({@link ownNameIn}; “Neural Machine Translation in Linear Time”:
+ * “The ByteNet is …”), not as a work it compares with.
  */
 export function contrastNamesOtherWork(
   sentence: string,
@@ -1156,9 +1205,9 @@ export function contrastNamesOtherWork(
     return false;
   }
   if (id.aliases.some((a) => !/ (?:et al$|and |& )/.test(a) && mentions(main, a))) return true;
-  // The abstract uses the name: it may be the cited paper's own.
+  // The abstract uses the name as its own: [N] may be the named work's paper.
   const forms = parties.map((n) => n.replace(/s$/, "")).flatMap((n) => [n, `${n}s`]);
-  if (forms.some((n) => mentions(id.abstract ?? "", n, true))) return false;
+  if (forms.some((n) => ownNameIn(n, id.abstract ?? ""))) return false;
   const reason = REASON_RE.exec(main);
   return reason !== null && spanMentionsCited(main.slice(reason.index), sentence, id);
 }
