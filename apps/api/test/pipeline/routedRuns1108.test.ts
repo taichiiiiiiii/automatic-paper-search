@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ROUTE_CAP_PER_MONTH } from "../../src/lib/route-ledger.js";
 import {
   PIPELINE_MAX_RUN_MS,
   PIPELINE_ROUTED_MAX_RUN_MS,
@@ -393,7 +394,8 @@ describe("#1108: the pair is fixed in the entrypoint", () => {
     const [a, v] = [w.s0.starts[0]!, w.s1.starts[0]!];
     expect(a.entrypoint.slice(5)).toEqual(["--theme", "Object Detection", ...ROUTED_THEME_ARGS]);
     expect(v.entrypoint.slice(5)).toEqual([]);
-    expect([a.instance, v.instance]).toEqual(["standard-3", "standard-3"]);
+    // #1150: only V, whose gate is CPU-bound, gets 4 vCPU
+    expect([a.instance, v.instance]).toEqual(["standard-3", "standard-4"]);
     expect([a.enableInternet, v.enableInternet]).toEqual([false, false]);
     expect(a.env).toMatchObject({
       PAPERPILOT_PACER_LANE: "quick",
@@ -471,26 +473,45 @@ describe("#1108: the pair is fixed in the entrypoint", () => {
 
 // ------------------------------------------------------------ the ceiling
 
-describe("#1108: 20 minutes for a routed run", () => {
-  it("both Containers are destroyed at 20 minutes, not before", async () => {
+describe("#1108: 14 minutes for a routed run", () => {
+  it("both Containers are destroyed at 14 minutes, not before", async () => {
     const w = world();
     await w.routed.start(reqOf(1));
-    expect(PIPELINE_ROUTED_MAX_RUN_MS).toBe(20 * MIN);
-    expect(w.s0.state.alarm).toBe(T0 + 20 * MIN);
-    for (let t = T0; t < T0 + 20 * MIN; t += 30_000) {
+    expect(PIPELINE_ROUTED_MAX_RUN_MS).toBe(14 * MIN);
+    expect(w.s0.state.alarm).toBe(T0 + 14 * MIN);
+    for (let t = T0; t < T0 + 14 * MIN; t += 30_000) {
       vi.setSystemTime(t);
       await w.s0.tick();
       await w.s1.tick();
-      expect(w.s1.state.alarm).toBeLessThanOrEqual(T0 + 20 * MIN);
+      expect(w.s1.state.alarm).toBeLessThanOrEqual(T0 + 14 * MIN);
     }
     expect([w.s0.state.running, w.s1.state.running]).toEqual([true, true]);
-    vi.setSystemTime(T0 + 20 * MIN);
+    vi.setSystemTime(T0 + 14 * MIN);
     await w.s0.tick();
     await w.s1.tick();
     expect([w.s0.state.running, w.s1.state.running]).toEqual([false, false]);
     const s = await statusOf(w, 1);
     expect(s.a.run?.outcome).toBe("timed_out");
     expect(s.v.run?.outcome).toBe("timed_out");
+  });
+
+  it("#1150: a month of pairs that all run to the ceiling at full CPU stays within $15", async () => {
+    // vCPU, GiB, GB (containers/platform/limits/) at $ per vCPU-, GiB- and GB-second
+    // (containers/platform/pricing/, read 2027-01-01; the included usage is not deducted).
+    const sizes: Record<string, [number, number, number]> = {
+      "standard-3": [2, 8, 16],
+      "standard-4": [4, 12, 20],
+    };
+    const w = world();
+    await w.routed.start(reqOf(1));
+    const perSecond = [w.s0, w.s1].map((s) => {
+      const [vcpu, gib, gb] = sizes[s.starts[0]!.instance]!;
+      return vcpu * 0.00002 + gib * 0.0000025 + gb * 0.00000007;
+    });
+    const seconds = PIPELINE_ROUTED_MAX_RUN_MS / 1000;
+    const month = ROUTE_CAP_PER_MONTH * seconds * (perSecond[0]! + perSecond[1]!);
+    expect(ROUTE_CAP_PER_MONTH).toBe(100);
+    expect(month).toBeLessThanOrEqual(15);
   });
 });
 
@@ -520,16 +541,16 @@ describe("#1108: a Container that comes up late is still destroyed", () => {
     }
   }
 
-  it.each([false, true])("after the 20-minute ceiling (status polled: %s)", async (poll) => {
+  it.each([false, true])("after the 14-minute ceiling (status polled: %s)", async (poll) => {
     const w = slow();
     await w.routed.start(reqOf(1));
-    await run(w, T0 + 20 * MIN, poll);
+    await run(w, T0 + 14 * MIN, poll);
     // The ceiling ended the run and tried to destroy it, and goes on looking.
     const s = await statusOf(w, 1);
     for (const r of [s.a, s.v])
       expect(r).toMatchObject({
         busy: false,
-        run: { outcome: "timed_out", endedAt: T0 + 20 * MIN },
+        run: { outcome: "timed_out", endedAt: T0 + 14 * MIN },
       });
     expect([w.s0.state.destroys, w.s1.state.destroys]).toEqual([1, 1]);
     await run(w, T0 + 25 * MIN, poll);
@@ -540,7 +561,7 @@ describe("#1108: a Container that comes up late is still destroyed", () => {
   it("a poll at the ceiling, before the late alarm, does not end the watch", async () => {
     const w = slow();
     await w.routed.start(reqOf(1));
-    vi.setSystemTime(T0 + 20 * MIN + 5_000);
+    vi.setSystemTime(T0 + 14 * MIN + 5_000);
     expect((await statusOf(w, 1)).a.run?.outcome).toBeNull();
     for (const s of [w.s0, w.s1]) await s.tick();
     expect((await statusOf(w, 1)).a.run?.outcome).toBe("timed_out");
@@ -593,7 +614,7 @@ describe("#1108: a Container that comes up late is still destroyed", () => {
     w.s0.state.failStart = false;
     for (const s of [w.s0, w.s1]) s.state.slowBoot = false;
     expect(await w.routed.start(reqOf(3))).toMatchObject({ ok: true, a: { started: true } });
-    expect(w.s0.state.alarm).toBe(Date.now() + 20 * MIN);
+    expect(w.s0.state.alarm).toBe(Date.now() + 14 * MIN);
   });
 
   it("the next pair's alarms after a watched run do not stop its Containers", async () => {
@@ -607,7 +628,7 @@ describe("#1108: a Container that comes up late is still destroyed", () => {
     expect(await w.routed.start(reqOf(2))).toMatchObject({ ok: true });
     // The first run's 30-second watch would have looked many times by then.
     for (const s of [w.s0, w.s1]) await s.object.alarm();
-    await run(w, at + 20 * MIN - 1);
+    await run(w, at + 14 * MIN - 1);
     for (const s of [w.s0, w.s1]) {
       expect(s.state.running).toBe(true);
       expect(s.record()?.endedAt).toBeUndefined();

@@ -50,7 +50,11 @@ import type { FetchLike } from "../../collect/http/requestWithRetry.js";
 import { requestWithRetry } from "../../collect/http/requestWithRetry.js";
 import { canonicalIntents } from "../classify/citationFunction.js";
 import type { BuildCompletenessForExpansion } from "../shared/fetchRelated.js";
-import { OPENALEX_WORKS_URL, splitByFoundationalPriority } from "./openalexFetch.js";
+import {
+  OPENALEX_WORKS_URL,
+  type OpenAlexGet,
+  splitByFoundationalPriority,
+} from "./openalexFetch.js";
 import {
   arxivIdFromWork,
   extractDoi,
@@ -67,6 +71,8 @@ export const S2_EXPANSION_CACHE_VERSION = "s2-expansion-cache-v1";
 export const S2_EXPANSION_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** OpenAlex reference lists shorter than this get the S2 fallback. */
 export const DEFAULT_MIN_OPENALEX_REFERENCES = 3;
+/** Cache file prefix of {@link S2Expansion.referencesForSeeding}. */
+const SEED_REFERENCES_TAG = "s2seedrefs";
 /** DOIs per OpenAlex `filter=doi:a|b|…` request. */
 const OPENALEX_DOI_CHUNK = 40;
 const S2_SHA = /^[0-9a-f]{40}$/;
@@ -203,6 +209,34 @@ function doisOf(paper: ThemePaper): string[] {
   return out;
 }
 
+/** The `filter=doi:…` requests {@link mapS2PapersToOpenalex} sends for
+ * `papers`, in order, and the S2 ids behind each DOI (#1152: the seeds stage
+ * reads them ahead, so both must build the same URLs). */
+export function openalexDoiGets(papers: readonly ThemePaper[]): {
+  byDoi: Map<string, string[]>;
+  gets: OpenAlexGet[];
+} {
+  const byDoi = new Map<string, string[]>();
+  for (const p of papers) {
+    for (const doi of doisOf(p)) {
+      const list = byDoi.get(doi) ?? [];
+      if (!list.includes(p.paperId)) list.push(p.paperId);
+      byDoi.set(doi, list);
+    }
+  }
+  const dois = [...byDoi.keys()];
+  const gets: OpenAlexGet[] = [];
+  for (let i = 0; i < dois.length; i += OPENALEX_DOI_CHUNK) {
+    const chunk = dois.slice(i, i + OPENALEX_DOI_CHUNK);
+    // No `mailto`: OpenAlex ignores it since the polite pool was retired (#558).
+    gets.push({
+      url: OPENALEX_WORKS_URL,
+      params: { filter: `doi:${chunk.join("|")}`, "per-page": 200 },
+    });
+  }
+  return { byDoi, gets };
+}
+
 /**
  * Map S2 papers (keyed by S2 id) to OpenAlex paper dicts with one
  * `filter=doi:…` request per 40 DOIs. Returns `null` when any request
@@ -212,27 +246,13 @@ export async function mapS2PapersToOpenalex(
   papers: readonly ThemePaper[],
   deps: OpenalexLookupDeps,
 ): Promise<Map<string, ThemePaper> | null> {
-  const byDoi = new Map<string, string[]>();
-  for (const p of papers) {
-    for (const doi of doisOf(p)) {
-      const list = byDoi.get(doi) ?? [];
-      if (!list.includes(p.paperId)) list.push(p.paperId);
-      byDoi.set(doi, list);
-    }
-  }
+  const { byDoi, gets } = openalexDoiGets(papers);
   const out = new Map<string, ThemePaper>();
-  const dois = [...byDoi.keys()];
-  for (let i = 0; i < dois.length; i += OPENALEX_DOI_CHUNK) {
-    const chunk = dois.slice(i, i + OPENALEX_DOI_CHUNK);
-    const params: Record<string, string | number> = {
-      filter: `doi:${chunk.join("|")}`,
-      "per-page": 200,
-    };
-    // No `mailto`: OpenAlex ignores it since the polite pool was retired (#558).
+  for (const { url, params } of gets) {
     const resp = await requestWithRetry(
       {
         method: "GET",
-        url: OPENALEX_WORKS_URL,
+        url,
         params,
         headers: { "User-Agent": "PaperPilot/0.1" },
         timeoutMs: 20_000,
@@ -366,6 +386,19 @@ function rankAndCap(papers: ThemePaper[], limit: number): ThemePaper[] {
     })
     .map(({ p }) => p);
   return splitByFoundationalPriority(ranked, limit);
+}
+
+/** The S2 entries of one list as BFS papers, ranked and cut to `limit`. */
+function keptCandidates(raw: readonly RawRef[], kind: ExpansionKind, limit: number): ThemePaper[] {
+  const seen = new Set<string>();
+  const s2Papers: ThemePaper[] = [];
+  for (const entry of raw) {
+    const p = s2EdgeToPaper(entry, kind === "references" ? entry.citedPaper : entry.citingPaper);
+    if (p === null || seen.has(p.paperId)) continue;
+    seen.add(p.paperId);
+    s2Papers.push(p);
+  }
+  return rankAndCap(s2Papers, limit);
 }
 
 /** Scratch completeness ledger: forwarded to the real one afterwards. */
@@ -692,15 +725,7 @@ export class S2Expansion {
         ? await this.opts.source.referenceList(asRecord)
         : await this.opts.source.citationList(asRecord);
     if (raw === null) return null;
-    const seen = new Set<string>();
-    const s2Papers: ThemePaper[] = [];
-    for (const entry of raw) {
-      const p = s2EdgeToPaper(entry, kind === "references" ? entry.citedPaper : entry.citingPaper);
-      if (p === null || seen.has(p.paperId)) continue;
-      seen.add(p.paperId);
-      s2Papers.push(p);
-    }
-    const kept = rankAndCap(s2Papers, limit);
+    const kept = keptCandidates(raw, kind, limit);
     let mapped: Map<string, ThemePaper> | null = new Map();
     if (this.opts.openalex && kept.length > 0) {
       mapped = await mapS2PapersToOpenalex(kept, this.opts.openalex);
@@ -732,7 +757,24 @@ export class S2Expansion {
    * `null` when S2 has nothing / could not be reached.
    */
   referencesForSeeding(paper: ThemePaper, limit: number): Promise<ThemePaper[] | null> {
-    return this.related(paper, "references", limit, "s2seedrefs");
+    return this.related(paper, "references", limit, SEED_REFERENCES_TAG);
+  }
+
+  /** #1152: {@link referencesForSeeding} would answer from its cache file
+   * (no S2 request). Reads only: no counter, no stamp. */
+  seedReferencesCached(paper: ThemePaper): boolean {
+    const path = this.cachePath(paper.paperId, "references", SEED_REFERENCES_TAG);
+    if (path === null) return false;
+    const entry = readVersionedCacheEntry(path, S2_EXPANSION_CACHE_VERSION);
+    if (entry === null || !isUsableCached(entry.data)) return false;
+    return entry.savedAt === null || this.nowMs() - entry.savedAt <= S2_EXPANSION_CACHE_TTL_MS;
+  }
+
+  /** #1152: the OpenAlex id-mapping requests {@link referencesForSeeding}
+   * sends once S2 answered `raw` (none without OpenAlex access). */
+  seedMappingGets(raw: readonly RawRef[], limit: number): OpenAlexGet[] {
+    if (!this.opts.openalex) return [];
+    return openalexDoiGets(keptCandidates(raw, "references", limit)).gets;
   }
 
   private nowMs(): number {

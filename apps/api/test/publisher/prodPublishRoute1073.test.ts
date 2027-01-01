@@ -31,7 +31,9 @@ import {
   STAGE3_CHANNELS,
 } from "../../src/durable/publisher-object.js";
 import { PUBLISHER_REPO, publisherAppConfig } from "../../src/publisher/app-config.js";
+import type { GitHubReader } from "../../src/publisher/commit-client.js";
 import type { FetchLike } from "../../src/publisher/github-app.js";
+import { lookForTheme } from "../../src/publisher/prod-new-theme.js";
 import {
   checkProdPublish,
   type ProdPublishCallDeps,
@@ -65,6 +67,7 @@ const APP_ENV = {
   GITHUB_APP_INSTALLATION_ID: "197390234",
 };
 const TOKEN = "operator-bearer";
+const THEMES_DIR = `${SERVED_REPO_PREFIX}themes`.split("/");
 const INGEST = "ingest-bearer";
 const MIN = 60_000;
 const A_START = Date.UTC(2026, 11, 28, 2, 0, 0);
@@ -1089,14 +1092,15 @@ describe("#1073 (D-57-41): only a theme develop does not have", () => {
       seed();
       storage = memoryState();
       newDo(OPEN);
-      // Only the rule's own walk: the listings after the proof's (one per level).
-      let seenRoot = 0;
-      const root = gh.commits.get(T)!.tree;
+      // The themes directory one level deep: only the rule lists it that way. (The
+      // levels above are the proof's too, and read once for both since #1151.)
+      let own = gh.commits.get(T)!.tree;
+      for (const dir of THEMES_DIR) own = gh.trees.get(own)!.find((e) => e.name === dir)!.sha;
+      let spoiled = 0;
       fetchImpl = async (url, init) => {
         const res = await gh.fetch(url, init);
-        if (!url.endsWith(`/git/trees/${root}`)) return res;
-        seenRoot += 1;
-        if (seenRoot !== 2) return res;
+        if (!url.endsWith(`/git/trees/${own}`)) return res;
+        spoiled += 1;
         return Response.json(spoil((await res.json()) as Record<string, unknown>));
       };
       const out = await openCall(body({ apply: true }));
@@ -1106,7 +1110,35 @@ describe("#1073 (D-57-41): only a theme develop does not have", () => {
         item_outcome: "failed",
       });
       expect(repoWrites()).toEqual([]);
+      expect(spoiled).toBe(1);
     }
+  });
+
+  it("so does one above it: the rule by itself", async () => {
+    seed();
+    const root = gh.commits.get(T)!.tree;
+    const config = gh.trees
+      .get(gh.trees.get(root)!.find((e) => e.name === "data")!.sha)!
+      .find((e) => e.name === "config")!.sha;
+    for (const bad of [root, config])
+      for (const tree of [undefined, [], [{ path: "data" }]]) {
+        const reader = {
+          commit: async () => ({ tree: root, parents: [] }),
+          get: async (path: string) => {
+            const sha = path.split("/").at(-1)!;
+            if (path.startsWith("/git/blobs/")) {
+              const bytes = Buffer.from(gh.blobs.get(sha)!, "utf8");
+              const body = { sha, size: bytes.length, encoding: "base64" };
+              return { status: 200, body: { ...body, content: bytes.toString("base64") } };
+            }
+            const list = gh.trees.get(sha)!.map((e) => ({ ...e, path: e.name }));
+            return { status: 200, body: { tree: sha === bad ? tree : list, truncated: false } };
+          },
+        } as unknown as GitHubReader;
+        await expect(lookForTheme(reader, T, "alpha")).rejects.toMatchObject({
+          code: "theme_tree_unreadable",
+        });
+      }
   });
 
   it("a malformed entry among the themes refuses (it may be the theme itself)", async () => {

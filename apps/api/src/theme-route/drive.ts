@@ -76,6 +76,10 @@ export interface DriveDeps extends BuildDeps {
 }
 
 export const POLL_MS = 10_000;
+/** #1151: once A has ended only V's gate is left, some 40 seconds. Then, and for at
+ * most this many looks (a V that hangs is watched at the old pace again). */
+export const V_POLL_MS = 2_000;
+export const V_POLLS = 60;
 /** From A's start: a limit for slow runs, not how a dead run is noticed. */
 export const PAIR_DEADLINE_MS = 15 * 60_000;
 export const CHECK_WAIT_MS = 60_000;
@@ -125,8 +129,16 @@ export interface Built {
   startedAt?: number;
 }
 
-/** The part a rehearsal and a visitor's request share. */
-export function createBuild(step: StepRunner, deps: BuildDeps, params: BuildParams) {
+/**
+ * The part a rehearsal and a visitor's request share. `straight` (a visitor's
+ * only): true when the publish job follows at once, which makes the check itself.
+ */
+export function createBuild(
+  step: StepRunner,
+  deps: BuildDeps,
+  params: BuildParams,
+  straight?: (tip: string) => Promise<boolean>,
+) {
   const { request_id, epoch } = params;
   const own = { request_id, epoch };
   let state = "accepted" as CloudflareOpenPhase;
@@ -179,7 +191,8 @@ export function createBuild(step: StepRunner, deps: BuildDeps, params: BuildPara
     const pair = await waitForPair(started.at);
     if (pair.kind !== "verified") return over(pair.end);
 
-    const checked = await check(pair, tip);
+    const skip = straight !== undefined && (await step.do("straight", STEP, () => straight(tip)));
+    const checked = skip ? null : await check(pair, tip);
     if (checked !== null) return over(checked);
 
     const { version_id, manifest_key } = pair;
@@ -232,19 +245,27 @@ export function createBuild(step: StepRunner, deps: BuildDeps, params: BuildPara
     const ended = (reason: HandoffReason, detail: string) =>
       ({ kind: "ended", end: handOver(reason, codeText(detail)) }) as const;
     let grace = null as { detail: string; since: number } | null;
+    // From step results only, so a replay counts the same.
+    let aEnded = false;
+    let quick = 0;
     for (let n = 1; ; n += 1) {
-      await step.sleep(`wait-${n}-sleep`, POLL_MS);
+      const soon = aEnded && quick < V_POLLS;
+      if (soon) quick += 1;
+      await step.sleep(`wait-${n}-sleep`, soon ? V_POLL_MS : POLL_MS);
       const seen = await owned(`wait-${n}`, async (beat) => {
         const now = deps.now();
         if (beat.breaker) return { now, verdict: "breaker_open" as const };
         try {
           const s = await deps.runs.status({ request_id });
-          return { now, verdict: s.ok ? judgePair(s) : ({ kind: "wait" } as const) };
+          if (!s.ok) return { now, verdict: { kind: "wait" } as const };
+          return { now, verdict: judgePair(s), a_ended: typeof s.a.run?.outcome === "string" };
         } catch {
           return { now, verdict: { kind: "wait" } as const };
         }
       });
       const { now, verdict } = seen;
+      // Missing in a result saved by an older version: the old pace.
+      if ("a_ended" in seen && seen.a_ended) aEnded = true;
       if (verdict === "breaker_open") return ended("breaker_open", "breaker_open");
       if (verdict.kind === "verified") return verdict;
       if (verdict.kind === "failed") return ended(verdict.reason, verdict.detail);

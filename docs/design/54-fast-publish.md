@@ -526,6 +526,37 @@ arXiv HTML は「S2 が使える引用文を持たないペア」にだけ強い
 - **テスト**: 契約 `apps/pipeline/test/workflows/r702-g1-new-field-arxiv-budget.test.ts`（budget 解決の構造と実 bash 挙動: 新規 10・公開済み 40・変数尊重・**変数 < 10 は min で追従・非数値はフォールバック**、quick/expand/regen の env、`arxiv_rebuild` と upgrade の OR 条件、**2 アームの dispatch 条件と `expand=false` + request_id マーカー**、ループ無し（公開済みなら capped=false の挙動含む）、#699 凍結検査の維持、**freeze ステップ全体の実 bash 挙動を EXPAND×CAPPED×truncated の 8 組み合わせ + stale generated_at / non-ok 結果の拒否 + upgrade 出力不変で実行**、実 node スクリプトのシグナル挙動）と単体 `apps/pipeline/test/lineage/theme/arxivTruncation702.test.ts`（result JSON のシグナル: off / 非打ち切り / 打ち切り / auto-expand 試行間の集約、実 build の `onStats` 配線と枠 1・2 で `budgetSkips > 0`、枠 40 で 0）。`r2-49-quick-then-upgrade.test.ts` は R2-49 アーム（`upgrade == 'true'` のときだけ `expand=true`）と **#704 の expand マーカー（`request_id=expand-<run id>` が両 workflow の `REQUEST_ID_RE` に適合・訪問者 id パターンと非衝突）**を固定。Worker watchdog は `apps/api/test/watchdog/scheduled.test.ts` がマーカー skip を固定（裏再実行失敗 + 訪問者成功 → 無通知、訪問者失敗 → 訪問者 run id で alert、未マーク失敗 → alert、display_title 無し → skip しない、他 workflow は per_page=1）。**#704 の追加**: 同ファイルが別枠報告を固定（24 時間窓・exit 6 の annotation 除外・job/annotation 読み取り失敗時の原因未確認報告・generate 以外の job 失敗・cancelled・直近 10 件すべてマーカー付きの沈黙 + 別枠報告）。**#705 の追加**: 初出 1 回通知/沈黙/age-out は issue を 1 回だけ閉じる（resolved once・文言は「24 時間を過ぎたため対象外」で「解消」を主張しない）・コア alert が開いている間の silent age-out・コア回復＋新追従の同一 tick → 次 tick resolved（追従だけの通知はコア fingerprint と `alerted_at` を保ち、7 日リマインダーを進めない）・訪問者問題との併存（追従のみ通知・訪問者問題を再送しない）・PAT の check-runs URL 正確な形の限定（他 repo/他ホスト/?/#/userinfo/host suffix/path suffix は取得しない・owner/repo エスケープ）・runner exit-6 第二シグナル・generate 以外の job 失敗時の annotation 取得 skip・旧 state の followup key 移行を固定。`apps/api/test/lib/run-match.test.ts` がマーカー run は訪問者 request id に一致しないことを固定、契約 `apps/pipeline/test/workflows/r704-followup-failure-report.test.ts` が拒否シグナルと publishGuard の全拒否メッセージの一致・CLI の `::error::` 配線・両マーカーと run 名の整合・24 時間窓・exit 6 の第二シグナル（runner annotation）と exit 6 の専用性（generate job の自前スクリプトに exit 6 が無いことを含む。#705 再レビュー）を固定。ゲート: root biome・`vitest run test/lineage test/workflows test/release`・test:system・`pnpm -r typecheck`・apps/api テスト（テスト件数はここに固定しない。最新の counts は CI の `tests.yml` の実行結果を参照）。
 - **本番で見ること**: 次の新しい分野の quick run の `arxiv html summary: … fetches=N/10 … budget skips M`（M>0 なら打ち切り）と結果 JSON の `arxiv_html_truncated`、公開後の `upgrade` job の**同一スコープ dispatch**（`expand=false`、run 名 `… / arxiv-rebuild-<id>`）、その裏再実行の `fetches=N/40` と強い辺の回復（`strong edges from html`）。公開済み再依頼・regen は `fetches=N/40` のまま。裏再実行・expand の失敗は watchdog が同じ watchdog issue/email 経路で低優先として知らせる（#704。想定内の exit 6 拒否は鳴らない。初出の 1 回だけ。窓外はコア alert が開いていれば黙って消え、追従だけの通知が開いた issue なら resolved を 1 回だけ dispatch して閉じる（文言は通知期間の終了）。#705・#705 再レビュー）。run 名のマーカー（`/ arxiv-rebuild-`・`/ expand-`）で追従 run を見つけ、その run のログ（exit 4/6・timeout）を直接読む。
 
+### 3.11 種の段で総説どうしを重ねる（#1152、#570 の PR 3、2027-01-01）
+
+**何を**: R2-17 の種探し（`build.ts`）は総説（最大 3 本）を 1 本ずつ「S2 の参考文献の一覧 → OpenAlex の対応づけ（`filter=doi:`）→ その総説の OpenAlex の参照リスト」の順に読む。1 本 4〜16 秒の多くは OpenAlex の待ちで、その間 S2 の列は空いている。`seedsOverlap.ts` はこの 2 つを重ねる。
+
+- 歩く側のループは変えていない。今までどおり元の順に自分で全部を頼み、答えが先に届いているだけ（§3.6・§3.9.5 と同じ形）。統計・警告・memo・キャッシュ・予算の gate は、歩く側が答えを受け取った時に、今の順で変わる。
+- S2: `S2CitationSource.readAheadNow`。同じ 1 本の列・同じ間隔で、総説の一覧を続けて取る。歩く側が自分で一覧を取っている間（give-up の後）は始めないので、S2 が受ける要求の列は重ねない時と同じ。
+- OpenAlex: `OpenAlexPrefetcher.startChains`。総説ごとに 1 本の鎖。前の要求が「歩く側が次へ進む答え」（200 で `results` が配列）だった時だけ次を送る。同時 4 本まで。
+- 余分な要求: 総説は必ず全部読まれるので、総説が少ない・S2 に無い・対応づけが失敗した場合も、今送らない要求は送らない。残りの予算が 100 未満なら先読みしない（`CHAIN_MIN_CREDITS`）。OpenAlex が 429 を返したら新しい先読みを止める。
+- **例外（前もって分からない拒否）**: 予算切れの 429 が来た時に別の総説の要求がもう出ていた場合と、build が例外で止まった場合は、その分が読まれずに残る（`wasted` に出る）。結果は変わらない。
+- S2 の 429 は OpenAlex の先読みを止めない。最初の実装は全ホストの 429 を数えていて、記録した応答の再生で先読みが 0 件になって見つかった（テストで固定）。
+- 止め方: `PAPERPILOT_SEEDS_OVERLAP=off`。`PAPERPILOT_S2_READAHEAD=off`、`PAPERPILOT_OPENALEX_PREFETCH=off`、offline の記録・再生でも重ねない。Container の依頼からこのスイッチを渡す口は無い（image の側で止める）。
+
+**arXiv の頁ごとの時刻**: `--result-json` の `arxiv_requests` に、枠を取れた要求ごとの `why`・`queued_ms`・`reserved_ms`・`sent_ms`・`finished_ms`・`status`・`used` を書く（最大 200 行、論文の番号も中身も無い）。run の要約（2048 B）・公開するファイル・版の目録は変えない。
+
+**証明**:
+
+- `seedsOverlap1152.test.ts`（偽の時計、build 全体）: 16 通りの応答（S2 の 429・give-up・breaker・404・403・壊れた本文、OpenAlex の 5xx・429・timeout・対応づけの失敗・抜け）× 遅延 3 通りで、`lineage.json`・全キャッシュ・gate の数・警告の文と順・S2 の要求の列・総説ごとの OpenAlex の要求の列が一致。
+- 記録済みの応答（#1063 の 13 本、4 テーマ、遅延 2 通り）の再生で、`lineage.json`・全キャッシュ（231〜361 ファイル）・gate・ログ・要求が一致。総説が 3 本あるのは GNN の 4 本、1 本が MoE と ViT、0 本が Flash Attention。この再生は LLM なしの設定で、記録に無い要求には両側とも同じ 404 を返した（1 回 3〜40 件）。スクリプトは repo に入れていない。
+
+**縮みの見込み（計算。本番では未計測）**: #570 の 5 本の予約時刻から。
+
+| run | 総説の S2 の組 | 縮み（中心の仮定） | 幅 |
+|---|--:|--:|--:|
+| Meta-Learning 1 回目 | 3 | 13.8 s | 8.7〜15.3 |
+| OD | 3 | 18.8 s | 12.7〜20.5 |
+| Meta-Learning 2 回目 | 3 | 14.2 s | 8.2〜15.7 |
+| GAN | 3 | 13.6 s | 7.5〜15.4 |
+| NAS | 1 | 0 s | 0 |
+
+中央値は 13.8 s（仮定を変えて 8.6〜15.4 s）。中心の仮定は S2 の応答 1.5 s・総説の後の仕事 1.5 s・OpenAlex は重ねても遅くならない。幅は応答 0.7〜3 s、後の仕事 0〜3 s、OpenAlex が 1.3 倍遅い場合まで。続けて送ることで S2 の 429 が増える場合は入れていない。
+
 ## 4. 設計
 
 ### 4.1 PR-A: web build を 1 回だけ（#601）

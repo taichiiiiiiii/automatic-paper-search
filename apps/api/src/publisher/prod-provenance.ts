@@ -41,6 +41,7 @@ import {
 } from "@paperpilot/core/served-paths";
 import type { GitHubReader } from "./commit-client.js";
 import { filesDigest, RELEASE_OBJECT_PREFIX } from "./manifest-check.js";
+import { inParallel } from "./reads.js";
 import { githubBlobBytes } from "./replay-verdict.js";
 import {
   CONTAINER_RUN_REQUEST_PREFIX,
@@ -553,9 +554,10 @@ export async function proveVerifyProvenance(
   if (parsed.tip !== baseTip) throw new ProvenanceRefusal("verdict_tip_mismatch");
   const vDigest = await filesDigest(shaMap(files!));
   if (vDigest !== parsed.files_sha256) throw new ProvenanceRefusal("verdict_files_mismatch");
-  for (const sha of [...new Set(Object.values(files!).map((f) => f.sha256))].sort())
+  await inParallel([...new Set(Object.values(files!).map((f) => f.sha256))].sort(), async (sha) => {
     if ((await bucket.head(`${RELEASE_OBJECT_PREFIX}${sha}`)) === null)
       throw new ProvenanceRefusal("object_missing", sha);
+  });
 
   // ---- A, re-read by the sha256 V's DO pinned at V's start.
   const source =
@@ -619,7 +621,7 @@ export async function proveVerifyProvenance(
   if (slug !== input.request_slug) throw new ProvenanceRefusal("verify_theme_not_requested", slug);
   // Every changed object is what its name says (sha256, size, git blob id).
   const bytesOf = new Map<string, Uint8Array>();
-  for (const path of changed) {
+  await inParallel(changed, async (path) => {
     const f = files![path]!;
     const got = await readBytes(bucket, `${RELEASE_OBJECT_PREFIX}${f.sha256}`, MAX_LINEAGE_BYTES);
     if (got === null) throw new ProvenanceRefusal("object_missing", f.sha256);
@@ -630,7 +632,7 @@ export async function proveVerifyProvenance(
     )
       throw new ProvenanceRefusal("object_corrupt", path);
     bytesOf.set(path, got.bytes);
-  }
+  });
   // The theme does not shrink against T (nodes and edges of its lineage.json).
   const lineagePath = `data/published/themes/${slug}/lineage.json`;
   const lf = files![lineagePath];
