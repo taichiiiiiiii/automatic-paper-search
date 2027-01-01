@@ -2123,7 +2123,7 @@ V は、T のコードが image と違えば `code_drift` で版を書かない�
 | 内部の読み口 `PublisherPointer` | 影で動いた | 使わない |
 | Pages Function（`src/pages-function/`） | 影の preview で 1 回動いた（2026-12-27、run 52094107812）。67 ファイルの sha256 が目録と一致し、ブラウザでも表示。run そのものは確認側の 2 件で赤、後で片付け済み。**今は配備されていない**。`SERVING_CHANNELS` は影だけ | 使わない |
 | prod の取り込み・rebuild・ロールバックの入口 | **無い**（§19.8.7 の 1） | 形 1 には必須、形 2 には要らない |
-| 依頼の台帳と見回り | 本番で動いている。`committed` の行に commit・目録の key・「自分が公開した」印がある | 使う |
+| 依頼の台帳と見回り | 本番で動いている。`committed` の行に commit・V（影）の目録の key・「自分が公開した」印がある | 使う |
 
 新しいテーマの公開の commit は、これまでの 5 件とも**ちょうど 4 ファイル**（`lineage.json` と集計 3 つ）【実測: `63dd8005`・`b3d32ba7`・`c16b4cbf`・`fb3de8d3`・`2b41d605`】。`new-papers.json`・`feed.xml`・`code-links.json` は後の週次の仕事が足し、それまで一覧の行に印が無いので画面も読みに行かない。だから先出しは 4 ファイルで足りる。
 
@@ -2168,10 +2168,10 @@ V は、T のコードが image と違えば `code_drift` で版を書かない�
 
 **書く前の確かめ**（1 つでも違う・読めないなら書かず、15 秒後の次の見回しでまた見る）:
 
-1. 行が `committed`・`published_by: self` で、commit X と目録の key がある。
-2. X が develop の先端の祖先か先端で、**先端にそのテーマがある**（取り下げの後に書かない）。
-3. 目録の 4 ファイルの `git_blob` が、**X の木の blob の id と同じ**（commit と同じバイト）。
-4. 4 つの object が本番のバケットにあり、大きさが目録と同じ。
+1. 行が `committed`・`published_by: self` で、commit X がある。
+2. X が develop の先端の祖先か先端で、**先端に同じテーマがある**（一覧の行があり、`lineage.json` が X と同じで、止める一覧に無い。取り下げや直しの後に書かない）。
+3. V の目録から 4 ファイルの sha256 を得る（object を探すためだけに使う）。
+4. 本番のバケットの 4 つの object を**実際に読み**、sha256 と、**X の木の blob の id** の両方が合う（commit と同じバイト）。
 5. 記録に「下げた」印が無い。書き・延ばしは「読んだ時のまま（etag が同じ）か、まだ無いとき」だけの条件つきにし、同時に「下げた」が入ったら負ける。印は条件なしで書き、自動では消えない（同じ名前を後で出し直すときは先出しなしで、今の時間）。
 
 object が先、記録が最後で、記録は 1 回の書き込み。だから**途中まで書いた版は見えない**。失敗しても `watchSite` の結果は変えない（例外を捨て、10 秒で打ち切る）。
@@ -2182,8 +2182,8 @@ object が先、記録が最後で、記録は 1 回の書き込み。だから*
 
 | 口 | 答え |
 |---|---|
-| `GET /api/themes/fresh?slug=<slug>` | いつも 200。`{ok:true, fresh:null}` か `{ok:true, fresh:{slug, commit, expires_at}}` |
-| `GET /api/themes/fresh/file?slug=<slug>&name=<manifest\|rollup\|quality\|lineage>` | R2 のバイトをそのまま。`name` はこの 4 つだけ |
+| `GET /api/themes/fresh?slug=<slug>` | いつも 200。`{ok:true, fresh:null}` か `{ok:true, fresh:{slug, commit, expires_at, files}}`（`files` は 4 ファイルの sha256 と大きさ） |
+| `GET /api/themes/fresh/file?slug=<slug>&name=<manifest\|rollup\|quality\|lineage>` | R2 のバイトをそのまま（送る前に sha256 を確かめる）。無ければ `{ok:true, fresh:null}`。`name` はこの 4 つだけ |
 
 - 「無い」を 404 にしないのは、ブラウザが 404 をコンソールのエラーに残し、`prod-e2e` の「エラー 0 件」を壊すため。スイッチが切・期限切れ・下げた・読めない、は全部同じ `fresh:null`。理由は見せない。
 - 読むたびに: スイッチ（KV）→ slug の形 → 同梱の止める一覧 → 記録の形・slug・期限 → object。どれも閉じる側。
@@ -2215,7 +2215,7 @@ object が先、記録が最後で、記録は 1 回の書き込み。だから*
 - 1 回の表示で Worker 5 回、R2 の読み（Class B）9 回、KV の読み 10 回（スイッチと origin の一覧が 5 回ずつ）。テーマ 1 件の公開で R2 の書き（Class A）は数回〜数十回（期限を延ばす分）。
 - 込みの枠は月に Worker 1,000 万回・KV 1,000 万回・R2 の Class B 1,000 万回・Class A 100 万回、R2 の転送は無料。**月 1,000 回の表示で足す費用は $0**。枠まで約 100 万回の表示がある（先に当たるのは KV）。
 - 存在しない slug で叩かれても、1 回につき Worker 1・KV 2・R2 1。DO には届かないので、受付の件数の守りには影響しない。
-- Worker の応答の大きさに上限は無い。一番大きい公開中の `lineage.json` は約 1 MB で、メモリに溜めず流して返す。
+- Worker の応答の大きさに上限は無い。一番大きい公開中の `lineage.json` は約 1 MB。送る前に全部読んで sha256 を確かめるので、1 ファイル 8 MiB・同時に 32 MiB を上限にする。
 
 #### 19.10.7 失敗したとき
 
@@ -2250,7 +2250,7 @@ object が先、記録が最後で、記録は 1 回の書き込み。だから*
 - **#1154**: 互いに独立。#1154 は間に merge が 1 つでもあると約 500 秒に戻るが、先出しはその時も同じ秒数で見える。#1154 は要らなくならない（一覧と、先出しが落ちたときの速さ）。
 - **#1153**: 公開の仕事を短くするので、足し算で効く。この設計の PR は `site.ts`・`github.ts`・`visitor-deps.ts` を触り、#1153 の触るファイルとは重ならない。
 - **Container**: 触るファイルは関門のコードの組（`drift-set-v1.json`）の外に収める。組に入っている `packages/core`・`publisher/rules.ts`・`lib/manifest.ts`・`themes-feed.ts` は触らない。
-- **実装で気をつける点**: 今の `lookForTheme` は「もうある」を「止める一覧にある」より先に答える。確かめの 2 は「ある」ことを見るので、止める一覧は読む側で別に見る。
+- **実装で気をつけた点**: 今の `lookForTheme` は「もうある」を「止める一覧にある」より先に答える。確かめの 2 は「ある」ことを見るので、止める一覧は別に見る（書く側は先端の一覧、読む側は同梱の一覧）。
 
 #### 19.10.9 PR の分け方・スイッチ・テスト
 
@@ -2324,3 +2324,20 @@ object が先、記録が最後で、記録は 1 回の書き込み。だから*
 - [Pages Functions の料金](https://developers.cloudflare.com/pages/functions/pricing/)・[経路](https://developers.cloudflare.com/pages/functions/routing/): Function を通る要求は Workers の要求として数える。通らない静的な要求は無料。
 - [Workers の静的ファイルの直接の送信](https://developers.cloudflare.com/workers/static-assets/direct-upload/)（同 2026-12-30）: 変えないファイルも全部目録に書く。今の版のファイルを一覧・取得する方法は無い。
 - [Pages の Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/)。
+
+#### 19.10.13 実装の記録（PR 1、#1167・PR #1168。スイッチは切）
+
+コードで確かめて、上の設計から変えた所:
+
+| 設計の最初の形 | 実装 | 理由 |
+|---|---|---|
+| 台帳の目録の key は本番の目録 | V（影）の目録。object を探すのにだけ使う | 本番の目録の key は Publisher だけが知っている。正しさは X の木と、読んだバイトで決まる |
+| object は大きさだけ見る | 4 つとも読み、sha256 と blob の id を見る | 「commit と同じバイト」を目録の言葉に頼らない |
+| 先端にテーマがあればよい | `lineage.json` が X と同じで、止める一覧にも無い | develop で一部を直した・消したときに、古い方を見せない |
+| ファイルを流して返す | 全部読み、sha256 を確かめてから返す | 違うバイトを 1 つも送らない |
+| 答えは slug・commit・期限 | 4 ファイルの sha256 と大きさも返す | 画面が「無い」と本物を区別でき、途中で下げられても分かる |
+
+- develop を見直すのは 4 分ごとで、画面のための GitHub の確かめと同じ回（1 分に 1 回）にだけ行う。Workflow が見ている間の取り下げは約 5 分で下がる。**Workflow が止まった行は、見回りが引き取るまでの約 10 分が足される**（最長でも期限の 30 分）。すぐ下げるのは `fresh_drop`。
+- サイトに出た後の残り 10 分は、develop を見直さない。その間の取り下げも `fresh_drop` を先に行う。
+- 1 つの isolate で 10 秒に 300 回まで読む。超えたら「無い」と答える（今の時間に戻るだけ）。
+- `fresh_drop` の印を消す口は作っていない。消すのは、運用者が R2 の `fresh/v1/<slug>.json` を手で消すとき。
