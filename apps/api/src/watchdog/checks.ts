@@ -917,6 +917,7 @@ export async function checkQuotaDurableObject(
 export const PRODUCTION_SERVED_PATHS: readonly string[] = [
   "data/published",
   "data/config/conference-copy",
+  "data/config/theme_adjacent_nodes.json",
   "apps/web",
   "packages/core",
   "schemas",
