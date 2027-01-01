@@ -333,6 +333,8 @@ describe("an instance that began on the version before this one", () => {
     w.searchDown = true;
     expect(await w.drive(engine, { step: "hand-off-1", when: "after" })).toBe("cut");
     asBefore(engine);
+    // The hold is over by now: the row has left `building`, its saved check still counts.
+    inspected = null;
     w.searchDown = false;
     await w.later(30_000);
     expect(await w.drive(engine)).toEqual({ outcome: "github" });
