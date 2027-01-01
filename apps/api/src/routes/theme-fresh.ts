@@ -48,10 +48,13 @@ function sending(bytes: Uint8Array, left: number, done: () => void): ReadableStr
   return new ReadableStream<Uint8Array>(
     {
       start(controller) {
-        timer = setTimeout(() => {
-          end();
-          controller.error(new Error("fresh file: reader too slow"));
-        }, Math.max(0, left));
+        timer = setTimeout(
+          () => {
+            end();
+            controller.error(new Error("fresh file: reader too slow"));
+          },
+          Math.max(0, left),
+        );
       },
       pull(controller) {
         // A copy: a part that waits in the runtime does not keep the whole file.
