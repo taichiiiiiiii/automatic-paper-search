@@ -6,6 +6,11 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — テーマの生成の「種を決める段」で、総説どうしの待ちを重ねた（#1152、#570）
+
+- 前の総説を OpenAlex で対応づけている間に、次の総説の参考文献を S2 から取る。S2 は 1 本の列のまま。同じ応答なら家系図もキャッシュも同じ。見込みは中央値で約 14 秒（計算。本番では未計測）。`PAPERPILOT_SEEDS_OVERLAP=off` で止められる。
+- `--result-json` に arXiv の要求ごとの時刻（`arxiv_requests`、数字だけ）を足した。公開するファイルは変わらない。
+
 ### Fixed — 依頼の進み具合の棒が 98% 付近で止まって見えないようにした（#1143）
 
 - 棒の配分を Cloudflare の経路の実測に合わせた（公開の段は約 1 分ではなく 6〜8 分）。段の判定と依頼の流れは変えていない。
