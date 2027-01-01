@@ -3,6 +3,7 @@
 // #1163 (design 57 §19.10): a theme that is published but not on the site yet
 // is read from the theme-request Worker. The whole page runs against a stubbed
 // `fetch`, so the requests, the gate and the words on screen are the real ones.
+import { Buffer } from "node:buffer";
 import { createHash, webcrypto } from "node:crypto";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -189,6 +190,8 @@ function freshFiles(over: { entry?: unknown; row?: Record<string, unknown>; line
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("pp.theme.onboarded", "1");
+  // jsdom brings its own Uint8Array; the bytes of a (Node) Response are Node's.
+  vi.stubGlobal("Uint8Array", Object.getPrototypeOf(Buffer));
   vi.stubGlobal("crypto", webcrypto);
   calls = [];
   world = {
