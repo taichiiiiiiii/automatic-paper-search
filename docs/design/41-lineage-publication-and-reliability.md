@@ -1624,6 +1624,17 @@ R2-81（#715・PR #716）で v1（ツリー表示）に入れた「基礎文献�
 - **変えないもの**: MAML → Adaptive Gradient-Based Meta-Learning Methods の「発展」。根拠の文「… of the Meta-SGD modification of MAML (Finn et al., 2017; Li et al., 2017), which learns a per-coordinate learning rate; …, our version is more efficient and can be applied to a variety of GBML methods」の modification は Meta-SGD の話で、この文だけでは根拠として弱い。ただし「our version」は MAML を変えた Meta-SGD の自分たちの版で、別の文でも自分の方法を MAML などに使っているので、はっきり誤りとは言えない。
 - **公開中の線**: `data/` は手で触らない。マージして Container を配備した後に NeurIPS 2025 を作り直すと、同じ組が選ばれれば「引用」になる。
 
+### R2-92（#1178）要旨の「the original GAN」と、使った論文の名前が付く「対比」
+
+- **起きていたこと**: 公開中の Generative Adversarial Networks で `contrasts` 4 本が誤り。Stacked GAN ← DCGAN・← Improved Techniques for Training GANs（要旨「Unlike the original GAN that …」）、Temporal GAN ← Wasserstein GAN（要旨「Unlike existing … (GAN)-based methods that generate videos …」）、Efficient Geometry-aware 3D GANs ← StyleGAN2（「unlike most existing 3D GANs, we directly leverage a 2D CNN-based feature generator, i.e., StyleGAN2 [29]」）。
+- **原因（要旨の 3 本）**: 題ではなく、引用文から読む名前（R2-21 の `contextMethodNames`）。「Generative Adversarial Networks (GANs) [17, 5, 47, 49, 53, 33]」のような 6 本まとめての引用や、「Wasserstein GAN [1]」「Improved GAN [53]」の最後の語から、`gan` がその論文だけの名前になっていた。要旨には引用番号が無いので、名前だけで相手が決まる。
+- **原因（StyleGAN2）**: R2-90 の規則は、相手に大文字（3D GANs）があり、「methods」などの語が無く、取り入れた物が「the … trick [N]」の形でなく、後ろに「removing」があるので当たらなかった。
+- **一族の名前**（`citedTarget.ts::familyNames`）: 引用文がその論文だけをその名前で引いた所が 1 つも無く（まとめての引用か、長い名前の最後の語だけ）、題もその名前を前からある物として使う（「Wasserstein GAN」「… Training GANs」「Deep Convolutional Generative Adversarial Networks」）時だけ。「Generative Adversarial Networks」「… with Graph Convolutional Networks」は、名前を付けた論文かもしれないので当てない。
+- **規則 (a)**（`apiRelations.ts::contrastWithFamilyOnly`、要旨だけ）: 引用先を一族の名前でしか呼んでいない対比のうち、相手が「the original / vanilla GAN」か、「GAN-based methods that generate videos」のように種類を絞った一族で、その対象（videos）が引用先の題にも要旨にも無いものを数えない。「Unlike existing GAN-based methods, …」のような一族全体は引用先を含むので「対比」のまま。引用先の要旨が無いか途中で切れている時も、そのまま。
+- **規則 (b)**（`contrastedUserTakesCited`）: 「unlike A, we use / leverage / adopt … a B, i.e.（namely）, X [N]」で X が引用先、A が引用先を引用も名指しもしていない時は、比べただけの弱い線にする。「do not use」「smaller than」や、後ろに「but」「replace」などがあれば「対比」のまま。
+- **向き**: どちらも `contrasts` を弱くするだけ。(b) で外した組には、要旨から「発展」を付けない（R2-90 と同じ）。
+- **測定（前の規則と比べた）**: 家系図のファイルがある 11 学会の 3,742 本と 22 テーマの 7,555 本。変わるのは上の 4 本だけで、弱い → 強いは 0。公開前の練習の版（3,721 本）と、引用文の記録（Semantic Scholar 7,272 組・arXiv HTML 869 組）では 0。同じテーマの正しい対比 3 本（Generating Videos with Scene Dynamics、Unsupervised Discovery of Interpretable Directions、GAN Dissection）は残る。
+
 ### 最初の本番の公開（#1082・#1084、2026-12-29）
 
 - **経路**: 段階 4（#1084、D-57-41 ★a）は 2026-12-29 01:19 JST に開いた。運用者が `prod-publish` の確かめだけ（`dry_run`、V の判定 pass）→ `apply: true` 1 回 → Cloudflare の Publisher（GitHub App）が develop に commit `63dd8005`（01:43、4 ファイル）→ `pages.yml` が配る（`gate.test.ts` の時計で 1 回失敗、#1094 → #1095 の後に 02:12 に成功、run 52343445151）。

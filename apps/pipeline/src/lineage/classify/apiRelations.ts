@@ -1085,6 +1085,34 @@ function contrastPartyUncited(flat: string, id: CitedIdentity): boolean {
   return [...p.main.matchAll(TAKEN_PART)].some((m) => spanMentionsCited(m[0], flat, id));
 }
 
+/** #1178: “we directly leverage a 2D CNN-based feature generator, i.e., …”: the
+ * citing method takes a thing and then says which one. Group 1 = the words up
+ * to the apposition. */
+const TAKEN_THING =
+  /^(we\s+(?:(?:directly|simply|instead|also)\s+)?(?:leverage|use|adopt|employ|utili[sz]e)\s+(?:an?|the)\s+[^,;:()[\]]{1,80}),\s+(?:i\.e\.|namely),?\s+((?:the\s+)?\p{L}[\p{L}\p{N}-]*(?:\s+\p{L}[\p{L}\p{N}-]*){0,2}\s*(?:\([^()]*\)|\[[^\][]*\]))/iu;
+/** #1178: the thing taken is then changed: that can be the contrast. */
+const THEN_CHANGED =
+  /\b(?:but|however|instead|although|though|while|whereas|unlike|except|replac\w*|modif\w*|chang\w*|improv\w*|extend\w*)\b/i;
+
+/**
+ * #1178 (Efficient Geometry-aware 3D GANs ← StyleGAN2): “unlike most existing
+ * 3D GANs, we directly leverage a 2D CNN-based feature generator, i.e.,
+ * StyleGAN2 [29], removing …”. The cited paper is by name the thing the citing
+ * method uses ({@link TAKEN_THING}), and the party of the contrast neither
+ * cites nor names it. Stays a contrast when the clause before the name says
+ * that something is not used or done differently, or when the rest changes what
+ * was taken.
+ */
+function contrastedUserTakesCited(flat: string, id: CitedIdentity): boolean {
+  const p = openedContrast(flat);
+  if (p === null) return false;
+  if (citationTargetCount(p.party) > 0 || spanMentionsCited(p.party, flat, id)) return false;
+  const m = TAKEN_THING.exec(p.rest);
+  if (m === null || !spanMentionsCited(m[2] as string, flat, id)) return false;
+  if (NOT_THE_CITED_WAY.test((m[1] as string).replace(/^we\s+instead\b/i, "we"))) return false;
+  return !THEN_CHANGED.test(p.rest.slice(m[0].length));
+}
+
 /** #1123: “we observe …”, “we find …”; group 1 = what is observed. */
 const WE_OBSERVE =
   /^we\s+(?:(?:do|did)\s+not\s+)?(?:(?:also|still|generally|consistently|empirically|only)\s+)?(?:observed?|noticed?|find|found)\b(.*)$/is;
@@ -1111,6 +1139,57 @@ function onlyObservationDiffers(flat: string, id: CitedIdentity): boolean {
   if (/\p{L}/u.test(p.rest.slice(p.main.length))) return false;
   const what = WE_OBSERVE.exec(p.main)?.[1] ?? "";
   return OBSERVED_EFFECT.test(what) && !OBSERVED_CHOICE.test(what) && !METHOD_NOUN_710.test(what);
+}
+
+/** #1178: a family name as the head of a contrast's party, after its expansion
+ * or not: “GAN”, “Generative Adversarial Nets (GAN)”. */
+const familyHead = (name: string): string => `(?:(?:[\\p{L}-]+\\s+){1,5}\\(${name}\\)|${name})`;
+
+/**
+ * #1178: the contrast cue at `at` of an abstract sentence is about other works
+ * than the cited paper, which the sentence names only by the name of its
+ * family ({@link CitedIdentity.familyNames}):
+ *  - “Unlike the original GAN that …” (Stacked GAN ← DCGAN): the work that
+ *    gave the family its name;
+ *  - “Unlike existing GAN-based methods that generate videos …” (Temporal GAN
+ *    ← Wasserstein GAN): a part of the family, and what those works are about
+ *    (“videos”) is found neither in the cited title nor in its abstract.
+ * A whole family (“Unlike GANs, …”, “Unlike existing GAN-based methods, …”)
+ * has the cited paper in it and stays a contrast, as does a party with
+ * another name of the cited paper, or one whose subject cannot be checked.
+ */
+function contrastWithFamilyOnly(text: string, at: number, cue: string, id: CitedIdentity): boolean {
+  const names = id.familyNames ?? [];
+  if (names.length === 0 || !anyMatch(CONTRAST_PATTERNS, cue)) return false;
+  const tail = foldText(text.slice(at + cue.length));
+  const comma = topLevelComma(tail);
+  if (comma < 0) return false;
+  const party = tail.slice(0, comma);
+  const own = { ...id, aliases: id.aliases.filter((a) => !names.includes(a)), marker: null };
+  if (namesCitedPaper(party, own)) return false;
+  return names.some((name) => {
+    const head = familyHead(name);
+    if (
+      new RegExp(
+        `^\\s+(?:the\\s+)?(?:original|vanilla)\\s+${head}(?:\\s+(?:model|framework|formulation|architecture))?(?:\\s+(?:that|which)\\b.*)?$`,
+        "isu",
+      ).test(party)
+    ) {
+      return true;
+    }
+    const kind = new RegExp(
+      `^\\s+(?:(?:the|most|many|all)\\s+)?(?:(?:existing|previous|prior|recent|other|current|earlier)\\s+)?${head}(?:-based)?\\s+(?:methods|models|approaches|works|techniques|frameworks)\\s+(?:that|which)\\s+(?:can\\s+)?[\\p{L}-]+\\s+(.*)$`,
+      "isu",
+    ).exec(party)?.[1];
+    if (kind === undefined || !id.title || !id.abstract || /(?:…|\.{3})$/.test(id.abstract)) {
+      return false;
+    }
+    const about = scopeStems(
+      (kind.split(/\b(?:with|by|using|via|from|through|in|on)\b/i)[0] ?? "").replace(/-/g, " "),
+    );
+    const cited = new Set(scopeStems(`${id.title} ${id.abstract}`.replace(/-/g, " ")));
+    return about.length > 0 && !about.some((w) => cited.has(w));
+  });
 }
 
 /**
@@ -1441,7 +1520,8 @@ function classifySentence(
   const skipCue = (text: string, at: number, cue: string): boolean =>
     cueInsideName(text, at, cue) ||
     contrastNamesOtherWork(text, at, cue, id) ||
-    extendsInAnalogy(text, at, cue);
+    extendsInAnalogy(text, at, cue) ||
+    (opts.source === "abstract" && contrastWithFamilyOnly(text, at, cue, id));
   const governs = (
     cues: readonly RegExp[],
     exempt: readonly RegExp[] = [],
@@ -1568,7 +1648,8 @@ function classifySentence(
       (onlyEvaluationDataDiffers(plain) ||
         onlyInabilityStated(plain) ||
         onlyObservationDiffers(plain, id) ||
-        contrastPartyUncited(plain, id))
+        contrastPartyUncited(plain, id) ||
+        contrastedUserTakesCited(plain, id))
     ) {
       return { ...mk("compares_with", "phrase_compare", 0.7), notMethod: true };
     }

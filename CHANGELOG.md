@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 要旨の「Unlike the original GAN …」から、別の論文への「対比」を作らない（Refs #1178・#1123）
+
+- まとめての引用や長い名前の最後の語から読んだ名前（GAN）を、その論文だけの名前として扱わない。要旨の対比の相手が「the original GAN」か、引用先と関係の無い種類（「GAN-based methods that generate videos」）なら、対比の線を付けない。一族全体への対比は今までどおり。
+- 「unlike A, we leverage … a generator, i.e., X [N]」の X は使った論文なので、対比にしない。
+- 公開中の線を比べ直し、変わるのは Generative Adversarial Networks の誤った対比 4 本だけ（弱い → 強いは 0）。直るのはこのテーマの作り直しの後。
+- 関門のコードの組が変わるので、マージの後に Container の配備が要る（設計 41 R2-92）。
+
 ### Fixed — ACL Anthology の収集: ID の形の確認と、撤回・編集注記の警告（Refs #1149）
 
 - 型の無い `<url>` が Anthology の ID の形（`2026.emnlp-main.1` か `P19-1001`）でないときは使わず、コレクション・巻・番号から導いた ID を使う。
