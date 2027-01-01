@@ -232,7 +232,7 @@ Cloudflare Notifications: Pages の「Deployment failed」→ メール（P1-5�
 
 ---
 
-## 9. 実装の記録（R1-6: P1-1・P1-4、2026-10-11。デプロイ待ち）
+## 9. 実装の記録（R1-6: P1-1・P1-4、2026-10-11。デプロイ済みで稼働中）
 
 P1-1（見張りを Worker の Cron Trigger へ）と P1-4（予定実行を Worker から起こす）を、R3 の新しい回の検知（design 52 §8）の定期実行と一緒に実装した。**Worker はまだデプロイしていない**（手順は runbook「運用: Worker の見張り（R1-6）」）。
 
