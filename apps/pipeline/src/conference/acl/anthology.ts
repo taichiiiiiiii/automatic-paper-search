@@ -314,6 +314,10 @@ export function presentVolumeIds(xmlText: string): string[] {
 const COLLECTION_ID_RE = /^\d{4}\.[a-z0-9]+$/;
 const VOLUME_ID_RE = /^[a-z0-9]+$/;
 const PAPER_NUM_RE = /^\d{1,5}$/;
+/** An Anthology paper id: new style (`2026.emnlp-main.1`) or pre-2020 (`P19-1001`). */
+const ANTHOLOGY_ID_RE = /^(?:\d{4}\.[a-z0-9]+-[a-z0-9]+\.\d{1,5}|[A-Z]\d{2}-\d{4})$/;
+/** Paper elements that mark a correction or withdrawal: reported, never used to drop a row. */
+const NOTICE_TAGS = ["editorial-note", "retracted", "removed"] as const;
 
 /** `2026.acl` + `long` + `1` -> `2026.acl-long.1`; `""` when any part is missing or odd. */
 function derivedStub(
@@ -336,6 +340,7 @@ export function parsePapers(
   xmlText: string,
   venue: string,
   volumes: ReadonlySet<string> = MAIN_VOLUMES,
+  warn: (line: string) => void = console.warn,
 ): ConferenceRow[] {
   const venueToken = venue.toUpperCase();
   const tier = venueTier(venue);
@@ -356,11 +361,19 @@ export function parsePapers(
       // (e.g. `2026.acl-long.1`), the same id the Anthology page uses.
       // Late 2026 (#1145) `<url>` came back with another meaning: an untyped one
       // is still the id stub, `<url type="resource">` is a code/data link.
-      const stub =
-        directText(
-          paperChildren.filter((c) => poAttr(c, "type") === null),
-          "url",
-        ) || derivedStub(collectionId, volumeId, poAttr(paperNode, "id"));
+      // An untyped one that is not shaped like an id (an external link) is
+      // ignored rather than turned into a broken Anthology URL (#1149).
+      const url = directText(
+        paperChildren.filter((c) => poAttr(c, "type") === null),
+        "url",
+      );
+      const paperNum = poAttr(paperNode, "id");
+      const stub = ANTHOLOGY_ID_RE.test(url) ? url : derivedStub(collectionId, volumeId, paperNum);
+      for (const tag of NOTICE_TAGS) {
+        if (childrenNamed(paperChildren, tag).length === 0) continue;
+        const id = stub || `${collectionId ?? "?"} volume ${volumeId} paper ${paperNum ?? "?"}`;
+        warn(`WARNING: ${id} carries <${tag}> in the Anthology XML; check it before publishing.`);
+      }
       const title = directText(paperChildren, "title");
       const authorNodes = childrenNamed(paperChildren, "author");
       const authors = authorNodes.map(authorName).filter((a) => a.length > 0);
@@ -511,7 +524,7 @@ export async function runCollectAclMain(
     return 1;
   }
 
-  const rows = parsePapers(xmlText, venue);
+  const rows = parsePapers(xmlText, venue, MAIN_VOLUMES, print);
   print(`parsed ${rows.length} main-track ${venue.toUpperCase()} papers from ${xmlId}.xml`);
   if (rows.length === 0) {
     print(
