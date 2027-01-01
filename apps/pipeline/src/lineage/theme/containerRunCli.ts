@@ -109,7 +109,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { auditFixtures, layoutFor, qualityPolicy } from "@paperpilot/core/layout";
 import {
-  CLI_TIMING_FIELDS_1037,
+  CLI_TIMING_FIELDS_DROPPED_FIRST,
   type CliTiming,
   type GateStages,
   parseCliTiming,
@@ -852,7 +852,7 @@ export function fitRunSummary(
   const cli = timing.cli;
   if (cli !== undefined) {
     const trimmed: CliTiming = { ...cli };
-    for (const k of CLI_TIMING_FIELDS_1037) delete trimmed[k];
+    for (const k of CLI_TIMING_FIELDS_DROPPED_FIRST) delete trimmed[k];
     const s1: RunSummary = { ...rest, timing: { ...timing, cli: trimmed } };
     if (fits(s1)) return s1;
   }

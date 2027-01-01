@@ -129,6 +129,7 @@ import {
 import { applyS2CitationCounts, type S2CountRetryOptions } from "./s2CitationCounts.js";
 import { identifiersOf, S2CitationSource } from "./s2Citations.js";
 import { S2Expansion, type S2ExpansionOptions } from "./s2Expansion.js";
+import type { HttpS2RefStore } from "./s2RefStore.js";
 import { contextLlmSummary, newS2RelationStats, type S2RelationContext } from "./s2Relations.js";
 import { aliasesFor } from "./seedFilters.js";
 import { sanitizeTheme, themeLineagePath, themeSlug } from "./slug.js";
@@ -440,6 +441,9 @@ export interface BuildThemeLineageDeps {
      * `PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS` (default off, never
      * offline); omitted = off. */
     earlyDescendants?: boolean;
+    /** #1161: reference lists fetched ahead at night (`s2RefStore.ts`). The
+     * CLI sets it with `PAPERPILOT_S2_STORE=on`; null / omitted = off. */
+    refStore?: HttpS2RefStore | null;
     /** Defaults to `fetchImpl` / `sleep` above. */
     fetchImpl?: FetchLike;
   } | null;
@@ -711,6 +715,7 @@ async function buildThemeLineageLogged(
           monotonicNow: deps.monotonicNow,
           apiKey: deps.s2Citations.apiKey ?? null,
           minIntervalMs: deps.s2Citations.minIntervalMs ?? null,
+          refStore: deps.s2Citations.refStore ?? null,
           logger,
         });
   // #669: keyed runs only (keyless S2 sheds most requests; reading ahead
@@ -786,6 +791,17 @@ async function buildThemeLineageLogged(
           : {}),
       };
     });
+  }
+  // #1161: only when the store is on.
+  const refStore = deps.s2Citations?.refStore ?? null;
+  if (refStore !== null) {
+    deps.timing?.addProbe(() => ({
+      s2_store_hits: refStore.stats.hits,
+      s2_store_misses: refStore.stats.misses,
+      s2_store_failed: refStore.stats.failed,
+      s2_store_saved_requests: refStore.stats.savedRequests,
+      s2_store_ms: refStore.stats.ms,
+    }));
   }
   if (arxivHtml !== null) {
     const arxivClock = deps.monotonicNow ?? Date.now;
@@ -1215,6 +1231,7 @@ async function buildThemeLineageLogged(
     logger.info?.(s2Source.summary());
     logger.info?.(s2Source.rateLimitTelemetryLine());
     logger.info?.(s2Source.timeLine());
+    for (const line of refStore?.lines() ?? []) logger.info?.(line);
     const forbidden = s2Source.forbiddenWarning();
     if (forbidden !== null) logger.warn(forbidden);
     logger.info?.(

@@ -8,7 +8,7 @@ AI/ML 論文を arXiv / Semantic Scholar / OpenAlex から集め、品質シグ�
 
 **今の状態と目標:** 目標は、サイトで新しい分野を入力してから、そのページが見えるまで **5 分以内**で（[`docs/design/54-fast-publish.md`](docs/design/54-fast-publish.md)）、まだ達成できていません。依頼から見えるまでの 2026-12-31 までの実測は、GitHub の経路が 10 分 57 秒と 11 分 30 秒（新しい分野の 2 件）、Cloudflare の経路が 11 分 47 秒・13 分 7 秒・14 分 49 秒（切り替え前の 3 件。人が確かめた待ち時間を除く）と 13 分 22 秒（切り替え後の最初の 1 件）です。短縮の案と Cloudflare 移行での見込みは design 54 と design 56 §3 にあります。公開中のテーマは 21 件（監査済み 4・未監査 17、2027-01-01 時点。正本は [`data/published/lineage-quality-v1.json`](data/published/lineage-quality-v1.json)）です。
 
-**運用の形**（GitHub Actions。workflow は 27 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
+**運用の形**（GitHub Actions。workflow は 28 本、下の表）: 定期で動くのは、GitHub の `schedule` で動く Lighthouse と本番 e2e の 2 本と、Worker の cron（毎日 00:30 UTC、`apps/api/src/watchdog/scheduled.ts`）が起動する 4 本（見張りの通知 `alert`、毎日の `regen-retry`、月曜の `conference-watch` と `theme-feeds`）だけです。ほかは手動かフォームから起動します。主な流れ:
 
 - **テーマ生成**（`theme-on-demand.yml`）— 1 テーマだけ作って公開する。フォームからの依頼は Cloudflare で作り、この workflow は、Cloudflare で作れなかった依頼と、まばらな結果の拡張版を受け持つ
 - **テーマの一括再生成**（`regen-themes.yml`）— 家系図の規則や形式を変えたときの保守用
@@ -209,6 +209,7 @@ Stage 4 を有効にすると、さらに `llm_relevance`（1..5）で並べ替�
 | `pipeline-prune-images.yml` | 手動のみ（`develop` だけで動く） | #1049。pipeline の古い Container image を registry から消す。既定は一覧だけ（dry run）で、`delete` を入れたときだけ消す。`pipeline-deploy.yml` と同じ environment・Cloudflare token（権限は増やさない。GitHub の `actions: read` だけ足し、deploy の run が動いている・待っている間は何も消さない。concurrency group は deploy と別）。何を残すかは `apps/pipeline/src/containerImages/prunePlan.ts` |
 | `pacer-measure.yml` | 手動のみ | design 56 段階 1 の使い捨ての測定。公開済みの 1 テーマを全体 Pacer の on/off で作り直し、Semantic Scholar・arXiv の送信間隔と出力を比べる（公開はしない。段階 1 の測定が済んだら削除） |
 | `snapshot-capture.yml` | 手動のみ | design 56 段階 2 の受け入れ (1)（#849）。監査済みテーマの外部 API の答えを固めて（offline snapshot）、runner でネットワークなしに再生し、出力がバイト単位で同じかを確かめる。`upload=true` のときは pipeline Worker を通して非公開の R2 に置く（公開はしない） |
+| `s2-store-fill.yml` | 手動のみ | よく引用される論文の参考文献リストを Semantic Scholar から夜（UTC 14〜20 時）に取り、非公開の R2 に置く（#1161、設計 54 §3.11）。公開はしない。pipeline Worker の受け口が閉じている間（既定）は何も取らずに止まる。`mode=purge` で置いたものを全部消す |
 | `legacy-redirects.yml` | 手動（`REDIRECT` 確認） | 旧 GitHub Pages に転送サイトを出す |
 | `stage0-s2-probe.yml` | 手動のみ（`apps/s2-probe/scripts/stage0-probe.mjs` から） | design 56 段階 0 の S2 送信元実験（GitHub runner 側）。使い捨てで、段階 0 が終わったら削除する |
 
@@ -271,7 +272,7 @@ automatic-paper-search/
 │   └── config/       # config.yaml、config.daily-watch.yaml、denylist・alias、.env.example、conference-copy/
 ├── legacy/redirect/  # 旧 GitHub Pages の転送サイト
 ├── docs/             # design/（設計書 40〜56）、migration/（移行の記録と運用）、audit/（監査の記録）、policy/
-└── .github/          # workflows/（27 本）、actions/setup-pnpm/
+└── .github/          # workflows/（28 本）、actions/setup-pnpm/
 ```
 
 ## 拡張ポイント

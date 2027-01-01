@@ -11,6 +11,7 @@ import {
   CLI_PHASES,
   CLI_TIMING_COUNTERS,
   CLI_TIMING_FIELDS_1037,
+  CLI_TIMING_FIELDS_1161,
   GATE_STAGES,
   parseCliTiming,
 } from "@paperpilot/core/run-timing";
@@ -170,10 +171,19 @@ describe("#1037 summary body cap", () => {
 
   it("the largest realistic summary (every block, 8-digit values) fits unchanged", async () => {
     const { fitRunSummary } = await wrapper();
-    const s = largest(10_800_000);
-    expect(bytes(s)).toBeLessThanOrEqual(MAX_SUMMARY_BYTES);
-    expect(fitRunSummary(s)).toEqual(s);
-    expect(parseRunSummary(s)).toEqual(s);
+    // #1161: the S2 store runs in networked builds only, the two replay
+    // reports in offline ones only: no summary has both.
+    const offline = largest(10_800_000);
+    const store: readonly string[] = CLI_TIMING_FIELDS_1161;
+    (offline.timing as { cli: unknown }).cli = Object.fromEntries(
+      Object.entries(offline.timing?.cli ?? {}).filter(([k]) => !store.includes(k)),
+    );
+    const { embedding_drift: _d, batch_sensitivity: _b, ...networked } = largest(10_800_000);
+    for (const s of [offline, networked]) {
+      expect(bytes(s)).toBeLessThanOrEqual(MAX_SUMMARY_BYTES);
+      expect(fitRunSummary(s)).toEqual(s);
+      expect(parseRunSummary(s)).toEqual(s);
+    }
   });
 
   it("a summary over the cap drops the new timing fields first, then CLI timing, never the rest", async () => {
@@ -206,7 +216,7 @@ describe("#1037 summary body cap", () => {
 
 describe("#1037 the shadow-only start body feature", () => {
   it("s2_readahead_early sets the early read-ahead switch, on/off only", () => {
-    expect(PIPELINE_SHADOW_ONLY_FEATURES).toEqual(["s2_readahead_early"]);
+    expect(PIPELINE_SHADOW_ONLY_FEATURES).toEqual(["s2_readahead_early", "s2_store"]);
     expect(PIPELINE_FEATURES.s2_readahead_early.env).toBe(
       "PAPERPILOT_S2_READAHEAD_EARLY_DESCENDANTS",
     );

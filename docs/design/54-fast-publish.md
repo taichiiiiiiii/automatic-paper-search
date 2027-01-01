@@ -526,6 +526,71 @@ arXiv HTML は「S2 が使える引用文を持たないペア」にだけ強い
 - **テスト**: 契約 `apps/pipeline/test/workflows/r702-g1-new-field-arxiv-budget.test.ts`（budget 解決の構造と実 bash 挙動: 新規 10・公開済み 40・変数尊重・**変数 < 10 は min で追従・非数値はフォールバック**、quick/expand/regen の env、`arxiv_rebuild` と upgrade の OR 条件、**2 アームの dispatch 条件と `expand=false` + request_id マーカー**、ループ無し（公開済みなら capped=false の挙動含む）、#699 凍結検査の維持、**freeze ステップ全体の実 bash 挙動を EXPAND×CAPPED×truncated の 8 組み合わせ + stale generated_at / non-ok 結果の拒否 + upgrade 出力不変で実行**、実 node スクリプトのシグナル挙動）と単体 `apps/pipeline/test/lineage/theme/arxivTruncation702.test.ts`（result JSON のシグナル: off / 非打ち切り / 打ち切り / auto-expand 試行間の集約、実 build の `onStats` 配線と枠 1・2 で `budgetSkips > 0`、枠 40 で 0）。`r2-49-quick-then-upgrade.test.ts` は R2-49 アーム（`upgrade == 'true'` のときだけ `expand=true`）と **#704 の expand マーカー（`request_id=expand-<run id>` が両 workflow の `REQUEST_ID_RE` に適合・訪問者 id パターンと非衝突）**を固定。Worker watchdog は `apps/api/test/watchdog/scheduled.test.ts` がマーカー skip を固定（裏再実行失敗 + 訪問者成功 → 無通知、訪問者失敗 → 訪問者 run id で alert、未マーク失敗 → alert、display_title 無し → skip しない、他 workflow は per_page=1）。**#704 の追加**: 同ファイルが別枠報告を固定（24 時間窓・exit 6 の annotation 除外・job/annotation 読み取り失敗時の原因未確認報告・generate 以外の job 失敗・cancelled・直近 10 件すべてマーカー付きの沈黙 + 別枠報告）。**#705 の追加**: 初出 1 回通知/沈黙/age-out は issue を 1 回だけ閉じる（resolved once・文言は「24 時間を過ぎたため対象外」で「解消」を主張しない）・コア alert が開いている間の silent age-out・コア回復＋新追従の同一 tick → 次 tick resolved（追従だけの通知はコア fingerprint と `alerted_at` を保ち、7 日リマインダーを進めない）・訪問者問題との併存（追従のみ通知・訪問者問題を再送しない）・PAT の check-runs URL 正確な形の限定（他 repo/他ホスト/?/#/userinfo/host suffix/path suffix は取得しない・owner/repo エスケープ）・runner exit-6 第二シグナル・generate 以外の job 失敗時の annotation 取得 skip・旧 state の followup key 移行を固定。`apps/api/test/lib/run-match.test.ts` がマーカー run は訪問者 request id に一致しないことを固定、契約 `apps/pipeline/test/workflows/r704-followup-failure-report.test.ts` が拒否シグナルと publishGuard の全拒否メッセージの一致・CLI の `::error::` 配線・両マーカーと run 名の整合・24 時間窓・exit 6 の第二シグナル（runner annotation）と exit 6 の専用性（generate job の自前スクリプトに exit 6 が無いことを含む。#705 再レビュー）を固定。ゲート: root biome・`vitest run test/lineage test/workflows test/release`・test:system・`pnpm -r typecheck`・apps/api テスト（テスト件数はここに固定しない。最新の counts は CI の `tests.yml` の実行結果を参照）。
 - **本番で見ること**: 次の新しい分野の quick run の `arxiv html summary: … fetches=N/10 … budget skips M`（M>0 なら打ち切り）と結果 JSON の `arxiv_html_truncated`、公開後の `upgrade` job の**同一スコープ dispatch**（`expand=false`、run 名 `… / arxiv-rebuild-<id>`）、その裏再実行の `fetches=N/40` と強い辺の回復（`strong edges from html`）。公開済み再依頼・regen は `fetches=N/40` のまま。裏再実行・expand の失敗は watchdog が同じ watchdog issue/email 経路で低優先として知らせる（#704。想定内の exit 6 拒否は鳴らない。初出の 1 回だけ。窓外はコア alert が開いていれば黙って消え、追従だけの通知が開いた issue なら resolved を 1 回だけ dispatch して閉じる（文言は通知期間の終了）。#705・#705 再レビュー）。run 名のマーカー（`/ arxiv-rebuild-`・`/ expand-`）で追従 run を見つけ、その run のログ（exit 4/6・timeout）を直接読む。
 
+### 3.11 よく引用される論文の参考文献リストを夜に先に取る（#1161、2027-01-01。既定は off）
+
+#### 3.11.1 なぜ
+
+新しいテーマを作るとき、Semantic Scholar（S2）は要求の 4〜6 割に 429（混雑）を返し、間隔を広げても減らない。遅い回では 79 回のうち 46 回が 429 だった。そこで、依頼が来る前に取っておく。縮みの見込みは中央値 35 秒・遅い回 54 秒（**計算。実測ではない**）。
+
+前に退けた「前の run の取得結果を使い回す」案は、分野どうしで論文がほとんど重ならない（公開中の 1,066 本のうち、ほかのテーマにも出るのは 8 本）ので当たらなかった。今回は分野と関係なく、引用数の多い順に取る。
+
+#### 3.11.2 形
+
+| 項目 | 決めたこと |
+|---|---|
+| 置き場 | 今ある非公開の R2 `paperpilot-pipeline-shadow` の `s2-store/v1/<OpenAlex の W 番号>.json.gz`。1 論文 = 1 ファイルなので、作る側は要る論文だけを読む。1 つの上限は圧縮後 1 MiB・展開後 16 MiB（超えるものは置かない・使わない） |
+| 取る論文 | OpenAlex で分野が計算機科学（field 17）、2012 年以降、引用 500 超 = 17,014 本。多い順（`sort=cited_by_count:desc`）。進むと決めたら 200 超 = 60,421 本 |
+| 取る仕事 | 手動で起こす workflow `s2-store-fill.yml`（公開 repo なので実行は無料。1 回の上限 6 時間に収める 330 分）。続きは翌晩、置いてあるものを飛ばして始まる。毎晩の自動の起動は、進むと決めた後の別の PR |
+| 時間帯 | UTC 14:00〜20:00（日本の 23 時〜5 時）だけ。00:30 UTC の定期の仕事と重ならない。時間の外では始まらず、時間が来たら終わる |
+| 譲り方 | 今と同じ S2 の鍵、全体の Pacer の「裏」の列、1 度に 1 件（訪問者の依頼の列が先）。Container が動いている間は 1 分ごとに見て待つ。Pacer が無い・切れているときは送らない |
+| 止まる条件 | 12 回の再試行でも通らないリストが 3 つ続いたら、その晩は終わり。403 なら失敗として終わる。待ち方（指数の後退）は作る側と同じコード |
+| 取り直し | 75 日を過ぎたら取り直す。使う側は今の規則と同じ 90 日未満だけ使う |
+| 費用 | R2 は 1 本 40 KB の仮定で 500 超が約 0.7 GB、200 超が約 2.4 GB（無料枠 10 GB の中）。OpenAlex は 1 晩 約 90 回 = 約 0.01 ドル分の無料の枠。Worker・Pacer の呼び出しは月の枠の中。増える請求は約 0 |
+
+500 超の 1 巡は 1 本 約 2.9 秒の仮定で約 14 時間 = 約 3 晩。
+
+#### 3.11.3 同じ答えだと言える条件
+
+保存するのは、S2 の応答と「どの ID に 404 が返り、どの ID（または題名の一致）で見つかったか」。使うのは、次が全部そろったときだけ。
+
+1. 要求の中身（フィールド・1 頁の件数・頁数）が今のコードと同じ。
+2. 論文の W 番号が同じ。
+3. 今のコードが聞く順に ID を並べたとき、見つかった ID より前の ID が全部 404 だったと記録されている（題名で見つかったものは、題名も同じ）。
+
+このとき、関係の判定に渡る値と、run の cache（`s2_references.json`）のバイトは、同じ応答を S2 から直に受けたときと同じになる（テストで固定）。だから証拠のハッシュと、関門での判定も変わらない。違いうるのは、応答が最大 90 日前のものであること。これは今の cache の規則と同じ。
+
+**要旨は保存しない**（#560）。要旨を読むのは参考文献を候補として広げる段（`referenceList`）だけなので、そこは置き場を使わず必ず S2 に聞く。引用のペアを調べる段（`lookup`）は要旨を読まない。広げる段の要求は当たりの分母に入らないので、全体の S2 の要求の数も並べて見る。**その分、効きは計算の 67 %（200 超）・45 %（500 超）より低くなりうる。** 練習で測る。
+
+#### 3.11.4 うまくいかないとき
+
+| 起きること | どうなるか |
+|---|---|
+| 置いていない、S2 に無い論文だった | S2 に聞く |
+| 90 日以上前、日付が未来 | S2 に聞く |
+| 壊れている（sha256・gzip・形・件数が合わない） | S2 に聞く |
+| 別の論文、ID や題名が違う、フィールドを変えた | S2 に聞く |
+| リストが途中で切れた疑い | 置かない |
+| 置き場に届かない、遅い | 1 回 2 秒まで。3 回続いたら、その run ではもう聞かない |
+| offline の capture・再生 | 使わない（固めた答えだけを使う） |
+
+#### 3.11.5 出どころの記録
+
+run のログに 2 行を出す。数（当たり・外れ・失敗・省けた要求・読む時間）と、使った論文ごとの S2 から取った時刻（`s2 store used: W…@2027-01-03T15:02:11Z …`）。run の cache の `fetched_at` にも、読んだ時刻ではなく取った時刻を書く。数は run の要約（`timing.cli.s2_store_*`）にも入る。公開する JSON には何も足さない。
+
+#### 3.11.6 規約
+
+- S2 の API の規約（2023-05-17 版）に、応答の保存を禁じる条項も、保存の期限も無い。§2 は「データに付くライセンスに従う」とし、citations・papers のデータは ODC-BY 1.0。このリポジトリは同じ種類の応答をすでに保存している（`NOTICE.md` §2.1、`data/README.md`）。R2 への cache は設計 55 の R2 の判定表で「S2 は ODC-BY で可。ただし要旨の補完の答えは保存しない」と決めてある。
+- 帰属の表示は今のもの（サイトの #credits）で足りる。置き場は配らない。
+- §5.1（間隔の上限を回避しない）と §6（常識的な量）: 鍵は 1 つ、間隔は今のまま、混雑が続けば止める。
+- 残る不確かさ: 「ODC-BY が API の応答のフィールド 1 つずつに及ぶか」は規約に明記が無い（設計 51 の付録と同じ）。公開の cache より露出が小さい側なので、今の判断の範囲に入る。
+
+#### 3.11.7 スイッチと、進む・やめるの線
+
+- 取る側: `apps/api/src/pipeline/s2-store.ts` の `S2_STORE_OPEN`（既定 `false` = 404）。開け閉めは 1 行の PR と配備で、新しい秘密も変数も binding も無い。
+- 使う側: 環境変数 `PAPERPILOT_S2_STORE=on`（既定 off）。pipeline の start の `features.s2_store` でだけ入り、練習の run 専用。訪問者の依頼の経路は渡さない。
+- 手順: マージと配備 → `S2_STORE_OPEN` を `true` にする PR → 3 晩 `mode=fill` → 公開しない練習 3 テーマを off・on で 1 回ずつ。
+- **進む**: 当たり（`hits ÷ (hits + misses + failed)`）が 40 % 以上、かつ S2 の待ち（`s2_backoff_429_ms` + `s2_pace_wait_ms`）の縮みが中央値 15 秒以上。**やめる**: どちらかに届かない、訪問者の依頼の S2 の待ちが増えた、同じ応答で出力が変わった。やめるときは `mode=purge` で全部消し、コードも消す。
+
 ## 4. 設計
 
 ### 4.1 PR-A: web build を 1 回だけ（#601）

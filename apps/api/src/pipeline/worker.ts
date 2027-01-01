@@ -30,7 +30,12 @@
 
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { type EgressLogEvent, egressSecretsFromEnv } from "../egress/index.js";
-import type { PipelineEnv, PipelineRunSpec, PipelineSlot } from "./container-env.js";
+import {
+  PIPELINE_SLOTS,
+  type PipelineEnv,
+  type PipelineRunSpec,
+  type PipelineSlot,
+} from "./container-env.js";
 import {
   type ContainerControl,
   type PipelineRunRecord,
@@ -124,6 +129,13 @@ import {
   type VerifyPeek,
   verifyLookupWithWait,
 } from "./run-verify-wait.js";
+import {
+  handleS2StoreAdmin,
+  isS2StoreAdminPath,
+  isS2StoreRead,
+  type S2StoreBucket,
+  serveS2Ref,
+} from "./s2-store.js";
 
 const globalFetch = (request: Request) => fetch(request);
 const logEgress = (event: EgressLogEvent) => console.log(JSON.stringify({ egress: event }));
@@ -193,6 +205,10 @@ export class RunResult extends WorkerEntrypoint<PipelineEnv, RunResultProps> {
         bucket?.get === undefined ? undefined : (bucket as unknown as Pick<SnapshotBucket, "get">),
       );
     }
+    // #1161: one stored S2 reference list (the same for every run, so the
+    // Durable Object is not asked).
+    if (url !== null && isS2StoreRead(url))
+      return serveS2Ref(request, url, this.env.SHADOW_R2 as unknown as S2StoreBucket | undefined);
     // #1044: a verify run's source (A's release manifest and its objects): the
     // Durable Object says which release belongs to this run; the bytes come
     // from R2 and are checked against the pinned sha256s here.
@@ -790,6 +806,24 @@ export class RoutedRuns extends WorkerEntrypoint<PipelineEnv> {
 
 export default {
   async fetch(request: Request, env: PipelineEnv): Promise<Response> {
+    // #1161: the night-time filler of the S2 reference lists (404 while closed).
+    const url = new URL(request.url);
+    if (isS2StoreAdminPath(url))
+      return handleS2StoreAdmin(request, url, {
+        token: env.PIPELINE_TOKEN,
+        bucket: env.SHADOW_R2 as unknown as S2StoreBucket | undefined,
+        busy: async () => {
+          const ns = env.PIPELINE;
+          if (!ns) throw new TypeError("PIPELINE binding missing");
+          const all = await Promise.all(
+            PIPELINE_SLOTS.map((slot) =>
+              (ns.get(ns.idFromName(slot)) as unknown as PipelineStub).status(),
+            ),
+          );
+          return all.some((s) => s.running !== false);
+        },
+        now: Date.now,
+      });
     return handlePipelineRequest(
       request,
       env,

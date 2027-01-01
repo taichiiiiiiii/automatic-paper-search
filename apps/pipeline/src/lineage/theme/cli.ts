@@ -101,6 +101,7 @@ import {
   s2ReadAheadEnabled,
 } from "./s2Citations.js";
 import { DEFAULT_DESCENDANT_CANDIDATES } from "./s2Expansion.js";
+import { HttpS2RefStore, s2RefStoreEnabled } from "./s2RefStore.js";
 import { sanitizeTheme, themeLineagePath, themeSlug } from "./slug.js";
 import { CachedTopicEmbedder, createTransformersEmbedder } from "./topicEmbedding.js";
 import { DEFAULT_TOPIC_SCOPE_OPTIONS, setTopicGateDecisionObserver } from "./topicScope.js";
@@ -498,6 +499,19 @@ export function s2EarlyDescendantsForRun(
 }
 
 /**
+ * #1161: the night-time store of S2 reference lists — only with
+ * `PAPERPILOT_S2_STORE=on` (default off; no workflow sets it, a shadow
+ * Container run sets it with the start body feature `s2_store`), and never in
+ * an offline capture / replay, whose answers are the frozen ones.
+ */
+export function s2RefStoreForRun(
+  env: Readonly<Record<string, string | undefined>>,
+): HttpS2RefStore | null {
+  if (!s2RefStoreEnabled(env) || offlineRun(env)) return null;
+  return new HttpS2RefStore({ logger: { warn: (msg) => process.stderr.write(`${msg}\n`) } });
+}
+
+/**
  * R2-28: the opt-in evidence sources of {@link BuildThemeLineageDeps}
  * (arXiv HTML contexts, Crossref reference lists, DBLP venues) from the
  * environment. All default to off; each is bounded per run.
@@ -711,6 +725,8 @@ export function defaultDeps(
             readAhead: s2ReadAheadForRun(process.env),
             // #1037: default off; never offline (s2EarlyDescendantsForRun).
             earlyDescendants: s2EarlyDescendantsForRun(process.env),
+            // #1161: default off; never offline (s2RefStoreForRun).
+            refStore: s2RefStoreForRun(process.env),
             apiKey: env.s2ApiKey,
           },
     // R2-28: arXiv HTML contexts / Crossref lists / DBLP venues (opt-in).

@@ -47,6 +47,9 @@ export const EXPECTED_WORKFLOW_FILES = [
   "prod-e2e.yml",
   "regen-retry.yml",
   "regen-themes.yml",
+  // #1161 (design 54 §3.11): dispatch-only night filler of the private store
+  // of S2 reference lists; publishes nothing.
+  "s2-store-fill.yml",
   // #849 (design 56 stage 2 acceptance (1)): dispatch-only, no-publish
   // offline capture of the audited themes + runner replay; uploads the
   // archives to the pipeline Worker's private R2 only.

@@ -52,6 +52,7 @@ import type { PairSignals } from "../classify/apiRelations.js";
 import { canonicalIntents } from "../classify/citationFunction.js";
 import { type PacerGate, processPacerGate } from "../shared/pacerClient.js";
 import { LANE_READ_AHEAD, LANE_WALK, S2Lane } from "./s2Lane.js";
+import type { S2FetchTrace, S2RefStore } from "./s2RefStore.js";
 
 export const S2_REFERENCES_SCHEMA = "s2-references-cache-v1";
 export const S2_REFERENCES_FILENAME = "s2_references.json";
@@ -69,6 +70,9 @@ export const S2_SEARCH_FIELDS =
   "paperId,externalIds,title,year,abstract,venue,citationCount,authors";
 const PAGE_LIMIT = 1000;
 const MAX_PAGES = 10;
+/** #1161: what one reference-list request asks for. A stored answer to
+ * another request is not used. */
+export const S2_REFERENCES_REQUEST = `${S2_REFERENCE_FIELDS}|limit=${PAGE_LIMIT}|pages=${MAX_PAGES}`;
 /** Citing papers are fetched for expansion only: one page is plenty. */
 const CITATION_PAGES = 1;
 const MAX_CONTEXTS = 12;
@@ -166,6 +170,9 @@ export interface S2CitationDeps {
    * spacing, before each send. Omitted = the process client configured by
    * PAPERPILOT_PACER_URL/_TOKEN (none when unset); `null` = off. */
   globalPacer?: PacerGate | null;
+  /** #1161: reference lists fetched ahead at night, asked before S2 by
+   * {@link S2CitationSource.lookup}. Omitted / null = off. */
+  refStore?: S2RefStore | null;
 }
 
 export interface S2CitationStats {
@@ -493,6 +500,8 @@ interface S2Mode {
   /** 429 answers this read-ahead sequence got (for `read_ahead_429`). */
   rateLimited?: number;
   gaveUp?: boolean;
+  /** #1161: filled in by `fetchCiting` for the night-time filler. */
+  trace?: S2FetchTrace;
 }
 const LIVE: S2Mode = { effect: (fx) => fx(), readAhead: false };
 
@@ -503,7 +512,8 @@ type Attempt =
   | { kind: "network"; error: unknown }
   | { kind: "status"; resp: HttpResponseLike; gapMs: number | null };
 
-type CitingFetch = { s2: string; refs: RawRef[] } | "not-found" | "failed";
+/** `storedAt` (#1161): the answer came from the store, fetched from S2 then. */
+type CitingFetch = { s2: string; refs: RawRef[]; storedAt?: string } | "not-found" | "failed";
 
 /** #669: one citing paper's reference list fetched ahead of the walk. */
 interface ReadAheadJob {
@@ -623,6 +633,8 @@ export class S2CitationSource {
   private readonly dirty = new Set<string>();
   /** Full reference lists fetched this run (null = failed this run). */
   private readonly memo = new Map<string, RawRef[] | null>();
+  /** #1161: lists in `memo` that came from the store (no abstracts). */
+  private readonly memoStored = new Set<string>();
   private readonly interval: number;
   /** #742: the global Pacer, or `null` (off: the default without env). */
   private readonly gate: PacerGate | null;
@@ -829,7 +841,8 @@ export class S2CitationSource {
     if (ck === null) return null;
     let entry = this.entries[ck];
     if (entry && !this.fresh(entry)) entry = undefined;
-    const loaded = await this.refsFor(ck, citing, entry);
+    // #1161: the callers read abstracts, which the store does not keep.
+    const loaded = await this.refsFor(ck, citing, entry, true);
     this.lastListFailed = loaded === "failed";
     return typeof loaded === "string" ? null : loaded.refs;
   }
@@ -978,12 +991,20 @@ export class S2CitationSource {
     ck: string,
     citing: PaperLike,
     entry: CitingEntry | undefined,
+    live = false,
   ): Promise<{ refs: RawRef[]; entry: CitingEntry } | "not-found" | "failed"> {
     if (entry && entry.s2 === null) return "not-found";
     let refs = this.memo.get(ck);
-    if (refs === undefined) {
-      const got = await this.citingList(ck, citing);
+    const stored = live && this.memoStored.has(ck);
+    if (refs === undefined || stored) {
+      let got = await this.citingList(ck, citing, live);
+      // A read-ahead job took it from the store: ask S2 after all.
+      if (live && typeof got !== "string" && got.storedAt !== undefined) {
+        got = await this.citingList(ck, citing, live);
+      }
       if (got === "failed") {
+        // The stored list stays for the pair lookups.
+        if (stored) return "failed";
         this.memo.set(ck, null);
         return "failed";
       }
@@ -995,9 +1016,14 @@ export class S2CitationSource {
       }
       refs = got.refs;
       this.memo.set(ck, refs);
+      if (got.storedAt === undefined) this.memoStored.delete(ck);
+      else this.memoStored.add(ck);
       if (!entry || entry.s2 !== got.s2) {
-        entry = { s2: got.s2, fetched_at: isoZ(this.now()), pairs: {} };
+        entry = { s2: got.s2, fetched_at: got.storedAt ?? isoZ(this.now()), pairs: {} };
         this.entries[ck] = entry;
+      } else if (got.storedAt !== undefined && got.storedAt < entry.fetched_at) {
+        // The entry is as old as its oldest pair.
+        entry.fetched_at = got.storedAt;
       }
       entry.n = refs.length;
       this.dirty.add(ck);
@@ -1353,7 +1379,7 @@ export class S2CitationSource {
 
   /** #669: the reference list for the walk — the read-ahead's answer
    * (its recorded effects applied now) or the walk's own fetch. */
-  private async citingList(ck: string, citing: PaperLike): Promise<CitingFetch> {
+  private async citingList(ck: string, citing: PaperLike, live = false): Promise<CitingFetch> {
     const ra = this.ra;
     const job = ra?.jobs.get(ck);
     if (ra && job) {
@@ -1392,19 +1418,42 @@ export class S2CitationSource {
       this.kickReadAhead();
     }
     try {
-      return await this.fetchCiting(citing);
+      return await this.fetchCiting(citing, LIVE, live);
     } finally {
       // A walk request may have reset (or raised) the give-up count.
       this.kickReadAhead();
     }
   }
 
-  /** Fetch the full reference list of `citing`. */
-  private async fetchCiting(citing: PaperLike, mode: S2Mode = LIVE): Promise<CitingFetch> {
+  /**
+   * #1161: `citing`'s list straight from S2 for the night-time filler, with
+   * how S2 answered (no cache, no store). "failed" = S2 could not be reached.
+   */
+  async fetchForStore(
+    citing: PaperLike,
+  ): Promise<{ got: { s2: string; refs: RawRef[] } | null; trace: S2FetchTrace } | "failed"> {
+    const trace: S2FetchTrace = { missing: [], title: null, partial: false };
+    const got = await this.fetchCiting(citing, { ...LIVE, trace }, true);
+    if (got === "failed") return "failed";
+    return { got: got === "not-found" ? null : got, trace };
+  }
+
+  /** Fetch the full reference list of `citing`: from the store (#1161,
+   * unless `live`), else from S2. */
+  private async fetchCiting(
+    citing: PaperLike,
+    mode: S2Mode = LIVE,
+    live = false,
+  ): Promise<CitingFetch> {
+    if (!live && this.deps.refStore) {
+      const stored = await this.deps.refStore.answer(citing);
+      if (stored !== null) return { s2: stored.s2, refs: stored.refs, storedAt: stored.fetchedAt };
+    }
     const ids = lookupIdsOf(citing);
     try {
       for (const id of ids) {
         const refs = await this.fetchList(id, "references", MAX_PAGES, mode);
+        if (refs === null) mode.trace?.missing.push(id);
         if (refs !== null) {
           mode.effect(() => {
             this.stats.citingFetched += 1;
@@ -1418,6 +1467,7 @@ export class S2CitationSource {
         if (matched !== null) {
           const refs = await this.fetchList(matched, "references", MAX_PAGES, mode);
           if (refs !== null) {
+            if (mode.trace) mode.trace.title = title;
             mode.effect(() => {
               this.stats.citingFetched += 1;
             });
@@ -1454,7 +1504,11 @@ export class S2CitationSource {
         `${S2_GRAPH}/paper/${encodeURI(id)}/${kind}` +
         `?fields=${S2_REFERENCE_FIELDS}&limit=${PAGE_LIMIT}&offset=${offset}`;
       const body = await this.getJson(url, mode);
-      if (body === null) return page === 0 ? null : out;
+      if (body === null) {
+        if (page === 0) return null;
+        if (mode.trace) mode.trace.partial = true;
+        return out;
+      }
       const data = body.data;
       if (Array.isArray(data)) {
         for (const r of data) if (r && typeof r === "object") out.push(r as RawRef);
