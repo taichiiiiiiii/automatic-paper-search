@@ -13,6 +13,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 - 公開の後の全テストが通らなければ、GitHub で作ったテーマと同じ Issue（`post-publish`）で知らせる。自動では戻さない。
 - 公開の基準・関門のコード・Worker は変えていない（Container の配備は要らない）。
 
+### Added — 学会カタログに EMNLP 2026（2,704 本、#1145）
+
+- ACL Anthology の本会議の論文 2,704 本を、題名・著者・要旨（CC BY 4.0）・リンクつきで足した。カタログは 14 学会・43,555 本になる。Findings・Industry Track・デモは、これまでの ACL・EMNLP と同じく載せない。家系図はまだ無い。
+- ACL Anthology の収集器が、論文に付いたコードへのリンク（`<url type="resource">`）を論文の ID と読んで止まるのを直した。
+- 他の学会の論文・ID・家系図と、テーマの品質の判定は変わらない。表示文のファイルが関門のコードの組に入っているので、マージの後に Container の配備が要る。
+
 ### Fixed — 依頼の進み具合の棒が 98% 付近で止まって見えないようにした（#1143）
 
 - 棒の配分を Cloudflare の経路の実測に合わせた（公開の段は約 1 分ではなく 6〜8 分）。段の判定と依頼の流れは変えていない。
