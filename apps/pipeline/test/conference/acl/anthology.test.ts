@@ -239,6 +239,32 @@ describe("parsePapers", () => {
     expect(rows[0]?.abstract).toBe("Très bien & bon");
   });
 
+  it('does not take a <url type="resource"> code link for the paper id (#1145)', () => {
+    const xml = `<?xml version="1.0"?><collection id="2026.emnlp"><volume id="main">
+      <paper id="0" type="frontmatter"><title>Front Matter</title></paper>
+      <paper id="12"><title>Linked</title>
+      <author><first>A</first><last>B</last></author>
+      <url type="resource">https://github.com/a/b</url>
+      <url type="resource">https://example.org/data</url></paper>
+      <paper id="13"><title>Old style</title>
+      <author><first>C</first><last>D</last></author>
+      <url type="resource">https://github.com/c/d</url>
+      <url>2026.emnlp-main.13</url></paper>
+    </volume></collection>`;
+    expect(parsePapers(xml, "EMNLP").map((r) => [r.title, r.url, r.pdf_url])).toEqual([
+      [
+        "Linked",
+        "https://aclanthology.org/2026.emnlp-main.12/",
+        "https://aclanthology.org/2026.emnlp-main.12.pdf",
+      ],
+      [
+        "Old style",
+        "https://aclanthology.org/2026.emnlp-main.13/",
+        "https://aclanthology.org/2026.emnlp-main.13.pdf",
+      ],
+    ]);
+  });
+
   it("returns [] when a numeric reference uses uppercase X (invalid per XML 1.0) (M8)", () => {
     const xml = `<?xml version="1.0"?><collection id="2025.acl"><volume id="long">
       <paper id="1"><title>Bad &#X49; ref</title>
