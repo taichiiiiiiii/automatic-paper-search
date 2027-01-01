@@ -326,6 +326,7 @@ virtual site の `Downloads/<year>` は、ページのフォームを送ると C
 | 回 | 手順 | 結果 |
 |---|---|---|
 | **ICLR 2025** | `approveCli.ts --edition iclr-2025 --execute`（取得 1 回）。`apps/web/lib/catalog-copy.ts` に表示文を追加 | **3,703 本**（タイトル・著者・proceedings のページと PDF へのリンク、要旨なし＝`abstract_source: none`。R3-5 で arXiv 版／TLDR の要旨を 3,042 本に補った（下））。全件 Poster（oral の区別は一覧に無い）。系譜なし（`blocked`）。JS なしの一覧は 2 ページ |
+| **EMNLP 2026**（2027-01-01、#1145） | `approveCli.ts --edition emnlp-2026 --execute`（取得 1 回、8.1 MB）。`apps/web/lib/catalog-copy.ts` に表示文を追加 | **2,704 本**（本会議の巻 `main` だけ。Anthology の表示は 2,705 件で、差の 1 件は前付け `2026.emnlp-main.0`）。全件に要旨（CC BY 4.0）。industry 267・demos 87・tutorials 7・Findings 2,479（Anthology の表示、前付けを含む）は、ACL 2025・ACL 2026・EMNLP 2025 と同じく載せない。全件 Poster（oral の区別は Anthology に無い）。系譜なし（`unavailable`・`blocked`）。JS なしの一覧は 1 ページ。XML の論文に `<url type="resource">`（コードへのリンク）が付くようになり、収集器がこれを論文の ID と読んで止まったので、`type` のある `<url>` を ID に使わないようにした（`conference/acl/anthology.ts`） |
 
 #### R3-5：ICLR 2025 の要旨と OpenReview ID（2026-10-11）
 
@@ -353,7 +354,7 @@ virtual site の `Downloads/<year>` は、ページのフォームを送ると C
 
 - ~~ICLR 2025 の要旨は `resolveAbstractReplacementsCli` で後から補える~~ → R3-5 で実施（上）。S2 の鍵があれば `--s2-match` の残り 76 件を照合できる。
 - ICLR 2026 は OpenReview から作った一覧が公開済み。proceedings との突き合わせは `neurips/cli.ts` と同じ方法で後で行える。
-- EMNLP 2026・ECCV 2026・NeurIPS 2026・CVPR 2027 は、公式の一覧が出たら Issue のコマンドで作る。
+- ~~EMNLP 2026~~ → 2027-01-01 に生成（上の表、#1145）。ECCV 2026・NeurIPS 2026・CVPR 2027 は、公式の一覧が出たら Issue のコマンドで作る。
 - #1132（2026-12-31）: 承認待ちで取得元が `acl-anthology` の回は、見張りが週 1 回 `https://aclanthology.org/events/<venue>-<year>/` を見る。200 で `anthology_listed_at` を記録して以後は聞かない。404 は何もしない。それ以外と通信失敗は警告だけで状態も終了コードも変えない。workflow は記録のある回について、自分（`github-actions[bot]`）のコメントに目印 `<!-- paperpilot:anthology-listed:<回> -->` が無ければ承認コマンドを 1 回コメントする（毎回確かめるので、投稿に失敗した分は次の run で出る）。自動の収集・公開はしない。ACL Anthology 以外の取得元（CVF・PMLR など）の公開は、まだ見ていない。
 
 ### 8.7 テーマの新着と HF のバッジ（R4-3、2026-10-11）
