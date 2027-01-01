@@ -210,6 +210,15 @@ describe("refused: something else is in between", () => {
     w.git("merge", "-q", "--no-ff", "-m", "m", "side");
     await refused(/is a merge/);
   });
+  it("a second parent that is already released", async () => {
+    const a = w.app("alpha");
+    w.record(a);
+    w.write(`${THEMES}/beta/lineage.json`, "{}\n");
+    w.git("add", "-A");
+    const tree = w.git("write-tree");
+    w.git("reset", "-q", "--hard", w.git("commit-tree", tree, "-p", a, "-p", good, "-m", "m"));
+    await refused(/is a merge/);
+  });
   it("another file type, a symlink", async () => {
     w.write(`${THEMES}/alpha/x.html`, "<p>\n");
     w.app("alpha");
@@ -238,6 +247,11 @@ describe("refused: GitHub does not say it is the App's own commit", () => {
     ["another name on the account", { author: { login: "x[bot]", id, type: "Bot" } }, /author/],
     ["a user, not a bot", { author: { login, id, type: "User" } }, /author/],
     ["committed by a person", { committer: { login: "someone", id: 1 } }, /committer/],
+    [
+      "committed under GitHub's id by another name",
+      { committer: { login: "someone", id: GITHUB_COMMITTER_USER_ID } },
+      /committer/,
+    ],
     [
       "committed by a look-alike",
       { committer: { login: GITHUB_COMMITTER_LOGIN, id: 1 } },
@@ -306,8 +320,13 @@ describe("refused: the last known-good release is in doubt", () => {
     await refused(/./);
   });
   it("another checkout, odd input", async () => {
-    w.app("alpha");
-    expect(await w.prove(good)).toMatchObject({ eligible: false });
-    expect(await w.prove("develop; true")).toMatchObject({ eligible: false });
+    const a = w.app("alpha");
+    w.app("beta");
+    const reason = /the checkout is another commit/;
+    expect(await w.prove(a)).toMatchObject({
+      eligible: false,
+      reason: expect.stringMatching(reason),
+    });
+    expect(await w.prove("develop; true")).toMatchObject({ eligible: false, reason: "odd input" });
   });
 });

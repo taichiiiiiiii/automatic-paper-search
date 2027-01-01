@@ -6,6 +6,13 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Changed — Cloudflare で作ったテーマも、全テストを待たずに先に公開する（Refs #1148・#570）
+
+- 最後に記録された公開から後が Publisher の App の commit だけで、変わったのがテーマのデータだけのとき、`pages.yml` は読者を守る検査（web build・data-only の検査・監査・build 出力を読むテスト）の後に公開し、全テストは公開の後に流す。commit からサイトまで約 500 秒 → 約 95 秒の見込み（本番での 1 回目は未確認）。
+- どの commit についても、作者・GitHub の署名・親・変えたファイルを機械で確かめる。人の commit や merge が 1 つでも挟まる、API が読めない、検査が赤、ロールバックの後、のどれでも、同じ run で今までの全部の検査の道に戻る。
+- 公開の後の全テストが通らなければ、GitHub で作ったテーマと同じ Issue（`post-publish`）で知らせる。自動では戻さない。
+- 公開の基準・関門のコード・Worker は変えていない（Container の配備は要らない）。
+
 ### Changed — 新しいテーマの依頼を全部 Cloudflare で作る（2026-12-31 23:34 JST、#1108）
 
 - オーナーの承認を受けて、本番の KV `theme_route` を `{"v":1,"mode":"cloudflare"}` にした（コードの変更は無い）。鍵が無い・読めない・形が違うときは、今までどおり GitHub。
