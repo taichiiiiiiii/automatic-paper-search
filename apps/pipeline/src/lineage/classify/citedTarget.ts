@@ -1146,6 +1146,14 @@ const WELL_KNOWN =
  * When it is the one asked about, that place already counts as its own. */
 const INTRODUCED_NAME =
   /\b(?:propose|present|introduce|develop|called|named|dubbed|termed)\s+(?:the\s+)?["“]?\p{Lu}[\w-]*\p{Lu}/u;
+/** #1123: what follows a name that opens a list of names: “ByteNet, LSTM and
+ * GRU are outperformed”. Not “ByteNet, a fast and causal network, …”. */
+const LISTED_NAME =
+  "(?:the\\s+)?(?=[\\p{L}\\p{N}-]*\\p{Lu})[\\p{L}\\p{N}-]+(?:\\s+[\\p{L}\\p{N}-]+)?";
+const OPENS_LIST = new RegExp(
+  `^[”"]?(?:,\\s+${LISTED_NAME})*,\\s+(?:${LISTED_NAME}\\s+)?(?:and|or)\\s+${LISTED_NAME}`,
+  "u",
+);
 /** #1123: how far around a name its sentence is read. Abstracts can repeat a
  * name many times: an open window would cost their length squared. */
 const NAME_WINDOW = 400;
@@ -1173,10 +1181,15 @@ function ownNameIn(name: string, abstract: string): boolean {
     // The start of the sentence, or a short lead (“On characters, X …”; not
     // “Compared with our model, X …”).
     const lead = /^\s*([^,]{1,60},\s+)?(?:(?:the|our|this)\s+)?["“]?$/i.exec(before);
-    if (lead !== null && /^["”]?(?:[,:]|['’]s\b|\s+\p{Ll})/u.test(after)) {
+    // “In experiments, X, LSTM and GRU are outperformed …”: a list of works,
+    // unless the list is what the paper introduces.
+    const listed =
+      OPENS_LIST.test(after) &&
+      !/^[^.;]*\b(?:are|were)\s+(?:introduced|proposed|presented)\b/i.test(after);
+    if (!listed && lead !== null && /^["”]?(?:[,:]|['’]s\b|\s+\p{Ll})/u.test(after)) {
       return !/\bour\b/i.test(lead[1] ?? "") && !(otherOwn && WELL_KNOWN.test(after));
     }
-    if (SHOWN_AS_OWN.test(before)) return true;
+    if (!listed && SHOWN_AS_OWN.test(before)) return true;
     const intro = [...before.matchAll(INTRODUCES_NAME)].pop();
     if (intro !== undefined) {
       const gap = before.slice(intro.index + intro[0].length);
