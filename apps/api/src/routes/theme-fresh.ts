@@ -35,9 +35,9 @@ export interface ThemeFreshDeps {
 type Handler = (request: Request, env: Env) => Promise<Response>;
 
 /** `bytes` as the reader takes them; `done` runs once: at the end, when the reader
- * goes away, or after FRESH_SEND_MS. Local workerd did not report a closed connection,
+ * goes away, or after `left` ms. Local workerd did not report a closed connection,
  * so the time limit is what gives that room back. */
-function sending(bytes: Uint8Array, done: () => void): ReadableStream<Uint8Array> {
+function sending(bytes: Uint8Array, left: number, done: () => void): ReadableStream<Uint8Array> {
   let rest = bytes;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const end = () => {
@@ -51,7 +51,7 @@ function sending(bytes: Uint8Array, done: () => void): ReadableStream<Uint8Array
         timer = setTimeout(() => {
           end();
           controller.error(new Error("fresh file: reader too slow"));
-        }, FRESH_SEND_MS);
+        }, Math.max(0, left));
       },
       pull(controller) {
         // A copy: a part that waits in the runtime does not keep the whole file.
@@ -79,8 +79,9 @@ export function createThemeFreshHandlers(deps: ThemeFreshDeps = {}): {
   const held = new Set<{ size: number; until: number }>();
 
   /** Room for one file, or null. It also ends by the clock: the timer of a request
-   * that was cut off may never run. */
-  function hold(size: number): (() => void) | null {
+   * that was cut off may never run. Reading the file is part of that time, so no byte
+   * is kept after `until`. */
+  function hold(size: number): { release: () => void; until: number } | null {
     const at = now();
     let sum = size;
     for (const one of held) {
@@ -90,7 +91,7 @@ export function createThemeFreshHandlers(deps: ThemeFreshDeps = {}): {
     if (sum > FRESH_BYTES_AT_ONCE) return null;
     const mine = { size, until: at + FRESH_SEND_MS };
     held.add(mine);
-    return () => void held.delete(mine);
+    return { release: () => void held.delete(mine), until: mine.until };
   }
 
   function mayRead(): boolean {
@@ -157,12 +158,13 @@ export function createThemeFreshHandlers(deps: ThemeFreshDeps = {}): {
       const record = await live(query, env);
       if (record === null) return null;
       const file = record.files[name];
-      const release = hold(file.size);
-      if (release === null) return null;
+      const room = hold(file.size);
+      if (room === null) return null;
       try {
-        return sending(await freshBytes(freshBucketOf(env), file), release);
+        const bytes = await freshBytes(freshBucketOf(env), file);
+        return sending(bytes, room.until - now(), room.release);
       } catch (error) {
-        release();
+        room.release();
         throw error;
       }
     }),

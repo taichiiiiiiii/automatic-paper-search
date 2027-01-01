@@ -841,6 +841,27 @@ describe("the answers", () => {
       await expect(reader.read()).rejects.toThrow("too slow");
     });
   });
+  it("the time to read the file counts: cut off when its room is given away", async () => {
+    await shown();
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const { get } = w.prod;
+    w.prod.get = async (key) => {
+      if (key.startsWith("objects/")) vi.setSystemTime(Date.now() + 8_000);
+      return get.call(w.prod, key);
+    };
+    const { file } = createThemeFreshHandlers();
+    const url = `https://w.test/?slug=${SLUG}&name=lineage`;
+    for (const [ms, cut] of [
+      [FRESH_SEND_MS - 8_001, false],
+      [FRESH_SEND_MS - 8_000, true],
+    ] as const) {
+      const reader = (await file(new Request(url), site().env)).body!.getReader();
+      await vi.advanceTimersByTimeAsync(ms);
+      if (cut) await expect(reader.read()).rejects.toThrow("too slow");
+      else expect((await reader.read()).value!.byteLength).toBeGreaterThan(0);
+      await reader.cancel().catch(() => undefined);
+    }
+  });
   it("the status says `fresh` only while the record of this commit can be read", async () => {
     await published();
     const status = async () => {

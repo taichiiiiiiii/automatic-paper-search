@@ -1938,7 +1938,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 
 ### 変数と関数
 
-自動 1〜10 で使う。リポジトリの一番上で、**bash の端末**で続けて流す（zsh なら先に `bash` と打つ。手順 5-2 を使うため）。端末を開き直したら、ここから流し直す。`canary` の途中なら、続けて `SLUG`・`RID` を入れ直し、自動 3 の (2) の 2 つ目のかたまり、手順 5-2 の (1)、自動 3 の (4) の `in_time` をこの順で流す。
+自動 1〜11 で使う。リポジトリの一番上で、**bash の端末**で続けて流す（zsh なら先に `bash` と打つ。手順 5-2 を使うため）。端末を開き直したら、ここから流し直す。`canary` の途中なら、続けて `SLUG`・`RID` を入れ直し、自動 3 の (2) の 2 つ目のかたまり、手順 5-2 の (1)、自動 3 の (4) の `in_time` をこの順で流す。
 
 `PT` = `PUBLISHER_TOKEN` の控えのファイル、`PH` = これから作るヘッダーのファイル（どちらも `/` で始まる絶対パス、リポジトリの外）。トークンは画面にもコマンドの行にも出さない。`PH` がもうあれば、作る行は飛ばしてよい。
 
@@ -2386,8 +2386,10 @@ SLUG='' FRESH_OK=''
 
 ```bash
 fresh_show() { : "${SLUG:?}" && rget "fresh?slug=$SLUG" | jq .; }
-fresh_put() { : "${NS:?}" "${1:?}" && pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id="$NS" theme_fresh "$1" --remote && pnpm --filter @paperpilot/api exec wrangler kv key get --namespace-id="$NS" theme_fresh --remote --text; }
+fresh_put() { : "${NS:?}" "${1:?}"; case "$(jq -r .mode <<< "$1")" in off|record) ;; on) [ "$FRESH_OK" = on ] || { echo STOP; return 1; } ;; *) echo STOP; return 1 ;; esac; pnpm --filter @paperpilot/api exec wrangler kv key put --namespace-id="$NS" theme_fresh "$1" --remote && pnpm --filter @paperpilot/api exec wrangler kv key get --namespace-id="$NS" theme_fresh --remote --text; }
 ```
+
+`fresh_put` は、`FRESH_OK=on` が無ければ `on` を断る（`STOP`）。
 
 **(1) 1 件をすぐ下げる（取り下げ・一時的な非表示の最初の 1 手）。** `SLUG` を入れて流す。迷ったら流してよい。
 
@@ -2411,7 +2413,11 @@ fresh_put() { : "${NS:?}" "${1:?}" && pnpm --filter @paperpilot/api exec wrangle
 
 `fresh_unreadable` は、R2 が読めないか記録の形が違う。どちらでも読者には見えない。
 
-**(3) 入れる順。** 先に要るもの: #1168・#1171 の PR が配備済み（`health` に `theme_fresh: "off"` が出る）、画面の側（#1165）がサイトに出ている。
+**(3) 入れる順。** 先に要るもの: #1168・#1172 の PR が配備済み、画面の側（#1165）がサイトに出ている。配備は 2 つとも見る: `health` に `theme_fresh: "off"` が出る（#1168）**かつ**、次の HEAD が `404`（#1172。#1168 だけなら `200`）。
+
+```bash
+curl -sS -I -o /dev/null -w '%{http_code}\n' --max-time 30 "${W:?}/api/themes/fresh"
+```
 
 *(3-1) `record`*（読者には何も見えない）。
 
@@ -2419,7 +2425,7 @@ fresh_put() { : "${NS:?}" "${1:?}" && pnpm --filter @paperpilot/api exec wrangle
 fresh_put '{"v":1,"mode":"record"}'
 ```
 
-60 秒以上待ち、`health` が `theme_fresh: "record"`・`theme_fresh_key: "valid"`。次の本物の依頼 1 件で、develop に入ってからサイトに出るまでの間に、下を全部見る。`RID` はその依頼の `request_id`（`show`）。
+60 秒以上待ち、`health` が `theme_fresh: "record"`・`theme_fresh_key: "valid"`。次の本物の依頼 1 件で、下を全部見る。**`SLUG` と `RID`（その依頼の `request_id`、`show`）は、依頼が受け付けられたらすぐ入れておく。** develop に入ってからサイトに出るまでは約 95 秒しかないことがある。1 はサイトに出た（`visible`）後も 10 分までは見られる。2 の最後（状態の `fresh`）は、行が `committed` の間に見たときだけ意味がある。
 
 1. `fresh_show` が `live: true`・`files_ok: true`。続けて次が 4 行とも `ok`（記録のファイル = commit のファイル）。
 
