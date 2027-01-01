@@ -48,6 +48,9 @@ export interface CitedIdentity {
   /** #1123: the cited paper's abstract (or TL;DR), when known. Read only to
    * see whether a name may be the paper's own ({@link contrastNamesOtherWork}). */
   abstract?: string | null;
+  /** #1178: those of `aliases` that name a family of works the cited paper
+   * belongs to, not the paper itself ({@link familyNames}). */
+  familyNames?: string[];
 }
 
 /** How a sentence refers to the cited paper. */
@@ -480,8 +483,19 @@ export function contextMethodNames(
   cited: ClassifyPaperLike,
   marker: number | null,
 ): string[] {
+  return [...new Set(contextNames(contexts, cited, marker).map((n) => n.name))];
+}
+
+/** #1178: one place where a context gives the cited paper a name. `alone`:
+ * the citation is the cited paper's only, and the name is not the last word of
+ * a longer one. “GANs [17, 5, 47]” and “Wasserstein GAN [1]” are not alone. */
+function contextNames(
+  contexts: readonly string[],
+  cited: ClassifyPaperLike,
+  marker: number | null,
+): { name: string; alone: boolean }[] {
   const surname = firstAuthorSurname(cited)?.toLowerCase() ?? null;
-  const out = new Set<string>();
+  const out: { name: string; alone: boolean }[] = [];
   const NAME_BEFORE = /(?<![\p{L}\p{N}_-])\(?([\p{L}][\p{L}\p{N}-]{1,24})\)?\s*([[(])/gu;
   for (const raw of contexts) {
     if (typeof raw !== "string") continue;
@@ -492,10 +506,14 @@ export function contextMethodNames(
       const at = (m.index ?? 0) + m[0].length;
       const rest = c.slice(at, at + 120);
       let cites = false;
+      let group = false;
       if (m[2] === "[") {
         const close = rest.indexOf("]");
-        if (marker !== null && close > 0)
-          cites = numericMarkers(`[${rest.slice(0, close + 1)}`).includes(marker);
+        if (marker !== null && close > 0) {
+          const markers = numericMarkers(`[${rest.slice(0, close + 1)}`);
+          cites = markers.includes(marker);
+          group = markers.length > 1;
+        }
       } else if (surname !== null) {
         // "(Kipf and Welling 2017)", "(Hamilton et al., 2017)", "(Kipf & Welling, 2017; …)".
         const head = rest.toLowerCase();
@@ -506,11 +524,54 @@ export function contextMethodNames(
         const close = head.indexOf(")");
         if (cites && /\b(?:1[89]|20)\d{2}[a-z]\b/.test(head.slice(0, close > 0 ? close : 60)))
           cites = false;
+        group = head.slice(0, close > 0 ? close : head.length).includes(";");
       }
-      if (cites) out.add(name);
+      if (!cites) continue;
+      const word = /(?<=[^.!?\s]\s+)(\p{Lu}[\p{L}\p{N}-]*)\s+$/u.exec(c.slice(0, m.index))?.[1];
+      const longer = word !== undefined && !NOT_A_NAME_PART.has(word.toLowerCase());
+      out.push({ name, alone: !group && !longer });
     }
   }
-  return [...out];
+  return out;
+}
+
+/**
+ * #1178: whether the title uses `name` for something that existed before the
+ * paper: the name itself after the first word (“Wasserstein GAN”, “Improved
+ * Techniques for Training GANs”), or its expansion after a word that narrows
+ * it (“… with Deep Convolutional Generative Adversarial Networks”). Not
+ * “Generative Adversarial Networks” nor “… with Graph Convolutional Networks”:
+ * that paper may be the one that gave the name.
+ */
+function titleBuildsOnName(name: string, title: string): boolean {
+  const words = title.toLowerCase().match(/[\p{L}\p{N}-]+/gu) ?? [];
+  if (words.some((w, i) => i > 0 && (w === name || w === `${name}s`))) return true;
+  return words.some(
+    (_, i) =>
+      i > 0 &&
+      i + name.length <= words.length &&
+      !STEM_FUNCTION_WORDS.has(words[i - 1] as string) &&
+      [...name].every((ch, k) => (words[i + k] as string).startsWith(ch)),
+  );
+}
+
+/**
+ * #1178: names the contexts give the cited paper that are only the name of its
+ * family: no context cites the paper alone under the name
+ * ({@link contextNames}), and its title uses it for earlier work
+ * ({@link titleBuildsOnName}).
+ */
+function familyNames(
+  contexts: readonly string[],
+  cited: ClassifyPaperLike,
+  marker: number | null,
+): string[] {
+  const title = foldText(str((cited as Record<string, unknown>).title));
+  const found = contextNames(contexts, cited, marker);
+  const alone = new Set(found.filter((n) => n.alone).map((n) => n.name));
+  return [...new Set(found.map((n) => n.name))].filter(
+    (n) => !alone.has(n) && titleBuildsOnName(n, title) && !ownNameIn(n, abstractOf(cited) ?? ""),
+  );
 }
 
 /** #1085: words that, before a name, do not make it another work's name. */
@@ -1317,6 +1378,7 @@ export function citedIdentity(
     otherNames: otherWorkNames(contexts, cited, [...legacy, ...names], marker),
     title: foldText(str((cited as Record<string, unknown>).title)).toLowerCase() || null,
     abstract: abstractOf(cited),
+    familyNames: familyNames(contexts, cited, marker).filter((n) => !legacy.includes(n)),
   };
 }
 
