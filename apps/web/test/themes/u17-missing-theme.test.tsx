@@ -13,6 +13,7 @@ import { ThemesClient } from "../../components/themes/ThemesClient";
 import * as dataThemes from "../../lib/data-themes";
 import { ARTIFACT_VERSION, QUALITY_VERSION, type QualityRow } from "../../lib/lineage/core";
 import * as themesFeed from "../../lib/themes-feed";
+import * as themesFresh from "../../lib/themes-fresh";
 import type { LineageArtifact } from "../../lib/themes-quality";
 
 let apiBase: string | null = "https://api.example.test";
@@ -106,6 +107,8 @@ function mockData(accepting: boolean, extraRows: QualityRow[] = []) {
   const health = vi.spyOn(dataThemes, "fetchThemeApiAccepting").mockResolvedValue(accepting);
   vi.spyOn(themesFeed, "fetchThemeNewPapers").mockResolvedValue(null);
   vi.spyOn(themesFeed, "fetchThemeCodeLinks").mockResolvedValue(null);
+  // #1163: the Worker does not have the theme either (and is not really asked).
+  vi.spyOn(themesFresh, "lookUpFreshTheme").mockResolvedValue({ kind: "none" });
   return { health };
 }
 

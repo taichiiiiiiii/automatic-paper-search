@@ -21,6 +21,7 @@ import {
   fetchThemeQualityRollup,
   fetchThemesManifest,
   themeFallbackReason,
+  themeQualityRowMissing,
 } from "../../lib/data-themes";
 import { countStrongRelations } from "../../lib/lineage/foundational";
 import {
@@ -31,6 +32,12 @@ import {
   type ThemeNewPapers,
 } from "../../lib/themes-feed";
 import { dataDateOf } from "../../lib/themes-format";
+import {
+  type FreshTheme,
+  fetchFreshTheme,
+  freshThemeWasTakenDown,
+  lookUpFreshTheme,
+} from "../../lib/themes-fresh";
 import type { ThemeManifestEntry, ThemeQualityRollup } from "../../lib/themes-gallery";
 import { eligibleThemeManifest, pickDefaultSlug, safeDisplayCount } from "../../lib/themes-gallery";
 import type { LineageArtifact } from "../../lib/themes-quality";
@@ -75,7 +82,13 @@ type ViewState =
         fallbackTheme: string;
         reason: "unknown" | "blocked";
       } | null;
+      /** #1163: read from the Worker; the site does not have this theme yet. */
+      fresh: boolean;
     };
+
+/** #1163: a tab that shows such a theme asks again when the reader comes back
+ * to it, at most this often (the theme may have been taken down). */
+const FRESH_RECHECK_MS = 60_000;
 
 function entryTheme(manifest: ThemeManifestEntry[], slug: string): string {
   return manifest.find((e) => e.slug === slug)?.theme || slug;
@@ -224,6 +237,31 @@ export function ThemesClient() {
     };
   }, [readySlug, wantNewPapers, wantCodeLinks]);
 
+  // #1163: bumped when a theme shown from the Worker turns out to be gone.
+  const [reload, setReload] = useState(0);
+  const freshSlug = state.phase === "ready" && state.fresh ? state.currentSlug : null;
+  useEffect(() => {
+    if (!freshSlug) return;
+    let cancelled = false;
+    let checkedAt = Date.now();
+    async function recheck(slug: string) {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - checkedAt < FRESH_RECHECK_MS) return;
+      checkedAt = Date.now();
+      const gone = await freshThemeWasTakenDown(API_BASE, slug);
+      if (gone && !cancelled) setReload((n) => n + 1);
+    }
+    const onReturn = () => void recheck(freshSlug);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("pageshow", onReturn);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("pageshow", onReturn);
+    };
+  }, [freshSlug]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reload is not read in the body -- a new value only asks for a fresh load.
   useEffect(() => {
     let cancelled = false;
     setState({ phase: "loading" });
@@ -255,8 +293,44 @@ export function ThemesClient() {
         setState({ phase: "not-ready" });
         return;
       }
+      // #1163: the site has no trace of the requested theme, so ask the
+      // Worker once whether it was published just now. This runs beside the
+      // substitute theme's load: "not there" (also the answer while the
+      // feature is off) or no answer never delays the notice below.
+      let freshFound = false;
+      let freshShown = false;
+      const missing =
+        requested !== null &&
+        !rawManifest.some((e) => e.slug === requested) &&
+        themeQualityRowMissing(lineageQuality, requested)
+          ? requested
+          : null;
+      const showFresh = (slug: string, theme: FreshTheme) => {
+        freshShown = true;
+        setDismissedFallback(false);
+        setState({
+          phase: "ready",
+          manifest: [...eligible, theme.entry],
+          qualityRollup: { ...qualityRollup, ...theme.rollup },
+          currentSlug: slug,
+          artifact: theme.artifact,
+          slugFallback: null,
+          fresh: true,
+        });
+      };
+      const freshDone = missing
+        ? (async () => {
+            const found = await lookUpFreshTheme(API_BASE, missing);
+            if (cancelled || found.kind !== "fresh" || !API_BASE) return;
+            freshFound = true;
+            const theme = await fetchFreshTheme(API_BASE, missing, found.files);
+            if (!cancelled && theme) showFresh(missing, theme);
+          })()
+        : null;
       const artifact = await fetchThemeArtifact(currentSlug, lineageQuality);
-      if (cancelled) return;
+      // Its files are on the way: do not say "not there" in between.
+      if (freshFound) await freshDone;
+      if (cancelled || freshShown) return;
       if (!artifact) {
         setState({ phase: "not-ready" });
         return;
@@ -276,12 +350,13 @@ export function ThemesClient() {
                 reason: themeFallbackReason(lineageQuality, requested),
               }
             : null,
+        fresh: false,
       });
     })();
     return () => {
       cancelled = true;
     };
-  }, [requested]);
+  }, [requested, reload]);
 
   useEffect(() => {
     if (state.phase !== "ready") return;
@@ -367,7 +442,7 @@ export function ThemesClient() {
     );
   }
 
-  const { manifest, qualityRollup, currentSlug, artifact, slugFallback } = state;
+  const { manifest, qualityRollup, currentSlug, artifact, slugFallback, fresh } = state;
   const shownExtras = extras && extras.slug === currentSlug ? extras : null;
   const entry = manifest.find((e) => e.slug === currentSlug);
   const yearRange = entry?.year_range ? `${entry.year_range[0]}–${entry.year_range[1]}` : "—";
@@ -485,6 +560,11 @@ export function ThemesClient() {
               )}
             />
           </div>
+        )}
+        {fresh && (
+          <p role="status" className="mt-2 text-sm text-ink-muted" data-theme-fresh>
+            公開されたばかりのテーマです。ほかの画面の一覧や検索には、数分後に載る見込みです。
+          </p>
         )}
         <p className="mt-2 text-sm text-ink-muted" data-theme-stats>
           {stats.join("・")}

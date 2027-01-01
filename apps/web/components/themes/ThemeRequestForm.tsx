@@ -29,6 +29,9 @@
  *   - #1108: a request the Worker follows in its own record can also be
  *     rebuilding, stopped, covered by a published theme, or not public.
  *     Without such a record the page behaves exactly as before.
+ *   - #1163: when the Worker says the theme can already be read from it, the
+ *     same check as the page's own is done first; only then does the wait end
+ *     as if the theme were on the site. Anything else: the wait goes on.
  *   - SCR-41/42 (run-link href): `safeRunUrl` gates the only external
  *     href this component ever renders from server-controlled data.
  */
@@ -41,7 +44,9 @@ import {
   pollThemeQualityOutcome,
 } from "../../lib/data-themes";
 import { PRIVACY_PATH, PRIVATE_REPORT_URL } from "../../lib/site-links";
+import { loadFreshTheme } from "../../lib/themes-fresh";
 import {
+  FRESH_MAX_TRIES,
   failureFromRun,
   interpretThemesPostResponse,
   isOwnRecord,
@@ -216,6 +221,12 @@ export function ThemeRequestForm({
       let ownRecord = false;
       let rebuilding = false;
       let stopped = false;
+      let freshTries = 0;
+      const openTheme = async () => {
+        advanceStep(token, "ready");
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        if (runTokenRef.current === token) onReady(slug);
+      };
       while (runTokenRef.current === token) {
         if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
           // Stopped: the panel already says what happens next, not "retry".
@@ -232,9 +243,7 @@ export function ThemeRequestForm({
               const outcome = await pollThemeQualityOutcome(slug);
               if (runTokenRef.current !== token) return;
               if (outcome === "ready") {
-                advanceStep(token, "ready");
-                await new Promise((resolve) => setTimeout(resolve, 800));
-                if (runTokenRef.current === token) onReady(slug);
+                await openTheme();
                 return;
               }
               if (outcome === "failed") {
@@ -282,6 +291,15 @@ export function ThemeRequestForm({
           if (fail) {
             setFailure(token, { title: fail.title, message: fail.message, runUrl: fail.runUrl });
             return;
+          }
+          if (run?.fresh === true && freshTries < FRESH_MAX_TRIES) {
+            freshTries++;
+            const shown = await loadFreshTheme(API_BASE, slug);
+            if (runTokenRef.current !== token) return;
+            if (shown) {
+              await openTheme();
+              return;
+            }
           }
         }
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));

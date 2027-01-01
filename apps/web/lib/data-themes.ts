@@ -30,7 +30,7 @@ import {
 import { applyAdjacentMarks } from "./themes-adjacent";
 import type { ThemeManifestEntry, ThemeQualityRollup } from "./themes-gallery";
 import { eligibleThemeManifest } from "./themes-gallery";
-import type { LineageArtifact, QualityManifest, QualityRow } from "./themes-quality";
+import type { FetchedJson, LineageArtifact, QualityManifest, QualityRow } from "./themes-quality";
 import {
   fetchJsonWithSha256,
   parseArtifact,
@@ -143,6 +143,15 @@ export function themeFallbackReason(
   return row && !qualityRowIsEligible(row) ? "blocked" : "unknown";
 }
 
+/** #1163: the site's quality table was read and has no row at all for `slug`.
+ * A blocked row is the site's own answer and is never looked past. */
+export function themeQualityRowMissing(quality: QualityManifest | null, slug: string): boolean {
+  return (
+    quality !== null &&
+    !quality.collections.some((row) => row.kind === "theme" && row.slug === slug)
+  );
+}
+
 /**
  * P2T quality gate (SCR-31/32): fetches and returns the parsed theme
  * artifact ONLY when `slug`'s quality row is ready+passed, the fetched
@@ -164,6 +173,21 @@ export async function fetchThemeArtifact(
     { cache: "no-cache" },
     { expectedSha256: row.input_sha256 },
   );
+  return gatedThemeArtifact(slug, quality, loaded);
+}
+
+/**
+ * The gate itself, for bytes that are already loaded: a published tier in
+ * `slug`'s own quality row, its `input_sha256` equal to the hash of the
+ * bytes, and a strict parse. Also used for a theme read from the Worker
+ * before the site has it (lib/themes-fresh.ts).
+ */
+export function gatedThemeArtifact(
+  slug: string,
+  quality: QualityManifest | null,
+  loaded: FetchedJson | null,
+): LineageArtifact | null {
+  const row = resolveQualityCollection(quality, { kind: "theme", slug });
   if (!loaded || !qualityRowIsPublishable(row, { artifactSha256: loaded.sha256 })) return null;
   const artifact = parseArtifact(loaded.data, { kind: "theme" });
   // #594: the hand-curated 隣接分野 mark, merged after the byte hash check
