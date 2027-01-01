@@ -2,16 +2,18 @@
  * #1148 (#570; PUB-73): the proof (release/appRelease.ts) that a push holds
  * only the Publisher App's theme data since the last known-good release,
  * against real git repositories and canned GitHub answers: the positives,
- * every refusal, every read error.
+ * every refusal, every read error. #1166: documents and api/pipeline tests of
+ * anyone may be in between.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   GITHUB_COMMITTER_LOGIN,
   GITHUB_COMMITTER_USER_ID,
+  isInertPath,
   MAX_APP_COMMITS,
   PUBLISHER_APP_LOGIN,
   PUBLISHER_APP_USER_ID,
@@ -75,6 +77,20 @@ class World {
       ...over,
     });
     return sha;
+  }
+  /** A file of a person, committed where HEAD is. */
+  human(path: string, text = `${this.head()}\n`): string {
+    this.write(path, text);
+    return this.person();
+  }
+  /** A person's branch, merged into develop as a merge commit. */
+  mergeOf(work: () => void, options: string[] = []): string {
+    this.git("checkout", "-q", "-b", "side");
+    work();
+    this.git("checkout", "-q", "develop");
+    this.git("merge", "-q", "--no-ff", ...options, "-m", "m", "side");
+    this.git("branch", "-q", "-D", "side");
+    return this.head();
   }
   appCommit(over: Json = {}): string {
     return this.person({
@@ -172,6 +188,131 @@ describe("only the App's theme data since the last known-good release", () => {
     w.record(code);
     w.app("alpha");
     expect(await w.prove()).toMatchObject({ eligible: true, base: code });
+  });
+});
+
+describe("#1166: documents and api/pipeline tests in between", () => {
+  it.each([
+    "docs/design/54-fast-publish.md",
+    "docs/a/b.png",
+    "CHANGELOG.md",
+    "apps/api/test/x.test.ts",
+    "apps/pipeline/test/workflows/x.test.ts",
+  ])("pass: %s, pushed or merged, before or between App commits", async (path) => {
+    const pushed = w.human(path);
+    w.app("alpha");
+    const merged = w.mergeOf(() => w.human(path));
+    w.app("beta");
+    expect(await w.prove()).toMatchObject({ eligible: true, base: good });
+    // Nobody has to vouch for them: GitHub is not asked.
+    expect(w.requests).not.toContain(`/commits/${pushed}`);
+    expect(w.requests).not.toContain(`/commits/${merged}`);
+  });
+  it("pass: a file deleted; a branch of many commits is one step", async () => {
+    const base = w.human("docs/a.md");
+    w.record(base);
+    w.git("rm", "-q", "docs/a.md");
+    w.person();
+    w.mergeOf(() => {
+      for (let i = 0; i <= MAX_APP_COMMITS; i += 1) w.human("docs/b.md", `${i}\n`);
+    });
+    w.app("alpha");
+    expect(await w.prove()).toMatchObject({ eligible: true, base });
+  });
+  it.each([
+    "data/config/theme_adjacent_nodes.json",
+    "tsconfig.base.json",
+    "pnpm-workspace.yaml",
+    ".github/workflows/x.yml",
+    "apps/web/test/x.test.ts",
+    "apps/web/README.md",
+    "apps/api/src/x.ts",
+    "apps/pipeline/src/release/x.ts",
+    "apps/pipeline/testdata/x.json",
+    "packages/core/test/x.test.ts",
+    "docs.md/x",
+    "x/docs/a.md",
+    ".hidden.md",
+  ])("refused: %s, pushed or merged", async (path) => {
+    expect(isInertPath(path)).toBe(false);
+    w.human(path);
+    w.app("alpha");
+    await refused(/not theme data only/);
+    w.record(w.head());
+    w.mergeOf(() => w.human(path));
+    w.app("beta");
+    await refused(/not theme data only/);
+  });
+  it("refused: a symlink or an executable under docs/: new, deleted, changed to", async () => {
+    w.write("docs/a.md", "x\n");
+    symlinkSync("../apps", join(w.dir, "docs/link"));
+    w.person();
+    w.app("alpha");
+    await refused(/docs\/link/);
+    w.record(w.head());
+    w.git("rm", "-q", "docs/link");
+    w.person();
+    w.app("beta");
+    await refused(/docs\/link/);
+    w.record(w.head());
+    chmodSync(join(w.dir, "docs/a.md"), 0o755);
+    w.person();
+    w.app("gamma");
+    await refused(/docs\/a\.md/);
+  });
+  it("refused: code or theme data that a merge brings beside documents", async () => {
+    w.mergeOf(() => {
+      w.human("docs/a.md");
+      w.human("apps/web/page.tsx", "2\n");
+    });
+    w.app("alpha");
+    await refused(/not theme data only: apps\/web\/page\.tsx/);
+    w.record(w.head());
+    w.mergeOf(() => w.human(`${THEMES}/hidden/lineage.json`));
+    w.app("beta");
+    await refused(/a merge that brings theme data/);
+  });
+  it("refused: the App's own commit, when a merge brings it", async () => {
+    w.mergeOf(() => w.app("alpha"));
+    await refused(/a merge that brings theme data/);
+  });
+  it("refused: code that only the merge commit itself holds", async () => {
+    w.mergeOf(() => w.human("docs/a.md"), ["--no-commit"]);
+    w.human("apps/web/page.tsx", "2\n");
+    w.app("alpha");
+    await refused(/not theme data only: apps\/web\/page\.tsx/);
+  });
+  it("refused: a merge that drops what its branch holds; an empty commit", async () => {
+    w.mergeOf(() => w.human("apps/web/page.tsx", "2\n"), ["-s", "ours"]);
+    w.app("alpha");
+    await refused(/changes nothing/);
+    w.record(w.head());
+    w.person();
+    w.app("beta");
+    await refused(/changes nothing/);
+  });
+  it("refused: develop merged into a branch and pushed back, so its line is another one", async () => {
+    w.git("checkout", "-q", "-b", "side");
+    w.human("docs/a.md");
+    w.git("checkout", "-q", "develop");
+    w.record(w.human("docs/b.md"));
+    w.git("checkout", "-q", "side");
+    w.git("merge", "-q", "--no-ff", "-m", "m", "develop");
+    w.git("checkout", "-q", "develop");
+    w.git("merge", "-q", "--ff-only", "side");
+    w.app("alpha");
+    await refused(/does not follow/);
+  });
+  it("refused: theme data and documents in one commit, even the App's", async () => {
+    w.write("docs/a.md", "x\n");
+    w.app("alpha");
+    await refused(/theme data and other files/);
+  });
+  it("refused: documents alone; someone's theme data after documents", async () => {
+    w.human("docs/a.md");
+    await refused(/no theme data changed/);
+    w.human(`${THEMES}/alpha/lineage.json`);
+    await refused(/author is not the Publisher App/);
   });
 });
 
