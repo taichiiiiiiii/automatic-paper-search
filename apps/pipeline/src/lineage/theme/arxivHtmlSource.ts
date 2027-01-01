@@ -107,6 +107,20 @@ export interface ArxivHtmlDeps {
   logger?: { warn: (msg: string) => void; info?: (msg: string) => void };
 }
 
+/** #1152: one arxiv.org request's times on `monotonicNow` (timing only). */
+export interface ArxivRequestTimes {
+  why: "demand" | "prefetch";
+  queuedAt: number;
+  /** When it held the pacer's slot (`null` = never: dropped while queued). */
+  reservedAt: number | null;
+  sentAt: number | null;
+  finishedAt: number | null;
+  /** HTTP status; `null` = not sent or no answer. */
+  status: number | null;
+  /** The walk read its answer. */
+  used: boolean;
+}
+
 /** One arxiv.org answer as the demand path consumes it. */
 type RawFetch =
   | { kind: "response"; status: number; html: string }
@@ -293,6 +307,10 @@ export class ArxivHtmlContextSource {
    * on `monotonicNow` (`null` = none yet). Timing only. */
   lastRequestAt: number | null = null;
 
+  /** #1152: every request in queue order. Timing only; no id, no content. */
+  readonly requestTimes: ArxivRequestTimes[] = [];
+  private readonly prefetchTimes = new Map<string, ArxivRequestTimes>();
+
   constructor(cachePath: string | null, deps: ArxivHtmlDeps) {
     this.cachePath = cachePath;
     this.deps = deps;
@@ -304,6 +322,29 @@ export class ArxivHtmlContextSource {
         clock: deps.monotonicNow ?? Date.now,
         delayMs: deps.crawlDelayMs ?? ARXIV_CRAWL_DELAY_MS,
       });
+  }
+
+  private newTimes(why: ArxivRequestTimes["why"]): {
+    times: ArxivRequestTimes;
+    onSlot: (held: boolean) => void;
+  } {
+    const clock = this.deps.monotonicNow ?? Date.now;
+    const times: ArxivRequestTimes = {
+      why,
+      queuedAt: clock(),
+      reservedAt: null,
+      sentAt: null,
+      finishedAt: null,
+      status: null,
+      used: false,
+    };
+    this.requestTimes.push(times);
+    return {
+      times,
+      onSlot: (held) => {
+        times.reservedAt = held ? clock() : null;
+      },
+    };
   }
 
   /**
@@ -322,17 +363,23 @@ export class ArxivHtmlContextSource {
       if (!isArxivId(id) || this.memo.has(id) || this.prefetchedPages.has(id)) continue;
       const entry = this.entries[id];
       if (entry && this.fresh(entry)) continue;
-      const ticket = this.pacer.schedule<RawFetch>(async () => {
-        if (this.prefetchStopped || this.prefetchRefused || this.stats.blocked) return null;
-        const got = await this.request(id, "prefetch");
-        if (got.kind === "response" && refuses(got.status)) {
-          this.prefetchRefused = true;
-          this.deps.logger?.warn(
-            `arxiv html: prefetch of ${id} answered ${got.status}; no more arXiv requests this run`,
-          );
-        }
-        return got;
-      }, PRIORITY_PREFETCH);
+      const { times, onSlot } = this.newTimes("prefetch");
+      this.prefetchTimes.set(id, times);
+      const ticket = this.pacer.schedule<RawFetch>(
+        async () => {
+          if (this.prefetchStopped || this.prefetchRefused || this.stats.blocked) return null;
+          const got = await this.request(id, times);
+          if (got.kind === "response" && refuses(got.status)) {
+            this.prefetchRefused = true;
+            this.deps.logger?.warn(
+              `arxiv html: prefetch of ${id} answered ${got.status}; no more arXiv requests this run`,
+            );
+          }
+          return got;
+        },
+        PRIORITY_PREFETCH,
+        onSlot,
+      );
       this.prefetchedPages.set(id, ticket);
       this.stats.prefetched += 1;
       queued += 1;
@@ -353,16 +400,20 @@ export class ArxivHtmlContextSource {
   }
 
   /** One GET of the page (no pacing here: callers hold the pacer). */
-  private async request(id: string, why: "demand" | "prefetch"): Promise<RawFetch> {
-    this.deps.logger?.info?.(`arxiv html: GET ${id} (${why})`);
+  private async request(id: string, times: ArxivRequestTimes): Promise<RawFetch> {
+    this.deps.logger?.info?.(`arxiv html: GET ${id} (${times.why})`);
     const clock = this.deps.monotonicNow ?? Date.now;
     const sentAt = clock();
     this.time.requests += 1;
     this.lastRequestAt = sentAt;
+    times.sentAt = sentAt;
     try {
-      return await this.send(id);
+      const got = await this.send(id);
+      if (got.kind === "response") times.status = got.status;
+      return got;
     } finally {
-      this.time.httpMs += clock() - sentAt;
+      times.finishedAt = clock();
+      this.time.httpMs += times.finishedAt - sentAt;
     }
   }
 
@@ -390,7 +441,11 @@ export class ArxivHtmlContextSource {
     this.prefetchedPages.delete(id);
     t.promote();
     const got = await t.promise;
-    if (got !== null) this.stats.prefetchUsed += 1;
+    if (got !== null) {
+      this.stats.prefetchUsed += 1;
+      const times = this.prefetchTimes.get(id);
+      if (times !== undefined) times.used = true;
+    }
     return got;
   }
 
@@ -514,10 +569,16 @@ export class ArxivHtmlContextSource {
       // Re-checked when the request is due: a prefetch may be refused while
       // this demand waits for the pacer.
       const queuedAt = clock();
-      got = await this.pacer.run(async () => {
-        this.time.demandPacerWaitMs += clock() - queuedAt;
-        return this.prefetchRefused ? null : this.request(id, "demand");
-      }, PRIORITY_DEMAND);
+      const { times, onSlot } = this.newTimes("demand");
+      got = await this.pacer.run(
+        async () => {
+          this.time.demandPacerWaitMs += clock() - queuedAt;
+          return this.prefetchRefused ? null : this.request(id, times);
+        },
+        PRIORITY_DEMAND,
+        onSlot,
+      );
+      times.used = got !== null;
       this.time.demandBlockedMs += clock() - askedAt;
       if (got === null) {
         this.stats.blocked = true;

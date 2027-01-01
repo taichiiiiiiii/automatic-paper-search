@@ -13,6 +13,7 @@ import { type PublisherAppConfig, withPublisherJobToken } from "../publisher/app
 import { GitHubReader } from "../publisher/commit-client.js";
 import type { FetchLike } from "../publisher/github-app.js";
 import { lookForTheme } from "../publisher/prod-new-theme.js";
+import { readObjectsOnce } from "../publisher/reads.js";
 import { githubBlobBytes } from "../publisher/replay-verdict.js";
 import type { RoutedRunsService } from "./pair.js";
 
@@ -74,21 +75,30 @@ export async function preflight(
     "daily_check", // the read-only token
     { fetch: deps.fetch, nowMs: deps.now() },
     async (token) => {
-      const reader = new GitHubReader(deps.fetch, token, config.repo);
+      const reader = readObjectsOnce(new GitHubReader(deps.fetch, token, config.repo));
       const tip = await reader.branchTip("develop");
       if (tip === null) throw new Error("develop has no tip");
       if (publisher.reverted_tip !== null && publisher.reverted_tip !== tip)
         return handOver("preflight_failed", "tip_not_reverted_tip");
-      const { problem } = await lookForTheme(reader, tip, request.slug);
+      // Side by side, both waited for (the token is revoked after this), and judged
+      // in this order: a theme that is there counts, whatever the other look met.
+      const [look, drift] = await Promise.allSettled([
+        lookForTheme(reader, tip, request.slug),
+        imageDrift(reader, image, tip),
+      ]);
+      if (look.status === "rejected") throw look.reason;
+      const { problem } = look.value;
       if (problem) return { go: false, end: "would_refuse", reason: problem.code, detail: null };
-      const drift = await imageDrift(reader, image, tip);
-      if (drift !== null) return handOver("image_stale", drift);
+      if (drift.status === "rejected") throw drift.reason;
+      if (drift.value !== null) return handOver("image_stale", drift.value);
       return { go: true, tip, tree: (await reader.commit(tip)).tree };
     },
   );
 }
 
-interface PublisherNow {
+export interface PublisherNow {
+  /** It never saw this request, and no other request used one of its two runs. */
+  unused: boolean;
   lease: boolean;
   in_flight: boolean;
   holds: string[];
@@ -97,7 +107,7 @@ interface PublisherNow {
 }
 
 /** An answer of another shape throws. */
-async function inspectPublisher(
+export async function inspectPublisher(
   publisher: PublisherBackend,
   body: { request_id: string; verify_run: string; source_run: string },
 ): Promise<PublisherNow> {
@@ -114,6 +124,7 @@ async function inspectPublisher(
   )
     throw new Error("publisher unreadable");
   return {
+    unused: b.request_status === null && b.proof_reused === false,
     lease: lease !== null,
     in_flight,
     holds: holds.map(String),

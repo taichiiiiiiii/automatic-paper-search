@@ -91,13 +91,23 @@ export class ArxivPacer {
   }
 
   /** Run `fn` (one arxiv.org request) under the pacer. */
-  run<T>(fn: () => Promise<T>, priority = PRIORITY_DEMAND): Promise<T> {
-    return this.schedule(fn, priority).promise as Promise<T>;
+  run<T>(
+    fn: () => Promise<T>,
+    priority = PRIORITY_DEMAND,
+    onSlot?: (held: boolean) => void,
+  ): Promise<T> {
+    return this.schedule(fn, priority, onSlot).promise as Promise<T>;
   }
 
   /** Queue `fn`; see {@link ArxivTicket}. `fn` returning `null` is allowed
-   * (e.g. a prefetch that decides not to run after all). */
-  schedule<T>(fn: () => Promise<T | null>, priority = PRIORITY_PREFETCH): ArxivTicket<T> {
+   * (e.g. a prefetch that decides not to run after all). `onSlot` (#1152,
+   * timing only) hears `true` when this request holds its slot (the global
+   * one when the gate is on) and `false` when it hands the slot on. */
+  schedule<T>(
+    fn: () => Promise<T | null>,
+    priority = PRIORITY_PREFETCH,
+    onSlot?: (held: boolean) => void,
+  ): ArxivTicket<T> {
     const st: { v: TicketState } = { v: "queued" };
     // A function, not `st.v === …` inline: `cancel()` changes it across awaits.
     const isCancelled = (): boolean => st.v === "cancelled";
@@ -113,6 +123,7 @@ export class ArxivPacer {
         }
         try {
           const gate = this.deps.gate ?? null;
+          let handed = false;
           for (;;) {
             // Wait out the spacing; a prefetch yields to a demand that
             // arrived meanwhile (re-queued at its own priority).
@@ -131,8 +142,10 @@ export class ArxivPacer {
             }
             // #742: the global slot (all runs). The request's own timeout
             // starts in `fn`, after this wait.
-            if (gate === null || this.takeHandedSlot()) break;
+            handed = gate !== null && this.takeHandedSlot();
+            if (gate === null || handed) break;
             await gate.acquire("arxiv");
+            onSlot?.(true);
             if (isCancelled()) {
               // Not sent: the next request may use the slot right away.
               this.handedSlotAt = this.deps.clock();
@@ -143,6 +156,7 @@ export class ArxivPacer {
             // second gate wait); the prefetch queues again.
             if (waiter.priority > PRIORITY_DEMAND && this.hasWaiterAbove(waiter.priority)) {
               this.handedSlotAt = this.deps.clock();
+              onSlot?.(false);
               this.release();
               await this.acquire(waiter);
               if (isCancelled()) return;
@@ -150,6 +164,7 @@ export class ArxivPacer {
             }
             break;
           }
+          if (gate === null || handed) onSlot?.(true);
           st.v = "started";
           this.markStart();
           resolve(await fn());

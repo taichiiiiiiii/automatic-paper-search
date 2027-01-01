@@ -16,6 +16,7 @@
 
 import { KV_KEY_NAMESPACE_TAG } from "../config.js";
 import { isAccepting, resolveOrigin } from "../lib/kv-flags.js";
+import { type FreshMode, readFreshMode } from "../lib/theme-fresh-mode.js";
 import {
   readThemeRoute,
   type ThemeRouteKeyState,
@@ -30,6 +31,9 @@ export interface HealthBody {
   kv_namespace_tag: string | null;
   theme_route: ThemeRouteSetting["mode"];
   theme_route_key: ThemeRouteKeyState;
+  /** #1158: whether new themes are shown before the site has them. */
+  theme_fresh: FreshMode;
+  theme_fresh_key: ThemeRouteKeyState;
 }
 
 // Read directly off the binding (not a `vars` default) — see
@@ -49,6 +53,7 @@ export function createHealthHandler(): (request: Request, env: Env) => Promise<R
     const accepting = await isAccepting(env.CONFIG_KV);
     const kvNamespaceTag = await readNamespaceTag(env.CONFIG_KV);
     const themeRoute = await readThemeRoute(env.CONFIG_KV);
+    const fresh = await readFreshMode(env.CONFIG_KV);
     const body: HealthBody = {
       accepting,
       dispatch_mode:
@@ -59,6 +64,8 @@ export function createHealthHandler(): (request: Request, env: Env) => Promise<R
       kv_namespace_tag: kvNamespaceTag,
       theme_route: themeRoute.setting.mode,
       theme_route_key: themeRoute.key,
+      theme_fresh: fresh.mode,
+      theme_fresh_key: fresh.key,
     };
     const headers: Record<string, string> = {
       "content-type": "application/json; charset=utf-8",

@@ -53,6 +53,8 @@ export interface RouteRowView {
   state: string;
   epoch: number;
   hold: boolean;
+  /** The develop commit A and V were started on; from `building` on. */
+  t?: string;
   accepted_at: number;
   moved_at?: number;
   stuck?: { reason: string };
@@ -72,7 +74,10 @@ const wait = (reason: string): Pass => ({ to: "wait", for: reason });
 export const LOST: Pass = { to: "lost" };
 
 /** The row while it is this owner's, else null. Throws when the ledger does not answer. */
-export async function ownRow(deps: HandDeps, own: Own): Promise<RouteRowView | null> {
+export async function ownRow(
+  deps: Pick<HandDeps, "ledger">,
+  own: Own,
+): Promise<RouteRowView | null> {
   const { status, body } = await deps.ledger("lookup", { request_id: own.request_id });
   if (status === 404) return null;
   if (status !== 200) throw new Error(`ledger lookup: ${status}`);

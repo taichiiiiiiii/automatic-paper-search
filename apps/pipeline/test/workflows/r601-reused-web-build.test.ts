@@ -80,7 +80,8 @@ describe("reused web build (#601)", () => {
     const cmp = "Compare the independent rebuild with the deployed bundle";
     for (const n of [check, download, cmp]) {
       expect(byName(release, "full-validation", n)?.if, n).toBe(
-        "inputs.attested_web_artifact != ''",
+        // #1148: an App push has no promoter's build, its bundle is compared as well.
+        "inputs.attested_web_artifact != '' || needs.fast-publish.outputs.deployed == 'true'",
       );
     }
     const gate = String(byName(release, "full-validation", check)?.run);

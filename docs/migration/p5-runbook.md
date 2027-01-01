@@ -770,7 +770,7 @@ gh api "repos/${R:?}/deployments?environment=cloudflare-pages-production&per_pag
 CUR='' BACK='' CFB=''
 : "${R:?}" "${SITE:?}" "${CUR:?}" "${BACK:?}" "${CFB:?}" && [ "$CUR" != "$BACK" ] && echo ok || echo STOP
 curl -s "${SITE:?}/_paperpilot-deployment.json"
-SERVED=(data/published data/config/conference-copy apps/web packages/core schemas pnpm-lock.yaml package.json)
+SERVED=(data/published data/config/conference-copy data/config/theme_adjacent_nodes.json apps/web packages/core schemas pnpm-lock.yaml package.json)
 git diff --stat "${CUR:?}" origin/develop -- "${SERVED[@]}"
 ```
 
@@ -981,6 +981,14 @@ image の形の関門（`gate.code: "image"`）は、develop のずれの集合�
 - **後で直すこと（この PR ではしない）**: push の paths の `apps/**` は、image に入らない `apps/web` やテストだけの変更にも当たり、不要な配備（と tag）が増える。Dockerfile の COPY の元と、その中で image に効くものだけに絞るのは、別の PR にする（今の一覧は Dockerfile の COPY の行とテストで完全一致させてあり、広めに取る側に倒してある）。
 - **この PR の merge のとき**: 変数がまだ無いので、merge の push で workflow は始まるが job は skip（何も配らない・secret も使わない）。
 
+### 確かめる側の大きさを変えた後に測る・戻す（#1150、設計 57 §19.7.10）
+
+1. merge の後、`gh workflow run pipeline-deploy.yml --ref develop -f sync_secrets=false`。配備が終わるまでの新しい依頼は GitHub へ回る（待たせない・止めなくてよい）。job が赤いときは、配備の途中に始まった run が無いかを先に見る。
+2. 公開しない練習を、前の記録があるテーマ（Domain Adaptation・Meta-Learning・Image Super-Resolution）で各 2 本。配備の直後の 1 本目は数えない。練習も 1 日 10 組の枠を使うので、1 日 6 組まで。
+3. V の要約の `timing` で `gate_vitest_workers` が 4 であることを確かめ、`gate_stages_ms.G8` と、ゲートの終わりから要約までの時間を比べる。合計の時間では比べない（上流の待ちで大きくゆれる）。
+4. 判定。G8 の中央値が 22 秒以下なら続ける。縮みが 5 秒未満、worker が 4 でない、V が起動できない、のどれかなら戻す。
+5. 戻す: 大きさだけなら `apps/api/src/pipeline/routed-runs.ts` の `ROUTED_VERIFY_INSTANCE` を `PIPELINE_INSTANCE` に、全部なら PR を revert する。どちらも PR → merge → 手順 1 の配備。`wrangler rollback` は使わない。急ぐときは遮断器を開く（「自動 6」）と、次の依頼から GitHub で作る。
+
 ### 古い image を消す（#1049。☐ 承認。deploy を自動にする前に）
 
 `wrangler deploy` は deploy のたびに `wrangler-<base36 ms>` の tag を積み、古い tag を消さない。アカウントの image の上限は 50 GB。測定（2026-12-28、`wrangler containers images list` と registry の manifest）: 22 tag、layer の重複を除くと約 8.7 GB（tag ごとの合計は 10.3 GB）、新しい tag 1 本あたり約 405 MB の増加（共有の下の層は約 80 MB）。上限までは約 100 tag で、deploy が 1 日 7 本なら 2 週間ほど。
@@ -1160,7 +1168,7 @@ run が終わる直前に、Container の包み（`containerRunCli.ts`）が出�
 
 ### ゲートのある影の run と影の版（#884・#890）
 
-- **Container の大きさ（#1036）**: start の本文の `instance` を省くと **`standard-3`**（2 vCPU・8 GiB・16 GB）。`"instance":"standard-1"` を入れれば 1/2 vCPU・4 GiB・8 GB。`/status` の `run.instance` は**頼んだ大きさ**で、本文が名指しした run にだけ出る（省いた run は出ない = そのときの既定）。起動できずに終わった run は `/status` では理由なしの `failed`（`exitCode` null）だが、Worker のログに `container ended without an exit code: <理由>`（最大 200 文字）が出る。
+- **Container の大きさ（#1036）**: start の本文の `instance` を省くと **`standard-3`**（2 vCPU・8 GiB・16 GB）。`"instance":"standard-1"` を入れれば 1/2 vCPU・4 GiB・8 GB、`"standard-4"` なら 4 vCPU・12 GiB・20 GB（#1150）。自動の経路（`RoutedRuns`）は A が `standard-3`、V が `standard-4` に固定。`/status` の `run.instance` は**頼んだ大きさ**で、本文が名指しした run にだけ出る（省いた run は出ない = そのときの既定）。起動できずに終わった run は `/status` では理由なしの `failed`（`exitCode` null）だが、Worker のログに `container ended without an exit code: <理由>`（最大 200 文字）が出る。
 - **image の記録の revision（#1036）**: `pipeline-deploy.yml` は deploy する commit の sha（40 桁の 16 進以外は止める）を wrangler の `build_vars` で Dockerfile の `GIT_SHA` に渡す。image の記録（`/app/.paperpilot-image-code.json`）の `revision` はその sha になり（今までは `unknown`）、`gate_code_record` の digest は **commit ごとに変わる**（記録に revision が入るため）。`code_drift` の判定はファイルの sha256 だけを見て revision を見ないので、判定は変わらない。配った直後は、`/status` の `imageCode` と開始時の `PAPERPILOT_RUN_IMAGE_CODE` 行の `revision` が配った commit かを確かめる。
 
 start の本文に `"gate":{"tip":"<T>","tree":"<git rev-parse T^{tree}>"}` を付けると、Container は書いたテーマを T の上でゲートに通し（#884）、判定が `pass` なら影のバケットに版を書く（#890）: `objects/sha256/<sha256>`（判定の木の配るファイル）と `releases/shadow/<時刻>-<版 ID>.json`（目録）。指し先・Publisher DO・ref・公開には触れない。G1〜G10 を全部流すには、監査していないテーマで回す（監査済みテーマは G3 で落ちて版を書かない）。
@@ -1737,7 +1745,7 @@ App の commit は develop にあり、**`pages.yml` は配る**。Publisher の
 1. **`X` = このテーマを公開した App の commit。戻すときに revert するのはこれなので、#1073 に書いておく。** `X=$(jq -r .commit_sha "$WORK/apply-answer.json")`（`already_published`・`done_*` などで `commit_sha` が無いときは `X=$(mine | cut -d' ' -f1)`。ちょうど 1 行のはず）。`gh api repos/$R/commits/$X --jq '[.parents[].sha], .author.login, [.files[].filename]'`: 親は T の 1 つ、作者は App、ファイルは `plan.changed` と同じ。
 2. `gh run list -R "${R:?}" --workflow pages.yml --commit "${X:?}"`。**5 分たっても run が無ければ**手で出す: `gh workflow run pages.yml -R "${R:?}" --ref develop`（App の push が `pages.yml` を起こすのは、この最初の 1 件で初めて確かめる。起きなかったことは #1073 に書く）。
 3. run が成功し、`https://paperpilot.pages.dev` の一覧とテーマのページにそのテーマが出て、本番の配備の記録（手順 3 の `BACK` の取り方）が `$X` か、`X` を含み配るファイルが同じ後の commit になる。
-4. run が失敗したら、本番は前の版のまま。ログの原因を直して `pages.yml` をもう一度流す。すぐ直せなければ手順 8 で develop から外す（develop に残すと次の release で出る）。
+4. run が失敗したら、**まずどのジョブかを見る**（#1148）。`release / full-validation` だけが赤なら、テーマはもうサイトに出ていて、後から流した全テストが落ちた（`post-publish` の Issue が開く）: 原因を直すか、中身が悪ければ手順 8。直した版が全部の検査を通って公開されると、Issue は自動で閉じる（#1166）。`release / fast-publish` が配備した後に落ち、その後も落ちたときも、同じ Issue が開く（テーマはサイトに出ている可能性がある）。`release / publish` まで行かずに落ちたなら、本番は前の版のまま: ログの原因を直して `pages.yml` をもう一度流す。すぐ直せなければ手順 8 で develop から外す（develop に残すと次の release で出る）。
 
 ### 8. 戻す（git が先。テーマを develop から外し、いつもの `pages.yml` で出し直す）
 
@@ -1832,7 +1840,7 @@ echo ready ) || echo "STOPPED: commit しない"
 | 所 | どうなるか | すること |
 |---|---|---|
 | `pages.yml` が起きるか | 起きる。`data/published/**` の develop への push が条件で、人の PR の merge の push で起きた記録がある（例: #1083 の merge → run 52306913931）。bot が `GITHUB_TOKEN` で merge すると起きない | 人が merge する |
-| `pages.yml` の検査・known-good | 止めない。`pages.yml` は全部の検査の道だけを使い、known-good との差（data-only）を見ない。テーマが減ったことを断る検査は見つからなかった | 無し |
+| `pages.yml` の検査・known-good | 止めない。人の merge の push は全部の検査の道だけを使い、known-good との差（data-only）を見ない（差を見るのは App の push だけ。#1148。取り下げが記録される前に App の push が来ても、間に人がデータを変えた commit があるので全部の検査の道になる）。テーマが減ったことを断る検査は見つからなかった | 無し |
 | **取り下げの途中の依頼** | **止まる所。** `theme-on-demand` の公開（data-only）は、最後に**記録された**本番の版と比べ、テーマが消えていれば `a data-only release must not delete a theme` で失敗する。取り下げの merge から `pages.yml` の記録が済むまでの間、**関係の無いテーマの依頼も失敗しうる**。`pages.yml` が失敗したままなら、直るまで続く。develop は壊れない | 記録が済むまで `accepting=false`。失敗した依頼は頼み直す |
 | **同じテーマの依頼** | **消すだけでは止まらない。** Worker は develop の一覧に無いテーマを「新しい」とみなすので、だれかが頼めばまた作られ、公開される（GitHub の経路でも Cloudflare の経路でも） | 出し直さないテーマなら、同じ PR で止める一覧（`data/config/theme_suppressions.json`）に載せる。手順は「新しいテーマの依頼を自動で Cloudflare に流す経路」の自動 10 |
 | 見張り: テーマの数 | 次の 00:30 UTC に `themes:drop:…` を 1 回知らせることがある（前の日の検査がそのテーマを数えていたとき）。次の日からは新しい数が基準 | 意図した取り下げなら無し。減った数が取り下げた数より多ければ別の問題 |
@@ -1887,7 +1895,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 
 ## 運用: 新しいテーマの依頼を自動で Cloudflare に流す経路（#1108、design 57 §19.9）
 
-訪問者の依頼を、人の手なしで Cloudflare で作って公開まで進める経路。**2026-12-31 23:34 JST から、新しいテーマの依頼は全部この経路で作る（鍵は `cloudflare`）。鍵が無い・読めない・形が違うときは GitHub（`theme-on-demand.yml`）で作る。** 失敗したときの引き継ぎ・公開の後の拡張版・サイトへの配信（`pages.yml`）は GitHub のまま。速くはならない（依頼から見えるまで、実測 12〜15 分。`canary` の 3 件で、人の待ちを除いて 13 分 7 秒・14 分 49 秒・11 分 47 秒、切り替え後の最初の 1 件で 13 分 22 秒。GitHub の経路は、新しい分野の最近の 2 件で 10 分 57 秒と 11 分 30 秒）。
+訪問者の依頼を、人の手なしで Cloudflare で作って公開まで進める経路。**2026-12-31 23:34 JST から、新しいテーマの依頼は全部この経路で作る（鍵は `cloudflare`）。鍵が無い・読めない・形が違うときは GitHub（`theme-on-demand.yml`）で作る。** 失敗したときの引き継ぎ・公開の後の拡張版・サイトへの配信（`pages.yml`）は GitHub のまま。配信は、最後の公開の後の merge が文書と `apps/api/test`・`apps/pipeline/test` だけなら約 95 秒の見込み（#1148・#1166。それまでは約 500 秒。本番での 1 回目は未確認）。**それ以外のコードを merge して `pages.yml` が動かなかったときは、`gh workflow run pages.yml --ref develop` を 1 回流して成功を待つと、次の依頼から速い道になる。** #1148 の前の実測は、依頼から見えるまで 12〜15 分（`canary` の 3 件で、人の待ちを除いて 13 分 7 秒・14 分 49 秒・11 分 47 秒、切り替え後の最初の 1 件で 13 分 22 秒。GitHub の経路は、新しい分野の最近の 2 件で 10 分 57 秒と 11 分 30 秒）。
 
 ☐ はオーナーの承認が要る操作。順番は、自動 1（確かめ）→ 自動 2（戻す練習）→ 自動 3（`canary` 3 件）→ 自動 4（全部に開く）→ 自動 5（最初の 1 週間）。自動 4 まで済み（2026-12-31）。おかしいと思ったら、まず**自動 6 の 1（遮断器を開く）**。ただし、出してはいけないテーマは遮断器では止まらない（GitHub が作る）。自動 3 の終わりの「やめる」へ。「手順 N」は上の「最初の本番の公開」の番号、「自動 N」はこの節の番号。
 
@@ -1917,7 +1925,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 | `theme_route` を `github` に | 60 秒以上（場所によって遅れる） | 新しい依頼だけ | 動いている依頼 |
 | Worker の `PUBLISHER_ENABLED` を消す | 最長 5 分と考える（練習では約 20 秒、1 回だけの実測） | Cloudflare からの公開の全部（運用者の公開・影の仕事・Publisher の毎日の検査も）。DO が、依頼の記録・引き受け・develop の更新の直前に見る | develop の更新を始めた依頼、**GitHub の経路の公開**。`applying` で待った依頼は 30 分で「止まった」印。更新の直前で止まった依頼は GitHub へ渡るので、**テーマは GitHub から出ることがある** |
 | KV `accepting=false` | 60 秒以上 | 両方の経路の受付 | 動いている依頼 |
-| pipeline の `PIPELINE_ENABLED` を消す | — | **この経路では何も止まらない。** 運用者の HTTP の入口（`/api/pipeline/*`）だけの鍵で、普段は消えている | 自動の経路の Container。止めるのは遮断器（1 回の上限は 20 分） |
+| pipeline の `PIPELINE_ENABLED` を消す | — | **この経路では何も止まらない。** 運用者の HTTP の入口（`/api/pipeline/*`）だけの鍵で、普段は消えている | 自動の経路の Container。止めるのは遮断器（1 回の上限は 14 分） |
 
 **いつも守ること**
 
@@ -2262,7 +2270,7 @@ rget state | jq '{waiting: [.rows[] | select(.expiresAt == null and .stuck == nu
 | `pages_failed_twice`・`stuck: pages_failed`・`stuck: not_visible` | develop に入ったのにサイトに出ない | 自動 8。**鍵も `github` に戻す** |
 | `tests_failed_after_publish` | 公開の後の `tests.yml` が落ちた | その run。テーマが原因なら手順 8 で外すかを決める |
 | `prod_commit_unresolved`・`prod_commit_superseded` | develop に載ったか分からない／Publisher の記録だけが未公開 | 手順 6 の同じ名前の所。`apply` は送らず、見回りに任せて行を見る |
-| `publish_proof_refused` | 証や中身の食い違いで、公開の仕事が断った。Cloudflare からは何も出ていない（依頼は GitHub で作り直され、出ることがある） | 経路の故障と考える。直すまで閉じない。`prod_request_failed` の知らせは、確かめてから ack する（「Publisher の毎日の検査」） |
+| `publish_proof_refused` | 証や中身の食い違いで、公開の仕事が断った。待たせない依頼では「確かめだけ」の段が無いので（#1151）、食い違いは必ずここに出る。Cloudflare からは何も出ていない（依頼は GitHub で作り直され、出ることがある） | 経路の故障と考える。直すまで閉じない。`prod_request_failed` の知らせは、確かめてから ack する（「Publisher の毎日の検査」） |
 | `stuck: …`（ほか） | 行が止まった | 自動 9 |
 | `unreadable` | 遮断器の記録が読めない | 閉じると作り直される（`seq` は 0） |
 
@@ -2280,13 +2288,15 @@ rget state | jq '{waiting: [.rows[] | select(.expiresAt == null and .stuck == nu
 
 訪問者には「家系図はできましたが、サイトに出す準備で止まっています」と出る。**直すまで GitHub の経路の公開も止まることがある**（差にコードがあるとき）。
 
+最後に記録された公開から後が App のテーマと、文書・api/pipeline のテストだけなら、`pages.yml` は先に公開し、全テストを後に流す（#1148、design 54 §4.4）。この道で何かが落ちても、同じ run が全部の検査の道に切り替わる。だから `release / fast-publish` が赤でも、まず同じ run の `release / publish` を見る。
+
 コードがすること: `pages.yml` の run が 5 分たっても無ければ 1 回起こし、失敗か、緑で終わって 5 分たってもサイトに無ければ、1 回だけ流し直す（緑の後の流し直しが落ちたときだけ、もう 1 回）。2 回失敗するか、30 分たっても出なければ「止まった」印・遮断器・知らせ。その後も見回りはサイトの一覧を見て、出れば行を閉じる。
 
 1. 自動 6 の 1・2。develop に新しい merge を入れない。
 2. 行の `commit`（`rget state | jq '.rows[] | {slug, state, commit}'`）を `X` に入れて run を見る: `: "${X:?}" && gh run list -R "${R:?}" --workflow pages.yml --limit 10 --json databaseId,headSha,status,conclusion,createdAt`。新しい push の run は `X` を含む。
 3. 一時の故障なら流し直す: `gh workflow run pages.yml -R "${R:?}" --ref develop`。テストやビルドが落ちているなら、直す PR を入れてから流す。
 4. すぐ直せない、または中身が悪いなら、手順 8 で develop から外す。外した後、行は `committed` のまま残るので自動 9 で閉じる。
-5. サイトに出たら、5 分以内に見回りが行を `visible` にする。
+5. サイトに出たら、5 分以内に見回りが行を `visible` にする。run の終わりは待たない。
 6. **再開の決まり**: 直しが要ったなら、原因を直しただけでは再開しない（design 57 §19.9.8 の条件 2。公開の前に全部のテストを通すか、「先に出して後で全テスト」ができてから）。`pages.yml` の流し直しだけで出た・列が長かっただけ、なら理由を書いて閉じてよい。
 
 **公開の後の作業が抜けた知らせ**（「公開後の作業…が始まった記録がありません」）: Workflow が公開の直後に死んだ。テーマはサイトに出ている。`RID` と `WORK` を自動 3 の (2) と同じ形で入れ、何が要るかを見る。行が消えていれば、`RID` は自動 5 の 3 の一覧から、`describe … --json` の `params.slug` が同じものを探す。
@@ -2314,7 +2324,7 @@ UPDATE_OK=''
 | `pages_failed`・`not_visible` | サイトに出ない | 自動 8 |
 | `publisher_off` | `applying` の間に `PUBLISHER_ENABLED` が 30 分無かった | `1` に戻せば見回りが続ける。戻さないなら、develop に載っていないことを見て閉じる |
 | `publish_unsettled` | 公開できたか 60 分決まらない | 手順 6 の `prod_commit_unresolved`。develop を見る |
-| `slots_not_stopped`・`not_terminated` | Container か instance を止められない | `pair` で動いていないことを見る。Container は 20 分で自分で止まる |
+| `slots_not_stopped`・`not_terminated` | Container か instance を止められない | `pair` で動いていないことを見る。Container は 14 分で自分で止まる |
 | `dispatch_refused`・`dispatch_unsettled`・`unreadable` | GitHub を起こせない・読めない | PAT の期限、GitHub の障害 |
 
 **閉じる前に**、develop にそのテーマが無いか・サイトに出ているかを必ず見る: `git fetch -q origin && git ls-tree --name-only origin/develop "data/published/themes/${SLUG:?}"`（何か出れば develop にある）。閉じると slug が空き、もう一度頼めるようになる。閉じるだけで、公開も取り消しもしない。

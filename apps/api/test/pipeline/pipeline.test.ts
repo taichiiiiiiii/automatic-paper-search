@@ -1485,11 +1485,11 @@ describe("#1033: the instance size of a run", () => {
     return { r, c, store, options };
   };
 
-  it("allow-lists exactly standard-1 and standard-3", () => {
-    expect([...PIPELINE_INSTANCES]).toEqual(["standard-1", "standard-3"]);
+  it("allow-lists exactly standard-1, standard-3 and standard-4 (#1150)", () => {
+    expect([...PIPELINE_INSTANCES]).toEqual(["standard-1", "standard-3", "standard-4"]);
   });
 
-  it("parseRunSpec: omitted = no field; the two names are kept; anything else is invalid_instance", () => {
+  it("parseRunSpec: omitted = no field; the listed names are kept; anything else is invalid_instance", () => {
     const body = { runId: "i-1", lane: "quick", args: [] };
     const plain = parseRunSpec(body);
     expect(plain.ok && "instance" in plain.spec).toBe(false);
@@ -1500,7 +1500,7 @@ describe("#1033: the instance size of a run", () => {
     for (const bad of [
       "lite",
       "standard-2",
-      "standard-4",
+      "standard-5",
       "Standard-3",
       "",
       null,
@@ -1551,6 +1551,14 @@ describe("#1033: the instance size of a run", () => {
     expect(rest).toEqual(baseRest);
   });
 
+  it("standard-4 named: start() gets it and nothing else of the request changes (#1150)", async () => {
+    const { r, store, options } = await start({ ...SPEC, instance: "standard-4" });
+    expect(r.status).toBe(202);
+    expect(store.peek()?.instance).toBe("standard-4");
+    const base = await start(SPEC);
+    expect(options).toEqual({ ...base.options, instance: "standard-4" });
+  });
+
   it("a start() that throws rolls back and leaves no instance in the record", async () => {
     const c = fakeContainer();
     c.onStart = () => {
@@ -1592,7 +1600,7 @@ describe("#1033: the instance size of a run", () => {
         { PIPELINE_ENABLED: "1", PIPELINE_TOKEN: "t-1033" },
         make,
       );
-    const bad = await post({ slot: "shadow-0", ...SPEC, instance: "standard-4" });
+    const bad = await post({ slot: "shadow-0", ...SPEC, instance: "standard-2" });
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ ok: false, error: "invalid_instance" });
     expect(seen).toEqual([]);

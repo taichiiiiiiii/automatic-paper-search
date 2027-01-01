@@ -1,6 +1,6 @@
 # 54. テーマの依頼から公開まで 5 分（#570）— 実測と高速公開の設計
 
-状態: PR-A（#601、PR #607）・PR-C（#603、PR #609。#602 の publish ジョブ化を含む）をマージ済み（2026-12-01 UTC）。PR-B（#608）は #609 に統合して未マージで閉じた。マージ後の実測は §3.3。生成段の短縮は #604・#605・#606 に分けた。#605 の G1'（seed のページの先読みと共有 pacer）の実測と実装は §3.4。ステップ別の実測（依頼から読者に見えるまで 388 s）と残りの短縮案の順位は §3.5（#628）。promote の準備を generate と重ねる案（#627）の評価は §3.7（実装しない、D4）。残りの短縮（D3・キャッシュ保存の省略・検査の並行・S2 abstract の先読み）と、実装しない固定費の実測は §3.8（#642〜#645）。新しい分野の初回の生成 508 s（Semantic Segmentation、run 47628731415）の時間割、S2 と arXiv の待ちが直列であること、結果を変えない短縮案（S2 参考文献リストの先読み #669・PR #676、時間の内訳のログ #668・PR #670、2026-12-06 にマージ済み）と判断が要る案（D5・D6）は §3.9（#667）。#676 は Opus のレビューの修正（使われなかった先読みの数え方・窓の見積もり・中断・守りのテスト、§3.9.5）を入れて未マージ。G1（初回の arXiv 取得枠、D6）の質のオフライン測定と推奨（★ 新しい分野の初回は 10 ページ、公開済み・監査済みは対象外、落ちた辺の扱いは D6a）は §3.10（#605、2026-12-09）。D6=★・D6a=b はオーナー承認（2026-12-09）を受けて #702 で実装済み（§3.10.7）。#703 の Opus 再レビューの指摘（MEDIUM 1・LOW 3）は #704 で対応: 追従 run（arxiv-rebuild / expand）の失敗を低優先の別枠で通知・R2-49 の expand dispatch に `expand-<id>` マーカー・§3.10.7 の文言修正（§3.10.7）。#705 の Opus 再レビュー MEDIUM（追従だけの通知が開いた issue が永遠に閉じない）は #705 再レビューで resolved-once クローズ＋check-runs URL の正確な形のガードにして修正（§3.10.7）。
+状態: **Cloudflare で作ったテーマ（Publisher の App の commit）にも先に公開する道を広げた（#1148、§4.4。本番での 1 回目は未確認）。** PR-A（#601、PR #607）・PR-C（#603、PR #609。#602 の publish ジョブ化を含む）をマージ済み（2026-12-01 UTC）。PR-B（#608）は #609 に統合して未マージで閉じた。マージ後の実測は §3.3。生成段の短縮は #604・#605・#606 に分けた。#605 の G1'（seed のページの先読みと共有 pacer）の実測と実装は §3.4。ステップ別の実測（依頼から読者に見えるまで 388 s）と残りの短縮案の順位は §3.5（#628）。promote の準備を generate と重ねる案（#627）の評価は §3.7（実装しない、D4）。残りの短縮（D3・キャッシュ保存の省略・検査の並行・S2 abstract の先読み）と、実装しない固定費の実測は §3.8（#642〜#645）。新しい分野の初回の生成 508 s（Semantic Segmentation、run 47628731415）の時間割、S2 と arXiv の待ちが直列であること、結果を変えない短縮案（S2 参考文献リストの先読み #669・PR #676、時間の内訳のログ #668・PR #670、2026-12-06 にマージ済み）と判断が要る案（D5・D6）は §3.9（#667）。#676 は Opus のレビューの修正（使われなかった先読みの数え方・窓の見積もり・中断・守りのテスト、§3.9.5）を入れて未マージ。G1（初回の arXiv 取得枠、D6）の質のオフライン測定と推奨（★ 新しい分野の初回は 10 ページ、公開済み・監査済みは対象外、落ちた辺の扱いは D6a）は §3.10（#605、2026-12-09）。D6=★・D6a=b はオーナー承認（2026-12-09）を受けて #702 で実装済み（§3.10.7）。#703 の Opus 再レビューの指摘（MEDIUM 1・LOW 3）は #704 で対応: 追従 run（arxiv-rebuild / expand）の失敗を低優先の別枠で通知・R2-49 の expand dispatch に `expand-<id>` マーカー・§3.10.7 の文言修正（§3.10.7）。#705 の Opus 再レビュー MEDIUM（追従だけの通知が開いた issue が永遠に閉じない）は #705 再レビューで resolved-once クローズ＋check-runs URL の正確な形のガードにして修正（§3.10.7）。
 目標（ユーザー、2026-12-02「5分にして欲しい」）: **サイトで新しい分野を入力してから、その分野のページが見えるまで 5 分以内**。品質（公開基準・関係の判定）は同じ。
 
 ## 1. 決定（2026-12-02、ユーザー）
@@ -526,6 +526,37 @@ arXiv HTML は「S2 が使える引用文を持たないペア」にだけ強い
 - **テスト**: 契約 `apps/pipeline/test/workflows/r702-g1-new-field-arxiv-budget.test.ts`（budget 解決の構造と実 bash 挙動: 新規 10・公開済み 40・変数尊重・**変数 < 10 は min で追従・非数値はフォールバック**、quick/expand/regen の env、`arxiv_rebuild` と upgrade の OR 条件、**2 アームの dispatch 条件と `expand=false` + request_id マーカー**、ループ無し（公開済みなら capped=false の挙動含む）、#699 凍結検査の維持、**freeze ステップ全体の実 bash 挙動を EXPAND×CAPPED×truncated の 8 組み合わせ + stale generated_at / non-ok 結果の拒否 + upgrade 出力不変で実行**、実 node スクリプトのシグナル挙動）と単体 `apps/pipeline/test/lineage/theme/arxivTruncation702.test.ts`（result JSON のシグナル: off / 非打ち切り / 打ち切り / auto-expand 試行間の集約、実 build の `onStats` 配線と枠 1・2 で `budgetSkips > 0`、枠 40 で 0）。`r2-49-quick-then-upgrade.test.ts` は R2-49 アーム（`upgrade == 'true'` のときだけ `expand=true`）と **#704 の expand マーカー（`request_id=expand-<run id>` が両 workflow の `REQUEST_ID_RE` に適合・訪問者 id パターンと非衝突）**を固定。Worker watchdog は `apps/api/test/watchdog/scheduled.test.ts` がマーカー skip を固定（裏再実行失敗 + 訪問者成功 → 無通知、訪問者失敗 → 訪問者 run id で alert、未マーク失敗 → alert、display_title 無し → skip しない、他 workflow は per_page=1）。**#704 の追加**: 同ファイルが別枠報告を固定（24 時間窓・exit 6 の annotation 除外・job/annotation 読み取り失敗時の原因未確認報告・generate 以外の job 失敗・cancelled・直近 10 件すべてマーカー付きの沈黙 + 別枠報告）。**#705 の追加**: 初出 1 回通知/沈黙/age-out は issue を 1 回だけ閉じる（resolved once・文言は「24 時間を過ぎたため対象外」で「解消」を主張しない）・コア alert が開いている間の silent age-out・コア回復＋新追従の同一 tick → 次 tick resolved（追従だけの通知はコア fingerprint と `alerted_at` を保ち、7 日リマインダーを進めない）・訪問者問題との併存（追従のみ通知・訪問者問題を再送しない）・PAT の check-runs URL 正確な形の限定（他 repo/他ホスト/?/#/userinfo/host suffix/path suffix は取得しない・owner/repo エスケープ）・runner exit-6 第二シグナル・generate 以外の job 失敗時の annotation 取得 skip・旧 state の followup key 移行を固定。`apps/api/test/lib/run-match.test.ts` がマーカー run は訪問者 request id に一致しないことを固定、契約 `apps/pipeline/test/workflows/r704-followup-failure-report.test.ts` が拒否シグナルと publishGuard の全拒否メッセージの一致・CLI の `::error::` 配線・両マーカーと run 名の整合・24 時間窓・exit 6 の第二シグナル（runner annotation）と exit 6 の専用性（generate job の自前スクリプトに exit 6 が無いことを含む。#705 再レビュー）を固定。ゲート: root biome・`vitest run test/lineage test/workflows test/release`・test:system・`pnpm -r typecheck`・apps/api テスト（テスト件数はここに固定しない。最新の counts は CI の `tests.yml` の実行結果を参照）。
 - **本番で見ること**: 次の新しい分野の quick run の `arxiv html summary: … fetches=N/10 … budget skips M`（M>0 なら打ち切り）と結果 JSON の `arxiv_html_truncated`、公開後の `upgrade` job の**同一スコープ dispatch**（`expand=false`、run 名 `… / arxiv-rebuild-<id>`）、その裏再実行の `fetches=N/40` と強い辺の回復（`strong edges from html`）。公開済み再依頼・regen は `fetches=N/40` のまま。裏再実行・expand の失敗は watchdog が同じ watchdog issue/email 経路で低優先として知らせる（#704。想定内の exit 6 拒否は鳴らない。初出の 1 回だけ。窓外はコア alert が開いていれば黙って消え、追従だけの通知が開いた issue なら resolved を 1 回だけ dispatch して閉じる（文言は通知期間の終了）。#705・#705 再レビュー）。run 名のマーカー（`/ arxiv-rebuild-`・`/ expand-`）で追従 run を見つけ、その run のログ（exit 4/6・timeout）を直接読む。
 
+### 3.11 種の段で総説どうしを重ねる（#1152、#570 の PR 3、2027-01-01）
+
+**何を**: R2-17 の種探し（`build.ts`）は総説（最大 3 本）を 1 本ずつ「S2 の参考文献の一覧 → OpenAlex の対応づけ（`filter=doi:`）→ その総説の OpenAlex の参照リスト」の順に読む。1 本 4〜16 秒の多くは OpenAlex の待ちで、その間 S2 の列は空いている。`seedsOverlap.ts` はこの 2 つを重ねる。
+
+- 歩く側のループは変えていない。今までどおり元の順に自分で全部を頼み、答えが先に届いているだけ（§3.6・§3.9.5 と同じ形）。統計・警告・memo・キャッシュ・予算の gate は、歩く側が答えを受け取った時に、今の順で変わる。
+- S2: `S2CitationSource.readAheadNow`。同じ 1 本の列・同じ間隔で、総説の一覧を続けて取る。歩く側が自分で一覧を取っている間（give-up の後）は始めないので、S2 が受ける要求の列は重ねない時と同じ。
+- OpenAlex: `OpenAlexPrefetcher.startChains`。総説ごとに 1 本の鎖。前の要求が「歩く側が次へ進む答え」（200 で `results` が配列）だった時だけ次を送る。同時 4 本まで。
+- 余分な要求: 総説は必ず全部読まれるので、総説が少ない・S2 に無い・対応づけが失敗した場合も、今送らない要求は送らない。残りの予算が 100 未満なら先読みしない（`CHAIN_MIN_CREDITS`）。OpenAlex が 429 を返したら新しい先読みを止める。
+- **例外（前もって分からない拒否）**: 予算切れの 429 が来た時に別の総説の要求がもう出ていた場合と、build が例外で止まった場合は、その分が読まれずに残る（`wasted` に出る）。結果は変わらない。
+- S2 の 429 は OpenAlex の先読みを止めない。最初の実装は全ホストの 429 を数えていて、記録した応答の再生で先読みが 0 件になって見つかった（テストで固定）。
+- 止め方: `PAPERPILOT_SEEDS_OVERLAP=off`。`PAPERPILOT_S2_READAHEAD=off`、`PAPERPILOT_OPENALEX_PREFETCH=off`、offline の記録・再生でも重ねない。Container の依頼からこのスイッチを渡す口は無い（image の側で止める）。
+
+**arXiv の頁ごとの時刻**: `--result-json` の `arxiv_requests` に、枠を取れた要求ごとの `why`・`queued_ms`・`reserved_ms`・`sent_ms`・`finished_ms`・`status`・`used` を書く（最大 200 行、論文の番号も中身も無い）。run の要約（2048 B）・公開するファイル・版の目録は変えない。
+
+**証明**:
+
+- `seedsOverlap1152.test.ts`（偽の時計、build 全体）: 16 通りの応答（S2 の 429・give-up・breaker・404・403・壊れた本文、OpenAlex の 5xx・429・timeout・対応づけの失敗・抜け）× 遅延 3 通りで、`lineage.json`・全キャッシュ・gate の数・警告の文と順・S2 の要求の列・総説ごとの OpenAlex の要求の列が一致。
+- 記録済みの応答（#1063 の 13 本、4 テーマ、遅延 2 通り）の再生で、`lineage.json`・全キャッシュ（231〜361 ファイル）・gate・ログ・要求が一致。総説が 3 本あるのは GNN の 4 本、1 本が MoE と ViT、0 本が Flash Attention。この再生は LLM なしの設定で、記録に無い要求には両側とも同じ 404 を返した（1 回 3〜40 件）。スクリプトは repo に入れていない。
+
+**縮みの見込み（計算。本番では未計測）**: #570 の 5 本の予約時刻から。
+
+| run | 総説の S2 の組 | 縮み（中心の仮定） | 幅 |
+|---|--:|--:|--:|
+| Meta-Learning 1 回目 | 3 | 13.8 s | 8.7〜15.3 |
+| OD | 3 | 18.8 s | 12.7〜20.5 |
+| Meta-Learning 2 回目 | 3 | 14.2 s | 8.2〜15.7 |
+| GAN | 3 | 13.6 s | 7.5〜15.4 |
+| NAS | 1 | 0 s | 0 |
+
+中央値は 13.8 s（仮定を変えて 8.6〜15.4 s）。中心の仮定は S2 の応答 1.5 s・総説の後の仕事 1.5 s・OpenAlex は重ねても遅くならない。幅は応答 0.7〜3 s、後の仕事 0〜3 s、OpenAlex が 1.3 倍遅い場合まで。続けて送ることで S2 の 429 が増える場合は入れていない。
+
 ## 4. 設計
 
 ### 4.1 PR-A: web build を 1 回だけ（#601）
@@ -565,6 +596,80 @@ arXiv HTML は「S2 が使える引用文を持たないペア」にだけ強い
 
 **安全である理由**: コードは develop の CI（tests.yml）と直前の known-good 公開の全検査を通っており、data-only の差分ではコードもスキーマも依存も変わらない。変わるデータは公開前に、スキーマ・publish guard・監査・bundle 検証・git とのバイト照合を受ける。
 
+### 4.4 Publisher の App の commit も先に公開する（#1148、PUB-73）
+
+Cloudflare で作ったテーマは、Publisher の GitHub App が develop に commit し、その push で `pages.yml` が動く。promote を通らないので §4.3 の証（検証した木・web build・基点）が無く、いつも全部の検査の後に出ていた（`2b41d605` で commit から公開まで約 500 秒）。代わりに `fast-publish` の中で、git と GitHub の記録だけから確かめる（`apps/pipeline/src/release/appRelease.ts`）。
+
+**使う条件（全部を満たすときだけ。1 つでも違う・読めないときは、同じ run で今までの全経路）**
+
+1. develop への push で起きた `pages.yml` で、push したのが Publisher の App（`github.actor`。ほかの push にこのジョブの時間を払わせないための入口で、証は 2〜5）。手での起動と Worker の流し直し（`workflow_dispatch`）はいつも全経路。
+2. 一番新しい本番の記録が、成功した通常の公開である（それが基点の known-good）。ロールバックの後は全経路。
+3. develop の本線（first-parent）を基点から公開する commit までたどれて、20 段以内。merge は 1 段と数え、中身は**本線との差の全体**で見る（2 つ目の親から何が入っても差に出る）。
+4. **どの段も**、次のどちらか（#1166 で b を足した）。1 段に両方が混ざる・どちらでもない・何も変えない（`-s ours` の merge など）なら全経路。
+   - a. **テーマのデータだけ**（§4.3 と同じ規則。パス・mode 100644・20 MiB 以下）を変える、親が 1 つの commit。条件 5 も要る。
+   - b. **サイトにも公開前の検査の土台にも影響しないファイルだけ**を変える commit か merge（だれのものでもよい）: `docs/`・一番上の `*.md`・`apps/api/test/`・`apps/pipeline/test/`。普通のファイル（100644）の追加・変更・削除だけで、symlink と実行可能ファイルは認めない。
+5. a の commit は、GitHub の API が「作者は App の bot（名前と番号）、commit したのは GitHub 自身（`web-flow`）、署名は有効（`verified`・`valid`）、親は git と同じ」と答える。
+
+1 段ずつ見るので、コードを変えて元に戻した commit が本線に挟まっていても全経路。全体の差にテーマのデータが 1 つも無いときも全経路。
+
+**b を「`pages.yml` が動かないパス」にしない理由**: 動かないことと影響しないことは違う。`apps/pipeline/src`（検査そのもの）・`tsconfig.base.json`・`pnpm-workspace.yaml` は `pages.yml` を起こさないが、ビルドか検査を変える。`apps/web/test` は Tailwind が `apps/web` を読むので CSS が変わりうる。`apps/api/src` は build 出力を読むテストが動かす。どれも入れない。b のテストの変更は配備の前に動くことがあるが、赤なら全経路に回るだけで、公開の後の全検査がもう一度見る。
+
+commit の文面や名前は読まず、ログにも出さない。
+
+**公開の前に流すもの**: web build、data-only の検査（基点と比べる。`appRelease.ts data` が b のパスを除いて `dataOnlyCheckCli.ts` と同じ関数を呼ぶ）・監査 2 つ・索引の検査、build 出力を読むテスト（PUB-CF-2 の「配備の前」の半分）とその no-skip、marker、`validate local`、鮮度確認。公開データだけを読む残り半分のテストは、commit の前に Container のゲート（G8）が同じ木で流している。合わせて promote の data-only 表と同じ。web build は同じジョブが exact SHA から作る（使い回さない）。
+
+**公開の後**: `full-validation`（全検査と、別に作った web との比較）→ 緑なら `record`。赤・時間切れ・取り消しなら `pages.yml` の `post-publish-alert` が annotation と issue（channel `post-publish`）で知らせ、known-good は記録しない。自動では戻さない（D2）。
+
+**途中で失敗したとき**
+
+| 何が起きたか | どうなるか |
+|---|---|
+| 条件に合わない、API が読めない、web build・検査・テストが赤・5 分を超えた | `eligible=false`。同じ run で validate → build → publish。run は緑になれる |
+| その前後の step が落ちた（checkout・install・配備・smoke）、ジョブが 15 分の上限で打ち切られた（`cancelled`） | 同じ run で全経路を流し、同じ commit を全部の検査の後にもう一度配備する。サイトには出るが、落ちたジョブがあるので run は赤で残る（prod-e2e は動かず、毎日の見張りが知らせる） |
+| 全経路も落ちた（`fast-publish` は配備していない） | 今までどおり: Worker が 1 回だけ流し直し（これは全経路）、2 回目の失敗で「止まった」印・遮断器・知らせ（設計 57 §19.9.8） |
+| `fast-publish` が配備した後に落ち、全経路も落ちた | テーマはもうサイトに出ているので、Worker は行を `visible` で閉じ、流し直しも遮断器も動かない。`post-publish-alert` が、`fast-publish` の配備の step が動いたのに `publish` が成功していないことを見て、`post-publish` の Issue で知らせる（#1166） |
+| 知らせの後に、人が直した版が公開された | 全検査が緑で `record` まで進んだら、だれの push でも、手での起動でも、開いている `post-publish` の Issue を閉じる（#1166） |
+| 配備の後の全検査が赤 | テーマは出たまま。上の知らせ。Worker の行はもう `visible` なので流し直しも遮断器も動かない |
+
+**場面ごと**
+
+| 場面 | 道 |
+|---|---|
+| App の commit が 2 つ続く | 1 つ目の run（公開後の全検査と記録まで）が終わるのを 2 つ目が待つのは今と同じ。その後は 1 つ目を基点に速い道。1 つ目の push が待ち行列で置き換わったときは 2 つとも確かめて速い道。1 つ目の全検査が赤で記録が無いときも、2 つとも App の commit なら速い道（GitHub の経路と同じ。知らせは 1 つ目の run から出ている） |
+| まだ公開していないコードの merge の直後 | 全経路。merge の公開が記録されていれば速い道 |
+| 文書・api/pipeline のテストだけの merge の直後 | 速い道（#1166） |
+| run の再実行 | 条件を最初から確かめ直す。もう公開した commit・古い commit は全経路に回り、鮮度確認が古いものを止める。失敗したジョブだけの再実行（`full-validation` など）も今までどおり |
+| develop に新しい配る内容がある（stale） | 最初の step が止め、何も出さない。新しい push の run が両方を出す |
+| 続く拡張版の作り直し | GitHub の経路（theme-on-demand）のまま。公開の後の全検査と記録（約 6〜7 分）が終わる前に promote が来ると、基点が食い違って全経路に回る（遅くなるだけ）。直近の例では公開から promote まで 10 分あった |
+| `github-actions[bot]` のデータの commit（regen・theme-feeds など） | 変えていない。それぞれの workflow が全経路で出す。記録の前に App の commit が来れば、作者が違うので全経路 |
+
+**見えるまでの時間**
+
+| 段 | 秒 | 根拠 |
+|---|---:|---|
+| commit → run ができる | 13 | `2b41d605`（run 52984441955） |
+| runner が始まるまで | 4 | 同じ run |
+| 準備・stale の確かめ・checkout・install | 20（17〜27） | 公開済みの `fast-publish` 5 回（run 52985636121・52913377364・52907537114・48401211951・48116444703） |
+| 証（`prove`） | 2 | 使い捨ての run 53083853064 |
+| web build と検査・テスト（`check`） | 40（36〜59） | 同じ形を runner で 6 回（run 53083841999・53083853064） |
+| marker・`validate local`・鮮度確認 | 3（2〜4） | 公開済みの 5 回 |
+| 配備（読者に見える） | 11（8〜11） | 公開済みの 5 回 |
+| **合計** | **約 95（80〜121）** | 足し算の**見込み**。今は約 500 |
+
+この後に smoke と記録用の upload が約 20 秒、公開後の全検査と記録が約 6〜7 分続くが、読者は待たない。**前の公開が終わっていなければ、その分（最大で約 7 分）待つ**のは今までどおり（run は 1 本ずつ）。条件に合わないときは、今の約 500 秒に確かめの約 35 秒が足される【見込み】。
+
+**効かないとき**: 最後の公開の後に、条件 4 の b に入らない変更（`apps/api/src`・`apps/pipeline/src`・workflow・設定など）が 1 つでも merge されていると全経路になる。そのうち配るファイルを変えない merge は `pages.yml` を起こさず、基点も進まない。その後に `pages.yml` を手で 1 回流しておくと、次の依頼から速い道になる。
+
+どのくらい効くか【リプレイ】: 2026-12-19 23:10〜2027-01-01 13:45（JST）の develop を 15 分ごとに 1,211 回見て、「今 App がテーマを commit したら速い道か」を本番の記録と本線から計算した。
+
+| 認める変更 | 速い道になる時間の割合 |
+|---|---:|
+| テーマのデータだけ（#1148） | 27% |
+| ＋ 文書 | 34% |
+| **＋ 文書と api/pipeline のテスト（#1166）** | **42%** |
+
+記録にある App の commit 5 つでは、#1148 で速い道が 2 つ（`c16b4cbf`・`fb3de8d3`）、#1166 で `2b41d605` が加わって 3 つ。`63dd8005`・`b3d32ba7` は間にコードの merge があって全経路のまま。この割合は merge の多かった 2 週間のもので、merge が減れば上がる。
+
 ## 5. 証明の範囲
 
 | PR | 契約テスト・単体テストで示せること | 本番の初回 run でしか示せないこと |
@@ -572,5 +677,6 @@ arXiv HTML は「S2 が使える引用文を持たないペア」にだけ強い
 | A | promote が stamp 付きで書き出す・out が無ければ push しない、verify が木・commit・データの不一致を拒む、ワークフローの形（条件・順序・名前の検査） | artifact の受け渡し（同じ run の reusable workflow 間）、upload/download の時間、`compare-rebuild` が本物の 2 つのビルドで一致すること（手元の 2 回のビルドで一致は確認） |
 | B | ジョブの形、record の条件、秘密が deploy の step だけ | environment の秘密と鮮度確認を同じジョブで回すこと、時間 |
 | C | data-only の判定（パス集合）、経路の分岐、fail-closed | known-good の取得、fast-publish の時間、post-publish の警告 |
+| #1148 | App の commit の判定（本物の git と、決まった形の GitHub の答え）、どの結果でどのジョブが動くか（workflow の `if:` を計算して）、知らせの step、配備の前の検査（runner で実行） | 本番の鍵のあるジョブで続けて動くこと、commit からの時間 |
 
 安全な確かめ方: 既存の小さなテーマを theme-on-demand で再依頼する（公開済みデータが作り直されるだけ。新しい分野を出さない）。最初の 1 回は run を見張り、`release / build` の `verify-web-artifact` の行、`full-validation` の `compare-rebuild` の行、公開の時刻を §2.3 の表と比べる。
