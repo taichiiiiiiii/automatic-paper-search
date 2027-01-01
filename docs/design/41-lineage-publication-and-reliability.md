@@ -1452,7 +1452,7 @@ Knowledge Distillation の家系図に "Deep Mutual Learning" が 2 ノード（
 - **辺は付け替えない**: 辺の根拠は両端の ID に結び付くので、遅い版の辺は消す。次の cross-node pass が引用する側の参考文献リストを読み直し、遅い版の ID への引用を、早い版への新しい辺として作る（#1085 の読み替え）。このとき説明文と照合には早い版の年と ID を使う。遅い版自身の参考文献（2015〜2018 年の論文）は、2014 年の論文が引用したことにはしない。
 - **古典の論文の経路**: すでにあるノードの再掲は、候補に来ても足さない（ログに規則名）。この経路では、再掲だけを引用する論文の辺は作らない（#706 と同じ）。
 - **まとめない場合**: 遅い版が seed のとき（seed は消さない）。`findSamePaperPairs` の「知らせるだけ」に `reprint` として出る。止める側には入れない。
-- **公開データ（2027-01-01、22 テーマ・1,188 ノード）**: 新しくまとまる組は GAN の 1 組だけ。出版社の DOI が 2 つの組（Learning without Forgetting）は変えていない。
+- **公開データ（2027-01-01、22 テーマ・1,188 ノード）**: 新しくまとまる組は GAN の 1 組だけ。リポジトリの取得キャッシュ（14,330 件、同じ題名の組 439）では 2 組で、どちらも arXiv 版と数年後の論文誌版（A Survey of Reinforcement Learning from Human Feedback、Unified algorithms for RL with Decision-Estimation Coefficients …）。出版社の DOI が 2 つの組（Learning without Forgetting）は変えていない。
 
 ### R2-80 の続き（#1085）まとめた記録の ID への引用を、残した論文につなぐ
 
