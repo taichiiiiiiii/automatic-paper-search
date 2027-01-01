@@ -725,7 +725,7 @@ describe("the site does not show it (§19.9.8)", () => {
     expect(await w.drive(engine)).toEqual({ outcome: "visible" });
     const run = w.runs1.find((r) => r.file === "pages.yml");
     const row = await w.row();
-    expect((row?.moved_at ?? 0) - (run?.created_at ?? 0)).toBeLessThan(2 * MIN);
+    expect(Number(row?.moved_at) - Number(run?.created_at)).toBeLessThan(2 * MIN);
     expect(w.started("pages.yml")).toBe(1);
     await sound("visible");
   });
