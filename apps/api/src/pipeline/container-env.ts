@@ -104,8 +104,10 @@ export function isPipelineInstance(value: unknown): value is PipelineInstance {
  * step allows 40 min; a cold background rebuild took up to ~60 min. */
 export const PIPELINE_MAX_RUN_MS = 90 * 60_000;
 /** #1108 (D-57-52): the ceiling of a run RoutedRuns started (`routed`), A and V
- * each. Operator runs keep {@link PIPELINE_MAX_RUN_MS}. */
-export const PIPELINE_ROUTED_MAX_RUN_MS = 20 * 60_000;
+ * each. Operator runs keep {@link PIPELINE_MAX_RUN_MS}. #1150: 14 minutes, not
+ * 20, since V is a standard-4: 100 pairs a month that run to it at full CPU
+ * must stay under the approved $15 (routedRuns1108.test.ts computes it). */
+export const PIPELINE_ROUTED_MAX_RUN_MS = 14 * 60_000;
 
 export const PIPELINE_MAX_ARGS = 64;
 export const PIPELINE_MAX_ARG_CHARS = 512;

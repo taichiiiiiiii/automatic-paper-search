@@ -1925,7 +1925,7 @@ prod のロールバックの仕事（`/api/publisher/rollback` の `channel: "p
 | `theme_route` を `github` に | 60 秒以上（場所によって遅れる） | 新しい依頼だけ | 動いている依頼 |
 | Worker の `PUBLISHER_ENABLED` を消す | 最長 5 分と考える（練習では約 20 秒、1 回だけの実測） | Cloudflare からの公開の全部（運用者の公開・影の仕事・Publisher の毎日の検査も）。DO が、依頼の記録・引き受け・develop の更新の直前に見る | develop の更新を始めた依頼、**GitHub の経路の公開**。`applying` で待った依頼は 30 分で「止まった」印。更新の直前で止まった依頼は GitHub へ渡るので、**テーマは GitHub から出ることがある** |
 | KV `accepting=false` | 60 秒以上 | 両方の経路の受付 | 動いている依頼 |
-| pipeline の `PIPELINE_ENABLED` を消す | — | **この経路では何も止まらない。** 運用者の HTTP の入口（`/api/pipeline/*`）だけの鍵で、普段は消えている | 自動の経路の Container。止めるのは遮断器（1 回の上限は 20 分） |
+| pipeline の `PIPELINE_ENABLED` を消す | — | **この経路では何も止まらない。** 運用者の HTTP の入口（`/api/pipeline/*`）だけの鍵で、普段は消えている | 自動の経路の Container。止めるのは遮断器（1 回の上限は 14 分） |
 
 **いつも守ること**
 
@@ -2322,7 +2322,7 @@ UPDATE_OK=''
 | `pages_failed`・`not_visible` | サイトに出ない | 自動 8 |
 | `publisher_off` | `applying` の間に `PUBLISHER_ENABLED` が 30 分無かった | `1` に戻せば見回りが続ける。戻さないなら、develop に載っていないことを見て閉じる |
 | `publish_unsettled` | 公開できたか 60 分決まらない | 手順 6 の `prod_commit_unresolved`。develop を見る |
-| `slots_not_stopped`・`not_terminated` | Container か instance を止められない | `pair` で動いていないことを見る。Container は 20 分で自分で止まる |
+| `slots_not_stopped`・`not_terminated` | Container か instance を止められない | `pair` で動いていないことを見る。Container は 14 分で自分で止まる |
 | `dispatch_refused`・`dispatch_unsettled`・`unreadable` | GitHub を起こせない・読めない | PAT の期限、GitHub の障害 |
 
 **閉じる前に**、develop にそのテーマが無いか・サイトに出ているかを必ず見る: `git fetch -q origin && git ls-tree --name-only origin/develop "data/published/themes/${SLUG:?}"`（何か出れば develop にある）。閉じると slug が空き、もう一度頼めるようになる。閉じるだけで、公開も取り消しもしない。
