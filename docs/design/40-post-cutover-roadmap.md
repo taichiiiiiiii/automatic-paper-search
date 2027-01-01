@@ -88,8 +88,8 @@
 | R1-2 | 戻す場合: `collect-weekly` を dispatch で 1 回流して結果を確かめ、問題が無ければ cron を入れる。必要な鍵（S2・OpenAlex）を ☐ 登録 | 2 回続けて自動で緑、公開まで通る |
 | R1-3 | 各学会・テーマの snapshot date を画面に出す（鮮度の表示）。済み（R4-1、`d1f6d6e` で develop に統合済み）: 学会カタログとテーマページに「データの日付」 | 全ページで日付が見える |
 | R1-4 | Durable Object を `migrations` から `exports` 形式に移す（Worker を旧版へ戻せる期間が終わってから。39 の注意） | 移行後も `/api/health`・上限カウンタが動く |
-| R1-5 | 期限の管理: PAT（2027-01-07 失効）の更新手順を手順書に書き、失効 2 週間前に知らせる仕組みを置く | 手順と通知がある |
-| R1-6 | 見張りを Cloudflare Worker の Cron Trigger に移す（design 50 P1-1・P1-4）。異常は `alert.yml` → `watchdog` issue（メール）、PAT の失効 14 日前の通知（R1-5 の通知部分）、週 1 回の新しい回の検知（`conference-watch.yml`、design 52 §8）。実装済み・☐ Worker のデプロイ待ち（design 50 §9、runbook「運用: Worker の見張り」） | デプロイ後、Hermes の見張りと 1〜2 週間並べて差が無い |
+| R1-5 | 期限の管理: PAT（`GH_DISPATCH_PAT`、2027-03-26 JST 失効）の更新手順を手順書に書き、失効 2 週間前に知らせる仕組みを置く。手順は runbook「運用: 秘密と期限」、通知は Worker の見張り（残り 14 日未満と 3 日未満） | 手順と通知がある |
+| R1-6 | 見張りを Cloudflare Worker の Cron Trigger に移す（design 50 P1-1・P1-4）。異常は `alert.yml` → `watchdog` issue（メール）、PAT の失効 14 日前の通知（R1-5 の通知部分）、週 1 回の新しい回の検知（`conference-watch.yml`、design 52 §8）。実装・デプロイ済みで稼働中（通知先の例は #1004。design 50 §9、runbook「運用: Worker の見張り」） | デプロイ後、Hermes の見張りと 1〜2 週間並べて差が無い |
 
 ### R2 系譜を公開できる状態にする（11 月〜12 月、最優先の価値）
 
