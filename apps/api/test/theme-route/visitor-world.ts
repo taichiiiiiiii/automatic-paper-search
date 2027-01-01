@@ -127,6 +127,8 @@ export function createVisitorWorld(opts: { nodes?: number; truncated?: boolean }
     loseDispatch: false,
     /** The KV key `theme_fresh` (#1158); missing = off. */
     themeFresh: null as string | null,
+    /** Runs before that key is read. */
+    beforeFreshKey: async (): Promise<void> => {},
     /** A GitHub build looks at develop here, and again at its promote. */
     checkout: new Map<number, boolean>(),
     /** What happens as time goes by; a test may put its own around it. */
@@ -464,7 +466,12 @@ export function createVisitorWorld(opts: { nodes?: number; truncated?: boolean }
     now: Date.now,
     onSite: async (slug: string) => w.site.has(slug),
     fresh: freshKeeper({
-      kv: { get: async (key) => (key === "theme_fresh" ? w.themeFresh : null) },
+      kv: {
+        get: async (key) => {
+          await w.beforeFreshKey();
+          return key === "theme_fresh" ? w.themeFresh : null;
+        },
+      },
       shadow,
       prod,
       reader: () => readObjectsOnce(patReader(env, fetchImpl)),

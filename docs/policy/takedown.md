@@ -20,6 +20,10 @@ GitHub の非公開の脆弱性報告（Security advisories）を使う。独自
 1. **受付**（受け取った日を記録）。非公開の報告に返信し、受け付けたことを伝える。
    内容が足りなければ、対象（URL・論文）と、ご本人・権利者であることの説明を頼む。
 2. **一時非表示**（**受付から 3 営業日以内**）。権利者・ご本人からの依頼は、判断の前に表示を止める。
+   - **最初に、対象のテーマの先出しを下げる**（`fresh_drop`。一時的な非表示でも、取り下げでも同じ）。
+     develop に入ったテーマは、サイトに出る前でも Worker から読めることがあり、git の変更だけでは
+     下がるまで時間がかかる。手順は `docs/migration/p5-runbook.md` の「自動 11」の (1)。スイッチが切でも、
+     もうサイトに出ているテーマでも、先に流してよい（サイトの表示は変わらない）。学会カタログだけの依頼では要らない。
    - 学会カタログの要旨：元データ `data/inputs/<学会>/` の該当行の要旨を空にし、
      `pnpm exec tsx apps/pipeline/src/catalog/buildPagesCli.ts` と
      `pnpm exec tsx apps/pipeline/src/release/derived/searchIndexCli.ts` で

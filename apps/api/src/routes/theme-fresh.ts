@@ -22,14 +22,49 @@ import type { Env } from "../types.js";
 /** Per isolate: what a script asking for random slugs can cost. */
 export const FRESH_READS_PER_WINDOW = 300;
 export const FRESH_WINDOW_MS = 10_000;
-/** The Worker has 128 MB, and a file is held whole while it is checked. */
-export const FRESH_BYTES_AT_ONCE = 32 * 1024 * 1024;
+/** The Worker has 128 MB, and a file is held whole until its last byte is taken. */
+export const FRESH_BYTES_AT_ONCE = 16 * 1024 * 1024;
+/** A slower reader is cut off: the page itself gives the files 15 seconds. */
+export const FRESH_SEND_MS = 20_000;
+const CHUNK_BYTES = 64 * 1024;
 
 export interface ThemeFreshDeps {
   now?: () => number;
   blockList?: ThemeBlockList;
 }
 type Handler = (request: Request, env: Env) => Promise<Response>;
+
+/** `bytes` as the reader takes them; `done` runs once: at the end, when the reader
+ * goes away, or after FRESH_SEND_MS. */
+function sending(bytes: Uint8Array, done: () => void): ReadableStream<Uint8Array> {
+  let rest = bytes;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const end = () => {
+    clearTimeout(timer);
+    rest = new Uint8Array();
+    done();
+  };
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        timer = setTimeout(() => {
+          end();
+          controller.error(new Error("fresh file: reader too slow"));
+        }, FRESH_SEND_MS);
+      },
+      pull(controller) {
+        // A copy: a part that waits in the runtime does not keep the whole file.
+        controller.enqueue(rest.slice(0, CHUNK_BYTES));
+        rest = rest.subarray(CHUNK_BYTES);
+        if (rest.byteLength > 0) return;
+        controller.close();
+        end();
+      },
+      cancel: end,
+    },
+    { highWaterMark: 0 },
+  );
+}
 
 const NOTHING = JSON.stringify({ ok: true, fresh: null });
 
@@ -40,7 +75,22 @@ export function createThemeFreshHandlers(deps: ThemeFreshDeps = {}): {
   const now = deps.now ?? Date.now;
   let windowStart = Number.NEGATIVE_INFINITY;
   let reads = 0;
-  let held = 0;
+  const held = new Set<{ size: number; until: number }>();
+
+  /** Room for one file, or null. It also ends by the clock: the timer of a request
+   * that was cut off may never run. */
+  function hold(size: number): (() => void) | null {
+    const at = now();
+    let sum = size;
+    for (const one of held) {
+      if (one.until <= at) held.delete(one);
+      else sum += one.size;
+    }
+    if (sum > FRESH_BYTES_AT_ONCE) return null;
+    const mine = { size, until: at + FRESH_SEND_MS };
+    held.add(mine);
+    return () => void held.delete(mine);
+  }
 
   function mayRead(): boolean {
     const at = now();
@@ -59,8 +109,15 @@ export function createThemeFreshHandlers(deps: ThemeFreshDeps = {}): {
   }
 
   const route =
-    (body: (query: URLSearchParams, env: Env) => Promise<string | Uint8Array | null>): Handler =>
+    (
+      body: (
+        query: URLSearchParams,
+        env: Env,
+      ) => Promise<string | ReadableStream<Uint8Array> | null>,
+    ): Handler =>
     async (request, env) => {
+      // The router sends a HEAD here too.
+      if (request.method !== "GET") return new Response("Not Found", { status: 404 });
       const headers: Record<string, string> = {
         "content-type": "application/json; charset=utf-8",
         "cache-control": "no-store",
@@ -99,12 +156,13 @@ export function createThemeFreshHandlers(deps: ThemeFreshDeps = {}): {
       const record = await live(query, env);
       if (record === null) return null;
       const file = record.files[name];
-      if (held + file.size > FRESH_BYTES_AT_ONCE) return null;
-      held += file.size;
+      const release = hold(file.size);
+      if (release === null) return null;
       try {
-        return await freshBytes(freshBucketOf(env), file);
-      } finally {
-        held -= file.size;
+        return sending(await freshBytes(freshBucketOf(env), file), release);
+      } catch (error) {
+        release();
+        throw error;
       }
     }),
   };

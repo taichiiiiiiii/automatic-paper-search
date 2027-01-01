@@ -6,6 +6,12 @@ follows [Semantic Versioning](https://semver.org/) and the
 
 ## [Unreleased]
 
+### Fixed — 先出しを見せ始める前の直し（#1171、Refs #1158・#1167・#570）
+
+- develop の品質の表だけで隠した・格下げしたテーマも、サイトに出る前の表示（先出し）を終わらせる。前は一覧・`lineage.json`・止める一覧だけを見ていた。
+- 送り終わっていない答えもメモリの上限に数え、上限を 16 MiB にした。10 秒の打ち切りの時計を最初の読みの前から始める。読む口の HEAD は 404。
+- 手順書に、取り下げと一時的な非表示の最初の 1 手（`fresh_drop`）と、スイッチ `theme_fresh` の入れ方・見ること・戻し方を足した（p5-runbook の自動 11）。スイッチは切のまま。
+
 ### Added — 新しいテーマを、サイトに出る前に R2 から読む口（Worker 側。スイッチは切のまま）（#1167、Refs #1158・#570）
 
 - develop に commit したテーマの 4 ファイルを、Worker が commit と同じバイトだと確かめて記録し、`GET /api/themes/fresh` と `/api/themes/fresh/file` で返せるようにした（設計 57 §19.10）。
