@@ -1136,27 +1136,47 @@ const NOT_INTRODUCED_RE = new RegExp(
 /** #1123: words that introduce a paper's own name (“we propose …”, “called …”). */
 const INTRODUCES_NAME =
   /\b(?:propos(?:e|es|ed|ing)|present(?:s|ed|ing)?|introduc(?:e|es|ed|ing)|develop(?:s|ed|ing)?|describe[sd]?|call(?:s|ed)?|named?|names|dub(?:s|bed)?|term(?:s|ed)?|denoted?|referred\s+to\s+as|our)\b/gi;
+/** #1123: “we show that X …”, “the resulting model, X, …”. */
+const SHOWN_AS_OWN =
+  /\b(?:we\s+(?:also\s+)?(?:show|demonstrate|find)\s+that|resulting\s+[\w-]+,)\s+(?:the\s+)?["“]?$/i;
 /** #1123: a sentence about a well-known work, not about the paper's own. */
 const WELL_KNOWN =
   /^\s+(?:(?:is|are)\s+(?:(?:a|an|the|one|among)\s+)?(?:of\s+)?(?:the\s+)?(?:most\s+)?(?:popular|common\w*|widely|standard|well[\s-]known|famous|state|dominant|successful)|ha(?:s|ve)\s+(?:been|become|shown|achieved|attracted|emerged))\b/i;
+/** #1123: the abstract introduces a name (“we propose LinMT”, “called LinMT”).
+ * When it is the one asked about, that place already counts as its own. */
+const INTRODUCED_NAME =
+  /\b(?:propose|present|introduce|develop|called|named|dubbed|termed)\s+(?:the\s+)?["“]?\p{Lu}[\w-]*\p{Lu}/u;
+/** #1123: how far around a name its sentence is read. Abstracts can repeat a
+ * name many times: an open window would cost their length squared. */
+const NAME_WINDOW = 400;
 
 /**
  * #1123: whether `abstract` uses `name` as the paper's own: introduced (“we
- * propose X”, “a model called X”), defined (“a deep network (X)”), or the
- * subject of a sentence (“The X is a …”). A name that only comes up as a work
- * to compare with (“it outperforms X”) is not.
+ * propose X”, “a model called X”, “we show that X …”), defined (“a deep
+ * network (X)”), or the subject of a sentence (“The X is a …”, “X's decoder
+ * …”, “On characters, X achieves …”). A name that only comes up as a work to
+ * compare with (“it outperforms X”) is not, nor is a well-known one (“X is a
+ * popular network”) when the abstract introduces another name.
  */
 function ownNameIn(name: string, abstract: string): boolean {
   const text = maskAbbrev(foldText(abstract));
-  const re = new RegExp(`(?<![\\p{L}\\p{N}-])${escapeRe(foldText(name))}(?![\\p{L}\\p{N}])`, "giu");
+  const low = foldText(name).toLowerCase();
+  const otherOwn = INTRODUCED_NAME.test(text);
+  const re = new RegExp(`(?<![\\p{L}\\p{N}-])${escapeRe(low)}(?![\\p{L}\\p{N}])`, "giu");
   return [...text.matchAll(re)].some((m) => {
-    const head = text.slice(0, m.index);
+    const from = Math.max(0, m.index - NAME_WINDOW);
+    const head = text.slice(from, m.index);
     const starts = [". ", "; ", ": ", "! ", "? "].map((c) => head.lastIndexOf(c));
     const before = head.slice(Math.max(...starts) + 1);
-    const after = text.slice(m.index + m[0].length);
-    if (/^\s*(?:(?:the|our|this)\s+)?["“]?$/i.test(before)) {
-      return /^["”]?\s+\p{Ll}/u.test(after) && !WELL_KNOWN.test(after);
+    const end = m.index + m[0].length;
+    const after = text.slice(end, end + NAME_WINDOW);
+    // The start of the sentence, or a short lead (“On characters, X …”; not
+    // “Compared with our model, X …”).
+    const lead = /^\s*([^,]{1,60},\s+)?(?:(?:the|our|this)\s+)?["“]?$/i.exec(before);
+    if (lead !== null && /^["”]?(?:[,:]|['’]s\b|\s+\p{Ll})/u.test(after)) {
+      return !/\bour\b/i.test(lead[1] ?? "") && !(otherOwn && WELL_KNOWN.test(after));
     }
+    if (SHOWN_AS_OWN.test(before)) return true;
     const intro = [...before.matchAll(INTRODUCES_NAME)].pop();
     if (intro !== undefined) {
       const gap = before.slice(intro.index + intro[0].length);

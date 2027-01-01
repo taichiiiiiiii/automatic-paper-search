@@ -199,11 +199,16 @@ export const NO_SPECIFIC_QUOTE = " 被引用論文を特定できる引用文は
 /** Where the cue of a rule stands in the sentence (UTF-16 offsets). */
 type CueSpan = S2RuleResult["cueSpan"];
 
+/** #1123: what has to be visible after the cue: “unlike” says nothing without
+ * the work it is about. */
+const AFTER_CUE = 40;
+
 /** The text {@link quote} writes between the quotation marks (whitespace
  * collapsed, truncated to {@link QUOTE_MAX_CHARS}), or `null` for no quote.
  * R2-74: `citation.quote_sha256` hashes exactly this text.
  * #1123: a long sentence is cut at its end, as before, unless that would hide
- * `cue`, the words the relation rests on (“… in a training-free manner—unlike
+ * `cue` (and {@link AFTER_CUE} characters after it), the words the relation
+ * rests on (“… in a training-free manner—unlike
  * the SEAL [38] technique”). Then the text around the cue is kept, and every
  * cut is marked with “…”. */
 export function quoteText(sentence: string | null, cue: CueSpan = null): string | null {
@@ -214,7 +219,8 @@ export function quoteText(sentence: string | null, cue: CueSpan = null): string 
   // The offsets are of the rule's sentence, which is normalised the same way.
   const at = cue !== null && text === sentence ? Array.from(text.slice(0, cue.start)).length : 0;
   const to = cue !== null && text === sentence ? Array.from(text.slice(0, cue.end)).length : 0;
-  if (to <= QUOTE_MAX_CHARS - 1) return `${cps.slice(0, QUOTE_MAX_CHARS - 1).join("")}…`;
+  if (to + AFTER_CUE <= QUOTE_MAX_CHARS - 1)
+    return `${cps.slice(0, QUOTE_MAX_CHARS - 1).join("")}…`;
   // A third of the room before the cue, the rest after it; more before it
   // when the sentence ends sooner. A cut never splits the word at the start.
   const room = QUOTE_MAX_CHARS - 2;
